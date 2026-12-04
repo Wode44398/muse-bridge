@@ -198,6 +198,8 @@
 .wsp .empty p { font-size: 13px; color: var(--tx2); max-width: 250px; text-wrap: pretty; }
 .wsp .note { margin: 10px 20px 0; padding: 10px 14px; border-radius: 16px; background: var(--fill); font-size: 13px; line-height: 18px; color: var(--tx2); }
 .wsp .note button { padding: 0 2px; font-weight: 600; color: var(--tx); text-decoration: underline; text-underline-offset: 2px; }
+.wsp .more-row { display: block; width: calc(100% - 40px); margin: 12px 20px 0; padding: 12px 14px; border-radius: 16px; font-size: 13px; line-height: 18px; color: var(--tx2); text-align: center; }
+.wsp .more-row:disabled { opacity: .7; }
 /* 骨架：和真东西同一个位置、同一个大小，只是还没显影 */
 .wsp .sk { display: block; background: var(--skel); border-radius: 7px; animation: wspSk 1.2s ease-in-out infinite alternate; }
 @keyframes wspSk { from { opacity: .5; } to { opacity: 1; } }

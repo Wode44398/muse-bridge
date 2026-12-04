@@ -46,6 +46,7 @@
     coolingText,
     routeStrategies,
   } from '../../lib/codex/settings-logic.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   const { fl = () => false } = $props();
 
@@ -173,12 +174,11 @@
 
   async function copy(text, which) {
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyToClipboard(text)) {
       copied = which;
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => { copied = ''; }, 1800);
-    } catch {}
+    }
   }
 
   function mmss(ms) {

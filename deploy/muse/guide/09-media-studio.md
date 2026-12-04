@@ -50,7 +50,7 @@ Media Studio 自己不管 Key。管理员的媒体模型和 Claude、dimensio �
 
 ### 别的媒体服务（地址 + Key）
 
-Media Studio 认这几类接口，括号里是各自能做的种类：OpenAI 及兼容地址（图像、视频、配音）、OpenRouter（图像、视频）、fal 与 Replicate（四种都有）、ElevenLabs（配音、音乐）、MiniMax（视频、配音、音乐）、火山方舟（图像、视频）、Gemini API Key（四种都有）。
+Media Studio 认这几类接口，括号里是各自能做的种类：OpenAI 及兼容地址（图像、视频、配音；自定义的 OpenAI 兼容服务上的音乐模型也能勾进 Media Studio，但要先在模型中心给它写好「调用配方」才能用，没写就生成时会提示先写配方）、OpenRouter（图像、视频）、fal 与 Replicate（四种都有）、ElevenLabs（配音、音乐）、MiniMax（视频、配音、音乐）、火山方舟（图像、视频）、Gemini API Key（四种都有）。
 
 1. 模型中心里点 **「添加服务」**（Add provider），填 **「接口地址」**（Base URL）和 API Key。
 2. 点 **「识别模型」**（Detect models）：识别出的模型按文本、图像、视频、配音、音乐分栏。

@@ -28,6 +28,7 @@
   import { t, tc, tr } from '../../lib/i18n.js';
   import { screenOn } from '../../lib/state.svelte.js';
   import { dimensioGraph, dimensioRoots, bucketFor } from '../../lib/dimensioMemory.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
   import { loadPage } from '../../modules/pages.js';   // DimensioMemoryNote 归 dimensio 扩展，经懒加载入口进来
 
   let { ws = '', agent = 'claude', theme = '' } = $props();
@@ -180,7 +181,7 @@
   let copied = $state(false);
   async function copyDir() {
     menu = '';
-    try { await navigator.clipboard.writeText(dir); copied = true; setTimeout(() => { copied = false; }, 1600); } catch {}
+    if (await copyToClipboard(dir)) { copied = true; setTimeout(() => { copied = false; }, 1600); }
   }
   const SOURCE = { local: '.claude/settings.local.json', project: '.claude/settings.json', user: tc('claude', '用户设置') };
 

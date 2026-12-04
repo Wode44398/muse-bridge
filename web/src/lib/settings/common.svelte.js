@@ -19,6 +19,7 @@ import { normalizeServerAddress } from '../connectPair.js';
 import { startPairLogin } from '../pair.js';
 import { changeMyPassword } from '../me.js';
 import { recall, remember } from '../lastKnown.js';
+import { copyText as copyToClipboard } from '../clipboard.js';
 
 // 两个入口探针的结果放在模块里、并记进快照（lib/lastKnown）：设置每开一次控制器都是新建的，
 // 结果要是跟着实例走，每次打开根页都从「没有」起步，探针一回来「服务器」那一组才插进来、把下面整列推开。
@@ -292,7 +293,7 @@ export function createServerInfo() {
   let srvInfo = $state(null);
   let pubCopied = $state(false);
   async function copyPublic() {
-    try { await navigator.clipboard.writeText(srvInfo.publicOrigin); pubCopied = true; setTimeout(() => { pubCopied = false; }, 1500); } catch {}
+    if (await copyToClipboard(srvInfo.publicOrigin)) { pubCopied = true; setTimeout(() => { pubCopied = false; }, 1500); }
   }
   const load = () => fetchServerInfo().then((r) => { srvInfo = r; }).catch(() => {});
   return { get srvInfo() { return srvInfo; }, get pubCopied() { return pubCopied; }, copyPublic, load };

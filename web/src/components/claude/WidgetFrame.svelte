@@ -41,6 +41,7 @@
   import { isNativeDesktop, desktopOpenExternal } from '../../lib/nativeDesktop.js';
   import { buildSrcdoc, themeVars, currentMode, bridgeVarRefs, styleText, widgetCss, ARROW_DEFS, sanitizeStatic, stripScripts, visibleMarkup, isSvgCode, standaloneFile, fileStem } from '../../lib/widgetShell.js';
   import ClaudeLogo from '../ClaudeLogo.svelte';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   // sendPrompt：别的分页（Antigravity）嵌这张卡时传自己的发送函数（返回 false = 没发出去）；不传就发到 Claude 当前对话
   const { seg, live = false, sendPrompt = null } = $props();
@@ -394,7 +395,7 @@
     saveBlob(new Blob([f.text], { type: f.mime + ';charset=utf-8' }), f.name);
   }
   async function copyCode() {
-    try { await navigator.clipboard.writeText(seg.code || ''); copied = true; setTimeout(() => (copied = false), 1500); } catch {}
+    if (await copyToClipboard(seg.code || '')) { copied = true; setTimeout(() => (copied = false), 1500); }
   }
   const kindLabel = $derived(isSvgCode(seg.code) ? 'SVG' : 'HTML');
 </script>

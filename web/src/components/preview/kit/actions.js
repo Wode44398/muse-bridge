@@ -16,6 +16,7 @@ import { isNativeDesktop, serverOnThisMachine, nativeWorkspaceSaveAs, nativeWork
 import { showToast } from '../../../lib/toast.svelte.js';
 import { iconKindOf } from '../../../lib/fileKinds.js';
 import { t, tc } from '../../../lib/i18n.js';
+import { copyText } from '../../../lib/clipboard.js';
 
 const D = () => (typeof window !== 'undefined' ? window.BridgeDesktop : null);
 const abs = (u) => { try { return new URL(u, location.href).href; } catch { return u || ''; } };
@@ -42,19 +43,8 @@ export async function download(item) {
   } catch { showToast(t('下载失败'), 'err'); return false; }
 }
 
-export async function copyText(text) {
-  const s = String(text || '');
-  if (!s) return false;
-  try { await navigator.clipboard.writeText(s); return true; } catch {}
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = s; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
-    document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch { return false; }
-}
+// 复制文字（带 http 页面兜底）挪到 lib/clipboard.js 各处共用，这里原名转出去
+export { copyText };
 
 function pathOf(item) { return item?.absPath || item?.saveTarget?.rel || ''; }
 

@@ -34,6 +34,7 @@
   import PublishEntry from './market/PublishEntry.svelte';
   import PublishSheet from './market/PublishSheet.svelte';
   import { communityConfirm, ackConfirm, isCommunity, kindText, marketSource, revokedOf, canPublish } from './market/community.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   let { toast = () => {}, confirm = async () => true } = $props();
 
@@ -350,7 +351,7 @@
   const soon = (ms) => { const d = ms - Date.now(); return d < 60000 ? t('马上') : d < 3600000 ? t('{n} 分钟后', { n: Math.round(d / 60000) }) : when(ms); };
   const schTone = (s) => (!s.enabled ? '' : s.running ? 'warn' : s.lastOk === false ? 'crit' : s.lastOk ? 'ok' : '');
   const usd = (n) => '$' + (Number(n) || 0).toFixed(2);
-  async function copyText(s) { try { await navigator.clipboard.writeText(s); toast(t('已复制')); } catch { toast(s); } }
+  async function copyText(s) { toast((await copyToClipboard(s)) ? t('已复制') : s); }
 
   // ═══ 添加 ═══
   let fileInput;

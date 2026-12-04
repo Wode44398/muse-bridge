@@ -16,7 +16,7 @@ import { readJson, writeJson } from '@bridge/core/jsonfile.mjs';
 import { readSecrets, writeSecrets } from '@bridge/core/extension-secrets.mjs';
 import { HOST_OWNER } from '@bridge/core/runtime/principal.mjs';
 import { studioOwnerDir } from '@bridge/core/runtime/studio-settings.mjs';
-import { DIALECTS, KINDS, AUTH_STYLES, DIALECT_AUTH, DIALECT_KINDS, NO_BASEURL, PRESET_BY_ID } from './presets.mjs';
+import { DIALECTS, KINDS, AUTH_STYLES, DIALECT_AUTH, NO_BASEURL, PRESET_BY_ID, hostKinds } from './presets.mjs';
 import { syncView, dismissModels, dropSyncState } from './discovery/store.mjs';
 import { dropProviderConfigs } from './model-config/store.mjs';
 
@@ -97,12 +97,12 @@ function normalizeObj(v, what) {
   return JSON.parse(s);
 }
 
-function normalizeModel(x, i, dialect) {
+function normalizeModel(x, i, dialect, preset) {
   const id = String(x?.id ?? '').trim();
   if (!MODEL_ID_RE.test(id)) throw bad(`第 ${i + 1} 个模型的 ID 不合法（字母数字与 . _ - / : @ +，最长 200）`);
   const kind = oneOf(x.kind, KINDS, '');
   if (!kind) throw bad(`模型「${id}」要选种类（图像 / 视频 / 配音 / 音乐）`);
-  if (!DIALECT_KINDS[dialect].includes(kind)) throw bad(`这个方言不能做「${kind}」（模型「${id}」）`);
+  if (!hostKinds(dialect, preset).includes(kind)) throw bad(`这个方言不能做「${kind}」（模型「${id}」）`);
   return {
     id,
     label: str(x.label, 80) || id,
@@ -134,7 +134,7 @@ export function normalizeProvider(input, prev = null) {
   const preset = PRESET_BY_ID[str(p.preset, 24)] ? str(p.preset, 24) : 'custom';
   const dialect = oneOf(p.dialect, DIALECTS, PRESET_BY_ID[preset]?.dialect || '');
   if (!dialect) throw bad('要选一种方言（决定怎么调这个服务）');
-  const models = (Array.isArray(p.models) ? p.models : []).slice(0, MAX_MODELS).map((x, i) => normalizeModel(x, i, dialect));
+  const models = (Array.isArray(p.models) ? p.models : []).slice(0, MAX_MODELS).map((x, i) => normalizeModel(x, i, dialect, preset));
   const seen = new Set();
   for (const x of models) { if (seen.has(x.id)) throw bad(`模型「${x.id}」重复了`); seen.add(x.id); }
   const out = {
@@ -341,7 +341,7 @@ export function patchModels(id, owner, fn) {
   const cur = d.providers[i];
   const out = fn(cur.models.map((m) => ({ ...m })));
   if (!out) return false;
-  const models = out.slice(0, MAX_MODELS).map((x, k) => normalizeModel(x, k, cur.dialect));
+  const models = out.slice(0, MAX_MODELS).map((x, k) => normalizeModel(x, k, cur.dialect, cur.preset));
   if (JSON.stringify(models) === JSON.stringify(cur.models)) return false;
   d.providers[i] = { ...cur, models, updatedAt: Date.now() };
   save(owner); changed(owner);

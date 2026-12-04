@@ -587,6 +587,14 @@ export default {
   '{device}（{model}，安卓 {version}）': '{device} ({model}, Android {version})',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  '工作空间大文件夹滚到底接着加载，不再只列前 1500 项':
+    'Large workspace folders keep loading as you scroll, no longer capped at 1,500',
+  '工作空间里一个文件夹有上千个文件时（比如几千章的小说章节），以前只列出前 1500 项，剩下的只能靠搜索找到。现在列表滚到底会自动接着加载下一批，一直能滑到最后一个文件；顺序按名字自然排（第 1501 章接在第 1500 章后面），底部一行显示还剩多少项，没加载出来时点它重试。':
+    'When a workspace folder holds thousands of files (say, thousands of novel chapters), the list used to stop at the first 1,500 and the rest could only be found by search. Now the next batch loads automatically as you reach the bottom, all the way to the last file. Items are in natural name order (chapter 1501 follows chapter 1500), and a row at the bottom shows how many are left, with tap-to-retry if loading fails.',
+  '修好 GitHub 反馈的四个问题':
+    'Fixes for four issues reported on GitHub',
+  '修好 GitHub 上反馈的几个问题：① 用局域网 http 地址打开网页端或电脑客户端时，文件管理器的「复制链接 / 复制地址」，以及设备、号池、服务器管理、插件市场等处的复制按钮不再提示复制失败；② 两个同级、文件夹名字数相同的中文项目，会话不再全挤到后建的那个项目下面，续聊也回到各自的文件夹里跑；③ 模型中心里自定义网关的服务能把音乐模型加进 Media Studio，照写好的调用配方调用；④ Antigravity 切到 Orchestrator 这类没有思考档位的模型后，发消息不再报「Thinking level high is not offered」。另外，号池智能分派的「分开并行」不再把新会话开口时的 Haiku 小请求当成一个在跑的会话，新会话不会因此被推到次优的号上。':
+    'Fixes for issues reported on GitHub: (1) when the web app or the desktop client is opened over a LAN http address, Copy link / Copy path in the file manager and the copy buttons in devices, account pools, server admin and the plugin market no longer fail; (2) two sibling Chinese-named projects whose folder names have the same length no longer have all their conversations lumped under the newer one, and resumed conversations run in their own folder again; (3) a custom-gateway service in the Model Hub can add music models to Media Studio and call them through the request recipe you wrote; (4) Antigravity no longer fails with Thinking level high is not offered after switching to a model without thinking levels such as Orchestrator. Also, Spread in the pool\'s smart dispatch no longer counts the small Haiku request a new conversation opens with as a running conversation, so new conversations are no longer pushed to a worse account because of it.',
   '默认壁纸换成月尘':
     'Moondust is now the default wallpaper',
   '默认壁纸换成了「月尘」：新装的 bridge、还没自己选过壁纸的设备，明亮和深色两个主题都用月尘——同一座石拱和倒影，画面是悬在液体里的小颗粒，在主页点左上角 THE BRIDGE 换明暗时由它自己演一遍黄昏或黎明，不再换成另一张图。已经自己选过壁纸的不受影响；选的上传壁纸被删掉时，也退回月尘。它是实时算出来的画面，手机上要是发热或不够顺，到 设置 › 外观 里换回多洛米蒂和流光就行。另外修了空闲重启有时一直等不到空闲的问题。':

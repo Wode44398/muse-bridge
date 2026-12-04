@@ -5,7 +5,7 @@
 // 但配置层是另存的，所以托管服务也能写覆盖与配方——这正是给中转站补参数、接不标准视频接口的地方。
 
 import { getProvider, findProvider, patchModels, isManaged, providerSecret, parseModelKey, modelKey, MODEL_ID_RE } from '../providers.mjs';
-import { DIALECT_KINDS } from '../presets.mjs';
+import { hostKinds, needsRecipe } from '../presets.mjs';
 import { baseCardFor, cardFor, paramSourceOf } from '../cards/index.mjs';
 import { recipeCard } from '../recipe/card.mjs';
 import { normalizeRecipe } from '../recipe/normalize.mjs';
@@ -46,6 +46,11 @@ function compact(card) {
 }
 
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
+// kinds = 这个服务收得下的种类；needRecipe = 其中要靠调用配方才调得了的（OpenAI 兼容网关上的音乐，#8）
+function providerKinds(p) {
+  const kinds = hostKinds(p.dialect, p.preset);
+  return { kinds, needRecipe: kinds.filter((k) => needsRecipe(p.dialect, k)) };
+}
 
 /** 一个模型的配置视图。模型还没加进服务时 exists:false（配方可以先试跑，存的时候带 create 加进去）。 */
 export function configView(owner, key) {
@@ -54,7 +59,7 @@ export function configView(owner, key) {
   return {
     key: modelKey(pid, mid), id: mid, exists: !!entry,
     ...(entry ? { kind: entry.kind, label: entry.label || mid, enabled: entry.enabled !== false } : {}),
-    provider: { id: provider.id, name: provider.name, dialect: provider.dialect, host: hostOf(provider.baseUrl), managed: isManaged(provider), ...(isManaged(provider) ? { hubRef: provider.hubRef } : {}), kinds: DIALECT_KINDS[provider.dialect] || [] },
+    provider: { id: provider.id, name: provider.name, dialect: provider.dialect, host: hostOf(provider.baseUrl), managed: isManaged(provider), ...(isManaged(provider) ? { hubRef: provider.hubRef } : {}), ...providerKinds(provider) },
     base: entry ? compact(baseCardFor(provider, entry)) : null,
     effective: entry ? compact(cardFor(provider, entry)) : null,
     over: cfg?.over || null, recipe: cfg?.recipe || null, ...(cfg?.at ? { at: cfg.at } : {}),
@@ -87,7 +92,7 @@ export function writeConfig(owner, b, { by = '' } = {}) {
     if (isManaged(provider)) throw bad('这个服务由模型中心管理：先在 设置 › 模型中心 里把这个模型添加给 Media Studio，再来配', 409);
     const kind = String(b.create.kind || '');
     if (!KINDS.includes(kind)) throw bad('create.kind 只能是 ' + KINDS.join(' / '));
-    if (!(DIALECT_KINDS[provider.dialect] || []).includes(kind)) throw bad(`这个服务的方言（${provider.dialect}）不能做这一类模型`);
+    if (!hostKinds(provider.dialect, provider.preset).includes(kind)) throw bad(`这个服务的方言（${provider.dialect}）不能做这一类模型`);
     if (!MODEL_ID_RE.test(mid)) throw bad('模型 id 不合法');
     patchModels(pid, owner, (list) => [...list, { id: mid, kind, label: String(b.create.label || '').slice(0, 80) || mid, enabled: true, source: 'manual' }]);
     ({ provider, entry } = locate(owner, b.key));

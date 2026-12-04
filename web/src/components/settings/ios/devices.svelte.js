@@ -8,6 +8,7 @@ import {
 } from '../../../lib/devices.svelte.js';
 import { agentKeys, watchAgentKeys, createAgentKey, revokeAgentKey, copyText, fmtKeyDay } from '../../../lib/agentKeys.svelte.js';
 import { relTime } from '../../../lib/format.js';
+import { copyText as copyToClipboard } from '../../../lib/clipboard.js';
 
 export function createDevices(S) {
   // —— 设备：我的电脑（Claude 经设备通道操作它）、端口转发 ——
@@ -51,7 +52,7 @@ export function createDevices(S) {
     S.nav.push('fwd-new');
   }
   async function copyDv(text) {
-    try { await navigator.clipboard.writeText(text); dvNote = t('已复制'); dvErr = ''; } catch { dvErr = t('复制失败'); }
+    if (await copyToClipboard(text)) { dvNote = t('已复制'); dvErr = ''; } else dvErr = t('复制失败');
   }
   const renameDv = (d) => dvRun('name', () => renameDevice(d.id, dvName.trim()), t('已改名'));
   const stopDv = (d) => dvRun('stop', () => stopDevice(d.id), t('已断开，客户端会自动重连'));

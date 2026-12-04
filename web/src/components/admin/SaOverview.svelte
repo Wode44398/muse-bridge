@@ -3,6 +3,7 @@
   import { sa, liveGens, fmtUptime, fmtDur, saToast } from '../../lib/serverAdmin.svelte.js';
   import SaGensList from './SaGensList.svelte';
   import { t, tc, tr } from '../../lib/i18n.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   const ov = $derived(sa.overview);
   const svc = $derived(ov?.service || {});
@@ -27,7 +28,7 @@
   const ringStatus = (o) => (o ? (STATUS_TX[o.status] || o.status || '') : t('无数据'));
   function copyTunnel() {
     if (!tunnel.url) return;
-    navigator.clipboard?.writeText(tunnel.url).then(() => saToast(t('隧道地址已复制'))).catch(() => {});
+    copyToClipboard(tunnel.url).then((ok) => saToast(ok ? t('隧道地址已复制') : t('复制失败'), !ok));
   }
 </script>
 

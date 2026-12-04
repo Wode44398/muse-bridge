@@ -10,6 +10,7 @@
   import SaService from './SaService.svelte';
   import SaPublicAccess from './SaPublicAccess.svelte';
   import { t, tc, tr, isEn } from '../../lib/i18n.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   const svc = $derived(sa.overview?.service || {});
   const tunnel = $derived(svc.tunnel || {});
@@ -55,7 +56,7 @@
     setTimeout(loadOverview, 1500); setTimeout(loadOverview, 4500);
   }
 
-  function copy(text, msg = t('已复制')) { navigator.clipboard?.writeText(text).then(() => saToast(msg)).catch(() => {}); }
+  function copy(text, msg = t('已复制')) { copyToClipboard(text).then((ok) => saToast(ok ? msg : t('复制失败'), !ok)); }
 
   const rtBadge = $derived(rt?.state === 'ready' ? ['green', t('就绪')] : rt?.state === 'error' ? ['red', t('出错')] : rt?.state ? ['amber', rt.state] : ['gray', '—']);
 </script>

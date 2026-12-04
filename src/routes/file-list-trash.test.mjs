@@ -91,6 +91,19 @@ test('上千项的目录：截断时文件夹优先留下，total 给出截之�
     await handleList({ headers: {} }, q, new URL('http://x/api/files?path=&q=f1509&ws=' + encodeURIComponent(root)), ADMIN);
     assert.deepEqual(q.json().items.map((i) => i.name), ['f1509.txt']);
     assert.equal(q.json().truncated, false);
+    // 第一批按名字自然序切：文件夹之后是 f0000 … f1498；下一批从 offset 接着给，最后一批 truncated 为 false
+    assert.equal(data.items[1].name, 'f0000.txt');
+    assert.equal(data.items[1499].name, 'f1498.txt');
+    const next = fakeRes();
+    await handleList({ headers: {} }, next, new URL('http://x/api/files?path=&offset=1500&ws=' + encodeURIComponent(root)), ADMIN);
+    assert.deepEqual(next.json().items.map((i) => i.name), Array.from({ length: 11 }, (_, i) => `f${String(1499 + i).padStart(4, '0')}.txt`));
+    assert.equal(next.json().truncated, false);
+    assert.equal(next.json().offset, 1500);
+    // limit：刷新时把已加载的几批一次要回来
+    const all = fakeRes();
+    await handleList({ headers: {} }, all, new URL('http://x/api/files?path=&limit=3000&ws=' + encodeURIComponent(root)), ADMIN);
+    assert.equal(all.json().items.length, 1511);
+    assert.equal(all.json().truncated, false);
   } finally { clean(root); }
 });
 

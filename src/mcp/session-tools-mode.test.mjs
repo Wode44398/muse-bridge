@@ -64,11 +64,13 @@ const text = (r) => r.content[0].text;
 test('说明里列出可选的运行模式、有 mode 参数；files 参数常在', () => {
   const srv = setup();
   const t = srv.instance._registeredTools.start_session;
-  assert.match(t.description, /- mode \("fresh" only/);
-  assert.match(t.description, /"blank" \(空白：只有记忆\)/);
-  assert.match(t.description, /- files: text files/);
   const shape = t.inputSchema.shape || t.inputSchema.def?.shape || {};
   assert.ok('mode' in shape && 'files' in shape, Object.keys(shape).join(','));
+  // 参数怎么填只写在参数自己的 describe 里（正文常驻、有长度上限），运行模式清单也在 mode 的 describe 里
+  assert.match(shape.mode.description, /^"fresh" only/);
+  assert.match(shape.mode.description, /"blank" \(空白：只有记忆\)/);
+  assert.match(shape.files.description, /^Text files/);
+  assert.doesNotMatch(t.description, /"blank" \(/);
 });
 
 test('user_asked + mode + files：首轮请求体带形态，GBK 与超过 2 万字的文件全文进第一条消息', async () => {

@@ -11,7 +11,7 @@ import {
   HOST_OWNER, hostProviders, getProvider, createProvider, updateProvider, deleteProvider, providerSecret, normalizeProvider,
   isManaged, HUB_REF_RE, MODEL_ID_RE, MAX_MODELS, HEADER_RE, RESERVED_HEADERS,
 } from './providers.mjs';
-import { DIALECTS, KINDS, DIALECT_KINDS, DIALECT_AUTH, AUTH_STYLES, NO_BASEURL, PRESET_BY_ID } from './presets.mjs';
+import { DIALECTS, KINDS, DIALECT_AUTH, AUTH_STYLES, NO_BASEURL, PRESET_BY_ID, hostKinds } from './presets.mjs';
 import { adapterFor } from './adapters/index.mjs';
 import { localImageManagedBy } from './adapters/local-image.mjs';
 import { dialectBuiltinModels } from './cards/dialects.mjs';
@@ -59,20 +59,20 @@ const HOST_RULES = [
   { test: (h) => /^ark\.[a-z0-9-]+\.(volces|bytepluses)\.com$/.test(h), dialect: 'ark', base: (h) => `https://${h}/api/v3` },
 ];
 
-/** 地址对应哪种方言：{ dialect, preset, kinds, baseUrl }。永不抛（地址不合法留给保存时报）。 */
+/** 地址对应哪种方言：{ dialect, preset, kinds, baseUrl }。kinds = 收得下的种类（presets.mjs 的 hostKinds：OpenAI 兼容网关四类都收）。永不抛（地址不合法留给保存时报）。 */
 export function dialectFor(baseUrl) {
   const raw = trimUrl(baseUrl);
   const h = hostOf(raw);
   const rule = h ? HOST_RULES.find((r) => r.test(h)) : null;
-  if (rule) return { dialect: rule.dialect, preset: rule.dialect, kinds: [...DIALECT_KINDS[rule.dialect]], baseUrl: rule.base(h) };
-  return { dialect: 'openai', preset: 'openai-compat', kinds: [...DIALECT_KINDS.openai], baseUrl: raw };
+  if (rule) return { dialect: rule.dialect, preset: rule.dialect, kinds: hostKinds(rule.dialect, rule.dialect), baseUrl: rule.base(h) };
+  return { dialect: 'openai', preset: 'openai-compat', kinds: hostKinds('openai', 'openai-compat'), baseUrl: raw };
 }
 
 // 调用方指名方言时（模型中心记着上次托管成什么）：地址认得出且正是这个方言 → 官方预设；否则按「自定义 + 这个方言」，地址原样
 function connFor(baseUrl, want) {
   const g = dialectFor(baseUrl);
   if (!want || want === g.dialect) return g;
-  return { dialect: want, preset: 'custom', kinds: [...DIALECT_KINDS[want]], baseUrl: trimUrl(baseUrl) };
+  return { dialect: want, preset: 'custom', kinds: hostKinds(want, 'custom'), baseUrl: trimUrl(baseUrl) };
 }
 const wantedDialect = (d) => (DIALECTS.includes(d) && !NO_BASEURL.has(d) ? d : '');
 
@@ -168,7 +168,7 @@ export async function detect({ baseUrl, apiKey, authStyle, headers, dialect, use
   }
   // 内置卡只给官方预设：OpenAI 兼容 / 自定义接的是别家服务，OpenAI 官方的 gpt-image 之类不一定有
   const builtin = c.preset === c.dialect ? [...dialectBuiltinModels(c.dialect), ...(PRESET_BY_ID[c.preset]?.models || [])] : [];
-  const kinds = DIALECT_KINDS[c.dialect];
+  const kinds = hostKinds(c.dialect, c.preset);
   const seen = new Set();
   const models = [];
   for (const m of [...builtin, ...remote]) {
@@ -205,7 +205,7 @@ function nextConn(input, cur) {
 // 启用、非备选、非下架，托管后巡检也不再改模型清单，所以这三种状态只可能是收编前留下的（收编时作 parked 交给模型中心）。
 // 模型中心加过又移出的（启用、非备选）照旧移出。
 function hubModels(listIn, cur, conn, skipped) {
-  const kinds = DIALECT_KINDS[conn.dialect];
+  const kinds = hostKinds(conn.dialect, conn.preset);
   const old = new Map((cur?.models || []).map((m) => [m.id, m]));
   const sameDialect = !!cur && cur.dialect === conn.dialect;
   const seen = new Set();
@@ -279,14 +279,17 @@ export function upsert(input = {}) {
   else if (connChanged) patch.authStyle = studioAuth(conn.dialect, conn.preset, cur ? hubAuth(cur.authStyle) : 'bearer');
   if (typeof input.apiKey === 'string') patch.apiKey = input.apiKey;
   if (Array.isArray(input.models)) patch.models = hubModels(input.models, cur, conn, skipped);
-  else if (dialectChanged) {
-    // 只换了方言、没给清单：留下新方言做得了的，卡与默认参数清掉（换了驱动，旧卡不适用）
-    const kinds = DIALECT_KINDS[conn.dialect];
-    patch.models = cur.models.filter((m) => {
+  else if (cur && (dialectChanged || cur.preset !== conn.preset)) {
+    // 只换了方言或预设、没给清单：留下新连接收得下的（OpenAI 兼容网关换成 OpenAI 官方时音乐不留）；
+    // 换了方言的卡与默认参数清掉（换了驱动，旧卡不适用），只换预设的原样留着
+    const kinds = hostKinds(conn.dialect, conn.preset);
+    const keep = cur.models.filter((m) => {
       if (kinds.includes(m.kind)) return true;
       skipped.push({ id: m.id, kind: m.kind, reason: `${dialectName(conn.dialect, conn.preset)} 做不了${KIND_NAME[m.kind] || m.kind}` });
       return false;
-    }).map(({ card, ...m }) => ({ ...m, defaults: {} }));
+    });
+    if (dialectChanged) patch.models = keep.map(({ card, ...m }) => ({ ...m, defaults: {} }));
+    else if (keep.length !== cur.models.length) patch.models = keep;
   }
 
   let id, created = false;

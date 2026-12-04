@@ -190,7 +190,7 @@
       "symptom": "在「设置 → Antigravity」的号池里用「添加 Google 账号」加了号，号池里看得到这个号和用量，但 Antigravity 对话页一直显示「尚未登录 Antigravity 账号」，发消息报「Antigravity 调用失败：Authentication required」。常驻的 agy 进程只认服务账号自己的本机登录，号池托管登录的令牌存在号池的单独目录里，对话进程读不到；重启进程也一样。",
       "workaround": "还没有验证过的修法。可以先试本机登录：在网页终端里跑 ~/.local/bin/agy，按提示打开授权网址、把授权码贴回终端，登录完再回 Antigravity 页发一句话试试（之后号池里托管登录的号能不能作为额外账号用上，也还没验证）。不通就先用 Claude / dimensio；进展见 Issue #10。",
       "workaround_en": "No verified fix yet. You can try signing in locally: in the web terminal run ~/.local/bin/agy, open the sign-in URL it prints, paste the code back into the terminal, then send a message on the Antigravity page (whether accounts added through the pool can then be used as extra accounts has not been verified either). If that does not work, use Claude / dimensio for now; follow Issue #10.",
-      "cause": "v0.14.0 起，没配 Google OAuth 客户端时号池改由本机 agy 在单独目录里托管登录；对话用的常驻进程仍只读服务账号家目录里的本机凭据，两边没接上。已报给上游，9.91 里还没修。",
+      "cause": "v0.14.0 起，没配 Google OAuth 客户端时号池改由本机 agy 在单独目录里托管登录；对话用的常驻进程仍只读服务账号家目录里的本机凭据，两边没接上。已报给上游，正在修：修法要先用一个 Google 账号由本人完成一次真实登录、确认 agy 存凭据的格式，这一步还没做，所以 9.92（v0.16.0）里仍未修好。",
       "since": "v0.14.0",
       "fixed_in": null,
       "notify": false,

@@ -68,7 +68,8 @@ test('dialectFor：按 host 认官方服务、换成媒体接口地址；认不�
   assert.equal(H.dialectFor('https://api.us.elevenlabs.io').baseUrl, 'https://api.us.elevenlabs.io/v1');
   assert.equal(H.dialectFor('https://ark.ap-southeast.bytepluses.com/api/v3').dialect, 'ark');
   assert.equal(H.dialectFor('https://ark.cn-beijing.volces.com/api/coding/v3').baseUrl, 'https://ark.cn-beijing.volces.com/api/v3');
-  assert.deepEqual(H.dialectFor('https://relay.example.com/v1/'), { dialect: 'openai', preset: 'openai-compat', kinds: [...DIALECT_KINDS.openai], baseUrl: 'https://relay.example.com/v1' });
+  assert.deepEqual(H.dialectFor('https://relay.example.com/v1/'), { dialect: 'openai', preset: 'openai-compat', kinds: ['image', 'video', 'speech', 'music'], baseUrl: 'https://relay.example.com/v1' }, 'OpenAI 兼容网关四类都收（方言做不了的靠调用配方）');
+  assert.deepEqual(H.dialectFor('https://api.openai.com/v1').kinds, DIALECT_KINDS.openai, 'OpenAI 官方照旧只收方言能做的');
   assert.equal(H.dialectFor('https://evil-openrouter.ai.example.com/v1').dialect, 'openai', '只认真正的 host，不按子串');
   assert.equal(H.dialectFor('').preset, 'openai-compat');
   assert.equal(H.dialectFor('不是网址').baseUrl, '不是网址');
@@ -175,9 +176,27 @@ test('upsert 跳过方言做不了的种类、不是媒体的、id 不合 Studio
     models: [{ id: 'tts-1', kind: 'voice' }, { id: 'gpt-image-2', kind: 'image' }, { id: 'suno', kind: 'music' }] });
   const p = get(c.id);
   assert.equal(p.dialect, 'openai'); assert.equal(p.preset, 'openai-compat'); assert.equal(p.authStyle, 'x-api-key', 'OpenAI 兼容听模型中心的鉴权方式');
-  assert.deepEqual(p.models.map((m) => [m.id, m.kind]), [['tts-1', 'speech'], ['gpt-image-2', 'image']]);
-  assert.match(c.skipped[0].reason, /OpenAI 兼容接口 做不了音乐/);
+  // OpenAI 兼容网关：音乐也收下（真调靠调用配方，#8）
+  assert.deepEqual(p.models.map((m) => [m.id, m.kind]), [['tts-1', 'speech'], ['gpt-image-2', 'image'], ['suno', 'music']]);
+  assert.deepEqual(c.skipped, []);
   assert.deepEqual(kicked.filter((x) => x === c.id), [], 'openai 方言没有 schema：不补');
+});
+
+// GitHub #8：模型中心里加的「OpenAI 兼容 / 自定义」媒体网关（接口类型选 OpenAI 或 Gemini 都按地址认成 OpenAI 兼容），
+// 「音乐」栏识别出的 lyria 之类以前一律「暂不支持」：桥的种类只看方言白名单，没算上调用配方能发音乐
+test('OpenAI 兼容网关托管后能带音乐模型（#8）；OpenAI 官方照旧跳过音乐；换到官方地址时音乐条目不留', () => {
+  const ref = 'h-0000001c';
+  const r = H.upsert({ hubRef: ref, name: '本机媒体网关', baseUrl: 'http://127.0.0.1:8317/v1', apiKey: 'gw-test-key-HHHH',
+    models: [{ id: 'lyria-3.5', kind: 'music' }, { id: 'lyria-3-pro', kind: 'music' }] });
+  assert.deepEqual(r.skipped, []);
+  assert.deepEqual(get(r.id).models.map((m) => [m.id, m.kind]), [['lyria-3.5', 'music'], ['lyria-3-pro', 'music']]);
+  assert.equal(H.list().find((x) => x.hubRef === ref).kinds.music, 2);
+  const off = H.upsert({ hubRef: ref, baseUrl: 'https://api.openai.com/v1' });
+  assert.deepEqual(get(off.id).models, [], 'OpenAI 官方做不了音乐：换过去不留');
+  assert.match(off.skipped[0].reason, /OpenAI 做不了音乐/);
+  const again = H.upsert({ hubRef: ref, models: [{ id: 'lyria-3.5', kind: 'music' }] });
+  assert.match(again.skipped[0].reason, /做不了音乐/);
+  H.remove(ref);
 });
 
 test('upsert 的鉴权映射与连接变化：官方方言定死鉴权；换地址认不出沿用原方言；认得出换方言、卡清掉', () => {
@@ -394,7 +413,7 @@ test('detect：OpenAI 兼容地址列上游模型（只回有种类的，不带 
     : reply(404, { error: 'nope' })), async (calls) => {
     const r = await H.detect({ baseUrl: 'https://relay2.example.com/v1/', apiKey: 'relay2-test-key', authStyle: 'bearer', headers: [{ name: 'X-Org', value: 'o1' }] });
     assert.equal(r.dialect, 'openai'); assert.equal(r.preset, 'openai-compat');
-    assert.deepEqual(r.kinds, DIALECT_KINDS.openai);
+    assert.deepEqual(r.kinds, ['image', 'video', 'speech', 'music']);
     assert.deepEqual(r.models, [{ id: 'gpt-image-2', label: 'gpt-image-2', kind: 'image' }, { id: 'tts-1-hd', label: 'tts-1-hd', kind: 'speech' }, { id: 'sora-2', label: 'sora-2', kind: 'video' }]);
     assert.equal(calls.length, 1);
     const h = Object.fromEntries(Object.entries(calls[0].headers).map(([k, v]) => [k.toLowerCase(), v]));

@@ -52,7 +52,7 @@ export function createDispatch(deps) {
     const now = Date.now();
     const accounts = snapshot(t.family).filter((a) => a.id !== exclude);
     const current = exists(t.acct) && t.acct !== exclude ? t.acct : '';
-    const task = { family: t.family, est: tasks.estimate(t), rebuild: tasks.rebuildCost(t, now), warm: tasks.warm(t, now), current, parent: tasks.parentAcct(t) };
+    const task = { sid: t.sid, family: t.family, est: tasks.estimate(t), rebuild: tasks.rebuildCost(t, now), warm: tasks.warm(t, now), current, parent: tasks.parentAcct(t) };
     const rows = rankAccounts({ accounts, task, others: tasks.others(t, now), rate: meter.rate, demanded: (f) => tasks.demanded(f, now), now });
     return { rows, task };
   }

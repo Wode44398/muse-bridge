@@ -106,6 +106,7 @@
     get exitSelect() { return exitSelect; },
     get fenced() { return fenced; },
     get fetchPage() { return pages.fetchPage; },
+    get loadMore() { return pages.loadMore; },
     get fileInput() { return fileInput; },
     get goConv() { return goConv; },
     get goLocal() { return goLocal; },

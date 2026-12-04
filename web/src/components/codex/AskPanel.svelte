@@ -10,6 +10,7 @@
   import { growY } from '../../lib/codex/composer/fx.js';
   import { reduced } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   let {
     ask,                   // th.ask 的快照（kind:'perm' | 'question'）
@@ -204,7 +205,7 @@
   function skip() { submit({ cancelled: true }, -1); }
 
   async function copy() {
-    try { await navigator.clipboard.writeText(cmd); copied = true; setTimeout(() => { copied = false; }, 900); } catch {}
+    if (await copyToClipboard(cmd)) { copied = true; setTimeout(() => { copied = false; }, 900); }
   }
 
   /** 打开时：焦点落在第一项（键盘直接能选）。 */

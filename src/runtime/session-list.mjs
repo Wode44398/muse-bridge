@@ -19,37 +19,46 @@ import path from 'node:path';
 import { readdirSync, statSync, promises as fsp } from 'node:fs';
 import * as claudeProjects from '../claude-projects.mjs';
 import { sessionsDir } from './paths.mjs';
+import { sessionStartCwd, sessionStartCwdAsync, pickByCwd } from './session-cwd.mjs';
 
 const TTL = 2000;
 const STAT_CONCURRENCY = 16;
 
-// 要扫的目录（同一个目录被两个 scope 覆盖不该发生，防重复行）+ 项目表。项目表是几份小 JSON 的同步读，几毫秒，不拆。
+// 要扫的目录 + 项目表。项目表是几份小 JSON 的同步读，几毫秒，不拆。
+// 一个目录只扫一次；目录键碰撞（两个同级同字数的中文文件夹，见 session-cwd.mjs）时 ps 里有多个项目，
+// 只有这种目录才逐个文件读起始 cwd 定归属，其余目录一行不多读。
 function plan(ctx) {
   const scopes = claudeProjects.sessionScopes(ctx.claudeProjects, ctx);
   const projects = new Map();
   const dirs = [];
-  const seen = new Set();
+  const byKey = new Map();
   for (const { project: p } of scopes) {
     if (!projects.has(p.id) && !p.worktree) projects.set(p.id, p);
     const dir = sessionsDir(p.path, ctx.configDir);
     const key = process.platform === 'win32' ? dir.toLowerCase() : dir;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    dirs.push({ p, dir });
+    const had = byKey.get(key);
+    if (had) { had.ps.push(p); continue; }
+    const d = { ps: [p], dir };
+    byKey.set(key, d);
+    dirs.push(d);
   }
   return { projects, dirs };
 }
+
+// 这个文件归哪个项目：目录只对应一个项目就是它，碰撞了按起始 cwd 挑
+const ownerSync = (ps, file) => (ps.length > 1 ? pickByCwd(ps, sessionStartCwd(file)) : ps[0]);
+const ownerAsync = async (ps, file) => (ps.length > 1 ? pickByCwd(ps, await sessionStartCwdAsync(file)) : ps[0]);
 
 const row = (p, dir, name, st) => ({
   id: name.slice(0, -6), file: path.join(dir, name), mtime: st ? st.mtimeMs : 0, size: st ? st.size : 0,
   projectId: p.id, wt: p.worktree ? { cwd: p.path, branch: p.worktree.branch } : undefined,
 });
 
-// found = [{ p, rows }]（按 scope 顺序）→ 对外形状
+// found = [{ rows, owners }]（按 scope 顺序；owners[i] = rows[i] 归属的项目）→ 对外形状
 function assemble(projects, found) {
   const files = [];
   const quickFiles = [];
-  for (const { p, rows } of found) (p.quick ? quickFiles : files).push(...rows);
+  for (const { rows, owners } of found) rows.forEach((r, i) => { if (r) (owners[i].quick ? quickFiles : files).push(r); });
   files.sort((a, b) => b.mtime - a.mtime);
   quickFiles.sort((a, b) => b.mtime - a.mtime);
   return { files, quickFiles, projects };
@@ -64,27 +73,31 @@ function assemble(projects, found) {
 export function listSessionFiles(ctx) {
   const { projects, dirs } = plan(ctx);
   const found = [];
-  for (const { p, dir } of dirs) {
+  for (const { ps, dir } of dirs) {
     let entries = [];
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
     const rows = [];
+    const owners = [];
     for (const d of entries) {
       if (!d.isFile() || !d.name.endsWith('.jsonl')) continue;
+      const f = path.join(dir, d.name);
       let st = null;
-      try { st = statSync(path.join(dir, d.name)); } catch {}
+      try { st = statSync(f); } catch {}
+      const p = ownerSync(ps, f);
       rows.push(row(p, dir, d.name, st));
+      owners.push(p);
     }
-    found.push({ p, rows });
+    found.push({ rows, owners });
   }
   return assemble(projects, found);
 }
 
 async function scanAsync(ctx) {
   const { projects, dirs } = plan(ctx);
-  const lists = await Promise.all(dirs.map(async ({ p, dir }) => {
+  const lists = await Promise.all(dirs.map(async ({ ps, dir }) => {
     try {
       const names = (await fsp.readdir(dir, { withFileTypes: true })).filter((d) => d.isFile() && d.name.endsWith('.jsonl')).map((d) => d.name);
-      return { p, dir, names, rows: new Array(names.length) };
+      return { ps, dir, names, rows: new Array(names.length), owners: new Array(names.length) };
     } catch { return null; }
   }));
   const jobs = [];
@@ -98,15 +111,18 @@ async function scanAsync(ctx) {
   const worker = async () => {
     while (next < jobs.length) {
       const [l, i] = jobs[next++];
+      const f = path.join(l.dir, l.names[i]);
       let st = null;
-      try { st = await fsp.stat(path.join(l.dir, l.names[i])); } catch {}
-      l.rows[i] = row(l.p, l.dir, l.names[i], st);
+      try { st = await fsp.stat(f); } catch {}
+      const p = await ownerAsync(l.ps, f);
+      l.rows[i] = row(p, l.dir, l.names[i], st);
+      l.owners[i] = p;
     }
   };
   await Promise.all(Array.from({ length: Math.min(STAT_CONCURRENCY, jobs.length) }, worker));
   // 会话 id → { file, project }（scope 顺序先到先得，同 locateSessionPaths）
   const located = new Map();
-  for (const l of found) for (const r of l.rows) if (r && !located.has(r.id)) located.set(r.id, { file: r.file, project: l.p });
+  for (const l of found) l.rows.forEach((r, i) => { if (r && !located.has(r.id)) located.set(r.id, { file: r.file, project: l.owners[i] }); });
   const data = assemble(projects, found);
   data.located = located;
   return data;

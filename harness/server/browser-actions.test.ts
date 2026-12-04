@@ -106,7 +106,7 @@ test("modifierBits：组合键解析、认不出的给 null", () => {
   assert.equal(modifierBits("ctrl"), 2);
   assert.equal(modifierBits("ctrl+shift"), 10);
   assert.equal(modifierBits("Meta Alt"), 5);
-  assert.equal(modifierBits("hyper"), null);
+  assert.equal(modifierBits("capslock"), null);
 });
 
 test("浏览器动作结果确认 / expect / batch / 表单 / 上传 / 对话框 / 新标签 / 手势 / 截图坐标帧", { skip, timeout: 240_000 }, async () => {

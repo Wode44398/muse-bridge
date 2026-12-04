@@ -204,8 +204,11 @@ export const api = {
   // 桌面客户端的默认工作空间直接走主进程预热索引：不经过 HTTP、不闪 loading，
   // 并由 fs.watch 主动失效。项目侧栏传了 ws（任意项目绝对路径）时仍走服务端权限边界。
   // opts.q：按名字在整个目录里筛（服务端先筛后截，上千项被截断的目录靠它找到后面的项）。
+  // opts.offset / opts.limit：分页（大目录滚到底接着要下一批；刷新时按已加载的量一次要回来），只走服务端
   files: (path, ws, opts) => {
-    const q = opts?.q ? '&q=' + encodeURIComponent(opts.q) : '';
+    let q = opts?.q ? '&q=' + encodeURIComponent(opts.q) : '';
+    if (opts?.offset) q += '&offset=' + opts.offset;
+    if (opts?.limit) q += '&limit=' + opts.limit;
     const http = () => req('GET', '/api/files?path=' + encodeURIComponent(path || '') + wsQuery(ws) + q, null, opts);
     return !ws && !q && hasNativeWorkspace() ? nativeWorkspaceList(path).catch(http) : http();
   },

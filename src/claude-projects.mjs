@@ -14,6 +14,7 @@ import { authorizeProjectPath, projectLocations } from './project-paths.mjs';
 import { quickProject, quickProjects, adoptQuickBucket, inQuickRoots } from './claude-quick.mjs';
 import { relocateSavedQuick } from './claude-quick-relocate.mjs';
 import { sessionsDir } from './runtime/paths.mjs';
+import { sessionStartCwd, pickByCwd, dirKey } from './runtime/session-cwd.mjs';
 import { listWorktrees } from './claude-worktrees.mjs';
 import { lineageFor } from './runtime/desktop-lineage.mjs';
 
@@ -293,6 +294,14 @@ const foldPath = (p) => { const r = path.resolve(p); return process.platform ===
 // 从头试一遍太浪费：记下上次在哪个目录找到的（按项目表文件 + 会话 id），下次先试它；文件不在了 / 那个 scope
 // 不在了就退回逐个找。只是提示，不改结果：先试的那个命中了，从头找第一个命中的也是它（同一个 id 不会落两处）。
 const locHint = new Map();   // `${file}\0${id}` -> foldPath(scope.path)
+// 命中的目录还对应别的 scope（目录键碰撞，见 runtime/session-cwd.mjs）：按 transcript 的起始 cwd 挑出真正的那个。
+// 不碰撞时只做几次字符串比较，不读文件。
+function ownerScope(scopes, hit, configDir, file) {
+  const key = dirKey(hit.path, configDir);
+  const same = scopes.filter((s) => s === hit || dirKey(s.path, configDir) === key);
+  if (same.length < 2) return hit;
+  return pickByCwd(same, sessionStartCwd(file));
+}
 function findScope(file, ctx, id, scopes) {
   const k = `${file}\0${id}`;
   const hint = locHint.get(k);
@@ -302,9 +311,10 @@ function findScope(file, ctx, id, scopes) {
     const f = path.join(dir, id + '.jsonl');
     if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep)) continue;
     if (!existsSync(f)) continue;
+    const own = ownerScope(scopes, s, ctx.configDir, f);
     if (locHint.size > 4000) locHint.clear();
-    locHint.set(k, foldPath(s.path));
-    return { scope: s, dir, file: f };
+    locHint.set(k, foldPath(own.path));
+    return { scope: own, dir, file: f };
   }
   locHint.delete(k);
   return null;

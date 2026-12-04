@@ -99,3 +99,31 @@ test('托管服务还没有这个模型：set 走模型中心去加，不绕过�
   assert.match(r, /^failed:在模型中心添加这个模型没成/);
   assert.equal(P.getProvider(hubbed.id, 'admin').models.length, 0);
 });
+
+// GitHub #8：模型中心里加的自定义媒体网关（接口类型选 Gemini，地址认不出 = OpenAI 兼容），「音乐」栏的 lyria 以前「暂不支持」，
+// studio_config.preview 能通、set 却报「这个服务的媒体接口做不了音乐」。现在网关收得下音乐、照配方调。
+test('自定义媒体网关的音乐模型（#8）：模型中心视图能加音乐；set 带配方加进去、Studio 音乐目录列得出', async () => {
+  H.setHubPrefs({ agentMediaConfig: true });
+  const { service } = H.createHubFromDetect({
+    kind: 'gemini', baseUrl: 'http://127.0.0.1:8317', key: 'gw-ops-key-0123456789',
+    catalog: [{ id: 'img-gw', kind: 'image' }, { id: 'lyria-3.5', kind: 'music' }, { id: 'lyria-3-pro', kind: 'music' }],
+    assign: [{ id: 'img-gw', agents: ['studio'] }],
+  });
+  assert.ok(service.media?.kinds.includes('music'), '服务视图的媒体种类带音乐（前端「音乐」栏据此能勾）');
+  const sp = P.hostProviders().find((x) => x.hubRef === service.id);
+  assert.equal(sp.dialect, 'openai'); assert.equal(sp.preset, 'openai-compat');
+  const MUSIC = { submit: { method: 'POST', path: '/v1beta/models/{{model}}:generateContent', body: { contents: [{ parts: [{ text: '{{prompt}}' }] }] } }, result: { binary: true, mime: 'audio/mpeg' } };
+  const pv = await run('studio_config.preview', { model: `${sp.id}/lyria-3.5`, kind: 'music', recipe: MUSIC, prompt: '钢琴' });
+  assert.equal(pv.request.submit.url, 'http://127.0.0.1:8317/v1beta/models/lyria-3.5:generateContent');
+  const r = await run('studio_config.set', { model: `${sp.id}/lyria-3.5`, kind: 'music', recipe: MUSIC });
+  assert.equal(r.added, true);
+  assert.equal(r.config.kind, 'music');
+  assert.ok(P.getProvider(sp.id, 'admin').models.some((m) => m.id === 'lyria-3.5' && m.kind === 'music'));
+  // Studio 的音乐目录（agent 的 studio.models）列得出
+  const g = await run('studio.models', { kind: 'music' });
+  assert.ok(JSON.stringify(g).includes(`${sp.id}/lyria-3.5`), 'Studio 音乐目录列得出');
+  // 没配方的音乐模型也能在模型中心勾给 Media Studio（真调时才要配方）
+  const a = H.assignHubModels(service.id, [{ id: 'lyria-3-pro', agents: ['studio'] }]);
+  assert.deepEqual(a.warnings, []);
+  assert.ok(P.getProvider(sp.id, 'admin').models.some((m) => m.id === 'lyria-3-pro'));
+});

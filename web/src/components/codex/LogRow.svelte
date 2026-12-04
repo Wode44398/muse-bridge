@@ -19,6 +19,7 @@
   } from '../../lib/codex/thread/words.js';
   import { streamFade } from '../../lib/codex/thread/streamFade.js';
   import { grow, sweep, settleLine } from '../../lib/codex/thread/fx.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   let { row, turn, sid = '', fresh = false } = $props();
 
@@ -175,7 +176,7 @@
 
   let copied = $state(false);
   async function copyOut() {
-    try { await navigator.clipboard.writeText(String(row.out || '')); copied = true; setTimeout(() => { copied = false; }, 900); } catch {}
+    if (await copyToClipboard(String(row.out || ''))) { copied = true; setTimeout(() => { copied = false; }, 900); }
   }
 
   const termState = $derived(

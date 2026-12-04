@@ -36,6 +36,7 @@
 
   import FreezeGroup from '../FreezeGroup.svelte';
   import { frozenShort, isFrozenNow } from '../../../../lib/poolFreeze.svelte.js';
+  import { copyText as copyToClipboard } from '../../../../lib/clipboard.js';
 
   let { pid = '', push, pop } = $props();
 
@@ -136,11 +137,10 @@
 
   async function copyOAuthUrl() {
     if (!oauthUrl) return;
-    try {
-      await navigator.clipboard.writeText(oauthUrl);
+    if (await copyToClipboard(oauthUrl)) {
       copiedUrl = true;
       setTimeout(() => { copiedUrl = false; }, 1800);
-    } catch {}
+    }
   }
 
   async function submitOAuthFinish() {

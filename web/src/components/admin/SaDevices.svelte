@@ -11,6 +11,7 @@
   import { sa, loadDevs, saToast, saConfirm, fmtAgo, pageVisible } from '../../lib/serverAdmin.svelte.js';
   import { t, tc, tr, locale, isEn } from '../../lib/i18n.js';
   import SaPairCard from '../pairing/SaPairCard.svelte';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   // 打开即拉、之后每 5s 刷一次（在线状态要跟得上；设备事件只推给设备主人，看所有人的设备只能轮询）；
   // 页面在后台时不拉（R6）。手动刷新走 sa.tick（外层刷新按钮只加 tick，不再另拉一次）。
@@ -35,7 +36,7 @@
   const mb = (n) => (n ? (n / 1048576).toFixed(0) + ' MB' : '');
   const err = (e) => tr(e?.body?.error || e?.message || String(e));
   const loc = () => (isEn() ? locale() : undefined);
-  function copy(text, msg = t('已复制')) { navigator.clipboard?.writeText(text).then(() => saToast(msg)).catch(() => saToast(t('复制失败'), true)); }
+  function copy(text, msg = t('已复制')) { copyToClipboard(text).then((ok) => saToast(ok ? msg : t('复制失败'), !ok)); }
   // owner 键是 'u:<账号 id>'（S2-4：新账号 id = 名字-随机串，老账号 = 用户名）：用户列表拉到过就换成登录名
   const ownerName = (o) => {
     if (!o || o === 'admin') return t('管理员');

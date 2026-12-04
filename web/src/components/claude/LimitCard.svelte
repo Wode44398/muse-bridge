@@ -10,6 +10,7 @@
   import { limitResume, fetchLimitResume, setLimitAutoContinue } from '../../lib/chat.svelte.js';
   import { t, tc, isEn, locale } from '../../lib/i18n.js';
   import { GLYPHS } from '../../visuals/data.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   let { m, last = false, sid = '', onRetry } = $props();
 
@@ -69,7 +70,7 @@
   let open = $state(false);
   let copied = $state(false);
   async function copy() {
-    try { await navigator.clipboard.writeText(details); copied = true; setTimeout(() => { copied = false; }, 1400); } catch {}
+    if (await copyToClipboard(details)) { copied = true; setTimeout(() => { copied = false; }, 1400); }
   }
 
   // 用量仪表图标：原版字形（visuals/data.js 的 GLYPHS.usageGauge：{ viewBox, transform?, d }，填充轮廓）

@@ -6,6 +6,7 @@
   import { untrack } from 'svelte';
   import { sa, loadPublicAccess, applyPublicAccess, restartPublicAccess, saToast, saConfirm, fmtAgo, pageVisible } from '../../lib/serverAdmin.svelte.js';
   import { t, tc, tr } from '../../lib/i18n.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   const pa = $derived(sa.publicAccess);
   const port = $derived(pa?.port || sa.overview?.phonePort || 8787);
@@ -89,7 +90,7 @@
     busy = false;
   }
 
-  function copy(text) { navigator.clipboard?.writeText(text).then(() => saToast(t('地址已复制'))).catch(() => saToast(t('复制失败'), true)); }
+  function copy(text) { copyToClipboard(text).then((ok) => saToast(ok ? t('地址已复制') : t('复制失败'), !ok)); }
 
   // lastProbe 恒是对象，at === 0 = 还没探过（关着、刚起的宽限期里、刚切模式）
   const probeLine = $derived(!pa?.lastProbe?.at ? (pa?.url ? t('还没检查') : '—')

@@ -151,3 +151,33 @@ test('成员改不了管理员共享的服务的配置；删服务连带清掉�
   const f = path.join(tmp, 'studio-providers', 'model-config.json');
   assert.ok(existsSync(f) && !readFileSync(f, 'utf8').includes(shared.id));
 });
+
+// GitHub #8：「OpenAI 兼容 / 自定义」网关的音乐模型。方言自带的适配器做不了音乐，但配方适配器做得了——
+// 以前服务记录、托管同步、目录、新建条目一律按方言白名单挡掉，预演能通、写入被拒。
+test('OpenAI 兼容网关的音乐模型（#8）：条目收得下、目录列得出；没配方提交报「调用配方」，有配方走配方适配器打网关自己的地址', async () => {
+  const gw = P.createProvider({ name: '媒体网关', preset: 'openai-compat', dialect: 'openai', baseUrl: 'https://gw.example/v1', apiKey: KEY,
+    models: [{ id: 'lyria-3-pro', kind: 'music' }] }, 'admin');
+  const MUSIC = { submit: { method: 'POST', path: '/music/generate', body: { model: '{{model}}', prompt: '{{prompt}}' } }, result: { binary: true, mime: 'audio/mpeg' } };
+  const { view } = MC.writeConfig('admin', { key: `${gw.id}/lyria-3.5`, create: { kind: 'music' }, recipe: MUSIC });
+  assert.equal(view.exists, true);
+  assert.equal(view.kind, 'music');
+  assert.ok(view.provider.kinds.includes('music'), 'studio_config.get 的 provider.kinds 带上音乐');
+  assert.deepEqual(view.provider.needRecipe, ['music'], '哪几类要靠配方');
+  const listed = catalogMod.catalog('admin').kinds.music.groups.find((g) => g.provider.id === gw.id);
+  assert.deepEqual(listed?.models.map((m) => m.id).sort(), ['lyria-3-pro', 'lyria-3.5'], '音乐目录列得出');
+  // 没配方的：提交就报人话，不去连上游
+  await withFetch(() => { throw new Error('不该联网'); }, async () => {
+    assert.throws(() => jobs.startJob(admin, { kind: 'music', key: `${gw.id}/lyria-3-pro`, prompt: '钢琴' }), (e) => e.status === 409 && /调用配方/.test(e.message));
+  });
+  // 有配方的：照配方组装请求，发到网关自己的地址
+  await withFetch(() => new Response(Buffer.from('ID3MP3'), { headers: { 'content-type': 'audio/mpeg' } }), async (calls) => {
+    const { done } = jobs.startJob(admin, { kind: 'music', key: `${gw.id}/lyria-3.5`, prompt: '钢琴小品' });
+    const fin = await done;
+    assert.equal(fin.state, 'done', fin.error);
+    assert.equal(calls[0].url, 'https://gw.example/v1/music/generate');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { model: 'lyria-3.5', prompt: '钢琴小品' });
+    assert.equal(fin.result[0].kind, 'music');
+  });
+  // OpenAI 官方的接口是定死的：照旧不收音乐
+  assert.throws(() => P.createProvider({ name: 'OpenAI', preset: 'openai', dialect: 'openai', baseUrl: 'https://api.openai.com/v1', models: [{ id: 'x-music', kind: 'music' }] }, 'admin'), /不能做/);
+});

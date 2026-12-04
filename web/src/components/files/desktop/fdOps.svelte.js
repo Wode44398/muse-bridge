@@ -14,6 +14,7 @@ import { isEn, t, tc, tr } from '../../../lib/i18n.js';
 import { M } from '../../../lib/files/wsMotion.js';
 import { fmtSize, kindOf, mintShareLink, newShareDialog } from '../../../lib/files/common.js';
 import { baseName, foldAbs, joinPath } from './fdLook.js';
+import { copyText as copyToClipboard } from '../../../lib/clipboard.js';
 
 export function createFdOps(P) {
   // —— 文件操作 ——
@@ -367,7 +368,7 @@ export function createFdOps(P) {
     }
   }
   async function copyText(text, note = t('已复制')) {
-    try { await navigator.clipboard.writeText(text); P.toast(note); } catch { P.toast(t('复制失败')); }
+    P.toast((await copyToClipboard(text)) ? note : t('复制失败'));
   }
 
   // —— 分享链接（仅 primary：由 bridge 服务端铸造）。文件也铸成只含它的分享空间（/w/），同 FilesPanel ——

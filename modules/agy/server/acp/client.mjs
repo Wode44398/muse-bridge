@@ -1443,12 +1443,26 @@ export class AcpClient {
         if (cur === String(targetVal)) return;
         const allowed = flattenConfigValues(opt);
         if (allowed.length > 0 && !allowed.includes(String(targetVal))) return;
+      } else if (configId === 'thought_level' && opts.length) {
+        // 已拿到这个会话的配置项、里面却没有思考档：当前模型不提供（比如 Orchestrator 系列）。
+        // 照发 agy 会报 Thinking level "high" is not offered，整轮失败（GitHub bridge#9）
+        return;
       }
-      const res = await this.request('session/set_config_option', {
-        sessionId: id,
-        configId: opt?.id || configId,
-        value: String(targetVal),
-      }, 20_000);
+      let res;
+      try {
+        res = await this.request('session/set_config_option', {
+          sessionId: id,
+          configId: opt?.id || configId,
+          value: String(targetVal),
+        }, 20_000);
+      } catch (err) {
+        // 思考档只是偏好：设不上（配置快照还是旧模型的、档位已不提供）就按模型自己的档位跑，别让整轮失败
+        if (configId === 'thought_level') {
+          console.log(`[agy] 会话 ${id} 跳过思考档 ${targetVal}：${err?.message || err}`);
+          return;
+        }
+        throw err;
+      }
       if (configId === 'mode') this.agentModes.set(id, String(targetVal));
       if (res?.configOptions && mounted) {
         this._noteAgentMode(id, res.configOptions);

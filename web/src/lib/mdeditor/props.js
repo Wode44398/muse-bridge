@@ -11,6 +11,7 @@
 // __kinds 记住「这一条现在是什么类型」，只活在面板生命周期内，不落文件。
 import { WidgetType } from '@codemirror/view';
 import { parseYamlProps, propKind, PROP_ICONS } from '../obsmd.js';
+import { copyText as copyToClipboard } from '../clipboard.js';
 import { t as tt } from '../i18n.js';   // 本文件局部变量大量叫 t（事件目标/胶囊节点），翻译函数用别名
 
 // ============================== 模型：frontmatter 块 ↔ 属性项 ==============================
@@ -566,8 +567,9 @@ function dropChip(root, view, row, i) {
 
 // —— 右键/图标菜单 ——
 async function clip(root, text) {
-  try { await navigator.clipboard.writeText(text); root.__opts?.flash?.(tt('已复制')); return true; }
-  catch { root.__opts?.flash?.(tt('无法写入剪贴板')); return false; }
+  const ok = await copyToClipboard(text);
+  root.__opts?.flash?.(ok ? tt('已复制') : tt('无法写入剪贴板'));
+  return ok;
 }
 function menuItems(root, view, row) {
   const key = row.dataset.key;

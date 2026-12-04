@@ -21,6 +21,8 @@ export const NO_META = { truncated: false, total: 0 };
 const SKEL_AFTER = 140, SKEL_MIN = 260;   // 等超过这么久才出骨架；出了至少留这么久（一闪而过的骨架比没有更难看）
 const PULL_AT = 62;                       // 下拉刷新：拉过这么多松手才刷新
 const FLIP_MAX = 700;                     // 一页里的项目多过这个数就不逐项量位置了（上千项的目录，直接到位）
+const BATCH = 1500;                       // 服务端列目录一批给这么多；大目录滚到底接着要下一批
+const MORE_AT = 1600;                     // 离底部不到这么多像素就去要下一批（滚到底之前就接上，不停顿）
 const flush = () => { try { flushSync(); } catch {} };
 const dimPrev = (p) => `translateX(${(-30 * (1 - p)).toFixed(2)}%)`;
 
@@ -37,6 +39,8 @@ export class PageModel {
   skel = $state(false);               // 骨架显出来了
   loadErr = $state('');
   listMeta = $state(NO_META);
+  more = $state(false);               // 下一批还在路上
+  moreErr = $state('');               // 下一批没要到（点底部那一行重试）
   meta = $state({});
   leaving = $state(false);
   el = null; sc = null; inner = null; ptr = null;   // 挂上来的元素（PanelBody 经 pageMount 交过来）
@@ -200,8 +204,10 @@ export function createPanelPages(P) {
     pg.ctrl?.abort();
     const ctrl = (pg.ctrl = new AbortController());
     const timer = setTimeout(() => ctrl.abort(), 15000);   // 半开 socket 永挂兜底：15s 超时
+    // 已经往下加载过几批的大目录：刷新时按已加载的量（凑整到一批）一次要回来，不然对账会把后面几批当成被删掉
+    const limit = pg.items.length > BATCH ? Math.ceil(pg.items.length / BATCH) * BATCH : 0;
     try {
-      const r = P.desktopNative ? await nativeWorkspaceList(p, P.desktopLocationId) : await api.files(p, P.cloudRoot, { signal: ctrl.signal });
+      const r = P.desktopNative ? await nativeWorkspaceList(p, P.desktopLocationId) : await api.files(p, P.cloudRoot, { signal: ctrl.signal, limit });
       const meta = r.truncated ? { truncated: true, total: r.total || 0 } : NO_META;
       LIST_CACHE.set(key, r.items || []);
       LIST_META.set(key, meta);
@@ -246,6 +252,33 @@ export function createPanelPages(P) {
     const old = new Map(pg.items.map((x) => [x.name, x]));
     const next = list.map((x) => { const o = old.get(x.name); return o && o.nativeThumb && o.mtime === x.mtime ? { ...x, nativeThumb: o.nativeThumb, nativeThumbW: o.nativeThumbW, nativeThumbH: o.nativeThumbH } : x; });
     reflow(() => { pg.items = next; }, { page: pg });
+  }
+  // 大目录接着要下一批：offset 就是手上已有的项数（乐观删掉 / 新传的，服务端那边同样少了 / 多了，位置对得上），
+  // 按名字去重后接在后面。期间整页刷新过（seq 变了）就作废，以刷新那份为准。
+  async function loadMore(pg) {
+    if (!pg || pg.kind !== 'dir' || pg.more || !pg.loaded || pg.loading || !pg.listMeta.truncated || P.isLocal || P.desktopNative) return;
+    const my = pg.seq, key = pg.lk;
+    pg.more = true; pg.moreErr = '';
+    try {
+      const r = await api.files(pg.path, P.cloudRoot, { offset: pg.items.length });
+      if (my !== pg.seq) return;
+      const have = new Set(pg.items.map((x) => x.name));
+      const add = (r.items || []).filter((x) => !have.has(x.name));
+      const meta = r.truncated ? { truncated: true, total: r.total || 0 } : NO_META;
+      pg.listMeta = meta;
+      LIST_META.set(key, meta);
+      if (add.length) pg.items = [...pg.items, ...add];
+      LIST_CACHE.set(key, pg.items);
+      if (key === ROOT_LIST_KEY) rememberRoot(pg.items, meta);
+    } catch (e) {
+      if (my === pg.seq) pg.moreErr = tr(e.body?.error || '') || tr(e.message || '') || t('加载失败');
+    } finally { pg.more = false; }
+  }
+  // 滚到离底部不远了：要下一批（出过错就等点重试，不在滚动里反复撞）
+  function nearEnd(pg) {
+    const sc = pg.sc;
+    if (!sc || pg.more || pg.moreErr || pg.q || !pg.listMeta.truncated) return;
+    if (sc.scrollHeight - sc.scrollTop - sc.clientHeight < MORE_AT) loadMore(pg);
   }
   function ensure(pg) { if (pg && pg.kind === 'dir' && !pg.loaded && !pg.loading) fetchPage(pg, { quiet: true }); }
 
@@ -466,7 +499,7 @@ export function createPanelPages(P) {
     const sc = pg.sc;
     rest(pg, pg === top || pg.leaving ? 'top' : 'under');
     if (pg.top) sc.scrollTop = pg.top;
-    const onScroll = () => { pg.top = sc.scrollTop; if (pg === top) syncEdge(pg); };
+    const onScroll = () => { pg.top = sc.scrollTop; if (pg === top) { syncEdge(pg); nearEnd(pg); } };
     let tch = null;
     const onTs = (e) => {
       if (e.touches.length !== 1 || pg !== top || pg.isHome || P.gestureBusy?.()) { tch = null; return; }
@@ -518,6 +551,7 @@ export function createPanelPages(P) {
     get popTo() { return popTo; },
     get enterDir() { return enterDir; },
     get fetchPage() { return fetchPage; },
+    get loadMore() { return loadMore; },
     get reflow() { return reflow; },
     get morphView() { return morphView; },
     get syncEdge() { return syncEdge; },

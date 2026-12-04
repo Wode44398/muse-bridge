@@ -36,6 +36,17 @@ export const DIALECT_AUTH = Object.freeze({
 // 方言不需要接口地址（vertex 按区域拼 Google 的地址、本机模型固定端口）
 export const NO_BASEURL = new Set(['vertex', 'local']);
 
+// 服务收得下哪几种模型。「OpenAI 兼容 / 自定义」网关（openai 方言、不是 OpenAI 官方）的接口长什么样只有用户知道：
+// 方言自带的适配器做不了的种类（音乐）也收下——模型中心的「音乐」栏能勾、Studio 目录列得出——真调靠这个模型的
+// 调用配方（model-config 的 recipe，配方适配器四类都能发）；没写配方的提交时报人话（jobs.mjs）。GitHub #8。
+// 官方预设的接口是定死的，照旧只收方言能做的。巡检自动发现（discovery）仍只按方言收，不会自己冒出没配方的音乐模型。
+export function hostKinds(dialect, preset) {
+  if (dialect === 'openai' && preset !== 'openai') return [...KINDS];
+  return [...(DIALECT_KINDS[dialect] || [])];
+}
+/** 这一类在这个方言上要靠调用配方才调得了（方言自带的适配器做不了）。 */
+export const needsRecipe = (dialect, kind) => !(DIALECT_KINDS[dialect] || []).includes(kind);
+
 const m = (id, kind, label) => ({ id, kind, ...(label ? { label } : {}) });
 
 export const PRESETS = Object.freeze([

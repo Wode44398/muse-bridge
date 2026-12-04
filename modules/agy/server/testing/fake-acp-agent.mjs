@@ -373,7 +373,11 @@ const pendingClientCalls = new Map();
 const pendingSubagentPerms = new Map(); // subId -> () => Promise<void>
 let clientReqSeq = 1;
 
+// 模拟真 agy 的 Orchestrator 系列：没有思考档位，配置项里不出 thought_level，硬设档位报错
+const NO_THOUGHT_MODELS = { 'gemini-pro-orchestrator-neon': 'Orchestrator (Neon)' };
+
 function thoughtOptionsFor(model) {
+  if (NO_THOUGHT_MODELS[model]) return [];
   if (model === 'gemini-4-hydrogen') {
     return [
       { value: 'low', name: 'Low' },
@@ -401,16 +405,17 @@ function buildConfigOptions(cfg) {
         { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
         { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
         { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+        ...Object.entries(NO_THOUGHT_MODELS).map(([value, name]) => ({ value, name })),
       ],
     },
-    {
+    ...(thoughtOptionsFor(cfg.model).length ? [{
       id: 'thought_level',
       name: 'Thinking Level',
       category: 'thought_level',
       type: 'select',
       currentValue: cfg.thought_level,
       options: thoughtOptionsFor(cfg.model),
-    },
+    }] : []),
     {
       id: 'mode',
       name: 'Mode',
@@ -439,7 +444,7 @@ function sessionResultPayload(sessionId, cfg) {
   return {
     sessionId,
     models: {
-      currentModelId: `${cfg.model}-${cfg.thought_level}`,
+      currentModelId: NO_THOUGHT_MODELS[cfg.model] ? cfg.model : `${cfg.model}-${cfg.thought_level}`,
       availableModels: [
         { modelId: 'gemini-4-carbon-medium', name: 'Gemini 4 Carbon (Medium)' },
         { modelId: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (XHigh)' },
@@ -747,9 +752,13 @@ rl.on('line', async (line) => {
       live.cfg.model = value;
       const allowedThoughts = thoughtOptionsFor(value).map((o) => o.value);
       if (!allowedThoughts.includes(live.cfg.thought_level)) {
-        live.cfg.thought_level = 'medium';
+        live.cfg.thought_level = allowedThoughts.length ? 'medium' : '';
       }
     } else if (configId === 'thought_level') {
+      if (NO_THOUGHT_MODELS[live.cfg.model]) {
+        send({ id, error: { code: -32602, message: `Thinking level "${value}" is not offered for model "${NO_THOUGHT_MODELS[live.cfg.model]}"` } });
+        return;
+      }
       const allowed = thoughtOptionsFor(live.cfg.model).map((o) => o.value);
       if (!allowed.includes(value)) {
         send({ id, error: { code: -32602, message: `Unsupported thought_level ${value} for model ${live.cfg.model}` } });

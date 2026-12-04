@@ -206,8 +206,8 @@
               </div>
             {/if}
             {#if pg.listMeta.truncated && !pg.q && !P.isLocal && !P.desktopNative && pg.items.length}
-              <!-- 上千项的目录服务端只给前 1500 项（文件夹排在前面）：放在顶上明说，并把人引到能找全的搜索上 -->
-              <div class="note">{t('这里一共 {total} 项，只列出了前 {shown} 项（文件夹排在前面），其余的可以', { total: pg.listMeta.total, shown: pg.items.length })}<button type="button" data-own onclick={P.openSearch}>{t('按名字搜索')}</button>{t('。')}</div>
+              <!-- 上千项的目录服务端一批给 1500 项（文件夹在前、按名字排），滚到底接着要下一批：放在顶上明说，想直接找的引到搜索上 -->
+              <div class="note">{t('这里一共 {total} 项，已列出 {shown} 项，往下滑会接着加载；想直接找某一项可以', { total: pg.listMeta.total, shown: pg.items.length })}<button type="button" data-own onclick={P.openSearch}>{t('按名字搜索')}</button>{t('。')}</div>
             {/if}
 
             {#if pg.skel}
@@ -278,6 +278,14 @@
                     {#each pg.showFiles as f (pg.keyOf(f))}{@render tile(pg, f, pg.viewMode === 'large' ? SZ.large : SZ.grid, true)}{/each}
                   </div>
                 {/if}
+              {/if}
+              {#if pg.listMeta.truncated && !P.isLocal && !P.desktopNative && pg.items.length}
+                <!-- 大目录的下一批：滚近底部会自己要（panelPages 的 nearEnd）；这一行是在途提示，没要到时点它重试 -->
+                <button type="button" class="more-row" data-own data-fk="#more" disabled={pg.more} onclick={() => P.loadMore(pg)}>
+                  {#if pg.more}{t('正在加载后面的项目…')}
+                  {:else if pg.moreErr}{t('没加载出来（{reason}），点这里再试', { reason: pg.moreErr })}
+                  {:else}{t('还有 {n} 项，加载更多', { n: Math.max(0, pg.listMeta.total - pg.items.length) })}{/if}
+                </button>
               {/if}
               {#if pg.isEmpty && !(isTop && P.pendingUps.length)}
                 <!-- 打不开（没权限 / 不存在 / 断网）与「真的是空的」分开说：整机浏览时前者很常见 -->

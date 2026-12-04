@@ -9,6 +9,7 @@
   import { renderMarkdown } from '../../../lib/md.js';
   import { ic } from '../icons.js';
   import { kindText, capsText, SUB_TEXT, subDone } from './community.js';
+  import { copyText as copyToClipboard } from '../../../lib/clipboard.js';
 
   let { plugin, name = '', toast = () => {}, confirm = async () => true, onBack = () => {} } = $props();
 
@@ -61,7 +62,7 @@
       : t('登录没成：{reason}', { reason: tr(r.error || '') || t('未知原因') });
   }
   function cancelDevice() { stopDevice(); device = null; deviceMsg = ''; }
-  async function copyCode() { try { await navigator.clipboard.writeText(device.userCode); toast(t('已复制')); } catch { toast(device.userCode); } }
+  async function copyCode() { toast((await copyToClipboard(device.userCode)) ? t('已复制') : device.userCode); }
 
   let tokenOpen = $state(false);
   let token = $state('');

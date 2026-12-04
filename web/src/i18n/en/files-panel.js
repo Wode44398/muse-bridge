@@ -261,7 +261,10 @@ export default {
   '可以在电脑的回收站里还原。': 'You can restore it from the Recycle Bin on your computer.',
   '{n} 项没能移到回收站：{reason}': { one: 'Couldn’t move {n} item to Recycle Bin: {reason}', other: 'Couldn’t move {n} items to Recycle Bin: {reason}' },
   '{n} 项没能移到回收站': { one: 'Couldn’t move {n} item to Recycle Bin', other: 'Couldn’t move {n} items to Recycle Bin' },
-  '这里一共 {total} 项，只列出了前 {shown} 项（文件夹排在前面），其余的可以': 'This folder has {total} items. Showing the first {shown} (folders first). Find the rest with ',
+  '这里一共 {total} 项，已列出 {shown} 项，往下滑会接着加载；想直接找某一项可以': 'This folder has {total} items. {shown} loaded so far; more load as you scroll. To jump to one, ',
+  '正在加载后面的项目…': 'Loading more…',
+  '没加载出来（{reason}），点这里再试': 'Couldn’t load more ({reason}). Tap to try again',
+  '还有 {n} 项，加载更多': '{n} more · Load more',
   '按名字搜索': 'search by name',
   // —— 手机 App 内置下载（lib/downloads.svelte.js：下到手机「下载」文件夹，进度进「传输」面板）——
   '开始下载 {name}': 'Downloading {name}',

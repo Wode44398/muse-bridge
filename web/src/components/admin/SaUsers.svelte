@@ -7,6 +7,7 @@
   import { t, tc, tr } from '../../lib/i18n.js';
   import SaAdminSessions from './SaAdminSessions.svelte';
   import SaAccess from './SaAccess.svelte';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   $effect(() => { sa.tick; loadUsers(); });
 
@@ -41,7 +42,7 @@
   }
   const revokeInvite = (i) => post('/api/admin/invite/revoke', { code: i.code }, t('已作废'));
   const fmtDate = (ms) => (ms ? new Date(ms).toLocaleDateString() : '');
-  function copyText(text, msg = t('已复制')) { navigator.clipboard?.writeText(text).then(() => saToast(msg)).catch(() => {}); }
+  function copyText(text, msg = t('已复制')) { copyToClipboard(text).then((ok) => saToast(ok ? msg : t('复制失败'), !ok)); }
 
   async function post(path, body, okMsg) {
     try { const r = await api.post(path, body); if (r?.error) throw new Error(r.error); if (okMsg) saToast(okMsg); loadUsers(); return true; }

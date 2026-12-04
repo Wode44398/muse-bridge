@@ -102,6 +102,35 @@ test('AcpClient：并发单飞启动、请求超时、崩溃自动重启后按�
   assert.match(turnRes.text, /model=gemini-4-hydrogen\/xhigh\/accept-edits/);
 });
 
+test('AcpClient：模型没有思考档（Orchestrator）时不硬设上次选的 high，整轮照常跑（GitHub bridge#9）', async () => {
+  // 新会话：上次在别的模型上选了 high，这次直接选 Orchestrator
+  const snap = await client.createSession({
+    cwd: projectDir,
+    desiredConfig: { model: 'gemini-pro-orchestrator-neon', thought_level: 'high', mode: 'default' },
+  });
+  assert.ok(snap.sessionId);
+  assert.equal(snap.configOptions.some((c) => c.id === 'thought_level'), false, 'Orchestrator 没有思考档这一项');
+  const t1 = await client.runPrompt({
+    sessionId: snap.sessionId,
+    cwd: projectDir,
+    promptBlocks: [{ type: 'text', text: '新会话直接用 Orchestrator' }],
+  });
+  assert.equal(t1.status, 'completed');
+  assert.match(t1.text, /model=gemini-pro-orchestrator-neon\/\/default/);
+
+  // 在线会话：先在 Carbon 上设 high，再切到 Orchestrator，下一轮仍带着 high 补发配置
+  const s2 = await client.createSession({ cwd: projectDir, desiredConfig: { model: 'gemini-4-carbon', thought_level: 'high' } });
+  await client.setConfigOption(s2.sessionId, 'model', 'gemini-pro-orchestrator-neon', { cwd: projectDir });
+  await client.applyDesiredConfig(s2.sessionId, { model: 'gemini-pro-orchestrator-neon', thought_level: 'high' });
+  const t2 = await client.runPrompt({
+    sessionId: s2.sessionId,
+    cwd: projectDir,
+    promptBlocks: [{ type: 'text', text: '切到 Orchestrator 后再发一轮' }],
+  });
+  assert.equal(t2.status, 'completed');
+  assert.match(t2.text, /model=gemini-pro-orchestrator-neon\//);
+});
+
 test('AcpClient：同会话并发 load 合并复用且与 close/prompt 严格串行互斥', async () => {
   const snap = await client.createSession({ cwd: projectDir });
   const sid = snap.sessionId;

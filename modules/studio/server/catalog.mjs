@@ -8,12 +8,12 @@ import { createHash } from 'node:crypto';
 import { IMG_OPENROUTER, IMAGE_MODEL_DEFAULT, VEO_MODEL_DEFAULT, TTS_MODEL_DEFAULT, MUSIC_MODEL_DEFAULT } from '@bridge/core/config/capabilities.mjs';
 import { effectiveStudioSettings } from '@bridge/core/runtime/studio-settings.mjs';
 import { usableProviders, findProvider, parseModelKey, modelKey, providersRev, isMemberOwner } from './providers.mjs';
-import { KINDS, DIALECT_KINDS } from './presets.mjs';
+import { KINDS, DIALECT_KINDS, hostKinds, needsRecipe } from './presets.mjs';
 import { cardFor, paramSourceOf } from './cards/index.mjs';
 import { decorateSpec } from './discovery/labels.mjs';
 import { vendorOf } from './discovery/sources.mjs';
 import { usedModel, discoveryRev, rejectedFor } from './discovery/store.mjs';
-import { modelConfigRev } from './model-config/store.mjs';
+import { modelConfigRev, getModelConfig } from './model-config/store.mjs';
 import { markRejected } from './cards/rejected.mjs';
 import { googleDialectOf } from './cards/google.mjs';
 import { LOCAL_IMAGE_MODEL } from './adapters/local-image.mjs';
@@ -136,6 +136,9 @@ export function resolveAny(keyOrId, kind, owner) {
   return resolveBare(keyOrId, kind, owner);
 }
 
+// 调得了：方言自带的适配器做得了这一类，或者给它写了调用配方（OpenAI 兼容网关上的音乐模型只能靠配方，#8）
+const runnable = (p, m) => !needsRecipe(p.dialect, m.kind) || !!getModelConfig(p.owner, p.id, m.id)?.recipe;
+
 const BUILTIN_DEFAULT = { image: IMAGE_MODEL_DEFAULT, video: VEO_MODEL_DEFAULT, speech: TTS_MODEL_DEFAULT, music: MUSIC_MODEL_DEFAULT };
 
 /** 这个人这种媒体的默认模型：设置里选的（个人压过主机）→ 内置默认（裸 id 解析）→ 目录里第一个能用的。 */
@@ -150,8 +153,8 @@ export function defaultFor(kind, owner, { fallbackBare } = {}) {
   try { bare = resolveBare(fallbackBare || BUILTIN_DEFAULT[kind], kind, owner); } catch {}
   if (bare) return bare;
   for (const p of usableProviders(owner)) {
-    if (!p.enabled || !DIALECT_KINDS[p.dialect].includes(kind)) continue;
-    const entry = p.models.find((m) => m.enabled && m.kind === kind && !m.shelf && !m.gone);
+    if (!p.enabled || !hostKinds(p.dialect, p.preset).includes(kind)) continue;
+    const entry = p.models.find((m) => m.enabled && m.kind === kind && !m.shelf && !m.gone && runnable(p, m));
     if (entry) return { provider: p, entry, card: cardFor(p, entry) };
   }
   return null;
@@ -169,7 +172,7 @@ export function catalog(owner) {
   for (const kind of KINDS) {
     const groups = [];
     for (const p of providers) {
-      if (!DIALECT_KINDS[p.dialect].includes(kind)) continue;
+      if (!hostKinds(p.dialect, p.preset).includes(kind)) continue;
       const live = p.models.filter((m) => m.enabled && m.kind === kind && !m.gone);
       const models = live.filter((m) => !m.shelf).map((m) => resolvedModel(p, m, owner));
       // 备选（聚合服务建底时的存量）只给轻条目，放在 shelf 里（老前端只认 models，不受影响）

@@ -18,11 +18,11 @@ import { protectedTarget } from '@bridge/core/routes/file-core.mjs';
 import { studioOwnerDir, effectiveStudioSettings } from '@bridge/core/runtime/studio-settings.mjs';
 import { GEMINI_API_KEY } from '@bridge/core/config/index.mjs';
 import { assertPublicUrl, publicDispatcher } from '@bridge/core/runtime/public-net.mjs';
-import { studioOwner, providerSecret, usableProviders, isMemberOwner, HOST_OWNER, modelKey, parseModelKey } from './providers.mjs';
+import { studioOwner, providerSecret, usableProviders, isMemberOwner, isManaged, HOST_OWNER, modelKey, parseModelKey } from './providers.mjs';
 import { resolveAny, defaultFor, etaFor, BARE_HINT } from './catalog.mjs';
 import { normalizeWithOver } from './model-config/overlay.mjs';
 import { adapterForCard, withTrace } from './adapters/index.mjs';
-import { NO_BASEURL, KINDS } from './presets.mjs';
+import { NO_BASEURL, KINDS, needsRecipe } from './presets.mjs';
 import { assetKindOf, autoSave, publicAsset } from './assets.mjs';
 import { outputDims, svgDims, wavPeaks, ensurePeaks, ensureVideoMeta } from './media-probe.mjs';
 import { logCall } from './log.mjs';
@@ -30,6 +30,7 @@ import { markUsed, noteRejected, clearRejected } from './discovery/store.mjs';
 import { detectRejected, rejectedLine } from './cards/rejected.mjs';
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const KIND_LABEL = { image: '图像', video: '视频', speech: '配音', music: '音乐' };
 // 裸 id 找不到时说清怎么写完整键；键找不到照旧
 const notFound = (k) => (parseModelKey(k) ? `找不到可用的模型「${k}」（服务被停用 / 删除，或模型关掉了）` : `找不到可用的模型「${k}」：没有哪个启用的服务列了这个模型，它也不是内置模型。${BARE_HINT}`);
 const MAX_RECENT = 50;
@@ -314,8 +315,12 @@ export function startJob(ctx, body, opts = {}) {
   const keyIn = typeof body.key === 'string' ? body.key.trim() : '';
   // opts.resolved：试跑草稿配方时调用方自己给的 { provider, entry, card }（模型可能还没加进服务、配方还没存）
   const hit = opts.resolved || (keyIn ? resolveAny(keyIn, kind, owner) : defaultFor(kind, owner));
-  if (!hit) throw bad(keyIn ? notFound(keyIn) : '还没有能用的' + { image: '图像', video: '视频', speech: '配音', music: '音乐' }[kind] + '服务：先在 设置 › Media Studio 里加一个', keyIn ? 404 : 409);
+  if (!hit) throw bad(keyIn ? notFound(keyIn) : '还没有能用的' + KIND_LABEL[kind] + '服务：先在 设置 › Media Studio 里加一个', keyIn ? 404 : 409);
   const { provider, entry, card } = hit;
+  // OpenAI 兼容网关收得下方言做不了的种类（音乐），但只能照调用配方发（#8）：没配方的在这里就说清楚，不建任务
+  if (!card?.recipe && needsRecipe(provider.dialect, kind)) {
+    throw bad(`「${provider.name}」的接口本身做不了${KIND_LABEL[kind]}：先给「${entry.label || entry.id}」写好调用配方（${isManaged(provider) ? '设置 › 模型中心 里' : ''}这个模型的高级设置）再用`, 409);
+  }
 
   const prompt = String(body.prompt ?? '').trim();
   if (prompt.length > 12000) throw bad('提示词太长（上限 12000 字）');

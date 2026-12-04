@@ -71,7 +71,12 @@ test('服务注册表：Key / 服务账号只进加密存储；成员限制（�
   const raw = readFileSync(path.join(tmp, 'studio-providers', 'providers.json'), 'utf8');
   assert.ok(!raw.includes('sk-or-secret'), 'Key 不进明文 json');
   assert.ok(existsSync(path.join(tmp, 'studio-providers', 'connector-secrets.json')));
-  assert.throws(() => P.createProvider({ dialect: 'openai', baseUrl: 'https://x.example/v1', models: [{ id: 'm', kind: 'music' }] }, 'admin'), /不能做/);
+  assert.throws(() => P.createProvider({ preset: 'openai', dialect: 'openai', baseUrl: 'https://api.openai.com/v1', models: [{ id: 'm', kind: 'music' }] }, 'admin'), /不能做/);
+  assert.throws(() => P.createProvider({ dialect: 'openrouter', baseUrl: 'https://x.example/v1', models: [{ id: 'm', kind: 'music' }] }, 'admin'), /不能做/);
+  // 自定义 OpenAI 兼容网关收得下音乐（真调靠调用配方，#8）
+  const gw = P.createProvider({ dialect: 'openai', baseUrl: 'https://x.example/v1', models: [{ id: 'm', kind: 'music' }] }, 'admin');
+  assert.equal(gw.models[0].kind, 'music');
+  P.deleteProvider(gw.id, 'admin');
   assert.throws(() => P.createProvider({ dialect: 'vertex', models: [], serviceAccount: '{"type":"authorized_user"}' }, 'admin'), /服务账号/);
   const sa = JSON.stringify({ type: 'service_account', client_email: 'a@b.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n', project_id: 'proj-1' });
   const v = P.createProvider({ dialect: 'vertex', google: { credMode: 'json' }, serviceAccount: sa, models: [{ id: 'gemini-3.1-flash-image', kind: 'image' }] }, 'admin');

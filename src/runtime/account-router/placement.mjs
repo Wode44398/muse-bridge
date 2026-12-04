@@ -33,8 +33,8 @@ const ASSUMED = new Set([DEDICATED.fable]);
 
 /**
  * accounts: [{ id, idx, plan, limits:{[桶]:{pct,resetsAt,label?}}, blocked:{[家族]:bool}, soft:bool（当前任务家族快满了） }]
- * task:     { family, est（MW）, rebuild（MW，换到别的号要重建的缓存）, warm, current（当前绑的号）, parent（主线程的号） }
- * others:   [{ acct, family, rem（MW）, sub }]
+ * task:     { family, est（MW）, rebuild（MW，换到别的号要重建的缓存）, warm, current（当前绑的号）, parent（主线程的号）, sid（会话，可省） }
+ * others:   [{ acct, family, rem（MW）, sub, sid }]
  * rate(acct, 桶, 家族) → 百分点 / MW
  * demanded(家族) → 最近有没有人用
  * 返回 [{ id, fits, cover, cap, score, parts }]，第一个就是选中的。全被挡住时返回 []。
@@ -61,7 +61,7 @@ export function rankAccounts({ accounts, task, others = [], rate, demanded = () 
     if (fr.v > 0) { parts.free = W.free * fr.v; parts.freeFor = fr.top; }
     const u = urgency(a, fam, P, now, limitPct);
     if (u > 0) parts.urgency = W.urgency * u;
-    const load = others.filter((o) => o.acct === a.id).reduce((s, o) => s + (o.sub ? W.loadSub : W.load), 0);
+    const load = others.filter((o) => o.acct === a.id && countsAsLoad(o, task)).reduce((s, o) => s + (o.sub ? W.loadSub : W.load), 0);
     if (load > 0) parts.load = -load;
     const wl = weeklyLeft(a, fam, P, limitPct, now);
     parts.balance = W.balance * wl.left;
@@ -74,6 +74,11 @@ export function rankAccounts({ accounts, task, others = [], rate, demanded = () 
   rows.sort((x, y) => (y.fits - x.fits) || (x.fits ? y.score - x.score : (y.cover - x.cover) || (y.score - x.score)));
   return rows;
 }
+
+// 「分开并行」只数别的会话的真活：Haiku 后台小请求（标题、分类之类，一段约 0.03 MW）不算一个任务，界面上的「在跑 N 个任务」也不数它；
+// 同一个会话自己的别的任务（它先发的 Haiku、它的子 agent）也不算——它们本该跟主线程同号，拿来把主线程推开就反了
+//（维护者 12-04：新会话开口先发一条 Haiku 落到最合适的 A 号，主线程随即被这条自己的 Haiku 以「分开并行」推到次优的 B 号）。
+const countsAsLoad = (o, task) => o.family !== 'haiku' && !(task.sid && o.sid === task.sid);
 
 // 各桶「算上别的任务预留之后」的占用（百分点）。
 function projected(a, others, rate, now) {

@@ -14,6 +14,7 @@
     deviceStatusLine, forwards, loadForwards, addForward, dropForward, forwardShareUrl,
     thisComputer, setThisComputerMode, stopThisComputer, installBrowserExtension,
   } from '../../lib/devices.svelte.js';
+  import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
   let { fl = () => false } = $props();   // 设置搜索跳转后的高亮
 
@@ -72,7 +73,7 @@
   }, t('已接通'));
   const delFwd = (f) => run('fwd:' + f.token, () => dropForward(f.token), t('已删除，地址立即失效'));
   async function copy(text) {
-    try { await navigator.clipboard.writeText(text); note = t('已复制'); err = ''; } catch { err = t('复制失败'); }
+    if (await copyToClipboard(text)) { note = t('已复制'); err = ''; } else err = t('复制失败');
   }
 
 </script>
