@@ -141,7 +141,7 @@ export default {
   '留空＝不改，当前 …{tail}': 'Leave blank to keep current (…{tail})',
   '留空＝用本机登录态': 'Leave blank to use this computer’s sign-in',
   '套餐': 'Plan',
-  '套餐：setup-token 读不到订阅档位，自动识别分不清 Pro / Max 5x / Ultra 时手动标一下。': 'Plan: a setup-token can’t read the subscription tier. If auto-detect can’t tell Pro / Max 5x / Ultra apart, set it here.',
+  '套餐：setup-token 读不到订阅档位，自动识别分不清 Pro / Max / Ultra 时手动标一下。': 'Plan: a setup-token can’t read the subscription tier. If auto-detect can’t tell Pro / Max / Ultra apart, set it here.',
   '添加': 'Add',
   // 服务端自动起的账号名（SaAccounts 里 accLabel() 只对这两种名字翻译；「默认账号」与 server.js 同值）
   '默认账号': 'Default account',

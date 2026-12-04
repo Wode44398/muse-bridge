@@ -115,7 +115,7 @@
   .mn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-top: 8px; }
   .mn-btn { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px;
     font-size: 12px; line-height: 17px; color: var(--serif); text-decoration: none; background: var(--hover);
-    box-shadow: inset 0 0 0 1px var(--divider), 0 1px 2px rgba(0,0,0,.05); transition: background-color 60ms ease-out, color 60ms ease-out; }
+    box-shadow: inset 0 0 0 1px var(--divider), 0 1px 2px rgba(0,0,0,.05); transition: background-color 60ms ease-out, color 60ms ease-out, transform 60ms ease-out; }
   @media (hover: hover) { .mn-btn:hover { background: var(--hover-strong); color: var(--text); } }
   .mn-btn:active { transform: scale(.975); }
 </style>

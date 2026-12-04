@@ -7,6 +7,9 @@
   import { usePage } from '../../../lib/claudePage/context.js';
   import ClaudeWorkspaceDialog from '../workspace/ClaudeWorkspaceDialog.svelte';
   import ClaudeWorkspaceSnack from '../workspace/ClaudeWorkspaceSnack.svelte';
+  // 遮罩淡入 140 / 淡出 110；对话框进场仍是下面的 rmPop，退场同菜单（110ms 加速收走、略缩），
+  // 退场那一下遮罩已是 inert，不挡着人点别处
+  import { scrimFade, menuLeave } from '../../../lib/menuMotion.js';
 
   const pc = usePage();
   const { renameKey, renameFocus, commitRename, runArchive, focusBtn, restoreBin } = pc;
@@ -16,8 +19,8 @@
 <ClaudeWorkspaceSnack />
 <!-- 重命名对话（替代 window.prompt——Electron 不实现 prompt，桌面壳里原来点了没反应） -->
 {#if pc.renameFor}
-  <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.renameFor = null)}></button>
-  <div class="pmodal rnmodal" role="dialog" aria-modal="true">
+  <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.renameFor = null)} transition:scrimFade></button>
+  <div class="pmodal rnmodal" role="dialog" aria-modal="true" out:menuLeave>
     {#if pc.renameFor.kind === 'saveQuick'}
       <div class="pm-head"><span class="ic pm-ic">&#xe0c9;</span>{t('存为工作空间')}</div>
       <input class="rn-input" bind:value={pc.renameFor.name} onkeydown={renameKey} use:renameFocus placeholder={tc('claude', '给工作空间取个名字')} maxlength="80" />
@@ -37,8 +40,8 @@
 
 <!-- 归档父会话时有子会话：只归档这一条，还是一家子全部归档（官方 Archive session? 对话框） -->
 {#if pc.archAsk}
-  <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.archAsk = null)}></button>
-  <div class="pmodal archmodal" role="dialog" aria-modal="true">
+  <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.archAsk = null)} transition:scrimFade></button>
+  <div class="pmodal archmodal" role="dialog" aria-modal="true" out:menuLeave>
     <div class="pm-head"><span class="ic pm-ic">&#xe008;</span>{t('归档会话？')}</div>
     <p class="am-body">
       {pc.archAsk.title ? t('「{title}」有 {n} 个子会话。只归档此会话的话，它们会移到顶层。', { title: tr(pc.archAsk.title), n: pc.archAsk.kids.length }) : t('此会话有 {n} 个子会话。只归档此会话的话，它们会移到顶层。', { n: pc.archAsk.kids.length })}
@@ -55,8 +58,8 @@
 
 <!-- 临时对话回收站（S1-6）：按设置清理掉的临时对话（默认 30 天没动的）整只挪在这里，再放 trashDays 天才永久删除；点「恢复」原样回到列表 -->
 {#if pc.binOpen}
-  <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.binOpen = false)}></button>
-  <div class="pmodal binmodal" role="dialog" aria-modal="true" aria-label={t('临时对话回收站')}>
+  <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.binOpen = false)} transition:scrimFade></button>
+  <div class="pmodal binmodal" role="dialog" aria-modal="true" aria-label={t('临时对话回收站')} out:menuLeave>
     <div class="pm-head"><span class="ic pm-ic">&#xe101;</span>{t('临时对话回收站')}</div>
     <p class="am-body">{pc.quickPol.mode === 'never' ? t('临时对话已设为不自动清理；以前清理掉的还在这里，到时会永久删除。恢复后对话和产物原样接上。')
       : pc.quickPol.mode === 'count' ? t('临时对话超过 {n} 条时，最久没动的会移到这里，再过 {m} 天永久删除。恢复后对话和产物原样接上。', { n: pc.quickPol.max, m: pc.quickPol.trashDays })
@@ -112,7 +115,9 @@
 
   /* —— 弹窗（重命名对话用；新建项目的目录浏览已退役，改走 ProjectPicker） —— */
   .pm-bd { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, .45); }
-  .pmodal { position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  /* 居中用独立的 translate 属性：rmPop 关键帧写的是 transform，若居中也靠 transform，
+     进场期间会被关键帧整个覆盖，弹框先偏到右下再跳回正中 */
+  .pmodal { position: fixed; z-index: 71; left: 50%; top: 50%; translate: -50% -50%;
     width: min(420px, calc(100vw - 40px)); max-height: min(560px, calc(100vh - 80px));
     display: flex; flex-direction: column; background: var(--q-card); border-radius: 16px;
     box-shadow: var(--q-shadow); padding: 16px; animation: rmPop .16s ease; }

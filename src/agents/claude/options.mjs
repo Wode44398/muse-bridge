@@ -36,11 +36,12 @@ import { makeSandboxPreToolUse, SHELL_DENY } from './sandbox.mjs';
 import { lastRealUserUuid } from './transcript.mjs';
 import { makeFsEchoHook, makePushHook } from './hooks.mjs';
 import { makeRefusalDialog } from './permission.mjs';
+import { cleanQueryOptions } from '../../runtime/claude-modes.mjs';
 
 // 交给 SDK query 的启动参数。engineEnv / effortOpts / pauseOnFlag / sdkSettings 在启动方案里就算好了（同时进 warmSig）。
 export function buildQueryOptions(run) {
-  const { sessionId, ctx, family, snap, pOpts, custom, sessionsOn, projectShape, ownLink, inProject, bridgeOn, vizOn, vizPf, ownSid, turnPerm, allowSkip, wantSuggest, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn, turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, effModel, plug, projPolicy, appendText, engineEnv, effortOpts, pauseOnFlag, sdkSettings, coordTools } = run.plan;
-  return {
+  const { sessionId, ctx, family, snap, pOpts, custom, sessionsOn, projectShape, ownLink, inProject, bridgeOn, vizOn, vizPf, ownSid, turnPerm, allowSkip, wantSuggest, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn, turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, effModel, plug, projPolicy, appendText, engineEnv, effortOpts, pauseOnFlag, sdkSettings, coordTools, clean } = run.plan;
+  const opts = {
     // Claude Code 可执行文件：SDK 自带的不传；还没就绪（首启下载中 / 失败）抛人话错误，下面 catch 成错误卡片
     ...claudeCliOptions(),
     cwd: ctx.cwd,
@@ -56,7 +57,7 @@ export function buildQueryOptions(run) {
       // 快照：只有 close_snapshot 一个工具——不给媒体生成（Vertex 花钱，不对匿名访客开放）、
       // 不给 agy、不给手机。沙箱用户/admin 维持原样。
       // 功能扩展的工具（Vertex 的 media、agy 的 antigravity）按身份与开关由扩展自己决定给不给。
-      ...(snap ? { snapshot: makeSnapshotMcp({ getGen: run.getGen, token: snap.token }) } : moduleClaudeMcp(ctx, { getGen: run.getGen })),
+      ...(snap ? { snapshot: makeSnapshotMcp({ getGen: run.getGen, token: snap.token }) } : clean ? {} : moduleClaudeMcp(ctx, { getGen: run.getGen })),
       ...(phoneFsOn ? { phone: makePhoneMcp({ genKey: ctx.key, getGen: run.getGen }) } : {}),
       // 手机操控（PHONE_CONTROL 开关，默认关）：命令经独立长轮询下发到本 caller 的手机
       // 前台服务（不搭 SSE 流）。注入条件见上 phoneControlOn；手机离线时工具自身回「未连接」。
@@ -228,4 +229,7 @@ export function buildQueryOptions(run) {
       return run.permGate.canUseTool(name, input, opts);
     },
   };
+  // 运行模式（净室，runtime/claude-modes.mjs）：系统提示词整段换成模式给的、内置工具按它的清单、MCP 只留模式所属插件自己的工具，
+  // 不读本机 settings / .mcp.json，关掉 CLI 自动注入的 CLAUDE.md / 记忆 / 附件提醒。钩子、权限与审批、续聊、检查点照上面不变。
+  return clean ? cleanQueryOptions(opts, clean, { mcpServers: plug.mcpServers, allowedTools: plug.allowedTools }) : opts;
 }

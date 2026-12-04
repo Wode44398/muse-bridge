@@ -19,6 +19,7 @@
   import { session } from '../../lib/state.svelte.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import { t, tc } from '../../lib/i18n.js';
+  import { unfold, fold, armToggle } from '../../lib/transitions.js';
 
   let { seg, live = false } = $props();
 
@@ -169,18 +170,21 @@
     <span class="pc-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h6.5L13 5v8.5H4z"/><path d="M10.5 2.5V5H13"/><path d="M6 8h5M6 10.5h3.5"/></svg></span>
     <span class="pc-title">{t('Claude 提出了一个计划')}</span>
     {#if seg.planFile}<span class="pc-file" title={seg.planFile}>{seg.planFile}</span>{/if}
-    <button type="button" class="pc-tog" aria-expanded={open} aria-label={open ? t('收起计划') : t('展开计划')} onclick={() => { userToggled = true; open = !open; }}>
-      <span class="gi" aria-hidden="true">{glyph(open ? 'CaretDown' : 'CaretRight')}</span>
+    <button type="button" class="pc-tog" aria-expanded={open} aria-label={open ? t('收起计划') : t('展开计划')} onclick={() => { armToggle(); userToggled = true; open = !open; }}>
+      <span class="gi caret" class:open aria-hidden="true">{glyph('CaretRight')}</span>
     </button>
   </div>
 
   {#if open}
-    {#if html}
-      <div class="pc-body sel-text" bind:this={bodyEl}>{@html html}</div>
-    {:else}
-      <div class="pc-empty">{t('这次没有附上计划正文')}</div>
-    {/if}
-    {#if pending && !touchUI && !comments.length && !noting}<div class="pc-tip">{t('选中计划里的文字，可以给 Claude 留批注')}</div>{/if}
+    <!-- 正文与提示包一层：按高度展开 / 收起（gap 10 = .pc 的 flex gap，随过渡一起长出来） -->
+    <div class="pc-unfold" in:unfold={{ gap: 10 }} out:fold={{ gap: 10 }}>
+      {#if html}
+        <div class="pc-body sel-text" bind:this={bodyEl}>{@html html}</div>
+      {:else}
+        <div class="pc-empty">{t('这次没有附上计划正文')}</div>
+      {/if}
+      {#if pending && !touchUI && !comments.length && !noting}<div class="pc-tip">{t('选中计划里的文字，可以给 Claude 留批注')}</div>{/if}
+    </div>
   {/if}
 
   {#if sel && pending}
@@ -274,8 +278,12 @@
   /* 官方 epitaxy-approval-card：r10 / p12 / 行距 12；底与阴影借问答卡的 --q-card / --q-shadow（与 Paused 卡同族） */
   .pc { position: relative; margin-top: 16px; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px;
     background: var(--q-card, var(--card)); box-shadow: var(--q-shadow, 0 0 0 1px var(--divider)); color: var(--text);
-    font-size: 14px; line-height: 20px; container-type: inline-size; animation: pcIn .22s cubic-bezier(.215,.61,.355,1); }
-  @keyframes pcIn { from { opacity: .75; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+    font-size: 14px; line-height: 20px; container-type: inline-size;
+    animation: pcRise 240ms cubic-bezier(.165,.84,.44,1), pcFade 170ms linear 70ms backwards; }
+  /* 入场节拍与输入框上方的横条一致：从下面 6px 升上来（240ms 缓出），透明度晚 70ms 起 170ms 线性。
+     卡在消息流里，每次挂载（含重开会话）都会播，所以透明度从 .75 起而不是 0——历史里的卡不闪。 */
+  @keyframes pcRise { from { transform: translateY(6px); } to { transform: none; } }
+  @keyframes pcFade { from { opacity: .75; } to { opacity: 1; } }
   .pc.done { gap: 8px; }
   .pc-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
   .pc-ic { flex: none; width: 16px; height: 16px; color: var(--serif); }
@@ -283,7 +291,12 @@
   .pc-title { font-weight: 580; min-width: 0; }
   .pc-file { flex: 1; min-width: 0; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-family: ui-monospace, "SF Mono", Consolas, monospace; }
-  .pc-tog { margin-left: auto; flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted); }
+  .pc-tog { margin-left: auto; flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted);
+    transition: background-color .12s ease, color .12s ease; }
+  /* 展开箭头：全页同一枚（CaretRight 14px / 字重 570），收起朝右、展开转 90° 朝下 */
+  .pc-tog .caret { font-variation-settings: "opsz" 16, "wght" 570; font-size: 14px; width: 14px; height: 14px; transition: transform 200ms cubic-bezier(.165,.84,.44,1); }
+  .pc-tog .caret.open { transform: rotate(90deg); }
+  .pc-unfold { display: flex; flex-direction: column; gap: 10px; }
   @media (hover: hover) { .pc-tog:hover { background: var(--hover); color: var(--text); } }
   .gi { font-family: var(--icons); font-style: normal; font-feature-settings: "liga" 0; font-variation-settings: "opsz" 16, "wght" 533;
     font-size: 16px; line-height: 1; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
@@ -318,7 +331,8 @@
   .pc-note { display: flex; align-items: flex-start; gap: 6px; padding: 8px 8px 8px 10px; border-radius: 9px; background: var(--hover); }
   .pc-note-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .pc-note-text { font-size: 13.5px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .pc-x { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted); }
+  .pc-x { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted);
+    transition: background-color .12s ease, color .12s ease; }
   @media (hover: hover) { .pc-x:hover { color: var(--text); background: var(--hover-strong); } }
 
   /* 按钮行：左组次要、右组主按钮（分裂按钮：主键 + 下拉箭头），窄卡竖排撑满（官方 @container width<=420） */

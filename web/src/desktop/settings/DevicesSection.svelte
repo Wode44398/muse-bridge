@@ -91,18 +91,18 @@
       <DRow title={t('浏览器扩展 Web Bridge')} highlight={fl('dv-web-bridge')}
         sub={thisComputer.browsers.length
           ? t('已连接：{names}', { names: thisComputer.browsers.join('、') })
-          : t('装进你的 Edge / Chrome，Claude 就能用你已登录的网站')}>
+          : ''}>
         {#snippet trailing()}<DButton size="sm" onclick={installBrowserExtension}>{thisComputer.browsers.length ? t('再装一个浏览器…') : t('装到浏览器…')}</DButton>{/snippet}
       </DRow>
     {/if}
   </DGroup>
 {/if}
 
-<DGroup label={t('我的设备')} foot={t('在电脑上装 bridge 桌面客户端并用同一个账号登录，它就会出现在这里。吊销后那台电脑立刻断开，要重新登录才能再连。')}>
+<DGroup label={t('我的设备')}>
   {#if !devices.loaded}
     <DRow title={t('正在读取…')} />
   {:else if !devices.list.length}
-    <DRow title={t('还没有设备')} sub={t('登录后这台电脑会自动出现在这里')} />
+    <DRow title={t('还没有设备')} />
   {:else}
     {#each devices.list as d (d.id)}
       <DRow title={d.name + (d.id === me ? ' · ' + t('这台') : '')} sub={meta(d)} highlight={fl('dv-' + d.id)} onclick={() => toggle(d)} />
@@ -133,7 +133,7 @@
 </DGroup>
 
 <DGroup label={t('端口转发')} foot={forwards.previewDomain
-  ? t('把电脑上的本机端口（dev server、本机模型接口）接到服务器：手机上也能打开，Claude 也能用。持有地址的人都能访问，不用了就删掉。')
+  ? ''
   : t('把电脑上的本机端口（dev server、本机模型接口）接到服务器：手机上也能打开，Claude 也能用。持有地址的人都能访问，不用了就删掉。网页应用要配预览域名（pvPublicDomain）才能完整显示。')}>
   {#each forwards.list as f (f.token)}
     <DRow title={(f.label ? f.label + ' · ' : '') + t('端口 {port}', { port: f.port })} sub={(f.deviceName ? f.deviceName + ' · ' : '') + forwardShareUrl(f)} subSelectable>

@@ -115,12 +115,19 @@
     const grouped = groupModels(agy.configOptions, fb.models);
     return modelDisplayName(activeModelId, grouped.flat, { short: true }) || 'Gemini 4';
   });
+  // 外接模型画它所在服务的品牌标（目录里带着），agy 自己的按 id 认
+  const activeModelLogo = $derived.by(() => {
+    const fb = fallbackAgyCaps();
+    const hit = groupModels(agy.configOptions, fb.models).flat.find((m) => m.id === activeModelId);
+    return hit?.logo || brandLogoOfModel(activeModelId);
+  });
 
   const activeThought = $derived.by(() => {
     const fb = fallbackAgyCaps();
     const th = extractThoughtOptions(agy.configOptions, fb.efforts, activeModelId, fb.models);
     if (!th.options.length) return null;
-    return th.options.find((o) => o.id === (agy.thoughtLevel || th.current)) || th.options[0];
+    // 记着的档位这个模型没有（刚从别的模型切过来）：显示它实际会用的那档（th.current：会话当前档 / 模型默认档），与模型菜单一致
+    return th.options.find((o) => o.id === agy.thoughtLevel) || th.options.find((o) => o.id === th.current) || th.options[0];
   });
 
   const modeShort = $derived(modeShortOf(agy.mode || 'default'));
@@ -166,8 +173,7 @@
     const to = cboxEl.getBoundingClientRect();
     const dx = (from.rect.left + from.rect.width / 2) - (to.left + to.width / 2);
     const dy = (from.rect.top + from.rect.height / 2) - (to.top + to.height / 2);
-    const spin = spinAnim();
-    if (spin && from.spinTime != null) { try { spin.currentTime = from.spinTime; } catch {} }
+    if (from.spinTime != null) for (const spin of spinAnims()) { try { spin.currentTime = from.spinTime; } catch {} }
     if (ringHold != null) {
       // 环的饱和度从旧值过渡到新状态：首帧按旧值画，下一帧放开让 transition 接手
       requestAnimationFrame(() => requestAnimationFrame(() => { ringHold = null; }));
@@ -181,12 +187,24 @@
     } catch {}
   });
 
-  // 流光环提速 / 减速：只有一条 10s 一圈的转角动画，「在干活」时把它的播放速率在 0.7s 内平滑推到 2.5 倍
-  // （= 4s 一圈），停下时再缓回来。直接改 animation-duration 会让转角按新时长重算、整圈跳一下。
-  function spinAnim() {
-    if (!cboxEl?.getAnimations) return null;
-    return cboxEl.getAnimations().find((a) => /agy-conic-spin$/.test(a.animationName)) || null;
+  // 流光环提速 / 减速：环和光晕各一条 10s 一圈的转角动画（同一拍建出、始终同相），「在干活」时把两条的播放速率
+  // 一起在 0.7s 内平滑推到 2.5 倍（= 4s 一圈），停下时再缓回来。直接改 animation-duration 会让转角按新时长重算、整圈跳一下。
+  function spinAnims() {
+    if (!cboxEl?.getAnimations) return [];
+    return cboxEl.getAnimations({ subtree: true }).filter((a) => /agy-conic-spin$/.test(a.animationName));
   }
+  // 锥形渐变那张正方形要盖住整个输入框转一圈：边长 = 环所在方框（输入框外扩 1px）的对角线
+  let coneD = $state('');
+  $effect(() => {
+    if (!cboxEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const d = Math.ceil(Math.hypot(cboxEl.offsetWidth + 2, cboxEl.offsetHeight + 2)) + 2;
+      const v = d + 'px';
+      if (v !== coneD) coneD = v;
+    });
+    ro.observe(cboxEl);
+    return () => ro.disconnect();
+  });
   // 一轮结束时流光环不是一帧消失：多留 0.7s（.tail）——转速缓回、饱和度褪回、整圈淡出，再还给静态细描边
   let glowTail = $state(false);
   let wasBusy = agy.busy;
@@ -210,16 +228,17 @@
     // 等这一帧的样式生效（.glow 刚加上时动画对象下一帧才建出来）
     const kick = requestAnimationFrame(() => {
       if (cancelled) return;
-      const a = spinAnim();
-      if (!a) return;
-      const from = a.playbackRate || 1;
+      const list = spinAnims();
+      if (!list.length) return;
+      const from = list[0].playbackRate || 1;
       if (Math.abs(from - want) < 0.01) return;
-      if (reducedMotion()) { a.playbackRate = want; return; }
+      const setRate = (r) => { for (const a of list) a.playbackRate = r; };
+      if (reducedMotion()) { setRate(want); return; }
       const t0 = performance.now();
       const stepRate = (now) => {
         if (cancelled) return;
         const p = Math.min(1, (now - t0) / 700);
-        try { a.playbackRate = from + (want - from) * emphasized(p); } catch { return; }
+        try { setRate(from + (want - from) * emphasized(p)); } catch { return; }
         if (p < 1) rateRaf = requestAnimationFrame(stepRate);
       };
       rateRaf = requestAnimationFrame(stepRate);
@@ -699,6 +718,9 @@
       ondragleave={onDragLeave}
       ondrop={onDrop}
     >
+      <!-- 流光环 + 身后光晕：锥形渐变画在一张正方形上、由合成器转（见样式里 .agy-cone 的说明） -->
+      <span class="agy-ring" aria-hidden="true"><span class="agy-cone" style:--agy-cone={coneD}></span><span class="agy-ring-fill"></span></span>
+      <span class="agy-halo" aria-hidden="true"><span class="agy-cone" style:--agy-cone={coneD}></span></span>
       {#if sideDragCand && (draggingOver || drag.overKey === 'agy-composer' || sideDragCand.ok)}
         <div class="agy-drop-hint" class:over={draggingOver || drag.overKey === 'agy-composer'} class:muted={!sideDragCand.ok} aria-hidden="true">
           <span>{sideDragCand.hint}</span>
@@ -793,7 +815,7 @@
                   onclick={(e) => openPop('model', e.currentTarget)}
                   title={t('模型')}
                 >
-                  <BrandLogo logo={brandLogoOfModel(activeModelId)} name={activeModelShort} size={layout.compact ? 17 : 15} plain />
+                  <BrandLogo logo={activeModelLogo} name={activeModelShort} size={layout.compact ? 17 : 15} plain />
                   <span class="chip-txt">{activeModelShort}</span>
                 </button>
                 {#if activeThought}
@@ -963,17 +985,20 @@
     }
   }
   /* 锥形光环（逆向 AI Studio /apps 首页输入栏 .input-container，11-18）：
-     1px 环 = 中性边框色打底、谷歌四色只占四个点，随 --agy-angle 缓缓转；身后再垫一层同色模糊光晕。
+     1px 环 = 中性边框色打底、谷歌四色只占四个点，缓缓转；身后再垫一层同色模糊光晕。
      输入框聚焦时（欢迎页与对话里一样）= 空闲版（半透明色、10s 一圈、光晕 blur 14 / 0.4）；
      （11-19 维护者定：欢迎页不再常亮，只在聚焦时亮；常亮的光晕挪给了欢迎页的 agy 图标，见 Welcome.svelte）
      agy 在干活 = 运行版（全饱和色、4s 一圈、光晕 blur 18 / 0.7）。
-     环与光晕都画在负 z 伪元素上：盒子 isolate 后自身底色透明，由 ::before 的 padding-box 填底色。 */
+     环与光晕都画在负 z 层上：盒子 isolate 后自身底色透明，由环里的 .agy-ring-fill 填底色。
+     怎么转（2026-11-29）：原来是对盒子逐帧动画继承型属性 --agy-angle、由 conic-gradient(from var(--agy-angle)) 吃进去——
+     盒子里每个元素每帧都要重算样式、两层渐变与 14px 模糊每帧重画，聚焦时渲染进程单这一项就占 70%。
+     锥形渐变只看「点相对中心的角度」，所以把它画在一张以盒子中心为心的正方形（.agy-cone，边长 = 对角线）上、
+     整张转 A 度，和 from A 逐像素一样；转动是合成器上的 transform，主线程与重画都不再逐帧发生。 */
   .agy-cbox.glow {
     isolation: isolate;
     border-color: transparent;
     background: transparent;
-    animation: agy-conic-spin 10s linear infinite;
-    /* 环的饱和度（空闲 0.5 ⇄ 在干活 1）：注册过的数值属性，切换时 0.7s 平滑过渡，伪元素继承 */
+    /* 环的饱和度（空闲 0.5 ⇄ 在干活 1）：注册过的数值属性，切换时 0.7s 平滑过渡，环与光晕继承 */
     --agy-ring-a: 0.5;
     transition: border-color var(--ag-dur-quick) var(--ag-ease-std), box-shadow var(--ag-dur-quick) var(--ag-ease-std),
       --agy-ring-a 0.7s cubic-bezier(0.2, 0, 0, 1);
@@ -981,46 +1006,63 @@
   .agy-cbox.glow.busy { --agy-ring-a: 1; }
   .agy-cbox.glow.recording { --agy-ring-a: 0.78; }
   .agy-cbox.glow.cancel-armed { --agy-ring-a: 0.16; }
-  .agy-cbox.glow::before,
-  .agy-cbox.glow::after {
-    content: '';
+  .agy-ring,
+  .agy-halo { display: none; }
+  .agy-cbox.glow > .agy-ring,
+  .agy-cbox.glow > .agy-halo {
+    display: block;
     position: absolute;
     inset: -1px;
     border-radius: inherit;
+    overflow: hidden;
     pointer-events: none;
   }
-  .agy-cbox.glow::before {
+  .agy-cbox.glow > .agy-ring {
     z-index: -1;
-    border: 1px solid transparent;
-    background:
-      linear-gradient(var(--ag-cbox-bg), var(--ag-cbox-bg)) padding-box,
-      conic-gradient(from var(--agy-angle, 0deg) at 50% 50%, var(--ag-conic-neutral) 0deg, var(--ag-conic-neutral) 69deg, rgb(66 133 244 / min(1, calc(var(--agy-ring-a) * 1.1))) 115deg, rgb(26 166 74 / var(--agy-ring-a)) 193deg, var(--ag-conic-neutral) 270deg, rgb(252 189 0 / var(--agy-ring-a)) 291deg, rgb(219 55 45 / var(--agy-ring-a)) 322deg, var(--ag-conic-neutral) 360deg) border-box;
     animation: agy-halo-in 0.42s cubic-bezier(0.05, 0.7, 0.1, 1) both;
   }
-  .agy-cbox.glow::after {
+  /* 填底色的那层照原 ::before 的写法：透明 1px 边框 + padding-box 底色——边框宽按设备像素取整（1.5 倍屏上是 1 个设备像素），
+     写成 inset:1px 会多出半个像素、环在上边和左边粗一圈 */
+  .agy-ring-fill {
+    position: absolute;
+    inset: 0;
+    border: 1px solid transparent;
+    border-radius: inherit;
+    background: linear-gradient(var(--ag-cbox-bg), var(--ag-cbox-bg)) padding-box;
+  }
+  .agy-cbox.glow > .agy-halo {
     z-index: -2;
-    background: conic-gradient(from var(--agy-angle, 0deg) at 50% 50%, var(--ag-conic-neutral) 0deg, var(--ag-conic-neutral) 69deg, rgb(66 133 244 / min(1, calc(var(--agy-ring-a) * 1.1))) 115deg, rgb(26 166 74 / var(--agy-ring-a)) 193deg, var(--ag-conic-neutral) 270deg, rgb(252 189 0 / var(--agy-ring-a)) 291deg, rgb(219 55 45 / var(--agy-ring-a)) 322deg, var(--ag-conic-neutral) 360deg);
     filter: blur(14px);
     opacity: 0.4;
     transition: filter 0.7s cubic-bezier(0.2, 0, 0, 1), opacity 0.7s cubic-bezier(0.2, 0, 0, 1);
     animation: agy-halo-in 0.6s cubic-bezier(0.05, 0.7, 0.1, 1) both;
   }
-  .agy-cbox.glow.busy::after {
+  .agy-cone {
+    position: absolute;
+    left: calc(50% - var(--agy-cone, 1600px) / 2);
+    top: calc(50% - var(--agy-cone, 1600px) / 2);
+    width: var(--agy-cone, 1600px);
+    height: var(--agy-cone, 1600px);
+    background: conic-gradient(from 0deg at 50% 50%, var(--ag-conic-neutral) 0deg, var(--ag-conic-neutral) 69deg, rgb(66 133 244 / min(1, calc(var(--agy-ring-a) * 1.1))) 115deg, rgb(26 166 74 / var(--agy-ring-a)) 193deg, var(--ag-conic-neutral) 270deg, rgb(252 189 0 / var(--agy-ring-a)) 291deg, rgb(219 55 45 / var(--agy-ring-a)) 322deg, var(--ag-conic-neutral) 360deg);
+    will-change: transform;
+    animation: agy-conic-spin 10s linear infinite;
+  }
+  .agy-cbox.glow.busy > .agy-halo {
     filter: blur(18px);
     opacity: 0.7;
   }
-  .agy-cbox.glow.recording::after {
+  .agy-cbox.glow.recording > .agy-halo {
     filter: blur(16px);
     opacity: 0.46;
   }
-  .agy-cbox.glow.cancel-armed::after {
+  .agy-cbox.glow.cancel-armed > .agy-halo {
     opacity: 0.08;
   }
   .agy-cbox.cancel-armed {
     box-shadow: inset 0 0 0 1px var(--ag-err-bd);
   }
-  .agy-cbox.glow.tail::before,
-  .agy-cbox.glow.tail::after {
+  .agy-cbox.glow.tail > .agy-ring,
+  .agy-cbox.glow.tail > .agy-halo {
     animation: agy-halo-out 0.7s cubic-bezier(0.2, 0, 0, 1) forwards;
   }
   @keyframes agy-halo-out {
@@ -1031,10 +1073,10 @@
     from { opacity: 0; }
   }
   @keyframes agy-conic-spin {
-    to { --agy-angle: 360deg; }
+    to { transform: rotate(360deg); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .agy-cbox.glow { animation: none; }
+    .agy-cone { animation: none; }
   }
   .agy-cbox.drag {
     border-color: var(--ag-accent);
@@ -1158,6 +1200,10 @@
     0%, 100% { transform: translateX(2px); opacity: 0.45; }
     50% { transform: translateX(-3px); opacity: 0.95; }
   }
+  /* 没在录音时整条提示是透明的，脉冲点和箭头别在后台空转（2026-11-29：一直在跑，每帧逼整页重算样式）。
+     用暂停而不是摘掉：收起那 0.14s 淡出里停在原姿态，不会先跳回起点再消失；下次录音从停下处接着播。 */
+  .agy-cbox:not(.recording) .vh-dot,
+  .agy-cbox:not(.recording) .vh-chev { animation-play-state: paused; }
   @media (prefers-reduced-motion: reduce) {
     .vh-dot, .vh-chev { animation: none; }
   }

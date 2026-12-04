@@ -18,6 +18,8 @@ export default {
   'Claude 可以不经询问修改或删除文件': 'Claude can modify or delete files without asking',
   '在设置里开启': 'Enable in Claude settings',
   'Claude 这一轮结束后开启': 'Turns on when Claude finishes working',
+  '第三方模型用不了，先按「接受编辑」跑；换回 Claude 模型自动恢复': 'Not available with third-party models. Running in Accept edits for now; switches back with a Claude model',
+  '第三方模型用不了：安全检查只在 Claude 官方模型上运行': 'Not available with third-party models: its safety check only runs on Claude models',
   'Claude 这一轮结束后开启绕过权限': 'Bypass permissions turns on when Claude finishes working.',
   '只改这个会话': 'Applies to this session only',
   '记成这个文件夹的默认': 'Saved as this folder’s default',

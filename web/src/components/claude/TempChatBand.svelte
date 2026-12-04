@@ -8,8 +8,10 @@
   // policy = 服务端的回收策略（quickPolicy）：设置里改成只留最近 N 条 / 不清理时，芯片后那句话跟着换。
   import { t } from '../../lib/i18n.js';
   import { quickPolicy } from '../../lib/quickChat.js';
+  import { bandIn, bandOut } from '../../lib/transitions.js';
 
-  let { mode = 'chip', days = null, policy = null, canSave = false, busy = false, onSave = null, onKeep = null } = $props();
+  // show：只对 warn 形态有意义——槽常驻在宿主里，显隐由这里的 {#if} 翻，横条的进出场过渡才播得出来
+  let { mode = 'chip', show = true, days = null, policy = null, canSave = false, busy = false, onSave = null, onKeep = null } = $props();
   const pol = $derived(quickPolicy(policy));
   const tip = $derived(pol.mode === 'never' ? t('不归任何项目、不带记忆；不会自动清理，也可以存为工作空间。')
     : pol.mode === 'count' ? t('不归任何项目、不带记忆；只留最近 {n} 条，更早的会移进回收站，之前可以存为工作空间。', { n: pol.max })
@@ -21,13 +23,15 @@
 </script>
 
 {#if mode === 'warn'}
-  <div class="band" role="status">
+  {#if show}
+  <div class="band" in:bandIn out:bandOut role="status">
     <span class="band-msg">{days ? t('这个临时对话 {n} 天后会移进回收站。', { n: days }) : t('这个临时对话很快会移进回收站。')}</span>
     {#if onKeep}<button class="lnk" disabled={busy} onclick={onKeep}>{t('继续保留')}</button>{/if}
     {#if canSave && onSave}<button class="lnk" disabled={busy} onclick={onSave}>{t('存为工作空间')}</button>{/if}
   </div>
+  {/if}
 {:else}
-  <div class="tq" title={tip}>
+  <div class="tq" title={tip} data-pet-shelf="chips" data-pet-pref="2" data-pet-inset="0">
     <span class="tq-chip">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M4.5 3h7A2.5 2.5 0 0 1 14 5.5v3.5a2.5 2.5 0 0 1-2.5 2.5H8l-3 2.25V11.5h-.5A2.5 2.5 0 0 1 2 9V5.5A2.5 2.5 0 0 1 4.5 3Z" stroke-dasharray="2 1.7"/>

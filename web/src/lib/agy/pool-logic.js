@@ -98,6 +98,7 @@ export function agyWhyText(reason) {
     room: () => t('这个号剩的额度最多'),
     fallback: () => t('各号都快满了，挑了最空的'),
     only: () => t('只有这个号能用'),
+    frozen: () => t('原来的号被冻结了'),
     limit: () => t('额度已满'),
   };
   return (map[reason] || map.limit)();

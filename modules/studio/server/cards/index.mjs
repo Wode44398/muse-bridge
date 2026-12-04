@@ -99,7 +99,7 @@ const LOCAL_ASPECTS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'
 function localCard(id) {
   return {
     id: `local:${id}`, kind: 'image', async: true, label: 'Qwen Image 2.1 · 本机',
-    desc: '本机 GPU 推理，不花钱；要先在「本机部署」里启动',
+    desc: '本机 GPU 推理，不花钱；装上「本机模型」插件后按需自动加载',
     inputs: { text: true, images: { max: 10, roles: ['edit', 'ref'] }, multiTurn: false },
     params: [
       P.enum('aspectRatio', '比例', LOCAL_ASPECTS.map((v) => ({ value: v, label: v === 'auto' ? '自动' : v })), { default: 'auto' }),

@@ -37,7 +37,6 @@
   const view = $derived(homeView());
   const list = $derived(view.ordered.filter(Boolean));
   const inMore = $derived(new Set(view.overflow.map((e) => e?.key)));
-  const FOOT = t('主页最多摆 8 个，多出来的收进『更多』。只影响这台设备。');
   // 上移 / 下移换位时让行滑过去（看得出是哪一行挪了）；系统要求少动画时直接到位
   const easeStd = bezier(0.2, 0, 0, 1);
   const FLIP = { duration: reduced() ? 0 : DUR.quick, easing: easeStd };
@@ -68,7 +67,7 @@
 {/snippet}
 
 {#if variant === 'desktop'}
-  <DGroup label={t('主页上的入口')} foot={FOOT}>
+  <DGroup label={t('主页上的入口')}>
     {#each list as e, i (e.key)}
       <DRow title={e.label} sub={subOf(e)} chip="var(--dsk-panel-strong)">
         {#snippet icon()}<span class="hl-dico" class:dim={!shownOn(e)}>{@render glyph(e)}</span>{/snippet}
@@ -85,11 +84,11 @@
     {/each}
   </DGroup>
   <DGroup>
-    <DRow title={t('恢复默认')} sub={t('按默认顺序摆，全部显示')} chevron={false} onclick={resetHomeLayout} />
+    <DRow title={t('恢复默认')} chevron={false} onclick={resetHomeLayout} />
   </DGroup>
   {#if canCreate}
     <DGroup>
-      <DRow title={t('新建应用')} sub={t('交给 Claude：说说想要什么，它帮你做成主页上的一个应用')} onclick={newApp} />
+      <DRow title={t('新建应用')} onclick={newApp} />
     </DGroup>
   {/if}
 {:else}
@@ -113,7 +112,6 @@
         <div class="r"><span class="r-main"><span class="r-tx r-sub">{t('现在没有能摆上主页的入口')}</span></span></div>
       {/each}
     </div>
-    <p class="gfoot">{FOOT}</p>
     <div class="ig">
       <button class="r" type="button" onclick={resetHomeLayout}>
         <span class="r-main center"><span class="r-tx accent">{t('恢复默认')}</span></span>
@@ -125,7 +123,6 @@
           <span class="r-main center"><span class="r-tx accent">{t('新建应用')}</span></span>
         </button>
       </div>
-      <p class="gfoot">{t('交给 Claude：说说想要什么，它帮你做成主页上的一个应用')}</p>
     {/if}
   </div>
 {/if}
@@ -139,12 +136,10 @@
   .hl-dsteps { display: inline-flex; gap: 2px; }
   .hl-dsteps :global(svg) { width: 14px; height: 14px; display: block; }
 
-  /* —— touch：照抄 Settings.svelte 的 .ig / .r / .ri / .steps / .ghead / .gfoot（同尺寸、同令牌） —— */
+  /* —— touch：照抄 Settings.svelte 的 .ig / .r / .ri / .steps / .ghead（同尺寸、同令牌） —— */
   .ghead { margin: 0; padding: 0 16px 8px; font-size: 13px; line-height: 18px; font-weight: 500; letter-spacing: .2px; color: var(--i-label2); }
   .ig { position: relative; background: var(--i-card); border-radius: 18px; overflow: hidden; margin-bottom: 26px;
     box-shadow: inset 0 0 0 .5px var(--i-label4); transition: background-color 240ms var(--ea-fade); }
-  .ig:has(+ .gfoot) { margin-bottom: 0; }
-  .gfoot { margin: 0; padding: 8px 16px 24px; font-size: 12.5px; line-height: 18px; color: var(--i-label2); }
   .r {
     position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 50px; padding: 0 16px;
     border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;

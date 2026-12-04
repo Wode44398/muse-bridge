@@ -150,6 +150,20 @@ export async function activateAgyAccount(acc) {
   }
 }
 
+// 冻结 / 解冻（服务端 accounts.mjs setFreeze）：forMs 0 = 直到手动解冻。错误回给调用方就地显示（冻结卡 / 冻结组）。
+export async function setAgyFreeze(acc, frozen, forMs = 0) {
+  if (!acc?.id) return { error: t('失败') };
+  try {
+    const res = await agyApi.poolFreeze(acc.id, frozen, forMs);
+    if (res?.error) return { error: res.error };
+    adoptPool(res);
+    clearErr();
+    return { ok: true };
+  } catch (e) {
+    return { error: e?.body?.error || e?.message || t('失败') };
+  }
+}
+
 export async function moveAgyAccount(acc, delta) {
   if (!acc?.id) return false;
   try {

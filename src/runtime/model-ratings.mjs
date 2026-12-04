@@ -21,6 +21,7 @@
 //   · 官方订阅会话里 Claude 别名（opus/sonnet/haiku/fable）花的是订阅额度：号池里各订阅号的 plan 等效单价取均值（basis 'sub'）；
 //   · 第三方服务：真实地址认得出是哪家的套餐端点、图谱里有这家 plan 的成本 → 这家各现行 plan 的均值（basis 'plan'）；
 //     否则按官方 API 价（basis 'api'）。自定义 API 会话里没有订阅，Claude 型号也按 API / plan 价。
+//   · 插件标了 local 的本机模型：成本 0（basis 'local'）；没加载的不进目录（claude-providers.subagentModelCatalog）。
 //
 // 匹配：配置里的型号 id / 显示名归一（小写、点与空格换横线、去 8 位日期后缀与 [1m]）后对快照里的 base（slug 去掉档位后缀）
 // 精确匹配，不做前缀匹配（claude-opus-5 不能吞掉 claude-opus-5-5）；对不上的查 ALIASES。配了但库里没有的照样列出（标「未评分」），
@@ -194,12 +195,13 @@ export function candidates({ catalog = [], official = false, routed = false, pla
     if (!vs.length) vs = bestByEffort(fam);
     if (levelsCapable(m.efforts)) vs = vs.filter((v) => LEVELS.includes(v.effort) || v.effort === '');
     else vs = [vs.reduce((a, b) => (b.ii > a.ii ? b : a))].map((v) => ({ ...v, effort: '' }));   // 档位不是官方五档：只认它最强的那条，effort 不写
-    const pl = planOf(m.pid);
+    // 本机模型（插件标了 local，12-04）：本机显卡、不计费 → 成本 0、basis 'local'（不按地址认 plan）
+    const pl = m.local ? null : planOf(m.pid);
     for (const v of vs) {
       const pc = pl ? planCost(R, pl.vkey, v.slug) : null;
       out.push({
         write: m.name, model: modelOf(m), label: m.label, effort: v.effort, ii: v.ii,
-        cost: pc != null ? pc : v.cost, basis: pc != null ? 'plan' : 'api', ...(pc != null ? { vkey: pl.vkey } : {}),
+        ...(m.local ? { cost: 0, basis: 'local' } : { cost: pc != null ? pc : v.cost, basis: pc != null ? 'plan' : 'api', ...(pc != null ? { vkey: pl.vkey } : {}) }),
         channel: 'api', provider: m.provider, creator: v.creator || '', slug: v.slug,
         ctx: m.contextWindow || 0, vision: !!m.vision, est: !!v.est,
       });
@@ -214,6 +216,8 @@ export { defaultFloors };
 
 // 档位自定义 → 候选里的那一格：模型 + 档位都对上 = 那一格；档位对不上但模型在 = 按最接近的档合成一格（ii / cost 借那一档，标 est）；
 // 模型不在候选里（被过滤 / 已删除 / 不调用非 Claude）→ null
+const notLocal = (c) => c.basis !== 'local';
+
 function overrideCell(list, ov) {
   return nearestEffortCell(list.filter((c) => c.model === ov.model), ov.effort);
 }
@@ -230,7 +234,9 @@ export function ladderOf(list, { floors, overrides } = {}) {
   return TIERS.map((t) => {
     const fd = def[t.key];
     const floor = floorOf(floors, t.key, fd);
-    const at = pickAtFloor(list, floor);
+    // 本机模型（basis 'local'，成本 0）：只在没有云端模型够得着这一档时才当首选，也不当备选——
+    // 一张显卡同一时间只跑一个模型，并行的子 agent 全派过去会在显卡上排队（同 dimensio 的阶梯，dispatch-ladder.ts）
+    const at = pickAtFloor(list, floor, { prefer: notLocal });
     const ok = at.ok;
     let pick = at.pick, short = at.short;
     let source = 'chart', overrideSkipped = false;
@@ -240,12 +246,13 @@ export function ladderOf(list, { floors, overrides } = {}) {
       if (hit) { pick = hit; source = 'override'; short = false; } else overrideSkipped = true;
     }
     // 备选：首选走订阅时给一个不占订阅额度的；否则换一个模型（首选服务报错 / 限额、或要交叉验证时用）
-    const pool = ok.filter((c) => (pick.channel === 'sub' ? c.channel !== 'sub' : c.write !== pick.write));
+    const pool = ok.filter((c) => notLocal(c) && (pick.channel === 'sub' ? c.channel !== 'sub' : c.write !== pick.write));
     let alt = cheapestAlt(pool);
     // 订阅额度用满时总得有地方派：不占额度的模型都够不着这档，就给其中最强的一个，标「略弱」
     if (!alt && pick.channel === 'sub') {
-      const api = list.filter((c) => c.channel !== 'sub');
-      if (api.length) alt = { ...strongest(api), weaker: true };
+      const paid = list.filter((c) => c.channel !== 'sub');
+      const api = paid.filter(notLocal);
+      if (api.length || paid.length) alt = { ...strongest(api.length ? api : paid), weaker: true };
     }
     return { ...t, floor, floorDefault: fd, pick, alt, source, short, overrideSkipped };
   });

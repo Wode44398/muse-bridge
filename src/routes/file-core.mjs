@@ -666,7 +666,8 @@ export async function handleToUpload(req, res, identify) {
   const name = sanitizeName(path.basename(src));
   if (stat.isDirectory()) return okJson(res, { path: src, name, isDir: true });
   if (body.copy === false) return okJson(res, { path: src, name });
-  if (stat.size > 60_000_000) return bad(res, 413, '文件太大（附件上限 60MB）');
+  // 与直接上传同一上限（routes/upload.mjs MAX_UPLOAD；原先这里是 60MB，比直接上传还严）。拷贝是异步流式的，大文件不占内存。
+  if (stat.size > 2_000_000_000) return bad(res, 413, '文件太大（附件上限 2GB）');
   try { mkdirSync(ctx.uploads, { recursive: true }); } catch {}
   const dest = path.join(ctx.uploads, `${Date.now()}-${name}`);
   try { await cpAsync(src, dest); } catch { return bad(res, 500, 'copy error'); }

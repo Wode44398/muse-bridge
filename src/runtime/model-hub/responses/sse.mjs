@@ -8,8 +8,9 @@ export const sseEvent = (obj) => `event: ${obj.type}\ndata: ${JSON.stringify(obj
  * 注释行与空事件跳过；流断在半截时，最后一段没有空行收尾的也交出去（有的上游不补结尾空行）。
  * signal 断开：取消上游的流（读的一方拿着锁，别人 cancel 不了它，只能在这里关）并抛 AbortError。
  * 没读完就退出的（调用方 break / 抛错）同样先取消再放锁：不然上游连接一直开着、接着生成。
+ * onComment(text)：每条注释行（`:` 开头，上游的保活 / 进度）调一次，不作为事件交出（12-04，本机模型插件加载时的保活）。
  */
-export async function* readSse(stream, signal) {
+export async function* readSse(stream, signal, { onComment } = {}) {
   const reader = stream.getReader();
   let ended = false;
   const onAbort = () => { reader.cancel(signal.reason).catch(() => {}); };
@@ -28,7 +29,10 @@ export async function* readSse(stream, signal) {
   };
   const line = (l) => {
     if (l === '') return flush();
-    if (l.startsWith(':')) return null;
+    if (l.startsWith(':')) {
+      if (onComment) { try { onComment(l.slice(1).trim()); } catch {} }
+      return null;
+    }
     const i = l.indexOf(':');
     const field = i < 0 ? l : l.slice(0, i);
     let value = i < 0 ? '' : l.slice(i + 1);

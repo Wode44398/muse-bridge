@@ -101,6 +101,7 @@ export function releaseHold(run) {
 // 存活后台任务全量电平（replace 语义）——悬停收轮的判据，见声明处注释。
 export function onBgTasksChanged(run, msg) {
   run.bgTasks = Array.isArray(msg.tasks) ? msg.tasks : [];
+  for (const t of run.bgTasks) if (t && t.task_id && !t.ambient) run.bgEver.add(t.task_id);
   for (const t of run.bgTasks) if (t && t.task_id && t.task_type && !run.taskTypes.has(t.task_id)) run.taskTypes.set(t.task_id, t.task_type);
   // 悬停期任务表变了（一个跑完还剩两个之类）：把新的挂起清单推给前端，计数与面板跟着变。
   // 清零那一刻也发（count:0 = 后台任务已完成、正在等模型续轮）。
@@ -108,6 +109,14 @@ export function onBgTasksChanged(run, msg) {
     const live = liveBgTasks(run);
     run.send({ type: 'bg_hold', count: live.length, tasks: bgPayload(run, live), deadline: bgDeadline(run, live) });
   }
+}
+
+// 后台任务（进过电平的，不是前台 shell 顺带注册的 local_bash）完成：CLI 会把 <task-notification> 排进命令队列，
+// 本轮还在跑就可能折进本轮、本轮已收就自己再开一轮。记一笔「欠一轮」，下一个 init 清掉（parking.mjs 停放时据此接住）。
+// 子 agent 名下的任务（owned_by_subagent）通知进的是它自己的队列，不算。
+export function noteTaskNotification(run, msg) {
+  if (!msg || msg.subtype !== 'task_notification' || !msg.task_id || msg.ambient || msg.owned_by_subagent === true) return;
+  if (run.bgEver.has(msg.task_id)) run.notifyOwed = true;
 }
 
 // 后台任务（子 agent / 工作流 / 后台 shell）还活着 → 本轮悬停：不发 done、不 break。

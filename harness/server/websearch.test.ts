@@ -94,12 +94,12 @@ test("默认链：国内直连的 zhipu 排第一，gemini 次之", () => {
   assert.equal(webSearchAvailable(), true);
 });
 
-test("无原生搜索偏好的会话（本机 local）走默认链：小米 → 智谱 → Kimi 打头", () => {
-  // local 不在 NATIVE_BY_PROVIDER 里：它的会话没有「先搜自己家」的偏好，
+test("无原生搜索偏好的会话（自定义服务，如本机模型插件）走默认链：小米 → 智谱 → Kimi 打头", () => {
+  // 自定义服务不在 NATIVE_BY_PROVIDER 里：它的会话没有「先搜自己家」的偏好，
   // 落回 DEFAULT_ORDER。本机只注入了 zhipu / gemini 两把假 key，链里只剩这两档，
   // 但相对顺序必须跟 DEFAULT_ORDER 一致——钉住维护者 2026-10-04 定的小米→智谱→Kimi 打头。
   assert.deepEqual(DEFAULT_ORDER, ["mimo", "zhipu", "kimi", "deepseek", "qwen", "gemini", "anthropic", "ddg"]);
-  const chain = pickChain("local").map((b) => b.id);
+  const chain = pickChain("custom-10ca1e00").map((b) => b.id);
   assert.deepEqual(chain, ["zhipu", "gemini"]);
   // zhipu 必须排在 gemini 前面（DEFAULT_ORDER 里 zhipu 的位置 < gemini）
   assert.ok(

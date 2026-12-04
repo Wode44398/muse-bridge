@@ -13,6 +13,7 @@
   import { titleFor } from '../../lib/library.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
   import { highlightParts, normQuery as norm, groupHits } from '../../lib/sessionArchiveView.js';
+  import { scrimFade, menuLeave } from '../../lib/menuMotion.js';
 
   let { sessions = [], projects = [], full = false, onOpen, onClose } = $props();
 
@@ -132,8 +133,10 @@
   </button>
 {/snippet}
 
-{#if !full}<button class="ss-bd" aria-label={t('关闭')} onclick={() => onClose?.()}></button>{/if}
-<div class="ss-pal" class:full role="dialog" aria-modal="true" aria-label={t('搜索会话')}>
+<!-- 退场同菜单：面板 110ms 加速收走（手机全屏页只淡出，不缩），遮罩同步淡出、退场期间不挡点击。
+     遮罩包在 {#if !full} 里，外层（ClaudePage）关掉时本地过渡轮不到它，所以挂 |global -->
+{#if !full}<button class="ss-bd" aria-label={t('关闭')} onclick={() => onClose?.()} transition:scrimFade|global></button>{/if}
+<div class="ss-pal" class:full role="dialog" aria-modal="true" aria-label={t('搜索会话')} out:menuLeave={{ scale: !full }}>
   <div class="ss-head">
     {#if full}<button class="ss-back" aria-label={t('返回')} onclick={() => onClose?.()}><span class="gi">&#xe00c;</span></button>{/if}
     <label class="ss-field">
@@ -163,14 +166,15 @@
 </div>
 
 <style>
-  .ss-bd { position: fixed; inset: 0; z-index: 72; background: rgba(0, 0, 0, .35); animation: ssFade .14s ease; }
-  .ss-pal { position: fixed; z-index: 73; left: 50%; top: 12vh; transform: translateX(-50%);
+  .ss-bd { position: fixed; inset: 0; z-index: 72; background: rgba(0, 0, 0, .35); }
+  /* 居中用独立的 translate 属性：进场关键帧与退场过渡都写 transform，居中若也靠 transform 会被整个盖掉、先偏到右边再跳回 */
+  .ss-pal { position: fixed; z-index: 73; left: 50%; top: 12vh; translate: -50% 0;
     width: min(640px, calc(100vw - 32px)); max-height: min(560px, 76vh); display: flex; flex-direction: column;
     background: var(--q-card, var(--card)); border-radius: 14px; box-shadow: var(--q-shadow); overflow: hidden;
     animation: ssPop .16s cubic-bezier(.22, 1, .36, 1); }
-  .ss-pal.full { left: 0; right: 0; top: 0; bottom: 0; transform: none; width: auto; max-height: none; border-radius: 0;
+  .ss-pal.full { left: 0; right: 0; top: 0; bottom: 0; translate: none; width: auto; max-height: none; border-radius: 0;
     background: var(--bg); box-shadow: none; padding-top: var(--sat, 0px); padding-bottom: var(--kb, 0px); animation: ssFade .14s ease; }
-  @keyframes ssPop { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.985); } to { opacity: 1; transform: translateX(-50%); } }
+  @keyframes ssPop { from { opacity: 0; transform: translateY(-6px) scale(.985); } to { opacity: 1; transform: none; } }
   @keyframes ssFade { from { opacity: 0; } to { opacity: 1; } }
 
   .ss-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid var(--divider); }

@@ -4,7 +4,7 @@ Antigravity 分页用 Google 的 Antigravity（agy）当 agent，在服务端某
 
 ## Antigravity 分页是什么
 
-Antigravity 分页（agent id `agy`）是 bridge 里由 Antigravity CLI 驱动的编程 / 通用 agent 对话页，模型是 Gemini 系列以及 Antigravity 账号里可选的其它模型。
+Antigravity 分页（agent id `agy`）是 bridge 里由 Antigravity CLI 驱动的编程 / 通用 agent 对话页，模型是 Gemini 系列、Antigravity 账号里可选的其它模型，以及管理员在模型中心接给它的外接模型。
 
 - 属于可选功能扩展：服务端机器上要装有 Antigravity CLI 并登录过 Google 账号；服务端常驻一个 agy 进程，首条消息不用等启动。
 - 与 Claude 分页的区别：Claude 是核心 agent，定时任务、项目模式、号池都只有它有；Antigravity 分页适合想用 Gemini 写代码、做对比，或用它自带的生图与子代理的场景。
@@ -39,7 +39,8 @@ Antigravity 分页（agent id `agy`）是 bridge 里由 Antigravity CLI 驱动�
 输入框底栏依次是模型、思考深度（紧跟模型名的淡色小字）、连哪台电脑；右端的开口仪表点开是运行模式与用量。手机上底栏没有「连哪台电脑」这一项，它在仪表菜单里叫「运行环境」，点开就地选。
 
 - 模型清单来自 agy 实时下发的目录：{{models}}
-- 思考深度用调用原名 `low` / `medium` / `high` / `xhigh`，各模型支持的档不同。
+- 外接模型：管理员在 设置 › 模型中心 给模型勾上「Antigravity」去向后，它们出现在模型菜单最后，按服务分组、带服务的品牌标。请求由 bridge 翻译后发给那个模型服务，用的是服务自己的 Key 和余额，不耗 Antigravity 账号的模型额度（会话标题、上下文压缩这类后台小请求仍走 Google 账号）。工具、审批、读图都照常；模型中心「调用配置」「高级设置」里对 Claude 生效的项对它同样生效。勾上或取消去向后，agy 进程会在没有对话在跑时自动重启一次来拿新目录。成员只看得到「共享给成员」的服务。
+- 思考深度用调用原名 `low` / `medium` / `high` / `xhigh`（外接模型还可能有 `max`），各模型支持的档不同。外接模型里 agy 不认的档（比如「关闭」「开启」）各自单独成一个模型，名字后面带着档位，例如「DeepSeek-V4.1-Flash (Off)」。
 - 运行模式：默认（改文件和跑命令前都要问）、接受编辑（工作目录里改文件不问）、自动（改文件和安全的命令不问）、计划（只先做规划）、完全放行（一律不问，bridge 替你点允许）。
 - 开口仪表：中间的数字是上下文占用，环的填充是周额度，环上的点是 5 小时额度，开口里的图标是当前运行模式。
 

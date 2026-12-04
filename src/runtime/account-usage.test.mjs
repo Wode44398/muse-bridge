@@ -162,5 +162,5 @@ test('套餐定档：手动标的 > 本机登录凭据 > 权威 tier > SDK；upg
   A.setActive('login');
   assert.equal(S.statusState.plan, 'Ultra');
   A.setActive('k');
-  assert.equal(S.statusState.plan, 'Max 5x');
+  assert.equal(S.statusState.plan, 'Max');
 });

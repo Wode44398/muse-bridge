@@ -11,7 +11,7 @@
   import stageCapGlass from '../../../visuals/ios27/stagecap44-light.png';
   import stagePanelGlass from '../../../visuals/ios27/stagepanel-light.png';
   import { LiquidTabs } from '../../../lib/liquid/tabs.js';
-  import { setSpatialAmp, spatial, wp, wpHasDepth } from '../../../lib/wallpaper.svelte.js';
+  import { setSpatialAmp, spatial, spatialActive, wp, wpHasDepth } from '../../../lib/wallpaper.svelte.js';
   import { t } from '../../../lib/i18n.js';
   const { wpc } = useSettings();
   // 舞台上「明亮 / 深色壁纸」切换的液态指示器（同工作空间底栏：Kyant LiquidBottomTabs，按住拖、点按滑过去时化成透镜）
@@ -56,9 +56,9 @@
       <div class="stage-panel" style:--img={`url("${stagePanelGlass}")`}>
         <div class="sp-row">
           <span class="sp-tx">{t('空间壁纸')}<small>{t('随视角产生景深 · 电脑指针 / 手机重力跟随')}</small></span>
-          <Toggle checked={spatial[wpc.stage].on} onchange={wpc.onSpatialToggle} label={t('空间壁纸开关')} />
+          <Toggle checked={spatialActive(wpc.stage, wp[wpc.stage])} onchange={wpc.onSpatialToggle} label={t('空间壁纸开关')} />
         </div>
-        {#if spatial[wpc.stage].on}
+        {#if spatialActive(wpc.stage, wp[wpc.stage])}
           <div class="sp-amp">
             <span class="sp-amp-lbl">{t('景深运动幅度')}</span>
             <span class="sp-amp-sl"><Slider value={spatial[wpc.stage].amp} label={t('景深运动幅度')} oninput={(f) => setSpatialAmp(wpc.stage, f)} /></span>

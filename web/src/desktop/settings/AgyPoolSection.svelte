@@ -12,6 +12,9 @@
   import { uiConfirm } from '../../lib/dialogs.js';
   import { registerCloser } from '../../lib/nav.js';
   import { SI } from '../../lib/settingsIcons.js';
+  import PoolFreeze from './PoolFreeze.svelte';
+  import FrozenTag from '../../components/FrozenTag.svelte';
+  import { isFrozenNow } from '../../lib/poolFreeze.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
   import { logoutAgyAccount, refreshAgyRuntimeStatus } from '../../lib/agy/settings.svelte.js';
   import {
@@ -20,6 +23,7 @@
     loadAgyPoolUsage,
     activateAgyAccount,
     moveAgyAccount,
+    setAgyFreeze,
     addAgyAccountManual,
     updateAgyAccount,
     deleteAgyAccount,
@@ -279,7 +283,7 @@
     if (agyPool.accounts.length <= 1 && !agyPool.localAuthed && !agyPool.accounts.some((a) => a.hasToken)) {
       return t('可直接点击「添加 Google 账号」在线授权入池，或在电脑终端执行一次 agy 完成本机登录。');
     }
-    return t('通过本机上游代理零重启切号；Gemini 与 Claude / GPT 额度相互独立，不改动系统钥匙串。');
+    return '';
   });
 </script>
 
@@ -310,13 +314,16 @@
       {@const u = agyPool.usage[acc.id]}
       {@const planTag = agyPlanPill(u?.plan || acc.effectivePlan)}
       {@const hasAnyBucket = !!(u && (u.gemini_5h || u.gemini_weekly || u.tp_5h || u.tp_weekly))}
-      <div class="drow prow">
+      {@const frz = isFrozenNow(acc)}
+      <div class="drow prow" class:frozen={frz}>
         <div class="pmain">
           <div class="pname">
             <b>{accLabel(acc.label)}</b>
             {#if planTag}<span class="pill">{planTag}</span>{/if}
             {#if acc.source === 'local'}<span class="pill">{t('本机')}</span>{/if}
-            {#if smartRouting()}
+            {#if frz}
+              <FrozenTag {acc} />
+            {:else if smartRouting()}
               {#if runningOn(acc.id)}<span class="cur">{t('在跑 {n} 个任务', { n: runningOn(acc.id) })}</span>{/if}
             {:else if acc.active}
               <span class="cur">{t('使用中')}</span>
@@ -339,8 +346,13 @@
           </div>
         </div>
         <div class="pacts">
-          {#if !acc.active && !smartRouting()}
+          {#if frz}
+            <DButton size="sm" onclick={() => setAgyFreeze(acc, false)}>{t('解冻')}</DButton>
+          {:else if !acc.active && !smartRouting()}
             <DButton size="sm" onclick={() => activateAgyAccount(acc)}>{t('切到此号')}</DButton>
+          {/if}
+          {#if agyPool.accounts.length > 1}
+            <PoolFreeze {acc} name={accLabel(acc.label)} onfreeze={(ms) => setAgyFreeze(acc, true, ms)} onthaw={() => setAgyFreeze(acc, false)} />
           {/if}
           <span class="tools">
             {#if agyPool.accounts.length > 1}
@@ -380,7 +392,6 @@
     <div class="drow cr ind">
       <span class="cr-tx">
         <span class="cr-t">{t('分派方式')}</span>
-        <span class="cr-s">{routeStrategies().find((o) => o.value === routerStrategy())?.desc}</span>
       </span>
       <span class="cr-tr">
         <DSelect
@@ -395,11 +406,6 @@
     <div class="drow cr ind">
       <span class="cr-tx">
         <span class="cr-t">{t('会话中无缝换号')}</span>
-        <span class="cr-s">
-          {smartRouting()
-            ? t('任务跑到一半、所在的号快用满或撞墙时，在两步之间把它换到别的号，对话不中断')
-            : t('快用满或撞 429 时原地切号重发，进行中的对话不中断')}
-        </span>
       </span>
       <span class="cr-tr">
         <DSwitch
@@ -436,13 +442,7 @@
     <button type="button" class="dlg-dim" aria-label={t('关闭')} onclick={closeModal}></button>
     <div class="dlg ag-dlg">
       <h3>{modal.mode === 'add' ? t('添加 Google 账号') : t('编辑账号')}</h3>
-      <p>
-        {modal.mode === 'add'
-          ? (agyPool.authMode === 'cli'
-            ? t('通过本机 agy 在独立目录完成 Google 授权，不覆盖系统钥匙串里的默认登录。')
-            : t('授权后仅把刷新令牌保存在 Bridge 本地号池中，不覆盖本机 Antigravity 客户端登录。'))
-          : (modal.acc.email || (modal.acc.source === 'local' ? t('本机默认账号，沿用当前电脑上 agy 的登录态。') : t('更新备注名、套餐标识或重新授权 Google 账号。')))}
-      </p>
+      {#if modal.mode === 'edit' && modal.acc.email}<p>{modal.acc.email}</p>{/if}
 
       <div class="ag-form-block">
         <DField

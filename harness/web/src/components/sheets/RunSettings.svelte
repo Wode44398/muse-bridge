@@ -26,8 +26,7 @@
     type RunPermissionMode,
   } from "../../lib/state.svelte.ts";
   import { dev, devicesSupported, effectiveDevice, loadDevices, setSessionDevice, type DeviceRow } from "../../lib/devices.svelte.ts";
-  import { localAiState, localAiStateText } from "../../lib/localai.svelte.ts";
-  import { goalState, isLocalProvider } from "../../lib/run-settings.ts";
+  import { goalState } from "../../lib/run-settings.ts";
   import { MODE_LABEL } from "../../lib/mode-chip.ts";
   import { haptic } from "../../lib/touch.ts";
   import { collapse } from "../../lib/motion.ts";
@@ -39,7 +38,7 @@
   import { usePane } from "../../lib/pane.ts";
   import { t } from "../../lib/i18n.ts";
 
-  let { onlocal, onclose }: { onlocal: () => void; onclose: () => void } = $props();
+  let { onclose }: { onclose: () => void } = $props();
 
   const pane = usePane(); // 分屏：这一格的会话（没分屏 = app.chat）
 
@@ -150,11 +149,6 @@
     if (tier === "workspace") return t("在线 · 老客户端");
     return t("在线");
   };
-
-  // ── 运行环境：本机模型 ───────────────────────────────────────────────────────────────────
-  const isLocal = $derived(isLocalProvider(pane.chat));
-  const laiPhase = $derived(localAiState());
-  const laiText = $derived(localAiStateText());
 </script>
 
 <div class="rs">
@@ -230,47 +224,35 @@
     </section>
   {/if}
 
-  {#if showDevices || isLocal}
+  {#if showDevices}
     <section>
       <h4>{t("运行环境")}</h4>
-      {#if showDevices}
-        <button class="line click" aria-expanded={devOpen} title={t("这个会话连着你哪台电脑：dimensio 经它看屏幕、在你允许时操作")} onclick={toggleDevices}>
-          <span class="lic dev">
-            <Icon name="laptop" size={17} />
-            {#if devTone !== "idle"}<span class="dot" class:on={devTone === "on"}></span>{/if}
-          </span>
-          <span class="ltx">
-            <span class="lt">{t("电脑")}</span>
-            <span class="ls">{devText}</span>
-          </span>
-          <span class="chev" class:open={devOpen}><Icon name="chevronD" size={16} /></span>
-        </button>
-        {#if devOpen}
-          <div class="devs" transition:collapse role="group" aria-label={t("这个会话连哪台电脑")}>
-            <MenuItem icon="sparkles" label={t("自动")} description={t("只有一台在线时就用它")} checked={selected === ""} onclick={() => chooseDevice("")} />
-            {#each dev.list as d (d.id)}
-              <MenuItem
-                icon={d.sameMachine ? "monitor" : "laptop"}
-                label={d.sameMachine ? t("{name}（就是服务器）", { name: d.name }) : d.name}
-                description={tierText(d)}
-                checked={selected === d.id}
-                onclick={() => chooseDevice(d.id)}
-              />
-            {/each}
-            <MenuItem icon="xCircle" label={t("不连电脑")} description={t("这个会话不操作任何电脑")} checked={selected === "none"} onclick={() => chooseDevice("none")} />
-            {#if devErr}<p class="err">{devErr}</p>{/if}
-          </div>
-        {/if}
-      {/if}
-      {#if isLocal}
-        <button class="line click" title={t("本机模型服务状态（点开展开控制面板）")} onclick={onlocal}>
-          <span class="lic"><span class="ldot" class:on={laiPhase === "on"} class:starting={laiPhase === "starting"}></span></span>
-          <span class="ltx">
-            <span class="lt">{t("本机模型")}</span>
-            <span class="ls" class:hx-shimmer={laiPhase === "starting"}>{laiText}</span>
-          </span>
-          <span class="chev"><Icon name="chevronR" size={16} /></span>
-        </button>
+      <button class="line click" aria-expanded={devOpen} title={t("这个会话连着你哪台电脑：dimensio 经它看屏幕、在你允许时操作")} onclick={toggleDevices}>
+        <span class="lic dev">
+          <Icon name="laptop" size={17} />
+          {#if devTone !== "idle"}<span class="dot" class:on={devTone === "on"}></span>{/if}
+        </span>
+        <span class="ltx">
+          <span class="lt">{t("电脑")}</span>
+          <span class="ls">{devText}</span>
+        </span>
+        <span class="chev" class:open={devOpen}><Icon name="chevronD" size={16} /></span>
+      </button>
+      {#if devOpen}
+        <div class="devs" transition:collapse role="group" aria-label={t("这个会话连哪台电脑")}>
+          <MenuItem icon="sparkles" label={t("自动")} description={t("只有一台在线时就用它")} checked={selected === ""} onclick={() => chooseDevice("")} />
+          {#each dev.list as d (d.id)}
+            <MenuItem
+              icon={d.sameMachine ? "monitor" : "laptop"}
+              label={d.sameMachine ? t("{name}（就是服务器）", { name: d.name }) : d.name}
+              description={tierText(d)}
+              checked={selected === d.id}
+              onclick={() => chooseDevice(d.id)}
+            />
+          {/each}
+          <MenuItem icon="xCircle" label={t("不连电脑")} description={t("这个会话不操作任何电脑")} checked={selected === "none"} onclick={() => chooseDevice("none")} />
+          {#if devErr}<p class="err">{devErr}</p>{/if}
+        </div>
       {/if}
     </section>
   {/if}
@@ -394,33 +376,6 @@
     font-size: var(--fs-xs);
     line-height: var(--lh-ui);
     color: var(--err);
-  }
-
-  /* 本机模型：就绪 = 绿、加载中 = 朱色呼吸、没跑 = 空心圈（与以前输入框上那颗胶囊同一套） */
-  .ldot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1.5px var(--text3);
-  }
-  .ldot.on {
-    background: var(--ok);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
-  }
-  .ldot.starting {
-    background: var(--live);
-    box-shadow: none;
-    animation: rs-breathe 1.4s var(--ease-in-out) infinite;
-  }
-  @keyframes rs-breathe {
-    50% {
-      opacity: 0.35;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ldot.starting {
-      animation: none;
-    }
   }
 
   .roots {

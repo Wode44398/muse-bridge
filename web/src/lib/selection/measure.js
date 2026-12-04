@@ -89,11 +89,8 @@ export function measure(range, origin) {
     }
   }
   const arr = [...lines.values()].sort((a, b) => (a.bi.top + a.idx * a.bi.lh) - (b.bi.top + b.idx * b.bi.lh) || a.x1 - b.x1);
-  // 中间行铺满到段宽：只有真正的起点和终点是自由边，整块读起来是「一块」而不是一排参差的色条
-  arr.forEach((L, i) => {
-    if (i > 0) L.x1 = Math.min(L.x1, L.bi.left);
-    if (i < arr.length - 1) L.x2 = Math.max(L.x2, L.bi.right);
-  });
+  // 每行只盖到字为止，不铺满段宽：提前换行（标题、短行、中文避头尾挤下去的行）右边那截空白不上色。
+  // 上下行宽度不同时由 engine 的凹角倒圆接成一块，读起来仍是一整片墨
   const cov = new Map();
   for (const L of arr) {
     if (L.idx !== 0 || L.bi.el.tagName !== 'LI') continue;

@@ -1,4 +1,5 @@
-// 工作空间 · 桌面版（FilesDesktop）的文件操作：删除 / 重命名 / 新建 / 剪贴板与粘贴 / 拖放搬运 / 解压 / 压缩 / 导入与上传 / 位置增删 / 简介 / 分享链接 / 发送给 AI 的素材。
+// 工作空间 · 桌面版（FilesDesktop）的文件操作：删除 / 重命名 / 新建 / 剪贴板与粘贴 / 移动与复制（带撤销）/ 解压 / 压缩 / 导入与上传 / 位置增删 / 简介 / 分享链接 / 发送给 AI 的素材。
+// 撤销只给真能撤的：移动＝搬回原处，改名＝改回去。删除没有恢复通道（电脑上是进回收站，要到回收站里还原），复制出来的新项也不代删。
 // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图，见那边的 P。
 import { uiConfirm } from '../../../lib/dialogs.js';
 import { api, authHeaders } from '../../../lib/api.js';
@@ -6,9 +7,11 @@ import { apiUrl } from '../../../lib/server.js';
 import { sendFile } from '../../../lib/uploads.svelte.js';
 import { cloudFileUrl } from '../../../lib/preview.svelte.js';
 import { compressDefaultName, formatShareExpiry, loadCompressFormats, runCompress, untitledMdName } from '../../../lib/files-business.js';
-import { hasNativeCompressWizard, hasNativeFileClipboard, nativeClipboardClearOwn, nativeClipboardPasteWorkspace, nativeClipboardWriteFiles, nativeCompressWizard, nativeWorkspaceAddLocation, nativeWorkspaceImportDirectory, nativeWorkspaceImportFiles, nativeWorkspaceInspect, nativeWorkspaceRemoveLocation } from '../../../lib/nativeDesktop.js';
+import { hasNativeCompressWizard, hasNativeFileClipboard, nativeClipboardClearOwn, nativeClipboardPasteWorkspace, nativeClipboardWriteFiles, nativeCompressWizard, nativeWorkspaceAddLocation, nativeWorkspaceCopy, nativeWorkspaceImportDirectory, nativeWorkspaceImportFiles, nativeWorkspaceInspect, nativeWorkspaceMove, nativeWorkspaceRemoveLocation, nativeWorkspaceRename } from '../../../lib/nativeDesktop.js';
+import { sameFs } from '../../../lib/fileDrag.js';
 import { pcLocalMaterial, pcLocalText } from '../../../lib/pcLocal.js';
-import { isEn, t, tr } from '../../../lib/i18n.js';
+import { isEn, t, tc, tr } from '../../../lib/i18n.js';
+import { M } from '../../../lib/files/wsMotion.js';
 import { fmtSize, kindOf, mintShareLink, newShareDialog } from '../../../lib/files/common.js';
 import { baseName, foldAbs, joinPath } from './fdLook.js';
 
@@ -25,19 +28,35 @@ export function createFdOps(P) {
       P.refocusAfterDialog(ret);
       if (!ok) return;
     }
+    // 删完之后键盘接着从哪儿走：紧挨着的下一项（没有就上一项），同资源管理器
+    const ord = P.rows.map((r) => r.rel), at = list.map((r) => ord.indexOf(r)).filter((i) => i >= 0);
+    const gone = new Set(list);
+    const next = at.length ? ord.slice(Math.max(...at) + 1).find((r) => !gone.has(r)) ?? ord.slice(0, Math.min(...at)).reverse().find((r) => !gone.has(r)) ?? '' : '';
     P.busyLabel = P.nativeFs ? t('移到回收站…') : t('删除中…');
     let fail = 0;
     for (const rel of list) { try { await P.fsRemove(rel); } catch { fail++; } }
     P.busyLabel = '';
     P.sizesTouched(list);
-    P.selected = new Set(); P.anchorRel = '';
+    P.clearSel();
     P.toast(fail ? t('{n} 项删除失败', { n: fail }) : (P.nativeFs ? t('已把 {n} 项移到回收站', { n: list.length }) : t('已删除 {n} 项', { n: list.length })));
     await P.refresh();
+    if (next && P.rowOf(next)) { if (P.kb) P.single(next); else { P.anchorRel = next; P.focusAt = next; } }
     // 删掉的行连同焦点一起没了：焦点留在列表上，方向键 / 快捷键接着能用（内嵌态靠焦点判作用域）
     if (!document.activeElement || document.activeElement === document.body) try { P.rowsEl?.focus({ preventScroll: true }); } catch {}
   }
+  // —— 按作用域说话的搬运（撤销要用：人可能已经翻去别的位置，不能再拿「当前位置」的通道去搬）——
+  // ctx＝{ origin:'native'|'cloud', ws, locationId }（同 lib/fileDrag 的作用域指纹）。云端跨根由服务端带 fromWs 一次搬完
+  const fsCtx = $derived({ origin: P.nativeFs ? 'native' : 'cloud', ws: P.nativeFs ? '' : P.wsRoot || '', locationId: P.nativeFs ? P.locationId : '' });
+  const fromWs = (src, dest) => (sameFs(src, dest) ? undefined : src.ws || '');
+  const moveVia = (src, rel, dest, destRel) => (src.origin === 'native' ? nativeWorkspaceMove(rel, destRel, src.locationId) : api.moveFile(rel, destRel, dest.ws || '', fromWs(src, dest)));
+  const copyVia = (src, rel, dest, destRel) => (src.origin === 'native' ? nativeWorkspaceCopy(rel, destRel, src.locationId) : api.copyFile(rel, destRel, dest.ws || '', fromWs(src, dest)));
+  const renameVia = (ctx, rel, name) => (ctx.origin === 'native' ? nativeWorkspaceRename(rel, name, ctx.locationId) : api.renameFile(rel, name, ctx.ws || ''));
+  const isHere = (ctx) => sameFs(ctx, fsCtx);
+
   function startRename(it) {
-    P.selected = new Set([it.rel]); P.anchorRel = it.rel;
+    P.single(it.rel);
+    const el = P.elOf(it.rel);
+    if (el) P.ensureVisible(el);
     P.renaming = { rel: it.rel, value: it.name };
   }
   async function commitRename() {
@@ -46,13 +65,35 @@ export function createFdOps(P) {
     const name = r.value.trim();
     const oldName = r.rel.split('/').pop();
     if (!name || name === oldName) return;
+    const ctx = fsCtx, parent = P.parentOf(r.rel), newRel = (parent ? parent + '/' : '') + name;
     try {
-      await P.fsRename(r.rel, name);
-      const parent = P.parentOf(r.rel);
-      const newRel = (parent ? parent + '/' : '') + name;
-      P.selected = new Set([newRel]); P.anchorRel = newRel;
+      await renameVia(ctx, r.rel, name);
+      // 这一行换了键：告诉补位「它还是它」，排序位置变了就自己飞过去，并留在视野里
+      P.listFlip.alias(newRel, r.rel);
+      if (P.selected.has(r.rel) || !P.selected.size) P.single(newRel);
       await P.refresh();
-    } catch (e) { P.toast(t('重命名失败：{reason}', { reason: tr(e.message || '') })); }
+      const el = P.elOf(newRel);
+      if (el) { P.ensureVisible(el); P.refocus(false); }
+      P.notify(t('已重命名为「{name}」', { name }), async () => {
+        try {
+          await renameVia(ctx, newRel, oldName);
+          if (isHere(ctx)) { P.listFlip.alias(r.rel, newRel); if (P.selected.has(newRel)) P.single(r.rel); await P.refresh(); }
+          P.toast(tc('explorer', '已撤销'));
+        } catch (e) { P.toast(t('撤销失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); }
+      });
+    } catch (e) { P.toast(t('重命名失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); }
+  }
+  // 改名框收起后焦点别掉到页面上：还给列表，方向键 / 快捷键接着能用（内嵌态靠焦点判作用域）
+  let wasRenaming = false;
+  $effect(() => {
+    const on = !!P.renaming;
+    if (wasRenaming && !on) { const a = document.activeElement; if (!a || a === document.body) try { P.rowsEl?.focus({ preventScroll: true }); } catch {} }
+    wasRenaming = on;
+  });
+  // 新建好以后：新行从零长出来，停稳一点再原地进入改名（只选中主文件名，回车即定；不改名直接回车也行）
+  function renameNew(rel, name) {
+    P.focusRel(rel);
+    setTimeout(() => { if (P.rowOf(rel) && !P.renaming) P.renaming = { rel, value: name }; }, 160 * M.scale);
   }
   async function newFolder() {
     if (!P.inBrowse) return;
@@ -63,22 +104,17 @@ export function createFdOps(P) {
     try {
       await P.fsMkdir(P.path, name);
       await P.load(P.path);
-      const rel = (P.path ? P.path + '/' : '') + name;
-      P.focusRel(rel);
-      P.renaming = { rel, value: name };
+      renameNew((P.path ? P.path + '/' : '') + name, name);
     } catch (e) { P.toast(t('新建失败：{reason}', { reason: tr(e.message || '') })); }
   }
-  // 新建 Markdown：同资源管理器「新建文本文档」——先按默认名（未命名.md）建好，再原地进入重命名
-  //（只选中主文件名，回车即定；不改名直接回车也行）。
+  // 新建 Markdown：同资源管理器「新建文本文档」——先按默认名（未命名.md）建好，再原地进入重命名。
   async function newMarkdown() {
     if (!P.inBrowse) return;
     const name = untitledMdName(P.items.map((x) => x.name));
     try {
       await P.fsNewFile(P.path, name);
       await P.load(P.path);
-      const rel = (P.path ? P.path + '/' : '') + name;
-      P.focusRel(rel);
-      P.renaming = { rel, value: name };
+      renameNew((P.path ? P.path + '/' : '') + name, name);
     } catch (e) { P.toast(t('新建失败：{reason}', { reason: tr(e.body?.error || e.body || e.message || '') })); }
   }
   // 剪贴板两层：面板内部记一份 rel 清单（同位置粘贴直接按 rel 复制/移动，快且保留剪切语义），
@@ -132,37 +168,50 @@ export function createFdOps(P) {
     }
     if (!P.canPaste) return;
     const { mode: m, rels } = P.clipboard;
-    P.busyLabel = m === 'cut' ? t('移动中…') : t('复制中…');
-    let ok = 0, err = '';
-    for (const rel of rels) {
-      if (m === 'cut' && P.parentOf(rel) === P.path) { ok++; continue; }   // 原地剪切=无操作
-      if (P.path === rel || P.path.startsWith(rel + '/')) { err = t('不能把文件夹放进它自身'); continue; }
-      try { await (m === 'cut' ? P.fsMove : P.fsCopy)(rel, P.path); ok++; }
-      catch (e) { err = e.body?.error || e.message || err; }
-    }
-    P.busyLabel = '';
     if (m === 'cut') {
       const wasSys = P.clipboard?.sys;
       P.clipboard = null;
-      if (wasSys) nativeClipboardClearOwn().catch(() => {});   // 源文件已搬走，别让资源管理器再粘一次
+      if (wasSys) nativeClipboardClearOwn().catch(() => {});   // 源文件要搬走了，别让资源管理器再粘一次
     }
-    P.sizesTouched(m === 'cut' ? rels : [], [P.path]);
-    P.toast(ok ? doneMsg(m === 'cut', ok) : (err ? tr(err) : t('操作失败')));
-    await P.refresh();
+    await transfer({ rels, src: fsCtx, dest: fsCtx, destRel: P.path, copy: m !== 'cut' });
   }
-  async function doTransferInto(destRel, rels, copy) {
-    const list = rels.filter((rel) => copy || P.parentOf(rel) !== destRel);
+  // 把一批项搬进（或复制进）dest 作用域的 destRel。拖放、粘贴都走这里；搬完给一条能撤销的提示（复制不给：删掉新项不是我们该替人做的）
+  async function transfer({ rels, src, dest, destRel, copy = false }) {
+    const same = sameFs(src, dest);
+    const list = (rels || []).filter((rel) => copy || !same || P.parentOf(rel) !== destRel);   // 原地移动＝无操作
     if (!list.length) return;
     P.busyLabel = copy ? t('复制中…') : t('移动中…');
-    let ok = 0, err = '';
+    let err = '';
+    const done = [];
     for (const rel of list) {
-      if (destRel === rel || destRel.startsWith(rel + '/')) { err = t('不能把文件夹放进它自身'); continue; }
-      try { await (copy ? P.fsCopy : P.fsMove)(rel, destRel); ok++; }
-      catch (e) { err = e.body?.error || e.message || err; }
+      if (same && (destRel === rel || String(destRel).startsWith(rel + '/'))) { err = t('不能把文件夹放进它自身'); continue; }
+      try {
+        const r = await (copy ? copyVia : moveVia)(src, rel, dest, destRel);
+        done.push({ from: rel, to: (destRel ? destRel + '/' : '') + (r?.name || rel.split('/').pop()) });
+      } catch (e) { err = e.body?.error || e.message || err; }
     }
     P.busyLabel = '';
-    P.sizesTouched(copy ? [] : list, [destRel]);
-    P.toast(ok ? doneMsg(!copy, ok) : (err ? tr(err) : t('操作失败')));
+    const ok = done.length, fail = list.length - ok;
+    if (isHere(src)) P.sizesTouched(copy ? [] : done.map((d) => d.from), same ? [destRel] : []);
+    if (!ok) P.toast(err ? tr(err) : t('操作失败'));
+    else P.notify(doneMsg(!copy, ok, fail), copy ? null : () => undoMove(done, src, dest));
+    // 搬进来的东西落在眼前这个目录里：选中它们
+    if (ok && isHere(dest) && destRel === P.path && P.inBrowse) { P.selected = new Set(done.map((d) => d.to)); P.anchorRel = done[done.length - 1].to; P.focusAt = P.anchorRel; }
+    await P.refresh();
+  }
+  // 撤销一次移动：逐项搬回原来的文件夹；搬过去时被改了名（那边有同名的）就顺手改回原名
+  async function undoMove(done, src, dest) {
+    let fail = 0;
+    for (const d of [...done].reverse()) {
+      try {
+        const back = P.parentOf(d.from), want = d.from.split('/').pop();
+        const r = await moveVia(dest, d.to, src, back);
+        const got = r?.name || d.to.split('/').pop();
+        if (got !== want) { try { await renameVia(src, (back ? back + '/' : '') + got, want); } catch {} }
+      } catch { fail++; }
+    }
+    P.toast(fail ? t('{n} 项没能放回原处', { n: fail }) : tc('explorer', '已撤销'));
+    if (isHere(src)) P.sizesTouched([], done.map((d) => P.parentOf(d.from)));
     await P.refresh();
   }
 
@@ -237,7 +286,6 @@ export function createFdOps(P) {
   }
 
   async function importFiles(directory = false) {
-    P.addOpen = false;
     if (!P.inBrowse) return;
     // 云端通道没有「系统文件对话框直接导入」这条路，改成浏览器选文件 → 分块上传。
     if (!P.nativeFs) { (directory ? dirUploadInput : fileUploadInput)?.click(); return; }
@@ -254,8 +302,15 @@ export function createFdOps(P) {
     e.target.value = '';
     await uploadFiles(list, P.path);
   }
+  // 正在传的文件先占一行（图标外套一圈进度），传完原地变成普通文件。只给直接落在眼前这个目录里的那些；整个文件夹上传的由刷新带出来。
+  // 占位行这份状态放在外壳（P.pendingUps）：列表的数据源在那边合并
   async function uploadFiles(list, destDir) {
     if (!list.length) return;
+    const here = destDir === P.path && P.inBrowse, root = P.wsRoot;
+    const relOf = (f) => (destDir ? destDir + '/' : '') + f.name;
+    const mine = here ? list.filter((f) => !f.webkitRelativePath).map((f) => ({ rel: relOf(f), name: f.name, size: f.size, mtime: Date.now(), isDir: false, busy: { p: 0 } })) : [];
+    if (mine.length) P.pendingUps = [...P.pendingUps.filter((x) => !mine.some((m) => m.rel === x.rel)), ...mine];
+    const setP = (rel, v) => { const row = P.pendingUps.find((x) => x.rel === rel); if (row) row.busy.p = v; };
     let ok = 0;
     for (const f of list) {
       const rel = (f.webkitRelativePath || '').split('/').slice(0, -1).join('/');
@@ -263,22 +318,27 @@ export function createFdOps(P) {
       P.busyLabel = t('上传 {name}…', { name: f.name });
       try {
         await sendFile(f, {
-          dir, ws: P.wsRoot, mk: !!rel,
-          onProgress: (sent, total) => { P.busyLabel = t('上传 {name}…', { name: f.name }) + (total > 0 ? ' ' + Math.floor((sent / total) * 100) + '%' : ''); },
+          dir, ws: root, mk: !!rel,
+          onProgress: (sent, total) => {
+            P.busyLabel = t('上传 {name}…', { name: f.name }) + (total > 0 ? ' ' + Math.floor((sent / total) * 100) + '%' : '');
+            if (!rel && total > 0) setP(relOf(f), sent / total);
+          },
         });
+        if (!rel) setP(relOf(f), 1);
         ok++;
       } catch (err) {
         const m = typeof err.body === 'string' ? err.body : err.body?.error;
         P.toast(t('上传失败：{reason}', { reason: m ? tr(m) : f.name }));
+        P.pendingUps = P.pendingUps.filter((x) => x.rel !== relOf(f));
       }
     }
     P.busyLabel = '';
     P.sizesTouched([], [destDir]);
     if (ok) P.toast(t('已上传 {n} 项', { n: ok }));
     await P.refresh();
+    P.pendingUps = P.pendingUps.filter((x) => !mine.some((m) => m.rel === x.rel));
   }
   async function addLocation() {
-    P.addOpen = false;
     try {
       const r = await nativeWorkspaceAddLocation();
       await P.refreshLocations();
@@ -348,11 +408,11 @@ export function createFdOps(P) {
     get doExtract() { return doExtract; },
     get doPaste() { return doPaste; },
     get doShareLink() { return doShareLink; },
-    get doTransferInto() { return doTransferInto; },
     get doTrash() { return doTrash; },
     get fileUploadInput() { return fileUploadInput; }, set fileUploadInput(v) { fileUploadInput = v; },
     get fmtExpire() { return fmtExpire; },
     get importFiles() { return importFiles; },
+    get moveVia() { return moveVia; },
     get newFolder() { return newFolder; },
     get newMarkdown() { return newMarkdown; },
     get onUploadPick() { return onUploadPick; },
@@ -362,6 +422,7 @@ export function createFdOps(P) {
     get setClipboard() { return setClipboard; },
     get showInfo() { return showInfo; },
     get startRename() { return startRename; },
+    get transfer() { return transfer; },
     get uploadFiles() { return uploadFiles; },
   };
 }

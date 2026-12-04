@@ -1,7 +1,7 @@
 // 插件工作区外观在 agy 侧栏里怎么摆（纯逻辑，便于单测）：走秒格式、菜单拼接用的小件。
 // 数据形状见 lib/pluginUi/workspace.svelte.js 与服务端 src/plugins/workspace.mjs normDecorItem。
 
-export const AGENT_NAME = Object.freeze({ agy: 'Antigravity', claude: 'Claude' });
+export const AGENT_NAME = Object.freeze({ agy: 'Antigravity', claude: 'Claude Code' });
 
 /** 秒 → m:ss（过了一小时 h:mm:ss）。 */
 export function fmtElapsed(sec) {

@@ -40,6 +40,16 @@ const readStored = (key) => { try { return localStorage.getItem(key) || ''; } ca
 const writeStored = (key, val) => {
   try { val ? localStorage.setItem(key, String(val)) : localStorage.removeItem(key); } catch {}
 };
+// 新对话的模型与思考档位跟 Claude 分页一样继承「上次在选择器里选的」（11-27 起不再有「默认模型」设置）；
+// 没选过才回落到服务端设置里的出厂默认。
+const LAST_MODEL_KEY = 'bridge-agy-model';
+const LAST_THOUGHT_KEY = 'bridge-agy-thought';
+function applyLastModelPick(cfg) {
+  const model = readStored(LAST_MODEL_KEY) || cfg?.defaultModel || '';
+  const thought = readStored(LAST_THOUGHT_KEY) || cfg?.defaultThoughtLevel || '';
+  if (model) agy.model = model;
+  if (thought) agy.thoughtLevel = thought;
+}
 function loadStoredOrder() {
   try {
     const raw = JSON.parse(localStorage.getItem(PROJ_ORDER_KEY) || '[]');
@@ -63,7 +73,7 @@ export const agy = $state({
   daemon: null, configOptions: [], modes: null, models: null, commands: [], contextUsage: null,
   // 账号模型额度（/api/agy/quota）：{ buckets:[{ id, group, window, usedPct, resetAt }], at, error }；开口仪表中间那个数字
   quota: null,
-  model: '', thoughtLevel: 'medium', mode: 'default',
+  model: readStored(LAST_MODEL_KEY), thoughtLevel: readStored(LAST_THOUGHT_KEY) || 'medium', mode: 'default',
   projects: [], projectOrder: loadStoredOrder(), recentDirs: [], projectId: readStored(LAST_PROJ_KEY), cwd: readStored(LAST_CWD_KEY),
   // sessions 先用本机缓存垫着（冷启动 / 断网时侧栏不是空的），拉到新的再换
   sessions: loadSessionsCache(), hiddenSessions: [], hiddenCount: 0, activeSessionIds: [],
@@ -200,8 +210,7 @@ function syncConfigFromSnapshot(snap = {}) {
 
 function applySettingsDefaultsToIdleChat(cfg = agyPrefs.settings) {
   if (!cfg || agy.sessionId || agy.messages.length > 0) return;
-  if (cfg.defaultModel) agy.model = cfg.defaultModel;
-  if (cfg.defaultThoughtLevel) agy.thoughtLevel = cfg.defaultThoughtLevel;
+  applyLastModelPick(cfg);
   if (cfg.defaultMode) agy.mode = cfg.defaultMode;
   if (cfg.defaultProjectId) {
     const proj = agy.projects.find((p) => p.id === cfg.defaultProjectId);
@@ -398,8 +407,11 @@ function bindBus() {
     if (ev.type === 'hello') {
       const mine = Array.isArray(ev.ext) ? ev.ext.find((e) => e && e.agent === 'agy') : null;
       if (Array.isArray(ev.ext)) applyLiveSnapshot(mine ? mine.runs : []);
-      // 断线重连：这段时间里列表可能变过
-      if (agy.booted) scheduleListSync(600, false);
+      // 断线重连：这段时间里列表可能变过，正开着的会话也可能在别处聊过
+      if (agy.booted) {
+        scheduleListSync(600, false);
+        if (agy.sessionId && !agy.busy) scheduleReconcile(agy.sessionId, 900);
+      }
       return;
     }
     if (ev.type === 'agy.run') { onRemoteRun(ev); return; }
@@ -432,28 +444,54 @@ function bindBus() {
   });
 }
 
-// 后台自动唤醒收尾后静默把最新消息对账进当前对话：不闪骨架屏、不动草稿、不重挂舞台
+// 屏幕上这份对话对应服务端的哪个指纹（fp）：对账时带上，没变服务端只回几十字节。
+// 连同当时的消息签名一起记——之后屏幕内容变过（跑了一轮、插了话），这份指纹就不作数，对账时拿全量来比。
+// 不能用本机缓存里的 fp：侧栏空闲预取会悄悄把缓存更到最新，屏幕却还是旧的。
+let viewFp = { sid: '', fp: '', sig: '' };
+function noteViewFp(sid, fp) {
+  viewFp = { sid: sid || '', fp: fp || '', sig: fp ? agyMessagesSignature(agy.messages) : '' };
+}
+function currentViewFp(sid) {
+  if (!viewFp.fp || viewFp.sid !== sid) return '';
+  return viewFp.sig === agyMessagesSignature(agy.messages) ? viewFp.fp : '';
+}
+
+// 静默把服务端最新的消息对账进当前对话：不闪骨架屏、不动草稿、不重挂舞台。
+// 用在：后台自动唤醒收尾、别的设备在这个会话里聊过（收尾事件、断线重连、切回前台 / 回到这一页时补查）。
 let reconciling = false;
+let openingSession = 0;
 async function reconcileAgySessionSilent(sid) {
-  if (!sid || sid !== agy.sessionId || agy.busy || agy.loadingSession || reconciling) return;
+  if (!sid || sid !== agy.sessionId || agy.busy || agy.loadingSession || reconciling || openingSession > 0) return;
   reconciling = true;
   const seq = viewSeq;
   try {
-    const detail = await agyApi.getSession(sid, agy.cwd || '');
+    const detail = await agyApi.getSession(sid, agy.cwd || '', currentViewFp(sid));
     if (seq !== viewSeq || agy.sessionId !== sid || agy.busy) return;
-    if (detail?.live) {
+    if (!detail || detail.unchanged) return;
+    if (detail.live) {
       await attachLiveTurn(sid, seq, { onMissing: () => reconcileAgySessionSilent(sid) });
       return;
     }
-    if (detail && Array.isArray(detail.messages)) {
+    if (Array.isArray(detail.messages)) {
       syncConfigFromSnapshot(detail);
-      agy.messages = normalizeHistoryMessages(detail.messages, sid);
+      const next = normalizeHistoryMessages(detail.messages, sid);
+      // 内容其实一样（指纹过期而已）就不换数组，免得整列重排
+      if (agyMessagesSignature(next) !== agyMessagesSignature(agy.messages)) agy.messages = next;
+      if (detail.customTitle || detail.title) agy.title = detail.customTitle || detail.title;
+      noteViewFp(sid, detail.fp || '');
       const slim = slimDetailForCache(detail);
       if (slim) cacheAgySession(sid, slim, detail.fp || '');
     }
   } catch {} finally {
     reconciling = false;
   }
+}
+// 这一页最近一次收到直播事件的时刻：刚看完直播的那一轮内容已经在屏幕上，收尾时不用再对账
+let lastLocalStreamAt = 0;
+let reconcileTimer = null;
+function scheduleReconcile(sid, delay = 600) {
+  clearTimeout(reconcileTimer);
+  reconcileTimer = setTimeout(() => reconcileAgySessionSilent(sid), delay);
 }
 
 // 从后台 / 手机锁屏回到页面时补查一次：期间后台子代理可能已自动唤醒或弹出了提问卡
@@ -472,6 +510,9 @@ export async function checkAgyForegroundSync() {
       } else {
         openAgySession(sid);
       }
+    } else {
+      // 不在跑：离开的这段时间别的设备可能已经在这个会话里聊过好几轮（当时这一页不在前台，没挂直播）
+      reconcileAgySessionSilent(sid);
     }
   } catch {}
 }
@@ -501,6 +542,8 @@ function onRemoteRun(ev) {
     }
   } else {
     scheduleListSync(800);
+    // 正开着的会话在别处跑完了一轮，而这一页没挂直播（当时在后台 / 在别的分页 / 错过了开跑事件）：把新消息对进来
+    if (sid === agy.sessionId && !agy.busy && !liveHandle && Date.now() - lastLocalStreamAt > 5000) scheduleReconcile(sid, 700);
   }
 }
 
@@ -612,6 +655,7 @@ function ensureStreamingTurn(userTextIfMissing = '', userAtts = null) {
 function handleStreamEvent(ev) {
   if (!ev || typeof ev !== 'object') return;
   agy.reconnecting = false;
+  lastLocalStreamAt = Date.now();
 
   if (ev.type === 'attach') {
     if (ev.sessionId) {
@@ -889,8 +933,7 @@ export function newAgyChat({ projectId, cwd } = {}) {
   writeStored(LAST_SID_KEY, '');
 
   const cfg = agyPrefs.settings;
-  if (cfg.defaultModel) agy.model = cfg.defaultModel;
-  if (cfg.defaultThoughtLevel) agy.thoughtLevel = cfg.defaultThoughtLevel;
+  applyLastModelPick(cfg);
   if (cfg.defaultMode) agy.mode = cfg.defaultMode;
 
   if (projectId !== undefined) {
@@ -966,6 +1009,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
   let cachedFp = '';
   let cachedSig = '';
 
+  openingSession += 1;
   try {
     // 1) 先极速读取本地 IndexedDB 缓存（~1–3ms）：命中即秒出历史，不闪骨架屏
     const cached = await getCachedAgySessionMeta(id);
@@ -983,6 +1027,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
       agy.messages = cachedMsgs;
       cachedSig = agyMessagesSignature(cachedMsgs);
       cachedFp = cached.fp || '';
+      noteViewFp(id, cachedFp);
       paintedFromCache = true;
       agy.loadingSession = false;
       syncDockContext();
@@ -1036,6 +1081,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
         agy.messages = nextMsgs;
       }
       if (!detail.live) {
+        noteViewFp(id, detail.fp || '');
         const slim = slimDetailForCache(detail);
         if (slim) cacheAgySession(id, slim, detail.fp || '');
       }
@@ -1054,6 +1100,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
   } catch (err) {
     if (!stale() && !paintedFromCache) showToast(tr(err?.body?.error || err?.message) || t('加载对话失败'), 'err');
   } finally {
+    openingSession = Math.max(0, openingSession - 1);
     if (!stale()) agy.loadingSession = false;
   }
 }
@@ -1228,8 +1275,8 @@ export async function retryAgyFrom(msgIndex) {
 }
 
 export async function changeAgyConfig(configId, value) {
-  if (configId === 'model') agy.model = value;
-  else if (configId === 'thought_level') agy.thoughtLevel = value;
+  if (configId === 'model') { agy.model = value; writeStored(LAST_MODEL_KEY, value); }
+  else if (configId === 'thought_level') { agy.thoughtLevel = value; writeStored(LAST_THOUGHT_KEY, value); }
   else if (configId === 'mode') agy.mode = value;
 
   if (!agy.sessionId) return;

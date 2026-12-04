@@ -10,6 +10,7 @@
   import { PressedLens } from '../../lib/liquid/lens.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
 
+  // options：{ value, label } 或 { value, icon（一段 SVG）, aria }——工具栏上只放图标的分段（电脑端文件页的列表 / 图标切换）
   let { options = [], value, onchange, size = 'large', disabled = false, label = '' } = $props();
   const idx = $derived(Math.max(0, options.findIndex((o) => o.value === value)));
   const n = $derived(Math.max(1, options.length));
@@ -106,8 +107,8 @@
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
   <span class="pill" bind:this={pill}></span>
   {#each options as o, i (o.value)}
-    <button type="button" class="opt" class:on={o.value === value} role="radio" aria-checked={o.value === value}
-      {disabled} onclick={(e) => { if (e.detail === 0) choose(i); }}>{o.label}</button>
+    <button type="button" class="opt" class:on={o.value === value} role="radio" aria-checked={o.value === value} aria-label={o.aria || undefined}
+      {disabled} onclick={(e) => { if (e.detail === 0) choose(i); }}>{#if o.icon}<span class="opt-ic" aria-hidden="true">{@html o.icon}</span>{:else}{o.label}{/if}</button>
   {/each}
 </div>
 
@@ -131,5 +132,6 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 999px;
   }
   .opt.on { font-weight: 600; }
+  .opt-ic { display: grid; place-items: center; pointer-events: none; }
   .opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--i-accent, var(--i-blue, #0088ff)) 55%, transparent); outline-offset: -2px; }
 </style>

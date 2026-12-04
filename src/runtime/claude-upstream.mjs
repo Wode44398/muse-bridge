@@ -44,14 +44,14 @@ import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { plainDispatcher } from './net-proxy.mjs';
-import { activeAccountId, accountIdForToken, listAccountsWithTokens, setEngineUpstream } from './claude-account.mjs';
+import { activeAccountId, accountFrozen, accountIdForToken, listAccounts, listAccountsWithTokens, setEngineUpstream } from './claude-account.mjs';
 import { isCustomModelId, resolveSubagentModel } from './claude-providers.mjs';
 import { isAutoModel, resolveAuto, applyAutoTarget } from './model-ratings.mjs';
 import { providersProxyBase, ownerOfRouteToken } from './claude-providers-proxy.mjs';
 import { Transform } from 'node:stream';
-import { seamlessActive, proxyRouting, leaveIfBlocked, noteLimitHit, onRouterSettings, dispatchPick, dispatchBound, dispatchBegin, dispatchEnd, dispatchUsage, dispatchReadings, dispatchLimitHit } from './account-router.mjs';
+import { seamlessActive, proxyRouting, leaveIfBlocked, noteLimitHit, onRouterSettings, dispatchPick, dispatchBound, dispatchSessionAccount, dispatchBegin, dispatchEnd, dispatchUsage, dispatchReadings, dispatchLimitHit } from './account-router.mjs';
 import { loginToken, bucket } from './account-usage.mjs';
-import { applyProbedLimits, noteFiveHourPresence, noteUpgradePaths } from './status.mjs';
+import { applyProbedLimits, noteFiveHourPresence, noteUpgradePaths, accountStatus } from './status.mjs';
 
 const UPSTREAM = String(process.env.BRIDGE_CLAUDE_UPSTREAM || 'https://api.anthropic.com').replace(/\/+$/, '');
 const DEBUG = process.env.BRIDGE_UPSTREAM_DEBUG === '1';   // 逐请求打一行：用的哪个号、回了什么
@@ -351,7 +351,9 @@ export function engineUpstream({ route } = {}) {
   if (!baseUrl) { ensure(); return null; }
   const url = route ? `${baseUrl}/r/${route}` : baseUrl;
   if (!seam) return { baseUrl: url };
-  const first = listAccountsWithTokens().find((a) => a.token);
+  // 固定号挑第一个没冻结的：CLI 拿它直连的那几个账号接口（不过代理）也不该再动冻结的号
+  const list = listAccountsWithTokens();
+  const first = list.find((a) => a.token && !accountFrozen(a.id)) || list.find((a) => a.token);
   return { baseUrl: url, token: first ? first.token : '' };
 }
 
@@ -364,3 +366,26 @@ export function isUpstreamEnv(env) { return !!(env && baseUrl && proxyRouting() 
 
 // 最近一个推理请求实际用的号（一轮可能横跨几个号，额度事件记到它名下）。给了会话就按这个会话算——智能分派下各会话各用各的号。
 export function lastServedAccount(sid) { return (sid && servedBySid.get(sid)) || lastServed; }
+
+// 这个会话的额度实际花在哪个号上（用量弹层按它显示，而不是激活号）。代理逐请求选号时才有意义：
+// 智能分派看任务台账里主线程绑的号（子 agent 可能被分到别的号，不算；重启后看落盘的绑定），
+// 只开无缝换号就是这个会话最近一个请求用的号。不走代理 / 还没发过请求 → ''（调用方退回激活号）。
+export function sessionAccount(sid) {
+  if (!sid || !proxyRouting()) return '';
+  return dispatchSessionAccount(sid) || servedBySid.get(sid) || '';
+}
+
+// 用量弹层的那一份（/api/status?session= 与流式 limits 帧共用）：这个会话实际在用的号的额度。
+// fallback：认不出时退回的号（默认激活号；在跑的轮传本轮起跑时的号）。
+// withLabel：带号名——只给管理员（号池是部署方的），号池里不止一个号才有意义；
+// 代理开着却认不出这个会话的号时不报，智能分派下激活号只是兜底，报出来反而误导。
+export function sessionLimitsView(sid, { fallback = '', withLabel = false } = {}) {
+  const known = sessionAccount(sid);
+  const account = known || fallback || activeAccountId();
+  let label = '';
+  if (withLabel && (known || !proxyRouting())) {
+    const list = listAccounts();
+    if (list.length >= 2) label = (list.find((a) => a.id === account) || {}).label || '';
+  }
+  return { sessionId: sid, account, ...(label ? { label } : {}), ...accountStatus(account) };
+}

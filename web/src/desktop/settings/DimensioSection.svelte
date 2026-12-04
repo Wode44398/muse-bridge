@@ -22,9 +22,9 @@
     MODES, ACCESS, accessLocked, setMode, setAccess, rulesOf, addRules, removeRule,
     setWorkspace,
     memoryOk, memLine,
-    prefGroups, prefItems, prefGroupLabel, prefLabel, prefDesc, prefOptions, prefChanged, setPref, parsePrefNumber,
+    prefGroups, prefItems, prefGroupLabel, prefLabel, prefOptions, prefChanged, setPref, parsePrefNumber,
     sessionTitle, exportDiag, versionLine, openInDimensio,
-    feed, setFeedDetail, FEED_DESC,
+    feed, setFeedDetail,
     extOk, mcpLine, skillLine, dimDispatchLine,
   } from '../../lib/dimensioSettings.svelte.js';
   import { me } from '../../lib/state.svelte.js';
@@ -65,8 +65,6 @@
 
   const svgOf = (name, w = 1.6) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${SI[name] || ''}</svg>`;
   const cfg = $derived(ds.config);
-  const modeDesc = $derived(MODES().find((m) => m.value === cfg?.permissionMode)?.desc || '');
-  const accessDesc = $derived(ACCESS().find((m) => m.value === cfg?.access)?.desc || '');
 
   // —— 规则：每组一个添加框 ——
   let ruleDraft = $state({ allow: '', ask: '', deny: '' });
@@ -105,7 +103,7 @@
 
 {#snippet feedRow()}
   <div class="drow cr" class:hl={fl('dm-feed')}>
-    <span class="cr-tx"><span class="cr-t">{t('显示全部工作过程')}</span><span class="cr-s">{FEED_DESC()}</span></span>
+    <span class="cr-tx"><span class="cr-t">{t('显示全部工作过程')}</span></span>
     <span class="cr-tr"><DSwitch checked={feed.detail} onchange={(v) => setFeedDetail(v)} /></span>
   </div>
 {/snippet}
@@ -115,7 +113,7 @@
   <div class="drow cr" class:dsp={p.type === 'text'} class:hl={fl('dp-' + p.key)}>
     <span class="cr-tx">
       <span class="cr-t">{prefLabel(p)}{#if prefChanged(p)}<i class="chg" title={t('已改过默认值')}></i>{/if}</span>
-      {#if errOf(tag)}<span class="cr-s bad">{errOf(tag)}</span>{:else if prefDesc(p)}<span class="cr-s">{prefDesc(p)}</span>{/if}
+      {#if errOf(tag)}<span class="cr-s bad">{errOf(tag)}</span>{/if}
     </span>
     <span class="cr-tr">
       {#if prefChanged(p)}<button class="cr-reset" aria-label={t('将「{label}」恢复默认', { label: prefLabel(p) })} onclick={() => setPref(p.key, null)}>{t('恢复默认')}</button>{/if}
@@ -139,8 +137,8 @@
   </div>
 {/snippet}
 
-{#snippet rules(kind, label, placeholder, foot)}
-  <DGroup {label} {foot}>
+{#snippet rules(kind, label, placeholder)}
+  <DGroup {label}>
     {#each rulesOf(kind) as r (r)}
       <div class="drow cr">
         <span class="cr-tx"><span class="cr-t mono">{r}</span></span>
@@ -167,7 +165,7 @@
 {:else}
   <!-- 子 agent 调用策略：同 Claude 分区「对话」组里那一行——行按钮（标题 + 状态副标题）的命中区铺满整行、点了进子页；
        开关那一块压在它上面，四周留一圈不响应的边。关着时这一行不置灰：照样能点进去看 -->
-  <DGroup label={t('子 agent 调度')} foot={t('派子 agent 时按难度选模型与思考深度：默认 dimensio 单独一套，也可以改成跟随 Claude 的调用策略。')}>
+  <DGroup label={t('子 agent 调度')}>
     <div class="drow cr dpr" class:hl={fl('ddispatch')} role="group" aria-label={t('子 agent 调用策略')}>
       <button class="dpr-go" onclick={() => openDispatch()}>
         <span class="cr-t">{t('子 agent 调用策略')}</span>
@@ -184,13 +182,13 @@
   </DGroup>
 
   <!-- 权限与安全：新会话的默认档位与访问范围（单个对话在输入框的档位胶囊里切） -->
-  <DGroup label={t('权限与安全')} foot={t('新会话的默认；单个对话随时可在输入框的档位胶囊里切，对当前会话立刻生效。')}>
+  <DGroup label={t('权限与安全')}>
     <div class="drow cr" class:hl={fl('dm-mode')}>
-      <span class="cr-tx"><span class="cr-t">{t('默认运行档位')}</span>{#if errOf('mode')}{@render bad('mode')}{:else}<span class="cr-s">{modeDesc}</span>{/if}</span>
+      <span class="cr-tx"><span class="cr-t">{t('默认运行档位')}</span>{@render bad('mode')}</span>
       <span class="cr-tr"><DSegmented options={MODES()} value={cfg.permissionMode} disabled={ds.busy === 'mode'} onchange={setMode} /></span>
     </div>
     <div class="drow cr" class:hl={fl('dm-access')}>
-      <span class="cr-tx"><span class="cr-t">{t('访问范围')}</span>{#if errOf('access')}{@render bad('access')}{:else}<span class="cr-s">{accessLocked() ? t('这台服务器把访问范围锁定了，改不了。') : accessDesc}</span>{/if}</span>
+      <span class="cr-tx"><span class="cr-t">{t('访问范围')}</span>{#if errOf('access')}{@render bad('access')}{:else if accessLocked()}<span class="cr-s">{t('这台服务器把访问范围锁定了，改不了。')}</span>{/if}</span>
       <span class="cr-tr">
         {#if accessLocked()}
           <span class="num">{ACCESS().find((m) => m.value === cfg.access)?.label || cfg.access}</span>
@@ -201,11 +199,11 @@
     </div>
   </DGroup>
 
-  {@render rules('allow', t('总是允许'), t('添加规则，如 Bash(npm test:*)'), t('命中的调用不再弹卡：高危复核、撤不回操作的确认和「每次问我」都放行；「从不允许」与只读 / 先出计划档照样优先。'))}
-  {@render rules('ask', t('每次问我'), t('添加规则，如 Bash(git push:*)'), '')}
-  {@render rules('deny', t('从不允许'), t('添加规则，如 Bash(rm -rf:*)'), t('规则匹配命令或路径的前缀，是防误操作的软闸，不是安全沙箱。保存后所有会话下一次调用就按新规则判，重启也不丢。'))}
+  {@render rules('allow', t('总是允许'), t('添加规则，如 Bash(npm test:*)'))}
+  {@render rules('ask', t('每次问我'), t('添加规则，如 Bash(git push:*)'))}
+  {@render rules('deny', t('从不允许'), t('添加规则，如 Bash(rm -rf:*)'))}
 
-  <DGroup label={t('工作空间')} foot={t('新对话从这个文件夹开始，已经开着的对话不受影响。')}>
+  <DGroup label={t('工作空间')}>
     <div class="drow cr" class:hl={fl('dm-ws')}>
       <span class="cr-tx">
         {#key cfg.workspace}<DField value={cfg.workspace || ''} width="100%" onchange={typedWs} />{/key}
@@ -225,7 +223,7 @@
   {/if}
 
   {#if extOk()}
-    <DGroup label={t('连接器与技能')} foot={t('在「扩展」里给 dimensio 勾选或添加；改了新对话生效。')}>
+    <DGroup label={t('连接器与技能')}>
       {#if me.kind === 'admin' && ds.mcp !== null}
         <DRow title={t('MCP 连接器')} sub={mcpLine()} highlight={fl('dm-mcp')} onclick={() => openExt('connector')} />
       {/if}
@@ -244,7 +242,7 @@
   {/each}
 
   {#if hasCap('diagnostics') && ds.sessions.length}
-    <DGroup label={t('诊断')} foot={t('卡住了、变慢了、报错了，导出这个包发给维护的人：里面是这一轮的事件记录、服务输出、体检结果与版本信息，不含对话正文和任何 key。')}>
+    <DGroup label={t('诊断')}>
       <div class="drow cr" class:hl={fl('dm-diag')}>
         <span class="cr-tx"><span class="cr-t">{t('导出诊断包')}</span>{#if errOf('diag')}{@render bad('diag')}{:else if ds.diagMsg}<span class="cr-s">{ds.diagMsg}</span>{/if}</span>
         <span class="cr-tr">

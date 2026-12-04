@@ -192,6 +192,21 @@ export async function wantedEffort(arm: Arm, provider: string, model: string, na
   return catalogDefaultEffort(info.catalog ?? [], provider, model);
 }
 
+// 本机模型（2026-12-04 起是 bridge 插件「本机模型」）：local/<型号> 只是写法，这一臂里实际是接替它的那张插件服务卡
+//（custom-<id>/<型号>，旧 id 按别名认）。经这一臂的 /api/config 换算一次（harness 认旧写法）；插件没装 / 没开时那一臂会回 400，
+// 这里报清楚。较早的工作树里本机还是内置厂商，照旧是 local/<型号>。别的写法原样返回。
+export async function resolveArmModel(arm: Arm, provider: string, model: string): Promise<{ provider: string; model: string }> {
+  if (provider !== "local") return { provider, model };
+  let cfg: { provider?: string; model?: string };
+  try {
+    cfg = (await (await api(arm, "POST", "/api/config", { provider, model })).json()) as { provider?: string; model?: string };
+  } catch (e) {
+    throw new Error(`${arm.name}：local/${model} 要本机模型插件（bridge 设置 › 扩展 里打开「本机模型」，再用 --providers-dir 指到有它那份 plugin-providers.json 的目录）——${(e as Error).message}`);
+  }
+  if (!cfg.provider || !cfg.model) throw new Error(`${arm.name}：local/${model} 换算不出这一臂的服务与型号`);
+  return { provider: cfg.provider, model: cfg.model };
+}
+
 // 设完配置核对：provider / 型号 / 档位任何一项和期望不同就中止（宁可不跑，也不拿错的档位出收据）
 export function assertArmConfig(name: string, want: { provider: string; model: string; thinking: string }, got: { provider?: string; model?: string; thinking?: string }): void {
   for (const key of ["provider", "model", "thinking"] as const) {

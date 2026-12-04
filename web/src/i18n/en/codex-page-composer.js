@@ -90,4 +90,18 @@ export default {
   '自己写的回答': 'Your own answer',
   '选一项，或者自己写一句': 'Pick an option or write your own',
   '下一题': 'Next',
+
+  // 吉祥物节目单（Pet.svelte / PetMenu.svelte）
+  '吉祥物节目单': 'Pet menu',
+  '节目': 'Tricks',
+  '散步': 'Stroll',
+  '蹦跶': 'Hop',
+  '敲两行': 'Code a bit',
+  '想事情': 'Ponder',
+  '转圈': 'Spin',
+  '换个角色': 'Switch character',
+  '安静一点': 'Calmer',
+  '闲着不演节目、不打盹': 'No idle tricks or naps',
+  '收起吉祥物': 'Put pet away',
+  '在 设置 › Codex 里可以再打开': 'Turn it back on in Settings › Codex',
 };

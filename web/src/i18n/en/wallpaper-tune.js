@@ -1,0 +1,32 @@
+// 英文界面文案 · wallpaper-tune （键 = 中文原文，见 lib/i18n.js）：动态壁纸的「{名字}参数」（lib/wallpaperTune）
+export default {
+  '{name}参数': '{name} settings',
+  '壁纸参数': 'Wallpaper settings',
+  '月尘 颗粒 扩散 旋涡 光束 雾 丁达尔 调节': 'moondust particles diffusion swirl beams mist tyndall tune',
+  '背景 空间 景深 上传 相册 流体 参数 月尘 颗粒 光束': 'background spatial depth upload photos fluid settings moondust particles beams',
+  '{n} 米': '{n} m',
+  '{n} 米/秒': '{n} m/s',
+  // 月尘 · 颗粒
+  '颗粒': 'Particles',
+  '扩散快慢': 'Drift speed',
+  '一程走多远': 'Drift distance',
+  '顺带朝镜头': 'Toward the camera',
+  '水面荡开': 'Ripple across the water',
+  '旋涡强度': 'Swirl strength',
+  '旋涡细密': 'Swirl detail',
+  '旋涡快慢': 'Swirl speed',
+  '悬尘受光': 'Dust catching light',
+  // 月尘 · 夜里的光
+  '夜里的光': 'Light at night',
+  '这一组只在深色主题下看得到。': 'These only show on the dark theme.',
+  '光的总量': 'Overall light',
+  '拱圈柔光': 'Glow around the arch',
+  '拱洞月白': 'Moonlight inside the arch',
+  '光束': 'Beams',
+  '光束长度': 'Beam length',
+  '光束张开': 'Beam spread',
+  '雾纹流速': 'Mist flow speed',
+  '雾纹浓淡': 'Mist contrast',
+  '雾纹粗细': 'Mist scale',
+  '光的色散': 'Light dispersion',
+};

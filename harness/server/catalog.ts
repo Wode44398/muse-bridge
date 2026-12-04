@@ -39,12 +39,8 @@
 //                         the ladder is trusted from /models, not from a rejection.
 //                         All ingest image+video except k3-256k (image only). The old
 //                         open-platform kimi-k2/kimi-latest ids are EOL and 401 here.
-//   Local (llama.cpp)     qwen3.8-27b → reasoning_effort 走 chat_template_kwargs，
-//                         因为 Qwen3.8 把它做在 chat template 里而非顶层字段；
-//                         模板只认 low/medium/xhigh，关思考是 enable_thinking:false。
-//                         实测（2026-09-01，llama-server b10729）：tool_calls 与
-//                         reasoning_content 的流式增量都符合 OpenAI 形状。
-//                         strata-* → Strata 引擎（8081）上的 Qwen3.8-Flash-Next 各量化变体，同一套 chat_template_kwargs。
+//   本机模型            2026-12-04 起不再内置：bridge 插件「本机模型」登记一个 OpenAI 兼容服务，经 plugin-providers.json
+//                         成为一张自定义服务卡（档位、上下文、识图都由插件给全）；旧会话的 local/<型号> 由 legacy-local.ts 接到它上面。
 //
 // The frontend renders the chat-bar model menu + effort menu straight from this,
 // so the two stay in lockstep with the adapters.
@@ -55,7 +51,7 @@ import { autoThinkSlots, slotView } from "./custom-tiers.ts";
 import { MK } from "./model-knowledge.ts";
 import { coreModule } from "./core-link.ts";
 import { DEFAULT_MEDIA_BUDGET } from "./agent/media-budget.ts";
-import { LEGACY_STRATA_MODEL, LOCAL_MODEL_ALIASES, localAiSettings, strataSettings, strataVariantOf } from "./localai.ts";
+import { isLegacyLocal, resolveLegacyProvider, takeoverProvider } from "./legacy-local.ts";
 import type { ThinkingLevel } from "./agent/turn.ts";
 
 export interface ModelSpec {
@@ -92,6 +88,10 @@ export interface ModelSpec {
   group?: string;
   // 改名前的旧 id（旧会话 / 保存的选择里还存着）：modelSpec 按旧 id 查得到这一条，前端拿它把旧会话的型号对上菜单里的这一项
   aliases?: string[];
+  // 本机模型插件给的（只有插件服务的型号有）：local = 跑在本机显卡上、不计费、同一时间只服务一个；loaded = 此刻已加载
+  //（没给 = 不知道）。子 agent 阶梯跳过 loaded:false 的本机型号；主循环对本机型号连不上立刻报错、503 按加载中等
+  local?: boolean;
+  loaded?: boolean;
 }
 
 export interface ProviderSpec {
@@ -188,7 +188,8 @@ export const CATALOG: ProviderSpec[] = [
       // 真请求核对（09-23）：三个型号对 max_tokens=1e8 都回「Range of max_tokens should be [1, 131072]」。
       { id: "qwen3.7-max", label: "Qwen3.7 Max", efforts: ["off", "low", "medium", "high"], image: false, ctx: 1_000_000, maxOut: 131_072, note: "旗舰" },
       { id: "qwen3.7-plus", label: "Qwen3.7 Plus", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_000_000, maxOut: 131_072, note: "均衡 · 多模态" },
-      { id: "qwen3.7-flash", label: "Qwen3.7 Flash", efforts: ["off", "low", "medium", "high"], image: false, ctx: 1_000_000, maxOut: 131_072, note: "轻量快" },
+      // 3.7 Flash 能看图（2026-12-02 百炼真打认出红图，官方目录也写图 + 视频；视频没测，先不开）。
+      { id: "qwen3.7-flash", label: "Qwen3.7 Flash", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_000_000, maxOut: 131_072, note: "轻量快" },
     ],
   },
   {
@@ -267,40 +268,13 @@ export const CATALOG: ProviderSpec[] = [
       // outputTokenLimit）：三个型号一致。
       // Gemini 4 Argon（2026-10-13 上架）：models.get 实测 inputTokenLimit 1,048,576 / outputTokenLimit 32,768；
       // thinkingLevel 只收 LOW/MEDIUM/HIGH（MINIMAL 400）；函数调用 + google_search 同开要 includeServerSideToolInvocations（encode 已带）。
+      // Gemini 4 Hydrogen / Neon（11-12 / 11-18）：官方目录输出 65,536；thinkingLevel 多收 XHIGH（2026-12-02 Vertex 实测），MINIMAL 400。
+      { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 · 第四代" },
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high", "xhigh"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "第四代" },
       { id: "gemini-4-argon", label: "Gemini 4 Argon", efforts: ["low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 32_768, note: "旗舰 · 第四代" },
       { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", efforts: ["minimal", "low", "medium", "high"], defaultEffort: "medium", image: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 Flash · 1M ctx" },
       { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro", efforts: ["low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "旗舰 Pro" },
       { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "稳定 · 可关思考" },
-    ],
-  },
-  {
-    // 本机 llama.cpp（llama-server），OpenAI 兼容端点。唯一一家「不过网、不花钱、
-    // 断网可用」的服务；模型权重与启动脚本在 E:\LLM\，服务没起来时这一家会以
-    // http 连接错误示人（不做假装可用的探活）。
-    id: "local",
-    name: "本机",
-    baseUrl: "http://127.0.0.1:8080/v1",
-    defaultModel: "qwen3.8-27b",
-    models: [
-      // Qwen3.8-27B UD-Q4_K_XL + MTP 投机解码头，跑在 RTX 5090 上实测 108 tok/s。
-      // reasoning_effort 走 chat_template_kwargs（不是顶层字段）。R4（#40）：档位按本机 GGUF 里的
-      // chat template 实测——模板只认 low / medium / xhigh，'high' 被改写成 xhigh（菜单顶档就叫
-      // xhigh，与模板同名），关思考要 enable_thinking:false（发 none 会 raise_exception，整个请求被
-      // 拒）。档位文字排在渲染后提示词的最前面，改档等于整段 KV 重算。契约测试
-      // local-effort-contract.test.ts 对照模板本身。默认沿用改前的实际档位 xhigh。ctx / image 这里只是
-      // 默认值（启动脚本的 -c 131072 + mmproj），实际由「本机」面板的启动参数覆盖，见 withLocalSettings。
-      { id: "qwen3.8-27b", label: "Qwen3.8 27B", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "xhigh", image: true, ctx: 131_072, maxOut: 32_768, note: "本机 · 离线可用 · 视觉" },
-      // Strata 引擎（E:\Strata，端口 8081，适配器按型号换端点：localai.ts localModelBaseUrl）跑 Qwen3.8-Flash-Next
-      // 125B MoE（180B 总参 / 6B 激活）。2026-11-07 起每个本机变体一个型号（localai.ts STRATA_VARIANTS），起哪个跟着会话型号走；
-      // 以前唯一的 id strata-orca 是官方 IQ3_S 的等价别名（LOCAL_MODEL_ALIASES，modelSpec 认它）。三个变体同一套 Qwen3.8 模板，
-      // 档位都经 Strata 自己的映射（serve/frontend.py EFFORT：low / medium / xhigh + enable_thinking:false，high / max 是 xhigh 的
-      // 别名），chat_template_kwargs 照发。默认 medium：Orca 版 xhigh 停不下来；官方 IQ3_S 与 NVFP4 xhigh 能收尾，但同题 medium
-      // 已够、快得多。ctx / image 由面板里 Strata 的启动参数覆盖（几个变体共用一份；默认 128k、识图关，三个变体都有识图模块）。
-      // NVFP4 那份 setup.py 配置写的是 128k、int8、KV 流式、识图开，与面板现行参数一致。
-      // 2026-10-06 同机实测：官方 IQ3_S 难题 43/46 与 Qwen 27B 持平，长上下文读入快约 3 倍；Orca 36/46。
-      { id: "strata-flash-iq3s", label: "Strata · 官方 IQ3_S", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "medium", image: false, ctx: 131_072, maxOut: 32_768, note: "本机 · 离线可用", aliases: [LEGACY_STRATA_MODEL] },
-      { id: "strata-orca-iq3xxs", label: "Strata · Orca 无审查 IQ3_XXS", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "medium", image: false, ctx: 131_072, maxOut: 32_768, note: "本机 · 离线可用 · 无审查" },
-      { id: "strata-flash-nvfp4", label: "Strata · NVIDIA NVFP4（QAD）", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "medium", image: false, ctx: 131_072, maxOut: 32_768, note: "本机 · 离线可用" },
     ],
   },
 ];
@@ -333,6 +307,10 @@ function customModelSpec(m: CustomModel, protocol: CustomProvider["protocol"], o
     ...(m.alwaysThinks ? { alwaysThinks: true, autoThinkAt: autoThinkSlots(m, protocol) } : {}),
     ...(group ? { group } : {}),
     ...(official && anthropicFast(m.id) ? { fast: true } : {}),
+    // 本机模型插件给的：跑在本机显卡上、此刻加载没有、旧 id（子 agent 阶梯按前两项挑，旧会话按别名认型号）
+    ...(m.local ? { local: true } : {}),
+    ...(m.local && typeof m.loaded === "boolean" ? { loaded: m.loaded } : {}),
+    ...(m.aliases?.length ? { aliases: m.aliases } : {}),
   };
 }
 function customSpec(c: CustomProvider): ProviderSpec {
@@ -360,25 +338,6 @@ function customSpec(c: CustomProvider): ProviderSpec {
   };
 }
 
-// 本机这家的上下文 / 视觉由「本机」面板里的启动参数决定（localai.ts）：报得比服务端 -c 大会在长会话里被截断，
-// 关了视觉（没挂 mmproj）还当能看图，图片会被 llama-server 整个拒掉——改走辅助视觉。
-// 两台引擎各跟各的设置（Qwen 27B ← E:\LLM\local-ai.json，Strata 的几个变体 ← E:\Strata\local-ai.json）。
-function withLocalSettings(s: ProviderSpec): ProviderSpec {
-  if (s.id !== "local") return s;
-  return {
-    ...s,
-    models: s.models.map((m) => {
-      if (strataVariantOf(m.id)) {
-        const { ctx, vision } = strataSettings();
-        // 在变体自己的标注后面接「视觉」，别把 Orca 的「无审查」盖掉
-        return { ...m, ctx, image: vision, note: vision ? `${m.note} · 视觉` : m.note };
-      }
-      const { ctx, vision } = localAiSettings();
-      return { ...m, ctx, image: vision, note: vision ? m.note : "本机 · 离线可用" };
-    }),
-  };
-}
-
 // 自带厂商的服务里托管的别家型号（百炼上的 Kimi、GLM、DeepSeek……）：这家厂商的适配分支只懂自己家的参数（Qwen 的 thinking_budget、
 // enable_search 发给它们是 400），这类型号改按档位表发——模型中心按型号 × 线路算好的那份，老 bridge 没给就按共用型号表现算。
 // 认家族看型号名（model-knowledge/dimensio-native.mjs hostedForeign，模型中心的界面用同一条）；认不出家族的照旧当这家自己的型号。
@@ -391,7 +350,7 @@ export interface HostedTiers {
   alwaysThinks: boolean;
 }
 export function hostedTiers(provider: string, model: string, given: HostedTiers | undefined, routeHost: string | undefined): HostedTiers | undefined {
-  if (provider === "local" || !NATIVE.hostedForeign(provider, model)) return undefined;
+  if (!NATIVE.hostedForeign(provider, model)) return undefined;
   if (given) return given;
   const g = MK.guessModel(model, { protocol: "openai", route: MK.routeOf(routeHost) });
   return { thinking: g.thinking, efforts: g.efforts, effortField: g.effortField, effortDefault: g.effortDefault, alwaysThinks: g.alwaysThinks };
@@ -438,24 +397,29 @@ function withHostBinding(s: ProviderSpec, b: HostBuiltin | undefined, menu: bool
   return { ...s, defaultModel: dflt, models, hub: { pluginId: b.plugin.id, ...(b.plugin.sid ? { ref: b.plugin.sid } : {}), name: b.name } };
 }
 
-// 内置八家 + 用户加的自定义服务（按添加顺序）。凡是「这个 provider 存不存在 / 有哪些型号」都从这里查。
-// 宿主的模型中心接管了自带厂商时（管理员实例），只列它给了 Key 的那几家和本机；成员实例、老 bridge、独立运行照旧八家全列。
+// 内置七家 + 用户加的自定义服务（含插件提供的）（按添加顺序）。凡是「这个 provider 存不存在 / 有哪些型号」都从这里查。
+// 宿主的模型中心接管了自带厂商时（管理员实例），只列它给了 Key 的那几家；成员实例、老 bridge、独立运行照旧七家全列。
 export function allProviders(): ProviderSpec[] {
   const custom = listCustomProviders();
   const managed = hostManagesBuiltins();
   const builtin = managed
-    ? CATALOG.filter((s) => s.id === "local" || hostBuiltin(s.id)).map((s) => withHostBinding(s, hostBuiltin(s.id), true))
+    ? CATALOG.filter((s) => hostBuiltin(s.id)).map((s) => withHostBinding(s, hostBuiltin(s.id), true))
     : CATALOG;
-  return [...builtin.map(withLocalSettings), ...custom.map(customSpec)];
+  return [...builtin, ...custom.map(customSpec)];
 }
 
 export function providerSpec(p: ProviderId): ProviderSpec {
+  // 旧的本机厂商：接替它的插件服务那张卡（没有插件接管就落到下面的兜底，发消息时 buildState 会说清楚）
+  if (isLegacyLocal(p)) {
+    const c = takeoverProvider();
+    if (c) return customSpec(c);
+  }
   if (isCustomProviderId(p)) {
     const c = getCustomProvider(p);
     if (c) return customSpec(c);
   }
   const s = CATALOG.find((x) => x.id === p) ?? CATALOG[0];
-  return withLocalSettings(hostManagesBuiltins() ? withHostBinding(s, hostBuiltin(s.id), false) : s);
+  return hostManagesBuiltins() ? withHostBinding(s, hostBuiltin(s.id), false) : s;
 }
 
 // R12：这家 provider 一次请求里历史图片的额度（目录没配的项取默认）。自定义服务按型号家族取（共用型号表：经第三方接的
@@ -472,14 +436,23 @@ export function providerMediaBudget(p: ProviderId, model?: string): { maxImages:
   };
 }
 
-// 改名 / 退役后仍要认的旧 id → 现在的 id（按厂商分；目前只有本机的 strata-orca → strata-flash-iq3s）
-const MODEL_ALIASES: Partial<Record<string, Readonly<Record<string, string>>>> = { local: LOCAL_MODEL_ALIASES };
+// 改名 / 退役后仍要认的旧 id → 现在的 id：型号自己登记的 aliases（本机模型插件给的 strata-orca → strata-flash-iq3s 这类）。
+// 旧的本机厂商 local 先换成接替它的插件服务（legacy-local.ts）：local/strata-orca → 那张卡上的 strata-flash-iq3s。
 export function canonicalModelId(p: ProviderId, modelId: string): string {
-  return MODEL_ALIASES[p]?.[modelId] ?? modelId;
+  if (isLegacyLocal(p)) return resolveLegacyProvider(p, modelId).model;
+  const models = providerSpec(p).models;
+  if (models.some((m) => m.id === modelId)) return modelId;
+  return models.find((m) => m.aliases?.includes(modelId))?.id ?? modelId;
 }
 
-// 旧 id 查到的是新 id 那一条（id 字段是新的）：上下文、档位、端点全按它走，旧会话与 runtime-config 里存着的不用改写
+// 旧 id 查到的是新 id 那一条（id 字段是新的）：上下文、档位、端点全按它走，旧会话与 runtime-config 里存着的不用改写。
+// 旧的本机厂商：没有插件接管就查不到（undefined），有就是插件卡上的那一个型号。
 export function modelSpec(p: ProviderId, modelId: string): ModelSpec | undefined {
+  if (isLegacyLocal(p)) {
+    const r = resolveLegacyProvider(p, modelId);
+    if (isLegacyLocal(r.provider)) return undefined;
+    return modelSpec(r.provider as ProviderId, r.model);
+  }
   const models = providerSpec(p).models;
   const hit = models.find((m) => m.id === modelId);
   if (hit) return hit;
@@ -558,10 +531,6 @@ export function clampEffort(
   // 自定义服务上存着的 off、而这个型号没有 off 槽（必须思考、有默认档）：以前 off 槽的意思是「默认，什么都不发」，
   // 回到它的默认档，别落到最低档把推理强度悄悄调低。
   if (isCustomProviderId(p) && spec && level === "off" && spec.defaultEffort && efforts.includes(spec.defaultEffort)) return spec.defaultEffort;
-  // 本机模板把 'high' 改写成 xhigh：旧会话 / 保存的选择 / 子 agent 覆盖里的 high 实际一直是 xhigh，
-  // 照旧给 xhigh，别按「向下取」悄悄降成 medium。（旧的 max 向下取本来就落到 xhigh。）
-  // Qwen3.8 不跟：旧的 high 是 thinking_budget 32k 封顶，升成不封顶的 xhigh 会悄悄放大账单，按常规向下取 medium。
-  if (p === "local" && level === "high" && efforts.includes("xhigh")) return "xhigh";
   const want = EFFORT_ORDER.indexOf(level);
   let best: ThinkingLevel | null = null;
   for (const e of efforts) {

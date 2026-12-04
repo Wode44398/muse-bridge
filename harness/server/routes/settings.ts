@@ -15,7 +15,6 @@ import { toolDefs } from "../tools/registry.ts";
 import { deviceToolAvailable, listDevices, setDeviceLink } from "../tools/localpc.ts";
 import { ruleProblems } from "../agent/permissions.ts";
 import { webSearchStats } from "../tools/websearch.ts";
-import { type StrataVariant, cleanVariant, strataVariantOf, localAiStatus, cleanEngine, localAiStart, localAiStop, localGpuInfo, localAiApply } from "../localai.ts";
 import { BUILD_INFO } from "../build-info.ts";
 import { protocolInfo } from "../protocol.ts";
 
@@ -214,34 +213,6 @@ export function registerSettingsRoutes(app: express.Express): void {
   // 是代理翻了还是上游挂了。
   app.get("/api/net", (_req, res) => {
     res.json({ outbound: outboundProxyStatus(), websearch: webSearchStats() });
-  });
-
-  // ── 本机模型（Qwen3.8-27B / Strata 125B）状态与启停 ─────────────────────────
-  // composer 的「本机」状态面板用；start/stop 都是幂等的，返回操作后的实时状态。
-  // ?engine=qwen|strata 选引擎，不带 = qwen（旧前端只认识这一台）。Strata 另认 ?model=<型号 id>（或 ?variant=<变体>）：问 / 起的是
-  // 哪个变体；start 遇上在跑的是别的变体 = 切换（停掉按要的那个重起）。不带 = 在跑的那个，没在跑 = 默认变体。
-  const variantOf = (q: Record<string, unknown>): StrataVariant | undefined =>
-    cleanVariant(q.variant) ?? (typeof q.model === "string" ? strataVariantOf(q.model)?.id : undefined);
-
-  app.get("/api/localai/status", async (req, res) => {
-    res.json(await localAiStatus(cleanEngine(req.query.engine), variantOf(req.query)));
-  });
-
-  app.post("/api/localai/start", async (req, res) => {
-    res.json(await localAiStart(cleanEngine(req.query.engine), variantOf(req.query)));
-  });
-
-  app.post("/api/localai/stop", async (req, res) => {
-    res.json(await localAiStop(cleanEngine(req.query.engine), variantOf(req.query)));
-  });
-
-  // 启动参数（上下文 / KV 精度 / 视觉 / MTP 或 KV 流式）：保存；在跑就按新参数重启。gpu 给面板做显存估算。
-  app.get("/api/localai/gpu", async (req, res) => {
-    res.json(await localGpuInfo(cleanEngine(req.query.engine)));
-  });
-
-  app.post("/api/localai/settings", async (req, res) => {
-    res.json(await localAiApply(req.body?.settings, cleanEngine(req.query.engine), variantOf(req.query)));
   });
 
   // 偏好设置注册表（prefs.ts）：bridge 设置页「dimensio」分区按清单画表单。null = 恢复默认。

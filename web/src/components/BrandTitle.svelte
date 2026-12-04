@@ -13,10 +13,12 @@
 
   let mounted = $state(false);
   let rootEl;
-  // 标题颜色 = 当前主题色：flux(A)=白 / 风景(B)=黑。换场时新旧两种颜色分别在新旧快照里，由转场本身过渡。
-  const titleColor = $derived(ui.glassMode === 'B' ? '#0a0a0a' : '#ffffff');
-  // 切换服务器的转场里，标题由转场封面里的那一份接手（lib/serverSwitch.js）
-  const visible = $derived(mounted && ui.screen === 'home' && !ui.settingsOpen && !ui.serverSwitching);
+  // 标题颜色 = 主页眼下画的那一套：暗=白 / 明=黑。换场时新旧两种颜色分别在新旧快照里，由转场本身过渡。
+  // 读 ui.homeSlot 而不是全局明暗：月桥壁纸演黄昏 / 黎明时，主页要等天色过半才换（那之前标题得留在旧颜色上）。
+  const titleColor = $derived((ui.homeSlot || (ui.glassMode === 'B' ? 'light' : 'dark')) === 'light' ? '#0a0a0a' : '#ffffff');
+  // 切换服务器的转场里，标题由转场封面里的那一份接手（lib/serverSwitch.js）。
+  // 账户卡开着时淡掉：卡从右上胶囊往左下长，左上角会伸到标题底下，而标题浮在主页这层之上（z 210）、会压在卡上
+  const visible = $derived(mounted && ui.screen === 'home' && !ui.settingsOpen && !ui.serverSwitching && !ui.loginOpen);
   // 长按标题 = 切换服务器（手机 App 的多服务器档案）；长按触发后吞掉随之而来的那次点击，不换壁纸
   let lpTimer = 0, lpFired = false, lpX = 0, lpY = 0;
   function lpDown(e) {

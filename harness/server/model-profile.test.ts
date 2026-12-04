@@ -181,13 +181,13 @@ const FAMILY_TABLE: [provider: string, model: string, family: ModelFamily][] = [
   ["openai", "deepseek-flash", "deepseek"],
   ["openai", "deepseek-v4-pro", "deepseek"],
   ["custom-0a1b2c3d", "deepseek/deepseek-v4-flash", "deepseek"],
-  // Qwen：本机 27B、自定义 fp8、Strata 各变体、官方
-  ["local", "qwen3.8-27b", "qwen"],
+  // Qwen：本机模型插件里的 27B 与 Strata 各变体、自定义 fp8、官方
+  ["custom-10ca1e00", "qwen3.8-27b", "qwen"],
   ["custom-0a1b2c3d", "qwen3.8-flash-next-fp8", "qwen"],
-  ["local", "strata-flash-iq3s", "qwen"],
-  ["local", "strata-orca", "qwen"],
-  ["local", "strata-orca-iq3xxs", "qwen"],
-  ["local", "strata-flash-nvfp4", "qwen"],
+  ["custom-10ca1e00", "strata-flash-iq3s", "qwen"],
+  ["custom-10ca1e00", "strata-orca", "qwen"],
+  ["custom-10ca1e00", "strata-orca-iq3xxs", "qwen"],
+  ["custom-10ca1e00", "strata-flash-nvfp4", "qwen"],
   ["qwen", "qwen3.8-max", "qwen"],
   ["qwen", "qwen3.7-plus", "qwen"],
   ["custom-0a1b2c3d", "Qwen/Qwen3.8-27B", "qwen"],
@@ -240,7 +240,7 @@ const FAMILY_TABLE: [provider: string, model: string, family: ModelFamily][] = [
   ["custom-0a1b2c3d", "gemma-4-27b-it", "unknown"],
   ["custom-0a1b2c3d", "google/gemma-4-12b", "unknown"],
   ["custom-0a1b2c3d", "", "unknown"],
-  ["local", "some-local-gguf", "unknown"],
+  ["custom-10ca1e00", "some-local-gguf", "unknown"],
 ];
 
 test("家族识别：13 家真实型号名 + 认不出的", () => {
@@ -262,7 +262,8 @@ test("家族识别的依据：型号名 → 显示名 → 内置厂商 id → �
   // 内置厂商的别名型号：按厂商 id（DeepSeek 的厂商 id 是 openai）
   assert.deepEqual(resolveFamily("openai", "some-alias"), { family: "deepseek", familySource: "provider" });
   assert.deepEqual(resolveFamily("kimi", "preview-x"), { family: "kimi", familySource: "provider" });
-  // 本机跑什么都有可能，不按厂商 id 认
+  // 自定义服务（含本机模型插件）跑什么都有可能，不按服务 id 认；以前内置的本机厂商 id 也不认
+  assert.deepEqual(resolveFamily("custom-10ca1e00", "some-local-gguf"), { family: "unknown", familySource: "none" });
   assert.deepEqual(resolveFamily("local", "some-local-gguf"), { family: "unknown", familySource: "none" });
 });
 
@@ -355,7 +356,7 @@ test("分档：命中快照取 AA 分与分项；按档位取那一档", () => {
 
 test("分档：本机量化版 / fp8 映射到全精度条目，标 derived", () => {
   setRatingsForTests(fakeRatings(), SNAPSHOT);
-  const t = resolveProfile("local", "strata-flash-iq3s").tier;
+  const t = resolveProfile("custom-10ca1e00", "strata-flash-iq3s").tier;
   assert.equal(t.source, "aa");
   assert.equal(t.ii, 40);
   assert.equal(t.derived, true);
@@ -371,7 +372,7 @@ test("分档：型号 id 查不到时拿显示名再查一次；只传约定内�
   assert.equal(t.source, "aa");
   assert.equal(t.ii, 40);
   assert.equal(t.derived, true);
-  for (const o of seen) for (const k of Object.keys(o)) assert.ok(k === "provider" || k === "effort", `约定外的参数 ${k}`);
+  for (const o of seen) for (const k of Object.keys(o)) assert.ok(k === "provider" || k === "effort" || k === "local", `约定外的参数 ${k}`);
 });
 
 test("分档：认不出的型号先按同族中位，推不出再取全库中位（取低的口径），都标 conservative", () => {
@@ -380,8 +381,8 @@ test("分档：认不出的型号先按同族中位，推不出再取全库中�
   assert.equal(fam.source, "median-fallback");
   assert.equal(fam.basis, "family");
   assert.equal(fam.conservative, true);
-  // 目录里 qwen 家族有评分的：qwen3.8-max 50、qwen3.8-27b 18、strata-orca 40（→ qwen3-8-flash-next）
-  assert.equal(fam.ii, 40);
+  // 目录里 qwen 家族有评分的：只有 qwen3.8-max 50（本机的 27B / Strata 12-04 起是插件服务，不在内置目录里）
+  assert.equal(fam.ii, 50);
   const glob = resolveProfile("custom-0a1b2c3d", "llama-4-maverick").tier;
   assert.equal(glob.source, "median-fallback");
   assert.equal(glob.basis, "global");

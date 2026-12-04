@@ -23,8 +23,10 @@
   import { api, setToken } from '../lib/api.js';
   import { ui, me, applyMe } from '../lib/state.svelte.js';
   import { afterSignIn } from '../lib/account.js';
+  import { markArrival } from '../lib/onboard/arrival.svelte.js';
   import { pushBackLayer } from '../lib/nav.js';
   import { parsePairPayload } from '../lib/pair.js';
+  import { codeRectOnScreen, lockOnto, unlock } from '../lib/scan/lockOn.js';
   import { parseConnectPayload, redeemConnect, applyConnect, connectErrorText } from '../lib/connectPair.js';
   import { isOffline } from '../lib/server.js';
   import { t, tr, locale, isEn } from '../lib/i18n.js';
@@ -55,6 +57,7 @@
   let videoEl = $state(), fileEl = $state(), frameEl = $state();
   let stream = null, track = null, timer = 0, canvas = null, detector = null, jsqr = null, running = false, ticks = 0;
   let lastBadAt = 0;
+  let lastHit = null;             // 最近一次解码出的码在解码画布上的角点 { pts, r, s }（取景框据此弹过去）
   let live = $state(false);       // 相机真的出帧了（之前视频层透明，只见取景框）
   let still = $state('');         // 扫到码那一帧的定格（dataURL；结果卡垫在它的模糊版上）
   let lock = $state(false);       // 取景角收拢（扫到了）
@@ -452,6 +455,7 @@
     if (detector) {
       try {
         const codes = await detector.detect(canvas);
+        lastHit = codes?.[0]?.cornerPoints ? { pts: codes[0].cornerPoints, r, s } : null;
         return codes?.[0]?.rawValue || '';
       } catch {
         detector = null;               // WebView 无 GMS：原生检测器不可用，换 jsQR
@@ -462,6 +466,8 @@
     if (!jsqr) return '';
     const img = ctx.getImageData(0, 0, cw, ch);
     const q = jsqr(img.data, cw, ch, { inversionAttempts: 'dontInvert' });
+    const L = q?.location;
+    lastHit = L ? { pts: [L.topLeftCorner, L.topRightCorner, L.bottomRightCorner, L.bottomLeftCorner], r, s } : null;
     return q?.data || '';
   }
   // 两种裁法轮流：取景框外扩 30%（按原分辨率、最多 960px——远处的小码也认得出）/ 屏幕上看得见的整块（压到 720px）
@@ -487,7 +493,8 @@
       try { const r = regionOf(v, full); if (r.w > 8 && r.h > 8) text = await decodeFrom(v, r, full ? 720 : 960); } catch {}
       if (!running || phase !== 'camera') return;
       if (text) {
-        if (route(text, () => freeze(v, v.videoWidth, v.videoHeight))) return;
+        const at = lastHit ? codeRectOnScreen(lastHit.pts, lastHit.r, lastHit.s, v, dz) : null;
+        if (route(text, () => freeze(v, v.videoWidth, v.videoHeight), at)) return;
         if (Date.now() - lastBadAt > 2500) { lastBadAt = Date.now(); hint = badHint(text); haptic('error'); setTimeout(() => { if (hint) hint = ''; }, 1800); }
       }
     }
@@ -511,12 +518,21 @@
   }
 
   // 扫到的文字分流：配对码 → 连接这台手机；登录码 → 替网页登录（要已登录）。认得返回 true（先 snap 定格再停相机）。
-  function route(text, snap) {
+  // at：码在屏幕上的位置（解码器给得出时）——取景框先弹过去框住它、收一下，再往下走（lib/scan/lockOn.js）
+  function route(text, snap, at = null) {
+    if (locking) return true;
     const cp = parseConnectPayload(text);
-    if (cp) { snap?.(); onConnect(cp); return true; }
+    if (cp) { snap?.(); settleOn(at, () => onConnect(cp)); return true; }
     const p = parsePairPayload(text);
-    if (p && me.kind !== 'none') { snap?.(); onPayload(p); return true; }
+    if (p && me.kind !== 'none') { snap?.(); settleOn(at, () => onPayload(p)); return true; }
     return false;
+  }
+  let locking = $state(false);
+  function settleOn(at, next) {
+    if (!at || !frameEl) { next(); return; }
+    locking = true; running = false; hint = '';
+    haptic('tick');
+    lockOnto(frameEl, at).then(() => { locking = false; if (ui.pairScan) next(); });
   }
   function badHint(text) {
     // 没登录时扫到的是网页登录码：那是给已登录的手机替网页登录用的
@@ -547,6 +563,8 @@
       const r = await redeemConnect(conn, { onStep: (o) => { connVia = o.replace(/^https?:\/\//, ''); }, replace: !isOffline() });
       connAs = { kind: r.res.kind, user: r.res.user || null };
       if (isOffline()) {
+        // 没登录时连上的（首屏、登录页）：重载后盖一屏「已连上」，列出这台服务器上的分页（onboard/Arrival）
+        if (!loggedIn) markArrival('scan');
         applyConnect(r);
         phase = 'connected'; haptic('done');
         setTimeout(() => location.reload(), 900);   // 用新地址、新会话重新走启动流程
@@ -588,7 +606,7 @@
     if (tk) { try { await api.post('/api/pair/reject', tk); } catch {} }
     close();
   }
-  function rescan() { info = null; ticket = null; conn = null; connAs = null; still = ''; lock = false; startCam(); }
+  function rescan() { info = null; ticket = null; conn = null; connAs = null; still = ''; lock = false; unlock(frameEl); startCam(); }
   const fmtTime = (ts) => { try { return new Date(ts).toLocaleTimeString(isEn() ? locale() : [], { hour: isEn() ? 'numeric' : '2-digit', minute: '2-digit' }); } catch { return ''; } };
 
   // 结果卡头上的线稿图标（同设置页 24 网格 1.6 描边）
@@ -656,7 +674,7 @@
         {/each}
       </div>
     {/if}
-    <p class="hint" class:warn={!!hint}>{phase === 'checking' ? t('正在校验…') : (hint || (!live && phase === 'camera' ? t('正在打开相机…') : (connectMode ? t('对准电脑上显示的配对二维码') : t('对准网页登录页或电脑上的二维码'))))}</p>
+    <p class="hint" class:warn={!!hint}>{phase === 'checking' ? t('正在校验…') : (hint || (locking ? t('正在连接…') : !live && phase === 'camera' ? t('正在打开相机…') : (connectMode ? t('对准电脑上显示的配对二维码') : t('对准网页登录页或电脑上的二维码'))))}</p>
     <GlassButton symbol="photo.on.rectangle" weight={400} label={t('从相册选择')} onclick={() => fileEl?.click()} />
   </div>
 

@@ -38,7 +38,7 @@ export const policyVal = (k) => (k === 'maxUserTurns' ? ags.policy?.maxUserTurns
 
 // 「思考动画」：Claude 回复进行中那颗标记——新版 Claude Code 活动标记（默认）/ 原来的 claude.ai 星标。
 // 三套都是原版动画。
-export const MARKS = [{ value: 'clay', label: () => t('新版 Claude Code') }, { value: 'sprite', label: () => t('新版聊天页') }, { value: 'classic', label: () => t('经典星标') }];
+export const MARKS = [{ value: 'classic', label: () => t('经典星标') }, { value: 'clay', label: () => t('新版 Claude Code') }, { value: 'sprite', label: () => t('新版聊天页') }];   // 第一项 = 默认（12-04 起经典星标）
 
 // tier 'pro' = 「完全信任」档（S2-2 改名，存储值不变）
 export const roleLabelOf = (me) => (me.kind === 'admin' ? t('管理员') : me.kind === 'user' ? (me.tier === 'pro' ? t('完全信任用户') : t('普通用户')) : t('未登录'));
@@ -56,8 +56,10 @@ export function fmtUptime(s) {
 }
 
 // 壁纸缩略图 / 预览的背景
-export function bgStyle(id) {
-  const d = wpDef(id);
+// slot：明暗通用的壁纸在两个主题下各有一张定格图，按 slot 取
+export function bgStyle(id, slot = 'light') {
+  const d = wpDef(id, slot);
+  if (d.thumb) return `background-image:url("${d.thumb}");background-size:cover;background-position:center`;
   if (d.css) return `background:${d.css}`;
   return `background-image:url("${d.url}");background-size:cover;background-position:center 30%`;
 }

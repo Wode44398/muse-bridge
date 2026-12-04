@@ -12,13 +12,15 @@ import { createAcctForm, createBypass } from '../../../lib/settings/common.svelt
 
 // —— 设置 › Claude（2026-10-20 对齐官方 Desktop「Settings → Claude Code」）——
 // 注册表 src/config/claude-settings.mjs、数据面 lib/claudeSettings.svelte.js、取值与文案 lib/claudeSettingsView.js（两套外壳共用）。
-// Claude 页只放常用组（撞上限额时 / 服务意外重启时 / 新会话默认 / 对话 / 会话协作 / 安全），Git 与拉取请求、会话管理、通知、这台电脑、
-// 扩展与记忆折成推入行；枚举项推入单选子页（cl-<键>，每项一行说明）。输入建议、自动压缩点 10-20 起存服务端。
+// Claude 页按分页骨架排：启用与号池 → 常用（权限模式、回复语言、输出风格、输入建议、交互图表、思考动画）→ 更多子页；
+// 枚举项手机上推入单选子页（cl-<键>，每项一行说明）、宽屏是锚定菜单。输入建议、自动压缩点 10-20 起存服务端。
 // 「自动压缩点」在对话页用量弹层上拖；这里只给一个恢复默认（CLI 自定）的出口
 export const CL_CHOICE = { 'cl-perm': 'permissionMode', 'cl-style': 'outputStyle', 'cl-qto': 'questionTimeout', 'cl-lang': 'replyLanguage', 'cl-cache': 'cacheExpiry',
   'cl-newsess': 'newSessionPolicy', 'cl-inbound': 'crossSessionInbound', 'cl-base': 'worktreeBaseRef', 'cl-attrib': 'attribution', 'cl-archive': 'autoArchiveDays', 'cl-quick': 'quickRetention',
-  'cl-pmax': 'projectMaxLive', 'cl-pdaily': 'projectDailyThreads', 'cl-pmodel': 'projectThreadModel', 'cl-peffort': 'projectThreadEffort' };
-export const CL_GROUP = { 'cl-git': () => t('Git 与拉取请求'), 'cl-sessions': () => t('会话管理'), 'cl-notify': () => t('通知'), 'cl-host': () => t('这台电脑'), 'cl-ext': () => t('扩展与记忆') };
+  'cl-pmax': 'projectMaxLive', 'cl-pdaily': 'projectDailyThreads' };
+// 分页骨架「更多」里的子页（订阅号池单独一页；原来的「这台电脑」「扩展与记忆」「安全」「调试」并进「高级」）
+export const CL_GROUP = { 'cl-pool': () => t('订阅号池'), 'cl-chat': () => t('对话与工作流'), 'cl-sessions': () => t('会话与项目'), 'cl-git': () => t('Git 与拉取请求'),
+  'cl-notify': () => t('通知'), 'cl-adv': () => t('高级') };
 
 export function createClaudePrefs() {
   const clErr = $derived(errText(cs.err));

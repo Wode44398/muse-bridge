@@ -22,6 +22,7 @@
   import { openSettingsFromChat, canOpenSettingsFromChat } from '../../lib/settingsNav.svelte.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
   import { t as tt } from '../../lib/i18n.js';   // 本文件 whyBody 里有局部变量 t，翻译函数取别名
+  import { bandIn, bandOut } from '../../lib/transitions.js';
 
   let { sessionId = null } = $props();
 
@@ -142,7 +143,7 @@
 {#if paused}
   <!-- 点击只做链接分流（linkNav：桌面壳外链交系统浏览器） -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="pz" role="alertdialog" aria-labelledby="pz-title" aria-describedby="pz-body" tabindex="-1" onclick={onMdClick}>
+  <div class="pz" in:bandIn out:bandOut role="alertdialog" aria-labelledby="pz-title" aria-describedby="pz-body" tabindex="-1" onclick={onMdClick}>
     <div class="pz-head">
       <span class="pz-title" id="pz-title">Session paused</span>
       <button type="button" class="band-x" aria-label="Dismiss" title="Dismiss" disabled={pBusy} onmousedown={(e) => e.preventDefault()} onclick={() => choose('cancelled')}>
@@ -160,7 +161,7 @@
     </div>
   </div>
 {:else if show}
-  <div class="band" role="status" aria-live="polite" bind:this={root}>
+  <div class="band" in:bandIn out:bandOut role="status" aria-live="polite" bind:this={root}>
     <div class="band-main">
       <span class="band-msg">Switched to {to}</span>
       <span class="band-cta">
@@ -204,7 +205,8 @@
   .lnk:disabled { opacity: .5; cursor: default; }
   .band-note { flex: none; color: var(--muted); }
   /* 右侧 X：ghost 图标钮 24×24 */
-  .band-x { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted); }
+  .band-x { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted);
+    transition: background-color .12s ease, color .12s ease; }
   @media (hover: hover) { .band-x:hover { color: var(--text); background: var(--hover-strong); } }
   .band-x:active { background: var(--hover-strong); }
   .gi { font-family: var(--icons); font-style: normal; font-feature-settings: "liga" 0; font-variation-settings: "opsz" 16, "wght" 533;
@@ -225,9 +227,7 @@
   /* Paused 卡（官方 epitaxy-approval-card：r10 / p12 / 行距 12 / 升起动效；底与阴影借问答卡的 --q-card / --q-shadow） */
   .pz { display: flex; flex-direction: column; gap: 12px; width: 100%; box-sizing: border-box; padding: 12px;
     border-radius: 10px; background: var(--q-card, var(--card)); box-shadow: var(--q-shadow, 0 0 0 1px var(--divider), 0 4px 24px rgba(0,0,0,.08));
-    font-size: 14px; line-height: 20px; color: var(--text); container-type: inline-size; outline: none;
-    transform-origin: top; animation: pzIn .22s cubic-bezier(.215,.61,.355,1); }
-  @keyframes pzIn { from { opacity: .75; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
+    font-size: 14px; line-height: 20px; color: var(--text); container-type: inline-size; outline: none; }
   .pz-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
   .pz-title { flex: 1; min-width: 0; font-weight: 580; color: var(--text); }
   .pz-body { color: var(--serif); overflow-wrap: anywhere; text-wrap: pretty; }
@@ -244,5 +244,4 @@
   .pz-btn:disabled { opacity: .5; cursor: default; }
   .band-x:disabled { opacity: .5; }
   @container (width <= 420px) { .pz-actions { flex-direction: column; align-items: stretch; } }
-  @media (prefers-reduced-motion: reduce) { .pz { animation: none; } }
 </style>

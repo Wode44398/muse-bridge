@@ -1,5 +1,5 @@
 // 设置 › 通用 / 外观 / 通知页的开关（手机 / 网页那套 iOS 外壳，components/Settings.svelte 初始化时创建）
-import { prefs, savePrefs, applyFollowSys, setTheme } from '../../../lib/state.svelte.js';
+import { prefs, savePrefs, applyFollowSys, manualTheme, setTheme } from '../../../lib/state.svelte.js';
 import { np, setNoticePref, VIBES, canVibrate } from '../../../lib/notices.svelte.js';
 import { t, lang, LANGS } from '../../../lib/i18n.js';
 
@@ -21,7 +21,7 @@ export function createGeneral() {
   function toggleFollowSys() { prefs.followSys = !prefs.followSys; savePrefs(); if (prefs.followSys) applyFollowSys(); }
   // 外观页的明暗卡片：手动选一种＝不再跟随系统（同 iOS）；明暗全局统一，主页与各分页一起换
   function pickTheme(th) {
-    if (prefs.followSys) { prefs.followSys = false; savePrefs(); }
+    manualTheme();
     setTheme(th);
   }
   function toggleNoAnim() { prefs.noEnterAnim = !prefs.noEnterAnim; savePrefs(); }

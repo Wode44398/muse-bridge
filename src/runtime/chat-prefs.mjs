@@ -51,6 +51,9 @@ const lastOf = (p) => { const { ultracode: _drop, ...rest } = norm(p); return re
 // 新会话从设置里的默认风格起步（官方语义），不沿用上一个会话单独选的。null = 跟随默认。
 const styleOf = (p) => (p && typeof p.outputStyle === 'string' && p.outputStyle ? p.outputStyle : null);
 
+// 会话形态：项目对话，或插件运行模式（格式同 runtime/claude-modes.mjs 的 MODE_SHAPE；这里不 import 它，免得循环依赖）
+const shapeOf = (v) => (v === 'project' || (typeof v === 'string' && /^mode:[a-z][a-z0-9-]{0,47}\/[a-z][a-z0-9-]{0,31}$/.test(v)) ? v : null);
+
 export function recordChatPrefs(ctx, sessionId, prefs) {
   if (!ctx?.dataDir || !sessionId) return;
   const file = fileFor(ctx);
@@ -64,15 +67,16 @@ export function recordChatPrefs(ctx, sessionId, prefs) {
   const prevMode = prev?.permissionMode;
   //  · computer（会话连接的设备，setDeviceLink 写；新会话的第一轮可由请求带来）：同上，不进 last。
   const link = linkOf(prev?.computer) || linkOf(prefs?.computer);
-  //  · shape（项目模式，runtime/project-mode.mjs）：只在新会话的第一次记录时由请求带来，之后一直保住；不进 last。
-  const shape = prev?.shape === 'project' || prefs?.shape === 'project' ? 'project' : null;
+  //  · shape（项目模式 'project'，runtime/project-mode.mjs；插件运行模式 'mode:<插件>/<模式>'，runtime/claude-modes.mjs）：
+  //    只在新会话的第一次记录时由请求带来，之后一直保住；不进 last。
+  const shape = shapeOf(prev?.shape) || shapeOf(prefs?.shape);
   const entry = { ...norm(prefs), ...(style ? { outputStyle: style } : {}), ...(prevMode ? { permissionMode: prevMode } : {}), ...(link ? { computer: link } : {}), ...(shape ? { shape } : {}), at: Date.now() };
   data.sessions[sessionId] = entry;
   data.last = { ...lastOf(prefs), at: entry.at };
   const ids = Object.keys(data.sessions);
   if (ids.length > CAP) {
-    // 项目对话的条目不淘汰：形态丢了，续聊就会拿普通会话的参数去跑一个协调者 transcript
-    const drop = ids.filter((id) => data.sessions[id]?.shape !== 'project');
+    // 带形态的条目不淘汰：形态丢了，续聊就会拿普通会话的参数去跑一个协调者 / 净室 transcript
+    const drop = ids.filter((id) => !shapeOf(data.sessions[id]?.shape));
     drop.sort((a, b) => (data.sessions[a]?.at || 0) - (data.sessions[b]?.at || 0));
     for (const id of drop.slice(0, ids.length - CAP)) delete data.sessions[id];
   }

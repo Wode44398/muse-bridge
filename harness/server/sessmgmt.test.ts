@@ -92,7 +92,7 @@ test("会话管理的偏好项登记在注册表里（对齐 Claude 的同名设
 test("便宜模型：同一家里挑便宜档、失败再回会话自己的型号；没有便宜档的（本机、自定义）直接用会话的型号", () => {
   assert.deepEqual(auxCandidates({ provider: "anthropic", model: "claude-opus-5-5" }).map((c) => c.model), ["claude-haiku-5-5", "claude-opus-5-5"]);
   assert.deepEqual(auxCandidates({ provider: "openai", model: "deepseek-flash" }).map((c) => c.model), ["deepseek-flash"], "本来就是便宜档不重复");
-  assert.deepEqual(auxCandidates({ provider: "local", model: "qwen3.8-27b" }).map((c) => c.model), ["qwen3.8-27b"]);
+  assert.deepEqual(auxCandidates({ provider: "custom-10ca1e00", model: "qwen3.8-27b" }).map((c) => c.model), ["qwen3.8-27b"], "本机模型插件的卡");
 });
 
 test("稍后发送：只在运行中排得进；这一轮收尾后整队合并成一条作为下一轮发出；队列落盘、各设备收到 queue 事件", async (t) => {

@@ -109,6 +109,8 @@
 .nit.off .nl { opacity: .5; }
 .nl { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 插件市场有更新：只提示的小红点数 */
+/* 侧栏「连接与更新」后的小点：更新日志里有这台设备没看过的版本 */
+.ndot { margin-left: auto; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsk-ink); }
 .nbadge { margin-left: auto; flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--dsk-crit); color: #fff;
   font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 .nico { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
@@ -265,6 +267,20 @@
 .pacts { flex: none; display: flex; align-items: center; gap: 6px; }
 .tools { display: inline-flex; gap: 2px; opacity: 0; transition: opacity var(--dsk-t-fast) ease; }
 .prow:hover .tools, .prow:focus-within .tools { opacity: 1; }
+/* 冻结的号（号池「冻结」，三个号池共用）：额度条褪成灰、名字退一档墨色——还在、只是歇着。
+   冻上那一下（PoolFreeze 挂 .frost-in）一道冷光从左扫到右；解冻（.thaw-in）额度条回色时轻轻提一下亮度。
+   这两个类是脚本临时挂的、模板里没有，要包 :global，否则 Svelte 当没用上的选择器删掉。 */
+.prow :is(.mini, .cx-mini), .prow .pemail { transition: opacity .36s var(--dsk-ease), filter .36s var(--dsk-ease); }
+.prow.frozen :is(.mini, .cx-mini) { opacity: .4; filter: grayscale(1); }
+.prow.frozen .pemail { opacity: .6; }
+.prow.frozen .pname b { color: var(--dsk-ink-2); transition: color .36s var(--dsk-ease); }
+.prow:global(.frost-in)::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(100deg, transparent 0 38%, color-mix(in srgb, var(--dsk-ink) 9%, transparent) 50%, transparent 62% 100%);
+  background-size: 260% 100%; background-repeat: no-repeat; animation: frost-sweep .9s cubic-bezier(.4, 0, .2, 1) both; }
+@keyframes frost-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.prow:global(.thaw-in) :is(.mini, .cx-mini) { animation: thaw-lift .7s var(--dsk-ease) both; }
+@keyframes thaw-lift { 40% { filter: brightness(1.25); } }
+@media (prefers-reduced-motion: reduce) { .prow:global(.frost-in)::after, .prow:global(.thaw-in) :is(.mini, .cx-mini) { animation: none; } }
 .addrow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font-family: inherit; font-size: var(--dsk-fs-body); color: var(--dsk-ink-2); position: relative;
   transition: background var(--dsk-t-fast) ease, color var(--dsk-t-fast) ease; }
 .addrow :global(svg) { width: 16px; height: 16px; }
@@ -334,6 +350,13 @@
   transition: transform var(--dsk-t-fast) var(--dsk-ease), box-shadow var(--dsk-t-fast) var(--dsk-ease); }
 .wpc:hover .wpbg { transform: translateY(-1px); }
 .wpc.sel .wpbg { box-shadow: 0 0 0 2px var(--dsk-panel), 0 0 0 3.5px var(--dsk-accent); }
+/* 明暗通用的壁纸：一格里左右各半；在用的那一半右下角有个勾 */
+.wpbg.wpdual { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; padding: 0; }
+.wphalf { position: relative; display: block; min-width: 0; }
+.wphalf + .wphalf { box-shadow: inset 1px 0 0 rgba(255, 255, 255, .22); }
+.wphalf.on::before { content: ""; position: absolute; right: 6px; bottom: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--dsk-accent); }
+/* 勾：强调色在明暗下一墨一象牙，勾用它配套的字色画（两条边转 45°） */
+.wphalf.on::after { content: ""; position: absolute; right: 10.6px; bottom: 10.4px; width: 3.4px; height: 6.4px; border: solid var(--dsk-accent-ink); border-width: 0 1.6px 1.6px 0; transform: rotate(42deg); }
 .wpx { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 4px; border-radius: 50%;
   background: rgba(16, 15, 13, .66); color: #f1ece2; opacity: 0; transition: opacity var(--dsk-t-fast) ease, background var(--dsk-t-fast) ease; }
 .wpx :global(svg) { width: 14px; height: 14px; transform: rotate(45deg); display: block; }

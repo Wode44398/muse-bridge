@@ -32,7 +32,8 @@ Actions:
 - draft(): fetch the user's UNSAVED editor draft (they may have typed things not yet on disk — the file on disk can be stale; check view() first, it flags dirty:true).
 Reads/edits of file CONTENT use your normal Read/Write/Edit tools — view() gives you the absolute path to feed them.`;
 
-export const WORKSPACE_NUDGE = '\n\n【工作区协同】你有一个 MCP 工具 `mcp__workspace__workspace`：能看见并操作用户界面里的工作区。用户说「我正在看的这个文件 / 帮我改这里 / 你看我屏幕上」时，先 view() 拿到用户此刻打开的文件（含绝对路径、PDF 页码、编辑态），再用普通 Read/Edit 去改——改之前注意 view() 里的 dirty 标记：为 true 说明用户编辑器里有【未保存草稿】，磁盘上的是旧的，先 draft() 拿草稿全文再动手，别把用户没存的字改丢了。做完值得展示的东西（写好的文档、改好的文件）用 preview(path) 直接弹到用户眼前，比让用户自己找强得多。你用 Write/Edit/Bash 改过工作区后，用户的文件面板会自动刷新，不用提醒用户手动刷新。';
+// 只讲什么时候想起它；view() 回什么、dirty 标记、各动作的参数在上面的 DESC 里（延迟加载），不再抄一遍（12-04）。
+export const WORKSPACE_NUDGE = '\n\n【工作区协同】`mcp__workspace__workspace` 能看见并操作用户界面里的工作区。用户说「我正在看的这个文件 / 帮我改这里 / 你看我屏幕上」时，先 view() 看他此刻打开的是什么，再用普通 Read / Edit 去改；他编辑器里有【未保存草稿】时磁盘上的是旧的，先 draft() 拿草稿全文再动手，别把用户没存的字改丢了。做完值得展示的东西（写好的文档、改好的文件）用 preview(path) 直接弹到用户眼前。你用 Write / Edit / Bash 改过工作区后，用户的文件面板会自动刷新，不用提醒用户手动刷新。';
 
 export const makeWorkspaceMcp = ({ getGen, ws, ctxKey } = {}) => createSdkMcpServer({
   name: 'workspace',

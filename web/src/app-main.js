@@ -3,6 +3,7 @@ import { mount } from 'svelte';
 import { IS_SHARE } from './lib/share.js';
 import { IS_CSNAP } from './lib/csnap.js';
 import App from './App.svelte';
+import { setBootAttr, dropFirstFrame } from './lib/boot/intro.js';
 import SharePage from './components/SharePage.svelte';
 import SnapPage from './components/SnapPage.svelte';
 
@@ -75,6 +76,9 @@ if (devQ?.has('dkit')) {
       return mount(SettingsDesktop, { target: document.getElementById('app') });
     });
 } else {
+  // 开机首帧封面（index.html 的 #boot-cover + html[data-boot]）只有 App 的入场会撤；别的根（分享页、快照页）
+  // 不演入场，挂载前自己撤掉，免得永远盖在页面上（index.html 已按路径跳过，这里兜底以后新加的公开页）。
+  if (Root !== App) { setBootAttr(null); dropFirstFrame(); }
   app = mount(Root, { target: document.getElementById('app') });
 }
 

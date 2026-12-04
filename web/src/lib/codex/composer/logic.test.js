@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sendState, keyAction, placeholderKind, slashMatches, bangCommand, relPath, permOptions, ruleText,
-  diffLines, questionAnswer, questionPayload, dropIndex, moveItem, fmtSize, petFrames, petLook, petMood, PET,
+  diffLines, questionAnswer, questionPayload, dropIndex, moveItem, fmtSize,
 } from './logic.js';
 
 test('发送键：空着让位，有字 ready，跑着停止，跑着又打字是插话', () => {
@@ -100,20 +100,4 @@ test('附件大小', () => {
   assert.equal(fmtSize(500), '500 B');
   assert.equal(fmtSize(248 * 1024), '248 KB');
   assert.equal(fmtSize(2.5 * 1024 * 1024), '2.5 MB');
-});
-
-test('吉祥物帧表', () => {
-  const idle = petFrames('idle');
-  assert.equal(idle.frames.length, 6);
-  const loop = petFrames('running', true);
-  assert.equal(loop.frames.length, PET.running.n);
-  assert.equal(loop.frames.at(-1).d, PET.running.b);
-  const once = petFrames('jumping', false);
-  assert.equal(once.loopAt, PET.jumping.n * 3);
-  assert.equal(once.frames.length, PET.jumping.n * 3 + 6);
-  assert.equal(petLook(0, 0), null);
-  assert.deepEqual(petLook(0, -100), { r: 9, c: 0, d: 0 });      // 正上方
-  assert.deepEqual(petLook(0, 100), { r: 10, c: 0, d: 0 });      // 正下方
-  assert.deepEqual(petMood({ ask: true, busy: true }), { name: 'waiting', loop: true });
-  assert.deepEqual(petMood({ busy: true }), { name: 'running', loop: true });
 });

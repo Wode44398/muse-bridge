@@ -17,7 +17,7 @@ import { stricterMode } from '../../runtime/permissions.mjs';
 import { newGen, MAX_PARALLEL_CHATS, setTurnOrigin, announceStart, closeTurn } from './turn-ledger.mjs';
 import { composeTurnPrompt } from './turn-input.mjs';
 import { WARM_IDLE_MS, SUGGEST_WAIT_MS, warmStat, warmRuns, evictWarm, SPARE_MS, spareRuns } from './warm.mjs';
-import { armBgWatch } from './bg-hold.mjs';
+import { armBgWatch, noteTaskNotification } from './bg-hold.mjs';
 import { notePermMode } from './permission.mjs';
 import { armGen } from './controls.mjs';
 
@@ -91,7 +91,7 @@ function warmTake(run, { res: nres, message: nmsg, attachments: natts, pin: npin
   run.ledger = makeRetractLedger();
   for (const k of Object.keys(run.streamBlocks)) delete run.streamBlocks[k];
   run.lastMsgAt = Date.now();
-  run.awaitingUser.add(uuid);
+  if (uuid) run.awaitingUser.add(uuid);   // 接住的任务通知轮没有 uuid：它的 result 不回 user_message_uuids，记了就永远销不掉
   // 这一轮的请求身份换成接管进来的这条：预热进程起的时候根本没有（预热不带 limitReplay），停放的进程是上一条的——
   // 不换的话，预热接管的会话计划卡永远没有「清空上下文后执行」，撞了限额也排不上自动续跑。
   // 先换再 announceStart：inflight 台账记的要是眼下这条请求（重启后自动继续靠它重放）
@@ -226,8 +226,25 @@ export async function parkWarm(run, sid) {
           settleAdopt();   // 等着的 take 在下一个微任务里看结论：没接住时 finally 里的 entry.close() 已先关好
         }
       }
+      // 停放期才到的完成通知（少见：通常在本轮里就到了）同样记账
+      if (m && m.type === 'system' && m.subtype === 'task_notification') { noteTaskNotification(run, m); continue; }
+      const selfTurn = m && (m.type === 'assistant' || m.type === 'stream_event' || m.type === 'result' || (m.type === 'system' && m.subtype === 'init'));
+      // 后台任务完成通知开的轮（任务在上一轮收尾前就跑完了：result 时电平已空、没悬停，CLI 定局后才出队通知）——
+      // 这是这个会话正经的续轮（悬停接住时它就在原来那一轮里），接住当一轮直播；以前一律当「没人在看」关掉，
+      // 关进程会把那一轮里正在跑的工具调用回成「The user doesn't want to take this action」，模型当成用户拦了它（12-02）。
+      // 没有消息要推（adopt），帧塞回 pendingNext 由主循环照常处理（init 要走 onInit）。
+      if (selfTurn && run.notifyOwed) {
+        if (warmTake(run, { res: null, message: '', attachments: [], source: 'task-notification', chatPrefs: null, adopt: { uuid: null } }) === 'taken') {
+          taken = true;
+          if (warmRuns.get(lk) === entry) warmRuns.delete(lk);
+          finish();
+          run.pendingNext = Promise.resolve(r.v);
+          console.log(`[claude] parked CLI ${sid.slice(0, 8)} started a turn for a background-task notification (${m.type}) — adopted as a turn`);
+          return true;
+        }
+      }
       // CLI 自己开了一轮（定时唤醒之类，没有人在看）——不替它挂着，照旧收掉。
-      if (m && (m.type === 'assistant' || m.type === 'stream_event' || m.type === 'result' || (m.type === 'system' && m.subtype === 'init'))) {
+      if (selfTurn) {
         console.log(`[claude] parked CLI ${sid.slice(0, 8)} started a turn on its own (${m.type}) — closing it`);
         break;
       }

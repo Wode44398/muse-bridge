@@ -21,7 +21,7 @@ export function loadFigmaGlass() {
 let pending = null;
 export function figmaRenderer() {
   if (!pending) {
-    pending = (async () => {
+    const mine = (async () => {
       const m = await loadFigmaGlass();
       if (!m) throw new Error('WebGPU 玻璃模块不可用');   // i18n-ignore 只进 console.warn
       const { FigmaGlassRenderer, NOTIFICATION_SCENE } = m;
@@ -29,9 +29,15 @@ export function figmaRenderer() {
       r.device.lost.then((info) => {
         console.warn('[figmaHome] GPU 设备丢失，退回原玻璃：', info?.message);   // i18n-ignore 只进控制台
         homeGlass.failed = true;
+        // 桌面 Dock 也用这个设备：丢了就作废，下一次 figmaRenderer() 重新建（DesktopHome 的 gpuEpoch 自愈靠它）。
+        // 手机主页看 homeGlass.failed 退回原玻璃，不会再来要。
+        if (pending === mine) pending = null;
       });
       return { r, SCENE: NOTIFICATION_SCENE };
     })();
+    // 建设备失败（模块加载不了 / 没有适配器）也别把失败缓存住
+    mine.catch(() => { if (pending === mine) pending = null; });
+    pending = mine;
   }
   return pending;
 }

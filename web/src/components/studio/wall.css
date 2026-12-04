@@ -66,12 +66,14 @@
 .studio-root .sw-corner.br { right: 8px; bottom: 8px; transform: scale(-1, -1); }
 .studio-root .sw-dev.err .sw-corner, .studio-root .sw-dev.err .sw-line, .studio-root .sw-dev.err .sw-meta { opacity: 0; pointer-events: none; }
 .studio-root .sw-meta {
-  position: absolute; left: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 5px; height: 1.85em; padding: 0 3px 0 5px; border-radius: 7px;
+  position: absolute; left: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 5px; height: 1.85em; max-width: calc(100% - 20px); padding: 0 3px 0 5px; border-radius: 7px;
   font-size: var(--sd-fs-xs); color: var(--sd-text2);
   background: color-mix(in srgb, var(--sd-surface) 78%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
 .studio-root .sw-meta .sd-mk { color: var(--sd-text); }
 .studio-root .sw-tm, .studio-root .sw-at { font-family: var(--sd-font-mono); font-variant-numeric: tabular-nums; }
+/* 计时后面的阶段（本机图像模型：排队等显卡 / 加载模型 42%）：窄格里让它省略，计时与取消不让位 */
+.studio-root .sw-stage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 5px; border-left: 1px solid var(--sd-border2); font-variant-numeric: tabular-nums; }
 .studio-root .sw-x { position: relative; flex: none; width: 18px; height: 18px; margin-left: 1px; border-radius: 5px; display: grid; place-items: center; color: var(--sd-text3); }
 .studio-root .sw-x svg { width: 12px; height: 12px; }
 .studio-root .sw-x::after { content: ''; position: absolute; inset: -9px -7px; }

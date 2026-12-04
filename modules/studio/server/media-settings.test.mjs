@@ -103,13 +103,29 @@ test('Claude 的提示：默认一字不变；不主动 / 关掉种类 / 封顶�
       shy: [shy.includes('只在用户明确要求'), shy.includes('【主动】')],
       noVid: [noVid.includes('generate_video'), noVid.includes('generate_image'), noVid.includes('视频')],
       capped: capped.includes('最高只到 720p'),
-      speechOnly: [speechOnly.includes('【质量门】'), speechOnly.includes('generate_speech')] }));`);
+      speechOnly: [speechOnly.includes('回看自检'), speechOnly.includes('generate_speech')],
+      gate: [n.MEDIA_NUDGE.includes('回看自检'), n.MEDIA_NUDGE.includes('【质量门】')] }));`);
   assert.equal(r.same, true);
   assert.equal(r.none, '');
   assert.deepEqual(r.shy, [true, false]);
   assert.deepEqual(r.noVid, [false, true, true]);   // 「视频」出现在「没开放给你的种类」那句里
   assert.equal(r.capped, true);
   assert.deepEqual(r.speechOnly, [false, true]);
+  assert.deepEqual(r.gate, [true, false]);   // 系统提示只留「出图后回看」一句；自检清单在 generate_image 的说明里
+});
+
+test('生图工具的说明带着选尺寸选模型的做法与自检清单（从系统提示搬来的），别的工具和桌面版不带', () => {
+  const { r } = run(`
+    const { buildMediaTools } = await import(${JSON.stringify(pathToFileURL(path.join(HERE, 'mcp', 'media-tools.mjs')).href)});
+    const adapter = { newId: () => 'x', generate: async () => ({}), emit() {}, resultText: () => '', errorText: () => '' };
+    const of = (flavor) => Object.fromEntries(buildMediaTools({ flavor, adapter }).map((t) => [t.name, t.description]));
+    console.log('@@' + JSON.stringify({ phone: of('phone'), desktop: of('desktop') }));`);
+  assert.match(r.phone.generate_image, /【质量门】[^]*回看自检/);
+  assert.match(r.phone.generate_image, /【按需选尺寸与模型】/);
+  assert.doesNotMatch(r.phone.generate_video, /【质量门】/);
+  assert.doesNotMatch(r.desktop.generate_image, /【质量门】/);
+  // 不延迟加载时 CLI 只留工具说明的前 4096 个字符
+  for (const d of Object.values(r.phone)) assert.ok(d.length <= 4096, `说明 ${d.length} 个字符，超过 4096`);
 });
 
 test('Claude 的工具：关掉 Claude 或四种全关就不给媒体 MCP，提示也跟着没了', () => {

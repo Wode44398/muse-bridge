@@ -420,12 +420,20 @@ function buildConfigOptions(cfg) {
       options: [
         { value: 'default', name: 'Default' },
         { value: 'accept-edits', name: 'Accept edits' },
-        { value: 'auto', name: 'Auto' },
+        ...(autoModeOff() ? [] : [{ value: 'auto', name: 'Auto' }]),
         { value: 'plan', name: 'Plan' },
       ],
     },
   ];
 }
+
+// 模拟「这个号没开 auto 模式」（真 agy 的 auto 按账号灰度）：FAKE_ACP_NO_AUTO_FILE 指的文件存在时，
+// 模式列表里没有 auto、设 auto 报错；测试靠建 / 删这个文件模拟切号
+function autoModeOff() {
+  const f = process.env.FAKE_ACP_NO_AUTO_FILE;
+  try { return !!f && fs.existsSync(f); } catch { return false; }
+}
+const AUTO_OFF_ERROR = { code: -32602, message: 'Auto mode is not available: it needs the OS terminal sandbox and may not be rolled out to you yet' };
 
 function sessionResultPayload(sessionId, cfg) {
   return {
@@ -749,6 +757,7 @@ rl.on('line', async (line) => {
       }
       live.cfg.thought_level = value;
     } else if (configId === 'mode') {
+      if (value === 'auto' && autoModeOff()) { send({ id, error: AUTO_OFF_ERROR }); return; }
       live.cfg.mode = value;
       sendUpdate(params.sessionId, { sessionUpdate: 'current_mode_update', currentModeId: value });
     }
@@ -764,6 +773,7 @@ rl.on('line', async (line) => {
       send({ id, error: { code: -32602, message: 'Session not mounted' } });
       return;
     }
+    if (params.modeId === 'auto' && autoModeOff()) { send({ id, error: AUTO_OFF_ERROR }); return; }
     live.cfg.mode = params.modeId;
     send({ id, result: {} });
     sendUpdate(params.sessionId, { sessionUpdate: 'current_mode_update', currentModeId: params.modeId });

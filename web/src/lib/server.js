@@ -29,10 +29,19 @@
 //     还没拿到公钥（老服务端）时退回 /healthz。
 //   · 地址簿只属于学到它时连着的那台服务器：用户手动改服务器地址（设置 / 首屏，setServerBase）时整本作废，
 //     局域网候选一起清掉——不然离线重探会拿旧服务器的候选验签通过、把 base 悄悄改回旧服务器。
+//
+// 多条公网线路（服务端 config 的 publicAltOrigins → 地址簿的 alt）：同一台服务器除了主地址还有别的固定公网地址
+//   （比如主地址走 Cloudflare 隧道，另有一条经自己 VPS 反代进来的线路）。离线壳里：
+//   · 启动、回前台、网络恢复、每 5 分钟把几条线路各测一次（hello 验签 + 计时，raceLines）：当前线路不通就换到通的；
+//     都通时另一条明显更快才换（lib/lines.js pickLine），差不多不来回跳。
+//   · 运行中当前线路断了：离线重探里备用线路也在候选里（candidates），验签通过即换过去；有备用线路时第一次重探提前到 0.8 秒。
+//   · base 停在备用线路上时，服务器报来的主地址不会把它改写回去（baseFollowsPublic）。
+//   只在 base 本来就是这几条线路之一时才管；用户自己填的局域网 / 别的域名不动。
 
 import { storeGet, storeSet } from './store.js';
 import { withShare } from './share.js';
 import { withCsnap } from './csnap.js';
+import { pickLine } from './lines.js';
 
 const KEY = 'bridge-server';
 const LAN_KEY = 'bridge-server-lan';
@@ -69,6 +78,7 @@ export function resetServerBook() {
   clearTimeout(nextTimer);
   book = {};
   saveBook();
+  lineStats = {};
   pubKeyP = null; pubKeyFor = '';
   if (lanBase) { lanBase = ''; storeSet(LAN_KEY, null); }
   setLanAlive(false);
@@ -84,6 +94,7 @@ function switchBase(next, why) {
   saveBook();
   try { console.info('[address] 服务器地址 ' + (old || '(同源)') + ' → ' + next + '（' + why + '）'); } catch {}
   for (const cb of [...baseListeners]) { try { cb(next, old); } catch {} }
+  emitLines();
 }
 
 // path 形如 '/api/chat'。在线同源时 base='' → 原样相对路径；LAN 探活在线时优先 LAN。
@@ -100,6 +111,25 @@ export function apiUrl(path) { return (lanAlive && lanBase ? lanBase : base) + w
 let lanMedia = null;          // null 没探过 / true 媒体可以走 LAN / false 不行（只对当前这个 lanBase）
 let lanMediaFor = '';
 let lanMediaProbing = false;
+
+// 新 apk（v9.46 起）的局域网媒体代理：https://appassets.androidplatform.net/__lan/<path> 由原生转发到局域网地址。
+// 对页面是同源 https，不算混合内容——实测 WebView 157 对 <img>/<video> 直连 http 局域网一律拦（0ms 失败、请求都不发），
+// 以前只能让媒体全绕隧道，「原图加载」开着时一张 PNG 动辄 5–20MB，翻几张就要等几十秒。
+// 原生只转发到 SharedPreferences 里的 bridge-server-lan（就是这里的 lanBase，storeSet 双写），不接受页面指定目标。
+const LAN_PROXY_PATH = '/__lan';
+let lanProxyCap = null;
+function lanProxyBase() {
+  if (lanProxyCap === null) {
+    try { lanProxyCap = isOffline() && !!window.AndroidStore && typeof window.AndroidStore.hasLanProxy === 'function'; } catch { lanProxyCap = false; }
+  }
+  if (!lanProxyCap) return '';
+  try { return location.origin + LAN_PROXY_PATH; } catch { return ''; }
+}
+/** 媒体此刻走局域网代理吗：能力在、LAN 探活通过、这个 lanBase 没被判过「媒体走不通」（没探过也先走，失败由 onerror 回隧道）。 */
+function lanProxyOn() {
+  return !!(lanAlive && lanBase && lanProxyBase() && !(lanMediaFor === lanBase && lanMedia === false));
+}
+
 function probeLanMedia() {
   if (!lanAlive || !lanBase || lanMediaProbing || typeof Image === 'undefined') return;
   if (lanMediaFor === lanBase && lanMedia !== null) return;
@@ -117,15 +147,67 @@ function probeLanMedia() {
   const t = setTimeout(() => finish(false), 3000);
   img.onload = () => finish(img.naturalWidth > 0);
   img.onerror = () => finish(false);
-  img.src = target + '/app/icons/favicon-32.png?lanmedia=' + Date.now();
+  // 有代理就探代理这条（同源 https，探的是「原生能不能经 LAN 取到」）；旧 apk 探直连
+  img.src = (lanProxyBase() || target) + '/app/icons/favicon-32.png?lanmedia=' + Date.now();
 }
 /** 当前媒体走 LAN 吗（设置页 / 诊断用） */
-export function lanMediaState() { return { lanMedia: lanMediaFor === lanBase ? lanMedia : null, lanAlive, lanBase }; }
+export function lanMediaState() { return { lanMedia: lanMediaFor === lanBase ? lanMedia : null, lanAlive, lanBase, proxy: !!lanProxyBase() }; }
 
 /** 媒体元素用的地址：同 apiUrl，但只有这台设备实测过「媒体经 LAN 能加载」才走 LAN，否则走隧道 / 同源。 */
 export function mediaUrl(path) {
+  if (lanProxyOn()) return lanProxyBase() + withCsnap(withShare(path));
   const viaLan = lanAlive && lanBase && lanMediaFor === lanBase && lanMedia === true;
   return (viaLan ? lanBase : base) + withCsnap(withShare(path));
+}
+
+/** 原字节地址（预览里的原图、视频、要 fetch 的正文）：有局域网代理时走代理（<img>/<video> 与 fetch 都能用），
+    否则同 apiUrl。下载不要用它——原生下载器拿不到 appassets 地址（见 realUrl）。 */
+export function contentUrl(path) {
+  return lanProxyOn() ? lanProxyBase() + withCsnap(withShare(path)) : apiUrl(path);
+}
+
+// —— 嵌进页面的网页（HTML 预览的站点挂载 iframe）走哪条线 ——
+// 离线壳是 https 源。iframe 若直接指向明文 http 的局域网地址，Chromium 按「顶层是 https」判定 iframe 里的请求是混合内容：
+// 脚本 / 样式是可拦截内容，被壳的 MIXED_CONTENT_ALWAYS_ALLOW 放行；图片 / 音视频是被动内容，被自动升级成 https 后连不上。
+// 结果就是页面跑起来了、图全裂、视频和拿图当贴图的画布黑屏（12-03 维护者在家打开 Clawd 补遗页的截图）。
+// 所以 iframe 不直连 http 局域网：新 apk（hasLanSiteProxy：代理会把挂载的 CSP sandbox 等安全头原样带上）先走局域网代理——
+// 同源 https、不算混合内容，在家仍是局域网的速度；代理不通或旧 apk 走隧道（https）；都没有才原样。
+let lanSiteCap = null;
+function lanSiteProxyBase() {
+  if (lanSiteCap === null) {
+    try { lanSiteCap = !!(window.AndroidStore && typeof window.AndroidStore.hasLanSiteProxy === 'function' && window.AndroidStore.hasLanSiteProxy()); } catch { lanSiteCap = false; }
+  }
+  return lanSiteCap ? lanProxyBase() : '';
+}
+const LOOPBACK_RE = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/i;   // 本机回环算安全源，http 也不触发混合内容
+const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+/** 给 iframe 用的地址：入参是服务器回来的绝对地址；返回一个在当前页面里能把图片 / 音视频也加载出来的等价地址。 */
+export async function frameUrl(url) {
+  let u;
+  try { u = new URL(url, location.href); } catch { return url; }
+  if (u.protocol !== 'http:' || location.protocol !== 'https:' || LOOPBACK_RE.test(u.hostname)) return u.href;
+  const tail = u.pathname + u.search + u.hash;
+  const px = lanSiteProxyBase();
+  if (px && lanBase && u.origin === originOf(lanBase) && lanProxyOn()) {
+    // 先探一下代理这条通不通（同源 HEAD，局域网上几毫秒）：iframe 里 502 了外面看不出来
+    try {
+      const r = await fetch(px + u.pathname + u.search, { method: 'HEAD', cache: 'no-store' });
+      if (r.ok) return px + tail;
+    } catch {}
+  }
+  const secure = base || location.origin;
+  return /^https:/i.test(secure) ? secure + tail : u.href;
+}
+/** iframe 地址换成能在页面之外打开的（系统浏览器 / 新标签）：代理地址还原，局域网地址换成隧道（出了门也能开）。 */
+export function externalUrl(url) {
+  return tunnelAlt(url) || realUrl(url);
+}
+
+/** 代理地址还原成真实的局域网地址（交给原生下载器、复制链接这类页面之外的用途）；不是代理地址原样返回。 */
+export function realUrl(url) {
+  const px = lanProxyBase();
+  if (px && lanBase && typeof url === 'string' && url.startsWith(px + '/')) return lanBase + url.slice(px.length);
+  return url;
 }
 
 // 资源元素（<img>/<video>/<audio>）加载失败时调用：这条是 LAN 地址就把它改写成隧道 / 同源版返回供重试，
@@ -133,6 +215,12 @@ export function mediaUrl(path) {
 // （以前这里调 noteNetFail 把整个 app 踢回隧道，8 秒后探活又切回 LAN，新渲染的图又失败，来回反复）。
 // 返回值 === 入参时表示本就走的隧道/同源（非 LAN）——属真失败，调用方据此重试或展示失败态。
 export function mediaFallbackUrl(url) {
+  const px = lanProxyBase();
+  if (px && typeof url === 'string' && url.startsWith(px + '/')) {
+    if (lanBase) { lanMediaFor = lanBase; lanMedia = false; }
+    try { console.info('[address] 局域网媒体代理没取到，媒体改走 ' + (base || '同源')); } catch {}
+    return base + url.slice(px.length);
+  }
   if (lanBase && typeof url === 'string' && url.startsWith(lanBase)) {
     lanMediaFor = lanBase; lanMedia = false;
     return base + url.slice(lanBase.length);
@@ -143,6 +231,7 @@ export function mediaFallbackUrl(url) {
 // 局域网直连地址 → 同一路径的隧道地址；不是 LAN 地址返回 ''。给 apk 内置下载器当备用线路：
 // 在家开始下的大文件下到一半出门，LAN 断了它换这条带 Range 接着续传（不改当前的 LAN/隧道状态）。
 export function tunnelAlt(url) {
+  url = realUrl(url);
   if (!lanBase || !base || typeof url !== 'string' || !url.startsWith(lanBase)) return '';
   return base + url.slice(lanBase.length);
 }
@@ -174,7 +263,7 @@ export function isOffline() {
 }
 
 // —— 地址簿 ——————————————————————————————————————————————————————————————————
-// { id, pub:{kty,crv,x,y}, fp, publicOrigin, kind:'temporary'|'fixed'|'none', next, lan:[], recent:[], at }
+// { id, pub:{kty,crv,x,y}, fp, publicOrigin, kind:'temporary'|'fixed'|'none', next, lan:[], alt:[], recent:[], at }
 function loadBook() {
   try { const b = JSON.parse(storeGet(BOOK_KEY) || 'null'); if (b && typeof b === 'object') return b; } catch {}
   return {};
@@ -208,6 +297,8 @@ export function serverBook() { return { ...book, base, lanBase, lanAlive }; }
 // base 跟的是不是这台服务器的公网地址（是 → 公网地址变了就跟着改写；不是 → 用户自己填的局域网 / 别的域名，不动）
 function baseFollowsPublic(prevPublic) {
   if (!base) return false;
+  // base 停在这台服务器的备用线路上（多线路时自己选过去的）：主地址没变也好、变了也好，都不把它改写回主地址
+  if (Array.isArray(book.alt) && book.alt.includes(base)) return false;
   if (base === prevPublic) return true;
   if (Array.isArray(book.recent) && book.recent.includes(base)) return true;
   return isTemporaryOrigin(base) && !isPrivateOrigin(base);
@@ -245,6 +336,8 @@ export function adoptServerAddress(a) {
   if (a.fp) book.fp = String(a.fp);
   if (a.kind) book.kind = String(a.kind);
   if (Array.isArray(a.lan)) book.lan = a.lan.map(cleanOrigin).filter(Boolean).slice(0, 6);
+  const prevAlt = (book.alt || []).join('|');
+  if (Array.isArray(a.alt)) book.alt = a.alt.map(cleanOrigin).filter((o) => o && !isPrivateOrigin(o)).slice(0, 4);
   if (Array.isArray(a.recent)) for (const r of a.recent.slice(0, 6).reverse()) { const o = cleanOrigin(r); if (o && !isTemporaryOrigin(o)) book.recent = pushRecent(book.recent, o); }
   const pub = cleanOrigin(a.publicOrigin);
   const next = cleanOrigin(a.next);
@@ -261,6 +354,8 @@ export function adoptServerAddress(a) {
   // 何况在家时请求走局域网，出门后它多半已经能解析了）
   if (pub && pub !== base && baseFollowsPublic(prevPublic)) switchBase(pub, '服务器的公网地址变了');   // i18n-ignore（只进日志）
   if (book.next) chaseNext();
+  // 刚学到（或换了）备用线路：马上比一次
+  if ((book.alt || []).join('|') !== prevAlt) raceLines();
 }
 
 // —— 验明正身 ——————————————————————————————————————————————————————————————————
@@ -386,8 +481,101 @@ export async function probeLan() {
 // 也能凭已知 LAN 直连，而不是因隧道失效就掉进离线模式。无已知 LAN 时即时返回（照常用 base）。
 // 仅离线壳生效；最多阻塞一次探活超时（1.5s）。
 export async function initRoute() {
-  if (!isOffline() || !lanBase) return;
-  await probeLan();
+  if (!isOffline()) return;
+  if (lanBase) await probeLan();
+  // 多条公网线路：启动时比一次。在家已经走上局域网就不等它；否则最多等 1.8 秒
+  // （当前线路一应答就放行，它本来就是紧接着的登录请求要走的那条，等于顺手把连接热好）。
+  const race = raceLines();
+  if (!(lanAlive && lanBase)) await Promise.race([race, new Promise((r) => setTimeout(r, 1800))]);
+}
+
+// —— 多条公网线路 ——————————————————————————————————————————————————————————————
+let lineStats = {};            // origin → { ok, ms, at }（最近一次实测）
+let racing = null;             // { early: Promise }：正在比
+let lastRaceAt = 0;
+const lineListeners = new Set();
+const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+
+/** 这台服务器的固定公网线路：主地址 + 备用线路（去重、保序）。只有一条（没配备用线路）时各处都按老样子走。 */
+function publicLines() {
+  const out = [];
+  for (const o of [book.publicOrigin, ...(book.alt || [])]) {
+    const c = cleanOrigin(o);
+    if (c && !isTemporaryOrigin(c) && !out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+/**
+ * 设置页用：各条线路与最近一次实测。
+ * current：此刻请求走的那条——离线壳是 base；网页 / 桌面壳是页面自己的地址。
+ * auto：线路是不是由这里自动选（离线壳、且 base 是这几条线路之一）；否则只显示、不换。
+ */
+export function lineState() {
+  const lines = publicLines();
+  let current = base;
+  if (!current) { try { current = location.origin; } catch {} }
+  return {
+    current,
+    auto: isOffline() && lines.length > 1 && lines.includes(base),
+    busy: !!racing,
+    lines: lines.map((o) => ({ origin: o, active: o === current, ...(lineStats[o] || {}) })),
+  };
+}
+/** 订阅线路实测 / 当前线路变化（设置页刷新显示）。返回取消订阅。 */
+export function onLinesChange(cb) { lineListeners.add(cb); return () => lineListeners.delete(cb); }
+function emitLines() { for (const cb of [...lineListeners]) { try { cb(); } catch {} } }
+
+/**
+ * 把几条公网线路各测一次（hello 验签 + 计时），按结果决定换不换。
+ * 返回的 Promise 在「可以放心用当前线路了」时就兑现，不必等最慢的那条测完：
+ *   当前线路应答了；或另一条先通、当前线路 400ms 后还没应答 → 当场换过去。
+ * 全部测完后再按 pickLine 复核一次（明显更快才换）。只有离线壳、且 base 是这几条线路之一时才会换；
+ * 网页 / 桌面壳只测不换（页面开在哪个地址上就走哪条，换线路要重新打开）。只有一条线路时什么都不做。
+ */
+export function raceLines() {
+  const lines = publicLines();
+  if (lines.length < 2) return Promise.resolve();
+  if (racing) return racing.early;
+  lastRaceAt = Date.now();
+  const start = base;
+  const canSwitch = () => isOffline() && base === start && lines.includes(start);
+  let release;
+  const early = new Promise((r) => { release = r; });
+  const seen = {};
+  let firstAlt = '', graceT = null;
+  const one = async (o) => {
+    const t0 = nowMs();
+    const ok = await verifyOrigin(o, 4000);
+    const s = { ok, ms: ok ? Math.max(1, Math.round(nowMs() - t0)) : 0, at: Date.now() };
+    lineStats[o] = s; seen[o] = s;
+    emitLines();
+    if (!lines.includes(start)) return;
+    if (o === start) {
+      if (ok) { clearTimeout(graceT); release(); }
+      else if (firstAlt) { if (canSwitch()) switchBase(firstAlt, '当前线路连不上，换到另一条线路'); release(); }   // i18n-ignore（只进日志）
+    } else if (ok && !firstAlt) {
+      firstAlt = o;
+      if (seen[start] && !seen[start].ok) { if (canSwitch()) switchBase(o, '当前线路连不上，换到另一条线路'); release(); }   // i18n-ignore（只进日志）
+      else if (!seen[start]) {
+        graceT = setTimeout(() => {
+          if (!seen[start] && canSwitch()) switchBase(o, '当前线路迟迟没应答，换到另一条线路');   // i18n-ignore（只进日志）
+          release();
+        }, 400);
+      }
+    }
+  };
+  racing = { early };
+  // 这次只测不换（网页 / 桌面壳，或 base 是用户自己填的别的地址）：不让调用方等
+  if (!canSwitch()) release();
+  Promise.all(lines.map(one)).then(() => {
+    clearTimeout(graceT);
+    if (canSwitch()) {
+      const to = pickLine(lines, lineStats, base);
+      if (to) switchBase(to, '另一条线路明显更快');   // i18n-ignore（只进日志）
+    }
+  }).finally(() => { racing = null; release(); emitLines(); });
+  return early;
 }
 
 // 任何 /api 请求网络层失败时调用（api.js / sse.js）：正在走 LAN 就立刻失效切回隧道，
@@ -459,7 +647,8 @@ function emitReach() {
 let downDelay = 0;
 function scheduleProbe() {
   clearTimeout(downTimer);
-  downDelay = downDelay ? Math.min(Math.round(downDelay * 1.6), 60000) : 5000;
+  // 有备用线路的离线壳：第一次重探提前到 0.8 秒（重探里会试备用线路，早点换过去；当前线路其实还通的话这次就恢复了）
+  downDelay = downDelay ? Math.min(Math.round(downDelay * 1.6), 60000) : (isOffline() && publicLines().length > 1 ? 800 : 5000);
   downTimer = setTimeout(async () => {
     await probeServer();
     if (serverDown) scheduleProbe();   // 仍不通 → continue with a longer gap
@@ -507,11 +696,12 @@ function candidates(skip) {
   const add = (o, lan = false) => { const c = cleanOrigin(o); if (c && !skip.includes(c) && !out.some((x) => x.o === c)) out.push({ o: c, lan }); };
   if (book.next) add(book.next);
   if (book.publicOrigin) add(book.publicOrigin);
+  for (const o of book.alt || []) add(o);
   if (base) add(base);
   if (lanBase) add(lanBase, true);
   for (const l of book.lan || []) add(l, true);
   for (const r of book.recent || []) if (!isTemporaryOrigin(r)) add(r, isPrivateOrigin(r));
-  return out.slice(0, 5);
+  return out.slice(0, 6);
 }
 let trying = false;
 async function tryCandidates(skip) {
@@ -574,6 +764,13 @@ export function startReachabilityWatch() {
   // 系统明确报告没网：立刻亮离线，不必等下一次请求失败。
   window.addEventListener('offline', () => { lastFail = { kind: 'net', status: 0 }; setServerDown(true); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && serverDown) probeNow(); });
+  // 多条公网线路的例行比较（只有离线壳会据此换线路；没配备用线路时 raceLines 直接返回）：
+  // 网络恢复、回前台（距上次超过 1 分钟）、前台时每 5 分钟。
+  if (isOffline()) {
+    window.addEventListener('online', () => { raceLines(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRaceAt > 60_000) raceLines(); });
+    setInterval(() => { if (!document.hidden) raceLines(); }, 300_000);
+  }
 }
 
 // 启动自动直连（App boot 末尾调用；fetchLanInfo = () => api.get('/api/lan')，

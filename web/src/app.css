@@ -47,20 +47,33 @@ html[data-desktop="1"] * { -webkit-tap-highlight-color: transparent; }
   /* 拇指优先：鼠标落在拇指上时，盖在它上面的拉宽把手临时不吃指针（scrollbars.js 挂/摘） */
   [data-sb-yield] { pointer-events: none !important; }
 }
-/* —— Claude 分页滚动条 = 官方桌面 app 同款（2026-11-08 维护者要求，覆盖上面的 Edge 浮层款）——
-   官方 ion-dist 主 CSS 原文只有两条：`*{scrollbar-width:thin}` + `html,[data-theme]{scrollbar-color:
-   hsla(var(--border-300) / 35%) transparent}`，--border-300 在 v2 色板下暗色 = gray-100（52.5 11.76% 86.67%）、
-   亮色 = gray-810（60 1.69% 11.57%）；官方主进程不开任何滚动条特性开关，剩下全交给 Chromium 原生画。
-   Electron 43 实测：槽 10px 常显、拇指 6px 圆头（离右沿 ~3px）、两端各一枚小三角、悬停只变亮不加粗。
-   标准属性一出现 webkit 伪元素整体失效，所以本分页里上面那套（以及 scrollbars.js 的 data-sb）自动让位；
-   scrollbar-width 不继承，按官方挂到每个元素上，用 :where 压到零优先级——组件里写了 scrollbar-width:none
-   的隐藏滚动条照样生效。scrollbar-color 会继承，挂根上即可。
+/* —— Claude 分页滚动条 = 官方桌面 app 的观感，但自绘、不要两端的小三角 ——
+   官方是 `*{scrollbar-width:thin}` + `scrollbar-color: hsla(var(--border-300) / 35%) transparent` 交给 Chromium 原生画
+   （--border-300 暗色 = gray-100（52.5 11.76% 86.67%）、亮色 = gray-810（60 1.69% 11.57%））：槽 10px 常显、
+   拇指 6px 圆头、悬停只变亮不加粗——可 Windows 上原生细条两端各带一枚小三角箭头。这里用 webkit 伪元素照样画一遍，
+   去掉箭头：槽 10px 透明，拇指靠左右 2px 透明边框收成 6px（离右沿 2px），内侧满圆头 = 外圆角 5px 扣掉 2px 边框。
+   · 本分页不能再出现标准 scrollbar-width / scrollbar-color：任一出现，该元素的 webkit 伪元素整体失效、退回原生带箭头的条。
+     组件里自己写 scrollbar-width:none 的照样隐藏（标准属性优先于伪元素）；写 thin 的会退回原生条（带箭头）。
+   · 槽宽用 :where 压到和全站段同级（靠后者胜），组件里 .xx::-webkit-scrollbar{display:none / width:0} 的隐藏写法照样压过它。
+   · 拇指要常显、不跟 data-sb 浮隐、也不吃全站的悬停加粗与 data-sb-edge 内缩：逐条写到不低于全站对应规则的优先级
+     （vertical/horizontal 各带上 :hover 那一份），放在全站段之后。
    拉宽把手照官方骑在接缝上（侧栏把手见 ClaudePage .sb-handle、工作台把手见 Workbench .wb-grip），
    和滚动条重叠的那一段靠 scrollbars.js「拇指优先」只在拇指本体上让开；滚动区不为避让内缩。 */
 @media (pointer: fine) {
-  .claude-slide { --claude-sb-thumb: hsl(52.5 11.7647% 86.6667% / .35); scrollbar-color: var(--claude-sb-thumb) transparent; }
-  html[data-theme="light"] .claude-slide { --claude-sb-thumb: hsl(60 1.6949% 11.5686% / .35); }
-  :where(.claude-slide, .claude-slide *) { scrollbar-width: thin; }
+  .claude-slide { --claude-sb-thumb: hsl(52.5 11.7647% 86.6667% / .35); --claude-sb-thumb-hover: hsl(52.5 11.7647% 86.6667% / .55); }
+  html[data-theme="light"] .claude-slide { --claude-sb-thumb: hsl(60 1.6949% 11.5686% / .35); --claude-sb-thumb-hover: hsl(60 1.6949% 11.5686% / .55); }
+  :where(.claude-slide) ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+  :where(.claude-slide) ::-webkit-scrollbar-button { display: none; }
+  .claude-slide ::-webkit-scrollbar-thumb {
+    background-color: var(--claude-sb-thumb); background-clip: padding-box; border-style: solid; border-color: transparent;
+  }
+  .claude-slide ::-webkit-scrollbar-thumb:vertical, .claude-slide ::-webkit-scrollbar-thumb:vertical:hover {
+    border-width: 0 2px; border-radius: 5px / 3px; min-height: 32px;
+  }
+  .claude-slide ::-webkit-scrollbar-thumb:horizontal, .claude-slide ::-webkit-scrollbar-thumb:horizontal:hover {
+    border-width: 2px 0; border-radius: 3px / 5px; min-width: 32px;
+  }
+  .claude-slide ::-webkit-scrollbar-thumb:hover, .claude-slide ::-webkit-scrollbar-thumb:active { background-color: var(--claude-sb-thumb-hover); }
 }
 
 /* —— WCO frameless（桌面壳 BRIDGE_WCO，批4.5 全站走查）——
@@ -206,6 +219,10 @@ html[data-wco="1"] .chatgpt-page .chat-frame {
    visibility:hidden 让分页根盒自己的底色也不画；交互与聚焦由包裹层的 inert 挡住。 */
 .keep { display: contents; }
 .keep.dormant > * { visibility: hidden !important; content-visibility: hidden; }
+/* 休眠分页里的 CSS 无限动画一并暂停（2026-11-27）：visibility / content-visibility 都不会停 CSS 动画，
+   Antigravity 页的协作转圈、语音提示、彩色光标流光在后台照样一直跑。回到前台从暂停处接着播。
+   只管 CSS 动画；分页转场是 WAAPI，不受影响。 */
+.keep.dormant *, .keep.dormant *::before, .keep.dormant *::after { animation-play-state: paused !important; }
 
 /* —— 页面级转场（lib/pageMorph.js，View Transitions）的伪元素静态样式 ——
    几何与时间全在 JS 里用 WAAPI 驱动；这里只关掉 UA 默认的交叉淡化，定好裁切、铺放与原点。
@@ -311,7 +328,8 @@ html[data-theme="light"]{
   --bg:#191919; --side-bg:#1f1f1f; --card:#1f1f1f;
   --text:#ededed; --serif:#c2c2c2; --muted:#959595;
   --avatar-bg:#4a4a4a; --hover:rgba(255,255,255,.075);
-  --q-card:rgba(44,44,44,.97);
+  /* 浮层底必须实心：带透明度又没有背景模糊，菜单背后的字会透上来和菜单字叠在一起 */
+  --q-card:#2c2c2c;
   /* 插件工作区外观（components/claude/workspace）：共用项目块的底与描边、连接器方块、深色说明 */
   --cc-box:rgba(255,255,255,.028); --cc-box-bd:rgba(255,255,255,.075); --cc-tile:#2b2b2b; --cc-ring:rgba(255,255,255,.1); --cc-tip:#3a3a3a;
 }
@@ -321,13 +339,15 @@ html[data-theme="light"] .cc-tone{
   --userbubble:#efefef; --avatar-bg:#d9d9d9; --q-rowsel:#f4f4f4;
   /* 暗色 .cc-tone 改过的变量亮色都要改回：--q-card 不改浮层变黑；--hover 不改就是白色 7.5%，
      贴在白侧栏上看不见——侧栏行悬停 / 聚焦的底色全没了，刚点的那行没反应，上一行反倒闪一下（11-19） */
-  --q-card:rgba(255,255,255,.98); --hover:rgba(0,0,0,.05);
+  --q-card:#ffffff; --hover:rgba(0,0,0,.05);
   --cc-box:#fff; --cc-box-bd:rgba(11,11,11,.09); --cc-tile:#fff; --cc-ring:rgba(11,11,11,.1); --cc-tip:#1f1f1f;
 }
 
 /* Anthropicons 动态图标（claude.ai 同款）：字体自带 ANIM/ANM2 变体轴（0–100 字形形变，
    如项目盒盖展开）。注册成可过渡的数值属性后，悬停改 --ca-anim 即得官网那套弹性微动效。 */
 @property --ca-anim { syntax: "<number>"; inherits: true; initial-value: 0; }
+/* Claude 侧栏入口图标（components/claude/SideNavIcon.svelte）的动作进度：0 静止 → 1 悬停态 */
+@property --cni-p { syntax: "<number>"; inherits: true; initial-value: 0; }
 
 /* markdown 宽表格的滚动壳（由 lib/md.js 在渲染时套上，所有 md 渲染面共用：
    Claude / Vertex / Codex / 扩展中心）。表格按内容排自然列宽，超出的部分在壳里
@@ -378,6 +398,8 @@ img,svg{-webkit-user-drag:none;user-drag:none}
 }
 #app{height:100%;display:flex;flex-direction:column}
 button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer;touch-action:manipulation}
+/* 禁用的按钮点了没反应，不该再给手型 */
+button:disabled{cursor:default}
 .ic{font-family:var(--icons);font-style:normal;line-height:1;display:inline-block}
 /* 可选中的正文区（组件里用 class 挂上）：Claude 回答/用户气泡/思考体/工具参数等 */
 .sel-text,.sel-text *{-webkit-user-select:text;user-select:text}
@@ -415,6 +437,39 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 /* 弹出菜单/气泡：从触发点长出来，故带 transform-origin，且更快 */
 .ov-pop{animation:ov-pop-in var(--mo-quick) var(--ea-decel) both}
 @keyframes ov-pop-in{from{opacity:0;transform:scale(.94)}}
+
+/* —— 菜单：一套尺寸、一套节拍（面板进退场、键盘、焦点在 lib/menuMotion.js）——
+   此前圆角 10/12/14/16、行高 28–40、进场节拍六种各写各的。Claude 页自己的菜单是实底卡片，不上玻璃。
+   时长与 menuMotion.js 的 MENU_T 同值；曲线没有对应的 --ea-* 令牌，在这里定义一次。 */
+:root{
+  --mm-radius:12px; --mm-pad:5px;
+  --mm-row-h:32px; --mm-row-r:8px; --mm-row-px:10px; --mm-gap:10px; --mm-fs:14px;
+  --mm-head-fs:12px; --mm-sep-my:4px; --mm-sep-mx:6px;
+  --mm-item-fade:140ms; --mm-item-rise:200ms; --mm-item-lead:24ms; --mm-item-step:16ms;
+  --mm-check:170ms;
+  --ea-mm-out:cubic-bezier(.165,.84,.44,1);   /* 进场：前段快、落得干净 */
+  --ea-mm-in:cubic-bezier(.4,0,1,1);          /* 退场：加速走 */
+}
+/* 触屏没有悬停、指头比光标粗：行高放到 40 */
+@media (pointer: coarse){ :root{ --mm-row-h:40px; } }
+/* 条目逐条跟上：面板挂 .mm-stagger，直接子元素按序号错开 16ms 进场。只填 backwards——播完不留
+   填充，行自己的 :active 缩放、禁用半透明照常生效。退场不逐条退（整块随面板走）。 */
+.mm-stagger>*{
+  animation:mm-item-fade var(--mm-item-fade) linear backwards,mm-item-rise var(--mm-item-rise) var(--ea-mm-out) backwards;
+  animation-delay:calc(var(--mm-item-lead) + var(--mm-i,0) * var(--mm-item-step));
+}
+.mm-stagger>:nth-child(2){--mm-i:1}.mm-stagger>:nth-child(3){--mm-i:2}.mm-stagger>:nth-child(4){--mm-i:3}
+.mm-stagger>:nth-child(5){--mm-i:4}.mm-stagger>:nth-child(6){--mm-i:5}.mm-stagger>:nth-child(7){--mm-i:6}
+.mm-stagger>:nth-child(8){--mm-i:7}.mm-stagger>:nth-child(9){--mm-i:8}.mm-stagger>:nth-child(10){--mm-i:9}
+.mm-stagger>:nth-child(n+11){--mm-i:10}
+@keyframes mm-item-fade{from{opacity:0}}
+@keyframes mm-item-rise{from{transform:translateY(4px)}}
+/* 全局那条只把动画时长压成 .001ms，延迟还在——行会先空着再一下子出来，这里整个关掉 */
+@media (prefers-reduced-motion: reduce){ .mm-stagger>*{animation:none} }
+/* 菜单面板自己拿焦点（方向键接得到）时不画全站那圈描边：它不是一个能「按」的东西 */
+[data-mm]:focus,[data-mm]:focus-visible{outline:none}
+/* 换模型时勾是画出来的（路径带 pathLength="1"） */
+@keyframes mm-check-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 
 /* —— 按下反馈（use:pressable 的 CSS 侧）——
    纪律：按下干脆(90ms 无过冲)、松手才弹（弹簧在 JS 侧）。CSS 只负责消费 --press-s。

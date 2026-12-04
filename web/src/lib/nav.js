@@ -111,7 +111,13 @@ export function initNav() {
   if (inited || typeof window === 'undefined') return;
   inited = true;
   // ① 原生通道入口：apk 壳 onBackPressed 调它。true=JS 消费；false=原生退后台。
-  window.__bridgeBack = () => { try { return !!closeTopLayer(); } catch { return false; } };
+  window.__bridgeBack = () => {
+    let used = false;
+    try { used = !!closeTopLayer(); } catch {}
+    // 原生通道没有 popstate：告诉页面「系统返回刚处理过一次」（谁盖着谁可能变了，lib/backGestureExclusion 的使用方据此重量）
+    try { window.dispatchEvent(new Event('bridge:back')); } catch {}
+    return used;
+  };
   // ② 浏览器通道：垫哨兵，之后任意系统返回都先落到这次 pushState 上、被 popstate 拦截。
   try { history.pushState({ navSentinel: 1 }, ''); } catch {}
   window.addEventListener('popstate', () => {

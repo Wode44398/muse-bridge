@@ -1,0 +1,79 @@
+/* 工作空间两套界面（手机 FilesPanel / 电脑 FilesDesktop）共用的令牌与小件：「墨与象牙」。
+   值照设计稿 bridge build/bridge前端设计/workspace-redesign-demo/base.css（与设置页 v5、components/ios27/ink.css 同一族）。
+   这一页四个分页共用，所以强调只有墨，选中、落点、按钮都不用彩色，也不带哪一家分页的强调色。
+   用法：页面根节点挂 class="wsk"，暗色再加 dark；宿主自己定明暗的（内嵌工作台）由宿主的明暗决定加不加 dark。
+   --i-*：components/ios27 那套控件（Toggle / Segmented / TextField / Alert / Sheet / Slider）读的同名令牌，墨色那一份。
+   全局样式表（不进 scoped）：令牌类在拆出去的子组件、挂到别处的浮层上也要能用。 */
+.wsk {
+  --page: #e9e6de; --bg: #f2f0eb; --bg2: #ebe8e1; --card: #fcfbf8; --raise: #ffffff;
+  --tx: #1d1b18; --tx2: rgba(29, 27, 24, .58); --tx3: rgba(29, 27, 24, .38); --tx4: rgba(29, 27, 24, .18);
+  --hair: rgba(29, 27, 24, .1); --sep: rgba(29, 27, 24, .075); --fill: rgba(29, 27, 24, .06); --fill2: rgba(29, 27, 24, .1); --soft: rgba(29, 27, 24, .04);
+  --hover: rgba(29, 27, 24, .05); --sel: rgba(29, 27, 24, .09); --sel2: rgba(29, 27, 24, .14); --press: rgba(29, 27, 24, .12);
+  --accent: #1d1b18; --on-accent: #f6f3ec;
+  --ok: #4f8a5b; --warn: #b0741c; --red: #c4473b;
+  --glass: rgba(252, 251, 248, .74); --glass-strong: rgba(252, 251, 248, .9); --glass-hi: rgba(255, 255, 255, .8); --glass-edge: rgba(40, 32, 20, .09);
+  --dim: rgba(46, 38, 24, .2); --veil: rgba(46, 38, 24, .3); --skel: rgba(29, 27, 24, .065);
+  --e1: 0 0 0 .5px rgba(40, 32, 20, .07), 0 1px 2px rgba(40, 32, 20, .04);
+  --e2: 0 0 0 .5px rgba(40, 32, 20, .08), 0 4px 12px rgba(40, 32, 20, .06), 0 18px 44px rgba(40, 32, 20, .1);
+  --e3: 0 0 0 .5px rgba(40, 32, 20, .1), 0 30px 80px rgba(40, 32, 20, .2), 0 8px 20px rgba(40, 32, 20, .08);
+  --lift-shadow: rgba(50, 38, 16, .2);
+  /* 字体走全站品牌字（app.css 的 --font-brand-*），没有就落到系统字 */
+  --ws-sans: var(--font-brand-sans, "Bridge Sans"), -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --ws-serif: var(--font-brand-serif, "Bridge Serif"), Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
+  --ws-mono: var(--font-brand-mono, "Bridge Mono"), ui-monospace, "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+  --mono: var(--ws-mono);
+  /* 三条曲线：落定 / 带一点回弹 / 加速离开（--ea-out 与 app.css 的全站令牌重名：这一页里按设计稿的值用） */
+  --ws-out: cubic-bezier(.2, .9, .25, 1); --ws-pop: cubic-bezier(.3, 1.35, .5, 1); --ws-in: cubic-bezier(.5, 0, .75, .2); --ws-std: cubic-bezier(.3, .7, .2, 1);
+  /* 玻璃件上的字（kit 的标签色落在玻璃上的等效色）与白胶囊指示器 */
+  --glass-ink: #0c0c0e; --g-shadow: rgba(0, 0, 0, .25); --g-thumb: #fff; --g-thumb-shadow: 0 2px 16.9px rgba(0, 0, 0, .06), 0 0 0 .5px rgba(0, 0, 0, .04);
+
+  --i-bg: var(--bg); --i-card: var(--card);
+  --i-label: #1d1b18; --i-label2: rgba(29, 27, 24, .56); --i-label3: rgba(29, 27, 24, .3); --i-label4: rgba(29, 27, 24, .13);
+  --i-sep: rgba(29, 27, 24, .075);
+  --i-fill1: rgba(29, 27, 24, .15); --i-fill2: rgba(29, 27, 24, .1); --i-fill3: rgba(29, 27, 24, .07); --i-fill4: rgba(29, 27, 24, .045);
+  --i-press: rgba(29, 27, 24, .055); --i-seg-sel: #fff; --i-field: rgba(29, 27, 24, .06);
+  --i-accent: #1d1b18; --i-on-accent: #f6f3ec; --i-knob: #fff; --i-knob-on: #fff;
+  --i-tile: rgba(29, 27, 24, .05); --i-tile-ink: rgba(29, 27, 24, .82);
+  --i-ok: #4f8a5b; --i-warn: #b0741c; --i-red: #c4473b;
+  --i-blue: var(--i-accent); --i-green: var(--i-ok); --i-orange: var(--i-warn); --i-gray: rgba(29, 27, 24, .46);
+  --i-dim: rgba(24, 21, 17, .26); --i-btn: rgba(120, 120, 128, .2); --i-list: rgba(255, 255, 255, .5);
+  color-scheme: light;
+}
+.wsk.dark {
+  --page: #0a0908; --bg: #100f0d; --bg2: #151412; --card: #1a1917; --raise: #24231f;
+  --tx: #f1ece2; --tx2: rgba(241, 236, 226, .56); --tx3: rgba(241, 236, 226, .34); --tx4: rgba(241, 236, 226, .16);
+  --hair: rgba(241, 236, 226, .1); --sep: rgba(241, 236, 226, .07); --fill: rgba(241, 236, 226, .075); --fill2: rgba(241, 236, 226, .13); --soft: rgba(241, 236, 226, .04);
+  --hover: rgba(241, 236, 226, .055); --sel: rgba(241, 236, 226, .11); --sel2: rgba(241, 236, 226, .17); --press: rgba(241, 236, 226, .15);
+  --accent: #ebe5d8; --on-accent: #151412;
+  --ok: #85b78f; --warn: #d9a441; --red: #e2725f;
+  --glass: rgba(34, 33, 30, .72); --glass-strong: rgba(30, 29, 26, .92); --glass-hi: rgba(255, 244, 222, .1); --glass-edge: rgba(241, 236, 226, .1);
+  --dim: rgba(0, 0, 0, .42); --veil: rgba(0, 0, 0, .55); --skel: rgba(241, 236, 226, .06);
+  --e1: 0 0 0 .5px rgba(241, 236, 226, .07);
+  --e2: 0 0 0 .5px rgba(241, 236, 226, .09), 0 18px 48px rgba(0, 0, 0, .5);
+  --e3: 0 0 0 .5px rgba(241, 236, 226, .1), 0 30px 90px rgba(0, 0, 0, .6);
+  --lift-shadow: rgba(0, 0, 0, .55);
+  --glass-ink: #fff; --g-shadow: rgba(0, 0, 0, .45); --g-thumb: rgba(255, 255, 255, .27); --g-thumb-shadow: none;
+
+  --i-label: #f1ece2; --i-label2: rgba(241, 236, 226, .54); --i-label3: rgba(241, 236, 226, .27); --i-label4: rgba(241, 236, 226, .11);
+  --i-sep: rgba(241, 236, 226, .065);
+  --i-fill1: rgba(241, 236, 226, .19); --i-fill2: rgba(241, 236, 226, .12); --i-fill3: rgba(241, 236, 226, .08); --i-fill4: rgba(241, 236, 226, .05);
+  --i-press: rgba(241, 236, 226, .05); --i-seg-sel: rgba(241, 236, 226, .2); --i-field: rgba(241, 236, 226, .07);
+  --i-accent: #ebe5d8; --i-on-accent: #151412; --i-knob: #f1ece2; --i-knob-on: #151412;
+  --i-tile: rgba(241, 236, 226, .065); --i-tile-ink: rgba(241, 236, 226, .86);
+  --i-ok: #85b78f; --i-warn: #d9a441; --i-red: #e2725f; --i-gray: rgba(241, 236, 226, .46);
+  --i-dim: rgba(0, 0, 0, .45); --i-btn: rgba(255, 255, 255, .17); --i-list: rgba(255, 255, 255, .06);
+  color-scheme: dark;
+}
+
+/* 线稿（操作类图标）：24 网格、1.6 描边，和设置页 / 查看器同一支 */
+.wsk .ln { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.wsk .num { font-variant-numeric: tabular-nums; }
+/* 转圈：只用在「这一行正在忙」 */
+.wsk .ws-spin { width: 15px; height: 15px; border-radius: 50%; border: 1.6px solid var(--tx4); border-top-color: var(--tx); animation: wsSpin .7s linear infinite; flex: none; }
+@keyframes wsSpin { to { transform: rotate(360deg); } }
+/* 滚动数字（已选 n 项、传输角标）：每一位各自滚 */
+.wsk .ws-roll { display: inline-flex; overflow: hidden; vertical-align: bottom; font-variant-numeric: tabular-nums; }
+.wsk .ws-roll .d { display: inline-block; position: relative; }
+.wsk .ws-roll .d > span { display: block; }
+/* 骨架：等超过 0.14 秒才出、出了至少留 0.26 秒（时序在脚本里），原地淡成内容 */
+.wsk .ws-skel { background: var(--skel); border-radius: 6px; }

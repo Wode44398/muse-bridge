@@ -7,6 +7,7 @@
   import { session } from '../../lib/state.svelte.js';
   import { queuedItems, queueState, removeQueued, moveQueued, clearQueued, promoteQueued, editQueued } from '../../lib/chat.svelte.js';
   import { t } from '../../lib/i18n.js';
+  import { bandIn, bandOut, unfold, fold, armToggle } from '../../lib/transitions.js';
 
   const items = $derived(queuedItems(session.id));
   let open = $state(false);
@@ -95,7 +96,7 @@
 {#snippet caret(up)}<svg class="qb-caret" class:up viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>{/snippet}
 
 {#if items.length || queueState.error}
-  <div class="qb">
+  <div class="qb" in:bandIn out:bandOut>
     {#if items.length === 1}
       {@const it = items[0]}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -106,36 +107,36 @@
         <button class="qb-ib" title={t('放回输入框编辑')} aria-label={t('放回输入框编辑')} disabled={!!busyId} onclick={() => act('edit', it)}>{@render icoEdit()}</button>
         <button class="qb-ib" title={t('移出队列')} aria-label={t('移出队列')} disabled={!!busyId} onclick={() => act('remove', it)}>{@render icoX()}</button>
       </div>
-    {:else if items.length > 1 && !open}
-      <button class="qb-collapsed" onclick={() => (open = true)}>
-        <span class="qb-count">{t('{n} 条排队消息', { n: items.length })}</span>
-        <span class="qb-prev">{t('下一条：{text}', { text: preview(items[0]) })}</span>
-        {@render caret(false)}
-      </button>
     {:else if items.length > 1}
-      <div class="qb-card">
-        <button class="qb-head" aria-label={t('收起排队消息')} onclick={() => (open = false)}>
+      <!-- 多条：同一张卡，头部常驻、点它展开 / 收起列表（列表按高度展开，不是整块换一张卡） -->
+      <div class="qb-card" class:open>
+        <button class="qb-head" aria-expanded={open} aria-label={open ? t('收起排队消息') : undefined} onclick={() => { armToggle(); open = !open; }}>
           <span class="qb-count">{t('{n} 条排队消息', { n: items.length })}</span>
-          {@render caret(true)}
+          <span class="qb-prev">{open ? '' : t('下一条：{text}', { text: preview(items[0]) })}</span>
+          {@render caret(open)}
         </button>
-        <div class="qb-list" bind:this={listEl}>
-          {#each shown as it, i (it.id)}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="qb-row" class:dragging={drag && drag.active && drag.id === it.id} class:menuon={menu && menu.id === it.id} oncontextmenu={(e) => openMenu(e, it)}>
-              <span class="qb-rtext">{busyId === it.id ? t('处理中…') : preview(it)}</span>
-              <span class="qb-racts">
-                <button class="qb-ib qb-grip" title={t('拖动排序')} aria-label={t('拖动排序')}
-                  onpointerdown={(e) => dragDown(e, it, items.indexOf(it))} onpointermove={dragMove} onpointerup={dragUp} onpointercancel={dragUp}>
-                  <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
-                </button>
-                <button class="qb-ib" title={t('排队消息操作')} aria-label={t('排队消息操作')} onclick={(e) => openMenu(e, it)}>
-                  <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18.5" r="1.6"/></svg>
-                </button>
-              </span>
+        {#if open}
+          <div class="qb-fold" in:unfold out:fold>
+            <div class="qb-list" bind:this={listEl}>
+              {#each shown as it, i (it.id)}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div class="qb-row" class:dragging={drag && drag.active && drag.id === it.id} class:menuon={menu && menu.id === it.id} oncontextmenu={(e) => openMenu(e, it)}>
+                  <span class="qb-rtext">{busyId === it.id ? t('处理中…') : preview(it)}</span>
+                  <span class="qb-racts">
+                    <button class="qb-ib qb-grip" title={t('拖动排序')} aria-label={t('拖动排序')}
+                      onpointerdown={(e) => dragDown(e, it, items.indexOf(it))} onpointermove={dragMove} onpointerup={dragUp} onpointercancel={dragUp}>
+                      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
+                    </button>
+                    <button class="qb-ib" title={t('排队消息操作')} aria-label={t('排队消息操作')} onclick={(e) => openMenu(e, it)}>
+                      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18.5" r="1.6"/></svg>
+                    </button>
+                  </span>
+                </div>
+              {/each}
             </div>
-          {/each}
-        </div>
-        <div class="qb-foot"><button class="qb-clear" onclick={() => clearQueued()}>{t('全部清除')}</button></div>
+            <div class="qb-foot"><button class="qb-clear" onclick={() => clearQueued()}>{t('全部清除')}</button></div>
+          </div>
+        {/if}
       </div>
     {/if}
     {#if queueState.error}<div class="qb-err">{queueState.error}</div>{/if}
@@ -154,25 +155,25 @@
 
 <style>
   /* 官方 token：底色 alpha-1（正文色 5%）/ 悬停 alpha-2（10%）、圆角 10px、行高 40px；
-     出现 .12s cubic-bezier(.165,.84,.44,1) 从下方 6px 淡入（@starting-style）。 */
+     进出场走 lib/transitions.js 的 bandIn / bandOut（与其它横条同一套），与下一条的 6px 间距由 .band-slot 给。 */
   .qb { --qb-a1: color-mix(in srgb, var(--text) 5%, transparent); --qb-a2: color-mix(in srgb, var(--text) 10%, transparent);
-    --qb-danger: #ff5c72; display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; font-size: 13.5px; }
+    --qb-danger: #ff5c72; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
   :global(html[data-theme="light"]) .qb, :global(html[data-theme="light"]) .qb-menu { --qb-danger: #cd2054; }
-  .qb-one, .qb-collapsed, .qb-card { transition: opacity .12s cubic-bezier(.165,.84,.44,1), translate .12s cubic-bezier(.165,.84,.44,1); }
-  @starting-style { .qb-one, .qb-collapsed, .qb-card { opacity: 0; translate: 0 6px; } }
   .qb-one { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 6px 8px 6px 12px; border-radius: 10px; background: var(--qb-a1); }
   .qb-count { flex: none; font-weight: 500; color: var(--text); }
   .qb-prev { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); padding-left: 4px; }
-  .qb-ib { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--muted); }
+  .qb-ib { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--muted);
+    transition: background-color .12s ease, color .12s ease; }
   .qb-ib svg { width: 15px; height: 15px; }
-  .qb-ib:hover:not(:disabled) { background: var(--qb-a2); color: var(--text); }
+  @media (hover: hover) { .qb-ib:hover:not(:disabled) { background: var(--qb-a2); color: var(--text); } }
   .qb-ib:disabled { opacity: .45; }
-  .qb-collapsed { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px; background: var(--qb-a1); text-align: left; }
-  .qb-collapsed:hover { background: var(--qb-a2); }
-  .qb-caret { flex: none; width: 15px; height: 15px; color: var(--muted); transition: transform .15s; }
+  /* 朝下 / 朝上的语义保留（转 180°），节拍与全页展开箭头一致：200ms 缓出 */
+  .qb-caret { flex: none; width: 15px; height: 15px; color: var(--muted); transition: transform 200ms cubic-bezier(.165,.84,.44,1); }
   .qb-caret.up { transform: rotate(180deg); }
   .qb-card { display: flex; flex-direction: column; border-radius: 10px; background: var(--qb-a1); overflow: clip; }
-  .qb-head { display: flex; align-items: center; justify-content: space-between; min-height: 38px; padding: 0 12px; text-align: left; }
+  /* 头部常驻：收着时整张卡就是它（悬停整卡变亮），展开后是列表的标题行 */
+  .qb-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 0 12px; text-align: left; transition: background-color .12s ease; }
+  @media (hover: hover) { .qb-card:not(.open) .qb-head:hover { background: var(--qb-a2); } }
   .qb-list { max-height: min(40vh, 22rem); overflow-y: auto; padding: 4px; border-top: 1px solid var(--divider); }
   .qb-row { position: relative; display: flex; align-items: flex-start; gap: 5px; padding: 6px 8px; border-radius: 7px; }
   .qb-row + .qb-row { border-top: 1px solid var(--divider); }
@@ -186,11 +187,11 @@
   .qb-grip:active { cursor: grabbing; }
   .qb-foot { display: flex; justify-content: flex-end; padding: 4px 8px 6px; border-top: 1px solid var(--divider); }
   .qb-clear { font-size: 12px; color: var(--qb-danger); padding: 3px 6px; border-radius: 6px; }
-  .qb-clear:hover { background: var(--qb-a2); }
+  @media (hover: hover) { .qb-clear:hover { background: var(--qb-a2); } }
   .qb-err { font-size: 12px; color: var(--qb-danger); padding: 0 4px; }
   .qb-menu { position: fixed; z-index: 1000; min-width: 188px; padding: 4px; border-radius: 10px; background: var(--card); box-shadow: var(--card-shadow); display: flex; flex-direction: column; font-size: 13.5px; }
   .qb-menu button { text-align: left; padding: 7px 10px; border-radius: 7px; color: var(--text); }
-  .qb-menu button:hover { background: var(--hover); }
+  @media (hover: hover) { .qb-menu button:hover { background: var(--hover); } }
   .qb-menu button.danger { color: var(--qb-danger, #ff5c72); }
   .qb-sep { height: 1px; margin: 4px 6px; background: var(--divider); }
 </style>

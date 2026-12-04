@@ -42,6 +42,7 @@ import { consentsOf, accessAllowed, ownerAllows, logAccess, deniedMessage, PROXY
 import { writeSseHeaders, sseWrite } from '../runtime/sse.mjs';
 import { setAccountDisabled, setAccountTier, deleteAccount } from '../runtime/account-lifecycle.mjs';
 import { accessState, registerAccountAdminRoutes } from './admin-accounts.mjs';
+import { registerVaultAdminRoutes } from './admin-vault.mjs';
 import { serviceInfo, requestRestart, supervisor, startUpdate, refreshExtraLive } from '../runtime/service-control.mjs';
 import { recentLogs } from '../runtime/log-ring.mjs';
 import { publicAccess, NO_PROBE } from '../runtime/public-access.mjs';
@@ -438,6 +439,8 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
   })));
   // 「给别人用」开关、确认完全信任、改登录名、作废邀请码（routes/admin-accounts.mjs）
   registerAccountAdminRoutes(router, { gate, userAction, touched });
+  // 默认文件夹（config.json 的 vaultPath）：写配置、重启后生效（routes/admin-vault.mjs）
+  registerVaultAdminRoutes(router, { gate, audit });
 
   // ---- 额度与注册（三端拆分 P4）：注册开关、注册用户默认额度、全服同时轮数上限、换日时区 ----
   router.on('GET', '/api/admin/policy', (req, res) => {
@@ -565,6 +568,11 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
   router.on('POST', '/api/admin/claude-account/add', settingsAction((b) => claudeAccounts.addAccount({ label: b.label, token: b.token, plan: b.plan })));
   router.on('POST', '/api/admin/claude-account/update', settingsAction((b) => claudeAccounts.updateAccount(String(b.id || ''), { label: b.label, token: b.token, plan: b.plan })));
   router.on('POST', '/api/admin/claude-account/delete', settingsAction((b) => claudeAccounts.deleteAccount(String(b.id || ''))));
+  // 冻结 / 解冻：{ id, frozen, forMs? }（forMs 0 = 直到手动解冻）。冻结的号不接新请求、路由不选它；冻的是激活号就当场换走。
+  router.on('POST', '/api/admin/claude-account/freeze', settingsAction((b) => {
+    if (typeof b.frozen !== 'boolean') return { error: '缺少 frozen' };
+    return claudeAccounts.setFreeze(String(b.id || ''), { frozen: b.frozen, forMs: Number(b.forMs) || 0 });
+  }));
   // 重置卡（Anthropic 偶尔发给订阅号的限额重置）：逐号查看、使用。实现在 overlay 钩子里（limit-resets.mjs），
   // 没配 → available:false，界面不出现入口。读账号级信息要「完整登录」（setup-token 权限不够），login/* 就是给某个号做这次登录。
   // ?force=1 强刷、?id=<号> 只查一个号。

@@ -1,106 +1,112 @@
 <script>
-  // 工作空间 · 桌面版（FilesDesktop）的右侧预览窗格（Explorer 的 Alt+P）：选中一项给大图 + 信息，选多项给件数与总大小，没选给提示。
-  // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图；配色令牌由外壳 .fd-root 给。
+  // 工作空间 · 桌面版（FilesDesktop）的右侧预览窗格（Alt+P）：选中一项给图标 / 大图 + 信息，选多项给一叠图标与总大小，没选给当前文件夹。
+  // 换内容是交叉淡换；按住方向键连着换时不淡（名字即时跟上），大图晚一点再取。开合是弹簧、分隔条能拖（见 fdLayout）。
+  // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图；样式在 fd.css。
   import { untrack } from 'svelte';
   import { cloudFileUrl } from '../../../lib/preview.svelte.js';
   import { nativeWorkspaceThumbnail } from '../../../lib/nativeDesktop.js';
+  import { liquidPress } from '../../../lib/liquid/press.js';
   import { t } from '../../../lib/i18n.js';
-  import { cloudThumbable, typeIconSvg } from '../../../lib/fileGrid.js';
-  import { tip } from '../../preview/kit/tooltip.js';
-  // 文件夹图标：原版资源
-  import wsIcon from '../../../visuals/assets/icons/workspace.png';
+  import { cloudThumbable } from '../../../lib/fileGrid.js';
   import { fmtSize } from '../../../lib/files/common.js';
-  import { fileIcon, fmtFull, typeLabel } from './fdLook.js';
+  import { M } from '../../../lib/files/wsMotion.js';
+  import { tip } from '../../preview/kit/tooltip.js';
+  import { fileIconHtml, fmtFull, folderIconHtml, joinPath, ln, nativeThumbWanted, typeLabel } from './fdLook.js';
 
   const { P } = $props();
 
-  // —— 预览窗格：选中一项给大图 + 信息，选多项给件数与总大小，没选给当前文件夹 ——
-  const peekRel = $derived(P.peekShown && P.selected.size === 1 ? [...P.selected][0] : '');
-  const peekItem = $derived(peekRel ? P.rows.find((r) => r.rel === peekRel) || null : null);
-  let peekThumb = $state({ rel: '', url: '' });
-  let peekSeq = 0;
+  const sel = $derived(P.peekLive ? P.rows.filter((r) => P.selected.has(r.rel)) : []);
+  const one = $derived(sel.length === 1 ? sel[0] : null);
+  // 换的是「看的是谁」才交叉淡换（同一项的大小、缩略图晚到不算）
+  const key = $derived(one ? 'f:' + one.rel : sel.length ? 'm:' + sel.length : 'd:' + P.locationId + '/' + P.mode + '/' + P.path);
+  let fast = false, at = 0;
+  $effect.pre(() => { key; const now = performance.now(); fast = now - at < 160; at = now; });
+  const pkIn = () => (fast || M.reduced ? { duration: 0 } : { duration: 140 * M.scale, delay: 50 * M.scale, css: (u) => `opacity:${u.toFixed(3)}; transform: translateY(${((1 - u) * 4).toFixed(2)}px)` });
+  const pkOut = () => (fast || M.reduced ? { duration: 0 } : { duration: 80 * M.scale, css: (u) => `opacity:${u.toFixed(3)}; pointer-events:none` });
+
+  // 大图：晚 70ms 再取（按住方向键连着换时不白取一串）
+  let big = $state({ rel: '', url: '' });
+  let seq = 0;
   $effect(() => {
-    const rel = peekRel;
-    untrack(() => {
-      const my = ++peekSeq;
-      const it = rel ? P.rows.find((r) => r.rel === rel) : null;
-      if (!it || it.isDir) { if (peekThumb.rel || peekThumb.url) peekThumb = { rel: '', url: '' }; return; }
-      peekThumb = { rel, url: '' };
-      if (!P.nativeFs) {
-        if (cloudThumbable(it.name, true)) peekThumb = { rel, url: cloudFileUrl(rel, { grid: true, mt: it.mtime, ws: P.wsRoot }) };
-        return;
-      }
-      nativeWorkspaceThumbnail(rel, 512, P.locationId).then((r) => { if (my === peekSeq && r?.dataUrl) peekThumb = { rel, url: r.dataUrl }; }).catch(() => {});
+    const it = one;
+    return untrack(() => {
+      const my = ++seq;
+      if (!it || it.isDir || it.busy) { if (big.rel || big.url) big = { rel: '', url: '' }; return; }
+      if (big.rel !== it.rel) big = { rel: it.rel, url: '' };
+      const timer = setTimeout(() => {
+        if (my !== seq) return;
+        if (!P.nativeFs) { if (cloudThumbable(it.name, true)) big = { rel: it.rel, url: cloudFileUrl(it.rel, { grid: true, mt: it.mtime, ws: P.wsRoot }) }; return; }
+        if (nativeThumbWanted(it.name, true) !== 'thumb') return;
+        // 系统给的若是类型图标而不是真缩略图（没有缩略图的类型回落成 32 / 48 的小方块）：不放大成一团糊，留着类型图标
+        nativeWorkspaceThumbnail(it.rel, 512, P.locationId).then((r) => { if (my === seq && r?.dataUrl && !(r.width > 0 && r.width <= 64 && r.height <= 64)) big = { rel: it.rel, url: r.dataUrl }; }).catch(() => {});
+      }, 70);
+      return () => clearTimeout(timer);
     });
   });
-  // 系统给的是类型图标而不是真缩略图（Windows 对没有缩略图的类型回落成 32/48 的小方块）：不放大成一团糊，退回线稿图标
-  function peekLoaded(e) {
+  function bigLoaded(e) {
     const im = e.currentTarget;
-    if (im.naturalWidth <= 64 && im.naturalHeight <= 64) peekThumb = { rel: peekThumb.rel, url: '' };
+    if (im.naturalWidth <= 64 && im.naturalHeight <= 64) { big = { rel: big.rel, url: '' }; return; }
+    im.classList.add('ok');
   }
-  const peekSel = $derived(P.peekShown && P.selected.size > 1 ? P.rows.filter((r) => P.selected.has(r.rel)) : null);
-  const peekSelSize = $derived(peekSel ? peekSel.reduce((s, r) => s + (r.isDir ? 0 : r.size || 0), 0) : 0);
+  const selSize = $derived(sel.reduce((s, r) => s + (r.isDir ? P.dirSizeOf(r)?.size || 0 : r.size || 0), 0));
+  const dirCount = (list) => { const d = list.filter((r) => r.isDir).length, f = list.length - d; return [f ? t('{n} 个文件', { n: f }) : '', d ? t('{n} 个文件夹', { n: d }) : ''].filter(Boolean).join(' · '); };
+  const whereOf = (it) => (P.absOk ? joinPath(P.curLoc.abs, it.parent ?? P.parentOf(it.rel)) : it.parent || P.rootLabel);
+  const FAN = [[0, 0, 0], [-10, -14, 4], [10, 14, 7]];
+  const curName = $derived(P.mode === 'recent' && !P.searching ? t('最近') : P.segs.length ? P.segs[P.segs.length - 1] : P.rootLabel);
 </script>
 
-    {#if P.peekShown}
-      <aside class="fd-peek" aria-label={t('预览窗格')}>
-        {#if peekItem}
-          <div class="pk-hero" data-rel-peek={peekItem.rel}>
-            {#if peekItem.isDir}
-              <img class="pk-dir" src={wsIcon} alt="" draggable="false" />
-            {:else if peekThumb.rel === peekItem.rel && peekThumb.url}
-              <img class="pk-img" src={peekThumb.url} alt="" draggable="false" decoding="async" onload={peekLoaded} onerror={() => (peekThumb = { rel: peekItem.rel, url: '' })} />
-              {#if P.durOf(peekItem)}<b class="tic-dur">{P.durOf(peekItem)}</b>{/if}
-            {:else}
-              <span class="pk-ic">{@html fileIcon(peekItem.name)}</span>
-            {/if}
-          </div>
-          <div class="pk-name" title={peekItem.name}>{peekItem.name}</div>
-          <dl class="pk-rows">
-            <dt>{t('种类')}</dt><dd>{typeLabel(peekItem)}</dd>
-            <dt>{t('大小')}</dt><dd>{peekItem.isDir ? P.dirSizeLabel(peekItem) : fmtSize(peekItem.size)}</dd>
-            {#if P.metaOf(peekItem)?.w > 0}<dt>{t('分辨率')}</dt><dd>{P.metaOf(peekItem).w} × {P.metaOf(peekItem).h}</dd>{/if}
-            {#if P.durOf(peekItem)}<dt>{t('时长')}</dt><dd>{P.durOf(peekItem)}</dd>{/if}
-            {#if peekItem.isDir && P.metaOf(peekItem)?.n != null}<dt>{t('内容')}</dt><dd>{t('{n} 项', { n: P.metaOf(peekItem).n })}</dd>{/if}
-            <dt>{t('修改时间')}</dt><dd>{fmtFull(peekItem.mtime)}</dd>
-            {#if P.showParentCol}<dt>{t('位置')}</dt><dd>{peekItem.parent || P.rootLabel}</dd>{/if}
-          </dl>
-          <div class="pk-acts">
-            {#if peekItem.isDir}
-              <button class="pk-btn" onclick={() => P.openItem(peekItem)}>{t('打开')}</button>
-            {:else}
-              <button class="pk-btn" use:tip={{ label: t('快速查看'), kbd: t('空格') }} onclick={() => { const it = peekItem; P.selected = new Set([it.rel]); P.anchorRel = it.rel; P.quickLookSel(); }}>{t('预览')}</button>
-            {/if}
-          </div>
-        {:else if peekSel}
-          <div class="pk-hero"><span class="pk-ic">{@html typeIconSvg('', { isDir: false })}</span></div>
-          <div class="pk-name">{t('已选 {n} 项', { n: peekSel.length })}</div>
-          <dl class="pk-rows"><dt>{t('大小')}</dt><dd>{fmtSize(peekSelSize)}</dd></dl>
-        {:else}
-          <div class="pk-empty">{t('选中一个文件即可在这里预览')}</div>
-        {/if}
-      </aside>
-    {/if}
+{#snippet art(it, size)}
+  {#if it.isDir}{@html folderIconHtml(it.name, size, { repo: !!P.metaOf(it)?.repo, empty: P.metaOf(it)?.n === 0 })}{:else}{@html fileIconHtml(it.name, size)}{/if}
+{/snippet}
 
-<style>
-  /* 预览窗格（Explorer 的 Alt+P）：固定 300 宽，出现时淡入 + 轻推，不做宽度动画 */
-  .fd-peek { flex: 0 0 300px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-left: 1px solid var(--sep); background: var(--panel); overflow-y: auto; animation: fd-peek-in var(--mo-base) var(--ea-std); }
-  @keyframes fd-peek-in { from { opacity: 0; transform: translateX(10px); } }
-  .pk-hero { position: relative; aspect-ratio: 4 / 3; border-radius: 10px; background: var(--row-alt); box-shadow: inset 0 0 0 1px var(--sep); display: grid; place-items: center; overflow: hidden; }
-  .pk-img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
-  .pk-dir { width: 46%; height: 46%; object-fit: contain; }
-  .pk-ic { color: var(--ink2); }
-  .pk-ic :global(svg) { width: 64px; height: 64px; display: block; }
-  .pk-name { font-size: 14px; font-weight: 600; line-height: 1.35; word-break: break-all; }
-  .pk-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 12px; line-height: 1.4; }
-  .pk-rows dt { color: var(--ink2); }
-  .pk-rows dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  .pk-acts { display: flex; gap: 8px; }
-  .pk-btn { height: 32px; padding: 0 16px; border: 1px solid var(--sep); border-radius: 8px; background: var(--seg-bg); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
-  .pk-btn:hover { background: var(--hover); }
-  .pk-empty { margin: auto 0; text-align: center; font-size: 12.5px; color: var(--ink3); }
-  .tic-dur { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 4px; background: rgba(0, 0, 0, .58); color: #fff; font-size: 10.5px; font-weight: 600; line-height: 15px; font-variant-numeric: tabular-nums; pointer-events: none; }
-  @media (prefers-reduced-motion: reduce) {
-    .fd-peek { animation: none; }
-  }
-</style>
+<aside class="fd-peek" aria-label={t('预览窗格')}>
+  <div class="fd-peek-in">
+    {#if P.peekLive}
+      {#key key}
+        <div class="fd-pk" in:pkIn out:pkOut>
+          {#if one}
+            <div class="fd-pk-art">
+              {@render art(one, 96)}
+              {#if big.rel === one.rel && big.url}
+                <img class="big" src={big.url} alt="" draggable="false" decoding="async" onload={bigLoaded} onerror={() => (big = { rel: one.rel, url: '' })} />
+                {#if P.durOf(one)}<b class="fd-dur">{P.durOf(one)}</b>{/if}
+              {/if}
+            </div>
+            <div class="fd-pk-nm" title={one.name}>{one.name}</div>
+            <div class="fd-pk-kind">{typeLabel(one)}</div>
+            <dl class="fd-pk-kv">
+              <div><dt>{t('大小')}</dt><dd>{one.isDir ? P.dirSizeLabel(one) : fmtSize(one.size)}{#if one.isDir && P.metaOf(one)?.n != null}{' · '}{t('{n} 项', { n: P.metaOf(one).n })}{/if}</dd></div>
+              {#if P.metaOf(one)?.w > 0}<div><dt>{t('分辨率')}</dt><dd>{P.metaOf(one).w} × {P.metaOf(one).h}</dd></div>{/if}
+              {#if P.durOf(one)}<div><dt>{t('时长')}</dt><dd>{P.durOf(one)}</dd></div>{/if}
+              <div><dt>{t('修改时间')}</dt><dd>{fmtFull(one.mtime)}</dd></div>
+              <div><dt>{t('位置')}</dt><dd class="path">{whereOf(one)}</dd></div>
+            </dl>
+            <div class="fd-pk-acts">
+              <button type="button" class="pri" use:liquidPress onclick={() => P.openItem(one)}>{t('打开')}</button>
+              {#if !one.isDir}<button type="button" use:liquidPress use:tip={{ label: t('快速查看'), kbd: t('空格') }} onclick={() => P.openQuick(one)}>{t('快速查看')}</button>{/if}
+            </div>
+          {:else if sel.length}
+            <div class="fd-pk-art"><div class="fd-pk-fan">
+              {#each sel.slice(0, 3).reverse() as it, i (it.rel)}
+                {@const k = Math.min(sel.length, 3) - 1 - i}
+                <div style:transform="translate({FAN[k][1]}px, {FAN[k][2]}px) rotate({FAN[k][0]}deg)">{@render art(it, 72)}</div>
+              {/each}
+            </div></div>
+            <div class="fd-pk-nm">{t('已选 {n} 项', { n: sel.length })}</div>
+            <div class="fd-pk-kind">{dirCount(sel)}{#if selSize > 0}{' · '}{fmtSize(selSize)}{/if}</div>
+          {:else if P.mode === 'recent' && !P.searching}
+            <div class="fd-pk-art"><span style="color:var(--tx3)">{@html ln('clock', 56, 1.2)}</span></div>
+            <div class="fd-pk-nm">{t('最近')}</div>
+            <div class="fd-pk-kind">{t('{n} 项', { n: P.rows.length })}</div>
+          {:else}
+            <div class="fd-pk-art">{@html folderIconHtml(curName, 96, { empty: !P.rows.length && !P.listBusy })}</div>
+            <div class="fd-pk-nm">{curName}</div>
+            <div class="fd-pk-kind">{P.listBusy && !P.rows.length ? t('正在读取…') : t('{n} 项', { n: P.rows.length })}</div>
+            {#if P.absOk && P.inBrowse}<dl class="fd-pk-kv"><div><dt>{t('位置')}</dt><dd class="path">{P.curAbs}</dd></div></dl>{/if}
+            <div class="fd-pk-empty">{t('选中一个文件即可在这里预览')}</div>
+          {/if}
+        </div>
+      {/key}
+    {/if}
+  </div>
+</aside>

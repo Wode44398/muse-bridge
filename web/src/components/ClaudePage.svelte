@@ -4,6 +4,7 @@
   import '../lib/claudePage/load-order.js';
   import TopBar from './TopBar.svelte';
   import SidebarToggle from './claude/SidebarToggle.svelte';
+  import SidePull from './claude/SidePull.svelte';
   import RoutinesPage from './RoutinesPage.svelte';
   import SidebarAppHost from './apps/SidebarAppHost.svelte';   // 侧栏「应用」组点开的插件应用（pin: 'sidebar'）
   import { api } from '../lib/api.js';
@@ -22,7 +23,7 @@
   import ProjectPicker from './ProjectPicker.svelte';
   import { hasNativePickDirectory, nativePickDirectory } from '../lib/nativeDesktop.js';
   import { dock, openDock, closeDock, setDockWs } from '../lib/dock.svelte.js';
-  import { layout, makeSideYield } from '../lib/layout.svelte.js';
+  import { layout, pointer, makeSideYield } from '../lib/layout.svelte.js';
   import { drag, dropZone, dragScrollGuard } from '../lib/dragdrop.svelte.js';
   import { dockOverlayFor } from '../lib/claudeSplit.js';
   import { agentDropZone, attachToAgent, dtHasWsFiles, wsDescriptorFrom, attachDescriptorToAgent, WS_FILE } from '../lib/fileDrag.js';
@@ -45,6 +46,7 @@
   import { createSideDnd } from '../lib/claudePage/sideDnd.svelte.js';
   import { createSplitPanes } from '../lib/claudePage/splitPanes.svelte.js';
   import { createSideApps } from '../lib/claudePage/sideApps.svelte.js';
+  import { createSidePull } from '../lib/claudePage/sidePull.svelte.js';
   import { sameDir } from '../lib/pluginUi/workspace.svelte.js';
 
   // 页面上下文：外壳与各区段工厂、子组件经它互相取用（getter / setter 直通各自的局部状态，响应式不丢）。
@@ -158,10 +160,50 @@
   // 上方还有归属芯片槽（滚到底才显形、高度恒占）和回退横条槽，滚动区底衬按整个 wrap 算，底部渐隐带
   // 若钉在底衬边缘就会悬在透明的芯片槽上方、正文从带子和卡片之间透出来（2026-09-11 维护者截图）——
   // 带子要按这个值钉到卡片上沿，见 .scroll-fade-strip-bottom 的 bottom。
+  // 贴底时的「被盖住」：输入区变高（上方多出横条 / 芯片换行）或正文列变窄（工作台打开、文字重排变高）
+  // 只会改底衬或 scrollHeight，scrollTop 原地不动，最后几行就被输入卡压住。上一次量到的尺寸记在 effect 外，
+  // effect 重跑时不会把首量误当成「变了」。atBottom 用 untrack 读：measure 首次是在 effect 里同步调的，
+  // 直接读 $state 会把 atBottom 收成这个 effect 的依赖，每次上滑 / 回底都拆装一遍观察器。
+  let lastWrapH = -1, lastClientW = -1, lastClientH = -1, rebottomRaf = 0;
+  function rebottomNow() {
+    // 用户已经往上滚开就绝不动视口；手指按着时滚动归手指（同跟底循环的规矩）
+    if (!scrollEl || !untrack(() => atBottom) || touching) return;
+    toBottom();
+    lastTop = scrollEl.scrollTop;   // 同步基准：免得 onScroll / stepFollow 把这次程序滚动当成用户在挪
+  }
+  // 当场跟一次，下一帧再补一次。当场：观察器的回调在这一帧画出来之前跑，输入区上方的横条按高度一帧帧长出来时，
+  // 正文和它是同一帧一起让的；等下一帧再跟，正文会一路落后一帧（慢放看得出一顿一顿）。补一次：这一帧里晚到的排版。
+  function rebottomAfterResize() {
+    rebottomNow();
+    if (rebottomRaf) return;
+    rebottomRaf = requestAnimationFrame(() => { rebottomRaf = 0; rebottomNow(); });
+  }
+  // 正文自己长高（一轮结束后操作钮那一排出现、图片补量、晚到的渲染）而人在底部：同样要跟过去，
+  // 否则最后那一截（常常是星芒）落到输入卡后面。人刚在正文里点过 / 按过键的不跟——那是他自己展开了一块，
+  // 跟底会把他刚点的那一行顶走。
+  let lastThreadH = -1, threadActAt = 0;
+  $effect(() => {
+    const el = scrollEl, th = el?.querySelector('.thread');
+    if (!el || !th) return;
+    lastThreadH = -1;
+    const act = () => { threadActAt = performance.now(); };
+    el.addEventListener('pointerdown', act, true);
+    el.addEventListener('keydown', act, true);
+    const ro = new ResizeObserver(() => {
+      const h = th.offsetHeight, grew = lastThreadH >= 0 && h > lastThreadH;
+      lastThreadH = h;
+      if (grew && performance.now() - threadActAt > 700) followBottom();   // 人不在底部 / 手指按着时它自己不动
+    });
+    ro.observe(th);
+    return () => { ro.disconnect(); el.removeEventListener('pointerdown', act, true); el.removeEventListener('keydown', act, true); };
+  });
   $effect(() => {
     if (!composerWrapEl || !scrollEl) return;
     const measure = () => {
       const wrapH = composerWrapEl.offsetHeight;
+      const cw = scrollEl.clientWidth, ch = scrollEl.clientHeight;
+      const changed = lastWrapH >= 0 && (wrapH !== lastWrapH || cw !== lastClientW || ch !== lastClientH);
+      lastWrapH = wrapH; lastClientW = cw; lastClientH = ch;
       scrollEl?.style.setProperty('--composer-h', wrapH + 'px');
       scrollEl?.parentElement?.style.setProperty('--composer-h', wrapH + 'px');   // 会话信息面板（停靠形态）据此让出输入栏
       const cardTop = composerInnerEl ? wrapH - composerInnerEl.offsetTop : wrapH;
@@ -169,6 +211,7 @@
       // 滚动条那一列让出来：wrap 的遮罩（芯片上缘渐隐罩、卡片下方垫底色）若横跨整宽，
       // 滚到底时拇指下半截被盖住、只剩卡片旁边一截——看起来被渐变截成两半。
       composerWrapEl.style.setProperty('--sb-w', Math.max(0, scrollEl.offsetWidth - scrollEl.clientWidth) + 'px');
+      if (changed) rebottomAfterResize();   // 放在最后：底衬（--composer-h）先写上，滚动高度才是新的
     };
     // border-box：wrap 的底部 padding（安全区 --sab / 键盘）变了也要回调，默认 content-box 对 padding 变化无感
     const ro = new ResizeObserver(measure);
@@ -176,7 +219,7 @@
     if (composerInnerEl) ro.observe(composerInnerEl, { box: 'border-box' });
     ro.observe(scrollEl);   // 滚动条出现/消失会改 content-box 宽度 → 重量 --sb-w
     measure();
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); if (rebottomRaf) { cancelAnimationFrame(rebottomRaf); rebottomRaf = 0; } };
   });
 
   // —— 三档形态（断点单源见 lib/layout.svelte.js）——
@@ -211,18 +254,6 @@
     wrap?.addEventListener('transitionend', onEnd);
     const tm = setTimeout(done, 2000);
     return () => { clearTimeout(tm); wrap?.removeEventListener('transitionend', onEnd); };
-  });
-  // 常驻侧栏此刻的滚动条宽（列表溢出才有；触屏是覆盖式恒 0）：开关在缘内时要往里再让这么多
-  let sbEl = $state();
-  let sbGutter = $state(0);
-  $effect(() => {
-    const el = sbEl;
-    if (!el) return;
-    const read = () => { sbGutter = Math.max(0, el.offsetWidth - el.clientWidth - 1); };   // 1 = 右边框
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    read();
-    return () => ro.disconnect();
   });
   $effect(() => { if (layout.side) ui.drawerOpen = false; });
   // 工作台开合 → medium 档让位/还原（expanded 不受影响，见 makeSideYield 内的档位判断）。
@@ -386,21 +417,38 @@
     requestAnimationFrame(() => { toBottom(); requestAnimationFrame(toBottom); });
   });
 
-  // 汉堡 / 侧栏开关：compact 拉抽屉；expanded 切「收起侧栏」；medium 切「侧栏常驻」（工作台开着时
-  // 手动点＝我就要侧栏，让位记账作废、并把工作台收掉腾地方——一根侧列的档位里这是唯一讲得通的语义）。
-  function onMenuKey() {
-    if (layout.compact) { openDrawer(); return; }
+  // 侧栏开合的唯一入口（汉堡 / 侧栏开关 / 左缘把手都走它）：compact 是抽屉；expanded 切「收起侧栏」；
+  // medium 切「侧栏常驻」（工作台开着时要侧栏＝我就要侧栏，让位记账作废、并把工作台收掉腾地方——
+  // 一根侧列的档位里这是唯一讲得通的语义）。
+  function setSide(next) {
+    if (layout.compact) { if (next) openDrawer(); else closeDrawer(); return; }
     if (layout.expanded) {
-      setHidden(!sbHidden);
-      if (!sbHidden && !pc.sessions.length) pc.refreshSessions();
+      setHidden(!next);
+      if (next && !pc.sessions.length) pc.refreshSessions();
       return;
     }
-    const next = !sidePinned;
     setPinned(next);
     yielder.forget();
     if (next && dock.open) closeDock();
     if (next && !pc.sessions.length) pc.refreshSessions();
   }
+  const sideOpen = $derived(layout.compact ? ui.drawerOpen : pinned);
+  function onMenuKey() { setSide(layout.compact ? true : !pinned); }
+  // —— 左缘把手（触屏）：按住横向拖，侧栏跟手出来 / 回去（lib/claudePage/sidePull.svelte.js）——
+  // 拖着和松手后弹簧还在送的这段（pull.live），抽屉的位移 / 常驻列的宽度由 pull.x 逐帧给，原来的过渡先让开；
+  // 落定后交还给类名。抽屉宽度与 .drawer 的 CSS 同式（80vw，封顶 320）。
+  const drawerW = $derived(Math.min(layout.w * 0.8, 320));
+  const pull = createSidePull({
+    width: () => (layout.compact ? drawerW : sbW),
+    isOpen: () => sideOpen,
+    setOpen: setSide,
+    mode: () => (layout.compact ? 'drawer' : 'column'),
+    // 列表还空着就别等松手：边拉边出内容
+    onGrab: () => { if (!pc.sessions.length) pc.refreshSessions(); },
+  });
+  const pullDrawer = $derived(pull.live && layout.compact);   // 抽屉此刻由把手带着走
+  const pullColumn = $derived(pull.live && !layout.compact);  // 常驻列此刻由把手带着走
+  const showPull = $derived(!pointer.fine && !IS_CSNAP);
   function openDrawer() {
     ui.drawerOpen = true;
     // 列表已有内容时：网络刷新错峰到滑入动画（260ms）之后——数据返回替换列表 DOM
@@ -449,7 +497,10 @@
     axis: 'x', dir: 1, edge: 40, threshold: 0.32,
     // 宽屏（鼠标）不启用；侧栏常驻时左缘归侧栏所有（那儿是会话列表，再挂整页右滑会打架）；转场中不接；
     // 单页模式身后没有主页可露。
-    guard: () => !(single || wide || pinned || ui.drawerOpen || ui.routinesOpen || pc.sideApp || ui.morphing),
+    // 按在侧栏把手上的手指只归把手：把手的 pointerdown 是 Svelte 委托到根节点才执行的，它里面的 stopPropagation
+    // 拦不住这里的原生监听（这里先跑），必须在这儿认出来让开，否则同一根手指既拉侧栏又缩页面。
+    guard: (e) => !(e?.target?.closest?.('[data-side-pull]') || pull.live
+      || single || wide || pinned || ui.drawerOpen || ui.routinesOpen || pc.sideApp || ui.morphing),
     base: () => dragX, cur: () => dragX,
     onStart: () => { sliding = true; ui.claudeSliding = true; },
     onMove: (x) => { dragX = x; },
@@ -612,13 +663,13 @@
      逐帧重排。收起时本体多留一个动画时长（sbLive）才卸载。开关按钮（SidebarToggle）挂在 .panes 里，
      .panes 的左缘就是这里的右缘，跟着走。 -->
 {#if sideMode}
-  <div class="sb-wrap" class:open={pinned} class:drag={sbDrag} style:width={(pinned ? sbW : 0) + 'px'} inert={!pinned} bind:this={sbWrapEl}>
-    {#if pinned || sbLive}
-      <aside class="drawer pinned" style:width={sbW + 'px'} bind:this={sbEl} use:dragScrollGuard><ClaudeSidebar /></aside>
+  <div class="sb-wrap" class:open={pinned} class:drag={sbDrag || pullColumn} style:width={(pullColumn ? pull.x : pinned ? sbW : 0) + 'px'} inert={!pinned && !pullColumn} bind:this={sbWrapEl}>
+    {#if pinned || sbLive || pullColumn}
+      <aside class="drawer pinned" style:width={sbW + 'px'} use:dragScrollGuard><ClaudeSidebar /></aside>
     {/if}
   </div>
 {/if}
-{#if pinned}
+{#if pinned && !pullColumn}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
   <div class="sb-handle" class:drag={sbDrag} style:left={(sbW - 6) + 'px'} role="separator"
     aria-orientation="vertical" aria-label={t('调整侧栏宽度')} aria-valuenow={sbW} aria-valuemin={SB_MIN} aria-valuemax={SB_MAX}
@@ -637,7 +688,14 @@
 <!-- 侧列两档的侧栏开关：挂在 .panes 上而不是某一格里——.panes 左缘恒等于侧栏右缘（分屏时左边那格可能是
      iframe），开关贴着这条缘在「侧栏标题行右端」与「正文左上角」之间滑。手机档仍是 TopBar 里的汉堡。 -->
 {#if sideMode}
-  <SidebarToggle open={pinned} gutter={sbGutter} onToggle={onMenuKey} onNew={IS_CSNAP ? null : newChat} />
+  <!-- 把手按着时开关的形态跟着拉过半没有走，松手前就看得出这一下会落在哪边 -->
+  <SidebarToggle open={pull.held && pullColumn ? pull.x > sbW / 2 : pinned} onToggle={onMenuKey} onNew={IS_CSNAP ? null : newChat} />
+{/if}
+<!-- 左缘把手（触屏）：同样挂在 .panes 上，侧列档里天然骑在侧栏右缘；手机档 .panes 不动，用 shift 带到抽屉右缘 -->
+{#if showPull}
+  <SidePull {pull} open={sideOpen} column={!layout.compact} onToggle={setSide}
+    shift={layout.compact ? (pullDrawer ? pull.x : ui.drawerOpen ? drawerW : 0) : 0}
+    front={layout.compact && (ui.drawerOpen || (pullDrawer && pull.x > 0))} />
 {/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="pane main" class:focused={pc.splitOn && !pc.paneFocus} style={pc.splitOn ? pc.paneStyle(pc.mainSide) + (pc.mainSide === 'left' ? '--pane-wco-r:0px;' : '') : ''}
@@ -698,8 +756,12 @@
 
 <!-- 窄屏：侧拉抽屉 + scrim（宽屏时常驻列已渲染在上方，这里不再出现） -->
 {#if !wide}
-  <button class="scrim {ui.drawerOpen ? 'open' : ''}" aria-label={t('关闭侧栏')} onclick={closeDrawer}></button>
-  <aside class="drawer {ui.drawerOpen ? 'open' : ''}" bind:this={pc.drawerEl} use:dragScrollGuard><ClaudeSidebar /></aside>
+  <!-- 把手带着走的时候（pullDrawer）：位移 / 遮罩浓度逐帧跟 pull.x，过渡先关掉 -->
+  <button class="scrim {ui.drawerOpen ? 'open' : ''}" class:pulling={pullDrawer} class:leaving={pullDrawer && pull.closing} aria-label={t('关闭侧栏')} onclick={closeDrawer}
+    style:opacity={pullDrawer ? pull.x / drawerW : null} style:visibility={pullDrawer ? (pull.x > 0 ? 'visible' : 'hidden') : null}></button>
+  <aside class="drawer {ui.drawerOpen ? 'open' : ''}" class:pulling={pullDrawer} bind:this={pc.drawerEl} use:dragScrollGuard
+    style:transform={pullDrawer ? `translateX(${pull.x - drawerW}px)` : null}
+    style:visibility={pullDrawer ? (pull.x > 0 ? 'visible' : 'hidden') : null}><ClaudeSidebar /></aside>
 {/if}
 
 <!-- 账户卡菜单：页面级只挂一份（见 toggleUserMenu 注释） -->
@@ -752,6 +814,9 @@
     background: var(--coral); pointer-events: none; }
   .split-grip { order: 1; flex: none; width: 6px; position: relative; cursor: col-resize; touch-action: none; z-index: 34;
     background: var(--divider); -webkit-app-region: no-drag; }
+  /* 输入栏里的弹层（权限/对话信息、+ 菜单、模型、设备……）困在 .composer-wrap（z-index 5）这个层叠上下文里，
+     压不过分隔条（34）：弹层宽过左格时会被分隔条割出一道竖线。开着弹层时把这一格整体抬到分隔条之上。 */
+  .panes.split .pane.main:has(:global(.composer-wrap :is(.backdrop, .am-backdrop, .mp-backdrop, .pm-bd, .cf-wrap)), :global(.stage > .cm-bd)) { z-index: 35; }   /* .cm-bd：桌宠的节目单，同理 */
   .split-grip span { position: absolute; left: 50%; top: 50%; width: 3px; height: 44px; transform: translate(-50%, -50%);
     border-radius: 999px; background: var(--muted); opacity: 0; transition: opacity .18s ease .12s; }
   .split-grip:hover span, .panes.resizing .split-grip span { opacity: .9; }
@@ -779,8 +844,10 @@
   .main-col.dnd-on::after { content: ''; position: absolute; inset: 6px; border-radius: 16px; pointer-events: none;
     box-shadow: inset 0 0 0 2px var(--coral); background: color-mix(in srgb, var(--coral) 7%, transparent); z-index: 3; }
   .drawer.pinned {
-    position: static; transform: none; visibility: visible; transition: none;
+    /* relative：入口图标收进标题行的那一层（claude/SideDock）以它为定位框；不带 z-index，不自成层叠上下文 */
+    position: relative; transform: none; visibility: visible; transition: none;
     max-width: none; flex: none; height: auto; box-shadow: none;   /* 宽度由 style:width（拉动持久值）下发 */
+    --dock-reserve: 40px;   /* 标题行右端坐着侧栏开关（32 + 离缘 9，扣掉 1px 边框）：入口图标的座位排到它左边 */
     /* 抽屉那份 z-index:50 不能带过来：它是弹性子项，带着 z-index 就自成层叠上下文、整块盖过 .panes 里
        z 30 的侧栏开关（开关展开时正叠在本栏标题行上）。常驻列本来就各占一列，不需要抬层。 */
     z-index: auto;
@@ -811,10 +878,19 @@
   .scrim.open { opacity: 1; visibility: visible; }
   /* 侧栏比正文区高一档（官方 fizzy-lake）：栏内凡是垫 --bg 的（字标行、账户卡、渐隐）一起换成侧栏色 */
   .drawer { --bg: var(--side-bg); }
-  .drawer { position: fixed; top: 0; left: 0; bottom: 0; width: 80vw; max-width: 320px; background: var(--bg); border-right: 1px solid var(--divider); transform: translateX(-100%); visibility: hidden; transition: transform .26s cubic-bezier(.22,1,.36,1), background-color .25s ease, visibility 0s linear .26s; z-index: 50; display: flex; flex-direction: column; padding: 10px 8px; padding-top: max(10px, var(--sat)); overflow-y: auto; }
+  /* 侧栏自己不滚：里面分标题行 / 列表 / 账户卡三段，只有列表那一段滚（claude/page/ClaudeSidebar）。
+     --dock-reserve：标题行右端留给别人的宽度（抽屉里没有开关，只留边距），入口图标的座位从这里往左排。 */
+  .drawer { position: fixed; top: 0; left: 0; bottom: 0; width: 80vw; max-width: 320px; background: var(--bg); border-right: 1px solid var(--divider); transform: translateX(-100%); visibility: hidden; transition: transform .26s cubic-bezier(.22,1,.36,1), background-color .25s ease, visibility 0s linear .26s; z-index: 50; display: flex; flex-direction: column;
+    --dock-reserve: 13px; }
+  @media (pointer: coarse) { .drawer { --dock-reserve: 9px; } .drawer.pinned { --dock-reserve: 51px; } }   /* 触屏：图标钮 36、侧栏开关 40。写在 .drawer 之后才压得过它 */
   /* 关闭态 visibility:hidden —— 侧滑返回时 .claude-slide 的 transform 会把屏外的 drawer 推进屏内，
      隐藏掉就不会"先展开侧边栏"；visibility 用 .26s 延迟，保证关闭滑出动画本身可见、滑完才隐藏。 */
   .drawer.open { transform: none; visibility: visible; transition: transform .26s cubic-bezier(.22,1,.36,1), background-color .25s ease, visibility 0s linear 0s; box-shadow: 0 0 40px rgba(0,0,0,.3); }
+  /* 把手带着走：位移由内联样式逐帧给，过渡让开（两套插值并存会一顿一顿的）；露出来就带上投影 */
+  .drawer.pulling, .drawer.open.pulling { transition: none; box-shadow: 0 0 40px rgba(0,0,0,.3); }
+  .scrim.pulling, .scrim.open.pulling { transition: none; }
+  /* 退场中的遮罩不拦底下的正文：松手往回收的那一小段，以及关上后它自己淡出的那 .25s */
+  .scrim.leaving, .scrim:not(.open):not(.pulling) { pointer-events: none; }
 
 
 </style>

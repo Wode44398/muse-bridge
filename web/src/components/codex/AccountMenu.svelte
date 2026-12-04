@@ -9,6 +9,7 @@
   import { cxPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { haptic } from '../../lib/codex/feedback.js';
   import { accLabel, planLabel } from '../../lib/codex/settings-logic.js';
+  import { isFrozenNow } from '../../lib/poolFreeze.svelte.js';
   import { fiveHourLeft } from '../../lib/codex/picker/format.js';
   import { openSettingsFromChat, canOpenSettingsFromChat } from '../../lib/settingsNav.svelte.js';
   import { closePage } from '../../lib/pageMorph.js';
@@ -33,7 +34,8 @@
 
   $effect(() => { if (open) { err = ''; } });
 
-  const usable = (a) => !a.disabled && !a.pending && a.loggedIn !== false;
+  // 冻结的号照列（管理员看得到它歇着），只是切不过去
+  const usable = (a) => !a.disabled && !a.pending && a.loggedIn !== false && !isFrozenNow(a);
   const leftOf = (a) => {
     if (a.id === codex.usageAccount && codex.usage?.available) return fiveHourLeft(codex.usage);
     return a.limits ? fiveHourLeft(a.limits) : null;
@@ -106,7 +108,7 @@
               {#if busy === a.id}
                 <svg class="spin" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.2" /></svg>
               {:else if !usable(a)}
-                <span class="sub">{a.pending ? t('登录中') : a.disabled ? t('已停用') : t('未登录')}</span>
+                <span class="sub">{a.pending ? t('登录中') : a.disabled ? t('已停用') : isFrozenNow(a) ? t('已冻结') : t('未登录')}</span>
               {:else if left != null}
                 <span class="sub">{t('5 小时剩 {n}%', { n: left })}</span>
               {/if}

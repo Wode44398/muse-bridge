@@ -32,6 +32,16 @@ function codexHub() {
   try { return codexHubProbe ? codexHubProbe() === true : false; } catch (e) { console.error('[model-hub] codex 去向读不出来：', e?.message || e); return false; }
 }
 
+let agyHubProbe = null;
+/**
+ * agy 扩展启动时注入：() => boolean——它这一侧能接模型中心的模型（装了 agy、agent 开着，会读 modelServices('agy')）。
+ * 没注入 = false：前端不给「Antigravity」这个去向。
+ */
+export function setAgyHubProbe(fn) { agyHubProbe = typeof fn === 'function' ? fn : null; }
+function agyHub() {
+  try { return agyHubProbe ? agyHubProbe() === true : false; } catch (e) { console.error('[model-hub] agy 去向读不出来：', e?.message || e); return false; }
+}
+
 const host = (u) => { try { return new URL(u).host; } catch { return ''; } };
 const count = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 
@@ -92,6 +102,8 @@ export function hubOverview() {
     prefs: hubPrefs(),
     // codex 这一侧接得上模型中心：前端据此给文本模型多一个「Codex」去向
     codexHub: codexHub(),
+    // agy 这一侧接得上模型中心：文本模型多一个「Antigravity」去向
+    agyHub: agyHub(),
     vertex: vertexView(),
     services: listHubServices(),
     // 已经并进模型中心的 Claude 服务不再单列（原服务藏在菜单外、老会话照常能跑）
@@ -107,7 +119,10 @@ export function hubOverview() {
     builtins: readBuiltins(),   // Studio 的内置媒体服务（Vertex / 本机）明细：模型中心的 Vertex 卡、本机卡直接改它们；null = 没开 Studio
     ...(studioErr ? { studioErr } : {}),
     plugins: modelServices().filter((s) => s.plugin !== HUB_PLUGIN).map((s) => ({
-      id: s.key, name: s.name, plugin: s.pluginName, protocol: s.protocol, agents: s.agents, models: s.models.length,
+      // pluginId（12-04）：前端据此打开提供它的插件的面板（插件有面板时整行可点）
+      id: s.key, name: s.name, plugin: s.pluginName, pluginId: s.plugin, protocol: s.protocol, agents: s.agents, models: s.models.length,
+      // 接管 Media Studio 本机图像模型的服务（takeover.studio，第二轮）：agents 是 []，去向显示成 Media Studio、数的是图像模型
+      ...(s.takeover?.studio ? { agents: ['studio'], kinds: { image: s.models.length } } : {}),
     })),
   };
 }

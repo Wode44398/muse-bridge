@@ -1,6 +1,6 @@
 <script>
   // 手机 / 网页设置（iOS 外壳）› Antigravity 的配置选择与编辑子页：
-  // 默认模型（按系列分组）、默认思考档位、默认运行模式、默认项目、界面主题、附加目录与系统提示追加。
+  // 默认运行模式、默认项目、界面主题、附加目录与系统提示追加。
   import Sym from '../../../ios27/Sym.svelte';
   import ProjectPicker from '../../../ProjectPicker.svelte';
   import { hasNativePickDirectory, nativePickDirectory } from '../../../../lib/nativeDesktop.js';
@@ -11,8 +11,6 @@
     addAgyExtraDir,
     removeAgyExtraDir,
     resetAgySystemPrompt,
-    settingsModelCatalog,
-    settingsThoughtCatalog,
     settingsModeCatalog,
     agyThemeOptions,
   } from '../../../../lib/agy/settings.svelte.js';
@@ -29,8 +27,6 @@
   });
 
   const cfg = $derived(agyPrefs.settings);
-  const modelCat = $derived(settingsModelCatalog());
-  const thoughtCat = $derived(settingsThoughtCatalog(cfg.defaultModel));
   const modeCat = $derived(settingsModeCatalog());
   const themeOpts = $derived(agyThemeOptions());
 
@@ -47,16 +43,6 @@
       }
     }
   });
-
-  async function pickModel(id) {
-    if (id === cfg.defaultModel) return;
-    const nextThoughts = settingsThoughtCatalog(id);
-    const patch = { defaultModel: id };
-    if (nextThoughts.options.length > 0 && !nextThoughts.options.some((o) => o.id === cfg.defaultThoughtLevel)) {
-      patch.defaultThoughtLevel = nextThoughts.options.find((o) => o.id === 'medium')?.id || nextThoughts.options[0].id;
-    }
-    await patchAgySettings(patch, 'defaults');
-  }
 
   async function pickExtraFolder() {
     if (hasNativePickDirectory()) {
@@ -84,60 +70,17 @@
 
 {#snippet check()}<Sym name="checkmark" weight={600} size={15} class="ck" />{/snippet}
 
-{#if pid === 'agy:model'}
-  {#each modelCat.groups as grp (grp.series)}
-    <h2 class="ghead">{grp.series}</h2>
-    <div class="ig">
-      {#each grp.models as m (m.id)}
-        <button class="r" type="button" onclick={() => pickModel(m.id)}>
-          <span class="r-main">
-            <span class="r-tx">
-              <span>{m.name}</span>
-              {#if m.description}<span class="r-sub">{m.description}</span>{/if}
-            </span>
-            {#if cfg.defaultModel === m.id}{@render check()}{/if}
-          </span>
-        </button>
-      {/each}
-    </div>
-  {/each}
-  <p class="gfoot">{t('仅对新建对话生效；已有对话可在底部模型胶囊里单独切换。')}</p>
-
-{:else if pid === 'agy:effort'}
-  {#if thoughtCat.options.length === 0}
-    <p class="gfoot">{t('当前所选模型使用固定思考策略。')}</p>
-  {:else}
-    <div class="ig">
-      {#each thoughtCat.options as o (o.id)}
-        <button class="r" type="button" onclick={() => patchAgySettings({ defaultThoughtLevel: o.id }, 'defaults')}>
-          <span class="r-main">
-            <span class="r-tx">
-              <span>{o.name}</span>
-              {#if o.description}<span class="r-sub">{o.description}</span>{/if}
-            </span>
-            {#if cfg.defaultThoughtLevel === o.id}{@render check()}{/if}
-          </span>
-        </button>
-      {/each}
-    </div>
-    <p class="gfoot">{t('随所选默认模型动态调整可用思考深度。')}</p>
-  {/if}
-
-{:else if pid === 'agy:mode'}
+{#if pid === 'agy:mode'}
   <div class="ig">
     {#each modeCat.options as m (m.id)}
       <button class="r" type="button" onclick={() => patchAgySettings({ defaultMode: m.id }, 'defaults')}>
         <span class="r-main">
-          <span class="r-tx">
-            <span>{m.name}</span>
-            {#if m.description}<span class="r-sub">{m.description}</span>{/if}
-          </span>
+          <span class="r-tx">{m.name}</span>
           {#if cfg.defaultMode === m.id}{@render check()}{/if}
         </span>
       </button>
     {/each}
   </div>
-  <p class="gfoot">{t('Antigravity 单次权限审批仅提供「允许 / 拒绝」两项；需要自动放行文件编辑或常规工具时，可设为「接受编辑」或「自动」。')}</p>
 
 {:else if pid === 'agy:project'}
   <div class="ig">
@@ -174,7 +117,6 @@
       </button>
     {/each}
   </div>
-  <p class="gfoot">{t('切换后立即作用于 Antigravity 分页与侧边工作区。')}</p>
 
 {:else if pid === 'agy:dirs'}
   {#if (cfg.additionalDirectories || []).length > 0}
@@ -202,7 +144,6 @@
     </button>
   </div>
   {#if agyPrefs.errors.dirs}<p class="gfoot err">{agyPrefs.errors.dirs}</p>{/if}
-  <p class="gfoot">{t('允许模型在主项目之外额外读取与交付文件的受控文件夹，经服务端路径校验后随新会话一并挂载。')}</p>
 
 {:else if pid === 'agy:prompt'}
   <div class="ig prompt-card">
@@ -231,7 +172,6 @@
     {/if}
   </div>
   {#if agyPrefs.errors.prompt}<p class="gfoot err">{agyPrefs.errors.prompt}</p>{/if}
-  <p class="gfoot">{t('通过 _meta.antigravity.systemPrompt.append 注入，对新发起的对话生效。')}</p>
 {/if}
 
 {#if pickingExtraDir}

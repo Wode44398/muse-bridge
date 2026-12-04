@@ -46,6 +46,15 @@ export class ResponsesBuilder {
     this.started = true;
     this.#send({ type: 'response.created', response: this.#shell('in_progress') });
   }
+  /**
+   * 保活（12-04）：上游还在准备（本机模型加载 / 排队，只发 SSE 注释行）时调。发一条 response.in_progress，
+   * Codex 收到任何一条事件都会重置它的流空闲计时；已经收尾的不再发。
+   */
+  keepalive() {
+    if (this.finished) return;
+    this.start();
+    this.#send({ type: 'response.in_progress', response: this.#shell('in_progress') });
+  }
   #index() { return this.output.length; }
   #close() {
     const c = this.cur;

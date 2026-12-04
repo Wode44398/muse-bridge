@@ -59,7 +59,7 @@ export function captureHeroTransition(dir, layer) {
       // 连流光环的转角与饱和度一起记下，新输入框接着转（不从 0° 重起、不一帧换色）
       let spinTime = null, ringA = null;
       try {
-        const a = cbox.getAnimations?.().find((x) => /agy-conic-spin$/.test(x.animationName));
+        const a = cbox.getAnimations?.({ subtree: true }).find((x) => /agy-conic-spin$/.test(x.animationName));   // 转角动画挂在环里的 .agy-cone 上
         if (a && a.currentTime != null) spinTime = a.currentTime;
         const v = parseFloat(getComputedStyle(cbox).getPropertyValue('--agy-ring-a'));
         if (Number.isFinite(v) && cbox.classList.contains('glow')) ringA = v;

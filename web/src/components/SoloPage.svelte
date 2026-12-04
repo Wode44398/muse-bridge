@@ -332,8 +332,9 @@
   .chips-slot.foot { opacity: 1; transform: translateY(0); pointer-events: auto; }
   .chips-slot::before { content: ''; position: absolute; left: -8px; right: -8px; top: -26px; bottom: -4px;
     background: linear-gradient(to bottom, transparent 0, var(--bg) 26px); pointer-events: none; z-index: -1; }
-  .band-slot { position: relative; max-width: 760px; margin: 0 auto; pointer-events: auto; background: var(--bg); border-radius: 10px; }
+  /* 同 ClaudeStage：横条根自带的进出场过渡连同 6px 下外边距一起长缩，flow-root 把外边距收进不透明的槽里 */
+  .band-slot { position: relative; display: flow-root; max-width: 760px; margin: 0 auto; pointer-events: auto; background: var(--bg); border-radius: 10px; }
+  .band-slot > :global(*) { margin-bottom: 6px; }
   .band-slot:not(:has(:global(*))) { display: none; }
-  .chips-slot + .band-slot { margin-top: 6px; }
   .mid { flex: 1; display: grid; place-items: center; padding: 24px; color: var(--muted); font-size: 14px; }
 </style>

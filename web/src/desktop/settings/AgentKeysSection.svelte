@@ -77,7 +77,7 @@
   </DRow>
 </DGroup>
 
-<DGroup label={t('生成密钥')} foot={t('给每个 agent 单独一把，名字写清是谁在用，方便以后吊销。')}>
+<DGroup label={t('生成密钥')}>
   <DRow title={t('名字')} highlight={fl('ak-new')}>
     {#snippet trailing()}
       <span class="ak-inline">
@@ -92,7 +92,7 @@
   {#if !agentKeys.loaded}
     <DRow title={t('正在读取…')} />
   {:else if !agentKeys.keys.length}
-    <DRow title={t('还没有密钥')} sub={t('生成一把，交给要接入的 agent')} />
+    <DRow title={t('还没有密钥')} />
   {:else}
     {#each agentKeys.keys as k (k.id)}
       <DRow title={k.label || k.id} sub={keyMeta(k)} highlight={fl('ak-list')}>

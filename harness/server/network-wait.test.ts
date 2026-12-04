@@ -12,7 +12,7 @@ import path from "node:path";
 import test, { after, beforeEach } from "node:test";
 import { AgentState } from "./agent/state.ts";
 import { RETRY_ATTEMPTS, runAgent } from "./agent/loop.ts";
-import { isConnectFailure, setLocalModelProbe } from "./agent/netwait.ts";
+import { isConnectFailure } from "./agent/netwait.ts";
 import type { AgentEvent, StreamEvent } from "./agent/events.ts";
 import type { ProviderAdapter, ProviderId } from "./providers/types.ts";
 import { Sandbox } from "./sandbox.ts";
@@ -33,11 +33,12 @@ const caps = { contextWindow: 100_000, maxOutputTokens: 1000, thinking: false, i
 const refused = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:7897"), { code: "ECONNREFUSED" }) });
 
 // script(n)：第 n 次调用（从 0 起）该怎么表现
-function adapterOf(id: ProviderId, script: (n: number) => "refuse" | "503" | "cut" | "ok"): ProviderAdapter & { calls: number } {
+// local = 本机模型插件的型号（规格带 local，registry.ts 填进 capabilities.local）
+function adapterOf(id: ProviderId, script: (n: number) => "refuse" | "503" | "cut" | "ok", { local = false } = {}): ProviderAdapter & { calls: number } {
   const a = {
     id,
     model: "fake",
-    capabilities: caps,
+    capabilities: local ? { ...caps, local: true } : caps,
     calls: 0,
     async *stream(): AsyncIterable<StreamEvent> {
       const how = script(a.calls++);
@@ -113,23 +114,42 @@ test("流到一半断（已经有字节）仍按次数重试，不进入无限�
   assert.equal(adapter.calls, RETRY_ATTEMPTS);
 });
 
-test("本机模型没启动：立刻明说，不干等", async () => {
-  setLocalModelProbe(async () => "off");
-  const adapter = adapterOf("local", () => "refuse");
-  const end = lastOf(await run(adapter));
+test("本机模型路由连不上（插件没开）：立刻明说，不进 30 分钟的断网等待", async () => {
+  const t0 = Date.now();
+  const adapter = adapterOf("custom-0000beef", () => "refuse", { local: true });
+  const events = await run(adapter);
+  const end = lastOf(events);
   assert.equal(end?.e, "error");
-  assert.match(end.e === "error" ? end.message : "", /本机模型没有启动/);
-  assert.equal(adapter.calls, 1);
+  assert.match(end.e === "error" ? end.message : "", /本机模型路由连不上：插件可能没开/);
+  assert.equal(adapter.calls, 1, "连不上只试一次");
+  assert.ok(!events.some((e) => e.e === "context" && e.waiting), "不进任何等待");
+  assert.ok(Date.now() - t0 < 5000);
 });
 
-test("本机模型加载中（503 / 端口还没绑上）：等它就绪，不算失败", async () => {
-  setLocalModelProbe(async () => "starting");
-  const adapter = adapterOf("local", (n) => (n < 3 ? "refuse" : n < 6 ? "503" : "ok"));
+test("本机模型加载中（路由回 503）：等它就绪，不算失败", async () => {
+  const adapter = adapterOf("custom-0000beef", (n) => (n < 3 ? "503" : "ok"), { local: true });
   const events = await run(adapter);
   const end = lastOf(events);
   assert.equal(end?.e, "done", JSON.stringify(end));
-  assert.equal(adapter.calls, 7);
+  assert.equal(adapter.calls, 4);
   assert.ok(events.some((e) => e.e === "context" && e.waiting === "local_model"));
+});
+
+test("本机模型 503 等到 180 秒上限：如实说还没加载好", async () => {
+  process.env.DIMENSIO_LOCAL_LOAD_WAIT_MS = "200";
+  const adapter = adapterOf("custom-0000beef", () => "503", { local: true });
+  const end = lastOf(await run(adapter));
+  assert.equal(end?.e, "error");
+  assert.match(end.e === "error" ? end.message : "", /本机模型 \d+ 秒还没加载好/);
+});
+
+test("不是本机型号的 127.0.0.1 服务连不上：照旧按断网等", async () => {
+  process.env.DIMENSIO_NET_WAIT_MS = "300";
+  const adapter = adapterOf("custom-0000beef", () => "refuse");
+  const end = lastOf(await run(adapter));
+  assert.equal(end?.e, "error");
+  assert.match(end.e === "error" ? end.message : "", /网络 \d+ 分钟未恢复/);
+  assert.ok(adapter.calls > 1);
 });
 
 test("连接失败的判别：只认 fetch 本身被拒的系统错误码", () => {

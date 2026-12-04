@@ -8,8 +8,9 @@ import { extOf, kindOf as fkKind } from '../../../lib/fileKinds.js';
 import { GRID_THUMB_EXT, buildSequence, fmtDur, rectOf } from '../../../lib/fileGrid.js';
 import { askRename } from '../../../lib/renamePrompt.js';
 import { hasLocalThumb, localFileUrl, localReadText, localThumbUrl } from '../../../lib/localfs.js';
+import { resolve as iconType } from '../../../lib/fileIcons.js';
 import { baseKey, fmtSize, kindOf } from '../../../lib/files/common.js';
-import { fmtTime } from './panelLook.js';
+import { dirIcon, fileIcon, fmtTime } from './panelLook.js';
 
 export function createPanelView(P) {
   // —— 预览 ——
@@ -17,11 +18,11 @@ export function createPanelView(P) {
   // mt=mtime：让查看器衍生图 URL 与列表图标完全一致（命中浏览器缓存秒出 blur 底）+ 文件替换后自动 bust。
   // 原生位置（含这台电脑）不带 ws：带了 cloudFileUrl 就当成服务器上的路径去 /api/file 取了
   const srcItem = (it, kind) => ({ origin: P.isLocal ? 'local' : 'cloud', rel: P.itemRel(it), name: it.name, kind, mt: it.mtime, ws: P.desktopNative ? '' : P.cloudRoot, nativeLocation: P.desktopNative ? P.desktopLocationId : '' });
-  // 格子 / 行缩略图元素（data-rel）：一次扫一遍建表，画廊几百项也只读一次布局
+  // 行 / 格里缩略图的那个框（data-orig：图长在图标自己的「片」里）：一次扫一遍建表，画廊几百项也只读一次布局
   function cellEls() {
     const m = new Map();
-    for (const el of P.scroller?.querySelectorAll('[data-rel]') || []) {
-      const r = el.dataset.rel;
+    for (const el of P.scroller?.querySelectorAll('[data-orig]') || []) {
+      const r = el.dataset.orig;
       if (!m.has(r)) m.set(r, []);
       m.get(r).push(el);
     }
@@ -126,7 +127,7 @@ export function createPanelView(P) {
   });
   async function revealAfterClose(r) {
     await tick();
-    const el = cellEls().get(r)?.at(-1);   // 「最近」在前、正文在后：回到正文那一格
+    const el = P.elOf(r) || cellEls().get(r)?.at(-1);   // 「最近」在前、正文在后：回到正文那一格
     if (!el || !P.scroller) return;
     const box = el.getBoundingClientRect(), sr = P.scroller.getBoundingClientRect(), cs = getComputedStyle(P.scroller);
     const top = sr.top + (parseFloat(cs.paddingTop) || 0), bottom = sr.bottom - (parseFloat(cs.paddingBottom) || 0);
@@ -154,9 +155,11 @@ export function createPanelView(P) {
   // 正方的整页预览，那种仍该按缩略图铺满。
   const iconThumb = (it) => !!it.nativeThumb && it.nativeThumbW > 0
     && it.nativeThumbW === it.nativeThumbH && it.nativeThumbW <= 48;
-  const thumbSrc = (it) => (it.nativeThumb || (P.isLocal
-    ? (canLocalThumb ? localThumbUrl(P.rel(it.name)) : localFileUrl(P.rel(it.name)))
-    : cloudFileUrl(P.itemRel(it), { thumb: true, mt: it.mtime, ws: P.desktopNative ? '' : P.cloudRoot, nativeLocation: P.desktopNative ? P.desktopLocationId : '' })));
+  // rel / large / pg 可以由调用方给：页栈里「下面那一页」也挂着，它的路径、视图、元数据不是栈顶那一页的
+  // （P.path / P.viewMode / P.meta 说的都是栈顶）——不给就按栈顶算。
+  const thumbSrc = (it, rel = P.itemRel(it)) => (it.nativeThumb || (P.isLocal
+    ? (canLocalThumb ? localThumbUrl(rel) : localFileUrl(rel))
+    : cloudFileUrl(rel, { thumb: true, mt: it.mtime, ws: P.desktopNative ? '' : P.cloudRoot, nativeLocation: P.desktopNative ? P.desktopLocationId : '' })));
   const thumbOk = (e) => e.currentTarget.classList.add('ok');
   // 失败：云端先按 mediaFallbackUrl 做一次 LAN→隧道自愈重试（媒体 <img> 没有 fetch 那套
   // noteNetFail 自愈，见 server.js）；仍失败/本地失败 → 保持透明，底下类型图标继续兜底。
@@ -177,19 +180,40 @@ export function createPanelView(P) {
   // 图片 / 视频：缩略图没到时只铺底色（不先闪一下类型图标）；其余先摆线稿图标，封面 / 首页到了再盖上
   const isMedia = (it) => { const k = fkKind(it.name); return k === 'image' || k === 'video'; };
   // 大图标两列，一格在手机上 170 多 px、三倍屏要五百多像素：走 640 的 grid 档；图标视图三列用列表同一张 320
-  const cellSrc = (it) => it.nativeThumb || (P.isLocal ? thumbSrc(it)
-    : cloudFileUrl(P.itemRel(it), { thumb: P.viewMode !== 'large', grid: P.viewMode === 'large', mt: it.mtime, ws: P.desktopNative ? '' : P.cloudRoot, nativeLocation: P.desktopNative ? P.desktopLocationId : '' }));
+  const cellSrc = (it, rel = P.itemRel(it), large = P.viewMode === 'large') => it.nativeThumb || (P.isLocal ? thumbSrc(it, rel)
+    : cloudFileUrl(rel, { thumb: !large, grid: large, mt: it.mtime, ws: P.desktopNative ? '' : P.cloudRoot, nativeLocation: P.desktopNative ? P.desktopLocationId : '' }));
   function cellErr(e) {
     const img = e.currentTarget, before = img.src;
     thumbErr(e);
     if (img.src !== before) return;    // 换了条线路重试
     img.parentElement?.classList.add('bad');
   }
+  // 桌面壳里系统给的类型图标只留给「每个都不一样、认的就是那枚图标」的：程序、快捷方式、安装包；其余类型用这一套自己的图标
+  const SYS_ICON = new Set(['exe', 'link', 'app']);
+  /** 这一项的缩略图怎么摆：null＝只有类型图标；{ src, cls }——cls：'' 长在「片」里（图片 / 视频）| 'doc' 竖幅（文稿首页、音频封面）| 'sys' 系统图标 */
+  function thumbOf(it, grid = false, o = {}) {
+    if (it.isDir) return null;
+    if (it.nativeThumb) {
+      if (iconThumb(it)) return SYS_ICON.has(iconType(it.name).id) ? { src: it.nativeThumb, cls: 'sys' } : null;
+      return { src: it.nativeThumb, cls: isMedia(it) ? '' : 'doc' };
+    }
+    if (thumbable(it)) return { src: grid ? cellSrc(it, o.rel, o.large) : thumbSrc(it, o.rel), cls: '' };
+    if (grid && cellThumbable(it)) return { src: cellSrc(it, o.rel, o.large), cls: 'doc' };
+    return null;
+  }
+  const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  /** 这一项在 size 像素下的整段图标标记（手里那一叠、浮层里用：图多半已经在缓存里，直接显出来不过渡） */
+  function iconHtml(it, size, pg = P.top) {
+    if (it.isDir) return dirIcon(it, size, pg?.meta?.[it.name]);
+    const svg = fileIcon(it.name, { size }), th = thumbOf(it, false);
+    if (!th) return svg;
+    return `<span class="wsthb ${th.cls}" style="--s:${size}px">${svg}<img class="ok now${th.cls === 'sys' ? ' sys' : ''}" alt="" draggable="false" src="${escAttr(th.src)}"></span>`;
+  }
   // 副行：文件夹＝项目数；大图标＝日期 · 大小；图标＝按修改日期排序时给日期，否则给大小
-  const cellSub = (f) => f.isDir ? (P.meta[f.name]?.n != null ? t('{n} 项', { n: P.meta[f.name].n }) : '')
-    : P.viewMode === 'large' ? [fmtTime(f.mtime), fmtSize(f.size)].filter(Boolean).join(' · ')
+  const cellSub = (f, pg = P.top) => f.isDir ? (pg?.meta?.[f.name]?.n != null ? t('{n} 项', { n: pg.meta[f.name].n }) : '')
+    : pg?.viewMode === 'large' ? [fmtTime(f.mtime), fmtSize(f.size)].filter(Boolean).join(' · ')
     : P.sortPref.key === 'mtime' ? fmtTime(f.mtime) : fmtSize(f.size);
-  const durOf = (f) => (kindOf(f.name) === 'mov' && P.meta[f.name]?.dur > 0 ? fmtDur(P.meta[f.name].dur) : '');
+  const durOf = (f, pg = P.top) => (kindOf(f.name) === 'mov' && pg?.meta?.[f.name]?.dur > 0 ? fmtDur(pg.meta[f.name].dur) : '');
 
 
   return {
@@ -198,6 +222,8 @@ export function createPanelView(P) {
     get cellSub() { return cellSub; },
     get cellThumbable() { return cellThumbable; },
     get durOf() { return durOf; },
+    get iconHtml() { return iconHtml; },
+    get thumbOf() { return thumbOf; },
     get flashRel() { return flashRel; }, set flashRel(v) { flashRel = v; },
     get iconThumb() { return iconThumb; },
     get isMedia() { return isMedia; },

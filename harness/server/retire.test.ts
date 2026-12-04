@@ -29,6 +29,7 @@ import { createSession, drainSessions, dropSession, runningRuns, startRun, watch
 import { Sandbox } from "./sandbox.ts";
 import { killTree } from "./tools/bash.ts";
 import type { ProviderAdapter } from "./providers/types.ts";
+import { writeLocalPlugin } from "./test-harness/local-plugin.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const roots: string[] = [];
@@ -179,7 +180,10 @@ test("真 harness：部署脚本经请求文件冻结 → 新 run 回 503 → �
   const ws = temp("dimensio-m8-live-");
   const sessions = path.join(ws, "sessions");
   const cfgFile = path.join(ws, "runtime-config.json");
+  // 上次的选择还是旧的本机厂商：接到本机模型插件那张卡上（卡的地址就是假服务）
   fs.writeFileSync(cfgFile, JSON.stringify({ v: 1, provider: "local", model: "qwen3.8-27b", thinking: "low" }));
+  const providersDir = temp("dimensio-m8-providers-");
+  writeLocalPlugin(providersDir, { baseUrl: `http://127.0.0.1:${(provider.address() as net.AddressInfo).port}/v1` });
   const port = await freePort();
   const TOKEN = "m8-DUMMY-process-token";
   const child = spawn(process.execPath, ["server/index.ts"], {
@@ -195,7 +199,7 @@ test("真 harness：部署脚本经请求文件冻结 → 新 run 回 503 → �
       WORKSPACE_DIR: ws,
       SESSIONS_DIR: sessions,
       DIMENSIO_CONFIG_FILE: cfgFile,
-      LOCAL_BASE_URL: `http://127.0.0.1:${(provider.address() as net.AddressInfo).port}/v1`,
+      DIMENSIO_CUSTOM_PROVIDERS_DIR: providersDir,
       BRIDGE_PORT: "",
     },
     stdio: ["ignore", "pipe", "pipe"],

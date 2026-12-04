@@ -12,7 +12,7 @@
 //   noAuto    = agent 动了浏览器 / 终端时不自动拉开工作区，只亮提示点
 import { api } from '../api.js';
 import { recall, remember } from '../lastKnown.js';
-import { normCols, normWeights } from './cards.js';
+import { createDockLayout } from './layout.svelte.js';
 import { openPatch, closeAllPatch, closeViewPatch, multiPatch, prunePatch } from './views.js';
 import { isPluginView, workbenchByKey, openWorkbenchStandalone } from '../pluginUi.svelte.js';
 import { inAndroidApp } from '../pluginPanels.svelte.js';
@@ -38,8 +38,9 @@ function keepMeta(ws, m) {
 }
 
 // id：宿主名（也是本机偏好的键前缀 bridge-<id>-dock-*）
-// keys()：这个宿主此刻认识的全部卡（含门禁藏掉的）；sortable：进拖动排序的那几张（缺省 = 构造时的 keys()）
-// colOf(key)：新卡默认落哪一列；intercept(view)：打开前的钩子，回 true = 已另行处理
+// keys()：这个宿主此刻认识的全部卡（含门禁藏掉的）
+// sortable / colOf：以前「两列各一叠」排布用的，现在不读（卡片怎么摆见 ./tiles.js）；留着参数免得各宿主跟着改
+// intercept(view)：打开前的钩子，回 true = 已另行处理
 // session()：浏览器按会话隔离用的会话 id；缺省读 state.sessionId
 // caps：这个宿主的固定属性，原样挂到 host 上——
 //   filesRoot   'ws' = 文件卡以会话工作空间为根；'identity' = 以这个身份的文件根为根、定位到工作空间目录
@@ -155,36 +156,16 @@ export function createDockHost({ id, initialView = 'review', keys, sortable = nu
     return metaInflight;
   }
 
-  // —— 卡片排布（拖出来的两列顺序、卡间高度比）：本机偏好，同源各窗口之间跟着走 ——
-  const COLS_LS = `bridge-${id}-dock-cols`;
-  const WEIGHTS_LS = `bridge-${id}-dock-weights`;
-  const sortKeys = () => (sortable ? sortable() : keys());
-  const read = (k) => { try { const s = localStorage.getItem(k); return s ? JSON.parse(s) : null; } catch { return null; } };
-  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-  const cols = $state(normCols(read(COLS_LS), sortKeys(), colOf));
-  const weights = $state({ w: normWeights(read(WEIGHTS_LS), sortKeys()) });
-  function applyCols(c) { const n = normCols(c, sortKeys(), colOf); cols.a = n.a; cols.b = n.b; return n; }
-  const setCols = (c) => write(COLS_LS, applyCols(c));
-  // live = 拖动中途：只改内存里的，松手才落盘
-  function setWeights(w, { live = false } = {}) {
-    weights.w = normWeights(w, sortKeys());
-    if (!live) write(WEIGHTS_LS, weights.w);
-  }
-  try {
-    window.addEventListener('storage', (e) => {
-      if (!e.newValue) return;
-      try {
-        if (e.key === COLS_LS) applyCols(JSON.parse(e.newValue));
-        else if (e.key === WEIGHTS_LS) weights.w = normWeights(JSON.parse(e.newValue), sortKeys());
-      } catch {}
-    });
-  } catch {}
+  // —— 卡片排布（一棵平铺树，关掉的卡也留在里面，见 ./tiles.js）：本机偏好，同源各窗口之间跟着走 ——
+  // 以前存的是「两列各一叠」的顺序和高度比（bridge-<id>-dock-cols / -weights）：本机还没有树时按它迁一次
+  const readOld = (k) => { try { const s = localStorage.getItem(k); return s ? JSON.parse(s) : null; } catch { return null; } };
+  const layout = createDockLayout(id, { legacy: () => ({ cols: readOld(`bridge-${id}-dock-cols`), weights: readOld(`bridge-${id}-dock-weights`) }) });
 
   const host = {
     filesRoot: 'ws', previewHost: 'dock', memoryAgent: '', ...caps,
-    id, initialView, state, cols, weights,
+    id, initialView, state, layout,
     known, open, close, closeView, toggleView, toggleMax, noteFocus, setMulti, prune,
-    setWs, openFiles, noteBrowser, noteTerm, ensureMeta, setCols, setWeights, context,
+    setWs, openFiles, noteBrowser, noteTerm, ensureMeta, context,
     browserSession: () => (session ? session() : state.sessionId) || '',
   };
   hosts.set(state, host);

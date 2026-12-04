@@ -205,6 +205,12 @@ test('新登录：授权地址按动态注册的规矩拼，回调到本机监�
   assert.match(pub.baseUrl, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]+\/h-[0-9a-f]{8}\/openai$/);
   assert.ok(pub.models[0].efforts.length > 0);
   assert.ok(S.modelServices('codex').some((x) => x.sid === sid && x.responsesUrl));
+  // 共享给成员：新建默认不共享，能照普通服务打开 / 关掉，发布出去的跟着变
+  assert.equal(pub.members, false);
+  assert.equal(R.updateHubV2(sid, { members: true }).service.members, true);
+  assert.equal(S.modelServices('claude').find((x) => x.sid === sid).members, true);
+  assert.equal(R.updateHubV2(sid, { members: false }).service.members, false);
+  assert.equal(S.modelServices('claude').find((x) => x.sid === sid).members, false);
 });
 
 test('网关：Chat Completions 翻成订阅通道的 Responses（不支持的字段不带），流式翻回来', async () => {

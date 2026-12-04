@@ -38,7 +38,7 @@
 
   const bh = $derived(behavior());
 
-  // —— 单选页：选项、当前值、怎么存、错误区、脚注 ——
+  // —— 单选页：选项、当前值、怎么存、错误区 ——
   const choice = $derived.by(() => {
     switch (pid) {
       case 'cx:strategy':
@@ -123,17 +123,13 @@
       {#each choice.opts as o (o.value)}
         <button class="r" type="button" onclick={() => { if (o.value !== choice.cur) choice.pick(o.value); }}>
           <span class="r-main">
-            <span class="r-tx">
-              <span>{o.label}</span>
-              {#if o.desc}<span class="r-sub">{o.desc}</span>{/if}
-            </span>
+            <span class="r-tx">{o.label}</span>
             {#if o.value === choice.cur}{@render check()}{/if}
           </span>
         </button>
       {/each}
     </div>
     {#if choice.err}<p class="gfoot err">{choice.err}</p>{/if}
-    {#if choice.foot}<p class="gfoot">{choice.foot}</p>{/if}
   {/if}
 
 {:else if pid === 'cx:instructions'}

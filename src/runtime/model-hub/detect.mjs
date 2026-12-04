@@ -18,6 +18,7 @@ import {
 import { directFetch, defaultAuthStyle, BAD_KEY_RE, BAD_KEY_MSG, BAD_HEADER_MSG, isBadHeader } from './pool.mjs';
 import { detectStudio, studioDialectFor, scrubKey, MEDIA_KINDS } from './studio-link.mjs';
 import { CATALOG_MAX } from './catalog.mjs';
+import { ensurePublicKnown } from '../model-public-catalog.mjs';
 
 export const REQ_MS = 20_000;
 export const TOTAL_MS = 45_000;
@@ -222,14 +223,18 @@ export async function detectModels(input) {
     const out = { id, label: cleanLabel(labelOf(x, id), id), kind, vendor: vendorOf(id) || '', source };
     if (kind === 'text') {
       const g = guessModel(id, { protocol, api: raw });
-      if (g.source.contextWindow !== 'default') out.contextWindow = g.contextWindow;
-      if (g.source.maxOutput !== 'default') out.maxOutput = g.maxOutput;
-      if (g.source.vision !== 'default') out.vision = g.vision;
+      // 照旧版本继承的只是猜测，不写死进目录（公开目录以后收录了它，要能跟着更正）
+      const firm = (k) => g.source[k] !== 'default' && g.source[k] !== 'inherit';
+      if (firm('contextWindow')) out.contextWindow = g.contextWindow;
+      if (firm('maxOutput')) out.maxOutput = g.maxOutput;
+      if (firm('vision')) out.vision = g.vision;
     }
     return out;
   };
 
   // —— 第 3 步：主列表 ——
+  // 列表里有型号表不认识的对话模型：先去公开目录拉一次（最多等 10 秒），这样第一次识别出来的窗口 / 识图就是对的
+  if (win) await ensurePublicKnown(win.list.map(modelIdOf).filter(Boolean));
   if (win) for (const x of win.list) { const m = fromRaw(x, { source: 'api', protocol: win.protocol }); if (m) put(m, 1); }
 
   // —— 第 4、5 步：补充目录与 Studio 并行 ——

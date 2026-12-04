@@ -166,6 +166,15 @@ async function poolOp(key, area, path, body, fallback) {
 }
 export const activateAccount = (id) => poolOp('acct:' + id + ':active', 'acct:' + id, '/api/codex/pool/active', { id }, t('切换失败'));
 export const updateAccount = (id, patch) => poolOp('acct:' + id + ':update', 'acct:' + id, '/api/codex/pool/update', { id, ...patch }, t('没存上'));
+/** 冻结 / 解冻（服务端 pool/accounts.mjs setFreeze）：forMs 0 = 直到手动解冻。回 { ok } 或 { error }，错误由调用方就地显示。 */
+export async function setCodexFreeze(id, frozen, forMs = 0) {
+  try {
+    const r = await api.post('/api/codex/pool/freeze', { id, frozen, forMs });
+    if (r?.error) return { error: r.error };
+  } catch (e) { return { error: e?.body?.error || e?.message || t('失败') }; }
+  await loadCodexPool({ usage: false });
+  return { ok: true };
+}
 export const restartAccount = (id) => poolOp('acct:' + id + ':restart', 'acct:' + id, '/api/codex/pool/restart', { id }, t('重启失败'));
 export const deleteAccount = (id) => poolOp('acct:' + id + ':delete', 'acct:' + id, '/api/codex/pool/delete', { id }, t('删除失败'));
 /** 上移 / 下移一位（primary / fill 策略按这个顺序取号）。 */

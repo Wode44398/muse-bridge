@@ -14,7 +14,9 @@ import { t, isEn } from './i18n.js';
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', '__pycache__', '.DS_Store']);
 const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 
-export const DIR_LIMITS = { maxFiles: 500, maxBytes: 300 * 1024 * 1024, maxFileBytes: 100 * 1024 * 1024 };
+// 输入框挂文件夹（Claude / Antigravity）与文件面板整树上传共用一套：单个文件跟服务端上传上限（2GB）走，
+// 整树只防误拖整块硬盘。原先输入框是 500 个 / 300MB / 单个 100MB，比直接附文件还严。
+export const DIR_LIMITS = { maxFiles: 5000, maxBytes: 8 * 1024 ** 3, maxFileBytes: 2_000_000_000 };
 
 // 拖进来的东西里有没有文件夹（有就走整树流程，没有就沿用原来的「一把文件」逻辑）。
 // 必须在事件同步段调用。
@@ -123,7 +125,7 @@ export function skipNote(stat) {
   const bits = [];
   if (stat.skippedDirs.length) bits.push(t('跳过 {names}', { names: [...new Set(stat.skippedDirs)].join('/') }));
   if (stat.skippedBig.length) bits.push(t('{n} 个超大文件未传', { n: stat.skippedBig.length }));
-  if (stat.truncated) bits.push(t('超出 {n} 个文件/{mb}MB 上限，已截断', { n: DIR_LIMITS.maxFiles, mb: Math.round(DIR_LIMITS.maxBytes / 1024 / 1024) }));
+  if (stat.truncated) bits.push(t('超出 {n} 个文件/{gb}GB 上限，已截断', { n: DIR_LIMITS.maxFiles, gb: Math.round(DIR_LIMITS.maxBytes / 1024 ** 3) }));
   // 英文每段都是首字母大写的独立短语，用逗号连着读像半截句子，改用 · 分隔（Composer 那行本来就是 · 串）
   return bits.join(isEn() ? ' · ' : '，');
 }

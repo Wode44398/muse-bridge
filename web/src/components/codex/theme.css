@@ -942,16 +942,53 @@
 
 /* ===================================================================== 回到 bridge 主页（demo 里画一个示意的主页） */
 
-/* ===================================================================== 吉祥物（官方精灵图原始帧，可选） */
-:where(.cx-host) .pet {
-  position: absolute; z-index: 7; right: 26px; bottom: calc(100% - 8px); width: 60px; height: 65px;
-  background: var(--pet-sheet, none) 0 0 / 800% 1100% no-repeat;
-  pointer-events: auto; cursor: pointer;
-  opacity: 0; transform: translateY(8px) scale(.9); transform-origin: 50% 100%;
-  transition: opacity var(--d-3), transform var(--d-4) var(--ease-out);
+/* ===================================================================== 吉祥物（官方精灵图原始帧，可选；引擎 lib/codexPet/） */
+/* 他那一层挂在输入栏外框（.comp-wrap）里、排在最后：弹层（.pop，挂在 .cx 根下）自然盖过他。
+   底线 = 输入栏上沿往下 8px（站在托盘上）；位置、压扁、转身全由 lib/codexPet/engine.js 每帧写 transform。 */
+:where(.cx-host) .cxp-layer { position: absolute; left: 0; right: 0; bottom: calc(100% - 8px); height: 0; z-index: 7; pointer-events: none; }
+:where(.cx-host) .cxp {
+  position: absolute; left: 0; bottom: 0; padding: 0; border: 0; margin: 0;
+  background: none 0 0 / 800% 1100% no-repeat;
+  pointer-events: auto; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  transform-origin: 50% 100%; will-change: transform; outline: none; transition: opacity 90ms;
 }
-:where(.cx-host) .cx[data-pet="on"] .pet { opacity: 1; transform: none; }
-:where(.cx-host) .cx[data-pet="off"] .pet { pointer-events: none; }
+:where(.cx-host) .cxp.held { cursor: grabbing; }
+:where(.cx-host) .cxp.poof { opacity: 0; }
+:where(.cx-host) .cxp-shadow { position: absolute; left: 0; bottom: 0; height: 6px; border-radius: 50%; background: radial-gradient(closest-side, rgb(0 0 0 / .45), transparent); opacity: 0; pointer-events: none; }
+:where(.cx-host) .cx[data-theme="light"] .cxp-shadow { background: radial-gradient(closest-side, rgb(0 0 0 / .2), transparent); }
+:where(.cx-host) .cxp-fx { position: absolute; left: 0; bottom: 0; width: 0; height: 0; pointer-events: none; }
+:where(.cx-host) .cxp-p { position: absolute; pointer-events: none; will-change: transform, opacity; }
+:where(.cx-host) .cxp-p svg { display: block; width: 100%; height: 100%; }
+:where(.cx-host) .cxp-p.heart { width: 10px; height: 9px; }
+:where(.cx-host) .cxp-p.spark { width: 9px; height: 9px; }
+:where(.cx-host) .cxp-p.note { width: 8px; height: 10px; }
+:where(.cx-host) .cxp-p.check { width: 16px; height: 16px; }
+:where(.cx-host) .cxp-p.dust { width: 7px; height: 7px; border-radius: 50%; background: var(--fg4); }
+:where(.cx-host) .cxp-p.glyph { font: 700 13px/1 var(--font); color: var(--fg); text-shadow: 0 1px 2px rgb(0 0 0 / .35); }
+:where(.cx-host) .cx[data-theme="light"] .cxp-p.glyph { text-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+:where(.cx-host) .cxp-p.glyph.z { font: 600 11px/1 var(--mono); color: var(--fg3); text-shadow: none; }
+:where(.cx-host) .cxp-p.glyph.diff { font: 700 12px/1 var(--mono); text-shadow: none; }
+:where(.cx-host) .cxp-p.glyph.add { color: var(--add); }
+:where(.cx-host) .cxp-p.glyph.del { color: var(--del); }
+:where(.cx-host) .cxp-p.chip { font: 500 9.5px/1 var(--mono); padding: 3px 5px; border-radius: 5px; background: var(--card); color: var(--fg2); box-shadow: 0 0 0 .5px var(--line3), 0 2px 6px -2px rgb(0 0 0 / .3); white-space: nowrap; }
+:where(.cx-host) .cxp-p.dots { display: flex; gap: 2.5px; padding: 4px 5px; border-radius: 8px 8px 8px 3px; background: var(--card); box-shadow: 0 0 0 .5px var(--line3), 0 2px 6px -2px rgb(0 0 0 / .3); transition: opacity .22s; animation: cx-pet-in .3s var(--ease-out); }
+:where(.cx-host) .cxp-p.dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--fg2); animation: cx-pet-dot 1.2s infinite; }
+:where(.cx-host) .cxp-p.dots i:nth-child(2) { animation-delay: .18s; }
+:where(.cx-host) .cxp-p.dots i:nth-child(3) { animation-delay: .36s; }
+:where(.cx-host) .cxp-p.out { opacity: 0 !important; }
+:where(.cx-host) .cxp-p.orbit { width: 0; height: 0; transition: opacity .22s; }
+:where(.cx-host) .cxp-p.orbit svg { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; animation: cx-pet-orbit 1.05s linear infinite; }
+:where(.cx-host) .cxp-p.orbit svg:nth-child(2) { animation-delay: -.35s; }
+:where(.cx-host) .cxp-p.orbit svg:nth-child(3) { animation-delay: -.7s; }
+@keyframes cx-pet-dot { 0%, 60%, 100% { opacity: .28; transform: translateY(0); } 28% { opacity: 1; transform: translateY(-1.5px); } }
+@keyframes cx-pet-in { from { opacity: 0; transform: translateY(4px) scale(.8); } }
+@keyframes cx-pet-orbit {
+  0% { transform: translate(15px, 0) scale(.95); opacity: .9; } 12.5% { transform: translate(10.6px, 3.6px) scale(1.05); opacity: 1; }
+  25% { transform: translate(0, 5px) scale(1.12); opacity: 1; } 37.5% { transform: translate(-10.6px, 3.6px) scale(1.05); opacity: 1; }
+  50% { transform: translate(-15px, 0) scale(.95); opacity: .9; } 62.5% { transform: translate(-10.6px, -3.6px) scale(.8); opacity: .65; }
+  75% { transform: translate(0, -5px) scale(.72); opacity: .5; } 87.5% { transform: translate(10.6px, -3.6px) scale(.8); opacity: .65; }
+  100% { transform: translate(15px, 0) scale(.95); opacity: .9; }
+}
 
 /* ===================================================================== 抽屉遮罩（手机） */
 :where(.cx-host) .cx-scrim { position: absolute; inset: 0; z-index: 40; background: rgb(0 0 0 / .32); opacity: 0; pointer-events: none; transition: opacity var(--d-4) var(--ease-out); }
@@ -1019,7 +1056,6 @@
   :where(.cx-host) .wk-card:not(.cur) { display: none; }
   :where(.cx-host) .wk-card .wk-hd { display: none; }
   :where(.cx-host) .wk-body { padding: 4px 14px calc(16px + var(--safe-bottom, 0px)); }
-  :where(.cx-host) .pet { right: 18px; width: 50px; height: 54.2px; }
   :where(.cx-host) .pg-in { width: calc(100% - 32px); padding-top: 20px; }
 }
 

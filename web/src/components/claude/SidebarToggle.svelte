@@ -9,17 +9,18 @@
   // 化成侧栏里的扁平图标钮（圆角方、透明底），图标里的左栏随之推满 / 收空。焦点始终在同一个元素上，
   // 键盘连按不丢焦点。
   //
-  // open：侧栏此刻是否展开（宿主的 pinned）；gutter：常驻侧栏此刻的滚动条宽（列表溢出才有，
-  //   缘内位置要再往里让这么多，免得压住滚动条拇指）；onNew：收起时右边那颗「新对话」，不给就不出（快照页）。
+  // open：侧栏此刻是否展开（宿主的 pinned）；onNew：收起时右边那颗「新对话」，不给就不出（快照页）。
+  // 缘内的位置不用给滚动条让路：侧栏的标题行不在滚动段里。
   import { t, tc } from '../../lib/i18n.js';
   import { liquidPress } from '../../lib/liquid/press.js';
-  let { open = false, gutter = 0, onToggle, onNew = null } = $props();
+  import SideNavIcon from './SideNavIcon.svelte';
+  let { open = false, onToggle, onNew = null } = $props();
   // 鼠标设备走扁平实底（同 TopBar / DockToolBar 的 .flat），触屏走 Figma 液态玻璃（.fg）
   const flat = typeof matchMedia !== 'undefined' && !matchMedia('(pointer: coarse)').matches;
   const label = $derived(open ? tc('claude', '收起侧栏') : tc('claude', '展开侧栏'));
 </script>
 
-<div class="sbt-root" style:--sbt-gut={gutter + 'px'}>
+<div class="sbt-root">
   <button class="sbt" class:open class:flat class:fg={!flat} use:liquidPress={{ disabled: flat }} aria-label={label} title={flat ? label : null}
     aria-expanded={open} onclick={onToggle}>
     <!-- 侧栏图标：圆角框 + 左栏分隔线；左栏里那根实条随开合推满 / 收空（悬停时先推一半，预告这一下会发生什么） -->
@@ -30,10 +31,10 @@
     </svg>
   </button>
   {#if onNew}
-    <button class="sbn" class:gone={open} class:flat class:fg={!flat} use:liquidPress={{ disabled: flat }} aria-label={tc('claude', '新对话')} title={flat ? tc('claude', '新对话') : null}
+    <button class="sbn cni-host" class:gone={open} class:flat class:fg={!flat} use:liquidPress={{ disabled: flat }} aria-label={tc('claude', '新对话')} title={flat ? tc('claude', '新对话') : null}
       inert={open} onclick={onNew}>
-      <!-- 方框 + 笔（新对话）：与 TopBar 那颗同一张图 -->
-      <svg class="sbn-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V13"/><path d="M17.6 3.9a1.9 1.9 0 0 1 2.7 2.7l-7.6 7.6-3.6.9.9-3.6z"/></svg>
+      <!-- 新对话：和侧栏入口行、手机顶栏同一枚（气泡 + 星芒，悬停星芒转一格）；浮钮里周围字形更重，线宽加到 1.45 -->
+      <span class="sbn-ic"><SideNavIcon name="chat" sw={1.45} /></span>
     </button>
   {/if}
 </div>
@@ -67,9 +68,9 @@
       width var(--mo-base) var(--ea-std), height var(--mo-base) var(--ea-std), border-radius var(--mo-base) var(--ea-std),
       background-color var(--mo-quick) var(--ea-fade), box-shadow var(--mo-quick) var(--ea-fade), color var(--mo-micro) var(--ea-fade);
   }
-  /* —— 缘内（展开）：侧栏标题行右端，右沿与侧栏行的悬停底对齐（1px 边框 + 8px 内边距 + 滚动条）—— */
+  /* —— 缘内（展开）：侧栏标题行右端，右沿与侧栏行的悬停底对齐（1px 边框 + 8px 内边距）—— */
   .sbt.open {
-    left: calc(-9px - var(--sbt-gut, 0px) - var(--i));
+    left: calc(-9px - var(--i));
     top: calc(max(10px, var(--sat)) + (42px - var(--i)) / 2);
     width: var(--i); height: var(--i); border-radius: 8px;
     transition:
@@ -97,8 +98,9 @@
     opacity: 0; transform: translateX(calc(-8px - var(--o))) scale(.6); visibility: hidden; pointer-events: none;
     transition: opacity var(--mo-micro) var(--ea-fade), transform var(--mo-quick) var(--ea-accel), visibility 0s linear var(--mo-quick);
   }
-  .sbn-ic { width: 18px; height: 18px; }
-  :global(html[data-wco="1"]) .sbn-ic { width: 16px; height: 16px; }
+  .sbn-ic { display: flex; }
+  .sbn-ic :global(.cni) { width: 20px; height: 20px; }
+  :global(html[data-wco="1"]) .sbn-ic :global(.cni) { width: 18px; height: 18px; }
 
   /* —— 鼠标设备：缘外＝页面同色实底 + 1px 细描边（同 TopBar .flat），缘内＝透明底、无描边，
      悬停走侧栏行同款底色。描边用同形状的透明阴影收掉，过渡才是淡出而不是一跳。 —— */

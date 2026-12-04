@@ -21,7 +21,7 @@
 
 import { untrack } from 'svelte';
 import { getToken } from './api.js';
-import { apiUrl, mediaUrl, isOffline } from './server.js';
+import { apiUrl, mediaUrl, contentUrl, isOffline } from './server.js';
 import { localFileUrl, hasLocalThumb, localThumbUrl, hasLocalPreview as localPreviewOk, hasLocalRegion, localTierUrl, localJpegUrl, localStat, LOCAL_TEXT_MAX } from './localfs.js';
 import { prefs } from './state.svelte.js';
 import { serverOnThisMachine, nativeWorkspaceFileUrl, nativeLocLocalOnly } from './nativeDesktop.js';
@@ -46,8 +46,10 @@ export function codexArtifactUrl(id, filePath, { dl = false, name = '' } = {}) {
     + (name ? '&name=' + encodeURIComponent(name) : '')
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));
 }
-export function agyArtifactUrl(id, filePath, { dl = false, name = '' } = {}) {
-  return apiUrl('/api/agy/artifact?path=' + encodeURIComponent(filePath)
+// media=true：给 <img> / <video> / <audio> 的 src 用（走 mediaUrl）。手机在家局域网直连时 API 走 LAN，
+// 但媒体元素经 LAN 加载会整批失败（见 server.js「媒体走哪条线」）——附件瓦片出不了图就落回类型卡。
+export function agyArtifactUrl(id, filePath, { dl = false, name = '', media = false } = {}) {
+  return (media ? mediaUrl : apiUrl)('/api/agy/artifact?path=' + encodeURIComponent(filePath)
     + (id ? '&id=' + encodeURIComponent(id) : '')
     + (name ? '&name=' + encodeURIComponent(name) : '')
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));
@@ -78,9 +80,10 @@ export function cloudFileUrl(rel, { dl = false, thumb = false, grid = false, pre
   // thumb=320 列表图标档 / preview=1280 画廊轻量档（服务端 sharp 衍生，见 files.mjs THUMB_TIERS）/ max=放大用 ≤16.7MP 档（不超直出原字节）。
   // mt=文件 mtime（服务端忽略）：文件被同名替换时 URL 变化，绕开浏览器对旧衍生图的 max-age 缓存。
   const variant = thumb ? '&thumb=1' : grid ? '&thumb=grid' : preview ? '&thumb=preview' : max ? '&thumb=max' : '';
-  // 缩略图 / 预览档只给 <img> 用，走 mediaUrl（局域网直连时媒体可能走不了 LAN，见 server.js）；下载、读正文照旧走 apiUrl。
-  // media=原图但也是给 <img> 等媒体元素用（md 阅读态/编辑态的插图），同走 mediaUrl
-  return (thumb || grid || preview || max || media ? mediaUrl : apiUrl)('/api/file?path=' + encodeURIComponent(rel) + variant + (mt ? '&mt=' + Math.round(mt) : '') + (ws ? '&ws=' + encodeURIComponent(ws) : '') + (dl ? '&dl=1&name=' + encodeURIComponent(name) : '') + tokenSuffix('&'));
+  // 缩略图 / 预览档只给 <img> 用，走 mediaUrl（局域网直连时媒体可能走不了 LAN，见 server.js）；
+  // media=原图但也是给 <img> 等媒体元素用（md 阅读态/编辑态的插图），同走 mediaUrl。
+  // 原字节（预览里的原图 / 视频 / 读正文）走 contentUrl：新 apk 在家经局域网代理，否则同 apiUrl；下载恒走 apiUrl。
+  return (thumb || grid || preview || max || media ? mediaUrl : dl ? apiUrl : contentUrl)('/api/file?path=' + encodeURIComponent(rel) + variant + (mt ? '&mt=' + Math.round(mt) : '') + (ws ? '&ws=' + encodeURIComponent(ws) : '') + (dl ? '&dl=1&name=' + encodeURIComponent(name) : '') + tokenSuffix('&'));
 }
 // 服务端把 office 文档转成的 PDF（LibreOffice headless，后端缓存）。OfficeView 探测此端点；
 // 通了就用 PdfView 渲染（像素级还原），不通(没装/转换失败/离线)回落客户端 mammoth/SheetJS。

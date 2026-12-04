@@ -15,8 +15,8 @@ export const hostNudge = (ctx) => moduleClaudeText(ctx).hostNudge || HOST_BASE_N
 // DELIVER_NUDGE（admin + 沙箱通用）：教 Claude 怎么把文件「作为附件发给用户」——
 // 最终回答里的 markdown 链接会被 collectDeliverables 提取成消息下方的附件卡片。
 // 第 ③ 条只在本轮有媒体工具（Vertex 扩展）时出现；没有就把后一条顺成 ③。
-export const deliverNudge = (withMedia) => '\n\n【交付文件给用户（附件卡片）】当你要把文件/文件夹作为成果交给用户时（用户说「发我 / 给我一份 / 做成文件」，或任务本身产出了文档、图片、网页、压缩包等成品），在【最终回答】里把每个成品写成 markdown 链接，例如 [产品说明](docs/产品说明.md)、[网站文件夹](site)（相对路径一律以【当前工作目录】为基准；产物放在工作目录之外时直接写绝对路径，别按 vault 根写相对路径；这一轮里用 Bash cd 进过别的目录时，交付链接一律写绝对路径；链接文字随意）。这些链接会自动渲染成消息下方的附件卡片，用户可以直接预览和下载；文件夹会自动打包成 zip（排除 node_modules/.git）。注意：① 只链接真实存在、确属交付物的路径，发之前确认文件已写好；② 叙述性提及（引用某行源码、日志路径）不要写成链接；' + (withMedia
-  ? '③ 用 mcp__media__ 生成的媒体（返回值里的绝对路径）要交付时同样写成链接即可；④ 路径含空格'
+export const deliverNudge = (withMedia) => '\n\n【交付文件给用户（附件卡片）】要把文件 / 文件夹作为成果交给用户时（用户说「发我 / 给我一份 / 做成文件」，或任务本身产出了文档、图片、网页、压缩包等成品），在【最终回答】里把每个成品写成 markdown 链接，例如 [产品说明](docs/产品说明.md)、[网站文件夹](site)：链接会自动渲染成消息下方可预览、下载的附件卡片，文件夹自动打包成 zip。相对路径以【当前工作目录】为基准；产物在工作目录之外（别按 vault 根写相对路径）、或这一轮用 Bash cd 进过别的目录时，一律写绝对路径。注意：① 只链接真实存在、确属交付物的路径，发之前确认文件已写好；② 叙述性提及（引用某行源码、日志路径）不要写成链接；' + (withMedia
+  ? '③ 用 mcp__media__ 生成的媒体（返回值里的绝对路径）要交付时同样写成链接；④ 路径含空格'
   : '③ 路径含空格') + '或括号时对这些字符做百分号编码（空格=%20、(=%28、)=%29）或整个用尖括号包裹 [x](<路径 (带括号).md>)，否则 markdown 会在第一个 ) 处截断链接。';
 
 // HOST_TOOLS_NUDGE（仅 admin，非沙箱）：这台电脑上现成的文件处理工具与推荐流程。
@@ -29,7 +29,7 @@ export const HOST_TOOLS_NUDGE = process.platform !== 'win32'
 
 // 手机文件 pull 流程提示——只在本轮真的注入了 mcp__phone__* 时追加（手机 App 发起的轮）。
 // 以前它揉在 HOST_TOOLS_NUDGE 里每轮必发，是「网页端 Claude 误宣称能调手机文件」的根因之一。
-export const HOST_PHONE_PULL_NUDGE = '用户手机上的文件要用电脑工具处理时：先用 mcp__phone__pull 把它拉到电脑（返回 PC 绝对路径），处理完把产物放进工作目录（vault）里合适的文件夹——用户在手机 app 的「工作空间」里就能直接浏览/预览——并明确告诉用户放在了哪里。';
+export const HOST_PHONE_PULL_NUDGE = '用户手机上的文件要用电脑工具处理时：先用 mcp__phone__phone_pull 把它拉到电脑（返回 PC 绝对路径），处理完把产物放进工作目录（vault）里合适的文件夹——用户在手机 app 的「工作空间」里就能直接浏览/预览——并明确告诉用户放在了哪里。';
 
 // 起停进程纪律（仅 admin 非项目会话；A5-57/58：测试服会话按端口 + 进程名停进程，误杀了同机别的项目的常驻服务）。
 // 这段是软层；硬闸在 runtime/kill-guard.mjs（PreToolUse 拦按端口 / 共用进程名停进程，子 agent 一并管）。
@@ -40,9 +40,10 @@ export const HOST_PROC_NUDGE = '\n\n【进程与端口】本机还跑着别的�
   + (process.platform === 'win32' ? '（Start-Process -PassThru）' : '')
   + '。只停自己记下的 PID，不按端口或进程名停；派会起服务的子 agent 时把这条和「收不掉就报回 PID」写进任务书。';
 
-// BROWSER_NUDGE：mcp__browser__browser 工具说明——按对话隔离的 headless 浏览器，
-// 与用户右侧栏「浏览器」面板同一实例（agent 操作实时直播给用户看）。仅 ctx.shell 身份注入。
-export const BROWSER_NUDGE = '\n\n【浏览器】你有一个 MCP 工具 `mcp__browser__browser`：驱动一个属于当前对话的真实 headless 浏览器（同一工作空间里别的对话各有各的、互不干扰；与用户界面右侧栏的「浏览器」面板共享同一实例，你的每步操作用户都能实时看到直播画面，用户也可能亲手在面板里操作同一页面）。做前端开发时用它打开页面自查：navigate 打开 → read_page 读结构（带 [refN] 可点击句柄）→ click/type/key 交互 → screenshot 截图亲眼验证视觉效果 → console 查报错 → resize 检查手机/平板/桌面三档响应式。找元素用 find(text) 比翻整棵 read_page 省；接口调用与返回用 network 看（列表 + network(id) 取响应体），别靠猜；网页表单要传文件用 upload(files) 直接塞进文件输入框。每次点击/输入/按键都会回报落在哪个元素上、页面随后发生了什么，看到「⚠ 页面没有任何变化」就先查明再继续；能预判的连续步骤用 batch 一次做完，等异步结果用 expect / wait_for，别反复截图轮询。凡是改了能在浏览器里看到的东西（页面/样式/交互），都应当主动用它跑一遍并截图确认，而不是只凭编译通过就宣布完成。';
+// BROWSER_NUDGE：按对话隔离的 headless 浏览器，与用户右侧栏「浏览器」面板同一实例（agent 操作实时直播给用户看）。仅 ctx.shell 身份注入。
+// 只讲它是什么、什么时候该主动用；各动作（read_page / find / network / upload / batch / expect …）怎么用在工具说明里
+//（runtime/browser-actions.mjs 的 BROWSER_DESCRIPTION，延迟加载），这里不再抄一遍（12-04）。
+export const BROWSER_NUDGE = '\n\n【浏览器】`mcp__browser__browser` 驱动一个属于当前对话的真实 headless 浏览器，和用户界面右侧栏的「浏览器」面板是同一个实例：你的每步操作用户都能实时看到，用户也可能亲手在面板里操作同一页面。凡是改了能在浏览器里看到的东西（页面 / 样式 / 交互），都应当主动用它打开跑一遍：截图亲眼确认视觉效果、查 console 报错、按手机 / 平板 / 桌面三档看响应式，而不是只凭编译通过就宣布完成。接口的调用与返回用它的 network 看，别靠猜；等异步结果用 expect / wait_for，别反复截图轮询。';
 
 // 快照版浏览器说明：访客侧是只读直播（他们动不了），你是唯一的司机；去处白名单由服务端硬拦。
 // chromeNudge（仅 admin）：mcp__claude-in-chrome__*（拆分模式 mcp__edge__*）是主机管理员真实在用的 Edge，与上面隔离的工作台

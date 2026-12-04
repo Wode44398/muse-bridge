@@ -58,6 +58,11 @@ export function loadProviders(force = false) {
     .finally(() => { loading = null; });
   return loading;
 }
+/** 这个模型够不着自动模式（自定义服务不是官方接口：安全检查只在官方接口上跑，服务端 runtime/auto-mode-reach.mjs）。 */
+export function autoModeBlocked(modelId) {
+  if (typeof modelId !== 'string' || !modelId.startsWith('custom:')) return false;
+  return !!cp.models.find((m) => m.id === modelId)?.noAuto;
+}
 /** 模型清单还没到（老服务端的 hello 不带 / 同源跟随页没拿到 hello）：补拉一次。 */
 export function ensureCustomModels() {
   if (cp.modelsReady || loading || !canUseCustomApi()) return;

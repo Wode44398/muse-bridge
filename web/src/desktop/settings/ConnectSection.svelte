@@ -14,6 +14,8 @@
   import { me, ui } from '../../lib/state.svelte.js';
   import { stripBrand } from '../../lib/distro.js';
   import { t, tc, tr } from '../../lib/i18n.js';
+  import { clSeen } from '../../lib/changelog/seen.svelte.js';
+  import { badgeOut } from '../../lib/changelog/badgeOut.js';
 
   const D = useDesk();
   const { conn } = D;
@@ -25,8 +27,16 @@
   </div>
   {#if conn.addr.addrErr}<p class="err sel-text">{conn.addr.addrErr}</p>{/if}
   <DRow title={t('当前线路')} highlight={D.fl('route')}>
-    {#snippet trailing()}<span class="state"><i class="dot ok"></i>{ui.connMode === 'lan' ? t('局域网直连') : t('隧道 / 同源')}</span>{/snippet}
+    {#snippet trailing()}<span class="state"><i class="dot ok"></i>{ui.connMode === 'lan' ? t('局域网直连') : conn.lines.multi ? conn.lines.currentHost : t('隧道 / 同源')}</span>{/snippet}
   </DRow>
+  <!-- 多条公网线路（服务器配了备用线路）：每条的实测耗时。这里只显示：页面开在哪个地址上就走哪条 -->
+  {#if conn.lines.multi}
+    {#each conn.lines.list as l (l.origin)}
+      <DRow title={l.host}>
+        {#snippet trailing()}<span class="state"><i class="dot" class:ok={l.tone === 'ok'} class:bad={l.tone === 'bad'}></i>{l.text}</span>{/snippet}
+      </DRow>
+    {/each}
+  {/if}
   <!-- 后端跑了多久（登录后才拿得到）：以前放在「公网」组里，没有公网地址时那组只剩这一行、标题对不上 -->
   {#if conn.srvInfo}
     <DRow title={t('后端')}>
@@ -39,7 +49,7 @@
       {#snippet trailing()}<span class="state"><i class="dot" class:ok={conn.spState?.health === 'up'} class:warn={conn.spState?.health === 'unresponsive'} class:bad={conn.spState && conn.spState.health !== 'up' && conn.spState.health !== 'unresponsive'}></i>{conn.spLine}</span>{/snippet}
     </DRow>
     {#if conn.spPrefs?.managed && typeof conn.spPrefs.confirmQuit === 'boolean'}
-      <DRow title={t('退出前确认')} sub={t('点「退出」先问一句，默认隐藏到托盘、服务端照常运行；关掉后「退出」直接退出并停止本机服务端')} highlight={D.fl('quitconfirm')}>
+      <DRow title={t('退出前确认')} highlight={D.fl('quitconfirm')}>
         {#snippet trailing()}<DSwitch checked={conn.spPrefs.confirmQuit} onchange={conn.onConfirmQuit} />{/snippet}
       </DRow>
     {/if}
@@ -50,8 +60,8 @@
     {/if}
     {#if conn.spPrefs?.managed && D.ssCtl}
       <!-- 本机服务端：令牌只在壳自己的本地页里显示（网页拿不到它），这里只是入口 -->
-      <DRow title={t('本机服务端访问信息')} sub={t('访问令牌、局域网与公网地址')} onclick={() => D.ssCtl.open('access')} highlight={D.fl('srvaccess')} />
-      <DRow title={t('重新配置本机服务端')} sub={t('工作空间、端口、Claude 账号')} onclick={() => D.ssCtl.open('edit')} />
+      <DRow title={t('本机服务端访问信息')} onclick={() => D.ssCtl.open('access')} highlight={D.fl('srvaccess')} />
+      <DRow title={t('重新配置本机服务端')} onclick={() => D.ssCtl.open('edit')} />
     {/if}
   {/if}
   <!-- 网页版控制台整页靠 /api/admin/*：服务停着点进去只会满屏「加载失败」，所以服务不在跑时不摆这一行 -->
@@ -61,7 +71,7 @@
 </DGroup>
 <!-- 服务器那头：出门在外用的公网地址（登录后才拿得到；没有公网地址就不出这一组） -->
 {#if conn.srvInfo?.publicOrigin}
-  <DGroup label={t('公网')} foot={conn.srvInfo.address?.kind === 'temporary' ? t('临时地址：电脑或服务重启后会换一个。连过的手机 App 会自动跟过去（在线时立即收到，离线时回家连上同一个 Wi-Fi 就会更新）；网页和分享出去的链接要手动改。长期使用建议绑定自己的域名。') : ''}>
+  <DGroup label={t('公网')}>
     <DRow title={t('公网地址')} sub={conn.srvInfo.publicOrigin.replace(/^https?:\/\//, '')} highlight={D.fl('public')}>
       {#snippet trailing()}<DButton size="sm" onclick={conn.copyPublic}>{conn.pubCopied ? t('已复制') : t('复制')}</DButton>{/snippet}
     </DRow>
@@ -74,7 +84,7 @@
 {/if}
 <!-- 手机扫码连接（S1-2）：点开才出码（每次出码都是一张 3 分钟的一次性票，别一进页面就挂在屏幕上） -->
 {#if me.kind !== 'none'}
-  <DGroup label={t('手机扫码连接')} foot={conn.connectOpen ? '' : t('手机 App 首屏「扫码连接」扫一下就连上这台服务器，并以你现在的身份登录；不用抄地址和令牌。')}>
+  <DGroup label={t('手机扫码连接')}>
     {#if conn.connectOpen}
       <ConnectQr via="settings" />
       <DRow title={t('收起二维码')} chevron={false} onclick={() => { conn.connectOpen = false; }} />
@@ -85,7 +95,7 @@
 {/if}
 <!-- 手机扫码下载 App：指向这台服务器自己的 /download/android（同一次构建的包，版本和服务器对齐） -->
 {#if conn.dlShow}
-  <DGroup label={t('手机 App')} foot={t('用手机相机扫码，下载和这台服务器同一版本的安卓 App；装好后打开 App 连这台服务器。')}>
+  <DGroup label={t('手机 App')}>
     <div class="dl-app">
       {#if conn.dlQr}<div class="dl-qr" aria-hidden="true">{@html conn.dlQr}</div>{/if}
       <div class="dl-meta">
@@ -127,8 +137,11 @@
       {:else}<DButton size="sm" onclick={conn.onUpdate}>{t('检查更新')}</DButton>{/if}
     {/snippet}
   </DRow>
+  <DRow title={t('更新日志')} highlight={D.fl('changelog')} onclick={() => D.navigate('connect#changelog')}>
+    {#snippet trailing()}{#if clSeen.newer}<span class="lognew" out:badgeOut><i aria-hidden="true"></i>{t('新 {n} 版', { n: clSeen.newer })}</span>{/if}{/snippet}
+  </DRow>
   {#if hasSilentUpdate()}
-    <DRow title={t('自动检查更新')} sub={conn.autoUp ? t('启动时检查，发现新版在后台下载好，装不装由你决定') : ''} highlight={D.fl('auto-update')}>
+    <DRow title={t('自动检查更新')} highlight={D.fl('auto-update')}>
       {#snippet trailing()}<DSwitch checked={conn.autoUp} onchange={conn.onAutoUp} />{/snippet}
     </DRow>
   {/if}
@@ -138,4 +151,7 @@
 
 <style>
   @import './kit.css';
+  /* 「新 N 版」：墨色加粗 + 小点，跟侧栏那颗点同一个意思 */
+  .lognew { display: inline-flex; align-items: center; gap: 6px; color: var(--dsk-ink); font-weight: 600; }
+  .lognew i { width: 6px; height: 6px; border-radius: 50%; background: var(--dsk-accent); }
 </style>

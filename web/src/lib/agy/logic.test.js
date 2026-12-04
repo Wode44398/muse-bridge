@@ -106,6 +106,54 @@ test('groupModels / extractThoughtOptions / extractModeOptions：按系列分组
   assert.equal(modes.options.at(-1).id, 'bypass');
 });
 
+test('groupModels：外接模型按服务分组、带服务的品牌标、排在 agy 自己的后面；名字从目录或 id 里还原', () => {
+  const configOptions = [{
+    id: 'model', category: 'model', currentValue: 'gemini-4-neon',
+    options: [
+      { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+      { value: 'byok-deepseek-flash-716577', name: 'DeepSeek-V4.1-Flash' },
+      { value: 'byok-deepseek-flash-716577-off', name: 'DeepSeek-V4.1-Flash (Off)' },
+      { value: 'byok-claude-opus-5-5-aaaaaa', name: 'Claude Opus 5.5' },
+    ],
+  }];
+  const fallback = [
+    { id: 'gemini-4-neon', name: 'Gemini 4 Neon', family: 'gemini', efforts: ['low', 'high'] },
+    { id: 'byok-deepseek-flash-716577', name: 'DeepSeek-V4.1-Flash', family: 'byok', series: 'DeepSeek', logo: 'deepseek-color', efforts: ['low', 'high', 'max'], effortDefault: 'high' },
+    { id: 'byok-deepseek-flash-716577-off', name: 'DeepSeek-V4.1-Flash (Off)', family: 'byok', series: 'DeepSeek', logo: 'deepseek-color', efforts: [] },
+    { id: 'byok-kimi-k3-bbbbbb', name: 'Kimi K3', family: 'byok', series: 'Kimi', logo: 'kimi-color', efforts: [] },
+  ];
+  const g = groupModels(configOptions, fallback);
+  // agy 手里的目录旧了：模型中心撤掉的（claude-opus 那条）不列，新加的（Kimi）补上
+  assert.deepEqual(g.groups.map((x) => x.series), ['Gemini 4', 'DeepSeek', 'Kimi']);
+  assert.ok(!g.flat.some((m) => m.id === 'byok-claude-opus-5-5-aaaaaa'));
+  const ds = g.groups.find((x) => x.series === 'DeepSeek');
+  assert.equal(ds.logo, 'deepseek-color');
+  assert.deepEqual(ds.models.map((m) => m.id), ['byok-deepseek-flash-716577', 'byok-deepseek-flash-716577-off']);
+  assert.equal(g.flat.find((m) => m.id === 'byok-deepseek-flash-716577').logo, 'deepseek-color');
+  // 没在 agy 目录里的外接模型：档位按它自己的（max 不在 agy 的档位表里也列）、默认档用服务端给的
+  const th = extractThoughtOptions(configOptions, [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], 'byok-deepseek-flash-716577', fallback);
+  assert.deepEqual(th.options.map((o) => o.id), ['low', 'high', 'max']);
+  assert.equal(th.current, 'high');
+  // 只有服务端清单、还没有 agy 目录时：没给服务名的外接模型自成一组，不按 id 里的 claude 字样混进 agy 自己的 Claude 系列
+  const g2 = groupModels([], [{ id: 'byok-claude-opus-5-5-aaaaaa', name: 'Claude Opus 5.5', family: 'byok' }]);
+  assert.deepEqual(g2.groups.map((x) => x.series), ['外接模型']);
+  assert.equal(modelDisplayName('byok-deepseek-flash-716577-high', g.flat), 'DeepSeek-V4.1-Flash');
+  assert.equal(modelDisplayName('byok-qwen3.8-flash-abcdef', []), 'qwen3.8-flash');
+});
+
+test('groupModels：本机模型（12-04）带上 local / loaded，菜单据此写「已加载 / 用时加载」；云端的不带', () => {
+  const g = groupModels([], [
+    { id: 'byok-qwen-a-111111', name: 'Qwen A', family: 'byok', series: '本机模型', local: true, loaded: true, efforts: [] },
+    { id: 'byok-qwen-b-222222', name: 'Qwen B', family: 'byok', series: '本机模型', local: true, loaded: false, efforts: [] },
+    { id: 'byok-kimi-k3-bbbbbb', name: 'Kimi K3', family: 'byok', series: 'Kimi', efforts: [] },
+  ]);
+  const by = (id) => g.flat.find((m) => m.id === id);
+  assert.equal(by('byok-qwen-a-111111').local, true);
+  assert.equal(by('byok-qwen-a-111111').loaded, true);
+  assert.equal(by('byok-qwen-b-222222').loaded, false);
+  assert.equal('local' in by('byok-kimi-k3-bbbbbb'), false);
+});
+
 test('filterSlashCommands：仅在首行斜杠词前缀激活，支持前缀优先与描述匹配', () => {
   const cmds = [
     { name: 'plan', description: '先做详细规划' },

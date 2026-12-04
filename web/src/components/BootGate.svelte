@@ -117,7 +117,8 @@
       }
       if (ready && !planned(T) && (frozen != null || t >= slowUntil)) T = plan(frozen != null ? 0 : t, geo());
       const g0 = geo();
-      const f = frameAt(t, T, { cx: g0.cx, cy: g0.cy, u, dark: dyn, overscan });
+      // dark：门洞后面是暗的（流光、月桥的夜）。月桥在明亮主题下也是动态壁纸，但洞后是亮的，亮环照亮色的节奏淡
+      const f = frameAt(t, T, { cx: g0.cx, cy: g0.cy, u, dark: dyn && slot === 'dark', overscan });
       f.g.scene = !dyn;
       gate.draw(f.g);
       if (veil) veil.style.opacity = dyn || !planned(T) ? '0' : smooth(T.p0, T.exit, t).toFixed(3);

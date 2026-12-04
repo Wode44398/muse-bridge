@@ -12,11 +12,11 @@ import test, { type TestContext } from "node:test";
 import type { StreamEvent } from "../../server/agent/events.ts";
 import { say, useTool } from "../../server/test-harness/scripted-adapter.ts";
 import { openaiSse } from "../../server/test-harness/wire-fakes.ts";
-import { engineOfModel } from "../../server/localai.ts";
+import { LOCAL_PLUGIN_ID, LOCAL_PLUGIN_MODELS, writeLocalPlugin } from "../../server/test-harness/local-plugin.ts";
 import { memoryDirKey } from "../../server/memory.ts";
-import { api, type Arm, armEnv, assertArmConfig, catalogDefaultEffort, CHILD_ISOLATION_VARS, clearRunMemory, type RunRow, runMemoryView, runTask, startArm, wantedEffort } from "./lib.ts";
+import { api, type Arm, armEnv, assertArmConfig, catalogDefaultEffort, CHILD_ISOLATION_VARS, clearRunMemory, resolveArmModel, type RunRow, runMemoryView, runTask, startArm, wantedEffort } from "./lib.ts";
 import { matrixReport } from "./matrix-report.ts";
-import { endpointLimit, localEngineOf, localGroups, parseModelSpec, planArms, safeName, workItems } from "./matrix.ts";
+import { endpointLimit, localGroups, parseModelSpec, planArms, safeName, workItems } from "./matrix.ts";
 import { categorize, newTally, observe, runMetrics } from "./metrics.ts";
 import { COPY_MARKER, copyProviders, fixVllmThinking } from "./providers-copy.ts";
 import { passHatK, wilson } from "./stats.ts";
@@ -48,9 +48,6 @@ test("矩阵：型号写法、臂、并发上限、待跑清单与本机分组",
   assert.equal(endpointLimit("custom-024744f2", {}), 4);
   assert.equal(endpointLimit("custom-024744f2", { "custom-024744f2": 6 }), 6);
   assert.equal(endpointLimit("deepseek", {}), 3);
-  // 本机引擎归属与服务端同一口径（Strata 拆成独立型号时只改 server/localai.ts 那一处）
-  for (const m of ["strata-orca", "qwen3.8-27b", "strata-flash-q4"]) assert.equal(localEngineOf(m), engineOfModel(m));
-  assert.equal(localEngineOf("strata-orca"), "strata");
   // 给了变体文件，哪怕只有一个变体，臂名也带 #变体名（免得和不带变体的那次撞续跑键）
   assert.equal(planArms(models.slice(0, 1), [{ name: "tuned" }])[0].name, "deepseek/deepseek-v4-flash#tuned");
   assert.equal(safeName("a/b c#d"), "a_b_c_d");
@@ -206,6 +203,14 @@ async function stubProvider(t: TestContext, scripts: Record<string, StreamEvent[
   return `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/v1`;
 }
 
+// 假服务挂成「本机模型」插件的一张卡（2026-12-04 起本机模型是 bridge 插件）：ab-stub 打到假服务，另带插件登记的四个迁移来的型号
+function stubPluginEnv(work: string, baseUrl: string): Record<string, string> {
+  const dir = path.join(work, "custom-providers");
+  writeLocalPlugin(dir, { baseUrl, models: [{ id: "ab-stub", loaded: true }, ...LOCAL_PLUGIN_MODELS] });
+  return { DIMENSIO_CUSTOM_PROVIDERS_DIR: dir };
+}
+const STUB = { provider: LOCAL_PLUGIN_ID, model: "ab-stub" };
+
 test("矩阵管线：并发模式下一道多轮题 + 一道带权限规则的题，判分与细项指标", async (t) => {
   const followup = taskById("mt-followup")!;
   const deny = taskById("tool-deny-reroute")!;
@@ -233,12 +238,12 @@ test("矩阵管线：并发模式下一道多轮题 + 一道带权限规则的�
   t.after(async () => {
     await arm?.stop();
   });
-  const noKeys = Object.fromEntries(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MIMO_API_KEY", "LOCAL_API_KEY"].map((k) => [k, ""]));
-  arm = await startArm({ name: "local/ab-stub", harnessDir: path.resolve(import.meta.dirname, "..", ".."), port: await freePort(), root: path.join(work, "arm"), extraEnv: noKeys });
+  const noKeys = Object.fromEntries(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MIMO_API_KEY"].map((k) => [k, ""]));
+  arm = await startArm({ name: "local/ab-stub", harnessDir: path.resolve(import.meta.dirname, "..", ".."), port: await freePort(), root: path.join(work, "arm"), extraEnv: { ...noKeys, ...stubPluginEnv(work, baseUrl) } });
   // 矩阵模式：全局配置起臂后设一次（含两题的权限规则并集）
-  const cfg = await (await api(arm, "POST", "/api/config", { provider: "local", model: "ab-stub", baseUrl, access: "workspace", permissionMode: "auto", permissionRules: { allow: [], ask: [], deny: deny.permissionRules!.deny } })).json();
+  const cfg = await (await api(arm, "POST", "/api/config", { ...STUB, access: "workspace", permissionMode: "auto", permissionRules: { allow: [], ask: [], deny: deny.permissionRules!.deny } })).json();
   assert.equal((cfg as { access?: string }).access, "workspace");
-  const provider = { provider: "local", model: "ab-stub" };
+  const provider = STUB;
   const [a, b] = await Promise.all([
     runTask(arm, followup, { runDir: path.join(work, "runs", "mt"), provider, concurrent: true }),
     runTask(arm, deny, { runDir: path.join(work, "runs", "deny"), provider, concurrent: true }),
@@ -258,10 +263,13 @@ test("矩阵管线：并发模式下一道多轮题 + 一道带权限规则的�
   assert.equal(b.m!.errors.denied, 1, JSON.stringify(b.m!.errors));
   assert.equal(b.m!.denied, 1);
   assert.ok(a.activeMs! > 0 && a.activeMs! <= a.wallMs, `只算流的耗时 ${a.activeMs} ≤ 墙钟 ${a.wallMs}`);
-  // 默认档：照这一臂的目录查（目录里的型号按 defaultEffort；不在目录里的按 ["off"]）
-  assert.equal(await wantedEffort(arm, "local", "strata-orca"), "medium");
-  assert.equal(await wantedEffort(arm, "local", "ab-stub"), "off");
-  assert.equal(await wantedEffort(arm, "local", "strata-orca", "xhigh"), "xhigh", "点名的照用");
+  // 默认档：照这一臂的目录查（目录里的型号按 defaultEffort，旧 id 按别名认；不在目录里的按 ["off"]）
+  assert.equal(await wantedEffort(arm, LOCAL_PLUGIN_ID, "strata-orca"), "medium");
+  assert.equal(await wantedEffort(arm, LOCAL_PLUGIN_ID, "no-such-model"), "off");
+  assert.equal(await wantedEffort(arm, LOCAL_PLUGIN_ID, "strata-orca", "xhigh"), "xhigh", "点名的照用");
+  // local/<型号> 写法：这一臂换算成插件那张卡（旧 id 按别名认）；别的写法原样
+  assert.deepEqual(await resolveArmModel(arm, "local", "strata-orca"), { provider: LOCAL_PLUGIN_ID, model: "strata-flash-iq3s" });
+  assert.deepEqual(await resolveArmModel(arm, "deepseek", "x"), { provider: "deepseek", model: "x" });
 });
 
 test("思考档位：目录默认档的推法、设完核对不符就中止", () => {
@@ -347,11 +355,11 @@ test("同一臂的两次运行：全局层记忆互不可见，判分只看这�
   t.after(async () => {
     await arm?.stop();
   });
-  const noKeys = Object.fromEntries(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MIMO_API_KEY", "LOCAL_API_KEY"].map((k) => [k, ""]));
+  const noKeys = Object.fromEntries(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MIMO_API_KEY"].map((k) => [k, ""]));
   const root = path.join(work, "arm");
-  arm = await startArm({ name: "local/ab-stub", harnessDir: path.resolve(import.meta.dirname, "..", ".."), port: await freePort(), root, extraEnv: noKeys });
-  await api(arm, "POST", "/api/config", { provider: "local", model: "ab-stub", baseUrl, access: "workspace", permissionMode: "auto" });
-  const provider = { provider: "local", model: "ab-stub" };
+  arm = await startArm({ name: "local/ab-stub", harnessDir: path.resolve(import.meta.dirname, "..", ".."), port: await freePort(), root, extraEnv: { ...noKeys, ...stubPluginEnv(work, baseUrl) } });
+  await api(arm, "POST", "/api/config", { ...STUB, access: "workspace", permissionMode: "auto" });
+  const provider = STUB;
   const run1 = path.join(work, "runs", "pref-1");
   const run2 = path.join(work, "runs", "pref-2");
   const first = await runTask(arm, pref, { runDir: run1, provider, rep: 1, concurrent: true });
@@ -382,10 +390,10 @@ test("臂里的 Bash 子进程：隔离变量到了、家目录与草稿目录�
   t.after(async () => {
     await arm?.stop();
   });
-  const noKeys = Object.fromEntries(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MIMO_API_KEY", "LOCAL_API_KEY"].map((k) => [k, ""]));
+  const noKeys = Object.fromEntries(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MIMO_API_KEY"].map((k) => [k, ""]));
   const root = path.join(work, "arm");
-  arm = await startArm({ name: "local/ab-stub", harnessDir: path.resolve(import.meta.dirname, "..", ".."), port: await freePort(), root, extraEnv: noKeys });
-  await api(arm, "POST", "/api/config", { provider: "local", model: "ab-stub", baseUrl, access: "workspace", permissionMode: "auto" });
+  arm = await startArm({ name: "local/ab-stub", harnessDir: path.resolve(import.meta.dirname, "..", ".."), port: await freePort(), root, extraEnv: { ...noKeys, ...stubPluginEnv(work, baseUrl) } });
+  await api(arm, "POST", "/api/config", { ...STUB, access: "workspace", permissionMode: "auto" });
   const probe: AbTask = {
     id: "env-probe",
     title: "子进程环境探针",
@@ -400,7 +408,7 @@ test("臂里的 Bash 子进程：隔离变量到了、家目录与草稿目录�
     reference: {},
   };
   const runDir = path.join(work, "runs", "env");
-  const row = await runTask(arm, probe, { runDir, provider: { provider: "local", model: "ab-stub" }, concurrent: true });
+  const row = await runTask(arm, probe, { runDir, provider: STUB, concurrent: true });
   const results = () =>
     fs.readdirSync(arm!.sessionsDir).filter((f) => f.endsWith(".json")).map((f) => JSON.stringify(JSON.parse(fs.readFileSync(path.join(arm!.sessionsDir, f), "utf8")).messages).slice(0, 3000)).join("\n");
   assert.equal(row.pass, true, `探针没写出 env.json：${row.outcome} ${results()}`);

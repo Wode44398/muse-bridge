@@ -34,6 +34,8 @@
   -webkit-user-select: none; user-select: none; }
 .sel-lp.on { visibility: visible; }
 .sel-lp-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+/* 克隆进镜子的正文不重播入场动画、不走过渡（不然每次拿起柄，镜里的字都要再淡入一遍） */
+.sel-lp-in, .sel-lp-in * { animation: none !important; transition: none !important; }
 .sel-lp .sel-lp-ink { transform-origin: 0 0; }
 .sel-lp-stem { position: absolute; left: 65px; width: 2px; border-radius: 1px; background: var(--acc); }
 .sel-lp::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }

@@ -1,0 +1,23 @@
+/* 缩略图长在图标自己的框里：图片 / 视频长在「片」的框里（横幅圆角卡），文稿首页长在「笺」的框里（竖幅）。
+   框的位置和圆角取自 lib/fileIcons.js 的 64 网格。没取到之前看到的就是类型图标，不是一块灰；取到了在框里淡入。
+   用法：<span class="wsthb" style="--s:64px">{图标 svg}<img …></span>；图加载完加 .ok（已缓存的再加 .now 不过渡）。
+   全局样式表：文件页、手里那一叠（DragLayer）、菜单头、简介都用同一份。 */
+.wsthb { position: relative; display: block; width: var(--s); height: var(--s); flex: none; }
+.wsthb > img { position: absolute; left: calc(var(--s) * .09375); top: calc(var(--s) * .1875); width: calc(var(--s) * .8125); height: calc(var(--s) * .625); border-radius: calc(var(--s) * .1016);
+  object-fit: cover; opacity: 0; transition: opacity .36s cubic-bezier(.2, .9, .25, 1); box-shadow: 0 0 0 .5px var(--fi-edge); background: var(--fi-paper); }
+.wsthb > img.ok { opacity: 1; }
+.wsthb > img.now { transition: none; }
+/* 小到只画字形的那一档（≤22px）：框贴着边 */
+.wsthb.xs > img { left: 1px; top: calc(var(--s) * .15); width: calc(var(--s) - 2px); height: calc(var(--s) * .7); border-radius: 3px; }
+/* 文稿首页、音频封面：竖幅的框 */
+.wsthb.doc > img { left: calc(var(--s) * .172); top: calc(var(--s) * .078); width: calc(var(--s) * .656); height: calc(var(--s) * .844); border-radius: calc(var(--s) * .078); object-position: top; background: #fff; }
+/* 系统给的类型图标（桌面壳里没有缩略图提供程序的类型回落成 32×32）：居中摆着，不铺满 */
+.wsthb > img.sys { left: 25%; top: 25%; width: 50%; height: 50%; border-radius: 0; object-fit: contain; box-shadow: none; background: none; opacity: 1; }
+/* 视频：图到了才出播放角标 / 时长 */
+.wsthb-play { position: absolute; left: 50%; top: 50%; width: calc(var(--s) * .3); height: calc(var(--s) * .3); margin: calc(var(--s) * -.15) 0 0 calc(var(--s) * -.15); border-radius: 50%;
+  background: rgba(20, 18, 14, .52); color: #fff; display: grid; place-items: center; opacity: 0; transition: opacity .3s .1s; padding-left: 4%; pointer-events: none; }
+.wsthb-play svg { width: 62%; height: 62%; fill: currentColor; }
+.wsthb > img.ok ~ .wsthb-play { opacity: 1; }
+.wsthb-dur { position: absolute; right: calc(var(--s) * .12); bottom: calc(var(--s) * .22); padding: 0 4px; border-radius: 5px; background: rgba(20, 18, 14, .55); color: #fff;
+  font-size: 10.5px; line-height: 15px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .3s .1s; pointer-events: none; }
+.wsthb > img.ok ~ .wsthb-dur { opacity: 1; }

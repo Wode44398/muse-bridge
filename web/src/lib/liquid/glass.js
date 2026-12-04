@@ -30,34 +30,33 @@ export function sdfOf(s) {
   };
 }
 
+// 二次平滑并集：液滴菜单里「按钮幽灵 ∪ 菜单本体」的融合。放在这里而不是菜单组件里：预热要拿同一个函数把逐像素循环跑熟
+export const smin = (a, b, k) => { const m = Math.min(a, b); if (!(k > 0)) return m; const e = Math.max(k - Math.abs(a - b), 0); return m - e * e * .25 / k; };
+export const fuseSdf = (sA, sB, k) => (x, y) => smin(sA(x, y), sB(x, y), k);
+
 /* ---------- 玻璃的场（figma-glass-math.md §4、§6）：sn＝二维偏移（节点单位），add＝光照，rim＝边缘主高光方向系数 ---------- */
-function rrectNormal(px, py, bx, by, Rr, bevel) {
-  const r = Math.min(bx, by, Rr);
-  const ex = Math.abs(px) - (bx - r), ey = Math.abs(py) - (by - r);
-  const thr = Rr <= bevel ? -bevel : 0;
-  if (Math.max(ex, ey) <= thr) return [0, 0];
-  const lift = Math.max(-Math.min(ex, ey), 0);
-  const nx = ex + lift, ny = ey + lift, L2 = nx * nx + ny * ny;
-  if (!(L2 > 1e-10)) return [0, 0];
-  const s = 1 / Math.sqrt(L2);
-  return [nx * s * Math.sign(px), ny * s * Math.sign(py)];
-}
-function glassField(g, shape, P) {
-  const { W, H, D, x0, y0 } = g, N = W * H;
-  const sn = new Float32Array(2 * N), add = new Float32Array(N);
-  const Dd = P.depth, RI = P.refraction, bev = 1, LI = P.lightIntensity || 0, splay = P.splay || 0;
+// 一张场（一档深度）。圆角矩形的法线直接在循环里算、不另起函数返回数组：这里每档、每个像素都要走一遍
+// （按下透镜 8 档 × 设备分辨率，手机上几十万次），逐像素分配的话头一次按下光垃圾回收就要十来毫秒。
+// dist：这组形状各像素的有向距离（多档共用，可不给）。sn 整张写（带外的像素写 0）；add 只在 wantLight 时写
+// （只有最高档的光照图会被用到）。返回这一档的最大偏移。
+function glassField(g, shape, P, sn, add, dist, wantLight) {
+  const { W, H, D, x0, y0 } = g;
+  const Dd = P.depth, RI = P.refraction, bev = 1, LI = wantLight ? (P.lightIntensity || 0) : 0, splay = P.splay || 0;
   const th = (P.lightAngle || 0) * Math.PI / 180 + Math.PI / 2, lx = Math.cos(th), ly = Math.sin(th);
   const inner = .999 * Dd, rim = RI * .2 * inner;
-  const sdf = sdfOf(shape);
+  const sdf = dist ? null : sdfOf(shape);
   let maxOff = 0;
   const w = shape.w, h = shape.h, rr = Math.min(Math.max(shape.r, 0), w / 2, h / 2);
   const cx = shape.x + w / 2, cy = shape.y + h / 2, bx = w / 2, by = h / 2;
-  const rN = Math.max(rr, Math.max(bev, Dd)), rL = rr;
+  const rN = Math.max(rr, Math.max(bev, Dd));
+  const nr = Math.min(bx, by, rN), ncx = bx - nr, ncy = by - nr, thr = rN <= bev ? -bev : 0;
+  sn.fill(0);
+  if (LI) add.fill(0);
   for (let j = 0; j < H; j++) {
     const y = y0 + (j + .5) / D;
     for (let i = 0; i < W; i++) {
       const x = x0 + (i + .5) / D, o = j * W + i;
-      const d = sdf(x, y);
+      const d = dist ? dist[o] : sdf(x, y);
       if (d < -(Dd + bev) - 1) continue;
       if (d > 2) continue;
       const gg = clamp((d + Dd + bev) / Math.max(1e-5, Dd), 0, 1);
@@ -65,9 +64,15 @@ function glassField(g, shape, P) {
       const tR = clamp((d + bev + 1e-4) / Math.max(1e-5, .7 * bev + 1e-4), 0, 1);
       const mag = magIn + (rim - magIn) * tR;
       const px = x - cx, py = y - cy;
-      const n0 = rrectNormal(px, py, bx, by, rN, bev), nL = rrectNormal(px, py, bx, by, rL, bev);
+      let n0x = 0, n0y = 0;
+      const ex = Math.abs(px) - ncx, ey = Math.abs(py) - ncy;
+      if (!(Math.max(ex, ey) <= thr)) {
+        const lift = Math.max(-Math.min(ex, ey), 0);
+        const nx = ex + lift, ny = ey + lift, L2 = nx * nx + ny * ny;
+        if (L2 > 1e-10) { const s = 1 / Math.sqrt(L2); n0x = nx * s * Math.sign(px); n0y = ny * s * Math.sign(py); }
+      }
       const pl = Math.hypot(px, py), rx = pl > 1e-5 ? px / pl : 0, ry = pl > 1e-5 ? py / pl : 0;
-      const Nx = n0[0] * (1 - splay) + rx * splay, Ny = n0[1] * (1 - splay) + ry * splay;
+      const Nx = n0x * (1 - splay) + rx * splay, Ny = n0y * (1 - splay) + ry * splay;
       sn[2 * o] = -Nx * mag; sn[2 * o + 1] = -Ny * mag;
       maxOff = Math.max(maxOff, Math.abs(sn[2 * o]), Math.abs(sn[2 * o + 1]));
       if (LI) {
@@ -76,15 +81,20 @@ function glassField(g, shape, P) {
       }
     }
   }
-  return { sn, add, maxOff };
+  return maxOff;
 }
 
 /* ---------- 图像缓存与编码：同形状、同参数、同分辨率的场只烘一次（整页几十个开关共用一套） ---------- */
+// 一组位移图几十到几百 KB（base64），现在控件一挂上就会预烘（lib/liquid/warm.js），窗口拖来拖去时尺寸一多攒得很快：按总字节封顶
 const cache = new Map();
-function memo(key, fn) {
-  let v = cache.get(key);
-  if (v === undefined) { v = fn(); cache.set(key, v); if (cache.size > 200) cache.delete(cache.keys().next().value); }
-  return v;
+const CACHE_BYTES = 24 * 1048576, CACHE_MAX = 200;
+let cacheBytes = 0;
+function trimCache() {
+  while (cache.size > 1 && (cache.size > CACHE_MAX || cacheBytes > CACHE_BYTES)) {
+    const k = cache.keys().next().value;
+    cacheBytes -= cache.get(k).bytes;
+    cache.delete(k);
+  }
 }
 // CPU 画布：GPU 加速画布每次 toDataURL 都要等 GPU 读回（实测每张 200–300ms），CPU 画布≈0
 let cv = null, cx2 = null;
@@ -102,6 +112,73 @@ function dispURL(g, sn, scale, light) {
   }
   c.putImageData(img, 0, 0);
   return cv.toDataURL();
+}
+
+// 一组位移图（同形状、同参数、同分辨率；按下透镜随按下进度要 LEVELS 档深度）。逐档按需烘：
+// 原来 8 档全压在头一次按下的那一帧里（手机上一百多毫秒，「头一次按会卡一下」的大头）；现在那一帧只烘用得上的那一档，
+// 其余的由 lib/liquid/warm.js 趁空闲补齐——通常控件挂上不久就已烘完，按下时一档都不用现算。
+// 定标（scale）与光照图取自最高档，所以最高档在建的时候就算（与原来「从最高档往下烘」是同一份结果，逐字节相同）。
+class FieldSet {
+  constructor(g, shape, ge, levels) {
+    this.g = g; this.shape = shape; this.ge = ge; this.levels = levels;
+    this.maps = new Array(levels).fill(null);
+    this.bytes = 0;
+    const N = g.W * g.H;
+    this.sn = new Float32Array(2 * N);
+    // 多档共用一遍有向距离（Float64：和逐档现算是同一个数）
+    this.dist = null;
+    if (levels > 1) {
+      const dist = (this.dist = new Float64Array(N)), sdf = sdfOf(shape), { W, H, D, x0, y0 } = g;
+      for (let j = 0; j < H; j++) { const y = y0 + (j + .5) / D; for (let i = 0; i < W; i++) dist[j * W + i] = sdf(x0 + (i + .5) / D, y); }
+    }
+    this.top = ge.lightIntensity ? new Float32Array(N) : null;
+    this.maxOff = glassField(g, shape, { ...ge, depth: ge.depth * levels / levels }, this.sn, this.top, this.dist, true);
+    this.scale = Math.max(1, 2 * this.maxOff * (1 + (ge.dispersion || 0) * .2) + 1);
+    this.put(levels);
+  }
+  put(lv) {
+    const url = (this.maps[lv - 1] = dispURL(this.g, this.sn, this.scale, this.top));
+    this.bytes += url.length; cacheBytes += url.length;
+    if (this.done) this.sn = this.dist = this.top = null;   // 全烘完，暂存可以放了
+  }
+  get done() { return this.maps.every(Boolean); }
+  map(lv) {
+    if (!this.maps[lv - 1]) {
+      glassField(this.g, this.shape, { ...this.ge, depth: this.ge.depth * lv / this.levels }, this.sn, null, this.dist, false);
+      this.put(lv);
+    }
+    return this.maps[lv - 1];
+  }
+  // 空闲预烘：烘下一档还没有的，返回还剩不剩
+  step() {
+    const i = this.maps.indexOf(null);
+    if (i >= 0) this.map(i + 1);
+    return !this.done;
+  }
+}
+// 材质规格 → 位移图组要的那几个量（Material.build 与空闲预烘共用，键必须一致）
+function fieldParams(sp) {
+  const gi = sp.layers.findIndex((L) => (L.effects || []).some((e) => e.type === 'GLASS'));
+  const GL = sp.layers[gi], ge = GL.effects.find((e) => e.type === 'GLASS'), gs = GL.shape || GL;
+  const w = gs.w, h = gs.h;
+  const FD = Math.min(Math.min(3, window.devicePixelRatio || 1), sp.fieldDpr || .5);
+  const levels = sp.dynamicDepth ? LEVELS : 1;
+  return { gi, ge, gs, w, h, FD, levels, key: 'S|' + [w, h, gs.r, FD, levels].join(',') + JSON.stringify(ge) };
+}
+function fieldSet(P) {
+  let fs = cache.get(P.key);
+  if (!fs) {
+    const { w, h, FD } = P;
+    fs = new FieldSet({ x0: 0, y0: 0, W: Math.max(1, Math.round(w * FD)), H: Math.max(1, Math.round(h * FD)), D: FD }, { x: 0, y: 0, w, h, r: P.gs.r }, P.ge, P.levels);
+    cache.set(P.key, fs);
+    trimCache();
+  }
+  return fs;
+}
+// 空闲预烘的入口：给一份材质规格（同 new Material 的 spec），返回「烘一步」的函数（还有剩就返回 true）。头一步建组并烘最高档。
+export function fieldBaker(spec) {
+  let fs = null;
+  return () => { if (!fs) { fs = fieldSet(fieldParams(spec)); return !fs.done; } return fs.step(); };
 }
 
 /* ---------- SVG 滤镜图 ---------- */
@@ -194,6 +271,10 @@ function cssPaint(blend, rgb, a, dark) {
   if (blend === 'LINEAR_BURN') { const b0 = dark ? .11 : .95; c = c.map((v) => clamp((b0 + v - 1) / b0, 0, 1)); }
   return { color: `rgba(${c.map((v) => Math.round(v * 255)).join(',')},${(+a).toFixed(4)})`, mode: CSS_BLEND[blend] || 'normal' };
 }
+// 暗色下 LINEAR_BURN 的细线（描边、发丝投影）不画：按 b₀ = 0.11 等效出来是「乘纯黑」，菜单 / 透镜浮到图片、亮正文、
+// 象牙色开关轨道上就是一道黑边（真 LINEAR_BURN 只减一个常量，暗底上本来就看不出）。与烘焙贴图去黑环同一口径
+// （design/ios27-settings/tools/dering.py）；主页玻璃、Dock 也早就去掉了这道线。亮色乘 0.8 上下的淡灰线照旧。
+const darkBurnLine = (blend, dark) => dark && blend === 'LINEAR_BURN';
 const radiusOf = (q) => Math.min(Math.max(q.r || 0, 0), q.w / 2, q.h / 2);
 // 边缘主高光（figma-glass-math.md §6 的 L1、L2）：光源角 0° 时方向系数只和法线竖直分量有关 → 0.6px 内环 × 竖向渐变遮罩
 function rimCss(q, ge) {
@@ -221,6 +302,7 @@ function decorSpecs(layers, gi, ge, dark, extraFills, opt = {}) {
       groups.get(k).push(e);
     }
     if (opt.hair !== false) for (const list of groups.values()) {
+      if (darkBurnLine(list[0].blend, dark)) continue;
       const p = cssPaint(list[0].blend, list[0].color, list[0].color[3], dark);
       push(li, q, { boxShadow: list.map((e) => `${e.x}px ${e.y}px ${(2 * .4227 * e.radius).toFixed(2)}px ${e.spread || 0}px ${p.color}`).join(', '), mixBlendMode: p.mode });
     }
@@ -241,6 +323,7 @@ function decorSpecs(layers, gi, ge, dark, extraFills, opt = {}) {
       else { push(li, q, { boxShadow: sh, mixBlendMode: p.mode }); last = D[D.length - 1]; last.key = p.mode + p.color; }
     }
     for (const st of L.strokes || []) {
+      if (darkBurnLine(st.blend, dark)) continue;
       const p = cssPaint(st.blend, st.color, st.opacity, dark);
       push(li, q, { boxShadow: `inset 0 0 0 ${L.strokeWeight}px ${p.color}`, mixBlendMode: p.mode });
     }
@@ -282,31 +365,16 @@ export class Material {
   }
   build() {
     const sp = this.spec, dark = !!sp.dark;
-    const gi = (this.gi = sp.layers.findIndex((L) => (L.effects || []).some((e) => e.type === 'GLASS')));
-    const GL = sp.layers[gi], ge = GL.effects.find((e) => e.type === 'GLASS'), gs = GL.shape || GL;
+    const P = fieldParams(sp), ge = P.ge, gs = P.gs, w = P.w, h = P.h, levels = P.levels;
+    const gi = (this.gi = P.gi);
     this.box = [gs.x, gs.y, gs.w, gs.h];
     this.radius = radiusOf(gs);
-    const w = gs.w, h = gs.h;
-    const FD = Math.min(Math.min(3, window.devicePixelRatio || 1), sp.fieldDpr || .5);
-    const lf = { x0: 0, y0: 0, W: Math.max(1, Math.round(w * FD)), H: Math.max(1, Math.round(h * FD)), D: FD };
-    const shape = { x: 0, y: 0, w, h, r: gs.r };
-    const levels = sp.dynamicDepth ? LEVELS : 1;
     const CA = (ge.dispersion || 0) * .2;
-    const { maps, scale, maxOff } = memo('S|' + [w, h, gs.r, FD, levels].join(',') + JSON.stringify(ge), () => {
-      const maps = [];
-      let scale = 0, top = null, maxOff = 0;
-      for (let lv = levels; lv >= 1; lv--) {
-        const fld = glassField(lf, shape, { ...ge, depth: ge.depth * lv / levels });
-        if (!scale) { maxOff = fld.maxOff; scale = Math.max(1, 2 * fld.maxOff * (1 + CA) + 1); }
-        if (lv === levels && ge.lightIntensity) top = fld.add;
-        maps[lv - 1] = dispURL(lf, fld.sn, scale, top);
-      }
-      return { maps, scale, maxOff };
-    });
+    const fs = fieldSet(P), scale = fs.scale, maxOff = fs.maxOff;
     this.filter.setAttribute('width', w); this.filter.setAttribute('height', h);
     this.filter.replaceChildren();
     const G = new Graph(this.filter);
-    const map = G.img(w, h); map.setAttribute('href', maps[maps.length - 1]);
+    const map = G.img(w, h);   // 位移图由 apply() 按当前档位挂（build 末尾就会调到）
     const sig0 = ge.frost / Math.sqrt(6);
     const blur = G.add('feGaussianBlur', { stdDeviation: sig0, edgeMode: 'duplicate' }, ['SourceGraphic']);
     const facs = CA / 2 * maxOff < .5 ? [1] : [1 + CA / 2, 1, 1 - CA / 2];
@@ -318,7 +386,7 @@ export class Material {
       Gs = G.comp('arithmetic', G.comp('arithmetic', ch[0]._r, ch[1]._r, [0, 1, 1, 0])._r, ch[2]._r, [0, 1, 1, 0])._r;
     }
     if (ge.lightIntensity) G.comp('arithmetic', Gs, G.chanGray(map._r, 2)._r, [0, 1, 1, -.5]);
-    this.dyn = { blur, sig0, glass: { maps, map, disp, facs, scale, levels } };
+    this.dyn = { blur, sig0, glass: { fs, map, disp, facs, scale, levels } };
     const { D, external } = decorSpecs(sp.layers, gi, ge, dark, sp.extraFills || []);
     this.decorSpec = D;
     this.external = external;
@@ -374,7 +442,7 @@ export class Material {
     if (!dy) return;
     dy.blur.setAttribute('stdDeviation', Math.sqrt(dy.sig0 * dy.sig0 + st.preBlur * st.preBlur).toFixed(3));
     const gl = dy.glass, k = clamp(st.depth, 0, 1), lv = Math.max(1, Math.ceil(k * gl.levels - 1e-6));
-    if (gl.lv !== lv) { gl.lv = lv; gl.map.setAttribute('href', gl.maps[lv - 1]); }
+    if (gl.lv !== lv) { gl.lv = lv; gl.map.setAttribute('href', gl.fs.map(lv)); }
     const sc = gl.levels === 1 ? 1 : k / (lv / gl.levels);
     gl.disp.forEach((el, i) => el.setAttribute('scale', (gl.facs[i] * gl.scale * sc).toFixed(3)));
   }
@@ -387,6 +455,7 @@ export class Material {
    内阴影、边缘高光画成 CSS 元素，按菜单本体摆放（按钮残影消失、接近终态尺寸时才淡入）。光照项省略（运动中看不出）。
    spec = { layers: kit Medium 的两层（同一形状）, dark, fastDpr }
    ====================================================================== */
+let sdfBuf = null;
 export class MorphGlass {
   constructor(spec) {
     this.spec = spec;
@@ -408,7 +477,7 @@ export class MorphGlass {
     const m = G.transferA(sdfA._r, 'linear', { slope: K, intercept: .5 - .5 * K });
     let outside = 'SourceGraphic';
     const hair = (L0.effects || []).find((e) => e.type === 'DROP_SHADOW' && e.blend !== 'NORMAL' && !e.x && !e.y);
-    if (hair) {
+    if (hair && !darkBurnLine(hair.blend, dark)) {
       const g = G.transferA(sdfA._r, 'linear', { slope: K, intercept: .5 - .5 * K + (hair.spread || 0) * DPR });
       const ring = G.comp('out', g._r, m._r);
       const p = cssPaint(hair.blend, hair.color, 1, dark);
@@ -425,10 +494,13 @@ export class MorphGlass {
     const D = this.spec.fastDpr || .5, ge = this.ge;
     const W = Math.max(1, Math.round(box[2] * D)), H = Math.max(1, Math.round(box[3] * D)), N = W * H;
     const X = (i) => box[0] + (i + .5) / D, Y = (j) => box[1] + (j + .5) / D;
-    const S = new Float32Array(N);
+    // 暂存按需变大、不逐帧新建（一帧两块各几百 KB，展开一次能攒出十来毫秒的垃圾回收）；下面两遍循环把用到的格子全写一遍
+    const S = sdfBuf && sdfBuf.length >= N ? sdfBuf : (sdfBuf = new Float32Array(N));
     for (let j = 0; j < H; j++) { const y = Y(j); for (let i = 0; i < W; i++) S[j * W + i] = sdf(X(i), y); }
     const Dd = ge.depth, RI = ge.refraction, bev = 1, inner = .999 * Dd, rim = RI * .2 * inner, splay = ge.splay || 0;
-    const c = canvas(W, H), img = c.createImageData(W, H), px = img.data;
+    const c = canvas(W, H);
+    if (!this.img || this.img.width !== W || this.img.height !== H) this.img = c.createImageData(W, H);
+    const img = this.img, px = img.data;
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const o = j * W + i, d = S[o], q = o * 4;
       px[q] = clamp(.5 - d / SDF_RANGE, 0, 1) * 255; px[q + 3] = 255;

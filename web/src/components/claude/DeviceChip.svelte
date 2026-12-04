@@ -11,6 +11,7 @@
   import { isNativeDesktop } from '../../lib/nativeDesktop.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { clampX } from '../../lib/clampx.js';
+  import { menuPop, menuNav, backdropOut } from '../../lib/menuMotion.js';
   import { t } from '../../lib/i18n.js';
 
   let open = $state(false), btn = $state(), dir = $state('up'), err = $state('');
@@ -19,6 +20,7 @@
   // 只跟着会话 id 走：loadLink 同步读写 devices.link，不隔开的话 effect 会依赖上自己写的状态，切一次会话跑三四遍
   $effect(() => { const sid = session.id; untrack(() => loadLink(sid || '')); });
   $effect(() => { if (open) return pushBackLayer(() => { open = false; }); });
+  // 桌面 Esc / 方向键 / 关后焦点回输入框：菜单上的 use:menuNav（Esc 截在 window 捕获阶段，不会落到输入栏被当成「停下任务」）
 
   const cur = $derived(effectiveDevice(session.id));
   const show = $derived(devices.enabled && (devices.list.length > 0 || isNativeDesktop()));
@@ -70,8 +72,9 @@
     </button>
 
     {#if open}
-      <button class="backdrop" aria-label={t('关闭')} onclick={() => (open = false)}></button>
-      <div class="menu" class:down={dir === 'down'} role="menu" use:clampX={{ anchor: 'left' }}>
+      <button class="backdrop" data-mm-bd aria-label={t('关闭')} onclick={() => (open = false)} out:backdropOut></button>
+      <div class="menu mm-stagger" class:down={dir === 'down'} role="menu" use:clampX={{ anchor: 'left' }}
+        use:menuNav={{ onClose: () => (open = false), trigger: btn, restore: 'composer' }} transition:menuPop={{ at: btn }}>
         <div class="mh">{session.id ? t('这个会话连哪台电脑') : t('新对话连哪台电脑')}</div>
         <button type="button" class="mi" role="menuitemradio" aria-checked={selected === 'auto'} onclick={() => choose('auto')}>
           <span class="txt">
@@ -101,7 +104,7 @@
         {#if !devices.list.length}
           <div class="mf">{isNativeDesktop() ? t('登录后这台电脑会自动出现在这里') : t('在电脑上装 bridge 桌面客户端并登录同一个账号，它就会出现在这里')}</div>
         {/if}
-        {#if canOpenSettingsFromChat}<button type="button" class="mf link" onclick={manage}>{t('管理设备…')}</button>{/if}
+        {#if canOpenSettingsFromChat}<button type="button" class="mf link" role="menuitem" onclick={manage}>{t('管理设备…')}</button>{/if}
       </div>
     {/if}
   </div>
@@ -113,12 +116,15 @@
   .chip {
     display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 7px 0 6px; border: 0; border-radius: 6px;
     font-size: 13px; line-height: 19px; color: var(--serif); min-width: 0; max-width: 220px;
-    background-color: var(--bg); background-image: linear-gradient(var(--hover), var(--hover));
+    /* 底色与页底色预混成实色（同 WorkspaceChips 的 --wc-bg）：芯片浮在正文上，悬停时也不能变半透明 */
+    --dc-bg: color-mix(in srgb, #fff 7%, var(--bg)); --dc-bg-hi: color-mix(in srgb, #fff 10%, var(--bg));
+    background-color: var(--wc-bg, var(--dc-bg));
     box-shadow: var(--wc-ring, none);
     transition: background-color var(--mo-micro) var(--ea-std), color var(--mo-micro) var(--ea-std);
   }
-  .chip:active { background: var(--hover-strong); color: var(--text); }
-  @media (hover: hover) { .chip:hover { background: var(--hover-strong); color: var(--text); } }
+  :global(html[data-theme="light"]) .chip { --dc-bg: color-mix(in srgb, #000 5%, var(--bg)); --dc-bg-hi: color-mix(in srgb, #000 7%, var(--bg)); }
+  .chip:active { background-color: var(--wc-bg-hi, var(--dc-bg-hi)); color: var(--text); }
+  @media (hover: hover) { .chip:hover { background-color: var(--wc-bg-hi, var(--dc-bg-hi)); color: var(--text); } }
   .ic { flex: none; width: 15px; height: 15px; }
   .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: .5; }
@@ -127,23 +133,29 @@
   .dot.idle { display: none; }
 
   .backdrop { position: fixed; inset: 0; z-index: 60; }
+  /* 全站菜单那一套：圆角 12、内边距 5、行圆角 8；进退场由 transition:menuPop 管（从芯片那一角长出来）。
+     这里的行是两行（名字 + 一行说明），行高 32 当下限，内容撑高 */
   .menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 61; width: max-content; min-width: 240px; max-width: min(340px, 92vw);
-    padding: 6px 0; background: var(--q-card); border-radius: 12px; box-shadow: var(--q-shadow); max-height: 70vh; overflow-y: auto;
-    animation: dvcPop var(--mo-quick, .16s) var(--ea-decel, ease-out); cursor: default; }
+    padding: var(--mm-pad); background: var(--q-card); border-radius: var(--mm-radius); box-shadow: var(--q-shadow); max-height: 70vh; overflow-y: auto;
+    cursor: default; }
   .menu.down { bottom: auto; top: calc(100% + 8px); }
-  @keyframes dvcPop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
-  .mh { padding: 4px 12px; font-size: 12px; color: var(--muted); }
-  .mi { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 7px 12px; text-align: left; color: var(--text); }
+  .mh { padding: 6px var(--mm-row-px) 4px; font-size: var(--mm-head-fs); color: var(--muted); }
+  .mi { width: 100%; min-height: var(--mm-row-h); display: flex; align-items: flex-start; gap: var(--mm-gap); padding: 6px var(--mm-row-px);
+    border-radius: var(--mm-row-r); text-align: left; color: var(--text); transition: background-color 60ms ease; }
   .mi .dot { margin-top: 7px; }
   .mi:active { background: var(--hover); }
   @media (hover: hover) { .mi:hover { background: var(--hover); } }
+  .mi:focus-visible { outline: none; background: var(--hover); }
+  /* 点中的那一行先亮一下，菜单退场那段时间里一直亮着（menuNav 运行时挂的类） */
+  .mi:global(.mm-picked), .mf.link:global(.mm-picked) { background: var(--hover-strong); }
   .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .nm { display: flex; align-items: center; gap: 6px; font-size: 13.5px; line-height: 19px; }
+  .nm { display: flex; align-items: center; gap: 6px; font-size: var(--mm-fs); line-height: 20px; }
   .ds { font-size: 12px; line-height: 16px; color: var(--muted); }
   .badge { padding: 0 5px; border-radius: 4px; font-size: 10.5px; line-height: 15px; color: var(--muted); background: var(--hover-strong, var(--hover)); }
-  .ck { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--text); }
-  .er { padding: 4px 12px; font-size: 12px; color: var(--crit, #d9534f); }
-  .mf { display: block; width: 100%; text-align: left; padding: 6px 12px 2px; margin-top: 4px; border-top: 1px solid var(--divider); font-size: 11.5px; color: var(--muted); }
-  .mf.link { color: var(--text); padding-bottom: 4px; }
+  .ck { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--text); }
+  .er { padding: 4px var(--mm-row-px); font-size: 12px; color: var(--crit, #d9534f); }
+  .mf { display: block; width: 100%; text-align: left; padding: 6px var(--mm-row-px) 2px; margin-top: var(--mm-sep-my); border-top: 1px solid var(--divider); font-size: 11.5px; color: var(--muted); }
+  .mf.link { min-height: var(--mm-row-h); padding: 0 var(--mm-row-px); border-radius: 0 0 var(--mm-row-r) var(--mm-row-r); color: var(--text); font-size: 13px; }
   @media (hover: hover) { .mf.link:hover { background: var(--hover); } }
+  .mf.link:focus-visible { outline: none; background: var(--hover); }
 </style>

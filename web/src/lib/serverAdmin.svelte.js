@@ -8,6 +8,7 @@ import { api, getToken } from './api.js';
 import { apiUrl } from './server.js';
 import { t, locale } from './i18n.js';
 import { busOn } from './bus.js';
+import { ui } from './state.svelte.js';
 
 // 「由 X 托管」整句：服务端 supervisor() 回的是机器值（systemd / docker / pm2 / windows / desktop）。
 // desktop = 桌面客户端托管的本机服务端（壳设 BRIDGE_SUPERVISED=desktop），windows = Windows 启动器（bridge-service.mjs）；
@@ -37,7 +38,15 @@ export const sa = $state({
   accounts: [],
   devs: null,            // /api/devices?all=1：全部设备 + 客户端最新版（设备页）
   publicAccess: null,    // /api/admin/public-access：公网访问（内置隧道 / 自己的域名）的完整状态
+  direct: false,         // 从设置「服务器」分组的某一行直接打开到某一页：手机上直接是那一页，返回即关控制台
 });
+
+// 设置「服务器」分组（服务状态 / 公网访问 / 成员与额度里的几行）直接打开控制台的某一页
+export function openServerAdmin(page) {
+  sa.page = page || 'overview';
+  sa.direct = !!page;
+  ui.serverAdminOpen = true;
+}
 
 // 页面在前台才轮询（控制台开着但切到别的标签 / 最小化时别白拉）
 export const pageVisible = () => typeof document === 'undefined' || !document.hidden;

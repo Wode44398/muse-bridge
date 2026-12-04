@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import test, { afterEach } from "node:test";
 import { AgentState } from "./agent/state.ts";
 import { INTERNAL_TOKEN_HEADER } from "./api-auth.ts";
+import { writeLocalPlugin } from "./test-harness/local-plugin.ts";
 import { createSession, dropSession, lookupClientRun, startRun, steerSession, stopSession, type Session } from "./session.ts";
 import { Sandbox } from "./sandbox.ts";
 import { killTree } from "./tools/bash.ts";
@@ -141,6 +142,9 @@ test("真 harness：同一条重发不起第二轮（409 duplicate_run）；带�
   const providerBase = `http://127.0.0.1:${(provider.address() as net.AddressInfo).port}/v1`;
 
   const ws = temp("dimensio-m2-live-");
+  // 假服务挂成本机模型插件那张卡（12-04 起本机模型是插件；下面按旧写法点名 local，经接管落到这张卡）
+  const providersDir = temp("dimensio-m2-providers-");
+  writeLocalPlugin(providersDir, { baseUrl: providerBase });
   const port = await freePort();
   const TOKEN = "m2-DUMMY-process-token";
   const child = spawn(process.execPath, ["server/index.ts"], {
@@ -154,6 +158,7 @@ test("真 harness：同一条重发不起第二轮（409 duplicate_run）；带�
       HARNESS_ENV_FILE: path.join(ws, "no-such.env"),
       DIMENSIO_OUTBOUND_PROXY: "off",
       WORKSPACE_DIR: ws,
+      DIMENSIO_CUSTOM_PROVIDERS_DIR: providersDir,
       BRIDGE_PORT: "",
     },
     stdio: ["ignore", "pipe", "pipe"],

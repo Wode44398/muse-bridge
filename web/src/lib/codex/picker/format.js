@@ -135,7 +135,7 @@ export function accountsText(ids, accounts, labelOf = (a) => a.label || a.id) {
 // 按型号名认品牌（BrandLogo 的 logoKey）。服务没带标（自定义服务、转发站）时拿它补；认不出回空串。
 const MODEL_BRANDS = [
   [/\b(gpt|o\d|codex|openai)/i, 'openai'], [/claude|anthropic/i, 'claude-color'], [/gemini|gemma/i, 'gemini-color'],
-  [/deepseek/i, 'deepseek-color'], [/qwen|qwq/i, 'qwen-color'], [/kimi|moonshot/i, 'kimi-color'], [/glm|zhipu|chatglm/i, 'zhipu-color'],
+  [/deepseek/i, 'deepseek-color'], [/qwen|qwq/i, 'qwen-color'], [/kimi|moonshot|^k\d+(?:\.\d+)?(?:$|[\s-](?!think(?![a-z])))/i, 'kimi-color'], [/glm|zhipu|chatglm/i, 'zhipu-color'],
   [/grok|xai/i, 'grok'], [/mistral|magistral|codestral/i, 'mistral-color'], [/llama|muse/i, 'meta-color'], [/minimax|abab/i, 'minimax-color'],
   [/doubao|seed/i, 'doubao-color'], [/hunyuan|\bhy\d/i, 'hunyuan-color'], [/ernie|wenxin/i, 'wenxin-color'], [/mimo/i, 'xiaomimimo'],
   [/step-?\d|stepfun/i, 'stepfun-color'], [/nova/i, 'nova-color'], [/command-?r|cohere/i, 'cohere-color'],

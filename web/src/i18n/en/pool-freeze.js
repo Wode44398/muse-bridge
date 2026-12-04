@@ -1,0 +1,52 @@
+// 英文界面文案 · 号池「冻结」（Claude 订阅号池、Antigravity、Codex 三个号池共用；键 = 中文原文，见 lib/i18n.js）
+export default {
+  // 时长与状态（lib/poolFreeze.svelte.js）
+  '冻结时长::1 小时': '1 hr',
+  '冻结时长::5 小时': '5 hrs',
+  '冻结时长::1 天': '1 day',
+  '冻结时长::7 天': '7 days',
+  '冻结时长::手动解冻': 'Manual',
+  '直到手动解冻': 'Until you unfreeze it',
+  '马上解冻': 'Unfreezing now',
+  '{n} 分钟后解冻': { one: 'Unfreezes in {n} min', other: 'Unfreezes in {n} min' },
+  '{time} 解冻': 'Unfreezes at {time}',
+  '明天 {time} 解冻': 'Unfreezes tomorrow at {time}',
+  '{month}月{day}日 {time} 解冻': 'Unfreezes {month}/{day} at {time}',
+  '已冻结 · {when}': 'Frozen · {when}',
+  '已冻结': 'Frozen',
+  '冻结': 'Freeze',
+  '解冻': 'Unfreeze',
+
+  // 桌面：行尾雪花钮与小卡（desktop/settings/PoolFreeze.svelte）
+  '冻结这个号': 'Freeze this account',
+  '冻结设置': 'Freeze settings',
+  '冻结「{name}」': 'Freeze “{name}”',
+  '「{name}」冻结着': '“{name}” is frozen',
+  '不接新请求，自动换号也不会选它；正在它上面跑的任务下一步换到别的号。': 'It takes no new requests and auto-switching skips it; tasks running on it move to another account at their next step.',
+  '冻多久': 'Freeze for',
+  '改成冻多久': 'Change to',
+  '改时长': 'Change',
+  '立即解冻': 'Unfreeze now',
+
+  // 手机：账号页的「冻结」一组（components/settings/ios/FreezeGroup.svelte）
+  '暂时让它歇着，可以定时自动解冻': 'Set it aside for a while, optionally on a timer',
+  '冻结期间这个号不接任何新请求，自动换号也不会选它；正在它上面跑的任务下一步就换到别的号。': 'While frozen, this account takes no new requests and auto-switching never picks it. Tasks running on it move to another account at their next step.',
+  '冻结期间不开新会话，选号和撞线换号都不选它；钉在它上面的会话下次发消息时先迁到别的号再跑。': 'While frozen, no new chats start on it and neither account picking nor limit switching chooses it. Chats pinned to it move to another account the next time you send a message.',
+  '整个不用了：钉在它上面的会话也打不开': 'Off entirely: chats pinned to it can’t be opened either',
+
+  // 控制台（components/admin/SaAccounts.svelte）
+  '已冻结 {name}': 'Froze {name}',
+  '已解冻 {name}': 'Unfroze {name}',
+
+  // 换号理由与提示
+  '原来的号被冻结了': 'The previous account was frozen',
+  '原来的号冻结了，已换到 {to} 接着跑': 'The previous account was frozen; switched to {to} and kept going',
+
+  // 服务端报错（显示处 tr()）
+  '至少要留一个没冻结的号': 'Keep at least one account unfrozen',
+  '这个号冻结着，先解冻再切过去': 'This account is frozen. Unfreeze it before switching to it',
+  '删掉它以后号池里只剩冻结的号了，先解冻一个': 'Deleting it would leave only frozen accounts. Unfreeze one first',
+  'Codex 账号「{name}」冻结着': 'Codex account “{name}” is frozen',
+  '这个会话所在的 Codex 账号「{name}」冻结了，号池里暂时没有能接手的号': 'This chat’s Codex account “{name}” is frozen, and no other account can take over right now',
+  '号池里暂时没有可用的 Codex 账号（都在冷却、停用、冻结或未登录）': 'No Codex account is available right now (all cooling down, disabled, frozen, or signed out)',
+};

@@ -9,7 +9,6 @@ import { observeWire } from "./wire-fingerprint.ts";
 import { fetchReconnect } from "../net-proxy.ts";
 import { TOOL_PROGRESS_EVERY_MS } from "./anthropic.ts";
 import { hostedTiers, modelLimits, modelSpec, modelSupportsImages, modelSupportsVideo, modelSupportsAudio, providerMediaBudget } from "../catalog.ts";
-import { localModelBaseUrl, strataVariantMismatch, strataVariantOf } from "../localai.ts";
 import { applyCustomThinking, floorTierWhenNoOff } from "../custom-tiers.ts";
 import { MK } from "../model-knowledge.ts";
 import { applyCustomParams } from "../custom-params.ts";
@@ -55,8 +54,7 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
     compactAt: limits.compactAt,
     mediaBudget: providerMediaBudget(cfg.provider, cfg.model),
   };
-  // 本机两台引擎同属 local 这一家、端口不同：Strata 那个型号去 8081（localai.ts），其余照会话里的地址
-  const baseUrl = ((cfg.provider === "local" ? localModelBaseUrl(cfg.model) : undefined) ?? cfg.baseUrl ?? DEFAULTS.baseUrl).replace(/\/$/, "");
+  const baseUrl = (cfg.baseUrl ?? DEFAULTS.baseUrl).replace(/\/$/, "");
   const custom = cfg.custom;
   const host = cfg.host;
   // 线路：自定义服务看实际上游主机（地址是本机网关），自带厂商看直连地址。同一个型号在百炼、OpenRouter、直连上
@@ -85,11 +83,10 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
   const upstream = custom ? custom.upstreamHost ?? "" : host?.upstreamHost || hostOf(baseUrl);
   const replaySeen = declaredReplay === undefined && !replayReasoning && !MK.tableEntry(cfg.model) && !OPENAI_OFFICIAL_RE.test(upstream);
   // 并行工具调用：默认不并行的线路显式打开（百炼的 parallel_tool_calls 默认 false、llama.cpp 的 llama-server 同样默认 false，
-  // 不发就一轮只出一个调用）。别的线路默认就允许，不发这个字段（有的端点不认）
+  // 不发就一轮只出一个调用）。别的线路默认就允许，不发这个字段（有的端点不认）。本机模型插件的路由按引擎再改（Strata 删掉）
   const sendParallel =
     route === "dashscope" ||
     cfg.provider === "qwen" ||
-    (cfg.provider === "local" && !strataVariantOf(cfg.model)) ||
     (Boolean(custom) && MK.isLocalHost(upstream));
   // 按档位表发的型号：自定义服务的，或托管在自带厂商服务里的别家型号
   const tiered = custom ? custom.model : hosted;
@@ -105,15 +102,6 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
     model: cfg.model,
     capabilities,
     async *stream(turn: Turn, signal?: AbortSignal): AsyncIterable<StreamEvent> {
-      // 本机 Strata 几个变体共用 8081、服务对 model 字段来者不拒：在跑的不是会话选的那个变体就不发（localai.ts），别让换了的模型静默作答
-      // （只对 Strata 的型号 await：别的型号照旧同步走到 fetch，不多让一拍）
-      if (cfg.provider === "local" && strataVariantOf(cfg.model)) {
-        const clash = await strataVariantMismatch(cfg.model);
-        if (clash) {
-          yield { e: "error", kind: "local_variant_mismatch", retriable: false, class: "bad_request", compress: false, summary: clash, raw: clash };
-          return;
-        }
-      }
       const replayOk = !replayRefused;
       let body = encode(turn, cfg.model, capabilities, replayReasoning && replayOk, replayEmpty && replayOk, replaySeen && replayOk, replayDetailsOn && replayOk);
       const level = turn.budget.thinking ?? "off";
@@ -214,20 +202,6 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
         body.max_completion_tokens = body.max_tokens;
         delete body.max_tokens;
         delete body.reasoning_effort;
-      } else if (cfg.provider === "local") {
-        // 本机 llama.cpp。Qwen3.8 把思考档位做在 chat template 里，顶层的
-        // reasoning_effort 不起作用（llama-server 直接忽略未知字段，不会报错，
-        // 所以走错通道的表现是「档位调了却没反应」而不是 400）——必须经
-        // chat_template_kwargs 下发。R4（#40）：按本机实际加载的模板——只认
-        // low / medium / xhigh（'high' 被模板改写成 xhigh），别的值 raise_exception、
-        // llama-server 拒掉整个请求；关思考是 enable_thinking:false（模板输出空的
-        // <think></think>），不是 none。什么都不发则默认 xhigh，「画个圆」也要想上几分钟。
-        const extras = (body.chat_template_kwargs ?? {}) as Record<string, unknown>;
-        // 菜单的顶档就叫 xhigh（与模板同名）；旧会话 / 保存的选择里的 high、max 当年发的就是 xhigh，照旧。
-        body.chat_template_kwargs =
-          level === "off"
-            ? { ...extras, enable_thinking: false }
-            : { ...extras, reasoning_effort: level === "low" || level === "minimal" ? "low" : level === "medium" ? "medium" : "xhigh" };
       }
       // 这条线路回传历史思考时要多带的参数（DashScope 上 Qwen 的 preserve_thinking）
       if (replayReasoning && replay?.body) body = MK.deepMerge(body, replay.body);
@@ -323,7 +297,7 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
           const cached = ev.usage.prompt_tokens_details?.cached_tokens ?? ev.usage.prompt_cache_hit_tokens;
           if (typeof cached === "number") cacheReadTokens = cached;
         }
-        // 本机 llama.cpp：最后一块带 timings，cache_n = 这次复用的 KV（前缀没断就接近整段提示）
+        // llama.cpp 系的服务（本机模型插件等）：最后一块带 timings，cache_n = 这次复用的 KV（前缀没断就接近整段提示）
         if (typeof ev.timings?.cache_n === "number") cacheReadTokens = ev.timings.cache_n;
 
         const choice = ev.choices?.[0];

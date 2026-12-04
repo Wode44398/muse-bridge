@@ -312,6 +312,8 @@ function reasonText(e) {
 
 function makeJob(rawRow, files, { ws = '', mk = false, dirs, headless = false, onProgress } = {}) {
   let row;
+  // 传去哪儿记在行上（工作空间据此在那个文件夹的列表里先摆一项「正在传」）
+  rawRow.ws = ws; rawRow.dir = (dirs || [])[0] ?? files[0]?.dir ?? '';
   if (headless) row = rawRow;
   else { uploads.list.unshift(rawRow); row = uploads.list[0]; }   // 取回代理再改（见文件头）
   const job = { row, files, ws, mk, dirs: dirs || [...new Set(files.map((f) => f.dir))], headless, onProgress, xhrs: new Set(), moved: 0, samples: [], halt: false, cancelled: false, running: false };
@@ -385,6 +387,7 @@ function syncNative() {
       id: x.id, name: x.name || '', kind: undefined, status, note: x.status === 'queued' ? 'queued' : x.note || '',
       sent: Math.max(0, Number(x.sent) || 0), total: Number(x.total) > 0 ? Number(x.total) : 0, bps: Number(x.bps) || 0,
       error: status === 'error' ? nativeReason(x.error || '') : '', at: Number(x.at) || 0, up: true, native: true, retry: status === 'error',
+      ws: ctx.ws || '', dir: ctx.dir || '',
     });
   }
   uploads.native = rows;

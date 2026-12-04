@@ -39,6 +39,13 @@ export const PLUGIN_FEATURES = Object.freeze([
   'ops.call', 'claude.permission.ask', 'events.via',
   // 审批策略也管 Antigravity（agents:['agy']）、确保 Claude 项目、消息改写给模型的旁注（hint，不进标题、界面不显示）
   'claude.permission.agy', 'claude.ensureProject', 'claude.input.hint',
+  // 九期：插件登记 Claude 运行模式（净室：系统提示词整段由插件给，档位菜单里新对话可选）、ctx.chat.run 的净室版与一次性对话、列出 CLAUDE.md、消息改写能拿掉附件
+  'claude.mode', 'chat.clean', 'chat.fresh', 'claude.instructions', 'claude.input.drop', 'claude.mode.spawn',
+  // 本机模型插件（12-04）：撤销回调收到停用原因；插件的 OpenAI 服务自动接给 Codex；发往插件服务的请求带 x-bridge-agent；
+  // 模型带 local / loaded / aliases；服务带 takeover（接替 agent 的内置厂商）
+  'dispose.reason', 'models.codex', 'models.agentHeader', 'models.local', 'models.takeover',
+  // 本机模型插件第二轮（12-04）：takeover 认 studio 键——{ studio: 'local' } 接管 Media Studio 的本机图像模型
+  'models.takeover.studio',
 ]);
 
 const parse = (v) => {

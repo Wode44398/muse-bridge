@@ -493,7 +493,9 @@ test('assign：交叉校验（400 + 人话），一条不对整批不生效', ()
   bad([{ id: 'gpt-image-1', agents: ['claude'] }], /图像模型只能添加到 Media Studio/);
   bad([{ id: 'text-embedding-3-small', agents: ['dimensio'] }], /不能添加/);
   bad([{ id: 'suno-v4', agents: ['studio'] }], /做不了音乐/);
-  bad([{ id: 'gpt-x', agents: ['agy'] }], /不认识的去向/);
+  bad([{ id: 'gpt-x', agents: ['gemini'] }], /不认识的去向/);
+  // agy 的翻译复用 Claude 代理的服务规整：id 规则同 Claude
+  bad([{ id: 'bad?id', agents: ['agy'] }], /Antigravity 认不了/);
   bad([{ id: 'gpt-x', agents: 'claude' }], /去向要是数组/);
   bad([{ id: 'not-in-catalog', agents: ['dimensio'] }], /目录里没有/);
   bad({ id: 'gpt-x' }, /数组/);
@@ -730,6 +732,23 @@ test('老前端的 update（服务级 agents + 型号清单）：翻译成只动
   R.deleteHubV2(s0.id);
 });
 
+test('agy 去向：勾了才发布给 agy（不进老接口的默认去向）；总览的 agyHub 跟扩展注入的探针走', () => {
+  const before = R.getHubService(X.id).models.find((m) => m.id === 'gpt-x').agents;
+  assert.ok(!before.includes('agy'), '老数据、默认去向都不带 agy');
+  assert.ok(!pubOf(X.id, 'agy'), '没勾 agy 就不发布给它');
+  const r = R.assignHubModels(X.id, [{ id: 'gpt-x', agents: [...before, 'agy'] }]);
+  assert.deepEqual(r.service.models.find((m) => m.id === 'gpt-x').agents, [...before, 'agy']);
+  const pub = pubOf(X.id, 'agy');
+  assert.ok(pub && pub.models.some((m) => m.id === 'gpt-x'), '勾了 agy 就发布给它');
+  assert.ok(!pub.models.some((m) => m.id !== 'gpt-x' && !(m.agents || []).includes('agy')), '只给勾了 agy 的模型');
+  R.assignHubModels(X.id, [{ id: 'gpt-x', agents: before }]);
+  assert.ok(!pubOf(X.id, 'agy'));
+  O.setAgyHubProbe(() => true);
+  assert.equal(O.hubOverview().agyHub, true);
+  O.setAgyHubProbe(null);
+  assert.equal(O.hubOverview().agyHub, false);
+});
+
 test('Claude 至少要 4096 上下文：明确给 Claude 报 400；默认去向（老接口）静默只给 dimensio', () => {
   const c = C.readCatalog(X.id);
   C.writeCatalog(X.id, { ...c, models: [...c.models, { id: 'tiny-ctx', kind: 'text', contextWindow: 4095, source: 'manual' }] });
@@ -741,6 +760,8 @@ test('Claude 至少要 4096 上下文：明确给 Claude 报 400；默认去向�
   assert.ok(!pubOf(X.id, 'claude').models.some((m) => m.id === 'tiny-ctx'));
   // 已添加的按它自己记的上下文查
   assert.throws(() => R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: ['claude'] }]), ctxErr);
+  // agy 的翻译复用 Claude 的服务规整，门槛一样
+  assert.throws(() => R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: ['agy'] }]), (e) => e.status === 400 && /Antigravity 至少要 4096/.test(e.message));
   R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: [] }]);
   // 老接口：没带去向的默认两边，Claude 给不了的静默去掉；明确给了 claude 的报 400
   const old = R.createHubService({ name: '小窗口', kind: 'openai', baseUrl: UP + '/v1', useProxy: false, models: [{ id: 'small-a', contextWindow: 2048 }, { id: 'big-b', contextWindow: 8192 }], lines: [{ key: 'k-good' }] });

@@ -7,8 +7,9 @@
 
 <script>
   // 手机 / 网页设置（iOS 外壳）› Codex 主页与子页路由入口（懒加载模块边界，归 codex 扩展）。
-  //   'ag-codex'          主页正文（头图与「启用」开关外壳已画）：管理员 = 号池 / 撞线 / 新对话默认 / 成员默认档 / 实验 / 个性化 / 运行 / 外观 / 归档 / 扩展；
+  //   'ag-codex'          主页正文（头图与待办外壳已画）：分页骨架的后半——用量 → 启用与账号（外壳经 lead 给启用开关）→ 常用 → 更多；
   //                       成员 = 自己的默认档 + 外观 + 已归档的对话（外观存在这台设备上，见 lib/codex/prefs.svelte.js）
+  //   'cx:pool' / 'cx:g:*' 「更多」里的子页：号池与撞线换号、新对话默认、成员的默认档、外观、高级（实验 / 运行 / 归档 / 扩展）
   //   'cx:acct:<id>' 等   号池子页 → CodexAccountSubpages；'cx:add' / 'cx:login:<id>' → CodexLoginSubpages；其余单选 / 编辑页 → CodexSubpages
   // 数据层：lib/codex/settings.svelte.js（状态 cx 与动作）、lib/codex/settings-logic.js（选项与文案）。
   import { untrack } from 'svelte';
@@ -46,8 +47,10 @@
   import { codexPrefs, setCodexPref } from '../../../../lib/codex/prefs.svelte.js';
   import { chime } from '../../../../lib/codex/feedback.js';
   import { pets, loadPets, petLabel } from './codex-pets.svelte.js';
+  import Meters from '../Meters.svelte';
+  import { usageRows, usageTone } from '../../../../lib/codex/settings-logic.js';
 
-  let { pid = 'ag-codex', enabled = true, push, pop, openExt, onModal } = $props();
+  let { pid = 'ag-codex', enabled = true, lead = null, push, pop, openExt, onModal } = $props();
 
   // 进分区拉一次（设置 + 号池带额度 + 已归档的对话）；直达子页（外壳恢复了深层页栈）且还没读过时补一次
   $effect(() => {
@@ -55,7 +58,7 @@
     const on = enabled;
     untrack(() => {
       if (!on) return;
-      if (p === 'ag-codex') loadCodexAll();
+      if (p === 'ag-codex' || p === 'cx:pool') loadCodexAll();
       else if (!cx.loaded && !cx.loading) loadCodexAll();
     });
   });
@@ -75,13 +78,20 @@
   $effect(() => { if (enabled && pid === 'ag-codex') untrack(() => loadPets()); });
   const noPets = $derived(pets.loaded && !pets.available.length);
   const archivedCount = $derived(cx.archivedLoaded ? t('{n} 个', { n: cx.archived.length }) : '');
+  // 头图下面的用量：在用的那个号的各个额度窗口（成员看共享给他的第一个号）
+  const curAcct = $derived((cx.pool?.accounts || []).find((a) => a.id === cx.pool?.activeId) || (cx.pool?.accounts || [])[0] || null);
+  const meters = $derived(usageRows(curAcct?.limits).slice(0, 3).map((r) => {
+    const tone = usageTone(r.usedPercent);
+    return { l: r.name, v: String(Math.max(0, Math.round(Number(r.usedPercent) || 0))), u: '%', p: Number(r.usedPercent) || 0, tone: tone === 'red' || tone === 'amber' ? tone : '' };
+  }));
+  const poolLine = $derived((cx.pool?.accounts || []).length ? t('{n} 个号', { n: cx.pool.accounts.length }) : '');
 </script>
 
 {#snippet chev()}<Sym name="chevron.right" weight={600} size={13} class="chev" />{/snippet}
 
 <!-- 推入行：标题 + 行尾当前值 + 箭头 -->
-{#snippet pushRow(id, label, value)}
-  <button class="r" type="button" onclick={() => push?.(id, label)}>
+{#snippet pushRow(id, label, value, k = '')}
+  <button class="r" type="button" data-k={k || undefined} onclick={() => push?.(id, label)}>
     <span class="r-main">
       <span class="r-tx">{label}</span>
       {#if value}<span class="r-d">{value}</span>{/if}
@@ -92,13 +102,25 @@
 
 {#snippet err(text)}{#if text}<p class="gfoot err">{text}</p>{/if}{/snippet}
 
+{#snippet soundRow()}
+  <div class="r" data-k="sound">
+    <span class="r-main">
+      <span class="r-tx">
+        <span class="r-lbl">{t('完成提示音')}<span class="pill dev">{t('这台设备')}</span></span>
+      </span>
+      <span class="dv-minis"><button type="button" onclick={() => chime({ force: true })}>{t('试听')}</button></span>
+      <Toggle checked={codexPrefs.sound} onchange={() => setCodexPref('sound', !codexPrefs.sound)} label={t('完成提示音')} />
+    </span>
+  </div>
+{/snippet}
+
 {#snippet appearanceGroup()}
-  <h2 class="ghead">{t('外观')}</h2>
   <div class="ig">
-    <div class="r">
+    <div class="r" data-k="pet">
       <span class="r-main" class:dim={noPets}>
         <span class="r-tx">
           <span>{t('吉祥物')}</span>
+          <span class="r-sub">{t('站在输入栏上，跟着 Codex 干活演；长按他有节目单')}</span>
         </span>
         <Toggle
           checked={codexPrefs.pet && !noPets}
@@ -111,16 +133,7 @@
     {#if codexPrefs.pet && pets.available.length}
       {@render pushRow('cx:pet', t('角色'), petLabel(codexPrefs.petName))}
     {/if}
-    <div class="r">
-      <span class="r-main">
-        <span class="r-tx">
-          <span>{t('完成提示音')}</span>
-        </span>
-        <span class="dv-minis"><button type="button" onclick={() => chime({ force: true })}>{t('试听')}</button></span>
-        <Toggle checked={codexPrefs.sound} onchange={() => setCodexPref('sound', !codexPrefs.sound)} label={t('完成提示音')} />
-      </span>
-    </div>
-    <div class="r">
+    <div class="r" data-k="haptics">
       <span class="r-main">
         <span class="r-tx">
           <span>{t('吐字震动')}</span>
@@ -133,124 +146,55 @@
 
 {#snippet archivedGroup()}
   <div class="ig">
-    {@render pushRow('cx:archived', t('已归档的对话'), archivedCount)}
+    {@render pushRow('cx:archived', t('已归档的对话'), archivedCount, 'archived')}
   </div>
   {@render err(cx.errors.archived)}
 {/snippet}
 
 {#if pid === 'ag-codex'}
   {#if !enabled}
-    <!-- 顶部开关已说明当前不可用或已关闭 -->
+    <!-- 关着 / 跑不了：只剩启用开关（原因在头图下） -->
+    {#if lead}<div class="ig">{@render lead()}</div>{/if}
   {:else if !cx.loaded && !cx.snap}
-    <!-- 第一次用、还什么都不知道：先不画（不出「读取中…」再被整页换掉），到了整页原地淡入；页面下面没有别的东西，不会推开谁 -->
+    <!-- 第一次用、还什么都不知道：先只摆启用开关，到了整页原地淡入 -->
+    {#if lead}<div class="ig">{@render lead()}</div>{/if}
   {:else if cx.admin}
     <div in:swap>
-    <!-- 1 & 2. Codex 账号、撞上限额时 -->
-    <CodexPoolSection {push} />
-
-    <!-- 3. 新对话默认 -->
-    <h2 class="ghead">{t('新对话默认')}</h2>
+    <Meters items={meters} />
+    <!-- 启用与账号 -->
     <div class="ig">
-      {@render pushRow('cx:approval', t('批准策略'), approvalLabel(adminPol.approvalPolicy))}
-      {@render pushRow('cx:sandbox', t('沙盒设置'), sandboxLabel(adminPol.sandbox))}
-      <div class="r">
-        <span class="r-main">
-          <span class="r-tx">{t('允许网络访问')}</span>
-          <Toggle
-            checked={bh.networkAccess === true}
-            onchange={() => behaviorIn('defaults', 'networkAccess', bh.networkAccess !== true)}
-            label={t('允许网络访问')}
-          />
-        </span>
-      </div>
-      {@render pushRow('cx:websearch', t('网页搜索'), optionLabel(webSearchOptions(), bh.webSearch ?? ''))}
-      {@render pushRow('cx:verbosity', t('输出详细程度'), optionLabel(verbosityOptions(), bh.verbosity ?? ''))}
-      {@render pushRow('cx:summary', t('推理摘要'), optionLabel(summaryOptions(), summaryValue(bh.reasoningSummary)))}
+      {#if lead}{@render lead()}{/if}
+      <button class="r" type="button" data-k="pool" onclick={() => push?.('cx:pool', t('ChatGPT 账号'))}>
+        <span class="r-main"><span class="r-tx">{t('ChatGPT 账号')}</span><span class="r-d">{poolLine}</span>{@render chev()}</span>
+      </button>
+    </div>
+    {@render err(cx.errors.pool)}
+
+    <!-- 常用 -->
+    <h2 class="ghead">{t('常用')}</h2>
+    <div class="ig">
+      {@render pushRow('cx:approval', t('批准策略'), approvalLabel(adminPol.approvalPolicy), 'approval')}
+      {@render pushRow('cx:sandbox', t('沙盒设置'), sandboxLabel(adminPol.sandbox), 'sandbox')}
+      {@render pushRow('cx:websearch', t('网页搜索'), optionLabel(webSearchOptions(), bh.webSearch ?? ''), 'websearch')}
+      {@render pushRow('cx:summary', t('推理摘要'), optionLabel(summaryOptions(), summaryValue(bh.reasoningSummary)), 'summary')}
+      {@render soundRow()}
     </div>
     {@render err(cx.errors.approval)}
     {@render err(errAt('behavior', 'defaults'))}
 
-    <!-- 4. 成员的默认档（多人服务器才有成员） -->
-    {#if ags.multiUser}
-      <h2 class="ghead">{t('成员的默认档')}</h2>
-      <div class="ig">
-        {@render pushRow('cx:member-approval', t('批准策略'), approvalLabel(memberPol.approvalPolicy))}
-        {@render pushRow('cx:member-sandbox', t('沙盒设置'), sandboxLabel(memberPol.sandbox))}
-        {@render pushRow('cx:maxruns', t('同时能跑几轮'), optionLabel(maxRunsOptions(), cx.settings?.memberMaxRuns ?? 1))}
-      </div>
-    {/if}
-
-    <!-- 5. 实验性质功能 -->
-    <h2 class="ghead">{t('实验性质功能')}</h2>
+    <!-- 更多 -->
+    <h2 class="ghead">{t('更多')}</h2>
     <div class="ig">
-      <div class="r">
-        <span class="r-main">
-          <span class="r-tx">{t('请求用户输入')}</span>
-          <Toggle
-            checked={bh.askUser !== false}
-            onchange={() => behaviorIn('exp', 'askUser', bh.askUser === false)}
-            label={t('请求用户输入')}
-          />
-        </span>
-      </div>
-      <div class="r">
-        <span class="r-main">
-          <span class="r-tx">{t('目标')}</span>
-          <Toggle
-            checked={!!cx.settings?.goalsEnabled}
-            onchange={() => settingsIn('exp', { goalsEnabled: !cx.settings?.goalsEnabled })}
-            label={t('目标')}
-          />
-        </span>
-      </div>
-    </div>
-    {@render err(errAt('behavior', 'exp'))}
-    {@render err(errAt('settings', 'exp'))}
-
-    <!-- 6. 个性化 -->
-    <h2 class="ghead">{t('个性化')}</h2>
-    <div class="ig">
-      {@render pushRow('cx:instructions', t('自定义指令'), instrPreview)}
-    </div>
-
-    <!-- 7. 运行 -->
-    <h2 class="ghead">{tc('settings', '运行')}</h2>
-    <div class="ig">
-      {@render pushRow('cx:idle', t('空闲多久停掉进程'), optionLabel(idleOptions(), cx.settings?.idleStopMinutes ?? 60))}
-      {#if cx.cli}
-        <div class="r cx-cli">
-          <span class="r-main">
-            <!-- 版本号很长（0.167.0-alpha.3.2）：放进副标题，别和路径抢一行的宽度 -->
-            <span class="r-tx">
-              <span>{t('Codex 程序')}</span>
-              {#if cliMeta}<span class="r-sub">{cliMeta}</span>{/if}
-              {#if cx.cli.file || cx.cli.command}<span class="r-sub cx-path">{cx.cli.file || cx.cli.command}</span>{/if}
-            </span>
-          </span>
-        </div>
-      {/if}
-    </div>
-
-    <!-- 8. 外观 -->
-    {@render appearanceGroup()}
-
-    <!-- 9. 已归档的对话 -->
-    {@render archivedGroup()}
-
-    <!-- 10. 扩展 -->
-    <h2 class="ghead">{t('扩展')}</h2>
-    <div class="ig">
-      <button class="r" type="button" onclick={() => openExt?.('skill')}>
-        <span class="r-main"><span class="r-tx">{t('技能')}</span>{@render chev()}</span>
-      </button>
-      <button class="r" type="button" onclick={() => openExt?.('connector')}>
-        <span class="r-main"><span class="r-tx">{t('连接器')}</span>{@render chev()}</span>
-      </button>
+      {@render pushRow('cx:g:defaults', t('新对话默认'), optionLabel(verbosityOptions(), bh.verbosity ?? ''))}
+      {#if ags.multiUser}{@render pushRow('cx:g:member', t('成员的默认档'), approvalLabel(memberPol.approvalPolicy))}{/if}
+      {@render pushRow('cx:g:look', t('外观'), codexPrefs.pet && !noPets ? petLabel(codexPrefs.petName) : '')}
+      {@render pushRow('cx:g:adv', t('高级'), t('实验功能、进程'))}
     </div>
     </div>
   {:else if cx.effective}
     <div in:swap>
-    <!-- 成员视图：只读的有效档 + 自己的已归档对话 -->
+    <!-- 成员视图：只读的有效档 + 外观 + 自己的已归档对话 -->
+    <Meters items={meters} />
     <h2 class="ghead">{t('你的默认档')}</h2>
     <div class="ig">
       <div class="r">
@@ -265,12 +209,89 @@
         </div>
       {/if}
     </div>
-    {@render appearanceGroup()}
-    {@render archivedGroup()}
+    <div class="ig">{@render soundRow()}</div>
+    <h2 class="ghead">{t('更多')}</h2>
+    <div class="ig">
+      {@render pushRow('cx:g:look', t('外观'), '')}
+      {@render pushRow('cx:archived', t('已归档的对话'), archivedCount)}
+    </div>
+    {@render err(cx.errors.archived)}
     </div>
   {:else}
     {@render err(cx.errors.settings)}
   {/if}
+
+<!-- 「更多」里的子页：号池、新对话默认、成员的默认档、外观、高级 -->
+{:else if pid === 'cx:pool'}
+  <CodexPoolSection {push} />
+{:else if pid === 'cx:g:defaults'}
+  <div class="ig">
+    {@render pushRow('cx:verbosity', t('输出详细程度'), optionLabel(verbosityOptions(), bh.verbosity ?? ''), 'verbosity')}
+    <div class="r" data-k="network">
+      <span class="r-main">
+        <span class="r-tx">{t('允许网络访问')}</span>
+        <Toggle checked={bh.networkAccess === true} onchange={() => behaviorIn('defaults', 'networkAccess', bh.networkAccess !== true)} label={t('允许网络访问')} />
+      </span>
+    </div>
+    {@render pushRow('cx:instructions', t('自定义指令'), instrPreview, 'instructions')}
+  </div>
+  {@render err(errAt('behavior', 'defaults'))}
+{:else if pid === 'cx:g:member'}
+  <div class="ig">
+    {@render pushRow('cx:member-approval', t('批准策略'), approvalLabel(memberPol.approvalPolicy))}
+    {@render pushRow('cx:member-sandbox', t('沙盒设置'), sandboxLabel(memberPol.sandbox))}
+    {@render pushRow('cx:maxruns', t('同时能跑几轮'), optionLabel(maxRunsOptions(), cx.settings?.memberMaxRuns ?? 1), 'maxruns')}
+  </div>
+  {@render err(cx.errors.approval)}
+{:else if pid === 'cx:g:look'}
+  {@render appearanceGroup()}
+{:else if pid === 'cx:g:adv'}
+  <h2 class="ghead">{t('实验性质功能')}</h2>
+  <div class="ig">
+    <div class="r" data-k="askuser">
+      <span class="r-main">
+        <span class="r-tx">{t('请求用户输入')}</span>
+        <Toggle checked={bh.askUser !== false} onchange={() => behaviorIn('exp', 'askUser', bh.askUser === false)} label={t('请求用户输入')} />
+      </span>
+    </div>
+    <div class="r" data-k="goals">
+      <span class="r-main">
+        <span class="r-tx">{t('目标')}</span>
+        <Toggle checked={!!cx.settings?.goalsEnabled} onchange={() => settingsIn('exp', { goalsEnabled: !cx.settings?.goalsEnabled })} label={t('目标')} />
+      </span>
+    </div>
+  </div>
+  {@render err(errAt('behavior', 'exp'))}
+  {@render err(errAt('settings', 'exp'))}
+
+  <h2 class="ghead">{tc('settings', '运行')}</h2>
+  <div class="ig">
+    {@render pushRow('cx:idle', t('空闲多久停掉进程'), optionLabel(idleOptions(), cx.settings?.idleStopMinutes ?? 60), 'idle')}
+    {#if cx.cli}
+      <div class="r cx-cli">
+        <span class="r-main">
+          <!-- 版本号很长（0.167.0-alpha.3.2）：放进副标题，别和路径抢一行的宽度 -->
+          <span class="r-tx">
+            <span>{t('Codex 程序')}</span>
+            {#if cliMeta}<span class="r-sub">{cliMeta}</span>{/if}
+            {#if cx.cli.file || cx.cli.command}<span class="r-sub cx-path">{cx.cli.file || cx.cli.command}</span>{/if}
+          </span>
+        </span>
+      </div>
+    {/if}
+  </div>
+
+  {@render archivedGroup()}
+
+  <h2 class="ghead">{t('扩展')}</h2>
+  <div class="ig">
+    <button class="r" type="button" onclick={() => openExt?.('skill')}>
+      <span class="r-main"><span class="r-tx">{t('技能')}</span>{@render chev()}</span>
+    </button>
+    <button class="r" type="button" onclick={() => openExt?.('connector')}>
+      <span class="r-main"><span class="r-tx">{t('连接器')}</span>{@render chev()}</span>
+    </button>
+  </div>
 
 {:else if pid.startsWith('cx:acct:') || pid.startsWith('cx:rename:')}
   <CodexAccountSubpages {pid} {push} {pop} {onModal} />

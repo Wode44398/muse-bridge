@@ -1,7 +1,7 @@
 // Claude 侧栏画插件工作区外观时用的小件：对方是谁、悬停说明压成几行字。数据形状见 lib/pluginUi/workspace.svelte.js。
 import { t, tr } from '../../../lib/i18n.js';
 
-export const AGENT_NAMES = Object.freeze({ agy: 'Antigravity', claude: 'Claude' });
+export const AGENT_NAMES = Object.freeze({ agy: 'Antigravity', claude: 'Claude Code' });
 export const agentName = (a) => AGENT_NAMES[a] || '';
 
 /** 方块里画谁：peers 里第一个不是 Claude 自己的（只有 Claude 一个时不画方块）。 */

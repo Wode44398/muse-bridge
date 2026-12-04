@@ -68,9 +68,9 @@
      },
      "providers": {
       "anthropic": "boolean",
+      "custom-10ca1e00": "boolean",
       "gemini": "boolean",
       "kimi": "boolean",
-      "local": "boolean",
       "mimo": "boolean",
       "openai": "boolean",
       "qwen": "boolean",
@@ -154,7 +154,7 @@
      "guard": "1"
     },
     "body": {
-     "provider": "local",
+     "provider": "custom-10ca1e00",
      "model": "qwen3.8-27b",
      "permissionMode": "auto",
      "permissionRules": {
@@ -436,7 +436,7 @@
     }
    },
    {
-    "name": "localai-tenant-pass",
+    "name": "unknown-endpoint",
     "status": 404,
     "type": "application/json",
     "head": {
@@ -986,7 +986,7 @@
      },
      {
       "e": "context",
-      "usedTokens": 2738,
+      "usedTokens": 2914,
       "limitTokens": 131072,
       "compacted": false,
       "cacheTtlMs": 0
@@ -1095,7 +1095,7 @@
      },
      {
       "e": "context",
-      "usedTokens": 2846,
+      "usedTokens": 3021,
       "limitTokens": 131072,
       "compacted": false,
       "cacheTtlMs": 0
@@ -1144,7 +1144,7 @@
       "createdAt": "<num>",
       "updatedAt": "<num>",
       "messageCount": 3,
-      "provider": "local",
+      "provider": "custom-10ca1e00",
       "model": "qwen3.8-27b",
       "workspace": "<TMP:dimensio-char-routes-ws->",
       "running": false,
@@ -1168,7 +1168,7 @@
       "createdAt": "<num>",
       "updatedAt": "<num>",
       "messageCount": 4,
-      "provider": "local",
+      "provider": "custom-10ca1e00",
       "model": "qwen3.8-27b",
       "workspace": "<TMP:dimensio-char-routes-ws->",
       "running": false,
@@ -1191,7 +1191,7 @@
        "id": "<id:1>",
        "title": "已经看过了：工作区里只有 a.txt，内容是 alpha",
        "workspace": "<TMP:dimensio-char-routes-ws->",
-       "provider": "local",
+       "provider": "custom-10ca1e00",
        "updatedAt": "<num>",
        "hits": 2,
        "snippet": {
@@ -1267,9 +1267,8 @@
      "updatedAt": "<num>",
      "title": "已经看过了：工作区里只有 a.txt，内容是 alpha",
      "config": {
-      "provider": "local",
+      "provider": "custom-10ca1e00",
       "model": "qwen3.8-27b",
-      "baseUrl": "<provider>",
       "thinking": "low",
       "permissionMode": "auto",
       "permissionRules": {
@@ -1368,8 +1367,8 @@
       "turnsSinceTodoSeen": 0
      },
      "usage": {
-      "local|qwen3.8-27b|main": {
-       "provider": "local",
+      "custom-10ca1e00|qwen3.8-27b|main": {
+       "provider": "custom-10ca1e00",
        "model": "qwen3.8-27b",
        "task": "main",
        "input": 20,
@@ -1508,7 +1507,7 @@
       }
      },
      "meta": {
-      "provider": "local",
+      "provider": "custom-10ca1e00",
       "model": "qwen3.8-27b",
       "updatedAt": "<num>",
       "messages": 4
@@ -1608,7 +1607,7 @@
     "body": {
      "rows": [
       {
-       "provider": "local",
+       "provider": "custom-10ca1e00",
        "model": "qwen3.8-27b",
        "task": "main",
        "input": 20,

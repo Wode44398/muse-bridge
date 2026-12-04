@@ -38,7 +38,7 @@
     --d-ok: #32d74b; --d-fail: #ff2c56; --d-warn: #db9300; --d-merged: #a371f7; }
   :global(html[data-theme="light"]) .prchip { box-shadow: inset 0 0 0 1px rgba(11, 11, 11, .1), 0 1px 2px rgba(11, 11, 11, .04);
     --d-ok: #1e9e3c; --d-fail: #cd2054; --d-warn: #734500; --d-merged: #8250df; }
-  .prchip:hover { color: var(--text); }
+  @media (hover: hover) { .prchip:hover { color: var(--text); } }
   .prchip svg { width: 14px; height: 14px; flex: none; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
   .dot.ok { background: var(--d-ok); }

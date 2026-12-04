@@ -79,5 +79,6 @@ test("缓存寿命：官方 Claude 主会话 1 小时、子 agent 5 分钟；Ope
   assert.equal(ttl({ provider: "openai", model: "gpt-6-astra" }), 1_800_000);
   assert.equal(ttl({ provider: "zhipu", model: "glm-5.3" }), 0);
   assert.equal(ttl({ provider: "kimi", model: "k3.1-pro" }), 300_000);
-  assert.equal(ttl({ provider: "local", model: "qwen3.8-flash-next-fp8" }), 0);
+  // 发到本机地址的（本机模型插件的路由、自建的 llama.cpp）：缓存不会按时过期
+  assert.equal(ttl({ provider: "openai", model: "qwen3.8-flash-next-fp8", baseUrl: "http://127.0.0.1:8090/v1" }), 0);
 });

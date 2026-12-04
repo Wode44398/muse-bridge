@@ -8,6 +8,7 @@
   import PlanCard from './PlanCard.svelte';
   import Answer from './Answer.svelte';
   import TurnFoot from './TurnFoot.svelte';
+  import GenImage from './GenImage.svelte';
   import WidgetFrame from '../claude/WidgetFrame.svelte';
   import ChatMediaImage from '../claude/ChatMediaImage.svelte';
   import ChatMediaVideo from '../claude/ChatMediaVideo.svelte';
@@ -65,7 +66,8 @@
         if (!segs.length && r.status === 'ok') for (const p of mediaPaths(r.text)) list.push({ type: 'file', key: 'f:' + r.id + p, path: p });
         continue;
       }
-      if (r.kind === 'image' && r.gen && r.path) list.push({ type: 'file', key: 'f:' + r.id, path: r.path });
+      // Codex 自带生图：开始画就占位，画完原地显影（见 GenImage）
+      if (r.kind === 'image' && r.gen) list.push({ type: 'gen', key: 'g:' + r.id, row: r });
     }
     return list;
   });
@@ -99,6 +101,8 @@
   {#each outs as o (o.key)}
     {#if o.type === 'widget'}
       <div class="t-widget">{#key o.seg.id}<WidgetFrame seg={o.seg} live={turn.live} sendPrompt={widgetSend} />{/key}</div>
+    {:else if o.type === 'gen'}
+      <GenImage {sid} path={o.row.path} status={o.row.status} failure={o.row.failure} live={turn.live} />
     {:else if o.type === 'media'}
       <div class="t-media">
         {#key o.seg.id}

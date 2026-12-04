@@ -1,6 +1,6 @@
 <script>
   // 设置 › Agent 接入、手机操控、设备（单台设备、新的端口转发）（iOS 外壳）。状态在外壳创建的控制器里（./ctx.js），这里只画页面。
-  import { useSettings } from './ctx.js';
+  import { useSettings, hasCjk } from './ctx.js';
   import Sym from '../../ios27/Sym.svelte';
   import Toggle from '../../ios27/Toggle.svelte';
   import { agentKeys, dismissFresh } from '../../../lib/agentKeys.svelte.js';
@@ -18,7 +18,6 @@
 {#snippet ghead(text)}<h2 class="ghead">{text}</h2>{/snippet}
 
 {#snippet pAgentApi()}
-  <p class="gfoot ak-intro">{t('让别的 agent（Claude Code、Codex、脚本等）直接调用这台 bridge：读项目手册、给 Claude 派活、管文件和定时任务，不用开浏览器模拟点击。')}</p>
   {#if agentKeys.err}<p class="gfoot dv-err">{agentKeys.err}</p>{:else if ak.akNote}<p class="gfoot">{ak.akNote}</p>{/if}
 
   {#if agentKeys.fresh}
@@ -58,12 +57,11 @@
     <div class="r"><span class="r-main"><input class="dv-in" bind:value={ak.akLabel} placeholder={t('例如「家里的 Codex」')} onkeydown={(e) => { if (e.key === 'Enter') ak.akCreate(); }} /></span></div>
     <button class="r" type="button" disabled={!ak.akLabel.trim() || agentKeys.busy === 'create'} onclick={ak.akCreate}><span class="r-main center"><span class="r-tx accent">{t('生成')}</span></span></button>
   </div>
-  {@render gfoot(t('给每个 agent 单独一把，名字写清是谁在用，方便以后吊销。'))}
 
   {@render ghead(t('密钥'))}
   <div class="ig">
     {#if !agentKeys.keys.length}
-      <div class="r"><span class="r-main"><span class="r-tx">{agentKeys.loaded ? t('还没有密钥') : t('正在读取…')}{#if agentKeys.loaded}<span class="r-sub">{t('生成一把，交给要接入的 agent')}</span>{/if}</span></span></div>
+      <div class="r"><span class="r-main"><span class="r-tx">{agentKeys.loaded ? t('还没有密钥') : t('正在读取…')}</span></span></div>
     {/if}
     {#each agentKeys.keys as k (k.id)}
       <div class="r">
@@ -138,11 +136,11 @@
     <div class="ig">
       {#each dev.DV_TIERS as o (o.value)}
         <button class="r" type="button" onclick={() => setThisComputerMode(o.value)}>
-          <span class="r-main"><span class="r-tx">{o.label}<span class="r-sub">{o.sub}</span></span>{#if thisComputer.mode === o.value}{@render check()}{/if}</span>
+          <span class="r-main"><span class="r-tx">{o.label}</span>{#if thisComputer.mode === o.value}{@render check()}{/if}</span>
         </button>
       {/each}
     </div>
-    {@render gfoot(dev.dvThisFoot)}
+    {#if dev.dvThisFoot}{@render gfoot(dev.dvThisFoot)}{/if}
     {#if thisComputer.active}
       <div class="ig">
         <button class="r" type="button" onclick={stopThisComputer}>
@@ -166,7 +164,7 @@
       </button>
     {/each}
   </div>
-  {@render gfoot(t('在电脑上装 bridge 桌面客户端并用同一个账号登录，它就会出现在这里。'))}
+  {#if devices.loaded && !devices.list.length}{@render gfoot(t('在电脑上装 bridge 桌面客户端并用同一个账号登录，它就会出现在这里。'))}{/if}
 
   {@render ghead(t('端口转发'))}
   <div class="ig">
@@ -199,7 +197,7 @@
   {@const d = devices.list.find((x) => x.id === id)}
   {#if d}
     <div class="hero">
-      <div class="hero-name">{d.name}</div>
+      <div class="hero-name" class:cjk={hasCjk(d.name)}>{d.name}</div>
       <div class="hero-sub">{deviceStatusLine(d, t)}</div>
     </div>
     {@render dvMsg()}
@@ -229,7 +227,6 @@
         <button class="r" type="button" disabled={dev.dvBusy === 'delete'} onclick={() => dev.deleteDv(d)}><span class="r-main center"><span class="r-tx red">{t('删除')}</span></span></button>
       {/if}
     </div>
-    {@render gfoot(t('吊销后那台电脑立刻断开，要重新登录才能再连。'))}
   {:else}
     {@render gfoot(t('这台设备已不在'))}
   {/if}
@@ -251,7 +248,6 @@
   <div class="ig">
     <button class="r" type="button" disabled={dev.dvBusy === 'fwd' || !dev.dvFwdPort} onclick={dev.addFwdDv}><span class="r-main center"><span class="r-tx accent">{t('接通')}</span></span></button>
   </div>
-  {@render gfoot(t('只转那台电脑的 127.0.0.1。WebSocket（热更新）暂不转，页面照常能用。'))}
 {/snippet}
 {#if pid === 'agentapi'}{@render pAgentApi()}
 {:else if pid === 'phone'}{@render pPhone()}

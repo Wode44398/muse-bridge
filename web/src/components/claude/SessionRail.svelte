@@ -26,6 +26,7 @@
   import { api } from '../../lib/api.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
   import { t, tr } from '../../lib/i18n.js';
+  import { menuPop } from '../../lib/menuMotion.js';
 
   // name：项目名（芯片同款）；path：工作目录绝对路径
   let { name = '', path = '' } = $props();
@@ -171,38 +172,16 @@
   async function markResolved(r, v) { if (await resolveThread(sid, r.id, v)) loadRail(sid); }
   async function stopRow(r) { if (await stopThread(r.id)) setTimeout(() => loadRail(sid), 800); }
 
-  // 模型：协调者 = 输入框里选的（settings.model / effort，同输入框芯片的口径）；讨论串 = 这里另选的 → 设置 › 项目对话 → 跟协调者。
-  // 只管之后新开的讨论串：开出来的各自记着自己的模型，在讨论串里照样能换
+  // 模型：协调者 = 输入框里选的（settings.model / effort，同输入框芯片的口径）；讨论串的模型、档位由协调者逐条定（开出来后在讨论串里照样能换）
   const modelChoices = $derived(claudeModelChoices(caps.data));
   const modelNameOf = (id) => { const m = modelChoices.find((x) => x.id === id); return m ? tr(m.name) : isCustomModel(id) ? t('已停用的自定义模型') : id; };
   const effortNameOf = (model, id) => { if (!id) return t('默认'); const e = effortsFor(model, caps.data).find((x) => x.id === id); return e ? tr(e.name) : id; };
   const coordModel = $derived(settings.model || claudeDefaultModel(caps.data));
   const coordEffort = $derived(isCustomModel(coordModel) ? (effectiveEffort(coordModel, settings.effort) || defaultEffortFor(coordModel) || '') : (settings.effort || claudeEffortFallback(caps.data, coordModel)));
   const coordText = $derived(modelNameOf(coordModel) + ' · ' + effortNameOf(coordModel, coordEffort));
-  const tmDefault = $derived(pv?.thread?.defaultModel || '');
-  const threadModel = $derived(pv?.thread?.model || tmDefault || coordModel);   // 讨论串实际会用的
-  const tmDefaultName = $derived(tmDefault ? modelNameOf(tmDefault) : t('跟协调者'));
-  const tmOpts = $derived.by(() => {
-    const list = modelChoices.map((m) => ({ id: m.id, name: tr(m.name) }));
-    const cur = pv?.thread?.model;
-    if (cur && !list.some((m) => m.id === cur)) list.push({ id: cur, name: modelNameOf(cur) });
-    return list;
-  });
-  const teOpts = $derived.by(() => {
-    const list = effortsFor(threadModel, caps.data).filter((e) => e.id && e.id !== 'ultracode').map((e) => ({ id: e.id, name: tr(e.name) }));
-    const cur = pv?.thread?.effort;
-    if (cur && !list.some((e) => e.id === cur)) list.push({ id: cur, name: cur });
-    return list;
-  });
-  const teDefaultName = $derived(effortNameOf(threadModel, pv?.thread?.defaultEffort || ''));
-  const threadSum = $derived(modelNameOf(threadModel) + ' · ' + effortNameOf(threadModel, pv?.thread?.effort || pv?.thread?.defaultEffort || ''));
-  $effect(() => { if (projView && isCustomModel(threadModel) && !cp.modelsReady) ensureCustomModels(); });
-  // 每次改动照发（两个下拉连着改也不丢）；没存上把下拉退回原值（value 是单向的，界面不会自己回去）
-  async function setThread(k, el) {
-    if (!pv) return;
-    const prev = (pv.thread && pv.thread[k === 'threadModel' ? 'model' : 'effort']) || '';
-    if (!(await saveProject(sid, { [k]: el.value }))) el.value = prev;
-  }
+  // 讨论串：不再定死（12-04）——调用策略的「发起新会话」范围开着就由协调者按难度写 auto:<档>，否则协调者自己按难度挑、不给就跟它一样
+  const threadText = $derived(pv?.thread?.auto ? t('按子 agent 调用策略分档') : t('协调者按每件活的难易安排'));
+  $effect(() => { if (projView && isCustomModel(coordModel) && !cp.modelsReady) ensureCustomModels(); });
 
   // 项目说明：点「编辑」原地改（官方上限 16000 字）
   let instrEdit = $state(false), instrDraft = $state(''), instrBusy = $state(false);
@@ -268,6 +247,13 @@
 
   // 弹层模式：点外面 / Esc 收起
   let rootEl = $state(null);
+  // 弹层模式的进退场（全站菜单那一套）：从工具条上那颗「会话信息」开关那一角长出来。停靠形态不演
+  // 开关不在同一份文档里（分屏格）就当它在面板右上角正上方
+  const railToggle = () => {
+    for (let p = rootEl?.parentElement; p; p = p.parentElement) { const b = p.querySelector('[data-rail-toggle]'); if (b) return b; }
+    const r = rootEl?.getBoundingClientRect();
+    return r ? { left: r.right - 32, top: r.top - 36, width: 32, height: 28 } : null;
+  };
   $effect(() => {
     if (docked || !visible) return;
     const down = (e) => {
@@ -303,7 +289,7 @@
 
 <span class="rail-probe" bind:this={probe} aria-hidden="true"></span>
 {#if visible && sid}
-  <aside class="rail" class:docked class:pop={!docked} bind:this={rootEl} aria-label={t('会话信息')}>
+  <aside class="rail" class:docked class:pop={!docked} bind:this={rootEl} aria-label={t('会话信息')} transition:menuPop={{ at: railToggle, off: docked }}>
     <div class="rail-scroll">
       <!-- 环境 -->
       {#if folder || branch}
@@ -373,30 +359,16 @@
           {/if}
         </section>
 
-        <!-- 模型：协调者用输入框里选的；讨论串在这里另选（只影响之后新开的） -->
+        <!-- 模型：协调者用输入框里选的；讨论串由协调者按活的难易逐条定（调用策略开着时按策略分档） -->
         <section class="rc">
           <div class="rc-head">
             <button class="rc-title" onclick={(e) => head(e, 'pmodel')}>{t('模型')}{@render caret('pmodel')}</button>
-            <span class="rc-sum" class:hide={!isFolded('pmodel')}>{threadSum}</span>
+            <span class="rc-sum" class:hide={!isFolded('pmodel')}>{coordText}</span>
           </div>
           {#if !isFolded('pmodel')}
             <div class="rc-body">
               <div class="rr"><span class="rr-txt">{t('协调者')}</span><span class="rr-grow"></span><span class="rr-st p-val" title={t('在输入框里换')}>{coordText}</span></div>
-              <div class="rr">
-                <span class="rr-txt">{t('讨论串')}</span><span class="rr-grow"></span>
-                <select class="p-sel" aria-label={t('讨论串模型')} disabled={!pv} value={pv?.thread?.model || ''} onchange={(e) => setThread('threadModel', e.currentTarget)}>
-                  <option value="">{t('默认（{name}）', { name: tmDefaultName })}</option>
-                  {#each tmOpts as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-                </select>
-              </div>
-              <div class="rr">
-                <span class="rr-txt">{t('讨论串推理强度')}</span><span class="rr-grow"></span>
-                <select class="p-sel" aria-label={t('讨论串推理强度')} disabled={!pv} value={pv?.thread?.effort || ''} onchange={(e) => setThread('threadEffort', e.currentTarget)}>
-                  <option value="">{t('默认（{name}）', { name: teDefaultName })}</option>
-                  {#each teOpts as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
-                </select>
-              </div>
-              <div class="rr"><span class="rr-dim small">{t('只影响之后新开的讨论串')}</span></div>
+              <div class="rr"><span class="rr-txt">{t('讨论串')}</span><span class="rr-grow"></span><span class="rr-st p-val">{threadText}</span></div>
             </div>
           {/if}
         </section>
@@ -666,9 +638,6 @@
   .p-ta:focus, .p-in:focus { outline: 1px solid var(--r-accent); outline-offset: 0; }
   .p-acts { display: flex; align-items: center; gap: 6px; padding: 0 2px 4px; }
   .p-val { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .p-sel { flex: 0 1 auto; min-width: 0; max-width: 62%; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; font: inherit; font-size: 12px; color: var(--text); background: var(--r-ghost); box-shadow: var(--r-ring); text-overflow: ellipsis; cursor: pointer; }
-  .p-sel:focus-visible { outline: 1px solid var(--r-accent); outline-offset: 0; }
-  .p-sel:disabled { opacity: .6; cursor: default; }
   .p-mem { padding: 0 0 4px 28px; }
   .rbtn.pri { background: var(--text); color: var(--bg); }
   .rbtn.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 85%, transparent); }

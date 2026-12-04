@@ -1,4 +1,4 @@
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Transform, type Readable } from "node:stream";
@@ -83,10 +83,14 @@ async function freeName(abs: string): Promise<string> {
 // 现在边收边写盘（先写临时名，收完再改名，断了不留半截文件），上限只防把磁盘写爆。
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 
+// body 也可以是 { file }：服务端自己已经收齐的一个暂存文件（分段上传的 .part，见 upload-chunks.ts）——同盘直接改名搬过去，
+// 跨盘（数据目录和工作区不在一个盘）退回按流复制；无论成败，暂存文件最后都不留。
+export type UploadBody = Buffer | Readable | { file: string };
+
 export async function saveUpload(
   sandbox: Sandbox,
   rel: string,
-  body: Buffer | Readable,
+  body: UploadBody,
 ): Promise<{ path: string; size: number }> {
   let abs = sandbox.resolve(rel, { forWrite: true });
   const existing = await fs.stat(abs).catch(() => null);
@@ -103,6 +107,7 @@ export async function saveUpload(
     await fs.writeFile(abs, body);
     return { path: sandbox.rel(abs), size: body.length };
   }
+  if (!Buffer.isBuffer(body) && "file" in body) return moveStagedUpload(sandbox, abs, sessionScoped, body.file);
   const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}-${Date.now()}.part`);
   let size = 0;
   const count = new Transform({
@@ -121,6 +126,35 @@ export async function saveUpload(
     throw e;
   }
   return { path: sandbox.rel(abs), size };
+}
+
+async function moveStagedUpload(
+  sandbox: Sandbox,
+  abs: string,
+  sessionScoped: boolean,
+  staged: string,
+): Promise<{ path: string; size: number }> {
+  try {
+    const { size } = await fs.stat(staged);
+    if (size > MAX_UPLOAD_BYTES) throw new Error(`file exceeds the ${MAX_UPLOAD_BYTES / 1024 / 1024 / 1024} GB upload limit`);
+    try {
+      await fs.rename(staged, abs); // 老路径 uploads/… 同名覆盖（与单发一致）；会话附件目录上面已经避过同名
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+      const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}-${Date.now()}.part`);
+      try {
+        await pipeline(createReadStream(staged), createWriteStream(tmp));
+        if (sessionScoped) abs = await freeName(abs); // 跨盘复制可能很久，改名前再避一次同名
+        await fs.rename(tmp, abs);
+      } catch (err) {
+        await fs.rm(tmp, { force: true }).catch(() => {});
+        throw err;
+      }
+    }
+    return { path: sandbox.rel(abs), size };
+  } finally {
+    await fs.rm(staged, { force: true }).catch(() => {});
+  }
 }
 
 // 删会话时回收它的附件目录：会话自己的那个，加上转录里引用到的（新会话第一条消息的附件在草稿 id 目录里）。

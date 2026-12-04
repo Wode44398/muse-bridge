@@ -22,8 +22,8 @@ import * as A from './actions.js';
 import { t } from '../i18n.js';
 
 const NO_TOUCH = 'input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], .cm-editor, .xterm, .textLayer, [data-sel-ink-off], [data-ts-root]';
-// 这几个数要上真机（含折叠屏内外屏）再调一轮
-const CHARGE_MS = 130, LONG_MS = 420, SLOP = 8, EDGE = 64, AUTO_MAX = 900;
+// 这几个数要上真机（含折叠屏内外屏）再调一轮。LINE_SLACK：拖柄时换行的滞回（行高的几成），手指上下飘一点不在两行之间来回跳
+const CHARGE_MS = 130, LONG_MS = 420, SLOP = 8, EDGE = 64, AUTO_MAX = 900, LINE_SLACK = 0.3;
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const URL_RE = /https?:\/\/[^\s<>"'）)】]+/;
 const REDUCE = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -46,6 +46,15 @@ export function takeoverOn() {
 function haptic(kind) {
   try { if (window.AndroidStore?.haptic) { window.AndroidStore.haptic(kind); return; } } catch {}
   try { navigator.vibrate?.(kind === 'tick' ? 6 : 10); } catch {}
+}
+// 拖柄每挪一个字轻轻一下（系统 TEXT_HANDLE_MOVE 那种手感）：只走安卓壳的 4ms 极轻脉冲，浏览器的 vibrate 最短也太重，不发；
+// 拖得快时 40ms 内只震一次，不连成一片嗡嗡
+let softAt = -1e9;
+function softTick() {
+  const now = performance.now();
+  if (now - softAt < 40) return;
+  softAt = now;
+  try { window.AndroidStore?.haptic?.('text'); } catch {}
 }
 
 // ── 滚动守卫 ──
@@ -133,13 +142,15 @@ function loop(T, now) {
   const reduce = REDUCE();
   let act = false;
   for (const ink of T.inks) { if (ink.step(dt)) act = true; ink.render(); if (ink.dead) T.inks.delete(ink); }
-  if (stepHandles(T.H, T.ink, dt, reduce)) act = true;
+  const lead = T.drag ? T.drag.which : T.phase === 'extend' ? T.side : null;
+  if (stepHandles(T.H, T.ink, dt, reduce, lead)) act = true;
   if (T.L.on && T.ink && T.layer) {
     const ed = T.ink.edges(), which = T.drag ? T.drag.which : T.side;
     if (ed) {
-      const pos = which === 's' ? T.s : T.e;
-      const root = pos && alive(pos) ? zoneOf(T, pos.n.parentElement) || pos.n.parentElement : null;
-      stepLoupe(T.L, { edge: ed[which], finger: T.finger, root, layer: T.layer, inks: T.inks, dt, reduce, vis: visOf(T) });
+      const pos = which === 's' ? T.s : T.e, live = pos && alive(pos);
+      const root = live ? zoneOf(T, pos.n.parentElement) || pos.n.parentElement : null;
+      stepLoupe(T.L, { edge: ed[which], which, pos: live ? pos : null, finger: T.finger, root, host: T.host,
+        layer: T.layer, inks: T.inks, dt, reduce, vis: visOf(T) });
     }
     act = true;
   }
@@ -187,9 +198,11 @@ function unwatch(T) {
 }
 
 // ── 选区的几个动作 ──
+// 手指带着选区走（拖柄、长按后接着拖）：墨换成拖柄那支硬弹簧（落定时的 word 偏软还带回弹）
 function updateInk(T) {
   const ms = measure(mkRange(T.s, T.e), T.layer.getBoundingClientRect());
-  if (!T.ink || T.ink.exiting) T.ink = newInk(T, T.layer, T.zskin, 'drag', { ox: null, oy: null });
+  if (!T.ink || T.ink.exiting) T.ink = newInk(T, T.layer, T.zskin, 'handle', { ox: null, oy: null });
+  T.ink.mode = 'handle';
   T.ink.set(ms);
   kick(T);
 }
@@ -292,13 +305,22 @@ function startDrag(T, which, x, y, id) {
   kick(T);
 }
 
-// 拖柄：按字走；拖过另一头就换手；贴近滚动区上下边自动滚，越靠边越快
+// 拖柄：按字走；拖过另一头就换手；贴近滚动区上下边自动滚，越靠边越快（按进入深度的平方：刚碰到边时很慢，好停）
 function dragTo(T, x, y) {
   const d = T.drag;
   if (!d) return;
   const hr = hostRect(T), top = hr.top + EDGE, bot = hr.bottom - EDGE;
-  T.auto = y < top ? -AUTO_MAX * Math.min(1, (top - y) / EDGE) : y > bot ? AUTO_MAX * Math.min(1, (y - bot) / EDGE) : 0;
-  const pt = caretAt(T.doc, x + d.dx, y + d.dy);
+  const k = y < top ? -Math.min(1, (top - y) / EDGE) : y > bot ? Math.min(1, (y - bot) / EDGE) : 0;
+  T.auto = AUTO_MAX * k * Math.abs(k);
+  const px = x + d.dx;
+  let py = y + d.dy;
+  // 换行的滞回：取字点还在被拖那一端所在行的上下各 LINE_SLACK 行高以内，就按这一行取字
+  const ed = T.ink && T.ink.edges(), cur = ed && ed[d.which];
+  if (cur && cur.h > 4) {
+    const lt = T.layer.getBoundingClientRect().top + cur.y, slack = cur.h * LINE_SLACK;
+    if (py > lt - slack && py < lt + cur.h + slack) py = Math.max(lt + 2, Math.min(lt + cur.h - 2, py));
+  }
+  const pt = caretAt(T.doc, px, py);
   if (!inHost(T, pt)) return;
   const fixed = d.which === 'e' ? T.s : T.e, c = cmp(pt, fixed);
   if (c === 0) return;
@@ -307,6 +329,7 @@ function dragTo(T, x, y) {
   else { if (c < 0) s = pt; else { s = fixed; e = pt; swapHand(T, 'e'); } }
   if (cmp(s, T.s) === 0 && cmp(e, T.e) === 0) return;
   T.s = s; T.e = e;
+  softTick();
   updateInk(T);
 }
 function swapHand(T, to) {

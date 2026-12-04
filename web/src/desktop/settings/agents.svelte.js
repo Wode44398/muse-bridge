@@ -3,7 +3,7 @@
 import { untrack } from 'svelte';
 import { me } from '../../lib/state.svelte.js';
 import { extensionsNav } from '../../lib/extensionsNav.svelte.js';
-import { ags, loadAgents, setAgentOn, loadPool, loadUsage, loadPolicy, savePolicy, deleteAccount, loadResets } from '../../lib/agentSettings.svelte.js';
+import { ags, loadAgents, setAgentOn, loadPool, loadUsage, loadRouter, loadPolicy, savePolicy, deleteAccount, loadResets } from '../../lib/agentSettings.svelte.js';
 import { loadClaudeSettings } from '../../lib/claudeSettings.svelte.js';
 import { POLICY_FIELDS, policyVal } from '../../lib/settings/common.js';
 import { createExtProbe, createHubPresence, createAgentList, createAcctForm } from '../../lib/settings/common.svelte.js';
@@ -52,7 +52,7 @@ export function createDeskAgents(D) {
     await setAgentOn(a, next);
   }
   // Claude 分区：进来才拉逐号用量（每号一次真探针，服务端 5 分钟缓存）
-  $effect(() => { if (D.sec === 'ag-claude' && ags.poolOk) untrack(() => { loadUsage(); loadResets(); }); });
+  $effect(() => { if (D.sec === 'ag-claude' && ags.poolOk) untrack(() => { loadUsage(); loadResets(); loadRouter(); }); });
   const routerOn = $derived(!!ags.router?.settings?.enabled);
   const acctById = (id) => ags.accounts.find((x) => x.id === id) || null;
   // 添加 / 编辑账号的表单、删除确认：两套外壳共用（lib/settings/common.svelte.js）

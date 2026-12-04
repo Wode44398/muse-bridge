@@ -1,5 +1,7 @@
 <script lang="ts">
-  // 空态首屏：标志出场（绕出整圆 → 竖线贯穿 → 转过 90° 躺平成水面）、宋体的时段问候。
+  // 空态首屏：标志出场（月出：水面线射开 → 月从线里升起 → 倒影慢半拍下沉，约 0.57s 落定）、宋体的时段问候。
+  // 问候语在月升到一半时浮起、和倒影同一刻停稳——用 CSS 动画而不是 in:rise：过渡指令在整页一起挂载时不演
+  // （只在这一块单独出现时演），问候就会比标志先到；CSS 动画每次挂载都演，和标志的出场同起同落。
   // 以前问候下面还有一行「项目 · 厂商 · 型号」——顶栏已经写着项目、输入框的型号胶囊已经写着型号（换厂商在它菜单的最后一项），
   // 同一屏各出现两遍（维护者 09-26：碎片化、冗余），去掉了。
   // 提示按优先级只出一条：连不上 > App 太旧 > 服务端太旧 > 没填 Key。
@@ -18,7 +20,7 @@
   const vendor = $derived(vendorInfo(vid));
   const hasKey = $derived(Boolean(app.config?.hasKey));
   // 自带厂商的 Key 归宿主的模型中心管时：提示改成去那里添加（宿主没接住才退回设置页）
-  const viaHub = $derived(hostBuiltins() && !vendor?.custom && vid !== "local");
+  const viaHub = $derived(hostBuiltins() && !vendor?.custom);
   function fixKey() {
     if (viaHub && openHostModelHub("add")) return;
     openSettings();
@@ -37,7 +39,7 @@
     {#key replay}
       <div class="mark"><ThemeMark size={100} intro /></div>
     {/key}
-    <h1 in:rise={{ y: 10, delay: 120 }}>{greeting()}</h1>
+    <h1>{greeting()}</h1>
     {#if !app.config && !app.connError}
       <!-- 连上了这一行收起高度退场：整组是垂直居中的，直接拿掉会让标志和问候一帧之内往下跳半行 -->
       <p class="connecting" in:rise={{ y: 8, delay: 200 }} out:slide={{ duration: 220 }}>{t("正在连接…")}</p>
@@ -95,6 +97,25 @@
     letter-spacing: 0.06em;
     line-height: 1.2;
     color: var(--text);
+    /* 上浮 12px 用柔弹簧（420ms），晚 150ms 起：150 + 420 = 570ms，正是标志落定的时刻；透明度先到 */
+    animation:
+      hero-greet-rise var(--t-spring-soft) var(--spring-soft) 150ms both,
+      hero-greet-fade 200ms cubic-bezier(0.2, 0, 0, 1) 150ms both;
+  }
+  @keyframes hero-greet-rise {
+    from {
+      transform: translateY(12px);
+    }
+  }
+  @keyframes hero-greet-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    h1 {
+      animation: hero-greet-fade 160ms linear both;
+    }
   }
   /* 英文问候：宋体字距是给汉字留的，拉丁字母不加字距 */
   h1:lang(en) {

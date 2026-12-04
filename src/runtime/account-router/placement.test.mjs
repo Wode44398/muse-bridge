@@ -161,3 +161,36 @@ test('没人用 Fable 时不替它留额度', () => {
   const rows = rankAccounts({ accounts, task: task('opus', 1), rate, now: NOW, demanded: () => false });
   assert.equal(rows[0].id, 'y');
 });
+
+test('12-04 实况：Fable 99%（快满、还没被拒）也算 Fable 用不上，周额度明天就重置的号先接 Opus', () => {
+  // alice：Fable 100% 被拒、周 68%，两天后一起重置；hyper：Fable 99%（allowed_warning）、周 81%，15 小时后一起重置
+  const alice = acct('alice', 0, { five_hour: { pct: 10, resetsAt: NOW + 3.4 * H }, seven_day: { pct: 68, resetsAt: NOW + 50 * H }, seven_day_overage_included: { pct: 100, status: 'rejected', resetsAt: NOW + 50 * H } }, { fable: true });
+  alice.until = { fable: NOW + 50 * H };
+  const hyper = acct('hyper', 1, { five_hour: { pct: 20, resetsAt: NOW + 4 * H }, seven_day: { pct: 81, resetsAt: NOW + 15 * H }, seven_day_overage_included: { pct: 99, resetsAt: NOW + 15 * H } });
+  const t = task('opus', 1.2);
+  const rows = rank([alice, hyper], t);
+  assert.equal(rows[0].id, 'hyper');
+  assert.equal(reasonFor(rows, t), 'expiring');
+  const hr = rows.find((r) => r.id === 'hyper'), ar = rows.find((r) => r.id === 'alice');
+  assert.ok(Math.abs(hr.parts.free - ar.parts.free) < 1e-9, '两个号的共用额度都只剩 Opus 用得上，「白给」分一样');
+});
+
+test('Fable 跟共用周额度一起重置：「用别人用不了的额度」不按 Fable 恢复得快打折；离重置不到半小时才按比例减', () => {
+  const y = acct('y', 0, { five_hour: 10, seven_day: 30, seven_day_overage_included: 40 });
+  const x = acct('x', 1, { five_hour: 10, seven_day: { pct: 60, resetsAt: NOW + 6 * H }, seven_day_overage_included: { pct: 100, resetsAt: NOW + 6 * H } }, { fable: true });
+  x.until = { fable: NOW + 6 * H };
+  assert.equal(rank([y, x], task('opus', 1)).find((r) => r.id === 'x').parts.free, 1.4);
+  x.limits.seven_day.resetsAt = x.limits.seven_day_overage_included.resetsAt = x.until.fable = NOW + 15 * 60_000;
+  const f = rank([y, x], task('opus', 1)).find((r) => r.id === 'x').parts.free;
+  assert.ok(f > 0.6 && f < 0.8);
+});
+
+test('周额度快重置的号不被「均衡」往后排：剩得少但明天就满', () => {
+  const accounts = [
+    acct('later', 0, { five_hour: 10, seven_day: { pct: 50, resetsAt: NOW + 5 * 86400_000 } }),
+    acct('soon', 1, { five_hour: 10, seven_day: { pct: 75, resetsAt: NOW + 14 * H } }),
+  ];
+  const rows = rank(accounts, task('opus', 0.8));
+  assert.equal(rows[0].id, 'soon');
+  assert.equal(reasonFor(rows, task('opus', 0.8)), 'expiring');
+});

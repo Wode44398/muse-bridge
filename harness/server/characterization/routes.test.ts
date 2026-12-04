@@ -1,7 +1,7 @@
 // 路由层的特征基准：拆分 index.ts 前后，一组有代表性的请求的状态码、内容类型与（规整后的）响应逐字不变，
 // 全局事件通道上收到的事件（含「侧栏结构变了」中间件发的 list_changed）也不变。
 // 拉起一个隔离的真 harness（数据位置继承 test-setup 的临时目录，环境文件指向不存在的路径，模型是本测试里的假服务）。
-// 会拉起浏览器、本机模型、终端 PTY、真出网的接口不在这里打（只打它们「没在跑 / 参数不对」的那一支）。
+// 会拉起浏览器、终端 PTY、真出网的接口不在这里打（只打它们「没在跑 / 参数不对」的那一支）。
 //
 // 不进 npm test。跑法与重新生成见 session-flows.test.ts 开头。
 import assert from "node:assert/strict";
@@ -14,6 +14,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 import { INTERNAL_TOKEN_HEADER } from "../api-auth.ts";
 import { baselineStore, Normalizer } from "./normalize.ts";
+import { writeLocalPlugin } from "../test-harness/local-plugin.ts";
 
 const HARNESS = path.resolve(import.meta.dirname, "..", "..");
 const store = baselineStore(path.join(import.meta.dirname, "routes.baseline.json"), {
@@ -55,7 +56,7 @@ async function portFrom(start: number): Promise<number> {
   throw new Error(`no free port in ${start}..${start + 30}`);
 }
 
-// 假的本机模型：OpenAI 兼容流，每次都回同一段足够长的文字（也当得了压缩摘要）
+// 假的本机模型（挂成本机模型插件那张卡，12-04 起本机模型是 bridge 插件）：OpenAI 兼容流，每次都回同一段足够长的文字（也当得了压缩摘要）
 const REPLY =
   "已经看过了：工作区里只有 a.txt，内容是 alpha。\n\n" +
   "Progress so far: the work recorded above was carried out step by step; continue from the most recent messages.\n".repeat(3);
@@ -101,6 +102,9 @@ test("CR01 路由：状态码、内容类型、响应与全局事件", { timeout
   fs.mkdirSync(path.join(ws, "sub"));
   const dirsRoot = temp("dimensio-char-routes-dirs-");
   const providerBase = await startProvider();
+  // 本机模型插件那张卡指向假服务；config-post 照旧写 local/qwen3.8-27b，经接管落到这张卡上
+  const providersDir = temp("dimensio-char-routes-providers-");
+  writeLocalPlugin(providersDir, { baseUrl: providerBase });
   const port = await portFrom(8871);
   child = spawn(process.execPath, ["server/index.ts"], {
     cwd: HARNESS,
@@ -113,6 +117,7 @@ test("CR01 路由：状态码、内容类型、响应与全局事件", { timeout
       HARNESS_ENV_FILE: path.join(ws, "no-such.env"),
       DIMENSIO_OUTBOUND_PROXY: "off",
       WORKSPACE_DIR: ws,
+      DIMENSIO_CUSTOM_PROVIDERS_DIR: providersDir,
       BRIDGE_PORT: "",
       KNOWLEDGE_AUTO_SEMANTIC: "0",
     },
@@ -233,7 +238,7 @@ test("CR01 路由：状态码、内容类型、响应与全局事件", { timeout
   await hit({ name: "custom-delete-missing", path: "/api/custom-providers/nope/delete", body: {} });
   await hit({ name: "custom-add-bad", path: "/api/custom-providers", body: {} });
   await hit({ name: "admin-retire-cancel-bad", path: "/api/admin/retire/cancel", body: { token: "nope" } });
-  await hit({ name: "localai-tenant-pass", path: "/api/no-such-endpoint" });
+  await hit({ name: "unknown-endpoint", path: "/api/no-such-endpoint" });
   // ── 记忆与知识 ──
   await hit({ name: "memory-list", path: "/api/memory?workspace=:ws" });
   await hit({ name: "memory-save", path: "/api/memory/save", body: { workspace: ":ws", title: "测试记忆", description: "数据库选型", type: "project", topic: "db-choice", status: "proposed", confidence: "observed", content: "这个项目用 sqlite。" }, shape: true });

@@ -12,7 +12,6 @@
   import { hasNativePickDirectory, nativePickDirectory } from '../../lib/nativeDesktop.js';
   import { t } from '../../lib/i18n.js';
   import { codex, current, bootCodex, refreshAll, newThread, createProjectAt, projectOf, leadOf, loadUsage } from '../../lib/codex/store.svelte.js';
-  import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
   import { closePop } from '../../lib/codex/ui.svelte.js';
   import { codexDrop, onWsDragOver, onWsDrop } from '../../lib/codex/page/drop.js';
   import { wireLaunch } from '../../lib/codex/page/launch.js';
@@ -163,7 +162,6 @@
     data-layout={wco ? 'wco' : 'desktop'}
     data-side={codex.sideOpen ? 'open' : 'closed'}
     data-dock={codexDock.open && wide ? 'open' : 'closed'}
-    data-pet={codexPrefs.pet ? 'on' : 'off'}
     data-view={codex.view}
     data-home={home ? '1' : '0'}
     data-drawer={codex.drawer ? 'open' : 'closed'}

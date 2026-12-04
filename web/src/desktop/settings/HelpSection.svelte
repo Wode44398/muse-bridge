@@ -36,11 +36,11 @@
     <DButton variant="primary" disabled={fb.fbBusy} onclick={fb.submitFeedback}>{fb.fbBusy ? t('提交中…') : t('提交反馈')}</DButton>
   </div>
 </div>
-{#if fb.fbUpNote}<p class="fb-note sel-text">{fb.fbUpNote}</p>{/if}
+{#if fb.fbUpNote && fb.fbUp?.admin && fb.fbUp.libraryDir}<p class="fb-note sel-text">{fb.fbUpNote}</p>{/if}
 {#if fb.fbInboxLine}<p class="fb-note sel-text" class:bad={!!fb.fbUp.lastPullError || fb.fbUp.reason === 'no-relay'}>{fb.fbInboxLine}</p>{/if}
 {#if fb.fbUp?.admin && fb.fbUp.mode !== 'inbox' && !fb.fbUp.reason}
   <DGroup foot={fb.fbUp.pending ? t('还有 {n} 条没发出去，连上后自动补发。', { n: fb.fbUp.pending }) : ''}>
-    <DRow title={t('把用户反馈同时发给 {to}', { to: fb.fbDest.to })} sub={fb.fbUpAdminSub + ' ' + t('关掉后，这台服务器上的反馈只留在本机，还没发出去的也一并取消。')} highlight={D.fl('fbup')}>
+    <DRow title={t('把用户反馈同时发给 {to}', { to: fb.fbDest.to })} sub={fb.fbUp.relayHost ? t('发往 {host}。', { host: fb.fbUp.relayHost }) : ''} highlight={D.fl('fbup')}>
       {#snippet trailing()}<DSwitch checked={fb.fbUp.mode === 'push'} disabled={fb.fbUpBusy} onchange={fb.onFbUp} />{/snippet}
     </DRow>
   </DGroup>

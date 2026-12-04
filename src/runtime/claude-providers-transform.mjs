@@ -394,6 +394,14 @@ export class OpenAIStream {
     this.started = true;
     return sse('message_start', { type: 'message_start', message: { id: 'msg_' + Date.now().toString(36), type: 'message', role: 'assistant', model: this.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } });
   }
+  /**
+   * 保活（12-04，本机模型插件）：上游只发了 SSE 注释行（模型加载 / 排队中）。还没发过 message_start 就先补一个（usage 记 0，
+   * 之后真正的首块不再重复发），再发一个 Anthropic ping。已经收尾的回空串。
+   */
+  keepalive() {
+    if (this.done) return '';
+    return this.#start() + sse('ping', { type: 'ping' });
+  }
   #close() {
     if (!this.block) return '';
     const s = sse('content_block_stop', { type: 'content_block_stop', index: this.block.index });

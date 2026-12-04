@@ -254,6 +254,22 @@ defineOp({
   handler: async (ctx, args, env) => ({ log: (await get(env, '/api/studio/providers/log' + qs({ id: args.id }), '读调用日志')).log }),
 });
 
+// 本机图像模型（Qwen Image 2.1）的部署现状：给「本机模型」插件迁移时 ctx.ops.call 读（12-04 第二轮），agent 排查也能看。
+// installed 看本机自带那套文件（venv + 校验过的权重）齐不齐——被插件接管时也是真实文件，不是 status 里恒真的那个
+defineOp({
+  name: 'studio.local_image', title: '看本机图像模型的部署',
+  desc: '本机 Qwen Image 2.1：installed（模型文件齐不齐）、home（模型目录）、port、settings（启动参数）、state（off / starting / ready / busy / error；被插件接管时还有 unloaded = 没加载、生成时自动加载）、managedBy（接管它的插件）。',
+  need: ['agent:studio', 'server.manage'],
+  handler: async (ctx, args, env) => {
+    const s = await get(env, '/api/vertex/local-image/status', '读本机图像模型');
+    return {
+      installed: typeof s.localInstalled === 'boolean' ? s.localInstalled : !!s.installed,
+      home: s.home || '', port: Number(s.port) || 0, settings: s.settings || {}, state: s.state || 'off',
+      ...(s.managedBy ? { managedBy: s.managedBy } : {}),
+    };
+  },
+});
+
 const sxDesc = (keys) => STUDIO_SETTINGS.filter((d) => keys.includes(d.key)).map((d) => ({ key: d.key, label: d.label, type: d.type, ...(d.desc ? { desc: d.desc } : {}), default: d.default }));
 
 defineOp({

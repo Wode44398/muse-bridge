@@ -78,6 +78,9 @@
   import AgentSection from './AgentSection.svelte';
   import PrefsSection from './PrefsSection.svelte';
   import ConnectSection from './ConnectSection.svelte';
+  import ChangelogList from '../../components/settings/ChangelogList.svelte';
+  import { clSeen } from '../../lib/changelog/seen.svelte.js';
+  import { badgeOut } from '../../lib/changelog/badgeOut.js';
   import HelpSection from './HelpSection.svelte';
 
   // ═══ 分区导航 ═══（外部直达 settingsNav.sec 优先；dev ?dsec=xxx 供 headless 逐区截图，
@@ -90,7 +93,9 @@
     'ag-studio': 'studio', media: 'studio', gemini: 'studio', 'ag-gemini': 'studio', vertex: 'studio',
     modelhub: 'model-hub', models: 'model-hub', providers: 'model-hub', cproviders: 'model-hub',
     dispatch: 'ag-claude#dispatch', 'cl-dispatch': 'ag-claude#dispatch', 'dm-dispatch': 'ag-dimensio#dispatch', 'dimensio-dispatch': 'ag-dimensio#dispatch',
-    'home-layout': 'home', grants: 'page-grants' };
+    'home-layout': 'home', grants: 'page-grants',
+    // 壁纸 12-04 并进了「外观」（外观页下半截就是壁纸），老入口一并落到外观
+    wallpaper: 'appearance', flux: 'appearance' };
   // 单页模式（只开着一个 agent、没有主页）也用这一套（2026-10-21 起，原 claude.ai 风那套下线）：
   // 壁纸在那里没意义，藏掉；左上角也不叫「主页」。
   const single = $derived(rootScreen() !== 'home');
@@ -161,11 +166,10 @@
       ...(D.ag.extOk ? [{ key: 'extensions', label: t('扩展'), ico: 'extensions', badge: me.pluginUpdates }] : []),
       ...(ags.policyOk && ags.multiUser ? [{ key: 'policy', label: t('额度与注册'), ico: 'policy' }] : []),
       ...(pluginOn('devices') ? [{ key: 'devices', label: t('设备'), ico: 'localpc' }] : []),
-      ...(single || !pluginOn('wallpapers') ? [] : [{ key: 'wallpaper', label: t('壁纸'), ico: 'wallpaper' }]),
     ],
     pluginPanels.list.map((p) => ({ key: 'plg-' + p.id, label: panelTitle(p), ico: 'extensions' })),
     [
-      { key: 'connect', label: t('连接与更新'), ico: 'connect' },
+      { key: 'connect', label: t('连接与更新'), ico: 'connect', dot: clSeen.newer > 0 },
       ...(pluginOn('feedback') ? [{ key: 'help', label: t('反馈'), ico: 'feedback' }] : []),
     ],
   ].filter((g) => g.length));
@@ -173,7 +177,7 @@
     : sec === 'model-hub' ? t('模型中心')   // 直达时侧栏这一项可能还没出来（数据在路上），标题别先闪成「设置」
     : (NAV_GROUPS.flat().find((n) => n.key === sec)?.label || t('设置')));
   // 工具栏标题：在子页里是子页的名字（头图 / 返回头上仍写分区名 SEC_NAME）
-  const SEC_TITLE = $derived(D.dsp.subOn ? t('子 agent 调用策略') : SEC_NAME);
+  const SEC_TITLE = $derived(D.dsp.subOn ? t('子 agent 调用策略') : D.conn?.logOn ? t('更新日志') : SEC_NAME);
 
   // ═══ 导航历史（macOS 系统设置的 ‹ › 操作逻辑）═══
   // 历史里记的是位置（分区，或「分区#子页」）：进子页也算一步，工具栏 ‹ 从子页退回分区、› 再进去
@@ -197,6 +201,8 @@
   });
 
   // ═══ 设置搜索：扁平索引 → 过滤 → 跳区 + 行闪烁 ═══
+  // 外观页下半截「壁纸」里的搜索条目：单页模式、壁纸插件关着时外观页不画那一截，这几条也不给搜
+  const WP_FIND = new Set(['wallpaper', 'flux', 'wp-light', 'wp-dark', 'spatial', 'wp-clock', 'wp-tune']);
   const INDEX = $derived([
     // 搜索关键词（keys）也过 t()：英文界面换成英文关键词表，中英各自能搜到
     { sec: 'account', id: 'acct', label: t('账户'), keys: t('登录 注册 令牌 退出 用户 account') },
@@ -213,6 +219,7 @@
     { sec: 'general', id: 'fullres', label: t('原图加载'), keys: t('画质 相册 流量') },
     { sec: 'ag-claude', id: 'suggest', label: t('输入建议'), keys: t('提示词 预测 下一句 Tab 补全') },
     { sec: 'ag-claude', id: 'thinkmark', label: t('思考动画'), keys: t('菊花 星标 动画 Claude Code 经典 加载') },
+    { sec: 'ag-claude', id: 'clawd', label: t('桌宠 Clawd'), keys: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') },
     // Claude 设置（注册表项；key 用来按身份过滤：管理员项 / shell 项别人搜不到）。keys 带官方英文词
     { sec: 'ag-claude', id: 'climit', key: 'autoContinueOnLimit', label: t('限额重置后自动继续'), keys: t('限额 续跑 auto-continue usage limit') },
     { sec: 'ag-claude', id: 'crestart', key: 'autoResumeOnRestart', label: t('自动继续被中断的对话'), keys: t('重启 崩溃 中断 续跑 自动继续 restart crash resume interrupted') },
@@ -233,8 +240,6 @@
     { sec: 'ag-claude', id: 'cpask', key: 'projectAskFirst', label: t('开讨论串前先问我'), keys: t('项目 讨论串 协调者 project thread coordinator') },
     { sec: 'ag-claude', id: 'cpmax', key: 'projectMaxLive', label: t('同时在跑的讨论串'), keys: t('项目 讨论串 并行 project threads parallel') },
     { sec: 'ag-claude', id: 'cpdaily', key: 'projectDailyThreads', label: t('每天最多新开讨论串'), keys: t('项目 讨论串 上限 project threads limit') },
-    { sec: 'ag-claude', id: 'cpmodel', key: 'projectThreadModel', label: t('讨论串模型'), keys: t('项目 讨论串 模型 project thread model') },
-    { sec: 'ag-claude', id: 'cpeffort', key: 'projectThreadEffort', label: t('讨论串推理强度'), keys: t('项目 讨论串 推理强度 project thread effort') },
     { sec: 'ag-claude', id: 'cbranch', key: 'branchPrefix', label: t('分支前缀'), keys: t('分支 git branch prefix') },
     { sec: 'ag-claude', id: 'cwtbase', key: 'worktreeBaseRef', label: t('工作树起点'), keys: t('工作树 分支 worktree base') },
     { sec: 'ag-claude', id: 'cautofix', key: 'autoFixPullRequests', label: t('自动修复拉取请求'), keys: t('拉取请求 CI 评审 auto-fix pull requests PR') },
@@ -280,8 +285,6 @@
     ...(me.kind === 'admin' ? [
       { sec: 'ag-agy', id: 'ag-pool', label: t('Antigravity 订阅号池'), keys: t('Antigravity agy 账号 号池 切号 Google OAuth 登录 登出 订阅 用量 Pro Ultra pool account') },
       { sec: 'ag-agy', id: 'ag-router', label: t('Antigravity 额度用尽自动换号'), keys: t('Antigravity agy 智能分派 自动换号 换号 路由 无缝 switch router') },
-      { sec: 'ag-agy', id: 'ag-def-model', label: t('Antigravity 默认模型'), keys: t('Antigravity agy 模型 Gemini Hydrogen Carbon Opus Sonnet model') },
-      { sec: 'ag-agy', id: 'ag-def-effort', label: t('Antigravity 默认思考档位'), keys: t('Antigravity agy 思考 档位 深度 thought level effort') },
       { sec: 'ag-agy', id: 'ag-def-mode', label: t('Antigravity 默认运行模式'), keys: t('Antigravity agy 模式 接受编辑 自动 规划 mode accept-edits auto plan') },
       { sec: 'ag-agy', id: 'ag-def-proj', label: t('Antigravity 默认项目工作空间'), keys: t('Antigravity agy 项目 工作区 目录 project workspace cwd') },
       { sec: 'ag-agy', id: 'ag-perm', label: t('Antigravity 附加工作目录'), keys: t('Antigravity agy 权限 审批 附加目录 additionalDirectories') },
@@ -346,14 +349,18 @@
     { sec: 'devices', id: 'dv-web-bridge', label: t('浏览器扩展 Web Bridge'), keys: t('浏览器 扩展 插件 Edge Chrome 安装') },
     { sec: 'home', id: 'home-layout', label: t('主页上的入口'), keys: t('主页 Dock 图标 应用 排序 隐藏 更多 home') },
     { sec: 'page-grants', id: 'page-grants', label: t('页面权限'), keys: t('插件 页面 授权 权限 撤销 文件 对话 grants permissions') },
-    { sec: 'wallpaper', id: 'flux', label: t('流体壁纸参数'), keys: t('flux 点阵 颜色 海浪') },
-    { sec: 'wallpaper', id: 'wp-light', label: t('明亮壁纸'), keys: t('风景 白天 上传') },
-    { sec: 'wallpaper', id: 'wp-dark', label: t('深色壁纸'), keys: t('flux 夜间 上传') },
-    { sec: 'wallpaper', id: 'spatial', label: t('空间壁纸'), keys: t('景深 视差 3d') },
+    { sec: 'appearance', id: 'wallpaper', label: t('壁纸'), keys: t('背景 空间 景深 上传 相册') },
+    { sec: 'appearance', id: 'flux', label: t('流体壁纸参数'), keys: t('flux 点阵 颜色 海浪') },
+    { sec: 'appearance', id: 'wp-light', label: t('明亮壁纸'), keys: t('风景 白天 上传') },
+    { sec: 'appearance', id: 'wp-dark', label: t('深色壁纸'), keys: t('flux 夜间 上传') },
+    { sec: 'appearance', id: 'spatial', label: t('空间壁纸'), keys: t('景深 视差 3d') },
+    { sec: 'appearance', id: 'wp-clock', label: t('跟着时间变化'), keys: t('明暗 自动 时间 昼夜 白天 夜里') },
+    { sec: 'appearance', id: 'wp-tune', label: t('壁纸参数'), keys: t('月尘 颗粒 扩散 旋涡 光束 雾 丁达尔 调节') },
     { sec: 'connect', id: 'addr', label: t('服务器地址'), keys: t('连接 电脑 域名') },
     { sec: 'connect', id: 'pairconnect', label: t('手机扫码连接'), keys: t('二维码 配对码 手机 扫码 连接 App') },
     { sec: 'connect', id: 'route', label: t('当前线路'), keys: t('隧道 局域网 lan') },
     { sec: 'connect', id: 'update', label: t('检查更新'), keys: t('版本 升级') },
+    { sec: 'connect', sub: 'changelog', id: 'changelog', label: t('更新日志'), keys: t('版本 更新内容 改了什么 新功能 版本历史') },
     { sec: 'connect', id: 'server-update', label: t('服务端更新'), keys: t('服务器 版本 升级 GitHub') },
     { sec: 'connect', id: 'auto-update', label: t('自动检查更新'), keys: t('自动 更新') },
     { sec: 'connect', id: 'public', label: t('公网地址'), keys: t('外网 域名 example') },
@@ -372,7 +379,8 @@
    .filter((e) => e.id !== 'admin-access' || me.kind === 'user')
    .filter((e) => e.sec !== 'page-grants' || me.kind !== 'none')   // 跟侧栏入口的出现条件一致，不然搜得到、点进去又被弹回通用
    .filter((e) => e.sec !== 'extensions' || (D.ag.extOk && (!D.ag.extMember || e.id === 'ext-skill')))   // 成员只有技能
-   .filter((e) => !single || (e.sec !== 'wallpaper' && e.sec !== 'home'))
+   .filter((e) => !single || e.sec !== 'home')
+   .filter((e) => !(single || !pluginOn('wallpapers')) || !WP_FIND.has(e.id))   // 跟外观页里「壁纸」那一截的出现条件一致
    .filter((e) => e.id !== 'auto-update' || hasSilentUpdate())
    .filter((e) => e.id !== 'server-update' || (me.kind === 'admin' && !(hasSilentUpdate() && serverOnThisMachine())))   // 跟「服务端更新」那一组的出现条件一致
    .filter((e) => e.id !== 'quitconfirm' || (D.conn.spPrefs?.managed && typeof D.conn.spPrefs.confirmQuit === 'boolean'))   // 跟「连接与更新」里那一行的出现条件一致
@@ -433,6 +441,19 @@
   D.sc = createDeskShortcuts(D);
   D.wpd = createDeskWallpaper();
   D.conn = createDeskConnect(D);
+  // 进更新日志从顶上看起；退回连接与更新时回到进去前滚到的那一行
+  let connY = 0, wasLog = false;
+  $effect.pre(() => {
+    const on = D.conn.logOn;
+    untrack(() => {
+      if (scrollEl && on !== wasLog) {
+        if (on) connY = scrollEl.scrollTop;
+        const y = on ? 0 : connY;
+        tick().then(() => { if (scrollEl) scrollEl.scrollTop = y; });
+      }
+      wasLog = on;
+    });
+  });
   D.fb = createDeskFeedback(D);
 
   const ver = createVersionLine();   // 侧栏底部的版本行（两套外壳共用）
@@ -443,8 +464,8 @@
     if (anyModal) { D.ag.acctForm = null; D.ag.acctDel = null; D.ag.acctResets = null; D.ag.agLast = null; D.acc.logoutAsk = false; D.clp.bypassAsk = false; return; }
     // 模型中心的浮层（App 根上，盖在设置上）开着：它自己登记了返回层就轮不到这里；没登记（还在懒加载）时兜底先关它，别把底下的设置一起关掉
     if (hubUi.sheet) { closeHubSheet(); return; }
-    // 就地子页（子 agent 调用策略）开着：先退回 Claude 分区
-    if (D.dsp.subOn && home !== true) { subUp(); return; }
+    // 就地子页（子 agent 调用策略、更新日志）开着：先退回所在分区
+    if ((D.dsp.subOn || D.conn.logOn) && home !== true) { subUp(); return; }
     D.dsp.dpLeave(() => {
       ui.homePop++;
       closing = true;
@@ -521,7 +542,7 @@
           <div class="ngrp">
             {#each grp as n (n.key)}
               <button class="nit" class:on={sec === n.key} class:off={n.off} onclick={() => navigate(n.key)}>
-                {@render nico(n)}<span class="nl">{n.label}</span>{#if n.badge}<span class="nbadge" title={t('{n} 个插件有更新', { n: n.badge })}>{n.badge}</span>{/if}
+                {@render nico(n)}<span class="nl">{n.label}</span>{#if n.dot}<span class="ndot" aria-label={t('有没看过的更新')} out:badgeOut></span>{/if}{#if n.badge}<span class="nbadge" title={t('{n} 个插件有更新', { n: n.badge })}>{n.badge}</span>{/if}
               </button>
             {/each}
           </div>
@@ -635,15 +656,24 @@
       <div class="hero">
         <span class="mark">{@html svgOf('agentapi', 1.4)}</span>
         <h2>{t('Agent 接入')}</h2>
-        <p>{t('让别的 agent（Claude Code、Codex、脚本等）直接调用这台 bridge：读项目手册、给 Claude 派活、管文件和定时任务，不用开浏览器模拟点击。')}</p>
       </div>
       <AgentKeysSection {fl} />
 
     {:else if sec === 'devices'}
       <DevicesSection {fl} />
 
-    {:else if sec === 'wallpaper'}
-      <PrefsSection />
+    {:else if D.conn.logOn}
+      <!-- 更新日志：「连接与更新」里就地展开的子页（clSub='changelog'），返回头回到连接与更新 -->
+      <div class="subw">
+        <div class="subhd">
+          <button class="sub-back" onclick={subUp} title={t('返回 (Esc)')}>
+            <svg viewBox="0 0 10 16" width="7" height="12" aria-hidden="true"><path d="M8.5 1 2 8l6.5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>{SEC_NAME}</span>
+          </button>
+          <h2>{t('更新日志')}</h2>
+        </div>
+        <ChangelogList skin="desk" />
+      </div>
 
     {:else if sec === 'connect'}
       <ConnectSection />
@@ -670,7 +700,6 @@
               <span>{t('套餐')}</span>
               <DSegmented options={PLAN_CHOICES()} bind:value={D.ag.acctForm.plan} />
             </div>
-            <p class="hint">{t('套餐：setup-token 读不到订阅档位，自动识别分不清 Pro / Max 5x / Ultra 时手动标一下。')}</p>
             {#if D.ag.acctForm.err}<p class="err">{D.ag.acctForm.err}</p>{/if}
             <div class="dacts">
               <DButton variant="ghost" onclick={() => { D.ag.acctForm = null; }}>{t('取消')}</DButton>

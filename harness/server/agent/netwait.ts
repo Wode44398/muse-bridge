@@ -4,13 +4,11 @@
 // 0.5→1→2s 的退避：出口断开 3.5 秒以上整轮就失败，Workflow 里在飞的 agent 同时死掉。而 net-proxy 的自愈
 // 周期是 60 秒，两个时间尺度对不上。现在零字节的连接失败另记一本账：不消耗尝试次数，按 5s 起翻倍、每次
 // 最多 60s 一直等到网络回来（总上限默认 30 分钟，并跟随 run 的 deadline），首次命中顺手让 net-proxy 立刻
-// 重探。本机模型另算：llama-server 没启动就立刻明说，不干等；加载中（端口还没绑上 / 503）等到就绪，
-// 上限 180 秒。已经收到字节之后的中断仍走原来的计数重试。
-
-import { localAiStatus } from "../localai.ts";
+// 重探。本机模型另算（2026-12-04 起是 bridge 插件「本机模型」的路由，型号规格带 local）：路由连不上（插件没开 /
+// 路由没起）立刻明说，不进 30 分钟的断网等待；路由回 503（模型在加载，非流式等超时）按加载中等，上限 180 秒。
+// 已经收到字节之后的中断仍走原来的计数重试。
 
 export type WaitKind = "network" | "local_model";
-export type LocalModelState = "off" | "starting" | "on";
 
 const envMs = (name: string, fallback: number): number => {
   const v = Number(process.env[name]);
@@ -51,14 +49,11 @@ export function isConnectFailure(e: unknown): boolean {
     cause.errors.every((x) => CONNECT_CODES.has(String((x as { code?: unknown })?.code ?? "")));
 }
 
-// 本机 llama-server 加载期 /v1/chat/completions 回 503（「Loading model」）。
+// 本机模型插件的路由在模型加载期回 503（local_model_loading，带 Retry-After）。
 export const isLocalLoadingError = (kind: string): boolean => kind === "http_503";
 
-let localModelProbe: () => Promise<LocalModelState> = async () => (await localAiStatus()).state;
-// 测试用：本机没有 llama-server 也能模拟「没启动 / 加载中」。
-export function setLocalModelProbe(probe: () => Promise<LocalModelState>): void {
-  localModelProbe = probe;
-}
+// 上屏的一句（web 的 i18n/en/server.ts 有同一个模板键）
+export const localRouterDown = (error: string): string => `本机模型路由连不上：插件可能没开（${error}）。在 设置 › 扩展 里打开「本机模型」，或换一个模型`;
 
 export interface NetWait {
   kind: WaitKind;
@@ -70,19 +65,19 @@ export type WaitPlan =
   | { wait: true; kind: WaitKind; delayMs: number; waitedMs: number; state: NetWait }
   | { wait: false; message: string };
 
-// 下一次等多久；到上限（或本机模型根本没启动）就给出失败说明。deadlineAt 是 run 预算的截止时刻。
+// 下一次等多久；到上限（或本机模型的路由根本连不上）就给出失败说明。deadlineAt 是 run 预算的截止时刻。
+// local = 这个型号是本机模型插件的（规格带 local）；connect = 这次是连接都没建立（不是 503）。
 export async function planWait(
   local: boolean,
   prev: NetWait | null,
   deadlineAt: number | null,
   lastError: string,
+  { connect = false }: { connect?: boolean } = {},
 ): Promise<WaitPlan> {
   let kind: WaitKind = "network";
   if (local) {
-    const st = await localModelProbe().catch((): LocalModelState => "starting");
-    if (st === "off") {
-      return { wait: false, message: "本机模型没有启动（llama-server 不在运行）：在输入框的「本机」胶囊里启动它，或换一个模型" };
-    }
+    // 路由和 bridge 在同一台机器上：连不上就是插件没开 / 路由没起，等网络恢复没有意义
+    if (connect) return { wait: false, message: localRouterDown(lastError) };
     kind = "local_model";
   }
   const now = Date.now();

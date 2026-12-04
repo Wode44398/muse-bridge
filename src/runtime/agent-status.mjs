@@ -82,7 +82,12 @@ const AUTHED = {
     const sa = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     return (!!sa && existsSync(sa)) || existsSync(gcloudAdc());
   },
-  codex: () => !!process.env.OPENAI_API_KEY || existsSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json')),
+  // Codex：号池里任一号登录了就算（扩展自报）；扩展老版本没这个导出时退回只看本机 home
+  codex: () => {
+    const fn = getModule('codex')?.codexAuthed;
+    if (typeof fn === 'function') return !!fn();
+    return !!process.env.OPENAI_API_KEY || existsSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json'));
+  },
   agy: () => {
     const fn = getModule('agy')?.agyAuthed;
     if (typeof fn === 'function') return !!fn();

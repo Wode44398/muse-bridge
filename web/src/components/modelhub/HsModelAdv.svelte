@@ -21,6 +21,8 @@
   const agents = $derived(model?.agents || []);
   const toClaude = $derived(agents.includes('claude'));
   const toDim = $derived(agents.includes('dimensio'));
+  // agy 的外接模型走 Claude 代理那一套（modules/agy/server/byok/）：能力、思考写法、调用参数都和 Claude 一样认
+  const toAgy = $derived(agents.includes('agy'));
   const dimNative = $derived(!!svc?.dimNative && toDim);
 
   // svelte-ignore state_referenced_locally
@@ -35,7 +37,7 @@
   const nameDirty = $derived(name.trim() !== name0);
   const advDirty = $derived(JSON.stringify(payload) !== base);
   const dirty = $derived(advDirty || nameDirty);
-  const problem = $derived(advProblem(draft, { toClaude, tierProblem }));
+  const problem = $derived(advProblem(draft, { toClaude, toAgy, tierProblem }));
   let saving = $state(false);
   let err = $state('');
   let sheet = $state();
@@ -66,8 +68,8 @@
   const thinkKind = $derived(draft.thinkMode === 'custom' ? draft.think.thinking : auto.thinking || 'none');
 
   // 这一节对哪边生效（行内小标签）
-  const both = $derived([toClaude && 'claude', toDim && 'dimensio'].filter(Boolean));
-  const claudeOnly = $derived(toClaude ? ['claude'] : []);
+  const both = $derived([toClaude && 'claude', toDim && 'dimensio', toAgy && 'agy'].filter(Boolean));
+  const claudeOnly = $derived([toClaude && 'claude', toAgy && 'agy'].filter(Boolean));
   // dimensio 走自带适配直连这家时：思考写法按它自己的适配（托管在这家服务里的别家型号除外，那些照这里的档位表发）
   const thinkWho = $derived(dimNative && !model?.hostedForeign ? claudeOnly : both);
 
@@ -152,7 +154,7 @@
       <p class="pnote">{t('自动值里含探测结果（{d}）', { d: new Date(probedAt).toLocaleDateString() })}</p>
     {/if}
     <div class="row">
-      <div class="lab"><div class="nm">{t('上下文窗口')}</div><div class="hint">{t('输入加输出最多多少 token；超过了 agent 会先压缩上下文')}{#if toClaude}{' ' + t('（给 Claude 的至少 4096）')}{/if}</div></div>
+      <div class="lab"><div class="nm">{t('上下文窗口')}</div><div class="hint">{t('输入加输出最多多少 token；超过了 agent 会先压缩上下文')}{#if toClaude && toAgy}{' ' + t('（给 Claude、Antigravity 的至少 4096）')}{:else if toClaude}{' ' + t('（给 Claude 的至少 4096）')}{:else if toAgy}{' ' + t('（给 Antigravity 的至少 4096）')}{/if}</div></div>
       <div class="ctl"><div class="numf"><input type="number" min="1024" step="1024" placeholder={t('自动 · {v}', { v: fmtCtx(auto.contextWindow) || '?' })}
         value={draft.ctx} oninput={(e) => (draft.ctx = num(e.currentTarget.value))} aria-label={t('上下文窗口')} /><span class="unit">tokens</span></div></div>
     </div>

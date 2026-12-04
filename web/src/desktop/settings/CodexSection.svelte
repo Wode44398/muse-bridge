@@ -133,6 +133,7 @@
     <div class="drow cr" class:hl={fl('cx-pet')}>
       <span class="cr-tx">
         <span class="cr-t">{t('吉祥物')}</span>
+        <span class="cr-s">{t('站在输入栏上，跟着 Codex 干活演；右键或长按他有节目单')}</span>
       </span>
       <span class="cr-tr">
         <DSwitch checked={codexPrefs.pet && !noPets} disabled={noPets || !pets.loaded} onchange={(v) => setCodexPref('pet', v)} />

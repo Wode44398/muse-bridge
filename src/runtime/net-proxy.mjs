@@ -72,8 +72,11 @@ const DIRECT_HYSTERESIS = 2;    // 从「有代理」切到「直连」需要连
 
 // 判据的全部要害：这些目标在国内**直连打不通**（实测 0/4），所以「经某条出口能通」
 // 才真正等价于「这条出口能出海」。任一通过即算通。反面教材见文件头 ①。
+// HTTPS 与明文 HTTP 各打一份：有的节点不放行 80 端口（2026-12-01 实测经 7897 明文一律
+// 502、HTTPS 正常），只打明文会把好端端的代理判死、退回直连，结果不开 TUN 就出不去。
 const PROBE_URLS = String(
   process.env.BRIDGE_PROXY_PROBES ||
+  'https://www.google.com/generate_204,https://clients3.google.com/generate_204,' +
   'http://www.google.com/generate_204,http://clients3.google.com/generate_204',
 ).split(',').map((s) => s.trim()).filter(Boolean);
 

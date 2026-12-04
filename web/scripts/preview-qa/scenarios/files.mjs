@@ -1,3 +1,7 @@
+// 【2026-12-02 待重写】工作空间两套文件页照 workspace-redesign-demo 重做之后，本文件里按旧结构写的选择器都对不上了
+// （手机：.frow / .cell / .folder / .tabbar…；电脑：.fd-rows / .row / .tile / .fd-colhead / .st-zoom / .pk-* / .ctx*…），
+// 行为也变了（电脑端空格现在开快速查看而不是查看器，图标大小改成 64–240 连续）。在按新结构重写之前，这些场景跑出来是红的，不代表页面坏了。
+// 新结构的类名见 components/files/panel/panel.css 与 components/files/desktop/fd.css。
 // 文件列表与显示方式（痛点③：手机没有大图标）。都走真实的文件页（ui.screen = 'files'），不直接调 openPreview。
 // 手机（触屏档 → FilesPanel）：相册类文件夹默认图标视图、图标 / 大图标的列数与方格、缩略图真解码、视频时长角标、
 //   排序后点开的画廊顺序与列表一致（图片视频混排、PDF 不混进来）、originRect、关查看器后滚回并高亮、

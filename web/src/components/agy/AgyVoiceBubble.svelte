@@ -27,7 +27,7 @@
   const localUrl = $derived(/^(?:blob:|data:)/i.test(att?.url || '') ? att.url : '');
   const srcUrl = $derived(
     localUrl
-      || (att?.path ? agyArtifactUrl(sessionId, att.path, { name: att.name }) : '')
+      || (att?.path ? agyArtifactUrl(sessionId, att.path, { name: att.name, media: true }) : '')
       || (att?.url || '')
   );
 

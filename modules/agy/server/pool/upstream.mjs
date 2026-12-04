@@ -6,7 +6,10 @@
 //     替换 Authorization 头与请求体 project 字段；
 //   · 会话中无缝换号：撞 429 QUOTA_EXHAUSTED / 401 / 403 VALIDATION_REQUIRED 且尚未写出响应头时，
 //     记冷却、换号并原地重发（最多 3 次），agy 侧无感知、对话不中断；
-//   · 旁路解析 SSE 里的 usageMetadata 与 retrieveUserQuotaSummary，反哺计量与额度缓存。
+//   · 旁路解析 SSE 里的 usageMetadata 与 retrieveUserQuotaSummary，反哺计量与额度缓存；
+//   · 外接模型（byok/）：往 fetchAvailableModels 的应答里加上勾给 agy 的模型，落在它们身上的推理请求不去 Google，
+//     在这里翻译后发给对应的模型服务。
+// 地址里的随机键分主机与注册成员两把（成员进程的命令行里看得到自己那把，拼不出主机的）：成员只看得到共享给成员的外接模型。
 
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -18,6 +21,7 @@ import {
   activeAccountId,
   getAccountInternal,
   highestTierAccountId,
+  accountFrozen,
   localAccountId,
 } from './accounts.mjs';
 import {
@@ -40,6 +44,7 @@ import {
   resolveAcpSessionId,
   groupOfModel,
 } from './router.mjs';
+import { serveByok, patchModelCatalog, scrubForGoogle, noteCatalogServed } from '../byok/index.mjs';
 
 const DEBUG = process.env.BRIDGE_AGY_UPSTREAM_DEBUG === '1';
 const MAX_SWITCHES = 3;
@@ -56,8 +61,8 @@ export const agyUpstreamEvents = new EventEmitter();
 agyUpstreamEvents.setMaxListeners(0);
 
 let server = null;
-let baseUrl = '';
-let routeKey = '';
+let origin = '';
+const routeKeys = { host: '', member: '' };
 let starting = null;
 let lastServed = '';
 const servedBySid = new Map();
@@ -232,15 +237,24 @@ function rewriteProjectBody(rawBody, bodyObj, targetProject) {
   return Buffer.from(JSON.stringify({ ...bodyObj, project: targetProject }), 'utf8');
 }
 
+// 地址第一段是哪一把键 → 'host' | 'member'；都不是回 ''
+function scopeOf(rawUrl) {
+  for (const scope of ['host', 'member']) {
+    const k = routeKeys[scope];
+    if (k && rawUrl.startsWith('/' + k + '/')) return scope;
+  }
+  return '';
+}
+
 async function handleRequest(req, res) {
-  const prefix = '/' + routeKey;
   const rawUrl = req.url || '';
-  if (!rawUrl.startsWith(prefix + '/')) {
+  const scope = scopeOf(rawUrl);
+  if (!scope) {
     res.writeHead(404);
     res.end();
     return;
   }
-  const upstreamPath = rawUrl.slice(prefix.length);
+  const upstreamPath = rawUrl.slice(routeKeys[scope].length + 1);
   const chunks = [];
   try {
     for await (const c of req) chunks.push(c);
@@ -275,12 +289,16 @@ async function handleRequest(req, res) {
   const isLoadCodeAssist = req.method === 'POST' && /^\/v1internal:loadCodeAssist(\?|$)/i.test(upstreamPath);
   const isFetchUserInfo = req.method === 'POST' && /^\/v1internal:fetchUserInfo(\?|$)/i.test(upstreamPath);
 
+  // ── 0. 外接模型：不去 Google，翻译后发给模型服务 ───────────────────────────────
+  if ((isInference || isCountTokens) && await serveByok({ path: upstreamPath, bodyObj, res, scope, signal: ac.signal })) return;
+
   // ── 1. 非推理控制面请求 ──────────────────────────────────────────────────────
   if (!isInference && !isCountTokens) {
     let targetId = activeAccountId();
     // 拉模型目录用池内最高档号，避免低档号把 Ultra 模型隐藏掉；loadCodeAssist 优先沿用宿主号拿宿主 project。
     if (isModelsList) targetId = highestTierAccountId() || targetId;
-    else if ((isLoadCodeAssist || isFetchUserInfo) && hostAuthHeader) targetId = localAccountId() || targetId;
+    // 本机号被冻结了就不再拿它签控制面请求，退回激活号（激活号恒不冻结）
+    else if ((isLoadCodeAssist || isFetchUserInfo) && hostAuthHeader && !accountFrozen(localAccountId())) targetId = localAccountId() || targetId;
     else if (isQuotaSummary && smartActive()) targetId = activeAccountId();
 
     let creds = await resolveAccountCredentials(targetId, hostAuthHeader);
@@ -337,11 +355,24 @@ async function handleRequest(req, res) {
       return;
     }
 
+    // 模型目录：加上这个范围的外接模型（没有外接模型、或应答不是认得的形状就原样转发）
+    if (isModelsList && up.ok) {
+      const text = await up.text().catch(() => '');
+      const patched = patchModelCatalog(text, scope);
+      noteCatalogServed(scope);
+      writeHead(res, up);
+      res.end(patched ?? text);
+      return;
+    }
+
     writeHead(res, up);
     if (!up.body) { res.end(); return; }
     try { await pipeline(Readable.fromWeb(up.body), res); } catch {}
     return;
   }
+
+  // 会话从外接模型换回 Google 的模型时，历史里的调用还带着外接模型的思考签名：换成 Google 认的占位
+  const googleBody = scrubForGoogle(rawBody, bodyObj) || rawBody;
 
   // ── 2. 模型推理与 countTokens：按号池路由选号 + 撞墙无缝换号重发 ──────────────
   const model = String(bodyObj?.model || '');
@@ -391,7 +422,7 @@ async function handleRequest(req, res) {
       return;
     }
 
-    const fwdBody = creds.isLocal ? rawBody : rewriteProjectBody(rawBody, bodyObj, creds.project);
+    const fwdBody = creds.isLocal ? googleBody : rewriteProjectBody(googleBody, bodyObj, creds.project);
     const headers = buildForwardHeaders(req.headers, creds.authHeader);
 
     dispatchBegin(task);
@@ -469,8 +500,11 @@ async function handleRequest(req, res) {
   }
 }
 
+const urlOf = (scope) => (origin ? `${origin}/${routeKeys[scope === 'member' ? 'member' : 'host']}` : '');
+
 async function startServer() {
-  routeKey = randomBytes(12).toString('hex');
+  routeKeys.host = randomBytes(12).toString('hex');
+  routeKeys.member = randomBytes(12).toString('hex');
   const srv = http.createServer((req, res) => {
     handleRequest(req, res).catch((err) => {
       console.error('[agy-upstream] 请求处理失败：', err?.message || err);
@@ -485,30 +519,32 @@ async function startServer() {
   });
   srv.unref?.();
   server = srv;
-  baseUrl = `http://127.0.0.1:${srv.address().port}/${routeKey}`;
+  origin = `http://127.0.0.1:${srv.address().port}`;
   console.log(`[agy-upstream] listening on 127.0.0.1:${srv.address().port}`);
-  return baseUrl;
+  return origin;
 }
 
-export async function ensureAgyUpstream() {
-  if (baseUrl && server) return baseUrl;
-  if (starting) return starting;
-  starting = startServer()
-    .catch((err) => {
-      console.error('[agy-upstream] 启动失败：', err?.message || err);
-      return '';
-    })
-    .finally(() => { starting = null; });
-  return starting;
+/** 给 agy 进程的 --cloud_code_endpoint（第一次调用时起服务）。scope：'host' 主机的进程 / 'member' 注册成员的进程。 */
+export async function ensureAgyUpstream(scope = 'host') {
+  if (origin && server) return urlOf(scope);
+  if (!starting) {
+    starting = startServer()
+      .catch((err) => {
+        console.error('[agy-upstream] 启动失败：', err?.message || err);
+        return '';
+      })
+      .finally(() => { starting = null; });
+  }
+  return (await starting) ? urlOf(scope) : '';
 }
 
-export function getAgyUpstreamUrl() {
-  return baseUrl;
+export function getAgyUpstreamUrl(scope = 'host') {
+  return urlOf(scope);
 }
 
 export function agyUpstreamStatus() {
   return {
-    running: !!(server && baseUrl),
+    running: !!(server && origin),
     port: server?.address?.()?.port || null,
   };
 }
@@ -518,8 +554,9 @@ export function stopAgyUpstream() {
   try { server.closeAllConnections?.(); } catch {}
   try { server.close(); } catch {}
   server = null;
-  baseUrl = '';
-  routeKey = '';
+  origin = '';
+  routeKeys.host = '';
+  routeKeys.member = '';
 }
 
 export function _setUpstreamFetchForTest(fn) {

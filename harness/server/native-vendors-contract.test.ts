@@ -12,8 +12,8 @@ const N = (await import(coreUrl("model-knowledge/dimensio-native.mjs"))) as {
 };
 const protocolOf = (p: string) => (p === "anthropic" ? "anthropic" : p === "gemini" ? "gemini" : "openai");
 
-test("厂商一家不多一家不少（本机除外），地址、协议、型号清单逐项一致", () => {
-  assert.deepEqual(N.NATIVE_VENDORS.map((v) => v.id), CATALOG.filter((p) => p.id !== "local").map((p) => p.id));
+test("厂商一家不多一家不少，地址、协议、型号清单逐项一致", () => {
+  assert.deepEqual(N.NATIVE_VENDORS.map((v) => v.id), CATALOG.map((p) => p.id));
   for (const v of N.NATIVE_VENDORS) {
     const spec = CATALOG.find((p) => p.id === v.id)!;
     assert.equal(v.name, spec.name, v.id);

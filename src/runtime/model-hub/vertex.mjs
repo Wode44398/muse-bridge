@@ -134,6 +134,9 @@ export async function handleVertex({ service, proto, rest, search, method, body,
 export const VERTEX_KNOWN_MODELS = Object.freeze([
   { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', contextWindow: 1_048_576, maxOutput: 32_768, vision: true },
   { id: 'gemini-4-argon', label: 'Gemini 4 Argon', contextWindow: 1_048_576, maxOutput: 32_768, vision: true },
+  // Hydrogen / Neon（2026-12-02 global 区实测）：thinkingLevel 多收 XHIGH，MINIMAL 400；输出按 Google 官方目录 65,536（端点不校验）
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
   { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
   { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
 ]);

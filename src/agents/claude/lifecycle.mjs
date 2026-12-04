@@ -122,9 +122,12 @@ export function stageRun(run) {
   run.runModel = model;
   run.runPermMode = turnPerm.mode;
   run.askedPermMode = turnPerm.mode;
+  // 这个进程够不着自动模式的原因（第三方模型）：一个进程不会在官方 / 第三方模型之间切，进程起来时定一次
+  run.autoBlock = turnPerm.autoBlock || '';
 
   // 跨会话消息（session-peers.mjs）：peerGate = 改这个 CLI 的入站闸（hold 档「待你确认」卡放行 / 拒收用）
-  run.peerAware = peersOn(ctx, snap);
+  // 净室轮（运行模式）通道是关死的（claude-modes.mjs CLEAN_ENV），不登记入站闸——否则设置一改 / 停放复用时会被改回去
+  run.peerAware = peersOn(ctx, snap) && !run.plan.clean;
   if (seamless) upstreamEvents.on('switch', run.onUpstreamSwitch);
   // 自定义服务的 fast 被上游拒（fast 额度 429 / 没开通）：代理已按普通速度重发，这里在对话里说一声，芯片的「· Fast」跟着熄
   run.offFastFallback = customFast ? onFastFallback((ev) => {

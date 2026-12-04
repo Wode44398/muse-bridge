@@ -11,6 +11,7 @@
 //   mcp      MCP 工具：{ server, tool, status, err }
 //   agent    派出子智能体：{ tool, prompt, status, threads }
 //   say      进度说明（commentary）：{ text }
+//   think    思考摘要：{ text, part }（一个 reasoning 条目一行，排在它发生的位置；part = 正在写第几段）
 //   steer    你插的话：{ text }
 //   compact  已压缩上下文
 //   image    看了 / 生成了一张图：{ path, gen }
@@ -229,7 +230,7 @@ export function applyTool(turn, tool) {
     case 'image_view':
       return upsert(turn, { kind: 'image', id: tool.id, path: tool.path || '', gen: false });
     case 'image_generation':
-      return upsert(turn, { kind: 'image', id: tool.id, path: tool.path || tool.savedPath || '', gen: true, status: cmdStatus(tool.status) });
+      return upsert(turn, { kind: 'image', id: tool.id, path: tool.path || tool.savedPath || '', gen: true, status: cmdStatus(tool.status), failure: tool.failure || null });
     case 'review':
       return upsert(turn, { kind: 'review', id: tool.id, phase: tool.phase || 'enter', text: tool.review || '' });
     case 'compaction':
@@ -256,6 +257,28 @@ export function applyCommentary(turn, itemId, text) {
 function note(turn, code, data = {}, tone = 'info') {
   const row = { kind: 'note', id: 'n:' + code + ':' + turn.rows.length, code, tone, data };
   turn.rows.push(row);
+  return row;
+}
+
+/**
+ * 思考摘要：按 reasoning 条目归成一行「think」，排在它发生的位置（以前全堆在记录顶上一行，记录一长就滚出屏幕，
+ * 看着像过程断了）。一个条目可能有几段摘要（summaryIndex），段与段之间空一行。
+ */
+export function applyReasoning(turn, itemId, text, part = 0) {
+  if (!text) return null;
+  turn.thinking += text;
+  const id = 'think:' + (itemId || 'r');
+  let row = turn.rows.find((r) => r.id === id);
+  if (!row) {
+    const prev = lastRow(turn);
+    if (prev?.kind === 'explore') prev.closed = true;
+    row = { kind: 'think', id, text: '', part };
+    turn.rows.push(row);
+  } else if (part !== row.part) {
+    row.text += '\n\n';
+    row.part = part;
+  }
+  row.text += text;
   return row;
 }
 
@@ -288,7 +311,7 @@ export function applyEvent(turn, ev) {
       return out;
     case 'reasoning':
     case 'thinking':
-      turn.thinking += ev.text || '';
+      out.row = applyReasoning(turn, ev.itemId, ev.text || '', ev.summaryIndex ?? 0);
       out.haptic = 'tick:reasoning:' + (ev.itemId || '') + ':' + (ev.summaryIndex ?? 0);
       return out;
     case 'tool': {
@@ -464,7 +487,7 @@ export function toolFromItem(item) {
     case 'imageView':
       return { kind: 'image_view', id: item.id, path: item.path };
     case 'imageGeneration':
-      return { kind: 'image_generation', id: item.id, status: item.status, path: item.savedPath || item.path || '' };
+      return { kind: 'image_generation', id: item.id, status: item.status, path: item.savedPath || item.path || '', failure: item.failure || null };
     case 'enteredReviewMode':
       return { kind: 'review', id: item.id, phase: 'enter', review: item.review };
     case 'exitedReviewMode':
@@ -500,8 +523,7 @@ export function turnFromHistory(t) {
       continue;
     }
     if (item.type === 'reasoning') {
-      const s = (item.summary || []).join('\n\n');
-      if (s) turn.thinking += (turn.thinking ? '\n\n' : '') + s;
+      (item.summary || []).forEach((part, i) => applyReasoning(turn, item.id, String(part || ''), i));
       continue;
     }
     if (item.type === 'plan') { turn.planText = item.text || ''; continue; }

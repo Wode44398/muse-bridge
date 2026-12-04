@@ -21,6 +21,7 @@ import type {
   ToolContext,
 } from "../tools/types.ts";
 import { allProviders, clampEffort, defaultModel, modelSpec } from "../catalog.ts";
+import { isLegacyLocal } from "../legacy-local.ts";
 import { providerEndpoint, resolveKey } from "../config.ts";
 import type { UsageDelta } from "../usage-ledger.ts";
 import { AUTO_RE, routeSubAgentModel } from "./dispatch-ladder.ts";
@@ -251,6 +252,8 @@ function resolveTarget(env: SubAgentEnv, req: SubAgentRequest): Target | { error
 function knownModel(env: SubAgentEnv, model: string): boolean {
   if (AUTO_RE.test(model) || model === env.model) return true;
   const at = model.indexOf(":");
+  // 旧的本机厂商（local:strata-orca）：接替它的插件服务在就认（modelSpec 换到那张卡上），不在就不认
+  if (at > 0 && isLegacyLocal(model.slice(0, at))) return Boolean(modelSpec(model.slice(0, at) as ProviderId, model.slice(at + 1)));
   const spec = at > 0 ? allProviders().find((p) => p.id === model.slice(0, at)) : undefined;
   if (spec) return Boolean(modelSpec(spec.id, model.slice(at + 1)));
   return Boolean(providerForModel(model));
@@ -468,7 +471,7 @@ export function makeSubAgentHost(
     const toolMap = new Map<string, Tool>(tools.map((t) => [t.def.name, t]));
 
     // A fresh adapter per child: adapters may carry per-session state, and parallel children must never share streams.
-    const adapter = adapterFactory({ provider: target.provider, apiKey: target.apiKey, model: target.model, baseUrl: target.baseUrl, fast: env.fast });
+    const adapter = adapterFactory({ provider: target.provider, apiKey: target.apiKey, model: target.model, baseUrl: target.baseUrl, fast: env.fast, role: "sub" });
     const ctx: ToolContext = {
       sandbox,
       // Own read-state: child Reads must not satisfy the parent's Edit gate.
@@ -532,7 +535,7 @@ export function makeSubAgentHost(
     const permissionMode: PermissionMode = mode === "plan" ? "read-only" : mode;
     const tier: SubAgentTier = permissionMode === "auto" || permissionMode === "bypass" ? "coder" : "research";
     const adapter = adapterFactory({
-      provider: env.provider, apiKey: env.apiKey, model: env.model, baseUrl: env.baseUrl, fast: env.fast,
+      provider: env.provider, apiKey: env.apiKey, model: env.model, baseUrl: env.baseUrl, fast: env.fast, role: "sub",
       ...(env.cacheTtl ? { cacheTtl: env.cacheTtl } : {}),
     });
     const target: Target = { provider: env.provider, model: env.model, apiKey: env.apiKey, baseUrl: env.baseUrl, thinking: parent.budget.thinking ?? env.thinking };

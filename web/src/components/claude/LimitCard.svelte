@@ -135,7 +135,8 @@
   .lc-box svg { width: 12px; height: 12px; fill: none; stroke: var(--bg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 80ms ease-out; }
   .lc-opt input:checked + .lc-box { background: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
   .lc-opt input:checked + .lc-box svg { opacity: 1; }
-  .lc-opt input:focus-visible + .lc-box { outline: 2px solid color-mix(in srgb, var(--text) 40%, transparent); outline-offset: 2px; }
+  /* 真正得焦点的是视觉上藏起来的 input，环只能画在旁边的方框上；样式照抄全站那条（app.css :focus-visible） */
+  .lc-opt input:focus-visible + .lc-box { outline: 2px solid var(--coral); outline-offset: 2px; }
   .lc-optl { font-size: 13px; line-height: 18px; color: var(--serif); }
   @media (hover: hover) { .lc-opt:hover .lc-box { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 55%, transparent); } }
 

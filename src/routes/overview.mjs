@@ -18,6 +18,9 @@ import { sessionQuestions } from '../runtime/questions.mjs';
 import { recentPushes } from '../runtime/push-notices.mjs';
 import { recentNotices } from '../runtime/notices.mjs';
 import { statusState, getContext, pruneStaleLimits } from '../runtime/status.mjs';
+import { sessionLimitsView } from '../runtime/claude-upstream.mjs';   // 用量弹层：会话实际在用的号（智能分派下各会话各绑各的号）
+import { activeAccountId } from '../runtime/claude-account.mjs';
+import { refreshAccounts } from '../runtime/account-usage.mjs';
 import { getContextUsage, getEffort, getCommands } from '../runtime/ctx-usage.mjs';
 import { listSuggestions } from '../runtime/suggestions.mjs';
 import { getLibrary } from '../runtime/session-library.mjs';
@@ -237,18 +240,24 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     const ctx = requireCtx(identify, req, res); if (!ctx) return;
     // 刷新真实双桶用量（usage-probe 内部 5min TTL + 去重；这里最多等 4s——超时先回
     // 缓存，探针结果落地后下一次 30s 轮询自然带上）。化石条目顺手清掉。
-    try { await Promise.race([maybeRefreshLimits(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
-    pruneStaleLimits();
     // ?session= → 回「这个会话自己」的 context 填充（多对话并发下 per-key 是最后收尾的那轮）。
     const sid = url && url.searchParams ? (url.searchParams.get('session') || '') : '';
+    // 这个会话的额度花在哪个号上：代理逐请求选号（智能分派 / 无缝换号）时按会话认号，否则就是激活号（每轮起跑现注它的 token）。
+    // 会话的号不是激活号：顺手刷的是它（overlay 用量来源有就探，5 分钟缓存），激活号照旧刷（设置页账户卡看它）。
+    const sAcct = sid ? sessionLimitsView(sid).account : '';
+    const more = sAcct && sAcct !== activeAccountId() ? refreshAccounts([sAcct], 5 * 60_000) : null;
+    try { await Promise.race([Promise.all([maybeRefreshLimits(), more]), new Promise((r) => setTimeout(r, 4000))]); } catch {}
+    pruneStaleLimits();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     // contextUsage / effort：这个会话最近一轮的上下文分布（getContextUsage 精确档）与实际生效
     // 档位（Stop hook）——刷新页面 / 换设备打开旧会话时环形面板与 effort 芯片据此恢复。
     res.end(JSON.stringify({
       limits: statusState.limits || {}, context: getContext(ctx.key, sid), updatedAt: statusState.updatedAt || 0, net: outboundProxyStatus(),
       contextUsage: getContextUsage(ctx.key, sid), effort: getEffort(ctx.key, sid),
-      plan: statusState.plan || null,   // 套餐显示名（Pro / Max 5x / Ultra / Max，见 status.mjs resolvePlan）
+      plan: statusState.plan || null,   // 套餐显示名（Pro / Max / Ultra，见 status.mjs resolvePlan）
       noFiveHour: statusState.noFiveHour,   // 激活号没有 5 小时限额（部分 Ultra）：前端显示「无限制」而不是空条
+      // 上面 limits / plan / noFiveHour 是激活号的（设置页账户卡用）；用量弹层看这一份——这个会话实际在用的号
+      session: sid ? sessionLimitsView(sid, { withLabel: ctx.kind === 'admin' }) : null,
     }));
   });
 

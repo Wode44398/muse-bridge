@@ -149,6 +149,14 @@ const MORE = {
     generate_music: ' Pass model to switch models; other card params go in params, unwanted elements in negative; some models take a reference audio (inputs role "audio"). Check with list_media_models.',
   },
 };
+// 选尺寸选模型的做法与出图后的自检清单（12-04 从系统提示里那段 MEDIA_NUDGE 搬来）：只在要出图时有用，放这里比每轮常驻合适。
+// 接在 MORE 之后。视频那两句（默认 720p、带声音或省钱预览换 Omni）上面的 generate_video 说明里本来就有，不再重复。
+const TIPS = {
+  phone: {
+    generate_image: ' 【按需选尺寸与模型】做网页等多图任务别一律默认顶配：显眼大图（hero/整屏背景）用默认模型 + imageSize:"4K"（页面轻量用 2K）；正文插图 2K；图标/小装饰用 imageSize:"1K" 或换 model:"gemini-3.1-flash-lite-image"（最省、只出 1K）省成本。同一页面多图复用同一组风格词保持一致。'
+      + '【质量门】正式图像素材生成后，务必用 Read 回看自检：① 主体/内容对不对 ② 构图能否用（hero 要留出放标题的负空间、关键物别被裁）③ 比例对不对 ④ 有无明显瑕疵（畸变 / 乱码文字 / 多余肢体 / 水印感）⑤ 风格是否跟页面其它素材一致。不过关且可修就调 prompt（加负面词，如 clean composition, no text, no watermark）或换模型/尺寸重生成，最多 2 次；仍不行就用最好一版并一句话说明短板。',
+  },
+};
 const LIST_DESC = {
   phone: '列出你能用的媒体模型——Media Studio 里的全部服务（含用户自己接的 fal / Replicate / OpenRouter / ElevenLabs 等）：模型键、能收的素材、参数键、默认模型。带 key 查某个模型全部参数的取值、默认值和生效条件（配音模型带音色）；q 按名字搜（含没列出的备选模型）。只读、不花钱。用非默认模型、传素材或高级参数前先查。',
   desktop: 'List the media models available in Media Studio (all configured services, incl. fal / Replicate / OpenRouter / ElevenLabs): model keys, accepted inputs, param keys, defaults. Pass key to get one model\'s full param spec (values, defaults, conditions; voices for TTS models); q searches by name (incl. unlisted shelf models). Read-only, free. Call before using a non-default model, inputs or advanced params.',
@@ -299,7 +307,7 @@ export function buildMediaTools({ flavor = 'phone', adapter, defaults = null }) 
   // 设了默认模型：描述里写死内置默认的句子就地换掉；没写死的工具在末尾补一句（都只在改过设置时出现）
   const describe = (name) => {
     const d = defaultOf(name);
-    const more = (MORE[flavor] || MORE.phone)[name] || '';
+    const more = ((MORE[flavor] || MORE.phone)[name] || '') + ((TIPS[flavor] || {})[name] || '');
     if (!d) return desc[name] + more;
     if (swaps[name]) return swaps[name].reduce((t, [from, to]) => swapIn(t, from, to(d)), desc[name]) + more;
     return desc[name] + (flavor === 'desktop'

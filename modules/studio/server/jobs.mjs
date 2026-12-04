@@ -96,7 +96,8 @@ export function publicJob(j) {
 
 function emit(job, extra = {}) {
   const ev = {
-    type: 'studio.job', id: job.id, kind: job.kind, key: job.key, state: job.state, progress: job.progress || 0, elapsed: job.elapsed || 0,
+    // createdAt：别的设备 / agent 发起的任务，页面第一次是从这条事件里见到的，没有它墙上的计时会从 1970 年算起
+    type: 'studio.job', id: job.id, kind: job.kind, key: job.key, state: job.state, progress: job.progress || 0, elapsed: job.elapsed || 0, createdAt: job.createdAt,
     ...(job.eta != null ? { eta: job.eta } : {}), ...(job.state === 'done' ? { result: job.result } : {}), ...(job.error ? { error: job.error } : {}),
     ...(job.note ? { note: job.note } : {}), ...(job.detail && job.state === 'running' ? { detail: job.detail } : {}), ...extra,
   };

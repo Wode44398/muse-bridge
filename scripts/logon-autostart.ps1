@@ -23,8 +23,13 @@ $server   = @(Get-NetTCPConnection -State Listen -LocalPort 8787 -ErrorAction Si
 $tunnel   = @($procs | Where-Object { $_.CommandLine -match 'cloudflared-bridge\.yml' }).Count -gt 0
 $watchdog = @($procs | Where-Object { $_.CommandLine -match 'tunnel-watchdog' }).Count -gt 0
 
+# Second public route (HK line keeper); only on machines that have its launcher.
+$hkVbs    = Test-Path -LiteralPath (Join-Path $root 'task-hk-tunnel.vbs') -PathType Leaf
+$hk       = @($procs | Where-Object { $_.CommandLine -match 'hk-tunnel\.mjs' }).Count -gt 0
+
 $done = @()
 if (-not $server)   { Launch 'task-server.vbs';   $done += 'server' }
 if (-not $tunnel)   { Launch 'task-tunnel.vbs';   $done += 'tunnel' }
 if (-not $watchdog) { Launch 'task-watchdog.vbs'; $done += 'watchdog' }
-L ("logon: launched [{0}]; already running: server={1} tunnel={2} watchdog={3}" -f ($done -join ','), $server, $tunnel, $watchdog)
+if ($hkVbs -and -not $hk) { Launch 'task-hk-tunnel.vbs'; $done += 'hk-tunnel' }
+L ("logon: launched [{0}]; already running: server={1} tunnel={2} watchdog={3} hk={4}" -f ($done -join ','), $server, $tunnel, $watchdog, $hk)

@@ -51,24 +51,31 @@ const { listMemories } = await import("../../server/memory.ts");
 const { dreamCandidates, dreamWorkspace } = await import("../../server/memory-dream.ts");
 const { listSessions } = await import("../../server/store.ts");
 const { getConfig } = await import("../../server/config.ts");
-const { providerBaseUrl } = await import("../../server/catalog.ts");
+const { modelSpec, providerBaseUrl } = await import("../../server/catalog.ts");
+const { isLegacyLocal, resolveLegacyProvider } = await import("../../server/legacy-local.ts");
 const { initOutboundProxy } = await import("../../server/net-proxy.ts");
 const { customKeysReady, customProviderKey, isCustomProviderId } = await import("../../server/custom-providers.ts");
 const { createAdapter } = await import("../../server/providers/registry.ts");
 type ProviderId = import("../../server/providers/types.ts").ProviderId;
 
 const [providerId, ...modelParts] = modelArg.split("/");
-const provider = providerId as ProviderId;
-const model = modelParts.join("/");
+// local/<型号>：本机模型 12-04 起是 bridge 插件，换成接替它的那张插件服务卡（旧 id 按别名认）
+const picked = resolveLegacyProvider(providerId, modelParts.join("/"));
+if (isLegacyLocal(picked.provider)) {
+  console.error(`${modelArg} 要本机模型插件：在 bridge 的 设置 › 扩展 里打开「本机模型」，并把 DIMENSIO_CUSTOM_PROVIDERS_DIR 指到有它那份 plugin-providers.json 的目录；或者换 --model`);
+  process.exit(2);
+}
+const provider = picked.provider as ProviderId;
+const model = picked.model;
 const custom = isCustomProviderId(provider);
 if (custom) await customKeysReady;
 const KEY_ENV: Partial<Record<string, string>> = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", kimi: "KIMI_API_KEY", mimo: "MIMO_API_KEY", gemini: "GEMINI_API_KEY", qwen: "QWEN_API_KEY" };
-const apiKey = custom ? customProviderKey(provider) ?? "" : provider === "local" ? process.env.LOCAL_API_KEY || "local" : process.env[KEY_ENV[provider] ?? ""] ?? "";
+const apiKey = custom ? customProviderKey(provider) ?? "" : process.env[KEY_ENV[provider] ?? ""] ?? "";
 if (!apiKey) {
   console.error(custom ? `${provider} 不在自定义服务目录里，或解不开它的 key（DIMENSIO_CUSTOM_PROVIDERS_DIR 指到正式服那份的副本）` : `${provider} 没有 key：在环境变量 ${KEY_ENV[provider]} 里给`);
   process.exit(2);
 }
-if (provider !== "local") await initOutboundProxy();
+if (!modelSpec(provider, model)?.local) await initOutboundProxy(); // 本机模型（插件的路由）直连
 const adapter = createAdapter({ provider, model, apiKey, baseUrl: providerBaseUrl(provider) });
 
 // 要整理的工作区：会话里出现过的（新的在前），有待复核的条目、或最近一周至少两个会话

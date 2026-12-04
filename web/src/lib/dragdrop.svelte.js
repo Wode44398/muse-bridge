@@ -38,6 +38,21 @@
 // （拖拽那根到被卸载的源元素上、其它手指到各自的目标上）。所以：拖拽那根手指以触摸事件为准、
 // pointer 事件只当锦上添花；另一根手指的滚动/点按【只认触摸事件】，按 identifier 区分。
 //
+// ── 怎么画、怎么动（2026-12 重做，事件与落点那一半没动）──
+// 手里那一叠由 DragLayer 逐帧用弹簧画（参数是 11-28 手势稿里维护者调过四轮的，见 DragLayer.svelte 文件头），
+// 这里只管把它要的东西备好：drag.cards（每一张长什么样）是响应式的；手指位置、落点的吸附、松手后的去向放在
+// 非响应式的 dragLive 里——那些每帧都变，走响应式就是每个指针事件重算一遍模板。
+// beginDrag 的可选参数（都不传＝老调用方的样子：一张从拖源中心接过来的卡）：
+//   cards   [{ html, rect, name }]  手里每一张：html＝这张的图标（按 CARD_SIZE 画好的整段标记），rect＝它此刻在视口里的
+//           矩形 { x, y, w, h }（从这儿接过来；不给就从领头那张底下冒出来）。第一张是领头（按住的那一份）
+//   srcRect (i) => rect | null      放回去时第 i 张回哪儿（列表可能滚过 / 重排过，所以现取；null＝原位不在了，原地淡掉）
+//   onLand  (i) => void             放回去时第 i 张落定（拖源把那一格的空位换回实物）
+//   hold    'above' | 'cursor'      停在手指上方（触屏缺省，拇指挡不住）/ 贴在光标右下（鼠标缺省）
+//   moved   true                    起拖那一刻就算挪过：松手＝放下，不走 onStay（长按、浮起、出菜单由拖源自己管的页面用）
+//   touchId                         拖拽那根手指的 touch identifier：起拖点已经离按下点很远时，调用方在按下那一刻用 touchIdAt 取好交进来
+// 落点 dropZone 的可选参数 hot: { el: () => Element, pull, scale, endScale }——手里的东西悬在它上面时被吸过去多少、缩到多大，
+//   松手后飞进哪个元素（缺省＝落点自己）、最后缩到多小。
+
 // ── 命中判定 ──
 // 走 document.elementFromPoint + 向上找注册节点，不自己维护矩形表——天然吃 z-index、遮挡与
 // transform 容器；幽灵自身 pointer-events:none 所以不会挡住自己。手指不动时页面照样会变
@@ -54,8 +69,6 @@ const TAP_MS = 3000;             // 时长上限只用来挡「搭着不动的�
 const PAN_SLOP = 7;              // 另一根手指挪过这个距离就算在滚（与原生 slop 同量级）
 const SPRING_MS = 650;           // 悬停多久打开文件夹
 const REHIT_MS = 100;            // 手指不动时重算落点的周期
-const DROP_ANIM = 240;           // 落地收缩动画
-const CANCEL_ANIM = 220;         // 取消飞回动画
 const FLING_DECAY = 0.9975;      // 惯性每毫秒衰减（≈ iOS 的 decelerationRate.normal）
 const MAX_V = 4.5;               // 惯性起速上限 px/ms
 const TOUCH_MATCH = 30;          // 起拖点与 touchstart 点最多差这么多像素就认作同一根手指
@@ -79,7 +92,14 @@ export const drag = $state({
   effect: '',       // move | copy | send —— 幽灵角标
   springKey: '',    // 正在倒计时准备自动打开的落点（文件夹格子据此播脉冲）
   springMs: SPRING_MS,
+  cards: [],        // 手里那一叠：[{ id, html, name }]（DragLayer 画；领头在前）
+  hold: 'above',    // above 浮在手指上方 | cursor 贴在光标右下
 });
+export const CARD_SIZE = { above: 64, cursor: 48 };   // 手里那张图标画多大（触屏 / 鼠标）
+// 每帧都变的那一半（不进响应式）：手指位置、每张卡的起点矩形、落点的吸附、松手后的去向
+export const dragLive = { x: 0, y: 0, rects: [], hotEl: null, pull: 0, hotScale: 1, srcRect: null, onLand: null, end: null };
+let cardSeq = 0, endSeq = 0;
+const rectOfEl = (el) => { try { const r = el?.getBoundingClientRect?.(); return r && r.width && r.height ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; } catch { return null; } };
 
 let rec = null;                 // 本场拖拽（见 beginDrag）
 const zones = new Map();        // node -> { node, opts }
@@ -133,6 +153,8 @@ function nearestTouch(x, y) {
   }
   return best;
 }
+/** 这一点上此刻按着的那根手指（按下那一刻调用：pointerdown 与 touchstart 同坐标） */
+export const touchIdAt = (x, y) => nearestTouch(x, y);
 const findTouch = (list, id) => { for (const t of list || []) if (t.identifier === id) return t; return null; };
 
 // —— 滚动守卫：拖源所在的滚动容器必须【常驻】挂一个 passive:false 的 touchmove ——
@@ -184,15 +206,15 @@ const labelOf = (o) => (typeof o.label === 'function' ? o.label(rec?.payload) : 
 // payload：来源自定义的数据 + 能力回调（见 files 侧的 wsFilePayload）。
 // opts.onStay：原地按住又松手时回调（拖源用它补回长按菜单）。
 // opts.ghost：{ name, isDir, iconHtml, thumb } 幽灵长什么样。
-export function beginDrag(payload, { x, y, pointerId = -1, pointerType = 'touch', sourceEl = null, onStay = null, ghost = {} } = {}) {
+export function beginDrag(payload, { x, y, pointerId = -1, pointerType = 'touch', sourceEl = null, onStay = null, ghost = {}, cards = null, srcRect = null, onLand = null, hold = '', moved = false, touchId: givenTouch } = {}) {
   if (rec) return false;
   endAnim();
-  const touchId = pointerType === 'mouse' ? null : nearestTouch(x, y);
+  const touchId = pointerType === 'mouse' ? null : givenTouch !== undefined ? givenTouch : nearestTouch(x, y);
   rec = {
     payload, pointerId, touchId, sourceEl, onStay,
     // 手机端（触屏/触控笔）不做「悬停自动打开文件夹」：维护者 11-15 嫌误入，只保留鼠标拖拽的弹簧
     springOk: pointerType === 'mouse',
-    x0: x, y0: y, x, y, moved: false, done: false,
+    x0: x, y0: y, x, y, moved: !!moved, done: false,
     mode: 'pointer',                 // pointer | touch（拖拽指针被 pointercancel 之后改听触摸事件）
     hover: { key: '', since: 0, fired: false },
     lastTouchEvt: null,
@@ -211,7 +233,15 @@ export function beginDrag(payload, { x, y, pointerId = -1, pointerType = 'touch'
     iconHtml: ghost.iconHtml || '',
     thumb: ghost.thumb || '',
     count: payload.count || 1,
-    x, y, ox, oy, moved: false, overKey: '', overLabel: '', effect: '', springKey: '',
+    x, y, ox, oy, moved: !!moved, overKey: '', overLabel: '', effect: '', springKey: '',
+    hold: hold || (pointerType === 'mouse' ? 'cursor' : 'above'),
+    // 老调用方只给一张（ghost）：照样是一叠里的领头那张，从拖源的位置接过来
+    cards: (cards?.length ? cards : [{ html: '', name: ghost.name ?? payload.name ?? '' }]).map((c) => ({ id: ++cardSeq, html: c.html || '', name: c.name || '' })),
+  });
+  Object.assign(dragLive, {
+    x, y, hotEl: null, pull: 0, hotScale: 1, end: null, onLand,
+    rects: cards?.length ? cards.map((c) => c.rect || null) : [rectOfEl(sourceEl)],
+    srcRect: srcRect || ((i) => (i === 0 && sourceEl?.isConnected ? rectOfEl(sourceEl) : null)),
   });
   haptic('heavy');
 
@@ -247,6 +277,9 @@ export function addToDrag(item, ghost = {}) {
   drag.count = rec.payload.count || drag.count + 1;
   // 叠放时幽灵的脸换成最新那份（iOS 同款：最后加入的在最上面）
   if (ghost.name) Object.assign(drag, { name: ghost.name, isDir: !!ghost.isDir, iconHtml: ghost.iconHtml || '', thumb: ghost.thumb || '' });
+  // 新来的那一张垫到叠的最后：ghost.html / ghost.rect 给了就从它自己的位置飞过来，否则从领头底下冒出来
+  dragLive.rects.push(ghost.rect || null);
+  drag.cards.push({ id: ++cardSeq, html: ghost.html || '', name: ghost.name || '' });
   haptic('tick');
   return true;
 }
@@ -334,6 +367,7 @@ function onTouchStart(e) {
 function moveTo(x, y) {
   if (!rec || rec.done) return;
   rec.x = x; rec.y = y;
+  dragLive.x = x; dragLive.y = y;
   drag.x = x; drag.y = y;
   if (!rec.moved && Math.hypot(x - rec.x0, y - rec.y0) > DROP_TOL) { rec.moved = true; drag.moved = true; }
   updateHit(x, y);
@@ -353,6 +387,7 @@ function updateHit(x, y) {
     drag.overLabel = hit ? labelOf(hit.opts) : '';
     drag.effect = hit ? (hit.opts.effect || 'move') : '';
     drag.springKey = canSpring && rec.moved ? key : '';
+    setHotGeom(hit);
     if (key && now - lastZoneHaptic > 140) { lastZoneHaptic = now; haptic('tick'); }
     return;
   }
@@ -366,6 +401,17 @@ function updateHit(x, y) {
   drag.springKey = '';
   haptic('click');
   try { hit.opts.spring(rec.payload); } catch {}
+}
+
+// 手里那一叠悬在落点上：被吸过去一点、缩小一点。小落点（文件夹格子、坞上的一格）才吸；整片的落点（当前目录、对话页）只缩一点
+function setHotGeom(hit) {
+  const h = hit?.opts.hot || null;
+  let el = null;
+  try { el = h?.el?.() || null; } catch {}
+  if (hit && !el) { const b = rectOfEl(hit.node); if (b && b.w <= 280 && b.h <= 280) el = hit.node; }
+  dragLive.hotEl = el;
+  dragLive.pull = el ? h?.pull ?? .3 : 0;
+  dragLive.hotScale = hit ? h?.scale ?? (el ? .84 : .94) : 1;
 }
 
 function tick() {
@@ -401,19 +447,16 @@ export function cancelDrag() {
   endWith('cancel', r, null);
 }
 
-// 收尾动画：落进落点＝缩进它的中心（大块落点就在原地缩掉）；取消＝飞回原位（原位还在的话）。
-// 动画期间 drag.on 仍为 true（拖源保持淡出，直到幽灵真的回到它身上），rec 已清空。
+// 收尾：落进落点＝飞进它的中心、越近越小（大块落点就在松手的地方缩掉）；取消＝每一张飞回自己的空位（原位还在的话）。
+// 怎么飞由 DragLayer 的弹簧走（带着松手那一刻的速度），落定了它回报 end.done()；动画期间 drag.on 仍为 true
+// （拖源保持空位，直到那一张真的回到它身上），rec 已清空。DragLayer 没挂着（不该发生）也有计时器兜底收场。
 function endWith(phase, r, hit) {
-  let tx = r.x, ty = r.y;
+  let tx = r.x, ty = r.y, scale = phase === 'drop' ? .7 : 1;
   if (phase === 'drop' && hit) {
     try {
-      const b = hit.node.getBoundingClientRect();
-      if (b.width <= 280 && b.height <= 280) { tx = b.left + b.width / 2; ty = b.top + b.height / 2; }
-    } catch {}
-  } else if (phase === 'cancel' && r.sourceEl?.isConnected) {
-    try {
-      const b = r.sourceEl.getBoundingClientRect();
-      if (b.width && b.height) { tx = b.left + b.width / 2; ty = b.top + b.height / 2; }
+      const h = hit.opts.hot || null;
+      const b = rectOfEl(h?.el?.() || hit.node);
+      if (b && b.w <= 280 && b.h <= 280) { tx = b.x + b.w / 2; ty = b.y + b.h / 2; scale = h?.endScale ?? .2; }
     } catch {}
   }
   drag.overKey = '';
@@ -422,12 +465,24 @@ function endWith(phase, r, hit) {
   drag.phase = phase;
   drag.x = tx;
   drag.y = ty;
-  animTimer = setTimeout(() => { animTimer = 0; drag.on = false; drag.phase = ''; drag.count = 1; }, phase === 'drop' ? DROP_ANIM : CANCEL_ANIM);
+  const my = ++endSeq;
+  const done = () => {
+    if (my !== endSeq) return;
+    clearTimeout(animTimer); animTimer = 0;
+    drag.on = false; drag.phase = ''; drag.count = 1; drag.cards = [];
+    Object.assign(dragLive, { end: null, hotEl: null, srcRect: null, onLand: null, rects: [] });
+  };
+  dragLive.hotEl = null; dragLive.pull = 0; dragLive.hotScale = 1;
+  dragLive.end = { mode: phase === 'drop' ? 'drop' : 'back', x: tx, y: ty, scale, done };
+  animTimer = setTimeout(done, 1900);
 }
 function endAnim() {
+  endSeq++;
   if (animTimer) { clearTimeout(animTimer); animTimer = 0; }
   drag.on = false;
   drag.phase = '';
+  drag.cards = [];
+  dragLive.end = null;
 }
 
 function teardown() {

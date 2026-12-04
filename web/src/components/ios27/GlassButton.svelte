@@ -32,14 +32,15 @@
   onMount(() => {
     // 液滴菜单取用：渐隐（菜单长出来时按钮淡出）、撞一下（菜单收回按钮时）
     triggers.set(el, {
-      fade(a) { el.style.opacity = a >= .999 ? '' : a.toFixed(4); el.style.pointerEvents = a < .5 ? 'none' : ''; },
+      // hit：接不接点按由菜单明说（收起途中藏着也要接）；不给就按看不看得见
+      fade(a, hit = a >= .5) { el.style.opacity = a >= .999 ? '' : a.toFixed(4); el.style.pointerEvents = hit ? '' : 'none'; },
       impact(t) { pressOf(el)?.setExtra(t); },
       // 被旁边按钮的菜单融进去（MorphMenu neighbors）：玻璃 ga、符号 ia 分开淡，变换 t 绕按钮中心（缩成水滴、流进菜单）
-      fuse(ga, ia, t) {
+      fuse(ga, ia, t, hit = ia >= .5) {
         const s = el.style;
         if (ga >= .999) s.removeProperty('--gb-ga'); else s.setProperty('--gb-ga', ga.toFixed(4));
         if (ia >= .999) s.removeProperty('--gb-ia'); else s.setProperty('--gb-ia', ia.toFixed(4));
-        s.pointerEvents = ia < .5 ? 'none' : '';
+        s.pointerEvents = hit ? '' : 'none';
         pressOf(el)?.setExtra(t);
       },
     });

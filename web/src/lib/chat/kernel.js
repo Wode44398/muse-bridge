@@ -806,10 +806,11 @@ function chatParams(t, atts) {
   if (!session.id && !IS_CSNAP && pendingOutputStyle()) params.outputStyle = pendingOutputStyle();
   // 权限模式：只有新会话带草稿里选的（续聊用会话自己的记忆，见 src/runtime/permissions.mjs）
   if (!session.id && !IS_CSNAP && draftPermissionMode()) params.permissionMode = draftPermissionMode();
-  // 项目模式：新对话草稿里选了「项目」——这条对话是协调者（预热也带上，起的就是协调者版 CLI）
-  if (!session.id && !IS_CSNAP && draftShape()) params.shape = 'project';
+  // 项目模式：新对话草稿里选了「项目」——这条对话是协调者（预热也带上，起的就是协调者版 CLI）；
+  // 选了插件的运行模式（'mode:…'）同样随第一条带上，服务端不给它备预热
+  if (!session.id && !IS_CSNAP && draftShape()) params.shape = draftShape();
   // 转成项目（convertToProject）：首条真消息带上原会话 id，服务端在前面附一张「原会话」卡；预热（没有正文）不带、也不消费
-  if (!session.id && t && fromSessionNext && draftShape()) { params.fromSession = fromSessionNext; fromSessionNext = null; }
+  if (!session.id && t && fromSessionNext && draftShape() === 'project') { params.fromSession = fromSessionNext; fromSessionNext = null; }
   params.autoRetry = true;   // 声明：号池撞墙被自动换号时本端会自己重发（见 scheduleAutoRetry）
   if (atts.length) params.attachments = atts.map((a) => a.path).filter(Boolean);
   return params;
@@ -824,6 +825,7 @@ export function prewarmNewChat() {
   const params = chatParams('', []);
   delete params.message;
   if (params.worktree) return;   // worktree 新会话要先切目录，cwd 事先不知道
+  if (String(params.shape || '').startsWith('mode:')) return;   // 插件运行模式（净室）不备预热：启动参数要等第一条消息时由插件现给
   const key = JSON.stringify(params);
   if (key === lastPrewarm.key && Date.now() - lastPrewarm.at < 60_000) return;
   lastPrewarm = { key, at: Date.now() };
@@ -938,7 +940,7 @@ export function stop(opts = {}) {
   killLive();
   pendingSend = false;
   const m = cur();
-  if (m && m.role === 'assistant' && m.status === 'streaming') m.status = 'done';
+  if (m && m.role === 'assistant' && m.status === 'streaming') { m.__stopped = true; m.status = 'done'; }   // __stopped：这一轮是本端亲手按停的（桌宠据此演「被叫停」而不是「答完了」）
   finishTurn(m);
 }
 

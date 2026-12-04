@@ -37,7 +37,7 @@ const fake = http.createServer(async (req, res) => {
 await new Promise((ok) => fake.listen(0, '127.0.0.1', ok));
 process.env.BRIDGE_CLAUDE_UPSTREAM = `http://127.0.0.1:${fake.address().port}`;
 
-const { initClaudeUpstream, engineUpstream, upstreamEvents, lastServedAccount, isUpstreamEnv } = await import('./claude-upstream.mjs');
+const { initClaudeUpstream, engineUpstream, upstreamEvents, lastServedAccount, isUpstreamEnv, sessionLimitsView } = await import('./claude-upstream.mjs');
 const { claudeEngineEnv, activeAccountId } = await import('./claude-account.mjs');
 const router = await import('./account-router.mjs');
 const { applyProbedLimits } = await import('./status.mjs');
@@ -84,6 +84,24 @@ test('同一会话下一次请求留在原号', async () => {
   const before = lastServedAccount('sess-2');
   await (await call('sess-2')).text();
   assert.equal(lastServedAccount('sess-2'), before);
+});
+
+test('用量弹层按会话认号：各会话拿到自己那个号的额度，不是激活号的；号名按需带、认不出不报', () => {
+  // 12-04 实遇：会话在 alice 上跑，弹层显示的却是激活号（已冻结的 amiee）的读数
+  applyProbedLimits({ five_hour: { pct: 55 }, seven_day: { pct: 66 } }, 'a2');
+  try {
+    for (const sid of ['sess-1', 'sess-2']) {
+      const v = sessionLimitsView(sid, { withLabel: true });
+      assert.equal(v.account, lastServedAccount(sid));
+      assert.equal(v.label, v.account === 'a1' ? 'A' : 'B');
+      assert.equal(v.limits.five_hour.pct, v.account === 'a1' ? 10 : 55);
+    }
+    assert.equal(sessionLimitsView('sess-1').label, undefined);   // 没要号名就不带
+    const unknown = sessionLimitsView('never-ran', { withLabel: true });
+    assert.equal(unknown.account, activeAccountId());   // 认不出：退回激活号的读数
+    assert.equal(unknown.label, undefined);              // 但不报号名（智能分派下激活号只是兜底）
+    assert.equal(sessionLimitsView('never-ran', { fallback: 'a2' }).account, 'a2');   // 在跑的轮退回本轮起跑时的号
+  } finally { applyProbedLimits({ five_hour: { pct: 10 }, seven_day: { pct: 10 } }, 'a2'); }
 });
 
 test('一个号撞墙：只把撞墙的会话换走并原样重发，另一个会话照旧；只给被换的会话发提示', async () => {

@@ -1,0 +1,56 @@
+/* 工作空间两套界面共用的「静止的玻璃」：iOS 27 kit 烘好的贴图（visuals/ios27、visuals/figma-glass，变量见 visuals/glass.css），
+   不挂滤镜，滚动时不花钱。切片参数照抄 components/ios27 的 GlassButton / Sheet / Alert。
+   会动的（菜单液滴、按下的透镜）不在这里：用 ios27/MorphMenu、lib/liquid 的实时引擎。
+   类名带 wg- 前缀：全站已有一个 .lg（另一种玻璃），不能撞名。明暗跟 .wsk / .wsk.dark。
+   规矩：浮着的是玻璃，底下的是纸——按钮、菜单、分段、滑块、栏用玻璃；列表、侧栏、预览窗格这些纸面不上玻璃。
+   实时玻璃要采得到底下的页面：放玻璃件的容器（顶栏、底栏、工具栏）自己不带 z-index / transform / opacity，层级放到叶子上。 */
+.wsk {
+  --g-nav44: var(--ov-ios27-nav44-light); --g-cap44: var(--ov-ios27-cap44-light);
+  --g-nav62: var(--ov-ios27-nav62-light); --g-tab62: var(--ov-ios27-tab62-light);
+  --g-alert: var(--ov-ios27-alert-light); --g-sheet: var(--ov-ios27-sheet-light);
+  --g-nav32: var(--ov-ios27-nav32-light); --g-cap32: var(--ov-ios27-cap32-light);
+}
+.wsk.dark {
+  --g-nav44: var(--ov-ios27-nav44-dark); --g-cap44: var(--ov-ios27-cap44-dark);
+  --g-nav62: var(--ov-ios27-nav62-dark); --g-tab62: var(--ov-ios27-tab62-dark);
+  --g-alert: var(--ov-ios27-alert-dark); --g-sheet: var(--ov-ios27-sheet-dark);
+  --g-nav32: var(--ov-ios27-nav32-dark); --g-cap32: var(--ov-ios27-cap32-dark);
+}
+
+/* --k：相对 kit 原尺寸的倍数（44 高的件做成 48 高就是 48/44）。只用来放大一点；要小号的用下面的 .wg-32。 */
+:where(.wg) { position: relative; }
+.wg { isolation: isolate; --k: 1; color: var(--glass-ink); }
+.wg::before { content: ""; position: absolute; z-index: -1; pointer-events: none; opacity: var(--gb-ga, 1); }
+/* 圆钮（kit Button - Liquid Glass，44） */
+.wg-o { border-radius: 50%; }
+.wg-o::before { inset: calc(-40px * var(--k)); background: var(--g-nav44) center / calc(124px * var(--k)) calc(124px * var(--k)) no-repeat; }
+/* 胶囊（44 高，横向三段切片） */
+.wg-cap { border-radius: 999px; }
+.wg-cap::before { inset: 0; border: 0 solid transparent; border-image: var(--g-cap44) 0 210 fill / 0 calc(70px * var(--k)) / calc(40px * var(--k)) stretch; }
+/* 32 高的小号件（电脑版工具栏）：再挂 .wg-32。专门烘的一套，每档屏幕缩放一张、贴图像素对设备像素 1:1（见 visuals/glass.css）。
+   别用 --k 把 44 的图缩到 32：电脑屏上边缘高光会被缩成不到一个像素、断成一串亮点。
+   圆钮外扩 20；胶囊两端各切 36（整图 120 宽的 30%，写百分比是因为各档图的像素数不一样）。尺寸都是 4 的倍数，125% / 175% 下仍落在整像素上。 */
+.wg-32.wg-o::before { inset: -20px; background: var(--g-nav32) center / 72px 72px no-repeat; }
+.wg-32.wg-cap::before { border-image: var(--g-cap32) 0 30% fill / 0 36px / 20px stretch; }
+/* 栏（kit Tab Bar，62 高） */
+.wg-bar { border-radius: 999px; }
+.wg-bar::before { inset: 0; border: 0 solid transparent; border-image: var(--g-tab62) 0 216 fill / 0 calc(72px * var(--k)) / calc(40px * var(--k)) stretch; }
+/* 底下没有滚动边缘效果垫着的地方，自己带一点磨砂（kit Small 的 frost） */
+.wg-frost { -webkit-backdrop-filter: blur(2.45px); backdrop-filter: blur(2.45px); }
+/* 菜单 / 警告框（kit Medium，R34） */
+.wg-menu { border-radius: 34px; -webkit-backdrop-filter: blur(6.53px); backdrop-filter: blur(6.53px); box-shadow: 0 8px 40.6px var(--g-shadow); }
+.wg-menu::before { inset: 0; border: 0 solid transparent; border-image: var(--g-alert) 228 fill / 76px / 16px stretch; }
+/* 面板（R38） */
+.wg-sheet { border-radius: 38px; -webkit-backdrop-filter: blur(6.53px); backdrop-filter: blur(6.53px); box-shadow: 0 8px 40.6px var(--g-shadow); }
+.wg-sheet::before { inset: 0; border: 0 solid transparent; border-image: var(--g-sheet) 240 fill / 80px / 16px stretch; }
+
+/* 被旁边的菜单融进去时，玻璃和符号分开淡（玻璃交给液滴，符号跟着流进去）：同 GlassButton 的 --gb-ga / --gb-ia */
+.wg.wg-ia > :not(.lq-glow) { opacity: var(--gb-ia, 1) !important; }
+
+/* 滚动边缘效果（kit Scroll Edge Effect - Soft）：内容滚进去多少显多少，--edge 0..1 由滚动位置写 */
+.wg-edge {
+  position: absolute; left: 0; right: 0; top: 0; pointer-events: none; opacity: var(--edge, 0);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 72%, transparent) 0%, color-mix(in srgb, var(--bg) 30%, transparent) 60%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
+}

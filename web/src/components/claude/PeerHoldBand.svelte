@@ -7,6 +7,7 @@
   import { collab, loadPeerHolds, resolvePeerHolds } from '../../lib/sessionFamily.svelte.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
   import { t, tr } from '../../lib/i18n.js';
+  import { bandIn, bandOut } from '../../lib/transitions.js';
 
   $effect(() => { if (session.id && !IS_CSNAP) loadPeerHolds(session.id); });
   const items = $derived(session.id ? collab.holds[session.id] || [] : []);
@@ -33,7 +34,7 @@
 </script>
 
 {#if items.length && !IS_CSNAP}
-  <div class="band" role="status" aria-live="polite">
+  <div class="band" in:bandIn out:bandOut role="status" aria-live="polite">
     <div class="band-main">
       <span class="band-msg">{msg}</span>
       {#if items.length > 1}<span class="band-who">{items.map((x) => x.name || srcOf(x)).join('、')}</span>{/if}

@@ -70,7 +70,9 @@ const DIRECT_HYSTERESIS = 2;
 // 判据的全部要害：这些目标在国内**直连打不通**（实测 0/4），所以「经某条出口能通」
 // 才真正等价于「这条出口能出海」。任一通过即算通。
 // 反面教材见文件头 ①：www.gstatic.com 直连时通时不通，不能用。
-const PROBE_URLS = (process.env.BRIDGE_PROXY_PROBES || "http://www.google.com/generate_204,http://clients3.google.com/generate_204")
+// HTTPS 与明文各打一份：有的节点不放行 80 端口（2026-12-01 实测明文一律 502、HTTPS 正常），
+// 只打明文会把能用的代理判死。与 bridge 的 src/runtime/net-proxy.mjs 同源。
+const PROBE_URLS = (process.env.BRIDGE_PROXY_PROBES || "https://www.google.com/generate_204,https://clients3.google.com/generate_204,http://www.google.com/generate_204,http://clients3.google.com/generate_204")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);

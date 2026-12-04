@@ -13,7 +13,7 @@ import { openSettingsFromChat } from './settingsNav.svelte.js';
 import { t, tr } from './i18n.js';
 import { recall, remember } from './lastKnown.js';
 
-const HUB_KEYS = ['ok', 'v2', 'studioErr', 'vertex', 'services', 'claude', 'dimensio', 'studio', 'plugins', 'claudeGemini', 'codexHub', 'prefs', 'builtins'];
+const HUB_KEYS = ['ok', 'v2', 'studioErr', 'vertex', 'services', 'claude', 'dimensio', 'studio', 'plugins', 'claudeGemini', 'codexHub', 'agyHub', 'prefs', 'builtins'];
 export const hub = $state({
   ok: false,        // 拿到过总览（= 当前身份是管理员、服务端有这个功能）：设置入口与管理员视图看它
   v2: false,        // 服务端是 v2（有识别 / 目录 / 按模型分去向）。ok 而非 v2 = 新前端连着老服务端：只能看、启停，见 hubLegacy()
@@ -28,6 +28,7 @@ export const hub = $state({
   plugins: [],      // 插件提供的
   claudeGemini: false, // 服务端的 Claude 认得 Gemini 原生协议（v7.82 起）；老服务端 = false，Gemini 协议的服务照旧不给 Claude
   codexHub: false, // 服务端的 codex 能用模型中心的文本模型（总览带 codexHub: true）；false = 不出 Codex 去向
+  agyHub: false,   // 服务端的 agy 能用模型中心的文本模型（总览带 agyHub: true）；false = 不出 Antigravity 去向
   prefs: null,      // 模型中心的开关 { agentMediaConfig }；null = 老服务端没有（界面不出这一组）
   builtins: null,   // Studio 的内置媒体服务（Vertex / 本机）：[{ id, name, dialect, enabled, shared, models:[{ id, label, kind, enabled }] }]；null = 没开 Studio / 老服务端
   // 上次拉到的总览（lib/lastKnown）：冷开设置时根页就有「模型中心」这一行，进来第一帧就是整张列表
@@ -126,6 +127,8 @@ function adopt(r) {
   hub.claudeGemini = r.claudeGemini === true;
   // codex 这一侧接得上模型中心（扩展装了、能读模型中心给它的服务）：文本模型多一个 Codex 去向；老服务端没有这个键
   hub.codexHub = r.codexHub === true;
+  // agy 这一侧接得上模型中心（装了 agy、agent 开着）：文本模型多一个 Antigravity 去向；老服务端没有这个键
+  hub.agyHub = r.agyHub === true;
   hub.prefs = r.prefs && typeof r.prefs === 'object' ? { ...r.prefs } : null;
   // v2 的总览带 v: 2；'studio' in r 是给没带 v 的 v2 留的口子（它总会序列化 studio 键，没装扩展也是 null）。
   // 老服务端（v1）两样都没有
@@ -194,7 +197,7 @@ export const mediaTrialResult = (jobId) => call(() => api.get('/api/studio/model
 export const KINDS = ['text', 'image', 'video', 'voice', 'music'];
 /** 种类的中文名（用时套 tr()：tr(KIND_NAME[k])；要静态收词的地方直接写字面的 t('文本') 等，五个词都在字典里）。 */
 export const KIND_NAME = { text: '文本', image: '图像', video: '视频', voice: '配音', music: '音乐' }; // i18n-ignore 这里是键表，显示时才翻
-export const AGENT_NAME = { claude: 'Claude', dimensio: 'dimensio', codex: 'Codex', studio: 'Media Studio' };
+export const AGENT_NAME = { claude: 'Claude', dimensio: 'dimensio', codex: 'Codex', agy: 'Antigravity', studio: 'Media Studio' };
 export const PROTO_NAME = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
 
 /**

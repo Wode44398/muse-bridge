@@ -36,7 +36,10 @@
 
   // —— 开关与导航栈（compact 才有栈：根列表 ↔ 子页）——
   let closing = $state(false);
-  let pushed = $state(false);     // 子页在场
+  // 从设置「服务器」分组的某一行直达某一页（sa.direct）：手机上开出来就是那一页，返回直接关掉控制台（人是从设置那一行来的）
+  const direct = sa.direct;
+  sa.direct = false;
+  let pushed = $state(direct && layout.compact);     // 子页在场
   let popping = $state(false);    // 子页正在滑出
   let rootY = $state(0);          // 根页滚动量（顶栏小标题 / 渐隐底）
   let subY = $state(0);
@@ -48,6 +51,7 @@
   function push(key) { sa.page = key; subY = 0; popping = false; pushed = true; }
   function pop() {
     if (!pushed || popping) return;
+    if (direct) { close(); return; }
     popping = true;
     setTimeout(() => { pushed = false; popping = false; }, 300);
   }

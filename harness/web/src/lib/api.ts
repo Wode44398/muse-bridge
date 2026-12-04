@@ -332,64 +332,6 @@ export const getInfo = () => j("/api/info");
 export const getConfig = () => j("/api/config");
 export const patchConfig = (patch: Record<string, unknown>) => j("/api/config", POST(patch));
 
-// ── 本机模型状态与启停（底栏「本机」状态面板）：qwen = llama.cpp 27B，strata = Strata 125B ──────
-export type LocalEngine = "qwen" | "strata";
-// Strata 的几个变体在目录里各是一个 strata-* 型号（server/localai.ts STRATA_VARIANTS）；strata-orca 是改名前的旧 id（= 官方 IQ3_S）
-export const LEGACY_STRATA_MODEL = "strata-orca";
-export const isStrataModel = (model: string | undefined): boolean => !!model && model.startsWith("strata-");
-export const engineOfModel = (model: string | undefined): LocalEngine => (isStrataModel(model) ? "strata" : "qwen");
-export type StrataVariant = "flash-iq3s" | "orca-iq3xxs" | "flash-nvfp4";
-export interface StrataVariantStatus {
-  id: StrataVariant;
-  model: string;
-  label: string;
-  missing?: string[];
-}
-export interface LocalAiStatus {
-  engine?: LocalEngine; // 旧后端没有（= qwen）
-  installed: boolean;
-  missing?: string[]; // 模型 / 打包 / 草稿层还缺的文件
-  process: boolean;
-  ready: boolean;
-  state: "off" | "starting" | "on";
-  pid?: number;
-  baseUrl: string;
-  settings?: LocalAiSettings | StrataSettings; // 旧后端没有
-  running?: { ctx: number; vision: boolean };
-  // 只有 Strata（旧后端没有）：variant = 这次问的，runningVariant = 在跑的（认不出 = null），variants = 每个变体缺不缺文件
-  variant?: StrataVariant;
-  runningVariant?: StrataVariant | null;
-  variants?: StrataVariantStatus[];
-}
-export type LocalKv = "q8_0" | "q8q4" | "q4_0";
-export interface LocalAiSettings {
-  ctx: number;
-  kv: LocalKv;
-  vision: boolean;
-  mtp: boolean;
-}
-export type StrataKv = "int8" | "k8v4" | "q4_0";
-export interface StrataSettings {
-  ctx: number;
-  kv: StrataKv;
-  vision: boolean;
-  stream: boolean;
-}
-export interface LocalGpuInfo {
-  name?: string;
-  totalMiB?: number;
-  usedMiB?: number;
-  self?: { dedicatedMiB: number; sharedMiB: number };
-}
-// model：Strata 问 / 起的是哪个变体（会话的型号；旧后端不认这个参数，照旧按它自己的那一个）
-const eq = (e: LocalEngine, model?: string) => `?engine=${e}${e === "strata" && model ? `&model=${encodeURIComponent(model)}` : ""}`;
-export const localAiStatus = (e: LocalEngine = "qwen", model?: string) => j<LocalAiStatus>(`/api/localai/status${eq(e, model)}`, { timeoutMs: 12000 });
-export const localAiStart = (e: LocalEngine = "qwen", model?: string) => j<LocalAiStatus>(`/api/localai/start${eq(e, model)}`, POST());
-export const localAiStop = (e: LocalEngine = "qwen", model?: string) => j<LocalAiStatus>(`/api/localai/stop${eq(e, model)}`, POST());
-export const localAiApply = (settings: LocalAiSettings | StrataSettings, e: LocalEngine = "qwen", model?: string) =>
-  j<LocalAiStatus>(`/api/localai/settings${eq(e, model)}`, POST({ settings }));
-export const localGpuInfo = (e: LocalEngine = "qwen") => j<LocalGpuInfo>(`/api/localai/gpu${eq(e)}`, { timeoutMs: 15000 });
-
 // ── 用户的电脑（输入框下方的设备芯片，能力位 devices）─────────────────────────
 export interface DeviceRow {
   id: string;
@@ -917,9 +859,26 @@ export const fsMkdir = (path: string) => j("/api/fs/mkdir", POST({ path }));
 export const listDir = (path: string) => j(`/api/files?path=${encodeURIComponent(path)}`);
 // U4（K08）：sessionId = 落进这个会话的工作区（新对话还没有 id 时不传，服务端用全局工作区）。返回服务端实际落盘的
 // 工作区相对路径——会话附件目录里同名不覆盖，会被加序号。旧服务端回的 path 就是传进去的那个。
-export async function uploadFile(destPath: string, file: File, sessionId?: string | null): Promise<string> {
+//
+// 分段：chunked = 服务端报了能力位 upload-chunks（调用方按 app.compat 判）。这时大于 UPLOAD_CHUNK 的文件切段、同一个上传 id
+// 按偏移量顺序发，最后一段 last=1 服务端才落成正式文件——手机外网经 Cloudflare 隧道时单个请求体超过 100MB 会被直接拒掉。
+// 任何一段失败整个上传报错（不续传，下次从头来；服务端的半截暂存会过期清理）。小文件、老服务端照旧一次发完。
+const UPLOAD_CHUNK = 32 * 1024 * 1024;
+const MIN_CHUNK_BYTES_PER_SEC = 50 * 1024; // 每段超时按最慢 50KB/s 给足（32MB 约 11 分钟），至少两分钟
+
+function uploadedPath(body: any, destPath: string): string {
+  return typeof body?.path === "string" && body.path ? body.path.replace(/\\/g, "/") : destPath;
+}
+
+export async function uploadFile(
+  destPath: string,
+  file: File,
+  sessionId?: string | null,
+  opts: { chunked?: boolean } = {},
+): Promise<string> {
   const q = new URLSearchParams({ path: destPath });
   if (sessionId) q.set("sessionId", sessionId);
+  if (opts.chunked && file.size > UPLOAD_CHUNK) return uploadChunked(q, file, destPath);
   const res = await hfetch(`/api/files/upload?${q}`, {
     method: "POST",
     headers: { "content-type": "application/octet-stream" },
@@ -927,11 +886,38 @@ export async function uploadFile(destPath: string, file: File, sessionId?: strin
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   try {
-    const body = await res.json();
-    return typeof body?.path === "string" && body.path ? body.path.replace(/\\/g, "/") : destPath;
+    return uploadedPath(await res.json(), destPath);
   } catch {
     return destPath;
   }
+}
+
+async function uploadChunked(base: URLSearchParams, file: File, destPath: string): Promise<string> {
+  const id = `up${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+  let result = destPath;
+  for (let offset = 0; offset < file.size; offset += UPLOAD_CHUNK) {
+    const piece = file.slice(offset, offset + UPLOAD_CHUNK);
+    const last = offset + piece.size >= file.size;
+    const q = new URLSearchParams(base);
+    q.set("uploadId", id);
+    q.set("offset", String(offset));
+    if (last) q.set("last", "1");
+    const res = await hfetch(`/api/files/upload?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: piece,
+      timeoutMs: Math.max(120_000, Math.ceil((piece.size / MIN_CHUNK_BYTES_PER_SEC) * 1000)),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (last) {
+      try {
+        result = uploadedPath(await res.json(), destPath);
+      } catch {
+        /* 回包读不出来就用传进去的路径（同单发） */
+      }
+    }
+  }
+  return result;
 }
 
 // ── 预览 ──────────────────────────────────────────────────────────────────────

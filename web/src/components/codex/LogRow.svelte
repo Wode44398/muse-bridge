@@ -34,6 +34,17 @@
   $effect(() => { if (open) everOpen = true; });
   const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 
+  // 思考摘要的小标题：最后一个「**…**」；没有就取最后一段的第一行
+  function thinkHead(text) {
+    const s = String(text || '');
+    const heads = [...s.matchAll(/\*\*([^*\n]+)\*\*/g)];
+    if (heads.length) return heads[heads.length - 1][1].trim();
+    const paras = s.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+    return firstLine(paras[paras.length - 1] || '', 100);
+  }
+  // 除了小标题还有没有正文（有才让展开）
+  const thinkBody = (text, head) => String(text || '').replace(/\*\*[^*\n]+\*\*/g, '').replace(head, '').trim().length > 0;
+
   /* ---------------- 每种的样子 ---------------- */
 
   const view = $derived.by(() => {
@@ -67,9 +78,16 @@
       case 'agent':
         return { ico: 'codex', verb: agentVerb(r.tool), obj: firstLine(r.prompt, 120), more: !!(r.prompt || r.threads?.length) };
       case 'image':
+        if (r.gen && !r.path) return { ico: 'image', verb: st === 'run' && turn.live ? t('正在生成图片') : t('图片没生成出来') };
         return { ico: 'image', verb: r.gen ? t('生成了一张图') : t('看了一张图'), obj: baseName(r.path), mono: true, title: r.path, more: !r.gen && !!r.path };
       case 'review':
         return { ico: 'eye', verb: r.phase === 'exit' ? t('审查完了') : t('开始审查'), obj: firstLine(r.text, 100), more: isMultiline(r.text, 100) };
+      case 'think': {
+        // 正在写的那一行：动词扫光，宾语是最新一段的小标题（Codex 的摘要习惯「**标题**」打头）
+        const live = turn.live && turn.rows[turn.rows.length - 1] === r && turn.status !== 'write';
+        const head = thinkHead(r.text);
+        return { ico: 'eye', verb: live ? t('正在思考') : t('思考了'), obj: head, shimmer: live, more: thinkBody(r.text, head) };
+      }
       default:
         return null;
     }
@@ -235,7 +253,7 @@
     <div class="row" use:enter>
       <div class="row-line">
         <span class="row-ico"><Icon name="swap" /></span>
-        <span class="row-txt"><span class="v">{row.data?.reason === 'rate-limit' || !row.data?.reason ? t('额度用完，已换到 {to} 接着跑', { to: switchTo }) : t('已换到 {to} 接着跑', { to: switchTo })}</span></span>
+        <span class="row-txt"><span class="v">{row.data?.reason === 'rate-limit' || !row.data?.reason ? t('额度用完，已换到 {to} 接着跑', { to: switchTo }) : row.data?.reason === 'frozen' ? t('原来的号冻结了，已换到 {to} 接着跑', { to: switchTo }) : t('已换到 {to} 接着跑', { to: switchTo })}</span></span>
       </div>
     </div>
   {:else if row.code === 'answered'}
@@ -269,7 +287,7 @@
     <div class="row-line" bind:this={lineEl} onclick={toggle} onkeydown={onKey} role={view.more ? 'button' : undefined} tabindex={view.more ? 0 : undefined} aria-expanded={view.more ? open : undefined}>
       <span class="row-ico" class:sonar={st === 'wait'}><Icon name={view.ico} /></span>
       <span class="row-txt" title={view.title || undefined}>
-        <span class="v" bind:this={verbEl}>{view.verb}</span>
+        <span class="v" class:shimmer={view.shimmer} bind:this={verbEl}>{view.verb}</span>
         {#if view.pre}<span class="dim">{view.pre}</span>{/if}
         {#if view.roll}<span class="o roll" use:rolled={view.obj}></span>{:else if view.obj}<span class="o" class:mono={view.mono}>{view.obj}</span>{/if}
         {#if view.post}<span class="dim">{view.post}</span>{/if}
@@ -302,7 +320,7 @@
             {#if view.link}<button class="lnk" onclick={() => openCodexDock(view.link.view)}>{view.link.label}</button>{/if}
             {#if row.kind === 'tool' && secs}<span>{secs}</span>{/if}
           {/if}
-        {:else if row.kind === 'image' && st === 'run'}{@render spin()}
+        {:else if row.kind === 'image' && st === 'run' && turn.live}{@render spin()}
         {/if}
       </span>
       {#if view.more}<Icon name="chev" class="row-chev" />{/if}
@@ -361,6 +379,8 @@
             <button class="thumb sq" onclick={() => openFile(row.path)} title={row.path}><img src={codexArtifactUrl(sid, row.path, { name: baseName(row.path) })} alt="" loading="lazy" /></button>
           {:else if row.kind === 'review'}
             <p class="plain">{row.text}</p>
+          {:else if row.kind === 'think'}
+            <div class="think-md">{@html renderMarkdown(row.text)}</div>
           {:else if view.out}
             <pre class="tool-out">{view.out}</pre>
           {/if}
@@ -411,6 +431,13 @@
 
   .sub-log .plain { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg2); }
   .sub-open { align-self: flex-start; margin-top: 2px; }
+
+  /* 思考摘要：小一号、淡一档；粗体小标题单独成行 */
+  .think-md { color: var(--fg3); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+  .think-md :global(p) { margin: 0 0 6px; }
+  .think-md :global(p:last-child) { margin-bottom: 0; }
+  .think-md :global(strong) { font-weight: 500; color: var(--fg2); }
+  .think-md :global(code) { font: .9em var(--mono); }
 
   .plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg3); font-size: 12.5px; line-height: 1.6; }
   .tool-out { margin: 0; max-height: 240px; overflow: auto; padding: 8px 10px; border-radius: 10px; background: var(--fill2); color: var(--fg2); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }

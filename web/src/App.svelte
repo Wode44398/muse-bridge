@@ -10,9 +10,11 @@
   // （components/settings/Settings 与 Sec*）已下线。开机按上次的登录态快照判模式；auth 回来名单变了
   // （管理员加开 / 关掉 agent）由下面的 effect 随时切过去。
   import { onMount, untrack } from 'svelte';
+  import { fade } from 'svelte/transition';
   import { loadCaps } from './lib/caps.js';
   import { api } from './lib/api.js';
   import { caps, me, ui, prefs, compose, studioInbox, applyMe, agentOn, screenOn, rootScreen, applyFollowSys, hostIsServer } from './lib/state.svelte.js';
+  import { calm } from './lib/liquid/warm.js';
   import { openPage } from './lib/pageMorph.js';
   import { busStart, busStop, busOn } from './lib/bus.js';
   import { showToast, setErrorToastAction } from './lib/toast.svelte.js';
@@ -33,6 +35,10 @@
   import { loadPage, resolvedPage } from './modules/pages.js';
   import BrandTitle from './components/BrandTitle.svelte';
   import ServerConfig from './components/ServerConfig.svelte';
+  import Arrival from './components/onboard/Arrival.svelte';
+  import { arrival as onboardArrival } from './lib/onboard/arrival.svelte.js';
+  import LoginPage from './components/login/LoginPage.svelte';
+  import { loginPage } from './lib/login/page.svelte.js';
   import { isOffline, getServerBase, startLanAutoSwitch, onConnModeChange, initRoute, onReachabilityChange, startReachabilityWatch, offlineSince, apiUrl, onServerBaseChange } from './lib/server.js';
   import { syncActiveProfile, canSwitchServers, listProfiles } from './lib/serverProfiles.js';
   import { arrival, finishArrival } from './lib/serverSwitch.js';
@@ -152,21 +158,26 @@
   $effect(() => {
     if (!ui.booted || needConfig || lockedPage) return;
     // 预挂载只挂这个身份开着的分页（没开的 agent 连挂载成本都不付）；独立分页窗只挂自己，不预挂载其他分页。
-    const t1 = setTimeout(() => { if (screenOn('claude')) mountClaude = true; }, 1600);
-    const t2 = setTimeout(() => { if (screenOn('studio')) mountStudio = true; }, 3400);
+    // 让路：挂一个分页要占主线程几十上百毫秒。到点时人正在操作（手指按着、0.9 秒内点过、菜单正展开、有转场在放）就等静下来再挂，
+    // 不然正好卡在他刚点开的那个动画上（启动后几秒内进工作空间点菜单，头一次展开连卡几下，一半是这个）。
+    // 挡不住的：挂载已经开始、人紧跟着才点——那一下仍会被它拖住
+    const tms = new Set();
+    const later = (ms, fn) => { const x = setTimeout(() => { tms.delete(x); if (calm(900)) fn(); else later(400, fn); }, ms); tms.add(x); };
+    later(1600, () => { if (screenOn('claude')) mountClaude = true; });
+    later(3400, () => { if (screenOn('studio')) mountStudio = true; });
     // 其余已开放扩展只预热脚本分块（不挂 DOM、不打接口），首次点击即同步就位；
     // 仅在服务端已下发 me.agents 后拉取，基础版绝不请求不存在的 chunk。
-    const t3 = setTimeout(() => {
+    later(2400, () => {
       if (!untrack(() => Array.isArray(me.agents))) return;
       if (screenOn('harness')) loadPage.harness().catch(() => {});
       if (screenOn('agy')) {
         // agy 预热完脚本分块后一并预挂载进 .keep.dormant（与 Claude / Studio 同样休眠零消耗），首次进分页 ~1ms 翻开
-        loadPage.agy().then(() => { if (screenOn('agy')) mountAgy = true; }).catch(() => {});
+        loadPage.agy().then(() => later(0, () => { if (screenOn('agy')) mountAgy = true; })).catch(() => {});
       }
       if (screenOn('chatgpt')) loadPage.chatgpt().catch(() => {});
-    }, 2400);
+    });
     warmThemeWallpapers();   // 另一套主题的壁纸空闲时先解码：第一次点 THE BRIDGE 也不用等图
-    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+    return () => { for (const x of tms) clearTimeout(x); tms.clear(); };
   });
 
   // agent 名单变了（管理员在设置「Agent」页开关、或在控制台改了这个人的授权）：服务端经总线推
@@ -539,10 +550,13 @@
       <div style="position:absolute;right:10px;top:10px;width:92px;height:44px;border-radius:22px;background:rgba(32,32,30,.42);backdrop-filter:blur(18px) saturate(1.5);pointer-events:none"></div>
     </div>
   {:else if ((isNativeDesktop() && hasNativeWorkspaceOps()) || (pointer.fine && layout.w >= 1024)) && !(import.meta.env.DEV && typeof window !== 'undefined' && window.__FD_MOCK_PANEL)}
-    <FilesDesktop />
+    <!-- 两套外壳各包一层只为换外壳时交叉淡入（浏览器窗口宽度跨过 1024）：过渡是局部的，只在这一层的分支切换时播，
+         进出文件页（ui.screen 变）不播。人在哪、选着什么、滚到哪由两套外壳经 lib/files/wsSession.js 交接，不回根目录。
+         这一层平时没有 opacity / transform，不建层叠上下文（文件页里的实时玻璃要采得到自己根下的内容，根自己是一个）。 -->
+    <div class="files-shell" transition:fade={{ duration: 180 }}><FilesDesktop /></div>
   {:else}
     <!-- 位置（工作空间 / 主目录 / 各盘符）由 FilesPanel 自己管：顶栏位置胶囊 -->
-    <FilesPanel />
+    <div class="files-shell" transition:fade={{ duration: 180 }}><FilesPanel /></div>
   {/if}
 {:else if ui.screen === 'harness' || ui.screen === 'antigravity'}
   <!-- 无权者即便靠陈旧的 screen 状态/深链走到这，也不渲染整页（否则页内每个请求 403，
@@ -605,7 +619,13 @@
 {/if}
 
 <!-- 离线 apk：未配置/连不上电脑时的全屏「连接电脑」层（盖住一切；在线壳永不出现） -->
-{#if needConfig}<ServerConfig />{/if}
+{#if needConfig}<ServerConfig />
+{:else if onboardArrival.via && ui.booted && me.kind !== 'none'}<Arrival />{/if}
+
+<!-- 没登录时的整屏登录页（主页右上「登录」胶囊 / 未登录点分页 / 首屏连上后自动打开，见 LoginCard）。
+     挂在这一层而不是主页里：主页是 fixed 定位的层叠上下文，里面的东西盖不过常驻的品牌标题。
+     单页模式用 LoginDialog，桌面壳的启动器没有登录胶囊，都不走这里。 -->
+{#if !single && !isNativeDesktop() && ui.loginOpen && (me.kind === 'none' || loginPage.finishing)}<LoginPage />{/if}
 
 <!-- 设置页：桌面壳走双栏逻辑板（批3 重构），手机/网页是 iOS 风 sheet。单页模式也是这两套
      （入口在侧栏账户卡；直达分区走 lib/settingsNav，两套外壳各自认全部分区名） -->

@@ -33,21 +33,92 @@ export const HTML_SITE_SANDBOX = 'allow-scripts allow-popups allow-popups-to-esc
 const fold = (p) => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
 export const isHtmlFile = (file) => /\.html?$/i.test(String(file || ''));
 
-// HTML 里相对引用最深往上爬几层（../../x → 2）。只读头 2MB：再大的单文件页基本是内联资源。
-function parentDepth(file) {
+// —— 挂载根要往上放宽几层：把页面的依赖认全 ——
+// 只看 HTML 属性不够：脚本里拼出来的地址（fetch('../data.json')、img.src = '../a.png'、new Audio('../sfx/x.mp3')）、
+// 外链样式表里的 url(../font.woff) 都会落到挂载外，症状就是「页面开了，图裂 / 没声音 / 字体回落」。
+// 做法：HTML 全文里出现在引号 / 括号 / 等号 / srcset 逗号之后的 ../ 都算（属性、内联样式、内联脚本一网打尽）；
+// 再顺着本地的 <script src> / <link href> 把 js、css 读进来——css 里的 url() / @import 按样式表自己的位置解析，
+// js 里的字符串既可能按文档解析（普通脚本）也可能按文件自己解析（模块 import），两种都算、取大。
+// 每个文件只读头 2MB、最多跟 24 个，放宽最多 8 层，且始终不越过调用方给的授权根（mountHtmlSite 里夹）。
+const SCAN_BYTES = 2 * 1024 * 1024;
+const MAX_LINKED = 24;
+const MAX_UP = 8;
+const UP_RE = /(?:["'`(=]|,\s*)\s*((?:\.\.\/)+)/g;
+const LINK_RE = /<(?:script|link)\b[^>]*?\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
+function readHead(file) {
   let fd = null;
   try {
     fd = openSync(file, 'r');
-    const buf = Buffer.alloc(Math.min(statSync(file).size, 2 * 1024 * 1024));
+    const buf = Buffer.alloc(Math.min(statSync(file).size, SCAN_BYTES));
     readSync(fd, buf, 0, buf.length, 0);
-    const text = buf.toString('utf8');
-    let max = 0;
-    const re = /(?:\b(?:src|href|poster|data)\s*=\s*["']?|url\(\s*["']?|\bimport\s*\(?\s*["'])((?:\.\.\/)+)/gi;
-    let m;
-    while ((m = re.exec(text))) max = Math.max(max, m[1].length / 3);
-    return Math.min(max, 8);
-  } catch { return 0; } finally { if (fd != null) try { closeSync(fd); } catch {} }
+    return buf.toString('utf8');
+  } catch { return ''; } finally { if (fd != null) try { closeSync(fd); } catch {} }
 }
+
+function maxUps(text) {
+  let max = 0;
+  for (const m of text.matchAll(UP_RE)) max = Math.max(max, m[1].length / 3);
+  return max;
+}
+
+// 从 dir 往上爬几层才能把 target 包进来（target 在 dir 之下 → 0）
+function upsTo(dir, target) {
+  let n = 0;
+  for (const seg of path.relative(dir, target).split(path.sep)) { if (seg === '..') n++; else break; }
+  return n;
+}
+
+// 页面引用的本地 js / css（相对地址；外链、协议相对、站点根路径、data: 都跳过）
+function linkedFiles(html, dir) {
+  const out = [];
+  for (const m of html.matchAll(LINK_RE)) {
+    let ref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!ref || /^(?:[a-z][\w+.-]*:|\/|#)/i.test(ref)) continue;
+    ref = ref.replace(/[?#].*$/, '');
+    if (!/\.(?:m?js|css)$/i.test(ref)) continue;
+    try { ref = decodeURIComponent(ref); } catch {}
+    out.push(path.resolve(dir, ...ref.split('/')));
+  }
+  return out;
+}
+
+function parentDepth(file, bound) {
+  const dir = path.dirname(file);
+  const html = readHead(file);
+  let need = maxUps(html);
+  const seen = new Set();
+  for (const dep of linkedFiles(html, dir)) {
+    if (seen.size >= MAX_LINKED) break;
+    if (seen.has(dep) || (bound && !withinRoot(bound, dep))) continue;
+    seen.add(dep);
+    const k = maxUps(readHead(dep));
+    if (!k) continue;
+    const fromSelf = upsTo(dir, path.resolve(path.dirname(dep), ...Array(k).fill('..')));
+    need = Math.max(need, fromSelf, /\.css$/i.test(dep) ? 0 : k);
+  }
+  return Math.min(need, MAX_UP);
+}
+
+// 挂载里的文件类型：在全站 MIME 表之外补上网页常用、但下载接口用不到的几类。响应带 nosniff，类型不对时
+// wasm 的 instantiateStreaming、<track> 字幕直接失败（WebGL / 模拟器类页面因此黑屏），字体也会被部分浏览器拒收。
+const SITE_MIME = {
+  wasm: 'application/wasm',
+  vtt: 'text/vtt; charset=utf-8',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  glb: 'model/gltf-binary',
+  gltf: 'model/gltf+json',
+  webmanifest: 'application/manifest+json',
+  map: 'application/json; charset=utf-8',
+  jsonl: 'application/x-ndjson; charset=utf-8',
+  glsl: 'text/plain; charset=utf-8',
+  frag: 'text/plain; charset=utf-8',
+  vert: 'text/plain; charset=utf-8',
+};
+const siteMime = (file) => SITE_MIME[path.extname(file).slice(1).toLowerCase()] || mimeType(file);
 
 function sweep(now = Date.now()) {
   for (const [id, m] of mounts) if (m.exp <= now) { mounts.delete(id); byRoot.delete(fold(m.root)); }
@@ -63,7 +134,7 @@ export function mountHtmlSite(file, bounds = []) {
   const abs = path.resolve(file);
   let root = path.dirname(abs);
   const bound = bounds.filter(Boolean).map((b) => path.resolve(b)).find((b) => withinRoot(b, abs));
-  for (let up = parentDepth(abs); up > 0; up--) {
+  for (let up = parentDepth(abs, bound); up > 0; up--) {
     const parent = path.dirname(root);
     if (parent === root || (bound && !withinRoot(bound, parent))) break;
     root = parent;
@@ -155,7 +226,7 @@ function serve(req, res, url) {
     return;
   }
   try {
-    streamFile(req, res, file, { stat: st, contentType: mimeType(file), cacheControl: 'private, no-cache', headers });
+    streamFile(req, res, file, { stat: st, contentType: siteMime(file), cacheControl: 'private, no-cache', headers });
   } catch { if (!res.headersSent) fail(res, 404, 'not found'); }
 }
 

@@ -21,7 +21,7 @@
 
 // 前后端各处按这张表认 agent：表里没有的 id（含名单 / 配置里残留的旧 id）处处不存在。
 export const AGENTS = Object.freeze([
-  { id: 'claude', label: 'Claude', screen: 'claude', chat: 'claude', multiUser: true },
+  { id: 'claude', label: 'Claude Code', screen: 'claude', chat: 'claude', multiUser: true },
   // Media Studio（2026-11-04）：媒体创作工作室（图像 / 视频 / 配音 / 音乐）。成员能用的服务 = 自己的 Key + 管理员共享的。
   { id: 'studio', label: 'Media Studio', screen: 'studio', chat: null, multiUser: true, tool: true },
   { id: 'codex', label: 'Codex', screen: 'chatgpt', chat: 'codex', multiUser: true, fullTrust: true },

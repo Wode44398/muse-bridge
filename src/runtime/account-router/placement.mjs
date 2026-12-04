@@ -9,12 +9,13 @@
 //     放在 Fable 已用完（或根本没有 Fable，比如 Pro 号）的号上，一点不耽误 Fable——按「会吃掉多少别的家族的可用量」扣分。
 //   · 用别人用不了的额度（维护者 11-23）：Fable 已用完 / 没有 Fable 的号，剩下的共用额度到 Fable 重置前只有非 Fable 任务用得上，
 //     非 Fable 任务优先去那里——直接加分，不管共用额度此刻卡不卡 Fable（上面那项只在共用额度正卡着 Fable 时才扣分，
-//     Fable 被它自己的周限额先卡住时等于零，Opus 就会被「均衡」「快重置」拉回还能跑 Fable 的号）。Fable 越快恢复，加分越少。
+//     Fable 被它自己的周限额先卡住时等于零，Opus 就会被「均衡」「快重置」拉回还能跑 Fable 的号）。Fable 越快恢复，加分越少；
+//     但共用周额度跟 Fable 一起（或更早）重置时不打折——剩下的到作废都轮不到 Fable。Fable 周限额到了 98% 也算用完（Fable 任务已不会再来）。
 //   · 快重置的先用：离重置越近、剩得越多的额度越该先用掉（过了重置点就作废了）。半小时内就重置的桶不算（同 capacity）：
 //     几分钟里根本用不掉多少，过了点又是满的。
 //   · 分开并行：号上已经在跑的任务越多扣分越多，并行的任务各占一个号，也就不会一起把一个号挤满、再一起换号。
 //   · 均衡：同样装得下时，周额度（Fable 任务看 Fable 周限额）剩得多的号优先——各号的余量拉平，以后并行的任务都还有号可去；
-//     Fable 任务因此落在 Fable 剩得最多的号上。
+//     Fable 任务因此落在 Fable 剩得最多的号上。快重置的桶按「重置后又是满的」往上算（单列成 refill），明天就重置的号不会因为此刻剩得少被往后排。
 //   · 余量：这一段的预计用量离号的余量越远越从容。
 // 其它在跑的任务还要用的量先从各号的余量里预留出来再算。
 
@@ -25,6 +26,7 @@ const REFILL_SOON = 30 * 60_000;                  // 这么快就重置的桶不
 const TAU = { five_hour: 1.5 * 3600_000, other: 36 * 3600_000 };   // 「快重置」的时间尺度
 const W = { stickWarm: 0.8, stickCold: 0.25, parent: 0.6, scarce: 1.5, free: 1.4, urgency: 1.2, load: 0.35, loadSub: 0.15, balance: 0.8, room: 0.6, order: 0.02 };
 const FREE_HORIZON = 24 * 3600_000;   // 稀缺家族在这个号上还要挡这么久以上，「用别人用不了的额度」拿满分；更快恢复的按比例减
+const RESET_SLACK = 5 * 60_000;       // 两个桶的重置时刻差这么点以内算「一起重置」（Fable 周限额和共用周额度通常同一刻重置）
 const UNKNOWN_PCT = { five_hour: 0, seven_day: 30, dedicated: 30 };   // 这个号没报过这个桶：5 小时多半是新窗口，周桶不知道就按 30%
 // 没报过也当它存在的独占桶：非 Pro 号都有 Fable 周限额（Pro 没有的由 blocked 挡掉）；Opus / Sonnet 周限额现在多数号没有，没报过就是没有。
 const ASSUMED = new Set([DEDICATED.fable]);
@@ -55,13 +57,15 @@ export function rankAccounts({ accounts, task, others = [], rate, demanded = () 
     if (!task.current && task.parent && a.id === task.parent) parts.parent = W.parent;
     const loss = scarceLoss(a, fam, task.est, P, rate, now, limitPct, demanded);
     if (loss.total > 0) { parts.scarce = -W.scarce * loss.total; parts.scarceFor = loss.top; }
-    const fr = freeShare(a, fam, now, demanded);
+    const fr = freeShare(a, fam, P, now, limitPct, demanded);
     if (fr.v > 0) { parts.free = W.free * fr.v; parts.freeFor = fr.top; }
     const u = urgency(a, fam, P, now, limitPct);
     if (u > 0) parts.urgency = W.urgency * u;
     const load = others.filter((o) => o.acct === a.id).reduce((s, o) => s + (o.sub ? W.loadSub : W.load), 0);
     if (load > 0) parts.load = -load;
-    parts.balance = W.balance * weeklyLeft(a, fam, P, limitPct);
+    const wl = weeklyLeft(a, fam, P, limitPct, now);
+    parts.balance = W.balance * wl.left;
+    if (wl.ahead - wl.left > 1e-6) parts.refill = W.balance * (wl.ahead - wl.left);   // 单列出来：理由报「额度快重置了先用掉」
     parts.room = W.room * Math.log10(Math.min(10, Math.max(1, cover)));
     parts.order = -W.order * (a.idx || 0);
     const score = Object.values(parts).reduce((s, v) => s + (typeof v === 'number' ? v : 0), 0);
@@ -128,25 +132,51 @@ function scarceLoss(a, fam, est, P, rate, now, limitPct, demanded) {
 // 这个号的共用额度有多「白给」：别的稀缺家族（有独占桶的，实际就是 Fable）最近有人用、但在这个号上被挡住了（用完 / Pro 没有），
 // 它剩下的共用额度那个家族用不上。按挡住还剩多久打折（0–1），取最大的那个家族。
 // 只有别的号上那个家族还能用时才有意义——全池都挡住就谁也不占谁的，调用方（rankAccounts）对所有号一视同仁，差值为零。
-function freeShare(a, fam, now, demanded) {
+// 「挡住」不只看 accountBlock（要到 100% / 被拒才算），独占桶到了 limitPct 也算——Fable 99% 的号 Fable 任务已经不会再去了
+//（rankAccounts 按 soft 排除），它的共用额度一样只剩别的家族用得上（维护者 12-04：Fable 99% 的号一个 Opus 任务都没分到）。
+// 打折：Fable 恢复之前（或同时）共用周额度就重置了，剩下的那些到作废都轮不到 Fable，不按「Fable 恢复得快」打折，
+// 只在离重置不到半小时时按比例减（几分钟里用不了多少）；共用周额度比 Fable 晚重置，才按 Fable 还要挡多久打折。
+function freeShare(a, fam, P, now, limitPct, demanded) {
   let v = 0, top = '';
+  if (a.blocked && a.blocked[fam]) return { v, top };
+  const week = a.limits && a.limits.seven_day && a.limits.seven_day.resetsAt;
   for (const c of Object.keys(DEDICATED)) {
-    if (c === fam || !demanded(c) || !(a.blocked && a.blocked[c]) || (a.blocked && a.blocked[fam])) continue;
-    const until = a.until && a.until[c] != null ? a.until[c] : Infinity;
-    const x = Math.min(1, Math.max(0, until - now) / FREE_HORIZON);
+    if (c === fam || !demanded(c)) continue;
+    const until = scarceUntil(a, c, fam, P, now, limitPct);
+    if (!until) continue;
+    const together = !!week && week > now && week <= until + RESET_SLACK;
+    const x = together ? Math.min(1, (week - now) / REFILL_SOON) : Math.min(1, Math.max(0, until - now) / FREE_HORIZON);
     if (x > v) { v = x; top = c; }
   }
   return { v, top };
 }
 
+// 稀缺家族 c 在这个号上到什么时候才能再用（0 = 现在就能用，Infinity = 不知道 / 一直不行）：
+// 被挡住（用满、冷却、Pro 没有）按挡到的时刻；没被挡住但只管 c、不管本任务的桶（独占桶）已到 limitPct，按那个桶的重置时刻。
+function scarceUntil(a, c, fam, P, now, limitPct) {
+  if (a.blocked && a.blocked[c]) return a.until && a.until[c] != null ? a.until[c] : Infinity;
+  let until = 0;
+  for (const k of Object.keys(P)) {
+    const b = a.limits && a.limits[k];
+    if (!relevantBucket(k, b, c) || relevantBucket(k, b, fam) || !known(a, k) || P[k] < limitPct) continue;
+    until = Math.max(until, b && b.resetsAt > now ? b.resetsAt : Infinity);
+  }
+  return until;
+}
+
 // 这个家族要用的周桶里最紧的那个还剩几成（0–1）。
-function weeklyLeft(a, fam, P, limitPct) {
-  let left = 1;
+// ahead：把快重置也算进去的「往后看」余量——离重置越近，越接近重置后的满额（每个桶 剩的 + 用掉的 × 离重置有多近，取最紧的）。
+// 均衡是为了以后并行的任务还有号可去，明天就重置的号明天又是满的，不该因为此刻剩得少被往后排（维护者 12-04）。
+function weeklyLeft(a, fam, P, limitPct, now) {
+  let left = 1, ahead = 1;
   for (const k of Object.keys(P)) {
     if (k === 'five_hour' || !relevantBucket(k, a.limits[k], fam) || !known(a, k)) continue;
-    left = Math.min(left, Math.max(0, limitPct - P[k]) / 100);
+    const l = Math.max(0, limitPct - P[k]) / 100;
+    const r = a.limits[k] && a.limits[k].resetsAt;
+    left = Math.min(left, l);
+    ahead = Math.min(ahead, r && r > now ? l + (1 - l) * Math.exp(-(r - now) / TAU.other) : l);
   }
-  return left;
+  return { left, ahead };
 }
 
 // 快重置的额度先用：每个管这个家族的桶，「剩下的比例 × 离重置有多近」，取最大的那个。
@@ -182,7 +212,7 @@ export function reasonFor(rows, task, vsId = '') {
   const k = top ? top[0] : 'room';
   if (k === 'scarce') return 'keep_' + (b.parts.scarceFor || 'fable');
   if (k === 'free') return 'keep_' + (a.parts.freeFor || 'fable');
-  if (k === 'urgency') return 'expiring';
+  if (k === 'urgency' || k === 'refill') return 'expiring';
   if (k === 'load') return 'spread';
   if (k === 'parent') return 'with_parent';
   return task.family === 'fable' ? 'fable_room' : 'room';

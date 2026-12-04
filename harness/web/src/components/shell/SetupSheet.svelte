@@ -75,9 +75,9 @@
 <div class="gate" role="dialog" aria-modal="true" aria-label={t("连接 dimensio")} out:fade|global={{ duration: 220 }}>
   <div class="col">
     <div class="mark"><Mark size={76} intro /></div>
-    <h1 in:rise|global={{ y: 10, delay: 380 }}>{t("连接 dimensio")}</h1>
+    <h1 in:rise|global={{ y: 10, delay: 150 }}>{t("连接 dimensio")}</h1>
 
-    <div class="fields" in:rise|global={{ y: 10, delay: 480 }}>
+    <div class="fields" in:rise|global={{ y: 10, delay: 230 }}>
       <TextField
         size="lg"
         type="url"
@@ -113,10 +113,10 @@
       <p class="err" role="alert" in:rise={{ y: 4 }}>{error}</p>
     {/if}
 
-    <div class="go" in:rise|global={{ y: 10, delay: 560 }}>
+    <div class="go" in:rise|global={{ y: 10, delay: 300 }}>
       <Button variant="primary" size="lg" full loading={testing} onclick={connect}>{testing ? t("连接中…") : t("连接")}</Button>
     </div>
-    <p class="tip" in:rise|global={{ y: 10, delay: 620 }}>{t("直连填电脑地址；走 bridge（出门可用）填隧道地址 + 令牌，在家会自动切局域网。")}</p>
+    <p class="tip" in:rise|global={{ y: 10, delay: 360 }}>{t("直连填电脑地址；走 bridge（出门可用）填隧道地址 + 令牌，在家会自动切局域网。")}</p>
   </div>
 </div>
 

@@ -3,7 +3,7 @@
   // mode 由开口仪表（AgyGauge）打开：上半选模式，下半是上下文与额度明细（AgyUsageSection）。
   // 手机档底栏没有电脑芯片（放不下），它成了 mode 菜单里的一行「运行环境」：点开就地展开候选，选完即关。
   // 各自贴着自己的芯片弹出，选完即关，全部保持紧凑单行、不挂冗余说明字。
-  import { agy, fallbackAgyCaps, changeAgyConfig, setAgyDevice } from '../../lib/agy/store.svelte.js';
+  import { agy, fallbackAgyCaps, changeAgyConfig, setAgyDevice, refreshAgyStatus } from '../../lib/agy/store.svelte.js';
   import { devices, loadDevices, thisDeviceId } from '../../lib/devices.svelte.js';
   import { groupModels, extractThoughtOptions, extractModeOptions } from '../../lib/agy/logic.js';
   import { brandLogoOfSeries } from '../../lib/agy/composer-meta.js';
@@ -43,6 +43,8 @@
   // envRow：手机档的仪表菜单里带「运行环境」行（与输入框底栏那颗芯片同一个条件，二者只出现一个）
   const envRow = $derived(kind === 'mode' && layout.compact && devices.enabled && (devices.list.length > 0 || isNativeDesktop()));
   $effect(() => { if (kind === 'device' || (kind === 'mode' && layout.compact)) loadDevices(true); });
+  // 模型 / 档位：打开时拉一次状态——模型中心刚给 agy 加了、撤了外接模型，菜单当场就对（服务端那份清单是准的）
+  $effect(() => { if (kind === 'model' || kind === 'effort') refreshAgyStatus(false); });
   const devSel = $derived(agy.sessionId ? (agy.deviceLink || 'auto') : agy.deviceDraft);
   const devView = $derived(agyDeviceView(devices.list, devSel === 'auto' ? '' : devSel, thisDeviceId()));
   // 行右端写当前连的那台；自动而又定不下具体哪台时就写「自动」（芯片上那句「选电脑」是招呼人去点，放在已展开候选的行里不对）
@@ -72,7 +74,7 @@
     {#each modelData.groups as grp, gi (grp.series)}
       {#if gi > 0}<div class="agy-menu-sep"></div>{/if}
       <div class="agy-menu-label ms-series">
-        <BrandLogo logo={brandLogoOfSeries(grp.series)} name={grp.series} size={13} plain />
+        <BrandLogo logo={grp.logo || brandLogoOfSeries(grp.series)} name={grp.series} size={13} plain />
         <span>{grp.series}</span>
       </div>
       {#each grp.models as item (item.id)}
@@ -85,6 +87,8 @@
           <span class="row-main">
             <span class="row-name">{item.name}</span>
           </span>
+          <!-- 本机模型：此刻的状态（选了没加载的，第一条消息要等它加载）；沿用「这台 / 离线」那种行尾淡字，行仍是单行 -->
+          {#if item.local}<span class="ms-tag">{item.loaded ? t('已加载') : t('用时加载')}</span>{/if}
           {#if activeModel === item.id}<span class="msr4 row-chk">check</span>{/if}
         </button>
       {/each}

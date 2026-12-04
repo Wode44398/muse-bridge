@@ -141,9 +141,9 @@ export function addCatalogModel(sid, model, { protocol = 'openai' } = {}) {
   if (kind === 'text') {
     const g = guessModel(id, { protocol });
     caps = {
-      ...(g.source.contextWindow === 'table' ? { contextWindow: g.contextWindow } : {}),
-      ...(g.source.maxOutput === 'table' ? { maxOutput: g.maxOutput } : {}),
-      ...(g.source.vision !== 'default' ? { vision: g.vision } : {}),
+      ...(['table', 'public'].includes(g.source.contextWindow) ? { contextWindow: g.contextWindow } : {}),
+      ...(['table', 'public'].includes(g.source.maxOutput) ? { maxOutput: g.maxOutput } : {}),
+      ...(g.source.vision !== 'default' && g.source.vision !== 'inherit' ? { vision: g.vision } : {}),
     };
   }
   const entry = cleanCatalogModel({ ...(old && old.kind === kind ? old : {}), ...caps, id, kind, label: str(o.label, 80) || old?.label || id, vendor: vendorOf(id) || '', source: 'manual' }, 'manual');

@@ -327,7 +327,7 @@
               <div class="sw-shots">
                 {#each m.screenshots as shot (shot.path)}
                   <button type="button" class="sw-shot" onclick={() => openShot(shot)} title={shot.caption || t('查看大图')}>
-                    <img src={agyArtifactUrl(sessionId, shot.path)} alt={shot.caption || t('进度截图')} loading="lazy" />
+                    <img src={agyArtifactUrl(sessionId, shot.path, { media: true })} alt={shot.caption || t('进度截图')} loading="lazy" />
                     {#if shot.caption}<span class="sw-shot-cap trunc">{shot.caption}</span>{/if}
                   </button>
                 {/each}

@@ -37,7 +37,7 @@ const ROOTS = {
   files: '.fd-root:not(.embedded), .ws-root:not(.embedded)',
 };
 // 入口：手机四宫格里是 [data-entry=<key>] .tile；桌面 Dock 按 aria-label 找图标
-const DOCK_LABEL = { claude: 'Claude', chatgpt: 'Codex', agy: 'Antigravity', harness: 'dimensio', studio: 'Media Studio' };
+const DOCK_LABEL = { claude: 'Claude Code', chatgpt: 'Codex', agy: 'Antigravity', harness: 'dimensio', studio: 'Media Studio' };
 
 const html = () => document.documentElement;
 const vp = () => ({ W: innerWidth, H: innerHeight });
@@ -541,6 +541,17 @@ export function serverCollapse({ apply }) {
       // 封面本身（新画面）从微微后退处落定，光晕与名字跟着浮上来
       anim('new(root)', [{ transform: 'scale(1.05)' }, { transform: 'scale(1)' }], { duration: d, easing: EASE.decel });
     },
+  });
+}
+
+// —— 明暗通用壁纸的换场（月桥，lib/dualWallpaper.js）——
+// 壁纸自己在演黄昏 / 黎明（约 3 秒）；天色过半的那一刻主页的图标、标题、玻璃换成另一套。这里只管那一下：
+// 新画面在旧快照上淡入 ~380ms。新画面是活的，壁纸在里面照常往下演；旧快照里那一帧壁纸随之淡掉，天色变得慢，看不出叠影。
+export function morphDusk(apply) {
+  if (!canMorph()) { apply(); return Promise.resolve(); }
+  return run('dusk', {
+    update: apply,
+    play: () => { anim('new(root)', [{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: EASE.fade }); },
   });
 }
 

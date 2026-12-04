@@ -57,7 +57,6 @@ export default {
   '深度多视角分析与严格验证': 'Deep multi-perspective planning and verification',
   '通过交互访谈对齐方案细节': 'Align on design decisions via interactive Q&A',
   '将当前经验沉淀为持久知识': 'Save key setup or lessons for future sessions',
-  '{name}：超过 20MB 上传上限': '{name}: exceeds 20 MB upload limit',
 
   // —— 原生语音输入 ——
   '长按录制原生语音': 'Hold to record native voice',
@@ -87,6 +86,7 @@ export default {
   '思考档位': 'Thinking level',
   '运行模式': 'Execution mode',
   '其他模型': 'Other models',
+  '外接模型': 'External models',
   '多代理协同编排 · 自动拆解复杂任务': 'Multi-agent orchestration · Decomposes complex tasks',
   '前沿深度推理 · 支持超高思考档位': 'Frontier reasoning · Supports XHigh thinking',
   '均衡主力旗舰 · 编码与架构规划': 'Balanced flagship · Coding and architecture',
@@ -216,7 +216,7 @@ export default {
   '本机凭据': 'Host credentials',
 
   '新对话默认': 'New chat defaults',
-  '仅对新建对话生效；单个会话内随时可在输入框底部胶囊切换模型、思考档位与运行模式。': 'Applies to new chats only; you can switch model, thinking level, and mode per chat from the composer bar.',
+  '模型与思考档位沿用你上次在输入框底部胶囊里选的；这里的设置只对新建对话生效。': 'Model and thinking level carry over from your last pick in the composer bar; settings here apply to new chats only.',
   '仅对新建对话生效；已有对话可在底部模型胶囊里单独切换。': 'Applies to new chats only; existing chats can switch models individually from the composer pill.',
   '默认思考档位': 'Default thinking level',
   '随所选模型动态调整可用思考深度': 'Available thinking depth adjusts dynamically to the selected model',
@@ -1029,5 +1029,5 @@ export default {
   // —— 插件工作区外观（共用文件夹）——
   '共用文件夹': 'Shared folder',
   'Claude 开的对话': 'Started by Claude',
-  '到 Claude 的这个项目': 'Go to this project in Claude',
+  '到 Claude Code 的这个项目': 'Go to this project in Claude Code',
 };

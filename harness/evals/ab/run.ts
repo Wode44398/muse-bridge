@@ -1,6 +1,8 @@
 // Q6（N46）：本机 A/B 评测台。不进 npm test——一批 6 任务 × 2 臂 × 3 次要跑一两个小时，适合夜里后台跑。
 //
 //   node evals/ab/run.ts --base <工作树A> --head <工作树B> --topic <主题> [--reps 3] [--model local/qwen3.8-27b]
+//   （local/<型号> 是本机模型插件的型号：bridge 插件「本机模型」要开着，--providers-dir 指到有它那份 plugin-providers.json 的目录；
+//    每一臂各自换算成自己的服务卡，见 lib.ts resolveArmModel）
 //                         [--tasks id1,id2] [--env-file <某臂读 key 的 .env>] [--ports 8851,8852] [--effort medium] [--max-minutes 240]
 //                         [--ext-file <技能夹具的 registry.json>]（C5：两臂都用这份技能目录；skill-* 任务必须给）
 //                         [--suite classic|hard|all]（模型档案 P0：不给 --tasks 时跑哪套题，默认 classic）
@@ -14,7 +16,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type Arm, appendMeta, InfraError, readMeta, report, runKey, runTask, startArm, wantedEffort } from "./lib.ts";
+import { type Arm, appendMeta, InfraError, readMeta, report, resolveArmModel, runKey, runTask, startArm, wantedEffort } from "./lib.ts";
 import { type AbTask, taskById, tasksOfSuite } from "./tasks.ts";
 
 const argv = process.argv.slice(2);
@@ -69,10 +71,13 @@ hardStop.unref();
 try {
   arms.push(await startArm({ name: "base", harnessDir: harnessOf(base), port: portA, root: path.join(work, "arm-base"), envFile: opt("env-file"), extraEnv }));
   arms.push(await startArm({ name: "head", harnessDir: harnessOf(head), port: portB, root: path.join(work, "arm-head"), envFile: opt("env-file"), extraEnv }));
+  // local/<型号>（本机模型插件）：每一臂各自换算成自己的服务卡——新树里是插件那张卡，较早的树里本机还是内置厂商
+  const choices = await Promise.all(arms.map((a) => resolveArmModel(a, provider.provider, provider.model)));
   // 档位：两臂必须同一档（各自照自己的型号目录查默认档，对不上就中止）；runTask 设完配置会再核对一遍
-  const want = await Promise.all(arms.map((a) => wantedEffort(a, provider.provider, provider.model, effort)));
+  const want = await Promise.all(arms.map((a, i) => wantedEffort(a, choices[i].provider, choices[i].model, effort)));
   if (want[0] !== want[1]) throw new Error(`两臂的默认档不同（base ${want[0]} / head ${want[1]}），用 --effort 点名一档再跑`);
   provider.thinking = want[0];
+  const choiceOf = new Map(arms.map((a, i) => [a, { ...choices[i], thinking: want[0] }]));
   console.log(`  思考档位：${provider.thinking}${effort ? "" : "（默认档）"}`);
   batch: for (let rep = 1; rep <= reps; rep++) {
     const order = rep % 2 ? arms : [...arms].reverse(); // 每次重复交换先后，抵消「先跑的那臂」的系统偏差
@@ -87,7 +92,7 @@ try {
         const runDir = path.join(work, "runs", `${task.id}-${arm.name}-${rep}`);
         fs.rmSync(runDir, { recursive: true, force: true });
         try {
-          const row = await runTask(arm, task, { runDir, provider, rep });
+          const row = await runTask(arm, task, { runDir, provider: choiceOf.get(arm)!, rep });
           appendMeta(metaFile, row);
           console.log(`  ${row.pass ? "✓" : "✗"} ${task.id} · ${arm.name} · 第 ${rep} 次  ${row.detail}（${Math.round(row.wallMs / 1000)}s）`);
         } catch (e) {

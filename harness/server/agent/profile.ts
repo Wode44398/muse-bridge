@@ -20,9 +20,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { coreModule, coreUrl } from "../core-link.ts";
 import { MK } from "../model-knowledge.ts";
-import { CATALOG } from "../catalog.ts";
+import { CATALOG, modelSpec } from "../catalog.ts";
 import { getCustomModel, isCustomProviderId } from "../custom-providers.ts";
 import type { ThinkingLevel } from "./turn.ts";
+import type { ProviderId } from "../providers/types.ts";
 import type { ToolPolicy } from "../tools/types.ts";
 import {
   DENIALS_BEFORE_STOP,
@@ -265,7 +266,7 @@ function deepMerge<T>(base: T, patch: unknown): T {
 }
 
 // ── 家族识别 ──────────────────────────────────────────────────────────────────
-// 内置厂商 id → 家族（注意 DeepSeek 的厂商 id 叫 openai；本机 local 跑什么都有可能，不按 id 认）
+// 内置厂商 id → 家族（注意 DeepSeek 的厂商 id 叫 openai；旧的本机厂商 local 只在旧数据里出现，不按 id 认）
 const PROVIDER_FAMILY: Record<string, ModelFamily> = {
   anthropic: "claude",
   openai: "deepseek",
@@ -276,7 +277,7 @@ const PROVIDER_FAMILY: Record<string, ModelFamily> = {
   gemini: "gemini",
 };
 
-// 型号名（归一后）→ 家族，先具体后笼统。strata-* 是本机 Strata 引擎跑的 Qwen3.8 Flash Next 各量化版；hy3 / hunyuan 是腾讯混元；
+// 型号名（归一后）→ 家族，先具体后笼统。strata-* 是 Strata 引擎（本机模型插件）跑的 Qwen3.8 Flash Next 各量化版；hy3 / hunyuan 是腾讯混元；
 // k3 / k2.x / kimi-* 是 Kimi；o1/o3/o4… 是 OpenAI 推理型号（orca 之类不会误中：o 后面要紧跟数字）。
 const NAME_RULES: [ModelFamily, RegExp][] = [
   ["qwen", /^(?:qwen|qwq|strata)(?:\d|[-.]|$)/],
@@ -375,7 +376,7 @@ interface SummaryLike extends StatsLike {
 }
 export interface RatingsApi {
   loadRatings(snapshotJson: unknown): unknown;
-  lookupRating(index: unknown, modelId: unknown, opts?: { provider?: string; effort?: string }): RatingHitLike | null;
+  lookupRating(index: unknown, modelId: unknown, opts?: { provider?: string; effort?: string; local?: boolean }): RatingHitLike | null;
   ratingsSummary(index: unknown): SummaryLike;
 }
 interface RatingsHandle {
@@ -418,8 +419,9 @@ function median(xs: number[]): number | null {
 }
 const finitePos = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
-// 按型号 id 查；查不到而有显示名（自定义服务的 id 常是自起的名字）再拿显示名当型号名查一次。opts 只给约定内的 provider / effort
-function lookup(h: RatingsHandle, model: string, label: string | undefined, opts: { provider: string; effort?: string }): RatingHitLike | null {
+// 按型号 id 查；查不到而有显示名（自定义服务的 id 常是自起的名字）再拿显示名当型号名查一次。opts 只给约定内的 provider / effort / local
+// （local = 本机模型插件的型号：本机显卡上跑的量化版，分数取全精度条目、标 derived）
+function lookup(h: RatingsHandle, model: string, label: string | undefined, opts: { provider: string; effort?: string; local?: boolean }): RatingHitLike | null {
   const hit = h.api.lookupRating(h.index, model, opts);
   if (hit || !label || label === model) return hit;
   return h.api.lookupRating(h.index, label, opts);
@@ -451,7 +453,8 @@ export function resolveTier(
   const h = ratings();
   if (!h) return { ...NO_TIER, subs: {} };
   try {
-    const hit = lookup(h, model, opts.label, { provider, ...(opts.effort ? { effort: opts.effort } : {}) });
+    const local = modelSpec(provider as ProviderId, model)?.local === true;
+    const hit = lookup(h, model, opts.label, { provider, ...(opts.effort ? { effort: opts.effort } : {}), ...(local ? { local: true } : {}) });
     if (hit && finitePos(hit.ii)) {
       return {
         ii: hit.ii,

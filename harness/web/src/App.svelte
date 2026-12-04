@@ -11,6 +11,7 @@
     boot,
     closeDock,
     closePane,
+    dockCards,
     handleDockShortcut,
     openInSplit,
     openSession,
@@ -107,6 +108,8 @@
   let peek = $state(false); // 700–1099 + 工作区开着时，侧栏以抽屉形式临时拉出
 
   const dockCol = $derived(wide && app.dockOpen);
+  // 工作区里有一张卡放大：那一栏盖过对话、铺满侧栏右边整行（同 Claude 分页的「放大铺满」——外壳的 .full 只铺满它所在的这一栏）
+  const dockMaxed = $derived(dockCol && !!dockCards.max && dockCards.open.includes(dockCards.max));
   // 侧栏真正摊开：偏好是开 + 放得下（真宽，或者工作区没开）
   const railShown = $derived(wide && railOpen && (roomy || !app.dockOpen));
   // 抽屉：手机的侧栏；或者宽屏里侧栏被工作区挤掉时的临时拉出
@@ -139,12 +142,17 @@
 
   // ── 工作区宽度：交界处拖拽调宽，双击复位 ─────────────────────────────────────────────────
   // 规则与 bridge 的统一工作区同一套（web/src/lib/dock/sizing.js，改那边要同步改这里）：
-  //   给对话留 medium 300 / 宽屏 360；工作区一列下限 medium 300 / 宽屏 360，两列下限 560；
-  //   「这一行」（去掉侧栏后）≥ 1020 才摆两列。没拖过就用和外壳一样的默认宽度。
-  // 拖出来的宽度存成「占这一行的比例」，一列、两列各记各的（两列默认更宽，拖出来的也不该回灌给一列）。
-  const TWO_COL_MIN = 1020;
+  //   给对话留 medium 300 / 宽屏 360；工作区一列下限 medium 300 / 宽屏 360，并排 n 列 = 每列 269 + 缝 8 + 内边距 14
+  //   （两列 560、三列 837……）；并排还要这一行（去掉侧栏后）剩得下对话 360 + 余量 100：两列 ≥ 1020、三列 ≥ 1297。
+  //   没拖过就用和外壳一样的默认宽度（三列及以上每列按 320 给）。
+  // 拖出来的宽度存成「占这一行的比例」，一列、多列各记各的（多列默认更宽，拖出来的也不该回灌给一列）。
   const chatMin = () => (roomy ? 360 : 300);
-  const dockMin = (two: boolean) => (two ? 560 : roomy ? 360 : 300);
+  const dockNeed = (span: number) => (span <= 1 ? (roomy ? 360 : 300) : span * 269 + (span - 1) * 8 + 14);
+  const spanFits = (row: number) => {
+    let n = 1;
+    while (n < 6 && dockNeed(n + 1) + 460 <= row) n++;
+    return n;
+  };
   const readRatio = (k: string) => {
     const n = Number(localStorage.getItem(k));
     return n > 0.1 && n < 0.95 ? n : null;
@@ -160,7 +168,7 @@
     splitting = true;
     const two = dockTwo;
     const room = Math.max(1, rect.width - railW);
-    const lo = dockMin(two);
+    const lo = dockNeed(dockSpan);
     const hi = Math.max(lo, room - chatMin());
     const move = (ev: PointerEvent) => {
       const px = Math.min(hi, Math.max(lo, rect.right - ev.clientX));
@@ -191,21 +199,24 @@
     localStorage.removeItem("harness.dockRatio");
   }
   let shellW = $state(0);
-  let dockTwo = $state(false);
+  // 外壳回报此刻并排几列（1 = 叠成一列）
+  let dockSpan = $state(1);
   $effect(() => {
-    if (!dockCol) dockTwo = false;
+    if (!dockCol) dockSpan = 1;
   });
+  const dockTwo = $derived(dockSpan >= 2);
   const railW = $derived(railShown ? 272 : 0);
-  const twoOk = $derived(dockCol && shellW - railW >= TWO_COL_MIN);
+  const spanOk = $derived(dockCol ? spanFits(shellW - railW) : 1);
   // 宽度都按「这一行」（.shell 去掉侧栏）算，并钳住给对话留的下限——窗口变窄 / 侧栏展开时对话不会被挤没
   const dockW = $derived.by(() => {
     const row = `(100% - ${railW}px)`;
     const two = dockTwo;
     const r = two ? paneRatio2 : paneRatio;
     const want = r != null ? `calc(${row} * ${r.toFixed(4)})`
+      : dockSpan >= 3 ? `max(clamp(640px, calc(${row} * .62), 1180px), ${dockSpan * 320 + (dockSpan - 1) * 8 + 14}px)`
       : two ? `clamp(640px, calc(${row} * .62), 1180px)`
       : roomy ? `clamp(400px, calc(${row} * .44), 760px)` : `clamp(320px, calc(${row} * .52), 560px)`;
-    return `width:clamp(${dockMin(two)}px, ${want}, calc(${row} - ${chatMin()}px))`;
+    return `width:clamp(${dockNeed(dockSpan)}px, ${want}, calc(${row} - ${chatMin()}px))`;
   });
 
   // ── 抽屉：一个显式的位置状态机（x = 抽屉的 translateX，-宽 = 收起，0 = 摊开）──────────────
@@ -562,15 +573,16 @@
     {#if dockCol}
       <div
         class="splitter"
+        class:off={dockMaxed}
         role="separator"
         aria-orientation="vertical"
         title={t("拖拽调整左右占比（双击复位）")}
         onpointerdown={splitDown}
         ondblclick={splitReset}
       ></div>
-      <div class="pv-col" style={dockW}>
+      <div class="pv-col" class:maxed={dockMaxed} style={dockMaxed ? `left:${railW}px` : dockW}>
         {#if dockView}
-          <HostedDock view={dockView} docked {twoOk} bind:two={dockTwo} />
+          <HostedDock view={dockView} docked {spanOk} bind:span={dockSpan} />
         {:else}
           <p class="no-dock">{t("工作区由 bridge 宿主提供；独立运行模式没有工作区")}</p>
         {/if}
@@ -873,6 +885,17 @@
     z-index: 1;
     flex: none;
     min-width: 0;
+  }
+  .pv-col.maxed {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    background: var(--bg);
+  }
+  .splitter.off {
+    display: none;
   }
   .no-dock {
     margin: 0;

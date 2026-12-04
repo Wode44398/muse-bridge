@@ -14,7 +14,9 @@ export function uploadBase(chat: Chat): string {
 
 // 传一个文件到这个会话的附件目录，返回服务端实际落盘的路径
 export function uploadToChat(chat: Chat, rel: string, file: File): Promise<string> {
-  return uploadFile(`${uploadBase(chat)}/${rel}`, file, chat.id);
+  // 服务端报了 upload-chunks 才分段（老服务端不认分段参数，会把每段当成一个独立文件存）
+  const chunked = Boolean(app.compat?.caps?.includes("upload-chunks"));
+  return uploadFile(`${uploadBase(chat)}/${rel}`, file, chat.id, { chunked });
 }
 
 export type AttachEntry = { file: File; rel: string };

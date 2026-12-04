@@ -33,6 +33,7 @@ import { touchSnap, SNAP_MAX_TURNS, snapAllowsFable } from './chat-snapshot.mjs'
 import { getLimitResume, setLimitAutoContinue } from '../runtime/limit-resume.mjs';
 import { FAMILY_REQ } from '../runtime/session-family.mjs';
 import { projectSourceNote } from './project-mode.mjs';
+import { isModeShape, modeFor } from '../runtime/claude-modes.mjs';
 import { registerPermissionRoutes } from '../runtime/permissions.mjs';
 import { supersedeOffer } from '../runtime/session-proposals.mjs';
 import { startTurnTiming, markTurn, handedTurn } from '../runtime/turn-timing.mjs';
@@ -215,7 +216,9 @@ export function registerChatRoutes(router, { authOk, identify }) {
 
     let parsed;
     try {
-      parsed = JSON.parse(await readBody(req));
+      // 服务端自己发起的轮（会话派生 / 会话间消息，FAMILY_REQ 只挂在进程内的假请求上）：开子会话可以把附带文件的全文
+      // 放进第一条消息（mcp/session-tools.mjs 的 files，最多 80 万字），1MB 装不下；网上来的请求照旧 1MB
+      parsed = JSON.parse(await readBody(req, req[FAMILY_REQ] ? 16_000_000 : undefined));
     } catch {
       res.writeHead(400, { 'Content-Type': 'text/plain' });
       res.end('bad json');
@@ -305,6 +308,8 @@ export function registerChatRoutes(router, { authOk, identify }) {
     const fast = parsed.fast === true && !isSnap;   // fast mode 消耗额外用量，快照访客不给
     // 会话级选择器记忆：记「用户显式选了什么」而非 clamp 后的回落值——没选就存 null，
     // 恢复时选择器回到「默认」态，服务端默认将来变了也跟着走。快照访客不记。
+    // 新会话草稿里选的形态：项目对话，或插件登记的运行模式（runtime/claude-modes.mjs；这个身份用得了才收，用不了按普通对话）
+    const draftShape = isSnap || sessionId ? null : parsed.shape === 'project' ? 'project' : isModeShape(parsed.shape) && modeFor(ctx, parsed.shape) ? parsed.shape : null;
     const chatPrefs = isSnap ? null : {
       model: claudeModelOk(parsed.model) ? parsed.model : null,
       effort: effort || null,
@@ -317,7 +322,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
       // 新会话在输入框下方的设备芯片里选的设备（设备 id / 'none'）。同理只收新会话：续聊改设备走 /api/devices/link。
       ...(!sessionId && typeof parsed.computer === 'string' && /^(none|d-[0-9a-f]{6,24})$/.test(parsed.computer) ? { computer: parsed.computer } : {}),
       // 项目模式（运行档位 › 项目，runtime/project-mode.mjs）：新会话草稿里选的形态。同理只收新会话——续聊按 chat-prefs 记的形态。
-      ...(!sessionId && parsed.shape === 'project' ? { shape: 'project' } : {}),
+      ...(draftShape ? { shape: draftShape } : {}),
     };
     const research = parsed.research === true; // 深度研究模式
     // 输入建议（官方 prompt suggestion）：新前端开着开关才带 suggest:true——老 apk 不带就不生成，
@@ -335,9 +340,10 @@ export function registerChatRoutes(router, { authOk, identify }) {
     // 项目对话（协调者）：新会话由请求带来，续聊由 runClaudeChat 按 chat-prefs 认。会话派生开出来的子会话不收（讨论串是普通会话）。
     // 定时任务开的新会话也能是项目对话（routines-runner 的 family origin 'routine'）；别的会话间重放照旧不收
     const fam0 = req[FAMILY_REQ] && req[FAMILY_REQ].origin;
-    const shape = !isSnap && !sessionId && parsed.shape === 'project' && (!fam0 || fam0.kind === 'routine') ? 'project' : undefined;
+    // 插件运行模式（'mode:…'）另外认会话派生：开子会话的 mode 参数写进首轮请求体（session-family.spawnChildNow），父会话的请求体从不带它
+    const shape = draftShape && (!fam0 || fam0.kind === 'routine' || (fam0.kind === 'spawn' && isModeShape(draftShape))) ? draftShape : undefined;
     // 转成项目（普通对话档位菜单里的「转成项目」）：新项目对话以原会话为背景，首条消息前面附一张「原会话」卡（routes/project-mode.mjs）
-    const fromNote = shape && !prewarm && typeof parsed.fromSession === 'string' && /^[0-9a-fA-F-]{8,}$/.test(parsed.fromSession) ? await projectSourceNote(ctx, parsed.fromSession).catch(() => '') : '';
+    const fromNote = shape === 'project' && !prewarm && typeof parsed.fromSession === 'string' && /^[0-9a-fA-F-]{8,}$/.test(parsed.fromSession) ? await projectSourceNote(ctx, parsed.fromSession).catch(() => '') : '';
     // Claude 项目制（与 codex 同构，项目=工作空间路径=运行 cwd）：
     // 新会话按 claudeProjectId 选项目（缺省=「工作空间」默认项目，胶囊/旧客户端零改动）；
     // 续聊按 transcript 所在目录反查项目——会话的 cwd 一经建立不可改，忽略客户端传值。

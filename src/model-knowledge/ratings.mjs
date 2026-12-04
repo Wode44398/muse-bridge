@@ -81,7 +81,8 @@ export const ALIASES = Object.freeze({
   'k3-1-pro': 'kimi-k3-1-pro',
   'k3-1-pro-highspeed': 'kimi-k3-1-pro',
   'qwen3-8-27b': 'qwen3-8-27b',
-  // 本机 / 自建服务的 Qwen3.8 Flash Next 125B：分数取官方全精度那条（derived，见 DERIVED）
+  // 本机模型插件（Strata 引擎）/ 自建服务的 Qwen3.8 Flash Next 125B：分数取官方全精度那条（derived，见 DERIVED）。
+  // 型号 id 是插件沿用的旧 id（strata-orca 是官方 IQ3_S 的旧名），所以这几条留着
   'strata-orca': 'qwen3-8-flash-next',
   'strata-flash-iq3s': 'qwen3-8-flash-next',
   'strata-orca-iq3xxs': 'qwen3-8-flash-next',
@@ -208,7 +209,7 @@ function pickRow(fam, effort) {
 
 /**
  * 一个型号（+ 档位）→ 它的评分；对不上 → null。
- * opts.provider === 'local'（本机引擎）或名字是量化 / 本机别名 → derived:true（分数取官方全精度条目，不是实测）。
+ * opts.local === true（本机模型插件的型号：本机显卡上跑的量化版）或名字是量化 / 本机别名 → derived:true（分数取官方全精度条目，不是实测）。
  * opts.label 显示名兜底；opts.allowOld = 现行版本没有时退到旧版条目（返回 old:true，ii 不能和现行版本比）。
  */
 export function lookupRating(index, modelId, opts = {}) {
@@ -231,7 +232,7 @@ export function lookupRating(index, modelId, opts = {}) {
   };
   if (row.est) out.est = true;
   if (row.old) out.old = true;
-  if (r.derived || opts.provider === 'local') out.derived = true;
+  if (r.derived || opts.local === true) out.derived = true;
   return out;
 }
 

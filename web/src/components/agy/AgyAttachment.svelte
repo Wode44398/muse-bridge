@@ -4,6 +4,7 @@
   //   · 其余 → 类型卡（左边一块类型字形，标题 + 「扩展名 · 大小」，右边下载或移除）。
   // 预览图依次试：本地 blob / data 地址 → 服务端缩略档（/api/agy/artifact?thumb=）→ 原图；都出不了就落回类型卡。
   import { agyArtifactUrl } from '../../lib/preview.svelte.js';
+  import { mediaFallbackUrl } from '../../lib/server.js';
   import { dragOut } from '../../lib/dragOut.js';
   import { ATT_ICON, attLook, attMeta, clampRatio } from '../../lib/agy/attach-look.js';
   import { t } from '../../lib/i18n.js';
@@ -21,7 +22,7 @@
 
   const look = $derived(attLook(att));
   const localUrl = $derived(/^(blob:|data:)/i.test(att?.url || '') ? att.url : '');
-  const origUrl = $derived(att?.path ? agyArtifactUrl(sessionId, att.path, { name: att.name }) : (localUrl ? '' : (att?.url || '')));
+  const origUrl = $derived(att?.path ? agyArtifactUrl(sessionId, att.path, { name: att.name, media: true }) : (localUrl ? '' : (att?.url || '')));
   const thumbUrl = $derived(att?.path ? origUrl + '&thumb=' + (variant === 'draft' ? '1' : 'grid') : '');
 
   // 候选地址：图片 = 本地 → 缩略 → 原图；视频 = 服务端抽帧（没有路径、只有本地 blob 时用 <video> 自己定格第一帧）
@@ -36,15 +37,18 @@
   let shown = $state(false);
   let ratio = $state(1.5);
   let videoDead = $state(false);
+  // 当前候选经局域网加载失败后改走隧道 / 同源重试的那个地址（只顶替当前这一个候选）
+  let altSrc = $state('');
   let lastKey = '';
   $effect.pre(() => {
     if (candKey === lastKey) return;
     lastKey = candKey;
     tryIdx = 0;
+    altSrc = '';
     videoDead = false;
   });
 
-  const imgSrc = $derived(cands[tryIdx] || '');
+  const imgSrc = $derived(altSrc || cands[tryIdx] || '');
   const videoSrc = $derived(look.media === 'video' && !imgSrc && localUrl && !videoDead ? localUrl : '');
   const asMedia = $derived(!!look.media && !!(imgSrc || videoSrc));
   // 按原比例的只有交付物和单张；多张的用户附件与草稿一律方格裁切
@@ -67,6 +71,11 @@
   });
   function onImgError() {
     shown = false;
+    // 这条是局域网地址：先换隧道 / 同源版再试一次（顺带记下这台设备媒体走不了 LAN），真失败才换下一个候选
+    const cur = imgSrc;
+    const alt = altSrc ? cur : mediaFallbackUrl(cur);
+    if (alt && alt !== cur) { altSrc = alt; return; }
+    altSrc = '';
     tryIdx += 1;
   }
   function onVideoMeta(e) {

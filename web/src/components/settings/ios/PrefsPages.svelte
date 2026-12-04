@@ -1,15 +1,20 @@
 <script>
-  // 设置 › 通用、通知（提示音、振动方式）、语言、外观（iOS 外壳）。状态在外壳创建的控制器里（./ctx.js），这里只画页面。
+  // 设置 › 通用、通知（提示音、振动方式）、语言、外观（下半截是壁纸，WallpaperPages 画）（iOS 外壳）。状态在外壳创建的控制器里（./ctx.js），这里只画页面。
   import { useSettings } from './ctx.js';
   import Sym from '../../ios27/Sym.svelte';
   import Toggle from '../../ios27/Toggle.svelte';
+  import WallpaperPages from './WallpaperPages.svelte';
+  import { bgStyle } from '../../../lib/settings/common.js';
+  import { wp } from '../../../lib/wallpaper.svelte.js';
   import { LANGS, lang, setLang, t, tc } from '../../../lib/i18n.js';
   import { TONES, VIBES, browserPerm, canPickPhoneTone, kindValue, nativeNotices, np, pickPhoneTone, pickTone, previewVibe, requestBrowserPerm, setKind, setNoticePref, testNotice, toneLabel } from '../../../lib/notices.svelte.js';
-  import { prefs, ui } from '../../../lib/state.svelte.js';
+  import { pluginOn, prefs, ui } from '../../../lib/state.svelte.js';
 
   let { pid } = $props();
   const S = useSettings();
   const { gen, nav, phone } = S;
+  // 外观页带不带壁纸那一截：单页模式没有主页、壁纸插件关着时不带（明暗小样卡也就不透壁纸）
+  const wpOn = $derived(!S.single && pluginOn('wallpapers'));
 </script>
 {#snippet chev()}<Sym name="chevron.right" weight={600} size={13} class="chev" />{/snippet}
 {#snippet check()}<Sym name="checkmark" weight={600} size={15} class="ck" />{/snippet}
@@ -39,7 +44,6 @@
       <span class="r-main"><span class="r-tx">{t('使用系统的文字选择')}</span><Toggle checked={prefs.sysSelect} onchange={gen.toggleSysSelect} label={t('使用系统的文字选择')} /></span>
     </div>
   </div>
-  {@render gfoot(t('长按文字时用手机系统自带的选择柄和菜单。用读屏（TalkBack）时会自动改用系统的。'))}
   <!-- 安卓：后台运行不受省电限制（任务通知栏靠它在后台活着；原单页设置「通用」里的那一行） -->
   {#if phone.hasBatteryApi}
     <div class="ig">
@@ -47,7 +51,6 @@
         <span class="r-main"><span class="r-tx">{t('后台运行')}</span>{#if !phone.batteryOk}<span class="r-d warn">{t('未开启')}</span>{/if}{@render statusTail(phone.batteryOk)}</span>
       </button>
     </div>
-    {@render gfoot(phone.batteryOk ? t('已不受省电限制：切到后台也能收到任务进度与完成通知') : t('系统省电策略可能在后台掐断连接，任务跑完会收不到通知'))}
   {/if}
 {/snippet}
 
@@ -58,7 +61,6 @@
       <span class="r-main"><span class="r-tx">{t('接收通知')}</span><Toggle checked={np.on} onchange={gen.toggleNotify} label={t('接收通知')} /></span>
     </div>
   </div>
-  {@render gfoot(t('每个会话单独一条通知，标题就是会话名。正看着的那个会话不会提醒。'))}
   {#if np.on}
     {@render ghead(t('提醒哪些事'))}
     <div class="ig">
@@ -77,7 +79,6 @@
         <span class="r-main"><span class="r-tx">{t('显示内容详情')}</span><Toggle checked={np.preview} onchange={() => setNoticePref('preview', !np.preview)} label={t('显示内容详情')} /></span>
       </div>
     </div>
-    {@render gfoot(np.preview ? t('横幅：App 开着、在看别的页面时从顶部滑下来。关掉内容详情后，通知只写「你有一条新消息」。') : t('通知只写「你有一条新消息」，不露出问题和回复的内容。'))}
     <div class="ig">
       <div class="r">
         <span class="r-main"><span class="r-tx">{t('声音')}</span><Toggle checked={np.sound} onchange={() => setNoticePref('sound', !np.sound)} label={t('声音')} /></span>
@@ -99,7 +100,6 @@
       {/if}
     </div>
     {#if nativeNotices()}
-      {@render gfoot(t('手机调成静音时不响也不振，振动模式只振不响，开着免打扰时都不提醒。'))}
       <div class="ig">
         <div class="r">
           <span class="r-main"><span class="r-tx">{t('后台保持接收')}</span><Toggle checked={np.keepAlive} onchange={() => setNoticePref('keepAlive', !np.keepAlive)} label={t('后台保持接收')} /></span>
@@ -115,14 +115,13 @@
           </button>
         {/if}
       </div>
-      {@render gfoot(np.keepAlive ? t('没有会话在跑时也常驻一条不响的通知，电脑上或定时任务发起的会话有动静也能马上告诉你；会多耗一点电。') : t('只在有会话在跑时跟踪；电脑上发起的会话，要等你打开过一次 App 才会被跟上。'))}
     {:else if browserPerm.v !== 'unsupported' && browserPerm.v !== 'granted'}
       <div class="ig">
         <button class="r" type="button" onclick={requestBrowserPerm} disabled={browserPerm.v === 'denied'}>
           <span class="r-main"><span class="r-tx">{t('允许浏览器通知')}</span><span class="r-d warn">{browserPerm.v === 'denied' ? t('已被拒绝') : t('未开启')}</span>{@render chev()}</span>
         </button>
       </div>
-      {@render gfoot(browserPerm.v === 'denied' ? t('浏览器拒绝了通知：在地址栏左边的网站设置里改回「允许」。') : t('标签页在后台时靠浏览器的系统通知提醒你。'))}
+      {#if browserPerm.v === 'denied'}{@render gfoot(t('浏览器拒绝了通知：在地址栏左边的网站设置里改回「允许」。'))}{/if}
     {/if}
     <div class="ig">
       <button class="r" type="button" onclick={testNotice}>
@@ -144,7 +143,6 @@
       </button>
     {/if}
   </div>
-  {@render gfoot(canPickPhoneTone() ? t('默认用手机自己的通知提示音，跟着手机的铃声模式和免打扰走。也可以从手机里已有的提示音里挑一个。') : t('电脑上网页放不了系统的提示音：页面在前台时用「清脆」代替，在后台时是系统通知自带的声音。'))}
   {@render ghead(t('内置提示音'))}
   <div class="ig">
     {#each TONES as x (x.id)}
@@ -153,7 +151,6 @@
       </button>
     {/each}
   </div>
-  {@render gfoot(t('点一下试听。'))}
 {/snippet}
 
 {#snippet pNotifyVibe()}
@@ -164,7 +161,6 @@
       </button>
     {/each}
   </div>
-  {@render gfoot(t('点一下试一下。'))}
 {/snippet}
 
 {#snippet pLanguage()}
@@ -182,7 +178,7 @@
     {#each ['light', 'dark'] as th (th)}
       {@const on = !prefs.followSys && ui.theme === th}
       <button class="tp" class:on type="button" role="radio" aria-checked={on} onclick={() => gen.pickTheme(th)}>
-        <span class="tp-art {th}" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="tp-art {th}" class:wpon={wpOn} style={wpOn ? bgStyle(wp[th], th) : ''} aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="tp-name">{th === 'light' ? t('明亮') : t('深色')}</span>
         <span class="tp-dot" aria-hidden="true"></span>
       </button>
@@ -198,6 +194,10 @@
       <span class="r-main"><span class="r-tx">{t('禁用系统转场动画')}</span><Toggle checked={prefs.noEnterAnim} onchange={gen.toggleNoAnim} label={t('禁用转场动画')} /></span>
     </div>
   </div>
+  {#if wpOn}
+    <h2 class="sec-h">{t('壁纸')}</h2>
+    <WallpaperPages pid="wallpaper" />
+  {/if}
 {/snippet}
 {#if pid === 'general'}{@render pGeneral()}
 {:else if pid === 'language'}{@render pLanguage()}
@@ -209,4 +209,11 @@
 
 <style>
   @import './kit.css';
+  /* 外观页里「壁纸」那一截的标题：比组标题高一级，和上面的主题、开关隔开 */
+  .sec-h { margin: 8px 0 12px; padding: 0 16px; font-size: 20px; line-height: 25px; font-weight: 700; letter-spacing: -.2px; color: var(--i-label); }
+  /* 小样卡透出壁纸时，示意的界面块改成半透明的面，像真界面压在壁纸上 */
+  .tp-art.wpon.light i { background: rgba(252, 251, 248, .82); box-shadow: none; }
+  .tp-art.wpon.light i:first-child { background: #1d1b18; }
+  .tp-art.wpon.dark i { background: rgba(31, 30, 27, .78); }
+  .tp-art.wpon.dark i:first-child { background: #f1ece2; }
 </style>

@@ -1,0 +1,58 @@
+/* 首启 / 连上 / 登录页的颜色与字体令牌：设置页「墨与象牙」（settings/ios/kit.css 的 --i-*）同值，唯一强调色是墨（亮＝墨、暗＝象牙）。
+   根节点挂 class="obk"，暗色再加 dark。只给这几屏用，改色时与 kit.css、ios27/ink.css 一起改。
+   中文字体：安卓国产 ROM 多半没有中文衬线，标题也用无衬线；等宽栈后面补中文无衬线，地址里夹中文时不掉成衬线。 */
+.obk {
+  --ob-bg: #f2f0eb; --ob-card: #fcfbf8;
+  --ob-tx: #1d1b18; --ob-tx2: rgba(29, 27, 24, .58); --ob-tx3: rgba(29, 27, 24, .38); --ob-tx4: rgba(29, 27, 24, .18);
+  --ob-hair: rgba(29, 27, 24, .1); --ob-sep: rgba(29, 27, 24, .075);
+  --ob-fill: rgba(29, 27, 24, .06); --ob-fill2: rgba(29, 27, 24, .1);
+  --ob-field: rgba(29, 27, 24, .055);
+  --ob-accent: #1d1b18; --ob-on-accent: #f6f3ec;
+  --ob-red: #c4473b;
+  --ob-av: linear-gradient(160deg, #e8e3d9, #d6cfc1); --ob-av-ink: #3a352d;
+  --ob-hl: var(--ob-card); --ob-hl-shadow: 0 0 0 .5px var(--ob-hair), 0 1px 3px rgba(0, 0, 0, .07);
+  --ob-e1: 0 0 0 .5px rgba(40, 32, 20, .07), 0 1px 2px rgba(40, 32, 20, .04);
+  --ob-e2: 0 0 0 .5px rgba(40, 32, 20, .08), 0 4px 12px rgba(40, 32, 20, .06), 0 18px 44px rgba(40, 32, 20, .1);
+  --ob-sans: var(--font-brand-sans), -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --ob-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Roboto Mono", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Noto Sans CJK SC", monospace;
+  color-scheme: light;
+  background: var(--ob-bg); color: var(--ob-tx);
+  font: 400 14px/1.5 var(--ob-sans);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+}
+.obk.dark {
+  --ob-bg: #100f0d; --ob-card: #1a1917;
+  --ob-tx: #f1ece2; --ob-tx2: rgba(241, 236, 226, .56); --ob-tx3: rgba(241, 236, 226, .34); --ob-tx4: rgba(241, 236, 226, .16);
+  --ob-hair: rgba(241, 236, 226, .1); --ob-sep: rgba(241, 236, 226, .07);
+  --ob-fill: rgba(241, 236, 226, .075); --ob-fill2: rgba(241, 236, 226, .13);
+  --ob-field: rgba(241, 236, 226, .07);
+  --ob-accent: #ebe5d8; --ob-on-accent: #151412;
+  --ob-red: #e2725f;
+  --ob-av: linear-gradient(160deg, #3a3631, #211f1b); --ob-av-ink: #efe9dd;
+  --ob-hl: rgba(241, 236, 226, .17); --ob-hl-shadow: none;
+  --ob-e1: 0 0 0 .5px rgba(241, 236, 226, .07);
+  --ob-e2: 0 0 0 .5px rgba(241, 236, 226, .09), 0 18px 48px rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
+.obk *, .obk *::before, .obk *::after { box-sizing: border-box; }
+.obk h1, .obk h2, .obk h3, .obk p { margin: 0; }
+.obk p { text-wrap: pretty; }
+.obk h2 { text-wrap: balance; }
+.obk button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+.obk input { font: inherit; color: inherit; }
+.obk :focus { outline: none; }
+.obk :focus-visible { outline: 2px solid var(--ob-tx); outline-offset: 2px; border-radius: 8px; }
+
+/* 输入框：聚焦时浅底换成卡面、描一圈墨；出错时描一圈红（错误文字锚在框下面，不另起提示条） */
+.obk .ob-fld { width: 100%; height: 50px; padding: 0 16px; border-radius: 14px; border: 0; background: var(--ob-field); font-size: 16px; color: var(--ob-tx);
+  box-shadow: inset 0 0 0 1px transparent; transition: box-shadow 140ms var(--ea-std, cubic-bezier(.2,0,0,1)), background-color 140ms var(--ea-std, cubic-bezier(.2,0,0,1)); }
+.obk .ob-fld::placeholder { color: var(--ob-tx3); }
+.obk .ob-fld:focus { box-shadow: inset 0 0 0 1.5px var(--ob-tx); background: var(--ob-card); }
+.obk .ob-fld:focus-visible { outline: none; }
+.obk .ob-fld.err { box-shadow: inset 0 0 0 1.5px var(--ob-red); }
+.obk .ob-fld.mono { font-family: var(--ob-mono); font-size: 15px; }
+
+/* 链接：下划线很淡，按下才加深 */
+.obk .ob-lnk { color: var(--ob-tx2); font-size: 13.5px; text-decoration: underline; text-decoration-color: var(--ob-tx4); text-underline-offset: 3px; white-space: nowrap; padding: 6px 2px; }
+.obk .ob-lnk:active { color: var(--ob-tx); text-decoration-color: var(--ob-tx3); }

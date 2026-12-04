@@ -4,7 +4,8 @@
 // 用法：<button use:liquidPress> 或 use:liquidPress={{ glow: false }}。光斑是一个 mix-blend 子元素：按钮自己要是隔离组
 //   （isolation: isolate，或本身带 backdrop-filter），Plus 才只加在按钮自己的玻璃上。
 // 液滴菜单从按钮长出来时要「渐隐 / 撞一下」：pressOf(node).extra 叠一段额外变换（MorphMenu 经 GlassButton 登记的 triggers 用）。
-import { Spring, register, wake, clamp } from './core.js';
+import { Spring, register, wake, clamp, triggers } from './core.js';
+import { warmAct } from './warm.js';
 
 const ctls = new WeakMap();
 export const pressOf = (node) => ctls.get(node);
@@ -77,8 +78,37 @@ export function liquidPress(node, opt = {}) {
   }
   node.addEventListener('pointerdown', down);
   const off = register(ctl);
+  // 排练（lib/liquid/warm.js 在空闲时挑一枚在屏上的按钮来做，圆钮、胶囊各一次——形状不同画法不同）：
+  // 按下进度给到 0.4%（放大万分之四、光斑千分之一），再叠 1% 的淡出、照菜单把邻钮融进去的方式缩万分之二，各停一两帧。
+  // 看不出来，但头一次按下、头一次被菜单淡掉 / 融掉才会用到的几条管线（缩放后带抗锯齿的合成、径向渐变 + Plus 混合、
+  // 带透明度的合成）就此编好。幅度是量出来的：放大到千分之一，胶囊上的字就会在亚像素上晃一下（录屏逐帧比对看得出）；
+  // 再小，光斑的透明度舍入成 0，渐变被当成纯色画，编不到那条管线。
+  function* rehearse() {
+    if (press || !ctl.isIdle() || ctl.extra || node.style.opacity) return false;
+    ctl.w = node.offsetWidth || 44; ctl.h = node.offsetHeight || 44;
+    ctl.sx = ctl.w / 2; ctl.sy = ctl.h / 2;
+    const tg = triggers.get(node);
+    try {
+      ctl.p.x = .004; ctl.render();
+      yield; yield;
+      node.style.opacity = '.99';
+      yield;
+      ctl.p.x = 0; ctl.render();
+      yield;
+      node.style.opacity = '';
+      if (tg?.fuse) { tg.fuse(.99, .99, 'scale(.9998)'); yield; yield; }
+      return true;
+    } finally {
+      node.style.opacity = '';
+      tg?.fuse?.(1, 1, '');
+      // 被真的按下打断时这里先于按钮自己的按下处理：归零后弹簧从 0 起，和没排练过一样
+      if (!press) { ctl.p.x = ctl.p.t; ctl.render(); }
+    }
+  }
+  // first：排在位移图预烘前面——不管点哪枚玻璃钮，头一个用到的就是按压这几条管线
+  const warm = warmAct(() => 'press|' + (node.offsetWidth > node.offsetHeight * 1.3 ? 'wide' : 'round'), node, rehearse, { first: true });
   return {
     update(n) { o = { glow: true, ...n }; if (o.glow) mkGlow(); else if (glow) { glow.remove(); glow = null; } },
-    destroy() { up(); off(); node.removeEventListener('pointerdown', down); glow?.remove(); ctls.delete(node); },
+    destroy() { warm.off(); up(); off(); node.removeEventListener('pointerdown', down); glow?.remove(); ctls.delete(node); },
   };
 }

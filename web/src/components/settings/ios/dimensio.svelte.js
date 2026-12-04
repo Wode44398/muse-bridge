@@ -13,7 +13,9 @@ import {
 // 新对话默认，Key 归模型中心，本机模型的启停与参数在 dimensio 自己的本机面板。
 // 进这一页才拉（会把没在跑的 harness 拉起来）；管理员视角下开关关着 / 跑不起来时不拉。
 export const DM_TITLE = { mode: () => t('默认运行档位'),
-  access: () => t('访问范围'), allow: () => t('总是允许'), ask: () => t('每次问我'), deny: () => t('从不允许'), diag: () => t('导出诊断包') };
+  access: () => t('访问范围'), allow: () => t('总是允许'), ask: () => t('每次问我'), deny: () => t('从不允许'), diag: () => t('导出诊断包'),
+  // 分页骨架「更多」里的几个子页（原来平铺在 dimensio 页上的几组）
+  rules: () => t('权限规则'), memory: () => t('记忆'), ext: () => t('连接器与技能'), adv: () => t('高级') };
 
 export function createDimensio(S) {
   const dimEnabled = $derived.by(() => { const a = agentById('dimensio'); return !a || (a.switch && a.runnable); });

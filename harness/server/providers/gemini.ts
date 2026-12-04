@@ -43,8 +43,10 @@ function thinkingConfig(model: string, level: string): Record<string, unknown> |
   }
   if (GEN3_PLUS.test(model)) {
     // thinkingLevel: MINIMAL | LOW | MEDIUM | HIGH. MINIMAL 只有 3.5 Flash 有（3.1 Pro 拒收），catalog 只给 3.5 Flash 这一档。
-    // xhigh / max 只可能来自没走 clamp 的旧值——落到 HIGH，Gemini 3 没有更高的档。
-    const lv = level === "max" || level === "xhigh" ? "HIGH" : level.toUpperCase();
+    // Gemini 4 Hydrogen / Neon 多一档 XHIGH（2026-12-02 Vertex 实测；Argon / Carbon 发 XHIGH 是 400）。别的型号上
+    // xhigh / max 只可能来自没走 clamp 的旧值——落到 HIGH。
+    const top = /gemini-4-(?:hydrogen|neon)/i.test(model) ? "XHIGH" : "HIGH";
+    const lv = level === "max" || level === "xhigh" ? top : level.toUpperCase();
     return { thinkingLevel: lv, includeThoughts: true };
   }
   // Gemini 2.5: budget in tokens. -1 = automatic. 2.5-pro can't be 0.

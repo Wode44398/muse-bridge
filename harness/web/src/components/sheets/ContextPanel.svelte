@@ -19,8 +19,7 @@
 
   const pane = usePane(); // 分屏：这一格的会话（没分屏 = app.chat）
 
-  // onlocal：「本机模型」那一行——面板收起、顶栏按钮接着打开本机控制面板（弹层里不叠弹层：点在里层会被外层当成点在外面）
-  let { anchor, onclose, onlocal }: { anchor: HTMLElement; onclose: () => void; onlocal: () => void } = $props();
+  let { anchor, onclose }: { anchor: HTMLElement; onclose: () => void } = $props();
 
   // 窄屏（375 的手机）上别宽过视口：弹层只会把左边钳进来，右边会被顶出去
   const maxW = Math.max(260, Math.min(380, window.innerWidth - 20));
@@ -79,7 +78,7 @@
 
 <Popover {anchor} {onclose} prefer="down" align="end" minWidth={minW} maxWidth={maxW} tall role="dialog" label={t("上下文与运行设置")}>
   <div class="cx">
-    <RunSettings {onclose} {onlocal} />
+    <RunSettings {onclose} />
 
     {#if pane.chat.id && pane.chat.shape === "project" && projectModeAvailable()}
       <ProjectOverview sid={pane.chat.id} {onclose} />

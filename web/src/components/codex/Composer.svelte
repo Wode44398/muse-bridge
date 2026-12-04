@@ -489,7 +489,7 @@
 
 <div class="comp-dock" bind:this={dock} style="--sp-snap:{EASE.snap}">
   <div class="comp-wrap" data-mode={wrapMode} bind:this={wrap}>
-    <Pet lift={aboveH} />
+    <Pet host={wrap} {input} lift={aboveH} mode={wrapMode} />
 
     <div class="above" bind:this={aboveEl}>
       {#if opLine}

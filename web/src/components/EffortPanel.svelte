@@ -17,6 +17,7 @@
   import { rememberCurrentPrefs } from '../lib/chat.svelte.js';
   import { pushBackLayer } from '../lib/nav.js';
   import { clampX } from '../lib/clampx.js';
+  import { menuNav } from '../lib/menuMotion.js';
   import { IS_CSNAP } from '../lib/csnap.js';
   import { t as tt } from '../lib/i18n.js';   // 本文件动画代码里 t 是插值进度变量，翻译函数取别名
   import { cs } from '../lib/claudeSettings.svelte.js';
@@ -154,7 +155,9 @@
   }
   // 键盘（隐藏 input）：即时落值（把手照常按过渡滑过去）
   function onInput() { const i = +inputEl.value; setDisp(i); commit(i); }
-  function onKeyEsc(e) { if (e.key === 'Escape') { e.preventDefault(); onClose?.(); } }
+  // Esc 关卡、关后焦点回输入框：卡片上的 use:menuNav（Esc 截在 window 捕获阶段——焦点多半还在输入框里，
+  // 输入栏又在卡开着时把 Esc 让了出来）。只借它这两样：方向键归拉条、打开时不动焦点，样子与进场不变（官方 click 即现）。
+  // 给了 anchor（设置页的浮层层）焦点由调用方还。
 
   // —— Ultracode 能量层 ——
   // 原版 WebGL 能量场（清单 modules.effortField：mountEffortField(canvas) → { pressStart(pos), pressEnd(pos), destroy }）
@@ -219,11 +222,10 @@
 </script>
 
 <!-- 给了 anchor（挪到 body 上的那种用法）：遮罩不进 Tab 顺序，键盘走位由调用方的浮层管；输入栏里不带这个属性，和原来一样 -->
-<button class="ef-backdrop" aria-label={tt('关闭')} tabindex={anchor ? -1 : undefined} onclick={() => onClose?.()}></button>
-<!-- svelte-ignore a11y_interactive_supports_focus -->
-<div class="ef" class:down={!place && dir === 'down'} class:fixed={!!place} class:fup={!!place && !place.down} role="dialog" aria-label="Effort" onkeydown={onKeyEsc}
+<button class="ef-backdrop" data-mm-bd aria-label={tt('关闭')} tabindex={anchor ? -1 : undefined} onclick={() => onClose?.()}></button>
+<div class="ef" class:down={!place && dir === 'down'} class:fixed={!!place} class:fup={!!place && !place.down} role="dialog" aria-label="Effort"
   style:--ef-x={place ? place.x + 'px' : null} style:--ef-y={place ? place.y + 'px' : null}
-  use:fit>
+  use:fit use:menuNav={{ onClose, keys: false, focus: false, restore: anchor ? null : 'composer' }}>
   <div class="ef-head">
     <div class="ef-head-l">
       <h2 class="ef-title">Effort</h2>

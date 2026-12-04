@@ -4,7 +4,7 @@
 // who：身份上下文（list / handler 收到的那个）；缺省按服务器主机算（主机的 Claude 配置目录）。
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
-import { resolveMemoryDir } from '../runtime/memory-graph.mjs';
+import { resolveMemoryDir, claudeConfigDir } from '../runtime/memory-graph.mjs';
 
 const COUNT_CAP = 2000;
 const HOST = Object.freeze({ kind: 'admin', configDir: null });
@@ -39,4 +39,29 @@ export async function claudeMemoryInfo(p, opts = {}) {
     if (files < COUNT_CAP) files++;
   }
   return { dir, exists: true, index, files };
+}
+
+// ctx.claude.instructionFiles(path, { who }?)：Claude Code 在这个工作目录会读的 CLAUDE.md（插件接口九期）。
+// 顺序同 CLI 拼进上下文的顺序：用户级（<配置目录>/CLAUDE.md）→ 从盘根往下到工作目录，每层的 CLAUDE.md、.claude/CLAUDE.md、CLAUDE.local.md。
+// 只列存在的文件（不读内容）：[{ path, scope: 'user' | 'project' | 'local', size }]。path 不是绝对路径 → null。
+export async function claudeInstructionFiles(p, { who } = {}) {
+  const ws = absOrNull(p);
+  if (!ws) return null;
+  const out = [];
+  // 用户级那份（~/.claude/CLAUDE.md）在工作目录位于用户目录之下时，也是祖先目录的 .claude/CLAUDE.md：只算一次
+  const seen = new Set();
+  const key = (f) => (process.platform === 'win32' ? path.resolve(f).toLowerCase() : path.resolve(f));
+  const add = async (file, scope) => {
+    if (seen.has(key(file))) return;
+    try { const st = await fsp.stat(file); if (st.isFile()) { seen.add(key(file)); out.push({ path: file, scope, size: st.size }); } } catch {}
+  };
+  await add(path.join(claudeConfigDir(idOf(who)), 'CLAUDE.md'), 'user');
+  const chain = [];
+  for (let d = ws; ; d = path.dirname(d)) { chain.unshift(d); if (path.dirname(d) === d) break; }
+  for (const d of chain) {
+    await add(path.join(d, 'CLAUDE.md'), 'project');
+    await add(path.join(d, '.claude', 'CLAUDE.md'), 'project');
+    await add(path.join(d, 'CLAUDE.local.md'), 'local');
+  }
+  return out;
 }

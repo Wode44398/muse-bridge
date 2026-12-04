@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import https from 'node:https';
 import { DATA_ROOT } from '@bridge/core/runtime/paths.mjs';
 import { overlayHook } from '@bridge/core/runtime/overlay-hooks.mjs';
+import { takeoverService } from '@bridge/core/runtime/model-services.mjs';
 
 export const LOCAL_IMAGE_MODEL = 'qwen-image-2.1-local';
 // 模型目录（约 33 GB 权重 + 独立 venv）：环境变量 BRIDGE_LOCAL_IMAGE_HOME > 私有 overlay 的 localImageHome 钩子
@@ -44,21 +46,49 @@ function atomicSettings(data) {
   writeFileSync(SETTINGS + '.tmp', JSON.stringify(data, null, 2) + '\n');
   renameSync(SETTINGS + '.tmp', SETTINGS);
 }
-function request(endpoint, body, timeout = 2500) {
+// 请求发到哪（每次调用现算）：有插件服务声明 takeover: { studio: 'local' } → 打它的 baseUrl（插件代理 /health、/generate，
+// 按需加载、排队、和文本模型换显卡都归插件），带它的 Key 与 x-bridge-agent: studio；没有 → 老路：本机 PORT 上自己起的 Python，Key 读 HOME/runtime.key。
+// 插件停用 / 卸载 = 服务撤掉，下一次调用自然退回老路，什么都不用迁。
+function target() {
+  const svc = takeoverService('studio', 'local');
+  if (svc) return { base: svc.baseUrl, key: svc.apiKey || '', authStyle: svc.authStyle, headers: svc.headers || [], managedBy: { pluginId: svc.plugin, pluginName: svc.pluginName } };
+  return { base: `http://127.0.0.1:${PORT}`, key: null, managedBy: null };
+}
+/** 被插件接管时 → { pluginId, pluginName }；没有 = null。 */
+export function localImageManagedBy() { return target().managedBy; }
+export const managedMessage = (who) => `由「${who.pluginName}」插件管理：到 设置 › 插件 › ${who.pluginName} 里改`;
+// 本机自带的那套文件齐不齐（venv + 校验过的权重）：被接管时 installed 恒真，这个仍看真实文件（插件迁移时据此决定登不登记）
+const localFilesReady = () => existsSync(PYTHON) && existsSync(path.join(HOME, 'model/.verified.json'));
+const errorText = (data, code) => (typeof data?.error === 'string' ? data.error : typeof data?.error?.message === 'string' ? data.error.message : '') || 'Local image service HTTP ' + code;
+function request(endpoint, body, timeout = 2500, to = target()) {
   return new Promise((resolve, reject) => {
-    if (!existsSync(KEY)) return reject(new Error('Local image service has not been started'));
+    const managed = !!to.managedBy;
+    if (!managed && !existsSync(KEY)) return reject(new Error('Local image service has not been started'));
     const payload = body == null ? null : Buffer.from(JSON.stringify(body));
-    const req = http.request({ host: '127.0.0.1', port: PORT, path: endpoint, method: payload ? 'POST' : 'GET',
-      headers: { Authorization: 'Bearer ' + readFileSync(KEY, 'utf8').trim(), ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}) } }, res => {
+    // 按 base 拼地址：http / https 都认，base 可以带路径前缀（插件的 /image/<模型 id>）
+    const url = new URL(to.base.replace(/\/+$/, '') + endpoint);
+    const auth = {};
+    if (!managed) auth.Authorization = 'Bearer ' + readFileSync(KEY, 'utf8').trim();
+    else {
+      for (const h of to.headers) auth[h.name] = h.value;
+      if (to.key && to.authStyle === 'x-api-key') auth['x-api-key'] = to.key;
+      else if (to.key && to.authStyle !== 'none') auth.Authorization = 'Bearer ' + to.key;
+      auth['x-bridge-agent'] = 'studio';
+    }
+    const req = (url.protocol === 'https:' ? https : http).request(url, { method: payload ? 'POST' : 'GET',
+      headers: { ...auth, ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}) } }, res => {
       const chunks = []; let size = 0;
       res.on('data', chunk => { size += chunk.length; if (size > 400_000_000) res.destroy(new Error('Image response too large')); else chunks.push(chunk); });
       res.on('error', reject);
       res.on('end', () => {
         try {
           const data = JSON.parse(Buffer.concat(chunks));
-          if (res.statusCode !== 200) reject(new Error(data.error || 'Local image service HTTP ' + res.statusCode));
+          if (res.statusCode !== 200) reject(new Error(managed ? errorText(data, res.statusCode) : data.error || 'Local image service HTTP ' + res.statusCode));
           else resolve(data);
-        } catch (error) { reject(error); }
+        } catch (error) {
+          // 插件那头回了不是 JSON 的错误页（网关 502 之类）：报状态码，别报 JSON 解析错
+          reject(managed && res.statusCode !== 200 ? new Error('Local image service HTTP ' + res.statusCode) : error);
+        }
       });
     });
     req.setTimeout(timeout, () => req.destroy(new Error('Local image service timed out')));
@@ -66,9 +96,24 @@ function request(endpoint, body, timeout = 2500) {
     req.end(payload);
   });
 }
+// 被接管时的状态：插件代理的 /health。state 多两种：'unloaded'（没加载，但随时可用——生成时插件按需加载）、
+// 'starting' + phase 'queued'（排队等显卡）| 'loading'（加载中），带 pct、note。插件没应答 = error。
+async function managedStatus(to) {
+  const base = { installed: true, localInstalled: localFilesReady(), settings: settings(), home: HOME, port: PORT, endpoint: to.base, state: 'off', error: '', managedBy: to.managedBy };
+  try {
+    const live = await request('/health', null, 2500, to);
+    if (live.service !== 'bridge-qwen-image') throw new Error('Unexpected local image service');
+    const { settings: running, managed: _m, ...rest } = live;
+    return { ...base, ...rest, settings: base.settings, ...(running ? { runningSettings: running } : {}), installed: true, managedBy: to.managedBy };
+  } catch (error) {
+    return { ...base, state: 'error', error: `「${to.managedBy.pluginName}」插件没有应答：${error.message}` };
+  }
+}
 export async function localImageStatus() {
-  const installed = existsSync(PYTHON) && existsSync(path.join(HOME, 'model/.verified.json'));
-  const base = { installed, settings: settings(), home: HOME, endpoint: `http://127.0.0.1:${PORT}`, state: 'off', error: spawnError };
+  const to = target();
+  if (to.managedBy) return managedStatus(to);
+  const installed = localFilesReady();
+  const base = { installed, settings: settings(), home: HOME, port: PORT, endpoint: `http://127.0.0.1:${PORT}`, state: 'off', error: spawnError };
   try {
     const live = await request('/health');
     if (live.service !== 'bridge-qwen-image') throw new Error('Unexpected local image service');
@@ -111,6 +156,9 @@ async function stop() {
   throw new Error('Local image service is still stopping');
 }
 export function controlLocalImage(action, value) {
+  // 被插件接管：启停与部署参数都归插件（它的「本机模型」面板），这里一律 409
+  const who = localImageManagedBy();
+  if (who) return Promise.reject(Object.assign(new Error(managedMessage(who)), { status: 409 }));
   const operation = control.then(async () => {
     if (action === 'start') return start();
     if (action === 'stop') return stop();
@@ -158,15 +206,21 @@ export async function generateLocalImage({ prompt, image, images, aspectRatio = 
   let timer;
   try {
     const opts = generationSettings(parameters);
-    const status = await localImageStatus();
-    if (status.state !== 'ready') throw new Error(status.error || '请在「本机部署」启动 Qwen Image 2.1，等待模型就绪');
+    // 被接管时不先查 ready：插件负责按需加载、排队、换模型，直接 POST /generate，错误照插件回的 { error } 抛
+    const to = target();
+    if (!to.managedBy) {
+      const status = await localImageStatus();
+      if (status.state !== 'ready') throw new Error(status.error || '本机图像模型没在运行。装上「本机模型」插件后会按需自动加载');
+    }
     const references = images ?? (image ? [image] : []);
     if (!Array.isArray(references) || references.length > 10 || references.some(v => !Buffer.isBuffer(v)) || references.reduce((n, v) => n + v.length, 0) > 100_000_000) throw new Error('Invalid reference images or internal reference size budget exceeded');
     const source = references.length ? await (await import('sharp')).default(references.at(-1)).metadata() : undefined;
     const dimensions = imageDimensions(aspectRatio, imageSize, source, { width, height });
-    timer = setInterval(() => { localImageStatus().then(s => onProgress?.({ step: s.step || 0, steps: s.steps || opts.steps, batchIndex: s.batchIndex || 1, count: opts.count, phase: s.phase })).catch(() => {}); }, 2000);
+    // 被接管时多两个阶段：queued（排队等显卡）、loading（加载模型，pct 0–100）；note 是插件给的一句说明
+    timer = setInterval(() => { localImageStatus().then(s => onProgress?.({ step: s.step || 0, steps: s.steps || opts.steps, batchIndex: s.batchIndex || 1, count: opts.count, phase: s.phase,
+      ...(Number.isFinite(s.pct) ? { pct: s.pct } : {}), ...(s.note ? { note: String(s.note) } : {}) })).catch(() => {}); }, 2000);
     const timeout = 60 * 60_000 * opts.count * Math.ceil(opts.steps / 40) * (opts.cfg > 1 ? 2 : 1);
-    const result = await request('/generate', { prompt, images: references.map(v => v.toString('base64')), ...dimensions, ...opts }, timeout);
+    const result = await request('/generate', { prompt, images: references.map(v => v.toString('base64')), ...dimensions, ...opts }, timeout, to);
     const outputs = result.images ?? (result.image ? [result] : []);
     if (outputs.length !== opts.count || outputs.some(v => typeof v.image !== 'string' || !v.image)) throw new Error('Local model returned incomplete images');
     return outputs.map(({ image: encoded, ...details }) => ({ bytes: Buffer.from(encoded, 'base64'), mime: 'image/png', ...details, ...opts, seed: details.seed, count: opts.count, referenceCount: references.length }));

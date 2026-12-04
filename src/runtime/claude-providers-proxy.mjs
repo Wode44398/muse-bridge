@@ -25,6 +25,7 @@ import { assertPublicUrl, publicDispatcher } from './public-net.mjs';
 import { applyModelMiddleware, hasModelMiddleware } from './model-services.mjs';
 import { KEEPALIVE, withWarm, fetchReconnect, textWithin } from './upstream-conn.mjs';
 import { emitBridgeEvent } from '../plugins/events.mjs';
+import { ensurePublicKnown } from './model-public-catalog.mjs';
 import { isAutoModel, resolveAuto, applyAutoTarget } from './model-ratings.mjs';
 import { applyParams, pickTarget, keepsBetas, isOfficial, toOpenAI, openAIReasoning, OpenAIStream, fromOpenAI, estimateTokens } from './claude-providers-transform.mjs';
 import { toGemini, fromGemini, GeminiStream, wantsSearch } from './claude-providers-gemini.mjs';
@@ -127,11 +128,13 @@ export function providerLog(pid, owner) { return logs.get((owner || HOST_OWNER) 
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function authHeaders(provider, key) {
+export function authHeaders(provider, key) {
   if (!key || provider.authStyle === 'none') return {};
   return provider.authStyle === 'bearer' ? { authorization: 'Bearer ' + key } : provider.authStyle === 'goog' ? { 'x-goog-api-key': key } : { 'x-api-key': key };
 }
-function customHeaders(provider) {
+// 发给插件提供的服务的请求带上「谁在调」（12-04，本机模型插件据此记请求来源）；别的服务不带
+const agentHeader = (provider) => (provider.plugin ? { 'x-bridge-agent': 'claude' } : {});
+export function customHeaders(provider) {
   const h = {};
   for (const x of provider.headers || []) h[x.name.toLowerCase()] = x.value;
   return h;
@@ -139,9 +142,10 @@ function customHeaders(provider) {
 
 /**
  * 发一次上游请求（带超时、可选直连、有限重试）。返回 fetch Response；失败抛带 status 的错。
+ * agy 的外接模型（modules/agy/server/byok/）也用它和上面两个取头的函数：同一套重试、超时与出站规则。
  * 超时只管到「响应头回来」：流式回答可以跑很久。
  */
-async function upstreamFetch(provider, url, init, signal) {
+export async function upstreamFetch(provider, url, init, signal) {
   const tries = 1 + (provider.retries ?? 2);
   // 成员的服务：地址得是公网；直连时用连接那一刻再查地址的 dispatcher，走出站代理时 DNS 在代理那边，只能靠这道先查
   const member = isMemberOwner(provider.owner);
@@ -345,7 +349,7 @@ async function handle(req, res) {
 
   try {
     if (provider.protocol === 'anthropic') {
-      const headers = { 'content-type': 'application/json', 'anthropic-version': req.headers['anthropic-version'] || '2023-06-01', ...customHeaders(provider), ...authHeaders(provider, apiKey) };
+      const headers = { 'content-type': 'application/json', 'anthropic-version': req.headers['anthropic-version'] || '2023-06-01', ...customHeaders(provider), ...authHeaders(provider, apiKey), ...agentHeader(provider) };
       if (keepsBetas(provider) && req.headers['anthropic-beta']) headers['anthropic-beta'] = req.headers['anthropic-beta'];
       const upUrl = anthropicUrl(provider.baseUrl, '/v1/messages');
       // speed 离了 beta 头也是 400
@@ -421,7 +425,7 @@ async function handle(req, res) {
       if (extraOai) Object.assign(upBody, extraOai);
       upUrl = openaiUrl(provider.baseUrl, '/chat/completions');
     }
-    const headers = { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, apiKey) };
+    const headers = { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, apiKey), ...agentHeader(provider) };
     const up = await upstreamFetch(provider, upUrl, { method: 'POST', headers, body: JSON.stringify(upBody) }, ac.signal);
     if (!up.ok) {
       const text = await up.text().catch(() => '');
@@ -442,16 +446,18 @@ async function handle(req, res) {
     const dec = new TextDecoder();
     let buf = '', firstMs = 0;
     const flush = (line) => {
+      // 上游的 SSE 注释行（本机模型插件加载 / 排队时每 5 秒一行）：给 CLI 补 message_start + 发 ping 保活（OpenAIStream.keepalive）
+      if (line.startsWith(':')) { const k = tr.keepalive(); if (k) res.write(k); return; }
       if (!line.startsWith('data:')) return;
       const d = line.slice(5).trim();
       if (!d || d === '[DONE]') return;
       let j; try { j = JSON.parse(d); } catch { return; }
+      if (!firstMs) firstMs = Date.now() - t0;   // 首字按第一块真数据算，不算保活注释
       if (j.error) { res.write(tr.error(j.error.message || JSON.stringify(j.error))); return; }
       const s = tr.push(j);
       if (s) res.write(s);
     };
     for await (const c of up.body) {
-      if (!firstMs) firstMs = Date.now() - t0;
       buf += dec.decode(c, { stream: true });
       let i;
       while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1); flush(line); }
@@ -521,6 +527,10 @@ export async function providerEngineEnv(base, { provider, model, effort, fast = 
   // 以前两边叠加（CLI 默认 10 次 × 代理 3 次），上游持续 503 时要干等好几分钟才报错。
   env.CLAUDE_CODE_MAX_RETRIES = '1';
   env.API_TIMEOUT_MS = String(((provider.timeoutSec || 600) + 30) * 1000);
+  // 本机模型（插件标了 local）：加载 / 排队期间上游只发保活注释，CLI 的流空闲看门狗只靠合成心跳撑约 300 秒 + 空闲上限，
+  // 默认 300 秒的空闲上限不够等大模型加载，按服务的超时放宽（CLI 字节层看门狗也跟它走、自己夹到 ≤1800 秒）
+  // 别的模型不动它（部署方自己在环境里设的照旧生效）
+  if (model.local === true) env.CLAUDE_STREAM_IDLE_TIMEOUT_MS = String(Math.min(1800, Math.max(300, provider.timeoutSec || 600)) * 1000);
   env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
   if (!provider.compat?.promptCaching) env.DISABLE_PROMPT_CACHING = '1'; else delete env.DISABLE_PROMPT_CACHING;
   // 提示缓存 TTL：CLI 没设时「订阅号 1 小时、API Key 5 分钟」——主对话每轮带 ~10 万 token 的系统提示+工具定义，
@@ -566,6 +576,7 @@ export async function fetchRemoteModels(draft) {
       try { const a = await getModelsAt(p, u, { ...customHeaders(p), ...both }); if (a.ok) { r = a; break; } } catch {}
     }
   }
+  if (r.ok) await ensurePublicKnown(r.list.map(modelIdOf).filter(Boolean));   // 型号表不认识的新模型：先去公开目录拉一次
   if (!r.ok) throw Object.assign(new Error(`拉取模型列表失败（${r.status || '网络错误'}）：${vendorText(r.text).msg}`), { status: 502 });
   return r.list.map((x) => {
     const id = modelIdOf(x);

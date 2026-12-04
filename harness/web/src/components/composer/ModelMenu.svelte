@@ -26,6 +26,7 @@
     vendorInfo,
     vendorSwitchNote,
   } from "../../lib/state.svelte.ts";
+  import * as api from "../../lib/api.ts";
   import { haptic } from "../../lib/touch.ts";
   import { usePane } from "../../lib/pane.ts";
   import { reducedMotion } from "../../lib/motion.ts";
@@ -89,12 +90,20 @@
     return m.group && label.startsWith(m.group + "/") ? label.slice(m.group.length + 1) : label;
   };
   // 没有说明文字的型号（自定义服务的）：能力摘要
+  // 本机模型（插件标了 local）：此刻的状态——已在显卡上写「已加载」，没加载写「用时加载」（选了以后第一条消息要等它加载）；不知道就不写
+  function localState(m: any): string {
+    if (!m.local || typeof m.loaded !== "boolean") return "";
+    return m.loaded ? t("已加载") : t("用时加载");
+  }
   function capsLine(m: any): string | undefined {
-    if (m.note) return tr(m.note);
+    const st = localState(m);
+    // 有说明文字的照旧用说明，本机型号把状态接在后面（别被说明挡掉）
+    if (m.note) return st ? `${tr(m.note)} · ${st}` : tr(m.note);
     const parts: string[] = [];
     if (m.ctx) parts.push(fmtTokens(m.ctx));
     if (m.image) parts.push(t("视觉"));
     if (m.alwaysThinks || (Array.isArray(m.efforts) && m.efforts.some((e: string) => e !== "off"))) parts.push(t("会思考"));
+    if (st) parts.push(st);
     return parts.length ? parts.join(" · ") : undefined;
   }
 
@@ -125,6 +134,22 @@
     void fastOk;
     if (!open) return;
     void tick().then(() => panel?.refit());
+  });
+
+  // 打开菜单时重拉一次 /api/info，只换掉里面的型号目录：本机模型加载 / 卸载只改目录里的 loaded，
+  // 而 app.info 平时只在启动、保存配置时才拉。只动 catalog，别的状态（能力位、兼容提示）不碰；拉失败就照旧用手上那份
+  $effect(() => {
+    if (!open) return;
+    let alive = true;
+    void api
+      .getInfo()
+      .then((info: any) => {
+        if (alive && info && Array.isArray(info.catalog) && app.info) app.info = { ...app.info, catalog: info.catalog };
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   });
 
   const choices = $derived(app.info ? vendorChoices() : []);

@@ -84,10 +84,7 @@
   <div class="ig">
     <div class="r">
       <span class="r-main">
-        <span class="r-tx">
-          <span>{t('允许 Antigravity 使用 Bridge 工具')}</span>
-          <span class="r-sub">{t('仅向 Bridge 发起的会话按需挂载，不改动本机全局 MCP 配置')}</span>
-        </span>
+        <span class="r-tx">{t('允许 Antigravity 使用 Bridge 工具')}</span>
         <Toggle
           checked={bt.enabled !== false}
           disabled={agyPrefs.busy === 'bridgeTools'}
@@ -103,10 +100,7 @@
     <div class="ig">
       <div class="r">
         <span class="r-main">
-          <span class="r-tx">
-            <span>{t('媒体生成')}</span>
-            <span class="r-sub">{t('图片、视频、配音与音乐（Media Studio）')}</span>
-          </span>
+          <span class="r-tx">{t('媒体生成')}</span>
           <Toggle
             checked={bt.media !== false}
             disabled={agyPrefs.busy === 'bridgeTools'}
@@ -117,10 +111,7 @@
       </div>
       <div class="r">
         <span class="r-main">
-          <span class="r-tx">
-            <span>{t('界面协同')}</span>
-            <span class="r-sub">{t('查看当前页面、按要求跳转预览与轻量提示')}</span>
-          </span>
+          <span class="r-tx">{t('界面协同')}</span>
           <Toggle
             checked={bt.ui !== false}
             disabled={agyPrefs.busy === 'bridgeTools'}
@@ -133,11 +124,7 @@
         <span class="r-main">
           <span class="r-tx">
             <span>{t('手机文件收发')}</span>
-            <span class="r-sub">
-              {phonePluginEnabled
-                ? t('访问发起对话的手机上已授权的文件夹')
-                : t('需先在「扩展 › 功能扩展」中开启「手机文件」插件')}
-            </span>
+            {#if !phonePluginEnabled}<span class="r-sub">{t('需先在「扩展 › 功能扩展」中开启「手机文件」插件')}</span>{/if}
           </span>
           <Toggle
             checked={phonePluginEnabled && bt.phoneFiles !== false}
@@ -153,7 +140,7 @@
           <span class="r-main">
             <span class="r-tx">
               <span>{row.title}</span>
-              <span class="r-sub">{avail ? row.desc : t('需先在「扩展 › 功能扩展」中开启对应插件')}</span>
+              {#if !avail}<span class="r-sub">{t('需先在「扩展 › 功能扩展」中开启对应插件')}</span>{/if}
             </span>
             <Toggle
               checked={avail && bt[row.key] !== false}
@@ -167,7 +154,6 @@
     </div>
   {/if}
   {#if agyPrefs.errors.bridgeTools}<p class="gfoot err">{agyPrefs.errors.bridgeTools}</p>{/if}
-  <p class="gfoot">{t('媒体生成同时受管理员在「设置 › Media Studio › 允许的 agent」中的开关控制。')}</p>
 
 {:else if pid === 'agy:mcp'}
   <div class="ghead-row">
@@ -237,7 +223,6 @@
       <span class="r-main center"><span class="r-tx accent">{t('添加 MCP 服务器')}</span></span>
     </button>
   </div>
-  <p class="gfoot">{t('包装 agy mcp 命令读写本机配置，修改对后续新建或重挂载的会话生效。')}</p>
 
 {:else if pid === 'agy:mcp-add'}
   <form onsubmit={submitAddMcp}>
@@ -397,7 +382,6 @@
     </div>
   </form>
   {#if agyPrefs.errors.plugins}<p class="gfoot err">{agyPrefs.errors.plugins}</p>{/if}
-  <p class="gfoot">{t('包装 agy plugin 命令管理已安装的本地或市场插件。')}</p>
 {/if}
 
 <style>

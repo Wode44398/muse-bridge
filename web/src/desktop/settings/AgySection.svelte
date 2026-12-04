@@ -16,7 +16,6 @@
   import { SI } from '../../lib/settingsIcons.js';
   import { t } from '../../lib/i18n.js';
   import { refreshAgySessions } from '../../lib/agy/store.svelte.js';
-  import { modelDisplayName, modelSeriesOf } from '../../lib/agy/catalog.js';
   import {
     agyPrefs,
     loadAgySettingsAll,
@@ -27,15 +26,12 @@
     restartAgyDaemon,
     checkAgyUpdate,
     restoreAllHiddenFromSettings,
-    settingsModelCatalog,
-    settingsThoughtCatalog,
     settingsModeCatalog,
     agyThemeOptions,
     agyFontSizeOptions,
     daemonStateText,
     agyDebugVisible,
     agyHostAdmin,
-    agyDebugDesc,
   } from '../../lib/agy/settings.svelte.js';
   import AgyExtSection from './AgyExtSection.svelte';
   import AgyPoolSection from './AgyPoolSection.svelte';
@@ -54,34 +50,10 @@
   const cfg = $derived(agyPrefs.settings);
   const st = $derived(agyPrefs.status);
 
-  const modelCat = $derived(settingsModelCatalog());
-  const thoughtCat = $derived(settingsThoughtCatalog(cfg.defaultModel));
   const modeCat = $derived(settingsModeCatalog());
-
-  const modelOptions = $derived.by(() => {
-    const base = modelCat.flat.map((m) => ({ value: m.id, label: modelDisplayName(m.id, modelCat.flat), group: m.series }));
-    if (cfg.defaultModel && !base.some((o) => o.value === cfg.defaultModel)) {
-      base.unshift({
-        value: cfg.defaultModel,
-        label: modelDisplayName(cfg.defaultModel, modelCat.flat),
-        group: modelSeriesOf(cfg.defaultModel),
-      });
-    }
-    return base;
-  });
-  const selectedModelDesc = $derived(
-    modelCat.flat.find((m) => m.id === cfg.defaultModel)?.description || ''
-  );
-
-  const thoughtOptions = $derived(
-    thoughtCat.options.map((o) => ({ value: o.id, label: o.name }))
-  );
 
   const modeOptions = $derived(
     modeCat.options.map((o) => ({ value: o.id, label: o.name }))
-  );
-  const selectedModeDesc = $derived(
-    modeCat.options.find((o) => o.id === cfg.defaultMode)?.description || ''
   );
 
   const projectOptions = $derived([
@@ -92,15 +64,6 @@
   const promptChanged = $derived(
     String(cfg.systemPromptAppend ?? '') !== String(agyPrefs.defaults.systemPromptAppend ?? '')
   );
-
-  async function onPickDefaultModel(nextModel) {
-    const nextThoughts = settingsThoughtCatalog(nextModel);
-    const patch = { defaultModel: nextModel };
-    if (nextThoughts.options.length > 0 && !nextThoughts.options.some((o) => o.id === cfg.defaultThoughtLevel)) {
-      patch.defaultThoughtLevel = nextThoughts.options.find((o) => o.id === 'medium')?.id || nextThoughts.options[0].id;
-    }
-    await patchAgySettings(patch, 'defaults');
-  }
 
   async function onSavePromptText(nextText) {
     const val = String(nextText ?? '');
@@ -165,41 +128,10 @@
   {/if}
 
   <!-- 2. 新对话默认值 -->
-  <DGroup label={t('新对话默认')} foot={t('仅对新建对话生效；单个会话内随时可在输入框底部胶囊切换模型、思考档位与运行模式。')}>
-    <div class="drow cr" class:hl={fl('ag-def-model')}>
-      <span class="cr-tx">
-        <span class="cr-t">{t('默认模型')}</span>
-        {#if selectedModelDesc}<span class="cr-s">{selectedModelDesc}</span>{/if}
-      </span>
-      <span class="cr-tr">
-        <DSelect options={modelOptions} value={cfg.defaultModel} onchange={onPickDefaultModel} width="240px" />
-      </span>
-    </div>
-
-    <div class="drow cr" class:hl={fl('ag-def-effort')}>
-      <span class="cr-tx">
-        <span class="cr-t">{t('默认思考档位')}</span>
-        <span class="cr-s">
-          {thoughtOptions.length > 0 ? t('随所选模型动态调整可用思考深度') : t('当前所选模型使用固定思考策略')}
-        </span>
-      </span>
-      <span class="cr-tr">
-        {#if thoughtOptions.length > 0}
-          <DSegmented
-            options={thoughtOptions}
-            value={cfg.defaultThoughtLevel}
-            onchange={(v) => patchAgySettings({ defaultThoughtLevel: v }, 'defaults')}
-          />
-        {:else}
-          <span class="num">—</span>
-        {/if}
-      </span>
-    </div>
-
+  <DGroup label={t('新对话默认')}>
     <div class="drow cr" class:hl={fl('ag-def-mode')}>
       <span class="cr-tx">
         <span class="cr-t">{t('默认运行模式')}</span>
-        {#if selectedModeDesc}<span class="cr-s">{selectedModeDesc}</span>{/if}
       </span>
       <span class="cr-tr">
         <DSegmented
@@ -227,10 +159,7 @@
   </DGroup>
 
   <!-- 3. 权限与附加工作目录 -->
-  <DGroup
-    label={t('权限与附加工作目录')}
-    foot={t('Antigravity 单次权限审批仅提供「允许 / 拒绝」两项；需要自动放行文件编辑或常规工具时，可将上方运行模式设为「接受编辑」或「自动」。附加目录经服务端路径校验后随新会话一并挂载。')}
-  >
+  <DGroup label={t('权限与附加工作目录')}>
     {#each (cfg.additionalDirectories || []) as dir (dir)}
       <div class="drow cr" class:hl={fl('ag-dirs')}>
         <span class="cr-tx"><span class="cr-t mono">{dir}</span></span>
@@ -252,8 +181,6 @@
         <span class="cr-t">{t('附加工作目录')}</span>
         {#if agyPrefs.errors.dirs}
           <span class="cr-s bad">{agyPrefs.errors.dirs}</span>
-        {:else}
-          <span class="cr-s">{t('允许模型在主项目之外额外读取与交付文件的受控文件夹')}</span>
         {/if}
       </span>
       <span class="cr-tr">
@@ -263,7 +190,7 @@
   </DGroup>
 
   <!-- 4. 系统提示追加 -->
-  <DGroup label={t('系统提示追加')} foot={t('通过 _meta.antigravity.systemPrompt.append 注入，对新发起的对话生效。')}>
+  <DGroup label={t('系统提示追加')}>
     <div class="drow cr dsp" class:hl={fl('ag-prompt')}>
       <span class="cr-tx">
         <span class="cr-t">
@@ -302,7 +229,7 @@
   <AgyExtSection {fl} admin={agyHostAdmin()} />
 
   <!-- 7. 外观 -->
-  <DGroup label={t('分页外观')} foot={t('修改后在 Antigravity 分页即时生效。')}>
+  <DGroup label={t('分页外观')}>
     <div class="drow cr" class:hl={fl('ag-theme')}>
       <span class="cr-tx"><span class="cr-t">{t('分页主题')}</span></span>
       <span class="cr-tr">
@@ -336,7 +263,7 @@
           {#if st?.pid}<span class="pill">PID {st.pid}</span>{/if}
           {#if st?.cliVersion}<span class="pill">v{String(st.cliVersion).replace(/^v/i, '')}</span>{/if}
         </span>
-        <span class="cr-s">
+        {#if (st?.running && st?.startedAt) || st?.lastExitReason}<span class="cr-s">
           {#if st?.running && st?.startedAt}
             {t('启动于 {at} · 已运行 {up} · 活跃轮次 {live} / 挂载会话 {mounted}', {
               at: fmtStartedTime(st.startedAt),
@@ -346,10 +273,8 @@
             })}
           {:else if st?.lastExitReason}
             {st.lastExitReason}
-          {:else}
-            {t('首次进入对话或点击重启时自动拉起常驻进程')}
           {/if}
-        </span>
+        </span>{/if}
         {#if agyPrefs.errors.runtime}<span class="cr-s bad">{agyPrefs.errors.runtime}</span>{/if}
       </span>
       <span class="cr-tr">
@@ -398,10 +323,7 @@
   {/if}
 
   <!-- 9. 会话 -->
-  <DGroup
-    label={t('会话管理')}
-    foot={t('Antigravity ACP 协议不提供物理删除会话接口，侧栏删除操作仅在 Bridge 本地隐藏列表记录。')}
-  >
+  <DGroup label={t('会话管理')}>
     <div class="drow cr" class:hl={fl('ag-hidden')}>
       <span class="cr-tx">
         <span class="cr-t">{t('已隐藏的会话')}</span>
@@ -418,9 +340,9 @@
     </div>
   </DGroup>
 
-  <!-- 10. 调试（改进 harness 用）：只给主机管理员，说明放组脚（与 Claude 分区同款） -->
+  <!-- 10. 调试（改进 harness 用）：只给主机管理员（与 Claude 分区同款） -->
   {#if agyDebugVisible()}
-    <DGroup label={t('调试')} foot={agyDebugDesc()}>
+    <DGroup label={t('调试')}>
       <div class="drow cr" class:hl={fl('ag-debug')}>
         <span class="cr-tx">
           <span class="cr-t">{t('调试模式')}</span>

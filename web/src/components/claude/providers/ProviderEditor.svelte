@@ -94,7 +94,7 @@
   // 档位的写法按协议不同（小米：Anthropic 端点 thinking.type disabled / enabled，OpenAI 端点 reasoning_effort none / high）：
   // 换协议后，档位是自动识别出来的（型号表 / 按名字猜）就按新协议重算；手动设的、探测或端点元数据给的没法凭名字重算，
   // 列出来提示去「探测能力」或「一键填入」。
-  const AUTO_THINK = ['table', 'guess', 'default'];
+  const AUTO_THINK = ['table', 'public', 'guess', 'inherit', 'default'];
   let retierNote = $state('');
   async function retier(protocol) {
     const auto = draft.models.filter((m) => AUTO_THINK.includes(m.source?.thinking));
@@ -159,7 +159,7 @@
   const kfmt = (n) => (!n ? '—' : n >= 1_000_000 ? (n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n));
   // 值的来源：api / probe / user 是实打实的；table（内置型号表）/ guess（按名字猜）/ default（兜底）前面加「≈」
   const SRC_TEXT = { api: () => t('端点返回的'), probe: () => t('探测出来的'), user: () => t('手动填的'), table: () => t('内置型号表里的（未经这个端点证实）'), guess: () => t('按型号名猜的'), default: () => t('不知道，用的默认值') };
-  const approx = (m, k) => ['table', 'guess', 'default'].includes(m.source?.[k]);
+  const approx = (m, k) => ['table', 'public', 'guess', 'inherit', 'default'].includes(m.source?.[k]);
   const srcTitle = (m, k) => (m.source?.[k] ? SRC_TEXT[m.source[k]]?.() || '' : '');
   const markUser = (m, k) => { m.source = { ...(m.source || {}), [k]: 'user' }; };
   // 服务端的猜测 → 草稿里的模型（非对话模型默认不启用）

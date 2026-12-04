@@ -546,7 +546,7 @@
 <!-- 点空白聚焦只是指针便利，键盘本就能 Tab 进输入框 -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="composer" class:drag-over={dragOver} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} onclick={onCardClick} role="group">
+<div class="composer" data-pet-ground="desk" data-pet-pref="3" data-pet-inset="14" class:drag-over={dragOver} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} onclick={onCardClick} role="group">
   {#if dragOver}
     <div class="drop-veil">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
@@ -652,8 +652,8 @@
   </div>
 
   <input type="file" multiple hidden bind:this={fileInput} onchange={onFiles} />
-  <!-- 只收图片：安卓壳据此改开系统照片选择器（MainActivity.onShowFileChooser） -->
-  <input type="file" multiple hidden accept="image/*" bind:this={photoInput} onchange={onFiles} />
+  <!-- 只收图片和视频：安卓壳据此改开系统照片选择器（MainActivity.onShowFileChooser，两样都列） -->
+  <input type="file" multiple hidden accept="image/*,video/*" bind:this={photoInput} onchange={onFiles} />
   <!-- webkitdirectory：选文件夹（触屏没有文件夹拖拽，这是手机端唯一入口） -->
   <input type="file" hidden bind:this={dirInput} onchange={onDirInput} webkitdirectory="" directory="" />
 </div>
@@ -702,7 +702,10 @@
   .att-view { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; }
   .att-name { padding: 0 12px; font-size: 13px; color: var(--text); max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .att-open { align-self: stretch; border: 0; background: none; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-  .att-x { position: absolute; top: 0; right: 0; width: 17px; height: 17px; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center; }
+  .att-x { position: absolute; top: 0; right: 0; width: 17px; height: 17px; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center;
+    transition: background-color .12s ease; }
+  /* 叠在缩略图上的深色小圆点：--hover 那档浅色叠上去看不出，悬停改为加深 */
+  @media (hover: hover) { .att-x:hover { background: rgba(0,0,0,.82); } }
   /* 扩大触控命中区到 ~32px（视觉不变）——17px 的删除点手机上极难点中 */
   .att-x::before { content: ''; position: absolute; inset: -8px; }
   .att.pending { opacity: .55; }
@@ -713,9 +716,10 @@
   .att-ic svg { width: 100%; height: 100%; display: block; }
   .att-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .att.dir .att-name { padding: 0; }
-  .att-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 上传百分比逐帧在变：等宽数字免得副行左右抖 */
+  .att-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .att-link { font: inherit; color: var(--text); padding: 0; background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
-  .att-link:hover { text-decoration-color: currentColor; }
+  @media (hover: hover) { .att-link:hover { text-decoration-color: currentColor; } }
   .att-spin { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: attspin .8s linear infinite; }
   @keyframes attspin { to { transform: rotate(360deg); } }
   .field { min-height: 30px; max-height: 40vh; overflow-y: auto; font-size: 16px; line-height: 1.4; color: var(--text); outline: none; padding: 2px 6px 12px; }
@@ -738,13 +742,17 @@
   .right { flex: 1 1 auto; justify-content: flex-end; }
   .left :global(.qr-wrap) { flex: none; }
   .plus-wrap { position: relative; display: flex; flex: none; }
-  .tbtn { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--serif); }
+  .tbtn { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--serif);
+    transition: background-color .12s ease, color .12s ease; }
   .tbtn:active { background: var(--hover); }
+  @media (hover: hover) { .tbtn:not(:disabled):hover { background: var(--hover); color: var(--text); } }
   .tbtn.plus svg { width: 21px; height: 21px; }
   /* 激活态功能 chip 走黑白灰（claude 页配色铁律：彩色只留星芒）——深灰底 + 正文色图标 */
   .chip { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--text); background: var(--hover-strong, var(--hover)); }
   .chip svg { width: 20px; height: 20px; }
   .chip:active { filter: brightness(1.08); }
+  /* 芯片本就垫着 --hover-strong，再叠 --hover 看不出差别：悬停沿用按下的提亮 */
+  @media (hover: hover) { .chip:hover { filter: brightness(1.08); } }
   .model-wrap { position: relative; min-width: 0; }
   /* 挤不下时先牺牲 Effort（次要信息），模型名尽量保住 */
   .model-wrap.eff { flex-shrink: 3; }

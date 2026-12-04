@@ -43,7 +43,7 @@ import { lineageFor } from './desktop-lineage.mjs';
 import { gitInvocation } from './member-boundary.mjs';
 import { getModule } from '../modules/registry.mjs';
 import { INTERNAL_IDENTITY, replayHeadersOf } from './identity.mjs';
-import { isProjectSession, projectSettings, threadPrefs, dailyThreadsLeft, noteThreadStarted, isPaused, PROJECT_MAX_THREADS, PROJECT_MAX_STREAK } from './project-mode.mjs';
+import { isProjectSession, projectSettings, dailyThreadsLeft, noteThreadStarted, isPaused, PROJECT_MAX_THREADS, PROJECT_MAX_STREAK } from './project-mode.mjs';
 
 // 按会话查项目表一律用身份 ctx（claude-projects.mjs identityCtx）：这里拿到的常是「一轮的 ctx」（cwd = worktree 目录），
 // 直接拿去查会让项目表把 worktree 目录建成一个幽灵「工作空间」项目。
@@ -531,15 +531,14 @@ async function wake(ctx, sid, { force = false } = {}) {
   } finally { waking.delete(k); }
 }
 
-// 请求体：用目标会话自己记住的模型 / effort / fast（别把发消息那方的选择带过去）
-// thread = 这是给项目对话开讨论串：模型和推理强度按 threadPrefs（项目概览里另选的 → 设置 › 项目对话；模型没选就跟项目对话，
-// 档位默认 high——协调者自己常用低档，方案 D5）。fast / Ultracode 照旧跟项目对话，模型不支持 fast 的由 claude.mjs 不点亮
-function bodyFor(ctx, sid, base, { thread = false } = {}) {
+// 请求体：用目标会话自己记住的模型 / effort / fast（别把发消息那方的选择带过去）。
+// 开子会话（含项目讨论串）时这是底子：开的那一刻单独定的模型 / 档位再压上去（spawnChildNow）。讨论串的模型、档位 12-04 起
+// 不再有定死的设置——协调者按活的难易逐条给（调用策略开着写 auto:<档>，见 session-tools.spawnInner），不给就跟项目对话
+function bodyFor(ctx, sid, base) {
   const p = chatPrefsFor(ctx, sid) || {};
   const b = (base && base.body) || {};
-  const tp = thread ? threadPrefs(ctx, sid) : null;
-  const model = (tp && tp.model) || p.model;
-  const effort = tp ? tp.effort : p.effort;
+  const model = p.model;
+  const effort = p.effort;
   return {
     agent: 'claude',
     client: b.client === 'apk' ? 'apk' : 'web',
@@ -556,24 +555,24 @@ function bodyFor(ctx, sid, base, { thread = false } = {}) {
 export const _bodyFor = bodyFor;   // 测试用
 
 // 开子会话时单独定的推理强度落进请求体：有值就用；null = 明确清档（auto:<档> 落到的模型没定档位 → 按那个模型自己的默认，
-// 不沿用从父会话抄来的）；项目讨论串的档位归 threadPrefs 管（方案 D5），清档不动它
-function applySpawnEffort(body, effort, thread) {
+// 不沿用从父会话抄来的）。项目讨论串同样处理（12-04 起没有定死的讨论串档位了）
+function applySpawnEffort(body, effort) {
   if (!body) return;
   if (effort) body.effort = effort;
-  else if (effort === null && !thread) delete body.effort;
+  else if (effort === null) delete body.effort;
 }
 
 // 在服务端发起一轮（重放 /api/chat），等它真的开跑。返回 { ok, reason }。
-async function startTurn(ctx, sid, { message, body, family, isNew = false }) {
+async function startTurn(ctx, sid, { message, body, family, isNew = false, maxLen = MAX_MSG }) {
   const rp = replayByKey.get(ctx.key);
   if (!rp) return { ok: false, code: 'identity', reason: '找不到可用的登录身份（服务刚重启、还没有人发过消息）' };
   if (liveFamilyTurns(ctx.key) >= MAX_LIVE) return { ok: false, code: 'live', reason: `同时在跑的会话间任务已到上限（${MAX_LIVE} 个），等其中一个停下再试` };
   bump(launching, ctx.key, 1);   // 占位：检查与真正开跑之间隔着几个 await
-  try { return await launchTurn(ctx, sid, rp, { message, body, family, isNew }); }
+  try { return await launchTurn(ctx, sid, rp, { message, body, family, isNew, maxLen }); }
   finally { bump(launching, ctx.key, -1); }
 }
-async function launchTurn(ctx, sid, rp, { message, body, family, isNew }) {
-  const b = { ...(body || bodyFor(ctx, sid, rp)), message: String(message).slice(0, MAX_MSG), attachments: [] };
+async function launchTurn(ctx, sid, rp, { message, body, family, isNew, maxLen = MAX_MSG }) {
+  const b = { ...(body || bodyFor(ctx, sid, rp)), message: String(message).slice(0, maxLen), attachments: [] };
   if (!isNew) b.sessionId = sid;
   let r;
   try { r = await replayChat({ headers: rp.headers, url: rp.url, body: b, family }); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
@@ -712,7 +711,16 @@ export function parentCtxFor(ctx, parentSid) {
 // reason 是写给模型的，userReason（有的话）是卡片上给用户看的——卡片一律取 userReason || reason。
 // effort：开的这一轮单独定的推理强度（项目对话的协调者按活的难易给，session-tools start_session）；不给 = 按 bodyFor；
 // null = 清档（auto:<档> 没定档位，按落到的模型默认，见 applySpawnEffort）
-export async function spawnChild(ctx, parentSid, { title, prompt, background = '', context = 'fresh', model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, agent }) {
+// 子会话第一条消息的正文：背景、任务，再接上 files 参数读出来的全文（mcp/session-tools.mjs，已拼成 <document> 块）
+function briefText(background, prompt, attach) {
+  return [
+    background ? '【背景】\n' + background : '',
+    '【任务】\n' + prompt,
+    attach ? '【附带的文件】（父会话放进来的全文，已经读好了，不用再去读）\n' + attach : '',
+  ].filter(Boolean).join('\n\n');
+}
+
+export async function spawnChild(ctx, parentSid, { title, prompt, background = '', context = 'fresh', model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, agent, mode = '', attach = '' }) {
   const lim = spawnLimit(ctx, parentSid);
   if (lim) return { ok: false, ...lim };
   const ck = K(ctx.key, parentSid);
@@ -724,14 +732,14 @@ export async function spawnChild(ctx, parentSid, { title, prompt, background = '
     try { return counted(await spawnDimensio(ctx, parentSid, { title, prompt, background, model, name, project, task, toolUseId, auto })); }
     finally { bump(childLaunching, ck, -1); }
   }
-  try { return counted(await spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project })); }
+  try { return counted(await spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach })); }
   finally { bump(childLaunching, ck, -1); }
 }
-async function spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project }) {
+async function spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach }) {
   const fork = context === 'fork';
   // 开到别的项目（project = resolveProject 的结果）；就是父会话所在的项目就当没给，照常走下面
   if (project && project.id && !fork && claudeProjects.locateSessionProject(ctx.claudeProjects, idc(ctx), parentSid)?.id !== project.id) {
-    return spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto });
+    return spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach });
   }
   const parentWt = ctx.worktree && ctx.worktree.cwd ? ctx.worktree : null;
   const wantWt = fork ? !!parentWt : (typeof useWorktree === 'boolean' ? useWorktree : !!parentWt);
@@ -760,18 +768,19 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
   const parentTitle = await titleOf(ctx, parentSid);
   const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: fork ? 'fork' : 'fresh', shared: !wt, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto });
   const parentLink = familyLink(ctx, parentSid);
-  const text = [background && !fork ? '【背景】\n' + background : '', '【任务】\n' + prompt].filter(Boolean).join('\n\n');
+  const text = briefText(background && !fork ? background : '', prompt, attach);
   // 子会话的第一条消息 = 父会话派来的任务说明（前端画成「来自父会话的任务」卡）；身份与汇报规则在它的 appendText 里（childNudge）
   const message = messageBlock({ from: parentSid, fromName: parentLink?.name || '', fromTitle: parentTitle, relation: 'parent', brief: true, text });
   const rp = replayByKey.get(ctx.key);
-  const thread = isProjectSession(ctx, parentSid);
-  const body = rp ? bodyFor(ctx, parentSid, rp, { thread }) : null;
+  const body = rp ? bodyFor(ctx, parentSid, rp) : null;
   if (body && model) body.model = model;
-  applySpawnEffort(body, effort, thread);
+  applySpawnEffort(body, effort);
+  if (body && mode && !fork) body.shape = mode;
   const r = await startTurn(ctx, child, {
     message,
     body,
     isNew: !fork,
+    maxLen: MAX_MSG + (attach ? attach.length + 1000 : 0),
     family: {
       origin: { kind: 'spawn', from: [parentSid] }, ...(fork ? {} : { newSessionId: child }),
       cwd: wt ? wt.cwd : ctx.cwd,
@@ -785,7 +794,7 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
 
 // 子会话开在别的项目里：cwd = 那个项目的目录（useWorktree:true 时从那个项目当前分支切一个 worktree）。
 // 父子关系照常登记——汇报、send_message、read_session 都按会话 id 走，跟项目无关；侧栏里它列在那个项目下面。
-async function spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto }) {
+async function spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach }) {
   let wt = null;
   if (useWorktree === true) {
     try {
@@ -796,15 +805,16 @@ async function spawnAway(ctx, parentSid, project, { title, prompt, background, m
   const parentTitle = await titleOf(ctx, parentSid);
   const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: 'fresh', projectId: project.id, projectName: project.name, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto });
   const parentLink = familyLink(ctx, parentSid);
-  const text = [background ? '【背景】\n' + background : '', '【任务】\n' + prompt].filter(Boolean).join('\n\n');
+  const text = briefText(background, prompt, attach);
   const message = messageBlock({ from: parentSid, fromName: parentLink?.name || '', fromTitle: parentTitle, relation: 'parent', brief: true, text });
   const rp = replayByKey.get(ctx.key);
-  const thread = isProjectSession(ctx, parentSid);
-  const body = rp ? bodyFor(ctx, parentSid, rp, { thread }) : null;
+  const body = rp ? bodyFor(ctx, parentSid, rp) : null;
   if (body && model) body.model = model;
-  applySpawnEffort(body, effort, thread);
+  applySpawnEffort(body, effort);
+  if (body && mode) body.shape = mode;
   const r = await startTurn(ctx, child, {
     message, body, isNew: true,
+    maxLen: MAX_MSG + (attach ? attach.length + 1000 : 0),
     family: {
       origin: { kind: 'spawn', from: [parentSid] }, newSessionId: child,
       cwd: wt ? wt.cwd : project.path, projectId: project.id,

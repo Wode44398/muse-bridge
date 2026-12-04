@@ -72,11 +72,11 @@ export function fmtTokens(n) {
 }
 
 // 值的来源：api / probe / user 是实打实的；table（内置型号表）/ guess（按名字猜）/ default（兜底）前面加「≈」
-export const APPROX_SOURCES = Object.freeze(['table', 'guess', 'default']);
+export const APPROX_SOURCES = Object.freeze(['table', 'public', 'guess', 'inherit', 'default']);
 export const SOURCE_TEXT = Object.freeze({ api: '端点返回的', probe: '探测出来的', user: '手动填的', table: '内置型号表里的（未经这个端点证实）', guess: '按型号名猜的', default: '不知道，用的默认值' });
 export const isApprox = (m, k) => APPROX_SOURCES.includes(m && m.source && m.source[k]);
 // 换协议后能按名字重算档位的来源（手动设的、探测或端点元数据给的没法凭名字重算）
-export const AUTO_THINK_SOURCES = Object.freeze(['table', 'guess', 'default']);
+export const AUTO_THINK_SOURCES = Object.freeze(['table', 'public', 'guess', 'inherit', 'default']);
 
 /** 默认模型只认启用的对话模型。 */
 export function firstChat(models) {

@@ -15,7 +15,8 @@
 node evals/ab/run.ts --base ../claude-bridge-base --head . --topic q7-hints --reps 3
 ```
 
-- `--model` 默认 `local/qwen3.8-27b`；云端型号加 `--env-file <.env>`，自定义服务加 `--providers-dir`（见下）。
+- `--model` 默认 `local/qwen3.8-27b`（本机模型插件的型号，要插件开着、`--providers-dir` 指到有它那份 `plugin-providers.json` 的目录，见下）；
+  云端型号加 `--env-file <.env>`，自定义服务加 `--providers-dir`（见下）。
 - 不给 `--tasks` 时跑 `--suite classic`（老题，与以往收据同口径）；`--suite hard|all` 带上新难题。
 - 两臂轮流跑、不并行；每次重复交换先后。账本 `%TEMP%/dimensio-ab-<日期>-<主题>/meta.jsonl`，中断了原样重跑会跳过已完成的。
 
@@ -27,7 +28,7 @@ node evals/ab/matrix.ts --topic qwen-baseline --reps 3 \
   --providers-dir %TEMP%/dimensio-mp-providers --env-file <有云端 key 的 .env>
 ```
 
-- **型号写法** `provider/model[@档位]`：内置厂商 id、`custom-<id>`（自定义服务）、`local`（本机）。`@` 后是思考档位；不写就照这一臂的型号目录
+- **型号写法** `provider/model[@档位]`：内置厂商 id、`custom-<id>`（自定义服务）、`local`（本机模型插件的型号，起臂后换算成这一臂里那张插件服务卡）。`@` 后是思考档位；不写就照这一臂的型号目录
   （`/api/info` 的 catalog）查默认档、显式设上——`POST /api/config` 点名了型号时服务端不重算默认档，不显式传会沿用起臂前的全局档位。
   设完核对 provider / 型号 / 档位，任何一项不符就中止；每臂实际档位写进收据（逐 run 也记在账本的 `effort`）。`run.ts` 同理。
 - **选题**：`--suite all`（默认，老题 + 新题）/ `hard` / `classic`，或 `--tasks id1,id2`。skill-* 题要技能夹具，仍走 `run.ts --ext-file`。
@@ -35,12 +36,9 @@ node evals/ab/matrix.ts --topic qwen-baseline --reps 3 \
   `[{ "name": "base" }, { "name": "tuned", "profileOverrides": { … }, "env": { "K": "V" } }]`——每个型号 × 每个变体是一臂（给了变体文件臂名一律是 `型号#变体`，只有一个变体也带）。
   `profileOverrides` 原样序列化进这一臂进程的 `DIMENSIO_PROFILE_OVERRIDES`；评测台只透传，怎么解释归模型档案那条线。
 - **并发按端点分**：内置云端每家默认 3、自定义服务默认 4，`--concurrency custom-024744f2=6,deepseek=2` 覆盖；`local` 恒为 1。
-- **本机多型号**：两台引擎（Qwen 27B / Strata）抢一张卡，本机的活按型号分组串行、组间切引擎。`--local-switch`：
-  - `manual`（默认）：打印「去本机面板切到哪台」，切好后自动接着跑（最多等 30 分钟）；
-  - `auto`（要显式写）：经这一臂的 `/api/localai` 停掉另一台、本引擎停了再起（状态接口不报在跑的是哪个型号，换组一律重起），
-    轮询 `/api/localai/status` 等就绪。本机引擎是整机共用的，**auto 会停掉正式服 8799 正在用的那台**；
-  - `none`：只跑一个本机型号、已经手动起好时用。
-  切引擎会影响正式服上正在用本机型号的会话——挑没人用的时候跑。
+- **本机多型号**：本机模型同一时间只加载一个，本机的活按型号分组串行。换型号由本机模型插件自己做（路由按需卸载 / 加载、排队切换，
+  插件的「自动切换」要开着），每组第一题会等它加载完；以前的 `--local-switch` 不再需要（写了只提示一句）。
+  切型号会影响正式服上正在用本机模型的会话——挑没人用的时候跑。
 - **续跑**：账本 `%TEMP%/dimensio-matrix-<主题>/meta.jsonl`（`--work` 可改），键 = 题|臂|第几次；中断后原样重跑同一条命令。`--report-only` 只按账本重出报表。
 - 每臂一个 harness 进程（端口从 `--base-port 8861` 起找空的）；`--max-minutes`（默认 480）到点不再开新 run。
 
@@ -61,9 +59,10 @@ node evals/ab/providers-copy.ts --from C:/Users/you/claude-bridge/harness/custom
 
 ### 接本机各型号
 
-`local/qwen3.8-27b`（llama.cpp，8080）与 `local/strata-orca`（Strata，8081，默认 medium 档——xhigh 会停不下来）。Strata 拆成多个
-独立型号之后照样写 `local/<型号>`：哪个型号归哪台引擎直接用服务端的 `engineOfModel`（`server/localai.ts`），两边口径一致；
-换型号时先停再起，`/api/localai/start` 带 `&model=`（服务端目前忽略它，按引擎起——拆型号那条线要让它真按型号起）。
+本机模型 2026-12-04 起是 bridge 插件「本机模型」：插件登记一个 OpenAI 兼容服务（`plugin-providers.json` 里带 `takeover:"local"` 的那条），
+`local/qwen3.8-27b`、`local/strata-flash-iq3s`（旧 id `strata-orca` 照认）这类写法起臂后换算成那张卡上的型号（`lib.ts resolveArmModel`）。
+`--providers-dir` 指到正式服自定义服务目录的副本（里面有插件写的 `plugin-providers.json`），插件要开着、路由起着；Strata 默认 medium 档
+（xhigh 会停不下来）。较早的工作树里本机还是内置厂商，`run.ts` 的 base 臂照旧按 `local/<型号>` 跑。
 
 ## 隔离
 

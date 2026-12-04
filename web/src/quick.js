@@ -7,6 +7,7 @@ import './lib/staleGuard.js';   // 构建漂移自愈：新部署后旧页面懒
 import './app.css';
 import './visuals/fonts.css';   // 原版字体（web/src/visuals/，vite 收进产物）
 import './visuals/glass.css';   // 玻璃图层的 url 变量 --ov-*
+import './lib/fileIcons.css';   // 工作空间文件图标的颜色与类（lib/fileIcons.js 出结构）
 import { mount } from 'svelte';
 import { initI18n } from './lib/i18n.js';
 

@@ -301,3 +301,20 @@ export function mediaPaths(text) {
   for (const m of String(text || '').matchAll(MEDIA_PATH_RE)) if (!out.includes(m[0])) out.push(m[0]);
   return out;
 }
+
+// 比路径用的键：Windows 路径不分大小写，斜杠统一
+export const pathKey = (p) => String(p || '').replace(/\\/g, '/').toLowerCase();
+
+/**
+ * 一轮正文里已经就地摆出来的文件：Codex 自带生图、媒体工具只回了文件路径的产物（与 Turn.svelte 的 outs 同一套判断）。
+ * 收尾的「做出来的文件」不再重复列它们——服务端收产物时会把生图目录里新出的图也算进去，不去重就一张图出两次。
+ */
+export function inlinePaths(rows) {
+  const out = new Set();
+  for (const r of rows || []) {
+    if (r?.kind === 'image' && r.gen && r.path) { out.add(pathKey(r.path)); continue; }
+    const mk = mediaKindOf(r);
+    if (mk && r.status === 'ok' && !mediaFromText(mk, r.text).length) for (const p of mediaPaths(r.text)) out.add(pathKey(p));
+  }
+  return out;
+}

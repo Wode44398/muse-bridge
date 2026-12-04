@@ -29,16 +29,13 @@ export function createDevices(S) {
   const dvOnline = $derived(devices.list.filter((d) => d.online).length);
   const dvFwdChoices = $derived(devices.list.filter((d) => !d.revoked && (d.client?.caps || []).includes('http')).map((d) => ({ value: d.id, label: d.name })));
   const DV_TIERS = [
-    { value: 'off', label: tc('开关', '关闭'), sub: t('服务器上看这台电脑是离线') },
-    { value: 'observe', label: t('只看'), sub: t('能看屏幕、读界面；动手前先问你') },
-    { value: 'control', label: t('操作'), sub: t('能点键鼠、跑命令、读写文件') },
+    { value: 'off', label: tc('开关', '关闭') },
+    { value: 'observe', label: t('只看') },
+    { value: 'control', label: t('操作') },
   ];
   const dvThisFoot = $derived.by(() => {
     const d = thisComputer.device;
-    const conn = thisComputer.mode === 'off' ? '' : d && d.connected ? t('已连上服务器。') : d && d.error ? t('没连上：{err}', { err: d.error }) + ' ' : t('正在连接服务器…') + ' ';
-    return conn + (thisComputer.shortcut
-      ? t('被操作时屏幕上方有提示条，随时可急停或按 {shortcut}。档位由这台电脑自己把关，服务器改不了。', { shortcut: thisComputer.shortcut })
-      : t('被操作时屏幕上方有提示条，随时可急停。档位由这台电脑自己把关，服务器改不了。'));
+    return thisComputer.mode === 'off' ? '' : d && d.connected ? t('已连上服务器。') : d && d.error ? t('没连上：{err}', { err: d.error }) : t('正在连接服务器…');
   });
   async function dvRun(key, fn, okNote = '') {
     dvBusy = key; dvErr = ''; dvNote = '';

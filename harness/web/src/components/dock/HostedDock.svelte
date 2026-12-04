@@ -28,6 +28,9 @@
     readonly docked: boolean;
     readonly twoOk: boolean;
     setTwo(two: boolean): void;
+    // 这一栏最多能并排几列 / 外壳回报此刻并排几列（twoOk / setTwo 是只分一列两列时的旧叫法）
+    readonly spanOk: number;
+    setSpan(span: number): void;
     readonly open: boolean;
     readonly view: string;
     readonly views: string[];
@@ -61,7 +64,7 @@
 </script>
 
 <script lang="ts">
-  // 工作区：外壳由宿主（bridge）给——和 Claude / Codex / Antigravity 分页同一份（卡片、拖动排序、两列、调高度、手机抽屉）。
+  // 工作区：外壳由宿主（bridge）给——和 Claude / Codex / Antigravity 分页同一份（卡片平铺、拖动重排、调宽高、手机抽屉）。
   // 这里只做三件事：把 dimensio 的工作区状态原样接给外壳；给出专属卡的内容（任务、带会话范围的审阅，
   // 以及终端 / 浏览器没并到宿主那套运行时的时候用自己的面板）；跑工作区开着才需要的几件后台事。
   // 没有宿主（脱离 bridge 独立运行）就没有工作区：独立运行只是开发脚手架。
@@ -96,13 +99,13 @@
   import TermPanel from "./TermPanel.svelte";
   import BrowserPane from "./BrowserPane.svelte";
 
-  // twoOk：这一栏放得下两列（宽屏且对话还剩够宽）；two：此刻是不是真摆成了两列（App 据此给两列的宽度）
+  // spanOk：这一栏最多放得下几列并排（宽屏且对话还剩够宽）；span：此刻真并排了几列（App 据此给宽度）
   let {
     view,
     docked = false,
-    twoOk = false,
-    two = $bindable(false),
-  }: { view: DockView; docked?: boolean; twoOk?: boolean; two?: boolean } = $props();
+    spanOk = 1,
+    span = $bindable(1),
+  }: { view: DockView; docked?: boolean; spanOk?: number; span?: number } = $props();
 
   const caps = $derived(app.compat?.caps ?? []);
   // 多用户服务端上没有命令行的账号不摆终端；这台机器没有可用的浏览器就不摆浏览器
@@ -206,8 +209,10 @@
 
   const dk: DockBridge = {
     get docked() { return docked; },
-    get twoOk() { return twoOk; },
-    setTwo(v) { two = v; },
+    get twoOk() { return spanOk >= 2; },
+    setTwo(v) { span = v ? Math.max(2, span) : 1; },
+    get spanOk() { return spanOk; },
+    setSpan(v) { span = Math.max(1, Math.round(v) || 1); },
     get open() { return app.dockOpen; },
     get view() { return app.dockTool; },
     get views() { return dockCards.open; },

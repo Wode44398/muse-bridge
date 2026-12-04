@@ -19,6 +19,18 @@ import { inertFileHeaders } from "../inert-file.ts";
 import { backlogGuard } from "../sse-backlog.ts";
 import { MAX_QUERY_CHARS, searchSessions } from "../session-search.ts";
 import { SSE_PING_MS, sendUnreadable } from "./shared.ts";
+import { isLegacyLocal, legacyThinking, resolveLegacyProvider } from "../legacy-local.ts";
+import { clampEffort, modelSpec } from "../catalog.ts";
+import type { PersistedConfig } from "../store.ts";
+
+// 旧的本机厂商（local/<型号>）的会话配置给前端看的样子：接替它的插件服务在就换成那张卡、去掉旧地址；不在就原样
+function legacyView(cfg: PersistedConfig): PersistedConfig {
+  const r = resolveLegacyProvider(cfg.provider as string, cfg.model);
+  if (isLegacyLocal(r.provider)) return cfg;
+  const { baseUrl: _old, ...rest } = cfg;
+  const provider = r.provider as PersistedConfig["provider"];
+  return { ...rest, provider, model: r.model, thinking: clampEffort(provider, r.model, legacyThinking(cfg.thinking, modelSpec(provider, r.model)?.efforts)) };
+}
 
 export function registerSessionListRoutes(app: express.Express): void {
   // ── Persisted sessions (list / read / delete) ────────────────────────────────
@@ -52,6 +64,8 @@ export function registerSessionListRoutes(app: express.Express): void {
         const live = getSession(m.id);
         return {
           ...m,
+          // 旧的本机厂商（local/<型号>）：接替它的插件服务在就按那张卡报，前端菜单直接对得上（盘上的记录发消息时才改写）
+          ...resolveLegacyProvider(m.provider, m.model),
           // 快照会话（哪只桶都算）：侧栏把它们全放进快照区，不按「当前桶路径」认——别处换了快照桶也不丢
           ...(isQuickPath(m.workspace) ? { quick: true } : {}),
           workspace: m.workspace || workspaceRoot(),
@@ -72,7 +86,13 @@ export function registerSessionListRoutes(app: express.Express): void {
     const archiveView = archiveViewOf(req.query.archived);
     const found = await searchSessions(q, { limit: Number(req.query.limit) || undefined, filter: archiveFilter(archiveView, quickSessionFilter({ busy: sessionBusy })) });
     res.json({
-      items: found.items.map((h) => ({ ...h, workspace: h.workspace || workspaceRoot(), ...(archiveView !== "exclude" && isArchived(h.id) ? { archived: true } : {}) })),
+      items: found.items.map((h) => ({
+        ...h,
+        // 同列表：旧的本机厂商换成接替它的插件服务
+        ...(isLegacyLocal(h.provider) ? { provider: resolveLegacyProvider(h.provider, "").provider } : {}),
+        workspace: h.workspace || workspaceRoot(),
+        ...(archiveView !== "exclude" && isArchived(h.id) ? { archived: true } : {}),
+      })),
     });
   });
 
@@ -192,6 +212,8 @@ export function registerSessionRecordRoutes(app: express.Express): void {
     // rebuild the pre-run transcript and replay the live event stream on top.
     res.json({
       ...rec,
+      // 同列表：旧的本机厂商换成接替它的插件服务（地址不下发，插件服务的地址只在服务端）
+      ...(isLegacyLocal(rec.config?.provider) ? { config: legacyView(rec.config) } : {}),
       messages: visibleMessages(rec.messages),
       system: undefined,
       prefixBaseline: undefined, // Q4：上一次请求的前缀指纹是给服务端接着比的，几十 KB 的哈希不往手机上送

@@ -9,6 +9,8 @@
   import { session } from '../../lib/state.svelte.js';
   import { pendingCards, answerPermission, permTitleParts, modeLabel, typingInto, keyYield, permReason, modeView } from '../../lib/permissions.svelte.js';
   import { t, tc, tr } from '../../lib/i18n.js';
+  import { glyph } from '../../lib/claudeIcons.js';
+  import { bandIn, bandOut, unfold, fold, armToggle } from '../../lib/transitions.js';
 
   let { sessionId = null } = $props();
 
@@ -98,7 +100,7 @@
 </script>
 
 {#if card}
-  <div class="pm" role="alertdialog" aria-label={t('权限请求：{action}', { action: parts.action })} tabindex="-1" bind:this={rootEl}>
+  <div class="pm" in:bandIn out:bandOut role="alertdialog" aria-label={t('权限请求：{action}', { action: parts.action })} tabindex="-1" bind:this={rootEl}>
     <div class="pm-head">
       <span class="pm-title sel-text">
         {tc('perm', '允许 Claude')}<b>{parts.action}</b>{#if parts.meta}<span class="pm-meta" title={parts.meta}>{parts.meta}</span>{/if}{tc('perm', '？')}
@@ -136,11 +138,11 @@
     {:else if p.kind === 'skill' && p.args}
       <div class="pm-desc sel-text">{p.args}</div>
     {:else if p.kind === 'fields' && (p.fields || []).length}
-      <button type="button" class="pm-fold" aria-expanded={showFields} onclick={() => (showFields = !showFields)}>
-        <span class="pm-caret" class:open={showFields} aria-hidden="true">›</span>{t('Claude 发送的内容')}
+      <button type="button" class="pm-fold" aria-expanded={showFields} onclick={() => { armToggle(); showFields = !showFields; }}>
+        <span class="pm-caret" class:open={showFields} aria-hidden="true">{glyph('CaretRight')}</span>{t('Claude 发送的内容')}
       </button>
       {#if showFields}
-        <div class="pm-fields sel-text">
+        <div class="pm-fields sel-text" in:unfold={{ gap: 10 }} out:fold={{ gap: 10 }}>
           {#each p.fields as [k, v] (k)}<div class="pm-kv"><span class="k">{k}</span><span class="v">{v}</span></div>{/each}
         </div>
       {/if}
@@ -202,9 +204,7 @@
   .pm { display: flex; flex-direction: column; gap: 10px; width: 100%; box-sizing: border-box; padding: 12px; border-radius: 10px;
     background: var(--q-card, var(--card)); box-shadow: var(--q-shadow, 0 0 0 1px var(--divider), 0 4px 24px rgba(0,0,0,.08));
     font-size: 14px; line-height: 20px; color: var(--text); container-type: inline-size; outline: none;
-    max-height: min(56vh, 520px); overflow-y: auto;
-    transform-origin: bottom; animation: pmIn .22s cubic-bezier(.215,.61,.355,1); }
-  @keyframes pmIn { from { opacity: .75; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: none; } }
+    max-height: min(56vh, 520px); overflow-y: auto; }
   .pm-head { display: flex; align-items: flex-start; gap: 8px; }
   .pm-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .pm-title b { font-weight: 600; margin: 0 .25em; }
@@ -230,7 +230,10 @@
   .dl.del .sg { color: var(--crit, #d9534f); }
   .dl .tx { flex: 1; min-width: 0; }
   .pm-fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 0; color: var(--serif); font-size: 13px; }
-  .pm-caret { display: inline-block; transition: transform var(--mo-quick, .15s); }
+  /* 展开箭头：全页同一枚（Anthropicons CaretRight 14px / 字重 570），收起朝右、展开转 90° 朝下 */
+  .pm-caret { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center;
+    font-family: var(--icons); font-style: normal; font-size: 14px; line-height: 1; font-feature-settings: "liga" 0; font-variation-settings: "opsz" 16, "wght" 570;
+    transition: transform 200ms cubic-bezier(.165,.84,.44,1); }
   .pm-caret.open { transform: rotate(90deg); }
   .pm-fields { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--hover); max-height: 180px; overflow: auto; }
   .pm-kv { display: flex; gap: 10px; font-size: 12.5px; line-height: 18px; }
@@ -266,5 +269,4 @@
     .pm-split .main { flex: 1; }
     .kb { display: none; }
   }
-  @media (prefers-reduced-motion: reduce) { .pm { animation: none; } }
 </style>

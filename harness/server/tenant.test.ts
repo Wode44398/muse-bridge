@@ -106,12 +106,11 @@ test("租户：禁区（别人的目录、bridge 数据根）文件工具与命�
   } finally { restore(); }
 });
 
-test("租户：设备工具不进禁用名单（bridge 给的是按人令牌，见 device-tools.test）；没有命令行的再关 Bash / Preview；本机模型 provider 关掉", () => {
+test("租户：设备工具不进禁用名单（bridge 给的是按人令牌，见 device-tools.test）；没有命令行的再关 Bash / Preview", () => {
   tenantEnv(true);
   try {
     assert.ok(!disabledTools().has("DeviceInspect") && !disabledTools().has("DeviceAct"));
     assert.ok(!disabledTools().has("Bash"));
-    assert.ok(disabledProviders().has("local"));
     const names = toolDefs().map((t) => t.name);
     assert.ok(!names.includes("DeviceAct"), "没接上设备通道就不出现");
     assert.ok(names.includes("Bash"));
@@ -121,7 +120,8 @@ test("租户：设备工具不进禁用名单（bridge 给的是按人令牌，�
     assert.ok(disabledTools().has("Bash") && disabledTools().has("Preview"));
     const names = toolDefs().map((t) => t.name);
     assert.ok(!names.includes("Bash") && !names.includes("Preview"));
-    assert.throws(() => resolveConfig(getConfig(), { provider: "local" as any }), /not available/);
+    // 以前内置的本机厂商（12-04 起是插件服务卡，成员只在插件勾了「成员也能用」时看得到）：没有接管它的插件就报怎么装
+    assert.throws(() => resolveConfig(getConfig(), { provider: "local" as any }), /本机模型改成了插件/);
   } finally { restore(); }
 });
 

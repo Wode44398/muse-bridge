@@ -9,7 +9,8 @@ import { updateState, installPending, hasSilentUpdate, checkForUpdate, startUpda
 import { qrSvg } from '../../lib/pair.js';
 import { serverOnThisMachine } from '../../lib/nativeDesktop.js';
 import { createServerUpdate } from '../../lib/serverUpdate.svelte.js';
-import { createServerAddress, createServerInfo, createSrvAdminProbe } from '../../lib/settings/common.svelte.js';
+import { refreshChangelogSeen } from '../../lib/changelog/seen.svelte.js';
+import { createServerAddress, createServerInfo, createSrvAdminProbe, createLines } from '../../lib/settings/common.svelte.js';
 
 export function createDeskConnect(D) {
   // ═══ 连接与更新 ═══
@@ -177,12 +178,18 @@ export function createDeskConnect(D) {
   // acSleepMin：电源计划里插电闲置多少分钟睡眠（0 = 从不，null = 读不出）
   const keepOnlineSub = $derived(!spPrefs ? ''
     : spPrefs.keepOnline
-      ? (spPrefs.onBattery ? t('现在在用电池：照常睡眠，插上电再接着保持在线') : t('这台电脑当服务器：插着电时不会闲置睡眠（屏幕照常关），手机随时连得上；用电池时照常睡眠'))
+      ? (spPrefs.onBattery ? t('现在在用电池：照常睡眠，插上电再接着保持在线') : '')
       : spPrefs.acSleepMin > 0 ? t('关着：插电闲置 {n} 分钟后电脑会睡眠，睡着时手机连不上', { n: spPrefs.acSleepMin })
-      : spPrefs.acSleepMin === 0 ? t('关着：电源计划本来就不让电脑自动睡眠，手机随时连得上')
+      : spPrefs.acSleepMin === 0 ? ''
       : t('关着：电脑按电源计划睡眠，睡着时手机连不上'));
+  // 多条公网线路（服务器配了备用线路才有内容）；放在最后建，前面那些 effect 的先后不变
+  const lines = createLines();
+  lines.watch(() => D.sec === 'connect');
+  // 更新日志：「更新」组里的一行 + 就地子页（clSub='changelog'）。侧栏「连接与更新」后的小点要一进设置就有，所以不等进这个分区再查
+  const logOn = $derived(D.sec === 'connect' && D.clSub === 'changelog');
+  $effect(() => { if (me.kind !== 'none') untrack(refreshChangelogSeen); });
   return {
-    addr,
+    addr, lines, get logOn() { return logOn; },
     get upState() { return upState; }, get progress() { return progress; }, get upMsg() { return upMsg; }, get upErr() { return upErr; }, get upNote() { return upNote; },
     installNow, onCancelWait, onUpdate,
     srvUpd, get srvUpdShow() { return srvUpdShow; }, get srvUpdView() { return srvUpdView; }, get autoUp() { return autoUp; }, onAutoUp,

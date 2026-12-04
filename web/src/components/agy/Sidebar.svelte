@@ -50,6 +50,9 @@
   import AgyDecorStatus from './AgyDecorStatus.svelte';
   import AgyDecorFooter from './AgyDecorFooter.svelte';
   import AgyDecorCard from './AgyDecorCard.svelte';
+  import AgyBridgeMark from './AgyBridgeMark.svelte';
+  import { SIDE_ICON, AGY_ARCH, KBD_SEARCH, KBD_SIDE, IS_MAC, sideSearch, baselineAlign } from '../../lib/agy/side-head.svelte.js';
+  import { newChatKbd } from '../../lib/quickChat.js';
   import { workspaceUi, decorOf, decorFor, sessionMark, workspaceMenuItems, runWorkspaceAction, openTarget } from '../../lib/pluginUi.svelte.js';
   import { pluginIcon } from '../../lib/pluginIcons.js';
   import { tr } from '../../lib/i18n.js';
@@ -153,6 +156,58 @@
   function onDuoHold(ev, pgrp) {
     if (ev.via === 'contextmenu') { closeCard(); openGroupMenu({ x: ev.x, y: ev.y, el: ev.el }, pgrp); return; }
     cardPin(ev.el, pgrp.path);
+  }
+
+  // —— 左上角入口行：搜索展开 / 收回 ——
+  const NEW_KBD = newChatKbd({ desktop: typeof window !== 'undefined' && !!window.BridgeDesktop, mac: IS_MAC });
+  let searchOn = $state(false);
+  let searchEl = $state(null);
+  function openSearch() {
+    searchOn = true;
+    searchEl?.focus({ preventScroll: true });
+  }
+  function closeSearch() {
+    query = '';
+    searchOn = false;
+    searchEl?.blur();
+  }
+  function clearOrClose() {
+    if (!query) { closeSearch(); return; }
+    query = '';
+    searchEl?.focus({ preventScroll: true });
+  }
+  // 展开后点在这一整块上任何地方都只是把焦点放回输入框（清空键自己处理）
+  function onSearchPointer(e) {
+    if (!searchOn || e.target.closest('.search-clr') || e.target === searchEl) return;
+    e.preventDefault();
+    searchEl?.focus({ preventScroll: true });
+  }
+  // 空着失焦就收回；有字留着（继续看结果）
+  function onSearchBlur() {
+    setTimeout(() => { if (!query && document.activeElement !== searchEl) searchOn = false; }, 0);
+  }
+  // 页面级 Ctrl K（AgyPage）：侧栏 / 抽屉可能是刚挂上的，0.8 秒内的信号也认
+  $effect(() => {
+    const at = sideSearch.at;
+    if (!at || Date.now() - at > 800) return;
+    untrack(() => { if (searchOn && document.activeElement === searchEl) closeSearch(); else openSearch(); });
+  });
+
+  // —— 列表滚动边缘：离开顶部出发丝线 + 上沿渐隐；下面还有内容时底栏上沿出线 + 下沿渐隐 ——
+  let scTop = $state(false);
+  let scBot = $state(false);
+  function scrollEdges(node) {
+    const sync = () => {
+      scTop = node.scrollTop > 1;
+      scBot = node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+    };
+    node.addEventListener('scroll', sync, { passive: true });
+    const ro = new ResizeObserver(sync);
+    ro.observe(node);
+    const mo = new MutationObserver(sync);
+    mo.observe(node, { childList: true, subtree: true });
+    sync();
+    return { destroy() { node.removeEventListener('scroll', sync); ro.disconnect(); mo.disconnect(); } };
   }
 
   // —— 对话内容（正文）搜索 ——
@@ -372,17 +427,26 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <aside bind:this={asideEl} class="agy-sidebar" onclick={() => { if (menuSid) menuSid = ''; }}>
-  <div class="sb-top" class:has-back={canExitToHome}>
+  <!-- 左上角（设计稿 bridge前端设计/agy-sidebar-head-demo）：图标列一个座位——从主页进来是回 bridge 主页的月桥键，agy 自己是首页时放官方单色拱形标；
+       座位上的标整枚站在字标基线上（baselineAlign 量出来写 translate）。右端收起钮，悬停时图标里的侧栏先收窄一下 -->
+  <div
+    class="sb-top"
+    use:baselineAlign={{ mark: (n) => n.querySelector('.sb-seat svg'), word: (n) => n.querySelector('.sb-wordmark'), foot: canExitToHome ? undefined : 152 / 180, over: canExitToHome ? 0.4 : 0, key: canExitToHome }}
+  >
     {#if canExitToHome}
       <button
         type="button"
-        class="sb-icon-btn"
+        class="sb-icon-btn sb-seat"
         onclick={() => { agy.drawerOpen = false; closePage('agy'); }}
-        title={t('返回主页')}
-        aria-label={t('返回主页')}
+        title={t('回到 bridge 主页')}
+        aria-label={t('回到 bridge 主页')}
       >
-        <span class="msr4">arrow_back</span>
+        <AgyBridgeMark />
       </button>
+    {:else}
+      <span class="sb-seat sb-home-mark" aria-hidden="true">
+        <svg viewBox="0 0 180 180" fill="currentColor"><path d={AGY_ARCH} /></svg>
+      </span>
     {/if}
     <div class="sb-brand">
       <span class="sb-wordmark">Antigravity</span>
@@ -390,42 +454,67 @@
     {#if wide && onCollapse}
       <button
         type="button"
-        class="sb-icon-btn"
+        class="sb-icon-btn sb-toggle"
         onclick={onCollapse}
-        title={t('收起侧栏')}
+        title="{t('收起侧栏')}{pointer.fine ? ` (${KBD_SIDE})` : ''}"
         aria-label={t('收起侧栏')}
       >
-        <span class="msr4">left_panel_close</span>
+        <svg class="sb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.31 20.5q-.75 0-1.28-.53T3.5 18.69V5.31q0-.75.53-1.28T5.31 3.5h13.38q.75 0 1.28.53t.53 1.28v13.38q0 .75-.53 1.28t-1.28.53Zm0-1.5h13.38q.12 0 .21-.1t.1-.21V5.31q0-.12-.1-.21T18.69 5H5.31q-.12 0-.21.1T5 5.31v13.38q0 .12.1.21t.21.1Z" /><rect class="pane" x="5" y="5" width="4.4" height="14" rx=".3" opacity=".22" /><rect class="divl" x="9.4" y="5" width="1.5" height="14" /></svg>
       </button>
     {/if}
   </div>
 
-  <div class="sb-actions">
+  <!-- 入口行：浮起的「新建对话」+ 右边一枚放大镜。点开搜索时「新建对话」那块底面向右长、吞掉放大镜那一格变成输入框，
+       放大镜反向滑到左端落在「+」的位置；全程只有这一块底面。Esc 清空并收回，中途反向从当前位置接着走 -->
+  <div class="sb-act" class:on={searchOn}>
     <button
       type="button"
-      class="sb-row-btn"
+      class="sb-new"
+      tabindex={searchOn ? -1 : 0}
       onclick={() => { newAgyChat(); agy.drawerOpen = false; }}
     >
-      <span class="msr4">edit_square</span>
-      <span>{t('新建对话')}</span>
+      <svg class="sb-ico" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.add} /></svg>
+      <span class="sb-new-lab">{t('新建对话')}</span>
+      {#if pointer.fine}<kbd class="sb-kc" aria-hidden="true">{NEW_KBD}</kbd>{/if}
     </button>
-    <label class="sb-search">
-      <span class="msr4">search</span>
+    <button
+      type="button"
+      class="sb-sq"
+      tabindex={searchOn ? -1 : 0}
+      onclick={openSearch}
+      title="{t('搜索对话')}{pointer.fine ? ` (${KBD_SEARCH})` : ''}"
+      aria-label={t('搜索对话')}
+    >
+      <svg class="sb-ico" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.search} /></svg>
+    </button>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="sb-sf" class:has={!!query} onpointerdown={onSearchPointer}>
+      <svg class="sb-ico sb-sf-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.search} /></svg>
       <input
+        bind:this={searchEl}
         type="text"
         value={query}
+        tabindex={searchOn ? 0 : -1}
         oninput={(e) => { query = e.currentTarget.value; }}
+        onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); } }}
+        onblur={onSearchBlur}
         placeholder={t('搜索对话')}
+        aria-label={t('搜索对话')}
       />
-      {#if query}
-        <button type="button" class="search-clr" onclick={() => { query = ''; }} aria-label={t('清空')}>
-          <span class="msr">close</span>
-        </button>
-      {/if}
-    </label>
+      <span class="sb-sf-tail">
+        {#if pointer.fine && !query}<kbd class="sb-kc" aria-hidden="true">Esc</kbd>{/if}
+        {#if query || !pointer.fine}
+          <button type="button" class="search-clr" onpointerdown={(e) => e.preventDefault()} onclick={clearOrClose} aria-label={query ? t('清空') : t('关闭')}>
+            <svg class="sb-ico" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.close} /></svg>
+          </button>
+        {/if}
+      </span>
+    </div>
   </div>
+  <!-- 列表一离开顶部才出现的发丝线（底部同理，在 .sb-foot 上沿） -->
+  <div class="sb-hl" class:on={scTop} aria-hidden="true"></div>
 
-  <div class="sb-list" use:dragScrollGuard>
+  <div class="sb-list" class:sc-t={scTop} class:sc-b={scBot} use:dragScrollGuard use:scrollEdges>
     {#snippet sessionRow(item, decor = null)}
       <SessionRow
         {item}
@@ -527,7 +616,7 @@
                 class:jumps={!!dOpen}
                 role={dOpen ? 'button' : undefined}
                 tabindex={dOpen ? 0 : undefined}
-                aria-label={dOpen ? t('到 Claude 的这个项目') : undefined}
+                aria-label={dOpen ? t('到 Claude Code 的这个项目') : undefined}
                 onclick={(e) => { if (!dOpen) return; e.stopPropagation(); closeCard(); openDuo(pgrp.path); }}
                 onkeydown={(e) => { if (dOpen && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDuo(pgrp.path); } }}
                 onpointerenter={(e) => { if (e.pointerType === 'mouse') cardHoverIn(e.currentTarget, pgrp.path); }}
@@ -658,7 +747,7 @@
     {/if}
   </div>
 
-  <div class="sb-foot">
+  <div class="sb-foot" class:edge={scBot}>
     {#if agy.hiddenCount > 0}
       <button type="button" class="sb-foot-btn" onclick={openHiddenSheet}>
         <span class="msr">visibility_off</span>
@@ -712,107 +801,284 @@
     font-size: 13.5px;
   }
 
+  /* —— 左上角（设计稿 bridge前端设计/agy-sidebar-head-demo）——
+     竖线：座位、「+」、搜索态放大镜三枚图标中心都在 x = 26（触屏 28），收起钮与放大镜在 W − 26；文字起点 x = 46（触屏 48）。
+     图标统一 18px，官方 Material Symbols Rounded 300 的 SVG 原件；座位上的月桥 26px（AgyBridgeMark）。 */
   .sb-top {
     height: var(--ag-top-h, 44px);
     flex: none;
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 0 8px;
+    padding: 0 10px;
   }
   .sb-brand {
     flex: 1;
     min-width: 0;
+    height: 100%;
     display: flex;
     align-items: center;
-    padding: 0 10px;
-    font-size: 16px;
-    font-weight: 520;
-    color: var(--ag-on);
-    letter-spacing: -0.02em;
-    user-select: none;
-  }
-  .sb-top.has-back .sb-brand {
     padding-left: 4px;
+    user-select: none;
   }
   :global(html[data-wco="1"]) .sb-brand {
     -webkit-app-region: drag;
   }
   .sb-wordmark {
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.012em;
+    color: var(--ag-on);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .sb-ico { display: block; width: 18px; height: 18px; flex: none; fill: currentColor; }
 
   .sb-icon-btn {
+    position: relative;
     width: 32px;
     height: 32px;
     border-radius: 8px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     color: var(--ag-on-dim);
     flex: none;
+    outline: none;
+    transition: color var(--ag-dur-micro) var(--ag-ease-std);
   }
-  .sb-icon-btn:hover { background: var(--ag-hover); color: var(--ag-on); }
-  .sb-icon-btn .msr4 { font-size: 20px; }
-
-  .sb-actions {
+  .sb-icon-btn::before,
+  .sb-sq::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--ag-on);
+    opacity: 0;
+    transition: opacity var(--ag-dur-micro) var(--ag-ease-std);
+  }
+  .sb-icon-btn > :global(svg) { position: relative; }
+  .sb-icon-btn:active::before { opacity: 0.1; }
+  .sb-icon-btn:focus-visible,
+  .sb-sq:focus-visible,
+  .sb-new:focus-visible { box-shadow: 0 0 0 2px var(--ag-accent-bd); }
+  @media (hover: hover) {
+    .sb-icon-btn:hover { color: var(--ag-on); }
+    .sb-icon-btn:hover::before { opacity: 0.06; }
+    .sb-icon-btn:active::before { opacity: 0.1; }
+  }
+  /* agy 自己是首页时的座位：官方 homeMark——单色拱形标 18px、半透明、自上而下淡出 */
+  .sb-home-mark {
+    width: 32px;
+    height: 32px;
     flex: none;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 2px 8px 8px;
-  }
-  .sb-row-btn {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 8px;
+    display: grid;
+    place-items: center;
     color: var(--ag-on);
-    font-size: 13.5px;
-    text-align: left;
   }
-  .sb-row-btn:hover { background: var(--ag-hover); }
-  .sb-row-btn .msr4 { font-size: 18px; color: var(--ag-on-sub); }
+  .sb-home-mark svg {
+    width: 18px;
+    height: 18px;
+    opacity: var(--ag-mark-o);
+    -webkit-mask-image: linear-gradient(#000 40%, rgba(0, 0, 0, 0.22) 100%);
+    mask-image: linear-gradient(#000 40%, rgba(0, 0, 0, 0.22) 100%);
+  }
+  /* 收起钮：悬停时图标里的侧栏先收窄一下，预告点下去会怎样 */
+  .sb-toggle .pane { transform-box: fill-box; transform-origin: left center; transition: transform 220ms var(--ag-ease-std); }
+  .sb-toggle .divl { transition: transform 220ms var(--ag-ease-std); }
+  @media (hover: hover) {
+    .sb-toggle:hover .pane { transform: scaleX(0.55); }
+    .sb-toggle:hover .divl { transform: translateX(-2.4px); }
+  }
 
-  .sb-search {
+  /* 入口行 */
+  .sb-act {
+    position: relative;
+    flex: none;
     display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 34px;
-    padding: 0 6px 0 10px;
-    border-radius: 8px;
-    color: var(--ag-on-dim);
-    cursor: text;
+    gap: 6px;
+    height: 36px;
+    margin: 2px 8px 10px;
   }
-  .sb-search:hover,
-  .sb-search:focus-within { background: var(--ag-hover); }
-  .sb-search .msr4 { font-size: 18px; flex: none; }
-  .sb-search input {
+  .sb-new {
+    position: relative;
     flex: 1;
     min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 8px 0 9px;
+    border-radius: 10px;
+    color: var(--ag-on);
+    font-size: 13.5px;
+    font-weight: 500;
+    text-align: left;
+    outline: none;
+    container-type: inline-size;
+    transition: transform 160ms var(--ag-ease-std);
+  }
+  /* 底面：搜索时就是它向右长、吞掉放大镜那一格（--ext），全程只有这一块材质 */
+  .sb-new::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: calc(-1 * var(--ext, 0px));
+    border-radius: inherit;
+    background: var(--ag-raised);
+    box-shadow: inset 0 0 0 1px var(--ag-raised-ring), var(--ag-raised-sh);
+    transition: background var(--ag-dur-micro) var(--ag-ease-std), box-shadow var(--ag-dur-micro) var(--ag-ease-std), right 300ms var(--ag-ease-std) 40ms;
+  }
+  .sb-new > * {
+    position: relative;
+    transition: opacity 180ms var(--ag-ease-decel) 200ms, translate 180ms var(--ag-ease-decel) 200ms;
+  }
+  .sb-new .sb-ico { color: var(--ag-on-sub); }
+  .sb-new-lab { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sb-new:active { transform: scale(0.985); }
+  .sb-new:active::before { background: var(--ag-raised-press); }
+  @media (hover: hover) {
+    .sb-new:hover::before { background: var(--ag-raised-hover); box-shadow: inset 0 0 0 1px var(--ag-raised-ring-hover), var(--ag-raised-sh); }
+    .sb-new:active::before { background: var(--ag-raised-press); }
+  }
+  /* 官方 keycap：18px 高药丸、正文色 9% 底、11px、等宽数字；新建上的只在悬停 / 键盘聚焦时浮出，按钮太窄不出 */
+  .sb-kc {
+    flex: none;
+    box-sizing: border-box;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--ag-kc-bg);
+    color: var(--ag-kc-on);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .sb-new .sb-kc { opacity: 0; translate: 3px 0; transition: opacity var(--ag-dur-micro) var(--ag-ease-std), translate var(--ag-dur-micro) var(--ag-ease-std); }
+  .sb-new:hover .sb-kc,
+  .sb-new:focus-visible .sb-kc { opacity: 1; translate: 0 0; }
+  @container (width < 176px) { .sb-new .sb-kc { display: none; } }
+
+  .sb-sq {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    color: var(--ag-on-dim);
+    outline: none;
+    transition: color var(--ag-dur-micro) var(--ag-ease-std);
+  }
+  .sb-sq .sb-ico { position: relative; transition: transform 160ms var(--ag-ease-std), opacity 0s linear 340ms; }
+  .sb-sq:active::before { opacity: 0.1; }
+  .sb-sq:active .sb-ico { transform: scale(0.88); }
+  @media (hover: hover) {
+    .sb-sq:hover { color: var(--ag-on); }
+    .sb-sq:hover::before { opacity: 0.06; }
+    .sb-sq:active::before { opacity: 0.1; }
+  }
+
+  /* 搜索浮层：只有放大镜、输入框、尾巴，没有自己的底（底面是 .sb-new 那一块） */
+  .sb-sf { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .sb-sf-ic {
+    position: absolute;
+    top: 9px;
+    left: calc(100% - 27px);
+    color: var(--ag-on-dim);
+    opacity: 0;
+    transition: left 300ms var(--ag-ease-std) 40ms, opacity 0s linear 340ms, color var(--ag-dur-micro);
+  }
+  .sb-sf input {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 38px;
+    right: 42px;
+    width: auto;
+    min-width: 0;
+    padding: 0;
     border: 0;
     outline: none;
     background: transparent;
     color: var(--ag-on);
     font: inherit;
     font-size: 13.5px;
+    opacity: 0;
+    translate: 8px 0;
+    transition: opacity 80ms var(--ag-ease-accel, cubic-bezier(0.3, 0, 1, 1)), translate 80ms var(--ag-ease-accel, cubic-bezier(0.3, 0, 1, 1));
   }
-  .sb-search input::placeholder { color: var(--ag-on-dim); }
-  .search-clr {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    display: inline-flex;
+  .sb-sf input::placeholder { color: var(--ag-on-faint); }
+  .sb-sf-tail {
+    position: absolute;
+    right: 8px;
+    top: 0;
+    bottom: 0;
+    display: flex;
     align-items: center;
-    justify-content: center;
+    opacity: 0;
+    transition: opacity 80ms var(--ag-ease-std);
+  }
+  .search-clr {
+    width: 24px;
+    height: 24px;
+    margin-right: -3px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
     color: var(--ag-on-faint);
   }
-  .search-clr:hover { color: var(--ag-on); }
-  .search-clr .msr { font-size: 16px; }
+  .search-clr:hover { background: var(--ag-hover); color: var(--ag-on); }
+  .search-clr .sb-ico { width: 16px; height: 16px; }
+
+  .sb-act.on .sb-sf { pointer-events: auto; cursor: text; }
+  .sb-act.on .sb-new { --ext: 42px; pointer-events: none; }
+  .sb-act.on .sb-new::before { transition: background var(--ag-dur-micro), box-shadow var(--ag-dur-micro), right 400ms var(--ag-ease-decel) 0s; }
+  .sb-act.on:focus-within .sb-new::before { box-shadow: inset 0 0 0 1px var(--ag-raised-ring-hover), var(--ag-raised-sh); }
+  /* 字样退场要前段就快（70ms 标准曲线），否则放大镜滑过时会叠字 */
+  .sb-act.on .sb-new > * { opacity: 0; translate: -6px 0; transition: opacity 70ms var(--ag-ease-std) 0s, translate 70ms var(--ag-ease-std) 0s; }
+  .sb-act.on .sb-sf-ic { left: 9px; opacity: 1; transition: left 400ms var(--ag-ease-decel) 0s, opacity 0s linear 0s, color var(--ag-dur-micro); }
+  .sb-act.on:focus-within .sb-sf-ic { color: var(--ag-on-sub); }
+  .sb-act.on .sb-sf input { opacity: 1; translate: 0 0; transition: opacity 180ms var(--ag-ease-decel) 150ms, translate 220ms var(--ag-ease-decel) 150ms; }
+  .sb-act.on .sb-sf-tail { opacity: 1; transition: opacity 160ms var(--ag-ease-decel) 240ms; }
+  .sb-act.on .sb-sq { pointer-events: none; }
+  .sb-act.on .sb-sq::before { opacity: 0 !important; }
+  .sb-act.on .sb-sq .sb-ico { opacity: 0; transition: transform 160ms var(--ag-ease-std), opacity 0s linear 0s; }
+
+  /* 触屏档：钮 40、竖线挪到 28 / W − 28、文字列 48 */
+  @media (pointer: coarse) {
+    .sb-top { padding: 0 8px; }
+    .sb-icon-btn, .sb-home-mark { width: 40px; height: 40px; border-radius: 10px; }
+    .sb-icon-btn .sb-ico { width: 20px; height: 20px; }
+    .sb-brand { padding-left: 0; }
+    .sb-act { height: 40px; }
+    .sb-sq { width: 40px; height: 40px; border-radius: 12px; }
+    .sb-new { border-radius: 12px; padding-left: 11px; font-size: 14.5px; }
+    .sb-act.on .sb-new { --ext: 46px; }
+    .sb-sf-ic { top: 11px; left: calc(100% - 29px); }
+    .sb-act.on .sb-sf-ic { left: 11px; }
+    .sb-sf input { left: 40px; right: 40px; font-size: 15px; }
+  }
+
+  /* 滚动边缘 */
+  .sb-hl {
+    flex: none;
+    height: 1px;
+    margin: -1px 8px 0;
+    background: var(--ag-hairline);
+    opacity: 0;
+    position: relative;
+    z-index: 1;
+    transition: opacity 160ms var(--ag-ease-std);
+  }
+  .sb-hl.on { opacity: 1; }
 
   .sb-list {
     flex: 1;
@@ -820,7 +1086,14 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     padding: 0 8px 12px;
+    --agy-ft: 0px;
+    --agy-fb: 0px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--agy-ft), #000 calc(100% - var(--agy-fb)), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--agy-ft), #000 calc(100% - var(--agy-fb)), transparent 100%);
+    transition: --agy-ft 160ms var(--ag-ease-std), --agy-fb 160ms var(--ag-ease-std);
   }
+  .sb-list.sc-t { --agy-ft: 20px; }
+  .sb-list.sc-b { --agy-fb: 20px; }
   @supports not (selector(::-webkit-scrollbar)) {
     .sb-list {
       scrollbar-width: thin;
@@ -1059,8 +1332,21 @@
     justify-content: space-between;
     gap: 6px;
     padding: 6px 8px 8px;
-    border-top: 1px solid var(--ag-divider);
+    position: relative;
   }
+  /* 底栏上沿的线只在「下面还有」时出现 */
+  .sb-foot::before {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    top: -1px;
+    height: 1px;
+    background: var(--ag-hairline);
+    opacity: 0;
+    transition: opacity 160ms var(--ag-ease-std);
+  }
+  .sb-foot.edge::before { opacity: 1; }
   .sb-foot-btn {
     display: inline-flex;
     align-items: center;

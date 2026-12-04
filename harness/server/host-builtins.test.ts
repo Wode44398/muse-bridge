@@ -35,10 +35,10 @@ const { allProviders, providerSpec, modelSpec, CATALOG } = await import("./catal
 const { hostManagesBuiltins, hostBuiltin } = await import("./custom-providers.ts");
 const { resolveKey, hasKey, setProviderKey, setConfig, getConfig, providerEndpoint } = await import("./config.ts");
 
-test("接管后：菜单只有模型中心给了 Key 的厂商和本机", () => {
+test("接管后：菜单只有模型中心给了 Key 的厂商", () => {
   assert.equal(hostManagesBuiltins(), true);
   const ids = allProviders().filter((p) => !p.id.startsWith("custom-")).map((p) => p.id);
-  assert.deepEqual(ids, ["kimi", "mimo", "local"]); // 顺序照目录；空 Key 的 zhipu、不合法的 id、local 的绑定都不算
+  assert.deepEqual(ids, ["kimi", "mimo"]); // 顺序照目录；空 Key 的 zhipu、不合法的 id、local 的绑定都不算（本机模型 12-04 起是插件服务卡）
   assert.equal(hostBuiltin("zhipu"), undefined);
   assert.equal(hostBuiltin("local"), undefined);
 });
@@ -51,7 +51,7 @@ test("Key 与地址取模型中心给的；没给的厂商没有 Key，也不能
   assert.equal(providerEndpoint("kimi"), "https://api.kimi.com/coding/v1"); // 没给地址 = 自己的默认
   assert.equal(hasKey("zhipu"), false);
   assert.equal(hasKey("anthropic"), false);
-  assert.equal(hasKey("local"), true); // 本机不归模型中心管
+  assert.equal(hasKey("local" as never), false); // 以前内置的本机厂商没了（本机模型是插件服务卡，Key 跟着 plugin-providers.json）
   assert.throws(() => setProviderKey("zhipu", "sk-FAKE-DUMMY"), /模型中心/);
   assert.throws(() => setConfig({ provider: "kimi", apiKey: "sk-FAKE-DUMMY" }), /模型中心/);
   assert.equal(resolveKey("kimi"), KIMI.key);
@@ -92,14 +92,14 @@ test("模型中心改了（换 Key、撤掉一家）：下一次读就跟上", (
   write({ builtins: { kimi: { ...KIMI, key: "sk-kimi-FAKE-DUMMY-NEW" } } });
   assert.equal(resolveKey("kimi"), "sk-kimi-FAKE-DUMMY-NEW");
   assert.equal(hasKey("mimo"), false);
-  assert.deepEqual(allProviders().filter((p) => !p.id.startsWith("custom-")).map((p) => p.id), ["kimi", "local"]);
-  // 一家都没给：只剩本机
+  assert.deepEqual(allProviders().filter((p) => !p.id.startsWith("custom-")).map((p) => p.id), ["kimi"]);
+  // 一家都没给：一家自带厂商都不列
   write({ builtins: {} });
   assert.equal(hostManagesBuiltins(), true);
-  assert.deepEqual(allProviders().filter((p) => !p.id.startsWith("custom-")).map((p) => p.id), ["local"]);
+  assert.deepEqual(allProviders().filter((p) => !p.id.startsWith("custom-")).map((p) => p.id), []);
 });
 
-test("文件里没有 builtins（老 bridge / 独立运行）：八家照旧，各用自己的 Key", () => {
+test("文件里没有 builtins（老 bridge / 独立运行）：七家照旧，各用自己的 Key", () => {
   write({});
   assert.equal(hostManagesBuiltins(), false);
   assert.equal(allProviders().filter((p) => !p.id.startsWith("custom-")).length, CATALOG.length);

@@ -72,7 +72,10 @@ export function applyStatusEvent(ev) {
     case 'ctx_usage': if (ev.sessionId && ev.usage && ev.usage.max) status.usages[ev.sessionId] = ev.usage; return;
     // ultracode：这一轮 Ultracode 真开没开（undefined = 服务端没取到，按所选显示）；旧服务端的 level:'ultracode' 拆开
     case 'effort': if (ev.sessionId) status.efforts[ev.sessionId] = ev.level === 'ultracode' ? { level: 'xhigh', ultracode: true, at: Date.now() } : { level: ev.level || null, ...(typeof ev.ultracode === 'boolean' ? { ultracode: ev.ultracode } : {}), at: Date.now() }; return;
-    case 'limits': if (ev.limits) { status.limits = ev.limits; status.updatedAt = ev.updatedAt || Date.now(); if ('noFiveHour' in ev) status.noFiveHour = !!ev.noFiveHour; } return;
+    case 'limits':
+      if (ev.limits) { status.limits = ev.limits; status.updatedAt = ev.updatedAt || Date.now(); if ('noFiveHour' in ev) status.noFiveHour = !!ev.noFiveHour; }
+      if (ev.session && ev.session.sessionId) status.sessionLimits[ev.session.sessionId] = ev.session;   // 这个会话实际在用的号（用量弹层看它）
+      return;
     case 'perm_mode': onPermEvent(null, ev); return;
   }
 }

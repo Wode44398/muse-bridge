@@ -29,6 +29,8 @@ const DOC_EXT = new Set(['md', 'mdx', 'txt', 'rst', 'docx', 'pdf']);
 
 const bare = (name) => String(name || '').split('__').pop();
 const snake = (name) => bare(name).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+// 工具名 → 类别（没收录的返回空串）。桌宠按它再细分（lib/clawdPet/detect.js）
+export const toolCategory = (name) => CATEGORY[snake(name)] || '';
 
 // 命令描述首个动词（Bash 的 description「Read config」→ read）：官方 v()/_()
 function verbForms(s) {

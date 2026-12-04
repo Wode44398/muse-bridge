@@ -1,139 +1,146 @@
 <script>
-  // 吉祥物（可选，默认关）：蹲在输入栏上沿。用官方桌面版精灵图的原始帧（8 列 × 11 行）。
-  //   待机；当前线程在跑时敲电脑；等你决定时抬头看你；一轮跑完欢呼一下，出错晕倒；
-  //   鼠标停在它身上蹦，点一下挥手；待机时眼睛跟着指针转（官方 16 个方向的「看你」帧）。
-  // 精灵图取不到（没装桌面版、Linux、云端）就不出现。
+  // 吉祥物（可选，默认关）：住在输入栏上沿，用官方桌面版精灵图的原始帧。引擎在 lib/codexPet/（不依赖 Svelte），这里只接线：
+  //   · 当前线程 → 心情（思考托腮、看文件张望、跑命令敲电脑、改文件冒 + −、写回答跟着吐字、等你批准、压缩上下文、额度用完打盹）
+  //     和一下子的事（发出去、你批准了、跑完、出错、停下），判定见 lib/codexPet/detect.js；
+  //   · 输入框打字（他看你打，一直打他也掏电脑陪你敲）、输入栏上方叠的卡片高度（站到卡片上）、减少动态效果、安静一点；
+  //   · 长按 / 右键出节目单（PetMenu.svelte），点他轻震一下。
+  // 不跟着鼠标指针转头（2026-12-03 维护者定）。精灵图取不到（没装桌面版、Linux、云端）就不出现。
   import { untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
-  import { current, lastTurn } from '../../lib/codex/store.svelte.js';
-  import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
+  import { current } from '../../lib/codex/store.svelte.js';
+  import { codexPrefs, setCodexPref } from '../../lib/codex/prefs.svelte.js';
   import { assetUrl } from '../../lib/codex/assets.js';
   import { reduced } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
-  import { petFrames, petPos, petLook, petMood } from '../../lib/codex/composer/logic.js';
+  import { openPop, closePop } from '../../lib/codex/ui.svelte.js';
+  import { CodexPet } from '../../lib/codexPet/engine.js';
+  import { measureSheet } from '../../lib/codexPet/measure.js';
+  import { petMood, petSnap, petEvents, MoodGate } from '../../lib/codexPet/detect.js';
+  import PetMenu from './PetMenu.svelte';
 
-  let { lift = 0 } = $props();
+  /** host：输入栏外框（.comp-wrap），他那一层挂在里面；input：输入框；lift：输入栏上方叠的卡片有多高；
+      mode：输入栏是 input 还是 ask（审批 / 提问面板，这时托盘滑走了） */
+  let { host = null, input = null, lift = 0, mode = 'input' } = $props();
 
-  let el = $state(null);
-  let sheet = $state(null);
-  const on = $derived(!!codexPrefs.pet && !!sheet);
+  let pet = $state.raw(null);
+  let sheet = $state.raw(null);      // { name, url, meta }
 
+  // 当前角色的精灵图和量好的尺寸
   $effect(() => {
     const name = codexPrefs.petName;
     if (!codexPrefs.pet) return;
     let live = true;
-    assetUrl('pet', name).then((u) => { if (live) sheet = u; });
+    (async () => {
+      const url = await assetUrl('pet', name);
+      if (!live) return;
+      if (!url) { sheet = null; return; }
+      const meta = await measureSheet(url);
+      if (live) sheet = { name, url, meta };
+    })();
     return () => { live = false; };
   });
 
-  const thread = $derived(current());
-  const busy = $derived(!!thread.running);
-  const ask = $derived(!!thread.ask);
-  const mood = $derived(petMood({ ask, busy }));
+  const small = (w) => w <= 640;
 
-  const P = { name: 'idle', loop: false, frames: [], loopAt: 0, i: 0, timer: 0, hover: false, look: null, oneShot: '' };
-
-  function show(f) { if (el) el.style.backgroundPosition = petPos(f); }
-
-  function play(name, loop) {
-    clearTimeout(P.timer);
-    const eff = P.hover ? 'jumping' : name;
-    const { frames, loopAt } = petFrames(eff, loop || eff === 'jumping');
-    P.frames = frames; P.loopAt = loopAt; P.i = 0;
-    if (reduced()) { show(frames[0]); return; }
-    const step = () => {
-      if (!on || !el) return;
-      if (P.look && !P.hover) { show(P.look); P.timer = setTimeout(step, 80); return; }
-      const f = P.frames[P.i];
-      show(f);
-      P.timer = setTimeout(() => {
-        // 一次性的动作演完（落回待机那段）就回到当前心情
-        if (P.oneShot && P.i + 1 >= P.loopAt && P.loopAt > 0) { P.oneShot = ''; set(mood.name, mood.loop); return; }
-        P.i = P.i + 1 >= P.frames.length ? P.loopAt : P.i + 1;
-        step();
-      }, f.d);
-    };
-    step();
-  }
-
-  function set(name, loop) { P.name = name; P.loop = !!loop; play(name, loop); }
-  function once(name) { P.oneShot = name; P.name = name; P.loop = false; play(name, false); }
-
-  // 心情变了（开跑、等你、跑完）：换段；一次性的动作演着时等它演完
+  // 开了、图到了、宿主在：建引擎；换角色走 setPet（一团烟里换人）
   $effect(() => {
-    const m = mood;
-    if (!on || !el) return;
-    untrack(() => { if (!P.oneShot) set(m.name, m.loop); });
-  });
-
-  // 一轮收尾：跑完欢呼，出错晕倒（同一条线程里看到的收尾才演，切线程不算）
-  let seen = '';
-  $effect(() => {
-    const lt = lastTurn(thread);
-    const key = (thread.id || 'new') + ':' + (lt?.key || '') + ':' + (lt?.live ? 'live' : lt?.status || '');
-    const was = seen;
-    seen = key;
-    if (!on || !lt || !was) return;
-    const [wid, wkey, wst] = was.split(':');
-    if (wid !== (thread.id || 'new') && !(wid === 'new' && thread.id)) return;
-    if (wkey !== lt.key || wst !== 'live' || lt.live) return;
+    const s = sheet, h = host, want = codexPrefs.pet;
+    if (!want || !s || !h) return;
     untrack(() => {
-      if (lt.status === 'done') once('jumping');
-      else if (lt.status === 'error') once('failed');
+      if (pet) { if (pet.pet !== s.name || pet.url !== s.url) pet.setPet(s.name, { url: s.url, meta: s.meta }); return; }
+      const p = new CodexPet({
+        host: h,
+        root: h.closest('.cx') || h,
+        pet: s.name, url: s.url, meta: s.meta,
+        label: t('吉祥物'),
+        sizeFor: (w) => (small(w) ? 50 : 60),
+        rightFor: (w) => (small(w) ? 18 : 26),
+        quiet: codexPrefs.petQuiet,
+        reduced: reduced(),
+        onTap: () => { haptic('tick'); closePop('pet'); },
+        onMenu: (el) => { haptic('tick'); openPop('pet', el); },
+      });
+      p.setLift(ground(lift, mode, h));
+      p.setMood(gate.mood);
+      p.appear();
+      pet = p;
+      if (import.meta.env.DEV) window.__codexPet = p;
     });
   });
-
-  // 刚打开：挥个手
-  let wasOn = false;
+  // 关了（设置里、或者节目单里收起）：拆掉
   $effect(() => {
-    const o = on;
-    if (o && !wasOn && el) untrack(() => once('waving'));
-    if (!o) clearTimeout(P.timer);
-    wasOn = o;
+    if (codexPrefs.pet && host) return;
+    untrack(() => { if (pet) { pet.destroy(); pet = null; closePop('pet'); } });
+  });
+  $effect(() => () => { pet?.destroy(); pet = null; });
+
+  // 他脚下那条线：上方叠着卡片就站卡片上；没有卡片、托盘又滑走了（审批 / 提问面板）就站到面板顶上，不悬在托盘原来的高度
+  function ground(l, m, h) {
+    if (l > 0 || m !== 'ask') return l;
+    const c = h?.querySelector(':scope > .comp');
+    return c ? -c.offsetTop : l;
+  }
+  $effect(() => { const p = pet, g = ground(lift, mode, host); untrack(() => p?.setLift(g)); });
+  $effect(() => { const q = codexPrefs.petQuiet; untrack(() => pet?.setQuiet(q)); });
+
+  // 系统的「减少动态效果」中途切换
+  $effect(() => {
+    if (!pet) return;
+    let mq;
+    try { mq = matchMedia('(prefers-reduced-motion: reduce)'); } catch { return; }
+    const on = () => pet?.setReduced(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
   });
 
-  // 待机时眼睛跟着指针
+  // ---------------------------------------------------------------- 线程 → 心情与一下子的事
+  const thread = $derived(current());
+  const gate = new MoodGate();          // Codex 一两秒换一步时不跟每一下，跟这一阵的主活儿（lib/petTempo.js）
+  let prevSnap = null;
+  let regate = $state(0);
+  let gateT = 0;
+
   $effect(() => {
-    if (!on || !el) return;
-    const root = el.closest('.cx');
-    if (!root) return;
-    const move = (e) => {
-      if (P.name !== 'idle' || P.oneShot || reduced()) { P.look = null; return; }
+    void regate;
+    const th = thread;
+    const want = petMood(th);
+    const snap = petSnap(th);
+    untrack(() => {
+      const now = performance.now();
+      const g = gate.next(want, now);
+      clearTimeout(gateT);
+      if (g.wait > 0) gateT = setTimeout(() => { regate++; }, g.wait + 20);
+      const evs = petEvents(prevSnap, snap);
+      prevSnap = snap;
+      if (!pet) return;
+      pet.setMood(g.mood);
+      for (const e of evs) pet.event(e.name, e);
+    });
+  });
+  $effect(() => () => clearTimeout(gateT));
+
+  // ---------------------------------------------------------------- 打字
+  $effect(() => {
+    const el = input, p = pet;
+    if (!el || !p) return;
+    const on = () => {
       const r = el.getBoundingClientRect();
-      P.look = petLook(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+      const end = el.selectionStart ?? el.value.length;
+      const line = el.value.slice(el.value.lastIndexOf('\n', end - 1) + 1, end);
+      p.event('typing', { at: { x: r.left + Math.min(r.width - 10, 14 + line.length * 8), y: r.top + 12 } });
     };
-    const leave = () => { P.look = null; };
-    root.addEventListener('pointermove', move);
-    root.addEventListener('pointerleave', leave);
-    return () => { root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', leave); };
+    el.addEventListener('input', on);
+    return () => el.removeEventListener('input', on);
   });
 
-  $effect(() => () => clearTimeout(P.timer));
-
-  function enter(e) { if (e.pointerType === 'touch') return; P.hover = true; play(P.name, P.loop); }
-  function leave() { if (!P.hover) return; P.hover = false; play(P.name, P.loop); }
-  function poke() { haptic('tick'); P.hover = false; once('waving'); }
+  // ---------------------------------------------------------------- 节目单
+  function play(name) { pet?.program(name, { pri: 2 }); }
+  async function hideAll() {
+    if (pet) await pet.disappear();
+    setCodexPref('pet', false);
+  }
 </script>
 
-{#if codexPrefs.pet}
-  <button
-    bind:this={el}
-    type="button"
-    class="pet"
-    class:on
-    title="Codex"
-    aria-label={t('吉祥物')}
-    tabindex="-1"
-    style="--pet-sheet:{sheet ? `url(${sheet})` : 'none'};{lift ? `--lift:${lift}px` : ''}"
-    onpointerenter={enter}
-    onpointerleave={leave}
-    onclick={poke}
-  ></button>
+{#if pet}
+  <PetMenu onplay={play} onhide={hideAll} />
 {/if}
-
-<style>
-  /* 显隐由自己管（theme.css 里按 .cx[data-pet] 开关，原生页里偏好在 codexPrefs）；排队的卡叠起来时蹲到最上面那张上 */
-  :global(.cx .comp-wrap > .pet) { padding: 0; border: 0; bottom: calc(100% - 8px + var(--lift, 0px)); transition: opacity var(--d-3), transform var(--d-4) var(--ease-out), bottom var(--d-4) var(--ease-out); }
-  :global(.cx .comp-wrap > .pet.on) { opacity: 1; transform: none; }
-  :global(.cx .comp-wrap > .pet:not(.on)) { pointer-events: none; }
-</style>

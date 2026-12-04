@@ -46,7 +46,7 @@
 </script>
 
 {#if show}
-  <div class="wchips">
+  <div class="wchips" data-pet-shelf="chips" data-pet-pref="2" data-pet-inset="0">
     <DeviceChip />
     <button class="chip" title={ws} onclick={() => openDock('files')}>
       <span class="ic" aria-hidden="true">&#xe072;</span>
@@ -101,6 +101,7 @@
     --wc-h: 24px; --wc-pad: 6px; --wc-gap: 6px; --wc-r: 6px;
     /* 官方 effect-contained-default：亮色一圈 1px 内描边 + 极淡投影，暗色【两条全无】 */
     --wc-ring: none;
+    --wc-bg: color-mix(in srgb, #fff 7%, var(--bg)); --wc-bg-hi: color-mix(in srgb, #fff 10%, var(--bg));
     display: flex; flex-wrap: wrap; align-items: center;
     gap: var(--wc-gap);
     /* 官方是行 pb-p3(4) + composer 列 gap-g5(6)，这里合成 10px 与输入框卡片的间距；
@@ -110,6 +111,7 @@
   }
   :global(html[data-theme="light"]) .wchips {
     --wc-ring: inset 0 0 0 1px rgba(11, 11, 11, .1), 0 1px 2px rgba(11, 11, 11, .04);
+    --wc-bg: color-mix(in srgb, #000 5%, var(--bg)); --wc-bg-hi: color-mix(in srgb, #000 7%, var(--bg));
   }
 
   /* 芯片原语（官方 z_ 常量的等价物）：描边一律靠 box-shadow，不用 border */
@@ -124,17 +126,22 @@
   /* 底色要【不透明】：聊天态输入栏是悬浮层、正文从下面穿过（.composer-wrap 无实心隔层），
      半透明芯片会让标题字直接叠进芯片文字里。这里把半透明的 --hover 铺在 --bg 上合成出
      同一个视觉色，但整块挡光——与输入卡片 var(--card) 的不透明取向一致。 */
-  .chip { background-color: var(--bg); background-image: linear-gradient(var(--hover), var(--hover)); box-shadow: var(--wc-ring); }
-  .chip:active, .half:not(.ro):active { background: var(--hover-strong); color: var(--text); }
+  /* 悬停 / 按下也必须不透明：以前写 background 简写，一悬停就把垫着的那层 --bg 清掉、换成半透明的
+     --hover-strong，过渡中途先暗一下、停住后正文还会从芯片里透出来。改成与页底色预混好的实色，
+     只过渡 background-color（亮暗两套比例与 --hover / --hover-strong 叠在 --bg 上的观感一致）。 */
+  .chip { background-color: var(--wc-bg); box-shadow: var(--wc-ring); }
+  .chip:active { background-color: var(--wc-bg-hi); color: var(--text); }
+  .half:not(.ro):active { background-color: var(--hover-strong); color: var(--text); }
   @media (hover: hover) {
-    .chip:hover, .half:not(.ro):hover { background: var(--hover-strong); color: var(--text); }
+    .chip:hover { background-color: var(--wc-bg-hi); color: var(--text); }
+    .half:not(.ro):hover { background-color: var(--hover-strong); color: var(--text); }
   }
 
   /* 分体胶囊：底色与描边在外层，两半透明 + 圆角继承（官方 group/split 的搬运） */
   .split {
     display: inline-flex; align-items: center;
     border-radius: var(--wc-r);
-    background-color: var(--bg); background-image: linear-gradient(var(--hover), var(--hover));
+    background-color: var(--wc-bg);
     box-shadow: var(--wc-ring);
     min-width: 0; max-width: 100%;
   }

@@ -42,6 +42,7 @@ import {
 } from "./memory.ts";
 import { prefValue } from "./prefs.ts";
 import { createAdapter } from "./providers/registry.ts";
+import { resolveLegacyProvider } from "./legacy-local.ts";
 import type { ProviderAdapter, ProviderId } from "./providers/types.ts";
 import { isQuickPath } from "./quick.ts";
 import { quoteInUserLines, sessionTranscript, workspaceSessions, type TranscriptLine } from "./session-search.ts";
@@ -628,8 +629,10 @@ function dreamModel(sessions: readonly SessionMeta[]): { provider: ProviderId; m
 }
 
 async function adapterFor(sessions: readonly SessionMeta[]): Promise<{ adapter: ProviderAdapter; label: string } | null> {
-  const pick = dreamModel(sessions);
-  if (!pick) return null;
+  const raw = dreamModel(sessions);
+  if (!raw) return null;
+  // 旧的本机厂商（local/<型号>）：换成接替它的插件服务（没有插件就没有 Key，这次不整理）
+  const pick = resolveLegacyProvider(raw.provider, raw.model) as { provider: ProviderId; model: string };
   // 会话记录里存着它当时的地址（自定义地址的内置厂商要用它）
   const rec = !process.env.DIMENSIO_MEMORY_DREAM_MODEL && sessions[0] ? await loadSession(sessions[0].id).catch(() => null) : null;
   const apiKey = resolveKey(pick.provider);

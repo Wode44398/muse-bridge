@@ -2,12 +2,16 @@
 // agy 的模型额度分两组且正交：'gemini'（gemini-5h / gemini-weekly）与 '3p'（3p-5h / 3p-weekly，Claude & GPT）。
 // 一组跑满不拖累另一组；每个请求带 requestId=agent/<acpSid>/... 和 request.sessionId，
 // 因此智能分派可以按「会话 × 模型分组」各自绑号，多任务并发自动分号，快满或撞 429 时段中无缝切换。
+// 冻结的号（accounts.mjs setFreeze）不进任何候选：选号、打分、撞墙接手都只看 routableAccounts()；绑在冻结号上的会话
+// 下一个请求就重新落位（理由 'frozen'）。激活号恒不冻结，所以路由关着时直接用激活号也碰不到冻结的号。
 
 import path from 'node:path';
 import { DATA_ROOT } from '@bridge/core/runtime/paths.mjs';
 import { readJson, writeJson } from '@bridge/core/jsonfile.mjs';
 import {
   listAccounts,
+  routableAccounts,
+  accountFrozen,
   activeAccountId,
   setActive,
   routerSettings,
@@ -193,7 +197,7 @@ function loadScore(accountId, model, now = Date.now()) {
 }
 
 function pickUsable(model, { exclude = '', priority = false, fallback = false, now = Date.now() } = {}) {
-  const all = listAccounts().map((a, i) => ({ id: a.id, i })).filter((a) => a.id !== exclude);
+  const all = routableAccounts().map((a, i) => ({ id: a.id, i })).filter((a) => a.id !== exclude);
   let usable = all.filter((a) => !accountBlock(a.id, model, { soft: seamlessActive(), now }));
   if (!usable.length && fallback && seamlessActive()) {
     usable = all.filter((a) => !accountBlock(a.id, model, { soft: false, now }));
@@ -320,7 +324,7 @@ export function dispatchEnd(task, usageTokens = 0) {
 
 export function boundAccountForSession(sid, model = '') {
   if (!sid) return '';
-  const accounts = listAccounts();
+  const accounts = routableAccounts();
   const exists = (id) => !!id && accounts.some((a) => a.id === id);
   if (model) {
     const t = tasks.get(`${sid}|${groupOfModel(model)}`);
@@ -352,11 +356,11 @@ export async function pickForRequest({
   isPrimaryTurnStart = false,
   now = Date.now(),
 } = {}) {
-  const accounts = listAccounts();
   const curActive = activeAccountId();
-  if (!routerEnabled() || accounts.length < 2) {
+  if (!routerEnabled()) {
     return { accountId: curActive, task: null, entry: null };
   }
+  const accounts = routableAccounts();
 
   const group = groupOfModel(model);
   const resolvedSid = resolveAcpSessionId(sid, innerSid);
@@ -380,8 +384,9 @@ export async function pickForRequest({
     const warm = !!cur && (now - (task.lastUsed || 0) < WARM_TTL_MS);
 
     // 续传腿（continuation_token）绝不主动软换号，避免破坏服务端续传上下文。
-    if (cur && hasContinuation) {
-      return { accountId: cur, task, entry: null };
+    // 刚被冻结的号也让它把这一条回答续完：续传腿属于已经发出的那个请求，换号续不上；下一个请求才换走。
+    if (hasContinuation && (cur || accountFrozen(task.acct))) {
+      return { accountId: cur || task.acct, task, entry: null };
     }
 
     if (cur && running) {
@@ -410,18 +415,21 @@ export async function pickForRequest({
     if (!rows.length) return { accountId: cur || curActive, task, entry: null };
     const best = rows[0].id;
     if (best === cur) return { accountId: cur, task, entry: null };
+    // 原来绑的号被冻结了：记成从它换走（前端照样提示换号），不算新会话落位
+    const thawFrom = !cur && task.acct && accountFrozen(task.acct) ? task.acct : '';
+    const from = cur || thawFrom;
     const cb = cur ? accountBlock(cur, model, { soft: seamlessActive(), now }) : null;
     const hb = cb ? accountBlock(cur, model, { soft: false, now }) : null;
-    const kind = !cur ? 'place' : cb ? 'move' : 'rebalance';
-    const reason = cb ? (hb ? hb.type || 'limit' : 'near:' + (cb.type || 'limit')) : smartReason(rows, cur);
+    const kind = thawFrom ? 'move' : !cur ? 'place' : cb ? 'move' : 'rebalance';
+    const reason = thawFrom ? 'frozen' : cb ? (hb ? hb.type || 'limit' : 'near:' + (cb.type || 'limit')) : smartReason(rows, cur);
     task.acct = best;
     schedulePersist();
     const entry = {
       at: now, kind, sid: resolvedSid, label: sessionLabels.get(resolvedSid) || '',
-      group, from: cur || '', to: best, fromLabel: cur ? labelOf(cur) : '', toLabel: labelOf(best), reason, model,
+      group, from: from || '', to: best, fromLabel: from ? labelOf(from) : '', toLabel: labelOf(best), reason, model,
     };
     pushLog(entry);
-    console.log(`[agy-pool] ${kind} ${resolvedSid.slice(0, 8)} ${group} ${cur ? entry.fromLabel + ' → ' : '→ '}${entry.toLabel} (${reason})`);
+    console.log(`[agy-pool] ${kind} ${resolvedSid.slice(0, 8)} ${group} ${from ? entry.fromLabel + ' → ' : '→ '}${entry.toLabel} (${reason})`);
     return { accountId: best, task, entry: kind === 'place' ? null : entry };
   }
 
@@ -501,8 +509,8 @@ export async function noteLimitHit(accountId, {
   }
 
   if (!routerEnabled()) return null;
-  const accounts = listAccounts();
-  if (accounts.length < 2) return null;
+  const accounts = routableAccounts();
+  if (accounts.length < 1 || (accounts.length === 1 && accounts[0].id === accountId)) return null;
 
   if (smartActive()) {
     if (!sid) return null;

@@ -215,3 +215,31 @@ test('export default 与具名导出两种写法都认', async () => {
   assert.deepEqual(hit, [['d1', true], ['d2', 'x']]);
   assert.deepEqual(Object.keys(k.get('d2').schema), ['b']);
 });
+
+test('停用原因（12-04）：撤销回调里读 ctx.disposeReason（disable / config / reload / uninstall / shutdown / error），回调本身不带参数；依赖方跟着同一个', async () => {
+  const k = mk();
+  const got = [];
+  // 回调收到的参数个数记成 a<n>：必须是 0（老插件登记 ac.abort.bind(ac) 这类时，不能把原因塞成 abort 的理由）
+  const def = (id) => ({ apply(ctx) { ctx.onDispose((...args) => got.push(`${id}:a${args.length}:${ctx.disposeReason}`)); } });
+  k.register({ id: 'a', config: { n: { type: 'integer', default: 1 } }, load: async () => def('a') });
+  k.register({ id: 'b', requires: ['a'], load: async () => def('b') });
+  await k.start();
+  await k.setConfig('a', { n: 2 });                     // 没登记 onConfig：整个重启
+  assert.deepEqual(got.splice(0), ['b:a0:config', 'a:a0:config']);
+  await k.reload('a');
+  assert.deepEqual(got.splice(0), ['b:a0:reload', 'a:a0:reload']);
+  await k.setEnabled('b', false);
+  assert.deepEqual(got.splice(0), ['b:a0:disable']);
+  await k.unregister('a');
+  assert.deepEqual(got.splice(0), ['a:a0:uninstall']);
+  await k.register({ id: 'c', load: async () => def('c') });
+  await k.stop();
+  assert.deepEqual(got.splice(0), ['c:a0:shutdown']);
+  // apply 抛错：撤销回调里读到 error
+  const k2 = mk();
+  const g2 = [];
+  k2.register({ id: 'e', load: async () => ({ apply(ctx) { ctx.onDispose(() => g2.push(ctx.disposeReason)); throw new Error('坏了'); } }) });
+  await k2.start();
+  assert.deepEqual(g2, ['error']);
+  assert.equal(k2.get('e').status, 'error');
+});

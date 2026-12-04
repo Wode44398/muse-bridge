@@ -59,6 +59,9 @@ function normalize(id, p) {
     name: p.name ? clip(p.name, 40) : '',
     branchName: p.branchName ? clip(p.branchName, 80) : '',
     project: p.project ? clip(p.project, 80) : '',   // 开到别的项目（项目 id；空 = 父会话所在的项目）
+    // 插件运行模式的形态（'mode:<插件>/<模式>'，runtime/claude-modes.mjs）与附带文件（路径；开的那一刻才读全文）
+    mode: /^mode:[a-z][a-z0-9-]{0,47}\/[a-z][a-z0-9-]{0,31}$/.test(String(p.mode || '')) ? p.mode : '',
+    files: Array.isArray(p.files) ? p.files.filter((f) => typeof f === 'string' && f.trim()).slice(0, 50).map((f) => clip(f, 1024)) : [],
     toolUseId: clip(p.toolUseId, 128),
     asked: clip(p.asked, 300),
     qid: clip(p.qid, 64),

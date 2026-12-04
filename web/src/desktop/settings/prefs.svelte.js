@@ -1,5 +1,5 @@
 // 桌面设置：通用 / 外观的开关、Claude 设置里的绕过确认与分支前缀、全局快捷键、壁纸。外壳 SettingsDesktop.svelte 按原来的先后创建。
-import { ui, prefs, savePrefs, setHomeMode, applyFollowSys, setTheme } from '../../lib/state.svelte.js';
+import { ui, prefs, savePrefs, setHomeMode, applyFollowSys, manualTheme, setTheme } from '../../lib/state.svelte.js';
 import { t, tr } from '../../lib/i18n.js';
 import { np } from '../../lib/notices.svelte.js';
 import { cs } from '../../lib/claudeSettings.svelte.js';
@@ -30,7 +30,7 @@ export function createDeskGeneral(D) {
   const themeNow = $derived(prefs.followSys ? 'auto' : ui.theme === 'light' ? 'light' : 'dark');
   function pickTheme(v) {
     if (v === 'auto') { onFollowSys(true); return; }
-    if (prefs.followSys) { prefs.followSys = false; savePrefs(); }
+    manualTheme();
     setTheme(v);
   }
   function onNoAnim(v) { prefs.noEnterAnim = v; savePrefs(); }
@@ -103,6 +103,8 @@ export function createDeskWallpaper() {
   const gridOf = (ids) => [...ids, ...wp.uploads.map((u) => u.id)];
   // bgStyle 两套外壳共用（lib/settings/common.js）
   function pick(slot, id) { setWp(slot, id); setHomeMode(slot === 'light' ? 'B' : 'A'); }
+  // 明暗通用的壁纸：一选就占两个系统（setWp 里处理），当前是明是暗不动
+  function pickDual(id) { setWp('light', id); }
   let wpErr = $state('');
   let upInputL = $state(), upInputD = $state();
   // 上传前降采样：compressImage（lib/settings/common.js，两套外壳共用）
@@ -121,7 +123,7 @@ export function createDeskWallpaper() {
     } catch { wpErr = t('壁纸上传失败，重试'); }
   }
   return {
-    gridOf, pick, get wpErr() { return wpErr; }, get upInputL() { return upInputL; }, set upInputL(v) { upInputL = v; },
+    gridOf, pick, pickDual, get wpErr() { return wpErr; }, get upInputL() { return upInputL; }, set upInputL(v) { upInputL = v; },
     get upInputD() { return upInputD; }, set upInputD(v) { upInputD = v; }, onUpload,
   };
 }

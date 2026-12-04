@@ -34,7 +34,7 @@
       <!-- transform 造 containing block：工作空间页的 fixed 根 / 浮层 / 菜单全被圈进这张卡 -->
       <div class="wb-embed">
         <WorkspaceEmbed {wide} guest={snap} ws={files.ws} home={files.home} {rootName} initialPath={files.rel}
-          initialOpen={files.open || ''} {previewHost} {theme} onExit={onExitFiles} />
+          initialOpen={files.open || ''} sessionKey={`${host.id}|${st.ws}|${files.key}`} {previewHost} {theme} onExit={onExitFiles} />
         <MediaViewer host={host.previewHost} />
       </div>
     {/key}

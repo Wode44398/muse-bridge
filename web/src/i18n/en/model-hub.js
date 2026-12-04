@@ -106,4 +106,8 @@ export default {
   '正在加…': 'Adding…',
   '已加上': 'Added',
   '没加上': 'Couldn’t add',
+  // 本机图像模型被「本机模型」插件接管（12-04 第二轮）
+  '由「{name}」插件管理': 'Managed by the {name} plugin',
+  '什么时候加载、启动参数在插件里改': 'Loading and launch settings are in the plugin',
+  '插件管理': 'Plugin-managed',
 };

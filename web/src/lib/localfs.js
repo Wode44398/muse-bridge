@@ -92,6 +92,68 @@ export function localWriteB64(rel, b64) {
   catch (e) { return { error: String(e?.message ?? e) }; }
 }
 
+// —— 大文件分块读写（新 apk 的 localReadB64At / localWriteB64Chunk）——
+// 整份 localReadB64 原生封顶 8MB（超了读回来是截断的），localWrite 要把整份 base64 一次塞过 JS 桥；
+// 分块后每次只过 2MB，大小只受手机内存 / 服务端上传上限约束。旧 apk 没有这两个接口时退回整份读写。
+const IO_CHUNK = 2 * 1024 * 1024;   // 原生单次封顶 4MB
+const LEGACY_READ_MAX = 8 * 1024 * 1024;   // 旧接口 localReadB64 的原生上限
+export function hasLocalChunkIO() { const s = S(); return !!(s && typeof s.localReadB64At === 'function' && typeof s.localWriteB64Chunk === 'function'); }
+const b64Bytes = (b64) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+const blobB64 = (blob) => new Promise((res, rej) => {
+  const fr = new FileReader();
+  fr.onload = () => res(String(fr.result).replace(/^data:[^,]*,/, ''));
+  fr.onerror = () => rej(fr.error || new Error(t('读取文件失败')));
+  fr.readAsDataURL(blob);
+});
+const yieldUi = () => new Promise((r) => setTimeout(r, 0));
+
+/** 手机本地文件整份读成 Blob（用来走 api.uploadBlob 分段上传）。读不到 / 旧 apk 上超过 8MB 时回 null。 */
+export async function localReadBlob(rel, type = '') {
+  const s = S();
+  const opts = type ? { type } : undefined;
+  if (s && typeof s.localReadB64At === 'function') {
+    const parts = [];
+    for (let off = 0; ;) {
+      const b64 = s.localReadB64At(rel, off, IO_CHUNK);
+      if (b64 == null) return null;   // 出错（没授权 / 不存在）
+      if (!b64) break;                // 文件尾
+      const bytes = b64Bytes(b64);
+      parts.push(bytes);
+      off += bytes.length;
+      if (bytes.length < IO_CHUNK) break;
+      await yieldUi();                 // 同步 JS 桥调用，块间让一下主线程，别把页面卡死
+    }
+    return new Blob(parts, opts);
+  }
+  // 旧 apk：整份读，原生只给前 8MB——确认没超才用，免得传上去一个截断的文件
+  if (hasLocalStat()) { const st = localStat(rel); if (st && st.size > LEGACY_READ_MAX) return null; }
+  const b64 = localReadB64(rel);
+  return b64 ? new Blob([b64Bytes(b64)], opts) : null;
+}
+
+/** 把 Blob / File 写进手机本地（同名覆盖，调用方自己避让）。新 apk 分块追加写；旧 apk 退回整份 localWriteB64。回 {ok,name}/{error}。 */
+export async function localWriteBlob(rel, blob) {
+  const s = S();
+  if (!s || typeof s.localWriteB64Chunk !== 'function') {
+    let b64;
+    try { b64 = await blobB64(blob); } catch (e) { return { error: String(e?.message ?? e) }; }
+    return localWriteB64(rel, b64);
+  }
+  let name = '';
+  for (let off = 0; off === 0 || off < blob.size; off += IO_CHUNK) {
+    let r;
+    try { r = JSON.parse(s.localWriteB64Chunk(rel, await blobB64(blob.slice(off, off + IO_CHUNK)), off > 0)) || {}; }
+    catch (e) { r = { error: String(e?.message ?? e) }; }
+    if (!r.ok) {
+      if (off > 0) { try { s.localDelete?.(rel); } catch {} }   // 写了一半的残件删掉
+      return { error: r.error || t('写入失败') };
+    }
+    name = r.name || name;
+    if (!blob.size) break;
+  }
+  return { ok: true, name };
+}
+
 // —— 长按菜单写操作：删除 / 重命名 / 移动 / 复制。新 apk 才有这些原生接口，逐个
 //    feature-detect（旧 apk 前端隐藏对应菜单项）。原生返回 {ok,name}/{ok:false,error}，
 //    这里统一解析成 {ok,name}/{error}。注意：这些是同步 JS 桥调用，大文件夹 move/copy
@@ -119,6 +181,16 @@ export function shareFile(url, rel, name, isLocal) {
   const s = S();
   if (!s || typeof s.shareFile !== 'function') return false;
   try { s.shareFile(url || '', rel || '', name || '', !!isLocal); return true; } catch { return false; }
+}
+// 多项分享（系统 ACTION_SEND_MULTIPLE，工作空间多选后的「分享」用）：items＝[{ url, rel, name, isLocal }]，每项含义同 shareFile。
+// 旧 apk 没有这个接口：hasShareMany() 为 false，调用方改走别的路（一条分享链接 / 提示升级），不要逐个弹系统分享面板。
+export function hasShareMany() { const s = S(); return !!(s && typeof s.shareFiles === 'function'); }
+export function shareFiles(items) {
+  const s = S();
+  if (!s || typeof s.shareFiles !== 'function') return false;
+  const list = (items || []).map((it) => ({ url: it.url || '', rel: it.rel || '', name: it.name || '', isLocal: !!it.isLocal }));
+  if (!list.length) return false;
+  try { s.shareFiles(JSON.stringify(list)); return true; } catch { return false; }
 }
 export function hasOpenWith() { const s = S(); return !!(s && typeof s.openWith === 'function'); }
 export function openWith(url, rel, name, isLocal) {

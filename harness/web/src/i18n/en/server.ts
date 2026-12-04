@@ -33,9 +33,11 @@ export default {
   // 活动行（输入框上方一行）：尽量短
   "答复先撤回：改了代码，但还没有通过的验证，正在让它补跑检查":
     "Response withdrawn: code changed but no check has passed. Asking the agent to run checks.",
-  // 胶囊在输入框里的英文名是「Local model: …」（hx-composer「本机模型：{status}」）
-  "本机模型没有启动（llama-server 不在运行）：在输入框的「本机」胶囊里启动它，或换一个模型":
-    "The local model isn’t started (llama-server isn’t running). Start it from the “Local model” capsule in the composer, or switch models.",
+  // 本机模型 12-04 起是 bridge 插件「本机模型」的路由（netwait.ts localRouterDown）；旧会话没有插件接管时（legacy-local.ts）
+  "本机模型路由连不上：插件可能没开（{error}）。在 设置 › 扩展 里打开「本机模型」，或换一个模型":
+    "Can’t reach the local model router. The plugin may be off ({error}). Turn on “Local models” in Settings › Extensions, or switch models.",
+  "本机模型改成了插件：在 设置 › 扩展 里装上并打开「本机模型」后再试。":
+    "Local models are now a plugin. Install and turn on “Local models” in Settings › Extensions, then try again.",
   "本机模型 {n} 秒还没加载好（{error}）": "The local model still isn’t loaded after {n} sec ({error})",
   "网络 {n} 分钟未恢复（最后一次：{error}）": "The network hasn’t recovered after {n} min (last error: {error})",
 
@@ -427,10 +429,7 @@ export default {
   "最新 Flash · 1M ctx": "Latest Flash · 1M ctx",
   "旗舰 Pro": "Flagship Pro",
   "稳定 · 可关思考": "Stable · Thinking optional",
-  "本机 · 离线可用 · 视觉": "Local · Works offline · Vision",
-  "本机 · 离线可用": "Local · Works offline",
-  "本机 · 离线可用 · 无审查": "Local · Works offline · Uncensored",
-  "本机 · 离线可用 · 无审查 · 视觉": "Local · Works offline · Uncensored · Vision",
+  // 本机模型插件登记的型号显示名（插件沿用以前内置目录里的名字）
   "Strata · 官方 IQ3_S": "Strata · Official IQ3_S",
   "Strata · Orca 无审查 IQ3_XXS": "Strata · Orca uncensored IQ3_XXS",
   "Strata · NVIDIA NVFP4（QAD）": "Strata · NVIDIA NVFP4 (QAD)",

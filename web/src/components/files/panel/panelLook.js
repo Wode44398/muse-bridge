@@ -1,31 +1,92 @@
-// 工作空间（手机 FilesPanel）的纯展示件：线稿字形、位置名与字形、绝对路径换算、日期 / 大小 / 种类文案、传输行文案、文件图标。
+// 工作空间（手机 FilesPanel）的纯展示件：线稿字形、文件 / 文件夹 / 位置图标、位置名、绝对路径换算、日期 / 大小 / 种类文案、传输行文案。
+// 图标是 lib/fileIcons.js 那一套（四个分页共用，不带哪一家的颜色）；这里只管「这一项该画哪一枚、多大」。
 import { locale, t, tr } from '../../../lib/i18n.js';
+import { fileIcon, folderIcon, locIcon, locKind, dirBadge } from '../../../lib/fileIcons.js';
 import { fmtSize, kindOf } from '../../../lib/files/common.js';
 
-export const G = {
-  folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.4h7.4A2.5 2.5 0 0 1 21 9.9v6.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/></svg>',
-  folderAdd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.4h7.4A2.5 2.5 0 0 1 21 9.9v6.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/><path d="M12 11v5M9.5 13.5h5"/></svg>',
-  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>',
-  zip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M7 7V5.5A1.5 1.5 0 0 1 8.5 4h7A1.5 1.5 0 0 1 17 5.5V7"/><path d="M12 11v5M12 16l-2.2-2.2M12 16l2.2-2.2"/></svg>',
-  reveal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7h7l2 2h8v10h-17z"/><path d="M12 12v4M10 14h4"/></svg>',
-  select: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5 11 15.5 16.5 9.5"/></svg>',
-  cloud: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.8 19a4.6 4.6 0 0 1-.6-9.16 5.8 5.8 0 0 1 11.2-1.32A4.9 4.9 0 0 1 16.6 19H6.8Z"/></svg>',
-  pcAdd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6h16v13H4z"/><path d="M8 3v3M16 3v3M12 10v5M9.5 12.5h5"/></svg>',
-  remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>',
+// —— 线稿（操作类图标）：24 网格、1.6 描边，和设置页 / 查看器同一支（设计稿 workspace-redesign-demo/core.js 的 LN）——
+const FOLDER = 'M3.5 7.6A2.6 2.6 0 0 1 6.1 5h3.1c.5 0 1 .2 1.3.6l1.3 1.5h6.1a2.6 2.6 0 0 1 2.6 2.6v7.7a2.6 2.6 0 0 1-2.6 2.6H6.1a2.6 2.6 0 0 1-2.6-2.6z';
+const PAGE = 'M7 3.75h6.6l4.65 4.65V18a2.25 2.25 0 0 1-2.25 2.25H7A2.25 2.25 0 0 1 4.75 18V6A2.25 2.25 0 0 1 7 3.75Z';
+export const LN = {
+  back: '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
+  close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  more: '<circle cx="6" cy="12" r="1.45" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.45" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.45" fill="currentColor" stroke="none"/>',
+  chev: '<path d="m9.5 6.5 5.5 5.5-5.5 5.5"/>',
+  upDown: '<path d="m8 9.5 4-4 4 4M8 14.5l4 4 4-4"/>',
+  check: '<path d="m5.5 12.5 4.25 4.25L18.5 8"/>',
+  plus: '<path d="M12 5.5v13M5.5 12h13"/>',
+  search: '<circle cx="10.75" cy="10.75" r="6.25"/><path d="m15.4 15.4 4.35 4.35"/>',
+  share: '<path d="M12 3.75v11M8 7.5l4-3.75 4 3.75"/><path d="M8.5 10.5H7a2.5 2.5 0 0 0-2.5 2.5v5A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-5a2.5 2.5 0 0 0-2.5-2.5h-1.5"/>',
+  info: '<circle cx="12" cy="12" r="8.25"/><path d="M12 11v5"/><path d="M12 7.9h.01" stroke-width="2.3"/>',
+  external: '<path d="M13.75 4.75h5.5v5.5M19 5l-8 8"/><path d="M17.25 13.75v4a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5v-9.5a1.5 1.5 0 0 1 1.5-1.5h4"/>',
+  folder: `<path d="${FOLDER}"/><path d="M3.5 10.5h17"/>`,
+  folderAdd: `<path d="${FOLDER}"/><path d="M12 10.75v5.5M9.25 13.5h5.5"/>`,
+  move: `<path d="${FOLDER}"/><path d="M9 13.5h6M12.75 11.25 15 13.5l-2.25 2.25"/>`,
+  reveal: `<path d="${FOLDER}"/><circle cx="12" cy="13.6" r="2.1"/>`,
+  fileAdd: `<path d="${PAGE}"/><path d="M13.5 3.9V8.5h4.6"/><path d="M11.5 12.25v5M9 14.75h5"/>`,
+  upload: '<path d="M12 15V4.75M7.75 9 12 4.75 16.25 9"/><path d="M5 19.5h14"/>',
+  download: '<path d="M12 4.5v10M7.75 10.5 12 14.75l4.25-4.25"/><path d="M5 19.5h14"/>',
+  rename: '<path d="M4.75 19.25h14.5"/><path d="M14.25 5.25l3 3-7.5 7.5H6.75v-3z"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.25" height="11.25" rx="2.4"/><path d="M15.5 8.5V6.6a2.35 2.35 0 0 0-2.35-2.35H6.6A2.35 2.35 0 0 0 4.25 6.6v6.55a2.35 2.35 0 0 0 2.35 2.35h1.9"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1.5-1.5"/>',
+  trash: '<path d="M5 7h14M10 4h4"/><path d="M7 7l.8 11.2a2 2 0 0 0 2 1.8h4.4a2 2 0 0 0 2-1.8L17 7"/>',
+  sendAi: '<path d="M11 4c.55 3.95 2.55 5.95 6.5 6.5-3.95.55-5.95 2.55-6.5 6.5-.55-3.95-2.55-5.95-6.5-6.5C8.45 9.95 10.45 7.95 11 4Z"/><path d="M18 14.75c.22 1.5.98 2.27 2.5 2.5-1.52.23-2.28.99-2.5 2.5-.22-1.51-.98-2.27-2.5-2.5 1.52-.23 2.28-1 2.5-2.5Z"/>',
+  zip: '<rect x="4.75" y="3.75" width="14.5" height="16.5" rx="2.4"/><path d="M12 3.75v1.5M12 7.25v1.5"/><rect x="9.9" y="11.4" width="4.2" height="5.2" rx="1.3"/>',
+  unzip: '<path d="M4.75 12.5v5.4a2.35 2.35 0 0 0 2.35 2.35h9.8a2.35 2.35 0 0 0 2.35-2.35V12.5"/><path d="M12 15.5V4M8.25 7.5 12 3.75l3.75 3.75"/>',
+  select: '<circle cx="12" cy="12" r="8.25"/><path d="m8.25 12.4 2.6 2.6 4.9-5.4"/>',
+  list: '<path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" stroke-width="2.2"/>',
+  grid: '<rect x="4" y="4" width="6.75" height="6.75" rx="1.8"/><rect x="13.25" y="4" width="6.75" height="6.75" rx="1.8"/><rect x="4" y="13.25" width="6.75" height="6.75" rx="1.8"/><rect x="13.25" y="13.25" width="6.75" height="6.75" rx="1.8"/>',
+  large: '<rect x="4" y="4" width="16" height="9.5" rx="2.2"/><path d="M4.5 17h9M4.5 20h6"/>',
+  sortUp: '<path d="M12 19V5.5M6.75 10.25 12 5l5.25 5.25"/>',
+  sortDown: '<path d="M12 5v13.5M6.75 13.75 12 19l5.25-5.25"/>',
+  eye: '<path d="M2.75 12S6.1 5.75 12 5.75 21.25 12 21.25 12 17.9 18.25 12 18.25 2.75 12 2.75 12Z"/><circle cx="12" cy="12" r="2.75"/>',
+  eyeOff: '<path d="M2.75 12S6.1 5.75 12 5.75 21.25 12 21.25 12 17.9 18.25 12 18.25 2.75 12 2.75 12Z"/><circle cx="12" cy="12" r="2.75"/><path d="M4.5 4.5l15 15"/>',
+  xfer: '<path d="M8 19V5.5M4.75 8.75 8 5.5l3.25 3.25M16 5v13.5M12.75 15.25 16 18.5l3.25-3.25"/>',
+  play: '<path d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.2-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6Z" fill="currentColor" stroke="none"/>',
+  phone: '<rect x="7" y="2.75" width="10" height="18.5" rx="2.6"/><path d="M10.5 18.1h3"/>',
+  desktop: '<rect x="3" y="4" width="18" height="12.5" rx="2.2"/><path d="M9 20.25h6M12 16.5v3.75"/>',
+  minus: '<circle cx="12" cy="12" r="8.25"/><path d="M8.25 12h7.5"/>',
+  warn: '<path d="M12 4.25 21 19.5H3z"/><path d="M12 10v4.5"/><path d="M12 17h.01" stroke-width="2.3"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="9.75" rx="2.4"/><path d="M8.25 10.5V8a3.75 3.75 0 0 1 7.5 0v2.5"/>',
+  grip: '<circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
 };
-// 「发送给 AI」各目标的小图标（白字形，垫在 kit 彩色圆角方块上，同设置页 IconTile）
+/** 一枚线稿的整段标记（{@html} 用）；颜色跟所在处的 color */
+export const ln = (name, size = 20, sw) => `<svg class="ln" width="${size}" height="${size}" viewBox="0 0 24 24"${sw ? ` stroke-width="${sw}"` : ''} aria-hidden="true">${LN[name] || ''}</svg>`;
+/** 勾选圈：圈 + 一笔勾（勾是描出来的） */
+export const CHK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="c-bg" cx="12" cy="12" r="10.4"/><path class="c-ok" d="M7.4 12.3l3.1 3.1 6.1-6.5"/></svg>';
+/** 下拉刷新那枚月桥：拱、水面线、倒影（三段各自描） */
+export const MOON = '<svg class="mb" viewBox="0 0 48 30" aria-hidden="true"><path class="arch" d="M10.8 20a13.2 13.2 0 0 1 26.4 0" pathLength="1"/><path class="water" d="M5.5 20h37" pathLength="1"/><path class="refl" d="M14.6 24.4a13.2 13.2 0 0 0 18.8 0" pathLength="1"/></svg>';
+/** 传输中的那一圈（套在图标外面 / 顶栏传输钮里） */
+export const RING = '<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="tr" cx="18" cy="18" r="16"/><circle class="pr" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>';
+
+// 菜单条目的图标（ios27/MorphMenu 的 icon：21 见方）
+export const G = Object.fromEntries(['folder', 'folderAdd', 'move', 'copy', 'zip', 'unzip', 'reveal', 'select', 'upload', 'download', 'fileAdd', 'rename', 'info', 'link', 'share', 'external', 'trash', 'sendAi', 'list', 'grid', 'large', 'sortUp', 'sortDown', 'eye', 'eyeOff', 'phone', 'desktop', 'plus'].map((k) => [k, ln(k, 21)]));
+G.remove = ln('minus', 21); G.pcAdd = ln('desktop', 21); G.preview = ln('eye', 21);
+
+// —— 图标：这一项该画哪一枚 ——
+/** 文件夹的压印：按名字认的那几个优先；其次是服务端补充元数据里标的代码仓库 */
+export const badgeOf = (it, meta) => dirBadge(it?.name) || (meta?.repo ? 'repo' : '');
+export const isHid = (it) => String(it?.name || '').startsWith('.');
+/** 文件夹图标。meta＝这一项的补充元数据（项目数 n、是不是仓库），没有就按「里面有东西」画 */
+export const dirIcon = (it, size, meta, o = {}) => folderIcon({ size, badge: badgeOf(it, meta), empty: meta?.n === 0, hidden: isHid(it), open: !!o.open });
+export { fileIcon };
+/** 位置（工作空间 / 主目录 / 各盘 / 手机 / 这台电脑）的字形 */
+export const locGlyph = (l, size = 20) => locIcon(locKind(/^drive-/.test(l?.id || '') ? 'drive' : l?.id), { size });
+export const locIconOf = (kind, size = 20) => locIcon(kind, { size });
+// 「发送给 AI」各目标的小图标：墨线，垫在中性的小方块上（这一页不带哪一家的颜色；真有应用图标的用图）
 // Media Studio 用自己的 App 瓦片：暖墨方块 + 象牙标（同 assets/icons/studio.svg，scripts/brand/studio-mark.cjs）
 export const STUDIO_TILE = 'linear-gradient(#282521, #0f0e0c)';
+const ai = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
 export const AI_IC = {
-  claude: '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2.5l2 6.1 6.1 1.9-6.1 2L12 18.5l-2-6 -6.1-2 6.1-1.9z"/></svg>',
-  video: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.2l4.6 2.8L10 14.8z" fill="#fff" stroke="none"/></svg>',
-  image: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.5" fill="#fff" stroke="none"/><path d="M4 16.5l5-4 4 3 3-2 4 3"/></svg>',
-  audio: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"><path d="M5 10v4M9 7.5v9M13 9v6M17 6v12M21 10v4"/></svg>',
-  music: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="2.6" fill="#fff" stroke="none"/><circle cx="17" cy="16" r="2.6" fill="#fff" stroke="none"/></svg>',
-  first: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7.5 5.5v13" stroke-width="2.6"/></svg>',
-  last: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M16.5 5.5v13" stroke-width="2.6"/></svg>',
-  ref: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8.5v7M8.5 12h7"/></svg>',
-  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></svg>',
+  claude: ai('<path d="M12 3.5c.7 5 3.5 7.8 8.5 8.5-5 .7-7.8 3.5-8.5 8.5-.7-5-3.5-7.8-8.5-8.5 5-.7 7.8-3.5 8.5-8.5Z"/>'),
+  video: ai('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.2l4.6 2.8L10 14.8z" fill="currentColor" stroke="none"/>'),
+  image: ai('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.5" fill="currentColor" stroke="none"/><path d="M4 16.5l5-4 4 3 3-2 4 3"/>'),
+  audio: ai('<path d="M5 10v4M9 7.5v9M13 9v6M17 6v12M21 10v4"/>'),
+  music: ai('<path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="2.6" fill="currentColor" stroke="none"/><circle cx="17" cy="16" r="2.6" fill="currentColor" stroke="none"/>'),
+  first: ai('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7.5 5.5v13" stroke-width="2.6"/>'),
+  last: ai('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M16.5 5.5v13" stroke-width="2.6"/>'),
+  ref: ai('<circle cx="12" cy="12" r="8"/><path d="M12 8.5v7M8.5 12h7"/>'),
+  plus: ai('<path d="M12 5.5v13M5.5 12h13"/>'),
 };
 // target 在 root 之内 → root 相对路径（'/' 分隔，''＝就是根）；不在 → null。Windows 路径不分大小写
 export function relUnderAbs(root, target) {
@@ -47,21 +108,8 @@ export function resolveStart(list, abs) {
   return best;
 }
 export const locLabel = (l) => (/^drive-/.test(l?.id || '') ? t('{d} 盘', { d: String(l.name || '').replace(/:$/, '') }) : tr(l?.name || ''));
-export const LOC_GLYPH = {
-  ws: '<path d="M4 11.2 12 4l8 7.2"/><path d="M6 10v9h12v-9"/>',
-  home: '<circle cx="12" cy="8.4" r="3.4"/><path d="M5.2 19.5c.9-3.4 3.5-5.2 6.8-5.2s5.9 1.8 6.8 5.2"/>',
-  drive: '<rect x="3.5" y="6.5" width="17" height="11" rx="2.6"/><path d="M7.2 13.6h.01M10.6 13.6h6.2"/>',
-  dir: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.4h7.4A2.5 2.5 0 0 1 21 9.9v6.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/>',
-};
-export const locGlyph = (l) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${LOC_GLYPH[l?.id === 'ws' ? 'ws' : l?.id === 'home' ? 'home' : /^drive-/.test(l?.id || '') ? 'drive' : 'dir']}</svg>`;
 // Windows 形态的完整路径（简介里给人看的），盘根 'C:\' 拼子路径不能先剥尾分隔符
 export const winAbs = (root, rel) => (rel ? (/[\\/]$/.test(root) ? root : root + '\\') + rel : root).replace(/\//g, '\\');
-export const rootIcon = (mode) => (mode === 'all' ? PHONE_GLYPH : FOLDER_GLYPH);
-export const FICON = {
-  apk: '#34c759', md: '#8e8e93', text: '#8e8e93', doc: '#8e8e93', pdf: '#ff383c',
-  zip: '#ff8d28', mov: '#6d7cff', img: '#0088ff', audio: '#ff2d55',
-};
-export const iconColor = (name) => FICON[kindOf(name)] || '#8e8e93';
 // 格式器按需建一次复用（fmtTime 每行文件都调；切语言会整页重载，locale 运行期不变）
 export const DTF = {};
 export const dtf = (k, o) => (DTF[k] ??= new Intl.DateTimeFormat(locale(), o));
@@ -102,36 +150,4 @@ export function xferDetail(tk) {
   const amount = tk.total > 0 ? fmtSize(tk.sent) + ' / ' + fmtSize(tk.total) : fmtSize(tk.sent);
   if (tk.note === 'retry') return amount + ' · ' + t('网络不稳，重连中…');
   return amount + (tk.bps > 0 ? ' · ' + fmtSize(tk.bps) + '/s' : '');
-}
-
-// 「本地位置」行图标：文件夹（蓝）/ 整机存储（绿手机）
-export const FOLDER_GLYPH = '<svg viewBox="0 0 24 24" fill="none" stroke="#0088ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.4h7.4A2.5 2.5 0 0 1 21 9.9v6.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/></svg>';
-export const PHONE_GLYPH = '<svg viewBox="0 0 24 24" fill="none" stroke="#34c759" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.5 18.6h3"/></svg>';
-export const PC_GLYPH = '<svg viewBox="0 0 24 24" fill="none" stroke="#34c759" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></svg>';
-export const GLYPH = {
-  img: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.4"/><circle cx="9" cy="9.6" r="1.7"/><path d="m6 17 4.2-4.4 3 3 2.4-2.5 2.9 3.1"/>',
-  mov: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.6"/><path d="m10.3 9.5 4.4 2.5-4.4 2.5v-5Z" fill="#fff" stroke="none"/>',
-  audio: '<path d="M9 17.5V6.8l9-2v10.7"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="15.8" cy="15.5" r="2.3"/>',
-  pdf: '<path d="M6 3.5h8l4 4V20.5h-12V3.5Z"/><path d="M14 3.5v4h4"/>',
-  zip: '<rect x="4.5" y="6" width="15" height="13" rx="2.4"/><path d="M12 6v13" stroke-dasharray="2.4 2"/>',
-  apk: '<rect x="7" y="3" width="10" height="18" rx="2.4"/><path d="M10.5 18h3"/>',
-  md: '<path d="M6 3.5h8l4 4V20.5h-12V3.5Z"/><path d="M14 3.5v4h4"/><path d="M9 12h6M9 15.5h6"/>',
-  text: '<path d="M6 3.5h8l4 4V20.5h-12V3.5Z"/><path d="M14 3.5v4h4"/><path d="M9 12h6M9 15.5h4"/>',
-  doc: '<path d="M6 3.5h8l4 4V20.5h-12V3.5Z"/><path d="M14 3.5v4h4"/>',
-  dir: '<path d="M3.5 7.2c0-1.5 1.2-2.7 2.7-2.7h3.4l2 2.3h6.2c1.5 0 2.7 1.2 2.7 2.7v8.3c0 1.5-1.2 2.7-2.7 2.7H6.2c-1.5 0-2.7-1.2-2.7-2.7z"/>',
-};
-export const fileGlyph = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${GLYPH[k] || GLYPH.doc}</svg>`;
-
-// iOS 文件 app 原版风文件图标：白色文档纸 + 右上折角 + 底部彩色类型标签条
-export const TYPE_COLOR = { pdf: '#ff3b30', img: '#32ade6', mov: '#5856d6', audio: '#ff2d55', zip: '#ff9500', md: '#8e8e93', text: '#8e8e93', apk: '#34c759', doc: '#007aff' };
-export function fileIcon(name) {
-  const k = kindOf(name);
-  const c = TYPE_COLOR[k] || '#007aff';
-  const label = name.includes('.') ? (name.split('.').pop() || '').toUpperCase().slice(0, 4) : '';
-  return `<svg viewBox="0 0 28 34" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path d="M3 4a3 3 0 0 1 3-3h11.5L25 8.5V30a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V4Z" fill="#fff" stroke="#d6d6da" stroke-width="1"/>
-    <path d="M17.5 1 25 8.5h-5.5A2 2 0 0 1 17.5 6.5V1Z" fill="#e6e6ea"/>
-    <rect x="3" y="20.5" width="22" height="9.5" rx="2.6" fill="${c}"/>
-    ${label ? `<text x="14" y="27.4" font-size="6" font-weight="700" letter-spacing="-.2" fill="#fff" text-anchor="middle" font-family="-apple-system,'SF Pro Text',sans-serif">${label}</text>` : ''}
-  </svg>`;
 }

@@ -16,6 +16,9 @@
 //   login?：这个号的「完整登录」凭据（{ accessToken, refreshToken, expiresAt, scopes, email, orgUuid, … }，带 user:profile）。
 //   只给读账号级信息的功能用（重置卡，limit-resets.mjs）；跑对话仍用 token。换了 token 就清掉（可能已不是同一个订阅）。
 //   tokenFrom?：'env' = 从只经环境变量给的 CLAUDE_CODE_OAUTH_TOKEN 播种的号，令牌只在内存里，落盘留空（见 persist）。
+//   freeze?：{ at, until }——管理员把这个号冻结了（不接新请求、路由不选它，到点自动解冻；口径见 pool-freeze.mjs）。
+//   激活号恒不冻结：冻结激活号时当场把激活号换到第一个没冻结的号，切号、删号、启动时都守着这一条——
+//   不经路由的那几条路（路由关着、旁路请求）都直接用激活号，靠它保证冻结的号一个请求都不接。
 //   claudeActiveAccount: <id>
 // 迁移：若无 claudeAccounts 但有旧的 oauthToken，自动播种一个「默认账号」。
 
@@ -25,6 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { CONFIG_PATH, OAUTH, OAUTH_ENV_ONLY, API_KEY_FROM_CONFIG, API_KEY_SOURCE } from '../config/index.mjs';
 import { memberEngineBase } from './member-boundary.mjs';
+import { FREEZE_ERR, freezeView, isFrozen, makeFreeze, normFreeze } from './pool-freeze.mjs';
 
 let accounts = [];   // [{ id, label, token }]
 let activeId = '';
@@ -48,6 +52,7 @@ export const MANUAL_PLANS = ['pro', 'max5x', 'ultra'];
 const normPlan = (p) => { const v = String(p || '').trim().toLowerCase(); return MANUAL_PLANS.includes(v) ? v : ''; };
 
 function newId() { return 'a-' + randomBytes(4).toString('hex'); }
+function byId(id) { return accounts.find((a) => a.id === id) || null; }
 
 function init() {
   const raw = loadRaw();
@@ -57,9 +62,12 @@ function init() {
       // 认不出的字段原样留着、落盘时照写回去（开源路线 C14：新版本加的字段，装回旧版本也不丢）。
       // 其中 groups（[组 id]，缺省 = 所有人可用）是给将来「按组分配号」预留的，今天不参与选号（run-as.mjs accountGroups）。
       .map((a) => ({ ...a, id: String(a.id || newId()), label: String(a.label || ''), token: String(a.token || '') }))
-      .map((a) => (a.tokenFrom === 'env' && !a.token ? { ...a, token: OAUTH || '' } : a));
+      .map((a) => (a.tokenFrom === 'env' && !a.token ? { ...a, token: OAUTH || '' } : a))
+      .map((a) => { const f = normFreeze(a.freeze); const { freeze: _f, ...rest } = a; return f ? { ...rest, freeze: f } : rest; });
     activeId = (raw.claudeActiveAccount && accounts.some((a) => a.id === raw.claudeActiveAccount))
       ? raw.claudeActiveAccount : accounts[0].id;
+    // 激活号冻结着（手改了配置、旧版本留下的）：换到第一个没冻结的号
+    if (isFrozen(byId(activeId))) { const ok = accounts.find((a) => !isFrozen(a)); if (ok) activeId = ok.id; }
   } else {
     // 从旧的 config.oauthToken 播种一个默认账号（token 可能为空——那就代表「用 ~/.claude
     // 里已登录的凭证」，不注入覆盖，行为与迁移前完全一致）。
@@ -83,8 +91,13 @@ export function listAccounts() {
   return accounts.map((a) => ({
     id: a.id, label: a.label, active: a.id === activeId,
     hasToken: !!a.token, tokenTail: a.token ? a.token.slice(-6) : '', plan: normPlan(a.plan),
+    ...freezeView(a),
   }));
 }
+
+// 路由能选的号（没冻结的），列表顺序不变。号池路由（account-router.mjs）算候选只看它。
+export function routableAccounts() { return listAccounts().filter((a) => !a.frozen); }
+export function accountFrozen(id) { return isFrozen(byId(id)); }
 
 // 这个号的完整登录凭据（见文件头 login 字段）。服务端内部用，绝不回给前端。
 export function accountLogin(id) { const a = accounts.find((x) => x.id === id); return a && a.login && typeof a.login === 'object' ? { ...a.login } : null; }
@@ -107,8 +120,28 @@ export function accountIdForToken(tok) { const a = tok ? accounts.find((x) => x.
 
 export function setActive(id) {
   if (!accounts.some((a) => a.id === id)) return { error: '无此账号' };
+  if (isFrozen(byId(id))) return { error: FREEZE_ERR.frozenActive };
   activeId = id; persist();
   return { ok: true, active: activeId };
+}
+
+// 冻结 / 解冻。forMs：冻多久（0 = 直到手动解冻）。冻的正是激活号时，激活号换到列表里第一个没冻结的号（回 switchedTo）。
+// 不许把最后一个没冻结的号也冻上：激活号得有地方落。
+export function setFreeze(id, { frozen, forMs = 0 } = {}) {
+  const a = byId(id);
+  if (!a) return { error: '无此账号' };
+  if (!frozen) {
+    delete a.freeze;
+    persist();
+    return { ok: true, frozen: false };
+  }
+  const next = accounts.find((x) => x.id !== id && !isFrozen(x));
+  if (!next) return { error: FREEZE_ERR.lastOne };
+  a.freeze = makeFreeze(forMs);
+  let switchedTo = '';
+  if (activeId === id) { activeId = next.id; switchedTo = next.id; }
+  persist();
+  return { ok: true, frozen: true, until: a.freeze.until, ...(switchedTo ? { switchedTo, active: activeId } : {}) };
 }
 
 export function addAccount({ label, token, plan } = {}) {
@@ -155,9 +188,10 @@ export function deleteAccount(id) {
   const i = accounts.findIndex((a) => a.id === id);
   if (i < 0) return { error: '无此账号' };
   if (accounts.length <= 1) return { error: '至少保留一个账号' };
+  if (!accounts.some((a, j) => j !== i && !isFrozen(a))) return { error: FREEZE_ERR.deleteLeavesFrozen };
   const wasActive = activeId === id;
   accounts.splice(i, 1);
-  if (wasActive) activeId = accounts[0].id;
+  if (wasActive) activeId = (accounts.find((a) => !isFrozen(a)) || accounts[0]).id;
   persist();
   return { ok: true, active: activeId };
 }

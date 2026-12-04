@@ -334,4 +334,8 @@ export default {
   '{msg}。这是管理员共享的服务，地址和 Key 由管理员维护，请联系管理员。': '{msg}. This provider is shared by the admin, who manages its URL and key. Please contact the admin.',
   '服务出错了': 'The provider ran into an error',
   '{msg}（这是管理员共享的服务，请联系管理员）': '{msg} (This provider is shared by the admin. Please contact the admin.)',
+
+  // 本机模型（插件「本机模型」，12-04）：四家型号菜单里本机型号的状态小字
+  '已加载': 'Loaded',
+  '用时加载': 'Loads on use',
 };

@@ -98,3 +98,31 @@ test('历史：ThreadItem 还原成同样的行，侧车补附件', () => {
   assert.deepEqual([side[0].user.text, side[0].answer], ['a', 'b']);
   assert.equal(turnFromHistory({ id: 'x', status: 'completed', items: [] }).adopted, true);
 });
+
+test('思考摘要按条目成行、排在发生的位置；同一条目的几段之间空一行', () => {
+  const t = newTurn({ text: 'hi', live: true });
+  applyEvent(t, { type: 'reasoning', itemId: 'r1', summaryIndex: 0, text: '**看结构**\n\n先读' });
+  applyEvent(t, { type: 'reasoning', itemId: 'r1', summaryIndex: 0, text: '入口' });
+  applyEvent(t, { type: 'reasoning', itemId: 'r1', summaryIndex: 1, text: '**定方案**' });
+  applyEvent(t, { type: 'tool', tool: { kind: 'command', id: 'c1', status: 'completed', command: 'npm test', exitCode: 0 } });
+  applyEvent(t, { type: 'reasoning', itemId: 'r2', summaryIndex: 0, text: '**收尾**' });
+  assert.deepEqual(t.rows.map((r) => r.kind), ['think', 'cmd', 'think']);
+  assert.equal(t.rows[0].text, '**看结构**\n\n先读入口\n\n**定方案**');
+  assert.equal(t.rows[2].text, '**收尾**');
+  assert.ok(t.thinking.includes('先读入口'));
+});
+
+test('历史里的思考摘要也穿插成行', () => {
+  const turn = turnFromHistory({
+    id: 't1', status: 'completed',
+    items: [
+      { type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'hi' }] },
+      { type: 'reasoning', id: 'r1', summary: ['**甲**', '乙'] },
+      { type: 'commandExecution', id: 'c1', status: 'completed', command: 'ls', exitCode: 0 },
+      { type: 'reasoning', id: 'r2', summary: [] },
+      { type: 'agentMessage', id: 'a', text: '好了' },
+    ],
+  });
+  assert.deepEqual(turn.rows.map((r) => r.kind), ['think', 'cmd']);
+  assert.equal(turn.rows[0].text, '**甲**\n\n乙');
+});

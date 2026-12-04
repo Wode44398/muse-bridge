@@ -37,7 +37,7 @@ export function jsonBytes(v) {
 }
 
 // 保留名：主页上 bridge 自带的入口与系统词。插件应用不许叫这些，免得用户分不清哪个是真的（也挡住冒充）。
-export const RESERVED_TITLES = Object.freeze(['Claude', 'ChatGPT', 'Codex', 'dimensio', 'Media Studio', 'Studio',
+export const RESERVED_TITLES = Object.freeze(['Claude', 'Claude Code', 'ChatGPT', 'Codex', 'dimensio', 'Media Studio', 'Studio',
   '工作空间', 'Workspace', '设置', 'Settings', '主页', 'Home', '更多', 'More']);
 const foldTitle = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const RESERVED = new Set(RESERVED_TITLES.map(foldTitle));

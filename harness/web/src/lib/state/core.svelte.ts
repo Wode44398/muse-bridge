@@ -85,8 +85,6 @@ export const app = $state({
   vendorMenu: false, // 厂商切换浮层（左上角 logo 节点呼出）
   // 宿主（bridge 的模型中心）要直接打开某个自定义服务的编辑器：「模型服务」面板挂上后接住、置回 null
   vendorEditReq: null as null | string,
-  // 宿主（bridge 设置页「本机模型」）要打开本机模型面板、看哪一台：有焦点的那格输入框接住后置回 null
-  localMenuReq: null as null | "qwen" | "strata",
   drawer: false,
   sheet: null as null | "settings" | "attach" | "checkpoints" | "setup" | "memory",
   // K4：记忆面板看的是哪个项目（项目菜单里点「项目记忆」时定）

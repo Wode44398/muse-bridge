@@ -17,12 +17,13 @@
   import '../ios27/ink.css';
   import { filePickHost, activeFilePick, settleFilePick, FILE_PICK_MAX } from '../../lib/filePicker.svelte.js';
   import { aboveOpen, OTHER_LAYERS } from '../../lib/pickerLane.svelte.js';
-  import { acceptMatcher, mimeOfName, fmtBytes, crumbsOf, joinRel, parentRel } from '../../lib/pickerCore.js';
+  import { acceptMatcher, fmtBytes, crumbsOf, joinRel, parentRel } from '../../lib/pickerCore.js';
   import { api } from '../../lib/api.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { pushNativeOverlay } from '../../lib/nativeDesktop.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
+  import { dirBadge, fileIcon, folderIcon } from '../../lib/fileIcons.js';
 
   // —— 认领：只有第一个实例干活 ——
   const self = {};
@@ -227,25 +228,7 @@
   }
   function dimClick(id) { const ok = downOnDim; downOnDim = false; if (ok) cancel(id); }
 
-  function kindOf(name) {
-    const m = mimeOfName(name);
-    if (m.startsWith('image/')) return 'img';
-    if (m.startsWith('audio/') || m.startsWith('video/')) return 'media';
-    return 'doc';
-  }
 </script>
-
-{#snippet glyph(kind)}
-  {#if kind === 'dir'}
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.2 7.4c0-1.1.9-1.9 1.9-1.9h3.7c.5 0 1 .2 1.4.6l1.3 1.4h7.4c1.1 0 1.9.9 1.9 1.9v8.4c0 1.1-.9 1.9-1.9 1.9H5.1c-1.1 0-1.9-.9-1.9-1.9V7.4Z" opacity=".9" /></svg>
-  {:else if kind === 'img'}
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.8" y="4.8" width="16.4" height="14.4" rx="2.4" /><circle cx="9" cy="10" r="1.5" /><path d="m4.4 17.2 4.6-4.4 3.4 3 2.6-2.2 4.6 4" /></svg>
-  {:else if kind === 'media'}
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.8" y="4.8" width="16.4" height="14.4" rx="2.4" /><path d="M10.2 9.2v5.6l4.6-2.8-4.6-2.8Z" /></svg>
-  {:else}
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.6h6.4l4.6 4.6v11.2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V4.6c0-.6.4-1 1-1Z" /><path d="M13.2 3.8v4.6h4.6" /></svg>
-  {/if}
-{/snippet}
 
 {#snippet browser(r)}
   <nav class="fp-crumbs" aria-label={t('位置')}>
@@ -280,7 +263,7 @@
       {#each visible as it (it.name)}
         {#if it.isDir}
           <button type="button" class="fp-row" onclick={() => rowClick(it)}>
-            <span class="fp-ic dir">{@render glyph('dir')}</span>
+            <span class="fp-ic">{@html folderIcon({ size: 32, badge: dirBadge(it.name), hidden: it.name.startsWith('.') })}</span>
             <span class="fp-nm">{it.name}</span>
             <svg class="fp-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6" /></svg>
           </button>
@@ -289,7 +272,7 @@
           {@const on = !!picked[relOf(it)]}
           <button type="button" class="fp-row" class:on disabled={!ok} aria-pressed={r.multiple ? on : undefined}
             title={ok ? undefined : t('这个应用不接受这种文件')} onclick={() => rowClick(it)}>
-            <span class="fp-ic">{@render glyph(kindOf(it.name))}</span>
+            <span class="fp-ic">{@html fileIcon(it.name, { size: 32 })}</span>
             <span class="fp-nm">{it.name}</span>
             <span class="fp-size">{fmtBytes(it.size)}</span>
             {#if r.multiple}
@@ -313,7 +296,7 @@
   {#key r.id}
     {#if mode === 'sheet'}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="fp-layer i27ink fp-sheet" class:dark data-picker-host role="presentation" tabindex="-1" bind:this={rootEl}
+      <div class="fp-layer i27ink fp-sheet" class:dark class:fi-dark={dark} class:fi-light={!dark} data-picker-host role="presentation" tabindex="-1" bind:this={rootEl}
         onpointerdowncapture={onRootDown} onclickcapture={onRootClick}>
         <Sheet title={heading} closeLabel={t('取消')} onclose={() => cancel(r.id)}
           onconfirm={r.multiple ? confirm : null} confirmDisabled={!count} confirmLabel={t('选择')}>
@@ -322,7 +305,7 @@
       </div>
     {:else}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="fp-layer i27ink fp-panel" class:dark data-picker-host role="presentation" bind:this={rootEl}
+      <div class="fp-layer i27ink fp-panel" class:dark class:fi-dark={dark} class:fi-light={!dark} data-picker-host role="presentation" bind:this={rootEl}
         onpointerdowncapture={onRootDown} onclickcapture={onRootClick}>
         <button class="fp-dim" type="button" tabindex="-1" aria-label={t('取消')} onclick={() => dimClick(r.id)}></button>
         <div class="fp-box" role="dialog" aria-modal="true" aria-label={heading} tabindex="-1" onkeydown={onPanelKey}>
@@ -371,9 +354,9 @@
   .fp-row:disabled { cursor: default; opacity: .38; }
   .fp-row.on { background: var(--i-fill4); }
   .fp-row:focus-visible { outline: 2px solid var(--i-label3); outline-offset: -2px; }
-  .fp-ic { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--i-tile); color: var(--i-tile-ink); }
-  .fp-ic svg { width: 19px; height: 19px; }
-  .fp-ic.dir { color: var(--i-label); }
+  /* 图标是工作空间同一套（lib/fileIcons），自带外形，不再垫瓦片 */
+  .fp-ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; }
+  .fp-ic :global(svg.fi) { width: 100%; height: 100%; }
   .fp-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 20px; }
   .fp-size { flex: none; font-size: 13px; line-height: 18px; color: var(--i-label2); font-variant-numeric: tabular-nums; }
   .fp-chev { flex: none; width: 16px; height: 16px; color: var(--i-label3); }
@@ -430,8 +413,7 @@
     border-top: 1px solid var(--fp-line); border-bottom: 1px solid var(--fp-line);
   }
   .fp-panel .fp-row { min-height: 44px; border-radius: 10px; }
-  .fp-panel .fp-ic { width: 28px; height: 28px; border-radius: 8px; }
-  .fp-panel .fp-ic svg { width: 17px; height: 17px; }
+  .fp-panel .fp-ic { width: 28px; height: 28px; }
   .fp-panel .fp-nm { font-size: 14px; }
   .fp-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
   .fp-btn {

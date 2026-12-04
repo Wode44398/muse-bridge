@@ -28,6 +28,7 @@
   import { toolShots } from '../../lib/toolImages.js';
   import { session } from '../../lib/state.svelte.js';
   import { t as tr } from '../../lib/i18n.js';
+  import { foldable, armToggle } from '../../lib/transitions.js';
 
   // seg：tools 段；m：所属消息（契约保留，判活以 live 为准）；live：本轮仍在流式；
   // onOpen：点开 Agent / Workflow 的回调（缺省=打开 TaskSheet；TaskSheet 内嵌只读用时可传空函数）；
@@ -95,7 +96,7 @@
   const isOpen = $derived(!!seg.open);
   let mounted = $state(untrack(() => !!seg.open));
   $effect(() => { if (isOpen) mounted = true; });
-  function toggle() { if (onToggle) onToggle(); else seg.open = !seg.open; }
+  function toggle() { armToggle(); if (onToggle) onToggle(); else seg.open = !seg.open; }
 
   // —— 状态行尾巴（官方 4.4212 /code 页运行步骤行：elapsedSeconds / code-step-pictures 缩略图条 / agents 计数）——
   // 缩略图条：本段工具结果里的图片（sid 取当前会话；子 agent 转录里的工具不带图，自然为空）
@@ -167,12 +168,12 @@
           <span class="t trunc">{#each summary as s, i}{#if i > 0}{', '}{/if}<span class:danger={s.isError}>{i === 0 ? cap(s.verb) : s.verb}</span>{#if s.meta}{' ' + s.meta}{/if}{/each}</span>
         {/if}
       </span>
-      <span class="ic caret" aria-hidden="true">{glyph(isOpen ? 'CaretDown' : 'CaretRight')}</span>
+      <span class="ic caret" class:open={isOpen} aria-hidden="true">{glyph('CaretRight')}</span>
     </button>
     {@render trail()}
     </div>
     {#if mounted}
-      <div class="body" hidden={!isOpen}>
+      <div class="body" use:foldable={isOpen}>
         <div class="card">
           {#each runs as run (runId(run))}
             {@const rs = runShots(run)}
@@ -220,10 +221,9 @@
   .head {
     appearance: none; background: none; border: 0; margin: 0; padding: 0; font: inherit; color: var(--serif);
     position: relative; display: flex; align-self: flex-start; max-width: 100%; min-width: 0; align-items: center; gap: 2px;
-    text-align: left; cursor: pointer; border-radius: 4px; outline: none; -webkit-tap-highlight-color: transparent;
+    text-align: left; cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent;
     transition: color var(--mo-micro, 140ms);
   }
-  .head:focus-visible { box-shadow: 0 0 0 1px var(--serif); }
   @media (hover: hover) { .head:hover { color: var(--text); } }
   .lbl { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
   .t { font-size: 14px; line-height: 20px; }
@@ -234,8 +234,15 @@
   .caret {
     flex: none; width: 1em; height: 1em; font-size: 14px; font-weight: 570;
     display: flex; align-items: center; justify-content: center; font-feature-settings: "liga" 0;
+    transition: transform 200ms cubic-bezier(.165,.84,.44,1);
   }
-  .body[hidden] { display: none; }
+  /* 同一枚 CaretRight，展开转 90° 朝下（不换字形——换字形是一帧跳） */
+  .caret.open { transform: rotate(90deg); }
+  /* flow-root：展开卡的 8px 上外边距收在 .body 里面——否则它平时塌到 .body 外、过渡期间（overflow:hidden）
+     又被收进来，量出来的高度和实际差 8px，展开到最后会跳一下 */
+  .body { display: flow-root; }
+  /* hidden 由 foldable 动作在运行时设，编译器看不见，得写 :global 免得被剪掉 */
+  .body:global([hidden]) { display: none; }
   /* 展开卡：描边 1px、r8、overflow clip、上边距 8px；子项 padding 8px 10px、之间 1px 分隔 */
   .card { display: flex; flex-direction: column; margin-top: 8px; border-radius: 8px; box-shadow: 0 0 0 1px var(--divider); overflow: hidden; overflow: clip; }
   .item { padding: 8px 10px; min-width: 0; }

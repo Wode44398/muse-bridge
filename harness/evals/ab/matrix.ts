@@ -2,17 +2,18 @@
 //
 //   node evals/ab/matrix.ts --models <provider/model[@档位]>,… --topic <主题> [--reps 1] [--suite all|hard|classic] [--tasks id,…]
 //        [--variants-file <变体.json>] [--providers-dir <自定义服务目录副本>] [--env-file <.env>]
-//        [--concurrency custom-xxxx=4,deepseek=3] [--local-switch manual|auto|none] [--harness <工作树>]
+//        [--concurrency custom-xxxx=4,deepseek=3] [--harness <工作树>]
 //        [--base-port 8861] [--max-minutes 480] [--work <账本目录>] [--report-only]
 //
 // - 型号写法：deepseek/deepseek-v4-flash、custom-024744f2/qwen3.8-flash-next-fp8、local/strata-orca@medium（@ 后是思考档位；不写就照
 //   这一臂的型号目录查默认档、显式设上。设完核对 provider / 型号 / 档位，有一项不符就中止；每臂实际档位写进收据）。
+//   local/<型号> 是本机模型插件（bridge 插件「本机模型」，2026-12-04 起）的型号：起臂后换算成这一臂里那张插件服务卡
+//  （lib.ts resolveArmModel；插件要开着，--providers-dir 指到有它那份 plugin-providers.json 的目录）。
 // - 变体文件（可选）：[{ "name": "base" }, { "name": "tuned", "profileOverrides": { … }, "env": { "K": "V" } }]——每个型号 × 每个变体
 //   是一臂（给了变体文件，臂名一律带 #变体名，哪怕只有一个变体——免得和不带变体的那次续跑账本撞键）；profileOverrides 原样序列化进这一臂进程的 DIMENSIO_PROFILE_OVERRIDES（评测侧只透传，怎么用归模型档案那条线）。
 // - 每臂一个 harness 进程，全部落盘目录在这一臂的临时根（lib.ts startArm），访问范围一律「仅工作空间」。
 // - 按端点分并发：内置云端每家默认 3，自定义服务默认 4（--concurrency 覆盖），local 恒为 1，而且同一时间只跑一个本机型号：
-//   本机型号按型号分组串行，组间切引擎（默认 manual：打印步骤、等你切好；auto 要显式写：经这一臂的 /api/localai 停掉别的、
-//   起这一台并等就绪——本机引擎是整机共用的，auto 会停掉正式服 8799 正在用的那台；none：不管，认定已经起好）。
+//   本机型号按型号分组串行。换型号由插件自己做（路由按需加载、排队切换；插件的「自动切换」要开着），这里不再管引擎。
 // - 断点续跑沿用 meta.jsonl 账本（键 = 题|臂|第几次）：中断后原样重跑同一条命令，跳过已完成的；基础设施失败不入账。
 // - 结果写成 evals/ab/results/<日期>-<主题>.md（决策收据，见 matrix-report.ts）。
 import { execFileSync } from "node:child_process";
@@ -20,8 +21,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { engineOfModel } from "../../server/localai.ts";
-import { type Arm, api, appendMeta, ArmFatalError, assertArmConfig, InfraError, readMeta, type RunRow, runKey, runTask, startArm, wantedEffort } from "./lib.ts";
+import { type Arm, api, appendMeta, ArmFatalError, assertArmConfig, InfraError, readMeta, resolveArmModel, type RunRow, runKey, runTask, startArm, wantedEffort } from "./lib.ts";
 import { matrixReport } from "./matrix-report.ts";
 import { type AbTask, taskById, tasksOfSuite } from "./tasks.ts";
 
@@ -75,10 +75,6 @@ export function endpointLimit(endpoint: string, overrides: Record<string, number
   return endpoint.startsWith("custom-") ? 4 : 3;
 }
 
-// 本机型号属于哪台引擎：直接用服务端的口径（server/localai.ts engineOfModel），Strata 拆成多个独立型号时只改那一处，
-// 两边不会对不上。同一引擎的不同型号之间也要停了再起。
-export const localEngineOf = (model: string): "qwen" | "strata" => engineOfModel(model);
-
 export interface WorkItem {
   arm: ArmPlan;
   task: AbTask;
@@ -120,48 +116,6 @@ async function freePort(from: number, taken: Set<number>): Promise<number> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-interface LocalStatus {
-  installed?: boolean;
-  missing?: string[];
-  ready?: boolean;
-  state?: string;
-}
-
-async function localStatus(arm: Arm, engine: string): Promise<LocalStatus> {
-  return (await (await api(arm, "GET", `/api/localai/status?engine=${engine}`)).json()) as LocalStatus;
-}
-
-async function waitLocalReady(arm: Arm, engine: string, minutes: number): Promise<void> {
-  const deadline = Date.now() + minutes * 60_000;
-  while (Date.now() < deadline) {
-    const st = await localStatus(arm, engine);
-    if (st.installed === false) throw new Error(`本机引擎 ${engine} 没装（启动脚本不在）`);
-    if (st.missing?.length) throw new Error(`本机引擎 ${engine} 缺文件：${st.missing.length} 个`);
-    if (st.ready) return;
-    await sleep(3000);
-  }
-  throw new Error(`本机引擎 ${engine} 等了 ${minutes} 分钟还没就绪`);
-}
-
-// 切到这个本机型号：auto 经 harness 的 /api/localai 停掉另一台、本引擎停了再起（状态接口不报在跑的是哪个型号，
-// 换型号或第一组都没法确认，一律重起），等就绪；manual 打印步骤后等就绪
-async function switchLocal(arm: Arm, model: string, previous: string | null, mode: string): Promise<void> {
-  if (mode === "none") return;
-  const engine = localEngineOf(model);
-  if (mode === "manual") {
-    console.log(`\n== 请手动切本机引擎：dimensio「本机」面板 → 停掉另一台 → 起 ${engine}（型号 ${model}），就绪后这里自动接着跑（最多等 30 分钟）`);
-    await waitLocalReady(arm, engine, 30);
-    return;
-  }
-  for (const other of ["qwen", "strata"].filter((e) => e !== engine)) await api(arm, "POST", `/api/localai/stop?engine=${other}`);
-  const st = await localStatus(arm, engine);
-  if (previous !== model && st.state !== "off") await api(arm, "POST", `/api/localai/stop?engine=${engine}`);
-  // model 参数给「Strata 拆成独立型号」之后的接口用；现在的接口按引擎起，忽略它
-  await api(arm, "POST", `/api/localai/start?engine=${engine}&model=${encodeURIComponent(model)}`);
-  console.log(`  本机：已请求起 ${engine}（${model}），等就绪……`);
-  await waitLocalReady(arm, engine, 15);
-}
-
 function gitHead(dir: string): string {
   try {
     return execFileSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
@@ -182,7 +136,7 @@ async function main() {
   const topic = opt("topic");
   const modelsArg = opt("models");
   if (!topic || !modelsArg) {
-    console.error("用法：node evals/ab/matrix.ts --models <provider/model[@档位]>,… --topic <主题> [--reps 1] [--suite all|hard|classic] [--tasks id,…] [--variants-file f.json] [--providers-dir 目录] [--concurrency ep=n,…] [--local-switch auto|manual|none]");
+    console.error("用法：node evals/ab/matrix.ts --models <provider/model[@档位]>,… --topic <主题> [--reps 1] [--suite all|hard|classic] [--tasks id,…] [--variants-file f.json] [--providers-dir 目录] [--concurrency ep=n,…]");
     process.exit(2);
   }
   const models = modelsArg.split(",").filter(Boolean).map(parseModelSpec);
@@ -194,8 +148,7 @@ async function main() {
   const tasks: AbTask[] = picked ? picked.split(",").map((id) => taskById(id.trim()) ?? (() => { throw new Error(`没有这道题：${id}`); })()) : tasksOfSuite(opt("suite", "all")!);
   if (tasks.some((t) => t.needsSkills)) throw new Error("skill-* 题要技能夹具，走 run.ts --ext-file");
   const concurrency = Object.fromEntries((opt("concurrency") ?? "").split(",").filter(Boolean).map((kv) => [kv.split("=")[0].trim(), Number(kv.split("=")[1])]));
-  const localSwitch = opt("local-switch", "manual")!;
-  if (!["manual", "auto", "none"].includes(localSwitch)) throw new Error(`--local-switch 只认 manual / auto / none：${localSwitch}`);
+  if (opt("local-switch")) console.warn("--local-switch 已不需要：本机模型改成了插件，换型号由插件按需加载，忽略这一项");
   const harnessDir = path.resolve(opt("harness", path.resolve(import.meta.dirname, "..", ".."))!);
   const harness = fs.existsSync(path.join(harnessDir, "harness", "server", "index.ts")) ? path.join(harnessDir, "harness") : harnessDir;
   const work = path.resolve(opt("work", path.join(os.tmpdir(), `dimensio-matrix-${safeName(topic)}`))!);
@@ -215,6 +168,7 @@ async function main() {
 
   const live = new Map<string, Arm>();
   const efforts = new Map<string, { thinking: string; byDefault: boolean }>(); // 臂 → 核对过的实际档位（逐 run 带上、写进收据）
+  const choices = new Map<string, { provider: string; model: string }>(); // 臂 → 这一臂里实际的服务与型号（local/<型号> 换算成插件那张卡）
   const hardStop = setTimeout(async () => {
     console.error(`超过 --max-minutes ${maxMinutes} 又 20 分钟还没收场：硬收全部臂、退出（原样重跑可续）`);
     for (const arm of live.values()) await arm.stop();
@@ -234,25 +188,26 @@ async function main() {
         if (plan.variant.profileOverrides !== undefined) extraEnv.DIMENSIO_PROFILE_OVERRIDES = JSON.stringify(plan.variant.profileOverrides);
         const arm = await startArm({ name: plan.name, harnessDir: harness, port: await freePort(Number(opt("base-port", "8861")), ports), root: path.join(work, "arms", safeName(plan.name)), envFile: opt("env-file"), extraEnv });
         live.set(plan.name, arm);
-        const thinking = await wantedEffort(arm, plan.model.provider, plan.model.model, plan.model.effort);
+        const choice = await resolveArmModel(arm, plan.model.provider, plan.model.model);
+        choices.set(plan.name, choice);
+        const thinking = await wantedEffort(arm, choice.provider, choice.model, plan.model.effort);
         const cfg = (await (
           await api(arm, "POST", "/api/config", {
-            provider: plan.model.provider,
-            model: plan.model.model,
+            provider: choice.provider,
+            model: choice.model,
             thinking,
             access: "workspace",
             permissionMode: "auto",
             permissionRules: rules,
           })
         ).json()) as { provider?: string; model?: string; thinking?: string; hasKey?: boolean };
-        if (plan.model.provider !== "local" && cfg.hasKey === false) throw new Error(`${plan.name}：这一家没有 key（内置厂商给 --env-file；自定义服务给 --providers-dir 指向正式服目录的副本）`);
-        assertArmConfig(plan.name, { provider: plan.model.provider, model: plan.model.model, thinking }, cfg);
+        if (cfg.hasKey === false) throw new Error(`${plan.name}：这一家没有 key（内置厂商给 --env-file；自定义服务、本机模型插件给 --providers-dir 指向正式服目录的副本）`);
+        assertArmConfig(plan.name, { ...choice, thinking }, cfg);
         efforts.set(plan.name, { thinking, byDefault: !plan.model.effort });
         console.log(`  起臂 ${plan.name} :${arm.port}（实际 ${cfg.provider}/${cfg.model}，档位 ${cfg.thinking}${plan.model.effort ? "" : "，默认档"}）`);
       }
 
       let finished = 0;
-      let localInfraStreak = 0; // 本机连着几次基础设施失败（引擎崩了 / 挂住了还回空包）
       const deadArms = new Map<string, string>(); // key 无效 / 欠费 / 没 key 的臂：剩下的题全跳过
       const runOne = async (it: WorkItem) => {
         if (Date.now() > softStopAt) return false;
@@ -260,7 +215,7 @@ async function main() {
         const arm = live.get(it.arm.name)!;
         const runDir = path.join(work, "runs", `${it.task.id}-${safeName(it.arm.name)}-${it.rep}`);
         fs.rmSync(runDir, { recursive: true, force: true });
-        const provider = { provider: it.arm.model.provider, model: it.arm.model.model, thinking: efforts.get(it.arm.name)!.thinking };
+        const provider = { ...choices.get(it.arm.name)!, thinking: efforts.get(it.arm.name)!.thinking };
         try {
           const row = await runTask(arm, it.task, { runDir, provider, rep: it.rep, concurrent: true });
           appendMeta(metaFile, row);
@@ -274,7 +229,6 @@ async function main() {
             return true;
           }
           console.error(`  ! ${it.task.id} · ${it.arm.name} · 第 ${it.rep} 次：基础设施失败，不入账——${e.message}`);
-          if (it.arm.endpoint === "local") localInfraStreak++;
         }
         return true;
       };
@@ -305,33 +259,13 @@ async function main() {
           );
         }
       }
-      // 本机：按型号分组串行，组间切引擎
+      // 本机：按型号分组串行（一张卡同一时间一个模型；换组时插件按需卸载 / 加载，第一题会等它加载完）
       workers.push(
         (async () => {
-          let previous: string | null = null;
           for (const group of localGroups(items)) {
             if (Date.now() > softStopAt) return;
-            await switchLocal(live.get(group.items[0].arm.name)!, group.model, previous, localSwitch);
-            previous = group.model;
-            for (const it of group.items) {
-              // 引擎中途崩掉或挂住（11-07 基线：llama-server 第 13 题起每次 2 秒回空包，后面 77 次全废）：
-              // auto 模式下每题前看一眼状态，连着两次基础设施失败也当它坏了，停了重起
-              if (localSwitch === "auto") {
-                const arm = live.get(it.arm.name)!;
-                const engine = localEngineOf(group.model);
-                const st = await localStatus(arm, engine).catch(() => ({ state: "unknown" }) as { state: string });
-                if (st.state !== "on" || localInfraStreak >= 2) {
-                  console.log(`  本机：${engine} 状态 ${st.state}、连续失败 ${localInfraStreak} 次，重起（${group.model}）`);
-                  await api(arm, "POST", `/api/localai/stop?engine=${engine}`).catch(() => {});
-                  await api(arm, "POST", `/api/localai/start?engine=${engine}&model=${encodeURIComponent(group.model)}`);
-                  await waitLocalReady(arm, engine, 15);
-                  localInfraStreak = 0;
-                }
-              }
-              const before = localInfraStreak;
-              if (!(await runOne(it))) return;
-              if (localInfraStreak === before) localInfraStreak = 0;
-            }
+            console.log(`  本机：换到 ${group.model}（插件按需加载）`);
+            for (const it of group.items) if (!(await runOne(it))) return;
           }
         })(),
       );

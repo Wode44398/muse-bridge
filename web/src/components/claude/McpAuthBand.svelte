@@ -6,6 +6,7 @@
   import { authFlow, startAuth } from '../../lib/mcpAuth.svelte.js';
   import McpAuthFlow from './McpAuthFlow.svelte';
   import { t } from '../../lib/i18n.js';
+  import { bandIn, bandOut } from '../../lib/transitions.js';
 
   let { sessionId = null } = $props();
   let dismissed = $state({});
@@ -15,7 +16,7 @@
 </script>
 
 {#each shown as s (s.name)}
-  <div class="band" role="status">
+  <div class="band" in:bandIn out:bandOut role="status">
     <div class="band-top">
       <span class="band-msg">{t('连接器「{name}」需要授权才能使用。', { name: s.name })}</span>
       {#if !authFlow(sessionId, s.name)}
@@ -31,7 +32,6 @@
   /* 与 ArchivedBand / RefusalBand 同一套 aux band 外形：min-h 40 / p8 / r10 / 底 --hover */
   .band { display: flex; flex-direction: column; width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 8px 8px 12px;
     border-radius: 10px; background: var(--hover); font-size: 14px; line-height: 20px; color: var(--text); }
-  .band + .band { margin-top: 6px; }
   .band-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
   .band-msg { flex: 1; min-width: 12em; }
   .band :global(.af) { padding-left: 0; padding-top: 4px; }

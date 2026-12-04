@@ -8,7 +8,7 @@
   import DField from '../kit/DField.svelte';
   import DGroup from '../kit/DGroup.svelte';
   import DRow from '../kit/DRow.svelte';
-  import { costNote, hasLimits, quotaRows } from '../../lib/me.js';
+  import { hasLimits, quotaRows } from '../../lib/me.js';
   import { extAuth, startExtLogin } from '../../lib/authProviders.svelte.js';
   import { me, status } from '../../lib/state.svelte.js';
   import { t, tc } from '../../lib/i18n.js';
@@ -74,7 +74,7 @@
     {/if}
   </DGroup>
   {#if me.kind === 'user'}
-    <DGroup label={t('我的额度')} foot={acc.myUsage && hasLimits(acc.myUsage) ? costNote() : ''}>
+    <DGroup label={t('我的额度')}>
       {#if acc.myUsage && hasLimits(acc.myUsage)}
         {#each quotaRows(acc.myUsage) as r (r.label)}
           <DRow title={r.label}>
@@ -89,7 +89,7 @@
     <AdminAccessSection highlight={D.fl('admin-access')} />
   {/if}
   <!-- 切换账号：这台设备上登录过的账号都留着登录（lib/accountVault.js），点「切换」直接换过去 -->
-  <DGroup label={t('切换账号')} foot={acc.acctErr || t('这台设备上登录过的账号会留着登录，点一下直接切换，不用重新输入密码。')}>
+  <DGroup label={t('切换账号')} foot={acc.acctErr}>
     {@render acctRows()}
     <DRow title={t('添加账号')} chevron={false} onclick={acc.addSignIn} />
   </DGroup>
@@ -100,7 +100,7 @@
   <div class="hero">
     {@render ava('xl')}
     <h2>{acc.mode === 'qr' ? t('扫码登录') : acc.mode === 'register' ? t('注册新账号') : acc.mode === 'token' ? t('管理员令牌') : t('登录 The Bridge')}</h2>
-    <p>{acc.mode === 'qr' ? t('打开手机上的 The Bridge，在设置 › 账户点「扫一扫」') : acc.mode === 'register' ? t('需要邀请码；注册即登录。') + ' ' + t('服主默认只看得到你的会话标题、时间和用量；看内容要你在设置里允许。') : acc.mode === 'token' ? t('粘贴服务端的访问令牌，以管理员身份直连。') : t('登录后使用对话、工作空间与用量')}</p>
+    {#if acc.mode === 'qr'}<p>{t('打开手机上的 The Bridge，在设置 › 账户点「扫一扫」')}</p>{/if}
   </div>
   {#if acc.mode === 'login' && acc.accts.length}
     <DGroup label={t('这台设备上的账号')} foot={acc.acctErr}>{@render acctRows()}</DGroup>

@@ -69,6 +69,8 @@ export default {
   'Gemini 接口不支持': 'Not supported by the Gemini API',
   '模型 ID 不合 Claude 格式': 'Model ID isn’t valid for Claude',
   '上下文窗口不到 4096，Claude 用不了': 'Context window is under 4096, too small for Claude',
+  '模型 ID 不合 Antigravity 的格式': 'Model ID isn’t valid for Antigravity',
+  '上下文窗口不到 4096，Antigravity 用不了': 'Context window is under 4096, too small for Antigravity',
   'dimensio 未开启': 'dimensio isn’t enabled',
 
   // —— 底部操作条与 agent 图标（HsBar / AgentStack）——
@@ -133,6 +135,8 @@ export default {
   'Gemini 协议的服务不能给 Claude': 'Gemini API providers can’t be used with Claude',
   '「{id}」里有 Claude 不认的字符（只能是字母、数字和 _ . : / @ + -），不能给 Claude': '“{id}” has characters Claude doesn’t accept (only letters, digits and _ . : / @ + -)',
   '「{id}」的上下文窗口只有 {n}，Claude 至少要 {min}，不能给 Claude': '“{id}” has a context window of {n}. Claude needs at least {min}.',
+  '「{id}」里有 Antigravity 认不了的字符（只能是字母、数字和 _ . : / @ + -），不能给 Antigravity': '“{id}” has characters Antigravity doesn’t accept (only letters, digits and _ . : / @ + -)',
+  '「{id}」的上下文窗口只有 {n}，Antigravity 至少要 {min}，不能给 Antigravity': '“{id}” has a context window of {n}. Antigravity needs at least {min}.',
   'Key 里有换行、空白或非法字符，请重新粘贴': 'The key contains line breaks, spaces or invalid characters. Paste it again.',
   'Key 或请求头里有换行等非法字符，请重新填写': 'The key or a request header contains line breaks or other invalid characters. Enter it again.',
   '{kind}模型只能添加到 Media Studio': '{kind} models can only be added to Media Studio',
@@ -225,6 +229,8 @@ export default {
     'dimensio connects to this provider directly; for this model from another vendor it also sends the thinking style set here.',
   '输入加输出最多多少 token；超过了 agent 会先压缩上下文': 'Maximum tokens for input plus output; past this the agent compacts the context first',
   '（给 Claude 的至少 4096）': '(at least 4096 for Claude)',
+  '（给 Antigravity 的至少 4096）': '(at least 4096 for Antigravity)',
+  '（给 Claude、Antigravity 的至少 4096）': '(at least 4096 for Claude and Antigravity)',
   '型号单次回复最多能生成多少 token；请求要的更多也会夹到这里': 'The most tokens one reply can generate; larger requests are capped here',
   '不支持时，发给它的图片换成一句文字说明': 'When unsupported, images sent to it are replaced with a short text note',
   '缓存多久变冷：缓存过期提示、过期前自动压缩都按它': 'How long the cache stays warm: cache-expiry notices and auto-compaction before expiry follow it',

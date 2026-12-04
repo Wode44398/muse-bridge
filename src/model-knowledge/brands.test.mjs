@@ -40,6 +40,8 @@ const VENDOR_CASES = [
   ['gemma-3-27b-it', 'google'], ['imagen-4.0-generate-001', 'google'], ['veo-3.0-generate-001', 'google'], ['lyria-002', 'google'], ['nano-banana', 'google'],
   ['qwen-vl-max', 'qwen'], ['qwq-plus', 'qwen'], ['wanx2.1-t2i-turbo', 'alibaba'], ['wan2.2-t2v-plus', 'alibaba'], ['cosyvoice-v2', 'alibaba'],
   ['paraformer-v2', 'alibaba'], ['glm-4.6v', 'zhipu'], ['cogview-4', 'zhipu'], ['kimi-k2-0905-preview', 'moonshot'], ['moonshot-v1-8k', 'moonshot'],
+  ['k3', 'moonshot'], ['k3-256k', 'moonshot'], ['k3.1-pro', 'moonshot'], ['k3.1-pro-highspeed', 'moonshot'], ['kimi-for-coding-highspeed', 'moonshot'],
+  ['k2-think', ''], ['kat-coder-pro', 'kwaipilot'],
   ['MiniMax-M2', 'minimax'], ['abab6.5s-chat', 'minimax'], ['speech-02-hd', 'minimax'], ['speech-2.6-hd', 'minimax'], ['image-01', 'minimax'],
   ['video-01', 'minimax'], ['T2V-01', 'minimax'], ['music-1.5', 'minimax'], ['hailuo-02', 'minimax'], ['speech-1.6', 'fishaudio'],
   ['doubao-seed-1-6-250615', 'bytedance'], ['doubao-seedream-4-0-250828', 'bytedance'], ['seed-oss-36b', 'bytedance'], ['seedance-1-pro', 'bytedance'],

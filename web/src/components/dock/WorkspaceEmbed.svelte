@@ -18,6 +18,9 @@
   let {
     wide = false, guest = false, ws = '', rootName = '', initialPath = null, initialOpen = '',
     previewHost = '', onExit = null,
+    // sessionKey：这张文件卡的挂载键（宿主 + 工作空间 + 定位目标）。同一个键重挂（工作区换形态）时接着刚才的文件夹、
+    // initialOpen 不再重放，见 lib/files/wsSession.js；不给＝每次挂载都从起点来
+    sessionKey = '',
     // home：会话的工作目录（绝对路径）。电脑形态侧栏「通用」里那一行直达它；缺省＝ws
     home = '',
     // theme：''＝跟全站 data-theme；'light'/'dark'＝宿主自有明暗档（dimensio），强制跟宿主
@@ -29,7 +32,7 @@
 
 <!-- hostChrome：三家宿主都给文件视图配了和别的工具同款的标题行 / 收起钮，页面自己的返回只管上一级 -->
 {#if desktopUi}
-  <FilesDesktop embedded hostChrome workspaceRoot={ws} home={home || ws} {rootName} {initialPath} {initialOpen} {previewHost} {onExit} {theme} />
+  <FilesDesktop embedded hostChrome workspaceRoot={ws} home={home || ws} {rootName} {initialPath} {initialOpen} {sessionKey} {previewHost} {onExit} {theme} />
 {:else}
-  <FilesPanel hostChrome {guest} workspaceRoot={ws} {rootName} {initialPath} {initialOpen} {previewHost} {onExit} {theme} />
+  <FilesPanel hostChrome {guest} workspaceRoot={ws} {rootName} {initialPath} {initialOpen} {sessionKey} {previewHost} {onExit} {theme} />
 {/if}

@@ -5,6 +5,7 @@ import { internalRequest, routeError } from '../internal.mjs';
 import { getLiveGens } from '../../runtime/gen.mjs';
 import { sessionQuestions } from '../../runtime/questions.mjs';
 import { APP_VERSION_NAME, APP_VERSION_CODE } from '../../config/versions.mjs';
+import { queryChangelog } from '../../runtime/changelog.mjs';
 import { PUBLIC_ORIGIN, FEATURES, DEPLOY } from '../../config/index.mjs';
 import { localOrigin } from '../local-origin.mjs';
 import { DISTRO } from '../../config/distro.mjs';
@@ -67,6 +68,21 @@ defineOp({
       ops: { usable, total: ops.length },
       next: '先读 GET /agent/manual（手册目录）；操作目录见 GET /agent',
     };
+  },
+});
+
+defineOp({
+  name: 'changelog', title: '更新日志：每一版更新了什么',
+  desc: 'bridge 发过的每一版（版本号、versionCode、日期、一句话标题、说明），新的在前。用户问「最近更新了什么 / 某个功能是哪一版改的 / 9.8x 改了啥」时用：'
+    + 'q 按标题和说明搜，也能按版本号前缀搜（「9.8」= 9.80～9.89）。界面入口：手机 / 网页在 设置 › 关于 › 更新日志，电脑在 设置 › 连接与更新 › 更新日志。',
+  params: {
+    q: { type: 'string', max: 100, desc: '搜什么：功能名里的词（如「壁纸」）或版本号前缀；不填就是从最新的一版往前列' },
+    limit: { type: 'integer', min: 1, max: 50, default: 10, desc: '要几版' },
+    offset: { type: 'integer', min: 0, default: 0, desc: '跳过前面几版（翻页）' },
+  },
+  handler: async (_ctx, args) => {
+    const r = queryChangelog({ q: args.q || '', offset: args.offset, limit: args.limit });
+    return { total: r.total, offset: r.offset, items: r.items, latest: r.latest, oldest: r.oldest };
   },
 });
 

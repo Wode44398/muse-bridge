@@ -59,11 +59,13 @@ function Busy($serverPid) {
     if ($age -ge 0 -and $age -lt 90000 -and [int]$j.pid -eq $serverPid) { $n = [int]$j.total }
   } catch {} }
   if ($n -lt 0) { return -1 }
-  # Belt and braces: the Claude ledger too.
-  try {
+  # Claude ledger only for servers without live-runs.json. live-runs counts every unfinished turn (Claude
+  # included), while the ledger can hold a leaked entry (a turn that started under a short session id and
+  # ended under the full one) that never clears until restart -- it kept the 2026-12-04 restart waiting 4h.
+  if (-not (Test-Path (Join-Path $Root 'live-runs.json'))) { try {
     $r = (Get-Content (Join-Path $Root 'inflight-runs.json') -Raw -Encoding utf8 -ErrorAction Stop).Trim()
     if ($r -ne '[]') { $c = ([regex]::Matches($r, '"sessionId"')).Count; if ($c -gt $n) { $n = $c } }
-  } catch {}
+  } catch {} }
   # Antigravity sessions whose turn is over but whose background work is still going (a command moved
   # to the background, a subagent team). A restart kills them with the agy process, and servers older
   # than v8.78 do not count them in live-runs.json. Read agy's own data on disk (scripts/agy-bg-busy.mjs).

@@ -166,6 +166,16 @@ export default {
   // —— 壁纸库（wallpaper.svelte.js）——
   '多洛米蒂': 'Dolomites',
   '流光': 'Flux',
+  '月桥': 'Moon Bridge',
+  '月尘': 'Moon Dust',
+  '弦渡': 'String Crossing',
+  '明暗通用': 'Light & dark',
+  '跟着时间变化': 'Follow the time of day',
+  '清晨 {dawn0} 到 {dawn1} 天慢慢亮，傍晚 {dusk0} 到 {dusk1} 慢慢暗下来；天色过半时，主页和各分页的明暗一起换。手动换一次明暗就会关掉它。':
+    'Day breaks slowly from {dawn0} to {dawn1} and night falls from {dusk0} to {dusk1}. When the sky is halfway, the home screen and every page change appearance together. Switching appearance by hand turns this off.',
+  '{name}，明暗两个主题都用它': '{name}, use for both themes',
+  '一张壁纸管明暗两个主题：切换明暗时不换壁纸，它自己从白天演到夜里。也可以只在一个主题里用它，另一个主题在下面另选。': 'One wallpaper for both themes: switching appearance keeps the wallpaper, and it plays through from day to night by itself. You can also use it for just one theme and pick another below for the other.',
+  '一张壁纸管明暗两个主题：切换明暗时不换壁纸，它自己从白天演到夜里。也可以只在一个系统里用它，另一个系统在下面另选。': 'One wallpaper for both sets: switching appearance keeps the wallpaper, and it plays through from day to night by itself. You can also use it for just one set and pick another below for the other.',
   '我的壁纸': 'My wallpaper',
 
   // —— 对话框 / 另存为（dialogs.js、save.js）——

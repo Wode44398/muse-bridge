@@ -135,8 +135,9 @@ export function createServerAddress(o = {}) {
    * @param {string} p.publicOrigin  当前公网地址（运行态 PUBLIC_ORIGIN）
    * @param {string} [p.mode]        公网访问方式（off / quick / token / manual；外部托管时按 off）
    * @param {string[]} [p.lan]       局域网候选（http://ip:port）；只给管理员（暴露内网拓扑）
+   * @param {string[]} [p.alt]       备用公网线路（config 的 publicAltOrigins）：同一台服务器的另外几个固定公网地址
    */
-  function snapshot({ publicOrigin = '', mode = '', lan = null } = {}) {
+  function snapshot({ publicOrigin = '', mode = '', lan = null, alt = null } = {}) {
     const me = load();
     const out = {
       id: me.id,
@@ -147,6 +148,8 @@ export function createServerAddress(o = {}) {
       recent: me.recent.filter((x) => x !== publicOrigin),
     };
     if (Array.isArray(lan)) out.lan = lan.slice(0, 6);
+    // 总是给（没配就是空数组）：服务器撤掉了某条备用线路，设备下次读到就跟着删
+    out.alt = (Array.isArray(alt) ? alt : []).filter((x) => typeof x === 'string' && x && x !== publicOrigin).slice(0, 4);
     return out;
   }
 

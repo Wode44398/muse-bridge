@@ -1,0 +1,146 @@
+// 设置的搜索（iOS 外壳，手机与宽屏都有）：按标题和关键词搜，点结果跳到那一页、那一行亮两下。
+// 页面是 Svelte 片段、不是声明式数据，索引在这里另列一份：每条 { l 标题, path 所在页的标题链, stack 页面栈（根页之后）, k 那一行的 data-k, kw 关键词, titles 子页标题 }。
+// 只列这个身份此刻看得见的（条件与各页一致），所以搜出来的都点得进去。
+import { me, pluginOn } from '../../../lib/state.svelte.js';
+import { t } from '../../../lib/i18n.js';
+import { ags } from '../../../lib/agentSettings.svelte.js';
+import { cs } from '../../../lib/claudeSettings.svelte.js';
+import { pluginPanels, panelTitle } from '../../../lib/pluginPanels.svelte.js';
+import { label as csLabel, visible } from '../../../lib/claudeSettingsView.js';
+
+// 每条附带的同义词（中英混搜：「压缩」「compact」都能搜到）
+const KW = {
+  permissionMode: '权限 permission bypass 计划 plan', replyLanguage: '语言 language', compactFrac: '上下文 压缩 compact auto',   // i18n-ignore 搜索用的同义词，不显示
+  enableWorkflows: '工作流 workflow 并行', cacheExpiry: '提示缓存 prompt cache', debugMode: '调试 debug', allowBypass: '绕过 bypass 危险',   // i18n-ignore 搜索用的同义词，不显示
+  autoContinueOnLimit: '限额 额度 继续 limit', autoResumeOnRestart: '重启 续跑 restart', keepAwake: '唤醒 睡眠 sleep awake',   // i18n-ignore 搜索用的同义词，不显示
+  attribution: '署名 co-authored', autoFixPullRequests: 'PR CI 拉取请求',   // i18n-ignore 搜索用的同义词，不显示
+};
+
+export function buildIndex(S) {
+  const out = [];
+  const add = (l, stack, o = {}) => { if (l) out.push({ l, stack, path: o.path || [], k: o.k || '', kw: o.kw || '', titles: o.titles || null }); };
+  const cl = (key, stack, path) => { if (visible(key)) add(csLabel(key), stack, { path, k: key, kw: KW[key] || '' }); };
+
+  add(me.kind === 'none' ? t('登录') : t('账户'), ['account'], { kw: t('登录 退出登录 修改密码 切换账号 扫一扫 我的文件夹') });
+
+  // —— 分页 ——
+  for (const tile of S.ov.tiles) {
+    const P = [tile.name];
+    add(tile.name, [tile.pid], { kw: tile.id });
+    if (tile.id === 'claude') {
+      const root = ['ag-claude'];
+      if (agentPresent('claude')) add(t('启用 {name}', { name: 'Claude Code' }), root, { path: P, k: 'enable' });
+      if (ags.poolOk) {
+        add(t('订阅号池'), [...root, 'cl-pool'], { path: P, kw: t('账号 令牌 token 换号 号池') });
+        add(t('额度用尽自动换号'), [...root, 'cl-pool'], { path: [...P, t('订阅号池')], k: 'router', kw: t('换号 路由 分派') });
+      }
+      for (const k of ['permissionMode', 'replyLanguage', 'outputStyle', 'promptSuggestions', 'inlineVisualizations']) cl(k, root, P);
+      add(t('思考动画'), root, { path: P, k: 'thinkmark' });
+      add(t('桌宠 Clawd'), root, { path: P, k: 'clawd', kw: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') });
+      const chat = [...root, 'cl-chat'], cp = [...P, t('对话与工作流')];
+      add(t('对话与工作流'), chat, { path: P });
+      for (const k of ['enableWorkflows', 'switchModelsOnFlag', 'planClearContext', 'questionTimeout', 'cacheExpiry', 'compactFrac']) cl(k, chat, cp);
+      if (cs.shell || cs.admin) add(t('子 agent 调用策略'), chat, { path: cp, k: 'dispatch', kw: t('调度 派活 子 agent') });
+      const sess = [...root, 'cl-sessions'], sp = [...P, t('会话与项目')];
+      add(t('会话与项目'), sess, { path: P });
+      for (const k of ['newSessionPolicy', 'crossSessionInbound', 'projectAskFirst', 'projectMaxLive', 'projectDailyThreads', 'autoArchiveDays', 'quickRetention', 'followDesktopArchive']) cl(k, sess, sp);
+      if (cs.shell) {
+        const git = [...root, 'cl-git'], gp = [...P, t('Git 与拉取请求')];
+        add(t('Git 与拉取请求'), git, { path: P, kw: 'git PR' });
+        for (const k of ['branchPrefix', 'worktreeBaseRef', 'autoFixPullRequests', 'autoArchiveOnPrClose', 'attribution']) cl(k, git, gp);
+      }
+      const nt = [...root, 'cl-notify'], np = [...P, t('通知')];
+      add(t('通知'), nt, { path: P });
+      for (const k of ['notifyPermission', 'notifyQuestion', 'notifyTaskComplete', 'notifyError']) cl(k, nt, np);
+      const adv = [...root, 'cl-adv'], ap = [...P, t('高级')];
+      add(t('高级'), adv, { path: P });
+      for (const k of ['allowBypass', 'allowAutoMode', 'autoContinueOnLimit', 'autoResumeOnRestart', 'keepAwake', 'keepAwakeOnBattery', 'debugMode']) cl(k, adv, ap);
+      if (cs.shell) add(t('用工作树'), adv, { path: ap, k: 'worktree', kw: 'worktree' });
+    } else if (tile.id === 'codex' && tile.st.why !== 'install') {
+      const root = ['ag-codex'];
+      const sub = (pid, title, items, kw = '') => {
+        add(title, [...root, pid], { path: P, titles: { [pid]: title }, kw });
+        for (const [l, k] of items) add(l, [...root, pid], { path: [...P, title], k, titles: { [pid]: title } });
+      };
+      for (const [l, k] of [[t('批准策略'), 'approval'], [t('沙盒设置'), 'sandbox'], [t('网页搜索'), 'websearch'], [t('推理摘要'), 'summary'], [t('完成提示音'), 'sound']]) add(l, root, { path: P, k });
+      if (me.kind === 'admin') sub('cx:pool', t('ChatGPT 账号'), [[t('额度用尽自动换号'), 'router']], t('账号 登录 换号'));
+      sub('cx:g:defaults', t('新对话默认'), [[t('输出详细程度'), 'verbosity'], [t('允许网络访问'), 'network'], [t('自定义指令'), 'instructions']]);
+      sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('吐字震动'), 'haptics']]);
+      if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('目标'), 'goals'], [t('空闲多久停掉进程'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
+    } else if (tile.id === 'agy' && tile.st.why !== 'install') {
+      const root = ['ag-agy'];
+      for (const [l, k] of [[t('默认运行模式'), 'mode'], [t('默认项目工作空间'), 'project'], [t('界面主题'), 'theme'], [t('对话字号'), 'font']]) add(l, root, { path: P, k });
+      const sub = (pid, title, items, kw = '') => {
+        add(title, [...root, pid], { path: P, titles: { [pid]: title }, kw });
+        for (const [l, k] of items) add(l, [...root, pid], { path: [...P, title], k, titles: { [pid]: title } });
+      };
+      if (me.kind === 'admin') sub('agy:pool', t('Google 账号'), [[t('额度用尽自动换号'), 'router']], t('账号 号池 换号'));
+      sub('agy:g:tools', t('扩展与工具'), [[t('Bridge 工具协同'), 'bridge-tools'], [t('MCP 服务器'), 'mcp'], [t('CLI 插件'), 'plugins'], [t('附加工作目录'), 'dirs'], [t('系统提示追加'), 'prompt']], 'MCP');
+      sub('agy:g:sessions', t('会话管理'), [[t('已隐藏的会话'), 'hidden']]);
+      if (me.kind === 'admin') sub('agy:g:adv', t('高级'), [[t('常驻进程'), 'daemon'], [t('CLI 版本'), 'cli'], [t('调试模式'), 'debug']], t('重启 日志 更新'));
+    } else if (tile.id === 'dimensio' && tile.st.why !== 'install') {
+      const root = ['ag-dimensio'];
+      for (const [l, k] of [[t('默认运行档位'), 'mode'], [t('访问范围'), 'access'], [t('显示全部工作过程'), 'feed']]) add(l, root, { path: P, k });
+      add(t('权限规则'), [...root, 'dm:rules'], { path: P, kw: t('总是允许 每次问我 从不允许') });
+      add(t('子 agent 调用策略'), root, { path: P, k: 'dispatch' });
+      add(t('工作空间'), root, { path: P, k: 'workspace' });
+    }
+  }
+
+  // —— 插件、模型与接入 ——
+  for (const pp of pluginPanels.list) add(panelTitle(pp), ['plg-' + pp.id], { path: [t('插件')] });
+  if (S.hub.on) add(t('模型中心'), ['model-hub'], { kw: t('模型 服务 API Key 供应商 provider') });
+  if (S.dev.hasDevices && pluginOn('agent-api')) add(t('Agent 接入'), ['agentapi'], { kw: t('密钥 key 接入') });
+
+  // —— 这台设备 ——
+  const dv = [t('这台设备')];
+  add(t('通用'), ['general'], { path: dv });
+  add(t('语言'), ['general', 'language'], { path: [...dv, t('通用')], kw: 'language english 中文' });   // i18n-ignore 搜索用的同义词
+  add(t('通知'), ['general', 'notify'], { path: [...dv, t('通用')], kw: t('提示音 振动 横幅') });
+  add(t('原图加载'), ['general'], { path: [...dv, t('通用')], k: 'fullres' });
+  add(t('外观'), ['appearance'], { path: dv, kw: t('深色 明亮 主题 dark') });
+  if (!S.single) add(t('主页'), ['home'], { path: dv, kw: t('入口 排序') });
+  if (!S.single && pluginOn('wallpapers')) add(t('壁纸'), ['appearance'], { path: [...dv, t('外观')], kw: t('背景 空间 景深 上传 相册 流体 参数 月尘 颗粒 光束') });
+  if (me.kind !== 'none') add(t('页面权限'), ['page-grants'], { path: dv });
+  if (S.dev.phoneRow) add(t('手机操控'), ['phone'], { path: dv });
+  if (S.dev.devRow) add(t('设备'), ['devices'], { path: dv, kw: t('电脑 端口转发') });
+
+  // —— 服务器 ——
+  if (S.srv.shown) {
+    const sv = [t('服务器')];
+    if (S.srvAdmin.ok) add(t('服务状态'), null, { path: sv, kw: t('控制台 进程 日志 重启'), k: 'console:overview' });
+    if (S.srv.membersShown) add(t('成员与额度'), ['srv-members'], { path: sv, kw: t('用户 成员 邀请码 注册 额度') });
+    if (ags.policyOk && ags.multiUser) {
+      const mp = [...sv, t('成员与额度')];
+      add(t('凭邀请码注册'), ['srv-members'], { path: mp, k: 'register', kw: t('邀请码 注册') });
+      for (const f of S.pol.POLICY_FIELDS) add(f.label(), ['srv-members'], { path: mp, k: 'quota:' + f.k, kw: t('额度 限额 quota') });
+    }
+    if (S.srv.vault) add(t('默认文件夹'), ['srv-folder'], { path: sv, kw: t('工作空间 vault 目录 文件夹 路径') });
+    if (S.ext.ok) add(t('扩展'), ['extensions'], { path: sv, kw: t('技能 插件 连接器 MCP 功能扩展') });
+    if (S.srvAdmin.ok) add(t('公网访问'), null, { path: sv, kw: t('隧道 tunnel 域名 公网'), k: 'console:control' });
+  }
+  if (pluginOn('feedback')) add(t('提交反馈'), null, { k: 'feedback' });
+  add(t('关于'), ['about'], { kw: t('版本 更新 服务器地址 下载') });
+  add(t('更新日志'), ['about', 'changelog'], { path: [t('关于')], kw: t('版本 更新内容 改了什么 新功能 版本历史') });
+  return out;
+}
+const agentPresent = (id) => !!ags.agents?.agents?.some((a) => a.id === id);
+
+export function createSearch(S) {
+  let q = $state('');
+  let active = $state(false);   // 手机：根页进了搜索态（大标题收起、正文换成结果）
+  const hits = $derived.by(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return [];
+    return buildIndex(S).filter((it) => (it.l + ' ' + it.path.join(' ') + ' ' + it.kw).toLowerCase().includes(s)).slice(0, 40);
+  });
+  function start() { active = true; }
+  function end() { q = ''; active = false; }
+  function go(it) {
+    end();
+    S.nav.jump(it);
+  }
+  return {
+    get q() { return q; }, set q(v) { q = v; }, get active() { return active; }, get hits() { return hits; }, start, end, go,
+  };
+}

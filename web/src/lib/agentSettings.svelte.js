@@ -155,16 +155,29 @@ export function grantExpiry(g) {
   return t('{month}月{day}日到期', { month: d.getMonth() + 1, day: d.getDate() });
 }
 
-async function poolPost(path, body, fallback) {
-  try { const r = await api.post(path, body); if (r?.error) throw new Error(r.error); ok(); return r || { ok: true }; }
-  catch (e) { fail(e, fallback); return null; }
+async function poolPost(path, body, fallback, opts) {
+  try { const r = await api.post(path, body, opts); if (r?.error) throw new Error(r.error); ok(); return r || { ok: true }; }
+  catch (e) { if (e?.name === 'AbortError') ags.err = t('请求超时'); else fail(e, fallback); return null; }
 }
 async function reloadAccounts() { try { adoptPool(await api.get('/api/admin/claude-accounts')); } catch {} }
+// 换号开关 / 分派方式 / 无缝换号：先把控件拨过去，请求限时 15 秒（fetch 本身不会超时，隧道挂住时
+// routerBusy 会一直为真、开关永远灰着，2026-12-04 撞过），结束后不论成败都按服务端重拉一次——超时那次多半已经生效。
+const ROUTER_TIMEOUT = 15000;
 export async function setRouter(patch) {
   if (ags.routerBusy) return;
   ags.routerBusy = true;
-  if (await poolPost('/api/admin/claude-account/router', patch)) await loadRouter();
-  ags.routerBusy = false;
+  const prev = ags.router;
+  if (prev?.settings) ags.router = { ...prev, settings: { ...prev.settings, ...patch } };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ROUTER_TIMEOUT);
+  try {
+    const r = await poolPost('/api/admin/claude-account/router', patch, undefined, { signal: ctl.signal });
+    if (!r) ags.router = prev;
+  } finally {
+    clearTimeout(timer);
+    ags.routerBusy = false;
+  }
+  loadRouter();
 }
 export async function activateAccount(a) {
   // 乐观翻转：切号接口很快，但弱网下一行勾号等半秒才动看着像没点上
@@ -174,6 +187,17 @@ export async function activateAccount(a) {
   if (!r) ags.accounts = prev;
   reloadAccounts(); loadRouter();
   return !!r;
+}
+// 冻结 / 解冻（服务端 claude-account.mjs setFreeze）：forMs 0 = 直到手动解冻。错误交给调用方就地显示（冻结卡 / 冻结组）。
+// 冻的是使用中的号时服务端会当场换走，所以完事后连列表与路由状态一起重拉。
+export async function setAccountFreeze(a, frozen, forMs = 0) {
+  try {
+    const r = await api.post('/api/admin/claude-account/freeze', { id: a.id, frozen, forMs });
+    if (r?.error) return { error: r.error };
+  } catch (e) { return { error: e?.body?.error || e?.message || t('失败') }; }
+  await reloadAccounts();
+  loadRouter();
+  return { ok: true };
 }
 export async function moveAccount(a, delta) { if (await poolPost('/api/admin/claude-account/move', { id: a.id, delta })) await reloadAccounts(); }
 export async function addAccount(label, token, plan = '') {
@@ -206,7 +230,8 @@ const BLOCK_WHY = { five_hour: () => t('5 小时额度已满'), seven_day: () =>
     fit_only: () => t('只有这个号剩的额度装得下这段任务'), refit: () => t('原来的号剩的额度不够跑完这一段，开跑前先换'), room: () => t('这个号剩的额度最多'),
     fable_room: () => t('这个号的 Fable 额度剩得最多'), keep_fable: () => t('放在这个号上不占 Fable 额度，留给 Fable 任务'), keep_opus: () => t('放在这个号上不占 Opus 额度'),
     keep_sonnet: () => t('放在这个号上不占 Sonnet 额度'), expiring: () => t('这个号的额度快重置了，先用掉'), spread: () => t('和在跑的任务分开，各用各的号'),
-    with_parent: () => t('跟主任务在同一个号上'), fallback: () => t('各号都快满了，挑了最空的'), only: () => t('只有这个号能用'), limit: () => t('额度已满') };
+    with_parent: () => t('跟主任务在同一个号上'), fallback: () => t('各号都快满了，挑了最空的'), only: () => t('只有这个号能用'), limit: () => t('额度已满'),
+    frozen: () => t('原来的号被冻结了') };
 export const whyText = (k) => (BLOCK_WHY[k] || (() => t('额度已满')))();
 
 // —— 号池智能路由的分派方式（account-router.mjs 的 strategy）——
@@ -253,9 +278,9 @@ export function poolResetAt(ms) {
 }
 // 号池套餐小标：ultra（2026-11 新出，原 Max 20x）/ max / pro；不认识的不标。
 // 套餐徽标：Ultra = 原 Max 20x（不管有没有 5 小时限额）；'max' = 只知道是 Max、分不出 5x / 20x。
-export const planPill = (p) => ({ ultra: 'Ultra', max5x: 'Max 5x', max: 'Max', pro: 'Pro' })[p] || '';
+export const planPill = (p) => ({ ultra: 'Ultra', max5x: 'Max', max: 'Max', pro: 'Pro' })[p] || '';
 // 号池编辑表单的「套餐」选项：'' = 自动识别（setup-token 读不到档位，自动识别常常定不了档，就手动标一下）。
-export const PLAN_CHOICES = () => [{ value: '', label: t('自动') }, { value: 'pro', label: 'Pro' }, { value: 'max5x', label: 'Max 5x' }, { value: 'ultra', label: 'Ultra' }];
+export const PLAN_CHOICES = () => [{ value: '', label: t('自动') }, { value: 'pro', label: 'Pro' }, { value: 'max5x', label: 'Max' }, { value: 'ultra', label: 'Ultra' }];
 export const usageTone =(b) => (b.status === 'rejected' || b.pct >= 100 ? 'red' : b.pct >= 80 ? 'amber' : 'ok');
 
 // —— 额度与注册 ——

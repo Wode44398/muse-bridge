@@ -11,7 +11,6 @@ import path from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { readJson, writeJson } from '../jsonfile.mjs';
 import { CONFIG_PATH } from '../config/index.mjs';
-import { CLAUDE_MODELS } from '../config/capabilities.mjs';
 import {
   CLAUDE_SETTINGS, CLAUDE_SETTING_BY_KEY, claudeSettingDefaults, normalizeClaudeSetting,
   PERMISSION_MODES, PERMISSION_MODES_SANDBOX, BUILTIN_OUTPUT_STYLES, unsupportedClaudeSettings,
@@ -169,10 +168,8 @@ export function setClaudeSettings(ctx, patch) {
     if (!s || s.scope === 'device') throw err(400, 'unknown setting: ' + k);
     if ((s.admin || s.scope === 'host') && !admin) throw err(403, 'admin only: ' + k);
     if (s.shell && !ctx.shell) throw err(403, 'not available: ' + k);
-    const dyn = s.options === 'dynamic' && k === 'outputStyle' ? outputStylesFor(ctx) : null;   // 讨论串模型走 valueRe + 上面的白名单
+    const dyn = s.options === 'dynamic' && k === 'outputStyle' ? outputStylesFor(ctx) : null;
     if (k === 'permissionMode' && v != null && !(admin ? PERMISSION_MODES : PERMISSION_MODES_SANDBOX).includes(String(v))) throw err(400, 'mode not available');
-    // 讨论串模型：Claude 模型按白名单；自定义模型只看格式（停用 / 删掉的到开讨论串时由 /api/chat 再收，收不下按默认模型）
-    if (k === 'projectThreadModel' && v != null && v !== 'inherit' && !String(v).startsWith('custom:') && !CLAUDE_MODELS.has(String(v))) throw err(400, 'not an allowed value');
     const n = normalizeClaudeSetting(k, v, { dynamicOptions: dyn });
     if (!n.ok) throw err(400, n.error);
     const target = s.scope === 'host' ? nextHost : nextUser;

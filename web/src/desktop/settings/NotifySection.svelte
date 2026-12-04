@@ -31,7 +31,7 @@
   }
 </script>
 
-<DGroup label={t('通知')} foot={np.on ? t('每个会话单独一条通知，标题就是会话名。正看着的那个会话不会提醒。') : ''}>
+<DGroup label={t('通知')}>
   <DRow title={t('接收通知')} highlight={highlight('notify')}>
     {#snippet trailing()}<DSwitch checked={np.on} onchange={master} />{/snippet}
   </DRow>
@@ -45,18 +45,18 @@
 </DGroup>
 
 {#if np.on}
-  <DGroup label={t('提醒方式')} foot={shell ? t('窗口在前台、看着别的会话时从右上角滑出横幅；窗口不在前台时由 Windows 系统通知提醒。') : t('页面开着、看着别的会话时从右上角滑出横幅；标签页在后台时用浏览器的系统通知。')}>
+  <DGroup label={t('提醒方式')}>
     <DRow title={t('横幅')} highlight={highlight('notify-banner')}>
       {#snippet trailing()}<DSwitch checked={np.inApp} onchange={(v) => setNoticePref('inApp', v)} />{/snippet}
     </DRow>
-    <DRow title={t('显示内容详情')} sub={np.preview ? '' : t('通知只写「你有一条新消息」')} highlight={highlight('notify-preview')}>
+    <DRow title={t('显示内容详情')} highlight={highlight('notify-preview')}>
       {#snippet trailing()}<DSwitch checked={np.preview} onchange={(v) => setNoticePref('preview', v)} />{/snippet}
     </DRow>
     <DRow title={t('声音')} highlight={highlight('notify-sound')}>
       {#snippet trailing()}<DSwitch checked={np.sound} onchange={(v) => setNoticePref('sound', v)} />{/snippet}
     </DRow>
     {#if np.sound}
-      <DRow title={t('提示音')} sub={toneValue === 'system' ? t('窗口在前台时网页放不了 Windows 的提示音，用「清脆」代替') : ''}>
+      <DRow title={t('提示音')}>
         {#snippet trailing()}
           <span class="pair">
             <DButton size="sm" variant="ghost" onclick={() => previewTone(toneValue)} title={t('试听')}>{t('试听')}</DButton>
@@ -76,11 +76,11 @@
       {/if}
     {/if}
     {#if !shell && browserPerm.v !== 'unsupported' && browserPerm.v !== 'granted'}
-      <DRow title={t('允许浏览器通知')} sub={browserPerm.v === 'denied' ? t('浏览器拒绝了通知：在地址栏左边的网站设置里改回「允许」。') : t('标签页在后台时靠浏览器的系统通知提醒你。')}>
+      <DRow title={t('允许浏览器通知')} sub={browserPerm.v === 'denied' ? t('浏览器拒绝了通知：在地址栏左边的网站设置里改回「允许」。') : ''}>
         {#snippet trailing()}<DButton size="sm" disabled={browserPerm.v === 'denied'} onclick={requestBrowserPerm}>{t('允许')}</DButton>{/snippet}
       </DRow>
     {/if}
-    <DRow title={t('测试通知')} sub={t('按当前设置发一条，看看横幅和声音')}>
+    <DRow title={t('测试通知')}>
       {#snippet trailing()}<DButton size="sm" onclick={testNotice}>{t('发一条')}</DButton>{/snippet}
     </DRow>
   </DGroup>

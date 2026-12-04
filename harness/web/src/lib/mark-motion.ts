@@ -4,9 +4,11 @@
 // 倒影比拱慢半拍、线从圆心射出穿过圆环时把圆环顶得一颤。关键帧写不出这种因果（加速度驱动弯曲、线长越过半径触发形变）。
 // 这里把整段动作按 1ms 步长模拟一遍存成表（弹簧都在模拟里），逐帧只查表、写 SVG 属性；所有在动的标志共用一个 rAF。
 //
-// intro（出场，约 1.85s）：整枚竖着（水面竖直、拱在左）从小旋入，同时一笔绕出整圆（笔头是圆的，先快后慢）；
-//   笔快收尾时线从圆心往两头射出——跑得快时细、停下来变粗，冲过头再弹回，穿过圆环时圆环沿线被顶得一颤；
-//   往回蓄一下，三笔一起顺时针转过 90° 落成月桥：转起来整枚微微收紧，线两头被甩成浅 S、倒影慢半拍，落定带一点回摆。
+// intro（出场「月出」，约 0.57s 落定）：从第一帧起就是横着的月桥，一个动作、几层交叠——
+//   墨先全在水面线里：线从圆心向两头射开，比原长长一截、也粗一截（跑得快时细，冲过头再弹回）；
+//   月从线里升出来（先是一弯实心的月牙，再空成桥拱），线把墨还回去；升过头一点再落回，脚始终踩在水面上；
+//   倒影慢半拍从水面往下沉，刚入水时浓、沉到位才淡。
+//   （11-30 重做：原来是竖着绕圆 → 竖线贯穿 → 蓄力转 90° 三幕排队共 1.85s，月桥最后半秒才成形。）
 // live（正在发生，一周 2.2s）：月桥沉进水面（拱与倒影一起压扁进那根线，线吃进了墨、变长变粗）→ 水面线独自顺时针转半圈
 //   （两头甩成 S）→ 月桥从水面重新升起（拱先、倒影慢半拍，冲过头再回落）→ 静一拍。线中心对称，转半圈与原样重合，
 //   所以每一周升起的都是正着的月桥。所有 live 标志按全局时钟同相——一屏几处同时在跑也是同一口气；
@@ -23,8 +25,8 @@ const WY = 4; // 圆环垂直水面方向的形变
 const ARCH_Y = 5; // 拱以水面为轴的纵向缩放（0 = 沉进水面）
 const REFL_Y = 6; // 倒影以水面为轴的纵向缩放
 const LAG = 7; // 倒影相对整枚的滞后角（度）
-const DRAW_A = 8; // 一笔绕圆：拱描到哪（0..1）
-const DRAW_R = 9; // 一笔绕圆：倒影描到哪
+const RISE_A = 8; // 拱出水多少（0 = 整个还在水面下，1 = 到位，>1 = 冲过头：脚不离水、往上抻）
+const RISE_R = 9; // 倒影入水多少（与拱镜像：从水面往下沉）
 const LEN = 10; // 水面线长度（1 = 原长）
 const THICK = 11; // 水面线粗细
 const BEND = 12; // 水面线 S 形弯：右端相对中线往上偏多少（网格单位）
@@ -107,63 +109,41 @@ function track(n: number): Track {
 }
 
 // ── 出场 ─────────────────────────────────────────────────────────────────────────────
-const INTRO_MS = 1850;
+const INTRO_MS = 680; // 表长；约 570ms 起已看不出还在动（Hero 的问候语按这个时刻停）
 function simIntro(): Track {
   const tr = track(INTRO_MS);
   const d = tr.data;
-  const rot = new Spring(-132, -90, 1, 1); // 旋入：临界阻尼，缓缓停在竖直
-  const sc = new Spring(0.84, 1, 1.4, 0.8); // 由小长大
-  const len = new Spring(0, 0, 3.4, 0.62); // 线：冲过头约 8% 再弹回
-  const wob = new Spring(0, 0, 4.2, 0.32); // 圆环被线顶的一颤
-  const inr = inertia();
-  const draw = bezier(0.42, 0, 0.28, 1);
+  const len = new Spring(0, 1.1, 4.6, 0.7); // 线：射到 1.1 倍长（装着整枚月亮的墨），冲过头约 5%
+  const ra = new Spring(0, 0, 2.6, 0.62); // 月出：过冲约 8%
+  const rr = new Spring(0, 0, 2.2, 0.8); // 倒影：更慢、更软——水
+  const sc = new Spring(0.93, 1, 2.6, 1); // 整枚由小到位，临界阻尼
   const vLen = new Float32Array(INTRO_MS + 1);
-  const vRot = new Float32Array(INTRO_MS + 1);
-  let pierced = false;
   for (let t = 0; t <= INTRO_MS; t++) {
-    if (t === 660) len.aim(1); // 笔快收尾时线就出发——动作交叠，不排队
-    if (t === 1000) rot.aim(-98, 3.5, 0.9); // 往回蓄一下
-    if (t === 1090) rot.aim(0, 2, 0.66); // 转过 90°，过冲约 6° 回摆
+    if (t === 70) ra.aim(1); // 线还没停，月已经开始冒头——动作交叠，不排队
+    if (t === 140) len.aim(1, 2.4, 0.75); // 墨还给月：线收回原长
+    if (t === 170) rr.aim(1); // 倒影慢半拍
     if (t > 0) {
-      rot.step();
-      sc.step();
       len.step();
-      inr.step(rot);
-      wob.step();
+      ra.step();
+      rr.step();
+      sc.step();
     }
-    if (!pierced && len.x >= 0.6) {
-      pierced = true;
-      wob.v += 1.5;
-    }
-    // 一笔绕圆：拱 180°（左脚 → 顶 → 右脚），隔 6° 接倒影 168°（右 → 水下 → 左），共 354° 一个缓动
-    const sweep = draw((t - 40) / 720) * 354;
     const o = t * NCH;
-    d[o + OP] = smooth01(t / 180);
-    d[o + ROT] = rot.x;
+    d.set(REST, o);
+    d[o + OP] = smooth01(t / 70);
     d[o + S] = sc.x;
-    d[o + WX] = 1 + wob.x;
-    d[o + WY] = 1 - 0.8 * wob.x;
-    d[o + ARCH_Y] = 1;
-    d[o + REFL_Y] = 1;
-    d[o + LAG] = inr.lag.x;
-    d[o + DRAW_A] = clamp01(sweep / 180);
-    d[o + DRAW_R] = clamp01((sweep - 186) / 168);
     d[o + LEN] = Math.max(0, len.x);
-    d[o + BEND] = inr.bend.x;
+    d[o + RISE_A] = Math.max(0, ra.x);
+    d[o + RISE_R] = Math.max(0, rr.x);
     vLen[t] = len.v;
-    vRot[t] = rot.v;
   }
-  // 挤压与拉伸：线跑得越快越细；整枚转得越快收得越紧
+  // 墨与挤压：月还在水下时墨在线里（线粗）；线跑得越快越细
   let mLen = 1e-6;
-  let mRot = 1e-6;
-  for (let t = 0; t <= INTRO_MS; t++) {
-    mLen = Math.max(mLen, Math.abs(vLen[t]));
-    mRot = Math.max(mRot, Math.abs(vRot[t]));
-  }
+  for (let t = 0; t <= INTRO_MS; t++) mLen = Math.max(mLen, Math.abs(vLen[t]));
   for (let t = 0; t <= INTRO_MS; t++) {
     const o = t * NCH;
-    d[o + THICK] = 1 - 0.5 * (Math.abs(vLen[t]) / mLen) ** 0.7;
-    d[o + S] *= 1 - 0.035 * (Math.abs(vRot[t]) / mRot);
+    const ink = 1 + 0.24 * (1 - Math.min(1, d[o + RISE_A]));
+    d[o + THICK] = ink * (1 - 0.5 * (Math.abs(vLen[t]) / mLen) ** 0.7);
   }
   d.set(REST, INTRO_MS * NCH);
   return tr;
@@ -411,8 +391,9 @@ export type MarkEls = {
   arch: SVGGElement; // 拱（沉浮）
   refl: SVGGElement; // 倒影（沉浮、滞后）
   line: SVGPathElement; // 水面线（伸缩、粗细、S 弯——现算轮廓）
-  drawA?: SVGPathElement | null; // 出场「一笔绕圆」的遮罩描边
-  drawR?: SVGPathElement | null;
+  clipA?: SVGGElement | null; // 出场：包在拱外面、不跟着拱动的一层——水面以下的部分裁在这里
+  clipR?: SVGGElement | null; // 同上，包在倒影外面（裁掉水面以上）
+  fade?: SVGLinearGradientElement | null; // 倒影的渐隐：出场时按离水面多深算，不跟着倒影一起挪
 };
 export type MarkGeo = {
   cx: number;
@@ -422,6 +403,10 @@ export type MarkGeo = {
   lineW: number; // 描边版的线宽（已按像素下限加粗）
   lineD: string; // 静止时的线（brand.ts 原样）
   taper?: { mid: number; end: number; p: number }; // 精绘版的收势
+  riseA?: number; // 出场：拱顶到水面的高度（多留一点，出水为 0 时一点不露）
+  riseR?: number; // 出场：倒影最深处到水面
+  clipA?: string; // 出场：两块裁剪区的引用（url(#…)）
+  clipR?: string;
 };
 
 const n2 = (x: number) => String(Math.round(x * 100) / 100);
@@ -486,10 +471,11 @@ function set(el: Element, name: string, value: string) {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
-function drawMask(el: SVGPathElement | null | undefined, p: number) {
+// 出场时的水面裁剪：只在还没到位时挂着，到位即摘（静止的标志不带任何裁剪）
+function clip(el: SVGGElement | null | undefined, ref: string | undefined, on: boolean) {
   if (!el) return;
-  set(el, "stroke-dashoffset", n2(100 * (1 - p)));
-  set(el, "visibility", p > 0.001 ? "visible" : "hidden"); // 圆笔头在零长度时也会画出一个点
+  if (on && ref) set(el, "clip-path", ref);
+  else if (el.hasAttribute("clip-path")) el.removeAttribute("clip-path");
 }
 
 // ── 每个 Mark 一个控制器 ──────────────────────────────────────────────────────────────
@@ -690,10 +676,19 @@ export class MarkMotion {
     set(e.body, "opacity", n2(p[OP]));
     set(e.ring, "transform", `translate(${c})scale(${n2p(p[WX])} ${n2p(p[WY])})${back}`);
     // 纵向缩放到 0 时矩阵奇异：留一个看不见的下限
-    set(e.arch, "transform", `translate(0 ${g.cy})scale(1 ${n2p(Math.max(p[ARCH_Y], 1e-3))})translate(0 ${-g.cy})`);
-    set(e.refl, "transform", `translate(${c})rotate(${n2(-p[LAG])})scale(1 ${n2p(Math.max(p[REFL_Y], 1e-3))})${back}`);
-    drawMask(e.drawA, p[DRAW_A]);
-    drawMask(e.drawR, p[DRAW_R]);
+    // 出水 / 入水：没到位时整道往水面那边挪（水面以外的由外层裁掉）；冲过头时脚不离水，沿纵向抻
+    const ra = p[RISE_A];
+    const rr = p[RISE_R];
+    const da = (1 - Math.min(ra, 1)) * (g.riseA ?? 0);
+    const dr = (1 - Math.min(rr, 1)) * (g.riseR ?? 0);
+    set(e.arch, "transform", `translate(0 ${g.cy})scale(1 ${n2p(Math.max(p[ARCH_Y] * Math.max(ra, 1), 1e-3))})translate(0 ${n2(da - g.cy)})`);
+    set(e.refl, "transform", `translate(${c})rotate(${n2(-p[LAG])})scale(1 ${n2p(Math.max(p[REFL_Y] * Math.max(rr, 1), 1e-3))})translate(${-g.cx} ${n2(-dr - g.cy)})`);
+    clip(e.clipA, g.clipA, ra < 0.999);
+    clip(e.clipR, g.clipR, rr < 0.999);
+    if (e.fade) {
+      if (dr > 0.005) set(e.fade, "gradientTransform", `translate(0 ${n2(dr)})`);
+      else if (e.fade.hasAttribute("gradientTransform")) e.fade.removeAttribute("gradientTransform");
+    }
     const d = linePath(g, p[LEN], p[THICK], p[BEND]);
     set(e.line, "d", d || "M0 0");
     set(e.line, "visibility", d ? "visible" : "hidden");
@@ -709,8 +704,9 @@ export class MarkMotion {
     if (!e || !g) return;
     for (const el of [e.body, e.ring, e.arch, e.refl]) el.removeAttribute("transform");
     e.body.removeAttribute("opacity");
-    drawMask(e.drawA, 1);
-    drawMask(e.drawR, 1);
+    clip(e.clipA, g.clipA, false);
+    clip(e.clipR, g.clipR, false);
+    e.fade?.removeAttribute("gradientTransform");
     set(e.line, "d", g.lineD);
     e.line.removeAttribute("visibility");
     if (!g.fine) set(e.line, "stroke-width", String(g.lineW));

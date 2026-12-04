@@ -4,10 +4,14 @@
   // 未登录点任意入口 = 唤起登录。复杂入场动效（玻璃扩散/小人行走/菊花旋转）下一轮做。
   import { onMount, untrack } from 'svelte';
   import { ui, me, quality, fluxParams, fluxProps, bareGlass, screenOn } from '../lib/state.svelte.js';
-  import { wp, wpDef, spatial, wpHasDepth, wpDepthUrl } from '../lib/wallpaper.svelte.js';
+  import { wp, wpDef, spatial, wpHasDepth, wpDepthUrl, wpDualActive, spatialActive } from '../lib/wallpaper.svelte.js';
+  import { createDusk, dualReady, dualParallax, wpThemeSource } from '../lib/dualWallpaper.js';
+  import { sendTune, wpTunable } from '../lib/wallpaperTune.svelte.js';
+  import { clockOn, applyClock } from '../lib/wpClock.js';
+  import { skyAt } from '../lib/dayClock.js';
   import { liquidGlass, NO_SVG_BACKDROP } from '../lib/liquidGlass.js';
   import { pressable, stagger, DUR, EASE } from '../lib/motion.js';
-  import { openPage } from '../lib/pageMorph.js';
+  import { openPage, morphDusk } from '../lib/pageMorph.js';
   import { homeView, builtinHomeIcon, builtinIconFit } from '../lib/homeLayout.svelte.js';   // 主页入口 = 内置 + 插件应用，排序 / 隐藏只存本机
   import { openApp, appIconUrl } from '../lib/pluginApps.svelte.js';
   import HomeMoreSheet from './apps/HomeMoreSheet.svelte';
@@ -34,11 +38,52 @@
   const homeVisible = $derived(ui.screen === 'home' || ui.homeWarm || ui.claudeSliding || ui.studioSliding);
   const wantSlot = $derived(ui.glassMode === 'B' ? 'light' : 'dark');
   let renderedSlot = $state(ui.glassMode === 'B' ? 'light' : 'dark');
-  $effect(() => {
-    if (!homeVisible) return;
-    const s = wantSlot;
-    untrack(() => { if (renderedSlot !== s) renderedSlot = s; });
+  ui.homeSlot = renderedSlot;
+  const setSlot = (s) => { renderedSlot = s; ui.homeSlot = s; };
+  wpThemeSource(() => renderedSlot);   // 明暗通用的壁纸页挂上时来问：这一刻是明还是暗
+  // 明暗通用的壁纸（月桥）占着两个槽时，换明暗不换壁纸：先让它把黄昏 / 黎明演起来，天色过半的那一刻主页的图标、玻璃才换过去
+  //（编排见 lib/dualWallpaper.js）。主页不在眼前时换的主题不演，露面时直接落到位。
+  const dusk = createDusk((s) => {
+    if (renderedSlot === s) return;
+    // 图标、标题、玻璃在一次短淡入里换过去；这时有别的转场在跑、或主页已经被盖住，就直接换
+    if (ui.morphing || ui.screen !== 'home') setSlot(s); else morphDusk(() => setSlot(s));
   });
+  // 跟着时间变化（lib/wpClock.js）：天色不演，直接摆在这会儿该在的地方，每 20 秒对一次；到点（天色过半）全局明暗跟着换，这里照旧在那一下换图标。
+  // 壁纸页没有 setSky 接口时 dusk.sky 返回 false，按平常换主题的路走：到点照常演一遍。
+  const clocked = $derived(clockOn());
+  let wasVisible = false, wasClocked = false;
+  $effect(() => {
+    if (!homeVisible) { wasVisible = false; return; }
+    const s = wantSlot, ck = clocked;
+    untrack(() => {
+      const fresh = !wasVisible; wasVisible = true;
+      const left = wasClocked && !ck; wasClocked = ck;   // 刚从「跟着时间」退出来：天色可能停在半路，得走到头
+      if (wpDualActive() && dualReady(wpEl)) {
+        const still = fresh || !ui.booted;
+        if (ck && dusk.sky(wpEl, skyAt(), s, { instant: still })) { if (still && renderedSlot !== s) setSlot(s); return; }
+        if (still) { dusk.snap(wpEl, s); if (renderedSlot !== s) setSlot(s); return; }
+        if (renderedSlot === s && !dusk.pending && !left) return;
+        if (dusk.go(wpEl, s)) return;
+      }
+      if (renderedSlot !== s) setSlot(s);
+    });
+  });
+  $effect(() => {
+    if (!clocked || !homeVisible) return;
+    const sync = () => {
+      if (document.hidden) return;
+      const was = ui.theme;
+      applyClock();
+      // 到点换了明暗的话，上面那个 effect 会跟着跑一遍，这里就不重复送了
+      if (ui.theme === was && wpDualActive() && dualReady(wpEl)) dusk.sky(wpEl, skyAt(), wantSlot);
+    };
+    const id = setInterval(sync, 20000);
+    document.addEventListener('visibilitychange', sync);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', sync); };
+  });
+  $effect(() => () => dusk.stop());
+  // 明亮主页的图标浮现着没有。月桥入夜时全局明暗先换（revealIcons 立刻落回 false），主页要等天色过半才换：这段时间图标得留着
+  const iconsShown = $derived(ui.revealIcons || (renderedSlot === 'light' && wantSlot !== 'light'));
 
   const view = $derived(homeView());
   const shown = $derived(view.shown);
@@ -148,7 +193,7 @@
   }
   $effect(() => {
     if (!homeVisible || renderedSlot !== 'light') return;
-    if (!ui.revealIcons) { quality.ramp = RAMP_WARM; return; }   // 未浮现：保持预热（不是 0）
+    if (!iconsShown) { quality.ramp = RAMP_WARM; return; }   // 未浮现：保持预热（不是 0）
     // 主题换场或收回主页预热里不鼓包：720ms 逐帧改玻璃参数会跟转场抢帧
     if (untrack(() => ui.themeTransition || ui.homeWarm)) { quality.ramp = 1; return; }
     playGlassRamp();
@@ -159,7 +204,7 @@
   // 当前已渲染槽位（renderedSlot）的壁纸定义；动态(flux)走 iframe、静态走 img/WebGL。
   const homeSlot = $derived(renderedSlot);
   const curWpId = $derived(wp[homeSlot]);
-  const curWp = $derived(wpDef(curWpId));
+  const curWp = $derived(wpDef(curWpId, homeSlot));
   // —— 空间壁纸（景深视差）——当前系统槽启用 + 该壁纸有深度图（内置默认 / 上传时附了深度图）时，
   // 用视差 canvas 替代静态 <img>/折射层；玻璃 UI 的 SVG backdrop 照常折射这块 canvas。动态(flux)不参与。
   const spatialOn = $derived(!curWp.dyn && spatial[homeSlot].on && wpHasDepth(curWpId));
@@ -256,8 +301,11 @@
   // flux iframe 在预载结束(booted)后才挂载——让流体在主页里「从黑浮现」，开场完整可见，
   // 不在预载/转场覆盖层底下被提前播掉。WASM 初始化较慢，固定延迟可能赶在 listener ready
   // 之前、套不上预设(停在引擎原版彩虹)，故轮询：直到套上 Poolside 预设才停。
+  let wpLoads = $state(0);
   function onWpLoad() {
     hookFluxFrames();
+    dusk.bind(wpEl);   // 明暗通用的壁纸：接住「天色过半」；别的壁纸页没有这个回调，挂了也无害
+    wpLoads++;
     let tries = 0;
     const iv = setInterval(() => {
       if (tuneWallpaper() || ++tries > 80) {
@@ -279,6 +327,14 @@
   // 设置页个性化栏调壁纸参数 → 实时套用（读全部字段建依赖；iframe 未就绪时 tuneWallpaper 安全返回 false，
   // 由 onWpLoad 轮询补上）。
   $effect(() => { for (const k in fluxParams) fluxParams[k]; tuneWallpaper(); });
+  // 设置 › 外观 › 壁纸里调的「{名字}参数」（lib/wallpaperTune）：拖滑块时实时送进壁纸页；壁纸页刚挂上时它自己会来取，这里重挂后再补一次
+  $effect(() => { wpLoads; if (wpTunable(curWpId)) sendTune(wpEl, curWpId); });
+  // 月桥的视差（设置里的「空间壁纸」开关与幅度）：指针 / 陀螺仪的偏移送进壁纸页；主页被盖住时停掉监听
+  $effect(() => {
+    wpLoads;
+    const on = !!curWp.native3d && homeVisible && spatialActive(homeSlot, curWpId);
+    return dualParallax(() => wpEl, on, spatial[homeSlot].amp);
+  });
 
   // 所有入口同一种打开方式：被点的方块长成这一页，主页以它为原点往后退（lib/pageMorph.js）。
   // 内置走 openPage，插件应用走 openApp（手机 App 里它交给原生干净页），「更多」弹出收着的那些。
@@ -396,12 +452,12 @@
 </script>
 
 <!-- 入场时主页的退后/压暗在转场快照上做（lib/pageMorph.js），主页本身的 DOM 一动不动 -->
-<div class="home" class:dimbg={ui.settingsOpen && !ui.settingsPreview && !ui.wpStage}>
+<div class="home" class:dimbg={ui.settingsOpen && !ui.settingsPreview && !ui.wpStage} style:background={curWp.dual ? curWp.css : null}>
   {#if curWp.dyn}
     {#if fluxOk}
       <!-- 流光(flux)：预载结束(booted)才挂载，让流体在主页里「从黑浮现」开场完整可见，不在预载/转场覆盖层下被提前播掉。
            主题换场（明→暗）期间也先不挂：WASM 初始化压在揭幕动画上会整段掉帧；夜色铺满后再挂，流体照旧从黑浮现 -->
-      <iframe class="wp" bind:this={wpEl} src={BASE + 'wallpaper/drift.html?v=7'} title={t('背景')} scrolling="no" tabindex="-1" onload={onWpLoad}></iframe>
+      <iframe class="wp" bind:this={wpEl} src={BASE + (curWp.page || 'wallpaper/drift.html?v=7')} title={t('背景')} scrolling="no" tabindex="-1" onload={onWpLoad}></iframe>
     {/if}
   {:else if spatialOn}
     <!-- 空间壁纸：深度视差 canvas 替代静态图（电脑指针 / 手机重力跟随），玻璃仍折射它 -->
@@ -420,7 +476,7 @@
 
   <LoginCard />
 
-  <div class="grid" class:fade={renderedSlot === 'light'} class:revealed={ui.revealIcons} class:lift class:dense class:trio class:labels
+  <div class="grid" class:fade={renderedSlot === 'light'} class:revealed={iconsShown} class:lift class:dense class:trio class:labels
        class:rows={!dense && shown.length > 5} class:light={lightIcons} style:--cols={cols}
        style:--ts={dense ? tileSize + 'px' : null} style:--tr={dense ? tileR + 'px' : null} bind:this={gridEl}>
     {#each shown as e, i (e.key)}

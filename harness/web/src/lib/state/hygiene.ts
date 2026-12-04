@@ -14,8 +14,8 @@ export function hygieneAvailable(): boolean {
 }
 
 // 前缀缓存多久变冷：服务端随 context 事件给（ctx.cacheTtlMs，按模型算、模型中心可改；0 = 没有会过期的缓存）。
-// 老服务端没给时按厂商默认兜底。本机 llama.cpp 与 DeepSeek（硬盘缓存）留得久，不提示；没列的按 5 分钟
-const CACHE_TTL_MIN: Record<string, number | null> = { anthropic: 5, openai: 5, gemini: 5, kimi: 5, zhipu: 5, deepseek: null, local: null };
+// 老服务端没给时按厂商默认兜底。DeepSeek（硬盘缓存）留得久，不提示；没列的按 5 分钟
+const CACHE_TTL_MIN: Record<string, number | null> = { anthropic: 5, openai: 5, gemini: 5, kimi: 5, zhipu: 5, deepseek: null };
 
 // 这段对话上一次跟模型打交道是什么时候（本机时钟优先；刚打开的老会话退回用列表里的 updatedAt）
 function lastActivityAt(c: Chat): number {

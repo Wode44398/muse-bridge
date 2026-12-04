@@ -1,6 +1,8 @@
 // Q6（N47）：压缩召回 eval。不进 npm test——要真模型出摘要、答题。
 //
 //   node evals/compaction/run.ts --sessions <会话目录> --topic <主题> [--model local/qwen3.8-27b] [--window 32768]
+//   （默认的 local/qwen3.8-27b 要本机模型插件：bridge 插件「本机模型」开着，DIMENSIO_CUSTOM_PROVIDERS_DIR 指到有它那份
+//    plugin-providers.json 的目录；也可以直接写 <custom-服务 id>/<型号> 或别家的 <厂商>/<型号>）
 //                                [--arms current,drop] [--no-answer] [--limit 20]
 //
 // 会话先整份复制进临时目录再读（不在原地读，跑完删掉）。已经在现实里压缩过的会话跳过（原来的中段已经不在记录里了），
@@ -13,7 +15,8 @@ import path from "node:path";
 import { BUFFER_TOKENS, estimateTokens } from "../../server/agent/context.ts";
 import { injectionKind } from "../../server/agent/injections.ts";
 import type { Msg } from "../../server/agent/turn.ts";
-import { providerBaseUrl } from "../../server/catalog.ts";
+import { modelSpec, providerBaseUrl } from "../../server/catalog.ts";
+import { isLegacyLocal, resolveLegacyProvider } from "../../server/legacy-local.ts";
 import { initOutboundProxy } from "../../server/net-proxy.ts";
 import { customKeysReady, customProviderKey, isCustomProviderId } from "../../server/custom-providers.ts";
 import { createAdapter } from "../../server/providers/registry.ts";
@@ -35,8 +38,14 @@ if (!src || !topic) {
   process.exit(2);
 }
 const [providerId, ...modelParts] = opt("model", "local/qwen3.8-27b")!.split("/");
-const provider = providerId as ProviderId;
-const model = modelParts.join("/");
+// local/<型号>：本机模型 12-04 起是 bridge 插件，换成接替它的那张插件服务卡（旧 id 按别名认）
+const picked = resolveLegacyProvider(providerId, modelParts.join("/"));
+if (isLegacyLocal(picked.provider)) {
+  console.error(`${providerId}/${modelParts.join("/")} 要本机模型插件：在 bridge 的 设置 › 扩展 里打开「本机模型」，并把 DIMENSIO_CUSTOM_PROVIDERS_DIR 指到有它那份 plugin-providers.json 的目录；或者换 --model`);
+  process.exit(2);
+}
+const provider = picked.provider as ProviderId;
+const model = picked.model;
 const window = Number(opt("window", "32768"));
 const arms = opt("arms", "current,drop")!.split(",").map((a) => a.trim());
 const answer = !argv.includes("--no-answer");
@@ -61,14 +70,12 @@ const KEY_ENV: Partial<Record<ProviderId, string>> = {
 // 评测时把 DIMENSIO_CUSTOM_PROVIDERS_DIR 指到正式服那份目录的副本。
 const custom = isCustomProviderId(provider);
 if (custom) await customKeysReady;
-const apiKey = custom
-  ? customProviderKey(provider) ?? ""
-  : provider === "local" ? process.env.LOCAL_API_KEY || "local" : process.env[KEY_ENV[provider] ?? ""] ?? "";
+const apiKey = custom ? customProviderKey(provider) ?? "" : process.env[KEY_ENV[provider] ?? ""] ?? "";
 if (!apiKey) {
   console.error(custom ? `${provider} 不在自定义服务目录里，或解不开它的 key` : `${provider} 没有 key：在环境变量 ${KEY_ENV[provider]} 里给`);
   process.exit(2);
 }
-if (provider !== "local") await initOutboundProxy(); // 云端要走本机代理；本机模型直连
+if (!modelSpec(provider, model)?.local) await initOutboundProxy(); // 云端要走本机代理；本机模型（插件的路由）直连
 const adapter = createAdapter({ provider, model, apiKey, baseUrl: providerBaseUrl(provider) });
 
 const isCompacted = (messages: Msg[]) => messages.some((m) => m.content.some((b) => b.t === "text" && injectionKind(b.text) === "compaction-summary"));

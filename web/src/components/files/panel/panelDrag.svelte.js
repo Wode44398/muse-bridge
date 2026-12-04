@@ -1,74 +1,464 @@
-// 工作空间（手机 FilesPanel）的长按 / 拖拽：按住＝拿起（全域拖拽的拖源）、桌面壳里的原生拖出、picker 形态的拖进底栏选定、
-// 从系统拖文件进来上传。P 是外壳（FilesPanel.svelte）交出来的状态与动作视图，见那边的 P。
+// 工作空间（手机 FilesPanel）的手势：停住＝菜单，拖走＝拖放。
+// 规则与时间门槛是 2026-11-28 手势稿里维护者调过四轮的，原样（设计稿 workspace-redesign-demo/phone.js）：
+//   按下 60ms 轻按 → 150ms 蓄力 → 380ms 浮起（同一个东西原地抬起来）→ 再停 180ms 出菜单；
+//   浮起后移动超过 10px、菜单出来后超过 12px 就是拖走（菜单收起，交给全域拖拽 lib/dragdrop）；
+//   浮起前挪动就是在滚列表，作罢。横着往右拖是跟手返回上一级；多选时在勾选圈那一列按住滑、或图标视图里横着滑是连选。
+// 另外几样也在这里：拎着的东西放到哪儿（落点）、选择器形态的拖进底栏选定、桌面壳里的原生拖出、从系统拖文件进来上传。
+// P 是外壳（FilesPanel.svelte）交出来的状态与动作视图，见那边的 P。
+import { untrack } from 'svelte';
 import { canDragOut, joinAbs, startDragOut } from '../../../lib/dragOut.js';
 import { t, tr } from '../../../lib/i18n.js';
 import { api } from '../../../lib/api.js';
 import { startTreeUpload } from '../../../lib/uploads.svelte.js';
 import { cloudFileUrl } from '../../../lib/preview.svelte.js';
 import { entriesFromDrop, groupByRoot, skipNote, walkEntries } from '../../../lib/dirDrop.js';
-import { localFileUrl, localImgDataUrl, localMove, localReadB64 } from '../../../lib/localfs.js';
+import { localFileUrl, localImgDataUrl, localMove, localReadBlob } from '../../../lib/localfs.js';
 import { nativeLocLocalOnly, nativeWorkspaceMove } from '../../../lib/nativeDesktop.js';
 import { pcLocalMaterial } from '../../../lib/pcLocal.js';
-import { HOLD_MS, MOVE_TOL, addToDrag, beginDrag, drag, isDragging } from '../../../lib/dragdrop.svelte.js';
-import { folderDropZone, wsFilePayload } from '../../../lib/fileDrag.js';
+import { MOVE_TOL, addToDrag, beginDrag, drag, dragPayload, isDragging, touchIdAt, CARD_SIZE } from '../../../lib/dragdrop.svelte.js';
+import { WS_FILE, canMoveInto, sameFs, wsFilePayload } from '../../../lib/fileDrag.js';
 import { dtHasFiles, kindOf } from '../../../lib/files/common.js';
-import { fileIcon } from './panelLook.js';
+import M from '../../../lib/files/wsMotion.js';
+import { foldOpen, gulp, plusN } from './panelFx.js';
+
+const HOLD = 380, MENU_DELAY = 180;      // 按住这么久浮起；浮起后再停这么久才出菜单
+const LIFT_TOL = 10, MENU_TOL = 12;      // 浮起后 / 菜单出来后，挪过这么多就是拖走
+const EDGE_KEEP = 24;                    // 屏幕两侧这么宽留给系统自己的边缘返回，页面内的横拖不抢
+const icOf = (el) => el?.querySelector('.ic') || null;
+// 图标本体（缩略图的框 / svg），不是它外面那块垫底的格子
+const icoOf = (el) => el?.querySelector('.ic > .wsthb, .ic > svg.fi') || icOf(el);
+const ctr = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+const rectV = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 
 export function createPanelDrag(P) {
-  let pkTimer = null, pkFrom = null, pkPid = -1;
-  // —— 长按 ——（picker 形态下同一个长按改成「起拖」，见 pkDown）
-  //
-  // 触屏语义（2026-08-30 起）：按住＝把这一份【拿起来】，不再当场弹菜单；
-  //   · 原地按住再松手 → 补出长按菜单（onStay 回调，与从前一样的入口）
-  //   · 按住后挪动     → 就是拖拽，落在哪儿由那个落点决定（本页文件夹＝移动、对话页＝挂进输入栏）
-  // 鼠标不改：长按恒出菜单（PC 上还有右键，硬套「按住＝拿起」只会挡住既有习惯）。
-  let pressTimer = null, pressXY = null;
-  const holdMouse = 450;
-  // 这一次按压是不是手指——决定要不要吞掉浏览器自己那发长按 contextmenu（见 onCtxMenu）。
-  let pressTouch = false;
-  // 正被按住、还没到起拖门槛的那一份：像 iOS 一样先轻轻「压」下去，让人知道再按一会儿就拿起来了
-  let armRel = $state('');
-  function pressDown(e, item) {
-    pressTouch = false;
-    if (P.wsPick) { pkDown(e, item.name, P.itemRel(item), item.isDir); return; }
-    if (P.selecting || P.atHome) return;   // 「本地位置」主页是根列表（有专属管理菜单），不出长按菜单
-    if (isDragging()) return;          // 已经拎着一份了：这根手指是来翻页/加叠的，别再拿起第二份
-    pressTouch = e.pointerType !== 'mouse';
-    pressXY = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, pointerType: e.pointerType, el: e.currentTarget };
-    const lift = pressTouch && canLift;
-    if (lift) armRel = P.itemRel(item);
-    pressTimer = setTimeout(() => { pressTimer = null; armRel = ''; if (lift) liftItem(item); else P.openMenu({ clientX: pressXY.x, clientY: pressXY.y }, item); }, lift ? HOLD_MS : holdMouse);
+  const me = {};                      // 这块面板的记号：拖放落下来时认「是不是从我这儿拎走的」
+  let G = null;                       // 这一次按压：{ pid, type, el, item, page, x0, y0, x, y, lx, ly, phase, timers, … }
+  let L = null;                       // 浮起来的那一份：{ clone, el, item, page, group, isRow, dy, fx }
+  let dimOn = $state(false), dimFast = $state(false);
+  let swallowAt = 0;                  // 这一次按压已经派了别的用场（浮起、拖、返回）：随后浏览器补的那下 click 不算点按
+  // 正被拎着的那一叠（原位留一个虚线空位，像被拿走了）；手里的落定 / 飞回后各自恢复
+  let liftRels = $state(new Set());
+  $effect(() => { if (!drag.on && liftRels.size) liftRels = new Set(); });
+  let alive = true;
+  $effect(() => () => { alive = false; clearGesture(); });
+
+  const rootRect = () => P.rootEl.getBoundingClientRect();
+  const relR = (el) => { const a = rootRect(), r = el.getBoundingClientRect(); return { left: r.left - a.left, top: r.top - a.top, width: r.width, height: r.height, right: r.right - a.left, bottom: r.bottom - a.top }; };
+  const itemOf = (el, pg = P.top) => (el && pg ? pg.byKey(el.dataset.fk) : null);
+  /** 这一项在当前页里的元素（按相对路径认；「最近」那一排不算） */
+  const elOf = (rel, pg = P.top) => { const n = pg?.inner?.querySelector(`.it[data-rel="${CSS.escape(rel)}"]`); return n || null; };
+  const clearTimers = (g) => { g.timers.forEach(clearTimeout); g.timers.length = 0; };
+  const unpress = (el) => el?.classList.remove('p1', 'p2');
+  function clearGesture() {
+    if (G) { clearTimers(G); unpress(G.el); G = null; }
+    if (L) { L.clone.remove(); L.el.classList.remove('hide'); L = null; }
   }
-  function pressMove(e) {
-    if (P.wsPick) { pkMoveArm(e); return; }
-    if (!pressTimer || !pressXY || e.pointerId !== pressXY.pointerId) return;
-    // 起拖前挪超过 MOVE_TOL＝在滚列表，作罢。门槛必须低于浏览器自己的 touch slop（8px）：
-    // 一过 slop 它就把这根手指判给滚动，再拎起来也拦不住列表跟着跑。
-    if (Math.hypot(e.clientX - pressXY.x, e.clientY - pressXY.y) > MOVE_TOL) { clearTimeout(pressTimer); pressTimer = null; armRel = ''; }
+  /** 手势此刻占着这根手指（浮起之后）：浏览器不许再滚动 */
+  const gestureHolds = () => (!!G && G.phase !== 'press') || isDragging();
+  const gestureBusy = () => !!G && G.phase !== 'press';
+  function cancelPress() { const g = G; if (!g || g.phase !== 'press') return; clearTimers(g); unpress(g.el); G = null; }
+
+  // 「最近」那一排里的一张 → 它对应的文件
+  const recentOf = (tg, page) => { const rc = tg?.closest?.('.rc'); return rc && page?.el?.contains(rc) ? page.recents.find((f) => P.itemRel(f) === rc.dataset.rel) || null : null; };
+
+  // ───────── 按下 / 挪动 / 抬起 ─────────
+  function onDown(e) {
+    if (G || P.navBusy || P.menuOpen || P.overlayOpen || isDragging()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const tg = e.target, page = P.top;
+    if (!tg?.closest || !page?.el?.contains(tg) || tg.closest('input, [data-own]')) return;
+    const el = tg.closest('.it'), item = itemOf(el, page);
+    const g = (G = { pid: e.pointerId, type: e.pointerType, el: el && item ? el : null, item, page, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, lx: 0, ly: 0, phase: 'press', timers: [],
+      inGut: !!tg.closest('.rgut'), onMore: !!tg.closest('.more'), inRecent: !!tg.closest('.rc-row'), vel: M.vel(60), touchId: null });
+    if (P.wsPick) { if (g.el && item.isDir) pkDown(e, item.name, P.itemRel(item)); return; }
+    // 「最近」那一排不参与拿起和拖放（横着划是滚它自己），但按住不动照样出菜单：和下面列表里是同一份文件、同一份菜单
+    const rf = !g.el && !P.selecting ? recentOf(tg, page) : null;
+    if (rf && g.type !== 'mouse') g.timers.push(setTimeout(() => {
+      if (G !== g || g.phase !== 'press') return;
+      g.phase = 'done'; P.haptic('heavy');
+      P.openItemMenu({ list: [rf], point: { x: g.x, y: g.y } });
+    }, (HOLD + 200) * M.scale));
+    if (!g.el || g.onMore || page.isHome) return;
+    // 60ms 内没动才给按压反馈（滚动时格子不闪）；150ms 起慢慢压下去＝蓄力
+    g.timers.push(setTimeout(() => G === g && g.phase === 'press' && el.classList.add('p1'), 60 * M.scale));
+    g.timers.push(setTimeout(() => G === g && g.phase === 'press' && el.classList.add('p2'), 150 * M.scale));
+    if (canLift()) g.timers.push(setTimeout(() => G === g && g.phase === 'press' && lift(), HOLD * M.scale));
   }
-  function pressUp() {
-    pressTouch = false;
-    if (P.wsPick) { pkCancelArm(); return; }
-    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-    armRel = '';
+  function onMove(e) {
+    const g = G; if (!g || e.pointerId !== g.pid) return;
+    g.x = e.clientX; g.y = e.clientY; g.vel.push(g.x, g.y);
+    const dx = g.x - g.x0, dy = g.y - g.y0;
+    if (g.phase === 'press') {
+      if (P.wsPick) { pkMoveArm(e); return; }
+      // 门槛必须低于浏览器自己的 touch slop：一过 slop 它就把这根手指判给滚动，再拎起来也拦不住列表跟着跑
+      if (Math.hypot(dx, dy) <= MOVE_TOL) return;
+      // 多选态：在勾选圈那一列起手，或图标视图里横着起手＝连选
+      if (g.el && P.selecting && (g.inGut || (g.el.classList.contains('tile') && Math.abs(dx) > Math.abs(dy) * 1.2))) return startPaint();
+      // 横着往右拖＝跟手返回上一级（鼠标不算：它有返回键，按住拖是别的习惯）
+      if (!P.selecting && !g.inRecent && g.type !== 'mouse' && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.4 && edgeFree(g.x0)) {
+        clearTimers(g); unpress(g.el);
+        if (P.backStart()) { g.phase = 'back'; g.bx = g.x; return; }
+      }
+      return cancelPress();
+    }
+    if (g.phase === 'back') return P.backMove(g.x - g.bx);
+    if (g.phase === 'drag' || g.phase === 'paint') return;
+    const dl = Math.hypot(g.x - g.lx, g.y - g.ly);
+    if (g.phase === 'lifted' && dl > LIFT_TOL) return startDrag();
+    if (g.phase === 'menu' && dl > MENU_TOL) return startDrag();
+  }
+  function onUp(e) {
+    const g = G; if (!g || e.pointerId !== g.pid) return;
+    clearTimers(g);
+    G = null;
+    if (g.phase !== 'press') swallowAt = performance.now();
+    switch (g.phase) {
+      case 'press': {
+        if (P.wsPick) { pkCancelArm(); return; }
+        const el = g.el; if (!el || g.onMore) return;
+        // 轻点太快也给一下反馈；真正的「点开」在随后的 click 里（那一下落在谁身上以浏览器为准）
+        if (!el.classList.contains('p1')) { el.classList.add('p1'); setTimeout(() => unpress(el), 90 * M.scale); } else unpress(el);
+        return;
+      }
+      case 'lifted': return openLiftMenu();     // 浮起了、松手时没拖：就是要菜单
+      case 'back': return P.backEnd(g.vel.get().vx);
+      default: return;                         // menu：菜单留着慢慢点；drag：全域拖拽自己收场；paint：到此为止
+    }
+  }
+  function onCancel(e) {
+    const g = G; if (!g || e.pointerId !== g.pid) return;
+    clearTimers(g);
+    G = null;
+    if (g.phase === 'press') { unpress(g.el); if (P.wsPick) pkCancelArm(); return; }
+    if (g.phase === 'lifted') return unlift();
+    if (g.phase === 'back') return P.backEnd(0, true);
+  }
+  // 页面里随时可能来按压：常驻挂着（处理函数一进来就按 G 短路，没在按的时候什么都不做）
+  $effect(() => {
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onCancel); };
+  });
+  const edgeFree = (x) => { const a = rootRect(); return x > a.left + EDGE_KEEP && x < a.right - EDGE_KEEP; };
+
+  /** 点按落定（浏览器的 click；拎着东西时另一根手指的点按也合成成 click 送到这里） */
+  function onPageClick(e) {
+    const tg = e.target;
+    if (!tg?.closest || tg.closest('input, [data-own]')) return;
+    if (performance.now() - swallowAt < 400 && e.isTrusted) { swallowAt = 0; return; }
+    const page = P.top;
+    if (!page || P.navBusy || !page.el?.contains(tg)) return;
+    const more = tg.closest('.more');
+    if (more) {
+      const row = more.closest('.it'), item = itemOf(row, page);
+      if (!item || P.menuOpen || isDragging()) return;
+      P.openItemMenu({ list: [item], anchor: more, hl: row });
+      return;
+    }
+    if (tg.closest('.rc')) { const item = recentOf(tg, page); if (item && !P.selecting && !isDragging() && !P.menuOpen) P.openFile(item); return; }
+    const el = tg.closest('.it'), item = itemOf(el, page);
+    if (!item) return;
+    // 拎着一份时另一根手指点到别的文件＝加进这一叠（iOS 同款）；点文件夹恒等于「进去」——那是另一根手指认路的方式
+    if (isDragging()) { if (item.isDir) P.enterDir(item, el); else stackToDrag(item, el); return; }
+    tapItem(item, el);
+  }
+  function tapItem(item, el) {
+    if (P.wsPick) { if (item.isDir) P.enterDir(item, el); return; }   // 选择器只挑文件夹：文件列出来是给你认路的，不点开
+    if (P.selecting) { P.toggleSel(item.name, el); return; }
+    if (item.isDir) P.enterDir(item, el);
+    else P.openFile(item);
+  }
+  // 鼠标右键：直接浮起并出菜单（不用等按住）。安卓长按到 ~500ms 浏览器自己补的那一发在这里吞掉——手指那条路已经有自己的语义
+  function onCtxMenu(e) {
+    const tg = e.target;
+    if (tg?.closest?.('input')) return;
+    e.preventDefault();
+    if (e.pointerType === 'touch' || G || L || P.menuOpen || P.overlayOpen || isDragging() || P.navBusy || P.wsPick) return;
+    const page = P.top, el = tg?.closest?.('.it'), item = itemOf(el, page);
+    const rf = !item && !P.selecting ? recentOf(tg, page) : null;
+    if (rf) { P.openItemMenu({ list: [rf], point: { x: e.clientX, y: e.clientY } }); return; }
+    if (!item || !page.el?.contains(el) || page.isHome) return;
+    G = { pid: -1, type: 'mouse', el, item, page, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, lx: 0, ly: 0, phase: 'press', timers: [], vel: M.vel(), touchId: null };
+    lift(); clearTimers(G); G = null; openLiftMenu();
   }
 
-  // —— 桌面壳：鼠标拖行/卡/文件夹＝Windows 原生文件拖拽（可拖进 Explorer/微信输入框/聊天输入栏）——
-  // 手机端仍是「按住＝拿起」那套；这里只在壳里、非手机本地盘、非选择器形态时挂 draggable。
-  // 多选态拖其中一个已选项＝整组一起拖。拖回本页文件夹＝内部移动（nativeDragRels 在场时
-  // dragover/drop 不走上传分支）。Windows DoDragDrop 是模态——promise resolve 即这场拖拽结束，
-  // 在此清态并对账刷新（外部 Shift 移动会把源文件搬走）。
+  // ───────── 浮起：同一个东西原地抬起来（不换成别的样子） ─────────
+  // 只读分享空间照样能浮起出菜单（预览 / 下载 / 简介），只是拖不走
+  const canLift = () => !P.wsPick && !P.top?.isHome;
+  const canDragAway = () => !P.readonly && !P.wsPick;
+  function lift() {
+    const g = G; g.phase = 'lifted'; g.lx = g.x; g.ly = g.y;
+    // 这会儿手指还在按下的那一点附近：把它认成 touch（指针事件给不出 touch identifier，拖拽内核要靠它在拖源卸载后接着听）
+    if (g.type !== 'mouse') g.touchId = touchIdAt(g.x0, g.y0);
+    const el = g.el, item = g.item, isRow = el.classList.contains('row');
+    if (P.selecting && !P.selected.has(item.name)) P.toggleSel(item.name, el);
+    const group = P.selecting ? P.selectedItems(item) : [item];
+    const r = relR(el), c = el.cloneNode(true);
+    c.classList.remove('p1', 'p2', 'on', 'taken', 'hide', 'menu-hl', 'flash', 'hot'); c.classList.add('lift'); c.removeAttribute('data-fk'); c.removeAttribute('data-rel');
+    for (const n of c.querySelectorAll('[data-rel]')) n.removeAttribute('data-rel');
+    Object.assign(c.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    P.layerEl.append(c);
+    unpress(el); el.classList.add('hide');
+    L = { clone: c, el, item, page: g.page, group, isRow, dy: 0, fx: g.x - rootRect().left };
+    if (isRow) M.play(c, [{ transform: 'scale(.985)' }, { transform: 'scale(1.02)' }], { spring: 'lift' });
+    else M.play(icOf(c), [{ transform: 'scale(.925)' }, { transform: 'scale(1.08)' }], { spring: 'lift' });
+    void c.offsetWidth; c.classList.add('up');             // 投影、卡片底这些跟着长出来
+    dimFast = false; dimOn = true; P.haptic('heavy');
+    g.timers.push(setTimeout(() => { if (G === g && g.phase === 'lifted') { g.phase = 'menu'; openLiftMenu(); } }, MENU_DELAY * M.scale));
+  }
+  function unlift() {
+    const l = L; if (!l) return; L = null;
+    dimFast = false; dimOn = false;
+    const done = () => { l.clone.remove(); l.el.classList.remove('hide'); };
+    l.clone.classList.remove('up');
+    if (l.isRow) M.done(M.to(l.clone, { transform: 'translateY(0px) scale(1)' }, { spring: 'snap' })).then(done);
+    else { M.to(l.clone, { transform: 'translateY(0px)' }, { spring: 'snap' }); M.done(M.to(icOf(l.clone), { transform: 'scale(1)' }, { spring: 'snap' })).then(done); }
+  }
+  // 菜单贴着浮起的那一份弹出：放它下面，放不下放上面；都放不下，物件和菜单一起挪
+  function openLiftMenu() {
+    const l = L; if (!l || P.menuOpen) return;
+    const a = rootRect(), cr = l.clone.getBoundingClientRect(), ib = l.isRow ? null : icOf(l.clone).getBoundingClientRect();
+    const box = { left: cr.left, right: cr.right, top: ib ? ib.top : cr.top, bottom: cr.bottom };
+    const spec = P.itemSpec(l.group), mh = P.estMenuH(spec) + 8, gap = 10;
+    const cs = getComputedStyle(P.rootEl), sat = parseFloat(cs.getPropertyValue('--sat')) || 0, sab = parseFloat(cs.getPropertyValue('--sab')) || 0;
+    const topLim = Math.max(a.top, sat) + 12, botLim = Math.min(a.bottom, innerHeight - sab) - 12;
+    const fitsB = box.bottom + gap + mh <= botLim, fitsA = box.top - gap - mh >= topLim;
+    let side = 'below', dy = 0;
+    if (!fitsB && fitsA) side = 'above';
+    else if (!fitsB) {
+      side = (box.top + box.bottom) / 2 < (a.top + a.bottom) / 2 ? 'below' : 'above';
+      dy = side === 'below' ? botLim - mh - gap - box.bottom : topLim + mh + gap - box.top;
+    }
+    const x = l.isRow ? a.left + l.fx : (cr.left + cr.right) / 2;
+    P.openItemMenu({ list: l.group, spec, point: { x, y: (side === 'below' ? box.bottom : box.top) + dy, side, gap, dim: false }, lifted: true });
+    if (dy) { l.dy = dy; M.to(l.clone, { transform: `translateY(${dy}px)${l.isRow ? ' scale(1.02)' : ''}` }, { spring: 'snap' }); }
+  }
+  /** 浮起那一份的菜单收起了（不是因为拖走）：放回去 */
+  function onLiftMenuClosed() { if (L && (!G || G.phase !== 'drag')) unlift(); }
+
+  // ───────── 拖走：手里那一叠交给全域拖拽（落在哪儿由那个落点决定） ─────────
+  // 作用域指纹：云端(可带 ws 根) / 手机本地 SAF / 桌面原生位置——只有同作用域才谈得上「移动」
+  const dragCtx = $derived({ origin: P.isLocal ? 'local' : P.desktopNative ? 'native' : 'cloud', ws: P.desktopNative ? '' : P.cloudRoot || '', locationId: P.desktopNative ? P.desktopLocationId : '' });
+  // 拖拽会【活过本页的卸载】——另一根手指收起工作台、切走分页，源面板就没了。所以起拖那一刻把「这一份是谁、在哪个作用域」
+  // 整个拍成快照：rel 用当时的目录算；作用域字段更要命——workspaceRoot 是 props，卸载后它的 getter 会读到宿主已清空的东西。
+  const liftSnap = (item) => ({
+    rel: P.itemRel(item), name: item.name, isDir: !!item.isDir,
+    local: P.isLocal, root: P.desktopNative ? '' : P.cloudRoot || '', nativeLoc: P.desktopNative ? P.desktopLocationId : '',
+  });
+  // destCtx 非空＝跨作用域（云端 ↔ 云端，两个根都在服务端）：源按快照里的 root、目标按落点的 ws，
+  // /api/files/move 带 fromWs 一次搬完（跨卷服务端自己回落 copy+rm）。搬成了把落地的名字记在快照上（撤销要用）。
+  async function moveSnapInto(snap, destRel, destCtx = null) {
+    try {
+      let r = null;
+      if (snap.local) { r = localMove(snap.rel, destRel); if (r?.error) return { ok: false, error: r.error }; }
+      else if (snap.nativeLoc) r = await nativeWorkspaceMove(snap.rel, destRel, snap.nativeLoc);
+      else if (destCtx && destCtx.origin === 'cloud' && (destCtx.ws || '') !== (snap.root || '')) r = await api.moveFile(snap.rel, destRel, destCtx.ws || '', snap.root || '');
+      else r = await api.moveFile(snap.rel, destRel, snap.root);
+      snap.movedTo = { dir: destRel, name: r?.name || snap.name, ws: destCtx ? destCtx.ws || '' : snap.root };
+    } catch (e) { return { ok: false, error: e.body?.error || e.message || '' }; }
+    return { ok: true };
+  }
+  // 整叠搬完统一对账：面板还在才动（不在就没人看了）。搬走的那几份已经飞进落点了，这里不再给它们留影
+  async function afterMove(snaps) {
+    if (!alive) return;
+    const gone = new Set(snaps.filter((s) => s.movedTo).map((s) => s.rel));
+    const pg = P.top;
+    if (pg && gone.size) P.reflow(() => { pg.items = pg.items.filter((x) => !gone.has(P.itemRel(x))); }, { exit: false });
+    if (pg) await P.fetchPage(pg, { quiet: true });
+  }
+  // 与 aiMaterial 同一条服务端链路，但只吃快照——源面板卸载后照样能把素材备出来。
+  async function materialOf(snap, direct = false) {
+    const kind = snap.isDir ? 'folder' : (kindOf(snap.name) === 'img' ? 'image' : 'file');
+    try {
+      if (nativeLocLocalOnly(snap.nativeLoc)) return await pcLocalMaterial({ rel: snap.rel, name: snap.name, isDir: snap.isDir, locationId: snap.nativeLoc, forClaude: direct });
+      if (snap.local) {
+        if (snap.isDir) return null;      // 手机本地文件夹没有可发送的形态
+        let up;
+        try {
+          const resp = await fetch(localFileUrl(snap.rel));
+          if (!resp.ok) throw new Error('本地流不可用');   // i18n-ignore 内部信号：下面 catch 吞掉，不上屏
+          up = await api.uploadBlob(snap.name, await resp.blob(), { timeout: 600000 });
+        } catch {
+          // 原生流不可用 → 经 JS 桥分块读成 Blob，照样分段上传（不再走 20MB 封顶的 base64 单发）
+          const blob = await localReadBlob(snap.rel);
+          if (!blob) throw new Error('读取失败');   // i18n-ignore 外层 catch 只回 null，不上屏
+          up = await api.uploadBlob(snap.name, blob, { timeout: 600000 });
+        }
+        return { path: up.path, name: up.name, kind, url: kind === 'image' ? localImgDataUrl(snap.rel, snap.name) : null };
+      }
+      const up = await api.fileToUpload(snap.rel, !direct, snap.root);
+      return { path: up.path, name: up.name, kind, url: kind === 'image' ? cloudFileUrl(snap.rel, { ws: snap.root }) : null };
+    } catch { return null; }
+  }
+  const inView = (r) => { const a = rootRect(); return r.bottom > a.top && r.top < a.bottom && r.right > a.left && r.left < a.right && r.width > 0; };
+  // 手里那张图标从列表里哪块矩形接过来 / 放回哪儿（不在屏上给 null）
+  const slotRect = (rel, page) => {
+    if (page !== P.top) return null;
+    const el = elOf(rel, page), ic = el && icoOf(el);
+    if (!ic) return null;
+    const r = ic.getBoundingClientRect();
+    return inView(r) ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+  };
+  function startDrag() {
+    const g = G; clearTimers(g);
+    const l = L;
+    if (!l || !canDragAway()) { g.phase = 'menu'; return; }
+    g.phase = 'drag';
+    L = null;
+    P.closeItemMenu('drag');
+    dimFast = true; dimOn = false;
+    const touch = g.type !== 'mouse', size = CARD_SIZE[touch ? 'above' : 'cursor'], page = l.page;
+    const snaps = l.group.map(liftSnap);
+    // 领头那张：从浮起的那一份现在的位置接过来（文件行收拢成图标；图标视图里已经抬大了 8%）
+    const lic = icoOf(l.el).getBoundingClientRect(), k = l.isRow ? 1 : 1.08;
+    const cards = l.group.map((item, i) => ({
+      html: P.iconHtml(item, size, page), name: item.name,
+      rect: i === 0 ? { x: lic.left + lic.width / 2 - lic.width * k / 2, y: lic.top + lic.height / 2 + l.dy - lic.height * k / 2, w: lic.width * k, h: lic.height * k } : slotRect(snaps[i].rel, page),
+    }));
+    const payload = wsFilePayload({
+      items: snaps, ctx: untrack(() => dragCtx),
+      moveOne: (s, destRel, destCtx) => moveSnapInto(s, destRel, destCtx),
+      materialOne: (s, direct) => materialOf(s, direct),
+      afterMove: () => afterMove(snaps),
+    });
+    payload.owner = me;
+    const ok = beginDrag(payload, {
+      x: g.x, y: g.y, pointerId: g.pid, pointerType: g.type, sourceEl: l.el, touchId: g.touchId, moved: true,
+      hold: touch ? 'above' : 'cursor', cards,
+      srcRect: (i) => slotRect(payload.items[i]?.rel, page),
+      onLand: (i) => { const s = new Set(liftRels); s.delete(payload.items[i]?.rel); liftRels = s; },
+    });
+    l.el.classList.remove('hide');
+    if (!ok) { l.clone.remove(); G = null; return; }
+    liftRels = new Set(snaps.map((s) => s.rel));
+    // 浮起的那一份交给手里那张：文件行收拢成图标
+    if (l.isRow) M.done(M.to(l.clone, { opacity: 0, transform: `translateY(${l.dy}px) scale(.94)` }, { duration: 170, easing: M.EA.in })).then(() => l.clone.remove());
+    else { const ic = icOf(l.clone); if (ic) ic.style.visibility = 'hidden'; M.done(M.to(l.clone, { opacity: 0 }, { duration: 120 })).then(() => l.clone.remove()); }
+  }
+  // 拎着一份时另一根手指点到别的文件＝加进这一叠
+  function stackToDrag(item, el) {
+    const p = dragPayload();
+    if (p?.owner !== me) return;
+    const snap = liftSnap(item), ic = el && icoOf(el), size = CARD_SIZE[drag.hold] || 64;
+    if (addToDrag(snap, { name: item.name, isDir: !!item.isDir, html: P.iconHtml(item, size, P.top), rect: ic ? rectV(ic) : null })) liftRels = new Set([...liftRels, snap.rel]);
+  }
+
+  // ───────── 落点：某个文件夹 / 路径上的某一级 / 返回键（上一级）/ 当前目录 / 底下的落点坞 ─────────
+  // 落点不认来源是谁，只按作用域判能不能接；文件夹、路径段带 spring——鼠标拎着东西悬停一会儿就自动进去（触屏不做，见 dragdrop）。
+  const moveLabel = (name) => (p) => (p?.count > 1
+    ? (name ? t('移 {n} 项到「{name}」', { n: p.count, name }) : t('移 {n} 项到「这里」', { n: p.count }))
+    : (name ? t('移到「{name}」', { name }) : t('移到「这里」')));
+  const moveZone = ({ key, name, rel, hot = null, spring = null, fx = null }) => ({
+    key, effect: 'move', hot, spring, disabled: P.readonly || P.wsPick,
+    label: moveLabel(name),
+    accept: (p) => canMoveInto(p, dragCtx, rel),
+    drop: (p, pt) => dropMove(p, rel, name, fx, pt),
+  });
+  // 拖源卸载以后落点对象还可能被读到：这些都只吃当时的值，不回读已经没了的 props
+  const hereZone = $derived(moveZone({ key: 'ws-here', name: P.title, rel: P.path }));
+  // rel 由页面交进来：这一格挂上的时候它那一页未必是栈顶（从深处起步时，下面那一页也挂着），P.itemRel 按栈顶的路径算会算错
+  const folderZone = (f, node, rel = P.itemRel(f)) => moveZone({
+    key: 'ws-dir:' + rel, name: f.name, rel, spring: () => P.enterDir(f),
+    hot: { el: () => icoOf(node), pull: .3, scale: .84, endScale: .18 }, fx: () => icoOf(node),
+  });
+  // depth：栈里的第几层（0＝位置根）
+  const crumbZone = (depth, node) => { const pg = P.stack[depth]; return moveZone({ key: 'ws-crumb:' + depth, name: pg?.title || '', rel: pg?.path || '', spring: () => P.popTo(depth), hot: { el: () => node, pull: .35, scale: .9, endScale: .2 } }); };
+  const upZone = (node) => { const pg = P.stack[P.stack.length - 2]; return { ...moveZone({ key: 'ws-up', name: pg?.title || '', rel: pg?.path || '', hot: { el: () => node, pull: .35, scale: .9, endScale: .2 } }), disabled: P.readonly || P.wsPick || !pg || pg.kind !== 'dir' }; };
+  async function dropMove(p, destRel, name, fx, pt) {
+    const mine = p.owner === me, n = p.count || 1, first = p.name;
+    const tgt = fx?.();
+    if (tgt?.isConnected) { foldOpen(tgt.closest('.it'), false); setTimeout(() => { gulp(tgt); plusN(P.layerEl, ctr(tgt), n); }, 260 * M.scale); }
+    const r = await p.moveInto(destRel, dragCtx);
+    const where = name || t('目标文件夹');
+    if (!r?.moved) { P.toast(r?.error ? t('移动失败：{reason}', { reason: tr(r.error) }) : t('移动失败')); return; }
+    if (!mine && alive && P.top) P.fetchPage(P.top, { quiet: true });   // 别处拎来的：这一页是目标，搬完对一下账
+    if (mine && P.selecting) P.exitSelect();
+    if (!r.ok) { P.toast(r.error ? t('{n} 项已移到「{name}」，{f} 项失败：{reason}', { n: r.moved, f: r.failed, name: where, reason: tr(r.error) }) : t('{n} 项已移到「{name}」，{f} 项失败', { n: r.moved, f: r.failed, name: where })); return; }
+    const text = r.moved > 1 ? t('已移动 {n} 项到「{name}」', { n: r.moved, name: where }) : t('已把「{file}」移到「{name}」', { file: first, name: where });
+    // 撤销＝原样搬回去：只对自己拎出去的这一叠给（别处拎来的，回去的路不归这块面板管）
+    if (mine) P.offerUndo(text, () => P.undoMoves(p.items.filter((s) => s.movedTo)));
+    else P.toast(text);
+    void pt;
+  }
+  // 落点坞：新建文件夹（把手里的装进去）/ 发给 AI / 分享。只接自己这块面板拎出来的
+  const dockAccept = (p) => p?.type === WS_FILE && p.owner === me && sameFs(p.ctx, dragCtx);
+  const itemsOf = (p) => p.items.map((s) => ({ name: s.name, isDir: s.isDir, rel: s.rel, ...(P.top?.items.find((x) => P.itemRel(x) === s.rel) || {}) }));
+  const dockZone = (act, node) => ({
+    key: 'ws-dock:' + act, effect: act === 'newdir' ? 'move' : 'send', label: '', disabled: P.readonly || P.wsPick,
+    hot: { el: () => node, pull: .5, scale: .76, endScale: .25 },
+    accept: dockAccept,
+    async drop(p) {
+      M.play(node, [{ transform: 'scale(1.1)' }, { transform: 'scale(.9)' }, { transform: 'scale(1)' }], { duration: 300, fill: 'none' });
+      if (act === 'ai') return P.sendAi(itemsOf(p));
+      if (act === 'share') return P.shareAuto(itemsOf(p));
+      // 先长出一个新文件夹，手里的装进去，接着原地改名
+      const d = await P.makeFolder();
+      if (!d) return;
+      const r = await p.moveInto(d.rel, dragCtx);
+      if (P.selecting) P.exitSelect();
+      const el = elOf(d.rel), ic = el && icoOf(el);
+      if (ic && r?.moved) { gulp(ic); plusN(P.layerEl, ctr(ic), r.moved); }
+      if (!r?.moved) P.toast(r?.error ? t('移动失败：{reason}', { reason: tr(r.error) }) : t('移动失败'));
+      setTimeout(() => P.startRename(d.item, { undo: false }), 260 * M.scale);
+    },
+  });
+  // 手里有东西、而且是工作空间里的文件：底栏让位给落点坞
+  const dockOn = $derived(drag.on && !drag.phase && !P.readonly && !P.wsPick && untrack(() => { const p = dragPayload(); return p?.type === WS_FILE && p.owner === me; }));
+
+  // ───────── 连选：在勾选圈那一列按住滑 ─────────
+  function startPaint() {
+    const g = G; clearTimers(g); unpress(g.el);
+    g.phase = 'paint';
+    g.items = [...g.page.inner.querySelectorAll('.it')]; g.anchor = g.items.indexOf(g.el);
+    g.target = !P.selected.has(g.item.name); g.snap = new Set(P.selected); g.lastIdx = -1; g.isRow = g.el.classList.contains('row');
+    paintAt(g);
+    M.frame((dt, dtR) => {
+      if (G !== g || g.phase !== 'paint') return false;
+      const sc = g.page.sc, a = rootRect(), top = a.top + 140, bot = a.bottom - 150;
+      const v = g.y < top ? -(top - g.y) / 50 : g.y > bot ? (g.y - bot) / 50 : 0;
+      if (v && sc) sc.scrollTop += M.clamp(v, -1, 1) * dtR * .7;
+      paintAt(g);
+    });
+  }
+  function paintAt(g) {
+    let el = document.elementFromPoint(g.x, g.y);
+    el = el?.closest ? el.closest('.it') : null;
+    const card = g.page.inner?.querySelector('.filecard');
+    if ((!el || !g.page.el.contains(el)) && g.isRow && card) { const r = card.getBoundingClientRect(); const e2 = document.elementFromPoint(r.left + 24, M.clamp(g.y, r.top + 2, r.bottom - 2)); el = e2?.closest ? e2.closest('.row') : null; }
+    if (!el || !g.page.el.contains(el)) return;
+    const idx = g.items.indexOf(el);
+    if (idx < 0 || idx === g.lastIdx) return;
+    g.lastIdx = idx;
+    const a = Math.min(g.anchor, idx), b = Math.max(g.anchor, idx);
+    let changed = false;
+    g.items.forEach((e, i) => {
+      const it = itemOf(e, g.page); if (!it) return;
+      const want = i >= a && i <= b ? g.target : g.snap.has(it.name);
+      if (want !== P.selected.has(it.name)) { P.toggleSel(it.name, e); changed = true; }
+    });
+    if (changed) P.haptic('tick');
+  }
+
+  // ───────── 桌面壳：鼠标拖行 / 格＝Windows 原生文件拖拽（可拖进资源管理器 / 微信输入框 / 聊天输入栏）─────────
+  // 只在壳里、非手机本地盘、非选择器形态时挂 draggable。多选态拖其中一个已选项＝整组一起拖。拖回本页文件夹＝内部移动。
+  // Windows DoDragDrop 是模态——promise resolve 即这场拖拽结束，在此清态并对账刷新（外部 Shift 移动会把源文件搬走）。
   const dragOutOn = $derived(canDragOut() && !P.isLocal && !P.wsPick && !P.readonly && !P.guest);
   let nativeDragRels = null;
+  const joinPath = (a, b) => [a, b].filter(Boolean).join('/');
   function dragOutSrc(rels) {
     if (P.desktopNative) return { rels, locationId: P.desktopLocationId };
     if (P.cloudRoot) return { paths: rels.map((r) => joinAbs(P.cloudRoot, r)) };
     return { rels, locationId: 'primary' };   // 身份文件根＝桌面壳 primary 位置（server 形态同一处 vaultPath）
   }
   function rowDragStart(e, item) {
+    e.preventDefault();
     if (!dragOutOn) return;
-    e.preventDefault(); e.stopPropagation();
-    pressUp();
+    e.stopPropagation();
+    // 原生拖拽接手了这根指针：自己的按压 / 浮起到此为止
+    P.closeItemMenu('drag');
+    if (G) { clearTimers(G); unpress(G.el); G = null; }
+    if (L) { const l = L; L = null; dimOn = false; l.clone.remove(); l.el.classList.remove('hide'); }
     const rels = P.selecting && P.selected.has(item.name) ? [...P.selected].map((n) => joinPath(P.path, n)) : [P.itemRel(item)];
     nativeDragRels = rels;
     startDragOut(dragOutSrc(rels)).catch(() => {}).finally(() => {
@@ -88,118 +478,11 @@ export function createPanelDrag(P) {
     if (alive) await P.load(P.path);
   }
 
-  // 长按到 ~500ms 时，安卓/iOS 浏览器会自己补一发 contextmenu。手指这条路我们已经有自己的
-  // 语义（按住＝拿起、原地松手＝出菜单），所以必须吞掉它——否则菜单会盖在刚拎起来的那一份
-  // 上面，连背景都点不动（v4.65 上机后的现象）。preventDefault 照旧无条件调：那是拦系统
-  // 自带的长按菜单/取词，本来就该拦。鼠标右键（pressTouch=false）仍照常出菜单。
-  function onCtxMenu(e, item) {
-    e.preventDefault();
-    if (pressTouch || isDragging()) return;
-    P.openMenu(e, item);
-  }
-
-  // —— 全域拖拽：拖源侧 ——
-  // 只读分享空间不给拖（那儿本来就没有写操作），多选态也不给（多选有自己的批量工具条）。
-  const canLift = $derived(!P.readonly && !P.wsPick && !P.selecting && !P.atHome);
-  // 正被拎着的那一叠（原位淡出，像 iOS 那样"被拿走了"）；幽灵落地/飞回后 drag.on 归零才恢复
-  let liftRels = $state(new Set());
-  $effect(() => { if (!drag.on && liftRels.size) liftRels = new Set(); });
-
-  // 作用域指纹：云端(可带 ws 根) / 手机本地 SAF / 桌面原生位置——只有同作用域才谈得上「移动」
-  const dragCtx = $derived({ origin: P.isLocal ? 'local' : P.desktopNative ? 'native' : 'cloud', ws: P.desktopNative ? '' : P.cloudRoot || '', locationId: P.desktopNative ? P.desktopLocationId : '' });
-
-  // 本页的三类落点：当前目录（列表空白处）/ 某个文件夹格子 / 面包屑上的某一级。
-  // 只读分享空间与选择器形态整体关掉（那儿没有写操作）。
-  // 文件夹格子与面包屑都带 spring：拎着东西在上面悬停一会儿就自动进去/退到那一级（iOS 的
-  // spring-loaded folders），单指也能一路钻到目标目录再松手。
-  // onDone：本页是【目标】时搬完刷新——跨作用域拖放的源面板在别处（工作台里那个），它的 afterMove 刷不到这里。
-  const zoneDone = () => { if (alive) P.load(P.path); };
-  const hereZone = $derived(folderDropZone({ key: 'ws-here', name: P.title, ctx: dragCtx, rel: P.path, disabled: P.readonly || P.wsPick, onDone: zoneDone }));
-  const folderZone = (f) => folderDropZone({ key: 'ws-dir:' + P.itemRel(f), name: f.name, ctx: dragCtx, rel: P.itemRel(f), disabled: P.readonly || P.wsPick, spring: () => P.enterDir(f), onDone: zoneDone });
-  const crumbZone = (i) => folderDropZone({ key: 'ws-crumb:' + i, name: i < 0 ? P.rootLabel : P.segLabel(P.segs[i], i), ctx: dragCtx, rel: i < 0 ? '' : P.segs.slice(0, i + 1).join('/'), disabled: P.readonly || P.wsPick, spring: () => (i < 0 ? P.goRoot() : P.goSeg(i)), onDone: zoneDone });
-
-  // 拖拽会【活过本页的卸载】——另一根手指收起工作台、切走分页，源面板就没了。所以起拖那一刻
-  // 必须把「这一份是谁、在哪个作用域」整个拍成快照：
-  //   · rel 用当时的目录算（拖到一半用户已翻去别的目录，再 itemRel 会拼出不存在的路径 → 404）；
-  //   · 作用域字段更要命——workspaceRoot 是 props，卸载后它的 getter 会一路读到宿主已清空的
-  //     filesMount，直接抛 "Cannot read properties of null (reading 'ws')"（实测）。
-  //     root 取的是 cloudRoot（含电脑位置），拎着它切到别的位置再放下＝跨根搬运。
-  // 快照之后，落地这两件事只吃纯数据，与组件生死无关。
-  const liftSnap = (item) => ({
-    rel: P.itemRel(item), name: item.name, isDir: !!item.isDir,
-    local: P.isLocal, root: P.desktopNative ? '' : P.cloudRoot || '', nativeLoc: P.desktopNative ? P.desktopLocationId : '',
-  });
-  let alive = true;
-  $effect(() => () => { alive = false; });
-
-  // destCtx 非空＝跨作用域（云端 ↔ 云端，两个根都在服务端）：源按快照里的 root、目标按落点的 ws，
-  // /api/files/move 带 fromWs 一次搬完（跨卷服务端自己回落 copy+rm）。
-  async function moveSnapInto(snap, destRel, destCtx = null) {
-    try {
-      if (snap.local) { const r = localMove(snap.rel, destRel); if (r?.error) return { ok: false, error: r.error }; }
-      else if (snap.nativeLoc) await nativeWorkspaceMove(snap.rel, destRel, snap.nativeLoc);
-      else if (destCtx && destCtx.origin === 'cloud' && (destCtx.ws || '') !== (snap.root || '')) await api.moveFile(snap.rel, destRel, destCtx.ws || '', snap.root || '');
-      else await api.moveFile(snap.rel, destRel, snap.root);
-    } catch (e) { return { ok: false, error: e.body?.error || e.message || '' }; }
-    return { ok: true };
-  }
-  // 整叠搬完统一对账：面板还在才刷新（不在就没人看了）
-  async function afterMove() { if (alive) await P.load(P.path); }
-  // 与 aiMaterial 同一条服务端链路，但只吃快照——源面板卸载后照样能把素材备出来。
-  async function materialOf(snap, direct = false) {
-    const kind = snap.isDir ? 'folder' : (kindOf(snap.name) === 'img' ? 'image' : 'file');
-    try {
-      if (nativeLocLocalOnly(snap.nativeLoc)) return await pcLocalMaterial({ rel: snap.rel, name: snap.name, isDir: snap.isDir, locationId: snap.nativeLoc, forClaude: direct });
-      if (snap.local) {
-        if (snap.isDir) return null;      // 手机本地文件夹没有可发送的形态
-        let up;
-        try {
-          const resp = await fetch(localFileUrl(snap.rel));
-          if (!resp.ok) throw new Error('本地流不可用');   // i18n-ignore 内部信号：下面 catch 吞掉，不上屏
-          up = await api.uploadBlob(snap.name, await resp.blob(), { timeout: 600000 });
-        } catch {
-          const b64 = localReadB64(snap.rel);
-          if (!b64) throw new Error('读取失败');   // i18n-ignore 外层 catch 只回 null，不上屏
-          up = await api.upload(snap.name, b64);
-        }
-        return { path: up.path, name: up.name, kind, url: kind === 'image' ? localImgDataUrl(snap.rel, snap.name) : null };
-      }
-      const up = await api.fileToUpload(snap.rel, !direct, snap.root);
-      return { path: up.path, name: up.name, kind, url: kind === 'image' ? cloudFileUrl(snap.rel, { ws: snap.root }) : null };
-    } catch { return null; }
-  }
-
-  const ghostOf = (item) => ({ name: item.name, isDir: !!item.isDir, iconHtml: item.isDir ? '' : fileIcon(item.name), thumb: P.thumbable(item) ? P.thumbSrc(item) : '' });
-  function liftItem(item) {
-    const el = pressXY?.el || null;
-    const pid = pressXY?.pointerId ?? -1;
-    const x = pressXY?.x ?? 0, y = pressXY?.y ?? 0;
-    const snap = liftSnap(item);
-    liftRels = new Set([snap.rel]);
-    const payload = wsFilePayload({
-      items: [snap], ctx: dragCtx,
-      moveOne: (s, destRel, destCtx) => moveSnapInto(s, destRel, destCtx),
-      materialOne: (s, direct) => materialOf(s, direct),
-      afterMove,
-    });
-    const ok = beginDrag(payload, {
-      x, y, pointerId: pid, pointerType: pressXY?.pointerType || 'touch', sourceEl: el,
-      ghost: ghostOf(item),
-      onStay: () => P.openMenu({ clientX: x, clientY: y }, item),
-    });
-    if (!ok) liftRels = new Set();
-  }
-  // 拎着一份时另一根手指点到别的文件＝加进这一叠（iOS 同款），而不是把它点开。
-  // 文件夹不加叠：点文件夹恒等于「进去」——那是另一根手指认路的方式（场景：一手拎着、一手翻目录）。
-  function stackToDrag(item) {
-    const snap = liftSnap(item);
-    if (addToDrag(snap, ghostOf(item))) liftRels = new Set([...liftRels, snap.rel]);
-  }
-
-  // —— picker 形态：长按起拖 → 拖进底栏 → 松手即选定 ——
-  // 只有文件夹能拖（文件不是工作空间）。鼠标走的是同一套 Pointer Events，所以按住拖同样成立。
-  function pkDown(e, name, rel, isDir) {
-    if (!isDir || P.pkDrag) return;
+  // ───────── 选择器形态：长按文件夹（或顶上的路径）起拖 → 拖进底栏 → 松手即选定 ─────────
+  // 只有文件夹能拖（文件不是工作空间）。鼠标走的是同一套指针事件，所以按住拖同样成立。
+  let pkTimer = null, pkFrom = null, pkPid = -1;
+  function pkDown(e, name, rel) {
+    if (P.pkDrag) return;
     pkCancelArm();
     pkPid = e.pointerId;
     pkFrom = { x: e.clientX, y: e.clientY, name, rel };
@@ -207,15 +490,13 @@ export function createPanelDrag(P) {
   }
   function pkMoveArm(e) {
     if (!pkTimer || !pkFrom) return;
-    // 起拖前手指挪超过 9px＝用户在滚列表，取消这次长按（与长按菜单同一阈值）
-    if (Math.hypot(e.clientX - pkFrom.x, e.clientY - pkFrom.y) > 9) pkCancelArm();
+    // 起拖前手指挪超过 9px＝用户在滚列表，取消这次长按
+    if (Math.hypot(e.clientX - pkFrom.x, e.clientY - pkFrom.y) > 9) { pkCancelArm(); if (G?.phase === 'press') G = null; }
   }
   function pkCancelArm() { if (pkTimer) { clearTimeout(pkTimer); pkTimer = null; } pkFrom = null; }
-  // 拖起来之后列表不能再跟着滚：touchmove 必须 passive:false + preventDefault 才拦得住
-  // WebView 的滚动。监听器在 picker 挂载期间【常驻】而不是起拖时才挂：合成器在 touchstart
-  // 那一刻就定下这根手指的 touchmove 能否被拦——手势中途才挂的阻塞监听收到的是
-  // cancelable=false 的事件。常驻之后文件夹格子就不必 touch-action:none（那会让铺满
-  // 格子的列表在手机/折叠屏上几乎滑不动，只剩格缝能滑）。
+  // 拖起来之后列表不能再跟着滚：touchmove 必须 passive:false + preventDefault 才拦得住 WebView 的滚动。监听器在选择器挂载期间
+  // 【常驻】而不是起拖时才挂：合成器在 touchstart 那一刻就定下这根手指的 touchmove 能否被拦——手势中途才挂的阻塞监听
+  // 收到的是 cancelable=false 的事件。
   const pkBlockTouch = (e) => { if (P.pkDrag && e.cancelable) e.preventDefault(); };
   $effect(() => {
     if (!P.wsPick) return;
@@ -226,16 +507,15 @@ export function createPanelDrag(P) {
     if (!pkFrom) return;
     const { name, rel, x, y } = pkFrom;
     pkTimer = null;
-    try { navigator.vibrate?.(12); } catch {}
+    if (G?.phase === 'press') G = null;
+    swallowAt = performance.now();
+    P.haptic('heavy');
     P.pkDrag = { name, abs: P.pkAbs(rel), ...pkLocal(x, y), over: false };
     window.addEventListener('pointermove', pkMove, { passive: false });
     window.addEventListener('pointerup', pkUp);
     window.addEventListener('pointercancel', pkUp);
   }
-  function pkLocal(cx, cy) {
-    const box = P.rootEl?.getBoundingClientRect();
-    return { x: cx - (box?.left || 0), y: cy - (box?.top || 0) };
-  }
+  function pkLocal(cx, cy) { const box = rootRect(); return { x: cx - box.left, y: cy - box.top }; }
   function pkOverDock(cx, cy) {
     const r = P.pkDockEl?.getBoundingClientRect();
     return !!r && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
@@ -247,13 +527,11 @@ export function createPanelDrag(P) {
   }
   function pkUp(e) {
     if (pkPid >= 0 && e.pointerId !== pkPid) return;
-    const drag = P.pkDrag;
+    const d = P.pkDrag;
     pkEnd();
-    if (!drag) return;
-    if (pkOverDock(e.clientX, e.clientY)) {
-      try { navigator.vibrate?.(18); } catch {}
-      P.onPickWs?.(drag.abs);
-    }
+    swallowAt = performance.now();
+    if (!d) return;
+    if (pkOverDock(e.clientX, e.clientY)) { P.haptic('click'); P.onPickWs?.(d.abs); }
   }
   function pkEnd() {
     P.pkDrag = null; pkPid = -1;
@@ -262,37 +540,33 @@ export function createPanelDrag(P) {
     window.removeEventListener('pointerup', pkUp);
     window.removeEventListener('pointercancel', pkUp);
   }
-  // —— 桌面拖拽上传（网盘式：拖在某个文件夹上就传进那个文件夹，拖在空白处传进当前目录）——
+
+  // ───────── 从系统拖文件进来上传（网盘式：拖在某个文件夹上就传进那个文件夹，拖在空白处传进当前目录）─────────
   // 只在云端工作空间生效：手机本地(SAF)那侧没有这条通路，只读分享空间更不该能写。
   // dropOn：null=没在拖 / ''=当前目录 / '<文件夹名>'=某个文件夹（用来点亮目标）。
   let dropOn = $state(null);
   const canDrop = $derived(!P.readonly && !P.isLocal && !P.desktopNative);
-  const joinPath = (a, b) => [a, b].filter(Boolean).join('/');
-
   function dragOverRoot(e) {
     if (nativeDragRels) return;   // 自己拖出去的项悬在空白处＝原地，不算落点
     if (!canDrop || !dtHasFiles(e)) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'copy'; } catch {}
-    dropOn = '';
+    const f = e.target?.closest?.('.it.dirt');
+    const item = f ? itemOf(f) : null;
+    dropOn = item ? item.name : '';
   }
   function dragLeaveRoot(e) { if (!e.currentTarget.contains(e.relatedTarget)) dropOn = null; }
-  // 文件夹格子自己拦下 dragover（stopPropagation），根的处理器就不会把目标又抹回当前目录。
-  function dragOverFolder(e, name) {
-    if (nativeDragRels) {   // 自己拖出去的项拖回文件夹＝内部移动（不能进自己/自己的子目录）
-      const dest = joinPath(P.path, name);
-      if (nativeDragRels.some((r) => r === dest || dest.startsWith(r + '/'))) return;
-      e.preventDefault(); e.stopPropagation();
-      try { e.dataTransfer.dropEffect = 'move'; } catch {}
-      dropOn = name;
-      return;
-    }
-    if (!canDrop || !dtHasFiles(e)) return;
+  function dragOverNative(e) {
+    if (!nativeDragRels) return;
+    // 自己拖出去的项拖回文件夹＝内部移动（不能进自己 / 自己的子目录）
+    const f = e.target?.closest?.('.it.dirt'), item = f ? itemOf(f) : null;
+    if (!item) { dropOn = null; return; }
+    const dest = joinPath(P.path, item.name);
+    if (nativeDragRels.some((r) => r === dest || dest.startsWith(r + '/'))) return;
     e.preventDefault(); e.stopPropagation();
-    try { e.dataTransfer.dropEffect = 'copy'; } catch {}
-    dropOn = name;
+    try { e.dataTransfer.dropEffect = 'move'; } catch {}
+    dropOn = item.name;
   }
-
   async function onDropUpload(e) {
     if (nativeDragRels) {
       e.preventDefault(); e.stopPropagation();
@@ -309,43 +583,49 @@ export function createPanelDrag(P) {
     const entries = entriesFromDrop(e);          // 同步取，await 之后 dataTransfer 就废了
     const loose = [...(e.dataTransfer.files || [])];
     if (!entries.length) { for (const f of loose) P.uploadOne(f, baseDir); return; }  // 老浏览器兜底
-    // 整树上传不设 Composer 那种小上限——这是网盘，用户拖多少传多少。
-    const { items, stat } = await walkEntries(entries, { maxFiles: 5000, maxBytes: 8e9, maxFileBytes: 2e9 });
+    // 与输入框挂文件夹同一套上限（DIR_LIMITS），截断提示里的数字才对得上
+    const { items, stat } = await walkEntries(entries);
     if (!items.length) return;
     const note = skipNote(stat);
     if (note) P.toast(tr(note));   // 文案出自 dirDrop.js（别的模块）：显示点兜一层 tr()
     for (const g of groupByRoot(items)) {
-      if (g.isDir) await uploadTree(g.name, g.items, baseDir);
+      if (g.isDir) uploadTree(g.name, g.items, baseDir);
       else for (const it of g.items) await P.uploadOne(it.file, baseDir);
     }
   }
-
   // 整个文件夹作为【一条】传输任务（几百个文件铺成几百行没法看）：进度按累计字节算。
   function uploadTree(rootName, items, baseDir) {
     const list = items.map((it) => ({ file: it.file, dir: joinPath(baseDir, it.rel.split('/').slice(0, -1).join('/')) }));   // rel 含顶层文件夹名
     startTreeUpload(rootName, list, { ws: P.cloudRoot, baseDir });
   }
 
-
   return {
-    get armRel() { return armRel; }, set armRel(v) { armRel = v; },
+    get cancelPress() { return cancelPress; },
     get crumbZone() { return crumbZone; },
+    get dimFast() { return dimFast; },
+    get dimOn() { return dimOn; },
+    get dockOn() { return dockOn; },
+    get dockZone() { return dockZone; },
     get dragLeaveRoot() { return dragLeaveRoot; },
     get dragOutOn() { return dragOutOn; },
-    get dragOverFolder() { return dragOverFolder; },
+    get dragOverNative() { return dragOverNative; },
     get dragOverRoot() { return dragOverRoot; },
     get dropOn() { return dropOn; }, set dropOn(v) { dropOn = v; },
+    get elOf() { return elOf; },
     get folderZone() { return folderZone; },
+    get gestureBusy() { return gestureBusy; },
+    get gestureHolds() { return gestureHolds; },
     get hereZone() { return hereZone; },
     get liftRels() { return liftRels; }, set liftRels(v) { liftRels = v; },
     get onCtxMenu() { return onCtxMenu; },
+    get onDimClick() { return () => { if (P.menuOpen) P.closeItemMenu(); else if (L) unlift(); }; },
+    get onDown() { return onDown; },
     get onDropUpload() { return onDropUpload; },
+    get onLiftMenuClosed() { return onLiftMenuClosed; },
+    get onPageClick() { return onPageClick; },
     get pkDown() { return pkDown; },
-    get pressDown() { return pressDown; },
-    get pressMove() { return pressMove; },
-    get pressTimer() { return pressTimer; }, set pressTimer(v) { pressTimer = v; },
-    get pressUp() { return pressUp; },
     get rowDragStart() { return rowDragStart; },
-    get stackToDrag() { return stackToDrag; },
+    get tapItem() { return tapItem; },
+    get upZone() { return upZone; },
   };
 }

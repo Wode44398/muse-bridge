@@ -7,7 +7,7 @@
 // 仅离线 apk 内可用（原生桥存在）+ 已授权本地工作空间文件夹。范围=用户 SAF 授权的那个
 // 文件夹（Android 硬约束，看不到整机/app 私有缓存）。
 import { api } from './api.js';
-import { localFileUrl } from './localfs.js';
+import { localFileUrl, localReadBlob } from './localfs.js';
 
 const S = () => (typeof window !== 'undefined' ? window.AndroidStore : null);
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
@@ -76,16 +76,16 @@ export async function runPhoneCmd(ev) {
       result = { ok: true };
     } else if (op === 'pull') {
       // 把手机文件完整拉到 PC（解压/转格式等「电脑工具」场景）。优先原生流式分块（大文件），
-      // 原生流不可用（在线壳/dev）→ 退回 base64 单发（/api/upload 上限 20MB）。
+      // 原生流不可用（在线壳/dev）→ 经 JS 桥分块读成 Blob，照样分段上传（旧 apk 只能整份读，限 8MB）。
       const p = String(args.path || '');
       const name = p.split('/').pop() || 'file';
       try {
         result = await pullToPc(p, name);
       } catch (e1) {
-        const b64 = s.localReadB64(p);
-        if (!b64) throw new Error('拉取失败：' + String(e1?.message ?? e1) + '（且 base64 兜底读不到——文件不存在或过大，兜底上限约 20MB）');   // i18n-ignore 回传给 agent 的工具结果（AI 读）
-        const up = await api.upload(name, b64);
-        result = { path: up.path, name: up.name, size: Math.floor(b64.length * 3 / 4) };
+        const blob = await localReadBlob(p);
+        if (!blob) throw new Error('拉取失败：' + String(e1?.message ?? e1) + '（且分块兜底也读不到——文件不存在、没授权，或旧版 App 上超过 8MB）');   // i18n-ignore 回传给 agent 的工具结果（AI 读）
+        const up = await api.uploadBlob(name, blob, { timeout: 600000 });
+        result = { path: up.path, name: up.name, size: blob.size };
       }
     } else {
       throw new Error('未知操作：' + op);   // i18n-ignore 回传给 agent 的工具结果（AI 读）

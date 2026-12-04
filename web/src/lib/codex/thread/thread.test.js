@@ -192,3 +192,18 @@ test('回执里的媒体文件路径', async () => {
   );
   assert.deepEqual(mediaPaths('没有文件'), []);
 });
+
+test('正文里就地摆出来的文件：Codex 生图与只回了路径的媒体产物，收尾产物区据此去重', async () => {
+  const { inlinePaths, pathKey } = await import('./words.js');
+  const rows = [
+    { kind: 'image', gen: true, id: 'g1', status: 'ok', path: 'C:\\Users\\a\\generated_images\\t\\exec-1.png' },
+    { kind: 'image', gen: true, id: 'g2', status: 'run', path: '' },
+    { kind: 'image', gen: false, id: 'v1', path: 'C:\\seen.png' },
+    { kind: 'tool', ns: 'bridge_media', tool: 'generate_image', status: 'ok', text: '已保存到 D:\\proj\\hero.png' },
+  ];
+  const set = inlinePaths(rows);
+  assert.ok(set.has(pathKey('c:/users/a/generated_images/t/EXEC-1.png')), '大小写、斜杠不同也算同一个');
+  assert.ok(set.has(pathKey('D:\\proj\\hero.png')));
+  assert.ok(!set.has(pathKey('C:\\seen.png')), '看图不算产物');
+  assert.equal(set.size, 2);
+});

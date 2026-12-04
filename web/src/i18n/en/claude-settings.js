@@ -142,7 +142,7 @@ export default {
   '新会话先切一个独立的 git 工作树再开工，不动你正在用的检出': 'New sessions start in their own git worktree and leave your current checkout alone',
   '保持唤醒': 'Keep awake',
   '通知总开关在「通用」里关着': 'Notifications are turned off in General',
-  '在下方「安全」里开启': 'Turn on under Security below',
+  '先在「安全」里允许': 'Allow it under Security first',
   '允许绕过权限模式？': 'Allow bypass permissions mode?',
   '跳过所有权限检查，让 Claude 不间断地干活，适合修 lint、生成样板代码这类事。让 Claude 随意执行命令有风险，可能造成数据丢失、系统损坏或数据外泄（例如提示注入攻击）。': 'Bypass all permission checks and let Claude work uninterrupted. This works well for workflows like fixing lint errors or generating boilerplate code. Letting Claude run arbitrary commands is risky and can result in data loss, system corruption, or data exfiltration (e.g., via prompt injection attacks).',
   '允许': 'Allow',

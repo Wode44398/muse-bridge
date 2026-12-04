@@ -1,4 +1,5 @@
-import { applySdkUsage, statusState, applyContext, limitNotice, classifyError } from '../../runtime/status.mjs';
+import { applySdkUsage, applyContext, limitNotice, classifyError } from '../../runtime/status.mjs';
+import { limitsFrame } from './limits-frame.mjs';
 import { normalizeContextUsage, applyContextUsage, applyEffort } from '../../runtime/ctx-usage.mjs';
 import { claudeCacheTtl } from '../../runtime/claude-cache.mjs';
 import { autoContinueDefault } from '../../runtime/claude-turn-settings.mjs';
@@ -79,7 +80,7 @@ export async function captureContextUsage(run, rmsg) {
         run.q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(),
         new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
       ]);
-      if (u && u.rate_limits_available && applySdkUsage(u, usageAcct)) run.send({ type: 'limits', limits: statusState.limits, updatedAt: statusState.updatedAt, noFiveHour: statusState.noFiveHour });
+      if (u && u.rate_limits_available && applySdkUsage(u, usageAcct)) run.send(limitsFrame(run));
     } catch (e) {
       console.log('[claude] sdk usage failed:', e && e.message);
     }
@@ -141,6 +142,7 @@ export function noteResult(run, msg) {
   const { ctx, snap, custom, ownKey, modelFor, billTo, servedAcct } = run.plan;
   run.gen.sessionId = msg.session_id;
   clearTimeout(run.interruptTimer);   // 软停止等的就是这个 result
+  if (msg.origin && msg.origin.kind === 'task-notification') run.notifyOwed = false;   // 通知开的那一轮收了：欠的轮已还（见 bg-hold noteTaskNotification）
   // 接力消息对账：result 的 user_message_uuids 就是这一轮消化掉的用户消息（SDK 0.3.280 实测带回我们给的 uuid）。
   // 不回 uuid 的老 CLI：非通知来源的 result 当作答了最早那条。
   {
@@ -173,7 +175,7 @@ export function noteResult(run, msg) {
   if (ctxInfo) {
     run.send({ type: 'context', used: ctxInfo.used, total: ctxInfo.total, pct: ctxInfo.pct, sessionId: ctxInfo.sessionId, at: ctxInfo.at });
   }
-  run.send({ type: 'limits', limits: statusState.limits, updatedAt: statusState.updatedAt, noFiveHour: statusState.noFiveHour });
+  run.send(limitsFrame(run));
 }
 
 // 软停止等的那个 result 到了。返回 true = 还不收轮（接力消息没答完 / 转入挂起），false = 已发 done。

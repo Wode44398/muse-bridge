@@ -42,7 +42,7 @@
   }
 
   const AGENT_ITEMS = $derived([
-    { kind: 'agent', key: 'claude', label: t('打开 Claude'), keys: 'claude cc' },
+    { kind: 'agent', key: 'claude', label: t('打开 Claude Code'), keys: 'claude cc' },
     { kind: 'agent', key: 'chatgpt', label: t('打开 Codex'), keys: 'codex chatgpt openai gpt' },
     { kind: 'agent', key: 'agy', label: t('打开 Antigravity'), keys: 'agy antigravity google gemini' },
     { kind: 'agent', key: 'harness', label: t('打开 dimensio'), keys: 'dimensio harness hx' },
@@ -63,9 +63,8 @@
   })));
   const SETTING_ITEMS = [
     { kind: 'settings', sec: 'general', label: t('设置 · 通用'), keys: t('通知 语言 自启') },
-    { kind: 'settings', sec: 'appearance', label: t('设置 · 外观'), keys: t('明暗 深色 浅色 动画') },
-    { kind: 'settings', sec: 'ag-claude', label: t('设置 · Claude'), keys: t('号池 账号 切号 用量 输入建议 思考动画') },
-    { kind: 'settings', sec: 'wallpaper', label: t('设置 · 壁纸'), keys: t('空间 景深 上传 flux 流体') },
+    { kind: 'settings', sec: 'appearance', label: t('设置 · 外观'), keys: t('明暗 深色 浅色 动画 壁纸 空间 景深 上传 flux 流体') },
+    { kind: 'settings', sec: 'ag-claude', label: t('设置 · Claude Code'), keys: t('号池 账号 切号 用量 输入建议 思考动画') },
     { kind: 'settings', sec: 'connect', label: t('设置 · 连接与更新'), keys: t('服务器 地址 版本 更新') },
     { kind: 'settings', sec: 'help', label: t('设置 · 帮助'), keys: t('反馈 版本') },
   ];

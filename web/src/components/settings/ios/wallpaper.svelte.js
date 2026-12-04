@@ -1,9 +1,10 @@
-// 设置 › 壁纸 / 流体壁纸（iOS 外壳）：明暗两套壁纸、上传与长按删除、实景舞台的状态；流体壁纸滑柱。
+// 设置 › 壁纸 / 流体壁纸（iOS 外壳）：明暗两套壁纸、上传与长按删除、实景舞台的状态；流体壁纸滑柱；动态壁纸的「{名字}参数」滑柱。
 // 舞台的液态分段指示器（要它自己的 DOM 节点）在 WallpaperStage.svelte 里。
 import { ui, setHomeMode, fluxParams, saveFlux } from '../../../lib/state.svelte.js';
 import { t } from '../../../lib/i18n.js';
-import { wp, wpDef, setWp, addUpload, deleteUpload, splitWpFiles, spatial, setSpatialOn, wpIsUpload } from '../../../lib/wallpaper.svelte.js';
+import { wp, wpDef, setWp, addUpload, deleteUpload, splitWpFiles, spatialActive, setSpatialOn, wpIsUpload } from '../../../lib/wallpaper.svelte.js';
 import { compressImage } from '../../../lib/settings/common.js';
+import { saveTune, setTune, wpTune } from '../../../lib/wallpaperTune.svelte.js';
 
 export function createWallpaper(S) {
   let stage = $state(null);       // null | 'light' | 'dark' 壁纸实景舞台（设置页退开、主页即预览；外壳读它决定退不退开、返回键先关它）
@@ -20,9 +21,14 @@ export function createWallpaper(S) {
     const raw = s.min + f * (s.max - s.min);
     fluxParams[s.key] = s.step ? Math.round(raw / s.step) * s.step : Math.round(raw);
   }
-  function fluxDown(s) { S.shell.sliding = 'flux-' + s.key; ui.settingsPreview = true; }
-  function fluxUp() { S.shell.sliding = null; ui.settingsPreview = false; saveFlux(); }
+  function fluxDown(s) { S.sliding = 'flux-' + s.key; ui.settingsPreview = true; }
+  function fluxUp() { S.sliding = null; ui.settingsPreview = false; saveFlux(); }
   function pickColor(cm) { fluxParams.colormode = cm; saveFlux(); }
+  // —— 动态壁纸的「{名字}参数」（lib/wallpaperTune；页面 pid = 'wpt:<壁纸 id>'）：拖的时候设置页透明露出主页，只改值不落盘，松手再存 ——
+  function tuneFrac(id, it) { const v = wpTune[id]?.[it.key] ?? it.def; return Math.max(0, Math.min(1, (v - it.min) / (it.max - it.min))); }
+  function tuneInput(id, it, f) { setTune(id, it.key, it.min + f * (it.max - it.min), { save: false }); }
+  function tuneDown(it) { S.sliding = 'wpt-' + it.key; ui.settingsPreview = true; }
+  function tuneUp() { S.sliding = null; ui.settingsPreview = false; saveTune(); }
 
   // —— 壁纸 ——
   const homeSys = $derived(ui.glassMode === 'B' ? 'light' : 'dark');
@@ -31,6 +37,8 @@ export function createWallpaper(S) {
     setWp(slot, id);
     setHomeMode(slot === 'light' ? 'B' : 'A');   // 点谁就实时预览谁的系统
   }
+  // 明暗通用的壁纸：一选就占两个主题（setWp 里处理），当前是明是暗不动——主页原地换成它
+  function pickDual(id) { setWp('light', id); }
   function enterStage(sys) { setHomeMode(sys === 'light' ? 'B' : 'A'); stage = sys; ui.wpStage = true; }
   function stageSwap(sys) { setHomeMode(sys === 'light' ? 'B' : 'A'); stage = sys; }
   function exitStage() { stage = null; ui.wpStage = false; }
@@ -82,10 +90,10 @@ export function createWallpaper(S) {
   function consumeLongPress() { if (wpSuppressClick) { wpSuppressClick = false; return true; } return false; }
   function wpCardClick(slot, id) { if (consumeLongPress()) return; pickGrid(slot, id); }
 
-  function onSpatialToggle() { setSpatialOn(stage, !spatial[stage].on); }
+  function onSpatialToggle() { setSpatialOn(stage, !spatialActive(stage, wp[stage])); }
   return {
-    get stage() { return stage; }, fluxFmt, fluxFrac, fluxInput, fluxDown, fluxUp, pickColor,
-    get homeSys() { return homeSys; }, gridItems, pickGrid, enterStage, stageSwap, exitStage, onUpload,
+    get stage() { return stage; }, fluxFmt, fluxFrac, fluxInput, fluxDown, fluxUp, pickColor, tuneFrac, tuneInput, tuneDown, tuneUp,
+    get homeSys() { return homeSys; }, gridItems, pickGrid, pickDual, enterStage, stageSwap, exitStage, onUpload,
     get wpMenu() { return wpMenu; }, set wpMenu(v) { wpMenu = v; }, get wpErr() { return wpErr; },
     wpPressDown, wpPressMove, wpPressUp, openWpMenu, closeWpMenu, get wpMenuItems() { return wpMenuItems; }, wpCardClick, onSpatialToggle,
   };

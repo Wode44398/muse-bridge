@@ -10,6 +10,8 @@
   import { claudeFade } from '../lib/claudeFade.js';
   import { fmtElapsed, fmtTokens } from '../lib/format.js';
   import { fade } from 'svelte/transition';
+  import { unfold, fold, armToggle } from '../lib/transitions.js';
+  import { glyph } from '../lib/claudeIcons.js';
   import ClaudeLogo from './ClaudeLogo.svelte';
   import ClaudeWorkingMark from './ClaudeWorkingMark.svelte';
   import ClaudeSpriteMark from './ClaudeSpriteMark.svelte';
@@ -481,10 +483,11 @@
     {:else}
       <div class="turn-assistant" use:skipWhen={skippable}>
         {#if m.thinking.trim()}
-          <button class="think {m.thinkingOpen ? 'open' : ''}" onclick={() => (m.thinkingOpen = !m.thinkingOpen)}>
-            <span class="lbl">{m.status === 'streaming' ? 'Thinking' : tc('claude', '想法')}</span><span class="chev ic">&#xe0e2;</span>
+          <button class="think {m.thinkingOpen ? 'open' : ''}" aria-expanded={!!m.thinkingOpen} onclick={() => { armToggle(); m.thinkingOpen = !m.thinkingOpen; }}>
+            <span class="lbl">{m.status === 'streaming' ? 'Thinking' : tc('claude', '想法')}</span><span class="chev ic" aria-hidden="true">{glyph('CaretRight')}</span>
           </button>
-          {#if m.thinkingOpen}<div class="think-body sel-text">{m.thinking}</div>{/if}
+          <!-- 按高度展开 / 收起：只在点了以后播（armToggle），下标复用换了消息、流式追加都一帧到位 -->
+          {#if m.thinkingOpen}<div class="think-body sel-text" in:unfold out:fold>{m.thinking}</div>{/if}
         {/if}
 
         {#each m.segments as seg}
@@ -628,8 +631,10 @@
           {/if}
         {/if}
 
-        {#if m.status !== 'streaming' && !unconfirmed}
-          <div class="actions" in:fade={{ duration: 220 }}>
+        <!-- 结局还没确认（unconfirmed）时这一排先占着位置、不显示也不可点：等确认了再冒出来的话，
+             正文会在打开会话后一两百毫秒突然长高一截，末尾的星芒被顶到输入区后面 -->
+        {#if m.status !== 'streaming'}
+          <div class="actions" class:hold={unconfirmed} inert={unconfirmed} in:fade={{ duration: 220 }}>
             {#if hasText(m)}
               <button class="act" aria-label={t('复制')} onclick={() => copyMsg(m)}>
                 {#if m.copied}
@@ -685,8 +690,10 @@
   .thread { padding: calc(var(--sat) + 62px) 16px 24px; display: flex; flex-direction: column; max-width: 760px; margin: 0 auto; width: 100%; }
   /* 「查看更早」：居中细胶囊，原生 IM 的历史折叠惯例 */
   .earlier { align-self: center; margin: 2px 0 10px; padding: 7px 16px; border-radius: 15px;
-    background: var(--hover); color: var(--muted); font-size: 13px; }
+    background: var(--hover); color: var(--muted); font-size: 13px;
+    transition: background-color .12s ease, color .12s ease; }
   .earlier:active { background: var(--hover-strong); color: var(--text); }
+  @media (hover: hover) { .earlier:hover { background: var(--hover-strong); color: var(--text); } }
   .turn-user { display: flex; justify-content: flex-end; margin: 14px 0; }
   /* —— 屏幕外的轮次跳过渲染 ——
      长会话（点过「查看更早」后可能几百条）里每一轮都带 markdown、代码高亮、工具卡，
@@ -735,9 +742,14 @@
   .rw-ico svg { width: 15px; height: 15px; }
   .rw-ico:not(:disabled):active, .rw-ico:not(:disabled):hover { opacity: 1; }
   .rw-ask { font-size: 12px; color: var(--muted); }
-  .rw-btn { padding: 4px 11px; border-radius: 8px; font-size: 12px; background: var(--hover); color: var(--text); }
+  .rw-btn { padding: 4px 11px; border-radius: 8px; font-size: 12px; background: var(--hover); color: var(--text);
+    transition: background-color .12s ease, filter .12s ease; }
   .rw-btn.primary { background: var(--coral); color: #fff; }
   .rw-btn:active { filter: brightness(.92); }
+  @media (hover: hover) {
+    .rw-btn:not(.primary):not(:disabled):hover { background: var(--hover-strong); }
+    .rw-btn.primary:not(:disabled):hover { filter: brightness(1.08); }
+  }
   .rw-note { font-size: 12px; color: var(--muted); }
   .rw-note.err { color: #e5484d; }
   .u-file { display: flex; align-items: center; gap: 9px; max-width: min(260px, 72vw); padding: 10px 13px; border-radius: 13px; background: var(--card); border: 1px solid var(--divider); }
@@ -761,14 +773,16 @@
   .steer.virtual .steer-b { background: transparent; border: 1px dashed color-mix(in srgb, var(--muted) 55%, transparent); color: color-mix(in srgb, var(--text) 72%, transparent); }
   .steer.virtual .steer-atts { opacity: .6; }
   .steer-undo { font: inherit; font-size: 12px; color: var(--text); background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 3px; }
-  .steer-undo:hover { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+  @media (hover: hover) { .steer-undo:hover { background: color-mix(in srgb, var(--muted) 14%, transparent); } }
   .steer-undo:disabled { color: var(--muted); cursor: default; text-decoration: none; }
   .bubble { background: var(--userbubble); color: var(--text); border-radius: 14px; padding: 10px 15px; font-size: 15px; line-height: 1.5; max-width: 100%; word-break: break-word; white-space: pre-wrap; animation: popIn .28s cubic-bezier(.22,1,.36,1); }
   @keyframes popIn { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
   .turn-assistant { margin: 6px 0 22px; }
 
   .think { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; margin-bottom: 10px; }
-  .think .chev { font-size: 10px; transition: transform .15s; }
+  /* 展开箭头：全页同一枚（CaretRight 14px / 字重 570，同工具行），收起朝右、展开转 90° 朝下 */
+  .think .chev { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 570; font-feature-settings: "liga" 0; transition: transform 200ms cubic-bezier(.165,.84,.44,1); }
   .think.open .chev { transform: rotate(90deg); }
   .think-body { margin: 0 0 14px 2px; padding: 8px 0 8px 14px; border-left: 2px solid var(--divider); color: var(--muted); font-size: 14px; line-height: 1.7; font-style: italic; white-space: pre-wrap; }
 
@@ -802,7 +816,8 @@
     --ac-btn-text: #0b0b0b; --ac-btn-bg: rgba(255, 255, 255, .1); --ac-btn-bg-hover: rgba(11, 11, 11, .05); --ac-btn-ring: rgba(11, 11, 11, .1);
   }
   .att-hit { position: absolute; inset: 0; cursor: pointer; border-radius: inherit; display: block; }
-  .att-hit:focus-visible { outline: none; box-shadow: inset 0 0 0 2px #2563b8; }
+  /* 焦点环用全站那条（app.css :focus-visible），只把它收进卡内——卡是 overflow:hidden，外扩的环会被裁掉 */
+  .att-hit:focus-visible { outline-offset: -2px; }
   .att-cell { display: flex; flex: 1; gap: 8px; min-width: 0; }
   .att-well { width: 68px; position: relative; flex: none; pointer-events: none; }
   .att-page {
@@ -848,9 +863,12 @@
   }
 
   /* 消息操作排（复制/重试）——尺寸与交互态照搬设计稿 .act 规格 */
-  .actions { display: flex; gap: 2px; margin-top: 10px; margin-left: -8px; }
-  .act { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .actions { display: flex; gap: 2px; margin-top: 10px; margin-left: -8px; transition: opacity .22s ease; }
+  .actions.hold { opacity: 0; }
+  .act { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: var(--muted);
+    transition: background-color .12s ease, color .12s ease; }
   .act:active { background: var(--hover); color: var(--text); }
+  @media (hover: hover) { .act:not(:disabled):hover { background: var(--hover); color: var(--text); } }
   .act:disabled { opacity: .4; }
   .act svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -887,12 +905,17 @@
   .answer :global(.c-wait) { opacity: 0; }
 
   .err-box { background: #2a1c14; border: 1px solid #5c3522; color: var(--err, #d98a6a); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+  /* 亮色：深棕底压在白纸面上很突兀，换同色相的浅底深字 */
+  :global(html[data-theme="light"]) .err-box { background: #fdf3ee; border-color: #f0cdbd; color: #a8432a; }
 
   .qcard { margin-top: 16px; border-radius: 16px; background: var(--q-card); box-shadow: var(--q-shadow); overflow: hidden; animation: popIn .3s cubic-bezier(.22,1,.36,1); }
   .qhead { padding: 14px 15px 10px; }
   .qtext { font-size: 15px; line-height: 1.5; color: var(--text); }
-  .qopt { width: 100%; display: flex; align-items: center; gap: 13px; min-height: 50px; padding: 0 15px; border-top: 1px solid var(--divider); text-align: left; }
+  .qopt { width: 100%; display: flex; align-items: center; gap: 13px; min-height: 50px; padding: 0 15px; border-top: 1px solid var(--divider); text-align: left;
+    transition: background-color .12s ease; }
   .qopt:active { background: var(--hover); }
+  /* 已选行自有底色、已回答的只读（disabled），悬停都不盖它们 */
+  @media (hover: hover) { .qopt:not(.sel):not(:disabled):hover { background: var(--hover); } }
   .qopt.sel { background: var(--q-rowsel); }
   .qnum { color: var(--muted); font-size: 15px; width: 14px; flex: none; }
   .qlabel { flex: 1; font-size: 15px; color: var(--serif); padding: 13px 0; }
@@ -905,9 +928,16 @@
   .qdiv { height: 6px; background: var(--divider); opacity: .4; }
   .qactions { display: flex; gap: 10px; justify-content: flex-end; padding: 12px 15px; border-top: 1px solid var(--divider); }
   .qerror { padding: 10px 15px; border-top: 1px solid var(--divider); color: var(--err, #d98a6a); background: rgba(217,138,106,.08); font-size: 13px; line-height: 1.35; }
-  .qskip { font-size: 14px; color: var(--text); border: 1px solid var(--q-skipborder); border-radius: 9px; padding: 8px 16px; }
-  .qsubmit { font-size: 14px; color: var(--bg); background: var(--text); border-radius: 9px; padding: 8px 16px; }
+  .qskip { font-size: 14px; color: var(--text); border: 1px solid var(--q-skipborder); border-radius: 9px; padding: 8px 16px;
+    transition: background-color .12s ease; }
+  .qsubmit { font-size: 14px; color: var(--bg); background: var(--text); border-radius: 9px; padding: 8px 16px;
+    transition: opacity .12s ease; }
   .qsubmit:disabled { opacity: .4; }
+  /* 提交钮是实心反色底，叠 --hover 看不出来，悬停改用略降不透明度 */
+  @media (hover: hover) {
+    .qskip:hover { background: var(--hover); }
+    .qsubmit:not(:disabled):hover { opacity: .86; }
+  }
   /* 已回答 ask 块：只读——未选项淡出、所选保留高亮；自定义答案与「已跳过」提示 */
   .ask-seg.answered .qopt { cursor: default; }
   .ask-seg.answered .qopt:disabled { opacity: 1; }
@@ -921,7 +951,7 @@
   /* 运行中的标记也能点着切明暗（以前只有静止的星标接了点击，跑着的时候点不动） */
   .markbtn { all: unset; display: inline-flex; cursor: pointer; border-radius: 6px; -webkit-tap-highlight-color: transparent; }
   .markbtn:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
-  .meta { color: var(--muted); font-size: 13px; }
+  .meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }   /* 计时 / tokens 每秒在变：等宽数字免得整行抖 */
   .meta.syncing { opacity: 0; animation: syncfade .25s ease-out .5s forwards; }
   @keyframes syncfade { to { opacity: 1; } }
   /* 状态文字的呼吸（官方 epitaxy-thinking-shimmer 原值：opacity 1→.75，2s ease-in-out，先静 3s 再起） */

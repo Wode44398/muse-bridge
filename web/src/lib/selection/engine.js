@@ -5,8 +5,10 @@ import { PAD } from './measure.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 // 几种起法的弹簧（角频率 w、阻尼比 z）：拖选临界阻尼贴手；双击欠阻尼带一点回弹；三击 / 全选逐行漫开；
-// charge 是触屏长按还没落定时的「蓄力」：慢弹簧（约 300ms 走到词的两头），配合 alphaT 只有三成浓度
-const PARAMS = { drag: { w: 48, z: 1 }, word: { w: 34, z: 0.72 }, para: { w: 30, z: 0.9 }, all: { w: 32, z: 0.95 }, charge: { w: 15, z: 1 } };
+// charge 是触屏长按还没落定时的「蓄力」：慢弹簧（约 300ms 走到词的两头），配合 alphaT 只有三成浓度；
+// handle 是触屏拖柄、长按后接着拖：手指盖着字、柄就骑在这条边上，要比鼠标拖选更硬（一格字约 20ms 走过一半、45ms 到九成），
+// 只留一点点顺滑，不许回弹（落定时那支 word 欠阻尼，接着拖还用它，边会在每个字上晃）
+const PARAMS = { drag: { w: 48, z: 1 }, handle: { w: 90, z: 1 }, word: { w: 34, z: 0.72 }, para: { w: 30, z: 0.9 }, all: { w: 32, z: 0.95 }, charge: { w: 15, z: 1 } };
 export const EXIT_MS = 130;
 const WET = 0.78;   // 拖的时候墨淡一点，松手沉到足色：告诉人「选定了」
 const f = (n) => Math.round(n * 100) / 100;

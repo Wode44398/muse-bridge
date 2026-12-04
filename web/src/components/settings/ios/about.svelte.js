@@ -9,10 +9,11 @@ import { updateState, installPending, hasSilentUpdate, checkForUpdate, startUpda
   nativeInfo, fetchLatest, cancelUpdate, autoUpdateEnabled, setAutoUpdateEnabled, waitingLine } from '../../../lib/appUpdate.js';
 import { updateInfo } from '../../../lib/updateStore.svelte.js';
 import { createServerUpdate } from '../../../lib/serverUpdate.svelte.js';
+import { refreshChangelogSeen } from '../../../lib/changelog/seen.svelte.js';
 import { stripBrand } from '../../../lib/distro.js';
 import { filesFromInput, removeAttachment, uploadAttachment } from '../../../lib/attachments.js';
 import { fmtUptime, compressImage } from '../../../lib/settings/common.js';
-import { createVersionLine, createServerInfo, createServerAddress, createFeedbackUpstream } from '../../../lib/settings/common.svelte.js';
+import { createVersionLine, createServerInfo, createServerAddress, createFeedbackUpstream, createLines } from '../../../lib/settings/common.svelte.js';
 
 export function createUpdate() {
   // —— 软件更新（沿用原自动静默下载逻辑）——
@@ -113,22 +114,17 @@ export function createUpdate() {
 
 export function createAbout(S) {
   // —— 关于（2026-10-21 并进原单页设置「关于与更新」「连接」两页的内容）——
-  // 软件更新、自动检查更新、安装权限、新版本说明、版本历史、这台手机的信息；服务器那头的公网地址 / 后端运行多久。
+  // 软件更新、自动检查更新、安装权限、更新日志、这台手机的信息；服务器那头的公网地址 / 后端运行多久。
   let appInfo = $state(S.plat === 'android' ? nativeInfo() : null);   // 装着的这一份 apk（+ 系统、机型、能否装包）
   let autoUp = $state(autoUpdateEnabled());
   function toggleAutoUp() { autoUp = !autoUp; setAutoUpdateEnabled(autoUp); }
   const upLatest = $derived(updateInfo.latest);
-  const upHistory = $derived(upLatest?.history || []);
   const installedCode = $derived(S.plat === 'android' ? (appInfo?.code || 0) : (upLatest?.code || 0));
-  const newerNotes = $derived(S.plat === 'android' && upLatest && upLatest.available !== false && (upLatest.code || 0) > installedCode ? upLatest : null);
-  const aboutFoot = $derived(S.plat !== 'android' ? '' : [
-    autoUp ? t('打开 app 时检查，发现新版就在后台下好并通知你，装不装由你决定') : '',
-    appInfo && appInfo.canInstall === false ? t('安卓要求先允许「安装未知应用」，否则点安装会被系统拦下') : '',
-    hasSilentUpdate() ? '' : t('这个安装包版本较旧，更新会交给浏览器下载，下载完手动安装'),
-  ].filter(Boolean).join(' '));
+  const aboutFoot = $derived(S.plat !== 'android' || hasSilentUpdate() ? '' : t('这个安装包版本较旧，更新会交给浏览器下载，下载完手动安装'));
   // /api/app/server-info（要登录）：{ app, multiUser, publicOrigin, server:{ uptimeSec, node } }。
   // 没有隧道状态——接口从来不给 tunnel 字段（原单页「连接」页那一行读的是空气），要显示得先让服务端给。
   const srv = createServerInfo();   // srvInfo、复制公网地址：两套外壳共用（lib/settings/common.svelte.js）；后端跑了多久用 fmtUptime
+  const lines = createLines();      // 多条公网线路（服务器配了备用线路才有内容）
   function fmtDay(ms) {
     if (!ms) return '';
     const d = new Date(ms);
@@ -153,12 +149,6 @@ export function createAbout(S) {
   const srvUpdView = $derived(srvUpd.view);
   const withTok = (p) => { const tok = getToken(); return apiUrl(p + (tok ? '?token=' + encodeURIComponent(tok) : '')); };
   const mb = (n) => (n > 0 ? ' · ' + (n / 1048576).toFixed(n >= 100 * 1048576 ? 0 : 1) + ' MB' : '');
-  const dlFoot = $derived.by(() => {
-    const pin = deskDl?.pinned, an = upLatest && upLatest.available !== false;
-    if (deskDl && !deskDl.loading && !deskDl.available && upLatest && !an) return t('这台服务器上还没有可发的安装包，可以去发布页下载。');
-    return pin ? t('和这台服务器同一次发布（v{v}）：装好后打开，登录这台服务器即可。', { v: pin })
-      : t('版本和这台服务器对齐：装好后打开，登录这台服务器即可。');
-  });
   // 下面两段 effect（以及 createServerUpdate）由外壳在原来的位置（导航栈建好之后）调用 watchOpen / watchBase 建立，保持 effect 与请求的先后
   function watchOpen() {
     $effect(() => {
@@ -175,6 +165,9 @@ export function createAbout(S) {
       });
     });
     srvUpd = createServerUpdate();
+    lines.watch(() => aboutOpen);
+    // 更新日志里有没有这台设备没看过的版本：一进设置就查（根页「关于」后面的小点要用），不等进「关于」
+    $effect(() => { if (me.kind !== 'none') untrack(refreshChangelogSeen); });
   }
   // 服务器换了地址、App 自动跟过去时（lib/server.js 地址簿）这一行要跟着刷新
   let baseTick = $state(0);
@@ -191,13 +184,12 @@ export function createAbout(S) {
   const serverHost = $derived((baseTick, (getServerBase() || '').replace(/^https?:\/\//, '')) || t('同源'));
   return {
     get appInfo() { return appInfo; }, set appInfo(v) { appInfo = v; }, get autoUp() { return autoUp; }, toggleAutoUp,
-    get upLatest() { return upLatest; }, get upHistory() { return upHistory; }, get installedCode() { return installedCode; },
-    get newerNotes() { return newerNotes; }, get aboutFoot() { return aboutFoot; },
+    get upLatest() { return upLatest; }, get installedCode() { return installedCode; }, get aboutFoot() { return aboutFoot; },
     get srvInfo() { return srv.srvInfo; }, get pubCopied() { return srv.pubCopied; }, copyPublic: srv.copyPublic, fmtUptime, fmtDay,
     get addrOpen() { return addrOpen; }, set addrOpen(v) { addrOpen = v; }, addr, openAddr,
     get connectOpen() { return connectOpen; }, set connectOpen(v) { connectOpen = v; },
-    get deskDl() { return deskDl; }, withTok, mb, get dlFoot() { return dlFoot; }, get srvUpd() { return srvUpd; }, get srvUpdView() { return srvUpdView; },
-    watchOpen, watchBase, get srvSummary() { return srvSummary; }, get serverHost() { return serverHost; },
+    get deskDl() { return deskDl; }, withTok, mb, get srvUpd() { return srvUpd; }, get srvUpdView() { return srvUpdView; },
+    watchOpen, watchBase, get srvSummary() { return srvSummary; }, get serverHost() { return serverHost; }, lines,
   };
 }
 

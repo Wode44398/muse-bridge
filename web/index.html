@@ -20,17 +20,17 @@
 <link rel="icon" href="%BASE_URL%icons/favicon-32.png" sizes="32x32" type="image/png" />
 <!-- Early theme binding: set data-theme before first paint so there's no flash.
      Default dark; light is a complete second theme (per design spec 2.1). -->
-<script>(function(){var t='dark';try{var L=localStorage,p=JSON.parse(L.getItem('bridge-prefs')||'null'),g=L.getItem('bridge-glass');if(p&&p.followSys&&window.matchMedia)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';else t=g==='B'?'light':g==='A'?'dark':(L.getItem('bridge-theme')==='light'?'light':'dark');L.setItem('bridge-theme',t);L.setItem('bridge-glass',t==='light'?'B':'A');}catch(e){}document.documentElement.setAttribute('data-theme',t);})();</script>
+<script>(function(){var t='dark';try{var L=localStorage,p=JSON.parse(L.getItem('bridge-prefs')||'null'),g=L.getItem('bridge-glass');if(p&&p.followSys&&window.matchMedia)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';else if(L.getItem('bridge-wpclock')==='1'){var d=new Date(),h=d.getHours()+d.getMinutes()/60;t=h<6.25||h>=18.3?'dark':'light';}else t=g==='B'?'light':g==='A'?'dark':(L.getItem('bridge-theme')==='light'?'light':'dark');L.setItem('bridge-theme',t);L.setItem('bridge-glass',t==='light'?'B':'A');}catch(e){}document.documentElement.setAttribute('data-theme',t);})();</script>
 <!-- 开机首帧（入场演出「穿月」的第一帧，components/BootGate.svelte 接手）：暖墨底 + 月桥标记，脚本还没到就画出来。
      标记的几何与安卓启动画面同一套（108 网格，见 scripts/brand/mark.cjs）；大小 u（每格多少 css px）在安卓 App 里
      问原生要系统启动画面上那枚标记的实际大小，两边逐像素对齐，交接时什么都不会变。
-     只在落到主页时有（独立分页窗口 / 单页深链不演）。html[data-boot] 期间主页上的入口、标题、Dock 先藏着。 -->
+     只在落到主页时有（独立分页窗口 / 单页深链 / 分享页 /w/ 与快照页 /c/ 不演）。html[data-boot] 期间主页上的入口、标题、Dock 先藏着。 -->
 <style>
 html[data-boot]{background:#0f0e0c}html[data-boot] body{background:transparent}
 #boot-cover{position:fixed;inset:0;z-index:197;background:#0f0e0c;pointer-events:none}
 #boot-cover svg{position:absolute;left:50%;top:50%;overflow:visible}
 </style>
-<script>(function(){var d=document.documentElement;try{if(window.BridgeDesktop&&window.BridgeDesktop.window&&window.BridgeDesktop.window.pageKey)return;if(/[?&]page=[^&]/.test(location.search))return;}catch(e){}
+<script>(function(){var d=document.documentElement;try{if(window.BridgeDesktop&&window.BridgeDesktop.window&&window.BridgeDesktop.window.pageKey)return;if(/[?&]page=[^&]/.test(location.search))return;if(/^\/[wc]\//.test(location.pathname))return;}catch(e){}
 d.setAttribute('data-boot','gate');var u=0;try{var A=window.AndroidStore;if(A&&A.splashMarkUnit)u=Number(A.splashMarkUnit())||0;}catch(e){}
 if(!(u>0))u=Math.min(innerWidth,innerHeight)<600?1.9:1.7;window.__bootMark={u:u};})();</script>
 <!-- 切换服务器的转场封面（lib/serverSwitch.js）：和开机预载同一个「方块封面」，外加目标服务器的光晕与名字。

@@ -187,3 +187,44 @@ test('antigravity-logo 切后台 / 融合超时后切回 static 必落定官方�
     globalThis.cancelAnimationFrame = prevCancel;
   }
 });
+
+test('antigravity-logo 平静的 ambient 循环在高刷屏上最多 60fps 重画，悬停时照旧逐帧', () => {
+  const prev = { performance: globalThis.performance, document: globalThis.document, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame };
+  let fakeNow = 1000, rafId = 0, rafQueue = [];
+  const mkEl = (tag) => {
+    const el = {
+      tagName: tag, attrs: {}, style: {}, children: [], classList: { add() {}, toggle() {} },
+      setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; },
+      hasAttribute(k) { return k in this.attrs; }, removeAttribute(k) { delete this.attrs[k]; },
+      appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+      insertBefore(c) { c.parentNode = this; this.children.unshift(c); return c; },
+      removeChild(c) { this.children = this.children.filter((x) => x !== c); },
+      replaceChild(n, o) { const i = this.children.indexOf(o); if (i >= 0) this.children[i] = n; },
+      addEventListener() {}, removeEventListener() {},
+      querySelector(sel) { if (sel === '.ag-mask-path') return el._mask || (el._mask = mkEl('path')); return mkEl('g'); },
+      set innerHTML(_v) {},
+    };
+    return el;
+  };
+  const run = (ms, hz) => { const end = fakeNow + ms; while (fakeNow < end) { fakeNow += 1000 / hz; for (const it of rafQueue.splice(0)) it.cb(fakeNow); } };
+  try {
+    globalThis.performance = { now: () => fakeNow };
+    globalThis.requestAnimationFrame = (cb) => { const id = ++rafId; rafQueue.push({ id, cb }); return id; };
+    globalThis.cancelAnimationFrame = (id) => { rafQueue = rafQueue.filter((x) => x.id !== id); };
+    globalThis.document = { hidden: false, createElementNS: (_, t) => mkEl(t), addEventListener() {}, removeEventListener() {} };
+    const ctl = Logo.mount(mkEl('span'), { state: 'ambient', glow: 'hero' });
+    let draws = 0; const orig = ctl._drawAt.bind(ctl); ctl._drawAt = (t, now) => { draws++; return orig(t, now); };
+    run(1200, 240);   // 先走过入场
+    assert.equal(ctl._phase, 'loop');
+    draws = 0; run(1000, 240);
+    assert.ok(draws >= 55 && draws <= 62, `240Hz 下平静 ambient 一秒应重画约 60 次，实际 ${draws}`);
+    draws = 0; run(1000, 60);
+    assert.ok(draws >= 58, `60Hz 屏仍应每帧都画，实际 ${draws}`);
+    ctl._hoverTarget = 1; draws = 0; run(1000, 240);
+    assert.ok(draws >= 230, `悬停时应逐帧重画，实际 ${draws}`);
+    ctl.destroy();
+  } finally {
+    globalThis.performance = prev.performance; globalThis.document = prev.document;
+    globalThis.requestAnimationFrame = prev.raf; globalThis.cancelAnimationFrame = prev.caf;
+  }
+});

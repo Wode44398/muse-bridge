@@ -18,7 +18,6 @@ import { MK } from "./model-knowledge.ts";
 import { createAdapter } from "./providers/registry.ts";
 import type { ThinkingLevel, Turn } from "./agent/turn.ts";
 
-const SKIP_PROVIDERS = new Set(["local"]);
 const protocolOf = (p: string) => (p === "anthropic" ? "anthropic" : p === "gemini" ? "gemini" : "openai");
 // 同 catalog.defaultEffort 的规则：型号自己的默认档 > high > low > 第一档
 const firstPick = (efforts: ThinkingLevel[], dflt?: ThinkingLevel): ThinkingLevel =>
@@ -28,7 +27,6 @@ test("内置目录与共用型号表逐型号一致（上下文 / 输出 / 看�
   const diffs: string[] = [];
   let n = 0;
   for (const spec of CATALOG) {
-    if (SKIP_PROVIDERS.has(spec.id)) continue;
     for (const m of spec.models) {
       n++;
       const where = `${spec.id}/${m.id}`;
@@ -78,20 +76,6 @@ test("Kimi K3.1 Pro 两个 id：共用型号表与目录都给三档、1M、图 
 test("Sonnet / Opus 4.6 没有 xhigh（Claude 外接以前开了，选了必 400）", () => {
   for (const id of ["claude-sonnet-4-6", "claude-opus-4-6"]) {
     assert.deepEqual(MK.guessModel(id, { protocol: "anthropic" }).efforts.map((t) => t.id), ["low", "medium", "high", "max"], id);
-  }
-});
-
-// 本机 Strata 的几个变体与「开源权重的 Qwen3.8-Flash-Next 经自定义服务接进来」是同一个模型、同一份 chat template：思考档与默认档
-// 要一致（上下文 / 识图由面板参数或服务设置定，不比）。
-test("本机 Strata 各变体的思考档与共用型号表里开源权重 Flash-Next 的一致", () => {
-  const g = MK.guessModel("qwen3.8-flash-next-fp8", { protocol: "openai" });
-  const v = slotView(g);
-  const local = CATALOG.find((s) => s.id === "local")!;
-  const strata = local.models.filter((m) => m.id.startsWith("strata-"));
-  assert.deepEqual(strata.map((m) => m.id), ["strata-flash-iq3s", "strata-orca-iq3xxs", "strata-flash-nvfp4"]);
-  for (const m of strata) {
-    assert.equal(v.efforts.join(","), m.efforts.join(","), `${m.id} 思考档`);
-    assert.equal(firstPick(v.efforts, v.defaultEffort), defaultEffort("local", m.id), `${m.id} 默认档`);
   }
 });
 

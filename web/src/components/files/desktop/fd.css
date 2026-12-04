@@ -1,0 +1,516 @@
+/* 工作空间 · 电脑版（FilesDesktop）的样式。设计稿：bridge build/bridge前端设计/workspace-redesign-demo（desk.css / ws.css）。
+   版面：左边一栏位置，落在底色上；右边是一张纸（列表 / 图标 · 状态栏），纸的右侧可以拉出预览窗格。
+   工具栏浮在纸上：几枚玻璃胶囊，列表从它们底下滚过去（底下垫一层滚动边缘效果）。
+   选中 = 底色层次（相邻选中连成一片），强调只有墨；浮着的、能点能拖的东西是玻璃，底下的纸不是。
+   颜色只走 components/files/wsInk.css 的令牌（根节点带 .wsk），不带蓝、不带橙——这一页四个分页共用。
+   层叠：工具栏、表头、状态栏这些容器都不建层叠上下文（不给 z-index / transform / opacity，层级放在叶子上）——
+   分段和滑块按下时的透镜、从按钮长出来的菜单都是实时玻璃，要采得到底下的列表。
+   全局样式表（不进组件 scoped）：这一页的类在运行时挂摘、克隆成幽灵、跨子组件，scoped 会被剪掉或对不上；所有规则都带 .fd-root 前缀。 */
+.fd-root {
+  --side-w: 216px; --side-in: 216px; --peek-cur: 0px; --peek-w: 300px; --tile: 96px; --ic: var(--tile);
+  --w-time: 148px; --w-kind: 124px; --w-size: 86px; --sbw: 0px; --sw: 32px; --bar-h: 50px; --head-h: 28px;
+  /* 右上避让：整页形态只让系统窗控；内嵌形态听宿主的 --dock-avoid-r（Claude 工作台不给：它把首行让给窗控当标题栏带、子树 --wco-right 归零） */
+  --fd-avoid-r: var(--wco-right, 0px);
+  position: fixed; inset: 0; z-index: 40; display: flex; background: var(--bg); color: var(--tx);
+  font: 400 13px/1.4 var(--ws-sans); -webkit-font-smoothing: antialiased; cursor: default; outline: none;
+  user-select: none; -webkit-user-select: none; overscroll-behavior: contain; overflow: hidden;
+  /* 内嵌进工作台侧栏时「宽窄」由这一列说了算，跟视口无关 */
+  container-type: inline-size;
+}
+.fd-root.embedded { z-index: 1; --fd-avoid-r: var(--dock-avoid-r, var(--wco-right, 0px)); padding-top: var(--sat, 0px); }
+/* 内嵌在工作台卡片里：纸面用宿主卡片的颜色（四个分页各自的 --wb-card）。卡片的标题行就在纸的正上方，两边差一个色的话，
+   列表滚上去会在那条线上被一刀切断。宿主没给（别处内嵌）就还是自己的纸色。带上 .dark / :not(.dark) 是为了压过 .wsk.dark 的同名令牌。 */
+.fd-root.embedded:not(.dark) { --card: var(--wb-card, #fcfbf8); }
+.fd-root.embedded.dark { --card: var(--wb-card, #1a1917); }
+.fd-root button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; }
+.fd-root input { font: inherit; color: inherit; }
+.fd-root svg { display: block; flex: none; }
+.fd-root :focus { outline: none; }
+.fd-root .fd-hidden-input { display: none; }
+
+/* ───────── 侧栏 ───────── */
+.fd-root .fd-side { flex: 0 0 var(--side-w); min-width: 0; overflow: hidden; display: flex; justify-content: flex-end; }
+.fd-root .fd-side-in { flex: none; width: var(--side-in); height: 100%; box-sizing: border-box; padding: 8px 8px 12px; position: relative; overflow-y: auto; scrollbar-width: none; }
+.fd-root .fd-sh { font-size: 11.5px; color: var(--tx3); padding: 12px 10px 5px; letter-spacing: .2px; }
+.fd-root .fd-sr { position: relative; z-index: 1; width: 100%; height: 30px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border-radius: 8px; color: var(--tx2); white-space: nowrap;
+  transition: background .15s, color .15s, box-shadow .15s; }
+.fd-root .fd-sr-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fd-root .fd-sr-ic { width: 18px; height: 18px; flex: none; display: grid; place-items: center; }
+.fd-root .fd-sr-ic svg { transition: transform .32s var(--ws-pop); }
+.fd-root .fd-sr:hover { background: var(--hover); color: var(--tx); transition-duration: .08s; }
+.fd-root .fd-sr.cur { color: var(--tx); font-weight: 500; background: none; }
+.fd-root .fd-sr.hot { background: var(--sel2); color: var(--tx); box-shadow: inset 0 0 0 1.5px var(--tx); }
+.fd-root .fd-sr.hot .fd-sr-ic svg { transform: scale(1.18); }
+.fd-root .fd-sr.add { color: var(--tx3); }
+/* 选中的底：一块滑过去的底，不是各行自己亮 */
+.fd-root .fd-sr-bg { position: absolute; z-index: 0; left: 8px; right: 8px; top: 0; height: 30px; border-radius: 8px; background: var(--sel); pointer-events: none; opacity: 0; transition: opacity .2s; }
+.fd-root .fd-sr-bg.on { opacity: 1; }
+
+/* 分隔条：平时看不见（侧栏）或是一根细线（窗格），摸到才显形 */
+.fd-root .fd-split { flex: none; width: 0; position: relative; z-index: 4; }
+.fd-root .fd-split::before { content: ""; position: absolute; top: 0; bottom: 0; left: -5px; width: 10px; cursor: col-resize; }
+.fd-root .fd-split::after { content: ""; position: absolute; top: 10px; bottom: 10px; left: -1px; width: 2px; border-radius: 1px; background: var(--tx3); opacity: 0; transition: opacity .16s; pointer-events: none; }
+.fd-root .fd-split:hover::after, .fd-root .fd-split.drag::after { opacity: 1; }
+.fd-root .fd-split.off { pointer-events: none; }
+.fd-root .fd-split.off::after { opacity: 0 !important; }
+.fd-root.colresize, .fd-root.colresize * { cursor: col-resize !important; }
+
+/* ───────── 纸 ───────── */
+.fd-root .fd-paper { flex: 1; min-width: 0; display: flex; margin: 6px 6px 6px 0; border-radius: 12px; background: var(--card); box-shadow: var(--e1); overflow: hidden; position: relative; transition: margin-left .3s var(--ws-out); }
+.fd-root.noside .fd-paper { margin-left: 6px; }
+/* 内嵌在工作台卡片里：宿主已经有一圈框，这里不再套一张带边距的纸，整页就是卡片色。
+   侧栏是卡片里一块下沉的「浮岛」：离卡片左、下边 6px，四角 14px，和里面 8px 圆角的选中底同心（8 + 6）。
+   以前侧栏是一块直角深底切进卡片左下角，和卡片的圆角、标题行撞出一个硬直角（2026-12-04 维护者：生硬）。
+   收起时浮岛整块从左边滑走（外层 .fd-side 宽度归零、裁切），内容宽度不变、不挤压。设计稿：bridge前端设计/files-side-demo */
+.fd-root.embedded { background: var(--card); --fd-well: color-mix(in srgb, var(--card) 92%, #6b604a); }
+.fd-root.embedded.dark { --fd-well: color-mix(in srgb, var(--card) 76%, #000); }
+.fd-root.embedded .fd-paper, .fd-root.embedded.noside .fd-paper { margin: 0; border-radius: 0; box-shadow: none; }
+.fd-root.embedded .fd-side-in { width: calc(var(--side-in) - 6px); height: calc(100% - 6px); margin: 0 0 6px 6px; padding: 6px 6px 12px; border-radius: 14px; background: var(--fd-well); }
+.fd-root.embedded .fd-sr-bg { left: 6px; right: 6px; }
+.fd-root .fd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+
+/* 工具栏：浮在列表上面的几枚玻璃胶囊（贴图，32 高：wsGlass.css 的 .wg-32，按屏幕缩放取图）。容器只管排版，不建层叠上下文 */
+.fd-root .fd-bar { position: absolute; left: 0; right: 0; top: 0; height: var(--bar-h); box-sizing: border-box; padding: 9px calc(10px + var(--fd-avoid-r)) 0 10px; }
+.fd-root .fd-bar-row { display: flex; align-items: center; gap: 8px; height: 32px; min-width: 0; }
+.fd-root .fd-bar-row + .fd-bar-row { margin-top: 4px; }
+.fd-root .fd-cap { flex: none; height: 32px; padding: 2px; box-sizing: border-box; display: flex; align-items: center; }
+.fd-root .fd-btn { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--tx2); position: relative;
+  transition: background .15s, color .15s, opacity .2s; }
+.fd-root .fd-btn:hover { background: var(--hover); color: var(--tx); transition-duration: .08s, .08s, .2s; }
+.fd-root .fd-btn:active { background: var(--press); transition-duration: .06s; }
+.fd-root .fd-btn[disabled] { opacity: .28; pointer-events: none; }
+/* 单独一枚的圆钮（位置栏开关、预览窗格开关、位置、返回）：按钮自己就是那块玻璃 */
+.fd-root .fd-btn.wg { width: 32px; height: 32px; color: var(--tx3); }
+.fd-root .fd-btn.wg:hover, .fd-root .fd-btn.wg:active { background: none; color: var(--tx); }
+.fd-root .fd-btn.wg.on { color: var(--tx); }
+.fd-root .fd-fill { flex: 1 1 auto; min-width: 0; }
+
+/* 路径：位置是第一段（带字形），后面是位置里的各级 */
+.fd-root .fd-crumbs { flex: 1; min-width: 40px; height: 30px; display: flex; align-items: center; overflow: hidden; position: relative; border-radius: 8px; }
+.fd-root .fd-crumbs.addr { cursor: text; }
+.fd-root .fd-crumbs-in { display: flex; align-items: center; min-width: 0; max-width: 100%; height: 100%; position: relative; }
+.fd-root .fd-crumbs.editing .fd-crumbs-in { flex: 1; }
+.fd-root .fd-crumb { flex: 0 20 auto; min-width: 30px; height: 26px; padding: 0 7px; border-radius: 7px; display: flex; align-items: center; gap: 7px; color: var(--tx2); white-space: nowrap; cursor: default;
+  transition: background .15s, color .2s, box-shadow .15s; }
+.fd-root .fd-crumb .t { overflow: hidden; text-overflow: ellipsis; transition: opacity .16s; }
+.fd-root .fd-crumb .lic { flex: none; display: grid; }
+.fd-root .fd-crumb:hover { background: var(--hover); color: var(--tx); transition-duration: .08s; }
+.fd-root .fd-crumb.cur { color: var(--tx); font-weight: 600; flex-shrink: 1; min-width: 44px; }   /* 放不下时先收祖先，当前这一段尽量留全 */
+.fd-root .fd-crumb.cur:hover { background: none; }
+.fd-root .fd-crumb.hot { background: var(--sel2); color: var(--tx); box-shadow: inset 0 0 0 1.5px var(--tx); }
+.fd-root .fd-csep { flex: none; color: var(--tx4); display: grid; place-items: center; width: 12px; }
+/* 路径太长时，中间的祖先收进这一枚；位置根放不下时收成一枚字形 */
+.fd-root .fd-crumb.more { flex: none; min-width: 30px; width: 30px; padding: 0; justify-content: center; color: var(--tx3); cursor: pointer; }
+.fd-root .fd-crumb.more.on { background: var(--sel); color: var(--tx); }
+.fd-root .fd-crumb.rootmini { flex: none; min-width: 30px; gap: 0; }
+.fd-root .fd-crumb.rootmini .t { width: 0; opacity: 0; }
+.fd-root .fd-addr { flex: 1; min-width: 0; width: 0; height: 26px; padding: 0 8px; border: 0; outline: 0; border-radius: 7px; background: var(--raise); box-shadow: 0 0 0 1.5px var(--tx); font-size: 13px; color: var(--tx);
+  user-select: text; -webkit-user-select: text; animation: fd-rn-in .2s var(--ws-out) backwards; margin: 0 2px; }
+/* 退回上一层时，从路径条飞回列表的那个名字（以及进文件夹时飞上路径条的那一段） */
+.fd-root .fd-fly { position: absolute; display: flex; align-items: center; white-space: nowrap; font-size: 13px; color: var(--tx); pointer-events: none; transform-origin: 0 50%; will-change: transform; z-index: 60; margin: 0; }
+
+/* 位置钮：侧栏收起时才出现（宽度和左边距一起长出来，不是直接冒出来） */
+.fd-root .fd-btn.fd-locbtn { width: 0; margin-left: -8px; opacity: 0; pointer-events: none; transition: width .3s var(--ws-out), margin .3s var(--ws-out), opacity .2s, color .15s; }
+.fd-root.noside .fd-btn.fd-locbtn { width: 32px; margin-left: 0; opacity: 1; pointer-events: auto; }
+/* 搜索：一枚圆钮展开成胶囊（宽度由脚本用弹簧推；展开期间贴图换成三段切片的胶囊） */
+.fd-root .fd-search { flex: none; width: var(--sw); height: 32px; transition: box-shadow .2s; }
+.fd-root .fd-search.open:focus-within { box-shadow: 0 0 0 1.5px var(--tx3); }
+.fd-root .fd-search .fd-btn { position: absolute; left: 2px; top: 2px; }
+.fd-root .fd-search.open .fd-btn { background: none; pointer-events: none; color: var(--tx2); }
+.fd-root .fd-search input { position: absolute; left: 31px; right: 26px; top: 1px; height: 30px; width: calc(100% - 57px); border: 0; outline: 0; background: none; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .16s; user-select: text; -webkit-user-select: text; }
+.fd-root .fd-search.open input { opacity: 1; pointer-events: auto; }
+.fd-root .fd-search input::placeholder { color: var(--tx3); }
+.fd-root .fd-search .x { position: absolute; right: 5px; top: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: var(--tx3); opacity: 0; pointer-events: none; transition: opacity .16s, background .15s; }
+.fd-root .fd-search.open .x { opacity: 1; pointer-events: auto; }
+.fd-root .fd-search .x:hover { background: var(--fill2); color: var(--tx); }
+/* 列表 / 图标：轨道是一枚玻璃胶囊（单独一层，不包住透镜）；选中块和透镜是 ios27/Segmented 自己画的 */
+.fd-root .fd-view { flex: none; position: relative; width: 70px; height: 32px; }
+.fd-root .fd-view > .fd-segbg { position: absolute; inset: 0; pointer-events: none; }
+.fd-root .fd-view .seg { background: none; height: 32px; }
+.fd-root .fd-view .opt { padding: 0; display: grid; place-items: center; color: var(--tx2); transition: color .18s; }
+.fd-root .fd-view .opt.on { color: var(--tx); }
+
+/* 滚动边缘效果：列表滚进工具栏和表头底下之前先被磨掉；显多少由滚动量写（--edge 0..1）。
+   工具栏和表头底下是磨砂的纸（路径、列名要看得清，着色不能低于八成——再透，路径旁边会冒出半透明的文件名）；
+   渐进放在它们下沿往下的 44px：着色和磨砂分四档一起退到没有，列表是化进去的，不是在一条线上被切断。
+   最上沿收成纸的颜色：内嵌时纸和宿主卡片的标题行同色，两段接成一片。 */
+.fd-root .fd-edge { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--bar-h) + var(--head-h) + 44px); pointer-events: none; opacity: var(--edge, 0);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  background: linear-gradient(to bottom, var(--card) 0, color-mix(in srgb, var(--card) 90%, transparent) 16px, color-mix(in srgb, var(--card) 82%, transparent) calc(100% - 44px),
+    color-mix(in srgb, var(--card) 54%, transparent) calc(100% - 28px), color-mix(in srgb, var(--card) 20%, transparent) calc(100% - 12px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 44px), rgba(0, 0, 0, .7) calc(100% - 28px), rgba(0, 0, 0, .3) calc(100% - 12px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 44px), rgba(0, 0, 0, .7) calc(100% - 28px), rgba(0, 0, 0, .3) calc(100% - 12px), transparent 100%);
+  transition: height .3s var(--ws-out); }
+.fd-root[data-view="grid"] .fd-edge { height: calc(var(--bar-h) + 44px); }
+/* 菜单 / 对话框开着：它们自带一层 backdrop，底下这层让出去（同屏多层 backdrop，上层会静默失效），改成实一点的渐变 */
+.fd-root.modal .fd-edge { -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: linear-gradient(to bottom, var(--card) 0, color-mix(in srgb, var(--card) 96%, transparent) 16px, color-mix(in srgb, var(--card) 92%, transparent) calc(100% - 44px),
+    color-mix(in srgb, var(--card) 62%, transparent) calc(100% - 28px), color-mix(in srgb, var(--card) 24%, transparent) calc(100% - 12px), transparent 100%); }
+
+/* 表头：压在边缘效果上面；切到图标视图时淡出收上去 */
+.fd-root .fd-head { position: absolute; left: 0; right: 0; top: var(--bar-h); height: var(--head-h); box-sizing: border-box; display: flex; align-items: center; padding: 0 calc(16px + var(--sbw)) 0 14px;
+  box-shadow: 0 .5px 0 var(--sep); font-size: 11.5px; color: var(--tx3); transition: opacity .18s var(--ws-in), transform .3s var(--ws-out), top .3s var(--ws-out); }
+.fd-root[data-view="grid"] .fd-head { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.fd-root .fd-th { height: 28px; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; position: relative; color: var(--tx3); transition: color .15s, flex-basis .3s var(--ws-out), opacity .2s, padding .3s var(--ws-out); }
+.fd-root .fd-th:hover { color: var(--tx); }
+.fd-root .fd-th.cur { color: var(--tx2); }
+.fd-root .fd-th.plain { cursor: default; }
+.fd-root .fd-th.plain:hover { color: var(--tx3); }
+.fd-root .fd-th .ar { display: grid; opacity: 0; transform: rotate(0deg); transition: opacity .16s, transform .34s var(--ws-out); }
+.fd-root .fd-th.cur .ar { opacity: 1; }
+.fd-root .fd-th.desc .ar { transform: rotate(180deg); }
+.fd-root .fd-th .lbl { position: relative; overflow: hidden; text-overflow: ellipsis; }
+.fd-root .fd-th.c-name { flex: 1; min-width: 0; }
+.fd-root .fd-th.c-time { flex: 0 0 var(--w-time); padding-left: 12px; }
+.fd-root .fd-th.c-kind { flex: 0 0 var(--w-kind); padding-left: 12px; }
+.fd-root .fd-th.c-size { flex: 0 0 var(--w-size); padding-left: 12px; flex-direction: row-reverse; justify-content: flex-start; }
+.fd-root .fd-grip { position: absolute; left: 0; top: 4px; bottom: 4px; width: 9px; cursor: col-resize; }
+.fd-root .fd-grip::after { content: ""; position: absolute; left: 4px; top: 3px; bottom: 3px; width: 1px; background: var(--hair); transition: background .15s, transform .15s; }
+.fd-root .fd-grip:hover::after, .fd-root .fd-grip.drag::after { background: var(--tx2); transform: scaleX(2); }
+
+/* 主体占满整个主区（列表从工具栏底下滚过去）；自己是一个层叠上下文，里面那些 z-index 不和外面的玻璃叶子比高低 */
+.fd-root .fd-body { flex: 1; min-height: 0; position: relative; z-index: 0; overflow: hidden; }
+.fd-root .fd-sc { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
+/* 列表的滚动条：自绘细条（槽 10、拇指 6、圆头、常显）。不写标准的 scrollbar-width / scrollbar-color——那是交给浏览器原生画，
+   Windows 上两端各带一枚小三角，而且标准属性一出现，下面这些伪元素整体失效。
+   槽从工具栏（列表视图再加表头）下面开始：列表铺在工具栏底下，滚动条不该从玻璃钮底下穿过去。
+   选择器带上 :vertical 和 :hover 两份，是为了压过全站那套「平时隐身、悬停加粗」和 Claude 分页自己的常显款。 */
+@media (pointer: fine) {
+  .fd-root .fd-sc::-webkit-scrollbar { width: 10px; background: transparent; }
+  .fd-root .fd-sc::-webkit-scrollbar-track { margin-top: calc(var(--bar-h) + var(--head-h)); }
+  .fd-root[data-view="grid"] .fd-sc::-webkit-scrollbar-track { margin-top: var(--bar-h); }
+  .fd-root .fd-sc::-webkit-scrollbar-thumb:vertical, .fd-root .fd-sc::-webkit-scrollbar-thumb:vertical:hover {
+    background-color: var(--tx4); background-clip: padding-box; border: solid transparent; border-width: 0 2px; border-radius: 5px / 3px; min-height: 32px; }
+  .fd-root .fd-sc::-webkit-scrollbar-thumb:vertical:hover, .fd-root .fd-sc::-webkit-scrollbar-thumb:vertical:active { background-color: var(--tx3); }
+}
+.fd-root .fd-items { position: relative; }
+.fd-root .fd-items.list { padding: calc(var(--bar-h) + var(--head-h) + 4px) 6px 10px; }
+.fd-root .fd-items.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--tile) + 30px), 1fr)); gap: 2px; padding: calc(var(--bar-h) + 8px) 10px 14px; align-items: start; }
+.fd-root .fd-ghosts { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.fd-root .fd-ghosts > * { position: absolute; margin: 0; }
+.fd-root .fd-leave { inset: 0; }
+
+.fd-root .fd-it { position: relative; border-radius: 8px; transition: background .15s; }
+.fd-root .fd-it:hover { background: var(--hover); transition-duration: .08s; }
+.fd-root .fd-it.sel { background: var(--sel); }
+.fd-root .fd-it.sel:hover { background: var(--sel2); }
+.fd-root .fd-it.hot { background: var(--sel2); box-shadow: inset 0 0 0 1.5px var(--tx); }
+.fd-root .fd-it.cut > *, .fd-root .fd-it.taken > * { opacity: .32; }
+.fd-root .fd-it.pressed { background: var(--press); }
+.fd-root.dragging .fd-it:not(.hot):not(.sel):hover, .fd-root.marquee .fd-it:not(.sel):hover { background: none; }
+.fd-root .fd-it > * { transition: opacity .2s; }
+/* 关掉查看器后描一圈墨：刚才看到的是哪一项（选中底色照旧，不被动画盖掉） */
+.fd-root .fd-it.flash { animation: fd-flash 1.3s var(--ea-fade, ease); }
+@keyframes fd-flash { 0%, 55% { box-shadow: inset 0 0 0 1.5px var(--tx); } 100% { box-shadow: inset 0 0 0 1.5px transparent; } }
+
+/* 行 */
+.fd-root .fd-it[data-kind="row"] { height: 32px; display: flex; align-items: center; padding: 0 10px 0 8px; transform-origin: 50% 0; }
+.fd-root .fd-it[data-kind="row"].sel + .fd-it[data-kind="row"].sel { border-top-left-radius: 0; border-top-right-radius: 0; }
+.fd-root .fd-it[data-kind="row"].sel:has(+ .fd-it[data-kind="row"].sel) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.fd-root .fd-cn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
+.fd-root .fd-it[data-kind="row"] .fd-ic { width: 18px; height: 18px; flex: none; position: relative; display: grid; place-items: center; }
+.fd-root .fd-it[data-kind="row"] .fd-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-root .fd-lk { flex: none; margin-left: -2px; padding: 1px 6px; border-radius: 20px; background: var(--fill); font-size: 10px; color: var(--tx2); }
+.fd-root .fd-ct, .fd-root .fd-ck, .fd-root .fd-cs { color: var(--tx2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 12px; box-sizing: border-box;
+  transition: flex-basis .3s var(--ws-out), opacity .2s, padding .3s var(--ws-out); }
+.fd-root .fd-ct { flex: 0 0 var(--w-time); }
+.fd-root .fd-ck { flex: 0 0 var(--w-kind); }
+.fd-root .fd-cs { flex: 0 0 var(--w-size); text-align: right; font-variant-numeric: tabular-nums; }
+.fd-root .fd-cs.pend { color: var(--tx3); }
+.fd-root .fd-it.busy .fd-ct { color: var(--tx); }
+/* 窄了以后各列依次让位：先类型，再大小，再时间（收窄 + 淡出，不是直接拿掉） */
+.fd-root[data-w="m"] :is(.fd-ck, .fd-th.c-kind), .fd-root[data-w="s"] :is(.fd-ck, .fd-th.c-kind), .fd-root[data-w="xs"] :is(.fd-ck, .fd-th.c-kind),
+.fd-root[data-w="s"] :is(.fd-cs, .fd-th.c-size), .fd-root[data-w="xs"] :is(.fd-cs, .fd-th.c-size), .fd-root[data-w="xs"] :is(.fd-ct, .fd-th.c-time) { flex-basis: 0 !important; padding-left: 0 !important; opacity: 0; pointer-events: none; }
+
+/* 格 */
+.fd-root .fd-it[data-kind="tile"] { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 12px; min-width: 0;
+  content-visibility: auto; contain-intrinsic-size: auto calc(var(--tile) + 64px); }
+.fd-root .fd-items.morphing .fd-it[data-kind="tile"] { content-visibility: visible; }
+.fd-root .fd-it[data-kind="tile"] .fd-ic { width: var(--ic); height: var(--ic); flex: none; position: relative; display: grid; place-items: center; }
+.fd-root .fd-it[data-kind="tile"] .fd-ic > svg.fi, .fd-root .fd-it[data-kind="tile"] .fd-thb > svg.fi { width: var(--ic); height: var(--ic); }
+.fd-root .fd-it[data-kind="tile"] .fd-thb { --s: var(--ic); }
+.fd-root .fd-it[data-kind="tile"] .fd-nm { max-width: 100%; font-size: 12px; line-height: 1.32; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; padding: 0 2px; }
+.fd-root .fd-sub { font-size: 11px; color: var(--tx3); margin-top: -3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; font-variant-numeric: tabular-nums; min-height: 15px; }
+.fd-root .fd-it.busy .fd-sub { color: var(--tx2); }
+/* 列表里 18px 的文件夹只是线稿：张开 = 盖线下移一点、整体略微长大；图标视图里是正面那一片掀开 */
+.fd-root .fd-it[data-kind="row"] svg.fi-xs.fo { transition: transform .32s var(--ws-pop); }
+.fd-root .fd-it[data-kind="row"] svg.fi-xs.fo .fo-ln { transition: transform .32s var(--ws-pop); }
+.fd-root .fd-it[data-kind="row"]:is(.hot, .opening) svg.fi-xs.fo { transform: scale(1.2); }
+.fd-root .fd-it[data-kind="row"]:is(.hot, .opening) svg.fi-xs.fo .fo-ln { transform: translateY(2.6px); }
+.fd-root .fd-it:is(.hot, .opening) svg.fi.fo .fo-front { transform: skewX(-9deg) scaleY(.84); }
+.fd-root .fd-it.dim svg.fi, .fd-root .fd-it.dim .fd-thb { opacity: .5; }
+
+/* 缩略图：图长在类型图标自己的框里（框的位置和圆角取自图标的 64 网格），取到了才淡入——没取到之前看到的就是类型图标 */
+.fd-root .fd-thb { position: relative; display: block; width: var(--s); height: var(--s); flex: none; }
+.fd-root .fd-thb > img { position: absolute; object-fit: cover; opacity: 0; transition: opacity .36s var(--ws-out); box-shadow: 0 0 0 .5px var(--fi-edge); background: var(--fi-paper); }
+.fd-root .fd-thb > img.ok { opacity: 1; }
+.fd-root .fd-thb > img.now { transition: none; }
+/* 片（图片、视频） */
+.fd-root .fd-thb[data-shape="card"] > img { left: calc(var(--s) * .09375); top: calc(var(--s) * .1875); width: calc(var(--s) * .8125); height: calc(var(--s) * .625); border-radius: calc(var(--s) * .1016); }
+/* 笺（文稿首页）：折角那一块让出来 */
+.fd-root .fd-thb[data-shape="sheet"] > img { left: calc(var(--s) * .1719); top: calc(var(--s) * .0781); width: calc(var(--s) * .6563); height: calc(var(--s) * .8438); border-radius: calc(var(--s) * .07); object-position: top;
+  clip-path: polygon(0 0, 66.9% 0, 66.9% 25.9%, 100% 25.9%, 100% 100%, 0 100%); box-shadow: none; }
+/* 方（音频封面） */
+.fd-root .fd-thb[data-shape="square"] > img { left: calc(var(--s) * .1563); top: calc(var(--s) * .1563); width: calc(var(--s) * .6875); height: calc(var(--s) * .6875); border-radius: calc(var(--s) * .13); }
+/* 瓦（程序、快捷方式）：系统给的那枚图标摆在瓦的正中 */
+.fd-root .fd-thb[data-shape="tile"] > img { left: 28%; top: 28%; width: 44%; height: 44%; object-fit: contain; box-shadow: none; background: none; border-radius: 0; }
+/* 列表行里 18px 的小图：只有片和系统图标，别的不值当 */
+.fd-root .fd-thb.xs[data-shape="card"] > img { left: 1px; top: calc(var(--s) * .15); width: calc(var(--s) - 2px); height: calc(var(--s) * .7); border-radius: 3px; }
+.fd-root .fd-thb.xs[data-shape="tile"] > img { left: 0; top: 0; width: 100%; height: 100%; }
+.fd-root .fd-thb.xs:has(> img.ok) > svg.fi { opacity: 0; }
+.fd-root .fd-thb[data-shape="tile"]:not(.xs):has(> img.ok) > svg.fi .g { opacity: 0; }
+.fd-root .fd-thb-play { position: absolute; left: 50%; top: 50%; width: calc(var(--s) * .3); height: calc(var(--s) * .3); margin: calc(var(--s) * -.15) 0 0 calc(var(--s) * -.15); border-radius: 50%;
+  background: rgba(20, 18, 14, .52); color: #fff; display: grid; place-items: center; opacity: 0; transition: opacity .3s .1s; box-sizing: border-box; padding-left: 4%; }
+.fd-root .fd-thb-play svg { width: 62%; height: 62%; }
+.fd-root .fd-thb > img.ok ~ .fd-thb-play { opacity: 1; }
+.fd-root .fd-dur { position: absolute; right: calc(var(--s) * .13); bottom: calc(var(--s) * .22); padding: 1px 5px; border-radius: 4px; background: rgba(20, 18, 14, .58); color: #fff; font-size: 10.5px; font-weight: 600; line-height: 15px; font-variant-numeric: tabular-nums; pointer-events: none; opacity: 0; transition: opacity .3s .1s; }
+.fd-root .fd-thb > img.ok ~ .fd-dur { opacity: 1; }
+.fd-root .fd-thb > img.ok ~ .fd-dur + .fd-thb-play { display: none; }
+
+/* 传输中：图标缩进一圈进度里 */
+.fd-root .fd-it .fd-ic > svg.fi, .fd-root .fd-it .fd-ic > .fd-thb { transition: transform .4s var(--ws-pop), opacity .2s; }
+.fd-root .fd-it.busy .fd-ic > svg.fi, .fd-root .fd-it.busy .fd-ic > .fd-thb { transform: scale(.62); }
+.fd-root .fd-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; }
+.fd-root .fd-ring circle { fill: none; stroke-width: 2.4; }
+.fd-root .fd-ring .tr { stroke: var(--fill2); }
+.fd-root .fd-ring .pr { stroke: var(--tx); stroke-linecap: round; transition: stroke-dashoffset .28s linear; }
+.fd-root .fd-it[data-kind="row"] .fd-ring { inset: -4px; width: 26px; height: 26px; }
+.fd-root .fd-it[data-kind="tile"] .fd-ring { inset: 12%; width: 76%; height: 76%; }
+.fd-root .fd-it[data-kind="tile"] .fd-ring circle { stroke-width: 1.4; }
+
+/* 骨架：和真东西同一个位置、同一个大小，只是还没显影 */
+.fd-root .fd-sk { position: absolute; inset: 0; pointer-events: none; z-index: 1; background: var(--card); overflow: hidden; }
+.fd-root .fd-sk .sk { display: block; height: 9px; background: var(--skel); border-radius: 7px; animation: fd-sk 1.2s ease-in-out infinite alternate; }
+@keyframes fd-sk { from { opacity: .5; } to { opacity: 1; } }
+.fd-root .fd-sk .fd-ic .sk { width: 18px; height: 18px; border-radius: 5px; }
+.fd-root .fd-sk [data-kind="tile"] .fd-ic .sk { width: 78%; height: 62%; border-radius: 9px; }
+.fd-root .fd-empty { position: absolute; left: 0; right: 0; top: var(--bar-h); bottom: 0; display: grid; place-items: center; align-content: center; gap: 4px; color: var(--tx3); pointer-events: none; text-align: center; padding: 0 20px; }
+.fd-root .fd-empty b { font-weight: 500; color: var(--tx2); font-size: 13.5px; margin-top: 10px; }
+.fd-root .fd-empty span { font-size: 12px; }
+.fd-root .fd-empty .big { color: var(--tx4); }
+
+/* 键盘焦点框：一枚滑过去的框。框选矩形：transform 跟手 */
+.fd-root .fd-focus { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 9px; box-shadow: inset 0 0 0 1.5px var(--tx); pointer-events: none; opacity: 0; transition: opacity .16s; z-index: 2; will-change: transform; }
+.fd-root .fd-focus.on { opacity: 1; }
+.fd-root .fd-marq { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: 0; z-index: 3; transition: opacity .13s var(--ws-in); will-change: transform; }
+.fd-root .fd-marq.on { opacity: 1; transition-duration: .04s; }
+.fd-root .fd-marq b { position: absolute; left: 0; top: 0; width: 100px; height: 1px; transform-origin: 0 0; background: var(--tx3); will-change: transform; }
+.fd-root .fd-marq b:first-child { height: 100px; background: var(--fill); }
+.fd-root .fd-marq b:nth-child(4), .fd-root .fd-marq b:nth-child(5) { width: 1px; height: 100px; }
+/* 直接打字定位：右下角浮一枚小签，显示打了什么 */
+.fd-root .fd-type { position: absolute; right: 16px; bottom: 12px; z-index: 5; padding: 5px 10px; border-radius: 8px; background: var(--tx); color: var(--bg); font: 500 12px var(--ws-mono); opacity: 0; transform: translateY(6px); pointer-events: none;
+  transition: opacity .2s, transform .3s var(--ws-out); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-root .fd-type.on { opacity: 1; transform: none; }
+.fd-root .fd-type.miss { opacity: .55; }
+
+/* 从系统拖文件进来 */
+.fd-root .fd-dropveil { position: absolute; inset: 4px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--tx); background: var(--soft); opacity: 0; pointer-events: none; z-index: 4; transition: opacity .18s; }
+.fd-root .fd-dropveil.on { opacity: 1; }
+.fd-root .fd-droptag { position: absolute; left: 50%; bottom: 18px; z-index: 5; transform: translate(-50%, 8px); padding: 6px 13px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none;
+  transition: opacity .18s, transform .34s var(--ws-pop); max-width: 80%; overflow: hidden; text-overflow: ellipsis; }
+.fd-root .fd-droptag.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* 状态栏 */
+.fd-root .fd-status { flex: none; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 0; padding: 0 14px; font-size: 11.5px; color: var(--tx3); white-space: nowrap; position: relative; background: var(--card); min-width: 0; }
+/* 状态栏上沿：下面还有内容时列表在这里化掉（和工具栏下沿同一段梯度），滚到底就退掉；不再用一条常驻的细线去切。
+   显多少由离底的距离写（--edge-b 0..1）；滚动条那一列让出来。 */
+.fd-root .fd-status::before { content: ""; position: absolute; left: 0; right: var(--sbw, 0px); bottom: 100%; height: 30px; pointer-events: none; opacity: var(--edge-b, 0);
+  background: linear-gradient(to top, var(--card) 0, color-mix(in srgb, var(--card) 85%, transparent) 13%, color-mix(in srgb, var(--card) 50%, transparent) 40%, color-mix(in srgb, var(--card) 15%, transparent) 70%, transparent 100%); }
+.fd-root .fd-status .ws-roll { color: var(--tx2); margin-right: 3px; }
+.fd-root .fd-status > span, .fd-root .fd-st-sel > span { white-space: pre; }
+.fd-root .fd-st-sel { display: inline-flex; align-items: center; opacity: 0; transform: translateX(-6px); transition: opacity .2s, transform .3s var(--ws-out); margin-left: 8px; }
+.fd-root .fd-st-sel::before { content: "·"; margin-right: 8px; }
+.fd-root .fd-status.has-sel .fd-st-sel { opacity: 1; transform: none; }
+.fd-root .fd-st-size { margin-left: 8px; position: relative; }
+.fd-root .fd-st-note { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fd-root .fd-st-note::before { content: "·"; margin-right: 8px; }
+.fd-root .fd-st-hid { margin-left: 8px; height: 22px; padding: 0 8px; border-radius: 11px; color: var(--tx2); transition: background .15s, color .15s; }
+.fd-root .fd-st-hid:hover { background: var(--hover); color: var(--tx); }
+.fd-root .fd-st-sp { flex: 1; }
+.fd-root .fd-st-busy { display: flex; align-items: center; gap: 7px; color: var(--tx2); margin-right: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fd-root .fd-zoom { display: flex; align-items: center; gap: 7px; opacity: 0; pointer-events: none; transform: translateX(8px); transition: opacity .2s, transform .3s var(--ws-out); color: var(--tx3); }
+.fd-root[data-view="grid"] .fd-zoom { opacity: 1; pointer-events: auto; transform: none; }
+/* 图标大小：kit 的滑块（旋钮 38×24，按住鼓成 57×38 的玻璃透镜）。组件自己 44 高，这里只给 36：上下各让出去 4 */
+.fd-root .fd-zoomsl { flex: none; width: 116px; height: 36px; margin-top: -8px; }
+.fd-root[data-view="list"] .fd-zoomsl { visibility: hidden; }
+
+/* ───────── 预览窗格 ───────── */
+.fd-root .fd-peek { flex: 0 0 var(--peek-cur); min-width: 0; overflow: hidden; display: flex; justify-content: flex-start; box-shadow: inset .5px 0 0 var(--sep); position: relative; }
+.fd-root .fd-peek-in { flex: none; width: var(--peek-w); height: 100%; position: relative; overflow: hidden; }
+.fd-root .fd-pk { position: absolute; inset: 0; box-sizing: border-box; padding: 22px 20px 18px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; }
+.fd-root .fd-pk-art { width: 100%; height: 168px; flex: none; display: grid; place-items: center; position: relative; border-radius: 12px; background: var(--bg); overflow: hidden; }
+.fd-root .fd-pk-art .big { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity .3s var(--ws-out); background: var(--bg); }
+.fd-root .fd-pk-art .big.ok { opacity: 1; }
+.fd-root .fd-pk-art .fd-dur { right: 8px; bottom: 8px; opacity: 1; }
+.fd-root .fd-pk-fan { position: relative; width: 120px; height: 96px; }
+.fd-root .fd-pk-fan > div { position: absolute; left: 24px; top: 12px; }
+.fd-root .fd-pk-nm { margin-top: 14px; font-size: 14px; font-weight: 600; text-align: center; overflow-wrap: anywhere; max-width: 100%; user-select: text; -webkit-user-select: text; }
+.fd-root .fd-pk-kind { font-size: 12px; color: var(--tx2); margin-top: 2px; text-align: center; }
+.fd-root .fd-pk-kv { width: 100%; margin: 16px 0 0; border-top: .5px solid var(--sep); }
+.fd-root .fd-pk-kv > div { display: flex; gap: 12px; padding: 7px 0; font-size: 12px; border-bottom: .5px solid var(--sep); }
+.fd-root .fd-pk-kv dt { flex: none; width: 52px; color: var(--tx3); }
+.fd-root .fd-pk-kv dd { margin: 0; min-width: 0; color: var(--tx2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.fd-root .fd-pk-kv .path { font: 11.5px/1.5 var(--ws-mono); }
+.fd-root .fd-pk-acts { width: 100%; display: flex; gap: 8px; margin-top: 16px; }
+.fd-root .fd-pk-acts button { flex: 1; height: 32px; border-radius: 16px; background: var(--fill); font-size: 12.5px; font-weight: 500; text-align: center; position: relative; isolation: isolate; transition: background .15s, opacity .15s; }
+.fd-root .fd-pk-acts button:hover { background: var(--fill2); }
+.fd-root .fd-pk-acts button.pri { background: var(--accent); color: var(--on-accent); }
+.fd-root .fd-pk-acts button.pri:hover { opacity: .88; }
+.fd-root .fd-pk-empty { margin: auto 0; text-align: center; font-size: 12.5px; color: var(--tx3); }
+
+/* ───────── 菜单（内容；底是 ios27/MorphMenu 的实时玻璃）───────── */
+.fd-root .mm.fd-mm .mm-barrier { background: none !important; }
+.fd-root .mm.fd-mm .mm-body.custom { color: var(--tx); }
+.fd-root .fd-menu { position: relative; padding: 6px; box-sizing: border-box; font-size: 13px; outline: none; }
+.fd-root .fd-mhl { position: absolute; left: 6px; right: 6px; top: 0; height: 30px; border-radius: 8px; background: var(--fill2); opacity: 0; pointer-events: none; transition: transform .16s var(--ws-out), opacity .12s; }
+.fd-root .fd-mhl.on { opacity: 1; }
+.fd-root .fd-mi { position: relative; width: 100%; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 8px; border-radius: 8px; white-space: nowrap; cursor: default; }
+.fd-root .fd-mi .mic { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--tx2); }
+.fd-root .fd-mi .mic svg { width: 16px; height: 16px; }
+.fd-root .fd-mi.hl .mic { color: var(--tx); }
+.fd-root .fd-mi .mlb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fd-root .fd-mi.bold .mlb { font-weight: 600; }
+.fd-root .fd-mi .mrt { margin-left: auto; padding-left: 18px; color: var(--tx3); font-size: 12px; flex: none; display: grid; }
+.fd-root .fd-mi .mrt.ck { color: var(--tx); }
+.fd-root .fd-mi .mrt.kb { font: 11px var(--ws-mono); letter-spacing: .2px; }
+.fd-root .fd-mi.danger, .fd-root .fd-mi.danger .mic { color: var(--red); }
+.fd-root .fd-mi:disabled { opacity: .35; pointer-events: none; }
+.fd-root .fd-menu.noic .fd-mi .mic { display: none; }
+.fd-root .fd-menu.noic .fd-mi { padding-left: 12px; }
+.fd-root .fd-msep { height: .5px; margin: 5px 8px; background: var(--hair); }
+.fd-root .fd-mcap { padding: 6px 9px 3px; font-size: 11.5px; color: var(--tx3); }
+/* 放右键菜单的定位框：只是给菜单一个「左上角就在光标上」的可用范围，自己不画东西、不建层叠上下文 */
+.fd-root .fd-ctxbox { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+/* 框自己不接指针，但 pointer-events 会往下传：菜单根要改回来，它的挡板和内容才点得到 */
+.fd-root .fd-ctxbox > * { pointer-events: auto; }
+
+/* ───────── 对话框：玻璃底加高光边 ───────── */
+.fd-root .fd-dlg-mask { position: absolute; inset: 0; z-index: 90; display: grid; place-items: center; background: var(--dim); }
+.fd-root .fd-dlg { position: relative; width: 400px; max-width: calc(100% - 32px); max-height: calc(100% - 56px); box-sizing: border-box; overflow-y: auto; padding: 18px; border-radius: 20px;
+  background: var(--glass-strong); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6);
+  box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 .5px var(--glass-edge), inset 0 -1px 0 rgba(255, 255, 255, .08), var(--e3); }
+.fd-root .fd-dlg h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.fd-root .fd-dlg-sub { margin: -4px 0 12px; font-size: 12.5px; color: var(--tx2); word-break: break-all; display: flex; align-items: center; gap: 7px; }
+.fd-root .fd-dlg-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.fd-root .fd-b { height: 32px; padding: 0 16px; border-radius: 16px; background: var(--fill); font-size: 13px; font-weight: 500; color: var(--tx); position: relative; isolation: isolate; transition: background .15s, opacity .15s; }
+.fd-root .fd-b:hover { background: var(--fill2); }
+.fd-root .fd-b.go { background: var(--accent); color: var(--on-accent); }
+.fd-root .fd-b.go:hover { opacity: .88; }
+.fd-root .fd-b:disabled { opacity: .45; pointer-events: none; }
+.fd-root .fd-dlg-input { width: 100%; box-sizing: border-box; margin: 8px 0 2px; height: 34px; padding: 0 11px; border: 0; border-radius: 10px; background: var(--fill); color: var(--tx); font-size: 13px; outline: none; user-select: text; -webkit-user-select: text; transition: box-shadow .15s; }
+.fd-root .fd-dlg-input:focus { box-shadow: 0 0 0 1.5px var(--tx); }
+.fd-root .fd-sel-text { user-select: text; -webkit-user-select: text; }
+/* 简介 */
+.fd-root .fd-dlg.info { width: 440px; }
+.fd-root .fd-info-top { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0 12px; }
+.fd-root .fd-info-name { font-size: 15px; font-weight: 600; text-align: center; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.fd-root .fd-info-rows { border-top: .5px solid var(--sep); }
+.fd-root .fd-ir { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: .5px solid var(--sep); }
+.fd-root .fd-ir > span { flex: 0 0 70px; font-size: 12.5px; color: var(--tx3); }
+.fd-root .fd-ir > b { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 400; color: var(--tx); text-align: right; word-break: break-all; }
+.fd-root .fd-ir > b.link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--tx4); text-underline-offset: 3px; user-select: text; -webkit-user-select: text; }
+.fd-root .fd-ir.acl { display: block; }
+.fd-root .fd-ir.acl pre { margin: 6px 0 0; padding: 8px; max-height: 110px; overflow: auto; border-radius: 8px; background: var(--fill); user-select: text; -webkit-user-select: text; white-space: pre-wrap; word-break: break-all; font: 11px/1.35 var(--ws-mono); }
+html[lang='en'] .fd-root .fd-ir > span { flex-basis: 112px; }
+/* 分享 / 压缩 */
+.fd-root .fd-sh-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; }
+.fd-root .fd-sh-pw { position: relative; flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; }
+.fd-root .fd-sh-pw > span { transition: opacity .16s var(--ws-std), transform .26s var(--ws-out); }
+.fd-root .fd-sh-pw > .fd-dlg-input { position: absolute; left: 0; top: 1px; margin: 0; opacity: 0; transform: translateY(5px); pointer-events: none; transition: opacity .18s var(--ws-std), transform .3s var(--ws-out), box-shadow .15s; }
+.fd-root .fd-sh-pw.on > span { opacity: 0; transform: translateY(-5px); }
+.fd-root .fd-sh-pw.on > .fd-dlg-input { opacity: 1; transform: none; pointer-events: auto; }
+.fd-root .fd-chips { display: flex; gap: 6px; margin-top: 8px; }
+.fd-root .fd-chips button { flex: 1; height: 30px; border-radius: 15px; background: var(--fill); font-size: 12.5px; color: var(--tx2); text-align: center; transition: background .15s, color .15s; }
+.fd-root .fd-chips button:hover { background: var(--fill2); }
+.fd-root .fd-chips button.on { background: var(--accent); color: var(--on-accent); font-weight: 500; }
+.fd-root .fd-chips button:disabled { opacity: .45; pointer-events: none; }
+.fd-root .fd-sh-url { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--fill); font: 12.5px/1.5 var(--ws-mono); color: var(--tx); word-break: break-all; text-align: left; cursor: pointer; user-select: text; -webkit-user-select: text; transition: background .15s; }
+.fd-root .fd-sh-url:hover { background: var(--fill2); }
+.fd-root .fd-sh-meta { margin: 2px 0 0; font-size: 12px; color: var(--tx2); }
+.fd-root .fd-zp-lb { margin: 12px 0 0; font-size: 12px; color: var(--tx3); }
+.fd-root .fd-zp-name { display: flex; align-items: center; gap: 6px; }
+.fd-root .fd-zp-name .fd-dlg-input { flex: 1; min-width: 0; margin-top: 6px; }
+.fd-root .fd-zp-ext { margin-top: 4px; font-size: 13px; color: var(--tx2); white-space: nowrap; }
+/* 发送给 AI */
+.fd-root .fd-dlg.ai { width: 420px; }
+.fd-root .fd-ai-back { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--tx2); margin-left: -4px; transition: background .15s; }
+.fd-root .fd-ai-back:hover { background: var(--hover); color: var(--tx); }
+.fd-root .fd-ai-opt { display: flex; align-items: center; gap: 11px; width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 12px; text-align: left; transition: background .12s; }
+.fd-root .fd-ai-opt:hover { background: var(--hover); }
+.fd-root .fd-ai-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; flex: none; overflow: hidden; background: var(--fill); color: var(--tx); }
+.fd-root .fd-ai-ic img { width: 100%; height: 100%; object-fit: cover; }
+.fd-root .fd-ai-lb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; font-weight: 500; }
+.fd-root .fd-ai-lb small { font-size: 11.5px; font-weight: 400; color: var(--tx2); }
+.fd-root .fd-ai-chev { color: var(--tx3); }
+.fd-root .fd-ai-search { display: flex; align-items: center; gap: 7px; margin: 2px 0 8px; height: 34px; padding: 0 11px; border-radius: 10px; background: var(--fill); color: var(--tx3); }
+.fd-root .fd-ai-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 13px; color: var(--tx); user-select: text; -webkit-user-select: text; }
+.fd-root .fd-ai-list { max-height: 300px; overflow-y: auto; }
+.fd-root .fd-ai-row { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 10px; text-align: left; transition: background .12s; }
+.fd-root .fd-ai-row:hover { background: var(--hover); }
+.fd-root .fd-ai-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tx4); flex: none; }
+.fd-root .fd-ai-dot.work { background: var(--ok); }
+.fd-root .fd-ai-dot.ask { background: var(--warn); }
+.fd-root .fd-ai-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.fd-root .fd-ai-cur { flex: none; padding: 1px 7px; border-radius: 20px; background: var(--fill2); font-size: 10.5px; color: var(--tx2); }
+.fd-root .fd-ai-time { flex: none; font-size: 11px; color: var(--tx3); }
+.fd-root .fd-ai-empty { padding: 20px 0; text-align: center; font-size: 12.5px; color: var(--tx3); }
+
+/* ───────── 快速查看：从原位长出来，再收回去 ───────── */
+.fd-root .fd-qlwrap { position: absolute; inset: 0; z-index: 88; }
+.fd-root .fd-qldim { position: absolute; inset: 0; background: var(--veil); opacity: 0; transition: opacity .26s var(--ws-out); }
+.fd-root .fd-qlwrap.on .fd-qldim { opacity: 1; }
+.fd-root .fd-ql { position: absolute; display: flex; flex-direction: column; border-radius: 18px; background: var(--glass-strong); overflow: hidden; transform-origin: 0 0; will-change: transform, opacity;
+  -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 .5px var(--glass-edge), inset 0 -1px 0 rgba(255, 255, 255, .08), var(--e3); }
+.fd-root .fd-ql-head { flex: none; height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 9px 0 18px; }
+.fd-root .fd-ql-head .t { min-width: 0; flex: 1; position: relative; height: 46px; }
+.fd-root .fd-ql-ti { position: absolute; inset: 0; display: flex; align-items: baseline; gap: 10px; padding-top: 13px; white-space: nowrap; }
+.fd-root .fd-ql-ti b { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+.fd-root .fd-ql-ti small { font-size: 12px; color: var(--tx3); flex: none; }
+.fd-root .fd-ql-stage { flex: 1; min-height: 0; position: relative; background: var(--bg); margin: 0 6px; border-radius: 12px; box-shadow: 0 0 0 .5px var(--hair); overflow: hidden; }
+.fd-root .fd-ql-pane { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 6px; padding: 18px; text-align: center; box-sizing: border-box; }
+.fd-root .fd-ql-pane :is(img, video).full { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 6px; box-shadow: 0 0 0 .5px var(--hair); min-width: 0; min-height: 0; }
+.fd-root .fd-ql-pane.media { padding: 10px; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+.fd-root .fd-ql-pane.media > * { grid-area: 1 / 1; }
+.fd-root .fd-ql-play { width: 58px; height: 58px; border-radius: 50%; background: rgba(20, 18, 14, .5); color: #fff; display: grid; place-items: center; box-sizing: border-box; padding-left: 4px; pointer-events: none; }
+.fd-root .fd-ql-pane.text { display: block; padding: 0; text-align: left; }
+.fd-root .fd-ql-pane pre { margin: 0; height: 100%; box-sizing: border-box; padding: 16px 18px; overflow: auto; font: 12px/1.6 var(--ws-mono); color: var(--tx); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.fd-root .fd-ql-pane b { font-size: 15px; font-weight: 600; margin-top: 12px; overflow-wrap: anywhere; }
+.fd-root .fd-ql-pane > span { font-size: 12.5px; color: var(--tx2); }
+.fd-root .fd-ql-pane audio { width: min(420px, 90%); margin-top: 14px; }
+.fd-root .fd-ql-foot { flex: none; height: 36px; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 11.5px; color: var(--tx3); }
+.fd-root .fd-ql-foot kbd { font: 10.5px var(--ws-mono); padding: 1px 5px; border-radius: 4px; background: var(--fill); margin-right: 4px; color: var(--tx2); }
+
+/* 换视图时飞行中的旧图标（幽灵） */
+.fd-root .fd-gic { display: grid; place-items: center; pointer-events: none; will-change: transform, opacity; }
+.fd-root .fd-gic > svg.fi, .fd-root .fd-gic > .fd-thb, .fd-root .fd-gic > .fd-thb > svg.fi { width: 100%; height: 100%; }
+.fd-root .fd-gic .fd-thb { --s: var(--gs) !important; }
+.fd-root .fd-gic .fd-ring { display: none; }
+
+/* 原地改名：字不动，只多出一块底 */
+.fd-root .fd-rn { display: block; box-sizing: content-box; width: 100%; margin: -3px -5px; padding: 3px 5px; border: 0; outline: 0; border-radius: 7px; font: inherit; letter-spacing: inherit; text-align: inherit; color: var(--tx);
+  background: var(--raise); box-shadow: 0 0 0 1.5px var(--tx); user-select: text; -webkit-user-select: text; animation: fd-rn-in .2s var(--ws-out) backwards; }
+@keyframes fd-rn-in { from { background: transparent; box-shadow: 0 0 0 1.5px transparent; } }
+.fd-root .fd-nm.renaming { overflow: visible !important; text-overflow: clip !important; display: block !important; -webkit-line-clamp: unset !important; line-clamp: unset !important; }
+.fd-root .fd-it[data-kind="row"] .fd-nm.renaming { flex: 1; }
+.fd-root .fd-it[data-kind="tile"] .fd-nm.renaming { width: 100%; box-sizing: border-box; padding: 0 5px; }
+
+/* 撤销条 / 提示：落在主区正中、状态栏上方。一枚玻璃胶囊（贴图） */
+.fd-root .fd-note { position: absolute; left: calc(var(--side-w) + (100% - var(--side-w) - var(--peek-cur)) / 2); bottom: 52px; z-index: 86; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 16px; white-space: nowrap;
+  font-size: 13.5px; font-weight: 500; max-width: calc(100% - 32px); opacity: 0; pointer-events: none; color: var(--glass-ink);
+  transform: translateX(-50%) translateY(10px) scale(.9); transition: opacity .16s var(--ws-in), transform .16s var(--ws-in); }
+.fd-root .fd-note.on { opacity: 1; pointer-events: auto; transform: translateX(-50%); transition: opacity .2s ease, transform .55s cubic-bezier(.3, 1.4, .5, 1); }
+.fd-root .fd-note.undo { padding: 0 5px 0 14px; }
+.fd-root .fd-note .cd { width: 18px; height: 18px; }
+.fd-root .fd-note .cd circle { fill: none; stroke: currentColor; opacity: .6; stroke-width: 2; }
+.fd-root .fd-note .tx { overflow: hidden; text-overflow: ellipsis; }
+.fd-root .fd-note button { height: 34px; padding: 0 14px; border-radius: 17px; font-weight: 600; background: var(--fill); flex: none; transition: background .14s; color: inherit; }
+.fd-root .fd-note button:hover { background: var(--fill2); }
+
+/* 按钮提示（kit/tooltip.js）在查看器外挂到 body：要压过本页（z 40）与内嵌宿主 */
+body > .vw-tip { z-index: 3600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-root .fd-it.flash { animation: none; box-shadow: inset 0 0 0 1.5px var(--tx); }
+  .fd-root .fd-sk .sk { animation: none; }
+}

@@ -28,7 +28,7 @@
   const latestFrame = $derived(frames.length ? frames[frames.length - 1] : null);
 
   function frameUrl(filePath) {
-    return filePath ? agyArtifactUrl(sessionId, filePath) : '';
+    return filePath ? agyArtifactUrl(sessionId, filePath, { media: true }) : '';
   }
 
   function isThreadExpanded(th) {

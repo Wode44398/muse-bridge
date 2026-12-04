@@ -91,7 +91,8 @@ export async function handleResponses({ service, upstream, rest, search, method,
   // 落到哪个上游、用什么协议
   let svc = service, protocol;
   if (service.kind === 'anthropic') protocol = 'anthropic';
-  else if (service.kind === 'openai' || service.kind === 'vertex') protocol = 'openai';
+  // plugin = 插件提供的 OpenAI Chat Completions 服务（12-04，本机模型插件；上游处理器见 plugin-upstream.mjs）
+  else if (service.kind === 'openai' || service.kind === 'vertex' || service.kind === 'plugin') protocol = 'openai';
   else if (service.kind === 'gemini') {
     svc = geminiAsOpenAI(service);
     if (!svc) return errJson(400, `「${service.name || service.id}」是 Gemini 协议、地址不是 Google 官方接口（${GEMINI_HOST}），找不到它的 OpenAI 兼容接口，没法给 Codex 用；改用 OpenAI 协议接入这个服务`);
@@ -131,7 +132,8 @@ export async function handleResponses({ service, upstream, rest, search, method,
   const local = new AbortController();
   const sig = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
 
-  const up = await upstream({ service: svc, proto: svc.kind === 'vertex' ? 'openai' : svc.kind, rest: upRest, search: '', method: 'POST', headers: upHeaders, body: Buffer.from(JSON.stringify(upBody)), signal: sig });
+  // agent：插件上游据此带 x-bridge-agent（别的上游不看它）
+  const up = await upstream({ service: svc, proto: svc.kind === 'vertex' || svc.kind === 'plugin' ? 'openai' : svc.kind, rest: upRest, search: '', method: 'POST', headers: upHeaders, body: Buffer.from(JSON.stringify(upBody)), signal: sig, agent: 'codex' });
   if (!(up instanceof Response)) {
     const m = up?.json?.error?.message || up?.json?.message || `上游返回 ${up?.status || 502}`;
     return errJson(up?.status || 502, String(m), errorCode(m, up?.status), 'upstream_error');
@@ -143,6 +145,9 @@ export async function handleResponses({ service, upstream, rest, search, method,
     m = String(m || `上游返回 ${up.status}`).slice(0, 2000);
     return errJson(up.ok ? 502 : up.status, m, errorCode(m, up.status), 'upstream_error');
   }
+  // 上游的 SSE 注释行（本机模型插件加载 / 排队时每 5 秒一行 `: loading 35%`）：给 Codex 发 response.in_progress 保活，
+  // 免得它的流空闲计时在模型加载期间到点断开重试
+  const onComment = (b) => b.keepalive();
   // 有的上游不理 stream:true、回整段 JSON：按整段应答解析，别当 SSE 读成空流
   const isJson = /application\/json/i.test(up.headers.get('content-type') || '');
   const pump = isJson
@@ -152,7 +157,7 @@ export async function handleResponses({ service, upstream, rest, search, method,
       try { j = JSON.parse(text); } catch { throw new StreamError('上游回的不是 SSE 也不是合法 JSON', 'server_error'); }
       return protocol === 'anthropic' ? feedMessagesJson(j, b) : feedChatJson(j, b, { onCall });
     }
-    : (body, b) => (protocol === 'anthropic' ? pumpMessages(body, b, { signal: sig }) : pumpChat(body, b, { signal: sig, onCall }));
+    : (body, b) => (protocol === 'anthropic' ? pumpMessages(body, b, { signal: sig, onComment }) : pumpChat(body, b, { signal: sig, onCall, onComment }));
   const run = async (b) => {
     try { return await pump(up.body, b); } catch (e) {
       if (e instanceof StreamError) b.fail(e.message, e.code);

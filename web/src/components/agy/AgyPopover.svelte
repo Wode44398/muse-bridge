@@ -42,6 +42,7 @@
   let dragging = $state(false);
   let closing = $state(false);
   let touchStartY = null;
+  let scrimArmed = false;
 
   const narrow = $derived(innerW < 600);
   // 有锚点、没开减弱动态效果 → 走 container transform；变形用的几层（影子 / 底色 / 锚点克隆）常驻，只在变形途中显示
@@ -423,7 +424,15 @@
 />
 
 <div class="agy-pop-root" class:sheet={narrow} class:dialog={!placement && !narrow} class:closing class:morph={morphing} class:morphed>
-  <button type="button" class="agy-pop-scrim" aria-label={t('关闭')} onclick={close}></button>
+  <!-- 遮罩只认「在它身上按下」的那次点击：仪表的长按语音手势在抬手时就打开面板，紧跟着的合成 click
+       落点处抽屉还在往上滑、命中的是遮罩，原先会把刚开的面板立刻关掉（手机上开了又缩回）。键盘 click 的 detail 为 0，照常放行 -->
+  <button
+    type="button"
+    class="agy-pop-scrim"
+    aria-label={t('关闭')}
+    onpointerdown={() => { scrimArmed = true; }}
+    onclick={(e) => { const ok = scrimArmed || e.detail === 0; scrimArmed = false; if (ok) close(); }}
+  ></button>
   {#if morphCapable}<div class="agy-pop-shadow" bind:this={shadowEl} aria-hidden="true"></div>{/if}
   <div
     bind:this={cardEl}

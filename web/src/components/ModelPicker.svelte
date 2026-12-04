@@ -1,7 +1,6 @@
 <script>
-  // 模型菜单（逆向 claude.ai/code 实测规格，2026-07-29）：紧凑 popover——
-  // "Models" 小节标题 + 主力四模型（当前项右侧 ✓）+ More models 子列表；
-  // 行高 28/字号 13.5/圆角 8 卡片。Effort 已拆去 EffortPanel（拉条面板）。
+  // 模型菜单：「Models」小节标题 + 主力四模型（当前项右侧 ✓）+ More models 子列表。
+  // 尺寸与进退场是全站菜单那一套（app.css 的 --mm-*、lib/menuMotion.js）。Effort 已拆去 EffortPanel（拉条面板）。
   // 自定义 API 的模型（设置 › Claude › 模型服务，custom:<服务>:<模型>）一律收进 More models、按服务分组（2026-10-21）；
   // 服务关了「显示在模型列表」就不列。当前模型不在主列表里时（自定义 / 官方次要 / 已隐藏的服务），照官方做法
   // 在 Models 下第一行插一个打勾行，切走后就消失。
@@ -10,6 +9,8 @@
   import { splitClaudeModels, claudeDefaultModel } from '../lib/caps.js';
   import { rememberCurrentPrefs } from '../lib/chat.svelte.js';
   import { pushBackLayer } from '../lib/nav.js';
+  import { menuPop, menuNav, backdropOut, MENU_T } from '../lib/menuMotion.js';
+  import { reduced } from '../lib/motion.js';
   import { clampX } from '../lib/clampx.js';
   import { t } from '../lib/i18n.js';
   import { cp, ensureCustomModels, isCustomModel, effortsFor, modelSupportsFast } from '../lib/claudeProviders.svelte.js';
@@ -38,6 +39,12 @@
     if (view !== 'main') { view = 'main'; q = ''; return; }
     onClose?.();
   }));
+  // 桌面 Esc（use:menuNav 在 window 捕获阶段接）：子视图里先退回上一层（同上面返回键的规矩），退到主列表再按一次才关
+  function onEscape() {
+    if (view.startsWith('prov:')) { view = 'more'; return; }
+    if (view !== 'main') { view = 'main'; q = ''; return; }
+    onClose?.();
+  }
   ensureCustomModels();   // 清单平时由总线 hello 带来；没到（老服务端 / 同源跟随页）才补拉一次
   const split = $derived.by(() => {
     const s = splitClaudeModels(caps.data);
@@ -46,7 +53,10 @@
   const curModelId = $derived(controlled ? (value || '') : (settings.model || claudeDefaultModel(caps.data)));
   const kfmt = (n) => (!n ? '' : n >= 1_000_000 ? (n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n));
   // 自定义模型的上下文徽章：内置型号表 / 按名字猜 / 兜底默认的值前面加「≈」（同模型服务编辑器），别让 200K 兜底看着像实测值
-  const ctxBadge = (m) => { const k = kfmt(m.contextWindow); return k && ['table', 'guess', 'default'].includes(m.ctxSource) ? '≈' + k : k; };
+  const ctxBadge = (m) => { const k = kfmt(m.contextWindow); return k && ['table', 'public', 'guess', 'inherit', 'default'].includes(m.ctxSource) ? '≈' + k : k; };
+  // 本机模型（插件标了 local）：小字后面拼一句此刻的状态——已在显卡上写「已加载」，没加载写「用时加载」（选了以后第一条消息要等它加载）
+  const localState = (m) => (!m.local ? '' : m.loaded ? t('已加载') : t('用时加载'));
+  const withState = (sub, m) => [sub, localState(m)].filter(Boolean).join(' · ');
   // 自定义模型按服务分组（只列显示在模型列表里的服务）；★ 默认模型排本组第一
   const groups = $derived.by(() => {
     const g = new Map();
@@ -68,7 +78,7 @@
     if (inPrimary) return null;
     if (isCustomModel(curModelId)) {
       const m = cp.models.find((x) => x.id === curModelId);
-      return m ? { id: m.id, name: m.name, sub: m.hidden ? t('已隐藏') : m.providerName, hidden: !!m.hidden } : null;
+      return m ? { id: m.id, name: m.name, sub: m.hidden ? t('已隐藏') : withState(m.providerName, m), hidden: !!m.hidden } : null;
     }
     const m = split.rest.find((x) => x.id === curModelId);
     return m ? { id: m.id, name: m.name, sub: '' } : null;
@@ -120,20 +130,30 @@
 
   // 改即记（chatPrefs）：没发送就杀后台，选择也不丢。推理强度跟着合法化：新模型的档位表里没有这一档
   //（官方 xhigh 带到只有开 / 关的自定义模型，或反过来）就清掉，回到新模型的默认档。
+  // 换了模型：勾在新的一行上画出来，菜单等它画完（约 200ms）再走；点的就是当前模型就直接走。
+  let drawing = $state('');   // 勾正在画的那个模型；这段时间里再点别的不认
+  let drawT = 0;
+  $effect(() => () => clearTimeout(drawT));   // 等勾的时候被 Esc / 返回键先关了：别让迟到的关闭误关下一次打开的菜单
   function pickModel(id) {
-    if (controlled) { onpick(id); onClose && onClose(); return; }   // 受控：只回调，档位合法化由调用方做
-    settings.model = id;
-    if (settings.effort && !effortsFor(id, caps.data).some((e) => e.id === settings.effort)) { settings.effort = null; settings.effortAt = Date.now(); }
-    rememberCurrentPrefs();
-    onClose && onClose();
+    if (drawing) return;
+    const same = id === curModelId;
+    if (controlled) onpick(id);   // 受控：只回调，档位合法化由调用方做
+    else {
+      settings.model = id;
+      if (settings.effort && !effortsFor(id, caps.data).some((e) => e.id === settings.effort)) { settings.effort = null; settings.effortAt = Date.now(); }
+      rememberCurrentPrefs();
+    }
+    if (same || reduced()) { onClose && onClose(); return; }
+    drawing = id;
+    drawT = setTimeout(() => onClose && onClose(), MENU_T.checkWait);
   }
   function toggleFast() { if (fastCtl) { onfast(!fast); return; } settings.fast = !settings.fast; rememberCurrentPrefs(); }
 </script>
 
-{#snippet check()}<svg class="mp-check" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>{/snippet}
+{#snippet check(draw = false)}<svg class="mp-check" class:draw viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>{/snippet}
 {#snippet chevR()}<svg class="mp-chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5l5 5-5 5"/></svg>{/snippet}
 {#snippet backRow(label, to)}
-  <button class="mp-row mp-back" onclick={() => { view = to; if (to === 'main') q = ''; }}>
+  <button class="mp-row mp-back" data-mm-stay onclick={() => { view = to; if (to === 'main') q = ''; }}>
     <svg class="mp-chev back" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 5l-5 5 5 5"/></svg>
     <span class="mp-name">{label}</span>
   </button>
@@ -141,15 +161,16 @@
 {#snippet modelRow(m, sub)}
   <button class="mp-row" role="menuitemradio" aria-checked={m.id === curModelId} onclick={() => pickModel(m.id)}>
     <span class="mp-name">{m.name}{#if sub}<span class="mp-sub">{sub}</span>{/if}</span>
-    {#if m.id === curModelId}{@render check()}{/if}
+    {#if m.id === curModelId}{@render check(drawing === m.id)}{/if}
   </button>
 {/snippet}
 
-<!-- 给了 anchor（挪到 body 上的那种用法）：遮罩不进 Tab 顺序，键盘走位由调用方的浮层管；输入栏里不带这个属性，和原来一样 -->
-<button class="mp-backdrop" aria-label={t('关闭')} tabindex={anchor ? -1 : undefined} onclick={() => onClose && onClose()}></button>
-<div class="mp" class:down={!place && dir === 'down'} class:fixed={!!place} class:fup={!!place && !place.down} role="menu"
+<!-- 给了 anchor（挪到 body 上的那种用法）：遮罩不进 Tab 顺序，键盘走位、打开时的焦点、关后还焦点都由调用方的浮层管
+     （dpDom 的 layerFocus），这里只接 Esc；输入栏里方向键归 menuNav，关后焦点回输入框接着打字 -->
+<button class="mp-backdrop" data-mm-bd aria-label={t('关闭')} tabindex={anchor ? -1 : undefined} onclick={() => onClose && onClose()} out:backdropOut></button>
+<div class="mp mm-stagger" class:down={!place && dir === 'down'} class:fixed={!!place} class:fup={!!place && !place.down} role="menu"
   style:--mp-x={place ? place.x + 'px' : null} style:--mp-y={place ? place.y + 'px' : null} style:--mp-h={place ? place.h + 'px' : null}
-  use:fit>
+  use:fit use:menuNav={{ onClose, onEscape, keys: !anchor, focus: !anchor, restore: anchor ? null : 'composer' }} transition:menuPop>
   {#if view === 'main'}
     <div class="mp-label">Models</div>
     {#if curInfo}
@@ -161,7 +182,7 @@
     {#each split.primary as m (m.id)}{@render modelRow(m, '')}{/each}
     {#if moreCount}
       <div class="mp-div"></div>
-      <button class="mp-row" onclick={() => (view = 'more')}>
+      <button class="mp-row" data-mm-stay onclick={() => (view = 'more')}>
         <span class="mp-name">More models{#if moreSub}<span class="mp-sub">{moreSub}</span>{/if}</span>
         {@render chevR()}
       </button>
@@ -169,7 +190,7 @@
     {#if fastOk}
       <div class="mp-div"></div>
       <div class="mp-label">Fast mode</div>
-      <button class="mp-row" role="menuitemcheckbox" aria-checked={fastVal} onclick={toggleFast}>
+      <button class="mp-row" role="menuitemcheckbox" data-mm-stay aria-checked={fastVal} onclick={toggleFast}>
         <span class="mp-name">Enable fast mode</span>
         <span class="mp-switch" class:on={fastVal} aria-hidden="true"><span class="mp-knob"></span></span>
       </button>
@@ -177,7 +198,7 @@
   {:else if subGroup}
     {@render backRow(subGroup.name, 'more')}
     <div class="mp-div"></div>
-    {#each subGroup.models as m (m.id)}{@render modelRow(m, ctxBadge(m))}{/each}
+    {#each subGroup.models as m (m.id)}{@render modelRow(m, withState(ctxBadge(m), m))}{/each}
   {:else}
     {@render backRow('Models', 'main')}
     {#if searchable}
@@ -189,13 +210,13 @@
     {#each groupsShown as g, gi (g.id)}
       {#if restShown.length || gi > 0}<div class="mp-div"></div>{/if}
       {#if g.models.length > GROUP_INLINE && !ql}
-        <button class="mp-row" onclick={() => (view = 'prov:' + g.id)}>
+        <button class="mp-row" data-mm-stay onclick={() => (view = 'prov:' + g.id)}>
           <span class="mp-name">{g.name}<span class="mp-sub">{g.models.length}</span></span>
           {@render chevR()}
         </button>
       {:else}
         <div class="mp-label">{g.name}</div>
-        {#each g.shown as m (m.id)}{@render modelRow(m, ctxBadge(m))}{/each}
+        {#each g.shown as m (m.id)}{@render modelRow(m, withState(ctxBadge(m), m))}{/each}
       {/if}
     {/each}
     {#if ql && !restShown.length && !groupsShown.length}<div class="mp-empty">{t('没有匹配的模型')}</div>{/if}
@@ -204,36 +225,42 @@
 
 <style>
   .mp-backdrop { position: fixed; inset: 0; z-index: 60; }
-  /* 官方 popover 实测：min-w 130 / 圆角 8 / py 6 / 影 0 0 0 1px 6% + 0 6px 16px 6% */
+  /* 全站菜单那一套：圆角 12、内边距 5、实底卡片；进退场由 transition:menuPop 管（从按钮那一角长出来） */
   .mp {
     position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 61;
-    min-width: 172px; max-width: 88vw; padding: 6px 0;
-    background: var(--q-card); border-radius: 10px; box-shadow: var(--q-shadow);
-    max-height: 60vh; overflow-y: auto; animation: mpPop var(--mo-quick) var(--ea-decel);
+    min-width: 184px; max-width: 88vw; padding: var(--mm-pad);
+    background: var(--q-card); border-radius: var(--mm-radius); box-shadow: var(--q-shadow);
+    max-height: 60vh; overflow-y: auto;
   }
-  @keyframes mpPop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
   .mp.down { bottom: auto; top: calc(100% + 8px); }
-  /* 受控模式给了 anchor：fixed 贴着触发按钮（坐标由脚本算好放在变量里——收边时会清掉行内的 left 再量，所以不写行内 left） */
-  .mp.fixed { position: fixed; left: var(--mp-x); right: auto; top: var(--mp-y); bottom: auto; max-height: min(60vh, var(--mp-h)); transform-origin: 0 0; }
+  /* 受控模式给了 anchor：fixed 贴着触发按钮（坐标由脚本算好放在变量里——收边时会清掉行内的 left 再量，所以不写行内 left）。
+     这种用法挂在调用方浮层层的内层 {#if} 里，Svelte 的本地过渡轮不到它，进场仍用这一小段 CSS */
+  .mp.fixed { position: fixed; left: var(--mp-x); right: auto; top: var(--mp-y); bottom: auto; max-height: min(60vh, var(--mp-h)); transform-origin: 0 0;
+    animation: mpPop var(--mo-quick) var(--ea-decel); }
   .mp.fixed.fup { top: auto; bottom: var(--mp-y); transform-origin: 0 100%; }
-  /* 这种用法下打开时焦点直接在菜单里、方向键走行：键盘聚焦的那一行用和悬停一样的底色（全局的描边会被滚动区裁掉一半） */
-  .mp.fixed .mp-row:focus-visible { outline: none; background: var(--hover); }
-  .mp-label { padding: 4px 12px 2px; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  /* 官方行规格：min-h 28（官方 24，触屏放宽）/px 12/13.5px */
-  .mp-row { width: 100%; min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 5px 12px; text-align: left; }
+  @keyframes mpPop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+  .mp-label { padding: 6px var(--mm-row-px) 4px; font-size: var(--mm-head-fs); color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mp-row { width: 100%; min-height: var(--mm-row-h); display: flex; align-items: center; gap: var(--mm-gap); padding: 0 var(--mm-row-px);
+    border-radius: var(--mm-row-r); text-align: left; transition: background-color 60ms ease; }
   .mp-row:active { background: var(--hover); }
   @media (hover: hover) { .mp-row:hover { background: var(--hover); } }
-  .mp-name { flex: 1; min-width: 0; font-size: 13.5px; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* 键盘走到的那一行：和悬停同一个底色（全局那圈描边会被滚动区裁掉一半） */
+  .mp-row:focus-visible { outline: none; background: var(--hover); }
+  /* 点中的那一行先亮一下，菜单退场那段时间里一直亮着（menuNav 运行时挂的类） */
+  .mp-row:global(.mm-picked) { background: var(--hover-strong); }
+  .mp-name { flex: 1; min-width: 0; font-size: var(--mm-fs); color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .mp-back .mp-name { color: var(--muted); }
   .mp-sub { margin-left: 7px; font-size: 12px; color: var(--muted); }   /* 服务名 / 上下文窗口 / 子菜单里的个数 */
-  .mp-check { flex: none; width: 15px; height: 15px; color: var(--text); }
+  .mp-check { flex: none; width: 16px; height: 16px; color: var(--text); }
+  /* 换了模型：勾在新的那一行上画出来（描边 1 → 0） */
+  .mp-check.draw path { stroke-dasharray: 1; animation: mm-check-draw var(--mm-check) var(--ea-mm-out) both; }
   .mp-chev { flex: none; width: 14px; height: 14px; color: var(--muted); }
   .mp-chev.back { margin-left: -4px; }
-  .mp-div { height: 1px; background: var(--divider); margin: 5px 0; }
-  .mp-search { display: block; width: calc(100% - 16px); margin: 4px 8px 2px; height: 28px; padding: 0 8px; box-sizing: border-box;
-    border: 1px solid var(--divider); border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: 0; }
+  .mp-div { height: 1px; background: var(--divider); margin: var(--mm-sep-my) var(--mm-sep-mx); }
+  .mp-search { display: block; width: 100%; margin: 2px 0 2px; height: 30px; padding: 0 8px; box-sizing: border-box;
+    border: 1px solid var(--divider); border-radius: var(--mm-row-r); background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: 0; }
   .mp-search:focus { border-color: var(--muted); }
-  .mp-empty { padding: 6px 12px; font-size: 12.5px; color: var(--muted); }
+  .mp-empty { padding: 6px var(--mm-row-px); font-size: 12.5px; color: var(--muted); }
   /* Fast mode 开关（官方 claude.ai/code 同款：iOS 式蓝色 toggle，32×18 / knob 14） */
   .mp-switch { flex: none; width: 32px; height: 18px; border-radius: 999px; background: var(--hover-strong, var(--hover));
     position: relative; transition: background var(--mo-micro) var(--ea-fade); }

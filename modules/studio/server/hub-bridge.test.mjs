@@ -583,3 +583,24 @@ test('内置媒体服务（Vertex / 本机）：只列不托管的这两种；se
   assert.throws(() => H.setBuiltin('p-00000000', {}), (e) => e.status === 404);
   for (const id of [vx.id, lc.id, plain.id]) P.deleteProvider(id, 'admin');
 });
+
+test('内置媒体服务：本机那张被「本机模型」插件接管时带 managedBy（Vertex 不带）；插件撤掉服务就没了；setBuiltin 照常能改', async () => {
+  const S = await import('@bridge/core/runtime/model-services.mjs');
+  const vx = P.createProvider({ name: 'Vertex 内置', preset: 'vertex', dialect: 'vertex', google: { project: 'demo-proj' }, models: [{ id: 'imagen-x', kind: 'image', enabled: true }] }, 'admin');
+  const lc = P.createProvider({ name: '本机内置', preset: 'local', dialect: 'local', models: [{ id: 'qwen-image-2.1-local', kind: 'image', enabled: true }] }, 'admin');
+  const view = (id) => H.builtins().find((b) => b.id === id);
+  assert.equal('managedBy' in view(lc.id), false, '没接管时不带');
+  const svc = S.provideModelService('local-models', '本机模型', {
+    id: 'image', protocol: 'openai', baseUrl: 'http://127.0.0.1:9/image/qwen-image-2.1-local', apiKey: 'k', agents: [],
+    takeover: { studio: 'local' }, models: [{ id: 'qwen-image-2.1-local' }],
+  });
+  try {
+    assert.deepEqual(view(lc.id).managedBy, { pluginId: 'local-models', pluginName: '本机模型' });
+    assert.equal('managedBy' in view(vx.id), false, 'Vertex 不受影响');
+    const after = H.setBuiltin(lc.id, { shared: true });
+    assert.equal(after.shared, true);
+    assert.deepEqual(after.managedBy, { pluginId: 'local-models', pluginName: '本机模型' });
+  } finally { svc.dispose(); }
+  assert.equal('managedBy' in view(lc.id), false, '插件撤掉服务 = 退回自管');
+  for (const id of [vx.id, lc.id]) P.deleteProvider(id, 'admin');
+});

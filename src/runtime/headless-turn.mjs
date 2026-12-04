@@ -32,6 +32,7 @@ import { collectDeliverables, deliverAnywhere, deliverRoots } from './deliverabl
 import { addUsage } from '../users.mjs';
 import { PEER_OFF_ENV, PEER_OFF_SETTINGS } from './session-peers.mjs';   // 无人值守：跨会话通道关门
 import { makeKillGuardHook } from './kill-guard.mjs';
+import { cleanQueryOptions } from './claude-modes.mjs';
 
 const UNATTENDED_DENY = '（这一轮是无人值守运行，没有用户在线作答。请基于已有信息用最合理的判断继续完成任务，不要提问。）';
 
@@ -42,7 +43,9 @@ const UNATTENDED_DENY = '（这一轮是无人值守运行，没有用户在线�
  *              turn?: { kind, plugin? }（给插件工具槽判断：'routine' / 'plugin'）, source?: 用量事件来源,
  *              label?: 日志名, signal?: AbortSignal, onInit?(sessionId), onEvent?(ev),
  *              runTools?: { owner, tools }（插件 ctx.chat.run 的 tools：只在这一轮可用）, mcpServers?: 追加的 MCP,
- *              disallowedTools?: 追加禁用的工具, fast?: 快速模式 }
+ *              disallowedTools?: 追加禁用的工具, fast?: 快速模式,
+ *              clean?: { tools: 内置工具名[] }（净室，runtime/claude-modes.mjs：系统提示词整段 = append，不挂插件参数 / 改写 / 扩展 / 媒体工具，
+ *                      插件工具只剩 runTools；CLI 不自动注入 CLAUDE.md / 记忆；plugins/chat.mjs 的 ctx.chat.run({ clean }) 用） }
  *   onEvent 的帧：{ type:'text', text }（主对话每条 assistant 文字）/ { type:'tool', name, input } / { type:'note', text }
  * @returns { sessionId, text, isError, files, answer, notes, costUsd, aborted }
  *   files = 最终回答里链接到的真实文件（同主聊天的产物附件卡）；text = 「⚠ 通知」前缀 + 回答（定时任务原样展示），
@@ -60,7 +63,8 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   const tbase = { ...(o.turn || { kind: 'routine' }), ctx, snap: null, message: o.prompt || '', sessionId: o.resume || null, source: o.source || '' };
   const t0 = Date.now();
   // 插件的每轮参数（ctx.claude.options）：无头轮只认官方模型（定时任务本来就不走自定义 API）
-  const pOpts = await pluginOptions(tbase);
+  const clean = o.clean && typeof o.clean === 'object' ? o.clean : null;
+  const pOpts = clean ? null : await pluginOptions(tbase);
   const runModelBase = (pOpts?.model && CLAUDE_MODELS.has(pOpts.model) ? pOpts.model : '') || o.model || MODEL;
   if (attempt === 0) emitBridgeEvent('turn.start', {
     agent: 'claude', kind: tbase.kind, plugin: tbase.plugin || '', owner: eventOwner(ctx), sessionId: o.resume || null, isNew: !o.resume,
@@ -69,11 +73,11 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   // 号池智能路由（可选，默认关）：激活号已知用尽就先换号再开跑。
   await routeBeforeQuery({ model: runModelBase });
   // 扩展中心与主聊天同源注入（管理员 = 自用 + 全服，注册用户 = 只有全服）。
-  const ext = claudeExtensionsFor(ctx);
-  if (ctx.kind === 'user') ext.plugins.push(...memberClaudePlugins(ctx.user));
+  const ext = claudeExtensionsFor(ctx, { snap: !!clean });   // 净室：扩展中心一样都不给
+  if (ctx.kind === 'user' && !clean) ext.plugins.push(...memberClaudePlugins(ctx.user));
   const attachments = Array.isArray(o.attachments) ? o.attachments.filter((p) => typeof p === 'string' && p) : [];
   // 插件的消息改写（ctx.claude.input）
-  const pIn = await pluginInput(tbase, { message: o.prompt || '（没有内容）', attachments });
+  const pIn = clean ? { message: o.prompt || '（没有内容）', attachments } : await pluginInput(tbase, { message: o.prompt || '（没有内容）', attachments });
   const composed = composeTurnPrompt(pIn.message || '（没有内容）', pIn.attachments);
   // 恒流式输入 + gate 挂流（同主聊天，见 agents/claude.mjs makeTurnInput 注释）：
   // 字符串 prompt 会让 SDK 在 result 后自动关 stdin，后台子任务被杀、续轮通知丢失。
@@ -92,7 +96,8 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   const engineEnv = claudeEngineEnv(ctx);
   const servedAcct = () => (isUpstreamEnv(engineEnv) && lastServedAccount(sessionId)) || engineAcct;
   // 插件给 Claude 的工具与提示段（kind 由调用方给：插件可据此决定无人值守的轮次里给不给）
-  const plug = pluginClaudeTurn(tbase, o.runTools || null);
+  // 净室：只认发起的插件，它的常驻工具不挂（只剩这一轮的 runTools 与它的钩子）
+  const plug = clean ? pluginClaudeTurn({ ...tbase, mode: 'clean', pluginScope: tbase.plugin || '-' }, o.runTools || null, { resident: false }) : pluginClaudeTurn(tbase, o.runTools || null);
   // 插件订阅的 tool.end：无头轮也发（与主聊天同一形状）
   const toolEndHook = async (input) => {
     try {
@@ -104,54 +109,55 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     } catch {}
     return {};
   };
+  const baseOptions = {
+    ...claudeCliOptions(),
+    cwd: ctx.cwd,
+    ...(o.resume ? { resume: o.resume } : {}),
+    additionalDirectories: ctx.sandbox ? (ctx.kind === 'user' ? [...sharedExtensionDirs(), ...[memberSkillRootIfAny(ctx.user)].filter(Boolean)] : (ctx.readRoots || []).map((r) => r.root)) : [UPLOADS, MEDIA, ...(pOpts ? pOpts.additionalDirectories : [])],
+    // 功能扩展的工具（媒体）跟着 agent 开关走（ctx.allowStudio），与主聊天同口径。
+    mcpServers: { ...(clean ? {} : moduleClaudeMcp(ctx)), ...plug.mcpServers, ...ext.mcpServers, ...(o.mcpServers || {}) },
+    ...(ext.plugins.length ? { plugins: ext.plugins } : {}),
+    // snapshot:false 同 claude.mjs：SDK 0.3.267 起默认首轮录制复用，换模型后的身份 nudge 会被冻住。
+    systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append: identityNudge(runModelBase) + (ctx.sandbox ? (USER_NUDGE + (ctx.shell ? '' : REGULAR_NUDGE) + mediaNudge(ctx)) : (hostNudge(ctx) + mediaNudge(ctx))) + plug.prompt + (pOpts?.append.length ? '\n\n' + pOpts.append.join('\n\n') : '') + (o.append || '') },
+    // 跨会话通道（Desktop / 终端会话互发）一律关：env 关总开关、settings 关入站闸（session-peers.mjs PEER_OFF_*）
+    env: { ...TOOL_DEFAULT_ENV, ...(engineEnv || process.env), ...PEER_OFF_ENV, ...(pOpts ? pOpts.env : {}) },
+    ...(pOpts && Object.keys(pOpts.agents).length ? { agents: pOpts.agents } : {}),
+    ...(modelId ? { model: modelId } : {}),
+    ...(effortOpts.effort ? { effort: effortOpts.effort } : {}),
+    settings: JSON.stringify({ ...(pOpts ? pOpts.settings : {}), ...(effortOpts.settings || {}), ...PEER_OFF_SETTINGS, ...(o.fast && claudeSupportsFast(modelId || runModelBase) ? { fastMode: true } : {}) }),
+    // 沙箱身份同样套硬边界（PreToolUse hook 含只读 + 无 shell disallow + 设置隔离）；插件钩子排在后面。
+    // 停进程闸全员挂（runtime/kill-guard.mjs）：无人值守、宿主一律放行，没有分类器把关，按端口 / 进程名停进程只能在这里拦。
+    hooks: mergeHooks({
+      PreToolUse: [...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx)] }] : []), { matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] }],
+      PostToolUse: [{ hooks: [toolEndHook] }],
+    }, plug.hooks),
+    ...(ctx.sandbox ? { settingSources: [] } : {}),
+    // 权限模式显式传 default（不传 = CLI 按服务端闸自己挑，可能静默变成 auto 分类器审批）+ 下面的宿主放行。
+    // 没人能批计划：不给 EnterPlanMode（ExitPlanMode 万一来了也直接放行）。
+    permissionMode: 'default',
+    disallowedTools: [...(ctx.sandbox && !ctx.shell ? SHELL_DENY : []), 'EnterPlanMode', ...(Array.isArray(o.disallowedTools) ? o.disallowedTools : [])],
+    includePartialMessages: false,
+    abortController: abort,
+    canUseTool: async (name, input) => {
+      if (name === 'AskUserQuestion') return { behavior: 'deny', message: UNATTENDED_DENY };
+      if (name === 'ExitPlanMode') return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }] };
+      if (ctx.sandbox) {
+        if (!ctx.shell && (name === 'Bash' || name === 'PowerShell')) return { behavior: 'deny', message: NO_SHELL_MSG };
+        // 多根围栏（principal.allowedRoots，开源路线 C5）+ 全服扩展目录只读豁免，与主聊天同一口径
+        const v = sandboxFence(ctx, name, input); if (v) return { behavior: 'deny', message: v };
+      }
+      // 插件的审批策略（ctx.claude.permission）：无人值守的轮里主要用来拦——没表态就照常放行
+      const pr = await pluginPermission({ ...tbase, sessionId }, { tool: name, input, mode: 'default', signal: abort.signal });
+      if (pr && pr.behavior === 'deny') return { behavior: 'deny', message: pr.message };
+      // 插件要用户本人批（'ask'）：无人值守没人能批，拒
+      if (pr && pr.behavior === 'ask') return { behavior: 'deny', message: pr.message || "This tool requires user approval, which isn't available in this context." };
+      if (pr && pr.behavior === 'allow') return { behavior: 'allow', updatedInput: pr.updatedInput };
+      return { behavior: 'allow', updatedInput: input };
+    },
+  };
   const q = query({
     prompt: turnInput.stream,
-    options: {
-      ...claudeCliOptions(),
-      cwd: ctx.cwd,
-      ...(o.resume ? { resume: o.resume } : {}),
-      additionalDirectories: ctx.sandbox ? (ctx.kind === 'user' ? [...sharedExtensionDirs(), ...[memberSkillRootIfAny(ctx.user)].filter(Boolean)] : (ctx.readRoots || []).map((r) => r.root)) : [UPLOADS, MEDIA, ...(pOpts ? pOpts.additionalDirectories : [])],
-      // 功能扩展的工具（媒体）跟着 agent 开关走（ctx.allowStudio），与主聊天同口径。
-      mcpServers: { ...moduleClaudeMcp(ctx), ...plug.mcpServers, ...ext.mcpServers, ...(o.mcpServers || {}) },
-      ...(ext.plugins.length ? { plugins: ext.plugins } : {}),
-      // snapshot:false 同 claude.mjs：SDK 0.3.267 起默认首轮录制复用，换模型后的身份 nudge 会被冻住。
-      systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append: identityNudge(runModelBase) + (ctx.sandbox ? (USER_NUDGE + (ctx.shell ? '' : REGULAR_NUDGE) + mediaNudge(ctx)) : (hostNudge(ctx) + mediaNudge(ctx))) + plug.prompt + (pOpts?.append.length ? '\n\n' + pOpts.append.join('\n\n') : '') + (o.append || '') },
-      // 跨会话通道（Desktop / 终端会话互发）一律关：env 关总开关、settings 关入站闸（session-peers.mjs PEER_OFF_*）
-      env: { ...TOOL_DEFAULT_ENV, ...(engineEnv || process.env), ...PEER_OFF_ENV, ...(pOpts ? pOpts.env : {}) },
-      ...(pOpts && Object.keys(pOpts.agents).length ? { agents: pOpts.agents } : {}),
-      ...(modelId ? { model: modelId } : {}),
-      ...(effortOpts.effort ? { effort: effortOpts.effort } : {}),
-      settings: JSON.stringify({ ...(pOpts ? pOpts.settings : {}), ...(effortOpts.settings || {}), ...PEER_OFF_SETTINGS, ...(o.fast && claudeSupportsFast(modelId || runModelBase) ? { fastMode: true } : {}) }),
-      // 沙箱身份同样套硬边界（PreToolUse hook 含只读 + 无 shell disallow + 设置隔离）；插件钩子排在后面。
-      // 停进程闸全员挂（runtime/kill-guard.mjs）：无人值守、宿主一律放行，没有分类器把关，按端口 / 进程名停进程只能在这里拦。
-      hooks: mergeHooks({
-        PreToolUse: [...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx)] }] : []), { matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] }],
-        PostToolUse: [{ hooks: [toolEndHook] }],
-      }, plug.hooks),
-      ...(ctx.sandbox ? { settingSources: [] } : {}),
-      // 权限模式显式传 default（不传 = CLI 按服务端闸自己挑，可能静默变成 auto 分类器审批）+ 下面的宿主放行。
-      // 没人能批计划：不给 EnterPlanMode（ExitPlanMode 万一来了也直接放行）。
-      permissionMode: 'default',
-      disallowedTools: [...(ctx.sandbox && !ctx.shell ? SHELL_DENY : []), 'EnterPlanMode', ...(Array.isArray(o.disallowedTools) ? o.disallowedTools : [])],
-      includePartialMessages: false,
-      abortController: abort,
-      canUseTool: async (name, input) => {
-        if (name === 'AskUserQuestion') return { behavior: 'deny', message: UNATTENDED_DENY };
-        if (name === 'ExitPlanMode') return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }] };
-        if (ctx.sandbox) {
-          if (!ctx.shell && (name === 'Bash' || name === 'PowerShell')) return { behavior: 'deny', message: NO_SHELL_MSG };
-          // 多根围栏（principal.allowedRoots，开源路线 C5）+ 全服扩展目录只读豁免，与主聊天同一口径
-          const v = sandboxFence(ctx, name, input); if (v) return { behavior: 'deny', message: v };
-        }
-        // 插件的审批策略（ctx.claude.permission）：无人值守的轮里主要用来拦——没表态就照常放行
-        const pr = await pluginPermission({ ...tbase, sessionId }, { tool: name, input, mode: 'default', signal: abort.signal });
-        if (pr && pr.behavior === 'deny') return { behavior: 'deny', message: pr.message };
-        // 插件要用户本人批（'ask'）：无人值守没人能批，拒
-        if (pr && pr.behavior === 'ask') return { behavior: 'deny', message: pr.message || "This tool requires user approval, which isn't available in this context." };
-        if (pr && pr.behavior === 'allow') return { behavior: 'allow', updatedInput: pr.updatedInput };
-        return { behavior: 'allow', updatedInput: input };
-      },
-    },
+    options: clean ? cleanQueryOptions(baseOptions, { systemPrompt: String(o.append || '').trim(), tools: clean.tools }, { mcpServers: plug.mcpServers, allowedTools: plug.allowedTools }) : baseOptions,
   });
   let lastMainUsage = null; // main conversation's last API call usage (real context fill)
   // 后台任务悬停收轮（与主聊天同一机制、同一策略，见 agents/claude.mjs）：result 出来时只要还有

@@ -63,7 +63,7 @@ export default {
   '设置 · Ctrl+K 搜索': 'Settings · Search (Ctrl+K)',
 
   // —— Ctrl+K 命令面板（keys = 英文搜索关键词）——
-  '打开 Claude': 'Open Claude',
+  '打开 Claude Code': 'Open Claude Code',
   '打开 Codex': 'Open Codex',
   '打开 dimensio': 'Open dimensio',
   '打开 Vertex': 'Open Vertex',
@@ -103,6 +103,7 @@ export default {
   '通知 语言 自启': 'notifications language startup',
   '设置 · 外观': 'Settings · Appearance',
   '明暗 深色 浅色 动画': 'appearance dark light animation',
-  '设置 · Claude': 'Settings · Claude',
+  '明暗 深色 浅色 动画 壁纸 空间 景深 上传 flux 流体': 'appearance dark light animation wallpaper spatial depth upload flux',
+  '设置 · Claude Code': 'Settings · Claude Code',
   '号池 账号 切号 用量 输入建议 思考动画': 'account pool switch usage suggestions thinking animation',
 };

@@ -5,7 +5,7 @@
   //   右边是上下文大小（猜的带 ≈）；↑↓ 挪、Enter 选。选了模型弹层不关：滑杆的档点当场挪到新模型的档位上，接着就能拨强度。
   import { tick } from 'svelte';
   import { t } from '../../lib/i18n.js';
-  import { codex, modelGroups, selectModel, isAdmin } from '../../lib/codex/store.svelte.js';
+  import { codex, modelGroups, selectModel, isAdmin, loadModels } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { anim, EASE, reduced } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
@@ -35,9 +35,14 @@
   const view = $derived(pickerGroups(groups, { q, expanded, selected: codex.model }));
   const flat = $derived(view.flatMap((g) => g.shown));
 
-  // 每次打开：清搜索、清键盘高亮，选中的那行滚进视野；桌面上光标直接进搜索框
+  // 本机模型（插件标了 local）：此刻的状态——已在显卡上写「已加载」，没加载写「用时加载」（选了以后第一条消息要等它加载）
+  const localState = (m) => (!m.local ? '' : m.loaded ? t('已加载') : t('用时加载'));
+
+  // 每次打开：清搜索、清键盘高亮，选中的那行滚进视野；桌面上光标直接进搜索框。
+  // 顺带重拉一次目录：本机模型加载 / 卸载只翻 loaded，总线 codex.models 只在号池目录变时才推（拉失败留着上一份）
   $effect(() => {
     if (!open) return;
+    loadModels();
     q = '';
     kb = -1;
     justOpened = '';
@@ -150,7 +155,7 @@
             <span class="tag">{tagOf(g)}</span>
           </div>
           {#each g.shown as m, i (m.id)}
-            {@const where = g.key === 'pool' ? accountsText(m.accounts, poolAccounts, accLabel) : ''}
+            {@const where = g.key === 'pool' ? accountsText(m.accounts, poolAccounts, accLabel) : localState(m)}
             <button
               type="button"
               class="pk-row"

@@ -14,7 +14,7 @@ import { arch, setArchivedIds, archiveProject, closeArchivedView, dropArchivedRo
 import { pushBackLayer } from '../nav.js';
 import { descendantsOf } from '../sessionArchiveView.js';
 import { reportUi } from '../uiReport.js';
-import { runPluginUi } from '../pluginUi.svelte.js';   // 插件的会话动作（ctx.ui.sessionAction）
+import { runPluginUi, pluginUi, workspaceMenuItems } from '../pluginUi.svelte.js';   // 插件的会话动作（ctx.ui.sessionAction）；估菜单有几行
 import { isNewChatKey } from '../quickChat.js';
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
@@ -108,8 +108,21 @@ export function createSessionActions(pc) {
   // 行尾 ⋮ 菜单：会话（收藏/重命名/删除）与项目（重命名/删除）共用一套。
   // menuFor = { kind: 'session'|'project', id }。
   let menuFor = $state(null);
-  let menuPos = $state({ top: null, bottom: null, right: 0 });
+  let menuPos = $state({ top: null, bottom: null, right: 0, max: 292 });
   let delConfirm = $state(false);
+  // 菜单从哪长出来、关了焦点还给谁（lib/menuMotion.js 在进场那一刻来取，不需要响应式）
+  let menuAt = null, menuTrigger = null;
+  // 这份菜单大概多高：决定往下开还是往上开。只按行数估（行高同 app.css 的 --mm-row-h），宁可估高一点
+  function menuHeight(kind, id) {
+    let rows = 4, extra = 0;
+    if (kind === 'archived') rows = 2;
+    else if (kind === 'project') {
+      const p = pc.projects.find((x) => x.id === id);
+      extra = !IS_CSNAP && p?.path ? workspaceMenuItems('claude', { path: p.path }).length : 0;
+      rows = 3;
+    } else extra = IS_CSNAP ? 0 : pluginUi.sessionActions.length;
+    return Math.min(292, (rows + extra) * (pointer.fine ? 32 : 40) + 10 + (extra ? 18 : 0));
+  }
   function openMenu(e, kind, id) {
     e.stopPropagation?.();
     // 右键（鼠标）/ 触屏原地长按松手（传进来的只有 clientX/Y、没有按钮）：菜单开在指针处，再右键别处直接换过去；
@@ -119,13 +132,19 @@ export function createSessionActions(pc) {
     const atPt = ctx || !e.currentTarget;
     if (!atPt && menuFor && menuFor.kind === kind && menuFor.id === id) { closeMenu(); return; }
     const r = atPt ? { top: e.clientY, bottom: e.clientY, right: Math.min(e.clientX + 176, window.innerWidth - 8) } : e.currentTarget.getBoundingClientRect();
-    // 下方放不下就锚到按钮上方（bottom 定位，向上生长不出屏）。
-    const up = (window.innerHeight - r.bottom) < 180;
+    // 下方放不下整份菜单、上方又更宽裕，就锚到按钮上方（bottom 定位，向上生长）；哪边都放不下时按那一边的余量收矮、菜单里自己滚
+    const below = window.innerHeight - r.bottom - 12, above = r.top - 12;
+    const up = menuHeight(kind, id) > below && above > below;
+    const max = Math.max(120, Math.min(292, up ? above : below));
     menuPos = up
-      ? { top: null, bottom: window.innerHeight - r.top + 4, right: window.innerWidth - r.right }
-      : { top: r.bottom + 4, bottom: null, right: window.innerWidth - r.right };
+      ? { top: null, bottom: window.innerHeight - r.top + 4, right: window.innerWidth - r.right, max }
+      : { top: r.bottom + 4, bottom: null, right: window.innerWidth - r.right, max };
+    // 长出来的那一角：⋮ 就是按钮本身，右键 / 长按是指针那一点。焦点：⋮ 还给按钮，右键还给这一行（键盘能接着走）
+    menuAt = atPt ? { left: e.clientX, top: e.clientY, width: 0, height: 0 } : e.currentTarget;
+    menuTrigger = atPt ? (e.currentTarget?.querySelector?.('.d-recent') || null) : e.currentTarget;
     menuFor = { kind, id }; delConfirm = false;
   }
+  // Esc 关闭、方向键、还焦点都在菜单节点的 use:menuNav 里（它调这里）；「确认删除」的二段态跟着复位
   function closeMenu() { menuFor = null; delConfirm = false; }
   // 行上右键 = 同一个行菜单（项目行没有 ⋮，右键就是它在电脑上的唯一入口）。只认鼠标：触屏长按也会发 contextmenu，
   // 那是「拿起拖动」的手势，菜单由原地松手补出（sideDnd 的 onStay），不抢。事件带 pointerType 就按它认
@@ -137,7 +156,7 @@ export function createSessionActions(pc) {
   }
   const menuProject = () => pc.projects.find((x) => x.id === (menuFor && menuFor.id)) || null;
   const menuStyle = $derived(menuFor
-    ? (menuPos.top != null ? `top:${menuPos.top}px;` : `bottom:${menuPos.bottom}px;`) + `right:${menuPos.right}px;`
+    ? (menuPos.top != null ? `top:${menuPos.top}px;` : `bottom:${menuPos.bottom}px;`) + `right:${menuPos.right}px;max-height:${menuPos.max}px;`
     : '');
   const menuSession = () => pc.sessions.find((x) => x.id === (menuFor && menuFor.id)) || null;
 
@@ -240,6 +259,8 @@ export function createSessionActions(pc) {
     rowCtx,
     get menuProject() { return menuProject; },
     get menuStyle() { return menuStyle; },
+    get menuAt() { return menuAt; },
+    get menuTrigger() { return menuTrigger; },
     get menuSession() { return menuSession; },
     doStar,
     runSessionAction,

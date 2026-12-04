@@ -64,6 +64,8 @@ ui.app.view  ui.refresh  ui.blocks
 ui.fileHandler  ui.command.palette  ui.app.pin  market.app
 ui.workspaceDecor  ui.workspaceAction  ui.refreshDecor  claude.memory  events.agy  prompt.agy.cwd
 ops.call  claude.permission.ask  events.via  claude.permission.agy  claude.ensureProject  claude.input.hint
+claude.mode  chat.clean  chat.fresh  claude.instructions  claude.input.drop  claude.mode.spawn
+dispose.reason  models.codex  models.agentHeader  models.local  models.takeover  models.takeover.studio
 ```
 
 ## 插件目录
@@ -179,9 +181,9 @@ bridge 内部模块（`@bridge/core/…` = 程序的 `src/`）技术上能 impor
 | `ctx.dataDir` | 插件自己的数据目录 `<数据根>/plugin-data/<id>/`（已建好）。卸载插件不删它 |
 | `ctx.setTimeout` / `ctx.setInterval` | 停用时自动清掉 |
 | `ctx.effect(fn)` | 运行 `fn`，它返回的撤销函数（或带 `dispose` / `close` 的对象）停用时调用 |
-| `ctx.onDispose(fn)` | 停用时调用 |
+| `ctx.onDispose(fn)` | 停用时调用 `fn()`。为什么停用在回调里读 `ctx.disposeReason`：`'disable'`（关掉、依赖没了、被替换）、`'reload'`（重新加载代码）、`'config'`（改配置要整个重启）、`'uninstall'`（卸载）、`'shutdown'`（内核停止）、`'error'`（apply 抛错）。服务端进程直接退出（重启、关机）时不调。能力名 `dispose.reason` |
 | `ctx.when('ready' \| 'listening', fn)` | 到了那个阶段再跑（插件晚于那个阶段启用就当场跑）；fn 可返回撤销函数 |
-| `ctx.runtime` | `{ production, noAuth, port, dataRoot, programRoot }`。后台任务一般只在 `production` 实例跑 |
+| `ctx.runtime` | `{ production, noAuth, port, dataRoot, programRoot, multiUser }`。后台任务一般只在 `production` 实例跑；`multiUser` = 这台是多用户服务器（有成员） |
 
 ### 接口
 
@@ -213,11 +215,13 @@ ctx.claude.mcp('my-server', (turn) => ({ type: 'stdio', command: 'node', args: [
 await ctx.claude.memoryDir('E:\\work\\proj');    // 这个工作目录的 Claude 记忆目录（绝对路径；目录还不存在也给算出来的路径；参数不是绝对路径 → null）
 await ctx.claude.memoryInfo('E:\\work\\proj');   // { dir, exists, index（有没有 MEMORY.md）, files（第一层 .md 篇数，封顶 2000）} | null
 await ctx.claude.ensureProject('E:\\work\\proj', { who, name });   // 确保是这个人的 Claude 项目：已是就返回，不是就建 → { id, name, path, created }
+await ctx.claude.instructionFiles('E:\\work\\proj', { who });   // 这个工作目录 Claude Code 会读的 CLAUDE.md：[{ path, scope: 'user' | 'project' | 'local', size }] | null
 ```
 
-`turn`：`{ kind: 'chat' | 'routine' | 'plugin', ctx（身份上下文：kind、cwd、sandbox…）, snap, message, sessionId, getGen() }`。
+`turn`：`{ kind: 'chat' | 'routine' | 'plugin', ctx（身份上下文：kind、cwd、sandbox…）, snap, message, sessionId, getGen(), mode? }`（`mode` 只在运行模式的轮里有，见「运行模式」）。
 memoryDir / memoryInfo 的找法同 Claude Code：`.claude/settings.local.json` → `.claude/settings.json` → 用户 settings 的 autoMemoryDirectory，都没有就是 `<配置目录>/projects/<git 主仓库根的键>/memory`；
 第二个参数 `{ who }` 给身份上下文时按那个人的 Claude 配置目录算，缺省按服务器主机。只给位置与篇数，不读内容。能力名 claude.memory。
+instructionFiles 的顺序同 Claude Code 拼进上下文的顺序：用户级（`<配置目录>/CLAUDE.md`）在前，然后从盘根往下到工作目录，每层依次是 `CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md`；只列存在的、不读内容。能力名 claude.instructions。
 ensureProject 和侧栏「新建项目」走同一份代码（路径授权、上限照旧），建了在线的 Claude 侧栏当场重拉；只做加法，不改名、不删。能力名 claude.ensureProject。
 给 agy 的提示（`agents` 含 'agy'）：`turn.cwd` / `turn.sessionId` 是要挂载的那个会话；有插件工具与否都会带上。系统提示只在**挂载会话时**给 agy，
 已挂着的会话拿不到新提示；提示里「不看 cwd 的那部分」变了，agy 常驻进程会在空闲时重启、会话重新挂载时拿到新的；随 cwd 变的部分只对新挂载的会话生效（否则在不同目录的会话间切换会反复重启）。
@@ -272,8 +276,8 @@ const svc = ctx.models.provide({
   defaultModel: 'gemini-argon', timeoutSec: 600,
   compat: { promptCaching: false, stripBetas: true, slimBody: true, stripThinkingHistory: true },   // 可选：Claude 代理的兼容开关
 });
-svc.update({ agents: ['claude'] });   // 合并改动、两边当场换；svc.dispose() 撤掉（停用时自动撤）
-ctx.models.agents();                  // [{ id: 'claude', label, available }, { id: 'dimensio', …, available: dimensio 扩展开着没 }]
+svc.update({ agents: ['claude'] });   // 合并改动、各 agent 当场换；svc.dispose() 撤掉（停用时自动撤）
+ctx.models.agents();                  // [{ id: 'claude', label, available }, { id: 'dimensio', … }, { id: 'codex', … }]（available = 那个扩展开着没）
 ```
 
 - 模型的能力字段和档位表与「设置 › Claude › 模型服务」同一套：`efforts` 每档的 `value` 深合并进请求体（或写进 `effortField`）；dimensio 只有七级思考档，档位 id 用 off / minimal / low / medium / high / xhigh / max 最省事。
@@ -284,6 +288,23 @@ ctx.models.agents();                  // [{ id: 'claude', label, available }, { 
   两边都**只能用、不能改**（改地址、Key、模型都在插件里），设置里的编辑器看不到它。
 - 端点要求鉴权就传 `apiKey`：只在内存和 dimensio 的自定义服务目录里（密钥守卫挡着），不进 Claude 的加密存储。
 - 用量：主机自己用不计额度；成员用（`members: true`）计成员的轮数额度，花费记 0。
+- **给 Codex**（能力名 `models.codex`）：`protocol: 'openai'` 的服务在 `agents` 里写上 `'codex'` 就行——bridge 的模型网关替它出一个 OpenAI Responses 端点
+  （把 Codex 的 Responses 请求翻成 Chat Completions、流再翻回来），Codex 的模型选择器里出现这个服务的模型。网关带着你给的 `apiKey` 去打 `baseUrl`，
+  不转发 Codex 那头的任何凭据。档位表里的 off / disabled 在 Codex 里叫 none；Codex 只认 none / minimal / low / medium / high / xhigh / max / ultra，别的档位 id 在 Codex 那边不出现。
+  别的协议（anthropic / gemini）写了 codex 照旧去掉。
+- **谁在调**（能力名 `models.agentHeader`）：发到插件服务的模型请求带请求头 `x-bridge-agent: claude | dimensio | codex`；dimensio 的子 agent 轮另带 `x-bridge-role: sub`。
+  没有这个头的是别的程序直接打你的端点。
+- **本机模型**（能力名 `models.local`）：模型上可以写 `local: true`（本机显卡上跑、不计费、同一时间只跑一个）与 `loaded: true | false`（此刻加载没有，状态变了 `svc.update`）。
+  各 agent 的子 agent 调用策略把 local 的模型成本记 0，`loaded: false` 的不派；Claude 用 local 模型时放宽 CLI 的流空闲上限（按服务的 `timeoutSec`，≤1800 秒）。
+  模型还没就绪时，流式请求可以先回 200 + `text/event-stream`、隔几秒写一行 SSE 注释（`: loading 35%`）：Claude 那头会收到保活（先补 `message_start` 再发 `ping`），
+  Codex 那头收到 `response.in_progress`，两边都不会因为等太久断开重试。非流式请求等不到就回非 200（Claude 代理把 200 + error 正文当成空回复）。
+- **接替内置厂商**（能力名 `models.takeover`）：`takeover: { dimensio: 'local' }` = 这个服务接替 dimensio 内置的「本机模型」——选着它的旧会话改走这个服务，
+  模型上的 `aliases: ['旧 id', …]`（≤8 个，小写字母数字 . _ -）按旧会话里记的型号 id 认。键限 claude / dimensio / codex / agy / studio，值是那个 agent 的内置厂商 id（小写字母）。
+  `takeover: { studio: 'local' }`（能力名 `models.takeover.studio`）= 接管 Media Studio 的本机图像模型（作品与任务里的服务 id、模型 id 都不变）：这类服务写 `agents: []`，
+  Studio 把状态查询发到 `<baseUrl>/health`、生成发到 `<baseUrl>/generate`（形状同 Studio 自带的 Qwen Image 服务，请求头带 `x-bridge-agent: studio`），
+  /health 可以多回 `state: 'unloaded'`（没加载、生成时自动加载）与 `state: 'starting'` + `phase: 'queued' | 'loading'`（`pct`、`note`）；Studio 不先等就绪、直接发生成，错误照你回的 `{ error }` 显示；
+  它自己的启停接口改回 409。不止一个服务声明同一个接管时用先登记的。迁移时可以 `ctx.ops.call('studio.local_image')` 读 Studio 原来的部署（目录、端口、启动参数）。
+- 停用时按 `onDispose` 收到的原因决定收不收常驻的东西：`'disable'` / `'uninstall'` 才停（比如本机引擎），`'reload'` / `'config'` 留着、下次 apply 认领回来。
 
 ## 改到核心
 
@@ -331,7 +352,8 @@ ctx.claude.hook('Stop', (input) => (needsMore(input) ? { block: true, reason: '�
 // 审批策略：Claude 要审批时（当前权限模式要求）先问插件，第一个表态的说了算；不表态就照常弹审批卡
 ctx.claude.permission(({ tool, input }) => (tool === 'Bash' && /^git (status|diff|log)\b/.test(input.command) ? 'allow' : undefined));
 
-// 消息改写：只改发给 Claude 的那份（界面上显示的仍是用户原话）；另可回 hint = 只给模型看的旁注（见「订阅 bridge 事件」末尾）
+// 消息改写：只改发给 Claude 的那份（界面上显示的仍是用户原话）；另可回 hint = 只给模型看的旁注（见「订阅 bridge 事件」末尾）、
+// dropAttachments = 从这条消息的附件里拿掉的路径（比如已经把文本附件展开进了消息；能力名 claude.input.drop）
 ctx.claude.input(({ message }) => ({ message: message.replace(/\d{11}/g, '<手机号>'), attachments: ['D:/kb/规范.md'] }));
 
 // 每轮参数
@@ -359,6 +381,36 @@ ctx.claude.options((turn) => ({
   只按工具名与参数判断，别看 title（agy 跑命令时 title 就是命令原文）。agy 单次工具调用有 180 秒硬上限，策略最多等 30 秒，超时当没表态。能力名 claude.permission.agy。
 - who：`'host'`（缺省）/ `'members'`（成员的会话也管）/ `'all'`（再加插件沙箱跑的轮）。
 - 钩子、子 agent、env、附加目录在 Claude 进程起来时就定了：插件改了这些，下一条消息自动冷起新进程。
+
+### 运行模式（ctx.claude.mode）
+
+在 Claude 输入框的档位菜单里加一项（排在「项目」下面）。和项目对话一样**只能在新对话里选**，之后一直跟着这个会话；侧栏的会话行、档位环上都有标记。
+现在只有一种底座 `base: 'clean'`（净室）：这一轮的系统提示词整段由插件给，下面这些**一概不进来**——Claude Code 的预设系统提示词、bridge 的各段提示与内置工具（浏览器、终端、会话协作、手机……）、媒体工具、扩展中心的技能 / 连接器 / Claude Code 插件、子 agent 与调度说明、别的插件的提示 / 工具 / 消息改写 / 每轮参数，以及 CLI 自己往上下文里塞的 CLAUDE.md、自动记忆和附件提醒，本机 settings 与 `.mcp.json` 也不读。
+
+```js
+ctx.claude.mode('blank', {
+  label: '空白', description: '只有记忆和 CLAUDE.md',      // 菜单里的名字与一行说明（label ≤20 字）
+  labelEn: 'Blank', descriptionEn: 'Only memory and CLAUDE.md',   // 英文界面用的，可省
+  icon: 'M4.5 2.5h4.8l2.7 2.7v8.3H4.5z',                   // 可省：16×16 线稿的路径 d（只收路径字符）
+  who: 'host',                                             // 缺省只给主机本人；'members' 成员也能选
+  launch: async (turn) => ({                               // 每一轮开跑前调（续聊每条消息都调）
+    systemPrompt: '……',                                   // 整段系统提示词（≤60 万字）
+    tools: ['Read', 'Grep'],                               // 内置工具，缺省一个都没有
+    ownTools: false,                                       // true = 本插件自己用 ctx.claude.tool 登记的工具也挂上（when(turn) 照样判）
+  }),
+});
+```
+
+- `launch(turn)` 收到的 turn 同上，`turn.mode` = 形态（`'mode:<插件 id>/<模式 id>'`）、`turn.cwd` = 会话的工作目录；缺省 15 秒没回、抛错或提示词超长 → 这一轮报错卡，不会退回普通会话。
+  它的结果进常驻 CLI 的签名：提示词一变（比如记忆改了）下一条消息自动冷起新进程；没变就接着用停放的进程，提示缓存照常命中。
+- **留着的**：权限模式与审批卡、各插件的审批策略、核心的沙箱围栏与停进程闸；**本插件**的钩子与消息改写（`ctx.claude.input` 在净室轮只问本插件，
+  适合把附件里的文本展开进消息——净室里多半没有 Read）。`ctx.claude.prompt` 在净室轮一律不拼，本插件的也不例外。
+- **去不掉的**：订阅鉴权要的一行身份声明与计费块、一段环境信息（工作目录、平台、模型、日期）、一段账号邮箱提醒，合计约 570 token。
+- 插件停用 / 卸载后，用这个模式开的会话发消息会报「运行模式不可用」（界面上菜单顶上写明插件没开）；重新启用就能接着聊。
+- 一次性的净室调用（不进会话列表、不需要用户选）用 `ctx.chat.run({ clean, fresh })`，见「以某个身份做事」。能力名 claude.mode。
+- 普通对话里的 Claude 开子会话时也能点名这个模式（`mcp__sessions__start_session` 的 `mode`，写模式 id 或完整形态；只对全新开的子会话），
+  `files` 再把一组文本文件的全文放进子会话的第一条消息——净室子会话多半没有读文件的工具，要看的东西就这样带进去。这种子会话的 `launch(turn)`
+  照常被调（`turn.cwd` = 子会话的目录）。能力名 claude.mode.spawn。
 
 ### 各 agent 都给的工具（ctx.tools.add）
 
@@ -553,6 +605,8 @@ const turn = ctx.chat.run({
   }],
   from: { id: '42', name: '小明', role: 'admin' },   // 可选：提问人（传给工具的 turn.from）
   label: 'QQ · 某群',          // 可选：会话列表里的来源标签
+  clean: { tools: [] },        // 可选：净室（同运行模式）——系统提示词只有上面的 prompt，不拼核心的运行环境说明；tools = 内置工具（缺省没有），插件工具只剩这一轮的 tools
+  fresh: true,                 // 可选：一次性对话——不续写、也不记会话（session 键照样用来排队）
 });
 for await (const ev of turn.events) { /* queued / start / text / tool / note / done */ }
 const { ok, code, text, notes, files, sessionId, usage } = await turn.result;
@@ -563,6 +617,7 @@ turn.stop();
 `usage = { costUsd, durationMs }`；`code`：`ok` / `cancelled`（stop 了）/ `quota`（账号额度用完）/ `budget`（插件每日上限）/
 `session_lost`（记着的会话找不到，已自动开新对话重试仍失败）/ `engine`（Claude 出错，`text` 是原因）/ `disabled`（插件停用了）。`isError` = `!ok`（旧写法）。
 
+- `clean` / `fresh` 的能力名 chat.clean、chat.fresh。净室的底座同运行模式（约 570 token 去不掉）；`format: 'plain'` 照样把纯文本提示接在 prompt 后面。
 - 执行器与定时任务同一份：沙箱围栏、额度、计费、号池换号照常生效；**无人值守**：不出审批卡（工具按身份档位直接放行或拒绝）、
   提问直接取消、不进计划模式；不会顶掉这个账号在前端正在进行的对话。
 - 排队由核心做：同一个 `(身份, session)` 串行；同一账号最多 2 路，所有沙箱合用 2 路（`ctx.chat.configure({ maxParallel: 1..4 })`）。

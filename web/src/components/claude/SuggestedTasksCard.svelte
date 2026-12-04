@@ -58,7 +58,7 @@
   .rc { display: flex; flex-direction: column; flex-shrink: 0; padding: 8px 0; border-radius: 10px; box-shadow: var(--r-ring); background: var(--bg); }
   .rc-head { display: flex; align-items: center; min-height: 26px; padding: 0 8px; gap: 6px; }
   .rc-title { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 4px; font-size: 12px; font-weight: 500; color: var(--text); border-radius: 6px; }
-  .rc-title:hover { background: var(--r-ghost); }
+  @media (hover: hover) { .rc-title:hover { background: var(--r-ghost); } }
   .rc-caret { width: 13px; height: 13px; color: var(--muted); transition: transform .15s ease; }
   .rc-caret.open { transform: rotate(90deg); }
   .rc-sum { margin-left: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-left: 6px; font-size: 12px; color: var(--muted); }
@@ -69,9 +69,9 @@
   .rr-st { flex: none; font-size: 12px; color: var(--muted); }
   .rr-st.warn { color: var(--r-warn); }
   .rbtn { flex: none; font-size: 12px; padding: 3px 9px; border-radius: 7px; background: var(--r-a2); color: var(--text); }
-  .rbtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 15%, transparent); }
+  @media (hover: hover) { .rbtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 15%, transparent); } }
   .rbtn:disabled { opacity: .45; }
   .rbtn.ghost { background: none; color: var(--muted); }
-  .rbtn.ghost:hover:not(:disabled) { background: var(--r-ghost); color: var(--text); }
+  @media (hover: hover) { .rbtn.ghost:hover:not(:disabled) { background: var(--r-ghost); color: var(--text); } }
   .push { margin-left: auto; }
 </style>

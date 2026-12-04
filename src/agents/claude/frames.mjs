@@ -3,7 +3,8 @@
 import { waitPeerRecord, peerDisplay, notePeerHold } from '../../runtime/session-peers.mjs';
 import { swapChatPrefsModel } from '../../runtime/chat-prefs.mjs';
 import { markBridgeSession } from '../../runtime/gen.mjs';
-import { applyRateLimit, statusState, getContext, applyLiveContext } from '../../runtime/status.mjs';
+import { applyRateLimit, getContext, applyLiveContext } from '../../runtime/status.mjs';
+import { limitsFrame } from './limits-frame.mjs';
 import { getCommands, applyCommands, getContextUsage, nativeWindow } from '../../runtime/ctx-usage.mjs';
 import { refreshOutputStyles } from '../../runtime/claude-turn-settings.mjs';
 // 工具行/任务卡规则与历史重建（routes/sessions.mjs）共用一份——直播与重开必须一致。
@@ -23,7 +24,7 @@ import { saveToolImages } from '../../runtime/tool-images.mjs';
 import { emitTaskEvent } from './task-events.mjs';
 import { announceStart, recordPrefs, recordOrigin } from './turn-ledger.mjs';
 import { notePermMode } from './permission.mjs';
-import { onBgTasksChanged } from './bg-hold.mjs';
+import { onBgTasksChanged, noteTaskNotification } from './bg-hold.mjs';
 import { markPluginOrigin } from './plugin-origin.mjs';
 
 // 跨会话消息插进了正在跑的这一轮（CLI 在下一个工具回合读到它，流里只有 command_lifecycle）：等 transcript 落盘后
@@ -110,6 +111,7 @@ const FS_EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 function onInit(run, msg) {
   const { message, sessionId, model, fast, ctx, snap, cpOwner, custom, permPolicy, chromeOn, customFast } = run.plan;
+  run.notifyOwed = false;   // 新一轮开了：之前欠的通知轮（如果有）就是这一轮
   run.gen.sessionId = msg.session_id;
   announceStart(run);   // 新会话/分叉后 id 才定下来——总线补播，别的设备这才认得出该挂哪一轮
   recordPrefs(run);     // 新会话此刻才有 id——把本轮选择器记忆落上
@@ -141,7 +143,7 @@ function onInit(run, msg) {
   // 冷启动还没出 init 时用户在芯片上选过模式（控制口没登记，接口只记进会话记忆、回 next）：现在口通了，当场切过去。
   // 绕过权限照官方等这一轮定局（deferredModeFor 在停放前切）。
   if (msg.permissionMode && msg.session_id && !snap && permPolicy !== 'host') {
-    const want = deferredModeFor(ctx, msg.session_id, run.runPermMode);
+    const want = deferredModeFor(ctx, msg.session_id, run.runPermMode, { autoBlock: run.autoBlock });
     if (want && want !== 'bypassPermissions') {
       run.q.setPermissionMode(want).then(() => notePermMode(run, want, 'user'), (e) => console.log('[claude] init setPermissionMode failed:', e && e.message));
     }
@@ -152,6 +154,7 @@ function onInit(run, msg) {
       busy: () => !run.turnClosed && !run.heldResult,
       current: () => run.runPermMode,
       note: (m) => notePermMode(run, m, 'user'),
+      autoBlock: () => run.autoBlock || '',
     });
   }
   // 斜杠命令表（输入栏「/」菜单用）：控制接口 supportedCommands() 给全表（内置 + 技能，
@@ -193,7 +196,7 @@ function onRateLimitEvent(run, msg) {
   if (!custom) {
     applyRateLimit(msg.rate_limit_info, servedAcct(run.gen.sessionId));
     if (msg.rate_limit_info && msg.rate_limit_info.status === 'rejected') run.turnRejection = msg.rate_limit_info;
-    run.send({ type: 'limits', limits: statusState.limits, updatedAt: statusState.updatedAt, noFiveHour: statusState.noFiveHour });
+    run.send(limitsFrame(run));
   }
 }
 
@@ -392,6 +395,7 @@ export function onFrame(run, msg) {
     // 先经 onRefusalDialog 暂停问人，选了「Switch to X」才走到这里；快照轮仍是 CLI 默认的自动切换。
     onModelNotice(run, msg);
   } else if (msg.type === 'system' && typeof msg.subtype === 'string' && msg.subtype.startsWith('task_')) {
+    noteTaskNotification(run, msg);
     // Subagent / dynamic-workflow fan-out lifecycle -> Agent 卡 / 工作流卡（挂在对应工具行上）。
     emitTaskEvent(run.send, msg, run.taskTypes, run.taskGuard, cpOwner ? (name) => autoServed(name, cpOwner, { official: !custom }) : null, run.wfLive);
   } else if (msg.type === 'stream_event' && !msg.parent_tool_use_id) {

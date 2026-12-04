@@ -192,19 +192,19 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 Claude 需要用户自己的 Claude 订阅（Pro 或 Max）。令牌**只能在他自己的电脑上生成**，不能在这台 VM 上生成（原因见第 0 节第 2 条）：
 1. 在他自己的电脑上装 Claude Code（官方安装方式，或者 `npm install -g @anthropic-ai/claude-code`）。
 2. 在终端运行 `claude setup-token`，浏览器里登录 Claude 账号并授权，终端会打印一串以 `sk-ant-oat` 开头的长期令牌。
-3. **推荐做法**：回到 Muse Bridge，打开「设置 → Claude」（设置根页「Agent」分组里），在「订阅号池」里点「添加账号」，把令牌粘进去（服务端控制台的「Claude 账号」页也一样）。这样令牌不经过聊天记录。
+3. **推荐做法**：回到 Muse Bridge，打开「设置 → Claude Code」（设置首页「分页」那排卡片里的 Claude Code），在「订阅号池」里点「添加账号」，把令牌粘进去（服务端控制台的「Claude 账号」页也一样）。这样令牌不经过聊天记录。
 4. 他更想让你代配的话：先说明令牌发在聊天里会留在聊天记录中；他把令牌发给你后，你执行 `bash /home/hatch/bridge-ops/bootstrap.sh set-claude-token <令牌>`，然后提醒他删掉聊天里那条消息。控制台「Claude 账号」里的当前账号如果存着旧令牌，这条命令会一并换掉它（输出里会说）。
 
-配好之后，让他在 Claude 页发一句「你好，介绍一下你能做什么」，有回复就说明通了。
+配好之后，让他在 Claude Code 页发一句「你好，介绍一下你能做什么」，有回复就说明通了。
 
 ### 4.5 配模型服务和 key（dimensio、Claude 接别家模型、Media Studio）
 现在模型都在网页的 **「设置 → 模型中心」**（Settings → Model Hub）里配：一个服务（接口地址 + API key）加一次，再按模型勾给 dimensio、Claude 或 Media Studio。只有管理员有这一页的总览；成员只有他自己的那一份。问他打算用哪一家（可以多家），然后：
 
 1. **先放行这家的接口网站**：告诉他马上会弹一张这个网站的审核卡、各选项的后果（见本节最后「网络审核」），他同意后跑 `bash /home/hatch/bridge-ops/bootstrap.sh allow-sites <接口地址>`（比如 `https://api.deepseek.com`）。
 2. **请他自己在网页里加**：**「设置 → 模型中心」** → **「添加服务」**（Add provider），上面一排快捷选择能直接填好常见厂商的地址；填 key、点 **「识别模型」**（Detect models），勾上要用的模型，选给谁用，保存。key 加密存在服务器上、不回传浏览器，**不经过聊天**。详细步骤和报错对照在 `guide/10-model-hub.md`。
-3. 让他在 dimensio 页（或 Claude 页的「More models」）选这个模型发一句话试试。
+3. 让他在 dimensio 页（或 Claude Code 页的「More models」）选这个模型发一句话试试。
 
-**有 ChatGPT 付费套餐（Plus / Pro 等）、不想买 API key 的**：模型中心「添加服务」最前面有 **「ChatGPT 订阅」**（ChatGPT plan），用 ChatGPT 账号登录就能把套餐额度给 Claude 和 dimensio 用（能不能这样用以 OpenAI 的条款和账号设置为准，由用户自己确认）。先告诉他会弹 `auth.openai.com` 和 `api.openai.com` 两张审核卡，他同意后跑 `allow-sites https://auth.openai.com https://api.openai.com`；然后请他自己在网页里登录。登录完他的浏览器会停在一个打不开的 `http://127.0.0.1:…` 页面，这是正常的：让他把地址栏整段复制回登录面板（**不要**贴进聊天），再勾模型、保存。登录面板上提到的 Codex 在 Muse Bridge 上没有，去向只有 Claude 和 dimensio。步骤和提示对照在 `guide/10-model-hub.md`「ChatGPT 订阅」。
+**用户想用 ChatGPT 付费套餐（Plus / Pro 等）而不是填 API key 时**：模型中心「添加服务」最前面有 **「ChatGPT 订阅」**（ChatGPT plan），用 ChatGPT 账号登录就能把套餐额度给 Claude 和 dimensio 用（能不能这样用以 OpenAI 的条款和账号设置为准，由用户自己确认）。先告诉他会弹 `auth.openai.com` 和 `api.openai.com` 两张审核卡，他同意后跑 `allow-sites https://auth.openai.com https://api.openai.com`；然后请他自己在网页里登录。登录完他的浏览器会停在一个打不开的 `http://127.0.0.1:…` 页面，这是正常的：让他把地址栏整段复制回登录面板（**不要**贴进聊天），再勾模型、保存。登录面板上提到的 Codex 在 Muse Bridge 上没有，去向只有 Claude 和 dimensio。步骤和提示对照在 `guide/10-model-hub.md`「ChatGPT 订阅」。
 
 `set-api-key` 这条命令还在，但**模型中心接管之后（升级到这个版本、或新装后第一次启动就接管了），它写的 key 对管理员的 dimensio 不再生效**——命令会照实告诉你「这次写进 .env 的不会生效 / 不会替换」，然后照样把这家的接口网站访问一次、弹出审核卡。所以别再用它代填 key；用户把 key 发给你了，告诉他 key 要在网页模型中心里填，并提醒他删掉聊天里那条消息。它认的名字（`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`（存成 `OPENAI_API_KEY`）、`GEMINI_API_KEY`、`KIMI_API_KEY`、`ZHIPU_API_KEY`、`QWEN_API_KEY`、`MIMO_API_KEY`、`MIMO_SEARCH_API_KEY`）里，**只有 `MIMO_SEARCH_API_KEY`（小米联网搜索专用，见下面「联网搜索」）照旧要用它写**。
 
@@ -282,7 +282,7 @@ Antigravity 是 Google 的 agent，在 Muse Bridge 里是第三个对话页，�
 | 「地址是多少」「打不开了」 | `status`，把**公网地址**和**状态**告诉他 |
 | 「令牌忘了」 | 先说明旧令牌和所有已登录的管理员设备都会失效，他同意后执行 `reset-token`，把新令牌交给他 |
 | 「换 Claude 令牌」 | 首选让他自己在控制台「Claude 账号」里改；否则 `set-claude-token <令牌>` |
-| 「给 dimensio 加 / 换 / 删一家模型的 key」「接一个别家的模型 / 中转站 / OpenRouter」「Claude 页想用 DeepSeek」「自定义 API 去哪了」 | 按 4.5：先问接口地址，告诉他会弹这个地址的审核卡（选项见 2.0），跑 `allow-sites <地址>`，放行后**再**让他去网页 **「设置 → 模型中心」** 里「添加服务」（换 key、删 key 也在那里：打开这个服务，在「API Key」一栏操作）——否则识别模型会卡到超时。别用 `set-api-key` 代填（模型中心接管后不生效，只有 `MIMO_SEARCH_API_KEY` 例外） |
+| 「给 dimensio 加 / 换 / 删一家模型的 key」「接一个别家的模型 / 中转站 / OpenRouter」「Claude Code 页想用 DeepSeek」「自定义 API 去哪了」 | 按 4.5：先问接口地址，告诉他会弹这个地址的审核卡（选项见 2.0），跑 `allow-sites <地址>`，放行后**再**让他去网页 **「设置 → 模型中心」** 里「添加服务」（换 key、删 key 也在那里：打开这个服务，在「API Key」一栏操作）——否则识别模型会卡到超时。别用 `set-api-key` 代填（模型中心接管后不生效，只有 `MIMO_SEARCH_API_KEY` 例外） |
 | 「生成图片 / 视频 / 配音 / 音乐」「Gemini 分页去哪了」 | 按 4.9：Media Studio 默认关，请管理员在「功能扩展」里打开并在模型中心接模型；Gemini 对话已下线，媒体生成都在 Media Studio |
 | 「让几个 Claude 一起做一件大事」「项目对话」 | 网页里的功能，不用跑命令：新对话里点输入框左下角的圆环勾「项目」再发（`guide/02-claude-code.md`「项目对话」）。提醒他几条讨论串同时跑，订阅额度消耗快，这台 VM 每人同时最多 3 个对话在跑 |
 | 「对话一直在等待模型回复」「模型没反应」 | 多半是有网站的审核卡没人批：让他看 Muse 里有没有待审核的卡片（输入框上方或右侧面板）；或者用户在场时跑 `allow-sites`（按现在的配置把要用的网站挨个访问一遍，卡片会再弹出来，选项见 2.0） |
@@ -347,7 +347,7 @@ bridge 服务被意外打断时（VM 被平台重启、看门狗重启了服务�
 | 重启后服务单元没了（`Unit … not found`） | 平台重启时会清掉 `/etc` 里它不认识的文件 | `bash /home/hatch/bridge-ops/heal.sh`；看门狗每分钟也会自动做 |
 | bridge 报 `status=217/USER`，或者找不到 bridge 用户 | VM 重启后，平台不会马上把 `/etc/passwd` 里的 bridge 账号写回来 | 什么都不用做：看门狗下一轮（1 分钟内）会按数据目录的属主把同一个账号补回来、拉起服务；`install` 也会自己补 |
 | bridge 报 `status=200/CHDIR` | `/home/hatch` 丢了 o+x 权限 | `heal.sh` 会自动补上 |
-| Claude 页提示「还没配置 Claude 认证」 | 还没配令牌 | 见 4.4 |
+| Claude Code 页提示「还没配置 Claude 认证」 | 还没配令牌 | 见 4.4 |
 | dimensio 发消息报没有可用的模型 / key | 模型中心里还没有这一家的服务，或模型没勾给 dimensio | 见 4.5 |
 | token 接口返回 429 `rate_limit_error` | 在 VM 上做了 OAuth 登录 | 别在 VM 上登录，改用 4.4 的方法；出口 IP 大约一小时后恢复 |
 | `update` 报 sha256 对不上 | 包没下载完整，或者发布者还在上传 | 过一会儿再跑；一直对不上就告诉用户 |

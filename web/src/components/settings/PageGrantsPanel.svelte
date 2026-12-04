@@ -122,9 +122,7 @@
     }
   }
 
-  const FOOT = t('插件页面以你的身份和 Claude 对话、读写你选的文件之前，都要先经你同意。撤销以后页面再要用，会重新问你。');
   const EMPTY = t('没有要过页面权限的插件');
-  const EMPTY_SUB = t('装了会向你要权限的插件以后，它们会列在这里。');
 </script>
 
 {#if variant === 'desktop'}
@@ -139,12 +137,12 @@
       {/if}
     </DGroup>
   {:else if !shown.length}
-    <DGroup label={t('页面权限')} foot={FOOT}>
-      <DRow title={EMPTY} sub={EMPTY_SUB} />
+    <DGroup label={t('页面权限')}>
+      <DRow title={EMPTY} />
     </DGroup>
   {:else}
-    {#each shown as p, i (p.plugin)}
-      <DGroup label={p.name} foot={i === shown.length - 1 ? FOOT : ''}>
+    {#each shown as p (p.plugin)}
+      <DGroup label={p.name}>
         {#each p.declared as d (d.id)}
           {@const k = keyOf(p, d)}
           <DRow title={d.label} sub={subOf(p, d)}>
@@ -173,9 +171,7 @@
       <div class="empty">
         <span class="empty-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{@html PAGE_GRANTS_GLYPH}</svg></span>
         <p class="empty-t">{EMPTY}</p>
-        <p class="empty-s">{EMPTY_SUB}</p>
       </div>
-      <p class="gfoot">{FOOT}</p>
     {:else}
       {#each shown as p (p.plugin)}
         <p class="ghead">{p.name}</p>
@@ -194,19 +190,16 @@
           {/each}
         </div>
       {/each}
-      <p class="gfoot">{FOOT}</p>
     {/if}
   </div>
 {/if}
 
 <style>
-  /* —— touch：照抄 Settings.svelte 的 .ig / .r / .ghead / .gfoot（同尺寸、同令牌，同 HomeLayoutPanel） —— */
+  /* —— touch：照抄 Settings.svelte 的 .ig / .r / .ghead（同尺寸、同令牌，同 HomeLayoutPanel） —— */
   .ghead { margin: 0; padding: 0 16px 8px; font-size: 13px; line-height: 18px; font-weight: 500; letter-spacing: .2px; color: var(--i-label2);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ig { position: relative; background: var(--i-card); border-radius: 18px; overflow: hidden; margin-bottom: 26px;
     box-shadow: inset 0 0 0 .5px var(--i-label4); transition: background-color 240ms var(--ea-fade); }
-  .ig:has(+ .gfoot) { margin-bottom: 0; }
-  .gfoot { margin: 0; padding: 8px 16px 24px; font-size: 12.5px; line-height: 18px; color: var(--i-label2); }
   .r {
     position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 50px; padding: 0 16px;
     border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
@@ -235,6 +228,4 @@
     background: var(--i-fill4); color: var(--i-label2); margin-bottom: 12px; }
   .empty-ico svg { width: 24px; height: 24px; display: block; }
   .empty-t { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--i-label); }
-  .empty-s { margin: 4px 0 0; font-size: 13px; line-height: 18px; color: var(--i-label2); }
-  .empty:has(+ .gfoot) { margin-bottom: 0; }
 </style>

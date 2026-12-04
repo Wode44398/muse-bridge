@@ -8,7 +8,7 @@
   // 第二次起换原图、绕开 1280 衍生图 ③ 全失败才露一张「加载失败 · 重试」的小卡，不再是破图。
   // 点图 = 统一查看器里的会话画廊（本会话所有图片按出现顺序，从这张开始翻；缩放 / 下载 / 复制，
   // 查看器自带同一套线路自愈）。内嵌 data: 的手机截图也能点开。
-  import { apiUrl, mediaFallbackUrl } from '../../lib/server.js';
+  import { mediaUrl, mediaFallbackUrl } from '../../lib/server.js';
   import { getToken } from '../../lib/api.js';
   import { openChatImage, mediaKey, mediaDescriptor } from '../../lib/chatGallery.js';
   import { t } from '../../lib/i18n.js';
@@ -17,7 +17,7 @@
   const { id = '', dataUrl = null, prompt = '', ext = '' } = $props();
 
   // v='preview' = 1280px 衍生图（4K 原图 ~20MB 会拖垮手机）；r = 重试序号，只为换一个 URL 绕开失败缓存
-  const urlFor = (v, r) => apiUrl('/api/vertex/media?id=' + encodeURIComponent(id) + (v ? '&v=' + v : '') + (r ? '&r=' + r : '') + (getToken() ? '&token=' + encodeURIComponent(getToken()) : ''));
+  const urlFor = (v, r) => mediaUrl('/api/vertex/media?id=' + encodeURIComponent(id) + (v ? '&v=' + v : '') + (r ? '&r=' + r : '') + (getToken() ? '&token=' + encodeURIComponent(getToken()) : ''));
   const RETRY_MS = [1500, 4000, 10000];
 
   let src = $state(dataUrl || urlFor('preview'));

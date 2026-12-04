@@ -74,3 +74,10 @@ test('地址变化事件：同一地址不重复推；next（先接后拆）照�
   assert.deepEqual(snap.recent, ['https://one.trycloudflare.com'], '最近地址里不含当前地址');
   assert.equal(a.noteOrigin(''), null);
 });
+
+test('备用公网线路：快照总带 alt（没配是空数组），不含当前公网地址，最多 4 条', () => {
+  const a = sa.createServerAddress({ dataRoot: path.join(tmp, 'alt') });
+  assert.deepEqual(a.snapshot({ publicOrigin: 'https://bridge.example.com' }).alt, []);
+  const s = a.snapshot({ publicOrigin: 'https://bridge.example.com', alt: ['https://hk.example.com', 'https://bridge.example.com', '', 5, 'https://b.example.com', 'https://c.example.com', 'https://d.example.com', 'https://e.example.com'] });
+  assert.deepEqual(s.alt, ['https://hk.example.com', 'https://b.example.com', 'https://c.example.com', 'https://d.example.com']);
+});

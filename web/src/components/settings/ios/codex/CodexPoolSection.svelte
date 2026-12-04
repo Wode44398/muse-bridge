@@ -5,6 +5,8 @@
   import { SI } from '../../../../lib/settingsIcons.js';
   import { t } from '../../../../lib/i18n.js';
   import { grow } from '../../../../lib/arrive.js';
+  import FrozenTag from '../../../FrozenTag.svelte';
+  import { isFrozenNow } from '../../../../lib/poolFreeze.svelte.js';
   import { cx, loadCodexPool, setRouter, routerOn } from '../../../../lib/codex/settings.svelte.js';
   import {
     accLabel,
@@ -65,13 +67,14 @@
     {@const u = tightest(acc)}
     {@const plan = planLabel(acc.plan)}
     <!-- 第一次用时账号行晚到：从 0 长出来把下面平滑推开；有快照时跟着页面一起出现，不播 -->
-    <button class="r acct-r" type="button" transition:grow onclick={() => push?.('cx:acct:' + acc.id, accLabel(acc))}>
+    <button class="r acct-r" class:frozen={isFrozenNow(acc)} type="button" transition:grow onclick={() => push?.('cx:acct:' + acc.id, accLabel(acc))}>
       <span class="r-main">
         <span class="r-tx">
           <span class="acct-name">
             <span>{accLabel(acc)}</span>
             {#if plan}<span class="pill">{plan}</span>{/if}
             {#if acc.kind && acc.kind !== 'chatgpt' && kindLabel(acc.kind)}<span class="pill">{kindLabel(acc.kind)}</span>{/if}
+            {#if isFrozenNow(acc)}<FrozenTag {acc} skin="ios" />{/if}
           </span>
           {#if !u && acc.limits === undefined && cx.usageBusy}
             <!-- 额度还在路上（总线推来的号池不带额度）：先按到齐后的样子占一格，回来只是数字填进去，行高不变 -->

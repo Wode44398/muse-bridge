@@ -8,6 +8,9 @@
   // 这里只画，不管交互；悬停卡、长按由外层接。
   import { agyLogoSvg, agyLogoReady, ensureAgyLogo } from '../../lib/agy/peer-marks.js';
   import AgyClaudeThink from './AgyClaudeThink.svelte';
+  import { ensurePringKeyframes } from '../../lib/agy/pring.js';
+
+  ensurePringKeyframes();
 
   let {
     peers = ['agy', 'claude'],
@@ -62,14 +65,14 @@
   {#if hasAgy}
     <span class="av av-agy">
       <span class="lg" bind:this={agyEl}>{@html agySvg}</span>
-      <svg class="pring" class:on={agyBusy && !claudeBusy} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /></svg>
+      <span class="pring" class:on={agyBusy && !claudeBusy} aria-hidden="true"><span class="pr-spin"><span class="pr-h pr-r"><span class="pr-p"><svg viewBox="0 0 24 24"><path d="M12 22A10 10 0 0 1 12 2" /></svg></span></span><span class="pr-h pr-l"><span class="pr-p"><svg viewBox="0 0 24 24"><path d="M12 22A10 10 0 0 1 12 2" /></svg></span></span><svg class="pr-cap" viewBox="0 0 24 24"><circle cx="12" cy="2" r="0.75" /></svg></span></span>
     </span>
   {/if}
   {#if tether && hasAgy && hasClaude}<span class="teth" aria-hidden="true"></span>{/if}
   {#if hasClaude}
     <span class="av av-cl">
       <span class="spk"><AgyClaudeThink live={false} size={Math.round(size * 0.6)} /></span>
-      <svg class="pring cl" class:on={claudeBusy} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /></svg>
+      <span class="pring cl" class:on={claudeBusy} aria-hidden="true"><span class="pr-spin"><span class="pr-h pr-r"><span class="pr-p"><svg viewBox="0 0 24 24"><path d="M12 22A10 10 0 0 1 12 2" /></svg></span></span><span class="pr-h pr-l"><span class="pr-p"><svg viewBox="0 0 24 24"><path d="M12 22A10 10 0 0 1 12 2" /></svg></span></span><svg class="pr-cap" viewBox="0 0 24 24"><circle cx="12" cy="2" r="0.75" /></svg></span></span>
     </span>
   {/if}
 </span>
@@ -138,26 +141,24 @@
     pointer-events: none;
     transition: opacity 200ms var(--ag-ease-std);
   }
-  .pring circle {
-    fill: none;
-    stroke: var(--ag-accent);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-dasharray: 4 62.2;
-    transform-origin: 12px 12px;
-  }
-  .pring.cl circle { stroke: var(--ag-clay); }
-  .pring.on {
-    opacity: 1;
-    animation: agy-duo-rot 1.6s linear infinite;
-  }
-  .pring.on circle { animation: agy-duo-arc 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-  @keyframes agy-duo-rot { to { transform: rotate(360deg); } }
-  @keyframes agy-duo-arc {
-    0% { stroke-dasharray: 3 62.2; stroke-dashoffset: 0; }
-    50% { stroke-dasharray: 34 62.2; stroke-dashoffset: -8; }
-    100% { stroke-dasharray: 3 62.2; stroke-dashoffset: -62.2; }
-  }
+  /* 弧本身：整体转到弧起点 + 左右两个半边裁切框里各转一段 180° 圆弧 + 起点圆头，全是 transform / opacity，
+     合成器播、主线程不逐帧算（原来 <svg> 转 + dasharray 伸缩都是主线程逐帧重画）。角度表见 lib/agy/pring.js */
+  .pring { --pr-c: var(--ag-accent); }
+  .pring.cl { --pr-c: var(--ag-clay); }
+  .pring.on { opacity: 1; }
+  .pr-spin, .pr-cap { position: absolute; inset: 0; }
+  .pr-h { position: absolute; top: 0; width: 50%; height: 100%; overflow: hidden; }
+  .pr-r { left: 50%; }
+  .pr-l { left: 0; width: calc(50% + 0.5px); }
+  .pr-p { position: absolute; top: 0; width: 200%; height: 100%; }
+  .pr-r .pr-p { left: -100%; }
+  .pr-l .pr-p { left: 0; width: calc(200% - 1px); opacity: 0; }
+  .pr-p svg, .pr-cap { display: block; width: 100%; height: 100%; }
+  .pr-p path { fill: none; stroke: var(--pr-c); stroke-width: 1.5; stroke-linecap: round; }
+  .pr-cap circle { fill: var(--pr-c); }
+  .pring.on .pr-spin { will-change: transform; animation: agy-pr-spin 1.6s linear infinite; }
+  .pring.on .pr-r .pr-p { will-change: transform; animation: agy-pr-r 1.6s linear infinite; }
+  .pring.on .pr-l .pr-p { will-change: transform, opacity; animation: agy-pr-l 1.6s linear infinite; }
 
   /* 对话框 hero：两圆分开时中间一串流动的虚点（--sep 由对话框驱动） */
   .teth {
@@ -175,8 +176,10 @@
   @keyframes agy-duo-teth { to { background-position: 7px 0; } }
 
   @media (prefers-reduced-motion: reduce) {
-    .pring.on { animation: none; }
-    .pring.on circle { animation: none; stroke-dasharray: 22 62.2; }
+    /* 原来：不转、弧长 22（从 3 点钟方向起笔，约 126°） */
+    .pring.on .pr-spin { animation: none; transform: rotate(90deg); }
+    .pring.on .pr-r .pr-p { animation: none; transform: rotate(126.05deg); }
+    .pring.on .pr-l .pr-p { animation: none; opacity: 0; }
     .teth { animation: none; }
   }
 </style>

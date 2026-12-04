@@ -79,11 +79,12 @@ export function folderDropZone({ key, name, ctx, rel, onDone, disabled = false, 
 
 // —— 落点②：某个 agent 的对话（挂进它的输入栏）——
 // 语义刻意不是「移动」而是「发送」：文件留在工作空间原地，只是这次对话多了一份附件。
-const AGENT_LABEL = { claude: 'Claude', agy: 'Antigravity' };
+const AGENT_LABEL = { claude: 'Claude Code', agy: 'Antigravity' };
 
 async function pushAttachment(target, att) {
   if (!att) return false;
-  if (target === 'claude') { compose.attachments.push(att); return true; }
+  // 同一份文件已经挂着就不再挂一遍（同 lib/chat/kernel.js 的口径）：输入栏的附件列表按路径当键，重复的键会让整排渲染出错
+  if (target === 'claude') { if (!(att.path && compose.attachments.some((x) => x.path === att.path))) compose.attachments.push(att); return true; }
   if (target === 'agy') {
     const m = await ensureModule('agy');
     return Boolean(m?.agyFileTarget?.attach(att));

@@ -56,15 +56,11 @@ export function registerApiGuards(app: express.Express, API_TOKEN: string, EXTRA
     next();
   });
 
-  // 租户实例的接口闸（多用户服务端上每个用户一个 harness，见 tenant.ts）：本机模型（整机资源，停它会连带别人）、
-  // 连用户的 Edge（主机主人的真实登录态）整组关掉；没有命令行的租户连终端也关。工作区类路径的限制在各处理器里。
+  // 租户实例的接口闸（多用户服务端上每个用户一个 harness，见 tenant.ts）：连用户的 Edge（主机主人的真实登录态）整组关掉；
+  // 没有命令行的租户连终端也关。工作区类路径的限制在各处理器里。（本机模型 12-04 起归 bridge 插件，dimensio 里没有它的接口了）
   app.use((req, res, next) => {
     if (!tenantMode()) return next();
     const p = req.path;
-    if (p.startsWith("/api/localai/")) {
-      res.status(403).json({ error: "not available for multi-user accounts on this server" });
-      return;
-    }
     if (p.startsWith("/api/dock/term/") && !tenantShell()) {
       res.status(403).json({ error: "this account has no command line" });
       return;

@@ -130,7 +130,6 @@ export function disabledProviders(): Set<string> {
       .map((s) => s.trim())
       .filter(Boolean),
   );
-  if (tenantMode()) set.add("local");
   return set;
 }
 

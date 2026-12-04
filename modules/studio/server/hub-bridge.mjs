@@ -13,6 +13,7 @@ import {
 } from './providers.mjs';
 import { DIALECTS, KINDS, DIALECT_KINDS, DIALECT_AUTH, AUTH_STYLES, NO_BASEURL, PRESET_BY_ID } from './presets.mjs';
 import { adapterFor } from './adapters/index.mjs';
+import { localImageManagedBy } from './adapters/local-image.mjs';
 import { dialectBuiltinModels } from './cards/dialects.mjs';
 import { syncProvider } from './discovery/index.mjs';
 import { SCHEMA_DIALECTS } from './discovery/sources.mjs';
@@ -359,10 +360,16 @@ export function remove(hubRef) {
 // 这两种不是「地址 + Key」，抄不成模型中心的服务；模型中心统一入口以后（2026-11-13）由模型中心的面板直接读写它们：
 // Vertex 的媒体模型挂在模型中心的 Vertex 卡下面（凭据本来就是同一份），本机图像模型单独一张卡。数据仍只在 Studio 这里。
 const BUILTIN_DIALECTS = new Set(['vertex', 'local']);
-const builtinView = (p) => ({
-  id: p.id, name: p.name, dialect: p.dialect, enabled: p.enabled !== false, shared: p.shared === true,
-  models: (p.models || []).filter((m) => !m.gone).map((m) => ({ id: m.id, label: m.label || m.id, kind: m.kind, enabled: m.enabled !== false && m.shelf !== true })),
-});
+// 本机那张（local）被「本机模型」插件接管时带 managedBy: { pluginId, pluginName }（模型中心的本机卡据此写一行、点开插件面板）；
+// 启用 / 共享 / 模型开关仍在这里改——插件管的只是加载与启动参数
+const builtinView = (p) => {
+  const managedBy = p.dialect === 'local' ? localImageManagedBy() : null;
+  return {
+    id: p.id, name: p.name, dialect: p.dialect, enabled: p.enabled !== false, shared: p.shared === true,
+    models: (p.models || []).filter((m) => !m.gone).map((m) => ({ id: m.id, label: m.label || m.id, kind: m.kind, enabled: m.enabled !== false && m.shelf !== true })),
+    ...(managedBy ? { managedBy } : {}),
+  };
+};
 /** 主机的内置媒体服务（不托管的 vertex / local）。 */
 export function builtins() {
   return hostProviders().filter((p) => BUILTIN_DIALECTS.has(p.dialect) && !isManaged(p)).map(builtinView);

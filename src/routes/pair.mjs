@@ -32,7 +32,7 @@ import { createConnectStore, connectUrl, pickOrigin, fmtCode, readPairAudit, CON
 import { qrSvg } from '../runtime/qr.mjs';
 import { serverAddress } from '../runtime/server-address.mjs';
 import { hostSecretOk, isLocalDirect } from '../runtime/host-secret.mjs';
-import { PUBLIC_ORIGIN, NO_AUTH, PORT, DEPLOY } from '../config/index.mjs';
+import { PUBLIC_ORIGIN, PUBLIC_ALT_ORIGINS, NO_AUTH, PORT, DEPLOY } from '../config/index.mjs';
 import { lanCandidates } from './app-update.mjs';
 
 const PENDING_TTL = 3 * 60 * 1000;   // 二维码有效期
@@ -367,7 +367,7 @@ export function registerPairRoutes(router, {
     const c = r.cred;
     console.log(`[pair] connect: ${c.kind === 'admin' ? 'admin' : c.user} session issued to ${device} (${ip})`);
     let address = null;
-    try { address = serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan: c.kind === 'admin' ? lanFor(r.owner) : null }); } catch {}
+    try { address = serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan: c.kind === 'admin' ? lanFor(r.owner) : null, alt: PUBLIC_ALT_ORIGINS }); } catch {}
     const cookies = [c.kind === 'admin' ? authCookie(req, c.token) : userCookie(req, c.token)];
     if (prev) {
       const n = dropPrevious(prev, c.token);

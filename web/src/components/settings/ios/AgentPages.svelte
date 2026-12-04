@@ -1,85 +1,108 @@
 <script>
-  // 设置 › Agent 分组的各页（iOS 外壳）：Claude 页与它推入的子页（单选项、折叠组、号池里的一个账号、思考动画、调用策略的空位），
-  // dimensio 页与它的子页，其它 agent 的开关页，Media Studio，模型中心，额度与注册。状态在外壳创建的控制器里（./ctx.js），这里只画页面。
-  import { useSettings, svgOf } from './ctx.js';
+  // 设置 › 各分页的页面（iOS 外壳）：每个分页同一副骨架——头图 → 待办 → 用量 → 启用与账号 → 常用 → 「更多」子页。
+  // Claude 页与它推入的子页（订阅号池、对话与工作流、会话与项目、Git、通知、高级、单选项、号池里的一个账号、思考动画、调用策略的空位），
+  // dimensio 页与它的子页，Codex / Antigravity 的外壳部分（正文归各自扩展），Media Studio，模型中心。状态在外壳创建的控制器里（./ctx.js），这里只画页面。
+  import { useSettings, svgOf, hasCjk } from './ctx.js';
   import { CL_CHOICE, CL_GROUP } from './claude.svelte.js';
   import { DISPATCH_PAGES } from './dispatch.svelte.js';
-  import { AG_AUTH_HINT, agStatus, studioStatus } from '../../../lib/settings/common.js';
+  import { AG_AUTH_HINT } from '../../../lib/settings/common.js';
   import ClaudeCliStatus from '../../ClaudeCliStatus.svelte';
   import ClaudeLogo from '../../ClaudeLogo.svelte';
   import ClaudeResets from '../../ClaudeResets.svelte';
   import ClaudeSpriteMark from '../../ClaudeSpriteMark.svelte';
   import ClaudeWorkingMark from '../../ClaudeWorkingMark.svelte';
   import Sym from '../../ios27/Sym.svelte';
+  import FreezeGroup from './FreezeGroup.svelte';
+  import FrozenTag from '../../FrozenTag.svelte';
+  import { frozenShort, isFrozenNow } from '../../../lib/poolFreeze.svelte.js';
   import Toggle from '../../ios27/Toggle.svelte';
-  import { ACCESS, FEED_DESC, MODES, accessLocked, dimReady, extOk as dmExtOk, ds, errOf, exportDiag, feed, hasCap, loadDimensio, mcpLine, memLine, memoryOk, openInDimensio, prefChanged, prefDesc, prefGroupLabel, prefGroups, prefItems, prefLabel, prefOptions, prefValueLabel, removeRule, rulesOf, sessionTitle, setAccess, setFeedDetail, setMode, setPref, skillLine, versionLine } from '../../../lib/dimensioSettings.svelte.js';
+  import { ACCESS, MODES, accessLocked, dimReady, extOk as dmExtOk, ds, errOf, exportDiag, feed, hasCap, loadDimensio, mcpLine, memLine, memoryOk, openInDimensio, prefChanged, prefGroupLabel, prefGroups, prefItems, prefLabel, prefOptions, prefValueLabel, removeRule, rulesOf, sessionTitle, setAccess, setFeedDetail, setMode, setPref, skillLine, versionLine } from '../../../lib/dimensioSettings.svelte.js';
   import { S as CS, changed, label as csLabel, options as csOptions, resetVal, setVal, val, valueLabel, visible } from '../../../lib/claudeSettingsView.js';
-  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, savePolicy, setRouter, smartRouting, usageTone, whyText } from '../../../lib/agentSettings.svelte.js';
+  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, savePolicy, setRouter, smartRouting, usageTone, whyText } from '../../../lib/agentSettings.svelte.js';
   import { cs } from '../../../lib/claudeSettings.svelte.js';
   import { hubSummaryText } from '../../../lib/modelHub.svelte.js';
   import { loadPage, resolvedPage } from '../../../modules/pages.js';
   import { bodies, loadHubHome } from '../../../lib/settings/bodies.svelte.js';
   import { me, pluginOn, prefs, savePrefs } from '../../../lib/state.svelte.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
-  import { swap } from '../../../lib/arrive.js';
+  import { swap, grow } from '../../../lib/arrive.js';
+  import Meters from './Meters.svelte';
 
   let { pid } = $props();
   const S = useSettings();
-  const { ag, agy, cl, dm, dp, gen, nav, pol, pool, st } = S;
+  const { ag, agy, cl, dm, dp, gen, nav, pool, st } = S;
+  // 选择项：手机上推入选择页；宽屏从行尾的当前值长出一张锚定的菜单（外壳的 PickMenu）
+  function choose(el, title, options, value, onpick, pid) {
+    if (!nav.split) { nav.push(pid); return; }
+    S.menu.open(el, { title, value, onpick, options: options.map((o) => ({ value: o.value, label: o.label, desc: o.note || (o.value === 'bypass' ? o.desc : '') || '', disabled: !!o.disabled })) });
+  }
 </script>
 {#snippet chev()}<Sym name="chevron.right" weight={600} size={13} class="chev" />{/snippet}
 {#snippet check()}<Sym name="checkmark" weight={600} size={15} class="ck" />{/snippet}
 {#snippet gfoot(text)}<p class="gfoot">{text}</p>{/snippet}
 {#snippet ghead(text)}<h2 class="ghead">{text}</h2>{/snippet}
 
-<!-- ─────────────── Agent 页 ─────────────── -->
-<!-- 开关 + 认证状态（管理员）：每个 agent 页最上面那一组 -->
-{#snippet agSwitch(id)}
-  {@const a = agentById(id)}
+<!-- ─────────────── 分页页：同一副骨架 ───────────────
+     头图（品牌标 + 名字 + 一句状态）→ 待办（没装 / 没登录时就地做）→ 用量 → 启用与账号 → 常用 → 「更多」子页 -->
+{#snippet hero(id, name)}
+  {@const st = S.ov.stateOf(id)}
   <div class="hero">
     <span class="hero-mark">{#if ag.markSrc(id)}<img src={ag.markSrc(id)} alt="" draggable="false" />{/if}</span>
-    <div class="hero-name">{nav.titleOf('ag-' + id)}</div>
-    {#if a && agStatus(a)}<div class="hero-sub" class:warn={a.runnable && a.switch && !a.authed}>{agStatus(a)}</div>{/if}
+    <div class="hero-name" class:cjk={hasCjk(name)}>{name}</div>
+    {#key S.ov.heroLine(id)}<div class="hero-sub" class:warn={st.cls === 'need'} in:swap>{S.ov.heroLine(id)}</div>{/key}
   </div>
+{/snippet}
+
+<!-- 启用开关（管理员）：放进「启用与账号」那一组的第一行 -->
+{#snippet enableRow(id)}
+  {@const a = agentById(id)}
   {#if a}
-    <div class="ig">
-      <div class="r">
-        <span class="r-main"><span class="r-tx">{t('启用 {name}', { name: a.label })}</span>
-          <Toggle checked={a.switch && a.runnable} disabled={!a.runnable || ags.agentBusy === a.id} onchange={() => ag.toggleAgent(a)} label={t('启用 {name}', { name: a.label })} /></span>
-      </div>
+    <div class="r" data-k="enable">
+      <span class="r-main"><span class="r-tx">{t('启用 {name}', { name: a.label })}</span>
+        <Toggle checked={a.switch && a.runnable} disabled={!a.runnable || ags.agentBusy === a.id} onchange={() => ag.toggleAgent(a)} label={t('启用 {name}', { name: a.label })} /></span>
     </div>
-    {#if a.runnable && a.switch && !a.authed && AG_AUTH_HINT[id]}{@render gfoot(AG_AUTH_HINT[id]())}{/if}
   {/if}
 {/snippet}
 
-{#snippet agErr()}{#if ags.err}<p class="gfoot err">{ags.err}</p>{/if}{/snippet}
-
-{#snippet meter(name, b, na, free = false)}
-  <div class="u">
-    <div class="u-top"><span class="u-l">{name}</span><span class="u-v" class:hot={b && usageTone(b) === 'red'}>{b ? t('{pct}% 已用', { pct: b.pct }) : free ? t('无限制') : '—'}</span></div>
-    <span class="bar-u">{#if b}<i style:width="{Math.min(100, b.pct)}%" class:hot={usageTone(b) === 'red'} class:warm={usageTone(b) === 'amber'}></i>{/if}</span>
-    {#if b}<span class="u-r">{b.status === 'rejected' ? t('已达上限') + ' · ' : ''}{poolResetIn(b.resetsAt)}</span>{:else if na}<span class="u-r">{na}</span>{/if}
+<!-- 待办卡：一句话 + 一个就地能做的动作 -->
+{#snippet todo(title, sub, label, act, busy = false, err = '')}
+  <div class="todo" transition:grow>
+    <span class="todo-t"><b>{title}</b>{#if err}<span class="err">{err}</span>{:else if sub}<span>{sub}</span>{/if}</span>
+    {#if label}<button class="pbtn pri" type="button" disabled={busy} onclick={act}>{label}</button>{/if}
   </div>
 {/snippet}
+<!-- 功能扩展没装：就地安装；装好了要重启服务端 -->
+{#snippet installTodo(id, name)}
+  {@const m = S.ov.modById(id)}
+  {#if m?.pending?.action === 'install'}
+    {@render todo(t('装好了，重启服务端后就能用'), '', S.srvAdmin.ok ? (S.ov.restarting ? t('重启中…') : t('重启')) : '', () => (S.ov.restartAsk = true), S.ov.restarting, S.ov.modErr)}
+  {:else if m?.remote?.action}
+    {@render todo(t('还没装 {name} 扩展', { name }), m.remote.size ? (m.remote.size / 1048576).toFixed(0) + ' MB' : '',
+      S.ov.modBusy === id ? t('安装中…') : t('安装'), () => S.ov.installModule(id), !!S.ov.modBusy, S.ov.modErr)}
+  {:else}
+    {@render todo(t('还没装 {name} 扩展', { name }), t('这台服务器不能在线安装，去「扩展 › 功能扩展」上传离线包'), S.ext.ok ? t('去扩展') : '', () => nav.openExtType('module'))}
+  {/if}
+{/snippet}
 
-{#snippet pClaude()}
-  {@render agSwitch('claude')}
-  <ClaudeCliStatus />
+
+<!-- Claude › 订阅号池：逐号用量、添加；撞上限额时的自动换号与分派方式；最近的分派 -->
+{#snippet pClPool()}
   {#if ags.poolOk}
     <div class="ghead-row">
-      {@render ghead(t('订阅号池'))}
+      {@render ghead(ags.accounts.length ? t('{n} 个号', { n: ags.accounts.length }) : t('订阅号池'))}
       <button class="gh-ico" class:busy={ags.usageBusy} type="button" onclick={() => loadUsage(true)} disabled={ags.usageBusy} aria-label={ags.usageBusy ? t('刷新中…') : t('刷新用量')}>{@html svgOf('refresh', 1.8)}</button>
     </div>
     <div class="ig">
       {#each ags.accounts as a (a.id)}
         {@const u = ags.usage[a.id]}
-        <button class="r acct-r" type="button" onclick={() => nav.push('acct:' + a.id)}>
+        <button class="r acct-r" class:frozen={isFrozenNow(a)} type="button" onclick={() => nav.push('acct:' + a.id)}>
           <span class="r-main">
             <span class="r-tx">
               <span class="acct-name">{accLabel(a.label)}
                 {#if planPill(u?.plan)}<span class="pill">{planPill(u.plan)}</span>{/if}
-                <!-- 智能分派下没有「全局在用的号」：标这个号上在跑几个任务 -->
-                {#if smartRouting()}{#if runningOn(a.id)}<span class="cur">{t('在跑 {n} 个任务', { n: runningOn(a.id) })}</span>{/if}{:else if a.active}<span class="cur">{t('使用中')}</span>{/if}
+                <!-- 冻结的号只标冻结；智能分派下没有「全局在用的号」：标这个号上在跑几个任务 -->
+                {#if isFrozenNow(a)}<FrozenTag acc={a} skin="ios" />
+                {:else if smartRouting()}{#if runningOn(a.id)}<span class="cur">{t('在跑 {n} 个任务', { n: runningOn(a.id) })}</span>{/if}{:else if a.active}<span class="cur">{t('使用中')}</span>{/if}
                 {#if ags.resetsOk && resetsLeft(ags.resets[a.id]) > 0}<span class="pill">{t('重置卡 {n}', { n: resetsLeft(ags.resets[a.id]) })}</span>{/if}
               </span>
               <span class="mini">
@@ -108,20 +131,11 @@
       </button>
     </div>
     {#if apiKeyNote()}{@render gfoot(apiKeyNote())}{/if}
-    <!-- 服务端标 source:'last-use' 时，用量是各号上次使用时的，说一句免得以为是实时的 -->
-    {#if Object.values(ags.usage || {}).some((u) => u?.source === 'last-use')}{@render gfoot(t('闲置的号显示它上次使用时的额度；还没用过的号要用过一次才有数据。'))}{/if}
     {@render agErr()}
 
-  {/if}
-
-  <!-- 自定义 API（模型服务）归设置根页的「模型中心」一页管（模型中心 v2），这里不再放入口 -->
-
-  <!-- 撞上限额时：按身份的「限额重置后自动继续」+ 号池智能路由（管理员）；号池最常看，限额相关三件事聚在它后面 -->
-  {@render ghead(t('撞上限额时'))}
-  <div class="ig">
-    {@render cToggle('autoContinueOnLimit')}
-    {#if ags.poolOk}
-      <div class="r">
+    {@render ghead(t('撞上限额时'))}
+    <div class="ig">
+      <div class="r" data-k="router">
         <span class="r-main"><span class="r-tx">{t('额度用尽自动换号')}{#if ags.accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}</span>
           <Toggle checked={pool.routerOn} disabled={!ags.router || ags.routerBusy} onchange={() => setRouter({ enabled: !pool.routerOn })} label={t('额度用尽自动换号')} /></span>
       </div>
@@ -129,145 +143,97 @@
         <!-- 分派方式：三选一，行内打勾（同系统设置里的单选组） -->
         {#each routeStrategies() as o (o.value)}
           <button class="r ind" type="button" disabled={ags.routerBusy} onclick={() => { if (routerStrategy() !== o.value) setRouter({ strategy: o.value }); }}>
-            <span class="r-main"><span class="r-tx">{o.label}<span class="r-sub">{o.desc}</span></span>{#if routerStrategy() === o.value}{@render check()}{/if}</span>
+            <span class="r-main"><span class="r-tx">{o.label}</span>{#if routerStrategy() === o.value}{@render check()}{/if}</span>
           </button>
         {/each}
-        <div class="r ind">
-          <span class="r-main"><span class="r-tx">{t('会话中无缝换号')}<span class="r-sub">{smartRouting() ? t('任务跑到一半、所在的号快用满或撞墙时，在两步之间把它换到别的号，对话不中断') : t('快用满时在两步之间换号，进行中的对话不中断')}</span></span>
+        <div class="r ind" data-k="seamless">
+          <span class="r-main"><span class="r-tx">{t('会话中无缝换号')}</span>
             <Toggle checked={!!ags.router.settings.seamless} disabled={ags.routerBusy} onchange={() => setRouter({ seamless: !ags.router.settings.seamless })} label={t('会话中无缝换号')} /></span>
         </div>
       {/if}
-    {/if}
-  </div>
-  {#if ags.poolOk && pool.routerOn && ags.router.log?.length}
-    {@render ghead(smartRouting() ? t('最近的分派') : t('最近的自动切换'))}
-    <div class="ig">
-      {#each ags.router.log as l, i (l.at + ':' + i)}
-        {#if l.kind}
-          <div class="r"><span class="r-main"><span class="r-tx">{routeLogTitle(l)}<span class="r-sub">{routeLogSub(l, (rid, fb) => accLabel(pool.acctById(rid)?.label || fb))}</span></span><span class="r-d num">{hhmm(l.at)}</span></span></div>
-        {:else}
-          <div class="r"><span class="r-main"><span class="r-tx">{accLabel(pool.acctById(l.from)?.label || l.fromLabel)} → {accLabel(pool.acctById(l.to)?.label || l.toLabel)}<span class="r-sub">{whyText(l.reason)}</span></span><span class="r-d num">{hhmm(l.at)}</span></span></div>
-        {/if}
-      {/each}
     </div>
+    {#if pool.routerOn && ags.router.log?.length}
+      {@render ghead(smartRouting() ? t('最近的分派') : t('最近的自动切换'))}
+      <div class="ig">
+        {#each ags.router.log as l, i (l.at + ':' + i)}
+          {#if l.kind}
+            <div class="r"><span class="r-main"><span class="r-tx">{routeLogTitle(l)}<span class="r-sub">{routeLogSub(l, (rid, fb) => accLabel(pool.acctById(rid)?.label || fb))}</span></span><span class="r-d num">{hhmm(l.at)}</span></span></div>
+          {:else}
+            <div class="r"><span class="r-main"><span class="r-tx">{accLabel(pool.acctById(l.from)?.label || l.fromLabel)} → {accLabel(pool.acctById(l.to)?.label || l.toLabel)}<span class="r-sub">{whyText(l.reason)}</span></span><span class="r-d num">{hhmm(l.at)}</span></span></div>
+          {/if}
+        {/each}
+      </div>
+    {/if}
+  {/if}
+{/snippet}
+
+{#snippet agErr()}{#if ags.err}<p class="gfoot err">{ags.err}</p>{/if}{/snippet}
+
+{#snippet meter(name, b, na, free = false)}
+  <div class="u">
+    <div class="u-top"><span class="u-l">{name}</span><span class="u-v" class:hot={b && usageTone(b) === 'red'}>{b ? t('{pct}% 已用', { pct: b.pct }) : free ? t('无限制') : '—'}</span></div>
+    <span class="bar-u">{#if b}<i style:width="{Math.min(100, b.pct)}%" class:hot={usageTone(b) === 'red'} class:warm={usageTone(b) === 'amber'}></i>{/if}</span>
+    {#if b}<span class="u-r">{b.status === 'rejected' ? t('已达上限') + ' · ' : ''}{poolResetIn(b.resetsAt)}</span>{:else if na}<span class="u-r">{na}</span>{/if}
+  </div>
+{/snippet}
+
+{#snippet pClaude()}
+  {@const st = S.ov.stateOf('claude')}
+  {@render hero('claude', 'Claude Code')}
+  <ClaudeCliStatus />
+  {#if st.why === 'login'}
+    {#if ags.poolOk}{@render todo(t('登录以后就能用'), t('粘一份 Claude 订阅令牌，或 Anthropic API Key'), t('登录'), pool.openAddAcct)}
+    {:else}{@render todo(t('还没登录'), AG_AUTH_HINT.claude(), '', null)}{/if}
+  {/if}
+  <Meters items={S.ov.claudeMeters} />
+  {#if agentById('claude') || ags.poolOk}
+    <div class="ig">
+      {@render enableRow('claude')}
+      {#if ags.poolOk}
+        <button class="r" type="button" data-k="pool" onclick={() => nav.push('cl-pool')}>
+          <span class="r-main"><span class="r-tx">{t('订阅号池')}</span><span class="r-d">{smartRouting() ? t('智能分派') : ags.accounts.length ? t('{n} 个号', { n: ags.accounts.length }) : ''}</span>{@render chev()}</span>
+        </button>
+      {/if}
+    </div>
+    {@render agErr()}
   {/if}
 
-  <!-- 服务意外重启时：上一条命没跑完的轮，服务恢复后自动接着做（src/runtime/restart-resume.mjs） -->
-  {@render ghead(t('服务意外重启时'))}
-  <div class="ig">
-    {@render cToggle('autoResumeOnRestart')}
-  </div>
-
-  <!-- 新会话默认：会话里可以单独改（输入框的模式菜单 / 加号菜单的输出风格），改的只是那个会话 -->
-  {@render ghead(t('新会话默认'))}
+  {@render ghead(t('常用'))}
   <div class="ig">
     {@render cPush('permissionMode', 'cl-perm')}
+    {@render cPush('replyLanguage', 'cl-lang')}
     {@render cPush('outputStyle', 'cl-style')}
-    {#if cs.shell}
-      <div class="r">
-        <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('用工作树')}{@render devPill()}</span></span>
-          <Toggle checked={prefs.worktree} onchange={() => { prefs.worktree = !prefs.worktree; savePrefs(); }} label={t('用工作树')} /></span>
-      </div>
-    {/if}
-  </div>
-
-  {@render ghead(t('对话'))}
-  <div class="ig">
     {@render cToggle('promptSuggestions')}
     {@render cToggle('inlineVisualizations')}
-    {@render cToggle('enableWorkflows')}
-    {#if dp.dpShown}
-      <!-- 子 agent 调用策略：与「动态工作流」同级（普通子 agent 那个范围不靠它）。一行两块命中区——行按钮（标题 + 状态副标题）的命中区
-           铺满整行、点了推入子页；开关那一块压在它上面，四周留一圈不响应的边，按偏了既不进子页也不拨开关。
-           关着时这一行不置灰：照样能点进去看 -->
-      <div class="r dpr" role="group" aria-label={t('子 agent 调用策略')}>
-        <span class="r-main">
-          <button class="dpr-go" type="button" onclick={() => nav.push('cl-dispatch')}>
-            <span class="r-tx">{t('子 agent 调用策略')}<span class="r-sub" class:err={!!dp.dpRowErr}>{#if dp.dpRowErr || dp.dpSub}{dp.dpRowErr || dp.dpSub}{:else}&nbsp;{/if}</span></span>
-          </button>
-          <!-- 策略读到了才摆开关（位置先占着）：不然它会先以「关」露面、再滑到「开」 -->
-          <span class="dpr-sw">{#if dp.dp?.policy}<Toggle checked={!!dp.dp.policy.enabled} disabled={dp.dp.canEdit === false} onchange={dp.toggleDispatch} label={t('按策略调用')} />{/if}</span>
-          {@render chev()}
-        </span>
-      </div>
-    {/if}
-    {@render cToggle('switchModelsOnFlag')}
-    {@render cToggle('planClearContext')}
-    {@render cPush('questionTimeout', 'cl-qto')}
-    {@render cPush('replyLanguage', 'cl-lang')}
-    {@render cPush('cacheExpiry', 'cl-cache')}
-    {#if changed('compactFrac')}
-      <button class="r" type="button" onclick={() => resetVal('compactFrac')}>
-        <span class="r-main"><span class="r-tx"><span class="r-lbl">{csLabel('compactFrac')}{@render cDot('compactFrac')}</span></span><span class="r-d num">{valueLabel('compactFrac')}</span><span class="r-d accent">{t('恢复默认')}</span></span>
-      </button>
-    {/if}
-    <button class="r" type="button" onclick={() => nav.push('thinkmark')}>
+    <button class="r" type="button" data-k="thinkmark" onclick={() => nav.push('thinkmark')}>
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('思考动画')}{@render devPill()}</span></span><span class="r-d">{cl.markLabel}</span>{@render chev()}</span>
     </button>
+    <div class="r" data-k="clawd">
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('桌宠 Clawd')}{@render devPill()}</span></span>
+        <Toggle checked={prefs.clawd.on} onchange={() => { prefs.clawd.on = !prefs.clawd.on; savePrefs(); }} label={t('桌宠 Clawd')} /></span>
+    </div>
   </div>
 
-  {#if visible('newSessionPolicy') || visible('crossSessionInbound')}
-    {@render ghead(t('会话协作'))}
-    <div class="ig">
-      {@render cPush('newSessionPolicy', 'cl-newsess')}
-      {@render cPush('crossSessionInbound', 'cl-inbound')}
-    </div>
-  {/if}
-
-  <!-- 项目对话（运行档位 › 项目：协调者只派活、讨论串去做，src/runtime/project-mode.mjs） -->
-  {#if visible('projectAskFirst')}
-    {@render ghead(t('项目对话'))}
-    <div class="ig">
-      {@render cToggle('projectAskFirst')}
-      {@render cPush('projectMaxLive', 'cl-pmax')}
-      {@render cPush('projectDailyThreads', 'cl-pdaily')}
-      {@render cPush('projectThreadModel', 'cl-pmodel')}
-      {@render cPush('projectThreadEffort', 'cl-peffort')}
-    </div>
-  {/if}
-
-  <!-- 不常改的整组折成推入行 -->
+  {@render ghead(t('更多'))}
   <div class="ig">
+    <button class="r" type="button" onclick={() => nav.push('cl-chat')}>
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('对话与工作流')}{#if ['enableWorkflows', 'switchModelsOnFlag', 'planClearContext', 'questionTimeout', 'cacheExpiry', 'compactFrac'].some(changed)}{@render cDot('')}{/if}</span></span>{@render chev()}</span>
+    </button>
+    <button class="r" type="button" onclick={() => nav.push('cl-sessions')}>
+      <span class="r-main"><span class="r-tx">{t('会话与项目')}</span><span class="r-d">{val('autoArchiveDays') ? valueLabel('autoArchiveDays') : ''}</span>{@render chev()}</span>
+    </button>
     {#if cs.shell}
       <button class="r" type="button" onclick={() => nav.push('cl-git')}>
         <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('Git 与拉取请求')}{#if cl.GIT_KEYS.some(changed)}{@render cDot('')}{/if}</span></span>{@render chev()}</span>
       </button>
     {/if}
-    <button class="r" type="button" onclick={() => nav.push('cl-sessions')}>
-      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('会话管理')}</span></span><span class="r-d">{val('autoArchiveDays') ? valueLabel('autoArchiveDays') : ''}</span>{@render chev()}</span>
-    </button>
     <button class="r" type="button" onclick={() => nav.push('cl-notify')}>
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('通知')}{@render devPill()}</span></span><span class="r-d">{gen.notifyOn ? '' : tc('开关', '关闭')}</span>{@render chev()}</span>
     </button>
-    {#if cs.admin}
-      <!-- 这一组眼下只有保持唤醒两项：服务端说这台机器做不到（非 Windows）时整组入口不出 -->
-      {#if visible('keepAwake')}
-        <button class="r" type="button" onclick={() => nav.push('cl-host')}>
-          <span class="r-main"><span class="r-tx">{t('这台电脑')}</span><span class="r-d">{val('keepAwake') ? t('保持唤醒') : ''}</span>{@render chev()}</span>
-        </button>
-      {/if}
-      <button class="r" type="button" onclick={() => nav.push('cl-ext')}>
-        <span class="r-main"><span class="r-tx">{t('扩展与记忆')}</span>{@render chev()}</span>
-      </button>
-    {/if}
+    <button class="r" type="button" onclick={() => nav.push('cl-adv')}>
+      <span class="r-main"><span class="r-tx">{t('高级')}</span><span class="r-d">{cs.admin ? t('安全、续跑、调试') : t('续跑')}</span>{@render chev()}</span>
+    </button>
   </div>
-
-  {#if cs.admin}
-    <!-- 安全：危险项置底；绕过权限打开前走确认框 -->
-    {@render ghead(t('安全'))}
-    <div class="ig">
-      {@render cToggle('allowBypass')}
-      {@render cToggle('allowAutoMode')}
-    </div>
-    <!-- 调试（改进 harness 用，v558 起注册表就有、外壳漏渲染）：只给主机管理员 -->
-    {#if visible('debugMode')}
-      {@render ghead(t('调试'))}
-      <div class="ig">
-        {@render cToggle('debugMode')}
-      </div>
-      {@render gfoot(t(CS.debugMode.desc))}
-    {/if}
-  {/if}
   {#if cl.clErr}<p class="gfoot err">{cl.clErr}</p>{/if}
 {/snippet}
 
@@ -276,7 +242,7 @@
 {#snippet devPill()}<span class="pill dev">{t('这台设备')}</span>{/snippet}
 {#snippet cToggle(key)}
   {#if visible(key)}
-    <div class="r" class:ind={!!CS[key].dependsOn}>
+    <div class="r" class:ind={!!CS[key].dependsOn} data-k={key}>
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{csLabel(key)}{@render cDot(key)}{#if CS[key].scope === 'device'}{@render devPill()}{/if}</span></span>
         <Toggle checked={!!val(key)} disabled={CS[key].scope === 'device' && !gen.notifyOn} onchange={() => cl.toggleCs(key)} label={csLabel(key)} /></span>
     </div>
@@ -284,7 +250,7 @@
 {/snippet}
 {#snippet cPush(key, pid)}
   {#if visible(key)}
-    <button class="r" type="button" onclick={() => nav.push(pid)}>
+    <button class="r" type="button" data-k={key} onclick={(e) => choose(e.currentTarget, csLabel(key), csOptions(key), val(key), (v) => setVal(key, v), pid)}>
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{csLabel(key)}{@render cDot(key)}</span></span><span class="r-d">{valueLabel(key)}</span>{@render chev()}</span>
     </button>
   {/if}
@@ -297,12 +263,12 @@
   <div class="dp-slot" bind:this={nav.dpSlot}></div>
 {/snippet}
 
-<!-- 单选子页（权限模式 / 输出风格 / 提问超时 / 回复语言 / …）：每项一行说明，选中打勾；改过才出「恢复默认」 -->
+<!-- 单选子页（权限模式 / 输出风格 / 提问超时 / 回复语言 / …）：选中打勾，不可选的项带一句原因；改过才出「恢复默认」 -->
 {#snippet pChoice(key)}
   <div class="ig">
     {#each csOptions(key) as o (o.value)}
       <button class="r" type="button" disabled={o.disabled} onclick={() => setVal(key, o.value)}>
-        <span class="r-main"><span class="r-tx">{o.label}{#if o.note}<span class="r-sub">{o.note}</span>{:else if o.desc}<span class="r-sub">{o.desc}</span>{/if}</span>{#if String(val(key)).toLowerCase() === String(o.value).toLowerCase()}{@render check()}{/if}</span>
+        <span class="r-main"><span class="r-tx">{o.label}{#if o.note}<span class="r-sub">{o.note}</span>{/if}</span>{#if String(val(key)).toLowerCase() === String(o.value).toLowerCase()}{@render check()}{/if}</span>
       </button>
     {/each}
   </div>
@@ -312,23 +278,68 @@
   {#if cl.clErr}<p class="gfoot err">{cl.clErr}</p>{/if}
 {/snippet}
 
-<!-- 推入组页：Git 与拉取请求 / 会话管理 / 通知 / 这台电脑 / 扩展与记忆 -->
+<!-- Claude「更多」里的子页：对话与工作流 / 会话与项目 / Git 与拉取请求 / 通知 / 高级 -->
 {#snippet pClGroup(pid)}
-  {#if pid === 'cl-git'}
+  {#if pid === 'cl-chat'}
     <div class="ig">
-      <button class="r" type="button" onclick={cl.openPrefix}>
+      {@render cToggle('enableWorkflows')}
+      {#if dp.dpShown}
+        <!-- 子 agent 调用策略：与「动态工作流」同级（普通子 agent 那个范围不靠它）。一行两块命中区——行按钮（标题 + 状态副标题）的命中区
+             铺满整行、点了推入子页；开关那一块压在它上面，四周留一圈不响应的边，按偏了既不进子页也不拨开关。
+             关着时这一行不置灰：照样能点进去看 -->
+        <div class="r dpr" role="group" aria-label={t('子 agent 调用策略')} data-k="dispatch">
+          <span class="r-main">
+            <button class="dpr-go" type="button" onclick={() => nav.push('cl-dispatch')}>
+              <span class="r-tx">{t('子 agent 调用策略')}<span class="r-sub" class:err={!!dp.dpRowErr}>{#if dp.dpRowErr || dp.dpSub}{dp.dpRowErr || dp.dpSub}{:else}&nbsp;{/if}</span></span>
+            </button>
+            <!-- 策略读到了才摆开关（位置先占着）：不然它会先以「关」露面、再滑到「开」 -->
+            <span class="dpr-sw">{#if dp.dp?.policy}<Toggle checked={!!dp.dp.policy.enabled} disabled={dp.dp.canEdit === false} onchange={dp.toggleDispatch} label={t('按策略调用')} />{/if}</span>
+            {@render chev()}
+          </span>
+        </div>
+      {/if}
+      {@render cToggle('switchModelsOnFlag')}
+      {@render cToggle('planClearContext')}
+      {@render cPush('questionTimeout', 'cl-qto')}
+      {@render cPush('cacheExpiry', 'cl-cache')}
+      {#if changed('compactFrac')}
+        <button class="r" type="button" data-k="compactFrac" onclick={() => resetVal('compactFrac')}>
+          <span class="r-main"><span class="r-tx"><span class="r-lbl">{csLabel('compactFrac')}{@render cDot('compactFrac')}</span></span><span class="r-d num">{valueLabel('compactFrac')}</span><span class="r-d accent">{t('恢复默认')}</span></span>
+        </button>
+      {/if}
+    </div>
+  {:else if pid === 'cl-sessions'}
+    {#if visible('newSessionPolicy') || visible('crossSessionInbound')}
+      {@render ghead(t('会话协作'))}
+      <div class="ig">
+        {@render cPush('newSessionPolicy', 'cl-newsess')}
+        {@render cPush('crossSessionInbound', 'cl-inbound')}
+      </div>
+    {/if}
+    <!-- 项目对话（运行档位 › 项目：协调者只派活、讨论串去做，src/runtime/project-mode.mjs） -->
+    {#if visible('projectAskFirst')}
+      {@render ghead(t('项目对话'))}
+      <div class="ig">
+        {@render cToggle('projectAskFirst')}
+        {@render cPush('projectMaxLive', 'cl-pmax')}
+        {@render cPush('projectDailyThreads', 'cl-pdaily')}
+      </div>
+    {/if}
+    {@render ghead(t('整理'))}
+    <div class="ig">
+      {@render cPush('autoArchiveDays', 'cl-archive')}
+      {@render cPush('quickRetention', 'cl-quick')}
+      {@render cToggle('followDesktopArchive')}
+    </div>
+  {:else if pid === 'cl-git'}
+    <div class="ig">
+      <button class="r" type="button" data-k="branchPrefix" onclick={cl.openPrefix}>
         <span class="r-main"><span class="r-tx"><span class="r-lbl">{csLabel('branchPrefix')}{@render cDot('branchPrefix')}</span></span><span class="r-d">{valueLabel('branchPrefix')}</span>{@render chev()}</span>
       </button>
       {@render cPush('worktreeBaseRef', 'cl-base')}
       {@render cToggle('autoFixPullRequests')}
       {@render cToggle('autoArchiveOnPrClose')}
       {@render cPush('attribution', 'cl-attrib')}
-    </div>
-  {:else if pid === 'cl-sessions'}
-    <div class="ig">
-      {@render cPush('autoArchiveDays', 'cl-archive')}
-      {@render cPush('quickRetention', 'cl-quick')}
-      {@render cToggle('followDesktopArchive')}
     </div>
   {:else if pid === 'cl-notify'}
     <div class="ig">
@@ -337,24 +348,61 @@
       {@render cToggle('notifyTaskComplete')}
       {@render cToggle('notifyError')}
     </div>
-    {#if !gen.notifyOn}{@render gfoot(t('通知总开关在「通用」里关着'))}{:else}{@render gfoot(t('声音、振动和横幅在「通用 › 通知」里设置'))}{/if}
-  {:else if pid === 'cl-host'}
-    <div class="ig">
-      {@render cToggle('keepAwake')}
-      {@render cToggle('keepAwakeOnBattery')}
-    </div>
-  {:else if pid === 'cl-ext'}
-    <div class="ig">
-      <!-- 扩展中心探针没过（服务端没开扩展）就只剩定时任务 -->
-      {#if S.ext.ok}
-        <button class="r" type="button" onclick={() => nav.openExtType('skill')}><span class="r-main"><span class="r-tx">{t('技能')}</span>{@render chev()}</span></button>
-        {#if !S.ext.member}
-        <button class="r" type="button" onclick={() => nav.openExtType('connector')}><span class="r-main"><span class="r-tx">{t('连接器')}</span>{@render chev()}</span></button>
-        <button class="r" type="button" onclick={() => nav.openExtType('plugin')}><span class="r-main"><span class="r-tx">{t('插件')}</span>{@render chev()}</span></button>
+    {#if !gen.notifyOn}{@render gfoot(t('通知总开关在「通用」里关着'))}{/if}
+  {:else if pid === 'cl-adv'}
+    {#if cs.admin}
+      <!-- 安全：绕过权限打开前走确认框 -->
+      {@render ghead(t('安全'))}
+      <div class="ig">
+        {@render cToggle('allowBypass')}
+        {@render cToggle('allowAutoMode')}
+      </div>
+    {/if}
+    {#if visible('autoContinueOnLimit') || visible('autoResumeOnRestart')}
+      <!-- 续跑：撞上限额后、服务意外重启后（上一条命没跑完的轮，服务恢复后自动接着做，src/runtime/restart-resume.mjs） -->
+      {@render ghead(t('续跑'))}
+      <div class="ig">
+        {@render cToggle('autoContinueOnLimit')}
+        {@render cToggle('autoResumeOnRestart')}
+      </div>
+    {/if}
+    {#if cs.shell || (cs.admin && visible('keepAwake'))}
+      {@render ghead(t('这台电脑'))}
+      <div class="ig">
+        {#if cs.shell}
+          <div class="r" data-k="worktree">
+            <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('用工作树')}{@render devPill()}</span></span>
+              <Toggle checked={prefs.worktree} onchange={() => { prefs.worktree = !prefs.worktree; savePrefs(); }} label={t('用工作树')} /></span>
+          </div>
         {/if}
-      {/if}
-      {#if pluginOn('routines')}<button class="r" type="button" onclick={nav.openRoutinesPage}><span class="r-main"><span class="r-tx">{t('定时任务')}</span>{@render chev()}</span></button>{/if}
-    </div>
+        <!-- 保持唤醒两项：服务端说这台机器做不到（非 Windows）时不出 -->
+        {#if cs.admin}
+          {@render cToggle('keepAwake')}
+          {@render cToggle('keepAwakeOnBattery')}
+        {/if}
+      </div>
+    {/if}
+    {#if cs.admin && (S.ext.ok || pluginOn('routines'))}
+      {@render ghead(t('扩展与记忆'))}
+      <div class="ig">
+        <!-- 扩展中心探针没过（服务端没开扩展）就只剩定时任务 -->
+        {#if S.ext.ok}
+          <button class="r" type="button" onclick={() => nav.openExtType('skill')}><span class="r-main"><span class="r-tx">{t('技能')}</span>{@render chev()}</span></button>
+          {#if !S.ext.member}
+          <button class="r" type="button" onclick={() => nav.openExtType('connector')}><span class="r-main"><span class="r-tx">{t('连接器')}</span>{@render chev()}</span></button>
+          <button class="r" type="button" onclick={() => nav.openExtType('plugin')}><span class="r-main"><span class="r-tx">{t('插件')}</span>{@render chev()}</span></button>
+          {/if}
+        {/if}
+        {#if pluginOn('routines')}<button class="r" type="button" onclick={nav.openRoutinesPage}><span class="r-main"><span class="r-tx">{t('定时任务')}</span>{@render chev()}</span></button>{/if}
+      </div>
+    {/if}
+    <!-- 调试（改进 harness 用）：只给主机管理员 -->
+    {#if cs.admin && visible('debugMode')}
+      {@render ghead(t('调试'))}
+      <div class="ig">
+        {@render cToggle('debugMode')}
+      </div>
+    {/if}
   {/if}
   {#if cl.clErr}<p class="gfoot err">{cl.clErr}</p>{/if}
 {/snippet}
@@ -366,8 +414,8 @@
     {@const idx = ags.accounts.indexOf(a)}
     <div class="hero">
       <span class="av big" aria-hidden="true">{(accLabel(a.label) || '?').trim().charAt(0).toUpperCase()}</span>
-      <div class="hero-name">{accLabel(a.label)}</div>
-      <div class="hero-sub">{smartRouting() ? (runningOn(a.id) ? t('在跑 {n} 个任务', { n: runningOn(a.id) }) : t('空闲')) : a.active ? t('当前在用') : t('待用')}{planPill(u?.plan) ? ' · ' + planPill(u.plan) : ''}</div>
+      <div class="hero-name" class:cjk={hasCjk(accLabel(a.label))}>{accLabel(a.label)}</div>
+      <div class="hero-sub">{isFrozenNow(a) ? frozenShort(a) : smartRouting() ? (runningOn(a.id) ? t('在跑 {n} 个任务', { n: runningOn(a.id) }) : t('空闲')) : a.active ? t('当前在用') : t('待用')}{planPill(u?.plan) ? ' · ' + planPill(u.plan) : ''}</div>
     </div>
     {@render ghead(t('用量'))}
     <div class="ig usage">
@@ -384,8 +432,12 @@
       {@render ghead(t('重置卡'))}
       <div class="ig"><ClaudeResets account={a} skin="ios" /></div>
     {/if}
+    <!-- 冻结：号池里不止一个号才有意义（总得留一个能用的） -->
+    {#if ags.accounts.length > 1}
+      <FreezeGroup acc={a} onfreeze={(ms) => setAccountFreeze(a, true, ms)} onthaw={() => setAccountFreeze(a, false)} />
+    {/if}
     <div class="ig">
-      {#if !a.active && !smartRouting()}
+      {#if !a.active && !smartRouting() && !isFrozenNow(a)}
         <button class="r" type="button" onclick={() => activateAccount(a)}><span class="r-main"><span class="r-tx accent">{t('切到此号')}</span></span></button>
       {/if}
       <button class="r" type="button" onclick={() => pool.openEditAcct(a)}><span class="r-main"><span class="r-tx">{t('编辑账号')}</span>{@render chev()}</span></button>
@@ -410,139 +462,111 @@
   {/if}
 {/snippet}
 
-<!-- dimensio 页：子 agent 调度 / 权限与安全 / 工作空间 / 记忆 / 偏好注册表各组 / 诊断 / 版本（数据面 lib/dimensioSettings.svelte.js） -->
+<!-- dimensio 页（数据面 lib/dimensioSettings.svelte.js）：头图 → 待办（没有模型服务）→ 启用与模型服务 → 常用 → 更多 -->
 {#snippet dmErr(tag)}{#if errOf(tag)}<p class="gfoot err">{errOf(tag)}</p>{/if}{/snippet}
-{#snippet pDimensio()}
-  {#if !dm.dimEnabled}
-    <!-- 开关关着 / 跑不起来：原因已在头图下 -->
-  {:else if ds.phase === 'down'}
-    {@render ghead(t('dimensio 的设置暂时读不到'))}
-    <div class="ig">
-      <div class="r"><span class="r-main"><span class="r-tx">{ds.why}</span></span></div>
-      <button class="r" type="button" onclick={() => loadDimensio()}><span class="r-main center"><span class="r-tx accent">{t('重试')}</span></span></button>
+{#snippet dmPrefRow(p)}
+  {#if p.type === 'bool'}
+    <div class="r" data-k={'pref:' + p.key}>
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{prefLabel(p)}{#if prefChanged(p)}{@render cDot('')}{/if}</span></span>
+        <Toggle checked={!!p.value} onchange={() => setPref(p.key, !p.value)} label={prefLabel(p)} /></span>
     </div>
-  {:else if !dimReady()}
-    {@render gfoot(t('读取中…'))}
   {:else}
-    <!-- 有上次的快照时进页就是这一支、不播；只有第一次用（先是「读取中…」）整页到了才原地淡入。下面没有别的内容可推，用不着 grow -->
-    <div class="dm-body" in:swap>
-    <!-- 子 agent 调用策略（dimensio 那份）：同 Claude 页「对话」组里那一行——行按钮铺满整行、点了推入 'dm-dispatch'；开关压在上面 -->
-    {@render ghead(t('子 agent 调度'))}
-    <div class="ig">
-      <div class="r dpr" role="group" aria-label={t('子 agent 调用策略')}>
-        <span class="r-main">
-          <button class="dpr-go" type="button" onclick={() => nav.push('dm-dispatch')}>
-            <span class="r-tx">{t('子 agent 调用策略')}<span class="r-sub" class:err={!!dp.ddpRowErr}>{#if dp.ddpRowErr || dp.ddpSub}{dp.ddpRowErr || dp.ddpSub}{:else}&nbsp;{/if}</span></span>
+    <button class="r" type="button" data-k={'pref:' + p.key} onclick={(e) => (p.type === 'enum' ? choose(e.currentTarget, prefLabel(p), prefOptions(p), p.value, (v) => setPref(p.key, v), 'dp:' + p.key) : dm.openPrefEdit(p))}>
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{prefLabel(p)}{#if prefChanged(p)}{@render cDot('')}{/if}</span></span>
+        <span class="r-d">{p.type === 'text' ? '' : prefValueLabel(p)}</span>{@render chev()}</span>
+    </button>
+  {/if}
+{/snippet}
+{#snippet pDimensio()}
+  {@const st = S.ov.stateOf('dimensio')}
+  {@render hero('dimensio', 'dimensio')}
+  {#if st.why === 'install'}{@render installTodo('dimensio', 'dimensio')}
+  {:else}
+    {#if st.why === 'service'}{@render todo(t('给它一个模型服务'), t('在模型中心加 DeepSeek、Kimi 或别家的 Key'), S.hub.on ? t('去加') : '', () => nav.push('model-hub'))}{/if}
+    {#if agentById('dimensio') || S.hub.on}
+      <div class="ig">
+        {@render enableRow('dimensio')}
+        {#if S.hub.on}
+          <button class="r" type="button" onclick={() => nav.push('model-hub')}>
+            <span class="r-main"><span class="r-tx">{t('用的模型服务')}</span>{#if hubSummaryText()}<span class="r-d">{hubSummaryText()}</span>{/if}{@render chev()}</span>
           </button>
-          <!-- 策略读到了才摆开关（位置先占着）：不然它会先以「关」露面、再滑到「开」 -->
-          <span class="dpr-sw">{#if dp.ddp?.policy}<Toggle checked={!!dp.ddp.policy.enabled} disabled={dp.ddp.canEdit === false} onchange={dp.toggleDimDispatch} label={t('按策略调用')} />{/if}</span>
-          {@render chev()}
-        </span>
+        {/if}
       </div>
-    </div>
-    {@render gfoot(t('派子 agent 时按难度选模型与思考深度：默认 dimensio 单独一套，也可以改成跟随 Claude 的调用策略。'))}
-
-    {@render ghead(t('权限与安全'))}
-    <div class="ig">
-      <button class="r" type="button" onclick={() => nav.push('dm:mode')}>
-        <span class="r-main"><span class="r-tx">{t('默认运行档位')}</span><span class="r-d">{MODES().find((m) => m.value === ds.config.permissionMode)?.label || ds.config.permissionMode}</span>{@render chev()}</span>
-      </button>
-      {#if accessLocked()}
-        <div class="r"><span class="r-main"><span class="r-tx">{t('访问范围')}<span class="r-sub">{t('这台服务器把访问范围锁定了，改不了。')}</span></span><span class="r-d">{ACCESS().find((m) => m.value === ds.config.access)?.label || ds.config.access}</span></span></div>
-      {:else}
-        <button class="r" type="button" onclick={() => nav.push('dm:access')}>
-          <span class="r-main"><span class="r-tx">{t('访问范围')}</span><span class="r-d">{ACCESS().find((m) => m.value === ds.config.access)?.label || ds.config.access}</span>{@render chev()}</span>
+      {@render agErr()}
+    {/if}
+    {#if !dm.dimEnabled}
+      <!-- 开关关着 / 跑不起来：原因已在头图下 -->
+    {:else if ds.phase === 'down'}
+      {@render ghead(t('dimensio 的设置暂时读不到'))}
+      <div class="ig">
+        <div class="r"><span class="r-main"><span class="r-tx">{ds.why}</span></span></div>
+        <button class="r" type="button" onclick={() => loadDimensio()}><span class="r-main center"><span class="r-tx accent">{t('重试')}</span></span></button>
+      </div>
+    {:else if !dimReady()}
+      {@render gfoot(t('读取中…'))}
+    {:else}
+      <!-- 有上次的快照时进页就是这一支、不播；只有第一次用（先是「读取中…」）整页到了才原地淡入 -->
+      <div class="dm-body" in:swap>
+      {@render ghead(t('常用'))}
+      <div class="ig">
+        <button class="r" type="button" data-k="mode" onclick={(e) => choose(e.currentTarget, t('默认运行档位'), MODES(), ds.config.permissionMode, setMode, 'dm:mode')}>
+          <span class="r-main"><span class="r-tx">{t('默认运行档位')}</span><span class="r-d">{MODES().find((m) => m.value === ds.config.permissionMode)?.label || ds.config.permissionMode}</span>{@render chev()}</span>
         </button>
-      {/if}
-      <button class="r" type="button" onclick={() => { dm.dmRule = ''; nav.push('dm:allow'); }}>
-        <span class="r-main"><span class="r-tx">{t('总是允许')}</span><span class="r-d num">{rulesOf('allow').length || ''}</span>{@render chev()}</span>
-      </button>
-      <button class="r" type="button" onclick={() => { dm.dmRule = ''; nav.push('dm:ask'); }}>
-        <span class="r-main"><span class="r-tx">{t('每次问我')}</span><span class="r-d num">{rulesOf('ask').length || ''}</span>{@render chev()}</span>
-      </button>
-      <button class="r" type="button" onclick={() => { dm.dmRule = ''; nav.push('dm:deny'); }}>
-        <span class="r-main"><span class="r-tx">{t('从不允许')}</span><span class="r-d num">{rulesOf('deny').length || ''}</span>{@render chev()}</span>
-      </button>
-    </div>
-    {@render gfoot(t('新会话的默认；单个对话随时可在输入框的档位胶囊里切，对当前会话立刻生效。'))}
-
-    {@render ghead(t('工作空间'))}
-    <div class="ig">
-      <button class="r" type="button" onclick={dm.openWsEdit}>
-        <span class="r-main"><span class="r-tx"><span class="dm-path">{ds.config.workspace}</span></span>{@render chev()}</span>
-      </button>
-    </div>
-    {@render dmErr('workspace')}
-    {@render gfoot(t('新对话从这个文件夹开始，已经开着的对话不受影响。'))}
-
-    {#snippet dmPrefRow(p)}
-      {#if p.type === 'bool'}
-        <div class="r">
-          <span class="r-main"><span class="r-tx"><span class="r-lbl">{prefLabel(p)}{#if prefChanged(p)}{@render cDot('')}{/if}</span>{#if prefDesc(p)}<span class="r-sub">{prefDesc(p)}</span>{/if}</span>
-            <Toggle checked={!!p.value} onchange={() => setPref(p.key, !p.value)} label={prefLabel(p)} /></span>
+        {#if accessLocked()}
+          <div class="r" data-k="access"><span class="r-main"><span class="r-tx">{t('访问范围')}<span class="r-sub">{t('这台服务器把访问范围锁定了，改不了。')}</span></span><span class="r-d">{ACCESS().find((m) => m.value === ds.config.access)?.label || ds.config.access}</span></span></div>
+        {:else}
+          <button class="r" type="button" data-k="access" onclick={(e) => choose(e.currentTarget, t('访问范围'), ACCESS(), ds.config.access, setAccess, 'dm:access')}>
+            <span class="r-main"><span class="r-tx">{t('访问范围')}</span><span class="r-d">{ACCESS().find((m) => m.value === ds.config.access)?.label || ds.config.access}</span>{@render chev()}</span>
+          </button>
+        {/if}
+        <div class="r" data-k="feed">
+          <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('显示全部工作过程')}</span></span>
+            <Toggle checked={feed.detail} onchange={() => setFeedDetail(!feed.detail)} label={t('显示全部工作过程')} /></span>
         </div>
-      {:else}
-        <button class="r" type="button" onclick={() => (p.type === 'enum' ? nav.push('dp:' + p.key) : dm.openPrefEdit(p))}>
-          <span class="r-main"><span class="r-tx"><span class="r-lbl">{prefLabel(p)}{#if prefChanged(p)}{@render cDot('')}{/if}</span>{#if prefDesc(p)}<span class="r-sub">{prefDesc(p)}</span>{/if}</span>
-            <span class="r-d">{p.type === 'text' ? '' : prefValueLabel(p)}</span>{@render chev()}</span>
+        <button class="r" type="button" data-k="workspace" onclick={dm.openWsEdit}>
+          <span class="r-main"><span class="r-tx">{t('工作空间')}<span class="r-sub dm-path">{ds.config.workspace}</span></span>{@render chev()}</span>
         </button>
-      {/if}
-    {/snippet}
-
-    {#if memoryOk()}
-      {@render ghead(t('记忆'))}
-      <div class="ig">
-        <button class="r" type="button" onclick={() => openInDimensio('memory')}>
-          <span class="r-main"><span class="r-tx">{t('记忆管理')}<span class="r-sub">{memLine()}</span></span>{#if ds.mem?.waiting}<span class="pill">{t('{n} 条待处理', { n: ds.mem.waiting })}</span>{/if}{@render chev()}</span>
-        </button>
-        {#each prefItems('memory') as p (p.key)}{@render dmPrefRow(p)}{/each}
       </div>
-      {#each prefItems('memory') as p (p.key)}{@render dmErr('pref:' + p.key)}{/each}
-    {/if}
+      {@render dmErr('mode')}{@render dmErr('access')}{@render dmErr('workspace')}
 
-    {#if dmExtOk()}
-      {@render ghead(t('连接器与技能'))}
+      {@render ghead(t('更多'))}
       <div class="ig">
-        {#if me.kind === 'admin' && ds.mcp !== null}
-          <button class="r" type="button" onclick={() => nav.openExtType('connector')}>
-            <span class="r-main"><span class="r-tx">{t('MCP 连接器')}<span class="r-sub">{mcpLine()}</span></span>{@render chev()}</span>
+        <!-- 子 agent 调用策略（dimensio 那份）：同 Claude 那一行——行按钮铺满整行、点了推入 'dm-dispatch'；开关压在上面 -->
+        <div class="r dpr" role="group" aria-label={t('子 agent 调用策略')} data-k="dispatch">
+          <span class="r-main">
+            <button class="dpr-go" type="button" onclick={() => nav.push('dm-dispatch')}>
+              <span class="r-tx">{t('子 agent 调用策略')}<span class="r-sub" class:err={!!dp.ddpRowErr}>{#if dp.ddpRowErr || dp.ddpSub}{dp.ddpRowErr || dp.ddpSub}{:else}&nbsp;{/if}</span></span>
+            </button>
+            <span class="dpr-sw">{#if dp.ddp?.policy}<Toggle checked={!!dp.ddp.policy.enabled} disabled={dp.ddp.canEdit === false} onchange={dp.toggleDimDispatch} label={t('按策略调用')} />{/if}</span>
+            {@render chev()}
+          </span>
+        </div>
+        <button class="r" type="button" onclick={() => nav.push('dm:rules')}>
+          <span class="r-main"><span class="r-tx">{t('权限规则')}</span><span class="r-d num">{rulesOf('allow').length + rulesOf('ask').length + rulesOf('deny').length ? t('{n} 条', { n: rulesOf('allow').length + rulesOf('ask').length + rulesOf('deny').length }) : ''}</span>{@render chev()}</span>
+        </button>
+        {#if memoryOk()}
+          <button class="r" type="button" onclick={() => nav.push('dm:memory')}>
+            <span class="r-main"><span class="r-tx">{t('记忆')}</span>{#if ds.mem?.waiting}<span class="pill">{t('{n} 条待处理', { n: ds.mem.waiting })}</span>{/if}{@render chev()}</span>
           </button>
         {/if}
-        {#if ds.skills !== null}
-          <button class="r" type="button" onclick={() => nav.openExtType('skill')}>
-            <span class="r-main"><span class="r-tx">{t('技能')}<span class="r-sub">{skillLine()}</span></span>{@render chev()}</span>
+        {#if dmExtOk()}
+          <button class="r" type="button" onclick={() => nav.push('dm:ext')}>
+            <span class="r-main"><span class="r-tx">{t('连接器与技能')}</span>{@render chev()}</span>
           </button>
         {/if}
-      </div>
-      {@render gfoot(t('在「扩展」里给 dimensio 勾选或添加；改了新对话生效。'))}
-    {/if}
-
-    {#each prefGroups() as g (g.id)}
-      {@render ghead(prefGroupLabel(g))}
-      <div class="ig">
-        {#if g.id === 'chat'}
-          <div class="r">
-            <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('显示全部工作过程')}</span><span class="r-sub">{FEED_DESC()}</span></span>
-              <Toggle checked={feed.detail} onchange={() => setFeedDetail(!feed.detail)} label={t('显示全部工作过程')} /></span>
-          </div>
-        {/if}
-        {#each prefItems(g.id) as p (p.key)}{@render dmPrefRow(p)}{/each}
-      </div>
-      {#each prefItems(g.id) as p (p.key)}{@render dmErr('pref:' + p.key)}{/each}
-    {/each}
-
-    {#if hasCap('diagnostics') && ds.sessions.length}
-      {@render ghead(t('诊断'))}
-      <div class="ig">
-        <button class="r" type="button" onclick={() => nav.push('dm:diag')}>
-          <span class="r-main"><span class="r-tx">{t('导出诊断包')}</span>{@render chev()}</span>
+        {#each prefGroups() as g (g.id)}
+          {#if prefItems(g.id).length}
+            <button class="r" type="button" onclick={() => nav.push('dm:g:' + g.id)}>
+              <span class="r-main"><span class="r-tx"><span class="r-lbl">{prefGroupLabel(g)}{#if prefItems(g.id).some(prefChanged)}{@render cDot('')}{/if}</span></span>{@render chev()}</span>
+            </button>
+          {/if}
+        {/each}
+        <button class="r" type="button" onclick={() => nav.push('dm:adv')}>
+          <span class="r-main"><span class="r-tx">{t('高级')}</span><span class="r-d">{hasCap('diagnostics') ? t('诊断、版本') : t('版本')}</span>{@render chev()}</span>
         </button>
       </div>
-      {@render gfoot(t('卡住了、变慢了、报错了，导出这个包发给维护的人：里面是这一轮的事件记录、服务输出、体检结果与版本信息，不含对话正文和任何 key。'))}
+      </div>
     {/if}
-
-    <p class="gfoot dm-ver">{versionLine()}</p>
-    </div>
   {/if}
 {/snippet}
 
@@ -551,7 +575,7 @@
   <div class="ig">
     {#each opts as o (o.value)}
       <button class="r" type="button" disabled={ds.busy === tag} onclick={() => pick(o.value)}>
-        <span class="r-main"><span class="r-tx">{o.label}{#if o.desc}<span class="r-sub">{o.desc}</span>{/if}</span>{#if o.value === cur}{@render check()}{/if}</span>
+        <span class="r-main"><span class="r-tx">{o.label}{#if o.value === 'bypass' && o.desc}<span class="r-sub">{o.desc}</span>{/if}</span>{#if o.value === cur}{@render check()}{/if}</span>
       </button>
     {/each}
   </div>
@@ -588,26 +612,85 @@
         </button>
       {/each}
     </div>
-    {#if errOf('diag')}{@render dmErr('diag')}{:else if ds.diagMsg}{@render gfoot(ds.diagMsg)}{:else}{@render gfoot(t('卡住了、变慢了、报错了，导出这个包发给维护的人：里面是这一轮的事件记录、服务输出、体检结果与版本信息，不含对话正文和任何 key。'))}{/if}
+    {#if errOf('diag')}{@render dmErr('diag')}{:else if ds.diagMsg}{@render gfoot(ds.diagMsg)}{/if}
   {/if}
 {/snippet}
 {#snippet pDpChoice(key)}
   {@const p = ds.prefs?.items?.find((x) => x.key === key)}
   {#if p}
     {@render dmChoice(prefOptions(p), p.value, (v) => setPref(p.key, v), 'pref:' + p.key)}
-    {#if prefDesc(p)}{@render gfoot(prefDesc(p))}{/if}
     {#if prefChanged(p)}
       <div class="ig"><button class="r" type="button" onclick={() => setPref(p.key, null)}><span class="r-main center"><span class="r-tx accent">{t('恢复默认')}</span></span></button></div>
     {/if}
   {/if}
 {/snippet}
 
+<!-- dimensio「更多」里的子页：权限规则 / 记忆 / 连接器与技能 / 偏好注册表的各组 / 高级（诊断与版本） -->
+{#snippet pDmMore(sub)}
+  {#if !dimReady()}
+    {@render gfoot(ds.phase === 'down' ? ds.why : t('读取中…'))}
+  {:else if sub === 'rules'}
+    <div class="ig">
+      {#each [['allow', t('总是允许')], ['ask', t('每次问我')], ['deny', t('从不允许')]] as [k, l] (k)}
+        <button class="r" type="button" data-k={'rules:' + k} onclick={() => { dm.dmRule = ''; nav.push('dm:' + k); }}>
+          <span class="r-main"><span class="r-tx">{l}</span><span class="r-d num">{rulesOf(k).length || ''}</span>{@render chev()}</span>
+        </button>
+      {/each}
+    </div>
+  {:else if sub === 'memory'}
+    <div class="ig">
+      <button class="r" type="button" onclick={() => openInDimensio('memory')}>
+        <span class="r-main"><span class="r-tx">{t('记忆管理')}<span class="r-sub">{memLine()}</span></span>{#if ds.mem?.waiting}<span class="pill">{t('{n} 条待处理', { n: ds.mem.waiting })}</span>{/if}{@render chev()}</span>
+      </button>
+      {#each prefItems('memory') as p (p.key)}{@render dmPrefRow(p)}{/each}
+    </div>
+    {#each prefItems('memory') as p (p.key)}{@render dmErr('pref:' + p.key)}{/each}
+  {:else if sub === 'ext'}
+    <div class="ig">
+      {#if me.kind === 'admin' && ds.mcp !== null}
+        <button class="r" type="button" onclick={() => nav.openExtType('connector')}>
+          <span class="r-main"><span class="r-tx">{t('MCP 连接器')}<span class="r-sub">{mcpLine()}</span></span>{@render chev()}</span>
+        </button>
+      {/if}
+      {#if ds.skills !== null}
+        <button class="r" type="button" onclick={() => nav.openExtType('skill')}>
+          <span class="r-main"><span class="r-tx">{t('技能')}<span class="r-sub">{skillLine()}</span></span>{@render chev()}</span>
+        </button>
+      {/if}
+    </div>
+  {:else if sub.startsWith('g:')}
+    {@const gid = sub.slice(2)}
+    <div class="ig">
+      {#each prefItems(gid) as p (p.key)}{@render dmPrefRow(p)}{/each}
+    </div>
+    {#each prefItems(gid) as p (p.key)}{@render dmErr('pref:' + p.key)}{/each}
+  {:else if sub === 'adv'}
+    {#if hasCap('diagnostics') && ds.sessions.length}
+      <div class="ig">
+        <button class="r" type="button" onclick={() => nav.push('dm:diag')}>
+          <span class="r-main"><span class="r-tx">{t('导出诊断包')}</span>{@render chev()}</span>
+        </button>
+      </div>
+    {/if}
+    <p class="gfoot dm-ver">{versionLine()}</p>
+  {/if}
+{/snippet}
+
+<!-- Codex / Antigravity：头图与待办归外壳，其余（用量、启用与账号、常用、更多）是各自扩展的正文；启用开关经 lead 交给正文放进它那一组 -->
 {#snippet pAgent(id)}
-  {@render agSwitch(id)}
-  {#if id === 'dimensio'}{@render pDimensio()}
-  {:else if id === 'agy' && agentById('agy')}{@render pAgy('ag-agy')}
-  {:else if id === 'codex'}{@render pCodex('ag-codex')}
-  {:else if !agentById(id)}{@render gfoot(t('只有管理员能改这里'))}{/if}
+  {@const st = S.ov.stateOf(id)}
+  {@const name = nav.titleOf('ag-' + id)}
+  {@render hero(id, name)}
+  {#if st.why === 'install'}{@render installTodo(id, name)}
+  {:else if st.why === 'restart'}{@render installTodo(id, name)}
+  {:else}
+    {#if st.why === 'login' && id === 'codex' && me.kind === 'admin'}{@render todo(t('用 ChatGPT 登录'), '', t('登录'), () => S.codex.cxPush('cx:add', t('添加 ChatGPT 账号')))}{/if}
+    {#if st.why === 'login' && id === 'agy' && me.kind === 'admin'}{@render todo(t('用 Google 账号登录'), '', t('登录'), () => agy.agyPush('agy:acct-add', t('添加 Google 账号')))}{/if}
+    {#if id === 'agy' && agentById('agy')}{@render pAgy('ag-agy')}
+    {:else if id === 'codex'}{@render pCodex('ag-codex')}
+    {:else if !agentById(id)}{@render gfoot(t('只有管理员能改这里'))}
+    {:else}<div class="ig">{@render enableRow(id)}</div>{@render agErr()}{/if}
+  {/if}
 {/snippet}
 
 <!-- Codex：'ag-codex' 与 'cx:*' 子页，正文归 codex 扩展（懒加载）。成员（agentById 为空）也进得来：正文只给他看自己的默认档与已归档的对话 -->
@@ -616,12 +699,14 @@
 {#snippet codexBody(m, pageId)}
   {@const a = agentById('codex')}
   {@const CodexBody = m.default}
-  <CodexBody pid={pageId} enabled={!a || Boolean(a.switch && a.runnable)} push={S.codex.cxPush} pop={() => nav.pop()} openExt={(type) => nav.openExtType(type)} onModal={(v) => { S.codex.cxModal = Boolean(v); }} />
+  <CodexBody pid={pageId} enabled={!a || Boolean(a.switch && a.runnable)} lead={a ? leadCodex : null} push={S.codex.cxPush} pop={() => nav.pop()} openExt={(type) => nav.openExtType(type)} onModal={(v) => { S.codex.cxModal = Boolean(v); }} />
 {/snippet}
+{#snippet leadCodex()}{@render enableRow('codex')}{/snippet}
+{#snippet leadAgy()}{@render enableRow('agy')}{/snippet}
 {#snippet pCodex(pageId)}
   {#if resolvedPage.codexIosSettings}{@render codexBody(resolvedPage.codexIosSettings, pageId)}
   {:else}
-    {#await loadPage.codexIosSettings() then m}{@render codexBody(m, pageId)}
+    {#await loadPage.codexIosSettings()}{#if pageId === 'ag-codex' && agentById('codex')}<div class="ig">{@render enableRow('codex')}</div>{/if}{:then m}{@render codexBody(m, pageId)}
     {:catch}
       {@render gfoot(t('Codex 设置没加载出来：这台服务器可能没装 Codex 扩展。'))}
     {/await}
@@ -631,12 +716,12 @@
 {#snippet agyBody(m, pageId)}
   {@const a = agentById('agy')}
   {@const AgyBody = m.default}
-  <AgyBody pid={pageId} enabled={Boolean(a && a.switch && a.runnable)} push={agy.agyPush} pop={() => nav.pop()} onModal={(v) => { agy.agyModal = Boolean(v); }} />
+  <AgyBody pid={pageId} enabled={Boolean(a && a.switch && a.runnable)} lead={leadAgy} push={agy.agyPush} pop={() => nav.pop()} onModal={(v) => { agy.agyModal = Boolean(v); }} />
 {/snippet}
 {#snippet pAgy(pageId)}
   {#if resolvedPage.agyIosSettings}{@render agyBody(resolvedPage.agyIosSettings, pageId)}
   {:else}
-    {#await loadPage.agyIosSettings() then m}{@render agyBody(m, pageId)}
+    {#await loadPage.agyIosSettings()}{#if pageId === 'ag-agy'}<div class="ig">{@render enableRow('agy')}</div>{/if}{:then m}{@render agyBody(m, pageId)}
     {:catch}
       {@render gfoot(t('Antigravity 设置没加载出来：这台服务器可能没装 Antigravity 扩展。'))}
     {/await}
@@ -646,24 +731,19 @@
 <!-- ─────────────── Media Studio 页（2026-11-04 接替 Gemini 页）───────────────
      头图 + 管理员的启用开关在外壳里画（同 agent 页），正文是懒加载的 studio 扩展组件：每一层页（'studio' 与 'st:*' 子页）各挂一份。 -->
 {#snippet pStudio(pid)}
+  {@const sst = S.ov.stateOf('studio')}
   {#if pid === 'studio'}
-    {@const a = agentById('studio')}
-    <div class="hero">
-      <span class="hero-mark">{#if ag.markSrc('studio')}<img src={ag.markSrc('studio')} alt="" draggable="false" />{/if}</span>
-      <div class="hero-name">Media Studio</div>
-      {#if studioStatus(a)}<div class="hero-sub">{studioStatus(a)}</div>{/if}
-    </div>
-    {#if a}
-      <div class="ig">
-        <div class="r">
-          <span class="r-main"><span class="r-tx">{t('启用 {name}', { name: 'Media Studio' })}</span>
-            <Toggle checked={a.switch && a.runnable} disabled={!a.runnable || ags.agentBusy === a.id} onchange={() => ag.toggleAgent(a)} label={t('启用 {name}', { name: 'Media Studio' })} /></span>
-        </div>
-      </div>
+    {@render hero('studio', 'Media Studio')}
+    {#if sst.why === 'install' || sst.why === 'restart'}{@render installTodo('studio', 'Media Studio')}
+    {:else if sst.why === 'service'}{@render todo(t('接一个媒体服务'), t('Gemini API Key 或 Google 云（Vertex）都行'), S.hub.on ? t('去接') : '', () => nav.push('model-hub'))}{/if}
+    {#if agentById('studio')}
+      <div class="ig">{@render enableRow('studio')}</div>
       {@render agErr()}
     {/if}
   {/if}
-  {#if resolvedPage.studioSettings}{@render studioBody(resolvedPage.studioSettings, pid)}
+  {#if pid === 'studio' && (sst.why === 'install' || sst.why === 'restart')}
+    <!-- 扩展没装：正文还不存在 -->
+  {:else if resolvedPage.studioSettings}{@render studioBody(resolvedPage.studioSettings, pid)}
   {:else}
     {#await loadPage.studioSettings() then m}{@render studioBody(m, pid)}
     {:catch}
@@ -682,7 +762,7 @@
   {@const sum = hubSummaryText()}
   <div class="hero">
     <span class="hero-mark hub" aria-hidden="true">{@html svgOf('modelhub', 1.4)}</span>
-    <div class="hero-name">{t('模型中心')}</div>
+    <div class="hero-name" class:cjk={hasCjk(t('模型中心'))}>{t('模型中心')}</div>
     {#if sum}<div class="hero-sub">{sum}</div>{/if}
   </div>
   {#if bodies.hubHome}
@@ -695,29 +775,6 @@
   {/if}
 {/snippet}
 
-{#snippet pPolicy()}
-  {#if ags.policy}
-    <div class="ig">
-      <div class="r">
-        <span class="r-main"><span class="r-tx">{t('凭邀请码注册')}</span>
-          <Toggle checked={ags.policy.register} onchange={() => savePolicy({ register: !ags.policy.register })} label={t('凭邀请码注册')} /></span>
-      </div>
-    </div>
-    {@render ghead(t('注册用户的默认额度'))}
-    <div class="ig">
-      {#each pol.POLICY_FIELDS as f (f.k)}
-        <button class="r" type="button" onclick={() => pol.openNum(f)}>
-          <span class="r-main"><span class="r-tx">{f.label()}</span><span class="r-d num">{pol.policyVal(f.k) ? pol.policyVal(f.k) + ' ' + f.unit() : t('不限')}</span>{@render chev()}</span>
-        </button>
-      {/each}
-      <button class="r" type="button" onclick={pol.openTz}>
-        <span class="r-main"><span class="r-tx">{t('「每天」按哪个时区换日')}</span><span class="r-d">{ags.policy.timezone}</span>{@render chev()}</span>
-      </button>
-    </div>
-    {@render agErr()}
-    {@render gfoot(t('只算 Claude，管理员不受限。'))}
-  {/if}
-{/snippet}
 
 {#snippet pThinkMark()}
   <div class="ig">
@@ -733,13 +790,15 @@
 {/snippet}
 {#if pid === 'thinkmark'}{@render pThinkMark()}
 {:else if pid === 'model-hub'}{@render pModelHub()}
-{:else if pid === 'policy'}{@render pPolicy()}
 {:else if pid === 'studio' || pid.startsWith('st:')}{@render pStudio(pid)}
 {:else if pid.startsWith('agy:')}{@render pAgy(pid)}
 {:else if pid.startsWith('cx:')}{@render pCodex(pid)}
 {:else if pid === 'ag-claude'}{@render pClaude()}
 {:else if DISPATCH_PAGES.includes(pid)}{@render pDispatch()}
+{:else if pid === 'cl-pool'}{@render pClPool()}
+{:else if pid === 'ag-dimensio'}{@render pDimensio()}
 {:else if pid.startsWith('ag-')}{@render pAgent(pid.slice(3))}
+{:else if pid.startsWith('dm:g:') || ['dm:rules', 'dm:memory', 'dm:ext', 'dm:adv'].includes(pid)}{@render pDmMore(pid.slice(3))}
 {:else if pid.startsWith('dm:')}{@render pDmSub(pid.slice(3))}
 {:else if pid.startsWith('dp:')}{@render pDpChoice(pid.slice(3))}
 {:else if pid.startsWith('acct:')}{@render pAcct(pid.slice(5))}

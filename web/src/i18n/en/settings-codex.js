@@ -91,6 +91,8 @@ export default {
   'Codex 外观 震动 触感 手机 haptics vibration': 'Codex appearance haptics vibration phone',
   // —— 外观（桌面与手机设置共用；存在这台设备上）——
   '吉祥物': 'Pet',
+  '站在输入栏上，跟着 Codex 干活演；右键或长按他有节目单': 'Stands on the input bar and acts out what Codex is doing; right-click or long-press it for its menu',
+  '站在输入栏上，跟着 Codex 干活演；长按他有节目单': 'Stands on the input bar and acts out what Codex is doing; long-press it for its menu',
   '角色': 'Character',
   '这台服务器上没有 Codex 桌面版，取不到吉祥物素材': 'This server doesn’t have the Codex desktop app, so pets aren’t available',
   '完成提示音': 'Completion sound',

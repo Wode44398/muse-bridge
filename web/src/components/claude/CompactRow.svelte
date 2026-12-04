@@ -11,6 +11,7 @@
   import { renderMarkdown } from '../../lib/md.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import { tr } from '../../lib/i18n.js';
+  import { foldable, armToggle } from '../../lib/transitions.js';
 
   let { tool, inGroup = false, live = false } = $props();
 
@@ -28,9 +29,12 @@
   });
   const expandable = $derived(!!summary || !!error);
 
-  let open = $state(false);
-  let mounted = $state(false);   // 首次展开后保持挂载（官方 Ny）
-  function toggle() { if (!expandable) return; open = !open; if (open) mounted = true; }
+  // 展开态记在「哪一条」上（同 ToolRow）：组件会被下标复用去渲染别的会话里同一位置的条目，裸布尔会串过去
+  const openKey = $derived(tool.id || tool);
+  let openFor = $state(null);
+  const open = $derived(openFor !== null && openFor === openKey);
+  let mounted = $state(false);   // 首次展开后保持挂载（官方 Ny）；收起 / 显隐交给 foldable（带高度过渡）
+  function toggle() { if (!expandable) return; armToggle(); openFor = open ? null : openKey; if (openFor !== null) mounted = true; }
   function onKey(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }
 </script>
 
@@ -38,10 +42,10 @@
   <div class="row" class:expandable role="button" tabindex="0" aria-expanded={expandable ? open : undefined} onclick={toggle} onkeydown={onKey}>
     <span class="lbl trunc" class:cl-shine={running} class:danger={failed} use:morphText={label}>{label}</span>
     {#if running}<span class="sr-only">running</span>{/if}
-    {#if expandable}<span class="ic caret" aria-hidden="true">{glyph(open ? 'CaretDown' : 'CaretRight')}</span>{/if}
+    {#if expandable}<span class="ic caret" class:open aria-hidden="true">{glyph('CaretRight')}</span>{/if}
   </div>
   {#if mounted}
-    <div class="body" class:card={!inGroup} hidden={!open}>
+    <div class="body" class:card={!inGroup} use:foldable={open}>
       {#if summary}
         <div class="meta">{meta}</div>
         <div class="sum sel-text">{@html renderMarkdown(summary)}</div>
@@ -58,22 +62,25 @@
   .wrap.ingroup { margin: 0; }
   .row {
     position: relative; display: flex; align-self: flex-start; max-width: 100%; min-width: 0; align-items: center; gap: 3px;
-    padding: 0; text-align: left; border-radius: 4px; outline: none; color: var(--serif); font-size: 14px; line-height: 20px;
+    padding: 0; text-align: left; border-radius: 4px; color: var(--serif); font-size: 14px; line-height: 20px;
     -webkit-tap-highlight-color: transparent; transition: color var(--mo-micro, 140ms);
   }
   .row.expandable { cursor: pointer; }
-  .row:focus-visible { box-shadow: 0 0 0 1px var(--serif); }
   @media (hover: hover) { .row.expandable:hover { color: var(--text); } }
   .trunc { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .danger { color: var(--crit); }
   .caret {
     flex: none; width: 1em; height: 1em; font-size: 14px; font-weight: 570;
     display: flex; align-items: center; justify-content: center; font-feature-settings: "liga" 0;
+    transition: transform 200ms cubic-bezier(.165,.84,.44,1);
   }
+  /* 同一枚 CaretRight，展开转 90° 朝下（不换字形——换字形是一帧跳） */
+  .caret.open { transform: rotate(90deg); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
   /* 展开体：分组卡里只加 4px 上距；单独一行时自带描边小卡（同 ToolRow） */
-  .body[hidden] { display: none; }
+  /* hidden 由 foldable 动作在运行时设，编译器看不见，得写 :global 免得被剪掉 */
+  .body:global([hidden]) { display: none; }
   .body.card { margin-top: 6px; padding: 8px 10px; border-radius: 8px; box-shadow: 0 0 0 1px var(--divider); overflow: hidden; }
   .body:not(.card) { padding-top: 4px; }
   .meta { font-size: 12.5px; line-height: 17px; color: var(--serif); opacity: .75; margin-bottom: 6px; }

@@ -159,7 +159,7 @@
   @media (hover: hover) { .apk-open:hover, .apk-x:hover { background: var(--hover); color: var(--text); } }
 
   .apk-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 12px;
-    font-size: 14px; line-height: 1.6; overscroll-behavior: contain; scrollbar-width: thin; }
+    font-size: 14px; line-height: 1.6; overscroll-behavior: contain; }
   .apk-note { color: var(--muted); font-size: 13px; }
   .apk-note.err { color: var(--crit); }
   .who { display: block; font-size: 12px; line-height: 16px; color: var(--muted); margin-bottom: 2px; }

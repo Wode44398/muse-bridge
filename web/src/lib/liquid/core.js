@@ -137,6 +137,8 @@ export const cssVarColor = (el, name, fallback) => parseColor(getComputedStyle(e
 const ctrls = new Set();
 let raf = 0, last = 0;
 export function register(c) { ctrls.add(c); wake(c); return () => { ctrls.delete(c); }; }
+// 有控件正在动（帧循环在跑）：预热（warm.js）据此让路
+export const busy = () => raf !== 0;
 export function wake(c) {
   if (c) c._sleep = false;
   if (!raf && typeof requestAnimationFrame === 'function') { last = performance.now(); raf = requestAnimationFrame(frame); }

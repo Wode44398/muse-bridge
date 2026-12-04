@@ -137,11 +137,14 @@ const check = checkTool;
 
 // runTools：ctx.chat.run({ tools }) 带来的「只在这一轮可用」的工具 { owner, tools }——不看 who / when（插件自己发起的这一轮，
 // 沙箱身份也给），与该插件的常驻工具合进同一个 server（模型看到的都是 mcp__<插件 id>__<名字>），同名时这一轮的优先。
-export function pluginClaudeTurn(turn, runTools = null) {
+// 净室轮（运行模式 / ctx.chat.run({ clean })，runtime/claude-modes.mjs）：turn.pluginScope = 只认这个插件的贡献（钩子分发同样只问它），
+// 提示段一概不要（系统提示词整段由模式给）；resident:false = 它的常驻工具与 MCP 也不挂，只剩钩子和 runTools。
+export function pluginClaudeTurn(turn, runTools = null, { resident = true } = {}) {
   const empty = { mcpServers: {}, prompt: '', allowedTools: [], sig: [] };
   const extra = runTools && Array.isArray(runTools.tools) && runTools.tools.length ? runTools : null;
   if (!kernel.started && !extra) return empty;
-  const entries = kernel.started ? kernel.slot(CLAUDE_SLOT).entries() : [];
+  const scope = turn.pluginScope || null;
+  const entries = (kernel.started ? kernel.slot(CLAUDE_SLOT).entries() : []).filter(({ owner }) => !scope || owner === scope);
   if (!entries.length && !extra) return empty;
   const byOwner = new Map();   // 插件 id → { tools: [], mcp: {} }
   const prompts = [];
@@ -156,6 +159,7 @@ export function pluginClaudeTurn(turn, runTools = null) {
         hookEvents.get(item.event).push([owner, kernel.rawRecord(owner)?.rev || 0, String(item.matcher || '')]);
         continue;
       }
+      if (scope && (item.kind === 'prompt' || (!resident && (item.kind === 'tool' || item.kind === 'mcp')))) continue;
       if (item.kind === 'tool') {
         const spec = item.spec;
         if (Array.isArray(spec.agents) && !spec.agents.includes('claude')) continue;   // 只给别的 agent 的工具
@@ -263,7 +267,8 @@ export function publicTurn(turn) {
 
 function entriesOf(kind, turn, extra) {
   if (!kernel.started) return [];
-  return kernel.slot(CLAUDE_SLOT).entries().filter(({ item }) => item.kind === kind && audienceOk(item.who, turn) && (!extra || extra(item)));
+  const scope = turn.pluginScope || null;   // 净室轮：只问模式所属插件（见 pluginClaudeTurn）
+  return kernel.slot(CLAUDE_SLOT).entries().filter(({ item, owner }) => item.kind === kind && (!scope || owner === scope) && audienceOk(item.who, turn) && (!extra || extra(item)));
 }
 
 // matcher：工具名，'A|B' 任一，结尾 * 前缀匹配（mcp__github__*），或正则
@@ -393,6 +398,8 @@ export async function pluginInput(turn, { message, attachments }) {
     if (typeof r.prepend === 'string' && r.prepend) { msg = r.prepend + '\n\n' + msg; changed = true; }
     if (typeof r.append === 'string' && r.append) { msg = msg + '\n\n' + r.append; changed = true; }
     if (Array.isArray(r.attachments)) for (const a of r.attachments) if (typeof a === 'string' && a && !atts.includes(a)) { atts.push(a); changed = true; }
+    // 拿掉附件（比如插件已把文本附件的内容展开进了消息，不想再让模型看到「请用 Read 读取」）
+    if (Array.isArray(r.dropAttachments)) for (const a of r.dropAttachments) { const i = atts.indexOf(a); if (i >= 0) { atts.splice(i, 1); changed = true; } }
   }
   if (hints.length) { msg = '<session-hint>' + hints.join('\n') + '</session-hint>\n\n' + msg; changed = true; }
   return { message: msg, attachments: atts, changed };

@@ -214,7 +214,8 @@ test('可携写法：认不出的写法 → null；Claude 自己加的服务（�
   assert.equal(portableOverride({ model: 'what', effort: '' }, 'claude'), null);
   assert.equal(portableOverride({ model: 'opus', effort: '' }, 'dimensio'), null);
   assert.deepEqual(portableOverride({ model: 'custom:p-1a2b3c4d:deepseek-v4', effort: 'high' }, 'claude'), { model: 'deepseek-v4', effort: 'high', ref: 'custom:p-1a2b3c4d:deepseek-v4' });
-  assert.deepEqual(portableOverride({ model: 'local:strata-orca', effort: '' }, 'dimensio'), { model: 'strata-orca', provider: 'local', effort: '', ref: 'local:strata-orca' });
+  // 本机模型插件那张卡（12-04 起本机模型是插件，不再有内置的 local）：「服务:型号」原样拆开
+  assert.deepEqual(portableOverride({ model: 'custom-10ca1e00:strata-flash-iq3s', effort: '' }, 'dimensio'), { model: 'strata-flash-iq3s', provider: 'custom-10ca1e00', effort: '', ref: 'custom-10ca1e00:strata-flash-iq3s' });
   assert.equal(portableStrategy(null, 'claude'), null);
   const e = dimensioEffective(contextFor(ADMIN), { strategy: { id: 'draft', name: 'd', floors: { top: 50 }, overrides: {}, note: 'n' } });
   assert.deepEqual([e.strategy.floors.top, e.strategy.note, e.strategy.from], [50, 'n', 'dimensio']);

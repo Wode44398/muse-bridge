@@ -20,7 +20,10 @@
     deleteAccount,
     moveAccount,
     useResetCredit,
+    setCodexFreeze,
   } from '../../../../lib/codex/settings.svelte.js';
+  import FreezeGroup from '../FreezeGroup.svelte';
+  import { isFrozenNow } from '../../../../lib/poolFreeze.svelte.js';
   import {
     accLabel,
     planLabel,
@@ -169,6 +172,11 @@
   </div>
   {#if hostBad && acc.host?.lastError}<p class="gfoot err">{tr(acc.host.lastError)}</p>{/if}
 
+  <!-- 冻结：暂时歇着（停用是整个不用了，在下面「设置」里）；号池里不止一个号、这个号没停用才有意义 -->
+  {#if accounts.length > 1 && !acc.disabled}
+    <FreezeGroup {acc} onfreeze={(ms) => setCodexFreeze(acc.id, true, ms)} onthaw={() => setCodexFreeze(acc.id, false)} />
+  {/if}
+
   <!-- 设置 -->
   <h2 class="ghead">{t('设置')}</h2>
   <div class="ig">
@@ -197,7 +205,7 @@
 
   <!-- 操作 -->
   <div class="ig">
-    {#if !routerOn() && !isActive && !acc.disabled && acc.loggedIn}
+    {#if !routerOn() && !isActive && !acc.disabled && acc.loggedIn && !isFrozenNow(acc)}
       <button class="r" type="button" disabled={busyAcct} onclick={() => activateAccount(acc.id)}>
         <span class="r-main"><span class="r-tx accent">{t('切到此号')}</span></span>
       </button>

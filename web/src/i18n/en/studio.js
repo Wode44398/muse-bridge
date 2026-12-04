@@ -87,7 +87,7 @@ export default {
   '已有首尾帧': 'Has first or last frame',
   '不记血缘': 'Don’t link to the source',
   '接着做：来自「{p}」': 'Continuing from “{p}”',
-  '文件超过 20MB': 'File is over 20 MB',
+  '文件超过 60MB（一次生成的素材合计上限）': 'File is over 60 MB (the limit for all inputs in one generation)',
   '这个位置的文件要先放进工作空间': 'Move files from this location into your workspace first',
 
   // —— 入口：主页 / 命令面板 / 工作空间「发给 AI」/ 定时任务 ——
@@ -185,7 +185,6 @@ export default {
   '添加视频': 'Add video',
   '选择视频': 'Choose a video',
   '这个文件夹里没有视频': 'No videos in this folder',
-  '文件超过 100MB': 'File is over 100 MB',
   // 参数「更多」收起时组头的「改过几项」；接口原值整理成的界面词（modules/studio/words.js）
   '已改 {n}': '{n} changed',
   // 方案 §11：参数一步到位（选项直接摆出来、比例 × 档位、恢复默认）

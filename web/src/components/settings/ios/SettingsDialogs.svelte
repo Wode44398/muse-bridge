@@ -12,7 +12,7 @@
   import { PLAN_CHOICES, accLabel } from '../../../lib/agentSettings.svelte.js';
   import { ds, setWorkspace } from '../../../lib/dimensioSettings.svelte.js';
   import { t, tc } from '../../../lib/i18n.js';
-  const { about, acc, ag, cl, dm, fb, pol, pool } = useSettings();
+  const { about, acc, ag, cl, dm, fb, pol, pool, srv, ov } = useSettings();
 </script>
 
 {#if about.addrOpen}
@@ -51,7 +51,7 @@
       <TextField bind:value={pool.acctForm.token} type="password" autocomplete="off" autocapitalize="off" spellcheck="false"
         placeholder={pool.acctForm.isNew ? 'sk-ant-oat…' : (pool.acctForm.hasToken ? t('留空＝不改，当前 …{tail}', { tail: pool.acctForm.tokenTail || '' }) : t('留空＝用本机登录态'))} />
       <Segmented options={PLAN_CHOICES()} value={pool.acctForm.plan} onchange={(v) => { pool.acctForm.plan = v; }} size="small" label={t('套餐')} />
-      <p class="fb-intro">{t('套餐：setup-token 读不到订阅档位，自动识别分不清 Pro / Max 5x / Ultra 时手动标一下。')}</p>
+      <p class="fb-intro">{t('套餐：setup-token 读不到订阅档位，自动识别分不清 Pro / Max / Ultra 时手动标一下。')}</p>
       {#if pool.acctForm.err}<p class="fb-err">{pool.acctForm.err}</p>{/if}
       <p class="fb-intro">{t('在目标账号登录状态下运行 claude setup-token，把返回的长期 token 粘进来。')}</p>
     </div>
@@ -158,6 +158,35 @@
       <input bind:this={fb.fbFileInput} type="file" accept="image/*,video/*" multiple onchange={fb.onFbFiles} hidden />
     {/if}
   </Sheet>
+{/if}
+
+{#if srv.folderEdit}
+  <Alert title={t('默认文件夹')} message={t('填服务器上的一个文件夹（完整路径）。换了要重启服务端才生效。')} error={srv.folderEdit.err || ''}
+    onclose={() => { if (!srv.folderEdit.busy) srv.folderEdit = null; }}
+    actions={[
+      { label: srv.folderEdit.busy ? t('保存中…') : t('保存'), role: 'default', disabled: srv.folderEdit.busy, onclick: () => srv.saveFolder() },
+      { label: t('选择文件夹…'), role: 'default', disabled: srv.folderEdit.busy, onclick: srv.pickFolder },
+      { label: t('取消'), role: 'cancel', onclick: () => (srv.folderEdit = null) },
+    ]}>
+    <TextField bind:value={srv.folderEdit.value} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus />
+  </Alert>
+{/if}
+
+{#if srv.folderPicking}
+  <ProjectPicker title={t('选择默认文件夹')} hint={t('把文件夹拖进底栏，它就是服务器的默认文件夹')} preferPath={srv.vault?.saved || ''}
+    onPick={(p) => srv.picked(p)} onClose={() => { srv.folderPicking = false; }} />
+{/if}
+
+{#if srv.restart === 'ask'}
+  <Alert title={t('重启服务端？')} message={t('等没有在跑的对话再重启，正在用的人会断开一小会儿，服务端回来后自动连上。')}
+    onclose={() => (srv.restart = '')}
+    actions={[{ label: t('重启'), role: 'default', onclick: srv.doRestart }, { label: t('取消'), role: 'cancel', onclick: () => (srv.restart = '') }]} />
+{/if}
+
+{#if ov.restartAsk}
+  <Alert title={t('重启服务端？')} message={t('扩展装好了，重启后才能用。等没有在跑的对话再重启，服务端回来后自动连上。')}
+    onclose={() => (ov.restartAsk = false)}
+    actions={[{ label: t('重启'), role: 'default', onclick: ov.restartServer }, { label: t('取消'), role: 'cancel', onclick: () => (ov.restartAsk = false) }]} />
 {/if}
 
 <style>

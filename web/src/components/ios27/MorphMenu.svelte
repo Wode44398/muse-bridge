@@ -18,6 +18,8 @@
   //           没有原版「行先抬起」那一段：工作空间里长按是「拿起来拖」（lib/dragdrop），原地松手才出菜单。
   // 用法：按钮 <GlassButton bind:el={btn} onclick={() => (open = !open)} /> + <MorphMenu {open} anchor={btn} {items} onclose={() => (open = false)} />；
   //       长按 <MorphMenu {open} point={{ x: e.clientX, y: e.clientY }} ... />（anchor 为空就按 point）。
+  //       point 另有三个可选项（贴着一个被按住的物件弹出时用）：side: 'above' 优先放上面；gap 离这一点多远（缺省 14）；
+  //       dim: false 不画自己的压暗（调用方在物件浮起时已经压暗过页面了）。
   //   菜单一直挂着（open 只管展开 / 收起，收起动画才放得完）；按钮 / 按压点在展开那一刻取定，收起途中照旧显示收起前那一份
   //   items / title（调用方关菜单时把状态清空也没关系）。items：{ label, symbol?, icon?, tint?, destructive?, disabled?, detail?, checked?, onclick } 或 { sep: true }。
   //   refit()（自定义内容用）：内容换了（面板里切到另一页），按新的自然高度用弹簧改尺寸——贴着按钮的那条边不动，
@@ -25,20 +27,40 @@
   //   按住滑选 / LiquidStretch 只给菜单本身：按在里面的控件上（滑块、开关、输入框、data-no-stretch）不拉伸整块。
   //   header（可选 snippet）：条目上方的一块自定义头（如长按文件菜单顶上的缩略图 + 名称），不参与按住滑选；
   //   同 items 一样在收起途中保留展开时那一份，调用方让它读一份关菜单时不清空的状态即可。
+  //   prewarm(el)：按钮是点的那一刻才定的（每行各有一枚「…」、共用一个菜单）时，在那枚按钮的 pointerdown 里调一下，
+  //   效果同下面的「按下预热」；anchor 一直是同一枚按钮的不用管，组件自己听它的按下。
+  //   warmOn（选择器）：同一件事的省事写法——所在容器里匹配这个选择器的元素被按下时，组件自己做按下预热
+  //   （调用方给那几枚会打开本菜单的按钮打个记号就行，不用逐个接 pointerdown）。
+  //   onwarm(el)：一份菜单给好几枚按钮共用、内容要到点的那一刻才定时，调用方在这里把「这枚按钮会打开的那一份内容」先填进来
+  //   （同步填完，Svelte 的话 flushSync）。按下预热、空闲排练都先问它：内容头一回建出来的排版就不落在展开那一帧上，
+  //   预热量到的尺寸也才是展开时真用的尺寸（量错了展开第一帧要重建整条滤镜）。
+  // 自定义内容的卡（主页账户卡）另有几项（都不给就是原来的样子）：
+  //   onframe(c, closing, sizeT, rehearsing)：每帧把展开进度交给内容，内容按它编排自己的入场；rehearsing＝空闲预热的排练帧（看不见），
+  //     这一帧只摆内容、别借机启动别的动画（起了液态控件，预热见有东西在动就让路、过会儿重来，没完没了）。收完再调一次 (0, false, 0)。
+  //   dim / dimRgb：按钮菜单也压暗背后（dim＝最大不透明度），压暗量跟着形状的尺寸进度走、收起时随形状一起退。
+  //   openSpring [k, c] / sizeEase：展开的弹簧与尺寸曲线（缺省 GlassMenu 原数 [120, 16] + linearToEaseOut）；大卡片用更软的一组，后半程不急。
+  //   steady：展开到收完，内容、裁切框、投影、装饰各自一直是独立合成层（逐帧只挪层、不重画），投影按终态尺寸只出一次图。
+  //     内容大的卡用：手机 WebView 里逐帧重光栅偶尔来不及，某一帧整块内容会空着（12-04 账户卡）。
+  // 头一次展开不掉帧靠预热（lib/liquid/warm.js）：空闲时排练一遍（rehearse），每次按下按钮时先把玻璃挂上（seed）；
+  //   这一类还没排练过（刚进页面就点）就在手指按着的那几十毫秒里当场排练，能演几帧算几帧。
+  // 收起途中不挡人：挡板只挡「收起那一刻还按着的那根手指」到它抬起、那一下的 click 落完为止，之后底下照常接点按；
+  //   收起途中再点同一枚按钮，菜单从当前形状原路长回去（不用等收完）。
   // 挂的位置：放在一个本身有不透明底色、包住页面内容的容器里（如 .ws-root），中间别隔会建层叠上下文的父级——
   //   玻璃（backdrop-filter）和装饰（mix-blend）平铺在同一层，玻璃才采得到底下的页面（Chromium 合成面规则，见 glass.js）。
   import { getContext, onMount, untrack } from 'svelte';
   import Sym from './Sym.svelte';
   import { Spring, flutterSpring, durSpring, register, wake, clamp, lerp, linearToEaseOut, easeInExpo, flutterEaseOut, easeOutCubic, reduceMotion, triggers } from '../../lib/liquid/core.js';
   import { KIT } from '../../lib/liquid/kit.js';
-  import { LIQUID, MorphGlass, sdfOf, cssShadow } from '../../lib/liquid/glass.js';
+  import { LIQUID, MorphGlass, sdfOf, cssShadow, smin, fuseSdf } from '../../lib/liquid/glass.js';
+  import { warmAct, warmHold, onScreen } from '../../lib/liquid/warm.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
 
   // flat：只要这套展开 / 收起的动作、不要玻璃材质（电脑端的纸面菜单）——不建折射滤镜，玻璃层只是个跟着形状走的空壳，
   //       底色、描边、投影由调用方经 class 给（:global(.xx .mm-glass) / .mm-shadow）。
   // radius：终态圆角（缺省 = kit 菜单的 34；纸面菜单按自己设计语言给小一些的）。
   // drift：J 形路径的漂移钳（缺省 = 样稿的 ±8）。内容多的自定义面板给 0：内容已经显形后整块再回位 8px，看着像抖了一下。
-  let { open = false, anchor = null, point = null, neighbors = [], onfuse, items = [], title = '', header = null, width = 250, flat = false, radius = 0, drift = 8, class: cls = '', onclose, children } = $props();
+  let { open = false, anchor = null, point = null, neighbors = [], onfuse, items = [], title = '', header = null, width = 250, flat = false, radius = 0, drift = 8, warmOn = '', onwarm, class: cls = '', onclose, children,
+    onframe, dim = 0, dimRgb = '24, 21, 17', openSpring = null, sizeEase = null, steady = false } = $props();
   const ios = getContext('ios27');
   const dark = $derived(!!ios?.dark);
 
@@ -61,6 +83,7 @@
     iscale: durSpring(1, .3, 0), stX: durSpring(0, .15, .15), stY: durSpring(0, .15, .15),
     ctx: false, ct: 0, anchor: null, ar: null,
     closing: false, handedOff: false, dragging: false,
+    block: '',   // 收起途中挡板还挡着：'down' 等那根手指抬起 | 'click' 等它的 click 落完 | '' 放行
     W: 250, H: 100, tw: 44, th: 44, align: { x: -1, y: -1 }, fdx: 0, fdy: 0, ext: null,
     L: 0, T: 0, ox: 0, oy: 0,
     morph: null, lastKey: '', clipKey: '', shQ: '', clipX: 0, clipY: 0,
@@ -94,6 +117,15 @@
     render() { if (shown) (this.ctx ? frameCtx() : frame()); },
   };
 
+  // steady：展开 / 收起 / 排练的整段里，内容、裁切框、投影、装饰各自一直是独立合成层（will-change），透明度淡到 1、
+  // 装饰淡满时分层方式都不变——分层一变，新的那一层在安卓 WebView 里这一帧还没光栅好，整块内容会空一帧。收完再放掉。
+  function layers(on) {
+    if (!steady) return;
+    const v = (n, w) => { if (n) n.style.willChange = on ? w : ''; };
+    v(clipEl, 'transform'); v(bodyEl, 'opacity'); v(shadowEl, 'transform, opacity');
+    for (const d of ctl.morph?.decor || []) v(d.el, 'transform, opacity');
+  }
+
   // —— 材质（触屏 Chromium：实时折射；其余：CSS 毛玻璃）。头一次展开才建（一页挂着好几个菜单，没开过的不占滤镜）——
   function buildMorph() {
     ctl.morph?.destroy(); ctl.morph = null;
@@ -114,28 +146,77 @@
     addEventListener('scroll', onWin, { passive: true, capture: true });
     addEventListener('resize', onWin, { passive: true });
     addEventListener('keydown', onKey, true);
+    const o = { capture: true, passive: true };
+    addEventListener('pointerdown', ptrDown, o); addEventListener('pointerup', ptrUp, o); addEventListener('pointercancel', ptrUp, o); addEventListener('click', ptrClick, o);
     return () => {
+      removeEventListener('pointerdown', ptrDown, o); removeEventListener('pointerup', ptrUp, o); removeEventListener('pointercancel', ptrUp, o); removeEventListener('click', ptrClick, o);
+      clearTimeout(blockT); clearTimeout(pressT); cancelAnimationFrame(pressRaf);
+      warm?.off(); unseed();
       off(); ctl.morph?.destroy(); glide(false);
       removeEventListener('scroll', onWin, { capture: true }); removeEventListener('resize', onWin); removeEventListener('keydown', onKey, true);
       if (ctl.anchor && shown) trig(ctl.anchor)?.fade(1);
       releaseNb();
     };
   });
-  $effect(() => { dark; untrack(() => { if (root && ctl.morph) { buildMorph(); if (shown) ctl.morph?.setDecorVisible(true); } }); });
+  $effect(() => { dark; untrack(() => { if (root && ctl.morph) { warm?.halt(); unseed(); buildMorph(); if (shown) { ctl.morph?.setDecorVisible(true); layers(true); } } }); });
+  // 排练：两种出场（从按钮长出来 / 从按压点弹出）各算一类，明暗再各算一类（滤镜图不同）；纸面菜单没有玻璃，不用
+  let warm = null;
+  $effect(() => {
+    const t = dark ? '|dark' : '|light';
+    if (!LIQUID || flat || !root) return;
+    // 按钮是圆的还是胶囊也各算一类：展开时它在玻璃底下淡出，两种形状画法不同。两类各登记一个候选、各找各的按钮——
+    // 原先合成一个候选、类名跟着「挑到的那枚」走：文件页先挑到位置胶囊，胶囊那类演完候选就销了，
+    // 圆钮（加号、「···」）的菜单一直没排练过，头一次展开照旧现编
+    const mk = (wide) => warmAct('menu|btn|' + (wide ? 'wide' : 'round') + t, () => warmBtn(wide), () => rehearse(false, warmBtn(wide)), { first: true });
+    const bR = mk(false), bW = mk(true);
+    const ctx = warmAct('menu|ctx' + t, () => root?.offsetParent, () => rehearse(true));
+    const w = (warm = { halt() { bR.halt(); bW.halt(); ctx.halt(); }, off() { bR.off(); bW.off(); ctx.off(); }, now: (el) => (isWide(el) ? bW : bR).now() });
+    return () => { w.off(); if (warm === w) warm = null; };
+  });
+  // 排练用哪枚按钮（wide：要胶囊还是圆钮）：正按着的那枚；固定的 anchor；按钮是点的那一刻才定的（warmOn）就在容器里
+  // 挑一枚此刻在屏上的——不然这类菜单（文件页从按钮点开的那些）永远等不到排练
+  const isWide = (a) => !!a && a.offsetWidth > a.offsetHeight * 1.3;
+  function warmBtn(wide) {
+    if (pressEl?.isConnected) return isWide(pressEl) === wide ? pressEl : null;
+    if (anchor?.isConnected) return isWide(anchor) === wide ? anchor : null;
+    const host = root?.offsetParent;
+    if (!warmOn || !host) return null;
+    for (const el of host.querySelectorAll(warmOn)) if (isWide(el) === wide && onScreen(el)) return el;
+    return null;
+  }
+  // 菜单开着的整段不做预热（别的菜单、别的控件的排练都让路）
+  let unhold = null;
+  $effect(() => { if (shown) { const u = (unhold = warmHold()); return () => { u(); if (unhold === u) unhold = null; }; } });
+  // 按下预热：组件自己听固定按钮的按下
+  const canWarm = () => (LIQUID && !flat) || !!onwarm;
+  $effect(() => {
+    const a = anchor;
+    if (!a || !canWarm()) return;
+    const h = (e) => { if (e.pointerType !== 'mouse' || e.button === 0) pressed(a); };
+    a.addEventListener('pointerdown', h, { passive: true });
+    return () => a.removeEventListener('pointerdown', h);
+  });
+  // 按钮是点的那一刻才定的：听所在容器里带记号的那几枚（捕获阶段，先于按钮自己的处理）
+  $effect(() => {
+    const sel = warmOn, host = root?.offsetParent;
+    if (!sel || !host || !canWarm()) return;
+    const h = (e) => { if (e.pointerType === 'mouse' && e.button !== 0) return; const el = e.target?.closest?.(sel); if (el && host.contains(el)) pressed(el); };
+    host.addEventListener('pointerdown', h, { passive: true, capture: true });
+    return () => host.removeEventListener('pointerdown', h, { capture: true });
+  });
   $effect(() => { const o = open; untrack(() => { if (o) openNow(); else closeNow(); wake(ctl); }); });
 
   // 触发按钮：玻璃按钮登记过渐隐 / 撞一下接口；别的元素直接改样式
+  // fade(a, hit)：hit 明说接不接点按（收起途中按钮虽然还藏着，照样要接——再点一下就原路长回去）；不给就按看不看得见
   const trig = (el) => triggers.get(el) || (el && {
-    fade(a) { el.style.opacity = a >= .999 ? '' : a.toFixed(4); el.style.pointerEvents = a < .5 ? 'none' : ''; },
+    fade(a, hit = a >= .5) { el.style.opacity = a >= .999 ? '' : a.toFixed(4); el.style.pointerEvents = hit ? '' : 'none'; },
     impact(t) { el.style.transform = t || ''; },
   });
   // 邻近按钮的融合接口：玻璃按钮登记过 fuse（玻璃、符号分开淡）；别的元素整体淡 + 变换
-  const nbFx = (el) => { const t = triggers.get(el); return t?.fuse ? t : { fuse(ga, ia, tf) { el.style.opacity = ia >= .999 ? '' : ia.toFixed(4); el.style.transform = tf || ''; } }; };
+  const nbFx = (el) => { const t = triggers.get(el); return t?.fuse ? t : { fuse(ga, ia, tf, hit = ia >= .5) { el.style.opacity = ia >= .999 ? '' : ia.toFixed(4); el.style.transform = tf || ''; el.style.pointerEvents = hit ? '' : 'none'; } }; };
   // onfuse(true / false)：有按钮融着的整段（展开到收完）。调用方借它把那排按钮抬到菜单玻璃之上——
   //   融进去 / 滴回来的符号才看得见，不被液滴的磨砂盖住（抬起期间那排按钮不接点击，点到的是挡板）
   function releaseNb() { const had = ctl.nb.length; for (const n of ctl.nb) nbFx(n.el).fuse(1, 1, ''); ctl.nb = []; if (had) onfuse?.(false); }
-  // 二次平滑并集（与按钮幽灵的融合同一式）
-  const smin = (a, b, k) => { const m = Math.min(a, b); if (!(k > 0)) return m; const e = Math.max(k - Math.abs(a - b), 0); return m - e * e * .25 / k; };
   // 形状 f 与胶囊按钮 g 的间隙：中心处的距离减去按钮沿 f 梯度方向的支撑长度（< 0 = 已经搭上）
   function gapTo(f, g) {
     const cx = g.x + g.w / 2, cy = g.y + g.h / 2, d = f(cx, cy);
@@ -164,23 +245,226 @@
     return { l: Math.max(c.left, 0), r: Math.min(c.right, innerWidth), t: Math.max(c.top, sat), b: Math.min(c.bottom, innerHeight - sab) };
   }
 
+  // 量尺寸，写进 g.W、返回内容的自然高：至少调用方给的宽、内容更宽就撑开，不出容器；高度量排版后的真高，
+  // 放不下就截短、停稳后自身滚动（根节点收起时只是 visibility:hidden，照常排版，量得到）
+  function measure(g, B) {
+    const bs = bodyEl.style;
+    if (children) {
+      // 自定义内容（传输列表这类）按调用方给的宽，不用先放开宽度量一遍。宽、高都只在真变了时才写：
+      // 按下预热刚量过、内容没变，展开时这里就是一次不引起重排的读取（原先每次展开都先清宽再设宽，内容白排两遍）
+      g.W = Math.min(width, B.r - B.l - 16);
+      const w = g.W + 'px';
+      if (bs.width !== w) bs.width = w;
+      if (bs.height) bs.height = '';
+      return bodyEl.scrollHeight;
+    }
+    // 菜单行按内容撑开
+    bs.width = ''; bs.height = '';
+    g.W = Math.min(Math.max(width, bodyEl.scrollWidth), B.r - B.l - 16);
+    bs.width = g.W + 'px';
+    return bodyEl.scrollHeight;
+  }
+  // 按钮菜单的几何，写进 g（展开时就是 ctl；预热时是一份草稿——它得算出同一个外包范围，展开那一帧才不用重建滤镜），
+  // 返回终态菜单盖到的邻近按钮。a：按钮；r：它的矩形；B：可用范围；natural：内容的自然高。
+  function plan(g, a, r, B, natural) {
+    // 注意：邻钮正被融着 / 滴回来时身上带着变换，量到的矩形不是它的原位——所以收起途中原路长回去不重新 plan（见 openNow）
+    g.tw = a.offsetWidth || r.width; g.th = a.offsetHeight || r.height;
+    const acx = r.left + r.width / 2, acy = r.top + r.height / 2;
+    g.align.x = acx > (B.l + B.r) / 2 ? 1 : -1;
+    const below = B.b - 12 - (acy - g.th / 2), above = acy + g.th / 2 - B.t - 12;
+    g.align.y = below < natural && above > below ? 1 : -1;
+    g.H = Math.max(g.th, Math.min(natural, B.b - B.t - 24));
+    g.acy = acy;
+    g.tall = g.H < natural - .5;
+    g.fdx = -g.align.x * (g.W - g.tw) / 2;
+    // 竖向：贴着按钮的那条边展开（向下＝上缘对齐按钮上缘，向上＝下缘对齐按钮下缘）；两边都放不下（按钮在屏幕中段、
+    // 条目又多）就整块挪进屏内、盖住按钮也行——不截短，免得最后一项（多半是「删除」）要滚才看得到
+    const top = clamp(g.align.y < 0 ? acy - g.th / 2 : acy + g.th / 2 - g.H, B.t + 12, Math.max(B.t + 12, B.b - 12 - g.H));
+    g.fdy = top + g.H / 2 - acy;
+    // 横向夹进容器（终态左缘 ≥ 左界 + 8、右缘 ≤ 右界 − 8）
+    const fl = acx + g.fdx - g.W / 2;
+    if (fl < B.l + 8) g.fdx += B.l + 8 - fl; else if (fl + g.W > B.r - 8) g.fdx -= fl + g.W - (B.r - 8);
+    // 整段形变的外包范围（容器坐标）：滤镜区域固定成它、整段只换图（改区域会重建整条滤镜，真机一次 15–20ms）
+    const o = root.getBoundingClientRect();
+    const tx = acx - g.tw / 2 - o.left, ty = acy - g.th / 2 - o.top;
+    const fx = tx + g.tw / 2 + g.fdx - g.W / 2, fy = ty + g.th / 2 + g.fdy - g.H / 2;
+    let x0 = Math.min(tx, fx), y0 = Math.min(ty, fy), x1 = Math.max(tx + g.tw, fx + g.W), y1 = Math.max(ty + g.th, fy + g.H);
+    // 终态菜单盖到的邻近按钮才融（隔着缝的不动）；外包范围把它们也包进去
+    const nb = [];
+    if (ctl.morph && !reduceMotion()) {
+      const fF = sdfOf({ x: fx, y: fy, w: g.W, h: g.H, r: MR() });
+      for (const el of neighbors || []) {
+        if (!el || el === a || !el.isConnected) continue;
+        const nr = el.getBoundingClientRect();
+        if (!nr.width || !nr.height) continue;
+        const w = el.offsetWidth || nr.width, h = el.offsetHeight || nr.height;
+        const geo = { x: nr.left + nr.width / 2 - w / 2 - o.left, y: nr.top + nr.height / 2 - h / 2 - o.top, w, h };
+        if (gapTo(fF, geo).gap >= .5) continue;
+        nb.push({ el, geo, mode: 'rest', s: new Spring(1, .62, 300) });
+        x0 = Math.min(x0, geo.x); y0 = Math.min(y0, geo.y); x1 = Math.max(x1, geo.x + w); y1 = Math.max(y1, geo.y + h);
+      }
+    }
+    const ex0 = Math.floor(x0 - 40), ey0 = Math.floor(y0 - 40);
+    g.ext = [ex0, ey0, Math.ceil(x1 + 40) - ex0, Math.ceil(y1 + 40) - ey0];
+    // 按钮与终态菜单在容器里的位置（预热要用；展开的逐帧自己另算）
+    g.at = { tx, ty, fx, fy };
+    return nb;
+  }
+
+  // —— 预热（为什么要、怎么排，见 lib/liquid/warm.js）——
+  // 按下预热：手指按到按钮上时，先把液滴玻璃按「展开前的形状、整段形变的外包范围」几乎全透明地挂上去。新建渲染面、
+  // 把滤镜区域定下来、头一张位移图，这几笔每次展开都有的开销就付在按下与抬起之间，不落在展开的第一帧上
+  // （样稿 lg-controls.js 的 prewarm：真机上它让展开第一帧从 25–35ms 回到满帧；当初接进来时漏了）。
+  // 根节点照旧藏着（挡板、内容都不露面、不接指针），只把玻璃这一层单独露出来；没等来展开就原样收回。
+  let seeded = false, seedT = 0;
+  // 手指按到一枚会打开本菜单的按钮上。分两拍：这一拍只记下是哪枚（按钮自己的按下反馈先画出来），
+  // 下一帧画完再干活——填内容；这一类还没排练过就当场排练（warm.js 的 now），排练过就只把玻璃挂上
+  let pressEl = null, pressT = 0, pressRaf = 0;
+  function pressed(el) {
+    if (shown || !root || !el?.isConnected) return;
+    pressEl = el;
+    clearTimeout(pressT);
+    pressT = setTimeout(() => { if (pressEl === el) pressEl = null; }, 900);
+    cancelAnimationFrame(pressRaf);
+    pressRaf = requestAnimationFrame(() => setTimeout(() => {
+      if (pressEl !== el || shown || !el.isConnected) return;
+      onwarm?.(el);
+      if (!LIQUID || flat) return;
+      if (!warm?.now(el)) seed(el);
+    }, 0));
+  }
+  function seed(a) {
+    if (shown || seeded || !LIQUID || flat || !root || !bodyEl || !a?.isConnected) return;
+    const r = a.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    warm?.halt();
+    if (seeded) return;   // 收掉的那场排练自己留了一层（见 rehearse 的收尾）
+    if (!ctl.morph) buildMorph();
+    if (!ctl.morph) return;
+    const B = bounds(), g = { align: { x: -1, y: -1 } };
+    plan(g, a, r, B, measure(g, B));
+    const { tx, ty } = g.at;
+    ctl.morph.frame(g.ext, sdfOf({ x: tx, y: ty, w: g.tw, h: g.th, r: g.th / 2 }), [tx + g.tw / 2, ty + g.th / 2]);
+    ghost(glassEl, g.ext[0], g.ext[1], g.ext[2], g.ext[3]);
+    seeded = true;
+    seedT = setTimeout(unseed, 700);
+  }
+  function unseed() {
+    clearTimeout(seedT);
+    if (!seeded) return;
+    seeded = false;
+    unghost(glassEl);
+  }
+  export function prewarm(el) { pressed(el || anchor); }
+  // 预热时单独露出一层：1% 不透明度，看不出来，但合成器照画不误
+  function ghost(n, x, y, w, h) {
+    const st = n.style;
+    st.left = x + 'px'; st.top = y + 'px'; st.width = w + 'px'; st.height = h + 'px'; st.transform = '';
+    st.opacity = '.01'; st.visibility = 'visible';
+  }
+  function unghost(n) { n.style.visibility = ''; n.style.opacity = ''; }
+  // 排练（空闲时由 warm.js 挑一块在屏上的菜单来做）：把展开的全过程按真的逐帧代码走几帧，各层压到 1% 不透明度——
+  // 看不出来，但滤镜图的着色器、各层的混合与模糊、内容层的几种合成方式就此编好，逐像素的距离场循环也跑熟了。
+  // 直接调展开用的 frame() / frameCtx()、不另写一套摆放：管线的键跟几何、分层方式都有关，另写的那套对不上（试过）。
+  // 每帧调完当场把各层压暗、把按钮的显隐改回去（同一段脚本里，浏览器还没来得及画）；做完原样藏回去。
+  // 排练不到的：内容完全不透明之后的两种合成方式（行还缩着 / 落定）——那得真的不透明地画出来才是同一条管线，藏不住。
+  // 所以磁盘上没有着色器缓存的第一次（刚装好、刚升级），展开到后半段仍会现编这两条；之后就都在缓存里了。
+  let rehearsing = false;   // 排练中：onframe 带上这一位
+  function* rehearse(asCtx, btn) {
+    if (shown || seeded || !root || !bodyEl || !LIQUID || flat) return false;
+    const a = asCtx ? null : btn;
+    if (!asCtx && !a?.isConnected) return false;
+    if (a) onwarm?.(a);   // 演的是这枚按钮真会打开的那一份内容
+    const B = bounds();
+    if (B.r - B.l < 80 || B.b - B.t < 80) return false;
+    const r = a ? a.getBoundingClientRect() : null;
+    if (a && (!r.width || !r.height)) return false;
+    if (!ctl.morph) buildMorph();
+    const morph = ctl.morph;
+    if (!morph) return false;
+    const was = { anchor: ctl.anchor, ar: ctl.ar };
+    const natural = measure(ctl, B);
+    ctl.closing = false; ctl.handedOff = false; ctl.dragging = false; ctl.ctx = !a;
+    ctl.lastKey = ''; ctl.clipKey = ''; ctl.shQ = '';
+    ctl.iscale.snap(1); ctl.stX.snap(0); ctl.stY.snap(0); ctl.hs = null;
+    if (a) {
+      ctl.anchor = a; ctl.ar = r; ctl.held = r; ctl.B = B;
+      plan(ctl, a, r, B, natural);   // 邻近按钮不演（真的缩它们会被看见），但外包范围照样把它们算进去
+    } else {
+      // 长按菜单：没有按压点，按容器正中摆
+      ctl.H = Math.max(40, Math.min(natural, B.b - B.t - 24)); ctl.tall = false;
+      ctl.L = (B.l + B.r - ctl.W) / 2; ctl.T = (B.t + B.b - ctl.H) / 2; ctl.ox = ctl.W / 2; ctl.oy = 0;
+    }
+    const bs = bodyEl.style, cs = clipEl.style, tb = a ? trig(a) : null;
+    // 一帧画完后压暗：根节点照旧藏着（挡板不露面、不接指针），几层各自单独露出来
+    const veil = () => {
+      root.style.visibility = 'hidden';
+      for (const n of [glassEl, shadowEl, clipEl]) n.style.visibility = 'visible';
+      glassEl.style.opacity = shadowEl.style.opacity = '.01';
+      for (const d of morph.decor) if (d.el.style.visibility !== 'hidden') { d.el.style.visibility = 'visible'; d.el.style.opacity = '.01'; }
+      bs.opacity = '.01';
+      barrierEl.style.pointerEvents = cs.pointerEvents = 'none'; barrierEl.style.background = '';
+      // 按钮：真展开时它在玻璃底下淡出、收回时被撞一下；这里只淡 1%、缩万分之二（再大胶囊上的字会晃），把那两种画法带到
+      if (tb) { tb.fade(.99); tb.impact('scale(.9998)'); }
+    };
+    const draw = (t) => { if (a) { ctl.v.x = t; frame(); } else { ctl.ct = t; frameCtx(); } veil(); };
+    try {
+      rehearsing = true;
+      layers(true);   // 排练用和真展开一样的分层，编好的才是同一批管线
+      morph.setDecorVisible(true);
+      for (const t of a ? [0, .12, .3, .5, .72, .9, 1] : [.14, .3, .6, 1]) { draw(t); yield; }
+      yield;
+      return true;
+    } finally {
+      if (rehearsing) { rehearsing = false; onframe?.(0, false, 0, true); if (!shown) layers(false); }   // 内容的进度放回 0
+      root.style.visibility = 'hidden';
+      for (const n of [glassEl, shadowEl, clipEl, bodyEl]) { n.style.visibility = ''; n.style.opacity = ''; }
+      bs.height = '';   // 留给下一次量尺寸一个干净的自然高
+      morph.setDecorVisible(false);
+      for (const d of morph.decor) d.el.style.visibility = '';
+      for (const n of rowEls) if (n) n.style.transform = '';
+      barrierEl.style.pointerEvents = cs.pointerEvents = 'none'; barrierEl.style.background = '';
+      if (tb) { tb.fade(1); tb.impact(''); }
+      ctl.v.snap(0); ctl.ct = 0; ctl.held = null; ctl.anchor = was.anchor; ctl.ar = was.ar;
+      ctl.clipKey = ''; ctl.shQ = ''; ctl.lastKey = '';
+      // 手指还按在这枚按钮上（按下时当场排练的那一场，演完了或者被真的展开打断）：玻璃这一层留着不收，
+      // 展开第一帧接着用同一块渲染面、同一个滤镜区域（等于 seed 过）
+      if (a && pressEl === a && ctl.ext) { ghost(glassEl, ctl.ext[0], ctl.ext[1], ctl.ext[2], ctl.ext[3]); seeded = true; clearTimeout(seedT); seedT = setTimeout(unseed, 700); }
+    }
+  }
+
   function openNow() {
     const a = anchor, p = point;
     if ((!a && !p) || !root) return;
     if (shown && !ctl.closing) return;
+    // 收起途中又点了同一枚按钮：从当前形状原路长回去——几何、融着的邻钮都沿用，只把弹簧掉头
+    //（不重新量：邻钮正滴回来、按钮正被撞着，身上都带着变换，这时量到的不是原位）
+    const back = shown && !!a && !ctl.ctx && ctl.anchor === a && a.isConnected && !!ctl.B;
+    // 换了一种出场、换了一枚按钮：从头长
+    const anew = !shown || ctl.anchor !== a || ctl.ctx !== !a;
     // 收起途中换了触发源（「…」那份还没收完又长按了别的行）：先把上一个按钮还原
     if (shown && ctl.anchor && ctl.anchor !== a) { const t0 = trig(ctl.anchor); t0?.fade(1); t0?.impact(''); }
+    warm?.halt(); unseed();
+    pressEl = null; cancelAnimationFrame(pressRaf);
+    setBlock('');
+    if (back) {
+      ctl.closing = false; ctl.handedOff = false; ctl.dragging = false;
+      ctl.held = liveRect();
+      for (const n of ctl.nb) if (n.mode === 'fused') n.s.t = 0;   // 正滴回来的掉头流回去
+      const v = ctl.v, [k, c] = reduceMotion() ? [500, 32.4] : (openSpring || [120, 16]);
+      v.k = k; v.z = c / (2 * Math.sqrt(k)); v.t = 1; v.v = 0;
+      ctl.iscale.snap(1); ctl.stX.snap(0); ctl.stY.snap(0);
+      sel = -1;
+      root.style.visibility = ''; barrierEl.style.visibility = '';
+      hits();
+      wake(ctl);
+      return;
+    }
     releaseNb();
     if (LIQUID && !flat && !ctl.morph) buildMorph();
     ctl.anchor = a; ctl.ar = null; ctl.held = null; ctl.ctx = !a;
     const B = bounds();
-    // 尺寸：至少调用方给的宽、内容更宽就撑开，不出容器；高度量排版后的真高，放不下就截短、停稳后自身滚动
-    // （根节点收起时只是 visibility:hidden，照常排版，量得到）
-    bodyEl.style.width = ''; bodyEl.style.height = '';
-    // 自定义内容（传输列表这类）按调用方给的宽；菜单行按内容撑开
-    ctl.W = Math.min(children ? width : Math.max(width, bodyEl.scrollWidth), B.r - B.l - 16);
-    bodyEl.style.width = ctl.W + 'px';
-    const natural = bodyEl.scrollHeight;
+    const natural = measure(ctl, B);
     ctl.closing = false; ctl.handedOff = false; ctl.dragging = false;
     ctl.lastKey = ''; ctl.clipKey = ''; ctl.shQ = '';
     glassEl.style.opacity = shadowEl.style.opacity = '';
@@ -188,68 +472,67 @@
     if (ctl.ctx) {
       // 手指下方 14 处展开，放不下放上方，再放不下就夹进屏内；横向以手指为中、夹进容器；从靠手指那条边、手指的横坐标处放大
       const top0 = B.t + 12, bot0 = B.b - 12, H = Math.max(40, Math.min(natural, bot0 - top0));
+      const gap = p.gap ?? 14, up = p.side === 'above';
+      ctl.dim = p.dim !== false;
       let T, oy;
-      if (p.y + 14 + H <= bot0) { T = p.y + 14; oy = 0; }
-      else if (p.y - 14 - H >= top0) { T = p.y - 14 - H; oy = H; }
+      if (up && p.y - gap - H >= top0) { T = p.y - gap - H; oy = H; }
+      else if (p.y + gap + H <= bot0) { T = p.y + gap; oy = 0; }
+      else if (p.y - gap - H >= top0) { T = p.y - gap - H; oy = H; }
       else { T = clamp(p.y - H / 2, top0, bot0 - H); oy = clamp(p.y - T, 0, H); }
       const L = clamp(p.x - ctl.W / 2, B.l + 12, Math.max(B.l + 12, B.r - 12 - ctl.W));
       ctl.H = H; ctl.tall = H < natural - .5;
       ctl.L = L; ctl.T = T; ctl.ox = clamp(p.x - L, 0, ctl.W); ctl.oy = oy;
       ctl.ct = 0;
-      // 压暗层当场就挡：长按松手后浏览器补发的那下 click 落在它上面，不会落回底下的行
-      barrierEl.style.pointerEvents = 'auto';
     } else {
       const r = liveRect() || a.getBoundingClientRect();
       ctl.held = r;
-      ctl.tw = a.offsetWidth || r.width; ctl.th = a.offsetHeight || r.height;
-      const acx = r.left + r.width / 2, acy = r.top + r.height / 2;
-      ctl.align.x = acx > (B.l + B.r) / 2 ? 1 : -1;
-      const below = B.b - 12 - (acy - ctl.th / 2), above = acy + ctl.th / 2 - B.t - 12;
-      ctl.align.y = below < natural && above > below ? 1 : -1;
-      ctl.H = Math.max(ctl.th, Math.min(natural, B.b - B.t - 24));
-      ctl.B = B; ctl.acy = acy; ctl.hs = null;
-      ctl.tall = ctl.H < natural - .5;
-      ctl.fdx = -ctl.align.x * (ctl.W - ctl.tw) / 2;
-      // 竖向：贴着按钮的那条边展开（向下＝上缘对齐按钮上缘，向上＝下缘对齐按钮下缘）；两边都放不下（按钮在屏幕中段、
-      // 条目又多）就整块挪进屏内、盖住按钮也行——不截短，免得最后一项（多半是「删除」）要滚才看得到
-      const top = clamp(ctl.align.y < 0 ? acy - ctl.th / 2 : acy + ctl.th / 2 - ctl.H, B.t + 12, Math.max(B.t + 12, B.b - 12 - ctl.H));
-      ctl.fdy = top + ctl.H / 2 - acy;
-      // 横向夹进容器（终态左缘 ≥ 左界 + 8、右缘 ≤ 右界 − 8）
-      const fl = acx + ctl.fdx - ctl.W / 2;
-      if (fl < B.l + 8) ctl.fdx += B.l + 8 - fl; else if (fl + ctl.W > B.r - 8) ctl.fdx -= fl + ctl.W - (B.r - 8);
-      const v = ctl.v, [k, c] = reduceMotion() ? [500, 32.4] : [120, 16];
-      if (!shown) v.snap(0);
+      ctl.B = B; ctl.hs = null;
+      ctl.nb = plan(ctl, a, r, B, natural);
+      const v = ctl.v, [k, c] = reduceMotion() ? [500, 32.4] : (openSpring || [120, 16]);
+      if (anew) v.snap(0);
       v.k = k; v.z = c / (2 * Math.sqrt(k)); v.t = 1; v.v = 0;
       ctl.iscale.snap(1); ctl.stX.snap(0); ctl.stY.snap(0);
       barrierEl.style.background = '';
-      // 整段形变的外包范围（容器坐标）：滤镜区域固定成它、整段只换图（改区域会重建整条滤镜，真机一次 15–20ms）
-      const o = root.getBoundingClientRect();
-      const tx = acx - ctl.tw / 2 - o.left, ty = acy - ctl.th / 2 - o.top;
-      const fx = tx + ctl.tw / 2 + ctl.fdx - ctl.W / 2, fy = ty + ctl.th / 2 + ctl.fdy - ctl.H / 2;
-      let x0 = Math.min(tx, fx), y0 = Math.min(ty, fy), x1 = Math.max(tx + ctl.tw, fx + ctl.W), y1 = Math.max(ty + ctl.th, fy + ctl.H);
-      // 终态菜单盖到的邻近按钮才融（隔着缝的不动）；外包范围把它们也包进去
-      if (ctl.morph && !reduceMotion()) {
-        const fF = sdfOf({ x: fx, y: fy, w: ctl.W, h: ctl.H, r: MR() });
-        for (const el of neighbors || []) {
-          if (!el || el === a || !el.isConnected) continue;
-          const nr = el.getBoundingClientRect();
-          if (!nr.width || !nr.height) continue;
-          const w = el.offsetWidth || nr.width, h = el.offsetHeight || nr.height;
-          const geo = { x: nr.left + nr.width / 2 - w / 2 - o.left, y: nr.top + nr.height / 2 - h / 2 - o.top, w, h };
-          if (gapTo(fF, geo).gap >= .5) continue;
-          ctl.nb.push({ el, geo, mode: 'rest', s: new Spring(1, .62, 300) });
-          x0 = Math.min(x0, geo.x); y0 = Math.min(y0, geo.y); x1 = Math.max(x1, geo.x + w); y1 = Math.max(y1, geo.y + h);
-        }
-      }
       if (ctl.nb.length) onfuse?.(true);
-      const ex0 = Math.floor(x0 - 40), ey0 = Math.floor(y0 - 40);
-      ctl.ext = [ex0, ey0, Math.ceil(x1 + 40) - ex0, Math.ceil(y1 + 40) - ey0];
     }
     shown = true;
-    root.style.visibility = '';
+    layers(true);
+    root.style.visibility = ''; barrierEl.style.visibility = '';
     ctl.morph?.setDecorVisible(true);
     glide(true);
+    // 挡板当场就挡（不等展开到一半）：长按松手后浏览器补发的那下 click、展开头几帧里的第二下点按，都落在它上面，
+    // 不会落到底下的行上——按钮这时已经淡出、不接点按了，挡板不挡就直接漏到按钮背后的文件夹
+    hits();
     wake(ctl);
+  }
+
+  // —— 谁接点按 ——
+  // 指针跟踪（挂在 window 的捕获阶段）：收起那一刻要知道「有没有手指还按着」「刚抬起的那一下 click 落了没有」
+  const ptr = { downs: new Set(), upAt: -1e9, clickAt: -1e9 };
+  let blockT = 0;
+  const ptrDown = (e) => { ptr.downs.add(e.pointerId); };
+  const ptrUp = (e) => { ptr.downs.delete(e.pointerId); ptr.upAt = performance.now(); if (ctl.block === 'down' && !ptr.downs.size) setBlock('click'); };
+  // click 派到谁身上在这之前已经定了，这里放行不会让它改落到底下
+  const ptrClick = () => { ptr.clickAt = performance.now(); if (ctl.block) setBlock(''); };
+  // 收起途中挡板挡多久：只挡到「收起那一刻还按着的手指」抬起、它那一下 click 落完（手指挪过、不出 click 的，160ms 后放）。
+  // 以前一直挡到收完、水滴滴回原位，将近一秒里点什么都没反应；被抬到菜单玻璃之上的那排按钮又在挡板上面、自己不接点按，
+  // 点它们就漏到了背后的文件夹上
+  function setBlock(b) {
+    clearTimeout(blockT);
+    ctl.block = b;
+    if (b) blockT = setTimeout(() => setBlock(''), b === 'down' ? 1500 : 160);
+    hits();
+  }
+  // 展开、收起、挡不挡，谁接点按都从这一处定：逐帧调，状态一变也当场调一次（不等下一帧——卡的时候一帧可以很长）
+  function hits() {
+    if (!shown || !barrierEl) return;
+    const closing = ctl.closing;
+    barrierEl.style.pointerEvents = !closing || ctl.block ? 'auto' : 'none';
+    if (ctl.ctx) { clipEl.style.pointerEvents = closing ? 'none' : 'auto'; return; }
+    clipEl.style.pointerEvents = closing || ctl.v.x < .8 ? 'none' : 'auto';
+    // 收起途中还挡着的那一小段，挡板抬到最上面：连调用方抬到菜单玻璃之上的那排按钮（onfuse）一起挡住
+    barrierEl.style.zIndex = closing && ctl.block ? '99' : '';
+    if (ctl.handedOff) barrierEl.style.visibility = ctl.block ? 'visible' : '';   // 交接后根节点藏了，挡板要单独露着才挡得住
   }
   // 竖向摆放（按钮菜单）：贴着按钮的那条边展开（向下＝上缘对齐按钮上缘，向上＝下缘对齐按钮下缘），放不下就整块挪进可用范围
   function placeV(H) {
@@ -277,8 +560,14 @@
     if (!shown || ctl.closing) return;
     ctl.closing = true; ctl.handedOff = false; ctl.dragging = false;
     sel = -1;
+    // 收起的那一下是谁点的：手指还按着（点在挡板上）就等它抬起；刚抬起、click 还没落（按住滑选松手选中）就等 click；
+    // 在 click 里收的（点了一项）、键盘或程序收的，没有还在路上的点按，不用挡
+    setBlock(ptr.downs.size ? 'down' : ptr.upAt > ptr.clickAt && performance.now() - ptr.upAt < 120 ? 'click' : '');
     if (ctl.hs) { placeV(ctl.hs.t); ctl.hs = null; }   // 改尺寸途中收起：直接按目标尺寸收
     if (ctl.ctx) { ctl.ct = 0; wake(ctl); return; }
+    // 按钮、融着的邻钮此刻还藏着，但从这一刻起就接点按（逐帧那边会一直这么给，这里先给一次）
+    if (ctl.anchor?.isConnected) ctl.anchor.style.pointerEvents = '';
+    for (const n of ctl.nb) n.el.style.pointerEvents = '';
     // 展开期间按钮挪过 / 变过尺寸：把差值折进路径偏移，菜单从原地开始收、收到按钮现在的位置和大小
     const h = ctl.held, r = liveRect();
     ctl.held = null;
@@ -293,12 +582,16 @@
   }
   function finish() {
     shown = false; ctl.closing = false;
+    clearTimeout(blockT); ctl.block = '';
     root.style.visibility = 'hidden';
-    barrierEl.style.visibility = ''; barrierEl.style.pointerEvents = 'none'; barrierEl.style.background = ''; clipEl.style.pointerEvents = 'none';
+    barrierEl.style.visibility = ''; barrierEl.style.zIndex = ''; barrierEl.style.pointerEvents = 'none'; barrierEl.style.background = ''; clipEl.style.pointerEvents = 'none';
     ctl.morph?.setDecorVisible(false);
+    layers(false);
     glide(false);
     if (ctl.anchor) { const t = trig(ctl.anchor); t?.fade(1); t?.impact(''); }
     releaseNb();
+    bodyEl.style.height = '';   // 收完就放开高度：重排落在这会儿（没人看），下次按下 / 展开时量尺寸不用再排
+    onframe?.(0, false, 0);     // 收完：内容回到初始状态
   }
   function requestClose() { closeNow(); onclose?.(); }
   function pick(i) {
@@ -309,8 +602,10 @@
   }
 
   // 内阴影、边缘高光之外的公共摆放：外投影（σ≈20 的柔影）尺寸按 16px 台阶取整、余下用缩放补齐（每帧改尺寸会整块重新光栅化）
-  function placeShadow(bL, bT, W, H, R, tf, a) {
-    const qw = Math.max(16, Math.ceil(W / 16) * 16), qh = Math.max(16, Math.ceil(H / 16) * 16), qr = Math.round(R / 4) * 4, s = shadowEl.style;
+  // fixed（steady 的按钮菜单）：按终态尺寸（ctl.W × ctl.H、终态圆角）只出一次图，整段只靠缩放——不再每长 16px 重出一次图
+  function placeShadow(bL, bT, W, H, R, tf, a, fixed = false) {
+    const fw = fixed ? ctl.W : W, fh = fixed ? ctl.H : H, fr = fixed ? MR() : R;
+    const qw = Math.max(16, Math.ceil(fw / 16) * 16), qh = Math.max(16, Math.ceil(fh / 16) * 16), qr = Math.round(fr / 4) * 4, s = shadowEl.style;
     const q = qw + 'x' + qh + 'x' + qr;
     if (ctl.shQ !== q) { ctl.shQ = q; s.width = qw + 'px'; s.height = qh + 'px'; s.borderRadius = qr + 'px'; }
     s.left = bL + 'px'; s.top = bT + 'px';
@@ -339,7 +634,7 @@
     const amp = adaptive ? clamp(2.5 * 100 / Math.abs(fdy), .7, 2.5) : 2.5;
     const backOut = (t) => { const u = t - 1; return u * u * ((amp + 1) * u + amp) + 1; };
     const pathT = closing ? c + und : backOut(c) + und;
-    const sizeT = (closing ? Math.pow(c, 1.4) : linearToEaseOut(c)) + und;
+    const sizeT = (closing ? Math.pow(c, 1.4) : (sizeEase || linearToEaseOut)(c)) + und;
     let pushFactor = 1;
     if (adaptive) { const mg = Math.hypot(fdx, fdy); pushFactor = mg > 0 ? clamp(80 / mg, 0, 1) : 1; }
     const pushDx = raw < 0 ? fdx * raw * pushFactor : 0, pushDy = raw < 0 ? fdy * raw * pushFactor : 0;
@@ -385,14 +680,15 @@
         if (sz > .02) { drops.push(sdfOf({ x: cx - w / 2, y: cy - hh / 2, w, h: hh, r: hh / 2 })); dkey.push(cx.toFixed(1), cy.toFixed(1), sz.toFixed(3)); }
         const t = `translate(${(cx - hcx).toFixed(2)}px, ${(cy - hcy).toFixed(2)}px) scale(${sz.toFixed(4)})`;
         // 搭上的那一下：按钮自己的玻璃在前 20% 里交给液滴；符号跟着流进去、缩到 6 成就淡没，滴回来时晚一点才显出来
-        nf.fuse(n.s.t === 0 ? clamp((sz - .8) / .2, 0, 1) : 0, n.s.t === 0 ? clamp((sz - .6) / .35, 0, 1) : clamp((sz - .5) / .4, 0, 1), t);
+        // 收起途中它虽然还是一滴水，照样接点按（不然点它就漏到背后去了）
+        nf.fuse(n.s.t === 0 ? clamp((sz - .8) / .2, 0, 1) : 0, n.s.t === 0 ? clamp((sz - .6) / .35, 0, 1) : clamp((sz - .5) / .4, 0, 1), t, closing ? true : undefined);
       } else {
         const sz = n.s.x;
         nf.fuse(1, 1, Math.abs(sz - 1) > 1e-3 ? `scale(${sz.toFixed(4)})` : '');
       }
     }
     const KD = 20;   // 水滴与菜单的融合半径
-    const base = !bodyOn ? null : !sA ? sB : (x, y) => smin(sA(x, y), sB(x, y), k);
+    const base = !bodyOn ? null : !sA ? sB : fuseSdf(sA, sB, k);
     const sdf = !drops.length ? base : (x, y) => { let d = base ? base(x, y) : Infinity; for (const f of drops) d = smin(d, f(x, y), KD); return d; };
     const anyGlass = bodyOn || drops.length > 0;
     // LiquidStretch（展开完成后按住才有）：绕本体中心
@@ -403,10 +699,6 @@
     const stretchAt = (ex, ey) => `translate(${(Ox - ex + stx).toFixed(3)}px, ${(Oy - ey + sty).toFixed(3)}px) scale(${Sx.toFixed(5)}, ${Sy.toFixed(5)}) translate(${(ex - Ox).toFixed(3)}px, ${(ey - Oy).toFixed(3)}px)`;
     const place = (n, x, y, w, h) => { const s = n.style; s.left = x + 'px'; s.top = y + 'px'; s.width = w + 'px'; s.height = h + 'px'; s.transform = stretchAt(x, y); };
     root.style.visibility = anyGlass ? '' : 'hidden';
-    // 交接后玻璃藏了，挡板照挡到水滴都滴回原位；只剩按钮自己「弹一下」的余量时就放行——
-    // 否则菜单看着已经没了，还有大半秒的点按被它吞掉（选完「多选」紧接着点文件，头一下没反应）
-    const released = ctl.handedOff && ctl.nb.every((n) => n.mode === 'rest');
-    if (ctl.handedOff) barrierEl.style.visibility = released ? '' : 'visible';
     shadowEl.style.visibility = clipEl.style.visibility = bodyOn ? '' : 'hidden';   // 交接后只剩滴回去的水滴
     // 玻璃
     if (ctl.morph) {
@@ -428,7 +720,12 @@
       place(glassEl, bL, bT, W, H);
       glassEl.style.borderRadius = R + 'px';
     }
-    placeShadow(bL, bT, W, H, R, stretchAt, 1);
+    if (steady) {
+      // 投影按终态只出一次图（终态圆角），所以只在外形快到位、圆角已收到终态附近时才淡出来（尺寸进度 .95 → .995）——
+      // 更早时液滴圆角还大，固定圆角的投影会在四个角露出方框。读起来是卡片落定时从桌面上浮起来；收起时一开始缩就先没了
+      const shA = clamp((sizeT - .95) / .045, 0, 1);
+      placeShadow(bL, bT, W, H, R, stretchAt, shA * shA * (3 - 2 * shA), true);
+    } else placeShadow(bL, bT, W, H, R, stretchAt, 1);
     // 内容：锚在对齐角；0.25 起淡入、从 0.7 放大到 1（每行绕自己的中心）
     const cx0 = bL + (ctl.align.x > 0 ? W - ctl.W : 0), cy0 = bT + (ctl.align.y > 0 ? H - ctl.H : 0);
     const mounted = closing ? c > .85 : c > .25;
@@ -446,15 +743,15 @@
       const sc = ctl.dragging && sel === i ? sc0 * .98 : sc0;
       n.style.transform = sc > .9995 ? '' : `scale(${sc.toFixed(4)})`;
     }
-    // 命中：展开到 0.8 之后菜单才接手势，0.3 之后点外面关；收起途中挡板一直挡着——
-    // 点按钮本身收起时，抬手那下的 click 落在挡板上，不会又落回按钮把菜单重新打开
-    clipEl.style.pointerEvents = c < .8 || closing ? 'none' : 'auto';
-    barrierEl.style.pointerEvents = (closing && !released) || (!closing && c > .3) ? 'auto' : 'none';
-    // 真按钮：展开前 20% 淡出；收起时隐藏到交接，交接后被「撞」一下
+    // 命中：展开到 0.8 之后菜单才接手势；点外面随时能关；收起途中只挡到点它的那根手指抬起（见 setBlock）
+    hits();
+    if (dim) barrierEl.style.background = `rgba(${dimRgb}, ${(dim * clamp(sizeT, 0, 1)).toFixed(4)})`;
+    onframe?.(c, closing, sizeT, rehearsing);
+    // 真按钮：展开前 20% 淡出；收起时隐藏到交接（藏着也接点按：再点一下原路长回去），交接后被「撞」一下
     const tb = trig(ctl.anchor);
     if (tb) {
       if (!closing) { tb.fade(1 - clamp(c / .2, 0, 1)); tb.impact(''); }
-      else if (!ctl.handedOff) tb.fade(0);
+      else if (!ctl.handedOff) tb.fade(0, true);
       else { tb.fade(1); const pv = Math.min(raw, 0); tb.impact(`translate(${(fdx * pv).toFixed(3)}px, ${(fdy * pv).toFixed(3)}px) scale(${clamp(1 + pv * .35, .88, 1).toFixed(4)})`); }
     }
   }
@@ -475,7 +772,7 @@
     const at = (ex, ey) => `translate(${(Ox - ex).toFixed(3)}px, ${(Oy - ey).toFixed(3)}px) scale(${s.toFixed(5)}) translate(${(ex - Ox).toFixed(3)}px, ${(ey - Oy).toFixed(3)}px)`;
     const place = (n, x, y, w, h) => { const st = n.style; st.left = x + 'px'; st.top = y + 'px'; st.width = w + 'px'; st.height = h + 'px'; st.transform = at(x, y); };
     root.style.visibility = '';
-    barrierEl.style.background = `rgba(41, 41, 58, ${(.12 * dim).toFixed(4)})`;
+    barrierEl.style.background = ctl.dim === false ? '' : `rgba(41, 41, 58, ${(.12 * dim).toFixed(4)})`;
     if (ctl.morph) {
       const box = [Math.floor(bL - 24), Math.floor(bT - 24), Math.ceil(W + 48), Math.ceil(H + 48)];
       const key = box.join() + 'c';
@@ -495,8 +792,7 @@
     bs.opacity = a.toFixed(4);
     bs.overflowY = ctl.tall && t >= 1 && !closing ? 'auto' : 'hidden';
     for (const n of rowEls) if (n) n.style.transform = '';
-    clipEl.style.pointerEvents = closing ? 'none' : 'auto';
-    barrierEl.style.pointerEvents = 'auto';
+    hits();
   }
 
   // —— 按住滑选：按下即高亮手指下那一行，滑动换行，松手选中；按钮菜单按住时整块 LiquidStretch ——

@@ -1,16 +1,16 @@
 <script>
   // 侧栏底部账户卡的弹出菜单（claude.ai 左下角用户菜单同款：顶部一行身份，下面「设置 / 语言 / 帮助…
-  // 退出」；官方实测 272px 宽、圆角 12、内边距 4、行高 32 / 圆角 8 / 图标 20px、1px 描边 + 双层投影）。
+  // 退出」；272px 宽，圆角 / 内边距 / 行高走全站菜单那一套 --mm-*，图标 20px）。
   // 单 agent 模式的条目：设置、关于与更新（有新版时带标）、工作空间、扫一扫（手机）；没登录时多一条「登录」。
   // 常规模式（传了 onhome）：主页、设置、工作空间、扫一扫。
   // 登录了且装了插件应用：扫一扫之后再一组应用（图标 + 名字），两种模式都有——单页模式没有主页，这是进应用的地方。
   // 账户不单列：从「设置」进（顶部账户卡）；退出登录 / 切换账号也都在设置 › 账户（要先确认，免误触）。
   // 由 ClaudePage 在页面级只挂一份（侧栏在中屏会同时渲染常驻列与隐藏抽屉两份，菜单不能跟着各挂一份）。
-  import { onMount } from 'svelte';
   import { ui, me } from '../lib/state.svelte.js';
   import { openSettings } from '../lib/settingsNav.svelte.js';
   import { updateInfo } from '../lib/updateStore.svelte.js';
   import { pushBackLayer } from '../lib/nav.js';
+  import { menuPop, menuNav, backdropOut } from '../lib/menuMotion.js';
   import { isOffline } from '../lib/server.js';
   import { t } from '../lib/i18n.js';
   import { pluginUi, uiIcon } from '../lib/pluginUi.svelte.js';
@@ -30,29 +30,19 @@
   const left = $derived(Math.max(8, Math.min(anchor.left, window.innerWidth - W - 8)));
   const bottom = $derived(Math.max(8, window.innerHeight - anchor.top + 6));
 
-  let el = $state();
   $effect(() => pushBackLayer(onclose));   // 安卓返回键 / 浏览器后退先关菜单
-  onMount(() => { el?.querySelector('.um-i')?.focus({ preventScroll: true }); });
 
   function pick(fn) { (onpick || onclose)?.(); fn(); }
   // 登录：常规模式进设置 › 账户（那一页没登录时就是登录页）；单 agent 模式弹压在页上的登录框（LoginDialog），
   // 不离开当前对话——它现在用的也是同一套设置，设置 › 账户同样能登录，两条路都通
   function login() { if (onhome) openSettings('account'); else ui.loginOpen = true; }
-  function onKey(e) {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onclose?.(); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
-    e.preventDefault();
-    const items = [...el.querySelectorAll('.um-i')];
-    const i = items.indexOf(document.activeElement);
-    const n = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
-      : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[n]?.focus();
-  }
   const SCAN = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 7V5.2A2.2 2.2 0 0 1 5.2 3H7M13 3h1.8A2.2 2.2 0 0 1 17 5.2V7M17 13v1.8a2.2 2.2 0 0 1-2.2 2.2H13M7 17H5.2A2.2 2.2 0 0 1 3 14.8V13M4 10h12"/></svg>';
 </script>
 
-<button class="um-bd" aria-label={t('关闭菜单')} tabindex="-1" onclick={onclose}></button>
-<div class="um" role="menu" tabindex="-1" aria-label={t('账户菜单')} bind:this={el} onkeydown={onKey}
+<!-- Esc、方向键、打开时的焦点（键盘打开落在第一项）、关后还给账户卡：use:menuNav；
+     从账户卡左上那一角往上长：transition:menuPop（菜单比卡窄，对卡中心就成了从半空长出来，所以贴左） -->
+<button class="um-bd" data-mm-bd aria-label={t('关闭菜单')} tabindex="-1" onclick={onclose} out:backdropOut></button>
+<div class="um mm-stagger" role="menu" tabindex="-1" aria-label={t('账户菜单')} use:menuNav={{ onClose: onclose }} transition:menuPop={{ at: anchor, align: 'start' }}
   style:left="{left}px" style:bottom="{bottom}px" style:width="{W}px">
   <div class="um-h">{me.kind === 'none' ? t('未登录') : `${shownName} · ${roleLabel}`}</div>
   {#if onhome}
@@ -92,14 +82,19 @@
 
 <style>
   .um-bd { position: fixed; inset: 0; z-index: 57; border: 0; background: transparent; cursor: default; }
-  .um { position: fixed; z-index: 58; padding: 4px; border-radius: 12px; background: var(--st-menu); box-shadow: var(--st-menu-shadow);
-    font-family: var(--sans); transform-origin: bottom left; animation: um-in .14s var(--ea-decel); outline: none; }
-  @keyframes um-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
-  .um-h { padding: 6px 10px 6px; font-size: 13px; line-height: 16px; color: var(--st-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .um-i { width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0; border-radius: 8px;
-    background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; outline: none; }
-  .um-i:focus-visible, .um-i:active { background: var(--st-hover); }
-  @media (hover: hover) { .um-i:hover { background: var(--st-hover); } }
+  /* 底色：默认是设置外壳那套暖色菜单（dimensio 侧栏上用，HarnessPage 的 .hx-um 再按它的明暗档改）；
+     挂在 Claude 页里（.cc-tone）换成 Claude 页自己的中性实底，和其它菜单同一张卡 */
+  .um { --um-bg: var(--st-menu); --um-shadow: var(--st-menu-shadow); --um-hover: var(--st-hover); --um-line: var(--st-hair); --um-muted: var(--st-muted);
+    position: fixed; z-index: 58; padding: var(--mm-pad); border-radius: var(--mm-radius); background: var(--um-bg); box-shadow: var(--um-shadow);
+    font-family: var(--sans); outline: none; }
+  :global(.cc-tone) .um { --um-bg: var(--q-card); --um-shadow: var(--q-shadow); --um-hover: var(--hover); --um-line: var(--divider); --um-muted: var(--muted); }
+  .um-h { padding: 6px var(--mm-row-px) 4px; font-size: var(--mm-head-fs); line-height: 16px; color: var(--um-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .um-i { width: 100%; height: var(--mm-row-h); display: flex; align-items: center; gap: var(--mm-gap); padding: 0 var(--mm-row-px); border: 0; border-radius: var(--mm-row-r);
+    background: none; color: var(--text); font: inherit; font-size: var(--mm-fs); text-align: left; cursor: pointer; outline: none; transition: background-color 60ms ease; }
+  .um-i:focus-visible, .um-i:active { background: var(--um-hover); }
+  @media (hover: hover) { .um-i:hover { background: var(--um-hover); } }
+  /* 点中的那一行先亮一下，菜单退场那段时间里一直亮着（menuNav 运行时挂的类） */
+  .um-i:global(.mm-picked) { background: var(--hover-strong); }
   .ic { width: 20px; flex: none; font-family: var(--icons); font-size: 20px; font-weight: 433; line-height: 1; color: var(--text);
     display: inline-flex; align-items: center; justify-content: center; }
   .ic.svg :global(svg) { width: 18px; height: 18px; }
@@ -108,8 +103,5 @@
   .um-apps { max-height: min(36vh, 264px); overflow-y: auto; scrollbar-width: thin; }
   .um-l { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .badge { flex: none; font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 999px; color: #fff; background: var(--st-accent); }
-  .um-sep { height: 1px; margin: 4px 6px; background: var(--st-hair); }
-  @media (pointer: coarse) {
-    .um-i { height: 42px; font-size: 15px; }
-  }
+  .um-sep { height: 1px; margin: var(--mm-sep-my) var(--mm-sep-mx); background: var(--um-line); }
 </style>

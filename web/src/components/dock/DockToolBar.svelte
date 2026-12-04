@@ -14,6 +14,7 @@
   import { bgHoldNow } from '../../lib/chat.svelte.js';
   import { dockIcon } from '../../lib/dockIcons.js';
   import { t } from '../../lib/i18n.js';
+  import { menuNav, menuLeave } from '../../lib/menuMotion.js';
   // top：宿主算好的 top（TopBar 按 sat 属性给；docked 时由工作台带内的规则定，不用它）
   // split：分屏里的一格；onClose 给了就在末尾多一颗 ✕（关掉这一格）
   let { top = '10px', split = false, onClose = null, docked = false } = $props();
@@ -44,21 +45,19 @@
   $effect(() => { if (dock.ws && !dock.meta) ensureDockMeta(); });
 
   let moreOpen = $state(false);
-  let barEl = $state();
+  let barEl = $state(), moreBtn = $state();
+  // Esc、方向键、关后焦点回「⋮」：菜单上的 use:menuNav。这里只管点外面 / 失焦收起
   $effect(() => {
     if (!moreOpen) return;
     const down = (e) => { if (barEl && !barEl.contains(e.target)) moreOpen = false; };
-    const key = (e) => { if (e.key === 'Escape') moreOpen = false; };
     // 点进分屏的另一格（另一份文档）不会有 pointerdown 到本文档：宿主与格子互发消息后
     // 各自在本窗口派 bridge-pane-away（见 ClaudePage / SoloPage）；窗口失焦再兜一层。
     const away = () => { moreOpen = false; };
     window.addEventListener('pointerdown', down, true);
-    window.addEventListener('keydown', key);
     window.addEventListener('blur', away);
     window.addEventListener('bridge-pane-away', away);
     return () => {
       window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('keydown', key);
       window.removeEventListener('blur', away);
       window.removeEventListener('bridge-pane-away', away);
     };
@@ -78,7 +77,7 @@
       {#if live(k)}<span class="live-dot"></span>{/if}
     </button>
   {/each}
-  <button class="tb" class:on={moreOpen} aria-label={t('更多')} aria-haspopup="menu" aria-expanded={moreOpen} title={t('更多')} onclick={() => { moreOpen = !moreOpen; }}>
+  <button class="tb" class:on={moreOpen} bind:this={moreBtn} aria-label={t('更多')} aria-haspopup="menu" aria-expanded={moreOpen} title={t('更多')} onclick={() => { moreOpen = !moreOpen; }}>
     {@html dockIcon('more')}
     {#if moreLive && !moreOpen}<span class="live-dot"></span>{/if}
   </button>
@@ -87,7 +86,8 @@
     <button class="tb x" aria-label={t('关闭这一格')} title={t('关闭这一格')} onclick={onClose}>{@html dockIcon('close')}</button>
   {/if}
   {#if moreOpen}
-    <div class="tb-menu" role="menu">
+    <!-- 四个分页共用：尺寸配色不动、进场仍是 tbMenuIn，只补退场（收回「⋮」那一角）、方向键、关后焦点回「⋮」 -->
+    <div class="tb-menu" role="menu" use:menuNav={{ onClose: () => (moreOpen = false), trigger: moreBtn }} out:menuLeave={{ at: moreBtn }}>
       {#each moreTools as k (k)}
         <button class="mi" role="menuitemcheckbox" aria-checked={isOn(k)} onclick={() => choose(k)}>
           <span class="mi-ic">{@html dockToolIcon(k)}</span>
@@ -158,6 +158,9 @@
   }
   .mi:active { background: var(--hover-strong); }
   @media (hover: hover) { .mi:hover { background: var(--hover); } }
+  /* 键盘走到的那一行同悬停；点中的那一行在菜单退场那段时间里亮着（menuNav 运行时挂的类） */
+  .mi:focus-visible { outline: none; background: var(--hover); }
+  .mi:global(.mm-picked) { background: var(--hover-strong); }
   .mi-ic { width: 17px; height: 17px; flex: none; display: flex; color: var(--serif); }
   .mi-ic :global(svg) { width: 100%; height: 100%; }
   .mi-lab { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

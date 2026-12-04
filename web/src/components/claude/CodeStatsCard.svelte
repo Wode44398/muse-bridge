@@ -469,7 +469,7 @@
 
   .fail { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; }
   .retry { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px;
-    background: var(--cs-tile); color: var(--text); transition: background-color .15s ease; }
+    background: var(--cs-tile); color: var(--text); transition: background-color .15s ease, color .15s ease; }
   @media (hover: hover) { .retry:hover { color: var(--cs-sec); } }
 
   .sk { background: var(--cs-tile); animation: cs-pulse 1.6s ease-in-out infinite; }

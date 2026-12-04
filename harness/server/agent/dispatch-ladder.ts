@@ -26,7 +26,7 @@
 // 「原生」在 dimensio 的意思：系统提示里没有这一段，模型派子 agent 时不写 model / effort，子 agent 沿用主会话的 provider、型号与思考档。
 //
 // 候选 = 目录里的每个对话型号，且：厂商没被部署方关掉、有可用的 Key（自定义服务、插件提供的、管理员共享的都一样算），
-// 本机引擎（local）还要 /health 就绪——没起的本机模型不算能用。
+// 本机模型插件的型号（规格带 local）还要此刻已加载——插件说 loaded:false 的不算能用（没说 = 不知道，照算）。
 //
 // 计价口径 = 这个实例实际怎么付钱：dimensio 没有订阅额度那一说，云端一律按各家 API 价（快照里的 cost）；
 // 本机模型不按 token 计费，记 0 元——但一张卡一次只服务一路，并行派出去会排队，所以本机模型只在「这一档没有云端模型够得着」
@@ -45,9 +45,8 @@ import { MK, type RatingRow, type RatingsIndex as Ratings, type RatingsSnapshot 
 import { allProviders, canonicalModelId, clampEffort, defaultEffort, modelSpec, EFFORT_ORDER, type ModelSpec, type ProviderSpec } from "../catalog.ts";
 import { hasKey, resolveKey } from "../config.ts";
 import { disabledProviders } from "../tenant.ts";
-import { engineOfModel, localEngineReady, type LocalEngine } from "../localai.ts";
+import { isLegacyLocal, legacyThinking, resolveLegacyProvider } from "../legacy-local.ts";
 import { prefValue } from "../prefs.ts";
-import { inTestProcess } from "../paths.ts";
 import type { ProviderId } from "../providers/types.ts";
 import type { ThinkingLevel } from "./turn.ts";
 import {
@@ -96,35 +95,11 @@ export const normKey = (s: unknown): string => MK.normKey(s);
 const familyFor = (id: string, label: string, R: Ratings): RatingRow[] | null => MK.familyOf(R, id, label);
 const bestByEffort = (fam: RatingRow[]): RatingRow[] => MK.bestByEffort(fam);
 
-// ── 能用的模型 ────────────────────────────────────────────────────────────────
-// 本机引擎就绪与否：探一次 /health 记 30 秒；系统提示是同步拼的，只读缓存（没探过 = 不算能用）
-const LOCAL_TTL_MS = 30_000;
-const localSeen = new Map<LocalEngine, { ok: boolean; at: number }>();
-let localOverride: ((engine: LocalEngine) => boolean) | null = null;
-export function setLocalReadyForTests(fn: ((engine: LocalEngine) => boolean) | null): void {
-  localOverride = fn;
-  localSeen.clear();
-}
-function localReady(engine: LocalEngine): boolean {
-  if (localOverride) return localOverride(engine);
-  return localSeen.get(engine)?.ok === true;
-}
-export async function refreshLocalReady(): Promise<void> {
-  // 测试进程不去碰本机端口（结果会随这台机器上起没起模型而变）：没设覆盖就一律当没起
-  if (localOverride || inTestProcess() || disabledProviders().has("local")) return;
-  const now = Date.now();
-  await Promise.all(
-    (["qwen", "strata"] as LocalEngine[]).map(async (e) => {
-      const seen = localSeen.get(e);
-      if (seen && now - seen.at < LOCAL_TTL_MS) return;
-      localSeen.set(e, { ok: await localEngineReady(e).catch(() => false), at: Date.now() });
-    }),
-  );
-}
-
+// ── 能用的模型 ──────────────────────────────────────────────────────────────
+// 本机模型插件的型号：规格带 local / loaded（插件加载、卸载时当场更新 plugin-providers.json，这边按 mtime 现读），
+// loaded:false 的不算能用；不用再自己探本机端口。
 type Billing = "api" | "plan" | "local";
 function billingOf(p: ProviderId): Billing {
-  if (p === "local") return "local";
   if (p === "kimi") return "plan";
   if (p === "mimo" && resolveKey("mimo")?.startsWith("tp-")) return "plan";
   return "api";
@@ -146,10 +121,10 @@ export function usableModels(): UsableModel[] {
   for (const p of allProviders() as ProviderSpec[]) {
     if (off.has(p.id) || !hasKey(p.id) || p.custom?.hidden) continue;
     for (const m of p.models as ModelSpec[]) {
-      if (p.id === "local" && !localReady(engineOfModel(m.id))) continue;
+      if (m.local && m.loaded === false) continue;
       out.push({
         provider: p.id, providerName: p.name, model: m.id, label: m.label || m.id,
-        efforts: m.efforts?.length ? m.efforts : ["off"], ctx: m.ctx ?? 0, image: m.image, billing: billingOf(p.id),
+        efforts: m.efforts?.length ? m.efforts : ["off"], ctx: m.ctx ?? 0, image: m.image, billing: m.local ? "local" : billingOf(p.id),
       });
     }
   }
@@ -235,8 +210,15 @@ export interface Tier {
 
 const sameModel = (a: UsableModel, b: UsableModel) => a.provider === b.provider && a.model === b.model;
 
+function legacyOverride(raw: PortableOverride): PortableOverride {
+  const r = resolveLegacyProvider(raw.provider!, raw.model);
+  const effort = raw.effort.trim() as ThinkingLevel;
+  return { ...raw, ...r, effort: EFFORT_ORDER.includes(effort) ? legacyThinking(effort, modelSpec(r.provider as ProviderId, r.model)?.efforts) : raw.effort };
+}
 // 档位自定义 → 候选里的那一格。同一个型号挂在几家时每家各借一格，取最便宜的（同价先 Anthropic 自家，再按目录顺序）
-function overrideCell(list: Candidate[], ov: PortableOverride): Candidate | null {
+function overrideCell(list: Candidate[], raw: PortableOverride): Candidate | null {
+  // 旧的本机厂商（local / strata-orca）：换成接替它的插件服务与型号（旧 id 按别名认）；没有插件接管就找不到格子，走判定线
+  const ov = raw.provider && isLegacyLocal(raw.provider) ? legacyOverride(raw) : raw;
   const want = normKey(ov.model);
   const sameId = list.filter((c) => normKey(c.model) === want);
   const own = ov.provider ? sameId.filter((c) => c.provider === ov.provider) : [];
@@ -364,7 +346,6 @@ export function dispatchSection(
   const text = String(opts.text ?? prefValue<string>("subagentDispatch")).trim();
   const lines: string[] = [];
   if (on) {
-    void refreshLocalReady(); // 本机引擎的就绪状态给下一个会话用（这次按缓存）
     const usable = opts.models ?? usableModels();
     const L = buildLadder(usable);
     const head = "For each sub-agent (Agent tool, Workflow agent()) pick the model and effort by how hard ITS task is instead of inheriting this session's — the user explicitly asks for this.";
@@ -405,7 +386,6 @@ function governedSection(policy: DimPolicy, tools: DispatchTools, models?: Usabl
     session: tools.session && policy.scope.session,
   };
   if (!sc.agent && !sc.workflow && !sc.session) return "";
-  void refreshLocalReady();
   const usable = models ?? usableModels();
   const L = buildLadder(usable, loadRatings(), { strategy: policy.strategy, allowThirdParty: policy.allowThirdParty });
   const via = [sc.agent && "Agent tool", sc.workflow && "Workflow agent()"].filter(Boolean).join(", ");
@@ -445,7 +425,6 @@ export async function ladderPreview(
   { strategy, allowThirdParty = true }: { strategy?: PolicyStrategy | null; allowThirdParty?: boolean } = {},
   models?: UsableModel[],
 ) {
-  if (!models) await refreshLocalReady();
   const usable = models ?? usableModels();
   const R = loadRatings();
   const L = buildLadder(usable, R, { strategy, allowThirdParty });
@@ -470,6 +449,9 @@ export interface Routed {
   thinking?: ThinkingLevel;
   auto?: TierKey;
 }
+// 子 agent 点名了旧的本机厂商、插件又没装：给模型看的报错（英文，同这一层别的报错）
+const LEGACY_LOCAL_ERROR = 'the built-in "local" provider was moved to the bridge plugin "本机模型" (Local models), which is not installed or not enabled here; pick another model';
+
 /** 这个子 agent / 会话是从哪条路派的：agent = Agent 工具，workflow = Workflow 的 agent()，session = StartSession。 */
 export type DispatchVia = "agent" | "workflow" | "session";
 
@@ -495,7 +477,6 @@ export async function routeSubAgentModel(
     const policy = currentDispatchPolicy();
     const governed = !!policy && policy.enabled && (via === "workflow" ? policy.scope.workflow : via === "session" ? policy.scope.session : policy.scope.subagent);
     if (governed) {
-      if (!models) await refreshLocalReady();
       const L = buildLadder(models ?? usableModels(), loadRatings(), { strategy: policy!.strategy, allowThirdParty: policy!.allowThirdParty });
       const tier = L?.tiers.find((t) => t.key === key);
       return tier ? { provider: tier.pick.provider, model: tier.pick.model, thinking: tier.pick.effort, auto: key } : fallback;
@@ -503,7 +484,6 @@ export async function routeSubAgentModel(
     // 策略管不着这条路（关着 / 没勾 / 取不到）：StartSession 不解析 auto；子 agent 按改造前的默认解析
     if (via === "session") return {};
     if (prefValue<boolean>("subagentLadder")) {
-      if (!models) await refreshLocalReady();
       const L = buildLadder(models ?? usableModels());
       const tier = L?.tiers.find((t) => t.key === key);
       if (tier) return { provider: tier.pick.provider, model: tier.pick.model, thinking: tier.pick.effort, auto: key };
@@ -513,11 +493,17 @@ export async function routeSubAgentModel(
   // 「服务:型号」：冒号前是一个存在的厂商 id 才拆（型号 id 自己也可能带冒号，如 llama3:8b）
   const at = raw.indexOf(":");
   if (at > 0) {
-    const pid = raw.slice(0, at);
+    let pid = raw.slice(0, at);
+    let m = raw.slice(at + 1);
+    // 旧的本机厂商（local:strata-orca，子 agent 定义 / 旧的调用策略里还存着）：换成接替它的插件服务；没有插件接管就说清楚
+    if (isLegacyLocal(pid)) {
+      const r = resolveLegacyProvider(pid, m);
+      if (isLegacyLocal(r.provider)) return { error: LEGACY_LOCAL_ERROR };
+      ({ provider: pid, model: m } = r);
+    }
     const spec = allProviders().find((p) => p.id === pid);
     if (spec) {
-      const m = raw.slice(at + 1);
-      // 旧 id（如 strata-orca）按目录别名认，派发时落到现行 id
+      // 旧 id（如 strata-orca）按型号登记的别名认，派发时落到现行 id
       if (!modelSpec(spec.id, m)) return { error: `provider "${pid}" has no model "${m}"` };
       return { provider: spec.id, model: canonicalModelId(spec.id, m) };
     }

@@ -62,6 +62,8 @@ import { readSessionMessages, sessionMarkdown } from './sessions/history-parse.m
 import { displayTitle, locateSession } from './sessions/lookup.mjs';
 import { readSessionTitle, sessionFingerprint, trimTitle } from './sessions/transcript-text.mjs';
 import { pluginOriginOf } from './sessions/plugin-origin.mjs';
+import { isModeShape } from '../runtime/claude-modes.mjs';
+const shapeTag = (v) => v === 'project' || isModeShape(v);   // 侧栏要认的会话形态：项目对话 / 插件运行模式
 export { sessionFingerprint, trimTitle, readSessionTitle } from './sessions/transcript-text.mjs';
 export { sessionMarkdown, readSessionMessages } from './sessions/history-parse.mjs';
 export { _historyStats, readSessionHistory } from './sessions/history-cache.mjs';
@@ -313,7 +315,8 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       // 直接父（bridge 派生的才有）：会话信息面板的「相关会话」卡、工具行的跳转用；parentId 是顶层祖先（侧栏只缩进一级）
       ...(fam.parentOf.has(f.id) ? { spawnedBy: fam.parentOf.get(f.id) } : {}),
       // 项目对话（runtime/project-mode.mjs）：侧栏行换项目图标，它下面的子会话叫讨论串
-      ...(chatPrefsFor(ctx, f.id)?.shape === 'project' ? { shape: 'project' } : {}),
+      // 插件运行模式（runtime/claude-modes.mjs）：shape = 'mode:<插件>/<模式>'，侧栏行带模式的图标
+      ...(shapeTag(chatPrefsFor(ctx, f.id)?.shape) ? { shape: chatPrefsFor(ctx, f.id).shape } : {}),
       title: titles.get(f.id)?.title || '',
       ...(f.arch ? { archived: true, archivedReason: f.arch.reason, ...(f.arch.at ? { archivedAt: f.arch.at } : {}) } : {}),
     }));

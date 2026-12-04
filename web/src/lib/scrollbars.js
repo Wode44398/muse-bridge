@@ -64,7 +64,10 @@ function isSash(el) {
 }
 
 // 视口坐标 (x, y) 是否落在 el 滚动条的拇指上。拇指位置按几何推算，所以平时隐身、还没浮出的拇指也算。
-// 标准属性（scrollbar-width / scrollbar-color）画的是原生条，两端各有一枚箭头按钮，长度按条宽估。
+// 两种条按该元素的计算样式分辨，不按分页猜：
+//   · 伪元素自绘的（全站浮隐款、Claude 分页常显款都是）：没有箭头按钮，拇指最短 32px（app.css 的 min-height/min-width）；
+//   · 元素自己写了标准 scrollbar-width / scrollbar-color 的（伪元素随之失效、Chromium 原生画）：两端各一枚箭头，
+//     长度按条宽估，拇指最短约 18px。Claude 分页撤掉了标准属性之后只剩个别组件（如文件卡 .fd-sc）还走这一支。
 function onThumb(el, x, y) {
   const cw = el.clientWidth, ch = el.clientHeight;
   if (!cw || !ch) return false;

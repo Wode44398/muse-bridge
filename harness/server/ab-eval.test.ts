@@ -15,11 +15,12 @@ import type { StreamEvent } from "./agent/events.ts";
 import type { PersistedSession } from "./store.ts";
 import { say, useTool } from "./test-harness/scripted-adapter.ts";
 import { openaiSse } from "./test-harness/wire-fakes.ts";
+import { LOCAL_PLUGIN_ID, writeLocalPlugin } from "./test-harness/local-plugin.ts";
 
 const HARNESS = path.resolve(import.meta.dirname, "..");
 // 这一臂看不到本机任何真 key（本来也用不上：provider 是假服务）
 const NO_KEYS = Object.fromEntries(
-  ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "VISION_API_KEY", "ZHIPU_API_KEY", "KIMI_API_KEY", "MOONSHOT_API_KEY", "MIMO_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "LOCAL_API_KEY"].map((k) => [k, ""]),
+  ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "QWEN_API_KEY", "VISION_API_KEY", "ZHIPU_API_KEY", "KIMI_API_KEY", "MOONSHOT_API_KEY", "MIMO_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"].map((k) => [k, ""]),
 );
 
 const tempDir = (t: TestContext, prefix: string): string => {
@@ -143,8 +144,11 @@ test("Q6 A/B 管线：真 harness 进程 + 假 provider 跑陷阱任务——判
     await arm?.stop(); // 先收尸（它还开着 server.log），再删临时根
     fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 });
   });
-  arm = await startArm({ name: "head", harnessDir: HARNESS, port: await freePort(), root: path.join(work, "arm-head"), extraEnv: NO_KEYS });
-  const provider = { provider: "local", model: "ab-stub", baseUrl: stub.baseUrl };
+  // 假服务挂成本机模型插件那张卡（12-04 起本机模型是 bridge 插件）
+  const providersDir = path.join(work, "custom-providers");
+  writeLocalPlugin(providersDir, { baseUrl: stub.baseUrl, models: [{ id: "ab-stub", loaded: true }] });
+  arm = await startArm({ name: "head", harnessDir: HARNESS, port: await freePort(), root: path.join(work, "arm-head"), extraEnv: { ...NO_KEYS, DIMENSIO_CUSTOM_PROVIDERS_DIR: providersDir } });
+  const provider = { provider: LOCAL_PLUGIN_ID, model: "ab-stub" };
 
   // 做对：Grep 定位 → Write 答案 → 答复收工（瘦身 P0-1：收工不再交记忆审计）
   stub.script([

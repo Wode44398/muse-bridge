@@ -307,3 +307,22 @@ test('模型请求中间件：依次改、only own 只管自己的服务、出�
   await kernel.setEnabled(id, false);
   assert.equal(MS.hasModelMiddleware(), false, '停用后撤掉');
 });
+
+test('本机模型插件要的核心能力（12-04）：agents() 列上 codex、能力名、停用原因传到 onDispose', async () => {
+  const { PLUGIN_FEATURES } = await import('./engines.mjs');
+  for (const f of ['dispose.reason', 'models.codex', 'models.agentHeader', 'models.local', 'models.takeover']) assert.ok(PLUGIN_FEATURES.includes(f), f);
+  let agents = null, has = null;
+  const reasons = [];
+  const id = await addPlugin((ctx) => {
+    agents = ctx.models.agents();
+    has = ctx.has('models.codex');
+    ctx.onDispose((...args) => reasons.push(args.length ? 'arg' : ctx.disposeReason));
+  });
+  assert.deepEqual(agents.map((a) => a.id), ['claude', 'dimensio', 'codex', 'agy']);   // 9.73 起 Antigravity 也能接外接模型
+  assert.equal(agents.find((a) => a.id === 'agy').label, 'Antigravity');
+  assert.equal(agents.find((a) => a.id === 'codex').label, 'Codex');
+  assert.equal(typeof agents.find((a) => a.id === 'codex').available, 'boolean');
+  assert.equal(has, true);
+  await kernel.setEnabled(id, false);
+  assert.deepEqual(reasons, ['disable']);
+});

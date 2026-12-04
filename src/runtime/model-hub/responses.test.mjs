@@ -530,11 +530,18 @@ test('codex 去向：老数据不加 codex；勾了才发布、带 Responses 地
   }
 });
 
-test('model-services：codex 只收带 Responses 地址的服务；老规格（不写 agents）照旧只给 claude / dimensio', () => {
+test('model-services：codex 只收带 Responses 地址的服务（openai 协议的插件服务由网关自动给）；老规格（不写 agents）照旧只给 claude / dimensio', () => {
   const spec = { id: 'svc-x', name: 'X', protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', models: [{ id: 'mx' }] };
+  // 12-04 起：openai 协议的插件服务点了 codex，网关（上面的用例已经起好）自动给它一个 Responses 地址
   const a = S.provideModelService('t-plugin', 'T', { ...spec, agents: ['codex'] });
-  assert.equal(S.modelServices('codex').some((x) => x.models.some((m) => m.id === 'mx')), false, '没有 responsesUrl：codex 去向去掉');
+  const auto = S.modelServices('codex').find((x) => x.models.some((m) => m.id === 'mx'));
+  assert.ok(auto, 'openai 协议：网关代出 Responses 端点，codex 去向留下');
+  assert.equal(auto.responsesUrl, G.gatewayUrl('plugin:' + S.serviceHash('t-plugin', 'svc-x', 16), 'responses'));
   a.dispose();
+  // 别的协议没法翻：照旧去掉 codex
+  const an = S.provideModelService('t-plugin', 'T', { ...spec, protocol: 'anthropic', agents: ['codex'] });
+  assert.equal(S.modelServices('codex').some((x) => x.models.some((m) => m.id === 'mx')), false, 'anthropic 协议没有 responsesUrl：codex 去向去掉');
+  an.dispose();
   const b = S.provideModelService('t-plugin', 'T', { ...spec, agents: ['codex', 'claude'], responsesUrl: 'http://127.0.0.1:9/k/svc-x/responses/' });
   const c = S.modelServices('codex').find((x) => x.models.some((m) => m.id === 'mx'));
   assert.equal(c.responsesUrl, 'http://127.0.0.1:9/k/svc-x/responses');
@@ -545,4 +552,132 @@ test('model-services：codex 只收带 Responses 地址的服务；老规格（�
   assert.ok(S.modelServices('dimensio').some((x) => x.models.some((m) => m.id === 'mx')));
   assert.equal(S.modelServices('codex').some((x) => x.models.some((m) => m.id === 'mx')), false);
   d.dispose();
+});
+
+test('插件服务给 Codex（12-04）：网关 plugin: 段翻成 Chat、带插件自己的 Key 与 x-bridge-agent、丢掉进来的鉴权；注释行 → response.in_progress；档位按插件规格写', async () => {
+  const seen = [];
+  const up = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      seen.push({ path: req.url, auth: req.headers.authorization, agent: req.headers['x-bridge-agent'], body: raw ? JSON.parse(raw) : null });
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      // 本机模型加载中：先几行注释（插件每 5 秒一行），再出正文
+      res.write(': queued 0s\n\n');
+      setTimeout(() => {
+        res.write(': loading 35%\n\n');
+        res.end(chatSse([{ choices: [{ index: 0, delta: { content: '你好' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } }, '[DONE]']));
+      }, 30);
+    });
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const svc = S.provideModelService('local-models', '本机模型', {
+    id: 'default', name: '本机模型', protocol: 'openai', baseUrl: `http://127.0.0.1:${up.address().port}/v1`, apiKey: 'plug-key', authStyle: 'bearer',
+    agents: ['claude', 'dimensio', 'codex'],
+    models: [{
+      id: 'qwen3.8-27b', label: 'Qwen3.8 27B', agents: ['codex', 'dimensio'], contextWindow: 131072, maxOutput: 32768, vision: true, thinking: 'effort',
+      efforts: [
+        { id: 'off', name: '关', value: { chat_template_kwargs: { enable_thinking: false } } },
+        { id: 'low', name: 'low', value: { chat_template_kwargs: { reasoning_effort: 'low' } } },
+        { id: 'xhigh', name: 'xhigh', value: { chat_template_kwargs: { reasoning_effort: 'xhigh' } } },
+      ],
+      effortDefault: 'xhigh', local: true, loaded: false, aliases: ['strata-orca'],
+    }, { id: 'claude-only-m', agents: ['claude'] }],
+  });
+  try {
+    const pub = S.modelServices('codex').find((x) => x.plugin === 'local-models');
+    assert.ok(pub?.responsesUrl, '插件服务拿到网关的 Responses 地址');
+    assert.deepEqual(pub.models.map((m) => m.id), ['qwen3.8-27b']);
+    const base = pub.responsesUrl;
+    const m = await (await fetch(base + '/models')).json();
+    assert.deepEqual(m.data.map((x) => x.id), ['qwen3.8-27b'], 'GET /models 只列勾给 codex 的');
+    // 模型中心总览：插件行带插件 id（前端据此打开插件面板）
+    const row = O.hubOverview().plugins.find((x) => x.id === 'local-models/default');
+    assert.equal(row.pluginId, 'local-models');
+    assert.equal(row.plugin, '本机模型');
+    assert.equal('kinds' in row, false, '文本服务的行不带 kinds');
+    // 接管 Media Studio 本机图像模型的服务（agents: []）：去向显示成 Media Studio、数的是图像模型
+    const img = S.provideModelService('local-models', '本机模型', {
+      id: 'image', name: '本机模型 · 图像', protocol: 'openai', baseUrl: 'http://127.0.0.1:9/image/qwen-image-2.1-local', apiKey: 'k',
+      agents: [], takeover: { studio: 'local' }, models: [{ id: 'qwen-image-2.1-local', label: 'Qwen Image 2.1', local: true, loaded: false }],
+    });
+    try {
+      const irow = O.hubOverview().plugins.find((x) => x.id === 'local-models/image');
+      assert.deepEqual(irow.agents, ['studio']);
+      assert.deepEqual(irow.kinds, { image: 1 });
+      for (const a of S.MODEL_AGENTS) assert.equal(S.modelServices(a).some((x) => x.sid === 'image'), false, `${a} 看不到图像服务`);
+    } finally { img.dispose(); }
+
+    // Codex 的 hub 路由会带插件的 Key 打网关：网关不转发它，自己按插件的 Key 重新生成
+    const res = await fetch(base + '/responses', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer from-codex' },
+      body: JSON.stringify({ model: 'qwen3.8-27b', stream: true, reasoning: { effort: 'none' }, input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }] }),
+    });
+    assert.equal(res.status, 200);
+    const evs = await sseOfResponse(res);
+    const types = evs.map((e) => e.type);
+    assert.equal(types[0], 'response.created');
+    assert.equal(types.filter((t) => t === 'response.in_progress').length, 2, '两行注释 → 两条 in_progress');
+    assert.ok(types.indexOf('response.in_progress') < types.indexOf('response.output_item.added'), '保活在正文之前');
+    assert.equal(evs.at(-1).type, 'response.completed');
+    assert.equal(evs.at(-1).response.usage.total_tokens, 7);
+    const s = seen.at(-1);
+    assert.equal(s.path, '/v1/chat/completions');
+    assert.equal(s.auth, 'Bearer plug-key', '鉴权是插件自己的 Key');
+    assert.equal(s.agent, 'codex');
+    assert.equal(s.body.model, 'qwen3.8-27b');
+    assert.deepEqual(s.body.chat_template_kwargs, { enable_thinking: false }, 'Codex 的 none → 插件的「关」档（插件给的规格生效）');
+    assert.equal(s.body.max_tokens <= 32768, true, '输出上限按插件给的 maxOutput');
+
+    // 网关的 openai 段不能直接打插件服务
+    const direct = await fetch(base.replace(/\/responses$/, '/openai') + '/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(direct.status, 404);
+
+    // 撤掉之后网关不认它了
+    svc.dispose();
+    const gone = await fetch(base + '/models');
+    assert.equal(gone.status, 404);
+  } finally {
+    try { svc.dispose(); } catch {}
+    await new Promise((r) => up.close(r));
+  }
+});
+
+test('model-services 新字段（12-04）：takeover / local / loaded / aliases 规整；网关起来前登记的，注入自动地址时补上 codex', () => {
+  const a = S.provideModelService('lm', 'LM', {
+    protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', agents: ['dimensio'],
+    takeover: { dimensio: 'local', codex: 'Bad1', other: 'x', studio: 'local' },
+    models: [{ id: 'q', local: true, loaded: 'yes', aliases: ['strata-orca', 'Bad Alias', 'q', 'strata-orca', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'] }, { id: 'plain' }],
+  });
+  const s = S.modelServices().find((x) => x.plugin === 'lm');
+  assert.deepEqual(s.takeover, { dimensio: 'local', studio: 'local' }, '键限四个 agent + studio、值限小写字母');
+  assert.deepEqual(S.TAKEOVER_KEYS, [...S.MODEL_AGENTS, 'studio']);
+  assert.equal(S.MODEL_AGENTS.includes('studio'), false, 'studio 不是 agent');
+  const q = s.models.find((m) => m.id === 'q');
+  assert.equal(q.local, true);
+  assert.equal('loaded' in q, false, '不是布尔的不带');
+  assert.deepEqual(q.aliases, ['strata-orca', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'], '合规、去重、不含自己、最多 8 个');
+  const plain = s.models.find((m) => m.id === 'plain');
+  assert.deepEqual(Object.keys(plain), ['id'], '没给的不加字段（老插件拿到的形状不变）');
+  a.update({ models: [{ id: 'q', local: true, loaded: true }] });
+  assert.equal(S.modelServices().find((x) => x.plugin === 'lm').models[0].loaded, true, 'update 换上新的 loaded');
+  const bad = S.provideModelService('lm', 'LM', { id: 'bad', protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', takeover: 'local', models: ['m'] });
+  assert.equal('takeover' in S.modelServices().find((x) => x.sid === 'bad'), false, 'takeover 不是对象 = 不带');
+  bad.dispose();
+  a.dispose();
+
+  // 先没有注入（网关没起来）：codex 被去掉；注入后重算、bump 一次，codex 回来
+  S.setAutoResponsesUrl(null);
+  const b = S.provideModelService('lm2', 'LM2', { protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', agents: ['codex'], models: ['m'] });
+  assert.equal(S.modelServices('codex').some((x) => x.plugin === 'lm2'), false);
+  const rev = S.modelServicesRev();
+  S.setAutoResponsesUrl((plugin, sid) => (plugin === 'model-hub' ? '' : G.gatewayUrl('plugin:' + S.serviceHash(plugin, sid, 16), 'responses')));
+  assert.ok(S.modelServicesRev() > rev, '重算后通知订阅者');
+  const c = S.modelServices('codex').find((x) => x.plugin === 'lm2');
+  assert.ok(c && c.autoResponses === true);
+  // 句柄照常能 update / dispose（重算换了记录对象）
+  b.update({ name: 'LM2 新名' });
+  assert.equal(S.modelServices('codex').find((x) => x.plugin === 'lm2').name, 'LM2 新名');
+  b.dispose();
+  assert.equal(S.modelServices().some((x) => x.plugin === 'lm2'), false);
 });

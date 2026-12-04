@@ -10,7 +10,6 @@ export type EnvArea =
   | "服务" // 端口、绑定、令牌、来源白名单
   | "路径" // 数据目录与文件的位置
   | "厂商" // 模型厂商的 key / 型号 / 地址
-  | "本机模型" // llama.cpp 本机 provider
   | "知识与记忆"
   | "联网搜索"
   | "网络" // 出站代理与探测
@@ -89,16 +88,6 @@ export const ENV_REGISTRY: readonly EnvVar[] = [
   { name: "GEMINI_MODEL", area: "厂商", description: "Gemini 默认型号", default: "目录里的默认" },
   { name: "GEMINI_BASE_URL", area: "厂商", description: "Gemini 接口地址", default: "目录里的地址" },
 
-  // ── 本机模型 ──
-  { name: "LOCAL_API_KEY", area: "本机模型", description: "本机 llama.cpp 的 key（一般随便填）", default: "local", secret: true },
-  { name: "LOCAL_MODEL", area: "本机模型", description: "本机默认型号", default: "目录里的默认" },
-  { name: "LOCAL_BASE_URL", area: "本机模型", description: "本机 llama-server 地址", default: "目录里的地址" },
-  { name: "LOCAL_START_SCRIPT", area: "本机模型", description: "「本机」胶囊启动模型用的脚本", default: "E:\\LLM\\start-qwen.bat" },
-  { name: "LOCAL_AI_SETTINGS", area: "本机模型", description: "「本机」面板里的启动参数（上下文 / 缓存精度 / 视觉 / MTP）存放位置", default: "启动脚本同目录的 local-ai.json" },
-  { name: "STRATA_START_SCRIPT", area: "本机模型", description: "Strata（Qwen3.8 Flash Next 125B，几个量化变体共用）的启动脚本；变体经 STRATA_VARIANT 交给它", default: "E:\\Strata\\start-strata.bat" },
-  { name: "STRATA_BASE_URL", area: "本机模型", description: "Strata 服务地址（不带 /v1）", default: "http://127.0.0.1:8081" },
-  { name: "STRATA_AI_SETTINGS", area: "本机模型", description: "Strata 的启动参数存放位置", default: "启动脚本同目录的 local-ai.json" },
-
   // ── 知识与记忆 ──
   { name: "KNOWLEDGE_AUTO_SEMANTIC", area: "知识与记忆", description: "每轮自动召回是否带语义检索；0 = 只用关键词", default: "开" },
   { name: "KNOWLEDGE_EMBEDDING_API_KEY", area: "知识与记忆", description: "语义检索的 embedding key；没有就用通义 key", secret: true },
@@ -136,7 +125,7 @@ export const ENV_REGISTRY: readonly EnvVar[] = [
   // ── 网络 ──
   { name: "DIMENSIO_OUTBOUND_PROXY", area: "网络", description: "出站代理：auto（探测本机代理）/ off（直连）/ 代理地址", default: "auto" },
   { name: "BRIDGE_PROXY_PORTS", area: "网络", description: "auto 模式下探测的本机代理端口（逗号分隔）" },
-  { name: "BRIDGE_PROXY_PROBES", area: "网络", description: "判断代理能不能出海的探测地址（逗号分隔）", default: "google generate_204 两个" },
+  { name: "BRIDGE_PROXY_PROBES", area: "网络", description: "判断代理能不能出海的探测地址（逗号分隔）", default: "google generate_204 两个（HTTPS 与明文各一份）" },
 
   // ── 超时与重试 ──
   { name: "DIMENSIO_STREAM_FIRST_BYTE_MS", area: "超时与重试", description: "模型流式响应首字节最多等多久", default: "300000" },

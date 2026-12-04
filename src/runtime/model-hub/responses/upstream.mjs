@@ -45,11 +45,14 @@ function feedChat(j, b, usage, onCall) {
 }
 const chatIncomplete = (finish) => (finish === 'length' ? 'max_output_tokens' : finish === 'content_filter' ? 'content_filter' : '');
 
+// onComment(builder)：上游发了一行 SSE 注释（保活 / 加载进度），调用方据此给下游发保活事件
+const commentHook = (onComment, b) => (onComment ? { onComment: () => onComment(b) } : {});
+
 /** Chat Completions 的流式分块。usage 在最后一块（stream_options.include_usage），有的上游放在带 finish_reason 的那块。 */
-export async function pumpChat(stream, b, { signal, onCall } = {}) {
+export async function pumpChat(stream, b, { signal, onCall, onComment } = {}) {
   const usage = { input: 0, cached: 0, output: 0, reasoning: 0 };
   let finish = '', done = false;
-  for await (const { data } of readSse(stream, signal)) {
+  for await (const { data } of readSse(stream, signal, commentHook(onComment, b))) {
     if (!data) continue;
     if (data.trim() === '[DONE]') { done = true; break; }
     let j;
@@ -69,7 +72,7 @@ export function feedChatJson(j, b, { onCall } = {}) {
 }
 
 /** Anthropic Messages 的事件流。input 含缓存命中与写入（Codex 口径的 input_tokens 是整段输入）。 */
-export async function pumpMessages(stream, b, { signal } = {}) {
+export async function pumpMessages(stream, b, { signal, onComment } = {}) {
   const u = { in: 0, read: 0, write: 0, out: 0 };
   const take = (x) => {
     if (!x) return;
@@ -80,7 +83,7 @@ export async function pumpMessages(stream, b, { signal } = {}) {
   };
   const blocks = new Map();   // index → 'thinking' | 'text' | 'tool'
   let stop = '', ended = false;
-  for await (const { data } of readSse(stream, signal)) {
+  for await (const { data } of readSse(stream, signal, commentHook(onComment, b))) {
     if (!data) continue;
     let j;
     try { j = JSON.parse(data); } catch { continue; }

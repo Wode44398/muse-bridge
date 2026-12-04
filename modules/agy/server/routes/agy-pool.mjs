@@ -9,6 +9,7 @@ import {
   localAccountId,
   noteAccountMeta,
   setActive,
+  setFreeze,
   addAccount,
   updateAccount,
   moveAccount,
@@ -93,6 +94,17 @@ export function registerAgyPoolRoutes(router, { agyCtx, parseJsonBody, sendJson 
       accounts: listAccounts(),
       router: routerStatus(),
     });
+  });
+
+  // 冻结 / 解冻：{ id, frozen, forMs? }（forMs 0 = 直到手动解冻）。冻结的号不接新请求、路由不选它；冻的是激活号就当场换走。
+  router.on('POST', '/api/agy/pool/freeze', async (req, res) => {
+    const ctx = agyCtx(req, res); if (!ctx) return;
+    const body = await parseJsonBody(req, res); if (!body) return;
+    if (typeof body.frozen !== 'boolean') { sendJson(res, 400, { error: '缺少 frozen' }); return; }
+    const r = setFreeze(String(body.id || '').trim(), { frozen: body.frozen, forMs: Number(body.forMs) || 0 });
+    if (r.error) { sendJson(res, 400, r); return; }
+    if (r.switchedTo) refreshAgentStatus();
+    sendJson(res, 200, { ...r, accounts: listAccounts(), router: routerStatus() });
   });
 
   router.on('POST', '/api/agy/pool/move', async (req, res) => {

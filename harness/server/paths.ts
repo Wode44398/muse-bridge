@@ -106,6 +106,12 @@ export function worktreesRoot(): string {
   return guard("子 agent worktree 目录", path.join(path.dirname(configFile()), "worktrees"));
 }
 
+// 分段上传的暂存目录（upload-chunks.ts）：每个进行中的上传一个 <上传 id>.part，最后一段到齐才搬进工作区。放在服务端自己的
+// 数据目录里（同运行配置目录、跟着数据目录走），不放工作区——客户端给的 id / 路径都碰不到它的位置；不另设环境变量。
+export function uploadStagingDir(): string {
+  return guard("分段上传暂存目录", path.join(path.dirname(configFile()), "upload-staging"));
+}
+
 // 用户级的 agent 定义目录（Claude Code 的 ~/.claude/agents 与 dimensio 自己的 ~/.dimensio/agents）。测试进程只认临时目录下的
 // （测试把 HOME / USERPROFILE 指到临时目录才读得到），否则一个都不给。
 export function userAgentDirs(): string[] {

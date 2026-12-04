@@ -16,6 +16,7 @@
     loadAgyPoolUsage,
     activateAgyAccount,
     moveAgyAccount,
+    setAgyFreeze,
     addAgyAccountManual,
     updateAgyAccount,
     deleteAgyAccount,
@@ -32,6 +33,9 @@
     runningOn,
     acctById,
   } from '../../../../lib/agy/pool.svelte.js';
+
+  import FreezeGroup from '../FreezeGroup.svelte';
+  import { frozenShort, isFrozenNow } from '../../../../lib/poolFreeze.svelte.js';
 
   let { pid = '', push, pop } = $props();
 
@@ -249,7 +253,7 @@
     <span class="av big" aria-hidden="true">{(accLabel(account.label) || '?').trim().charAt(0).toUpperCase()}</span>
     <div class="hero-name">{accLabel(account.label)}</div>
     <div class="hero-sub">
-      {smartRouting()
+      {isFrozenNow(account) ? frozenShort(account) : smartRouting()
         ? (runningOn(account.id) ? t('在跑 {n} 个任务', { n: runningOn(account.id) }) : t('空闲'))
         : account.active ? t('当前在用') : t('待用')}{planTag ? ' · ' + planTag : ''}{account.source === 'local' ? ' · ' + t('本机') : ''}
     </div>
@@ -280,8 +284,12 @@
     {/if}
   </div>
 
+  {#if agyPool.accounts.length > 1}
+    <FreezeGroup acc={account} onfreeze={(ms) => setAgyFreeze(account, true, ms)} onthaw={() => setAgyFreeze(account, false)} />
+  {/if}
+
   <div class="ig">
-    {#if !account.active && !smartRouting()}
+    {#if !account.active && !smartRouting() && !isFrozenNow(account)}
       <button class="r" type="button" onclick={() => activateAgyAccount(account)}>
         <span class="r-main"><span class="r-tx accent">{t('切到此号')}</span></span>
       </button>
@@ -396,11 +404,6 @@
         </button>
       {/if}
     </div>
-    <p class="gfoot">
-      {agyPool.authMode === 'cli'
-        ? t('通过本机 agy 在独立目录完成 Google 授权，不覆盖系统钥匙串里的默认登录。')
-        : t('授权后仅把刷新令牌保存在 Bridge 本地号池中，不覆盖本机 Antigravity 客户端登录。')}
-    </p>
   {/if}
 
   {#if agyPool.manualTokenSupported}

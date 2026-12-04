@@ -1,6 +1,7 @@
 <script>
-  // ChatGPT 订阅服务的连接面板（HubService 里替代 HsConn 的 'service' 模式）：没有地址、Key、鉴权方式、请求头、共享给成员。
-  //   名字、账号列表（邮箱 / 状态、重新登录、启停、删除）、多账号的用法、添加账号、管理用量、出站代理、启用、重新识别、删除服务。
+  // ChatGPT 订阅服务的连接面板（HubService 里替代 HsConn 的 'service' 模式）：没有地址、Key、鉴权方式、请求头。
+  //   名字、账号列表（邮箱 / 状态、重新登录、启停、删除）、多账号的用法、添加账号、管理用量、出站代理、启用、
+  //   共享给成员（同 HsConn：多用户服务器的管理员才有，cp.canShare）、重新识别、删除服务。
   // 两类改动分开存：名字 / 用法 / 开关是编辑态 ed，有改动时出「放弃 / 保存连接」（同 HsConn）；
   // 账号的启停、删除当场生效（hubPost('update', { lines })，只带 lines）——账号不是表单里的字，点了就该算数。
   // 重新登录 / 添加账号在行下（列表下）展开一块 HsChatgptLogin，一次只开一块。
@@ -14,6 +15,7 @@
   import { G, svg, ago } from './HsKit.js';
   import { cgAccounts, accountNeed, accountNote, accountName, linesPatch, usageUrlOf } from './chatgptKit.js';
   import { hubPost, loadHub } from '../../lib/modelHub.svelte.js';
+  import { cp, loadProviders, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
   import { uiConfirm } from '../../lib/dialogs.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { DUR } from '../../lib/motion.js';
@@ -24,15 +26,19 @@
     ondetect, onsaved, ondelete, dirty = $bindable(false), connErr = '', locked = false,
   } = $props();
 
-  // —— 编辑态：名字、多账号的用法、出站代理、启用 ——
+  // 「共享给成员」只有多用户服务器的管理员有（cp.canShare，随 Claude 服务的配置下发）：还没拉过就拉一次（同 HsConn）
+  if (!cp.ok && canUseCustomApi()) loadProviders();
+
+  // —— 编辑态：名字、多账号的用法、出站代理、启用、共享给成员 ——
   const fromSvc = (s) => ({
-    id: s.id, name: s.name || '', useProxy: s.useProxy !== false, enabled: s.enabled !== false,
+    id: s.id, name: s.name || '', useProxy: s.useProxy !== false, enabled: s.enabled !== false, members: s.members === true,
     strategy: s.strategy === 'round-robin' ? 'round-robin' : 'failover',
   });
   let ed = $state(null);
   function isDirty(e, s) {
     if (!e || !s || e.id !== s.id) return false;
     return e.name.trim() !== (s.name || '') || e.useProxy !== (s.useProxy !== false) || e.enabled !== (s.enabled !== false)
+      || (cp.canShare && e.members !== (s.members === true))
       || e.strategy !== (s.strategy === 'round-robin' ? 'round-robin' : 'failover');
   }
   const edDirty = $derived(isDirty(ed, svc));
@@ -70,7 +76,7 @@
     if (err) return false;
     busy = 'save';
     try {
-      const r = await hubPost('update', { id: svc.id, patch: { name, useProxy: ed.useProxy, enabled: ed.enabled, strategy: ed.strategy } });
+      const r = await hubPost('update', { id: svc.id, patch: { name, useProxy: ed.useProxy, enabled: ed.enabled, strategy: ed.strategy, ...(cp.canShare ? { members: ed.members } : {}) } });
       if (r.service) ed = fromSvc(r.service);
       // 这几样都不改识别要用的东西（账号与模型目录）：moved 恒为空
       onsaved?.(r.service || null, r.warnings || [], { moved: '' });
@@ -204,6 +210,12 @@
         <span class="swl">{t('启用这个服务')}</span>
         <SToggle checked={ed.enabled} label={t('启用这个服务')} onchange={(v) => { ed.enabled = v; }} />
       </label>
+      {#if cp.canShare}
+        <label class="sw">
+          <span class="swl">{t('共享给成员')}</span>
+          <SToggle checked={ed.members} label={t('共享给成员')} onchange={(v) => { ed.members = v; }} />
+        </label>
+      {/if}
     </div>
 
     {#if err || connErr}<p class="err" role="alert">{err || connErr}</p>{/if}

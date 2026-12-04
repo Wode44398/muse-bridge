@@ -3,7 +3,7 @@
 
 export type Protocol = "anthropic" | "openai" | "gemini";
 export type ThinkingKind = "none" | "budget" | "adaptive" | "effort";
-export type Source = "api" | "table" | "probe" | "guess" | "default" | "user";
+export type Source = "api" | "table" | "public" | "probe" | "guess" | "inherit" | "default" | "user";
 export type TierValue = string | number | boolean | Record<string, unknown> | null;
 
 export interface Tier {
@@ -87,6 +87,8 @@ export function bareModelId(id: unknown): string;
 export function guessKind(id: unknown, apiType?: unknown): "chat" | "other";
 export function thinkingTemplate(key: string, protocol: Protocol | string, opts?: { dflt?: string; route?: string; id?: string }): ThinkingShape | null;
 export function tableEntry(id: unknown): TableEntry | null;
+/** 型号表认不出时，同系列最近的旧版本（glm-5.5 → glm-5.4）。 */
+export function inheritEntry(id: unknown): { entry: TableEntry; from: string } | null;
 export function replayOf(id: unknown, opts?: { route?: string }): ReplayPolicy | null;
 export function replaysThinking(id: unknown, opts?: { route?: string }): boolean;
 /** 服务地址（或主机名）→ 线路（"openrouter"、"dashscope"；其余回 ""）。 */

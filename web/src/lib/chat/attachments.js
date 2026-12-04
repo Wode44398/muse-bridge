@@ -1,7 +1,7 @@
 // 消息附件：发送时记下服务端文件名、落缓存前换掉 blob:、取图失败自愈、历史附件与助手产物的 URL。
 
 import { getToken } from '../api.js';
-import { apiUrl, mediaFallbackUrl } from '../server.js';
+import { mediaUrl, contentUrl, mediaFallbackUrl } from '../server.js';
 import { claudeArtifactUrl, kindOf as previewKindOf } from '../preview.svelte.js';
 import { cacheMessages } from '../cache.js';
 import { t as tt } from '../i18n.js';   // 本文件的 t 是工具行/任务局部变量，翻译函数取别名 tt
@@ -83,14 +83,15 @@ export function revokeMessageBlobUrls(list) {
 // 走 /api/file。<img> 跨源带不了 Authorization，附 ?token=；见 auth.mjs 白名单。
 // 非图片也留着 file / rel：文件卡点开走统一查看器（pdf / office / md / 代码…），取原文件同一条路。
 const IMG_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'svg'];
+// 衍生档走 mediaUrl、原图走 contentUrl：新 apk 在家经局域网代理（<img> 直连 http 局域网会被当混合内容拦掉，见 server.js）
 function uploadRawUrl(file, thumb) {
   const t = getToken();
-  return apiUrl('/api/upload/raw?name=' + encodeURIComponent(file)
+  return (thumb ? mediaUrl : contentUrl)('/api/upload/raw?name=' + encodeURIComponent(file)
     + (thumb ? '&thumb=' + thumb : '') + (t ? '&token=' + encodeURIComponent(t) : ''));
 }
 function wsFileUrl(rel, thumb) {
   const t = getToken();
-  return apiUrl('/api/file?path=' + encodeURIComponent(rel)
+  return (thumb ? mediaUrl : contentUrl)('/api/file?path=' + encodeURIComponent(rel)
     + (thumb ? '&thumb=' + thumb : '') + (t ? '&token=' + encodeURIComponent(t) : ''));
 }
 // 每张图给两条 URL：

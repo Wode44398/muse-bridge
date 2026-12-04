@@ -1,5 +1,5 @@
 // dimensio 英文界面文案 · hx-lib-shell：工具动词、厂商与问候、档位胶囊、停靠卡提示、通知、分屏、斜杠命令、任务状态、
-// 设备名、本机 AI、附件、复制、会话引用、应用壳（App / Hero / ChatPane / DragLayer / ProjectDialog / Sheet）
+// 设备名、附件、复制、会话引用、应用壳（App / Hero / ChatPane / DragLayer / ProjectDialog / Sheet）
 //（键 = 中文原文，见 lib/i18n.ts）
 export default {
   // ── components/brand/ThemeMark.svelte：点标志切明暗 ──
@@ -37,8 +37,6 @@ export default {
   "智谱 · Z.ai": "Zhipu · Z.ai",
   "月之暗面": "Moonshot AI",
   "小米 · Xiaomi": "Xiaomi",
-  "dimensio::本机": "Local",
-  "llama.cpp · 离线": "llama.cpp · Offline",
   "夜深了": "Up late?",
   "早上好": "Good morning",
   "中午好": "Good afternoon",
@@ -126,10 +124,8 @@ export default {
   "在电脑上": "on your computer",
   "在{label}上": "on {label}",
 
-  // ── lib/localai.svelte.ts：本机 AI 状态 ──
-  "状态不可用": "Status unavailable",
+  // ── 共用的状态词 ──
   "加载中": "Loading…",
-  "未运行": "Not running",
 
   // ── lib/attach.svelte.ts：粘贴 / 拖入附件 ──
   "文件过多，只取前 {n} 个": "Too many files. Only the first {n} were added.",

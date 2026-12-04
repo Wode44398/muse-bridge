@@ -29,6 +29,7 @@
   import ViewerState from './kit/ViewerState.svelte';
   import CodeView from './CodeView.svelte';
   import { fmtBytes } from './kit/actions.js';
+  import { frameUrl, externalUrl } from '../../lib/server.js';
   import { readCapped, capFor } from '../../lib/codeview/readtext.js';
   import { detectHtmlEncoding, decodeBytes } from '../../lib/codeview/encoding.js';
   const { item } = $props();
@@ -58,6 +59,7 @@
   let full = $state(false);
   let revealTimer = 0;
   let noSite = false;          // 挂载 iframe 被宿主 CSP 拦了：本次改走 srcdoc
+  let gone = false;            // 已卸载：选线是异步的，回来时别再写状态
 
   async function resolve() {
     err = ''; ready = false; loaded = false;
@@ -68,8 +70,12 @@
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const j = await r.json();
         if (!j?.url) throw new Error('no url');
-        // 挂载路径相对【请求它的那台服务器】（LAN 直连 / 隧道 / 离线壳的远端），不是当前页面源
-        src = new URL(j.url, new URL(item.siteUrl, location.href)).href;
+        // 挂载路径相对【请求它的那台服务器】（LAN 直连 / 隧道 / 离线壳的远端），不是当前页面源。
+        // 再经 frameUrl 选线：离线壳里 iframe 直连 http 局域网会让页里的图片 / 音视频被当混合内容拦掉（有字没图、视频黑屏），
+        // 改走局域网代理（同源 https）或隧道，见 lib/server.js。
+        const next = await frameUrl(new URL(j.url, new URL(item.siteUrl, location.href)).href);
+        if (gone) return;
+        src = next;
         srcdoc = null;
         armReveal();
         return;
@@ -161,7 +167,9 @@
   }
   function onFsChange() { full = !!document.fullscreenElement && document.fullscreenElement === stage; }
 
-  const openExternal = () => { if (src) window.open(src, '_blank', 'noopener,noreferrer'); };
+  // 页面之外打开（系统浏览器 / 新标签）用真实地址：局域网代理地址在壳外不存在，局域网地址出了门也打不开，换成隧道
+  const extSrc = $derived(src ? externalUrl(src) : '');
+  const openExternal = () => { if (extSrc) window.open(extSrc, '_blank', 'noopener,noreferrer'); };
   const srcReady = $derived(source && srcText != null && !!cv);
   // 主工具 ≤3：页面态 = 源码 / 刷新 / 全屏（无全屏能力时换成「在浏览器中打开」）；源码态 = 源码（按下）/ 自动换行 / 查找。
   // 其余进 ⋮：在浏览器中打开、源码态的跳到行。
@@ -174,7 +182,7 @@
       ] : [
         { id: 'refresh', icon: 'refresh', label: t('刷新'), kbd: 'F5', onClick: reload, disabled: !!err },
         canFull ? { id: 'full', icon: full ? 'exitFullscreen' : 'fullscreen', label: full ? t('退出全屏') : t('全屏'), onClick: toggleFull, disabled: !!err }
-          : src && { id: 'external', icon: 'external', label: t('在浏览器中打开'), href: src },
+          : extSrc && { id: 'external', icon: 'external', label: t('在浏览器中打开'), href: extSrc },
       ]),
     ].filter(Boolean),
     menu: () => [
@@ -197,6 +205,7 @@
     document.addEventListener('securitypolicyviolation', onCspViolation);
     window.addEventListener('message', onMessage);
     return () => {
+      gone = true;
       clearTimeout(revealTimer);
       srcCtl?.abort();
       document.removeEventListener('fullscreenchange', onFsChange);

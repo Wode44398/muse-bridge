@@ -22,7 +22,7 @@ import {
   normalizeElicitationRequest,
 } from '../events.mjs';
 import {
-  BYPASS_MODE, BYPASS_BASE_MODE, toAcpMode, decorateModeOptions, decorateModes, pickAllowOption,
+  BYPASS_MODE, toAcpMode, bypassBaseCandidates, isBypassExitMode, decorateModeOptions, decorateModes, pickAllowOption,
 } from './bypass.mjs';
 import {
   resolveEffectiveContextUsage,
@@ -127,6 +127,8 @@ export class AcpClient {
     this.dataDir = options.dataDir || null;
     // 每次起进程之前先跑的一步（注册用户的进程用它装工具调用守卫）；抛错 = 这次不起进程
     this.beforeSpawn = typeof options.beforeSpawn === 'function' ? options.beforeSpawn : null;
+    // 上游代理按这个分辨请求来自主机的进程还是注册成员的进程（成员只看得到共享给成员的外接模型，见 byok/）
+    this.upstreamScope = options.upstreamScope === 'member' ? 'member' : 'host';
     this.env = options.env || null;
     this.daemonCwd = options.daemonCwd || DEFAULT_DAEMON_DIR;
     this.logFile = options.logFile === undefined ? DEFAULT_LOG_FILE : options.logFile;
@@ -159,6 +161,8 @@ export class AcpClient {
     this.loadCollectors = new Map();     // sessionId -> array of raw update msgs while session/load runs
     // 正在按 desiredConfig 逐项补发配置的会话：期间 agy 推回的 config_option_update 仍带着旧 mode，不能误判为退出放行
     this.applyingConfig = new Set();
+    // agy 那头每个会话真实的模式（快照里的会被改写成 bypass，比较 / 补发要看这份）
+    this.agentModes = new Map();
     // sessionId -> 该会话的完整原始历史（session/load 回放 + 之后每轮在本进程里实时收到的更新）。
     // 打开一个正在跑的会话时不能 session/load（会打断在跑轮），靠它把「这一轮之前的历史」交给前端。
     this.historyUpdates = new Map();
@@ -299,14 +303,14 @@ export class AcpClient {
         const key = opt.id || opt.category;
         if (key === 'model' && desired.model) return { ...opt, currentValue: desired.model };
         if (key === 'thought_level' && desired.thought_level) return { ...opt, currentValue: desired.thought_level };
-        if (key === 'mode' && desired.mode) return { ...opt, currentValue: toAcpMode(desired.mode) };
+        if (key === 'mode' && desired.mode) return { ...opt, currentValue: toAcpMode(desired.mode, [opt]) };
         return opt;
       }),
       bypassOn,
     );
     const baseModes = mounted?.modes || this.lastCatalog?.modes || null;
     const modes = baseModes
-      ? decorateModes(desired.mode ? { ...baseModes, currentModeId: toAcpMode(desired.mode) } : baseModes, bypassOn)
+      ? decorateModes(desired.mode ? { ...baseModes, currentModeId: toAcpMode(desired.mode, baseOpts) } : baseModes, bypassOn)
       : null;
     const baseModels = mounted?.models || this.lastCatalog?.models || null;
     const models = baseModels && desired.model
@@ -428,6 +432,45 @@ export class AcpClient {
         if (entry.sessionId !== id && entry.rootSessionId !== id) continue;
         const allow = pickAllowOption(entry.payload?.options);
         if (allow) this.answerPermission(entry.requestId, { optionId: allow.optionId, auto: true });
+      }
+    }
+  }
+
+  // 记下 agy 报来的真实模式（configOptions 必须是 agy 原样给的，没经 decorate 改写）
+  _noteAgentMode(sessionId, configOptions, modeId = '') {
+    const id = String(sessionId || '');
+    if (!id) return;
+    const fromOpts = Array.isArray(configOptions)
+      ? configOptions.find((c) => c && (c.id === 'mode' || c.category === 'mode'))?.currentValue
+      : '';
+    const val = String(fromOpts || modeId || '');
+    if (val && val !== BYPASS_MODE) this.agentModes.set(id, val);
+  }
+
+  // 放行会话在 agy 那头垫哪个模式：按 auto → accept-edits → default 挨个试，先成的算数。
+  // auto 按账号灰度，切号后列表可能过期（列表里有、设了却报不可用），所以被拒就接着试下一个；
+  // 全落不了地也不算失败——审批由 bridge 自动放，放行照常生效。
+  async _applyBypassBase(sessionId) {
+    const id = String(sessionId || '');
+    const mounted = this.mountedSessions.get(id);
+    if (!mounted) return;
+    const real = this.agentModes.get(id) || '';
+    if (isBypassExitMode(real)) return;
+    for (const value of bypassBaseCandidates(mounted.configOptions)) {
+      if (real === value) return;
+      try {
+        const res = await this.request('session/set_config_option', { sessionId: id, configId: 'mode', value }, 20_000);
+        this.agentModes.set(id, value);
+        const now = this.mountedSessions.get(id);
+        if (res?.configOptions && now) {
+          this._noteAgentMode(id, res.configOptions);
+          now.configOptions = res.configOptions;
+          if (this.lastCatalog) this.lastCatalog.configOptions = this._decorCatalog(res.configOptions);
+        }
+        return;
+      } catch (err) {
+        // 只有 agy 明确拒绝（这个号没有这档）才换下一个；超时、进程没了就别再试
+        if (err?.code === undefined || err?.code === null) return;
       }
     }
   }
@@ -593,7 +636,7 @@ export class AcpClient {
     let spawnEnv = this.env;
     if (!this.command && process.env.AGY_NO_UPSTREAM !== '1') {
       const { ensureAgyUpstream } = await import('../pool/upstream.mjs');
-      const upstreamUrl = await ensureAgyUpstream();
+      const upstreamUrl = await ensureAgyUpstream(this.upstreamScope);
       if (upstreamUrl) {
         acpArgs.push('--cloud_code_endpoint', upstreamUrl);
         // 避免子进程把本机回环上游代理错误转发到系统 HTTP_PROXY / Clash。
@@ -1191,6 +1234,9 @@ export class AcpClient {
 
     const prevMounted = this.mountedSessions.get(id) || {};
     const bypassOn = this.isBypass(id);
+    if (result.configOptions || result.modes?.currentModeId) {
+      this._noteAgentMode(id, result.configOptions, result.modes?.currentModeId);
+    }
     const snapshot = {
       sessionId: id,
       cwd: params.cwd || prevMounted.cwd || '',
@@ -1220,13 +1266,16 @@ export class AcpClient {
     // 子代理仅为接通权限审批流而临时 resume：忽略其 session/update，免得冲掉主会话的目录/配置缓存或塞进历史
     if (this.subagentRoots.has(sessionId) && !this.mountedSessions.has(sessionId)) return;
 
-    // 放行中的会话被 agy 自己切到了 auto 以外的模式（比如模型调用切模式工具进计划）→ 视为退出放行；
+    // 放行中的会话被 agy 自己切进了计划模式（模型调用切模式工具）→ 视为退出放行。别的模式不算：
+    // agy 在切号、换模型、上游抖动时会把模式推回 default（auto 按账号灰度），那不是用户或模型的意思，
+    // 放行由 bridge 自动允许审批兜着，照旧生效。
     // 补发配置（model -> thought_level -> mode）途中 agy 推回的旧 mode 是中间态，不在此判定
-    if (this.isBypass(sessionId) && !this.applyingConfig.has(sessionId)) {
+    {
       const agentMode = update.sessionUpdate === 'current_mode_update'
         ? update.currentModeId
         : (update.sessionUpdate === 'config_option_update' ? extractConfigSummary(update.configOptions).mode : null);
-      if (agentMode && agentMode !== BYPASS_BASE_MODE && agentMode !== BYPASS_MODE) {
+      if (agentMode) this._noteAgentMode(sessionId, null, agentMode);
+      if (agentMode && isBypassExitMode(agentMode) && this.isBypass(sessionId) && !this.applyingConfig.has(sessionId)) {
         this.rememberSession(sessionId, { desiredConfig: { mode: agentMode } });
       }
     }
@@ -1388,7 +1437,9 @@ export class AcpClient {
       const opt = opts.find((c) => c && (c.id === configId || c.category === configId));
       if (opt) {
         // 快照里的模式值可能已被改写成 bypass，比较时按 agy 的真实值
-        const cur = configId === 'mode' ? toAcpMode(String(opt.currentValue)) : String(opt.currentValue);
+        const cur = configId === 'mode'
+          ? (this.agentModes.get(id) || (String(opt.currentValue) === BYPASS_MODE ? '' : String(opt.currentValue)))
+          : String(opt.currentValue);
         if (cur === String(targetVal)) return;
         const allowed = flattenConfigValues(opt);
         if (allowed.length > 0 && !allowed.includes(String(targetVal))) return;
@@ -1398,7 +1449,9 @@ export class AcpClient {
         configId: opt?.id || configId,
         value: String(targetVal),
       }, 20_000);
+      if (configId === 'mode') this.agentModes.set(id, String(targetVal));
       if (res?.configOptions && mounted) {
+        this._noteAgentMode(id, res.configOptions);
         mounted.configOptions = res.configOptions;
         if (this.lastCatalog) this.lastCatalog.configOptions = this._decorCatalog(res.configOptions);
       }
@@ -1408,7 +1461,8 @@ export class AcpClient {
     try {
       if (desired.model) await applyOne('model', desired.model);
       if (desired.thought_level) await applyOne('thought_level', desired.thought_level);
-      if (desired.mode) await applyOne('mode', toAcpMode(desired.mode));
+      if (desired.mode === BYPASS_MODE) await this._applyBypassBase(id);
+      else if (desired.mode) await applyOne('mode', desired.mode);
       this._syncBypass(id);
     } finally {
       this.applyingConfig.delete(id);
@@ -1639,20 +1693,23 @@ export class AcpClient {
       const prevMode = this.knownSessions.get(id)?.desiredConfig?.mode;
       if (key === 'mode') this.rememberSession(id, { desiredConfig: { mode: val } });
       let res;
-      try {
-        res = await this.request('session/set_config_option', {
-          sessionId: id,
-          configId: key,
-          value: key === 'mode' ? toAcpMode(val) : val,
-        }, 20_000);
-      } catch (err) {
-        if (key === 'mode') this.rememberSession(id, { desiredConfig: { mode: prevMode } });
-        throw err;
+      if (key === 'mode' && val === BYPASS_MODE) {
+        // 放行不靠 agy 的哪个模式：垫底模式尽力设，设不上也照样放行
+        await this._applyBypassBase(id);
+      } else {
+        try {
+          res = await this.request('session/set_config_option', { sessionId: id, configId: key, value: val }, 20_000);
+        } catch (err) {
+          if (key === 'mode') this.rememberSession(id, { desiredConfig: { mode: prevMode } });
+          throw err;
+        }
+        if (key === 'mode') this.agentModes.set(id, val);
       }
 
       this.rememberSession(id, { ...sessionMeta, desiredConfig: desiredPatch });
       const mounted = this.mountedSessions.get(id);
       if (res?.configOptions && mounted) {
+        this._noteAgentMode(id, res.configOptions);
         mounted.configOptions = res.configOptions;
         if (this.lastCatalog) this.lastCatalog.configOptions = this._decorCatalog(res.configOptions);
       }
@@ -1677,11 +1734,16 @@ export class AcpClient {
       await this._ensureSessionMountedUnlocked(id, sessionMeta);
       const prevMode = this.knownSessions.get(id)?.desiredConfig?.mode;
       this.rememberSession(id, { desiredConfig: { mode: val } });
-      try {
-        await this.request('session/set_mode', { sessionId: id, modeId: toAcpMode(val) }, 20_000);
-      } catch (err) {
-        this.rememberSession(id, { desiredConfig: { mode: prevMode } });
-        throw err;
+      if (val === BYPASS_MODE) {
+        await this._applyBypassBase(id);
+      } else {
+        try {
+          await this.request('session/set_mode', { sessionId: id, modeId: val }, 20_000);
+        } catch (err) {
+          this.rememberSession(id, { desiredConfig: { mode: prevMode } });
+          throw err;
+        }
+        this.agentModes.set(id, val);
       }
       this.rememberSession(id, { ...sessionMeta, desiredConfig: { mode: val } });
       this._syncBypass(id);

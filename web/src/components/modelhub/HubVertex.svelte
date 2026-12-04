@@ -77,8 +77,8 @@
   }
   const when = (at) => new Date(at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const extra = $derived(models.filter((id) => !known.some((k) => k.id === id)));
-  // Codex 这一侧接不上模型中心时不出这个勾（已经勾着的照样存着）
-  const vxAgents = $derived([['claude', 'Claude'], ['dimensio', 'dimensio'], ...(hub.codexHub ? [['codex', 'Codex']] : [])]);
+  // Codex / Antigravity 这一侧接不上模型中心时不出这个勾（已经勾着的照样存着）
+  const vxAgents = $derived([['claude', 'Claude'], ['dimensio', 'dimensio'], ...(hub.codexHub ? [['codex', 'Codex']] : []), ...(hub.agyHub ? [['agy', 'Antigravity']] : [])]);
   const toggleAgent = (a) => { agents = agents.includes(a) ? agents.filter((x) => x !== a) : [...agents, a]; };
   const toggleModel = (id) => { models = models.includes(id) ? models.filter((x) => x !== id) : [...models, id]; };
   function addModel() {

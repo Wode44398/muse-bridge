@@ -54,6 +54,10 @@ export function newGen(run, userText, src, sid, atts) {
 export function announceStart(run) {
   const { sessionId, ctx, family } = run.plan;
   if (!run.gen.sessionId || run.announced.get(run.gen) === run.gen.sessionId) return;
+  // 同一轮换了 id（请求带的是短 id 前缀——跨会话 chat.send 常这样——或续聊被分叉成新会话）：旧 id 那条台账先销掉。
+  // 收尾只按最终 id 销账，旧的那条会一直挂到重启，空闲重启脚本据此永远判「忙」（12-04 挂了 4 小时没重启）。
+  const prevSid = run.announced.get(run.gen);
+  if (prevSid) endInflight(ctx.key, prevSid);
   run.announced.set(run.gen, run.gen.sessionId);
   // 落盘台账：进程要是死在这一轮中间，下次启动能凭它在 transcript 上留下「被中断」，
   // 而不是让这轮无声无息地断在一个 tool_result 上（见 runtime/inflight.mjs）。

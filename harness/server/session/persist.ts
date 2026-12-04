@@ -9,7 +9,7 @@ import { loadSessionResult, type PersistedSession, saveSession, SESSION_RECORD_V
 import { latestCheckpointDiffStat } from "../checkpoints.ts";
 import { CodedError, ERROR_CODES } from "../errors.ts";
 import { registry } from "./registry.ts";
-import { buildState, restoreFromRecord, wireSessionState } from "./build-state.ts";
+import { buildState, migrateLegacyLocal, restoreFromRecord, wireSessionState } from "./build-state.ts";
 import { withModelIdentity } from "./switches.ts";
 import type { Session } from "./types.ts";
 import { workspaceRoot } from "./workspace.ts";
@@ -165,6 +165,8 @@ async function hydrateSession(id: string): Promise<Session | undefined> {
   if (!registry.usageLedgers.has(rec.id) && rec.usage) registry.usageLedgers.set(rec.id, sanitizeLedger(rec.usage));
   // E1：MCP 工具按记录里的基线还原（E1 之前的会话没有这一项：不加 MCP 工具，工具清单与当初一致）
   const mcp = sanitizeBaseline(rec.mcp);
+  // 旧的本机厂商（local/<型号>）先换成接替它的插件服务（没有插件就在这里报怎么装），身份句跟着对齐
+  migrateLegacyLocal(rec.config);
   // 运行中换过型号、还没等到下一轮重建就重启了：记录里的配置是新型号，system 里的身份句还是旧的——这里对齐
   const system = rec.system ? withModelIdentity(rec.system, rec.config) : "";
   const state = buildState(rec.config, system || undefined, rec.id, rec.world, mcp);

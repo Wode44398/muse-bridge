@@ -110,6 +110,7 @@ export default {
 
   // —— 壁纸 ——
   '明亮壁纸预览': 'Light wallpaper preview',
+  '实景预览': 'Live Preview',
   '深色壁纸预览': 'Dark wallpaper preview',
   '明亮 · {name}': 'Light · {name}',
   '深色 · {name}': 'Dark · {name}',
@@ -149,6 +150,10 @@ export default {
   '当前线路': 'Current route',
   '局域网直连': 'LAN direct',
   'Cloudflare 隧道': 'Cloudflare Tunnel',
+  // 多条公网线路（服务器配了备用线路时，「当前线路」下面每条线路一行）
+  '使用中 · {ms}': 'In use · {ms}',
+  '备用 · {ms}': 'Standby · {ms}',
+  '测速中…': 'Measuring…',
   '反馈会直接写进开发者的库；服务器重启换了隧道地址时，在「服务器地址」里填新地址重连。': 'Feedback goes straight to the developer. If the server restarts with a new tunnel URL, enter the new URL in “Server URL” to reconnect.',
 
   // 更换服务器地址弹窗

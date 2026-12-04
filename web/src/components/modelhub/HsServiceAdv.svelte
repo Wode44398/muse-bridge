@@ -33,7 +33,9 @@
   const autoText = (k, who) => {
     const diff = (who || []).filter((a) => a !== 'claude' && typeof auto.agents?.[a]?.[k] === 'boolean' && auto.agents[a][k] !== !!auto[k]);
     if (!diff.length) return onOff(auto[k]);
-    return [(who.includes('claude') ? AGENT_NAME.claude + ' ' : '') + onOff(auto[k]), ...diff.map((a) => (AGENT_NAME[a] || a) + ' ' + onOff(auto.agents[a][k]))].join(' · ');
+    // Antigravity 走 Claude 那一套，自动值跟 Claude 一样，写在同一段里
+    const same = ['claude', 'agy'].filter((a) => who.includes(a) && !diff.includes(a)).map((a) => AGENT_NAME[a]).join(t('、'));
+    return [(same ? same + ' ' : '') + onOff(auto[k]), ...diff.map((a) => (AGENT_NAME[a] || a) + ' ' + onOff(auto.agents[a][k]))].join(' · ');
   };
   const TRI = $derived([{ value: 'auto', label: t('自动') }, { value: 'on', label: t('开') }, { value: 'off', label: t('关') }]);
   // 每项：对谁生效、在什么协议下才有意义
@@ -74,6 +76,8 @@
     { value: 'goog', label: 'x-goog-api-key' }, { value: 'none', label: t('不鉴权') },
   ]);
   const whoText = (list) => list.map((a) => AGENT_NAME[a] || a).join(' · ');
+  // agy 的外接模型走 Claude 代理那一套改写与重试（modules/agy/server/byok/）：Claude 认的项它也认
+  const withAgy = (who) => (hub.agyHub && who.includes('claude') ? [...who, 'agy'] : who);
 
   function addHeader() { if (draft.headers.length < 20) draft.headers = [...draft.headers, { name: '', value: '' }]; }
   function removeHeader(i) { draft.headers = draft.headers.filter((_, j) => j !== i); }
@@ -131,15 +135,15 @@
       {#each compatShown as c (c.k)}
         {@const off = !!c.only && c.only !== proto}
         {#snippet seg()}<div class="segw"><HsSeg label={c.name} options={TRI} value={draft.compat[c.k]} onchange={(v) => (draft.compat[c.k] = v)} /></div>{/snippet}
-        {@render row(c.name, c.code, off ? t('只对 {p} 协议有意义，这个服务用不上', { p: PROTO_NAME[c.only] }) : c.hint, c.who, seg,
-          draft.compat[c.k] === 'auto' ? t('自动时：{v}', { v: autoText(c.k, c.who) }) : '', off)}
+        {@render row(c.name, c.code, off ? t('只对 {p} 协议有意义，这个服务用不上', { p: PROTO_NAME[c.only] }) : c.hint, withAgy(c.who), seg,
+          draft.compat[c.k] === 'auto' ? t('自动时：{v}', { v: autoText(c.k, withAgy(c.who)) }) : '', off)}
       {/each}
       {#if fieldShown}
         {#snippet fsel()}<select class="sel mono" bind:value={draft.field} aria-label={t('输出上限字段')}>
           {#each fieldOpts as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
         </select>{/snippet}
         {@render row(t('输出上限字段'), '', proto !== 'openai' ? t('只对 {p} 协议有意义，这个服务用不上', { p: PROTO_NAME.openai }) : t('OpenAI 自家的推理模型只认 max_completion_tokens'),
-          ['claude', 'dimensio'], fsel, '', proto !== 'openai')}
+          withAgy(['claude', 'dimensio']), fsel, '', proto !== 'openai')}
       {/if}
       {#if 'responses' in draft && hub.codexHub}
         {#snippet rseg()}<div class="segw"><HsSeg label={t('Responses 接口')} options={respOpts} value={draft.responses} onchange={(v) => (draft.responses = v)} /></div>{/snippet}
@@ -160,13 +164,13 @@
     <h4 class="gt">{t('请求')}</h4>
     <div class="card">
       {#snippet tmo()}<div class="numf"><input type="number" min="10" max="1800" placeholder="600" value={draft.timeout} oninput={(e) => (draft.timeout = num(e.currentTarget.value))} aria-label={t('超时')} /><span class="unit">{t('秒')}</span></div>{/snippet}
-      {@render row(t('超时'), '', t('一次请求最多等多久（含流式输出的全程）；本机慢模型可以调长'), ['claude', 'dimensio'], tmo, draft.timeout === '' ? t('默认 600 秒') : '')}
+      {@render row(t('超时'), '', t('一次请求最多等多久（含流式输出的全程）；本机慢模型可以调长'), withAgy(['claude', 'dimensio']), tmo, draft.timeout === '' ? t('默认 600 秒') : '')}
       {#snippet rtr()}<div class="numf"><input type="number" min="0" max="5" placeholder="1" value={draft.retries} oninput={(e) => (draft.retries = num(e.currentTarget.value))} aria-label={t('失败重试')} /><span class="unit">{t('次')}</span></div>{/snippet}
-      {@render row(t('失败重试'), '', t('连不上、5xx、限流时 Claude 的代理原样重发几次；多把 Key 的服务另外会自动换下一把'), ['claude'], rtr, draft.retries === '' ? t('自动时：{v}', { v: 1 }) : '')}
+      {@render row(t('失败重试'), '', t('连不上、5xx、限流时 Claude 的代理原样重发几次；多把 Key 的服务另外会自动换下一把'), withAgy(['claude']), rtr, draft.retries === '' ? t('自动时：{v}', { v: 1 }) : '')}
       {#snippet ath()}<select class="sel" bind:value={draft.authStyle} aria-label={t('鉴权方式')}>
         {#each AUTH as a (a.value)}<option value={a.value}>{a.label}</option>{/each}
       </select>{/snippet}
-      {@render row(t('鉴权方式'), '', t('Key 放在哪个请求头里发给上游'), ['claude', 'dimensio'], ath)}
+      {@render row(t('鉴权方式'), '', t('Key 放在哪个请求头里发给上游'), withAgy(['claude', 'dimensio']), ath)}
     </div>
   </section>
 

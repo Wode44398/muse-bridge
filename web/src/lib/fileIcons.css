@@ -1,0 +1,54 @@
+/* bridge 工作空间文件图标的颜色与类。fileIcons.js 只出结构，颜色全在这里。
+   墨与象牙：象牙纸、墨线；每一类只带一处低饱和的矿物色。
+   这套图标四个分页（Claude / Codex / Antigravity / dimensio）共用，所以色板里没有橙，也不偏向哪一家的强调色；
+   文件夹是偏灰的亚麻色，不是牛皮纸黄。（2026-12-02 维护者：少加橙色，不能只迁就 Claude 一个。）
+   明暗：缺省跟全站 <html data-theme>；宿主自己定明暗的容器（内嵌工作台、拖拽卡片）挂 .fi-light / .fi-dark 局部改。
+   规则都限定在 svg.fi 上：别的组件里也有叫 fi 的类，裸的 .fi 会落到它们身上。 */
+:root, .fi-dark {
+  --fi-paper: #2c2a26; --fi-edge: rgba(241, 236, 226, .2); --fi-fold: #3d3a34;
+  --fi-ink: #ebe5d8; --fi-ink2: rgba(235, 229, 216, .46); --fi-shadow: rgba(0, 0, 0, .3);
+  --fo-back: #44423d; --fo-front: #5a5750; --fo-edge: rgba(241, 236, 226, .13); --fo-hi: rgba(241, 236, 226, .2);
+  --fo-ink: rgba(241, 236, 226, .6); --fo-paper: #c9c5ba; --fo-pedge: rgba(0, 0, 0, .25);
+  --pg-ink: #ebe5d8; --pg-gray: rgba(235, 229, 216, .46);
+  --pg-red: #e07c84; --pg-slate: #9fb3c6; --pg-sand: #cdbf8c; --pg-green: #85b78f; --pg-teal: #6cbdb8;
+  --pg-blue: #80aadc; --pg-indigo: #959be3; --pg-violet: #b296de; --pg-rose: #df8aae; --pg-brown: #b9aa97;
+}
+html[data-theme="light"], .fi-light {
+  /* 纸与墨 */
+  --fi-paper: #fffefa; --fi-edge: rgba(58, 52, 40, .3); --fi-fold: #eae8e1;
+  --fi-ink: #2a2622; --fi-ink2: rgba(42, 38, 34, .46); --fi-shadow: rgba(46, 40, 28, .085);
+  /* 文件夹：亚麻（偏灰的砂，不带橙黄） */
+  --fo-back: #c8c3b6; --fo-front: #e5e2d8; --fo-edge: rgba(58, 52, 38, .34); --fo-hi: rgba(255, 255, 255, .72);
+  --fo-ink: rgba(50, 45, 34, .62); --fo-paper: #fffdf9; --fo-pedge: rgba(58, 52, 38, .2);
+  /* 矿物色 */
+  --pg-ink: #2a2622; --pg-gray: rgba(42, 38, 34, .46);
+  --pg-red: #b9454c; --pg-slate: #5f7386; --pg-sand: #a3935e; --pg-green: #4f8a5b; --pg-teal: #2c8a87;
+  --pg-blue: #3f6fa6; --pg-indigo: #5b62b3; --pg-violet: #7d5ca6; --pg-rose: #b6507b; --pg-brown: #857666;
+}
+
+svg.fi { display: block; flex: none; overflow: visible; }
+svg.fi .i { fill: none; stroke: var(--fi-ink); }
+svg.fi .i2 { fill: none; stroke: var(--fi-ink2); }
+svg.fi .p { fill: var(--p); stroke: none; }
+svg.fi .ps { fill: none; stroke: var(--p); }
+svg.fi .ip { fill: var(--p); stroke: var(--fi-ink); }
+svg.fi .f2 { fill: var(--fi-ink2); stroke: none; }
+svg.fi .k { fill: none; stroke: var(--fi-paper); }
+svg.fi .pp { fill: var(--fi-paper); stroke: var(--fi-edge); }
+svg.fi .fd { fill: var(--fi-fold); stroke: var(--fi-edge); }
+svg.fi .sh { fill: var(--fi-shadow); }
+svg.fi .lb { font-family: var(--mono, ui-monospace, "Cascadia Code", Consolas, monospace); font-weight: 600; fill: var(--fi-ink2); letter-spacing: .35px; }
+
+svg.fi .fo-bk { fill: var(--fo-back); stroke: var(--fo-edge); }
+svg.fi .fo-pp { fill: var(--fo-paper); stroke: var(--fo-pedge); }
+svg.fi .fo-fr { fill: var(--fo-front); stroke: var(--fo-edge); }
+svg.fi .fo-hi { fill: none; stroke: var(--fo-hi); }
+svg.fi .b { fill: none; stroke: var(--fo-ink); }
+svg.fi .bf { fill: var(--fo-ink); stroke: none; }
+svg.fi-xs.fo .fo-fr { stroke: var(--fi-ink); }
+svg.fi-xs.fo .fo-ln { fill: none; stroke: var(--fi-ink); }
+svg.fi.fo-hidden { opacity: .46; }
+svg.fi.fo-hidden .fo-bk, svg.fi.fo-hidden .fo-fr { stroke-dasharray: 3.2 2.6; }
+/* 文件夹张开（拖放落点、进文件夹前那一下）：只动正面那一片 */
+svg.fi .fo-front { transform-box: view-box; transform-origin: 32px 54px; transition: transform var(--fo-open-d, 320ms) var(--fo-open-e, cubic-bezier(.3, 1.3, .5, 1)); }
+svg.fi.fo-open .fo-front, .fo-hover:hover svg.fi.fo .fo-front { transform: skewX(-9deg) scaleY(.84); }

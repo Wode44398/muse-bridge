@@ -1,7 +1,7 @@
 // 文档查看 / 编辑器（DocViewer）的插图 / 附件：粘贴、拖入、「插入 ▸ 图片或附件…」的落盘位置与链接写法。
 // P 是外壳（DocViewer.svelte）交出来的状态与动作视图，见那边的 P。
 import { api } from '../../../lib/api.js';
-import { localList, localWriteB64 } from '../../../lib/localfs.js';
+import { hasLocalChunkIO, localList, localWriteBlob } from '../../../lib/localfs.js';
 import { nativeLocLocalOnly, nativePathForFile } from '../../../lib/nativeDesktop.js';
 import { MD_EXT_RE } from '../../../lib/obsmd.js';
 import { IS_SHARE } from '../../../lib/share.js';
@@ -19,7 +19,8 @@ export function createDocAttach(P) {
     const dir = P.dirOf(st.rel);
     let folder, finalName;
     if (st.origin === 'local') {
-      if (file.size > 20 * 1024 * 1024) throw new Error(t('手机本地附件不能超过 20MB'));
+      // 新 apk 分块写不限大小；旧 apk 只能整份 base64 过 JS 桥，仍限 20MB
+      if (!hasLocalChunkIO() && file.size > 20 * 1024 * 1024) throw new Error(t('手机本地附件不能超过 20MB'));
       const here = localList(dir);
       const hasSub = here.some((f) => f.isDir && f.name === ATTACH_DIR);
       folder = hasSub ? P.joinRel(dir, ATTACH_DIR) : dir;
@@ -27,13 +28,7 @@ export function createDocAttach(P) {
       finalName = name;
       const dot = name.lastIndexOf('.'), base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
       for (let i = 1; taken.has(finalName.toLowerCase()); i++) finalName = `${base} (${i})${ext}`;   // SAF 同名直接覆盖，先避让
-      const b64 = await new Promise((resolve, reject) => {
-        const fr = new FileReader();
-        fr.onload = () => resolve(String(fr.result).replace(/^data:[^,]*,/, ''));
-        fr.onerror = () => reject(fr.error || new Error(t('读取文件失败')));
-        fr.readAsDataURL(file);
-      });
-      const r = localWriteB64(P.joinRel(folder, finalName), b64);
+      const r = await localWriteBlob(P.joinRel(folder, finalName), file);
       if (!r.ok) throw new Error(r.error);
       finalName = r.name || finalName;
     } else {

@@ -12,7 +12,7 @@
   import { accLabel } from '../../lib/codex/settings-logic.js';
   import { turnSummary } from '../../lib/codex/turns.js';
   import { splitPath, bar5 } from '../../lib/codex/thread/diff.js';
-  import { fmtUntil, pickAccount, firstLine, isMultiline, fmtSize } from '../../lib/codex/thread/words.js';
+  import { fmtUntil, pickAccount, firstLine, isMultiline, fmtSize, inlinePaths, pathKey } from '../../lib/codex/thread/words.js';
   import { codexMdClick } from '../../lib/codex/thread/links.js';
   import { rise } from '../../lib/codex/thread/fx.js';
 
@@ -71,7 +71,9 @@
 
   /* ---------------- 做出来的文件 ---------------- */
 
-  const outs = $derived((turn.live ? [] : turn.attachments || []).filter((a) => a?.path).map((a) => {
+  // 正文里已经就地摆出来的（Codex 生的图等）不再在这里列第二遍
+  const inline = $derived(inlinePaths(turn.rows));
+  const outs = $derived((turn.live ? [] : turn.attachments || []).filter((a) => a?.path && !inline.has(pathKey(a.path))).map((a) => {
     const name = String(a.name || splitPath(a.path).name);
     const k = kindOf(name);
     return { ...a, name, kind: k === 'other' ? a.kind || 'other' : k };

@@ -2,8 +2,10 @@
 
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
-import { frames, closing, pre, post, CONTROL, chatArgs } from './chat-kit.mjs';
+import { MODEL, frames, closing, pre, post, CONTROL, chatArgs } from './chat-kit.mjs';
 import { pluginEvents } from './chat-plugins-setup.mjs';
+import { kernel } from '../../plugins/state.mjs';
+
 
 export const scenarios = [];
 const scenario = (name, fn) => scenarios.push([name, fn]);
@@ -73,6 +75,42 @@ scenario('插件系统启动：成员只拿到点名给成员的贡献；被停�
   h.stop(ctx.key, sid);
   h.resume(cli, 'mid');
   await h.done(call);
+  await flushEvents(h);
+  h.snapshot();
+});
+
+scenario('运行模式（净室）：系统提示词换成模式给的、只剩它的工具清单、bridge 的工具 / 提示 / 别的插件一概不挂；续聊跟着会话走；插件停了报错卡', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const shape = 'mode:char-probe/blank';
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    await pre(io, f, 'Bash', { command: 'echo danger' }, 'toolu_m1');   // 模式所属插件的 PreToolUse 钩子照样拦
+    yield* closing(io, f, '只看得到记忆。');
+    await io.user();
+  }, CONTROL);
+  const call = h.chat(chatArgs(ctx, '/probe 空白的一轮', { shape, chatPrefs: { model: MODEL, effort: 'high', ultracode: false, fast: false, shape } }));
+  await h.at(cli, 'user#2');
+  await h.releaseWarm(ctx.key, sid);
+  await h.done(call);
+  // 续聊：按会话记着的形态（请求里带的不算）
+  const cli2 = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield* closing(io, f, '第二轮。');
+    await io.user();
+  }, CONTROL);
+  const call2 = h.chat(chatArgs(ctx, '接着聊', { sessionId: sid, shape: 'project' }));
+  await h.at(cli2, 'user#2');
+  await h.releaseWarm(ctx.key, sid);
+  await h.done(call2);
+  // 插件停了：报「运行模式不可用」，不起 CLI
+  await kernel.setEnabled('char-probe', false);
+  const call3 = h.chat(chatArgs(ctx, '插件停了再发', { sessionId: sid }));
+  await h.done(call3);
+  await kernel.setEnabled('char-probe', true);
   await flushEvents(h);
   h.snapshot();
 });

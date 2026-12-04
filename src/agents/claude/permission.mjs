@@ -4,8 +4,10 @@ import { randomBytes } from 'node:crypto';
 import { busPublish } from '../../runtime/bus.mjs';
 import { pendingFor, sessionQuestions, waitForAnswer } from '../../runtime/questions.mjs';
 import { sessionPaths } from '../../runtime/paths.mjs';
-import { swapChatPrefsModel } from '../../runtime/chat-prefs.mjs';
+import { swapChatPrefsModel, chatPrefsFor } from '../../runtime/chat-prefs.mjs';
 import { noteSessionMode, pendingModeFor, makePermissionGate } from '../../runtime/permissions.mjs';
+import { reachMode } from '../../runtime/auto-mode-reach.mjs';
+import { permissionModesFor } from '../../runtime/claude-settings.mjs';
 import { pluginPermission } from '../../plugins/claude-tools.mjs';
 import { lastRealUserUuid } from './transcript.mjs';
 import { applyRetraction } from './frames.mjs';
@@ -70,11 +72,24 @@ export function notePermMode(run, mode, trigger) {
   else run.planFrom = null;
   const sidM = run.gen.sessionId;
   if (!sidM || snap) return;
-  if (permPolicy !== 'host') noteSessionMode(ctx, sidM, mode, { ifUnset: trigger === 'init' });
+  if (permPolicy !== 'host' && !keepsChosenAuto(run, sidM, mode, trigger)) noteSessionMode(ctx, sidM, mode, { ifUnset: trigger === 'init' });
   const pendingMode = permPolicy !== 'host' ? pendingModeFor(ctx, sidM, mode) : null;
-  const ev = { type: 'perm_mode', sessionId: sidM, mode, ...(from !== mode ? { from } : {}), ...(pendingMode ? { pendingMode } : {}), trigger, at: Date.now() };
+  // 退路顶着「自动」跑时告诉前端：芯片显示退路，菜单里写明为什么不是自动
+  const chosen = run.autoBlock && permPolicy !== 'host' ? chatPrefsFor(ctx, sidM)?.permissionMode : null;
+  const ev = { type: 'perm_mode', sessionId: sidM, mode, ...(from !== mode ? { from } : {}), ...(pendingMode ? { pendingMode } : {}), ...(chosen === 'auto' && mode !== 'auto' ? { chosen, autoBlock: run.autoBlock } : {}), trigger, at: Date.now() };
   if (!run.turnClosed) run.send(ev);
   if (trigger !== 'init') busPublish(ctx.key, ev);
+}
+
+// 第三方模型的进程按退路跑（runtime/auto-mode-reach.mjs）：退路是替「自动」顶班的，不许把会话记着的「自动」改掉——
+// 换回官方模型的下一轮要按自动跑。新会话首轮（init、会话还没记过）记成要的「自动」。用户在芯片上明着选的退路由
+// 接口在这之后另记一笔，照常生效。
+function keepsChosenAuto(run, sid, mode, trigger) {
+  const { ctx } = run.plan;
+  if (!run.autoBlock || mode !== reachMode('auto', run.autoBlock, permissionModesFor(ctx))) return false;
+  if (chatPrefsFor(ctx, sid)?.permissionMode === 'auto') return true;
+  if (trigger === 'init' && run.plan.turnPerm?.wanted === 'auto') { noteSessionMode(ctx, sid, 'auto', { ifUnset: true }); return true; }
+  return false;
 }
 
 // 逐次工具审批 / 计划审批（AskUserQuestion 之外的工具在 canUseTool 末尾交给它）。沙箱复检放在弹卡之前
@@ -86,6 +101,7 @@ export function armPermGate(run) {
     guard: ctx.sandbox ? (name, input) => ((!ctx.shell && (name === 'Bash' || name === 'PowerShell')) ? NO_SHELL_MSG : sandboxFence(ctx, name, input)) : null,
     onInterrupt: () => { run.softStopping = true; },
     planFrom: () => run.planFrom || null,
+    autoBlock: () => run.autoBlock || '',
     // 卡片作答算一次活动（挂起看门狗的静默计时从这里重新算，见 bgTick）
     onActivity: () => { run.lastMsgAt = Date.now(); },
     // 取值函数：停放复用 / 预热接管 / 挂起接力会把 limitReplay 换成眼下这条请求的（见 warmTake / handoff）

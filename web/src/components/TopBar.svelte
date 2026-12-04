@@ -14,6 +14,7 @@
   import DockToolBar from './dock/DockToolBar.svelte';
   import { t, tc } from '../lib/i18n.js';
   import { liquidPress } from '../lib/liquid/press.js';
+  import SideNavIcon from './claude/SideNavIcon.svelte';
   // hideMenu：不出汉堡（侧列两档的侧栏开关由宿主另挂，快照页 / 分屏格没有侧栏）
   // sat=false：宿主自己已经吃掉安全区（快照页在根容器加了 padding-top），别再叠一次
   // split：分屏里的一格；onClose 给了就在工具组末尾多一颗 ✕（关掉这一格）——工作台展开时宿主
@@ -27,15 +28,15 @@
 </script>
 
 {#snippet newIcon()}
-  <!-- 方框 + 笔（新对话）：自绘，不走图标字体 -->
-  <svg class="nc-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V13"/><path d="M17.6 3.9a1.9 1.9 0 0 1 2.7 2.7l-7.6 7.6-3.6.9.9-3.6z"/></svg>
+  <!-- 新对话（只有 Claude 页给 onNew）：和侧栏入口行同一枚（气泡 + 星芒），按下时星芒转一格；玻璃胶囊里线宽加到 1.45 -->
+  <SideNavIcon name="chat" sw={1.45} />
 {/snippet}
 {#if !hideMenu}<button class="fab round" class:fg class:flat use:liquidPress={{ disabled: !fg }} aria-label={t('菜单')} style:top onclick={onMenu}>&#xe0dd;</button>{/if}
 {#if tools}
   {#if !dock.open}<DockToolBar {top} {split} {onClose} />{/if}
 {:else}
 <div class="fab pill" class:fg class:flat use:liquidPress={{ disabled: !fg }} style:top>
-  {#if onNew}<button class="pbtn" aria-label={tc('claude', '新对话')} onclick={onNew}>{@render newIcon()}</button>{/if}
+  {#if onNew}<button class="pbtn cni-host" aria-label={tc('claude', '新对话')} onclick={onNew}>{@render newIcon()}</button>{/if}
   <button class="pbtn eyes" class:on={dock.open} aria-label={t('工作台')} onclick={onDock}>
     <svg viewBox="0 0 20 20" fill="none"><circle cx="7" cy="9" r="1.6" fill="currentColor"/><circle cx="13" cy="9" r="1.6" fill="currentColor"/></svg>
     {#if browserMountedNow() || (dock.termLive && !dock.open)}<span class="live-dot"></span>{/if}
@@ -71,7 +72,7 @@
     display: flex; align-items: center; justify-content: center; color: var(--serif);
   }
   .pbtn:active { background: var(--hover-strong); }
-  .pbtn svg { width: 20px; height: 20px; }
+  .pbtn svg, .pbtn :global(.cni) { width: 20px; height: 20px; }
   .pbtn.eyes { position: relative; }
   .pbtn.eyes.on { background: var(--hover-strong); color: var(--text); }
   /* agent 正在用浏览器且面板没开：呼吸绿点提示（点开即清） */

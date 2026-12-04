@@ -48,7 +48,7 @@ export const NATIVE_VENDORS = Object.freeze([
       M('qwen3.8-flash', 'Qwen3.8 Flash', 1_000_000, 131_072, true),
       M('qwen3.7-max', 'Qwen3.7 Max', 1_000_000, 131_072, false),
       M('qwen3.7-plus', 'Qwen3.7 Plus', 1_000_000, 131_072, true),
-      M('qwen3.7-flash', 'Qwen3.7 Flash', 1_000_000, 131_072, false),
+      M('qwen3.7-flash', 'Qwen3.7 Flash', 1_000_000, 131_072, true),
     ],
   },
   {
@@ -91,6 +91,8 @@ export const NATIVE_VENDORS = Object.freeze([
     id: 'gemini', family: 'google', name: 'Gemini', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     hosts: [host('generativelanguage.googleapis.com')], envKey: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], envBase: ['GEMINI_BASE_URL'],
     models: [
+      M('gemini-4-neon', 'Gemini 4 Neon', 1_048_576, 65_536, true),
+      M('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 1_048_576, 65_536, true),
       M('gemini-4-argon', 'Gemini 4 Argon', 1_048_576, 32_768, true),
       M('gemini-3.5-flash', 'Gemini 3.5 Flash', 1_048_576, 65_536, true),
       M('gemini-3.1-pro-preview', 'Gemini 3.1 Pro', 1_048_576, 65_536, true),

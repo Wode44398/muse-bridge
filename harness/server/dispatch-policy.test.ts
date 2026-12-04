@@ -9,7 +9,6 @@ import {
   ladderPreview,
   loadRatings,
   routeSubAgentModel,
-  setLocalReadyForTests,
   setRatingsForTests,
   type UsableModel,
 } from "./agent/dispatch-ladder.ts";
@@ -25,6 +24,17 @@ import {
 import { modelSpec } from "./catalog.ts";
 import { familyHooks, spawnChild, _resetFamily } from "./session-family.ts";
 import type { RuntimeConfig } from "./config.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { LOCAL_PLUGIN_ID, LOCAL_PLUGIN_MODELS, writeLocalPlugin } from "./test-harness/local-plugin.ts";
+
+// 本机模型 12-04 起是 bridge 插件：这个文件自己的自定义服务目录里放一张「本机模型」插件卡，Strata 官方 IQ3_S 已加载
+//（快照里有它的评分：别名 → qwen3-8-flash-next），其余没加载
+const pluginDir = fs.mkdtempSync(path.join(os.tmpdir(), "dimensio-policy-plugin-"));
+const savedProvidersDir = process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR;
+process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR = pluginDir;
+writeLocalPlugin(pluginDir, { models: LOCAL_PLUGIN_MODELS.map((m) => ({ ...m, loaded: m.id === "strata-flash-iq3s" })) });
 
 const SNAP = {
   generated: "2026-11-01",
@@ -72,7 +82,8 @@ test.after(() => {
   setRatingsForTests(undefined);
   setDispatchPolicyForTests(undefined);
   setDispatchFetchForTests(null);
-  setLocalReadyForTests(null);
+  process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR = savedProvidersDir;
+  fs.rmSync(pluginDir, { recursive: true, force: true });
 });
 
 test("判定线在 dimensio 候选上：够线的里最便宜、同价取更贴近线的；够不着取最强并标 short；没调过 = 默认线", () => {
@@ -151,8 +162,7 @@ test("StartSession：session 范围开着才解析 auto:<档>（提示里多一�
   setDispatchPolicyForTests(p);
   assert.deepEqual(await routeSubAgentModel("auto:light", PARENT, MODELS, { via: "session" }), { provider: "anthropic", model: "claude-haiku-5-5", thinking: "medium", auto: "light" });
 
-  // 走一遍真的 spawnChild（建子会话那一步截下配置就停）：测试进程里只有本机模型能用，当它就绪
-  setLocalReadyForTests(() => true);
+  // 走一遍真的 spawnChild（建子会话那一步截下配置就停）：测试进程里只有本机模型插件的型号能用（已加载的那个）
   _resetFamily();
   const seen: RuntimeConfig[] = [];
   familyHooks.createChild = (cfg) => {
@@ -163,14 +173,13 @@ test("StartSession：session 范围开着才解析 auto:<档>（提示里多一�
     const r = await spawnChild("parent-not-loaded", { title: "t", prompt: "p", model: "auto:light" });
     assert.equal(r.ok, false);
     assert.equal(seen.length, 1);
-    assert.equal(seen[0].provider, "local");
+    assert.deepEqual([seen[0].provider, seen[0].model], [LOCAL_PLUGIN_ID, "strata-flash-iq3s"]);
     // session 范围关掉：auto 不解析，沿用本会话（全局默认）的型号
     setDispatchPolicyForTests(policy({ scope: { workflow: true, subagent: true, session: false } }));
     await spawnChild("parent-not-loaded", { title: "t", prompt: "p", model: "auto:light" });
-    assert.notEqual(seen[1].provider, "local");
+    assert.notEqual(seen[1].provider, LOCAL_PLUGIN_ID);
   } finally {
     familyHooks.createChild = undefined;
-    setLocalReadyForTests(null);
   }
 });
 
@@ -230,18 +239,24 @@ test("取不到策略：不是 bridge 拉起的 / bridge 太旧（404）→ 照�
 });
 
 test("设置页预览：型号写成「厂商:型号」、带判定线与来源；本机模型 0 元、basis local", async () => {
-  setLocalReadyForTests(() => true);
-  try {
-    const STRATA = usable("local", "strata-orca", "local");
-    const pv = await ladderPreview({ strategy: { ...blank(), floors: { hard: 40 }, overrides: { light: { model: "glm-5.3-flash", provider: "zhipu", effort: "" } } } }, [...MODELS, STRATA]);
-    const hard = pv.tiers.find((t) => t.key === "hard")!;
-    assert.deepEqual([hard.pick.model, hard.floor, hard.source], ["zhipu:glm-5.3-flash", 40, "chart"]);
-    assert.equal(pv.tiers.find((t) => t.key === "light")!.source, "override");
-    const local = pv.candidates.find((c) => c.model.startsWith("local:"))!;
-    assert.deepEqual([local.cost, local.basis], [0, "local"]);
-    assert.ok(pv.candidates.every((c) => /^[a-z][a-z0-9-]*:/.test(c.model)));
-    assert.equal(pv.generated, "2026-11-01");
-  } finally {
-    setLocalReadyForTests(null);
-  }
+  const STRATA = usable(LOCAL_PLUGIN_ID, "strata-flash-iq3s", "local");
+  const pv = await ladderPreview({ strategy: { ...blank(), floors: { hard: 40 }, overrides: { light: { model: "glm-5.3-flash", provider: "zhipu", effort: "" } } } }, [...MODELS, STRATA]);
+  const hard = pv.tiers.find((t) => t.key === "hard")!;
+  assert.deepEqual([hard.pick.model, hard.floor, hard.source], ["zhipu:glm-5.3-flash", 40, "chart"]);
+  assert.equal(pv.tiers.find((t) => t.key === "light")!.source, "override");
+  const local = pv.candidates.find((c) => c.model.startsWith(`${LOCAL_PLUGIN_ID}:`))!;
+  assert.deepEqual([local.cost, local.basis], [0, "local"]);
+  assert.ok(pv.candidates.every((c) => /^[a-z][a-z0-9-]*:/.test(c.model)));
+  assert.equal(pv.generated, "2026-11-01");
+  // 不给候选：此刻真能用的——本机模型插件里没加载的（loaded:false）不进候选
+  const live = await ladderPreview({});
+  assert.deepEqual(live.candidates.filter((c) => c.model.startsWith(`${LOCAL_PLUGIN_ID}:`)).map((c) => c.model), [`${LOCAL_PLUGIN_ID}:strata-flash-iq3s`]);
+});
+
+test("档位自定义写的是旧的本机厂商（local / strata-orca）：落到接替它的插件服务那一格；旧的 high 照本机口径给 xhigh", () => {
+  const STRATA = usable(LOCAL_PLUGIN_ID, "strata-flash-iq3s", "local");
+  const L = buildLadder([...MODELS, STRATA], undefined, { strategy: { ...blank(), overrides: { light: { model: "strata-orca", provider: "local", effort: "high" } } } })!;
+  const light = at(L, "light");
+  assert.equal(light.source, "override");
+  assert.deepEqual([light.pick.provider, light.pick.model, light.pick.effort], [LOCAL_PLUGIN_ID, "strata-flash-iq3s", "xhigh"]);
 });

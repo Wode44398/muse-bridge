@@ -14,6 +14,9 @@ process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 process.env.BRIDGE_NO_AUTH = '';
 process.env.BRIDGE_VERTEX_RELAY = '';
 process.env.BRIDGE_MODULES_SKIP = 'codex,dimensio';
+// 本机图像模型：目录指到临时目录、端口指一个没人听的（studio.local_image 不碰真的模型目录与 8190）
+process.env.BRIDGE_LOCAL_IMAGE_HOME = path.join(tmp, 'local-image-home');
+process.env.BRIDGE_LOCAL_IMAGE_PORT = '1';
 mkdirSync(path.join(tmp, 'vault'), { recursive: true });
 writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({
   port: 18996, token: 'test-token-not-real', vaultPath: path.join(tmp, 'vault'), usersRoot: path.join(tmp, 'users'), features: { multiUser: true },
@@ -27,6 +30,7 @@ const { callOp, allOps, getOp, catalog, OpError } = await import('./registry.mjs
 await import('./ops/index.mjs');
 const S = await import('./ops/studio.mjs');
 const { registerStudioApi } = await import('../../modules/studio/server/routes/api.mjs');
+const { registerLocalImageRoutes } = await import('../../modules/studio/server/routes/local-image.mjs');
 const P = await import('../../modules/studio/server/providers.mjs');
 const { adapterFor } = await import('../../modules/studio/server/adapters/index.mjs');
 const media = await import('../vertex-media.mjs');
@@ -36,6 +40,7 @@ const settings = await import('../runtime/studio-settings.mjs');
 const identify = (req) => req[INTERNAL_IDENTITY] || (req.headers?.['x-test-admin'] ? { kind: 'admin', user: null } : { kind: 'none' });
 const router = createRouter();
 registerStudioApi(router, { identify });
+registerLocalImageRoutes(router, { identify });
 setInternalRouter(router);
 
 const adminId = { kind: 'admin', user: null };
@@ -63,7 +68,7 @@ const KEY = prov.id + '/openai/gpt-image-2.5-sunburst';
 
 const NAMES = ['studio.models', 'studio.jobs', 'studio.job', 'studio.assets', 'studio.asset', 'studio.providers', 'studio.provider_log', 'studio.my_settings',
   'studio.generate', 'studio.job_cancel', 'studio.asset_save', 'studio.asset_delete', 'studio.my_settings_set',
-  'studio.provider_create', 'studio.provider_update', 'studio.provider_delete', 'studio.provider_test', 'studio.provider_models', 'studio.provider_sync', 'studio.import_vertex'];
+  'studio.provider_create', 'studio.provider_update', 'studio.provider_delete', 'studio.provider_test', 'studio.provider_models', 'studio.provider_sync', 'studio.import_vertex', 'studio.local_image'];
 
 test('登记：全部操作都在、都要 agent:studio、权限档对、排在 media 组后面；参数类型都是注册表认的', () => {
   for (const n of NAMES) {
@@ -73,7 +78,8 @@ test('登记：全部操作都在、都要 agent:studio、权限档对、排在 
     assert.ok(op.need.includes('agent:studio'), n);
     for (const [k, s] of Object.entries(op.params)) assert.ok(['string', 'integer', 'number', 'boolean', 'object', 'array', 'any'].includes(s.type), `${n}.${k}`);
   }
-  for (const n of ['studio.models', 'studio.jobs', 'studio.job', 'studio.assets', 'studio.asset', 'studio.providers', 'studio.provider_log', 'studio.my_settings']) assert.equal(getOp(n).access, 'read', n);
+  for (const n of ['studio.models', 'studio.jobs', 'studio.job', 'studio.assets', 'studio.asset', 'studio.providers', 'studio.provider_log', 'studio.my_settings', 'studio.local_image']) assert.equal(getOp(n).access, 'read', n);
+  assert.ok(getOp('studio.local_image').need.includes('server.manage'));
   for (const n of ['studio.provider_delete', 'studio.asset_delete']) assert.equal(getOp(n).access, 'danger', n);
   assert.equal(getOp('studio.generate').access, 'write');
   assert.equal(getOp('studio.generate').slow, true);
@@ -219,4 +225,32 @@ test('个人设置：看、改、null 恢复', async () => {
   await run('studio.my_settings_set', { values: { autoSave: null } });
   assert.equal((await run('studio.my_settings')).values.autoSave, true);
   assert.equal(await code(run('studio.my_settings_set', { values: { defaults: { image: { provider: 'p-00000000', model: 'x' } } } })), 'bad_args');
+});
+
+test('studio.local_image（12-04 第二轮）：只读、只有主机；回 installed / home / port / settings / state；被插件接管时带 managedBy、installed 仍看真实文件；插件经 ctx.ops.call 也能读', async () => {
+  const r = await run('studio.local_image');
+  assert.deepEqual(Object.keys(r).sort(), ['home', 'installed', 'port', 'settings', 'state']);
+  assert.equal(r.installed, false);
+  assert.equal(r.home, path.join(tmp, 'local-image-home'));
+  assert.equal(r.port, 1);
+  assert.equal(r.settings.dtype, 'bfloat16');
+  assert.equal(r.state, 'off');
+  const member = contextFor({ kind: 'user', user: 'u-local-image' });
+  assert.equal(await code(run('studio.local_image', {}, member)), 'forbidden');
+
+  const MS = await import('../runtime/model-services.mjs');
+  const svc = MS.provideModelService('local-models', '本机模型', {
+    id: 'image', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/image/qwen-image-2.1-local', apiKey: 'k', agents: [],
+    takeover: { studio: 'local' }, models: [{ id: 'qwen-image-2.1-local' }],
+  });
+  try {
+    const m = await run('studio.local_image');
+    assert.deepEqual(m.managedBy, { pluginId: 'local-models', pluginName: '本机模型' });
+    assert.equal(m.installed, false, '接管时 status 的 installed 恒真，这里仍按真实文件');
+    assert.equal(m.state, 'error', '插件没应答');
+    const { pluginOpsCall } = await import('../plugins/ops-call.mjs');
+    const viaPlugin = await pluginOpsCall('local-models', 'studio.local_image');
+    assert.equal(viaPlugin.home, r.home);
+    assert.deepEqual(viaPlugin.managedBy, m.managedBy);
+  } finally { svc.dispose(); }
 });

@@ -1,8 +1,9 @@
-// 工作空间 · 桌面版（FilesDesktop）的打开与查看器：同文件夹的图片视频组成画廊、文档组成翻页序列；空格快速查看；查看器里的改名 / 删除；关掉后回位高亮。
+// 工作空间 · 桌面版（FilesDesktop）的打开与查看器：同文件夹的图片视频组成画廊、文档组成翻页序列；查看器里的改名 / 删除；关掉后回位高亮。
+// （空格的快速查看是另一张从图标长出来的卡片，见 fdQuick.svelte.js；双击、回车、菜单里的「预览」才进这里的查看器。）
 // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图，见那边的 P。
 import { uiConfirm } from '../../../lib/dialogs.js';
-import { onMount, tick, untrack } from 'svelte';
-import { closePreview, cloudFileUrl, preview, previewNext, previewPrev, previewRemove, previewReplace } from '../../../lib/preview.svelte.js';
+import { tick, untrack } from 'svelte';
+import { closePreview, cloudFileUrl, preview, previewRemove, previewReplace } from '../../../lib/preview.svelte.js';
 import { nativeWorkspaceOpen, nativeWorkspaceOpenWith, nativeWorkspaceReveal, nativeWorkspaceSaveAs } from '../../../lib/nativeDesktop.js';
 import { isEn, t, tr } from '../../../lib/i18n.js';
 import { extOf, kindOf as fkKind } from '../../../lib/fileKinds.js';
@@ -30,13 +31,7 @@ export function createFdView(P) {
   // 描述带上大小 / 修改时间 / 宽高 / 时长（查看器先按比例占好位、信息面板直接有数），图片视频再带格子在屏上的矩形（从它放大进入、关时缩回）。
   let openMap = null;          // 查看器里每一项的 key → 列表里的那一项（查看器里改名 / 删除、关闭后定位都靠它）
   let lastRel = '';            // 查看器里最后看的那一项
-  let quickLook = false;       // 空格打开的快速查看：空格 / Esc 关，四个方向键都切换
   const srcOf = (it) => (it?.key && (openMap?.get(it.key) || openMap?.get(baseKey(it.key)))) || null;
-  function cellEls() {
-    const m = new Map();
-    for (const el of P.rowsEl?.querySelectorAll('[data-rel]') || []) m.set(el.dataset.rel, el);
-    return m;
-  }
   function descOf(f, els) {
     const k = fkKind(f.name);
     const d = { ...srcItem(f, k), size: f.size, mt: f.mtime };
@@ -45,27 +40,19 @@ export function createFdView(P) {
     if (m?.dur > 0) d.duration = m.dur;
     if (k === 'image' || k === 'video') {
       const el = els?.get(f.rel);
-      const r = rectOf(el?.querySelector('.ric-img, .tic-img') || el?.querySelector('.ric, .tic'), P.rowsEl);
+      const r = rectOf(el?.querySelector('.fd-thb > img.ok') || el?.querySelector('.fd-ic'), P.rowsEl);
       if (r) d.originRect = r;
-      const th = P.thumbs[P.thumbKey(f.rel)];
+      const th = P.thumbUrl(f);
       if (th) d.thumbUrl = th;
     }
     return d;
   }
-  function startPreview(seq, index, quick = false) {
-    P.openPreview(seq.map((f) => descOf(f, cellEls())), index, { actions: viewerActs() });
+  function startPreview(seq, index) {
+    const els = P.cellEls();
+    P.openPreview(seq.map((f) => descOf(f, els)), index, { actions: viewerActs() });
     if (!preview.open) return;
     openMap = new Map(preview.items.map((x, i) => [x.key, seq[i]]));
     lastRel = seq[index]?.rel || '';
-    quickLook = quick;
-  }
-  // 空格快速查看（Finder 式）：选了多个就在选中的里面翻，只选一个就在整个文件夹的文件里翻（含没有内嵌查看器的，给信息卡）
-  function quickLookSel() {
-    const sel = P.selectedRows().filter((f) => !f.isDir);
-    const cur = sel.find((f) => f.rel === P.anchorRel) || sel[0];
-    if (!cur) return;
-    const { seq, index } = buildSequence(sel.length > 1 ? sel : P.rows, cur, { groupOf: () => 'all', same: (a, b) => a.rel === b.rel });
-    startPreview(seq, index, true);
   }
   // 应用级弹窗（改名框 / 确认框，挂在 body 上）结算后焦点可能掉到 BODY（打开它的元素在等待期间被重绘掉了）：
   // 还给打开前的元素；它不在了就给查看器根，查看器没开就给当前行 / 列表。弹窗退场动画约 220ms，前后各补一次。
@@ -74,7 +61,7 @@ export function createFdView(P) {
       const a = document.activeElement;
       if (a && a !== document.body && a !== document.documentElement) return;
       const vw = preview.open ? document.querySelector('.vw-root') : null;
-      const el = ret?.isConnected && ret !== document.body ? ret : vw || (P.anchorRel ? cellEls().get(P.anchorRel) : null) || P.rowsEl;
+      const el = ret?.isConnected && ret !== document.body ? ret : vw || P.rowsEl;
       try { el?.focus({ preventScroll: true }); } catch {}
     };
     setTimeout(fix, 0);
@@ -140,49 +127,24 @@ export function createFdView(P) {
     untrack(() => {
       if (!openMap) return;
       if (open) { const f = srcOf(cur); if (f) lastRel = f.rel; return; }
-      openMap = null; quickLook = false;
+      openMap = null;
       if (lastRel) revealAfterClose(lastRel);
     });
   });
   async function revealAfterClose(rel) {
-    if (!P.rows.some((r) => r.rel === rel)) return;
-    P.selected = new Set([rel]); P.anchorRel = rel;
+    if (!P.rowOf(rel)) return;
+    P.single(rel);
     await tick();
-    const el = cellEls().get(rel);
-    if (el && P.rowsEl) {
-      const box = P.rowsEl.getBoundingClientRect(), r = el.getBoundingClientRect();
-      if (r.top < box.top + 4) P.rowsEl.scrollTop -= box.top + 8 - r.top;
-      else if (r.bottom > box.bottom - 4) P.rowsEl.scrollTop += r.bottom - box.bottom + 8;
-    }
+    const el = P.elOf(rel);
+    if (el) P.ensureVisible(el, true);
     flashRel = rel;
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => (flashRel = ''), 1400);
   }
-  // 快速查看的键：挂 window 捕获阶段，先于查看器自己的键盘处理（它在冒泡阶段）。空格＝Esc（走查看器的关闭动画）；
-  // 四个方向键都切换上一项 / 下一项（视频里左右不再是快进快退——快速查看是翻看，不是播放）。
-  onMount(() => {
-    const onQuickKey = (e) => {
-      if (!quickLook || !preview.open || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-      // 只读的代码视图（CodeView 的 cm-content：电脑上为了能放光标选字仍是 contenteditable，但带 aria-readonly）不算输入框——
-      // 速览打开时焦点会落进去，不放行的话空格关不掉、方向键也换不了项（Quick Look 无论预览什么，空格都能关）
-      const fld = e.target?.closest?.('input, textarea, select, [contenteditable]');
-      if (fld && !(fld.closest('.cm-editor') && (fld.getAttribute('contenteditable') === 'false' || fld.getAttribute('aria-readonly') === 'true'))) return;
-      if (e.key === ' ') {
-        e.preventDefault(); e.stopImmediatePropagation();
-        if (!e.repeat) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
-        return;
-      }
-      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!d || preview.items.length < 2) return;
-      e.preventDefault(); e.stopImmediatePropagation();
-      if (d > 0) previewNext(); else previewPrev();
-    };
-    window.addEventListener('keydown', onQuickKey, true);
-    return () => { window.removeEventListener('keydown', onQuickKey, true); clearTimeout(flashTimer); };
-  });
+  $effect(() => () => clearTimeout(flashTimer));
 
   function openItem(it) {
-    if (it.isDir) { P.enterDir(it.rel); return; }
+    if (it.isDir) { P.openDir(it); return; }
     const ext = extOf(it.name);
     if (fkKind(it.name) !== 'other') {
       const { seq, index } = buildSequence(P.rows, it, { same: (a, b) => a.rel === b.rel });
@@ -214,7 +176,6 @@ export function createFdView(P) {
 
 
   return {
-    get cellEls() { return cellEls; },
     get doDownload() { return doDownload; },
     get doOpen() { return doOpen; },
     get doOpenWith() { return doOpenWith; },
@@ -222,7 +183,6 @@ export function createFdView(P) {
     get doSaveAs() { return doSaveAs; },
     get flashRel() { return flashRel; }, set flashRel(v) { flashRel = v; },
     get openItem() { return openItem; },
-    get quickLookSel() { return quickLookSel; },
     get refocusAfterDialog() { return refocusAfterDialog; },
   };
 }

@@ -17,6 +17,9 @@ function modelFields(m) {
     ...(Number.isFinite(m.contextWindow) ? { contextWindow: m.contextWindow } : {}),
     ...(Number.isFinite(m.maxOutput) ? { maxOutput: m.maxOutput } : {}),
     ...(typeof m.vision === 'boolean' ? { vision: m.vision } : {}),
+    // 看视频 / 听音频：插件写明了就照它（本机模型插件写 false——共用型号表会把 qwen3.8-27b 认成能看视频，照发 video_url 给 llama.cpp 整个请求 400）
+    ...(typeof m.video === 'boolean' ? { video: m.video } : {}),
+    ...(typeof m.audio === 'boolean' ? { audio: m.audio } : {}),
     ...(Number.isFinite(m.cacheTtl) ? { cacheTtl: m.cacheTtl } : {}),   // 用户在模型中心填的提示缓存时长（分钟）
     ...(m.params && typeof m.params === 'object' ? { params: m.params } : {}),   // 模型中心的高级调用配置：温度、停止序列、额外请求体…
     // 思考写法（模型中心按型号 × 线路算好的档位表，或用户整块改过的）
@@ -33,6 +36,10 @@ export function toHarnessProvider(s) {
     enabled: true,
     kind: 'chat',
     ...modelFields(m),
+    // 本机模型插件（12-04）：本机显卡上跑的、此刻加载没有、接替旧会话时认的旧 id（harness 的 normalizeModel 读）
+    ...(typeof m.local === 'boolean' ? { local: m.local } : {}),
+    ...(typeof m.loaded === 'boolean' ? { loaded: m.loaded } : {}),
+    ...(Array.isArray(m.aliases) && m.aliases.length ? { aliases: [...m.aliases] } : {}),
     source: { contextWindow: 'user', maxOutput: 'user', vision: 'user', thinking: 'user' },
   }));
   return {
@@ -55,6 +62,8 @@ export function toHarnessProvider(s) {
     ...(s.upstream === 'api.anthropic.com' && s.protocol === 'anthropic' ? { promptCaching: true } : {}),
     // 模型中心高级设置里改过的兼容项（dimensio 认这三项）：压在上面的自动值上
     ...harnessCompat(s.compat),
+    // 这个服务接替 dimensio 的哪个内置厂商（如 'local'：选着旧「本机模型」的会话改走它，harness 的 resolveLegacyProvider 读）
+    ...(s.takeover?.dimensio ? { takeover: s.takeover.dimensio } : {}),
   };
 }
 

@@ -9,12 +9,6 @@
   src: url('../../visuals/fonts/agy/material-symbols-rounded-agy.woff2') format('woff2');
 }
 
-/* 锥形光环转角：注册为继承型 <angle> 以驱动伪元素旋转渐变 */
-@property --agy-angle {
-  syntax: '<angle>';
-  inherits: true;
-  initial-value: 0deg;
-}
 /* 光环饱和度（空闲 0.5 ⇄ 在干活 1）：注册成数值才能平滑过渡 */
 @property --agy-ring-a {
   syntax: '<number>';
@@ -27,6 +21,18 @@
   syntax: '<color>';
   inherits: true;
   initial-value: transparent;
+}
+
+/* 侧栏列表上下渐隐的长度：注册成长度才能平滑过渡（Sidebar.svelte .sb-list） */
+@property --agy-ft {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --agy-fb {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
 /* —— 统一动效（11-19，参数与 lib/agy/motion.js 同一套 M3 曲线）——
    agy-grow：这一轮里新长出来的一行（思考 / 工具）——高度从 0 撑开、由下而上淡入，下面的状态栏被平滑推下去，
@@ -127,7 +133,7 @@
   --ag-accent-fill: #2f80ed;
 
   /* 输入框锥形光环（逆向 AI Studio /apps 首页输入栏 .input-container）：中性段取本页边框色，
-     谷歌四色只占 115°/193°/291°/322° 四个点（渐变本体写在 Composer 里：要吃到逐帧变化的 --agy-angle） */
+     谷歌四色只占 115°/193°/291°/322° 四个点（渐变本体写在 Composer 的 .agy-cone 里，由合成器整张旋转） */
   --ag-conic-neutral: var(--ag-cbox-bd);
 
   --ag-border: #2a2a2a;
@@ -185,6 +191,17 @@
   /* 滚动条令牌：原样取自 Gemini 网页版（--gem-sys-color--surface-container-highest / --outline-variant） */
   --ag-sb-thumb: #333537;
   --ag-sb-thumb-hover: #444746;
+  /* 侧栏左上角（agy-sidebar-head-demo）：浮起的「新建对话」、药丸键帽、滚动后才出现的发丝线、首页拱形标透明度 */
+  --ag-raised: #171717;
+  --ag-raised-hover: #1c1c1c;
+  --ag-raised-press: #202020;
+  --ag-raised-ring: rgba(255, 255, 255, 0.075);
+  --ag-raised-ring-hover: rgba(255, 255, 255, 0.11);
+  --ag-raised-sh: 0 1px 2px rgba(0, 0, 0, 0.55);
+  --ag-kc-bg: rgba(245, 245, 245, 0.085);
+  --ag-kc-on: #8f8f8f;
+  --ag-hairline: rgba(128, 128, 128, 0.17);
+  --ag-mark-o: 0.62;
   --ag-mono: 'Google Sans Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
   --ag-sans: var(--gm-font-sans, 'Google Sans'), 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
 
@@ -291,6 +308,16 @@ html[data-wco="1"] .agy-root {
   --ag-inv-acc: #a8c7fa;
   --ag-sb-thumb: #dde3ea;
   --ag-sb-thumb-hover: #c4c7c5;
+  --ag-raised: #ffffff;
+  --ag-raised-hover: #ffffff;
+  --ag-raised-press: #f6f6f6;
+  --ag-raised-ring: rgba(32, 33, 36, 0.085);
+  --ag-raised-ring-hover: rgba(32, 33, 36, 0.14);
+  --ag-raised-sh: 0 1px 2px rgba(32, 33, 36, 0.07), 0 1px 1px rgba(32, 33, 36, 0.03);
+  --ag-kc-bg: rgba(32, 33, 36, 0.065);
+  --ag-kc-on: #6f7378;
+  --ag-hairline: rgba(128, 128, 128, 0.2);
+  --ag-mark-o: 0.7;
   color-scheme: light;
 }
 
@@ -573,6 +600,9 @@ html[data-wco="1"] .agy-root {
 .agy-root .agy-cbox.busy .agy-caret { --flow-dur: 3.5s; }
 .agy-root .agy-caret.hidden,
 .agy-root .agy-cbox.recording .agy-caret { visibility: hidden; animation: none; }
+/* 藏起来时流光也停：动画挂在两个伪元素上，只停光标本体那条 blink 的话它俩照样一直跑 */
+.agy-root .agy-caret.hidden::before, .agy-root .agy-caret.hidden .fl::before,
+.agy-root .agy-cbox.recording .agy-caret::before, .agy-root .agy-cbox.recording .agy-caret .fl::before { animation: none; }
 @keyframes agy-caret-blink { 0% { opacity: 1; } 50% { opacity: 0; } }
 /* 实心芯：上蓝下彩，下半截逐渐变淡 */
 .agy-root .agy-caret::before {
@@ -585,7 +615,7 @@ html[data-wco="1"] .agy-root {
     var(--rb) 0 0 / 100% 0.6em repeat-y;
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 42%, rgba(0, 0, 0, 0.72) 62%, rgba(0, 0, 0, 0.5) 84%, rgba(0, 0, 0, 0.3) 93%, transparent 100%);
           mask-image: linear-gradient(to bottom, #000 0%, #000 42%, rgba(0, 0, 0, 0.72) 62%, rgba(0, 0, 0, 0.5) 84%, rgba(0, 0, 0, 0.3) 93%, transparent 100%);
-  animation: agy-caret-flow var(--flow-dur) linear infinite;
+  animation: agy-caret-flow var(--flow-dur) steps(210) infinite;
 }
 /* 尾焰柔光：内层先按梯形裁好、外层整体模糊（模糊放在裁切之后边缘才软）；
    尾焰层从 0.40em 起、芯从 0.08em 起，色带起点补 0.28em 让同一高度两层同色，否则叠出灰 */
@@ -601,8 +631,11 @@ html[data-wco="1"] .agy-root {
   clip-path: polygon(43% 0, 57% 0, 75% 100%, 25% 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 32%, #000 80%, transparent 100%);
           mask-image: linear-gradient(to bottom, transparent 0%, #000 32%, #000 80%, transparent 100%);
-  animation: agy-caret-flow-fl var(--flow-dur) linear infinite;
+  animation: agy-caret-flow-fl var(--flow-dur) steps(210) infinite;
 }
+/* 流光分 210 步走（2026-11-29）：色带 7s 才挪 0.6em（约 2 设备像素 / 秒），连续走时每帧都逼主线程重画这条背景，
+   240Hz 屏上光标一亮渲染进程就占 25%、GPU 进程 30%；分步后每步只挪 0.06 设备像素（空闲 30 步 / 秒、在干活 60 步 / 秒），
+   看不出区别，重画降到每秒几十次。仍旧只动 background-position（理由见上）。 */
 @keyframes agy-caret-flow { to { background-position: 0 0, 0 0.6em; } }
 @keyframes agy-caret-flow-fl { to { background-position: 0 0, 0 0.88em; } }
 @media (prefers-reduced-motion: reduce) {

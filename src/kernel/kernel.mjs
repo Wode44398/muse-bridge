@@ -22,6 +22,9 @@ import { normalizeSchema, resolveConfig, validateConfig, maskConfig, ConfigError
 export { ConfigError };
 
 const PHASES = ['ready', 'listening'];
+// 停用原因（能力名 dispose.reason）：撤销回调里读 ctx.disposeReason。不当参数传给回调——插件常把 ac.abort.bind(ac) 这类
+// 带可选参数的函数直接登记成撤销回调，传进去就成了 abort 的原因（signal.reason 变成字符串 'disable'）
+export const DISPOSE_REASONS = Object.freeze(['disable', 'reload', 'config', 'uninstall', 'shutdown', 'error']);
 const ID_RE = /^[a-z][a-z0-9-]{0,47}$/;
 
 export function memoryStore(init = {}) {
@@ -213,9 +216,13 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
       await kernel.setConfig(this.id, { ...storedConfig(this.id), ...patch });
       return kernel.configOf(this.id);
     }
-    async _dispose() {
+    // 停用原因（12-04，本机模型插件据此决定停不停常驻引擎）：记在 ctx.disposeReason，撤销回调里读它（回调本身照旧不带参数调用）。
+    // 取值 'disable'（关掉 / 依赖没了 / 被替换）| 'reload'（重新加载代码）| 'config'（改配置要整个重启）
+    // | 'uninstall'（卸载）| 'shutdown'（内核 stop）| 'error'（apply 抛错）
+    async _dispose(reason = 'disable') {
       if (!this._alive) return;
       this._alive = false;
+      this.disposeReason = DISPOSE_REASONS.includes(reason) ? reason : 'disable';
       const list = this._disposers.splice(0).reverse();
       for (const d of list) {
         try { await d(); } catch (e) { this.error('撤销时出错：', e?.message || e); }
@@ -305,7 +312,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
       return true;
     } catch (e) {
       rec.waiting = [];
-      await ctx._dispose();
+      await ctx._dispose('error');
       rec.ctx = null;
       rec.active = false;
       rec.status = 'error';
@@ -315,9 +322,9 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
     }
   }
 
-  async function deactivate(rec, status = 'disabled') {
+  async function deactivate(rec, status = 'disabled', reason = 'disable') {
     rec.waiting = [];
-    if (rec.ctx) { const c = rec.ctx; rec.ctx = null; await c._dispose(); }
+    if (rec.ctx) { const c = rec.ctx; rec.ctx = null; await c._dispose(reason); }
     rec.active = false;
     rec.status = status;
   }
@@ -454,7 +461,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
           records.delete(id);
           await reconcile();
           records.set(id, rec);
-          await deactivate(rec);
+          await deactivate(rec, 'disabled', 'uninstall');
         }
         records.delete(id);
         await reconcile();
@@ -504,7 +511,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
         writeState((s) => { s.plugins[id] = { ...(s.plugins[id] || {}), config: clean }; });
         if (rec.active && !rec.restart) {
           if (await hotConfig(rec, clean)) changed(id);
-          else await restartLive([rec]);
+          else await restartLive([rec], 'config');
         } else await reconcile();
         return summary(rec);
       });
@@ -521,7 +528,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
         const wasActive = rec.active;
         rec.def = null;
         if (rec.error) { rec.error = null; rec.status = 'disabled'; }
-        if (wasActive) await restartLive([rec]);
+        if (wasActive) await restartLive([rec], 'reload');
         else await reconcile();
         return summary(rec);
       });
@@ -543,7 +550,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
 
     stop() {
       return serial(async () => {
-        for (const rec of [...ordered().list].reverse()) if (rec.active) await deactivate(rec);
+        for (const rec of [...ordered().list].reverse()) if (rec.active) await deactivate(rec, 'disabled', 'shutdown');
         started = false;
       });
     },
@@ -598,7 +605,8 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
     return true;
   }
 
-  async function restartLive(roots) {
+  // reason：根插件停用的原因（'config' | 'reload'）；连带重启的依赖方收到同一个（它们也会马上被重新启用）
+  async function restartLive(roots, reason = 'config') {
     // 连带依赖它的一起重启：先按逆序停，再走一遍对账（会按顺序重新启用）。
     const ids = new Set(roots.map((r) => r.id));
     let grew = true;
@@ -609,7 +617,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
       }
     }
     const { list } = ordered();
-    for (const rec of [...list].reverse()) if (ids.has(rec.id) && rec.active && !rec.restart) await deactivate(rec);
+    for (const rec of [...list].reverse()) if (ids.has(rec.id) && rec.active && !rec.restart) await deactivate(rec, 'disabled', reason);
     await reconcile();
   }
 

@@ -7,6 +7,7 @@
   import { ui } from '../../lib/state.svelte.js';
   import { api } from '../../lib/api.js';
   import { registerDockHost } from '../../lib/dock.svelte.js';
+  import { createDockLayout } from '../../lib/dock/layout.svelte.js';
   import { sharedTool, pluginCards } from '../../lib/dock/tools.js';
   import { isPluginView, workbenchByKey, openWorkbenchStandalone } from '../../lib/pluginUi.svelte.js';
   import { inAndroidApp } from '../../lib/pluginPanels.svelte.js';
@@ -34,6 +35,10 @@
     return m;
   }
 
+  // 卡片怎么摆（平铺树）是外壳的事，存在 bridge 这边的本机偏好里；dimensio 以前存的两列顺序和高度比只在第一次迁成树时读
+  const layout = createDockLayout('dimensio', { legacy: () => ({ cols: dk.cols, weights: dk.weights }) });
+  $effect(() => () => layout.destroy());
+
   // 变量不叫 state：组件里它会遮住同名的符文
   const view = {
     get open() { return dk.open; },
@@ -56,8 +61,7 @@
   const host = registerDockHost(view, {
     id: 'dimensio', initialView: 'browser', filesRoot: 'ws', previewHost: 'hx-files', memoryAgent: 'dimensio',
     state: view,
-    get cols() { return dk.cols; },
-    weights: { get w() { return dk.weights; } },
+    layout,
     // 插件卡片（ctx.ui.workbench 的 hosts 含 dimensio）：插件没了不开；手机 App 里改成原生干净页面打开（同其它分页）
     open: (v) => {
       if (isPluginView(v)) {
@@ -76,8 +80,6 @@
     // 多卡不多卡、哪些卡该在桌上由 dimensio 自己按形态定
     setMulti() {},
     prune() {},
-    setCols: (c) => dk.setCols(c),
-    setWeights: (w, o) => dk.setWeights(w, !!o?.live),
     ensureMeta,
     browserSession: () => view.sessionId,
     onBrowserTabs: (tabs, alive) => dk.noteBrowser(tabs, alive),
@@ -98,11 +100,12 @@
   const popOut = { ...basePop, ok: (v) => basePop.ok(v) && !tools.find((x) => x.key === v)?.own };
   $effect(() => listenCardBack('dimensio', (v) => { if (tools.some((x) => x.key === v)) { host.open(v); try { window.focus(); } catch {} } }));
 
-  let two = $state(false);
-  $effect(() => { const v = two; untrack(() => dk.setTwo(v)); });
+  // 此刻并排几列报给 dimensio（它的分栏据此给宽度）；它说这一栏最多能并排几列
+  let span = $state(1);
+  $effect(() => { const v = span; untrack(() => (dk.setSpan ? dk.setSpan(v) : dk.setTwo(v >= 2))); });
   // 明暗跟 dimensio 自己的档（跟系统 / 浅 / 深），不跟 bridge 全站主题
   const theme = $derived(ui.pageChrome ? (ui.pageChrome.dark ? 'dark' : 'light') : '');
 </script>
 
-<Workbench {host} {tools} wide={dk.docked} multi sizing="host" twoOk={dk.twoOk} bind:two skin="dimensio" mobile="sheet"
+<Workbench {host} {tools} wide={dk.docked} multi sizing="host" spanOk={dk.spanOk ?? (dk.twoOk ? 2 : 1)} bind:span skin="dimensio" mobile="sheet"
   filesFloat="always" {theme} label={t('工作区')} {panel} {icon} {popOut} keysOn={false} backLayer={dk.pushLayer} />

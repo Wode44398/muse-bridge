@@ -901,6 +901,32 @@ async function openCgConn(calls, accounts, over = {}) {
   return m;
 }
 
+test('账号面板：共享给成员——只有多用户服务器的管理员（cp.canShare）才参与，保存带上 members', async () => {
+  const calls = fresh();
+  const { api, stop } = await openCgConn(calls, [ACC()]);
+  try {
+    assert.equal(api.ed.members, false);
+    api.ed.members = true;
+    await settle();
+    assert.equal(api.edDirty, false, '不是管理员：不算改动');
+    api.ed.name = '我的 ChatGPT';
+    await settle();
+    assert.equal(await api.save(), true);
+    assert.equal('members' in calls[0][2].patch, false, '不是管理员：不提交');
+    calls.length = 0;
+    Cp.cp.canShare = true;
+    api.$set.svc(cgService([ACC()]));
+    await settle();
+    assert.equal(api.ed.members, false);
+    assert.equal(api.edDirty, false);
+    api.ed.members = true;
+    await settle();
+    assert.equal(api.edDirty, true);
+    assert.equal(await api.save(), true);
+    assert.equal(calls[0][2].patch.members, true);
+  } finally { stop(); Cp.cp.canShare = false; }
+});
+
 test('账号面板：启停、移除当场生效——update 只带 lines（不带 key）；移除先确认；只剩一个不给移除', async () => {
   const calls = fresh();
   const two = [ACC(), ACC({ lineId: 'l2', email: 'b@x.com', label: 'b@x.com', status: 'relogin', statusText: '' })];

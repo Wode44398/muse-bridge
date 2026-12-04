@@ -10,7 +10,8 @@
 // chat 内核（chat.svelte.js）只在 onEvent 里把这几种帧转给 onPermEvent，收轮 / attach 重放时调 permOnFinish / permOnAttach。
 import { api } from './api.js';
 import { busOn } from './bus.js';
-import { session, ui } from './state.svelte.js';
+import { session, ui, settings } from './state.svelte.js';
+import { autoModeBlocked } from './claudeProviders.svelte.js';
 import { cs } from './claudeSettings.svelte.js';
 import { notifyKind } from './notify.js';
 import { t, tc, tr } from './i18n.js';
@@ -44,9 +45,11 @@ export function modeDesc(m) {
 export const perm = $state({
   modes: {},        // sid -> { mode, pendingMode?, at }：会话实况
   views: {},        // 's:'+sid | 'p:'+projectId -> GET 结果 { mode, source, modes, folderDefault, consent, folder?, pendingMode?, shape? }
-  // 新会话草稿：choice = 显式选的模式（null = 跟文件夹默认 / 设置默认）；shape = 'project' 时这是一条项目对话，choice 就是讨论串权限
+  // 新会话草稿：choice = 显式选的模式（null = 跟文件夹默认 / 设置默认）；shape = 'project' 时这是一条项目对话，choice 就是讨论串权限；
+  // shape = 'mode:<插件>/<模式>' 时是插件登记的运行模式（服务端 src/runtime/claude-modes.mjs）
   draft: { choice: null, shape: null },
-  shapes: {},       // sid -> 'project'：首条消息带着项目形态开出来的会话（视图跟上之前先认它）
+  shapes: {},       // sid -> 'project' | 'mode:…'：首条消息带着形态开出来的会话（视图跟上之前先认它）
+  runModes: [],     // 这个身份能选的运行模式 [{ shape, label, description, icon, plugin }]（GET 视图带来，插件开关后下次取视图就变）
   cards: {},        // sid -> [卡]
   menu: 0,          // Ctrl+Shift+M 打开模式菜单的信号（自增，芯片订阅）
 });
@@ -61,18 +64,28 @@ export function clampModeLocal(m) {
   if ((m === 'auto' || m === 'bypassPermissions') && modes.includes('acceptEdits')) return 'acceptEdits';
   return 'default';
 }
-// 芯片当前显示的模式
-export function currentMode(sid = session.id) {
+// 自动模式够不着这个模型时的退路（与服务端 runtime/auto-mode-reach.mjs 同口径）
+export const AUTO_FALLBACK = 'acceptEdits';
+/** 眼下所选的模型够不着自动模式（第三方模型）：菜单里「自动」置灰、芯片显示退路。 */
+export const autoBlockedNow = () => autoModeBlocked(settings.model);
+// 选的那档（没按模型改过的）：会话看实况 / 视图；实况是退路、而会话记着「自动」（第三方模型的轮）就算自动
+export function chosenMode(sid = session.id) {
   if (sid) {
     const live = perm.modes[sid];
-    if (live && live.mode) return live.mode;
     const v = perm.views['s:' + sid];
-    if (v && v.mode) return v.mode;
-    return null;
+    const m = (live && live.mode) || (v && v.mode) || null;
+    // 有实况就只认实况带的（用户明着选了退路之后，GET 视图里那个 chosen 已经过时）
+    const chosen = live ? (live.chosen || null) : ((v && v.chosen) || null);
+    return m === AUTO_FALLBACK && chosen === 'auto' ? 'auto' : m;
   }
   if (perm.draft.choice) return perm.draft.choice;
   const v = perm.views[viewKey(null, session.projectId)];
   return (v && v.mode) || clampModeLocal(cs.values.permissionMode);
+}
+// 芯片当前显示的模式：选的是自动、眼下的模型又够不着，就是退路（下一轮服务端也按退路跑）
+export function currentMode(sid = session.id) {
+  const m = chosenMode(sid);
+  return m === 'auto' && autoBlockedNow() ? AUTO_FALLBACK : m;
 }
 // 新会话首条消息随 /api/chat 带的模式：只带草稿里显式选的（没选 = 服务端按文件夹 / 设置默认自己解析，结果一样）
 export function draftPermissionMode() { return perm.draft.choice || null; }
@@ -81,9 +94,24 @@ export function resetPermDraft() { perm.draft.choice = null; perm.draft.shape = 
 // —— 项目模式（运行档位 › 项目，服务端 src/runtime/project-mode.mjs）——
 // 项目对话 = 协调者，只规划和派活；干活的是它开出来的讨论串（子会话）。形态只能在新对话里定（CLI 续聊按会话记录进出协调者模式）。
 // 项目对话自己的权限模式 = 讨论串权限：讨论串开出来时继承它。
-/** 新会话首条消息随 /api/chat 带的形态。 */
-export function draftShape() { return perm.draft.shape === 'project' ? 'project' : null; }
+/** 新会话首条消息随 /api/chat 带的形态：'project' / 'mode:…' / null。 */
+export function draftShape() { return perm.draft.shape || null; }
 export function setDraftShape(on) { perm.draft.shape = on ? 'project' : null; }
+/** 新会话草稿选一个运行模式（null = 普通对话）；和项目互斥。 */
+export function setDraftMode(shape) { perm.draft.shape = shape && String(shape).startsWith('mode:') ? shape : null; }
+/** 这个会话（或草稿）用的运行模式形态 'mode:…' | null。 */
+export function modeShapeOf(sid = session.id) {
+  const s = !sid ? perm.draft.shape : (perm.shapes[sid] || perm.views['s:' + sid]?.shape);
+  return typeof s === 'string' && s.startsWith('mode:') ? s : null;
+}
+/** 运行模式的展示信息（菜单 / 用量环 / 侧栏用）：登记着的那份；插件停了就只剩形态，label 退回插件 id。 */
+export function runModeInfo(shape) {
+  if (!shape) return null;
+  const hit = perm.runModes.find((m) => m.shape === shape);
+  if (hit) return { ...hit, available: true };
+  const m = /^mode:([^/]+)\/(.+)$/.exec(shape);
+  return { shape, label: m ? m[1] : shape, description: '', icon: '', plugin: m ? m[1] : '', available: false };
+}
 /** 这个会话是不是项目对话：GET 视图带 shape；首条消息刚拿到会话 id 时视图可能还没跟上，草稿的形态先转记过来（adoptDraftShape）。 */
 export function isProjectView(sid = session.id) {
   if (!sid) return perm.draft.shape === 'project';
@@ -91,7 +119,7 @@ export function isProjectView(sid = session.id) {
 }
 /** 新会话首轮拿到会话 id（chat 内核的 session 帧）：草稿是项目就记到这个会话上。 */
 export function adoptDraftShape(sid) {
-  if (sid && perm.draft.shape === 'project') perm.shapes[sid] = 'project';
+  if (sid && perm.draft.shape) perm.shapes[sid] = perm.draft.shape;
 }
 
 export async function loadModeView(sid = session.id, projectId = session.projectId) {
@@ -99,6 +127,7 @@ export async function loadModeView(sid = session.id, projectId = session.project
   try {
     const v = await api.get('/api/claude/permission-mode' + (q ? '?' + q : ''));
     if (v && v.mode) perm.views[viewKey(sid, projectId)] = v;
+    if (v && Array.isArray(v.runModes)) perm.runModes = v.runModes;
     return v;
   } catch { return null; }
 }
@@ -121,6 +150,9 @@ export async function setMode(mode, { ack = false } = {}) {
       if (r.applied === 'deferred') {
         perm.modes[sid] = { mode: r.mode, pendingMode: mode, at: Date.now() };
         toast(t('Claude 这一轮结束后开启绕过权限'));
+      } else if (r.applied === 'blocked') {
+        // 会话进程用的是第三方模型：记下了「自动」，眼下按退路跑（换回官方模型再生效）
+        perm.modes[sid] = { mode: r.mode, chosen: 'auto', at: Date.now() };
       } else perm.modes[sid] = { mode, at: Date.now() };
     }
     return { ok: true, applied: r && r.applied };
@@ -197,7 +229,8 @@ export function notePermMode(ev) {
   const sid = sidOf(ev);
   if (!sid || !ev.mode) return;
   const prev = perm.modes[sid];
-  perm.modes[sid] = { mode: ev.mode, ...(ev.pendingMode ? { pendingMode: ev.pendingMode } : {}), at: Date.now() };
+  // chosen：第三方模型的轮按退路跑、会话仍记着「自动」（服务端 agents/claude/permission.mjs notePermMode）
+  perm.modes[sid] = { mode: ev.mode, ...(ev.pendingMode ? { pendingMode: ev.pendingMode } : {}), ...(ev.chosen === 'auto' ? { chosen: 'auto' } : {}), at: Date.now() };
   // 提示只给新鲜事件：attach 整轮重放（断线重连 / 刷新）会把这一轮开头的降级帧再灌一遍，别每次都弹；
   // 同一帧经 SSE 与总线各到一次也只弹一回（按 at 去重）
   const once = () => {

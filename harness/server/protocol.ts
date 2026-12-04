@@ -91,6 +91,9 @@ export const CAPABILITIES = [
   // 项目对话（project-mode.ts）：/api/run 新会话认 shape:"project"（协调者 + 讨论串）；会话配置与列表元数据带 shape；
   // GET/POST /api/project/:id（概览：讨论串、项目说明、项目记忆）、POST …/resolve {thread, resolved}、GET/POST …/memory
   "project-mode",
+  // 附件分段上传：POST /api/files/upload 另认 uploadId / offset / last=1（同一 id 按偏移量顺序追加，最后一段落成正式文件、
+  // 回 { path, size }；偏移不连续 409 带 expected，超限 413）。前端大于约 32MB 的文件才分段（Cloudflare 隧道单请求体封顶 100MB）
+  "upload-chunks",
 ] as const;
 
 // 按这次怎么拉起而定的能力位（不在上面的固定表里）：嵌在 bridge 里、终端 / 浏览器用 bridge 核心运行时的那一个时才报

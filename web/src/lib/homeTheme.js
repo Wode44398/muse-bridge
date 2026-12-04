@@ -7,14 +7,19 @@
 // 粒子显影仍保留在冷启动预载的慢路径里（那里屏幕本来就得空等）。
 import { tick } from 'svelte';
 import { ui, setHomeMode, toggleTheme } from './state.svelte.js';
-import { wp, wpDef } from './wallpaper.svelte.js';
+import { wp, wpDef, wpDualActive } from './wallpaper.svelte.js';
 import { morphTheme, morphPageTheme, homeWallpaperReady } from './pageMorph.js';
+import { wallpaperBitmap } from './wallpaperBitmap.js';
 
 // 目标壁纸先解码好：新画面拍快照那一刻图就得在，否则波前后面先是一片底色、图再「啪」地出现。
+// 桌面壳的主页（DesktopHome）不用 <img>：壁纸层与 Dock 玻璃都吃 wallpaperBitmap 那份后台线程解好的位图，
+// 这里提前把它解出来，点切换时两层直接上传 / 绘制，主线程不再解码。
 const decoded = new Set();
 function decodeWallpaper(mode) {
   const w = wpDef(wp[mode === 'B' ? 'light' : 'dark']);
-  if (!w || w.dyn || !w.url || decoded.has(w.url)) return Promise.resolve();
+  if (!w || w.dyn || !w.url) return Promise.resolve();
+  if (document.documentElement.dataset.desktop === '1') return wallpaperBitmap(w.url).then(() => {}, () => {});
+  if (decoded.has(w.url)) return Promise.resolve();
   return new Promise((res) => {
     const im = new Image();
     const ok = () => { decoded.add(w.url); res(); };
@@ -27,6 +32,9 @@ function decodeWallpaper(mode) {
 export function switchHomeTheme(originEl) {
   if (ui.themeTransition || ui.morphing) return;
   const next = ui.glassMode === 'A' ? 'B' : 'A';
+  // 两个主题槽是同一张明暗通用的壁纸（月桥）：不换壁纸、不铺柔光波——主页让壁纸自己把黄昏 / 黎明演一遍，
+  // 天色过半时再换图标（Home / DesktopHome 的 dusk，lib/dualWallpaper.js）。半路可以再点，所以不立换场标记。
+  if (wpDualActive()) { setHomeMode(next); return; }
   ui.themeTransition = { dir: next === 'B' ? 'AtoB' : 'BtoA', phase: 'reveal' };
   const apply = async () => { setHomeMode(next); await tick(); await homeWallpaperReady(400); };
   morphTheme(originEl, apply, { prepare: () => decodeWallpaper(next), toLight: next === 'B' })
@@ -38,7 +46,14 @@ export function switchHomeTheme(originEl) {
 export function warmThemeWallpapers() {
   const other = ui.glassMode === 'A' ? 'B' : 'A';
   const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1200));
-  idle(() => { decodeWallpaper(other).catch(() => {}); }, { timeout: 4000 });
+  idle(() => {
+    decodeWallpaper(other).catch(() => {});
+    // 桌面主页：GlassScene 的着色器也先编好（第一次暗→明时它才挂载，冷编译会卡 ~100ms + 上屏堵一帧）。
+    // 动态 import：手机端不加载这块
+    if (document.documentElement.dataset.desktop === '1') {
+      import('../desktop/glass/glassShaders.js').then((m) => m.prewarmGlassShaders()).catch(() => {});
+    }
+  }, { timeout: 4000 });
 }
 
 // 分页里切明暗（Claude / Antigravity 页点标志）：从被点的那颗标志起柔边圆波（pageMorph.morphPageTheme）。

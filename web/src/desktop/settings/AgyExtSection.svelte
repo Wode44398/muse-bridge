@@ -87,14 +87,10 @@
   }
 </script>
 
-<DGroup
-  label={t('Bridge 工具协同')}
-  foot={t('仅在 Bridge 发起的 Antigravity 会话中按需挂载，不改动本机 ~/.gemini/config/mcp_config.json。媒体生成同时受「设置 › Media Studio › 允许的 agent」控制。')}
->
+<DGroup label={t('Bridge 工具协同')}>
   <div class="drow cr" class:hl={fl('ag-bridge-tools')}>
     <span class="cr-tx">
       <span class="cr-t">{t('允许 Antigravity 使用 Bridge 工具')}</span>
-      <span class="cr-s">{t('为会话挂上 bridge 的原生工具：媒体生成、界面协同、手机文件、侧边浏览器、共享终端、工作区、bridge 操作、电脑与图表')}</span>
       {#if agyPrefs.errors.bridgeTools}<span class="cr-s bad">{agyPrefs.errors.bridgeTools}</span>{/if}
     </span>
     <span class="cr-tr">
@@ -110,7 +106,6 @@
     <div class="drow cr">
       <span class="cr-tx">
         <span class="cr-t">{t('媒体生成')}</span>
-        <span class="cr-s">{t('调用 Media Studio 生成图片、视频、配音与音乐，并保存到当前会话工作空间')}</span>
       </span>
       <span class="cr-tr">
         <DSwitch
@@ -124,7 +119,6 @@
     <div class="drow cr">
       <span class="cr-tx">
         <span class="cr-t">{t('界面协同')}</span>
-        <span class="cr-s">{t('查看当前打开的 Bridge 页面，按你的要求跳转到文件预览或弹出轻量提示')}</span>
       </span>
       <span class="cr-tr">
         <DSwitch
@@ -138,11 +132,7 @@
     <div class="drow cr">
       <span class="cr-tx">
         <span class="cr-t">{t('手机文件收发')}</span>
-        <span class="cr-s">
-          {phonePluginEnabled
-            ? t('在手机 App 发起的对话中浏览、读写或扫描手机已授权文件夹')
-            : t('需先在「扩展 › 功能扩展」中开启「手机文件」插件后才会挂载')}
-        </span>
+        {#if !phonePluginEnabled}<span class="cr-s">{t('需先在「扩展 › 功能扩展」中开启「手机文件」插件后才会挂载')}</span>{/if}
       </span>
       <span class="cr-tr">
         <DSwitch
@@ -158,7 +148,7 @@
       <div class="drow cr">
         <span class="cr-tx">
           <span class="cr-t">{row.title}</span>
-          <span class="cr-s">{avail ? row.desc : t('需先在「扩展 › 功能扩展」中开启对应插件')}</span>
+          {#if !avail}<span class="cr-s">{t('需先在「扩展 › 功能扩展」中开启对应插件')}</span>{/if}
         </span>
         <span class="cr-tr">
           <DSwitch
@@ -185,7 +175,7 @@
     aria-label={t('刷新')}
   >{@html svgOf('refresh', 1.8)}</button>
 </div>
-<DGroup foot={t('包装 agy mcp 命令读写本机配置，修改对后续新建或重挂载的会话生效。')}>
+<DGroup>
   {#if agyPrefs.mcp.parseError}
     <div class="drow cr dsp">
       <span class="cr-tx">
@@ -287,7 +277,7 @@
     aria-label={t('刷新')}
   >{@html svgOf('refresh', 1.8)}</button>
 </div>
-<DGroup foot={t('包装 agy plugin 命令管理已安装的本地或市场插件。')}>
+<DGroup>
   {#if agyPrefs.plugins.parseError}
     <div class="drow cr dsp">
       <span class="cr-tx">

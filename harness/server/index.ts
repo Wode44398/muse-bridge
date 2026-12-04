@@ -73,7 +73,6 @@ import { killAllTerminals } from "./terminal.ts";
 import { INTERNAL_TOKEN_HEADER, QUERY_TOKEN_PARAM } from "./api-auth.ts";
 import "./inert-file.ts";
 import { randomBytes } from "node:crypto";
-import "./localai.ts";
 import "./build-info.ts";
 import "./protocol.ts";
 import "./sse-backlog.ts";

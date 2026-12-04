@@ -512,6 +512,51 @@ test('router：Gemini 与 Claude/GPT 双分组正交、smart 并发分号、chec
   assert.equal(back.entry?.reason, 'primary_back');
 });
 
+test('冻结：激活号被冻就换走、最后一个不许冻、路由（含退路）不选它、绑在它上面的会话下一个请求换走', async () => {
+  resetAll();
+  const a1 = accountsMod.addAccount({ label: '号A', refreshToken: '1//fa', email: 'fa@example.com', tierName: 'Google AI Ultra' }).id;
+  const a2 = accountsMod.addAccount({ label: '号B', refreshToken: '1//fb', email: 'fb@example.com' }).id;
+  accountsMod.deleteAccount(accountsMod.localAccountId());
+  accountsMod.setActive(a1);
+  accountsMod.setRouterSettings({ enabled: true, strategy: 'smart', seamless: false });
+
+  const sid = '44444444-4444-4444-4444-444444444444';
+  const first = await routerMod.pickForRequest({ sid, model: 'gemini-3-pro' });
+  routerMod.dispatchBegin(first.task);
+  assert.equal(first.accountId, a1);
+
+  const fz = accountsMod.setFreeze(a1, { frozen: true, forMs: 3600_000 });
+  assert.equal(fz.ok, true);
+  assert.equal(fz.switchedTo, a2, '冻的是激活号：换到没冻结的号');
+  assert.equal(accountsMod.activeAccountId(), a2);
+  const view = accountsMod.listAccounts().find((a) => a.id === a1);
+  assert.equal(view.frozen, true);
+  assert.ok(view.frozenUntil > Date.now());
+  assert.equal(accountsMod.setActive(a1).error, '这个号冻结着，先解冻再切过去');
+  assert.equal(accountsMod.setFreeze(a2, { frozen: true }).error, '至少要留一个没冻结的号');
+  assert.equal(accountsMod.deleteAccount(a2).error, '删掉它以后号池里只剩冻结的号了，先解冻一个');
+  assert.equal(accountsMod.highestTierAccountId(), a2, '拉模型目录也不借冻结的高档号');
+
+  // 段中、没开无缝换号：照样换走，记一条从冻结号换走的分派
+  const moved = await routerMod.pickForRequest({ sid, model: 'gemini-3-pro' });
+  assert.equal(moved.accountId, a2);
+  assert.equal(moved.entry?.reason, 'frozen');
+  assert.equal(moved.entry?.from, a1);
+
+  // 号B 用满了也不退回冻结的号A
+  const future = new Date(Date.now() + 4 * 3600_000).toISOString();
+  quotaMod.noteQuotaFromUpstream(a2, { groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0, resetTime: future }] }] });
+  const full = await routerMod.pickForRequest({ sid: '55555555-5555-5555-5555-555555555555', model: 'gemini-3-pro' });
+  assert.notEqual(full.accountId, a1);
+  accountsMod.setRouterSettings({ enabled: true, strategy: 'fill', seamless: true });
+  assert.equal((await routerMod.pickForRequest({ model: 'gemini-3-pro' })).accountId, a2);
+
+  // 解冻后又能选到；到点自动解冻（落盘的过期记录读回来当没冻结）
+  accountsMod.setFreeze(a1, { frozen: false });
+  assert.equal(accountsMod.listAccounts().find((a) => a.id === a1).frozen, false);
+  assert.equal(accountsMod.setActive(a1).ok, true);
+});
+
 test('upstream：路径前缀鉴权、Authorization/project 改写、429 无缝原地换号重发与 fetchAvailableModels 高档优先', async () => {
   resetAll();
   const a1 = accountsMod.addAccount({

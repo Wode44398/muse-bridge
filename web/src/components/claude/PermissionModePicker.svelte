@@ -14,14 +14,17 @@
   // 11-03 第六项「项目」（src/runtime/project-mode.mjs）：五档下面一条分隔线，项目是个开关——开着时这条新对话是协调者，
   // 只规划和派活，干活的是它开出来的讨论串；上面选中的那档变成「讨论串权限」（讨论串开出来时继承它）。形态只能在新对话里定，
   // 进了项目对话菜单顶上一行灰显「项目对话」，五档就是这个项目的讨论串权限；普通对话里这一行置灰（在新对话里选）。
+  // 11-26 插件登记的运行模式（ctx.claude.mode，服务端 src/runtime/claude-modes.mjs）：排在「项目」下面，新对话里是单选开关（和项目互斥）；
+  // 进了用运行模式开的对话，顶上一行写明是哪个模式（插件停了就写「不可用」），下面五档照旧是这个会话的权限模式。已开始的普通对话里不出现。
   import { session, pluginOn } from '../../lib/state.svelte.js';
   import { convertToProject } from '../../lib/chat.svelte.js';
   import { toggleRail } from '../../lib/sessionRail.svelte.js';
   import { cs } from '../../lib/claudeSettings.svelte.js';
-  import { perm, MODE_ORDER, modeLabel, modeDesc, currentMode, modeView, loadModeView, setMode, clampModeLocal, isProjectView, setDraftShape } from '../../lib/permissions.svelte.js';
+  import { perm, MODE_ORDER, modeLabel, modeDesc, currentMode, chosenMode, autoBlockedNow, modeView, loadModeView, setMode, clampModeLocal, isProjectView, setDraftShape, setDraftMode, modeShapeOf, runModeInfo } from '../../lib/permissions.svelte.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { clampX } from '../../lib/clampx.js';
-  import { t } from '../../lib/i18n.js';
+  import { menuPop, menuNav, backdropOut } from '../../lib/menuMotion.js';
+  import { t, isEn } from '../../lib/i18n.js';
   import { untrack } from 'svelte';
 
   // open / dir 由环按钮那边（QuotaRing）定；ontoggle = Ctrl+Shift+M，onclose = 选完 / Esc / 点遮罩；usageSection = 弹层下半的用量小节
@@ -41,9 +44,17 @@
   });
 
   const avail = $derived(cs.permissionModes || []);
+  // 所选模型是第三方的：自动模式的安全检查不在它上面跑（服务端 runtime/auto-mode-reach.mjs），「自动」置灰、那一行写明原因
+  const autoBlocked = $derived(autoBlockedNow());
   const rows = $derived(MODE_ORDER
     .filter((m) => avail.includes(m) || (cs.admin && (m === 'auto' || m === 'bypassPermissions')))
-    .map((m) => ({ mode: m, enabled: avail.includes(m) })));
+    .map((m) => {
+      const blocked = m === 'auto' && avail.includes(m) && autoBlocked;
+      return { mode: m, enabled: avail.includes(m) && !blocked, blocked };
+    }));
+  // 选的是自动、被模型挡下按退路跑：那一行说「先按接受编辑跑、换回会恢复」，没选自动的只说为什么用不了
+  const autoWanted = $derived(chosenMode() === 'auto');
+  const blockedText = $derived(autoWanted ? t('第三方模型用不了，先按「接受编辑」跑；换回 Claude 模型自动恢复') : t('第三方模型用不了：安全检查只在 Claude 官方模型上运行'));
   const enabledRows = $derived(rows.filter((r) => r.enabled));
   const cur = $derived(currentMode() || clampModeLocal(cs.values.permissionMode));
   const view = $derived(modeView());
@@ -57,9 +68,20 @@
   // 项目模式：讨论串靠会话工具开（服务端 sessionsOn：插件开着、能跑命令的身份），没有就不给这一项
   const projAvail = $derived(pluginOn('session-tools') && cs.shell !== false);
   const proj = $derived(isProjectView(session.id));
-  // 键盘可达的行：五档里能选的 + 新对话草稿里的「项目」开关（数字键 6 / 方向键）
-  // 普通对话里这一行是「转成项目」（以这段对话为背景另开一个项目对话，chat.svelte.js convertToProject）
-  const navRows = $derived(projAvail && !(proj && session.id) && !(session.id && session.busy) ? [...enabledRows, { project: true }] : enabledRows);
+  // 运行模式：这个会话（或草稿）用的那个；新对话草稿里能选的清单（GET 视图带来）
+  const modeShape = $derived(modeShapeOf(session.id));
+  const curRun = $derived(runModeInfo(modeShape));
+  const modeRows = $derived(session.id ? [] : (perm.runModes || []));
+  const projRow = $derived(projAvail && !(proj && session.id) && !(modeShape && session.id));
+  const ml = (m) => (isEn() && m.labelEn ? m.labelEn : m.label);
+  const md = (m) => (isEn() && m.descriptionEn ? m.descriptionEn : m.description);
+  // 键盘可达的行：五档里能选的 + 新对话草稿里的「项目」开关 + 运行模式（数字键 / 方向键）
+  // 普通对话里「项目」这一行是「转成项目」（以这段对话为背景另开一个项目对话，chat.svelte.js convertToProject）
+  const navRows = $derived([
+    ...enabledRows,
+    ...(projRow && !(session.id && session.busy) ? [{ project: true }] : []),
+    ...modeRows.map((m) => ({ runMode: m })),
+  ]);
 
   function toggle() { ontoggle?.(); }
   function close() { onclose?.(); }
@@ -67,6 +89,7 @@
   $effect(() => { if (open) untrack(() => { active = Math.max(0, navRows.findIndex((r) => r.mode === cur)); }); });
   const note = $derived(proj ? (session.id ? t('讨论串开出来时用这一档，只改这个项目') : t('讨论串开出来时用上面这一档')) : session.id ? t('只改这个会话') : t('记成这个文件夹的默认'));
   function pick(r) {
+    if (r.runMode) { close(); setDraftMode(modeShape === r.runMode.shape ? null : r.runMode.shape); return; }
     if (!r.project) { choose(r.mode); return; }
     close();
     if (!session.id) setDraftShape(!proj);
@@ -76,6 +99,7 @@
   async function choose(m) {
     close();
     if (m === cur && !pending) return;
+    if (m === 'auto' && autoBlocked) return;
     const v = modeView();
     if (m === 'auto' && !(v && v.consent && v.consent.auto)) { confirm = { mode: m, kind: 'auto' }; return; }
     if (m === 'bypassPermissions' && !(v && v.consent && v.consent.bypass)) { confirm = { mode: m, kind: 'bypass', folder: (v && v.folder) || '' }; return; }
@@ -144,9 +168,12 @@
 
 <div class="pmp" bind:this={root}>
   {#if open}
-    <button class="backdrop" aria-label={t('关闭')} onclick={close}></button>
-    <div class="menu" class:down={dir === 'down'} use:clampX={{ anchor: 'left' }}>
-     <div class="modes" role="menu" aria-label={proj ? t('讨论串权限') : t('权限模式')}>
+    <button class="backdrop" data-mm-bd aria-label={t('关闭')} onclick={close} out:backdropOut></button>
+    <!-- 方向键、数字键、Enter、Esc 仍是上面那段自己的（高亮跟着 active 走，焦点留在输入框）；menuNav 只管
+         点中的那一行先亮、关后焦点回输入框。从环那一角长出来：transition:menuPop -->
+    <div class="menu" class:down={dir === 'down'} use:clampX={{ anchor: 'left' }}
+      use:menuNav={{ onClose: close, keys: false, esc: false, focus: false, restore: 'composer' }} transition:menuPop>
+     <div class="modes mm-stagger" role="menu" aria-label={proj ? t('讨论串权限') : t('权限模式')}>
       {#if proj && session.id}
         <!-- 项目对话：形态定死了，顶上一行只是说明；下面五档 = 这个项目的讨论串权限 -->
         <div class="mi pj static" aria-disabled="true">
@@ -160,25 +187,33 @@
           <span class="txt"><span class="nm">{t('项目概览')}</span><span class="ds">{t('讨论串、项目说明、项目记忆、暂停')}</span></span>
         </button>
         <div class="mh sep"><span>{t('讨论串权限')}</span><span class="mn" title={note}>{note}</span></div>
+      {:else if modeShape && session.id}
+        <!-- 用运行模式开的对话：形态定死了，顶上一行只是说明；下面五档 = 这个会话的权限模式 -->
+        <div class="mi pj static" aria-disabled="true" class:gone={!curRun.available}>
+          {@render modeIcon(curRun.icon, 'ico')}
+          <span class="txt"><span class="nm">{ml(curRun)}</span><span class="ds">{curRun.available ? md(curRun) : t('插件没开，这条对话发不了消息')}</span></span>
+          <svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
+        </div>
+        <div class="mh sep"><span>{t('权限模式')}</span><span class="mn" title={note}>{note}</span></div>
       {:else}
         <div class="mh"><span>{proj ? t('讨论串权限') : t('权限模式')}</span><span class="mn" title={note}>{note}</span></div>
       {/if}
       {#each rows as r (r.mode)}
         {@const n = navRows.indexOf(r) + 1}
-        <button type="button" class="mi" data-m={r.mode} class:on={r.mode === cur} class:act={n > 0 && navRows[active] === r} class:warn={r.mode === 'bypassPermissions'}
+        <button type="button" class="mi" data-m={r.mode} class:on={r.mode === cur} class:act={n > 0 && navRows[active] === r} class:warn={r.mode === 'bypassPermissions'} class:blk={r.blocked}
           role="menuitemradio" aria-checked={r.mode === cur} disabled={!r.enabled}
-          title={r.enabled ? '' : t('在设置里开启')} onclick={() => r.enabled && choose(r.mode)}>
+          title={r.enabled ? '' : r.blocked ? blockedText : t('在设置里开启')} onclick={() => r.enabled && choose(r.mode)}>
           <svg class="ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d={ICON[r.mode]} /></svg>
           <span class="txt">
             <span class="nm">{modeLabel(r.mode)}{#if r.mode === defMode && r.enabled}<span class="badge">{t('默认')}</span>{/if}</span>
-            <span class="ds">{!r.enabled ? t('在设置里开启') : r.mode === 'bypassPermissions' && pending ? t('Claude 这一轮结束后开启') : modeDesc(r.mode)}</span>
+            <span class="ds">{r.blocked ? blockedText : !r.enabled ? t('在设置里开启') : r.mode === 'bypassPermissions' && pending ? t('Claude 这一轮结束后开启') : modeDesc(r.mode)}</span>
           </span>
           {#if r.mode === cur}
             <svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
           {:else if n > 0 && n < 10}<span class="num">{n}</span>{/if}
         </button>
       {/each}
-      {#if projAvail && !(proj && session.id)}
+      {#if projRow}
         <!-- 第六项「项目」：新对话里是个开关（和上面那档同时打勾）；已开始的普通对话里置灰 -->
         {@const n = navRows.findIndex((x) => x.project) + 1}
         <div class="msep" aria-hidden="true"></div>
@@ -190,11 +225,30 @@
           {:else if n > 0 && n < 10}<span class="num">{n}</span>{/if}
         </button>
       {/if}
+      {#if modeRows.length}
+        <!-- 插件的运行模式：新对话里单选（再点一次取消）；和「项目」同一组，项目那行不在时自己起一条分隔线 -->
+        {#if !projRow}<div class="msep" aria-hidden="true"></div>{/if}
+        {#each modeRows as m (m.shape)}
+          {@const n = navRows.findIndex((x) => x.runMode === m) + 1}
+          <button type="button" class="mi pj" class:on={modeShape === m.shape} class:act={n > 0 && navRows[active]?.runMode === m} role="menuitemcheckbox" aria-checked={modeShape === m.shape}
+            onclick={() => pick({ runMode: m })}>
+            {@render modeIcon(m.icon, 'ico')}
+            <span class="txt"><span class="nm">{ml(m)}</span><span class="ds">{md(m)}</span></span>
+            {#if modeShape === m.shape}<svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
+            {:else if n > 0 && n < 10}<span class="num">{n}</span>{/if}
+          </button>
+        {/each}
+      {/if}
      </div>
       {#if usageSection}<div class="usep" aria-hidden="true"></div>{@render usageSection()}{/if}
     </div>
   {/if}
 </div>
+
+<!-- 运行模式的字形：插件给的 16×16 线稿路径（只收路径 d，服务端校验过字符）；没给就是一页空白纸 -->
+{#snippet modeIcon(d, cls)}
+  <svg class={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d || 'M4.5 2.5h4.8l2.7 2.7v8.3H4.5zM9.3 2.5v2.7H12'} /></svg>
+{/snippet}
 
 <!-- 项目字形：协调者（上）带两条讨论串（下），与侧栏项目对话行同一枚 -->
 {#snippet projIcon(cls)}
@@ -234,9 +288,10 @@
 
   .backdrop { position: fixed; inset: 0; z-index: 60; }
   /* 一张弹层两部分：上 = 权限模式，下 = 用量（宽度照官方用量弹层 360） */
+  /* 面板圆角走全站菜单那一套（12）；行保持自己的（图标 · 名称 · 一行说明 · 勾 / 数字键），进退场由 transition:menuPop 管 */
   .menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 61; width: min(360px, 100vw - 16px);
-    padding: 8px 0; background: var(--q-card); border-radius: 16px; box-shadow: var(--q-shadow); max-height: min(640px, 80vh); overflow-y: auto; overscroll-behavior: contain;
-    animation: pmpPop var(--mo-quick, .16s) var(--ea-decel, ease-out); cursor: default; }
+    padding: 8px 0; background: var(--q-card); border-radius: var(--mm-radius); box-shadow: var(--q-shadow); max-height: min(640px, 80vh); overflow-y: auto; overscroll-behavior: contain;
+    cursor: default; }
   .menu.down { bottom: auto; top: calc(100% + 8px); }
   @keyframes pmpPop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
   .mh { display: flex; align-items: baseline; gap: 12px; padding: 4px 16px 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -250,7 +305,14 @@
   .mi[data-m="bypassPermissions"] .ico, .mi.warn .nm { color: var(--pm-bypassPermissions, var(--crit)); }
   .mi[data-m="default"].on .ico { color: var(--text); }
   .mi:disabled { opacity: .45; cursor: default; }
+  /* 被模型挡下的「自动」：名字照常置灰，原因要读得清——不整行减淡，说明换行放全 */
+  .mi.blk:disabled { opacity: 1; }
+  .mi.blk .ico, .mi.blk .nm { opacity: .45; }
+  .mi.blk .txt { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .mi.blk .ds { white-space: normal; line-height: 17px; }
   .mi.act, .mi:active:not(:disabled) { background: var(--hover); }
+  /* 点中的那一行先亮一下，菜单退场那段时间里一直亮着（menuNav 运行时挂的类） */
+  .mi:global(.mm-picked) { background: var(--hover-strong); }
   @media (hover: hover) { .mi:hover:not(:disabled) { background: var(--hover); } }
   .txt { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
   .nm { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13.5px; line-height: 20px; white-space: nowrap; }
@@ -266,6 +328,7 @@
   .mi.pj.on .ico { color: var(--text); }
   .mi.static { cursor: default; }
   .mi.static .ico { color: var(--text); }
+  .mi.static.gone .nm, .mi.static.gone .ico { color: var(--muted); }
   @media (pointer: coarse) { .num { display: none; } }
 
   /* 首次确认框（官方 ConfirmDialog：标题 / 说明 / 工作区路径等宽 / 脚注；初始焦点在「取消」） */

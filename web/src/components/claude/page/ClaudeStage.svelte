@@ -16,7 +16,8 @@
   import LandingTexture from '../LandingTexture.svelte';
   import SessionRail from '../SessionRail.svelte';
   import CodeStatsCard from '../CodeStatsCard.svelte';
-  import { me, ui, session, settings } from '../../../lib/state.svelte.js';
+  import ClawdPet from '../ClawdPet.svelte';
+  import { me, ui, session, settings, prefs } from '../../../lib/state.svelte.js';
   import { switchPageTheme } from '../../../lib/homeTheme.js';
   import { mountDrag } from '../../../lib/capsule.js';
   import { IS_CSNAP } from '../../../lib/csnap.js';
@@ -37,28 +38,30 @@
   // 打开一个已有会话时（退场那一刻 session.id 已经换成它）直接让位——否则用量卡和星标会压在刚摆上来的对话上半帧到三分之一秒。
   // 给 1ms 而不是 0：时长 0 的退场 Svelte 不生成关键帧，元素原样可见，一直挂到输入框的形变（约 320ms）走完整块才拿掉
   const quit = (d) => (session.id ? 1 : d);
+  // 桌宠头顶「等你回答」被点了：把对话滚到底，等着的那张卡就在最后
+  const revealWaiting = () => { const el = pc.scrollEl; if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); };
 </script>
 <div class="stage" class:opening={!!chat.opening}>
 {#if ui.view === 'greeting'}
   <!-- 空态 = Claude 桌面端 /code 落地页：左上问候 + 用量卡（claude/CodeStatsCard），输入框沉到底部——
        位置、外边距与聊天态 .composer-wrap/.composer-inner 完全一致（只挪位置、样式不动），
        发出第一条时 crossfade 两端几何相同，输入框原地不跳。 -->
-  <main class="hero">
+  <main class="hero" data-pet-zone>
     <!-- 官方 Code 空态的字符风背景（LandingTextureLayer 移植）：只在空会话里，离开空态随 .hero 一起卸载 -->
     {#if !IS_CSNAP}<LandingTexture />{/if}
     <div class="hero-scroll">
       <div class="hero-col">
         <div class="greeting">
-          <span class="logo-fly" use:mountDrag={{ config: () => ({ kind: 'new', model: settings.model, effort: settings.effort }) }} in:fade={{ duration: 420, delay: 80 }} out:fly={{ x: -80, y: -22, duration: quit(320), easing: softDrop }}><ClaudeLogo anim="static" size={24} interactive onpress={switchPageTheme} /></span>
-          <h1 in:fly={{ y: 22, duration: 480, delay: 130 }} out:fade={{ duration: quit(150) }}>{greetName}</h1>
+          <span class="logo-fly" data-pet-avoid use:mountDrag={{ config: () => ({ kind: 'new', model: settings.model, effort: settings.effort }) }} in:fade={{ duration: 420, delay: 80 }} out:fly={{ x: -80, y: -22, duration: quit(320), easing: softDrop }}><ClaudeLogo anim="static" size={24} interactive onpress={switchPageTheme} /></span>
+          <h1 data-pet-avoid in:fly={{ y: 22, duration: 480, delay: 130 }} out:fade={{ duration: quit(150) }}>{greetName}</h1>
         </div>
         {#if !IS_CSNAP}
           <!-- 退场要 |global：它包在内层 {#if} 里，Svelte 的过渡默认局部，外层落地页整块退场时它不播、原样挂到输入框形变走完 -->
-          <div class="hero-stats" in:fly={{ y: 24, duration: 520, delay: 170 }} out:fade|global={{ duration: quit(120) }}><CodeStatsCard /></div>
+          <div class="hero-stats" data-pet-ground="stats" data-pet-inset="6" in:fly={{ y: 24, duration: 520, delay: 170 }} out:fade|global={{ duration: quit(120) }}><CodeStatsCard /></div>
         {/if}
       </div>
     </div>
-    <div class="hero-foot">
+    <div class="hero-foot" data-pet-host>
       <!-- 归属状态栏（目录/分支/worktree）：刻意放在 crossfade 元素【外面】——
            .hero-composer 与 .composer-inner 是同一 key 的形变两端，塞进去会让两端盒子
            内容不等、形变歪掉。故两处都做成输入框的前置兄弟。 -->
@@ -79,7 +82,7 @@
     <Thread />
     <div class="scroll-fade-strip-bottom" aria-hidden="true"></div>
   </div>
-  <div class="composer-wrap" bind:this={pc.composerWrapEl}>
+  <div class="composer-wrap" data-pet-zone data-pet-host bind:this={pc.composerWrapEl}>
     {#if pc.showChips}
       <!-- foot = 滚到底才显形。直接复用 atBottom（粘底判定）作单一真相：它同时决定「新内容
            要不要跟着滚」，两件事本就是同一个「人在不在底部」。另立紧阈值反而会在正文
@@ -89,29 +92,32 @@
       <div class="chips-slot" class:foot={pc.atBottom}><TempChatBand days={pc.curQuickDays} policy={pc.quickPol} canSave={!!session.id && !pc.curQuickWarn} busy={pc.quickBusy} onSave={saveCurQuick} /></div>
     {/if}
     <!-- 临时对话快到清理的时候（S1-6）：同 aux band 槽位，不受「滚到底才显形」约束 -->
-    {#if pc.curQuickWarn}<div class="band-slot"><TempChatBand mode="warn" days={pc.curQuickDays} canSave busy={pc.quickBusy} onSave={saveCurQuick} onKeep={keepCurQuick} /></div>{/if}
+    <!-- 槽常驻、显隐交给组件里的 {#if show}：横条的进出场过渡挂在组件根上，只有它自己的 {#if} 翻转才播 -->
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><TempChatBand mode="warn" show={!!pc.curQuickWarn} days={pc.curQuickDays} canSave busy={pc.quickBusy} onSave={saveCurQuick} onKeep={keepCurQuick} /></div>
     <!-- 安全栅门回退横条（官方 /code 输入框上方 aux band：Switched to X · Why? · Edit prompt and retry）：
          与归属芯片同层、同宽同轴，同样放在 crossfade 元素（.composer-inner）【外面】（理由同上：
          形变两端盒子内容必须相等）。芯片规矩一并适用——底必须不透明 + 上缘渐隐罩（正文从悬浮
          输入栏底下穿过）；但它不受「滚到底才显形」约束：这是一条要人处理的通知，不是装饰。
          高度随内容进 .composer-wrap 的 ResizeObserver 量进 --composer-h，滚动区底衬自动加高。 -->
-    <div class="band-slot"><RefusalBand sessionId={session.id} /></div>
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><RefusalBand sessionId={session.id} /></div>
     <!-- 逐次工具审批卡（官方 dock 形态）：同槽位规矩，没卡时整槽收起 -->
-    {#if !IS_CSNAP}<div class="band-slot"><PermissionCard sessionId={session.id} /></div>{/if}
+    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><PermissionCard sessionId={session.id} /></div>{/if}
     <!-- 排队消息栏（官方 QueuedMessageBar：输入框正上方，与提示条同层）：同样放在 crossfade 元素外面 -->
-    {#if !IS_CSNAP}<div class="band-slot"><QueueBar /></div>{/if}
+    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><QueueBar /></div>{/if}
     <!-- 「此会话已归档」横条（官方同款）：同层、同理放在 crossfade 元素外面 -->
-    {#if !IS_CSNAP}<div class="band-slot"><ArchivedBand sessionId={session.id} /></div>{/if}
+    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><ArchivedBand sessionId={session.id} /></div>{/if}
     <!-- 其它 Claude 会话（Desktop / 终端）发来、等你确认的消息（session-peers.mjs，设置「暂存等我确认」） -->
-    {#if !IS_CSNAP}<div class="band-slot"><PeerHoldBand /></div>{/if}
+    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><PeerHoldBand /></div>{/if}
     <!-- 这一轮报了 needs-auth 的远程连接器：一键授权（lib/mcpAuth.svelte.js） -->
-    {#if !IS_CSNAP}<div class="band-slot"><McpAuthBand sessionId={session.id} /></div>{/if}
+    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><McpAuthBand sessionId={session.id} /></div>{/if}
     <div class="composer-inner" bind:this={pc.composerInnerEl} in:receiveComposer={{ key: 'composer' }} out:sendComposer={{ key: 'composer' }}><Composer placeholder={tc('claude', '发消息…')} /></div>
   </div>
   <!-- 会话信息面板（官方 Session rail）：停靠在舞台右侧 / 窄时弹层，开关在右上角工具条第一颗 -->
   {#if !IS_CSNAP}<SessionRail name={pc.dockName} path={pc.dockWs} />{/if}
 {/if}
 <!-- 正在打开一个本机没缓存的会话：旧内容已淡掉（见 .opening 样式），稍等一下还没到才出这个标记——快的时候不闪 -->
+<!-- 桌宠 Clawd（设置 → Claude 里的开关，默认开）：站在上面标了 data-pet-ground / data-pet-shelf 的地方，避开标了 data-pet-avoid 的 -->
+{#if !IS_CSNAP && prefs.clawd.on}<ClawdPet atBottom={ui.view === 'greeting' || pc.atBottom} onReveal={revealWaiting} />{/if}
 {#if chat.opening}<div class="opening-mark" aria-hidden="true" in:fade={{ duration: 200, delay: 260 }} out:fade={{ duration: 100 }}><ClaudeLogo anim="thinking" size={26} /></div>{/if}
 </div>
 
@@ -158,6 +164,8 @@
     transition: opacity var(--mo-quick) var(--ea-fade), transform var(--mo-quick) var(--ea-std);
   }
   .chips-slot.foot { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  /* 这一槽自己是个层叠上下文（上面那条 transform），芯片的弹出菜单困在里面：开着菜单时把整槽抬到桌宠那一层（1）之上，不然他会站在菜单前面 */
+  .chips-slot:has(:global(.backdrop)) { z-index: 2; }
   /* 芯片是几条窄胶囊，挡不住整行正文——正文从悬浮输入栏下方穿过时，会有残字从芯片旁边
      露出来。补一层向上渐隐到页底色的薄罩把正文先化掉（官方在芯片行与输入框之间也垫了
      一层同作用的 pointer-events:none 元素）。z-index:-1 只退到 .composer-wrap 这个
@@ -173,10 +181,16 @@
      堆叠间距、::before 罩也不留在输入卡上方）。底必须不透明——横条本身只有 4% 的底色（官方 --t1），
      不垫页底色就会透出从输入栏底下穿过的残字；同芯片再补一层向上渐隐的薄罩，最下 6px 实心，
      正好盖住与归属芯片之间的堆叠间距。z-index:-1 退到 .composer-wrap 这个层叠上下文的底、仍盖着滚动区。 */
-  .band-slot { position: relative; max-width: 760px; margin: 0 auto; pointer-events: auto;
+  /* 进出场：横条组件的根元素挂 lib/transitions.js 的 bandIn / bandOut，高度、内外边距、透明度逐帧走，
+     槽本身不做动画，只跟着内容的高度长缩（ClaudePage 的 ResizeObserver 逐帧把它量进 --composer-h）。
+     间距统一 6px：每条横条自带 6px 下外边距（横条之间、最下一条到输入卡都是它），这 6px 由过渡一起长出来，
+     不会一帧跳出来。flow-root 把这段外边距收进槽里——槽的不透明底和上面的渐隐罩（bottom:0）因此连
+     横条下方这 6px 也一起盖住。归属芯片行到第一条横条的距离由芯片行自己的下外边距给，这里不再另加。
+     .qb-menu 之类 position:fixed 的浮层也会吃到这条外边距，但对定位没有影响。 */
+  .band-slot { position: relative; display: flow-root; max-width: 760px; margin: 0 auto; pointer-events: auto;
     background: var(--bg); border-radius: 10px; }
+  .band-slot > :global(*) { margin-bottom: 6px; }
   .band-slot:not(:has(:global(*))) { display: none; }
-  .chips-slot + .band-slot { margin-top: 6px; }
   .band-slot::before { content: ''; position: absolute; left: -8px; right: -8px; top: -26px; bottom: 0;
     background: linear-gradient(to bottom, transparent 0, var(--bg) 20px); pointer-events: none; z-index: -1; }
 

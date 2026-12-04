@@ -99,19 +99,27 @@ test('会话协作提示词：项目对话按项目设置的档位拼，不说�
   const direct = sessionsNudge(ctx, { policy: 'direct' });
   assert.match(direct, /直接开始/);
   assert.doesNotMatch(direct, /最多自动开 4 个/);
-  assert.match(sessionsNudge(ctx, { policy: 'ask' }), /先用 start_session（initiation:"offer"，只给 title）/);
-  assert.match(sessionsNudge(ctx), /先用 start_session（initiation:"offer"，只给 title）/);   // 不带 policy = 跟设置（默认先问我）
+  assert.match(sessionsNudge(ctx, { policy: 'ask' }), /先用 start_session 问用户/);
+  assert.match(sessionsNudge(ctx), /先用 start_session 问用户/);   // 不带 policy = 跟设置（默认先问我）
 });
 
-test('设置默认值：同时在跑 4、每天 100、讨论串高档、不先问', () => {
-  assert.deepEqual(PM.projectSettings(ctx), { askFirst: false, maxLive: 4, daily: 100, threadEffort: 'high', threadModel: '' });
+test('设置默认值：同时在跑 4、每天 100、不先问；讨论串的模型档位按调用策略开没开分两种说法', () => {
+  assert.deepEqual(PM.projectSettings(ctx), { askFirst: false, maxLive: 4, daily: 100 });
   assert.match(PM.projectNudge({ askFirst: true }), /先问/);
   assert.match(PM.projectNudge(), /不用先问/);
+  const auto = PM.projectNudge({ autoTiers: true });
+  assert.match(auto, /auto:top \/ auto:hard \/ auto:normal \/ auto:light/);
+  assert.match(auto, /不写按 auto:normal 开/);
+  const self = PM.projectNudge({ models: [{ id: 'claude-haiku-5-5', name: 'Haiku 5.5' }] });
+  assert.doesNotMatch(self, /auto:normal/);
+  assert.match(self, /由你按每件活的难易来定/);
+  assert.match(self, /claude-haiku-5-5（Haiku 5\.5）/);
+  assert.doesNotMatch(self, /按项目设置/);
 });
 
 // —— 第二期：项目状态（说明 / 暂停 / 已解决）与项目记忆 ——
 test('项目状态：说明截到上限、暂停开关、讨论串显式标已解决 / 重新打开，没标过的空闲满 7 天才算', () => {
-  assert.deepEqual(PM.projectState(ctx, P), { instructions: '', paused: false, resolved: {}, threadModel: '', threadEffort: '' });
+  assert.deepEqual(PM.projectState(ctx, P), { instructions: '', paused: false, resolved: {} });
   PM.updateProject(ctx, P, { instructions: 'x'.repeat(PM.INSTRUCTIONS_MAX + 10), paused: true });
   const st = PM.projectState(ctx, P);
   assert.equal(st.instructions.length, PM.INSTRUCTIONS_MAX);
@@ -127,30 +135,17 @@ test('项目状态：说明截到上限、暂停开关、讨论串显式标已�
   assert.equal(PM.threadResolved(s2, M, { lastAt: Date.now() - 86400_000 }), false);
 });
 
-test('讨论串模型 / 档位：项目里另选的优先，没选按设置，设置没选跟协调者；协调者自己续轮照它记住的', () => {
+test('讨论串模型 / 档位不再定死（12-04）：开讨论串的底子就是协调者记住的；两个旧设置项不认了', () => {
   recordChatPrefs(ctx, P, { model: 'claude-opus-5-5', effort: 'low', shape: 'project' });
-  assert.deepEqual(PM.threadPrefs(ctx, P), { model: '', effort: 'high' });
-  let b = _bodyFor(ctx, P, null, { thread: true });
-  assert.equal(b.model, 'claude-opus-5-5');   // 设置没选：跟协调者
-  assert.equal(b.effort, 'high');
-  assert.equal(_bodyFor(ctx, P, null).effort, 'low');   // 不是开讨论串（协调者自己的下一轮）
-  setClaudeSettings(ctx, { projectThreadModel: 'claude-sonnet-5-5', projectThreadEffort: 'medium' });
-  b = _bodyFor(ctx, P, null, { thread: true });
-  assert.equal(b.model, 'claude-sonnet-5-5');
-  assert.equal(b.effort, 'medium');
-  assert.equal(_bodyFor(ctx, P, null).model, 'claude-opus-5-5');
+  const b = _bodyFor(ctx, P, null);
+  assert.equal(b.model, 'claude-opus-5-5');
+  assert.equal(b.effort, 'low');
+  assert.equal(PM.threadPrefs, undefined);
+  assert.throws(() => setClaudeSettings(ctx, { projectThreadModel: 'claude-sonnet-5-5' }), /unknown setting/);
+  assert.throws(() => setClaudeSettings(ctx, { projectThreadEffort: 'medium' }), /unknown setting/);
+  // 老存档里的项目级另选不再读出来
   PM.updateProject(ctx, P, { threadModel: 'claude-fable-5-1', threadEffort: 'max' });
-  assert.deepEqual(PM.threadPrefs(ctx, P), { model: 'claude-fable-5-1', effort: 'max' });
-  PM.updateProject(ctx, P, { threadModel: '', threadEffort: '' });   // 回到按设置
-  assert.deepEqual(PM.threadPrefs(ctx, P), { model: 'claude-sonnet-5-5', effort: 'medium' });
-  assert.equal(PM.projectState(ctx, P).threadModel, '');
-  // 设置：Claude 模型按白名单、自定义模型看格式，存盘后重读还在；inherit = 跟协调者
-  assert.throws(() => setClaudeSettings(ctx, { projectThreadModel: 'gpt-5' }), /not an allowed value/);
-  setClaudeSettings(ctx, { projectThreadModel: 'custom:p-abcdef:deepseek/v4' });
-  _resetClaudeSettingsCache();
-  assert.equal(PM.projectSettings(ctx).threadModel, 'custom:p-abcdef:deepseek/v4');
-  setClaudeSettings(ctx, { projectThreadModel: 'inherit' });
-  assert.equal(PM.projectSettings(ctx).threadModel, '');
+  assert.deepEqual(Object.keys(PM.projectState(ctx, P)).sort(), ['instructions', 'paused', 'resolved']);
 });
 
 test('暂停的项目对话开不了新讨论串', () => {

@@ -39,6 +39,7 @@ import { initCtxUsage } from './runtime/ctx-usage.mjs';
 import { initOutboundProxy } from './runtime/net-proxy.mjs';
 import { initClaudeUpstream } from './runtime/claude-upstream.mjs';
 import { initModelHub, reconcileStudio } from './runtime/model-hub/registry.mjs';
+import { initPublicCatalog } from './runtime/model-public-catalog.mjs';
 import { migrateLegacyConfigs } from './runtime/model-hub/legacy-migrate.mjs';
 import { initClaudeCli } from './runtime/claude-cli.mjs';
 import { registerClaudeCliRoutes } from './routes/claude-cli.mjs';
@@ -165,6 +166,8 @@ const inflightOrphans = initInflight(ROOT);
 await initOutboundProxy();
 // 号池「会话中无缝换号」的本机上游代理（开关开着才起）。见 runtime/claude-upstream.mjs。
 initClaudeUpstream();
+// 公开模型目录（型号表没有的新模型按 OpenRouter + models.dev 补能力；碰到没见过的才去拉）。见 runtime/model-public-catalog.mjs。
+initPublicCatalog();
 // 模型中心：本机模型网关 + Claude 与 dimensio 共用的模型服务（含 Vertex）。见 runtime/model-hub/registry.mjs。
 initModelHub().catch((e) => console.error('[model-hub] init failed:', e?.message || e));
 // Claude Code 运行组件：源码直跑用 SDK 自带的（行为同以前）；安装包不再内嵌，没有就在后台从官方源下到数据根
@@ -322,7 +325,7 @@ const server = http.createServer((req, res) => { trackRequest(req, res); router.
 // 插件挂的路由都在核心路由之后（精确路径不分先后；中间件按 order）。
 kernel.provide('router', router);
 kernel.provide('auth', { authOk, identify, identifySnap, adminGen, adminCredential, getCookie, bearerToken });
-kernel.provide('runtime', Object.freeze({ production: PRODUCTION, prodInstance: PROD_INSTANCE, noAuth: NO_AUTH, port: PORT, dataRoot: ROOT, programRoot: PROGRAM_ROOT }));
+kernel.provide('runtime', Object.freeze({ production: PRODUCTION, prodInstance: PROD_INSTANCE, noAuth: NO_AUTH, port: PORT, dataRoot: ROOT, programRoot: PROGRAM_ROOT, multiUser: !!FEATURES.multiUser }));
 kernel.provide('httpServer', server);
 await bootPlugins({ register: registerAll });
 

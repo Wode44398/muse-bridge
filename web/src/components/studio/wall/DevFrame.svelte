@@ -22,6 +22,13 @@
   let raf = 0, last = 0, shown = 0;          // shown：画面上墨的进度（追着目标走，别一跳一跳）
   let rv = { img: null, r0: 0, mid: false, state: '' };   // 显影
   const seed = untrack(() => seedOf(job?.id));
+  // 本机图像模型被「本机模型」插件接管时，真开始出图前多两段：排队等显卡、加载模型（job.detail 由 local 方言的进度给，只在 running 时有）
+  const stage = $derived.by(() => {
+    const d = phase === 'run' ? job?.detail : null;
+    if (d?.phase === 'queued') return t('排队等显卡');
+    if (d?.phase === 'loading') return Number.isFinite(d.pct) ? t('加载模型 {pct}%', { pct: d.pct }) : t('加载模型');
+    return '';
+  });
   const rx = $derived(compact ? 9.5 : 11.5);
 
   const still = () => quiet(root);
@@ -126,6 +133,7 @@
   <span class="sw-meta" bind:this={metaEl}>
     <Mark state={phase === 'run' ? 'work' : 'idle'} {beat} size={18} />
     <span class="mono sw-tm">{job ? jobElapsed(job) : '0:00'}</span>
+    {#if stage}<span class="sw-stage">{stage}</span>{/if}
     {#if job && !job.uncancelable && phase === 'run'}
       <button class="sw-x" type="button" aria-label={t('取消')} title={t('取消')} onclick={() => cancelJob(job.id)}>{@html icon('close')}</button>
     {/if}

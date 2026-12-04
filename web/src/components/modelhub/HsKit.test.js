@@ -29,6 +29,7 @@ test('claudeBlock：ID 规则与上下文窗口下限', () => {
 test('ordAgents：去重、固定顺序、丢掉不认识的', () => {
   assert.deepEqual(ordAgents(['studio', 'dimensio', 'claude', 'claude', 'x']), ['claude', 'dimensio', 'studio']);
   assert.deepEqual(ordAgents(['studio', 'codex', 'claude']), ['claude', 'codex', 'studio']);
+  assert.deepEqual(ordAgents(['studio', 'agy', 'codex', 'dimensio']), ['dimensio', 'codex', 'agy', 'studio']);
   assert.deepEqual(ordAgents(null), []);
 });
 
@@ -220,6 +221,7 @@ test('advProblem：范围、Claude 的 4096、输出不大于窗口、档位、�
   assert.equal(advProblem(d), '');
   assert.match(advProblem({ ...d, ctx: 2048 }, { toClaude: true }), /4096/);
   assert.equal(advProblem({ ...d, ctx: 2048 }, { toClaude: false }), '');
+  assert.match(advProblem({ ...d, ctx: 2048 }, { toAgy: true }), /Antigravity/);
   assert.match(advProblem({ ...d, ctx: 8000, out: 9000 }), /不能大于/);
   assert.match(advProblem({ ...d, params: { ...d.params, extraBody: '[1]' } }), /JSON 对象/);
   assert.match(advProblem({ ...d, params: { ...d.params, extraBody: '{' } }), /合法 JSON/);

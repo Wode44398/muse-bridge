@@ -50,7 +50,7 @@ export function pageWindowCount(key) {
 export function pageTitleFor(key, fallback = '') {
   const k = normalizePageKey(key);
   switch (k) {
-    case 'claude': return 'Claude';
+    case 'claude': return 'Claude Code';
     case 'chatgpt': return 'Codex';
     case 'agy': return 'Antigravity';
     case 'harness': return 'dimensio';

@@ -5,6 +5,7 @@ import { stat } from "node:fs/promises";
 import { workspaceRoot, sessionWorkspace, sessionReview, sessionReviewDiff } from "../session.ts";
 import { reviewablePath } from "../checkpoints.ts";
 import { listDir, MAX_UPLOAD_BYTES, saveUpload } from "../files.ts";
+import { receiveChunk } from "../upload-chunks.ts";
 import { listDirs, makeDir } from "../fsnav.ts";
 import { insideTenant, tenantRoot, assertInTenant } from "../tenant.ts";
 import { Sandbox } from "../sandbox.ts";
@@ -33,6 +34,27 @@ export function registerFileRoutes(app: express.Express): void {
       const rel = String(req.query.path ?? "").trim();
       if (!rel) {
         res.status(400).json({ error: "path query parameter is required" });
+        return;
+      }
+      // 分段上传（能力位 upload-chunks，见 upload-chunks.ts）：带 uploadId 才走；不带的老请求下面原样不变
+      const uploadId = req.query.uploadId;
+      if (uploadId !== undefined) {
+        try {
+          const sessionId = String(req.query.sessionId ?? "").trim();
+          const declared = Number(req.headers["content-length"]);
+          const out = await receiveChunk({
+            root: sessionId ? await sessionWorkspace(sessionId) : workspaceRoot(),
+            rel,
+            uploadId: String(uploadId),
+            offset: String(req.query.offset ?? ""),
+            last: String(req.query.last ?? "") === "1",
+            contentLength: Number.isFinite(declared) && declared >= 0 ? declared : undefined,
+            body: req,
+          });
+          res.status(out.status).json(out.body);
+        } catch (e) {
+          res.status(400).json({ error: (e as Error).message });
+        }
         return;
       }
       if (Number(req.headers["content-length"] ?? 0) > MAX_UPLOAD_BYTES) {

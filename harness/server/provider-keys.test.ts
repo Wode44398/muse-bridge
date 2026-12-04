@@ -15,7 +15,7 @@ test("给别的厂商存 key：那家变成有 key，当前厂商与型号不变
   assert.equal(after.thinking, before.thinking);
 });
 
-test("本机、自定义服务、不认识的厂商、空 key 拒绝", () => {
+test("以前的本机厂商、自定义服务、不认识的厂商、空 key 拒绝", () => {
   assert.throws(() => setProviderKey("local", "FAKE"), /unknown provider/);
   assert.throws(() => setProviderKey("custom-abc", "FAKE"), /unknown provider/);
   assert.throws(() => setProviderKey("nope", "FAKE"), /unknown provider/);

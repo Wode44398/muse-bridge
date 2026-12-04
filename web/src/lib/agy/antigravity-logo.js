@@ -2165,7 +2165,18 @@
     }
   };
 
+  // 平静的 ambient 循环最多 60fps（2026-11-29 实测）：这时色云最快 5.3 设备像素/秒，240Hz 屏上每帧只挪 0.02px，
+  // 却要重写 35 个椭圆几何属性、重画两层 σ=28/17 的漫反射模糊，整页渲染管线跟着 240Hz 空转（渲染进程 33%、GPU 进程 40%）。
+  // 隔帧画每次也挪不到 0.1px，看不出区别；积分时钟按真实间隔推进，速度不变。悬停 / 按压 / 融变 / 换态照旧逐帧。
+  var CALM_FRAME_MS = 1000 / 60;
+  Controller.prototype._isCalm = function () {
+    return this._playing === 'ambient' && this._phase === 'loop' && this._frozenT === null &&
+      !this._fromContour && !(this._pressDownTs > 0) && !(this._hoverTarget > 0) && !(this._hoverAmt > 0.002);
+  };
+
   Controller.prototype._step = function (now) {
+    // 留半帧余量（同流光壁纸）：60Hz 屏照样每帧画，120 / 240Hz 屏落在 60fps
+    if (this._lastDrawTs && now - this._lastDrawTs < CALM_FRAME_MS - 4 && this._isCalm()) { this._syncLoop(); return; }
     var dur = this._effectiveDuration(this._playing, this._phase);
     var elapsed = Math.max(0, now - this._startTs);
     if (dur > 0 && this._iterationsLeft !== Infinity) {

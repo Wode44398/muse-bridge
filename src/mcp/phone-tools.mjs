@@ -137,5 +137,6 @@ export function makePhoneMcp({ genKey = 'admin', getGen } = {}) {
   });
 }
 
-// systemPrompt 追加：告诉 Claude 有这套工具 + 何时用 + 硬边界。
-export const PHONE_NUDGE = '\n\n你还有一组「手机文件」MCP 工具（mcp__phone__list / read / write / scan / delete / pull），可以操作用户手机上【经系统选择器授权过的文件夹与媒体库】里的文件。当用户要你查看/整理/编辑手机上的文件、或问「我手机里哪些大文件没用」这类问题时使用：用 phone_scan 找体积大的候选、phone_list/read 查看、phone_write 改写、phone_delete 删除（删除前【务必】用 AskUserQuestion 让用户逐项确认）。【需要用电脑工具处理手机文件时】——解压手机上的压缩包、转格式、分析大文件/二进制——用 phone_pull 把文件完整拉到电脑（返回 PC 绝对路径，流式无 8MB 限制），再对该路径用 Bash 处理；【不要】用 phone_read 读二进制或大文件（那会把 base64 灌进对话、8MB 封顶）。【硬边界｜务必如实告知用户】这些工具只能看用户授权的文档/媒体区，【看不到】app 私有缓存（Android/data 等）——那是「手机管家清缓存」的地方、受 Android 系统保护、任何普通 app 都访问不了；所以你能帮用户清理的是「文档区里的大文件」，清不了系统缓存垃圾，别承诺做不到的事。';
+// systemPrompt 追加：什么时候想起这组工具 + 两条硬边界。各工具怎么用、8MB 上限、流式拉取这些在各自的说明里（延迟加载，用到才进上下文）。
+// 工具名要写全：延迟加载的工具得按精确名字取，12-04 之前这里写成 mcp__phone__pull / list…（少了 phone_），照着写取不到。
+export const PHONE_NUDGE = '\n\n【手机文件】`mcp__phone__phone_list / phone_read / phone_write / phone_scan / phone_delete / phone_pull` 读写用户手机上【经系统选择器授权过的文件夹与媒体库】：用户要你查看、整理、编辑手机上的文件，或问「我手机里哪些大文件没用」时用。二进制和大文件别用 phone_read，要用电脑工具处理的先 phone_pull 拉到电脑；phone_delete 之前【务必】用 AskUserQuestion 让用户逐项确认。【硬边界｜如实告知用户】它们看不到 app 私有缓存（Android/data 等，受系统保护、任何普通 app 都访问不了）：你能帮用户清的是文档区里的大文件，清不了系统缓存垃圾，别承诺做不到的事。';

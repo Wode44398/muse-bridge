@@ -292,6 +292,8 @@ const VENDOR_RULES = [
   [/^(?:wanx?(?:-|\d|$)|happyhorse|cosyvoice|sambert|paraformer|sensevoice|fun-?asr|gte-|z-image)/, 'alibaba'],
   [/^(?:glm|chatglm|cogview|cogvideo|codegeex|charglm|emohaa|autoglm|embedding-[23](?![0-9]))/, 'zhipu'],
   [/^(?:kimi|moonshot)/, 'moonshot'],
+  // Kimi 新型号不带 kimi- 前缀：k3、k3-256k、k3.1-pro、k3.1-pro-highspeed（k2-think 是 MBZUAI 的，不算）
+  [/^k\d+(?:\.\d+)?(?:$|-(?!think(?![a-z])))/, 'moonshot'],
   [/^(?:minimax|abab|hailuo|speech-(?:0\d|[2-9]\.\d)|(?:image|video|t2v|i2v|s2v)-0\d|music-(?:0\d|\d\.\d|\d(?![0-9])))/, 'minimax'],
   [/^(?:doubao|seed(?:ream|ance|edit|3d|-|\d)|ui-tars|skylark|omnihuman|dreamina|jimeng)/, 'bytedance'],
   [/^grok/, 'xai'],

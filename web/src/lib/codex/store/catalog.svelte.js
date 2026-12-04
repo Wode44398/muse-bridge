@@ -22,7 +22,7 @@ const sortEfforts = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => 
 /**
  * 选择器的分组：
  *   { key:'pool', name:'ChatGPT 账号', items:[…] }，然后模型中心每个服务一组 { key, name, logo, hub:true, items }
- * 条目：{ id, name, desc, efforts, defEffort, fast, ctx, accounts, isDefault, hub, service }
+ * 条目：{ id, name, desc, efforts, defEffort, fast, ctx, accounts, isDefault, hub, service, local?, loaded? }
  */
 export function modelGroups() {
   const m = codex.models;
@@ -53,6 +53,8 @@ export function modelGroups() {
       efforts: sortEfforts(Array.isArray(x.efforts) && x.efforts.length ? x.efforts.map((e) => (typeof e === 'string' ? e : e?.id || e?.value)) : ['medium']),
       defEffort: '', fast: false, ctx: x.contextWindow || null, ctxGuess: !!x.contextGuess,
       accounts: [], isDefault: !!x.isDefault, hub: true, service: s.service, shared: !!s.shared,
+      // 本机模型（插件标了 local）：此刻加载没有，菜单行小字写「已加载 / 用时加载」
+      ...(x.local ? { local: true, loaded: !!x.loaded } : {}),
     }));
     // 每组默认模型排第一
     items.sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0));

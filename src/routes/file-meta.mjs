@@ -135,7 +135,11 @@ async function mediaMeta(file, video) {
 async function dirCount(ctx, abs, rel) {
   try {
     const names = await readdir(abs);
-    return { n: names.filter((name) => !hiddenInList(ctx, name, rel)).length };
+    const meta = { n: names.filter((name) => !hiddenInList(ctx, name, rel)).length };
+    // 里面有 .git＝代码仓库：文件夹图标据此压一枚分支印。数子项的这次 readdir 顺手就知道，不多一次 IO；
+    // 这个身份自己在列表里看不到的 .git 不说（同列表的可见性）
+    if (names.includes('.git') && !hiddenInList(ctx, '.git', rel)) meta.repo = true;
+    return meta;
   } catch {
     return {};
   }

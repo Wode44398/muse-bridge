@@ -14,15 +14,18 @@
 //   GET /api/app/server-info —— 需登录：公网地址、地址簿（id / 公钥 / 地址类型；局域网候选只给管理员）、多用户开关、运行时长、
 //                               是否正等着空闲重启 / 装更新（restart，S1-5）。
 //                               不含任何凭据。单 agent 模式设置里的「连接」分区、App 的地址自愈（web/src/lib/serverAddress.js）用
+//   GET /api/app/changelog   —— 需登录：更新日志（每一版更新了什么，runtime/changelog.mjs）。?q= 搜索、?offset=&limit= 分页、
+//                               ?since=<versionCode> 顺带数比它新的有几版（设置里「新 N 版」）
 //   GET /api/app/caps        —— 无 auth：这台服务端支持哪些桌面客户端能力（SERVER_CAPS）。客户端登录前就要知道——
 //                               窗口要不要 frameless 只能在建窗时定。没有这条路由的服务端（Muse 现行版等）客户端按纯网页窗口处理
 //                               （client/desktop/server-caps.cjs）。另带 distroInfo（发行版声明全文），离线 apk 连发行版服务器时用
 import { streamFile } from '../runtime/http-file.mjs';
 import { getSession } from '../users.mjs';
 import { existsSync } from 'node:fs';
-import { PUBLIC_ORIGIN, FEATURES, PORT, LISTEN_HOST } from '../config/index.mjs';
+import { PUBLIC_ORIGIN, PUBLIC_ALT_ORIGINS, FEATURES, PORT, LISTEN_HOST } from '../config/index.mjs';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../config/versions.mjs';
 import { appVersionInfo, apkStatus, currentApk, releasePage, warmApkFeed } from '../runtime/apk-source.mjs';
+import { queryChangelog } from '../runtime/changelog.mjs';
 import { serverAddress } from '../runtime/server-address.mjs';
 import { restartState } from '../runtime/service-control.mjs';
 import { pageLang } from './share-gate.mjs';
@@ -122,6 +125,12 @@ export function registerAppUpdateRoutes(router, { authOk, identify, lanIPs = nul
     json(res, 200, appVersionInfo());
   });
 
+  router.on('GET', '/api/app/changelog', (req, res) => {
+    if (!signedIn(req)) { json(res, 401, { error: 'unauthorized' }); return; }
+    const u = new URL(req.url, 'http://x').searchParams;
+    json(res, 200, queryChangelog({ q: u.get('q') || '', offset: u.get('offset'), limit: u.get('limit') ?? undefined, since: u.get('since') }));
+  });
+
   router.on('GET', '/api/app/download', (req, res) => {
     // 任何已登录身份都可下载更新：admin（authOk：Bearer/cookie/?token= admin）或 user。
     // user 的 apk DownloadManager 用 ?token=<session> 取包（也兼容 Bearer/cookie）。之前只认
@@ -190,7 +199,7 @@ export function registerAppUpdateRoutes(router, { authOk, identify, lanIPs = nul
       app: { code: APP_VERSION_CODE, name: APP_VERSION_NAME },
       multiUser: FEATURES.multiUser,
       publicOrigin: PUBLIC_ORIGIN || '',
-      address: serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan }),
+      address: serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan, alt: PUBLIC_ALT_ORIGINS }),
       server: { uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000), node: process.version, version: APP_VERSION_NAME },
       // 服务器是不是正等着空闲重启 / 装更新（S1-5）：总线推送之外，晚到的设备（刚打开 App）也知道
       restart: publicRestart(),

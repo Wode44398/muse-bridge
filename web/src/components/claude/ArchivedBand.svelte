@@ -5,6 +5,7 @@
   import { isArchivedId, setArchivedIds } from '../../lib/sessionArchive.svelte.js';
   import { uiAlert } from '../../lib/dialogs.js';
   import { t } from '../../lib/i18n.js';
+  import { bandIn, bandOut } from '../../lib/transitions.js';
 
   let { sessionId = null } = $props();
   let busy = $state(false);
@@ -20,7 +21,7 @@
 </script>
 
 {#if on}
-  <div class="band" role="status">
+  <div class="band" in:bandIn out:bandOut role="status">
     <span class="band-msg">{t('此会话已归档。')}</span>
     <button class="lnk" disabled={busy} onclick={unarchive}>{t('取消归档')}</button>
   </div>

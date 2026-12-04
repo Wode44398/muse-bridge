@@ -6,10 +6,10 @@
   // 小球（.ball data-s）：思考呼吸 think、跑命令压成闪烁的 `_` exec、等你批准停住 wait、开始回答时飞去回答开头 away，
   // 收尾变成 ✓ ok / × err / 停止方块 stop。ball 绑出去给回答那边做交接。
   import { onMount, untrack } from 'svelte';
+  import { fade } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import LogRow from './LogRow.svelte';
   import { t } from '../../lib/i18n.js';
-  import { renderMarkdown } from '../../lib/md.js';
   import { turnSummary } from '../../lib/codex/turns.js';
   import { rolled, anim, EASE } from '../../lib/codex/motion.js';
   import { clock, cmdHead, summaryLine } from '../../lib/codex/thread/words.js';
@@ -20,8 +20,6 @@
   let open = $state(untrack(() => turn.status === 'stopped' || turn.status === 'error'));
   let everOpen = $state(untrack(() => turn.live || turn.status === 'stopped' || turn.status === 'error'));
   let ready = $state(false);       // 挂上之后才长出来的行才播「长出来」
-  let thinkOpen = $state(false);
-  let thinkEver = $state(false);
   let lblEl = $state(null);
   let sumEl = $state(null);
 
@@ -29,7 +27,6 @@
 
   const done = $derived(!turn.live);
   $effect(() => { if (open || turn.live) everOpen = true; });
-  $effect(() => { if (thinkOpen) thinkEver = true; });
 
   // 跑完那一刻：摘要淡入；正常完成的收起来，停了 / 出错的留着
   let wasLive = untrack(() => turn.live);
@@ -70,6 +67,22 @@
     return t('正在工作');
   });
   const shimmer = $derived(turn.status !== 'ask');
+
+  // 跑着却安静了 2 秒（没有在跑的命令、没在等你、也没在写思考或回答）：记录末尾补一行「正在思考」。
+  // 长时间纯思考时 Codex 不一定回摘要，顶上的计时行早滚出屏幕了，不补这一行看着就像过程断了。
+  let quiet = $state(false);
+  const beat = $derived.by(() => {
+    const last = turn.rows[turn.rows.length - 1];
+    return turn.rows.length + ':' + (last?.status || '') + ':' + (last?.text?.length || 0) + ':' + turn.answer.length + ':' + turn.status;
+  });
+  $effect(() => {
+    beat;
+    quiet = false;
+    // 最后一条就是思考：它自己扫着光写「正在思考」，不再补
+    if (!turn.live || pending || turn.status === 'ask' || turn.status === 'write' || !turn.rows.length || turn.rows[turn.rows.length - 1].kind === 'think') return;
+    const id = setTimeout(() => { quiet = true; }, 2000);
+    return () => clearTimeout(id);
+  });
 
   let lastLabel = '';
   $effect(() => {
@@ -116,21 +129,17 @@
   </div>
   <div class="log-body"><div><div class="log-items">
     {#if everOpen}
-      {#if turn.thinking}
-        <div class="row x" class:open={thinkOpen}>
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <div class="row-line" role="button" tabindex="0" aria-expanded={thinkOpen} onclick={() => { thinkOpen = !thinkOpen; }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); thinkOpen = !thinkOpen; } }}>
-            <span class="row-ico"><Icon name="eye" /></span>
-            <span class="row-txt"><span class="v" class:shimmer={turn.live && turn.status === 'think'}>{t('思考')}</span></span>
-            <span class="row-meta"></span>
-            <Icon name="chev" class="row-chev" />
-          </div>
-          <div class="row-more"><div>{#if thinkEver}<div class="think-body md-lite">{@html renderMarkdown(turn.thinking)}</div>{/if}</div></div>
-        </div>
-      {/if}
       {#each turn.rows as row (row)}
         <LogRow {row} {turn} {sid} fresh={ready && turn.live} />
       {/each}
+      {#if quiet}
+        <div class="row quiet" in:fade={{ duration: 240 }} out:fade={{ duration: 120 }}>
+          <div class="row-line">
+            <span class="row-ico"><Icon name="eye" /></span>
+            <span class="row-txt"><span class="v shimmer">{t('正在思考')}</span></span>
+          </div>
+        </div>
+      {/if}
     {/if}
   </div></div></div>
 </div>
@@ -143,9 +152,4 @@
   .log-live { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .log-live .roll.t { display: inline-flex; vertical-align: top; }
   .log-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  /* 思考摘要：小一号的正文，粗体小标题单独成行（Codex 的摘要习惯写「**标题**」打头） */
-  .md-lite :global(p) { margin: 0 0 6px; }
-  .md-lite :global(p:last-child) { margin-bottom: 0; }
-  .md-lite :global(strong) { font-weight: 500; color: var(--fg2); }
-  .md-lite :global(code) { font: .9em var(--mono); }
 </style>

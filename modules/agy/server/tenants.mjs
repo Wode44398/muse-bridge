@@ -99,6 +99,7 @@ export function tenantClient(ctx) {
     const opts = {
       label: 'tenant:' + tenantId(ctx),
       extraArgs: ['--gemini-dir', dir],
+      upstreamScope: 'member',
       // 不把 bridge 自己的环境变量原样交给成员的进程：里面有 bridge 的内部变量与各种密钥（BRIDGE_*、*_TOKEN、*_KEY…），
       // 成员在自己的 agy 里跑一句 `Get-ChildItem env:` 就全看见了。与成员的 Claude CLI 同一套清洗；
       // 完全信任档保留真实用户目录与代理变量（agy 的登录态在用户目录里，联网要走代理）。

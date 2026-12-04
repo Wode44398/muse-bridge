@@ -626,8 +626,6 @@
       "projectAskFirst": false,
       "projectMaxLive": 4,
       "projectDailyThreads": 100,
-      "projectThreadModel": "inherit",
-      "projectThreadEffort": "high",
       "branchPrefix": "claude",
       "worktreeBaseRef": "head",
       "autoFixPullRequests": false,

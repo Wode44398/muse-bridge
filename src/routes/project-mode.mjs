@@ -1,7 +1,7 @@
 // 项目对话的概览接口（运行档位 › 项目，runtime/project-mode.mjs；前端 SessionRail 的项目卡片）：
 //   GET  /api/claude/project?session=<项目对话>                 → { instructions, paused, memory:[{name,size,at}], limits:{ maxLive, daily, dailyLeft } }
-//   POST /api/claude/project        { session, instructions?, paused?, threadModel?, threadEffort? } → 同上（暂停 = 停下项目对话和它所有在跑的讨论串、不再开新的；恢复 = 把攒着的汇报送进去）
-//        threadModel / threadEffort：这个项目新开讨论串用的模型 / 档位，'' 或 null = 回到按设置（GET 的 thread 里带设置给的默认）
+//   POST /api/claude/project        { session, instructions?, paused? } → 同上（暂停 = 停下项目对话和它所有在跑的讨论串、不再开新的；恢复 = 把攒着的汇报送进去）
+//        （12-04 前还收 threadModel / threadEffort，已删：讨论串的模型、档位由协调者按难度逐条定，旧客户端发来的忽略）
 //   POST /api/claude/project/resolve { session, thread, resolved }      → { ok, resolved }（讨论串标为已解决 / 重新打开）
 //   GET  /api/claude/project/memory?session=&name=             → { name, content }
 //   POST /api/claude/project/memory { session, name, content | null }   → { ok, memory }（null = 删掉）
@@ -11,8 +11,8 @@ import { statSync, openSync, readSync, closeSync } from 'node:fs';
 import { readBody } from '../runtime/body.mjs';
 import { contextFor } from '../runtime/identity.mjs';
 import { ID_RE } from '../jsonfile.mjs';
-import { CLAUDE_MODELS } from '../config/capabilities.mjs';
-import { isCustomModelId } from '../runtime/claude-providers.mjs';
+import { policyFor } from '../runtime/dispatch-policy.mjs';
+import { dispatchScopes } from '../runtime/claude-turn-settings.mjs';
 import { busPublish } from '../runtime/bus.mjs';
 import { findGenBySession } from '../runtime/gen.mjs';
 import * as claudeProjects from '../claude-projects.mjs';
@@ -64,11 +64,13 @@ export async function projectSourceNote(ctx, srcSid) {
 function viewOf(ctx, sid) {
   const st = projectState(ctx, sid);
   const { maxLive, daily } = projectSettings(ctx);
-  const s = projectSettings(ctx);
+  let auto = false;
+  try { auto = dispatchScopes(policyFor(ctx)).session; } catch {}
   return {
     instructions: st.instructions, paused: st.paused, memory: memoryList(ctx, sid),
-    // 讨论串模型 / 档位：model / effort = 这个项目另选的（'' = 没选）；default* = 设置给的（defaultModel '' = 跟协调者）
-    thread: { model: st.threadModel, effort: st.threadEffort, defaultModel: s.threadModel, defaultEffort: s.threadEffort },
+    // 讨论串的模型 / 档位不再定死（12-04）：auto = 子 agent 调用策略的「发起新会话」范围开着（协调者按难度写 auto:<档>）；
+    // 否则协调者自己按难度挑，不给就跟协调者。概览里只读显示这一句
+    thread: { auto },
     limits: { maxLive, daily, dailyLeft: Math.max(0, dailyThreadsLeft(ctx)), instructionsMax: INSTRUCTIONS_MAX },
   };
 }
@@ -118,17 +120,6 @@ export function registerProjectModeRoutes(router, { identify }) {
       patch.instructions = b.instructions;
     }
     if (typeof b.paused === 'boolean') patch.paused = b.paused;
-    if (b.threadModel !== undefined) {
-      const m = b.threadModel == null ? '' : String(b.threadModel);
-      if (m && !(CLAUDE_MODELS.has(m) || isCustomModelId(m))) return json(res, 400, { error: '不认识这个模型' });
-      patch.threadModel = m;
-    }
-    if (b.threadEffort !== undefined) {
-      // 档位 id：官方五档或自定义模型档位表里自由起的名字；真正收不收由 /api/chat 按讨论串的模型再判
-      const e = b.threadEffort == null ? '' : String(b.threadEffort);
-      if (e && !/^[\w.-]{1,40}$/.test(e)) return json(res, 400, { error: '不认识这个推理强度' });
-      patch.threadEffort = e;
-    }
     updateProject(ctx, sid, patch);
     let stopped = 0;
     if (patch.paused === true && !before.paused) stopped = stopAll(ctx, sid);

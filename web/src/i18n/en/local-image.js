@@ -80,4 +80,11 @@ export default {
   '本机部署': 'Local deployment',
   '采样 {step} / {steps}': 'Sampling {step} / {steps}',
   '连接已断开，生成结果会保存在历史中，请稍后查看。': 'Connection lost. The result will be saved in history. Check again shortly.',
+  // 本机模型插件第二轮（12-04）：被插件接管时 Studio 的生成进度与提示
+  '排队等显卡': 'Waiting for the GPU',
+  '加载模型': 'Loading model',
+  '加载模型 {pct}%': 'Loading model {pct}%',
+  '本机图像模型没在运行。装上「本机模型」插件后会按需自动加载': 'The local image model isn’t running. Install the Local Models plugin to load it automatically when needed.',
+  '本机还没装模型。装上「本机模型」插件后可以在插件里安装': 'No local model installed yet. Install the Local Models plugin to set it up there.',
+  '本机 GPU 推理，不花钱；装上「本机模型」插件后按需自动加载': 'Runs on this computer’s GPU at no cost. With the Local Models plugin it loads automatically when needed.',
 };

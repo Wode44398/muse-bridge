@@ -322,6 +322,18 @@ test('同价规则：首选取更贴近判定线（智力分更低）的；备�
   assert.ok(R.ladderOf(list, { floors: { top: 'x', hard: NaN } }).every((t) => t.floor === t.floorDefault));   // 不合规的线 = 默认线
 });
 
+test('本机模型（basis local，成本 0，12-04）：云端够得着时不当首选、也不当备选；只有它够得着才轮到它', () => {
+  const c = (write, ii, cost, basis = 'api') => ({ write, model: write, label: write, effort: '', ii, cost, basis, channel: 'api', provider: 'X' });
+  const local = c('qwen-local', 50, 0, 'local');
+  const L = R.ladderOf([local, c('cloud-a', 52, 2), c('cloud-b', 45, 1)], { floors: { top: 51, hard: 48, normal: 40, light: 20 } });
+  assert.ok(L.every((t) => t.pick.write !== 'qwen-local'), '一张显卡：并行的子 agent 不能全挤过去');
+  assert.ok(L.every((t) => !t.alt || t.alt.write !== 'qwen-local'));
+  // 云端谁都够不着这一档、只有本机模型够得着：照样轮到它
+  const O = R.ladderOf([local, c('cloud-weak', 30, 1)], { floors: { top: 49, hard: 49, normal: 49, light: 20 } });
+  assert.equal(at(O, 'hard').pick.write, 'qwen-local');
+  assert.equal(at(O, 'light').pick.write, 'cloud-weak');
+});
+
 test('判定线：调了线首选跟着变（订阅会话的 Agent 工具那条路同样吃线）；够不着 → 取最强的、标 short', () => {
   R._setRatingsForTests(RATINGS2);
   try {
@@ -661,4 +673,19 @@ test('模型中心发布的服务：按它在模型中心里的真实地址认 p
     H._resetHubForTests();
     R._setRatingsForTests(null);
   }
+});
+
+test('本机模型（12-04）：目录里标了 local 的候选成本 0、basis local，不按地址认 plan', () => {
+  R._setRatingsForTests(RATINGS);
+  try {
+    const catalog = [
+      { name: 'gemini-argon', label: 'Gemini 4 Argon', provider: '本机模型', efforts: ['medium', 'high'], local: true, pid: 'p-0000000000' },
+      { name: 'dsv4', label: 'DS', provider: 'D', efforts: ['off', 'on'] },
+    ];
+    const { list } = R.candidates({ catalog, official: false });
+    const loc = list.filter((c) => c.write === 'gemini-argon');
+    assert.ok(loc.length > 0);
+    for (const c of loc) assert.deepEqual([c.cost, c.basis, 'vkey' in c], [0, 'local', false]);
+    assert.notEqual(list.find((c) => c.write === 'dsv4').basis, 'local');
+  } finally { R._setRatingsForTests(null); }
 });

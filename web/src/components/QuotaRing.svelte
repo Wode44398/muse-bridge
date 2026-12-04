@@ -24,7 +24,7 @@
   import { relTime } from '../lib/format.js';
   import { ctxSummary, ctxLevel, fmtResetAt, fmtCompact } from '../lib/ctxUsage.js';
   import ContextBreakdown from './ContextBreakdown.svelte';
-  import { t, tr } from '../lib/i18n.js';
+  import { t, tr, isEn } from '../lib/i18n.js';
   // 自动压缩点 2026-10-20 起存服务端（设置 › Claude › 对话，按身份多设备同步）：读 cs.values.compactFrac，拖动写回设置
   import { cs as claudeCs, setClaudeSetting } from '../lib/claudeSettings.svelte.js';
   // - 11-11 与权限模式芯片并成一颗：环色 = 当前权限模式（手动灰 / 接受编辑紫 / 计划青 / 自动橙 / 绕过权限红，
@@ -32,16 +32,20 @@
   //   填充仍是上下文占比（不再随 75% / 90% 变色，弹层里的条照旧变）。项目对话：环心一颗点；绕过权限待生效：轨道先泛红。
   //   弹层由 PermissionModePicker 出（上半五档），这里的用量小节当片段递进去。
   import PermissionModePicker from './claude/PermissionModePicker.svelte';
-  import { perm, currentMode, clampModeLocal, modeView, modeLabel, isProjectView } from '../lib/permissions.svelte.js';
+  import { perm, currentMode, clampModeLocal, modeView, modeLabel, isProjectView, modeShapeOf, runModeInfo } from '../lib/permissions.svelte.js';
 
   const mode = $derived(currentMode() || clampModeLocal(claudeCs.values.permissionMode));
   const proj = $derived(isProjectView(session.id));
+  // 插件运行模式（服务端 src/runtime/claude-modes.mjs）：环心一个空心小圈，悬停标题写模式名
+  const runMode = $derived(runModeInfo(modeShapeOf(session.id)));
+  const runName = $derived(runMode ? (isEn() && runMode.labelEn ? runMode.labelEn : runMode.label) : '');
   const pending = $derived.by(() => {
     if (!session.id) return null;
     const live = perm.modes[session.id];
     return live ? (live.pendingMode || null) : (modeView()?.pendingMode || null);
   });
   const modeTitle = $derived(proj ? t('项目对话：只规划和派活，讨论串去做') + ' · ' + t('讨论串用：{mode}', { mode: modeLabel(mode) })
+    : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) })
     : pending ? t('Claude 这一轮结束后开启绕过权限')
     : t('权限模式：{mode}', { mode: modeLabel(mode) }) + (mode === 'auto' || mode === 'bypassPermissions' ? ' · ' + t('Claude 可以不经询问修改或删除文件') : ''));
 
@@ -79,7 +83,7 @@
   // 逐桶的取数时刻：比弹层整体的 updatedAt 老 1 小时以上就单独标出来——五小时桶每帧都刷，
   // Fable 周桶只在事件带上它时才刷，两边不同步时别让人以为都是「刚刚」。
   const STALE_MS = 3600_000;
-  const rowStale = (r) => (r.at && status.updatedAt && status.updatedAt - r.at > STALE_MS ? r.at : null);
+  const rowStale = (r) => (r.at && lim.updatedAt && lim.updatedAt - r.at > STALE_MS ? r.at : null);
 
   async function refresh() {
     if (me.kind === 'none') return;   // 没登录（单 agent 模式下登录框压在 Claude 页上）：不白撞 401
@@ -93,6 +97,7 @@
       if (session.id && d.effort && typeof d.effort === 'object') status.efforts[session.id] = { level: d.effort.level || null, at: d.effort.at || Date.now() };
       if ('plan' in d) status.plan = d.plan || null;
       status.updatedAt = d.updatedAt || Date.now();
+      if (d.session && d.session.sessionId) status.sessionLimits[d.session.sessionId] = d.session;
     } catch {}
   }
   // 后台标签页不空转轮询（省电省流量），回前台立即刷一次补上。
@@ -104,9 +109,13 @@
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
   });
 
-  const rows = $derived(dedupe(Object.entries(status.limits || {}).map(([key, v]) => ({ key, ...v }))).sort((a, b) => rank(a) - rank(b)));
+  // 额度看「这个会话实际在用的号」：智能分派下各会话各绑各的号，激活号只是兜底（12-04 维护者：会话在花的号和弹层显示的号不是一个）。
+  // 服务端还没给这个会话的那份（新对话还没发消息 / 旧服务端）才退回激活号的。
+  const lim = $derived((session.id && status.sessionLimits[session.id]) || { limits: status.limits, updatedAt: status.updatedAt, plan: status.plan, noFiveHour: status.noFiveHour });
+  const rows = $derived(dedupe(Object.entries(lim.limits || {}).map(([key, v]) => ({ key, ...v }))).sort((a, b) => rank(a) - rank(b)));
   // 套餐名（"Max (20x)"）：/api/status 的 plan 字段有就摆进标题（官方「Plan usage limits · Max (20x)」）。
-  const planLabel = $derived(status.plan ? ' · ' + status.plan : '');
+  // 号池不止一个号时（只给管理员）再跟上号名，认得出这份额度是哪个号的。
+  const planLabel = $derived(lim.plan ? ' · ' + lim.plan : '');
   // 正看会话自己的上下文数据；旧 status.context 恰好属于本会话时兜底（多对话并发防串台）。
   const usage = $derived(session.id ? (status.usages[session.id] || null) : null);
   const ctxRow = $derived(session.id
@@ -210,12 +219,12 @@
 
 <div class="qr-wrap">
   <button class="qr-btn" bind:this={ringBtn} aria-haspopup="menu" aria-expanded={open}
-    aria-label={[proj ? t('项目对话，讨论串用：{mode}', { mode: modeLabel(mode) }) : t('权限模式：{mode}', { mode: modeLabel(mode) }), t('用量'), hasCtx ? 'Context ' + ctx.summary : '', planPeak != null ? 'Plan ' + planPeak + '%' : ''].filter(Boolean).join(' · ')}
+    aria-label={[proj ? t('项目对话，讨论串用：{mode}', { mode: modeLabel(mode) }) : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) }) : t('权限模式：{mode}', { mode: modeLabel(mode) }), t('用量'), hasCtx ? 'Context ' + ctx.summary : '', planPeak != null ? 'Plan ' + planPeak + '%' : ''].filter(Boolean).join(' · ')}
     title={modeTitle + ' · ' + t('查看用量') + (coldMin != null ? ' · ' + t('提示缓存大概已经过期') : '') + ' · Ctrl+Shift+M'} onclick={toggle}>
     <svg viewBox="0 0 16 16" class="qr m-{mode}" class:pend={!!pending} aria-hidden="true">
       <circle cx="8" cy="8" r={R} class="track" />
       <circle cx="8" cy="8" r={R} class="arc" stroke-dasharray={C} stroke-dashoffset={C * (1 - Math.max(0, Math.min(100, pct)) / 100)} />
-      {#if proj}<circle cx="8" cy="8" r="2" class="core" />{/if}
+      {#if proj}<circle cx="8" cy="8" r="2" class="core" />{:else if runMode}<circle cx="8" cy="8" r="2.1" class="core-o" />{/if}
     </svg>
     {#if coldMin != null}<span class="qr-cold" aria-hidden="true"></span>{/if}
   </button>
@@ -269,11 +278,11 @@
       <div class="qb-div"></div>
       <!-- 官方「Plan usage limits · Max (20x)」+ 每桶：名字 / 重置时刻 + 百分比 / 4px 条 -->
       <div class="qb-sec">
-        <div class="qb-h static"><span class="qb-k">Plan usage limits{planLabel}</span>{#if rows.length && status.updatedAt}<span class="qb-v">{relTime(status.updatedAt)}</span>{/if}</div>
+        <div class="qb-h static"><span class="qb-k plan" title={lim.label || undefined}>Plan usage limits{planLabel}{lim.label ? ' · ' + lim.label : ''}</span>{#if rows.length && lim.updatedAt}<span class="qb-v">{relTime(lim.updatedAt)}</span>{/if}</div>
         <div class="qb-body plan">
           {#if rows.length}
             <!-- 没有 5 小时限额的号（部分 Ultra）：照官方位置摆一行「无限制」，免得以为数据丢了 -->
-            {#if status.noFiveHour && !rows.some((r) => r.key === 'five_hour')}
+            {#if lim.noFiveHour && !rows.some((r) => r.key === 'five_hour')}
               <div class="qb-row">
                 <span class="qb-lbl">{LABELS.five_hour}</span>
                 <span class="qb-v"><span class="qb-pct">{t('无限制')}</span></span>
@@ -313,6 +322,7 @@
   .qr .arc { fill: none; stroke: var(--ring); stroke-width: 2; stroke-linecap: round; transition: stroke-dashoffset .3s ease, stroke .2s ease; }
   .qr.pend .track { stroke: color-mix(in srgb, var(--pm-bypassPermissions) 50%, transparent); }
   .qr .core { fill: var(--ring); }
+  .qr .core-o { fill: none; stroke: var(--ring); stroke-width: 1.2; }
   /* 缓存冷了的小点：前景色（暗色主题是亮色、亮色主题是暗色），外圈一道底色把它从环上「抠」出来；出现时轻轻弹一下 */
   .qr-btn { position: relative; }
   .qr-cold { position: absolute; top: 8.5px; right: 9.5px; width: 6px; height: 6px; border-radius: 50%; background: var(--text);
@@ -327,6 +337,8 @@
   .qb-h:disabled { cursor: default; }
   .qb-h.static { cursor: default; }
   .qb-k { font-size: 12px; color: var(--muted); }
+  /* 额度小节标题：号名长了在末尾省略，别把右边的「x 分钟前」挤下去 */
+  .qb-k.plan { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .qb-v { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .qb-car { flex: none; width: 10px; height: 10px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
   .qb-car svg { width: 10px; height: 10px; transition: transform var(--mo-micro, .12s) var(--ea-std, ease); }
@@ -373,7 +385,6 @@
     :global(html[data-theme="light"]) .qb-cbtn:enabled:hover .qb-cpaint { background: rgb(11 11 11 / .05); }
   }
   .qb-cbtn:enabled:active .qb-cpaint { transform: scale(.975); transition-duration: var(--mo-micro, .12s); transition-timing-function: ease-out; }
-  .qb-cbtn:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 35%, transparent); }
   .qb-cbtn:disabled { opacity: .4; pointer-events: none; }
   .qb-clbl { overflow: hidden; text-overflow: ellipsis; }
 </style>

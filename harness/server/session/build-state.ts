@@ -46,6 +46,8 @@ import { sniffVideoMime } from "../video.ts";
 import { sniffAudioMime } from "../audio.ts";
 import { CodedError, ERROR_CODES } from "../errors.ts";
 import { getCustomProvider, hostManagesBuiltins, isCustomProviderId } from "../custom-providers.ts";
+import { isLegacyLocal, LEGACY_LOCAL_MESSAGE, legacyThinking, resolveLegacyProvider } from "../legacy-local.ts";
+import { clampEffort, modelSpec } from "../catalog.ts";
 import { dispatchSection } from "../agent/dispatch-ladder.ts";
 import { registry } from "./registry.ts";
 import { applyModeChange, applyReadRoots, applySessionAllow } from "./switches.ts";
@@ -104,6 +106,20 @@ function pinnedPosture(cfg: PersistedConfig, systemOverride: string | undefined)
   return {};
 }
 
+// 旧的本机厂商（local/<型号>，2026-12-04 起搬进 bridge 插件「本机模型」）：接替它的插件服务在就把会话配置改写成那张卡
+//（cfg 就是 session.cfg / 记录里的 config，下一次落盘即迁移；旧 id 按别名认，档位照旧本机的口径），不在就说清楚怎么装。
+// 地址不带：插件服务的地址由注册表现读。
+export function migrateLegacyLocal(cfg: PersistedConfig): void {
+  if (!isLegacyLocal(cfg.provider)) return;
+  const r = resolveLegacyProvider(cfg.provider, cfg.model);
+  if (isLegacyLocal(r.provider)) throw new CodedError(ERROR_CODES.providerKeyMissing, LEGACY_LOCAL_MESSAGE, 400);
+  const provider = r.provider as PersistedConfig["provider"];
+  cfg.provider = provider;
+  cfg.model = r.model;
+  delete cfg.baseUrl;
+  cfg.thinking = clampEffort(provider, r.model, legacyThinking(cfg.thinking, modelSpec(provider, r.model)?.efforts));
+}
+
 export function buildState(
   cfg: PersistedConfig,
   systemOverride?: string,
@@ -111,6 +127,7 @@ export function buildState(
   storedWorld?: WorldTokens,
   mcp?: McpBaseline | null,
 ): AgentState {
+  migrateLegacyLocal(cfg);
   const apiKey = resolveKey(cfg.provider);
   if (!apiKey && isCustomProviderId(cfg.provider) && !getCustomProvider(cfg.provider)) {
     throw new CodedError(ERROR_CODES.providerKeyMissing, "这个对话用的自定义模型服务已经删掉了——在「模型服务」里换一家，开新对话接着做。", 400);

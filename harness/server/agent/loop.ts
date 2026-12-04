@@ -188,7 +188,8 @@ export async function* runAgent(
     // R3（#39）：第二本账。零字节的连接失败（和本机模型加载中）不消耗 MAX_ATTEMPTS，等网络 / 模型回来。
     let netWait: NetWait | null = null;
     let waitedForNetwork = false;
-    const local = state.adapter.id === "local";
+    // 本机模型插件的型号（规格带 local，registry.ts 填进 capabilities）：连不上立刻报错，503 按加载中等
+    const local = state.adapter.capabilities.local === true;
     // Q12：这次模型调用的耗时（含重试退避、等网络）与实际发了几次，随 usage 一起报
     const callStartedAt = Date.now();
     let tries = 0;
@@ -408,7 +409,7 @@ export async function* runAgent(
         }
         if (!sawEvent && isConnectFailure(e)) {
           if (!netWait && !local) nudgeOutboundProxy(); // 首次命中：让出站探测立刻重探，不等 60s 周期
-          waitPlan = await planWait(local, netWait, state.deadlineAt, connectErrorLabel(e));
+          waitPlan = await planWait(local, netWait, state.deadlineAt, connectErrorLabel(e), { connect: true });
           if (!waitPlan.wait) {
             streamThrew = new Error(waitPlan.message);
             break;

@@ -1,7 +1,7 @@
 // 运行设置的派生：顶栏右上角那颗按钮（RunButton）和上下文面板里的设置段（RunSettings）共用。
 // 运行档位、访问范围、离开模式、目标模式、电脑、本机模型以前是输入框底行的一排胶囊（维护者 11-07 让它们全部离开输入框），
 // 现在都住在上下文面板里；按钮上只在非默认时写出摘要（lib/mode-chip.ts 那套规则不变）。
-import { accessMode, app, awayMode, goalAvailable, permissionMode, readRoots, type Chat } from "./state.svelte.ts";
+import { accessMode, awayMode, goalAvailable, permissionMode, readRoots, type Chat } from "./state.svelte.ts";
 import { pendingCards, replyTarget } from "./card-dock.ts";
 import { modeChip } from "./mode-chip.ts";
 import { t } from "./i18n.ts";
@@ -28,9 +28,4 @@ export function runChip(chat: Chat) {
   });
   if (chat.shape !== "project") return chip;
   return { ...chip, text: [t("项目"), chip.alt ? chip.text : ""].filter(Boolean).join(" · "), alt: true, icon: chip.alt ? chip.icon : "layers" };
-}
-
-// 这一格的服务是不是本机模型（是才有「本机模型」那一行和按钮上的状态点）
-export function isLocalProvider(chat: Chat): boolean {
-  return (chat.cfg?.provider ?? app.config?.provider) === "local";
 }

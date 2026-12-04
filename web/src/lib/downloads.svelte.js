@@ -10,7 +10,7 @@
 //
 // 只有安卓离线壳有原生桥：网页 / 桌面壳 / 旧 apk 上 hasNativeDownload()=false，调用方照走原来的路。
 
-import { tunnelAlt } from './server.js';
+import { tunnelAlt, realUrl } from './server.js';
 import { authHeaders } from './api.js';
 import { t, tr } from './i18n.js';
 
@@ -73,7 +73,7 @@ export function startDownload({ url, name = '', quiet = false } = {}) {
   const n = N();
   if (!n || !url) return false;
   let abs;
-  try { abs = new URL(url, location.href).href; } catch { return false; }
+  try { abs = realUrl(new URL(url, location.href).href); } catch { return false; }   // 局域网代理地址原生取不到，还原成真地址
   if (!/^https?:/i.test(abs)) return false;
   const urls = [abs];
   const alt = tunnelAlt(abs);   // 正走局域网直连：附上隧道地址当备用线路

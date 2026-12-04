@@ -17,6 +17,7 @@ import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
 import { getAcpClient, acpFor, acpPrimary, acpClientsOf, restartAgy } from '../acp/index.mjs';
 import { isAgyTenant } from '../tenants.mjs';
+import { byokFallbackModels } from '../byok/index.mjs';
 import { guardBroken, GUARD_BROKEN_MESSAGE } from '../guard/liveness.mjs';
 import { registerAgyGuardRoutes } from './agy-guard.mjs';
 import { agyDataDir } from '../acp/binary.mjs';
@@ -181,7 +182,10 @@ export function registerAgyRoutes(router, { identify }) {
       hiddenCount: countHiddenSessions(ctx.agyDir),
       // 没选文件夹就发消息时会话实际落到的目录（工作空间根）：前端文件夹芯片据此如实显示
       defaultCwd: ctx.cwd || '',
-      fallbackCapabilities: CAPABILITIES.agy || null,
+      // 外接模型（byok/）也在里面：新对话还没握手时的模型清单，以及菜单里按服务分组、画服务的品牌标
+      fallbackCapabilities: CAPABILITIES.agy
+        ? { ...CAPABILITIES.agy, models: [...CAPABILITIES.agy.models, ...byokFallbackModels(isAgyTenant(ctx) ? 'member' : 'host')] }
+        : null,
     }, { 'Cache-Control': 'no-store' });
   });
 

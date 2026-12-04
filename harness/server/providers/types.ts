@@ -3,7 +3,7 @@ import type { StreamEvent } from "../agent/events.ts";
 import type { Tier } from "../model-knowledge.ts";
 import type { CustomParams } from "../custom-params.ts";
 
-export type BuiltinProviderId = "anthropic" | "openai" | "qwen" | "zhipu" | "kimi" | "mimo" | "gemini" | "local";
+export type BuiltinProviderId = "anthropic" | "openai" | "qwen" | "zhipu" | "kimi" | "mimo" | "gemini";
 // custom-<hex>：用户在「模型服务」里自己加的第三方接口（OpenAI / Anthropic / Gemini 协议，server/custom-providers.ts）
 export type ProviderId = BuiltinProviderId | `custom-${string}`;
 
@@ -26,6 +26,8 @@ export interface Capabilities {
   mediaBudget?: { maxImages: number; maxBytes: number; keepRecent?: number; maxImageBytes?: number };
   // 提示缓存这次能活多久（毫秒；空闲压缩按它倒推时机）。不给 = 不知道 / 没缓存
   cacheTtlMs?: number;
+  // 本机模型插件的型号（ModelSpec.local，registry.ts 填）：连不上立刻报「路由连不上」、503 按加载中等（agent/loop.ts）
+  local?: boolean;
 }
 
 export interface AdapterConfig {
@@ -46,6 +48,8 @@ export interface AdapterConfig {
   // 宿主模型中心接管的自带厂商（registry 从 plugin-providers.json 的 builtins 填）：服务的兼容项、这个型号的档位表与调用参数。
   // 适配器照旧按厂商 id 走；同一个服务托管的别家型号与手动设置靠它
   host?: HostWire;
+  // 这是子 agent 的调用（subagent.ts 填）：插件提供的服务据此多带 x-bridge-role: sub（registry.ts），插件按它记账 / 排队
+  role?: "sub";
 }
 
 export interface HostWire {

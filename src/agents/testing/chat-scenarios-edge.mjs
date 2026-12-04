@@ -644,3 +644,54 @@ scenario('停止：后台任务在跑时按停止、紧跟着发来下一条 →
   await h.done(call1);
   h.snapshot();
 });
+
+// =============================================================================================
+// 十九、停放后 CLI 为后台任务完成通知自己开轮（12-02）
+// =============================================================================================
+// 任务在本轮收笔前就结束：result 那一刻电平已空、不悬停，CLI 定局后才出队 <task-notification> 自己开一轮。
+// A：这一轮是会话正经的续轮——接住直播，不当「没人在看」关掉（以前关进程，正在跑的工具被回成「用户不让做」）。
+// B：前台 shell 顺带注册的任务（没进过后台电平）也会发完成通知，但不欠轮：之后 CLI 自己开的轮照旧收掉。
+scenario('停放后 CLI 为后台任务完成通知自己开轮：本轮里就跑完的后台任务接住直播，前台任务的通知不算', async (h) => {
+  const ctx = h.ctx();
+  const a = h.sid('A');
+  const fa = frames(a, { cwd: ctx.cwd });
+  const cliA = h.script(async function* (io) {
+    await io.user();
+    yield fa.init(io);
+    const input = { command: 'node rec.mjs', run_in_background: true, description: '录制' };
+    yield* fa.call([{ id: 'toolu_bg1', name: 'Bash', input }]);
+    yield fa.sys('task_started', { task_id: 'bg1', tool_use_id: 'toolu_bg1', task_type: 'local_bash', description: '录制', is_backgrounded: true });
+    yield fa.bgChanged([{ task_id: 'bg1', task_type: 'local_bash', description: '录制' }]);
+    yield fa.toolResult('toolu_bg1', 'Command running in background with ID: bg1');
+    // 脚本 0.3 秒就崩了：这一轮还没收笔，完成通知先到、电平随后清空
+    yield fa.sys('task_notification', { task_id: 'bg1', tool_use_id: 'toolu_bg1', status: 'failed', output_file: 'bg1.output', summary: 'exit 1' });
+    yield fa.bgChanged([]);
+    yield* closing(io, fa, '录制挂好了，等你操作。');
+    // 定局后 CLI 出队那条通知，自己开一轮
+    yield fa.init(io);
+    yield* fa.call([{ id: 'toolu_read1', name: 'Bash', input: { command: 'cat rec.log' } }]);
+    yield fa.toolResult('toolu_read1', 'No such file');
+    yield* closing(io, fa, '录制脚本没跑起来。', { result: { origin: { kind: 'task-notification' } } });
+    await io.user();
+  }, CONTROL);
+  const callA = h.chat(chatArgs(ctx, '帮我录一下'));
+  await h.at(cliA, 'user#2');
+  await h.releaseWarm(ctx.key, a);
+  await h.done(callA);
+  const b = h.sid('B');
+  const fb = frames(b, { cwd: ctx.cwd });
+  h.script(async function* (io) {
+    await io.user();
+    yield fb.init(io);
+    yield* fb.call([{ id: 'toolu_fg1', name: 'Bash', input: { command: 'ls' } }]);
+    yield fb.sys('task_started', { task_id: 'fg1', tool_use_id: 'toolu_fg1', task_type: 'local_bash', description: 'ls' });
+    yield fb.sys('task_notification', { task_id: 'fg1', tool_use_id: 'toolu_fg1', status: 'completed', output_file: 'fg1.output', summary: 'ok' });
+    yield fb.toolResult('toolu_fg1', 'a.md');
+    yield* closing(io, fb, '列好了。');
+    yield { type: 'assistant', session_id: b, parent_tool_use_id: null, uuid: 'self-b', message: { model: MODEL_1M, content: [{ type: 'text', text: '定时唤醒' }] } };
+    await io.user();
+  }, CONTROL);
+  const callB = h.chat(chatArgs(ctx, '列一下文件'));
+  await h.done(callB);
+  h.snapshot();
+});

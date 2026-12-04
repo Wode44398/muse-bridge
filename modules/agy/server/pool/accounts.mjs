@@ -2,11 +2,14 @@
 // 数据落在数据根 agy/accounts.json，与核心 config.json 解耦，测试实例换 DATA_ROOT 天然隔离。
 // 首次启动自动播种一个 source:'local' 的「默认账号」（无 refreshToken，沿用本机 agy 系统钥匙串登录态），
 // 保证未添加多号时行为与原先完全一致。
+// 冻结（freeze: { at, until }，口径见核心 runtime/pool-freeze.mjs）：冻结的号不接新请求、路由不选它，到点自动解冻。
+// 激活号恒不冻结——路由关着时上游代理直接用激活号，靠这一条保证冻结的号一个请求都不接；冻结激活号时当场换到第一个没冻结的号。
 
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_ROOT } from '@bridge/core/runtime/paths.mjs';
 import { readJson, writeJson } from '@bridge/core/jsonfile.mjs';
+import { FREEZE_ERR, freezeView, isFrozen, makeFreeze, normFreeze } from '@bridge/core/runtime/pool-freeze.mjs';
 
 export const MANUAL_PLANS = Object.freeze(['free', 'pro', 'ultra']);
 export const STRATEGIES = Object.freeze(['smart', 'fill', 'primary']);
@@ -59,6 +62,7 @@ function cleanAccount(raw) {
     project: String(raw?.project || '').trim(),
     refreshToken: token,
     addedAt: Number(raw?.addedAt) || Date.now(),
+    ...(normFreeze(raw?.freeze) ? { freeze: normFreeze(raw.freeze) } : {}),
   };
 }
 
@@ -81,6 +85,10 @@ function loadFromDisk() {
     activeId = raw.activeId && accounts.some((a) => a.id === raw.activeId)
       ? raw.activeId
       : accounts[0].id;
+    if (isFrozen(accounts.find((a) => a.id === activeId))) {
+      const ok = accounts.find((a) => !isFrozen(a));
+      if (ok) activeId = ok.id;
+    }
   } else {
     accounts = [cleanAccount({ id: newId(), label: '默认账号', source: 'local' })];
     activeId = accounts[0].id;
@@ -116,6 +124,7 @@ function safeView(a) {
     tierName: a.tierName,
     hasProject: !!a.project,
     addedAt: a.addedAt,
+    ...freezeView(a),
   };
 }
 
@@ -123,6 +132,13 @@ export function listAccounts() {
   return accounts.map(safeView);
 }
 
+// 路由能选的号（没冻结的），列表顺序不变。router.mjs 算候选只看它。
+export function routableAccounts() {
+  return accounts.filter((a) => !isFrozen(a)).map(safeView);
+}
+export function accountFrozen(id) {
+  return isFrozen(accounts.find((a) => a.id === id));
+}
 export function listAccountsInternal() {
   return accounts.map((a) => ({ ...a }));
 }
@@ -156,6 +172,7 @@ export function highestTierAccountId() {
   let best = accounts.find((a) => a.id === activeId) || accounts[0];
   let bestRank = PLAN_RANK[effectivePlan(best)] || 0;
   for (const a of accounts) {
+    if (isFrozen(a)) continue;
     const r = PLAN_RANK[effectivePlan(a)] || 0;
     if (r > bestRank) {
       best = a;
@@ -168,9 +185,31 @@ export function highestTierAccountId() {
 export function setActive(id) {
   const target = String(id || '').trim();
   if (!accounts.some((a) => a.id === target)) return { error: '无此账号' };
+  if (isFrozen(accounts.find((a) => a.id === target))) return { error: FREEZE_ERR.frozenActive };
   activeId = target;
   persist();
   return { ok: true, active: activeId };
+}
+
+// 冻结 / 解冻。forMs：冻多久（0 = 直到手动解冻）。冻的是激活号就换到第一个没冻结的号（回 switchedTo）；最后一个没冻结的号不许冻。
+export function setFreeze(id, { frozen, forMs = 0 } = {}) {
+  const a = accounts.find((x) => x.id === id);
+  if (!a) return { error: '无此账号' };
+  if (!frozen) {
+    delete a.freeze;
+    persist();
+    return { ok: true, frozen: false };
+  }
+  const next = accounts.find((x) => x.id !== id && !isFrozen(x));
+  if (!next) return { error: FREEZE_ERR.lastOne };
+  a.freeze = makeFreeze(forMs);
+  let switchedTo = '';
+  if (activeId === id) {
+    activeId = next.id;
+    switchedTo = next.id;
+  }
+  persist();
+  return { ok: true, frozen: true, until: a.freeze.until, ...(switchedTo ? { switchedTo, active: activeId } : {}) };
 }
 
 export function addAccount({
@@ -290,9 +329,10 @@ export function deleteAccount(id) {
   const i = accounts.findIndex((a) => a.id === id);
   if (i < 0) return { error: '无此账号' };
   if (accounts.length <= 1) return { error: '至少保留一个账号' };
+  if (!accounts.some((a, j) => j !== i && !isFrozen(a))) return { error: FREEZE_ERR.deleteLeavesFrozen };
   const wasActive = activeId === id;
   accounts.splice(i, 1);
-  if (wasActive) activeId = accounts[0].id;
+  if (wasActive) activeId = (accounts.find((a) => !isFrozen(a)) || accounts[0]).id;
   persist();
   return { ok: true, active: activeId };
 }

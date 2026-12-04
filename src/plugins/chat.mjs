@@ -9,7 +9,7 @@
 //     ctx.sandbox(key, { readDirs: [绝对路径 | { dir, hide }] }) 再挂几个只读资料目录（主机上的文档、知识库）：只能 Read / Glob / Grep，
 //     像密钥的文件名和 hide 里的子路径不给读（围栏见 agents/claude.mjs readRootDecision）。
 //
-// ctx.chat.run({ as, session?, message, attachments?, model?, effort?, fast?, prompt?, format?, tools?, from?, label? }) → turn
+// ctx.chat.run({ as, session?, message, attachments?, model?, effort?, fast?, prompt?, format?, tools?, from?, label?, clean?, fresh? }) → turn
 //   turn.events   异步可迭代：queued / start { sessionId } / text / tool / note / done（同 result）
 //   turn.result   Promise<{ ok, code, text, notes, files, sessionId, usage: { costUsd, durationMs }, isError }>
 //                 code：ok / cancelled / quota（账号额度）/ budget（插件用量上限）/ session_lost / engine / disabled
@@ -32,6 +32,7 @@ import { billingUser, quotaBlock } from '../runtime/quota.mjs';
 import { holdKeepAwake } from '../runtime/keep-awake.mjs';
 import { markPluginSession } from '../runtime/gen.mjs';
 import { runHeadlessTurn } from '../runtime/headless-turn.mjs';
+import { cleanTools } from '../runtime/claude-modes.mjs';
 import { sessionPaths } from '../runtime/paths.mjs';
 import { internalRequest, setInternalRouter } from '../agent-api/internal.mjs';
 import { checkTool } from './claude-tools.mjs';
@@ -280,6 +281,11 @@ export function makeChatService(ctx) {
     const names = new Set();
     for (const t of tools) { checkTool(t); if (names.has(t.name)) throw new Error('工具名重复：' + t.name); names.add(t.name); }
     if (opts.format != null && opts.format !== 'plain' && opts.format !== 'markdown') throw new Error("format 只能是 'plain' 或 'markdown'");
+    // 净室（九期，runtime/claude-modes.mjs）：clean:true / { tools } = 系统提示词只有 prompt（不拼核心的运行环境说明），
+    // 内置工具按 tools（缺省一个都没有），只挂这一轮的 tools；fresh:true = 不续写、也不记会话（一次性的一问一答）
+    if (opts.clean != null && opts.clean !== false && opts.clean !== true && (typeof opts.clean !== 'object' || Array.isArray(opts.clean))) throw new Error('clean 只能是 true 或 { tools: [内置工具名] }');
+    const clean = opts.clean ? { tools: cleanTools(opts.clean === true ? [] : opts.clean.tools) } : null;
+    const fresh = opts.fresh === true;
     markUsed();
 
     const events = channel();
@@ -337,7 +343,7 @@ export function makeChatService(ctx) {
         }
         usage.start(who.key + ' ' + session);
         const label = String(opts.label || ctx.meta.name || ctx.id).slice(0, 60);
-        const append = `\n\n【运行环境：这一轮由插件「${ctx.meta.name || ctx.id}」代为发起，提问的人不在 bridge 界面上，看不到工具过程，也没法点审批或回答提问。不要提问；需要决策时按最合理的默认判断推进，最后直接给出能原样转达给对方的结果。】`
+        const append = clean ? [opts.prompt ? String(opts.prompt) : '', opts.format === 'plain' ? PLAIN_GUIDE : ''].filter(Boolean).join('\n\n') : `\n\n【运行环境：这一轮由插件「${ctx.meta.name || ctx.id}」代为发起，提问的人不在 bridge 界面上，看不到工具过程，也没法点审批或回答提问。不要提问；需要决策时按最合理的默认判断推进，最后直接给出能原样转达给对方的结果。】`
           + (who.kind === 'sandbox' ? '\n\n【工作目录】你在这个对话专属的隔离目录里：只能读写这个目录里的文件，没有命令行' + (who.web ? '，可以联网查资料（WebSearch / WebFetch）' : '') + '。' : '')
           + (who.readRoots && who.readRoots.length ? '\n\n【资料目录（只读）】下面这些目录可以用 Read / Glob / Grep 查阅（用绝对路径；不能改）：\n'
             + who.readRoots.map((r) => '- ' + r.root + (r.hide.length ? `（其中 ${r.hide.join('、')} 不开放）` : '')).join('\n')
@@ -357,6 +363,7 @@ export function makeChatService(ctx) {
           fast: !!opts.fast,
           append,
           runTools,
+          ...(clean ? { clean } : {}),
           disallowedTools: who.web ? [] : ['WebSearch', 'WebFetch'],
           turn: { kind: 'plugin', plugin: ctx.id },
           source: 'plugin:' + ctx.id,
@@ -369,7 +376,7 @@ export function makeChatService(ctx) {
         let out;
         let lost = false;
         try {
-          const prev = readMap()[key];
+          const prev = fresh ? null : readMap()[key];
           out = await attempt(prev && prev.sid ? prev.sid : null);
           // 记着的会话被删了（换机器、清了历史）：忘掉它，开新对话重来一次
           if (out.isError && prev && prev.sid && /no conversation found/i.test(out.text || '') && !ac.signal.aborted) {
@@ -380,7 +387,7 @@ export function makeChatService(ctx) {
           }
         } finally { unhold(); }
         usage.cost(who.key + ' ' + session, Number(out.costUsd) || 0);
-        if (out.sessionId && !out.isError) { const m = readMap(); m[key] = { sid: out.sessionId, at: Date.now() }; writeMap(m); }
+        if (out.sessionId && !out.isError && !fresh) { const m = readMap(); m[key] = { sid: out.sessionId, at: Date.now() }; writeMap(m); }
         const text = out.answer != null ? out.answer : out.text;
         const code = !out.isError ? 'ok' : (ac.signal.aborted || out.aborted) ? 'cancelled' : lost ? 'session_lost' : 'engine';
         finish(code, { text, notes: Array.isArray(out.notes) ? out.notes : [], files: out.files || [], sessionId: out.sessionId, costUsd: out.costUsd });

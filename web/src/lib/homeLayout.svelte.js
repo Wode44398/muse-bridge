@@ -10,7 +10,7 @@ import { arrangeHome, moveKey, setHidden, normalizeLayout, moreBadge, HOME_CAP }
 
 const BASE = import.meta.env.BASE_URL;
 
-export const BUILTIN_HOME = [{ key: 'claude', label: 'Claude' }, { key: 'chatgpt', label: 'Codex' },
+export const BUILTIN_HOME = [{ key: 'claude', label: 'Claude Code' }, { key: 'chatgpt', label: 'Codex' },
   { key: 'agy', label: 'Antigravity' }, { key: 'harness', label: 'dimensio' }, { key: 'studio', label: 'Media Studio' }];
 
 /**

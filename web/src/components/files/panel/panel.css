@@ -1,0 +1,413 @@
+/* 工作空间 · 手机（触屏）形态的样式。设计稿 bridge build/bridge前端设计/workspace-redesign-demo/phone.css + ws.css。
+   全局样式表、所有规则带 .wsp 前缀（手机形态的根）：这一页里大量类是运行时挂的（按压的 p1 / p2、浮起的克隆、走掉的留影、
+   落点的 hot……），克隆出来的节点还要挂到别处去，进不了组件的 scoped 样式；带前缀则不会漏到电脑形态和别的页面上。
+   颜色只走 wsInk.css 的令牌（墨与象牙，强调只有墨）；玻璃件走 wsGlass.css 的贴图类。
+   层级：页栈 1 · 滚动边缘 4 · 顶栏 / 底栏的叶子 5–7（容器自己不带 z-index：实时玻璃要采得到底下的页面，
+   菜单的液滴还要把旁边的玻璃钮单独抬到自己上面）· 压暗 20 · 浮起来的东西 30 · 菜单 93–97（ios27/MorphMenu）。 */
+.wsp {
+  --gap-top: 8px; --top: calc(var(--sat, 0px) + var(--gap-top)); --bot: calc(var(--sab, 0px) + 12px);
+  position: fixed; inset: 0; z-index: 40; overflow: hidden; background: var(--bg); color: var(--tx);
+  font-family: var(--ws-sans); font-size: 15px; -webkit-font-smoothing: antialiased;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+/* 内嵌进工作台时 --sat 被宿主归零，顶栏玻璃钮会贴死在宿主的工具切换条下沿：多留一点；宿主自带标题行（chrome）时收紧 */
+.wsp.embedded { --gap-top: 12px; }
+.wsp.embedded.chrome { --gap-top: 4px; }
+.wsp svg { display: block; flex: none; }
+.wsp button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.wsp h2, .wsp h3, .wsp h4, .wsp p { margin: 0; }
+.wsp img { -webkit-user-drag: none; user-select: none; }
+.wsp :focus { outline: none; }
+.wsp :focus-visible { outline: 2px solid var(--tx3); outline-offset: 2px; }
+.wsp input:focus-visible { outline: none; }
+
+/* ───────── 页栈 ───────── */
+.wsp .ws-pages { position: absolute; inset: 0; z-index: 1; }
+.wsp .ws-page { position: absolute; inset: 0; background: var(--bg); will-change: transform; box-shadow: -.5px 0 0 var(--hair); }
+.wsp .ws-page.leaving { pointer-events: none; }
+/* container-type 挂在滚动区（容器查询只作用于后代）：本页既跑整页也内嵌在工作台侧栏里，分列看容器宽而不是视口宽 */
+.wsp .ws-scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none;
+  padding: calc(var(--top) + 56px) 0 calc(var(--bot) + 96px); transition: box-shadow .2s; container-type: inline-size; }
+.wsp .ws-scroll::-webkit-scrollbar { display: none; }
+.wsp .ws-scroll.here { box-shadow: inset 0 0 0 2px var(--tx3); border-radius: 30px; }
+.wsp .ws-inner { will-change: transform; min-height: 100%; }
+.wsp.swiping .ws-pages { cursor: grabbing; }
+.wsp.wpick .ws-scroll { padding-bottom: calc(var(--bot) + 122px); }
+.wsp.nobar .ws-scroll { padding-bottom: calc(var(--bot) + 24px); }
+
+/* 下拉刷新：月桥的拱跟着手指描出来；拉够了，水面线铺开、倒影显出来 */
+.wsp .ws-ptr { position: absolute; left: 50%; top: calc(var(--top) + 54px); width: 48px; height: 30px; margin-left: -24px; opacity: 0; color: var(--tx3); pointer-events: none; transition: color .2s; }
+.wsp .ws-ptr.armed { color: var(--tx); }
+.wsp .mb { width: 48px; height: 30px; fill: none; stroke: currentColor; stroke-linecap: round; }
+.wsp .mb .arch { stroke-width: 3.4; stroke-linecap: butt; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--p, 0)); }
+.wsp .mb .water { stroke-width: 1.3; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .34s var(--ws-out); }
+.wsp .mb .refl { stroke-width: 1.3; opacity: 0; transition: opacity .3s; }
+.wsp .ws-ptr.armed .water { stroke-dashoffset: 0; }
+.wsp .ws-ptr.armed .refl { opacity: .45; }
+.wsp .ws-ptr.busy .refl { animation: wspBreathe .9s ease-in-out infinite alternate; }
+@keyframes wspBreathe { from { opacity: .12; } to { opacity: .62; } }
+
+/* ───────── 顶栏 ───────── */
+/* 滚动边缘效果（kit Scroll Edge Effect - Soft）：顶上重度模糊 + 渐隐遮罩。玻璃按钮底下就靠它垫着，自己不挂磨砂 */
+.wsp > .wg-edge { height: calc(var(--top) + 80px); z-index: 4; }
+/* 菜单 / 表单页 / 警告框开着：它们自带一层 backdrop，页面上其余的让出去（同屏多层 backdrop，上层会静默失效）。
+   没了模糊，边缘那层半透明底盖不住滚上来的字：状态栏那段铺实底，往下照旧渐隐 */
+.wsp.modal :is(.wg-edge, .wg-frost) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.wsp.modal > .wg-edge { background: linear-gradient(to bottom, var(--bg) 0, var(--bg) var(--top), color-mix(in srgb, var(--bg) 55%, transparent) calc(var(--top) + 30px), transparent 100%); }
+.wsp .ws-top { position: absolute; left: 0; right: 0; top: calc(var(--top) - 6px); height: 56px; padding: 0 14px; display: flex; align-items: center; pointer-events: none; }
+.wsp .ws-top .gb, .wsp .ws-top .pl, .wsp .ws-top .pseg, .wsp .ws-top .txtbtn, .wsp .ws-top .selttl { z-index: 5; pointer-events: auto; }
+.wsp .ws-top .pseg, .wsp .ws-top .selttl { position: relative; }
+/* 菜单把旁边的玻璃钮融进去的那一段：那几枚抬到菜单玻璃（95）和内容（97）之上，不接点击（点到的是菜单的挡板） */
+.wsp.fusing .ws-top :is(.gb, .pl), .wsp.fusing .ws-bottom .bset > .wg { z-index: 98; }
+/* 抬起来的那排只在菜单开着时不接点按（点到的是挡板＝收起）；菜单一开始收就照常接——收起途中再点按钮要马上有反应，
+   不接的话这一下会穿过它落到背后的文件夹上（收起头一小段由菜单自己的挡板抬到最上面挡着，见 MorphMenu 的 hits） */
+.wsp.fusing.mopen .ws-top :is(.gb, .pl), .wsp.fusing.mopen .ws-bottom .bset > .wg { pointer-events: none; }
+.wsp .tb-set { display: flex; align-items: center; flex: 1; min-width: 0; transition: opacity .22s ease .04s, transform .5s cubic-bezier(.3, 1.35, .5, 1) .04s; }
+.wsp .tb-sp { flex: 1; min-width: 6px; }
+.wsp .gb { width: 44px; height: 44px; display: grid; place-items: center; flex: none; transition: opacity .18s, scale .25s var(--ws-pop), background .16s, color .16s; }
+.wsp .gb:disabled { opacity: .4; }
+/* 返回键、传输环：需要时才占位置（包一层只管宽度，钮自己淡入淡出） */
+.wsp .bk-w, .wsp .xf-w { position: relative; width: 0; height: 44px; flex: none; }
+.wsp .bk-w.on, .wsp .xf-w.on { width: 52px; }
+.wsp .bk-w .gb, .wsp .xf-w .gb { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; scale: .5; }
+.wsp .xf-w .gb { left: auto; right: 8px; }
+.wsp .ws-top .bk-w.on .gb, .wsp .ws-top .xf-w.on .gb { opacity: 1; pointer-events: auto; scale: 1; }
+.wsp .gb.hot { background: var(--accent); color: var(--on-accent); }
+.wsp .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; }
+.wsp .ring circle { fill: none; stroke-width: 2.4; }
+.wsp .ring .tr { stroke: var(--fill2); }
+.wsp .ring .pr { stroke: var(--tx); stroke-linecap: round; transition: stroke-dashoffset .28s linear; }
+.wsp .xf-w .ring { inset: 4px; width: 36px; height: 36px; }
+.wsp .xf-w.done .pr { stroke: var(--ok); }
+.wsp .xf-w .xf-n { position: absolute; top: -2px; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
+/* 路径：第一段是位置（胶囊），在根上写全，往里走收成一枚字形 */
+.wsp .ws-path { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
+.wsp .pl { height: 44px; padding: 0 12px; display: flex; align-items: center; flex: 0 1 auto; min-width: 44px; font-size: 16px; font-weight: 600; letter-spacing: -.2px; transition: background .16s, color .16s; }
+/* 收成一枚字形时换成圆钮那张贴图（胶囊贴图压到 44 宽会变形）；两张在宽度收到头的那一小段里交叉 */
+.wsp .pl::before { transition: opacity .1s linear; }
+.wsp .pl::after { content: ""; position: absolute; z-index: -1; pointer-events: none; top: -40px; left: calc(50% - 62px); width: 124px; height: 124px; background: var(--g-nav44) center / 124px 124px no-repeat; opacity: 0; transition: opacity .1s linear; }
+.wsp .pl.mini { flex: none; }
+.wsp .pl.mini::before { opacity: 0; transition: opacity .12s linear .16s; }
+.wsp .pl.mini::after { opacity: var(--gb-ga, 1); transition: opacity .12s linear .16s; }
+.wsp .pl.wg-ia::before, .wsp .pl.wg-ia::after { transition: none; }
+.wsp .pl-ic { width: 20px; height: 20px; flex: none; display: grid; place-items: center; }
+/* 名字那一段的宽度从整段收到零：auto 宽度没法直接过渡，用单列网格的 1fr ↔ 0fr */
+.wsp .pl-x { display: grid; grid-template-columns: 1fr; min-width: 0; transition: grid-template-columns .42s var(--ws-out); }
+.wsp .pl-xi { display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; min-width: 0; }
+.wsp .pl-xi > .ln { color: var(--tx3); flex: none; }
+.wsp .pl-n { position: relative; margin-left: 7px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wsp .pl.mini .pl-x { grid-template-columns: 0fr; }
+.wsp .pl.hot { background: var(--accent); color: var(--on-accent); }
+.wsp .pl.hot svg.fi .i, .wsp .pl.hot svg.fi .i2 { stroke: var(--on-accent); }
+/* 收缩：上一级那段按 2、这一级按 1（上一级先让）。别写成 1 和 .5——这一行里能收缩的只剩「这一级」一段时（前面是收起的位置钮和「···」），
+   收缩系数加起来不到 1，浏览器只按这个比例收掉溢出的一部分（flexbox 规定），长名字就伸到传输环、「···」底下去了 */
+.wsp .pseg { display: flex; align-items: center; height: 44px; overflow: hidden; white-space: nowrap; flex: 0 2 auto; min-width: 0; font-size: 15px; font-weight: 600; letter-spacing: -.1px; color: var(--tx2); transition: color .24s; }
+.wsp .pseg.cur { color: var(--tx); flex-shrink: 1; opacity: calc(1 - var(--swipe, 0) * .7); }
+.wsp .pseg .sep { display: grid; color: var(--tx4); margin: 0 1px 0 3px; flex: none; }
+.wsp .pseg .t { overflow: hidden; text-overflow: ellipsis; padding: 5px 6px; border-radius: 9px; min-width: 0; transition: background .18s, color .18s; }
+.wsp .pseg.dots { flex: none; }
+.wsp .pseg.dots .t { letter-spacing: 1px; }
+.wsp .pseg:not(.cur):active .t { background: var(--press); }
+.wsp .pseg.hot .t { background: var(--accent); color: var(--on-accent); }
+/* 选择器：路径这一行自己也是拖源（已经走进这个文件夹了、想选它本身） */
+.wsp.wpick .ws-path { touch-action: none; cursor: grab; }
+/* 多选：顶栏原地换成「全选 · 已选 N 项 · 完成」 */
+.wsp .tb-sel { position: absolute; inset: 0 14px; display: flex; align-items: center; gap: 8px; pointer-events: none; opacity: 0; transition: opacity .12s var(--ws-in); }
+.wsp .txtbtn { height: 44px; padding: 0 16px; font-size: 16px; font-weight: 500; white-space: nowrap; flex: none; display: grid; place-items: center; }
+.wsp .txtbtn.strong { font-weight: 600; }
+.wsp .ws-top .tb-sel .txtbtn { pointer-events: none; }
+.wsp .selttl { flex: 1; text-align: center; font-size: 16px; font-weight: 600; letter-spacing: -.2px; display: flex; justify-content: center; align-items: baseline; white-space: pre; }
+.wsp.nsel .tb-set { opacity: 0; transform: scale(.94); transition: opacity .16s var(--ws-in), transform .2s var(--ws-in); }
+.wsp.nsel .ws-top .tb-set :is(.gb, .pl, .pseg) { pointer-events: none; }
+.wsp.nsel .tb-sel { opacity: 1; transition: opacity .16s ease; }
+.wsp.nsel .ws-top .tb-sel .txtbtn { pointer-events: auto; }
+
+/* ───────── 内容 ───────── */
+.wsp .sec { display: flex; align-items: baseline; gap: 7px; margin: 16px 20px 8px; min-height: 22px; }
+.wsp .sec h2 { font-size: 13px; font-weight: 600; color: var(--tx2); letter-spacing: .2px; }
+.wsp .sec .n { font-size: 12px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.wsp .sec .sp { flex: 1; }
+.wsp .hid { font-size: 12.5px; color: var(--tx2); padding: 4px 10px; border-radius: 999px; background: var(--fill); transition: background .14s, transform .25s var(--ws-pop); position: relative; }
+.wsp .hid:active { transform: scale(.94); background: var(--press); }
+.wsp .hid small { margin-left: 4px; font-size: 11.5px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.wsp .grid { display: grid; padding: 0 10px; gap: 2px 0; }
+.wsp .grid.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.wsp .grid.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 12px; }
+.wsp .grid.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 12px; gap: 6px 0; }
+@container (min-width: 560px) { .wsp .grid.g4 { grid-template-columns: repeat(6, minmax(0, 1fr)); } .wsp .grid.g3 { grid-template-columns: repeat(5, minmax(0, 1fr)); } .wsp .grid.g2 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 820px) { .wsp .grid.g4 { grid-template-columns: repeat(8, minmax(0, 1fr)); } .wsp .grid.g3 { grid-template-columns: repeat(7, minmax(0, 1fr)); } .wsp .grid.g2 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* 上千项的目录滚动时只排可见的那几屏；auto 让浏览器记住真实高度，滚回去不跳 */
+.wsp .tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: 6px 2px 8px; border-radius: 16px; touch-action: pan-y; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 108px; }
+.wsp .g2 .tile { contain-intrinsic-size: auto 198px; }
+/* 换视图的那一小段：图标要从别处飞进自己的格子，格子不能裁（content-visibility 自带 paint containment） */
+.wsp .ws-inner.morphing .it { content-visibility: visible; }
+.wsp .tile .ic { position: relative; display: grid; place-items: center; width: 68px; height: 60px; border-radius: 16px; transform-origin: 50% 60%; transition: transform .34s cubic-bezier(.3, 1.45, .55, 1), background .2s, box-shadow .2s; }
+.wsp .g3 .tile .ic { width: 84px; height: 72px; }
+/* 大图标：「片」的框差不多铺满一列（360 宽两列时一格 168，框 143×110），看图用的就是这一档。
+   图标画布（176）比这一格大：轨道写死成格子自己的大小，画布才会两边等量溢出、框落在正中（auto 轨道会被撑大、靠左上溢出） */
+.wsp .g2 .tile .ic { width: 160px; height: 150px; border-radius: 22px; grid-template: 100% / 100%; }
+.wsp .tile .nm { margin-top: 4px; width: 100%; padding: 0 4px; font-size: 12.5px; line-height: 16px; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.wsp .tile .mt { font-size: 11px; line-height: 14px; color: var(--tx3); font-variant-numeric: tabular-nums; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsp .tile .mt:empty { display: none; }
+.wsp .tile .chk { position: absolute; top: 2px; left: 6px; opacity: 0; transform: scale(.4); }
+.wsp .filecard { margin: 2px 14px 0; background: var(--card); border-radius: 22px; box-shadow: var(--e1); position: relative; overflow: hidden; }
+.wsp .row { position: relative; display: flex; align-items: center; min-height: 60px; padding-right: 4px; touch-action: pan-y; transition: background .18s; content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.wsp .row::after { content: ""; position: absolute; left: 62px; right: 0; bottom: 0; height: .5px; background: var(--sep); transition: left .42s cubic-bezier(.3, 1.25, .5, 1); }
+.wsp .row:last-child::after { display: none; }
+.wsp .rin { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding-left: 14px; transition: transform .42s cubic-bezier(.3, 1.25, .5, 1), opacity .18s; }
+.wsp .row .ic { position: relative; width: 36px; height: 36px; display: grid; place-items: center; flex: none; }
+.wsp .rtx { min-width: 0; flex: 1; padding: 9px 0; }
+.wsp .row .nm { font-size: 15.5px; line-height: 21px; letter-spacing: -.15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsp .row .mt { font-size: 12.5px; line-height: 17px; color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; font-variant-numeric: tabular-nums; }
+.wsp .more { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--tx3); flex: none; transition: scale .3s var(--ws-pop), background .14s, opacity .2s; }
+.wsp .more:active { background: var(--press); }
+.wsp .rgut { position: absolute; left: 0; top: 0; bottom: 0; width: 46px; display: grid; place-items: center; pointer-events: none; }
+.wsp .row .chk { opacity: 0; transform: scale(.4); }
+.wsp .it.busy .nm { color: var(--tx2); }
+.wsp .it .ic .ring { inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); }
+.wsp .tile .ic .ring { inset: 0 4px; width: calc(100% - 8px); height: 100%; }
+.wsp .is-hidden svg.fi, .wsp .is-hidden .wsthb { opacity: .5; }
+.wsp .is-hidden svg.fi.fo-hidden { opacity: .46; }
+/* 选择器里的文件只是「认路用」的参照物，不可点开 */
+.wsp .it.flat { opacity: .5; }
+/* 关掉查看器后：刚才看的那一格 / 那一行短暂亮一下 */
+.wsp .row.flash { animation: wspRowFlash 1.3s cubic-bezier(.4, 0, .6, 1) both; }
+.wsp .tile.flash .ic { animation: wspRowFlash 1.3s cubic-bezier(.4, 0, .6, 1) both; }
+@keyframes wspRowFlash { 0%, 55% { background: var(--sel2); } 100% { background: transparent; } }
+
+/* 勾选圈：圈 + 一笔勾（勾是描出来的） */
+.wsp .chk { display: block; width: 22px; height: 22px; pointer-events: none; }
+.wsp .chk svg { width: 100%; height: 100%; }
+.wsp .chk .c-bg { fill: var(--card); stroke: var(--tx3); stroke-width: 1.5; transition: fill .16s, stroke .16s; }
+.wsp .chk .c-ok { fill: none; stroke: var(--on-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 14; stroke-dashoffset: 14; transition: stroke-dashoffset .22s var(--ws-std) .04s; }
+.wsp .it.on .chk .c-bg { fill: var(--accent); stroke: var(--accent); }
+.wsp .it.on .chk .c-ok { stroke-dashoffset: 0; }
+
+/* 最近：横着滑的一排 */
+.wsp .recent .rc-row { display: flex; gap: 2px; padding: 0 12px 2px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; touch-action: pan-x pan-y; overscroll-behavior-x: contain; }
+.wsp .recent .rc-row::-webkit-scrollbar { display: none; }
+.wsp .rc { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center; padding: 6px 2px 8px; border-radius: 16px; scroll-snap-align: start; transition: transform .3s var(--ws-pop), background .16s; }
+.wsp .rc:active { transform: scale(.95); transition-duration: .08s; }
+.wsp .rc .ic { position: relative; width: 80px; height: 70px; display: grid; place-items: center; }
+.wsp .rc .nm { width: 100%; padding: 0 4px; font-size: 12.5px; line-height: 16px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.wsp .rc .mt { font-size: 11px; line-height: 14px; color: var(--tx3); }
+
+.wsp .empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 84px 40px 0; gap: 5px; }
+.wsp .empty .e-ic { color: var(--tx4); margin-bottom: 12px; --fo-open-d: 520ms; }
+.wsp .empty b { font-size: 16px; font-weight: 500; }
+.wsp .empty p { font-size: 13px; color: var(--tx2); max-width: 250px; text-wrap: pretty; }
+.wsp .note { margin: 10px 20px 0; padding: 10px 14px; border-radius: 16px; background: var(--fill); font-size: 13px; line-height: 18px; color: var(--tx2); }
+.wsp .note button { padding: 0 2px; font-weight: 600; color: var(--tx); text-decoration: underline; text-underline-offset: 2px; }
+/* 骨架：和真东西同一个位置、同一个大小，只是还没显影 */
+.wsp .sk { display: block; background: var(--skel); border-radius: 7px; animation: wspSk 1.2s ease-in-out infinite alternate; }
+@keyframes wspSk { from { opacity: .5; } to { opacity: 1; } }
+.wsp .skel { animation: wspSkIn .18s ease both; }
+@keyframes wspSkIn { from { opacity: 0; } }
+.wsp .skel .tile, .wsp .skel .row { pointer-events: none; content-visibility: visible; }
+.wsp .skel .rtx { padding: 2px 0; }
+
+/* 位置主页（这台手机 / 这台电脑上授权过的文件夹）、未授权引导 */
+.wsp .loc-row .more { color: var(--tx2); }
+.wsp .loc-add .nm { color: var(--tx); font-weight: 500; }
+.wsp .loc-add .ic { color: var(--tx2); }
+.wsp .loc-note { margin: 0; padding: 12px 34px 22px; font-size: 12.5px; line-height: 18px; color: var(--tx3); text-wrap: pretty; }
+.wsp .intro { padding: 64px 30px 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.wsp .intro h3 { margin-top: 6px; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -.2px; }
+.wsp .intro p { font-size: 14.5px; line-height: 21px; color: var(--tx2); text-wrap: pretty; }
+.wsp .intro .hint { font-size: 12.5px; line-height: 18px; color: var(--tx3); max-width: 300px; }
+.wsp .bigbtn { min-width: 220px; height: 48px; padding: 0 26px; border-radius: 24px; background: var(--accent); color: var(--on-accent); font-size: 15.5px; font-weight: 600; text-align: center; position: relative; isolation: isolate; transition: opacity .2s; margin-top: 8px; }
+.wsp .bigbtn.alt { background: var(--fill2); color: var(--tx); margin-top: 0; }
+.wsp .bigbtn.wide { width: 100%; }
+.wsp .bigbtn:disabled { opacity: .32; pointer-events: none; }
+/* 选择器顶上那排位置（工作空间 / 主目录 / 各盘） */
+.wsp .chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 4px; scrollbar-width: none; }
+.wsp .chips::-webkit-scrollbar { display: none; }
+.wsp .chip { flex: none; height: 34px; max-width: 220px; display: inline-flex; align-items: center; gap: 6px; padding: 0 13px 0 10px; border-radius: 999px; background: var(--fill); font-size: 14px; font-weight: 500; white-space: nowrap; transition: transform .25s var(--ws-pop), background .16s, color .16s; }
+.wsp .chip > span { overflow: hidden; text-overflow: ellipsis; }
+.wsp .chip:active { transform: scale(.95); }
+.wsp .chip.on { background: var(--accent); color: var(--on-accent); }
+.wsp .chip.on svg.fi .i, .wsp .chip.on svg.fi .i2 { stroke: var(--on-accent); }
+.wsp .chip .x { width: 18px; height: 18px; margin: 0 -4px 0 2px; border-radius: 50%; display: grid; place-items: center; background: var(--fill2); }
+
+/* ───────── 按压：先轻按（被摸到了），再慢慢往下压（再按一会儿就拿起来了） ───────── */
+.wsp .tile.p1 .ic { transform: scale(.965); transition: transform .14s cubic-bezier(.2, .8, .3, 1); }
+.wsp .tile.p2 .ic { transform: scale(.925); transition: transform .26s cubic-bezier(.45, 0, .75, .4); }
+.wsp .row.p1 { background: var(--fill); transition-duration: .08s; }
+.wsp .row.p2 { background: var(--press); }
+.wsp .row.p2 .rin { transform: scale(.985); transition: transform .26s cubic-bezier(.45, 0, .75, .4); }
+.wsp .row.menu-hl { background: var(--fill); }
+@media (hover: hover) {
+  .wsp .row:hover { background: var(--hover); }
+  .wsp .row.p1 { background: var(--fill); }
+  .wsp .row.p2 { background: var(--press); }
+  .wsp .tile:hover .ic { background: var(--hover); }
+  .wsp .more:hover { background: var(--fill); color: var(--tx2); }
+  .wsp .rc:hover { background: var(--hover); }
+}
+
+/* ───────── 多选 ───────── */
+.wsp.selecting .chk { opacity: 1; transform: none; }
+.wsp.selecting .row .rin { transform: translateX(34px); }
+.wsp.selecting .row.p2 .rin { transform: translateX(34px) scale(.985); }
+.wsp.selecting .row::after { left: 96px; }
+.wsp.selecting .more { opacity: 0; scale: .6; pointer-events: none; }
+.wsp.selecting .rgut { touch-action: none; z-index: 2; pointer-events: auto; }      /* 勾选圈那一列：按下滑动是连选，不是滚动 */
+.wsp .row.on { background: var(--sel); }
+.wsp .tile.on .ic { background: var(--sel); }
+
+/* 被拿走的那一份：原位只留一个虚线空位 */
+.wsp .tile.taken .ic > * { opacity: 0; transition: opacity .12s; }
+.wsp .tile.taken .nm, .wsp .tile.taken .mt, .wsp .tile.taken .chk { opacity: .3 !important; }
+.wsp .tile.taken .ic::after { content: ""; position: absolute; inset: 5px 9px; border-radius: 14px; border: 1.5px dashed var(--tx4); }
+.wsp .row.taken .rin { opacity: .28; }
+.wsp .rc.taken .ic > * { opacity: 0; }
+.wsp .hide { visibility: hidden !important; }
+/* 落点：文件夹张开、垫一块底 */
+.wsp .tile.hot .ic { transform: scale(1.1); background: var(--sel2); box-shadow: inset 0 0 0 1.5px var(--tx); transition: transform .38s cubic-bezier(.3, 1.6, .5, 1), background .18s, box-shadow .18s; }
+.wsp .row.hot { background: var(--sel2); box-shadow: inset 0 0 0 1.5px var(--tx); }
+.wsp .it.hot svg.fi.fo .fo-front { transform: skewX(-9deg) scaleY(.84); }
+/* 从系统拖文件进来：整块提示；拖在某个文件夹上时那一格亮 */
+.wsp .dropveil { position: absolute; inset: 8px; z-index: 60; pointer-events: none; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--tx3); border-radius: 26px; background: var(--soft); }
+.wsp .dropveil-in { display: flex; align-items: center; gap: 9px; padding: 11px 18px; border-radius: 999px; background: var(--raise); box-shadow: var(--e2); font-size: 15px; font-weight: 600; max-width: 82%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* 浮起的那一份（克隆，摆在原位之上）、走掉的幻影、冒出来的 +N */
+.wsp .ws-layer { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.wsp .ws-layer > * { position: absolute; }
+.wsp .lift { will-change: transform; transform-origin: 50% 50%; pointer-events: none; content-visibility: visible; }
+.wsp .lift .chk { visibility: hidden; }
+.wsp .lift.row { transition: box-shadow .26s var(--ws-out), border-radius .26s var(--ws-out), background .2s; }
+.wsp .lift.row.up { background: var(--card); border-radius: 18px; box-shadow: 0 16px 40px var(--lift-shadow), 0 2px 8px rgba(40, 32, 20, .08); }
+.wsp .lift.row::after { display: none; }
+.wsp .lift .rin { transition: none; transform: none; }
+.wsp .lift .more { opacity: 0; }
+.wsp .lift.tile .ic, .wsp .lift.rc .ic { transition: filter .28s var(--ws-out); background: none; }
+.wsp .lift.tile.up .ic, .wsp .lift.rc.up .ic { filter: drop-shadow(0 14px 22px var(--lift-shadow)); }
+.wsp .ghost { pointer-events: none; content-visibility: visible; }
+.wsp .vghost .ic, .wsp .vghost .nm { visibility: hidden; }
+.wsp .plusn { left: 0; top: 0; font: 700 15px/1 var(--ws-sans); color: var(--tx); pointer-events: none; }
+.wsp .ws-dim { position: absolute; inset: 0; z-index: 20; background: var(--dim); opacity: 0; pointer-events: none; transition: opacity .24s var(--ws-out); }
+.wsp .ws-dim.on { opacity: 1; pointer-events: auto; }
+.wsp .ws-dim.fast { transition-duration: .11s; }
+
+/* ───────── 底栏：搜索框一直在；多选换动作栏；拖拽换落点坞 ───────── */
+.wsp .ws-bottom { position: absolute; left: 14px; right: 14px; bottom: var(--bot); height: 62px; pointer-events: none; }
+.wsp .bset { position: absolute; inset: 0; display: flex; gap: 10px; align-items: center; }
+.wsp .bset > .wg, .wsp .bar-bg, .wsp .act, .wsp .slot { z-index: 5; }
+.wsp .sbox { --k: 1.0909; flex: 1; min-width: 0; height: 48px; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 16px; color: var(--tx2); cursor: text; }
+.wsp .sbox input { flex: 1; min-width: 0; width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; color: var(--tx); user-select: text; -webkit-user-select: text; padding: 0; }
+.wsp .sbox input::placeholder { color: var(--tx3); }
+.wsp .sbox input::-webkit-search-cancel-button { display: none; }
+.wsp .sclr { width: 24px; height: 24px; border-radius: 50%; background: var(--fill2); display: grid; place-items: center; color: var(--tx2); flex: none; opacity: 0; transform: scale(.5); pointer-events: none; transition: opacity .16s, transform .3s var(--ws-pop); }
+.wsp.hasq .sclr { opacity: 1; transform: none; pointer-events: auto; }
+/* place-content：「取消」两个字比圆钮宽，格子的那一列被它撑到 54px、从左边起排，加号就偏右了 3px；让整列居中（两边各溢出一点） */
+.wsp .addbtn { --k: 1.0909; width: 48px; height: 48px; flex: none; display: grid; place-items: center; place-content: center; transition: width .44s var(--ws-out); }
+.wsp .a-plus, .wsp .a-cancel { grid-area: 1 / 1; display: grid; place-items: center; transition: opacity .18s, transform .36s var(--ws-out); }
+.wsp .a-cancel { opacity: 0; transform: scale(.7); font-size: 15px; font-weight: 600; white-space: nowrap; padding: 0 12px; }
+.wsp.searching .addbtn { width: auto; min-width: 72px; }
+.wsp.searching .a-plus { opacity: 0; transform: rotate(45deg) scale(.5); }
+.wsp.searching .a-cancel { opacity: 1; transform: none; }
+/* 动作栏、落点坞：底是一条烘好的玻璃（.bar-bg），按住 / 悬停的那一项底下鼓出一枚实时透镜 */
+.wsp .actbar { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-around; padding: 0 6px; }
+.wsp .bar-bg { position: absolute; inset: 0; pointer-events: none; }
+.wsp .act { position: relative; z-index: 6; flex: 1; min-width: 0; height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--glass-ink); transition: opacity .2s, scale .3s var(--ws-pop); }
+.wsp .act > span, .wsp .slot > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.wsp .act.lqx-on, .wsp .slot.lqx-on { scale: 1.12; }
+.wsp .act:disabled { opacity: .3; pointer-events: none; }
+.wsp .act.danger { color: var(--red); }
+.wsp .dock { position: absolute; inset: 0; display: flex; justify-content: center; }
+.wsp .dockin { position: relative; height: 62px; display: flex; align-items: center; gap: 0; padding: 0 4px; }
+.wsp .slot { position: relative; z-index: 6; width: 100px; height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--glass-ink); transition: scale .3s cubic-bezier(.3, 1.5, .5, 1); }
+@media (max-width: 345px) { .wsp .slot { width: 88px; } }
+/* 三种形态互相让位：走的短促，来的带一点回弹。停稳以后 transform 是 none（不建层叠上下文，透镜才采得到页面） */
+.wsp .bset, .wsp .actbar, .wsp .dock { opacity: 0; transform: scale(.92); transition: opacity .13s var(--ws-in), transform .13s var(--ws-in); }
+.wsp .ws-bottom[data-st="bar"] .bset, .wsp .ws-bottom[data-st="acts"] .actbar, .wsp .ws-bottom[data-st="dock"] .dock { opacity: 1; transform: none; transition: opacity .2s ease .05s, transform .5s cubic-bezier(.3, 1.3, .5, 1) .05s; }
+.wsp .ws-bottom[data-st="bar"] .bset > *, .wsp .ws-bottom[data-st="acts"] .actbar > .act, .wsp .ws-bottom[data-st="dock"] .slot { pointer-events: auto; }
+/* 选择器底栏：唯一的「选定」落点。长按文件夹（或顶上的路径）拖到这条上松手＝创建 */
+.wsp .pickdock { position: absolute; left: 14px; right: 14px; bottom: var(--bot); z-index: 6; min-height: 78px; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: var(--card); border: 1.5px dashed var(--tx4); box-shadow: var(--e1); transition: background .18s, border-color .18s, color .18s, transform .3s var(--ws-pop); }
+.wsp .pickdock.armed { border-color: var(--tx3); }
+.wsp .pickdock.over { background: var(--accent); border-style: solid; border-color: var(--accent); color: var(--on-accent); transform: scale(1.02); }
+.wsp .pickdock b { font-size: 15.5px; font-weight: 600; letter-spacing: -.2px; }
+.wsp .pickdock small { font-size: 12.5px; color: var(--tx2); }
+.wsp .pickdock.over small { color: inherit; opacity: .7; }
+.wsp .pickghost { position: absolute; z-index: 70; pointer-events: none; transform: translate(-50%, -50%) scale(1.04); display: flex; align-items: center; gap: 8px; max-width: 62%; padding: 8px 14px 8px 10px; border-radius: 18px; background: var(--raise);
+  box-shadow: 0 12px 30px var(--lift-shadow), 0 0 0 .5px var(--glass-edge); transition: background .16s, color .16s; }
+.wsp .pickghost.over { background: var(--accent); color: var(--on-accent); }
+.wsp .pickghost span { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wsp .it.picking { opacity: .34; }
+
+/* ───────── 撤销条：只在真发生了一件事、还能反悔时出现 ───────── */
+.wsp .undo { position: absolute; left: 50%; bottom: calc(var(--bot) + 74px); z-index: 6; height: 44px; border-radius: 22px; display: flex; align-items: center; gap: 10px; padding: 0 5px 0 14px; white-space: nowrap;
+  font-size: 13.5px; font-weight: 500; max-width: calc(100% - 32px); opacity: 0; pointer-events: none;
+  transform: translateX(-50%) translateY(10px) scale(.9); transition: opacity .16s var(--ws-in), transform .16s var(--ws-in); }
+.wsp .undo.on { opacity: 1; pointer-events: auto; transform: translateX(-50%); transition: opacity .2s ease, transform .55s cubic-bezier(.3, 1.4, .5, 1); }
+.wsp .undo .cd { width: 18px; height: 18px; }
+.wsp .undo .cd circle { fill: none; stroke: currentColor; opacity: .6; stroke-width: 2; stroke-dasharray: 50.3; }
+.wsp .undo.on .cd circle { animation: wspCd var(--undo-ms, 6000ms) linear forwards; }
+@keyframes wspCd { to { stroke-dashoffset: 50.3; } }
+.wsp .undo .tx { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wsp .undo button { height: 34px; padding: 0 14px; border-radius: 17px; font-weight: 600; background: var(--fill2); flex: none; transition: background .14s; }
+.wsp .undo button:active { background: var(--press); }
+/* 提示条：44 高玻璃胶囊，挂在顶栏下方正中 */
+.wsp .toast { position: absolute; top: calc(var(--top) + 54px); left: 50%; transform: translateX(-50%); z-index: 96; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 18px;
+  font-size: 14.5px; line-height: 20px; font-weight: 600; letter-spacing: -.1px; width: max-content; max-width: min(calc(100% - 32px), 560px); box-sizing: border-box; animation: wspToastIn .32s cubic-bezier(.25, 1.2, .4, 1); }
+.wsp .toast > span { padding: 12px 0; overflow: hidden; text-overflow: ellipsis; }
+.wsp .toast .ok { color: var(--ok); }
+.wsp .toast .wn { color: var(--warn); }
+@keyframes wspToastIn { from { opacity: 0; transform: translate(-50%, -10px) scale(.92); } }
+
+/* ───────── 原地改名：字不动，只多出一块底 ───────── */
+.wsp .rn { display: block; width: calc(100% + 10px); margin: -3px -5px; padding: 3px 5px; border: 0; outline: 0; border-radius: 7px; font: inherit; letter-spacing: inherit; text-align: inherit; color: var(--tx);
+  background: var(--raise); box-shadow: 0 0 0 1.5px var(--tx); user-select: text; -webkit-user-select: text; animation: wspRnIn .2s var(--ws-out) backwards; }
+@keyframes wspRnIn { from { background: transparent; box-shadow: 0 0 0 1.5px transparent; } }
+.wsp .renaming { overflow: visible !important; text-overflow: clip !important; display: block !important; -webkit-line-clamp: unset !important; line-clamp: unset !important; }
+.wsp .it:has(.renaming) { content-visibility: visible; }
+
+/* ───────── 菜单里的内容（PanelMenu；底是 MorphMenu 的液态玻璃）───────── */
+.wsp .pm { width: 252px; color: var(--tx); font-family: var(--ws-sans); }
+.wsp .pm-list { position: relative; padding-bottom: 6px; }
+.wsp .pm > .pm-list:first-child { padding-top: 6px; }
+.wsp .pm-cap { padding: 11px 16px 2px; font-size: 12px; color: var(--tx2); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wsp .pm-q { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 8px 10px 6px; gap: 2px; }
+.wsp .pm-q button { height: 62px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; font-size: 11px; transition: background .12s; min-width: 0; }
+.wsp .pm-q button > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.wsp .pm-q button:active, .wsp .pm-it:active { background: var(--press); }
+.wsp .pm-band, .wsp .pm-sep { height: 7px; background: var(--soft); }
+.wsp .pm-it { position: relative; width: 100%; display: flex; align-items: center; min-height: 44px; padding: 5px 16px; gap: 12px; font-size: 16px; letter-spacing: -.2px; text-align: left; transition: background .12s; }
+.wsp .pm-it .ic { display: grid; place-items: center; flex: none; width: 21px; height: 21px; }
+.wsp .pm-it .ic svg { width: 21px; height: 21px; }
+.wsp .pm-it .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsp .pm-it .lb small { display: block; font-size: 12px; line-height: 15px; color: var(--tx2); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.wsp .pm-it .rt { margin-left: auto; color: var(--tx); flex: none; display: grid; }
+.wsp .pm-it + .pm-it { box-shadow: inset 0 .5px 0 var(--sep); }
+.wsp .pm-it.danger, .wsp .pm-it.danger .ic { color: var(--red); }
+.wsp .pm-it:disabled { opacity: .35; pointer-events: none; }
+.wsp .pm.noic .pm-it .ic { display: none; }
+.wsp .pm-head { padding: 10px 16px 4px; font-size: 11.5px; color: var(--tx3); }
+
+/* ───────── 传输列表（从传输环长出来的那块玻璃里）───────── */
+.wsp .xpop { padding: 8px; color: var(--tx); font-family: var(--ws-sans); }
+.wsp .xhead { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px 12px; }
+.wsp .xhead h3 { font-size: 15px; font-weight: 600; letter-spacing: -.1px; }
+.wsp .xhead button { font-size: 13px; color: var(--tx2); padding: 4px 8px; border-radius: 999px; background: var(--fill); }
+.wsp .xlist { max-height: 50vh; overflow-y: auto; scrollbar-width: none; }
+.wsp .xrow { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border-radius: 16px; }
+.wsp .xrow .xi { flex: none; display: grid; position: relative; }
+.wsp .xrow .xt { flex: 1; min-width: 0; }
+.wsp .xrow b { display: block; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsp .xrow small { display: block; font-size: 12px; color: var(--tx2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsp .xrow.err small { color: var(--red); }
+.wsp .xbar { display: block; height: 2.5px; border-radius: 2px; background: var(--fill); margin-top: 5px; overflow: hidden; transition: opacity .3s; }
+.wsp .xbar i { display: block; height: 100%; background: var(--tx); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
+.wsp .xrow.done .xbar { opacity: 0; }
+.wsp .xc { width: 26px; height: 26px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; color: var(--tx2); flex: none; transition: opacity .2s, transform .25s var(--ws-pop); }
+.wsp .xc:active { transform: scale(.88); }
+.wsp .xgo { flex: none; height: 28px; padding: 0 12px; border-radius: 14px; background: var(--fill2); font-size: 13px; font-weight: 600; }
+.wsp .xnone { padding: 18px; text-align: center; color: var(--tx2); font-size: 13px; }
+
+/* 表单页 / 警告框正在退场的那一小段：不接指针（外壳把它们包在一层里播完退场再卸） */
+.wsp .ov-leaving, .wsp .ov-leaving * { pointer-events: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wsp *, .wsp *::before, .wsp *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

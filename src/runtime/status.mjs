@@ -34,7 +34,7 @@ function slot(acct) {
 
 // 套餐代号 → 显示名。Ultra = 2026-11 起的新名字，原 Max 20x 一律叫 Ultra（不管有没有 5 小时限额）；
 // 'max' = 只知道是 Max、分不出 5x / 20x（SDK 只报了 subscription_type:'max'）。
-export const PLAN_LABEL = { pro: 'Pro', max5x: 'Max 5x', ultra: 'Ultra', max: 'Max', team: 'Team', enterprise: 'Enterprise' };
+export const PLAN_LABEL = { pro: 'Pro', max5x: 'Max', ultra: 'Ultra', max: 'Max', team: 'Team', enterprise: 'Enterprise' };
 const TIERS = new Set(['pro', 'max5x', 'ultra']);
 
 // 订阅类型 + rate_limit_tier（凭据文件 / profile 接口的原文）→ 套餐代号。认不出 = null。
@@ -92,6 +92,13 @@ export const statusState = {
   get plan() { return planLabel(resolvePlan(activeAccountId() || '_')); },
   get noFiveHour() { return !!slot().noFiveHour; },
 };
+// 指定号的额度视图（同 statusState 的字段）：用量弹层按会话显示它实际在用的那个号——智能分派下各会话各绑各的号，
+// 激活号只是兜底。没给号 = 激活号；没记录过的号回空桶，不建槽。
+export function accountStatus(acct) {
+  const id = acct || activeAccountId() || '_';
+  const st = byAccount[id];
+  return { limits: (st && st.limits) || {}, updatedAt: (st && st.updatedAt) || 0, plan: planLabel(resolvePlan(id)), noFiveHour: !!(st && st.noFiveHour) };
+}
 // 指定账号的额度桶快照（智能路由判断「这个号还能不能用」）；没记录过 = 空对象。
 export function accountLimits(acct) { return (byAccount[acct] && byAccount[acct].limits) || {}; }
 // 套餐代号（小写，见 resolvePlan）；显示名用 PLAN_LABEL。

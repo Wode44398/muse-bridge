@@ -6,7 +6,9 @@
 //   api     端点 /models 返回的元数据（各家字段名五花八门，宽口径读，见 fromApi）
 //   table   下面的已知型号表（以 dimensio harness/server/catalog.ts 的逐型号实测为准；harness 的
 //           catalog-knowledge-contract.test.ts 守着两边一致，改了一边测试就红）
+//   public  公开模型目录（OpenRouter + models.dev 聚合，见 public.mjs；只在 bridge 服务端挂上，型号表没有的新模型首次碰到时拉一次）
 //   guess   按名字猜（视觉：vl / vision / omni；非对话：asr / tts / embedding …）
+//   inherit 同系列最近的旧版本（glm-5.5 照 glm-5.4，见 inheritEntry）
 //   default 什么都不知道时的兜底——由调用方给（Claude CLI 视角 200K / 32K，dimensio 的 OpenAI 兼容适配器 128K / 16K）
 //
 // 思考方式（thinking / efforts / effortField / effortDefault / alwaysThinks，语义见 claude-providers.mjs 文件头）由「模板」
@@ -16,6 +18,8 @@
 // 档位 { id, name, value }：value 为 null = 这一档什么都不发；字符串 / 数字 / 布尔 = 写进 effortField 指的字段；对象 =
 // effortField 为空时深合并进请求体根，否则写进那个字段。budget 方式下 value 是预算（null = 按基准换算；关闭档不开思考），
 // adaptive 方式下 value 是 output_config.effort（null = 只发 thinking.type=adaptive）。
+
+import { publicLookup, notePublicMiss } from './public.mjs';
 
 export const PROTOCOLS = ['anthropic', 'openai', 'gemini'];
 export const TIER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,23}$/;
@@ -118,9 +122,12 @@ export function thinkingTemplate(key, protocol, opts = {}) {
       return oai ? think('effort', [T('off', '关闭', { enable_thinking: false }), ...[['low', 8192], ['medium', 16384], ['high', 32768]].map(([id, n]) => T(id, LEVEL_NAMES[id], { enable_thinking: true, thinking_budget: n }))], { dflt: d() }) : null;
     case 'qwen-toggle':       // 更早的 Qwen3：enable_thinking 开 / 关
       return oai ? think('effort', [T('off', '关闭', false), T('on', '开启', true)], { field: 'enable_thinking', dflt: d() }) : null;
-    case 'glm53':             // GLM-5.3：恒思考，reasoning_effort low / high / max
+    case 'glm53':             // GLM-5.3 / 5.4：恒思考，reasoning_effort low / high / max（thinking.type disabled 照样想）
       if (oai) return think('effort', levels(['low', 'high', 'max']), { field: 'reasoning_effort', dflt: d(), always: true });
-      return anth ? NONE(true) : null;
+      // 智谱的 Anthropic 入口（open.bigmodel.cn/api/anthropic）认 output_config.effort：2026-12-02 实测 5.3、5.4 的 low 档思考
+      // 约 40 字、high / max 400 字以上，非法值 400。百炼的 Anthropic 兼容入口没测过，照旧不给档位
+      if (anth) return opts.route === 'dashscope' ? NONE(true) : think('effort', levels(['low', 'high', 'max']), { field: 'output_config.effort', dflt: d(), always: true });
+      return null;
     case 'glm52':             // GLM-5.2：thinking.type + reasoning_effort high / max
       return oai ? think('effort', [OFF(), ...levels(['high', 'max'], (id) => ({ thinking: { type: 'enabled' }, reasoning_effort: id }))], { dflt: d() })
         : thinkingTemplate('toggle', protocol);
@@ -133,6 +140,8 @@ export function thinkingTemplate(key, protocol, opts = {}) {
       return NONE(true);
     case 'gemini3':           // Gemini 3 / 4：thinkingLevel low / medium / high，关不掉
       return gem ? think('effort', levels(['low', 'medium', 'high'], gemLevel), { dflt: d(), always: true }) : generic(true);
+    case 'gemini4x':          // Gemini 4 Hydrogen / Neon：多一档 XHIGH（Vertex 2026-12-02 实测收；Argon 发 XHIGH 是 400），MINIMAL 400
+      return gem ? think('effort', levels(['low', 'medium', 'high', 'xhigh'], gemLevel), { dflt: d(), always: true }) : generic(true);
     case 'gemini35f':         // Gemini 3.5 Flash：多一档 minimal（官方注明 minimal 也不保证完全不想）
       return gem ? think('effort', levels(['minimal', 'low', 'medium', 'high'], gemLevel), { dflt: d(), always: true }) : generic(true);
     case 'gemini25':          // Gemini 2.5 Flash：thinkingBudget，0 = 关
@@ -184,6 +193,8 @@ const TABLE = [
   // DeepSeek V4.1 Flash（1M / 393216，原生看图但不收视频）；v4-flash 是它的临时别名；聚合站写成 deepseek-v4.1-flash（可带日期后缀）。
   // V4 Pro 是现役型号、不看图。replay：思考模式下带工具调用的历史轮必须带回思考（没有就带空的），否则 400——
   // 服务端只恢复得了它自己在思考模式下发出的工具调用，会话中途开思考、从别家换过来的都恢复不了（2026-11-13 实测）。
+  // 0731 是 V4.1 之前的 Flash 快照：纯文本（百炼官方目录、OpenRouter、Vercel 一致）
+  { re: /^deepseek-v4-flash-0731/, ctx: 1_000_000, out: 393_216, vision: false, think: 'deepseek', replay: true },
   { re: /^deepseek-(?:v4(?:[.-]\d+)?-)?flash/, ctx: 1_000_000, out: 393_216, vision: true, think: 'deepseek', replay: true },
   { re: /^deepseek-v4/, ctx: 1_000_000, out: 393_216, vision: false, think: 'deepseek', replay: true },
   // 兜底（老的 deepseek-chat / reasoner、第三方托管的蒸馏版）：不带 replay——R1 时代输入里带 reasoning_content 反而会被拒
@@ -202,6 +213,8 @@ const TABLE = [
   // 3.8 / 3.7 同 Qwen4：工具续轮只认 reasoning_content（百炼实测；OpenRouter 上的 3.8 Max 三种写法都认）
   { re: /^qwen3\.8/, ctx: 1_000_000, out: 131_072, vision: true, video: true, think: 'qwen38', dflt: 'medium', replay: true },
   { re: /^qwen3\.7-plus/, ctx: 1_000_000, out: 131_072, vision: true, think: 'qwen37', replay: true },
+  // 3.7 Flash 能看图（2026-12-02 百炼真打认出红图；以前随 3.7 记成不识图）；视频没测，先不开
+  { re: /^qwen3\.7-flash/, ctx: 1_000_000, out: 131_072, vision: true, think: 'qwen37', replay: true },
   { re: /^qwen3\.7/, ctx: 1_000_000, out: 131_072, vision: false, think: 'qwen37', replay: true },
   { re: /^qwen3/, think: 'qwen-toggle' },
   // 智谱 GLM
@@ -209,7 +222,12 @@ const TABLE = [
   { re: /^glm-5\.3-flash/, ctx: 1_000_000, out: 131_072, vision: true, think: 'glm53', replay: true },
   { re: /^glm-5\.3/, ctx: 1_000_000, out: 131_072, vision: false, think: 'glm53', replay: true },
   { re: /^glm-5\.2/, ctx: 1_000_000, out: 131_072, vision: false, think: 'glm52' },
-  { re: /^glm-5(?!\.)/, ctx: 200_000, out: 131_072, vision: false, think: 'toggle' },
+  // GLM-5.4（2026-11-23；智谱官方目录、OpenRouter、Vercel 一致）：1M、图 + 视频输入、恒思考 low / high / max，写法同 5.3
+  { re: /^glm-5\.4/, ctx: 1_000_000, out: 131_072, vision: true, video: true, think: 'glm53', replay: true },
+  { re: /^glm-5\.1/, ctx: 202_752, out: 131_072, vision: false, think: 'toggle' },
+  // GLM-5V-Turbo：视觉版（图 + 视频）。以前被下面 glm-5 那条吞掉、记成不识图
+  { re: /^glm-5v/, ctx: 202_752, out: 131_072, vision: true, video: true, think: 'toggle' },
+  { re: /^glm-5(?![.\dv])/, ctx: 200_000, out: 131_072, vision: false, think: 'toggle' },
   // Kimi（Kimi for Coding；/models 实测）：k3-256k 不吃视频
   // K3.1 Pro（2026-11-07 /models）：k3.1-pro 与 k3.1-pro-highspeed 都是 1M、图 + 视频、low / high / max——highspeed 有档位，
   // 不能落到下面 K2.7 highspeed 的「没有档位」
@@ -220,7 +238,11 @@ const TABLE = [
   { re: /^(?:(?:kimi-)?k3|kimi-for-coding)(?!-highspeed)/, ctx: 1_048_576, out: 65_536, vision: true, video: true, think: 'kimi', replay: true },
   { re: /^kimi-for-coding-highspeed/, ctx: 262_144, out: 65_536, vision: true, video: true, think: 'always', replay: true },
   // Gemini（1,048,576 / 65,536；Gemini 4 Argon 输出 32,768）
+  // Hydrogen / Neon（11-12 / 11-18）：Google 官方目录输出 65,536（端点不校验 maxOutputTokens），思考多一档 XHIGH（实测）
+  { re: /^gemini-4-(?:hydrogen|neon)/, ctx: 1_048_576, out: 65_536, vision: true, think: 'gemini4x', media: GEMINI_MEDIA },
   { re: /^gemini-4/, ctx: 1_048_576, out: 32_768, vision: true, think: 'gemini3', media: GEMINI_MEDIA },
+  // Gemini Omni Flash 1.1 / 1.2：131K 窗口、图 + 视频输入；思考档位各家目录说法不一，交给公开目录那一层
+  { re: /^gemini-omni-1\./, ctx: 131_072, out: 65_536, vision: true, media: GEMINI_MEDIA },
   { re: /^gemini-3\.5-flash/, ctx: 1_048_576, out: 65_536, vision: true, think: 'gemini35f', dflt: 'medium', media: GEMINI_MEDIA },
   { re: /^gemini-3/, ctx: 1_048_576, out: 65_536, vision: true, think: 'gemini3', media: GEMINI_MEDIA },
   { re: /^gemini-2\.5-pro/, ctx: 1_048_576, out: 65_536, vision: true, think: 'gemini25pro', media: GEMINI_MEDIA },
@@ -247,6 +269,8 @@ const TABLE = [
   { re: /^muse-ember/, ctx: 1_048_576, out: 524_288, vision: true, think: 'muse', dflt: 'max' },
   { re: /^muse-(?:wonder|spark)/, ctx: 1_048_576, vision: true, think: 'muse', dflt: 'medium' },
   // 腾讯混元
+  // HY4 Preview 是纯文本（OpenRouter、Vercel 一致）；正式版与 Flash 收图
+  { re: /^(?:tencent-)?hy-?4-preview/, ctx: 1_048_576, out: 64_000, vision: false, think: 'hy4', replay: ['openrouter'] },
   { re: /^(?:tencent-)?hy-?4/, ctx: 1_048_576, out: 65_536, vision: true, think: 'hy4', replay: ['openrouter'] },
   { re: /^(?:tencent-)?hy-?3/, ctx: 262_144, out: 128_000, vision: false },
 ];
@@ -270,6 +294,28 @@ export function tableEntry(id) {
   return TABLE.find((e) => e.re.test(bare)) || null;
 }
 
+// 同系列继承：型号表认不出、但名字是表里某个型号的小版本号往上跳（glm-5.5 → glm-5.4、qwen3.9-max → qwen3.8-max、
+// deepseek-v4.2-flash → deepseek-v4.1-flash），就照最近的旧版本猜。只在同一个大版本里往下找（大版本之间常换架构、换参数），
+// 先带后缀找、再去掉后缀找。界面标「≈」，公开目录收录了它就以公开目录为准（guessModel 里公开目录排在前面）。
+// 表里只命中了不写窗口的家族兜底条目（^qwen3、^mimo-、^deepseek- 这类）也照样找；找到的旧版本必须是写了窗口的具体条目。
+const VER_RE = /^([a-z][a-z-]*?)(\d+)\.(\d+)(.*)$/;
+/** 型号表认不出时，同系列最近的旧版本 → { entry, from }；没有回 null。 */
+export function inheritEntry(id) {
+  const bare = bareModelId(id);
+  const own = tableEntry(bare);
+  if (own && own.ctx !== undefined) return null;
+  const m = VER_RE.exec(bare);
+  if (!m) return null;
+  const [, fam, major, minorS, rest] = m;
+  const tries = [];
+  for (const r of rest ? [rest, ''] : ['']) {
+    for (let k = Number(minorS) - 1; k >= 0; k--) tries.push(`${fam}${major}.${k}${r}`);
+    tries.push(`${fam}${major}${r}`);
+  }
+  for (const t of tries) { const e = tableEntry(t); if (e && e.ctx !== undefined && e !== own) return { entry: e, from: t }; }
+  return null;
+}
+
 // 回传时这条线路要多带的请求体。DashScope 的 Qwen：preserve_thinking 让上一条用户消息之前的思考也留在上下文里——Qwen3.7 不带
 // 就被服务端丢掉（跨轮问前面想过的东西 0/3，带上 3/3）；Qwen4 / 3.8 现在不带也留着，但有测法下 Qwen4 不带只有 1/4。它是 Qwen
 // 给 agent 场景的开法，历史前缀也因此稳定、缓存不断。工具续轮（同一条用户请求下）带不带都一样
@@ -284,7 +330,8 @@ const REPLAY_BODY = { dashscope: { qwen4: PRESERVE, qwen38: PRESERVE, qwen37: PR
  * opts.route：routeOf 的结果；不给 = 厂商直连。
  */
 export function replayOf(id, { route = '' } = {}) {
-  const e = tableEntry(id);
+  const t = tableEntry(id);
+  const e = (t && t.ctx !== undefined ? null : (inheritEntry(id) || {}).entry) || t;
   if (!e || !e.replay) return null;
   if (Array.isArray(e.replay) && !e.replay.includes(route)) return null;
   return { field: 'reasoning_content', empty: e.think === 'deepseek', body: (REPLAY_BODY[route] && REPLAY_BODY[route][e.think]) || null };
@@ -376,37 +423,56 @@ export function guessModel(id, { protocol = 'anthropic', api = null, defaults = 
   const dCtx = (defaults && posInt(defaults.contextWindow)) || 200_000;
   const dOut = (defaults && posInt(defaults.maxOutput)) || 32_000;
   const a = api ? fromApi(api) : {};
+  const bare = bareModelId(id);
   const e = tableEntry(id);
+  const kind = a.kind === 'other' ? 'other' : guessKind(id, api && api.type);
+  // 公开目录（服务端挂进来才有）；型号表没写窗口、它也没收录的对话模型，告诉服务端去拉一次
+  const pub = kind === 'chat' ? publicLookup(id) : null;
+  if (kind === 'chat' && !(e && e.ctx !== undefined) && !pub) notePublicMiss(id);   // 表里只有不写窗口的家族条目也算没见过
+  const ie = e && e.ctx !== undefined ? null : (inheritEntry(id) || {}).entry || null;
   const source = {};
-  const pick = (k, apiV, tblV, guessV, dflt) => {
-    if (apiV !== undefined && apiV !== null) { source[k] = 'api'; return apiV; }
-    if (tblV !== undefined && tblV !== null) { source[k] = 'table'; return tblV; }
-    if (guessV !== undefined && guessV !== null) { source[k] = 'guess'; return guessV; }
+  // 逐字段按层取：接口 > 型号表 > 公开目录 > 名字猜 / 同系列旧版本 > 兜底
+  const pick = (k, layers, dflt) => {
+    for (const [s, v] of layers) if (v !== undefined && v !== null) { source[k] = s; return v; }
     source[k] = 'default'; return dflt;
   };
-  const kind = a.kind === 'other' ? 'other' : guessKind(id, api && api.type);
-  const contextWindow = pick('contextWindow', a.contextWindow, e && e.ctx, null, dCtx);
-  const maxOutput = pick('maxOutput', a.maxOutput, e && e.out, null, dOut);
-  const vision = pick('vision', a.vision, e && e.vision, VISION_RE.test(bareModelId(id)) ? true : null, false);
-  // 视频 / 音频只认接口声明和型号表（猜错要吃 400，猜没有只退化成抽帧 / 转写）
-  const video = a.video === true || !!(e && e.video);
-  const audio = a.audio === true || !!(e && e.audio);
-  let th = e && e.think ? thinkingTemplate(e.think, protocol, { dflt: e.dflt, route, id: bareModelId(id) }) : null;
+  const contextWindow = pick('contextWindow', [['api', a.contextWindow], ['table', e && e.ctx], ['public', pub && pub.ctx], ['inherit', ie && ie.ctx]], dCtx);
+  const maxOutput = pick('maxOutput', [['api', a.maxOutput], ['table', e && e.out], ['public', pub && pub.out], ['inherit', ie && ie.out]], dOut);
+  const vision = pick('vision', [['api', a.vision], ['table', e && e.vision], ['public', pub && pub.vision],
+    ['guess', VISION_RE.test(bare) ? true : null], ['inherit', ie && ie.vision]], false);
+  // 视频 / 音频只认接口声明、型号表和公开目录（猜错要吃 400，猜没有只退化成抽帧 / 转写）；不从旧版本继承
+  // 型号表写了输入模态（有 vision 字段）就以表为准，公开目录只补表里没写的
+  const tableMods = !!e && e.vision !== undefined;
+  const video = a.video === true || !!(e && e.video) || (!tableMods && !!(pub && pub.video));
+  const audio = a.audio === true || !!(e && e.audio) || (!tableMods && !!(pub && pub.audio));
+  let th = e && e.think ? thinkingTemplate(e.think, protocol, { dflt: e.dflt, route, id: bare }) : null;
   if (th) source.thinking = 'table';
-  if (!th && a.effortIds && a.effortIds.length) {
-    const field = protocol === 'openai' ? 'reasoning_effort' : protocol === 'gemini' ? 'generationConfig.thinkingConfig.thinkingLevel' : 'output_config.effort';
-    const tiers = levels(a.effortIds, protocol === 'gemini' ? (x) => x.toUpperCase() : (x) => x);
-    th = think('effort', a.effortOff && protocol === 'openai' ? [T('off', '关闭', 'none'), ...tiers] : tiers,
-      { field, dflt: a.effortDefault && a.effortIds.includes(a.effortDefault) ? a.effortDefault : '', always: !!a.alwaysThinks });
-    source.thinking = 'api';
+  if (!th && a.effortIds && a.effortIds.length) { th = effortsThink(a.effortIds, a, protocol); source.thinking = 'api'; }
+  // 公开目录的档位是 OpenRouter 的 reasoning_effort 口径：OpenAI 协议与 Gemini 的 thinkingLevel 同名可用；Anthropic 协议的端点各家写法不一，不套
+  if (!th && pub && pub.efforts && pub.efforts.length && protocol !== 'anthropic') { th = effortsThink(pub.efforts, pub, protocol); source.thinking = 'public'; }
+  if (!th && ie && ie.think) {
+    th = thinkingTemplate(ie.think, protocol, { dflt: ie.dflt, route, id: bare });
+    if (th) source.thinking = 'inherit';
   }
-  if (!th && a.reasoning === true) {
+  // 公开目录说必须思考的，不套「开 / 关」两档（关掉多半是 400），落到下面的「总会思考、没有档位」
+  for (const [s, on] of [['api', a.reasoning === true], ['public', !!(pub && pub.reasoning === true && !pub.alwaysThinks)]]) {
+    if (th || !on) continue;
     th = thinkingTemplate(protocol === 'openai' ? 'openai' : protocol === 'gemini' ? 'gemini3' : 'toggle', protocol);
-    if (th) source.thinking = 'api';
+    if (th) source.thinking = s;
   }
-  if (!th) { th = NONE(!!a.alwaysThinks); source.thinking = 'default'; }
-  if (a.alwaysThinks) th.alwaysThinks = true;
+  const pubAlways = !!(pub && pub.alwaysThinks) && (!th || source.thinking === 'public');
+  const always = !!a.alwaysThinks || pubAlways;
+  if (!th) { th = NONE(always); source.thinking = pubAlways ? 'public' : 'default'; }
+  if (always) th.alwaysThinks = true;
   return { kind, contextWindow, maxOutput, vision, video, audio, ...th, source };
+}
+
+// 接口 / 公开目录直接给的档位 id → 思考写法。x：{ effortOff?, effortDefault?, alwaysThinks? }
+function effortsThink(ids, x, protocol) {
+  const field = protocol === 'openai' ? 'reasoning_effort' : protocol === 'gemini' ? 'generationConfig.thinkingConfig.thinkingLevel' : 'output_config.effort';
+  const tiers = levels(ids, protocol === 'gemini' ? (v) => v.toUpperCase() : (v) => v);
+  return think('effort', x.effortOff && protocol === 'openai' ? [T('off', '关闭', 'none'), ...tiers] : tiers,
+    { field, dflt: x.effortDefault && ids.includes(x.effortDefault) ? x.effortDefault : '', always: !!x.alwaysThinks });
 }
 
 // —— 地址与协议 ——

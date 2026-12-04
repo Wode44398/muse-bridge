@@ -20,7 +20,7 @@
   let busy = $state(false);
 
   // 名单摘要用的显示名（勾选格本身按服务端的 agent 状态逐项渲染，跟着 AGENTS 走）。2026-11-04 Gemini 对话下线、Media Studio 接替。
-  const AGENT_LABEL = { claude: 'Claude', studio: 'Media Studio', codex: 'Codex', agy: 'Antigravity', dimensio: 'dimensio' };
+  const AGENT_LABEL = { claude: 'Claude Code', studio: 'Media Studio', codex: 'Codex', agy: 'Antigravity', dimensio: 'dimensio' };
   // 这个 agent 能不能开给这个人：支持多用户，且标了「只给完全信任档」的要他是完全信任档
   const grantable = (a, u) => !!a && a.multiUser && (!a.fullTrust || u.tier !== 'user');
   // 某个 agent 对这个人实际生效没有：他被勾了 + 全局开着 + 支持多用户

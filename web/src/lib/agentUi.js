@@ -46,7 +46,7 @@ async function gotoScreen(screen) {
 
 // 红字报错提示的「问 Claude」（lib/toast.svelte.js）：开一个新的 Claude 对话，把报错和出错的界面填进输入框，
 // 不替用户发出去——用户补一句再发，Claude 按系统提示里「bridge 的 bug」那套诊断、确认后上报。
-const SCREEN_LABEL = { home: () => t('主页'), files: () => t('文件'), claude: () => 'Claude', studio: () => 'Media Studio', chatgpt: () => 'Codex', agy: () => 'Antigravity', harness: () => 'dimensio' };
+const SCREEN_LABEL = { home: () => t('主页'), files: () => t('文件'), claude: () => 'Claude Code', studio: () => 'Media Studio', chatgpt: () => 'Codex', agy: () => 'Antigravity', harness: () => 'dimensio' };
 export async function askClaudeAboutError(text) {
   if (!screenOn('claude')) return false;
   const where = ui.settingsOpen ? t('设置') : (SCREEN_LABEL[ui.screen]?.() || String(ui.screen || ''));

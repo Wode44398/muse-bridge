@@ -5,7 +5,7 @@ Media Studio 是 bridge 的媒体创作工作室：四个创作页（图像、�
 ## Media Studio 是什么
 
 - 它是功能扩展「Media Studio」（agent id `studio`，工具型页面，不能拿来聊天）。服务端装着、管理员开着、对这个人授权了，主页才有入口。新账号默认有它；以前有 Gemini 权限的成员自动换成 Media Studio。
-- 一个「服务」= 一家媒体接口（方言）+ 连接参数 + 一组模型。方言决定怎么调：`vertex`（Google Vertex AI）、`gemini`（Gemini API Key）、`openai`（含所有 OpenAI 兼容地址）、`openrouter`、`fal`、`replicate`、`elevenlabs`、`minimax`、`ark`（火山方舟）、`local`（本机 Qwen 图像模型，只有管理员）。
+- 一个「服务」= 一家媒体接口（方言）+ 连接参数 + 一组模型。方言决定怎么调：`vertex`（Google Vertex AI）、`gemini`（Gemini API Key）、`openai`（含所有 OpenAI 兼容地址）、`openrouter`、`fal`、`replicate`、`elevenlabs`、`minimax`、`ark`（火山方舟）、`local`（本机 Qwen 图像模型，只有管理员；装了「本机模型」插件时由插件按需加载、排队和换显卡，启停与启动参数在插件面板里改）。
 - 生成在服务端跑：切页面、锁屏、断网都不丢，回来按任务列表对账。花钱且慢：视频、音乐一次约 1–3 分钟。
 - 作品按账号隔离，存在各人自己的媒体库里；默认还会自动复制一份进工作空间（见「作品与工作空间」）。
 - 成员的图像 / 配音 / 音乐与视频生成受管理员的额度管（控制台「额度与注册」：开关与每日次数）——用管理员共享的服务才计额度；成员自己的 Key 不计。
@@ -106,7 +106,7 @@ Google 系内置模型与参数的可选值（服务端按能力表现填；各�
 4. 任务：`studio.jobs`（`active: true` 只看进行中的）、`studio.job`、`studio.job_cancel`（尽力而为，发出去收不回的仍可能计费）。
 5. 作品：`studio.assets`（kind / q / thread 过滤、cursor 翻页）、`studio.asset`（完整信息与服务器文件路径）、`studio.asset_save`（复制进工作空间）、`studio.asset_delete`。agent 发起的生成不自动存进工作空间，要存就给 saveTo 或调 `studio.asset_save`。
 6. 个人设置：`studio.my_settings` / `studio.my_settings_set`（默认模型、自动存储）。
-7. 服务：`studio.providers`（不含密钥：Key 只有末 4 位，请求头与额外请求体只给键名）、`studio.provider_create` / `provider_update` / `provider_delete`、`studio.provider_test` 与 `studio.provider_models`（只读、不花钱，可带未保存的 draft）、`studio.provider_sync`、`studio.provider_log`、`studio.import_vertex`（管理员）。Key 与服务账号只用用户在对话里明确给的，填之前先确认；模型中心托管的服务在这里改不了。
+7. 服务：`studio.providers`（不含密钥：Key 只有末 4 位，请求头与额外请求体只给键名）、`studio.provider_create` / `provider_update` / `provider_delete`、`studio.provider_test` 与 `studio.provider_models`（只读、不花钱，可带未保存的 draft）、`studio.provider_sync`、`studio.provider_log`、`studio.import_vertex`（管理员）；`studio.local_image`（管理员，只读）看本机图像模型装没装、模型目录、端口、启动参数、此刻状态与接管它的插件（managedBy）。Key 与服务账号只用用户在对话里明确给的，填之前先确认；模型中心托管的服务在这里改不了。
 
 规矩：生成花钱，视频、音乐或用户没明确要求的先征得同意；删除不可撤回，先问。放行与 `media.*` 相同（设置 › Media Studio 的「允许的 agent」「允许的种类」）；同机 agent 实例（dimensio 等）能查、能生成（按设置放行），不能管理服务和改设置。
 

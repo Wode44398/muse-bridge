@@ -32,6 +32,9 @@
   import { decorFor } from '../../lib/pluginUi.svelte.js';
   import { decorFx, shownDecor } from '../../lib/agy/decor-flight.svelte.js';
   import { decorKey, duoPeers } from '../../lib/agy/decor-view.js';
+  import AgyBridgeMark from './AgyBridgeMark.svelte';
+  import { requestSideSearch } from '../../lib/agy/side-head.svelte.js';
+  import { isNewChatKey } from '../../lib/quickChat.js';
 
   const SB_KEY = 'bridge-agy-sidebar';
   const SB_W_KEY = 'bridge-agy-sidebar-w';
@@ -121,6 +124,33 @@
     if (open && layout.medium && agyDock.open) closeAgyDock();
     try { localStorage.setItem(SB_KEY, open ? '1' : '0'); } catch {}
   }
+
+  // 页面级快捷键（和官方 Antigravity 同一套）：新建对话 Ctrl/⌘ ⇧ O（桌面壳另认 Ctrl/⌘ N）、搜索对话 Ctrl/⌘ K、收起 / 展开侧栏 Ctrl/⌘ B。
+  // 只在 agy 页在前台时生效；冒泡阶段听，工作区里的编辑器先接住（defaultPrevented）就不抢
+  const IS_SHELL = typeof window !== 'undefined' && !!window.BridgeDesktop;
+  $effect(() => {
+    if (!isActiveScreen) return;
+    const onKey = (e) => {
+      if (e.defaultPrevented || ui.settingsOpen || ui.screen !== 'agy') return;
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (!mod) return;
+      const k = String(e.key || '').toLowerCase();
+      if (isNewChatKey(e, { desktop: IS_SHELL })) {
+        e.preventDefault();
+        newAgyChat();
+        agy.drawerOpen = false;
+      } else if (!e.shiftKey && (k === 'k' || e.code === 'KeyK')) {
+        e.preventDefault();
+        if (wide) { if (!sidebarOpenWide) setSidebar(true); } else agy.drawerOpen = true;
+        requestSideSearch();
+      } else if (!e.shiftKey && (k === 'b' || e.code === 'KeyB')) {
+        e.preventDefault();
+        if (wide) setSidebar(!sidebarOpenWide); else agy.drawerOpen = !agy.drawerOpen;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   function toggleWorkspace() {
     if (agyDock.open) closeAgyDock();
@@ -304,10 +334,10 @@
                 type="button"
                 class="tb-icon-btn"
                 onclick={() => closePage('agy')}
-                title={t('返回主页')}
-                aria-label={t('返回主页')}
+                title={t('回到 bridge 主页')}
+                aria-label={t('回到 bridge 主页')}
               >
-                <span class="msr4">arrow_back</span>
+                <AgyBridgeMark />
               </button>
             {/if}
             <button

@@ -132,6 +132,8 @@ vertex-history/
 agy-projects.json
 /codex/
 /model-hub/
+# 公开模型目录缓存（src/runtime/model-public-catalog.mjs）
+/model-knowledge/
 /studio-providers/
 # 调试模式反馈、消息来源、意外重启后待续的会话（含重放用的身份头）、全服忙闲信号
 /harness-feedback/

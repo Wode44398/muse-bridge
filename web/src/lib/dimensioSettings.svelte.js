@@ -4,10 +4,9 @@
 //   info    —— /api/info：厂商目录（型号与档位）、各家有没有 key、租户信息、版本、能力位
 //   prefs   —— /api/prefs：偏好注册表（dimensio 各功能登记的项，按分组通用渲染；每项带英文 en）
 //   mem     —— /api/memory/overview 的一句话现状
-//   local   —— 本机模型两台引擎的状态与启动参数（管理员、目录里有「本机」这家时）
 // 进 dimensio 分区才拉：打 /api/harness 会把没在跑的 harness 拉起来，别在打开设置时就打。
 // dimensio 关着 / 起不来 / 没权限：phase = 'down'，why 是给人看的原因，各组据此降级（不报错、不白屏）。
-// 厂商面板（自定义服务）、记忆面板、本机模型面板不在设置里另做一套：openInDimensio(intent) 关掉设置、切到 dimensio 页，
+// 厂商面板（自定义服务）、记忆面板不在设置里另做一套：openInDimensio(intent) 关掉设置、切到 dimensio 页，
 // 由 HarnessPage 接住 ds.intent 打开 dimensio 自己的那张面板。这里改过配置就 ds.rev + 1，dimensio 页开着时据此重拉。
 import { api } from './api.js';
 import { ui, me } from './state.svelte.js';
@@ -20,7 +19,7 @@ const H = '/api/harness/api';
 
 // 上次读到的那份（lib/lastKnown）：模块一求值就灌进 ds、phase 直接是 ready，冷开推进 dimensio 页的第一帧就是整页结构，
 // 后台 loadDimensio({ quiet }) 回来原地换。没有它，整页先是一行「读取中…」，一秒后各组一起冒出来。
-// 键与字段表要在 ds 之前声明（模块求值时就用）。本机模型状态（local）每次现查，不进快照。
+// 键与字段表要在 ds 之前声明（模块求值时就用）。（本机模型 12-04 起是 bridge 插件「本机模型」，有自己的设置页，这里不管）
 const LK = 'dimensio.settings';
 const SNAP_KEYS = ['config', 'info', 'prefs', 'mem', 'mcp', 'skills', 'sessions'];
 const snap0 = (() => { const v = recall(LK); return v && typeof v === 'object' && v.config && v.info ? v : null; })();
@@ -32,7 +31,6 @@ export const ds = $state({
   info: null,
   prefs: null,        // { groups, items } | null（旧 harness 没有这个接口）
   mem: null,          // { active, waiting, places } | null
-  local: {},          // { qwen?: status, strata?: status }
   sessions: [],       // 最近的对话（导出诊断包用）
   mcp: null,          // [{ name, status, tools, error? }] | null：勾给 dimensio 的 MCP 连接器（/api/mcp）
   skills: null,       // 技能个数 | null（/api/commands）
@@ -41,7 +39,7 @@ export const ds = $state({
   errAt: '',          // 失败的是哪一项（tag），外壳把报错摆在那一组下面
   diagMsg: '',
   rev: 0,
-  intent: null,       // 'vendors' | 'vendor:<自定义服务 id>' | 'memory' | 'local:qwen' | 'local:strata'
+  intent: null,       // 'vendors' | 'vendor:<自定义服务 id>' | 'memory'
 });
 if (snap0) { for (const k of SNAP_KEYS) if (k in snap0) ds[k] = snap0[k]; ds.phase = 'ready'; }
 // 存的时候才读 ds（remember 攒一会儿再序列化），所以这里给的是一组 getter，不是此刻的拷贝
@@ -84,7 +82,7 @@ export async function loadDimensio({ quiet = false } = {}) {
     return;
   }
   // 其余各取各的：哪一样失败只是那一组不出
-  loadPrefs(); loadMemoryLine(); loadSessions(); loadLocal(); loadExtLine();
+  loadPrefs(); loadMemoryLine(); loadSessions(); loadExtLine();
 }
 
 // —— 写配置：序号守卫（连着改两项，后发的赢）；失败把服务端原话摆出来 ——
@@ -118,7 +116,6 @@ export async function setDimConfig(patch, tag = 'config') {
 const VENDOR_NAME = { anthropic: 'Claude', openai: 'DeepSeek', gemini: 'Gemini', qwen: 'Qwen', zhipu: 'GLM', kimi: 'Kimi', mimo: 'MiMo' };
 export function vendorName(p) {
   if (!p) return '';
-  if (p.id === 'local') return tc('dimensio', '本机');
   return VENDOR_NAME[p.id] || tr(p.name) || p.id;
 }
 export const catalog = () => (Array.isArray(ds.info?.catalog) ? ds.info.catalog : []);
@@ -133,7 +130,7 @@ export const hasKeyFor = (id) => !!ds.info?.providers?.[id];
 export function providerOptions() {
   return catalog().map((p) => {
     const custom = !!p.custom;
-    const need = !custom && p.id !== 'local' && !hasKeyFor(p.id);
+    const need = !custom && !hasKeyFor(p.id);
     return { value: p.id, label: vendorName(p), desc: need ? t('缺 Key') : custom ? (p.custom.managed ? t('管理员提供') : t('自定义服务')) : '' };
   });
 }
@@ -159,11 +156,11 @@ export const setThinking = (lv) => setDimConfig({ thinking: lv }, 'thinking');
 export const setFast = (on) => setDimConfig({ fast: !!on }, 'fast');
 
 // —— 各厂商 API Key ——
-/** 「API Key」那一组列哪几家：目录里的内置厂商，本机不用 key、自定义服务的 key 在它自己的编辑器里。 */
+/** 「API Key」那一组列哪几家：目录里的内置厂商（自定义服务、插件提供的服务的 key 在它自己那边）。 */
 export function keyVendors() {
   // 自带厂商已经交给模型中心（harness /api/info 的 hostBuiltins）：Key 在模型中心的服务里，这里不再逐家列
   if (ds.info?.hostBuiltins === true) return [];
-  return catalog().filter((p) => !p.custom && p.id !== 'local').map((p) => ({ id: p.id, name: vendorName(p), hasKey: hasKeyFor(p.id), current: p.id === ds.config?.provider }));
+  return catalog().filter((p) => !p.custom).map((p) => ({ id: p.id, name: vendorName(p), hasKey: hasKeyFor(p.id), current: p.id === ds.config?.provider }));
 }
 /** 能不能在这里给这家填 key：新 harness 逐家都能填；老的只能填当前那家（POST /api/config 带 apiKey 存给当前厂商）。 */
 export const canSetKey = (id) => hasCap('provider-keys') || id === ds.config?.provider;
@@ -352,35 +349,6 @@ export function mcpLine() {
   return bad ? head + ' · ' + t('{n} 个连不上', { n: bad }) : head;
 }
 export const skillLine = () => (ds.skills ? t('{n} 个技能', { n: ds.skills }) : t('还没有勾给 dimensio 的技能'));
-
-// —— 本机模型（管理员、目录里有「本机」这家；租户实例没有）——
-export const LOCAL_ENGINES = [{ id: 'qwen', name: 'Qwen 27B' }, { id: 'strata', name: 'Strata 125B' }];
-export const localOk = () => me.kind === 'admin' && !isTenant() && catalog().some((p) => p.id === 'local');
-export async function loadLocal() {
-  if (!localOk()) { ds.local = {}; return; }
-  const out = {};
-  await Promise.all(LOCAL_ENGINES.map(async (e) => {
-    try { out[e.id] = await api.get(H + '/localai/status?engine=' + e.id); } catch { out[e.id] = null; }
-  }));
-  ds.local = out;
-}
-const kfmt = (n) => Math.round(Number(n) / 1024) + 'k';
-const KV_NAME = { q8_0: 'q8', q8q4: 'K8 · V4', q4_0: 'q4', int8: 'int8', k8v4: 'K8 · V4' };
-/** 一行状态 + 启动参数摘要：「运行中 · 128k · q8 · 识图」。 */
-export function localLine(id) {
-  const st = ds.local[id];
-  if (st === undefined) return '';
-  if (!st) return t('状态不可用');
-  if (!st.installed) return t('这台机器上没有找到启动脚本');
-  const head = st.state === 'on' ? t('运行中') : st.state === 'starting' ? t('加载中') : st.missing?.length ? t('模型文件不全') : t('未运行');
-  const s = st.settings;
-  if (!s) return head;
-  const parts = [head, kfmt(s.ctx), KV_NAME[s.kv] || s.kv];
-  if (s.vision) parts.push(t('识图'));
-  if (s.mtp) parts.push('MTP');
-  if (s.stream) parts.push(t('KV 流式'));
-  return parts.join(' · ');
-}
 
 // —— 诊断包 ——
 export async function loadSessions() {

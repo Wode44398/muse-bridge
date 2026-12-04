@@ -18,6 +18,7 @@ import { fakeSummary, say, scripted } from "./test-harness/scripted-adapter.ts";
 import { attachSession, send } from "./test-harness/session-fixture.ts";
 import { exitPlanModeTool } from "./tools/exitplanmode.ts";
 import { Sandbox } from "./sandbox.ts";
+import { LOCAL_PLUGIN_ID, writeLocalPlugin } from "./test-harness/local-plugin.ts";
 
 const roots: string[] = [];
 after(() => {
@@ -79,7 +80,7 @@ test("C8 带摘要开新会话：新会话以一条接续摘要开头，沿用�
 });
 
 test("C8 计划卡「在新会话中实施」：原会话的计划落定为转交，新会话自主档起跑、首条消息就是计划", async (t) => {
-  // 新会话用 local 厂商，指向一个本地假服务（只回一句话），不碰网络也不碰本机的 llama-server
+  // 新会话用本机模型插件那张卡（12-04 起本机模型是 bridge 插件），卡的地址是一个本地假服务（只回一句话），不碰网络
   const seen: string[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
@@ -96,8 +97,12 @@ test("C8 计划卡「在新会话中实施」：原会话的计划落定为转�
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 
   const root = tmp("dimensio-c8-plan-");
-  const origin = attachSession(scripted(t, { id: "local" }), root, { mode: "plan" });
-  origin.cfg = { ...origin.cfg!, baseUrl };
+  const providersDir = tmp("dimensio-c8-plugin-");
+  const savedDir = process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR;
+  process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR = providersDir;
+  t.after(() => { process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR = savedDir; });
+  writeLocalPlugin(providersDir, { baseUrl, models: [{ id: "fake", loaded: true }] });
+  const origin = attachSession(scripted(t, { id: LOCAL_PLUGIN_ID }), root, { mode: "plan" });
   const got: { verdict: PlanVerdict | null } = { verdict: null }; // 回调里赋值——放对象里，免得 TS 把它收窄成 null
   const plan = "# 改造登录页\n1. 拆表单组件\n2. 加校验";
   // 生产里 registerPlan 的 finish 会把自己从表里摘掉；桩照做

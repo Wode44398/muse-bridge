@@ -179,7 +179,7 @@ test('lookupRating：按档位取（同名档 → 不高于它的最强档 → �
 test('lookupRating：本机 / 量化版本带 derived；只有旧分的族默认认不出，allowOld 才给且带 old 与旧版本号', () => {
   const I = K.loadRatings(SNAP);
   assert.equal(K.lookupRating(I, 'qwen3.8-27b').derived, undefined);
-  assert.equal(K.lookupRating(I, 'qwen3.8-27b', { provider: 'local' }).derived, true);
+  assert.equal(K.lookupRating(I, 'qwen3.8-27b', { local: true }).derived, true);                     // 本机模型插件的型号
   assert.equal(K.lookupRating(I, 'qwen3.8-27b-Q4_K_M').derived, true);                              // 量化后缀
   assert.equal(K.lookupRating(I, 'qwen3.8-27b-Q4_K_M').base, 'qwen3-8-27b');
   // Qwen3.8 Flash Next 只有 v4.3.2 的分：现行口径认不出（调用方按中位偏保守），显式 allowOld 才给

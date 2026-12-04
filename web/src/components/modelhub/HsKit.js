@@ -52,14 +52,14 @@ export function claudeBlock(id, ctx) {
 }
 
 /** 去向的固定顺序（叠放图标、提交的 agents 都按它排） */
-export const AGENT_ORDER = ['claude', 'dimensio', 'codex', 'studio'];
+export const AGENT_ORDER = ['claude', 'dimensio', 'codex', 'agy', 'studio'];
 /** 去重并按固定顺序排好的去向 */
 export const ordAgents = (a) => AGENT_ORDER.filter((x) => Array.isArray(a) && a.includes(x));
 
 /**
  * 勾中的行 + 点亮的去向片 → 要提交的改动。
  *   rows      勾中的行：{ id, agents（现在的去向） }
- *   destIds   这一栏的去向片（文本栏 claude / dimensio / codex，媒体栏 studio）
+ *   destIds   这一栏的去向片（文本栏 claude / dimensio / codex / agy，媒体栏 studio）
  *   chosen    点亮的片
  *   consistent 勾中的行现在的去向一致：这一栏的去向改成 chosen（取消点亮 = 批量取消添加）；不一致：只把点亮的加上去，不动别的
  *   blockOf(agent, row) 这一行加不进这个去向的原因（'' = 能加）
@@ -289,10 +289,12 @@ export function advPayload(d) {
 }
 const intOk = (v, lo, hi) => Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi;
 /** 草稿的毛病（拦保存；服务端同规则再查一遍）→ 人话，没毛病 ''。tierProblem：ThinkingTiers 导出的档位表检查 */
-export function advProblem(d, { toClaude = false, tierProblem = null } = {}) {
+export function advProblem(d, { toClaude = false, toAgy = false, tierProblem = null } = {}) {
   const has = (v) => v !== '' && v !== null && v !== undefined;
   if (has(d.ctx) && !intOk(d.ctx, 1024, 4_000_000)) return t('上下文窗口要是 1024–4000000 之间的整数');
   if (has(d.ctx) && toClaude && Number(d.ctx) < CLAUDE_MIN_CTX) return t('上下文窗口不到 4096，Claude 用不了');
+  // agy 的翻译复用 Claude 代理的服务规整，门槛一样
+  if (has(d.ctx) && toAgy && Number(d.ctx) < CLAUDE_MIN_CTX) return t('上下文窗口不到 4096，Antigravity 用不了');
   if (has(d.out) && !intOk(d.out, 256, 1_000_000)) return t('输出上限要是 256–1000000 之间的整数');
   if (has(d.ctx) && has(d.out) && Number(d.out) > Number(d.ctx)) return t('输出上限不能大于上下文窗口');
   if (d.thinkMode === 'custom') {

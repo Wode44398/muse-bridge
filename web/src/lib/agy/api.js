@@ -21,6 +21,7 @@ export const agyApi = {
   poolUsage: (force = false) => api.get('/api/agy/pool/usage' + (force ? '?force=1' : '')),
   poolSetActive: (id) => api.post('/api/agy/pool/active', { id }),
   poolMove: (id, delta) => api.post('/api/agy/pool/move', { id, delta }),
+  poolFreeze: (id, frozen, forMs = 0) => api.post('/api/agy/pool/freeze', { id, frozen, forMs }),
   poolAdd: (body) => api.post('/api/agy/pool/add', body || {}),
   poolUpdate: (body) => api.post('/api/agy/pool/update', body || {}),
   poolDelete: (id) => api.post('/api/agy/pool/delete', { id }),

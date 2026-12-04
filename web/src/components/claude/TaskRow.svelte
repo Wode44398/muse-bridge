@@ -108,8 +108,9 @@
   @media (hover: hover) { .tk:hover { background: var(--hover-strong); } }
 
   .tk-top { display: flex; align-items: flex-start; gap: 8px; }
-  .tk-stop { flex: none; width: 26px; height: 26px; margin: -3px -2px 0 0; border-radius: 7px; display: flex; align-items: center; justify-content: center;
-    color: var(--muted); border: 1px solid var(--divider); }
+  /* 卡右端的图标钮统一 24×24 / 圆角 6（同横条的关闭钮）；外边距跟着收 1px，图标中心不挪 */
+  .tk-stop { flex: none; width: 24px; height: 24px; margin: -2px -1px 0 0; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); border: 1px solid var(--divider); transition: background-color .12s ease, color .12s ease; }
   .tk-stop svg { width: 16px; height: 16px; }
   .tk-stop:active { background: var(--hover-strong); color: var(--text); }
   @media (hover: hover) { .tk-stop:hover { background: var(--hover-strong); color: var(--text); } }

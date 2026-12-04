@@ -244,7 +244,7 @@ export default {
   // —— 文件夹拖入 / 整树上传的「跳过了什么」（lib/dirDrop.js） ——
   '跳过 {names}': 'Skipped {names}',
   '{n} 个超大文件未传': { one: '{n} oversized file skipped', other: '{n} oversized files skipped' },
-  '超出 {n} 个文件/{mb}MB 上限，已截断': 'Truncated at the {n}-file / {mb} MB limit',
+  '超出 {n} 个文件/{gb}GB 上限，已截断': 'Truncated at the {n}-file / {gb} GB limit',
 
   // —— 全盘位置栏 / 完整路径地址栏（工作台侧栏挂在任意会话目录时） ——
   '本会话的工作目录：{path}': 'This session’s working folder: {path}',
@@ -269,4 +269,18 @@ export default {
   '{ext} 表格': '{ext} spreadsheet',
   'PPT 演示文稿': 'PowerPoint presentation',
   '{ext} 演示文稿': '{ext} presentation',
+
+  // —— 2026-12 工作空间重构（墨与象牙外框、撤销条、快速查看卡片、隐藏项开关、指针拖放）——
+  '位置栏': 'Sidebar',
+  '{n} 个隐藏项': { one: '{n} hidden item', other: '{n} hidden items' },
+  '放到「{name}」': 'Drop into “{name}”',
+  '复制 {n} 项到「{name}」': { one: 'Copy {n} item to “{name}”', other: 'Copy {n} items to “{name}”' },
+  '已重命名为「{name}」': 'Renamed to “{name}”',
+  '撤销失败：{reason}': 'Couldn’t undo: {reason}',
+  '{n} 项没能放回原处': { one: 'Couldn’t put {n} item back', other: 'Couldn’t put {n} items back' },
+  'explorer::已撤销': 'Undone',
+  '{time} 修改': 'Modified {time}',
+  '换一个': 'Browse',
+  '收回去': 'Close',
+  '文件列表': 'File list',
 };

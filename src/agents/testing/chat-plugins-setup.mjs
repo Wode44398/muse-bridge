@@ -47,6 +47,8 @@ export async function setup({ dirs }) {
       ...(/换模型/.test(turn.message || '') ? { model: 'claude-sonnet-4-6', effort: 'low' } : {}),
       ...(/坏模型/.test(turn.message || '') ? { model: 'not-a-model', effort: 'ultra-max' } : {}),
     }));
+    // 运行模式（九期，净室）：系统提示词整段由它给、只要 Read；它自己的常驻工具不挂（没回 ownTools）、钩子照挂
+    ctx.claude.mode('blank', { label: '空白', description: '探针的净室模式', launch: (turn) => ({ systemPrompt: '【探针模式】' + turn.message, tools: ['Read', 'not a tool'] }) });
     ctx.events.on('*', (payload, name) => { pluginEvents.push([name, payload]); });
   });
   return async () => { await kernel.stop(); };

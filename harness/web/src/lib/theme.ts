@@ -9,7 +9,7 @@
 // 裸 :root 会按源顺序覆盖宿主令牌——apk218 的暗色错乱事故）。
 
 import { motionVars } from "./motion.ts";
-import { t, tc } from "./i18n.ts";
+import { t } from "./i18n.ts";
 
 export type Mode = "light" | "dark";
 export type Appearance = Mode | "auto";
@@ -30,10 +30,9 @@ export const VENDORS: Record<string, Vendor> = {
   zhipu: { id: "zhipu", name: "GLM", company: t("智谱 · Z.ai"), color: "#2b62ff" },
   kimi: { id: "kimi", name: "Kimi", company: t("月之暗面"), color: "#1783FF" },
   mimo: { id: "mimo", name: "MiMo", company: t("小米 · Xiaomi"), color: "#ff6900" },
-  local: { id: "local", name: tc("dimensio", "本机"), company: t("llama.cpp · 离线"), color: "#2ea86a" },
 };
-// 本机排在最后：它是唯一不过网的一家，语义上跟前几家不同类。
-export const VENDOR_ORDER = ["anthropic", "openai", "gemini", "qwen", "zhipu", "kimi", "mimo", "local"];
+// 本机模型 12-04 起是 bridge 插件「本机模型」提供的服务卡（排在自定义服务里），不在这张表里
+export const VENDOR_ORDER = ["anthropic", "openai", "gemini", "qwen", "zhipu", "kimi", "mimo"];
 
 export function vendorOf(id: string | undefined | null): Vendor {
   return VENDORS[id ?? "anthropic"] ?? VENDORS.anthropic;

@@ -21,6 +21,7 @@
   import { session } from '../../lib/state.svelte.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
   import ToolCard from './ToolCard.svelte';   // 插件工具的结果卡片（render:'card'，lib/toolCard）
+  import { foldable, armToggle } from '../../lib/transitions.js';
 
   let { tool, run = undefined, inGroup = false, live = false } = $props();
 
@@ -109,9 +110,14 @@
   });
   const expandable = $derived(hasParams || !!summaryLine);
 
-  let open = $state(false);
-  let mounted = $state(false);   // 首次展开后保持挂载（官方 Ny）
-  function toggle() { if (!expandable) return; open = !open; if (open) mounted = true; }
+  // 展开态记在「哪一条工具」上，而不是一个裸布尔：消息列表按下标复用组件（Thread 的 each 按下标 key、
+  // 单行工具不经分组的 keyed each），切会话 / 重建后这个组件可能接着渲染另一条工具——裸布尔会让
+  // 上一个会话里点开的那一行在新会话同一位置照样开着。工具 id 换了就自然算收起。
+  const openKey = $derived(tool.id || tool);
+  let openFor = $state(null);
+  const open = $derived(openFor !== null && openFor === openKey);
+  let mounted = $state(false);   // 首次展开后保持挂载（官方 Ny）；收起 / 显隐交给 foldable（带高度过渡）
+  function toggle() { if (!expandable) return; armToggle(); openFor = open ? null : openKey; if (openFor !== null) mounted = true; }
   function onKey(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }
 </script>
 
@@ -130,10 +136,10 @@
     {#if tail}<span class="tail" class:danger={tail === 'Failed'}>{tail}</span>{/if}
     {#if ranges}<span class="rng trunc">{ranges}</span>{/if}
     {#if H}<span class="sr-only">running</span>{/if}
-    {#if expandable}<span class="ic caret" aria-hidden="true">{glyph(open ? 'CaretDown' : 'CaretRight')}</span>{/if}
+    {#if expandable}<span class="ic caret" class:open aria-hidden="true">{glyph('CaretRight')}</span>{/if}
   </div>
   {#if mounted}
-    <div class="body sel-text" class:card={!inGroup} hidden={!open}>
+    <div class="body sel-text" class:card={!inGroup} use:foldable={open}>
       {#each bodies as b, i (b.tool.id || i)}
         <div class="params" class:sep={i > 0}>
           {#each b.params as p (p.key)}
@@ -161,11 +167,10 @@
   /* 文本行（官方 OF 形态 B）：gap 3px、r4、secondary 字色，hover 整体转 primary */
   .row {
     position: relative; display: flex; align-self: flex-start; max-width: 100%; min-width: 0; align-items: center; gap: 3px;
-    padding: 0; text-align: left; border-radius: 4px; outline: none; color: var(--serif); font-size: 14px; line-height: 20px;
+    padding: 0; text-align: left; border-radius: 4px; color: var(--serif); font-size: 14px; line-height: 20px;
     -webkit-tap-highlight-color: transparent; transition: color var(--mo-micro, 140ms);
   }
   .row.expandable { cursor: pointer; }
-  .row:focus-visible { box-shadow: 0 0 0 1px var(--serif); }
   @media (hover: hover) { .row.expandable:hover { color: var(--text); } }
   .trunc { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .nowrap { flex: none; white-space: nowrap; }
@@ -185,11 +190,15 @@
   .caret {
     flex: none; width: 1em; height: 1em; font-size: 14px; font-weight: 570;
     display: flex; align-items: center; justify-content: center; font-feature-settings: "liga" 0;
+    transition: transform 200ms cubic-bezier(.165,.84,.44,1);
   }
+  /* 同一枚 CaretRight，展开转 90° 朝下（不换字形——换字形是一帧跳） */
+  .caret.open { transform: rotate(90deg); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
   /* 展开体（官方 Xk 壳）：分组卡里只加 4px 上距；单独一行时自带描边小卡 */
-  .body[hidden] { display: none; }
+  /* hidden 由 foldable 动作在运行时设，编译器看不见，得写 :global 免得被剪掉 */
+  .body:global([hidden]) { display: none; }
   .body.card { margin-top: 6px; padding: 8px 10px; border-radius: 8px; box-shadow: 0 0 0 1px var(--divider); overflow: hidden; }
   .body:not(.card) { padding-top: 4px; }
   .params { display: flex; flex-direction: column; gap: 3px; min-width: 0; color: var(--serif); font-size: 13px; line-height: 18px; }

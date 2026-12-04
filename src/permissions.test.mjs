@@ -165,6 +165,7 @@ function harness(ctx, extra = {}) {
     unattended: extra.unattended ? () => true : undefined,
     planFrom: extra.planFrom ? () => extra.planFrom : undefined,
     pluginPolicy: extra.pluginPolicy || undefined,
+    autoBlock: extra.autoBlock ? () => extra.autoBlock : undefined,
   });
   return { gate, events, interrupted: () => interrupted, activity: () => activity };
 }
@@ -691,4 +692,46 @@ test('插件审批策略回 ask：绕过权限、bridge 自家只读工具都不
   assert.equal(r4.behavior, 'deny');
   assert.equal(d.events.length, 0);
   assert.equal(asked.length, 3);
+});
+
+// —— 第三方模型够不着自动模式（runtime/auto-mode-reach.mjs）——
+test('第三方模型：要自动就按接受编辑跑，带回 wanted / autoBlock；会话记着的「自动」不动，停放前也不切进去', async () => {
+  S._resetClaudeSettingsCache(); P._resetPermissions();
+  const R = await import('./runtime/auto-mode-reach.mjs');
+  // 只有官方接口（anthropic 协议 + api.anthropic.com，或经自家代理转官方）够得着
+  assert.equal(R.autoBlockFor(null), '');
+  assert.equal(R.autoBlockFor({ provider: { protocol: 'anthropic', baseUrl: 'https://api.anthropic.com' } }), '');
+  assert.equal(R.autoBlockFor({ provider: { protocol: 'anthropic', baseUrl: 'http://127.0.0.1:9000', upstream: 'api.anthropic.com' } }), '');
+  assert.equal(R.autoBlockFor({ provider: { protocol: 'anthropic', baseUrl: 'https://api.moonshot.cn/anthropic' } }), R.AUTO_BLOCK_THIRD_PARTY);
+  assert.equal(R.autoBlockFor({ provider: { protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com' } }), R.AUTO_BLOCK_THIRD_PARTY);
+  const block = R.AUTO_BLOCK_THIRD_PARTY;
+  assert.deepEqual(P.resolveTurnMode(admin, { autoBlock: block }), { mode: 'acceptEdits', source: 'settings', wanted: 'auto', autoBlock: block });
+  assert.deepEqual(P.resolveTurnMode(admin, {}), { mode: 'auto', source: 'settings' }, '官方模型照常自动');
+  assert.deepEqual(P.resolveTurnMode(admin, { requested: 'default', autoBlock: block }), { mode: 'default', source: 'request' }, '不是自动的不动');
+  setChatPrefsPermissionMode(admin, 'sess-3p', 'auto');
+  assert.equal(P.resolveTurnMode(admin, { sessionId: 'sess-3p', autoBlock: block }).mode, 'acceptEdits');
+  assert.equal(chatPrefsFor(admin, 'sess-3p').permissionMode, 'auto', '解析不改会话记忆');
+  assert.equal(P.deferredModeFor(admin, 'sess-3p', 'acceptEdits', { autoBlock: block }), null, '停放前不把用不了的自动切进去');
+  assert.equal(P.deferredModeFor(admin, 'sess-3p', 'default', { autoBlock: block }), 'acceptEdits');
+  assert.equal(P.deferredModeFor(admin, 'sess-3p', 'acceptEdits'), 'auto', '换回官方模型的进程照常切回自动');
+});
+
+test('第三方模型：审批卡不给「切到自动」，计划卡的目标模式里没有自动', async () => {
+  Q.sessionQuestions.clear(); S._resetClaudeSettingsCache();
+  S.setClaudeSettings(admin, { allowBypass: true });
+  const { gate, events } = harness(admin, { sid: 'sess-3p-gate', autoBlock: 'third_party_model' });
+  const p1 = gate.canUseTool('Bash', { command: 'ls' }, optsFor());
+  await flush();
+  assert.equal(events.at(-1).type, 'perm_request');
+  assert.equal(events.at(-1).canAuto, false);
+  answer(events.at(-1).qid, { decision: 'once' }); await p1;
+  const p2 = gate.canUseTool('ExitPlanMode', { plan: 'x' }, optsFor({ toolUseID: 'toolu_3p_plan' }));
+  await flush();
+  const req = events.at(-1);
+  assert.deepEqual(req.accept, ['acceptEdits', 'bypassPermissions']);
+  assert.equal(req.trust, 'acceptEdits');
+  // 老客户端照样点了「自动」：按主推的那档批
+  answer(req.qid, { decision: 'accept', mode: 'auto' });
+  const r = await p2;
+  assert.deepEqual(r.updatedPermissions, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
 });

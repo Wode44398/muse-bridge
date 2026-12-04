@@ -48,3 +48,12 @@
   --ov-figma-glass-tb-orb44-dark: url("./figma-glass/tb-orb44-dark.png");
   --ov-figma-glass-tb-orb44-light: url("./figma-glass/tb-orb44-light.png");
 }
+/* 32 高的小号件（电脑版工作空间工具栏）：按每一档屏幕缩放各烘一张，image-set 取到的那张贴图像素对设备像素 1:1。
+   不能拿 44 高的 3 倍图缩着用：电脑屏上要再缩 2–4 倍，边缘那圈高光不到一个像素，会断成一串亮点。
+   重烘：bridge build/design/ios27-settings/tools/bake-fd.mjs。 */
+:root:root {
+  --ov-ios27-cap32-dark: image-set(url("./ios27/cap32-dark-100.png") 1x, url("./ios27/cap32-dark-125.png") 1.25x, url("./ios27/cap32-dark-150.png") 1.5x, url("./ios27/cap32-dark-175.png") 1.75x, url("./ios27/cap32-dark-200.png") 2x, url("./ios27/cap32-dark-250.png") 2.5x, url("./ios27/cap32-dark-300.png") 3x);
+  --ov-ios27-cap32-light: image-set(url("./ios27/cap32-light-100.png") 1x, url("./ios27/cap32-light-125.png") 1.25x, url("./ios27/cap32-light-150.png") 1.5x, url("./ios27/cap32-light-175.png") 1.75x, url("./ios27/cap32-light-200.png") 2x, url("./ios27/cap32-light-250.png") 2.5x, url("./ios27/cap32-light-300.png") 3x);
+  --ov-ios27-nav32-dark: image-set(url("./ios27/nav32-dark-100.png") 1x, url("./ios27/nav32-dark-125.png") 1.25x, url("./ios27/nav32-dark-150.png") 1.5x, url("./ios27/nav32-dark-175.png") 1.75x, url("./ios27/nav32-dark-200.png") 2x, url("./ios27/nav32-dark-250.png") 2.5x, url("./ios27/nav32-dark-300.png") 3x);
+  --ov-ios27-nav32-light: image-set(url("./ios27/nav32-light-100.png") 1x, url("./ios27/nav32-light-125.png") 1.25x, url("./ios27/nav32-light-150.png") 1.5x, url("./ios27/nav32-light-175.png") 1.75x, url("./ios27/nav32-light-200.png") 2x, url("./ios27/nav32-light-250.png") 2.5x, url("./ios27/nav32-light-300.png") 3x);
+}

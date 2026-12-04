@@ -12,6 +12,9 @@
   import { uiConfirm } from '../../lib/dialogs.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { SI } from '../../lib/settingsIcons.js';
+  import PoolFreeze from './PoolFreeze.svelte';
+  import FrozenTag from '../../components/FrozenTag.svelte';
+  import { isFrozenNow } from '../../lib/poolFreeze.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
   import {
     cx,
@@ -24,6 +27,7 @@
     deleteAccount,
     moveAccount,
     useResetCredit,
+    setCodexFreeze,
     setRouter,
     startDeviceLogin,
     pollDeviceLogin,
@@ -263,13 +267,16 @@
       {@const cool = coolingText(acc.cooling)}
       {@const sub = acc.email || acc.workspaceName}
       {@const acctErr = cx.errors['acct:' + acc.id]}
-      <div class="drow prow" class:off={acc.disabled}>
+      {@const frz = isFrozenNow(acc)}
+      <div class="drow prow" class:off={acc.disabled} class:frozen={frz}>
         <div class="pmain">
           <div class="pname">
             <b>{accLabel(acc)}</b>
             {#if acc.kind === 'local' || acc.kind === 'apikey'}<span class="pill">{kindLabel(acc.kind)}</span>{/if}
             {#if planLabel(acc.plan)}<span class="pill">{planLabel(acc.plan)}</span>{/if}
-            {#if routerOn()}
+            {#if frz}
+              <FrozenTag {acc} />
+            {:else if routerOn()}
               {#if acc.host?.activeTurns > 0}<span class="cur">{t('在跑 {n} 轮', { n: acc.host.activeTurns })}</span>{/if}
             {:else if acc.id === cx.pool?.activeId}
               <span class="cur">{t('使用中')}</span>
@@ -297,8 +304,13 @@
           {/if}
         </div>
         <div class="pacts">
-          {#if !routerOn() && acc.id !== cx.pool?.activeId && !acc.disabled && acc.loggedIn}
+          {#if frz}
+            <DButton size="sm" onclick={() => setCodexFreeze(acc.id, false)}>{t('解冻')}</DButton>
+          {:else if !routerOn() && acc.id !== cx.pool?.activeId && !acc.disabled && acc.loggedIn}
             <DButton size="sm" disabled={isBusy(acc.id, 'active')} onclick={() => activateAccount(acc.id)}>{t('切到此号')}</DButton>
+          {/if}
+          {#if accounts.length > 1 && !acc.disabled}
+            <PoolFreeze {acc} name={accLabel(acc)} onfreeze={(ms) => setCodexFreeze(acc.id, true, ms)} onthaw={() => setCodexFreeze(acc.id, false)} />
           {/if}
           <span class="tools">
             {#if accounts.length > 1}
@@ -333,7 +345,6 @@
     <div class="drow cr ind">
       <span class="cr-tx">
         <span class="cr-t">{t('分派方式')}</span>
-        <span class="cr-s">{routeStrategies().find((o) => o.value === strategy)?.desc}</span>
       </span>
       <span class="cr-tr">
         <DSelect

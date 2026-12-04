@@ -228,3 +228,64 @@ test('自带厂商的绑定（splitNative）：型号的档位表、调用参数
   assert.equal(q.contextWindow, 1_000_000);
   h.dispose();
 });
+
+test('本机模型（12-04）：takeover / local / loaded / aliases 一起写进 plugin-providers.json；没给的不写', () => {
+  S._resetModelServicesForTests();
+  const dir = path.join(tmp, 'harness-cp-local');
+  const stop = D.startPluginProviderSync(() => dir);
+  const file = path.join(dir, D.PLUGIN_PROVIDERS_FILE);
+  const h = S.provideModelService('local-models', '本机模型', {
+    name: '本机模型', protocol: 'openai', baseUrl: 'http://127.0.0.1:8090/v1', apiKey: 'k', authStyle: 'bearer', agents: ['claude', 'dimensio', 'codex'],
+    takeover: { dimensio: 'local' },
+    models: [{ id: 'qwen3.8-27b', agents: ['dimensio'], contextWindow: 131072, local: true, loaded: false, aliases: ['strata-orca'], video: false, audio: false }, { id: 'plain', agents: ['dimensio'] }],
+  });
+  try {
+    const p = JSON.parse(readFileSync(file, 'utf8')).providers[0];
+    assert.equal(p.takeover, 'local');
+    const [q, plain] = p.modelSpecs;
+    assert.deepEqual([q.local, q.loaded, q.aliases], [true, false, ['strata-orca']]);
+    // 写明不能看视频 / 听音频的照写（共用型号表会把 qwen3.8-27b 认成能看视频）
+    assert.deepEqual([q.video, q.audio], [false, false]);
+    for (const k of ['local', 'loaded', 'aliases', 'video', 'audio']) assert.equal(k in plain, false);
+    h.update({ models: [{ id: 'qwen3.8-27b', agents: ['dimensio'], local: true, loaded: true, aliases: ['strata-orca'] }] });
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).providers[0].modelSpecs[0].loaded, true, '加载状态变了当场重写');
+    // 没有 takeover 的服务不带这个字段
+    const o = S.provideModelService('other', 'O', spec({ id: 'o' }));
+    const other = JSON.parse(readFileSync(file, 'utf8')).providers.find((x) => x.plugin.id === 'other');
+    assert.equal('takeover' in other, false);
+    o.dispose();
+  } finally { h.dispose(); stop(); }
+});
+
+test('接管 Media Studio（12-04 第二轮）：takeover 认 studio 键；takeoverService 取先登记的那条、多条只提醒一次；agents: [] 照常登记、各 agent 都看不到；撤掉就退回 null', () => {
+  const warns = [];
+  const realWarn = console.warn;
+  console.warn = (...a) => warns.push(a.join(' '));
+  const img = (over = {}) => ({ name: '本机模型 · 图像', protocol: 'openai', baseUrl: 'http://127.0.0.1:8090/image/qwen-image-2.1-local', apiKey: 'k1',
+    agents: [], takeover: { studio: 'local' }, models: [{ id: 'qwen-image-2.1-local', local: true, loaded: false }], ...over });
+  try {
+    assert.equal(S.takeoverService('studio', 'local'), null);
+    const a = S.provideModelService('local-models', '本机模型', { id: 'image', ...img() });
+    const hit = S.takeoverService('studio', 'local');
+    assert.equal(hit.key, 'local-models/image');
+    assert.deepEqual(hit.takeover, { studio: 'local' });
+    assert.deepEqual(hit.agents, []);
+    assert.equal(hit.baseUrl, 'http://127.0.0.1:8090/image/qwen-image-2.1-local');
+    for (const ag of S.MODEL_AGENTS) assert.equal(S.modelServices(ag).some((x) => x.key === hit.key), false, ag);
+    assert.equal(S.takeoverService('studio', 'vertex'), null, '值要对得上');
+    assert.equal(S.takeoverService('dimensio', 'local'), null, '键要对得上');
+    // 第二条也声明接管：仍取先登记的，warn 一次（再查不再 warn）
+    const b = S.provideModelService('other-plugin', '别的', { id: 'image', ...img({ apiKey: 'k2' }) });
+    assert.equal(S.takeoverService('studio', 'local').key, 'local-models/image');
+    S.takeoverService('studio', 'local');
+    assert.equal(warns.filter((w) => w.includes('studio')).length, 1);
+    // update 不改先后
+    a.update({ apiKey: 'k1b' });
+    assert.equal(S.takeoverService('studio', 'local').apiKey, 'k1b');
+    // 先登记的撤掉 → 轮到另一条；全撤 → null
+    a.dispose();
+    assert.equal(S.takeoverService('studio', 'local').key, 'other-plugin/image');
+    b.dispose();
+    assert.equal(S.takeoverService('studio', 'local'), null);
+  } finally { console.warn = realWarn; }
+});

@@ -3,7 +3,8 @@ import { createAnthropicAdapter } from "./anthropic.ts";
 import { createOpenAIAdapter } from "./openai.ts";
 import { createGeminiAdapter } from "./gemini.ts";
 import { guardStream } from "./sse.ts";
-import { getCustomProvider, hostBuiltin, isCustomProviderId, isSharedProvider, requestHeaders } from "../custom-providers.ts";
+import { customProviderPlugin, getCustomProvider, hostBuiltin, isCustomProviderId, isSharedProvider, requestHeaders } from "../custom-providers.ts";
+import { modelSpec } from "../catalog.ts";
 import { MK } from "../model-knowledge.ts";
 import { assertPublicEndpoint, privateEndpointsBlocked } from "../endpoint-guard.ts";
 
@@ -23,6 +24,8 @@ export function createAdapter(cfg: AdapterConfig): ProviderAdapter {
   } catch {
     /* 算不出就当不知道：不提示、不赶着压缩 */
   }
+  // 本机模型插件的型号：主循环据此改等待口径（连不上立刻报错、503 按加载中等，agent/loop.ts）
+  if (modelSpec(cfg.provider, cfg.model)?.local) adapter.capabilities.local = true;
   return guardStream(adapter);
 }
 
@@ -35,7 +38,6 @@ const BUILTIN_HOST: Record<string, string> = {
   zhipu: "open.bigmodel.cn",
   kimi: "api.kimi.com",
   mimo: "api.xiaomimimo.com",
-  local: "127.0.0.1",
 };
 
 // 提示缓存多久变冷（capabilities.cacheTtlMs，空闲压缩和「缓存冷了」提示都按它）：用户在模型中心填的 > 这次请求自己要的
@@ -52,6 +54,13 @@ function applyCacheTtl(adapter: ProviderAdapter, cfg: AdapterConfig): void {
   const ms = MK.cacheTtlMs(cfg.model, { host, user, requestMinutes: caps.cacheTtlMs === 3_600_000 ? 60 : undefined });
   if (ms > 0) caps.cacheTtlMs = ms;
   else delete caps.cacheTtlMs;
+}
+
+// bridge 插件提供的服务：告诉插件是谁在调（插件按它记请求、排队；本机模型插件见 bridge 的施工契约 2.2）。
+// 用户自己加的、管理员共享的服务不带——它们的上游不认这些头，也不该知道调用方是谁。
+export function bridgeAgentHeaders(providerId: string, cfg: Pick<AdapterConfig, "role">): Record<string, string> {
+  if (!customProviderPlugin(providerId)) return {};
+  return { "x-bridge-agent": "dimensio", ...(cfg.role === "sub" ? { "x-bridge-role": "sub" } : {}) };
 }
 
 // 宿主模型中心接管了这家：把服务的兼容项与这个型号的档位表、调用参数交给适配器（没接管 / 老 bridge = 原样）
@@ -81,7 +90,7 @@ function createProviderAdapter(cfg: AdapterConfig): ProviderAdapter {
     const custom: CustomWire = {
       name: live.name,
       protocol: live.protocol,
-      headers: requestHeaders(live, cfg.apiKey),
+      headers: { ...requestHeaders(live, cfg.apiKey), ...bridgeAgentHeaders(live.id, cfg) },
       maxTokensField: live.maxTokensField,
       promptCaching: live.promptCaching,
       replayReasoning: live.replayReasoning,
@@ -113,12 +122,11 @@ function createProviderAdapter(cfg: AdapterConfig): ProviderAdapter {
     case "zhipu":
     case "kimi":
     case "mimo":
-    case "local":
       // All speak the OpenAI Chat Completions wire format; the adapter branches
       // on cfg.provider for the few provider-specific bits (Qwen's enable_thinking,
       // Zhipu's thinking:{type} + reasoning_effort, Kimi's permanent thinking +
-      // reasoning_content replay, local llama.cpp's chat_template_kwargs).
-      return createOpenAIAdapter(cfg.provider === "local" ? cfg : withHost(cfg));
+      // reasoning_content replay).
+      return createOpenAIAdapter(withHost(cfg));
     default:
       throw new Error(`Unknown provider: ${(cfg as AdapterConfig).provider}`);
   }

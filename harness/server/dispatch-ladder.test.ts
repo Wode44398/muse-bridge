@@ -10,8 +10,8 @@ import {
   candidates,
   dispatchSection,
   routeSubAgentModel,
-  setLocalReadyForTests,
   setRatingsForTests,
+  usableModels,
   type UsableModel,
 } from "./agent/dispatch-ladder.ts";
 import { clampEffort, modelSpec } from "./catalog.ts";
@@ -19,6 +19,13 @@ import { makeSubAgentRunner } from "./agent/subagent.ts";
 import { Sandbox } from "./sandbox.ts";
 import { setPrefs } from "./prefs.ts";
 import { say, scripted } from "./test-harness/scripted-adapter.ts";
+import { LOCAL_PLUGIN_ID, LOCAL_PLUGIN_MODELS, writeLocalPlugin } from "./test-harness/local-plugin.ts";
+
+// 本机模型 12-04 起是 bridge 插件：这个文件自己的自定义服务目录里放一张「本机模型」插件卡（不碰别的测试文件共用的那份）
+const pluginDir = fs.mkdtempSync(path.join(os.tmpdir(), "dimensio-ladder-plugin-"));
+const savedProvidersDir = process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR;
+process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR = pluginDir;
+writeLocalPlugin(pluginDir);
 
 const SNAP = {
   generated: "2026-11-01",
@@ -51,12 +58,17 @@ const GLMF = usable("zhipu", "glm-5.3-flash");
 const MIMOF = usable("mimo", "mimo-v2.6-flash");
 const K3 = usable("kimi", "k3", "plan");
 const K2 = usable("kimi", "kimi-for-coding", "plan"); // 快照里没有 → 未评分
-const STRATA = usable("local", "strata-orca", "local");
+// 本机模型插件的型号：直接构造（billing local），id 用旧名 strata-orca（评分别名认它）
+const STRATA: UsableModel = {
+  provider: LOCAL_PLUGIN_ID, providerName: "本机模型", model: "strata-orca", label: "Strata · 官方 IQ3_S",
+  efforts: ["off", "low", "medium", "xhigh"], ctx: 131_072, image: false, billing: "local",
+};
 
 test.beforeEach(() => setRatingsForTests(SNAP));
 test.after(() => {
   setRatingsForTests(undefined);
-  setLocalReadyForTests(null);
+  process.env.DIMENSIO_CUSTOM_PROVIDERS_DIR = savedProvidersDir;
+  fs.rmSync(pluginDir, { recursive: true, force: true });
 });
 
 test("候选：只收型号菜单里真有的档，发出去的档原样过思考档契约；开 / 关式型号取最强一条、档位 = 开", () => {
@@ -136,8 +148,11 @@ test("派发：auto:<档> 换成首选的 provider / 型号 / 档位；「服务
   assert.deepEqual(await routeSubAgentModel("auto:light", parent, models), { provider: "anthropic", model: "claude-haiku-5-5", thinking: "medium", auto: "light" });
   assert.deepEqual(await routeSubAgentModel("AUTO:Top", parent, models), { provider: "anthropic", model: "claude-opus-5-5", thinking: "xhigh", auto: "top" });
   assert.deepEqual(await routeSubAgentModel("zhipu:glm-5.3-flash", parent, models), { provider: "zhipu", model: "glm-5.3-flash" });
-  // 旧 id 按目录别名认，派发时落到现行 id
-  assert.deepEqual(await routeSubAgentModel("local:strata-orca", parent, models), { provider: "local", model: "strata-flash-iq3s" });
+  // 旧 id 按型号登记的别名认，派发时落到现行 id
+  assert.deepEqual(await routeSubAgentModel(`${LOCAL_PLUGIN_ID}:strata-orca`, parent, models), { provider: LOCAL_PLUGIN_ID, model: "strata-flash-iq3s" });
+  // 旧的本机厂商写法（子 agent 定义里的 local:strata-orca）：换成接替它的插件服务
+  assert.deepEqual(await routeSubAgentModel("local:strata-orca", parent, models), { provider: LOCAL_PLUGIN_ID, model: "strata-flash-iq3s" });
+  assert.deepEqual(await routeSubAgentModel("local:qwen3.8-27b", parent, models), { provider: LOCAL_PLUGIN_ID, model: "qwen3.8-27b" });
   assert.match(String((await routeSubAgentModel("zhipu:nope", parent, models) as { error?: string }).error), /no model "nope"/);
   assert.deepEqual(await routeSubAgentModel("llama3:8b", parent, models), {});
   assert.deepEqual(await routeSubAgentModel("glm-5.3-flash", parent, models), {});
@@ -154,12 +169,18 @@ test("开关关掉：auto 不看阶梯，落到主会话模型 + 按档换算的
   }
 });
 
+test("能用的型号：本机模型插件里 loaded:false 的跳过，已加载的记 local（不计费）", () => {
+  const local = usableModels().filter((m) => m.provider === LOCAL_PLUGIN_ID);
+  assert.deepEqual(local.map((m) => [m.model, m.billing]), [["qwen3.8-27b", "local"]], "Strata 三个没加载，不算能用");
+});
+
 test("子 agent 运行器：auto:<档> 在派发时落到具体型号与档位，压过调用方写的 effort", async (t) => {
-  // 本机引擎当它就绪：真实的 usableModels() 里只有本机两个型号有 Key（测试进程删光了云端 Key）
-  setLocalReadyForTests(() => true);
+  // 真实的 usableModels() 里只有本机模型插件的型号有 Key（测试进程删光了云端 Key）：Strata 官方 IQ3_S 已加载（有评分），
+  // Qwen 27B 没加载（loaded:false 的不进阶梯）
+  writeLocalPlugin(pluginDir, { models: LOCAL_PLUGIN_MODELS.map((m) => ({ ...m, loaded: m.id === "strata-flash-iq3s" })) });
   try {
     const made: { provider: string; model: string }[] = [];
-    const adapter = scripted(t, { id: "local", model: "strata-flash-iq3s" }).next(say("done"));
+    const adapter = scripted(t, { id: LOCAL_PLUGIN_ID, model: "strata-flash-iq3s" }).next(say("done"));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dimensio-ladder-"));
     const run = makeSubAgentRunner(
       { provider: "openai", apiKey: "FAKE-KEY", model: "deepseek-flash", thinking: "off", sandbox: new Sandbox(root), limits: { bashTimeoutMs: 1000, bashMaxTimeoutMs: 1000 } },
@@ -170,12 +191,13 @@ test("子 agent 运行器：auto:<档> 在派发时落到具体型号与档位�
     );
     const r = await run({ prompt: "x", model: "auto:hard", thinking: "max" });
     assert.equal(r.ok, true, r.error);
-    assert.deepEqual([r.provider, r.model], ["local", "strata-flash-iq3s"]);
-    assert.deepEqual(made, [{ provider: "local", model: "strata-flash-iq3s" }]);
-    // 快照里这一族只有一种配置（effort ""）→ 菜单默认档
-    assert.equal(adapter.lastInput().budget.thinking, modelSpec("local", "strata-orca")!.defaultEffort);
+    assert.deepEqual([r.provider, r.model], [LOCAL_PLUGIN_ID, "strata-flash-iq3s"]);
+    assert.deepEqual(made, [{ provider: LOCAL_PLUGIN_ID, model: "strata-flash-iq3s" }]);
+    // 快照里这一族只有一种配置（effort ""）→ 菜单默认档（旧 id 按别名查得到同一条）
+    assert.equal(adapter.lastInput().budget.thinking, modelSpec(LOCAL_PLUGIN_ID, "strata-orca")!.defaultEffort);
+    assert.equal(adapter.lastInput().budget.thinking, "medium");
   } finally {
-    setLocalReadyForTests(null);
+    writeLocalPlugin(pluginDir);
   }
 });
 

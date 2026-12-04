@@ -167,7 +167,7 @@
   });
   const placeholderBg = $derived(themeBg(resolveMode(hxApp.appearance)));
 
-  // 6) 设置 › dimensio 点了「自定义模型服务 / 记忆 / 本机模型」：设置已关、切到了这一页，等真应用挂上、
+  // 6) 设置 › dimensio 点了「自定义模型服务 / 记忆」：设置已关、切到了这一页，等真应用挂上、
   //    目录与能力位到了（compat）再打开 dimensio 自己的那张面板，读完即清（lib/dimensioSettings.svelte.js）。
   $effect(() => {
     const it = ds.intent;
@@ -178,7 +178,6 @@
       if (it === 'vendors') hxApp.vendorMenu = true;
       else if (it.startsWith('vendor:')) { hxApp.vendorEditReq = it.slice(7); hxApp.vendorMenu = true; }
       else if (it === 'memory') hxOpenMemory({});
-      else if (it === 'local:qwen' || it === 'local:strata') hxApp.localMenuReq = it.slice(6);
     }), 0);
     return () => clearTimeout(tid);
   });
@@ -443,7 +442,8 @@
   .hx-um.dark {
     --text: #f8f8f6; --st-muted: #97958c; --st-hover: rgba(255,255,255,.05); --st-hair: rgba(255,255,255,.07); --st-menu: #2c2c2a;
     --st-menu-shadow: 0 0 0 1px rgba(255,255,255,.09),0 8px 24px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3); }
-  /* 真应用挂上来时内容淡入（接在入场转场的底板后面，不是凭空蹦出来） */
-  :global(.hxroot > .shell.embedded) { animation: hx-arrive var(--mo-base) var(--ea-fade) both; }
+  /* 真应用挂上来时内容淡入（接在入场转场的底板后面，不是凭空蹦出来）。200ms、快起：首屏标志的出场只有 0.57s，
+     原来 280ms 慢起的淡入会把它开头那 100ms（水面线射开）整个吃掉 */
+  :global(.hxroot > .shell.embedded) { animation: hx-arrive var(--mo-quick) var(--ea-decel) both; }
   @keyframes -global-hx-arrive { from { opacity: 0; } }
 </style>

@@ -164,6 +164,9 @@ export default {
   '额度为共享订阅用量': 'Limits reflect the shared subscription’s usage.',
   '扫一扫': 'Scan',
   '扫一扫 · 登录网页版': 'Scan to sign in on the web',
+  // 12-04 账户卡重排（login/AccountMenu）
+  '另有 {n} 台': '{n} more',
+  '账户：{name}，{role}': 'Account: {name}, {role}',
 
   // —— 用户自助额度（lib/me.js）——
   '今天': 'Today',

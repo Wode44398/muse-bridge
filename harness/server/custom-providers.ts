@@ -60,6 +60,12 @@ export interface CustomModel {
   // 调用参数（温度、停止序列、额外请求体…，custom-params.ts）。只有 bridge 模型中心的高级调用配置设过才有
   params?: CustomParams;
   source: Partial<Record<"contextWindow" | "maxOutput" | "vision" | "thinking", Source>>;
+  // 本机模型插件（bridge 插件「本机模型」，2026-12-04）给的三项：local = 跑在本机显卡上（不计费、同一时间只服务一个模型）；
+  // loaded = 此刻已加载（只有 local 才有意义；没给 = 不知道，按能用算）；aliases = 旧 id（dimensio 以前内置的本机厂商里的
+  // strata-orca 这类），旧会话接到插件服务时按它认型号（legacy-local.ts）
+  local?: true;
+  loaded?: boolean;
+  aliases?: string[];
 }
 
 export interface CustomProvider {
@@ -82,6 +88,9 @@ export interface CustomProvider {
   updatedAt?: number;
   shared?: boolean; // 管理员实例：共享给成员（多用户服务端）。成员实例里只有管理员共享过来的那几条带它
   hubRef?: string; // 已经并进宿主的模型中心（它那边的服务 id，2026-11-13）：不进「模型服务」面板与子 agent 候选，老会话照常解析
+  // 只有 bridge 插件提供的服务才有：它接替了 dimensio 以前内置的哪一家（目前只有 "local"：本机模型插件接替原来的本机厂商，
+  // 旧会话里存的 local/<型号> 接到这条服务上，见 legacy-local.ts）
+  takeover?: string;
 }
 
 const ID_RE = /^custom-[a-f0-9]{8}$/;
@@ -96,7 +105,7 @@ const MAX_CANDIDATES = 1000;
 export const PROTOCOLS: CustomProtocol[] = ["openai", "anthropic", "gemini"];
 export const AUTH_STYLES: AuthStyle[] = ["bearer", "x-api-key", "goog", "none"];
 const THINKING_KINDS: ThinkingKind[] = ["none", "budget", "adaptive", "effort"];
-const SOURCES = new Set(["api", "table", "probe", "guess", "default", "user"]);
+const SOURCES = new Set(["api", "table", "public", "probe", "guess", "inherit", "default", "user"]);
 const HEADER_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
 const FIELD_RE = /^[A-Za-z_][\w-]{0,40}(?:\.[A-Za-z_][\w-]{0,40}){0,4}$/;
 // 鉴权与逐跳头由适配器自己管，自定义头不许覆盖它们
@@ -263,8 +272,10 @@ function normalizeModel(raw: unknown, i: number, protocol: CustomProtocol, stric
     contextWindow: from("contextWindow", ctx, g.contextWindow),
     maxOutput: from("maxOutput", out, g.maxOutput),
     vision: from("vision", vision, g.vision),
-    video: typeof m!.video === "boolean" ? m!.video : g.video,
-    audio: typeof m!.audio === "boolean" ? m!.audio : g.audio,
+    // 本机模型插件的型号（local）没写视频 / 音频就是不收：共用型号表会把 qwen3.8-27b 认成百炼上能看视频的 Qwen3.8，
+    // 照它发 video_url 给 llama.cpp 是整个请求 400（插件只给 vision）
+    video: typeof m!.video === "boolean" ? m!.video : (m as { local?: unknown }).local === true ? false : g.video,
+    audio: typeof m!.audio === "boolean" ? m!.audio : (m as { local?: unknown }).local === true ? false : g.audio,
     thinking,
     efforts,
     effortField,
@@ -273,6 +284,22 @@ function normalizeModel(raw: unknown, i: number, protocol: CustomProtocol, stric
     ...(MK.normalizeCacheTtl(m!.cacheTtl) !== undefined ? { cacheTtl: MK.normalizeCacheTtl(m!.cacheTtl) } : {}),
     ...(params ? { params } : {}),
     source,
+    ...localFields(m),
+  };
+}
+
+// 本机模型插件给的 local / loaded / aliases（见 CustomModel）：坏值丢掉，别名只收合规的 id、最多 8 个、不含自己
+const ALIAS_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+function localFields(m: unknown): Pick<CustomModel, "local" | "loaded" | "aliases"> {
+  const r = m as { id?: unknown; local?: unknown; loaded?: unknown; aliases?: unknown } | null;
+  if (!r) return {};
+  const aliases = Array.isArray(r.aliases)
+    ? [...new Set(r.aliases.filter((a): a is string => typeof a === "string" && ALIAS_RE.test(a) && a !== r.id))].slice(0, 8)
+    : [];
+  return {
+    ...(r.local === true ? { local: true as const } : {}),
+    ...(r.local === true && typeof r.loaded === "boolean" ? { loaded: r.loaded } : {}),
+    ...(aliases.length ? { aliases } : {}),
   };
 }
 
@@ -433,6 +460,7 @@ function cleanBuiltins(raw: unknown): Map<string, HostBuiltin> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const out = new Map<string, HostBuiltin>();
   for (const [id, v] of Object.entries(raw as Record<string, any>)) {
+    // local 是以前内置的本机厂商（12-04 起是 bridge 插件、走普通的插件服务卡）：不会有它的绑定，写了也不认
     if (!BUILTIN_ID_RE.test(id) || id === "local" || !v || typeof v !== "object") continue;
     const key = typeof v.key === "string" ? v.key.trim() : "";
     if (!key) continue;
@@ -522,6 +550,9 @@ function pluginRecs(): PluginRec[] {
         const provider = clean(r);
         if (!provider) continue;
         if (typeof r?.upstream === "string" && /^[a-z0-9.-]{1,253}$/.test(r.upstream)) provider.upstream = r.upstream;
+        // 接替内置厂商：bridge 写成 "local"（插件登记时是 { dimensio: "local" }，两种都认）
+        const takeover = typeof r?.takeover === "string" ? r.takeover : r?.takeover && typeof r.takeover === "object" ? r.takeover.dimensio : undefined;
+        if (typeof takeover === "string" && /^[a-z]{1,20}$/.test(takeover)) provider.takeover = takeover;
         const pl = r?.plugin && typeof r.plugin === "object" ? r.plugin : {};
         list.push({
           provider,

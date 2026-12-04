@@ -26,6 +26,10 @@
 // （claude-upstream.mjs），每个请求现选号、现注 token——换号发生在两次模型请求之间，正在跑的
 // 会话不中断、不用重发。此时当前号相关桶到 SOFT_SWITCH_PCT 就算「快满」，提前让位（还有更空的号时）。
 //
+// 冻结（claude-account.mjs setFreeze）：冻结的号不进任何候选——选号、核实余量、最早恢复时刻、智能分派都只看 routableAccounts()；
+// 绑在冻结号上的任务下一个请求就重新落位（分派记录理由 'frozen'）。激活号恒不冻结（claude-account 守着），
+// 所以路由关着、旁路请求用激活号的那几条路也碰不到冻结的号。
+//
 // config.json：claudeAutoSwitch: { enabled, strategy, returnToPrimary, seamless }（只改这一个键，同 claude-account.mjs 做法；
 // returnToPrimary 跟着 strategy 写，给还认它的老前端）。
 
@@ -33,7 +37,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { CONFIG_PATH } from '../config/index.mjs';
 import { CLAUDE_MODEL_DEFAULT } from '../config/capabilities.mjs';
-import { listAccounts, activeAccountId, setActive } from './claude-account.mjs';
+import { listAccounts, routableAccounts, accountFrozen, activeAccountId, setActive } from './claude-account.mjs';
 import { accountLimits, accountPlan } from './status.mjs';
 import { refreshAccounts, probedInfo } from './account-usage.mjs';
 import { DATA_ROOT } from './paths.mjs';
@@ -148,7 +152,7 @@ const labelOf = (id) => { const a = listAccounts().find((x) => x.id === id); ret
 // fallback：候选号全都「快满」时，退一步只排除真用满的——只在当前号已【真】用满时才这样退
 //（快满的号总比报错强）；当前号只是快满就别换到另一个快满的号，否则几个号之间来回倒、每倒一次重建一遍缓存。
 function pickUsable(model, { exclude, priority, fallback = false } = {}) {
-  const all = listAccounts().map((a, i) => ({ id: a.id, i })).filter((a) => a.id !== exclude);
+  const all = routableAccounts().map((a, i) => ({ id: a.id, i })).filter((a) => a.id !== exclude);
   let usable = all.filter((a) => !accountBlock(a.id, model));
   if (!usable.length && fallback && seamlessActive()) usable = all.filter((a) => !accountBlock(a.id, model, { soft: false }));
   if (!usable.length) return null;
@@ -173,7 +177,7 @@ function doSwitch(from, to, reason, model) {
 
 // 当前号（已判不可用）让位：核实其余号的余量再挑。
 async function leave(cur, block, model) {
-  await verify(listAccounts().map((a) => a.id).filter((id) => id !== cur));
+  await verify(routableAccounts().map((a) => a.id).filter((id) => id !== cur));
   const hard = accountBlock(cur, model, { soft: false });
   const best = pickUsable(model, { exclude: cur, priority: settings.strategy === 'primary', fallback: !!hard });
   // 只是快满（还没真用满）：理由记成 near:<桶>，文案说「快满了」。
@@ -186,7 +190,7 @@ async function decide(model) {
   const block = accountBlock(cur, model);
   if (settings.strategy === 'primary') {
     // 回到首选号：列表里排在当前号前面的号若看着已恢复，先核实再切回去。
-    const accts = listAccounts();
+    const accts = routableAccounts();
     const ahead = accts.slice(0, Math.max(0, accts.findIndex((a) => a.id === cur))).map((a) => a.id).filter((id) => !accountBlock(id, model));
     if (ahead.length || block) await verify(block ? accts.map((a) => a.id).filter((id) => id !== cur) : ahead);
     const best = pickUsable(model, { priority: true, fallback: !!accountBlock(cur, model, { soft: false }) });
@@ -244,7 +248,7 @@ export async function noteLimitHit(acct, { kind = 'rate_limit', type = '', reset
   if (listAccounts().length < 2) return null;
   if (smartActive()) {
     if (!sid) return null;
-    await verify(listAccounts().map((a) => a.id).filter((id) => id !== acct));
+    await verify(routableAccounts().map((a) => a.id).filter((id) => id !== acct));
     const e = dispatch.sessionLimitHit(sid, acct, model);
     return e ? { at: e.at, from: acct, to: e.to, fromLabel: labelOf(acct), toLabel: e.toLabel, reason: kind === 'auth' ? 'auth' : (type || 'limit'), model: model || '', sid } : null;
   }
@@ -256,7 +260,7 @@ export async function noteLimitHit(acct, { kind = 'rate_limit', type = '', reset
   }
   leaveMiss = null;
   routing = (async () => {
-    await verify(listAccounts().map((a) => a.id).filter((id) => id !== acct));
+    await verify(routableAccounts().map((a) => a.id).filter((id) => id !== acct));
     const best = pickUsable(model, { exclude: acct, priority: settings.strategy === 'primary', fallback: true });
     return best ? doSwitch(acct, best, kind === 'auth' ? 'auth' : (type || 'limit'), model) : null;
   })().finally(() => { routing = null; });
@@ -284,7 +288,7 @@ export function limitScope(acct, type, model) {
 export function poolAvailableAt(model) {
   if (!settings.enabled || listAccounts().length < 2) return 0;
   let best = Infinity;
-  for (const a of listAccounts()) {
+  for (const a of routableAccounts()) {
     const b = accountBlock(a.id, model, { soft: false });
     const at = b ? b.until : Date.now();
     if (at < best) best = at;
@@ -298,7 +302,7 @@ export function clearCooldown(id) { cooldown.delete(id); }
 // ---- 智能分派（实现在 account-router/，这里只接线：额度判断用上面的 accountBlock，状态落数据根）----
 const dispatchStore = createStore(path.join(DATA_ROOT, 'claude-pool-dispatch.json'));
 const dispatch = createDispatch({
-  listAccounts, accountLimits, planOf,
+  listAccounts: routableAccounts, allAccounts: listAccounts, frozen: accountFrozen, accountLimits, planOf,
   blocked: (id, model, opts) => accountBlock(id, model, opts),
   midSwitch: () => seamlessActive(),
   onChange: () => dispatchStore.schedule(),
@@ -311,7 +315,7 @@ dispatchStore.bind(() => dispatch.dump());
 let refreshing = false;
 function refreshStale() {
   if (refreshing) return;
-  const stale = listAccounts().map((a) => a.id).filter((id) => {
+  const stale = routableAccounts().map((a) => a.id).filter((id) => {
     const at = Math.max(0, ...Object.values(accountLimits(id)).map((b) => (b && b.at) || 0));
     return Date.now() - at > 30 * 60_000;
   });
@@ -328,6 +332,8 @@ export function dispatchPick(req) {
   return r;
 }
 export const dispatchBound = (sid) => (smartActive() ? dispatch.boundAccount(sid) : '');
+/** 这个会话主线程在用的号（用量弹层按它显示）；智能分派没开 / 还没分派过 → ''。 */
+export const dispatchSessionAccount = (sid) => (smartActive() && sid ? dispatch.sessionAccount(sid) : '');
 export const dispatchBegin = (task) => { if (task) dispatch.begin(task); };
 export const dispatchEnd = (task) => { if (task) dispatch.end(task); };
 // 用量与读数在代理开着时一律记（不只智能分派）：计量先学起来，切到智能分派时估计已经有了。
@@ -364,6 +370,7 @@ export function reasonText(reason) {
   if (reason === 'auth') return 'token 失效';
   if (reason === 'primary_back') return '首选号额度已恢复';
   if (reason === 'no_fable') return '该号没有 Fable 额度';
+  if (reason === 'frozen') return '原来的号被冻结了';
   return SMART_REASON[reason] || '额度已满';
 }
 

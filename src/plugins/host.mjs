@@ -12,7 +12,7 @@
 //              ctx.ops.call(name, args, { who })      以某个身份调只读的 agent 操作（sessions.list 之类，plugins/ops-call.mjs）
 //              ctx.bus.{ publish, publishAll }         往前端实时总线推事件
 //              ctx.dataDir                            插件自己的数据目录（<数据根>/plugin-data/<id>/，用到时才建）
-//              ctx.runtime                            { production, noAuth, port, dataRoot, programRoot }
+//              ctx.runtime                            { production, noAuth, port, dataRoot, programRoot, multiUser }
 //   运行环境   ctx.chat.{ run, history, usage, reset, sessionOf, configure }   以授权账号 / 沙箱跑一轮无人值守的 Claude（plugins/chat.mjs）
 //              ctx.sandbox(key, { web })                    插件自管的隔离工作区（不用建账号），句柄能当 as 用
 //              ctx.files.{ put, write, append, read, list, remove, root, path } / ctx.share.{ space, chat, chats, chatLog }
@@ -46,7 +46,8 @@ import { notePush } from '../runtime/push-notices.mjs';
 import { randomUUID } from 'node:crypto';
 import { setInternalRouter, identityOfCtx } from '../agent-api/internal.mjs';
 import { startMarketWatcher, setUpdatesPublisher, setRevokeNotifier } from './market.mjs';
-import { provideModelService, addModelMiddleware, DEFAULT_MODEL_AGENTS } from '../runtime/model-services.mjs';
+import { provideModelService, addModelMiddleware, MODEL_AGENTS } from '../runtime/model-services.mjs';
+const AGENT_LABELS = { claude: 'Claude', dimensio: 'dimensio', codex: 'Codex', agy: 'Antigravity' };
 import { checkTool, checkHook, checkWho, TOOL_AGENTS } from './claude-tools.mjs';
 import { subscribe, EVENT_NAMES, emitBridgeEvent } from './events.mjs';
 import { makeNet } from './net.mjs';
@@ -56,7 +57,8 @@ import { addChannel } from './channels.mjs';
 import { addAuthProvider } from './auth-providers.mjs';
 import { registerSocket, dropPluginSockets, attachPluginSockets } from './sockets.mjs';
 import { makeUi, watchUi } from './ui.mjs';
-import { claudeMemoryDir, claudeMemoryInfo } from './claude-memory.mjs';
+import { claudeMemoryDir, claudeMemoryInfo, claudeInstructionFiles } from './claude-memory.mjs';
+import { checkMode } from '../runtime/claude-modes.mjs';
 import { makeOps } from './ops-call.mjs';
 import { ensureClaudeProject } from './claude-project.mjs';
 
@@ -190,13 +192,24 @@ function installMixins() {
       if (bad.length || !agents.length) throw new Error(`ctx.claude.permission 的 agents 只认 claude / agy（给了「${bad.join('、')}」）`);
       return ctx.contribute(CLAUDE_SLOT, { kind: 'permission', fn, who: opts.who || 'host', timeout: opts.timeout, agents: [...new Set(agents)] });
     },
-    // 消息改写：fn({ message, attachments }, turn) 回 { message?, prepend?, append?, attachments? }
+    // 消息改写：fn({ message, attachments }, turn) 回 { message?, prepend?, append?, attachments?（追加）, dropAttachments?（拿掉）, hint? }
     input: (fn, opts = {}) => { if (typeof fn !== 'function') throw new Error('ctx.claude.input 要一个函数'); checkWho(opts.who); return ctx.contribute(CLAUDE_SLOT, { kind: 'input', fn, who: opts.who || 'host', timeout: opts.timeout }); },
     // 每轮参数：fn(turn) 回 { model?, effort?, env?, settings?, agents?, additionalDirectories?, append? }
     options: (fn, opts = {}) => { if (typeof fn !== 'function') throw new Error('ctx.claude.options 要一个函数'); checkWho(opts.who); return ctx.contribute(CLAUDE_SLOT, { kind: 'options', fn, who: opts.who || 'host', timeout: opts.timeout }); },
     // 记忆目录（plugins/claude-memory.mjs）：memoryDir(path) → 绝对路径 | null；memoryInfo(path) → { dir, exists, index, files } | null
     memoryDir: (p, opts) => claudeMemoryDir(p, opts),
     memoryInfo: (p, opts) => claudeMemoryInfo(p, opts),
+    // 这个工作目录 Claude Code 会读的 CLAUDE.md（同上，只列位置）：[{ path, scope: 'user' | 'project' | 'local', size }] | null
+    instructionFiles: (p, opts) => claudeInstructionFiles(p, opts),
+    // ── 九期：运行模式（runtime/claude-modes.mjs）──
+    // 档位菜单里多一项，新对话里选、之后跟着会话走。base 'clean'（缺省，也是现在唯一的）= 净室：系统提示词整段由
+    // launch(turn) 给，其余（预设提示词、bridge 提示段与工具、MCP、技能、子 agent、CLI 自动注入的 CLAUDE.md / 记忆）都不进来。
+    // spec：{ label, description?, icon?（16×16 线稿路径 d）, who?, base?, timeout?, launch(turn) → { systemPrompt, tools?, ownTools? } }
+    mode: (id, spec) => {
+      const norm = checkMode(id, spec);
+      checkWho(spec.who);
+      return ctx.contribute(CLAUDE_SLOT, { kind: 'mode', id, spec: norm, who: spec.who || 'host' });
+    },
     // 确保某个文件夹是 Claude 项目（plugins/claude-project.mjs）：已是就返回，不是就建 → { id, name, path, created }
     ensureProject: (p, opts) => ensureClaudeProject(p, opts),
   }));
@@ -217,9 +230,10 @@ function installMixins() {
       ctx.onDispose(() => h.dispose());
       return h;
     },
-    // 插件只能直接给这两家；codex 只收带 Responses 端点的服务（模型中心的网关给），插件这边先不开放
-    agents: () => DEFAULT_MODEL_AGENTS.map((id) => ({
-      id, label: id === 'claude' ? 'Claude' : 'dimensio',
+    // codex（12-04 起）：protocol 'openai' 的插件服务点了 codex，模型网关自动给它出一个 Responses 端点（model-services.mjs）；
+    // codex 扩展关着时 available=false
+    agents: () => MODEL_AGENTS.map((id) => ({
+      id, label: AGENT_LABELS[id] || id,
       available: id === 'claude' || kernel.isActive(id),
     })),
     // 模型请求中间件：fn({ provider, model, owner, body }) 回新的请求体（或不回 = 不改）。only: 'own'（只管自己提供的服务）| 'all'（缺省）

@@ -119,3 +119,45 @@ test('状态视图：每个号在跑几个任务、最近的分派', () => {
   assert.equal(st.log[0].kind, 'place');
   assert.equal(st.log[0].label, '帮我改个按钮');
 });
+
+test('原号被冻结：段中、没开无缝换号也在下一个请求换走，记成从它换走', () => {
+  const all = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
+  let frozen = new Set();
+  const d = createDispatch({
+    listAccounts: () => all.filter((x) => !frozen.has(x.id)),
+    allAccounts: () => all,
+    frozen: (id) => frozen.has(id),
+    accountLimits: () => fresh(),
+    planOf: () => 'max5x',
+    blocked: () => null,
+    midSwitch: () => false,
+  });
+  const r1 = d.pick({ sid: 's1', model: 'claude-opus-5-5' });
+  d.begin(r1.task);
+  frozen = new Set([r1.acct]);
+  const r2 = d.pick({ sid: 's1', model: 'claude-opus-5-5' });
+  assert.notEqual(r2.acct, r1.acct);
+  assert.equal(r2.entry?.kind, 'move');
+  assert.equal(r2.entry?.reason, 'frozen');
+  assert.equal(r2.entry?.from, r1.acct);
+  assert.equal(r2.entry?.fromLabel, r1.acct === 'a' ? 'A' : 'B', '冻结的号也认得出名字');
+});
+
+test('用量弹层认会话的号：主线程绑的号，不被分到别处的子 agent 带偏；重启读回也认得；没分派过的会话不瞎猜', () => {
+  const { d } = setup({
+    limits: { a: fresh(), b: fresh(), c: fresh() },
+    blockedFor: (id, model) => (id === 'a' && /fable/.test(model) ? { until: Infinity, type: 'seven_day_overage_included' } : null),
+  });
+  const main = d.pick({ sid: 's1', model: 'claude-opus-5-5' });
+  run(d, main, 0.5);
+  assert.equal(main.acct, 'a');
+  const fable = d.pick({ sid: 's1', agent: 'ag2', model: 'claude-fable-5-2' });
+  d.begin(fable.task);
+  assert.notEqual(fable.acct, 'a');   // 子 agent 去了别的号（最近一个请求是它的）
+  assert.equal(d.sessionAccount('s1'), 'a');
+  assert.equal(d.sessionAccount('nope'), '');
+  const saved = JSON.parse(JSON.stringify(d.dump()));
+  const { d: d2 } = setup({ limits: { a: fresh(), b: fresh(), c: fresh() } });
+  d2.load(saved);
+  assert.equal(d2.sessionAccount('s1'), 'a');   // 重启后还没发请求：看落盘的主线程绑定
+});

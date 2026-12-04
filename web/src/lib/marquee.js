@@ -21,6 +21,8 @@ export function marquee(node) {
     else { delete node.dataset.ov; stop(); }
   };
   const start = () => {
+    // 有子会话的行悬停时标题框会先收窄（CSS 过渡），开滚前按眼下宽度重量一次溢出
+    ov = inner.scrollWidth - node.clientWidth;
     if (!(ov > 1)) return;
     // 行尾多一枚按钮（子会话折叠钮）时渐隐区更宽，由 CSS 的 --mq-fade 给出，滚动终点跟着落在渐隐起点
     const dist = ov + (parseFloat(getComputedStyle(node).getPropertyValue('--mq-fade')) || FADE_R);
@@ -36,7 +38,8 @@ export function marquee(node) {
   row.addEventListener('pointerenter', enter);
   row.addEventListener('pointermove', arm);
   row.addEventListener('pointerleave', leave);
-  const ro = new ResizeObserver(measure);   // 侧栏拉动改宽 → 实时重量溢出
+  // 侧栏拉动改宽 / 悬停收窄 → 实时重量溢出；正滚着就按新宽度改滚动终点
+  const ro = new ResizeObserver(() => { measure(); if ('run' in node.dataset) start(); });
   ro.observe(node);
   const mo = new MutationObserver(() => { stop(); measure(); });   // 标题改名 → 复位重量
   mo.observe(inner, { childList: true, characterData: true, subtree: true });

@@ -216,8 +216,8 @@ test('号池：认不出的字段（groups 等）读写一圈不丢；credential
   assert.equal(saved.claudeActiveAccount, 'a-2');
   assert.deepEqual(credentialFor('u:alice', 'u:alice'), { accountId: 'a-2', token: '' });
   assert.deepEqual(credentialFor('admin', 'g:team-a'), credentialFor('u:bob', 'u:bob'), 'actor / scope 今天不参与选号');
-  // 安全视图不带任何新字段
-  assert.deepEqual(Object.keys(claudeAccounts.listAccounts()[0]).sort(), ['active', 'hasToken', 'id', 'label', 'plan', 'tokenTail']);
+  // 安全视图不带认不出的字段（groups / futureField）；冻结三项是号池「冻结」给前端的
+  assert.deepEqual(Object.keys(claudeAccounts.listAccounts()[0]).sort(), ['active', 'frozen', 'frozenAt', 'frozenUntil', 'hasToken', 'id', 'label', 'plan', 'tokenTail']);
   assert.deepEqual(accountGroups(one), ['team-a']);
   assert.deepEqual(accountGroups({ groups: ['ok', '../bad', '_x'] }), ['ok']);
   assert.deepEqual(accountGroups({}), []);

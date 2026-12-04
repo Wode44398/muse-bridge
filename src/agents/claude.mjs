@@ -130,7 +130,7 @@ export async function runClaudeChat(req, res, input) {
         if (!snap && !run.userStopped && !run.abort.signal.aborted) {
           closeTurn(run);
           // 干活时选的绕过权限（官方「这一轮结束后开启」）：定局了，停放前切过去（runtime/permissions.mjs deferredModeFor）
-          const dm = permPolicy !== 'host' ? deferredModeFor(ctx, msg.session_id || run.gen.sessionId, run.runPermMode) : null;
+          const dm = permPolicy !== 'host' ? deferredModeFor(ctx, msg.session_id || run.gen.sessionId, run.runPermMode, { autoBlock: run.autoBlock }) : null;
           if (dm) { try { await run.q.setPermissionMode(dm); notePermMode(run, dm, 'user'); } catch (e) { console.log('[claude] deferred setPermissionMode failed:', e && e.message); } }
           if (await parkWarm(run, msg.session_id || run.gen.sessionId)) continue;
         }

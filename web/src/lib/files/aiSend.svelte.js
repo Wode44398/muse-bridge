@@ -13,6 +13,7 @@ import { WINDOW_PAGE, isPageWindow, hasDesktopPageWindows, routeToPageWindow } f
 
 export class AiSend {
   item = $state(null);       // 要发送的那一项；null＝弹层没开
+  more = $state.raw([]);    // 跟着一起发的其余几项（多选）：能发给谁由第一项定，它们只在目标是对话时跟着挂进同一个输入栏
   view = $state('root');     // 菜单层级：root（Claude / Media Studio）/ studio（创作页）/ video（这张图用作）/ chat（选择对话）
   chat = $state(null);       // 「选择对话」层：{ target, from, sessions, loading, q }
   #o;
@@ -28,7 +29,7 @@ export class AiSend {
     return { ...c, claude: agentOn('claude'), agy: agentOn('agy'), studio: g && (c.video || c.image || c.audio || c.music), video: c.video && g, image: c.image && g, audio: c.audio && g, music: c.music && g };
   });
 
-  open(item) { this.item = item; this.view = 'root'; this.chat = null; }
+  open(item, more = []) { this.item = item; this.more = [...more]; this.view = 'root'; this.chat = null; }
   close() { this.item = null; this.view = 'root'; this.chat = null; }
 
   pick(target) {
@@ -70,15 +71,27 @@ export class AiSend {
   });
 
   async send(item, target, slot, sess) {
+    const more = this.more; this.more = [];
     const destScreen = target === 'claude' ? 'claude' : target === 'agy' ? 'agy' : 'studio';
     const crossWin = isPageWindow() && WINDOW_PAGE !== destScreen && hasDesktopPageWindows();
     const agyMod = !crossWin && target === 'agy' ? await ensureModule('agy') : null;
+    const attachTo = { fn: null };
     await sendFileToAi(item, target, slot, sess, {
       kindOf: this.#o.kindOf,
-      material: this.#o.material,
+      // 其余几项的素材跟第一项一起备好（同一条备素材的路），第一项挂上去的那一刻接着挂进同一个对话。
+      // 不能等挂的时候再备：那时多半已经切到对话页，文件页卸载了，备素材要读的位置 / 工作空间状态已经不在
+      material: async (it, direct) => {
+        const first = await this.#o.material(it, direct);
+        if (first && more.length && (target === 'claude' || target === 'agy')) {
+          const rest = [];
+          for (const x of more) { const a = await this.#o.material(x, direct); if (a) rest.push(a); }
+          attachTo.fn = (attach) => { for (const a of rest) attach(a); };
+        }
+        return first;
+      },
       readText: this.#o.readText,
       toast: this.#o.toast,
-      chats: crossWin ? {
+      chats: this.#withMore(attachTo, crossWin ? {
         claude: {
           current: () => null,
           newChat: () => {},
@@ -99,11 +112,20 @@ export class AiSend {
           attach: (attachment) => compose.attachments.push(attachment),
         },
         ...(agyMod?.agyFileTarget ? { agy: agyMod.agyFileTarget } : {}),
-      },
+      }),
       studio: crossWin
         ? { push: (it) => { void routeToPageWindow({ key: 'studio', action: 'studio-inbox', item: it }); } }
         : { push: (it) => studioInbox.items.push(it) },
       navigate: (screen) => { if (!crossWin) ui.screen = screen; },
     });
+  }
+  // 给各个对话目标的 attach 包一层：第一项挂上以后，接着把其余几项挂进去
+  #withMore(attachTo, chats) {
+    const out = {};
+    for (const k of Object.keys(chats)) {
+      const c = chats[k];
+      out[k] = { ...c, current: () => c.current(), newChat: () => c.newChat(), load: (id) => c.load(id), attach: (a) => { c.attach(a); const fn = attachTo.fn; attachTo.fn = null; if (fn) fn((x) => c.attach(x)); } };
+    }
+    return out;
   }
 }

@@ -22,8 +22,8 @@
   // （输入建议 / 思考动画 / 自动压缩点，原在「通用」）。号池等原本只在控制台的配置，
   // 服务端开了 settingsGate 才能远程改——只放「改了也断不了连接」的，见 lib/agentSettings.svelte.js。
   // 2026-10-21 设置外壳合一（维护者：只要两套）：单页模式（只开着 Claude）也用这一套，原 claude.ai 风那套
-  // （components/settings/Sec*）下线；它独有的东西并进来——「关于」页的软件更新 / 自动检查更新 / 安装权限 / 新版本说明 /
-  // 版本历史 / 这台手机信息与服务器公网地址、后端状态，「通用」的后台运行，端口转发的「打开」。
+  // （components/settings/Sec*）下线；它独有的东西并进来——「关于」页的软件更新 / 自动检查更新 / 安装权限 / 更新日志 /
+  // 这台手机信息与服务器公网地址、后端状态，「通用」的后台运行，端口转发的「打开」。
   // 直达分区（lib/settingsNav 的 openSettings('xxx')）两套外壳共用一套名字，见下面的 deepStack。
   import { setContext, untrack } from 'svelte';
   import { ui, me, rootScreen } from '../lib/state.svelte.js';
@@ -41,9 +41,10 @@
   // 子 agent 调用策略子页的「离开前确认」登记处（不带依赖的小文件；子页正文与状态模块都是懒加载的，见 settings/ios/dispatch.svelte.js）
   import { dispatchHasUnsaved } from './claude/dispatch/leaveGuard.js';
   import { extensionsNav } from '../lib/extensionsNav.svelte.js';
-  import { ds, prefLabel } from '../lib/dimensioSettings.svelte.js';
+  import { ds, prefLabel, prefGroups, prefGroupLabel } from '../lib/dimensioSettings.svelte.js';
   import { goto } from '../lib/pageMorph.js';
   import GlassButton from './ios27/GlassButton.svelte';
+  import Sym from './ios27/Sym.svelte';
   import Customize from './ext/Customize.svelte';
   import HomeLayoutPanel from './settings/HomeLayoutPanel.svelte';   // 「主页」分区：主页入口的顺序与显隐
   import PageGrantsPanel from './settings/PageGrantsPanel.svelte';   // 「页面权限」分区：插件页面拿到的权限，逐项撤销
@@ -63,16 +64,26 @@
   import { createAgents, createPolicy, createStudio, createAgy, createCodex } from './settings/ios/agents.svelte.js';
   import { createAccount } from './settings/ios/account.svelte.js';
   import { createWallpaper } from './settings/ios/wallpaper.svelte.js';
+  import { wp } from '../lib/wallpaper.svelte.js';
+  import { tuneTitle, wpTunable } from '../lib/wallpaperTune.svelte.js';
   import { createUpdate, createAbout, createFeedback } from './settings/ios/about.svelte.js';
   import { createSrvAdminProbe, createExtProbe, createHubPresence } from '../lib/settings/common.svelte.js';
   import { warmSettingsBodies } from '../lib/settings/warm.js';
   import RootPages from './settings/ios/RootPages.svelte';
+  import ChangelogList from './settings/ChangelogList.svelte';
   import PrefsPages from './settings/ios/PrefsPages.svelte';
   import AgentPages from './settings/ios/AgentPages.svelte';
   import WallpaperPages from './settings/ios/WallpaperPages.svelte';
   import DevicePages from './settings/ios/DevicePages.svelte';
   import WallpaperStage from './settings/ios/WallpaperStage.svelte';
   import SettingsDialogs from './settings/ios/SettingsDialogs.svelte';
+  import ServerPages from './settings/ios/ServerPages.svelte';
+  import PickMenu from './settings/ios/PickMenu.svelte';
+  import { createOverview, pageName } from './settings/ios/overview.svelte.js';
+  import { createServer } from './settings/ios/server.svelte.js';
+  import { createSearch } from './settings/ios/search.svelte.js';
+  import { createPickMenu } from './settings/ios/menu.svelte.js';
+  import { createFly, flashRow } from './settings/ios/fly.js';
 
   // —— 外观：跟全局界面主题（全局统一：主页与 Claude 等分页同一份明暗）——
   const dark = $derived(ui.theme !== 'light');
@@ -90,7 +101,7 @@
     get dark() { return dark; }, get single() { return single; }, plat,
     get sliding() { return sliding; }, set sliding(v) { sliding = v; },
     nav: {
-      get stack() { return stack; }, push, pop, go, get cur() { return cur; }, get split() { return split; },
+      get stack() { return stack; }, push, pop, go, goFrom, jump, popTo, get cur() { return cur; }, get split() { return split; },
       openExtType, openRoutinesPage, titleOf, openPlg,
       get dpSlot() { return dpSlot; }, set dpSlot(v) { dpSlot = v; },
     },
@@ -120,11 +131,16 @@
   // 出不出现看 hub.ok（管理员的总览）|| cp.ok（能自定义 API 的成员自己的 Claude 服务），两样都是开设置才拉。
   // 直达这一页时数据多半还在路上：落定前先停在这页等，落定了确实两边都没有再退回去（见下面 deepStack 与退回的 effect）
   S.hub = createHubPresence();
+  // 总览（分页卡片、待办、功能扩展装没装）、服务器分组、搜索、宽屏的选择菜单
+  S.ov = createOverview(S);
+  S.srv = createServer(S);
+  S.search = createSearch(S);
+  S.menu = createPickMenu();
   // 子页正文的代码块（模型中心、各扩展的设置）空闲时先取上：点进去那一下页面推进来就是完整的，不再先空着等下载
   warmSettingsBodies();
   // 弹层总闸（左缘右滑 guard / 外壳 class:modal 都读它）：Claude 页的绕过权限确认、分支前缀编辑也登记在这里。
   // 模型中心的浮层（添加 / 服务详情，挂在 App 根上）开着也算弹层：设置别响应左缘右滑、顶栏去掉磨砂；调用策略子页里的浮层（dpModal）同理
-  const anyAgModal = $derived(!!S.pool.acctForm || !!S.pool.acctDel || !!S.pol.numEdit || !!S.ag.agLast || S.cl.bypassAsk || !!S.cl.prefixEdit || !!hubUi.sheet || !!S.dm.dmEdit || S.dm.dmPicking || S.st.stModal || S.agy.agyModal || S.codex.cxModal || S.dp.dpModal);
+  const anyAgModal = $derived(!!S.menu.menu || !!S.srv.folderEdit || S.srv.folderPicking || S.srv.restart === 'ask' || S.ov.restartAsk || !!S.pool.acctForm || !!S.pool.acctDel || !!S.pol.numEdit || !!S.ag.agLast || S.cl.bypassAsk || !!S.cl.prefixEdit || !!hubUi.sheet || !!S.dm.dmEdit || S.dm.dmPicking || S.st.stModal || S.agy.agyModal || S.codex.cxModal || S.dp.dpModal);
   S.acc = createAccount(S);
   S.wpc = createWallpaper(S);
   S.up = createUpdate();
@@ -137,9 +153,10 @@
   const TITLES = {
     root: () => t('设置'), general: () => t('通用'), notify: () => t('通知'), 'notify-tone': () => t('提示音'), 'notify-vibe': () => t('振动方式'), language: () => t('语言'), thinkmark: () => t('思考动画'), appearance: () => t('外观'),
     home: () => t('主页'), 'page-grants': () => t('页面权限'), wallpaper: () => t('壁纸'), flux: () => t('流体壁纸'), agentapi: () => t('Agent 接入'), 'model-hub': () => t('模型中心'),
-    phone: () => t('手机操控'), devices: () => t('设备'), 'fwd-new': () => t('新的转发'), about: () => t('关于'), history: () => t('版本历史'),
+    phone: () => t('手机操控'), devices: () => t('设备'), 'fwd-new': () => t('新的转发'), about: () => t('关于'), changelog: () => t('更新日志'),
     account: () => (me.kind === 'none' ? t('登录') : t('账户')), policy: () => t('额度与注册'), extensions: () => t('扩展'),
     studio: () => 'Media Studio', 'cl-dispatch': () => t('子 agent 调用策略'), 'dm-dispatch': () => t('子 agent 调用策略'),
+    overview: () => t('总览'), 'srv-members': () => t('成员与额度'), 'srv-folder': () => t('默认文件夹'),
     ...CL_GROUP,
     ...Object.fromEntries(Object.entries(CL_CHOICE).map(([pid, key]) => [pid, () => csLabel(key)])),
   };
@@ -154,14 +171,16 @@
   function titleOf(pid) {
     if (TITLES[pid]) return TITLES[pid]();
     if (pid.startsWith('plg-')) return panelTitle(pluginPanels.list.find((x) => 'plg-' + x.id === pid));
-    if (pid.startsWith('ag-')) { const id = pid.slice(3); return agentById(id)?.label || (id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : id); }
+    if (pid.startsWith('ag-')) { const id = pid.slice(3); return pageName(id, agentById(id)); }
     if (pid.startsWith('st:')) return S.st.stTitles[pid] || '';
     if (pid.startsWith('agy:')) return S.agy.agyTitles[pid] || '';
     if (pid.startsWith('cx:')) return S.codex.cxTitles[pid] || '';
+    if (pid.startsWith('dm:g:')) { const g = prefGroups().find((x) => x.id === pid.slice(5)); return g ? prefGroupLabel(g) : ''; }
     if (pid.startsWith('dm:')) return DM_TITLE[pid.slice(3)]?.() || '';
     if (pid.startsWith('dp:')) { const p = ds.prefs?.items?.find((x) => x.key === pid.slice(3)); return p ? prefLabel(p) : ''; }
     if (pid.startsWith('acct:')) return accLabel(S.pool.acctById(pid.slice(5))?.label || '') || t('账号');
     if (pid.startsWith('device:')) return devices.list.find((d) => d.id === pid.slice(7))?.name || t('设备');
+    if (pid.startsWith('wpt:')) return wpTunable(pid.slice(4)) ? tuneTitle(pid.slice(4)) : '';
     return '';
   }
   // 外部入口直达某页（侧栏菜单「设置 / 关于与更新」、主页账户卡「账户」、输入框电脑芯片「管理设备…」、
@@ -182,8 +201,10 @@
     if (s === 'connection' || s === 'connect') return ['root', 'about'];   // 服务器地址、线路、公网地址都在「关于」
     if (s === 'devices' || s === 'localpc') return S.dev.hasDevices ? ['root', 'devices'] : ['root'];
     if (s === 'phone') return S.phone.hasPhoneCtrl ? ['root', 'phone'] : ['root'];
-    if (s === 'wallpaper') return single ? ['root'] : ['root', s];
-    // 主页入口的排序 / 显隐：单页模式没有主页，落根页（同壁纸）
+    // 壁纸 12-04 并进了「外观」页；流体壁纸参数是外观页里推入的一页（只有暗色主题用着流光时有）
+    if (s === 'wallpaper' || s === 'appearance') return ['root', 'appearance'];
+    if (s === 'flux') return !single && ui.glassMode === 'A' && wp.dark === 'flux' ? ['root', 'appearance', 'flux'] : ['root', 'appearance'];
+    // 主页入口的排序 / 显隐：单页模式没有主页，落根页
     if (s === 'home' || s === 'home-layout') return single ? ['root'] : ['root', 'home'];
     // 页面权限：授权跟人走，单页模式也有；没登录没有授权可看
     if (s === 'page-grants' || s === 'grants') return me.kind === 'none' ? ['root'] : ['root', 'page-grants'];
@@ -192,6 +213,10 @@
     // 桌面设置同一个思路（探针落定前「分区被收走就回通用」不判扩展）
     if (s === 'extensions') return me.kind === 'none' ? ['root'] : ['root', 'extensions'];
     if (s === 'agentapi' || s === 'agent-api') return S.dev.hasDevices ? ['root', 'agentapi'] : ['root'];
+    // 服务器分组：默认文件夹（老名字「工作空间」也指过来）、成员与额度（原「额度与注册」页）
+    if (s === 'srv-folder' || s === 'folder' || s === 'vault' || s === 'workspace') return me.kind === 'admin' ? ['root', 'srv-folder'] : ['root', 'account'];
+    if (s === 'srv-members' || s === 'policy' || s === 'members') return me.kind === 'admin' ? ['root', 'srv-members'] : ['root'];
+    if (s === 'overview') return ['root', 'overview'];
     // 模型中心：老入口名（模型服务 / 自定义 API 的 providers、cproviders）一并指过来。数据还没拉到时先当它在
     // （mhMaybe），拉到了确实没有再由下面的收尾 effect 退回去——不然冷开设置直达这一页会先被打回首页
     if (s === 'model-hub' || s === 'modelhub' || s === 'models' || s === 'providers' || s === 'cproviders') return S.hub.maybe() ? ['root', 'model-hub'] : ['root'];
@@ -208,7 +233,7 @@
   // 双栏时它画在左列，stack[1] 是右侧当前分区（左列高亮它），再往里的子页照旧在右侧推入 / 返回。
   // 双栏下栈至少两层（没指定分区时落「通用」，同桌面设置）；折回手机宽度时同一份栈照旧逐页显示。
   const split = $derived(layout.side);
-  const SPLIT_HOME = 'general';
+  const SPLIT_HOME = 'overview';
   const deep = settingsNav.sec;
   settingsNav.sec = null;
   let stack = $state(withHome(deepStack(deep)));
@@ -219,6 +244,7 @@
   let navSp = null;
   // 推入 / 返回的位移量程：手机＝整块面板宽；双栏＝右侧那一栏宽（子页只在右栏里推）
   let panelBoxW = $state(400), detailW = $state(400);
+  let panelEl = $state();
   const panelW = $derived(split ? detailW : panelBoxW);
   const depth = $derived(stack.length);
   // 设置开着时展开 / 合上折叠屏（或拉宽 / 拉窄窗口）：两种形态的页面是各自重挂的——
@@ -228,7 +254,7 @@
   $effect(() => {
     const s = split;
     untrack(() => {
-      navSp?.cancel(); navSp = null; navX = 0; navBusy = false; dragX = 0;
+      cancelNav(); navSp = null; navX = 0; navBusy = false; dragX = 0;
       scrolled = {};
       if (s && stack.length < 2) stack = withHome(stack);
     });
@@ -237,7 +263,7 @@
   function go(pid) {
     if (!split) { push(pid); return; }
     if (closing) return;
-    navSp?.cancel(); navX = 0; navBusy = false;
+    cancelNav(); navX = 0; navBusy = false;
     if (stack.length === 2 && stack[1] === pid) return;
     // 右栏正开着调用策略子页、里面有没保存的改动：先由它问一句（dpLeave），答应了才换分区
     S.dp.dpLeave(() => {
@@ -247,24 +273,51 @@
   }
   // 左列高亮的分区（手机上没有）
   const cur = $derived(split ? stack[1] || '' : '');
-  function push(pid) {
+  // 推入时的共享元素（品牌标飞进头图）与搜索跳过来那一行的高亮：settings/ios/fly.js
+  const fly = createFly(() => panelEl, () => panelW);
+  function cancelNav() { navSp?.cancel(); fly.end(); }
+  function push(pid, from = null) {
     if (navBusy || closing) return;
-    navSp?.cancel();
+    cancelNav();
     navBusy = true;
     navX = panelW;
     scrolled[pid] = 0;
     stack.push(pid);
     requestAnimationFrame(() => {
+      if (from) fly.start(from, navX);
       // 带一点初速度起步（系统的推入是「一按就走」，从静止起步的弹簧前 100ms 看着发黏）
       navSp = spring({ from: panelW, to: 0, velocity: -2.2 * panelW, ...NAV_SPRING.open, restDist: 0.4, restVel: 4,
-        onUpdate: (x) => (navX = x), onDone: () => { navX = 0; navBusy = false; } });
+        onUpdate: (x) => { navX = x; fly.to(x); }, onDone: () => { navX = 0; navBusy = false; fly.end(); } });
+    });
+  }
+  // 从分页卡片 / 分页那一行点进去：手机上带共享元素推入，宽屏换右栏
+  function goFrom(pid, from) { if (split) go(pid); else push(pid, from); }
+  // 宽屏的面包屑：点前面某一级＝退回那一层
+  function popTo(i) {
+    if (i < 1 || i >= stack.length - 1) return;
+    S.dp.dpLeave(() => { cancelNav(); navX = 0; navBusy = false; stack = stack.slice(0, i + 1); });
+  }
+  // 搜索结果：跳到那一页（手机上中间几层直接叠好、最后一页照常推进来），再把那一行亮两下
+  function jump(it) {
+    if (it.k === 'feedback') { S.fb.openFeedback(); return; }
+    if (it.k?.startsWith('console:')) { S.srv.open(it.k.slice(8)); return; }
+    for (const [p, tt] of Object.entries(it.titles || {})) {
+      if (p.startsWith('cx:')) S.codex.cxTitles[p] = tt; else if (p.startsWith('agy:')) S.agy.agyTitles[p] = tt;
+    }
+    const want = it.stack || [];
+    if (!want.length) return;
+    S.dp.dpLeave(() => {
+      cancelNav(); navX = 0; navBusy = false;
+      if (split) stack = ['root', ...want];
+      else { stack = ['root', ...want.slice(0, -1)]; push(want[want.length - 1]); }
+      if (it.k) flashRow(() => panelEl, () => split, it.k);
     });
   }
   function pop(velocity = 0) {
     if (stack.length < (split ? 3 : 2)) return;   // 双栏时右侧分区的第一页不再往回退（根页一直在左列）
     // 顶上是调用策略子页、里面有没保存的改动：先由它问一句，答应了才退（别的页 dpLeave 直接放行）
     S.dp.dpLeave(() => {
-      navSp?.cancel();
+      cancelNav();
       navBusy = true;
       navSp = spring({ from: navX, to: panelW, velocity, ...NAV_SPRING.close, restDist: 0.4, restVel: 4,
         onUpdate: (x) => (navX = x), onDone: () => { stack.pop(); navX = 0; navBusy = false; } });
@@ -279,7 +332,7 @@
       if (isFeedbackSec(s)) { S.fb.openFeedback(); return; }
       const want = deepStack(s);
       // 已经在要去的那一页上就不动（比的是目标栈的最后一页：直达「Claude › 子 agent 调用策略」这种三层的，人在 Claude 页上也要推过去）
-      if (want.length > 1 && stack[stack.length - 1] !== want[want.length - 1]) S.dp.dpLeave(() => { navSp?.cancel(); navX = 0; navBusy = false; stack = want; });
+      if (want.length > 1 && stack[stack.length - 1] !== want[want.length - 1]) S.dp.dpLeave(() => { cancelNav(); navX = 0; navBusy = false; stack = want; });
     });
   });
   // 冷开直达「模型中心」时数据还没到，deepStack 先让它停在那一页等（mhMaybe）；两边都拉完了确实没有这一页
@@ -290,7 +343,7 @@
     untrack(() => {
       const i = stack.indexOf('model-hub');
       if (i < 1) return;
-      navSp?.cancel(); navSp = null; navX = 0; navBusy = false;
+      cancelNav(); navSp = null; navX = 0; navBusy = false;
       stack = withHome(stack.slice(0, i));
     });
   });
@@ -302,7 +355,7 @@
       extensionsNav.id = null; extensionsNav.type = null;
       const i = stack.indexOf('extensions');
       if (i < 1) return;
-      navSp?.cancel(); navSp = null; navX = 0; navBusy = false;
+      cancelNav(); navSp = null; navX = 0; navBusy = false;
       stack = withHome(stack.slice(0, i));
     });
   });
@@ -372,7 +425,13 @@
     // 模型中心的浮层（添加服务 / 编辑 / 迁移）盖在设置上：正常由它自己挂的返回层先接住；万一没接住，
     // 这一下也只关浮层，不能连设置的页一起退掉
     if (hubUi.sheet) { closeHubSheet(); return; }
-    const { about, fb, acc, pool, pol, ag, cl, dm, wpc } = S;
+    const { about, fb, acc, pool, pol, ag, cl, dm, wpc, menu, srv, ov, search } = S;
+    if (menu.menu) { menu.close(); return; }
+    if (srv.folderPicking) { srv.folderPicking = false; return; }
+    if (srv.folderEdit) { if (!srv.folderEdit.busy) srv.folderEdit = null; return; }
+    if (srv.restart === 'ask') { srv.restart = ''; return; }
+    if (ov.restartAsk) { ov.restartAsk = false; return; }
+    if (search.active && stack.length === 1) { search.end(); return; }
     if (about.addrOpen) { about.addrOpen = false; return; }
     if (fb.fbOpen) { fb.fbOpen = false; return; }
     if (acc.acctAsk) { if (!acc.acctBusy) acc.acctAsk = null; return; }
@@ -399,6 +458,7 @@
   const TEXT_FIELD = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="number"], [contenteditable="true"]';
   function onKey(e) {
     if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || closing) return;
+    if (S.menu.menu) { e.preventDefault(); S.menu.close(); return; }
     if (hubUi.sheet || S.st.stModal || S.agy.agyModal || S.codex.cxModal || S.dp.dpModal || ui.serverAdminOpen) return;   // 浮层（模型中心的添加 / 编辑、调用策略子页里的选择器、服务端控制台等）自己接 Esc
     const a = document.activeElement;
     if (a && a.matches?.(TEXT_FIELD) && String(a.value ?? a.textContent ?? '').trim() && !a.closest('[role="alertdialog"]')) {
@@ -419,13 +479,13 @@
     // 调用策略子页：拖判定线期间（dpDrag / 按在手柄上）不接管；有没保存的改动时也不接管——右滑没法停下来问，改走返回钮
     guard: (e) => !(split || S.wpc.stage || sliding || S.about.addrOpen || S.fb.fbOpen || S.wpc.wpMenu || S.acc.acctAsk || S.acc.pw || anyAgModal || closing || navBusy || S.dp.dpDrag || S.dp.dpOwnsTouch(e) || dispatchHasUnsaved()),
     base: () => (stack.length > 1 ? navX : dragX), cur: () => (stack.length > 1 ? navX : dragX),
-    onStart: () => { navSp?.cancel(); swipeOn = true; dragging = true; if (stack.length > 1) navBusy = true; },
+    onStart: () => { cancelNav(); swipeOn = true; dragging = true; if (stack.length > 1) navBusy = true; },
     onMove: (x) => { if (stack.length > 1) navX = x; else dragX = x; },
     onEnd: () => { swipeEndAt = performance.now(); },
     onSettle: (go) => { swipeOn = false; swipeEndAt = performance.now(); dragging = false; if (!go) { if (stack.length > 1) { navX = 0; navBusy = false; } else dragX = 0; } },
     onDismiss: () => { if (stack.length > 1) { stack.pop(); navX = 0; navBusy = false; } else closeByDrag(); },
   });
-  $effect(() => () => { S.up.stopPoll(); navSp?.cancel(); });
+  $effect(() => () => { S.up.stopPoll(); cancelNav(); });
   // 服务器换了地址、App 自动跟过去时（lib/server.js 地址簿）「关于」里的服务器地址那一行要跟着刷新
   S.about.watchBase();
 </script>
@@ -435,15 +495,18 @@
   {#if pid === 'root' || pid === 'account'}<RootPages {pid} />
   {:else if pid === 'general' || pid === 'language' || pid === 'notify' || pid === 'notify-tone' || pid === 'notify-vibe'}<PrefsPages {pid} />
   {:else if pid === 'thinkmark'}<AgentPages {pid} />
-  {:else if pid === 'appearance'}<PrefsPages {pid} />
+  {:else if pid === 'appearance'}<PrefsPages {pid} />   <!-- 下半截是壁纸（PrefsPages 里挂 WallpaperPages）-->
   {:else if pid === 'home'}<HomeLayoutPanel variant="touch" />
   {:else if pid === 'page-grants'}<PageGrantsPanel variant="touch" />
-  {:else if pid === 'wallpaper' || pid === 'flux'}<WallpaperPages {pid} />
+  {:else if pid === 'wallpaper' || pid === 'flux' || pid.startsWith('wpt:')}<WallpaperPages {pid} />
   {:else if pid === 'agentapi'}<DevicePages {pid} />
   {:else if pid === 'model-hub'}<AgentPages {pid} />
   {:else if pid === 'phone' || pid === 'devices' || pid === 'fwd-new' || pid.startsWith('device:')}<DevicePages {pid} />
-  {:else if pid === 'about' || pid === 'history'}<RootPages {pid} />
-  {:else if pid === 'policy'}<AgentPages {pid} />
+  {:else if pid === 'about' || pid === 'overview'}<RootPages {pid} />
+  <!-- 更新日志：安卓 App 标出装着的那一版（「当前」）和还没装的（「未安装」） -->
+  {:else if pid === 'changelog'}<ChangelogList skin="ios" installed={S.plat === 'android' ? S.about.installedCode : 0} />
+  {:else if pid === 'srv-members' || pid === 'srv-folder'}<ServerPages {pid} />
+  {:else if pid === 'policy'}<ServerPages pid="srv-members" />
   {:else if pid === 'extensions'}
     <!-- seq：openPluginDetail 每次自增。设置已经开在「扩展」上时 Customize 不会重挂、只在挂载时读一次 extensionsNav.type，
          换 key 让它重挂一次，才会切到「功能扩展」、由 PluginsPanel 选中那个插件 -->
@@ -464,7 +527,7 @@
   {@const base = split ? 1 : 0}
   {@const top = nav || i === depth - 1}
   {@const under = !nav && i >= base && i === depth - 2}
-  <section class="pg" class:top class:under class:hidden={!top && !under} class:wide={DISPATCH_PAGES.includes(pid)}
+  <section class="pg" class:top class:under class:hidden={!top && !under} class:wide={DISPATCH_PAGES.includes(pid)} class:searching={pid === 'root' && !nav && S.search.active}
     style:transform={!nav && top && i > base ? `translate3d(${navX}px,0,0)` : under ? `translate3d(${-0.3 * (panelW - navX) * (navX < panelW ? 1 : 0)}px,0,0)` : null}
     style:--dim={under ? 0.1 * (1 - navX / Math.max(1, panelW)) : 0}
     aria-hidden={!top}>
@@ -476,7 +539,17 @@
     <div class="bar">
       {#if split && i === base}<span class="bar-trail"></span>
       {:else}<GlassButton symbol="chevron.backward" weight={600} aria={t('返回')} onclick={() => (nav ? close() : i === 0 ? back() : pop())} />{/if}
-      <span class="bar-title" class:on={(scrolled[pid] || 0) > 1}>{titleOf(pid)}</span>
+      {#if split && !nav}
+        <!-- 宽屏右栏顶上的面包屑：分区 › 子页 › …，前面几级点了退回那一层 -->
+        <nav class="crumb" class:solo={i === base} aria-label={t('位置')}>
+          {#each stack.slice(1, i + 1) as c, j (c + ':' + j)}
+            {#if j < i - 1}<button type="button" onclick={() => popTo(j + 1)}>{titleOf(c)}</button><Sym name="chevron.right" weight={600} size={10} class="crumb-sep" />
+            {:else}<span class:on={(scrolled[pid] || 0) > 1 || i > base}>{titleOf(c)}</span>{/if}
+          {/each}
+        </nav>
+      {:else}
+        <span class="bar-title" class:on={(scrolled[pid] || 0) > 1}>{titleOf(pid)}</span>
+      {/if}
       <span class="bar-trail"></span>
     </div>
   </section>
@@ -486,7 +559,7 @@
 <svelte:window onkeydown={onKey} />
 <div class="settings ios" class:dark class:split class:closing class:previewing={!!sliding} class:staged={!!S.wpc.stage} class:modal={S.about.addrOpen || S.fb.fbOpen || !!S.wpc.wpMenu || !!S.acc.acctAsk || !!S.acc.pw || anyAgModal}
   class:covered={ui.serverAdminOpen || ui.agentsOpen} class:solid-cover={ui.serverAdminOpen && !ui.agentsOpen} style:--sq={`url("${sq26}")`} use:edgeSwipe>
-  <div class="panel" class:dragging bind:clientWidth={panelBoxW} style:transform={dragX > 0 ? `translateX(${dragX}px)` : null}>
+  <div class="panel" class:dragging bind:this={panelEl} bind:clientWidth={panelBoxW} style:transform={dragX > 0 ? `translateX(${dragX}px)` : null}>
     {#if split}
       <!-- 双栏：左列＝根页（常驻导航），右栏＝stack[1…]（选中分区 + 它里面推入的子页） -->
       <div class="side">{@render pgSec('root', 0)}</div>
@@ -510,6 +583,8 @@
         </div>
       {/key}
     {/if}
+    <!-- 宽屏的选择菜单：锚在行尾的当前值上（面板是它的定位容器） -->
+    <PickMenu />
   </div>
 
   <!-- ── 壁纸实景舞台：设置页退开、主页即预览；上传壁纸的长按菜单（平铺在外壳里，玻璃要采得到底下的设置页） ── -->

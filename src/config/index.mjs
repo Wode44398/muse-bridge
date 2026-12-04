@@ -239,6 +239,22 @@ export function setRuntimePublicOrigin(url) {
 }
 export const configuredPublicOrigin = () => CONFIGURED_PUBLIC_ORIGIN;
 
+// 备用公网线路：同一台服务器的另外几个固定公网地址（比如主地址走 Cloudflare 隧道，再架一条经自己 VPS 反代进来的线路）。
+// 环境变量 BRIDGE_PUBLIC_ALT_ORIGINS（逗号分隔）/ config.json 的 publicAltOrigins（数组或逗号分隔）。
+// 只是告诉已登录的设备「这些地址后面也是我」（/api/app/server-info 地址簿的 alt）：设备换过去之前照样要 hello 验签
+// （签名绑着 Host，反代要原样传 Host），主地址连不上或明显更慢时自己换线路。分享链接等对外地址仍只用 PUBLIC_ORIGIN。
+export function parseAltOrigins(raw, primary = '') {
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  const out = [];
+  for (const item of list) {
+    let o = '';
+    try { const u = new URL(String(item || '').trim()); if (u.protocol === 'https:' || u.protocol === 'http:') o = u.origin; } catch {}
+    if (o && o !== primary && !out.includes(o)) out.push(o);
+  }
+  return out.slice(0, 4);
+}
+export const PUBLIC_ALT_ORIGINS = parseAltOrigins(process.env.BRIDGE_PUBLIC_ALT_ORIGINS || config.publicAltOrigins, CONFIGURED_PUBLIC_ORIGIN);
+
 
 // Local desktop app sets BRIDGE_NO_AUTH=1: this server instance is bound to
 // 127.0.0.1 and is NOT tunnel-exposed, so a token is pointless friction.

@@ -114,14 +114,8 @@ export const CLAUDE_SETTINGS = Object.freeze([
   { key: 'projectDailyThreads', group: 'project', scope: 'user', type: 'int', options: [20, 50, 100, 200], default: 100, shell: true,
     label: '每天最多新开讨论串', desc: '所有项目合计，防止协调者失控派活',
     optionLabels: ['20 条', '50 条', '100 条', '200 条'] },
-  // 讨论串模型：'inherit' = 跟项目对话（协调者）同一个；其余是 Claude 模型 id 或自定义模型 custom:<服务>:<型号>（清单在前端按
-  // caps + 自定义模型拼，服务端 setClaudeSettings 再按白名单收）。单个项目在项目概览里另选的优先（runtime/project-mode.mjs threadPrefs）
-  { key: 'projectThreadModel', group: 'project', scope: 'user', type: 'enum', options: 'dynamic', default: 'inherit', shell: true,
-    valueRe: /^(inherit|[\w.[\]-]{1,80}|custom:p-[0-9a-f]{6,12}:.{1,120})$/,
-    label: '讨论串模型', desc: '新开讨论串用的模型；协调者自己用输入框里选的模型。单个项目可以在项目概览里另选' },
-  { key: 'projectThreadEffort', group: 'project', scope: 'user', type: 'enum', options: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high', shell: true,
-    label: '讨论串推理强度', desc: '新开讨论串用的档位；协调者自己用输入框里选的档位。单个项目可以在项目概览里另选',
-    optionLabels: ['低', '中', '高', '超高', '最高'] },
+  // 原「讨论串模型」「讨论串推理强度」（projectThreadModel / projectThreadEffort）12-04 删掉：讨论串的模型、档位由协调者按活的难易
+  // 逐条定——子 agent 调用策略的「发起新会话」范围开着就写 auto:<档>，没开就自己挑（runtime/project-mode.mjs projectNudge）。存档里的旧值留在盘上不读
 
   // —— Git 与拉取请求 ——
   { key: 'branchPrefix', group: 'git', scope: 'user', type: 'string', default: 'claude', shell: true,

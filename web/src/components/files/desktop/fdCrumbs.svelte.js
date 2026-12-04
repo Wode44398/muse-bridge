@@ -1,43 +1,102 @@
-// 工作空间 · 桌面版（FilesDesktop）的地址栏：面包屑头部折叠（按缓存的自然宽度算档位）与地址编辑（点空白处 / Ctrl+L 换成完整路径输入）。
+// 工作空间 · 桌面版（FilesDesktop）的路径条：位置是第一段（带字形），后面是位置里的各级；放不下时先把位置收成一枚字形、
+// 再把紧挨着它的祖先收进「…」；段的进出与补位、进出文件夹时名字在行与路径条之间飞；地址编辑（点空白处 / Ctrl+L 换成完整路径输入）。
 // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图，见那边的 P。
-import { tick, untrack } from 'svelte';
+import { untrack } from 'svelte';
 import { t } from '../../../lib/i18n.js';
-import { foldAbs, isWinAbs, joinPath, splitAbs } from './fdLook.js';
+import { M } from '../../../lib/files/wsMotion.js';
+import { foldAbs, foldCrumbs, isWinAbs, joinPath, splitAbs } from './fdLook.js';
+import { createListFlip, flyText, ghostIn } from './fdMotion.js';
 
 export function createFdCrumbs(P) {
-  // 面包屑头部折叠：放不下就从根开始一段段收进「…」（点开是被收起的层级），尾巴＝当前目录永远露着。
-  // 首版靠 overflow:hidden 从右边裁，窄列里每一段都缩成两个字、当前目录反而看不见。
   let crumbsEl = $state();
-  let crumbHide = $state(0);
-  let crumbPop = $state(false);
-  let crumbSqueeze = $state(false);   // 头部已全部折叠仍溢出 → 允许当前段省略号
-  let locPop = $state(false);         // 窄列里的「位置」下拉（位置栏收起时的入口）
-  let addrEdit = $state(null);        // 地址栏编辑态：输入框里的路径文本（null＝显示面包屑）
+  let addrEdit = $state(null);        // 地址栏编辑态：输入框里的路径文本（null＝显示路径条）
   const addrOn = $derived(addrEdit !== null);
-  // 地址栏各段：{ label, rel }＝当前位置内（rel 相对位置根，''=根）；{ label, abs }＝位置根之上的
-  // 上级目录（E: › Vault 在 Claude 位置之上），点它按绝对路径换到含它的位置（E:\ 那个），
-  // 没有位置含它就只显示不可点（ok=false）。
+
+  // 各段：{ key, label, rel }，rel 相对位置根（''＝根）。位置根之上的上级目录不摆在这里——
+  // 往上走用 ↑（落进含它的那个位置），或者点空白处直接输路径。
+  const recentOnly = $derived(P.mode === 'recent' && !P.searching);
   const crumbList = $derived.by(() => {
-    const inner = P.segs.map((s, i) => ({ label: s, rel: P.segs.slice(0, i + 1).join('/') }));
-    if (!P.absOk) return [{ label: P.rootLabel, rel: '' }, ...inner];
-    const parts = splitAbs(P.curLoc.abs);
-    const head = parts.map((p, i) => (i === parts.length - 1 ? { label: p.label, rel: '' } : { label: p.label, abs: p.abs, ok: P.canFloat || Boolean(P.resolveAbs(p.abs)) }));
-    return [...head, ...inner];
+    if (recentOnly) return [{ key: 'recent', label: t('最近'), rel: null, recent: true }];
+    const base = 'c:' + (P.locationId || '') + '/';
+    return [{ key: base, label: P.rootLabel, rel: '', root: true }, ...P.segs.map((s, i) => { const rel = P.segs.slice(0, i + 1).join('/'); return { key: base + rel, label: s, rel }; })];
   });
-  const crumbItems = $derived(crumbList.map((c) => c.label));
-  const crumbRel = (i) => crumbList[i]?.rel ?? null;   // null＝位置根之上（不收拖放：跨位置移动不在这条路上）
-  const crumbOk = (i) => crumbList[i]?.rel != null || Boolean(crumbList[i]?.ok);
-  function gotoCrumb(i) {
-    crumbPop = false;
-    const c = crumbList[i];
-    if (!c) return;
-    if (c.rel == null) { if (c.ok) P.goAbs(c.abs, { float: P.canFloat }); return; }
-    if (c.rel === '') P.goRoot(); else P.navTo({ mode: 'browse', path: c.rel });
+
+  // —— 放不下时收几段：按文字宽度算，不在 DOM 上一段段试（试一次就是一次重排，拖侧栏时每帧都来）——
+  let boxW = $state(0), fontFam = $state('');
+  let measCtx = null;
+  const textW = (s, weight) => {
+    if (!measCtx) { try { measCtx = document.createElement('canvas').getContext('2d'); } catch { return String(s).length * 8; } }
+    measCtx.font = `${weight} 13px ${fontFam || 'sans-serif'}`;
+    return measCtx.measureText(String(s)).width;
+  };
+  const folded = $derived.by(() => {
+    const list = crumbList, n = list.length;
+    if (n < 2 || !boxW) return { k: 0, mini: false };
+    return foldCrumbs(list.map((c, i) => 15 + textW(c.label, i === n - 1 ? 600 : 400) + (i ? 0 : 23)), boxW - 6);
+  });
+  const crumbFold = $derived(folded.k);
+  const rootMini = $derived(folded.mini);
+  // 画出来的那一串：段、分隔符、「…」，各带一个稳定的键（补位靠它认「同一个东西」）
+  const crumbView = $derived.by(() => {
+    const out = [], list = crumbList, k = crumbFold;
+    list.forEach((c, i) => {
+      if (i >= 1 && i <= k) { if (i === 1) out.push({ key: 'smore', sep: true }, { key: 'more', more: true }); return; }
+      if (i) out.push({ key: 's' + c.key, sep: true });
+      out.push({ ...c, cur: i === list.length - 1, i });
+    });
+    return out;
+  });
+  const crumbHidden = $derived(crumbList.slice(1, 1 + crumbFold));
+  const crumbRel = (c) => c?.rel ?? null;
+  function gotoCrumb(c) {
+    if (!c || c.rel == null) return;
+    if (c.rel === '') { if (P.path || !P.inBrowse) P.goRoot(); } else if (c.rel !== P.path || !P.inBrowse) P.navTo({ mode: 'browse', path: c.rel });
   }
+
+  // —— 段的进出与补位 ——
+  const liveKids = () => [...(crumbsEl?.querySelector('.fd-crumbs-in')?.children || [])].filter((el) => el.dataset.fk);
+  const flip = createListFlip({
+    els: liveKids, keyOf: (el) => el.dataset.fk, order: () => crumbView.map((c) => c.key), spring: [560, 42],
+    clip: () => { const r = crumbsEl?.getBoundingClientRect(); return r ? { left: r.left - 400, right: r.right + 400, top: r.top - 40, bottom: r.bottom + 40 } : null; },
+    onEnter: (el, i) => {
+      const fi = P.flyIn;
+      if (fi && el.dataset.fk === 'c:' + (P.locationId || '') + '/' + fi.rel && performance.now() - fi.at < 600 * M.scale) {
+        P.flyIn = null;
+        const tx = el.querySelector('.t');
+        if (tx && P.rootEl) { flyText(P.rootEl, tx.textContent, fi.r, tx.getBoundingClientRect(), { reveal: el, from: 400, to: 600 }); return; }
+      }
+      M.play(el, [{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: M.EA.out, delay: 50 + i * 20, fill: 'backwards' });
+    },
+    onExit: (el, r) => {
+      if (!crumbsEl) return;
+      el.removeAttribute('data-fk'); el.classList.remove('hot');
+      ghostIn(crumbsEl, el, r);
+      M.done(M.play(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-8px)' }], { duration: 110, easing: M.EA.in })).then(() => el.remove());
+    },
+  });
+  let primed = false;   // 头一次画出来不播进场
+  $effect.pre(() => { crumbView; addrOn; untrack(() => { if (primed) flip.snapshot(); }); });
+  $effect(() => { crumbView; addrOn; untrack(() => { if (primed) flip.play(); else if (crumbsEl) primed = true; }); });
+  $effect(() => () => flip.destroy());
+
+  // 框宽变化（拖列宽 / 分档 / 搜索框展开）都走这里；crumbsEl 在第一行与第二行之间换挂时重新盯
+  $effect(() => {
+    const el = crumbsEl;
+    if (!el) return;
+    const read = () => { const w = el.clientWidth; if (w !== untrack(() => boxW)) boxW = w; };
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    read();
+    untrack(() => { fontFam = getComputedStyle(el).fontFamily || ''; });
+    // 品牌字晚到：宽度按系统字量的那一遍不准，字到了再量一次
+    let dead = false;
+    document.fonts?.ready?.then(() => { if (!dead) { measCtx = null; fontFam = getComputedStyle(el).fontFamily + ' '; } });
+    return () => { dead = true; ro.disconnect(); };
+  });
 
   // —— 地址栏编辑（Explorer 式：点空白处 / Ctrl+L / Alt+D 换成完整路径文本，可复制、可输入跳转）——
   const canAddr = $derived(P.absOk && P.inBrowse);
-  function startAddr() { if (!canAddr) return; crumbPop = false; locPop = false; addrEdit = P.curAbs; }
+  function startAddr() { if (!canAddr) return; P.closeDrop(); addrEdit = P.curAbs; }
   function addrClick(e) { if (addrEdit === null && !e.target.closest?.('button, input')) startAddr(); }
   function addrKey(e) {
     e.stopPropagation();   // Esc/Backspace 这些是全局快捷键（清选择 / 上一级），输入框里的键别漏出去
@@ -62,55 +121,10 @@ export function createFdCrumbs(P) {
   function addrMenu(e) {
     if (!P.absOk) return;
     P.popupMenu(e, [
-      { label: t('复制地址'), act: () => P.copyText(P.curAbs, t('已复制路径')) },
-      { label: t('编辑地址'), hint: 'Ctrl+L', act: startAddr, disabled: !canAddr },
+      { label: t('复制地址'), icon: 'copy', act: () => P.copyText(P.curAbs, t('已复制路径')) },
+      { label: t('编辑地址'), icon: 'rename', hint: 'Ctrl+L', act: startAddr, disabled: !canAddr },
     ]);
   }
-  // 折叠档位按【缓存的自然宽度】算，不在 DOM 上反复试：
-  //   · 路径 / 搜索 / 模式变了（离散事件）：先全展开一帧，量出每段左缘到末尾的距离存起来；
-  //   · 列宽变了（拖侧栏，每帧都来）：只拿缓存和当前可用宽度算出 crumbHide，一步到位。
-  // 首版每个像素都「归零→逐段 tick 折回去」，每一步都触发一次工具栏 FLIP、幽灵叠幽灵，拖侧栏时顶栏抽搐。
-  const CMORE_W = 30;          // 「…」钮 26px + margin-left 4px（见 .crumb-more / .tb-btn.ell）
-  let crumbTail = null;        // tail[i] = 从第 i 段左缘到内容末尾的宽度（第 i 段前的分隔符不计——它随头部一起收走）
-  let crumbFit = 0;
-  function fitCrumbs() {
-    const el = crumbsEl;
-    if (!el || !crumbTail) return;
-    const cs = getComputedStyle(el);
-    // 可用宽＝不带「…」钮时框内的内容宽；当前带着钮就把钮占的宽度加回来，结果与当前档位无关、不会自激振荡
-    const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + (crumbHide > 0 ? CMORE_W : 0);
-    let h = 0, sq = false;
-    if (crumbTail[0] > avail + 1) {
-      h = crumbTail.findIndex((w, i) => i > 0 && w <= avail - CMORE_W + 1);
-      if (h < 0) { h = crumbTail.length - 1; sq = true; }
-    }
-    if (h !== crumbHide) crumbHide = h;
-    if (sq !== crumbSqueeze) crumbSqueeze = sq;
-  }
-  $effect(() => {
-    crumbItems; P.searching; P.mode;   // 内容变了才重量
-    crumbHide = 0; crumbSqueeze = false; crumbTail = null;
-    const my = ++crumbFit;
-    tick().then(() => {
-      const inner = crumbsEl?.firstElementChild;
-      if (my !== crumbFit || !inner) return;
-      const kids = [...inner.children];
-      const segEls = kids.filter((k) => k.classList.contains('crumb'));
-      const end = kids.length ? kids[kids.length - 1].offsetLeft + kids[kids.length - 1].offsetWidth : 0;
-      // offsetLeft 不含 transform（FLIP 途中也量得准）；recent 模式只有一段，tail 长度 1 → 永不折叠
-      crumbTail = segEls.map((k) => end - k.offsetLeft);
-      fitCrumbs();
-    });
-  });
-  // 框宽变化（拖列宽 / 分档 / 搜索框展开 / 「…」钮出没）一律走这里；crumbsEl 在第一行与第二行之间换挂时重新盯
-  $effect(() => {
-    const el = crumbsEl;
-    if (!el) return;
-    const ro = new ResizeObserver(() => fitCrumbs());
-    ro.observe(el);
-    untrack(fitCrumbs);
-    return () => ro.disconnect();
-  });
 
   return {
     get addrClick() { return addrClick; },
@@ -119,15 +133,12 @@ export function createFdCrumbs(P) {
     get addrMenu() { return addrMenu; },
     get addrOn() { return addrOn; },
     get canAddr() { return canAddr; },
-    get crumbHide() { return crumbHide; }, set crumbHide(v) { crumbHide = v; },
-    get crumbItems() { return crumbItems; },
-    get crumbOk() { return crumbOk; },
-    get crumbPop() { return crumbPop; }, set crumbPop(v) { crumbPop = v; },
+    get crumbHidden() { return crumbHidden; },
     get crumbRel() { return crumbRel; },
-    get crumbSqueeze() { return crumbSqueeze; }, set crumbSqueeze(v) { crumbSqueeze = v; },
+    get crumbView() { return crumbView; },
     get crumbsEl() { return crumbsEl; }, set crumbsEl(v) { crumbsEl = v; },
     get gotoCrumb() { return gotoCrumb; },
-    get locPop() { return locPop; }, set locPop(v) { locPop = v; },
+    get rootMini() { return rootMini; },
     get startAddr() { return startAddr; },
   };
 }

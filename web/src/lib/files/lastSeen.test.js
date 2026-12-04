@@ -55,10 +55,11 @@ test('位置表只留 id / name / path；作废后读回 null', async () => {
   assert.equal(S.recallLocs(), null);
 });
 
-test('ROOT_LIST_KEY 与 FilesPanel 的 listKey 拼法一致', () => {
-  const src = readFileSync(join(here, '..', '..', 'components', 'FilesPanel.svelte'), 'utf8');
+test('ROOT_LIST_KEY 与文件面板的 listKey 拼法一致', () => {
+  // 2026-12 页栈重构后 listKey 住在 components/files/panel/panelPages.svelte.js
+  const src = readFileSync(join(here, '..', '..', 'components', 'files', 'panel', 'panelPages.svelte.js'), 'utf8');
   const line = src.split(/\r?\n/).find((l) => l.includes('const listKey = (p) =>'));
-  assert.ok(line, 'FilesPanel 里找不到 listKey');
-  assert.ok(line.includes(": 'cloud') + '\\x1f' + (cloudRoot || '') + '\\x1f' + p"), 'listKey 拼法变了，同步改 lastSeen.js 的 ROOT_LIST_KEY');
+  assert.ok(line, '文件面板里找不到 listKey');
+  assert.ok(line.includes(": 'cloud') + '\\x1f' + (P.cloudRoot || '') + '\\x1f' + p"), 'listKey 拼法变了，同步改 lastSeen.js 的 ROOT_LIST_KEY');
   assert.equal(S.ROOT_LIST_KEY, 'cloud' + '\x1f' + '' + '\x1f' + '');
 });
