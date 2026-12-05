@@ -27,6 +27,7 @@ import {
   shutdownSlotFlows,
   _resetSlotsForTest,
 } from './slots.mjs';
+import { emitSlotLoginReady } from './borrow-login.mjs';
 
 const OAUTH_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -571,6 +572,8 @@ async function finishSlotLoginFlow(flowId, rawInput, overrides = {}) {
         exactExpiry: !!cap.exactExpiry,
       });
       markSlotFlowResult(flowId, { ok: true, account: res.account || null, keepTmpDir: true });
+      // 槽位目录到位了：本机没登录 agy 的进程可以借这个号的登录重起了（acp/index.mjs）
+      emitSlotLoginReady(targetId);
       return { ok: true, id: targetId, account: res.account || null };
     } catch (err) {
       const msg = err?.message || String(err);

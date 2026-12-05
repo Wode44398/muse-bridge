@@ -159,6 +159,33 @@ export class FigmaGlassRenderer {
     this.modules = {};
     this.pipelines = {};
     this.texPool = new Map();
+    // 跨帧缓存（只缓存与背景无关、逐帧算出来也一模一样的东西，画面逐像素不变）：
+    // 形状顶点、绑定组与纹理视图、常驻 uniform 缓冲，以及每种尺寸一套「静态图层」（形状遮罩、投影、内阴影）。
+    // 逐帧壁纸下每块玻璃每帧原来要重新三角化十来次形状、建约 80 个绑定组、跑四遍「填形状→两次模糊→放大」，
+    // 而这些只取决于玻璃的尺寸与参数。localStorage bridge-perf-legacy=1 退回逐帧全量重算（A/B 对照用）。
+    let legacy = false;
+    try { legacy = globalThis.localStorage?.getItem('bridge-perf-legacy') === '1'; } catch {}
+    this.cacheStatic = opts.cacheStatic ?? !legacy;
+    this._vb = new Map();          // 形状 → 顶点缓冲（LRU）
+    this._bg = new Map();          // 绑定组（LRU）
+    this._views = new WeakMap();   // 纹理 → 视图
+    this._ids = new WeakMap();     // GPU 对象 → 编号（绑定组缓存的键）
+    this._nextId = 1;
+    this._static = new Map();      // 静态图层（LRU，每项一组专用纹理）
+    this._ubuf = null; this._ubufSize = 0; this._ubufGen = 0;
+    this._uBytes = null; this._uUsed = 0;
+  }
+  oid(o) { let id = this._ids.get(o); if (!id) { id = this._nextId++; this._ids.set(o, id); } return id; }
+  view(t) {
+    if (!this.cacheStatic) return t.createView();
+    let v = this._views.get(t);
+    if (!v) { v = t.createView(); this._views.set(t, v); }
+    return v;
+  }
+  lruGet(map, k) { const v = map.get(k); if (v !== undefined) { map.delete(k); map.set(k, v); } return v; }
+  lruSet(map, k, v, cap, drop) {
+    map.set(k, v);
+    while (map.size > cap) { const [k0, v0] = map.entries().next().value; map.delete(k0); drop?.(v0); }
   }
   buffer(data, usage) {
     const b = this.device.createBuffer({ size: Math.ceil(data.byteLength / 4) * 4, usage: usage | GPUBufferUsage.COPY_DST });
@@ -198,7 +225,7 @@ export class FigmaGlassRenderer {
       primitive: base.primitive,
     };
     if (base.depthStencil && !(override && override.noStencil)) desc.depthStencil = base.depthStencil;
-    const p = { gpu: this.device.createRenderPipeline(desc), g0, g1, name, stencil: !!desc.depthStencil };
+    const p = { gpu: this.device.createRenderPipeline(desc), g0, g1, name, stencil: !!desc.depthStencil, pk };
     this.pipelines[pk] = p;
     return p;
   }
@@ -252,8 +279,14 @@ export class FigmaGlassRenderer {
   // ---- 一帧的指令录制 ----
   beginFrame() {
     this.enc = this.device.createCommandEncoder();
-    this.uniformBytes = new ArrayBuffer(256 * 512);
-    this.uniformDV = new DataView(this.uniformBytes);
+    if (this.cacheStatic) {
+      if (!this._uBytes) { this._uBytes = new ArrayBuffer(256 * 512); this._uDV = new DataView(this._uBytes); }
+      else if (this._uUsed) new Uint8Array(this._uBytes, 0, this._uUsed).fill(0);
+      this.uniformBytes = this._uBytes; this.uniformDV = this._uDV;
+    } else {
+      this.uniformBytes = new ArrayBuffer(256 * 512);
+      this.uniformDV = new DataView(this.uniformBytes);
+    }
     this.uniformSlot = 0;
     this.pendingDraws = [];
   }
@@ -269,12 +302,30 @@ export class FigmaGlassRenderer {
   pass(target, load, draws, clear = [0, 0, 0, 0]) {
     this.pendingDraws.push({ target, load, draws, clear });
   }
+  // 同一块常驻缓冲被每块玻璃轮流 writeBuffer→submit：队列按序执行，后一次写入排在前一次提交之后，互不覆盖
+  uniformBuffer(need) {
+    if (!this._ubuf || this._ubufSize < need) {
+      this._ubuf?.destroy();
+      this._ubufSize = Math.max(need, this._ubufSize * 2, 256 * 64);
+      this._ubuf = this.device.createBuffer({ size: this._ubufSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      this._ubufGen++;
+    }
+    return this._ubuf;
+  }
+  bindGroup(key, make) {
+    let g = this.lruGet(this._bg, key);
+    if (!g) { g = make(); this.lruSet(this._bg, key, g, 1024); }
+    return g;
+  }
   endFrame() {
     const dev = this.device;
-    const ubuf = dev.createBuffer({ size: Math.max(256, this.uniformSlot * 256), usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    dev.queue.writeBuffer(ubuf, 0, this.uniformBytes, 0, Math.max(256, this.uniformSlot * 256));
+    const need = Math.max(256, this.uniformSlot * 256);
+    const cache = this.cacheStatic;
+    const ubuf = cache ? this.uniformBuffer(need) : dev.createBuffer({ size: need, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    dev.queue.writeBuffer(ubuf, 0, this.uniformBytes, 0, need);
+    if (cache) this._uUsed = need;
     for (const p of this.pendingDraws) {
-      const view = p.target.createView();
+      const view = cache ? this.view(p.target) : p.target.createView();
       const needStencil = p.draws.some((d) => this.pipeline(d.key, d.override).stencil);
       const rp = this.enc.beginRenderPass({
         colorAttachments: [{ view, loadOp: p.load ? 'load' : 'clear', storeOp: 'store', clearValue: { r: p.clear[0], g: p.clear[1], b: p.clear[2], a: p.clear[3] } }],
@@ -283,16 +334,16 @@ export class FigmaGlassRenderer {
       for (const d of p.draws) {
         const pl = this.pipeline(d.key, d.override);
         rp.setPipeline(pl.gpu);
-        rp.setBindGroup(0, dev.createBindGroup({ layout: pl.g0, entries: [{ binding: 0, resource: { buffer: ubuf, offset: d.u.offset, size: d.u.size } }] }));
+        const make0 = () => dev.createBindGroup({ layout: pl.g0, entries: [{ binding: 0, resource: { buffer: ubuf, offset: d.u.offset, size: d.u.size } }] });
+        rp.setBindGroup(0, cache ? this.bindGroup(`0|${pl.pk}|${this._ubufGen}|${d.u.offset}|${d.u.size}`, make0) : make0());
         if (pl.g1) {
           const info = this.bindInfo[pl.name][1];
-          const entries = Object.entries(info).map(([b, kind]) => {
+          const res = Object.entries(info).map(([b, kind]) => {
             const i = Math.floor(+b / 2);
-            return kind === 'texture'
-              ? { binding: +b, resource: (d.tex[i] || this.dummy).createView() }
-              : { binding: +b, resource: this.samplers[(d.samplers && d.samplers[i]) || 'nearest'] };
+            return kind === 'texture' ? [+b, d.tex[i] || this.dummy, 1] : [+b, this.samplers[(d.samplers && d.samplers[i]) || 'nearest'], 0];
           });
-          rp.setBindGroup(1, dev.createBindGroup({ layout: pl.g1, entries }));
+          const make1 = () => dev.createBindGroup({ layout: pl.g1, entries: res.map(([b, r, isTex]) => ({ binding: b, resource: isTex ? this.view(r) : r })) });
+          rp.setBindGroup(1, cache ? this.bindGroup(`1|${pl.pk}|${res.map((x) => this.oid(x[1])).join(',')}`, make1) : make1());
         }
         rp.setVertexBuffer(0, d.vb || (pl.name === 'copyTile' ? this.quad8 : this.quad20));
         rp.draw(d.count || 4);
@@ -300,7 +351,7 @@ export class FigmaGlassRenderer {
       rp.end();
     }
     dev.queue.submit([this.enc.finish()]);
-    ubuf.destroy?.();
+    if (!cache) ubuf.destroy?.();
   }
 
   // ---- 坐标：节点坐标(单位) ↔ 瓦片 uv；ds = 以瓦片中心缩放的降采样比例（Figma 的 tileExpansionScale 语义） ----
@@ -311,14 +362,20 @@ export class FigmaGlassRenderer {
   }
   // loop-Blinn 两步填充：模板非零环绕 + cover（Figma 的 loopBlinnSolidPaint / solidColorPaintLoopBlinn 原件）
   fillPathDraws(shape, color, alpha, ds = 1) {
-    const pts = squirclePolygon(shape.x, shape.y, shape.w, shape.h, shape.r, shape.smoothing);
-    const verts = new Float32Array((pts.length - 2) * 3 * 5);
-    let o = 0;
-    for (let i = 1; i < pts.length - 1; i++) {
-      for (const p of [pts[0], pts[i], pts[i + 1]]) { verts.set([p[0], p[1], 0, 1, 1], o); o += 5; } // klm=(0,1,1)：非曲线三角形，恒不丢弃
+    const vk = this.cacheStatic ? [shape.x, shape.y, shape.w, shape.h, shape.r, shape.smoothing].join() : null;
+    let hit = vk && this.lruGet(this._vb, vk);
+    if (!hit) {
+      const pts = squirclePolygon(shape.x, shape.y, shape.w, shape.h, shape.r, shape.smoothing);
+      const verts = new Float32Array((pts.length - 2) * 3 * 5);
+      let o = 0;
+      for (let i = 1; i < pts.length - 1; i++) {
+        for (const p of [pts[0], pts[i], pts[i + 1]]) { verts.set([p[0], p[1], 0, 1, 1], o); o += 5; } // klm=(0,1,1)：非曲线三角形，恒不丢弃
+      }
+      hit = { vb: this.buffer(verts, GPUBufferUsage.VERTEX), n: verts.length / 5 };
+      if (vk) this.lruSet(this._vb, vk, hit, 256, (h) => h.vb.destroy());
+      else this._frameBuffers.push(hit.vb);
     }
-    const vb = this.buffer(verts, GPUBufferUsage.VERTEX);
-    this._frameBuffers.push(vb);
+    const vb = hit.vb;
     const m = this.clipMatrix(ds);
     const pad = 1;
     const bx = shape.x - pad, by = shape.y - pad, bw = shape.w + pad * 2, bh = shape.h + pad * 2;
@@ -326,7 +383,7 @@ export class FigmaGlassRenderer {
     const ct = [[m.sx * bw, 0, 0], [0, m.sy * bh, 0], [m.sx * bx + m.tx, m.sy * by + m.ty, 1]];
     const u = { vertexTransform: vt, coverTransform: ct, color, alpha };
     return [
-      { key: 'loopBlinnSolidPaint/KEEP', u: this.slot('loopBlinnSolidPaint', u), vb, count: verts.length / 5 },
+      { key: 'loopBlinnSolidPaint/KEEP', u: this.slot('loopBlinnSolidPaint', u), vb, count: hit.n },
       { key: 'solidColorPaintLoopBlinn/PREMULTIPLIED', u: this.slot('solidColorPaintLoopBlinn', u) },
     ];
   }
@@ -355,6 +412,42 @@ export class FigmaGlassRenderer {
     return out;
   }
 
+  // ---------- 静态图层：只取决于玻璃尺寸与参数、与背景无关的中间结果，按尺寸缓存 ----------
+  // 与逐帧路径完全同一串指令画出来（同样的着色器、同样的输入），只是画进专用纹理、下一帧直接用，所以逐像素相同。
+  // 形状遮罩被每一步复用；投影与内阴影各要「填形状 → 两次模糊 → 放大」；内阴影还要再乘一次遮罩。
+  // 填充层（LINEAR_DODGE / LUMINOSITY 那两张）只是一次模板填充，便宜，照旧逐帧画，省显存。
+  staticLayers(scene, node, main, fs, glassLayerOn) {
+    const key = JSON.stringify([node.w, node.h, node.radius, node.smoothing, this.M, this.S, this.PW, this.PH, fs.shadows, glassLayerOn ? scene.innerShadows : 0]);
+    let e = this.lruGet(this._static, key);
+    if (e) return e;
+    const mk = (label) => this.device.createTexture({
+      label, size: [this.PW, this.PH], format: 'rgba8unorm',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+    });
+    const black = [0, 0, 0, 1];
+    e = { mask: mk('st-mask'), shadows: [], inner: [] };
+    this.fillPath(e.mask, main, black, 1);
+    for (const s of fs.shadows) {
+      const shp = shapeFor(node, s.spread, s.x, s.y);
+      const col = [s.color[0], s.color[1], s.color[2], 1];
+      const T = mk('st-shadow');
+      if (s.radius > 0) this.blurredShape(shp, col, s.color[3], s.radius, T);
+      else this.fillPath(T, shp, col, s.color[3]);
+      e.shadows.push(T);
+    }
+    for (const s of glassLayerOn ? scene.innerShadows : []) {
+      const shp = shapeFor(node, -s.spread, s.x, s.y);
+      const U = this.blurredShape(shp, black, 1, s.radius, this.tex('sU'));
+      const I = mk('st-inner');
+      const c = s.color;
+      this.blit('maskInnerShadowTile/PREMULTIPLIED', I, false, { quad: [0, 0, 1, 1], color: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] }, [U, e.mask]);
+      e.inner.push(I);
+    }
+    // 主页手机上同时只有两三种尺寸（入口方块、右上胶囊、入场鼓包时的低超采样），留 4 套够轮换
+    this.lruSet(this._static, key, e, 4, (o) => { o.mask.destroy(); o.shadows.forEach((t) => t.destroy()); o.inner.forEach((t) => t.destroy()); });
+    return e;
+  }
+
   // ---------- 场景：Figma「Clear Glass」组件（Fill + Shadow 层 + Glass Effect 层） ----------
   // scene = { node:{w,h,radius,smoothing}, margin, scale, background:{texture?}, fillShadow:{shadows[], fills[]}, glass:{...}, innerShadows[] }
   render(scene, { target, pageColor = [0, 0, 0, 0], present = true, context = this.ctx } = {}) {
@@ -380,26 +473,30 @@ export class FigmaGlassRenderer {
 
     // 1) Fill + Shadow 层的投影（按效果列表顺序）；图层可整体隐藏（校准用例 C-glass）
     const fs = scene.fillShadow && !scene.fillShadow.hidden ? scene.fillShadow : { shadows: [], fills: [] };
-    for (const s of fs.shadows) {
+    const g = scene.glass;
+    const glassLayerOn = g && !scene.glassHidden;
+    const st = this.cacheStatic ? this.staticLayers(scene, node, main, fs, glassLayerOn) : null;
+    // 有缓存时：形状遮罩直接用缓存那张（内容与现画一张完全相同）
+    const maskTex = () => { if (st) return st.mask; const Mk = this.tex('mask'); this.fillPath(Mk, main, black, 1); return Mk; };
+    for (const [si, s] of fs.shadows.entries()) {
       const shp = shapeFor(node, s.spread, s.x, s.y);
       const col = [s.color[0], s.color[1], s.color[2], 1];
       if (s.blend === 'NORMAL') {
         // maskKnockoutShadowTile：阴影 × (形状外)，PREMULTIPLIED 叠到 F
-        const U = s.radius > 0 ? this.blurredShape(shp, col, s.color[3], s.radius, this.tex('sU')) : (this.fillPath(this.tex('sU'), shp, col, s.color[3]), this.tex('sU'));
-        const Mk = this.tex('mask');
-        this.fillPath(Mk, main, black, 1);
+        const U = st ? st.shadows[si] : s.radius > 0 ? this.blurredShape(shp, col, s.color[3], s.radius, this.tex('sU')) : (this.fillPath(this.tex('sU'), shp, col, s.color[3]), this.tex('sU'));
+        const Mk = maskTex();
         this.blit('maskKnockoutShadowTile/PREMULTIPLIED', F, true, { quad: [0, 0, 1, 1] }, [U, Mk]);
       } else {
         // 自定义混合：Orig=拷贝 F；Sh=阴影；Bl=blendTileCustom(Sh over Orig)；F=KnockoutPassThrough(Bl, Orig, 形状)
         const Orig = this.tex('orig');
         this.blit('blendTileSimple/COPY', Orig, false, { quad: [0, 0, 1, 1], alpha: 1 }, [F]);
         let Sh;
-        if (s.radius > 0) Sh = this.blurredShape(shp, col, s.color[3], s.radius, this.tex('sU'));
+        if (st) Sh = st.shadows[si];
+        else if (s.radius > 0) Sh = this.blurredShape(shp, col, s.color[3], s.radius, this.tex('sU'));
         else { Sh = this.tex('sU'); this.fillPath(Sh, shp, col, s.color[3]); }
         const Bl = this.tex('blend');
         this.blit('blendTileCustom/COPY', Bl, false, { quad: [0, 0, 1, 1], type_: BLEND[s.blend], alpha: 1 }, [Sh, Orig]);
-        const Mk = this.tex('mask');
-        this.fillPath(Mk, main, black, 1);
+        const Mk = maskTex();
         this.blit('maskKnockoutShadowTilePassThrough/COPY', F, false, { quad: [0, 0, 1, 1], useBinaryKnockoutMask: 1 }, [Bl, Orig, Mk]);
       }
     }
@@ -422,8 +519,6 @@ export class FigmaGlassRenderer {
     }
 
     // 3) Glass Effect 层：背景（此刻的 F）→ 降采样 → 三角核模糊 ×2 → glass → 按形状遮罩写回
-    const g = scene.glass;
-    const glassLayerOn = g && !scene.glassHidden;
     if (glassLayerOn) {
       let ds = g.frost > 0 ? this.chooseDs(g.frost) : 1;
       let src = F;
@@ -463,8 +558,7 @@ export class FigmaGlassRenderer {
         directComposite: 0,
         textureMaskDirectComposite: 0,
       }, [blurred, this.dummy], ['linear', 'linear']);
-      const Mk = this.tex('mask');
-      this.fillPath(Mk, main, black, 1);
+      const Mk = maskTex();
       // Figma 在同一 pass 里紧跟一次 0.4% 黑色形状填充（截获序列 1179–1191）
       this.pass(F, true, [
         { key: 'maskBackgroundBlurTile/COPY', u: this.slot('maskBackgroundBlurTile', { quad: [0, 0, 1, 1] }), tex: [G, Mk] },
@@ -473,14 +567,17 @@ export class FigmaGlassRenderer {
     }
 
     // 4) Glass Effect 层的内阴影：(1 − 模糊(外扩平移形状)) × 形状 × 颜色，再按混合模式合成
-    for (const s of glassLayerOn ? scene.innerShadows : []) {
-      const shp = shapeFor(node, -s.spread, s.x, s.y);
-      const U = this.blurredShape(shp, black, 1, s.radius, this.tex('sU'));
-      const Mk = this.tex('mask');
-      this.fillPath(Mk, main, black, 1);
-      const I = this.tex('inner');
-      const c = s.color;
-      this.blit('maskInnerShadowTile/PREMULTIPLIED', I, false, { quad: [0, 0, 1, 1], color: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] }, [U, Mk]);
+    for (const [ii, s] of (glassLayerOn ? scene.innerShadows : []).entries()) {
+      let I;
+      if (st) I = st.inner[ii];
+      else {
+        const shp = shapeFor(node, -s.spread, s.x, s.y);
+        const U = this.blurredShape(shp, black, 1, s.radius, this.tex('sU'));
+        const Mk = maskTex();
+        I = this.tex('inner');
+        const c = s.color;
+        this.blit('maskInnerShadowTile/PREMULTIPLIED', I, false, { quad: [0, 0, 1, 1], color: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] }, [U, Mk]);
+      }
       if (s.blend === 'LINEAR_DODGE') {
         this.blit('blendTileSimple/LINEAR_DODGE', F, true, { quad: [0, 0, 1, 1], alpha: 1 }, [I]);
       } else if (s.blend === 'NORMAL') {

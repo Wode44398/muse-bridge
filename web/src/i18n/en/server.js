@@ -587,6 +587,38 @@ export default {
   '{device}（{model}，安卓 {version}）': '{device} ({model}, Android {version})',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  '手机上更省电更顺，样子不变':
+    'Lighter and smoother on phones, same look',
+  '手机上更省电、更顺，样子一点没变：主页玻璃每帧的计算量减到原来的六分之一左右（画出来逐像素一样）；设置页盖住主页、或进了别的分页时，月尘和月桥壁纸整个停下，回来从停下的那一刻接着动，不再跳一下；离开 Claude 页后空会话的字符底纹也停住；菜单背后的压暗、几处文字流光和设置页顶部的模糊改成更省的画法。':
+    'Smoother and lighter on phones with no visual change: the home glass does about a sixth of the per-frame work (pixel-identical output); the Moondust and Moonbridge wallpapers fully pause while Settings or another page covers the home screen and resume exactly where they stopped; the empty-chat texture pauses when you leave the Claude page; the menu dimming, a few text shimmers and the Settings top blur use cheaper drawing.',
+  '回答里贴的本机截图不再裂图':
+    'Local screenshots in answers no longer show as broken images',
+  'Claude 回答里直接贴出来的本机截图（写成图片格式、指向电脑上文件的那种）以前只显示一个破图标和说明文字，现在正常显示成图片，点开进会话画廊看原图；复制成 markdown 时还原成原来的文件路径。':
+    'Screenshots that Claude embeds in an answer as an image pointing at a file on the computer used to show only a broken-image icon and the caption. They now display as images, open in the conversation gallery at full size when tapped, and copy back to their original file path when copied as markdown.',
+  '月尘壁纸：景深方向对了、拱洞内沿不再断开，手机上更流畅':
+    'Moondust wallpaper: correct depth, no gap at the arch, smoother on phones',
+  '月尘壁纸三处改动：① 景深：左右动指针或转手机时，拱圈周围的辉光不再朝指针那边滑（原来看着景深是反的），外圈的放射状光羽有了纵深——指针往左，整圈光朝右甩；颗粒不跟着平移，靠光倾过来的地方亮起来、倾走的地方暗下去来转向；视差幅度也加大了。② 拱洞内沿不再断开：原来拱洞里贴着石块的那圈颗粒会被流动成片推开，内沿时不时空出一道带，现在颗粒从石块边一路连进洞里。③ 手机上更流畅：壁纸每帧的显卡开销降到原来的一半左右，比上一个线上版也省三成，掉帧会少很多。':
+    'Three changes to the Moondust wallpaper: (1) Depth: when you move the pointer or turn the phone, the glow around the arch no longer slides toward the pointer (the depth used to look reversed), and the radiating light plumes now have real depth — move the pointer left and the whole halo swings right; particles don\'t shift, they brighten where the light leans in and dim where it leans away; the parallax range is also larger. (2) No more gap along the inner edge of the arch: the band of particles hugging the stones used to get pushed away by the flow, leaving an empty strip; now they run continuously from the stones into the opening. (3) Smoother on phones: the wallpaper\'s GPU cost per frame is roughly halved, about 30% less than the previous release, so far fewer dropped frames.',
+  '按住开关拖动不再断触，玻璃透镜边上不再有黑色锯齿':
+    'Holding a switch keeps dragging smoothly; no more black jaggies on the glass lens',
+  '开关、分段控件、滑块按住后旋钮会化成一枚玻璃透镜：①以前按住不动一会儿再左右拖，透镜就不跟手了，要松手重按，现在一直按着也能来回拖；②透镜压在开关深色轨道边上时，左上、左下两角会出现一排抖动的黑色锯齿，拖动时还会闪，现在折射边缘改成平滑过渡；③开关上长按不再触发系统的长按动作。':
+    'When you hold a switch, segmented control or slider, its knob turns into a glass lens: (1) holding still for a moment and then dragging left or right used to stop the lens from following your finger until you let go; now you can keep dragging back and forth for as long as you hold; (2) the jagged black streaks at the lens\'s top-left and bottom-left corners over the dark switch track, which also flickered while dragging, are gone, and the refraction edge is smooth; (3) long-pressing a switch no longer triggers the system long-press action.',
+  '工作空间退回上一级时文件名不再落过头再跳回':
+    'Folder name no longer overshoots when going up a level',
+  '电脑版工作空间里点上一级 / 路径条退回上一层时，刚才那个文件夹的名字从路径条飞回它那一格，以前会先落到「N 项」下面一截、落地那一帧再跳回去，现在直接落在名字的位置上。':
+    'Desktop workspace: when you go up a level, the folder name that flies back from the path bar into its tile used to land a little below its spot and then snap up on the last frame; it now lands right where the name is.',
+  '电脑版工作空间工具栏的玻璃按钮边缘不再有锯齿':
+    'Smoother glass button edges in the desktop workspace toolbar',
+  '电脑版工作空间工具栏的玻璃圆钮和胶囊，在 100%、125% 这类低分辨率屏幕上边缘一圈高光断成一串亮点、看着像锯齿；现在贴图改成按 4 倍分辨率渲染再缩回去，边缘连续平滑，深色主题胶囊下面的颗粒噪点也一起没了。':
+    'The glass buttons and capsule in the desktop workspace toolbar no longer look jagged on 100% and 125% displays: the edge highlight is now rendered at 4x and scaled down, so it stays smooth.',
+  '手机左右转动时，壁纸跟着左右动了（原来会上下动）':
+    'Turning the phone now moves the wallpaper sideways (it used to move up and down)',
+  '手机上用陀螺仪带动主页壁纸的视差时，左右转手机，壁纸原来是上下动，上下翻手机反而没反应——陀螺仪三个方向的转速读串了，已改正。现在左右转手机壁纸左右动，上下翻手机壁纸上下动，在屏幕平面里转手机不再带动壁纸，横过来拿也对。方向和电脑上的鼠标一致：手机往右转（右边沿往后）等于指针在左，上沿朝自己翻等于指针在上。空间壁纸（景深视差）用的是同一套，一起修好了。':
+    'When the phone\'s gyroscope drives the home wallpaper parallax, turning the phone left or right used to move the wallpaper up and down, and tilting it forward or back did nothing — the gyroscope\'s rotation axes were read in the wrong order. Fixed: turning left/right now moves the wallpaper sideways, tilting forward/back moves it up/down, spinning the phone in the screen plane no longer moves it, and landscape works too. The direction matches the mouse on desktop: turning the phone right (right edge away) is like the pointer on the left; tilting the top edge toward you is like the pointer at the top. The depth (spatial) wallpaper uses the same input and is fixed as well.',
+  'Antigravity 号池加的号在对话里能用了':
+    'Accounts added to the Antigravity pool now work in chats',
+  'Antigravity 号池里加的 Google 账号在对话里用不上的问题修好了：服务器上没登录过 Antigravity 时（比如 Muse 的虚拟机），以前在 设置 › Antigravity › 订阅号池 里用「添加 Google 账号」加了号，对话页还是一直显示「尚未登录」、发消息报 Authentication required。现在 Antigravity 会自动借号池里的号登录，加完号不用重启就能用；本机自己登录着的不受影响。成员的 Antigravity 在 Linux 服务器上同样能用了。':
+    'Fixed Google accounts added to the Antigravity account pool not working in chats: on a server where Antigravity was never signed in (such as the Muse VM), adding an account under Settings › Antigravity › Account pool with Add Google account still left the chat page showing Not signed in, and messages failed with Authentication required. Antigravity now signs in with an account from the pool automatically, and it works right after you add the account, with no restart. A machine that is already signed in to Antigravity is unaffected. Members\' Antigravity now works on Linux servers too.',
   '工作空间大文件夹滚到底接着加载，不再只列前 1500 项':
     'Large workspace folders keep loading as you scroll, no longer capped at 1,500',
   '工作空间里一个文件夹有上千个文件时（比如几千章的小说章节），以前只列出前 1500 项，剩下的只能靠搜索找到。现在列表滚到底会自动接着加载下一批，一直能滑到最后一个文件；顺序按名字自然排（第 1501 章接在第 1500 章后面），底部一行显示还剩多少项，没加载出来时点它重试。':

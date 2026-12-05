@@ -86,7 +86,8 @@ export function agySessionStore(sessionId) {
 export function agyCredentialsPresent() {
   if (process.env.GEMINI_API_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS) return true;
   const dir = agyDataDir();
-  for (const name of ['acp_auth_state.json', 'oauth_creds.json', 'google_accounts.json', 'auth.json']) {
+  // antigravity-oauth-token 是 agy 文件凭据模式下的登录（Linux 没有钥匙串时就是它，见 pool/borrow-login.mjs）
+  for (const name of ['antigravity-oauth-token', 'acp_auth_state.json', 'oauth_creds.json', 'google_accounts.json', 'auth.json']) {
     if (existsSync(path.join(dir, name))) return true;
   }
   try {

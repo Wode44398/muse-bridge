@@ -54,8 +54,9 @@ export function agyArtifactUrl(id, filePath, { dl = false, name = '', media = fa
     + (name ? '&name=' + encodeURIComponent(name) : '')
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));
 }
-export function claudeArtifactUrl(id, filePath, { dl = false, name = '' } = {}) {
-  return apiUrl('/api/claude/artifact?path=' + encodeURIComponent(filePath)
+// media=true：给 <img> 用的地址走媒体线（在家 WebView 经 LAN 加载媒体会失败，见 server.js mediaUrl）
+export function claudeArtifactUrl(id, filePath, { dl = false, name = '', media = false } = {}) {
+  return (media ? mediaUrl : apiUrl)('/api/claude/artifact?path=' + encodeURIComponent(filePath)
     + (id ? '&id=' + encodeURIComponent(id) : '')
     + (name ? '&name=' + encodeURIComponent(name) : '')
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));

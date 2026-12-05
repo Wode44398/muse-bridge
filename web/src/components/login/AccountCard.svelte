@@ -80,7 +80,11 @@
     triggers.set(el, {
       fade(a, hit = a >= .5) {
         const v = a >= .999 ? '' : a.toFixed(4);
-        if (glassEl) glassEl.style.opacity = v;
+        if (glassEl) {
+          glassEl.style.opacity = v;
+          // 淡到 0 就藏起来：透明的折射玻璃照样每帧被 WebView 整条重算（菜单开着的整段时间都在算一层看不见的）
+          glassEl.style.visibility = a <= 1e-4 ? 'hidden' : '';
+        }
         if (labelEl) labelEl.style.opacity = v;
         el.style.pointerEvents = hit ? '' : 'none';
       },

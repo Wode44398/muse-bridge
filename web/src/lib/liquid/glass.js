@@ -16,6 +16,7 @@ const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1);
 const SVGNS = 'http://www.w3.org/2000/svg';
 export const LEVELS = 8;     // 折射带宽随按下进度变化时，按 8 档预烘位移图
 export const SDF_RANGE = 8;  // 距离场编码范围 ±4（节点单位）
+const AA_SPREAD = .18;       // 超采样各相位的位移强度在 1 ± 这么多之间均匀铺开（见 Material.build）
 const OPTS = { quant: 'lum' };   // Figma 非 NORMAL 填充的 rgba8 量化：只对 LUMINOSITY 计入（样稿实测误差最小）
 
 /* ---------- 形状：有向距离（<0 在内）。kit 里用到的胶囊平滑度实际为 0（effectiveSmoothing），一律按普通圆角矩形 ---------- */
@@ -377,10 +378,18 @@ export class Material {
     const map = G.img(w, h);   // 位移图由 apply() 按当前档位挂（build 末尾就会调到）
     const sig0 = ge.frost / Math.sqrt(6);
     const blur = G.add('feGaussianBlur', { stdDeviation: sig0, edgeMode: 'duplicate' }, ['SourceGraphic']);
-    const facs = CA / 2 * maxOff < .5 ? [1] : [1 + CA / 2, 1, 1 - CA / 2];
+    const chroma = CA / 2 * maxOff >= .5;
+    // 超采样（sp.aa＝相位数，只给没有色散的材质）：Chromium 的 feDisplacementMap 取色是最近邻，折射带里有一圈「先往里
+    // 再往外」的折返，折返处放大倍数趋于无穷，背景的一行像素被拉成一级级硬台阶（按下透镜压在开关轨道边上就是一排黑梳齿，
+    // 位置一挪还会闪）。同一张位移图按几档略有差别的强度各取一次再平均：采样点沿法线错开约 1 个设备像素，最近邻的台阶
+    // 被拆成几级过渡，效果接近双线性；正中不位移，不受影响。错开量 ∝ 位移，折返处（约 1.3pt）跨约 1.4 个设备像素。
+    const aa = !chroma && sp.aa > 1 ? sp.aa : 1;
+    const facs = chroma ? [1 + CA / 2, 1, 1 - CA / 2] : aa > 1 ? Array.from({ length: aa }, (_, k) => 1 + (k / (aa - 1) - .5) * 2 * AA_SPREAD) : [1];
     const disp = facs.map((f) => G.add('feDisplacementMap', { scale: f * scale, xChannelSelector: 'R', yChannelSelector: 'G' }, [blur._r, map._r]));
     let Gs = disp[0]._r;
-    if (disp.length > 1) {
+    // 逐个并进均值：第 k 张占 1/(k+1)
+    if (aa > 1) for (let k = 1; k < aa; k++) Gs = G.comp('arithmetic', Gs, disp[k]._r, [0, k / (k + 1), 1 / (k + 1), 0])._r;
+    else if (disp.length > 1) {
       const pick = ['1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1', '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1', '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 0 1'];
       const ch = disp.map((d, k) => G.add('feColorMatrix', { type: 'matrix', values: pick[k] }, [d._r]));
       Gs = G.comp('arithmetic', G.comp('arithmetic', ch[0]._r, ch[1]._r, [0, 1, 1, 0])._r, ch[2]._r, [0, 1, 1, 0])._r;

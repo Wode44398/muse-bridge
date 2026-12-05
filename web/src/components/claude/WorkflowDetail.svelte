@@ -287,6 +287,8 @@
   .shine { color: var(--text); background-image: linear-gradient(120deg, var(--sh-edge) 25%, var(--sh-mid) 50%, var(--sh-edge) 75%);
     background-size: 200% 100%; background-position: 150% 0; -webkit-background-clip: text; background-clip: text;
     -webkit-text-fill-color: transparent; animation: rdShine 3s infinite; }
+  /* 同 TaskRow：触屏上单独成层，流光每帧只重画这几个字 */
+  @media (pointer: coarse) { .shine { will-change: transform; } }
   @keyframes rdShine { 0%, 22% { background-position: 150% 0; animation-timing-function: cubic-bezier(.5,.05,.45,.95); } 76%, 100% { background-position: -50% 0; } }
   @media (prefers-reduced-motion: reduce) { .shine { animation: none; background-position: 50% 0; } .rd.focused { animation: none; } }
 

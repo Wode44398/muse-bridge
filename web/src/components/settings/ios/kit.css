@@ -148,6 +148,12 @@
   -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(var(--sat) + 44px), transparent 100%); mask-image: linear-gradient(to bottom, #000 0, #000 calc(var(--sat) + 44px), transparent 100%);
 }
 .edge.on { opacity: 1; }
+/* 没滚动时 .edge 透明却还挂着 blur(12)：安卓 WebView 屏上任何东西一动就把它整条重算（看不见也算）。不亮时撤掉，
+   但等淡出那 200ms 走完再撤（transition 延迟一个离散切换）；亮起时 .on 只过渡透明度，模糊当场就在——淡入淡出画面不变 */
+.edge:not(.on) {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  transition: opacity 200ms linear, -webkit-backdrop-filter 0s linear 200ms, backdrop-filter 0s linear 200ms;
+}
 /* 弹窗 / 表单页 / 菜单开着、或被控制台盖住时：它们自带一层 backdrop，这层让出去（同屏两层 backdrop 叠放，上层会静默失效） */
 .settings.modal .edge, .settings.covered .edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
 

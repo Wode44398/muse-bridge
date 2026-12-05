@@ -1,0 +1,74 @@
+// 重放缓冲里的任务进度折叠：同一个任务（taskId）的 task_progress 在 gen.events 里只留一条。
+//
+// 为什么：工作流的 task_progress 每条都带【整个工作流】的进度快照（所有 agent 的记录，每个 ~250 字节），
+// agent 每动一下就来一条。一个跑了 7 小时、130 多个 agent 的工作流，缓冲里攒了 5000 多条快照、
+// 270MB 以上（12-04 实测）。切回这个会话时 /api/attach 把缓冲整段重放，手机按网速一点点下，
+// 工作流卡的 agent 数和点阵就跟着「从头播一遍」，长任务一进去被硬控几十秒；服务端内存也跟着涨。
+//
+// 怎么折：新的一条到达时，把它和缓冲里这个任务上一条的效果合成一条，删掉旧的、新的放在队尾
+//（= 最新那条原来的位置，与 task_update / task_done 等其它事件的先后关系不变）。合成规则对齐前端
+// chat/events.js 的 task_progress 分支，前端重放这一条与逐条重放所有旧条，得到的任务状态相同：
+//   · progress：按 (type,index) 合并（新的原位覆盖、新键追加、新快照里没有的旧记录保留），并按
+//     【每条原事件自己的 at】给 agent 补 startedAt——与 web/src/lib/taskModel.js 的 mergeProgress 同口径，
+//     折叠后补好的 startedAt 前端会原样沿用；
+//   · usage / lastTool / summary：前端只在有值时覆盖 → 取最近一条有值的；
+//   · description：取最近一条有值的（前端把首条当标题、后续当当前步骤；task_start 已给标题，差别只在
+//     task_start 没带描述的边角情况：当前步骤会显示成标题）。
+// 直播订阅者不受影响：仍逐条实时收到原始事件。
+
+const AGENT = 'workflow_agent';
+const entryKey = (e) => `${e.type}:${e.index}`;
+
+// 同 taskModel.js stampStart：agent 第一次离开排队态（state !== 'start'）时记开工时刻；已有的沿用。
+function stampStart(e, old, at) {
+  if (e.type !== AGENT || e.startedAt !== undefined) return e;
+  if (old && old.type === AGENT && old.startedAt !== undefined) return { ...e, startedAt: old.startedAt };
+  if (e.state === 'start') return e;
+  return { ...e, startedAt: at };
+}
+
+// 同 taskModel.js mergeProgress（服务端不引前端模块，抄一份；gen-fold.test.mjs 拿两边对拍）。
+export function mergeSnapshot(prev, incoming, at) {
+  const fresh = Array.isArray(incoming) ? incoming.filter(Boolean) : [];
+  if (!prev || !prev.length) return fresh.map((e) => stampStart(e, undefined, at));
+  const table = new Map();
+  for (const e of prev) if (e) table.set(entryKey(e), e);
+  for (const e of fresh) { const k = entryKey(e); table.set(k, stampStart(e, table.get(k), at)); }
+  return [...table.values()];
+}
+
+// prev = 缓冲里这个任务上一条（已折叠过的）task_progress，next = 刚到的原始事件 → 合成后的新事件（不改入参）。
+export function foldProgressEvent(prev, next) {
+  const at = next.at || Date.now();
+  const out = { ...next };
+  if (!prev) {
+    if (Array.isArray(next.progress)) out.progress = mergeSnapshot(null, next.progress, at);
+    return out;
+  }
+  if (!out.toolUseId && prev.toolUseId) out.toolUseId = prev.toolUseId;
+  if (!out.description && prev.description) out.description = prev.description;
+  if (!out.lastTool && prev.lastTool) out.lastTool = prev.lastTool;
+  if (!out.summary && prev.summary) out.summary = prev.summary;
+  if (!out.usage && prev.usage) out.usage = prev.usage;
+  if (Array.isArray(next.progress)) out.progress = mergeSnapshot(prev.progress, next.progress, at);
+  else if (Array.isArray(prev.progress)) out.progress = prev.progress;
+  return out;
+}
+
+// genEmit 用：把 task_progress 折进 gen.events。返回 true = 已处理（调用方别再 push）。
+// 「上一条」按 taskId 记在 gen 上（不可枚举，listGens 等快照不会带出去）；找不到（被别处 filter 掉了）就当第一条。
+export function bufferTaskProgress(gen, obj) {
+  if (!obj || obj.type !== 'task_progress' || !obj.taskId) return false;
+  let last = gen.__progressByTask;
+  if (!last) {
+    last = new Map();
+    Object.defineProperty(gen, '__progressByTask', { value: last, enumerable: false, writable: true });
+  }
+  const prev = last.get(obj.taskId) || null;
+  const i = prev ? gen.events.lastIndexOf(prev) : -1;
+  const folded = foldProgressEvent(i >= 0 ? prev : null, obj);
+  if (i >= 0) gen.events.splice(i, 1);
+  gen.events.push(folded);
+  last.set(obj.taskId, folded);
+  return true;
+}

@@ -159,6 +159,17 @@ export function slideTo(el, to, spring = [520, 40]) {
   if (from && from !== 'none') M.play(el, [{ transform: from }, { transform: to }], { spring, fill: 'none' });
 }
 
+/** 等这一帧的排版真正定下来再回调。刚插进来的图标格是 content-visibility: auto，同步量到的是占位尺寸
+ *  （contain-intrinsic-size），首帧判定「看得见」以后才按真实内容排；rAF 里也还没判定，ResizeObserver 的首次回调在判定之后。
+ *  页面藏在后台时不出帧，靠超时兜底。 */
+export function afterLayout(el, cb, timeout = 200) {
+  let done = false, t = 0;
+  const ro = new ResizeObserver(() => go());
+  function go() { if (done) return; done = true; ro.disconnect(); clearTimeout(t); cb(); }
+  ro.observe(el);
+  t = setTimeout(go, timeout);
+}
+
 /** 一段名字从矩形 a 飞到矩形 b：在最上层放一枚幽灵沿弹簧飞过去，真身（reveal）等它到了再露出来。路径条有裁剪，不能让真身自己飞 */
 export function flyText(layer, text, a, b, { reveal = null, from = 400, to = 400, dx = 0 } = {}) {
   if (!layer || M.reduced) return;

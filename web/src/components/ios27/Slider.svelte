@@ -94,7 +94,8 @@
       begin(e);
     }
     const v = clamp(drag.v0 + (e.clientX - drag.x0) / span(), 0, 1);
-    ctl.d.updateValue(v); oninput?.(v);
+    // 必须唤醒：按住不动一会儿控件就休眠了，不唤醒的话之后再拖旋钮不动（同 Toggle）
+    ctl.d.updateValue(v); wake(ctl); oninput?.(v);
     tickAt(v);
   }
   // 拖过一档轻震一下（分档时）

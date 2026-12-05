@@ -486,6 +486,15 @@
     onDismiss: () => { if (stack.length > 1) { stack.pop(); navX = 0; navBusy = false; } else closeByDrag(); },
   });
   $effect(() => () => { S.up.stopPoll(); cancelNav(); });
+  // 主页被盖得严严实实（ui.homeCovered）：面板满宽、进场动画走完、不透明、没在拖 / 收 / 预览 / 舞台。这时主页壁纸、
+  // 玻璃、景深视差都停帧（Home 读它）。凡是会露出主页的那一下（手指按上左缘、点返回、拖滑块预览）都在同一个任务里
+  // 先翻回 false，壁纸当场补画一帧再露面。宽屏面板靠右 440、旁边露着主页，不算盖住。
+  let panelIn = $state(false);
+  let winW = $state(typeof window === 'undefined' ? 0 : window.innerWidth);
+  const coverHome = $derived(panelIn && !closing && !dragging && !(dragX > 0) && !sliding && !S.wpc.stage && !split
+    && !ui.agentsOpen && panelBoxW > 0 && panelBoxW >= winW - 1);
+  $effect(() => { ui.homeCovered = coverHome; });
+  $effect(() => () => { ui.homeCovered = false; });
   // 服务器换了地址、App 自动跟过去时（lib/server.js 地址簿）「关于」里的服务器地址那一行要跟着刷新
   S.about.watchBase();
 </script>
@@ -556,10 +565,10 @@
 {/snippet}
 
 <!-- ─────────────── 外壳 ─────────────── -->
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} bind:innerWidth={winW} />
 <div class="settings ios" class:dark class:split class:closing class:previewing={!!sliding} class:staged={!!S.wpc.stage} class:modal={S.about.addrOpen || S.fb.fbOpen || !!S.wpc.wpMenu || !!S.acc.acctAsk || !!S.acc.pw || anyAgModal}
   class:covered={ui.serverAdminOpen || ui.agentsOpen} class:solid-cover={ui.serverAdminOpen && !ui.agentsOpen} style:--sq={`url("${sq26}")`} use:edgeSwipe>
-  <div class="panel" class:dragging bind:this={panelEl} bind:clientWidth={panelBoxW} style:transform={dragX > 0 ? `translateX(${dragX}px)` : null}>
+  <div class="panel" class:dragging bind:this={panelEl} bind:clientWidth={panelBoxW} onanimationend={(e) => { if (e.target === e.currentTarget) panelIn = true; }} style:transform={dragX > 0 ? `translateX(${dragX}px)` : null}>
     {#if split}
       <!-- 双栏：左列＝根页（常驻导航），右栏＝stack[1…]（选中分区 + 它里面推入的子页） -->
       <div class="side">{@render pgSec('root', 0)}</div>

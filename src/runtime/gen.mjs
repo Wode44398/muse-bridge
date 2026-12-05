@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sseWrite } from './sse.mjs';
+import { bufferTaskProgress } from './gen-fold.mjs';
 
 // ---- gens: in-flight generations PER caller (admin or each user) ----
 // Keyed so concurrent callers don't supersede each other. Key is 'admin' for the
@@ -191,10 +192,13 @@ export const genWrite = sseWrite;
 // 缓冲端合并：相邻的 text/thinking 增量在 events 里合成 ≤4KB 块——一轮长回答的缓冲
 // 从数万个单 token 事件降到几十个块，/api/attach 重放时手机不再逐帧解析几万条 SSE，
 // 内存占用也同步缩小。直播订阅者不受影响（仍实时收到原始增量）。
+// task_progress 另有一道折叠（每条都是整个工作流的快照，同一任务只留最新合成的一条），见 gen-fold.mjs。
 const MERGEABLE = new Set(['text', 'thinking', 'commentary', 'reasoning']);
 export function genEmit(gen, obj) {
   const last = gen.events[gen.events.length - 1];
-  if (obj && MERGEABLE.has(obj.type) && last && last.type === obj.type &&
+  if (bufferTaskProgress(gen, obj)) {
+    // 已折进缓冲；直播照发原始事件
+  } else if (obj && MERGEABLE.has(obj.type) && last && last.type === obj.type &&
       (last.itemId || null) === (obj.itemId || null) &&
       (last.summaryIndex ?? null) === (obj.summaryIndex ?? null) &&
       typeof last.text === 'string' && last.text.length < 4096) {

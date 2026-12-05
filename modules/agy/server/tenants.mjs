@@ -2,7 +2,9 @@
 //
 // 管理员用的那个常驻进程读的是主机上 ~/.gemini（管理员自己的全部 agy 会话、插件、MCP 都在里面），不能让注册用户共用：
 // agy 的会话库不按人分，session/list 会把本机所有会话列出来；它自带的文件 / 命令工具也没有围栏。
-// 换一个 gemini 目录后（实测）：登录态照旧（凭据不在这个目录里，所有进程共用主机上登录的那个 Google 账号）、
+// 换一个 gemini 目录后（实测）：登录存在系统钥匙串里时（Windows 默认）登录态照旧、所有进程共用主机上登录的那个 Google 账号；
+// 文件凭据模式（Linux 没有钥匙串）下凭据就在 <gemini 目录>/antigravity-cli 里，成员进程读不到主机的登录——
+// 这时借号池槽位号的登录（acp/client.mjs 起进程时，见 pool/borrow-login.mjs）；
 // 会话库是空的、<目录>/config 被当成全局配置——工具调用守卫（guard/）就装在那里，对这个进程的每个会话与子代理生效。
 //
 // 目录放在服务器数据目录下、不在任何人的文件夹里：用户改不到自己的守卫。
@@ -121,6 +123,11 @@ export function tenantClient(ctx) {
   }
   t.lastUse = Date.now();
   return t.client;
+}
+
+/** 现在起着的全部成员进程（号池变化时让它们换登录，见 acp/index.mjs） */
+export function liveTenantClients() {
+  return [...tenants.values()].map((t) => t.client);
 }
 
 /** 已经起着的那个（不为了查状态去起进程）；没有返回 null。 */

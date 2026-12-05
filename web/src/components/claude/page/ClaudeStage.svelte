@@ -48,7 +48,9 @@
        发出第一条时 crossfade 两端几何相同，输入框原地不跳。 -->
   <main class="hero" data-pet-zone>
     <!-- 官方 Code 空态的字符风背景（LandingTextureLayer 移植）：只在空会话里，离开空态随 .hero 一起卸载 -->
-    {#if !IS_CSNAP}<LandingTexture />{/if}
+    <!-- 离开 Claude 页（分页休眠、仍挂着）就停帧：它只认窗口失焦，以前切回主页后还要再跑满 180 秒预算、和壁纸抢 GPU。
+         用 animate 不用 shown：只停在当前这一帧，回来接着动，不淡出淡入（同 ClawdPet 的判法；侧滑返回中途仍看得见，照动） -->
+    {#if !IS_CSNAP}<LandingTexture animate={ui.screen === 'claude' || ui.claudeSliding} />{/if}
     <div class="hero-scroll">
       <div class="hero-col">
         <div class="greeting">

@@ -283,20 +283,28 @@
   // 主页被别的分页盖住（整页 display:none，不卸载）时流光照样按原生分辨率每帧解算：降到 1fps、
   // 也不再把帧分给玻璃（玻璃自己也会停，见 FigmaGlass）；露面当场恢复全速。
   // 走 main.js 自带的 applyGeneralProperties({fps})，同桌面 DesktopHome.throttleWallpaper（setPaused 有叠帧循环的坑）。
+  // 月尘 / 月桥收到 1 时整个停下、时钟不走，露面时从同一相位接着画（见各壁纸页 setFps）。
+  // 看不看得见三样一起判：IO（布局上在不在视口）、homeVisible（分页盖住 = display:none）、ui.homeCovered
+  //（设置页满宽不透明地盖住主页——IO 不管遮挡，以前这时壁纸和玻璃照常全速跑）。
+  // 露面不等 IO：它要到第一个可见帧画完才回调，恢复就晚一帧；homeVisible 一翻成 true 先当看得见，当场恢复。
   let wpShown = true;
+  let ioShown = $state(true);
   function throttleFlux() {
     try { wpEl?.contentWindow?.wallpaperPropertyListener?.applyGeneralProperties?.({ fps: wpShown ? Infinity : 1 }); } catch {}
   }
+  $effect.pre(() => { if (homeVisible) untrack(() => { ioShown = true; }); });
+  const wpLive = $derived(ioShown && homeVisible && !ui.homeCovered);
+  $effect(() => {
+    const v = wpLive;
+    if (v === wpShown) return;
+    wpShown = v;
+    throttleFlux();
+  });
   $effect(() => {
     if (!wpEl) return;
-    const io = new IntersectionObserver((es) => {
-      const v = es[es.length - 1]?.isIntersecting ?? true;
-      if (v === wpShown) return;
-      wpShown = v;
-      throttleFlux();
-    });
+    const io = new IntersectionObserver((es) => { ioShown = es[es.length - 1]?.isIntersecting ?? true; });
     io.observe(wpEl);
-    return () => { io.disconnect(); wpShown = true; };
+    return () => { io.disconnect(); ioShown = true; };
   });
   // flux iframe 在预载结束(booted)后才挂载——让流体在主页里「从黑浮现」，开场完整可见，
   // 不在预载/转场覆盖层底下被提前播掉。WASM 初始化较慢，固定延迟可能赶在 listener ready
@@ -332,7 +340,7 @@
   // 月桥的视差（设置里的「空间壁纸」开关与幅度）：指针 / 陀螺仪的偏移送进壁纸页；主页被盖住时停掉监听
   $effect(() => {
     wpLoads;
-    const on = !!curWp.native3d && homeVisible && spatialActive(homeSlot, curWpId);
+    const on = !!curWp.native3d && homeVisible && !ui.homeCovered && spatialActive(homeSlot, curWpId);
     return dualParallax(() => wpEl, on, spatial[homeSlot].amp);
   });
 

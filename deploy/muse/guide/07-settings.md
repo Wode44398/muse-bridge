@@ -101,7 +101,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 ## Antigravity
 
 - **「设置 → Antigravity」**（Settings → Antigravity）——装了 Antigravity（可选、实验性，见 11-antigravity.md）才有，「分页」里的 Antigravity 卡片；Antigravity 页侧栏最底下的「设置」打开的也是这一页。
-- 启用与账号：「启用 Antigravity」（只有管理员能改）、**「Google 账号」**（Google accounts）（只有管理员：号池、用量、撞上限额时的自动换号；每个号也能冻结，同上面 Claude 的号池；其中「添加 Google 账号」由本机 agy 在单独目录里托管登录，Muse 上还没实测；这样加的号目前在对话里用不上，见已知问题 `agy-pool-login-not-used-by-chat` 和 11-antigravity.md「登录」一节的本机登录）。
+- 启用与账号：「启用 Antigravity」（只有管理员能改）、**「Google 账号」**（Google accounts）（只有管理员：号池、用量、撞上限额时的自动换号；每个号也能冻结，同上面 Claude 的号池；其中「添加 Google 账号」由本机 agy 在单独目录里托管登录，Muse 上还没实测；从 v0.17.0 起服务器上没有本机登录时，对话会自动借这样加的号登录——以前用不上的问题（Issue #10）上游已修，Muse 上还没实测，见 11-antigravity.md「登录」）。
 - **「常用」**：**「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）、**「界面主题」**（Theme）、**「对话字号」**（Chat font size）（后两项只管 Antigravity 页）。
 - **「更多」**：**「扩展与工具」**（Extensions & tools）（Bridge 工具协同；MCP 服务器和 CLI 插件只有管理员；附加工作目录、系统提示追加）、**「会话管理」**（Session management）（已隐藏的会话）、**「高级」**——只有管理员：运行状态与更新（常驻进程、CLI 版本、日志、重启、检查 CLI 更新）和调试。逐项见 11-antigravity.md「Antigravity 的设置」。
 - 这一页的设置存在服务端，按账号保存。成员（只有完全信任档能开 Antigravity）只看到他能改的几组。
@@ -188,6 +188,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 - **默认壁纸是「月尘」**：新装、还没自己选过壁纸的设备，明亮和深色两个主题都用月尘；已经选过的不受影响；选的上传壁纸被删掉时也退回月尘。
 - **「实景预览」**（Live Preview）：设置页退开，直接在主页上看效果；**「空间壁纸」**（Spatial wallpaper）（视差）开关在预览里。
+- 手机上壁纸的视差跟着转手机走：左右转手机壁纸左右动，上下翻手机壁纸上下动（v0.17.0 修正了以前左右转却上下动的问题），方向和电脑上动鼠标一致。设置页盖住主页、或进了别的分页时，动态壁纸会整个停下省电，回到主页从停下的地方接着动。
 - **「明暗通用」**（Light & dark）：**「月桥」**（Moon Bridge）、**「弦渡」**（String Crossing）、**「月尘」**（Moon Dust）三张动态壁纸，一张管两个主题——卡片左半是明亮下的样子、右半是深色，哪个主题在用它哪一半打勾。换明暗时它们不换图，而是自己把黄昏或黎明演一遍。它们是实时算出来的画面，比静态图更吃显卡。
 - **「跟着时间变化」**（Follow the time of day）：两个主题都用着同一张明暗通用的壁纸时才出现。打开后白天是明亮、夜里是深色（清晨 5:00–7:30 慢慢亮，傍晚 17:00–19:36 慢慢暗，天色过半时全站明暗一起换）。它和「跟随系统明暗」只能开一个；手动换一次明暗就会关掉它。
 - 正用着的动态壁纸有参数可调时（比如月尘），这一截多一行「月尘参数」：颗粒怎么散、夜里的光多亮多长、雾纹的样子都能拖滑块调，拖的时候直接看主页上的效果；调过的行尾写 **「已调整」**（Adjusted），页底 **「恢复默认参数」**（Reset to defaults）。

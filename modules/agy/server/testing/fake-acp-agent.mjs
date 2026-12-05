@@ -522,6 +522,16 @@ rl.on('line', async (line) => {
   const { id, method, params = {} } = msg;
   recordRpc(method, params);
 
+  // 模拟真 agy 的「静默登录」：设了 FAKE_ACP_LOGIN_DIR 时，那个目录里没有文件凭据、或进程不在文件凭据模式
+  //（真 agy 见 SSH_CONNECTION 才读文件；Windows 默认读钥匙串）就把会话类请求回 Authentication required
+  if (process.env.FAKE_ACP_LOGIN_DIR && /^session\//.test(String(method || ''))) {
+    const tokenFile = path.join(process.env.FAKE_ACP_LOGIN_DIR, 'antigravity-oauth-token');
+    if (!process.env.SSH_CONNECTION || !fs.existsSync(tokenFile)) {
+      send({ id, error: { code: -32000, message: 'Authentication required' } });
+      return;
+    }
+  }
+
   if (method === 'initialize') {
     const freshDisk = loadDiskState();
     Object.assign(disk, freshDisk);

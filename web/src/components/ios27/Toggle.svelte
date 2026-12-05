@@ -108,7 +108,8 @@
     if (!drag.did && Math.abs(e.clientX - drag.x0) > 4) drag.did = true;
     if (!drag.did) return;
     ctl.fraction = clamp(ctl.fraction + dx / T.travel, 0, 1);
-    ctl.d.updateValue(ctl.fraction);
+    // 必须唤醒：按住不动约 1 秒后弹簧全部停稳、控件进入休眠，帧循环不再推进它，之后再拖只改了目标值、透镜纹丝不动（「断触」）
+    ctl.d.updateValue(ctl.fraction); wake(ctl);
   }
   function end(e) {
     if (!drag || e.pointerId !== drag.id) return;
@@ -132,9 +133,10 @@
   }
 </script>
 
+<!-- 按住拖着不放时，真机约 500ms 浏览器会补一发长按 contextmenu：开关上没有菜单可弹，直接吞掉 -->
 <button class="lqt" class:dis={disabled} type="button" role="switch" aria-checked={checked} aria-label={label} {disabled}
   bind:this={host} onpointerdown={down} onpointermove={move} onpointerup={end} onpointercancel={end} onkeydown={key}
-  onclick={(e) => e.preventDefault()}>
+  onclick={(e) => e.preventDefault()} oncontextmenu={(e) => e.preventDefault()}>
   <span class="lqt-track" bind:this={track}></span>
 </button>
 

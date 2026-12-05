@@ -73,7 +73,7 @@
 | 接 DeepSeek / Kimi / OpenRouter 等别家模型、Qwen4 Max、GPT-6.2、保存后列表没刷新、手动添加的新模型自动「探测能力」、「自定义 API」去哪了、一个服务给 Claude 和 dimensio 一起用、多把 Key 轮换、管理员把服务共享给成员、成员菜单里的「管理员共享」、升级后某个模型不见了 | 10-model-hub.md；Muse 要做的：先 `allow-sites <接口地址>`（`../MUSE.md` 4.5） |
 | Agent 密钥、让别的 agent / Muse 经 HTTP 操作 Muse Bridge、`/agent` | 07-settings.md「Agent 接入」；Muse 自己怎么用：`../MUSE.md` 4.8 |
 | Antigravity、agy、Google 的 agent、怎么加 / 去掉、能不能只装它 | 11-antigravity.md；Muse 要做的：`../MUSE.md` 4.10 |
-| Antigravity 没登录、「尚未登录 Antigravity 账号」、授权码、「我已登录，刷新」、「未检测到 Antigravity CLI」、Antigravity 订阅号池 / 添加 Google 账号 | 11-antigravity.md「登录」「常见提示」 |
+| Antigravity 没登录、「尚未登录 Antigravity 账号」、授权码、「我已登录，刷新」、「未检测到 Antigravity CLI」、Antigravity 订阅号池 / 添加 Google 账号、号池加的号对话里用不上（Issue #10，v0.17.0 有修复、Muse 上未实测）、成员的 Antigravity 没登录 | 11-antigravity.md「登录」「常见提示」 |
 | 模型中心的服务给 Antigravity 用（「添加到」里点 Antigravity） | 10-model-hub.md「给 Antigravity 用」 |
 | Antigravity 新对话用哪个模型（沿用上次选的，没有默认模型了）、快捷键（Ctrl ⇧ O / Ctrl K / Ctrl B）、附件 2GB | 11-antigravity.md |
 | Antigravity 每步都问我、完全放行、换模型 / 思考深度、仪表上的数字和圆点、额度用完、插话 / 稍后发送、子代理卡片、工作区里没有浏览器、给成员开 Antigravity | 11-antigravity.md |
@@ -90,7 +90,7 @@
 | 文件在哪、上传下载、大小限制、预览、视频快退快进与「当前网络较慢」提示、手机上拖文件进文件夹、新建 / 编辑 Markdown、压缩文件夹、隐藏文件、分享链接、密码、过期 | 04-files.md |
 | 技能、连接器、插件、MCP、连接器要登录 / 授权（OAuth）、断开连接、工具权限（总是允许 / 需要批准 / 禁止）、Gmail / Zoom 要配 OAuth 应用（回调地址）、Figma 连不上 / Figma 个人访问令牌 / refresh_rejected / 「平台不允许在这里登录这个服务」、Stripe / Zapier 等被拦的连接器、给所有成员统一装（全服统一）、成员自己添加技能、功能扩展、插件市场（有更新只提示）跟官方插件目录的区别、插件日志 / 定时任务 / 用量 | 05-customize.md |
 | 给朋友开账号、邀请码（作废、7 天）、改登录名、删除并归档、完全信任（原 Pro）、额度、成员高消耗功能、单人 / 多人、谁能用什么、服务端控制台、重启服务、看日志 | 06-users-admin.md |
-| 某个设置项是干什么的、设置首页的分页卡片 / 「更多」子页 / 搜索、语言、明暗外观、壁纸（在「外观」里；月桥、弦渡、月尘、默认月尘、跟着时间变化、月尘参数）、桌宠与思考动画开关、通知、设备和端口转发、调试模式 | 07-settings.md |
+| 某个设置项是干什么的、设置首页的分页卡片 / 「更多」子页 / 搜索、语言、明暗外观、壁纸（在「外观」里；月桥、弦渡、月尘、默认月尘、跟着时间变化、月尘参数、手机上转手机壁纸方向不对）、桌宠与思考动画开关、通知、设备和端口转发、调试模式 | 07-settings.md |
 | 每一版更新了什么、更新日志、「新 N 版」小点 | 07-settings.md「关于」 |
 | 号池「冻结」某个号（Claude Code、Antigravity、Codex） | 07-settings.md「订阅号池（管理员）」；06-users-admin.md；Antigravity：11-antigravity.md；Codex：12-codex.md「设置里的号池」 |
 | 一直转圈 / 等待模型回复、审核卡片、地址变了、费用、隐私、数据放在哪、备份 | 08-faq.md |

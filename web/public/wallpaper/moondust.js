@@ -26,7 +26,7 @@
 //                                                     挂上时先问 parent.__wpTune('moondust')，第一帧就是存下来的参数
 // 这一页自己另到父页上听 pointermove：搅动要指针在画面上的真实位置（主页被盖住时不听）。
 // 单独调试：moondust.html?theme=dark；?t=0.45 定格在昼夜进度的某一帧；?still=1 颗粒不动（出缩略图用）；?q=0|1|2 颗粒数档；
-//          ?lite=1 触屏设备那一档；?view=raw 只看底片；?dbg=med|light|fluid|vol 只看某一层。
+//          ?lite=1 触屏设备那一档；?view=raw 只看底片；?dbg=med|light|fluid|vol|dots 只看某一层。
 // 样稿、三轮改动的来由与调参记录在 Vault 的 bridge前端设计/moonbridge-suspension-demo。
 //
 // —— 12-04 精修（样稿 bridge前端设计/moondust-diffusion-tyndall-demo，基于 v9.64；维护者看过两轮后说「实装，光的总量改成 0.40×」）——
@@ -42,6 +42,18 @@
 //   4. 夜里下半边闪（维护者第二轮）：颗粒到底片取色，水面那一格随浪每帧都变，倒影边上的格子还在「拱 / 天」之间来回跳，颗粒就忽明忽暗、
 //      忽隐忽现、忽近忽远。改成：颗粒到时间上平滑过的底片取色（refS）；倒影是不是拱、多远按平静水面的几何（calmArch）；手机档的平滑和光层累积每帧都走。
 //      量法：每帧取画面算时间二阶差分，倒影区 0.87（现行）→ 0.35，>2 的亮点 13% → 0.1%。逐项关掉排查过，浪的影响占一大半，其余（光路闪烁、闪点、焦散、光晕）各一成左右，开了平滑后都不用再动。
+//
+// —— 12-04 景深（样稿 bridge前端设计/moondust-parallax-beams-demo 第四版，维护者看过后说实装）——
+// 维护者：「左右动指针，丁达尔效应营造的景深是反的，指针往左时光线应该往右照；别拿贴合环的背景辉光配合景深，要用光环散发出来的放射状辉光；
+// 整体景深幅度不高」。样稿改了四版（注释里的「第二版」「第三版」「第四版」指的是它们），落下来的是：
+//   1. 辉光颗粒归位（uGlowDepth）：底片上拱圈周围的辉光画在天、水那几格上，取这些格子颜色的颗粒原来跟着天放在一千多米外，
+//      镜头往左它们在画面上就往左滑（「反了」的主因）。现在放回光环那一层；夜里光环一带的天和水线那一窄条整片归位。
+//   2. 外圈的光羽有纵深（corZ / corUndo）：光层里离光环越远的部分沿原位视线越往镜头挪，原位看过去和原来一模一样，镜头一偏外圈朝反方向甩。
+//   3. 颗粒不跟着挪，靠亮灭转向（relightM）：光层另从原位镜头算一遍（RT.home*），每颗颗粒按「此刻这里的光 ÷ 原位这里的光」改亮暗，
+//      光羽倾过来的地方颗粒亮起来、倾走的地方暗下去；另多放两成悬尘撒在光羽一带，直接按画面上这一处的光层亮。
+//   4. 拱洞内沿不断层（flatZ / inLife / inTravel）：光环一带的颗粒沿原位视线收到拱正面那一层（镜头一挪不和石块错开），
+//      拱洞那一侧的尘出生后很快显出来、往洞里漂得短一些（原来内沿约 2 米宽一带颗粒很稀）。
+//   另：视差幅度左右 1.6 倍、上下 1.5 倍（TUNE.camX / camY）；镜头快移时没被搅动的地方不留拖影（近处水面原来拖出一排排点）。
 (function () {
 'use strict';
 
@@ -236,6 +248,13 @@ uniform highp sampler3D uNoise3;
 uniform float uMistFlow;      // 雾往外流多快（米 / 秒）
 uniform float uMistContrast;  // 0 = 均匀的雾 … 1 = 一缕一缕
 uniform float uMistScale;     // 雾纹的尺度（米）
+uniform float uMistLo;        // 手机档：雾纹只取一层（光体积每一步少两次 3D 纹理读取），对比按两层合起来的方差补回
+// 两层 fbm（第二层频率 2.63 倍）；手机档只取第一层，偏离 0.5 的幅度按 sqrt(wa² + wb²) 缩，浓淡和原来差不多、少了细碎的那层
+vec2 mistOct(vec3 q, float wa, float wb){
+  vec2 a = texture(uNoise3, q).rg;
+  if (uMistLo > 0.5) return 0.5 + (a - 0.5)*sqrt(wa*wa + wb*wb);
+  return a*wa + texture(uNoise3, q*2.63 + 0.31).rg*wb;
+}
 vec3 outward(vec3 p){
   float r = length(p.xy) + 1e-4;
   vec3 d = vec3(p.xy/r*(r - RM), p.z);
@@ -255,12 +274,32 @@ float mistRay(vec3 p){
   vec3 q0 = (vec3(a, b, c) - vel*f0 + drift)/S + vec3(0.37, 0.11, 0.53)*floor(t);
   vec3 q1 = (vec3(a, b, c) - vel*f1 + drift)/S + vec3(0.29, 0.61, 0.17)*floor(t + 0.5) + 0.5;
   float w0 = 1.0 - abs(2.0*f0 - 1.0);
-  vec2 n0 = texture(uNoise3, q0).rg*0.62 + texture(uNoise3, q0*2.63 + 0.31).rg*0.38;
-  vec2 n1 = texture(uNoise3, q1).rg*0.62 + texture(uNoise3, q1*2.63 + 0.31).rg*0.38;
+  vec2 n0 = mistOct(q0, 0.62, 0.38);
+  vec2 n1 = mistOct(q1, 0.62, 0.38);
   vec2 n = n0*w0 + n1*(1.0 - w0);
   float m = 0.5 + (mix(n.r, n.g, 0.5) - 0.5)/sqrt(w0*w0 + (1.0 - w0)*(1.0 - w0));
   return max(mix(1.0, smoothstep(0.25, 0.8, m)*2.0, uMistContrast), 0.0);
 }
+/* ---------- 景深（第二版）：光羽沿原位视线往镜头挪 ----------
+   第一版另画了一圈朝镜头的光筒，维护者说「外部的光感变的形状没之前好看了」：光筒在画面上是一圈笔直、伸到屏幕边的光线，
+   原来那圈云絮一样、长短不一的光羽没了。所以这版不另画光——外圈仍是原来那份光场（seamLight × mistRay），只给它纵深：
+   每一点沿「底片镜头（原位）看过去的那条视线」往镜头挪，挪多少看它离光环外沿多远（corZ）：贴着光环的不挪，越往外挪得越多，
+   整圈光羽成了一个朝镜头张开的喇叭。沿原位视线挪，原位看过去一点不变——指针居中时和现行版一模一样；
+   镜头一偏，外圈离镜头近、挪得多，整圈光羽朝指针的反方向甩出去，贴着光环的那一圈仍跟着桥。
+   水里那半圈同样沿原位视线挪（原位看过去也不变）。悬尘、带着辉光颜色的颗粒都用同一套挪法，和光羽一起动。 */
+uniform vec3 uHome;       // 底片镜头（原位）
+uniform float uCorK;      // 光羽外沿每往外 1 米，往镜头挪几米（JS 里已乘上缝光进度：白天不挪）
+uniform float uCorMax;    // 最多挪多远（米）：越往外越收住，不会挪到镜头跟前
+uniform float uCorSide;   // 指针这一侧的光压暗多少：0 = 不管；1 = 按视线在光羽里走的长短补平
+// 沿原位视线落到拱圈所在平面（z = 0）上的那一点
+vec2 corFoot(vec3 w){ return uHome.xy + (w.xy - uHome.xy)*(uHome.z/(uHome.z - w.z)); }
+float corDr(vec2 q){ return max(length(q) - (RM + HW), 0.0); }
+float corZ(float dr){ return uCorK > 0.0 ? uCorMax*(1.0 - exp(-uCorK*dr/uCorMax)) : 0.0; }
+vec3 corOnRay(vec2 q, float z){ return vec3(uHome.xy + (q - uHome.xy)*((uHome.z - z)/uHome.z), z); }
+// 现在在 w 的这一点，挪之前在哪（光场照挪之前的位置算）
+vec3 corUndo(vec3 w){ if (uCorK <= 0.0) return w; vec2 q = corFoot(w); return corOnRay(q, w.z - corZ(corDr(q))); }
+// 原来在 w0 的东西，挪到哪
+vec3 corDo(vec3 w0){ if (uCorK <= 0.0) return w0; vec2 q = corFoot(w0); return corOnRay(q, w0.z + corZ(corDr(q))); }
 // 白天用的：各向同性的一团团雾（太阳光束是斜着穿过桥洞的，不是从拱圈放射出去）
 float mist(vec3 p){
   const float T = 6.0;
@@ -271,8 +310,8 @@ float mist(vec3 p){
   vec3 q0 = (p - v*f0 + drift)/11.0 + vec3(0.37, 0.11, 0.53)*floor(a);
   vec3 q1 = (p - v*f1 + drift)/11.0 + vec3(0.29, 0.61, 0.17)*floor(a + 0.5) + 0.5;
   float w0 = 1.0 - abs(2.0*f0 - 1.0);
-  vec2 n0 = texture(uNoise3, q0).rg*0.68 + texture(uNoise3, q0*2.63 + 0.31).rg*0.32;
-  vec2 n1 = texture(uNoise3, q1).rg*0.68 + texture(uNoise3, q1*2.63 + 0.31).rg*0.32;
+  vec2 n0 = mistOct(q0, 0.68, 0.32);
+  vec2 n1 = mistOct(q1, 0.68, 0.32);
   vec2 n = n0*w0 + n1*(1.0 - w0);
   // 两相交叉淡化时对比会掉：按权重把方差补回来
   float m = 0.5 + (mix(n.r, n.g, 0.45) - 0.5)/sqrt(w0*w0 + (1.0 - w0)*(1.0 - w0));
@@ -709,7 +748,8 @@ vec3 f(vec2 uv){ return compose(uv); }
 void main(){
   vec2 uv = gl_FragCoord.xy/uOutRes;
   vec2 o = uSrcTexel;
-  vec3 c = (f(uv + vec2(-o.x, -o.y)) + f(uv + vec2(o.x, -o.y)) + f(uv + vec2(-o.x, o.y)) + f(uv + vec2(o.x, o.y)))*0.25;
+  // 半分辨率目标的一个像素正对原图 2×2 个像素的公共角：在这里取一次双线性就是它们的平均（原来分四次取、每次合成都要读五张纹理）
+  vec3 c = f(uv);
   float br = max(c.r, max(c.g, c.b));
   float rq = clamp(br - uThresh + uKnee, 0.0, 2.0*uKnee);
   rq = rq*rq/(4.0*uKnee + 1e-4);
@@ -773,7 +813,8 @@ void main(){
   vec2 uv = gl_FragCoord.xy/uOutRes;
   vec3 c = compose(uv);
   // 原站后处理：色差沿径向错开红蓝两个通道，流体搅得越厉害的地方错得越开
-  float chroma = uChroma*(1.0 + clamp(length(texture(uFluidDbg, uv).xy)*uChromaFluid, 0.0, 2.0));
+  float chroma = 0.0;
+  if (uChroma > 0.0) chroma = uChroma*(1.0 + clamp(length(texture(uFluidDbg, uv).xy)*uChromaFluid, 0.0, 2.0));   // 色差关着（手机档）不读流速
   if (chroma > 0.0001 && uRaw < 0.5){
     vec2 cc = uv - 0.5;
     float cr = length(cc);
@@ -794,7 +835,8 @@ void main(){
     c.b += (texture(uLight, uv - off).b - l0.b)*uLightGain;
   }
   c += texture(uBloom, uv).rgb*uBloomAmt;
-  if (uDbg > 3.5) c = texture(uLight, uv).rgb;                                 // 只看光体积
+  if (uDbg > 4.5) c = texture(uDots, uv).rgb*2.0;                              // 只看颗粒那一层（提亮）
+  else if (uDbg > 3.5) c = texture(uLight, uv).rgb;                                 // 只看光体积
   else if (uDbg > 2.5) c = texture(uMed, uv).rgb;                              // 只看介质
   else if (uDbg > 1.5) c = vec3(0.5) + vec3(texture(uFluidDbg, uv).xy, 0.0)*0.08; // 只看流速
   else if (uDbg > 0.5) c = texture(uVol, (uv - 0.5)/uOS + 0.5).rgb*4.0;         // 只看体积光
@@ -822,7 +864,7 @@ precision highp sampler2D;
 in vec4 aSeed;    // 随机种子，各类颗粒用法不同
 in vec4 aRnd;     // 四个随机数，用法同原站的 aRandom
 in float aKind;   // 0 从画面均匀取样　1 拱身　2 拱身在水里的倒影　3 悬在液体里的尘　4 水面　5 镜头脚下的水面（只有视差把镜头压低时才进画面）
-uniform sampler2D uScene, uVol, uAux, uFluid;
+uniform sampler2D uScene, uAux, uFluid;   // uScene：平滑过的底片，已经加上了体积光（a = 体积光的亮度），见 FS_REFS
 uniform vec2 uRefSize, uRefTan, uSunShear;
 uniform vec3 uRefPos, uCamPos;
 uniform mat3 uRefRot;
@@ -842,8 +884,24 @@ uniform float uWaterFlow;  // 水面颗粒一程朝镜头荡开自己距离的�
 uniform float uSwirl, uSwirlScale, uSwirlSpd;   // 旋度流（原站 Sidekick：强度 0.177×0.16、尺度 3.86、速度 1）
 uniform float uDustLit;    // 悬尘被光场照亮的倍率
 uniform float uFilmLin;    // 1 = 颗粒到底片取色用双线性（颗粒在格子之间挪动时颜色是连续的）
+// 景深
+uniform float uGlowDepth;  // 带着拱圈辉光颜色的天空颗粒，放回拱圈所在的那一层（1 = 全按辉光占的份额放回；0 = 现行版，都在天那么远）
+uniform float uSkyLum;     // 这会儿天色有多亮（线性亮度）
+uniform float uCorDust;    // 光羽里那批尘（多放的那几成）有多亮：它们直接按画面上这一处的光层亮
+// 第三版：颗粒不挪，光挪。光层另从原位镜头算了一遍（uLightR），每颗颗粒按「此刻这里的光 ÷ 原位这里的光」改亮暗
+uniform sampler2D uLightL, uLightR;
+uniform float uRelight;    // 0 = 不改；1 = 照比值改
+uniform float uMEps;       // 比值的分母加多少（暗处别被噪点放大）
+uniform float uMMax;       // 比值最多放大 / 缩小几倍
+uniform float uRefOS;      // 底片比画面多拍的那一圈（OS）
+uniform float uFlatNear;   // 第四版：光环一带的颗粒沿原位视线收到拱正面那一层（1 = 收；0 = 照原来的纵深散开）
+uniform float uInLife;     // 第四版：拱洞内沿那批尘多久长到全大（行程的几成；原来 0.16）
+uniform float uInTravel;   // 第四版：它们往洞里漂多远（原来的几倍）
+uniform float uDustExtra;  // 悬尘这一类另外多放了几成，专门悬在光羽里（和 JS 里的 BEAM_DUST 是同一个数）
 out vec3 vCol;
-out vec3 vDio;
+vec3 vDio;         // 焦散取样的位置（原来传给片元着色器；12-05 起焦散在这里每颗算一次，不再逐像素算）
+out float vCaus;   // 这颗颗粒处「液体里游动的光」的强度（causticsPattern）
+out float vSpark;  // 这颗颗粒此刻闪一下有多亮（原来在片元着色器里逐像素算，只有点心那一圈的淡出是逐像素的）
 out float vSeed;
 out float vSz;
 out float vOpq;    // 1 = 实的，挡住后面；0 = 只加光
@@ -851,6 +909,30 @@ out float vSoft;   // 0 清楚的小点 → 1 一小团柔光
 out float vAmb;    // 吃多少「液体里游动的光」
 out float vHalo;   // 手机档：光晕并在同一个点里画，这是它的强度（0 = 没有）
 out float vFull;   // 这个点实际画多大（像素）
+
+uniform float uCausticsScale, uCausticsPower, uCausticsSparkle;
+uniform vec3 uCausticsAxisScale, uCausticsSpeed;
+// —— 以下两个函数照搬原站点云片元着色器 ——
+float dotNoise(vec3 p){
+  const float PHI = 1.618033988;
+  const mat3 GOLD = mat3(
+    -0.571464913, 0.814921382, 0.096597072,
+    -0.278044873, -0.303026659, 0.911518454,
+    0.772087367, 0.494042493, 0.399753815
+  );
+  return dot(cos(GOLD*p), sin(PHI*p*GOLD));
+}
+float causticsPattern(vec3 worldPos){
+  float scale = max(uCausticsScale, 0.0001);
+  vec3 p = worldPos*scale*max(uCausticsAxisScale, vec3(0.0001));
+  vec3 drift = uTime*uCausticsSpeed;
+  float n1 = dotNoise(p + drift);
+  float n2 = dotNoise(p*1.73 + vec3(-drift.y, drift.z, -drift.x));
+  float n3 = dotNoise(p*3.11 + vec3(drift.z, -drift.x, drift.y));
+  float ridges = max(0.0, 1.0 - min(min(abs(n1), abs(n2)), abs(n3))*1.7);
+  float crossings = max(0.0, 1.0 - abs(n1 + n2*0.55 - n3*0.35)*1.15);
+  return pow(clamp(ridges*0.82 + crossings*0.28, 0.0, 1.0), max(0.001, uCausticsPower));
+}
 
 // 每颗颗粒每帧要取十几个随机数：哈希用不带三角函数的那种（手机 GPU 上 sin 很贵，原来一颗颗粒一帧七十多次）
 float hashS(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y)*p.z); }
@@ -861,7 +943,7 @@ float vnoise3(vec3 p){
   float b = mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), u.x), mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), u.x), u.y);
   return mix(a, b, u.z);
 }
-void cull(){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vCol = vec3(0.0); vDio = vec3(0.0); vSeed = 0.0; vSz = 0.0; vOpq = 0.0; vSoft = 0.0; vAmb = 0.0; vHalo = 0.0; vFull = 1.0; }
+void cull(){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vCol = vec3(0.0); vDio = vec3(0.0); vCaus = 0.0; vSpark = 0.0; vSeed = 0.0; vSz = 0.0; vOpq = 0.0; vSoft = 0.0; vAmb = 0.0; vHalo = 0.0; vFull = 1.0; }
 
 // 布朗运动：每颗颗粒自己的随机游走。每隔一小段时间换一个随机方向，中间走直线，所以轨迹是一折一折的，不是来回摆
 vec3 walk(float period, float salt){
@@ -873,12 +955,15 @@ vec3 walk(float period, float salt){
   return mix(a, b, f)*2.0 - 1.0;
 }
 // 底片上的一格：颜色、虚像深度、类别（0 天 1 拱 2 水里映的天 3 水里映的拱）
+float gVolL;   // 景深：film() 顺带传出这一格里体积光（夜里就是拱圈周围的辉光）的亮度
 vec3 film(vec2 uv, out float t, out float cls){
   ivec2 tc = ivec2(uv*uRefSize);
   vec4 ax = texelFetch(uAux, tc, 0);
   t = exp2((floor(ax.r*255.0 + 0.5) + ax.g)/255.0*11.0) - 1.0;
   cls = floor(ax.b*4.0 + 0.5);
-  return (uFilmLin > 0.5 ? texture(uScene, uv).rgb : texelFetch(uScene, tc, 0).rgb) + texture(uVol, uv).rgb;
+  vec4 sc = uFilmLin > 0.5 ? texture(uScene, uv) : texelFetch(uScene, tc, 0);
+  gVolL = sc.a;
+  return sc.rgb;
 }
 bool filmUV(vec3 p, out vec2 uv){
   vec4 c = uRefVP*vec4(p, 1.0);
@@ -923,6 +1008,31 @@ float waterDist(float s, bool foot){
   return 1.0/mix(exp(-uWat.z), exp(-uWat.y), clamp((u - L)/max(uWatM.w, 1e-6), 0.0, 1.0));
 }
 float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// 第四版：光环一带的颗粒收到拱正面那一层（z 在 HD ± 0.6 以内）。维护者指出左下内沿「石块和拱洞里的颗粒之间断开一截、很稀」，右边却是连着的：
+// 拱洞里的尘原来在拱前后几米的纵深里散开（前面的多），镜头往左挪，拱前面的尘相对石块往右错开——左边离开内沿空出一道缝，右边压到石块上。
+// 沿原位视线挪，原位看过去每颗还在原来的像素上（指针居中时画面不变）；镜头一动它们和石块一起走，朝向的变化交给光层的亮暗。
+// 离光环越远收得越少：外头远远散着的尘照旧有真实的纵深。dRing：离石拱（内外两道边）多远（米）
+float flatZ(float z){ return clamp(HD + 0.15*z, HD - 0.6, HD + 0.6); }
+// 贴着拱洞内沿（2.5 米以内）的尘生在拱正面前后多厚的一层（米）。原来它们散在拱前后好几米：从镜头看过去，近的被透视往外推到石块上、
+// 远的往里缩，镜头又本来就在桥偏左的位置，左右两边推得不一样——一边从石块连进洞里，另一边贴着内沿空出一道带（维护者 12-04 圈的「断层」），
+// 再随旋涡挪，空带的位置跟着时间变。生在拱正面这一层，从哪个角度看都从石块边缘开始往洞里铺
+const float RIM_Z = 0.5;
+float flatW(float dRing){ return uFlatNear*(1.0 - smoothstep(4.0, 12.0, dRing)); }
+vec3 flatOnHome(vec3 w, float k){
+  if (k <= 0.0) return w;
+  vec3 dd = w - uRefPos;
+  if (abs(dd.z) < 1e-3) return w;
+  return uRefPos + dd*((mix(w.z, flatZ(w.z), k) - uRefPos.z)/dd.z);
+}
+// 第三版：一点在实时画面 / 原位画面上的位置（0..1），和光层的取景一致（光层不带 OS）
+vec2 liveUV(vec3 w){ vec4 c = uProj*(uView*vec4(w, 1.0)); return c.xy/max(c.w, 1e-3)*0.5 + 0.5; }
+vec2 homeUV(vec3 w){ vec4 c = uRefVP*vec4(w, 1.0); return c.xy/max(c.w, 1e-3)*(0.5*uRefOS) + 0.5; }
+// 光羽倾到这里了没有：此刻这一处的光比原位看时多几倍（指针居中时 = 1）
+float relightM(vec3 w){
+  if (uRelight <= 0.0) return 1.0;
+  float a = luma(texture(uLightL, liveUV(w)).rgb), b = luma(texture(uLightR, homeUV(w)).rgb);
+  return pow(clamp((a + uMEps)/(b + uMEps), 1.0/uMMax, uMMax), uRelight);
+}
 
 void main(){
   bool medium = uPass > 1.5;
@@ -940,6 +1050,10 @@ void main(){
   vec3 star = vec3(0.0);
   float sunCos = 0.0;
   float cyc = -1.0;                     // 扩散行程走到哪了（0..1）；-1 = 这类颗粒不走行程
+  float lifeIn = 0.16;                  // 行程开头多久长到全大（第四版：拱洞内沿那批更快）
+  float distLook = -1.0;                // 景深：挪了远近的颗粒，大小和明暗仍按原来那么远算
+  float relK = 0.0;                     // 第三版：这颗按光层改亮暗的份额（0 = 不改）
+  float rimFill = 0.0;                  // 贴着石拱边的那圈尘：1 = 疏密噪声只轻轻起伏、不整团掏空（见下面「疏密」）
   vec3 clumpP = vec3(0.0);              // 疏密按这颗的起点算：絮团跟着颗粒一起走
 
   if (aKind < 0.5){
@@ -962,7 +1076,48 @@ void main(){
       }
     }
     t += (aSeed.w - 0.5)*(cls == 1.0 ? 0.5 : cls == 3.0 ? 1.0 : 0.0);
+    // 景深：辉光归位。底片上拱圈周围那圈辉光是沿视线积出来的，画在天那一格上；原来这些颗粒跟着天放在极远处——
+    // 镜头往左挪，远处的东西在画面上跟着往左走，于是整圈辉光朝指针那边滑出去一截（维护者说的「贴合环的背景辉光」「反了」主要是它）。
+    // 现在按这一格里辉光占几成，把相应份额的颗粒放回辉光真在的地方（拱圈所在的那一层，略偏前）：镜头动时它们跟着拱圈走。
+    // 每颗的颜色不变、挑哪些也是固定的随机数，所以镜头不动时画面和原来一样；水里那半圈同理（沿视线接着往水下走，就是倒影的位置）。
+    // 辉光占几成：体积光那一份直接有；十六道缝的薄光、水里映着的辉光混在底片的颜色里，分不出来——
+    // 夜里天和水本来近乎全黑，比天色亮出一截的就当它是辉光（uSkyLum = 这会儿天色有多亮，黄昏时门槛跟着抬高，不会把晚霞拉过来）
+    if (skyish && !isStar && uGlowDepth > 0.0 && rd.z < -1e-3){
+      float lc = luma(col), lv = gVolL;
+      float lo = uSkyLum*1.4 + 0.003;
+      float gk = max(lv/(lc + 1e-5), smoothstep(lo, lo*2.2 + 0.005, lc));
+      vec2 qh = (uRefPos + rd*(-uRefPos.z/rd.z)).xy;   // 原位视线落到拱圈那一层的哪一点
+      // 第四版：光环一带的收到拱正面那一层（见 flatZ），再往外照原来前后散开
+      float z0 = (aSeed.w - 0.36)*5.5;
+      z0 = mix(z0, flatZ(z0), flatW(max(length(qh) - (RM + HW), 0.0)));
+      float tg = (z0 - uRefPos.z)/rd.z;
+      // 第二版：夜里光环一带的天（和水里映着的天）整片放回光羽那一层，不再只靠颜色挑。夜空本身近乎全黑，挪了看不出；
+      // 只按颜色挑的话，总有一部分辉光漏在天那么远，镜头一偏就在水线两侧朝指针拖出一道横的光痕。
+      // 天还亮着（黄昏、蓝调）的时候不这样做：亮的天整片挪近，镜头一动天会分成前后两层
+      float nearRing = (1.0 - smoothstep(16.0, 30.0, corDr(qh)))*(1.0 - smoothstep(0.015, 0.06, uSkyLum));
+      gk = max(gk, nearRing);
+      // 水面只管桥这一侧的（视线过了水面接着往水下走，能走到拱圈那一层）。
+      // 例外是光环水线上下那一窄条（|qh.y| < 4 米）：镜头高 2.4 米，光环的水线和真正的地平线之间有一窄条桥后面的水，
+      // 映着水线两侧那道横的辉光；它按原来的虚像深度放在极远处，镜头一偏就朝指针拖出一道横光痕（现行版就有，维护者录屏里看得到）
+      // 这一窄条的边是软的：硬边的话，镜头一偏，归了位的和没归位的颗粒一个不动一个滑走，中间拉出一块方形的空（第二版维护者指出的「断层」）
+      float band = (1.0 - smoothstep(3.0, 7.0, abs(qh.y)))*nearRing;
+      if (cls > 1.5 && !(rd.y < -1e-4 && tg > -uRefPos.y/rd.y)) gk = min(gk, band);
+      if (fract(aRnd.y*7.31 + aSeed.w*3.17 + 0.5) < gk*uGlowDepth*(1.0 - uDay)){
+        distLook = t;
+        // 第三版：放回光环那一层就不动了（桥在那一层，镜头绕着它转，它在画面上几乎不挪）；
+        // 外圈朝哪边倾靠改亮暗：光羽倾过来的地方这批颗粒亮起来，倾走的地方暗下去
+        t = tg;
+        // 只管光环外圈：拱内沿和拱洞里的辉光是贴环的，不跟着变。内沿由亮到暗最陡，两张光层稍一对不齐（手机档两张隔帧轮流算、指针划过时液体把光推开），
+        // 比值就偏得厉害，那一圈辉光颗粒被压暗——维护者第三版截图里拱内沿空了一块，有一半是它
+        relK = smoothstep(1.0, 4.0, corDr(qh));
+      }
+    }
     wp = uRefPos + rd*t;
+    // 只改「比夜空亮出来的那部分」，按象牙白加减：整片乘倍率的话，归了位的偏蓝夜空颗粒也被放大，外圈冒出一团团发蓝的雾
+    if (relK > 0.0 && !medium){
+      float exc = max(luma(col) - uSkyLum*1.2, 0.0);
+      col = max(col + vec3(1.0, 0.985, 0.94)*(exc*(relightM(wp) - 1.0)*relK), 0.0);
+    }
     centerK = exp(-dot(uv - 0.5, uv - 0.5)*7.0);
     body = cls == 1.0;
     if (body && uBodyGlow > 0.0) col += seamGlow(wp)*uBodyGlow;
@@ -1011,7 +1166,7 @@ void main(){
     world = true;
     cls = 5.0;
     bool mir = aSeed.w < 0.26;          // 四分之一画成水里的倒影
-    float sel = aRnd.w;
+    float sel = aRnd.w*(1.0 + uDustExtra);
     vec3 p;
     // 扩散（精修）：每颗一条短行程——原站的「传送带」，走完缩小消失、回到起点再长出来。
     // 行程先快后慢（像一滴墨在水里散开），方向是离开桥：缝里漏出来的顺着光往外，桥边的离开石头，散着的从桥心往四面。
@@ -1019,16 +1174,34 @@ void main(){
     cyc = fract(uTime*(0.055 + 0.055*aRnd.x)*uDiffSpd + aRnd.x*31.0);
     float go = uDiffSpd > 0.0 ? (1.0 - exp(-2.2*cyc))/(1.0 - exp(-2.2)) : 0.35;
     float travel = uDiffLen*(0.55 + 0.9*rnd(11.0));
-    if (sel < 0.3){
+    bool corDustK = false;              // 光羽里那批尘
+    if (sel >= 1.0){
+      // 景深：撒在光羽一带的尘（多放的那几成）。绕光环一圈、从外沿往外（靠光环密），一程往外漂几米。
+      // 第三版：它们不挪，亮不亮直接看画面上这一处的光层——光羽倾到哪，哪的这批尘亮起来，倾走了就暗下去
+      if (uSeamSum < 0.001 || uCorDust < 0.001 || uDay > 0.98){ cull(); return; }
+      float tb = aSeed.x*PI;
+      float dr = -log(max(rnd(1.0), 1e-4))*4.5 + go*travel*0.9;
+      vec2 q = vec2(cos(tb), sin(tb))*(RM + HW + dr - 0.8*rnd(2.0));
+      float zz = (rnd(3.0) - 0.5)*2.0*(HD + 2.5);
+      p = vec3(q, zz);
+      clumpP = vec3(q*0.9, zz) + vec3(17.0, 0.0, 0.0);
+      keep = 1.0 - uDay;
+      corDustK = true;
+    } else if (sel < 0.3){
       // 从缝里漏出去，顺着那一束光往外（七成）或往拱洞里（三成）漂
       float k = min(1.0 + floor(aSeed.x*16.0), 16.0);
       float ph = k*PI/NB;
       vec2 rad = vec2(cos(ph), sin(ph)), nrm = vec2(-rad.y, rad.x);
       bool outw = rnd(3.0) < 0.7;
-      float ex = -log(max(rnd(1.0), 1e-4))*0.5 + go*travel*(outw ? 1.0 : 0.45);
+      if (!outw) lifeIn = uInLife;
+      float ex = -log(max(rnd(1.0), 1e-4))*0.5 + go*travel*(outw ? 1.0 : 0.45*uInTravel);
+      // 这批是贴着拱边最密的尘；它们的疏密噪声按缝取（同一道缝的尘取到的值差不多），一道缝落进絮团的空洞，整道缝的尘一起没了，拱边空出一段
+      rimFill = 1.0 - smoothstep(0.6, 2.6, ex);
       float ez = -log(max(rnd(2.0), 1e-4))*(1.0 + 0.18*ex);
       float al = max(RM + (outw ? HW + ex : -(HW + ex)), 0.3);
       float zz = (rnd(4.0) < 0.62 ? 1.0 : -1.0)*(HD*rnd(5.0) + ez);
+      // 往洞里漂的那三成：贴着内沿的生在拱正面那一层（见 RIM_Z），不散到前后几米
+      if (!outw) zz = mix(zz, HD + RIM_Z*(rnd(12.0) - 0.35), rimFill);
       float ac = (rnd(6.0) + rnd(7.0) + rnd(8.0) - 1.5)*1.4*(0.16 + uBeamSpread*ex);   // 和光束一样是楔形
       p = vec3(rad*al + nrm*ac, zz);
       clumpP = vec3(rad*RM + nrm*(ac*0.3), zz*0.5) + vec3(aSeed.x*40.0, 0.0, 0.0);
@@ -1037,11 +1210,20 @@ void main(){
       float th = aSeed.x*PI;
       float er = -log(max(rnd(1.0), 1e-4))*2.2;
       float ez = -log(max(rnd(2.0), 1e-4))*4.2;
-      float rr = max(RM + (rnd(3.0) < 0.6 ? 1.0 : -1.0)*(HW + 0.1 + er), 0.3);   // 贴着内外两道边，不挡在石头正面
-      p = vec3(rr*cos(th), rr*sin(th), (rnd(5.0) < 0.62 ? 1.0 : -1.0)*(HD*rnd(6.0) + ez));
+      bool inSide = rnd(3.0) >= 0.6;
+      float rr = max(RM + (inSide ? -1.0 : 1.0)*(HW + 0.1 + er), 0.3);   // 贴着内外两道边，不挡在石头正面
+      rimFill = 1.0 - smoothstep(0.6, 2.6, abs(rr - RM) - HW);
+      float zr = (rnd(5.0) < 0.62 ? 1.0 : -1.0)*(HD*rnd(6.0) + ez);
+      // 洞里那一侧贴着内沿的：生在拱正面那一层（见 RIM_Z）
+      if (inSide) zr = mix(zr, HD + RIM_Z*(rnd(12.0) - 0.35), rimFill);
+      p = vec3(rr*cos(th), rr*sin(th), zr);
       clumpP = p;
       vec3 od = vec3(p.xy/max(rr, 1e-3)*(rr - RM), p.z);
-      p += normalize(od + vec3(0.0, 0.0, 1e-3))*(go*travel*0.75) + vec3(0.0, 0.0, go*travel*uDiffAxial);
+      // 第四版：拱洞里那一侧的尘出生后很快就显出来、往洞里漂得也短一些。原来要等长到看得见时已经离开石块一两米，
+      // 紧贴内沿约 2 米宽的一带颗粒很稀（关掉扩散对比：内沿处亮度从 1～2 升到 16～22）——维护者说的「拱附近稀疏、像断层」有一半是它
+      float tr = travel*(inSide ? uInTravel : 1.0);
+      if (inSide) lifeIn = uInLife;
+      p += normalize(od + vec3(0.0, 0.0, 1e-3))*(go*tr*0.75) + vec3(0.0, 0.0, go*tr*uDiffAxial);
     } else {
       // 远远近近散着的：从桥心往四面很慢地散开
       p = vec3((aSeed.x - 0.5)*2.0*max(34.0, uDRef*uRefTan.x*0.8), 0.2 + aSeed.y*aSeed.y*24.0, -22.0 + aSeed.z*(uDRef*0.8 + 22.0));
@@ -1054,6 +1236,11 @@ void main(){
     p.y = max(p.y, 0.05);
     if (abs(p.z) < HD && occ2D(p.xy, 0.02, GAP) > 0.5){ cull(); return; }   // 石头里面没有
     wp = mir ? vec3(p.x, -p.y, p.z) : p;
+    // 第四版：靠桥的尘（缝里漏出的、围着桥的、光羽一带多撒的）沿原位视线收到拱正面那一层；远远散着的不收
+    if (sel < 0.8 || corDustK){
+      float fk = flatW(abs(length(p.xy) - RM) - HW);
+      if (fk > 0.0){ distLook = length(wp - uCamPos); wp = flatOnHome(wp, fk); }
+    }
     if (offscreen(wp, 0.042*uBrown*uFovK*du)){ cull(); return; }
     vec2 uv;
     if (!filmUVc(wp, uv)){ cull(); return; }                                // 近处散着的尘铺得比底片宽，镜头往旁边一带就进画面
@@ -1066,7 +1253,10 @@ void main(){
     vec3 lit = vec3(0.0);
     if (uSunAmt > 0.001) lit += uSunCol*min(sunVis(p)*phaseHG(sunCos, 0.8)*uSunAmt*uBeam, 1.3);
     // 夜里照着它的是和光层同一个光场：飘进光束里就亮，散出去就暗下去
-    if (uSeamSum > 0.001) lit += (seamLight(p)*uDustLit + seamGlow(p)*0.12)*uGlowAmt;
+    if (uSeamSum > 0.001){
+      if (corDustK) lit += texture(uLightL, liveUV(wp)).rgb*uCorDust;                          // 光羽里那批尘：画面上这里有多少光就多亮
+      else lit += (seamLight(p)*uDustLit + seamGlow(p)*0.12)*(uGlowAmt*mix(1.0, relightM(wp), smoothstep(1.0, 4.0, length(p.xy) - (RM + HW))));   // 其余的：原来的光照 × 光羽倾过来了没有（只在光环外圈）
+    }
     if (mir) lit *= 0.45;
     col = mix(lit + bg*0.2, bg*0.9 + lit, uDay);
     kr = rnd(9.0);
@@ -1144,11 +1334,11 @@ void main(){
   float dist = length(wp - uCamPos);
   float ds, w2d;
   if (world){
-    ds = clamp(dist/du, 0.12, 4.0);
+    ds = clamp((distLook > 0.0 ? distLook : dist)/du, 0.12, 4.0);
     w2d = du*uFovK;
     vDio = wp/du*6.0;
   } else {
-    ds = clamp(1.5*pow(dist/uDRef, 0.3), 0.5, 3.2);
+    ds = clamp(1.5*pow((distLook > 0.0 ? distLook : dist)/uDRef, 0.3), 0.5, 3.2);
     if (cls < 0.5 || (cls > 1.5 && cls < 2.5)) ds = min(ds, 2.4);
     w2d = dist/ds*uFovK;
     if (aKind > 3.5) vDio = vec3(wp.x, 0.0, wp.z*0.3)/du*5.0;   // 沿纵深拉长三倍多，否则近处的光纹是一排排整齐的横线
@@ -1171,7 +1361,9 @@ void main(){
         // 精修：按起点算，絮团跟着颗粒一起散开（按当下位置算的话，颗粒走过一张静止的疏密图，会一颗颗闪进闪出）
         vec3 np = clumpP*0.11 + vec3(uTime*0.006, -uTime*0.004, uTime*0.003);
         float vn = vnoise3(np)*0.6 + vnoise3(np*2.7 + 4.3)*0.4;
-        keepEff *= mix(0.08, 1.05, smoothstep(0.32, 0.68, vn));
+        // 贴着石拱边（2.5 米以内）的那圈尘只轻轻起伏：絮团的空洞（9 米上下）落在拱边时，会把贴边的尘整段剔掉，
+        // 拱边就空出一条带子（洞里远处散着的尘和它不相关，照样在）——维护者 12-04 圈的「左边内侧断层」就是它，位置随时间挪
+        keepEff *= mix(mix(0.08, 1.05, smoothstep(0.32, 0.68, vn)), 1.0, rimFill*0.75);
       } else if (aKind > 3.5){
         // 远近按离底片镜头算，絮团钉在水面上；原来按实时镜头算，镜头一动近处的颗粒就成片地闪现、消失
         vec2 np = vec2(clumpP.x*0.045, log(max(length(clumpP - uRefPos), 1.0))*2.2) + vec2(uTime*0.008, -uTime*0.005);
@@ -1218,7 +1410,7 @@ void main(){
   if (uBrown > 0.001){
     if (cyc >= 0.0){
       // 扩散行程的两头：刚冒出来时从无长大，快走完时缩小消失（原站的 conveyorLife 也是乘在点径上）
-      life = smoothstep(0.0, 0.16, cyc)*(1.0 - smoothstep(0.58, 1.0, cyc));
+      life = smoothstep(0.0, lifeIn, cyc)*(1.0 - smoothstep(0.58, 1.0, cyc));
     } else {
       // 颗粒在光里待一阵，又游出去（每颗 6～14 秒一轮）
       float ph = fract(uTime*(0.07 + 0.09*aRnd.x) + aRnd.x*31.0);
@@ -1237,6 +1429,14 @@ void main(){
     }
     vec3 off = (b*(body ? 0.45 : 1.0) + cv*(body ? 0.12 : 1.0) + sw)*(w2d*uBrown);
     if (aKind > 3.5) off.y = 0.0;
+    // 贴着拱边的尘：只顺着拱圈打旋、前后飘，不沿半径方向被推开。旋涡和整体环流是成片的（十来米一个旋），
+    // 一片推开就是三四米：拱边那一段的尘一起离开石块，内沿空出一条带，旋涡挪到哪、空带跟到哪（维护者 12-04 连着圈了三次的「断层」）。
+    // 前后也收一些：前后飘几米，透视下同样会让它离开石块的边
+    if (rimFill > 0.0){
+      vec2 rh = wp.xy/max(length(wp.xy), 1e-3);
+      off.xy -= rh*(dot(off.xy, rh)*rimFill);
+      off.z *= 1.0 - 0.6*rimFill;
+    }
     wp += off;
   }
 
@@ -1271,11 +1471,24 @@ void main(){
   vSz = tot;
   vFull = (vHalo > 0.0 ? tot*uHaloSize : tot) + 1.0;   // 多画一圈给边缘抗锯齿
   gl_PointSize = vFull;
+  // 焦散和闪点（原来在片元着色器里逐像素算；同一颗点上每个像素的值本来就一样）。光晕那一遍用不到
+  vCaus = 0.0; vSpark = 0.0;
+  if (!halo){
+    vCaus = causticsPattern(vDio);
+    if (uCausticsSparkle > 0.0001){
+      float sparse = smoothstep(0.985, 1.0, vSeed);
+      float twinkle = 0.5 + 0.5*sin(uTime*mix(4.0, 11.0, vSeed) + vSeed*37.699112);
+      float pulse = smoothstep(0.72, 1.0, twinkle);
+      pulse *= pulse*pulse;
+      vSpark = uCausticsSparkle*sparse*pulse*min(0.1 + 2.0*luma(vCol), 1.0);
+    }
+  }
 }
 `;
 const FS_DOT = FS_HEAD + `
 in vec3 vCol;
-in vec3 vDio;
+in float vCaus;
+in float vSpark;
 in float vSeed;
 in float vSz;
 in float vOpq;
@@ -1284,31 +1497,9 @@ in float vAmb;
 in float vHalo;
 in float vFull;
 uniform float uTime, uPass, uMedW, uHaloSize;
-uniform float uCausticsStrength, uCausticsScale, uCausticsPower, uCausticsSparkle, uCausticsMod;
-uniform vec3 uCausticsAxisScale, uCausticsSpeed, uCausticsColor;
+uniform float uCausticsStrength, uCausticsMod;
+uniform vec3 uCausticsColor;
 out vec4 fragColor;
-
-// —— 以下两个函数照搬原站点云片元着色器 ——
-float dotNoise(vec3 p){
-  const float PHI = 1.618033988;
-  const mat3 GOLD = mat3(
-    -0.571464913, 0.814921382, 0.096597072,
-    -0.278044873, -0.303026659, 0.911518454,
-    0.772087367, 0.494042493, 0.399753815
-  );
-  return dot(cos(GOLD*p), sin(PHI*p*GOLD));
-}
-float causticsPattern(vec3 worldPos){
-  float scale = max(uCausticsScale, 0.0001);
-  vec3 p = worldPos*scale*max(uCausticsAxisScale, vec3(0.0001));
-  vec3 drift = uTime*uCausticsSpeed;
-  float n1 = dotNoise(p + drift);
-  float n2 = dotNoise(p*1.73 + vec3(-drift.y, drift.z, -drift.x));
-  float n3 = dotNoise(p*3.11 + vec3(drift.z, -drift.x, drift.y));
-  float ridges = max(0.0, 1.0 - min(min(abs(n1), abs(n2)), abs(n3))*1.7);
-  float crossings = max(0.0, 1.0 - abs(n1 + n2*0.55 - n3*0.35)*1.15);
-  return pow(clamp(ridges*0.82 + crossings*0.28, 0.0, 1.0), max(0.001, uCausticsPower));
-}
 
 void main(){
   vec2 uv = gl_PointCoord - 0.5;
@@ -1333,17 +1524,12 @@ void main(){
   a *= 0.45 + 0.55*clamp(vSz, 0.0, 1.0);         // 不到一个像素的点淡一些
   if (uPass > 0.5){ fragColor = vec4(vCol*a, 0.0); return; }   // 光晕：只加光
   // 液体里游动的光（原站的焦散）：夜里它不凭空给颗粒加亮，只让有光的地方一缕一缕地明暗起伏，另给暗处留一点很淡的冷光
-  float c = causticsPattern(vDio);
+  float c = vCaus;
   vec3 color = vCol*(1.0 + c*uCausticsMod) + uCausticsColor*(c*uCausticsStrength*vAmb);
-  if (uCausticsSparkle > 0.0001){
+  if (vSpark > 0.0){
     float r2n = rn*rn*0.25;
-    float sparse = smoothstep(0.985, 1.0, vSeed);
-    float twinkle = 0.5 + 0.5*sin(uTime*mix(4.0, 11.0, vSeed) + vSeed*37.699112);
-    float pulse = smoothstep(0.72, 1.0, twinkle);
-    pulse *= pulse*pulse;
     float center = smoothstep(0.18, 0.0, r2n);
-    float lum = dot(vCol, vec3(0.2126, 0.7152, 0.0722));
-    color += mix(uCausticsColor, vec3(1.0), 0.82)*(uCausticsSparkle*sparse*pulse*center*min(0.1 + 2.0*lum, 1.0));
+    color += mix(uCausticsColor, vec3(1.0), 0.82)*(vSpark*center);
   }
   fragColor = vec4(color*a + vCol*glow, a*vOpq);
 }
@@ -1390,29 +1576,48 @@ void main(){
   }
   // 夜：沿视线步进，累积缝光照在雾里的散射（精修）。只在桥前后一段里走，出了这段光场已经接近零
   vec3 fan = vec3(0.0);
-  if (uSeamSum > 0.001 && uNSteps > 0){
-    const float ZF = 8.5, ZB = 8.5;
-    float tA = 0.0, tB = min(tStop, 400.0);
-    if (abs(rd.z) > 1e-4){
-      float t1 = (ZF - ro.z)/rd.z, t2 = (-ZB - ro.z)/rd.z;
-      tA = max(min(t1, t2), 0.0); tB = min(max(t1, t2), tB);
-    }
-    if (tB > tA){
-      float N = float(uNSteps);
-      vec2 fc = gl_FragCoord.xy + mod(uFrame, 64.0)*vec2(5.588238, 7.388238);
-      float jit = fract(52.9829189*fract(dot(fc, vec2(0.06711056, 0.00583715))));
-      float dt = (tB - tA)/N;
-      for (int i = 0; i < 64; i++){
-        if (i >= uNSteps) break;
-        vec3 p = ro + rd*(tA + (float(i) + jit)*dt);
-        bool refl = p.y < 0.0;                     // 水面以下：光场的倒影（水面略暗、略糊）
-        vec3 pm = vec3(p.x, abs(p.y), p.z);
-        vec3 L = seamLight(pm);
-        if (L.r + L.g + L.b < 2e-4) continue;
-        fan += L*(mistRay(pm)*(refl ? uReflK : 1.0));
+  if (uSeamSum > 0.001 && uNSteps > 0 && rd.z < -1e-3){
+    // 景深：光场是现行版那份，只是外圈沿原位视线往镜头挪了（corUndo 找回挪之前的位置再算）。
+    // 分两段走：拱圈前后一段（和现行版同一段，±8.5 米，贴着拱圈的光变化快，步子小）；往镜头这边再一长段（挪出去的外圈，步子大）。
+    // 视线朝 -z 走：先过长的那段（z 从 ZF 到 ZM），再过拱圈那段（ZM 到 -ZB，被桥身挡住就停）。不挪（uCorK = 0）时就是现行版
+    const float ZB = 8.5, ZM = 8.5;
+    bool far2 = uCorK > 0.0;
+    float ZF = min(ZM + uCorMax + 2.0, ro.z*0.86);
+    float tEnd = min(tStop, 400.0);
+    float tN = clamp((ZF - ro.z)/rd.z, 0.0, tEnd), tM = clamp((ZM - ro.z)/rd.z, 0.0, tEnd), tF = clamp((-ZB - ro.z)/rd.z, 0.0, tEnd);
+    int nB = far2 ? (uNSteps*2)/5 : 0, nA = uNSteps - nB;
+    float dA = (tF - tM)/float(nA), dB = nB > 0 ? (tM - tN)/float(nB) : 0.0;
+    vec2 fc = gl_FragCoord.xy + mod(uFrame, 64.0)*vec2(5.588238, 7.388238);
+    float jit = fract(52.9829189*fract(dot(fc, vec2(0.06711056, 0.00583715))));
+    vec2 cOff = ro.xy - uHome.xy;   // 镜头离原位多远（横、竖）
+    for (int i = 0; i < 64; i++){
+      if (i >= uNSteps) break;
+      bool zb = i >= nA;
+      float dt = zb ? dB : dA;
+      if (dt <= 1e-5) continue;
+      vec3 p = ro + rd*(zb ? tN + (float(i - nA) + jit)*dB : tM + (float(i) + jit)*dA);
+      vec3 p0 = p;
+      float side = 1.0;
+      if (far2){
+        vec2 q = corFoot(p);
+        float dr = corDr(q);
+        p0 = corOnRay(q, p.z - corZ(dr));
+        // 视线在挪过的光羽里走多长：镜头偏到哪一侧，那一侧的视线就顺着喇叭壁走、走得长，光会又短又亮地堆在光环边上，
+        // 看着又像「光跟着指针」；按走的长短补平（|1 − 喇叭斜率 × 视线扫过的速度|）
+        if (uCorSide > 0.0 && dr > 0.0){
+          float kl = uCorK*exp(-uCorK*dr/uCorMax);
+          float dz = uHome.z - p.z;
+          float g = dot(cOff, q/max(length(q), 1e-3))*uHome.z/(dz*dz);
+          side = pow(clamp(abs(1.0 - kl*g), 0.3, 2.5), uCorSide);
+        }
       }
-      fan *= dt*uTyn;
+      bool refl = p0.y < 0.0;                      // 水面以下：光场的倒影（水面略暗、略糊）
+      vec3 pm = vec3(p0.x, abs(p0.y), p0.z);
+      vec3 L = seamLight(pm);
+      if (L.r + L.g + L.b < 2e-4) continue;
+      fan += L*(mistRay(pm)*side*dt*(refl ? uReflK : 1.0));
     }
+    fan *= uTyn;
   }
   // 昼：太阳的光束
   vec3 acc = vec3(0.0);
@@ -1466,9 +1671,11 @@ void main(){
 `;
 /* 拖影：原站后处理里的那一段（上一帧衰减后和这一帧取大值），只作用在颗粒层 */
 const FS_TRAIL = FS_HEAD + `
-uniform sampler2D uCur, uPrev;
+uniform sampler2D uCur, uPrev, uFluid;
 uniform vec2 uOutRes;
 uniform float uDamp, uStrength, uThresh;
+uniform float uCamSup;   // 景深：镜头在快移，拖影压掉几成（0 = 不压）
+uniform float uHasFluid; // 流场在不在动
 out vec4 fragColor;
 void main(){
   vec2 uv = gl_FragCoord.xy/uOutRes;
@@ -1476,7 +1683,27 @@ void main(){
   vec4 prev = texture(uPrev, uv);
   float keep = step(uThresh, dot(prev.rgb, vec3(0.299, 0.587, 0.114)));
   vec4 after = max(cur, prev*(uDamp*keep));
-  fragColor = mix(cur, after, clamp(uStrength, 0.0, 1.0));
+  // 镜头快移时近处水面颗粒拖成一排排点，所以压拖影；但指针划过、液体被搅动的地方照旧留：
+  // 鼠标一动镜头就跟着动，整屏一起压的话，被搅开的颗粒走了不留痕，划过的地方成了一块干净的空洞（维护者第三版截图里拱内沿那块）
+  float sup = uCamSup;
+  if (uHasFluid > 0.5 && sup > 0.0) sup *= 1.0 - smoothstep(0.15, 0.8, length(texture(uFluid, uv).xy));   // 液体在动才读流速（整屏每个像素一次）
+  fragColor = mix(cur, after, clamp(uStrength*(1.0 - sup), 0.0, 1.0));
+}
+`;
+
+/* 底片颜色的时域平滑，顺带把底片上的体积光（半分辨率、已糊过）加进来：rgb = 底片 + 体积光，a = 体积光的亮度。
+   颗粒到这一张取色就只取一次（原来底片、体积光各取一次——画颗粒那一遍里每多取一次纹理，核显上就多 1 毫秒左右）。
+   体积光也跟着平滑了：手机档它三帧才重算一次，原来是一跳一跳的 */
+const FS_REFS = FS_HEAD + `
+uniform sampler2D uCur, uPrev, uVol;
+uniform vec2 uOutRes;
+uniform float uK;
+out vec4 fragColor;
+void main(){
+  vec2 uv = gl_FragCoord.xy/uOutRes;
+  vec3 v = texture(uVol, uv).rgb;
+  vec4 cur = vec4(texture(uCur, uv).rgb + v, dot(v, vec3(0.2126, 0.7152, 0.0722)));
+  fragColor = mix(texture(uPrev, uv), cur, uK);
 }
 `;
 
@@ -1754,6 +1981,8 @@ const OS = 1.2;                            // 底片比画面多拍一圈：镜�
 // 实时镜头离底片镜头能走多远（按镜头到桥的距离 D 的倍数）：视差满幅时左右 px、上下 py；镜头自己游走时左右 sx、上下 sy、前后 dolly。
 // 左右两项还要再乘画面的 lat（竖屏收小）。水面铺多大（waterFor）按这几个数算，改镜头的运动只改这里
 const CAMV = { px: 0.045, py: 0.011, sx: 0.02, sy: 0.003, dolly: 0.012 };
+const CAM_PX0 = CAMV.px, CAM_PY0 = CAMV.py;   // 景深：现行版的视差幅度（面板里的「镜头横移 / 升降」是它的倍数）
+const BEAM_DUST = 0.2;                         // 景深：悬尘这一类另外多放两成，悬在光羽里
 const AMP_MAX = 1 / 0.55;                  // 视差幅度的上限：设置里「景深运动幅度」拉满（宿主送 amp / 0.55）
 const FAN_AMT = 1.1, FAN_DUST = 0.24, SHAFT_AMT = 5.0;   // 光体积里的缝光、尘上的缝光、太阳光束各放大多少
 // 流体场：原站各页共用的那组（128 格、涡度 1.5、速度每帧留 0.965、压力每帧留 0.6、雅可比 10 次、笔刷 0.25×50、力度 0.125）
@@ -1766,9 +1995,14 @@ const TUNE_DEF = {
   swirl: 0.32, swirlScale: 4.6, swirlSpd: 1.3, dustLit: 1,                  // 旋度流（原站 Sidekick 0.177 / 尺度 3.86 ≈ 这里 5.2）；悬尘受光
   tyn: 0.40, halo: 1, core: 0.3, beam: 1, beamLen: 6.0, beamSpread: 0.22,    // 夜里的光：总量、光环、拱洞里那一团、光束、光束长（米）、变宽
   mistFlow: 0.9, mistContrast: 0.95, mistScale: 3.0,                       // 雾纹：往外流多快（米/秒）、一缕一缕的程度、尺度（米）
-  lightChroma: 0.004, nSteps: 32,                                          // 光层色散；夜里步进步数（手机档另减半）
+  lightChroma: 0.004, nSteps: 40,                                          // 光层色散；夜里步进步数（手机档另减半）
   glitter: 1, sparkle: 1, causMod: 1, glint: 1, dotHalo: 1, wave: 1,      // 查「下半边闪」用的倍率：水面光路闪烁、颗粒闪点、焦散调制、倒影明暗对比、亮颗粒光晕、浪
   calm: 1, filmEma: 0.1, filmLin: 1,                                       // 平静水面判定倒影、底片颜色时域平滑（每帧取新的几成）、颗粒双线性取色
+  // —— 景深（12-04，样稿 moondust-parallax-beams-demo）——
+  relight: 1.4, mEps: 0.004, mMax: 5,                                      // 颗粒按光层改亮暗：力度、分母加多少、最多几倍
+  corK: 11, corMax: 0.6, corSide: 1, corDust: 1,                            // 光羽外沿每往外 1 米往镜头挪几米、最多挪镜头距离的几成、指针这一侧压暗、光羽里的尘
+  glowDepth: 1, flatNear: 1, inLife: 0.02, inTravel: 0.3,                 // 辉光颗粒放回光环那一层；光环一带的颗粒收到拱正面；拱洞内沿的尘多快显出来、漂多远
+  camX: 1.6, camY: 1.5,                                                    // 视差：镜头左右、上下各比现行版多挪几倍
 };
 
 function create(canvas, opt = {}) {
@@ -1829,7 +2063,7 @@ function create(canvas, opt = {}) {
     main: begin(VS_QUAD, FS_MAIN, 'main'), vol: begin(VS_QUAD, FS_VOL, 'vol'), blur: begin(VS_QUAD, FS_BLUR, 'blur'), pre: begin(VS_QUAD, FS_PRE, 'pre'),
     down: begin(VS_QUAD, FS_DOWN, 'down'), up: begin(VS_QUAD, FS_UP, 'up'), final: begin(VS_QUAD, FS_FINAL, 'final'), dot: begin(VS_DOT, FS_DOT, 'dots'),
     medblur: begin(VS_QUAD, FS_MEDBLUR, 'medblur'), trail: begin(VS_QUAD, FS_TRAIL, 'trail'), light: begin(VS_QUAD, FS_LIGHT, 'light'),
-    acc: begin(VS_QUAD, FS_ACC, 'acc'),
+    acc: begin(VS_QUAD, FS_ACC, 'acc'), refs: begin(VS_QUAD, FS_REFS, 'refs'),
   };
   const TUNE = Object.assign({}, TUNE_DEF);
   // 只收认识的键、有限的数（宿主存的、地址栏里的都可能是坏值）；步数另外钳住，它决定每帧的开销
@@ -1837,7 +2071,15 @@ function create(canvas, opt = {}) {
     if (!o || typeof o !== 'object') return;
     for (const k in TUNE_DEF) if (k in o && o[k] !== null && o[k] !== '' && isFinite(+o[k])) TUNE[k] = k === 'nSteps' ? clamp(Math.round(+o[k]), 4, 64) : +o[k];
   }
+  // 景深：视差幅度的倍数落到 CAMV 上；返回变没变（变了的话水面铺多大要跟着重算）
+  function camSync() {
+    const px = CAM_PX0 * clamp(TUNE.camX, 0, 3), py = CAM_PY0 * clamp(TUNE.camY, 0, 3);
+    if (px === CAMV.px && py === CAMV.py) return false;
+    CAMV.px = px; CAMV.py = py;
+    return true;
+  }
   applyTune(opt.tune);
+  camSync();
   // 3D 噪声固定挂在第 15 号纹理单元（2D 纹理从 0 号往上排，碰不到）
   const NOISE_UNIT = 15;
   {
@@ -1925,8 +2167,13 @@ function create(canvas, opt = {}) {
   function ensureParticles(n, wat) {
     const ends = [];
     let end = 0;
-    for (let k = 0; k < 4; k++) { end += Math.round(n * KIND_SHARE[k]); ends.push(end); }
-    const nw = n - end;
+    let extra = 0;
+    for (let k = 0; k < 4; k++) {
+      end += Math.round(n * KIND_SHARE[k]);
+      if (k === 3) { extra = Math.round(n * KIND_SHARE[3] * BEAM_DUST); end += extra; }   // 景深：光束里的尘，另外多放，不占原来各类的份额
+      ends.push(end);
+    }
+    const nw = n - (end - extra);
     ends.push(end + Math.round(nw * wat.kFar));
     ends.push(ends[4] + Math.round(nw * wat.kFoot));
     const total = ends[5], key = n + ':' + ends[4] + ':' + total;
@@ -1975,16 +2222,20 @@ function create(canvas, opt = {}) {
 
   /* ---------- 逐阶段 GPU 计时（调试：?prof=1，结果在 dualWallpaper.prof()）---------- */
   const TQ = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  const PF = { on: false, cur: null, q: [], sum: {}, n: {}, frames: 0 };
+  const PF = { on: false, cur: null, q: [], sum: {}, n: {}, frames: 0, ft: {}, done: -1 };   // ft：每帧各阶段加起来的 GPU 毫秒（按帧号）
   function mark(name) {   // 结束上一段、开始名叫 name 的下一段（不传 = 只结束）
     if (!PF.on || !TQ) return;
     if (PF.cur) { gl.endQuery(TQ.TIME_ELAPSED_EXT); PF.q.push(PF.cur); PF.cur = null; }
-    if (name) { const q = gl.createQuery(); gl.beginQuery(TQ.TIME_ELAPSED_EXT, q); PF.cur = { q, name }; }
+    if (name) { const q = gl.createQuery(); gl.beginQuery(TQ.TIME_ELAPSED_EXT, q); PF.cur = { q, name, fr: PF.frames }; }
   }
   function profPoll() {
     while (PF.q.length && gl.getQueryParameter(PF.q[0].q, gl.QUERY_RESULT_AVAILABLE)) {
       const o = PF.q.shift();
-      if (!gl.getParameter(TQ.GPU_DISJOINT_EXT)) { PF.sum[o.name] = (PF.sum[o.name] || 0) + gl.getQueryParameter(o.q, gl.QUERY_RESULT) / 1e6; PF.n[o.name] = (PF.n[o.name] || 0) + 1; }
+      if (!gl.getParameter(TQ.GPU_DISJOINT_EXT)) {
+        const ms = gl.getQueryParameter(o.q, gl.QUERY_RESULT) / 1e6;
+        PF.sum[o.name] = (PF.sum[o.name] || 0) + ms; PF.n[o.name] = (PF.n[o.name] || 0) + 1;
+        PF.ft[o.fr] = (PF.ft[o.fr] || 0) + ms; PF.done = Math.max(PF.done, o.fr - 1);
+      }
       gl.deleteQuery(o.q);
     }
   }
@@ -2006,7 +2257,7 @@ function create(canvas, opt = {}) {
     intro: bootShow || reduced ? 1 : 0,       // 颗粒分批显出来
     simTime: 20 + Math.random() * 300,        // 每次进来是另一片水
   };
-  let wasDark = false, hostFps = Infinity;
+  let wasDark = false, hostFps = Infinity, hostPaused = false;
 
   function setTheme(m, o = {}) {
     S.mode = m === 'dark' ? 'dark' : 'light';
@@ -2041,7 +2292,8 @@ function create(canvas, opt = {}) {
   /* ---------- 尺寸与取景 ---------- */
   let W = 0, H = 0, RT = null, cssW = 1, cssH = 1, renderScale = 1, sizeCss = 1, dynK = 1, CAM = null, WAT = null, FLD = null;
   let filmAge = 1e9, lightAge = 1e9, medAge = 1e9;   // 底片、光体积、介质上次重算之后又画了几帧（手机档隔帧才重算；换了渲染目标就清零重来）
-  const lightRes = () => (S.lite ? 0.3 : S.quality === 2 ? 0.5 : 0.42);     // 光体积的分辨率（原站各页是 0.25～0.5）
+  // 光体积的分辨率（原站各页是 0.25～0.5）。手机档 0.22：它是一层很柔的光，还要糊两遍；12-05 量过它是手机档最贵的一遍（核显上平摊每帧 6～13 毫秒）
+  const lightRes = () => (S.lite ? 0.22 : S.quality === 2 ? 0.5 : 0.42);
   const VPT = { mouse: null, sun: null, pulse: null, pulse2: null };        // 往流场里「拖一笔」的几样东西上一帧在画面上的位置
   function resize() {
     const r = canvas.getBoundingClientRect();
@@ -2062,7 +2314,12 @@ function create(canvas, opt = {}) {
     const lw = Math.max(8, Math.round(w * lightRes())), lh = Math.max(8, Math.round(h * lightRes()));
     if (RT && w === W && h === H) {
       // 画布没变（只是颗粒数、画质档变了）：只换用得着换的那几张
-      if (RT.lightA.w !== lw || RT.lightA.h !== lh) { [RT.lightA, RT.lightB, RT.lightR, RT.lightH.read, RT.lightH.write].forEach(freeRT); RT.lightA = makeRT(lw, lh); RT.lightB = makeRT(lw, lh); RT.lightR = makeRT(lw, lh); RT.lightH = pair(lw, lh); RT.lightFresh = true; lightAge = 1e9; need = true; }
+      if (RT.lightA.w !== lw || RT.lightA.h !== lh) {
+        [RT.lightA, RT.lightB, RT.lightR, RT.lightH.read, RT.lightH.write, RT.homeA, RT.homeB, RT.homeR, RT.homeH.read, RT.homeH.write].forEach(freeRT);
+        RT.lightA = makeRT(lw, lh); RT.lightB = makeRT(lw, lh); RT.lightR = makeRT(lw, lh); RT.lightH = pair(lw, lh); RT.lightFresh = true;
+        RT.homeA = makeRT(lw, lh); RT.homeB = makeRT(lw, lh); RT.homeR = makeRT(lw, lh); RT.homeH = pair(lw, lh); RT.homeFresh = true;
+        lightAge = 1e9; need = true;
+      }
       if (RT.ref.w !== rw || RT.ref.h !== rh) {
         [RT.ref, RT.volA, RT.volB].forEach(freeRT);
         [RT.refS.read, RT.refS.write].forEach(freeRT); RT.refS = pair(rw, rh); RT.refFresh = true;
@@ -2072,13 +2329,14 @@ function create(canvas, opt = {}) {
     }
     W = w; H = h;
     canvas.width = W; canvas.height = H;
-    if (RT) { [RT.ref, RT.volA, RT.volB, RT.med.read, RT.med.write, RT.dots, RT.trail.read, RT.trail.write, RT.lightA, RT.lightB, RT.lightR, RT.lightH.read, RT.lightH.write, RT.refS.read, RT.refS.write].forEach(freeRT); RT.bloom.forEach(freeRT); }
+    if (RT) { [RT.ref, RT.volA, RT.volB, RT.med.read, RT.med.write, RT.dots, RT.trail.read, RT.trail.write, RT.lightA, RT.lightB, RT.lightR, RT.lightH.read, RT.lightH.write, RT.refS.read, RT.refS.write, RT.homeA, RT.homeB, RT.homeR, RT.homeH.read, RT.homeH.write].forEach(freeRT); RT.bloom.forEach(freeRT); }
     // 介质那层很糊，用很小的一张就够：短边 96～300 格
     const ms = clamp(Math.round(Math.min(W, H) / 5), 96, 300) / Math.min(W, H);
     RT = {
       ref: makeRT(rw, rh, { aux: true }), refS: pair(rw, rh), refFresh: true, volA: makeRT(hw, hh), volB: makeRT(hw, hh),
       med: pair(Math.max(8, Math.round(W * ms)), Math.max(8, Math.round(H * ms))), dots: makeRT(W, H, { depth: true }), trail: pair(W, H),
       lightA: makeRT(lw, lh), lightB: makeRT(lw, lh), lightR: makeRT(lw, lh), lightH: pair(lw, lh), lightFresh: true, bloom: [],
+      homeA: makeRT(lw, lh), homeB: makeRT(lw, lh), homeR: makeRT(lw, lh), homeH: pair(lw, lh), homeFresh: true,   // 第三版：原位镜头看到的光层
     };
     let bw = Math.max(1, W >> 1), bh = Math.max(1, H >> 1);
     for (let i = 0; i < 6; i++) { RT.bloom.push(makeRT(bw, bh)); bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1); }
@@ -2250,7 +2508,7 @@ function create(canvas, opt = {}) {
   }
   function frame(now) {
     if (!running) return;
-    raf = requestAnimationFrame(frame);
+    raf = hostPaused ? 0 : requestAnimationFrame(frame);   // 暂停时只画这一帧（启动时已被盖住也要有第一帧）
     const dtReal = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
     const speed = S.slow ? 0.25 : 1;
     const show = !!(intro && intro.active);                       // 开机演出：不限帧
@@ -2263,7 +2521,7 @@ function create(canvas, opt = {}) {
     update(dtReal * speed, dtReal);
     if (now - lastRender < 1000 / cap - 3) return;
     // 跟不上就自动降一档渲染分辨率（只降不升；换画质档时复位）
-    if (cap >= 30 && !show && lastRender && skipPerf-- <= 0) {
+    if (cap >= 30 && !show && lastRender && !S.fixedRes && skipPerf-- <= 0) {
       perfN++; if (now - lastRender > (cap > 30 ? 24 : 46)) slowN++;
       if (perfN >= 40) { if (slowN >= 26 && dynK > 0.5) { dynK = Math.max(0.5, dynK * 0.82); resize(); } perfN = slowN = 0; }
     }
@@ -2325,7 +2583,12 @@ function create(canvas, opt = {}) {
       uTime: time, uSunDir: sunDir, uSunCol: sunCol, uSeam: seams.out, uSeamSum: seams.sum, uSeamCol: SEAM_COL, uFogDen: pal.fogDen,
       // 精修：光场与雾纹（光层、悬尘共用）
       uBeamLen: TUNE.beamLen, uBeamSpread: TUNE.beamSpread, uHaloAmt: TUNE.halo, uCoreAmt: TUNE.core, uBeamAmt: TUNE.beam,
-      uMistFlow: reduced ? 0 : TUNE.mistFlow, uMistContrast: TUNE.mistContrast, uMistScale: TUNE.mistScale, uNoise3: NOISE_UNIT,
+      uMistFlow: reduced ? 0 : TUNE.mistFlow, uMistContrast: TUNE.mistContrast, uMistScale: TUNE.mistScale, uNoise3: NOISE_UNIT, uMistLo: S.lite ? 1 : 0,
+      // 景深：光羽往镜头挪（光层、颗粒共用）。挪的量按镜头到桥的距离 D 折算（以桌面 78 米为准）；
+      // 竖屏上镜头横移按 lat 收小了（视野窄，挪多了底片边上露空），就让光羽多挪一些，同样的指针位移甩开的幅度才跟得上桌面。
+      // 乘缝光进度：白天不挪（白天的尘照着太阳的光束排，挪了就对不上）
+      uHome: CAM.pos, uCorK: Math.max(TUNE.corK, 0) * (CAM.D / 78) * lerp(1.8, 1, clamp((CAM.lat - 0.45) / 0.55, 0, 1)) * S.L.v,
+      uCorMax: clamp(TUNE.corMax, 0.1, 0.7) * CAM.D, uCorSide: TUNE.corSide,
     };
     frameNo++;
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
@@ -2334,8 +2597,11 @@ function create(canvas, opt = {}) {
     // 换主题时隔一帧算一次，平时隔两帧（30 帧下每秒 10 次）；桌面每帧都算。
     const tweening = S.tSun.moving || S.L.moving;
     const steps = S.lite ? 28 : S.quality === 2 ? 52 : 40;   // 两处体积光沿视线走几步
-    if (!S.lite || raw || ++filmAge > (tweening ? 1 : 2)) {
-    filmAge = 0;
+    // 手机档隔帧（换主题时）或隔两帧才重算底片，体积光挪到下一帧算（刚换渲染目标时同一帧都算）：两样挤在同一帧，那一帧最重
+    const filmNow = !S.lite || raw || ++filmAge > (tweening ? 1 : 2);
+    if (filmNow) filmAge = 0;
+    const volNow = !S.lite || raw || filmAge === 1 || (filmNow && RT.refFresh);
+    if (filmNow) {
     mark('film');
     // 1. 底片：SDF 光线步进（拱 + 水面反射再步进一次 + 解析雾），分辨率很低（星星不在这里画，交给颗粒）
     pass(P.main, RT.ref, Object.assign({}, common, {
@@ -2344,6 +2610,8 @@ function create(canvas, opt = {}) {
       uCloudLit: pal.cl, uCloudShade: pal.cs, uStars: raw ? pal.stars : 0, uCloudAmt: pal.cloud, uAmb: pal.amb, uCaus: pal.caus * sunUp, uWind: TUNE.wave,
       uPulse: [S.pulse.theta, S.pulse.amp * S.L.v, 1.7], uCalm: TUNE.calm,
     }));
+    }
+    if (volNow) {
     mark('vol');
     // 2. 底片上的体积光（底片的一半分辨率）+ 模糊
     pass(P.vol, RT.volA, Object.assign({}, common, {
@@ -2358,7 +2626,7 @@ function create(canvas, opt = {}) {
     // 每帧都走（只是一遍底片分辨率的混合，很便宜）：手机档底片三帧才重算一次，平滑要是也跟着三帧走一步，颜色就是一跳一跳的
     {
       const RS = RT.refS, kE = TUNE.filmEma > 0 ? clamp(1 - Math.pow(1 - TUNE.filmEma, Math.max(dt, 1 / 240) * 60), 0.02, 1) : 1;
-      pass(P.acc, RS.write, { uOutRes: [RS.write.w, RS.write.h], uK: RT.refFresh ? 1 : kE }, { uCur: RT.ref.tex, uPrev: RS.read.tex });
+      pass(P.refs, RS.write, { uOutRes: [RS.write.w, RS.write.h], uK: RT.refFresh ? 1 : kE }, { uCur: RT.ref.tex, uPrev: RS.read.tex, uVol: RT.volA.tex });
       RS.swap(); RT.refFresh = false;
     }
 
@@ -2382,8 +2650,10 @@ function create(canvas, opt = {}) {
         if (!reduced && !cam) {
           dragFluid('sun', sunUp > 0.02 && S.tSun.moving ? project(refVP, add(CAM.pos, mul(sunDir, 1000)), OS) : null, 2.2, 150);
           const th = S.pulse.theta, lit = S.pulse.amp > 0.03 && Math.sin(th) > 0;
-          dragFluid('pulse', lit ? project(refVP, [9.3 * Math.cos(th), 9.3 * Math.sin(th), 1.5], OS) : null, 0.42, 42);
-          dragFluid('pulse2', lit ? project(refVP, [9.3 * Math.cos(th), -9.3 * Math.sin(th), 1.5], OS) : null, 0.26, 42);
+          // 手机档过桥光不搅液体：夜里它每 9 秒走一趟、搅完液体还要活 5 秒，几乎一直在解流体，颗粒也要每颗多取一次流速
+          const pl = lit && !S.lite;
+          dragFluid('pulse', pl ? project(refVP, [9.3 * Math.cos(th), 9.3 * Math.sin(th), 1.5], OS) : null, 0.42, 42);
+          dragFluid('pulse2', pl ? project(refVP, [9.3 * Math.cos(th), -9.3 * Math.sin(th), 1.5], OS) : null, 0.26, 42);
         }
         stepFluid(dt);
       }
@@ -2395,15 +2665,34 @@ function create(canvas, opt = {}) {
       const LA = RT.lightA, LB = RT.lightB;
       // 手机档隔一帧步进一次：它是一层很柔的光，晚一帧看不出来。步进出来的放在 lightR，累积和模糊每帧都做（便宜），否则光层一跳一跳地变
       const LR = RT.lightR;
-      if (!S.lite || ++lightAge > 1) {
-      lightAge = 0;
-      pass(P.light, LR, Object.assign({}, common, {
+      const lightU = Object.assign({}, common, {
         uOutRes: [LA.w, LA.h], uCamPos: pos, uCamRot: camRot, uTanFov: [CAM.tanX, CAM.tanY], uDRef: D, uZoom: zoom,
         uSunAmt: shaftAmt, uGlowAmt: pal.glowAmt, uFanAmt: FAN_AMT, uShaft: SHAFT_AMT, uReflK: 0.5,
-        uFluidK: live ? 0.25 * K.stir : 0, uDrift: reduced ? 0 : time * 0.11, uSteps: shaftAmt > 0.001 ? steps : 0,
-        uNSteps: seams.sum > 0.001 ? (S.lite ? Math.max(8, Math.round(TUNE.nSteps / 2)) : TUNE.nSteps) : 0, uFrame: frameNo, uTyn: 0.022 * TUNE.tyn,
-      }), { uFluid: fluidTex });
+        uFluidK: live ? 0.25 * K.stir : 0, uDrift: reduced ? 0 : time * 0.11, uSteps: shaftAmt > 0.001 ? (S.lite ? 14 : steps) : 0,
+        uNSteps: seams.sum > 0.001 ? (S.lite ? Math.max(8, Math.round(TUNE.nSteps * 0.3)) : TUNE.nSteps) : 0, uFrame: frameNo, uTyn: 0.022 * TUNE.tyn,
+      });
+      // 第三版：颗粒按「此刻看到的光 ÷ 原位看到的光」改亮暗，所以原位镜头也要算一遍光层（同一份光场、同一组抖动，只换镜头）。
+      // 夜里、外圈有纵深时才算；开机推镜时不算（整幅画面在缩放，比值没意义）
+      // 手机档：陀螺仪几乎没动时（偏移 < 0.015，手机放着、或拿稳了几秒偏移漏回中心）比值本来就是 1，不算原位那一遍；偏移到 0.08 渐渐全开。
+      // 镜头自己的游走不算在里面（幅度只有视差的三成，光羽倾得很少）
+      const relW = S.lite ? sstep(0.015, 0.08, S.parallax ? Math.hypot(S.ptr.x, S.ptr.y) : 0) : 1;
+      const relight = !cam && TUNE.relight > 0 && seams.sum > 0.001 && TUNE.corK > 0 && relW > 0;
+      if (!S.lite || ++lightAge > 1) {
+        lightAge = 0;
+        pass(P.light, LR, lightU, { uFluid: fluidTex });
+      } else if (relight && (lightAge === 1 || RT.homeFresh)) {
+        // 手机档：实时那一遍隔帧走，原位这一遍走在空出来的那一帧，不挤在同一帧
+        pass(P.light, RT.homeR, Object.assign({}, lightU, { uCamPos: CAM.pos, uCamRot: refRot, uZoom: [0, 0, 1], uSteps: 0, uSunAmt: 0 }), { uFluid: fluidTex });
       }
+      if (relight && !S.lite) pass(P.light, RT.homeR, Object.assign({}, lightU, { uCamPos: CAM.pos, uCamRot: refRot, uZoom: [0, 0, 1], uSteps: 0, uSunAmt: 0 }), { uFluid: fluidTex });
+      if (relight) {
+        const HH = RT.homeH;
+        const kH = RT.homeFresh ? 1 : clamp(1 - Math.pow(1 - 0.22, dt * 60), 0.06, 1);
+        pass(P.acc, HH.write, { uOutRes: [HH.write.w, HH.write.h], uK: kH }, { uCur: RT.homeR.tex, uPrev: HH.read.tex });
+        HH.swap(); RT.homeFresh = false;
+        pass(P.medblur, RT.homeB, { uOutRes: [LB.w, LB.h], uDir: [1.3 / LA.w, 0], uResolve: 0 }, { uTex: HH.read.tex });
+        pass(P.medblur, RT.homeA, { uOutRes: [LA.w, LA.h], uDir: [0, 1.3 / LB.h], uResolve: 0 }, { uTex: RT.homeB.tex });
+      } else RT.homeFresh = true;
       // 时域累积（精修）：推镜、刚换渲染目标时不累积，直接用这一帧
       {
         const HL = RT.lightH;
@@ -2442,6 +2731,10 @@ function create(canvas, opt = {}) {
         // 精修：扩散与旋度流（减少动态效果时都不动）
         uDiffSpd: reduced ? 0 : TUNE.diffSpd, uDiffLen: TUNE.diffLen, uDiffAxial: TUNE.diffAxial, uWaterFlow: reduced ? 0 : TUNE.waterFlow,
         uSwirl: reduced ? 0 : TUNE.swirl, uSwirlScale: TUNE.swirlScale, uSwirlSpd: TUNE.swirlSpd, uDustLit: 0.16 * TUNE.dustLit, uFilmLin: TUNE.filmLin,
+        uGlowDepth: clamp(TUNE.glowDepth, 0, 1), uCorDust: TUNE.corDust * 3, uDustExtra: BEAM_DUST,
+        uFlatNear: clamp(TUNE.flatNear, 0, 1), uInLife: clamp(TUNE.inLife, 0.01, 0.5), uInTravel: Math.max(TUNE.inTravel, 0),
+        uRelight: relight ? TUNE.relight * relW : 0, uMEps: TUNE.mEps, uMMax: Math.max(1, TUNE.mMax), uRefOS: OS,
+        uSkyLum: Math.max(...[pal.zen, pal.mid, pal.hor, pal.water].map((c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])),
         // 光晕（原站 Sidekick 页：每颗再画一遍两倍大的）；这里只给亮的颗粒
         uHaloLo: nl(0.18, 1.05), uHaloHi: nl(1.1, 1.8), uHaloSize: 2.0, uHaloGain: 0.22 * TUNE.dotHalo, uHaloFold: S.lite ? 1 : 0,
         uMedGain: nl(0.94, 0.78), uMedSize: 6, uMedW: HDR ? 1 : 0.02,
@@ -2453,7 +2746,7 @@ function create(canvas, opt = {}) {
         uCausticsStrength: K.caus * nl(0.085, 0.5696 * causDay), uCausticsMod: K.caus * nl(1.5, 0) * TUNE.causMod,
         uCausticsSparkle: nl(0.5, 0.08 + 0.17 * sunUp) * Math.min(K.caus, 1.5) * TUNE.sparkle,
       });
-      const T = { uScene: RT.refS.read.tex, uVol: RT.volA.tex, uAux: RT.ref.aux, uFluid: fluidTex };
+      const T = { uScene: RT.refS.read.tex, uAux: RT.ref.aux, uFluid: fluidTex, uLightL: RT.lightA.tex, uLightR: RT.homeA.tex };
       mark('medium');
       // 5. 介质：均匀取样的那批颗粒各晕开一小团，糊四遍，就是颗粒悬着的那层「液体」
       // 手机档隔一帧铺一次（糊过四遍的一层底色，晚一帧看不出来），和光体积错开，不挤在同一帧
@@ -2464,7 +2757,7 @@ function create(canvas, opt = {}) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, M.write.fb);
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-        dotsDraw(M.write, 2, PT.n0);
+        dotsDraw(M.write, 2, S.lite ? PT.n0 >> 1 : PT.n0);   // 手机档用一半颗粒：糊过四遍看不出差别，顶点着色器少跑一半
         gl.disable(gl.BLEND);
         pass(P.medblur, M.read, { uOutRes: [M.read.w, M.read.h], uDir: [1.5 / M.read.w, 0], uResolve: 0 }, { uTex: M.write.tex });
         pass(P.medblur, M.write, { uOutRes: [M.write.w, M.write.h], uDir: [0, 1.5 / M.write.h], uResolve: 0 }, { uTex: M.read.tex });
@@ -2493,7 +2786,10 @@ function create(canvas, opt = {}) {
       mark('trail');
       // 8. 拖影（原站：强度 0.9、每帧留 0.8、亮度不到 0.2 的不留）。推镜时不留：整幅画面在缩放，拖影会成重影
       if (K.trail > 0.001 && !reduced && !cam) {
-        pass(P.trail, RT.trail.write, { uOutRes: [W, H], uDamp: Math.pow(0.8, clamp(dt * 60, 0.25, 4)), uStrength: K.trail, uThresh: 0.2 }, { uCur: RT.dots.tex, uPrev: RT.trail.read.tex });
+        // 景深：镜头被指针带着快移时不留拖影。拖影是给颗粒自己的游走留的；镜头一动整幅画面都在挪，近处的水面颗粒一帧挪十几个像素，
+        // 留下来的不是尾巴而是一排排等距的点（现行版也有，视差幅度加大后更显眼）
+        const camV = Math.hypot(S.ptr.vx, S.ptr.vy) * CAMV.px / CAM_PX0;
+        pass(P.trail, RT.trail.write, { uOutRes: [W, H], uDamp: Math.pow(0.8, clamp(dt * 60, 0.25, 4)), uStrength: K.trail, uCamSup: sstep(0.05, 0.45, camV), uHasFluid: live ? 1 : 0, uThresh: 0.2 }, { uCur: RT.dots.tex, uPrev: RT.trail.read.tex, uFluid: fluidTex });
         RT.trail.swap();
         layer = RT.trail.read.tex;
       }
@@ -2560,7 +2856,7 @@ function create(canvas, opt = {}) {
   const api = {
     S, K, TUNE, TUNE_DEF, setTheme, setSky, scrub, resize, tilt, fluidSplat,
     // 设置里的参数面板（宿主按 web/src/lib/wallpaperTune.svelte.js 的清单送整组值；样稿面板也用它）
-    tune(o) { applyTune(o); need = true; },
+    tune(o) { applyTune(o); if (camSync() && running) { resize(); frameCamera(); } if (RT) { RT.lightFresh = true; RT.homeFresh = true; } need = true; },
     get dark() { return S.tSun.v > 0.5; },
     get progress() { return S.tSun.v; },
     get stats() {
@@ -2573,17 +2869,30 @@ function create(canvas, opt = {}) {
       if (!on) { S.ptr.tx = 0; S.ptr.ty = 0; }
       S.ptr.last = performance.now();
     },
-    setFps(v) { v = Number(v); hostFps = v > 0 ? v : Infinity; },
+    setFps(v) {
+      v = Number(v); hostFps = v > 0 ? v : Infinity;
+      // 宿主给 1（主页被盖住）：整个帧循环停下、模拟时钟不走，画布留着最后一帧；露面时从同一相位接着走，
+      // 当场同步补画一帧（同一任务里也分给玻璃），不等下一个 RAF。原来是时钟照走、每秒画一帧，回来第一帧会跳一下
+      const pause = hostFps <= 1;
+      if (pause === hostPaused) return;
+      hostPaused = pause;
+      if (!running) return;
+      cancelAnimationFrame(raf); raf = 0;
+      if (!pause) { lastNow = performance.now(); lastRender = 0; frame(lastNow); }
+    },
     // 各阶段平均 GPU 毫秒（每帧平摊）；reset = 读完清零
     prof(reset) {
       const o = { frames: PF.frames, total: 0 };
       for (const k in PF.sum) { o[k] = +(PF.sum[k] / Math.max(1, PF.frames)).toFixed(3); o.total += o[k]; }
       o.total = +o.total.toFixed(3);
-      if (reset) { PF.sum = {}; PF.n = {}; PF.frames = 0; }
+      // 每帧总耗时的分布（只算结果都回来了的帧）：手机档有的阶段隔帧才算，平均数看不出最重的那些帧
+      const ft = Object.keys(PF.ft).map(Number).filter((f) => f <= PF.done).map((f) => PF.ft[f]).sort((a, b) => a - b);
+      if (ft.length) o.frame = { n: ft.length, p50: +ft[ft.length >> 1].toFixed(2), p90: +ft[Math.floor(ft.length * 0.9)].toFixed(2), max: +ft[ft.length - 1].toFixed(2) };
+      if (reset) { PF.sum = {}; PF.n = {}; PF.frames = 0; PF.ft = {}; PF.done = -1; }
       return o;
     },
     set(o) {
-      for (const k of ['slow', 'eco', 'still', 'raw', 'dbg']) if (k in o) S[k] = o[k];
+      for (const k of ['slow', 'eco', 'still', 'raw', 'dbg', 'fixedRes']) if (k in o) S[k] = o[k];   // fixedRes：测速时不自动降分辨率
       if ('prof' in o) PF.on = !!o.prof && !!TQ;
       for (const k in K_DEF) if (k in o) K[k] = clamp(+o[k] || 0, 0, 4);
       if ('lite' in o) S.lite = !!o.lite;
@@ -2641,7 +2950,8 @@ if (wp) {
   if (q.has('lite')) o.lite = q.get('lite') === '1';
   if (q.get('view') === 'raw') o.raw = true;
   if (q.get('prof') === '1') o.prof = true;
-  if (q.has('dbg')) o.dbg = { vol: 1, fluid: 2, med: 3, light: 4 }[q.get('dbg')] || 0;
+  if (q.get('fixedres') === '1') o.fixedRes = true;   // 测速：不自动降分辨率
+  if (q.has('dbg')) o.dbg = { vol: 1, fluid: 2, med: 3, light: 4, dots: 5 }[q.get('dbg')] || 0;
   for (const k in K_DEF) if (q.has(k) && isFinite(+q.get(k))) o[k] = +q.get(k);
   if (Object.keys(o).length) wp.set(o);
   // 宿主（web/src/lib/dualWallpaper.js）认的是 window.dualWallpaper

@@ -57,6 +57,8 @@ const HISTORY_KEEP = 24;
 // --process-per-session 模式下每个已挂载会话对应一个独立 worker 进程（约 150MB 内存），
 // 保留最近活跃的若干空闲会话以保持切回速度，超出上限后自动 session/close 释放多余 worker。
 const DEFAULT_MAX_IDLE_MOUNTED_SESSIONS = 6;
+// agy 回的「没登录」：Authentication required / not logged in 一类
+const AUTH_ERROR_RE = /unauth|not logged in|login required|authentication/i;
 // session/load 的回放不全在响应之前：会话在常驻进程里热加载过一次后，再 load 时 agy 先回响应、
 // 剩下上百条历史（tool_call / agent_message 等）随后才推过来。session_info_update / available_commands_update
 // 只在冷进程首次 load 时落在结尾；热加载时它们夹在回放中间（实测第 377/487 条），不能当结束信号。
@@ -127,6 +129,11 @@ export class AcpClient {
     this.dataDir = options.dataDir || null;
     // 每次起进程之前先跑的一步（注册用户的进程用它装工具调用守卫）；抛错 = 这次不起进程
     this.beforeSpawn = typeof options.beforeSpawn === 'function' ? options.beforeSpawn : null;
+    // 本机没登录时借号池槽位号的登录（_spawnAndInitialize）：true / false 强制开关，不给 = 真 agy 才借
+    this.poolLogin = typeof options.poolLogin === 'boolean' ? options.poolLogin : undefined;
+    // 借的号变了时通知（主进程据此让号池的默认账号退出路由）：(source | null) => void
+    this.onLoginSource = typeof options.onLoginSource === 'function' ? options.onLoginSource : null;
+    this.loginSource = null;     // 借着的号 { accountId, email } | null
     // 上游代理按这个分辨请求来自主机的进程还是注册成员的进程（成员只看得到共享给成员的外接模型，见 byok/）
     this.upstreamScope = options.upstreamScope === 'member' ? 'member' : 'host';
     this.env = options.env || null;
@@ -363,6 +370,8 @@ export class AcpClient {
       crashCount: this.crashCount,
       lastExitReason: this.lastExitReason || null,
       authState: this.authState,
+      // 本机没登录、借着号池里哪个槽位号的登录（null = 用的是本机自己的登录）
+      loginSource: this.loginSource ? { accountId: this.loginSource.accountId, email: this.loginSource.email } : null,
       pid: this.proc?.pid || null,
       startedAt: this.startedAt || null,
       uptimeMs: this.startedAt && running ? Math.max(0, Date.now() - this.startedAt) : 0,
@@ -599,7 +608,65 @@ export class AcpClient {
     return bootPromise;
   }
 
+  // 起进程 + 本机没登录时借号池槽位号的登录（GitHub muse-bridge#10，见 pool/borrow-login.mjs）。
+  // 数据目录里有它自己的凭据 → 照常起；借过 → 接着借（借的号没了就换 / 撤）；目录里什么都没有、号池里又有槽位号 →
+  // 起来先拿 session/list 探一下（Windows 的登录在钥匙串里，看文件看不出来），回 Authentication required 才借、按文件凭据重起。
   async _spawnAndInitialize(mySeq) {
+    const bl = this._poolLoginEnabled() ? await import('../pool/borrow-login.mjs') : null;
+    let state = bl ? bl.loginState(this.dataDir) : 'own';
+    this.loginSource = state === 'borrowed' ? bl.installBorrowedLogin(this.dataDir) : null;
+    if (state === 'borrowed' && !this.loginSource) state = 'none';
+    this._noteLoginSource();
+    const info = await this._spawnOnce(mySeq, !!this.loginSource);
+    if (state !== 'none' || !bl.canBorrow()) return info;
+    if (await this._probeLogin(mySeq) !== false) return info;
+    const got = bl.installBorrowedLogin(this.dataDir);
+    if (!got || mySeq !== this.bootSeq || this.shuttingDown) return info;
+    console.log(`[agy] ${this.label}：本机没登录 Antigravity，借号池里的 ${got.email || got.accountId} 登录，按文件凭据重起`);
+    this._discardFreshProcess();
+    this.loginSource = got;
+    this._noteLoginSource();
+    const info2 = await this._spawnOnce(mySeq, true);
+    await this._probeLogin(mySeq);
+    return info2;
+  }
+
+  // 真 agy、有数据目录的进程才借；测试里的假 agent（command）要显式 poolLogin:true
+  _poolLoginEnabled() {
+    if (!this.dataDir) return false;
+    return this.poolLogin === true || (this.poolLogin !== false && !this.command);
+  }
+
+  _noteLoginSource() {
+    try { this.onLoginSource?.(this.loginSource || null); } catch {}
+  }
+
+  // 刚起的进程探登录：true 登录着、false 没登录（Authentication required）、null 说不准（超时之类，按登录着处理）
+  async _probeLogin(mySeq) {
+    try {
+      await this._requestRaw('session/list', {}, 20_000);
+      if (mySeq === this.bootSeq) this.authState = 'authed';
+      return true;
+    } catch (err) {
+      return AUTH_ERROR_RE.test(String(err?.message || '')) ? false : null;
+    }
+  }
+
+  // 刚起、还没挂任何会话的进程：悄悄收掉，不算崩溃、不触发自动恢复（_handleProcessExit 见 this.proc 已换掉就不管）
+  _discardFreshProcess() {
+    const proc = this.proc;
+    this.proc = null;
+    this.ready = false;
+    this.startedAt = 0;
+    clearTimeout(this.stableTimer);
+    this.stableTimer = null;
+    try { this.reader?.close(); } catch {}
+    this.reader = null;
+    this.authState = null;
+    if (proc) killProcessTree(proc);
+  }
+
+  async _spawnOnce(mySeq, fileStore = false) {
     // 守护进程放到独立空且只读的目录启动：既避免无工作区记录的历史会话混入真实项目，也确保误写 daemon-cwd 当场失败
     prepareReadOnlyDaemonDir(this.daemonCwd);
     if (this.logFile) {
@@ -643,6 +710,8 @@ export class AcpClient {
         spawnEnv = withLoopbackNoProxy(this.env || process.env);
       }
     }
+    // 借来的登录是文件凭据：让 agy 走文件、别去系统钥匙串里找（见 pool/borrow-login.mjs）
+    if (fileStore) spawnEnv = { ...(spawnEnv || process.env), SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 22' };
 
     let proc;
     try {
@@ -889,7 +958,7 @@ export class AcpClient {
         const err = new Error(msg.error.message || JSON.stringify(msg.error));
         err.code = msg.error.code;
         err.data = msg.error.data;
-        if (/unauth|not logged in|login required|authentication/i.test(err.message)) {
+        if (AUTH_ERROR_RE.test(err.message)) {
           this.authState = 'logged_out';
           this.lastTier = null;
         }

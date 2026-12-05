@@ -134,6 +134,9 @@
   .shine { color: var(--text); background-image: linear-gradient(120deg, var(--sh-edge) 25%, var(--sh-mid) 50%, var(--sh-edge) 75%);
     background-size: 200% 100%; background-position: 150% 0; -webkit-background-clip: text; background-clip: text;
     -webkit-text-fill-color: transparent; animation: tkShine 3s infinite; }
+  /* 同 ToolGroup .cl-shine：background-position 动画进不了合成线程，单独成层后每帧只重画这几个字、不拖整条对话的滚动层。
+     只在触屏上开（安卓本来就是灰度抗锯齿，成层不改字形；桌面成层可能把 LCD 抗锯齿换成灰度，字会细一点）。标题是 flex 项，已块级化 */
+  @media (pointer: coarse) { .shine { will-change: transform; } }
   @keyframes tkShine { 0%, 22% { background-position: 150% 0; animation-timing-function: cubic-bezier(.5,.05,.45,.95); } 76%, 100% { background-position: -50% 0; } }
   @media (prefers-reduced-motion: reduce) { .shine { animation: none; background-position: 50% 0; } .tk.focused { animation: none; } }
   .t7 { color: var(--serif); }

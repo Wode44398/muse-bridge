@@ -67,6 +67,10 @@
   const M = KIT.menu;
   const MR = () => radius || M.r;
   let root = $state(), glassEl, shadowEl, clipEl, bodyEl, barrierEl;
+  // 压暗层：底色定死、逐帧只改 opacity（动画期间单独成层，合成线程做）。以前逐帧改 rgba 的 alpha，整屏这层每帧重画；
+  // 纯色无子元素的层，「颜色 × opacity」与「alpha 改成同值」合成出来一样，玻璃采到的底也一样。
+  function setDim(rgb, a) { const s = barrierEl.style; s.background = `rgb(${rgb})`; s.opacity = a; s.willChange = 'opacity'; }
+  function clearDim() { const s = barrierEl.style; s.background = ''; s.opacity = ''; s.willChange = ''; }
   let rowEls = $state([]);
   let shown = $state(false);   // 挂着（展开、停着、收起中）
   let sel = $state(-1);        // 高亮的行
@@ -403,7 +407,7 @@
       glassEl.style.opacity = shadowEl.style.opacity = '.01';
       for (const d of morph.decor) if (d.el.style.visibility !== 'hidden') { d.el.style.visibility = 'visible'; d.el.style.opacity = '.01'; }
       bs.opacity = '.01';
-      barrierEl.style.pointerEvents = cs.pointerEvents = 'none'; barrierEl.style.background = '';
+      barrierEl.style.pointerEvents = cs.pointerEvents = 'none'; clearDim();
       // 按钮：真展开时它在玻璃底下淡出、收回时被撞一下；这里只淡 1%、缩万分之二（再大胶囊上的字会晃），把那两种画法带到
       if (tb) { tb.fade(.99); tb.impact('scale(.9998)'); }
     };
@@ -423,7 +427,7 @@
       morph.setDecorVisible(false);
       for (const d of morph.decor) d.el.style.visibility = '';
       for (const n of rowEls) if (n) n.style.transform = '';
-      barrierEl.style.pointerEvents = cs.pointerEvents = 'none'; barrierEl.style.background = '';
+      barrierEl.style.pointerEvents = cs.pointerEvents = 'none'; clearDim();
       if (tb) { tb.fade(1); tb.impact(''); }
       ctl.v.snap(0); ctl.ct = 0; ctl.held = null; ctl.anchor = was.anchor; ctl.ar = was.ar;
       ctl.clipKey = ''; ctl.shQ = ''; ctl.lastKey = '';
@@ -492,7 +496,7 @@
       if (anew) v.snap(0);
       v.k = k; v.z = c / (2 * Math.sqrt(k)); v.t = 1; v.v = 0;
       ctl.iscale.snap(1); ctl.stX.snap(0); ctl.stY.snap(0);
-      barrierEl.style.background = '';
+      clearDim();
       if (ctl.nb.length) onfuse?.(true);
     }
     shown = true;
@@ -584,7 +588,7 @@
     shown = false; ctl.closing = false;
     clearTimeout(blockT); ctl.block = '';
     root.style.visibility = 'hidden';
-    barrierEl.style.visibility = ''; barrierEl.style.zIndex = ''; barrierEl.style.pointerEvents = 'none'; barrierEl.style.background = ''; clipEl.style.pointerEvents = 'none';
+    barrierEl.style.visibility = ''; barrierEl.style.zIndex = ''; barrierEl.style.pointerEvents = 'none'; clearDim(); clipEl.style.pointerEvents = 'none';
     ctl.morph?.setDecorVisible(false);
     layers(false);
     glide(false);
@@ -745,7 +749,7 @@
     }
     // 命中：展开到 0.8 之后菜单才接手势；点外面随时能关；收起途中只挡到点它的那根手指抬起（见 setBlock）
     hits();
-    if (dim) barrierEl.style.background = `rgba(${dimRgb}, ${(dim * clamp(sizeT, 0, 1)).toFixed(4)})`;
+    if (dim) setDim(dimRgb, (dim * clamp(sizeT, 0, 1)).toFixed(4));
     onframe?.(c, closing, sizeT, rehearsing);
     // 真按钮：展开前 20% 淡出；收起时隐藏到交接（藏着也接点按：再点一下原路长回去），交接后被「撞」一下
     const tb = trig(ctl.anchor);
@@ -772,7 +776,7 @@
     const at = (ex, ey) => `translate(${(Ox - ex).toFixed(3)}px, ${(Oy - ey).toFixed(3)}px) scale(${s.toFixed(5)}) translate(${(ex - Ox).toFixed(3)}px, ${(ey - Oy).toFixed(3)}px)`;
     const place = (n, x, y, w, h) => { const st = n.style; st.left = x + 'px'; st.top = y + 'px'; st.width = w + 'px'; st.height = h + 'px'; st.transform = at(x, y); };
     root.style.visibility = '';
-    barrierEl.style.background = ctl.dim === false ? '' : `rgba(41, 41, 58, ${(.12 * dim).toFixed(4)})`;
+    if (ctl.dim === false) clearDim(); else setDim('41, 41, 58', (.12 * dim).toFixed(4));
     if (ctl.morph) {
       const box = [Math.floor(bL - 24), Math.floor(bT - 24), Math.ceil(W + 48), Math.ceil(H + 48)];
       const key = box.join() + 'c';

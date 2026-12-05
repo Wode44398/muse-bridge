@@ -64,6 +64,7 @@ export const ui = $state({
   settingsOpen: false,    // 设置页是否打开（从登录 pill 菜单 morph 扩展到全屏）
   serverAdminOpen: false, // 服务端控制台（桌面服务端形态，设置页右上角入口）——盖在设置页之上
   agentsOpen: false,      // 设置「Agent」页（各 agent 开关 / 能否运行 / 认证，admin）——同样盖在设置页之上
+  homeCovered: false,     // 设置页满宽、不透明、静止地盖住主页（Settings 维护）：主页壁纸 / 玻璃 / 景深视差这时停帧，IO 认不出遮挡
   settingsPreview: false, // 设置页拖滑块预览中——此刻设置页透明露出主页看实时折射，临时恢复主页 backdrop-filter
   homeSlot: null,         // 主页眼下画的是明还是暗（'light' | 'dark'）。平时等于全局明暗；月桥壁纸演黄昏 / 黎明的那一两秒它慢半拍（lib/dualWallpaper.js）
   wpStage: false,         // 壁纸实景舞台中（设置页罩退散、主页即预览）——同样恢复主页 backdrop-filter

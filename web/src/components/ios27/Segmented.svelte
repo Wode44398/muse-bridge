@@ -88,7 +88,8 @@
   function move(e) {
     if (!drag || e.pointerId !== drag.id || drag.mode !== 'drag') return;
     const dx = e.clientX - drag.x; drag.x = e.clientX;
-    ctl.d.updateValue(ctl.d.value.t + dx / Math.max(1, ctl.pw + GAP));
+    // 必须唤醒：按住不动一会儿控件就休眠了，不唤醒的话之后再拖指示器不动（同 Toggle）
+    ctl.d.updateValue(ctl.d.value.t + dx / Math.max(1, ctl.pw + GAP)); wake(ctl);
   }
   function up(e) {
     if (!drag || e.pointerId !== drag.id) return;

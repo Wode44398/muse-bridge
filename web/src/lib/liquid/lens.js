@@ -60,6 +60,9 @@ export class PressedLens {
       layers: this.layers.map((L) => ({ ...L })), dark: !!this.opt.dark, dynamicDepth: true,
       // 透镜小、只在按下时挂着：场按设备分辨率烘（1x 的位移图在手机 WebView 上放大后折射带会出方块台阶）
       fieldDpr: 3,
+      // 折射取色超采样 6 相位（glass.js Material.build）：不加时折返带把开关轨道的边拉成一排黑梳齿，拖动时还闪。
+      // 透镜只有 60×40、只在按下时挂着，多出的 10 个节点开销很小
+      aa: 6,
       // 实心表面（kit 静止态旋钮）：放在 Specular 层的形状上，不透明度 = 1 − 按下进度
       extraFills: this.opt.solid === false ? [] : [{ layer: 1, css: this.surface, opacity: 1 }],
     };

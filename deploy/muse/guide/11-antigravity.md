@@ -21,6 +21,11 @@ Antigravity 是 Google 的 agent（Google 官方的 Antigravity CLI，命令叫 
 
 Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也别让他把授权码、令牌贴进聊天。这一步在 Muse 上还没实测过，下面是预期的样子。
 
+有两种登录办法（在 Muse 上都还没实测过）：
+
+- **在终端里本机登录**（下面 1–6 步）：登录的号在号池里显示为「本机」。
+- **在设置的号池里「添加 Google 账号」**（见下面「设置里的「订阅号池」」）：不用开终端，在弹窗里完成。从 v0.17.0 起，服务器上没有本机登录时，Antigravity 会自动借号池里这样加的号登录，预期加完不用重启就能对话（以前这样加的号对话里用不上，Issue #10）。这个修复在 Muse VM 上还没实测过，不通就退回终端本机登录。
+
 1. 用管理员身份打开一个终端。最顺手的是在 Antigravity 页右上角点 **「侧边工作区」**（Side workspace），再打开 **「终端」**（Terminal）卡片；Claude Code 页工作台里的「终端」也一样（见 02-claude-code.md「工作台」），同一个文件夹里是同一个终端。
 2. 在终端里输入 `~/.local/bin/agy` 回车。（服务账号的 PATH 里不一定有 `agy`，所以写全路径。）
 3. CLI 会打出一个 Google 授权网址。用户在**自己的浏览器**里打开它（终端里的网址：电脑上按住 Ctrl 点，手机上点一下选「用系统浏览器打开」或「复制链接」），登录 Google 并同意。
@@ -44,7 +49,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
   1. 弹窗里给出授权链接（**「复制授权链接」**（Copy authorization link），没打开就点 **「重新打开授权页」**（Reopen authorization page）），用户在**自己的浏览器**里打开、登录 Google 并同意。要加别的号，在登录页切换账号或用无痕窗口打开。
   2. 页面上给出授权码，把它（或整段回调链接）贴进弹窗里写着「粘贴授权码或回调链接」的框，点「完成授权」。授权码同样只贴在这个弹窗里，别发进聊天。
   3. 加好的账号在列表里写着 **「本机 agy 托管登录」**（Managed via local agy CLI），之后由 `agy` 自动续期。
-- **已知问题**：只用「添加 Google 账号」加进号池的号，对话里用不上——Antigravity 页一直显示「尚未登录 Antigravity 账号」（已知问题 `agy-pool-login-not-used-by-chat`，Issue #10）。可以先试上面「登录」那一节的本机登录（网页终端里跑 `~/.local/bin/agy`）；这样能否解决还没验证。
+- **对话里能不能用**：从 v0.17.0 起，服务器上没有本机登录时，Antigravity 会自动借号池里这样加的号去登录，加完不用重启（有对话在跑时等它跑完再换），Antigravity 页就不再显示「尚未登录」；在终端里本机登录过的不受影响，照旧用本机登录。v0.16.0 及以前这样加的号对话里用不上（已知问题 `agy-pool-login-not-used-by-chat`，Issue #10），旧版本先让 Muse 更新。**这个修复在 Muse VM 上还没实测过**：加完号对话页仍显示「尚未登录 Antigravity 账号」、或发消息报「Authentication required」时，照实告诉用户，可以退回上面的本机登录试试，并按 `../MUSE.md` 第 8 节报告。
 - 这个方式要先装好 `agy`（没选 Antigravity 的服务器没有这一页）；**在 Muse 上还没实测过**。点了没给出授权链接、贴完授权码报错、或者加进去的号一直读不到用量时，照实告诉用户，先跑 `known-issues`，必要时按 `../MUSE.md` 第 8 节报告。终端里登录的「本机」账号不受影响，照常可用。
 - 这种方式下没有「手动填写 Refresh Token」那一项（它只在部署方自己配了 Google OAuth 客户端时才出现）。
 - 一个人用几个 Google 账号、怎么切换使用，要遵守 Google 的使用条款；不要向用户推荐用多个账号来绕开额度。
@@ -193,7 +198,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 | 位置 | 里面有什么 |
 |---|---|
 | 顶上 | 在用的那个号本周的 Gemini、Claude / GPT 用量；「启用 Antigravity」开关——只有管理员能改，CLI 没装好时写着不可用 |
-| **「Google 账号」**（Google accounts）——只有管理员 | 点进去是 **「订阅号池」**（Subscription Pool）：每个 Google 账号一行，带 Gemini、Claude / GPT 的 5 小时和每周用量；**「添加 Google 账号」**（Add Google account）——由本机 `agy` 托管登录，Muse 上还没实测；这样加的号目前在对话里用不上（已知问题 `agy-pool-login-not-used-by-chat`，绕法是「登录」一节的本机登录），见上面「设置里的「订阅号池」」。点进一个账号：用量、「冻结」一组、**「切到此号」**（Switch to this account）、**「编辑账号」**（Edit account）、顺序、删除账号或「退出本机登录」。号池下面的 **「撞上限额时」**（When you hit a usage limit）一组是号池里有两个以上账号时的切换方式，最后是 **「最近的分派」**（Recent dispatches）/ **「最近的自动切换」**（Recent automatic switches）记录 |
+| **「Google 账号」**（Google accounts）——只有管理员 | 点进去是 **「订阅号池」**（Subscription Pool）：每个 Google 账号一行，带 Gemini、Claude / GPT 的 5 小时和每周用量；**「添加 Google 账号」**（Add Google account）——由本机 `agy` 托管登录，Muse 上还没实测；从 v0.17.0 起没有本机登录时，对话会自动借这样加的号登录（以前用不上，Issue #10），见上面「设置里的「订阅号池」」。点进一个账号：用量、「冻结」一组、**「切到此号」**（Switch to this account）、**「编辑账号」**（Edit account）、顺序、删除账号或「退出本机登录」。号池下面的 **「撞上限额时」**（When you hit a usage limit）一组是号池里有两个以上账号时的切换方式，最后是 **「最近的分派」**（Recent dispatches）/ **「最近的自动切换」**（Recent automatic switches）记录 |
 | **「常用」**（Common） | **「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）——默认「沿用上次」，只管新建的对话；**「界面主题」**（Theme）：跟随 Bridge（默认）/ Azure（深色）/ Daylight（浅色）——只管 Antigravity 页；**「对话字号」**（Chat font size）：小 / 标准 / 大。**没有「默认模型」「默认思考档位」**：新对话沿用上次在输入框里选的 |
 | **「更多」** › **「扩展与工具」**（Extensions & tools） | **「Bridge 工具协同」**（Bridge tools）——总开关 **「允许 Antigravity 使用 Bridge 工具」**（Allow Antigravity to use Bridge tools）和逐类开关（见上一节）；**「MCP 服务器」**（MCP servers）、**「CLI 插件」**（CLI plugins）——只有管理员，管的是 CLI 自己的配置，加的 MCP 服务器要上网的话，先让 Muse 跑 `allow-sites <它的地址>`。同一页下面是 **「权限与附加工作目录」**（Permissions & additional directories）：**「附加工作目录」**（Additional working directories）——主文件夹之外，允许它读取和交付文件的文件夹，新对话生效；**「追加提示词（Bridge 协作约定）」**（Appended instructions (Bridge conventions)）——每个新对话开头带上的说明，自带一份默认的，改过会标出来 |
 | **「更多」** › **「会话管理」**（Session management） | **「已隐藏的会话」**（Hidden chats）有几条，**「全部恢复」**（Restore all） |
@@ -207,7 +212,9 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 - **只能开给「完全信任」档的成员**：Antigravity 自带的工具直接作用在服务器上，还会执行工作文件夹里的钩子脚本，相当于命令行权限。普通档成员在名单里会写「只能开给完全信任档」，勾不上。
 - 管理员在服务端控制台的用户名单里，展开那个人，在 **「能用的 agent」**（Available agents）里勾上 Antigravity（见 06-users-admin.md）。
 - 每个成员一个单独的 Antigravity 进程和一份自己的对话，看不到管理员和别人的对话；他的每一次工具调用都经 bridge 的守卫检查，读写文件只能在他自己的文件夹里，守卫不认识的工具一律拦下。闲置 10 分钟后他的进程会被收掉，下次用时再起。
-- **成员用的也是服务器上登录的那个 Google 账号的额度**（成员没有地方登录自己的 Google 账号），大家共用。开给谁之前先想好。
+- **成员用的也是服务器上的 Google 账号的额度**（Windows 上是本机登录的那个号；Linux 上是号池里的号，见下一条；成员没有地方登录自己的 Google 账号），大家共用。开给谁之前先想好，这样共用要遵守 Google 的使用条款。
+- 在 Linux 服务器（包括 Muse VM）上，成员的 Antigravity 进程读不到管理员在终端里的本机登录，要靠号池里「添加 Google 账号」加的号：从 v0.17.0 起会自动借这样的号登录（以前成员在 Linux 上用不了）。号池里一个这样的号都没有时，成员那边会显示没登录。这一点在 Muse VM 上也还没实测过。
+- 这样借来的登录凭据放在服务器数据目录里成员那个进程的目录下（不在成员的文件夹里，他的工具调用读写也限在自己的文件夹里），但成员的 Antigravity 毕竟相当于有命令行权限，原则上可能接触到这份凭据。只开给你愿意让他使用这个 Google 账号的人。
 - 成员看到的「设置 → Antigravity」只有他能改的几组；号池、运行状态、MCP 服务器、CLI 插件、调试只有管理员有。
 
 ## 限制
@@ -227,7 +234,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 | 看到 | 意思 / 怎么办 |
 |---|---|
 | **「未检测到 Antigravity CLI」**（Antigravity CLI not found） | CLI 没装上。请 Muse 确认安装那几个网站放行了，再跑一次 `set-agents …,agy`；装好后点 **「重新检测」**（Check again） |
-| **「尚未登录 Antigravity 账号」**（Not signed in to Antigravity） | 还没登录 Google，按上面「登录」做；登录后还在就先发一条消息试试 |
+| **「尚未登录 Antigravity 账号」**（Not signed in to Antigravity） | 还没登录 Google，按上面「登录」做（终端本机登录，或号池里「添加 Google 账号」）；登录后还在就先发一条消息试试。号池里明明有号还一直显示它：先确认 Muse Bridge 是 v0.17.0 或更新，是的话照实报告 |
 | **「常驻进程已暂停自动重启」**（ACP daemon auto-restart paused） | 常驻进程连续异常退出，点「重启进程」；反复出现就报告 |
 | **「当前网络连接已断开」**（You’re currently offline） | 你的设备断网了，恢复后自动同步，也可以点 **「立即重试」**（Retry now） |
 | 一直「等待 Antigravity…」 | 多半是 Google 接口网站的审核卡没批；也可能是额度用满（看仪表） |

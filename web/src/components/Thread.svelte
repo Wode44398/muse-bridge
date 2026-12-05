@@ -36,6 +36,7 @@
   import { dragOut, attDragSrc } from '../lib/dragOut.js';
   import { hasNativeSaveAs, interceptSave, saveToDisk } from '../lib/save.js';
   import { onMdClick } from '../lib/linkNav.js';
+  import { answerImages } from '../lib/chat/answerImages.js';   // 正文 ![](本机路径) 换成产物地址显示
   import { openDockFiles, openDock } from '../lib/dock.svelte.js';
   import { taskNoun } from '../lib/taskModel.js';
   import { t, tc, tr } from '../lib/i18n.js';
@@ -309,13 +310,15 @@
   function onAnswerClick(e, m) {
     const img = e.target?.closest?.('img');
     if (img && !img.closest('a[href]') && e.currentTarget.contains(img)) {
+      // 本机路径的图（answerImages 换成了产物缩略档）：按原路径当产物链接解析——对上附件卡就进会话画廊、看原图
+      if (img.dataset.lpath) { e.preventDefault(); resolveAnswerLink(m, img.dataset.lpath); return; }
       const raw = img.getAttribute('src') || '';
       const shown = img.complete && img.naturalWidth > 0;
       // 已经显示出来的图（外链 / data: / 同源地址）直接进查看器；没显示出来的路径式地址（相对路径、本机盘符路径）当产物链接解析
       if (shown && (/^(https?:|data:image\/|blob:)/i.test(raw) || raw.startsWith('/'))) {
         e.preventDefault();
         const imgs = [...e.currentTarget.querySelectorAll('img')]
-          .filter((x) => !x.closest('a[href]') && x.naturalWidth && /^(https?:|data:image\/|blob:|\/)/i.test(x.getAttribute('src') || ''));
+          .filter((x) => !x.closest('a[href]') && !x.dataset.lpath && x.naturalWidth && /^(https?:|data:image\/|blob:|\/)/i.test(x.getAttribute('src') || ''));
         const at = Math.max(0, imgs.indexOf(img));
         const items = imgs.map((x, j) => {
           const url = x.currentSrc || x.src;
@@ -495,7 +498,7 @@
             <!-- 吐字：claudeFade 先排版后显形（见 lib/claudeFade.js）；流式期间末块走 renderStreamingMarkdown
                  （mdStream.repairTail 修补写头：表头随首行一起出、数据行整行到齐、半截语法先扣住），收轮后按原文。 -->
             <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-            {#if seg.md.trim()}{@const live = m.status === 'streaming'}{@const blocks = streamBlocks(seg, seg.md)}<div class="answer sel-text" use:claudeFade={{ key: seg, live }} onclick={(e) => onAnswerClick(e, m)}>{#each blocks as blk, bi}{@html live && bi === blocks.length - 1 ? renderStreamingMarkdown(blk) : renderMarkdown(blk)}{/each}</div>{/if}
+            {#if seg.md.trim()}{@const live = m.status === 'streaming'}{@const blocks = streamBlocks(seg, seg.md)}<div class="answer sel-text" use:claudeFade={{ key: seg, live }} use:answerImages={() => m.attachments?.[0]?.sessionId || session.id || ''} onclick={(e) => onAnswerClick(e, m)}>{#each blocks as blk, bi}{@html live && bi === blocks.length - 1 ? renderStreamingMarkdown(blk) : renderMarkdown(blk)}{/each}</div>{/if}
           {:else if seg.kind === 'tools'}
             <!-- 工具调用分组：单个普通工具直接一行；多个/含 Agent·Workflow 折叠头 + 展开卡。
                  live 只在本轮流式中为真——组件据此决定流光/计时与「settled」汇总文案。 -->

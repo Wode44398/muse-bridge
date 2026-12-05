@@ -13,6 +13,7 @@
   // 时间归一化（60/120Hz 手感一致）。算法与独立调试台 1:1（已压力测试无瑕疵）。
   import { onMount } from 'svelte';
   import { watchTilt } from '../lib/tilt.js';
+  import { ui } from '../lib/state.svelte.js';
 
   // ondraw(canvas)：每画完一帧【同步】回调——WebGL 绘制缓冲只在本任务内有效（未开 preserveDrawingBuffer），
   // 桌面 Dock 的 Figma 玻璃（FigmaGlassDock）就在这里拷走自己那块背景。
@@ -186,14 +187,16 @@
   // 循环（按需：静止 / 看不见时连 RAF 都不挂）。旧版每帧都挂 RAF、进来再判断要不要画——主页被盖住时也照挂，
   // 等于整个 app 每帧都被叫醒跑一次主线程（真机：停在 Claude 页时每秒 120 次空转）。现在只在追赶目标、或标脏时跑，
   // 追上了就停；陀螺仪 / 指针 / 标脏 / 露面时 kick() 重新挂上。
+  // 设置页满宽盖住主页时（ui.homeCovered）IO 仍报可见，同样停摆；露面那一下由下面的 effect 当场续上
+  $effect(() => { if (!ui.homeCovered) kick(); });
   function kick(){
-    if (raf || !pageVisible || !visible) return;
+    if (raf || !pageVisible || !visible || ui.homeCovered) return;
     last = performance.now();
     raf = requestAnimationFrame(frame);
   }
   function frame(now){
     raf = 0;
-    if (!pageVisible || !visible) return;   // 页面后台 / Home 被 display:none（切到其它页）时停摆，露面时 kick 续上
+    if (!pageVisible || !visible || ui.homeCovered) return;   // 页面后台 / Home 被 display:none（切到其它页）时停摆，露面时 kick 续上
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const k = 1 - Math.pow(1 - DAMP, dt * 60);
     cur.x += (target.x - cur.x) * k;

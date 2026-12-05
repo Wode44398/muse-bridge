@@ -5,7 +5,7 @@
 // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图，见那边的 P。
 import { tick, untrack } from 'svelte';
 import { M } from '../../../lib/files/wsMotion.js';
-import { arriveScreen, flyText, hitR, leaveScreen } from './fdMotion.js';
+import { afterLayout, arriveScreen, flyText, hitR, leaveScreen } from './fdMotion.js';
 
 const SKEL_WAIT = 140, SKEL_MIN = 260;
 
@@ -90,7 +90,15 @@ export function createFdNav(P) {
         // 这一行不走「从左边进来」：它的名字是从路径条飞回来的
         const nm = sel.querySelector('.fd-nm');
         M.play(sel, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: M.EA.out, fill: 'backwards' });
-        if (nm && P.rootEl) flyText(P.rootEl, nm.textContent, fb.r, nm.getBoundingClientRect(), { reveal: nm, from: 600, to: 400 });
+        // 终点等排版定了再量：这时候上面几行格子还是 content-visibility 的占位高度，同步量会偏低一截，
+        // 飞到旧点、落地那一帧再跳回真名字的位置（12-05 维护者录屏里「往下走过头再 0 帧切回来」）
+        if (nm && P.rootEl) {
+          nm.style.visibility = 'hidden';
+          afterLayout(nm, () => {
+            nm.style.visibility = '';
+            if (tok === navTok && nm.isConnected && P.rootEl) flyText(P.rootEl, nm.textContent, fb.r, nm.getBoundingClientRect(), { reveal: nm, from: 600, to: 400 });
+          });
+        }
       }
       if (sel && byKey) { P.kb = true; P.showFocus(sel, true); }
     } finally {

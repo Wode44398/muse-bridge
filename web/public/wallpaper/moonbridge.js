@@ -947,7 +947,7 @@ function create(canvas, opt = {}) {
     flash: 1,                                // 缝光点着那一瞬的过亮还算不算（天色停在半路时不算，否则有一道缝一直过亮着）
     simTime: 20 + Math.random() * 300,       // 每次进来是另一片水
   };
-  let wasDark = false, hostFps = Infinity;
+  let wasDark = false, hostFps = Infinity, hostPaused = false;
 
   function setTheme(m, o = {}) {
     S.mode = m === 'dark' ? 'dark' : 'light';
@@ -1065,7 +1065,7 @@ function create(canvas, opt = {}) {
   }
   function frame(now) {
     if (!running) return;
-    raf = requestAnimationFrame(frame);
+    raf = hostPaused ? 0 : requestAnimationFrame(frame);   // 暂停时只画这一帧（启动时已被盖住也要有第一帧）
     const dtReal = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
     const speed = S.slow ? 0.25 : 1;
     const show = !!(intro && intro.active);                       // 开机演出：不限帧
@@ -1183,7 +1183,16 @@ function create(canvas, opt = {}) {
       if (!on) { S.ptr.tx = 0; S.ptr.ty = 0; }
       S.ptr.last = performance.now();
     },
-    setFps(v) { v = Number(v); hostFps = v > 0 ? v : Infinity; },
+    setFps(v) {
+      v = Number(v); hostFps = v > 0 ? v : Infinity;
+      // 同月尘：被盖住时停循环、停时钟，露面当场同步补画一帧
+      const pause = hostFps <= 1;
+      if (pause === hostPaused) return;
+      hostPaused = pause;
+      if (!running) return;
+      cancelAnimationFrame(raf); raf = 0;
+      if (!pause) { lastNow = performance.now(); lastRender = 0; frame(lastNow); }
+    },
     set(o) {
       for (const k of ['slow', 'eco', 'still']) if (k in o) S[k] = o[k];
       if ('quality' in o && o.quality !== S.quality) { S.quality = o.quality; dynK = 1; W = 0; if (running) resize(); }

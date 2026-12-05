@@ -4,12 +4,15 @@ import path from 'node:path';
 import { DATA_ROOT } from '@bridge/core/runtime/paths.mjs';
 import { AcpClient } from './client.mjs';
 import { agySessionStore, agyDataDir, agyDesktopDataDir, AGY_DESKTOP_APP_DATA_DIR, defaultDaemonCwd } from './binary.mjs';
-import { isAgyTenant, tenantClient, peekTenantClient, tenantDataDir, shutdownTenants } from '../tenants.mjs';
+import { isAgyTenant, tenantClient, peekTenantClient, tenantDataDir, shutdownTenants, liveTenantClients } from '../tenants.mjs';
+import { setLocalSignedOut, onAccountsChanged, getAccountInternal } from '../pool/accounts.mjs';
+import { onSlotLoginReady } from '../pool/borrow-login.mjs';
 
 export { AcpClient } from './client.mjs';
 export { locateAgy, agyInstalled, agyCredentialsPresent, agyDataDir, agyDesktopDataDir, agySessionStore, killProcessTree } from './binary.mjs';
 
-let sharedClient = new AcpClient({ dataDir: agyDataDir() });
+// 主进程借着号池槽位号的登录时（本机没登录 agy，见 pool/borrow-login.mjs），号池的「默认账号」签出去的就是那个槽位号：退出路由
+let sharedClient = new AcpClient({ dataDir: agyDataDir(), onLoginSource: (src) => setLocalSignedOut(!!src) });
 
 export function getAcpClient() {
   return sharedClient;
@@ -128,6 +131,24 @@ export function shutdownAgy() {
 export function getAgyDaemonStatus() {
   return sharedClient.status();
 }
+
+// ── 号池变化时让进程换登录（pool/borrow-login.mjs）─────────────────────────────────
+// 槽位号登录完成：没登录、也没借着号的进程按新号重起（Muse 上加完号不用再手动重启 agy）。
+// 号被删：借着它的进程重起，换一个槽位号或撤掉借来的登录。都等进程空闲（不打断在跑的轮）。
+function liveClients() {
+  return [sharedClient, desktopClient, ...liveTenantClients()].filter((c) => c && (c.proc || c.starting));
+}
+onSlotLoginReady(() => {
+  for (const c of liveClients()) {
+    if (!c.loginSource && c.authState === 'logged_out') c.requestIdleRestart({ remountIdle: true }).catch(() => {});
+  }
+});
+onAccountsChanged((kind) => {
+  if (kind !== 'delete') return;
+  for (const c of liveClients()) {
+    if (c.loginSource && !getAccountInternal(c.loginSource.accountId)) c.requestIdleRestart({ remountIdle: true }).catch(() => {});
+  }
+});
 
 process.once('exit', () => {
   try { sharedClient?.shutdown(); } catch {}

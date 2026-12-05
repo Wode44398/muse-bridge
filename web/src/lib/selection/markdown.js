@@ -24,7 +24,13 @@ function inline(n) {
     case 'DEL': case 'S': return '~~' + inner() + '~~';
     case 'CODE': return '`' + el.textContent + '`';
     case 'BR': return '\n';
-    case 'IMG': return el.getAttribute('alt') ? `![${el.getAttribute('alt')}](${el.getAttribute('src') || ''})` : '';
+    // data-lpath：Claude 正文里本机路径的图被换成了带 token 的产物地址（lib/chat/answerImages.js），复制还原成原路径
+    case 'IMG': {
+      if (!el.getAttribute('alt')) return '';
+      const lp = el.dataset?.lpath;
+      const dest = lp ? (/[\s()<>]/.test(lp) ? '<' + lp + '>' : lp) : (el.getAttribute('src') || '');
+      return `![${el.getAttribute('alt')}](${dest})`;
+    }
     case 'A': {
       const href = el.getAttribute('href') || '';
       const txt = inner();
