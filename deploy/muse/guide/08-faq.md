@@ -106,7 +106,7 @@
 
 ## 能不能加别的 agent（Codex、Gemini CLI……）
 
-- Muse Bridge 的 agent 是 Claude Code 和 dimensio（不带 Codex、Gemini CLI；以前的 Gemini 对话分页已经下线）；Google 的 Antigravity 可以在安装时选上，默认不装、还是实验性的（见 11-antigravity.md）；另带一个默认关着的 Media Studio，做图像 / 视频 / 配音 / 音乐生成，模型和 Key 要自己接，见 09-media-studio.md。想用别家模型：管理员在 **「设置 → 模型中心」** 里加那家的服务（OpenAI / Anthropic / Gemini 接口都行），按模型勾给 Claude、dimensio 或两个都给（见 10-model-hub.md）。
+- Muse Bridge 的 agent 是 Claude Code 和 dimensio（不带 Gemini CLI；以前的 Gemini 对话分页已经下线）。另有两个可选的，默认都不装、都还是实验性的：Google 的 Antigravity（见 11-antigravity.md）和 OpenAI 的 **Codex**（见 12-codex.md）——要用就让 Muse 跑 `set-agents`，在现在的名单后面加 `,agy` 或 `,codex`（比如 `set-agents claude,dimensio,codex`），不能单独只装它们；老部署升级时不会自动加上。另带一个默认关着的 Media Studio，做图像 / 视频 / 配音 / 音乐生成，模型和 Key 要自己接，见 09-media-studio.md。想用别家模型：管理员在 **「设置 → 模型中心」** 里加那家的服务（OpenAI / Anthropic / Gemini 接口都行），按模型勾给 Claude、dimensio 或两个都给（见 10-model-hub.md）。
 
 ## 旧的「Claude」分页去哪了
 
@@ -114,8 +114,8 @@
 
 ## 设置里原来的某一项找不到了
 
-- 设置重新排过：首页是账户、一排分页卡片（Claude Code、dimensio，装了的话还有 Antigravity、Media Studio），之后是插件、模型与接入、这台设备、服务器、关于。每个分页的设置页只摆最常改的几项，其余按主题收进「更多」里的子页。
-- 最快的办法：设置顶上的搜索框打几个字，搜到直接跳过去并标出那一行。各分页的设置分别见 02、03、09、11 章，其余见 07-settings.md。
+- 设置重新排过：首页是账户、一排分页卡片（Claude Code、dimensio，装了的话还有 Antigravity、Codex、Media Studio），之后是插件、模型与接入、这台设备、服务器、关于。每个分页的设置页只摆最常改的几项，其余按主题收进「更多」里的子页。
+- 最快的办法：设置顶上的搜索框打几个字，搜到直接跳过去并标出那一行。各分页的设置分别见 02、03、09、11、12 章，其余见 07-settings.md。
 
 ## 上传文件有多大限制
 

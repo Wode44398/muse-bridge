@@ -18,7 +18,7 @@
   - **「切换服务器」**（Switch server）——只在安卓 App 里、存了不止一台服务器时有，右边写「另有 N 台」；
   - **「设置」**（Settings）。
   - 卡里不再显示 Claude 的用量和订阅档，用量在 Claude Code 页的用量环和设置里看。
-- **主页上摆哪些入口**：除了 Claude Code、dimensio，打开了 Media Studio 时多一个 Media Studio 方块；管理员装了带「应用」的插件时，主页还会多出这个应用的图标（可能带角标），点开是它的全屏页面（见 05-customize.md「插件做成的应用」）。主页最多摆 8 个，多出来的收进最后一格 **「更多」**（More）。
+- **主页上摆哪些入口**：除了 Claude Code、dimensio，打开了 Media Studio 时多一个 Media Studio 方块，装了可选的 Antigravity、Codex 时各多一个方块（见 11-antigravity.md、12-codex.md）；管理员装了带「应用」的插件时，主页还会多出这个应用的图标（可能带角标），点开是它的全屏页面（见 05-customize.md「插件做成的应用」）。主页最多摆 8 个，多出来的收进最后一格 **「更多」**（More）。
   - 长按一个方块（电脑上右键）→ **「从主页隐藏」**（Hide from Home Screen），内置的入口也能藏；藏了的在 **「设置 → 主页」**（Settings → Home）里找回。
   - 电脑浏览器里，同一个菜单还有 **「在新标签页中打开」**（Open in new tab）：把这一页单独开在一个新标签页里（比如一边开 Claude Code、一边开 dimensio）。Windows 桌面客户端里这一项是 **「在独立窗口中打开」**（Open in new window），开过的还能 **「切换到独立窗口」**（Switch to window）、**「关闭独立窗口」**（Close window）。
   - 顺序、显示哪几个在 **「设置 → 主页」** 里调（见 07-settings.md「主页」），只影响这台设备。

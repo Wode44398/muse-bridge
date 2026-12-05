@@ -18,7 +18,7 @@
 | 最上面 | 搜索框 **「搜索设置」**（Search settings） | 所有人 |
 | 账户卡 | 名字、身份（管理员 / 完全信任用户 / 普通用户），有额度的成员还写着「今天还剩 N 轮」；点进去是「账户」。没登录时写「登录」 | 所有人 |
 | 待办卡 | 开着、却还没配好的分页（比如 Claude 还没登录、dimensio 没有模型服务），写着「{名字} 还没配好」或「还有 N 个分页没配好」，点 **「继续设置」**（Continue）直接进第一个 | 只有管理员，有没配好的才出现 |
-| **「分页」**（Pages） | 一张张分页卡片：品牌标、名字和一句状态。这台 Muse 上是 Claude Code、dimensio；打开了 Media Studio 时有 Media Studio（管理员看得到关着的 Media Studio 卡片，写着「已关闭」，见 09-media-studio.md）；装了 Antigravity（可选，见 11-antigravity.md）时有 Antigravity。管理员最后还有一张 **「添加分页」**（Add a page），点了去「扩展 › 功能扩展」 | 管理员看到服务器上的分页；成员看到自己能用的 |
+| **「分页」**（Pages） | 一张张分页卡片：品牌标、名字和一句状态。这台 Muse 上是 Claude Code、dimensio；打开了 Media Studio 时有 Media Studio（管理员看得到关着的 Media Studio 卡片，写着「已关闭」，见 09-media-studio.md）；装了 Antigravity（可选，见 11-antigravity.md）时有 Antigravity；装了 Codex（可选，见 12-codex.md）时有 Codex。管理员最后还有一张 **「添加分页」**（Add a page），点了去「扩展 › 功能扩展」 | 管理员看到服务器上的分页；成员看到自己能用的 |
 | **「插件」**（Plugins） | **「安卓 App」**：Muse 插件的面板，见下面「安卓 App」 | 登录的人 |
 | **「模型与接入」**（Models & access） | **「模型中心」**（Model Hub）、**「Agent 接入」**（Agent access） | 模型中心：管理员，和能自己接模型服务的成员（只有他自己的那一份）；Agent 接入：登录的人 |
 | **「这台设备」**（This device） | **「通用」**（General）、**「外观」**（Appearance）（含壁纸）、**「主页」**（Home）、**「页面权限」**（Page permissions）、**「设备」**（Device） | 通用、外观：所有人；主页只在有主页（能用的分页不止一个）时有；页面权限、设备要登录 |
@@ -28,7 +28,7 @@
 
 - 分页卡片上的状态是一句话：「已登录 · 本周 N%」「未登录」「没有模型服务」「没接媒体服务」「已关闭」「不可用」「可用」；成员的 Claude 卡片写「今天还剩 N 轮」。点卡片进那一页。
 - 这台 Muse 上没有的：「这台设备」里的 **「手机操控」**——Muse 关掉了手机操控；「软件更新」那一行只在安卓 App 里出现（Muse 用的也是 bridge 的安卓 App，所以 Muse 的 App 里也有），网页里没有（网页总是最新的）。
-- 别用「添加分页」或「扩展 › 功能扩展」装卸 dimensio、Antigravity：那会和 Muse 的部署对不上，要加减 agent 让 Muse 跑 `set-agents`（见 06-users-admin.md「开关 agent」）。
+- 别用「添加分页」或「扩展 › 功能扩展」装卸 dimensio、Antigravity、Codex：那会和 Muse 的部署对不上，要加减 agent 让 Muse 跑 `set-agents`（见 06-users-admin.md「开关 agent」）。
 
 ## 搜索
 
@@ -46,7 +46,7 @@
 
 ## 分页的设置页长什么样
 
-Claude Code、dimensio、Antigravity、Media Studio 的设置页是同一副骨架，从上到下：
+Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同一副骨架，从上到下：
 
 1. **头图**：品牌标、名字、一句状态（同卡片上那句；不可用时写原因）。
 2. **待办**（没配好时才有）：一句话加一个就地能做的按钮——Claude「登录以后就能用」→「登录」；dimensio「给它一个模型服务」→「去加」（打开模型中心）；Media Studio「接一个媒体服务」→「去接」。
@@ -105,6 +105,14 @@ Claude Code、dimensio、Antigravity、Media Studio 的设置页是同一副骨�
 - **「常用」**：**「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）、**「界面主题」**（Theme）、**「对话字号」**（Chat font size）（后两项只管 Antigravity 页）。
 - **「更多」**：**「扩展与工具」**（Extensions & tools）（Bridge 工具协同；MCP 服务器和 CLI 插件只有管理员；附加工作目录、系统提示追加）、**「会话管理」**（Session management）（已隐藏的会话）、**「高级」**——只有管理员：运行状态与更新（常驻进程、CLI 版本、日志、重启、检查 CLI 更新）和调试。逐项见 11-antigravity.md「Antigravity 的设置」。
 - 这一页的设置存在服务端，按账号保存。成员（只有完全信任档能开 Antigravity）只看到他能改的几组。
+
+## Codex
+
+- **「设置 → Codex」**——装了 Codex（可选、实验性，见 12-codex.md）才有，「分页」里的 Codex 卡片；Codex 页侧栏最底下账号菜单里的 **「Codex 设置」**（Codex settings）打开的也是这一页。
+- 启用与账号：「启用 Codex」（只有管理员能改）、**「ChatGPT 账号」**——只有管理员：号池（ChatGPT 账号走设备码登录，也能加 API key）、用量、**「共享给成员」**（Share with members）、停用、冻结，以及 **「撞上限额时」**（When you hit a usage limit）的自动换号。
+- **「常用」**：**「批准策略」**（Approval policy）、**「沙盒设置」**（Sandbox settings）、**「网页搜索」**（Web search）、**「推理摘要」**（Reasoning summary）、**「完成提示音」**（Completion sound）（这台设备）。
+- **「更多」**：**「新对话默认」**（New chat defaults）（输出详细程度、允许网络访问、自定义指令）、**「成员的默认档」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、吐字震动——、**「高级」**（Advanced）——实验性质功能、空闲停进程、Codex 程序版本、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
+- 成员（只有完全信任档能开 Codex）只看到 **「你的默认档」**（Your defaults）、完成提示音、外观和自己的已归档对话。
 
 ## Media Studio
 
@@ -280,7 +288,7 @@ Claude Code、dimensio、Antigravity、Media Studio 的设置页是同一副骨�
 
 桌面客户端里设置是一个窗口：左栏最上面是 **「搜索」**（Search）和账户行，下面一列分区，右边是选中的那一区。各分区的内容和网页版对应的那一页一样，差别是：
 
-- 左栏分区从上到下：**「通用」**、**「外观」**——含壁纸，9.82 起侧栏不再单列「壁纸」——、**「主页」**——有主页时才有——、**「页面权限」**（登录后）、**「快捷键」**（Keyboard shortcuts）；各个分页（Claude Code、dimensio，打开了才有的 Media Studio、装了才有的 Antigravity）、**「模型中心」**（Model Hub）、**「Agent 接入」**（Agent access）；**「扩展」**、**「额度与注册」**（Quotas & sign-ups）（多人用时才有）、**「设备」**；插件面板（**「安卓 App」**）；**「连接与更新」**（Connection & updates）、**「反馈」**（Feedback）。
+- 左栏分区从上到下：**「通用」**、**「外观」**——含壁纸，9.82 起侧栏不再单列「壁纸」——、**「主页」**——有主页时才有——、**「页面权限」**（登录后）、**「快捷键」**（Keyboard shortcuts）；各个分页（Claude Code、dimensio，打开了才有的 Media Studio、装了才有的 Antigravity 和 Codex）、**「模型中心」**（Model Hub）、**「Agent 接入」**（Agent access）；**「扩展」**、**「额度与注册」**（Quotas & sign-ups）（多人用时才有）、**「设备」**；插件面板（**「安卓 App」**）；**「连接与更新」**（Connection & updates）、**「反馈」**（Feedback）。
 - 网页版「服务器」一组在客户端里没有成组：扩展、额度与注册是左栏的分区，**「服务端控制台」**（Admin console）是「连接与更新」里的一行。
 - **「连接与更新」**里是网页版「关于」的内容：服务器地址（可以填新地址 **「连接」**）、**「当前线路」**、**「后端」**、服务端控制台；**「公网」**一组的公网地址和地址类型；**「手机扫码连接」**（Connect a phone）；**「手机 App」**（Phone app）；**「服务端更新」**；客户端自己的 **「软件更新」** 和 **「自动检查更新」**；**「更新日志」**：有没看过的版本时侧栏「连接与更新」后面多一个小点。
 - 「外观」里明暗是三张卡片：**「明亮」**、**「深色」**、**「跟随系统」**（System）。
@@ -289,4 +297,4 @@ Claude Code、dimensio、Antigravity、Media Studio 的设置页是同一副骨�
 ## 存在哪
 
 - **只存在当前这个浏览器 / 设备里**：「通用」「外观」（含壁纸）「主页」，以及各页里标着「这台设备」的项（思考动画、桌宠 Clawd、Claude 的四类通知、用工作树）；换设备要重新设。
-- **存在服务端、按账号保存**（各设备一致）：Claude Code、dimensio、Antigravity、Media Studio 这几页的其余设置；模型中心里的服务；号池、成员与额度、默认文件夹这类服务器设置。
+- **存在服务端、按账号保存**（各设备一致）：Claude Code、dimensio、Antigravity、Codex、Media Studio 这几页的其余设置（Codex 的「外观」存在这台设备上）；模型中心里的服务；号池、成员与额度、默认文件夹这类服务器设置。

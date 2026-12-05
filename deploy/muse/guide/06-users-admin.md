@@ -52,7 +52,7 @@
 - **「改密码」**（Reset password…）：给他设新密码，**他所有设备都会被踢下线**。用户忘了密码就这样处理。
 - **「停用账号」**（Disable account）/ **「启用账号」**（Enable account）：停用后他立刻被登出、在跑的对话中止，再登录提示「账号已被禁用，请联系管理员」；数据都保留。
 - **「删除」**（Delete）：弹出确认框，他会立刻被登出、在跑的对话中止，两种处理数据的方式：默认 **「连对话、文件、媒体一起删（不可恢复）」**（Also delete their chats, files, and media (can’t be undone)）；或选「数据归档」，按钮变成 **「删除并归档」**（Delete and archive）——整个目录挪进用户根下的 `_archive` 文件夹，只有管理员能找回。删掉的账号 id 不再复用，同名的人重新注册拿不到旧人的任何东西。
-- **「能用的 agent」**（Available agents）：给他勾上 Claude、dimensio。**新账号默认只有 Claude，要用 dimensio 得在这里勾上**。
+- **「能用的 agent」**（Available agents）：给他勾上 Claude、dimensio（装了 Antigravity、Codex 时也在这里勾）。**新账号默认只有 Claude，要用 dimensio 得在这里勾上**。Antigravity 和 Codex 只能开给完全信任档的成员，普通档那一行写「只能开给完全信任档」；Codex 还要管理员在它的号池里把号「共享给成员」，成员才有号可用（见 11-antigravity.md、12-codex.md）。
 - **「他允许管理员做什么」**（What they allow the admin to do）：只读地显示他在自己设置里允许了哪几项（看对话内容 / 代聊与代答 / 看他的电脑）。
 - 额度：**「调整额度」**（Edit quota）单独给他设每天 / 7 天的轮数和花费上限；空着 = 跟默认，填 0 = 对他不限。
 
@@ -65,7 +65,7 @@
 - 「每天」按哪个时区换日（Time zone for daily resets），默认北京时间。
 - **「成员能用的高消耗功能」**（High-cost features for members），只在控制台里：**「快速模式（fast）」**（Fast mode）、Ultracode、**「1M 上下文」**（1M context）几个开关。只管注册账号，管理员自己不受限；关掉的功能成员那边按钮还在，但发出去会按关着的处理（比如勾了 Ultracode 也只按所选深度跑）。页面上图片 / 视频这类媒体的开关和额度只在管理员打开了 Media Studio 时才起作用（见 09-media-studio.md）。
 - **「改用推荐值」**（Use recommended）：一键把默认额度、并发、定时任务数和这几个开关都换成给别人用的稳妥值；单独给某个人设过的额度不受影响。
-- 额度**只算 Claude**（大家共用 Claude 订阅），dimensio 不计；管理员不受限。
+- 额度**只算 Claude**（大家共用 Claude 订阅），dimensio 不计，Antigravity、Codex 也不计（它们用的是 Google / OpenAI 账号自己的额度）；管理员不受限。
 - 用户超额时，他的对话里会提示「今天的额度用完了」之类，并说明什么时候恢复、可以联系管理员。
 - 每个账号（包括管理员）同时跑的 Claude 对话有上限，这台 Muse 设的是 3 个。
 
@@ -110,6 +110,7 @@
 - 设置根页的 **「分页」**（Pages）里每个 agent 一张卡片，点进去「启用 Claude Code」/「启用 dimensio」开关在头图下面那一组的第一行，只有管理员能改。关掉的 agent 所有人都看不到它的页面，它的卡片也从「分页」里收起（Claude Code 和 Media Studio 的卡片会留着、写「已关闭」）；要重新打开 dimensio，到 **「设置 → 扩展 → 功能扩展」**（Settings → Extensions → Modules）里把它的开关拨回来（只拨开关，别装卸）。只剩一个开着时，打开网址直接就是那一页。
 - 卡片上和页头写着一句状态（「已登录 · 本周 N%」「未登录」「没有模型服务」「已关闭」等）。开着却没配好的，根页最上面有一张待办卡，点 **「继续设置」**（Continue）进那一页；页里也有一张待办卡——Claude 是「登录以后就能用」，点「登录」添加订阅令牌（或让 Muse 按 `../MUSE.md` 4.4 配）；dimensio 是「给它一个模型服务」，点「去加」到「设置 → 模型中心」里加（见 10-model-hub.md）。
 - 没装 dimensio 想加上：让 Muse 跑 `set-agents claude,dimensio`（要重新装依赖，几分钟）。别在 **「设置 → 扩展 → 功能扩展」**（Settings → Extensions → Modules）或「分页」最后那张「添加分页」卡片里装卸 dimensio，那会和 Muse 的部署对不上。
+- 可选的 Antigravity、Codex 也一样由 Muse 加减：在现在的名单后面加 `,agy` 或 `,codex` 跑 `set-agents`（比如 `set-agents claude,dimensio,codex`），名单里去掉就是不要了；不能单独只装它们，老部署升级时也不会自动加上。都是实验性的，见 11-antigravity.md、12-codex.md。
 
 ## dimensio 在多人模式下
 

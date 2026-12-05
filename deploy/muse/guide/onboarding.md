@@ -32,7 +32,7 @@
 
 1. **打开并登录**：让他用浏览器打开公网地址（手机电脑都行）→ 点右上角 **「登录」**（Sign in），盖上一整屏的登录页 → 底部链接 **「用访问令牌登录」**（Sign in with access token）→ 把令牌粘贴进 **「访问令牌」**（Access token）框 → 点「登录」。只装了一个 agent 时，登录框是自动弹出来的；只自己用时，登录页 / 登录框一打开就是填令牌的。
    - 登录页上写着「令牌在服务器那台电脑的托盘「访问信息」里」，那是给自己电脑上装的 bridge 写的；先跟他说清楚，令牌就是你装好时给他的那串。
-   - 看到的：两个 agent 都装了 → 主页上有 Claude Code（像素小螃蟹图标）和 dimensio 两个方块；只装一个 → 直接是那个 agent 的页面。他要是问「Claude 在哪」，告诉他这个分页现在叫 Claude Code。
+   - 看到的：两个 agent 都装了 → 主页上有 Claude Code（像素小螃蟹图标）和 dimensio 两个方块（装了可选的 Antigravity、Codex 时还有它们的方块）；只装一个 → 直接是那个 agent 的页面。他要是问「Claude 在哪」，告诉他这个分页现在叫 Claude Code。
    - 提醒：令牌就是管理员密码，存进密码管理器；临时地址变了要用同一个令牌重新登录。
 2. **配好认证**（还没配的话）：Claude 按 `../MUSE.md` 4.4（令牌在他自己电脑上生成）；dimensio 按 4.5（你先跑 `allow-sites <接口地址>` 提醒他批审核卡，他在「设置 → 模型中心」里加那一家）。
 3. **发第一句话**：
@@ -94,7 +94,7 @@
 1. 打开控制台：设置根页 **「服务器」**（Server）一组（只有管理员看得到）里点 **「服务状态」**（Status），打开的就是控制台的「总览」（见 06-users-admin.md）。
 2. 还是「只自己用」模式的话，先问他要不要改成多人用，要就跑 `set-users multi`（控制台里的多人开关是只读的）。
 3. **给朋友开账号**：控制台 **「用户」** 页 **「＋ 普通邀请码」**（＋ Standard invite）→ 复制发给朋友，朋友在登录页点 **「注册新账号」**（Create account）填上。提醒：完全信任邀请码给的账号有命令行、等同管理员，只给完全信任的人。
-4. **让朋友用 dimensio**：「用户」页他那一行 **「管理」**（Manage）→ **「能用的 agent」**（Available agents）勾上 dimensio（新账号默认只有 Claude）。
+4. **让朋友用 dimensio**：「用户」页他那一行 **「管理」**（Manage）→ **「能用的 agent」**（Available agents）勾上 dimensio（新账号默认只有 Claude）。装了 Antigravity、Codex 的话也在这里勾，但只能给完全信任档；Codex 还要在「设置 → Codex → ChatGPT 账号」里把号「共享给成员」，额度算在那个号上（12-codex.md「给成员用」）。
 5. **额度**：**「额度与注册」**（Quotas & sign-ups）设默认的每天轮数 / 花费上限（大家共用一份 Claude 订阅）。
 6. **Claude 账号**：**「设置 → Claude Code」** 页的 **「订阅号池」**（Subscription Pool）（或控制台 **「Claude 账号」**（Claude accounts）页）加备用号、令牌过期时在这里换。
 7. **服务控制**：**「服务控制」**（Service）页看运行状态、重启服务、看最近日志。

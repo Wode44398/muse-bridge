@@ -31,6 +31,7 @@
 | [09-media-studio.md](09-media-studio.md) | Media Studio（默认关着，接替了以前的 Gemini · Vertex 扩展，Gemini 对话已下线）：打开、接模型（Vertex 的 Google 云凭据，或 OpenAI / OpenRouter / fal 等地址 + Key）、放行网站、测试报错对照、图像 / 视频 / 配音 / 音乐四个创作页、参数怎么调（值芯片、参数面板、恢复默认、记在本机）、各模型的设置、中转服务拒收的选项、作品栏与拖放、任务托盘、让 Claude / dimensio / 外部 agent 生成与「主动生成」、能生成哪几种与视频分辨率上限、内容安全过滤、成员怎么用、从旧版升级、费用 |
 | [10-model-hub.md](10-model-hub.md) | 模型中心（设置 → 模型中心，统一配模型服务的地方；Claude 订阅令牌和小米搜索 key 除外）：添加服务与识别模型、按模型给 Claude / dimensio / Media Studio、多把 Key 与冷却、测试、共享给成员、成员的「我的服务」、Vertex AI 对话模型与「检测」新型号、ChatGPT 订阅（登录 ChatGPT 账号用套餐额度）、服务商余额、在 Muse 上先放行网站、从旧版的「自定义 API」/ dimensio 模型服务自动迁移 |
 | [11-antigravity.md](11-antigravity.md) | Antigravity 页（可选、实验性，默认不装，没在真 Muse 上验证过）：怎么加（`set-agents …,agy`，不能单独装）、Google 登录（网页终端里跑 `~/.local/bin/agy`、贴回授权码、「我已登录，刷新」；设置里的「订阅号池」）、新对话与工作文件夹、侧栏（收藏 / 隐藏 / 彻底删除、搜正文）、模型与思考深度、右下角仪表（上下文 / 额度 / 运行模式）、运行模式与完全放行、批准卡与提问卡、插话与「稍后发送」、附件、子代理 / 多代理卡片、右侧工作区（文件 / 审阅 / 终端 / 代理 / 活动，没有浏览器）、能用的 bridge 工具、设置逐项、给完全信任成员开、限制（Google 额度、AES、内存、网站审核卡） |
+| [12-codex.md](12-codex.md) | Codex 页（OpenAI 的 agent；可选、实验性，默认不装，老部署升级也不自动加，没在真 Muse 上实测过）：怎么加 / 去掉（`set-agents …,codex` 或 `install --agents …,codex`，不能单独装；去掉后登录数据和程序留着）、运行组件下载（约 146 MB，失败只警告、bridge 启动时自己再下）、要批的网站（chatgpt.com、auth.openai.com、api.openai.com）、添加账号（ChatGPT 账号设备码登录——先在 ChatGPT「设置 › 安全」里打开设备码登录；或 API 密钥）、号池（共享给成员、停用、冻结、自动换号）、项目与线程、计划模式、斜杠命令、插话与稍后发送、模型与强度、权限三档、审批卡与提问卡、生图与产物、右侧工作区（更改 / 终端 / 文件，没有浏览器）、插件与技能、设置逐项、给完全信任成员开、限制（成员沙盒 bubblewrap 没实测）、常见报错 |
 
 ## 按问题找章节
 
@@ -77,6 +78,10 @@
 | Antigravity 新对话用哪个模型（沿用上次选的，没有默认模型了）、快捷键（Ctrl ⇧ O / Ctrl K / Ctrl B）、附件 2GB | 11-antigravity.md |
 | Antigravity 每步都问我、完全放行、换模型 / 思考深度、仪表上的数字和圆点、额度用完、插话 / 稍后发送、子代理卡片、工作区里没有浏览器、给成员开 Antigravity | 11-antigravity.md |
 | Antigravity 语音输入（长按仪表录音、左滑取消、麦克风权限）、工作空间置顶 / 重命名 / 移除 / 隐藏全部对话 / 拖动排序、引用对话、「后台任务在跑」、附件（PDF、音视频）模型看不到 | 11-antigravity.md |
+| Codex、OpenAI 的 agent、怎么加 / 去掉、能不能只装它、升级后怎么没有 Codex、去掉后数据还在不在、运行组件下载失败、「没找到 Codex CLI」 | 12-codex.md「怎么加上、怎么去掉」；Muse 要做的：`../MUSE.md` 4.11 |
+| Codex 怎么登录、设备码、验证码、ChatGPT「设置 › 安全」里的设备码登录、API 密钥、「验证码已过期」「这个账号已经在号池里了」、号池 / 共享给成员 / 自动换号、要批哪些网站（chatgpt.com、auth.openai.com、api.openai.com） | 12-codex.md「登录（添加账号）」「设置里的号池」「限制」 |
+| Codex 项目与线程、权限（每次询问 / 工作区内自动 / 完全访问）、审批卡、模型与强度（Light / Extra High）、计划模式、插话 / 稍后发送、生图、产物、定时任务能不能调 Codex、吉祥物用不了、给成员开 Codex（完全信任 + 共享号）、成员命令执行失败（沙盒）、Codex 报错 | 12-codex.md |
+| 模型中心的服务给 Codex 用（「添加到」里点 Codex、「Responses 接口」透传 / 转换） | 10-model-hub.md「给 Codex 用」 |
 | 管理员能不能看我的对话、管理员可见性、访问记录 | 07-settings.md「账户」；06-users-admin.md |
 | Claude 显示没配认证、用量 / 额度、订阅号池（套餐、没有 5 小时限额的号、自动换号、分派方式与「智能分派」） | 02-claude-code.md；号池：06-users-admin.md「Claude 账号」；配令牌：`../MUSE.md` 4.4 |
 | dimensio 怎么换模型、加 key、换了 key 不生效、加自定义服务（OpenAI 兼容）、设置里的「模型」「API Key」去哪了、成员怎么加自己的 key、子 agent 调用策略单独一套 / 跟随 Claude、把服务共享给成员、联网搜索、记忆、权限、子 agent、和 Claude 互开子会话、dimensio 的设置在哪 | 03-dimensio.md；加 key：10-model-hub.md 与 `../MUSE.md` 4.5；key 不生效：08-faq.md |
@@ -87,14 +92,14 @@
 | 给朋友开账号、邀请码（作废、7 天）、改登录名、删除并归档、完全信任（原 Pro）、额度、成员高消耗功能、单人 / 多人、谁能用什么、服务端控制台、重启服务、看日志 | 06-users-admin.md |
 | 某个设置项是干什么的、设置首页的分页卡片 / 「更多」子页 / 搜索、语言、明暗外观、壁纸（在「外观」里；月桥、弦渡、月尘、默认月尘、跟着时间变化、月尘参数）、桌宠与思考动画开关、通知、设备和端口转发、调试模式 | 07-settings.md |
 | 每一版更新了什么、更新日志、「新 N 版」小点 | 07-settings.md「关于」 |
-| 号池「冻结」某个号（Claude Code、Antigravity） | 07-settings.md「订阅号池（管理员）」；06-users-admin.md；Antigravity：11-antigravity.md |
+| 号池「冻结」某个号（Claude Code、Antigravity、Codex） | 07-settings.md「订阅号池（管理员）」；06-users-admin.md；Antigravity：11-antigravity.md；Codex：12-codex.md「设置里的号池」 |
 | 一直转圈 / 等待模型回复、审核卡片、地址变了、费用、隐私、数据放在哪、备份 | 08-faq.md |
 | 让 agent 打开网页、截图、操作浏览器（这台 VM 没有浏览器） | 08-faq.md |
 | 生成图片 / 视频 / 配音 / 音乐、Media Studio、Gemini 分页 / Gemini 对话去哪了、Vertex、Nano Banana、Veo、Google 云凭据、服务账号、「保存并测试」报错（找不到项目、测试模型调不通）、gcloud、fal / Replicate / ElevenLabs 等媒体服务 | 09-media-studio.md；Muse 要做的：`../MUSE.md` 4.9 |
 | 图片尺寸 / 分辨率 / 宽高怎么设、自定义尺寸、没有比例选项、尺寸标红发不出去、改图保持原图大小、视频时长选不了（1080P、参考图） | 09-media-studio.md「用起来」 |
 | Media Studio 新界面（作品墙、素材架、托盘、生成取景框、取消任务、失败重试、点开放大与接着改、版本条、以前的任务托盘 / 作品栏去哪了）、参数在哪调、恢复默认、参数刷新后还在不在、一次出多张、GIF 动图、种子、配音语言 / 双人对白、发送键是灰的（要先给首帧）、「这个服务不收…」、选项上有删除线 | 09-media-studio.md「用起来」 |
 | Vertex 有新 Gemini 型号怎么加、「检测」按钮、型号标「新」/「调不通」 | 10-model-hub.md「Vertex AI」 |
-| ChatGPT Plus / Pro 的额度给 Claude、dimensio 用、共享给成员（额度算在管理员账号上）、用 ChatGPT 账号登录而不是填 API Key、登录后停在 127.0.0.1 页面、「需要重新登录」「没授权套餐额度」、为什么没有 Codex 去向 | 10-model-hub.md「ChatGPT 订阅」 |
+| ChatGPT Plus / Pro 的额度给 Claude、dimensio、Codex 用、共享给成员（额度算在管理员账号上）、用 ChatGPT 账号登录而不是填 API Key、登录后停在 127.0.0.1 页面、「需要重新登录」「没授权套餐额度」、为什么没有 Codex 去向（Codex 可选、没装就没有，要 `set-agents …,codex` 加上） | 10-model-hub.md「ChatGPT 订阅」；Codex：12-codex.md |
 | 查 DeepSeek / OpenRouter 等服务的余额、「刷新余额」「余额用完」 | 10-model-hub.md「改一个服务」 |
 | 模型改备注名（行尾铅笔、调用配置里的「显示名」）、厂商筛选、媒体模型的「调用配置」（补取值、调用配方、预演、试跑）、中转站接口接不通、「允许 AI 配置媒体接口」、让 Claude 帮我接通媒体接口 | 10-model-hub.md「媒体模型的调用配置」；Media Studio 那头：09-media-studio.md |
 | 提示缓存、缓存过期 / 缓存冷了、用量环上的小点、自动压缩、模型的调用配置（上下文窗口、输出上限、思考档位、temperature）、服务的高级设置（超时、重试、请求头）、删掉手动添加的模型 | 10-model-hub.md；Claude：02-claude-code.md「用量」；dimensio：03-dimensio.md「上下文、压缩、用量」 |

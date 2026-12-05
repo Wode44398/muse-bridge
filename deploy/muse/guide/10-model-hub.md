@@ -1,6 +1,6 @@
 # 模型中心：模型从哪来、给谁用
 
-**「设置 → 模型中心」**（Settings → Model Hub）是统一配置模型服务的地方（两个例外：Claude 订阅令牌在 **「设置 → Claude Code → 订阅号池」**，小米 MiMo 联网搜索的 key `MIMO_SEARCH_API_KEY` 由 `../MUSE.md` 4.5 的 `set-api-key` 配）：一个模型服务（接口地址 + API Key）只在这里加一次，再按模型决定给 Claude、dimensio 还是 Media Studio 用（装了 Antigravity 时还能给 Antigravity）。以前分散在三处的配置——设置 › Claude 里的「自定义 API」、dimensio 自己加的模型服务和它那几家厂商的 Key、Media Studio 的媒体服务——都并到了这里（老配置怎么过来的见最后一节）。
+**「设置 → 模型中心」**（Settings → Model Hub）是统一配置模型服务的地方（两个例外：Claude 订阅令牌在 **「设置 → Claude Code → 订阅号池」**，小米 MiMo 联网搜索的 key `MIMO_SEARCH_API_KEY` 由 `../MUSE.md` 4.5 的 `set-api-key` 配）：一个模型服务（接口地址 + API Key）只在这里加一次，再按模型决定给 Claude、dimensio 还是 Media Studio 用（装了 Antigravity、Codex 时还能给它们）。以前分散在三处的配置——设置 › Claude 里的「自定义 API」、dimensio 自己加的模型服务和它那几家厂商的 Key、Media Studio 的媒体服务——都并到了这里（老配置怎么过来的见最后一节）。
 
 Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claude Code」的订阅号池里管，这一页只是把它们列出来。ChatGPT 的付费套餐（Plus / Pro 等）则可以在这里登录，当成一个服务用，见下面「ChatGPT 订阅」。
 
@@ -46,7 +46,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
    - Kimi 有两个：**Kimi Code** 是订阅用的那个端点（`sk-kimi-` 开头的 Key），**Kimi** 是开放平台，两边的 Key 不通用，别选错。
 2. 把 Key 填进 **「API Key」**（API key），点 **「识别模型」**（Detect models）。服务器会去这个地址试出接口类型（OpenAI / Anthropic / Gemini）并拉回模型清单，最长等 45 秒。
 3. 识别出的模型按 **文本 / 图像 / 视频 / 配音 / 音乐** 分栏，每栏写着数量。模型多时用 **「搜索模型」**（Search models）、**「按模型厂筛选」**（Filter by vendor）找——后者是一个下拉弹层（电脑上两列，手机上从底部抽出），顶上能 **「搜索厂商」**（Search vendors），选定后按钮上的 × 一键清除；只有一家厂商的服务没有这个筛选，表头的 **「全选」**（Select all）勾当前筛出来的全部。清单里没有的模型，在列表底部点 **「手动添加模型 ID」**（Add model ID manually）。
-4. 勾上要用的模型，底部升起操作条：左边「已选 N」，右边 **「添加到」**（Add to）后面是去向——文本模型是 Claude 和 dimensio（装了 Antigravity 时多一个 Antigravity，见下面「给 Antigravity 用」），媒体模型是 Media Studio——点亮要给的，再点 **「保存」**（Save）。第一次保存就把服务建好了，页面不关，可以换一栏接着加。
+4. 勾上要用的模型，底部升起操作条：左边「已选 N」，右边 **「添加到」**（Add to）后面是去向——文本模型是 Claude 和 dimensio（装了 Antigravity 时多一个 Antigravity，装了 Codex 时多一个 Codex，见下面「给 Antigravity 用」「给 Codex 用」），媒体模型是 Media Studio——点亮要给的，再点 **「保存」**（Save）。第一次保存就把服务建好了，页面不关，可以换一栏接着加。
 5. 已添加的模型排在各栏最前，行尾有它去了哪儿的小图标；保存后刚加的会立刻挪上去、撤掉的落回下面，不用关掉重开。想撤掉：勾上它、把去向取消点亮、保存。
 
 **给模型起备注名**：已添加的模型行，行尾常驻一支铅笔 **「改备注名」**（Rename），点了名字就地变成输入框，填你想要的叫法（比如把 `claude-fable-5-2` 叫做「Fable 5.2」），回车或点别处保存，Esc 放弃。也可以点行尾的「调用配置」，弹层最上面一栏 **「显示名」**（Display name）填好，和其它配置一起保存。改好的名字会出现在 Claude、dimensio 的模型菜单里（媒体模型出现在 Media Studio）；清空再保存就恢复识别到的原名。
@@ -81,18 +81,19 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 
 ## ChatGPT 订阅
 
-有 ChatGPT 付费套餐（Plus、Pro 等）的，可以登录这个 ChatGPT 账号，把它的套餐额度给 Claude 和 dimensio 调 OpenAI 的模型——用 ChatGPT 账号登录，而不是填 API Key。只有管理员能加。
+有 ChatGPT 付费套餐（Plus、Pro 等）的，可以登录这个 ChatGPT 账号，把它的套餐额度给 Claude 和 dimensio（装了 Codex 时还有 Codex）调 OpenAI 的模型——用 ChatGPT 账号登录，而不是填 API Key。只有管理员能加。
 
 1. **「添加服务」** → **「ChatGPT 订阅」**，点 **Continue with ChatGPT**（官方规定的按钮文字，中文界面也是这句英文）。浏览器新开 OpenAI 的登录页；没弹出来就点 **「重新打开登录页」**（Open the sign-in page again）。登录页大约 10 分钟内有效。
 2. 在登录页登录并同意授权。**在 Muse 上**，登录完浏览器会停在一个打不开的 `http://127.0.0.1:…/auth/callback?…` 页面——这是正常的（那个地址指向服务器自己，用户的浏览器打不开）。把**地址栏整段**复制，贴回 Muse Bridge 登录面板里写着「登录后浏览器停在打不开的 127.0.0.1 页面？把地址栏整段复制到这里」的框，点 **「完成登录」**（Finish signing in）。这段地址只贴进这个框，别发在聊天里。
-3. 登录成功后列出这个账号能用的模型，和普通服务一样勾选、点亮去向（Claude、dimensio，装了 Antigravity 时还有 Antigravity）、**「保存」**。
+3. 登录成功后列出这个账号能用的模型，和普通服务一样勾选、点亮去向（Claude、dimensio，装了 Antigravity、Codex 时还有它们）、**「保存」**。
 4. 服务详情里是 **「ChatGPT 账号」**（ChatGPT account）一栏：每个账号一行，写着邮箱，带启停开关、**「重新登录」**（Sign in again）和移除；**「添加 ChatGPT 账号」**（Add ChatGPT account）再挂一个。两个以上时有 **「多个账号的用法」**（Account rotation）：「按顺序」或「轮流」——一个账号额度用完会自动换下一个。挂的应当是用户自己的账号，怎么用要遵守 OpenAI 的使用条款；不要向用户推荐用多个账号来绕开额度。**「管理用量」**（Manage usage）打开 ChatGPT 设置里的「用量」页，可以在那边看用了多少，或给第三方应用单独设上限。
 
 要知道的：
 
 - 套餐额度和这个账号在 ChatGPT、Codex 里的用量是同一份；免费账号用不了（登录时报「这个账号不能用套餐额度（需要付费套餐）」）。
-- 登录面板上写着这份额度也能给 Codex 用：**Muse Bridge 没有 Codex 页**，所以在 Muse 上去向只有 Claude 和 dimensio（装了 Antigravity 时多一个 Antigravity），这是正常的。
-- **共享给成员**：多人模式下，管理员在这个服务账号一栏底下的 **「共享给成员」**（Share with members）开关拨开、保存，成员的 Claude 和 dimensio 就能选它的模型；新添加的默认不共享。注意 ChatGPT 套餐的额度是这个账号所有应用一起用的，**成员用掉的也算在管理员这个 ChatGPT 账号上**，开之前先想好。把个人套餐给别人用是否符合 OpenAI 的使用条款，由用户自行确认。
+- 登录面板上写着这份额度也能给 Codex 用：Codex 在 Muse Bridge 上是**可选的、默认不装**（见 12-codex.md）。没装时去向只有 Claude 和 dimensio（装了 Antigravity 时多一个 Antigravity），这是正常的，不是改个设置就能打开——要用得让 Muse 跑 `set-agents <现在的名单>,codex` 加上；装了以后「添加到」里就多一个 Codex，勾上后 Codex 页的型号菜单里能选这些模型（见下面「给 Codex 用」）。
+- 这里登录的 ChatGPT 账号和 Codex 号池里的账号是两处各登各的：Codex 页自己的号池在「设置 → Codex → ChatGPT 账号」里用设备码登录（见 12-codex.md「登录」）。同一个账号两边都登，用的是同一份套餐额度；能不能这样用以 OpenAI 的条款为准。
+- **共享给成员**：多人模式下，管理员在这个服务账号一栏底下的 **「共享给成员」**（Share with members）开关拨开、保存，成员的 Claude 和 dimensio（装了 Codex 时还有 Codex）就能选它的模型；新添加的默认不共享。注意 ChatGPT 套餐的额度是这个账号所有应用一起用的，**成员用掉的也算在管理员这个 ChatGPT 账号上**，开之前先想好。把个人套餐给别人用是否符合 OpenAI 的使用条款，由用户自行确认。
 - 账号行或总览页上的提醒：**「需要重新登录」**（Needs to sign in again）/「要重新登录」——登录凭据过期或作废了，点「重新登录」用**同一个账号**再登一次；**「没授权套餐额度」**（Plan usage not granted）——登录时没同意用套餐额度，重新登录并同意；「冷却中」——撞了限额，过一会自动再用（同「一把 Key 不行了会怎样」）。
 - 登录凭据加密存在这台服务器上，界面和报错里不显示令牌。服务器会在后台自动访问 `auth.openai.com` 续期（长期不用的账号也会定期续一次）；不想再用某个账号，在账号行把它移除即可，凭据随之作废。
 - 这条通道用的是 OpenAI 提供给第三方应用的「用 ChatGPT 登录」授权；账号能不能这样用、用量怎么算，以 OpenAI 的条款和账号设置为准。
@@ -114,6 +115,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 - **dimensio 页**：模型胶囊的菜单里；它的「模型服务」面板里对应多一张卡，卡片只管切换，添加和修改都回到模型中心。
 - **Media Studio**：对应创作页的模型菜单里。
 - **Antigravity 页**（装了 Antigravity 时）：模型菜单最后多出这家服务的一组，带服务的标（见下一节）。
+- **Codex 页**（装了 Codex 时）：「模型与强度」菜单里的「模型中心」一组（见「给 Codex 用」）。
 - 停用服务（总览页的开关，或详情里的 **「启用这个服务」**（Enable this provider））后，它的模型在这几处都选不到；正在用它的对话会报这个服务已停用，换个模型再发。
 
 ### 给 Antigravity 用（装了 Antigravity 时）
@@ -124,6 +126,17 @@ Antigravity 是可选的，默认不装（见 11-antigravity.md）。装了以�
 - 用的是这家服务自己的 Key 和余额，不占 Antigravity 登录的那个 Google 账号的额度；读写文件、跑命令、审批、看图都和平常一样。思考深度按这个模型自己的档位选，Antigravity 里切不了的档（比如关掉思考）会单独列成一个模型。
 - 勾上或取消之后，Antigravity 会在没有对话在跑的时候自动重启一次来更新模型清单。
 - 上下文窗口不到 4096、或模型 ID 不合格式的，加不进 Antigravity，行上会写明原因。
+- 成员只看得到管理员共享给成员的服务。
+
+### 给 Codex 用（装了 Codex 时）
+
+Codex 是可选的，默认不装（见 12-codex.md）。装了以后，文本模型的 **「添加到」** 里多一个 **Codex**：
+
+- 勾上模型、在「添加到」里点亮 Codex、保存，Codex 页「模型与强度」菜单里的「模型中心」一组就有这些模型。用的是这家服务自己的 Key 和余额，不占 Codex 号池里 ChatGPT 账号的额度；号池里一个账号都没有时，也能只用这些模型。
+- Codex 只认 OpenAI 的 Responses 接口：服务的高级设置里多一项 **「Responses 接口」**（Responses API）——**「透传」**（Pass through）给自己就有这个接口的服务（OpenAI、OpenRouter），**「转换」**（Translate）由 bridge 把 Codex 的请求转成 Chat Completions 再转回来。不是 OpenAI 协议的服务一律由 bridge 转换。
+- Gemini 协议的服务只有接的是 Google 官方接口才能给 Codex，行上会写明原因。
+- 「ChatGPT 订阅」的模型也能勾给 Codex（见上面「ChatGPT 订阅」）。
+- 选了模型中心的型号、那边却一个勾给 Codex 的都没有时，Codex 会报「模型中心里没有给 Codex 用的模型（模型中心 › 服务 › 去向勾上 Codex）」。
 - 成员只看得到管理员共享给成员的服务。
 
 ### dimensio 有专门适配的几家
@@ -181,7 +194,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 
 - 最上面是 **「Google 云凭据」**（Google Cloud credentials）卡：上传凭据 JSON、填项目 ID，存完立即生效。怎么拿凭据、测试报错怎么看、要放行哪几个 Google 的网站，都在 09-media-studio.md；Muse 要做的在 `../MUSE.md` 4.9。**凭据文件的内容别发在 Muse 的聊天里**，直接在这张卡上传。没配好之前，下面的型号不会出现在任何地方。
 - **「启用」**（Enable）开关；多人模式下还有 **「共享给成员」**（Share with members）——打开后成员也能选这些型号，费用记在服务器这个 Google 云项目上，默认关。
-- **「提供给」**（Available to）：勾 Claude、dimensio（装了 Antigravity 时还有 Antigravity）。
+- **「提供给」**（Available to）：勾 Claude、dimensio（装了 Antigravity、Codex 时还有它们）。
 - **「型号」**（Model）：勾要列出的 Gemini 型号；列表里没有的，在下面的输入框填型号 ID 回车添加。
 - **「检测」**（Detect）——「型号」标题右边的按钮，凭据配好后才能点：去 Google 那边查现在有哪些 Gemini 对话模型，并逐个确认在这个项目里能不能调用（只是确认、不生成，不收费），十几秒出结果。
   - 新查到的型号出现在列表里，名字后标 **「新」**（New），预览型号标 **「预览版」**（Preview）；**不会自动勾上**，要用就勾上再点「保存」，之后 Claude 和 dimensio 里就能选。
