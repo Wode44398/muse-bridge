@@ -36,9 +36,16 @@ function fmtScan(result) {
     + '\n\n说明：以上仅是「体积较大」的候选，是否「没用」需你结合文件名/路径/时间判断，给用户列出建议清理项+理由+体积，并务必让用户确认后再用 phone_delete 删除。无法看到 app 缓存（Android/data）等系统保护区。');
 }
 
-export function buildPhoneTools(genKey, getGen) {
+// 不是从手机 App 发的那一轮：命令经本轮的事件流下发，只有手机 App 在收、会回话；电脑 / 网页那头没人接，
+// 照常下发只会白等到超时（读 60s、扫描 3 分钟、拉取 10 分钟）。所以直接回一句说清楚，让模型转告用户。
+export const PHONE_NOT_FROM_APP = '手机文件工具这一轮用不了：这条消息不是从手机 App 发的，命令没有手机能接。请告诉用户改在手机 App 里发消息再试（会话可以接着用，不用新开）。';
+
+export function buildPhoneTools(genKey, getGen, fromPhone) {
   // 多对话并发：命令精确下发到发起调用的那一轮（getGen 闭包）；无 getGen 回落 key 查找。
   const phone = (o) => requestPhone({ genKey, gen: getGen ? getGen() : undefined, ...o });
+  // 工具组在会话里挂上就粘住（runtime/chat-prefs.mjs 的 notePhoneTools），所以「这一轮发自手机吗」改在调用时现判：
+  // fromPhone 是读本轮来源的 getter（agents/claude/options.mjs 传 run.turnClient）；没传 = 老调用方，照旧下发。
+  const guard = (t) => ({ ...t, handler: async (a) => (fromPhone && !fromPhone() ? txt(PHONE_NOT_FROM_APP) : t.handler(a)) });
   return [
     {
       name: 'phone_list',
@@ -125,18 +132,18 @@ export function buildPhoneTools(genKey, getGen) {
         } catch (e) { return errText(e); }
       },
     },
-  ];
+  ].map(guard);
 }
 
-// 绑定到一个 caller 的 phone MCP（命令只下发到这台设备）。
-export function makePhoneMcp({ genKey = 'admin', getGen } = {}) {
+// 绑定到一个 caller 的 phone MCP（命令只下发到这台设备）。fromPhone：本轮是否发自手机 App 的 getter（见 buildPhoneTools）。
+export function makePhoneMcp({ genKey = 'admin', getGen, fromPhone } = {}) {
   return createSdkMcpServer({
     name: 'phone',
     version: '1.0.0',
-    tools: buildPhoneTools(genKey, getGen).map((t) => tool(t.name, t.description, t.schema, t.handler)),
+    tools: buildPhoneTools(genKey, getGen, fromPhone).map((t) => tool(t.name, t.description, t.schema, t.handler)),
   });
 }
 
 // systemPrompt 追加：什么时候想起这组工具 + 两条硬边界。各工具怎么用、8MB 上限、流式拉取这些在各自的说明里（延迟加载，用到才进上下文）。
 // 工具名要写全：延迟加载的工具得按精确名字取，12-04 之前这里写成 mcp__phone__pull / list…（少了 phone_），照着写取不到。
-export const PHONE_NUDGE = '\n\n【手机文件】`mcp__phone__phone_list / phone_read / phone_write / phone_scan / phone_delete / phone_pull` 读写用户手机上【经系统选择器授权过的文件夹与媒体库】：用户要你查看、整理、编辑手机上的文件，或问「我手机里哪些大文件没用」时用。二进制和大文件别用 phone_read，要用电脑工具处理的先 phone_pull 拉到电脑；phone_delete 之前【务必】用 AskUserQuestion 让用户逐项确认。【硬边界｜如实告知用户】它们看不到 app 私有缓存（Android/data 等，受系统保护、任何普通 app 都访问不了）：你能帮用户清的是文档区里的大文件，清不了系统缓存垃圾，别承诺做不到的事。';
+export const PHONE_NUDGE = '\n\n【手机文件】`mcp__phone__phone_list / phone_read / phone_write / phone_scan / phone_delete / phone_pull` 读写用户手机上【经系统选择器授权过的文件夹与媒体库】：用户要你查看、整理、编辑手机上的文件，或问「我手机里哪些大文件没用」时用。二进制和大文件别用 phone_read，要用电脑工具处理的先 phone_pull 拉到电脑；phone_delete 之前【务必】用 AskUserQuestion 让用户逐项确认；只有用户从手机 App 发的消息里才用得上，不是时工具会直接说明。【硬边界｜如实告知用户】它们看不到 app 私有缓存（Android/data 等，受系统保护、任何普通 app 都访问不了）：你能帮用户清的是文档区里的大文件，清不了系统缓存垃圾，别承诺做不到的事。';

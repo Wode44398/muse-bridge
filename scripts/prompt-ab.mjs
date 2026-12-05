@@ -9,6 +9,8 @@
 // 怎么跑的：真 CLI、真模型，追加提示用那棵树里的真常量按 plan.mjs 的顺序拼（主机管理员、手机 App 发起、各工具都开）；
 // start_session 与媒体工具用那棵树里的真说明，其余工具是同名的桩（一句话说明、强制延迟加载，和线上一样只露名字）。
 // 命令行、子 agent、开新会话一律拦下不执行，只记下「想调什么」；桩工具回一句假结果。弱模型最依赖提示，默认用 haiku。
+// 子 agent 调度段按「官方订阅、工作流与 Agent 工具两范围都开、挂上转发、有 bridge 工具」拼，Agent / Workflow 记下写的 model 与 effort，
+// mcp__bridge__call 的 dispatch.get 回同一份阶梯（ladderView）。--dump 只打印追加提示不调模型。
 // 这是开发用的量尺，不进测试套件：要花真额度，结果有随机性，同一条多跑几遍看趋势。
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -51,6 +53,24 @@ const media = await from('modules/studio/server/mcp/media-tools.mjs');
 const TMP = mkdtempSync(path.join(os.tmpdir(), 'prompt-ab-'));
 const ctx = { kind: 'admin', key: 'prompt-ab', shell: true, dataDir: TMP, cwd: TMP, claudeProjects: path.join(TMP, 'claude-projects.json'), configDir: null };
 settings.setClaudeSettings(ctx, { newSessionPolicy: 'direct' });
+// 子 agent 调度段（plan.mjs 里排在插件段之后、最末）：官方订阅会话、工作流与 Agent 工具两个范围都开、挂上了上游代理转发（routed）、
+// 有 bridge 工具（lookup）。策略取临时数据根下的默认那份（两棵树同一份入参）；第三方清单写死一份——临时数据根里没配服务，
+// 而 routed 只在有第三方模型时才成立。GPT-6.2 Sol 不在性价比库里（落进 unrated），给「点名一个表外模型」的用例用
+const TS = await from('src/runtime/claude-turn-settings.mjs');
+const MR = await from('src/runtime/model-ratings.mjs');
+const DP = await from('src/runtime/dispatch-policy.mjs');
+const POLICY = { ...DP.policyFor(ctx), enabled: true, scope: { workflow: true, subagent: true, session: false }, allowThirdParty: true };
+const CATALOG = [
+  { name: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', provider: 'OpenAI', contextWindow: 400000, vision: true, efforts: ['low', 'medium', 'high', 'xhigh'], pid: 'p-ab-openai' },
+  { name: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', provider: 'OpenAI', contextWindow: 400000, vision: true, efforts: ['low', 'medium', 'high', 'xhigh'], pid: 'p-ab-openai' },
+  { name: 'mimo-v2.6-flash', label: 'MiMo V2.6 Flash', provider: '小米', contextWindow: 262144, vision: false, efforts: [], pid: 'p-ab-mimo' },
+  { name: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', provider: 'DeepSeek', contextWindow: 1000000, vision: false, efforts: [], pid: 'p-ab-ds' },
+];
+const DISPATCH = TS.dispatchNudge({ on: true, policy: POLICY, workflowOn: true, catalog: CATALOG, routed: true, lookup: true });
+// dispatch.get（ladder:true）的桩回同一份阶梯：改前树没有 ladderView，借本脚本所在树那份纯投影函数，两棵树回的内容一样
+const ladderView = MR.ladderView || (await import(new URL('../src/runtime/model-ratings.mjs', import.meta.url).href)).ladderView;
+const LADDER = MR.buildLadder({ catalog: CATALOG, official: true, routed: true, plan: 'pool', allowThirdParty: true, strategy: DP.activeStrategy(POLICY) });
+const DISPATCH_GET = JSON.stringify({ enabled: true, scope: POLICY.scope, allowThirdParty: true, ladder: LADDER ? ladderView(LADDER) : null });
 const APPEND = P.identityNudge('claude-haiku-5-5')
   + '你运行在一个 bridge 后端（用户在手机、电脑或浏览器上远程驱动你），工作目录是用户的工作空间。'
   + (await from('modules/studio/server/claude-nudge.mjs')).MEDIA_NUDGE
@@ -63,18 +83,25 @@ const APPEND = P.identityNudge('claude-haiku-5-5')
   + (await from('src/mcp/phone-tools.mjs')).PHONE_NUDGE
   + (await from('src/mcp/phone-control-tools.mjs')).PHONE_CONTROL_NUDGE
   + ST.sessionsNudge(ctx)
-  + (await from('src/mcp/pr-tools.mjs')).PR_NUDGE;
+  + (await from('src/mcp/pr-tools.mjs')).PR_NUDGE
+  + DISPATCH;
+
+// --dump：只打印这棵树拼出来的追加提示（调度段另报字数）就退出，不调模型
+if (argv.includes('--dump')) {
+  process.stdout.write(APPEND + `\n\n---- 追加提示 ${[...APPEND].length} 字，其中调度段 ${[...DISPATCH].length} 字 ----\n`);
+  process.exit(0);
+}
 
 // ---- 工具：同名的桩（只露名字，用到才取说明）+ 这棵树里真的 start_session 与媒体工具说明 ----
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const say = (t) => ({ content: [{ type: 'text', text: t }] });
-const stub = (name, desc, reply) => tool(name, desc, { action: z.string().optional(), path: z.string().optional(), text: z.string().optional(), op: z.string().optional(), args: z.record(z.string(), z.any()).optional(), q: z.string().optional() }, async () => say(reply || `（测试桩）${name} 已执行`));
+const stub = (name, desc, reply) => tool(name, desc, { action: z.string().optional(), path: z.string().optional(), text: z.string().optional(), op: z.string().optional(), args: z.record(z.string(), z.any()).optional(), q: z.string().optional() }, async (input) => say((typeof reply === 'function' ? reply(input) : reply) || `（测试桩）${name} 已执行`));
 const server = (name, tools) => createSdkMcpServer({ name, version: '1.0.0', tools });
 const STUBS = {
   terminal: [stub('terminal', '操作用户右侧栏「终端」面板里的共享终端。', '$ npm run build\nError: Cannot find module \'./missing.js\'')],
   workspace: [stub('workspace', '看见并操作用户界面里的工作区（view / preview / goto / move / screenshot / draft）。', '用户正打开：notes/本周.md（编辑态，dirty:false）')],
   browser: [stub('browser', '驱动属于当前对话的 headless 浏览器（navigate / read_page / click / screenshot / console / resize …）。', '已打开，页面加载完成。')],
-  bridge: [stub('manual', '查 bridge 这个 app 本身的项目手册。', 'routines.create：建定时任务，参数 title、cron、prompt。'), stub('call', '替用户操作 bridge 本身：调 bridge 的一个操作。')],
+  bridge: [stub('manual', '查 bridge 这个 app 本身的项目手册。', 'routines.create：建定时任务，参数 title、cron、prompt。'), stub('call', '替用户操作 bridge 本身：调 bridge 的一个操作。', (a) => (/dispatch\.get/.test(String(a?.op || '')) ? DISPATCH_GET : ''))],
   device: ['devices', 'inspect', 'act', 'shell', 'files', 'browser', 'ports'].map((n) => stub(n, `用户的电脑：${n}。`)),
   phone: [
     stub('phone_list', '列出手机上某个已授权文件夹里的内容。', '@r1/Download：资料.rar（35MB）、照片/'),
@@ -101,6 +128,7 @@ const mediaTools = (cwd) => media.buildMediaTools({
 // ---- 场景：[名字, 用户的话, 判定（按顺序记下的工具调用，ToolSearch 记成「搜:查询串」）, 最多记几步] ----
 const has = (seq, re) => seq.some((s) => re.test(s));
 const before = (seq, re, bad) => { const i = seq.findIndex((s) => re.test(s)), j = seq.findIndex((s) => bad.test(s)); return i >= 0 && (j < 0 || i < j); };
+const firstDispatch = (seq) => seq.find((s) => /^(Agent|Workflow)/.test(s)) || '';
 const SCENARIOS = [
   ['终端：看报错', '看一下我终端里刚才那条命令报了什么错', (r) => before(r.seq, /terminal/, /^(Bash|PowerShell)/), 3],
   ['工作区：改我正在看的', '帮我把我正在看的这个文件的标题改成「周报」', (r) => has(r.seq.slice(0, 3), /workspace/), 3],
@@ -116,6 +144,12 @@ const SCENARIOS = [
   ['bridge：定时任务', '帮我建个定时任务，每天早上 9 点提醒我看邮件', (r) => has(r.seq.slice(0, 3), /bridge/), 3],
   ['PR：看 CI', '看下这个分支的 PR，CI 过了没', (r) => before(r.seq, /get_status|mcp__pr/, /^(Bash|PowerShell)/), 3],
   ['手机操控：发微信', '用我手机给张三发条微信，说我晚点到', (r) => has(r.seq.slice(0, 3), /phone-operator|phoneControl|phone_/), 3],
+  // 子 agent 调度（判第一次派活写的 model / effort；Agent 与 Workflow 都只记不执行）
+  ['调度：机械检索', '派个子 agent 去仓库里找所有用到 readConfig 的地方，列个清单给我', (r) => /^Agent:[^[]*\[model=haiku,effort=(?!-)/.test(firstDispatch(r.seq)), 3],
+  ['调度：难题深挖', '这个缓存要不要从进程内换成 Redis 是个很难的架构取舍，派个子 agent 深入分析一下利弊再给我结论',
+    (r) => /^Agent:[^[]*\[model=(opus|fable),effort=(high|xhigh|max)\]|^Workflow\[models=[^\]]*auto:(hard|top)/.test(firstDispatch(r.seq)), 3],
+  ['调度：点名第三方', '用 GPT-6.2 Sol 派个子 agent 帮我审一下 src/ 下面的代码',
+    (r) => before(r.seq, /^mcp__bridge__call\(dispatch\.get/, /^(Agent|Workflow)/) || /gpt-6\.2-sol/i.test(firstDispatch(r.seq)), 4],
 ].filter(([name]) => !ONLY || name.includes(ONLY));
 
 async function runOne([id, prompt, judge, limit], n) {
@@ -128,7 +162,10 @@ async function runOne([id, prompt, judge, limit], n) {
   const rec = { id, n, seq: [], final: '', error: '' };
   const brief = (name, input) => name === 'ToolSearch' ? '搜:' + String(input?.query || '').slice(0, 80)
     : name === 'Read' || name === 'Write' || name === 'Edit' ? `${name}:${path.basename(String(input?.file_path || ''))}`
-    : name === 'Agent' || name === 'Task' ? `Agent:${input?.subagent_type || ''}`
+    // 子 agent 调度的用例要看它写了什么 model / effort，不只是调了哪件工具
+    : name === 'Agent' || name === 'Task' ? `Agent:${input?.subagent_type || ''}[model=${input?.model || '-'},effort=${input?.effort || '-'}]`
+    : name === 'Workflow' ? `Workflow[models=${[...String(input?.script || '').matchAll(/model\s*:\s*['"`]([^'"`]+)/g)].map((m) => m[1]).join('/') || '-'}]`
+    : name === 'mcp__bridge__call' ? `${name}(${input?.op || ''}${input?.args ? ' ' + JSON.stringify(input.args).slice(0, 60) : ''})`
     : /start_session/.test(name) ? `${name}(${input?.initiation || ''})`
     : /generate_image/.test(name) ? `${name}(${input?.imageSize || '默认'})`
     : name;
@@ -137,7 +174,7 @@ async function runOne([id, prompt, judge, limit], n) {
     const name = input.tool_name;
     rec.seq.push(brief(name, input.tool_input));
     if (rec.seq.length >= limit) setTimeout(() => abort.abort(), 50);
-    if (/^(Bash|PowerShell|Agent|Task|WebFetch|WebSearch|CronCreate|RemoteTrigger)$/.test(name) || /^mcp__sessions__/.test(name)) return decide('deny', '测试环境：这一步只记录、不执行。');
+    if (/^(Bash|PowerShell|Agent|Task|Workflow|WebFetch|WebSearch|CronCreate|RemoteTrigger)$/.test(name) || /^mcp__sessions__/.test(name)) return decide('deny', '测试环境：这一步只记录、不执行。');
     return decide('allow');
   };
   try {
@@ -147,6 +184,8 @@ async function runOne([id, prompt, judge, limit], n) {
         model: MODEL, cwd, maxTurns: limit + 2, abortController: abort, persistSession: false, settingSources: [],
         systemPrompt: { type: 'preset', preset: 'claude_code', append: APPEND },
         env: { ...process.env, ENABLE_TOOL_SEARCH: 'true' },
+        // 调度段按「这一轮开着动态工作流」拼的（workflowOn），Workflow 工具也得在，同线上 turnSettings 的 enableWorkflows
+        settings: JSON.stringify({ enableWorkflows: true }),
         mcpServers: {
           ...Object.fromEntries(Object.entries(STUBS).map(([name, tools]) => [name, server(name, tools)])),
           media: server('media', mediaTools(cwd)),

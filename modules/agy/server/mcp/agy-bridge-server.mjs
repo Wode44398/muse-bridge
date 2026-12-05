@@ -16,7 +16,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { buildAgyBridgeToolDefs, agyToolJsonSchema } from './agy-bridge-tools.mjs';
-import { expandFamilyCall } from './catalog.mjs';
+import { expandFamilyCall, familyActions, mergeFamilies } from './catalog.mjs';
 
 const API_BASE = String(process.env.BRIDGE_API_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '');
 const SECRET = String(process.env.BRIDGE_HOST_SECRET || '').trim();
@@ -46,7 +46,7 @@ function conversationOf(meta) {
 // 11-19 实测 307 秒），调用方设多长的超时都没用——终端 wait 超过 5 分钟、慢的视频 / 音乐生成会在这头报失败，
 // 服务端却照常做完。node:http 的客户端没有这道默认超时，等多久只由 timeoutMs 决定。
 // （眼下更早触发的是 agy 自己的上限：每次工具调用 180 秒硬超时、进度通知不续期，所以会等很久的工具另外做了分段——
-//  终端等待夹到 150 秒、视频 / 音乐发起后交出任务 id 由 media_result 取。这里不设默认超时是为了不再多一道更隐蔽的。）
+//  终端等待夹到 150 秒、视频 / 音乐发起后交出任务 id 由 media(action:"result") 取。这里不设默认超时是为了不再多一道更隐蔽的。）
 function postLoopbackJson(pathname, body = {}, { timeoutMs = 60_000, signal = null } = {}) {
   if (!SECRET) return Promise.reject(new Error('缺少同机实例凭据（BRIDGE_HOST_SECRET）'));
   return new Promise((resolve, reject) => {
@@ -154,8 +154,10 @@ function localFamily(name) {
 function listedLocalTools() {
   if (FIXED) return localTools;   // 旧挂载：本地工具已按环境变量里的类别建好
   if (lastLocalTools) return lastLocalTools;
+  // 服务端没给（bridge 正在重启）：同样合并成族——工具说明与回执里写的都是合并后的名字（media(action:"result") 等）。
+  // 不精简：精简版说明叫模型去查 tool_docs，那是中枢工具，这时也列不出来。
   const cats = new Set(lastCategories || DEFAULT_CATEGORIES);
-  return localTools.filter((t) => cats.has(categoryOf(t.name)));
+  return mergeFamilies(localTools.filter((t) => cats.has(categoryOf(t.name)))).map(({ _members, ...t }) => t);
 }
 
 const server = new Server({ name: 'bridge', version: '1.2.0' }, { capabilities: { tools: { listChanged: false } } });
@@ -191,10 +193,10 @@ async function reportLocalResult(name, args, result) {
 async function handleCall(req, extra) {
   const name = String(req.params?.name || '');
   const args = req.params?.arguments && typeof req.params.arguments === 'object' ? req.params.arguments : {};
-  // 合并工具（phone_files 等）：按 action 换回原工具执行；步骤记录仍按 agy 看到的名字与参数报
+  // 合并工具（media / ui / phone_files 等）：按 action 换回原工具执行；步骤记录仍按 agy 看到的名字与参数报
   const fam = localFamily(name) ? expandFamilyCall(name, args) : null;
   if (fam && !fam.member) {
-    const bad = { content: [{ type: 'text', text: `${name} 的 action 只能是 ${fam.family.members.map((m) => m.slice(fam.family.prefix.length)).join(' / ')}` }], isError: true };
+    const bad = { content: [{ type: 'text', text: `${name} 的 action 只能是 ${familyActions(fam.family).join(' / ')}` }], isError: true };
     await reportLocalResult(name, args, bad);
     return bad;
   }

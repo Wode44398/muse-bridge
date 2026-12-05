@@ -57,7 +57,7 @@ export function buildAgyBridgeToolDefs({
   // Antigravity 对每次 MCP 工具调用有 3 分钟硬上限（11-19 探针实测：180 秒整报 context deadline exceeded，
   // 进度通知也不续期）。超时后生成其实还在服务端跑，模型看到的却是失败，重试一次就重复计费。
   // 所以慢的生成（视频 / 音乐，以及走 Studio 任务的进阶调用）不在一次调用里死等：发起任务后最多等 WAIT_BUDGET_MS，
-  // 没好就把任务 id 交回去，模型过一会儿用 media_result 取结果。
+  // 没好就把任务 id 交回去，模型过一会儿用 media(action:"result") 取结果。
   const WAIT_BUDGET_MS = waitBudgetMs;
   const POLL_MS = pollMs;
   const FINAL_STATES = new Set(['done', 'error', 'canceled']);
@@ -104,7 +104,7 @@ export function buildAgyBridgeToolDefs({
       const pct = Number.isFinite(job.progress) && job.progress > 0 ? `，进度约 ${Math.round(job.progress * 100)}%` : '';
       return txt(
         `${kindLabel}还在生成（已 ${Math.round(Number(job.elapsed) || 0)} 秒${pct}）。任务 id：${job.id}\n`
-        + `过一会儿调用 media_result（job 填这个 id${saveTo ? `，saveTo 填 ${saveTo}` : ''}）取结果。`
+        + `过一会儿调用 media（action 填 "result"，job 填这个 id${saveTo ? `，saveTo 填 ${saveTo}` : ''}）取结果。`
         + '不要重新发起生成：任务仍在服务端跑，重发会重复计费。'
       );
     }
@@ -181,21 +181,21 @@ export function buildAgyBridgeToolDefs({
     return settleJob(job, { toolName, saveTo });
   };
 
-  // 进阶参数（与 Claude 的媒体工具同一套）：键名、取值、能收什么素材先用 media_models 查
-  const PARAMS_FIELD = z.record(z.string(), z.any()).optional().describe('模型卡上的其它参数，键名照 media_models 查到的写（如 { "count": 2, "seed": 7, "quality": "high" }）；按卡规范化（越界的夹紧、不认识的丢掉），和上面同名的字段同时给时以这里为准');
+  // 进阶参数（与 Claude 的媒体工具同一套）：键名、取值、能收什么素材先用 action:"models" 查
+  const PARAMS_FIELD = z.record(z.string(), z.any()).optional().describe('模型卡其它参数（键名与取值先查 action:"models"；同名字段以这里为准）');
   const NEGATIVE_FIELD = z.string().max(2000).optional().describe('负面提示词（不要出现什么），只在模型卡收 negative 时生效');
   const INPUTS_FIELD = z.array(z.object({
     role: z.enum(['edit', 'ref', 'first', 'last', 'audio', 'video']).describe('edit = 改这张图；ref = 参考图（主体 / 风格）；first / last = 视频首帧 / 尾帧；audio / video = 参考音频 / 视频'),
     path: z.string().optional().describe('文件路径：绝对路径，或相对当前会话工作目录（须在会话工作目录、已授权附加目录、上传目录或媒体库里）'),
     asset: z.string().optional().describe('媒体库里的作品 id（生成回执里有）'),
-  })).max(12).optional().describe('素材；模型收哪些角色、几张，先用 media_models 查');
+  })).max(12).optional().describe('素材；模型收哪些角色、几张，先查 action:"models"');
   const CONTINUE_FIELD = z.string().max(80).optional().describe('接着改哪张图：作品 id（生图回执里有）。会带上这条续改链的上下文；不支持多轮的模型拿上一张当参考图');
 
   if (active.has('media')) {
     tools.push(
       {
         name: 'media_image',
-        description: '使用 Bridge Media Studio 生成图片并保存到当前会话工作目录。改图 / 给参考图用 inputs（role edit = 改这张，ref = 参考主体或风格），接着改上一张用 continueFrom，模型卡上的其它参数放 params、负面词放 negative——键名与取值先用 media_models 查。生成后请把返回的 Markdown 文件链接 [文件名](绝对路径) 写进回复正文，以便界面展示可预览的图片附件卡。',
+        description: '使用 Bridge Media Studio 生成图片并保存到当前会话工作目录。改图 / 给参考图用 inputs（role edit = 改这张，ref = 参考主体或风格），接着改上一张用 continueFrom，模型卡上的其它参数放 params、负面词放 negative——键名与取值先用 action:"models" 查。生成后请把返回的 Markdown 文件链接 [文件名](绝对路径) 写进回复正文，以便界面展示可预览的图片附件卡。',
         schema: {
           prompt: z.string().min(1).max(8000).describe('画面描述：主体、场景、风格、光线、构图'),
           model: z.string().optional().describe('可选模型 id 或 <服务>/<模型>；留空使用 Media Studio 默认图像模型'),
@@ -218,7 +218,7 @@ export function buildAgyBridgeToolDefs({
       },
       {
         name: 'media_video',
-        description: '使用 Bridge Media Studio 生成视频并保存到当前会话工作目录（耗时约 1–3 分钟且按秒计费，用户未明确要求视频时请先确认）。两分半内没生成完会先返回任务 id，过一会儿用 media_result 取结果，别重新发起。首帧 / 尾帧 / 参考图用 inputs（role first / last / ref），卡上的其它参数（种子、条数、提示词增强等）放 params，先用 media_models 查。回复中附上返回的 Markdown 文件链接即可渲染视频卡片。',
+        description: '使用 Bridge Media Studio 生成视频并保存到当前会话工作目录（耗时约 1–3 分钟且按秒计费，用户未明确要求视频时请先确认）。两分半内没生成完会先返回任务 id，过一会儿用 action:"result" 取结果，别重新发起。首帧 / 尾帧 / 参考图用 inputs（role first / last / ref），卡上的其它参数（种子、条数、提示词增强等）放 params，先用 action:"models" 查。回复中附上返回的 Markdown 文件链接即可渲染视频卡片。',
         schema: {
           prompt: z.string().min(1).max(8000).describe('画面、主体运动与镜头调度描述'),
           model: z.string().optional().describe('可选视频模型 id 或 <服务>/<模型>'),
@@ -239,7 +239,7 @@ export function buildAgyBridgeToolDefs({
       },
       {
         name: 'media_speech',
-        description: '使用 Bridge Media Studio 将文字合成为语音音频并保存到当前会话工作目录。换配音模型传 model（media_models 查可用的模型与音色），双人对白、语气等卡上的其它参数放 params。回复中附上返回的 Markdown 链接即可渲染音频播放卡。',
+        description: '使用 Bridge Media Studio 将文字合成为语音音频并保存到当前会话工作目录。换配音模型传 model（action:"models" 查可用的模型与音色），双人对白、语气等卡上的其它参数放 params。回复中附上返回的 Markdown 链接即可渲染音频播放卡。',
         schema: {
           text: z.string().min(1).max(8000).describe('要朗读的文本内容'),
           voice: z.string().optional().describe('可选音色名'),
@@ -255,7 +255,7 @@ export function buildAgyBridgeToolDefs({
       },
       {
         name: 'media_music',
-        description: '使用 Bridge Media Studio 按风格描述生成音乐并保存到当前会话工作目录（耗时约 1–2 分钟且按次计费，用户未明确要求音乐时请先确认）。两分半内没生成完会先返回任务 id，过一会儿用 media_result 取结果，别重新发起。换模型传 model，卡上的其它参数放 params，部分模型收参考音频（inputs role audio），先用 media_models 查。回复中附上返回的 Markdown 链接即可渲染音频播放卡。',
+        description: '使用 Bridge Media Studio 按风格描述生成音乐并保存到当前会话工作目录（耗时约 1–2 分钟且按次计费，用户未明确要求音乐时请先确认）。两分半内没生成完会先返回任务 id，过一会儿用 action:"result" 取结果，别重新发起。换模型传 model，卡上的其它参数放 params，部分模型收参考音频（inputs role audio），先用 action:"models" 查。回复中附上返回的 Markdown 链接即可渲染音频播放卡。',
         schema: {
           prompt: z.string().min(1).max(4000).describe('曲风、乐器、情绪与节奏描述'),
           negativePrompt: z.string().max(500).optional().describe('需要排除的元素'),
@@ -331,7 +331,7 @@ export function buildAgyBridgeToolDefs({
           session: z.string().optional().describe('Claude 会话 id'),
           file: z.string().optional().describe('文件路径（打开预览）：相对当前会话工作目录，或绝对路径'),
           folder: z.string().optional().describe('文件夹路径（定位过去）：相对当前会话工作目录，或绝对路径；会话目录本身写 .'),
-          client: z.string().optional().describe('指定客户端 id（见 ui_view 的 client），或 all'),
+          client: z.string().optional().describe('指定客户端 id（见 action:"view" 的 client），或 all'),
           device: z.string().max(64).optional().describe('指定手机设备句柄或名称'),
         },
         handler: async (args) => {

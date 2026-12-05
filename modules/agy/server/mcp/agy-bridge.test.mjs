@@ -801,13 +801,17 @@ test('审批口径只认工具名：命令原文、标题里带 mcp_bridge_* 字
 test('工具名改口：照 Claude 写的 mcp__* 名字给 agy 之前换成它这边的名字', async () => {
   const { agyWording } = await import('./hub.mjs');
   assert.equal(agyWording('media.image 不从这里调：操作电脑用 mcp__device__*，生成媒体用 mcp__media__*'),
-    'media.image 不从这里调：操作电脑用 device_*，生成媒体用 media_image / media_video / media_speech / media_music');
+    'media.image 不从这里调：操作电脑用 device_*，生成媒体用 media');
   assert.equal(agyWording('另开并行会话优先用 mcp__sessions__start_session；操作电脑用 mcp__device__*，生成媒体用 mcp__media__*。'),
-    '操作电脑用 device_*，生成媒体用 media_image / media_video / media_speech / media_music。');
-  assert.equal(agyWording('用 mcp__media__generate_image 生成'), '用 media_image 生成');
+    '操作电脑用 device_*，生成媒体用 media。');
+  assert.equal(agyWording('用 mcp__media__generate_image 生成'), '用 media(action:"image") 生成');
   assert.equal(agyWording('先 mcp__bridge__manual 再 mcp__bridge__call，或 mcp__terminal__terminal / mcp__visualize__show_widget'), '先 manual 再 call，或 terminal / visualize_show_widget');
   assert.ok(!/mcp__/.test(agyWording('找不到电脑「x」（手机不能连到会话，操作手机用 mcp__phoneControl__*）')));
   assert.equal(agyWording('没有要改的'), '没有要改的');
+  // 会话协作合并成 sessions 之后，核心回执里不带前缀的成员名也换；裸 send_message 不换（agy 自带同名工具）
+  assert.equal(agyWording('找不到会话「x」（用 list_sessions 看 id 和 name）'), '找不到会话「x」（用 sessions(action:"list") 看 id 和 name）');
+  assert.equal(agyWording('回复用 send_message，别用 mcp__sessions__send_message'), '回复用 send_message，别用 sessions(action:"send")');
+  assert.equal(agyWording('sessions.list 与 my_list_sessions 不动'), 'sessions.list 与 my_list_sessions 不动');
   // 真清单里不该再有 Claude 的工具名
   const { listHubTools } = await import('./hub.mjs');
   const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
@@ -966,7 +970,7 @@ test('媒体工具进阶参数与分段等待：图片 / 语音常用参数走�
   const late = await tool('media_music').handler({ prompt: '钢琴' });
   const jobId = ops[0][0] === 'studio.generate' ? [...jobs.keys()].pop() : '';
   assert.match(late.content[0].text, new RegExp(`还在生成.*任务 id：${jobId}`));
-  assert.match(late.content[0].text, /media_result/);
+  assert.match(late.content[0].text, /action 填 "result"/);
   assert.equal(late.isError, undefined);
   assert.equal(internal.filter(([p]) => p.endsWith('/save-media')).length, 0);
   jobs.get(jobId).left = 0;
@@ -1152,11 +1156,11 @@ test('11-20 接入复查：改口补漏、不可用原因、系统提示按类�
   assert.equal(s.stripLegacyBridgeHint(legacy), '- 默认使用简体中文。');
   assert.ok(!s.DEFAULT_SYSTEM_PROMPT_APPEND.includes('media_image'));
   const p1 = s.buildEffectiveAgySystemPrompt({ systemPromptAppend: legacy }, { hasBridgeTools: true, localCategories: ['media'] });
-  assert.ok(p1.includes('media_models') && !p1.includes('旧措辞') && !p1.includes('ui_open') && !p1.includes('phone_'));
+  assert.ok(p1.includes('action:"models"') && !p1.includes('旧措辞') && !p1.includes('界面引导') && !p1.includes('phone_'));
   const p2 = s.buildEffectiveAgySystemPrompt({ systemPromptAppend: legacy }, { hasBridgeTools: false });
-  assert.ok(!p2.includes('media_image'));
+  assert.ok(!p2.includes('生成媒体'));
   const p3 = s.buildEffectiveAgySystemPrompt({}, { hasBridgeTools: true, localCategories: [], hubGroups: ['bridge', 'workspace'] });
-  assert.ok(!p3.includes('media_image') && p3.includes('tool_docs') && /Claude 分页的会话/.test(p3));
+  assert.ok(!p3.includes('生成媒体') && p3.includes('tool_docs') && /Claude 分页的会话/.test(p3));
 
   // bridge 的 call：经 agy 中枢调来的按「同机 agent 实例」对待，不能给自己开 Media Studio 的放行
   const { makeBridgeMcp } = await import('@bridge/core/mcp/bridge-tools.mjs');

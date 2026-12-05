@@ -85,6 +85,9 @@ export function clientOf(headers, parsed, url = '/api/chat') {
   return { ua, source, fromPhone, originDevice, fromComputer, narrow };
 }
 
+// 插话也带上那条消息的客户端形态（agents/claude/turn-ledger.mjs 的 setTurnOrigin，插话只升不降）：手机文件工具、出图平台按它现判。
+export const steerClient = (headers, parsed, url) => { const c = clientOf(headers || {}, parsed || {}, url); return { phone: c.fromPhone, narrow: c.narrow }; };
+
 // 这条消息从哪台客户端发来（runtime/client-origins.mjs）：不进提示词，agent 要在用户本地做事时用 devices 工具现查。
 // 桌面客户端只认这个身份自己、没吊销的设备；手机顺手记进手机名册（机型从 UA 抠）。
 export function chatOrigin(ctx, { headers, body, url, family = null }) {
@@ -147,7 +150,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
       if (live && !live.done && typeof live.steer === 'function') {
         const r = removeItem(ctx.key, sid, itemId);
         if (!r.raw) return reply(404, { error: '这条排队消息已经不在了', items: r.items });
-        const uuid = live.steer({ message: r.raw.text, attachments: r.raw.attachments, origin: chatOrigin(ctx, { headers: r.raw.headers, body: r.raw.body, url: r.raw.url }) });
+        const uuid = live.steer({ message: r.raw.text, attachments: r.raw.attachments, origin: chatOrigin(ctx, { headers: r.raw.headers, body: r.raw.body, url: r.raw.url }), client: steerClient(r.raw.headers, r.raw.body, r.raw.url) });
         if (uuid) return reply(200, { items: r.items, steered: true, uuid });
         // 插不进（这一轮恰好在收尾 / 挂起等后台任务）：放回队首，收尾后第一个发
         enqueueFront(ctx.key, sid, r.raw);
@@ -430,7 +433,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
       // 「新会话 / 在这里做」卡还在等、用户没点卡直接发了新消息：卡作废，工具调用照官方告诉 Claude 先处理这条新消息
       if (live && !live.done) supersedeOffer(live);
       if (parsed.priority === 'next' && live && !live.done && typeof live.steer === 'function') {
-        const uuid = live.steer({ message, attachments, origin: chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url }) });
+        const uuid = live.steer({ message, attachments, origin: chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url }), client: steerClient(req.headers, parsed, req.url) });
         if (uuid) { handedTurn(req, sessionId, 'steer'); return reply(200, { ok: true, steered: true, uuid }); }
       }
       if (parsed.priority === 'later' && live && !live.done) {

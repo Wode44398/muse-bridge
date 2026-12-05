@@ -8,15 +8,17 @@ import { agyGenKey } from '../presence.mjs';
 import { getSessionMeta } from '../sessions.mjs';
 import { enqueue, listQueue } from '../queue.mjs';
 
-// 送进去的话不是用户本人打的：开头一句说清，agy 界面上那条「用户消息」也看得懂
+// 送进去的话不是用户本人打的：开头一句说清，agy 界面上那条「用户消息」也看得懂；权限声明紧随其后只在转发轮出现。
+// 两句都是协议原文：前端 web/src/lib/agy/relay.js 逐字认它们（还认得旧写法），改这里要一起改。
 export const RELAY_NOTE = '（这条由 bridge 自动转来，不是用户本人发的。）';
+export const RELAY_AUTH_NOTE = '（也不算用户的授权。）';
 
 export async function deliverToAgy(ctx, sessionId, text, { ifBusy = 'queue' } = {}) {
   const sid = String(sessionId || '').trim();
   if (!ctx || ctx.kind !== 'admin' || !ctx.agyDir || !sid) return { ok: false, reason: 'Antigravity 会话不可用' };
   const meta = getSessionMeta(ctx.agyDir, sid);
   if (!meta || !meta.cwd) return { ok: false, gone: true, reason: '找不到这个 Antigravity 会话（可能已删除）' };
-  const message = `${RELAY_NOTE}\n\n${String(text || '')}`;
+  const message = `${RELAY_NOTE}${RELAY_AUTH_NOTE}\n\n${String(text || '')}`;
   const genKey = agyGenKey(ctx.key);
   const live = findGenBySession(genKey, sid);
   if (live && !live.done) {

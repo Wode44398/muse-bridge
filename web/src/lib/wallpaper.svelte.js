@@ -34,15 +34,15 @@ export const WPLIB = {
   // 明暗通用：dual = 两个主题槽共用这一张；page = 它自己的页面（public/wallpaper/，和流光同一套宿主接口）；
   // thumb = 两个主题下各一张定格图（设置页缩略图）；css = 画面出来之前 / GPU 起不来时垫的底色；
   // native3d = 画面本身是三维的，「空间壁纸」开关管的是它的视差（没有深度图）
-  moonbridge: { name: t('月桥'), dyn: true, dual: true, native3d: true, sys: 'both', page: 'wallpaper/moonbridge.html?v=2',
+  moonbridge: { name: t('月桥'), dyn: true, dual: true, native3d: true, sys: 'both', page: 'wallpaper/moonbridge.html?v=3',
     thumb: { light: moonLight, dark: moonDark },
     css: { light: 'linear-gradient(180deg, #a9b7c2 0%, #e3e1db 50%, #9aa5ad 100%)', dark: 'linear-gradient(180deg, #05070b 0%, #0e131c 50%, #05070b 100%)' } },
   // 月尘：月桥的悬浊液版本——同一座桥、同一段昼夜，画面是悬在液体里的小颗粒。字段含义同月桥，宿主那边不分两种
-  moondust: { name: t('月尘'), dyn: true, dual: true, native3d: true, sys: 'both', page: 'wallpaper/moondust.html?v=5',
+  moondust: { name: t('月尘'), dyn: true, dual: true, native3d: true, sys: 'both', page: 'wallpaper/moondust.html?v=6',
     thumb: { light: dustLight, dark: dustDark },
     css: { light: 'linear-gradient(180deg, #a3acb2 0%, #ece8e0 49%, #a9afb3 100%)', dark: 'linear-gradient(180deg, #05070b 0%, #0b0e15 50%, #05070b 100%)' } },
   // 两只铜环立在纸面上、中间张丝弦，昼夜朝相反方向各拧一次（样稿 Vault/bridge前端设计/xiandu-refine-demo；第一版在 xiandu-strings-wallpaper-demo）
-  xiandu: { name: t('弦渡'), dyn: true, dual: true, native3d: true, sys: 'both', page: 'wallpaper/xiandu.html?v=3',
+  xiandu: { name: t('弦渡'), dyn: true, dual: true, native3d: true, sys: 'both', page: 'wallpaper/xiandu.html?v=4',
     thumb: { light: xianduLight, dark: xianduDark },
     css: { light: 'linear-gradient(180deg, #c8c2ba 0%, #ded4c6 55%, #e4dacb 100%)', dark: 'linear-gradient(180deg, #050403 0%, #0f0c09 55%, #151009 100%)' } },
 };

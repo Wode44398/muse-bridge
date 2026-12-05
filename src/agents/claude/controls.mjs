@@ -75,7 +75,7 @@ function hardStop(run) {
 // 挂起接力：挂起中（模型已停笔、后台任务在跑）同会话又来一条消息 → 上一轮按正常定局收尾
 //（done + 附件卡、台账结清），新消息推进同一个 CLI 的输入流开新一轮；gen 换新，后台任务、
 // 权限通道、封顶计时都原样延续。返回 false = 不接（这一轮并没在挂起），调用方照旧顶掉重开。
-async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin: npin, source: nsrc, model: nmodel, chatPrefs: nprefs, origin: norigin, family: nfam, permMode: nmode, permPolicy: npolicy, limitReplay: nreplay, auto: nauto }) {
+async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin: npin, source: nsrc, model: nmodel, chatPrefs: nprefs, origin: norigin, client: nclient, family: nfam, permMode: nmode, permPolicy: npolicy, limitReplay: nreplay, auto: nauto }) {
   const { ctx, permPolicy, modelFor, billTo, turnInput } = run.plan;
   // 软停止刚打断这一轮、result 还没回（停止键 / 插话「立即打断」之后紧跟着发来的这条）：等它定局——
   // 转入挂起就照常接力（后台任务照跑），收尾了就回 false 走普通新一轮。以前这里直接回 false，
@@ -127,7 +127,7 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
     try { run.abort.abort(); } catch {}
     return true;
   }
-  setTurnOrigin(run, norigin, nmsg);
+  setTurnOrigin(run, norigin, nmsg, nclient);
   if (billTo) { try { noteTurnStart(billTo); } catch {} }
   genSubscribe(run.gen, nres);
   armGen(run, run.gen);
@@ -167,7 +167,7 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
 // CLI 做完手头这一步就读到，不打断、不另起一轮。界面上它是这一轮回答流里的一个插话气泡（steer 事件，
 // 进可重放缓冲，别的设备 attach 也看得见）；CLI 读到 / 这轮答完时发 steer_state。
 // 返回 uuid；返回 null = 现在插不进（这一轮已定局 / 挂起等后台任务 / 进程在收尾），调用方按普通发送处理。
-function steer(run, { message: smsg, attachments: satts, origin: sorigin }) {
+function steer(run, { message: smsg, attachments: satts, origin: sorigin, client: sclient }) {
   const { ctx, turnInput } = run.plan;
   if (run.heldResult || run.doneEmitted || run.bgFinalized || run.turnClosed || run.userStopped || run.abort.signal.aborted) return null;
   const uuid = randomUUID();
@@ -176,7 +176,8 @@ function steer(run, { message: smsg, attachments: satts, origin: sorigin }) {
   run.awaitingUser.add(uuid);
   run.steerUuids.add(uuid);
   run.lastMsgAt = Date.now();
-  if (sorigin) setTurnOrigin(run, sorigin, smsg);   // 插话也是一条用户消息：「这条消息发自」换成它的
+  // 插话也是一条用户消息：「这条消息发自」换成它的；客户端形态只升不降（见 setTurnOrigin 的 widen）
+  if (sorigin) setTurnOrigin(run, sorigin, smsg, sclient, { widen: true });
   // atts：与历史重开同一套抽取与出口（runtime/client-atts.mjs），插话气泡据此画缩略图
   const atts = splitAttachments(next.prompt).attachments.map((a) => toClientAtt(a, ctx));
   if (sorigin) run.steerItems.set(uuid, { message: smsg || '', attachments: (satts || []).slice(), files: (satts || []).map((p) => path.basename(p)), read: false });

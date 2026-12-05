@@ -124,6 +124,42 @@ test('候选与阶梯：订阅会话的 Claude 按订阅等效价、第三方 cl
   } finally { R._setRatingsForTests(null); }
 });
 
+test('ladderView（dispatch.get 的 ladder:true）：同一份阶梯的投影——每档首选 + 备选、Agent 工具四档、表外与未评分的写法与显示名都在', () => {
+  // 系统提示的调度段在有 bridge 工具时不再写数字与备选，靠这份取回；必须和 buildLadder 逐格一致
+  R._setRatingsForTests(RATINGS);
+  try {
+    const catalog = [
+      { name: 'gemini-argon', label: 'Gemini 4 Argon', provider: 'G', contextWindow: 200000, vision: false, efforts: ['medium', 'high'] },
+      { name: 'dsv4', label: 'DS', provider: 'D', efforts: ['off', 'on'] },
+      { name: 'mimo-v2.6-flash', label: 'MiMo', provider: '小米', efforts: [] },
+      { name: 'odd-4-7', label: 'Claude Opus 4.7', provider: 'X', efforts: [] },
+    ];
+    const L = R.buildLadder({ catalog, official: true, routed: true, plan: 'max20', strategy: D.sanitizeStrategy({ overrides: { light: { model: 'haiku', effort: 'medium' } } }) });
+    const V = R.ladderView(L);
+    assert.equal(V.generated, L.generated);
+    assert.deepEqual(V.tiers.map((t) => [t.key, t.auto, t.title, t.use, t.source]), L.tiers.map((t) => [t.key, 'auto:' + t.key, t.title, t.use, t.source]));
+    for (const [i, t] of V.tiers.entries()) {
+      const src = L.tiers[i];
+      assert.deepEqual([t.pick.write, t.pick.model, t.pick.label, t.pick.effort, t.pick.ii, t.pick.cost], [src.pick.write, src.pick.model, src.pick.label, src.pick.effort || '', src.pick.ii, src.pick.cost]);
+      assert.equal(t.alt ? t.alt.write : null, src.alt ? src.alt.write : null);
+    }
+    // 备选：第三方带上下文 / 看图限制，够不着这档的标 weaker
+    const top = V.tiers.find((t) => t.key === 'top');
+    assert.deepEqual([top.alt.write, top.alt.label, top.alt.ctx, top.alt.vision, top.alt.weaker], ['gemini-argon', 'Gemini 4 Argon', 200000, false, true]);
+    assert.equal(V.tiers.find((t) => t.key === 'light').alt.write, 'mimo-v2.6-flash');
+    assert.equal(V.tiers.find((t) => t.key === 'light').source, 'override');   // 用户指定照标
+    assert.equal('ctx' in top.pick, false);                                    // 订阅格不带上下文 / 看图
+    // Agent 工具四档（别名 + effort + 显示名）
+    assert.deepEqual(V.agentTool.map((t) => `${t.title} ${t.write}/${t.effort}`), L.agentTool.map((t) => `${t.title} ${t.pick.write}/${t.pick.effort || ''}`));
+    assert.ok(V.agentTool.every((t) => t.label && typeof t.ii === 'number'));
+    // 表外与未评分：写法 + 显示名
+    assert.ok(V.others.some((c) => c.write === 'dsv4' && c.label === 'DS'));
+    assert.deepEqual(V.unrated.map((m) => [m.write, m.label, m.provider]), [['odd-4-7', 'Claude Opus 4.7', 'X']]);
+    // 自定义 API 口径：Agent 工具那条路没有（只按档位设 effort）
+    assert.deepEqual(R.ladderView(R.buildLadder({ catalog, official: false })).agentTool, []);
+  } finally { R._setRatingsForTests(null); }
+});
+
 test('applyAutoTarget：订阅 Claude 改型号与档位；第三方写成 custom:<服务>:<型号>；没档位不动 output_config', () => {
   const body = { model: 'auto:hard', output_config: { effort: 'low', format: { type: 'json' } } };
   assert.deepEqual(R.applyAutoTarget(body, { kind: 'claude', model: 'claude-opus-5-5', effort: 'high' }),

@@ -834,17 +834,31 @@ export function claudeExtensionsFor(ctx, { snap = false } = {}) {
   return NO_EXT();
 }
 
+// Codex / agy 的技能清单（渐进披露：只列名字与说明，用到再读 SKILL.md）。装在默认目录 extensions/skills/<名字>
+// 的只写名字，别处的带上 SKILL.md 绝对路径。说明是技能的触发入口，「什么时候用 / 不用于什么」常在第二句以后，
+// 所以按长度截、不按句截。只去掉成对的加粗记号：说明里可能有 **/*.ts 这类通配写法。
+const SKILL_DESC_MAX = 300;
+function skillIndex(skills) {
+  const base = path.join(EXT_ROOT, 'skills');
+  const entries = skills.flatMap((s) => {
+    const dir = extensionDir(s);
+    if (!dir) return [];
+    const loc = path.dirname(dir) === base && path.basename(dir) === s.name ? s.name : `${s.name} [${path.join(dir, 'SKILL.md')}]`;
+    const raw = String(s.description || '').replace(/\*\*(\S(?:[^*]*?\S)?)\*\*/g, '$1').replace(/\s+/g, ' ').trim();
+    return [{ loc, desc: raw.length > SKILL_DESC_MAX ? raw.slice(0, SKILL_DESC_MAX) + '…' : raw }];
+  });
+  return { pattern: path.join(base, '<名称>', 'SKILL.md'), entries };
+}
+
 // Codex：thread 首建时的 developerInstructions 追加段 + config.mcp_servers（仅 stdio）。
 export function codexExtensionParams() {
   const items = readStore().items.filter((x) => x.enabled);
   const skills = items.filter((x) => x.type === 'skill' && x.agents?.codex);
   let instructions = '';
-  if (skills.length) {
-    const lines = skills.map((s) => {
-      const md = path.join(extensionDir(s) || '', 'SKILL.md');
-      return `- ${s.name} — ${String(s.description || '').replace(/\s+/g, ' ').slice(0, 300)}\n  SKILL.md: ${md}`;
-    });
-    instructions = 'Managed skills are installed on this machine. When a task matches one, FIRST read its SKILL.md (absolute path below) and follow it; supporting files live in the same directory:\n' + lines.join('\n');
+  const idx = skillIndex(skills);
+  if (idx.entries.length) {
+    instructions = `匹配托管技能时先读并遵循 ${idx.pattern}；方括号中给出例外路径。配套文件在同目录。\n`
+      + idx.entries.map((e) => `- ${e.loc} — ${e.desc}`).join('\n');
   }
   const mcpServers = {};
   const conns = items.filter((x) => x.type === 'connector' && x.agents?.codex && x.connector?.transport === 'stdio');
@@ -863,12 +877,10 @@ export function agyExtensionParams() {
   const items = readStore().items.filter((x) => x.enabled);
   const skills = items.filter((x) => x.type === 'skill' && x.agents?.agy);
   let instructions = '';
-  if (skills.length) {
-    const lines = skills.map((s) => {
-      const md = path.join(extensionDir(s) || '', 'SKILL.md');
-      return `  - ${s.name}：${String(s.description || '').replace(/\s+/g, ' ').slice(0, 300)}\n    SKILL.md：${md}`;
-    });
-    instructions = '- 【已安装的技能】本机装有以下技能（扩展中心统一托管）。任务和某个技能对得上时，先读它的 SKILL.md（下面是绝对路径）并照做，配套文件在同一目录：\n' + lines.join('\n');
+  const idx = skillIndex(skills);
+  if (idx.entries.length) {
+    instructions = `- 【已安装的技能】匹配下列技能时，先读取并遵循 ${idx.pattern}（方括号内为例外路径，配套文件在同目录）：\n`
+      + idx.entries.map((e) => `  - ${e.loc}：${e.desc}`).join('\n');
   }
   const mcpServers = [];
   const conns = items.filter((x) => x.type === 'connector' && x.agents?.agy && x.connector?.transport === 'stdio');

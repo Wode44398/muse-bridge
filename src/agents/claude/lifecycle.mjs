@@ -15,7 +15,7 @@ import { upstreamEvents } from '../../runtime/claude-upstream.mjs';
 import { onFastFallback } from '../../runtime/claude-providers-proxy.mjs';
 // 拉取请求闭环（pr-monitor.mjs）：流里认 PR 自动绑定、真人发话清零 Auto-fix 连续唤醒、mcp__pr__* 工具
 import { makePrSniffer } from '../../runtime/pr-monitor.mjs';
-import { newGen, MAX_PARALLEL_CHATS, announceStart, recordPrefs, recordOrigin, closeTurn } from './turn-ledger.mjs';
+import { newGen, MAX_PARALLEL_CHATS, announceStart, recordPrefs, recordPhoneTools, recordOrigin, closeTurn } from './turn-ledger.mjs';
 import { warmRuns } from './warm.mjs';
 import { pluginTap } from './emit.mjs';
 import { armBgWatch } from './bg-hold.mjs';
@@ -60,14 +60,16 @@ export function seatTurn(run, res) {
 // 占到位以后搭台：开场广播与落盘、事件出口、各种记账器、心跳与看门狗、换号 / fast 回退的订阅。
 // 这些字段的初值要用到 gen 与 send，所以不在 createRun 里；先后照旧（有的会当场发事件）。
 export function stageRun(run) {
-  const { message, sessionId, model, origin, ctx, snap, cpOwner, custom, turnPerm, prOn, routed, customFast, seamless } = run.plan;
+  const { message, sessionId, model, origin, turnClient, ctx, snap, cpOwner, custom, turnPerm, prOn, routed, customFast, seamless } = run.plan;
   announceStart(run);
   recordPrefs(run);
+  recordPhoneTools(run);
   // 这条消息从哪台客户端发来（runtime/client-origins.mjs）：不写进提示词——停放的 CLI 跨轮、跨设备复用，
   // 写死就会过时；agent 要在用户本地做事时经 devices 工具现查。接力 / 预热接管 / 插话各自换成那条消息的。
   // 新会话同 recordPrefs：等 init 拿到 id 再记。
   run.turnOrigin = origin || null;
   run.turnText = message;
+  run.turnClient = turnClient || { phone: false, narrow: false };   // 本轮客户端形态：手机文件工具、出图平台现读（见 setTurnOrigin）
   recordOrigin(run);
   // Deliberately NOT aborting on client disconnect: the generation keeps running
   // and buffering so a refreshed page can reattach via /api/attach.

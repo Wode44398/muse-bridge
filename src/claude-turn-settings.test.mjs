@@ -168,20 +168,16 @@ test('调度偏好并入调用策略：不再是设置项，turnSettings 不再�
   for (const c of [admin, user, snap]) assert.equal('dispatch' in T.turnSettings(c, {}), false);
 });
 
-test('总开关与生效范围：关着不提示、subRoute 的前提（workflow 范围）跟着关、start_session 的 auto 一句只在 session 范围开且有会话工具时补', () => {
+test('总开关与生效范围：关着不提示、subRoute 的前提（workflow 范围）跟着关；start_session 的 auto 一句不再拼进系统提示', () => {
   const none = SC(false, false);
   assert.deepEqual(T.dispatchScopes(null, true), none);
   assert.deepEqual(T.dispatchScopes(POL({ enabled: false }), true), none);                  // 总开关关：claude.mjs 的 subRoute 要 .workflow，跟着为 null
   assert.deepEqual(T.dispatchScopes(POL(), true), SC(true, true));
   assert.deepEqual(T.dispatchScopes(POL(), false), SC(false, true));                        // 动态工作流没开：workflow 范围不算，普通子 agent 照管
   assert.deepEqual(T.dispatchScopes(POL({ scope: SC(true, false, true) }), true), SC(true, false, true));
-  // start_session 的 auto:<档> 一句
-  assert.equal(T.sessionAutoNudge(T.dispatchScopes(POL(), true), true), '');                // session 范围默认关
-  const on = T.dispatchScopes(POL({ scope: SC(true, true, true) }), true);
-  assert.equal(T.sessionAutoNudge(on, false), '');                                          // 没有会话工具（快照、项目协调者）
-  assert.equal(T.sessionAutoNudge(on, true), '\n\n' + T.SESSION_AUTO_LINE);
-  assert.match(T.SESSION_AUTO_LINE, /^start_session 的 model 可以写 auto:top \/ auto:hard \/ auto:normal \/ auto:light（最难 \/ 难 \/ 常规 \/ 机械）/);
-  assert.equal(T.sessionAutoNudge(T.dispatchScopes(POL({ enabled: false, scope: SC(true, true, true) }), true), true), '');
+  // start_session 的 auto:<档> 写法 12-04 起只在它的 model 参数说明里（session-tools 的单测守），系统提示这边不再导出那一句
+  assert.equal('sessionAutoNudge' in T, false);
+  assert.equal('SESSION_AUTO_LINE' in T, false);
   // dispatchNudge：总开关关 / 没有策略 / 两个范围都不生效 / on=false → 空
   const catalog = [{ name: 'mimo-v2.6-flash', label: 'MiMo', provider: '小米', contextWindow: 262144, vision: false, efforts: ['low', 'high'] }];
   for (const ratings of [false, null]) {
@@ -281,11 +277,11 @@ test('有性价比快照：调度提示给四档阶梯（首选 + 备选、auto 
     assert.match(routed, /未评分[^\n]*odd-model（Odd）/);
     assert.match(routed, /以这里为准\]\n偏好原文$/);
     assert.doesNotMatch(routed, /^  - /m);                              // 不再列全清单
-    // 有 bridge 工具（lookup）：表外模型不逐个列，改成一句去 dispatch.get 查
-    const looked = T.dispatchNudge({ ...base, policy: POL({}, { note: '偏好原文' }), routed: true, plan: 'max20', lookup: true });
-    assert.doesNotMatch(looked, /odd-model/);
-    assert.match(looked, /表外还有 \d+ 个已配模型[^\n]*dispatch\.get（candidates:true）/);
-    assert.match(looked, /auto:top = opus · max/);                      // 四档阶梯照旧
+    // 有 bridge 工具（lookup）的精简写法见下一个测试；上游代理没起来（有清单却没 routed）时 dispatch.get 查回的阶梯与这里不同口径，
+    // 照旧完整写，只把表外模型换成一句去查
+    const unrouted = T.dispatchNudge({ ...base, plan: 'max20', lookup: true });
+    assert.match(unrouted, /档位（适用）→ 首选；备选/);
+    assert.doesNotMatch(unrouted, /odd-model/);
     // 官方会话没挂上转发：只有 Claude 别名，不教 auto 写法
     const plain = T.dispatchNudge({ ...base, plan: 'max20' });
     assert.doesNotMatch(plain, /auto:/);
@@ -326,6 +322,103 @@ test('有性价比快照：调度提示给四档阶梯（首选 + 备选、auto 
     assert.doesNotMatch(noTp, /mimo-v2\.6-flash/);
     assert.match(noTp, /用户设置了不调用非 Claude 模型/);
     assert.doesNotMatch(noTp, /odd-model/);
+  } finally { R._setRatingsForTests(null); }
+});
+
+test('有 bridge 工具（lookup）：调度段只留定档要照写的，数字与备选改去 dispatch.get 查；查不回同一份阶梯时照旧写全', () => {
+  R._setRatingsForTests({
+    generated: '2026-10-30',
+    models: [
+      { slug: 'claude-opus-5-5', base: 'claude-opus-5-5', effort: 'max', ii: 58, cost: 67 },
+      { slug: 'claude-opus-5-5-high', base: 'claude-opus-5-5', effort: 'high', ii: 52, cost: 23 },
+      { slug: 'claude-haiku-5-5-medium', base: 'claude-haiku-5-5', effort: 'medium', ii: 25, cost: 0.6 },
+      { slug: 'claude-sonnet-5-5-high', base: 'claude-sonnet-5-5', effort: 'high', ii: 41, cost: 11 },
+      { slug: 'mimo-v2-6-flash', base: 'mimo-v2-6-flash', effort: '', ii: 27, cost: 0.86 },
+    ],
+    plans: { max20: { 'claude-opus-5-5': 1.4, 'claude-opus-5-5-high': 0.5, 'claude-haiku-5-5-medium': 0.01, 'claude-sonnet-5-5-high': 0.24 } },
+  });
+  try {
+    const catalog = [
+      { name: 'mimo-v2.6-flash', label: 'MiMo Flash', provider: '小米', contextWindow: 262144, vision: false, efforts: ['off', 'on'] },
+      { name: 'odd-model', label: 'Odd', provider: 'X', contextWindow: 0, vision: true, efforts: [] },
+    ];
+    const cus = { main: 'big', small: 'tiny' };
+    const top = { top: { model: 'opus', effort: 'max' }, hard: null, normal: null, light: null };
+    const base = { on: true, workflowOn: true, catalog, plan: 'max20', lookup: true };
+    const NUMS = /智力 \d|¥|订阅等效|备选 |MiMo Flash|Opus 5\.5|odd-model/;   // 数字、首选显示名、备选整格都不在系统提示里
+    const LIMIT = 600;   // 精简写法的长度上限（防回胖；不含口述偏好）。12-04 真实形态约 580 字，完整写法约 1300
+
+    // 真实形态：官方订阅、两个范围都开、挂上转发、四档里一档用户指定、偏好原文排最后
+    const both = T.dispatchNudge({ ...base, policy: POL({}, { overrides: top, note: '偏好原文' }), routed: true });
+    assert.match(both, /^\n\n\[子 agent 调度\] 用户明确要求：派子 agent（Agent 工具、工作流 agent\(\)）按子任务难度显式指定/);
+    assert.match(both, /「只在被明确要求时才设」的条件已满足/);
+    assert.match(both, /最难 auto:top（[^）]+）、难 auto:hard（[^）]+）、常规 auto:normal（[^）]+）、机械 auto:light（[^）]+）/);
+    assert.match(both, /Agent 工具（model 只认别名）按档写 model \+ effort：最难 opus \+ max（用户指定），难 opus \+ high，常规 sonnet \+ high，机械 haiku \+ medium。/);
+    assert.match(both, /mcp__bridge__call 调 dispatch\.get（ladder:true）查准确写法与档位/);
+    assert.match(both, /对用户说显示名（dispatch\.get 的 label，auto:<档> 说「自动·难」），custom:<服务>:<型号> 这类 id 不给用户看/);
+    assert.match(both, /以这里为准\]\n偏好原文$/);
+    assert.doesNotMatch(both, NUMS);
+    const bodyLen = both.length - '\n[用户的调度偏好，与上面的默认分档、指定冲突时以这里为准]\n偏好原文'.length;
+    assert.ok(bodyLen <= LIMIT, `精简写法 ${bodyLen} 字，回胖了`);
+    // 没有 bridge 工具的身份照旧完整写（含数字与备选）
+    const full = T.dispatchNudge({ ...base, lookup: false, policy: POL({}, { overrides: top }), routed: true });
+    assert.match(full, /auto:light = haiku · medium（Haiku 5\.5，[^）]+）；备选 mimo-v2\.6-flash/);
+    assert.ok(full.length > both.length + 200);
+
+    // 只管工作流：不提 Agent 工具的四档
+    const wf = T.dispatchNudge({ ...base, policy: POL({ scope: SC(true, false) }), routed: true });
+    assert.match(wf, /Agent 工具派的子 agent 不在此列/);
+    assert.match(wf, /auto:hard/);
+    assert.doesNotMatch(wf, /按档写 model \+ effort/);
+    assert.doesNotMatch(wf, NUMS);
+    // 只管 Agent 工具：四档别名带适用场景，没有 auto、没有显示名那句；工作流开着就明说 agent() 照默认
+    const sub = T.dispatchNudge({ ...base, policy: POL({ scope: SC(false, true) }), routed: true });
+    assert.match(sub, /Agent 工具按档写 model 别名 \+ effort：最难（[^）]+）opus \+ max，难（[^）]+）opus \+ high/);
+    assert.match(sub, /工作流脚本里的 agent\(\) 不在此列/);
+    assert.match(sub, /dispatch\.get（ladder:true）查（看 agentTool）/);
+    assert.doesNotMatch(sub, /auto:|显示名/);
+    assert.doesNotMatch(sub, NUMS);
+    // 自定义 API 会话：haiku = 小任务模型、sonnet / opus = 主会话模型的映射保留；查询带 basis:"custom"
+    const c = T.dispatchNudge({ ...base, policy: POL(), custom: cus });
+    assert.match(c, /auto:light（/);
+    assert.match(c, /haiku = tiny，sonnet \/ opus = 主会话模型 big——要按阶梯选模型就用动态工作流；Agent 工具只按档位设 effort（最难 xhigh、难 high、常规 medium、机械 low）/);
+    assert.match(c, /dispatch\.get（ladder:true，basis:"custom"）/);
+    assert.doesNotMatch(c, NUMS);
+    const cSub = T.dispatchNudge({ ...base, policy: POL({ scope: SC(false, true) }), custom: cus });
+    assert.match(cSub, /haiku = tiny，sonnet \/ opus = 主会话模型 big；/);
+    // 不调用非 Claude 模型：明说用户关了，阶梯里没有第三方
+    const noTp = T.dispatchNudge({ ...base, policy: POL({ allowThirdParty: false }), routed: true });
+    assert.match(noTp, /用户设置了不调用非 Claude 模型/);
+    assert.match(noTp, /auto:light（/);
+    assert.doesNotMatch(noTp, NUMS);
+    // 官方会话没配第三方（没有 auto 写法）：四档写别名 + effort，带适用场景
+    const bare = T.dispatchNudge({ ...base, catalog: [], policy: POL() });
+    assert.match(bare, /工作流 agent\(\) 与 Agent 工具按档写 model 别名 \+ effort：最难（[^）]+）opus \+ max/);
+    assert.doesNotMatch(bare, /auto:|custom:<服务>/);
+    // 配了第三方、工作流开着却没挂上转发（上游代理没起来）：dispatch.get 按「挂转发」口径算的阶梯对不上，照旧完整写
+    const unrouted = T.dispatchNudge({ ...base, policy: POL() });
+    assert.match(unrouted, /档位（适用）→ 首选；备选/);
+    assert.match(unrouted, /这一轮派不了（主会话是 Claude 官方模型、没挂上转发）/);
+    for (const s of [wf, sub, cSub, bare]) assert.ok(s.length <= LIMIT, `精简写法 ${s.length} 字，回胖了：${s}`);
+    // 这两种各多一整句必须保留的：自定义 API 会话的 Agent 别名映射、用户关了非 Claude 的说明
+    assert.ok(noTp.length <= LIMIT + 60, `精简写法 ${noTp.length} 字，回胖了：${noTp}`);
+    // 自定义 API 会话这里四档首选都是 MiMo（不看图、262K）：再多一句限制 + 怎么办，所以多给 60 字
+    assert.ok(c.length <= LIMIT + 120, `精简写法 ${c.length} 字，回胖了：${c}`);
+    assert.doesNotMatch(noTp, /custom:<服务>/);   // 官方会话关了非 Claude：没有 custom: id 可提
+
+    // 首选落点的限制不能跟着数字一起删：落到不看图的目标图片会被换成占位、长材料装不下，模型得知道这档的首选够不够得着这件活。
+    // 四档首选限制一样：列表后写一次，不逐档重复；提示里明说要看图 / 喂长材料就查别的模型
+    assert.match(c, /机械 auto:light（检索、读文件、机械改动、格式整理）。四档首选都不看图、上下文 262K。/);
+    assert.match(c, /要看图或喂长材料的子任务别落到有这类限制的首选上，查别的模型再写。/);
+    // 各档不同：只在有限制的那档括号里写；判定线谁都够不着（short）照完整写法标出来，用户指定的档不标
+    const mixed = T.dispatchNudge({ ...base, routed: true, policy: POL({}, {
+      floors: { top: 90, hard: null, normal: null, light: null },
+      overrides: { top: null, hard: null, normal: null, light: { model: 'mimo-v2.6-flash' } } }) });
+    assert.match(mixed, /最难 auto:top（[^；）]+；没有模型够得着这条线，取了最强的）、难 auto:hard（[^；）]+）、常规 auto:normal（[^；）]+）、机械 auto:light（[^；）]+；首选不看图、上下文 262K）。/);
+    assert.match(mixed, /换一档或查别的模型再写。/);
+    assert.doesNotMatch(mixed, /四档首选都/);
+    // 首选都是 Claude 订阅别名（看图、上下文不缺）：不写限制、也不加那句提示
+    for (const s of [both, wf, noTp]) assert.doesNotMatch(s, /首选不看图|上下文 \d|要看图或喂长材料/);
   } finally { R._setRatingsForTests(null); }
 });
 

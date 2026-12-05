@@ -208,6 +208,19 @@
       "fixed_in": null,
       "notify": false,
       "issue": null
+    },
+    {
+      "id": "agy-member-guard-error-not-denied",
+      "title": "成员的 Antigravity：工具调用守卫自己出错或超时时，新版 Antigravity 会照常执行这次调用",
+      "title_en": "Members' Antigravity: when the tool-call guard itself errors or times out, newer Antigravity versions run the call anyway",
+      "symptom": "只影响装了 Antigravity、并开给了成员用的服务器。成员的每次工具调用都要先经 bridge 的守卫判定；守卫本身出错（连不上 bridge、bridge 没及时回答、读不到守卫配置）时，旧版 Antigravity 会不执行这次调用，但较新的 Antigravity CLI（1.5.2x）会照常执行，这一次就绕过了「只能读写自己文件夹」的限制。守卫正常工作时不受影响；管理员自己的 Antigravity 不经守卫，也不受影响。",
+      "workaround": "更新到 v0.18.0：守卫出错时明确写出拒绝，新旧版 Antigravity 都不会执行；守卫 20 秒内没给出结论也自己先拒绝。成员会看到「工具调用守卫出错，为安全起见已拒绝这次调用」，稍后重试即可，一直这样请用户报告。更新前如果介意，可以先在控制台的用户名单里取消成员的 Antigravity。",
+      "workaround_en": "Update to v0.18.0: when the guard errors it now writes an explicit deny, which both old and new Antigravity versions respect; if the guard has no decision within 20 seconds it denies on its own. Members will see a message that the tool-call guard failed and the call was refused for safety; retrying later is fine, and if it keeps happening ask the user to report it. Before updating, if this is a concern, untick Antigravity for members in the console's user list.",
+      "cause": "守卫原来靠「钩子以非零退出」来拒绝：Antigravity 1.5.18 把钩子失败当成这次调用不执行，1.5.2x 改成了照常执行（上游实测 1.5.25：钩子非零退出、超时时，搜索、读文件、跑命令都照样执行）。上游在 bridge 10.02 修好（GitHub 上 bridge 公开库的 #11，随 v0.18.0 同步进来）：出错一律写出 deny 结论再退出，钩子自己的时限比给 Antigravity 的超时短。没在 Muse VM 上实测过。",
+      "since": "v0.12.0",
+      "fixed_in": "v0.18.0",
+      "notify": false,
+      "issue": null
     }
   ]
 }

@@ -3,6 +3,7 @@
 // 鉴权同 /api/claude/settings：没登录 / 分享身份 401；快照访客能读（拿到 enabled:false 的只读默认）、写一律 403；
 // 改策略要管理员或有命令行的身份（canEdit，不够格的由 dispatch-policy 抛 403）；图谱的导入 / 拉取 / 清除只给管理员（canImport）。
 //   GET  /api/claude/dispatch?basis=official|custom             → { ok, policy, preview, canEdit, canImport }
+//        &ladder=1 → preview 另带 ladder（系统提示调度段用的阶梯全貌：每档首选 + 备选、Agent 工具四档、表外、未评分，见 model-ratings.ladderView）
 //   POST /api/claude/dispatch/update          {patch, basis?}   → { ok, policy, preview }
 //        patch = { enabled?, scope?:{ workflow?, subagent?, session? }, allowThirdParty?, activeId? }
 //   POST /api/claude/dispatch/strategy/save   {strategy, copyOf?, basis?} → { ok, policy, strategy, preview }
@@ -164,7 +165,9 @@ export function registerDispatchRoutes(router, { identify }) {
         return;
       }
       const basis = basisOf(url?.searchParams.get('basis'));
-      json(res, 200, { ok: true, policy: policyFor(ctx), preview: ladderPreview(ctx, { basis }), canEdit: canEditPolicy(ctx), canImport: canImportChart(ctx) });
+      // ladder=1：另带系统提示用的那份阶梯全貌（含备选、表外、未评分；agent 接口 dispatch.get ladder:true 取它）
+      const ladder = url?.searchParams.get('ladder') === '1';
+      json(res, 200, { ok: true, policy: policyFor(ctx), preview: ladderPreview(ctx, { basis, ladder }), canEdit: canEditPolicy(ctx), canImport: canImportChart(ctx) });
     } catch (e) { sendError(res, e); }
   });
   router.on('GET', '/api/claude/dispatch/chart/points', (req, res) => {

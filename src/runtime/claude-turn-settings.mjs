@@ -92,11 +92,8 @@ export function dispatchScopes(policy, workflowOn = false) {
   };
 }
 
-/** start_session 的 auto:<档> 写法（scope.session 开着、这一轮有会话工具时拼在会话协作那段后面）。 */
-export const SESSION_AUTO_LINE = 'start_session 的 model 可以写 auto:top / auto:hard / auto:normal / auto:light（最难 / 难 / 常规 / 机械），由 bridge 按当前调用策略换成具体模型与推理强度；不写就沿用本会话的。';
-export function sessionAutoNudge(scopes, sessionsOn) {
-  return sessionsOn && scopes && scopes.session ? NL + NL + SESSION_AUTO_LINE : '';
-}
+// start_session 的 auto:<档> 写法不在这里：它跟着 session 范围写进 start_session 的 model 参数说明（session-tools.mjs 的 modelParamDesc），
+// 参数说明只在会话工具挂着时才在，比在系统提示里另拼一句更不会两边说法不一致。
 
 // 头一句按范围写：两条路都管 = 原来的写法；只管一条就只提那一条，另一条明说照默认
 function headLine(sc, workflowOn) {
@@ -135,7 +132,14 @@ export function dispatchNudge({ on = true, policy = null, custom = null, catalog
   const head = headLine(sc, workflowOn);
   // 有性价比快照、且至少一个能派的模型评上了分：给阶梯（model-ratings.mjs），不再让 Claude 自己从清单里比较
   const ladder = buildLadder({ catalog, official: !custom, routed, plan: plan || 'pool', allowThirdParty: atp, owner: owner || undefined, strategy: st });
-  if (ladder) return NL + ['', head, ...ladderLines(ladder, { custom, routed, catalog, sc, atp, lookup }), ...prefLines(note)].join(NL);
+  if (ladder) {
+    // 精简写法只在信息查得回来时用：这一轮有 bridge 工具（lookup），且 dispatch.get 按同一口径算出来的就是这份阶梯。
+    // dispatch.get 的官方口径按「配了第三方模型就挂转发」算（model-ratings.ladderPreview）；工作流范围开着、配了第三方、
+    // 这一轮却没挂上转发（上游代理没起来）时两边阶梯不同，查回来的对不上，照旧写全
+    const same = !!custom || routed || !sc.workflow || !atp || !catalog.length;
+    const body = lookup && same ? lookupLines(ladder, { custom, routed, catalog, sc, atp, workflowOn }) : [head, ...ladderLines(ladder, { custom, routed, catalog, sc, atp, lookup })];
+    return NL + ['', ...body, ...prefLines(note)].join(NL);
+  }
   const lines = [
     '',
     head,
@@ -177,6 +181,16 @@ export function dispatchNudge({ on = true, policy = null, custom = null, catalog
 }
 
 const OFF_THIRD_PARTY = '  用户设置了不调用非 Claude 模型：设置里配置的第三方模型不派给子 agent，偏好里点名的第三方模型改用最接近的 Claude 别名。';
+
+// 阶梯写法（完整 / 精简共用）：官方会话配了第三方模型却派不了时说一句——用户关了非 Claude，或这一轮没挂上转发
+function thirdPartyNote({ custom, routed, catalog, sc, atp }) {
+  if (custom || !catalog.length) return [];
+  if (!atp) return [OFF_THIRD_PARTY];
+  if (routed) return [];
+  return [sc.workflow
+    ? '  设置里配置的第三方模型这一轮派不了（主会话是 Claude 官方模型、没挂上转发），用户点名第三方模型时改用最接近的 Claude 别名。'
+    : '  设置里配置的第三方模型派不了（Agent 工具的 model 只认 Claude 别名），用户点名第三方模型时改用最接近的 Claude 别名。'];
+}
 
 function prefLines(text) {
   const t = String(text || '').trim();
@@ -229,12 +243,7 @@ function ladderLines(L, { custom, routed, catalog, sc, atp, lookup = false }) {
   } else if (sc.subagent && sc.workflow && auto && L.agentTool.length) {
     out.push('· Agent 工具的 model 只能填别名：' + L.agentTool.map((t) => `${t.title} ${t.pick.write} + ${t.pick.effort ? 'effort ' + t.pick.effort : '不设 effort'}${t.source === 'override' ? '（用户指定）' : ''}`).join('，') + '。');
   }
-  if (!custom && catalog.length) {
-    if (!atp) out.push(OFF_THIRD_PARTY);
-    else if (!routed) out.push(sc.workflow
-      ? '  设置里配置的第三方模型这一轮派不了（主会话是 Claude 官方模型、没挂上转发），用户点名第三方模型时改用最接近的 Claude 别名。'
-      : '  设置里配置的第三方模型派不了（Agent 工具的 model 只认 Claude 别名），用户点名第三方模型时改用最接近的 Claude 别名。');
-  }
+  out.push(...thirdPartyNote({ custom, routed, catalog, sc, atp }));
   if (!sc.workflow || !rows.length) return out;
   // 显示名和型号名只差大小写 / 标点的不重复写
   const named = (name, label) => (normKey(name) === normKey(label) ? name : `${name}（${label}）`);
@@ -242,13 +251,81 @@ function ladderLines(L, { custom, routed, catalog, sc, atp, lookup = false }) {
   // 改成一句「点名时用 dispatch.get 查准确写法」；没有 bridge 工具的身份照旧列全。
   const extra = L.others.length + L.unrated.length;
   if (lookup && extra) {
-    out.push(`· 表外还有 ${extra} 个已配模型，只在用户点名时用：先用 mcp__bridge__call 调 dispatch.get（candidates:true）查它的准确写法，别凭印象拼模型名。`);
+    out.push(`· 表外还有 ${extra} 个已配模型，只在用户点名时用：先用 mcp__bridge__call 调 dispatch.get（ladder:true，看 others / unrated）查它的准确写法，别凭印象拼模型名。`);
   } else {
     if (L.others.length) out.push('· 其余已配模型（被表里更便宜或更聪明的选项胜出，只在用户点名时用）：' + L.others.map((c) => named(c.write, c.label)).join('、'));
     if (L.unrated.length) out.push('· 未评分（库里没有数据，只在用户点名时用）：' + L.unrated.map((m) => named(m.name, m.label)).join('、'));
   }
   out.push('  写法 / 模型名只写进代码；跟用户说话、列分工表、汇报结果时一律用括号里的显示名（如「' + rows[0].pick.label + '」）'
     + (auto ? '，auto:<档> 说成「自动·难」这样' : '') + (catalog.length ? '，custom:<服务>:<型号> 这类 id 不要写给用户看' : '') + '。');
+  return out;
+}
+
+// —— 有 bridge 工具时的精简写法（12-04，第三轮系统提示精简）——
+// 调度段原先每轮约 1100 字，大半是智力 / 价格数字、首选落点的显示名和备选整格——这些只在要用备选、用户点名某个模型时才用得上，
+// 而 dispatch.get（ladder:true）能按同一份 buildLadder 原样查回（model-ratings.ladderView）。这里只留每次派活都要照写的：
+// 按难度显式定档（解除参数说明里「只在明确要求时才设」）、四档的适用场景、auto:<档> 写法、Agent 工具四档别名 + effort、显示名纪律。
+const LOOKUP_HEAD = {
+  both: '[子 agent 调度] 用户明确要求：派子 agent（Agent 工具、工作流 agent()）按子任务难度显式指定模型和推理强度，别照搬主会话——'
+    + '两边 model / effort 参数说明里「只在被明确要求时才设」的条件已满足。',
+  workflow: '[子 agent 调度] 用户明确要求：工作流脚本里用 agent() 派子 agent 时按子任务难度显式写 opts.model / opts.effort，别省略继承主会话。'
+    + 'Agent 工具派的子 agent 不在此列，照 Claude Code 默认（不设 model / effort）。',
+  subagent: '[子 agent 调度] 用户明确要求：用 Agent 工具派子 agent 时按子任务难度显式指定模型和推理强度，别照搬主会话——model / effort 参数说明里「只在被明确要求时才设」的条件已满足。',
+};
+
+// 首选落点的限制（不看图、上下文小）与判定线谁都够不着（short）：精简写法删的是只在用备选 / 点名时才用得上的数字和显示名，
+// 这几条却决定子任务派不派得过去——落到不看图的目标，图片会被换成占位（claude-providers-transform 的 dropImages），
+// 长材料装不下；只写有的，和完整写法 cell() / tierMark 同一口径
+function pickLimit(c) {
+  const n = [];
+  if (c.channel !== 'sub' && !c.vision) n.push('不看图');
+  if (c.ctx && c.ctx < 500_000) n.push('上下文 ' + fmtCtx(c.ctx));
+  return n.join('、');
+}
+// 每档括号里追加的标记；四档首选的限制一样（常见：一个第三方模型包了四档）就不逐档重复，由 tail 在列表后写一次
+function tierNotes(rows) {
+  const lims = rows.map((t) => pickLimit(t.pick));
+  const same = lims.length > 1 && lims.every((x) => x === lims[0]);
+  const per = rows.map((t, i) => (!same && lims[i] ? '；首选' + lims[i] : '')
+    + (t.short && t.source !== 'override' ? '；没有模型够得着这条线，取了最强的' : ''));
+  const tail = same && lims[0] ? `四档首选都${lims[0]}。` : '';
+  return { per, tail, tight: lims.some(Boolean) };
+}
+
+function lookupLines(L, { custom, routed, catalog, sc, atp, workflowOn }) {
+  const auto = sc.workflow && (!!custom || routed);
+  const rows = sc.workflow ? L.tiers : custom ? [] : L.agentTool;
+  const out = [sc.workflow && sc.subagent ? LOOKUP_HEAD.both : sc.workflow ? LOOKUP_HEAD.workflow
+    : LOOKUP_HEAD.subagent + (workflowOn ? '工作流脚本里的 agent() 不在此列，照 Claude Code 默认（省略 opts.model / opts.effort）。' : '')];
+  const mark = (t) => (t.source === 'override' ? '（用户指定）' : '');
+  const aliasOf = (t) => `${t.pick.write} + ${t.pick.effort || '不设 effort'}${mark(t)}`;
+  const q = `dispatch.get（ladder:true${custom ? '，basis:"custom"' : ''}）`;
+  const tn = tierNotes(rows);
+  if (auto) {
+    out.push('· 工作流 agent() 的 model 写 auto:<档>、effort 不用写（bridge 换成该档首选的模型与档位）：'
+      + rows.map((t, i) => `${t.title} auto:${t.key}（${t.use}${tn.per[i]}）`).join('、') + '。' + tn.tail);
+  } else if (rows.length) {
+    // 没有 auto 写法（官方会话没挂转发 / 只管 Agent 工具）：阶梯里只有 Claude 别名，四档照写别名 + effort
+    const who = sc.workflow && sc.subagent ? '工作流 agent() 与 Agent 工具' : sc.workflow ? '工作流 agent()' : 'Agent 工具';
+    out.push(`· ${who}按档写 model 别名 + effort：` + rows.map((t, i) => `${t.title}（${t.use}${tn.per[i]}）${aliasOf(t)}`).join('，') + '。' + tn.tail);
+  }
+  // Agent 工具那条路：自定义 API 会话的别名映射（haiku = 小任务模型、sonnet / opus = 主会话模型）照旧整句；官方会话列四档别名 + effort
+  if (sc.subagent && custom) {
+    out.push(`· Agent 工具的 model 只能填别名：haiku = ${custom.small}，sonnet / opus = 主会话模型 ${custom.main}${sc.workflow ? '——要按阶梯选模型就用动态工作流' : ''}；`
+      + 'Agent 工具只按档位设 effort（最难 xhigh、难 high、常规 medium、机械 low）。effort 会自动换算成各模型自己的档位。');
+  } else if (sc.subagent && auto && L.agentTool.length) {
+    out.push('· Agent 工具（model 只认别名）按档写 model + effort：' + L.agentTool.map((t) => `${t.title} ${aliasOf(t)}`).join('，') + '。');
+  }
+  out.push(...thirdPartyNote({ custom, routed, catalog, sc, atp }));
+  // 有档的首选标了看图 / 上下文限制时点明怎么办：要看图、喂长材料的子任务别落到那一档的首选上
+  const hint = tn.tight ? `要看图或喂长材料的子任务别落到有这类限制的首选上，${tn.tail ? '' : '换一档或'}查别的模型再写。` : '';
+  if (auto) out.push(`· 要用备选、看各档具体落点或用户点名某个模型时，先用 mcp__bridge__call 调 ${q}查准确写法与档位，别凭印象拼模型名。${hint}`);
+  else if (rows.length) out.push(`· 各档落点的智力与成本可用 mcp__bridge__call 调 ${q}查${sc.workflow ? '' : '（看 agentTool）'}。${hint}`);
+  if (sc.workflow && rows.length) {
+    out.push('· 写法只进代码；对用户说显示名（dispatch.get 的 label' + (auto ? '，auto:<档> 说「自动·难」' : '') + '）'
+      // 官方会话关了非 Claude 时一个第三方都派不出去，没有 custom: id 可提
+      + (catalog.length && (custom || atp) ? '，custom:<服务>:<型号> 这类 id 不给用户看' : '') + '。');
+  }
   return out;
 }
 

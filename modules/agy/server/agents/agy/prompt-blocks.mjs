@@ -27,6 +27,8 @@ const AUDIO_EXT = /\.(?:wav|mp3|m4a|ogg|oga|opus|flac|aac|weba|amr)$/i;
 
 const NOTE = {
   folder: '文件夹',
+  // 只挂在第一张图那一行（清单首行不能加字，见文件头），所以写成对本轮所有图片都成立的话
+  image: '本轮图片均已内联压缩（长边 2000px JPEG，无透明通道与 EXIF）：常规直看内联图，超长小字或搬运/改图时读清单里的无损原图',
   quote: '引用的对话（未直接送入，请用 read_file 打开该路径查看内容）',
   audio: '已作为音频附上',
   resource: '已作为文件内容附上（看不到内容时用 read_file 打开该路径）',
@@ -126,10 +128,10 @@ function planEntries(entries, caps) {
   }
 }
 
-function noteOf(e, { inline }) {
+function noteOf(e, { inline, firstImage = false }) {
   if (e.kind === 'folder') return NOTE.folder;
   if (e.kind === 'quote') return NOTE.quote;
-  if (e.how === 'image') return '';
+  if (e.how === 'image') return firstImage ? NOTE.image : '';
   if (inline && e.how === 'audio') return NOTE.audio;
   if (inline && e.how === 'resource') return NOTE.resource;
   return NOTE.notSent;
@@ -141,9 +143,12 @@ function render(message, entries, { inline }) {
     if (!e.block) continue;
     if (e.how === 'image' || inline) blocks.push(e.block);
   }
+  let imageNoted = false;
   const prefix = entries.length
     ? ATTACHED_HEAD + '\n' + entries.map((e) => {
-      const note = noteOf(e, { inline });
+      const firstImage = e.how === 'image' && !imageNoted;
+      if (firstImage) imageNoted = true;
+      const note = noteOf(e, { inline, firstImage });
       return '- ' + e.path + (note ? '  ← ' + note : '');
     }).join('\n') + '\n\n'
     : '';

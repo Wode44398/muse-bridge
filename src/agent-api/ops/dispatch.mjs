@@ -39,7 +39,7 @@ const candidateView = (c) => ({
   model: c.model, label: c.label, effort: c.effort || '', ii: c.ii, cost: c.cost, basis: c.basis,
   ...(c.provider ? { provider: c.provider } : {}), ...(c.est ? { est: true } : {}),
 });
-function policyView(j, { candidates = false } = {}) {
+function policyView(j, { candidates = false, ladder = false } = {}) {
   const p = j.policy, pv = j.preview || {};
   const active = p.strategies.find((s) => s.id === p.activeId) || p.strategies[0] || null;
   return {
@@ -48,6 +48,8 @@ function policyView(j, { candidates = false } = {}) {
     strategies: p.strategies.map((s) => strategyView(s, p.activeId)),
     tiers: (pv.tiers || []).map(tierView),
     ...(candidates ? { candidates: (pv.candidates || []).map(candidateView), unrated: pv.unrated || [] } : {}),
+    // 阶梯全貌原样转（model-ratings.ladderView 已经是给 agent 看的形状）
+    ...(ladder ? { ladder: pv.ladder ?? null } : {}),
     chart: pv.chart || null, rev: p.rev,
     you: { canEdit: !!j.canEdit, canImport: !!j.canImport },
     ...(j.canEdit ? {} : { note: '这个身份不能改调用策略（要管理员或有命令行的身份），看到的是总开关关着的只读默认' }),
@@ -83,16 +85,25 @@ defineOp({
     'floor 与 floorDefault、source=override 表示用户指定、short 表示没有模型够得着这条线取了最强的、overrideSkipped 表示指定的模型已不在候选里被忽略、',
     'agentTool 表示 Agent 工具那条路实际落到的 Claude 别名（与 model 不同时才给））、chart（图谱数据版本：source imported 导入的 / builtin 随版本内置，generated 数据日期）、',
     'you（canEdit 能不能改、canImport 能不能刷新图谱）。candidates=true 另带全部候选（指定档位前先看能填哪些 model + effort）。',
+    'ladder=true 另带 ladder：系统提示里「子 agent 调度」那段按这个身份算的完整阶梯（同一份计算），派子 agent 要用备选、看各档具体落点、用户点名某个模型时查它——',
+    'tiers 四档（key、title、use 适用、auto 即 auto:<档> 写法、source=override 用户指定、short 取了最强的；pick 首选与 alt 备选（没有为 null）各含',
+    'write 写进 agent() 的 model、effort（空 = 不写）、label 跟用户说话用的显示名、ii、cost、basis、provider，第三方另有 ctx 上下文（0 = 未知）与 vision 看不看图，weaker 表示比这档略弱）、',
+    'agentTool（Agent 工具那条路的四档：write 别名 + effort + label；custom 口径为空）、others（表外：被胜出、只在点名时用的已配模型，格式同 pick）、',
+    'unrated（未评分：write、label、provider）；没有性价比数据时 ladder 为 null。',
   ].join(''),
   need: ['agent:claude'],
   params: {
     basis: { type: 'string', enum: ['official', 'custom'], desc: '落点口径：official = 主会话用订阅模型时（默认），custom = 主会话是自定义 API 模型时' },
     candidates: { type: 'boolean', default: false, desc: '带上全部候选（模型 × 推理档位，含智力分与成本）' },
+    ladder: { type: 'boolean', default: false, desc: '带上系统提示调度段用的完整阶梯：每档首选 + 备选的写法、effort、显示名、智力与成本，Agent 工具四档别名，表外与未评分模型的写法（口径按 basis）' },
   },
   handler: async (ctx, args, env) => {
-    const r = await internalRequest(env.identity, 'GET', '/api/claude/dispatch' + (args.basis ? '?basis=' + args.basis : ''));
+    const q = new URLSearchParams();
+    if (args.basis) q.set('basis', args.basis);
+    if (args.ladder) q.set('ladder', '1');
+    const r = await internalRequest(env.identity, 'GET', '/api/claude/dispatch' + (q.size ? '?' + q : ''));
     if (r.status !== 200 || !r.json?.policy) throw failOf(r);
-    return policyView(r.json, { candidates: args.candidates });
+    return policyView(r.json, { candidates: args.candidates, ladder: args.ladder });
   },
 });
 

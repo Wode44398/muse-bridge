@@ -82,6 +82,21 @@ test('dispatch.get：默认全貌（总开关开、范围默认、一套「默�
   assert.ok(Array.isArray(c.unrated));
   assert.deepEqual((await A('dispatch.get', { basis: 'custom' })).active.name, '默认');
   assert.equal(await code(A('dispatch.get', { basis: 'nope' })), 'bad_args');
+  // ladder=true：系统提示调度段精简后，数字、备选、表外写法靠它查回——四档首选与预览的 tiers 是同一份计算
+  assert.equal(r.ladder, undefined);
+  const l = (await A('dispatch.get', { ladder: true })).ladder;
+  assert.ok(l && l.generated, JSON.stringify(l));
+  assert.deepEqual(l.tiers.map((t) => [t.key, t.auto]), [['top', 'auto:top'], ['hard', 'auto:hard'], ['normal', 'auto:normal'], ['light', 'auto:light']]);
+  for (const [i, t] of l.tiers.entries()) {
+    assert.equal(t.pick.model, r.tiers[i].model);
+    assert.equal(t.pick.effort, r.tiers[i].effort || '');
+    assert.ok(t.use && t.pick.write && t.pick.label && typeof t.pick.ii === 'number' && 'alt' in t, JSON.stringify(t));
+  }
+  assert.equal(l.agentTool.length, 4);
+  assert.ok(l.agentTool.every((t) => t.write && t.label));
+  assert.ok(Array.isArray(l.others) && Array.isArray(l.unrated));
+  assert.ok(Array.isArray((await A('dispatch.get', { ladder: true, basis: 'custom' })).ladder?.tiers ?? []));
+  assert.match(getOp('dispatch.get').desc || getOp('dispatch.get').description || '', /ladder/);
 });
 
 test('dispatch.set：只改给了的，回报改动；值一样 = 没改动；什么都没给 / 不认识的范围拒；改完推总线', async () => {

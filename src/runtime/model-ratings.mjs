@@ -321,8 +321,9 @@ export function resolveAuto(name, owner, { official = false, record = true } = {
  *   allowThirdParty  不给 = 策略文件里的
  * poolPlans = 号池里认出的套餐（去重）；只给能改策略的身份（canEditPolicy），其余身份恒为 []。
  * agentTool =普通子 agent（Agent 工具）那条路实际落到的，只在和 pick 不同时给，否则 null；custom 口径恒为 null。
+ *   ladder     true = 另带 ladder：系统提示用的那份阶梯全貌（ladderView，含备选、表外、未评分）；没有快照 → ladder:null
  */
-export function ladderPreview(ctx, { basis = 'official', strategy, allowThirdParty } = {}) {
+export function ladderPreview(ctx, { basis = 'official', strategy, allowThirdParty, ladder = false } = {}) {
   const b = basis === 'custom' ? 'custom' : 'official';
   const pol = policyFor(ctx);
   const st = strategy !== undefined && strategy !== null ? sanitizeStrategy(strategy) : activeStrategy(pol);
@@ -356,6 +357,37 @@ export function ladderPreview(ctx, { basis = 'official', strategy, allowThirdPar
     // 号池构成是主机配置：只给能改策略的身份，且只给去重后的套餐名（不透露有几个号）；快照访客 / 没命令行的成员给 []
     poolPlans: canEditPolicy(ctx) ? [...new Set(poolPlans())] : [],
     chart: chartMeta(),
+    ...(ladder ? { ladder: L ? ladderView(L) : null } : {}),
+  };
+}
+
+// 阶梯一格的对外样子：系统提示里一格写的全部信息（写法、档位、显示名、智力 / 成本、上下文与看图限制、「比这档略弱」）都在这里
+const cellView = (c) => ({
+  write: c.write, model: c.model, label: c.label, effort: c.effort || '', ii: c.ii, cost: c.cost, basis: c.basis, provider: c.provider,
+  ...(c.vkey ? { vkey: c.vkey } : {}), ...(c.est ? { est: true } : {}),
+  ...(c.channel !== 'sub' ? { ctx: c.ctx || 0, vision: !!c.vision } : {}), ...(c.weaker ? { weaker: true } : {}),
+});
+/**
+ * buildLadder 的结果 → dispatch.get（ladder:true）给 agent 看的完整阶梯。
+ * 12-04 起系统提示的调度段在有 bridge 工具时只留档位与写法，智力 / 成本、首选落点的显示名、备选整格、表外与未评分模型的写法
+ * 都靠这里取回——所以只能是同一份 buildLadder 的投影（同 owner、同付费口径、同策略），不能另算一套，否则两边会漂。
+ *   tiers      四档 [{ key, title, use, auto:'auto:<档>', source, short?, pick, alt }]：pick / alt 见 cellView，没有备选 → alt:null
+ *   agentTool  官方订阅口径里 Agent 工具那条路（只认 Claude 别名）的四档 [{ key, title, write, effort, label, ii, cost, source }]；custom 口径 → []
+ *   others     表外：被表里更便宜或更聪明的选项胜出的已配模型，每个模型一格（候选表里它的第一格）
+ *   unrated    配了但库里没有数据的 [{ write, model, label, provider }]
+ */
+export function ladderView(L) {
+  return {
+    generated: L.generated,
+    tiers: L.tiers.map((t) => ({
+      key: t.key, title: t.title, use: t.use, auto: 'auto:' + t.key, source: t.source, ...(t.short ? { short: true } : {}),
+      pick: cellView(t.pick), alt: t.alt ? cellView(t.alt) : null,
+    })),
+    agentTool: L.agentTool.map((t) => ({
+      key: t.key, title: t.title, write: t.pick.write, effort: t.pick.effort || '', label: t.pick.label, ii: t.pick.ii, cost: t.pick.cost, source: t.source,
+    })),
+    others: L.others.map(cellView),
+    unrated: L.unrated.map((m) => ({ write: m.name, model: modelOf(m), label: m.label, provider: m.provider })),
   };
 }
 

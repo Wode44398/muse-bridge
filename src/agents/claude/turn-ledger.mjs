@@ -14,7 +14,7 @@ import { claudeCacheTtl, scheduleClaudeIdleCompact } from '../../runtime/claude-
 import { getClaudeSettings } from '../../runtime/claude-settings.mjs';
 import { releaseLease } from '../../runtime/phone-control.mjs';
 import { recordMessageOrigin } from '../../runtime/client-origins.mjs';
-import { recordChatPrefs } from '../../runtime/chat-prefs.mjs';
+import { recordChatPrefs, notePhoneTools } from '../../runtime/chat-prefs.mjs';
 import { noticeRunStart, noticeRunEnd } from '../../runtime/notices.mjs';
 
 // 一轮的台账：占并发槽、开场广播、收轮结清。
@@ -108,7 +108,27 @@ export function recordOrigin(run) {
   try { recordMessageOrigin(ctx, run.gen.sessionId, run.turnOrigin, run.turnText); } catch {}
 }
 
-export function setTurnOrigin(run, o, text) { run.turnOrigin = o || null; run.turnText = text; run.originRecorded = false; recordOrigin(run); }
+// 手机工具组粘在会话上（runtime/chat-prefs.mjs 的 notePhoneTools）：这一轮真挂上了就记下，之后的轮不管从哪台设备发都照挂。
+// 时机同 recordPrefs：续聊开跑就记，新会话（含被接管的预热进程）等 init 拿到 id 再记。快照访客的会话不记（铸造者的会话不归它改）。
+export function recordPhoneTools(run) {
+  const { ctx, snap, phoneFsOn, phoneControlOn } = run.plan;
+  if (run.phoneToolsRecorded || snap || !run.gen.sessionId || (!phoneFsOn && !phoneControlOn)) return;
+  run.phoneToolsRecorded = true;
+  try { notePhoneTools(ctx, run.gen.sessionId, { fs: !!phoneFsOn, ctl: !!phoneControlOn }); } catch {}
+}
+
+// 换成另一条消息的来源（接力 / 预热接管 / 插话）。client：这条消息的客户端形态 { phone, narrow }（plan.turnClient 同形），
+// 手机文件工具与出图平台每次调用现读它——它们不再进启动参数签名，同一个 CLI 跨设备复用时要靠这里换成当前这条的。
+// 没传就按来源推（kind 'phone' = 手机 App），窄屏网页只有请求里带得出来。
+// widen：只往「手机 / 窄屏」升、不往回降——插话用。一轮从手机发起、中途在电脑上插一句，这一轮的命令仍经本轮的事件流
+// 下发、手机 App 还挂着能回话；按插话那端整个换掉，剩下的手机文件调用就会被误拦、图表也改按电脑宽度出。下一轮开跑时照常整个换。
+export function setTurnOrigin(run, o, text, client, { widen = false } = {}) {
+  run.turnOrigin = o || null; run.turnText = text; run.originRecorded = false;
+  const c = client || { phone: o?.kind === 'phone', narrow: false };
+  const prev = run.turnClient;
+  run.turnClient = widen && prev ? { phone: !!(prev.phone || c.phone), narrow: !!(prev.narrow || c.narrow) } : c;
+  recordOrigin(run);
+}
 
 // 轮次收尾台账（每轮一次）：SSE 收口、inflight 销账、run.end、并发槽让位。正常在 finally 里做；
 // 停放 CLI 前提前做——那段时间 CLI 还活着，但这一轮对人、对别的设备、对并发上限都已结束。

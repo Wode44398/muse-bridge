@@ -70,7 +70,9 @@ export function recordChatPrefs(ctx, sessionId, prefs) {
   //  · shape（项目模式 'project'，runtime/project-mode.mjs；插件运行模式 'mode:<插件>/<模式>'，runtime/claude-modes.mjs）：
   //    只在新会话的第一次记录时由请求带来，之后一直保住；不进 last。
   const shape = shapeOf(prev?.shape) || shapeOf(prefs?.shape);
-  const entry = { ...norm(prefs), ...(style ? { outputStyle: style } : {}), ...(prevMode ? { permissionMode: prevMode } : {}), ...(link ? { computer: link } : {}), ...(shape ? { shape } : {}), at: Date.now() };
+  //  · phoneTools（本会话挂过的手机工具组，notePhoneTools 写）：只增不减，原样带上；不进 last。
+  const tools = phoneToolsOf(prev?.phoneTools);
+  const entry = { ...norm(prefs), ...(style ? { outputStyle: style } : {}), ...(prevMode ? { permissionMode: prevMode } : {}), ...(link ? { computer: link } : {}), ...(shape ? { shape } : {}), ...(tools ? { phoneTools: tools } : {}), at: Date.now() };
   data.sessions[sessionId] = entry;
   data.last = { ...lastOf(prefs), at: entry.at };
   const ids = Object.keys(data.sessions);
@@ -157,6 +159,35 @@ export function setDeviceLink(ctx, sessionId, link) {
   data.sessions[sessionId] = next;
   persist(file, data);
   return true;
+}
+
+// 会话粘住的手机工具组（12-04）：手机文件（fs）/ 手机操控（ctl）在这个会话里挂上过一次，之后每轮都照挂，
+// 不再按「这条消息是不是从手机 App 发的」逐条判。原因：工具集与系统提示里的手机段都进 warmSig，同一会话在
+// 手机和电脑之间换着发，签名就来回变——停放的 CLI 用不上、整段提示缓存重写（日志里约 140 次冷起有一半多是它）。
+// 只增不减：插件关了 / 快照访客 / 沙箱这些可用性闸门仍在 plan.mjs 里先判，粘住的只是「这一轮发自哪台设备」。
+// 不是手机发的那一轮，手机文件工具调用时直接报清楚（mcp/phone-tools.mjs），不会傻等手机回话。
+function phoneToolsOf(v) {
+  if (!v || typeof v !== 'object') return null;
+  const out = { ...(v.fs === true ? { fs: true } : {}), ...(v.ctl === true ? { ctl: true } : {}) };
+  return out.fs || out.ctl ? out : null;
+}
+
+export function phoneToolsFor(ctx, sessionId) {
+  if (!ctx?.dataDir || !sessionId) return {};
+  return phoneToolsOf(load(fileFor(ctx)).sessions[sessionId]?.phoneTools) || {};
+}
+
+// 记下这一轮挂上的组；没有新增就不写盘（每轮都会调到）。
+export function notePhoneTools(ctx, sessionId, { fs = false, ctl = false } = {}) {
+  if (!ctx?.dataDir || !sessionId || (!fs && !ctl)) return;
+  const file = fileFor(ctx);
+  const data = load(file);
+  // 占位条目的 at 记 0（同 setChatPrefsPermissionMode）：不让它在跨设备合并时盖掉本机的选择器记忆
+  const cur = data.sessions[sessionId] || { ...norm(null), at: 0 };
+  const had = phoneToolsOf(cur.phoneTools) || {};
+  if ((!fs || had.fs) && (!ctl || had.ctl)) return;
+  data.sessions[sessionId] = { ...cur, phoneTools: phoneToolsOf({ fs: fs || had.fs, ctl: ctl || had.ctl }) };
+  persist(file, data);
 }
 
 // 会话删除时的卫生清理（留着也只是占条目，但能清就清）。

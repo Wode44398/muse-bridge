@@ -16,6 +16,7 @@
   import { caps, me, ui, prefs, compose, studioInbox, applyMe, agentOn, screenOn, rootScreen, applyFollowSys, hostIsServer } from './lib/state.svelte.js';
   import { calm } from './lib/liquid/warm.js';
   import { openPage } from './lib/pageMorph.js';
+  import { syncDormancy } from './lib/dormancy.js';
   import { busStart, busStop, busOn } from './lib/bus.js';
   import { showToast, setErrorToastAction } from './lib/toast.svelte.js';
   import { handleUiCmd, askClaudeAboutError } from './lib/agentUi.js';
@@ -139,6 +140,8 @@
   // 预挂载两个分页（各让一帧再排下一个），首次点入口的转场也全程丝滑——挂载
   // 成本在 idle 期已付清，转场揭幕只翻 display。
   let mountClaude = $state(false), mountStudio = $state(false), mountChatGPT = $state(false), mountAgy = $state(false);
+  // 分页换走之前（DOM 更新前，要睡的页还没上锁）：暂停它里面正在跑的 CSS 动画、收起落在里面的选区；醒来的页恢复（lib/dormancy.js）
+  $effect.pre(() => { const s = ui.screen; untrack(() => syncDormancy(s)); });
   $effect(() => { if (ui.screen === 'claude' || ui.enterClaude) mountClaude = true; });
   $effect(() => { if (ui.screen === 'studio' || ui.enterStudio) mountStudio = true; });
   $effect(() => { if (ui.screen === 'chatgpt') mountChatGPT = true; });
@@ -301,8 +304,12 @@
     // 时，visualViewport 仍如实变小——差值垫到分页滑动层底部，钉底输入条不被键盘盖住。
     if (window.visualViewport) {
       const vv = window.visualViewport;
+      // 值没变就不写：--kb 挂在 <html> 上、全文档继承，值一变整页用了 var() 的元素都要重算；resize / scroll 事件一来一串，同一个值别反复写
+      let kbWas = -1;
       const updKb = () => {
         const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+        if (kb === kbWas) return;
+        kbWas = kb;
         document.documentElement.style.setProperty('--kb', kb + 'px');
       };
       vv.addEventListener('resize', updKb);
@@ -504,26 +511,26 @@
      不命中、不可聚焦（inert），backdrop-filter 层同样退出合成。
      主页仍用 display:none：flux 流体 iframe 在 display:none 下才会被浏览器节流，省电优先。 -->
 {#if mountClaude && screenOn('claude')}
-  <div class="keep" class:dormant={ui.screen !== 'claude'} inert={ui.screen !== 'claude'}><ClaudePage /></div>
+  <div class="keep" data-keep="claude" class:dormant={ui.screen !== 'claude'} inert={ui.screen !== 'claude'}><ClaudePage /></div>
 {/if}
 {#if (mountChatGPT || ui.screen === 'chatgpt') && screenOn('chatgpt')}
-  <div class="keep" class:dormant={ui.screen !== 'chatgpt'} inert={ui.screen !== 'chatgpt'}>
+  <div class="keep" data-keep="chatgpt" class:dormant={ui.screen !== 'chatgpt'} inert={ui.screen !== 'chatgpt'}>
     {#if resolvedPage.chatgpt}{@const Page = resolvedPage.chatgpt.default}<Page />{:else}{#await loadPage.chatgpt() then m}<m.default />{/await}{/if}
   </div>
 {/if}
 {#if (mountAgy || ui.screen === 'agy') && screenOn('agy')}
-  <div class="keep" class:dormant={ui.screen !== 'agy'} inert={ui.screen !== 'agy'}>
+  <div class="keep" data-keep="agy" class:dormant={ui.screen !== 'agy'} inert={ui.screen !== 'agy'}>
     {#if resolvedPage.agy}{@const Page = resolvedPage.agy.default}<Page />{:else}{#await loadPage.agy() then m}<m.default />{/await}{/if}
   </div>
 {/if}
 {#if (mountStudio || ui.screen === 'studio') && screenOn('studio')}
-  <div class="keep" class:dormant={ui.screen !== 'studio'} inert={ui.screen !== 'studio'}>
+  <div class="keep" data-keep="studio" class:dormant={ui.screen !== 'studio'} inert={ui.screen !== 'studio'}>
     {#if resolvedPage.studio}{@const Page = resolvedPage.studio.default}<Page />{:else}{#await loadPage.studio() then m}<m.default />{/await}{/if}
   </div>
 {/if}
 <!-- 插件应用分页：最近用过的两个保活，同上面的 .keep / dormant / inert -->
 {#each appMounted as k (k)}
-  <div class="keep" class:dormant={ui.screen !== k} inert={ui.screen !== k}><PluginAppPage appKey={k} /></div>
+  <div class="keep" data-keep={k} class:dormant={ui.screen !== k} inert={ui.screen !== k}><PluginAppPage appKey={k} /></div>
 {/each}
 {#if ui.screen === 'files'}
   <!-- 电脑版工作空间 FilesDesktop：Explorer 级信息密度 + 右键/键盘/拖拽。桌面壳（Electron）恒走它；

@@ -590,6 +590,11 @@ test('bridge 工具的审批文案：看得清要动什么、落在哪（终端�
   assert.equal(k('pr', { action: 'set_auto_merge', enabled: true }).verb, '开启自动合并');
   assert.equal(k('pr', { action: 'status' }).verb, '查看拉取请求');
   assert.equal(k('project_memory', { action: 'write', name: 'a.md' }).verb, '写入项目记忆');
+  assert.equal(k('media', { action: 'image', prompt: '江南' }).verb, '生成图片');
+  assert.equal(k('media', { action: 'models', kind: 'video' }).verb, '查媒体模型');
+  assert.equal(k('ui', { action: 'open', page: 'settings' }).verb, '带你去');
+  assert.equal(k('sessions', { action: 'start', title: '跑评测' }).verb, '另开 Claude 会话');
+  assert.equal(k('sessions', { action: 'read', to: 'sub' }).verb, '读取会话汇报');
   // bridge 操作：审批卡那一行带参数
   assert.match(k('call', { op: 'routines.create', args: { name: '晨报' } }).detail, /routines\.create .*晨报/);
   assert.equal(k('call', { op: 'routines.list' }).summary, 'routines.list');

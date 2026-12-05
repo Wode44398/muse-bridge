@@ -422,6 +422,44 @@ test('start_session 的说明不超过常驻工具的 4096 个字符；各参数
   }
 });
 
+test('start_session 的 model 参数说明随「发起新会话」范围变：开着才写 auto:<档>，关着只说 id、不再写 cheaper；项目协调者省略 = auto:normal；说明正文不受影响', async () => {
+  // 12-04：原先系统提示里另拼一句 SESSION_AUTO_LINE，参数说明却写「cheaper model id」，两处说法不一致；现在只写在参数说明里
+  const D = await import('../runtime/dispatch-policy.mjs');
+  const { START_DESC_MAX } = await import('./session-tools.mjs');
+  const modelDesc = (srv) => { const sh = srv.instance._registeredTools.start_session.inputSchema; return (sh.def?.shape || sh.shape).model.description; };
+  const AUTO = /auto:top \/ auto:hard \/ auto:normal \/ auto:light \(hardest \/ hard \/ routine \/ mechanical work; bridge turns it into a concrete model and reasoning effort/;
+  for (const policy of ['ask', 'direct']) {
+    const srv = setup(policy);
+    D._resetPolicyForTests();
+    const off = modelDesc(srv);                                             // 默认 session 范围关
+    assert.doesNotMatch(off, /auto:|cheaper/i);
+    assert.match(off, /full model id[^.]*\. Omit to inherit this session's model\.$/);
+    // 显式传 autoTiers（Claude 分页由 plan.mjs 传，进 warmSig）压过现读的策略
+    const forced = makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null, autoTiers: true });
+    assert.match(modelDesc(forced), AUTO);
+    // 不传就按这一刻的策略现算，门槛同 autoTarget：总开关 + session 范围
+    D.updatePolicy(ctx, { scope: { session: true } });
+    const on = makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null });
+    assert.match(modelDesc(on), AUTO);
+    assert.match(modelDesc(on), /Omit to inherit this session's model\.$/);
+    assert.doesNotMatch(modelDesc(makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null, autoTiers: false })), /auto:/);
+    // 项目协调者：范围开着时不写 model 实际按 auto:normal 开（spawnInner、THREAD_PICK_AUTO 同一说法），结尾不能再写「继承本会话」；
+    // 范围关着时 autoTarget 不换名，协调者照旧继承自己的模型
+    const coordOn = modelDesc(makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null, project: { policy }, autoTiers: true }));
+    assert.match(coordOn, AUTO);
+    assert.match(coordOn, /\. Omit = auto:normal\.$/);
+    assert.doesNotMatch(coordOn, /inherit/);
+    const coordOff = modelDesc(makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null, project: { policy }, autoTiers: false }));
+    assert.match(coordOff, /\. Omit to inherit this session's model\.$/);
+    D.updatePolicy(ctx, { enabled: false });
+    assert.doesNotMatch(modelDesc(makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null })), /auto:/);
+    // 参数说明不占常驻工具说明的 4096 上限：正文两种都一样长
+    assert.equal(on.instance._registeredTools.start_session.description, srv.instance._registeredTools.start_session.description);
+    assert.ok(on.instance._registeredTools.start_session.description.length <= START_DESC_MAX);
+    D._resetPolicyForTests();
+  }
+});
+
 test('start_session 常驻（不藏在 ToolSearch 后面）：先问我 / 直接开始档常驻，「只在我要求时」档照旧延迟加载', () => {
   // 10-21 真模型抽查（sonnet-5-5 / effort low）：工具藏在 ToolSearch 后面时，用户提了无关的大活也不 offer，常驻后照规矩弹卡
   const meta = (srv) => (srv.instance._registeredTools.start_session._meta || {})['anthropic/alwaysLoad'];

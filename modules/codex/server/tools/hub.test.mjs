@@ -122,6 +122,21 @@ test('执行：bridge.manual 免卡，结果回到 contentItems', async () => {
   assert.ok(textOf(r).length > 50);
 });
 
+test('精简目录：口语可查，完整列表保留危险标记并排除专用工具', async () => {
+  const run = hub.callHandler(admin, () => fakeGen({ approvalPolicy: 'on-request' }));
+  const manual = async (args) => {
+    const r = await run(call('manual', args, { namespace: 'bridge' }));
+    assert.equal(r.result.success, true);
+    return textOf(r);
+  };
+  const ops = await manual({ topic: 'ops' });
+  assert.match(ops, /routines\.delete（[^）]*⚠/);
+  assert.doesNotMatch(ops, /studio\.generate|devices\.run/);
+  assert.match(await manual({ q: '查额度' }), /`usage`/);
+  assert.match(await manual({ q: '停定时任务' }), /`routines\.update`/);
+  assert.match(await manual({ topic: 'routines.delete' }), /先征得用户同意/);
+});
+
 // 等这一轮的事件里出现审批卡，按 value 作答（同 approvals.test.mjs：直接了结待答表里那一条）
 async function answerCard(gen, value, n = 1) {
   for (let i = 0; i < 200; i++) {

@@ -5,7 +5,7 @@
 //   · agy 自带的生图（invoke_subagent 派 image-generator 子代理）——成品由服务端在子代理回报时随 background 事件带来，
 //     记在工具记录的 media 字段上（logic.js 的 applyAgyStreamEvent）。
 
-import { bridgeToolOf } from './logic.js';
+import { bridgeToolOf, bridgeMemberId } from './logic.js';
 
 const BRIDGE_KIND = { media_image: 'image', media_video: 'video', media_speech: 'speech', media_music: 'music' };
 const LINK_RE = /\[([^\]\r\n]*)\]\(((?:[^()\r\n]|\([^()\r\n]*\))+?)\)/g;
@@ -24,7 +24,8 @@ export const pathKey = (p) => String(p || '').replace(/\\/g, '/').replace(/^\/(?
 /** 这个工具调用是不是在生成媒体：{ kind, native, result } 或 null（result = 它是来取结果的 media_result） */
 export function mediaToolInfo(tool) {
   if (!tool) return null;
-  const b = bridgeToolOf(tool);
+  const raw = bridgeToolOf(tool);
+  const b = raw ? bridgeMemberId(raw, tool.args && typeof tool.args === 'object' ? tool.args : {}) : '';
   if (BRIDGE_KIND[b]) return { kind: BRIDGE_KIND[b], native: false, result: false };
   if (b === 'media_result') return { kind: '', native: false, result: true };
   const type = String(tool.args?.TypeName || tool.args?.typeName || '');

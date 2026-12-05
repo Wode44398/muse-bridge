@@ -12,7 +12,7 @@ import { spareRuns, sleep, warmRuns, warmStat, closeWarm } from './warm.mjs';
 export async function admitTurn(plan, req, res) {
   const {
     message, sessionId, model, attachments, source, origin, limitResume, restartResume, ctx, family, snap, isSpare, ownKey, permPolicy, turnPerm, billTo,
-    pIn, warmSig, sigDiff, chatPrefs, limitReplay, pageChat,
+    pIn, warmSig, sigDiff, chatPrefs, limitReplay, pageChat, turnClient,
   } = plan;
   if (isSpare) {
     // 已有同参数的预热进程：续期即可；参数变了（换模型/项目/开关）就换掉旧的。
@@ -41,8 +41,8 @@ export async function admitTurn(plan, req, res) {
   if (!sessionId && !isSpare && !snap && !family) {
     const sp = spareRuns.get(ctx.key);
     if (sp) {
-      if (sp.sig === warmSig && await sp.take({ res, message, attachments, pin: pIn, source, chatPrefs, origin, permMode: turnPerm.mode, limitReplay })) { handedTurn(req, sessionId, 'spare'); return true; }
-      console.log(`[claude] spare CLI not used (${sp.sig !== warmSig ? 'options changed: ' + sigDiff(sp.digest) : 'gone'}) — cold start`);
+      if (sp.sig === warmSig && await sp.take({ res, message, attachments, pin: pIn, source, chatPrefs, origin, client: turnClient, permMode: turnPerm.mode, limitReplay })) { handedTurn(req, sessionId, 'spare'); return true; }
+      console.log(`[claude] spare CLI not used (${sp.sig !== warmSig ? 'options changed: ' + sigDiff(sp.digest, sp.appendDigest) : 'gone'}) — cold start`);
       // 插件应用页面的对话签名对不上时不关它：那份预热是 Claude 页按自己选的项目 / 输入建议起的，留给那边的下一条消息；
       // 页面对话本来就在默认工作目录、不要输入建议，签名不一致是常态，关了只会让 Claude 页白等一次冷起。
       if (!pageChat || sp.sig === warmSig) sp.close();
@@ -58,10 +58,10 @@ export async function admitTurn(plan, req, res) {
     const w = warmRuns.get(ctx.key + '|' + sessionId);
     if (w) {
       const sp = sessionPaths(sessionId, ctx.cwd, ctx.configDir);
-      const why = w.sig !== warmSig ? 'options changed: ' + sigDiff(w.digest)
+      const why = w.sig !== warmSig ? 'options changed: ' + sigDiff(w.digest, w.appendDigest)
         : pendingRewindAnchor(sessionId) ? 'rewind pending'
           : (sp && warmStat(sp.file) !== w.stat()) ? 'transcript changed by someone else' : '';
-      if (!why && await w.take({ res, message, attachments, pin: pIn, source, chatPrefs, origin, family, permMode: turnPerm.mode, limitReplay, auto: !!limitResume })) { handedTurn(req, sessionId, 'warm'); return true; }
+      if (!why && await w.take({ res, message, attachments, pin: pIn, source, chatPrefs, origin, client: turnClient, family, permMode: turnPerm.mode, limitReplay, auto: !!limitResume })) { handedTurn(req, sessionId, 'warm'); return true; }
       console.log(`[claude] warm CLI ${sessionId.slice(0, 8)} not reused (${why || 'gone'}) — cold start`);
       await closeWarm(w);
     }
@@ -74,7 +74,7 @@ export async function admitTurn(plan, req, res) {
   // 活着的 CLI 开新一轮，后台任务照跑、完成时照常续轮汇报。以前这里一律顶掉上一轮，
   // 顶掉 = abort = CLI 连同后台任务一起被杀（维护者报：想接着聊只能先点停止，一停任务就没了）。
   if (prev && !prev.done && typeof prev.handoff === 'function') {
-    const took = await prev.handoff({ res, message, attachments, pin: pIn, source, model, chatPrefs, origin, family, permMode: turnPerm.mode, permPolicy, limitReplay, auto: !!limitResume });
+    const took = await prev.handoff({ res, message, attachments, pin: pIn, source, model, chatPrefs, origin, client: turnClient, family, permMode: turnPerm.mode, permPolicy, limitReplay, auto: !!limitResume });
     if (took === 'policy' || took === 'mode' || took === 'model' || took === 'busy') {
       genWrite(res, { type: 'error', kind: 'busy', title: '会话正在后台工作', message: took === 'policy'
         ? '这个会话在等后台任务做完。这条消息和它不是同一种发起方式（管理台代聊 / 本人发话），没有插进去，也没有打断它。等它做完再发，或先到该会话点「停止」。'

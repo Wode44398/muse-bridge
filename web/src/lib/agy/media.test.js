@@ -10,6 +10,9 @@ test('认媒体工具：bridge 的四样、取结果的 media_result、自带生
   assert.deepEqual(mediaToolInfo(tool()), { kind: 'image', native: false, result: false });
   assert.equal(mediaToolInfo(tool({ name: 'mcp_bridge_media_video' })).kind, 'video');
   assert.equal(mediaToolInfo(tool({ name: 'mcp_bridge_media_result' })).result, true);
+  assert.deepEqual(mediaToolInfo(tool({ name: 'mcp_bridge_media', args: { action: 'music' } })), { kind: 'music', native: false, result: false });
+  assert.equal(mediaToolInfo(tool({ name: 'mcp_bridge_media', args: { action: 'result', job: 'j1' } })).result, true);
+  assert.equal(mediaToolInfo(tool({ name: 'mcp_bridge_media', args: { action: 'models' } })), null);
   assert.deepEqual(mediaToolInfo({ name: 'invoke_subagent', args: { TypeName: 'image-generator' } }), { kind: 'image', native: true, result: false });
   assert.equal(mediaToolInfo({ name: 'invoke_subagent', args: { TypeName: 'research' } }), null);
   assert.equal(mediaToolInfo({ name: 'run_command', kind: 'execute', title: 'echo mcp_bridge_media_image' }), null, '命令标题里带这串字不算');

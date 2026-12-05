@@ -10,7 +10,7 @@ import path from 'node:path';
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-guard-'));
 process.env.BRIDGE_DATA_ROOT = path.join(tmp, 'data');
 const { guardDecision, agyPathReadings } = await import('./policy.mjs');
-const { installGuard, GUARD_HOOK_NAME } = await import('./install.mjs');
+const { installGuard, GUARD_HOOK_NAME, GUARD_DEADLINE_MS } = await import('./install.mjs');
 
 after(() => { rmSync(tmp, { recursive: true, force: true }); });
 
@@ -195,7 +195,7 @@ function runHook(configDir, payload) {
   });
 }
 
-test('钩子脚本：照 bridge 的结论输出；bridge 不应答、回错、回的不是结论时一律非零退出（agy 把钩子失败当成不执行）', async () => {
+test('钩子脚本：照 bridge 的结论输出；bridge 不应答、回错、回的不是结论时一律写出拒绝（新版 agy 把钩子失败当放行）', async () => {
   let mode = 'pass';
   const seen = [];
   const server = http.createServer((req, res) => {
@@ -238,21 +238,38 @@ test('钩子脚本：照 bridge 的结论输出；bridge 不应答、回错、�
   assert.ok(/^[\x20-\x7e]*$/.test(no.out), '写给 agy 的结论只能有 ASCII（Windows 上它按系统代码页读，直接写中文会读坏）');
   for (const r of [await runHook(configDir, 'not json at all')]) assert.ok(/^[\x00-\x7e]*$/.test(r.err), '报错也只用 ASCII');
 
+  // 出错一律明确写出 deny 再正常退出：agy 1.5.2x 把钩子非零退出 / 超时当成放行（实测 1.5.25），只有 deny 新旧版都认
+  const deniedByError = (r, what) => {
+    assert.equal(r.code, 0, what);
+    assert.ok(/^[\x20-\x7e]*$/.test(r.out), what + '：结论只能有 ASCII');
+    const d = JSON.parse(r.out);
+    assert.equal(d.decision, 'deny', what);
+    assert.match(d.reason, /bridge guard: /, what + '：拒绝理由里带上出错原因');
+    return d;
+  };
   for (const m of ['http500', 'garbage', 'notok']) {
     mode = m;
-    const r = await runHook(configDir, payload);
-    assert.notEqual(r.code, 0, m);
-    assert.equal(r.out, '', m + ' 不能输出任何结论');
+    deniedByError(await runHook(configDir, payload), m);
   }
   mode = 'pass';
-  assert.notEqual((await runHook(configDir, 'not json at all')).code, 0, '调用内容坏了');
+  deniedByError(await runHook(configDir, 'not json at all'), '调用内容坏了');
+
+  // bridge 一直不应答：在 agy 的超时之前自己先拒（不然新版 agy 超时后会放行）
+  assert.ok(hooks[GUARD_HOOK_NAME].PreToolUse[0].hooks[0].timeout * 1000 > GUARD_DEADLINE_MS, '给 agy 的超时要比钩子自己的时限长');
+  const hang = http.createServer(() => {});
+  await new Promise((r) => hang.listen(0, '127.0.0.1', r));
+  const hangDir = path.join(tmp, 'tenant-hang', 'config');
+  installGuard({ configDir: hangDir, api: `http://127.0.0.1:${hang.address().port}`, token: 'dvt1.agy.x.y', deadlineMs: 1500 });
+  const t0 = Date.now();
+  deniedByError(await runHook(hangDir, payload), 'bridge 不应答');
+  assert.ok(Date.now() - t0 < 6000, '到时限就拒，不等 agy 超时');
+  hang.closeAllConnections?.();
+  await new Promise((r) => hang.close(r));
 
   await new Promise((r) => server.close(r));
-  const down = await runHook(configDir, payload);
-  assert.notEqual(down.code, 0, 'bridge 连不上');
-  assert.equal(down.out, '');
+  deniedByError(await runHook(configDir, payload), 'bridge 连不上');
 
   // 配置丢了
   rmSync(path.join(configDir, 'guard.json'));
-  assert.notEqual((await runHook(configDir, payload)).code, 0);
+  deniedByError(await runHook(configDir, payload), '配置丢了');
 });

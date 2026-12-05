@@ -860,7 +860,13 @@ void main(){
   };
   wp.on('lum', (t) => { try { if (window.onthemecross) window.onthemecross(t === 'dark'); } catch {} });
   // 尺寸变了当场补一帧（改画布宽高会清空它），玻璃也跟着拷
-  new ResizeObserver(() => { if (!wp.running) return; wp.resize(); try { if (window.__fluxFrame) window.__fluxFrame(); } catch {} }).observe(canvas);
+  new ResizeObserver((es) => {
+    if (!wp.running) return;
+    // 宿主把主页 display:none 时量出来是 0：别跟着缩成 2×2 重建，露面时尺寸原样回来就什么都不用做（同 moondust.js / drift.js）
+    const box = es[es.length - 1]?.contentRect;
+    if (box && (box.width < 2 || box.height < 2)) return;
+    wp.resize(); try { if (window.__fluxFrame) window.__fluxFrame(); } catch {}
+  }).observe(canvas);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); wp.stop(); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 

@@ -87,7 +87,13 @@ const PARAM_DESC = {
   context: '"fresh" (default): the new session sees only your prompt + background. "fork": it starts from a copy of this conversation (up to the user\'s latest message) + your prompt.',
   use_worktree: '"fresh" only: true = its own git worktree (a new branch, cut from this session\'s base branch; uncommitted edits stay here); false = it works in this session\'s folder (tell it which files are its own). Omitted = true when this session is itself in a worktree, else false. A "fork" from a worktree session always gets a new worktree cut from this session\'s branch tip (commit first).',
   project: '"fresh" only: run it in another of the user\'s projects (workspaces) — its folder, its CLAUDE.md and memory — instead of this session\'s folder. Give the project\'s name or id (list_sessions lists them). It is still your child session: its report comes back to you the same way and send_message works. Omit to stay in this session\'s project. With use_worktree:true it gets its own worktree cut from that project\'s current branch.',
-  model: 'Optional cheaper model id (e.g. a Sonnet or Haiku id) for mechanical or read-only work. Omit to inherit this session\'s model.',
+  // 12-04：调用策略「发起新会话」范围开着才说 auto:<档>（原来另拼在系统提示会话协作段末尾，见 claude-turn-settings 的说明）；
+  // 关着时也不再写「cheaper」——选哪个模型看任务，不该暗示只往便宜里挑。sonnet 这类别名 spawn 不认（只收白名单 id），所以只说 id。
+  // 项目协调者在 auto 开着时，不写 model 实际按 auto:normal 开（spawnInner 的 project && !a.model），系统提示 THREAD_PICK_AUTO 也这么说；
+  // 结尾照写「继承本会话」就和这两处打架，协调者会以为省略就是跟自己同一个模型。范围关着时 autoTarget 不换名，协调者照旧继承。
+  model: (auto, project = false) => 'Optional model for the new session: a full model id (claude-…, or custom:<service>:<model> for a configured third-party model)'
+    + (auto ? ', or auto:top / auto:hard / auto:normal / auto:light (hardest / hard / routine / mechanical work; bridge turns it into a concrete model and reasoning effort per the user\'s dispatch policy)' : '')
+    + (auto && project ? '. Omit = auto:normal.' : '. Omit to inherit this session\'s model.'),
   files: `Text files (absolute, or relative to this session's folder; UTF-8 or GBK) whose full text is put into the new session's first message after the brief, so it starts with them already read — use it for what the session must work from, especially with a mode that has no file tools. Up to ${FILES_MAX} files / ${FILES_CAP} characters in total; you only see the paths.`,
   // 11-03 跨 agent：这个身份开着 dimensio 时多一个 agent 参数（只对 user_asked、fresh）
   agent: '"claude" (default) or "dimensio". "dimensio" (only with initiation "user_asked" and context "fresh"): start it as a dimensio session — bridge\'s other agent, running on the user\'s dimensio model and tools — instead of a Claude one, when the user asks for dimensio. project is then the name or id of one of the user\'s dimensio projects (omit for dimensio\'s default workspace). Its report, send_message and read_session work the same.',
@@ -199,12 +205,23 @@ function briefError({ prompt, background, context, useWorktree, project, agent, 
   return '';
 }
 
+// 调用策略的总开关和「发起新会话」范围都开着：start_session 的 model 才认 auto:<档>（读不到策略按没开算）
+export function sessionAutoOn(ctx) {
+  try {
+    const pol = policyFor(ctx);
+    return !!pol && pol.enabled === true && !!pol.scope && pol.scope.session === true;
+  } catch { return false; }
+}
+
 // project：这是项目对话（协调者，runtime/project-mode.mjs）——{ policy }（项目设置定的档位，默认直接开）。
 // 项目里三处和普通会话不同：① 讨论串默认各开自己的 worktree（不是 git 仓库就退回共用目录）；② 每条用户消息之后自动开的名额更大；
 // ③ 讨论串汇报 / 发消息唤醒的轮（inbox 且全部来自它自己的讨论串）也能接着派活——协调者本来就靠汇报推进，
 // 失控靠同时在跑 / 每日新开 / 连续自动续轮三道上限兜（session-family.spawnLimit / wake）。
-export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null } = {}) => {
+// autoTiers：调用策略的「发起新会话」范围开没开（决定 model 参数说明里有没有 auto:<档>）。Claude 分页由 plan.mjs 算好传进来
+// （它同时进 warmSig：工具定义在 CLI 起来时就定了，范围一变得冷起）；别的调用方不传就按这一刻的策略现算，门槛同 autoTarget。
+export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, autoTiers } = {}) => {
   const policy = project && POLICIES.has(project.policy) ? project.policy : sessionPolicy(ctx);
+  if (typeof autoTiers !== 'boolean') autoTiers = sessionAutoOn(ctx);
   const dim = dimensioAvailable(ctx);   // 这个身份开着 dimensio：start_session 多一个 agent 参数
   const modes = runModesFor(ctx);       // 插件登记的运行模式：有可选的才多一个 mode 参数
   // mode 参数 → 形态（'mode:<插件>/<模式>'）：认模式 id（「blank」）、完整形态或菜单名；认不出 / 撞名 → { err }
@@ -249,8 +266,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null }
   function autoTarget(name) {
     if (!isAutoModel(name)) return null;
     try {
-      const pol = policyFor(ctx);
-      if (!pol || pol.enabled !== true || !pol.scope || pol.scope.session !== true) return null;
+      if (!sessionAutoOn(ctx)) return null;
       const owner = customOwner(ctx);
       if (!owner) return null;
       notePolicyOwner(owner, ctx);
@@ -505,7 +521,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null }
         branch_name: z.string().optional().describe('With a worktree only: a short slug for its branch (the prefix and a suffix are added).'),
         project: z.string().optional().describe(PARAM_DESC.project),
         ...(policy === 'onRequest' ? {} : { tldr: z.string().optional().describe('"own_initiative" only: one line shown under the card title — why you suggest it now. No file paths or code.') }),
-        model: z.string().optional().describe(PARAM_DESC.model),
+        model: z.string().optional().describe(PARAM_DESC.model(autoTiers, !!project)),
         ...(project ? { effort: z.string().optional().describe('Optional reasoning effort for this thread: low, medium, high, xhigh or max. Pick it by how hard the work is; omit to use the same as yours (or the auto:<tier> one).') } : {}),
         name: z.string().optional().describe('Optional short handle ([a-z0-9-], ≤24), e.g. "api-tests". Derived from the title when omitted.'),
         ...(dim ? { agent: z.enum(['claude', 'dimensio']).optional().describe(PARAM_DESC.agent) } : {}),

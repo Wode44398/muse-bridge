@@ -22,7 +22,7 @@ import { deferredModeFor, bindModeControl } from '../../runtime/permissions.mjs'
 import { cardOf } from '../../plugins/tool-card.mjs';
 import { saveToolImages } from '../../runtime/tool-images.mjs';
 import { emitTaskEvent } from './task-events.mjs';
-import { announceStart, recordPrefs, recordOrigin } from './turn-ledger.mjs';
+import { announceStart, recordPrefs, recordPhoneTools, recordOrigin } from './turn-ledger.mjs';
 import { notePermMode } from './permission.mjs';
 import { onBgTasksChanged, noteTaskNotification } from './bg-hold.mjs';
 import { markPluginOrigin } from './plugin-origin.mjs';
@@ -115,6 +115,7 @@ function onInit(run, msg) {
   run.gen.sessionId = msg.session_id;
   announceStart(run);   // 新会话/分叉后 id 才定下来——总线补播，别的设备这才认得出该挂哪一轮
   recordPrefs(run);     // 新会话此刻才有 id——把本轮选择器记忆落上
+  recordPhoneTools(run); // 同上：本轮挂上的手机工具组粘到会话上
   recordOrigin(run);    // 同上：这条消息的发送端
   markBridgeSession(msg.session_id); // this conversation was started from the phone
   markPluginOrigin(run, msg.session_id);

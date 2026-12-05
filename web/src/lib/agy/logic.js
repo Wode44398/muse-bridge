@@ -81,11 +81,16 @@ export const clipLine = clip;
 // bridge 工具 → 一行人话：图标 + 动词 + 对象。detail 给审批卡那一行（替掉「Run mcp_bridge_x」）。
 // group：折叠汇总里归到哪一句（step-summary.js）。不给的话浏览器会被数成「网络检索」、查手册被数成「读取文件」。
 // 合并成一个按 action 分派的几族（服务端 modules/agy/server/mcp/catalog.mjs 的 AGY_TOOL_FAMILIES，改那边要一起改）：
-// 文案照原工具来（pr + action:"status" → pr_status）
-const FAMILY_PREFIX = Object.freeze({ pr: 'pr_', project_memory: 'project_memory_', phone_files: 'phone_' });
+// 文案照原工具来（pr + action:"status" → pr_status、sessions + action:"start" → start_session）
+const FAMILY_PREFIX = Object.freeze({ pr: 'pr_', project_memory: 'project_memory_', phone_files: 'phone_', media: 'media_', ui: 'ui_' });
+const FAMILY_ACTIONS = Object.freeze({
+  sessions: Object.freeze({ start: 'start_session', send: 'send_message', list: 'list_sessions', read: 'read_session', dismiss: 'dismiss_task' }),
+});
 export function bridgeMemberId(id, a = {}) {
-  const prefix = FAMILY_PREFIX[id];
   const act = String(a?.action || '').trim().toLowerCase();
+  const mapped = FAMILY_ACTIONS[id]?.[act];
+  if (mapped) return mapped;
+  const prefix = FAMILY_PREFIX[id];
   return prefix && /^[a-z_]+$/.test(act) ? prefix + act : id;
 }
 function bridgeToolMeta(id0, a = {}) {

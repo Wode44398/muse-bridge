@@ -30,7 +30,7 @@ import { makeVisualizeMcp } from '@bridge/core/mcp/visualize.mjs';
 import { getSessionMeta } from '../sessions.mjs';
 import { agyWording, rewordResult } from './wording.mjs';
 import {
-  AGY_DOCS_TOOL, agyTokenEstimate, compactAgyTool, mergeFamilies, familyOf, expandFamilyCall, fitBridgeShare,
+  AGY_DOCS_TOOL, agyTokenEstimate, compactAgyTool, mergeFamilies, familyOf, actionOfMember, familyActions, expandFamilyCall, fitBridgeShare,
 } from './catalog.mjs';
 import { localToolCatalog } from './agy-bridge-tools.mjs';
 import { SESSIONS_GROUP } from './groups/sessions.mjs';
@@ -243,7 +243,8 @@ async function toolDocsResult(ctx, settings, cwd, name) {
   const want = String(name || '').trim().replace(/^mcp_bridge_/, '');
   if (cappedNames.has(want)) return { isError: true, content: [{ type: 'text', text: `${want} 这次没列进工具清单：bridge 的工具总量超出了 Antigravity 的工具清单上限，先让出了它，这一轮调不了。` }] };
   const all = [...localFullTools(), ...await fullHubTools(ctx, settings, cwd)];
-  const t = all.find((x) => x.name === want);
+  // 既支持按合并名查（如 media / sessions），也兼容按原成员名查（如 media_image / start_session）直接返回所属合并工具全文
+  const t = all.find((x) => x.name === want) || all.find((x) => Array.isArray(x._members) && x._members.some((m) => m.name === want));
   if (!t) {
     return { isError: true, content: [{ type: 'text', text: `没有叫 ${want || '(空)'} 的 bridge 工具。可查：${all.map((x) => x.name).join('、')}` }] };
   }
@@ -251,7 +252,7 @@ async function toolDocsResult(ctx, settings, cwd, name) {
   const fam = familyOf(t.name);
   const text = fam && Array.isArray(t._members)
     ? `# ${t.name}\n\n${agyWording(t.description)}\n\n调用：action 选下面一节的名字，其余参数照那一节写。\n\n`
-      + t._members.map((m) => `## action: "${m.name.slice(fam.prefix.length)}"\n\n${docOf({ ...m, description: agyWording(m.description || '') })}`).join('\n\n')
+      + t._members.map((m) => `## action: "${actionOfMember(fam, m.name)}"\n\n${docOf({ ...m, description: agyWording(m.description || '') })}`).join('\n\n')
     : `# ${t.name}\n\n${docOf(t)}`;
   return { content: [{ type: 'text', text }] };
 }
@@ -359,7 +360,7 @@ export async function callHubTool(ctx, gen, { group, toolName, settings, family 
   if (family) {
     // 合并工具：按 action 换回原工具，参数去掉 action 原样交给它（必填项由原工具自己校验）
     const x = expandFamilyCall(family.name, args);
-    const actions = family.members.map((m) => m.slice(family.prefix.length));
+    const actions = familyActions(family);
     if (!x?.member) return { isError: true, content: [{ type: 'text', text: `${family.name} 的 action 只能是 ${actions.join(' / ')}（收到：${String(args?.action ?? '') || '空'}）。` }] };
     const sub = await resolveHubTool(ctx, settings || {}, x.member, { cwd });
     if (!sub) return { isError: true, content: [{ type: 'text', text: hubToolUnavailableReason(ctx, settings || {}, x.member) }] };

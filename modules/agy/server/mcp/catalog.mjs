@@ -29,13 +29,43 @@ export function agyDeclUnits(tool) {
 
 // ── 精简 ────────────────────────────────────────────────────────────────────
 const COMPACT_OVER = 450;   // 粗估超过这个数的工具才精简
-export const firstPara = (text, max = 260) => {
+// device_browser 与同场的 browser 参数完全同构：只留自身特有字段的短说明，其余字段走纯类型骨架，给全场最大的工具减重
+const DEVICE_BROWSER_OWN_KEYS = new Set(['action', 'actions', 'device', 'browser']);
+// Zod 转 JSON Schema 时附带的非语义校验元字段（如 z.int() 的 ±MAX_SAFE_INTEGER）：剥掉既省声明体积，也避免虚增份额估算
+const DROP_SCHEMA_KEYS = new Set(['$schema', 'propertyNames']);
+const isSafeIntBound = (k, v) => (k === 'minimum' || k === 'maximum') && typeof v === 'number' && Math.abs(v) >= 9007199254740991;
+
+export function stripSchemaNoise(schema) {
+  let changed = false;
+  const walk = (o) => {
+    if (Array.isArray(o)) {
+      const next = o.map(walk);
+      return next.some((v, i) => v !== o[i]) ? next : o;
+    }
+    if (!o || typeof o !== 'object') return o;
+    let dirty = false;
+    const r = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (DROP_SCHEMA_KEYS.has(k) || isSafeIntBound(k, v)) { dirty = true; changed = true; continue; }
+      const nv = walk(v);
+      if (nv !== v) dirty = true;
+      r[k] = nv;
+    }
+    return dirty ? r : o;
+  };
+  const out = walk(schema);
+  return changed ? out : schema;
+}
+
+// 精简版只留说明的第一段、最多这么长：合并工具的总说明（AGY_TOOL_FAMILIES）要写成一段且不超过它，不然会被截掉后半句
+export const COMPACT_DESC_MAX = 260;
+export const firstPara = (text, max = COMPACT_DESC_MAX) => {
   const p = String(text || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
   return p.length > max ? p.slice(0, max).replace(/[，,；;。.\s]*$/, '') + '…' : p;
 };
 // batch 单步的字段骨架：只留字段名与类型（不带说明、不带枚举，单步 action 的枚举另留）。
 // agy 把对象的 properties 当成封闭表：没列的字段一律「additional properties not allowed」，在 agy 那头就拒了，
-// 根本到不了 bridge（11-22 反馈：batch 里写 text / ref / x 全被拦，多步只能一轮一步）。所以字段名一个都不能省。
+// 根本到不了 bridge。所以字段名一个都不能省。
 function fieldSkeleton(v) {
   if (!v || typeof v !== 'object') return {};
   if (Array.isArray(v.anyOf)) return { anyOf: v.anyOf.map(fieldSkeleton) };
@@ -46,14 +76,21 @@ function fieldSkeleton(v) {
   return out;
 }
 // 参数表精简：只留结构（类型、枚举、必填），参数说明只留 30 字以内的；batch 单步只留字段骨架（见上）
-function compactSchema(schema) {
-  const walk = (o, depth) => {
-    if (Array.isArray(o)) return o.map((x) => walk(x, depth));
+function compactSchema(schema, { keepDescKeys = null } = {}) {
+  const walk = (o, depth, propKey = '') => {
+    if (Array.isArray(o)) return o.map((x) => walk(x, depth, propKey));
     if (!o || typeof o !== 'object') return o;
     const r = {};
     for (const [k, v] of Object.entries(o)) {
-      if (k === 'description') { if (depth > 0 && typeof v === 'string' && v.length <= 30) r[k] = v; continue; }
-      r[k] = k === 'properties' ? Object.fromEntries(Object.entries(v || {}).map(([pk, pv]) => [pk, walk(pv, depth + 1)])) : walk(v, depth);
+      if (DROP_SCHEMA_KEYS.has(k) || isSafeIntBound(k, v)) continue;
+      if (k === 'description') {
+        const allowKey = !keepDescKeys || keepDescKeys.has(propKey);
+        if (depth > 0 && allowKey && typeof v === 'string' && v.length <= 30) r[k] = v;
+        continue;
+      }
+      r[k] = k === 'properties'
+        ? Object.fromEntries(Object.entries(v || {}).map(([pk, pv]) => [pk, walk(pv, depth + 1, depth === 0 ? pk : propKey)]))
+        : walk(v, depth, propKey);
     }
     return r;
   };
@@ -75,18 +112,22 @@ function compactSchema(schema) {
   return out;
 }
 export function compactAgyTool(tool) {
-  const cost = agyTokenEstimate(tool.description) + agyTokenEstimate(tool.inputSchema);
-  if (cost <= COMPACT_OVER) return tool;
+  const cleanSchema = stripSchemaNoise(tool.inputSchema);
+  const cost = agyTokenEstimate(tool.description) + agyTokenEstimate(cleanSchema);
+  if (cost <= COMPACT_OVER) {
+    return cleanSchema === tool.inputSchema ? tool : { ...tool, inputSchema: cleanSchema };
+  }
   return {
     ...tool,
     description: `${firstPara(tool.description)}\n（精简版说明：动作、参数含义与注意事项先调 ${AGY_DOCS_TOOL}(name:"${tool.name}") 看完整说明。）`,
-    inputSchema: compactSchema(tool.inputSchema),
+    inputSchema: compactSchema(cleanSchema, tool.name === 'device_browser' ? { keepDescKeys: DEVICE_BROWSER_OWN_KEYS } : undefined),
   };
 }
 
 // ── 合并 ────────────────────────────────────────────────────────────────────
-// 合成一个工具的几族：对外只剩 name，action = 原工具名去掉 prefix。审批、手动允许、通知与界面文案一律先换回原工具名再判
-//（memberToolName），口径与合并前完全一样。前端 web/src/lib/agy/logic.js 的 FAMILY_PREFIX 是同一张表（改这里要一起改）。
+// 合成一个工具的几族：对外只剩 name，action 映射回原工具名（同前缀族去 prefix，异名族走 actions 表）。
+// 审批、手动允许、通知与界面文案一律先换回原工具名再判（memberToolName），口径与合并前完全一样。
+// 前端 web/src/lib/agy/logic.js 的 FAMILY_PREFIX / FAMILY_ACTIONS 是同一张表（改这里要一起改）。
 export const AGY_TOOL_FAMILIES = Object.freeze([
   {
     name: 'pr',
@@ -106,6 +147,31 @@ export const AGY_TOOL_FAMILIES = Object.freeze([
     members: ['phone_list', 'phone_read', 'phone_write', 'phone_scan', 'phone_delete'],
     description: '发起这次对话的那台手机上【系统选择器已授权的文件夹】里的文件，按 action 分：list 列一层目录（path 留空列出已授权根位置 @rN）；read 读文件（默认 utf8，二进制用 encoding:"base64"）；write 覆盖写入；scan 递归找大文件（minSizeMB、limit）；delete 删除（不可撤回，先向用户列出路径与体积并得到确认）。访问不了 Android/data 等私有缓存。',
   },
+  {
+    name: 'media',
+    prefix: 'media_',
+    members: ['media_image', 'media_video', 'media_speech', 'media_music', 'media_result', 'media_models'],
+    description: '使用 Bridge Media Studio 生成或查询媒体，按 action 分：image 生成或改图片（普通出一张图用自带 image-generator；改图/参考图用 inputs，续改用 continueFrom）；video 生成视频（按秒计费，用户未明说先确认）；speech 文字合成语音；music 生成音乐（按次计费，用户未明说先确认）；result 按任务 id（job）取尚未跑完的生成结果，勿重发；models 查询可用模型、支持素材与 params 参数表。',
+  },
+  {
+    name: 'ui',
+    prefix: 'ui_',
+    members: ['ui_view', 'ui_open', 'ui_toast'],
+    description: '查看或引导用户的 Bridge 界面，按 action 分：view 查看当前所在分页、打开的文件夹与预览文件；open 在用户要求引导或展示时打开分页、会话、文件或文件夹（page / session / file / folder 四选一；file / folder 相对当前会话工作目录，人在 Antigravity 页时于右侧文件卡打开）；toast 弹出底部短提示（text）。',
+  },
+  {
+    name: 'sessions',
+    prefix: '',
+    actions: Object.freeze({
+      start: 'start_session',
+      send: 'send_message',
+      list: 'list_sessions',
+      read: 'read_session',
+      dismiss: 'dismiss_task',
+    }),
+    members: ['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task'],
+    description: '在 Claude 分页开启并协作后台子会话（仅用户要求另开或并行时用），按 action 分：start 开启子会话（看不到当前对话，title / prompt / background 必填，汇报自动作为新消息转回，勿轮询）；send 向子会话发消息（to + message）；list 列出已开会话与可用 Claude 项目；read 读取会话最新回复（to）；dismiss 撤回待开始任务（task_id）。',
+  },
 ]);
 const FAMILY_BY_NAME = new Map(AGY_TOOL_FAMILIES.map((f) => [f.name, f]));
 const FAMILY_OF_MEMBER = new Map(AGY_TOOL_FAMILIES.flatMap((f) => f.members.map((m) => [m, f])));
@@ -113,14 +179,30 @@ const FAMILY_OF_MEMBER = new Map(AGY_TOOL_FAMILIES.flatMap((f) => f.members.map(
 export const familyOf = (name) => FAMILY_BY_NAME.get(String(name || '')) || null;
 export const familyOfMember = (name) => FAMILY_OF_MEMBER.get(String(name || '')) || null;
 
+export function actionOfMember(fam, memberName) {
+  if (!fam || !memberName) return '';
+  if (fam.actions) {
+    for (const [act, m] of Object.entries(fam.actions)) if (m === memberName) return act;
+    return '';
+  }
+  return memberName.startsWith(fam.prefix) ? memberName.slice(fam.prefix.length) : '';
+}
+
+export function familyActions(fam, memberNames = fam?.members || []) {
+  return memberNames.map((m) => actionOfMember(fam, typeof m === 'string' ? m : m?.name)).filter(Boolean);
+}
+
 /** 合并工具的一次调用 → { member: 原工具名（action 不认识时为 ''）, args: 去掉 action 的参数 }；不是合并工具返回 null。 */
 export function expandFamilyCall(name, args = {}) {
   const fam = familyOf(name);
   if (!fam) return null;
   const a = args && typeof args === 'object' ? args : {};
   const { action, ...rest } = a;
-  const member = fam.prefix + String(action || '').trim().toLowerCase();
-  return { family: fam, member: fam.members.includes(member) ? member : '', args: rest };
+  const act = String(action || '').trim().toLowerCase();
+  const member = fam.actions
+    ? (fam.actions[act] || '')
+    : (act && fam.members.includes(fam.prefix + act) ? fam.prefix + act : '');
+  return { family: fam, member, args: rest };
 }
 
 /** 审批 / 文案用的工具名：合并工具按 action 换回原工具名，action 不认识就原样（按合并名判，偏保守）；其余原样。 */
@@ -142,9 +224,10 @@ export function mergeFamilies(tools) {
     if (done.has(fam.name)) continue;
     done.add(fam.name);
     const members = fam.members.map((n) => tools.find((x) => x.name === n)).filter(Boolean);
-    const properties = { action: { type: 'string', enum: members.map((m) => m.name.slice(fam.prefix.length)) } };
+    const properties = { action: { type: 'string', enum: familyActions(fam, members) } };
     for (const m of members) {
-      for (const [k, v] of Object.entries(m.inputSchema?.properties || {})) if (k !== 'action' && !(k in properties)) properties[k] = v;
+      const clean = stripSchemaNoise(m.inputSchema);
+      for (const [k, v] of Object.entries(clean?.properties || {})) if (k !== 'action' && !(k in properties)) properties[k] = v;
     }
     const { name: _n, description: _d, inputSchema: _s, annotations: _a, ...extra } = t;   // _group 这类内部字段沿用第一个成员的
     out.push({ ...extra, name: fam.name, description: fam.description, inputSchema: { type: 'object', properties, required: ['action'] }, _members: members });
@@ -162,12 +245,10 @@ const NEVER_YIELD = new Set([
   'browser', 'device_browser', 'terminal', 'workspace', 'manual', 'call', AGY_DOCS_TOOL,
   'device_devices', 'device_inspect', 'device_act', 'device_shell', 'device_files', 'device_ports',
 ]);
-// 成对 / 成组才有用的，要让一起让
-const unitOf = (name) => (name.startsWith('visualize_') ? 'visualize'
-  : ['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task'].includes(name) ? 'sessions'
-  : name);
-// 先让的排前面
-const YIELD_ORDER = ['pr', 'project_memory', 'media_music', 'media_speech', 'phone_files', 'plugin_', 'ext_', 'media_video', 'visualize', 'sessions'];
+// 成对才有用的，要让一起让（会话协作、媒体等同族工具已合并成一个，见上面 AGY_TOOL_FAMILIES）
+const unitOf = (name) => (name.startsWith('visualize_') ? 'visualize' : name);
+// 先让的排前面（媒体合并后整族一起让：让它之前先让掉插件与远程连接器）
+const YIELD_ORDER = ['pr', 'project_memory', 'phone_files', 'ui', 'plugin_', 'ext_', 'media', 'visualize', 'sessions'];
 function yieldRank(unit) {
   const i = YIELD_ORDER.findIndex((k) => (k.endsWith('_') ? unit.startsWith(k) : unit === k));
   return i < 0 ? YIELD_ORDER.length : i;

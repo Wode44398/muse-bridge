@@ -79,7 +79,11 @@ export function showWidgetResult(args) {
   return { content: [{ type: 'text', text: RENDERED }] };
 }
 
-/** platform：本轮发起端（'mobile' | 'desktop'）——模型没传或传 unknown 时用它。 */
+/**
+ * platform：本轮发起端（'mobile' | 'desktop'）——模型没传或传 unknown 时用它。
+ * 也可以传一个函数，每次调用 read_me 现取（agents/claude/options.mjs 按 run.turnClient 读本轮来源）：
+ * 平台不再进启动参数签名，同一会话手机 / 电脑换着发不用冷起，读到的仍是这一轮的发起端。工具说明本身与平台无关。
+ */
 export const makeVisualizeMcp = ({ platform = 'desktop' } = {}) => createSdkMcpServer({
   name: VIZ_SERVER,
   version: '1.0.0',
@@ -88,7 +92,7 @@ export const makeVisualizeMcp = ({ platform = 'desktop' } = {}) => createSdkMcpS
     tool('read_me', READ_DESC, {
       modules: z.array(z.enum(MODULES)).optional().describe('Which guide modules to load. Pick every one that fits.'),
       platform: z.enum(PLATFORMS).optional().describe('Where the visual will be shown. Leave it out (or "unknown"): the app already knows which device the user is on and returns the matching guide ("mobile" = phone, ≈380px wide). Pass a value only to deliberately draw for the other layout.'),
-    }, async (args) => readMeResult(args, platform), { annotations: { readOnlyHint: true } }),
+    }, async (args) => readMeResult(args, typeof platform === 'function' ? platform() : platform), { annotations: { readOnlyHint: true } }),
     tool('show_widget', SHOW_DESC, {
       loading_messages: z.array(z.string()).min(1).max(4).describe(LOADING_DESC),
       title: z.string().describe(TITLE_DESC),

@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const HOOK_SRC = fileURLToPath(new URL('./guard-hook.cjs', import.meta.url));
 export const GUARD_HOOK_NAME = 'bridge-guard';
+// 钩子自己的总时限要比给 agy 的超时短一截：agy 1.5.2x 把钩子超时当成放行（见 guard-hook.cjs），所以必须由钩子先拒
+export const GUARD_DEADLINE_MS = 20_000;
+const AGY_HOOK_TIMEOUT_S = 30;
 
 /**
  * configDir  <gemini 目录>/config
@@ -16,11 +19,11 @@ export const GUARD_HOOK_NAME = 'bridge-guard';
  * token      这个用户的按人令牌（runtime/agent-device-token.mjs）：守卫出示它，bridge 据此认出是谁的会话
  * nodePath   跑守卫脚本的 node（默认就是 bridge 自己这个）
  */
-export function installGuard({ configDir, api, token, nodePath = process.execPath, platform = process.platform } = {}) {
+export function installGuard({ configDir, api, token, nodePath = process.execPath, platform = process.platform, deadlineMs = GUARD_DEADLINE_MS } = {}) {
   if (!configDir || !api || !token) throw new Error('installGuard: 缺少 configDir / api / token');
   mkdirSync(configDir, { recursive: true });
   copyFileSync(HOOK_SRC, path.join(configDir, 'guard-hook.cjs'));
-  writeFileSync(path.join(configDir, 'guard.json'), JSON.stringify({ api, token }), { encoding: 'utf8', mode: 0o600 });
+  writeFileSync(path.join(configDir, 'guard.json'), JSON.stringify({ api, token, deadlineMs }), { encoding: 'utf8', mode: 0o600 });
 
   // agy 用 cmd /c（Windows）或 sh -c 跑钩子命令，工作目录是 hooks.json 所在目录。
   // node 的路径常带空格（Program Files），直接写进命令行要过两层引号规则；包一层同目录的启动脚本最省事。
@@ -36,8 +39,9 @@ export function installGuard({ configDir, api, token, nodePath = process.execPat
   }
   const hooks = {
     [GUARD_HOOK_NAME]: {
-      // matcher "*" = 所有工具；超时给足（冷启动一个 node 进程 + 一次本机请求），超时同样算失败 = 拒绝
-      PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: 15 }] }],
+      // matcher "*" = 所有工具；超时给足（冷启动一个 node 进程 + 一次本机请求）。新版 agy 超时 = 放行，
+      // 所以真正的时限在钩子里（deadlineMs，到点自己写出拒绝），这里只是兜底，比它长
+      PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: Math.max(AGY_HOOK_TIMEOUT_S, Math.ceil(deadlineMs / 1000) + 10) }] }],
     },
   };
   writeFileSync(path.join(configDir, 'hooks.json'), JSON.stringify(hooks, null, 2), 'utf8');

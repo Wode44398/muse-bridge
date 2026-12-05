@@ -56,11 +56,13 @@ registerFamilyAgent('agy', {
 onAgyUserTurn((ctx, sid) => familyForeignUserTurn(ctx, sid));
 onAgyTurnEnd((ctx, gen) => { wakeSoon(ctx, gen.sessionId); });
 
+// agy 看到的是合并后的 sessions 一个工具（catalog.mjs 的 AGY_TOOL_FAMILIES）：说明与回执里提到别的动作一律写
+// sessions(action:"…")。尤其别写裸的 send_message——agy 自带同名工具（发给它自己的子代理）。
 const START_DESC = `Start a separate Claude session (shown in the Claude page sidebar; the user can open, talk to and stop it) for a piece of work, only when the user asks to run something separately / in parallel. No confirmation cards: the call starts it or says why not. It cannot see this conversation, so prompt + background must say everything. When its turn ends, its report arrives here as a new message and you continue — never poll or wait.`;
 
 function startText(r, cwd) {
   const where = r.project ? `它在 Claude 项目「${r.project.name}」（${r.project.path}）里干活` : `它和你在同一个目录（${cwd}）里干活，只提交它自己改的文件`;
-  return `已开出 Claude 子会话「${r.title}」（id: ${r.id}，name: ${r.name}），它正在后台干活，用户能在 Claude 分页的侧栏里点开它。${where}；它看不到这段对话和你没提交的改动。它这一轮结束时 bridge 会把它的汇报作为一条新消息转给你并让你接着干——别轮询、别等：用一句话告诉用户已经交给它了，然后结束这一轮或接着做别的。要追加指示用 send_message（to="${r.name}"）。`;
+  return `已开出 Claude 子会话「${r.title}」（id: ${r.id}，name: ${r.name}），它正在后台干活，用户能在 Claude 分页的侧栏里点开它。${where}；它看不到这段对话和你没提交的改动。它这一轮结束时 bridge 会把它的汇报作为一条新消息转给你并让你接着干——别轮询、别等：用一句话告诉用户已经交给它了，然后结束这一轮或接着做别的。要追加指示用 sessions(action:"send")，to 填 "${r.name}"。`;
 }
 
 export function makeAgySessionsMcp({ ctx, getGen }) {
@@ -75,7 +77,7 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         prompt: z.string().describe('The brief: the task, the files or area, what done looks like.'),
         background: z.string().describe(`At least ${MIN_BACKGROUND} characters: overall goal, decisions and constraints so far.`),
         initiation: z.enum(['user_asked', 'offer', 'own_initiative']).optional().describe('Who wants it; default "user_asked".'),
-        project: z.string().optional().describe('A Claude project name or id (list_sessions lists them); omit to use this folder.'),
+        project: z.string().optional().describe('A Claude project name or id (sessions(action:"list") lists them); omit to use this folder.'),
         name: z.string().optional().describe('Short handle ([a-z0-9-], ≤24).'),
         model: z.string().optional().describe('Optional Claude model id; omit for the default.'),
       }, async (a) => {
@@ -108,8 +110,8 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         if (!r.ok) return out('没能开出子会话：' + r.reason, true);
         return out(startText(r, cwd) + (a.model && !model ? `（model「${a.model}」不是 Claude 认的模型，按默认模型开的。）` : ''));
       }),
-      tool('send_message', 'Send a message to a Claude session you started (or one of its siblings). "to" = its id or name from list_sessions. If it is working the message joins its current turn; if idle it is woken. Its reply comes back here as a new message, so do not poll. A message is not the user speaking.', {
-        to: z.string().describe('Session id or name from list_sessions.'),
+      tool('send_message', 'Send a message to a Claude session you started (or one of its siblings). "to" = its id or name from sessions(action:"list"). If it is working the message joins its current turn; if idle it is woken. Its reply comes back here as a new message, so do not poll. A message is not the user speaking.', {
+        to: z.string().describe('Session id or name from sessions(action:"list").'),
         message: z.string().describe('Self-contained text.'),
       }, async (a) => {
         const sid = sidOf();
@@ -126,27 +128,27 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         }[r.how] || '已送达。';
         return out(how + '它的回复会作为一条新消息回到这里，不用轮询。');
       }),
-      tool('list_sessions', 'List the Claude sessions started from this conversation (id, name, title, working or idle, start of the latest reply) and the user\'s Claude projects for start_session project.', {}, async () => {
+      tool('list_sessions', 'List the Claude sessions started from this conversation (id, name, title, working or idle, start of the latest reply) and the user\'s Claude projects for the project of sessions(action:"start").', {}, async () => {
         const sid = sidOf();
         if (!sid) return out('当前会话还没有 id。');
         const f = await linkedSessions(ctx, sid, { reports: true });
         const rows = [...f.children, ...f.siblings];
         const line = (s) => `- [${s.relation}] ${s.title || '（无标题）'} — id: ${s.id}${s.name ? `，name: ${s.name}` : ''}，${STATE_TXT[s.state] || s.state}${s.report ? `\n  最新回复开头：${s.report.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
         const projs = projectChoices(ctx);
-        const ptail = projs.length ? `\n用户的 Claude 项目（start_session 的 project 填名字或 id）：\n${projs.map((p) => `- ${p.name} — id: ${p.id}，${p.path}${p.def ? '（默认工作空间）' : ''}`).join('\n')}` : '';
+        const ptail = projs.length ? `\n用户的 Claude 项目（sessions(action:"start") 的 project 填名字或 id）：\n${projs.map((p) => `- ${p.name} — id: ${p.id}，${p.path}${p.def ? '（默认工作空间）' : ''}`).join('\n')}` : '';
         return out((rows.length ? '你开的会话：\n' + rows.map(line).join('\n') : '这个会话还没开过子会话。') + ptail);
       }),
       tool('read_session', 'Read the latest reply (up to ~6000 characters) of a session you started — to check a result before telling the user it is done.', {
-        to: z.string().describe('Session id or name from list_sessions.'),
+        to: z.string().describe('Session id or name from sessions(action:"list").'),
       }, async (a) => {
         const sid = sidOf();
         if (!sid) return out('当前会话还没有 id。', true);
         const target = resolveTarget(ctx, sid, String(a.to || '').trim());
-        if (!target) return out(`找不到你开的会话「${a.to}」，用 list_sessions 看 id 和 name。`, true);
+        if (!target) return out(`找不到你开的会话「${a.to}」，用 sessions(action:"list") 看 id 和 name。`, true);
         const text = await reportOf(ctx, target, 6000);
         return out(text ? `会话 ${target} 最新一条回复：\n\n${text}` : '这个会话还没有回复（可能刚开跑）。');
       }),
-      tool('dismiss_task', 'Withdraw a session card by its task_id. Antigravity shows no cards (start_session starts or refuses at once), so normally there is nothing to withdraw.', {
+      tool('dismiss_task', 'Withdraw a session card by its task_id. Antigravity shows no cards (sessions(action:"start") starts or refuses at once), so normally there is nothing to withdraw.', {
         task_id: z.string().describe('task_xxxxxxxx'),
       }, async (a) => {
         const sid = sidOf();

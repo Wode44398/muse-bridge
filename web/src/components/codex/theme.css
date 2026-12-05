@@ -398,7 +398,9 @@
   max-height: 150px; overflow: hidden;
 }
 :where(.cx-host) .term .scr { max-height: 150px; overflow: hidden; padding: 8px 12px; }
-:where(.cx-host) .term .ln { white-space: pre-wrap; overflow-wrap: anywhere; animation: cx-ln-in var(--d-3) var(--ease-out) both; }
+/* 终端行、流式字块的入场动画只有 from 帧，播完的样子就是元素本来的样子：用 backwards 不用 both，播完动画对象就放掉。
+   用 both 时每一行都留着一个「停在终值」的动画（12-05 真机一页 1237 个），每次算样式都要把它们套一遍。 */
+:where(.cx-host) .term .ln { white-space: pre-wrap; overflow-wrap: anywhere; animation: cx-ln-in var(--d-3) var(--ease-out) backwards; }
 :where(.cx-host) .term .ln.cmd { color: var(--fg); }
 :where(.cx-host) .term .ln.ok { color: var(--add); } :where(.cx-host) .term .ln.bad { color: var(--del); } :where(.cx-host) .term .ln.dim { color: var(--fg3); }
 :where(.cx-host) .term::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: 26px; background: linear-gradient(var(--term), transparent); opacity: var(--fade-top, 0); pointer-events: none; }
@@ -465,7 +467,7 @@
 :where(.cx-host) .md code { font: .88em/1 var(--mono); padding: .18em .38em; border-radius: 6px; background: var(--code); }
 :where(.cx-host) .md strong { font-weight: 600; }
 :where(.cx-host) .md h4 { margin: 18px 0 8px; font-size: 15px; font-weight: 600; }
-:where(.cx-host) .md .bstream { animation: cx-stream-in calc(var(--k) * 260ms) cubic-bezier(.2, .72, .2, 1) both; }
+:where(.cx-host) .md .bstream { animation: cx-stream-in calc(var(--k) * 260ms) cubic-bezier(.2, .72, .2, 1) backwards; }
 @keyframes cx-stream-in { from { opacity: .08; } }
 /* 克隆页留下来的那颗小球：跟在最后一个字后面 */
 :where(.cx-host) .md.streaming > :last-child::after, :where(.cx-host) .md.streaming > :is(ul, ol):last-child > li:last-child::after {

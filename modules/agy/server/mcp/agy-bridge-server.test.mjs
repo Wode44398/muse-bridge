@@ -14,7 +14,7 @@ import { mergeFamilies, compactAgyTool } from './catalog.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const calls = [];
 const local = mergeFamilies(localToolCatalog(['media', 'ui', 'phone'])).map(({ _members, ...t }) => compactAgyTool(t))
-  .filter((t) => t.name !== 'media_music');   // 假装份额让出了一样：子进程就不该列它
+  .filter((t) => t.name !== 'ui');   // 假装份额让出了一样：子进程就不该列它
 const backend = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (c) => { raw += c; });
@@ -41,8 +41,8 @@ test('子进程按服务端算好的清单列工具：本地工具用精简 / �
   const names = (await client.listTools()).tools.map((t) => t.name);
   assert.ok(names.includes('phone_files'), names.join(' '));
   assert.ok(names.includes('browser'));
-  assert.ok(names.includes('media_image'));
-  for (const gone of ['phone_list', 'phone_delete', 'media_music']) assert.equal(names.includes(gone), false, gone);
+  assert.ok(names.includes('media'));
+  for (const gone of ['phone_list', 'phone_delete', 'media_image', 'media_music', 'ui', 'ui_open']) assert.equal(names.includes(gone), false, gone);
 });
 
 test('合并工具 phone_files：按 action 落到原工具，参数照原工具校验；步骤记录按 agy 看到的名字报', async () => {
@@ -67,4 +67,26 @@ test('合并工具 phone_files：按 action 落到原工具，参数照原工具
   assert.equal(nuke.isError, true);
   assert.match(nuke.content[0].text, /list \/ read \/ write \/ scan \/ delete/);
   assert.equal(calls.filter((c) => c.path === '/api/agy/internal/phone').length, 1, '只有第一次真的问了手机');
+});
+
+test('服务端没回清单（bridge 正在重启）：退回按类别列，同样合并成族，也不叫模型去查这时列不出来的 tool_docs', async () => {
+  const down = http.createServer((req, res) => { res.writeHead(503); res.end('restarting'); });
+  await new Promise((r) => down.listen(0, '127.0.0.1', r));
+  const c2 = new Client({ name: 'agy-bridge-server-test-down', version: '1.0.0' });
+  try {
+    await c2.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', CORE_REGISTER_URL, path.join(HERE, 'agy-bridge-server.mjs')],
+      env: { ...process.env, BRIDGE_API_URL: `http://127.0.0.1:${down.address().port}`, BRIDGE_HOST_SECRET: 'test-secret', BRIDGE_AGY_TOOLS: '' },
+      stderr: 'ignore',
+    }));
+    const tools = (await c2.listTools()).tools;
+    assert.deepEqual(tools.map((t) => t.name), ['media', 'ui']);
+    const media = tools.find((t) => t.name === 'media');
+    assert.deepEqual(media.inputSchema.properties.action.enum, ['image', 'video', 'speech', 'music', 'result', 'models']);
+    assert.doesNotMatch(media.description, /tool_docs/);
+  } finally {
+    try { await c2.close(); } catch {}
+    down.close();
+  }
 });

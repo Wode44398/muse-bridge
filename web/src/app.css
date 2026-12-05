@@ -219,10 +219,13 @@ html[data-wco="1"] .chatgpt-page .chat-frame {
    visibility:hidden 让分页根盒自己的底色也不画；交互与聚焦由包裹层的 inert 挡住。 */
 .keep { display: contents; }
 .keep.dormant > * { visibility: hidden !important; content-visibility: hidden; }
-/* 休眠分页里的 CSS 无限动画一并暂停（2026-11-27）：visibility / content-visibility 都不会停 CSS 动画，
+/* 休眠分页里的 CSS 动画一并暂停（2026-11-27）：visibility / content-visibility 都不会停 CSS 动画，
    Antigravity 页的协作转圈、语音提示、彩色光标流光在后台照样一直跑。回到前台从暂停处接着播。
-   只管 CSS 动画；分页转场是 WAAPI，不受影响。 */
-.keep.dormant *, .keep.dormant *::before, .keep.dormant *::after { animation-play-state: paused !important; }
+   只管 CSS 动画；分页转场是 WAAPI，不受影响。
+   12-05 起按属性命中：lib/dormancy.js 在分页睡下之前给此刻在跑的那几个动画的宿主挂 data-dormant-pause。
+   原来的通配写法（.keep.dormant * 连 ::before / ::after）让醒来那一刻整页每个元素都重算样式，真机 50–175ms 压在转场里，
+   而睡下那一刻子树已被 content-visibility 锁住，规则其实落不下去。 */
+[data-dormant-pause], [data-dormant-pause]::before, [data-dormant-pause]::after { animation-play-state: paused !important; }
 
 /* —— 页面级转场（lib/pageMorph.js，View Transitions）的伪元素静态样式 ——
    几何与时间全在 JS 里用 WAAPI 驱动；这里只关掉 UA 默认的交叉淡化，定好裁切、铺放与原点。

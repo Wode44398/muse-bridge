@@ -87,6 +87,7 @@ export class CodexPet {
     this.ptr = { samples: [], over: false, circ: null };
 
     this._build();
+    this._watchShown();
     this._bind();
     this.measure();
     this._applySheet();
@@ -164,7 +165,21 @@ export class CodexPet {
     this._kick();
     return t;
   }
-  _visible() { return this.layer.isConnected && this.layer.offsetParent !== null; }
+  // 看不看得见。别在帧回调里读 offsetParent：它会当场把样式和布局补算出来，分页休眠（content-visibility:hidden）时
+  // 还会强行解开整页去算——12-05 真机 Codex 页每次 110–150ms，而他睡着时每秒醒来看一眼，转场前后正好各撞上一次。
+  // 休眠用 closest 判（只走 DOM 树）；其余（宿主收起、display:none）交给 IntersectionObserver 异步报（_watchShown）。
+  _visible() { return this.layer.isConnected && !this.layer.closest('.keep.dormant') && this._shown; }
+  _watchShown() {
+    this._shown = true;
+    if (typeof IntersectionObserver === 'undefined') return;
+    this._io = new IntersectionObserver((es) => {
+      const v = es[es.length - 1]?.isIntersecting ?? true;
+      if (v === this._shown) return;
+      this._shown = v;
+      if (v) this._kick();   // 露面当场接着演，不等那一秒一次的回看
+    });
+    this._io.observe(this.layer);
+  }
   _kick() {
     if (this._raf || this.dead) return;
     if (this._to) { clearTimeout(this._to); this._to = 0; }
@@ -788,6 +803,7 @@ export class CodexPet {
     for (const a of this._fxAnims) a.cancel();
     this._fxAnims.clear();
     this._unbind();
+    this._io?.disconnect();
     this.layer.remove();
   }
 }

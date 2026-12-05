@@ -1161,8 +1161,12 @@ function create(canvas, opt = {}) {
     document.addEventListener('pointerleave', () => tilt(0, 0));
   }
   // 尺寸变了当场补画一帧：改画布宽高会清空它，等下一个 RAF 就会闪一帧底色
-  const ro = new ResizeObserver(() => {
+  const ro = new ResizeObserver((es) => {
     if (!running) return;
+    // 宿主把主页 display:none（被分页盖住）时这块量出来是 0：别跟着缩成 2×2、把全部渲染目标（连流体）清掉重建，
+    // 露面时尺寸原样回来就什么都不用做（12-05 真机：原来每次开 / 收分页白白 20–66ms 主线程 + 一整套纹理重新分配）。同 drift.js
+    const box = es[es.length - 1]?.contentRect;
+    if (box && (box.width < 2 || box.height < 2)) return;
     resize();
     if (need) { need = false; lastRender = performance.now(); draw(S.simTime, lastRender); try { if (window.__fluxFrame) window.__fluxFrame(); } catch {} }
   });

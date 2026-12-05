@@ -254,9 +254,10 @@ export function registerAgyInternalRoutes(router, { parseJsonBody, sendJson }) {
 
     const rawTool = String(body.toolName || '').trim().toLowerCase();
     const mappedTool = MEDIA_KIND_TO_TOOL[String(body.kind || '').trim().toLowerCase()] || '';
-    const expectedTools = VALID_MEDIA_TOOLS.has(rawTool)
+    const baseExpected = VALID_MEDIA_TOOLS.has(rawTool)
       ? [rawTool]
       : (mappedTool ? [mappedTool] : [...VALID_MEDIA_TOOLS]);
+    const expectedTools = [...baseExpected, 'media'];
 
     const { gen, error: genErr } = await resolveCallingAgyGen(ctx, expectedTools, body);
     if (!gen) {
@@ -353,7 +354,7 @@ export function registerAgyInternalRoutes(router, { parseJsonBody, sendJson }) {
     if (denyReason) { sendJson(res, 403, { ok: false, error: denyReason }); return; }
     const list = Array.isArray(body.inputs) ? body.inputs.slice(0, 12) : [];
     const rawTool = String(body.toolName || '').trim().toLowerCase();
-    const { gen, error: genErr } = await resolveCallingAgyGen(ctx, VALID_MEDIA_TOOLS.has(rawTool) ? [rawTool] : [...VALID_MEDIA_TOOLS], body);
+    const { gen, error: genErr } = await resolveCallingAgyGen(ctx, [...(VALID_MEDIA_TOOLS.has(rawTool) ? [rawTool] : [...VALID_MEDIA_TOOLS]), 'media'], body);
     if (!gen) { sendJson(res, 409, { ok: false, error: genErr }); return; }
     const workDir = await resolveSessionSaveRoot(ctx, gen);
     const meta = gen.sessionId ? getSessionMeta(ctx.agyDir, gen.sessionId) : null;

@@ -62,7 +62,7 @@ export function registerAgyUiOpenRoute(router, { parseJsonBody, sendJson, verify
     }
     const kind = hasFile ? 'file' : 'folder';
 
-    const { gen, error: genErr } = await resolveCallingAgyGen(ctx, ['ui_open'], body);
+    const { gen, error: genErr } = await resolveCallingAgyGen(ctx, ['ui_open', 'ui'], body);
     if (!gen) { sendJson(res, 409, { ok: false, error: genErr }); return; }
     const sessionCwd = await resolveSessionRoot(ctx, gen);
 

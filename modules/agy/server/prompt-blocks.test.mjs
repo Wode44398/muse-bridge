@@ -58,7 +58,7 @@ test('能力齐全：图片走 image、音频走 audio、视频 / PDF 走 resour
   assert.ok(text.endsWith('\n\n看看这些'));
 
   assert.equal(blocks.filter((b) => b.type === 'image').length, 1);
-  assert.equal(lineOf(text, img), '- ' + img, '图片行不加标注（与改动前一致）');
+  assert.match(lineOf(text, img), /← 本轮图片均已内联压缩.*无损原图$/, '图片行随轮次就近附注压缩与无损路径说明');
 
   const audio = blocks.find((b) => b.type === 'audio');
   assert.equal(audio.mimeType, 'audio/mpeg');
@@ -88,7 +88,7 @@ test('能力齐全：图片走 image、音频走 audio、视频 / PDF 走 resour
   assert.deepEqual(fallback.map((b) => b.type), ['text', 'image']);
   assert.match(lineOf(fallback[0].text, mp3), /未直接送入.*read_file/);
   assert.match(lineOf(fallback[0].text, pdf), /未直接送入.*read_file/);
-  assert.equal(lineOf(fallback[0].text, img), '- ' + img);
+  assert.match(lineOf(fallback[0].text, img), /← 本轮图片均已内联压缩/);
 });
 
 test('真 agy 的能力（audio:false、embeddedContext:true）：音频改作 resource blob 送入', () => {
@@ -106,9 +106,12 @@ test('能力未知（没报 / 进程没起）或不支持：只发图片，其�
     assert.equal(fallback, null);
     for (const p of [mp3, pdf, mp4, md, ts, docx]) assert.match(lineOf(blocks[0].text, p), /未直接送入.*read_file/);
   }
-  // 兼容旧调用：不带能力的 buildPromptBlocks 与改动前一样只出文字 + 图片
-  assert.deepEqual(buildPromptBlocks('', [img]).map((b) => b.type), ['text', 'image']);
-  assert.equal(buildPromptBlocks('', [img])[0].text, `本轮附加文件路径：\n- ${img}`);
+  // 兼容旧调用：不带能力的 buildPromptBlocks 与改动前一样只出文字 + 图片；多张图片只在第一张带一次压缩说明
+  const img2 = f('1795000000019-shot2.png', PNG_1X1);
+  const multiImg = buildPromptBlocks('', [img, img2]);
+  assert.deepEqual(multiImg.map((b) => b.type), ['text', 'image', 'image']);
+  assert.match(lineOf(multiImg[0].text, img), /← 本轮图片均已内联压缩/);
+  assert.equal(lineOf(multiImg[0].text, img2), '- ' + img2, '同一轮第二张图片不再重复附注');
 });
 
 test('大小上限：超长文本与超出单轮内联预算的媒体退回路径 + read_file', () => {

@@ -41,6 +41,33 @@ const DOCK_LABEL = { claude: 'Claude Code', chatgpt: 'Codex', agy: 'Antigravity'
 
 const html = () => document.documentElement;
 const vp = () => ({ W: innerWidth, H: innerHeight });
+
+// 转场变量（--vt-ox / --vt-oy / --vt-dur / --vt-ease / --vt-f）只给 ::view-transition-* 伪元素用（app.css 的 html[data-vt] 段）。
+// 以前写在 <html> 的内联样式上：自定义属性会被全文档继承，设一次、撤一次，页面里每个用了 var() 的元素都得整份重算——
+// 12-05 真机轨迹（折叠屏内屏）：一次 1.6–1.9 万个元素、70–120ms，开一页两次、收一页三次，全压在转场起步和落地那几帧。
+// 现在写进一张只有一条 html::view-transition { … } 的样式表：伪元素树从它往下继承（group → image-pair → old / new），
+// 页面里的元素一个都不用重算。
+const liveVars = new Map();
+let varSheet = null;
+function writeVars() {
+  if (!varSheet || !varSheet.isConnected) {
+    varSheet = document.createElement('style');
+    varSheet.id = 'bridge-vt-vars';
+    document.head.appendChild(varSheet);
+  }
+  const body = [...liveVars].map(([k, v]) => `${k}:${v}`).join(';');
+  const text = body ? `html::view-transition{${body}}` : '';
+  if (varSheet.textContent !== text) varSheet.textContent = text;
+}
+function setVars(obj) {
+  for (const [k, v] of Object.entries(obj)) liveVars.set(k, String(v));
+  writeVars();
+}
+function clearVars() {
+  if (!liveVars.size) return;
+  liveVars.clear();
+  writeVars();
+}
 let current = null;          // 正在跑的 ViewTransition
 let seq = 0;                 // 代次：新转场一起，旧转场的收尾回调全部作废
 let morphAt = 0;             // 当前转场发起时刻，供延后挂载重内容的分页扣除分块加载已耗时间
@@ -140,7 +167,8 @@ function run(kind, { before, update, afterUpdate, play, vars = {}, spring = null
   const sp = springCurve(spring || (kind === 'close' ? NAV_SPRING.close : NAV_SPRING.open));
   vars = { '--vt-dur': sp.duration + 'ms', '--vt-ease': sp.easing, ...vars };
   root.dataset.vt = kind;
-  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  liveVars.clear();   // 上一段被打断时没走到 cleanup：它的变量不带进这一段
+  setVars(vars);
   ui.morphing = kind;
   morphAt = performance.now();
   const ctx = { W: innerWidth, H: innerHeight, spring: sp };
@@ -173,7 +201,7 @@ function cleanup(my, vars) {
   delete root.dataset.vt;
   delete root.dataset.vtPage;
   delete root.dataset.vtGoogle;
-  for (const k of Object.keys(vars)) root.style.removeProperty(k);
+  clearVars();
   clearNames();
   ui.morphing = '';
   morphAt = 0;
@@ -279,10 +307,7 @@ export async function closePage(key = ui.screen, { fromRect = null, fromRadius =
       // 这样主页放大的全程入口都钉在原地，卡片落得准
       const ent = entryOf(key);
       tgt = ent ? { ...ent.rect, r: ent.radius, el: ent.el } : null;
-      if (tgt) {
-        html().style.setProperty('--vt-ox', tgt.x + tgt.w / 2 + 'px');
-        html().style.setProperty('--vt-oy', tgt.y + tgt.h / 2 + 'px');
-      }
+      if (tgt) setVars({ '--vt-ox': tgt.x + tgt.w / 2 + 'px', '--vt-oy': tgt.y + tgt.h / 2 + 'px' });
       ctx.page = !!root;
       // 快照层在转场期间吃掉所有点击：记下主页各入口的落点，下面「落地前就点下一个」时用
       ctx.tiles = [...document.querySelectorAll('[data-entry]')]

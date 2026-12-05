@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  agyDeclUnits, mergeFamilies, expandFamilyCall, memberToolName, familyOfMember, fitBridgeShare, AGY_TOOL_FAMILIES,
+  agyDeclUnits, stripSchemaNoise, compactAgyTool, mergeFamilies, expandFamilyCall, memberToolName, familyOfMember, fitBridgeShare, AGY_TOOL_FAMILIES, COMPACT_DESC_MAX,
 } from './catalog.mjs';
 
 const tool = (name, props = {}, description = name) => ({ name, description, inputSchema: { type: 'object', properties: props } });
@@ -40,14 +40,71 @@ test('同族合并：一个工具按 action 分派，参数取并集，原顺序
   assert.equal(memberToolName('phone_files', { action: 'DELETE' }), 'phone_delete');
   assert.equal(memberToolName('phone_files', { action: 'pull' }), 'phone_files');   // 不认识的 action：按合并名判（偏保守）
   assert.equal(memberToolName('phone_control', { action: 'screen' }), 'phone_control');
+  assert.equal(memberToolName('media', { action: 'image' }), 'media_image');
+  assert.equal(memberToolName('ui', { action: 'open' }), 'ui_open');
+  assert.equal(memberToolName('sessions', { action: 'start' }), 'start_session');
+  assert.equal(memberToolName('sessions', { action: 'list' }), 'list_sessions');
+  assert.equal(memberToolName('sessions', { action: 'bogus' }), 'sessions');
   assert.equal(familyOfMember('project_memory_write')?.name, 'project_memory');
+  assert.equal(familyOfMember('start_session')?.name, 'sessions');
+  assert.equal(familyOfMember('media_video')?.name, 'media');
+  assert.equal(familyOfMember('ui_toast')?.name, 'ui');
   assert.equal(familyOfMember('phone_control'), null, 'phone_control 不在手机文件那一族里');
+
+  // 异名成员族（sessions）：枚举是短动作名，执行时换回原工具名
+  const sessMerged = mergeFamilies([
+    tool('start_session', { title: { type: 'string' }, prompt: { type: 'string' } }),
+    tool('list_sessions', {}),
+    tool('read_session', { to: { type: 'string' } }),
+  ]);
+  assert.equal(sessMerged.length, 1);
+  assert.equal(sessMerged[0].name, 'sessions');
+  assert.deepEqual(sessMerged[0].inputSchema.properties.action.enum, ['start', 'list', 'read']);
+  assert.deepEqual(Object.keys(sessMerged[0].inputSchema.properties), ['action', 'title', 'prompt', 'to']);
+  assert.equal(expandFamilyCall('sessions', { action: 'start', title: 'x' }).member, 'start_session');
+});
+
+test('参数表清洗与同构去描述：剥掉 Zod 安全整数边界与 $schema，device_browser 保留全部字段名但省掉与 browser 重复的描述', () => {
+  const noisy = {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      ref: { type: 'integer', minimum: -9007199254740991, maximum: 9007199254740991 },
+      history: { type: 'integer', minimum: 1, maximum: 50 },
+      args: { type: 'object', additionalProperties: {}, propertyNames: { type: 'string' } },
+    },
+  };
+  const cleaned = stripSchemaNoise(noisy);
+  assert.equal('$schema' in cleaned, false);
+  assert.deepEqual(cleaned.properties.ref, { type: 'integer' });
+  assert.deepEqual(cleaned.properties.history, { type: 'integer', minimum: 1, maximum: 50 });
+  assert.deepEqual(cleaned.properties.args, { type: 'object', additionalProperties: {} });
+
+  const db = compactAgyTool({
+    name: 'device_browser',
+    description: 'x'.repeat(2400),
+    inputSchema: {
+      $schema: 'http://json-schema.org/draft-07/schema#',
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['navigate'], description: '浏览器动作' },
+        device: { type: 'string', description: '目标电脑' },
+        url: { type: 'string', description: '与 browser 重复的短描述' },
+        expect: { type: 'object', properties: { text: { type: 'string', description: '重复嵌套描述' } } },
+      },
+      required: ['action'],
+    },
+  });
+  assert.equal(db.inputSchema.properties.action.description, '浏览器动作');
+  assert.equal(db.inputSchema.properties.device.description, '目标电脑');
+  assert.deepEqual(db.inputSchema.properties.url, { type: 'string' });
+  assert.deepEqual(db.inputSchema.properties.expect, { type: 'object', properties: { text: { type: 'string' } } });
 });
 
 test('份额：不超不动；超了按先后整组让出（拉取请求最先），浏览器 / 终端 / 电脑永远不让，成组的一起让', () => {
   const base = [
     sized('browser', 2200), sized('device_browser', 2300), sized('terminal', 700), sized('device_act', 1400),
-    sized('pr', 460), sized('project_memory', 330), sized('media_music', 620), sized('media_speech', 520),
+    sized('pr', 460), sized('project_memory', 330), sized('phone_files', 620), sized('ui', 520),
     sized('visualize_read_me', 430), sized('visualize_show_widget', 300), sized('plugin_android_android', 1130),
   ];
   const total = base.reduce((a, t) => a + agyDeclUnits(t), 0);
@@ -56,8 +113,8 @@ test('份额：不超不动；超了按先后整组让出（拉取请求最先�
 
   // 超出约 400：只让出拉取请求
   assert.deepEqual(fitBridgeShare(base, total - 400).withheld, ['pr']);
-  // 超出约 1000：拉取请求、项目记忆、音乐、配音依次让
-  assert.deepEqual(fitBridgeShare(base, total - 1500).withheld, ['pr', 'project_memory', 'media_music', 'media_speech']);
+  // 超出约 1500：拉取请求、项目记忆、手机文件、界面依次让
+  assert.deepEqual(fitBridgeShare(base, total - 1500).withheld, ['pr', 'project_memory', 'phone_files', 'ui']);
   // 让到图表时一对一起让
   const deep = fitBridgeShare(base, total - 3200);
   assert.ok(deep.withheld.includes('plugin_android_android'));
@@ -67,4 +124,13 @@ test('份额：不超不动；超了按先后整组让出（拉取请求最先�
   const floor = fitBridgeShare(base, 100);
   for (const n of ['browser', 'device_browser', 'terminal', 'device_act']) assert.ok(floor.tools.some((t) => t.name === n), n);
   assert.deepEqual(floor.tools.map((t) => t.name), ['browser', 'device_browser', 'terminal', 'device_act']);
+});
+
+test('合并工具的总说明写成一段、不超过精简截断长度：体量大的合并工具只留第一段的这么多字', () => {
+  for (const f of AGY_TOOL_FAMILIES) {
+    assert.equal(f.description.includes('\n'), false, f.name);
+    assert.ok(f.description.length <= COMPACT_DESC_MAX, `${f.name} 的总说明 ${f.description.length} 字，超过 ${COMPACT_DESC_MAX}`);
+    const big = compactAgyTool({ name: f.name, description: f.description, inputSchema: { type: 'object', properties: { x: { type: 'string', description: 'y'.repeat(3000) } } } });
+    assert.ok(big.description.startsWith(f.description + '\n'), `${f.name} 精简后说明被截断`);
+  }
 });

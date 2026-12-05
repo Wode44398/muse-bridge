@@ -294,6 +294,8 @@ test('buildPromptBlocks：图片同时输出 ACP image 块与无损原图路径�
   const imgOnly = buildPromptBlocks('', [img]);
   assert.equal(imgOnly.length, 2);
   assert.equal(imgOnly[0].type, 'text');
-  assert.equal(imgOnly[0].text, `本轮附加文件路径：\n- ${img}`);
+  // 图片行带一句压缩说明（只挂第一张），清单仍只有首行 + 这一行
+  assert.ok(imgOnly[0].text.startsWith(`本轮附加文件路径：\n- ${img}  ← 本轮图片均已内联压缩`), imgOnly[0].text);
+  assert.equal(imgOnly[0].text.split('\n').length, 2);
   assert.equal(imgOnly[1].type, 'image');
 });

@@ -1,16 +1,24 @@
 // 工具说明、工具返回、转给 agy 的会话消息都是照 Claude 写的（mcp__<服务>__<工具>、AskUserQuestion……），
 // 原样给 agy，模型会去找不存在的工具。这里统一改成 agy 这边实际的名字（模型看到的是 mcp_bridge_<下面的名字>）。
 
+const SESS_NAMES = Object.freeze({
+  start_session: 'sessions(action:"start")',
+  send_message: 'sessions(action:"send")',
+  list_sessions: 'sessions(action:"list")',
+  read_session: 'sessions(action:"read")',
+  dismiss_task: 'sessions(action:"dismiss")',
+});
 const WORDING = [
   [/[；，]?另开并行会话优先用 `?mcp__sessions__start_session`?[；。]?/g, (m) => (m.endsWith('。') ? '。' : m.startsWith('；') && m.endsWith('；') ? '；' : '')],
   [/操作手机用 `?mcp__phoneControl__\*`?(，读写手机文件用 `?mcp__phone__\*`?)?(，这两组只在可用时才有)?/g, '操作手机用 phone_control，读写手机上已授权的文件用 phone_files（这两样只在可用时才有）'],
   [/mcp__phoneControl__phone_([a-z_]+)/g, 'phone_control(action:"$1")'],
   [/mcp__phoneControl__\*/g, 'phone_control'],
+  [/mcp__sessions__(start_session|send_message|list_sessions|read_session|dismiss_task)/g, (m, n) => SESS_NAMES[n]],
   [/mcp__sessions__([a-z_]+)/g, '$1'],
   [/mcp__pr__(get_status|bind_pr|unbind_pr|set_monitor|set_auto_merge|sync_with_base_branch)/g, (m, n) => PR_NAMES[n]],
   [/mcp__project__memory_([a-z]+)/g, 'project_memory(action:"$1")'],
-  [/mcp__media__generate_(image|video|speech|music)/g, 'media_$1'],
-  [/mcp__media__\*/g, 'media_image / media_video / media_speech / media_music'],
+  [/mcp__media__generate_(image|video|speech|music)/g, 'media(action:"$1")'],
+  [/mcp__media__\*/g, 'media'],
   [/mcp__media__/g, 'media_'],
   [/mcp__device__/g, 'device_'],
   [/mcp__visualize__/g, 'visualize_'],
@@ -27,6 +35,9 @@ export const PR_NAMES = Object.freeze({
 });
 // 不带 mcp__ 前缀、但同样只在 Claude 分页成立的说法（工具名、界面位置）
 const WORDING_PLAIN = [
+  // 会话协作对 agy 合并成了 sessions 一个工具：核心回执里不带前缀的成员名（如「用 list_sessions 看 id」）也换掉。
+  // send_message 不换：agy 自带同名工具（发给它自己的子代理），裸写时分不清指的是哪个。
+  [/(?<![\w.])(start_session|list_sessions|read_session|dismiss_task)(?![\w(])/g, (m, n) => SESS_NAMES[n]],
   [/先用 AskUserQuestion 确认/g, '先在对话里问用户、得到同意再做'],
   [/用 AskUserQuestion 确认/g, '在对话里问用户确认'],
   [/prefer your own Bash tool/g, 'prefer your own command tool'],
