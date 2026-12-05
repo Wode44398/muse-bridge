@@ -68,15 +68,15 @@ restore_cloudflared() { # $1 = CLOUDFLARED  $2 = 副本路径；$1 还能执行 
 }
 
 # —— 选了哪些 agent（AGENTS）——
-# claude、dimensio 两个是主 agent，至少要有一个；agy（Antigravity）是可选的附加 agent、默认不开：
-# 它要另装 Google 的 Antigravity CLI、登录 Google 账号，在 Muse 上还没实测过，所以不能单独选它。
-# 规范写法：按 claude,dimensio,agy 的固定顺序、去重、只认这三个名字（antigravity 当 agy）。不合法时不输出、返回 1。
+# claude、dimensio 两个是主 agent，至少要有一个；agy（Antigravity）和 codex（Codex）是可选的附加 agent、默认不开：
+# 它们要另装各家的 CLI / 运行组件、登录各家账号，在 Muse 上还没实测过，所以不能单独选。
+# 规范写法：按 claude,dimensio,agy,codex 的固定顺序、去重、只认这四个名字（antigravity 当 agy）。不合法时不输出、返回 1。
 norm_agents() { # $1 = 用户给的名单（逗号或空格分隔）
-  local raw="${1:-}" a c=0 d=0 g=0 out=""
+  local raw="${1:-}" a c=0 d=0 g=0 x=0 out=""
   raw="${raw//,/ }"
   for a in $raw; do
     case "$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')" in
-      claude) c=1 ;; dimensio) d=1 ;; agy|antigravity) g=1 ;;
+      claude) c=1 ;; dimensio) d=1 ;; agy|antigravity) g=1 ;; codex) x=1 ;;
       *) return 1 ;;
     esac
   done
@@ -84,12 +84,16 @@ norm_agents() { # $1 = 用户给的名单（逗号或空格分隔）
   [ "$c" = 1 ] && out=claude
   [ "$d" = 1 ] && out="${out:+$out,}dimensio"
   [ "$g" = 1 ] && out="$out,agy"
+  [ "$x" = 1 ] && out="$out,codex"
   printf '%s\n' "$out"
 }
 # 名单里有没有某个 agent
 agents_has() { case ",${1:-}," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
-# 服务端的 BRIDGE_MODULES_HIDE：Codex 一律不列；没选 agy 时也不列 Antigravity（配合 install.sh 写的 BRIDGE_MODULES_SKIP，
-# 扩展中心、主页、Agent 页都不会出现一个点了才发现没装 CLI 的入口）
+# 服务端的 BRIDGE_MODULES_HIDE：没选的可选 agent（Codex、Antigravity）不列（配合 install.sh 写的 BRIDGE_MODULES_SKIP，
+# 扩展中心、主页、Agent 页都不会出现一个点了才发现没装的入口）。两个都选了就是空（什么都不藏）
 modules_hide_for() { # $1 = AGENTS
-  if agents_has "${1:-}" agy; then echo codex; else echo codex,agy; fi
+  local out=""
+  agents_has "${1:-}" codex || out=codex
+  agents_has "${1:-}" agy || out="${out:+$out,}agy"
+  printf '%s\n' "$out"
 }

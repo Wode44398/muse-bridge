@@ -1,0 +1,32 @@
+// 起 / 载一个线程要带的参数：发消息与会话操作（压缩、排队、分叉…）用同一份。
+// 会话操作以前不带参数地 thread/resume，之后发消息那次带参数的 resume 会被 Codex 当成重新加入、参数全丢
+// （扩展中心连接器、老会话的浏览器 / 电脑工具、沙箱档都没生效）。
+
+import * as tools from '../../tools/index.mjs';
+import * as approvals from '../../approvals/index.mjs';
+import { effectiveSettings, behaviorThreadParams } from '../../settings.mjs';
+
+/**
+ * tools.threadTooling 的结果，再并进设置里的 Codex 行为：config 覆盖（网页搜索、推理摘要、回复详略、联网）、
+ * 审批桥要的特性开关（线程级 features 是认的，不写各号 home 的配置）、自定义指令（拼在 developerInstructions 末尾）。
+ */
+export async function threadSetup(ctx, { cwd, server, tooling = null, resume = false }) {
+  const t = await tools.threadTooling(ctx, { cwd, server, tooling, resume });
+  const b = behaviorThreadParams();
+  const cfg = t.params.config || {};
+  // 审批桥按设置打开的实验特性（如提问工具）每开一条线程 Codex 都会报一句「Under-development features enabled」，对用户只是噪音
+  t.params.config = {
+    ...cfg, ...b.config, suppress_unstable_features_warning: true,
+    features: { ...(cfg.features || {}), ...approvals.homeFeatures(b.features) },
+  };
+  if (b.instructions) {
+    t.params.developerInstructions = [t.params.developerInstructions, '## 用户的自定义指令\n' + b.instructions].filter(Boolean).join('\n\n');
+  }
+  return t;
+}
+
+/** 会话操作载线程时用的档位：上一轮实际用的，没有就用设置里这个身份的默认档（都夹到身份允许的范围）。 */
+export function threadPolicy(ctx, meta = {}) {
+  const eff = effectiveSettings(ctx);
+  return approvals.resolvePolicy(ctx, { approval: meta.approvalPolicy || eff.approvalPolicy, sandbox: meta.sandbox || eff.sandbox });
+}

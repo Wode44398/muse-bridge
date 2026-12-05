@@ -8,7 +8,7 @@ export const KINDS = ['bug', 'crash', 'update_failed', 'idea', 'security', 'docs
 // web = 网页「提交反馈」；claude = 网页里的 Claude 诊断后、经用户同意上报（这两种都经 bridge 反馈通道 /v1/cb/report 转来）
 export const SOURCES = ['web', 'muse', 'auto', 'claude'];
 export const SERVICE_NAMES = ['bridge', 'cf-relay-api', 'cf-relay-edge', 'muse-tunnel', 'local_health', 'public_health'];
-const AGENTS = ['claude', 'dimensio', 'agy'];
+const AGENTS = ['claude', 'dimensio', 'agy', 'codex'];
 const WHERE = ['server', 'client', 'harness'];
 
 const str = (v, max) => clip(scrub(typeof v === 'string' ? v : ''), max).trim();
@@ -40,7 +40,7 @@ export function cleanReport(input, opts = {}) {
     fp: tok(i.fp, /^[0-9a-f]{12}$/, 12),
     env: {
       version: str(e.version, 60),
-      agents: arr(e.agents, 4).filter((a) => AGENTS.includes(a)),
+      agents: arr(e.agents, 6).filter((a) => AGENTS.includes(a)),
       users: oneOf(e.users, ['solo', 'multi']),
       tunnel: oneOf(e.tunnel, ['quick', 'named']),
       node: tok(e.node, /^v?[0-9.]+$/, 20),

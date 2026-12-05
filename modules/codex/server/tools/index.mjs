@@ -1,0 +1,76 @@
+// Codex 的 bridge 工具：编排入口。
+//   线程参数（threadTooling）：扩展中心连接器与技能 + bridge 工具——新会话走工具中枢（动态工具，hub.mjs），
+//   老会话（sidecar 没有 tooling 标记）照旧挂两个 stdio MCP（legacy-mcp.mjs）。
+//   服务端请求（toolCallHandler）：item/tool/call → 工具中枢。
+//   逐轮上下文（turnContext）：turn/start 的 additionalContext（只给中枢的线程：老线程没有那些工具，说了反而误导）。
+//   一轮开跑 / 收尾（turnStarted / turnEnded）：会话协作、拉取请求、电脑连接这几组要在轮边界上做的事。
+
+import { legacyBridgeMcp } from './legacy-mcp.mjs';
+import { extensionParams } from './extensions.mjs';
+import * as hub from './hub.mjs';
+
+/**
+ * 这次起 / 恢复线程要带的参数。
+ * @param {object} ctx 身份
+ * @param {{ cwd:string, server:any, tooling?:string|null, resume:boolean }} o
+ *   tooling：会话 sidecar 里记的工具形态（新会话不给）；resume：有没有已存在的线程 id
+ * @returns {Promise<{ params:object, tooling:string|null, onBound:(id:string)=>void, onFailed:()=>void }>}
+ *   tooling：这个线程的工具形态，新会话要写进 sidecar（以后 resume 据此判断还要不要挂旧 MCP）
+ */
+export async function threadTooling(ctx, { cwd, server, tooling = null, resume = false }) {
+  const admin = ctx?.kind === 'admin';
+  const ext = await extensionParams({ admin });
+  const instructions = [...ext.instructions];
+  const mcpServers = { ...ext.mcpServers };
+  const params = {};
+  let legacy = null;
+  let form = tooling || null;
+
+  const useHub = resume ? form === hub.TOOLING : hub.enabledFor(ctx);
+  if (useHub) {
+    form = hub.TOOLING;
+    if (!resume) {
+      const built = await hub.threadSpec(ctx, { cwd });
+      if (built.dynamicTools.length) params.dynamicTools = built.dynamicTools;
+      if (built.instructions) instructions.unshift(built.instructions);
+    } else {
+      // 动态工具随线程冻结，resume 不重给；指令照样带上（进程重启后首次 resume 时与旧逻辑同口径）
+      const text = await hub.threadInstructions(ctx, { cwd });
+      if (text) instructions.unshift(text);
+    }
+  } else {
+    form = null;
+    legacy = await legacyBridgeMcp({ workDir: cwd, browserEnabled: !!ctx?.shell, admin });
+    instructions.unshift(...legacy.instructions);
+    for (const [key, server0] of Object.entries(legacy.mcpServers)) if (!(key in mcpServers)) mcpServers[key] = server0;
+  }
+
+  if (instructions.length) params.developerInstructions = instructions.join('\n\n');
+  if (Object.keys(mcpServers).length) params.config = { mcp_servers: mcpServers };
+  return {
+    params,
+    tooling: form,
+    onBound: (threadId) => { legacy?.bind(server, threadId); },
+    onFailed: () => { legacy?.release(); },
+  };
+}
+
+/** item/tool/call 的处理器（挂在这一轮的线程上）。getGen：这一轮的 gen。 */
+export function toolCallHandler(ctx, getGen) {
+  return hub.callHandler(ctx, getGen);
+}
+
+/** 这一轮的 additionalContext（没有就 null）。tooling：threadTooling 返回的这个线程的工具形态。 */
+export function turnContext(ctx, gen, tooling = null) {
+  return tooling === hub.TOOLING ? hub.turnContext(ctx, gen) : null;
+}
+
+/** 一轮开跑（gen 上的这一轮上下文已就绪；新会话此时还没有 sessionId）。 */
+export function turnStarted(ctx, gen) {
+  hub.turnStarted(ctx, gen);
+}
+
+/** 一轮收尾。info：{ text（最终回复）, status } */
+export function turnEnded(ctx, gen, info) {
+  hub.turnEnded(ctx, gen, info);
+}

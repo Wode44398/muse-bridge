@@ -17,7 +17,10 @@
 #                       没选 dimensio 就不装它的运行依赖（省时间和磁盘；以后可以重跑本脚本加上）。
 #                       可以再加 agy（Antigravity，实验性、默认不开）：以服务用户身份运行 Google 官方的安装脚本
 #                       （https://antigravity.google/cli/install.sh），把 Antigravity CLI 装到服务用户的 ~/.local/bin/agy；
-#                       Google 账号要之后在网页终端里跑一次 agy 登录。不能只选 agy
+#                       Google 账号要之后在网页终端里跑一次 agy 登录。不能只选 agy。
+#                       也可以再加 codex（Codex，实验性、默认不开）：以服务用户身份从 GitHub Releases 下载 OpenAI 官方的
+#                       Codex 运行组件（独立的 codex-app-server，约 150 MB）到 <数据目录>/.bin/codex/，按固定 sha256 校验；
+#                       ChatGPT 账号（设备码）或 API key 之后在网页的 Codex 页里登录。不能只选 codex
 #   --solo              只自己用：关掉注册和邀请码（只有管理员令牌能登录）
 #   --multi             多人用：打开注册和邀请码（默认）
 #   --port N            监听端口（默认 8787）
@@ -54,7 +57,7 @@ while [ $# -gt 0 ]; do
     --claude-token) CLAUDE_TOKEN="$2"; shift 2 ;;
     --tunnel-token) TUNNEL_TOKEN="$2"; shift 2 ;;
     --no-restart) RESTART=0; shift ;;
-    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "不认识的选项：$1（--help 看用法）" >&2; exit 2 ;;
   esac
 done
@@ -74,16 +77,16 @@ ARCH="$(dpkg --print-architecture)"
 # agent 选择：没给就沿用上次装的（config.json 的 agents 键），第一次装默认两个都要
 agents_from_config() {
   [ -f "$DATA/config.json" ] || return 0
-  # claude / dimensio 没写明关掉就算开；agy 是可选的，写明开着（true）才算
-  node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const a=c.agents||{};const on=["claude","dimensio"].filter(id=>a[id]!==false);if(a.agy===true)on.push("agy");process.stdout.write(on.join(","))' "$DATA/config.json" 2>/dev/null || true
+  # claude / dimensio 没写明关掉就算开；agy、codex 是可选的，写明开着（true）才算
+  node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const a=c.agents||{};const on=["claude","dimensio"].filter(id=>a[id]!==false);if(a.agy===true)on.push("agy");if(a.codex===true)on.push("codex");process.stdout.write(on.join(","))' "$DATA/config.json" 2>/dev/null || true
 }
 if [ -z "$AGENTS" ] && command -v node >/dev/null; then AGENTS="$(agents_from_config)"; fi
 AGENTS="${AGENTS:-claude,dimensio}"
-WANT_CLAUDE=0; WANT_DIMENSIO=0; WANT_AGY=0
+WANT_CLAUDE=0; WANT_DIMENSIO=0; WANT_AGY=0; WANT_CODEX=0
 for a in ${AGENTS//,/ }; do
-  case "$a" in claude) WANT_CLAUDE=1 ;; dimensio) WANT_DIMENSIO=1 ;; agy|antigravity) WANT_AGY=1 ;; *) die "--agents 只认 claude / dimensio / agy，收到：$a" ;; esac
+  case "$a" in claude) WANT_CLAUDE=1 ;; dimensio) WANT_DIMENSIO=1 ;; agy|antigravity) WANT_AGY=1 ;; codex) WANT_CODEX=1 ;; *) die "--agents 只认 claude / dimensio / agy / codex，收到：$a" ;; esac
 done
-[ "$WANT_CLAUDE$WANT_DIMENSIO" != 00 ] || die "--agents 里 claude、dimensio 至少要选一个（agy 不能单独选）"
+[ "$WANT_CLAUDE$WANT_DIMENSIO" != 00 ] || die "--agents 里 claude、dimensio 至少要选一个（agy、codex 不能单独选）"
 
 # 代理：安装时的代理原样带进服务环境（net-proxy 读 HTTPS_PROXY）
 PROXY_LINES=""
@@ -156,10 +159,12 @@ if [ "$WANT_DIMENSIO" = 1 ]; then
 else
   rm -rf "$REPO/harness/node_modules"   # 没选就别留着
 fi
-# 没选的扩展 bridge 当它没装：dimensio（它的「能跑」判定不看 node_modules）、agy（Antigravity，可选、默认不开）
+# 没选的扩展 bridge 当它没装：dimensio（它的「能跑」判定不看 node_modules）、agy（Antigravity）、codex（Codex）——
+# 后两个可选、默认不开；当它没装，Codex 也就不会在启动时自己去下运行组件
 SKIP_LIST=""
 [ "$WANT_DIMENSIO" = 1 ] || SKIP_LIST=dimensio
 [ "$WANT_AGY" = 1 ] || SKIP_LIST="${SKIP_LIST:+$SKIP_LIST,}agy"
+[ "$WANT_CODEX" = 1 ] || SKIP_LIST="${SKIP_LIST:+$SKIP_LIST,}codex"
 MODULES_SKIP_LINE=""
 [ -z "$SKIP_LIST" ] || MODULES_SKIP_LINE="Environment=BRIDGE_MODULES_SKIP=$SKIP_LIST"
 as_svc npm --prefix web run build
@@ -182,6 +187,36 @@ if [ "$WANT_AGY" = 1 ]; then
   fi
 fi
 
+# 选了 codex：装 Codex 运行组件（OpenAI 官方的独立 codex-app-server 发行包；版本、包名、大小、sha256 固定在
+# src/runtime/codex-cli/release.mjs）。以服务用户身份用 curl 从 GitHub Releases 下到 $DATA/.bin/codex/<包名>（curl 认 HTTPS_PROXY），
+# 再交给 bridge 自己的安装器按固定 sha256 校验、解开、跑 --version 自检——关掉自动下载时它只认这个本地压缩包，不自己联网；
+# 装好后压缩包被清掉。已经装好就不重装。装不上只警告：Claude / dimensio 照常可用，bridge 每次启动时会自己再下
+# （Muse 上 bootstrap 写的 BRIDGE_CODEX_CLI_SOURCES 让它也先走 GitHub）
+if [ "$WANT_CODEX" = 1 ]; then
+  codex_cli() { as_svc env BRIDGE_DATA_ROOT="$DATA" BRIDGE_CODEX_CLI_DOWNLOAD=0 "$NODE_BIN" --input-type=module -e "$1" "$REPO/src/runtime/codex-cli.mjs"; }
+  codex_js='import { pathToFileURL } from "node:url"; const m = await import(pathToFileURL(process.argv[1]).href);'
+  codex_st="$(codex_cli "$codex_js const s = m.codexCliStatus(); process.stdout.write([s.supported ? 1 : 0, s.installed ? 1 : 0, s.version || '-', s.asset || '-', s.size || 0, s.path || '-'].join(' '));" 2>/dev/null || true)"
+  read -r c_sup c_inst c_ver c_asset c_size c_path <<<"${codex_st:-0 0 - - 0 -}"
+  if [ "$c_sup" != 1 ]; then
+    warn "这台机器的平台没有对应的 Codex 运行组件（只有 Linux x64 / arm64 的包）：Codex 用不了，Claude / dimensio 不受影响"
+  elif [ "$c_inst" = 1 ]; then
+    echo "Codex 运行组件已装：$c_path"
+  else
+    say "装 Codex 运行组件（OpenAI 官方 codex-app-server $c_ver，从 GitHub Releases 下载约 $((c_size / 1048576)) MB）"
+    c_dir="$DATA/.bin/codex"
+    as_svc mkdir -p "$c_dir"
+    if as_svc curl -fsSL --retry 2 --connect-timeout 30 --max-time 1800 -o "$c_dir/$c_asset.part" \
+         "https://github.com/openai/codex/releases/download/rust-v$c_ver/$c_asset" \
+       && as_svc mv -f "$c_dir/$c_asset.part" "$c_dir/$c_asset" \
+       && c_path="$(codex_cli "$codex_js const p = await m.ensureCodexCli(); process.stdout.write(p || '');")" && [ -n "$c_path" ]; then
+      echo "Codex 运行组件装好了：$c_path"
+    else
+      rm -f "$c_dir/$c_asset.part" "$c_dir/$c_asset"
+      warn "Codex 运行组件没装上（网络、站点没放行，或校验没过）。Claude / dimensio 不受影响；bridge 每次启动时会自己再下，也可以之后重跑本脚本"
+    fi
+  fi
+fi
+
 # ── 4. 配置与访问令牌 ──────────────────────────────────────────────────────────
 TOKEN_OUT=""
 if [ ! -f "$DATA/config.json" ]; then
@@ -190,12 +225,12 @@ if [ ! -f "$DATA/config.json" ]; then
 fi
 # agent 开关与多用户开关写进 config.json（只改这两个键）
 as_svc "$NODE_BIN" -e '
-const fs = require("fs"); const [file, claude, dimensio, mode, agy] = process.argv.slice(1);
+const fs = require("fs"); const [file, claude, dimensio, mode, agy, codex] = process.argv.slice(1);
 const c = JSON.parse(fs.readFileSync(file, "utf8"));
-c.agents = { ...(c.agents || {}), claude: claude === "1", dimensio: dimensio === "1", agy: agy === "1" };
+c.agents = { ...(c.agents || {}), claude: claude === "1", dimensio: dimensio === "1", agy: agy === "1", codex: codex === "1" };
 if (mode) c.features = { ...(c.features || {}), multiUser: mode === "multi" };
 fs.writeFileSync(file, JSON.stringify(c, null, 2));
-' "$DATA/config.json" "$WANT_CLAUDE" "$WANT_DIMENSIO" "$USERS_MODE" "$WANT_AGY"
+' "$DATA/config.json" "$WANT_CLAUDE" "$WANT_DIMENSIO" "$USERS_MODE" "$WANT_AGY" "$WANT_CODEX"
 
 install -d -m 0750 /etc/bridge
 if [ ! -f /etc/bridge/bridge.env ] || [ -n "$CLAUDE_TOKEN" ] || [ -n "$PROXY_LINES" ]; then
@@ -228,7 +263,7 @@ Group=$SVC_USER
 WorkingDirectory=$REPO
 Environment=NODE_ENV=production
 Environment=BRIDGE_DEPLOY=server
-# 构建渠道：公开版（不提供 Codex 扩展；bridge 的 modules/registry.mjs）
+# 构建渠道：公开版（bridge 的 modules/registry.mjs）；没选的可选扩展由下面的 BRIDGE_MODULES_SKIP 当它没装
 Environment=BRIDGE_EDITION=public
 ${MODULES_SKIP_LINE}
 Environment=BRIDGE_SUPERVISED=systemd
@@ -322,6 +357,11 @@ DONE
 if [ "$WANT_AGY" = 1 ]; then
 cat <<DONE
    · Antigravity：管理员登录网页后在终端里跑一次 agy，按提示在自己的浏览器里完成 Google 授权、把授权码贴回终端
+DONE
+fi
+if [ "$WANT_CODEX" = 1 ]; then
+cat <<DONE
+   · Codex：管理员登录网页后在「设置 → Codex → ChatGPT 账号」里添加——ChatGPT 账号走设备码（先在 ChatGPT「设置 › 安全」里打开设备码登录），或填 API key
 DONE
 fi
 cat <<DONE

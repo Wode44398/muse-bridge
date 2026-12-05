@@ -195,6 +195,19 @@
       "fixed_in": null,
       "notify": false,
       "issue": 10
+    },
+    {
+      "id": "codex-unverified-on-muse",
+      "title": "Codex（可选的 agent）还没在真 Muse VM 上端到端验证过：下载运行组件、登录、对话、成员的沙箱都可能不通",
+      "title_en": "Codex (an optional agent) has not been verified end to end on a real Muse VM: downloading the runtime, signing in, chatting, or the sandbox for members may fail",
+      "symptom": "选了 Codex（set-agents …,codex）后可能遇到：① 设置里 Codex 显示「不可用」、原因是「没找到 Codex CLI」——运行组件（OpenAI 官方的 codex-app-server，约 150 MB，从 GitHub Releases 下）没下成，结果块的 agent 一行会写「Codex 运行组件还没装好」；② 在「设置 → Codex → ChatGPT 账号」里添加 ChatGPT 账号时不给验证网址和代码，或在浏览器里输完代码后一直显示等待——auth.openai.com 的审核卡没人批，或 ChatGPT 账号没打开设备码登录；③ 对话停在等待回复——chatgpt.com（ChatGPT 账号）或 api.openai.com（API key 账号）的审核卡没人批，或运行组件经 Muse 的出站代理连不上；④ 成员（被设成完全信任、管理员也共享了号的）让 Codex 跑命令时报沙箱错误、命令执行失败——Linux 上 Codex 的沙箱靠 bubblewrap，Muse VM 上能不能起来没试过；管理员默认不进沙箱，不受影响；⑤ 几个人同时用时 VM 内存吃紧（每个 Codex 账号一个常驻进程）。默认不装，没选它的不受影响。",
+      "workaround": "先确认要用的网站都已放行（用户在场时跑 allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com）；运行组件没装好就重启 bridge 或再跑一次同样的 set-agents …,codex。ChatGPT 账号登录前请用户先在 ChatGPT「设置 › 安全」里打开设备码登录。成员遇到沙箱错误时，可以先由管理员自己用。还是不通就用 Claude / dimensio，并请用户报告问题（附上 Codex 页的报错原文），帮开发者补上在 Muse 上的适配。不想要了：set-agents 去掉 ,codex。",
+      "workaround_en": "Make sure the sites it needs are approved (run allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com while the user is present). If the runtime is not installed, restart bridge or run the same set-agents …,codex again. Before signing in with a ChatGPT account, ask the user to turn on device code sign-in under ChatGPT Settings › Security. If members hit sandbox errors, the admin can use it first. If it still does not work, use Claude / dimensio and ask the user to report it (with the exact error from the Codex page). To remove it: run set-agents without ,codex.",
+      "cause": "Codex 分页这一版第一次随 Muse Bridge 带上（之前一直不带）。运行组件用 bridge 自带的 Codex 安装器装（固定版本与 sha256），部署脚本先从 GitHub 下好压缩包；登录走 Codex 的设备码方式；代理与站点按 Codex 运行组件和 bridge 代码静态分析得出。这些都还没在真 Muse VM 上实跑过。",
+      "since": "v0.17.0",
+      "fixed_in": null,
+      "notify": false,
+      "issue": null
     }
   ]
 }

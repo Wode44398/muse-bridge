@@ -1,0 +1,31 @@
+// 模型中心目录（hubCatalog）的单测：不起 Codex 进程，只看给前端的形状
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { provideModelService } from '@bridge/core/runtime/model-services.mjs';
+import { hubCatalog } from './provider.mjs';
+
+test('本机模型（12-04）：hubCatalog 给本机型号带 local / loaded，云端型号不带；翻 loaded 目录跟着变；成员看共享的同样带', () => {
+  const spec = (aLoaded) => ({
+    id: 'svc-local', name: '本机模型', protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', responsesUrl: 'http://127.0.0.1:9/v1', agents: ['codex'], members: true,
+    models: [{ id: 'qwen-a', local: true, loaded: aLoaded }, { id: 'qwen-b', local: true, loaded: false }, { id: 'remote-c' }],
+  });
+  const svc = provideModelService('local-models-test', '本机模型', spec(true));
+  try {
+    const pick = (ctx) => {
+      const s = hubCatalog(ctx).find((x) => x.name === '本机模型');
+      assert.ok(s, '服务进了目录');
+      return Object.fromEntries(s.models.map((m) => [m.model, m]));
+    };
+    for (const ctx of [{ kind: 'admin' }, { kind: 'user' }]) {
+      const m = pick(ctx);
+      assert.equal(m['qwen-a'].local, true);
+      assert.equal(m['qwen-a'].loaded, true);
+      assert.equal(m['qwen-b'].local, true);
+      assert.equal(m['qwen-b'].loaded, false);
+      assert.equal('local' in m['remote-c'], false);
+      assert.equal('loaded' in m['remote-c'], false);
+    }
+    svc.update(spec(false));
+    assert.equal(pick({ kind: 'admin' })['qwen-a'].loaded, false, '卸载后目录跟着变');
+  } finally { svc.dispose(); }
+});

@@ -1,0 +1,86 @@
+// POST /api/chat agent:'codex' 的入口：校验请求、定项目、过附件守卫，再交给编排（agents/codex.mjs）。
+// 模型 / 强度 / 服务档在编排里按所选号的模型目录夹紧（各号目录不同）；这里只挡掉不像 id 的值。
+// 项目制：会话绑定项目，项目 = 本机目录 = 这一轮的 cwd。
+
+import path from 'node:path';
+import * as codexProjects from '../../codex-projects.mjs';
+import * as codexHist from '../../codex-history.mjs';
+import { runCodexChat } from '../codex.mjs';
+import { resolveHubModel } from '../../hub/provider.mjs';
+import { vizPlatform } from '@bridge/core/mcp/visualize.mjs';
+
+const replyJson = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+const idish = (v) => (typeof v === 'string' && /^[\w.:\-]{1,80}$/.test(v) ? v : undefined);
+const pick = (v, max = 80) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+
+// 模型名：号池模型是普通 id；模型中心的是「<服务>/<模型>」（模型 id 自己也可能带 /），只认这个身份解析得出来的
+// 没给 = undefined：续聊时编排沿用这个会话上一轮的模型，新会话用默认
+function modelOf(v, ctx) {
+  if (typeof v === 'string' && v.length <= 300 && v.includes('/') && resolveHubModel(v, ctx)) return v;
+  return idish(v);
+}
+
+function attachmentMetaOf(parsed, files) {
+  const allowed = new Set(files.map((p) => path.resolve(p)));
+  return (Array.isArray(parsed.codexAttachmentMeta) ? parsed.codexAttachmentMeta : [])
+    .filter((item) => item && typeof item.path === 'string' && allowed.has(path.resolve(item.path)))
+    .map((item) => ({
+      path: path.resolve(item.path),
+      name: String(item.name || path.basename(item.path)).slice(0, 260),
+      kind: String(item.kind || '').slice(0, 20),
+      mime: String(item.mime || '').slice(0, 120),
+      size: Math.max(0, Number(item.size) || 0),
+    }));
+}
+
+// 会话的项目：已有会话钉在它的项目上（老会话没有项目的归进工作空间项目），新会话要带 codexProjectId
+function projectOf(ctx, sessionId, wantId) {
+  let projectId = wantId ? String(wantId) : '';
+  if (sessionId) {
+    let previous = codexHist.loadConversation(sessionId, ctx.codexHist, { home: null });
+    if (previous && !previous.projectId) {
+      const workspaceProject = codexProjects.createProject(ctx.codexProjects, ctx, { path: ctx.cwd });
+      codexHist.assignProject(sessionId, ctx.codexHist, workspaceProject);
+      previous = codexHist.loadConversation(sessionId, ctx.codexHist, { home: null });
+    }
+    if (previous?.projectId) {
+      if (projectId && projectId !== previous.projectId) return { status: 400, error: '不能把已有会话切换到另一个项目' };
+      projectId = previous.projectId;
+    }
+  }
+  if (!projectId) return { status: 400, error: '请先选择或创建项目' };
+  const project = codexProjects.getProject(ctx.codexProjects, projectId);
+  if (!project) return { status: 400, error: '项目不存在或无权访问' };
+  try { return { project: { ...project, path: codexProjects.authorizeProjectPath(ctx, project.path) } }; }
+  catch (e) {
+    // 项目文件夹被删 / 改名后，项目记录还在：说清是哪个项目、哪个路径，用户才知道去改路径或移除项目
+    const gone = e?.status === 404;
+    const error = gone
+      ? `项目「${project.name || project.id}」的文件夹不存在了：${project.path}。把文件夹放回原处，或换一个项目发消息`
+      : (e?.message || '项目路径不可用');
+    return { status: e?.status || 400, error };
+  }
+}
+
+export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, attachments, client = null }) {
+  const p = projectOf(ctx, sessionId, parsed.codexProjectId);
+  if (p.error) return replyJson(res, p.status, { error: p.error });
+  const files = attachments([p.project.path]);
+  if (!message && !files.length) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('empty message'); return; }
+  return runCodexChat(req, res, {
+    message, sessionId,
+    codexModel: modelOf(parsed.codexModel, ctx),
+    codexEffort: idish(parsed.codexEffort),
+    // 显式给 'default' / 'priority' 才算选过；不给 = 沿用上一轮
+    codexServiceTier: parsed.codexServiceTier === undefined ? undefined : (idish(parsed.codexServiceTier) || null),
+    codexProject: p.project, attachments: files, attachmentMeta: attachmentMetaOf(parsed, files), ctx,
+    // 指定号只给管理员；审批 / 沙箱由 resolvePolicy 夹到身份允许的档
+    codexAccount: ctx?.kind === 'admin' ? pick(parsed.codexAccount) : undefined,
+    codexApproval: pick(parsed.codexApproval, 20),
+    codexSandbox: pick(parsed.codexSandbox, 30),
+    codexMode: parsed.codexMode === 'plan' ? 'plan' : undefined,
+    // 这条消息从哪台客户端发来：设备工具的默认目标、手机工具能不能用、图表按手机版还是桌面版出
+    turnOrigin: client?.origin || null,
+    vizPlatform: vizPlatform({ phone: client?.fromPhone === true, narrow: client?.narrow === true }),
+  });
+}

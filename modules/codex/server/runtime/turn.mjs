@@ -1,0 +1,473 @@
+// 一轮对话：thread/start|resume -> turn/start -> item/* 通知映射成 bridge 回调 -> turn/completed。
+// 进程与 JSON-RPC 在 client.mjs；线程参数（工具、指令、MCP）由调用方备好传进来，这里只管起线程、跑一轮和事件映射。
+
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import { normalizeContextUsage } from '../codex-usage.mjs';
+import { AppServerClient, messageOf } from './client.mjs';
+import { isBridgeNamespace, bridgeToolEvent } from './bridge-tool-event.mjs';
+
+function workDirOf(cwd) {
+  const dir = cwd || os.homedir();
+  return existsSync(dir) ? dir : os.homedir();
+}
+
+/** 沙箱档（thread 参数的写法）→ turn/start 的 sandboxPolicy。 */
+export function sandboxPolicyOf(mode) {
+  if (mode === 'read-only') return { type: 'readOnly' };
+  if (mode === 'workspace-write') return { type: 'workspaceWrite' };
+  if (mode === 'danger-full-access') return { type: 'dangerFullAccess' };
+  return null;
+}
+
+export function effortValue(value) {
+  return ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value) ? value : undefined;
+}
+
+export function toolEvent(item) {
+  if (!item || typeof item !== 'object') return null;
+  switch (item.type) {
+    case 'commandExecution':
+      return {
+        kind: 'command', id: item.id, status: item.status, command: item.command,
+        output: item.aggregatedOutput, exitCode: item.exitCode,
+        commandActions: Array.isArray(item.commandActions) ? item.commandActions : [],
+        durationMs: item.durationMs ?? null, cwd: item.cwd ?? null,
+      };
+    case 'fileChange':
+      return { kind: 'file_change', id: item.id, status: item.status, changes: item.changes };
+    case 'dynamicToolCall':
+      // 工具中枢（bridge / bridge_*）的调用单独成一种：前端按命名空间 + 工具画步骤，不暴露 contentItems
+      if (isBridgeNamespace(item.namespace)) return bridgeToolEvent(item);
+      return {
+        kind: 'dynamic_tool', id: item.id, status: item.status,
+        tool: item.tool, namespace: item.namespace, success: item.success,
+        contentItems: Array.isArray(item.contentItems) ? item.contentItems : [],
+      };
+    case 'mcpToolCall':
+      return {
+        kind: 'mcp', id: item.id, status: item.status, server: item.server,
+        tool: item.tool, arguments: item.arguments, result: item.result, error: item.error,
+      };
+    case 'webSearch':
+      return { kind: 'web_search', id: item.id, query: item.query, action: item.action };
+    case 'plan':
+      return { kind: 'todo', id: item.id, text: item.text };
+    case 'collabAgentToolCall':
+      return {
+        kind: 'collab_agent', id: item.id, status: item.status, tool: item.tool, prompt: item.prompt ?? null,
+        receiverThreadIds: Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : [],
+      };
+    case 'subAgentActivity':
+      return { kind: 'subagent', id: item.id, agentThreadId: item.agentThreadId, agentPath: item.agentPath, activity: item.kind };
+    case 'imageView':
+      return { kind: 'image_view', id: item.id, path: item.path };
+    case 'imageGeneration':
+      // 只给落盘路径：result 可能是整张图的 base64，不往事件流里塞。开始时也会来一次（status in_progress、没路径），
+      // 前端拿它摆「正在生成」的占位卡；failure 只在没生成出来时带（目前只有 usageLimitExceeded 一种）
+      return { kind: 'image_generation', id: item.id, status: item.status, path: item.savedPath ?? null, ...(item.failure ? { failure: item.failure } : {}) };
+    case 'enteredReviewMode':
+    case 'exitedReviewMode':
+      return { kind: 'review', id: item.id, phase: item.type === 'enteredReviewMode' ? 'enter' : 'exit', review: item.review };
+    case 'contextCompaction':
+      return { kind: 'compaction', id: item.id };
+    default:
+      return null;
+  }
+}
+
+// 一轮的状态机：累积文本、按 item 去重补尾、终态只结算一次。
+function createTurn(server, { threadId, signal, onText, onCommentary, onThinking, onTool, onUsage, onNotification }) {
+  let resolveTurn;
+  const result = new Promise((resolve) => { resolveTurn = resolve; });
+  const turn = {
+    threadId,
+    turnId: null,
+    finalText: '',
+    usage: null,
+    errorMsg: '',
+    done: false,
+    aborted: false,
+    messageByItem: new Map(),
+    messagePhaseByItem: new Map(),
+    reasoningByPart: new Map(),
+    onText,
+    onCommentary,
+    onThinking,
+    onTool,
+    onUsage,
+    onNotification,
+    contextUsage: null,
+    registerMessage: (itemId, phase) => {
+      if (!itemId) return;
+      if (phase === 'commentary' || phase === 'final_answer') turn.messagePhaseByItem.set(itemId, phase);
+    },
+    emitMessage: (itemId, delta, phase) => {
+      if (!delta) return;
+      turn.registerMessage(itemId, phase);
+      const previous = turn.messageByItem.get(itemId) || '';
+      turn.messageByItem.set(itemId, previous + delta);
+      const messagePhase = turn.messagePhaseByItem.get(itemId) || 'final_answer';
+      if (messagePhase === 'commentary') {
+        if (turn.onCommentary) { try { turn.onCommentary(delta, { itemId, phase: messagePhase }); } catch {} }
+      } else {
+        turn.finalText += delta;
+        if (turn.onText) { try { turn.onText(delta, { itemId, phase: messagePhase }); } catch {} }
+      }
+    },
+    emitCompletedMessage: (itemId, full, phase) => {
+      if (!full) return;
+      turn.registerMessage(itemId, phase);
+      const previous = turn.messageByItem.get(itemId) || '';
+      if (!previous) turn.emitMessage(itemId, full, phase);
+      else if (full.startsWith(previous)) turn.emitMessage(itemId, full.slice(previous.length), phase);
+    },
+    emitReasoning: (itemId, summaryIndex, delta) => {
+      if (!delta) return;
+      const index = Number.isInteger(summaryIndex) ? summaryIndex : 0;
+      const key = `${itemId || 'reasoning'}:${index}`;
+      const previous = turn.reasoningByPart.get(key) || '';
+      turn.reasoningByPart.set(key, previous + delta);
+      if (turn.onThinking) { try { turn.onThinking(delta, { itemId, summaryIndex: index }); } catch {} }
+    },
+    emitCompletedReasoning: (itemId, summaryIndex, full) => {
+      if (!full) return;
+      const index = Number.isInteger(summaryIndex) ? summaryIndex : 0;
+      const key = `${itemId || 'reasoning'}:${index}`;
+      const previous = turn.reasoningByPart.get(key) || '';
+      if (!previous) turn.emitReasoning(itemId, index, full);
+      else if (full.startsWith(previous)) turn.emitReasoning(itemId, index, full.slice(previous.length));
+    },
+    finish: (status = 'completed', extraError = '') => {
+      if (turn.done) return;
+      turn.done = true;
+      clearTimeout(turn.killTimer);
+      clearTimeout(turn.interruptTimer);
+      if (signal) signal.removeEventListener?.('abort', turn.abort);
+      if (server.turns.get(threadId) === turn) server.turns.delete(threadId);
+      turn.releaseRequestHandler?.();
+      const error = extraError || turn.errorMsg;
+      resolveTurn({
+        text: turn.finalText,
+        threadId,
+        status,
+        isError: status === 'failed' || status === 'timed_out',
+        errorMsg: error || (status === 'completed' && !turn.finalText.trim() ? 'Codex 无输出' : ''),
+        usage: turn.usage,
+        contextUsage: turn.contextUsage,
+        // Codex 给的错误分类（usageLimitExceeded / rateLimitExceeded …）：判撞线认它，比认错误文本可靠
+        errorInfo: turn.errorInfo || null,
+      });
+    },
+    abort: () => {
+      if (turn.done || turn.aborted) return;
+      turn.aborted = true;
+      if (turn.turnId) {
+        server._requestRaw('turn/interrupt', { threadId, turnId: turn.turnId }, 10_000).catch(() => {});
+      }
+      // App Server owns the authoritative terminal status. Wait for its
+      // turn/completed(interrupted) notification; only use this grace timer if
+      // a broken transport never delivers that notification.
+      turn.interruptTimer = setTimeout(() => turn.finish('interrupted', ''), 15_000);
+      turn.interruptTimer.unref?.();
+    },
+    killTimer: null,
+    interruptTimer: null,
+    releaseRequestHandler: null,
+  };
+  return { turn, result };
+}
+
+export class CodexAppServer extends AppServerClient {
+  constructor(options) {
+    super(options);
+    // threadId -> Set<fn>：线程绑定的资源（能力令牌等），进程退出或线程删除时收掉
+    this.threadCleanups = new Map();
+    // 线程当前的沙箱档、workspace-write 实际被给成什么（换档用，见 noteThreadSandbox / _sandboxOverride）；随进程走
+    this.threadSandbox = new Map();
+    this.effectiveSandbox = new Map();
+    this.loadingThreads = new Map();
+  }
+
+  addThreadCleanup(threadId, fn) {
+    if (!threadId || typeof fn !== 'function') return;
+    let set = this.threadCleanups.get(threadId);
+    if (!set) this.threadCleanups.set(threadId, (set = new Set()));
+    set.add(fn);
+  }
+
+  _runThreadCleanups(threadId) {
+    const set = this.threadCleanups.get(threadId);
+    if (!set) return;
+    this.threadCleanups.delete(threadId);
+    for (const fn of set) { try { fn(); } catch {} }
+  }
+
+  _handleExit(proc, reason) {
+    if (this.proc !== proc) return;
+    for (const id of [...this.threadCleanups.keys()]) this._runThreadCleanups(id);
+    this.threadSandbox.clear();
+    this.effectiveSandbox.clear();
+    super._handleExit(proc, reason);
+  }
+
+  _onThreadNotification(method, params) {
+    // 不是 bridge 发起的轮（排队消息自动续跑、目标自己续跑）：交给认领者接成一轮，后面的通知照常映射
+    if (method === 'turn/started' && params.threadId && !this.turns.has(params.threadId) && this.onUnsolicitedTurn) {
+      try { this.onUnsolicitedTurn(params.threadId, params.turn || {}); } catch {}
+    }
+    const turn = params.threadId ? this.turns.get(params.threadId) : null;
+    if (!turn) return;
+    if (turn.turnId && params.turnId && turn.turnId !== params.turnId) return;
+    if (turn.onNotification) { try { turn.onNotification(method, params); } catch {} }
+
+    switch (method) {
+      case 'item/agentMessage/delta':
+        turn.emitMessage(params.itemId, params.delta || '');
+        break;
+      case 'item/reasoning/summaryTextDelta':
+        turn.emitReasoning(params.itemId, params.summaryIndex, params.delta || '');
+        break;
+      case 'item/started':
+      case 'item/completed': {
+        const item = params.item || {};
+        if (item.type === 'agentMessage') turn.registerMessage(item.id, item.phase);
+        if (method === 'item/completed' && item.type === 'agentMessage') {
+          turn.emitCompletedMessage(item.id, item.text || '', item.phase);
+        } else if (method === 'item/completed' && item.type === 'reasoning') {
+          const parts = Array.isArray(item.summary) ? item.summary : [];
+          parts.forEach((part, index) => turn.emitCompletedReasoning(item.id, index, part || ''));
+        }
+        const event = toolEvent(item);
+        if (event && turn.onTool) {
+          try { turn.onTool(event); } catch {}
+        }
+        break;
+      }
+      case 'thread/tokenUsage/updated': {
+        turn.contextUsage = normalizeContextUsage(params.tokenUsage);
+        if (turn.contextUsage) { try { turn.onUsage?.(turn.contextUsage); } catch {} }
+        const usage = params.tokenUsage?.last;
+        if (usage) {
+          turn.usage = {
+            input_tokens: usage.inputTokens,
+            cached_input_tokens: usage.cachedInputTokens,
+            output_tokens: usage.outputTokens,
+            reasoning_output_tokens: usage.reasoningOutputTokens,
+            total_tokens: usage.totalTokens,
+          };
+        }
+        break;
+      }
+      case 'error':
+        if (!params.willRetry) { turn.errorMsg = messageOf(params.error); turn.errorInfo = params.error?.codexErrorInfo || null; }
+        break;
+      case 'turn/completed': {
+        const status = params.turn?.status;
+        if (params.turn?.error?.codexErrorInfo) turn.errorInfo = params.turn.error.codexErrorInfo;
+        const error = params.turn?.error?.message
+          || (status === 'failed' ? 'Codex turn failed' : '')
+          || (status === 'interrupted' && !turn.aborted ? 'Codex 已中断' : '');
+        turn.finish(status === 'interrupted' ? 'interrupted' : (status === 'failed' ? 'failed' : 'completed'), error || turn.errorMsg);
+        break;
+      }
+    }
+  }
+
+  /**
+   * 跑一轮。线程不在本进程里时先 thread/start（没有 threadId）或 thread/resume。
+   * thread：{ params, onBound(threadId, thread), onFailed() }，只在这次要起 / 恢复线程时用上：params 合进
+   *   thread/start|resume（dynamicTools 只有 start 收，resume 时剔掉；developerInstructions、config 两边都收）；
+   *   onBound 拿到线程 id 后调（登记令牌等）；没用上（线程已在本进程里）或起线程失败时调 onFailed，收掉为它备的资源。
+   * turn：合进 turn/start 的额外参数（additionalContext、collaborationMode…）。
+   * onServerRequest：函数或函数数组，挂在这个线程上；数组里后面的先问（见 client.setThreadRequestHandler）。
+   * onNotification(method, params)：这一轮的原始通知，在映射之前先给调用方（新事件类型由调用方自己映射）。
+   */
+  async runTurn({
+    message, threadId, model, effort, serviceTier = null, images, cwd, sandbox = 'workspace-write',
+    approvalPolicy = 'never', ephemeral = false, thread = null, turn: turnExtra = null,
+    onText, onCommentary, onThinking, onTool, onSession, onUsage, onTurnStarted, onNotification, onServerRequest,
+    signal, timeoutMs = 0,
+  } = {}) {
+    if (signal?.aborted) {
+      thread?.onFailed?.();
+      return { text: '', threadId: threadId || null, status: 'interrupted', isError: false, errorMsg: '', usage: null };
+    }
+
+    await this.ensureStarted();
+    const workDir = workDirOf(cwd);
+
+    let foundId = threadId || null;
+    if (!foundId || !this.loadedThreads.has(foundId)) {
+      foundId = await this.loadThread(foundId, { cwd: workDir, sandbox, approvalPolicy, model, thread, ephemeral });
+    } else {
+      thread?.onFailed?.();
+    }
+    if (this.turns.has(foundId)) throw new Error('该 Codex 会话已有任务正在执行');
+    if (onSession) {
+      try { onSession(foundId); } catch {}
+    }
+    if (signal?.aborted) {
+      return { text: '', threadId: foundId, status: 'interrupted', isError: false, errorMsg: '', usage: null };
+    }
+
+    const input = [{ type: 'text', text: String(message ?? '') }];
+    for (const image of (Array.isArray(images) ? images : [])) {
+      if (typeof image === 'string' && existsSync(image)) input.push({ type: 'localImage', path: image });
+    }
+
+    const { turn, result } = createTurn(this, { threadId: foundId, signal, onText, onCommentary, onThinking, onTool, onUsage, onNotification });
+
+    this.turns.set(foundId, turn);
+    const handlers = (Array.isArray(onServerRequest) ? onServerRequest : [onServerRequest]).filter((fn) => typeof fn === 'function');
+    const releases = handlers.map((fn) => this.setThreadRequestHandler(foundId, fn));
+    turn.releaseRequestHandler = () => { for (const off of releases) off(); };
+    if (signal) signal.addEventListener('abort', turn.abort, { once: true });
+    if (signal?.aborted) {
+      turn.abort();
+      return result;
+    }
+    // Interactive Codex turns intentionally have no wall-clock deadline. A caller
+    // may opt into a watchdog for tests/batch use, but the bridge UI leaves it at 0
+    // so a healthy, eventful agent can work for as long as required.
+    if (timeoutMs > 0) {
+      turn.killTimer = setTimeout(() => {
+        if (turn.turnId) {
+          this._requestRaw('turn/interrupt', { threadId: foundId, turnId: turn.turnId }, 10_000).catch(() => {});
+        }
+        turn.finish('timed_out', 'Codex 超时（' + Math.round(timeoutMs / 1000) + 's）');
+      }, timeoutMs);
+      turn.killTimer.unref?.();
+    }
+
+    const sandboxChange = this._sandboxOverride(foundId, sandbox);
+    try {
+      const response = await this.request('turn/start', {
+        threadId: foundId,
+        input,
+        cwd: workDir,
+        approvalPolicy,
+        ...sandboxChange.params,
+        ...(model ? { model } : {}),
+        ...(effortValue(effort) ? { effort: effortValue(effort) } : {}),
+        // Null inherits the thread/config tier; "default" explicitly turns Fast off.
+        serviceTierForTurn: serviceTier === 'priority' ? 'priority' : 'default',
+        ...(turnExtra || {}),
+      });
+      turn.turnId = response?.turn?.id || null;
+      if (!turn.turnId) turn.finish('failed', 'Codex App Server 未返回 turn id');
+      else {
+        sandboxChange.commit();
+        if (onTurnStarted) { try { onTurnStarted(turn.turnId); } catch {} }
+        if (turn.aborted) this._requestRaw('turn/interrupt', { threadId: foundId, turnId: turn.turnId }, 10_000).catch(() => {});
+      }
+    } catch (error) {
+      turn.finish('failed', messageOf(error));
+    }
+
+    return result;
+  }
+
+  /**
+   * 接住一轮已经在跑、但不是经 runTurn 发起的轮（onUnsolicitedTurn 里同步调用，后面的通知才映射得上）。
+   * 回调与 runTurn 相同；返回结果 Promise（同 runTurn）。这一轮已被接管则返回 null。
+   */
+  adoptTurn(threadId, turnId, {
+    onText, onCommentary, onThinking, onTool, onUsage, onNotification, onServerRequest, signal,
+  } = {}) {
+    if (!threadId || this.turns.has(threadId)) return null;
+    const { turn, result } = createTurn(this, { threadId, signal, onText, onCommentary, onThinking, onTool, onUsage, onNotification });
+    turn.turnId = turnId || null;
+    this.turns.set(threadId, turn);
+    this.loadedThreads.add(threadId);
+    const handlers = (Array.isArray(onServerRequest) ? onServerRequest : [onServerRequest]).filter((fn) => typeof fn === 'function');
+    const releases = handlers.map((fn) => this.setThreadRequestHandler(threadId, fn));
+    turn.releaseRequestHandler = () => { for (const off of releases) off(); };
+    if (signal) signal.addEventListener('abort', turn.abort, { once: true });
+    return result;
+  }
+
+  /**
+   * 把线程载进本进程（没有 threadId = 新建）。thread 参数同 runTurn。线程已加载就什么都不做（再 resume 会被 Codex 当成
+   * 重新加入、参数全丢），所以会话操作要载线程时也走这里、带同一份参数，别各自不带参数地 resume。
+   * @returns {Promise<string>} 线程 id
+   */
+  async loadThread(threadId, opts = {}) {
+    // 同一线程同时载两次（发消息与会话操作撞上）：第二次的回包是「重新加入」、带着第一次的参数，别各自记一遍
+    if (threadId && this.loadingThreads.has(threadId)) {
+      await this.loadingThreads.get(threadId).catch(() => {});
+      if (this.loadedThreads.has(threadId)) { opts.thread?.onFailed?.(); return threadId; }
+    }
+    const job = this._loadThread(threadId, opts);
+    if (threadId) this.loadingThreads.set(threadId, job);
+    try { return await job; } finally { if (threadId && this.loadingThreads.get(threadId) === job) this.loadingThreads.delete(threadId); }
+  }
+
+  async _loadThread(threadId, { cwd, sandbox = 'workspace-write', approvalPolicy = 'never', model = null, thread = null, ephemeral = false } = {}) {
+    await this.ensureStarted();
+    if (threadId && this.loadedThreads.has(threadId)) { thread?.onFailed?.(); return threadId; }
+    const extra = { ...(thread?.params || {}) };
+    if (threadId) delete extra.dynamicTools;
+    const params = { cwd: workDirOf(cwd), sandbox, approvalPolicy, ...(model ? { model } : {}), ...extra };
+    let response;
+    try {
+      response = threadId
+        ? await this.request('thread/resume', { threadId, excludeTurns: true, ...params })
+        : await this.request('thread/start', { ...params, ...(ephemeral ? { ephemeral: true } : {}) });
+    } catch (err) {
+      thread?.onFailed?.();
+      throw err;
+    }
+    const id = response?.thread?.id || threadId;
+    if (!id) { thread?.onFailed?.(); throw new Error('Codex App Server 未返回 thread id'); }
+    try { thread?.onBound?.(id, response?.thread || null); } catch {}
+    this.loadedThreads.add(id);
+    this.noteThreadSandbox(id, sandbox, response?.sandbox);
+    return id;
+  }
+
+  /**
+   * 线程载入（起 / 恢复 / 分叉）后记下它实际的沙箱档。回包是 Codex 实际给的：按它记，不按要的记（重新加入时回包带的是
+   * 线程原来的档）。只学一件事：要 workspace-write 却拿到只读 = 这台机器没配沙箱、Codex 会降级——之后换到 workspace-write 也照这样给。
+   * 回包比要的宽（要只读拿到完全访问）不学，否则别的线程选只读会被给成完全访问。
+   */
+  noteThreadSandbox(threadId, requested, actual) {
+    const type = actual && typeof actual === 'object' ? actual.type : null;
+    let mode = requested;
+    if (type === 'dangerFullAccess') mode = 'danger-full-access';
+    else if (type === 'workspaceWrite') mode = 'workspace-write';
+    else if (type === 'readOnly') mode = requested === 'workspace-write' ? 'workspace-write' : 'read-only';
+    if (mode) this.threadSandbox.set(threadId, mode);
+    if (requested === 'workspace-write' && type === 'readOnly') this.effectiveSandbox.set('workspace-write', actual);
+  }
+
+  // 线程已在进程里时 thread/resume 不会再发，换沙箱档只能在 turn/start 上覆盖。档没变就不带：显式给 workspaceWrite
+  // 会让没配沙箱的 Windows 真去进沙箱、命令卡住，而线程创建时 Codex 是把它降成只读的——所以换档时照 Codex 当时实际给的那种给
+  // 返回要合进 turn/start 的参数；commit() 在 turn/start 成功后调（被拒的话线程还是旧档，下一轮要再带）
+  _sandboxOverride(threadId, mode) {
+    const cur = this.threadSandbox.get(threadId);
+    if (!mode || !cur || cur === mode) return { params: {}, commit: () => {} };
+    const learned = mode === 'workspace-write' ? this.effectiveSandbox.get(mode) : null;
+    const policy = learned
+      || (mode === 'workspace-write' && process.platform === 'win32' ? { type: 'readOnly', networkAccess: false } : sandboxPolicyOf(mode));
+    if (!policy) return { params: {}, commit: () => {} };
+    return { params: { sandboxPolicy: policy }, commit: () => this.threadSandbox.set(threadId, mode) };
+  }
+
+  /** 在跑的那一轮的 id（steer / interrupt 用）；没有在跑返回 null。 */
+  activeTurnId(threadId) {
+    const turn = this.turns.get(threadId);
+    return turn && !turn.done ? turn.turnId : null;
+  }
+
+  async deleteThread(threadId) {
+    const id = String(threadId || '');
+    if (!id) return false;
+    if (this.turns.has(id)) throw new Error('该 Codex 会话仍在执行');
+    await this.request('thread/delete', { threadId: id });
+    this.loadedThreads.delete(id);
+    this._runThreadCleanups(id);
+    return true;
+  }
+}
+

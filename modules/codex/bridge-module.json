@@ -1,0 +1,6 @@
+{
+  "id": "codex",
+  "label": "Codex",
+  "version": "dev",
+  "entry": "server/index.mjs"
+}

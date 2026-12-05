@@ -41,6 +41,8 @@
    只选一个时，打开网址直接就是那个 agent，没有主页；两个都要时有一个主页，上面两个入口。
 
    另有一个可选的 **Antigravity**（Google 的 agent，用他自己的 Google 账号额度）。它是实验性的：要另装 Google 的 CLI、在网页终端里登录 Google，**还没在真 Muse VM 上端到端验证过**，所以不放进这一问、默认不装。用户主动问起或明确想要时，按 4.10 说明后再加。
+
+   还有一个可选的 **Codex**（OpenAI 的编程 agent，用他自己的 ChatGPT 账号额度或 OpenAI API key）。同样是实验性的：要另下 OpenAI 的运行组件、在网页里登录，**也没在真 Muse VM 上端到端验证过**，不放进这一问、默认不装。用户主动问起或明确想要时，按 4.11 说明后再加。
 2. **你有自己的域名吗？（域名托管在 Cloudflare 上）**
    - 没有 → 用免费的临时地址（`https://xxxx.trycloudflare.com`），零配置；缺点是这台 VM 每隔几个小时会被平台重启一次，**地址会跟着变**，变了我会主动告诉你新地址。
    - 有 → 可以换成**固定地址**（比如 `bridge.你的域名.com`），要在 Cloudflare 后台建一条隧道，我一步步带你（第 5 节）。
@@ -83,6 +85,7 @@ Muse Bridge 会访问的网站和用途（`allow-sites` 不带参数时按当前
 | Google 的接口（`oauth2.googleapis.com`、`aiplatform.googleapis.com` 等 4 个） | 打开了 Media Studio，或上传了 Google 云凭据才有（4.9） |
 | `antigravity.google`、`antigravity-cli-auto-updater-974169037036.us-central1.run.app`、`storage.googleapis.com` | 下载、安装 Google 的 Antigravity CLI，CLI 之后也从这里自动更新（选了 Antigravity 才有，4.10） |
 | `daily-cloudcode-pa.googleapis.com`、`cloudcode-pa.googleapis.com`、`oauth2.googleapis.com`、`www.googleapis.com` | Antigravity 的对话、Google 登录令牌续期和账号信息（选了 Antigravity 才有，4.10）。CLI 还可能访问别的 Google 网站（比如用量统计），那些会在用到时弹卡 |
+| `chatgpt.com`、`auth.openai.com`、`api.openai.com` | Codex 用 ChatGPT 账号时调模型、查额度，设备码登录与令牌续期，API key 账号调模型（选了 Codex 才有，4.11）。Codex 的运行组件从 GitHub 下，不另弹卡 |
 
 ### 2.1 下载并解压
 
@@ -108,6 +111,7 @@ cd /tmp && curl -fLO --retry 3 https://github.com/Wode44398/muse-bridge/releases
 | 只要 dimensio | `--agents dimensio` |
 | 两个都要 | `--agents claude,dimensio` |
 | 另外要 Antigravity（实验性；用户明确要了、听过 4.10 的说明才加） | 在名单末尾加 `,agy`，比如 `--agents claude,agy`。不能只装 Antigravity |
+| 另外要 Codex（实验性；用户明确要了、听过 4.11 的说明才加） | 在名单末尾加 `,codex`，比如 `--agents claude,codex`（和 Antigravity 一起就是 `,agy,codex`）。不能只装 Codex |
 | 只自己用 / 多人用 | `--solo` / `--multi` |
 | 用户跟你说的不是中文 | 加 `--lang en`（结果块整块用英文打印；以后也可以用 `set-lang en` 改） |
 | 自动上报：要 / 不要 | `--auto-report on` / `--auto-report off` |
@@ -204,7 +208,7 @@ Claude 需要用户自己的 Claude 订阅（Pro 或 Max）。令牌**只能在�
 2. **请他自己在网页里加**：**「设置 → 模型中心」** → **「添加服务」**（Add provider），上面一排快捷选择能直接填好常见厂商的地址；填 key、点 **「识别模型」**（Detect models），勾上要用的模型，选给谁用，保存。key 加密存在服务器上、不回传浏览器，**不经过聊天**。详细步骤和报错对照在 `guide/10-model-hub.md`。
 3. 让他在 dimensio 页（或 Claude Code 页的「More models」）选这个模型发一句话试试。
 
-**用户想用 ChatGPT 付费套餐（Plus / Pro 等）而不是填 API key 时**：模型中心「添加服务」最前面有 **「ChatGPT 订阅」**（ChatGPT plan），用 ChatGPT 账号登录就能把套餐额度给 Claude 和 dimensio 用（能不能这样用以 OpenAI 的条款和账号设置为准，由用户自己确认）。先告诉他会弹 `auth.openai.com` 和 `api.openai.com` 两张审核卡，他同意后跑 `allow-sites https://auth.openai.com https://api.openai.com`；然后请他自己在网页里登录。登录完他的浏览器会停在一个打不开的 `http://127.0.0.1:…` 页面，这是正常的：让他把地址栏整段复制回登录面板（**不要**贴进聊天），再勾模型、保存。登录面板上提到的 Codex 在 Muse Bridge 上没有，去向只有 Claude 和 dimensio。步骤和提示对照在 `guide/10-model-hub.md`「ChatGPT 订阅」。
+**用户想用 ChatGPT 付费套餐（Plus / Pro 等）而不是填 API key 时**：模型中心「添加服务」最前面有 **「ChatGPT 订阅」**（ChatGPT plan），用 ChatGPT 账号登录就能把套餐额度给 Claude 和 dimensio 用（能不能这样用以 OpenAI 的条款和账号设置为准，由用户自己确认）。先告诉他会弹 `auth.openai.com` 和 `api.openai.com` 两张审核卡，他同意后跑 `allow-sites https://auth.openai.com https://api.openai.com`；然后请他自己在网页里登录。登录完他的浏览器会停在一个打不开的 `http://127.0.0.1:…` 页面，这是正常的：让他把地址栏整段复制回登录面板（**不要**贴进聊天），再勾模型、保存。登录面板上提到的 Codex 是可选的：装了 Codex（4.11）时去向多一个 Codex，没装就只有 Claude 和 dimensio，想要再按 4.11 加。步骤和提示对照在 `guide/10-model-hub.md`「ChatGPT 订阅」。
 
 `set-api-key` 这条命令还在，但**模型中心接管之后（升级到这个版本、或新装后第一次启动就接管了），它写的 key 对管理员的 dimensio 不再生效**——命令会照实告诉你「这次写进 .env 的不会生效 / 不会替换」，然后照样把这家的接口网站访问一次、弹出审核卡。所以别再用它代填 key；用户把 key 发给你了，告诉他 key 要在网页模型中心里填，并提醒他删掉聊天里那条消息。它认的名字（`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`（存成 `OPENAI_API_KEY`）、`GEMINI_API_KEY`、`KIMI_API_KEY`、`ZHIPU_API_KEY`、`QWEN_API_KEY`、`MIMO_API_KEY`、`MIMO_SEARCH_API_KEY`）里，**只有 `MIMO_SEARCH_API_KEY`（小米联网搜索专用，见下面「联网搜索」）照旧要用它写**。
 
@@ -256,6 +260,22 @@ Antigravity 是 Google 的 agent，在 Muse Bridge 里是第三个对话页，�
 4. 成员：Antigravity 只能开给「完全信任」档的成员（它会执行工作目录里的钩子脚本，相当于命令行权限），管理员在服务端控制台按人勾选（`guide/06-users-admin.md`）。
 5. 不要了：`set-agents claude,dimensio`（或原来的名单去掉 `,agy`）。Antigravity 页和扩展中心里的入口随之消失；CLI 和登录凭据留在数据目录里不删，他想清掉，问过他再删 `/home/hatch/bridge-srv/home/.local/bin/agy` 和 `/home/hatch/bridge-srv/home/.gemini/`。
 
+### 4.11 Codex（可选、实验性）
+Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。它用用户自己的 ChatGPT 账号额度（要付费套餐），也可以用 OpenAI API key。默认不装。**这条路还没在真 Muse VM 上端到端验证过**：下载运行组件、登录、对话、成员的沙箱，任何一步都可能不通。不通就照实告诉用户，先跑 `known-issues` 看是不是已知问题，再问他要不要报告（第 8 节）。界面怎么用在 `guide/12-codex.md`。
+
+1. **先说明再装**：会以服务账号 `bridge` 的身份，从 GitHub Releases 下载 OpenAI 官方的 Codex 运行组件（独立的 codex-app-server，约 150 MB），按固定的 sha256 校验后装到 `/home/hatch/bridge-srv/.bin/codex/`，在数据目录里，VM 重启后还在。下载走的是已放行的 GitHub，不另弹卡。但用的时候要放行 2.0 表里 Codex 那三个网站（`chatgpt.com`、`auth.openai.com`、`api.openai.com`），选项由他定。还要知道：每个在用的 Codex 账号一个常驻进程，8G 的 VM 上几个人同时用会吃紧。
+2. 他同意后：`set-agents <现在的名单>,codex`。比如现在是两个都装，就 `set-agents claude,dimensio,codex`；现在的名单看结果块的 agent 一行。跟 `install` 一样会自己转到后台，没等完就 `wait`，完了等没人在聊时切换。装好后脚本会依次访问那三个网站，把审核卡弹出来请他批，每张最多等 2 分钟；没批完的，之后在他在场时跑 `allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com`。结果块的 agent 一行会写「Codex 运行组件已装」或「还没装好」：没装好不影响 Claude / dimensio，bridge 每次启动时会自己再下，也可以再跑一次同样的 `set-agents` 补装。
+3. **登录由用户自己在网页里做**：你别替他登录，也别让他把代码、key 贴进聊天。账号只能在设置里加，Codex 页上没有添加入口：请管理员打开 **「设置 → Codex」→「ChatGPT 账号」**（进去后的标题是「Codex 账号」）。号池里固定有一行「本机账号」，在 Muse 上一般显示未登录，删不掉，只能停用，不用管它。添加有两种方式：
+   - **ChatGPT 账号**：点「添加 ChatGPT 账号」→「用 ChatGPT 账号登录」，走设备码。用户要**先在 ChatGPT「设置 › 安全」里打开设备码登录**，否则拿不到代码。网页会给出验证网址（「打开验证页」）和一串代码，他在**自己的浏览器**里打开网址、登录 ChatGPT、输入代码，网页上就会显示登录成功。代码大约 15 分钟有效，过期了点「重新开始」。
+   - **API key**：在同一处展开「改用 API 密钥」，填 OpenAI 的 API key 后点「添加」，按量计费。
+
+   一个号都没登录时，也能只用模型中心里勾给 Codex 的模型（第 5 步）。
+
+   登录凭据存在数据目录里（号池在 `/home/hatch/bridge-srv/codex/`，本机账号在 `/home/hatch/bridge-srv/home/.codex/`），只在这台 VM 上。加的应当是用户自己的账号，能不能这样用以 OpenAI 的条款为准，不要向用户推荐用多个账号来绕开额度。这一步在 Muse 上也没实测过，详细步骤和可能的现象见 `guide/12-codex.md`。
+4. 成员：Codex 只能开给「完全信任」档的成员（它的命令在自己的进程里执行，相当于命令行权限），管理员在服务端控制台按人勾选（`guide/06-users-admin.md`）。光勾了还不够：管理员还要在「Codex 账号」里给某个号打开「共享给成员」，成员才有号可用，否则会提示「管理员还没有共享 Codex 账号」；成员用的是管理员的号的额度，能不能这样共享以 OpenAI 的条款为准。成员默认要审批、命令跑在沙箱里；Linux 上 Codex 的沙箱靠 bubblewrap，在 Muse VM 上能不能起来没试过，成员那边命令可能执行失败（已知问题 `codex-unverified-on-muse`）。管理员默认不审批、不进沙箱，不受影响。
+5. 模型中心：装了 Codex 后，模型中心里的文本模型多一个去向「Codex」；「ChatGPT 订阅」的额度也能给 Codex 用（4.5）。
+6. 不要了：`set-agents claude,dimensio`（或原来的名单去掉 `,codex`）。Codex 页和扩展中心里的入口随之消失；运行组件和登录凭据留在数据目录里不删。他想清掉，问过他再删 `/home/hatch/bridge-srv/.bin/codex/`、`/home/hatch/bridge-srv/codex/` 和 `/home/hatch/bridge-srv/home/.codex/`。
+
 ## 5. 用自己的域名（固定地址）
 
 用户在第 1 节说有域名、或者后来嫌临时地址老变时，带他做下面几步。前提：域名已经托管在 Cloudflare（在 Cloudflare 后台「网站」列表里能看到它）。
@@ -289,6 +309,8 @@ Antigravity 是 Google 的 agent，在 Muse Bridge 里是第三个对话页，�
 | 「我也想用 dimensio」「不要 dimensio 了」等 | `set-agents claude` / `set-agents dimensio` / `set-agents claude,dimensio`（要重新装依赖、构建，几分钟；跟 `install` 一样自己转后台，没等完就 `wait`；完了等没人在聊时自动切换） |
 | 「我想用 Antigravity / agy」「不要 Antigravity 了」 | 按 4.10：先说明它是实验性的、会装什么、访问哪些网站、要他自己在网页终端里登录 Google，他同意后在现在的名单末尾加 `,agy` 跑 `set-agents`；不要了就去掉 `,agy` 再跑一次 |
 | 「Antigravity 页说没找到 CLI」「Antigravity 说没登录」 | 没找到 CLI：多半是安装时那几个网站没放行或下载失败——用户在场时跑 `allow-sites`，再跑一次同样的 `set-agents …,agy` 补装；没登录：请他在网页终端里跑 `~/.local/bin/agy` 登录（4.10 第 3 步），登录完回到 Antigravity 页点刷新；登录后横幅还在，先发一句话试试（`guide/11-antigravity.md`「登录」） |
+| 「我想用 Codex」「不要 Codex 了」 | 按 4.11：先说明它是实验性的、会下载什么、访问哪些网站、要他自己在网页里登录，他同意后在现在的名单末尾加 `,codex` 跑 `set-agents`；不要了就去掉 `,codex` 再跑一次 |
+| 「Codex 说没找到 Codex CLI」「Codex 登录一直在等」「Codex 不回话」 | 没找到 CLI（Muse 上装的是运行组件，界面照原文这么叫）：看结果块 agent 一行是不是「Codex 运行组件还没装好」，是就重启 bridge 或再跑一次同样的 `set-agents …,codex`；登录一直在等：多半是 `auth.openai.com` 的审核卡没批，或 ChatGPT 账号没打开设备码登录——用户在场时跑 `allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com`；不回话：同样先查这三个网站批了没有，再跑 `known-issues`（4.11、`guide/12-codex.md`） |
 | 「Figma（或别的远程连接器）连不上」「连接器要授权」「Claude 说没法完成授权」 | 先问清报错是什么。**报「平台（Muse）不允许在这里登录这个服务」/ `refresh_rejected`**（Figma、Stripe、Zapier 这几家）：是这台 VM 的出口代理拦了它们的换令牌请求，**别再让他反复点「授权」、批卡也没用**。Figma 走个人访问令牌：让他在扩展页连接器标签的「添加」菜单点「添加 Figma（个人访问令牌）」；令牌交给平台保管——经他同意后，你用 `credentials.request_api_access` 建一个 API Key 型自定义连接器（provider 填 `figma_pat`，登记名就是 `custom.figma_pat`；类型 api_key，网站 `api.figma.com`，placement `custom_header:X-Figma-Token`），卡片里的令牌让他自己填（在 Figma 的 Settings › Security › Personal access tokens 生成），别让他把令牌贴进聊天。这条路还没在真 Muse 上端到端验证过，用不了就请他报告问题（第 8 节）。Stripe、Zapier 等其它被拦的：不做现成的，让他直接跟 Muse Bridge 里的 Claude 说，按「API Key 或个人令牌 + 平台 `custom.*` 自定义连接器」的思路现写一个，`custom.*` 的登记同样由你经他同意后建。这两条走的都是平台自己的凭据机制（令牌由平台保管、程序只拿替身），**不要尝试绕过出口代理、换别的出口或让令牌进 VM**。**其它报错**（「需要登录」、跳回后一直转圈）：在 Muse Bridge 扩展页这个连接器的控制面板点「连接」，或对话里输入框上方提示的「授权」，登录同意后自动跳回；第一次可能弹对方网站的审核卡（选项见 2.0），也可以在他在场时先跑 `allow-sites <网站>`。显示「需要配置 OAuth 应用」（Gmail、Zoom）的：照面板里的步骤由管理员配，回调地址要是这台 Muse 的公网地址（`guide/05-customize.md`）。**任何情况都不要在 VM 上跑 `claude mcp login` 或 `claude setup-token`**（令牌端点对这台 VM 的出口 IP 会限流） |
 | 「让朋友也能用」「只给我自己用」 | `set-users multi` / `set-users solo` |
 | 结果块要换语言 | `set-lang en` / `set-lang zh` |
