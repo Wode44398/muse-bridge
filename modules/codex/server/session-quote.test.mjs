@@ -28,7 +28,8 @@ test('引用线程：落进 uploads，存盘名同 Claude / agy 的 chatref 格�
     codexHist.appendTurn(id, '你好', '你好，我是 Codex', ctx.codexHist, {});
     const r = await quoteCodexThread(ctx, { id, title: 'A/B 方案' });
     assert.equal(r.count, 2);
-    assert.match(r.file, new RegExp(`^\\d+-chatref-${id}--A B 方案\\.md$`));
+    assert.match(r.file, new RegExp(`^\\d+-chatref-codex~${id}--A B 方案\\.md$`));
+    assert.equal(r.agent, 'codex');
     const md = readFileSync(r.path, 'utf8');
     assert.match(md, /## 我\n\n你好\n/);
     assert.match(md, /## Codex\n\n你好，我是 Codex\n/);

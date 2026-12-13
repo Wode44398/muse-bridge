@@ -17,6 +17,7 @@ import * as claudeQuick from '../claude-quick.mjs';
 import { collectDeliverables, deliverAnywhere, deliverNav, deliverRoots, isInside, resolveDeliverPath, streamArtifactFile, streamFolderZip, transcriptCwds } from '../runtime/deliverables.mjs';
 import { isHtmlFile, respondHtmlSite } from '../runtime/html-site.mjs';
 import { sanitizeName } from '../runtime/paths.mjs';
+import { chatRefMarkdown, cleanRefTurns, trimRefTitle, writeChatRef } from '../runtime/chat-ref.mjs';
 import { getLiveGens, findGenBySession, bridgeSessions, routineSessions, pluginSessions } from '../runtime/gen.mjs';
 import { findRewindAnchors, rewindClaudeFiles, pendingRewindAnchor, setPendingRewind } from '../agents/claude-rewind.mjs';
 import { releaseWarmClaude } from '../agents/claude.mjs';
@@ -810,19 +811,38 @@ export function registerSessionRoutes(router, { authOk, identify }) {
         note: '这是用户从另一段对话里拖过来的【引用】，下面是那段对话的完整记录（只含双方正文，工具调用过程已略去）。'
           + '把它当作这次对话的背景材料，结合用户这条消息作答；用户没问到的部分不必复述。',
       });
-      mkdirSync(ctx.uploads, { recursive: true });
-      // 斜杠先换掉：sanitizeName 按路径取末段，「A/B 方案对比」会只剩「B 方案对比」
-      const safeTitle = sanitizeName(title.replace(/[\\/]+/g, ' ')).replace(/[.\s]+$/, '').slice(0, 60) || 'conversation';
-      const file = Date.now() + '-chatref-' + id + '-' + safeTitle + '.md';
-      const dest = path.join(ctx.uploads, file);
-      await writeFile(dest, lines.join('\n'), 'utf8');
+      // 存盘名带来源 agent（四家同一种，runtime/chat-ref.mjs）；name 回存盘名里的那份标题（清洗/截断过）：
+      // 重开历史时 parseQuoteFile 解出来的就是它，直播气泡与历史的附件名一致，前端合并时不会把这条用户消息当成变了而整条重建。
+      const r = await writeChatRef(ctx, { agent: 'claude', id, title, body: lines.join('\n'), count: msgs.length });
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      // name 回存盘名里的那份标题（清洗/截断过）：重开历史时 parseQuoteFile 解出来的就是它，
-      // 直播气泡与历史的附件名一致，前端合并时不会把这条用户消息当成变了而整条重建。
-      res.end(JSON.stringify({ ok: true, path: dest, name: safeTitle, file, count: msgs.length }));
+      res.end(JSON.stringify(r));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: String(err?.message ?? err) }));
+    }
+  });
+
+  // 引用对话（正文由页面交来）：dimensio 的会话在 harness 里，bridge 这边读不到它的存档，页面经 harness 接口取来双方正文
+  // 再交到这里落盘（存盘名同 /api/session/quote）。只收 dimensio；其余三家各有自己的接口，按会话归属核过再整理。
+  router.on('POST', '/api/session/quote-turns', async (req, res) => {
+    const who = identify(req);
+    if (who.kind === 'none') { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('unauthorized'); return; }
+    if (who.kind === 'share') { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('share identity is read-only'); return; }
+    const ctx = contextFor(who);
+    let parsed;
+    try { parsed = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
+    const reply = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    const agent = String(parsed.agent || '');
+    const id = String(parsed.id || '');
+    if (agent !== 'dimensio' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) { reply(400, { error: '找不到这个对话' }); return; }
+    const turns = cleanRefTurns(parsed.turns);
+    if (!turns.length) { reply(422, { error: '这个对话还没有内容' }); return; }
+    const title = trimRefTitle(parsed.title) || ('会话 ' + id.slice(0, 8));
+    try {
+      const body = chatRefMarkdown(turns, { agent, id, title, at: new Date() });
+      reply(200, await writeChatRef(ctx, { agent, id, title, body, count: turns.length }));
+    } catch (err) {
+      reply(500, { error: String(err?.message ?? err) });
     }
   });
 

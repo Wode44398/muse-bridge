@@ -1,3 +1,12 @@
+<script module>
+  // 跨 agent 引用对话（维护者 12-13）：别家的输入栏引用 dimensio 的会话时，由这里登记的函数取正文（lib/dimensioQuote.js：
+  // 直接打经反代的 harness 接口，不经 dimensio 的前端）。登记放在模块脚本里——这个分块一加载就登记（App 开机后会预热它），
+  // 不用等 dimensio 页挂载、也不随它卸载注销。
+  import { registerQuoteSource } from '../lib/sessionRef.svelte.js';
+  import { dimensioQuoteTurns } from '../lib/dimensioQuote.js';
+  registerQuoteSource('dimensio', dimensioQuoteTurns);
+</script>
+
 <script>
   // Harness 分页 = 独立 harness 项目的新前端【原生嵌入】（vite @hx 别名跨仓引源码，
   // 单一真相源：五家品牌皮肤 / 会话历史 / checkpoint 回滚 / 附件 / 预览全套能力）。
@@ -19,7 +28,10 @@
   import { openPreview } from '../lib/preview.svelte.js';
   import { openSettingsFromChat } from '../lib/settingsNav.svelte.js';
   import { configureApi, uploadFile as hxUploadFile } from '@hx/lib/api.ts';
-  import { app as hxApp, setAppearance as hxSetAppearance, openMemory as hxOpenMemory, openSession as hxOpenSession, reloadMeta as hxReloadMeta, newChat as hxNewChat, setModelHubHost } from '@hx/lib/state.svelte.ts';
+  import { app as hxApp, setAppearance as hxSetAppearance, openMemory as hxOpenMemory, openSession as hxOpenSession, reloadMeta as hxReloadMeta, newChat as hxNewChat, setModelHubHost, addSessionRef as hxAddSessionRef, canRefSessions as hxCanRefSessions } from '@hx/lib/state.svelte.ts';
+  import { uploadToChat as hxUploadToChat, attachUp as hxAttachUp, chatKey as hxChatKey } from '@hx/lib/attach.svelte.ts';
+  import { sessionRefOf, dtHasSessionRef, readSessionDT, fetchQuote, foreignRowDnd, foreignFingerLift, parseChatRefName } from '../lib/sessionRef.svelte.js';
+  import { pointer } from '../lib/layout.svelte.js';
   import { hub, hubUi, loadHub, openModelHub, openHubSheet } from '../lib/modelHub.svelte.js';
   import { adoptDimensioService } from '../lib/modelHubAdopt.js';   // hubUi.sheet：App 根上模型中心浮层的开合
   import { ds } from '../lib/dimensioSettings.svelte.js';
@@ -48,7 +60,7 @@
   import UserMenu from './UserMenu.svelte';
   import { updateInfo } from '../lib/updateStore.svelte.js';
   import { hasNativePickDirectory, nativePickDirectory } from '../lib/nativeDesktop.js';
-  import { t } from '../lib/i18n.js';
+  import { t, tr } from '../lib/i18n.js';
   import { untrack } from 'svelte';
   import { registerPageBack } from '../lib/nav.js';
   import '@hx/app.css';
@@ -103,8 +115,22 @@
     use: usePages, spaceOf: collabSpaceOf, planPage, arrangeRows, groupOf: collabGroupOf,
     relayItems, outItem, reportsForTurns, sentItem, useCalls, callsOf,
     spaceSwitch, runSpaceSwitch,   // 项目菜单里的「设为 / 取消协作空间」
+    // 侧栏块里别家的行：只当拖源（拖进任何一家的输入栏 = 引用那段对话）。鼠标走 HTML5（别的窗口也接得到）、手指走全局拖放。
+    // 手指那套要拖源上常驻一个阻塞型 touchmove（全局拖放的滚动守卫）——dimensio 侧栏的滚动容器只挂了它自己那套拖拽的守卫，
+    // 管不到全局拖放，长按拎起之后列表会跟着手指滚：守卫直接挂在这一行上
+    foreignRowDnd: (target) => {
+      const d = foreignRowDnd(target, { mouse: pointer.fine });
+      return d;   // 滚动守卫 foreignRowDnd 自己带了
+    },
   });
   $effect(() => () => setCollabHost(null));
+  // 窄屏抽屉盖着正文：手指拎着块里别家的一行往右拖出抽屉，抽屉自己收起、露出输入栏接着放（同其它三页）
+  $effect(() => {
+    if (!foreignFingerLift() || !hxApp.drawer) return;
+    const x = drag.x;
+    const el = untrack(() => document.querySelector('.drawer-layer:not(.peek) .drawer'));
+    if (el && x > el.getBoundingClientRect().right + 6) untrack(() => { hxApp.drawer = false; });
+  });
 
   // 全局明暗（11-07）：dimensio 自己的外观档（跟系统 / 浅 / 深）与 bridge 全局明暗双向同步。
   // bridge → dimensio：跟随系统＝auto，否则取 ui.theme；dimensio 设置里改外观 → 回写 bridge
@@ -344,10 +370,55 @@
     dropToast(ok ? t('已挂进 dimensio 的输入栏') : (skipDir ? t('跨工作空间只能投文件，文件夹请先放进这个项目') : t('准备失败')));
   }
 
+  // 5b) 任何一家的会话拖进来 = 引用那段对话（维护者 12-13，载荷与整理见 lib/sessionRef.svelte.js）：
+  //     · dimensio 自己的会话 → 走它原生的会话引用（输入框里的「引用对话」芯片，发送时服务端内联摘要），同侧栏拖进输入框；
+  //     · 别家的 → 让那一家整理成 Markdown（落在用户的 bridge uploads），取回内容、传进这个会话的附件目录（harness 自己
+  //       上传附件的同一条路 uploadToChat），挂成附件。文件名保持 chatref 存盘名：dimensio 的输入框与气泡据此画成引用对话卡、
+  //       点开去那一家打开（harness 的 lib/session-refs.ts chatRefOf）。整理期间输入框里挂一张占位卡。
+  const quoting = new Set();   // 正在整理的（agent:id），连拖两下不重复引
+  let pendSeq = 0;
+  async function quoteIntoDimensio(ref) {
+    if (!ref?.id) return;
+    const chat = hxApp.chat;
+    if (ref.agent === 'dimensio' && hxCanRefSessions()) {
+      // 引用自己 / 超上限由它自己说一声；重复的不打扰（同侧栏拖进输入框）
+      if (hxAddSessionRef(chat, { id: ref.id, title: ref.title || '' })) dropToast(t('已引用对话「{title}」', { title: ref.title || ref.id.slice(0, 8) }));
+      return;
+    }
+    const key = ref.agent + ':' + ref.id;
+    const dup = (chat.attachments || []).some((p) => { const r = parseChatRefName(p); return r && r.agent === ref.agent && r.id === ref.id; });
+    if (dup || quoting.has(key)) { dropToast(t('这个对话已经引用过了')); return; }
+    quoting.add(key);
+    const pend = { id: -(++pendSeq), chat: hxChatKey(chat), name: ref.title || t('引用对话'), kind: 'file', done: 0, total: 1 };
+    hxAttachUp.items = [...hxAttachUp.items, pend];
+    try {
+      const r = await fetchQuote(ref);
+      const file = r?.file || String(r?.path || '').split(/[\\/]/).pop() || '';
+      if (!file) throw new Error(t('引用失败'));
+      const res = await fetch(apiUrl('/api/upload/raw?name=' + encodeURIComponent(file)), { headers: authHeaders(), credentials: 'same-origin' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const rel = await hxUploadToChat(chat, file, new File([blob], file, { type: 'text/markdown' }));
+      chat.attachments = [...new Set([...(chat.attachments || []), rel])];
+      dropToast(t('已引用对话「{title}」', { title: r?.name || ref.title || file }));
+    } catch (e) {
+      const why = e?.body?.error || e?.message || '';
+      dropToast(why ? t('引用失败：{reason}', { reason: tr(why) }) : t('引用失败'));
+    } finally {
+      quoting.delete(key);
+      hxAttachUp.items = hxAttachUp.items.filter((x) => x !== pend && x.id !== pend.id);
+    }
+  }
+
   const dimensioDrop = {
-    key: 'chat:dimensio', effect: 'send', label: (p) => (p?.count > 1 ? t('把 {n} 项挂进这个对话', { n: p.count }) : t('挂进这个对话')),
-    accept: (p) => p?.type === WS_FILE && !!p.rels?.length,
-    drop: (p) => dropIntoDimensio(p.rels, p.ctx?.ws || '', p.dirs),
+    key: 'chat:dimensio', effect: 'send',
+    label: (p) => (sessionRefOf(p) ? t('引用对话') : p?.count > 1 ? t('把 {n} 项挂进这个对话', { n: p.count }) : t('挂进这个对话')),
+    accept: (p) => (p?.type === WS_FILE && !!p.rels?.length) || !!sessionRefOf(p),
+    drop: (p) => {
+      const ref = sessionRefOf(p);
+      if (ref) return quoteIntoDimensio(ref);
+      return dropIntoDimensio(p.rels, p.ctx?.ws || '', p.dirs);
+    },
   };
   // 高亮由本组件的 effect 上（action 里开不了 $effect）；outline 不依赖定位、也不会被
   // harness 那侧的 scoped CSS 剪掉（规则写在 bridge 全局 app.css）。
@@ -357,18 +428,26 @@
     hxChatEl.classList.toggle('hx-dnd-on', drag.overKey === 'chat:dimensio');
   });
   // 注入给 harness 的 action：手指那套走 dropZone，鼠标那套走 HTML5 拖拽，两条同一个落法。
+  // HTML5 的会话（SESSION_DT）：dragover 时只看得到类型，落下才读内容（别的窗口拖来的也认）。
   function chatDrop(node) {
     hxChatEl = node;
     const zone = dropZone(node, dimensioDrop);
     const over = (v) => node.classList.toggle('hx-dnd-on', v);
     const onOver = (e) => {
-      if (!dtHasWsFiles(e)) return;
+      if (!dtHasWsFiles(e) && !dtHasSessionRef(e)) return;
       e.preventDefault();
       try { e.dataTransfer.dropEffect = 'copy'; } catch {}
       over(true);
     };
     const onLeave = (e) => { if (!node.contains(e.relatedTarget)) over(false); };
     const onDrop = (e) => {
+      if (dtHasSessionRef(e)) {
+        e.preventDefault();
+        over(false);
+        const ref = readSessionDT(e);
+        if (ref) void quoteIntoDimensio(ref);
+        return;
+      }
       if (!dtHasWsFiles(e)) return;
       e.preventDefault();
       over(false);

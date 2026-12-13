@@ -12,7 +12,7 @@
 // （dvt1.…，bridge 只认成那个用户自己，只能操作他名下的电脑）。租户模式只认后者：主机密钥万一漏进来也不用。
 // 目标设备：device 参数 > 本会话连接的设备（输入框下方的设备芯片 / DeviceInspect use）> 恰好一台在线。
 // 执行层与 Claude 的 mcp__device__* 是同一份（src/runtime/remote-control-desktop.mjs），结果排版对应
-// src/mcp/desktop-format.mjs、措辞换成英文。权限档由设备自己硬拦：observe 只能看，control 才能动。
+// src/mcp/desktop-format.mjs、措辞换成英文。权限档由设备自己把关：control 直接执行；observe 档下要动手的步骤在那台电脑上弹窗问用户；off 时设备不在线。
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { PermissionView, Tool, ToolContext, ToolRunResult } from "./types.ts";
@@ -167,11 +167,11 @@ async function targetDevice(want: string, ctx: ToolContext | undefined): Promise
 }
 
 const inspectActions = ["active_window", "windows", "processes", "displays", "cursor", "screenshot", "zoom", "uia_tree", "wait_for_window"];
-const actActions = ["launch", "focus_window", "set_window", "close_window", "move", "click", "double_click", "triple_click", "right_click", "scroll", "type", "key", "uia_action", "wait", "batch"];
+const actActions = ["launch", "focus_window", "set_window", "close_window", "move", "click", "double_click", "triple_click", "right_click", "scroll", "drag", "type", "key", "uia_action", "wait", "batch"];
 const uiaActions = ["focus", "invoke", "set_value", "select", "toggle", "expand", "collapse", "scroll_into_view"];
-const batchActions = ["move", "click", "double_click", "triple_click", "right_click", "scroll", "type", "key", "wait", "screenshot", "zoom", "uia_action", "focus_window", "cursor", "active_window"];
-// 2026-10-20 坐标帧重做之后才有的动作：老客户端会回「未知桌面动作」
-const newActions = new Set(["zoom", "wait_for_window", "triple_click", "wait", "batch"]);
+const batchActions = ["move", "click", "double_click", "triple_click", "right_click", "scroll", "drag", "type", "key", "wait", "screenshot", "zoom", "uia_action", "focus_window", "cursor", "active_window"];
+// 需要新版执行层的动作：老客户端会回「未知桌面动作」（zoom…batch 是 2026-10-20 坐标帧重做加的，drag 是 12-13 加的）
+const newActions = new Set(["zoom", "wait_for_window", "triple_click", "wait", "batch", "drag"]);
 // 只看不动的文件 op（档位提示用：observe 档允许它们）
 const LOOK_OPS = new Set(["fs.read", "fs.list", "fs.glob", "fs.stat"]);
 
@@ -196,7 +196,8 @@ async function explainFailure(message: string, op: string, action: string, want:
     if (tier === "off") hint = `Device ${name} has agent control switched off — the user can turn it back on in the Bridge client on that computer.`;
     else if (tier === "workspace" && op === "desktop") hint = `Device ${name} has no desktop control (old client with commands & files only) — ask the user to update the client.`;
     else if (tier === "observe" && !looking) {
-      hint = `Device ${name} is in OBSERVE mode: looking is allowed, operating is not. To let you operate it, the user must switch it to CONTROL in the Bridge client on that computer.`;
+      hint = `Device ${name} is in OBSERVE mode: looking is free, but each operating step is first confirmed in a prompt on that computer — this one was declined or not answered. ` +
+        "Ask the user to allow it (this session / always) when the prompt appears, or to switch the device to CONTROL in the Bridge client.";
     }
   }
   return new DeviceError(hint ? `${message}\n${hint}` : message, "FAILED");
@@ -316,15 +317,97 @@ function statusText(enabled: boolean, devices: DeviceRow[], link = "", browsers 
 const COORD_RULES =
   "Coordinates: x,y are ALWAYS pixels read from the most recent screenshot image (top-left = 0,0). The tool converts them to " +
   "screen positions itself — never rescale them yourself. Out-of-frame coordinates are rejected. After a window screenshot " +
-  "(window=hwnd) clicks keep tracking that window even if it moves. zoom only magnifies a region for reading; coordinates still " +
+  "(window=hwnd) clicks keep tracking that window even if it moves. A window screenshot also attaches one small image per open menu / " +
+  "drop-down / owned dialog of that window (ids p1, p2…): to click inside one, read the coordinates from that small image and pass shot:\"p1\". " +
+  "zoom only magnifies a region for reading; coordinates still " +
   "refer to the screenshot. Prefer refs from uia_tree: click with ref hits the centre of that control.";
 
-type Img = { image?: unknown; mimeType?: unknown; fw?: unknown; fh?: unknown; w?: unknown; h?: unknown; step?: unknown; kind?: unknown; region?: unknown };
-const POINTER: Record<string, string> = { move: "Moved to", click: "Clicked", double_click: "Double-clicked", triple_click: "Triple-clicked", right_click: "Right-clicked", scroll: "Scrolled" };
+// How pointer input is delivered (DeviceAct delivery) — same contract as DELIVERY_RULES in src/mcp/desktop-format.mjs
+const DELIVERY_RULES =
+  "Pointer actions (click / double_click / right_click / scroll / drag / move) have two delivery modes, chosen with delivery (default = that computer's setting, normally foreground): " +
+  "foreground = the real mouse moves there and clicks, like a person — most compatible, but it takes over the mouse and brings the target window to the front; " +
+  "background = mouse messages go straight to the target window — the real mouse stays put, the foreground does not change, and covered windows still work; use it while the user is working on that computer or when you must not disturb the foreground. " +
+  "With a ref, background first uses the control's own default action (most reliable); with coordinates some controls ignore the messages, so check the result after a background click — if nothing changed, switch to a ref / uia_action, or go back to foreground. " +
+  "While the screen is locked the real mouse and keyboard cannot get through, so pointer actions switch to background automatically; type / key then need window plus delivery:\"background\" (key chords cannot be sent this way).";
+
+type Region = { id?: unknown; hwnd?: unknown; title?: unknown; className?: unknown; owned?: unknown };
+type Img = Region & { image?: unknown; mimeType?: unknown; fw?: unknown; fh?: unknown; w?: unknown; h?: unknown; step?: unknown; kind?: unknown; region?: unknown; regions?: Img[] };
+const POINTER: Record<string, string> = { move: "Moved to", click: "Clicked", double_click: "Double-clicked", triple_click: "Triple-clicked", right_click: "Right-clicked", scroll: "Scrolled", drag: "Dragged" };
+const cut = (v: unknown, n: number) => {
+  const t = String(v ?? "").replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n) + "…" : t;
+};
 
 function shotLine(r: Img & { window?: unknown }): string {
+  const regs = r.regions?.length ? ` This window also has ${r.regions.length} popup / owned window(s) open, each attached as a small image (see below).` : "";
   return `Screenshot ${r.fw}×${r.fh} (${r.window ? `window hwnd ${r.window}` : "screen"} is ${r.w}×${r.h} physical px). ` +
-    "Use pixels from THIS image for click/move/scroll/zoom.";
+    `Use pixels from THIS image for click/move/scroll/drag/zoom.${regs}`;
+}
+// Popup / owned-window small images: what it is, its size, how to click inside it
+const POPUP_CLASS: Record<string, string> = { "#32768": "menu", ComboLBox: "drop-down list", "#32770": "dialog" };
+function regionLine(g: Region & { fw?: unknown; fh?: unknown }): string {
+  const what = POPUP_CLASS[String(g.className ?? "")] || (g.owned && g.title ? "owned window" : "popup");
+  return `${what} ${g.id}${g.title ? ` "${cut(g.title, 40)}"` : ""} (${g.fw}×${g.fh}, hwnd ${g.hwnd}): to click inside it, read coordinates from this small image and pass shot:"${g.id}".`;
+}
+// One screenshot's images (main + popup images) and the text that says which image is which
+function shotParts(r: Img & { window?: unknown }): { text: string; imgs: Img[] } {
+  const regs = r.regions ?? [];
+  if (!regs.length) return { text: shotLine(r), imgs: [r] };
+  return { text: [shotLine(r), "image 1 = the screenshot above", ...regs.map((g, i) => `image ${i + 2} = ${regionLine(g)}`)].join("\n"), imgs: [r, ...regs] };
+}
+
+// UIA tree, English wording of formatUia in src/mcp/desktop-format.mjs. The executor returns nodes level by level (breadth-first)
+// with a parent ref; rebuild the tree here so children sit right under their parent, indented by depth. Old clients also send parent.
+function uiaLine(n: Record<string, any>): string {
+  const st: string[] = [];
+  if (n.toggle) st.push(n.toggle === "On" ? "checked" : n.toggle === "Off" ? "unchecked" : "indeterminate");
+  if (n.expand && n.expand !== "LeafNode") st.push(n.expand === "Expanded" ? "expanded" : n.expand === "Collapsed" ? "collapsed" : "partially expanded");
+  if (n.selected === true) st.push("selected");
+  if (n.settable) st.push("editable");
+  if (n.scroll) st.push(n.scroll === "h" ? "scrolls horizontally" : "scrollable");
+  if (n.focused) st.push("focused");
+  if (n.password) st.push("password");
+  if (n.enabled === false) st.push("disabled");
+  if (n.offscreen) st.push("offscreen");
+  // Numeric AutomationIds (WinForms puts the window handle there) carry no information: skip them when there is a name
+  const id = n.automationId && (!n.name || !/^\d+$/.test(String(n.automationId))) ? `id=${n.automationId}` : "";
+  const value = n.value != null && n.value !== "" && n.value !== n.name ? `value="${cut(n.value, 80)}"` : "";
+  return [`[ref${n.ref}]`, n.controlType || "Control", n.name ? `"${cut(n.name, 80)}"` : "", st.length ? `(${st.join(", ")})` : "", value, id].filter(Boolean).join(" ");
+}
+function formatUia(result: Record<string, any>): string {
+  const nodes: Record<string, any>[] = Array.isArray(result.nodes) ? result.nodes : [];
+  const ids = new Set(nodes.map((n) => n.ref));
+  const kids = new Map<unknown, Record<string, any>[]>();
+  const roots: Record<string, any>[] = [];
+  for (const n of nodes) {
+    if (n.parent && ids.has(n.parent)) {
+      if (!kids.has(n.parent)) kids.set(n.parent, []);
+      kids.get(n.parent)!.push(n);
+    } else roots.push(n);
+  }
+  const lines: string[] = [];
+  let focus: Record<string, any> | null = null;
+  const walk = (n: Record<string, any>, depth: number) => {
+    const pad = "  ".repeat(Math.min(12, depth));
+    lines.push(pad + uiaLine(n));
+    if (n.focused) focus = n;
+    for (const c of kids.get(n.ref) ?? []) walk(c, depth + 1);
+    if (n.more) lines.push(`${pad}  … (${n.more} more children not listed)`);
+  };
+  for (const n of roots) walk(n, 0);
+  const w = result.window;
+  const head = w ? `Window: [hwnd ${w.hwnd}] ${w.title || "(untitled)"} — ${w.process || "unknown"}` : "Window: unknown";
+  // Only new executors send depth: their refs are never reused within a session (the last three reads are kept); old clients renumber from 1 on every read
+  const rule = result.depth != null
+    ? "refs are never reused in this session: a number always means the same control, and a control that is gone or changed fails explicitly; the last three reads are kept"
+    : "refs are valid only for the latest uia_tree";
+  const notes: string[] = [];
+  const f = focus as Record<string, any> | null;
+  if (f) notes.push(`keyboard focus is on [ref${f.ref}] ${f.controlType || ""}${f.name ? ` "${cut(f.name, 40)}"` : ""}`);
+  if (result.truncated) notes.push(result.depth != null ? 'hit the row limit — places marked "more children not listed" are incomplete; raise max or target a more specific window' : "truncated; lower depth/max or target a more specific window");
+  if (result.depthCut) notes.push(`expanded only to depth ${result.depth}; deeper levels are not listed — raise depth if needed`);
+  return `${head}\nUI elements (${rule}; to use one, click with ref, or uia_action invoke / set_value / toggle…):\n${lines.join("\n") || "(no accessible elements)"}` +
+    (notes.length ? "\n\n" + notes.map((x) => `(${x})`).join("\n") : "");
 }
 const winLabel = (w: any) => `"${w.title || w.process || w.hwnd || "unknown"}"${w.title && w.process ? ` (${w.process})` : ""}`;
 // Where the keys went (the foreground at the moment of sending) and whether the foreground moved afterwards; old clients send no sentTo
@@ -339,12 +422,37 @@ function launchText(r: Record<string, any>): string {
   const how = r.pid != null ? `pid ${r.pid}` : r.activated ? "protocol activation or handed to an already running app; no new process" : "no pid reported";
   return `Launched ${r.file || ""} (${how})${r.foreground && !r.verify ? `, foreground: ${winLabel(r.foreground)}` : ""}`;
 }
+const UIA_DEFAULT: Record<string, string> = { invoke: "invoke", toggle: "toggle", select: "select", expand: "expand", collapse: "collapse" };
+function pointerText(r: Record<string, any>): string {
+  const spot = (v: any) => (v && typeof v === "object" && !Array.isArray(v) ? `ref${v.ref}` : Array.isArray(v) ? `(${v[0]}, ${v[1]})` : "");
+  const at = (r.ref != null ? `ref${r.ref}` : spot(r.at)) + (r.to ? ` to ${spot(r.to)}` : "") + (r.shot ? ` (in popup image ${r.shot})` : "");
+  let s = `${POINTER[r.action]} ${at} → landed on ${r.landed || "unknown"}`;
+  if (r.delivery === "background") {
+    const how = String(r.how || "");
+    const via = how.startsWith("uia:") ? `used the control's own "${UIA_DEFAULT[how.slice(4)] || how.slice(4)}" action` : "sent mouse messages";
+    s += ` (background delivery: ${via}, the real mouse did not move${r.covered ? "; the target was covered by another window at the time" : ""})`;
+    if (r.locked) s += "\nThe screen is locked (or on a secure desktop), so the real mouse cannot get through — switched to background automatically.";
+  }
+  return s;
+}
+// Notes appended after an action result: target runs elevated, the user acted in between, typing was interrupted
+function cautions(r: Record<string, any>): string[] {
+  const out: string[] = [];
+  if (r.elevated) out.push("Note: the target program runs as administrator and the desktop client does not — Windows silently drops mouse/keyboard input sent to it. If the result below says nothing changed, this is most likely why: the user must start the Bridge client as administrator, or operate this window themselves.");
+  if (r.interrupted) out.push(`Note: the user started typing too, so to keep the two streams from mixing the input stopped at character ${r.interrupted.typed} of ${r.interrupted.total}. Check what the field contains now before typing the rest or starting over.`);
+  if (r.human) {
+    const what = [r.human.clicks ? `clicked ${r.human.clicks} time(s)` : "", r.human.keys ? `pressed ${r.human.keys} key(s)` : ""].filter(Boolean).join(" and ");
+    out.push(`Note: since your last screenshot / UI read the user ${what} themselves — the screen may no longer be what you saw; take a new screenshot or uia_tree before the next step.`);
+  }
+  return out;
+}
 function actLine(r: Record<string, any>): string {
   if (r.error) return `step ${r.step} ${r.action || ""} failed: ${r.error}`;
   const a = String(r.action || "");
-  if (POINTER[a]) return `${POINTER[a]} ${r.ref != null ? `ref${r.ref}` : Array.isArray(r.at) ? `(${r.at[0]}, ${r.at[1]})` : ""} → landed on ${r.landed || "unknown"}`;
-  if (a === "type") return `Typed ${r.chars} chars${sentText(r)}`;
-  if (a === "key") return `Pressed ${r.keys}${sentText(r)}`;
+  if (POINTER[a]) return pointerText(r);
+  const bg = r.delivery === "background" ? ` (background delivery, foreground unchanged${r.locked ? "; the screen is locked, the real keyboard cannot get through" : ""})` : "";
+  if (a === "type") return `Typed ${r.chars} chars${sentText(r)}${bg}`;
+  if (a === "key") return `Pressed ${r.keys}${sentText(r)}${bg}`;
   if (a === "launch") return launchText(r);
   if (a === "wait") return "Waited";
   if (a === "screenshot") return `Screenshot ${r.size || ""}`;
@@ -364,6 +472,7 @@ const VERIFY_RULES =
   "When a result says nothing changed or an expect failed, find out why before continuing with the plan.";
 const NO_CHANGE: Record<string, string> = {
   pointer: "nothing changed (pixels, windows, focus, control state) — probably missed, or the control does not change the screen; for slow results use expect or wait_for_window",
+  drag: "nothing changed after dragging — probably nothing was dragged (the start point is not on something draggable, or the app does not accept this kind of drag)",
   scroll: "nothing changed after scrolling — already at the end, or this area does not scroll",
   type: "nothing changed after typing — the text may not have reached any input field",
   key: "nothing changed after the key press (shortcuts like copy do not change the screen — ignore if so)",
@@ -390,7 +499,7 @@ function expectLine(c: Record<string, any>): string {
 }
 function verifyText(v: Record<string, any> | undefined, action: string): string {
   if (!v) return "";
-  const kind = POINTER[action] && action !== "scroll" ? "pointer" : action;
+  const kind = POINTER[action] && action !== "scroll" && action !== "drag" ? "pointer" : action;
   const parts: string[] = [];
   for (const w of v.opened || []) parts.push(`opened window "${w.title}"${w.process ? ` (${w.process})` : ""}`);
   for (const t of v.closed || []) parts.push(`closed window "${t}"`);
@@ -417,8 +526,12 @@ function verifyText(v: Record<string, any> | undefined, action: string): string 
   return s;
 }
 function actWithVerify(r: Record<string, any>): string {
-  const v = verifyText(r.verify, String(r.action || ""));
-  return v ? `${actLine(r)}\n${v}` : actLine(r);
+  let v = verifyText(r.verify, String(r.action || ""));
+  // Background click by coordinates with no effect: most often the control ignores the messages — say what to try next
+  if (v && r.verify && !r.verify.changed && r.delivery === "background" && r.how === "message" && POINTER[String(r.action || "")]) {
+    v += '\nSome controls ignore background mouse messages. Instead: get a ref from uia_tree and click that (it uses the control\'s own default action), use uia_action, or redo this step with delivery:"foreground".';
+  }
+  return [actLine(r), v, ...cautions(r)].filter(Boolean).join("\n");
 }
 // 截图卡的说明行：desktop://<设备名>（设备浏览器的截图是 browser://<设备名>）
 const shotUrl = (dev: OpDevice, scheme = "desktop") => `${scheme}://${dev.name || dev.id || "device"}`;
@@ -444,7 +557,10 @@ function withImages(summary: string, text: string, imgs: Img[], ctx: { ownerId?:
   };
 }
 function desktopResult(action: string, r: Record<string, any>, ctx: { ownerId?: string }, dev: OpDevice): ToolRunResult {
-  if (action === "screenshot") return withImages(`device screenshot ${r.fw}×${r.fh}`, shotLine(r), [r], ctx, dev);
+  if (action === "screenshot") {
+    const p = shotParts(r);
+    return withImages(`device screenshot ${r.fw}×${r.fh}`, p.text, p.imgs, ctx, dev);
+  }
   if (action === "zoom") {
     return withImages(`device zoom`, `Zoomed view of region [${(r.region || []).join(", ")}] (${r.fw}×${r.fh}). Reading aid only — keep using the screenshot's pixels for coordinates.`, [r], ctx, dev);
   }
@@ -454,7 +570,10 @@ function desktopResult(action: string, r: Record<string, any>, ctx: { ownerId?: 
       return st.error ? actLine(st) : `${st.step}. ${actWithVerify(st).replace(/\n/g, "\n   ")}`;
     });
     const imgs: Img[] = r.images || [];
-    const notes = imgs.map((i, n) => `image ${n + 1} = step ${i.step} ${i.kind === "zoom" ? "zoom (reading aid only)" : `screenshot ${i.fw}×${i.fh}${n === imgs.length - 1 ? " — the new coordinate reference" : ""}`}`);
+    const lastShot = [...imgs].reverse().find((i) => i.kind === "screenshot");
+    const notes = imgs.map((i, n) => `image ${n + 1} = step ${i.step} ${i.kind === "zoom" ? "zoom (reading aid only)"
+      : i.kind === "region" ? `screenshot's attached ${regionLine(i)}`
+        : `screenshot ${i.fw}×${i.fh}${i === lastShot ? " — the new coordinate reference" : ""}`}`);
     const res = withImages(`device batch ${r.completed}/${r.total}`, `Batch ${r.completed}/${r.total} steps done${r.ok ? "" : " (stopped at the first error)"}:\n${lines.join("\n")}${notes.length ? "\n" + notes.join("\n") : ""}`, imgs, ctx, dev);
     return r.ok === false ? { ...res, ok: false } : res;
   }
@@ -464,8 +583,9 @@ function desktopResult(action: string, r: Record<string, any>, ctx: { ownerId?: 
   const text = actWithVerify({ ...r, action: r.action || action });
   // 预期不符：整个工具结果算失败，模型不会把它当成功接着往下做
   const unmet = Boolean(r.verify?.expect && r.verify.expect.ok === false);
-  const res = r.screenshot
-    ? withImages(`device ${action}`, `${text}\n${shotLine(r.screenshot)}`, [r.screenshot], ctx, dev)
+  const after = r.screenshot ? shotParts(r.screenshot) : null;
+  const res = after
+    ? withImages(`device ${action}`, `${text}\n${after.text}`, after.imgs, ctx, dev)
     : ok(`device ${action}`, text);
   return unmet ? { ...res, ok: false } : res;
 }
@@ -504,7 +624,9 @@ export const deviceInspectTool: Tool = {
         window: { type: "number", description: "Target hwnd for uia_tree/screenshot; omit for foreground window (uia_tree) / main display (screenshot)." },
         display: { type: "integer", description: "Screenshot display index; -1 captures the virtual desktop." },
         grid: { type: "boolean", description: "Overlay a red grid every 100 image pixels, labelled with the coordinates to pass to clicks." },
+        native: { type: "boolean", description: "screenshot: true = full native resolution. By default the image is scaled down by the display scaling to logical pixels (saves over half the image tokens on high-DPI screens; coordinates are unaffected); use zoom or this when small text is unreadable." },
         region: { type: "array", items: { type: "number" }, description: "zoom: [x0, y0, x1, y1] in the latest screenshot's pixels." },
+        shot: { type: "string", description: 'zoom: which image the region refers to — omit = the main screenshot; a popup image id (p1, p2… from the latest window screenshot) to zoom into that small image.' },
         depth: { type: "integer", minimum: 0, maximum: 12, description: "UIA tree depth; default 4." },
         max: { type: "integer", minimum: 1, maximum: 1000, description: "Maximum UIA/process/window rows." },
         query: { type: "string", description: "windows/processes filter; wait_for_window target (part of title, process or class name)." },
@@ -528,6 +650,7 @@ export const deviceInspectTool: Tool = {
       const { device, use: _use, ...rest } = args;
       const { device: dev, result } = await desktop(action, rest, String(device ?? ""), ctx);
       if (action === "screenshot" || action === "zoom" || action === "cursor") return desktopResult(action, result, ctx, dev);
+      if (action === "uia_tree") return ok("device uia_tree", formatUia(result));
       const q = String(args.query || "").toLowerCase();
       if (action !== "wait_for_window") {
         if (q && Array.isArray(result.windows)) result.windows = result.windows.filter((v: unknown) => JSON.stringify(v).toLowerCase().includes(q));
@@ -547,14 +670,17 @@ export const deviceActTool: Tool = {
   def: {
     name: "DeviceAct",
     description:
-      "Operate the Windows desktop of the user's computer (a registered device — see DeviceInspect action=status). Works only while that " +
-      "device grants CONTROL; observe/off is hard-denied by the device itself. Prefer uia_action, or click with a ref, from the latest DeviceInspect(uia_tree); use pixel " +
+      "Operate the Windows desktop of the user's computer (a registered device — see DeviceInspect action=status). In CONTROL mode steps run directly; " +
+      "in OBSERVE mode each operating step first pops up a prompt on that computer (allow for this session / always allow / deny) and fails if the user denies it; " +
+      "with agent control OFF the device is simply offline. Prefer uia_action, or click with a ref, from DeviceInspect(uia_tree); use pixel " +
       "coordinates only as fallback. Every pointer result says which window/control it landed on — if that is not what you meant, stop and re-inspect. " +
-      COORD_RULES + " type sends Unicode text directly (CJK works regardless of the IME; the clipboard is untouched). " + VERIFY_RULES + " " +
+      "move = hover; drag presses at x,y (or ref) and drags to to_x,to_y (or to_ref), with optional path waypoints for polylines; scroll amount is vertical, amount_x horizontal; " +
+      "set_window with state maximizes / minimizes / restores. " +
+      COORD_RULES + " " + DELIVERY_RULES + " type sends Unicode text directly (CJK works regardless of the IME; the clipboard is untouched). " + VERIFY_RULES + " " +
       "Speed: put predictable sequences (click a field, type, press Enter, screenshot) into ONE action=batch call; add screenshot_after:true to a single action instead of a separate screenshot call. " +
       "This is the user's real computer: do only what was asked. Before sending messages, deleting, buying, changing security settings, or closing unsaved work, use AskUserQuestion for confirmation. " +
       "The user can emergency-stop at any time; calls then fail with a disconnected error — do not work around it. " +
-      "Actions: launch | focus_window | set_window | close_window | move | click | double_click | triple_click | right_click | scroll | type | key | uia_action | wait | batch.",
+      "Actions: launch | focus_window | set_window | close_window | move | click | double_click | triple_click | right_click | scroll | drag | type | key | uia_action | wait | batch.",
     parameters: {
       type: "object",
       properties: {
@@ -562,14 +688,22 @@ export const deviceActTool: Tool = {
         device: deviceParam,
         file: { type: "string" }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" },
         window: { type: "number", description: "Window hwnd (from DeviceInspect windows / active_window). Target of focus_window/set_window/close_window; for type/key the tool first makes sure this window is in front and refuses to send if it cannot — always pass it when working in a specific app." },
-        x: { type: "number", description: "Pixel in the latest screenshot image; for set_window, the new window position (screen coordinates)." },
+        x: { type: "number", description: "Pixel in the latest screenshot image; the start point of drag; for set_window, the new window position (screen coordinates)." },
         y: { type: "number" },
+        to_x: { type: "number", description: "drag: end point (pixels in the same image as the start)." },
+        to_y: { type: "number" },
+        to_ref: { type: "integer", description: "drag: end at the centre of this control." },
+        path: { type: "array", items: { type: "array", items: { type: "number" } }, description: "drag: up to 40 waypoints [[x,y],…] passed in order between start and end — for polylines and handwriting strokes." },
+        shot: { type: "string", description: "Which image the coordinates refer to: omit = the main screenshot; a popup image id (p1, p2… from the latest window screenshot) to click inside that small image." },
+        delivery: { type: "string", enum: ["foreground", "background"], description: "Pointer delivery: foreground = the real mouse (takes over the mouse, brings the window to the front); background = messages straight to the target window (real mouse untouched, foreground unchanged, works on covered windows). Default = that computer's setting. type / key accept background too (needs window; no key chords)." },
         w: { type: "number" }, h: { type: "number" },
+        state: { type: "string", enum: ["maximize", "minimize", "restore"], description: "set_window: maximize / minimize / restore (x, y, w, h are ignored when given)." },
         button: { type: "string", enum: ["left", "right", "middle"] },
-        amount: { type: "number", description: "scroll notches; positive = up." },
+        amount: { type: "number", description: "scroll: vertical notches; positive = up." },
+        amount_x: { type: "number", description: "scroll: horizontal notches; positive = right." },
         text: { type: "string", description: "type: literal text; \\n presses Enter, \\t presses Tab. Sent character by character, so long text is slow: for more than a few hundred characters use uia_action set_value." },
         keys: { type: "string", description: "key: chord such as Ctrl+S, Enter, Alt+F4, Win+R." },
-        ref: { type: "integer", description: "uia_action target; for click/double_click/right_click/move/scroll, act on the centre of that control." },
+        ref: { type: "integer", description: "uia_action target; for click/double_click/right_click/move/scroll/drag, act on the centre of that control." },
         uiaAction: { type: "string", enum: uiaActions }, value: { type: "string" },
         ms: { type: "number", description: "wait: milliseconds (max 10000)." },
         actions: {
@@ -580,7 +714,10 @@ export const deviceActTool: Tool = {
             properties: {
               action: { type: "string", enum: batchActions },
               x: { type: "number" }, y: { type: "number" }, ref: { type: "integer" },
-              button: { type: "string", enum: ["left", "right", "middle"] }, amount: { type: "number" },
+              button: { type: "string", enum: ["left", "right", "middle"] }, amount: { type: "number" }, amount_x: { type: "number" },
+              to_x: { type: "number" }, to_y: { type: "number" }, to_ref: { type: "integer" },
+              path: { type: "array", items: { type: "array", items: { type: "number" } } },
+              delivery: { type: "string", enum: ["foreground", "background"] }, shot: { type: "string" },
               text: { type: "string" }, keys: { type: "string" }, ms: { type: "number" },
               region: { type: "array", items: { type: "number" }, description: "zoom: [x0, y0, x1, y1]" },
               window: { type: "number" }, display: { type: "integer" },

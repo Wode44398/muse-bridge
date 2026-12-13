@@ -18,6 +18,16 @@
 //   · 帧是某个窗口时按窗口**当前**位置换算（窗口挪了照样点准），尺寸变了就要求重新截图；
 //   · 点之前做命中测试：落点属于哪个窗口/控件随结果回报；落在急停横幅上、或窗口截图的目标被
 //     别的程序挡住时拒绝点击并说明。
+//
+// 2026-12-13 对照 ChatGPT 桌面端的 Computer Use 补了一轮（design/ChatGPT-ComputerUse逆向与对比）：
+//   · 指针可以「后台投递」（delivery:"background"）：鼠标消息直接投给目标窗口，不动真鼠标、不换前台，
+//     窗口被挡住也照投；按 ref 点时先走控件自己的默认动作。真鼠标键盘送不进去时（锁屏）自动改走后台；
+//   · 按窗口截图时，它开着的菜单 / 下拉 / 名下对话框各出一张小图（shot:"p1"），坐标按小图给；
+//   · 截图默认按逻辑像素出图（native:true 要原始分辨率）；拖拽、横向滚动、最大化 / 最小化；
+//   · uia_tree 一次批量取属性、带勾选 / 展开 / 选中 / 值 / 可写，ref 按会话分开、不重用；
+//   · 物理 Esc 急停、真人输入提醒（钩子在 hook-source.mjs，装不上不影响别的）；
+//   · 「按应用授权」由调用方（桌面壳）经 _policy / _authorizeApp 接进来，这里只负责问「这一步动的是哪个程序」。
+//   限制类的东西一律可选：不传 _policy 时行为与之前完全一样。
 
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -25,6 +35,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PS_SCRIPT } from './remote-control-desktop/host-script.mjs';
+import { HOOK_SOURCE } from './remote-control-desktop/hook-source.mjs';
 
 // 图片预算：与官方 Windows executor 相同（index.chunk-BKirSAUO 的 qz）。
 export const IMAGE_BUDGET = Object.freeze({ pxPerToken: 28, maxTargetPx: 1568, maxTargetTokens: 1568 });
@@ -37,6 +48,49 @@ export function setDesktopObserver(fn) { observer = typeof fn === 'function' ? f
 let starting = null;   // 正在起宿主的 promise
 let generation = 0;    // 急停/关宿主时 +1：正在跑的 batch 看到变化就停，不会把宿主又拉起来接着点
 const HOST_SCRIPT = path.join(os.tmpdir(), `bridge-desktop-host-${process.pid}.ps1`);
+const HOOK_FILE = path.join(os.tmpdir(), `bridge-desktop-hook-${process.pid}.cs`);
+
+// 物理 Esc 急停：钩子线程在宿主里把话递出来（evt:stopped），之后 20 秒里会动鼠标键盘的动作一律不做——
+// 模型紧接着的重试也会拿到同一句话，知道是用户叫停的。
+let stopUntil = 0;
+export const ESC_MESSAGE = '用户按了键盘上的 Esc 叫停。停止操作这台电脑：这一轮不要再调用会动鼠标键盘的动作，直接告诉用户做到了哪一步、是被他叫停的；要不要继续等他发话。';
+function noteStopped() { stopUntil = Date.now() + 20_000; generation++; }
+// 真人按键 / 点击的累计次数（宿主每条回包都带）与各会话上次观察时的读数
+let lastHum = null;
+const obsMarks = new Map();
+const markObserved = (key) => { if (lastHum) obsMarks.set(key, [...lastHum]); };
+function humanSince(key) {
+  const m = obsMarks.get(key);
+  if (!m || !lastHum) return null;
+  const keys = lastHum[0] - m[0], clicks = lastHum[1] - m[1];
+  if (keys <= 0 && clicks <= 0) return null;
+  obsMarks.set(key, [...lastHum]);   // 说过一次就不再重复
+  return { keys: Math.max(0, keys), clicks: Math.max(0, clicks) };
+}
+
+// 宿主里抛出来的错误码 → 给模型看的话：现在是什么状况、先做什么、别做什么
+const HOST_ERRORS = {
+  ESC_STOP: ESC_MESSAGE,
+  CURSOR_MOVED: '这一步没有执行：真鼠标到不了落点——用户正在用鼠标。稍等再试；或加 delivery:"background"（消息直接投给目标窗口，不占用鼠标），有 ref 的改用 uia_action。不要原样连续重试。',
+  WINDOW_MINIMIZED: '目标窗口现在是最小化的，截不了图也点不到。先 act set_window state:"restore"（或 focus_window）把它还原，再重新截图。',
+  BG_NO_TARGET: '后台投递找不到目标窗口（落点处没有窗口，或截图里的窗口已经关了）。重新 inspect windows / 截图后再试。',
+  BG_NEEDS_WINDOW: '后台输入要指明投给哪个窗口：带上 window（inspect windows 给的 hwnd）。',
+  BG_NO_CHORD: '带 Ctrl / Alt / Shift / Win 的组合键没法后台投递（程序会查真实键盘状态，消息骗不过去）。去掉 delivery:"background" 走前台；或改用 uia_action（invoke / set_value）。',
+  INPUT_LOCKED: '真键盘输入送不进去：屏幕现在是锁屏或系统安全桌面（UAC 提示）。可以改走后台——type / key 带上 window 和 delivery:"background"，点击加 delivery:"background"，或用 uia_action；需要解锁、需要点 UAC 的那一步只能请用户在电脑前处理。',
+  STALE_REF_GONE: '这个 ref 指的控件已经不在了（窗口关了、列表刷新了）。重新 uia_tree，用新的 ref；之前那一步可能已经生效，先看结果再决定要不要重做。',
+  STALE_REF_CHANGED: '这个 ref 指的控件已经换了内容（列表滚动后同一个位置换成了另一项）。重新 uia_tree，用新的 ref。',
+  STALE_REF_OLD: '这个 ref 来自更早的一次 uia_tree，已经过期（每个会话只留最近三次）。重新 uia_tree。',
+  STALE_REF_UNKNOWN: '没有这个 ref。ref 是本会话 uia_tree 输出里 [ref12] 这样的数字，别的会话的 ref 不通用。',
+  REF_NO_RECT: '这个控件现在没有屏幕位置（在屏幕外、被收起或已消失），点不了。先 uia_action scroll_into_view 或展开它的父项，再重新 uia_tree。',
+  BAD_WINDOW_STATE: 'set_window 的 state 只能是 maximize / minimize / restore。',
+  FRAME_RESIZED: '截图之后这个窗口的大小变了，原来的坐标已经对不上——重新截图再选点。',
+  FRAME_GONE: '截图里的那个窗口已经关掉了——重新 inspect windows / 截图。',
+};
+export function explainHostError(msg) {
+  const s = String(msg || '');
+  for (const k of Object.keys(HOST_ERRORS)) if (s.includes(k)) return HOST_ERRORS[k];
+  return s;
+}
 
 function ensureScript() {
   // 带 BOM：脚本里有中文注释，Windows PowerShell 5.1 读无 BOM 文件按 ANSI 码页解，会把引号吃乱导致整篇解析失败
@@ -62,7 +116,7 @@ function startHost() {
         const line = h.buf.slice(0, i).trim(); h.buf = h.buf.slice(i + 1);
         if (!line) continue;
         let msg; try { msg = JSON.parse(line); } catch { continue; }
-        if (msg.evt) { try { observer?.(msg); } catch {} continue; }
+        if (msg.evt) { if (msg.evt === 'stopped') noteStopped(); try { observer?.(msg); } catch {} continue; }
         if (msg.ready) {
           h.ready = true;
           host = h;
@@ -73,6 +127,7 @@ function startHost() {
           }
           continue;
         }
+        if (Array.isArray(msg.hum)) lastHum = msg.hum;
         const pend = h.pending.get(msg.id);
         if (pend) { h.pending.delete(msg.id); pend.settle(msg); }
       }
@@ -111,7 +166,10 @@ function sendCmd(op, args, timeoutMs = 20_000, { raw = false } = {}) {
     h.pending.set(id, {
       settle: (msg) => {
         clearTimeout(timer);
-        if (msg.ok === false && !raw) reject(new Error(msg.error || `桌面操作「${op}」失败（宿主没给原因）`));
+        if (msg.ok === false && !raw) {
+          if (String(msg.error || '').includes('ESC_STOP')) noteStopped();
+          reject(new Error(explainHostError(msg.error) || `桌面操作「${op}」失败（宿主没给原因）`));
+        }
         else resolve(msg);
       },
       fail: (e) => { clearTimeout(timer); reject(e); },
@@ -121,6 +179,24 @@ function sendCmd(op, args, timeoutMs = 20_000, { raw = false } = {}) {
     catch (e) { clearTimeout(timer); h.pending.delete(id); reject(e); }
   }));
 }
+
+// 急停与真人输入的钩子：只有调用方给了 _policy（新版桌面壳）才装；第一次动手前装一次，之后只在「Esc 急停」开关变了时再说一声。
+// 装不上（安全软件拦下、系统不允许）就没有 Esc 急停与真人输入提醒，其余照常。
+async function ensureHooks(policy) {
+  if (!policy) return;
+  const h = await startHost();
+  const esc = policy.escStop !== false;
+  if (h.hookAsked && h.hookEsc === esc) return;
+  h.hookAsked = true; h.hookEsc = esc;
+  try {
+    writeFileSync(HOOK_FILE, '\uFEFF' + HOOK_SOURCE, 'utf8');
+    const r = await sendCmd('hooks', { file: HOOK_FILE, esc }, 20_000);
+    h.hooks = !!r.hooks; h.hookError = String(r.error || '');
+    if (!h.hooks && h.hookError) console.error('[remote-desktop] 真人输入钩子没装上：' + h.hookError);
+  } catch (e) { h.hooks = false; h.hookError = String(e?.message || e); }
+}
+/** 给桌面壳看的宿主能力：hooks＝Esc 急停与真人输入检测可用（null＝宿主还没起、还不知道）。 */
+export function desktopCaps() { return { hooks: host ? (host.hookAsked ? !!host.hooks : null) : null }; }
 
 // —— 键名 → 虚拟键码（SendInput）——
 const MOD_VK = { ctrl: 0x11, control: 0x11, alt: 0x12, shift: 0x10, win: 0x5B, meta: 0x5B, cmd: 0x5B, super: 0x5B };
@@ -211,12 +287,32 @@ async function readShot(r) {
 async function doScreenshot(args, key) {
   const display = typeof args.display === 'number' ? args.display : undefined;
   const window = args.window == null ? undefined : Number(args.window);
-  const r = await sendCmd('shot', { display, window, grid: !!args.grid, ...budgetArgs() }, 25_000);
+  // native：按原始分辨率出图（默认按显示缩放折成逻辑像素）；popups：按窗口截图时附带它的弹出层小图（默认带）
+  const r = await sendCmd('shot', { display, window, grid: !!args.grid, native: !!args.native, popups: Boolean(window) && args.popups !== false, ...budgetArgs() }, 25_000);
   const image = await readShot(r);
   const frame = makeFrame(r, { window: window || null });
   frame.display = display;
+  const regions = [];
+  for (const g of Array.isArray(r.regions) ? r.regions : []) {
+    let img; try { img = await readShot(g); } catch { continue; }
+    // 每张小图自己是一个坐标帧（帧的窗口＝那个弹出层），点击时用 shot 指明按哪张图
+    (frame.regions ||= {})[g.id] = makeFrame(g, { window: g.hwnd });
+    regions.push({ id: g.id, hwnd: g.hwnd, title: g.title || '', className: g.className || '', owned: !!g.owned, image: img, mimeType: 'image/jpeg', fw: g.fw, fh: g.fh, w: g.w, h: g.h });
+  }
   frames.set(key, frame);
-  return { image, mimeType: 'image/jpeg', w: r.w, h: r.h, ox: r.ox, oy: r.oy, fw: r.fw, fh: r.fh, window: window || null };
+  markObserved(baseKey(key));
+  return {
+    image, mimeType: 'image/jpeg', w: r.w, h: r.h, ox: r.ox, oy: r.oy, fw: r.fw, fh: r.fh, window: window || null,
+    ...(r.scale > 1.01 ? { scale: r.scale } : {}), ...(regions.length ? { regions } : {}),
+  };
+}
+const baseKey = (key) => String(key).replace(/#batch$/, '');
+// 这一步的坐标按哪张图：省略＝主截图；shot＝弹出层小图的编号
+function pickFrame(frame, args) {
+  if (args.shot == null || args.shot === '') return frame;
+  const f = frame?.regions?.[String(args.shot)];
+  if (!f) throw new Error(`没有编号为「${args.shot}」的弹出层小图——小图编号来自最近一次按窗口的截图（p1、p2…），弹出层关掉或重新截图后编号就换了。重新截图再选。`);
+  return f;
 }
 const budgetArgs = () => ({ maxPx: IMAGE_BUDGET.maxTargetPx, maxTok: IMAGE_BUDGET.maxTargetTokens });
 
@@ -234,11 +330,15 @@ async function doZoom(args, frame) {
   return { image: await readShot(r), mimeType: 'image/jpeg', fw: r.fw, fh: r.fh, region: [x0, y0, x1, y1] };
 }
 
-const POINTER = { move: ['move', 1], click: ['click', 1], double_click: ['click', 2], triple_click: ['click', 3], right_click: ['click', 1], scroll: ['scroll', 1] };
+const POINTER = { move: ['move', 1], click: ['click', 1], double_click: ['click', 2], triple_click: ['click', 3], right_click: ['click', 1], scroll: ['scroll', 1], drag: ['drag', 1] };
+// 会动到东西的动作：急停生效期间不做；「按应用授权」时先问
+const ACTING = new Set(['launch', 'focus_window', 'set_window', 'close_window', 'move', 'click', 'double_click', 'triple_click', 'right_click', 'scroll', 'drag', 'type', 'key', 'uia_action']);
+// 指针怎么投递：这一步写明的优先，否则按这台电脑的设置（_policy.pointer），再否则前台（真鼠标）
+const deliveryOf = (args, extra) => (args.delivery === 'background' || args.delivery === 'foreground' ? args.delivery : extra?.policy?.pointer === 'background' ? 'background' : 'foreground');
 
 // —— 结果确认（动作后自动比对 + 可选预期）——
 // 默认开：点击/滚动/输入/按键/uia_action/launch 做完都附一份「发生了什么」。verify:false 关掉（追求速度时）。
-const VERIFIED = new Set(['click', 'double_click', 'triple_click', 'right_click', 'scroll', 'type', 'key', 'uia_action', 'launch']);
+const VERIFIED = new Set(['click', 'double_click', 'triple_click', 'right_click', 'scroll', 'drag', 'type', 'key', 'uia_action', 'launch']);
 // 只在带了 expect 时才确认：focus_window 自己就核对到没到前台，平时不必再等界面稳定
 const VERIFIED_ON_EXPECT = new Set(['focus_window']);
 // 带 window 时先确认前台是那个窗口再发（宿主 Ensure-Target），expect 的 window/gone 也按那个程序认
@@ -339,14 +439,15 @@ export function readback(typed, after, before) {
   return { ok: false, kind: 'elsewhere', ...base };
 }
 
-export function buildVerify(action, obs, { typed, wantChanged } = {}) {
+export function buildVerify(action, obs, { typed, wantChanged, background = false } = {}) {
   if (!obs) return null;
   const opened = (obs.opened || []).filter((w) => w && w.title !== BANNER_TITLE);
   const closed = (obs.closed || []).filter((t) => t && t !== BANNER_TITLE);
   const focusChanged = elId(obs.focusBefore) !== elId(obs.focusAfter);
   const control = obs.hasControl ? { ...elBrief(obs.controlBefore), ...stateChanges(obs.controlBefore, obs.controlAfter) } : null;
   // 输入框里的值变化本身就是打字的结果：算「有变化」，但不单列成控件变化（回读里说）
-  const valueChanged = action === 'type' && String(obs.focusBefore?.value ?? '') !== String(obs.focusAfter?.value ?? '');
+  const valueChanged = action === 'type' && (String(obs.focusBefore?.value ?? '') !== String(obs.focusAfter?.value ?? '')
+    || (background && String(obs.controlBefore?.value ?? '') !== String(obs.controlAfter?.value ?? '')));
   const changed = Boolean(obs.pixels || opened.length || closed.length || obs.fgChanged || focusChanged || valueChanged
     || control?.gone || control?.changes?.length);
   const v = {
@@ -354,9 +455,11 @@ export function buildVerify(action, obs, { typed, wantChanged } = {}) {
     opened, closed,
     foreground: obs.fgChanged ? brief(obs.foreground) : null,
     focus: focusChanged ? elBrief(obs.focusAfter) : null,
-    control: control && (control.gone || control.changes.length) ? control : null,
+    // 后台打字时「被盯的控件」就是收字的输入框，它的值变化放在回读里说，不重复列
+    control: control && (control.gone || control.changes.length) && !(background && action === 'type') ? control : null,
   };
-  if (action === 'type') v.readback = readback(typed, obs.focusAfter, obs.focusBefore);
+  // 后台打字不经过系统焦点：回读看的是目标窗口里收字的那个控件（宿主把它当「被盯的控件」记着）
+  if (action === 'type') v.readback = background ? readback(typed, obs.controlAfter, obs.controlBefore) : readback(typed, obs.focusAfter, obs.focusBefore);
   if (obs.expect || wantChanged !== undefined) {
     const checks = [...(obs.expect?.checks || [])];
     if (wantChanged !== undefined) checks.push({ key: 'changed', want: wantChanged, ok: changed === wantChanged, got: changed });
@@ -367,38 +470,91 @@ export function buildVerify(action, obs, { typed, wantChanged } = {}) {
 // 急停横幅的标题（main.cjs 里固定），它第一次出现时不算成「打开了窗口」
 export const BANNER_TITLE = 'bridge-local-pc-banner';
 
+// 截图像素 → 宿主要的落点描述（帧内物理偏移 + 帧的原点 / 窗口 / 当时的尺寸）
+const pointIn = (f, x, y, label) => ({ ...toPhysical(f, x, y, label) });
+const frameArgs = (f) => (f ? { ox: f.ox, oy: f.oy, win: f.window, ew: f.pw, eh: f.ph } : {});
+
 async function doPointer(action, args, frame, extra) {
   const [kind, count] = POINTER[action];
   const button = action === 'right_click' ? 'right' : (args.button || 'left');
+  const f = pickFrame(frame, args);
   let point;
-  if (args.ref != null) point = { ref: Number(args.ref) };
-  else {
-    const { fx, fy } = toPhysical(frame, args.x, args.y);
-    point = { fx, fy, ox: frame.ox, oy: frame.oy, win: frame.window, ew: frame.pw, eh: frame.ph };
+  if (args.ref != null) point = { ref: Number(args.ref), ...frameArgs(null) };
+  else point = { ...pointIn(f, args.x, args.y), ...frameArgs(f) };
+  if (kind === 'drag') {
+    // 终点：to_ref 或 to_x,to_y；path＝途经点 [[x,y],…]。坐标都按起点那张图
+    if (args.to_ref != null) point.to = { ref: Number(args.to_ref) };
+    else {
+      if (args.to_x == null || args.to_y == null) throw new Error('drag 需要终点：to_x、to_y（同一张截图里的像素）或 to_ref');
+      if (args.ref != null && !f) throw new Error('drag 的终点用了坐标，但还没有截图可对照——先 screenshot。');
+      point.to = pointIn(f, args.to_x, args.to_y, '终点');
+      if (args.ref != null) Object.assign(point, frameArgs(f));
+    }
+    const via = Array.isArray(args.path) ? args.path : [];
+    if (via.length > 40) throw new Error('drag 的途经点最多 40 个');
+    if (via.length) {
+      if (!f) throw new Error('drag 的途经点按截图像素给，但还没有截图——先 screenshot。');
+      point.path = via.map((q, i) => pointIn(f, q?.[0], q?.[1], `途经点 ${i + 1}`));
+      Object.assign(point, frameArgs(f));
+    }
   }
+  const delivery = deliveryOf(args, extra);
   const { obs, wantChanged } = obsParams(action, args);
   const r = await sendCmd('pointer', {
-    ...point, kind, button, count, amount: Number(args.amount) || 0,
+    ...point, kind, button, count, amount: Number(args.amount) || 0, amountX: Number(args.amount_x) || 0,
+    delivery, fk: extra.fk,
     guard: kind !== 'move', banner: extra.bannerHwnd || 0, bannerRect: extra.bannerRect, obs,
-  }, obs ? 40_000 : 20_000, { raw: true });
+  }, obs ? 45_000 : 25_000, { raw: true });
   if (r.ok === false) {
-    if (r.code === 'BANNER') throw new Error('这个落点在屏幕顶部的状态条上（「停止」键就在里面，截图里看不到它），点下去可能直接停掉本机 Agent。把目标窗口往下挪（set_window）或滚动后重新截图，或改用 uia_action / 键盘。');
-    if (r.code === 'COVERED') throw new Error(`这个位置现在被${describe(r.target)}挡住了（截图是按窗口单独截的，看不到遮挡）。先 focus_window 把目标窗口提到最前，再点。`);
+    if (r.code === 'BANNER') throw new Error('这个落点在屏幕顶部的状态条上（「停止」键就在里面，截图里看不到它），点下去可能直接停掉本机 Agent。把目标窗口往下挪（set_window）或滚动后重新截图，或改用 uia_action / 键盘，或加 delivery:"background"。');
+    if (r.code === 'COVERED') throw new Error(`这个位置现在被${describe(r.target)}挡住了（截图是按窗口单独截的，看不到遮挡）。先 focus_window 把目标窗口提到最前再点；不想动前台就加 delivery:"background"（消息直接投给这个窗口，挡着也能点）。`);
     const msg = String(r.error || '');
-    if (msg.includes('FRAME_RESIZED')) throw new Error('截图之后这个窗口的大小变了，原来的坐标已经对不上——重新截图再选点。');
-    if (msg.includes('FRAME_GONE')) throw new Error('截图里的那个窗口已经关掉了——重新 windows / 截图。');
-    throw new Error(msg || `${action} 失败`);
+    if (msg.includes('ESC_STOP')) noteStopped();
+    throw new Error(explainHostError(msg) || `${action} 失败`);
   }
   const out = { ok: true, action, target: { window: brief(r.target?.window), control: r.target?.control || null }, landed: describe(r.target) };
   if (args.ref == null) out.at = [Number(args.x), Number(args.y)];
   else out.ref = Number(args.ref);
+  if (kind === 'drag') out.to = args.to_ref != null ? { ref: Number(args.to_ref) } : [Number(args.to_x), Number(args.to_y)];
+  if (args.shot != null && args.shot !== '') out.shot = String(args.shot);
+  if (r.delivery === 'background') {
+    out.delivery = 'background';
+    out.how = r.how || 'message';                    // uia:invoke 这类＝走了控件自己的默认动作；message＝投的鼠标消息
+    if (r.target?.covered) out.covered = true;       // 目标当时被别的窗口挡着
+    if (r.locked) out.locked = true;                 // 真鼠标送不进去（锁屏），自动改走的后台
+  }
+  if (r.elevated) out.elevated = true;
   const verify = buildVerify(action, r.obs, { wantChanged });
   if (verify) out.verify = verify;
   return out;
 }
 
+// 「按应用授权」：这一步动的是哪个程序，问调用方（桌面壳）放不放行。不传 _policy / scope 不是 apps 时什么都不查。
+async function appGate(a, args, frame, extra) {
+  if (extra?.policy?.scope !== 'apps' || typeof extra.authorizeApp !== 'function' || !ACTING.has(a)) return;
+  let app = null;
+  if (a === 'launch') {
+    const file = String(args.file || '');
+    app = { path: file, process: path.basename(file).replace(/\.exe$/i, ''), title: '', description: '', launch: true };
+  } else {
+    let probe;
+    if (POINTER[a]) {
+      if (args.ref != null) probe = { what: 'ref', ref: Number(args.ref) };
+      else { const f = pickFrame(frame, args); probe = { what: 'point', ...pointIn(f, args.x, args.y), ...frameArgs(f), delivery: deliveryOf(args, extra) }; }
+    } else if (a === 'uia_action') probe = { what: 'ref', ref: Number(args.ref) };
+    else probe = { what: 'window', window: Number(args.window) || 0 };
+    const r = await sendCmd('probe', { ...probe, fk: extra.fk });
+    app = r.app || null;
+  }
+  if (!app) return;   // 落点是空桌面 / 找不到窗口：不属于哪个应用，后面的动作自己会报清楚
+  const verdict = await extra.authorizeApp(app, a);
+  if (verdict !== true && verdict !== 'allow') {
+    throw new Error(`用户没有允许操作「${app.description || app.process || app.title || '这个程序'}」。这台电脑设成了「按应用授权」：换别的办法完成，或请用户在电脑上弹出的询问里点允许；不要换个动作绕过去。`);
+  }
+}
+
 const BATCH_ACTIONS = new Set([
-  'move', 'click', 'double_click', 'triple_click', 'right_click', 'scroll', 'type', 'key', 'wait',
+  'move', 'click', 'double_click', 'triple_click', 'right_click', 'scroll', 'drag', 'type', 'key', 'wait',
   'screenshot', 'zoom', 'uia_action', 'focus_window', 'cursor', 'active_window',
 ]);
 
@@ -415,7 +571,9 @@ export async function desktopOp(action, args = {}) {
   const a = String(action || '');
   const key = frameKeyOf(args);
   const rect = Array.isArray(args._bannerRect) && args._bannerRect.length === 4 && args._bannerRect.every(Number.isFinite) ? args._bannerRect.map(Math.round) : null;
-  const extra = { bannerHwnd: Number(args._bannerHwnd) || 0, bannerRect: rect };
+  // _policy / _authorizeApp：桌面壳按这台电脑的设置传进来（见文件头）。fk＝uia ref 表归属的会话
+  const policy = args._policy && typeof args._policy === 'object' ? args._policy : null;
+  const extra = { bannerHwnd: Number(args._bannerHwnd) || 0, bannerRect: rect, policy, authorizeApp: args._authorizeApp, fk: key };
   if (a === 'batch') return runBatch(args, key, extra);
   const result = await runOne(a, args, key, frames.get(key), extra);
   if (args.screenshot_after && a !== 'screenshot' && a !== 'zoom') {
@@ -429,26 +587,43 @@ export async function desktopOp(action, args = {}) {
 }
 
 async function runOne(a, args, key, frame, extra) {
+  if (!ACTING.has(a)) return runAction(a, args, key, frame, extra);
+  if (Date.now() < stopUntil) throw new Error(ESC_MESSAGE);
+  await ensureHooks(extra.policy);
+  await appGate(a, args, frame, extra);
+  const out = await runAction(a, args, key, frame, extra);
+  // 上次截图 / 读界面之后用户自己按过键、点过鼠标：画面可能已经不是模型看到的那样了
+  const human = out && typeof out === 'object' ? humanSince(extra.fk) : null;
+  if (human) out.human = human;
+  return out;
+}
+
+async function runAction(a, args, key, frame, extra) {
   switch (a) {
     case 'screenshot': return doScreenshot(args, key);
-    case 'zoom': return doZoom(args, frame);
-    case 'move': case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'scroll':
+    case 'zoom': { const z = await doZoom(args, pickFrame(frame, args)); markObserved(extra.fk); return z; }
+    case 'move': case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'scroll': case 'drag':
       return doPointer(a, args, frame, extra);
     case 'type': {
       const text = String(args.text == null ? '' : args.text);
       const { obs, wantChanged } = obsParams(a, args);
       // target：发送前确认前台属于这个窗口（宿主 Ensure-Target）；别叫 win——那是指针指令的坐标帧窗口
-      const r = await sendCmd('type', { text, obs, target: targetOf(args), delay: TYPE_DELAY_MS }, typeTimeoutMs(text));
+      const r = await sendCmd('type', { text, obs, target: targetOf(args), delay: TYPE_DELAY_MS, delivery: args.delivery === 'background' ? 'background' : undefined }, typeTimeoutMs(text));
+      const bg = r.delivery === 'background';
       const out = { ok: true, action: a, chars: r.chars, sentTo: brief(r.sentTo), foreground: brief(r.foreground) };
-      const verify = buildVerify(a, r.obs, { typed: text, wantChanged });
+      if (bg) { out.delivery = 'background'; if (r.locked) out.locked = true; }
+      // 打到一半用户自己也在敲键盘：宿主停在那里了，只打进去 chars 个
+      if (r.interrupted) out.interrupted = { typed: r.chars, total: [...text.replace(/\r\n/g, '\n')].length };
+      const verify = buildVerify(a, r.obs, { typed: r.interrupted ? undefined : text, wantChanged, background: bg });
       if (verify) out.verify = verify;
       return out;
     }
     case 'key': {
       const k = parseKeys(args.keys);
       const { obs, wantChanged } = obsParams(a, args);
-      const r = await sendCmd('chord', { mods: k.mods, key: k.key, char: k.char, obs, label: keyLabels(args.keys), target: targetOf(args) }, obs ? 40_000 : 20_000);
+      const r = await sendCmd('chord', { mods: k.mods, key: k.key, char: k.char, obs, label: keyLabels(args.keys), target: targetOf(args), delivery: args.delivery === 'background' ? 'background' : undefined }, obs ? 40_000 : 20_000);
       const out = { ok: true, action: a, keys: String(args.keys), sentTo: brief(r.sentTo), foreground: brief(r.foreground) };
+      if (r.delivery === 'background') { out.delivery = 'background'; if (r.locked) out.locked = true; }
       const verify = buildVerify(a, r.obs, { wantChanged });
       if (verify) out.verify = verify;
       return out;
@@ -497,6 +672,7 @@ async function runOne(a, args, key, frame, extra) {
         y: args.y == null ? null : Number(args.y),
         w: args.w == null ? null : Number(args.w),
         h: args.h == null ? null : Number(args.h),
+        state: args.state ? String(args.state) : undefined,
       });
       return { ok: r.ok !== false, window: r.window || null };
     }
@@ -506,15 +682,18 @@ async function runOne(a, args, key, frame, extra) {
     }
     case 'uia_tree': {
       const r = await sendCmd('uia_tree', {
+        fk: extra.fk,
         window: args.window == null ? null : Number(args.window),
         depth: Math.max(0, Math.min(12, Number(args.depth) || 4)),
         max: Math.max(1, Math.min(1000, Number(args.max) || 250)),
       }, 30_000);
-      return { window: r.window || null, nodes: r.nodes || [], truncated: !!r.truncated };
+      markObserved(extra.fk);
+      return { window: r.window || null, nodes: r.nodes || [], truncated: !!r.truncated, depthCut: !!r.depthCut, depth: r.depth };
     }
     case 'uia_action': {
       const { obs, wantChanged } = obsParams('uia_action', args);
       const r = await sendCmd('uia_action', {
+        fk: extra.fk,
         ref: Number(args.ref),
         action: String(args.action || ''),
         value: args.value == null ? '' : String(args.value),
@@ -573,7 +752,7 @@ async function runBatch(args, key, extra) {
   let waited = 0;
   const started = Date.now();
   for (let i = 0; i < list.length; i++) {
-    if (gen !== generation) { steps.push({ step: i + 1, error: '桌面控制已停止（急停/关闭），批处理中止' }); break; }
+    if (gen !== generation) { steps.push({ step: i + 1, error: Date.now() < stopUntil ? ESC_MESSAGE : '桌面控制已停止（急停/关闭），批处理中止' }); break; }
     // 每步都可能等界面稳定、等预期：整批封顶 100 秒（调用方的请求超时是 120 秒）
     if (Date.now() - started > 100_000) { steps.push({ step: i + 1, error: 'batch 已跑满 100 秒，后面的步骤没执行' }); break; }
     const item = list[i] && typeof list[i] === 'object' ? list[i] : {};
@@ -590,6 +769,7 @@ async function runBatch(args, key, extra) {
       if (act === 'screenshot') {
         lastShotFrame = frames.get(shotKey);
         images.push({ step: i + 1, kind: 'screenshot', image: r.image, mimeType: r.mimeType, fw: r.fw, fh: r.fh });
+        for (const g of r.regions || []) images.push({ step: i + 1, kind: 'region', id: g.id, hwnd: g.hwnd, owned: g.owned, title: g.title, className: g.className, image: g.image, mimeType: g.mimeType, fw: g.fw, fh: g.fh });
         steps.push({ step: i + 1, action: act, ok: true, size: `${r.fw}×${r.fh}` });
       } else if (act === 'zoom') {
         images.push({ step: i + 1, kind: 'zoom', image: r.image, mimeType: r.mimeType, fw: r.fw, fh: r.fh, region: r.region });
@@ -617,4 +797,6 @@ export function shutdownDesktop() {
   const h = host; host = null;
   if (h && h.child) { try { h.child.stdin.end(); } catch {} try { h.child.kill(); } catch {} }
   unlink(HOST_SCRIPT).catch(() => {});
+  unlink(HOOK_FILE).catch(() => {});
+  obsMarks.clear(); lastHum = null;
 }

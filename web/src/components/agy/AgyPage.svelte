@@ -33,7 +33,6 @@
   import { decorFx, shownDecor } from '../../lib/agy/decor-flight.svelte.js';
   import { decorKey, duoPeers } from '../../lib/agy/decor-view.js';
   import AgyBridgeMark from './AgyBridgeMark.svelte';
-  import { requestSideSearch } from '../../lib/agy/side-head.svelte.js';
   import { isNewChatKey } from '../../lib/quickChat.js';
 
   const SB_KEY = 'bridge-agy-sidebar';
@@ -125,7 +124,7 @@
     try { localStorage.setItem(SB_KEY, open ? '1' : '0'); } catch {}
   }
 
-  // 页面级快捷键（和官方 Antigravity 同一套）：新建对话 Ctrl/⌘ ⇧ O（桌面壳另认 Ctrl/⌘ N）、搜索对话 Ctrl/⌘ K、收起 / 展开侧栏 Ctrl/⌘ B。
+  // 页面级快捷键（和官方 Antigravity 同一套）：新建对话 Ctrl/⌘ ⇧ O（桌面壳另认 Ctrl/⌘ N）、收起 / 展开侧栏 Ctrl/⌘ B。Ctrl/⌘ K 是全站的命令面板（components/palette）。
   // 只在 agy 页在前台时生效；冒泡阶段听，工作区里的编辑器先接住（defaultPrevented）就不抢
   const IS_SHELL = typeof window !== 'undefined' && !!window.BridgeDesktop;
   $effect(() => {
@@ -139,10 +138,6 @@
         e.preventDefault();
         newAgyChatHere();
         agy.drawerOpen = false;
-      } else if (!e.shiftKey && (k === 'k' || e.code === 'KeyK')) {
-        e.preventDefault();
-        if (wide) { if (!sidebarOpenWide) setSidebar(true); } else agy.drawerOpen = true;
-        requestSideSearch();
       } else if (!e.shiftKey && (k === 'b' || e.code === 'KeyB')) {
         e.preventDefault();
         if (wide) setSidebar(!sidebarOpenWide); else agy.drawerOpen = !agy.drawerOpen;

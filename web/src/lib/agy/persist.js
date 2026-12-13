@@ -15,6 +15,8 @@ const SESSIONS_CAP = 200;
 const ls = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 export const draftKeyOf = (sid) => sid || NEW_DRAFT;
 
+const QUOTE_AGENTS = ['claude', 'codex', 'agy', 'dimensio'];
+
 // 附件 → 能落盘的样子（传完的才要；预览地址不存，恢复时按路径现拼）
 export function cleanAtts(atts) {
   const out = [];
@@ -28,6 +30,7 @@ export function cleanAtts(atts) {
       name: String(a.name || ''),
       kind: a.kind === 'image' || a.kind === 'folder' || a.kind === 'chat' || a.kind === 'voice' ? a.kind : 'file',
       ...(a.quoteId ? { quoteId: String(a.quoteId) } : {}),
+      ...(QUOTE_AGENTS.includes(a.quoteAgent) ? { quoteAgent: a.quoteAgent } : {}),   // 引的是哪一家的对话（点卡片去那一家打开）
       ...(Number.isFinite(a.count) && a.count >= 0 ? { count: a.count } : {}),
       ...(a.note ? { note: String(a.note) } : {}),
       ...(Number.isFinite(a.size) && a.size >= 0 ? { size: a.size } : {}),

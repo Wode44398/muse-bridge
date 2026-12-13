@@ -33,6 +33,7 @@
   import { usePage } from '../../../lib/claudePage/context.js';
   import { agentName as collabAgentName } from '../../../lib/collab/agents.js';
   import { openAgentSession } from '../../../lib/collab/open.js';
+  import { foreignRowDnd } from '../../../lib/sessionRef.svelte.js';   // 工作组块里别家的行：只当拖源（拖进输入栏＝引用那段对话）
   import { hub } from '../../../lib/collab/hub.svelte.js';
   // 工作组（全 agent 协作第二批）：协作空间里的项目行右侧「和谁共用」、会话列表里的工作组块。摆法在 lib/claudePage/sessionTree.svelte.js
   import SideGroups from '../../collab/inpage/SideGroups.svelte';
@@ -54,9 +55,13 @@
     openMenu({ type: 'contextmenu', clientX: x, clientY: y, currentTarget: at?.el || null, preventDefault() {}, stopPropagation() {} }, 'session', target.sessionId);
   }
   // 块里本页的会话：同普通会话行一样能拖去引用（鼠标 HTML5 拖拽 / 手指长按拿起），别的会话也能拖到它上面引用进它；
-  // 手指原地按住再松手 = 块交来的那张菜单
+  // 手指原地按住再松手 = 块交来的那张菜单。
+  // 别家的行（target.mine 为假，比如块里的一条 Antigravity 会话）：只当拖源——拖进本页输入栏 / 松在本页另一条会话上
+  // ＝引用那段对话（落点在 ClaudePage 的 claudeDrop / sessionDrop 与落点层、sideDnd 的 onRowDrop）；手指原地松手什么都不出
+  // （别家的会话菜单在那一家的分页里）。别把它的 id 当成 Claude 的会话去配本页的拖法
   function dndFromBlock(target) {
     if (IS_CSNAP || !target?.sessionId) return null;
+    if (!target.mine) return foreignRowDnd(target, { mouse: pc.mouseDnd });
     const s = pc.sessions.find((x) => x.id === target.sessionId) || { id: target.sessionId, title: target.title || '', projectId: null };
     return {
       draggable: pc.mouseDnd ? 'true' : 'false',

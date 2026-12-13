@@ -17,6 +17,9 @@
   import { usePane } from "../../lib/pane.ts";
   import { t, tr } from "../../lib/i18n.ts";
   import { stripBootNote } from "../../lib/collab-inpage.ts";
+  import { chatRefOf } from "../../lib/session-refs.ts";
+  import { agentName } from "../../lib/session-family.ts";
+  import { openFamilySession } from "../../lib/session-family.svelte.ts";
 
   const pane = usePane(); // 分屏：这一格的会话（没分屏 = app.chat）
 
@@ -51,7 +54,14 @@
   // 视频（浏览器画得出的 mp4 / mov / webm）同样画成小图（取第 0.1 秒那一帧 + ▶），点开进查看器
   const isThumb = (a: AttachmentItem) => a.kind === "image" || (a.kind === "video" && previewable(a.path) === "video");
   const imgAtts = $derived((item.attachments ?? []).filter(isThumb));
-  const fileAtts = $derived((item.attachments ?? []).filter((a) => !isThumb(a)));
+  // 别家引进来的对话（bridge 整理成的 chatref 附件，认法见 lib/session-refs.ts 的 chatRefOf）画成「引用对话」卡，不当普通文件
+  const chatAtts = $derived(
+    (item.attachments ?? []).flatMap((a) => {
+      const r = isThumb(a) ? null : chatRefOf(a.path);
+      return r ? [{ path: a.path, ...r }] : [];
+    }),
+  );
+  const fileAtts = $derived((item.attachments ?? []).filter((a) => !isThumb(a) && !chatRefOf(a.path)));
   let broken = $state<string[]>([]);
   // 这台设备刚传的先用本机那份（不等服务端），没有再走 dock 文件接口
   const thumbSrc = (a: AttachmentItem) => attachLocal[a.path]?.url ?? api.dockFileUrl(pane.chat.id ? { chatId: pane.chat.id } : {}, a.path);
@@ -66,6 +76,11 @@
   function openRef(e: MouseEvent, id: string) {
     e.stopPropagation();
     void openSession(id);
+  }
+  // 引进来的对话卡：dimensio 自己的就地打开，别家的交给宿主去那一家的分页打开
+  function openChatRef(e: MouseEvent, r: { agent: string; id: string }) {
+    e.stopPropagation();
+    void openFamilySession(r.id, r.agent === "claude" || r.agent === "codex" || r.agent === "agy" ? r.agent : "dimensio");
   }
 </script>
 
@@ -110,11 +125,16 @@
           {/each}
         </div>
       {/if}
-      {#if item.refs?.length}
+      {#if item.refs?.length || chatAtts.length}
         <div class="atts">
-          {#each item.refs as r (r.id)}
+          {#each item.refs ?? [] as r (r.id)}
             <button class="att ref" title={t("引用的对话：{title}（点开）", { title: tr(r.title) })} onclick={(e) => openRef(e, r.id)}>
               <Icon name="message" size={13} /><span class="an">{tr(r.title) || t("（空会话）")}</span>
+            </button>
+          {/each}
+          {#each chatAtts as r (r.path)}
+            <button class="att ref" title={t("引用的 {agent} 对话：{title}（点开）", { agent: agentName(r.agent), title: r.title })} onclick={(e) => openChatRef(e, r)}>
+              <Icon name="message" size={13} /><span class="an">{r.title || t("（空会话）")}</span>
             </button>
           {/each}
         </div>

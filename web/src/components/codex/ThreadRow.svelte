@@ -7,7 +7,8 @@
   // 这一行的操作（同顶栏标题那张线程菜单：重命名、分叉、复制 ID、终端接着跑、归档、删除）：
   //   · 鼠标：悬停时时间让位给「⋯」，点它或在行上右键；
   //   · 手指：长按原地松手 = 菜单（长按拎起来挪动 = 拖去引用，见下）。
-  // 拖放（同 Claude / Antigravity 侧栏）：拖进输入栏或松在另一条线程上 = 把这条线程当背景材料引用进去。
+  // 拖放（同 Claude / Antigravity 侧栏）：拖进输入栏或松在另一条线程上 = 把这条线程当背景材料引用进去；
+// 拖进别的分页的输入栏同样能引（dragstart 也写跨家载荷，lib/sessionRef.svelte.js）；别家的会话松在这一行上 = 切过来再引用。
   import { onMount, tick, untrack } from 'svelte';
   import { cubicIn } from 'svelte/easing';
   import { t, tr } from '../../lib/i18n.js';
@@ -21,9 +22,10 @@
   import { clock } from '../../lib/codex/chrome/clock.svelte.js';
   import { queueTitleFlight } from '../../lib/codex/chrome/flight.js';
   import {
-    CX_THREAD_REF, CX_SIDE_DT, CHAT_GHOST_IC, cxSideDrag, rawCxSideDrag, beginCxMouseDrag, endCxMouseDrag,
-    isCxThreadRef, canQuoteCx, quoteCxThread, cxDragGhost,
+    CX_THREAD_REF, CX_SIDE_DT, CHAT_GHOST_IC, cxSideDrag, beginCxMouseDrag, endCxMouseDrag,
+    canQuoteRef, quoteRef, refOfPayload, mouseRefOver, mouseRefDrop, endAnyMouseDrag, cxDragGhost,
   } from '../../lib/codex/chrome/sideDnd.svelte.js';
+  import { setSessionDT, endSessionDT } from '../../lib/sessionRef.svelte.js';
   import { drag, beginDrag, makeHold, dropZone, dropToast } from '../../lib/dragdrop.svelte.js';
   import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 标题放不下：右缘渐隐，不出省略号
   import Icon from './Icon.svelte';
@@ -122,13 +124,13 @@
       e.dataTransfer.setData(CX_SIDE_DT, JSON.stringify({ kind: 'thread', id: session.id }));
       e.dataTransfer.effectAllowed = 'copy';
     } catch {}
+    setSessionDT(e, { agent: 'codex', id: session.id, title });
     cxDragGhost(e, title);
     beginCxMouseDrag(rec);
   }
-  function onDragEnd() { endCxMouseDrag(); hover = false; }
+  function onDragEnd() { endCxMouseDrag(); endSessionDT(); hover = false; }
   function onDragOver(e) {
-    const rec = rawCxSideDrag();
-    if (!rec || !canQuoteCx(rec.id, session.id)) return;
+    if (!mouseRefOver(e, session.id)) return;
     e.preventDefault();
     e.stopPropagation();
     try { e.dataTransfer.dropEffect = 'copy'; } catch {}
@@ -136,18 +138,18 @@
   }
   function onDragLeave(e) { if (hover && !e.currentTarget.contains(e.relatedTarget)) hover = false; }
   async function onDrop(e) {
-    const rec = rawCxSideDrag();
-    if (!rec || !canQuoteCx(rec.id, session.id)) return;
+    const ref = mouseRefOver(e, session.id) ? mouseRefDrop(e) : null;
+    if (!ref) return;
     e.preventDefault();
     e.stopPropagation();
     hover = false;
-    endCxMouseDrag();
-    await quoteInto(rec);
+    endAnyMouseDrag();
+    await quoteInto(ref);
   }
-  // 松在另一条线程上：先切过去，再引用进它的输入栏
-  async function quoteInto(rec) {
+  // 松在另一条线程上：先切过去，再引用进它的输入栏（ref 是任何一家的会话）
+  async function quoteInto(ref) {
     if (session.id !== codex.sessionId) { codex.drawer = false; await openThread(session.id); }
-    quoteCxThread(rec);
+    quoteRef(ref);
   }
 
   /* ---------- 拖放：手指（长按拎起） ---------- */
@@ -178,8 +180,8 @@
     key: dropKey,
     label: t('引用到「{title}」', { title }),
     effect: 'copy',
-    accept: (pl) => isCxThreadRef(pl) && pl.id !== session.id,
-    drop: (pl) => quoteInto({ id: pl.id, title: pl.name }),
+    accept: (pl) => canQuoteRef(refOfPayload(pl), session.id),
+    drop: (pl) => quoteInto(refOfPayload(pl)),
   });
 
   /* ---------- 小动效 ---------- */

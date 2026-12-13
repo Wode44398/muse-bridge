@@ -4,6 +4,7 @@ import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseDeviceRefNote, basenameOf, parseDeviceRef } from './device-refs.mjs';
+import { parseChatRef } from './chat-ref.mjs';
 
 // 用户带附件发送时，claude.mjs 把「[用户上传了以下附件…绝对路径]」注入进 prompt，会转写进 transcript。
 // 重开历史会话时：① 把这段注入文本从气泡里剥掉（否则漏出服务端绝对路径）② 抽出附件——存盘名 file
@@ -31,18 +32,17 @@ export function splitAttachments(text) {
     const file = raw.split(/[\\/]/).pop() || '';
     if (!file) continue;
     const q = parseQuoteFile(file);
-    if (q) attachments.push({ file, name: q.title, raw, kind: 'chat', quoteId: q.id });
+    if (q) attachments.push({ file, name: q.title, raw, kind: 'chat', quoteId: q.id, quoteAgent: q.agent });
     else if (/^文件夹/.test(note.trim())) attachments.push({ file, name: file, raw, kind: 'folder' });
     else attachments.push({ file, name: file.replace(/^\d+-/, ''), raw });
   }
   return { text: clean, attachments };
 }
-// 「引用对话」附件（侧栏把一条会话拖进另一个对话，见 POST /api/session/quote）：存盘名
-// <时间戳>-chatref-<会话 id>-<标题>.md。靠名字认出来，重开历史时气泡里画成对话卡而不是一份 .md。
-const QUOTE_FILE_RE = /^\d+-chatref-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})-(.*)\.md$/;
+// 「引用对话」附件（任何一家的会话拖进来，见 POST /api/session/quote 与 runtime/chat-ref.mjs）：存盘名
+// <时间戳>-chatref-<agent>~<会话 id>--<标题>.md（旧的 Claude 格式也认）。靠名字认出来，重开历史时气泡里画成对话卡而不是一份 .md；
+// agent 告诉前端点卡片该去哪一家打开。
 export function parseQuoteFile(file) {
-  const m = QUOTE_FILE_RE.exec(String(file || ''));
-  return m ? { id: m[1], title: m[2] || '' } : null;
+  return parseChatRef(file, 'claude');
 }
 // 历史附件出口（绝对路径不出服务器）：uploads 里的 → {file}（前端走 /api/upload/raw）；
 // 工作空间直发的（「发送给 AI」零拷贝路径）→ {rel}（前端走 /api/file）；都不是 → 只留名字。
@@ -57,7 +57,7 @@ export function liveUserAtts(list, ctx) {
     const file = p.split(/[\\/]/).pop() || '';
     if (!file) continue;
     const q = parseQuoteFile(file);
-    if (q) { out.push(toClientAtt({ file, name: q.title, raw: p, kind: 'chat', quoteId: q.id }, ctx)); continue; }
+    if (q) { out.push(toClientAtt({ file, name: q.title, raw: p, kind: 'chat', quoteId: q.id, quoteAgent: q.agent }, ctx)); continue; }
     let isDir = false;
     try { isDir = statSync(p).isDirectory(); } catch {}
     out.push(toClientAtt(isDir ? { file, name: file, raw: p, kind: 'folder' } : { file, name: file.replace(/^\d+-/, ''), raw: p }, ctx));
@@ -73,7 +73,7 @@ export function toClientAtt(a, ctx) {
       ? { rel: path.relative(ctx.cwd, raw).split(path.sep).join('/'), name: a.name, kind: 'folder' }
       : { name: a.name, kind: 'folder' };
   }
-  if (under(ctx.uploads)) return a.kind === 'chat' ? { file: a.file, name: a.name, kind: 'chat', quoteId: a.quoteId } : { file: a.file, name: a.name };
+  if (under(ctx.uploads)) return a.kind === 'chat' ? { file: a.file, name: a.name, kind: 'chat', quoteId: a.quoteId, quoteAgent: a.quoteAgent || 'claude' } : { file: a.file, name: a.name };
   if (under(ctx.cwd)) return { rel: path.relative(ctx.cwd, raw).split(path.sep).join('/'), name: a.file };
   // 桌面壳零拷贝引用的本机文件（没进 uploads、也不在工作空间里，如截图工具的录屏）：只回文件名 lfile，
   // 绝对路径照旧不出服务器——前端要封面 / 播放时带 lfile 去问 /api/claude/artifact（path=bridge-att:<名>），

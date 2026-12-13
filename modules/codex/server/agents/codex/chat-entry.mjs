@@ -8,6 +8,7 @@ import * as codexHist from '../../codex-history.mjs';
 import { runCodexChat } from '../codex.mjs';
 import { resolveHubModel } from '../../hub/provider.mjs';
 import { voiceFieldsOf } from './voice.mjs';
+import { quoteFieldsOf } from './chat-quote.mjs';
 import { vizPlatform } from '@bridge/core/mcp/visualize.mjs';
 
 const replyJson = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -32,6 +33,8 @@ function attachmentMetaOf(parsed, files) {
       mime: String(item.mime || '').slice(0, 120),
       size: Math.max(0, Number(item.size) || 0),
       ...voiceFieldsOf(item),
+      // 引用的对话：kind:'chat' 连同被引的是哪一家的哪条会话一起留下（编排写进侧车，重开线程时画成对话卡）
+      ...quoteFieldsOf(item),
     }));
 }
 

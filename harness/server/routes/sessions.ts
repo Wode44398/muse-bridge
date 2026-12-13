@@ -4,6 +4,7 @@ import path from "node:path";
 import { stat } from "node:fs/promises";
 import { getSession, waitingOf, liveSessionMetas, workspaceRoot, pendingSummary, watchGlobal, sessionRecord, mirrorBaseCount, recordFp, pendingInteractions, watchSession, deleteSession, sessionWorkspace, rollbackSession, sessionUsage, goalAction, restoreSessionFiles, rewindSession, undoRewind, compactSession, handoffPlan, decidedBy, handoffWithSummary } from "../session.ts";
 import { visibleMessages } from "../agent/state.ts";
+import { quoteTurns, type QuoteTurn } from "../session-refs.ts";
 import { loadWorkflowDetail } from "../agent/workflow.ts";
 import { listSessionsPage, loadSessionResult, unsupportedVersionMessage, sessionFilePath, loadSession, sessionsDir } from "../store.ts";
 import { sessionAssetExists, sessionAssetForServing } from "../image-assets.ts";
@@ -225,6 +226,33 @@ export function registerSessionRecordRoutes(app: express.Express): void {
       // 客户端记下这份记录的指纹，下次回到这个会话先问 /status，一样就不必再拉一遍
       fp: recordFp(rec),
     });
+  });
+
+  // 引用对话的全文（能力位 session-quote）：bridge 里别家的输入栏引用这条会话时来取，只有双方正文（quoteTurns）。
+  // 只读；在内存里就取内存里的（比盘上新），更新版本写的会话尽力而为（消息形状不认识就当没有内容）。
+  app.get("/api/sessions/:id/quote-turns", async (req, res) => {
+    const id = String(req.params.id);
+    const live = getSession(id);
+    const loaded = live?.state ? null : await loadSessionResult(id);
+    if (loaded?.kind === "unreadable") {
+      sendUnreadable(res, loaded);
+      return;
+    }
+    let src: { title: string; messages: Parameters<typeof quoteTurns>[0] } | null = null;
+    if (live?.state) src = sessionRecord(live);
+    else if (loaded?.kind === "ok") src = loaded.rec;
+    else if (loaded?.kind === "unsupported-version") src = loaded.view;
+    if (!src) {
+      res.status(404).json({ error: "unknown session", code: ERROR_CODES.sessionNotFound });
+      return;
+    }
+    let turns: QuoteTurn[] = [];
+    try {
+      turns = quoteTurns(src.messages);
+    } catch {
+      /* 更新版本的消息形状不认识 */
+    }
+    res.json({ id, title: src.title || "", turns });
   });
 
   // Q4（K46）：这个会话最近的请求记录——每次请求是不是上一次的纯追加、断在哪、为什么、重发多少、带了哪些注入片段、

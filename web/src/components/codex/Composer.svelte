@@ -15,7 +15,7 @@
   //   协作       项目在协作空间里时托盘上有协作芯片；它点开的卡（components/collab/inpage/CollabPop）挂在 .comp-wrap 上
   //              （相对定位、不裁切；托盘自成一层、审批时淡掉，不挂在那里）。开合同别的弹层（cxPop 的 'collab'），进审批态时收掉
   import {
-    dtHasCxThread, rawCxSideDrag, canQuoteCx, quoteCxThread, endCxMouseDrag,
+    mouseRefOver, mouseRefDrop, quoteRef, endAnyMouseDrag, endCxMouseDrag,
     dtHasCxProj, rawCxProjDrag, canRefCxFolder, refCxFolder,
   } from '../../lib/codex/chrome/sideDnd.svelte.js';
   import { tick, untrack, onMount } from 'svelte';
@@ -468,8 +468,8 @@
     addFiles(files);
   }
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-  // 侧栏拖来的线程 = 引用那条线程（同 Claude 输入栏）；系统文件 = 上传成附件
-  const threadDrag = (e) => { const r = dtHasCxThread(e) && rawCxSideDrag(); return r && canQuoteCx(r.id) ? r : null; };
+  // 侧栏拖来的线程、任何一家的会话（工作组块里别家的行、别的分页 / 窗口）= 引用那段对话（同 Claude 输入栏）；系统文件 = 上传成附件
+  const threadDrag = (e) => mouseRefOver(e);
   // 侧栏拖来的项目 = 引用这个文件夹
   const projDrag = (e) => { const r = dtHasCxProj(e) && rawCxProjDrag(); return r && canRefCxFolder(r.path) ? r : null; };
   function onDragOver(e) {
@@ -488,8 +488,8 @@
   function onDragLeave(e) { if (!comp?.contains(e.relatedTarget)) dropHot = false; }
   function onDrop(e) {
     dropHot = false;
-    const rec = mode === 'input' ? threadDrag(e) : null;
-    if (rec) { e.preventDefault(); e.stopPropagation(); endCxMouseDrag(); quoteCxThread(rec); return; }
+    const rec = mode === 'input' && threadDrag(e) ? mouseRefDrop(e) : null;
+    if (rec) { e.preventDefault(); e.stopPropagation(); endAnyMouseDrag(); quoteRef(rec); return; }
     const proj = mode === 'input' ? projDrag(e) : null;
     if (proj) { e.preventDefault(); e.stopPropagation(); endCxMouseDrag(); refCxFolder({ path: proj.path, name: proj.title }); return; }
     if (!hasFiles(e) || mode !== 'input') return;

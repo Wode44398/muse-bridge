@@ -22,7 +22,9 @@ after(() => {
 
 test('parseAgyQuoteFile 与 extractAgyTurns', () => {
   const parsed = parseAgyQuoteFile('1795102601189-chatref-550e8400-e29b-41d4-a716-446655440000--方案对比.md');
-  assert.deepEqual(parsed, { id: '550e8400-e29b-41d4-a716-446655440000', title: '方案对比' });
+  assert.deepEqual(parsed, { agent: 'agy', id: '550e8400-e29b-41d4-a716-446655440000', title: '方案对比' });
+  // 新格式带来源：别家的会话拖进来也认得出是哪一家的
+  assert.deepEqual(parseAgyQuoteFile('1795102601189-chatref-codex~thr-1--方案.md'), { agent: 'codex', id: 'thr-1', title: '方案' });
   assert.equal(parseAgyQuoteFile('1795102601189-notes.md'), null);
 
   const turns = extractAgyTurns([
@@ -54,7 +56,8 @@ test('quoteAgySession 导出 Markdown 并拦截空会话与已删会话', async 
   assert.equal(res.ok, true);
   assert.equal(res.count, 2);
   assert.equal(res.name, 'A B 方案对比');
-  assert.deepEqual(parseAgyQuoteFile(res.file), { id: 'sess-demo-1234', title: 'A B 方案对比' });
+  assert.equal(res.agent, 'agy');
+  assert.deepEqual(parseAgyQuoteFile(res.file), { agent: 'agy', id: 'sess-demo-1234', title: 'A B 方案对比' });
   const body = readFileSync(res.path, 'utf8');
   assert.ok(body.includes('帮我对比 A 和 B'));
 

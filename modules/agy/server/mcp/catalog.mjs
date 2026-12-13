@@ -35,6 +35,16 @@ const DEVICE_BROWSER_OWN_KEYS = new Set(['action', 'actions', 'device', 'browser
 const DROP_SCHEMA_KEYS = new Set(['$schema', 'propertyNames']);
 const isSafeIntBound = (k, v) => (k === 'minimum' || k === 'maximum') && typeof v === 'number' && Math.abs(v) >= 9007199254740991;
 
+// 正则类关键字：agy 是 Go 写的，按 RE2 校验参数表里的正则，一条不认（先行断言 (?! 、反向引用、\uXXXX……）就整个工具箱
+// 构建失败、整轮报 building toolbox（bridge#17 / #18：Cloudflare 官方连接器的 ^(?!\.\.?$)）。JS 正则和 RE2 的差异太多、
+// 逐条判不全，所以一律不交给 agy：pattern 挪进该参数的说明里（模型照样知道格式），键本身就是正则的 patternProperties 整个去掉。
+const PATTERN_HINT_MAX = 120;
+function withPatternHint(node, pattern) {
+  if (pattern.length > PATTERN_HINT_MAX) return;
+  const hint = `pattern: ${pattern}`;
+  node.description = typeof node.description === 'string' && node.description ? `${node.description} (${hint})` : hint;
+}
+
 export function stripSchemaNoise(schema) {
   let changed = false;
   const walk = (o) => {
@@ -44,13 +54,21 @@ export function stripSchemaNoise(schema) {
     }
     if (!o || typeof o !== 'object') return o;
     let dirty = false;
+    let droppedPattern = null;
+    let droppedPatternProps = false;
     const r = {};
     for (const [k, v] of Object.entries(o)) {
       if (DROP_SCHEMA_KEYS.has(k) || isSafeIntBound(k, v)) { dirty = true; changed = true; continue; }
+      // 只认关键字位置上的（值是字符串 / 对象）；properties 里名叫 pattern 的参数是对象、走下面的正常递归，不受影响
+      if (k === 'pattern' && typeof v === 'string') { droppedPattern = v; dirty = true; changed = true; continue; }
+      if (k === 'patternProperties' && v && typeof v === 'object' && !Array.isArray(v)) { droppedPatternProps = true; dirty = true; changed = true; continue; }
       const nv = walk(v);
       if (nv !== v) dirty = true;
       r[k] = nv;
     }
+    if (droppedPattern != null) withPatternHint(r, droppedPattern);
+    // 去掉 patternProperties 后若还禁额外字段，原本靠它放行的键就成了「不允许」：一并放开
+    if (droppedPatternProps && r.additionalProperties === false) delete r.additionalProperties;
     return dirty ? r : o;
   };
   const out = walk(schema);

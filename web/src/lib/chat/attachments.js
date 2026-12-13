@@ -20,6 +20,7 @@ export const sentAttachments = (list) => (list || []).map((a) => {
     url: a.url || null,
     ...(file ? { file } : {}),
     ...(a.quoteId ? { quoteId: a.quoteId } : {}),
+    ...(a.quoteAgent ? { quoteAgent: a.quoteAgent } : {}),   // 被引的对话是哪一家的（对话卡点开去那一家，lib/sessionRef.svelte.js 的 openQuoted）
     ...(a.local ? { local: true } : {}),
     ...(a.device ? { device: a.device } : {}),   // 引用电脑上的文件夹：气泡卡写「在哪台电脑上」
     ...(a.vurl ? { vurl: a.vurl } : {}),   // 视频的本地 blob：直播气泡用它定格首帧当封面（零网络）；落缓存前去掉
@@ -106,7 +107,8 @@ export function toUiAttachments(list) {
   if (!Array.isArray(list) || !list.length) return [];
   return list.map((a) => {
     const name = a.name || a.file || tt('文件');
-    if (a.kind === 'chat') return { name, kind: 'chat', url: null, quoteId: a.quoteId || null };   // 引用对话（sessions.mjs 按存盘名认出）
+    // 引用对话（服务端按存盘名认出，client-atts.mjs）：quoteAgent 是被引的那一家，旧存盘名没有就是 Claude 自家的
+    if (a.kind === 'chat') return { name, kind: 'chat', url: null, quoteId: a.quoteId || null, quoteAgent: a.quoteAgent || 'claude' };
     if (a.kind === 'folder') return { name, kind: 'folder', url: null, ...(a.device ? { device: a.device } : {}) };   // 电脑上的文件夹（只引用没上传）
     const isImg = IMG_EXT.includes((name.split('.').pop() || '').toLowerCase());
     if (!isImg) return { name, kind: 'file', url: null, ...(a.file ? { file: a.file } : {}), ...(a.rel ? { rel: a.rel } : {}), ...(a.lfile ? { lfile: a.lfile } : {}) };

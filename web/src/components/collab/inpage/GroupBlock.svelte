@@ -31,8 +31,9 @@
   // onopen(会话 id, { agent, el })：点了本页这一家的会话；
   // onmenu({ agent, sessionId, mine, st, title }, { x, y, el, via })：长按 / 右键本页这一家的会话（mine 恒为真；形状同 RelayCard 的 onmenu）。
   //   两个都不给：本页的行不可点、没有菜单。别家的行由数据来源负责跳、没有菜单，这里都不交给页面。
-  // dnd({ agent, sessionId, title, st })：本页这一家的行怎么拖（同侧栏普通会话行：拖进输入栏 / 另一条会话 = 引用这段对话，
-  //   松在这一行上 = 引用进这一条）。返回挂在行外面那层上的东西，不给 / 返回 null 就不能拖：
+  // dnd({ agent, sessionId, title, st, mine })：这一行怎么拖。本页这一家的行（mine）同侧栏普通会话行：拖进输入栏 / 另一条会话 =
+  //   引用这段对话，松在这一行上 = 引用进这一条；别家的行（mine 为假，维护者 12-13：任何一家的会话都能拖进任何一家的输入栏）
+  //   只当拖源，页面一般交给 lib/sessionRef.svelte.js 的 foreignRowDnd。返回挂在行外面那层上的东西，不给 / 返回 null 就不能拖：
   //   { draggable, ondragstart, ondragend, ondragover, ondragleave, ondrop, onpointerdown, onpointermove, onpointerup, onpointercancel,
   //     acts（[[action, 参数], …]：要挂在这一层上的 Svelte action——手指拖放的落点 [dropZone, 参数]、dimensio 的 [dragSource, 参数]；
   //       由页面交进来，共用组件不引各页的拖拽库）,
@@ -70,9 +71,9 @@
   const menuOf = (s) => (onmenu && mine(s) && s.sessionId
     ? (sid, i) => onmenu({ agent: s.agent, sessionId: s.sessionId, mine: true, st: s.st, title: s.title }, i) : null);
 
-  // 拖：只给本页这一家、已经有会话 id 的行；返回值拆成挂在外层上的属性与三样标记
-  const dndOf = (s) => (typeof dnd === 'function' && mine(s) && s.sessionId
-    ? dnd({ agent: s.agent, sessionId: s.sessionId, title: s.title, st: s.st }) || null : null);
+  // 拖：已经有会话 id 的行（本页的与别家的都问页面，mine 区分）；返回值拆成挂在外层上的属性与三样标记
+  const dndOf = (s) => (typeof dnd === 'function' && s && s.agent && s.sessionId
+    ? dnd({ agent: s.agent, sessionId: s.sessionId, title: s.title, st: s.st, mine: mine(s) }) || null : null);
   // 页面交来的 action 逐个原样挂上（同一位置的 action 没换就 update 参数；换了 / 少了就拆掉重挂）
   function useActs(node, list) {
     let hs = [];   // [{ fn, h }]

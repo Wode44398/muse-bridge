@@ -138,6 +138,7 @@ export default {
   "复制": "Copy",
   "运行中插话": "Mid-turn steer",
   "引用的对话：{title}（点开）": "Open referenced chat: {title}",
+  "引用的 {agent} 对话：{title}（点开）": "Open referenced {agent} chat: {title}",
   "（空会话）": "(Empty session)",
   "从这里改写": "Edit from here",
   "从这里改写：对话退回到这条消息之前，原话放回输入框，文件不动":

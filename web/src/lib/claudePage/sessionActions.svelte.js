@@ -16,6 +16,7 @@ import { descendantsOf } from '../sessionArchiveView.js';
 import { reportUi } from '../uiReport.js';
 import { runPluginUi, pluginUi, workspaceMenuItems } from '../pluginUi.svelte.js';   // 插件的会话动作（ctx.ui.sessionAction）；估菜单有几行
 import { isNewChatKey } from '../quickChat.js';
+import { palette, openPalette } from '../palette.svelte.js';
 import { spaceSwitch, runSpaceSwitch } from '../collab/spaceSwitch.svelte.js';   // 项目菜单里的「设为 / 取消协作空间」（四个分页共用的判断）
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
@@ -81,27 +82,16 @@ export function createSessionActions(pc) {
     untrack(() => reportUi({ claudeOpen: open }));
   });
 
-  // —— 搜索会话（Ctrl+K / 侧栏「搜索」）：宽屏是居中面板，手机是全屏页（claude/SessionSearch.svelte）——
-  let searchOpen = $state(false);
-  function openSearch() { searchOpen = true; }
-  function openHit(h) {
-    searchOpen = false;
-    if (h.archived) markArchivedSeen(h.sessionId);
-    pc.pickSession({ id: h.sessionId, projectId: h.projectId });
-  }
+  // —— 搜索会话（侧栏「搜索」）：全站的命令面板，一呼出就落在会话范围（Ctrl+K 由面板自己听，见 components/palette/PaletteHost）——
+  function openSearch() { openPalette({ scope: 'ses', agent: 'claude' }); }
   const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
   function onSearchKey(e) {
     // defaultPrevented：工作台里的编辑器（md 编辑器 Ctrl+K 插链接）已经接住了，不抢
     if (e.defaultPrevented || ui.screen !== 'claude' || ui.settingsOpen || IS_CSNAP || !pc.who) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
-      e.preventDefault();
-      searchOpen = !searchOpen;
-      return;
-    }
     // 新对话（官方同款）：网页 Ctrl/⌘+Shift+O；桌面壳另认 Ctrl/⌘+N（lib/quickChat.js 的 isNewChatKey）
     if (isNewChatKey(e, { desktop: pc.IS_DESKTOP_SHELL })) {
       e.preventDefault();
-      searchOpen = false;
+      palette.close();
       pc.newChat();
     }
   }
@@ -261,9 +251,9 @@ export function createSessionActions(pc) {
     doUnarchive,
     openArchived,
     get projName() { return projName; },
-    get searchOpen() { return searchOpen; }, set searchOpen(v) { searchOpen = v; },
+    // 老调用方还在写 pc.searchOpen = true / false：转给面板
+    get searchOpen() { return false; }, set searchOpen(v) { if (v) openSearch(); else palette.close(); },
     openSearch,
-    openHit,
     get IS_MAC() { return IS_MAC; },
     onSearchKey,
     get menuFor() { return menuFor; }, set menuFor(v) { menuFor = v; },

@@ -4,16 +4,15 @@
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { sanitizeName } from '@bridge/core/runtime/paths.mjs';
+import { chatRefFileName, parseChatRef } from '@bridge/core/runtime/chat-ref.mjs';
 import { isSessionDeleted, loadAgySessionDetail } from './sessions.mjs';
 
-// 存盘名格式：<时间戳>-chatref-<会话 id>--<标题>.md（双连字符分隔 id 与标题，兼容含连字符的 UUID 与任意非空 id）
-const AGY_QUOTE_FILE_RE = /^\d+-chatref-([A-Za-z0-9_-]{4,80})--(.*)\.md$/;
+// 存盘名四家同一种：<时间戳>-chatref-<agent>~<会话 id>--<标题>.md（@bridge/core/runtime/chat-ref.mjs）。
+// 别家的会话也能拖进 Antigravity 的输入栏，所以四家的都认；旧的「<id>--<标题>」格式按 Antigravity 自己算。
 const ATTACHED_HEAD = '本轮附加文件路径：';
 
 export function parseAgyQuoteFile(file) {
-  const m = AGY_QUOTE_FILE_RE.exec(String(file || ''));
-  return m ? { id: m[1], title: m[2] || '' } : null;
+  return parseChatRef(file, 'agy');
 }
 
 function stripAttachedPrefix(raw) {
@@ -92,10 +91,8 @@ export async function quoteAgySession(ctx, { id = '', title = '', cwd = '' } = {
   const lines = agySessionMarkdown(turns, { id: sid, title: finalTitle, at: new Date() });
 
   mkdirSync(ctx.uploads, { recursive: true });
-  const safeId = sid.replace(/[^A-Za-z0-9_-]/g, '_').replace(/--+/g, '-');
-  const safeTitle = sanitizeName(finalTitle.replace(/[\\/]+/g, ' ')).replace(/[.\s]+$/, '').slice(0, 60) || 'conversation';
-  const file = `${Date.now()}-chatref-${safeId}--${safeTitle}.md`;
+  const { file, name: safeTitle } = chatRefFileName({ agent: 'agy', id: sid, title: finalTitle });
   const dest = path.join(ctx.uploads, file);
   await writeFile(dest, lines.join('\n'), 'utf8');
-  return { ok: true, path: dest, name: safeTitle, file, count: turns.length, id: sid };
+  return { ok: true, path: dest, name: safeTitle, file, count: turns.length, id: sid, agent: 'agy' };
 }

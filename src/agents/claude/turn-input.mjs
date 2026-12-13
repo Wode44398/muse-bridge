@@ -3,6 +3,7 @@
 import { statSync, readFileSync } from 'node:fs';
 import { deviceById } from '../../runtime/device-registry.mjs';
 import { parseDeviceRef, deviceRefNote, isDeviceRef } from '../../runtime/device-refs.mjs';
+import { parseChatRefPath } from '../../runtime/chat-ref.mjs';
 
 // 原生图片块。此前图片只以【绝对路径】出现在提示词里，靠一句「图片也用 Read」推着模型
 // 自己去读——多花一个来回，模型还可能干脆不读；而且图片落在 tool_result 里，长对话压缩
@@ -106,9 +107,9 @@ export function composeTurnPrompt(message, attachments) {
     // 整树已经在磁盘上了，要的是【按需读】——先 Glob/LS 摸结构，再挑着 Read，
     // 别一上来把每个文件都读一遍（大目录会直接烧穿上下文）。
     const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
-    // 引用对话（侧栏把另一条会话拖进来，/api/session/quote 落的 <ts>-chatref-<id>-<标题>.md）同理标注：
+    // 引用对话（任何一家的会话拖进来，落在 uploads 的 <ts>-chatref-…md，存盘名格式见 runtime/chat-ref.mjs）同理标注：
     // 那是另一段对话的完整记录，是这条消息的背景，不是要处理的「文件」。
-    const isQuote = (p) => /[\\/]\d+-chatref-[0-9a-fA-F-]{36}-[^\\/]*\.md$/.test(p);
+    const isQuote = (p) => !!parseChatRefPath(p, 'claude');
     // 设备文件夹引用（device://，runtime/device-refs.mjs）：路径在用户电脑上、服务器上没有，
     // 只能经 mcp__device__files 按需读；标注里带设备 id，agent 照填 device 参数，不依赖会话连的是哪台。
     const lines = attachments.map((p) => {

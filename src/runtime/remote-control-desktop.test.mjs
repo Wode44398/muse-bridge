@@ -250,3 +250,114 @@ test('覆盖层键帽文字', async () => {
   assert.deepEqual(keyLabels('alt+f4'), ['Alt', 'F4']);
   assert.deepEqual(keyLabels('Escape'), ['Esc']);
 });
+
+// ── 2026-12-13：后台投递、弹出层小图、控件树排版、急停与提醒 ──────────────────────────
+import { explainHostError, ESC_MESSAGE, obsParams, buildVerify } from './remote-control-desktop.mjs';
+import { formatUia as formatUia2, desktopContent as desktopContent2, actWithVerify as actWithVerify2, DELIVERY_RULES } from '../mcp/desktop-format.mjs';
+
+test('控件树排版：执行层逐层给的节点按父子关系排回一棵树，带状态；截断与深度上限写在末尾', () => {
+  // 逐层取的顺序：根、第一层全部、第二层全部
+  const nodes = [
+    { ref: 1, parent: 0, level: 0, controlType: 'Window', name: 'Demo' },
+    { ref: 2, parent: 1, level: 1, controlType: 'MenuBar', name: '', automationId: '12345' },
+    { ref: 3, parent: 1, level: 1, controlType: 'CheckBox', name: '同意', toggle: 'On', automationId: '777' },
+    { ref: 4, parent: 1, level: 1, controlType: 'List', name: 'Rows', scroll: 'v', more: 3 },
+    { ref: 5, parent: 1, level: 1, controlType: 'TitleBar', name: '', automationId: 'TitleBar' },
+    { ref: 6, parent: 2, level: 2, controlType: 'MenuItem', name: 'File', expand: 'Collapsed' },
+    { ref: 7, parent: 4, level: 2, controlType: 'ListItem', name: 'Row 1', selected: true },
+    { ref: 8, parent: 4, level: 2, controlType: 'Edit', name: '名称', settable: true, value: 'abc', focused: true },
+    { ref: 9, parent: 5, level: 2, controlType: 'Button', name: '关闭', enabled: false, offscreen: true },
+  ];
+  const out = formatUia2({ window: { hwnd: 1, title: 'Demo', process: 'demo' }, nodes, truncated: true, depthCut: true, depth: 2 });
+  const lines = out.split('\n');
+  const at = (re) => lines.findIndex((l) => re.test(l));
+  const pad = (i) => lines[i].match(/^ */)[0].length;
+  // 菜单项紧跟在菜单栏下面、列表项在列表下面——不再因为「逐层的顺序 + 按层缩进」挂到最后一个兄弟（标题栏）下面
+  assert.equal(at(/MenuItem "File"/), at(/MenuBar/) + 1);
+  assert.equal(pad(at(/MenuItem "File"/)), pad(at(/MenuBar/)) + 2);
+  assert.ok(at(/ListItem "Row 1"/) > at(/List "Rows"/) && at(/ListItem "Row 1"/) < at(/TitleBar/));
+  assert.ok(at(/Button "关闭"/) > at(/TitleBar/));
+  assert.match(out, /CheckBox "同意" \(已勾选\)/);
+  assert.match(out, /MenuItem "File" \(已收起\)/);
+  assert.match(out, /List "Rows" \(可滚动\)/);
+  assert.match(out, /ListItem "Row 1" \(已选中\)/);
+  assert.match(out, /Edit "名称" \(可写，焦点\) 值="abc"/);
+  assert.match(out, /Button "关闭" \(禁用，屏幕外\)/);
+  // 纯数字的 AutomationId：有名字时不列，没名字时列出来好辨认
+  assert.doesNotMatch(out, /id=777/);
+  assert.match(out, /MenuBar id=12345/);
+  assert.match(out, /TitleBar id=TitleBar/);
+  assert.match(out, /这里还有 3 个子项没列出/);
+  assert.match(out, /键盘焦点在 \[ref8\]/);
+  assert.match(out, /只展开到第 2 层/);
+  assert.match(out, /ref 在本会话里不重用/);
+  // 老客户端（没有 depth 字段）：同样排对，说明沿用旧规则
+  const old = formatUia2({ window: null, nodes: nodes.slice(0, 7).map(({ toggle, expand, ...n }) => n), truncated: false });
+  assert.match(old, /ref 只对最近一次 uia_tree 有效/);
+  assert.equal(old.split('\n').findIndex((l) => /MenuItem "File"/.test(l)), old.split('\n').findIndex((l) => /MenuBar/.test(l)) + 1);
+});
+
+test('截图排版：按窗口截图附带的弹出层小图各有一句说明（是什么、怎么点）', () => {
+  const shot = { image: 'AAA', mimeType: 'image/jpeg', w: 900, h: 640, ox: 0, oy: 0, fw: 600, fh: 427, window: 99, scale: 1.5,
+    regions: [{ id: 'p1', hwnd: 5, title: '', className: '#32768', owned: true, image: 'BBB', mimeType: 'image/jpeg', fw: 115, fh: 40, w: 172, h: 60 }] };
+  const c = desktopContent2('screenshot', shot);
+  assert.deepEqual(c.map((x) => x.type), ['image', 'text', 'text', 'image']);
+  assert.match(c[1].text, /截图 600×427/);
+  assert.match(c[1].text, /还开着 1 个弹出层/);
+  assert.match(c[2].text, /菜单 p1（115×40，hwnd 5）/);
+  assert.match(c[2].text, /shot:"p1"/);
+  // 没有弹出层：和以前一样两段
+  assert.equal(desktopContent2('screenshot', { ...shot, regions: undefined }).length, 2);
+});
+
+test('动作结果排版：投递方式、遮挡、锁屏、权限更高、用户自己动过、打字被打断', () => {
+  const base = { ok: true, action: 'click', ref: 4, landed: '「Demo」(demo)的 CheckBox「同意」' };
+  const uia = actWithVerify2({ ...base, delivery: 'background', how: 'uia:toggle', covered: true });
+  assert.match(uia, /后台投递，走的是控件自己的「切换勾选」动作，没动真鼠标；目标当时被别的窗口挡着/);
+  const noChange = { settledMs: 800, stable: true, changed: false, pixels: false, opened: [], closed: [], foreground: null, focus: null, control: null };
+  const msg = actWithVerify2({ ok: true, action: 'click', at: [10, 20], landed: '「Demo」(demo)', delivery: 'background', how: 'message', verify: noChange });
+  assert.match(msg, /投的是鼠标消息/);
+  assert.match(msg, /后台投的鼠标消息有些控件不认/);
+  // 前台点了没变化：不提后台那一句
+  assert.doesNotMatch(actWithVerify2({ ok: true, action: 'click', at: [10, 20], landed: 'x', verify: noChange }), /后台投的鼠标消息/);
+  assert.match(actWithVerify2({ ...base, delivery: 'background', how: 'message', locked: true }), /屏幕现在锁着/);
+  assert.match(actWithVerify2({ ...base, elevated: true }), /以管理员身份运行/);
+  assert.match(actWithVerify2({ ...base, human: { keys: 2, clicks: 1 } }), /用户自己点了 1 次鼠标、按了 2 次键/);
+  assert.match(actWithVerify2({ ok: true, action: 'type', chars: 3, interrupted: { typed: 3, total: 10 } }), /停在了第 3 个字符（共 10 个）/);
+  const drag = actWithVerify2({ ok: true, action: 'drag', at: [10, 20], to: [300, 200], shot: 'p1', landed: '「Demo」(demo)' });
+  assert.match(drag, /已拖拽 \(10, 20\) → \(300, 200\)（小图 p1）/);
+  assert.match(actWithVerify2({ ok: true, action: 'drag', at: [1, 2], to: { ref: 9 }, landed: 'x', verify: noChange }), /拖拽后画面没有变化/);
+  assert.match(DELIVERY_RULES, /background/);
+});
+
+test('宿主错误码转成下一步指引；急停的说法固定', () => {
+  assert.equal(explainHostError('Exception calling "RefRect" with "2" argument(s): "STALE_REF_GONE"'), explainHostError('STALE_REF_GONE'));
+  assert.match(explainHostError('STALE_REF_GONE'), /重新 uia_tree/);
+  assert.match(explainHostError('STALE_REF_UNKNOWN'), /别的会话的 ref 不通用/);
+  assert.match(explainHostError('CURSOR_MOVED'), /delivery:"background"/);
+  assert.match(explainHostError('WINDOW_MINIMIZED'), /set_window state:"restore"/);
+  assert.match(explainHostError('BG_NO_CHORD'), /组合键没法后台投递/);
+  assert.match(explainHostError('INPUT_LOCKED'), /锁屏/);
+  assert.equal(explainHostError('ESC_STOP'), ESC_MESSAGE);
+  assert.equal(explainHostError('something else'), 'something else');
+});
+
+test('结果确认：拖拽默认确认；后台打字按收字的那个控件回读', () => {
+  assert.ok(obsParams('drag', {}).obs);
+  assert.equal(obsParams('drag', { verify: false }).obs, null);
+  const obs = {
+    settledMs: 300, stable: true, pixels: true, opened: [], closed: [], fgChanged: false,
+    // 系统焦点在别的窗口（用户正在用的那个），和这次输入无关
+    focusBefore: { type: 'Edit', name: '搜索', automationId: 's', value: '用户在别处打的字' },
+    focusAfter: { type: 'Edit', name: '搜索', automationId: 's', value: '用户在别处打的字' },
+    hasControl: true,
+    controlBefore: { type: 'Edit', name: 'Name', automationId: 'n', value: '' },
+    controlAfter: { type: 'Edit', name: 'Name', automationId: 'n', value: 'hello 你好' },
+  };
+  const bg = buildVerify('type', obs, { typed: 'hello 你好', background: true });
+  assert.equal(bg.readback.ok, true);
+  assert.equal(bg.control, null);          // 值的变化放在回读里说，不重复列
+  assert.equal(bg.changed, true);
+  const fg = buildVerify('type', obs, { typed: 'hello 你好' });
+  assert.equal(fg.readback.ok, false);      // 前台输入照旧看系统焦点
+});

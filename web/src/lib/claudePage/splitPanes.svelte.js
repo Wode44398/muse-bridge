@@ -8,8 +8,10 @@ import { splitDropPlan, splitDropLabel, canSplitWidth, MIN_PANE } from '../claud
 import { soloUrl, PANE_MSG, isPaneMsg } from '../solo.js';
 import { openSettings } from '../settingsNav.svelte.js';   // 分屏格托宿主页开设置（onPaneMsg 的 settings）
 import { wcoHeight, wcoRightInset } from '../../desktop/chrome/wco.svelte.js';
-import { canQuote, quoteSession, canRefFolder, refClaudeFolder } from '../chatQuote.js';
+import { canQuoteRef, quoteRef, canRefFolder, refClaudeFolder } from '../chatQuote.js';
+import { sessionDrag, rawSessionDrag, peekSessionDT, readSessionDT, dtHasSessionRef } from '../sessionRef.svelte.js';
 import { t, tc } from '../i18n.js';
+import { togglePalette } from '../palette.svelte.js';
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
 export function createSplitPanes(pc) {
@@ -79,7 +81,7 @@ export function createSplitPanes(pc) {
     else if (d.t === 'session') { paneId = d.id || null; paneProjId = typeof d.projectId === 'string' ? d.projectId : null; if (d.id && !pc.sessions.some((s) => s.id === d.id)) pc.refreshSoon(); }
     else if (d.t === 'close') closePane();
     else if (d.t === 'settings') openSettings(typeof d.sec === 'string' ? d.sec : null);   // 格里的「打开设置」（如回退横条）：设置外壳只挂在宿主页
-    else if (d.t === 'search') pc.searchOpen = true;   // 焦点在分屏那一格里按 Ctrl+K：搜索面板开在整页上（SoloPage 转来）
+    else if (d.t === 'search') togglePalette({ agent: 'claude' });   // 焦点在分屏那一格里按 Ctrl+K：命令面板开在整页上（SoloPage 转来）
     else if (d.t === 'newchat') { paneFocus = true; pc.searchOpen = false; pc.newChat(); }   // 那一格里按了新对话快捷键（SoloPage 转来）：开在那一格
   }
   $effect(() => {
@@ -92,6 +94,20 @@ export function createSplitPanes(pc) {
     const onNew = (e) => { e.preventDefault(); pc.searchOpen = false; pc.newChat(); };
     window.addEventListener('bridge:newchat', onNew);
     return () => window.removeEventListener('bridge:newchat', onNew);
+  });
+  // 命令面板的「分屏打开」（lib/palette/actions.js 发来）：已经分着屏就换掉另一格里的对话，没分就开到右边。
+  // 放不下两格时不接（不 preventDefault），面板照常在本格打开那条会话
+  $effect(() => {
+    const onSplit = (e) => {
+      const id = e.detail && e.detail.id;
+      if (!id || ui.screen !== 'claude' || id === session.id) return;
+      if (splitOn) { postPane({ t: 'open', id }); focusPane(); }
+      else if (splitAllowed) enterSplit(id, 'right');
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('bridge:split-open', onSplit);
+    return () => window.removeEventListener('bridge:split-open', onSplit);
   });
   // 分屏时在本页任何地方按下（侧栏 / 本格）：告诉那一格收起它开着的弹层（⋮ 菜单）——
   // 它是另一份文档，收不到本页的 pointerdown。反方向见 onPaneMsg 的 focus。
@@ -182,51 +198,109 @@ export function createSplitPanes(pc) {
     }
     quoteRects = out;
   }
-  // 落点层随 sideDrag 显形（下一拍才挂上 DOM），挂上之后量一次；拖拽中窗口一般不变，不追踪
-  const canQuoteDrag = (rec) => rec?.kind === 'session' || (rec?.kind === 'project' && !!rec?.path);
+  // —— 别家的会话 / 别的窗口拖进来的会话（12-13，四家互相引用对话）——
+  // 本页侧栏自家的行起拖会设 sideDrag / dragRec；工作组块里别家的行（lib/sessionRef.svelte.js 的 foreignRowDnd）
+  // 和别的窗口（桌面壳的独立分页窗口）拖进来的都不会，落点层得另外知道「有一条会话正拖在本页上」：
+  //   · 同窗口：sessionDrag 有值（响应式，起拖下一拍才写）；
+  //   · 别的窗口：只有 dataTransfer 带 SESSION_DT，dragover 时读不到是哪一条（extDrag 只记「有一条」）。
+  //     拖出窗口 / 按 Esc 取消时本页收不到 dragend，靠 dragover 的心跳兜底——指针停在窗口里浏览器也照样
+  //     每几十毫秒发一次 dragover，400ms 没来就当这次拖拽已经离开。
+  // 这类拖拽只给输入栏上的「引用」区（不分屏、不打开——那是本页自家会话才有的动作）。
+  let extDrag = $state(null);
+  let extTimer = 0;
   $effect(() => {
-    if (canQuoteDrag(pc.sideDrag) && splitDropEl) untrack(measureQuoteRects);
+    const arm = (e) => {
+      if (ui.screen !== 'claude' || pc.dragRec || rawSessionDrag() || !dtHasSessionRef(e)) return;
+      if (!extDrag) extDrag = { kind: 'ref', agent: '', id: '', title: '' };
+      clearTimeout(extTimer);
+      extTimer = setTimeout(() => { extDrag = null; }, 400);
+    };
+    // 落下时晚一拍再收：捕获阶段就清掉的话，落点层的 ondrop 还没跑（它要读 quoteHover）
+    const done = () => { clearTimeout(extTimer); extTimer = setTimeout(() => { extDrag = null; }, 0); };
+    document.addEventListener('dragenter', arm, true);
+    document.addEventListener('dragover', arm, true);
+    document.addEventListener('drop', done, true);
+    return () => {
+      document.removeEventListener('dragenter', arm, true);
+      document.removeEventListener('dragover', arm, true);
+      document.removeEventListener('drop', done, true);
+      clearTimeout(extTimer);
+      extDrag = null;
+    };
+  });
+  const refDrag = $derived(sessionDrag.id
+    ? { kind: 'ref', agent: sessionDrag.agent, id: sessionDrag.id, title: sessionDrag.title }
+    : extDrag);
+  // 落点层此刻在接的那一条：本页自家的拖拽优先（它也会写 sessionDrag——自家会话行同时放了通用载荷）
+  const dropRec = $derived(pc.sideDrag || refDrag);
+  // 事件里同步取：dragover / drop 来得比 sideDrag、sessionDrag 的那一拍早
+  const recOfEvent = (e) => {
+    if (pc.dragRec) return pc.dragRec;
+    const p = peekSessionDT(e);
+    return p ? { kind: 'ref', ...p } : null;
+  };
+  const liveRec = () => {
+    if (pc.dragRec) return pc.dragRec;
+    const r = rawSessionDrag();
+    return r ? { kind: 'ref', ...r } : dropRec;
+  };
+  // 会话类的拖拽 → { agent, id, title }（项目 / 别的东西给 null）。id 为空＝别的窗口来的、还读不到是哪一条
+  const refOfRec = (rec) => (!rec || rec.kind === 'project' ? null
+    : rec.kind === 'session' ? { agent: 'claude', id: rec.id, title: rec.title || '' }
+    : { agent: rec.agent || 'claude', id: rec.id || '', title: rec.title || '' });
+
+  // 落点层随 dropRec 显形（下一拍才挂上 DOM），挂上之后量一次；拖拽中窗口一般不变，不追踪
+  const canQuoteDrag = (rec) => rec?.kind === 'session' || rec?.kind === 'ref' || (rec?.kind === 'project' && !!rec?.path);
+  const dropLayer = $derived(canQuoteDrag(dropRec));
+  $effect(() => {
+    if (dropLayer && splitDropEl) untrack(measureQuoteRects);
     else { quoteRects = []; quoteHover = null; }
   });
   const quoteTargetId = (target) => (target === 'pane' ? paneId : session.id);
-  // 本页那一格还要查「已经引用过」（compose 就是它的）；那一格的去重在它自己的 quoteSession / refClaudeFolder 里
+  // 本页那一格还要查「已经引用过」（compose 就是它的）；那一格的去重在它自己的 quoteRef / refClaudeFolder 里。
+  // 「是不是自己」只在拖的是 Claude 的会话时才可能（别家的 id 和 Claude 会话撞了也不是同一条）
   const quoteOk = (target) => {
-    const rec = pc.sideDrag || pc.dragRec;
+    const rec = liveRec();
     if (rec?.kind === 'project') {
       if (!rec.path) return false;
       return target === 'pane' ? true : canRefFolder(rec.path);
     }
-    const id = rec?.id;
-    return target === 'pane' ? !!id && id !== paneId : canQuote(id, session.id);
+    const ref = refOfRec(rec);
+    if (!ref) return false;
+    if (target === 'pane') return !(ref.agent === 'claude' && ref.id && ref.id === paneId);
+    return canQuoteRef(ref, session.id);
   };
   function quoteIdleLabel() {
-    const rec = pc.sideDrag || pc.dragRec;
+    const rec = liveRec();
     if (rec?.kind === 'project') return tc('claude', '放到输入框＝引用这个文件夹');
     return tc('claude', '放到输入框＝引用这段对话');
   }
   function quoteLabelFor(target) {
-    const rec = pc.sideDrag || pc.dragRec;
+    const rec = liveRec();
     if (rec?.kind === 'project') {
       if (!quoteOk(target)) return t('这个文件夹已经引用过了');
       return t('引用文件夹「{name}」', { name: rec.title || '' });
     }
-    const id = rec?.id;
-    if (id && id === quoteTargetId(target)) return tc('claude', '不能引用对话自己');
+    const ref = refOfRec(rec);
+    if (ref?.agent === 'claude' && ref.id && ref.id === quoteTargetId(target)) return tc('claude', '不能引用对话自己');
     if (!quoteOk(target)) return t('这个对话已经引用过了');
     return target === 'main' ? pc.quoteLabel() : tc('claude', '引用到这个对话');
   }
+  // rec：项目 / 本页侧栏的会话（kind:'session'）/ 任何一家的会话引用（{ agent, id, title }，kind 可有可无）
   function quoteInto(target, rec) {
     if (rec?.kind === 'project') {
       if (target === 'pane') { postPane({ t: 'folder', path: rec.path, name: rec.title }); focusPane(); }
       else { paneFocus = false; refClaudeFolder({ path: rec.path, name: rec.title }); }
       return;
     }
-    if (target === 'pane') { postPane({ t: 'quote', id: rec.id, title: rec.title }); focusPane(); }
-    else { paneFocus = false; quoteSession({ id: rec.id, title: rec.title }); }
+    const ref = refOfRec(rec);
+    if (!ref?.id) return;
+    if (target === 'pane') { postPane({ t: 'quote', agent: ref.agent, id: ref.id, title: ref.title }); focusPane(); }
+    else { paneFocus = false; quoteRef(ref); }
   }
 
   function onSplitOver(e) {
-    const rec = pc.dragRec;
+    const rec = recOfEvent(e);
     if (!canQuoteDrag(rec)) return;
     e.preventDefault();
     const r = e.currentTarget.getBoundingClientRect();
@@ -238,7 +312,7 @@ export function createSplitPanes(pc) {
       return;
     }
     quoteHover = null;
-    if (rec.kind === 'project') {
+    if (rec.kind !== 'session') {        // 项目、别家 / 别的窗口来的会话：只有输入栏上的引用区
       splitHover = null;
       try { e.dataTransfer.dropEffect = 'none'; } catch {}
       return;
@@ -249,17 +323,18 @@ export function createSplitPanes(pc) {
   }
   function onSplitLeave(e) { if (!e.currentTarget.contains(e.relatedTarget)) { splitHover = null; quoteHover = null; } }
   function onSplitDrop(e) {
-    const rec = pc.dragRec;
+    let rec = pc.dragRec;
+    if (!rec && dtHasSessionRef(e)) { const r = readSessionDT(e); rec = r ? { kind: 'ref', ...r } : null; }
     if (!canQuoteDrag(rec)) return;
     e.preventDefault();
     if (quoteHover) {
       const target = quoteHover;
       quoteHover = null; splitHover = null;
-      pc.dropDone = true;
+      if (pc.dragRec) pc.dropDone = true;
       if (quoteOk(target)) quoteInto(target, rec);
       return;
     }
-    if (rec.kind === 'project') { splitHover = null; return; }
+    if (rec.kind !== 'session') { splitHover = null; return; }
     const side = splitHover || 'left';
     const plan = planFor(side);
     splitHover = null;
@@ -311,6 +386,8 @@ export function createSplitPanes(pc) {
     get quoteRects() { return quoteRects; }, set quoteRects(v) { quoteRects = v; },
     get quoteHover() { return quoteHover; }, set quoteHover(v) { quoteHover = v; },
     get quoteOk() { return quoteOk; },
+    get dropRec() { return dropRec; },
+    get dropLayer() { return dropLayer; },
     quoteIdleLabel,
     quoteLabelFor,
     quoteInto,

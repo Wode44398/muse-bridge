@@ -58,7 +58,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 ## 页面布局
 
 - **左侧栏**：左上角是「Antigravity」字样，从主页进来时字样左边是 bridge 的月桥标——点它 **「回到 bridge 主页」**（Back to bridge home）（鼠标放上去拱会轻轻浮起）；右端是 **「收起侧栏」**（Collapse sidebar）。下面一行是一块浮起的 **「新建对话」**（New chat）按钮，右边一枚放大镜是 **「搜索对话」**（Search chats）——点它时「新建对话」那一块就地长成搜索框，按 Esc 清空并收回。然后是会话列表——不属于任何文件夹的对话单独成 **「对话」**（Chat）组，放在最上面、最近的在上（默认只露最近几条）；收藏过的在 **「收藏」**（Star）组，其余按工作文件夹分组、组内按时间排，每组先显示最近 8 条，组头悬停有 **「在此文件夹新建对话」**（New chat in this folder）。最底下是 **「设置」**（Settings）——打开「设置 → Antigravity」；藏过对话时还有 **「已隐藏」**（Hidden）。列表往下滚之后，顶上出现一条细线、列表上沿慢慢化掉。
-- **快捷键**（电脑上，和官方 Antigravity 同一套）：Ctrl ⇧ O（Mac 上 ⌘ ⇧ O；Windows 桌面客户端里是 Ctrl N）新建对话——鼠标放在「新建对话」上时右边会写出来；Ctrl K 搜索对话；Ctrl B 收起或展开侧栏。
+- **快捷键**（电脑上，和官方 Antigravity 同一套）：Ctrl ⇧ O（Mac 上 ⌘ ⇧ O；Windows 桌面客户端里是 Ctrl N）新建对话——鼠标放在「新建对话」上时右边会写出来；Ctrl B 收起或展开侧栏。Ctrl K 现在打开的是全站的命令面板（能搜四家的会话，见 01-access.md「命令面板」）；只在 Antigravity 侧栏里搜，点放大镜 **「搜索对话」**。
 - 这一页停着不动时很省电脑：输入框的流光环、协作头像外圈的进度弧交给显卡转，欢迎页的标志每秒最多重画 60 次，高刷新率屏幕上处理器占用大约减半。
 - **中间**：对话和输入框。新对话页中间是 Antigravity 图标，点一下切换明暗（全站一起变）。
 - **右侧工作区**：右上角 **「侧边工作区」**（Side workspace）按钮打开，见下面「右侧工作区」。
@@ -73,7 +73,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
   - **「重命名」**（Rename）：弹出 **「重命名工作空间」**（Rename workspace），只改侧栏里显示的名字，磁盘上的文件夹不动，里面的对话照常能用；改回文件夹名就恢复默认。
   - 「隐藏全部对话 (N)」：把这一组的对话一次移进「已隐藏」，这一组就从侧栏消失了；随时能在底部「已隐藏」恢复。
   - **「移除工作空间」**（Remove workspace）：从列表里拿掉，以后也不会再回到「最近用过」；本地文件夹和历史对话都不删。
-- **拖进输入框**：把文件夹分组拖到输入框上松手，这个文件夹就作为引用挂进这条消息（不复制、不上传）。把侧栏里的一个对话拖到输入框或另一个对话上，就**引用那段对话**（框上写「引用到这个对话」），历史里点开引用卡能跳回原对话。
+- **拖进输入框**：把文件夹分组拖到输入框上松手，这个文件夹就作为引用挂进这条消息（不复制、不上传）。把侧栏里的一个对话拖到输入框或另一个对话上，就**引用那段对话**（框上写「引用到这个对话」），历史里点开引用卡能跳回原对话。别家 agent 的会话也能这样引用：侧栏工作组块里 Claude、dimensio（装了的话还有 Codex）的成员行拖进输入框，那段对话整理成一份对话记录挂进附件，引用卡点开去那一家打开原会话；Antigravity 的对话也能拖进别家的输入栏。
 
 ## 开始一个对话
 
@@ -191,7 +191,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 除了它自带的读写文件、跑命令、搜索、子代理、自带生图，bridge 还给它挂了一批工具，每样都能在 **「设置 → Antigravity → Bridge 工具协同」**（Settings → Antigravity → Bridge tools）里单独关掉（下一轮对话生效）。这台 Muse 上：
 
-- **能用**：**「媒体生成」**（Media generation）——要先打开 Media Studio，并且在「设置 → Media Studio」里允许了 Antigravity（见 09-media-studio.md）；**「共享终端」**（Shared terminal）；**「工作区协同」**（Workspace awareness）——看你正在预览的文件和没保存的草稿、把做好的文件弹到你眼前；**「界面协同」**（UI coordination）；**「bridge 手册与操作」**（bridge manual & actions）；**「内嵌图表」**（Inline visuals）——把图表画进对话；**「会话协作」**（Session collaboration）——另开 Claude 子会话干活，要装了 Claude；**「拉取请求」**——要先在终端里登录 `gh`；**「项目记忆」**（Project memory）、**「插件工具」**（Plugin tools）、**「远程连接器」**（Remote connectors）——这三样只有管理员，远程连接器每次调用都先问你。
+- **能用**：**「媒体生成」**（Media generation）——要先打开 Media Studio，并且在「设置 → Media Studio」里允许了 Antigravity（见 09-media-studio.md）；**「共享终端」**（Shared terminal）；**「工作区协同」**（Workspace awareness）——看你正在预览的文件和没保存的草稿、把做好的文件弹到你眼前；**「界面协同」**（UI coordination）；**「bridge 手册与操作」**（bridge manual & actions）；**「内嵌图表」**（Inline visuals）——把图表画进对话；**「会话协作」**（Session collaboration）——另开 Claude 子会话干活，要装了 Claude；**「拉取请求」**——要先在终端里登录 `gh`；**「项目记忆」**（Project memory）、**「插件工具」**（Plugin tools）、**「远程连接器」**（Remote connectors）——这三样只有管理员，远程连接器每次调用都先问你。以前挂上参数里带正则校验的远程连接器（比如 Cloudflare 官方连接器）时，Antigravity 会整轮报错、错误里有 `building toolbox`，一个工具都用不了；v0.20.0 起 Muse Bridge 把工具交给 Antigravity 前先去掉参数里的正则校验、把格式要求写进参数说明，不再报这个错（已知问题 `agy-connector-pattern-toolbox`）。
 - **用不了**：**「侧边浏览器」**（Side browser）、**「手机文件收发」**（Phone file access）、**「操控我的手机」**（Control my phone）——这几项要的插件在 VM 上用不了、装好时已关掉，**别为了它们去打开**；**「操作我的电脑」**（Control my computers）要先登记电脑（见 07-settings.md「设备」），没登记就没有。
 - 会改东西的操作（在共享终端里敲命令、改设置）照常先弹批准卡；只读的（查手册、画图表）不再每步都问。
 - 扩展中心里的技能和 stdio 连接器也能勾给 Antigravity 用，见 05-customize.md；只对管理员生效。
@@ -251,6 +251,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 | **「当前网络连接已断开」**（You’re currently offline） | 你的设备断网了，恢复后自动同步，也可以点 **「立即重试」**（Retry now） |
 | 一直「等待 Antigravity…」 | 多半是 Google 接口网站的审核卡没批；也可能是额度用满（看仪表） |
 | 「不能更改已有会话的工作目录」 | 对话开始后不能换文件夹，新建一个对话 |
+| 每一轮都报错，错误里有 `building toolbox` | 多半是挂了参数里带正则校验的远程连接器（比如 Cloudflare 官方连接器），旧版会因此整个工具箱建不起来。v0.20.0 已修好（已知问题 `agy-connector-pattern-toolbox`）；还在旧版时先更新，更新前可以先在 **「设置 → Antigravity → Bridge 工具协同」**（Settings → Antigravity → Bridge tools）里关掉「远程连接器」，下一轮对话生效 |
 
 ## 没有的功能（别答应用户）
 

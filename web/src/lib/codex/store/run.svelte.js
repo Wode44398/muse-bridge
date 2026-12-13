@@ -218,6 +218,8 @@ function openTurn(msg, attachments) {
     codexAttachmentMeta: list.map((a) => ({
       path: a.path, name: a.name, kind: a.kind, mime: a.mime, size: a.size,
       ...(a.kind === 'voice' ? { ms: a.ms, peaks: a.peaks } : {}),
+      // 引用的对话：侧车里记下来源，重开线程时照样画成对话卡（服务端 agents/codex/chat-entry.mjs 校验）
+      ...(a.kind === 'chat' ? { quoteId: a.quoteId, quoteAgent: a.quoteAgent } : {}),
     })),
   });
   return { th, r, params };

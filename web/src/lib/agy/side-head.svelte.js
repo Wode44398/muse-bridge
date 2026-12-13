@@ -12,12 +12,8 @@ export const SIDE_ICON = {
 export const AGY_ARCH = 'M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z';
 
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
-export const KBD_SEARCH = IS_MAC ? '⌘K' : 'Ctrl K';
 export const KBD_SIDE = IS_MAC ? '⌘B' : 'Ctrl B';
 
-// 页面级 Ctrl K：AgyPage 先把侧栏 / 抽屉拉开，再打这个信号；侧栏挂载时 0.8 秒内的信号也认（抽屉是现挂的）
-export const sideSearch = $state({ at: 0 });
-export const requestSideSearch = () => { sideSearch.at = Date.now(); };
 
 /**
  * 把标对齐字标基线：参数 { mark: 图标元素, word: 字标元素, foot: 图标最低点（0–1，按图标高度）, over: 下探像素 }。

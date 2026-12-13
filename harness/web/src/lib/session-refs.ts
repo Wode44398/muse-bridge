@@ -26,3 +26,14 @@ export function withSessionRef(
   if (list.length >= MAX_SESSION_REFS) return { list, note: t("一条消息最多引用 {n} 个对话", { n: MAX_SESSION_REFS }) };
   return { list: [...list, ref] };
 }
+
+// 别家（或另一个窗口）引进来的对话：bridge 把那段对话整理成一份 Markdown 当附件挂进来，存盘名就是类型标记——
+// <时间戳>-chatref-<agent>~<会话 id>--<标题>.md（bridge 的 src/runtime/chat-ref.mjs 定的格式；同名不覆盖时服务端会在标题后加序号）。
+// 认得出就画成「引用对话」卡、点开去那一家打开；认不出回 null（普通文件卡）。
+export type ChatRefAgent = "claude" | "codex" | "agy" | "dimensio";
+const CHAT_REF_RE = /^\d+-chatref-(claude|codex|agy|dimensio)~([A-Za-z0-9_-]{1,80}?)--(.*)\.md$/;
+export function chatRefOf(path: string): { agent: ChatRefAgent; id: string; title: string } | null {
+  const name = String(path || "").split(/[\/]/).pop() ?? "";
+  const m = CHAT_REF_RE.exec(name);
+  return m ? { agent: m[1] as ChatRefAgent, id: m[2], title: m[3] ?? "" } : null;
+}

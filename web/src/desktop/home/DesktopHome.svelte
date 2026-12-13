@@ -22,7 +22,6 @@
   import { frameLevel, onFrameLevel } from '../glass/attention.js';
   import { GLASS } from '../glass/material.js';
   import { tooltip } from '../kit/tooltip.js';
-  import CommandPalette from './CommandPalette.svelte';
   import { t } from '../../lib/i18n.js';
   // Claude 入口的小人（原版资源，web/src/visuals/）由 lib/homeLayout 的 builtinHomeIcon 给；其余入口图标是自有素材
   import { homeView, builtinHomeIcon } from '../../lib/homeLayout.svelte.js';   // Dock 入口 = 内置 + 插件应用，同手机主页
@@ -431,7 +430,6 @@
     onctx={(ev, it) => { moreOpen = false; onDockCtx(ev, it); }} />
 {/if}
 
-<CommandPalette onOpenAgent={(k) => openEntry(k)} />
 
 <style>
   .dh { position: fixed; inset: 0; background: #0a0a0a; overflow: hidden;

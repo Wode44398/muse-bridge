@@ -102,6 +102,8 @@ export default defineConfig(({ command }) => ({
     proxy: {
       '/api': { target: API, changeOrigin: true },
       '/healthz': { target: API, changeOrigin: true },
+      // 面板的「手册」范围读 /agent/manual（agent 查的同一本）
+      '/agent': { target: API, changeOrigin: true },
     },
   },
 }));

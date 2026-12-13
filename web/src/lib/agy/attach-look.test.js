@@ -150,13 +150,24 @@ test('引用对话卡与服务端标注（← 文件夹 / ← 引用的对话）
   assert.equal(look.tone, 'blue');
   assert.equal(attMeta(look, { chatWord: '引用对话' }), '引用对话');
 
-  assert.deepEqual(parseAgyQuoteFile('1795102601189-chatref-abc-123--讨论记录.md'), { id: 'abc-123', title: '讨论记录' });
+  assert.deepEqual(parseAgyQuoteFile('1795102601189-chatref-abc-123--讨论记录.md'), { agent: 'agy', id: 'abc-123', title: '讨论记录' });
+  // 新存盘名带被引的是哪一家（src/runtime/chat-ref.mjs）
+  assert.deepEqual(parseAgyQuoteFile('1795102601189-chatref-codex~th_9--改接口.md'), { agent: 'codex', id: 'th_9', title: '改接口' });
+  assert.deepEqual(parseAgyQuoteFile('C:\\up\\1795102601189-chatref-dimensio~d-1--计划.md'), { agent: 'dimensio', id: 'd-1', title: '计划' });
+  // 旧 Claude 格式：UUID + 单横线
+  assert.deepEqual(parseAgyQuoteFile('1795102601189-chatref-0a1b2c3d-1111-2222-3333-444455556666-旧标题.md'), { agent: 'claude', id: '0a1b2c3d-1111-2222-3333-444455556666', title: '旧标题' });
+  assert.equal(parseAgyQuoteFile('1795102601189-报告.md'), null);
 
   const raw = '本轮附加文件路径：\n- D:\\Notes\\2026-project  ← 文件夹\n- C:\\up\\1795102601189-chatref-abc-123--讨论记录.md  ← 引用的对话\n\n继续聊';
   const r = splitAttachedPaths(raw);
   assert.equal(r.text, '继续聊');
   assert.deepEqual(r.atts, [
     { path: 'D:\\Notes\\2026-project', name: '2026-project', kind: 'folder' },
-    { path: 'C:\\up\\1795102601189-chatref-abc-123--讨论记录.md', name: '讨论记录', kind: 'chat', quoteId: 'abc-123' },
+    { path: 'C:\\up\\1795102601189-chatref-abc-123--讨论记录.md', name: '讨论记录', kind: 'chat', quoteId: 'abc-123', quoteAgent: 'agy' },
+  ]);
+  const r2 = splitAttachedPaths('本轮附加文件路径：\n- C:\\up\\1795102601189-chatref-claude~c-7--别家的对话.md  ← 引用的对话\n\n看看');
+  assert.equal(r2.text, '看看');
+  assert.deepEqual(r2.atts, [
+    { path: 'C:\\up\\1795102601189-chatref-claude~c-7--别家的对话.md', name: '别家的对话', kind: 'chat', quoteId: 'c-7', quoteAgent: 'claude' },
   ]);
 });

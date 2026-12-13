@@ -78,6 +78,8 @@ function cleanUserAtts(raw) {
       name: String(a.name || '').slice(0, 200),
       ...(a.kind ? { kind: String(a.kind).slice(0, 20) } : {}),
       ...(a.quoteId ? { quoteId: String(a.quoteId).slice(0, 80) } : {}),
+      // 被引会话是哪一家的（别家的会话也能拖进来引用；点对话卡按它去那一家打开）
+      ...(a.quoteAgent && /^(claude|codex|agy|dimensio)$/.test(String(a.quoteAgent)) ? { quoteAgent: String(a.quoteAgent) } : {}),
       ...(Number.isFinite(Number(a.count)) ? { count: Number(a.count) } : {}),
       ...(a.isImage ? { isImage: true } : {}),
       ...(a.isDir ? { isDir: true } : {}),

@@ -1,5 +1,5 @@
 // Claude 侧栏归档 / 组内翻页 / 搜索高亮用到的纯函数（2026-10-20）。不碰 $state，node:test 直接测
-//（见 sessionArchiveView.test.js）；ClaudePage.svelte 与 claude/SessionSearch.svelte 共用。
+//（见 sessionArchiveView.test.js）；ClaudePage.svelte 用（原先的 claude/SessionSearch.svelte 已并进命令面板）。
 
 /**
  * 一条会话在已加载列表里的全部后代（子、孙……）。两种血缘都认：

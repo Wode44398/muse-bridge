@@ -91,6 +91,16 @@ test('能力齐全：图片走 image、音频走 audio、视频 / PDF 走 resour
   assert.match(lineOf(fallback[0].text, img), /← 本轮图片均已内联压缩/);
 });
 
+test('别家整理的引用对话（新存盘名 <agent>~<id>）也认成引用对话，不内联、标 read_file', () => {
+  const qc = f('1795000000010-chatref-claude~c-1--别家的对话.md', '# 引用\n');
+  const qd = f('1795000000011-chatref-dimensio~d_2--计划.md', '# 引用\n');
+  const { blocks } = buildPromptPlan('看看', [qc, qd], { caps: { image: true, audio: true, embeddedContext: true } });
+  for (const q of [qc, qd]) {
+    assert.equal(byUri(blocks, q), undefined);
+    assert.match(lineOf(blocks[0].text, q), /← 引用的对话（未直接送入.*read_file/);
+  }
+});
+
 test('真 agy 的能力（audio:false、embeddedContext:true）：音频改作 resource blob 送入', () => {
   const { blocks } = buildPromptPlan('', [mp3], { caps: { image: true, audio: false, embeddedContext: true } });
   assert.equal(blocks.some((b) => b.type === 'audio'), false);

@@ -58,6 +58,12 @@ export interface CollabHost {
    */
   spaceSwitch?(agent: string, folder: { id?: string; path?: string; name?: string }): SpaceSwitch | null;
   runSpaceSwitch?(agent: string, folder: { id?: string; path?: string; name?: string }): Promise<{ ok: boolean; cancelled?: boolean; error?: string }>;
+  /**
+   * 工作组块里别家（不是 dimensio）的那一行怎么拖（web/src/lib/sessionRef.svelte.js 的 foreignRowDnd，宿主替它定好鼠标 / 手指）：
+   * 只当拖源，拖进任何一家的输入栏 = 引用那段对话。target = 块交来的 { agent, sessionId, title }，回值原样交还给块（形状见
+   * GroupBlock.svelte 的 dnd 注释）；回 null = 这一行不能拖。可缺（旧宿主）——缺了别家的行不能拖。
+   */
+  foreignRowDnd?(target: { agent: string; sessionId: string; title?: string }): unknown;
   /** 盯一条会话的调用台账（回注销函数）/ 读它 */
   useCalls(agent: string, sessionId: string): () => void;
   callsOf(agent: string, sessionId: string): unknown[];

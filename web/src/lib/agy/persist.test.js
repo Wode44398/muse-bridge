@@ -89,3 +89,14 @@ test('cleanAtts 保留引用对话的 kind / quoteId / count', () => {
     { path: 'C:/up/1795-chatref-s1--hello.md', name: 'hello', kind: 'chat', quoteId: 's1', count: 6 },
   ]);
 });
+
+test('cleanAtts 保留引用对话的来源 quoteAgent（只认四家）', () => {
+  const cleaned = cleanAtts([
+    { path: 'C:/up/1795-chatref-claude~c1--hi.md', name: 'hi', kind: 'chat', quoteId: 'c1', quoteAgent: 'claude', count: 2, pending: false },
+    { path: 'C:/up/1795-chatref-x1--bad.md', name: 'bad', kind: 'chat', quoteId: 'x1', quoteAgent: 'evil' },
+  ]);
+  assert.deepEqual(cleaned, [
+    { path: 'C:/up/1795-chatref-claude~c1--hi.md', name: 'hi', kind: 'chat', quoteId: 'c1', quoteAgent: 'claude', count: 2 },
+    { path: 'C:/up/1795-chatref-x1--bad.md', name: 'bad', kind: 'chat', quoteId: 'x1' },
+  ]);
+});

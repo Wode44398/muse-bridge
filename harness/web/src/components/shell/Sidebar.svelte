@@ -551,9 +551,14 @@
   const openFromBlock = (id: string) => pick(id);
   // 块里本页的会话也能拎起来拖进输入框引用 / 拖进正文分屏（同普通会话行的 dragSource）。手指长按 = 拎起，
   // 块里那一行按住不再出菜单（普通行的菜单也不靠长按：手机左滑、电脑右键），右键照旧
-  function dndFromBlock(target: { sessionId?: string; title?: string }) {
+  // 块里别家的行（mine 为假）不是 dimensio 的会话：拖法交给宿主（只当拖源，拖进哪一家的输入栏都是引用那段对话），
+  // 宿主没给就不能拖——绝不能把别家的 id 当成 dimensio 的会话拎起来
+  function dndFromBlock(target: { agent?: string; sessionId?: string; title?: string; mine?: boolean }) {
     const id = target?.sessionId;
     if (!id) return null;
+    if (target.mine === false || (target.agent && target.agent !== "dimensio")) {
+      return collabHost.h?.foreignRowDnd?.({ agent: String(target.agent ?? ""), sessionId: id, title: target.title ?? "" }) ?? null;
+    }
     const s = app.sessions.find((x) => x.id === id) ?? { id, title: target.title ?? "" };
     return { acts: [[dragSource, sessionDrag(s)]], lifted: dnd.on && dnd.sourceKey === `s:${id}` };
   }

@@ -100,6 +100,7 @@ export default {
   "松开，添加为附件": "Drop to attach",
   "文件夹": "Folder",
   "引用对话": "Referenced chat",
+  "引用 {agent} 对话": "Referenced {agent} chat",
   "上传中 {done}/{total}": "Uploading {done}/{total}",
   "上传中…": "Uploading…",
 

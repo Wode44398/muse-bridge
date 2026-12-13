@@ -85,7 +85,12 @@ public class RcDesk {
   // 换行/Tab 前后多停 30ms（回车常触发自动缩进、补全）；代理对（emoji 等）两个码元放进同一次 SendInput
   public static int TypeText(string s, int delayMs) {
     int sent = 0, gap = Math.Max(0, Math.Min(200, delayMs));
+    TypeInterrupted = false;
+    int k0 = HumanKeys != null ? HumanKeys() : 0;
     for (int i = 0; i < s.Length; i++) {
+      if (Stopped()) throw new Exception("ESC_STOP");
+      // 用户自己正在敲键盘：再打下去两边的字会搅在一起，停在这里
+      if (HumanKeys != null && HumanKeys() != k0) { TypeInterrupted = true; break; }
       char c = s[i];
       if (c == '\r') { if (i + 1 < s.Length && s[i + 1] == '\n') continue; c = '\n'; }
       var l = new List<INPUT>();
@@ -115,6 +120,221 @@ public class RcDesk {
     for (int i = 0; i < Math.Max(1, count); i++) { var l = new List<INPUT>(); l.Add(Mouse(down, 0)); l.Add(Mouse(up, 0)); Send(l); Thread.Sleep(35); }
   }
   public static void Wheel(int notches) { var l = new List<INPUT>(); l.Add(Mouse(0x0800, notches * 120)); Send(l); }
+  // 横向滚轮（MOUSEEVENTF_HWHEEL）：正＝向右
+  public static void WheelH(int notches) { var l = new List<INPUT>(); l.Add(Mouse(0x01000, notches * 120)); Send(l); }
+
+  // —— 急停与真人输入（钩子在另一份程序集里，装上后把这两个委托接过来；没装上就是 null）——
+  public static Func<bool> StopCheck;
+  public static Func<int> HumanKeys;
+  public static bool Stopped() { return StopCheck != null && StopCheck(); }
+  public static bool TypeInterrupted;
+
+  // —— 拖拽：按下 → 沿折线挪 → 抬起。挪动用带绝对坐标的 SendInput（很多程序的拖放只认真实的鼠标移动输入）——
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+  static void MoveAbs(int x, int y) {
+    int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+    if (vw < 2 || vh < 2) { SetCursorPos(x, y); return; }
+    var i = new INPUT(); i.type = 0;
+    i.U.mi.dx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1)); i.U.mi.dy = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
+    i.U.mi.dwFlags = 0x0001 | 0x8000 | 0x4000;
+    var l = new List<INPUT>(); l.Add(i);
+    try { Send(l); } catch { SetCursorPos(x, y); }
+  }
+  static void Buttons(string button, out uint down, out uint up) {
+    down = 0x0002; up = 0x0004;
+    if (button == "right") { down = 0x0008; up = 0x0010; } else if (button == "middle") { down = 0x0020; up = 0x0040; }
+  }
+  // pts＝屏幕坐标 x,y,x,y…（至少两个点）
+  public static void Drag(int[] pts, string button, int stepMs) {
+    uint down, up; Buttons(button, out down, out up);
+    SetCursorPos(pts[0], pts[1]); Thread.Sleep(60);
+    var l = new List<INPUT>(); l.Add(Mouse(down, 0)); Send(l); Thread.Sleep(90);
+    try {
+      for (int k = 2; k + 1 < pts.Length; k += 2) {
+        int x0 = pts[k - 2], y0 = pts[k - 1], x1 = pts[k], y1 = pts[k + 1];
+        double d = Math.Sqrt((double)(x1 - x0) * (x1 - x0) + (double)(y1 - y0) * (y1 - y0));
+        int n = (int)Math.Max(6, Math.Min(60, d / 14));
+        for (int s = 1; s <= n; s++) {
+          if (Stopped()) throw new Exception("ESC_STOP");
+          MoveAbs((int)Math.Round(x0 + (x1 - x0) * (double)s / n), (int)Math.Round(y0 + (y1 - y0) * (double)s / n));
+          Thread.Sleep(Math.Max(4, stepMs));
+        }
+      }
+      Thread.Sleep(90);
+    } finally { var u = new List<INPUT>(); u.Add(Mouse(up, 0)); try { Send(u); } catch {} }
+  }
+
+  // —— 后台投递：鼠标消息直接投给目标窗口里落点处最深的子窗口。不动真鼠标、不换前台，窗口被挡住也照投 ——
+  [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr parent, POINT p, uint flags);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr64(IntPtr h, int idx);
+  [DllImport("user32.dll", EntryPoint="GetWindowLongW")] static extern int GetWindowLong32(IntPtr h, int idx);
+  public static long StyleOf(IntPtr h, int idx) { return IntPtr.Size == 8 ? GetWindowLongPtr64(h, idx).ToInt64() : GetWindowLong32(h, idx); }
+  public static IntPtr DeepChild(IntPtr top, int sx, int sy) {
+    IntPtr cur = top;
+    for (int i = 0; i < 32; i++) {
+      var p = new POINT(); p.X = sx; p.Y = sy; ScreenToClient(cur, ref p);
+      IntPtr c = ChildWindowFromPointEx(cur, p, 0x0001 | 0x0002 | 0x0004);
+      if (c == IntPtr.Zero || c == cur) break;
+      cur = c;
+    }
+    // Chromium / Electron：盖在最上面的「Intermediate D3D Window」只负责出图，鼠标消息要给旁边的渲染宿主
+    if (ClassOf(cur) == "Intermediate D3D Window") {
+      IntPtr host = IntPtr.Zero, par = GetParent(cur);
+      if (par != IntPtr.Zero) EnumChildWindows(par, (c, x) => { if (ClassOf(c) == "Chrome_RenderWidgetHostHWND") { host = c; return false; } return true; }, IntPtr.Zero);
+      cur = host != IntPtr.Zero ? host : (par != IntPtr.Zero ? par : cur);
+    }
+    return cur;
+  }
+  public static int[] ToClient(IntPtr h, int sx, int sy) { var p = new POINT(); p.X = sx; p.Y = sy; ScreenToClient(h, ref p); return new int[] { p.X, p.Y }; }
+  static IntPtr LP(int x, int y) { return new IntPtr((y << 16) | (x & 0xFFFF)); }
+  static void BgButtons(string button, out uint down, out uint up, out uint dbl, out int mk) {
+    down = 0x201; up = 0x202; dbl = 0x203; mk = 1;
+    if (button == "right") { down = 0x204; up = 0x205; dbl = 0x206; mk = 2; } else if (button == "middle") { down = 0x207; up = 0x208; dbl = 0x209; mk = 0x10; }
+  }
+  public static void BgMove(IntPtr h, int cx, int cy) { PostMessage(h, 0x200, IntPtr.Zero, LP(cx, cy)); }
+  public static void BgClick(IntPtr h, int cx, int cy, string button, int count) {
+    uint down, up, dbl; int mk; BgButtons(button, out down, out up, out dbl, out mk);
+    IntPtr lp = LP(cx, cy);
+    PostMessage(h, 0x200, IntPtr.Zero, lp); Thread.Sleep(25);
+    for (int i = 0; i < Math.Max(1, count); i++) {
+      PostMessage(h, (i % 2 == 1) ? dbl : down, new IntPtr(mk), lp); Thread.Sleep(25);
+      PostMessage(h, up, IntPtr.Zero, lp); Thread.Sleep(35);
+    }
+  }
+  // 滚轮消息的坐标是屏幕坐标
+  public static void BgWheel(IntPtr h, int sx, int sy, int v, int hz) {
+    if (v != 0) PostMessage(h, 0x20A, new IntPtr((v * 120) << 16), LP(sx, sy));
+    if (hz != 0) PostMessage(h, 0x20E, new IntPtr((hz * 120) << 16), LP(sx, sy));
+  }
+  // pts＝该子窗口的客户区坐标 x,y,x,y…
+  public static void BgDrag(IntPtr h, int[] pts, string button, int stepMs) {
+    uint down, up, dbl; int mk; BgButtons(button, out down, out up, out dbl, out mk);
+    PostMessage(h, 0x200, IntPtr.Zero, LP(pts[0], pts[1])); Thread.Sleep(25);
+    PostMessage(h, down, new IntPtr(mk), LP(pts[0], pts[1])); Thread.Sleep(60);
+    int lx = pts[0], ly = pts[1];
+    try {
+      for (int k = 2; k + 1 < pts.Length; k += 2) {
+        int x0 = pts[k - 2], y0 = pts[k - 1], x1 = pts[k], y1 = pts[k + 1];
+        double d = Math.Sqrt((double)(x1 - x0) * (x1 - x0) + (double)(y1 - y0) * (y1 - y0));
+        int n = (int)Math.Max(6, Math.Min(60, d / 14));
+        for (int s = 1; s <= n; s++) {
+          if (Stopped()) throw new Exception("ESC_STOP");
+          lx = (int)Math.Round(x0 + (x1 - x0) * (double)s / n); ly = (int)Math.Round(y0 + (y1 - y0) * (double)s / n);
+          PostMessage(h, 0x200, new IntPtr(mk), LP(lx, ly)); Thread.Sleep(Math.Max(4, stepMs));
+        }
+      }
+      Thread.Sleep(60);
+    } finally { PostMessage(h, up, IntPtr.Zero, LP(lx, ly)); }
+  }
+  // 字符消息必须走 W 版：A 版会把字符码按系统 ANSI 码页再转一遍，中文变乱码
+  [DllImport("user32.dll", EntryPoint="PostMessageW")] static extern bool PostW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+  // 后台打字：字符消息投给目标窗口线程里拿着键盘焦点的那个控件（没有就投给窗口自己）
+  public static IntPtr FocusChild(IntPtr top) {
+    uint pid; uint tid = GetWindowThreadProcessId(top, out pid);
+    var gi = new GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    if (tid != 0 && GetGUIThreadInfo(tid, ref gi) && gi.hwndFocus != IntPtr.Zero) return gi.hwndFocus;
+    return top;
+  }
+  public static int BgType(IntPtr h, string s, int delayMs) {
+    int sent = 0;
+    for (int i = 0; i < s.Length; i++) {
+      if (Stopped()) throw new Exception("ESC_STOP");
+      char c = s[i];
+      if (c == '\r') { if (i + 1 < s.Length && s[i + 1] == '\n') continue; c = '\n'; }
+      if (c == '\n') { PostW(h, 0x100, new IntPtr(0x0D), new IntPtr(0x001C0001)); PostW(h, 0x102, new IntPtr(0x0D), new IntPtr(0x001C0001)); PostW(h, 0x101, new IntPtr(0x0D), new IntPtr(unchecked((int)0xC01C0001))); }
+      else if (c == '\t') { PostW(h, 0x100, new IntPtr(0x09), new IntPtr(0x000F0001)); PostW(h, 0x102, new IntPtr(0x09), new IntPtr(0x000F0001)); PostW(h, 0x101, new IntPtr(0x09), new IntPtr(unchecked((int)0xC00F0001))); }
+      else PostW(h, 0x102, new IntPtr(c), new IntPtr(1));
+      sent++;
+      if (delayMs > 0) Thread.Sleep(delayMs);
+    }
+    return sent;
+  }
+  // 后台按键：只发不带修饰键的单键（带 Ctrl/Alt/Shift 的组合键程序要查真实键盘状态，消息骗不过去）
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+  public static void BgKey(IntPtr h, ushort vk) {
+    uint sc = MapVirtualKey(vk, 0); int ext = Extended(vk) ? 0x01000000 : 0;
+    PostW(h, 0x100, new IntPtr(vk), new IntPtr(1 | (int)(sc << 16) | ext)); Thread.Sleep(20);
+    PostW(h, 0x101, new IntPtr(vk), new IntPtr(unchecked((int)(0xC0000001u | (sc << 16) | (uint)ext))));
+  }
+
+  // —— 显示缩放：截图默认按「逻辑像素」出图（150% 缩放的屏上一个窗口少一半多的像素），坐标换算不受影响 ——
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref RECT r, uint flags);
+  [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint dx, out uint dy);
+  public static int DpiAt(IntPtr hwnd, int x, int y, int w, int h) {
+    try {
+      IntPtr mon;
+      if (hwnd != IntPtr.Zero) mon = MonitorFromWindow(hwnd, 2);
+      else { var r = new RECT(); r.Left = x; r.Top = y; r.Right = x + w; r.Bottom = y + h; mon = MonitorFromRect(ref r, 2); }
+      uint dx, dy; if (mon != IntPtr.Zero && GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx >= 96) return (int)dx;
+    } catch {}
+    return 96;
+  }
+
+  // —— 窗口状态与附属弹出层 ——
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+  public class Pop { public long hwnd; public string title, cls; public int x, y, w, h; public bool owned; }
+  // 目标窗口打开着的菜单、下拉、右键菜单、它名下的对话框：都是独立的顶层窗口，按窗口单独截图时拍不进主图
+  public static List<Pop> Popups(IntPtr target, int max) {
+    var res = new List<Pop>(); IntPtr root = Root(target); var pids = AppPids(root); uint tpid = PidOf(root);
+    EnumWindows((h, l) => {
+      if (res.Count >= max) return false;
+      if (h == root || !IsWindowVisible(h) || IsIconic(h) || Ours(h)) return true;
+      bool owned = false; IntPtr o = h;
+      for (int i = 0; i < 8; i++) { o = GetWindow(o, 4); if (o == IntPtr.Zero) break; if (o == root) { owned = true; break; } }
+      string cls = ClassOf(h);
+      if (cls == "IME" || cls == "MSCTFIME UI" || cls == "tooltips_class32" || cls == "SysShadow") return true;
+      if (!owned) {
+        uint p = PidOf(h); if (p != tpid && !pids.Contains(p)) return true;
+        long st = StyleOf(h, -16);
+        // 同一进程里另一个带标题栏的主窗口不算弹出层
+        if ((st & 0x80000000L) == 0 || (st & 0x00C00000L) == 0x00C00000L) return true;
+      }
+      int cloaked = 0; try { DwmGetWindowAttribute(h, 14, out cloaked, 4); } catch {}
+      if (cloaked != 0) return true;
+      RECT r; if (!GetWindowRect(h, out r)) return true;
+      int w = r.Right - r.Left, hh = r.Bottom - r.Top; if (w < 8 || hh < 8) return true;
+      var pp = new Pop(); pp.hwnd = h.ToInt64(); pp.title = Title(h); pp.cls = cls; pp.x = r.Left; pp.y = r.Top; pp.w = w; pp.h = hh; pp.owned = owned;
+      res.Add(pp); return true;
+    }, IntPtr.Zero);
+    return res;
+  }
+
+  // —— 锁屏 / 安全桌面、目标程序的权限级别：只用来把话说清楚，不拦任何动作 ——
+  [DllImport("user32.dll", SetLastError=true)] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int idx, StringBuilder buf, int len, out int needed);
+  // 现在收输入的桌面不是普通桌面（锁屏、UAC 安全桌面、已断开的远程会话）：真鼠标键盘送不进任何程序
+  public static bool InputBlocked() {
+    IntPtr d = OpenInputDesktop(0, false, 0x0001);
+    if (d == IntPtr.Zero) return true;
+    try { var sb = new StringBuilder(128); int need; if (!GetUserObjectInformation(d, 2, sb, 256, out need)) return false; return !string.Equals(sb.ToString(), "Default", StringComparison.OrdinalIgnoreCase); }
+    finally { CloseDesktop(d); }
+  }
+  [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr proc, uint access, out IntPtr tok);
+  [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr tok, int cls, out int value, int len, out int ret);
+  static int Elev(IntPtr proc) {
+    IntPtr tok; if (!OpenProcessToken(proc, 0x0008, out tok)) return -1;
+    try { int v, n; return GetTokenInformation(tok, 20, out v, 4, out n) ? (v != 0 ? 1 : 0) : -1; } finally { CloseHandle(tok); }
+  }
+  static int selfElev = -2;
+  // 目标进程的权限比本进程高（以管理员身份运行而客户端不是）：系统会悄悄丢掉发给它的输入
+  public static bool Higher(uint pid) {
+    if (pid == 0) return false;
+    if (selfElev == -2) selfElev = Elev(GetCurrentProcess());
+    if (selfElev == 1) return false;
+    IntPtr p = OpenProcess(0x1000, false, pid);
+    if (p == IntPtr.Zero) return Marshal.GetLastWin32Error() == 5;
+    try { int e = Elev(p); return e == 1 || (e == -1 && Marshal.GetLastWin32Error() == 5); } finally { CloseHandle(p); }
+  }
 
   // —— 结果确认用的画面指纹 ——
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
@@ -131,20 +351,42 @@ public class RcDesk {
   [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, byte[] bits, ref BMIH bi, uint usage);
   [StructLayout(LayoutKind.Sequential)] public struct BMIH { public uint biSize; public int biWidth; public int biHeight; public ushort biPlanes; public ushort biBitCount; public uint biCompression; public uint biSizeImage; public int biXPelsPerMeter; public int biYPelsPerMeter; public uint biClrUsed; public uint biClrImportant; }
   // 屏幕上一块区域 HALFTONE 缩成 sw x sh 的灰度图（按面积平均：光标闪烁这种细线基本被抹平，勾选框、弹窗这种块状变化留得住）
-  public static byte[] Sig(int x, int y, int w, int h, int sw, int sh) {
+  static byte[] Shrink(IntPtr scr, IntPtr src, int x, int y, int w, int h, int sw, int sh) {
     if (w < 1 || h < 1 || sw < 1 || sh < 1) return null;
-    IntPtr scr = GetDC(IntPtr.Zero); IntPtr mem = CreateCompatibleDC(scr); IntPtr bmp = CreateCompatibleBitmap(scr, sw, sh);
+    IntPtr mem = CreateCompatibleDC(scr); IntPtr bmp = CreateCompatibleBitmap(scr, sw, sh);
     IntPtr old = SelectObject(mem, bmp);
     SetStretchBltMode(mem, 4); SetBrushOrgEx(mem, 0, 0, IntPtr.Zero);
-    StretchBlt(mem, 0, 0, sw, sh, scr, x, y, w, h, 0x00CC0020);
+    StretchBlt(mem, 0, 0, sw, sh, src, x, y, w, h, 0x00CC0020);
     SelectObject(mem, old);
     var bi = new BMIH(); bi.biSize = (uint)Marshal.SizeOf(typeof(BMIH)); bi.biWidth = sw; bi.biHeight = -sh; bi.biPlanes = 1; bi.biBitCount = 32;
     var buf = new byte[sw * sh * 4];
     GetDIBits(scr, bmp, 0, (uint)sh, buf, ref bi, 0);
-    DeleteObject(bmp); DeleteDC(mem); ReleaseDC(IntPtr.Zero, scr);
+    DeleteObject(bmp); DeleteDC(mem);
     var g = new byte[sw * sh];
     for (int i = 0; i < g.Length; i++) g[i] = (byte)((buf[i * 4] + buf[i * 4 + 1] * 6 + buf[i * 4 + 2] * 3) / 10);
     return g;
+  }
+  public static byte[] Sig(int x, int y, int w, int h, int sw, int sh) {
+    if (w < 1 || h < 1 || sw < 1 || sh < 1) return null;
+    IntPtr scr = GetDC(IntPtr.Zero);
+    try { return Shrink(scr, scr, x, y, w, h, sw, sh); } finally { ReleaseDC(IntPtr.Zero, scr); }
+  }
+  // 后台操作时的指纹：让窗口自己画一遍（PrintWindow，不受遮挡影响），全窗一份 + 落点附近一份（lx,ly 相对窗口左上角）。
+  // 画不出来回 null，上层退回按屏幕区域比
+  public static byte[][] SigWin(IntPtr hwnd, int lx, int ly, int lw, int lh, int gsw, int gsh, int lsw, int lsh) {
+    RECT r; if (!GetWindowRect(hwnd, out r)) return null;
+    int w = r.Right - r.Left, h = r.Bottom - r.Top; if (w < 2 || h < 2 || IsIconic(hwnd)) return null;
+    IntPtr scr = GetDC(IntPtr.Zero); IntPtr mem = CreateCompatibleDC(scr); IntPtr bmp = CreateCompatibleBitmap(scr, w, h);
+    IntPtr old = SelectObject(mem, bmp);
+    try {
+      if (!PrintWindow(hwnd, mem, 2)) return null;
+      byte[] g = Shrink(scr, mem, 0, 0, w, h, gsw, gsh), l = null;
+      if (lw > 0 && lh > 0 && lsw > 0 && lsh > 0) {
+        int x0 = Math.Max(0, Math.Min(lx, w - 1)), y0 = Math.Max(0, Math.Min(ly, h - 1));
+        l = Shrink(scr, mem, x0, y0, Math.Max(1, Math.Min(lw, w - x0)), Math.Max(1, Math.Min(lh, h - y0)), lsw, lsh);
+      }
+      return new byte[][] { g, l };
+    } finally { SelectObject(mem, old); DeleteObject(bmp); DeleteDC(mem); ReleaseDC(IntPtr.Zero, scr); }
   }
   public static int DiffCells(byte[] a, byte[] b, int thr) {
     if (a == null || b == null || a.Length != b.Length) return 0;
@@ -318,16 +560,44 @@ public interface IUia {
   [PreserveSig] int ElementFromHandle(IntPtr hwnd, out IUiaEl el);
   [PreserveSig] int ElementFromPoint(RcDesk.POINT pt, out IUiaEl el);
   [PreserveSig] int GetFocusedElement(out IUiaEl el);
-  void GetRootElementBuildCache(); void ElementFromHandleBuildCache(); void ElementFromPointBuildCache(); void GetFocusedElementBuildCache(); void CreateTreeWalker();
+  void GetRootElementBuildCache();
+  [PreserveSig] int ElementFromHandleBuildCache(IntPtr hwnd, IUiaCache req, out IUiaEl el);
+  void ElementFromPointBuildCache(); void GetFocusedElementBuildCache(); void CreateTreeWalker();
   [PreserveSig] int get_ControlViewWalker(out IUiaWalker w);
+  void get_ContentViewWalker(); void get_RawViewWalker(); void get_RawViewCondition();
+  [PreserveSig] int get_ControlViewCondition(out IUiaCond cond);
+  void get_ContentViewCondition();
+  [PreserveSig] int CreateCacheRequest(out IUiaCache req);
+}
+[ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUiaCond { }
+// 缓存请求：一次跨进程调用把一个元素和它所有子项的属性一起取回来（逐个属性现取要多出十几倍的往返）
+[ComImport, Guid("b32a92b5-bc25-4078-9c08-d7ee95c48e03"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUiaCache {
+  [PreserveSig] int AddProperty(int id);
+  [PreserveSig] int AddPattern(int id);
+  void Clone(); void get_TreeScope();
+  [PreserveSig] int put_TreeScope(int scope);
+  void get_TreeFilter();
+  [PreserveSig] int put_TreeFilter(IUiaCond cond);
+}
+[ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUiaArr {
+  [PreserveSig] int get_Length(out int n);
+  [PreserveSig] int GetElement(int index, out IUiaEl el);
 }
 [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUiaEl {
   [PreserveSig] int SetFocus();
-  void GetRuntimeId(); void FindFirst(); void FindAll(); void FindFirstBuildCache(); void FindAllBuildCache(); void BuildUpdatedCache();
+  void GetRuntimeId(); void FindFirst(); void FindAll(); void FindFirstBuildCache(); void FindAllBuildCache();
+  [PreserveSig] int BuildUpdatedCache(IUiaCache req, out IUiaEl updated);
   [PreserveSig] int GetCurrentPropertyValue(int id, out object v);
-  void GetCurrentPropertyValueEx(); void GetCachedPropertyValue(); void GetCachedPropertyValueEx(); void GetCurrentPatternAs(); void GetCachedPatternAs();
+  void GetCurrentPropertyValueEx();
+  [PreserveSig] int GetCachedPropertyValue(int id, out object v);
+  void GetCachedPropertyValueEx(); void GetCurrentPatternAs(); void GetCachedPatternAs();
   [PreserveSig] int GetCurrentPattern(int id, [MarshalAs(UnmanagedType.IUnknown)] out object p);
+  void GetCachedPattern(); void GetCachedParent();
+  [PreserveSig] int GetCachedChildren(out IUiaArr children);
 }
 [ComImport, Guid("4042c624-389c-4afc-a630-9df854a541fc"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUiaWalker {
@@ -357,9 +627,9 @@ public interface IUiaRange {
 }
 
 public class UiaInfo {
-  public int @ref, parent, level;
-  public string controlType, name, automationId, className;
-  public bool enabled, offscreen, password;
+  public int @ref, parent, level, more;
+  public string controlType, name, automationId, className, toggle, expand, value;
+  public bool enabled, offscreen, password, focused, settable, hasSelected, selected, invokable, scrollV, scrollH;
   public int x, y, w, h, pid; public long hwnd;
 }
 public class UiaState {
@@ -455,40 +725,136 @@ public static class RcUia {
     if (hr != 0) throw new Exception("UIA " + action + " failed (0x" + hr.ToString("X8") + "); the element may be disabled or gone - run uia_tree again");
   }
 
-  // —— uia_tree 的 ref 表 ——
-  static Dictionary<int, IUiaEl> refs = new Dictionary<int, IUiaEl>();
-  public static bool LastTruncated;
-  public static UiaInfo[] Tree(IntPtr hwnd, int depth, int max) {
-    var root = FromHandle(hwnd);
-    if (root == null) throw new Exception("UI Automation cannot attach to this window");
-    refs = new Dictionary<int, IUiaEl>();
-    var nodes = new List<UiaInfo>();
-    var queue = new List<object[]>(); queue.Add(new object[] { root, 0, 0 });
-    int qi = 0, next = 1;
-    while (qi < queue.Count && nodes.Count < max) {
-      var item = queue[qi++]; var el = (IUiaEl)item[0]; int parent = (int)item[1], level = (int)item[2];
-      int id = next++;
-      UiaInfo info; try { info = Info(el); } catch { continue; }
-      refs[id] = el; info.@ref = id; info.parent = parent; info.level = level; nodes.Add(info);
-      if (level >= depth) continue;
-      var c = FirstChild(el);
-      while (c != null && queue.Count + nodes.Count < max * 2) { queue.Add(new object[] { c, id, level + 1 }); c = Next(c); }
+  // —— uia_tree：按会话各记各的 ref 表 ——
+  // ref 在一个会话里一路往上编、不回头重用：同一个编号永远指同一个元素，不会因为又读了一次树就指到别的控件上。
+  // 每个会话留最近三次读到的元素，更早的算过期。
+  class RefGen { public Dictionary<int, IUiaEl> els = new Dictionary<int, IUiaEl>(); public Dictionary<int, string> fps = new Dictionary<int, string>(); public long hwnd; }
+  class RefTable { public int next = 1; public List<RefGen> gens = new List<RefGen>(); public long used; }
+  static Dictionary<string, RefTable> tables = new Dictionary<string, RefTable>();
+  static long useSeq = 0;
+  static RefTable Table(string fk) {
+    fk = fk ?? "";
+    RefTable t;
+    if (!tables.TryGetValue(fk, out t)) {
+      if (tables.Count >= 24) { string oldest = null; long m = long.MaxValue; foreach (var kv in tables) if (kv.Value.used < m) { m = kv.Value.used; oldest = kv.Key; } if (oldest != null) tables.Remove(oldest); }
+      t = new RefTable(); tables[fk] = t;
     }
-    LastTruncated = qi < queue.Count;
+    t.used = ++useSeq; return t;
+  }
+  static object CP(IUiaEl e, int id) { object v = null; try { if (e.GetCachedPropertyValue(id, out v) != 0) return null; } catch { return null; } return v; }
+  static string CS(IUiaEl e, int id) { return CP(e, id) as string ?? ""; }
+  static bool CB(IUiaEl e, int id) { var v = CP(e, id); return v is bool && (bool)v; }
+  static int CI(IUiaEl e, int id, int dflt) { var v = CP(e, id); return v is int ? (int)v : dflt; }
+  static readonly int[] CacheProps = { 30001, 30002, 30003, 30005, 30008, 30010, 30011, 30012, 30019, 30020, 30022, 30028, 30031, 30034, 30036, 30041, 30043, 30045, 30046, 30057, 30058, 30070, 30079, 30086 };
+  static IUiaCache treeReq;
+  static IUiaCache TreeReq() {
+    if (treeReq == null) {
+      IUiaCache r; if (U().CreateCacheRequest(out r) != 0 || r == null) throw new Exception("UI Automation cache request is unavailable");
+      foreach (int p in CacheProps) r.AddProperty(p);
+      r.put_TreeScope(3);
+      IUiaCond c; if (U().get_ControlViewCondition(out c) == 0 && c != null) r.put_TreeFilter(c);
+      treeReq = r;
+    }
+    return treeReq;
+  }
+  static string TypeOf(int t) { string n; return Types.TryGetValue(t, out n) ? n : (t == 0 ? "Control" : "Control" + t); }
+  static UiaInfo CInfo(IUiaEl e) {
+    var i = new UiaInfo();
+    i.controlType = TypeOf(CI(e, 30003, 0)); i.name = CS(e, 30005); i.automationId = CS(e, 30011); i.className = CS(e, 30012);
+    i.enabled = CB(e, 30010); i.offscreen = CB(e, 30022); i.password = CB(e, 30019); i.focused = CB(e, 30008);
+    i.hwnd = CI(e, 30020, 0); i.pid = CI(e, 30002, 0);
+    var r = CP(e, 30001) as double[];
+    if (r != null && r.Length == 4 && !double.IsInfinity(r[0]) && !double.IsNaN(r[0])) { i.x = (int)r[0]; i.y = (int)r[1]; i.w = (int)r[2]; i.h = (int)r[3]; }
+    if (CB(e, 30041)) { int t = CI(e, 30086, -1); if (t >= 0 && t < 3) i.toggle = ToggleNames[t]; }
+    if (CB(e, 30028)) { int t = CI(e, 30070, -1); if (t >= 0 && t < 4) i.expand = ExpandNames[t]; }
+    if (CB(e, 30036)) { i.hasSelected = true; i.selected = CB(e, 30079); }
+    if (CB(e, 30043)) {
+      i.settable = !CB(e, 30046);
+      // 密码框只标记，绝不读值
+      if (!i.password) { var v = CP(e, 30045) as string; if (v != null) i.value = v.Length > 160 ? v.Substring(0, 160) : v; }
+    }
+    i.invokable = CB(e, 30031);
+    if (CB(e, 30034)) { i.scrollH = CB(e, 30057); i.scrollV = CB(e, 30058); }
+    return i;
+  }
+  const char FpSep = (char)1;
+  public static bool LastTruncated, LastDepthCut;
+  // 逐层取（广度优先）：条数有上限时每一层都能顾到，不会把名额全花在第一个分支上；parent 记着父节点，排版时再按父子关系排回一棵树
+  public static UiaInfo[] Tree(string fk, IntPtr hwnd, int depth, int max) {
+    var req = TreeReq();
+    IUiaEl root; if (U().ElementFromHandleBuildCache(hwnd, req, out root) != 0 || root == null) throw new Exception("UI Automation cannot attach to this window");
+    var tab = Table(fk); var gen = new RefGen(); gen.hwnd = hwnd.ToInt64();
+    var nodes = new List<UiaInfo>(); var byRef = new Dictionary<int, UiaInfo>();
+    var queue = new List<object[]>(); queue.Add(new object[] { root, 0, 0, true });
+    int qi = 0; LastDepthCut = false;
+    while (qi < queue.Count && nodes.Count < max) {
+      var item = queue[qi++]; var el = (IUiaEl)item[0]; int parent = (int)item[1], level = (int)item[2]; bool hasKids = (bool)item[3];
+      UiaInfo info; try { info = CInfo(el); } catch { continue; }
+      int id = tab.next++;
+      gen.els[id] = el; gen.fps[id] = info.controlType + FpSep + info.automationId + FpSep + info.name;
+      info.@ref = id; info.parent = parent; info.level = level; nodes.Add(info); byRef[id] = info;
+      if (level >= depth) { LastDepthCut = true; continue; }
+      IUiaEl full = el;
+      if (!hasKids) { IUiaEl u = null; try { if (el.BuildUpdatedCache(req, out u) != 0 || u == null) continue; } catch { continue; } full = u; }
+      IUiaArr arr = null; try { full.GetCachedChildren(out arr); } catch {}
+      if (arr == null) continue;
+      int n = 0; try { arr.get_Length(out n); } catch {}
+      for (int k = 0; k < n; k++) {
+        if (queue.Count >= max * 2) { info.more += n - k; break; }
+        IUiaEl c = null; try { if (arr.GetElement(k, out c) != 0) c = null; } catch { c = null; }
+        if (c != null) queue.Add(new object[] { c, id, level + 1, false });
+      }
+    }
+    // 排了队但名额用完没轮到的：记在各自父节点上（「还有 N 个子项没列出」）
+    for (; qi < queue.Count; qi++) { UiaInfo p; if (byRef.TryGetValue((int)queue[qi][1], out p)) p.more++; }
+    LastTruncated = false; foreach (var x in nodes) if (x.more > 0) { LastTruncated = true; break; }
+    tab.gens.Add(gen); while (tab.gens.Count > 3) tab.gens.RemoveAt(0);
     return nodes.ToArray();
   }
-  static IUiaEl Ref(int id) { IUiaEl e; if (!refs.TryGetValue(id, out e)) throw new Exception("unknown/stale UIA ref; run uia_tree again"); return e; }
-  public static int[] RefRect(int id) { var r = Rect(Ref(id)); if (r == null) throw new Exception("that UIA element has no on-screen rectangle (offscreen/collapsed/gone)"); return r; }
-  public static string RefName(int id) { try { return S(Ref(id), 30005); } catch { return ""; } }
+  // check：动手之前核对这个元素还在、还是当初那个控件（虚拟化列表会把同一个界面对象换给另一行数据用）
+  static IUiaEl Ref(string fk, int id, bool check) {
+    var t = Table(fk);
+    for (int g = t.gens.Count - 1; g >= 0; g--) {
+      IUiaEl e; if (!t.gens[g].els.TryGetValue(id, out e)) continue;
+      if (check) {
+        int ct = I(e, 30003, 0);
+        if (ct == 0) throw new Exception("STALE_REF_GONE");
+        string[] fp = t.gens[g].fps[id].Split(new char[] { FpSep }, 3);
+        if (TypeOf(ct) != fp[0] || S(e, 30011) != fp[1]) throw new Exception("STALE_REF_CHANGED");
+        if ((ct == 50007 || ct == 50024 || ct == 50029) && S(e, 30005) != fp[2]) throw new Exception("STALE_REF_CHANGED");
+      }
+      return e;
+    }
+    throw new Exception(id > 0 && id < t.next ? "STALE_REF_OLD" : "STALE_REF_UNKNOWN");
+  }
+  public static int[] RefRect(string fk, int id) { var r = Rect(Ref(fk, id, true)); if (r == null) throw new Exception("REF_NO_RECT"); return r; }
+  public static string RefName(string fk, int id) { try { return S(Ref(fk, id, false), 30005); } catch { return ""; } }
+  // 这个 ref 是在哪个顶层窗口里读到的
+  public static long RefWindow(string fk, int id) {
+    var t = Table(fk);
+    for (int g = t.gens.Count - 1; g >= 0; g--) if (t.gens[g].els.ContainsKey(id)) return t.gens[g].hwnd;
+    return 0;
+  }
   public static bool FocusIsPassword() { var f = Focused(); return f != null && B(f, 30019); }
-  public static void ActRef(int id, string action, string value) { Act(Ref(id), action, value); }
+  public static void ActRef(string fk, int id, string action, string value) { Act(Ref(fk, id, true), action, value); }
+  // 后台点一个元素：先走控件自己的「默认动作」（不需要窗口在前台、也不需要没被挡住）；都不支持回 null，上层改投鼠标消息
+  public static string DefaultAct(string fk, int id) {
+    var e = Ref(fk, id, true);
+    var inv = Pat(e, 10000) as IUiaInvoke; if (inv != null && inv.Invoke() == 0) return "invoke";
+    var tg = Pat(e, 10015) as IUiaToggle; if (tg != null && tg.Toggle() == 0) return "toggle";
+    var si = Pat(e, 10010) as IUiaSelItem; if (si != null && si.Select() == 0) return "select";
+    var ex = Pat(e, 10005) as IUiaExpand;
+    if (ex != null) { int st = I(e, 30070, -1); if (st == 0 || st == 1 || st == 2) { if ((st == 0 ? ex.Expand() : ex.Collapse()) == 0) return st == 0 ? "expand" : "collapse"; } }
+    return null;
+  }
 
   // —— 命中测试与结果确认要盯的控件 ——
   static IUiaEl hit, watch;
   public static UiaInfo HitAt(int x, int y) { hit = null; try { hit = FromPoint(x, y); } catch { } return hit == null ? null : Info(hit); }
   public static void WatchHit() { watch = hit; }
-  public static void WatchRef(int id) { watch = Ref(id); }
+  public static void WatchRef(string fk, int id) { watch = Ref(fk, id, false); }
   public static void WatchNone() { watch = null; }
+  public static void WatchHandle(IntPtr h) { watch = null; try { watch = FromHandle(h); } catch { } }
   public static bool HasWatch() { return watch != null; }
   public static UiaState WatchState() { return State(watch); }
   public static int[] WatchRect() { return Rect(watch); }
@@ -530,6 +896,7 @@ function Do-Displays {
   return ,$arr
 }
 function Capture-Raw($b, $window) {
+  if ($null -ne $window -and [long]$window -ne 0 -and [RcDesk]::IsIconic([IntPtr][long]$window)) { throw 'WINDOW_MINIMIZED' }
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   # 指定了窗口：先让窗口自己画进位图（PrintWindow + PW_RENDERFULLCONTENT=2），盖在上面的别的窗口不会混进来；
@@ -549,8 +916,11 @@ function Capture-Raw($b, $window) {
   return $bmp
 }
 # 截图/放大共用：在物理区域 $src（相对 $b 左上角）上取图，缩到预算尺寸，按需叠网格，存 JPEG。
-function Render-Shot($raw, $sx, $sy, $sw, $sh, $grid) {
-  $fit = [RcDesk]::Fit($sw, $sh, 28, [int]$script:maxPx, [int]$script:maxTok)
+function Render-Shot($raw, $sx, $sy, $sw, $sh, $grid, $scale) {
+  # scale＝显示缩放（1.5＝150%）：先按它折成逻辑像素，再套图片预算
+  $bw = $sw; $bh = $sh
+  if ($null -ne $scale -and [double]$scale -gt 1.01) { $bw = [Math]::Max(1, [int][Math]::Round($sw / [double]$scale)); $bh = [Math]::Max(1, [int][Math]::Round($sh / [double]$scale)) }
+  $fit = [RcDesk]::Fit($bw, $bh, 28, [int]$script:maxPx, [int]$script:maxTok)
   $tw = $fit[0]; $th = $fit[1]
   $out = New-Object System.Drawing.Bitmap $tw, $th
   $g = [System.Drawing.Graphics]::FromImage($out)
@@ -582,13 +952,33 @@ function Caret-Or-Focus {
   if (Fg-Ok) { try { $f = [RcUia]::FocusRect(); if ($null -ne $f) { return @{ x = $f[0]; y = $f[1]; w = $f[2]; h = $f[3] } } } catch {} }
   return $null
 }
-function Do-Shot($display, $grid, $window) {
+function Do-Shot($display, $grid, $window, $native, $popups) {
   $b = Get-Bounds $display $window
   if ($b.Width -lt 1 -or $b.Height -lt 1) { throw 'window/display has no capturable bounds' }
   Emit @{ type = 'shot'; rect = @{ x = $b.X; y = $b.Y; w = $b.Width; h = $b.Height } }
+  $scale = 1.0
+  if (-not $native) {
+    $wh = [IntPtr]::Zero; if ($null -ne $window -and [long]$window -ne 0) { $wh = [IntPtr][long]$window }
+    $scale = [RcDesk]::DpiAt($wh, $b.X, $b.Y, $b.Width, $b.Height) / 96.0
+  }
   $raw = Capture-Raw $b $window
-  try { $r = Render-Shot $raw 0 0 $b.Width $b.Height $grid } finally { $raw.Dispose() }
-  return @{ ok = $true; file = $r.file; w = $b.Width; h = $b.Height; ox = $b.X; oy = $b.Y; fw = $r.fw; fh = $r.fh }
+  try { $r = Render-Shot $raw 0 0 $b.Width $b.Height $grid $scale } finally { $raw.Dispose() }
+  $res = @{ ok = $true; file = $r.file; w = $b.Width; h = $b.Height; ox = $b.X; oy = $b.Y; fw = $r.fw; fh = $r.fh; scale = $scale }
+  # 按窗口截图时，它开着的菜单 / 下拉 / 名下对话框是另外的顶层窗口，主图里没有：各截一张小图一并交回
+  if ($popups -and $null -ne $window -and [long]$window -ne 0) {
+    $regs = New-Object System.Collections.ArrayList; $n = 0
+    foreach ($pp in [RcDesk]::Popups([IntPtr][long]$window, 4)) {
+      try {
+        $pb = New-Object System.Drawing.Rectangle $pp.x, $pp.y, $pp.w, $pp.h
+        $praw = Capture-Raw $pb $pp.hwnd
+        try { $pr = Render-Shot $praw 0 0 $pp.w $pp.h $false $scale } finally { $praw.Dispose() }
+        $n++
+        [void]$regs.Add(@{ id = ('p' + $n); hwnd = $pp.hwnd; title = $pp.title; className = $pp.cls; owned = $pp.owned; file = $pr.file; w = $pp.w; h = $pp.h; ox = $pp.x; oy = $pp.y; fw = $pr.fw; fh = $pr.fh })
+      } catch {}
+    }
+    $res.regions = @($regs)
+  }
+  return $res
 }
 # 放大：区域给的是物理偏移（相对帧左上角）；帧是窗口时按窗口当前位置取
 function Do-Zoom($display, $window, $ox, $oy, $rx, $ry, $rw, $rh) {
@@ -597,7 +987,7 @@ function Do-Zoom($display, $window, $ox, $oy, $rx, $ry, $rw, $rh) {
   try {
     $sx = [Math]::Max(0, [Math]::Min([int]$rx, $raw.Width - 1)); $sy = [Math]::Max(0, [Math]::Min([int]$ry, $raw.Height - 1))
     $sw = [Math]::Max(1, [Math]::Min([int]$rw, $raw.Width - $sx)); $sh = [Math]::Max(1, [Math]::Min([int]$rh, $raw.Height - $sy))
-    $r = Render-Shot $raw $sx $sy $sw $sh $false
+    $r = Render-Shot $raw $sx $sy $sw $sh $false 1.0
   } finally { $raw.Dispose() }
   Emit @{ type = 'shot'; rect = @{ x = $b.X + $sx; y = $b.Y + $sy; w = $sw; h = $sh } }
   return @{ ok = $true; file = $r.file; fw = $r.fw; fh = $r.fh }
@@ -609,7 +999,8 @@ function Window-Info($h) {
   [uint32]$procId = 0; [void][RcDesk]::GetWindowThreadProcessId($h, [ref]$procId)
   $r = New-Object RcDesk+RECT; [void][RcDesk]::GetWindowRect($h, [ref]$r)
   $procName = ''; $procPath = ''; try { $pr = Get-Process -Id $procId -ErrorAction Stop; $procName = $pr.ProcessName; try { $procPath = $pr.Path } catch {} } catch {}
-  return @{ hwnd = [long]$h; title = $titleBuf.ToString(); className = $classBuf.ToString(); pid = [int]$procId; process = $procName; path = $procPath; x = $r.Left; y = $r.Top; w = ($r.Right - $r.Left); h = ($r.Bottom - $r.Top) }
+  $st = 'normal'; if ([RcDesk]::IsIconic($h)) { $st = 'minimized' } elseif ([RcDesk]::IsZoomed($h)) { $st = 'maximized' }
+  return @{ hwnd = [long]$h; title = $titleBuf.ToString(); className = $classBuf.ToString(); pid = [int]$procId; process = $procName; path = $procPath; x = $r.Left; y = $r.Top; w = ($r.Right - $r.Left); h = ($r.Bottom - $r.Top); state = $st }
 }
 # 落点命中测试：顶层窗口 + （窗口没挂死时）UIA 控件
 function Hit-Info($ax, $ay) {
@@ -633,8 +1024,17 @@ function Thumb-Size($w, $h, $max) {
 }
 function Take-Sigs($reg, $loc) {
   $g = $null; $l = $null; $gs = $null; $ls = $null
-  if ($null -ne $reg) { $gs = Thumb-Size $reg.w $reg.h 128; $g = [RcDesk]::Sig([int]$reg.x, [int]$reg.y, [int]$reg.w, [int]$reg.h, $gs[0], $gs[1]) }
-  if ($null -ne $loc) { $ls = Thumb-Size $loc.w $loc.h 64; $l = [RcDesk]::Sig([int]$loc.x, [int]$loc.y, [int]$loc.w, [int]$loc.h, $ls[0], $ls[1]) }
+  if ($null -ne $reg) { $gs = Thumb-Size $reg.w $reg.h 128 }
+  if ($null -ne $loc) { $ls = Thumb-Size $loc.w $loc.h 64 }
+  # 后台操作：目标窗口可能被别的窗口挡着，按屏幕区域比只会比到挡在上面的东西——让窗口自己画一遍来比
+  if ($null -ne $script:sigWin -and $null -ne $reg) {
+    $lx = 0; $ly = 0; $lw = 0; $lh = 0; $la = 0; $lb = 0
+    if ($null -ne $loc) { $lx = [int]$loc.x - [int]$reg.x; $ly = [int]$loc.y - [int]$reg.y; $lw = [int]$loc.w; $lh = [int]$loc.h; $la = $ls[0]; $lb = $ls[1] }
+    $pair = [RcDesk]::SigWin($script:sigWin, $lx, $ly, $lw, $lh, $gs[0], $gs[1], $la, $lb)
+    if ($null -ne $pair) { return @{ g = $pair[0]; l = $pair[1]; gs = $gs; ls = $ls } }
+  }
+  if ($null -ne $reg) { $g = [RcDesk]::Sig([int]$reg.x, [int]$reg.y, [int]$reg.w, [int]$reg.h, $gs[0], $gs[1]) }
+  if ($null -ne $loc) { $l = [RcDesk]::Sig([int]$loc.x, [int]$loc.y, [int]$loc.w, [int]$loc.h, $ls[0], $ls[1]) }
   return @{ g = $g; l = $l; gs = $gs; ls = $ls }
 }
 # 两份指纹比出变化格数（整窗口, 局部）；masks＝要跳过的屏幕矩形（输入光标）
@@ -681,10 +1081,13 @@ function Settle-Local($ax, $ay, $maxMs) {
   }
 }
 # 动作前：比对区域＝落点所在的顶层窗口（没有落点就用前台窗口），局部区域＝落点周围 256 像素 / 目标控件 / 焦点控件
-function Obs-Pre($ax, $ay) {
+function Obs-Pre($ax, $ay, $bg) {
   $fg = [RcDesk]::GetForegroundWindow()
   $regWin = $fg
-  if ($null -ne $ax) { $root = [RcDesk]::RootAt([int]$ax, [int]$ay); if ($root -ne [IntPtr]::Zero) { $regWin = $root } }
+  $script:sigWin = $null
+  # bg＝后台操作的目标窗口：比对范围就是它，指纹取它自己画的内容
+  if ($null -ne $bg -and $bg -ne [IntPtr]::Zero) { $regWin = $bg; $script:sigWin = $bg }
+  elseif ($null -ne $ax) { $root = [RcDesk]::RootAt([int]$ax, [int]$ay); if ($root -ne [IntPtr]::Zero) { $regWin = $root } }
   $reg = Rect-Of $regWin
   if ($null -eq $reg) { $sb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $reg = @{ x = $sb.X; y = $sb.Y; w = $sb.Width; h = $sb.Height } }
   $loc = $null
@@ -774,6 +1177,7 @@ function Obs-Post($o) {
   Start-Sleep -Milliseconds 100
   $last = $null; $lastCaret = $null; $quiet = 0; $ever = $false; $checks = $null; $expOk = $false; $nextExp = 0; $dg = 0; $dl = 0
   while ($true) {
+    if ([RcDesk]::Stopped()) { $script:pre = $null; throw 'ESC_STOP' }
     $cur = Take-Sigs $p.reg $p.loc
     $caret = [RcDesk]::Caret()
     $d = Diff-Sigs $p $p.sig $cur ([RcDesk]::Join($p.caret, $caret))
@@ -808,9 +1212,11 @@ function Obs-Post($o) {
   return $res
 }
 # 帧内物理偏移 -> 屏幕绝对坐标。帧是窗口：按窗口【当前】矩形换算，尺寸变了就拒绝。
-function Resolve-Point($c) {
-  if ($null -ne $c.ref) {
-    $bb = [RcUia]::RefRect([int]$c.ref)
+# $pt＝要换算的那个点（{ref} 或 {fx,fy}）；省略就是指令自己。拖拽的终点、途经点和起点共用同一个帧
+function Resolve-Point($c, $pt) {
+  if ($null -eq $pt) { $pt = $c }
+  if ($null -ne $pt.ref) {
+    $bb = [RcUia]::RefRect([string]$c.fk, [int]$pt.ref)
     return @{ x = [int]($bb[0] + $bb[2] / 2); y = [int]($bb[1] + $bb[3] / 2) }
   }
   $ox = [int]$c.ox; $oy = [int]$c.oy
@@ -821,41 +1227,133 @@ function Resolve-Point($c) {
     if ([Math]::Abs(($r.Right - $r.Left) - [int]$c.ew) -gt 2 -or [Math]::Abs(($r.Bottom - $r.Top) - [int]$c.eh) -gt 2) { throw 'FRAME_RESIZED' }
     $ox = $r.Left; $oy = $r.Top
   }
-  return @{ x = $ox + [int]$c.fx; y = $oy + [int]$c.fy }
+  return @{ x = $ox + [int]$pt.fx; y = $oy + [int]$pt.fy }
 }
+# 后台投递的目标顶层窗口：按窗口截的图＝那个窗口（被挡住也投给它）；按 ref＝读到它的那个窗口（落点处是同一个程序的弹出层就用弹出层）；
+# 否则＝落点处最上面的窗口
+function Bg-Target($c, $p) {
+  if ($null -ne $c.win -and [long]$c.win -ne 0) { return [IntPtr][long]$c.win }
+  $top = [RcDesk]::RootAt($p.x, $p.y)
+  if ($null -ne $c.ref) {
+    $rw = [IntPtr][long]([RcUia]::RefWindow([string]$c.fk, [int]$c.ref))
+    if ($rw -eq [IntPtr]::Zero) { return $top }
+    if ($top -ne [IntPtr]::Zero -and [RcDesk]::SameApp($top, $rw)) { return $top }
+    return $rw
+  }
+  return $top
+}
+function Far($a, $p) { return ([Math]::Abs($a.X - $p.x) + [Math]::Abs($a.Y - $p.y)) -gt 3 }
 function Do-Pointer($c) {
-  $p = Resolve-Point $c
+  $kind = [string]$c.kind
+  $p = Resolve-Point $c $null
+  # 拖拽：起点 → 途经点 → 终点（屏幕坐标）
+  $pts = $null
+  if ($kind -eq 'drag') {
+    $pts = New-Object System.Collections.Generic.List[int]
+    $pts.Add([int]$p.x); $pts.Add([int]$p.y)
+    foreach ($w in @($c.path)) { if ($null -ne $w) { $q = Resolve-Point $c $w; $pts.Add([int]$q.x); $pts.Add([int]$q.y) } }
+    $e = Resolve-Point $c $c.to; $pts.Add([int]$e.x); $pts.Add([int]$e.y)
+  }
   $hit = Hit-Info $p.x $p.y
-  if ($c.guard) {
-    $root = $hit.window
-    if ($null -ne $root -and $null -ne $c.banner -and [long]$c.banner -ne 0 -and [long]$root.hwnd -eq [long]$c.banner) { return @{ ok = $false; code = 'BANNER'; screen = $p; target = $hit } }
-    # 顶部状态条整块（含透明边距）：它常驻最前、停止键就在里面
-    $br = $c.bannerRect
-    if ($null -ne $br -and @($br).Count -eq 4 -and $p.x -ge $br[0] -and $p.x -lt ($br[0] + $br[2]) -and $p.y -ge $br[1] -and $p.y -lt ($br[1] + $br[3])) { return @{ ok = $false; code = 'BANNER'; screen = $p; target = $hit } }
-    if ($null -ne $c.win -and [long]$c.win -ne 0 -and $null -ne $root) {
-      [uint32]$wantPid = 0; [void][RcDesk]::GetWindowThreadProcessId([IntPtr][long]$c.win, [ref]$wantPid)
-      if ([int]$root.pid -ne [int]$wantPid) { return @{ ok = $false; code = 'COVERED'; screen = $p; target = $hit } }
+  # 真鼠标键盘送不进去（锁屏、安全桌面）：自动改走后台
+  $locked = [RcDesk]::InputBlocked()
+  $bg = ([string]$c.delivery -eq 'background') -or $locked
+  $obsOn = ($null -ne $c.obs) -and [bool]$c.obs.on -and ($kind -ne 'move')
+  $how = 'input'; $T = [IntPtr]::Zero
+  if (-not $bg) {
+    if ($c.guard) {
+      $root = $hit.window
+      if ($null -ne $root -and $null -ne $c.banner -and [long]$c.banner -ne 0 -and [long]$root.hwnd -eq [long]$c.banner) { return @{ ok = $false; code = 'BANNER'; screen = $p; target = $hit } }
+      # 顶部状态条整块（含透明边距）：它常驻最前、停止键就在里面
+      $br = $c.bannerRect
+      if ($null -ne $br -and @($br).Count -eq 4 -and $p.x -ge $br[0] -and $p.x -lt ($br[0] + $br[2]) -and $p.y -ge $br[1] -and $p.y -lt ($br[1] + $br[3])) { return @{ ok = $false; code = 'BANNER'; screen = $p; target = $hit } }
+      if ($null -ne $c.win -and [long]$c.win -ne 0 -and $null -ne $root) {
+        [uint32]$wantPid = 0; [void][RcDesk]::GetWindowThreadProcessId([IntPtr][long]$c.win, [ref]$wantPid)
+        if ([int]$root.pid -ne [int]$wantPid) { return @{ ok = $false; code = 'COVERED'; screen = $p; target = $hit } }
+      }
+    }
+    $was = [System.Windows.Forms.Cursor]::Position
+    if ($script:fx) {
+      $ms = [RcDesk]::GlideMs($p.x, $p.y)
+      $label = ''; if ($null -ne $hit.control) { $label = [string]$hit.control.name }
+      Emit @{ type = 'move'; from = @{ x = $was.X; y = $was.Y }; to = @{ x = $p.x; y = $p.y }; ms = $ms; kind = $kind; button = [string]$c.button; target = $label }
+      [RcDesk]::Glide($p.x, $p.y, $ms)
+    } else { [void][RcDesk]::SetCursorPos($p.x, $p.y) }
+    if ($obsOn) {
+      if (([Math]::Abs($was.X - $p.x) + [Math]::Abs($was.Y - $p.y)) -gt 2) { Settle-Local $p.x $p.y 320 } else { Start-Sleep -Milliseconds 20 }
+      [RcUia]::WatchHit(); Obs-Pre $p.x $p.y $null
+    } else { Start-Sleep -Milliseconds 20 }
+    if ($kind -ne 'move') {
+      # 落点前最后核一次：真鼠标被人挪走了（用户正在用鼠标）就不点，免得点到别处
+      if (Far ([System.Windows.Forms.Cursor]::Position) $p) {
+        [void][RcDesk]::SetCursorPos($p.x, $p.y); Start-Sleep -Milliseconds 30
+        if (Far ([System.Windows.Forms.Cursor]::Position) $p) { $script:pre = $null; throw 'CURSOR_MOVED' }
+      }
+    }
+    switch ($kind) {
+      'click'  { Emit @{ type = 'click'; x = $p.x; y = $p.y; button = [string]$c.button; count = [int]$c.count }; [RcDesk]::Click([string]$c.button, [int]$c.count) }
+      'scroll' {
+        Emit @{ type = 'scroll'; x = $p.x; y = $p.y; amount = [int]$c.amount; amountX = [int]$c.amountX }
+        if ([int]$c.amount -ne 0) { [RcDesk]::Wheel([int]$c.amount) }
+        if ([int]$c.amountX -ne 0) { [RcDesk]::WheelH([int]$c.amountX) }
+      }
+      'drag'   {
+        Emit @{ type = 'drag'; from = @{ x = $pts[0]; y = $pts[1] }; to = @{ x = $pts[$pts.Count - 2]; y = $pts[$pts.Count - 1] }; button = [string]$c.button }
+        [RcDesk]::Drag($pts.ToArray(), [string]$c.button, 8)
+      }
+      default  { }
+    }
+  } else {
+    $T = Bg-Target $c $p
+    if ($T -eq [IntPtr]::Zero -or -not [RcDesk]::IsWindow($T)) { throw 'BG_NO_TARGET' }
+    if ([RcDesk]::IsIconic($T)) { throw 'WINDOW_MINIMIZED' }
+    # 落点处现在看得见的是不是它：看不见（被挡住）时屏幕上的命中信息说的是挡在上面的窗口，不能拿来报
+    $seen = ([RcDesk]::RootAt($p.x, $p.y) -eq $T)
+    if (-not $seen) { [RcUia]::WatchNone(); $hit = @{ window = (Window-Info $T); control = $null; covered = $true } }
+    $child = [RcDesk]::DeepChild($T, $p.x, $p.y)
+    $cp = [RcDesk]::ToClient($child, $p.x, $p.y)
+    if ($script:fx) {
+      $from = $script:vptr; if ($null -eq $from) { $from = @{ x = $p.x; y = $p.y } }
+      $label = ''; if ($null -ne $hit.control) { $label = [string]$hit.control.name }
+      Emit @{ type = 'move'; from = $from; to = @{ x = $p.x; y = $p.y }; ms = 120; kind = $kind; button = [string]$c.button; target = $label; virtual = $true }
+      Start-Sleep -Milliseconds 120
+    }
+    $script:vptr = @{ x = $p.x; y = $p.y }
+    if ($obsOn) {
+      if ($null -ne $c.ref) { try { [RcUia]::WatchRef([string]$c.fk, [int]$c.ref) } catch { [RcUia]::WatchNone() } }
+      elseif ($seen) { [RcUia]::WatchHit() }
+      Obs-Pre $p.x $p.y $T
+    }
+    $how = 'message'
+    switch ($kind) {
+      'click'  {
+        Emit @{ type = 'click'; x = $p.x; y = $p.y; button = [string]$c.button; count = [int]$c.count; virtual = $true }
+        $done = $null
+        # 按 ref 的普通单击：先走控件自己的默认动作（按钮、勾选框、列表项、展开收起），不支持再投鼠标消息
+        if ($null -ne $c.ref -and [int]$c.count -eq 1 -and [string]$c.button -eq 'left') { $done = [RcUia]::DefaultAct([string]$c.fk, [int]$c.ref) }
+        if ($null -ne $done) { $how = 'uia:' + $done } else { [RcDesk]::BgClick($child, $cp[0], $cp[1], [string]$c.button, [int]$c.count) }
+      }
+      'scroll' {
+        Emit @{ type = 'scroll'; x = $p.x; y = $p.y; amount = [int]$c.amount; amountX = [int]$c.amountX; virtual = $true }
+        [RcDesk]::BgWheel($child, $p.x, $p.y, [int]$c.amount, [int]$c.amountX)
+      }
+      'drag'   {
+        Emit @{ type = 'drag'; from = @{ x = $pts[0]; y = $pts[1] }; to = @{ x = $pts[$pts.Count - 2]; y = $pts[$pts.Count - 1] }; button = [string]$c.button; virtual = $true }
+        $cl = New-Object System.Collections.Generic.List[int]
+        for ($i = 0; $i + 1 -lt $pts.Count; $i += 2) { $q = [RcDesk]::ToClient($child, $pts[$i], $pts[$i + 1]); $cl.Add($q[0]); $cl.Add($q[1]) }
+        [RcDesk]::BgDrag($child, $cl.ToArray(), [string]$c.button, 8)
+      }
+      'move'   { [RcDesk]::BgMove($child, $cp[0], $cp[1]) }
+      default  { }
     }
   }
-  $obsOn = ($null -ne $c.obs) -and [bool]$c.obs.on -and ([string]$c.kind -ne 'move')
-  $was = [System.Windows.Forms.Cursor]::Position
-  if ($script:fx) {
-    $ms = [RcDesk]::GlideMs($p.x, $p.y)
-    $label = ''; if ($null -ne $hit.control) { $label = [string]$hit.control.name }
-    Emit @{ type = 'move'; from = @{ x = $was.X; y = $was.Y }; to = @{ x = $p.x; y = $p.y }; ms = $ms; kind = [string]$c.kind; button = [string]$c.button; target = $label }
-    [RcDesk]::Glide($p.x, $p.y, $ms)
-  } else { [void][RcDesk]::SetCursorPos($p.x, $p.y) }
-  if ($obsOn) {
-    if (([Math]::Abs($was.X - $p.x) + [Math]::Abs($was.Y - $p.y)) -gt 2) { Settle-Local $p.x $p.y 320 } else { Start-Sleep -Milliseconds 20 }
-    [RcUia]::WatchHit(); Obs-Pre $p.x $p.y
-  } else { Start-Sleep -Milliseconds 20 }
-  switch ([string]$c.kind) {
-    'click'  { Emit @{ type = 'click'; x = $p.x; y = $p.y; button = [string]$c.button; count = [int]$c.count }; [RcDesk]::Click([string]$c.button, [int]$c.count) }
-    'scroll' { Emit @{ type = 'scroll'; x = $p.x; y = $p.y; amount = [int]$c.amount }; [RcDesk]::Wheel([int]$c.amount) }
-    default  { }
-  }
   $obs = $null; if ($obsOn) { $obs = Obs-Post $c.obs }
-  return @{ ok = $true; screen = $p; target = $hit; obs = $obs }
+  $res = @{ ok = $true; screen = $p; target = $hit; obs = $obs; how = $how }
+  if ($bg) { $res.delivery = 'background'; if ($locked) { $res.locked = $true } }
+  # 目标程序的权限比客户端高：系统会不声不响地丢掉发给它的输入，说明白免得白试
+  $tp = 0; if ($null -ne $hit.window) { $tp = [int]$hit.window.pid }
+  if ($tp -ne 0 -and [RcDesk]::Higher([uint32]$tp)) { $res.elevated = $true }
+  return $res
 }
 function Do-Cursor { $q = [System.Windows.Forms.Cursor]::Position; return @{ ok = $true; absX = $q.X; absY = $q.Y } }
 function Do-Windows {
@@ -875,7 +1373,7 @@ function Do-Processes {
 function Do-Launch($file, $argline, $cwd, $obs) {
   if (-not $file) { throw 'launch 需要 file' }
   $on = Obs-On $obs
-  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null }
+  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null $null }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = [string]$file; $psi.UseShellExecute = $true
   if ($argline) { $psi.Arguments = [string]$argline }
@@ -896,14 +1394,20 @@ function Do-FocusWindow($window, $obs) {
   $h = [IntPtr][long]$window
   if (-not [RcDesk]::IsWindow($h)) { throw 'window not found (closed?)' }
   $on = Obs-On $obs
-  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null }
+  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null $null }
   $ok = [RcDesk]::Focus($h)
   $res = $null; if ($on) { $res = Obs-Post $obs }
   return @{ ok = $true; focused = [bool]$ok; window = (Window-Info $h); foreground = (Window-Info ([RcDesk]::GetForegroundWindow())); obs = $res }
 }
-function Do-SetWindow($window, $x, $y, $w, $h) {
+function Do-SetWindow($window, $x, $y, $w, $h, $state) {
   $hwnd = [IntPtr][long]$window; $cur = Window-Info $hwnd
-  if ($null -eq $cur) { throw 'window not found' }
+  if ($null -eq $cur -or -not [RcDesk]::IsWindow($hwnd)) { throw 'window not found' }
+  if ($state) {
+    $cmd = 0
+    switch ([string]$state) { 'maximize' { $cmd = 3 } 'minimize' { $cmd = 6 } 'restore' { $cmd = 9 } default { throw 'BAD_WINDOW_STATE' } }
+    [void][RcDesk]::ShowWindow($hwnd, $cmd); Start-Sleep -Milliseconds 150
+    return @{ ok = $true; window = (Window-Info $hwnd) }
+  }
   $nx = if ($null -eq $x) { $cur.x } else { [int]$x }; $ny = if ($null -eq $y) { $cur.y } else { [int]$y }
   $nw = if ($null -eq $w) { $cur.w } else { [int]$w }; $nh = if ($null -eq $h) { $cur.h } else { [int]$h }
   if ($nw -lt 80 -or $nh -lt 40) { throw 'window size is too small' }
@@ -925,11 +1429,31 @@ function Ensure-Target($target) {
   $w = Window-Info $fg; $who = '无'; if ($null -ne $w) { $who = '「' + [string]$w.title + '」(' + [string]$w.process + ')' }
   throw ('目标窗口 ' + [string]$target + ' 没能拿到前台，现在的前台是' + $who + '，按键未发送')
 }
-function Do-Type($text, $obs, $target, $delay) {
+# 后台打字 / 按键要投给谁：目标窗口（或它名下正开着的对话框）里拿着键盘焦点的那个控件
+function Bg-Focus($target) {
+  if ($null -eq $target -or [long]$target -eq 0) { throw 'BG_NEEDS_WINDOW' }
+  $h = [IntPtr][long]$target
+  if (-not [RcDesk]::IsWindow($h)) { throw ('目标窗口 ' + [string]$target + ' 不存在（已经关了？），按键未发送') }
+  return @{ top = $h; child = [RcDesk]::FocusChild([RcDesk]::FocusTarget($h)) }
+}
+function Do-Type($text, $obs, $target, $delay, $delivery) {
+  $hasTarget = ($null -ne $target -and [long]$target -ne 0)
+  $locked = $false; if ($hasTarget -or [string]$delivery -eq 'background') { $locked = [RcDesk]::InputBlocked() }
+  if ([string]$delivery -eq 'background' -or ($locked -and $hasTarget)) {
+    $f = Bg-Focus $target
+    $on = Obs-On $obs
+    if ($on) { [RcUia]::WatchHandle($f.child); Obs-Pre $null $null $f.top }
+    if ($script:fx) { $shown = ([string]$text); if ($shown.Length -gt 200) { $shown = $shown.Substring(0, 200) }; Emit @{ type = 'type'; text = $shown; password = $false; length = ([string]$text).Length; rect = $null; virtual = $true } }
+    $n = [RcDesk]::BgType($f.child, [string]$text, 2)
+    $res = $null; if ($on) { $res = Obs-Post $obs }
+    $out = @{ ok = $true; chars = $n; sentTo = (Window-Info $f.top); foreground = (Window-Info ([RcDesk]::GetForegroundWindow())); obs = $res; delivery = 'background' }
+    if ($locked) { $out.locked = $true }
+    return $out
+  }
   Ensure-Target $target
   $to = Window-Info ([RcDesk]::GetForegroundWindow())
   $on = Obs-On $obs
-  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null }
+  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null $null }
   if ($script:fx) {
     # 密码框只报长度，绝不把明文推到屏幕上
     $pw = $false; if (Fg-Ok) { try { $pw = [RcUia]::FocusIsPassword() } catch {} }
@@ -937,48 +1461,128 @@ function Do-Type($text, $obs, $target, $delay) {
     Emit @{ type = 'type'; text = $shown; password = $pw; length = ([string]$text).Length; rect = (Caret-Or-Focus) }
   }
   $gap = 10; if ($null -ne $delay) { $gap = [int]$delay }
-  $n = [RcDesk]::TypeText([string]$text, $gap)
+  try { $n = [RcDesk]::TypeText([string]$text, $gap) }
+  catch { $script:pre = $null; if ([RcDesk]::InputBlocked()) { throw 'INPUT_LOCKED' }; throw }
   $res = $null; if ($on) { $res = Obs-Post $obs }
-  return @{ ok = $true; chars = $n; sentTo = $to; foreground = (Window-Info ([RcDesk]::GetForegroundWindow())); obs = $res }
+  $out = @{ ok = $true; chars = $n; sentTo = $to; foreground = (Window-Info ([RcDesk]::GetForegroundWindow())); obs = $res }
+  if ([RcDesk]::TypeInterrupted) { $out.interrupted = $true }
+  return $out
 }
-function Do-Chord($mods, $key, $char, $obs, $label, $target) {
-  Ensure-Target $target
-  $to = Window-Info ([RcDesk]::GetForegroundWindow())
-  $on = Obs-On $obs
-  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null }
-  if ($script:fx -and $null -ne $label) { Emit @{ type = 'key'; keys = @($label); rect = (Caret-Or-Focus) } }
+function Do-Chord($mods, $key, $char, $obs, $label, $target, $delivery) {
   $m = New-Object System.Collections.Generic.List[uint16]
   foreach ($v in @($mods)) { if ($null -ne $v) { $m.Add([uint16]$v) } }
   $k = [uint16]0
   if ($char) { $ch = ([string]$char)[0]; $k = [RcDesk]::Vk($ch); if ([RcDesk]::NeedsShift($ch) -and -not $m.Contains(0x10)) { $m.Add(0x10) } }
   elseif ($null -ne $key) { $k = [uint16]$key }
-  [RcDesk]::Chord($m.ToArray(), $k)
+  $hasTarget = ($null -ne $target -and [long]$target -ne 0)
+  $locked = $false; if ($hasTarget -or [string]$delivery -eq 'background') { $locked = [RcDesk]::InputBlocked() }
+  if ([string]$delivery -eq 'background' -or ($locked -and $hasTarget)) {
+    if ($m.Count -gt 0) { throw 'BG_NO_CHORD' }
+    $f = Bg-Focus $target
+    $on = Obs-On $obs
+    if ($on) { [RcUia]::WatchHandle($f.child); Obs-Pre $null $null $f.top }
+    if ($script:fx -and $null -ne $label) { Emit @{ type = 'key'; keys = @($label); rect = $null; virtual = $true } }
+    [RcDesk]::BgKey($f.child, $k)
+    $res = $null; if ($on) { $res = Obs-Post $obs }
+    $out = @{ ok = $true; sentTo = (Window-Info $f.top); foreground = (Window-Info ([RcDesk]::GetForegroundWindow())); obs = $res; delivery = 'background' }
+    if ($locked) { $out.locked = $true }
+    return $out
+  }
+  Ensure-Target $target
+  $to = Window-Info ([RcDesk]::GetForegroundWindow())
+  $on = Obs-On $obs
+  if ($on) { [RcUia]::WatchNone(); Obs-Pre $null $null $null }
+  if ($script:fx -and $null -ne $label) { Emit @{ type = 'key'; keys = @($label); rect = (Caret-Or-Focus) } }
+  try { [RcDesk]::Chord($m.ToArray(), $k) }
+  catch { $script:pre = $null; if ([RcDesk]::InputBlocked()) { throw 'INPUT_LOCKED' }; throw }
   $res = $null; if ($on) { $res = Obs-Post $obs }
   return @{ ok = $true; sentTo = $to; foreground = (Window-Info ([RcDesk]::GetForegroundWindow())); obs = $res }
 }
-function Do-UiaTree($window, $depth, $max) {
+function Do-UiaTree($fk, $window, $depth, $max) {
   $hwnd = if ($null -ne $window -and [long]$window -ne 0) { [IntPtr][long]$window } else { [RcDesk]::GetForegroundWindow() }
   if ($hwnd -eq [IntPtr]::Zero) { throw 'no foreground window' }
   if ([RcDesk]::IsHungAppWindow($hwnd)) { throw 'that window is not responding (hung); UI Automation would block - try again later' }
   $depth = [Math]::Max(0, [Math]::Min(12, [int]$depth)); $max = [Math]::Max(1, [Math]::Min(1000, [int]$max))
-  $nodes = @(foreach ($i in [RcUia]::Tree($hwnd, $depth, $max)) {
-    @{ ref = $i.ref; parent = $i.parent; level = $i.level; name = $i.name; controlType = $i.controlType; automationId = $i.automationId; className = $i.className; enabled = $i.enabled; offscreen = $i.offscreen; password = $i.password; x = $i.x; y = $i.y; w = $i.w; h = $i.h; hwnd = $i.hwnd; pid = $i.pid }
+  $nodes = @(foreach ($i in [RcUia]::Tree([string]$fk, $hwnd, $depth, $max)) {
+    $n = @{ ref = $i.ref; parent = $i.parent; level = $i.level; name = $i.name; controlType = $i.controlType; automationId = $i.automationId; className = $i.className; enabled = $i.enabled; offscreen = $i.offscreen; password = $i.password; x = $i.x; y = $i.y; w = $i.w; h = $i.h; hwnd = $i.hwnd; pid = $i.pid }
+    if ($i.more -gt 0) { $n.more = $i.more }
+    if ($null -ne $i.toggle) { $n.toggle = $i.toggle }
+    if ($null -ne $i.expand) { $n.expand = $i.expand }
+    if ($i.hasSelected) { $n.selected = $i.selected }
+    if ($null -ne $i.value) { $n.value = $i.value }
+    if ($i.settable) { $n.settable = $true }
+    if ($i.focused) { $n.focused = $true }
+    if ($i.invokable) { $n.invokable = $true }
+    if ($i.scrollV -and $i.scrollH) { $n.scroll = 'both' } elseif ($i.scrollV) { $n.scroll = 'v' } elseif ($i.scrollH) { $n.scroll = 'h' }
+    $n
   })
-  return @{ ok = $true; window = (Window-Info $hwnd); nodes = $nodes; truncated = [RcUia]::LastTruncated }
+  return @{ ok = $true; window = (Window-Info $hwnd); nodes = $nodes; truncated = [RcUia]::LastTruncated; depthCut = [RcUia]::LastDepthCut; depth = $depth }
 }
-function Do-UiaAction($ref, $action, $value, $obs) {
+function Do-UiaAction($fk, $ref, $action, $value, $obs) {
   $key = [int]$ref
   $on = Obs-On $obs
-  if ($on) { [RcUia]::WatchRef($key); Obs-Pre $null $null }
-  if ($script:fx) {
-    $rr = $null; try { $q = [RcUia]::RefRect($key); $rr = @{ x = $q[0]; y = $q[1]; w = $q[2]; h = $q[3] } } catch {}
-    Emit @{ type = 'target'; rect = $rr; action = [string]$action; name = [RcUia]::RefName($key) }
+  if ($on) {
+    [RcUia]::WatchRef([string]$fk, $key)
+    # 控件动作不要求窗口在前台、也不要求没被挡住：比对范围取读到这个 ref 的那个窗口自己画的内容
+    $rw = [IntPtr][long]([RcUia]::RefWindow([string]$fk, $key))
+    $bgw = $null; if ($rw -ne [IntPtr]::Zero -and [RcDesk]::GetForegroundWindow() -ne $rw) { $bgw = $rw }
+    Obs-Pre $null $null $bgw
   }
-  [RcUia]::ActRef($key, [string]$action, [string]$value)
+  if ($script:fx) {
+    $rr = $null; try { $q = [RcUia]::RefRect([string]$fk, $key); $rr = @{ x = $q[0]; y = $q[1]; w = $q[2]; h = $q[3] } } catch {}
+    Emit @{ type = 'target'; rect = $rr; action = [string]$action; name = [RcUia]::RefName([string]$fk, $key) }
+  }
+  try { [RcUia]::ActRef([string]$fk, $key, [string]$action, [string]$value) } catch { $script:pre = $null; throw }
   $res = $null; if ($on) { $res = Obs-Post $obs }
   return @{ ok = $true; ref = $key; action = [string]$action; obs = $res }
 }
+# 这一步要动的是哪个程序（「按应用授权」时先问这个）
+function App-Info($h) {
+  if ($null -eq $h -or $h -eq [IntPtr]::Zero) { return $null }
+  $root = [RcDesk]::GetAncestor($h, 2); if ($root -eq [IntPtr]::Zero) { $root = $h }
+  $w = Window-Info $root
+  if ($null -eq $w) { return $null }
+  $path = $w.path; $name = $w.process
+  $pids = [RcDesk]::AppPids($root)
+  if ($pids.Count -gt 0 -and [int]$pids[0] -ne [int]$w.pid) { try { $pr = Get-Process -Id ([int]$pids[0]) -ErrorAction Stop; $name = $pr.ProcessName; try { $path = $pr.Path } catch {} } catch {} }
+  $desc = ''; if ($path) { try { $desc = [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo([string]$path).FileDescription } catch {} }
+  return @{ hwnd = [long]$root; title = $w.title; process = $name; path = $path; description = $desc; elevated = [RcDesk]::Higher([uint32]$w.pid) }
+}
+function Do-Probe($c) {
+  $h = [IntPtr]::Zero
+  switch ([string]$c.what) {
+    'window' { if ($null -ne $c.window -and [long]$c.window -ne 0) { $h = [IntPtr][long]$c.window } else { $h = [RcDesk]::GetForegroundWindow() } }
+    'ref'    { $h = [IntPtr][long]([RcUia]::RefWindow([string]$c.fk, [int]$c.ref)) }
+    'point'  {
+      if ([string]$c.delivery -eq 'background' -and $null -ne $c.win -and [long]$c.win -ne 0) { $h = [IntPtr][long]$c.win }
+      else { $p = Resolve-Point $c $null; $h = [RcDesk]::RootAt($p.x, $p.y) }
+    }
+    default  { $h = [RcDesk]::GetForegroundWindow() }
+  }
+  return @{ ok = $true; app = (App-Info $h); locked = [RcDesk]::InputBlocked() }
+}
+# 急停与真人输入的钩子：源码在另一个文件里，装不上（被安全软件拦、系统不允许）不影响别的功能
+function Do-Hooks($c) {
+  if (-not $script:hooks -and -not $script:hookTried) {
+    $script:hookTried = $true
+    try {
+      Add-Type -TypeDefinition ([System.IO.File]::ReadAllText([string]$c.file)) -ReferencedAssemblies System.Windows.Forms
+      [RcHook]::Start()
+      for ($i = 0; $i -lt 40 -and -not [RcHook]::Started; $i++) { Start-Sleep -Milliseconds 25 }
+      $script:hooks = [bool][RcHook]::Ready
+      if ($script:hooks) {
+        [RcDesk]::StopCheck = [Delegate]::CreateDelegate([Func[bool]], [RcHook].GetMethod('Stopped'))
+        [RcDesk]::HumanKeys = [Delegate]::CreateDelegate([Func[int]], [RcHook].GetMethod('KeyCount'))
+      } else { $script:hookError = 'hook install failed' }
+    } catch { $script:hooks = $false; $script:hookError = $_.Exception.Message }
+  }
+  if ($script:hooks) { [RcHook]::EscOn = [bool]$c.esc }
+  return @{ ok = $true; hooks = [bool]$script:hooks; error = [string]$script:hookError }
+}
 $script:maxPx = 1568; $script:maxTok = 1568; $script:fx = $false
+$script:hooks = $false; $script:hookTried = $false; $script:hookError = ''; $script:sigWin = $null; $script:vptr = $null
+# 会动到东西的指令：急停生效期间一律不做；做的时候告诉钩子「正在动手」（这段时间按 Esc 才算急停）
+$actingOps = @('pointer', 'type', 'chord', 'launch', 'focus_window', 'set_window', 'close_window', 'uia_action')
 [Console]::Out.WriteLine('{"ready":true}')
 while ($true) {
   $line = [Console]::In.ReadLine()
@@ -987,30 +1591,40 @@ while ($true) {
   $c = $null
   try { $c = $line | ConvertFrom-Json } catch { [Console]::Out.WriteLine('{"id":0,"ok":false,"error":"bad json"}'); continue }
   $id = $c.id; $r = $null
+  $acting = $actingOps -contains [string]$c.op
   try {
     if ($null -ne $c.maxPx) { $script:maxPx = [int]$c.maxPx; $script:maxTok = [int]$c.maxTok }
     $script:fx = [bool]$c.emitEvents
-    switch ($c.op) {
-      'shot'     { $r = Do-Shot $c.display $c.grid $c.window }
-      'zoom'     { $r = Do-Zoom $c.display $c.window $c.ox $c.oy $c.rx $c.ry $c.rw $c.rh }
-      'pointer'  { $r = Do-Pointer $c }
-      'type'     { $r = Do-Type $c.text $c.obs $c.target $c.delay }
-      'chord'    { $r = Do-Chord $c.mods $c.key $c.char $c.obs $c.label $c.target }
-      'displays' { $r = @{ ok = $true; displays = (Do-Displays) } }
-      'cursor'   { $r = Do-Cursor }
-      'windows'  { $r = @{ ok = $true; windows = (Do-Windows) } }
-      'active'   { $r = @{ ok = $true; window = (Do-Active) } }
-      'processes'{ $r = @{ ok = $true; processes = (Do-Processes) } }
-      'launch'   { $r = Do-Launch $c.file $c.argline $c.cwd $c.obs }
-      'focus_window' { $r = Do-FocusWindow $c.window $c.obs }
-      'set_window' { $r = Do-SetWindow $c.window $c.x $c.y $c.w $c.h }
-      'close_window' { $r = Do-CloseWindow $c.window }
-      'uia_tree' { $r = Do-UiaTree $c.window $c.depth $c.max }
-      'uia_action' { $r = Do-UiaAction $c.ref $c.action $c.value $c.obs }
-      default    { $r = @{ ok = $false; error = ('unknown op: ' + [string]$c.op) } }
-    }
+    if ($acting -and [RcDesk]::Stopped()) { throw 'ESC_STOP' }
+    if ($acting -and $script:hooks) { [RcHook]::Begin() }
+    try {
+      switch ($c.op) {
+        'shot'     { $r = Do-Shot $c.display $c.grid $c.window $c.native $c.popups }
+        'zoom'     { $r = Do-Zoom $c.display $c.window $c.ox $c.oy $c.rx $c.ry $c.rw $c.rh }
+        'pointer'  { $r = Do-Pointer $c }
+        'type'     { $r = Do-Type $c.text $c.obs $c.target $c.delay $c.delivery }
+        'chord'    { $r = Do-Chord $c.mods $c.key $c.char $c.obs $c.label $c.target $c.delivery }
+        'displays' { $r = @{ ok = $true; displays = (Do-Displays) } }
+        'cursor'   { $r = Do-Cursor }
+        'windows'  { $r = @{ ok = $true; windows = (Do-Windows) } }
+        'active'   { $r = @{ ok = $true; window = (Do-Active) } }
+        'processes'{ $r = @{ ok = $true; processes = (Do-Processes) } }
+        'launch'   { $r = Do-Launch $c.file $c.argline $c.cwd $c.obs }
+        'focus_window' { $r = Do-FocusWindow $c.window $c.obs }
+        'set_window' { $r = Do-SetWindow $c.window $c.x $c.y $c.w $c.h $c.state }
+        'close_window' { $r = Do-CloseWindow $c.window }
+        'uia_tree' { $r = Do-UiaTree $c.fk $c.window $c.depth $c.max }
+        'uia_action' { $r = Do-UiaAction $c.fk $c.ref $c.action $c.value $c.obs }
+        'probe'    { $r = Do-Probe $c }
+        'hooks'    { $r = Do-Hooks $c }
+        'status'   { $r = @{ ok = $true; locked = [RcDesk]::InputBlocked(); hooks = [bool]$script:hooks } }
+        default    { $r = @{ ok = $false; error = ('unknown op: ' + [string]$c.op) } }
+      }
+    } finally { if ($acting -and $script:hooks) { [RcHook]::End() } }
   } catch { $r = @{ ok = $false; error = $_.Exception.Message } }
   $r["id"] = $id
+  # 真人按键 / 点击的累计次数：上层据此提醒「截图之后用户自己动过」
+  if ($script:hooks) { $r["hum"] = @([int][RcHook]::Keys, [int][RcHook]::Clicks) }
   [Console]::Out.WriteLine(($r | ConvertTo-Json -Compress -Depth 6))
 }
 `;

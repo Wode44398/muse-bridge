@@ -119,6 +119,33 @@ export function buildRefDigest(src: RefSource, budget = REF_BUDGET): string {
   return out.join("\n\n");
 }
 
+// 引用对话的全文（bridge 里别家的输入栏引用 dimensio 的会话：bridge 把它整理成一份 Markdown 当附件挂过去，
+// 接口 GET /api/sessions/:id/quote-turns）：双方正文按先后排，不压缩、不截断。取法同上面的摘要——只要用户看得见的
+// （visibleMessages；思考、工具调用与输出、给模型的注入都不要），用户的话用界面上那份（displayText，不含附在后面的引用摘要），
+// 插话照登成用户的话。同一方连着几段（一轮里工具调用前后的几段答复）并成一段。
+export interface QuoteTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+export function quoteTurns(messages: Msg[]): QuoteTurn[] {
+  const out: QuoteTurn[] = [];
+  const put = (role: QuoteTurn["role"], text: string) => {
+    const s = text.trim();
+    if (!s) return;
+    const last = out.at(-1);
+    if (last?.role === role) last.text += `\n\n${s}`;
+    else out.push({ role, text: s });
+  };
+  for (const m of visibleMessages(messages)) {
+    if (m.role === "user") {
+      if (m.origin === "harness") continue;
+      if (!m.content.some((b) => b.t === "text")) continue; // 只有工具结果
+      put("user", typeof m.displayText === "string" ? m.displayText : textOf(m));
+    } else if (m.role === "assistant") put("assistant", textOf(m));
+  }
+  return out;
+}
+
 // 请求里的 refs → 摘要（去重、去掉引用自己、最多 MAX_REFS 个；已经不在的会话跳过）。live：内存里在跑的会话优先（比盘上新）
 export async function referenceDigests(
   raw: unknown,

@@ -206,6 +206,11 @@
      于是任何一处超宽内容（宽表格、长公式、宽卡片）都能把【整条会话】变成可左右拖的画布。
      超宽内容各自在自己身上横滚（见 Thread 里 pre / table 的规则），这里只做兜底闸。 */
   .scroll { flex: 1; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding-bottom: calc(var(--composer-h, 84px) + 8px); }
+  /* 对话列的拇指不常显（维护者 12-13）：Claude 页其余滚动条照官方常显，唯独这一条右缘就是和工作区的接缝，
+     常显的拇指在那儿立成一道竖线、像把两栏隔开。改回全站那套浮隐：滚动时、鼠标移到滚条上时
+     lib/scrollbars.js 挂 data-sb 才显形，停下 1 秒再隐身。槽宽不变（--sb-w 照量），不重排。
+     优先级 0,3,1 压过 app.css 里 .claude-slide 的常显色与悬停色（0,2,1）。 */
+  .scroll:not([data-sb])::-webkit-scrollbar-thumb { background-color: transparent; }
   /* 官方 /code 转录渐隐尺寸：顶带 32px、底带 48px（桌面原值）。底带要钉在输入卡片上沿——官方是
      scroller 高 100%+On、strip bottom:On；这里等价物是 .scroll 的 padding-bottom（= 卡片高 + 8），而
      Chromium 的 sticky 约束框已经扣掉滚动容器自身的 padding（实测 bottom 写成卡片高会离卡片再高一个

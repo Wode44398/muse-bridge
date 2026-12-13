@@ -111,7 +111,29 @@ async function fakeBridge(t: TestContext): Promise<{ api: string; ops: Record<st
     if (body.op === "fs.list") return send(200, { ok: true, device: who, result: { path: body.args.path, entries: [{ name: "a.txt", type: "file", size: 3 }, { name: "sub", type: "dir" }] } });
     const a = String(body.args.action);
     if (dev.client.tier === "observe" && a !== "screenshot") return send(200, { ok: false, error: "当前是只观察模式，不能执行 " + a });
-    if (a === "screenshot") return send(200, { ok: true, device: who, result: { image: PNG_1PX, mimeType: "image/png", fw: 1280, fh: 720, w: 2560, h: 1440 } });
+    if (a === "screenshot") {
+      // 按窗口截图：附带弹出层小图（regions）
+      const regions = body.args.window ? [{ id: "p1", hwnd: 99, title: "", className: "#32768", image: PNG_1PX, mimeType: "image/jpeg", fw: 200, fh: 300 }] : undefined;
+      return send(200, { ok: true, device: who, result: { image: PNG_1PX, mimeType: "image/png", fw: 1280, fh: 720, w: 2560, h: 1440, ...(regions ? { window: body.args.window, regions } : {}) } });
+    }
+    if (a === "uia_tree") {
+      // 执行层按广度优先给、带 parent：排版要排回一棵树
+      return send(200, {
+        ok: true, device: who,
+        result: {
+          window: { hwnd: 7, title: "Notepad", process: "notepad.exe" }, depth: 4,
+          nodes: [
+            { ref: 1, controlType: "Window", name: "Notepad" },
+            { ref: 2, parent: 1, controlType: "MenuBar", name: "Menu", more: 3 },
+            { ref: 3, parent: 1, controlType: "Edit", name: "Text", value: "hello", settable: true, focused: true },
+            { ref: 4, parent: 2, controlType: "MenuItem", name: "File", expand: "Collapsed" },
+          ],
+        },
+      });
+    }
+    if (a === "drag") {
+      return send(200, { ok: true, device: who, result: { ok: true, action: "drag", at: [10, 20], to: [300, 40], landed: "Pane \"Canvas\"", delivery: "background", how: "message", verify: { changed: false, stable: true, settledMs: 300 } } });
+    }
     if (a === "windows") return send(200, { ok: true, device: who, result: { windows: [{ hwnd: 1, title: "记事本" }, { hwnd: 2, title: "Excel" }] } });
     if (a === "uia_action") {
       return send(200, {
@@ -190,6 +212,26 @@ test("status 与桌面动作走内部接口：凭据、by / frameKey = dimensio�
     assert.ok(ev.dataUri?.startsWith("data:image/png;base64,"));
     assert.deepEqual(bridge.ops[0], { op: "desktop", args: { action: "screenshot", frameKey: "dimensio" }, timeoutMs: 45_000, by: "dimensio", device: "台式机" });
 
+    // 按窗口截图带弹出层小图：小图跟在主图后面进 feedback，文字说明编号和 shot
+    const popup = await deviceInspectTool.run({ action: "screenshot", window: 7, device: "台式机" }, ctx);
+    assert.equal(popup.feedback?.length, 2);
+    assert.match(textOf(popup), /image 2 = menu p1 \(200×300, hwnd 99\): .*shot:"p1"/);
+
+    // uia_tree：广度优先的节点按 parent 排回树，状态字段写出来
+    const tree = textOf(await deviceInspectTool.run({ action: "uia_tree", device: "台式机" }, ctx));
+    assert.match(tree, /\[ref1\] Window "Notepad"\n {2}\[ref2\] MenuBar "Menu"\n {4}\[ref4\] MenuItem "File" \(collapsed\)\n {4}… \(3 more children not listed\)\n {2}\[ref3\] Edit "Text" \(editable, focused\) value="hello"/);
+    assert.match(tree, /keyboard focus is on \[ref3\]/);
+
+    // drag：新参数原样转给设备；后台按坐标没变化时给出换法
+    const drag = await deviceActTool.run({ action: "drag", x: 10, y: 20, to_x: 300, to_y: 40, path: [[100, 30]], delivery: "background", device: "台式机" }, ctx);
+    assert.match(textOf(drag), /Dragged \(10, 20\) to \(300, 40\) → landed on Pane "Canvas" \(background delivery: sent mouse messages/);
+    assert.match(textOf(drag), /nothing changed after dragging/);
+    assert.match(textOf(drag), /delivery:"foreground"/);
+    assert.deepEqual(bridge.ops.at(-1)!.args.path, [[100, 30]]);
+    for (const k of ["to_x", "to_y", "to_ref", "path", "shot", "delivery", "state", "amount_x"]) assert.ok(k in (deviceActTool.def.parameters as any).properties, k);
+    assert.ok((deviceActTool.def.parameters as any).properties.actions.items.properties.action.enum.includes("drag"));
+    const opsBefore = bridge.ops.length;
+
     // windows 的 query 在本地过滤
     const wins = await deviceInspectTool.run({ action: "windows", device: "dev-pc", query: "记事" }, ctx);
     assert.match(textOf(wins), /记事本/);
@@ -200,14 +242,14 @@ test("status 与桌面动作走内部接口：凭据、by / frameKey = dimensio�
     assert.equal(uia.ok, true);
     assert.match(textOf(uia), /Ran invoke on ref3/);
     assert.match(textOf(uia), /opened window "Save As" \(notepad\.exe\)/);
-    assert.deepEqual(bridge.ops[2].args, { action: "uia_action", uiaAction: "invoke", ref: 3, frameKey: "dimensio" });
+    assert.deepEqual(bridge.ops[opsBefore + 1].args, { action: "uia_action", uiaAction: "invoke", ref: 3, frameKey: "dimensio" });
 
     // batch 中途停下：每一步照排、整体算失败（不能吞成一句 had no effect）
     const batch = await deviceActTool.run({ action: "batch", device: "台式机", actions: [{ action: "key", keys: "Ctrl+S" }, { action: "click", x: 9999, y: 1 }] }, ctx);
     assert.equal(batch.ok, false);
     assert.match(textOf(batch), /Batch 1\/2 steps done \(stopped at the first error\)/);
     assert.match(textOf(batch), /step 2 click failed: out of frame/);
-    assert.equal(bridge.ops[3].timeoutMs, 120_000);
+    assert.equal(bridge.ops[opsBefore + 2].timeoutMs, 120_000);
 
     // 只观察档的设备上动手：设备原话 + 怎么改；找不到的设备原话照给
     const denied = await deviceActTool.run({ action: "click", x: 10, y: 10, device: "laptop" }, ctx);

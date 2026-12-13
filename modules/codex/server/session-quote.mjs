@@ -1,11 +1,11 @@
 // Codex 引用线程：侧栏把一条线程拖进输入栏 / 另一条线程时，把那条线程双方的正文整理成 Markdown，
 // 落进调用者自己的 uploads，当附件挂进输入栏；发送时路径进提示词，Codex 按需去读。
-// 同 Claude 的 /api/session/quote、Antigravity 的 session-quote.mjs（存盘名格式一致：<时间戳>-chatref-<id>--<标题>.md）。
+// 同 Claude 的 /api/session/quote、Antigravity 的 session-quote.mjs（存盘名四家一致，见 @bridge/core/runtime/chat-ref.mjs）。
 
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { sanitizeName } from '@bridge/core/runtime/paths.mjs';
+import { chatRefFileName } from '@bridge/core/runtime/chat-ref.mjs';
 import * as codexHist from './codex-history.mjs';
 
 const trimTitle = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -55,10 +55,8 @@ export async function quoteCodexThread(ctx, { id = '', title = '' } = {}) {
   if (!turns.length) throw Object.assign(new Error('这条线程还没有内容'), { status: 422 });
   const finalTitle = trimTitle(title) || trimTitle(conv.title) || ('线程 ' + sid.slice(0, 8));
   mkdirSync(ctx.uploads, { recursive: true });
-  const safeId = sid.replace(/[^A-Za-z0-9_-]/g, '_').replace(/--+/g, '-');
-  const safeTitle = sanitizeName(finalTitle.replace(/[\\/]+/g, ' ')).replace(/[.\s]+$/, '').slice(0, 60) || 'conversation';
-  const file = `${Date.now()}-chatref-${safeId}--${safeTitle}.md`;
+  const { file, name: safeTitle } = chatRefFileName({ agent: 'codex', id: sid, title: finalTitle });
   const dest = path.join(ctx.uploads, file);
   await writeFile(dest, codexThreadMarkdown(turns, { id: sid, title: finalTitle, at: new Date() }), 'utf8');
-  return { ok: true, path: dest, name: safeTitle, file, count: turns.length, id: sid };
+  return { ok: true, path: dest, name: safeTitle, file, count: turns.length, id: sid, agent: 'codex' };
 }

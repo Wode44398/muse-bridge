@@ -1,0 +1,61 @@
+// 面板自己的线稿图标：20 网格、线宽 1.5、圆头圆角，一套画法。四家 agent 用各自的标志（Who.svelte），文件用工作空间的文件图标。
+// 没有拿汉字当图标的地方；键帽上的字（↵、Tab、Esc）是键名，不是图标。
+export const ICONS = {
+  // 范围
+  search: '<circle cx="9" cy="9" r="5.25"/><path d="m13 13 3.75 3.75"/>',
+  cmd: '<path d="m4.75 6.5 4 3.5-4 3.5"/><path d="M11 14h4.5"/>',
+  bubble: '<path d="M4 5.75A1.75 1.75 0 0 1 5.75 4h8.5A1.75 1.75 0 0 1 16 5.75v6a1.75 1.75 0 0 1-1.75 1.75H9.5l-3.25 2.75V13.5h-.5A1.75 1.75 0 0 1 4 11.75Z"/>',
+  doc: '<path d="M6.25 3.25h5l3.5 3.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-7a1.5 1.5 0 0 1-1.5-1.5V4.75a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M11 3.5V7h3.5"/>',
+  sliders: '<path d="M3.5 6.5h6M13.5 6.5h3M3.5 13.5h3M10.5 13.5h6"/><circle cx="11.5" cy="6.5" r="2"/><circle cx="8.5" cy="13.5" r="2"/>',
+  book: '<path d="M4.5 15.25V5a1.75 1.75 0 0 1 1.75-1.75h9.25v10.5H6.25a1.75 1.75 0 0 0-1.75 1.75Zm0 0A1.5 1.5 0 0 0 6 16.75h9.5"/>',
+  // 条目种类
+  grid: '<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/>',
+  clock: '<circle cx="10" cy="10" r="6.5"/><path d="M10 6.25V10l2.5 1.75"/>',
+  plus: '<path d="M10 4.5v11M4.5 10h11"/>',
+  stop: '<rect x="5.25" y="5.25" width="9.5" height="9.5" rx="2"/>',
+  pause: '<path d="M7.25 5v10M12.75 5v10"/>',
+  person: '<circle cx="10" cy="7" r="3"/><path d="M4.25 16.25c.6-2.7 2.7-4.25 5.75-4.25s5.15 1.55 5.75 4.25"/>',
+  gauge: '<path d="M4.4 14.5a6.5 6.5 0 1 1 11.2 0"/><path d="m10 11 2.75-3.25"/>',
+  nodes: '<circle cx="10" cy="5" r="1.9"/><circle cx="5" cy="14.5" r="1.9"/><circle cx="15" cy="14.5" r="1.9"/><path d="M9.1 6.7 5.9 12.8M10.9 6.7l3.2 6.1"/>',
+  image: '<rect x="3.5" y="4.5" width="13" height="11" rx="2"/><circle cx="7.5" cy="8.25" r="1.25"/><path d="m4 14 3.75-3.5 2.75 2.5 2-1.75 3.5 3"/>',
+  halfmoon: '<path d="M15.75 11.6A6.25 6.25 0 0 1 8.4 4.25a6.25 6.25 0 1 0 7.35 7.35Z"/>',
+  split: '<rect x="3.5" y="4.5" width="13" height="11" rx="2"/><path d="M10 4.5v11"/>',
+  phone: '<rect x="6" y="3.25" width="8" height="13.5" rx="2"/><path d="M9 14.25h2"/>',
+  refresh: '<path d="M15.5 10a5.5 5.5 0 0 1-9.6 3.65M4.5 10a5.5 5.5 0 0 1 9.6-3.65"/><path d="M14.25 3.5v3h-3M5.75 16.5v-3h3"/>',
+  copy: '<rect x="7" y="7" width="9" height="9" rx="2"/><path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7"/>',
+  pulse: '<path d="M3 10.5h3l1.75-4.5 3 8.5 2-5.5 1 1.5h3.25"/>',
+  power: '<path d="M10 3.5v6"/><path d="M6.3 5.9a6 6 0 1 0 7.4 0"/>',
+  // 动作
+  play: '<path d="M7 4.9v10.2a.6.6 0 0 0 .92.5l7.9-5.1a.6.6 0 0 0 0-1l-7.9-5.1a.6.6 0 0 0-.92.5Z"/>',
+  warn: '<path d="M10 3.75 17 16H3Z"/><path d="M10 8.5V12M10 14v.1"/>',
+  open: '<path d="M7 13 13.5 6.5"/><path d="M8 6.25h5.75V12"/>',
+  window: '<rect x="3.5" y="5" width="10.5" height="9" rx="1.75"/><path d="M7 16.5h8a1.75 1.75 0 0 0 1.75-1.75V8"/>',
+  pencil: '<path d="m4.5 15.5.6-3.1 7.7-7.7a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2l-7.7 7.7Z"/><path d="m11.5 6 2.5 2.5"/>',
+  box: '<rect x="3.25" y="4" width="13.5" height="3.5" rx="1"/><path d="M4.5 7.5v7A1.5 1.5 0 0 0 6 16h8a1.5 1.5 0 0 0 1.5-1.5v-7M8.25 10.75h3.5"/>',
+  check: '<path d="m4.75 10.5 3.5 3.5 7-8"/>',
+  x: '<path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/>',
+  eye: '<path d="M2.75 10S5.5 5 10 5s7.25 5 7.25 5-2.75 5-7.25 5-7.25-5-7.25-5Z"/><circle cx="10" cy="10" r="2.25"/>',
+  clip: '<path d="m15.5 9.6-5.6 5.6a3.5 3.5 0 0 1-5-5l6-6a2.4 2.4 0 0 1 3.4 3.4l-5.9 5.9a1.2 1.2 0 0 1-1.7-1.7l5.3-5.3"/>',
+  folder: '<path d="M3.25 6.25A1.75 1.75 0 0 1 5 4.5h3l1.75 2H15a1.75 1.75 0 0 1 1.75 1.75v5.5A1.75 1.75 0 0 1 15 15.5H5a1.75 1.75 0 0 1-1.75-1.75Z"/>',
+  send: '<path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9"/>',
+  ask: '<path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9"/>',
+  switch: '<rect x="2.75" y="6" width="14.5" height="8" rx="4"/><circle cx="13.25" cy="10" r="2"/>',
+  dot: '<circle cx="10" cy="10" r="5.75"/><circle cx="10" cy="10" r="2.5" fill="currentColor" stroke="none"/>',
+  ring: '<circle cx="10" cy="10" r="5.75"/>',
+  down: '<path d="m5.5 8 4.5 4.5L14.5 8"/>',
+  right: '<path d="m8 5.5 4.5 4.5L8 14.5"/>',
+  trash: '<path d="M4.5 6h11M8 6V4.5h4V6M6 6l.6 9a1.5 1.5 0 0 0 1.5 1.4h3.8a1.5 1.5 0 0 0 1.5-1.4L14 6"/>',
+  globe: '<circle cx="10" cy="10" r="6.5"/><path d="M3.5 10h13M10 3.5c2 2 2.75 4.1 2.75 6.5S12 14.5 10 16.5C8 14.5 7.25 12.4 7.25 10S8 5.5 10 3.5Z"/>',
+  quote: '<path d="M4.5 12.5h3v-3h-3v-.5A3.25 3.25 0 0 1 7.75 5.75M11.5 12.5h3v-3h-3v-.5a3.25 3.25 0 0 1 3.25-3.25"/>',
+  link: '<path d="M8.5 11.5a3 3 0 0 0 4.25 0l2.5-2.5A3 3 0 0 0 11 4.75l-1 1M11.5 8.5a3 3 0 0 0-4.25 0l-2.5 2.5A3 3 0 0 0 9 15.25l1-1"/>',
+  undo: '<path d="M7.5 5 4.25 8.25 7.5 11.5"/><path d="M4.5 8.25h7a4 4 0 0 1 0 8H9"/>',
+  // 运行中的会话在做什么
+  shell: '<path d="m4.75 6.5 4 3.5-4 3.5"/><path d="M11 14h4.5"/>',
+  edit: '<path d="m4.5 15.5.6-3.1 7.7-7.7a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2l-7.7 7.7Z"/>',
+  read: '<path d="M6.25 3.25h5l3.5 3.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-7a1.5 1.5 0 0 1-1.5-1.5V4.75a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M7.5 10h5M7.5 13h3"/>',
+  think: '<circle cx="5.5" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="10" r="1.1" fill="currentColor" stroke="none"/>',
+  // 一句话 → 操作
+  parse: '<path d="M3.5 6h6M3.5 10h4M3.5 14h5"/><path d="m12.25 7 3.5 3-3.5 3"/>',
+};
+
+export const KIND_ICON = { cmd: 'cmd', setting: 'sliders', page: 'grid', routine: 'clock', manual: 'book', ask: 'send', nl: 'parse', more: 'down', opt: 'ring' };

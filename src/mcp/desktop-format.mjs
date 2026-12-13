@@ -4,9 +4,18 @@
 export const COORD_RULES =
   '坐标规则：x,y 一律是【最近一次 screenshot 那张图里读到的像素】（图左上角为 0,0），缩放与屏幕位置由工具换算，' +
   '不用自己乘倍数；超出那张图的范围会直接报错。窗口截图（window=hwnd）之后窗口被挪动也照样点得准。' +
+  '按窗口截图时，它开着的菜单 / 下拉 / 名下对话框会各附一张小图（编号 p1、p2…）：要点小图里的东西，坐标按那张小图读、再带上 shot:"p1"。' +
   'zoom 只是把一块区域放大看清，坐标仍按 screenshot 那张图。能用 uia_tree 的 ref 就别用坐标：click 传 ref 会点那个控件的中心。';
 
-const POINTER_LABEL = { move: '移到', click: '点击', double_click: '双击', triple_click: '三击', right_click: '右键', scroll: '滚动' };
+// 指针怎么投递（act 的 delivery）
+export const DELIVERY_RULES =
+  '指针动作（click / double_click / right_click / scroll / drag / move）有两种投递方式，用 delivery 选，不写就按这台电脑的设置（默认前台）：' +
+  'foreground＝真鼠标滑过去点，和人操作一样、兼容性最好，但会占用鼠标、把目标窗口提到前面；' +
+  'background＝鼠标消息直接投给目标窗口，不动真鼠标、不换前台、窗口被挡住也能点——用户正在用这台电脑时、或不想打扰前台时用它；' +
+  '按 ref 点时会先走控件自己的默认动作（最稳），按坐标点时个别控件收到消息也不认，所以后台点完要看「结果」，没变化就换 ref / uia_action，或改回 foreground。' +
+  '屏幕锁着时真鼠标键盘送不进去，指针会自动改走后台；type / key 这时要带上 window 和 delivery:"background"（组合键不行）。';
+
+const POINTER_LABEL = { move: '移到', click: '点击', double_click: '双击', triple_click: '三击', right_click: '右键', scroll: '滚动', drag: '拖拽' };
 
 export const VERIFY_RULES =
   '每次点击/滚动/输入/按键/uia_action/launch 后，工具会等界面稳定并附上「结果」：开关了哪些窗口、前台和焦点换到哪、被点控件的状态变化、打字后的回读；' +
@@ -28,6 +37,7 @@ const STATE_NAME = { toggle: '勾选', expand: '展开', selected: '选中', ena
 const STATE_VALUE = { On: '是', Off: '否', Indeterminate: '半选', Expanded: '展开', Collapsed: '收起', PartiallyExpanded: '部分展开', LeafNode: '无子项', true: '是', false: '否' };
 const NO_CHANGE = {
   pointer: '画面、窗口、焦点和被点控件的状态都没有变化——可能没点中，或这个控件本来就不改画面；要等慢慢出现的结果（迟到的弹窗）用 expect 或 wait_for_window',
+  drag: '拖拽后画面没有变化——可能没拖动（起点不在可拖的东西上，或这个程序不认这种拖法）',
   scroll: '滚动后画面没有变化——可能已经到头，或这里不能滚动',
   type: '输入后画面、焦点都没有变化——字可能没进任何输入框',
   key: '按键后画面、窗口和焦点都没有变化（复制这类快捷键本来就不改画面，可忽略）',
@@ -60,7 +70,7 @@ function expectLine(c) {
 // 结果确认 → 一段文字（没有 verify 字段＝老客户端或 verify:false，返回空串）
 export function verifyText(v, action) {
   if (!v) return '';
-  const kind = POINTER_LABEL[action] && action !== 'scroll' ? 'pointer' : action;
+  const kind = POINTER_LABEL[action] && action !== 'scroll' && action !== 'drag' ? 'pointer' : action;
   const parts = [];
   for (const w of v.opened || []) parts.push(`打开了窗口「${w.title}」${w.process ? `(${w.process})` : ''}`);
   for (const t of v.closed || []) parts.push(`关掉了窗口「${t}」`);
@@ -93,43 +103,111 @@ export function formatWindows(items) {
   if (!items?.length) return '没有发现可见顶层窗口。';
   return items.map((w, i) =>
     `${i + 1}. [hwnd ${w.hwnd}] ${w.title || '(无标题)'} — ${w.process || 'unknown'} pid=${w.pid}` +
-    `  rect=(${w.x},${w.y}) ${w.w}×${w.h}${w.className ? `  class=${w.className}` : ''}`,
+    (w.state === 'minimized' ? '  [最小化]' : `  rect=(${w.x},${w.y}) ${w.w}×${w.h}${w.state === 'maximized' ? ' [最大化]' : ''}`) + (w.className ? `  class=${w.className}` : ''),
   ).join('\n');
 }
 
+const cut = (v, n) => { const t = String(v ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+function uiaLine(n) {
+  const st = [];
+  if (n.toggle) st.push(n.toggle === 'On' ? '已勾选' : n.toggle === 'Off' ? '未勾选' : '半选');
+  if (n.expand && n.expand !== 'LeafNode') st.push(n.expand === 'Expanded' ? '已展开' : n.expand === 'Collapsed' ? '已收起' : '部分展开');
+  if (n.selected === true) st.push('已选中');
+  if (n.settable) st.push('可写');
+  if (n.scroll) st.push(n.scroll === 'h' ? '可横向滚动' : '可滚动');
+  if (n.focused) st.push('焦点');
+  if (n.password) st.push('密码框');
+  if (n.enabled === false) st.push('禁用');
+  if (n.offscreen) st.push('屏幕外');
+  // AutomationId 是纯数字的（WinForms 把窗口句柄填在这里）没有信息量：有名字时不列
+  const id = n.automationId && (!n.name || !/^\d+$/.test(n.automationId)) ? `id=${n.automationId}` : '';
+  const value = n.value != null && n.value !== '' && n.value !== n.name ? `值="${cut(n.value, 80)}"` : '';
+  return [`[ref${n.ref}]`, n.controlType || 'Control', n.name ? `"${cut(n.name, 80)}"` : '', st.length ? `(${st.join('，')})` : '', value, id].filter(Boolean).join(' ');
+}
+
+// 执行层是逐层取的（条数有上限时每一层都顾到）；这里按 parent 排回一棵树——子项紧跟在父项下面、缩进表示层级。
+// 老客户端的结果同样带 parent，一并排对。
 export function formatUia(result) {
-  const lines = (result.nodes || []).map((n) => {
-    const indent = '  '.repeat(Math.min(12, Number(n.level) || 0));
-    const bits = [
-      `[ref${n.ref}]`, n.controlType || 'Control', n.name ? `"${n.name}"` : '',
-      n.automationId ? `id=${n.automationId}` : '',
-      n.w || n.h ? `${n.w}×${n.h}` : '',
-      n.enabled === false ? 'disabled' : '', n.offscreen ? 'offscreen' : '',
-    ].filter(Boolean);
-    return indent + bits.join(' ');
-  });
+  const nodes = result.nodes || [];
+  const ids = new Set(nodes.map((n) => n.ref));
+  const kids = new Map();
+  const roots = [];
+  for (const n of nodes) {
+    if (n.parent && ids.has(n.parent)) { if (!kids.has(n.parent)) kids.set(n.parent, []); kids.get(n.parent).push(n); }
+    else roots.push(n);
+  }
+  const lines = [];
+  let focus = null;
+  const walk = (n, depth) => {
+    const pad = '  '.repeat(Math.min(12, depth));
+    lines.push(pad + uiaLine(n));
+    if (n.focused) focus = n;
+    for (const c of kids.get(n.ref) || []) walk(c, depth + 1);
+    if (n.more) lines.push(`${pad}  …（这里还有 ${n.more} 个子项没列出）`);
+  };
+  for (const n of roots) walk(n, 0);
   const head = result.window
     ? `窗口：[hwnd ${result.window.hwnd}] ${result.window.title || '(无标题)'} — ${result.window.process || 'unknown'}`
     : '窗口：未知';
-  return `${head}\nUI Automation 元素（ref 只对最近一次 uia_tree 有效；要点某个元素就 click 传 ref，或 uia_action invoke/set_value）：\n${lines.join('\n') || '(无可访问元素)'}` +
-    (result.truncated ? '\n\n（结果已截断；缩小 depth/max 或指定更具体窗口。）' : '');
+  // depth 字段只有新版执行层回：新版的 ref 在本会话里不重用（留最近三次读到的），老客户端每读一次从 1 重编
+  const rule = result.depth != null
+    ? 'ref 在本会话里不重用：同一个编号始终指同一个控件，控件没了或换了内容会明确报错；每个会话留最近三次读到的'
+    : 'ref 只对最近一次 uia_tree 有效';
+  const notes = [];
+  if (focus) notes.push(`键盘焦点在 [ref${focus.ref}] ${focus.controlType || ''}${focus.name ? ` "${cut(focus.name, 40)}"` : ''}`);
+  if (result.truncated) notes.push(result.depth != null ? '条数到了上限，标着「还有 N 个子项没列出」的地方没列全——加大 max，或指定更具体的窗口' : '结果已截断；缩小 depth/max 或指定更具体窗口');
+  if (result.depthCut) notes.push(`只展开到第 ${result.depth} 层，更深的没列——需要就加大 depth`);
+  return `${head}\n界面元素（${rule}；要点某个元素就 click 传 ref，或 uia_action invoke / set_value / toggle…）：\n${lines.join('\n') || '(无可访问元素)'}` +
+    (notes.length ? '\n\n' + notes.map((x) => `（${x}）`).join('\n') : '');
 }
 
 // 新版执行层回 fw/fh（坐标帧＝图片像素）；老版本远程客户端只有原图 w/h + 原点
 export function shotText(r) {
   if (r.fw) {
     const where = r.window ? `窗口 hwnd ${r.window}` : '屏幕';
-    return `截图 ${r.fw}×${r.fh}（${where}实际 ${r.w}×${r.h} 像素）。之后 click/move/scroll/zoom 的 x,y 直接用这张图里的像素。`;
+    const regs = r.regions?.length ? ` 这个窗口还开着 ${r.regions.length} 个弹出层 / 附属窗口，各附了一张小图（见下）。` : '';
+    return `截图 ${r.fw}×${r.fh}（${where}实际 ${r.w}×${r.h} 像素）。之后 click/move/scroll/drag/zoom 的 x,y 直接用这张图里的像素。${regs}`;
   }
   return `屏幕 ${r.w}×${r.h}（原点 ${r.ox},${r.oy}）。旧版客户端：坐标是原始屏幕像素、以本图左上角为 0,0；图片若被缩小显示，要按比例换算回原图像素。`;
 }
 
 const image = (r) => ({ type: 'image', data: r.image, mimeType: r.mimeType || 'image/jpeg' });
+// 弹出层小图的说明：是什么、多大、怎么点它里面的东西
+const POPUP_CLASS = { '#32768': '菜单', ComboLBox: '下拉列表', '#32770': '对话框' };
+function regionText(g) {
+  const what = POPUP_CLASS[g.className] || (g.owned && g.title ? '附属窗口' : '弹出层');
+  return `${what} ${g.id}${g.title ? `「${cut(g.title, 40)}」` : ''}（${g.fw}×${g.fh}，hwnd ${g.hwnd}）：点它里面的东西，坐标按这张小图读，并带上 shot:"${g.id}"。`;
+}
+// 一张截图的全部 content：主图 + 说明 + 各弹出层小图
+function shotContent(r) {
+  const out = [image(r), { type: 'text', text: shotText(r) }];
+  for (const g of r.regions || []) { out.push({ type: 'text', text: regionText(g) }); out.push(image(g)); }
+  return out;
+}
 
+const UIA_DEFAULT = { invoke: '按下', toggle: '切换勾选', select: '选中', expand: '展开', collapse: '收起' };
 function pointerText(r) {
   const label = POINTER_LABEL[r.action] || r.action;
-  const at = r.ref != null ? `ref${r.ref}` : Array.isArray(r.at) ? `(${r.at[0]}, ${r.at[1]})` : '';
-  return `已${label} ${at}：落在 ${r.landed || '未知位置'}`;
+  const spot = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? `ref${v.ref}` : Array.isArray(v) ? `(${v[0]}, ${v[1]})` : '');
+  const at = (r.ref != null ? `ref${r.ref}` : spot(r.at)) + (r.to ? ` → ${spot(r.to)}` : '') + (r.shot ? `（小图 ${r.shot}）` : '');
+  let s = `已${label} ${at}：落在 ${r.landed || '未知位置'}`;
+  if (r.delivery === 'background') {
+    const via = String(r.how || '').startsWith('uia:') ? `走的是控件自己的「${UIA_DEFAULT[String(r.how).slice(4)] || String(r.how).slice(4)}」动作` : '投的是鼠标消息';
+    s += `（后台投递，${via}，没动真鼠标${r.covered ? '；目标当时被别的窗口挡着' : ''}）`;
+    if (r.locked) s += '\n屏幕现在锁着（或在系统安全桌面上），真鼠标送不进去，所以自动改走了后台。';
+  }
+  return s;
+}
+// 动作结果后面要补的提醒：目标程序权限更高、用户自己动过、打字被打断
+function cautions(r) {
+  const out = [];
+  if (r.elevated) out.push('提醒：目标程序是以管理员身份运行的，而桌面客户端不是——系统会不声不响地丢掉发给它的鼠标键盘输入。如果下面的结果是「没有变化」，原因多半在这里：需要用户以管理员身份启动 bridge 客户端，或由他本人操作这个窗口。');
+  if (r.interrupted) out.push(`提醒：打到一半时用户自己也在敲键盘，为免两边的字搅在一起，输入停在了第 ${r.interrupted.typed} 个字符（共 ${r.interrupted.total} 个）。先看输入框里现在是什么，再决定补打还是重来。`);
+  if (r.human) {
+    const what = [r.human.clicks ? `点了 ${r.human.clicks} 次鼠标` : '', r.human.keys ? `按了 ${r.human.keys} 次键` : ''].filter(Boolean).join('、');
+    out.push(`提醒：上次截图 / 读界面之后，用户自己${what}——画面可能已经不是你看到的样子，下一步之前先重新截图或 uia_tree。`);
+  }
+  return out;
 }
 
 const winLabel = (w) => `「${w.title || w.process || w.hwnd || '未知'}」${w.title && w.process ? `(${w.process})` : ''}`;
@@ -152,8 +230,9 @@ export function actLine(r) {
   if (r.error) return `第 ${r.step} 步 ${r.action || ''} 失败：${r.error}`;
   const a = r.action;
   if (POINTER_LABEL[a]) return pointerText(r);
-  if (a === 'type') return `已输入 ${r.chars} 个字符${sentText(r)}`;
-  if (a === 'key') return `已按 ${r.keys}${sentText(r)}`;
+  const bg = r.delivery === 'background' ? `（后台投递，没换前台${r.locked ? '；屏幕锁着，真键盘送不进去' : ''}）` : '';
+  if (a === 'type') return `已输入 ${r.chars} 个字符${sentText(r)}${bg}`;
+  if (a === 'key') return `已按 ${r.keys}${sentText(r)}${bg}`;
   if (a === 'launch') return launchText(r);
   if (a === 'wait') return '已等待';
   if (a === 'screenshot') return `截图 ${r.size || ''}`;
@@ -165,13 +244,17 @@ export function actLine(r) {
 // 动作行 + 结果确认（单步结果与 batch 每一步共用）
 export function actWithVerify(r) {
   const head = actLine(r);
-  const v = verifyText(r.verify, r.action);
-  return v ? `${head}\n${v}` : head;
+  let v = verifyText(r.verify, r.action);
+  // 后台按坐标点了却没变化：最常见的是这个控件不认消息——直接告诉模型下一步换什么
+  if (v && r.verify && !r.verify.changed && r.delivery === 'background' && r.how === 'message' && POINTER_LABEL[r.action]) {
+    v += '\n后台投的鼠标消息有些控件不认。换法：先 uia_tree 拿到 ref 再点（会走控件自己的默认动作），或用 uia_action，或这一步改成 delivery:"foreground"。';
+  }
+  return [head, v, ...cautions(r)].filter(Boolean).join('\n');
 }
 
 // 桌面工具的完整 MCP content（文字 + 图片）。action = 调用的动作名，r = 执行层结果
 export function desktopContent(action, r) {
-  if (action === 'screenshot') return [image(r), { type: 'text', text: shotText(r) }];
+  if (action === 'screenshot') return shotContent(r);
   if (action === 'zoom') {
     return [image(r), { type: 'text', text: `region=[${r.region.join(', ')}] 的放大图（${r.fw}×${r.fh}）。仅供看清细节：坐标仍以 screenshot 那张图为准，不要用这张图的像素。` }];
   }
@@ -184,7 +267,10 @@ export function desktopContent(action, r) {
     });
     out.push({ type: 'text', text: `批处理 ${r.completed}/${r.total} 步完成${r.ok ? '' : '（遇错停止）'}：\n${lines.join('\n')}` });
     for (const img of r.images || []) {
-      out.push({ type: 'text', text: img.kind === 'zoom' ? `第 ${img.step} 步放大图（仅看清细节，坐标不按它）：` : `第 ${img.step} 步截图 ${img.fw}×${img.fh}${img === r.images[r.images.length - 1] ? '（批处理结束后它就是新的坐标基准）' : ''}：` });
+      const lastShot = [...r.images].reverse().find((x) => x.kind === 'screenshot');
+      out.push({ type: 'text', text: img.kind === 'zoom' ? `第 ${img.step} 步放大图（仅看清细节，坐标不按它）：`
+        : img.kind === 'region' ? `第 ${img.step} 步截图附带的${regionText(img)}`
+          : `第 ${img.step} 步截图 ${img.fw}×${img.fh}${img === lastShot ? '（批处理结束后它就是新的坐标基准）' : ''}：` });
       out.push(image(img));
     }
     return out;
@@ -194,7 +280,7 @@ export function desktopContent(action, r) {
   }
   if (action === 'wait_for_window') return [{ type: 'text', text: `等到了（${r.waitedMs}ms）：\n${formatWindows(r.windows || [])}` }];
   const out = [{ type: 'text', text: actWithVerify({ ...r, action: r.action || action }) }];
-  if (r.screenshot) { out.push(image(r.screenshot)); out.push({ type: 'text', text: shotText(r.screenshot) }); }
+  if (r.screenshot) out.push(...shotContent(r.screenshot));
   return out;
 }
 

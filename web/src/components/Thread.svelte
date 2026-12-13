@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import { chat, answerQuestion, send, rewindToMessage, attImgFallback, openSession, retractSteer, forceSteer } from '../lib/chat.svelte.js';
   import { attVideoCover } from '../lib/chat/attachments.js';
+  import { openQuoted } from '../lib/sessionRef.svelte.js';   // 对话卡：引用的是别家的对话就去那一家的分页打开
   import { queuedThumbSrc } from '../lib/mediaProbe.js';
   import { IS_CSNAP } from '../lib/csnap.js';
   import { session, settings, prefs, ui } from '../lib/state.svelte.js';
@@ -426,8 +427,8 @@
                     <span class="u-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.2 6.6v10.8a.7.7 0 0 0 1.07.6l8.5-5.4a.7.7 0 0 0 0-1.2l-8.5-5.4a.7.7 0 0 0-1.07.6Z"/></svg></span>
                   </button>
                 {:else if a.kind === 'chat'}
-                  <!-- 引用对话（侧栏拖进来的另一条会话）：点卡＝打开被引的那段对话；快照访客只看 -->
-                  <button class="u-att u-file u-chat" disabled={IS_CSNAP || !a.quoteId} title={t('打开被引用的对话')} onclick={() => openSession(a.quoteId)}>
+                  <!-- 引用对话（拖进来的另一条会话，任何一家）：点卡＝打开被引的那段对话（Claude 自家的就地打开，别家的去那一家的分页）；快照访客只看 -->
+                  <button class="u-att u-file u-chat" disabled={IS_CSNAP || !a.quoteId} title={t('打开被引用的对话')} onclick={() => openQuoted(a, 'claude', openSession)}>
                     <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.2c0 3.9-3.6 7-8 7-1.1 0-2.2-.2-3.1-.6L4.5 20l1.2-3.5C4.6 15.3 4 13.8 4 12.2c0-3.9 3.6-7 8-7s8 3.1 8 7z"/><path d="M8.6 11h6.8M8.6 14h4.2"/></svg></span>
                     <span class="u-chat-col">
                       <span class="u-file-name">{a.name}</span>

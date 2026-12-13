@@ -70,6 +70,7 @@
   import { parsePairPayload } from './lib/pair.js';
   import LoginDialog from './components/LoginDialog.svelte';
   import Toast from './components/Toast.svelte';
+  import PaletteHost from './components/palette/PaletteHost.svelte';   // 命令面板（Ctrl+K）：全站一个，任何页面都能呼出
   import NoticeBanner from './components/NoticeBanner.svelte';
   import ConnectorAsk from './components/connector/ConnectorAsk.svelte';   // bridge 连接器的批准卡片（连接请求、会改东西的工具调用）
   import { initNotices } from './lib/notices.svelte.js';
@@ -372,6 +373,12 @@
     // 手机/网页没有 window.BridgeDesktop，这里恒不挂载，行为完全不变。
     try {
       window.BridgeDesktop?.agent?.onOpenSession?.(({ func, sessionId } = {}) => {
+        // 全局热键小窗里的面板把「要到主窗口做」的动作从这条路交过来（lib/palette/relay.js）。
+        // 老客户端的 escalate 不带 func，按内容认。
+        if (func === 'palette' || String(sessionId || '').startsWith('{"kind":')) {
+          if (!lockedPage) import('./lib/palette/relay.js').then((m) => m.relayed(sessionId)).catch(() => {});
+          return;
+        }
         if (func === 'codex') { if ((!lockedPage || WINDOW_PAGE === 'chatgpt') && screenOn('chatgpt')) ui.screen = 'chatgpt'; return; }
         // Antigravity：新壳带 func:'agy'；老壳把它的通知当 Claude 的报过来（只认会话 id）——openNoticeTarget 自己认回是哪一页
         if (func === 'agy') {
@@ -658,6 +665,9 @@
 
 <!-- 设置「Agent」页（admin：各 agent 开关 / 能否运行 / 认证；同样盖在设置页之上） -->
 {#if ui.agentsOpen}<AgentsPage />{/if}
+
+<!-- 命令面板：挂在所有分页之外，压过设置与各种表单，低于提示条与对话框 -->
+<PaletteHost />
 
 <!-- 轻量 toast（lib/toast.svelte.js）：全程常驻，底部居中一条，不拦点击 -->
 <Toast />

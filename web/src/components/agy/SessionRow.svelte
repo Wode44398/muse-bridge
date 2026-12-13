@@ -16,14 +16,16 @@
     AGY_SIDE_DT,
     CHAT_GHOST_IC,
     agySideDrag,
-    getRawAgySideDrag,
     beginAgyMouseDrag,
     endAgyMouseDrag,
-    isAgyChatRef,
-    canQuoteAgy,
-    quoteAgySession,
+    agyRefOfPayload,
+    peekAgyMouseRef,
+    readAgyMouseRef,
+    mayDropOnAgyRow,
+    quoteRefIntoAgy,
     makeAgyDragGhost,
   } from '../../lib/agy/chat-quote.svelte.js';
+  import { setSessionDT, endSessionDT } from '../../lib/sessionRef.svelte.js';
   import { drag, beginDrag, makeHold, dropZone } from '../../lib/dragdrop.svelte.js';
   import { pointer } from '../../lib/layout.svelte.js';
   import { t } from '../../lib/i18n.js';
@@ -105,19 +107,22 @@
       ev.dataTransfer.setData(AGY_SIDE_DT, JSON.stringify({ kind: 'session', id: item.sessionId }));
       ev.dataTransfer.effectAllowed = 'copy';
     } catch {}
+    // 跨家载荷：别的分页（含别的窗口）的输入栏也认得出这是 Antigravity 的一条会话
+    setSessionDT(ev, { agent: 'agy', id: item.sessionId, title: rowTitle, cwd: item.cwd || '' });
     makeAgyDragGhost(ev, rowTitle, 'session');
     beginAgyMouseDrag(rec);
   }
 
   function onDragEnd() {
     endAgyMouseDrag();
+    endSessionDT();
     rowHover = false;
   }
 
-  // 把另一条会话拖到本行松手 = 切到本条并引用拖过来的对话
+  // 把另一条会话（任何一家）拖到本行松手 = 切到本条并引用拖过来的对话
   function onRowDragOver(ev) {
-    const rec = getRawAgySideDrag();
-    if (!rec || rec.kind !== 'session' || !canQuoteAgy(rec.id, item.sessionId)) return;
+    const ref = peekAgyMouseRef(ev);
+    if (!mayDropOnAgyRow(ref, item.sessionId)) return;
     ev.preventDefault();
     ev.stopPropagation();
     try { ev.dataTransfer.dropEffect = 'copy'; } catch {}
@@ -129,23 +134,29 @@
   }
 
   async function onRowDrop(ev) {
-    const rec = getRawAgySideDrag();
-    if (!rec || rec.kind !== 'session' || !canQuoteAgy(rec.id, item.sessionId)) return;
+    const ref = peekAgyMouseRef(ev) && readAgyMouseRef(ev);
+    if (!ref) return;
     ev.preventDefault();
     ev.stopPropagation();
     rowHover = false;
+    if (!mayDropOnAgyRow(ref, item.sessionId)) return;
     if (item.sessionId !== agy.sessionId) await openAgySession(item.sessionId);
-    quoteAgySession({ id: rec.id, title: rec.title, cwd: rec.cwd });
+    quoteRefIntoAgy(ref);
   }
 
   const rowDropZone = $derived({
     key: dropKey,
     label: t('引用到「{title}」', { title: rowTitle }),
     effect: 'copy',
-    accept: (pl) => isAgyChatRef(pl) && pl.id !== item.sessionId,
+    accept: (pl) => {
+      const ref = agyRefOfPayload(pl);
+      return mayDropOnAgyRow(ref, item.sessionId);
+    },
     drop: async (pl) => {
+      const ref = agyRefOfPayload(pl);
+      if (!ref) return;
       if (item.sessionId !== agy.sessionId) await openAgySession(item.sessionId);
-      quoteAgySession({ id: pl.id, title: pl.name, cwd: pl.cwd || '' });
+      quoteRefIntoAgy(ref);
     },
   });
 

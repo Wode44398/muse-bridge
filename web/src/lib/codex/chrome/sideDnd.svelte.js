@@ -1,5 +1,6 @@
 // Codex 侧栏拖放（同 Claude / Antigravity 侧栏）：
-//   · 线程拖进输入栏或侧栏另一条线程上松手 = 引用那条线程
+//   · 线程拖进输入栏或侧栏另一条线程上松手 = 引用那条线程；别家的会话（工作组块里别家的行、别的分页 / 窗口拖来的）同样能引
+//     （跨家载荷与整理见 lib/sessionRef.svelte.js；自家线程行 dragstart 时两份载荷都写）
 //     （服务端整理成 Markdown 落进 uploads，当一张「引用的对话」附件挂进输入栏，发送时 Codex 按需去读）；
 //   · 项目行在项目列表里上下拖 = 换位置（顺序存服务端，跨设备同一份）；拖进对话区 / 输入栏 = 引用这个文件夹
 //     （一张「文件夹」附件：发送时路径列进本轮附件，Codex 自己去读里面的东西）。
@@ -8,10 +9,12 @@
 // 原地按住再松手 = 这一行的菜单。
 
 import { codex } from '../store.svelte.js';
-import { codexApi } from '../api.js';
 import { draft, focusComposer, settleAtts, addAttachments } from '../composer/atts.svelte.js';
 import { dropToast } from '../../dragdrop.svelte.js';
-import { t, tr } from '../../i18n.js';
+import { t } from '../../i18n.js';
+import {
+  isRefAgent, sessionRefOf, canQuoteInto, quoteIntoDraft, peekSessionDT, readSessionDT, dtHasSessionRef, endSessionDT,
+} from '../../sessionRef.svelte.js';
 
 export const CX_THREAD_REF = 'codex-thread';
 export const CX_SIDE_DT = 'application/x-bridge-codex-side';
@@ -70,40 +73,66 @@ export function refCxFolder({ path, name = '' } = {}) {
   return true;
 }
 
-/** 能不能把线程 id 引进「当前开着 curId 的线程」：不引自己，不重复引。 */
-export function canQuoteCx(id, curId = codex.sessionId) {
-  if (!id || id === curId) return false;
-  return !draft.atts.some((a) => a.kind === 'chat' && a.quoteId === id);
+// ── 引用对话：任何一家的会话（lib/sessionRef.svelte.js 的 { agent, id, title, cwd }）都能引进 Codex 的输入栏 ──
+// 自家线程也走这一套（agent:'codex'）；卡上带 quoteAgent，发送后对话卡点开时去那一家打开。
+
+/** 能不能把这条会话引进「当前开着 curId 的线程」：不引自己，不重复引。ref 没有 id（别的窗口拖来、dragover 时看不到是哪条）= 先放行，落下时再判。 */
+export function canQuoteRef(ref, curId = codex.sessionId) {
+  if (!ref) return false;
+  if (!ref.id) return true;
+  return canQuoteInto(draft.atts, ref, { selfAgent: 'codex', selfId: curId || '' });
 }
+/** 只给自家线程 id 的旧口子（侧栏行之间互拖）。 */
+export const canQuoteCx = (id, curId = codex.sessionId) => !!id && canQuoteRef({ agent: 'codex', id }, curId);
 
 let seq = 0;
-/** 引进当前输入栏：先放一张「整理中」的卡，服务端回来再填路径。 */
-export async function quoteCxThread({ id, title = '' }) {
-  if (!id) return false;
-  if (id === codex.sessionId) { dropToast(t('不能引用当前对话自己')); return false; }
-  if (draft.atts.some((a) => a.kind === 'chat' && a.quoteId === id)) { dropToast(t('这个对话已经引用过了')); return false; }
-  const name = title || t('（无标题）');
-  draft.atts.push({ id: 'q' + (++seq).toString(36) + Date.now().toString(36).slice(-4), name, size: 0, mime: 'text/markdown', kind: 'chat', quoteId: id, count: null, path: '', progress: 0.5, error: '', thumb: '' });
-  const live = draft.atts[draft.atts.length - 1];
+/** 引进当前输入栏：先放一张「整理中」的卡，被引的那一家整理好再填路径（lib/sessionRef 的 quoteIntoDraft）。 */
+export async function quoteRef(ref) {
+  if (!ref?.id || !isRefAgent(ref.agent)) return false;
+  const p = quoteIntoDraft(ref, {
+    list: draft.atts,
+    selfAgent: 'codex',
+    selfId: codex.sessionId || '',
+    make: (r) => ({
+      id: 'q' + (++seq).toString(36) + Date.now().toString(36).slice(-4), name: r.title || t('（无标题）'), size: 0, mime: 'text/markdown',
+      kind: 'chat', quoteId: r.id, quoteAgent: r.agent, count: null, path: '', progress: 0.5, error: '', thumb: '',
+    }),
+    fill: (live, r) => {
+      if (!r.path) throw new Error('');
+      live.path = r.path;
+      live.name = r.name || live.name;
+      live.count = Number(r.count) || 0;
+      live.progress = null;
+    },
+  });
   focusComposer();
-  try {
-    const r = await codexApi.quoteSession(id, title);
-    if (draft.atts.indexOf(live) < 0) return false;            // 整理期间被移除了
-    live.path = r?.path || '';
-    live.name = r?.name || live.name;
-    live.count = Number(r?.count) || 0;
-    live.progress = null;
-    if (!live.path) throw new Error('');
-    dropToast(t('已引用对话「{title}」', { title: live.name }));
-    return true;
-  } catch (e) {
-    const i = draft.atts.indexOf(live);
-    if (i >= 0) draft.atts.splice(i, 1);
-    const why = e?.body?.error || e?.message || '';
-    dropToast(why ? t('引用失败：{reason}', { reason: tr(why) }) : t('引用失败'));
-    return false;
-  } finally { settleAtts(); }
+  try { return await p; } finally { settleAtts(); }
 }
+/** 自家线程（{ id, title }）的旧口子。 */
+export const quoteCxThread = ({ id, title = '' }) => quoteRef({ agent: 'codex', id, title, cwd: '' });
+
+/** 手指拖来的载荷是不是一条会话（任何一家，含旧的 'codex-thread'）：是就回 ref。 */
+export const refOfPayload = (p) => sessionRefOf(p);
+
+/**
+ * 鼠标 dragover：这次拖的是不是一条能引进 curId 的会话（任何一家）。自家线程先看 Codex 自己记的那条；
+ * 别家的看 SESSION_DT（同窗口知道是哪条，别的窗口来的只知道「是一条会话」，先放行）。
+ */
+export function mouseRefOver(e, curId = codex.sessionId) {
+  const cx = dtHasCxThread(e) ? rawCxSideDrag() : null;
+  if (cx) { const ref = { agent: 'codex', id: cx.id, title: cx.title || '', cwd: '' }; return canQuoteRef(ref, curId) ? ref : null; }
+  const p = peekSessionDT(e);
+  return p && canQuoteRef(p, curId) ? p : null;
+}
+/** 鼠标 drop：读出那条会话（别的窗口来的这时才读得到 dataTransfer）。先经 mouseRefOver 放行过才调；
+ *  引不了的（别的窗口拖来的正是自己 / 已引过）交给 quoteRef 照常提示，这里不再筛。 */
+export function mouseRefDrop(e) {
+  const cx = dtHasCxThread(e) ? rawCxSideDrag() : null;
+  const ref = cx ? { agent: 'codex', id: cx.id, title: cx.title || '', cwd: '' } : (dtHasSessionRef(e) ? readSessionDT(e) : null);
+  return ref && ref.id ? ref : null;
+}
+/** 鼠标落下后收拾两套拖拽记录（Codex 自己的 + 跨家的）。 */
+export function endAnyMouseDrag() { endCxMouseDrag(); endSessionDT(); }
 
 export const FOLDER_GHOST_IC = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.9 6.4a2 2 0 0 1 2-2h3.2l1.8 1.9H15a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H4.9a2 2 0 0 1-2-2z"/></svg>';
 

@@ -23,7 +23,7 @@ import { listForwards, createForward, removeForward } from '../runtime/device-fo
 import { deliverRoots, deliverAnywhere } from '../runtime/deliverables.mjs';
 import { withinRoot } from '../runtime/http-file.mjs';
 import { VAULT } from '../config/index.mjs';
-import { COORD_RULES, VERIFY_RULES, DEVICE_BROWSER_DESC, BUILTIN_BROWSER, browserLines, desktopContent, desktopResult, desktopWaitMs, formatUia, formatWindows } from './desktop-format.mjs';
+import { COORD_RULES, VERIFY_RULES, DELIVERY_RULES, DEVICE_BROWSER_DESC, BUILTIN_BROWSER, browserLines, desktopContent, desktopResult, desktopWaitMs, formatUia, formatWindows } from './desktop-format.mjs';
 import { BROWSER_ACTIONS, browserParams } from '../runtime/browser-actions.mjs';
 import { SAVE_TO_DESC, saveTarget, saveShots } from './save-shot.mjs';
 
@@ -34,12 +34,15 @@ const json = (v) => JSON.stringify(v, null, 2);
 export const INSPECT_ACTIONS = ['active_window', 'windows', 'processes', 'displays', 'cursor', 'screenshot', 'zoom', 'uia_tree', 'wait_for_window'];
 export const ACT_ACTIONS = [
   'launch', 'focus_window', 'set_window', 'close_window',
-  'move', 'click', 'double_click', 'triple_click', 'right_click', 'scroll', 'type', 'key', 'uia_action', 'wait', 'batch',
+  'move', 'click', 'double_click', 'triple_click', 'right_click', 'scroll', 'drag', 'type', 'key', 'uia_action', 'wait', 'batch',
 ];
 export const UIA_ACTIONS = ['focus', 'invoke', 'set_value', 'select', 'toggle', 'expand', 'collapse', 'scroll_into_view'];
-const BATCH_ACTIONS = ['move', 'click', 'double_click', 'triple_click', 'right_click', 'scroll', 'type', 'key', 'wait', 'screenshot', 'zoom', 'uia_action', 'focus_window', 'cursor', 'active_window'];
-// 需要新版执行层（2026-10-20 坐标帧重做之后）的动作：老客户端会回「未知桌面动作」
-const NEW_DESKTOP_ACTIONS = new Set(['zoom', 'wait_for_window', 'triple_click', 'wait', 'batch']);
+const BATCH_ACTIONS = ['move', 'click', 'double_click', 'triple_click', 'right_click', 'scroll', 'drag', 'type', 'key', 'wait', 'screenshot', 'zoom', 'uia_action', 'focus_window', 'cursor', 'active_window'];
+// 需要新版执行层的动作：老客户端会回「未知桌面动作」（zoom…batch 是 2026-10-20 坐标帧重做加的，drag 是 12-13 加的）
+const NEW_DESKTOP_ACTIONS = new Set(['zoom', 'wait_for_window', 'triple_click', 'wait', 'batch', 'drag']);
+const DELIVERY = ['foreground', 'background'];
+const SHOT_DESC = '坐标按哪张图：省略＝主截图；要点弹出层小图里的东西填它的编号（p1、p2…，来自最近一次按窗口的截图）';
+const DELIVERY_DESC = '指针怎么投递：foreground＝真鼠标（会占用鼠标、把窗口提到前面）；background＝消息直接投给目标窗口（不动真鼠标、不换前台、被挡住也能点）。不写按这台电脑的设置。type / key 也可以填 background（要带 window，组合键不行）';
 
 // 两台机器之间搬文件：每块 4MB 原始字节（base64 后约 5.4MB，远低于设备回传上限 16MB）。
 const CHUNK = 4 * 1024 * 1024;
@@ -64,6 +67,11 @@ const batchItem = z.object({
   ref: z.number().int().optional(),
   button: z.enum(['left', 'right', 'middle']).optional(),
   amount: z.number().optional(),
+  amount_x: z.number().optional(),
+  to_x: z.number().optional(), to_y: z.number().optional(), to_ref: z.number().int().optional(),
+  path: z.array(z.array(z.number()).length(2)).max(40).optional(),
+  delivery: z.enum(DELIVERY).optional(),
+  shot: z.string().optional(),
   text: z.string().optional(),
   keys: z.string().optional(),
   ms: z.number().optional(),
@@ -92,7 +100,7 @@ export function deviceNudge() {
   return '\n\n【用户的电脑】你跑在 bridge 服务器上：Read/Write/Edit/Bash 作用在服务器，**不是**用户的电脑（除非 `devices` 把那台标成「与 bridge 同一台机器」）。' +
     '用户电脑上的事——看屏幕、点程序、读写他的文件、跑命令、用他已登录的浏览器、把他本机端口接过来——一律用 `mcp__device__*`，默认目标是会话连接的那台（输入框下方的设备芯片）。' +
     '用户说「我屏幕上 / 这台电脑 / 我这边」时先调 `devices` 看这条消息发自哪台客户端，再定操作哪台，拿不准就问。' +
-    '这是用户本人的真实电脑：只做被要求的事；发消息、删除、下单、改安全设置、关闭含未保存内容的窗口前先用 AskUserQuestion 确认；遇到 UAC、锁屏、受保护内容或截图黑屏不要绕过，如实交还用户。';
+    '这是用户本人的真实电脑：只做被要求的事；发消息、删除、下单、改安全设置、关闭含未保存内容的窗口前先用 AskUserQuestion 确认；遇到 UAC 提示、要输系统密码的界面、受保护内容或截图黑屏不要绕过，如实交还用户。屏幕锁着时真鼠标键盘送不进去，能走后台的（按窗口截图、uia_action、delivery:"background"）照常做，做不了的如实说。';
 }
 
 /**
@@ -215,7 +223,9 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
         window: z.number().optional().describe('目标窗口 hwnd；uia_tree/screenshot 可用。省略=当前前台窗口（uia_tree）或主屏（screenshot）'),
         display: z.number().int().optional().describe('screenshot 的显示器序号；-1=全部显示器'),
         grid: z.boolean().optional().describe('screenshot 叠红色坐标网格（每 100 像素一条，标的就是点击要传的坐标）'),
+        native: z.boolean().optional().describe('screenshot：true=按原始分辨率出图。默认按显示缩放折成逻辑像素（高分屏上省一半多的图片 token，坐标不受影响）；小字看不清时用 zoom 或这个'),
         region: z.array(z.number()).length(4).optional().describe('zoom：[x0, y0, x1, y1]，最近一张截图里的像素'),
+        shot: z.string().optional().describe('zoom：' + SHOT_DESC),
         depth: z.number().int().min(0).max(12).optional().describe('uia_tree 深度，默认4'),
         max: z.number().int().min(1).max(1000).optional().describe('uia_tree/processes 最大条目，默认250'),
         query: z.string().optional().describe('windows/processes 过滤词；wait_for_window 要等的窗口（标题/进程名/类名的一段）'),
@@ -245,9 +255,10 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
       }),
 
     tool('act',
-      '操作设备的 Windows 桌面。优先 uia_action 或 click+ref（来自最近一次 uia_tree）；像素坐标仅作兜底。' +
-      'action: launch/focus_window/set_window/close_window/move/click/double_click/triple_click/right_click/scroll/type/key/uia_action/wait/batch。' +
-      COORD_RULES + ' type 直接输入 Unicode 文本（中文不受输入法影响、不占剪贴板）。' + VERIFY_RULES,
+      '操作设备的 Windows 桌面。优先 uia_action 或 click+ref（来自 uia_tree）；像素坐标仅作兜底。' +
+      'action: launch/focus_window/set_window/close_window/move/click/double_click/triple_click/right_click/scroll/drag/type/key/uia_action/wait/batch。' +
+      'move 就是悬停；drag 从 x,y（或 ref）按住拖到 to_x,to_y（或 to_ref），path 给途经点可以画折线；scroll 的 amount 是竖向、amount_x 是横向；set_window 带 state 可以最大化 / 最小化 / 还原。' +
+      COORD_RULES + ' ' + DELIVERY_RULES + ' type 直接输入 Unicode 文本（中文不受输入法影响、不占剪贴板）。' + VERIFY_RULES,
       {
         device: deviceArg,
         action: z.enum(ACT_ACTIONS),
@@ -255,12 +266,20 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
         args: z.array(z.string()).optional().describe('launch 参数数组'),
         cwd: z.string().optional().describe('launch 工作目录'),
         window: z.number().optional().describe('窗口 hwnd（inspect 的 windows / active_window 给的）。focus_window/set_window/close_window 的目标；type/key 带上它会先确认并切到这个窗口，切不过去就不发——操作特定程序时建议总是带上'),
-        x: z.number().optional().describe('最近一次 screenshot 图片里的像素；set_window 时是窗口新位置（屏幕坐标）'),
+        x: z.number().optional().describe('最近一次 screenshot 图片里的像素；drag 的起点；set_window 时是窗口新位置（屏幕坐标）'),
         y: z.number().optional(),
-        ref: z.number().int().optional().describe('uia_action 的目标；click/double_click/right_click/move/scroll 传 ref 则作用在该控件中心（来自最近一次 uia_tree）'),
+        ref: z.number().int().optional().describe('uia_action 的目标；click/double_click/right_click/move/scroll/drag 传 ref 则作用在该控件中心（来自 uia_tree）'),
+        to_x: z.number().optional().describe('drag 的终点（和起点同一张图里的像素）'),
+        to_y: z.number().optional(),
+        to_ref: z.number().int().optional().describe('drag 的终点：拖到这个控件的中心'),
+        path: z.array(z.array(z.number()).length(2)).max(40).optional().describe('drag 的途经点 [[x,y],…]（起点之后、终点之前依次经过）：画折线、手写笔画用'),
+        shot: z.string().optional().describe(SHOT_DESC),
+        delivery: z.enum(DELIVERY).optional().describe(DELIVERY_DESC),
         w: z.number().optional().describe('set_window 宽'), h: z.number().optional().describe('set_window 高'),
+        state: z.enum(['maximize', 'minimize', 'restore']).optional().describe('set_window：最大化 / 最小化 / 还原（给了它就不看 x,y,w,h）'),
         button: z.enum(['left', 'right', 'middle']).optional(),
-        amount: z.number().optional().describe('scroll 滚轮格数；正=上，负=下'),
+        amount: z.number().optional().describe('scroll 竖向滚轮格数；正=上，负=下'),
+        amount_x: z.number().optional().describe('scroll 横向滚轮格数；正=右，负=左'),
         text: z.string().optional().describe('type 输入的字面文本，\\n 会按回车、\\t 按 Tab。逐字发送，长文本较慢：几百字以上改用 uia_action set_value'),
         keys: z.string().optional().describe('key 组合键，如 Ctrl+S / Enter / Alt+F4 / Win+R'),
         uiaAction: z.enum(UIA_ACTIONS).optional().describe('uia_action: focus/invoke/set_value/select/toggle/expand/collapse/scroll_into_view'),

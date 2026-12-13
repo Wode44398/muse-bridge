@@ -123,6 +123,8 @@ function clearClip(it) {
 let bgDef = null, unsub = null, img = null, imgPad = null, live = null, wallVer = 0, loadingDef = null, idleTimer = 0;
 const PAD_IMG = 160, PAD_CSS = 56;
 
+/** 此刻有没有壁纸来源（主页挂着、交了壁纸）。命令面板呼出时据此决定画真玻璃还是退回磨砂：它不在主页里，自己不交壁纸。 */
+export const hasBackground = () => !!bgDef;
 /** 主页把壁纸来源交过来（CollabHome 调；bg 为空 = 不画玻璃）。light：主页此刻是明亮槽；veil：主页暗角的起点与浓度 */
 export function setBackground(bg, o = {}) {
   const l = !!o.light;

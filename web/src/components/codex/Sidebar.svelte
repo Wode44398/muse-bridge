@@ -1,5 +1,5 @@
 <script>
-  // 侧栏：只放线程（杂项在窄栏）。头部是 Codex 字样、搜索（放大镜原地展开成搜索框，Ctrl+K，Esc 收起）、收起侧栏；
+  // 侧栏：只放线程（杂项在窄栏）。头部是 Codex 字样、搜索（放大镜原地展开成搜索框，Esc 收起；Ctrl+K 归全站的命令面板）、收起侧栏；
   // 下面一行「新线程」；再往下按项目分组：项目行写名字和当前分支，悬停（触屏上常显）露出「在这个项目里开新线程」，
   // 点这一行本身是展开 / 收起（记在本机）。选中的线程只换一块底色，换线程时这块底色滑过去。
   // 线程的项目认不出来（被删了、别的号建的）就按它自带的项目名归一组。手机上整块在抽屉里，打开线程时抽屉收起。
@@ -33,9 +33,10 @@
   import { relayTitle } from '../../lib/collabRelayText.js';
   import { drag, beginDrag, makeHold, dropZone, dropToast, scrollEdges } from '../../lib/dragdrop.svelte.js';
   import { moveId } from '../../lib/claudeSplit.js';
+  import { foreignRowDnd, foreignFingerLift, setSessionDT, endSessionDT } from '../../lib/sessionRef.svelte.js';
   import {
-    CX_THREAD_REF, CX_SIDE_DT, CHAT_GHOST_IC, cxSideDrag, rawCxSideDrag, beginCxMouseDrag, endCxMouseDrag,
-    isCxThreadRef, canQuoteCx, quoteCxThread, cxDragGhost,
+    CX_THREAD_REF, CX_SIDE_DT, CHAT_GHOST_IC, cxSideDrag, beginCxMouseDrag, endCxMouseDrag,
+    canQuoteRef, quoteRef, refOfPayload, mouseRefOver, mouseRefDrop, endAnyMouseDrag, cxDragGhost,
     CX_PROJ_REF, CX_PROJ_DT, cxProjDrag, rawCxProjDrag, isCxProjRef,
   } from '../../lib/codex/chrome/sideDnd.svelte.js';
 
@@ -298,11 +299,6 @@
   function onQBlur() {
     setTimeout(() => { if (!codex.search && document.activeElement !== qEl) closeSearch(); }, 160);
   }
-  function onKey(e) {
-    if (ui.screen !== 'chatgpt' || ui.settingsOpen) return;
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); closePop(); openSearch(); }
-  }
 
   /* ---------- 工作组块里本页的线程 ---------- */
   // 点了：同线程行。被派活开出来的线程可能还没进列表——照样打开（按 id 取历史），顺手刷新列表让它的行与标题跟上
@@ -320,7 +316,7 @@
     openPop('thread', (at && at.el) || null, { id, title: target.title || '', onrename: () => renameOpen(id) });
   }
   // 块里本页的线程也能拖去引用（同 ThreadRow：鼠标 HTML5 拖拽 / 手指长按拎起，原地松手 = 那张线程菜单），
-  // 别的线程拖到它上面松手 = 切过去并引用进它
+  // 别的线程（任何一家的会话）拖到它上面松手 = 切过去并引用进它。块里别家的行只当拖源（lib/sessionRef 的 foreignRowDnd）
   const mouseDnd = $derived(pointer.fine);
   let blockLift = $state('');      // 手指拎着的块内线程 id
   let blockOver = $state('');      // 鼠标拖着别的线程、正停在它上面的块内线程 id
@@ -328,16 +324,17 @@
   $effect(() => { if (!drag.on && blockLift) untrack(() => { blockLift = ''; }); });
   // 手机抽屉盖着正文：拎着往右拖出抽屉，抽屉自己收起，露出输入栏接着放（同 ThreadRow）
   $effect(() => {
-    if (!(blockLift || touchProj) || layout.side || !codex.drawer) return;
+    if (!(blockLift || touchProj || foreignFingerLift()) || layout.side || !codex.drawer) return;
     const x = drag.x;
     const side = untrack(() => listEl?.closest('.cx-side'));
     if (side && x > side.getBoundingClientRect().right + 6) untrack(() => { codex.drawer = false; });
   });
-  async function quoteIntoBlock(id, rec) {
+  async function quoteIntoBlock(id, ref) {
     if (id !== codex.sessionId) { codex.drawer = false; await openThread(id); }
-    quoteCxThread(rec);
+    quoteRef(ref);
   }
   function dndOwn(target) {
+    if (target && !target.mine) return foreignRowDnd(target, { mouse: mouseDnd });
     const id = target?.sessionId;
     if (!id) return null;
     const row = codex.sessions.find((s) => s.id === id) || null;
@@ -351,13 +348,14 @@
           e.dataTransfer.setData(CX_SIDE_DT, JSON.stringify({ kind: 'thread', id }));
           e.dataTransfer.effectAllowed = 'copy';
         } catch {}
+        // 跨家载荷也写一份：拖进别的分页（或别的窗口）的输入栏同样能引用
+        setSessionDT(e, { agent: 'codex', id, title });
         cxDragGhost(e, title);
         beginCxMouseDrag({ id, title });
       },
-      ondragend: () => { endCxMouseDrag(); blockOver = ''; },
+      ondragend: () => { endCxMouseDrag(); endSessionDT(); blockOver = ''; },
       ondragover: (e) => {
-        const rec = rawCxSideDrag();
-        if (!rec || !canQuoteCx(rec.id, id)) return;
+        if (!mouseRefOver(e, id)) return;
         e.preventDefault();
         e.stopPropagation();
         try { e.dataTransfer.dropEffect = 'copy'; } catch {}
@@ -365,12 +363,12 @@
       },
       ondragleave: (e) => { if (blockOver === id && !e.currentTarget.contains(e.relatedTarget)) blockOver = ''; },
       ondrop: (e) => {
-        const rec = rawCxSideDrag();
-        if (!rec || !canQuoteCx(rec.id, id)) return;
+        const rec = mouseRefOver(e, id) ? mouseRefDrop(e) : null;
+        if (!rec) return;
         e.preventDefault();
         e.stopPropagation();
         blockOver = '';
-        endCxMouseDrag();
+        endAnyMouseDrag();
         quoteIntoBlock(id, rec);
       },
       onpointerdown: (e) => {
@@ -392,8 +390,8 @@
         key: 'codex-thread:' + id,
         label: t('引用到「{title}」', { title }),
         effect: 'copy',
-        accept: (pl) => isCxThreadRef(pl) && pl.id !== id,
-        drop: (pl) => quoteIntoBlock(id, { id: pl.id, title: pl.name }),
+        accept: (pl) => canQuoteRef(refOfPayload(pl), id),
+        drop: (pl) => quoteIntoBlock(id, refOfPayload(pl)),
       }]],
       lifted: cxSideDrag.id === id || (blockLift === id && drag.moved),
       over: blockOver === id || drag.overKey === 'codex-thread:' + id,
@@ -457,7 +455,6 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} />
 
 <!-- 整个侧栏是项目排序的落点：鼠标走 HTML5 dragover / drop，手指走长按拎起（use:dropZone）；线程的拖拽这几个处理函数都不接 -->
 <aside class="cx-side" aria-label={t('线程')} use:dropZone={projListZone} ondragover={onListDragOver} ondragleave={onListDragLeave} ondrop={onListDrop}>
@@ -470,7 +467,7 @@
       <kbd>Esc</kbd>
     </label>
     <span class="grow"></span>
-    <button class="ibtn" title={t('搜索线程（Ctrl+K）')} aria-label={t('搜索线程')} onclick={openSearch}><Icon name="search" /></button>
+    <button class="ibtn" title={t('搜索线程')} aria-label={t('搜索线程')} onclick={openSearch}><Icon name="search" /></button>
     <button class="ibtn sd-fold" title={t('收起侧栏（Ctrl+B）')} aria-label={t('收起侧栏')} onclick={() => { codex.sideOpen = false; }}><Icon name="side" /></button>
   </div>
   <div class="sd-new">

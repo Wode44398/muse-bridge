@@ -2,12 +2,14 @@
 //   · 会话拖进输入栏 / 侧栏另一条会话 = 引用这段对话（导出 Markdown 到 uploads 当附件挂进草稿）；
 //   · 工作空间拖进输入栏 = 直接引用这个文件夹（零拷贝挂入 kind:'folder' 附件）。
 // 鼠标 HTML5 拖拽在跨组件共享状态时经 agySideDrag 同步；触屏长按拿起走全局 lib/dragdrop.svelte.js。
+// 12-13 起任何一家的会话（Claude / Codex / Antigravity / dimensio）都能引进来：载荷与整理走 lib/sessionRef.svelte.js，
+// 本页的会话行 dragstart 时同时写跨家的 SESSION_DT；落点统一认 sessionRefOf / peekSessionDT / readSessionDT。
 
 import { agy, pushAgyFolder } from './store.svelte.js';
-import { agyApi } from './api.js';
 import { normCmpDir } from './session-groups.js';
 import { dropToast } from '../dragdrop.svelte.js';
-import { t, tr } from '../i18n.js';
+import { sessionRefOf, peekSessionDT, readSessionDT, dtHasSessionRef, canQuoteInto, quoteIntoDraft } from '../sessionRef.svelte.js';
+import { t } from '../i18n.js';
 
 export const AGY_CHAT_REF = 'agy-session';
 export const AGY_PROJ_REF = 'agy-project';
@@ -52,8 +54,66 @@ export const isAgyChatRef = (p) => p?.type === AGY_CHAT_REF && !!p.id;
 export const isAgyProjRef = (p) => p?.type === AGY_PROJ_REF && !!p.path;
 
 export function canQuoteAgy(id, curId = agy.sessionId) {
-  if (!id || id === curId) return false;
-  return !agy.draftAtts.some((a) => a.kind === 'chat' && a.quoteId === id);
+  return canQuoteRefAgy({ agent: 'agy', id }, curId);
+}
+
+/** 任何一家的会话 ref（{ agent, id, title, cwd }）能不能引进本页草稿：不引当前对话自己、不重复引 */
+export function canQuoteRefAgy(ref, curId = agy.sessionId) {
+  if (!ref?.id) return false;
+  return canQuoteInto(agy.draftAtts, ref, { selfAgent: 'agy', selfId: curId || '' });
+}
+
+/** 手指拖放的载荷 → 会话 ref（本页旧的 agy-session 与跨家的 bridge-session 都认）；不是会话回 null */
+export const agyRefOfPayload = (p) => sessionRefOf(p);
+
+/**
+ * 鼠标 dragover 用：拖着的是不是一条会话（任何一家）。同窗口的拿得到是哪一条；
+ * 别的窗口拖进来的只知道「是一条会话」（id 为空，落下时再判）。不是会话回 null。
+ */
+export function peekAgyMouseRef(ev) {
+  const r = peekSessionDT(ev);
+  if (r) return r;
+  const s = rawSideDrag;
+  return s?.kind === 'session' && s.id ? { agent: 'agy', id: s.id, title: s.title || '', cwd: s.cwd || '' } : null;
+}
+/** 鼠标 drop 用：读出那条会话（读 dataTransfer，读不到退回同窗口记下的那条） */
+export function readAgyMouseRef(ev) {
+  if (dtHasSessionRef(ev)) {
+    const r = readSessionDT(ev);
+    if (r) return r;
+  }
+  const s = rawSideDrag;
+  return s?.kind === 'session' && s.id ? { agent: 'agy', id: s.id, title: s.title || '', cwd: s.cwd || '' } : null;
+}
+/** dragover 时能不能放：别的窗口来的（id 未知）先放行，落下再判 */
+export const mayDropAgyRef = (ref, curId = agy.sessionId) => !!ref && (!ref.id || canQuoteRefAgy(ref, curId));
+
+/** 拖到某条会话行上（切过去再引用）能不能放：只排除那一行自己；重复引用切过去之后由 quoteRefIntoAgy 判 */
+export const mayDropOnAgyRow = (ref, rowId) => !!ref && !(ref.agent === 'agy' && ref.id && ref.id === rowId);
+
+/** 把任何一家的会话引进本页草稿：被引的那一家整理成 Markdown，挂成 kind:'chat' 的附件（带 quoteAgent） */
+export function quoteRefIntoAgy(ref) {
+  return quoteIntoDraft(ref, {
+    list: agy.draftAtts,
+    selfAgent: 'agy',
+    selfId: agy.sessionId || '',
+    make: (r) => ({
+      path: '',
+      name: r.title || t('未命名对话'),
+      kind: 'chat',
+      quoteId: r.id,
+      quoteAgent: r.agent,
+      url: '',
+      count: null,
+      pending: true,
+    }),
+    fill: (live, r) => {
+      live.path = r.path;
+      live.name = r.name || live.name;
+      live.count = Number(r.count) || 0;
+      live.pending = false;
+    },
+  });
 }
 
 export function canRefAgyFolder(dirPath) {
@@ -62,42 +122,10 @@ export function canRefAgyFolder(dirPath) {
   return !agy.draftAtts.some((a) => a.path && normCmpDir(a.path) === key);
 }
 
-export async function quoteAgySession({ id, title = '', cwd = '' } = {}) {
-  if (!id) return false;
-  if (id === agy.sessionId) {
-    dropToast(t('不能引用当前对话自己'));
-    return false;
-  }
-  if (agy.draftAtts.some((a) => a.kind === 'chat' && a.quoteId === id)) {
-    dropToast(t('这个对话已经引用过了'));
-    return false;
-  }
-  agy.draftAtts.push({
-    path: '',
-    name: title || t('未命名对话'),
-    kind: 'chat',
-    quoteId: id,
-    url: '',
-    count: null,
-    pending: true,
-  });
-  const live = agy.draftAtts[agy.draftAtts.length - 1];
-  try {
-    const r = await agyApi.quoteSession({ id, title, cwd });
-    if (agy.draftAtts.indexOf(live) < 0) return false;
-    live.path = r.path;
-    live.name = r.name || live.name;
-    live.count = Number(r.count) || 0;
-    live.pending = false;
-    dropToast(t('已引用对话「{title}」', { title: live.name }));
-    return true;
-  } catch (err) {
-    const idx = agy.draftAtts.indexOf(live);
-    if (idx >= 0) agy.draftAtts.splice(idx, 1);
-    const why = err?.body?.error || err?.message || '';
-    dropToast(why ? t('引用失败：{reason}', { reason: tr(why) }) : t('引用失败'));
-    return false;
-  }
+/** 引本页（Antigravity）自己的会话：走通用的 quoteRefIntoAgy */
+export function quoteAgySession({ id, title = '', cwd = '' } = {}) {
+  if (!id) return Promise.resolve(false);
+  return quoteRefIntoAgy({ agent: 'agy', id: String(id), title, cwd });
 }
 
 export function refAgyFolder({ path: dirPath, name = '' } = {}) {

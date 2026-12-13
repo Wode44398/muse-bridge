@@ -43,13 +43,17 @@
   import {
     agySideDrag,
     getRawAgySideDrag,
-    isAgyChatRef,
     isAgyProjRef,
-    canQuoteAgy,
+    canQuoteRefAgy,
     canRefAgyFolder,
-    quoteAgySession,
+    agyRefOfPayload,
+    peekAgyMouseRef,
+    readAgyMouseRef,
+    mayDropAgyRef,
+    quoteRefIntoAgy,
     refAgyFolder,
   } from '../../lib/agy/chat-quote.svelte.js';
+  import { sessionDrag } from '../../lib/sessionRef.svelte.js';
   import { attDragSrc } from '../../lib/dragOut.js';
   import { openPreview } from '../../lib/preview.svelte.js';
   import { rectOf } from '../../lib/chatGallery.js';
@@ -587,18 +591,21 @@
   const composerDropZone = {
     key: 'agy-composer',
     effect: 'copy',
+    // 任何一家的会话（本页旧的 agy-session 与跨家的 bridge-session）拖进来 = 引用那段对话
     label: (p) => {
-      if (isAgyChatRef(p)) return t('引用到这个对话');
+      if (agyRefOfPayload(p)) return t('引用到这个对话');
       if (isAgyProjRef(p)) return t('引用文件夹「{name}」', { name: p.name });
       return typeof baseDrop.label === 'function' ? baseDrop.label(p) : baseDrop.label;
     },
     accept: (p) => {
-      if (isAgyChatRef(p)) return canQuoteAgy(p.id, agy.sessionId);
+      const ref = agyRefOfPayload(p);
+      if (ref) return canQuoteRefAgy(ref, agy.sessionId);
       if (isAgyProjRef(p)) return canRefAgyFolder(p.path);
       return baseDrop.accept ? baseDrop.accept(p) : false;
     },
     drop: (p) => {
-      if (isAgyChatRef(p)) return quoteAgySession({ id: p.id, title: p.name, cwd: p.cwd || '' });
+      const ref = agyRefOfPayload(p);
+      if (ref) return quoteRefIntoAgy(ref);
       if (isAgyProjRef(p)) return refAgyFolder({ path: p.path, name: p.name });
       return baseDrop.drop?.(p);
     },
@@ -607,17 +614,22 @@
   // 侧栏正在拖会话 / 工作空间时的视觉引导（鼠标 HTML5 拖拽 + 触屏长按拿起）
   const touchSidePayload = $derived(dragShown() ? dragPayload() : null);
   const sideDragCand = $derived.by(() => {
-    if (agySideDrag.kind === 'session') {
-      if (agySideDrag.id === agy.sessionId) return { kind: 'session', ok: false, hint: t('当前就在这段对话里') };
-      if (!canQuoteAgy(agySideDrag.id, agy.sessionId)) return { kind: 'session', ok: false, hint: t('这个对话已经引用过了') };
+    // 鼠标拖着的会话：任何一家（sessionDrag，同窗口才有）；本页旧状态 agySideDrag 兜底
+    const mref = sessionDrag.id
+      ? { agent: sessionDrag.agent, id: sessionDrag.id }
+      : agySideDrag.kind === 'session' && agySideDrag.id ? { agent: 'agy', id: agySideDrag.id } : null;
+    if (mref) {
+      if (mref.agent === 'agy' && mref.id === agy.sessionId) return { kind: 'session', ok: false, hint: t('当前就在这段对话里') };
+      if (!canQuoteRefAgy(mref, agy.sessionId)) return { kind: 'session', ok: false, hint: t('这个对话已经引用过了') };
       return { kind: 'session', ok: true, hint: t('放到输入框＝引用这段对话') };
     }
     if (agySideDrag.kind === 'project' && agySideDrag.path) {
       if (!canRefAgyFolder(agySideDrag.path)) return { kind: 'project', ok: false, hint: t('这个文件夹已经引用过了') };
       return { kind: 'project', ok: true, hint: t('放到输入框＝引用这个文件夹') };
     }
-    if (isAgyChatRef(touchSidePayload)) {
-      return canQuoteAgy(touchSidePayload.id, agy.sessionId)
+    const tref = agyRefOfPayload(touchSidePayload);
+    if (tref) {
+      return canQuoteRefAgy(tref, agy.sessionId)
         ? { kind: 'session', ok: true, hint: t('放到输入框＝引用这段对话') }
         : null;
     }
@@ -630,10 +642,18 @@
   });
 
   function onDragOver(ev) {
-    const side = getRawAgySideDrag();
-    if (side?.kind === 'session' || side?.kind === 'project') {
+    // 会话（任何一家；别的窗口拖来的只知道是会话，落下再判）
+    const ref = peekAgyMouseRef(ev);
+    if (ref) {
       ev.preventDefault();
-      const ok = side.kind === 'session' ? canQuoteAgy(side.id, agy.sessionId) : canRefAgyFolder(side.path);
+      try { ev.dataTransfer.dropEffect = mayDropAgyRef(ref, agy.sessionId) ? 'copy' : 'none'; } catch {}
+      draggingOver = true;
+      return;
+    }
+    const side = getRawAgySideDrag();
+    if (side?.kind === 'project') {
+      ev.preventDefault();
+      const ok = canRefAgyFolder(side.path);
       try { ev.dataTransfer.dropEffect = ok ? 'copy' : 'none'; } catch {}
       draggingOver = true;
       return;
@@ -649,11 +669,12 @@
   function onDrop(ev) {
     ev.preventDefault();
     draggingOver = false;
-    const side = getRawAgySideDrag();
-    if (side?.kind === 'session') {
-      quoteAgySession({ id: side.id, title: side.title, cwd: side.cwd });
+    const ref = readAgyMouseRef(ev);
+    if (ref) {
+      quoteRefIntoAgy(ref);
       return;
     }
+    const side = getRawAgySideDrag();
     if (side?.kind === 'project' && side.path) {
       refAgyFolder({ path: side.path, name: side.title });
       return;

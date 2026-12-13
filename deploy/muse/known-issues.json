@@ -260,6 +260,19 @@
       "fixed_in": null,
       "notify": false,
       "issue": null
+    },
+    {
+      "id": "agy-connector-pattern-toolbox",
+      "title": "Antigravity 挂上参数带正则校验的远程连接器后，每一轮都报 building toolbox、一个工具都用不了",
+      "title_en": "With a remote connector whose parameters carry regex validation, every Antigravity turn fails with \"building toolbox\" and no tools work",
+      "symptom": "只影响选了 Antigravity 的服务器。管理员在扩展里接了远程连接器、又在「设置 → Antigravity → Bridge 工具协同」里开着「远程连接器」时，只要有一个连接器工具的参数里带正则校验（比如 Cloudflare 官方连接器），Antigravity 每发一条消息都整轮报错，错误里有 building toolbox；关掉远程连接器就恢复。",
+      "workaround": "更新到 v0.20.0。更新前可以请管理员在「设置 → Antigravity → Bridge 工具协同」里关掉「远程连接器」（下一轮对话生效），其余工具照常能用。",
+      "workaround_en": "Update to v0.20.0. Until then, the admin can turn off Remote connectors in Settings → Antigravity → Bridge tools (takes effect from the next turn); the other tools keep working.",
+      "cause": "Antigravity CLI 按 Go 的 RE2 校验工具参数里的正则，不认先行断言等写法，一条不认就整个工具箱建不起来。上游 bridge 11.13（926，bridge 仓库 #17、#18）改成把工具交给 Antigravity 前去掉参数里的正则校验，格式要求写进参数说明。Muse 上没有实测。",
+      "since": "v0.12.0",
+      "fixed_in": "v0.20.0",
+      "notify": false,
+      "issue": null
     }
   ]
 }

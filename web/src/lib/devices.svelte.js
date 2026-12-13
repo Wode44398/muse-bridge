@@ -167,6 +167,11 @@ export const thisComputer = $state({
   supported: !!lpCtl, mode: 'off', active: false, lastAction: '', source: '', shortcut: '', device: null,
   // Web Bridge：连着的用户浏览器（名字）；canInstallExtension＝壳带安装引导（老客户端没有）
   browsers: [], canInstallExtension: typeof lpCtl?.installBrowserExtension === 'function',
+  // 「操作」档下的可选项（老客户端没有 setOptions，那几行不显示）：
+  //   scope   all＝不限制 ｜ apps＝按应用授权；apps＝点过「始终允许」的程序 [{ key, name, path }]
+  //   pointer foreground＝真鼠标 ｜ background＝后台；escStop＝按 Esc 停止；hooks＝Esc 检测在这台电脑上装没装上（null＝还没用过）
+  canOptions: typeof lpCtl?.setOptions === 'function',
+  scope: 'all', pointer: 'foreground', escStop: true, hooks: null, apps: [],
 });
 function applyLp(s) {
   if (!s) return;
@@ -177,6 +182,12 @@ function applyLp(s) {
   thisComputer.shortcut = s.shortcut || '';
   thisComputer.device = s.device || null;
   thisComputer.browsers = Array.isArray(s.webBridge?.browsers) ? s.webBridge.browsers : [];
+  const o = s.options || {};
+  thisComputer.scope = o.scope === 'apps' ? 'apps' : 'all';
+  thisComputer.pointer = o.pointer === 'background' ? 'background' : 'foreground';
+  thisComputer.escStop = o.escStop !== false;
+  thisComputer.hooks = typeof s.hooks === 'boolean' ? s.hooks : null;
+  thisComputer.apps = Array.isArray(s.apps) ? s.apps : [];
 }
 export function installBrowserExtension() { return lpCtl?.installBrowserExtension?.(); }
 export function refreshThisComputer() { lpCtl?.state().then(applyLp).catch(() => {}); }
@@ -190,3 +201,14 @@ export async function setThisComputerMode(mode) {
   setTimeout(refreshThisComputer, 250);
 }
 export function stopThisComputer() { lpCtl?.stop().then(applyLp).catch(() => {}); setTimeout(refreshThisComputer, 200); }
+// 改「操作」档下的可选项（只传要改的）。放开成「不限制」时客户端会在这台电脑上弹确认框，取消了就原样回来
+export async function setThisComputerOptions(patch) {
+  if (!lpCtl?.setOptions) return;
+  try { applyLp(await lpCtl.setOptions(patch)); } catch {}
+  // 控件已经先切过去了：以客户端回来的为准再对一遍（被取消时拨回原位）
+  refreshThisComputer();
+}
+export async function forgetThisComputerApp(key) {
+  if (!lpCtl?.forgetApp) return;
+  try { applyLp(await lpCtl.forgetApp(key)); } catch {}
+}

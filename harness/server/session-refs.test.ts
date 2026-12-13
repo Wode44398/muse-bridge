@@ -9,15 +9,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
+import express from "express";
+import type { AddressInfo } from "node:net";
 import type { Msg } from "./agent/turn.ts";
 import { CAPABILITIES } from "./protocol.ts";
 import { dropSession, persistNow, startRun, type Session } from "./session.ts";
-import { buildRefDigest, referenceDigests, type RefSource } from "./session-refs.ts";
+import { buildRefDigest, quoteTurns, referenceDigests, type RefSource } from "./session-refs.ts";
+import { registerSessionRecordRoutes } from "./routes/sessions.ts";
 import { loadSession } from "./store.ts";
 import { say, scripted } from "./test-harness/scripted-adapter.ts";
 import { attachSession, send } from "./test-harness/session-fixture.ts";
 import { itemFp } from "../web/src/lib/timeline-merge.ts";
-import { MAX_SESSION_REFS, sessionRefsFrom, withSessionRef } from "../web/src/lib/session-refs.ts";
+import { MAX_SESSION_REFS, chatRefOf, sessionRefsFrom, withSessionRef } from "../web/src/lib/session-refs.ts";
 
 const roots: string[] = [];
 after(() => {
@@ -165,4 +168,68 @@ test("引用会话 前端：历史里的 refs 只收形状对的、最多 3 个�
   const withRef = { ...plain, refs: [{ id: "a", title: "A" }] };
   assert.notEqual(itemFp(plain), itemFp(withRef), "只有引用、没打字的一条也要认得出");
   assert.equal(itemFp(withRef), itemFp({ ...plain, refs: sessionRefsFrom([{ id: "a", title: "A" }]) }), "直播里的气泡与历史重建的是同一条");
+});
+
+test("引用对话 全文（bridge 里别家的输入栏引用 dimensio 的会话）：双方正文按先后排、不截断；用户的话用界面上那份，插话照登；思考、工具输出、注入不进；同一方连着的几段并成一段", () => {
+  const long = "很长的解释。".repeat(400);
+  const turns = quoteTurns([
+    userMsg("把登录页做出来"),
+    { role: "assistant", content: [{ t: "text", text: "先看看现有代码" }, { t: "thinking", text: "SECRET-THOUGHT" }, { t: "tool_call", id: "c1", name: "Write", args: { path: "a", content: "x" } }] },
+    { role: "user", content: [{ t: "tool_result", id: "c1", ok: true, content: [{ t: "text", text: "TOOL-OUTPUT" }] }] },
+    { role: "user", internal: true, content: [{ t: "text", text: "INTERNAL-NUDGE" }] },
+    userMsg("RECALLED-DOC", { origin: "harness", kind: "recall" }),
+    { role: "assistant", content: [{ t: "text", text: long }] },
+    { role: "user", content: [{ t: "text", text: "再加个忘记密码\n\n[Referenced conversation DIGEST]" }], displayText: "再加个忘记密码" },
+    userMsg("顺便加个记住我", { origin: "steer" }),
+    { role: "assistant", content: [{ t: "text", text: "  加好了  " }] },
+  ]);
+  assert.deepEqual(turns, [
+    { role: "user", text: "把登录页做出来" },
+    { role: "assistant", text: `先看看现有代码\n\n${long}` },
+    { role: "user", text: "再加个忘记密码\n\n顺便加个记住我" },
+    { role: "assistant", text: "加好了" },
+  ]);
+  assert.deepEqual(quoteTurns([]), []);
+  assert.ok(CAPABILITIES.includes("session-quote"), "能力位：bridge 据此直接取全文");
+});
+
+test("引用对话 接口 GET /api/sessions/:id/quote-turns：盘上的、内存里的都取得到；不存在回 404", async (t) => {
+  const app = express();
+  registerSessionRecordRoutes(app);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const s = attachSession(scripted(t).next(say("登录页做好了")), workspace());
+    await send(s, "把登录页做出来");
+    const live = await fetch(`${base}/api/sessions/${s.id}/quote-turns`);
+    assert.equal(live.status, 200);
+    const got = (await live.json()) as { id: string; title: string; turns: unknown[] };
+    assert.equal(got.id, s.id);
+    assert.deepEqual(got.turns, [
+      { role: "user", text: "把登录页做出来" },
+      { role: "assistant", text: "登录页做好了" },
+    ]);
+    await persistNow(s);
+    dropSession(s.id); // 从盘上读
+    const disk = (await (await fetch(`${base}/api/sessions/${s.id}/quote-turns`)).json()) as { title: string; turns: unknown[] };
+    assert.equal(disk.title, "把登录页做出来");
+    assert.deepEqual(disk.turns, got.turns);
+    const gone = await fetch(`${base}/api/sessions/gone-0000/quote-turns`);
+    assert.equal(gone.status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test("引用对话 前端：别家引进来的整理稿（chatref 存盘名）认得出来源、会话 id 与标题；同名加了序号也认；别的文件不认", () => {
+  assert.deepEqual(chatRefOf(".dimensio/uploads/abc/1765600000000-chatref-claude~0f8e2c1a-1111-2222-3333-444455556666--登录页方案.md"), {
+    agent: "claude",
+    id: "0f8e2c1a-1111-2222-3333-444455556666",
+    title: "登录页方案",
+  });
+  assert.deepEqual(chatRefOf("1765600000000-chatref-codex~thr_9-x--A-B 对比-1.md"), { agent: "codex", id: "thr_9-x", title: "A-B 对比-1" });
+  assert.equal(chatRefOf("uploads/report.md"), null);
+  assert.equal(chatRefOf("1765600000000-chatref-other~x--t.md"), null, "不认识的来源不认");
+  assert.equal(chatRefOf(""), null);
 });

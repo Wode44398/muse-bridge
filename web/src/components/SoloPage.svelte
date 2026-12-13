@@ -38,7 +38,8 @@
   import { dtHasWsFiles, wsDescriptorFrom, attachDescriptorToAgent } from '../lib/fileDrag.js';
   import { IS_PANE, SOLO_ID, SOLO_CARD, SOLO_WS, SOLO_AGENT, SOLO_SID, SOLO_THEME, PANE_MSG, isPaneMsg } from '../lib/solo.js';
   import { isNewChatKey } from '../lib/quickChat.js';
-  import { quoteSession, refClaudeFolder } from '../lib/chatQuote.js';
+  import { quoteRef, canQuoteRef, refClaudeFolder } from '../lib/chatQuote.js';
+  import { peekSessionDT, readSessionDT } from '../lib/sessionRef.svelte.js';
   import { dockOverlayFor } from '../lib/claudeSplit.js';
   import { t, tc } from '../lib/i18n.js';
   import { syncPluginUi } from '../lib/pluginUi.svelte.js';   // 插件界面扩展（「/」菜单、＋菜单、消息菜单、工作台标签）
@@ -96,7 +97,8 @@
     if (d.t === 'open' && d.id) {
       if (d.id !== session.id) openSession(d.id).catch(() => {});
     } else if (d.t === 'quote' && d.id) {
-      quoteSession({ id: d.id, title: d.title || '' });   // 宿主侧栏把一条会话拖到了这一格的输入栏上
+      // 宿主把一条会话拖到了这一格的输入栏上：可以是任何一家的（老宿主不带 agent＝Claude 自家的）
+      quoteRef({ agent: d.agent || 'claude', id: d.id, title: d.title || '' });
     } else if (d.t === 'folder' && d.path) {
       refClaudeFolder({ path: d.path, name: d.name || '' });   // 宿主侧栏把工作空间拖到了这一格的输入栏上
     } else if (d.t === 'away') {
@@ -141,9 +143,22 @@
 
   // —— 从工作空间拖文件进这一格＝挂进这一格的输入栏（同 ClaudePage 的正文列落点）——
   let wsDragOver = $state(false);
-  function onWsDragOver(e) { if (!dtHasWsFiles(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch {} wsDragOver = true; }
+  // 同一块也接【任何一家的会话】（HTML5 拖拽带 SESSION_DT，lib/sessionRef.svelte.js）＝引用那段对话：
+  // 独立窗口里从别的窗口拖进来、或分屏格里指针直接从窗口外进到这一格（宿主还没来得及铺落点层）时走这里。
+  // 别的窗口来的 dragover 读不到是哪一条，先放行，落下读到了再判自己 / 重复（quoteRef 里会提示）
+  function onWsDragOver(e) {
+    const ref = peekSessionDT(e);
+    if (ref ? !canQuoteRef(ref) : !dtHasWsFiles(e)) return;
+    e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch {} wsDragOver = true;
+  }
   function onWsDragLeave(e) { if (!e.currentTarget.contains(e.relatedTarget)) wsDragOver = false; }
   function onWsDrop(e) {
+    if (peekSessionDT(e)) {
+      const ref = readSessionDT(e);
+      e.preventDefault(); wsDragOver = false;
+      if (ref) quoteRef(ref);
+      return;
+    }
     if (!dtHasWsFiles(e)) return;
     e.preventDefault(); wsDragOver = false;
     const desc = wsDescriptorFrom(e.dataTransfer);

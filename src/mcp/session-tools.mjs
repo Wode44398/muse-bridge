@@ -22,7 +22,7 @@ import { genEmit } from '../runtime/gen.mjs';
 import { busPublish } from '../runtime/bus.mjs';
 import { sessionQuestions, waitForAnswer, pendingFor } from '../runtime/questions.mjs';
 import { claudeSetting, setClaudeSettings } from '../runtime/claude-settings.mjs';
-import { spawnChild, spawnLimit, sendFor, linkedSessions, resolveTarget, familyLink, resolveProject, projectChoices, _limits, reportOf, childrenOf, agentOf, defuseEnvelopes, FAMILY_MAX_MSG, MULTICAST_RE } from '../runtime/session-family.mjs';
+import { spawnChild, spawnLimit, sendFor, linkedSessions, resolveTarget, familyLink, resolveProject, projectChoices, _limits, reportOf, childrenOf, agentOf, defuseEnvelopes, FAMILY_MAX_MSG, MULTICAST_RE, reportModeOf, REPORT_PARAM_DESC } from '../runtime/session-family.mjs';
 import { spawnTargets, labelOf, getDriver, driverAvailable, collabDrivers } from '../collab/drivers.mjs';
 import { collabPolicy, spaceFor, turnCwd } from '../collab/spaces.mjs';
 import { samePath } from '../collab/paths.mjs';
@@ -205,11 +205,12 @@ function spawnArgs(a) {
     title: a.title, prompt: a.prompt, background: a.background, context: a.context, model: a.model, effort: a.effort, name: a.name,
     useWorktree: a.useWorktree, branchName: a.branchName, project: a.project || undefined,
     ...(isForeign(a.agent) ? { agent: a.agent } : {}),
+    ...(a.report === 'each' ? { report: 'each' } : {}),
   };
 }
 
 // 卡片 / 提议上原样记下的 mode 与 files（开的那一刻再认一遍：插件可能停了、文件可能变了）
-const extrasOf = (a) => ({ mode: a.mode || '', files: Array.isArray(a.files) ? a.files : [] });
+const extrasOf = (a) => ({ mode: a.mode || '', files: Array.isArray(a.files) ? a.files : [], report: a.report === 'each' ? 'each' : '' });
 
 // 校验任务说明。返回错误文本或 ''。
 function briefError({ prompt, background, context, useWorktree, project, agent, mode, files }) {
@@ -487,6 +488,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
         useWorktree: context === 'fork' ? a.use_worktree : (p.useWorktree ?? a.use_worktree), model: p.model || a.model, effort: p.effort || effortArg(a.effort), name: p.name || a.name,
         mode: a.mode != null && String(a.mode).trim() ? String(a.mode).trim() : p.mode || '',
         files: Array.isArray(a.files) ? a.files.filter((f) => typeof f === 'string' && f.trim()).slice(0, FILES_MAX) : p.files || [],
+        report: reportModeOf(a.report) || p.report || '',
       };
       // 项目在第一步（只带 title 的 offer）就记在卡上了；补说明时带了就以这次为准
       const pr = a.project ? resolveProject(ctx, a.project) : cardProject(p.project);
@@ -498,7 +500,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
       // 提议卡：照提议原样开（要改就 dismiss_task 再重新提议，同官方）
       const pr = cardProject(p.project);
       if (!pr.ok) return out(pr.reason, true);
-      brief = { title: p.title, prompt: p.prompt, background: p.background, context: p.context, useWorktree: p.useWorktree ?? undefined, model: p.model, effort: p.effort || undefined, name: p.name, branchName: p.branchName, project: pr.project, mode: p.mode || '', files: p.files || [] };
+      brief = { title: p.title, prompt: p.prompt, background: p.background, context: p.context, useWorktree: p.useWorktree ?? undefined, model: p.model, effort: p.effort || undefined, name: p.name, branchName: p.branchName, project: pr.project, mode: p.mode || '', files: p.files || [], report: p.report || '' };
     }
     // 「直接开始」档自动开的卡：模型自己再开一次（上次没开成）也算进每条用户消息之后的自动名额；
     // offer 两步走的名额在第一步（记成 accepted 时）已经占过，补说明这次不再数——没开成就还回去。
@@ -693,6 +695,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
         ...(targetIds.length ? { agent: z.enum(['claude', ...targetIds]).optional().describe(PARAM_DESC.agent(targets, policy === 'direct')) } : {}),
         ...(modes.length ? { mode: z.string().optional().describe(PARAM_DESC.mode(modes)) } : {}),
         files: z.array(z.string()).optional().describe(PARAM_DESC.files),
+        report: z.enum(['together', 'each']).optional().describe(REPORT_PARAM_DESC),
       }, async (args, extra) => {
         const gen = getGen && getGen();
         const sid = gen && gen.sessionId;
@@ -732,6 +735,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
           ...(isForeign(args.agent) && targetIds.includes(args.agent) ? { agent: args.agent } : {}),
           mode: '',
           files: Array.isArray(args.files) ? args.files.filter((f) => typeof f === 'string' && f.trim()).slice(0, FILES_MAX) : [],
+          report: reportModeOf(args.report) || '',
         };
         // 运行模式：当场认（认不出就照实说，别开成普通会话）；卡片上记形态，点开始时再认一遍
         if (args.mode != null && String(args.mode).trim()) {
@@ -884,7 +888,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
           const pr = prBrief(ctx, s.id);
           return (pr ? `，PR #${pr.number}（${PR_STATE_TXT[pr.state] || pr.state}${pr.landing ? '，自动合并中' : ''}）` : '') + (resolved[s.id] === true ? '，已标为已解决' : '');
         };
-        const line = (s) => `- [${s.relation}${isForeign(s.agent) ? '，' + labelOf(s.agent) : ''}] ${s.title || '（无标题）'} — id: ${s.id}${s.name ? `，name: ${s.name}` : ''}${s.callId ? `，调用: ${s.callId}` : ''}，${STATE_TXT[s.state] || s.state}${extraOf(s)}${s.report ? `\n  最新回复开头：${s.report.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
+        const line = (s) => `- [${s.relation}${isForeign(s.agent) ? '，' + labelOf(s.agent) : ''}] ${s.title || '（无标题）'} — id: ${s.id}${s.name ? `，name: ${s.name}` : ''}${s.callId ? `，调用: ${s.callId}` : ''}，${STATE_TXT[s.state] || s.state}${s.each ? '，分开汇报' : ''}${extraOf(s)}${s.report ? `\n  最新回复开头：${s.report.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
         const rows = [...(f.parent ? [f.parent] : []), ...f.children, ...f.siblings];
         const head = f.self ? `你是子会话（name: ${f.self.name}）。` : '';
         // 还挂着的提议卡（用户没点的）：模型据此不重复提、知道哪些可以用 proposal_id 开

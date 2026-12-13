@@ -49,14 +49,14 @@ function briefText(background, prompt, attach) {
   ].filter(Boolean).join('\n\n');
 }
 
-export async function spawnChild(ctx, parentSid, { title, prompt, background = '', context = 'fresh', model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, agent, mode = '', attach = '' }) {
+export async function spawnChild(ctx, parentSid, { title, prompt, background = '', context = 'fresh', model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, agent, mode = '', attach = '', report }) {
   // 项目对话开出来的讨论串记进每日计数
   const counted = (r) => { if (r && r.ok && isProjectSession(ctx, parentSid)) noteThreadStarted(ctx); return r; };
   // 跨 agent（11-03 起 dimensio，12-05 起任意有写侧的一家）：开成那一家的会话（project 是那一家的项目名 / id / 路径，原样交过去）。
   // 这条老口（session-tools / 卡片）的调用方还认不了 pending：等驱动的最终结果（onSession / onFail，最多约 2 分钟），
   // 绝不把 id:null 当成功交出去；超时按没开成回，它要是随后开起来照样登记、出现在 list_sessions 里
   if (agent && agent !== 'claude') {
-    return counted(await openForeign(ctx, { agent: 'claude', sid: parentSid, cwd: ctx.cwd || '' }, agent, { title, prompt, background, model, effort, name, project, task, toolUseId, auto }, { waitFinal: true }));
+    return counted(await openForeign(ctx, { agent: 'claude', sid: parentSid, cwd: ctx.cwd || '' }, agent, { title, prompt, background, model, effort, name, project, task, toolUseId, auto, report }, { waitFinal: true }));
   }
   background = groupBrief(ctx, { agent: 'claude', sid: parentSid, cwd: ctx.cwd }, background, context === 'fork');   // 第 4 期组头（开别家的在 openForeign 里加）
   const lim = spawnLimit(ctx, parentSid);
@@ -67,16 +67,16 @@ export async function spawnChild(ctx, parentSid, { title, prompt, background = '
   let call = null;
   try { call = newCall(ctx, { kind: 'spawn', from: { agent: 'claude', sid: parentSid }, to: { agent: 'claude', sid: null, title, name }, brief: { title, text: briefText(background, prompt, '') }, ws: ctx.cwd || '', receipt: false }); } catch {}
   try {
-    const r = await spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, call: call && call.id });
+    const r = await spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, report, call: call && call.id });
     if (call) { try { if (r && r.ok) markCallStarted(ctx, call.id, { sid: r.id, title: r.title, name: r.name }); else updateCall(ctx, call.id, { state: 'failed', result: (r && r.reason) || '' }); } catch {} }
     return counted(r);
   } finally { bump(childLaunching, ck, -1); }
 }
-async function spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, call }) {
+async function spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, report, call }) {
   const fork = context === 'fork';
   // 开到别的项目（project = resolveProject 的结果）；就是父会话所在的项目就当没给，照常走下面
   if (project && project.id && !fork && claudeProjects.locateSessionProject(ctx.claudeProjects, idc(ctx), parentSid)?.id !== project.id) {
-    return spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, call });
+    return spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, report, call });
   }
   const parentWt = ctx.worktree && ctx.worktree.cwd ? ctx.worktree : null;
   const wantWt = fork ? !!parentWt : (typeof useWorktree === 'boolean' ? useWorktree : !!parentWt);
@@ -103,7 +103,7 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
     } catch (e) { await dropChildWorktree(ctx, wt); return { ok: false, code: 'fork', reason: '分叉当前对话失败：' + (e && e.message) }; }
   }
   const parentTitle = await titleOf(ctx, parentSid);
-  const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: fork ? 'fork' : 'fresh', shared: !wt, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto, call });
+  const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: fork ? 'fork' : 'fresh', shared: !wt, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto, call, report });
   const parentLink = familyLink(ctx, parentSid);
   const text = briefText(background && !fork ? background : '', prompt, attach);
   // 子会话的第一条消息 = 父会话派来的任务说明（前端画成「来自父会话的任务」卡）；身份与汇报规则在它的 appendText 里（childNudge）
@@ -131,7 +131,7 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
 
 // 子会话开在别的项目里：cwd = 那个项目的目录（useWorktree:true 时从那个项目当前分支切一个 worktree）。
 // 父子关系照常登记——汇报、send_message、read_session 都按会话 id 走，跟项目无关；侧栏里它列在那个项目下面。
-async function spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, call }) {
+async function spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, report, call }) {
   let wt = null;
   if (useWorktree === true) {
     try {
@@ -140,7 +140,7 @@ async function spawnAway(ctx, parentSid, project, { title, prompt, background, m
   }
   const child = newChildId({ parentSid, toolUseId, title });
   const parentTitle = await titleOf(ctx, parentSid);
-  const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: 'fresh', projectId: project.id, projectName: project.name, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto, call });
+  const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: 'fresh', projectId: project.id, projectName: project.name, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto, call, report });
   const parentLink = familyLink(ctx, parentSid);
   const text = briefText(background, prompt, attach);
   const message = messageBlock({ from: parentSid, fromName: parentLink?.name || '', fromTitle: parentTitle, relation: 'parent', brief: true, text });
@@ -187,7 +187,7 @@ export async function openSessionFor(ctx, identity, caller = {}, req = {}) {
     return claudeForForeign(ctx, identity, {
       agent: callerAgent, parent: caller.sid, parentTitle: caller.title || '', parentName: caller.name || '', cwd: caller.cwd || '',
       title: req.title, prompt: req.prompt, background: req.background || '', project: req.project, name: req.name, model: req.model, effort: req.effort,
-      parentDepth: depthIn(caller.depth), toolUseId: req.toolUseId,
+      parentDepth: depthIn(caller.depth), toolUseId: req.toolUseId, report: req.report,
     });
   }
   return openForeign(ctx, { agent: callerAgent, sid: caller.sid, cwd: caller.cwd || '', title: caller.title, name: caller.name, depth: depthIn(caller.depth) }, target, req, { ackMs: req.ackMs, waitFinal: req.waitFinal === true });
@@ -202,7 +202,7 @@ export function spawnFromAgent(ctx, identity, { agent, parent, parentTitle = '',
   return claudeForForeign(ctx, identity, { agent, parent, parentTitle, parentName, cwd, title, prompt, background, project, name, model, effort });
 }
 // toolUseId（可选）：发起方那一家这次工具调用的 id（拿得到才给），记进链接、随总线 family 事件带出，前端据此把「已开始」卡对上那次调用
-async function claudeForForeign(ctx, identity, { agent, parent, parentTitle = '', parentName = '', cwd = '', title, prompt, background = '', project, name, model, effort, parentDepth = 0, toolUseId }) {
+async function claudeForForeign(ctx, identity, { agent, parent, parentTitle = '', parentName = '', cwd = '', title, prompt, background = '', project, name, model, effort, parentDepth = 0, toolUseId, report }) {
   if (!PARENT_AGENT_RE.test(String(agent || '')) || agent === 'claude') return { ok: false, code: 'bad', reason: 'agent 不对' };
   if (!enabled(ctx) || !idReOf(agent).test(String(parent || ''))) return { ok: false, code: 'bad', reason: 'parent 不对' };
   if (!String(title || '').trim() || !String(prompt || '').trim()) return { ok: false, code: 'bad', reason: '要有 title 和 prompt' };
@@ -231,7 +231,7 @@ async function claudeForForeign(ctx, identity, { agent, parent, parentTitle = ''
     const t = String(title).trim().slice(0, 60);
     const text = [background ? '【背景】\n' + background : '', '【任务】\n' + prompt].filter(Boolean).join('\n\n');
     try { call = newCall(ctx, { kind: 'spawn', from: { agent, sid: parent, title: parentTitle, name: parentName }, to: { agent: 'claude', sid: child, title: t, name: name || '' }, brief: { title: t, text }, ws: cwd || '', receipt: false }); } catch {}
-    const link = addLink(ctx, child, { parent, parentTitle, title: t, name, kind: 'fresh', parentAgent: agent, ...(proj ? { projectId: proj.id, projectName: proj.name } : {}), ...(call ? { call: call.id } : {}), ...(recDepth ? { depth: recDepth } : {}), toolUseId });
+    const link = addLink(ctx, child, { parent, parentTitle, title: t, name, kind: 'fresh', parentAgent: agent, ...(proj ? { projectId: proj.id, projectName: proj.name } : {}), ...(call ? { call: call.id } : {}), ...(recDepth ? { depth: recDepth } : {}), toolUseId, report });
     const nonce = envelopeNonce();
     const message = messageBlock({ from: parent, fromAgent: agent, fromName: parentName, fromTitle: parentTitle, relation: 'parent', brief: true, text, call: call && call.id }, nonce);
     if (call) updateCall(ctx, call.id, { nonces: [nonce], to: { name: link.name } });
@@ -351,7 +351,7 @@ async function openForeign(ctx, caller, agent, req = {}, { ackMs, waitFinal = fa
       releaseName(ctx.key, reserved);   // 先放掉保留，addLink 才拿得到这个名字
       addLink(ctx, linked, {
         parent: parentSid, parentTitle, title: extra.title || title, name: extra.name || reserved, kind: 'fresh', agent,
-        ...(callerAgent !== 'claude' ? { parentAgent: callerAgent } : {}), call: callId, task: req.task, toolUseId: req.toolUseId, auto: req.auto,
+        ...(callerAgent !== 'claude' ? { parentAgent: callerAgent } : {}), call: callId, task: req.task, toolUseId: req.toolUseId, auto: req.auto, report: req.report,
         ...(recDepth ? { depth: recDepth } : {}),
       });
       const l = familyLink(ctx, linked);

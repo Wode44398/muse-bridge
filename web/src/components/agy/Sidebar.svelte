@@ -49,14 +49,17 @@
     getRawAgySideDrag,
     beginAgyMouseDrag,
     endAgyMouseDrag,
-    isAgyChatRef,
     isAgyProjRef,
     makeAgyDragGhost,
     AGY_CHAT_REF,
     CHAT_GHOST_IC,
-    canQuoteAgy,
-    quoteAgySession,
+    agyRefOfPayload,
+    peekAgyMouseRef,
+    readAgyMouseRef,
+    mayDropOnAgyRow,
+    quoteRefIntoAgy,
   } from '../../lib/agy/chat-quote.svelte.js';
+  import { foreignRowDnd, setSessionDT, endSessionDT } from '../../lib/sessionRef.svelte.js';
   import { drag, dragPayload, beginDrag, makeHold, dropZone, dragScrollGuard } from '../../lib/dragdrop.svelte.js';
   import { t, tc } from '../../lib/i18n.js';
   import { agySubagents } from '../../lib/agy/subagents.svelte.js';
@@ -69,7 +72,7 @@
   import AgyDecorFooter from './AgyDecorFooter.svelte';
   import AgyDecorCard from './AgyDecorCard.svelte';
   import AgyBridgeMark from './AgyBridgeMark.svelte';
-  import { SIDE_ICON, AGY_ARCH, KBD_SEARCH, KBD_SIDE, IS_MAC, sideSearch, baselineAlign } from '../../lib/agy/side-head.svelte.js';
+  import { SIDE_ICON, AGY_ARCH, KBD_SIDE, IS_MAC, baselineAlign } from '../../lib/agy/side-head.svelte.js';
   import { newChatKbd } from '../../lib/quickChat.js';
   import { workspaceUi, decorOf, decorFor, sessionMark, workspaceMenuItems, runWorkspaceAction, openTarget } from '../../lib/pluginUi.svelte.js';
   import { pluginIcon } from '../../lib/pluginIcons.js';
@@ -120,7 +123,7 @@
   $effect(() => {
     if (wide || !agy.drawerOpen || !asideEl || !drag.on) return;
     const pl = untrack(() => dragPayload());
-    if (!isAgyChatRef(pl) && !isAgyProjRef(pl)) return;
+    if (!agyRefOfPayload(pl) && !isAgyProjRef(pl)) return;
     const x = drag.x;
     const r = untrack(() => asideEl.getBoundingClientRect());
     if (x > r.right + 6) untrack(() => { agy.drawerOpen = false; });
@@ -227,12 +230,6 @@
   function onSearchBlur() {
     setTimeout(() => { if (!query && document.activeElement !== searchEl) searchOn = false; }, 0);
   }
-  // 页面级 Ctrl K（AgyPage）：侧栏 / 抽屉可能是刚挂上的，0.8 秒内的信号也认
-  $effect(() => {
-    const at = sideSearch.at;
-    if (!at || Date.now() - at > 800) return;
-    untrack(() => { if (searchOn && document.activeElement === searchEl) closeSearch(); else openSearch(); });
-  });
 
   // —— 列表滚动边缘：离开顶部出发丝线 + 上沿渐隐；下面还有内容时底栏上沿出线 + 下沿渐隐 ——
   let scTop = $state(false);
@@ -501,16 +498,18 @@
     };
   }
   // 块里本页的会话也能拖去引用（同 SessionRow：鼠标 HTML5 拖拽 / 手指长按拿起，原地松手 = 块里那张菜单），
-  // 别的会话拖到它上面松手 = 切过去并引用进它
+  // 别的会话（任何一家）拖到它上面松手 = 切过去并引用进它；块里别家的行只当拖源（foreignRowDnd）
   let blockLift = $state('');      // 手指拎着的块内会话 id
   let blockOver = $state('');      // 鼠标拖着别的会话、正停在它上面的块内会话 id
   const blockHold = makeHold();
   $effect(() => { if (!drag.on && blockLift) blockLift = ''; });
-  async function quoteIntoBlock(sid, rec) {
+  async function quoteIntoBlock(sid, ref) {
     if (sid !== agy.sessionId) await openAgySession(sid);
-    quoteAgySession(rec);
+    quoteRefIntoAgy(ref);
   }
   function blockDnd(target) {
+    // 别家（Claude / Codex / dimensio）的成员行：拖进本页输入栏或本页会话行 = 引用；GroupBlock 给的 sessionId 不是 Antigravity 的会话
+    if (target && !target.mine) return foreignRowDnd(target, { mouse: mouseDnd });
     const sid = target?.sessionId;
     if (!sid) return null;
     const row = agy.sessions.find((s) => s.sessionId === sid) || null;
@@ -525,13 +524,14 @@
           ev.dataTransfer.setData(AGY_SIDE_DT, JSON.stringify({ kind: 'session', id: sid }));
           ev.dataTransfer.effectAllowed = 'copy';
         } catch {}
+        // 跨家载荷：别的分页（含别的窗口）的输入栏也认得出这是 Antigravity 的一条会话
+        setSessionDT(ev, { agent: 'agy', id: sid, title, cwd });
         makeAgyDragGhost(ev, title, 'session');
         beginAgyMouseDrag({ kind: 'session', id: sid, title, cwd, path: '' });
       },
-      ondragend: () => { endAgyMouseDrag(); blockOver = ''; },
+      ondragend: () => { endAgyMouseDrag(); endSessionDT(); blockOver = ''; },
       ondragover: (ev) => {
-        const rec = getRawAgySideDrag();
-        if (!rec || rec.kind !== 'session' || !canQuoteAgy(rec.id, sid)) return;
+        if (!mayDropOnAgyRow(peekAgyMouseRef(ev), sid)) return;
         ev.preventDefault();
         ev.stopPropagation();
         try { ev.dataTransfer.dropEffect = 'copy'; } catch {}
@@ -539,12 +539,12 @@
       },
       ondragleave: (ev) => { if (blockOver === sid && !ev.currentTarget.contains(ev.relatedTarget)) blockOver = ''; },
       ondrop: (ev) => {
-        const rec = getRawAgySideDrag();
-        if (!rec || rec.kind !== 'session' || !canQuoteAgy(rec.id, sid)) return;
+        const ref = peekAgyMouseRef(ev) && readAgyMouseRef(ev);
+        if (!ref) return;
         ev.preventDefault();
         ev.stopPropagation();
         blockOver = '';
-        quoteIntoBlock(sid, { id: rec.id, title: rec.title, cwd: rec.cwd });
+        if (mayDropOnAgyRow(ref, sid)) quoteIntoBlock(sid, ref);
       },
       onpointerdown: (ev) => {
         if (ev.pointerType === 'mouse') return;
@@ -565,8 +565,8 @@
         key: 'agy-sess:' + sid,
         label: t('引用到「{title}」', { title }),
         effect: 'copy',
-        accept: (pl) => isAgyChatRef(pl) && pl.id !== sid,
-        drop: (pl) => quoteIntoBlock(sid, { id: pl.id, title: pl.name, cwd: pl.cwd || '' }),
+        accept: (pl) => mayDropOnAgyRow(agyRefOfPayload(pl), sid),
+        drop: (pl) => { const ref = agyRefOfPayload(pl); if (ref) quoteIntoBlock(sid, ref); },
       }]],
       lifted: (agySideDrag.kind === 'session' && agySideDrag.id === sid) || (blockLift === sid && drag.moved),
       over: blockOver === sid || drag.overKey === 'agy-sess:' + sid,
@@ -665,7 +665,7 @@
       class="sb-sq"
       tabindex={searchOn ? -1 : 0}
       onclick={openSearch}
-      title="{t('搜索对话')}{pointer.fine ? ` (${KBD_SEARCH})` : ''}"
+      title={t('搜索对话')}
       aria-label={t('搜索对话')}
     >
       <svg class="sb-ico" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.search} /></svg>

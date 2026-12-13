@@ -6,6 +6,7 @@
   import DRow from '../kit/DRow.svelte';
   import DSegmented from '../kit/DSegmented.svelte';
   import DSelect from '../kit/DSelect.svelte';
+  import DSwitch from '../kit/DSwitch.svelte';
   import DButton from '../kit/DButton.svelte';
   import DField from '../kit/DField.svelte';
   import { t, tc, tr } from '../../lib/i18n.js';
@@ -13,6 +14,7 @@
     devices, loadDevices, thisDeviceId, renameDevice, revokeDevice, deleteDevice, stopDevice,
     deviceStatusLine, forwards, loadForwards, addForward, dropForward, forwardShareUrl,
     thisComputer, setThisComputerMode, stopThisComputer, installBrowserExtension,
+    setThisComputerOptions, forgetThisComputerApp,
   } from '../../lib/devices.svelte.js';
   import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
@@ -43,6 +45,19 @@
   const thisFoot = $derived(thisComputer.shortcut
     ? t('被操作时屏幕上方有提示条，随时可急停或按 {shortcut}。档位由这台电脑自己把关，服务器改不了。', { shortcut: thisComputer.shortcut })
     : t('被操作时屏幕上方有提示条，随时可急停。档位由这台电脑自己把关，服务器改不了。'));
+
+  // 「操作」档下的可选项。默认都是不收紧的那一档
+  const SCOPES = [{ value: 'all', label: t('不限制') }, { value: 'apps', label: t('按应用授权') }];
+  const POINTERS = [{ value: 'foreground', label: t('真鼠标') }, { value: 'background', label: t('后台') }];
+  const scopeSub = $derived(thisComputer.scope === 'apps'
+    ? t('首次操作某个程序前，在这台电脑上询问')
+    : t('「操作」档下可以操作这台电脑上的任何程序'));
+  const pointerSub = $derived(thisComputer.pointer === 'background'
+    ? t('不移动鼠标、不切换窗口，操作期间可以照常使用电脑；个别控件不响应这种方式')
+    : t('移动真实鼠标完成点击，兼容性最好；操作期间鼠标被占用'));
+  const escSub = $derived(!thisComputer.escStop ? ''
+    : thisComputer.hooks === false ? t('这台电脑上未能启用，可能被安全软件拦截')
+      : t('agent 操作时按键盘上的 Esc，当前操作立即停止'));
 
   const fwdChoices = $derived(devices.list.filter((d) => !d.revoked && (d.client?.caps || []).includes('http')).map((d) => ({ value: d.id, label: d.name })));
   $effect(() => { if (!fwdDevice && fwdChoices.length) fwdDevice = (fwdChoices.find((o) => o.value === me) || fwdChoices[0]).value; });
@@ -87,6 +102,26 @@
     </DRow>
     {#if thisComputer.active}
       <DRow title={t('立即停止本轮操作')} danger chevron={false} onclick={stopThisComputer} />
+    {/if}
+    {#if thisComputer.canOptions && thisComputer.mode === 'control'}
+      <DRow title={t('可操作的程序')} sub={scopeSub} highlight={fl('dv-scope')}>
+        {#snippet trailing()}<DSegmented options={SCOPES} value={thisComputer.scope} onchange={(v) => setThisComputerOptions({ scope: v })} />{/snippet}
+      </DRow>
+      {#if thisComputer.scope === 'apps'}
+        {#each thisComputer.apps as a (a.key)}
+          <DRow title={a.name} sub={a.path ? t('始终允许 · {path}', { path: a.path }) : t('始终允许')} subSelectable>
+            {#snippet trailing()}<DButton size="sm" variant="ghost" onclick={() => forgetThisComputerApp(a.key)}>{t('移除')}</DButton>{/snippet}
+          </DRow>
+        {/each}
+      {/if}
+    {/if}
+    {#if thisComputer.canOptions && thisComputer.mode !== 'off'}
+      <DRow title={t('鼠标操作的默认方式')} sub={pointerSub} highlight={fl('dv-pointer')}>
+        {#snippet trailing()}<DSegmented options={POINTERS} value={thisComputer.pointer} onchange={(v) => setThisComputerOptions({ pointer: v })} />{/snippet}
+      </DRow>
+      <DRow title={t('按 Esc 停止')} sub={escSub} highlight={fl('dv-esc')}>
+        {#snippet trailing()}<DSwitch checked={thisComputer.escStop} onchange={(v) => setThisComputerOptions({ escStop: v })} />{/snippet}
+      </DRow>
     {/if}
     {#if thisComputer.canInstallExtension}
       <DRow title={t('浏览器扩展 Web Bridge')} highlight={fl('dv-web-bridge')}

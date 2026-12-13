@@ -131,5 +131,8 @@ export function clearAtts() {
   draft.atts = [];
 }
 
-/** 发送时交给 store.send 的形状。 */
-export const sendShape = (list) => list.map((a) => ({ path: a.path, name: a.name, kind: a.kind, mime: a.mime, size: a.size }));
+/** 发送时交给 store.send 的形状。引用的对话（kind:'chat'）带上被引的是哪一家的哪条会话与条数：气泡画成对话卡、点了去那一家打开。 */
+export const sendShape = (list) => list.map((a) => ({
+  path: a.path, name: a.name, kind: a.kind, mime: a.mime, size: a.size,
+  ...(a.kind === 'chat' ? { quoteId: a.quoteId || '', quoteAgent: a.quoteAgent || 'codex', count: a.count || 0 } : {}),
+}));

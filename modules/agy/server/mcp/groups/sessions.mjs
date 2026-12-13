@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { claudeDriver } from '@bridge/core/collab/claude-driver.mjs';
 import { tierOf } from '@bridge/core/collab/models.mjs';
-import { openSessionFor, sendFor, infoFor, resolveTarget, projectChoices } from '@bridge/core/runtime/session-family.mjs';
+import { openSessionFor, sendFor, infoFor, resolveTarget, projectChoices, reportModeOf, REPORT_PARAM_DESC } from '@bridge/core/runtime/session-family.mjs';
 import { spawnTargets, labelOf } from '@bridge/core/collab/drivers.mjs';
 import { resultText } from '@bridge/core/collab/instructions.mjs';
 import { callById, callsOf, CALL_RE } from '@bridge/core/collab/calls.mjs';
@@ -86,6 +86,7 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         model: z.string().optional().describe(`Optional model id of the chosen agent, or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" (hardest / hard / routine / mechanical) to pick by difficulty without knowing its model ids: bridge resolves it per that agent's dispatch ladder, or opens its default model with a matching effort when it has none (never fails). Each agent's concrete models and efforts: bridge operation collab.agents. Omit for its default.`),
         agent: z.enum(targets).optional().describe(`Which agent runs it (default "claude"): ${targets.map((x) => `${x} = ${labelOf(x)}`).join(', ')}.`),
         effort: z.string().optional().describe('Optional reasoning effort in the target agent\'s own terms; omit for its default.'),
+        report: z.enum(['together', 'each']).optional().describe(REPORT_PARAM_DESC),
       }, async (a) => {
         const gen = getGen && getGen();
         const sid = gen && gen.sessionId;
@@ -114,6 +115,7 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         try { who = identityOfCtx(ctx); } catch {}
         const caller = { agent: 'agy', sid, cwd, title: agyTitle(ctx, sid) };
         const project = a.project ? { project: String(a.project).trim().slice(0, 300) } : {};
+        if (reportModeOf(a.report) === 'each') project.report = 'each';   // 12-13：分开汇报（和项目一起展开进请求）
         if (agent === 'claude') {
           // Claude：模型 / 档位按 Claude 驱动的 normalize 认（认不出的丢掉、照开）；结果文案与以前一样
           const { model, effort, note } = claudeDriver.normalize(ctx, { model: a.model, effort: a.effort });
@@ -154,7 +156,7 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         const f = await infoFor(ctx, { agent: 'agy', sid, cwd: cwdOf(gen, sid) }, { reports: true });
         const rows = [...(f.parent ? [f.parent] : []), ...f.children, ...f.siblings, ...(Array.isArray(f.linked) ? f.linked : [])];
         const who = (s) => (s.agent && s.agent !== 'claude' ? ` · ${labelOf(s.agent)}` : '');
-        const line = (s) => `- [${s.relation}${who(s)}] ${s.title || '（无标题）'} — id: ${s.id}${s.name ? `，name: ${s.name}` : ''}${s.callId ? `，调用: ${s.callId}` : ''}，${STATE_TXT[s.state] || s.state}${s.report ? `\n  最新回复开头：${s.report.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
+        const line = (s) => `- [${s.relation}${who(s)}] ${s.title || '（无标题）'} — id: ${s.id}${s.name ? `，name: ${s.name}` : ''}${s.callId ? `，调用: ${s.callId}` : ''}，${STATE_TXT[s.state] || s.state}${s.each ? '，分开汇报' : ''}${s.report ? `\n  最新回复开头：${s.report.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
         const head = f.parent || (Array.isArray(f.linked) && f.linked.length) ? '相关会话：\n' : '你开的会话：\n';
         // 派出去、会话 id 还没定的（别家会话挂载慢）：用调用号指代，开起来后出现在上面
         let pend = [];

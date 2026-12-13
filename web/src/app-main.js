@@ -50,7 +50,15 @@ if (devQ?.has('dkit')) {
   // Electron 里出现的分区也能在浏览器里验。设置页在组件初始化时取 window.BridgeDesktop，挂载前装好即可。
   if (devQ.has('dmock') && !window.BridgeDesktop) {
     const ok = (v) => Promise.resolve(v);
-    const lp = { mode: 'observe', active: false, shortcut: 'Ctrl+Alt+Shift+F11' };
+    // ?dmock=control 直接进「操作」档，好验那一档才有的行（可操作的程序 / 始终允许的名单）
+    const lp = {
+      mode: devQ.get('dmock') === 'control' ? 'control' : 'observe', active: false, shortcut: 'Ctrl+Alt+Shift+F11',
+      options: { scope: devQ.get('dmock') === 'control' ? 'apps' : 'all', pointer: 'foreground', escStop: true }, hooks: null,
+      apps: [
+        { key: 'c:\windows\system32\notepad.exe', name: '记事本', path: 'C:\Windows\System32\notepad.exe' },
+        { key: 'c:\program files\microsoft office\root\office16\excel.exe', name: 'Microsoft Excel', path: 'C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE' },
+      ],
+    };
     const rc = { allowRemote: true, allowDesktop: false, active: false, connected: true, role: 'client', shortcut: 'Ctrl+Alt+Shift+F12' };
     const sc = {
       groups: [{ id: 'ask', label: '呼出' }, { id: 'safety', label: '安全' }],
@@ -62,7 +70,11 @@ if (devQ?.has('dkit')) {
       duplicates: [],
     };
     window.BridgeDesktop = {
-      localPc: { state: () => ok(lp), setMode: (m) => ok(Object.assign(lp, { mode: m })), stop: () => ok(lp) },
+      localPc: {
+        state: () => ok(lp), setMode: (m) => ok(Object.assign(lp, { mode: m })), stop: () => ok(lp),
+        setOptions: (patch) => ok(Object.assign(lp, { options: { ...lp.options, ...patch } })),
+        forgetApp: (key) => ok(Object.assign(lp, { apps: lp.apps.filter((a) => a.key !== key) })),
+      },
       control: { state: () => ok(rc), setAllow: (v) => ok(Object.assign(rc, { allowRemote: v })), setDesktop: (v) => ok(Object.assign(rc, { allowDesktop: v })), stop() {} },
       shortcuts: { state: () => ok(sc), set: () => ok({ ok: true, state: sc }), reset: () => ok(sc) },
       autostart: { state: () => ok({ supported: true, enabled: true }), set: (v) => ok({ supported: true, enabled: v }) },

@@ -126,6 +126,7 @@ export async function linkedSessions(ctx, sid, { reports = false } = {}) {
       name: l?.name || '',
       title: await titleOf(ctx, id),
       ...rowState(stateOf(ctx, id)),
+      ...(relation === 'child' && l?.report === 'each' ? { each: true } : {}),   // 12-13：按「分开汇报」开的子会话
       ...(reports ? { report: lastReport(ctx, id, NOTE_CHARS) } : {}),
     };
   };

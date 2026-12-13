@@ -11,6 +11,7 @@
   import { agyArtifactUrl, openPreview } from '../../lib/preview.svelte.js';
   import { attDragSrc } from '../../lib/dragOut.js';
   import { attLook } from '../../lib/agy/attach-look.js';
+  import { openQuoted } from '../../lib/sessionRef.svelte.js';
   import { isVoiceAtt } from '../../lib/agy/voice-peaks.js';
   import { relativeToWorkspace } from '../../lib/agy/workspace-logic.js';
   import { resolveAgyLocalLink, isStartSessionTool, spawnPlan, pullSpawns, relayCardsOf, relayTurnsOf, isRelayUser } from '../../lib/agy/logic.js';
@@ -219,9 +220,9 @@
     return openInWorkspace(resolved);
   }
 
-  // 用户自己发的附件：引用的对话跳原会话；会话目录里的文件 / 文件夹在工作区里定位；上传来的图片、视频、文件用查看器看。
+  // 用户自己发的附件：引用的对话跳原会话（别家的对话去那一家的分页打开）；会话目录里的文件 / 文件夹在工作区里定位；上传来的图片、视频、文件用查看器看。
   function openUserAtt(att) {
-    if (att.kind === 'chat' && att.quoteId) { openAgySession(att.quoteId); return; }
+    if (att.kind === 'chat' && att.quoteId) { openQuoted(att, 'agy', openAgySession); return; }
     if (att.kind === 'folder') { if (att.path) locateAgyFileInWorkspace(att.path); return; }
     if (att.path && sessionCwd && relativeToWorkspace(att.path, sessionCwd) !== null) {
       openInWorkspace(att.path, att.name);

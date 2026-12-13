@@ -19,6 +19,8 @@
   import Icon from "../ui/Icon.svelte";
   import { usePane } from "../../lib/pane.ts";
   import { t, tr } from "../../lib/i18n.ts";
+  import { chatRefOf } from "../../lib/session-refs.ts";
+  import { agentName } from "../../lib/session-family.ts";
 
   const pane = usePane(); // 分屏：这一格的会话（没分屏 = app.chat）
 
@@ -106,12 +108,19 @@
         </button>
       {:else}
         {@const k = attachKind(p)}
-        {@const ext = k === "folder" ? "" : extLabel(p)}
-        <button class="hit row" disabled={k === "folder"} aria-label={k === "folder" ? baseName(p) : t("预览 {name}", { name: baseName(p) })} onclick={(e) => preview(p, e.currentTarget)}>
-          <span class="ico" class:ext={Boolean(ext)}>{#if ext}{ext}{:else}<Icon name={iconOf(p)} size={17} />{/if}</span>
+        {@const cr = chatRefOf(p)}
+        {@const ext = k === "folder" || cr ? "" : extLabel(p)}
+        <!-- 别家引进来的对话（bridge 整理成的 chatref 附件）：画成引用对话卡，点开照样预览那份整理稿 -->
+        <button class="hit row" disabled={k === "folder"} aria-label={k === "folder" ? baseName(p) : t("预览 {name}", { name: cr ? cr.title : baseName(p) })} onclick={(e) => preview(p, e.currentTarget)}>
+          <span class="ico" class:ext={Boolean(ext)}>{#if ext}{ext}{:else}<Icon name={cr ? "message" : iconOf(p)} size={17} />{/if}</span>
           <span class="col">
-            <span class="name">{baseName(p)}</span>
-            <span class="sub">{subOf(p)}</span>
+            {#if cr}
+              <span class="name ui">{shortTitle(cr.title)}</span>
+              <span class="sub">{t("引用 {agent} 对话", { agent: agentName(cr.agent) })}</span>
+            {:else}
+              <span class="name">{baseName(p)}</span>
+              <span class="sub">{subOf(p)}</span>
+            {/if}
           </span>
         </button>
       {/if}

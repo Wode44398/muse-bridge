@@ -34,8 +34,17 @@ export function linkExtras(l) {
   if (Number.isInteger(l.depth) && l.depth >= 1 && l.depth <= 64) o.depth = l.depth;
   // 第 4 期：接任改挂过的子会话记下原父会话（reparent.mjs；别家的 id 也可能，按宽松格式校验）
   if (typeof l.prevParent === 'string' && LOOSE_SID_RE.test(l.prevParent)) o.prevParent = l.prevParent;
+  // 12-13：发起时选的汇报方式（start_session 的 report）。只记 'each'；没有 = 'together'（原来的规矩），见 reportModeOf
+  if (l.report === 'each') o.report = 'each';
   return o;
 }
+
+// —— 汇报方式（12-13，维护者：同时发起多个子会话时由发起者决定分开汇报还是一起汇报）——
+// 'together'（缺省）：只有汇报时，等所有「一起汇报」的子会话都停下再一起送（官方同款，原来的唯一规矩）；
+// 'each'：这个子会话一收工就送，父会话空闲就唤醒它，不等别的子会话；它在跑也不拦别人的「一起汇报」。判定在 wake.mjs。
+export const reportModeOf = (v) => (v === 'each' ? 'each' : v === 'together' ? 'together' : undefined);
+export const isEachReport = (ctx, child) => { try { return familyLink(ctx, child)?.report === 'each'; } catch { return false; } };
+export const REPORT_PARAM_DESC = 'Only matters when you have several sessions running: how this one\'s report comes back. "together" (default) = held until every session you started with "together" has stopped, then all delivered to you in one batch; "each" = delivered as soon as this one finishes (you are woken if idle), without waiting for the others. Choose per session when you start several at once: "each" when you can act on its result alone, "together" when the next step needs all of them.';
 export const linkAgent = (a) => (typeof a === 'string' && PARENT_AGENT_RE.test(a) ? a : 'claude');
 // 会话 id 的格式按那一家的 caps.idRe 认：Claude 仍是十六进制 UUID（ID_RE，与原来一字不差）；别家取驱动给的，取不到用宽松的
 export function idReOf(agent) {

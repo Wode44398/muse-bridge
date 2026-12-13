@@ -10,6 +10,7 @@ import { parseDeviceRef } from '../deviceRefs.js';   // 引用电脑上的文件
 import { showToast } from '../toast.svelte.js';
 import { chat } from './store.svelte.js';
 import { uploadThumbUrl } from '../composerDrafts.svelte.js';   // uploads 副本的 1280 缩略图：放回 / 重发的图片照样画成图
+import { parseChatRefName } from '../sessionRef.svelte.js';   // 引用对话的存盘名（四家同一格式）：放回输入框时还原成对话卡
 
 // —— 插话 / 稍后发送（官方 Code 页：Claude 工作中 回车 = 插话，Ctrl+Enter = 稍后发送）——
 // 排队消息由服务端持有（手机电脑看同一份、页面关了也照发），这里只是镜像 + 操作口。
@@ -103,6 +104,9 @@ export function attsFromPaths(paths, files) {
     // uploads 里的副本（输入栏上传过的）：图片还原成图片附件、带服务端缩略图，不当本机零拷贝文件。
     // 以前一律当本机文件卡——插话「立即打断」重发 / 撤回放回输入框后，图就成了写着存盘名的文件卡。
     const thumb = uploadThumbUrl(p);
+    // 引用对话整理出的 .md（任何一家的，存盘名里带来源与会话 id）：还原成对话卡，带上 quoteAgent，别成了写着存盘名的文件卡
+    const cr = thumb ? parseChatRefName(p, 'claude') : null;
+    if (cr && cr.id) return { path: p, name: cr.title || name, kind: 'chat', quoteId: cr.id, quoteAgent: cr.agent || 'claude', url: null, count: null, pending: false };
     if (thumb) {
       const shown = String(name).replace(/^\d{10,}-/, '') || name;   // 存盘名去掉上传时间戳前缀
       if (IMG_RE.test(shown)) return { path: p, name: shown, kind: 'image', url: thumb, pending: false };

@@ -10,7 +10,8 @@ import { pointer } from '../layout.svelte.js';
 import { drag, beginDrag, makeHold, dropToast, scrollEdges } from '../dragdrop.svelte.js';
 import { moveId } from '../claudeSplit.js';
 import { soloUrl } from '../solo.js';
-import { CHAT_REF, canQuote, quoteSession } from '../chatQuote.js';
+import { CHAT_REF, canQuoteRef, quoteRef } from '../chatQuote.js';
+import { setSessionDT, endSessionDT, peekSessionDT, readSessionDT, sessionDrag, foreignFingerLift } from '../sessionRef.svelte.js';
 import { IS_CSNAP } from '../csnap.js';
 import { t, tc, tr } from '../i18n.js';
 
@@ -68,7 +69,11 @@ export function createSideDnd(pc) {
   }
   function onSessDragStart(e, s) {
     if (!mouseDnd) { e.preventDefault(); return; }
-    startSide(e, { kind: 'session', id: s.id, title: tr(titleFor(s.id, s.title)) || t('（无标题）'), projectId: s.projectId || null });
+    const rec = { kind: 'session', id: s.id, title: tr(titleFor(s.id, s.title)) || t('（无标题）'), projectId: s.projectId || null };
+    startSide(e, rec);
+    // 再放一份四家通用的会话载荷（lib/sessionRef.svelte.js）：拖进别的窗口里别家的输入栏也认得是「引用这段对话」。
+    // 放在 startSide 之后：它已把 effectAllowed 定成 copyMove（分屏是 move、引用是 copy），setSessionDT 只在没定过时才设
+    setSessionDT(e, { agent: 'claude', id: rec.id, title: rec.title });
   }
   function onProjDragStart(e, p) {
     if (!mouseDnd) { e.preventDefault(); return; }
@@ -77,27 +82,44 @@ export function createSideDnd(pc) {
   }
   // 会话拖到侧栏【另一条会话】上松手＝切到那条并引用拖着的这段（手指那套见 sessionDrop）。
   // 那一条正开在分屏另一格里就引用进那一格，不把它抢到本页来。
+  // 拖着的可以是任何一家的会话：本页侧栏自家的行走 dragRec；工作组块里别家的行、别的窗口拖进来的走 SESSION_DT
+  // （同窗口的 dragover 时就知道是哪一条；别的窗口来的 dragover 只知道「是一条会话」，落下才读得到、才判重复）。
   let rowHover = $state(null);
+  const claudeRef = (rec) => ({ agent: 'claude', id: rec.id, title: rec.title || '' });
+  function overRef(e) {
+    if (dragRec) return dragRec.kind === 'session' ? claudeRef(dragRec) : null;
+    return peekSessionDT(e);
+  }
+  function dropRef(e) {
+    if (dragRec) return dragRec.kind === 'session' ? claudeRef(dragRec) : null;
+    return readSessionDT(e);
+  }
   function onRowDragOver(e, s) {
-    if (dragRec?.kind !== 'session' || !canQuote(dragRec.id, s.id)) return;
+    const ref = overRef(e);
+    if (!ref || !canQuoteRef(ref, s.id)) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'copy'; } catch {}
     rowHover = s.id;
   }
   function onRowDragLeave(e, s) { if (rowHover === s.id && !e.currentTarget.contains(e.relatedTarget)) rowHover = null; }
   async function onRowDrop(e, s) {
-    const rec = dragRec;
-    if (!rec || rec.kind !== 'session' || !canQuote(rec.id, s.id)) return;
+    const ref = dropRef(e);
+    if (!ref || !canQuoteRef(ref, s.id)) return;
     e.preventDefault();
     rowHover = null;
-    dropDone = true;
-    if (pc.splitOn && s.id === pc.paneId) { pc.quoteInto('pane', rec); return; }
+    if (dragRec) dropDone = true;
+    if (pc.splitOn && s.id === pc.paneId) { pc.quoteInto('pane', ref); return; }
     if (s.id !== session.id) { pc.paneFocus = false; session.projectId = s.projectId || null; await openSession(s.id); }
-    quoteSession({ id: rec.id, title: rec.title });
+    quoteRef(ref, s.id);
   }
+  // 别家 / 别的窗口发起的拖拽结束时本页收不到 dragend（拖源不在本页），悬停高亮靠这里收：
+  // 同窗口的 sessionDrag 清空了就一并清掉（别的窗口来的靠 dragleave / drop 收）。只跟 sessionDrag 走、不读 rowHover：
+  // 否则别的窗口拖进来时（sessionDrag 一直是空的）刚亮起的高亮会被当场清掉
+  $effect(() => { if (!sessionDrag.id) untrack(() => { if (rowHover) rowHover = null; }); });
   function onSideDragEnd(e) {
     const rec = dragRec;
     dragRec = null; sideDrag = null; insAt = -1; pc.splitHover = null; pc.quoteHover = null; rowHover = null;
+    if (rec?.kind === 'session') endSessionDT();
     const out = dragOut, done = dropDone;
     dragOut = false; dropDone = false;
     if (!rec || rec.kind !== 'session' || done) return;
@@ -296,7 +318,7 @@ export function createSideDnd(pc) {
   $effect(() => { if (!drag.on && touchSess) touchSess = null; });
   let drawerEl = $state();
   $effect(() => {
-    if (!(touchSess || touchProj) || pc.wide || !ui.drawerOpen || !drawerEl) return;
+    if (!(touchSess || touchProj || foreignFingerLift()) || pc.wide || !ui.drawerOpen || !drawerEl) return;
     const x = drag.x;
     const r = untrack(() => drawerEl.getBoundingClientRect());
     if (x > r.right + 6) untrack(pc.closeDrawer);

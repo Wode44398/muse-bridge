@@ -1216,10 +1216,12 @@
    },
    "body": {
     "ok": true,
-    "path": "<TMP:dimensio-char-bridge->\\data\\uploads\\<epoch>-chatref-<id:3>-整理笔记的计划.md",
+    "path": "<TMP:dimensio-char-bridge->\\data\\uploads\\<epoch>-chatref-claude~<id:3>--整理笔记的计划.md",
     "name": "整理笔记的计划",
-    "file": "<epoch>-chatref-<id:3>-整理笔记的计划.md",
-    "count": 2
+    "file": "<epoch>-chatref-claude~<id:3>--整理笔记的计划.md",
+    "count": 2,
+    "id": "<id:3>",
+    "agent": "claude"
    }
   },
   {

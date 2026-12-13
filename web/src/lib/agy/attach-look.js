@@ -4,6 +4,7 @@
 
 import { iconKindOf, kindOf } from '../fileKinds.js';
 import { parseVoiceFileName } from './voice-peaks.js';
+import { parseChatRefName } from '../chatRefName.js';
 
 // 类型卡的字形：Material Symbols 的图标名（页面的子集字体里要有，见 scripts/agy-symbols/fetch.py）。
 // 原来是手绘的 24 画板线稿；键名没变（attLook 返回的 glyph 就是这里的键）。
@@ -103,11 +104,9 @@ export function clampRatio(w, h, { min = 0.62, max = 2.1, fallback = 1.5 } = {})
   return Math.min(max, Math.max(min, Math.round(r * 1000) / 1000));
 }
 
-// 「引用对话」存盘名格式：<时间戳>-chatref-<会话 id>--<标题>.md（与服务端 modules/agy/server/session-quote.mjs 保持一致）
-const AGY_QUOTE_FILE_RE = /^\d+-chatref-([A-Za-z0-9_-]{4,80})--(.*)\.md$/;
+// 「引用对话」存盘名（lib/chatRefName.js，四家同一种）→ { agent, id, title }；旧「--」格式是 Antigravity 自己的
 export function parseAgyQuoteFile(file) {
-  const m = AGY_QUOTE_FILE_RE.exec(String(file || ''));
-  return m ? { id: m[1], title: m[2] || '' } : null;
+  return parseChatRefName(file, 'agy');
 }
 
 // 服务端把非图片附件写成提示词前缀（modules/agy/server/agents/agy.mjs buildPromptBlocks）：
@@ -132,7 +131,7 @@ export function splitAttachedPaths(text) {
     const base = baseName(p) || p;
     const q = parseAgyQuoteFile(base);
     if (q) {
-      atts.push({ path: p, name: q.title || base, kind: 'chat', quoteId: q.id });
+      atts.push({ path: p, name: q.title || base, kind: 'chat', quoteId: q.id, quoteAgent: q.agent });
       continue;
     }
     if (FOLDER_NOTE_RE.test(note.trim())) {

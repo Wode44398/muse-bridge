@@ -7,7 +7,7 @@ import { CALL_RE } from '../../collab/calls.mjs';
 import { composeInbox } from './envelopes.mjs';
 import { isProjectSession, isPaused } from '../project-mode.mjs';
 import { WAKE_DELAY_MS, BATCH_MAX, K, inbox, streak, wakeTimers, wakeTimer, waking, inFlight, setStreak, ensureFamilyLoaded, persistSoon, started, launching, startedForeign } from './state.mjs';
-import { childrenOf, agentOf, driverFor, ownInboxOf } from './links.mjs';
+import { childrenOf, agentOf, driverFor, ownInboxOf, isEachReport } from './links.mjs';
 import { stateOf } from './status.mjs';
 import { startTurn } from './launch.mjs';
 import { limitsFor, maxStreakFor } from './limits.mjs';
@@ -74,8 +74,14 @@ export function push(ctx, sid, item) {
   busPublish(key, { type: 'family', sessionId: sid, inbox: list.length, agent });
 }
 
-function anyChildWorking(ctx, sid) {
-  return childrenOf(ctx, sid).some((c) => stateOf(ctx, c.id) !== 'idle');   // 'background'（本体说完、后台还在跑）也算
+// 「一起汇报」的子会话（链接上没标 report:'each' 的）还有没停下的。'background'（本体说完、后台还在跑）也算。
+// 标了「分开汇报」的子会话在跑不拦别人（12-13）
+function togetherChildWorking(ctx, sid) {
+  return childrenOf(ctx, sid).some((c) => c.report !== 'each' && stateOf(ctx, c.id) !== 'idle');
+}
+// 还没停下的子会话有几个（不分汇报方式；提前送汇报时告诉父会话「还有 N 个在跑」）
+function childrenWorking(ctx, sid) {
+  return childrenOf(ctx, sid).filter((c) => stateOf(ctx, c.id) !== 'idle').length;
 }
 export const bump = (m, k, d) => { const n = (m.get(k) || 0) + d; if (n > 0) m.set(k, n); else m.delete(k); };
 export function noteForeignStarted(ctx, agent, sid) {
@@ -199,14 +205,25 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
     if (!d || typeof d.deliver !== 'function' || ownInboxOf(agent)) return { ok: false, reason: `${labelOf(agent)} 没开，送不到那个会话` };
     running = stateOf(ctx, sid) === 'working';
   }
-  const items = foreign && running ? all.filter((i) => !i.queue) : all;
-  const held = foreign && running ? all.filter((i) => i.queue) : [];
+  let items = foreign && running ? all.filter((i) => !i.queue) : all;
+  let held = foreign && running ? all.filter((i) => i.queue) : [];
   if (!items.length) return { ok: false, reason: 'queued' };
   const steerIn = foreign && running && d.caps?.steer === true;
   // 暂停的项目对话：讨论串的汇报、消息都攒着，用户恢复时再送（resumeProject → wakeSoon）
   if (isProjectSession(ctx, sid) && isPaused(ctx, sid)) return { ok: false, reason: 'paused' };
   const hasMsg = items.some((i) => i.kind === 'message' || i.kind === 'receipt');
-  if (!hasMsg && !inRun && anyChildWorking(ctx, sid)) return { ok: false, reason: 'children working' };
+  // 只有汇报：「一起汇报」的子会话还有没停下的就等（原来的规矩）——但「分开汇报」的子会话交来的汇报不等（12-13）：
+  // 先把它们送去（安静条目搭车），别的汇报留在收件箱，等「一起汇报」的都停下再送。一条分开汇报都没有就照旧回 children working
+  let waiting = 0;
+  if (!hasMsg && !inRun) {
+    if (togetherChildWorking(ctx, sid)) {
+      const now = items.filter((i) => i.quiet || isEachReport(ctx, i.from));
+      if (!now.some((i) => !i.quiet)) return { ok: false, reason: 'children working' };
+      held = [...held, ...items.filter((i) => !now.includes(i))];
+      items = now;
+    }
+    waiting = childrenWorking(ctx, sid);
+  }
   // 只剩安静条目、又有被扣着的排后面的条目：回 'queued'（scheduleWake 据此转低频复查兜底）——不然挂着的快判以 quiet 结束、
   // sendFor 当时因去重没挂上的低频复查也就没了，整条链停在这里（复核留下的小兜底）。没有被扣着的照旧回 'quiet'
   if (!hasMsg && items.every((i) => i.quiet)) return { ok: false, reason: held.length ? 'queued' : 'quiet' };
@@ -236,8 +253,8 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
     const calls = msgCalls(sendNow);
     const family = { origin: { kind: 'inbox', from }, ...(calls.length ? { calls } : {}) };
     const r = foreign
-      ? await deliverToDriver(ctx, d, agent, sid, withAddenda(ctx, agent, sid, composeInbox(sendNow, agent, ctx, { partial: inRun }), { reporting: reportingOf(sendNow) }), { ifBusy: 'steer', from, family })
-      : await startTurn(ctx, sid, { message: withAddenda(ctx, 'claude', sid, composeInbox(sendNow, 'claude', ctx), { reporting: reportingOf(sendNow) }), family, maxLive: limitsFor(ctx, sid, 'claude').maxLive, whole: true });
+      ? await deliverToDriver(ctx, d, agent, sid, withAddenda(ctx, agent, sid, composeInbox(sendNow, agent, ctx, { partial: inRun, waiting }), { reporting: reportingOf(sendNow) }), { ifBusy: 'steer', from, family })
+      : await startTurn(ctx, sid, { message: withAddenda(ctx, 'claude', sid, composeInbox(sendNow, 'claude', ctx, { waiting }), { reporting: reportingOf(sendNow) }), family, maxLive: limitsFor(ctx, sid, 'claude').maxLive, whole: true });
     groupAttached(ctx, agent, sid, !!(r && r.ok));   // 第 4 期：看板摘要块真的送出去了才算附过
     if (foreign && r.ok && r.how === 'woke') {
       setStreak(k, (streak.get(k) || 0) + 1);

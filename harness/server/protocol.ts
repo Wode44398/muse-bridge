@@ -94,6 +94,9 @@ export const CAPABILITIES = [
   // 附件分段上传：POST /api/files/upload 另认 uploadId / offset / last=1（同一 id 按偏移量顺序追加，最后一段落成正式文件、
   // 回 { path, size }；偏移不连续 409 带 expected，超限 413）。前端大于约 32MB 的文件才分段（Cloudflare 隧道单请求体封顶 100MB）
   "upload-chunks",
+  // 引用对话的全文：GET /api/sessions/:id/quote-turns → { id, title, turns: [{ role: "user" | "assistant", text }] }
+  // （只有双方正文；bridge 里别家的输入栏引用 dimensio 的会话时来取，整理成附件）
+  "session-quote",
 ] as const;
 
 // 按这次怎么拉起而定的能力位（不在上面的固定表里）：嵌在 bridge 里、终端 / 浏览器用 bridge 核心运行时的那一个时才报

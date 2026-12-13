@@ -23,7 +23,7 @@ const MIN_SECRET = 20;   // 同 host-secret.mjs：短于它的密钥 bridge 会�
 // 只读的观察动作；其余（点击、输入、窗口管理、batch……）都要设备开着 control 档
 const OBSERVE_ACTIONS = new Set(['active_window', 'windows', 'processes', 'displays', 'cursor', 'screenshot', 'zoom', 'uia_tree', 'wait_for_window']);
 // 2026-10-20 坐标帧重做之后才有的动作：老客户端会回「未知桌面动作」
-const NEW_ACTIONS = new Set(['zoom', 'wait_for_window', 'triple_click', 'wait', 'batch']);
+const NEW_ACTIONS = new Set(['zoom', 'wait_for_window', 'triple_click', 'wait', 'batch', 'drag']);
 // 自带等待（批内等待合计封顶 30 秒、整批 100 秒；等窗口最多 60 秒），超时跟着放宽
 const SLOW_ACTIONS = new Set(['batch', 'wait_for_window']);
 export const DESKTOP_TIMEOUT_MS = 45_000;
@@ -155,7 +155,7 @@ async function explainDesktopFailure(err, action, want) {
   let hint = '';
   if (tier === 'off') hint = `${name}关掉了 agent 控制——请用户在那台电脑的 bridge 客户端里重新打开。`;
   else if (tier === 'workspace') hint = `${name}没开桌面控制（老客户端只开了命令与文件）——请对方更新客户端，或在托盘里勾选「允许远程桌面控制」。`;
-  else if (tier === 'observe' && !OBSERVE_ACTIONS.has(action)) hint = `${name}现在是「只观察」档：能看不能动。要让我操作，请用户在那台电脑的 bridge 客户端里把权限改成「控制」。`;
+  else if (tier === 'observe' && !OBSERVE_ACTIONS.has(action)) hint = `${name}现在是「只观察」档：要动手的步骤会先在那台电脑上弹窗问用户，这一步被拒绝了或没人回应。请用户在弹窗里点允许，或在那台电脑的 bridge 客户端里把权限改成「控制」。`;
   return hint ? new DeviceError(`${err.message}\n${hint}`, 'FAILED') : err;
 }
 

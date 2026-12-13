@@ -100,6 +100,13 @@ test('bridge_local_pc：status / inspect / act 经内部设备接口操作用户
     for (const a of ['zoom', 'wait_for_window', 'uia_tree', 'screenshot']) assert.ok(schema('inspect').action.enum.includes(a), a);
     for (const a of ['triple_click', 'wait', 'batch', 'uia_action']) assert.ok(schema('act').action.enum.includes(a), a);
     assert.ok(schema('act').actions && schema('act').expect && schema('act').screenshot_after);
+    // 12-13 加的：drag（起止点 / 途经点）、横向滚轮、投递方式、弹出层小图、窗口最大化 / 最小化、原分辨率截图
+    for (const k of ['to_x', 'to_y', 'to_ref', 'path', 'amount_x', 'delivery', 'shot', 'state']) assert.ok(schema('act')[k], k);
+    assert.ok(schema('act').action.enum.includes('drag'));
+    assert.ok(schema('act').actions.items.properties.action.enum.includes('drag'));
+    assert.deepEqual(schema('act').delivery.enum, ['foreground', 'background']);
+    assert.ok(schema('inspect').native && schema('inspect').shot);
+    assert.match(tools.find((x) => x.name === 'act').description, /delivery/);
 
     // status：在线 / 离线、权限档、同机标记
     const status = text(await client.callTool({ name: 'status', arguments: {} }));

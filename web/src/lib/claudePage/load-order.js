@@ -53,7 +53,6 @@ import '../fileDrag.js';
 import '../chatQuote.js';
 import '../csnap.js';
 import '../i18n.js';
-import '../../components/claude/SessionSearch.svelte';
 import '../../components/claude/ArchivedBand.svelte';
 import '../sessionArchive.svelte.js';
 import '../format.js';

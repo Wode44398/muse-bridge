@@ -80,6 +80,22 @@ test('参数表清洗与同构去描述：剥掉 Zod 安全整数边界与 $sche
   assert.deepEqual(cleaned.properties.history, { type: 'integer', minimum: 1, maximum: 50 });
   assert.deepEqual(cleaned.properties.args, { type: 'object', additionalProperties: {} });
 
+  // bridge#17 / #18：RE2 不认的正则让 agy 整个工具箱构建失败——pattern 挪进说明，patternProperties 去掉；名叫 pattern 的参数照留
+  const re = stripSchemaNoise({
+    type: 'object',
+    properties: {
+      script_name: { type: 'string', description: 'Worker name', allOf: [{ type: 'string' }, { pattern: '^(?!\\.\\.?$)' }] },
+      slug: { type: 'string', pattern: '^[a-z]+$' },
+      pattern: { type: 'string', description: 'grep 用的正则' },
+      tags: { type: 'object', patternProperties: { '^x-(?=a)': { type: 'string' } }, additionalProperties: false },
+    },
+  });
+  assert.doesNotMatch(JSON.stringify(re), /"pattern(Properties)?":"|patternProperties/);
+  assert.deepEqual(re.properties.script_name.allOf[1], { description: 'pattern: ^(?!\\.\\.?$)' });
+  assert.deepEqual(re.properties.slug, { type: 'string', description: 'pattern: ^[a-z]+$' });
+  assert.deepEqual(re.properties.pattern, { type: 'string', description: 'grep 用的正则' });
+  assert.deepEqual(re.properties.tags, { type: 'object' });
+
   const db = compactAgyTool({
     name: 'device_browser',
     description: 'x'.repeat(2400),

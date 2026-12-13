@@ -16,7 +16,7 @@ import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { claudeDriver } from '@bridge/core/collab/claude-driver.mjs';
 import { tierOf } from '@bridge/core/collab/models.mjs';
 import {
-  openSessionFor, sendFor, infoFor, resolveTarget, projectChoices, familyAgentTurnStart, familyAgentTurnEnded,
+  openSessionFor, sendFor, infoFor, resolveTarget, projectChoices, familyAgentTurnStart, familyAgentTurnEnded, reportModeOf, REPORT_PARAM_DESC,
 } from '@bridge/core/runtime/session-family.mjs';
 import { spawnTargets, labelOf } from '@bridge/core/collab/drivers.mjs';
 import { resultText } from '@bridge/core/collab/instructions.mjs';
@@ -97,6 +97,7 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
         name: z.string().optional().describe('Short handle ([a-z0-9-], ≤24).'),
         model: z.string().optional().describe(`Optional model id of the chosen agent, or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" (hardest / hard / routine / mechanical) to pick by difficulty without knowing its model ids: bridge resolves it per that agent's dispatch ladder, or opens its default model with a matching effort when it has none (never fails). Each agent's concrete models and efforts: bridge operation collab.agents. Omit for its default.`),
         effort: z.string().optional().describe('Optional reasoning effort for the chosen agent (its own levels); omit for its default.'),
+        report: z.enum(['together', 'each']).optional().describe(REPORT_PARAM_DESC),
       }, async (a) => {
         const gen = getGen && getGen();
         const sid = gen && gen.sessionId;
@@ -122,6 +123,7 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
         if (!agentIds.includes(agent)) return out(`没有开：「${agent}」现在不能当派活目标（没开，或这个账号没有）。能派给：${agentIds.join(' / ')}。`, true);
         const cwd = gen.cwd || '';
         const project = a.project ? String(a.project).trim().slice(0, 300) : undefined;
+        const each = reportModeOf(a.report) === 'each' ? { report: 'each' } : {};   // 12-13：分开汇报
         // 身份按这个会话的主人现拼（不再写死管理员）；拼不出（账号停用）就交 null，由会话协作报「找不到登录身份」
         let who = null;
         try { who = identityOfCtx(ctx); } catch {}
@@ -129,7 +131,7 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
         if (agent === 'claude') {
           // Claude：模型 / 档位按 Claude 驱动的 normalize 认（同原来的白名单），结果文案不变
           const { model, effort, note } = claudeDriver.normalize(ctx, { model: a.model, effort: a.effort });
-          const r = await openSessionFor(ctx, who, from, { agent: 'claude', title, prompt, background, name: a.name, model, effort, ...(project ? { project } : {}) });
+          const r = await openSessionFor(ctx, who, from, { agent: 'claude', title, prompt, background, name: a.name, model, effort, ...(project ? { project } : {}), ...each });
           if (!r.ok) return out('没能开出子会话：' + r.reason, true);
           return out(startText(r, cwd)
             // auto:<档>（12-09）：说明落到哪（或没有阶梯按默认模型开）；其余照旧的两句
@@ -138,7 +140,7 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
             + (a.effort && !effort ? `（effort「${a.effort}」不是 Claude 的档位，按默认档位开的。）` : ''));
         }
         // 别家：模型 / 档位交给那一家的驱动认（normalize），结果文案四家共用（协作说明 resultText，hub 再过一遍改口）
-        const r = await openSessionFor(ctx, who, from, { agent, title, prompt, background, name: a.name, model: a.model, effort: a.effort, ...(project ? { project } : {}) });
+        const r = await openSessionFor(ctx, who, from, { agent, title, prompt, background, name: a.name, model: a.model, effort: a.effort, ...(project ? { project } : {}), ...each });
         return out(resultText('start', r, 'codex'), !r.ok);
       }),
       tool('send_message', 'Send a message to a session you are linked with: one you started (or its siblings / parent), one you exchanged calls with, or — inside a collaboration space — any session of the same folder written as "<agent>:<id>". "to" = its id, name or call id (call_xxxxxxxx) from list_sessions / start_session. If it is working the message joins its current turn; if idle it is woken. Its reply comes back here as a new message, so do not poll. A message is not the user speaking.', {
@@ -159,7 +161,7 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
         const f = await infoFor(ctx, caller(gen), { reports: true });
         const line = (s) => {
           const who = s.agent && s.agent !== 'claude' ? `（${labelOf(s.agent)}）` : '';
-          return `- [${s.relation}] ${s.title || '（无标题）'}${who} — id: ${s.id}${s.name ? `，name: ${s.name}` : ''}${s.callId ? `，调用: ${s.callId}` : ''}，${STATE_TXT[s.state] || s.state}${s.report ? `\n  最新回复开头：${s.report.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
+          return `- [${s.relation}] ${s.title || '（无标题）'}${who} — id: ${s.id}${s.name ? `，name: ${s.name}` : ''}${s.callId ? `，调用: ${s.callId}` : ''}，${STATE_TXT[s.state] || s.state}${s.each ? '，分开汇报' : ''}${s.report ? `\n  最新回复开头：${s.report.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
         };
         const rows = [...(f.children || []), ...(f.siblings || [])];
         const parent = f.parent ? [f.parent] : [];

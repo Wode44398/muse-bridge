@@ -30,11 +30,10 @@
   import { unseenMark } from '../lib/unseenMark.js';
   import { dockOverlayFor } from '../lib/claudeSplit.js';
   import { agentDropZone, attachToAgent, dtHasWsFiles, wsDescriptorFrom, attachDescriptorToAgent, WS_FILE } from '../lib/fileDrag.js';
-  import { isChatRef, isProjRef, canQuote, quoteSession, canRefFolder, refClaudeFolder } from '../lib/chatQuote.js';
+  import { chatRefOf, isProjRef, canQuoteRef, quoteRef, canRefFolder, refClaudeFolder } from '../lib/chatQuote.js';
   import { IS_CSNAP } from '../lib/csnap.js';
   import { t, tc, tr } from '../lib/i18n.js';
   // 归档 / 已归档视图 / 搜索会话（2026-10-20，对齐官方 Claude Desktop）
-  import SessionSearch from './claude/SessionSearch.svelte';
   import { resetArchive } from '../lib/sessionArchive.svelte.js';
   import { daysLeft, expiryWarn, newChatTarget, newChatKbd } from '../lib/quickChat.js';
   import ClaudeStage from './claude/page/ClaudeStage.svelte';
@@ -97,23 +96,24 @@
   // 从工作空间拎一份文件过来松手 = 挂进【当前这个会话】的输入栏（不移动文件本身）。
   // 公开快照页不给：那儿的输入栏本来就不属于访客。
   // 同一块正文列也接【侧栏拖过来的会话】（手指长按拿起，见 sessHoldDown）＝引用那段对话（lib/chatQuote.js）。
+  // 会话可以是任何一家的：工作组块里别家的行拿起来也是一条会话载荷（chatRefOf 认四家与各页旧的自家类型）。
   // 一个节点只挂得下一个落点，所以两种载荷在这里合成一个：按载荷类型分派 label/accept/drop。
   const fileDrop = agentDropZone('claude', { label: tc('claude', '挂进这个对话'), disabled: IS_CSNAP });
   const quoteLabel = () => (session.id ? tc('claude', '引用到这个对话') : tc('claude', '引用到新对话'));
   const claudeDrop = {
     ...fileDrop,
-    label: (p) => (isChatRef(p)
+    label: (p) => (chatRefOf(p)
       ? quoteLabel()
       : isProjRef(p)
         ? t('引用文件夹「{name}」', { name: tr(p.name) })
         : fileDrop.label(p)),
-    accept: (p) => (isChatRef(p)
-      ? canQuote(p.id, session.id)
+    accept: (p) => (chatRefOf(p)
+      ? canQuoteRef(chatRefOf(p), session.id)
       : isProjRef(p)
         ? canRefFolder(p.path)
         : fileDrop.accept(p)),
-    drop: (p) => (isChatRef(p)
-      ? quoteSession({ id: p.id, title: p.name })
+    drop: (p) => (chatRefOf(p)
+      ? quoteRef(chatRefOf(p))
       : isProjRef(p)
         ? refClaudeFolder({ path: p.path, name: tr(p.name) })
         : fileDrop.drop(p)),
@@ -137,18 +137,18 @@
   }
   // 侧栏里的每一条会话本身也是落点：拎着文件直接摁到那条上松手 = 切过去并挂进它的输入栏。
   // （场景「把文件发给某一个特定会话」用另一根手指点开会话再松手也成立；这条是更短的一步。）
-  // 拎着的是另一条会话＝切过去并把它引用进这条的输入栏（自己拖到自己身上不接）。
+  // 拎着的是另一条会话（任何一家）＝切过去并把它引用进这条的输入栏（自己拖到自己身上不接）。
   const sessionDrop = (s) => {
     const tt = titleFor(s.id, s.title);
     return {
       ...agentDropZone('claude', { key: 'chat:claude:' + s.id, disabled: IS_CSNAP }),
-      label: (p) => (isChatRef(p)
+      label: (p) => (chatRefOf(p)
         ? (tt ? t('引用到「{title}」', { title: tr(tt) }) : tc('claude', '引用到这个对话'))
         : (tt ? t('发给「{title}」', { title: tr(tt) }) : tc('claude', '发给「这个对话」'))),
-      accept: (p) => (isChatRef(p) ? canQuote(p.id, s.id) : p?.type === WS_FILE && !!p.materials),
+      accept: (p) => (chatRefOf(p) ? canQuoteRef(chatRefOf(p), s.id) : p?.type === WS_FILE && !!p.materials),
       drop: async (p) => {
         if (s.id !== session.id) { closeDrawer(); session.projectId = s.projectId || null; await openSession(s.id); }
-        if (isChatRef(p)) await quoteSession({ id: p.id, title: p.name });
+        if (chatRefOf(p)) await quoteRef(chatRefOf(p), s.id);
         else await attachToAgent(p, 'claude');
       },
     };
@@ -752,7 +752,7 @@
      div 本来就没有隐含语义，presentation 也不会传染给里面的可交互内容。 -->
 <!-- 正文区：本页这一格（对话列 + 它自己的工作台）；分屏时旁边再挂一格 iframe（SoloPage），
      中间一根分隔条。拖会话进来时整块盖一层落点（左/右半边 = 分屏）。 -->
-<div class="panes" class:split={pc.splitOn} class:side-dnd={!!pc.sideDrag} class:resizing={pc.splitDragging}
+<div class="panes" class:split={pc.splitOn} class:side-dnd={!!pc.sideDrag || pc.dropLayer} class:resizing={pc.splitDragging}
   use:measureW={(pc.measureTick, (w) => { pc.panesW = w; })}>
 <!-- 侧列两档的侧栏开关：挂在 .panes 上而不是某一格里——.panes 左缘恒等于侧栏右缘（分屏时左边那格可能是
      iframe），开关贴着这条缘在「侧栏标题行右端」与「正文左上角」之间滑。手机档仍是 TopBar 里的汉堡。 -->
@@ -799,8 +799,9 @@
   </div>
 {/if}
 
-{#if (pc.sideDrag?.kind === 'session' || (pc.sideDrag?.kind === 'project' && pc.sideDrag?.path)) && (pinned || !ui.drawerOpen)}
-  <!-- 会话或工作空间拖进正文区的落点层：拖会话时高亮左/右半区分屏并露出输入框引用区；拖工作空间时仅露出输入框引用文件夹区 -->
+{#if pc.dropLayer && (pinned || !ui.drawerOpen)}
+  <!-- 会话或工作空间拖进正文区的落点层：拖本页侧栏的会话时高亮左/右半区分屏并露出输入框引用区；拖工作空间时仅露出输入框引用文件夹区；
+       别家的会话（工作组块里别家的行、别的窗口拖进来的）也只露出输入框引用区（见 splitPanes 的 dropRec） -->
   <div class="split-drop" role="presentation" bind:this={pc.splitDropEl} ondragover={pc.onSplitOver} ondragleave={pc.onSplitLeave} ondrop={pc.onSplitDrop}>
     {#if pc.sideDrag?.kind === 'session'}
       {#each pc.dropZones as z (z.side + pc.dropZones.length)}
@@ -849,9 +850,6 @@
 <ClaudeDialogs />
 
 <!-- 搜索会话：宽屏居中面板 / 手机全屏页 -->
-{#if pc.searchOpen}
-  <SessionSearch sessions={pc.listed} projects={pc.projects} full={layout.compact} onOpen={pc.openHit} onClose={() => (pc.searchOpen = false)} />
-{/if}
 
 {#if !pinned}<RoutinesPage />{/if}
 {#if !pinned && pc.sideApp}<SidebarAppHost appKey={pc.sideApp} onClose={pc.closeSideApp} />{/if}
