@@ -27,7 +27,7 @@ import { messageBlock, envelopeNonce, crossAgent } from '../../runtime/session-f
 import { newCall, updateCall, callById, setCollecting } from '../../collab/calls.mjs';
 import { getDriver, labelOf } from '../../collab/drivers.mjs';
 import '../../collab/claude-driver.mjs';   // 登记 Claude 驱动（replace 要它的 stop / state）
-import { calledFromSession, genOf } from '../caller-origin.mjs';
+import { genOf } from '../caller-origin.mjs';
 
 const SID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 const TERMINAL = new Set(['done', 'error', 'stopped']);
@@ -371,45 +371,6 @@ export async function askFirstForChatSend(ctx, gen, args, toolUseId) {
   }
 }
 
-// —— chat.answer：从会话里调时，不能替用户答「先问我」协作空间里的卡（G-核 K2 的同类旁门）——
-export const ANSWER_FROM_SESSION = '没答：这个文件夹开着「先问我」，这张卡要用户本人点。用一句话告诉用户有卡在等他，不要换别的路子替他答。';
-/**
- * 返回 null = 放行；字符串 = 拒绝的说明。只在从会话里调时判（caller-origin.mjs）；外部调用照旧。
- * 卡属于哪个会话、那个会话的工作目录 → collabPolicy（那一家）开着 askFirst 就拒。
- *   · Claude 的卡：按卡 id 在待回答台账（sessionQuestions）里找会话，目录取这一轮的（turnCwd）；
- *   · 别家的卡：deps.foreignPending(agent) = 那一家 chat.pending 的列表（条目带 id、sessionId），目录问驱动的 sessionCwd。
- * 找不到卡 / 拿不到目录：不拦（让原来的路径照常报「没有这张卡」等）；判断出错也不拦、记日志。
- */
-export async function answerBlockedFromSession(ctx, args, env, deps = {}) {
-  if (!calledFromSession(env)) return null;
-  try {
-    const agent = args.agent || 'claude';
-    const id = String(args.id || '');
-    let sid = '', cwd = '';
-    if (agent === 'claude') {
-      for (const s of sessionQuestions.keysFor(ctx.key)) {
-        if (sessionQuestions.list(s).some((e) => e && e.qid === id)) { sid = s; break; }
-      }
-      if (!sid) return null;
-      const g = findGenBySession(ctx.key, sid);
-      cwd = g ? turnCwd(ctx, g) : '';
-    } else {
-      if (typeof deps.foreignPending !== 'function') return null;
-      const list = await deps.foreignPending(agent);
-      const rid = id.split(':').pop();
-      const it = (Array.isArray(list) ? list : []).find((p) => p && (String(p.id) === id || String(p.id) === rid));
-      if (!it || !it.sessionId) return null;
-      sid = String(it.sessionId);
-      try { cwd = String(getDriver(agent)?.sessionCwd?.(ctx, sid) || '') || String(genOf(ctx, agent, sid)?.cwd || ''); } catch { cwd = ''; }
-    }
-    if (!cwd) return null;
-    const p = collabPolicy(ctx, cwd, agent);
-    return p && p.on && p.askFirst ? ANSWER_FROM_SESSION : null;
-  } catch (e) {
-    console.warn('[agent-api] 判 chat.answer 能不能从会话里答出错，按不拦处理：', (e && e.message) || e);
-    return null;
-  }
-}
 let ASK_WAIT_MS = 300_000;
 /** 测试用：换掉问答卡的等待时长（null = 复原 5 分钟）。 */
 export function _setAskWait(ms) { ASK_WAIT_MS = ms == null ? 300_000 : ms; }

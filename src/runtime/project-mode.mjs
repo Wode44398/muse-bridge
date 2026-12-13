@@ -65,8 +65,10 @@ export function projectSettings(ctx) {
 // 硬上限（不进设置）：单个项目对话累计讨论串、连续自动续轮（汇报 → 唤醒 → 再派活连起来会很长，普通会话的 6 轮太短）
 export const PROJECT_MAX_THREADS = 30;
 export const PROJECT_MAX_STREAK = 20;
-// 「直接开始」时每条用户消息之后最多自动开几个（普通会话 4 个；项目里由同时在跑 / 每日上限兜着）
-export const PROJECT_AUTO_MAX = 10;
+// 「直接开始」时每条用户消息之后最多自动开几个：12-13 起和普通会话一样默认不限（项目里由同时在跑 / 每日上限兜着）；测试用 _setProjectAutoMax 换成有限值
+export let PROJECT_AUTO_MAX = Infinity;
+/** 测试用：换掉项目对话的自动名额（null = 回到不限）。 */
+export function _setProjectAutoMax(n) { PROJECT_AUTO_MAX = n == null ? Infinity : n; }
 
 // —— 按身份的一份台账：每日新开讨论串计数 + 每个项目对话的状态 ——
 // { day, n, projects: { 项目对话 id: { instructions, paused, resolved: { 讨论串 id: true|false }, at } } }

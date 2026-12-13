@@ -1,18 +1,25 @@
-// 英文界面文案 · collab-settings（设置 ›「协作」：协作空间的开关与设置，components/settings/collab/）（键 = 中文原文，见 lib/i18n.js）
+// 英文界面文案 · collab-settings（设置 ›「协作」：全局上限、各 agent 擅长、各协作空间的设置，components/settings/collab/）（键 = 中文原文，见 lib/i18n.js）
 // 术语照《全agent协作-前端落地方案》第 6 节的表；同键在别的字典里出现时英文必须一致。
 export default {
   // —— 分区与页面 ——
   '协作': 'Collaboration',
   '{n} 个协作空间': { one: '{n} collaboration space', other: '{n} collaboration spaces' },
   '协作空间': 'Collaboration space',
-  '其他文件夹…': 'Other folder…',
-  '其他文件夹': 'Other folder',
-  '开启协作': 'Turn on collaboration',
   '关闭协作': 'Turn off collaboration',
-  '各 agent 适合的任务': 'What each agent is suited for',
   '参与的 agent': 'Participating agents',
   '派发前确认': 'Confirm before dispatching',
   '协作调试': 'Collaboration debugging',
+  // 12-13 改版：列表页只调设置（设为 / 取消协作空间在四个分页侧栏的文件夹菜单里）
+  '各 agent 擅长': 'Agent strengths',
+  '适合的任务': 'Suited for',
+  '未设置': 'Not set',
+  '写进协作说明，各 agent 派发任务时按这几句决定交给谁。': 'Added to the collaboration instructions. Agents use these lines to decide who should take a task.',
+  '写进协作说明，各 agent 派发任务时按这句决定交给谁。': 'Added to the collaboration instructions. Agents use this line to decide whether to hand a task to this agent.',
+  '在任一分页侧栏的文件夹上右键或长按，选「设为协作空间」。': 'Right-click or long-press a folder in any page’s sidebar and choose “Make collaboration space”.',
+  '这个文件夹现在不是协作空间': 'This folder isn’t a collaboration space',
+  '在任一分页侧栏的文件夹上右键或长按，选「设为协作空间」即可重新设置。': 'To set it up again, right-click or long-press the folder in any page’s sidebar and choose “Make collaboration space”.',
+  // 列表行上的小标签：派发前确认 / 协作调试 / 单独设了上限（「派发前确认」「协作调试」沿用详情页那两行的词条）
+  '单独上限': 'Own limits',
   '会话把协作中遇到的问题记入反馈文件夹': 'Sessions log collaboration issues to the feedback folder',
   '调试 反馈 问题': 'debug feedback issues',
   // —— 上限（四项的名字照术语表）——
@@ -22,6 +29,16 @@ export default {
   '连续自动续轮': 'Consecutive automatic turns',
   '派发层数': 'Delegation depth',
   '{n}（默认）': '{n} (default)',
+  // 12-13：每项多一档「不限」；全局上限（列表页顶上）与「跟随全局」
+  '不限': 'No limit',
+  '{n}（全局）': '{n} (global)',
+  '全局': 'Global',
+  '全局上限': 'Global limits',
+  '没单独设上限的协作空间和不在协作空间里的会话都按这里。': 'Applies to collaboration spaces without their own limits and to sessions outside any collaboration space.',
+  '没单独设的项跟随全局上限。': 'Items not set here follow the global limits.',
+  '已单独设置': 'Set for this space',
+  '跟随全局': 'Follow global',
+  '全部跟随全局': 'Follow global for all',
   // —— 记忆目录 ——
   '记忆目录': 'Memory folder',
   '恢复自动判定': 'Detect automatically',
@@ -37,7 +54,6 @@ export default {
   '协作空间内的各 agent 共用这个目录中的记忆。': 'Agents in this collaboration space share the memory stored in this folder.',
   '选择记忆目录': 'Choose memory folder',
   '把文件夹拖进底栏，设为这个协作空间的记忆目录': 'Drag a folder to the bar below to use it as this space’s memory folder',
-  '把文件夹拖进底栏，将它设为协作空间': 'Drag a folder to the bar below to make it a collaboration space',
   // —— 关闭协作的确认 ——
   '关闭「{name}」的协作？': 'Turn off collaboration for “{name}”?',
   '参与的 agent、上限与记忆目录的设置将一并清除，记忆文件保留。': 'Participating agents, limits, and the memory folder setting will be cleared. Memory files are kept.',
@@ -61,7 +77,7 @@ export default {
   // —— 设置搜索的同义词（不显示）——
   '协作空间 跨 agent 派发 共用记忆 collaboration': 'collaboration space cross-agent dispatch shared memory',
   '协作 跨 agent 派发 共用记忆 collaboration': 'collaboration cross-agent dispatch shared memory',
-  '擅长 分工': 'strengths roles',
+  '擅长 分工 适合的任务': 'strengths roles suited tasks',
   '确认 派发': 'confirm dispatch',
   '共用记忆 memory': 'shared memory',
 };

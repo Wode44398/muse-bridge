@@ -36,10 +36,10 @@ const code = async (p) => { try { await p; return 'ok'; } catch (e) { assert.ok(
 
 const svc = H.createHubService({ name: '家里Win11', kind: 'openai', baseUrl: 'http://100.64.0.9:8090/v1', lines: [{ label: '主 Key', key: 'sk-old-aaaa1111' }], models: [{ id: 'basalt-x' }] });
 
-test('hub.* 只给主机；同机 agent 实例拒', async () => {
+test('hub.* 只给主机；12-13 起同机 agent 实例（主机身份）也能用', async () => {
   for (const n of ['hub.services', 'hub.service_update', 'hub.service_test']) assert.ok(getOp(n).need.includes('server.manage'), n);
   const inst = contextFor(adminId); inst.agentCaller = 'dimensio';
-  assert.equal(await code(run('hub.services', {}, inst)), 'forbidden');
+  assert.notEqual(await code(run('hub.services', {}, inst)), 'forbidden');
 });
 
 test('hub.services：列出地址与线路，不带 Key；按名字也能找', async () => {

@@ -168,6 +168,11 @@ test('在 bridge 里确认：卡上不带数字、输错计次、输对后等待
   assert.ok(!names.includes('run_command') && !names.includes('read_file') && !names.includes('browser'));
   const r = await callTool(tok.body.access_token, 'bridge_call', { op: 'files.list', args: {} });
   assert.ok(r.isError && /完全访问/.test(textOf(r)));
+  // 通用接口能调任意 /api 路由（含文件与连接器设置），本档同样不给
+  for (const op of ['api.get', 'api.call', 'api.routes']) {
+    const a = await callTool(tok.body.access_token, 'bridge_call', { op, args: { path: '/api/files?path=.' } });
+    assert.ok(a.isError && /完全访问/.test(textOf(a)), op + '：' + textOf(a));
+  }
 });
 
 test('刷新令牌：轮换、旧的在宽限期内还能用一次、错的 → invalid_grant', async () => {

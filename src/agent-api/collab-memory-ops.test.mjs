@@ -1,6 +1,6 @@
 // 共用记忆的 bridge 操作与 files.* 的调用方头（协作第 5 期 M1）：
 //   · collab.memory / memory_log / memory_audit：只读、会话里能调；ws 缺省取调用会话的工作目录；空间外 on:false 带说明；
-//   · collab.space_set 的 memoryDir：外部调用能钉、会话里调照旧一律拒；
+//   · collab.space_set 的 memoryDir：外部调用能钉、会话里调也能钉（12-13）；
 //   · files.write 经进程内请求走文件路由：会话里调 → 带 x-bridge-actor，台账记到那个会话；外部调用 → 不带，认不出是谁改的，记成不确定（op）。
 // 本文件不能静态 import bridge 的运行时模块：隔离用的环境变量要先于它们设好。
 import { test, after } from 'node:test';
@@ -56,10 +56,11 @@ const op = (name, args, env) => callOp(ctx, name, args, env);
 const codeOf = async (p) => { try { await p; return 'ok'; } catch (e) { return e.code; } };
 const later = async () => { clock += 5000; await M._tickJournal(); };
 
-test('collab.space_set 的 memoryDir：外部调用能钉、返回定完之后的；会话里调一律拒', async () => {
+test('collab.space_set 的 memoryDir：外部调用能钉、返回定完之后的；会话里调也能钉（12-13）', async () => {
   setCollabSpace(ctx, { path: space, on: true });
   M.ensureMemoryDir(M.memoryForSync(ctx, space), ctx);
-  assert.equal(await codeOf(op('collab.space_set', { path: space, on: true, memoryDir: path.join(space, 'x') }, fromSession())), 'forbidden');
+  const bySession = await op('collab.space_set', { path: space, on: true, memoryDir: path.join(space, 'x') }, fromSession());
+  assert.deepEqual([bySession.space.memorySource, path.resolve(bySession.space.memoryDir)], ['pinned', path.resolve(path.join(space, 'x'))]);
   const pin = await op('collab.space_set', { path: space, on: true, memoryDir: path.join(space, 'notes') }, external);
   assert.equal(pin.space.memorySource, 'pinned');
   const back = await op('collab.space_set', { path: space, on: true, memoryDir: '' }, external);

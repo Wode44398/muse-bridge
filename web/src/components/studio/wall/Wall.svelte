@@ -1,9 +1,11 @@
 <script>
   // 图像 / 视频页的画布：作品墙（方案 §12.2）。一面连续的瀑布格，最前面是这一页在跑 / 刚失败的任务，然后是作品；
   // 格子按真实宽高比排（缺宽高先按 4:3、图加载出来按真实比例重排一次），绝对定位 + transform，变化时 FLIP。
-  // 墙自己管滚动（画布占满整页，输入栏浮在底部，底距留 --cf-dock-h），滚到底翻下一页。
+  // 列数只看窗口宽（masonry.wallCols）：素材架 / 参数坞推拉时列数不变，格子跟着墙一起变窄、原地跟手，不演 FLIP。
+  // 素材架开合由外壳的弹簧逐帧推：每帧在外壳的回调里重量墙宽并当场冲刷，墙格子和架子落在同一帧。
+  // 墙自己管滚动（画布占满整页，顶上留出浮着的胶囊、滚到它们底下化开；输入栏浮在底部，底距留 --cf-dock-h），滚到底翻下一页。
   // 打开一件 → Focus（同一个画布里，原地放大）。
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, getContext } from 'svelte';
   import { t } from '../../../lib/i18n.js';
   import { layout } from '../../../lib/layout.svelte.js';
   import { studio, wallJobs, loadWall, moreWall, ensureWall } from '../../../modules/studio/media.svelte.js';
@@ -18,6 +20,10 @@
   let { page, active = true } = $props();
 
   const compact = $derived(layout.compact);
+  // 外壳（StudioPage）给的窗口宽和素材架驱动；单独挂（没有外壳）时退回视口宽
+  const shell = getContext('sd-shell');
+  let vw = $state(typeof innerWidth === 'number' ? innerWidth : 0);
+  const rootW = $derived(shell ? shell.rootW || vw : vw);
   const wall = $derived(studio.walls?.[page] || { items: [], loading: false, loaded: false, done: true, err: '' });
   const jobs = $derived(wallJobs(page));
   const focusHere = $derived(studio.focus?.page === page);
@@ -70,16 +76,18 @@
   });
 
   // —— 排版 ——
-  let width = $state(0);
+  let width = $state(0), wallEl = $state();
   let laidOut = false, prevW = 0, prevCols = 0;
   const initial = new Set();
   // 第一次排好之后才出现的格子 / 行才演进场（翻页、刷新拿到的不演）
   const isFresh = (k) => laidOut && !initial.has(k);     // 第一次排版时就在的格子：不演进场
+  const REF_COL = 240;
   const lay = $derived.by(() => {
     relVer; dimVer;
-    const cols = wallCols(width, compact), gap = wallGap(compact);
+    const cols = wallCols(rootW, compact), gap = wallGap(compact);
     const ratios = entries.map((e) => (holds.has(e.key) ? holds.get(e.key) : e.asset ? assetRatio(e.asset) : frameRatio(e.job)));
-    const m = masonry(ratios, { width, cols, gap });
+    // 挑列按固定参考列宽：墙宽连续变的时候每一格始终在同一列（见 masonry）
+    const m = masonry(ratios, { width, cols, gap, refColW: REF_COL });
     // 只是中栏宽度在变（素材架 / 参数坞推拉）而列数没变：跟手瞬移；换了列数、增删格子、比例变了：弹簧挪过去
     const animate = laidOut && width > 0 && !(width !== prevW && cols === prevCols);
     if (width > 0 && !laidOut) { laidOut = true; for (const e of entries) initial.add(e.key); }
@@ -88,6 +96,9 @@
     entries.forEach((e, i) => { pos[e.key] = { ...m.boxes[i], anim: animate, k: i }; });
     return { pos, height: m.height };
   });
+
+  // 素材架的弹簧每帧来量一次墙宽（只量看得见的这一页；休眠页回来时由 bind:clientWidth 补）
+  onMount(() => shell?.onShelf?.(() => { if (active && wallEl) width = wallEl.clientWidth; }));
 
   // —— 滚动、翻页 ——
   let sc = $state(), sentinel = $state();
@@ -119,9 +130,11 @@
   const empty = $derived(wall.loaded && !entries.length && !wall.err);
 </script>
 
+<svelte:window onresize={() => { if (!shell) vw = innerWidth; }} />
+
 <div class="sw-root">
   <div class="sw-scroll" bind:this={sc} use:edgeFade={{ top: 18, bot: 0 }} inert={focusHere}>
-    <div class="sw-wall" class:compact bind:clientWidth={width} style:height="{lay.height}px">
+    <div class="sw-wall" class:compact bind:this={wallEl} bind:clientWidth={width} style:height="{lay.height}px">
       {#each entries as e (e.key)}
         <Cell entry={e} pos={lay.pos[e.key]} {page} {compact} paused={focusHere || !active} fresh={isFresh(e.key)}
           lifted={!!e.asset && lifted === e.asset.id} onrelease={release} {onratio} {onmenu} />
@@ -133,7 +146,8 @@
       <div class="sw-loaderr"><span>{wall.err}</span><button class="sw-tb" type="button" onclick={() => loadWall(page)}>{t('重试')}</button></div>
     {/if}
   </div>
-  <Focus {page} scroller={sc} onlift={(id) => (lifted = id)} {onmenu} />
+  <!-- 图像页打开一件是工作台（pages/ImagePage 挂的 bench/Bench），焦点页只剩视频用 -->
+  {#if page !== 'image'}<Focus {page} scroller={sc} onlift={(id) => (lifted = id)} {onmenu} />{/if}
 </div>
 
 {#if menu}

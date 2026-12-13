@@ -4,13 +4,15 @@
 //   bridge（同机、带令牌直连，modules/dimensio/server/routes/harness.mjs 的 familyCall）：
 //         POST /api/family/spawn | deliver | state | info
 //         POST /api/family/stop     第 3 期：bridge 那边的父会话停下它开的 dimensio 子会话这一轮 { sid } → { ok, wasRunning }
+//         POST /api/family/configure 12-13：改一个 dimensio 会话之后的轮用的模型 / 推理强度 { sid, model?, effort? }（null = 回到默认）
+//                                   → { ok, applied:"next", provider, model, effort, running, note }（父会话的 configure_session、bridge 操作 chat.configure）
 //         POST /api/family/config   第 3 期：bridge 推来的协作配置 { agents, spaces }（harness 起来时自己也拉一次，见 collab-config.ts）
 //         POST /api/family/routine | routine-status   定时任务用 dimensio 跑（routine-runs.ts）
 // bridge 那几条要求请求头 x-dimensio-family-call: 1——bridge 的反代转发浏览器请求时会把这个头剥掉，所以只有 bridge 服务端自己发得出来：
 // 浏览器里的页面（同样带着令牌经反代进来）冒充不了「Claude 会话发来的消息」。
 // 第 3 期起这几条的回复都带 collabV: 2：bridge 据此知道这个 harness 认回执与「用户插手」通报（老 harness 不带，bridge 就先不送这两样）。
 import type { Express, Request, Response } from "express";
-import { applyCollabConfig, familyView, inboundDeliver, inboundInfo, inboundSpawn, inboundState, inboundStop, relatedSessions } from "./session-family.ts";
+import { applyCollabConfig, familyView, inboundConfigure, inboundDeliver, inboundInfo, inboundSpawn, inboundState, inboundStop, relatedSessions } from "./session-family.ts";
 import { routineStatus, startRoutine } from "./routine-runs.ts";
 
 export const FAMILY_CALL_HEADER = "x-dimensio-family-call";
@@ -99,6 +101,19 @@ export function registerFamilyRoutes(app: Express): void {
   app.post("/api/family/stop", (req, res) => {
     if (!fromBridge(req, res)) return;
     const r = inboundStop({ sid: str(req.body?.sid, 100) });
+    if (!r.ok) {
+      res.status(409).json({ ok: false, error: r.reason, collabV: COLLAB_V });
+      return;
+    }
+    res.json({ ...r, collabV: COLLAB_V });
+  });
+
+  // model / effort：没带 = 不动；null 或 "" = 回到默认；其余原样交给 configureSession 认（认不出 409 + 原因，什么都不改）
+  app.post("/api/family/configure", async (req, res) => {
+    if (!fromBridge(req, res)) return;
+    const b = req.body ?? {};
+    const opt = (k: "model" | "effort", n: number) => (!(k in b) ? {} : { [k]: b[k] === null || b[k] === "" ? null : str(b[k], n) });
+    const r = await inboundConfigure({ sid: str(b.sid, 100), ...opt("model", 120), ...opt("effort", 20) });
     if (!r.ok) {
       res.status(409).json({ ok: false, error: r.reason, collabV: COLLAB_V });
       return;

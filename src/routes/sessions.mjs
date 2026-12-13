@@ -23,6 +23,7 @@ import { findRewindAnchors, rewindClaudeFiles, pendingRewindAnchor, setPendingRe
 import { releaseWarmClaude } from '../agents/claude.mjs';
 import { chatPrefsFor, lastChatPrefs, dropChatPrefs, setChatPrefsOutputStyle } from '../runtime/chat-prefs.mjs';
 import { validSessionOutputStyle } from '../runtime/claude-turn-settings.mjs';
+import { configureClaudeSession as configureSessionSettings } from '../runtime/session-config.mjs';
 import { sessionQuestions } from '../runtime/questions.mjs';
 import { getLibrary, applyLibraryOp, dropFromLibrary } from '../runtime/session-library.mjs';
 import { claudeSettingsSnapshot, setClaudeSettings, claudeSetting, onClaudeSettings } from '../runtime/claude-settings.mjs';
@@ -534,6 +535,27 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       busPublish(ctx.key, { type: 'output_style', sessionId: sid, style: v.value });
       return { ok: true, style: v.value };
     });
+  });
+
+  // 不发消息改一个会话的模型 / 推理强度 / Ultracode / 速度档（12-13，runtime/session-config.mjs）：
+  // POST { session, model?, effort?, ultracode?, speed? }（model / effort 给 null = 回到默认）→ { ok, applied: 'live'|'next', prefs, notes }。
+  // 记进这个会话的选择器记忆（总线 chat.prefs 推给各设备的芯片），它在跑就在这一轮里当场换。
+  // 父会话的 mcp__sessions__configure_session、bridge 操作 chat.configure、api.call 都落到这里或同一个函数。
+  router.on('POST', '/api/claude/session-config', async (req, res) => {
+    const ctx = projCtx(req, res); if (!ctx) return;
+    const send = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+    if (ctx.snap) return send(403, { error: 'forbidden' });
+    let body; try { body = JSON.parse(await readBody(req, 8 * 1024)); } catch { return send(400, { error: 'bad json' }); }
+    const sid = String((body && (body.session || body.sessionId)) || '');
+    if (!/^[0-9a-fA-F-]{8,80}$/.test(sid)) return send(400, { error: 'bad session' });
+    if (!findGenBySession(ctx.key, sid) && !sessionFileOf(ctx, sid)) return send(404, { error: '这个账号下没有这个会话' });
+    const pick = {};
+    for (const k of ['model', 'effort', 'ultracode', 'speed']) if (body && body[k] !== undefined) pick[k] = body[k];
+    try {
+      const r = await configureSessionSettings(ctx, sid, pick);
+      if (!r.ok) return send(r.code === 'forbidden' ? 403 : 400, { error: r.reason, code: r.code });
+      return send(200, r);
+    } catch (e) { return send(500, { error: String((e && e.message) || e) }); }
   });
 
   // 会话信息面板（官方 Session rail）要的两样服务端数据：「输出内容」（transcript 推算，session-outputs.mjs）

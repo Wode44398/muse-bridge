@@ -2,8 +2,9 @@
 //   · 这个会话正在跑：ifBusy 'steer' → turn/steer 插进当前这一轮（Codex 原生插话，模型在下一步就看得到）；
 //     插不进（这一轮恰好在收尾）回 reason:'busy'，会话协作那边会把消息放回收件箱、过几秒再来；
 //     ifBusy 'busy' → 不动，回 busy 让调用方以后再来（自动修复只在空闲时叫醒；会话协作的 ifBusy:'queue' 也落到这里）；
-//   · 没在跑：无头开一轮（runCodexChat 不带请求 / 响应），项目按 sidecar；模型 / 推理强度 / 服务档沿用这个会话上一轮
-//     （还留着的那一轮缓冲里的 session 事件），拿不到就交给编排按号的默认夹紧。
+//   · 没在跑：无头开一轮（runCodexChat 不带请求 / 响应），项目按 sidecar；模型 / 推理强度 / 服务档按 sidecar 记的
+//     （上一轮实际用的，或父会话 configure_session 改过的；老 sidecar 没记就看还留着的那一轮缓冲里的 session 事件），
+//     都拿不到就交给编排按号的默认夹紧。
 // 会话协作内核送来的（opts.family 给了）：插话成功时把 opts.from 并进这一轮的 gen.familyTouched、opts.family.calls 并进
 // gen.familyCalls（不碰 gen.family——用户自己发起的轮一旦有了它就会被判成「没人在场」）；无头开的那一轮 gen.family = opts.family。
 // 不用 Codex 自己的排队（thread/queue）：那是 Codex 自己续跑、由 bridge 认领的轮，带不上 family。
@@ -79,7 +80,10 @@ export async function deliverToCodex(ctx, sessionId, text, { ifBusy = 'steer', f
     if (ifBusy !== 'steer') return { ok: false, busy: true, reason: '那个会话正在跑' };
     return steer(ctx, live, sid, message, { family, from, source: src });
   }
-  const prev = (live?.events || []).find((e) => e && e.type === 'session') || {};
+  // 模型 / 档位 / 速度档：侧车记的优先（每轮收尾写上一轮实际用的，父会话 configure_session 改过的也记在那里，
+  // 缓冲里的 session 事件是改之前的）；侧车还没记模型的老会话再看缓冲
+  const meta = codexHist.readThreadMeta(sid, ctx.codexHist) || {};
+  const prev = meta.model ? meta : (live?.events || []).find((e) => e && e.type === 'session') || {};
   const conv = codexHist.loadConversation(sid, ctx.codexHist);
   let project = conv?.projectId ? codexProjects.getProject(ctx.codexProjects, conv.projectId) : null;
   if (!project) return { ok: false, gone: true, reason: '这个 Codex 会话的项目不在了' };

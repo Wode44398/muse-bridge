@@ -13,6 +13,8 @@
 // v4（方案 §12）：输入栏浮在作品墙 / 焦点上面（墙按 --cf-dock-h 留了底距）——墙里的格子被输入栏盖住，只要还能往下滚出来就不算遮挡；
 // 滚到底最后一项要露在输入栏上面（不只是视口里）。
 //   overlap    h) 两段不相干的文字互相压住
+// §13.2：顶上是三枚浮着的胶囊（.sd-cap），墙 / 素材架通到顶——格子滚到胶囊底下是有意的化开，不算 cover / overlap（滚到顶还盖着才算）；
+//   cap        i) 胶囊出视口、压进状态栏、两枚胶囊压在一起（间距 < 4）
 export const DETECT_SRC = String.raw`
 window.__qaDetect = function (opts = {}) {
   const VW = innerWidth, VH = innerHeight;
@@ -143,7 +145,7 @@ window.__qaDetect = function (opts = {}) {
   // b2) 内容顶出容器：最近的「看得见边界」的祖先（圆角且有底色 / 描边 / 阴影，或者按钮 / 浮层）
   function boxy(a) {
     const s = cs(a);
-    if (a.matches('button, [role=button], [role=menuitem], .ly-pop, .pv, .sh-panel, .sh, .mn, .cp, .pl-panel, .pl-model, .cp-att, .pl-sel, .dt-slot, .cf-tray, .sw-arow, .sw-err, .sf-media, .sd-tile, .sw-tile, .sg')) return true;
+    if (a.matches('button, [role=button], [role=menuitem], .ly-pop, .pv, .sh-panel, .sh, .mn, .cp, .pl-panel, .pl-model, .cp-att, .pl-sel, .dt-slot, .cf-tray, .sw-arow, .sw-err, .sf-media, .sd-tile, .sw-tile, .sg, .sd-cap, .bw-vcard, .bw-card')) return true;
     if (parseFloat(s.borderTopLeftRadius) < 4) return false;
     const bg = s.backgroundColor; const bgOn = bg && !/rgba\(.*,\s*0\)$/.test(bg) && bg !== 'transparent';
     return bgOn || s.boxShadow !== 'none' || parseFloat(s.borderTopWidth) > 0;
@@ -166,7 +168,8 @@ window.__qaDetect = function (opts = {}) {
     if (v.right > ar.right + tol) o.push('右 ' + Math.round(v.right - ar.right));
     if (v.top < ar.top - tol) o.push('上 ' + Math.round(ar.top - v.top));
     if (v.bottom > ar.bottom + tol) o.push('下 ' + Math.round(v.bottom - ar.bottom));
-    if (o.length && !(el.matches('.cp-x, .cp-link, .sd-dot, .sh-grip, .ms, .ms *, .t-n'))) add('spill', el, '顶出所属容器 ' + sel(a).split(' > ').pop() + '：' + o.join('，'));
+    // .bw-ver .fr：版本条当前那一格的小样抬起 3px（有意的，落在版本条的上内距里）
+    if (o.length && !(el.matches('.cp-x, .cp-link, .sd-dot, .sh-grip, .ms, .ms *, .t-n, .bw-ver .fr, .bw-ver .fr *'))) add('spill', el, '顶出所属容器 ' + sel(a).split(' > ').pop() + '：' + o.join('，'));
   }
 
   // c / c2 / h) 文字
@@ -272,6 +275,8 @@ window.__qaDetect = function (opts = {}) {
         // 浮在底部的输入栏身后有一层纸色渐变（画在 .cf-dock::before 上，命中测试看不见）：从上往下 30% 处起已经是 82% 的纸色，墙上的字到这里就看不见了
         const dk = upper.closest('.cf-dock');
         if (!hidden && dk && lower.closest('.cf-canvas')) { const d = dk.getBoundingClientRect(); const gTop = d.top - 30; if (y > gTop + (d.bottom - gTop) * 0.3) hidden = true; }
+        // 顶上浮着的胶囊（玻璃 / 实底）盖住滚到它底下的墙 / 素材架里的字：那是有意的化开
+        if (!hidden && upper.closest('.sd-cap') && !lower.closest('.sd-cap')) hidden = true;
         if (hidden) continue;
         add('overlap', upper, '文字和「' + (upper === A.p ? B : A).n.nodeValue.trim().slice(0, 16) + '」(' + sel(lower).split(' > ').pop() + ') 压在一起');
       }
@@ -333,7 +338,13 @@ window.__qaDetect = function (opts = {}) {
       const room = sc ? sc.scrollHeight - sc.clientHeight - sc.scrollTop : 0;
       if (room >= need - 1) byDock = true;
     }
-    if (hit && !byPopover && !bySticky && !byDock && hit !== el && !el.contains(hit) && !hit.contains(el) && !(hit.closest('label') && hit.closest('label').contains(el))) {
+    // 顶上浮着的胶囊盖住滚到它底下的墙 / 素材架格子（§13.2：通到顶、在胶囊底下化开）：往回滚就露出来；滚到顶还盖着才算
+    let byCap = false;
+    if (hit && hit.closest('.sd-cap') && !el.closest('.sd-cap')) {
+      const capB = hit.closest('.sd-cap').getBoundingClientRect().bottom;
+      for (let a = el.parentElement; a; a = a.parentElement) { const s = cs(a); if (isScroll(s, 'y') && a.scrollHeight > a.clientHeight + 1) { byCap = a.scrollTop >= capB - r.top - 1; break; } }
+    }
+    if (hit && !byPopover && !bySticky && !byDock && !byCap && hit !== el && !el.contains(hit) && !hit.contains(el) && !(hit.closest('label') && hit.closest('label').contains(el))) {
       add('cover', el, '被 ' + sel(hit).split(' > ').slice(-2).join(' > ') + ' 盖住');
     }
     // 点按区
@@ -352,6 +363,21 @@ window.__qaDetect = function (opts = {}) {
       const canUp = sc && sc.scrollTop > 1;
       if (SAB && v.bottom > VH - SAB + 0.5 && !canDown) add('safe', el, '压在底部手势条里（离底 ' + Math.round(VH - v.bottom) + 'px，--sab ' + SAB + '）');
       if (SAT && v.top < SAT - 0.5 && !canUp) add('safe', el, '压在顶部状态栏下（top ' + Math.round(v.top) + '，--sat ' + SAT + '）');
+    }
+  }
+
+  // i) 顶上三枚胶囊（§13.2）：不出视口（左右、状态栏）、互相之间至少隔 4px，不能压在一起
+  if (!top) {
+    const caps = [...document.querySelectorAll('.studio-root .sd-cap')].filter((c) => visSet.has(c) && !c.classList.contains('off'));
+    for (const c of caps) {
+      const r = c.getBoundingClientRect();
+      if (r.left < -0.5 || r.right > VW + 0.5) add('cap', c, '胶囊出了视口（' + Math.round(r.left) + '…' + Math.round(r.right) + '，视口宽 ' + VW + '）');
+      if (touch && SAT && r.top < SAT - 0.5) add('cap', c, '胶囊压进状态栏（top ' + Math.round(r.top) + '，--sat ' + SAT + '）');
+    }
+    for (let i = 0; i < caps.length; i++) for (let j = i + 1; j < caps.length; j++) {
+      const A = caps[i].getBoundingClientRect(), B = caps[j].getBoundingClientRect();
+      const gap = Math.max(B.left - A.right, A.left - B.right);
+      if (gap < 4 && Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 4) add('cap', caps[j], '和「' + sel(caps[i]).split(' > ').pop() + '」' + (gap < 0 ? '压在一起 ' + Math.round(-gap) + 'px' : '只隔 ' + Math.round(gap) + 'px'));
     }
   }
 
@@ -411,7 +437,7 @@ window.__qaMark = function (issues) {
   const box = document.createElement('div');
   box.id = '__qa_marks';
   box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none';
-  const COLORS = { viewport: '#e11', layer: '#e11', spill: '#f0a', clip: '#f60', textspill: '#f60', cover: '#90f', tap: '#06f', hscroll: '#e11', safe: '#0a8', squeeze: '#e11', overlap: '#f0a' };
+  const COLORS = { cap: '#e11', viewport: '#e11', layer: '#e11', spill: '#f0a', clip: '#f60', textspill: '#f60', cover: '#90f', tap: '#06f', hscroll: '#e11', safe: '#0a8', squeeze: '#e11', overlap: '#f0a' };
   issues.forEach((it, i) => {
     const d = document.createElement('div');
     const c = COLORS[it.type] || '#e11';

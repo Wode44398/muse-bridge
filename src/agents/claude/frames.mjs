@@ -19,6 +19,8 @@ import { ensureChromeNativeHost } from '../../runtime/chrome-native-host.mjs';
 import { clearPendingRewind } from '../claude-rewind.mjs';
 import { fastCooling } from '../../runtime/claude-providers-proxy.mjs';
 import { deferredModeFor, bindModeControl } from '../../runtime/permissions.mjs';
+import { bindModelControl } from '../../runtime/session-config.mjs';
+import { retuneRun, canRetune } from './retune.mjs';
 import { cardOf } from '../../plugins/tool-card.mjs';
 import { saveToolImages } from '../../runtime/tool-images.mjs';
 import { emitTaskEvent } from './task-events.mjs';
@@ -159,6 +161,17 @@ function onInit(run, msg) {
       current: () => run.runPermMode,
       note: (m) => notePermMode(run, m, 'user'),
       autoBlock: () => run.autoBlock || '',
+    });
+  }
+  // 不发消息改会话设置（runtime/session-config.mjs：父会话的 configure_session / POST /api/claude/session-config）：
+  // 这一轮在跑时当场换模型 / 档位（retune.mjs），进程退出注销
+  if (!run.unbindModel && msg.session_id && !snap) {
+    run.unbindModel = bindModelControl(ctx.key, msg.session_id, {
+      busy: () => !run.turnClosed && !run.heldResult && !run.doneEmitted && !run.userStopped,
+      canRetune: (m) => canRetune(run, m),
+      retune: (m, effortOpts) => retuneRun(run, m, effortOpts, 'configure'),
+      // 新会话这一轮的选择器记忆还没落（init 之前）：把改的并进去，免得落盘时盖回旧的
+      prefs: (patch) => { if (!run.prefsRecorded && run.chatPrefs) Object.assign(run.chatPrefs, patch); },
     });
   }
   // 斜杠命令表（输入栏「/」菜单用）：控制接口 supportedCommands() 给全表（内置 + 技能，

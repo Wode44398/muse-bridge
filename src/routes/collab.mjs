@@ -3,7 +3,8 @@
 //                              groups / hint 是第 4 期加的（只含 active 且没归档的组；协作空间外为 []）
 //   POST /api/collab/space     { path, on, askFirst?, agents?, limits? }——开 / 关 / 改协作空间；路径过现有的路径授权（authorizeProjectPath）；
 //                              limits = { maxLive?, maxChildren?, maxStreak?, maxDepth? }，null 回默认值（校验在 collab/spaces.mjs）
-//   GET  /api/collab/spaces    （前端落地方案 S4）{ spaces: [{ path, key, since, askFirst, agents, memoryDir, memorySource, limits }], defaults, range }
+//   GET  /api/collab/spaces    （前端落地方案 S4）{ spaces: [{ path, key, since, askFirst, agents, memoryDir, memorySource, limits }], defaults, range, builtin, global }
+//   POST /api/collab/limits    （12-13）{ limits }——全局上限，整份替换；null 回内置默认（全部不限）；0 = 不限
 //   （第 3 期 S6）
 //   GET  /api/collab/calls?session=&agent=&limit=   和这个会话有关的调用（发出的 dir:'out'、收到的 dir:'in'），精简视图带状态
 //   GET  /api/collab/calls?id=call_xxxxxxxx         一条调用的全文（总线 collab.call 只带精简视图）
@@ -26,7 +27,7 @@
 import { requireCtx } from '../runtime/identity.mjs';
 import { readBody } from '../runtime/body.mjs';
 import {
-  collabOverview, setCollabSpace, collabSpaces, collabCalls, collabFamily, markCollabSeen,
+  collabOverview, setCollabSpace, setCollabGlobalLimits, collabSpaces, collabCalls, collabFamily, markCollabSeen,
   collabGroups, collabBoard, collabBoardSet, collabGroupNew, collabGroupSet, collabHandover, collabAgents, collabAgentsSet,
 } from '../collab/service.mjs';
 import { registerCollabMemoryRoutes } from './collab-memory.mjs';
@@ -55,6 +56,17 @@ export function registerCollabRoutes(router, { identify }) {
     try { body = JSON.parse((await readBody(req, 64 * 1024)) || '{}'); } catch { return json(res, 400, { error: '请求体不是 JSON' }); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { error: '请求体要是对象' });
     try { json(res, 200, setCollabSpace(ctx, body)); }
+    catch (e) { json(res, e?.status || 500, { error: e?.message || String(e) }); }
+  });
+
+  // 12-13：全局上限（没单独设的空间、不在协作空间里的会话都按它）
+  router.on('POST', '/api/collab/limits', async (req, res) => {
+    const ctx = collabCtx(identify, req, res);
+    if (!ctx) return;
+    let body;
+    try { body = JSON.parse((await readBody(req, 16 * 1024)) || '{}'); } catch { return json(res, 400, { error: '请求体不是 JSON' }); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { error: '请求体要是对象' });
+    try { json(res, 200, setCollabGlobalLimits(ctx, body)); }
     catch (e) { json(res, e?.status || 500, { error: e?.message || String(e) }); }
   });
 

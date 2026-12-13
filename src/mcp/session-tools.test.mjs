@@ -1,13 +1,16 @@
 // 「Claude 发起新会话」三档（session-tools.mjs）：直接调 MCP 工具的处理函数，假的重放口代替真的 /api/chat。
 //   ask：offer 卡阻塞等用户选（新会话 → 补任务说明再开 / 在这里做 / 不再询问 / 用户发了新消息）；own_initiative 落提议卡；
-//   direct：不弹卡直接开，留「已开始」帧，每条用户消息之后最多 4 个、超了退回卡片；
-//   onRequest：工具表里只有 user_asked；会话间 / 跨会话消息开的轮不能直接开；dismiss_task 各种结局；子会话开自己的 worktree。
+//   direct：不弹卡直接开，留「已开始」帧，每条用户消息之后的自动名额（默认不限，这里固定成 4）超了退回卡片；会话间消息 / 自动续跑的轮也直接开（12-13）；
+//   onRequest：工具表里只有 user_asked；ask / onRequest 档会话间 / 跨会话消息开的轮不能直接开；dismiss_task 各种结局；子会话开自己的 worktree。
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { _setBuiltinLimits } from '../collab/spaces.mjs';
+// 12-13 起内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
+_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 
 const ROOT = mkdtempSync(path.join(tmpdir(), 'stools-root-'));
 process.env.BRIDGE_DATA_ROOT = ROOT;
@@ -15,6 +18,8 @@ process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 const { makeSessionsMcp, sessionsNudge, childNudge } = await import('./session-tools.mjs');
 const F = await import('../runtime/session-family.mjs');
 const P = await import('../runtime/session-proposals.mjs');
+// 12-13 起「直接开始」档的自动名额默认不限：这里验「到名额」那几条路，先固定成原来的 4 个（不能让 for (i < AUTO_MAX) 遇上 Infinity）
+P._setAutoMax(4);
 const { pendingQuestions } = await import('../runtime/questions.mjs');
 const { setQueueReplayer } = await import('../runtime/claude-queue.mjs');
 const { tryStartGen, findGenBySession } = await import('../runtime/gen.mjs');
@@ -189,16 +194,50 @@ test('onRequest：工具表只有 user_asked，提示词不提 offer / own_initi
   assert.match(text(await call(srv, 'start_session', { initiation: 'user_asked', title: '并行跑测试', prompt: 'p', background: BG })), /已开出子会话/);
 });
 
-test('会话间 / 跨会话消息开的轮：不能直接开、offer 不出卡；子会话提示词说明共用目录的规矩', async () => {
-  const srv = setup('direct');
+test('会话间 / 跨会话消息开的轮（ask 档）：不能直接开、offer 不出卡、只能提议；子会话提示词说明共用目录的规矩', async () => {
+  const srv = setup('ask');
   gen.family = { origin: { kind: 'peer', from: ['uds:x'] } };
   assert.equal((await call(srv, 'start_session', { initiation: 'user_asked', title: 't', prompt: 'p', background: BG })).isError, true);
   assert.match(text(await call(srv, 'start_session', { initiation: 'offer', title: 't', prompt: 'p', background: BG })), /没有弹卡：这一轮不是用户/);
   const r = await call(srv, 'start_session', { initiation: 'own_initiative', title: '提议', prompt: 'p', background: BG });
-  assert.match(text(r), /已提议/);   // direct 档在没人在场的轮里也只能提议
+  assert.match(text(r), /已提议/);
   assert.equal(replays.length, 0);
   assert.match(childNudge({ parent: PARENT, name: 'n', shared: true }), /共用同一个目录/);
   assert.match(childNudge({ parent: PARENT, name: 'n', branch: 'claude/x-1a2b3c' }), /自己的 git worktree/);
+});
+
+test('12-13 direct 档：会话间消息 / 组员汇报叫醒的轮和用户在场一视同仁——user_asked / offer / own_initiative / 两步走都直接开', async () => {
+  let srv;
+  for (const origin of [{ kind: 'peer', from: ['uds:x'] }, { kind: 'inbox', from: ['x'] }]) {
+    srv = setup('direct');   // 每种各起一份（同时在跑的上限在测试里是 6）
+    gen.family = { origin };
+    const before = replays.length;
+    assert.match(text(await call(srv, 'start_session', { initiation: 'user_asked', title: 'u', prompt: 'p', background: BG })), /已开出子会话/);
+    assert.match(text(await call(srv, 'start_session', { initiation: 'offer', title: 'o', prompt: 'p', background: BG })), /已开出子会话/);
+    assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', title: 'w', prompt: 'p', background: BG })), /已开出子会话/);
+    const two = await call(srv, 'start_session', { initiation: 'offer', title: '两步走' });
+    const id = text(two).match(/task_[0-9a-f]{8}/)[0];
+    assert.match(text(await call(srv, 'start_session', { proposal_id: id, prompt: 'p', background: BG })), /已在自己的会话里开始/);
+    assert.equal(replays.length - before, 4, origin.kind);
+    assert.equal(gen.pendingOffer, undefined, '没弹要等人答的卡');
+  }
+  // 提议卡（ask 档留下的、用户没点过的）在 direct 档没人在场的轮里也能按 proposal_id 开
+  const { proposal: card } = P.addProposal(ctx, { parent: PARENT, kind: 'own', title: '旧卡', prompt: 'p', background: BG });
+  assert.match(text(await call(srv, 'start_session', { proposal_id: card.id })), /已在自己的会话里开始/);
+});
+
+test('12-13 自动名额默认不限：_setAutoMax(null) 后连开不退回卡片，工具说明不提名额', async () => {
+  const { startDesc } = await import('./session-tools.mjs');
+  P._setAutoMax(null);
+  try {
+    assert.equal(P.AUTO_MAX, Infinity);
+    assert.doesNotMatch(startDesc('direct'), /At most/);
+    assert.match(startDesc('direct'), /When too many sessions are running/);
+    const srv = setup('direct');
+    for (let i = 0; i < 6; i++) assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', title: 'n' + i, prompt: 'p', background: BG })), /已开出子会话/);
+    assert.equal(P.autoStartCount(ctx, PARENT), 6);
+  } finally { P._setAutoMax(4); }
+  assert.match(startDesc('direct'), /At most 4 sessions/);
 });
 
 // —— 审查后补：一次调用只一条卡片记录、没人在场的轮不能开卡、两步走也受自动名额约束 ——
@@ -368,17 +407,24 @@ test('offer 选了新会话、这一轮没补说明就收工：收尾落成「�
   assert.equal(P.autoStartCount(ctx, PARENT), 0);
 });
 
-test('额度重置后的自动续跑（gen.autoTurn）当没人在场：不能直接开、offer 不出卡，也不清「每条用户消息之后」的计数', async () => {
-  const srv = setup('direct');
+test('额度重置后的自动续跑（gen.autoTurn）当没人在场：ask 档不能直接开、offer 不出卡；direct 档照开（12-13），也不清「每条用户消息之后」的计数', async () => {
+  let srv = setup('ask');
+  gen.autoTurn = true;
+  assert.equal((await call(srv, 'start_session', { initiation: 'user_asked', title: 't', prompt: 'p', background: BG })).isError, true);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'offer', title: 't', prompt: 'p', background: BG })), /没有弹卡：这一轮不是用户/);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', title: '提议', prompt: 'p', background: BG })), /已提议/);
+  assert.equal(replays.length, 0);
+  srv = setup('direct');
   await call(srv, 'start_session', { initiation: 'own_initiative', title: '一', prompt: 'p', background: BG });
   assert.equal(P.autoStartCount(ctx, PARENT), 1);
   gen.autoTurn = true;
   F.familyTurnStart(ctx, PARENT, null, null, { auto: true });
   assert.equal(P.autoStartCount(ctx, PARENT), 1);   // 自动续跑不算用户发话
-  assert.equal((await call(srv, 'start_session', { initiation: 'user_asked', title: 't', prompt: 'p', background: BG })).isError, true);
-  assert.match(text(await call(srv, 'start_session', { initiation: 'offer', title: 't', prompt: 'p', background: BG })), /没有弹卡：这一轮不是用户/);
-  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', title: '提议', prompt: 'p', background: BG })), /已提议/);
-  assert.equal(replays.length, 1);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'user_asked', title: 't', prompt: 'p', background: BG })), /已开出子会话/);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'offer', title: 't2', prompt: 'p', background: BG })), /已开出子会话/);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', title: 't3', prompt: 'p', background: BG })), /已开出子会话/);
+  assert.equal(replays.length, 4);
+  assert.equal(P.autoStartCount(ctx, PARENT), 3);   // user_asked 不占自动名额
   F.familyTurnStart(ctx, PARENT, null, null);   // 用户真的发话了
   assert.equal(P.autoStartCount(ctx, PARENT), 0);
 });
@@ -543,15 +589,18 @@ test('project：子会话开到别的项目（cwd / 项目 id 进重放），父
   assert.equal(replays.at(-1).family.projectId, proj.id);
 });
 
-test('项目对话：start_session 能给讨论串单独定档位（普通会话没有这个参数）；停下 / 标已解决 / 查 PR 只认自己开的讨论串', async () => {
+test('项目对话：start_session 能给讨论串单独定档位（12-13 起普通会话也有这个参数）；停下 / 标已解决 / 查 PR 只认自己开的讨论串', async () => {
   setup('direct');
   const srv = makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null, project: { policy: 'direct' } });
   const keysOf = (x) => { const sh = x.instance._registeredTools.start_session.inputSchema; return Object.keys(sh.def?.shape || sh.shape || {}); };
   assert.ok(keysOf(srv).includes('effort'));
   for (const n of ['stop_session', 'mark_resolved', 'pr_status']) assert.ok(srv.instance._registeredTools[n], n);
   const plain = setup('direct');
-  for (const n of ['stop_session', 'mark_resolved', 'pr_status']) assert.equal(plain.instance._registeredTools[n], undefined, n);
-  assert.ok(!keysOf(plain).includes('effort'));
+  // 12-13：停下子会话普通会话也有（用户叫停时主 agent 要能停自己开的子会话）；标已解决、查 PR 仍只在项目对话
+  assert.ok(plain.instance._registeredTools.stop_session);
+  assert.doesNotMatch(plain.instance._registeredTools.stop_session.description, /thread/i);
+  for (const n of ['mark_resolved', 'pr_status']) assert.equal(plain.instance._registeredTools[n], undefined, n);
+  assert.ok(keysOf(plain).includes('effort'));   // 12-13：普通会话开 Claude 子会话也能定档位
   // 定档位：直接开（offer 带完整说明）
   const srv2 = makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null, project: { policy: 'direct' } });
   const r = await call(srv2, 'start_session', { initiation: 'offer', title: '改个错别字', prompt: '修 login.svelte 的错别字', background: BG, effort: 'low', use_worktree: false });
@@ -747,7 +796,7 @@ test('跨 agent 开会话：user_asked 开到别家（链接 / family_link 带 a
   assert.match(text(await call(srv, 'start_session', { proposal_id: own, agent: 'agy' })), /proposal_id 开的是卡上记的 Claude 会话/);
 });
 
-test('发起档位：要出卡的档对别家回一句话、不出卡；直接开始档 offer / own_initiative 直接开（同一套名额、超了不退回卡片）；没人在场不开', async (t) => {
+test('发起档位：要出卡的档对别家回一句话、不出卡；直接开始档 offer / own_initiative 直接开（同一套名额、超了不退回卡片）；没人在场的轮也照开（12-13）', async (t) => {
   const agy = fakeDriver('agy', 'Antigravity');
   t.after(withDrivers([agy]));
   const full = { agent: 'agy', title: '查网页', prompt: 'p', background: BG };
@@ -772,8 +821,16 @@ test('发起档位：要出卡的档对别家回一句话、不出卡；直接�
   assert.match(text(over), /到上限了。别家 agent 的会话不出卡片/);
   assert.equal(P.proposalsOf(ctx, PARENT).length, 0);
   gen.family = { origin: { kind: 'inbox', from: ['x'] } };
-  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', ...full })), /不能替用户开 Antigravity 会话/);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', ...full })), /到上限了。别家 agent 的会话不出卡片/, '名额照算');
   assert.equal(agy.calls.filter((c) => c[0] === 'spawn').length, P.AUTO_MAX);
+  P.resetAutoStarts(ctx, PARENT);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', ...full, title: '汇报叫醒后派的' })), /它是 Antigravity 会话/);
+  assert.equal(agy.calls.filter((c) => c[0] === 'spawn').length, P.AUTO_MAX + 1);
+  // ask 档没人在场：照旧回一句话、不开
+  srv = setup('ask');
+  gen.family = { origin: { kind: 'inbox', from: ['x'] } };
+  assert.equal((await call(srv, 'start_session', { initiation: 'own_initiative', ...full })).isError, true);
+  assert.equal(agy.calls.filter((c) => c[0] === 'spawn').length, P.AUTO_MAX + 1);
 });
 
 test('depth 码（审查 B11）：层数到上限照实说一句「交回上一层」，不当成同时在跑到上限、不退回卡片；空间外的 Claude ⇄ Claude 不受层数限制', async (t) => {
@@ -846,6 +903,24 @@ test('list_sessions 多两段（有往来的会话、协作空间里这个工作
   // 协作空间里的 Claude ⇄ Claude 也给调用号（那种往来有回执）
   assert.match(text(await call(srv, 'send_message', { to: 'kid', message: '再补一句' })), /调用号是 call_/);
   space(false);
+});
+
+test('stop_session（普通会话，12-13）：能停自己开的子会话；没在跑的照实说；不是自己开的不认', async () => {
+  const srv = setup('direct');
+  const r = await call(srv, 'start_session', { initiation: 'user_asked', title: '跑渲染', prompt: 'p', background: BG, use_worktree: false });
+  assert.match(text(r), /已开出子会话/);
+  const kid = replays.at(-1).family.newSessionId;
+  const g = findGenBySession(ctx.key, kid);
+  g.abort = new AbortController();
+  const stopped = text(await call(srv, 'stop_session', { to: kid }));
+  assert.match(stopped, /已停下子会话/);
+  assert.doesNotMatch(stopped, /讨论串|工作树/);
+  assert.equal(g.abort.signal.aborted, true);
+  g.done = true;
+  assert.match(text(await call(srv, 'stop_session', { to: kid })), /子会话「.*」现在没在跑/);
+  const other = await call(srv, 'stop_session', { to: 'bbbbbbbb-0000-4000-8000-00000000ffff' });
+  assert.equal(other.isError, true);
+  assert.match(text(other), /找不到你开的子会话/);
 });
 
 test('stop_session（项目对话）：别家的讨论串交给驱动的 stop；驱动不会停的照实说', async (t) => {
@@ -994,4 +1069,125 @@ test('send_message 超过会话间上限：老路径照旧截掉尾部，结果�
   assert.doesNotMatch(ok, /后面的没有送过去/, '正好在上限：结果不变');
   const long = text(await call(srv, 'send_message', { to: 'kid', message: 'x'.repeat(FAMILY_MAX_MSG + 1) }));
   assert.ok(long.endsWith(`（消息超过 ${FAMILY_MAX_MSG} 字，后面的没有送过去。）`), long);
+});
+
+test('configure_session（12-13）：改自己开的子会话的模型 / 档位——没在跑记进选择器、下一轮生效；在跑当场换；别家交给驱动；别人的不认', async () => {
+  const srv = setup('direct');
+  const { chatPrefsFor } = await import('../runtime/chat-prefs.mjs');
+  const { bindModelControl } = await import('../runtime/session-config.mjs');
+  assert.ok(srv.instance._registeredTools.configure_session);
+  // 普通会话开子会话时直接定档位
+  assert.match(text(await call(srv, 'start_session', { initiation: 'user_asked', title: '相机线', prompt: '做相机', background: BG, model: 'claude-opus-5-5', effort: 'xhigh', use_worktree: false })), /已开出子会话/);
+  assert.equal(replays.at(-1).body.effort, 'xhigh');
+  const kid = replays.at(-1).family.newSessionId;
+  const name = F.familyLink(ctx, kid).name;
+  // 没登记换模型口（模拟它没在跑 / 进程还没起来）：记进选择器，下一轮生效
+  let r = await call(srv, 'configure_session', { to: name, model: 'claude-fable-5-2', effort: 'max' });
+  assert.equal(r.isError, undefined, text(r));
+  assert.match(text(r), /Fable 5\.2/);
+  assert.match(text(r), /下一轮开跑时生效/);
+  assert.equal(chatPrefsFor(ctx, kid).model, 'claude-fable-5-2');
+  assert.equal(chatPrefsFor(ctx, kid).effort, 'max');
+  // list_sessions 看得到它眼下的模型 / 档位
+  assert.match(text(await call(srv, 'list_sessions', {})), /Fable 5\.2 · max/);
+  // 在跑：当场换（同一进程 setModel + applyFlagSettings）
+  const calls = [];
+  const off = bindModelControl(ctx.key, kid, { busy: () => true, canRetune: () => true, retune: async (m, eo) => { calls.push([m, eo]); return { ok: true }; }, prefs: () => {} });
+  r = await call(srv, 'configure_session', { to: kid, effort: 'low' });
+  assert.match(text(r), /正在跑/);
+  assert.deepEqual(calls.at(-1), ['', { effort: 'low' }]);
+  r = await call(srv, 'configure_session', { to: kid, model: 'claude-opus-5-5' });
+  assert.equal(calls.at(-1)[0], 'claude-opus-5-5');
+  assert.equal(chatPrefsFor(ctx, kid).effort, 'low');   // 只换模型：官方档位新模型也认，原样保住
+  // default = 回到默认
+  r = await call(srv, 'configure_session', { to: kid, model: 'default', effort: 'default' });
+  assert.equal(chatPrefsFor(ctx, kid).model, null);
+  assert.equal(chatPrefsFor(ctx, kid).effort, null);
+  off();
+  // 认不出的模型 / 档位：报错、什么都不改
+  r = await call(srv, 'configure_session', { to: kid, model: 'gpt-9' });
+  assert.equal(r.isError, true);
+  r = await call(srv, 'configure_session', { to: kid, effort: 'high; rm -rf' });
+  assert.equal(r.isError, true);
+  assert.equal(chatPrefsFor(ctx, kid).effort, null);
+  // 没有要改的
+  assert.equal((await call(srv, 'configure_session', { to: kid })).isError, true);
+  // 不是自己开的：不认
+  assert.equal((await call(srv, 'configure_session', { to: 'bbbbbbbb-0000-4000-8000-00000000ffff', effort: 'low' })).isError, true);
+  // 别家的子会话：model / effort 按那一家的 normalize 认，交给它的 configure；ultracode / speed 忽略并说明
+  const got = [];
+  F._setDriverForTest('fakeag', {
+    agent: 'fakeag', label: 'Fake', live: () => [], available: () => true,
+    normalize: (c, { model, effort }) => ({ model: model === 'fm-1' ? 'fm-1' : undefined, effort: effort === 'deep' ? 'deep' : undefined }),
+    configure: async (c, sid, o) => { got.push([sid, o]); return { ok: true, applied: 'next', model: o.model, effort: o.effort }; },
+  });
+  try {
+    const fid = 'fake-session-0001';
+    F.addLink(ctx, fid, { parent: PARENT, title: '外家线', name: 'fake-line', agent: 'fakeag' });
+    r = await call(srv, 'configure_session', { to: 'fake-line', model: 'fm-1', effort: 'deep', ultracode: true });
+    assert.equal(r.isError, undefined, text(r));
+    assert.deepEqual(got.at(-1), [fid, { model: 'fm-1', effort: 'deep' }]);
+    assert.match(text(r), /只有 Claude 会话有/);
+    r = await call(srv, 'configure_session', { to: 'fake-line', model: 'nope' });
+    assert.equal(r.isError, true);
+    assert.equal(got.length, 1);
+  } finally { F._setDriverForTest('fakeag', null); }
+});
+
+test('configure_session：权限模式（更严直接切；放宽先弹卡问用户，同意才切；它在等用户时不动）与输出风格（下一轮生效）', async () => {
+  const srv = setup('direct');
+  const { INTERNAL_IDENTITY } = await import('../runtime/identity.mjs');
+  const { createRouter } = await import('../runtime/router.mjs');
+  const { registerPermissionRoutes } = await import('../runtime/permissions.mjs');
+  const { setInternalRouter } = await import('../agent-api/internal.mjs');
+  const { chatPrefsFor } = await import('../runtime/chat-prefs.mjs');
+  const { sessionQuestions } = await import('../runtime/questions.mjs');
+  const router = createRouter();
+  registerPermissionRoutes(router, { identify: (req) => req[INTERNAL_IDENTITY] || { kind: 'none' } });
+  setInternalRouter(router);
+  await call(srv, 'start_session', { initiation: 'user_asked', title: '结构线', prompt: '做结构', background: BG, use_worktree: false });
+  const kid = replays.at(-1).family.newSessionId;
+  const modeOf = async () => (await (await import('../agent-api/internal.mjs')).internalRequest({ kind: 'admin', user: null }, 'GET', `/api/claude/permission-mode?session=${kid}`)).json.mode;
+  // 更严：直接切，不弹卡
+  let r = await call(srv, 'configure_session', { to: kid, permission_mode: 'plan' });
+  assert.equal(r.isError, undefined, text(r));
+  assert.match(text(r), /→「计划」/);
+  assert.equal(ev('question').length, 0);
+  assert.equal(await modeOf(), 'plan');
+  // 放宽：弹卡；不同意 → 不切
+  const answer = async (label) => {
+    for (let i = 0; i < 100 && !ev('question').length; i++) await new Promise((res) => setTimeout(res, 5));
+    const q = ev('question').at(-1);
+    pendingQuestions.get(q.qid).settle({ answers: [{ selected: [label] }] });
+    return q;
+  };
+  let p = call(srv, 'configure_session', { to: kid, permission_mode: 'acceptEdits' });
+  let q = await answer('不允许');
+  assert.match(q.questions[0].question, /从「计划」切到「接受编辑」，是否允许？/);
+  r = await p;
+  assert.equal(r.isError, true);
+  assert.equal(await modeOf(), 'plan');
+  events.length = 0;
+  p = call(srv, 'configure_session', { to: kid, permission_mode: 'acceptEdits' });
+  await answer('允许');
+  r = await p;
+  assert.equal(r.isError, undefined, text(r));
+  assert.equal(await modeOf(), 'acceptEdits');
+  // 它在等用户答卡：不动
+  sessionQuestions.set(kid, { qid: 'q-test', kind: 'question', ownerKey: ctx.key, questions: [], ts: Date.now() });
+  r = await call(srv, 'configure_session', { to: kid, permission_mode: 'default' });
+  assert.equal(r.isError, true);
+  assert.match(text(r), /正在等用户/);
+  sessionQuestions.delete(kid, 'q-test');
+  // 输出风格：default = 跟随默认；认不出的名字报错
+  r = await call(srv, 'configure_session', { to: kid, output_style: 'default' });
+  assert.match(text(r), /输出风格 跟随默认/);
+  assert.equal(chatPrefsFor(ctx, kid).outputStyle, undefined);
+  r = await call(srv, 'configure_session', { to: kid, output_style: 'No Such Style' });
+  assert.equal(r.isError, true);
+  // 一次改几样：能改的改、改不了的照实说
+  r = await call(srv, 'configure_session', { to: kid, effort: 'high', output_style: 'No Such Style' });
+  assert.equal(r.isError, undefined);
+  assert.match(text(r), /推理强度 high/);
+  assert.match(text(r), /没改成的：输出风格没改/);
 });

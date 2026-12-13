@@ -126,7 +126,7 @@ test('写盘失败要报出来：setSpace 抛 500（不照样回成功）；导�
 });
 
 // —— 第 3 期：limits、spaceFor、collabPolicy、mtime 缓存 ——
-import { spaceFor, collabPolicy, limitsOf, DEFAULT_LIMITS, LIMIT_RANGE } from './spaces.mjs';
+import { spaceFor, collabPolicy, limitsOf, DEFAULT_LIMITS, LIMIT_RANGE, globalLimits, globalCaps, readGlobalLimits, setGlobalLimits, globalLimitsFile, caps, okLimit } from './spaces.mjs';
 
 test('limits：默认 null（读出来也是 null）；只改给了的项；越界 / 不是整数 / 不认识的键 400；{} 与 null 回默认值', () => {
   const dir = path.join(work, 'lim');
@@ -139,11 +139,11 @@ test('limits：默认 null（读出来也是 null）；只改给了的项；越�
   assert.deepEqual(set.space.limits, { maxLive: 3, maxDepth: 5 });
   assert.deepEqual(limitsOf(set.space), { ...DEFAULT_LIMITS, maxLive: 3, maxDepth: 5 });
   assert.equal(setSpace(adminCtx, { path: dir, on: true, askFirst: true }).space.limits.maxLive, 3, '不给 limits = 不改');
-  for (const bad of [{ maxLive: 13 }, { maxLive: 0 }, { maxChildren: 21 }, { maxStreak: 2.5 }, { maxDepth: 6 }, { maxDepth: '3' }, { nope: 1 }, [1], 'x']) {
+  for (const bad of [{ maxLive: 25 }, { maxLive: -1 }, { maxChildren: 21 }, { maxStreak: 2.5 }, { maxDepth: 6 }, { maxDepth: '3' }, { nope: 1 }, [1], 'x']) {
     assert.throws(() => setSpace(adminCtx, { path: dir, on: true, limits: bad }), (e) => e.status === 400, JSON.stringify(bad));
   }
   assert.deepEqual(LIMIT_RANGE.maxDepth, [1, 5]);
-  assert.equal(DEFAULT_LIMITS.maxDepth, 3);
+  assert.equal(DEFAULT_LIMITS.maxDepth, 0, "12-13 起内置默认不限");
   assert.equal(setSpace(adminCtx, { path: dir, on: true, limits: {} }).space.limits, null);
   setSpace(adminCtx, { path: dir, on: true, limits: { maxStreak: 20 } });
   assert.equal(setSpace(adminCtx, { path: dir, on: true, limits: null }).space.limits, null);
@@ -223,5 +223,40 @@ test('readSpaces 缓存：同一份文件不重复解析；返回的是副本，
   disk.spaces.find((s) => samePath(s.path, dir)).askFirst = true;
   writeFileSync(file, JSON.stringify(disk, null, 3));
   assert.equal(readSpaces(adminCtx).find((s) => samePath(s.path, dir)).askFirst, true, '文件变了就重读');
+  setSpace(adminCtx, { path: dir, on: false });
+});
+
+test('12-13 不限与全局上限：内置默认四项都是 0（不限）；0 能存进空间；全局整份替换、按 mtime 缓存；生效顺序 空间 ← 全局 ← 内置', () => {
+  assert.deepEqual(DEFAULT_LIMITS, { maxLive: 0, maxChildren: 0, maxStreak: 0, maxDepth: 0 });
+  assert.equal(okLimit('maxLive', 0), true);
+  assert.equal(okLimit('maxLive', 24), true);
+  assert.equal(okLimit('maxLive', 25), false);
+  assert.equal(okLimit('maxDepth', 1.5), false);
+  assert.deepEqual(caps({ maxLive: 0, maxChildren: 3, maxStreak: 0, maxDepth: 2 }), { maxLive: Infinity, maxChildren: 3, maxStreak: Infinity, maxDepth: 2 });
+  // 没设全局：全是内置默认（不限）
+  assert.equal(readGlobalLimits(adminCtx), null);
+  assert.deepEqual(globalCaps(adminCtx), { maxLive: Infinity, maxChildren: Infinity, maxStreak: Infinity, maxDepth: Infinity });
+  // 空间里存 0 = 这一项不限
+  const dir = path.join(work, 'unl');
+  mkdirSync(dir, { recursive: true });
+  assert.deepEqual(setSpace(adminCtx, { path: dir, on: true, limits: { maxLive: 0, maxChildren: 5 } }).space.limits, { maxLive: 0, maxChildren: 5 });
+  // 全局：整份替换；越界 400；不给 400
+  assert.deepEqual(setGlobalLimits(adminCtx, { maxLive: 10, maxStreak: 4, maxDepth: 0 }), { changed: true, limits: { maxLive: 10, maxStreak: 4, maxDepth: 0 } });
+  assert.equal(setGlobalLimits(adminCtx, { maxLive: 10, maxStreak: 4, maxDepth: 0 }).changed, false);
+  assert.throws(() => setGlobalLimits(adminCtx, { maxStreak: 21 }), (e) => e.status === 400);
+  assert.throws(() => setGlobalLimits(adminCtx, undefined), (e) => e.status === 400);
+  assert.deepEqual(globalLimits(adminCtx), { maxLive: 10, maxChildren: 0, maxStreak: 4, maxDepth: 0 });
+  // 生效顺序：空间设了的项用空间的，没设的跟随全局；空间外就是全局
+  assert.deepEqual(collabPolicy(adminCtx, dir, 'claude').limits, { maxLive: 0, maxChildren: 5, maxStreak: 4, maxDepth: 0 });
+  assert.deepEqual(collabPolicy(adminCtx, path.join(work, 'nowhere'), 'claude').limits, { maxLive: 10, maxChildren: 0, maxStreak: 4, maxDepth: 0 });
+  assert.deepEqual(limitsOf(null), DEFAULT_LIMITS, '不给 ctx = 内置默认');
+  // 文件被手改：越界项丢掉；mtime / 大小变了就重读
+  const file = globalLimitsFile(adminCtx);
+  writeFileSync(file, JSON.stringify({ v: 1, limits: { maxLive: 99, maxChildren: 7 } }) + '    ');
+  assert.deepEqual(readGlobalLimits(adminCtx), { maxChildren: 7 });
+  // null / {} 回内置默认（删文件）
+  assert.deepEqual(setGlobalLimits(adminCtx, {}), { changed: true, limits: null });
+  assert.equal(existsSync(file), false);
+  assert.equal(setGlobalLimits(adminCtx, null).changed, false);
   setSpace(adminCtx, { path: dir, on: false });
 });

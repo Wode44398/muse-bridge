@@ -8,15 +8,19 @@
 //     offer / own_initiative 不开，回一句话让模型先在对话里问；
 //   · 协作空间开着「先问我」时，start_session / send_message 先弹审批卡（mustAsk，hub.mjs 执行；不给「始终允许」）；空间外照旧免卡；
 //   · 汇报、消息、回执由内核的收件箱攒着，唤醒时交给 Codex 的协作驱动（collab.mjs：在跑插话、空闲无头开一轮）。
-// 动态工具随线程冻结：老线程的 start_session 没有 agent / effort 参数，调进来时照常按开 Claude 会话处理。
+//   · 管自己开的子会话（12-13）：configure_session 改它的模型 / 推理强度、stop_session 停下它这一轮，经内核 configureFor / stopFor
+//     （只认这个会话自己开的；目标是哪一家就交给哪一家：Claude 在跑也当场换，Codex 下一轮生效，别家看各自驱动）。不算开会话发消息，不弹「先问我」的卡。
+// 动态工具随线程冻结：老线程的 start_session 没有 agent / effort 参数，调进来时照常按开 Claude 会话处理；老线程也没有 configure_session / stop_session。
 
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { claudeDriver } from '@bridge/core/collab/claude-driver.mjs';
 import { tierOf } from '@bridge/core/collab/models.mjs';
+import { CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
 import {
   openSessionFor, sendFor, infoFor, resolveTarget, projectChoices, familyAgentTurnStart, familyAgentTurnEnded, reportModeOf, REPORT_PARAM_DESC,
+  configureFor, stopFor,
 } from '@bridge/core/runtime/session-family.mjs';
 import { spawnTargets, labelOf } from '@bridge/core/collab/drivers.mjs';
 import { resultText } from '@bridge/core/collab/instructions.mjs';
@@ -54,6 +58,13 @@ onCodexTurnEnd((ctx, gen, info) => {
 });
 
 const START_DESC = `Start a separate session for a piece of work, only when the user asks to run something separately / in parallel. By default it is a Claude session (shown in the Claude page sidebar); "agent" picks another agent. The user can open, talk to and stop it in that agent's page. No confirmation cards: the call starts it or says why not. It cannot see this conversation, so prompt + background must say everything. When its turn ends, its report arrives here as a new message and you continue — never poll or wait.`;
+
+// 管自己开的子会话（12-13）：同 Claude 的 mcp__sessions__configure_session / stop_session 的语义，参数写法换成派给别家时的口径
+const CONFIGURE_DESC = 'Change the model and/or reasoning effort of a session you started — no restart, no message to it. A Claude session that is working switches inside its current turn; otherwise (and for Codex sessions) its next turn uses the new settings — the result says which. The user sees it on that session\'s model picker. Give only what changes; "default" puts model / effort back to the default. "to" = its id or name from list_sessions (only sessions you started). Use it instead of stopping and restarting a session just to change its model.';
+const STOP_DESC = 'Stop a session you started mid-turn — the user asked to stop, or it went off track. Like the user pressing stop in that session. What it already changed stays where it is; send it a message later to continue. "to" = its id or name from list_sessions (only sessions you started).';
+const CLAUDE_MODEL_NAMES = new Map((CAPABILITIES.claude.models || []).map((m) => [m.id, m.name]));
+const modelShown = (agent, id) => (agent === 'claude' ? CLAUDE_MODEL_NAMES.get(String(id).replace(/\[1m\]$/i, '')) || String(id) : String(id));
+const whoOf = (r) => `${labelOf(r.agent || 'claude')} 子会话「${r.title}」`;
 
 function startText(r, cwd) {
   const where = r.project ? `它在 Claude 项目「${r.project.name}」（${r.project.path}）里干活` : `它和你在同一个目录（${cwd}）里干活，只提交它自己改的文件`;
@@ -102,7 +113,8 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
         const gen = getGen && getGen();
         const sid = gen && gen.sessionId;
         if (!sid) return out('当前会话还没建立好（没有会话 id），先回复用户一句，下一轮再开。', true);
-        if (relayTurn(gen)) return out('没有开：这一轮是 bridge 转来的消息（子会话汇报、会话间消息或 CI 事件）开的，不是用户发起的，这种轮里不替用户开新会话。真值得单独做就在回复里提一句，等用户开口。', true);
+        // 转来的轮（没有真人在场）：「直接开始」档（12-13）和用户在场的轮一视同仁（规划者被组员汇报叫醒后要能接着派活）；别的档照旧不开
+        if (relayTurn(gen) && policy !== 'direct') return out('没有开：这一轮是 bridge 转来的消息（子会话汇报、会话间消息或 CI 事件）开的，不是用户发起的，这种轮里不替用户开新会话。真值得单独做就在回复里提一句，等用户开口。', true);
         const initiation = a.initiation || 'user_asked';
         if (initiation !== 'user_asked' && policy !== 'direct') {
           return out(policy === 'onRequest'
@@ -189,6 +201,34 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
         const who = info.agent && info.agent !== 'claude' ? `（${labelOf(info.agent)}）` : '';
         return out(info.report ? `会话 ${target}${who} 最新一条回复：\n\n${info.report}` : '这个会话还没有回复（可能刚开跑）。');
       }),
+      // —— 管自己开的子会话（12-13）：内核 configureFor / stopFor，目标那一家的驱动执行 ——
+      tool('configure_session', CONFIGURE_DESC, {
+        to: z.string().describe('Session id or name from list_sessions — one you started.'),
+        model: z.string().optional().describe('New model, written the way the target agent names its models: a Claude session takes a full claude-… id (or custom:<service>:<model>); a Codex session or another agent\'s session takes that agent\'s own model id (bridge operation collab.agents lists them). Or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" (hardest / hard / routine / mechanical) to let bridge pick per that agent\'s dispatch ladder. "default" = back to its default model. Omit to keep it.'),
+        effort: z.string().optional().describe('New reasoning effort in the target agent\'s own levels (Claude: low / medium / high / xhigh / max; Codex and others: their effort ids from collab.agents). "default" = the model\'s default. Omit to keep it (when only the model changes, an effort the new model does not accept falls back to its default).'),
+      }, async (a) => {
+        const gen = getGen && getGen();
+        if (!gen?.sessionId) return out('当前会话还没有 id。', true);
+        const def = (v) => (typeof v === 'string' && /^\s*default\s*$/i.test(v) ? null : v);
+        const r = await configureFor(ctx, caller(gen), { to: String(a.to || '').trim(), model: def(a.model), effort: def(a.effort) });
+        if (!r.ok) return out('没有改：' + r.reason, true);
+        const now = [
+          r.model !== undefined ? `模型 ${r.model ? modelShown(r.agent, r.model) : '默认'}` : '',
+          r.effort !== undefined ? `推理强度 ${r.effort || '默认'}` : '',
+        ].filter(Boolean).join('、');
+        const when = r.applied === 'live' ? '它正在跑，这一轮剩下的部分已经按新的跑。' : '它下一轮开跑时生效（被你的消息唤醒、或用户在那里发话时）。';
+        return out(`已把${whoOf(r)}改成：${now || '（原样）'}。${when}${r.note || ''}`);
+      }),
+      tool('stop_session', STOP_DESC, {
+        to: z.string().describe('Session id or name from list_sessions — one you started.'),
+      }, async (a) => {
+        const gen = getGen && getGen();
+        if (!gen?.sessionId) return out('当前会话还没有 id。', true);
+        const r = await stopFor(ctx, caller(gen), { to: String(a.to || '').trim() });
+        if (!r.ok) return out(r.target ? '没停下：' + r.reason : r.reason, true);
+        if (!r.wasRunning) return out(`${whoOf(r)}现在没在跑，不用停。`);
+        return out(`已停下${whoOf(r)}这一轮。它改到一半的东西留在原处；要它接着做，用 send_message 告诉它。`);
+      }),
       tool('dismiss_task', 'Withdraw a session card by its task_id. The Codex page shows no cards (start_session starts or refuses at once), so normally there is nothing to withdraw.', {
         task_id: z.string().describe('task_xxxxxxxx'),
       }, async (a) => {
@@ -208,14 +248,15 @@ export function makeCodexSessionsMcp({ ctx, getGen }) {
 
 export const SESSIONS_GROUP = Object.freeze({
   key: 'sessions',
-  description: '会话协作：开别的会话（缺省 Claude，也能开别家）做并行的活、给它们发消息、看它们的汇报。',
+  description: '会话协作：开别的会话（缺省 Claude，也能开别家）做并行的活、给它们发消息、看它们的汇报、改它们的模型 / 推理强度、停下它们。',
   // 同 agy：会话协作按这个会话主人的身份开会话，但本期仍只给管理员（成员准入另做审查）
   available: (ctx) => pluginOn('session-tools') && ctx?.kind === 'admin',
   build: ({ ctx, getGen }) => makeCodexSessionsMcp({ ctx, getGen }),
-  // 「先问我」：开会话 / 发消息先弹卡（转来的轮里 start_session 反正会被拒，不为它弹卡），见 ../collab-ask.mjs
+  // 「先问我」：开会话 / 发消息先弹卡（转来的轮里 start_session 在「直接开始」以外的档反正会被拒，不为它弹卡），见 ../collab-ask.mjs。
+  // configure_session / stop_session 是管自己开的子会话，不算开会话发消息：不弹卡
   mustAsk: (ctx, gen, t) => {
     if (t !== 'start_session' && t !== 'send_message') return false;
-    if (t === 'start_session' && relayTurn(gen)) return false;
+    if (t === 'start_session' && relayTurn(gen) && sessionPolicy(ctx) !== 'direct') return false;
     return collabAskFirst(ctx, gen);
   },
 });

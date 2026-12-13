@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LIMIT_KEYS, cleanSpaces, limitKeys, effectiveLimits, limitChanged, anyLimitChanged, limitOptions, limitsWith, inRange,
-  availableAgents, agentOn, agentsWith, lastAgent, spaceBody, offBody, hintBody, hintDirty, HINT_MAX,
-  spaceRows, rowOf, memoryView, errorKind, tailPath, midPath, baseName, samePath,
-  parsePid, pidSpace, pidLimit, touchStack, deskLoc, parseDeskSub, PID_LIST, PID_HINTS,
+  availableAgents, agentOn, agentsWith, lastAgent, spaceBody, offBody, hintBody, hintDirty, hintLen, hintRows, HINT_MAX,
+  spaceRows, rowOf, participants, spaceBadges, memoryView, errorKind, tailPath, midPath, baseName, samePath,
+  parsePid, pidSpace, pidHint, pidLimit, touchStack, deskLoc, parseDeskSub, PID_LIST, PID_HINTS,
 } from './core.js';
 
 // 服务端 S4 的真实形状（src/collab/spaces.mjs 的 DEFAULT_LIMITS / LIMIT_RANGE）
@@ -30,7 +30,7 @@ test('cleanSpaces：默认值不在范围里、范围坏了的那一项不画；
   const r = cleanSpaces({ defaults: { ...DEFAULTS, maxDepth: 9, maxStreak: 2 }, range: { ...RANGE, maxStreak: [5, 1], extra: [1, 2] } });
   assert.deepEqual(limitKeys(r.defaults, r.range), ['maxLive', 'maxChildren']);
   const none = cleanSpaces(null);
-  assert.deepEqual(none, { spaces: [], defaults: {}, range: {} });
+  assert.deepEqual(none, { spaces: [], defaults: {}, range: {}, builtin: {}, global: null, hasGlobal: false });
   assert.deepEqual(limitKeys(none.defaults, none.range), []);
 });
 
@@ -62,9 +62,9 @@ test('inRange：两头都含，只认整数', () => {
 
 test('limitOptions：下限到上限逐个，标出默认值', () => {
   const o = limitOptions('maxDepth', DEFAULTS, RANGE);
-  assert.deepEqual(o.map((x) => x.value), [1, 2, 3, 4, 5]);
+  assert.deepEqual(o.map((x) => x.value), [0, 1, 2, 3, 4, 5], '12-13：第一档是 0（不限）');
   assert.deepEqual(o.filter((x) => x.isDefault).map((x) => x.value), [3]);
-  assert.equal(limitOptions('maxChildren', DEFAULTS, RANGE).length, 20);
+  assert.equal(limitOptions('maxChildren', DEFAULTS, RANGE).length, 21);
   assert.deepEqual(limitOptions('nope', DEFAULTS, RANGE), []);
 });
 
@@ -81,7 +81,7 @@ test('limitsWith：改一项 → 整份 limits，只留和默认值不同的', (
 
 test('limitsWith：越界、不是整数、不认识的项不发请求', () => {
   assert.deepEqual(limitsWith(null, 'maxLive', 13, DEFAULTS, RANGE), { ok: false, reason: 'range' });
-  assert.deepEqual(limitsWith(null, 'maxLive', 0, DEFAULTS, RANGE), { ok: false, reason: 'range' });
+  assert.deepEqual(limitsWith(null, 'maxLive', -1, DEFAULTS, RANGE), { ok: false, reason: 'range' });
   assert.deepEqual(limitsWith(null, 'maxLive', 2.5, DEFAULTS, RANGE), { ok: false, reason: 'range' });
   assert.deepEqual(limitsWith(null, 'bogus', 2, DEFAULTS, RANGE), { ok: false, reason: 'range' });
   // 没拿到范围（老服务端）：一项都不能改
@@ -205,24 +205,30 @@ test('路径的小工具', () => {
 
 test('页面键：手机 pid、外部直达、桌面子页', () => {
   assert.deepEqual(parsePid('collab'), { page: 'list', key: '', limit: '' });
-  assert.deepEqual(parsePid('collab:hints'), { page: 'hints', key: '', limit: '' });
+  assert.deepEqual(parsePid('collab:hints'), { page: 'list', key: '', limit: '' });   // 旧链接落在列表页
+  assert.deepEqual(parsePid(pidHint('codex')), { page: 'hint', key: 'codex', limit: '' });
+  assert.equal(parsePid('collab:hint:'), null);
   assert.deepEqual(parsePid(pidSpace('d:/a:b')), { page: 'space', key: 'd:/a:b', limit: '' });
   assert.deepEqual(parsePid(pidLimit('maxDepth', 'd:/a:b')), { page: 'limit', key: 'd:/a:b', limit: 'maxDepth' });
   assert.equal(parsePid('collab:lim:nope:x'), null);
   assert.equal(parsePid('collab:sp:'), null);
   assert.equal(parsePid('general'), null);
   assert.deepEqual(touchStack('collab'), ['root', PID_LIST]);
-  assert.deepEqual(touchStack('collab:hints'), ['root', PID_LIST, PID_HINTS]);
+  assert.deepEqual(touchStack(PID_HINTS), ['root', PID_LIST]);
+  assert.deepEqual(touchStack(pidHint('agy')), ['root', PID_LIST, 'collab:hint:agy']);
   assert.deepEqual(touchStack(pidSpace('k')), ['root', PID_LIST, 'collab:sp:k']);
   assert.deepEqual(touchStack(pidLimit('maxLive', 'k')), ['root', PID_LIST, 'collab:sp:k', 'collab:lim:maxLive:k']);
   assert.equal(touchStack('about'), null);
   assert.equal(deskLoc('collab'), 'collab');
-  assert.equal(deskLoc('collab:hints'), 'collab#hints');
+  assert.equal(deskLoc(PID_HINTS), 'collab');
+  assert.equal(deskLoc(pidHint('agy')), 'collab#hint:agy');
   assert.equal(deskLoc(pidSpace('d:/a#1')), 'collab#sp:d:/a#1');
   assert.equal(deskLoc(pidLimit('maxLive', 'k')), 'collab#sp:k');
   assert.equal(deskLoc('general'), '');
   assert.deepEqual(parseDeskSub(''), { page: 'list', key: '' });
-  assert.deepEqual(parseDeskSub('hints'), { page: 'hints', key: '' });
+  assert.deepEqual(parseDeskSub('hints'), { page: 'list', key: '' });
+  assert.deepEqual(parseDeskSub('hint:claude'), { page: 'hint', key: 'claude' });
+  assert.deepEqual(parseDeskSub('hint:'), { page: 'list', key: '' });
   assert.deepEqual(parseDeskSub('sp:d:/a#1'), { page: 'space', key: 'd:/a#1' });
 });
 
@@ -241,4 +247,43 @@ test('midPath：长路径省略中间、保留首尾，不超过上限', () => {
   assert.equal(midPath('/home/someone/projects/a-very-long-workspace-name/sub', 40), '/home/…/a-very-long-workspace-name/sub');
   for (const max of [12, 20, 28, 36, 44]) assert.ok(midPath(long, max).length <= max, String(max));
   assert.equal(midPath('', 10), '');
+});
+
+test('12-13 不限（0）与全局上限：cleanSpaces 认 0 和 builtin / global；选项第一档是 0；0 能存、选回默认 = 去掉', () => {
+  const B = { maxLive: 0, maxChildren: 0, maxStreak: 0, maxDepth: 0 };
+  const R24 = { ...RANGE, maxLive: [1, 24] };
+  const r = cleanSpaces({ spaces: [{ path: 'D:\a', limits: { maxLive: 0, maxChildren: 4 } }], defaults: { ...B, maxLive: 12 }, range: R24, builtin: B, global: { maxLive: 12, maxStreak: 99 } });
+  assert.deepEqual(r.defaults, { ...B, maxLive: 12 });
+  assert.deepEqual(r.builtin, B);
+  assert.deepEqual(r.global, { maxLive: 12 }, '越界的全局项丢掉');
+  assert.equal(r.hasGlobal, true);
+  assert.equal(cleanSpaces({ defaults: DEFAULTS, range: RANGE }).hasGlobal, false, '老服务端没有 builtin：全局那一组不画');
+  assert.deepEqual(limitKeys(r.defaults, r.range), LIMIT_KEYS);
+  assert.deepEqual(effectiveLimits(r.spaces[0].limits, r.defaults, r.range), { maxLive: 0, maxChildren: 4, maxStreak: 0, maxDepth: 0 });
+  assert.equal(limitChanged(r.spaces[0].limits, 'maxLive', r.defaults, r.range), true, '全局 12、空间单独设成不限');
+  const opts = limitOptions('maxDepth', B, R24);
+  assert.deepEqual(opts[0], { value: 0, isDefault: true });
+  assert.equal(opts.length, 6);
+  assert.deepEqual(limitsWith(null, 'maxLive', 0, { ...B, maxLive: 12 }, R24), { ok: true, limits: { maxLive: 0 } });
+  assert.deepEqual(limitsWith({ maxLive: 12 }, 'maxLive', 0, B, R24), { ok: true, limits: null }, '选回内置默认（不限）= 去掉这一项');
+  assert.deepEqual(limitsWith(null, 'maxLive', 25, B, R24), { ok: false, reason: 'range' });
+});
+
+test('12-13 页面键：全局上限的选择页（键 *）直接挂在列表页下面；桌面落在列表页', () => {
+  assert.deepEqual(parsePid(pidLimit('maxLive', '*')), { page: 'limit', key: '*', limit: 'maxLive' });
+  assert.deepEqual(touchStack(pidLimit('maxLive', '*')), ['root', PID_LIST, pidLimit('maxLive', '*')]);
+  assert.equal(deskLoc(pidLimit('maxLive', '*')), 'collab');
+});
+
+test('12-13 协作页改版：擅长表按四家顺序成行；协作空间行的参与者与小标签', () => {
+  const rows = hintRows([{ id: 'x-new', hint: 'n' }, { id: 'agy', hint: 'a' }, null, { id: 'claude', hint: 'c' }]);
+  assert.deepEqual(rows.map((a) => a.id), ['claude', 'agy', 'x-new']);
+  assert.deepEqual(hintRows(null), []);
+  assert.equal(hintLen('  看图\n  听音频 '), 6);
+  assert.deepEqual(participants({ agents: null }, ['claude', 'codex']), ['claude', 'codex']);
+  assert.deepEqual(participants({ agents: ['codex', 'gone'] }, ['claude', 'codex']), ['codex']);
+  assert.deepEqual(participants(null, ['agy']), ['agy']);
+  assert.deepEqual(spaceBadges(null, DEFAULTS, RANGE), { ask: false, debug: false, limits: false });
+  assert.deepEqual(spaceBadges({ askFirst: true, debug: false, limits: { maxLive: 6 } }, DEFAULTS, RANGE), { ask: true, debug: false, limits: false });
+  assert.deepEqual(spaceBadges({ askFirst: false, debug: true, limits: { maxDepth: 2 } }, DEFAULTS, RANGE), { ask: false, debug: true, limits: true });
 });

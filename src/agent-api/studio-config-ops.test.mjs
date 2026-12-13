@@ -56,10 +56,13 @@ test('登记：四个操作在、都要 agent:studio；写入与试跑是 danger
   assert.equal(getOp('studio_config.trial').slow, true);
 });
 
-test('开关关着（默认）：整组 forbidden，并告诉 agent 请用户去模型中心打开；目录里标不可用', async () => {
-  assert.equal(H.hubPrefs().agentMediaConfig, false);
-  for (const n of NAMES) assert.match(await code(run(n, { model: `${prov.id}/gpt-image-2`, over: null })), /^forbidden:.*模型中心/);
-  assert.ok(catalog(admin).filter((o) => o.group === 'studio_config').every((o) => !o.available));
+test('开关 12-13 起默认开；用户关掉后整组 forbidden，并告诉 agent 去模型中心 / 经 api.call 打开；目录里标不可用', async () => {
+  assert.equal(H.hubPrefs().agentMediaConfig, true, '默认开');
+  H.setHubPrefs({ agentMediaConfig: false });
+  try {
+    for (const n of NAMES) assert.match(await code(run(n, { model: `${prov.id}/gpt-image-2`, over: null })), /^forbidden:.*模型中心.*api\.call/);
+    assert.ok(catalog(admin).filter((o) => o.group === 'studio_config').every((o) => !o.available));
+  } finally { H.setHubPrefs({ agentMediaConfig: true }); }
   assert.throws(() => H.setHubPrefs({ nope: true }), /没有这个开关/);
 });
 

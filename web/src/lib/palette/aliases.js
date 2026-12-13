@@ -29,7 +29,7 @@ export const SEC_KEYS = {
   'ag-agy': 'agy antigravity google',
   'ag-dimensio': 'dimensio harness',
   studio: 'media studio 图像 视频',
-  collab: 'collab 协作 协作空间 工作组',
+  collab: 'collab 协作 协作空间 工作组 擅长 分工 上限 strengths limits',
   'model-hub': 'model hub provider 模型 模型服务',
   extensions: 'extension plugin 插件 扩展',
   devices: 'device 设备 电脑 手机',

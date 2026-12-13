@@ -2,12 +2,12 @@
  "note": "model-profile-golden.test.ts 生成；sha256（网卡地址与临时目录已抹成占位）",
  "items": {
   "*": {
-   "tools.main": "8b6b361b409299f9af6cb0449edee57e8d666bea37c25332189def0a846a5586",
-   "tools.deferred": "df51689e2c853eca64d4d96922d625b1d0fc3c396d0203afe15bed50d6736b9d",
-   "tools.deferredNames": "Workflow,Preview,Browser,ReadPage,Eval,Network,ProjectKnowledge,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal,WidgetGuide,ShowWidget,StartSession,SendMessage,ListSessions,ReadSession,ScheduleWakeup",
-   "tools.main.lean": "3068823678173a02afa6499c0807934267865e6b41f8b796e39d904119148482",
-   "tools.deferred.lean": "8d230c857a92421b89c975e7b279bf9a719ca23d9ce856bcb11596b492b56002",
-   "tools.deferred.hardened": "5304317e98301affa3d4cd0caeb653b988eeba3e228b5e005817cc6990c91b59",
+   "tools.main": "8a0aa620a71948b9ef3b5c53cd011c13f2ed3628951b97623a298a993f8e3e04",
+   "tools.deferred": "c2e78696e8a5c987cf41295a1ce60ebf96a433d0648c71a8c7c7a2055c07e825",
+   "tools.deferredNames": "Workflow,Preview,Browser,ReadPage,Eval,Network,ProjectKnowledge,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal,WidgetGuide,ShowWidget,StartSession,SendMessage,ListSessions,ReadSession,ScheduleWakeup,ConfigureSession,StopSession",
+   "tools.main.lean": "d755365dcd60ea15ae796bd55da08b12d60e23892aa4a70eda4243f93386930a",
+   "tools.deferred.lean": "6c4b587b2abdfdff9319eed605df6de7b99c8fc4034339bc99575479173981a9",
+   "tools.deferred.hardened": "51c1b745b1900449b26e20903ecd75d2b37b342eda01d4397308d317fd867206",
    "tools.deferredNames.hardened": "Browser,ReadPage,Eval,Network,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal",
    "summary": "9713640f079f7b310d01c37b7754a90a08b8c1b4f4b5d1d76597c0fbbbf322e2"
   },
@@ -460,6 +460,36 @@
    "hardened.sub.coder": "b081ad4d5ba02ce219bb07ee5cd7a129da460c44f12a076ad0be227e9b5b2db5",
    "hardened.sub.schema": "ade7dd41c4847e603b915aeed4d75ad39a8b5be12f6c5472a159fb04e90c6927",
    "hardened.body": "449d82a5bee447e1a84aab696040c6e1a525f32bf1bf0795971c86a98da71a1f"
+  },
+  "gemini/gemini-4-neon": {
+   "posture": "lean",
+   "prompt.min": "074ad578cd8af8c3ab815dba7770f2f14574bffcc9ee73afc48cd78958d19a77",
+   "prompt.max": "82bd8cec35c40c5865c72bd002c7a250fbde55f6916a083d801eb283b695328b",
+   "sub.research": "4789cc01dd1ab4ea9679ce66e9e6c952e3a30b526c558a735bb33f63d446118a",
+   "sub.coder": "e94bf79c7256e009dba60beec8863771ea17946dc96bba04c171368ada0f5327",
+   "sub.schema": "297816fb3961ef79ed020be103ce9a433bfa8554ef8628a52e4f0d3d9b5d14e0",
+   "body": "d719cb6a48880bf881a46619c5ff281e5b160778a27b296b6837a48187bbb12a",
+   "hardened.prompt.min": "acaaf7ae0908ec52cf30679b4064178d203b0afb8eee5b31265395c92382b32b",
+   "hardened.prompt.max": "c19b8753952bb7ffa947484ec84f6d389bd7cdf34e9f497c965222e1c907fdc4",
+   "hardened.sub.research": "0fcffaa2cc914631408a2fa7e69ee029f64b74cb37b3c97ec1ee7b25e4cfad5b",
+   "hardened.sub.coder": "b081ad4d5ba02ce219bb07ee5cd7a129da460c44f12a076ad0be227e9b5b2db5",
+   "hardened.sub.schema": "ade7dd41c4847e603b915aeed4d75ad39a8b5be12f6c5472a159fb04e90c6927",
+   "hardened.body": "9a7acf7953b924c4ca037dc55adcbf44655ac115e99ca47640fb2705c1d7ab90"
+  },
+  "gemini/gemini-4-hydrogen": {
+   "posture": "lean",
+   "prompt.min": "34b25eab433896a46eec06e2fbaea821dd49c9032d647105f82b48deadcd6cdf",
+   "prompt.max": "be1b4a007e45f649aee64ea5287b6df43d988368e60f47937013e4908475dda1",
+   "sub.research": "4789cc01dd1ab4ea9679ce66e9e6c952e3a30b526c558a735bb33f63d446118a",
+   "sub.coder": "e94bf79c7256e009dba60beec8863771ea17946dc96bba04c171368ada0f5327",
+   "sub.schema": "297816fb3961ef79ed020be103ce9a433bfa8554ef8628a52e4f0d3d9b5d14e0",
+   "body": "fc1761f7b7f8ed3367cfb1bc0f5d4473d2c7973f375fdbf51bf7d3c450a06e6b",
+   "hardened.prompt.min": "1bd6aeba85feadad7c4d9f52295d472473e79ebc46437f2f397d412d4be1718c",
+   "hardened.prompt.max": "26f4076b7a959894da9b9d8932ea8033b48ca7e069359a3dcfd6e1ad68757821",
+   "hardened.sub.research": "0fcffaa2cc914631408a2fa7e69ee029f64b74cb37b3c97ec1ee7b25e4cfad5b",
+   "hardened.sub.coder": "b081ad4d5ba02ce219bb07ee5cd7a129da460c44f12a076ad0be227e9b5b2db5",
+   "hardened.sub.schema": "ade7dd41c4847e603b915aeed4d75ad39a8b5be12f6c5472a159fb04e90c6927",
+   "hardened.body": "63af40e4d7b32bcea8cb1f7ffa63ca471f31882b9535b2d505e221a2e80bc678"
   },
   "gemini/gemini-4-argon": {
    "posture": "lean",

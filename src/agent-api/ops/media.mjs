@@ -166,7 +166,6 @@ defineOp({
   name: 'media.settings_set', title: '改 Media Studio 的设置',
   desc: 'values = { key: 新值 }，null = 恢复默认；key 与可选值见 media.settings，任一项不合法整批不改。即时生效：Claude 从下一条消息起按新值给工具。只在用户要你改时改。',
   access: 'write', need: ['agent:studio', 'server.manage'],
-  deny: (ctx) => (ctx && ctx.agentCaller && ctx.agentCaller !== 'api' ? '同机 agent 实例不能改这组设置（请用户在 设置 › Media Studio 里改）' : null),
   params: { values: { type: 'object', required: true, desc: '{ key: 新值 }，null = 恢复默认' } },
   example: { values: { claudeProactive: false } },
   handler: async (ctx, args, env) => {

@@ -1,5 +1,5 @@
 // 同机 agent 实例（dimensio）调 /agent/* 的凭据（instance-auth.mjs）：按人令牌 = 那个成员本人、主机密钥 = 管理员；
-// 只认本机直连；伪造 / 篡改 / 换人 / 停用 / 删号 / 收回 dimensio 授权一律不认；设备组不给、媒体组按 设置 › Agent › Gemini 放行；铸不了 agent 密钥。
+// 只认本机直连；伪造 / 篡改 / 换人 / 停用 / 删号 / 收回 dimensio 授权一律不认；12-13 起操作表全给（设备组、keys.create 也给）、媒体组按 设置 › Media Studio 放行。
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -86,21 +86,18 @@ test('X-Bridge-Session：只对同机实例身份认（按人令牌、自报已�
   users.revokeAgentKey({ user: frank.id }, k.id);
 });
 
-test('设备组不给、媒体组默认不给：目录里标不可用，调用回 403；其余照常', async () => {
+test('12-13 起设备组也给（不再按入口排除操作）；媒体组默认不给：目录里标不可用，调用回 403；其余照常', async () => {
   for (const tok of [FRANK, ensureHostSecret()]) {
     const cat = await catalogOf(tok);
     assert.equal(cat.ok, true);
-    const excluded = cat.ops.filter((o) => instanceExcluded(o.name));
-    assert.ok(excluded.some((o) => o.name === 'devices.list') && !excluded.some((o) => o.name.startsWith('media.')));
-    for (const o of excluded) assert.equal(o.available, false, o.name);
+    assert.equal(cat.ops.filter((o) => instanceExcluded(o.name)).length, 0, '没有按入口排除的操作');
+    assert.equal(cat.ops.find((o) => o.name === 'devices.list').available, true);
     // 媒体组：管理员没在 设置 › Media Studio 打开 dimensio 之前不可用，原因指到那里
     const img = cat.ops.find((o) => o.name === 'media.image');
     assert.equal(img.available, false);
     assert.match(img.unavailableReason, /设置 › Media Studio|不能生成媒体/);
     assert.ok(cat.ops.find((o) => o.name === 'feedback.diagnose').available);
-    const r = await call('devices.list', {}, tok);
-    assert.equal(r.status, 403);
-    assert.equal(r.body.error.code, 'forbidden');
+    assert.equal((await call('devices.list', {}, tok)).status, 200);
     assert.equal((await call('media.image', { prompt: 'x' }, tok)).status, 403);
   }
   // 普通 agent 密钥不受这条限制（只管实例入口）
@@ -124,7 +121,7 @@ test('媒体组按实例放行：打开 dimensio 后它那一项不再被设置�
   }
 });
 
-test('主机密钥自报身份限定在已知名单：自称 api / claude / 未知串一律归为 host，不能借头绕过白名单或改设置', async () => {
+test('主机密钥自报身份限定在已知名单：自称 api / claude / 未知串一律归为 host，不能借头绕过媒体放行白名单；改设置 12-13 起不再拒实例', async () => {
   const tok = ensureHostSecret();
   const catWith = async (agent) => (await (await fetch(base + '/agent/v1', {
     headers: { authorization: 'Bearer ' + tok, 'x-bridge-agent': agent },
@@ -141,10 +138,9 @@ test('主机密钥自报身份限定在已知名单：自称 api / claude / 未�
     assert.equal(img.available, false);
     assert.match(img.unavailableReason, /不能生成媒体/);
 
-    // 自报 'api' 也不能绕过「同机实例不能修改 Media Studio 设置」的门禁
+    // 12-13 起同机实例能改 Media Studio 设置：不再有「同机 agent 实例不能改」的拒绝（测试环境没装扩展时照旧回「没有装」那类）
     const setRes = await call('media.settings_set', { values: { claudeProactive: false } }, tok, { 'x-bridge-agent': spoofed });
-    assert.equal(setRes.status, 403);
-    assert.match(setRes.body.error.message, /同机 agent 实例不能改这组设置|没有装/);
+    assert.doesNotMatch(String(setRes.body?.error?.message || ''), /同机 agent 实例不能改/);
   }
 
   // 已知名单内的同机实例（agy 默认开启 agyMedia，codex 默认关闭 codexMedia）各自按本实例白名单判定
@@ -207,12 +203,18 @@ test('收回 dimensio 授权、停用、删号：当场失效', async () => {
   assert.equal((await call('whoami', {}, GONE)).status, 401);
 });
 
-test('铸不了 agent 密钥：操作表里没有铸密钥的操作，设置页接口不认实例凭据', async () => {
-  assert.ok(!allOps().some((op) => /^keys\./.test(op.name) && !/^keys\.(list|revoke)$/.test(op.name)), '密钥组只有列出 / 吊销');
+test('agent 密钥：12-13 起实例经操作 keys.create 能生成（记在凭据所属的那个人名下）；设置页那条 /api 路由照旧不认实例凭据', async () => {
+  assert.ok(allOps().some((op) => op.name === 'keys.create'), '密钥组有 keys.create');
   for (const tok of [FRANK, ensureHostSecret()]) {
     const r = await fetch(base + '/api/agent-keys/create', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: '{}' });
     assert.equal(r.status, 401);
     assert.equal((await fetch(base + '/api/agent-keys', { headers: { authorization: 'Bearer ' + tok } })).status, 401);
   }
   assert.equal(users.listAgentKeys({ user: frank.id }).length, 0);
+  const made = await call('keys.create', { label: 'dimensio 生成的' }, FRANK);
+  assert.equal(made.status, 200);
+  assert.match(made.body.data.key, /^bak_/);
+  const mine = users.listAgentKeys({ user: frank.id });
+  assert.equal(mine.length, 1, '记在 frank 名下');
+  users.revokeAgentKey({ user: frank.id }, mine[0].id);
 });

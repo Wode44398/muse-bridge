@@ -239,6 +239,11 @@ export const claudeDriver = {
     if (effort && !e) notes.push(`Claude 不认 effort「${String(effort).slice(0, 60)}」，按默认档位开。`);
     return { model: m, effort: e, ...(notes.length ? { note: notes.join('') } : {}) };
   },
+  // 不发消息改会话设置（12-13，内核 configureFor → runtime/session-config.mjs）：记进选择器记忆，在跑就当场换
+  async configure(ctx, sid, opts = {}) {
+    const { claudeConfigure } = await import('../runtime/session-config.mjs');
+    return claudeConfigure(ctx, sid, opts);
+  },
   // 同步、不发请求：这一轮在 gen 表里没收尾就是在跑（同 session-family stateOf 的 Claude 分支）
   state(ctx, sid) {
     try { const g = sid ? findGenBySession(ctx?.key, sid) : null; return g && !g.done ? 'working' : 'idle'; } catch { return 'idle'; }

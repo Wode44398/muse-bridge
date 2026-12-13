@@ -120,8 +120,8 @@ test('清单预算：六组都挂上后中枢总量仍压在 8000 以内，大�
   for (const k of ['url', 'base', 'abort', 'auto_fix', 'enabled', 'merge_method']) assert.ok(pr.inputSchema.properties[k], `pr 缺参数 ${k}`);
   assert.deepEqual(pr.inputSchema.required, ['action']);
   const sess = tools.find((t) => t.name === 'sessions');
-  assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss']);
-  for (const k of ['title', 'prompt', 'background', 'initiation', 'project', 'name', 'model', 'to', 'message', 'task_id']) assert.ok(sess.inputSchema.properties[k], `sessions 缺参数 ${k}`);
+  assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss', 'configure', 'stop']);
+  for (const k of ['title', 'prompt', 'background', 'initiation', 'project', 'name', 'model', 'effort', 'to', 'message', 'task_id']) assert.ok(sess.inputSchema.properties[k], `sessions 缺参数 ${k}`);
   assert.deepEqual(tools.find((t) => t.name === 'project_memory').inputSchema.properties.action.enum, ['read', 'write', 'delete']);
   for (const n of names) assert.match(n, /^[a-z0-9_]+$/, n);
   const total = tools.reduce((a, t) => a + cost(t), 0);
@@ -143,7 +143,9 @@ test('清单预算：六组都挂上后中枢总量仍压在 8000 以内，大�
   assert.match(textOf(bad), /read \/ write \/ delete/);
   const badSess = await hub.callHubTool(ctx, fakeGen('s-bad'), await hub.resolveHubTool(ctx, {}, 'sessions'), { action: 'fork' });
   assert.equal(badSess.isError, true);
-  assert.match(textOf(badSess), /start \/ send \/ list \/ read \/ dismiss/);
+  assert.match(textOf(badSess), /start \/ send \/ list \/ read \/ dismiss \/ configure \/ stop/);
+  assert.match(sessDocs, /## action: "configure"/);
+  assert.match(sessDocs, /## action: "stop"/);
   const phone = tools.find((t) => t.name === 'phone_control');
   assert.match(phone.description, /tool_docs/);
   assert.ok(phone.inputSchema.properties.action.enum.includes('send_sms'));
@@ -184,7 +186,7 @@ test('整份清单：本地工具与中枢工具一起精简、合并、夹进�
 
 test('审批口径：只看 / 只问的免卡；开会话、发消息、动手机、改 PR、远程连接器、插件写工具照常问；只认 name 字段', () => {
   const allow = (name, args = {}) => bridgeToolAutoAllow({ name: 'mcp_bridge_' + name, args });
-  for (const n of ['list_sessions', 'read_session', 'dismiss_task', 'pr_status', 'project_memory_read', 'project_memory_write']) assert.equal(allow(n), true, n);
+  for (const n of ['list_sessions', 'read_session', 'dismiss_task', 'configure_session', 'stop_session', 'pr_status', 'project_memory_read', 'project_memory_write']) assert.equal(allow(n), true, n);
   for (const n of ['start_session', 'send_message', 'pr_bind', 'pr_unbind', 'pr_sync_base', 'pr_set_monitor', 'pr_set_auto_merge', 'ext_github_create_issue', 'plugin_x_write']) assert.equal(allow(n), false, n);
   for (const a of ['devices', 'screen', 'recall', 'wait', 'confirm']) assert.equal(allow('phone_control', { action: a }), true, a);
   for (const a of ['tap', 'input', 'send_sms', 'call', 'open_app', 'clipboard_set', '']) assert.equal(allow('phone_control', { action: a }), false, a);
@@ -194,7 +196,8 @@ test('审批口径：只看 / 只问的免卡；开会话、发消息、动手�
   for (const a of ['read', 'write', 'delete']) assert.equal(allow('project_memory', { action: a }), true, a);
   for (const a of ['list', 'read', 'scan']) assert.equal(allow('phone_files', { action: a }), true, a);
   for (const a of ['write', 'delete', '']) assert.equal(allow('phone_files', { action: a }), false, a);
-  for (const a of ['list', 'read', 'dismiss']) assert.equal(allow('sessions', { action: a }), true, a);
+  // 改自己开的子会话的设置、停下它：只动自己派出去的活，不是开会话发消息，免卡（12-13）
+  for (const a of ['list', 'read', 'dismiss', 'configure', 'stop']) assert.equal(allow('sessions', { action: a }), true, a);
   for (const a of ['start', 'send', 'nuke', '']) assert.equal(allow('sessions', { action: a }), false, a);
   for (const a of ['image', 'video', 'speech', 'music', 'result', 'models']) assert.equal(allow('media', { action: a }), true, a);
   for (const a of ['view', 'open', 'toast']) assert.equal(allow('ui', { action: a }), true, a);

@@ -84,6 +84,6 @@ export function agentUrlGuard(ctx, ws, { extraPorts = [] } = {}) {
     if (!ports.has(port)) return null;
     const host = parsed.hostname;
     const loop = loopbackHost(host) || (!/^[\d.]+$/.test(host) && !host.includes(':') && await resolvesToLoopback(host));
-    return loop ? `${parsed.host} 是 bridge / dimensio 自己的控制面（服务端、开发页或桌面壳），agent 的浏览器不能去；要改设置请告诉用户在界面里改` : null;
+    return loop ? `${parsed.host} 是 bridge / dimensio 自己的控制面（服务端、开发页或桌面壳），agent 的浏览器不能去；要改设置用 bridge 操作（mcp__bridge__call，manual 的 api 章），不用经浏览器点界面` : null;
   };
 }

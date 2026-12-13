@@ -30,7 +30,7 @@
 //   POST /api/model-hub/vertex/detect               → { ok, vertex, chatError?, media: [{ id, ok, error?, added, gone }], builtins }
 //        检测 Vertex：对话模型拉目录 + 在对话区零成本探活（countTokens），媒体模型让 Studio 立即巡检它的 Vertex 内置服务；都不动勾选
 //   POST /api/model-hub/prefs  { agentMediaConfig?: bool } → { ok, prefs }   模型中心的开关（总览里的 prefs 是生效值）
-//        agentMediaConfig：允许 AI 读写媒体模型的调用配置并预演 / 试跑（agent 操作 studio.model_*），默认关
+//        agentMediaConfig：允许 AI 读写媒体模型的调用配置并预演 / 试跑（agent 操作 studio_config.*），12-13 起默认开
 //   POST /api/model-hub/balance  {id, force?}    → { ok, balance: [{ lineId, label, enabled, ok, items?, error?, at }] }   各把 Key 的余额 / 限额
 //        只有服务视图 balance = true 的服务商能查（形状见 runtime/model-hub/balance.mjs）；60 秒内走缓存，force 跳过
 //   保留：POST /vertex、/line/reset、/models（从一条线路拉模型 id 列表）、/test。

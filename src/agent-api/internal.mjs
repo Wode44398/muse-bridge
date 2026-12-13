@@ -1,9 +1,10 @@
 // 进程内调用现有 /api/* 路由：agent 接口的操作大多是「把参数翻成一次内部请求，再把回应整理成给 agent 看的样子」。
 // 这样项目解析、额度、路径守卫、审批、单写者判活……全走现成路由，接口层不复制一行业务逻辑。
 //
-// 身份经 INTERNAL_IDENTITY 挂在假请求上（runtime/identity.mjs），路由照常 identify(req) 拿到它。
-// 只调 identify 判身份的路由；控制台那批直接认 authOk 的不认这个覆盖（也不该从这里调）。
-// 调哪些路径由操作代码写死，绝不把 agent 传来的路径原样转进来。
+// 身份经 INTERNAL_IDENTITY 挂在假请求上（runtime/identity.mjs），路由照常 identify(req) 拿到它；
+// 12-13 起主机管理员身份也算控制台的管理员凭据（auth.mjs adminCredential），成员身份不算。
+// 专用操作调哪些路径由操作代码写死；agent 自己点名路径的只有通用接口 api.get / api.call（ops/api.mjs）——
+// 它照样以调用者本人的身份走现成路由，路由的鉴权与守卫一条不少，所以等于「界面上能点的都能调」，不多给一分权限。
 
 import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
@@ -15,6 +16,8 @@ let router = null;
 // 只收真路由器：agent-api 作为内置插件启用时拿到的 ctx.router 是插件宿主的记账版（只有 on / use / prefix），
 // 没有 dispatch；收了它会盖掉 bootPlugins 先登记的真路由器，所有走内部请求的操作都报「router.dispatch is not a function」。
 export function setInternalRouter(r) { if (r && typeof r.dispatch === 'function') router = r; }
+/** 当前的真路由器（api.routes 列目录用）；还没就绪时是 null。 */
+export const internalRouter = () => router;
 
 // 收集型假响应：JSON / 文本照单全收（有上限），SSE 逐帧解析成事件对象。
 // detach() = 调用方不再关心后续：发 'close'，挂在 gen 上的订阅随之摘掉（关连接不会停掉那一轮，见 runtime/gen.mjs）。

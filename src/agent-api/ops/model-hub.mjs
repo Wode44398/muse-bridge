@@ -9,9 +9,7 @@ import { internalRequest, routeError } from '../internal.mjs';
 defineGroup('hub', '模型中心', '设置 › 模型中心里共用的模型服务（Claude、dimensio、Codex、Antigravity、Media Studio 都从这里取）：看服务、改接口地址 / 名字 / 启停 / 线路、测试连接。只有服务器主机能用。');
 
 const NEED = ['server.manage'];
-// 同机 agent 实例（dimensio / codex / agy）不能改：别让 agent 自己给自己换服务地址
-const noInstance = (ctx) => (ctx && ctx.agentCaller && ctx.agentCaller !== 'api'
-  ? '同机 agent 实例不能管理模型中心（请用户在 设置 › 模型中心 里改）' : null);
+// 12-13 起同机 agent 实例（dimensio / codex / agy）也能管模型中心（维护者：「不要再有不能操作的 bridge 内容」），以前这里拒
 const SECRET_RULE = 'Key 只用用户在对话里明确给的，填前先确认；返回里没有 Key（只有 hasKey）。';
 
 function fail(r, what) {
@@ -55,7 +53,7 @@ defineOp({
   name: 'hub.services', title: '列模型中心的服务',
   desc: '每个服务：id、name、kind（协议 openai / anthropic / gemini / chatgpt）、baseUrl（接口地址）、enabled、members（共享给成员）、useProxy（走出站代理）、'
     + 'lines（线路 = 一把 Key，可各带自己的地址 baseUrl；hasKey、state）、counts（各种类模型数）、agents（有模型去向的 agent）。给 id（或服务名）只看那一个并带上模型清单与去向。',
-  need: NEED, deny: noInstance,
+  need: NEED,
   params: { id: { type: 'string', max: 60, desc: '服务 id（h-…）或名字；不给 = 全部' } },
   handler: async (ctx, args, env) => {
     if (args.id) return { service: serviceView(await serviceOf(env, args.id), { models: true }) };
@@ -69,7 +67,7 @@ defineOp({
   desc: '改接口地址、名字、启停、共享给成员、走代理、超时、重试、线路轮换（strategy：failover / round-robin）、默认模型。'
     + 'lines 按 id 合并进现有线路（只改给了的字段：label、baseUrl、enabled、key）；不带 id 的条目是新加一条线路（要带 key）；remove=true 删掉那条（至少留一条）。'
     + '改完各 agent 的模型菜单当场跟上（同设置页里保存）；建议接着用 hub.service_test 测一下。' + SECRET_RULE,
-  access: 'write', need: NEED, deny: noInstance,
+  access: 'write', need: NEED,
   params: {
     id: { type: 'string', required: true, max: 60, desc: '服务 id（h-…）或名字' },
     name: { type: 'string', max: 40 },
@@ -122,7 +120,7 @@ defineOp({
 defineOp({
   name: 'hub.service_test', title: '测试模型中心服务的连接',
   desc: '用一条线路真打一次一两句话的请求（花极少的钱）。model 不给 = 服务的默认模型，再不行用第一个文本模型；lineId 不给 = 第一条启用的线路。返回 result: { ok, status, ms, error? }。',
-  access: 'write', slow: true, need: NEED, deny: noInstance,
+  access: 'write', slow: true, need: NEED,
   params: {
     id: { type: 'string', required: true, max: 60, desc: '服务 id（h-…）或名字' },
     lineId: { type: 'string', max: 20 },

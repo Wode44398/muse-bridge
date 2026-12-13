@@ -33,6 +33,11 @@
 //   spawn(ctx, req) → Promise<SpawnResult>
 //   deliver(ctx, sid, text, opts) → Promise<DeliverResult>
 //   stop?(ctx, sid) → Promise<{ ok, wasRunning, reason? }>
+//   configure?(ctx, sid, { model?, effort?, ultracode?, speed? }) → Promise<{ ok, applied?: 'live' | 'next', model?, effort?, note?, reason? }>
+//                                                  可选（12-13）：不发消息改这个会话的运行设置（父会话的 configure_session，内核 session-family/control.mjs configureFor）。
+//                                                  model / effort 已按这一家的 normalize 认过（auto:<档> 已落成具体的）；null = 回到默认；没给的键不改。
+//                                                  ultracode / speed 只有 Claude 会给。applied：'live' = 正在跑的这一轮已经换了，'next' = 下一轮开跑时生效。
+//                                                  没有这个钩子 = 这家的会话改不了（内核照实告诉调用方去那一家的页面里改）
 //   normalize?(ctx, { model, effort }) → { model?, effort?, note? }   同步；认不出的丢掉，在 note 里说明
 //   note?(ctx, sid, item) → Promise<{ ok, reason?, retry? }>   仅 ownInbox：把汇报 / 回执交给对方自己的收件箱（抛错或 retry:true 时内核退避重试）
 //   childState?(ctx, parentSid, childSid, working)        仅 ownInbox：「你的某个外部子会话开工 / 收工了」

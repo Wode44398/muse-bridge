@@ -17,7 +17,8 @@ import { remove, insertBeside, insertRoot, rootHint, siblings, swap, skey } from
 
 // 拖动的手感参数（px、px/s、ms）：起拖门槛、朝边再走多远才算、多快算「还在路上」、换过预览后多大的抖动不算、
 // 贴窗口右缘停多久、多快算「甩」、甩的时候往前推多久
-export const TUNE = { SLOP: 5, ARM: 28, FAST: 900, GUARD: 10, DWELL: 200, FLICK: 1100, FLICK_T: 0.2 };
+// SLOP 12-13 由 5 提到 8：点标题时鼠标手抖一下就起拖，松手后卡片重挂、列表滚动位置丢了（维护者：收紧一点点，别难拖）
+export const TUNE = { SLOP: 8, ARM: 28, FAST: 900, GUARD: 10, DWELL: 200, FLICK: 1100, FLICK_T: 0.2 };
 const EDGES = ['left', 'right', 'top', 'bottom'];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 

@@ -48,7 +48,7 @@
   import Customize from './ext/Customize.svelte';
   import HomeLayoutPanel from './settings/HomeLayoutPanel.svelte';   // 「主页」分区：主页入口的顺序与显隐
   import PageGrantsPanel from './settings/PageGrantsPanel.svelte';   // 「页面权限」分区：插件页面拿到的权限，逐项撤销
-  import CollabPanel from './settings/collab/CollabPanel.svelte';   // 「协作」分区：协作空间的开关与设置（pid 'collab' / 'collab:…'）
+  import CollabPanel from './settings/collab/CollabPanel.svelte';   // 「协作」分区：全局上限、各 agent 擅长、各协作空间的设置（pid 'collab' / 'collab:…'）
   import { collabOn, collabTitle } from './settings/collab/store.svelte.js';
   import { isCollabPid, touchStack as collabStack } from './settings/collab/core.js';
   import PluginFrame from './ext/PluginFrame.svelte';
@@ -229,7 +229,7 @@
     if (s === 'account' || s === 'about' || s === 'general' || s === 'appearance' || s === 'language') return ['root', s];
     if (s === 'notify' || s === 'notifications') return ['root', 'general', 'notify'];
     if (s.startsWith('plg-')) return ['root', s];   // 插件面板（手机 App 里不进这里：交给原生页面，见 openPlg）
-    // 协作：'collab'、某个协作空间 'collab:sp:<工作空间键>'、'collab:hints'（settings/collab/nav.js 的 openCollabSettings）；这套功能没开时落根页
+    // 协作：'collab'、某个协作空间 'collab:sp:<工作空间键>'、一家 agent 的擅长 'collab:hint:<agent>'（settings/collab/nav.js 的 openCollabSettings）；这套功能没开时落根页
     const cst = collabStack(s);
     if (cst) return collabOn() ? cst : ['root'];
     return ['root'];

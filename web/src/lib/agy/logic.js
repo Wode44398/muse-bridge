@@ -93,7 +93,7 @@ export const clipLine = clip;
 // 文案照原工具来（pr + action:"status" → pr_status、sessions + action:"start" → start_session）
 const FAMILY_PREFIX = Object.freeze({ pr: 'pr_', project_memory: 'project_memory_', phone_files: 'phone_', media: 'media_', ui: 'ui_' });
 const FAMILY_ACTIONS = Object.freeze({
-  sessions: Object.freeze({ start: 'start_session', send: 'send_message', list: 'list_sessions', read: 'read_session', dismiss: 'dismiss_task' }),
+  sessions: Object.freeze({ start: 'start_session', send: 'send_message', list: 'list_sessions', read: 'read_session', dismiss: 'dismiss_task', configure: 'configure_session', stop: 'stop_session' }),
 });
 export function bridgeMemberId(id, a = {}) {
   const act = String(a?.action || '').trim().toLowerCase();
@@ -226,6 +226,9 @@ function bridgeToolMetaOf(id, a = {}) {
   if (id === 'list_sessions') return mk('other', 'checklist', t('查看相关会话'), '');
   if (id === 'read_session') return mk('read', 'description', t('读取会话汇报'), clip(a.to));
   if (id === 'dismiss_task') return mk('other', 'close', t('撤回会话卡片'), clip(a.task_id));
+  // 12-13：管自己开的子会话——改它之后用的模型 / 思考档（不重开），或停下它这一轮
+  if (id === 'configure_session') return mk('other', 'tune', t('改子会话设置'), clip(a.to), { detail: clip([a.to, a.model, a.effort].filter(Boolean).join(' · '), 300), note: t('改它之后用的模型或思考档，不重开、不发消息') });
+  if (id === 'stop_session') return mk('other', 'stop_circle', t('停下子会话'), clip(a.to), { note: t('停下它正在跑的这一轮，已经改的东西留在原处') });
   // 手机操控：一个工具，按 action 说人话
   if (id === 'phone_control') {
     const dev = a.device ? ` @${clip(a.device, 30)}` : '';

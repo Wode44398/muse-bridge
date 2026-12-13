@@ -19,7 +19,8 @@
   function render() {
     if (!fillEl || !pathEl) return;
     const gap = O.gap;
-    fillEl.style.clipPath = `inset(0 ${Math.max(0, O.w - O.x).toFixed(2)}px 0 0 round 12px 0 0 12px)`;
+    // 右端也收圆：平时被滑块 / 透镜盖住，万一露出来（淡出时滑块已经走了）也不是直角
+    fillEl.style.clipPath = `inset(0 ${Math.max(0, O.w - O.x).toFixed(2)}px 0 0 round 12px)`;
     if (O.tint !== lastTint) {
       lastTint = O.tint;
       fillEl.style.setProperty('--pf-tint', O.tint.toFixed(3));
@@ -32,12 +33,19 @@
   }
 
   onMount(() => {
+    // 快速拉进拉出时上一层还在淡出、这一层已经挂上：收尾时只清自己挂的，别把新一层的钩子也摘了
+    // （摘了以后拉条推不动新一层，它的填充停在原地、露出直角）
+    const drop = () => {
+      if (O.render === render) O.render = null;
+      if (O.wake === wake) O.wake = null;
+    };
+    let wake = null;
     O.render = render;
     O.wobble = 0;
     render();
-    if (still || !canvas) return () => { O.render = null; };
+    if (still || !canvas) return drop;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return () => { O.render = null; };
+    if (!ctx) return drop;
     let w = 0;
     let raf = 0;
     let last = 0;
@@ -55,7 +63,7 @@
       drawOrbit(ctx, w, ticks, st.hold, st.orbit, st.k, r.sweep);
       raf = requestAnimationFrame(step);
     };
-    const wake = () => {
+    wake = () => {
       if (raf || !w || !(O.gap < 32 || st.k > 0)) return;
       last = performance.now();
       raf = requestAnimationFrame(step);
@@ -74,9 +82,9 @@
     return () => {
       ro.disconnect();
       if (raf) cancelAnimationFrame(raf);
-      O.render = null;
-      O.wake = null;
-      O.wobble = 0;
+      const mine = O.render === render;
+      drop();
+      if (mine) O.wobble = 0;
     };
   });
 </script>

@@ -8,6 +8,9 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { _setBuiltinLimits } from '../collab/spaces.mjs';
+// 12-13 起内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
+_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'bridge-chat-session-'));
 process.env.BRIDGE_DATA_ROOT = root;
@@ -459,48 +462,37 @@ test('replace 停不下来（时限内还在跑）：报 conflict、不发', asy
   assert.deepEqual(C.callsOf(ctx, { sid: B }), [], '一条调用都没记');
 });
 
-test('K2 collab.space_set：从会话里调一律拒（Claude 的 mcp__bridge__call 含首轮还没 id、别家工具中枢、同机实例）；外部调用照旧', async () => {
+test('12-13 collab.space_set：从会话里调也能改（Claude 的 mcp__bridge__call 含首轮还没 id、别家工具中枢、同机实例），和外部调用一样', async () => {
   const space = await spaceOn(true);
-  const args = { path: space, on: true, askFirst: false, limits: { maxStreak: 20 } };
-  for (const env of [{ via: 'mcp' }, envOf(A), { via: 'mcp', instance: 'agy', sessionId: 'agy-sess-0001' }, { via: 'http', instance: 'dimensio' }, { via: 'http', instance: 'host' }]) {
-    await assert.rejects(callOp(ctx, 'collab.space_set', args, env), (e) => e.code === 'forbidden' && /只能由用户本人改/.test(e.message) && /不要换别的路子/.test(e.message), JSON.stringify(env));
-  }
   const { collabPolicy, _clearSpacesCache } = await import('../collab/spaces.mjs');
-  _clearSpacesCache();
-  assert.equal(collabPolicy(ctx, space, 'claude').askFirst, true, '没被改掉');
-  const r = await callOp(ctx, 'collab.space_set', args, { via: 'http', identity: { kind: 'admin' } });
-  assert.equal(r.ok, true);
-  assert.equal(r.space.askFirst, false, '外部调用（用户自己的密钥）照旧能改');
+  let ask = true;
+  for (const env of [{ via: 'mcp' }, envOf(A), { via: 'mcp', instance: 'agy', sessionId: 'agy-sess-0001' }, { via: 'http', instance: 'dimensio' }, { via: 'http', instance: 'host' }]) {
+    ask = !ask;
+    const r = await callOp(ctx, 'collab.space_set', { path: space, on: true, askFirst: ask, limits: { maxStreak: 20 } }, env);
+    assert.deepEqual([r.ok, r.space.askFirst], [true, ask], JSON.stringify(env));
+    _clearSpacesCache();
+    assert.equal(collabPolicy(ctx, space, 'claude').askFirst, ask, JSON.stringify(env));
+  }
+  const r = await callOp(ctx, 'collab.space_set', { path: space, on: true, askFirst: false }, { via: 'http', identity: { kind: 'admin' } });
+  assert.deepEqual([r.ok, r.space.askFirst], [true, false], '外部调用（用户自己的密钥）照旧能改');
+  // 全局上限同理
+  const g = await callOp(ctx, 'collab.limits_set', { limits: { maxStreak: 20 } }, envOf(A));
+  assert.equal(g.ok, true);
+  await callOp(ctx, 'collab.limits_set', { limits: {} }, envOf(A));
 });
 
-test('K2 chat.answer：从会话里调不能答「先问我」协作空间里的卡（Claude 的卡与别家的卡）；空间外 / askFirst 关 / 外部调用照旧', async () => {
+test('12-13 chat.answer：从会话里调也能答「先问我」协作空间里的卡（和用户本人一样）', async () => {
   const { sessionQuestions } = await import('../runtime/questions.mjs');
-  const { answerBlockedFromSession } = await import('./ops/chat-collab.mjs');
   const space = await spaceOn(true);
   const g = liveClaude(A);
   g.collabCwd = space;
   sessionQuestions.set(A, { qid: 'q-ask-1', kind: 'question', ownerKey: ctx.key, questions: [{ question: '允许吗？', options: [{ label: '允许' }] }], ts: Date.now() });
   try {
     const ans = { id: 'q-ask-1', answers: ['允许'] };
-    await assert.rejects(callOp(ctx, 'chat.answer', ans, envOf(B)), (e) => e.code === 'forbidden' && /先问我/.test(e.message));
-    await assert.rejects(callOp(ctx, 'chat.answer', ans, { via: 'mcp' }), (e) => e.code === 'forbidden', '首轮还没会话 id 的也算从会话里调');
+    assert.equal((await callOp(ctx, 'chat.answer', ans, envOf(B))).answered, true, '别的会话答');
+    assert.equal((await callOp(ctx, 'chat.answer', ans, { via: 'mcp', identity: { kind: 'admin' } })).answered, true, '首轮还没会话 id 的会话答');
     assert.equal((await callOp(ctx, 'chat.answer', ans, { via: 'http', identity: { kind: 'admin' } })).answered, true, '外部调用照旧');
-    await spaceOn(false);
-    assert.equal((await callOp(ctx, 'chat.answer', ans, envOf(B))).answered, true, 'askFirst 关着：照旧');
-    await spaceOn(true);
-    g.collabCwd = path.join(dir, 'elsewhere');
-    assert.equal((await callOp(ctx, 'chat.answer', ans, envOf(B))).answered, true, '卡所属的会话不在协作空间里：照旧');
   } finally { sessionQuestions.delete(A, 'q-ask-1'); }
-  // 别家的卡：按那一家 chat.pending 的列表找会话，目录问驱动
-  const X = 'agy-sess-0004';
-  agy.sessions.set(X, { working: true, cwd: space, gen: null, last: '' });
-  const pend = async () => [{ id: 'r-9', sessionId: X, kind: 'approval' }];
-  const env = { via: 'mcp', instance: 'agy', sessionId: 'agy-sess-0005' };
-  assert.match(await answerBlockedFromSession(ctx, { agent: 'agy', id: `${X}:r-9` }, env, { foreignPending: pend }), /先问我/);
-  assert.equal(await answerBlockedFromSession(ctx, { agent: 'agy', id: 'r-8' }, env, { foreignPending: pend }), null, '找不到卡：不拦（原路报没有）');
-  assert.equal(await answerBlockedFromSession(ctx, { agent: 'agy', id: 'r-9' }, { via: 'http' }, { foreignPending: pend }), null, '外部调用不拦');
-  agy.sessions.get(X).cwd = path.join(dir, 'elsewhere');
-  assert.equal(await answerBlockedFromSession(ctx, { agent: 'agy', id: 'r-9' }, env, { foreignPending: pend }), null);
 });
 
 test('「先问我」兜底：已经判定要问之后出错按不发', async () => {

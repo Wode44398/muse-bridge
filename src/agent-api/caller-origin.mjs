@@ -4,7 +4,8 @@
 //   · 同机实例凭据（dimensio 的 harness 等，http.mjs 给 env.instance）；
 //   · 带了会话 id 的（env.sessionId）。
 // 外部 HTTP 调用（用户自己的令牌 / agent 密钥：via 'http'、没有 instance）与插件（via 'plugin'）不算。
-// 用途：只该由用户本人决定的事（协作空间的开关 / 「先问我」/ 上限、「先问我」的卡、工作组的建 / 改 / 接任、擅长表）不让会话自己替用户做。
+// 用途：给会话的精简视图、缺省值分流（collab.groups / board / board_set、collab.memory 等）、chat.send 走会话间信封。
+// 12-13 起不再拿它拒绝操作：用户在界面里能做的，会话里调也能做（原来拦的协作空间开关 / 上限、「先问我」的卡、工作组建 / 改 / 接任、擅长表都放开了）。
 //
 // sessionCaller(ctx, env)：这次调用来自哪个会话（chat.send 走内核、collab.board_set 认角色都用它；第 4 期 G3 从 ops/chat-collab.mjs 挪来，
 // 那边转导出）。

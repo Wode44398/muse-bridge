@@ -2,7 +2,7 @@
 //
 // 取值优先级（hintOf）：用户改的（<dataDir>/collab-agents.json，按账号）‖ 驱动自带的 hint ‖ DEFAULT_HINTS ‖ ''。
 // 文件：{ v: 1, hints: { <agent id>: string } }——只存用户改过的那几家；改成 null = 回默认。放法同 collab-spaces.json。
-// 只该由用户改：路由 / 操作层负责拒掉从会话里来的写（本模块不判来源）。
+// 本模块不判来源：界面和 bridge 操作 collab.agents_set（12-13 起会话里也能调）都走这里。
 // 改了特长会进协作说明（Claude 预热签名、agy 挂载说明、Codex 新线程说明），相关会话各冷起 / 重挂一次，属于预期。
 
 import path from 'node:path';

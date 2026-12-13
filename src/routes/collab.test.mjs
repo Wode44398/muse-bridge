@@ -123,15 +123,18 @@ test('协作空间完整条目 GET /api/collab/spaces（S4）：path / key / lim
   assert.equal((await call('POST', '/api/collab/space', 'alice', { path: mine, on: true, limits: { maxChildren: 3 } })).status, 200);
   const r = await call('GET', '/api/collab/spaces', 'alice');
   assert.equal(r.status, 200);
-  assert.deepEqual(Object.keys(r.json), ['spaces', 'defaults', 'range']);
+  assert.deepEqual(Object.keys(r.json), ['spaces', 'defaults', 'range', 'builtin', 'global']);
   const sp = r.json.spaces.find((s) => pathKey(s.path) === pathKey(mine));
   assert.ok(sp);
   assert.deepEqual(Object.keys(sp), ['path', 'key', 'since', 'askFirst', 'debug', 'agents', 'memoryDir', 'memorySource', 'limits']);
   assert.equal(sp.key, pathKey(mine), 'key 同总览的工作空间键');
   assert.deepEqual(sp.limits, { maxChildren: 3 }, '存着的那几项；生效值 = defaults 叠上它');
   assert.equal(typeof sp.memoryDir, 'string');
-  assert.deepEqual(r.json.defaults, { maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
-  assert.deepEqual(r.json.range, { maxLive: [1, 12], maxChildren: [1, 20], maxStreak: [1, 20], maxDepth: [1, 5] });
+  // 12-13：内置默认全部不限（0）；没设全局时 defaults = builtin
+  assert.deepEqual(r.json.defaults, { maxLive: 0, maxChildren: 0, maxStreak: 0, maxDepth: 0 });
+  assert.deepEqual(r.json.builtin, { maxLive: 0, maxChildren: 0, maxStreak: 0, maxDepth: 0 });
+  assert.equal(r.json.global, null);
+  assert.deepEqual(r.json.range, { maxLive: [1, 24], maxChildren: [1, 20], maxStreak: [1, 20], maxDepth: [1, 5] });
   const b = await call('GET', '/api/collab/spaces', 'bob');
   assert.equal(b.json.spaces.some((s) => pathKey(s.path) === pathKey(mine)), false, '乙看不到甲的');
   assert.equal((await call('GET', '/api/collab/spaces', 'snap')).status, 403);
@@ -351,4 +354,24 @@ test('擅长表接口：GET / POST，按账号分开；null 回默认；格式�
   assert.equal((await call('POST', '/api/collab/agents', 'alice', { hints: { claude: null } })).json.agents[0].hintBy, 'default');
   assert.equal((await call('POST', '/api/collab/agents', 'alice', { hints: 'x' })).status, 400);
   assert.equal((await call('POST', '/api/collab/agents', 'alice', { hints: { claude: 'x'.repeat(200) } })).status, 400);
+});
+
+
+test('全局上限 POST /api/collab/limits（12-13）：整份替换、0 = 不限；defaults 跟着变、空间没设的项跟随；越界 400；null 回内置默认；按账号分开；快照 403', async () => {
+  const set = await call('POST', '/api/collab/limits', 'alice', { limits: { maxLive: 12, maxStreak: 0 } });
+  assert.equal(set.status, 200);
+  assert.deepEqual(set.json.global, { maxLive: 12, maxStreak: 0 });
+  assert.deepEqual(set.json.defaults, { maxLive: 12, maxChildren: 0, maxStreak: 0, maxDepth: 0 });
+  const r = await call('GET', '/api/collab/spaces', 'alice');
+  assert.deepEqual(r.json.global, { maxLive: 12, maxStreak: 0 });
+  assert.equal(r.json.defaults.maxLive, 12);
+  assert.equal((await call('GET', '/api/collab/spaces', 'bob')).json.global, null, '乙的全局不受甲影响');
+  assert.equal((await call('POST', '/api/collab/limits', 'alice', { limits: { maxLive: 25 } })).status, 400);
+  assert.equal((await call('POST', '/api/collab/limits', 'alice', { limits: { nope: 1 } })).status, 400);
+  assert.equal((await call('POST', '/api/collab/limits', 'alice', {})).status, 400, '不给 limits 报错');
+  const back = await call('POST', '/api/collab/limits', 'alice', { limits: null });
+  assert.equal(back.status, 200);
+  assert.equal(back.json.global, null);
+  assert.deepEqual(back.json.defaults, { maxLive: 0, maxChildren: 0, maxStreak: 0, maxDepth: 0 });
+  assert.equal((await call('POST', '/api/collab/limits', 'snap', { limits: null })).status, 403);
 });

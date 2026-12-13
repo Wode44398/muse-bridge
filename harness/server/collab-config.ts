@@ -38,11 +38,14 @@ export interface CollabConfig {
   agents: CollabAgent[];
   spaces: CollabSpace[];
   settle: boolean; // bridge 认「只结案」（session-family.ts settleReceipts）；老 bridge 不带 = false
+  limits: CollabLimits | null; // 12-13：账号的全局上限（不在协作空间里的会话用；0 = 不限）；老 bridge 不带 = null
   at: number; // 收到的时刻
 }
 
-// 范围同 bridge 的 src/collab/spaces.mjs LIMIT_RANGE（越界的项丢掉，按 harness 自己的默认值）
-const LIMIT_RANGE: Record<keyof CollabLimits, [number, number]> = { maxLive: [1, 12], maxChildren: [1, 20], maxStreak: [1, 20], maxDepth: [1, 5] };
+// 范围同 bridge 的 src/collab/spaces.mjs LIMIT_RANGE（越界的项丢掉，按 harness 自己的默认值）；12-13 起 0 = 不限
+const LIMIT_RANGE: Record<keyof CollabLimits, [number, number]> = { maxLive: [1, 24], maxChildren: [1, 20], maxStreak: [1, 20], maxDepth: [1, 5] };
+/** 配置里的一项上限 → 拿来比较的数：0 = 不限（Infinity）；正整数原样；没给 / 不合格用 fallback。 */
+export const capOr = (v: number | undefined | null, fallback: number): number => (v === 0 ? Infinity : Number.isInteger(v) && (v as number) > 0 ? (v as number) : fallback);
 export const DEFAULT_MAX_DEPTH = 3;
 const FALLBACK_ENUM = ["dimensio", "claude"];
 
@@ -53,7 +56,7 @@ function cleanLimits(v: unknown): CollabLimits | null {
   const out: CollabLimits = {};
   for (const [k, [lo, hi]] of Object.entries(LIMIT_RANGE) as [keyof CollabLimits, [number, number]][]) {
     const n = (v as Record<string, unknown>)[k];
-    if (Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi) out[k] = n as number;
+    if (n === 0 || (Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi)) out[k] = n as number;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -107,7 +110,7 @@ function cleanMemory(v: unknown, spacePath = ""): { dir: string; rules: string; 
 /** bridge 给的配置（拉回来的或推过来的）→ 规整后存下。形状不对回 false、缓存不动。 */
 export function setCollabConfig(raw: unknown): boolean {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  const r = raw as { agents?: unknown; spaces?: unknown; settle?: unknown };
+  const r = raw as { agents?: unknown; spaces?: unknown; settle?: unknown; limits?: unknown };
   if (!Array.isArray(r.agents) || !Array.isArray(r.spaces)) return false;
   const agents: CollabAgent[] = [];
   for (const a of r.agents.slice(0, 12)) {
@@ -123,7 +126,7 @@ export function setCollabConfig(raw: unknown): boolean {
     const memberBrief = typeof x.memberBrief === "string" && x.memberBrief.trim() ? x.memberBrief.slice(0, 3000) : "";
     spaces.push({ path: x.path, askFirst: x.askFirst === true, limits: cleanLimits(x.limits), brief: String(x.brief ?? "").slice(0, 6000), ...(memberBrief ? { memberBrief } : {}), ...(mem ? { memory: mem } : {}) });
   }
-  cfg = { agents, spaces, settle: r.settle === true, at: Date.now() };
+  cfg = { agents, spaces, settle: r.settle === true, limits: cleanLimits(r.limits), at: Date.now() };
   return true;
 }
 

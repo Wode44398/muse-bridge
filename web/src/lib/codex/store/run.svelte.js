@@ -18,7 +18,7 @@ import { haptic, processHaptic, resetProcessHaptic, chime } from '../feedback.js
 import { reduced } from '../motion.js';
 import { ui } from '../../state.svelte.js';
 import { codex, NEW, threadOf, blankThread, lastTurn } from './state.svelte.js';
-import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf } from './catalog.svelte.js';
+import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf, restoreFromLast, modelGroups, findModel } from './catalog.svelte.js';
 import { refreshSessions, ctxOf, errText } from './sessions.svelte.js';
 import { prewarmUsed } from './warm.js';
 
@@ -430,6 +430,20 @@ export function watchBus() {
     }
     // 某个号的模型目录到了 / 变了（号刚起来）：重拉选择器
     if (ev?.type === 'codex.models') { loadModels(); return; }
+    // 父会话不发消息改了这个线程的模型 / 推理强度（会话工具 configure_session、bridge 操作 chat.configure，12-13）：
+    // 并进线程记着的 last；正开着它的这台设备当场把选择器换过去——否则下一条消息带着旧选择发出去，又把改的盖回去
+    if (ev?.type === 'codex.config' && ev.sessionId) {
+      const th = codex.threads[ev.sessionId];
+      if (th) {
+        const last = { ...(th.last || {}) };
+        // model: null = 回到默认模型（号池里标了默认的那个，同 settleSelection 的兜底）
+        if ('model' in ev) last.model = ev.model || modelGroups().flatMap((g) => g.items).find((x) => x.isDefault && !x.hub)?.id || last.model;
+        if ('effort' in ev) last.effort = ev.effort || findModel(last.model)?.defEffort || undefined;   // null = 这个模型的默认档
+        th.last = last;
+        if ((codex.sessionId || '') === ev.sessionId) restoreFromLast(last);
+      }
+      return;
+    }
     if (ev?.type !== 'codex.run' || !ev.sessionId) return;
     if (ev.live) {
       codex.liveRuns = { ...codex.liveRuns, [ev.sessionId]: { startedAt: ev.startedAt || 0, userText: ev.userText || '' } };

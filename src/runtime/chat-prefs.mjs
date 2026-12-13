@@ -123,6 +123,31 @@ export function swapChatPrefsModel(ctx, sessionId, model, from) {
   persist(file, data);
 }
 
+// 不发消息、只改一个会话的选择器（12-13，父会话的 configure_session / POST /api/claude/session-config）：
+// patch 只带要改的键——model / effort（null = 回到默认）、ultracode（布尔）、speed（'standard' | 'fast' | 'ultrafast'）。
+// 和 recordChatPrefs 一样刷新 at 并推 chat.prefs：开着那个会话的设备芯片当场跟上；不动 last（不是用户在输入框里选的，
+// 新对话的默认不该跟着变）。会话级覆盖（输出风格、权限模式、设备、形态、手机工具组）原样保住。返回改后的条目。
+export function patchChatPrefs(ctx, sessionId, patch = {}) {
+  if (!ctx?.dataDir || !sessionId || !patch || typeof patch !== 'object') return null;
+  const file = fileFor(ctx);
+  const data = load(file);
+  const cur = data.sessions[sessionId] || { ...norm(null), at: 0 };
+  const next = { ...cur };
+  if ('model' in patch) next.model = typeof patch.model === 'string' && patch.model ? patch.model : null;
+  if ('effort' in patch) next.effort = typeof patch.effort === 'string' && patch.effort ? patch.effort : null;
+  if ('ultracode' in patch) { if (patch.ultracode === true) next.ultracode = true; else delete next.ultracode; }
+  if ('speed' in patch) {
+    const sp = normSpeed(patch.speed, false);
+    next.fast = sp !== 'standard';
+    if (sp !== 'standard') next.speed = sp; else delete next.speed;
+  }
+  next.at = Date.now();
+  data.sessions[sessionId] = next;
+  persist(file, data);
+  if (ctx.key) { try { busPublish(ctx.key, { type: 'chat.prefs', sessionId, prefs: wirePrefs(next) }); } catch {} }
+  return next;
+}
+
 // 会话菜单里给单个会话选输出风格（null = 回到设置里的默认）。下一轮起生效：风格进了启动参数签名，
 // 停放的 CLI 判「options changed」冷起。不动 at——这不是选择器记忆，别让它顶掉别的设备上刚选的模型。
 export function setChatPrefsOutputStyle(ctx, sessionId, style) {

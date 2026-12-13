@@ -25,7 +25,7 @@ function opList() {
 }
 
 // instance：别的 agent 分页（agy 的工具中枢）复用这套工具时传它的名字——操作据此按「同机 agent 实例」对待：
-// 不能改 Media Studio 的放行设置、不能管 studio 服务（ops/media.mjs、ops/studio.mjs 的 deny），反馈也写明是谁报的。
+// 媒体生成按 设置 › Media Studio 对这一家的放行，反馈也写明是谁报的；12-13 起服务与设置的管理不再拒实例。
 // 不传 = Claude 自己（进程内，照旧）。
 export function makeBridgeMcp({ ctx, getGen, instance = '' }) {
   const text = (t) => ({ content: [{ type: 'text', text: t.length > MAX_TEXT ? t.slice(0, MAX_TEXT) + '\n…（太长，已截断）' : t }] });
@@ -67,6 +67,7 @@ export function makeBridgeMcp({ ctx, getGen, instance = '' }) {
         compact ? '操作 bridge 的会话、额度、任务、界面、文件、插件、设备、媒体设置与反馈等。manual 搜关键词或 topic=ops 查目录，再以 topic=<操作名> 查参数与风险。并行会话、电脑操控、媒体生成走各自专用工具。' : `替用户操作 bridge 本身：调 bridge 的一个操作（和外部 agent 经 HTTP 调的同一套）。各操作的参数：manual q=<操作名>（直接返回该操作的参数表）。
 可用操作：${opList()}。
 会改东西的操作在手动审批模式下会先请用户批准；标 ⚠ 的（删除、不可撤回）先在对话里征得同意再调。
+专用操作没覆盖到的 bridge 功能：api.routes 查路由（带处理函数的代码位置），api.get / api.call 以用户本人的身份调，界面上能做的都能做。
 另开并行会话优先用 mcp__sessions__start_session；操作电脑用 mcp__device__*，生成媒体用 mcp__media__*。`,
         {
           op: z.string().max(60).describe('操作名，如 routines.list'),
@@ -101,7 +102,7 @@ export function makeBridgeMcp({ ctx, getGen, instance = '' }) {
 // 系统提示附加段（claude.mjs appendText）：什么时候想起这两件工具。
 export const BRIDGE_NUDGE = `
 
-【bridge 本身】用户问这个 app（bridge）怎么用、某功能在哪、有没有某功能，或者要你替他操作 bridge 本身（查 / 建 / 停定时任务、找历史会话、看现在谁在跑、把他的界面带到某页或某个会话、往别的会话里发消息、管 agent 密钥……）时：先用 mcp__bridge__manual 查项目手册（手册里没有的功能就当没有，别编），再用 mcp__bridge__call 调对应操作。删除、花钱、不可撤回的先问用户。
+【bridge 本身】用户问这个 app（bridge）怎么用、某功能在哪、有没有某功能，或者要你替他操作 bridge 本身（查 / 建 / 停定时任务、找历史会话、看现在谁在跑、把他的界面带到某页或某个会话、往别的会话里发消息、管 agent 密钥……）时：先用 mcp__bridge__manual 查项目手册（手册里没有的功能就当没有，别编），再用 mcp__bridge__call 调对应操作；没有专用操作的，用 api.routes 找到对应的 /api 路由、api.call 以用户本人的身份调——界面上用户能做的你都能做，不要回「只能你自己去改」。删除、花钱、不可撤回的先问用户。
 
 【bridge 的 bug】用户说「是不是出 bug 了 / 这里坏了」，或你发现 bridge 本身行为不对时：先用 mcp__bridge__call 调 feedback.diagnose 看现场，判断是不是 bridge 的 bug（操作或配置问题直接帮他解决）；认定是 bug 后，先用 AskUserQuestion 说清问题、会附上什么、发到哪（照 diagnose 返回的 reporting.note），用户同意才调 feedback.report（写法见它的说明），并把返回的 note 照实转告。报告里不放对话原文、文件内容、账号或密钥。`;
 

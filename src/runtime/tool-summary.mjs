@@ -69,7 +69,7 @@ const TOOL_PICK = {
   NotebookEdit: 'notebook_path', Glob: 'pattern', Grep: 'pattern', WebFetch: 'url', WebSearch: 'query',
   Task: 'description', Agent: 'description', Skill: 'skill', Monitor: 'command', TaskStop: 'task_id',
   // 会话协作（mcp/session-tools.mjs）
-  mcp__sessions__start_session: 'title', mcp__sessions__send_message: 'message', mcp__sessions__read_session: 'to',
+  mcp__sessions__start_session: 'title', mcp__sessions__send_message: 'message', mcp__sessions__read_session: 'to', mcp__sessions__configure_session: 'to',
 };
 
 // 官方 y()：input.name 显式给了用它；否则从脚本前 4KB 的 `meta = { name: '…' }` 抠；再不济用 scriptPath 文件名。
@@ -149,7 +149,8 @@ export function toolInputSubset(name, input) {
   // 会话协作工具（bridge 自己的，字段都是模型写的说明文字）：工具行要拿 title / to 跳到对应会话、展开体列出发了什么
   if (typeof name === 'string' && name.startsWith('mcp__sessions__')) {
     // agent：开给 / 发给哪一家（跨 agent 协作：工具行与「已开始」卡据此画那一家的标志、点了进它的分页）
-    for (const k of ['title', 'to', 'context', 'name', 'model', 'message', 'agent']) if (typeof input[k] === 'string' && input[k]) out[k] = clip(input[k], k === 'message' ? 400 : 120);
+    // effort / permission_mode / output_style / speed：configure_session 的工具行按改了哪一样选动词（toolVerbs）
+    for (const k of ['title', 'to', 'context', 'name', 'model', 'message', 'agent', 'effort', 'permission_mode', 'output_style', 'speed']) if (typeof input[k] === 'string' && input[k]) out[k] = clip(input[k], k === 'message' ? 400 : 120);
     // start_session 三态与提议卡（session-tools.mjs）：工具行按 initiation 选动词，卡片按 proposal_id / task_id 对上
     for (const k of ['initiation', 'proposal_id', 'task_id', 'tldr']) if (typeof input[k] === 'string' && input[k]) out[k] = clip(input[k], 300);
     if (typeof input.use_worktree === 'boolean') out.use_worktree = input.use_worktree;

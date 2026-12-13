@@ -79,7 +79,8 @@ export function groupForSession(view) {
  *   phase（12-09）= 当前阶段的一句话（≤ 80 字，换行压成空格；空串 = 清掉）：规划者 / 用户写，组员不能
  *   by = 'user'（界面 / 外部调用）或 { agent, sid }（会话里调；调用方用 sessionCaller 认出来的）。
  *   group 不给：会话按自己所在的组；还没成组、又是协作空间里的顶层会话 → 以它为规划者建记录（一个人的组）。
- * 权限（设计文档 2.2）：规划者 goal（用户定的改不了）/ plan / decide / resolveSuggestion；组员只能 suggest；组外的会话一律不行；用户全行。
+ * 权限（设计文档 2.2）：规划者 goal（用户定的改不了）/ plan / decide / resolveSuggestion；组员只能 suggest；用户全行；
+ * 组外的会话（给了别的组的 group）12-13 起按用户的口径全行（改动记录照样记成它的 ref）。
  * 返回 { ok: true, group: id, created, board }（board 同 boardOf 的 board，不过 defuse）。出错抛带 status 的 Error：
  *   400 参数不对 / 超长；403 没这个权限；404 没有这个组；409 ifRev 对不上、或建议已满。
  */
@@ -132,7 +133,7 @@ export function setBoard(ctx, input = {}) {
       id = idForPlanner(ctx, session.agent, session.sid);
       role = 'planner';
       create = { space: sp.path, planner: { agent: session.agent, sid: session.sid }, roots: [{ agent: session.agent, sid: session.sid }] };
-    } else throw fail(403, `你不在工作组 ${id} 里，不能写它的看板；对别的组有话就给它的规划者发消息（to 写 ${id}）`);
+    } else role = 'user';   // 组外的会话写别的组（12-13）：按用户的口径，什么都能写
   }
   if (!id) throw fail(400, '要给 group（形如 grp_xxxxxxxx）');
   const group = groupById(ctx, id, { sync: true });

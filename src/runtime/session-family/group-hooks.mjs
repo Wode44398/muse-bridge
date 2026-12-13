@@ -12,7 +12,7 @@
 //   attached(ctx, agent, sid, ok)        addenda 取的那一块真的送出去了（ok）/ 没送出去：组模块据此确认或作废「附过了」
 //   settled(ctx, sid)                    一次唤醒判定收场而没有开出一轮（扣着 / 安静 / 没开起来 / 改成稍后再判）：组模块重算一次组表
 //                                        （它按 wake.mjs wakeDue 给规划者标的「回报已到、马上处理」这时要摘掉）
-import { collabPolicy } from '../../collab/spaces.mjs';
+import { collabPolicy, globalLimits, UNLIMITED } from '../../collab/spaces.mjs';
 import { PROJECT_MAX_STREAK } from '../project-mode.mjs';
 import { enabled } from './state.mjs';
 import { childrenOf, agentOf, inSpace, anySpace, dirOf } from './links.mjs';
@@ -141,14 +141,15 @@ export function sessionDirOf(ctx, agent, sid) {
 
 /**
  * 项目对话的连续自动续上限（第 7.3 节）：在协作空间里、且空间条目明确配了 limits.maxStreak → min(PROJECT_MAX_STREAK, 它)；
- * 否则（空间外、没明配 = 用默认值）仍是 PROJECT_MAX_STREAK。
+ * 否则（空间外、没明配）仍是 PROJECT_MAX_STREAK。12-13：生效的值（空间 ← 全局 ← 内置默认）是「不限」就不限。
  */
 export function projectMaxStreak(ctx, sid, agent = 'claude') {
   try {
-    if (!anySpace(ctx)) return PROJECT_MAX_STREAK;
-    const dir = dirOf(ctx, agent, sid);
-    if (!dir) return PROJECT_MAX_STREAK;
-    const pol = collabPolicy(ctx, dir, agent || 'claude');
+    let pol = null;
+    const dir = anySpace(ctx) ? dirOf(ctx, agent, sid) : '';
+    if (dir) pol = collabPolicy(ctx, dir, agent || 'claude');
+    const eff = pol && pol.on ? pol.limits.maxStreak : globalLimits(ctx).maxStreak;
+    if (eff === UNLIMITED) return Infinity;
     const v = pol && pol.on && pol.space && pol.space.limits ? pol.space.limits.maxStreak : undefined;
     return Number.isInteger(v) && v > 0 ? Math.min(PROJECT_MAX_STREAK, v) : PROJECT_MAX_STREAK;
   } catch { return PROJECT_MAX_STREAK; }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  powerLayout, pullReach, lensPath, capOpacity, seed, ORBIT_SEEDS, drawOrbit, stepOrbit, PULL,
+  powerLayout, pullReach, lensPath, capOpacity, seed, ORBIT_SEEDS, drawOrbit, stepOrbit, PULL, pullDistance,
 } from './power-geometry.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -41,6 +41,16 @@ test('往 Persistent 拉：越拉越紧，拉满只挪 14.56px', () => {
   assert.ok(near(pullReach(1), 14.56, 1e-9));
   assert.ok(pullReach(0.5) > pullReach(0.25));
   assert.ok(PULL.distance - PULL.retreat > 0 && PULL.durationMs === 1000);
+});
+
+test('往 Persistent 拉的距离：宽屏 80px，窄屏离屏幕边留 16px 就算拉满，最少 28px', () => {
+  assert.equal(pullDistance(400), 80);
+  assert.equal(pullDistance(96), 80);
+  assert.equal(pullDistance(66), 50);
+  assert.equal(pullDistance(20), PULL.min);
+  assert.equal(pullDistance(NaN), 80);
+  // 再短也得比「退回作废」那段长，不然一拉就在拉满和作废之间来回跳
+  assert.ok(PULL.min - PULL.retreat > 0);
 });
 
 test('透镜：分开时只有滑块那个圆，合拢时是以 ∞ 为心的整圆，路径里没有 NaN', () => {

@@ -21,8 +21,17 @@
 .studio-root .sw-scroll {
   position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: var(--sd-border2) transparent;
-  padding: 2px 12px calc(var(--cf-dock-h, 160px) + 24px);
+  padding: var(--sd-top, 2px) 12px calc(var(--cf-dock-h, 160px) + 24px);
 }
+/* 墙通到顶：顶上留出浮着的胶囊，一滚就在胶囊底下化开（edge.js 写的 --fe-t 按 0→18 长，这里放大成「安全区下 6px 起淡、70px 才实」）；
+   配音 / 音乐墙同一个类，一起生效 */
+.studio-root .sw-scroll.fe {
+  -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--sd-sat, 0px) + var(--fe-t, 0px) * .35), #000 calc(var(--sd-sat, 0px) + var(--fe-t, 0px) * 3.9), #000 calc(100% - var(--fe-b, 0px)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent calc(var(--sd-sat, 0px) + var(--fe-t, 0px) * .35), #000 calc(var(--sd-sat, 0px) + var(--fe-t, 0px) * 3.9), #000 calc(100% - var(--fe-b, 0px)), transparent 100%);
+}
+/* 工作台开着：素材架整个收掉，中栏左缘挪到了最左。墙按架子原来的宽度让开，留在原地、宽度不变——
+   不然工作台的底色淡入那两百毫秒里，底下的墙先整体跳一下；关的时候画面也要飞回同一格 */
+.studio-root.bench-on:not(.compact) .sw-scroll { left: var(--sd-shelf-now, 0px); }
 .studio-root.medium .sw-scroll { padding-left: 20px; padding-right: 20px; }
 .studio-root.expanded .sw-scroll { padding-left: 32px; padding-right: 32px; }
 .studio-root .sw-scroll[inert] { overflow: hidden; }
@@ -193,9 +202,9 @@
 .studio-root .sf-bg { position: absolute; inset: 0; background: var(--sd-bg); }
 .studio-root .sf-scroll {
   position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--sd-border2) transparent;
-  padding: 6px 16px calc(var(--cf-dock-h, 160px) + 28px);
+  padding: var(--sd-top) 16px calc(var(--cf-dock-h, 160px) + 28px);
 }
-.studio-root.expanded .sf-scroll { padding: 12px 40px calc(var(--cf-dock-h, 160px) + 28px); }
+.studio-root.expanded .sf-scroll { padding: var(--sd-top) 40px calc(var(--cf-dock-h, 160px) + 28px); }
 .studio-root .sf-col { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; }
 .studio-root .sf-media {
   position: relative; flex: none; border-radius: 14px; overflow: hidden; background: var(--sd-surface2); box-shadow: var(--sd-shadow-2);
@@ -203,12 +212,10 @@
 }
 .studio-root .sf-media.video { cursor: pointer; }
 .studio-root .sf-media:focus-visible { outline: 1.5px solid var(--sd-live); outline-offset: 3px; }
-.studio-root .sf-media img, .studio-root .sf-media video, .studio-root .sf-media canvas, .studio-root .sf-layer {
+.studio-root .sf-media img, .studio-root .sf-media video, .studio-root .sf-media canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
 }
 .studio-root .sf-media video { background: transparent; }
-.studio-root .sf-layer > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.studio-root .sf-ink { z-index: 2; pointer-events: none; }
 .studio-root .sf-vc {
   position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 4px; border-radius: 12px;
   color: #fff; background: rgba(18, 16, 14, .36); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); cursor: default;
@@ -224,18 +231,11 @@
 @container (max-width: 320px) { .studio-root .sf-vtime { display: none; } }
 
 .studio-root .sf-info { width: 100%; max-width: 680px; padding: 16px 2px 0; display: flex; flex-direction: column; gap: 12px; }
-.studio-root .sf-strip { display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px 3px; margin: -4px -3px; }
-.studio-root .sf-vt { position: relative; width: 52px; height: 36px; border-radius: 8px; overflow: hidden; background: var(--sd-surface2); flex: none; opacity: .62;
-  transition: opacity 180ms var(--sd-ease), transform 220ms var(--sd-ease-out); }
-.studio-root .sf-vt img, .studio-root .sf-vt canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.studio-root .sf-vt.on { opacity: 1; box-shadow: 0 0 0 1.5px var(--sd-bg), 0 0 0 3px var(--sd-w-ink); }
-.studio-root .sf-vt.dev { opacity: 1; background: var(--sd-surface); box-shadow: inset 0 0 0 1px var(--sd-border2); }
-@media (hover: hover) { .studio-root .sf-vt:hover { opacity: 1; } }
-.studio-root .sf-vt:active { transform: scale(.94); }
-.studio-root .sf-vn { flex: none; margin-left: 4px; font-size: var(--sd-fs-xs); font-variant-numeric: tabular-nums; color: var(--sd-text3); white-space: nowrap; }
 .studio-root .sf-prompt { margin: 0; font-size: var(--sd-fs-body); line-height: 1.55; color: var(--sd-text); white-space: pre-wrap; word-break: break-word; }
 .studio-root .sf-prompt:not(.open) { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
 .studio-root .sf.compact .sf-prompt:not(.open) { -webkit-line-clamp: 3; }
+/* 触屏：只有一行的提示词也是个能点开的键，高度补到 32（多行时本来就更高；用 min-height 不露出被截掉的下一行） */
+@media (pointer: coarse) { .studio-root .sf-prompt { min-height: 32px; } }
 .studio-root .sf-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--sd-fs-xs); line-height: 1.6; color: var(--sd-text3); }
 .studio-root .sf-meta > span:first-child { font-family: var(--sd-font-ui); }
 .studio-root .sf-acts { display: flex; gap: 6px; flex-wrap: wrap; }

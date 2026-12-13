@@ -48,7 +48,8 @@ const MAX_INPUTS = 100;
 // 总字节：素材整份读进内存发给模型（配方的 dataUrl 还要再转 base64），50 张照片 + 10 段音频要放得下，再大内存吃不消
 const MAX_INPUT_BYTES = 200_000_000;
 const MAX_INPUT_MB = Math.round(MAX_INPUT_BYTES / 1_000_000);
-const ROLES = ['edit', 'ref', 'first', 'last', 'audio', 'video'];
+// mask（蒙版）也是任务素材：收不收看卡上的 inputs.mask（checkInputs）；这里只管认不认这个角色名
+const ROLES = ['edit', 'ref', 'first', 'last', 'audio', 'video', 'mask'];
 const IMAGE_ROLES = new Set(['edit', 'ref', 'first', 'last', 'mask']);
 const FINAL = new Set(['done', 'error', 'canceled']);
 // 继续查询的现场按方言取；没有的方言（fal / replicate / ark…）不记现场，重启照旧中断
@@ -552,15 +553,22 @@ export function loadThread(ctx, thread, turns) {
   const out = [];
   const recent = list.slice(-6);
   for (const [i, t] of recent.entries()) {
-    const id = String(t.imageId || '');
-    const rec = media.get(id, ctx.media);
-    const f = media.fileFor(id, ctx.media);
-    if (!rec || !f) continue;
-    const ex = path.extname(f).slice(1).toLowerCase();
-    // SVG 不能当改图输入（上游只收位图）：链上最近一张是 SVG 就整条不带（这次按文生图出，结果照样进这条链）——
+    // SVG 分层一轮出 SVG + 一张 PNG 预览（同一批）：这一轮拿那张 PNG 当图（同一画面的位图），链接着往下改
+    const ids = [...new Set([String(t.imageId || ''), ...(t.outputs || []).map((o) => String(o?.id || ''))].filter(Boolean))];
+    let hit = null;
+    for (const id of ids) {
+      const rec = media.get(id, ctx.media);
+      const f = media.fileFor(id, ctx.media);
+      if (!rec || !f) continue;
+      const ex = path.extname(f).slice(1).toLowerCase();
+      if (ex !== 'svg') { hit = { id, rec, f, ex }; break; }
+      hit ||= { svg: true };
+    }
+    if (!hit) continue;
+    // SVG 不能当改图输入（上游只收位图）：链上最近一轮只有 SVG 就整条不带（这次按文生图出，结果照样进这条链）——
     // 拿更早的位图顶上会变成「改了前一张」，比不带更糟；中间夹着的 SVG 跳过
-    if (ex === 'svg') { if (i === recent.length - 1) return null; continue; }
-    out.push({ userText: String(t.userText || ''), imageId: id, data: readFileSync(f), mime: THREAD_MIME[ex] || 'image/png', signature: rec.signature || '' });
+    if (hit.svg) { if (i === recent.length - 1) return null; continue; }
+    out.push({ userText: String(t.userText || ''), imageId: hit.id, data: readFileSync(hit.f), mime: THREAD_MIME[hit.ex] || 'image/png', signature: hit.rec.signature || '' });
   }
   return out.length ? { turns: out } : null;
 }

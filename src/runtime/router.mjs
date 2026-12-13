@@ -11,9 +11,26 @@
 // （见 plugins/host.mjs 的 ctx.router）。中间件可带 order（小的先跑，缺省 0，同序按登记先后）：插件晚于核心
 // 才启用，但预览子域这类 Host 接管必须排在 CORS 之前。prefix 路由只在精确路径都没命中时才看，最长前缀优先。
 
+// 12-13：每条路由记下登记它的那一行（文件:行号），给 agent 的通用接口（agent-api/ops/api.mjs 的 api.routes）列目录时
+// 指出处理函数在哪——agent 读那几行就知道参数。只在登记时取一次调用栈（启动时几百条，开销可忽略）。
+const SELF = /[\\/]runtime[\\/]router\.mjs/;
+function callerSite() {
+  const stack = String(new Error().stack || '').split('\n').slice(1);
+  for (const line of stack) {
+    if (SELF.test(line) || /node:internal|plugins[\\/]host\.mjs/.test(line)) continue;
+    const m = /\(?((?:file:\/\/\/)?[^()\s]+?):(\d+):\d+\)?\s*$/.exec(line.trim());
+    if (!m) continue;
+    let f = m[1].replace(/^file:\/\/\//, '');
+    try { f = decodeURIComponent(f); } catch {}
+    const i = f.replace(/\\/g, '/').search(/\/(src|modules|harness|plugins|bridge-plugins)\//);
+    return (i >= 0 ? f.replace(/\\/g, '/').slice(i + 1) : f.replace(/\\/g, '/')) + ':' + m[2];
+  }
+  return '';
+}
+
 export function createRouter() {
-  const routes = []; // { methods: Set<string>, path: string, handler: fn }
-  let prefixes = []; // { methods: Set<string> | null, prefix: string, handler: fn }
+  const routes = []; // { methods: Set<string>, path: string, handler: fn, src: '文件:行' }
+  let prefixes = []; // { methods: Set<string> | null, prefix: string, handler: fn, src }
   // 中间件表每次改动都换一个新数组：dispatch 正在遍历旧表时有插件停用 / 启用，不会跳过或重复。
   let middleware = []; // { fn, order, seq }
   let seq = 0;
@@ -26,20 +43,25 @@ export function createRouter() {
     },
     on: (method, path, handler) => {
       const methods = new Set(Array.isArray(method) ? method : [method]);
-      const r = { methods, path, handler };
+      const r = { methods, path, handler, src: callerSite() };
       routes.push(r);
       return () => { const i = routes.indexOf(r); if (i >= 0) routes.splice(i, 1); };
     },
     // 前缀路由：method 传 null / '*' 表示任意方法。
     prefix: (method, prefix, handler) => {
       const methods = method == null || method === '*' ? null : new Set(Array.isArray(method) ? method : [method]);
-      const p = { methods, prefix, handler };
+      const p = { methods, prefix, handler, src: callerSite() };
       prefixes = [...prefixes, p].sort((a, b) => b.prefix.length - a.prefix.length);
       return () => { prefixes = prefixes.filter((x) => x !== p); };
     },
     has: (method, path) => routes.some((x) => x.methods.has(method) && x.path === path),
     // 当前挂着的全部精确路由（插件管理与测试对拍用）
     list: () => routes.map((r) => ({ methods: [...r.methods], path: r.path })),
+    // 带出处的全量目录（精确路由 + 前缀路由），给 api.routes 用
+    catalog: () => [
+      ...routes.map((r) => ({ methods: [...r.methods], path: r.path, src: r.src || '' })),
+      ...prefixes.map((p) => ({ methods: p.methods ? [...p.methods] : ['*'], path: p.prefix, prefix: true, src: p.src || '' })),
+    ],
     dispatch: async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       try {

@@ -1,6 +1,7 @@
 // Codex 接入协作内核（第 3 期 S5b）：驱动写侧（spawn / deliver / stop / normalize）、会话工具经内核通用口开别家会话、
 // pending 与补登、插话 / busy / 空闲唤醒、轮边界回调接内核（认领与崩溃只一次、D9 用户排队算真人发话）、「先问我」、
-// 每轮 bridge.collab 与新线程的协作说明、老线程的老参数、来源标记与改口不碰信封。
+// 每轮 bridge.collab 与新线程的协作说明、老线程的老参数、来源标记与改口不碰信封；
+// 12-13 管自己开的子会话：驱动 configure（侧车、在跑时 gen.nextConfig、唤醒沿用）、configure_session / stop_session 两个工具。
 // 不起真 app-server：无头开轮走 deliver.mjs 的 _setRunnerForTest，插话 / 认领 / 发消息那条路照 hub.test.mjs、codex-turn-hooks.test.mjs
 // 给本机 app-server 实例打桩。号池注册表、会话归属台账、协作数据都在临时目录。
 import { test, after, beforeEach } from 'node:test';
@@ -37,6 +38,8 @@ const { installAdopter, rememberOwner, forgetOwner, takeUserQueued, _resetUserQu
 const ops = await import('./threads/ops.mjs');
 const codexHist = await import('./codex-history.mjs');
 const codexProjects = await import('./codex-projects.mjs');
+const { _resetCatalogForTest, _setCatalogForTest } = await import('./models/catalog.mjs');
+const { busTap } = await import('@bridge/core/runtime/bus.mjs');
 
 _setPluginStoreFile(path.join(tmp, 'no-plugin-store.json'));
 after(() => { hub._clearHubCacheForTest(); _setRunnerForTest(null); _setCodexInstalledForTest(null); try { rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} });
@@ -364,6 +367,27 @@ test('老线程按老参数（没有 agent / effort）调进来：照常开 Clau
   assert.equal(link.parentAgent, 'codex');
   assert.equal(link.agent, undefined, 'Claude 子会话的链接不带 agent');
   assert.equal(agy.spawned.length, 0);
+});
+
+test('12-13 转来的轮（汇报 / 会话间消息叫醒）：「直接开始」档照开；「先问我」档照旧不开', async () => {
+  const { setClaudeSettings, _resetClaudeSettingsCache } = await import('@bridge/core/runtime/claude-settings.mjs');
+  ownThread(THREAD, work);
+  const relay = () => codexGen({ userText: RELAY_NOTE + '\n\n<note>组员交回来了</note>' });
+  let gen = relay();
+  const no = await hub.callHandler(ctx, () => gen)(call('bridge_sessions', 'start_session', { title: '派下一件', prompt: '做', background: BG, agent: 'agy' }));
+  assert.match(textOf(no), /这一轮是 bridge 转来的消息/);
+  assert.equal(agy.spawned.length, 0);
+  // 这一项只给有命令行的身份：写的时候临时打开 shell，写完还原（会话工具读设置时不看 shell）
+  ctx.shell = true;
+  setClaudeSettings(ctx, { newSessionPolicy: 'direct' });
+  ctx.shell = false;
+  _resetClaudeSettingsCache?.();
+  hub._clearHubCacheForTest();
+  gen = relay();
+  const yes = await hub.callHandler(ctx, () => gen)(call('bridge_sessions', 'start_session', { title: '派下一件', prompt: '做', background: BG, agent: 'agy', initiation: 'own_initiative' }));
+  assert.equal(yes.result.success, true, textOf(yes));
+  assert.match(textOf(yes), /已开出 Antigravity 会话「派下一件」/);
+  assert.equal(agy.spawned.length, 1);
 });
 
 test('agent 枚举来自 spawnTargets；不能用的那家被参数表挡住', async () => {
@@ -701,4 +725,187 @@ test('约定 ①（整分支审查 K1）：exists——这个身份名下的线�
   assert.equal(codexCollabDriver.exists(ctx, id), true);
   assert.equal(codexCollabDriver.exists({ ...ctx, key: 'u:someone-else', kind: 'user' }, id), false, '别人的线程');
   assert.equal(codexCollabDriver.exists(ctx, 'not-a-uuid'), false);
+});
+
+// ———————————————————— 12-13 管自己开的子会话：驱动 configure ————————————————————
+
+const metaOf = (id) => codexHist.readThreadMeta(id, ctx.codexHist) || {};
+function tapBus() {
+  const seen = [];
+  const off = busTap((key, ev) => { if (key === ctx.key && ev?.type === 'codex.config') seen.push(ev); });
+  return { seen, off };
+}
+
+test('驱动 configure：空闲线程写进侧车、发总线 codex.config、回 next；只改给了的键；default 回默认；换模型时原档位新模型不认就回它的默认档', async (t) => {
+  _resetCatalogForTest();   // 静态表：gpt-6-luna 没有 ultra，默认 gpt-6.2-sol / medium
+  const bus = tapBus();
+  t.after(bus.off);
+  ownThread(THREAD, work);
+  codexHist.updateThreadMeta(THREAD, ctx.codexHist, { model: 'gpt-6.2-sol', effort: 'ultra', serviceTier: 'fast' });
+  const r = await codexCollabDriver.configure(ctx, THREAD, { model: 'gpt-6-luna' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.applied, 'next');
+  assert.equal(r.model, 'gpt-6-luna');
+  assert.equal(r.effort, 'medium');
+  assert.match(r.note, /原来的推理强度「ultra」gpt-6-luna 不认，改回它的默认档 medium/);
+  assert.deepEqual([metaOf(THREAD).model, metaOf(THREAD).effort, metaOf(THREAD).serviceTier], ['gpt-6-luna', 'medium', 'fast'], '速度档不动');
+  assert.deepEqual(bus.seen.at(-1), { type: 'codex.config', sessionId: THREAD, model: 'gpt-6-luna', effort: 'medium' });
+
+  const e = await codexCollabDriver.configure(ctx, THREAD, { effort: 'high' });
+  assert.equal(e.ok, true, JSON.stringify(e));
+  assert.equal(e.model, undefined, '没给模型：不回、不改');
+  assert.equal(e.effort, 'high');
+  assert.equal(e.note, undefined);
+  assert.deepEqual([metaOf(THREAD).model, metaOf(THREAD).effort], ['gpt-6-luna', 'high']);
+  assert.deepEqual(bus.seen.at(-1), { type: 'codex.config', sessionId: THREAD, effort: 'high' });
+
+  const d = await codexCollabDriver.configure(ctx, THREAD, { model: null, effort: null });
+  assert.equal(d.ok, true, JSON.stringify(d));
+  assert.deepEqual([d.model, d.effort], ['gpt-6.2-sol', 'medium'], '回默认 = 这个号上的默认模型与档位（按 runCodexChat 同样夹紧）');
+  assert.deepEqual([metaOf(THREAD).model, metaOf(THREAD).effort], ['gpt-6.2-sol', 'medium']);
+});
+
+test('驱动 configure 拒绝（什么都没改）：档位这个模型没有、号的目录里没有的模型、不是自己的线程、什么都没给', async (t) => {
+  _resetCatalogForTest();
+  t.after(() => _resetCatalogForTest());
+  ownThread(THREAD, work);
+  codexHist.updateThreadMeta(THREAD, ctx.codexHist, { model: 'gpt-6.2-sol', effort: 'high' });
+  const before = JSON.stringify(metaOf(THREAD));
+  const noTier = await codexCollabDriver.configure(ctx, THREAD, { model: 'gpt-6-luna', effort: 'ultra' });
+  assert.equal(noTier.ok, false);
+  assert.match(noTier.reason, /模型 gpt-6-luna 没有「ultra」这一档（可选：low \/ medium \/ high \/ xhigh \/ max）/);
+  const odd = await codexCollabDriver.configure(ctx, THREAD, { model: 'svc/whatever' });
+  assert.equal(odd.ok, false);
+  assert.match(odd.reason, /所在的号没有模型「svc\/whatever」/);
+  assert.equal(JSON.stringify(metaOf(THREAD)), before);
+  // 这个号拉到了目录：按目录认（目录外的模型拒，目录里的档位照目录夹）
+  _setCatalogForTest('local', [{ model: 'gpt-cat', isDefault: true, defaultReasoningEffort: 'low', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }]);
+  const off = await codexCollabDriver.configure(ctx, THREAD, { model: 'gpt-6.2-sol' });
+  assert.equal(off.ok, false);
+  assert.match(off.reason, /所在的号没有模型「gpt-6\.2-sol」/);
+  const okCat = await codexCollabDriver.configure(ctx, THREAD, { model: 'gpt-cat' });
+  assert.equal(okCat.ok, true, JSON.stringify(okCat));
+  assert.deepEqual([okCat.model, okCat.effort], ['gpt-cat', undefined], '原档位新模型也有：留着，不算改了');
+  assert.deepEqual([metaOf(THREAD).model, metaOf(THREAD).effort], ['gpt-cat', 'high']);
+  assert.equal((await codexCollabDriver.configure(ctx, IDLE_T, { effort: 'high' })).reason, '找不到这个 Codex 会话（可能已删除）');
+  assert.match((await codexCollabDriver.configure(ctx, THREAD, {})).reason, /没有要改的/);
+});
+
+test('驱动 configure 在跑：回 next 并说明；记到 gen.nextConfig，这一轮收尾写完它实际用的之后再盖上（runCodexChat）', async () => {
+  _resetCatalogForTest();
+  ownThread(THREAD, work);
+  codexHist.updateThreadMeta(THREAD, ctx.codexHist, { model: 'gpt-6.2-sol', effort: 'medium' });
+  let mid = null, ran = null;
+  server.ensureStarted = async () => {};
+  server.runTurn = async (o) => {
+    ran = { model: o.model, effort: o.effort };
+    // 跑到一半，父会话改模型与档位
+    mid = await codexCollabDriver.configure(ctx, THREAD, { model: 'gpt-6.1-sol', effort: 'xhigh' });
+    return { text: '好了', threadId: THREAD, status: 'completed', usage: null };
+  };
+  await runCodexChat(null, null, {
+    message: '接着做', sessionId: THREAD, codexProject: { id: 'p1', name: '项目', path: work }, attachments: [], attachmentMeta: [], ctx,
+  });
+  assert.deepEqual(ran, { model: 'gpt-6.2-sol', effort: 'medium' }, '这一轮照开跑时的设置（侧车里的）');
+  assert.equal(mid.ok, true, JSON.stringify(mid));
+  assert.equal(mid.applied, 'next');
+  assert.match(mid.note, /它正在跑：Codex 不能给跑到一半的一轮换模型 \/ 推理强度/);
+  assert.deepEqual([metaOf(THREAD).model, metaOf(THREAD).effort], ['gpt-6.1-sol', 'xhigh'], '收尾没被这一轮用的设置盖回去');
+});
+
+test('唤醒沿用：空闲时投进去的消息按侧车（configure 改过的）开轮，不按缓冲里改之前的 session 事件', async (t) => {
+  _resetCatalogForTest();
+  ownThread(THREAD, work);
+  codexHist.updateThreadMeta(THREAD, ctx.codexHist, { model: 'gpt-6.2-sol', effort: 'low' });
+  const prev = codexGen({ events: [{ type: 'session', sessionId: THREAD, model: 'gpt-6.2-sol', effort: 'low', serviceTier: null }] });
+  assert.equal(tryStartGen(codexGenKey(ctx.key), prev, { singleSession: true }).ok, true);
+  genFinish(prev);
+  t.after(() => clearCurrentGenIfMatches(codexGenKey(ctx.key), prev));
+  assert.equal((await codexCollabDriver.configure(ctx, THREAD, { effort: 'max' })).ok, true);
+  const seen = fakeRunner({ tid: THREAD });
+  const r = await codexCollabDriver.deliver(ctx, THREAD, '<session-message from="x" kind="message" nonce="n">继续</session-message>', {});
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(seen[0].codexModel, 'gpt-6.2-sol');
+  assert.equal(seen[0].codexEffort, 'max');
+});
+
+// ———————————————————— 12-13 configure_session / stop_session（经工具中枢调） ————————————————————
+
+const KID = NEW_T;
+function codexKid() {
+  ownThread(THREAD, work);
+  ownThread(KID, work, '子活');
+  codexHist.updateThreadMeta(KID, ctx.codexHist, { model: 'gpt-6.2-sol', effort: 'medium' });
+  F.addLink(ctx, KID, { parent: THREAD, parentTitle: '父', title: '子活', name: 'kid', kind: 'fresh', agent: 'codex', parentAgent: 'codex' });
+  return registerCollabDriver(codexCollabDriver);
+}
+
+test('configure_session：改自己开的 Codex 子会话（下一轮生效）；default 回默认；认不出的写法、不是自己开的什么都没改', async (t) => {
+  _resetCatalogForTest();
+  t.after(codexKid());
+  const gen = codexGen();
+  const h = hub.callHandler(ctx, () => gen);
+  const r = await h(call('bridge_sessions', 'configure_session', { to: 'kid', model: 'gpt-6-luna', effort: 'high' }));
+  assert.equal(r.result.success, true, textOf(r));
+  assert.equal(textOf(r), '已把Codex 子会话「子活」改成：模型 gpt-6-luna、推理强度 high。它下一轮开跑时生效（被你的消息唤醒、或用户在那里发话时）。');
+  assert.deepEqual([metaOf(KID).model, metaOf(KID).effort], ['gpt-6-luna', 'high']);
+
+  const bad = await h(call('bridge_sessions', 'configure_session', { to: 'kid', effort: 'turbo' }));
+  assert.equal(bad.result.success, false);
+  assert.match(textOf(bad), /^没有改：Codex 不认 effort「turbo」/);
+  const noTier = await h(call('bridge_sessions', 'configure_session', { to: 'kid', effort: 'ultra' }));
+  assert.equal(noTier.result.success, false);
+  assert.match(textOf(noTier), /^没有改：模型 gpt-6-luna 没有「ultra」这一档/);
+  assert.deepEqual([metaOf(KID).model, metaOf(KID).effort], ['gpt-6-luna', 'high']);
+
+  // 自己名下、但不是这个会话开的
+  ownThread(IDLE_T, work);
+  const notMine = await h(call('bridge_sessions', 'configure_session', { to: IDLE_T, effort: 'low' }));
+  assert.equal(notMine.result.success, false);
+  assert.match(textOf(notMine), /找不到你开的子会话/);
+
+  const def = await h(call('bridge_sessions', 'configure_session', { to: 'kid', model: 'default', effort: 'Default' }));
+  assert.equal(def.result.success, true, textOf(def));
+  assert.match(textOf(def), /改成：模型 gpt-6\.2-sol、推理强度 medium。/);
+  assert.equal(gen.events.filter((e) => e.type === 'perm_request').length, 0);
+});
+
+test('stop_session：停自己开的 Codex 子会话这一轮；没在跑照实说；不是自己开的报找不到', async (t) => {
+  t.after(codexKid());
+  const gen = codexGen();
+  const h = hub.callHandler(ctx, () => gen);
+  const idle = await h(call('bridge_sessions', 'stop_session', { to: 'kid' }));
+  assert.equal(idle.result.success, true, textOf(idle));
+  assert.equal(textOf(idle), 'Codex 子会话「子活」现在没在跑，不用停。');
+  const live = codexGen({ sessionId: KID, turnId: 'turn-k' });
+  assert.equal(tryStartGen(codexGenKey(ctx.key), live, { singleSession: true }).ok, true);
+  t.after(() => endGen(live));
+  const r = await h(call('bridge_sessions', 'stop_session', { to: 'kid' }));
+  assert.equal(r.result.success, true, textOf(r));
+  assert.match(textOf(r), /^已停下Codex 子会话「子活」这一轮。/);
+  assert.equal(live.abort.signal.aborted, true);
+  const no = await h(call('bridge_sessions', 'stop_session', { to: 'nobody' }));
+  assert.equal(no.result.success, false);
+  assert.match(textOf(no), /^找不到你开的子会话「nobody」/);
+});
+
+test('「先问我」开着时 configure_session / stop_session 也不弹卡；清单里有这两个工具', async (t) => {
+  ownThread(THREAD, space);
+  ownThread(KID, space, '子活');
+  F.addLink(ctx, KID, { parent: THREAD, parentTitle: '父', title: '子活', name: 'kid', kind: 'fresh', agent: 'codex', parentAgent: 'codex' });
+  t.after(registerCollabDriver(codexCollabDriver));
+  openSpace(space, { askFirst: true });
+  const gen = codexGen({ cwd: space, approvalPolicy: 'on-request' });
+  const h = hub.callHandler(ctx, () => gen);
+  const r = await h(call('bridge_sessions', 'configure_session', { to: 'kid', effort: 'low' }));
+  assert.equal(r.result.success, true, textOf(r));
+  const s = await h(call('bridge_sessions', 'stop_session', { to: 'kid' }));
+  assert.equal(s.result.success, true, textOf(s));
+  assert.equal(gen.events.filter((e) => e.type === 'perm_request').length, 0);
+  const spec = await hub.namespaceSpec(hub.allGroups(ctx).find((g) => g.key === 'sessions'), ctx, space);
+  const names = spec.tools.map((x) => x.name);
+  for (const n of ['configure_session', 'stop_session']) assert.ok(names.includes(n), n);
+  const cfg = spec.tools.find((x) => x.name === 'configure_session');
+  assert.deepEqual(Object.keys(cfg.inputSchema.properties).sort(), ['effort', 'model', 'to']);
+  assert.match(cfg.inputSchema.properties.model.description, /auto:top/);
 });

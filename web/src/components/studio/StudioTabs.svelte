@@ -1,6 +1,7 @@
 <script>
-  // 顶栏的四个种类（方案 §12.1）：线稿字形 + 文字，选中项垫一块纸面滑块（快弹簧，从此刻的位置接着滑）。
+  // 中间那枚胶囊里的四个种类（方案 §12.1、§13.2）：线稿字形 + 文字，选中项垫一块纸面滑块（快弹簧，从此刻的位置接着滑）。
   // 放不下时（room 由外壳量好传进来）没选中的只留字形，选中的字宽和滑块同一条弹簧一起走。
+  // natW：都写全时的自然宽，回给外壳摆胶囊用。
   // 有任务在跑的页：字形上一小段墨沿笔画走（pathLength 100、dasharray 22 78）；这一页最后一个任务完成时描满一圈再淡回，
   // 失败 / 取消就直接淡回。也是落点：拖着素材悬停切页，直接松在上面＝切页并按默认角色挂上。
   import { untrack, onDestroy } from 'svelte';
@@ -12,10 +13,22 @@
   import { tabGlyph } from '../../modules/studio/icons.js';
   import { SPRING_SNAP, springEasing } from '../../modules/studio/motion.js';
 
-  let { value, onchange, labels, busy = {}, done = {}, room = 0 } = $props();
+  let { value, onchange, labels, busy = {}, done = {}, room = 0, natW = $bindable(0) } = $props();
 
-  let nav = $state(), puck = $state(), natW = $state(0);
+  let nav = $state(), puck = $state();
   const tight = $derived(!!room && !!natW && natW > room);
+  // 只留字形还夹不下（窄屏 + 放大字号）：选中的那一格也只留字形（当前页由滑块标着，名字在 aria-label 里）。
+  // 按量出来的字宽算「tight 时的宽」：没选中的每格少掉字宽、字形和字之间的 gap、左右内距各 2
+  let meas = $state();
+  const bare = $derived.by(() => {
+    if (!tight || !meas) return false;
+    let w = natW;
+    for (const s of meas.children) {
+      if (s.dataset.v === value) continue;
+      w -= (s.querySelector('.st-lb')?.offsetWidth || 0) + (parseFloat(getComputedStyle(s).columnGap) || 0) + 4;
+    }
+    return w > room;
+  });
   const quiet = () => reduced() || !!nav?.closest('.sd-noanim');
 
   // —— 滑块与标签宽 ——
@@ -24,7 +37,7 @@
     for (const b of nav.querySelectorAll('.st-tab')) {
       const lb = b.querySelector('.st-lb');
       if (!tight) { lb.style.transition = ''; lb.style.width = ''; continue; }
-      const w = b.dataset.v === sel ? lb.scrollWidth : 0;
+      const w = b.dataset.v === sel && !bare ? lb.scrollWidth : 0;
       lb.style.transition = animate ? `width ${SPRING_SNAP.ms}ms ${springEasing(SPRING_SNAP)}` : 'none';
       lb.style.width = w + 'px';
     }
@@ -59,7 +72,7 @@
   // 不拿 ResizeObserver 盯 nav：标签宽在弹簧里逐帧变，一重排就把正在走的动画掐掉
   let lastValue = '';
   $effect(() => {
-    const v = value; tight; natW;
+    const v = value; tight; bare; natW;
     untrack(() => { layoutTabs(v !== lastValue && !!lastValue); lastValue = v; });
   });
 
@@ -154,7 +167,7 @@
   const busyText = t('生成中');
 </script>
 
-<nav class="st-tabs" class:tight bind:this={nav} role="tablist" aria-label={t('创作页')} tabindex="-1" onkeydown={onKey}>
+<nav class="st-tabs" class:tight class:bare bind:this={nav} role="tablist" aria-label={t('创作页')} tabindex="-1" onkeydown={onKey}>
   <span class="st-puck" bind:this={puck} aria-hidden="true"></span>
   {#each PAGES as p (p)}
     <button class="st-tab" class:on={value === p} class:dnd-on={over === 'studio-seg:' + p} data-v={p} role="tab"
@@ -165,6 +178,6 @@
   {/each}
 </nav>
 <!-- 量「都摆得下」时的自然宽：一份看不见的同款（字形 + 全部文字），放不下就挂 tight -->
-<div class="st-tabs st-measure" aria-hidden="true" bind:offsetWidth={natW}>
-  {#each PAGES as p (p)}<span class="st-tab"><span class="tg"></span><span class="st-lb">{labels[p]}</span></span>{/each}
+<div class="st-tabs st-measure" aria-hidden="true" bind:offsetWidth={natW} bind:this={meas}>
+  {#each PAGES as p (p)}<span class="st-tab" data-v={p}><span class="tg"></span><span class="st-lb">{labels[p]}</span></span>{/each}
 </div>

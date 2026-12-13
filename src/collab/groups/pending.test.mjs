@@ -116,14 +116,15 @@ test('认领只认同一家、同一个协作空间里的顶层会话；过期�
   await status(G.createGroup(ctx, { path: space, goal: '目标甲' }, { callOp, env: {}, projectFor: project }));
   const id = goalIdOf(ctx._sent.message);
   liveClaude(S2, outside);
-  assert.equal(await status(Promise.resolve().then(() => G.setBoard(ctx, { by: { agent: 'claude', sid: S2 }, group: id, plan: 'x', verified: true }))), 403, '空间外的会话认领不了');
+  assert.equal(await status(Promise.resolve().then(() => G.setBoard(ctx, { by: { agent: 'claude', sid: S2 }, group: id, plan: 'x', verified: true }))), 404, '空间外的会话认领不了（12-13 起组外的会话按用户的口径写，待认领的组还没有记录 → 没有这个组）');
+  assert.ok(G.pendingClaimable(ctx, id), '没被它认领走');
   G._setPendingTimes({ claimMs: 30 });
   await status(G.createGroup(ctx, { path: space, goal: '目标乙' }, { callOp, env: {}, projectFor: project }));
   const id2 = goalIdOf(ctx._sent.message);
   await wait(60);
   liveClaude(S, space);
   assert.equal(G.pendingClaimable(ctx, id2), null, '过期了');
-  assert.equal(await status(Promise.resolve().then(() => G.setBoard(ctx, { by: { agent: 'claude', sid: S }, group: id2, plan: 'x', verified: true }))), 403, '过期之后照普通的「你不在这个组里」拒，不另建');
+  assert.equal(await status(Promise.resolve().then(() => G.setBoard(ctx, { by: { agent: 'claude', sid: S }, group: id2, plan: 'x', verified: true }))), 404, '过期之后照普通的组外写法：没有这个组，不另建');
   assert.equal(G.groupRecords(ctx).length, 0);
 });
 

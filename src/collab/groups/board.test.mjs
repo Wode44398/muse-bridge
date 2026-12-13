@@ -59,7 +59,7 @@ test('规划者写看板：自动成组的第一次写建记录；目标 goalBy 
   assert.equal(r2.board.history.at(-1).by, 'claude:' + P);
 });
 
-test('权限表：组员只能 suggest；规划者不能 suggest；组外的会话不行；用户全行；用户定的目标规划者改不了', () => {
+test('权限表：组员只能 suggest；规划者不能 suggest；组外的会话（给了 group）按用户的口径全行（12-13）；用户全行；用户定的目标规划者改不了', () => {
   assert.equal(st(() => G.setBoard(ctx, { by: me(C1), plan: 'x' })), 403);
   assert.equal(st(() => G.setBoard(ctx, { by: me(C1), decide: 'x' })), 403);
   const s = G.setBoard(ctx, { by: me(C1), suggest: '契约里补一个 rev 字段' });
@@ -67,7 +67,9 @@ test('权限表：组员只能 suggest；规划者不能 suggest；组外的会�
   assert.equal(s.board.suggestions.at(-1).by, 'claude:' + C1);
   assert.equal(st(() => G.setBoard(ctx, { by: me(P), suggest: 'x' })), 400);
   assert.equal(st(() => G.setBoard(ctx, { by: me(Q), plan: 'x' })), 403, '空间外的顶层会话、不在组里');
-  assert.equal(st(() => G.setBoard(ctx, { by: me(C1), group: 'grp_00000000', suggest: 'x' })), 403, '别的组');
+  assert.equal(st(() => G.setBoard(ctx, { by: me(C1), group: 'grp_00000000', suggest: 'x' })), 404, '别的组：不存在');
+  const out = G.setBoard(ctx, { by: me(Q), group: id, decide: '组外的会话写一条决定' });
+  assert.equal(out.board.decisions.at(-1).by, 'claude:' + Q, '组外写：改动照样记成它');
   G.setBoard(ctx, { by: 'user', group: id, goal: '主页协作通览（用户定）' });
   assert.equal(G.boardOf(ctx, id).board.goalBy, 'user');
   assert.equal(st(() => G.setBoard(ctx, { by: me(P), goal: '我想改' })), 403);

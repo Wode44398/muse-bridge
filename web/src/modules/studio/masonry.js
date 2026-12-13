@@ -7,10 +7,14 @@ export const RATIO_MAX = 1.78;
 // 不知道比例时先按 4:3 排（图加载出来再按真实比例重排一次）
 export const RATIO_GUESS = 0.75;
 
-/** 列数：手机 2 列；中栏够宽才 3 / 4 列（按墙自己的宽，素材架、参数坞推拉时跟着变） */
-export function wallCols(width, compact) {
+/**
+ * 列数只看窗口（.studio-root）的宽：手机 2 列，≥1000 四列，其余三列。
+ * 不看墙自己的宽：素材架、参数坞推拉时列数一变，格子就要换列、互相穿过去；列数不变时只是一起变窄。
+ */
+export const WALL_COLS4_MIN = 1000;
+export function wallCols(rootWidth, compact) {
   if (compact) return 2;
-  return width >= 1180 ? 4 : width >= 700 ? 3 : 2;
+  return rootWidth >= WALL_COLS4_MIN ? 4 : 3;
 }
 export const wallGap = (compact) => (compact ? 6 : 10);
 
@@ -51,20 +55,27 @@ export function ratioFromParams(params) {
 /**
  * 一面连续的瀑布格：按顺序往最矮的一列放（差不到半像素的算一样高，取靠左的，免得新的一件左右乱跳）。
  * ratios：每一格的高 / 宽（会被夹）；回 { boxes: [{ x, y, w, h, col }], height }，坐标保留一位小数。
+ * refColW：给了就按「列宽是 refColW 时」挑列，摆放仍按真宽。墙宽连续变化时（素材架开合）间距不跟着缩放，
+ * 按真宽挑列的话差不多高的两列会在半路互换先后，格子换列、互相穿过去；按固定参考宽挑，每一格始终在同一列。
  */
-export function masonry(ratios, { width, cols, gap, top = 0 }) {
+export function masonry(ratios, { width, cols, gap, top = 0, refColW = 0 }) {
   const n = Math.max(1, cols | 0);
   const W = Math.max(0, Number(width) || 0);
   const cw = n > 1 ? (W - gap * (n - 1)) / n : W;
   const cy = new Array(n).fill(top);
+  const ref = refColW > 0 ? refColW : 0;
+  const ch = new Array(n).fill(0);     // 按参考宽算的列高（只用来挑列）
   const r1 = (v) => Math.round(v * 10) / 10;
   const boxes = [];
   for (const r of ratios) {
     let c = 0;
-    for (let j = 1; j < n; j++) if (cy[j] < cy[c] - 0.5) c = j;
-    const h = Math.round(cw * clampRatio(r));
+    if (ref) { for (let j = 1; j < n; j++) if (ch[j] < ch[c] - 0.5) c = j; }
+    else { for (let j = 1; j < n; j++) if (cy[j] < cy[c] - 0.5) c = j; }
+    const k = clampRatio(r);
+    const h = Math.round(cw * k);
     boxes.push({ x: r1(c * (cw + gap)), y: r1(cy[c]), w: r1(cw), h, col: c });
     cy[c] += h + gap;
+    ch[c] += ref * k + gap;
   }
   const height = boxes.length ? Math.max(...cy) - gap : 0;
   return { boxes, height: Math.max(0, r1(height)), colW: r1(cw) };

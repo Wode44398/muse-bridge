@@ -1,12 +1,15 @@
 // 会话协作的四件工具：StartSession / SendMessage / ListSessions / ReadSession（运行时在 ../session-family.ts）。
+// 12-13 另加两件管自己开的子会话：ConfigureSession（换模型 / 推理强度，不停不重开）、StopSession（停下它这一轮；项目对话的协调者另有
+// 一版讲「讨论串」的说明，执行同一个 stopChild）。这两件追加在工具表末尾（registry.ts），不动前面工具清单的前缀。
 // 语义对齐 bridge 里 Claude 的 mcp__sessions__start_session / send_message / list_sessions / read_session（src/mcp/session-tools.mjs），
 // 档位（偏好 collab.newSessionPolicy）三种：
 //   ask（默认）：user_asked 直接开；offer（用户提了件与手头无关的事）/ own_initiative（自己发现值得单开的后续）弹一张问答卡问用户，
 //        选了「新会话 / 开始」才开——dimensio 没有 Claude 那套提议卡台账，卡就是 AskUserQuestion 的同一张卡（会挂住这一轮）；
-//   direct：offer / own_initiative 也不问直接开（每条用户消息之后最多自动开 AUTO_MAX 个，超了退回问卡）；
+//   direct：offer / own_initiative 也不问直接开（每条用户消息之后的自动名额 AUTO_MAX 默认不限；超了 / 同时在跑到上限退回问卡）；
 //   onRequest：只有 user_asked。
 // 工具说明按建会话时的档位写（def 是 getter，buildState 取一次定下，之后这个会话的工具表不再变）；执行时现读档位。
-// 不是用户在这里发起的轮（会话间唤醒 / 派生 / 重启续跑 / 目标续跑）一律不开新会话（官方 “doesn't start sessions on turns it continues by itself”）。
+// 不是用户在这里发起的轮（会话间唤醒 / 派生 / 重启续跑 / 目标续跑）：ask / onRequest 档不开新会话（官方 “doesn't start sessions on turns it continues by itself”）；
+// direct 档（12-13）和用户在场的轮一视同仁（规划者被汇报叫醒后照常派活），只是没人能答卡：该退回问卡时照实回一句、不挂卡。
 import type { Tool, ToolContext, ToolRunResult } from "./types.ts";
 import { fail, ok } from "./types.ts";
 import type { JsonObjectSchema } from "../agent/turn.ts";
@@ -16,6 +19,7 @@ import {
   agentOf,
   autoStartCount,
   bridgeFamilyAvailable,
+  configureChild,
   coordinatorMaySpawn,
   familyLink,
   nobodyHere,
@@ -28,7 +32,7 @@ import {
   sessionSpace,
   spawnChild,
   spawnLimit,
-  stopThread,
+  stopChild,
   type SpawnArgs,
   type SpawnResult,
 } from "../session-family.ts";
@@ -61,7 +65,7 @@ A task the user's message tells you to do is never "own_initiative". Quick thing
 - "user_asked": the user told you in words to run this separately / in parallel / in the background.
 - "offer": the user's latest message asks for a task that does not belong to what this session is doing → do NOT do it here: start it now, tell the user in one sentence, and end the turn.
 - "own_initiative": real follow-up work you noticed yourself that is worth its own session → it starts now too; one call per independent piece, never what you are about to do anyway.
-At most ${AUTO_MAX} sessions start this way after each user message; beyond that the user is asked with a card. A task the user's message tells you to do is never "own_initiative". Quick things stay here.`,
+${Number.isFinite(AUTO_MAX) ? `At most ${AUTO_MAX} sessions start this way after each user message; beyond that, or when too many sessions are running, the user is asked with a card.` : "When too many sessions are running, the user is asked with a card instead."} A task the user's message tells you to do is never "own_initiative". Quick things stay here.`,
   onRequest: `The user's setting allows a new session only when they ask for one: call this only when the user told you in words to run something separately / in parallel / in the background (\`initiation\` "user_asked"). Never propose sessions yourself — mention a follow-up in one sentence of your reply instead.`,
 })[policy];
 
@@ -245,8 +249,9 @@ export const startSessionTool: Tool = {
     const e = briefError(a);
     if (e) return fail("brief incomplete", e);
     const policy = policyNow();
-    if (nobodyHere(sid)) {
-      return fail("not started", "Not started: this turn was not started by the user here (it is another session's message, a child's report or an automatic continuation), and such turns never start new sessions. Mention it to the user in your reply instead; they can ask for it.");
+    const nobody = nobodyHere(sid);
+    if (nobody && policy !== "direct") {
+      return fail("not started", "Not started: this turn was not started by the user here (it is another session's message, a child's report or an automatic continuation), and with the user's setting such turns do not start new sessions. Mention it to the user in your reply instead; they can ask for it.");
     }
     if (policy === "onRequest" && a.initiation !== "user_asked") {
       return a.initiation === "offer"
@@ -260,6 +265,10 @@ export const startSessionTool: Tool = {
     if (policy === "direct" && !lim && autoStartCount(sid) < AUTO_MAX) {
       noteAutoStart(sid);
       return startGated(ctx, sid, a);
+    }
+    // 「直接开始」档该退回问卡、这一轮却没人能答（会话间唤醒 / 自动续跑）：不挂卡，照实回一句
+    if (nobody) {
+      return fail("not started", `Not started: ${lim ? `${lim.reason}` : `${AUTO_MAX} sessions already started automatically since the user's last message`}, and nobody is here to answer a card on this turn. Tell the user in your reply which task is still waiting.`);
     }
     const ans = await askUser(ctx, a, a.initiation, a.tldr);
     if (ans.go) return startGated(ctx, sid, a, true);
@@ -425,7 +434,8 @@ export const coordinatorStartSessionTool: Tool = {
     if (!a.title) return fail("title required", "title is required: a thread name under 60 characters.");
     const e = briefError(a);
     if (e) return fail("brief incomplete", e);
-    if (!coordinatorMaySpawn(sid)) {
+    // 「直接开始」档（12-13）：别的会话的消息、自动续跑的轮也照开，同普通会话的 StartSession
+    if (policyNow() !== "direct" && !coordinatorMaySpawn(sid)) {
       return fail("not started", "Not started: this turn was not started by the user here or by one of your threads' reports (it is another session's message or an automatic continuation). Mention it to the user instead; they can ask for it.");
     }
     const lim = spawnLimit(sid);
@@ -441,35 +451,107 @@ const ownThread = (sid: string, to: unknown): { id: string; title: string } | { 
   return { id, title: link.title || id.slice(0, 8) };
 };
 
-export const stopSessionTool: Tool = {
+// StopSession：普通会话停自己开的子会话（12-13 起有，以前只有协调者能停讨论串）、协调者停讨论串——同一个 stopChild，说明与措辞两版
+function stopTool(thread: boolean): Tool {
+  const noun = thread ? "thread" : "session";
+  return {
+    effect: "read",
+    concurrencySafe: false,
+    def: {
+      name: "StopSession",
+      description: thread
+        ? 'Stop the current turn of one of your threads — it went off track, or the user asked to stop it. What it already changed stays in the folder; SendMessage it later to continue. Its background commands and dev servers stop too. "to" = the thread\'s id or name from ListSessions.'
+        : 'Stop the current turn of a session you started — the user asked to stop it, or it went off track. Like the user pressing stop in that session: its background commands and dev servers stop too. What it already changed stays where it is; SendMessage it later to continue. "to" = its id or name from ListSessions (only sessions you started).',
+      parameters: {
+        type: "object",
+        properties: { to: { type: "string", description: thread ? "Thread id or name from ListSessions." : "Id or name from ListSessions of a session you started." } },
+        required: ["to"],
+        additionalProperties: false,
+      },
+    },
+    async run(args, ctx) {
+      const sid = sessionIdOf(ctx);
+      if (!sid) return fail("no session", thread ? "Only the project conversation can stop its threads." : "Only a main conversation can stop the sessions it started.");
+      const r = await stopChild(sid, String(args.to ?? "").trim());
+      if (!r.ok) return fail("not stopped", r.reason);
+      const zh = thread ? "讨论串" : isBridgeSide(r.agent) ? `${agentLabel(r.agent)} 子会话` : "子会话";
+      if (!r.wasRunning) return { ok: true, summary: `not running: ${r.title}`, outcome: "未在运行", content: [{ t: "text", text: `The ${noun} "${r.title}" is not running right now — nothing to stop.` }], meta: { family: { target: r.id } } };
+      return {
+        ok: true,
+        summary: `stopped: ${r.title}`,
+        outcome: `已停下${zh}「${r.title}」`,
+        content: [{ t: "text", text: `Stopped the current turn of the ${noun} "${r.title}". What it changed so far stays ${thread ? "in the folder" : "where it is"}; to have it continue, SendMessage it.` }],
+        meta: { family: { target: r.id } },
+      };
+    },
+  };
+}
+export const stopSessionTool: Tool = stopTool(true);
+export const stopChildSessionTool: Tool = stopTool(false);
+
+// ConfigureSession（12-13）：改自己开的子会话的模型 / 推理强度——以前只能在 StartSession 时定，要换得停掉重开。
+// 本机的 dimensio 子会话换在它的会话配置上（同输入框的型号菜单：在跑的这一轮照旧，下一轮起用新的）；bridge 那边的经 bridge 内核
+// configureFor 交给那一家（Claude 子会话在跑时当场换）。普通会话与协调者共用（协调者的工具表原样留下它，见 tools/project.ts KEEP）。
+const CONFIGURE_DESC = `Change the model and/or reasoning effort of a session you started — no restart, no message to it. A dimensio session keeps its current turn on the old settings and uses the new ones from its next turn; a session in bridge may switch inside its current turn (the result says which). The user sees the change on that session's model picker. Give only what changes; "default" puts model / effort back to the default. "to" = its id or name from ListSessions (only sessions you started). Use it instead of stopping and restarting a session just to change its model.`;
+const DEFAULT_RE = /^\s*default\s*$/i;
+// 没给 = 不动（undefined）；"default" / 空串 = 回到默认（null）；其余原样
+const settingArg = (v: unknown, n: number): string | null | undefined => {
+  if (v === undefined || v === null) return undefined;
+  const s = String(v).trim().slice(0, n);
+  return !s || DEFAULT_RE.test(s) ? null : s;
+};
+
+export const configureSessionTool: Tool = {
   effect: "read",
   concurrencySafe: false,
   def: {
-    name: "StopSession",
-    description:
-      'Stop the current turn of one of your threads — it went off track, or the user asked to stop it. What it already changed stays in the folder; SendMessage it later to continue. Its background commands and dev servers stop too. "to" = the thread\'s id or name from ListSessions.',
+    name: "ConfigureSession",
+    description: CONFIGURE_DESC,
     parameters: {
       type: "object",
-      properties: { to: { type: "string", description: "Thread id or name from ListSessions." } },
+      properties: {
+        to: { type: "string", description: "Id or name from ListSessions of a session you started." },
+        model: {
+          type: "string",
+          description:
+            'New model. A dimensio session: a model id of its provider, or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" when the user\'s dispatch policy covers sessions. Another agent\'s session in bridge: that agent\'s own model id, or auto:<tier>. "default" = back to the default model. Omit to keep it.',
+        },
+        effort: {
+          type: "string",
+          description: `New reasoning effort: off / minimal / low / medium / high / xhigh / max for a dimensio session (moved to the nearest level the model offers); another agent's session: its own effort id. "default" = the model's default. Omit to keep it (when only the model changes, the effort follows what the new model accepts).`,
+        },
+      },
       required: ["to"],
       additionalProperties: false,
     },
   },
   async run(args, ctx) {
     const sid = sessionIdOf(ctx);
-    if (!sid) return fail("no session", "Only the project conversation can stop its threads.");
-    const r = stopThread(sid, String(args.to ?? "").trim());
-    if (!r.ok) return fail("not stopped", r.reason);
-    if (!r.wasRunning) return { ok: true, summary: `not running: ${r.title}`, outcome: "没在跑", content: [{ t: "text", text: `The thread "${r.title}" is not running right now — nothing to stop.` }], meta: { family: { target: r.id } } };
+    if (!sid) return fail("no session", "Only a main conversation can change the sessions it started.");
+    const model = settingArg(args.model, 120);
+    const effort = settingArg(args.effort, 20);
+    if (model === undefined && effort === undefined) return fail("nothing to change", "Give model and/or effort (\"default\" puts one back to the default).");
+    const r = await configureChild(sid, String(args.to ?? "").trim(), { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) });
+    if (!r.ok) return fail("not changed", `Not changed: ${r.reason}`);
+    const now = [
+      r.model !== undefined ? `model ${r.model ?? "default"}${r.provider ? ` (${r.provider})` : ""}` : "",
+      r.effort !== undefined ? `effort ${r.effort ?? "default"}` : "",
+    ].filter(Boolean).join(", ");
+    const when = r.applied === "live" ? "It is working right now; the rest of this turn already uses the new settings." : "Its next turn uses them (when your message wakes it, or the user talks there); a turn in progress finishes on the old settings.";
+    const who = `${isBridgeSide(r.agent) ? `the ${agentLabel(r.agent)} session` : "the session"} "${r.title}"`;
+    const zh = isBridgeSide(r.agent) ? `${agentLabel(r.agent)} 子会话` : "子会话";
     return {
       ok: true,
-      summary: `stopped: ${r.title}`,
-      outcome: `已停下讨论串「${r.title}」`,
-      content: [{ t: "text", text: `Stopped the current turn of the thread "${r.title}". What it changed so far stays in the folder; to have it continue, SendMessage it.` }],
+      summary: `configured: ${r.title}`,
+      outcome: `已改${zh}「${r.title}」的设置`,
+      content: [{ t: "text", text: `Changed ${who}: ${now || "(unchanged)"}. ${when}${r.note ? ` Note: ${r.note}` : ""}` }],
       meta: { family: { target: r.id } },
     };
   },
 };
+
+/** 管自己开的子会话的两件（普通会话的工具表末尾，registry.ts）。 */
+export const SESSION_MANAGE_TOOLS: Tool[] = [configureSessionTool, stopChildSessionTool];
 
 export const markResolvedTool: Tool = {
   effect: "read",

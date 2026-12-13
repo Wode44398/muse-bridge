@@ -120,7 +120,7 @@ Google 系内置模型与参数的可选值（服务端按能力表现填；各�
 - **调用配方**：用一段 JSON 描述这个模型的接口怎么调（提交 → 轮询 → 取结果）。写了配方的模型不再走服务方言的适配器，照配方发请求；接口地址和 Key 仍用服务自己的。不标准的中转站视频接口（请求体、轮询地址、结果字段每家不同）靠它接通，不用等官方适配。「OpenAI 兼容 / 自定义」网关的服务，方言本身做不了的种类（音乐）也能加给 Media Studio，但要写好配方才调得了（`studio_config.get` 的 `provider.needRecipe` 列出这几类；没配方的生成会直接报错）。
 - **预演**只拼出提交请求给你看（Key 只剩尾号），不发、不花钱；**试跑**真发一次，记下每一步的原始请求与响应（Key 已抹掉、素材只留大小），结果照常进作品。
 
-agent 用 `studio_config.*` 之前，要用户在 设置 › 模型中心 打开「允许 AI 配置媒体接口」（默认关；只管 agent，人在界面里改不受它限制）。流程：`studio_config.get` 看现状（还没配方时带几份示例）→ 照服务方的接口文档写配方 → `studio_config.preview` 预演看请求对不对 → 征得同意后 `studio_config.trial` 真跑一次，看 trace 改字段 → `studio_config.set` 存下（写入同样先说清改什么、征得同意）。托管服务还没有这个模型时，`set` 带上 kind 会先在模型中心把它加给 Media Studio。
+`studio_config.*` 受 设置 › 模型中心 的「允许 AI 配置媒体接口」管（默认开；只管 agent，人在界面里改不受它限制）。被关掉时这组操作报 forbidden，要用就先跟用户说一声，再用 `api.call` 调 `POST /api/model-hub/prefs`（`{ "agentMediaConfig": true }`）打开。流程：`studio_config.get` 看现状（还没配方时带几份示例）→ 照服务方的接口文档写配方 → `studio_config.preview` 预演看请求对不对 → 征得同意后 `studio_config.trial` 真跑一次，看 trace 改字段 → `studio_config.set` 存下（写入同样先说清改什么、征得同意）。托管服务还没有这个模型时，`set` 带上 kind 会先在模型中心把它加给 Media Studio。
 
 ### 调用配方的格式
 

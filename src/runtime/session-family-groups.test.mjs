@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { _setBuiltinLimits } from '../collab/spaces.mjs';
+// 12-13 起内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
+_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 
 process.env.BRIDGE_DATA_ROOT = mkdtempSync(path.join(tmpdir(), 'family-groups-root-'));
 process.env.BRIDGE_CLAUDE_IN_CHROME = '0';

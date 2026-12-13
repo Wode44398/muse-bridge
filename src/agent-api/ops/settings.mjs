@@ -2,7 +2,7 @@
 // 列出这个身份能选的模型（订阅模型 + 他自己在「模型服务」里接的自定义 API 模型）。
 // 都经进程内请求走现成路由（GET / POST /api/claude/settings、GET /api/claude/providers）：校验、权限、落盘、总线推送
 // （别的设备上的设置页当场跟上）全在路由里，这里只把快照翻成给 agent 看的样子。
-// 自定义模型服务的增删改（要填第三方 API Key）不经接口：Key 只在设置页里由本人填。
+// 自定义模型服务的增删改没有专用操作，用通用接口 api.call 调 /api/claude/providers/*（Key 只用用户在对话里明确给的）。
 
 import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import { internalRequest, routeError } from '../internal.mjs';

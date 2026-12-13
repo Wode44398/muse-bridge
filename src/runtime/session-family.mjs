@@ -105,5 +105,8 @@ export {
 export {
   reparentChildren,
 } from './session-family/reparent.mjs';
+export {
+  configureFor, configureSession, stopFor, ownChild,
+} from './session-family/control.mjs';
 export { defuseEnvelopes, envelopeNonce } from './session-family/envelopes.mjs';
 export { resolveProject, projectChoices, parentCtxFor } from './session-family/projects.mjs';

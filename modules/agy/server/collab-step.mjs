@@ -6,7 +6,8 @@
 //
 // 活动映射表（先认 bridge 的会话协作工具，再按工具名认几个 ACP kind 说不准的，最后按 kind）：
 //   mcp_bridge_sessions action start（或原名 start_session）→ plan（obj = 标题）；send → plan（obj = 发给谁：只留派生时起的名字，
-//     parent / 会话 id 这类内部写法不显示，核心 collab/step.mjs targetObj）；read → read（obj 同上）；list → read（obj 空）；dismiss 照旧（other）
+//     parent / 会话 id 这类内部写法不显示，核心 collab/step.mjs targetObj）；read → read（obj 同上）；list → read（obj 空）；
+//     configure / stop（12-13，改自己开的子会话的设置 / 停下它）→ plan（obj 同 send）；dismiss 照旧（other）
 //   mcp_bridge_call 的 op collab.board_set → plan（obj 空）；别的 bridge 操作照旧
 //   agy 自带的 invoke_subagent / send_message（它自己的子代理）不是 bridge 的会话协作，照旧 other；agy 没有「装载 / 查找工具」这类内部动作
 //   工具名 task_boundary / update_steps / update_focus / notify_user / finish → plan
@@ -58,6 +59,7 @@ function bridgeSessionAct(name, a) {
     case 'start_session': return { act: 'plan', obj: clip(a.title) };
     case 'send_message': return { act: 'plan', obj: targetObj(a.to) };
     case 'read_session': return { act: 'read', obj: targetObj(a.to) };
+    case 'configure_session': case 'stop_session': return { act: 'plan', obj: targetObj(a.to) };
     case 'list_sessions': return { act: 'read', obj: '' };
     case 'call': return a.op === 'collab.board_set' ? { act: 'plan', obj: '' } : null;
     default: return null;

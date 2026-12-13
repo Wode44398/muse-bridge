@@ -4,7 +4,9 @@
 //   { v: 1, spaces: [{ path, since, askFirst: false, debug: false, agents: null, memoryDir: '', memorySource: '', limits: null }] }
 //   debug（12-09 协作调试）：开着时四家的协作说明多一段「把协作机制的毛病记下来」（instructions.mjs DEBUG_LINES，写入走 feedback.collab）。
 //   agents: null = 这个人能用的全部 agent；数组 = 只这几家（且只留他能用的）。
-//   limits: null = 用默认值；{ maxLive?, maxChildren?, maxStreak?, maxDepth? } 只覆盖给了的几项（第 3 期，范围见 LIMIT_RANGE）。
+//   limits: null = 用默认值；{ maxLive?, maxChildren?, maxStreak?, maxDepth? } 只覆盖给了的几项（第 3 期，范围见 LIMIT_RANGE；0 = 不限）。
+// 12-13 加全局上限：<ctx.dataDir>/collab-limits.json { v: 1, limits }——没单独设的空间、不在协作空间里的会话都按它；
+//   生效顺序 = 内置默认（全部不限）← 全局 ← 空间自己设的。
 // 第一次读且文件不存在时，把旧协作插件（plugins/claude-collab）存着的 folders 导进来——只读它的存储，不删不改。
 // 插件的存储是全机一份（<数据根>/plugin-data/claude-collab/store.json，插件只在主机管理员那边起作用），所以只导给管理员。
 // 第 2 期这里的开关只影响总览里的 collab 字段，不注入说明、不改任何会话行为（那是第 3 期）。
@@ -27,9 +29,23 @@ import { checkMemoryDir, MEMORY_SOURCES } from './memory/dir.mjs';
 export const SPACES_FILE = 'collab-spaces.json';
 const MAX_SPACES = 200;
 
-// 上限：默认值与会话协作内核（runtime/session-family.mjs 的 MAX_LIVE / MAX_CHILDREN / MAX_STREAK）一致；maxDepth 是新加的层数上限
-export const DEFAULT_LIMITS = Object.freeze({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });   // maxStreak 12-10 由 6 调到 10
-export const LIMIT_RANGE = Object.freeze({ maxLive: [1, 12], maxChildren: [1, 20], maxStreak: [1, 20], maxDepth: [1, 5] });
+// 上限：0 = 不限（UNLIMITED），其余是 LIMIT_RANGE 里的整数。会话协作内核（runtime/session-family/limits.mjs）按 caps() 换成 Infinity 再比。
+// 内置默认（12-13 维护者：所有上限默认不受限制；之前是 6 / 8 / 10 / 3）。用户要收紧就在设置 › 协作里设全局或单个空间。
+export const UNLIMITED = 0;
+export const DEFAULT_LIMITS = Object.freeze({ maxLive: 0, maxChildren: 0, maxStreak: 0, maxDepth: 0 });
+export const LIMIT_RANGE = Object.freeze({ maxLive: [1, 24], maxChildren: [1, 20], maxStreak: [1, 20], maxDepth: [1, 5] });
+/** 一项上限的值合不合法：0（不限）或范围内的整数。 */
+export const okLimit = (k, n) => !!LIMIT_RANGE[k] && (n === UNLIMITED || (Number.isInteger(n) && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1]));
+/** 存着的值 → 拿来比较的上限（0 = 不限 → Infinity）。 */
+export const cap = (n) => (n === UNLIMITED || !Number.isFinite(n) ? Infinity : n);
+/** 四项一起换成拿来比较的上限。 */
+export const caps = (l) => ({ maxLive: cap(l.maxLive), maxChildren: cap(l.maxChildren), maxStreak: cap(l.maxStreak), maxDepth: cap(l.maxDepth) });
+
+// 测试用：把内置默认换成有限值（老测试要验「到上限」那几条路；null = 复原成全部不限）
+let builtin = DEFAULT_LIMITS;
+export function _setBuiltinLimits(v) { builtin = v ? Object.freeze({ ...DEFAULT_LIMITS, ...v }) : DEFAULT_LIMITS; }
+/** 此刻的内置默认（正常就是 DEFAULT_LIMITS）。 */
+export const builtinLimits = () => builtin;
 
 let pluginStoreFile = path.join(DATA_ROOT, 'plugin-data', 'claude-collab', 'store.json');
 /** 测试用：换掉旧插件存储的位置。 */
@@ -54,9 +70,9 @@ function cleanAgents(v, ctx) {
 function readLimits(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
-  for (const [k, [lo, hi]] of Object.entries(LIMIT_RANGE)) {
+  for (const k of Object.keys(LIMIT_RANGE)) {
     const n = v[k];
-    if (Number.isInteger(n) && n >= lo && n <= hi) out[k] = n;
+    if (okLimit(k, n)) out[k] = n;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -70,15 +86,75 @@ function checkLimits(v) {
     const range = LIMIT_RANGE[k];
     if (!range) throw err(`limits 不认识 ${k}：只有 ${Object.keys(LIMIT_RANGE).join(' / ')}`, 400);
     if (n === null || n === undefined) continue;
-    if (!Number.isInteger(n) || n < range[0] || n > range[1]) throw err(`limits.${k} 要是 ${range[0]}–${range[1]} 的整数`, 400);
+    if (!okLimit(k, n)) throw err(`limits.${k} 要是 ${range[0]}–${range[1]} 的整数，或 0（不限）`, 400);
     out[k] = n;
   }
   return Object.keys(out).length ? out : null;
 }
 
-/** 一个空间实际生效的上限：没配的项用默认值（space 为 null = 不在协作空间，全是默认值）。 */
-export function limitsOf(space) {
-  return { ...DEFAULT_LIMITS, ...((space && space.limits) || {}) };
+/** 一个空间实际生效的上限（存法，0 = 不限）：没配的项用全局（全局没配的用内置默认）；space 为 null = 不在协作空间，就是全局。 */
+export function limitsOf(space, ctx = null) {
+  return { ...globalLimits(ctx), ...((space && space.limits) || {}) };
+}
+
+// —— 全局上限（12-13）——
+export const LIMITS_FILE = 'collab-limits.json';
+export function globalLimitsFile(ctx) {
+  return ctx && ctx.dataDir ? path.join(ctx.dataDir, LIMITS_FILE) : '';
+}
+const globalCache = new Map();   // file → { mtimeMs, size, limits }（会话协作内核每次判上限都要读，按 mtime 缓存）
+/** 存着的全局上限（只含设过的项；null = 都用内置默认）。出错回 null，不抛。 */
+export function readGlobalLimits(ctx) {
+  const file = globalLimitsFile(ctx);
+  if (!file) return null;
+  try {
+    let st = null;
+    try { st = statSync(file); } catch { st = null; }
+    if (!st) { globalCache.delete(file); return null; }
+    const hit = globalCache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.limits ? { ...hit.limits } : null;
+    const data = readJson(file, null);
+    const limits = readLimits(data && data.limits);
+    globalCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, limits });
+    return limits ? { ...limits } : null;
+  } catch (e) {
+    console.warn('[collab] 读全局上限出错：', e?.message || e);
+    return null;
+  }
+}
+/** 全局生效的上限（存法，0 = 不限）：内置默认叠上存着的全局。ctx 为空 = 内置默认。 */
+export function globalLimits(ctx) {
+  return { ...builtin, ...((ctx && readGlobalLimits(ctx)) || {}) };
+}
+/** 全局生效的上限，换成拿来比较的数（不限 = Infinity）。 */
+export const globalCaps = (ctx) => caps(globalLimits(ctx));
+/**
+ * 改全局上限。limits：null / {} = 全部回内置默认（删文件）；对象 = 整份替换（只这几项，0 = 不限，越界 400）。
+ * 返回 { changed, limits（存着的，null = 全用内置默认） }。写盘失败抛 500。
+ */
+export function setGlobalLimits(ctx, limits) {
+  const file = globalLimitsFile(ctx);
+  if (!file) throw err('这个身份没有数据目录', 403);
+  if (limits === undefined) throw err('要给 limits（对象，或 null 回默认）', 400);
+  const next = checkLimits(limits);
+  const prev = readGlobalLimits(ctx);
+  if (JSON.stringify(prev) === JSON.stringify(next)) return { changed: false, limits: next };
+  globalCache.delete(file);
+  if (!next) {
+    try { rmSync(file, { force: true }); }
+    catch (e) { throw err(`全局上限没能保存：${e?.code || e?.message || e}`, 500); }
+    return { changed: true, limits: null };
+  }
+  const tmp = file + '.tmp';
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(tmp, JSON.stringify({ v: 1, limits: next }, null, 2));
+    renameSync(tmp, file);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch {}
+    throw err(`全局上限没能保存：${e?.code || e?.message || e}`, 500);
+  }
+  return { changed: true, limits: next };
 }
 
 function cleanSpace(s) {
@@ -292,14 +368,14 @@ export function turnCwd(ctx, gen) {
  * 发起方（agent 家的、工作目录是 cwd 的会话）此刻照什么规矩协作：{ on, space, askFirst, limits }。
  *   on       在协作空间里、而且这个空间让这一家参与（space.agents 为 null = 全部；不给 agent 只看在不在空间里）
  *   askFirst 在空间里按空间的设置；空间外保持老口径：agy 派活要先问（弹卡），其余不问
- *   limits   空间里按空间配置（没配的项用默认值）；空间外全是默认值（= 原来的常量）
+ *   limits   空间里按空间配置（没配的项用全局）；空间外就是全局（存法：0 = 不限，比较前用 caps() 换成 Infinity）
  * space 是匹配到的那个空间（这一家不参与时也给出来，on 为 false）。出错按空间外处理，不抛。
  */
 export function collabPolicy(ctx, cwd, agent) {
   const space = spaceFor(ctx, cwd);
   const joins = !!space && (!agent || !Array.isArray(space.agents) || space.agents.includes(agent));
-  if (!joins) return { on: false, space: space || null, askFirst: agent === 'agy', debug: false, limits: limitsOf(null) };
-  return { on: true, space, askFirst: space.askFirst === true, debug: space.debug === true, limits: limitsOf(space) };
+  if (!joins) return { on: false, space: space || null, askFirst: agent === 'agy', debug: false, limits: limitsOf(null, ctx) };
+  return { on: true, space, askFirst: space.askFirst === true, debug: space.debug === true, limits: limitsOf(space, ctx) };
 }
 
-export function _clearSpacesCache() { readCache.clear(); importFailed.clear(); noImport.clear(); }
+export function _clearSpacesCache() { readCache.clear(); importFailed.clear(); noImport.clear(); globalCache.clear(); }

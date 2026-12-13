@@ -69,7 +69,7 @@ export const HUB_PROMPT_HINTS = Object.freeze({
   device: '- 【用户的电脑】你自带的读写与命令跑在 bridge 服务器上；操作用户本人的电脑一律走 device_*。这是用户的真实电脑：只做被要求的事，发送、删除、下单、改安全设置前先确认。',
   visualize: '',
   search: '- 【统一搜索】需要中文检索或使用模型中心配置的搜索链时，可直接调用 web_search（mcp_bridge_web_search），按优先级自动选路与故障回退。',
-  sessions: '- 【会话协作】仅在用户明说要另开会话 / 并行处理时用 sessions(action:"start") 派活：默认开 Claude 会话，agent 可换成别的 agent（Antigravity / Codex / dimensio，能用哪几家看参数枚举）；它看不到当前对话，prompt 与 background 须写全；派完别轮询，汇报会自动转回唤醒你。',
+  sessions: '- 【会话协作】仅在用户明说要另开会话 / 并行处理时用 sessions(action:"start") 派活：默认开 Claude 会话，agent 可换成别的 agent（Antigravity / Codex / dimensio，能用哪几家看参数枚举）；它看不到当前对话，prompt 与 background 须写全；派完别轮询，汇报会自动转回唤醒你。已开出的子会话要换模型 / 思考档用 sessions(action:"configure")，要停下用 sessions(action:"stop")，不必停掉重开。',
   phone: '- 【手机操控】操作用户的安卓手机用 phone_control；发消息、下单、删除等不可撤回动作若用户原话未指明对象与内容，先 action:"confirm" 确认，绝不完成支付或转账。',
   pr: '- 【拉取请求】gh pr create 后单独一行写 <pr-created>PR链接</pr-created> 自动绑定；之后看状态用 pr(action:"status") 代替轮询 gh pr checks，把基线分支并进来用 pr(action:"sync_base")；用户没要求别开自动修复或自动合并。',
   project: '- 【项目记忆】project_memory 读写本项目（同一 Antigravity 项目或同一文件夹里的会话共用）的共享记忆：开工前可先读 MEMORY.md 索引；定下的决定、约定、用户的长期偏好、踩过的坑写进去，进度流水不写。',

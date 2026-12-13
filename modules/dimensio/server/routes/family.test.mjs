@@ -6,9 +6,13 @@ import { Readable } from 'node:stream';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-
-// harness.mjs 经 config/index.mjs 首次加载会在数据根生成 config.json、主机密钥：数据根指到临时目录
+// harness.mjs 经 config/index.mjs 首次加载会在数据根生成 config.json、主机密钥：数据根指到临时目录。
+// 必须在任何 bridge 模块加载之前设：静态 import 会提前执行，数据根就定死在仓库根——12-13 在这之前静态 import 了 spaces.mjs，
+// 在主仓库里跑这个文件会把测试父子关系写进正在跑的 bridge 的 claude-session-family.json（第二次跑起同名冲突、整文件挂一条）
 process.env.BRIDGE_DATA_ROOT = mkdtempSync(path.join(tmpdir(), 'family-route-root-'));
+const { _setBuiltinLimits } = await import('@bridge/core/collab/spaces.mjs');
+// 12-13 起内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
+_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 const { upstreamRequest } = await import('./harness.mjs');
 const { handleFamily } = await import('./family.mjs');
 
@@ -220,4 +224,57 @@ test('12-06 /agent/family/send 只结案：settle 透传给内核——那条调
     assert.deepEqual([rc.ok, rc.how], [true, 'queued'], 'cover 到了内核：照回执送');
     assert.ok(F._inbox(admin.key, A).some((i) => i.kind === 'receipt' && i.call === asked.id));
   } finally { F._setDriverForTest('dimensio', null); F._resetFamily(); }
+});
+test('12-13 /agent/family/configure | stop：dimensio 会话管它开的 bridge 这边子会话——只认台账上父会话是它（且记着是 dimensio）的，交给内核 configureFor / stopFor', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+  const admin = contextFor({ kind: 'admin' });
+  const G = 'aaaa0000-0000-4000-8000-00000000c1c1';      // agy 子会话（dimensio 会话开的）
+  const H = 'aaaa0000-0000-4000-8000-00000000c2c2';      // agy 子会话（Claude 会话开的）
+  const P = 'dddddddd-0000-4000-8000-0000000000e1';      // dimensio 父会话
+  const C = 'cccccccc-0000-4000-8000-0000000000e1';      // Claude 父会话
+  const seen = [];
+  const fake = {
+    agent: 'agy', label: 'Antigravity', live: () => [], caps: { steer: true, stop: true },
+    available: () => true, state: () => 'idle', title: () => '', report: () => '', deliver: async () => ({ ok: true, how: 'woke' }),
+    normalize: (_c, { model, effort }) => ({ ...(model ? { model } : {}), ...(effort && effort !== 'bogus' ? { effort } : {}) }),
+    configure: async (_c, sid, opts) => { seen.push(['configure', sid, opts]); return { ok: true, applied: 'live', effort: opts.effort, note: 'N' }; },
+    stop: async (_c, sid) => { seen.push(['stop', sid]); return { ok: true, wasRunning: true }; },
+  };
+  F._resetFamily();
+  F._setDriverForTest('agy', fake);
+  const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+  const post = async (op, body) => { const res = fakeRes(); await handleFamily(op, fakeReq(headers, JSON.stringify(body)), res); assert.equal(res.code, 200, res.body); return JSON.parse(res.body); };
+  try {
+    F.addLink(admin, G, { parent: P, title: 'agy 子', name: 'agy-kid', agent: 'agy', parentAgent: 'dimensio' });
+    F.addLink(admin, H, { parent: C, title: 'Claude 开的', name: 'agy-other', agent: 'agy' });
+    // 改设置：null 原样到内核（= 回到默认），没给的键不带
+    const r = await post('configure', { from: P, to: G, model: null, effort: 'high', cwd: 'E:/w' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual([r.target, r.agent, r.applied, r.effort, r.title], [G, 'agy', 'live', 'high', 'agy 子']);
+    assert.match(r.note, /N/);
+    assert.deepEqual(seen.at(-1), ['configure', G, { model: null, effort: 'high' }]);
+    const r2 = await post('configure', { from: P, to: G, effort: 'low' });
+    assert.deepEqual(seen.at(-1), ['configure', G, { effort: 'low' }], '没带 model：不动模型');
+    assert.equal(r2.ok, true);
+    // 那一家不认的写法：内核照实报错，什么都没改
+    const bad = await post('configure', { from: P, to: G, effort: 'bogus' });
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /不认 effort「bogus」/);
+    // 停
+    const st = await post('stop', { from: P, to: G });
+    assert.deepEqual([st.ok, st.target, st.wasRunning], [true, G, true]);
+    assert.deepEqual(seen.at(-1), ['stop', G]);
+    // 不是它开的：别的 dimensio 会话、Claude 会话开的（同一身份的实例也借不到）——不交给驱动
+    const n = seen.length;
+    const no1 = await post('stop', { from: 'dddddddd-0000-4000-8000-0000000000e2', to: G });
+    assert.equal(no1.ok, false);
+    assert.match(no1.error, /只能管它自己开的/);
+    const no2 = await post('configure', { from: C, to: H, effort: 'high' });
+    assert.equal(no2.ok, false);
+    const no3 = await post('configure', { from: P, to: '', effort: 'high' });
+    assert.equal(no3.ok, false);
+    assert.equal(seen.length, n);
+  } finally { F._setDriverForTest('agy', null); F._resetFamily(); }
 });

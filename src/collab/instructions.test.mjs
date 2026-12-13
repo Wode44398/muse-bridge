@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { _setBuiltinLimits } from './spaces.mjs';
+// 12-13 起内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
+_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'collab-instr-'));
 // 协作说明现在引组模块（它引内核）：数据根先指到临时目录，别在程序根生成 config.json
@@ -190,4 +193,23 @@ test('组员版（member:true，12-09）：短得多；保留汇报规矩、信�
   setSpace(ctx, { path: space, on: true, askFirst: true });
   assert.match(collabBrief(ctx, { agent: 'claude', cwd: space, member: true }), /「先问我」开着/);
   setSpace(ctx, { path: space, on: true, askFirst: false });
+});
+
+test('12-13 不限：四项都不限时上限句不报数；部分不限时只给有数的那几项；组员版没有上限时不写「最多派」', () => {
+  _setBuiltinLimits(null);
+  try {
+    setSpace(ctx, { path: space, on: true, limits: null });
+    const all = collabBrief(ctx, { agent: 'claude', cwd: space });
+    assert.match(all, /都不设上限/);
+    assert.doesNotMatch(all, /最多派|最多 \d+ 层|Infinity|undefined/);
+    const mem = collabBrief(ctx, { agent: 'claude', cwd: space, member: true });
+    assert.doesNotMatch(mem, /最多派|Infinity|undefined/);
+    setSpace(ctx, { path: space, on: true, limits: { maxChildren: 4 } });
+    const some = collabBrief(ctx, { agent: 'claude', cwd: space });
+    assert.match(some, /同时在跑的会话间任务不限；一个会话最多派 4 个子会话；没人发话时连续自动续的轮数不限；派活层数不限/);
+    assert.match(collabBrief(ctx, { agent: 'claude', cwd: space, member: true }), /一个会话最多派 4 个，到了就自己做/);
+  } finally {
+    _setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
+    setSpace(ctx, { path: space, on: true, limits: null });
+  }
 });

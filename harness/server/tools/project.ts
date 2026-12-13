@@ -173,8 +173,9 @@ export const coordinatorBashTool: Tool = {
 };
 
 // ── 协调者的工具表 ───────────────────────────────────────────────────────────
-// 原样留下的（都只读）；Bash / StartSession 换成协调者版，后面追加停 / 标已解决与项目记忆
-const KEEP = new Set(["Read", "Glob", "Grep", "WebSearch", "WebFetch", "AskUserQuestion", "TodoWrite", WIDGET_GUIDE, SHOW_WIDGET, "SendMessage", "ListSessions", "ReadSession"]);
+// 原样留下的（都只读；ConfigureSession 12-13 起普通会话与协调者共用）；Bash / StartSession 换成协调者版，后面追加停 / 标已解决与项目记忆
+// （普通会话的 StopSession 不在 KEEP 里：换成协调者版——说明讲讨论串，执行同一个 stopChild）
+const KEEP = new Set(["Read", "Glob", "Grep", "WebSearch", "WebFetch", "AskUserQuestion", "TodoWrite", WIDGET_GUIDE, SHOW_WIDGET, "SendMessage", "ListSessions", "ReadSession", "ConfigureSession"]);
 
 /**
  * 普通会话的工具表 → 协调者的（保持原有先后，换掉的就地换，新增的排在最后）。原表里被禁用的（租户、没 key）不会被补回来。

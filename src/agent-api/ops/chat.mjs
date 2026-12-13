@@ -12,9 +12,11 @@ import { listQueue } from '../../runtime/claude-queue.mjs';
 import { interruptedRun, INTERRUPT_NOTE } from '../../runtime/inflight.mjs';
 import { PERMISSION_MODES } from '../../config/claude-settings.mjs';
 import { moduleAgentOps } from '../../modules/registry.mjs';
-import { sessionCaller, isSelf, sendFromSession, beginOpen, attachOpen, finishOpen, failOpen, answerBlockedFromSession } from './chat-collab.mjs';
+import { sessionCaller, isSelf, sendFromSession, beginOpen, attachOpen, finishOpen, failOpen } from './chat-collab.mjs';
 import { calledFromSession, unboundSendMode } from '../caller-origin.mjs';
 import { neutralizeExternal } from '../../runtime/session-family/envelopes.mjs';
+import { configureSession } from '../../runtime/session-family/control.mjs';
+import { getDriver } from '../../collab/drivers.mjs';
 
 defineGroup('projects', '项目', 'Claude 的项目（每个项目一个工作目录）。');
 defineGroup('sessions', '会话', 'Claude 会话的列表、搜索与读取。');
@@ -297,7 +299,7 @@ defineOp({
     '会话正在跑时 whenBusy 三种都支持：steer 插进这一轮（它做完手头这一步就读到；这一轮还没到能收消息的那一步时改成排队，返回 status=queued）；ultracode / permissionMode / worktree 不适用。',
     '从 bridge 里的某个会话调（mcp__bridge__call、别家 agent 的工具中枢）、发给的不是自己时：这次往来记成一次会话间的调用（返回多一个 callId，collab.calls 能查），',
     '对方收到的消息带来源信封（看得出是哪个会话发的），对方这一轮收尾时你会收到回执，不用轮询；wait 时限内拿到了最终结果的不再回执。',
-    '这时带 sessionId 的发消息不收 model / effort / ultracode / permissionMode / worktree（对方用它自己的设置），附件以路径附在消息末尾。会话之间优先用会话工具（mcp__sessions__*）。',
+    '这时带 sessionId 的发消息不收 model / effort / ultracode / permissionMode / worktree（对方用它自己的设置；要改对方的模型 / 推理强度用 chat.configure），附件以路径附在消息末尾。会话之间优先用会话工具（mcp__sessions__*）。',
     '注意这和用户自己发的不一样：对方收到的是带来源的转来消息、不算用户本人说的，那一轮计入对方「无人发话时连续自动续」的上限（到了上限消息先扣着），发起方会收到回执。',
     '从会话里调时 message（连附件那几行）最多 20000 字，超了直接报错、不截断（长内容先写进文件，消息里给路径）；外部调用仍是 100000。',
   ].join(''),
@@ -459,6 +461,62 @@ defineOp({
   },
 });
 
+// 12-13：不发消息、不重开改一个会话的模型 / 推理强度（以前只有「下一条消息带上」，从会话里给别的会话发消息时还不收这两项）
+defineOp({
+  name: 'chat.configure', title: '改一个会话的模型 / 推理强度',
+  desc: [
+    '不发消息、不重开，改一个会话之后用的模型与推理强度（Claude 会话还能开关 Ultracode、改速度档）：它正在跑就在这一轮里当场换（status=live），',
+    '否则它下一轮开跑时生效（status=next）；界面上那个会话的模型选择器跟着变。只给要改的项，model / effort 写 "default" = 回到默认。',
+    'Claude：model 填 chat.models 里的 id（或 custom:<服务>:<型号>），effort = low / medium / high / xhigh / max（自定义模型用它自己的档位）；',
+    'model 也可以写 auto:top / auto:hard / auto:normal / auto:light，按调用策略落到具体模型与档位。',
+    'agent 填别家（codex / agy / dimensio）时 model / effort 用那一家自己的写法（collab.agents 列出），那一家还不支持时报 unavailable。',
+    '能改你账号下任何一个会话，包括调用方自己这个会话；在 bridge 的会话里改自己开的子会话，用会话工具 configure_session 更顺手（按 name 找、结果说清什么时候生效）。',
+  ].join(''),
+  access: 'write', need: ['agent:claude'], needFor: needAgent,
+  params: {
+    agent: AGENT_PARAM,
+    sessionId: { type: 'string', required: true, max: 100 },
+    model: { type: 'string', max: 200, desc: '新模型；"default" = 回到默认；不填 = 不改' },
+    effort: { type: 'string', max: 40, desc: '新推理强度；"default" = 模型默认档；不填 = 不改（只换模型时，新模型不认的旧档位自动回默认）' },
+    ultracode: { type: 'boolean', desc: '只对 Claude：开 / 关 Ultracode（最耗额度）' },
+    speed: { type: 'string', enum: ['standard', 'fast', 'ultrafast'], desc: '只对 Claude：速度档（型号支持才生效，额外用量；下一轮生效）' },
+  },
+  returns: '{ sessionId, agent, status: live|next, model, effort, ultracode?, speed?, note? }',
+  example: { sessionId: '0f3c…', model: 'claude-fable-5-2', effort: 'xhigh' },
+  handler: async (ctx, args, env) => {
+    const agent = args.agent || 'claude';
+    const sid = String(args.sessionId || '').trim();
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(sid)) throw new OpError('bad_args', 'sessionId 格式不对', { hint: '会话 id 来自 sessions.list / chat.send 的返回' });
+    const def = (v) => (typeof v === 'string' && /^\s*default\s*$/i.test(v) ? null : v);
+    const req = { model: def(args.model), effort: def(args.effort), ultracode: args.ultracode, speed: args.speed };
+    if (agent === 'claude') {
+      // 走现成路由（身份、会话归属、快照拦截都在那边）；auto:<档> 先在内核里落成具体的
+      if (typeof req.model === 'string' && /^auto:/i.test(req.model.trim())) {
+        const r = await configureSession(ctx, 'claude', needSid(sid), req);
+        if (!r.ok) throw new OpError(r.code === 'unsupported' ? 'unavailable' : r.code || 'failed', r.reason);
+        return { sessionId: sid, agent, status: r.applied, model: r.model ?? null, effort: r.effort ?? null, ...(r.ultracode !== undefined ? { ultracode: r.ultracode } : {}), ...(r.speed ? { speed: r.speed } : {}), ...(r.note ? { note: r.note } : {}) };
+      }
+      const body = { session: needSid(sid) };
+      for (const k of ['model', 'effort', 'ultracode', 'speed']) if (req[k] !== undefined) body[k] = req[k];
+      const r = await internalRequest(env.identity, 'POST', '/api/claude/session-config', body);
+      if (r.status !== 200) throw new OpError(r.status === 404 ? 'not_found' : r.status === 400 ? 'bad_args' : r.status === 403 ? 'forbidden' : 'failed', routeError(r));
+      const j = r.json || {};
+      const p = j.prefs || {};
+      return { sessionId: sid, agent, status: j.applied, model: p.model || null, effort: p.effort || null, ultracode: !!p.ultracode, speed: p.speed || (p.fast ? 'fast' : 'standard'), ...(Array.isArray(j.notes) && j.notes.length ? { note: j.notes.join('') } : {}) };
+    }
+    // 别家：先问那一家有没有这个会话（同 chat.send 的约定 ①：明确回 false 才拦，答不上来照常往下走，5 秒为限）
+    const d = getDriver(agent);
+    if (d && typeof d.exists === 'function') {
+      let had;
+      try { had = await Promise.race([Promise.resolve(d.exists(ctx, sid)), sleep(5000).then(() => undefined)]); } catch { had = undefined; }
+      if (had === false) throw new OpError('not_found', `${agent} 那边没有这个会话`, { hint: '会话 id 来自 sessions.list / chat.send 的返回；agent 填对那一家' });
+    }
+    const r = await configureSession(ctx, agent, sid, req);
+    if (!r.ok) throw new OpError(r.code === 'unsupported' ? 'unavailable' : r.code || 'failed', r.reason);
+    return { sessionId: sid, agent, status: r.applied, model: r.model ?? null, effort: r.effort ?? null, ...(r.note ? { note: r.note } : {}) };
+  },
+});
+
 defineOp({
   name: 'chat.pending', title: '列出在等人回答的提问与审批',
   desc: '不带 sessionId = 你所有会话里在等的；带 = 只看那个会话。每项给出 id、种类（question 提问 / approval 工具审批 / plan 计划审批 / paused 安全暂停）、内容和回答方式。'
@@ -495,11 +553,7 @@ defineOp({
     cancel: { type: 'boolean', default: false },
   },
   handler: async (ctx, args, env) => {
-    // 从会话里调：开着「先问我」的协作空间里的卡要用户本人点（G-核 K2）
-    const blocked = await answerBlockedFromSession(ctx, args, env, {
-      foreignPending: async (agent) => (await viaAgent(ctx, { agent }, env, 'pending'))?.pending || [],
-    });
-    if (blocked) throw new OpError('forbidden', blocked);
+    // 12-13：会话里调和用户本人一样能答（含开着「先问我」的协作空间里的卡；那个开关会话里也能改）
     if (otherAgent(args)) return viaAgent(ctx, args, env, 'answer');
     const body = { qid: args.id };
     if (args.cancel) body.cancelled = true;

@@ -2,7 +2,7 @@
 //
 // dev 下后端还没有 /api/studio（后端分支没合进来）时自动换成本地 fixture（./fixture.js，按 §3 契约造数据），
 // 生产构建里 import.meta.env.DEV 为假，fixture 整个被摇掉。
-import { authHeaders } from '../../lib/api.js';
+import { authHeaders, api } from '../../lib/api.js';
 import { apiUrl } from '../../lib/server.js';
 
 let mock = null;          // dev fixture（探测到后端缺路由才装上）
@@ -76,4 +76,10 @@ export const studioApi = {
   settings: () => req('GET', '/api/studio/settings'),
   // 备选（shelf）模型的完整卡（§9.3：目录里只给轻条目，选了再取）
   resolve: (key) => req('GET', '/api/studio/models/resolve' + q({ key })),
+  // 前端现画的素材（工作台的蒙版 PNG）：传进本人 uploads，回 { path }；dev fixture 下不发网络
+  upload: async (name, blob) => {
+    await ensureBackend();
+    if (mock) return mock.upload(name, blob);
+    return api.uploadBlob(name, blob);
+  },
 };

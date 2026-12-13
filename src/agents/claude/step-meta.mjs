@@ -42,6 +42,7 @@ export function claudeStepMeta(name, input, summary = '') {
   if (SKIP.has(n)) return null;
   if (n === 'mcp__sessions__start_session') return { act: 'plan', obj: str(i.title) };
   if (n === 'mcp__sessions__send_message') return { act: 'plan', obj: targetObj(i.to) };
+  if (n === 'mcp__sessions__stop_session') return { act: 'plan', obj: targetObj(i.to) };
   if (n === 'mcp__sessions__read_session') return { act: 'read', obj: targetObj(i.to) };
   if (n === 'mcp__sessions__list_sessions') return { act: 'read', obj: '' };
   if (n === 'mcp__browser__browser') return browserAct(i);

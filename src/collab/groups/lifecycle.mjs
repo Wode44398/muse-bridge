@@ -5,7 +5,7 @@
 //   handover(ctx, id, to, deps)       接任：把组员的父链接改挂到接任者名下（内核 reparentChildren），以用户身份告诉接任者
 //   sessionGone(ctx, sid, agent, children)   forgetSession 的钩子（内核在改写链接之前调）：规划者被删 → 组空着等接任；
 //                                     中间层组员被删 → 它的子会话改挂到它的父会话下面（协作空间里，第 14 节 #3）
-// 这几件只该由用户决定：路由 / 操作层负责拒掉从会话里来的调用（本模块不判来源）。
+// 本模块不判来源：界面和 bridge 操作（12-13 起含会话里调的）都走这里。
 // 出错抛带 status 的 Error（400 / 403 / 404 / 409 / 501）；sessionGone 不抛。
 
 import { spaceFor, collabPolicy } from '../spaces.mjs';

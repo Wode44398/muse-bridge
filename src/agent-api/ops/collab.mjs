@@ -1,11 +1,11 @@
 // 跨 agent 协作：四家（Claude / Antigravity / Codex / dimensio）此刻谁在跑、在哪个工作空间、是不是在等人，以及协作空间的开关。
 // 薄封装 GET /api/collab/overview、POST /api/collab/space，以及（第 3 期 S6）GET /api/collab/calls、POST /api/collab/seen，
-// （第 4 期 G3）工作组：collab.groups / board / board_set（会话里能调）、group_new / group_set / handover / agents_set（只给用户）、agents
+// （第 4 期 G3）工作组：collab.groups / board / board_set、group_new / group_set / handover / agents_set、agents（12-13 起都能从会话里调）
 //（同一份实现：src/collab/service.mjs）。
 
 import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import {
-  collabOverview, setCollabSpace, collabCalls, markCollabSeen,
+  collabOverview, setCollabSpace, setCollabGlobalLimits, collabCalls, markCollabSeen,
   collabGroups, collabBoard, collabBoardSet, collabGroupNew, collabGroupSet, collabHandover, collabAgents, collabAgentsSet,
 } from '../../collab/service.mjs';
 import { groupOfSession, groupForSession, verifySessionCaller } from '../../collab/groups.mjs';
@@ -15,19 +15,12 @@ import { calledFromSession, sessionCaller } from '../caller-origin.mjs';
 defineGroup('collab', '跨 agent 协作', '四家 agent 的在跑表、工作空间表与协作空间登记（按账号隔离，只含你能用的 agent）。');
 
 const CODE_OF = { 400: 'bad_args', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 409: 'conflict', 429: 'quota', 501: 'unavailable', 503: 'unavailable', 504: 'timeout' };
-export const SPACE_SET_FROM_SESSION = '协作空间的开关、「先问我」和上限只能由用户本人改，会话里改不了。'
-  + '需要改就用一句话告诉用户想改什么、为什么，由用户自己去改；不要换别的路子绕过去。';
 const asOpError = (e) => (e instanceof OpError ? e : new OpError(CODE_OF[e?.status] || 'failed', e?.message || String(e)));
-// 工作组里只该由用户决定的几件（建组、改目标 / 严格 / 归档、接任、擅长表）：会话里调一律拒，同 collab.space_set 的口径
-export const GROUP_USER_ONLY = '工作组的建立、目标 / 严格模式 / 归档、接任，以及各家擅长什么，只能由用户本人改，会话里改不了。'
-  + '需要改就用一句话告诉用户想改什么、为什么，由用户自己去改；不要换别的路子绕过去。'
-  + '（规划者自己的计划、决定写在看板上：collab.board_set。）';
-const userOnly = (env) => { if (calledFromSession(env)) throw new OpError('forbidden', GROUP_USER_ONLY); };
 const MEMBERS_IN_OP = 20;
 // 给会话的组视图：members 只给前 20 个（多了另给 membersMore）
 const trimGroup = (g) => (g && Array.isArray(g.members) && g.members.length > MEMBERS_IN_OP
   ? { ...g, members: g.members.slice(0, MEMBERS_IN_OP), membersMore: g.members.length - MEMBERS_IN_OP } : g);
-// 会话里调却认不出是哪个会话（Claude 新会话的第一轮还没有会话 id）：不能当成用户
+// 会话里调却认不出是哪个会话（Claude 新会话的第一轮还没有会话 id）：读看板时没法定「你所在的组」
 const NO_CALLER = '认不出是哪个会话在调（这一轮还没有会话 id）：等这一轮有了会话 id 再调，或者给出 group';
 // 给会话的回执默认精简（12-09 协作反馈第 10 条：collab.groups 一次约 1.2 万字、board_set 每次回整份看板，roster 与 group.members 重复）。
 // 外部调用（用户令牌 / agent 密钥 / 界面）照旧给全量
@@ -65,10 +58,10 @@ defineOp({
 defineOp({
   name: 'collab.space_set', title: '开 / 关 / 改协作空间',
   desc: '把一个文件夹设成协作空间（on=true）或取消（on=false）；askFirst（互相派活前先问用户）、debug（协作调试：会话把协作机制的毛病记进反馈文件夹，见 feedback.collab）、agents（只让这几家参与，不给 = 你能用的全部）、'
-    + 'limits（这个空间的上限：maxLive 同时在跑 1–12、maxChildren 一个会话派生的子会话数 1–20、maxStreak 无人发话时连续自动续的轮数 1–20、maxDepth 派活层数 1–5；'
-    + '只给要改的项，给 {} 回默认值 6 / 8 / 6 / 3）可单独改。memoryDir（第 5 期，共用记忆目录）：不给 = 不改；空串 = 清空、重新自动判定；绝对路径 = 钉在这里（成员只能选自己空间里的）。'
+    + 'limits（这个空间的上限：maxLive 同时在跑 1–24、maxChildren 一个会话派生的子会话数 1–20、maxStreak 无人发话时连续自动续的轮数 1–20、maxDepth 派活层数 1–5，每项给 0 = 不限；'
+    + '只给要改的项，给 {} 回到跟随全局上限，见 collab.limits_set）可单独改。memoryDir（第 5 期，共用记忆目录）：不给 = 不改；空串 = 清空、重新自动判定；绝对路径 = 钉在这里（成员只能选自己空间里的）。'
     + '路径要在你能用的范围内（成员只能选自己空间里的）。开着协作的文件夹里，会话之间的往来多了回执、用户插手的通报、在跑时插入，上限按这里配的算（manual overview 章）。返回 { ok, changed, space, spaces }（space 多一个 limits：null = 默认值；memoryDir / memorySource 是定完记忆目录之后的样子）。'
-    + '只能由用户本人（界面里）或外部调用（用户自己的令牌 / agent 密钥）改；从 bridge 里的会话调（mcp__bridge__call、别家 agent 的工具、同机实例）一律被拒。',
+    + '界面里能改的这里都能改，从会话里调也一样。',
   access: 'write',
   params: {
     path: { type: 'string', required: true, max: 1000, desc: '文件夹绝对路径' },
@@ -76,13 +69,11 @@ defineOp({
     askFirst: { type: 'boolean', desc: '互相派活前先问用户' },
     debug: { type: 'boolean', desc: '协作调试：开着时会话把协作机制的毛病（出错、不符合直觉、缺的功能）记进反馈文件夹' },
     agents: { type: 'array', desc: '参与的 agent id（claude / agy / codex / dimensio）；不给 = 不改，开新的时 = 全部' },
-    limits: { type: 'object', desc: '{ maxLive?, maxChildren?, maxStreak?, maxDepth? }：只给要改的项（整数，越界报错）；{} = 回默认值；不给 = 不改' },
+    limits: { type: 'object', desc: '{ maxLive?, maxChildren?, maxStreak?, maxDepth? }：只给要改的项（整数，0 = 不限，越界报错）；{} = 回到跟随全局；不给 = 不改' },
     memoryDir: { type: 'string', max: 1000, desc: '共用记忆目录：绝对路径 = 钉在这里；空串 = 清空、重新自动判定；不给 = 不改' },
   },
   example: { path: 'E:/projects/demo', on: true },
-  handler: async (ctx, args, env) => {
-    // 「先问我」和上限是用户给会话立的规矩：会话自己不能关掉或调大（G-核 K2）。在操作层判，四家、各种权限模式一处拦住
-    if (calledFromSession(env)) throw new OpError('forbidden', SPACE_SET_FROM_SESSION);
+  handler: async (ctx, args) => {
     const body = { path: args.path, on: args.on };
     if (args.askFirst !== undefined) body.askFirst = args.askFirst;
     if (args.debug !== undefined) body.debug = args.debug;
@@ -90,6 +81,22 @@ defineOp({
     if (args.limits !== undefined) body.limits = args.limits;
     if (args.memoryDir !== undefined) body.memoryDir = args.memoryDir;
     try { return setCollabSpace(ctx, body); } catch (e) { throw asOpError(e); }
+  },
+});
+
+defineOp({
+  name: 'collab.limits_set', title: '改全局的协作上限',
+  desc: '全局上限（12-13）：没单独设上限的协作空间、不在任何协作空间里的会话都按它。limits = { maxLive?, maxChildren?, maxStreak?, maxDepth? }，'
+    + '整份替换（没给的项回内置默认）；每项是范围内的整数（maxLive 1–24、maxChildren 1–20、maxStreak 1–20、maxDepth 1–5）或 0 = 不限；null / {} = 全部回内置默认（全部不限）。'
+    + '返回 { ok, changed, global（存着的，null = 全用内置默认）, defaults（全局生效的四项，0 = 不限） }。'
+    + '从会话里调也能改。',
+  access: 'write',
+  params: {
+    limits: { type: 'object', required: true, desc: '{ maxLive?, maxChildren?, maxStreak?, maxDepth? }：整数，0 = 不限；{} = 全部回内置默认' },
+  },
+  example: { limits: { maxLive: 0, maxStreak: 20 } },
+  handler: async (ctx, args) => {
+    try { return setCollabGlobalLimits(ctx, { limits: args.limits }); } catch (e) { throw asOpError(e); }
   },
 });
 
@@ -206,7 +213,7 @@ defineOp({
 defineOp({
   name: 'collab.board_set', title: '写工作组的看板',
   desc: '谁能写什么：规划者能写 goal（用户定的目标改不了）、plan（整段覆盖）、phase（当前阶段，一句话，换阶段时改它；空串 = 清掉）、decide（追加一条决定）、resolveSuggestion（把一条建议标成处理过）；'
-    + '组员只能 suggest（追加一条建议给规划者）；组外的会话都不能写；用户（外部调用）全都能写。'
+    + '组员只能 suggest（追加一条建议给规划者）；组外的会话（给了别的组的 group）和用户（外部调用）一样全都能写。'
     + '协作空间里还没成组的顶层会话写看板 = 以自己为规划者建一个组。group 不给 = 你所在的组。'
     + '上限：goal 200 字、plan 4000 字、一条决定 / 建议 300 字、没处理的建议 20 条。带 ifRev（读到的 board.rev）时，看板在这之间被别人改过就回 conflict，先 collab.board 重读再改。'
     + '写看板不开会话、不发消息，不过「先问我」——换阶段要组员知道，另用 send_message 发给 grp_xxxxxxxx:members。'
@@ -225,9 +232,10 @@ defineOp({
   handler: async (ctx, args, env) => {
     let by = 'user';
     if (calledFromSession(env)) {
+      // 认不出是哪个会话（首轮还没有会话 id）：按外部调用的口径写（12-13）
       const me = sessionCaller(ctx, env);
-      if (!me) throw new OpError('forbidden', NO_CALLER);
-      by = { agent: me.agent, sid: me.sid };
+      if (me) by = { agent: me.agent, sid: me.sid };
+      else if (!args.group) throw new OpError('bad_args', NO_CALLER);
     }
     // 给会话的回执精简（12-09 协作反馈第 10 条）
     const shape = (r) => (by === 'user' || !r || !r.board ? r : { ...r, board: boardForSession(r.board, { dropPlan: typeof args.plan === 'string' }) });
@@ -246,7 +254,7 @@ defineOp({
     + 'efforts?（[{ id, label }]：effort 能写的档位，label 是厂商原名，如 Codex 的 Light / Medium / High / Extra High / Max / Ultra）, '
     + 'auto（{ mode, note, tiers? }：model 写 auto:top / auto:hard / auto:normal / auto:light 时怎么落——ladder = 按调用策略的阶梯落到具体模型与档位，tiers 给四档落点 { model, label, effort }；'
     + 'native = 交给那一家按它自己的调用策略换算；default = 这一家没有配档位阶梯，按它的默认模型开、思考档按难度取，tiers 给四档的 effort。三种都不会因为 auto:<档> 开不成） }] }，只含你能用的几家。'
-    + '给别家开会话（start_session / sessions 的 agent 参数）按难度派活时直接写 auto:<档>，要点名具体型号再从 models 里挑。擅长表只能由用户改（collab.agents_set）。',
+    + '给别家开会话（start_session / sessions 的 agent 参数）按难度派活时直接写 auto:<档>，要点名具体型号再从 models 里挑。擅长表用 collab.agents_set 改。',
   handler: async (ctx) => {
     try { return collabAgents(ctx); } catch (e) { throw asOpError(e); }
   },
@@ -257,7 +265,7 @@ defineOp({
   desc: '同主页的「＋新目标」：在一个协作空间里建工作组，并以你的身份开规划者会话（首条消息就是目标）。'
     + 'path = 协作空间的文件夹；agent = 交给哪一家规划（claude / agy / codex；dimensio 还不能从这里开新会话，回 unavailable）；strict = 严格模式（规划者只派活不动手，本期只有 Claude 能开）。'
     + 'Claude 在这个文件夹还没有项目时会自动登记一个。返回 { ok, group, planner: { agent, sessionId, status } }。'
-    + '只能由用户或外部调用开；从 bridge 里的会话调一律被拒。',
+    + '从会话里调也能开：规划者会话和主页开的一样以用户身份开出（不算你派的活，不挂到你名下、不给你回执）。',
   access: 'write', slow: true,
   params: {
     path: { type: 'string', required: true, max: 1000, desc: '协作空间的文件夹绝对路径' },
@@ -268,16 +276,16 @@ defineOp({
     strict: { type: 'boolean', desc: '严格模式（只有 Claude 规划者能开）' },
   },
   example: { path: 'E:/projects/demo', goal: '把登录页改成扫码登录', agent: 'claude' },
+  // 从会话里调：首条消息照样以用户身份发（和主页一样；会话的 env 会让 chat.send 走会话间信封，把规划者记成调用方派的活）
   handler: async (ctx, args, env) => {
-    userOnly(env);
-    try { return await collabGroupNew(ctx, args, env); } catch (e) { throw asOpError(e); }
+    try { return await collabGroupNew(ctx, args, calledFromSession(env) ? null : env); } catch (e) { throw asOpError(e); }
   },
 });
 
 defineOp({
   name: 'collab.group_set', title: '改工作组（目标 / 严格模式 / 归档）',
-  desc: '用户改一个工作组：goal（用户定的目标规划者改不了）、strict（严格模式：规划者只派活不动手；本期只有 Claude 规划者能开，项目对话的组恒为严格）、archived（归档 / 取消归档）。'
-    + '返回 { ok, group }。只能由用户或外部调用改；从 bridge 里的会话调一律被拒。',
+  desc: '改一个工作组：goal（用户定的目标规划者改不了）、strict（严格模式：规划者只派活不动手；本期只有 Claude 规划者能开，项目对话的组恒为严格）、archived（归档 / 取消归档）。'
+    + '返回 { ok, group }。从会话里调也能改。',
   access: 'write',
   params: {
     group: { type: 'string', required: true, max: 20, desc: '组 id（grp_xxxxxxxx）' },
@@ -285,8 +293,7 @@ defineOp({
     strict: { type: 'boolean', desc: '严格模式开 / 关' },
     archived: { type: 'boolean', desc: '归档 / 取消归档' },
   },
-  handler: async (ctx, args, env) => {
-    userOnly(env);
+  handler: async (ctx, args) => {
     try { return collabGroupSet(ctx, args); } catch (e) { throw asOpError(e); }
   },
 });
@@ -295,26 +302,24 @@ defineOp({
   name: 'collab.handover', title: '换工作组的规划者（接任）',
   desc: '把一个工作组的规划者换成 to（<agent>:<会话 id>，同一协作空间里的现存会话；本期不能是 dimensio；组开着严格模式时只能是 Claude）：'
     + '原规划者名下的组员改挂到接任者下面，之后的汇报都回到接任者；并以你的身份给接任者发一条「你接任了…」附看板摘要。'
-    + '返回 { ok, group, moved（改挂过去的会话 id）, notified }。只能由用户或外部调用做；从 bridge 里的会话调一律被拒。',
+    + '返回 { ok, group, moved（改挂过去的会话 id）, notified }。从会话里调也能做（那条「你接任了…」照样以用户身份发）。',
   access: 'write', slow: true,
   params: {
     group: { type: 'string', required: true, max: 20, desc: '组 id' },
     to: { type: 'string', required: true, max: 120, desc: '接任者：<agent>:<会话 id>' },
   },
   handler: async (ctx, args, env) => {
-    userOnly(env);
-    try { return await collabHandover(ctx, args, env); } catch (e) { throw asOpError(e); }
+    try { return await collabHandover(ctx, args, calledFromSession(env) ? null : env); } catch (e) { throw asOpError(e); }
   },
 });
 
 defineOp({
   name: 'collab.agents_set', title: '改各家擅长什么',
   desc: '改「谁擅长什么」表：hints = { <agent id>: 一句话（≤ 120 字）| null }，null 或空串 = 回默认。改了之后进各家的协作说明（Claude 会话下一轮冷起一次）。'
-    + '返回 { ok, changed, agents }。只能由用户或外部调用改；从 bridge 里的会话调一律被拒。',
+    + '返回 { ok, changed, agents }。从会话里调也能改。',
   access: 'write',
   params: { hints: { type: 'object', required: true, desc: '{ claude?: string|null, agy?: …, codex?: …, dimensio?: … }' } },
-  handler: async (ctx, args, env) => {
-    userOnly(env);
+  handler: async (ctx, args) => {
     try { return collabAgentsSet(ctx, args); } catch (e) { throw asOpError(e); }
   },
 });

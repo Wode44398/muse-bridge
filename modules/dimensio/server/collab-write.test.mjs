@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { _setBuiltinLimits } from '@bridge/core/collab/spaces.mjs';
+// 12-13 起内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
+_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'dim-collab-write-'));
 process.env.BRIDGE_DATA_ROOT = tmp;
@@ -202,6 +205,39 @@ test('stop：新协议 /api/family/stop；老 harness 没这个接口时回「�
   assert.equal(r.ok, false);
 });
 
+test('12-13 configure：经 /api/family/configure 改会话配置（null = 回到默认、没给的键不带）；恒回 next，在跑时说一句；认不出照转原因；老 harness 照实说', async () => {
+  _resetDimensioFamily();
+  stub((op, body) => (op === 'configure' ? { ok: true, applied: 'next', provider: 'openai', model: 'deepseek-v4-pro', effort: 'high', running: false, note: '', collabV: 2 } : { ok: true }));
+  assert.deepEqual(await d.configure(ctx, D, { model: 'deepseek-v4-pro', effort: 'high' }), { ok: true, applied: 'next', model: 'deepseek-v4-pro', effort: 'high' });
+  assert.deepEqual(calls[0], { op: 'configure', body: { sid: D, model: 'deepseek-v4-pro', effort: 'high' }, timeoutMs: 15_000 });
+  // 只改档位：请求体不带 model，结果也不回 model（内核按「模型没动」写）；null = 回到默认，原样带过去
+  stub((op) => (op === 'configure' ? { ok: true, applied: 'next', model: 'deepseek-flash', effort: 'low', running: true, note: 'x 没有「medium」这一档，按最近的 low', collabV: 2 } : { ok: true }));
+  const r = await d.configure(ctx, D, { effort: null });
+  assert.deepEqual(calls[0].body, { sid: D, effort: null });
+  assert.equal(r.ok, true);
+  assert.equal(r.applied, 'next');
+  assert.equal('model' in r, false);
+  assert.equal(r.effort, 'low');
+  assert.match(r.note, /正在跑：这一轮按原来的设置跑完，下一轮起用新的/);
+  assert.match(r.note, /没有「medium」这一档/);
+  // harness 不认：原因照转、ok:false
+  stub(() => withStatus({ ok: false, error: '这个 dimensio 会话的厂商（openai）没有模型「glm」。什么都没改', collabV: 2 }, 409));
+  assert.deepEqual(await d.configure(ctx, D, { model: 'glm' }), { ok: false, reason: '这个 dimensio 会话的厂商（openai）没有模型「glm」。什么都没改' });
+  // 老 harness：没有这个接口（JSON 404 不带 collabV，或非 JSON 的 404 抛错）
+  stub(() => withStatus({ error: 'no such endpoint' }, 404));
+  assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /还没有改会话设置的接口/);
+  _setFamilyCall(async () => { throw Object.assign(new Error('dimensio 没答（HTTP 404）'), { status: 404 }); });
+  assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /还没有改会话设置的接口/);
+  _setFamilyCall(async () => { throw new Error('连不上'); });
+  assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /dimensio 那边没答：连不上/);
+  // 没有 dimensio 的身份、id 不对、没有要改的：不发请求
+  stub();
+  assert.equal((await d.configure({ ...ctx, allowDimensio: false }, D, { effort: 'high' })).ok, false);
+  assert.equal((await d.configure(ctx, 'nope', { effort: 'high' })).ok, false);
+  assert.equal((await d.configure(ctx, D, {})).ok, false);
+  assert.equal(calls.length, 0);
+});
+
 test('协作配置：agents 是能派活的别家（不含 dimensio）、spaces 只列 dimensio 参与的空间，brief 由 collabBrief 渲染；spawn 在空间里才带 cwd', async () => {
   const { registerCollabDriver, _resetCollabDrivers } = await import('@bridge/core/collab/drivers.mjs');
   const { _clearSpacesCache } = await import('@bridge/core/collab/spaces.mjs');
@@ -231,7 +267,9 @@ test('协作配置：agents 是能派活的别家（不含 dimensio）、spaces 
     assert.equal(cfg.spaces.length, 1, '不让 dimensio 参与的空间不给');
     assert.equal(cfg.spaces[0].path, inSpace);
     assert.equal(cfg.spaces[0].askFirst, true);
-    assert.deepEqual(cfg.spaces[0].limits, { maxChildren: 3, maxDepth: 2 });
+    // 12-13：推过去的是这个空间生效的四项（空间 ← 全局 ← 内置默认），外加账号的全局上限
+    assert.deepEqual(cfg.spaces[0].limits, { maxLive: 6, maxChildren: 3, maxStreak: 10, maxDepth: 2 });
+    assert.deepEqual(cfg.limits, { maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
     assert.match(cfg.spaces[0].brief, /开着跨 agent 协作/);
     assert.match(cfg.spaces[0].brief, /StartSession/, '说明里引用的是 dimensio 自己的工具名');
     assert.match(cfg.spaces[0].brief, /agent:"agy"/);

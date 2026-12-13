@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wallCols, wallGap, clampRatio, ratioOf, ratioFromParams, masonry, RATIO_GUESS } from './masonry.js';
 
-test('列数：手机 2 列，墙宽 ≥700 三列、≥1180 四列', () => {
+test('列数只看窗口宽：手机 2 列，≥1000 四列，其余三列', () => {
   assert.equal(wallCols(1600, true), 2);
-  assert.equal(wallCols(699, false), 2);
-  assert.equal(wallCols(700, false), 3);
-  assert.equal(wallCols(1179, false), 3);
-  assert.equal(wallCols(1180, false), 4);
+  assert.equal(wallCols(393, true), 2);
+  assert.equal(wallCols(600, false), 3);
+  assert.equal(wallCols(820, false), 3);
+  assert.equal(wallCols(999, false), 3);
+  assert.equal(wallCols(1000, false), 4);
+  assert.equal(wallCols(1440, false), 4);
   assert.equal(wallGap(true), 6);
   assert.equal(wallGap(false), 10);
 });
@@ -50,6 +52,24 @@ test('瀑布格：空列表高 0；一列铺满宽', () => {
   assert.equal(masonry([], { width: 300, cols: 3, gap: 6 }).height, 0);
   const one = masonry([0.75], { width: 300, cols: 1, gap: 6 });
   assert.deepEqual(one.boxes[0], { x: 0, y: 0, w: 300, h: 225, col: 0 });
+});
+
+test('瀑布格：按参考列宽挑列，墙宽连续变化时每一格始终在同一列、同列先后不变', () => {
+  const ratios = [];
+  for (let i = 0; i < 60; i++) ratios.push(0.56 + ((i * 37) % 23) / 18);
+  const at = (width) => masonry(ratios, { width, cols: 4, gap: 10, refColW: 240 }).boxes;
+  const base = at(941).map((b) => b.col);
+  for (let w = 700; w <= 960; w += 3) {
+    const boxes = at(w);
+    assert.deepEqual(boxes.map((b) => b.col), base, '宽 ' + w + ' 时有格子换了列');
+    // 同一列里上下次序不变（不会互相穿过）
+    for (let c = 0; c < 4; c++) {
+      const ys = boxes.filter((b) => b.col === c).map((b) => b.y);
+      for (let i = 1; i < ys.length; i++) assert.ok(ys[i] > ys[i - 1]);
+    }
+  }
+  // 不给参考宽时照旧按真高挑列
+  assert.deepEqual(masonry([1, 0.5, 1, 1], { width: 210, cols: 2, gap: 10 }).boxes.map((b) => b.col), [0, 1, 1, 0]);
 });
 
 test('瀑布格：差不到半像素算一样高（新的一件不左右乱跳）', () => {

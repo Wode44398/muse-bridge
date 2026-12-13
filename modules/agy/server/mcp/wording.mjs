@@ -7,13 +7,15 @@ const SESS_NAMES = Object.freeze({
   list_sessions: 'sessions(action:"list")',
   read_session: 'sessions(action:"read")',
   dismiss_task: 'sessions(action:"dismiss")',
+  configure_session: 'sessions(action:"configure")',
+  stop_session: 'sessions(action:"stop")',
 });
 const WORDING = [
   [/[；，]?另开并行会话优先用 `?mcp__sessions__start_session`?[；。]?/g, (m) => (m.endsWith('。') ? '。' : m.startsWith('；') && m.endsWith('；') ? '；' : '')],
   [/操作手机用 `?mcp__phoneControl__\*`?(，读写手机文件用 `?mcp__phone__\*`?)?(，这两组只在可用时才有)?/g, '操作手机用 phone_control，读写手机上已授权的文件用 phone_files（这两样只在可用时才有）'],
   [/mcp__phoneControl__phone_([a-z_]+)/g, 'phone_control(action:"$1")'],
   [/mcp__phoneControl__\*/g, 'phone_control'],
-  [/mcp__sessions__(start_session|send_message|list_sessions|read_session|dismiss_task)/g, (m, n) => SESS_NAMES[n]],
+  [/mcp__sessions__(start_session|send_message|list_sessions|read_session|dismiss_task|configure_session|stop_session)/g, (m, n) => SESS_NAMES[n]],
   [/mcp__sessions__([a-z_]+)/g, '$1'],
   [/mcp__pr__(get_status|bind_pr|unbind_pr|set_monitor|set_auto_merge|sync_with_base_branch)/g, (m, n) => PR_NAMES[n]],
   [/mcp__project__memory_([a-z]+)/g, 'project_memory(action:"$1")'],
@@ -37,7 +39,7 @@ export const PR_NAMES = Object.freeze({
 const WORDING_PLAIN = [
   // 会话协作对 agy 合并成了 sessions 一个工具：核心回执里不带前缀的成员名（如「用 list_sessions 看 id」）也换掉。
   // send_message 不换：agy 自带同名工具（发给它自己的子代理），裸写时分不清指的是哪个。
-  [/(?<![\w.])(start_session|list_sessions|read_session|dismiss_task)(?![\w(])/g, (m, n) => SESS_NAMES[n]],
+  [/(?<![\w.])(start_session|list_sessions|read_session|dismiss_task|configure_session|stop_session)(?![\w(])/g, (m, n) => SESS_NAMES[n]],
   [/先用 AskUserQuestion 确认/g, '先在对话里问用户、得到同意再做'],
   [/用 AskUserQuestion 确认/g, '在对话里问用户确认'],
   [/prefer your own Bash tool/g, 'prefer your own command tool'],

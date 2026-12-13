@@ -1,0 +1,304 @@
+/* ═══════════════════════════════════════════════════════════════
+   Media Studio 图像工作台（方案 §13.3；样稿 bridge前端设计/未实装/studio-workbench-demo 的 studio.css 工作台那几段）。
+   全局样式：所有规则都挂在 .studio-root 下。颜色、阴影只用 --sd-* 令牌；样稿里有、外壳令牌里没有的几样先在下面用局部变量（--bw-*）。
+   ═══════════════════════════════════════════════════════════════ */
+.studio-root {
+  --bw-ink-soft2: color-mix(in srgb, var(--sd-text) 12%, transparent);
+  --bw-text4: color-mix(in srgb, var(--sd-text3) 62%, transparent);
+  --bw-mark: color-mix(in srgb, var(--sd-text) 34%, transparent);
+  --bw-lamp: color-mix(in srgb, var(--sd-surface) 72%, transparent);
+  --bw-check-a: var(--sd-surface);
+  --bw-check-b: var(--sd-surface2);
+}
+.studio-root.dark { --bw-lamp: color-mix(in srgb, var(--sd-surface3) 40%, transparent); }
+
+/* —— 版面：宽屏 左工具栏 ｜ 画布 ｜ 右列；手机 画面 → 版本条 → 工具面板 → 工具条 →（输入栏）—— */
+.studio-root .bw { position: absolute; inset: 0; z-index: 8; }
+.studio-root .bw-bg { position: absolute; inset: 0; background: var(--sd-bg); }
+.studio-root .bw-left { position: absolute; z-index: 3; left: 0; top: 0; bottom: 0; width: var(--bw-rail); padding: calc(var(--sd-sat) + 64px) 0 12px; box-sizing: border-box; display: flex; justify-content: center; }
+.studio-root .bw-stage { position: absolute; top: 0; bottom: 0; left: var(--bw-rail); right: var(--bw-side); }
+.studio-root .bw-side { position: absolute; z-index: 3; right: 0; top: 0; bottom: 0; width: var(--bw-side); padding: calc(var(--sd-sat) + 10px) 12px 12px 0; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 10px; }
+.studio-root .bw.compact { display: flex; flex-direction: column; padding-bottom: var(--cf-dock-h, 140px); box-sizing: border-box; }
+.studio-root .bw.compact .bw-stage { position: relative; left: auto; right: auto; flex: 1; min-height: 0; }
+.studio-root .bw-low { position: relative; z-index: 3; flex: none; display: flex; flex-direction: column; }
+
+/* —— 画布 —— */
+.studio-root .bw-box { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+/* 台灯：画面后面一团很淡的光，把作品托起来 */
+.studio-root .bw-box::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 58% 62% at 50% 48%, var(--bw-lamp), transparent 72%); }
+.studio-root .bw-box.can-pan .bw-hit { cursor: grab; }
+.studio-root .bw-box.panning .bw-hit { cursor: grabbing; }
+.studio-root .bw-art { position: absolute; z-index: 1; left: 0; top: 0; transform-origin: 0 0; border-radius: 6px; }
+.studio-root .bw-frame { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; box-shadow: var(--sd-shadow-2); background: var(--sd-surface2); }
+.studio-root .bw-frame.checker {
+  background-color: var(--bw-check-a);
+  background-image: linear-gradient(45deg, var(--bw-check-b) 25%, transparent 25%, transparent 75%, var(--bw-check-b) 75%),
+                    linear-gradient(45deg, var(--bw-check-b) 25%, transparent 25%, transparent 75%, var(--bw-check-b) 75%);
+  background-size: 16px 16px; background-position: 0 0, 8px 8px;
+}
+.studio-root .bw-frame.light { background: var(--sd-surface); }
+.studio-root.dark .bw-frame.light { background: var(--sd-text); }
+.studio-root .bw-frame.dark { background: var(--sd-primary); }
+.studio-root.dark .bw-frame.dark { background: var(--sd-bg); }
+/* 画幅预览：新画框里要补的那一圈是带细点的纸 */
+.studio-root .bw-frame.ext { background-color: var(--sd-surface2); background-image: radial-gradient(color-mix(in srgb, var(--sd-text) 7%, transparent) .8px, transparent .9px); background-size: 7px 7px; }
+.studio-root .bw-img { position: absolute; inset: 0; }
+.studio-root .bw-frame.ext .bw-img { box-shadow: 0 0 0 1px var(--sd-border2); }
+.studio-root .bw-ly { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; user-select: none; -webkit-user-drag: none; }
+.studio-root .bw-cmp { position: absolute; inset: 0; z-index: 3; background: var(--sd-surface2); }
+.studio-root .bw-cmp img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.studio-root .bw-ink { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; }
+.studio-root .bw-mask { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+/* 自由蒙版：整层一个浓度（笔画叠着不加深：透明度挂在组上） */
+.studio-root .bw-paint { opacity: .46; }
+.studio-root .bw-mask .h0 { fill: var(--sd-primary); }
+.studio-root .bw-mask .h1 { fill: var(--sd-surface); }
+.studio-root .bw-paint path { fill: none; stroke: var(--sd-primary); stroke-linecap: round; stroke-linejoin: round; }
+.studio-root .bw-paint path.fill { fill: var(--sd-primary); stroke: none; }
+.studio-root .bw-mask .lasso { fill: none; stroke: var(--sd-primary); stroke-width: 1.6; stroke-dasharray: 6 5; stroke-linecap: round; }
+.studio-root .bw-mask .lasso-halo { fill: none; stroke: var(--sd-surface); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+.studio-root .bw-mask .cur { fill: none; stroke: var(--sd-surface); stroke-width: 2.5; }
+.studio-root .bw-mask .cur2 { fill: none; stroke: var(--sd-primary); stroke-width: 1; opacity: .75; }
+.studio-root .bw-hit { position: absolute; inset: 0; z-index: 6; touch-action: none; }
+.studio-root .bw-art.brush .bw-hit { cursor: crosshair; }
+@media (hover: hover) and (pointer: fine) { .studio-root .bw-art.brush .bw-hit { cursor: none; } }
+.studio-root .bw-art.pen .bw-hit { cursor: crosshair; }
+
+/* 裁切标：作品四角外的套准线 + 尺寸（像印刷台上的版样） */
+.studio-root .bw-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
+/* 关的时候画面飞回墙上：裁切标、蒙版先收掉（只剩那张图在飞） */
+.studio-root .bw.closing :is(.bw-marks, .bw-mask) { opacity: 0 !important; transition: opacity 120ms var(--sd-ease-in); }
+.studio-root .bw-marks .ln { stroke: var(--bw-mark); stroke-width: 1; fill: none; shape-rendering: crispEdges; }
+.studio-root .bw-marks .rg { stroke: var(--bw-mark); stroke-width: 1; fill: none; }
+.studio-root .bw-marks text { font: 500 10px var(--sd-font-mono); fill: var(--sd-text3); letter-spacing: .02em; white-space: pre; }
+.studio-root .bw-marks text.op { font: 500 11px var(--sd-font-ui); letter-spacing: 0; fill: var(--sd-text2); }
+.studio-root .bw-marks.draw .ln, .studio-root .bw-marks.draw .rg { stroke-dasharray: var(--len) var(--len); animation: bwMarkDraw 520ms var(--sd-ease-out) backwards; animation-delay: calc(var(--d, 0ms) + var(--bw-mark-delay, 0ms)); }
+/* 字用 fill-opacity 显出来（不用 opacity / transform）：线是主线程画的，字也留在主线程，卡顿时两边一起停 */
+.studio-root .bw-marks.draw text { animation: bwMarkText 420ms var(--sd-ease-out) backwards; animation-delay: calc(260ms + var(--bw-mark-delay, 0ms)); }
+@keyframes bwMarkDraw { from { stroke-dashoffset: var(--len); } }
+@keyframes bwMarkText { from { fill-opacity: 0; } }
+@keyframes bwFadeUp { from { opacity: 0; transform: translateY(3px); } }
+
+/* —— 工具栏（左列 / 手机一行）：选中一块纸面滑块；做不了的盖一个小禁止号 —— */
+.studio-root .bw-rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.studio-root .bw-tool { position: relative; z-index: 1; width: 58px; height: 54px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  color: var(--sd-text3); font-size: var(--sd-fs-xs); font-weight: 500; letter-spacing: .01em; transition: color var(--sd-t-fast) var(--sd-ease); }
+.studio-root .bw-tool svg { width: 22px; height: 22px; transition: transform 220ms var(--sd-ease-out); }
+.studio-root .bw-tool span { max-width: 100%; overflow: hidden; white-space: nowrap; }
+@media (hover: hover) { .studio-root .bw-tool:not(.on):hover { color: var(--sd-text); background: var(--sd-hover); } }
+.studio-root .bw-tool:active svg { transform: scale(.88); }
+.studio-root .bw-tool.on { color: var(--sd-text); }
+.studio-root .bw-tool.off { color: var(--bw-text4); }
+.studio-root .bw-tool.off::after { content: ''; position: absolute; top: 9px; right: 13px; width: 7px; height: 7px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.25px currentColor; background: linear-gradient(135deg, transparent 45%, currentColor 45%, currentColor 58%, transparent 58%);
+  animation: bwBan var(--sd-t-spring-pop, 560ms) var(--sd-spring-pop, var(--sd-ease-out)) backwards; }
+@keyframes bwBan { from { transform: scale(0); opacity: 0; } }
+.studio-root .bw-puck { position: absolute; z-index: 0; left: 0; top: 0; width: 0; height: 0; border-radius: 13px; background: var(--sd-surface); box-shadow: var(--sd-lift-1); pointer-events: none; }
+.studio-root.dark .bw-puck { background: var(--sd-surface3); }
+.studio-root .bw-rail.strip { flex-direction: row; align-items: stretch; padding: 0 8px; }
+.studio-root .bw-rail.strip .bw-tool { flex: 1 1 0; width: auto; min-width: 44px; height: 52px; }
+.studio-root .bw-rail.strip .bw-tool.off::after { right: calc(50% - 17px); }
+.studio-root.sd-noanim .bw-tool.off::after { animation: none; }
+
+/* —— 右列的卡 —— */
+.studio-root .bw-vcard, .studio-root .bw-card { border-radius: var(--sd-r-lg); background: var(--sd-surface); box-shadow: var(--sd-lift-1); }
+.studio-root .bw-vcard { flex: none; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; max-height: 52%; overflow-y: auto; scrollbar-width: none; }
+/* 版本条：印样——每一版是一格带白边的小样，下面是等宽格号；当前这一格抬起、格号下面一道墨 */
+.studio-root .bw-vs { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 8px 6px 2px; align-items: flex-end; flex: none; }
+.studio-root .bw-vs::-webkit-scrollbar { display: none; }
+.studio-root .bw-vs.fade-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 26px); mask-image: linear-gradient(to right, transparent, #000 26px); }
+.studio-root .bw-vs.fade-r { -webkit-mask-image: linear-gradient(to left, transparent, #000 26px); mask-image: linear-gradient(to left, transparent, #000 26px); }
+.studio-root .bw-vs.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 26px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to right, transparent, #000 26px, #000 calc(100% - 26px), transparent); }
+.studio-root .bw-ver { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+/* 当前格抬起走 top（不用 transform）：抬起和墨圈（box-shadow）是同一格的同一次变化，box-shadow 只能在主线程过渡，
+   抬起也留在主线程，主线程一卡两样一起停，不会出现「格子已经抬起来、墨圈还没换过来」。格子很小，top 不牵动别的排版 */
+.studio-root .bw-ver .fr { position: relative; width: 34px; height: 42px; border-radius: 3px; overflow: hidden; background: var(--sd-surface2);
+  box-shadow: 0 0 0 2px var(--sd-surface), 0 0 0 2.5px var(--sd-border2), var(--sd-shadow-1); top: 0; transition: top 260ms var(--sd-ease-out), box-shadow 200ms var(--sd-ease); }
+.studio-root .bw-ver.wide .fr { width: 56px; }
+.studio-root .bw-ver .fr img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.studio-root .bw-ver b { font: 500 9.5px/1 var(--sd-font-mono); color: var(--bw-text4); padding-bottom: 3px; border-bottom: 1.5px solid transparent; transition: color 200ms var(--sd-ease), border-color 200ms var(--sd-ease); }
+.studio-root .bw-ver.on .fr { top: -3px; box-shadow: 0 0 0 2px var(--sd-surface), 0 0 0 3px var(--sd-primary), var(--sd-shadow-2); }
+.studio-root .bw-ver.on b { color: var(--sd-text); border-bottom-color: var(--sd-primary); }
+@media (hover: hover) { .studio-root .bw-ver:not(.on):not(.live):hover .fr { top: -1px; } }
+.studio-root .bw-ver .vm { position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 4px; display: grid; place-items: center; background: var(--sd-surface); box-shadow: 0 0 0 .5px var(--sd-border2); }
+.studio-root .bw-ver .vm :is(svg, img) { width: 10px; height: 10px; }
+/* 在跑的那一版：一格空样，墨在里面一呼一吸；没成的那一版：空样打个叉，格号划掉 */
+.studio-root .bw-ver.live .fr { display: grid; place-items: center; }
+.studio-root .bw-ver.live .inkdot { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle, var(--sd-primary) 0, var(--sd-primary) 30%, transparent 72%); opacity: .5; animation: bwInkdot 1.8s ease-in-out infinite; }
+/* 关键帧里带 outline-offset（没有外观）：让这颗墨点留在主线程——结果到了「空样换成小样」是主线程换的，
+   墨点分给合成线程的话，主线程一卡两边错开一帧 */
+@keyframes bwInkdot { 0%, 100% { transform: scale(.7); opacity: .28; outline-offset: 0px; } 50% { transform: scale(1.5); opacity: .62; outline-offset: 1px; } }
+.studio-root.sd-noanim .bw-ver.live .inkdot { animation: none; }
+.studio-root .bw-ver.live b { color: var(--sd-live); }
+.studio-root .bw-ver.bad .fr { display: grid; place-items: center; background: transparent; color: var(--sd-err); box-shadow: 0 0 0 2px var(--sd-surface), 0 0 0 3px color-mix(in srgb, var(--sd-err) 38%, transparent); }
+.studio-root .bw-ver.bad .fr svg { width: 16px; height: 16px; }
+.studio-root .bw-ver.bad b { color: var(--sd-err); text-decoration: line-through; }
+.studio-root .bw-ver.bad.on .fr { top: -3px; box-shadow: 0 0 0 2px var(--sd-surface), 0 0 0 3px var(--sd-err), var(--sd-shadow-2); }
+.studio-root .bw-ver.bad.on b { border-bottom-color: var(--sd-err); }
+.studio-root .bw-ver.live .fr, .studio-root .bw-ver.bad .fr { width: 34px; height: 42px; }
+
+/* 这一版：提示词一行（点开全文）、怎么来的 · 模型 · ← 上一版 · 对照、mono 元信息 */
+.studio-root .bw-prompt { padding: 2px 6px 0; font-size: var(--sd-fs-md); line-height: 1.45; color: var(--sd-text); cursor: pointer; overflow: hidden; white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 28px); mask-image: linear-gradient(to left, transparent, #000 28px); }
+.studio-root .bw-prompt.open { white-space: pre-wrap; word-break: break-word; -webkit-mask-image: none; mask-image: none; max-height: 9.5em; overflow-y: auto; cursor: text; }
+.studio-root .bw-vline { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 0 0 6px; font-size: var(--sd-fs-sm); color: var(--sd-text2); min-width: 0; }
+.studio-root .bw-vline .op { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; color: var(--sd-text); font-weight: 500; }
+.studio-root .bw-vline .op svg { flex: none; width: 14px; height: 14px; }
+.studio-root .bw-vline .lb { min-width: 0; overflow: hidden; white-space: nowrap; }
+.studio-root .bw-vline .by { flex: 0 1 auto; min-width: 0; max-width: 46%; overflow: hidden; white-space: nowrap; padding: 1px 6px; border-radius: 6px; font-size: var(--sd-fs-xs); background: var(--sd-accent-soft); color: var(--sd-text2); }
+.studio-root .bw-vline .par, .studio-root .bw-vline .tm { flex: none; font-size: var(--sd-fs-xs); color: var(--sd-text3); }
+.studio-root .bw-vline .tm { color: var(--sd-live); }
+.studio-root .bw-vline .end { margin-left: auto; }
+.studio-root .bw-vline.bad .op { color: var(--sd-err); }
+.studio-root .bw-meta { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 0 6px 2px; font-size: var(--sd-fs-xs); color: var(--sd-text3); }
+
+/* 没成的那一版 */
+.studio-root .bw-fail { padding: 2px 6px 2px; }
+.studio-root .bw-fail .why { color: var(--sd-text); font-family: var(--sd-font-ui); font-size: var(--sd-fs-sm); }
+.studio-root .bw-more { position: relative; margin-top: 6px; font-size: var(--sd-fs-xs); color: var(--sd-text2); text-decoration: underline; text-underline-offset: 3px; }
+.studio-root .bw-detail { display: block; margin-top: 6px; font-size: var(--sd-fs-xs); line-height: 1.5; color: var(--sd-text3); white-space: pre-wrap; word-break: break-word; max-height: 8em; overflow-y: auto; }
+.studio-root .bw-row2 { display: flex; gap: 8px; margin-top: 10px; }
+.studio-root .bw-row2 .bw-btn { height: 36px; }
+
+/* —— 工具面板 —— */
+.studio-root .bw-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.studio-root .bw-ph { flex: none; height: 54px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; }
+.studio-root .bw-ph h3 { margin: 0; flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 9px; white-space: nowrap; overflow: hidden;
+  font-family: var(--sd-font-serif); font-size: 19px; font-weight: 600; letter-spacing: .06em; color: var(--sd-text); }
+.studio-root .bw-ph h3 .no { font-size: 10.5px; font-weight: 500; letter-spacing: 0; color: var(--bw-text4); }
+.studio-root .bw-mchip { position: relative; flex: 0 1 auto; min-width: 0; max-width: 58%; height: 30px; padding: 0 6px 0 7px; border-radius: 9px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--sd-fs-sm); color: var(--sd-text2); background: var(--sd-accent-soft); transition: background-color var(--sd-t-fast) var(--sd-ease), color var(--sd-t-fast) var(--sd-ease); }
+.studio-root .bw-mchip .lg { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
+.studio-root .bw-mchip .lg :is(svg, img) { width: 100%; height: 100%; }
+.studio-root .bw-mchip .nm { min-width: 0; overflow: hidden; white-space: nowrap; }
+.studio-root .bw-mchip > svg:last-child { flex: none; width: 12px; height: 12px; color: var(--sd-text3); }
+@media (hover: hover) { .studio-root .bw-mchip:hover { background: var(--bw-ink-soft2); color: var(--sd-text); } }
+.studio-root .bw-mchip[aria-expanded="true"] { background: var(--bw-ink-soft2); }
+.studio-root .bw-pbody { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 16px 0; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--sd-border2) transparent; }
+.studio-root .bw-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; padding: 12px 0 14px; display: flex; flex-wrap: wrap; gap: 6px 8px; background: var(--sd-surface); }
+.studio-root .bw-foot > .bw-btn { flex: none; }
+.studio-root .bw-foot > .bw-btn.pri { flex: 1 1 0; }
+.studio-root .bw-foot > .bw-err { flex-basis: 100%; }
+
+.studio-root .bw-sec { padding: 12px 0 4px; }
+.studio-root .bw-sec + .bw-sec { border-top: 1px solid var(--sd-border); margin-top: 8px; }
+.studio-root .bw-sec-h { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; font-size: var(--sd-fs-sm); font-weight: 500; color: var(--sd-text3); }
+.studio-root .bw-sec-h .r { margin-left: auto; font-size: var(--sd-fs-xs); color: var(--sd-text3); }
+.studio-root .bw-sec-h .bw-hbtn.r { margin-left: auto; }
+.studio-root .bw-kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: var(--sd-fs-sm); }
+.studio-root .bw-kv dt { color: var(--sd-text3); }
+.studio-root .bw-kv dd { margin: 0; text-align: right; color: var(--sd-text2); min-width: 0; overflow-wrap: anywhere; }
+.studio-root .bw-kv dd.mono { font-size: 11.5px; }
+.studio-root .bw-hbtn { position: relative; height: 24px; padding: 0 7px 0 5px; border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 400; color: var(--sd-text2);
+  transition: background-color var(--sd-t-fast) var(--sd-ease), color var(--sd-t-fast) var(--sd-ease), opacity var(--sd-t-fast) var(--sd-ease); }
+.studio-root .bw-hbtn svg { width: 15px; height: 15px; }
+@media (hover: hover) { .studio-root .bw-hbtn:not(:disabled):hover { background: var(--sd-hover); color: var(--sd-text); } }
+.studio-root .bw-hbtn:disabled { opacity: .36; }
+.studio-root .bw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.studio-root .bw-chip { position: relative; height: 32px; padding: 0 12px 0 10px; border-radius: 10px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--sd-fs-md); color: var(--sd-text2); background: var(--sd-accent-soft);
+  transition: background-color var(--sd-t-fast) var(--sd-ease), color var(--sd-t-fast) var(--sd-ease), opacity var(--sd-t-fast) var(--sd-ease); }
+.studio-root .bw-chip svg { width: 14px; height: 14px; }
+@media (hover: hover) { .studio-root .bw-chip:not(:disabled):hover { background: var(--bw-ink-soft2); color: var(--sd-text); } }
+.studio-root .bw-chip:disabled { opacity: .4; }
+.studio-root .bw-text { box-sizing: border-box; width: 100%; resize: none; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--sd-accent-soft); color: var(--sd-text);
+  font-size: var(--sd-fs-md); line-height: 1.5; outline: none; transition: box-shadow var(--sd-t-fast) var(--sd-ease); user-select: text; -webkit-user-select: text; }
+.studio-root .bw-text:focus { box-shadow: inset 0 0 0 1.25px var(--sd-primary); }
+.studio-root.compact .bw-text { font-size: 16px; }
+.studio-root .bw-btn { position: relative; height: 40px; padding: 0 16px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13.5px; font-weight: 500;
+  background: var(--sd-accent-soft); color: var(--sd-text); white-space: nowrap; transition: background-color var(--sd-t-fast) var(--sd-ease), opacity var(--sd-t-fast) var(--sd-ease), transform 160ms var(--sd-ease-out); }
+.studio-root .bw-btn svg { width: 17px; height: 17px; }
+@media (hover: hover) { .studio-root .bw-btn:not(:disabled):hover { background: var(--bw-ink-soft2); } .studio-root .bw-btn.pri:not(:disabled):hover { filter: brightness(1.12); background: var(--sd-primary); } }
+.studio-root .bw-btn:active:not(:disabled) { transform: scale(.97); }
+.studio-root .bw-btn.pri { flex: 1; background: var(--sd-primary); color: var(--sd-on-primary); }
+.studio-root .bw-btn.pri:disabled { background: var(--bw-ink-soft2); color: var(--bw-text4); }
+.studio-root .bw-btn-ic { width: 17px; height: 17px; display: grid; place-items: center; }
+.studio-root .bw-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; animation: sdSpin .8s linear infinite; }
+.studio-root .bw-err { display: flex; gap: 6px; margin: 0; font-size: var(--sd-fs-sm); line-height: 1.45; color: var(--sd-text2); }
+.studio-root .bw-err svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--sd-warn); }
+.studio-root .bw-bdot { display: block; border-radius: 50%; background: currentColor; }
+.studio-root .bw-sw { display: block; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--sd-border2); }
+.studio-root .bw-sw.checker { background-color: var(--bw-check-a); background-image: linear-gradient(45deg, var(--bw-check-b) 25%, transparent 25%, transparent 75%, var(--bw-check-b) 75%), linear-gradient(45deg, var(--bw-check-b) 25%, transparent 25%, transparent 75%, var(--bw-check-b) 75%); background-size: 6px 6px; background-position: 0 0, 3px 3px; }
+.studio-root .bw-sw.light { background: var(--sd-surface); }
+.studio-root .bw-sw.dark { background: var(--sd-primary); }
+
+/* 当前模型做不了：哪几个模型能做，点一下换过去 */
+.studio-root .bw-offline { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--sd-accent-soft); }
+.studio-root .bw-offline .lg, .studio-root .bw-alt .lg { flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
+.studio-root .bw-offline .lg :is(svg, img), .studio-root .bw-alt .lg :is(svg, img) { width: 100%; height: 100%; }
+.studio-root .bw-offline .tx { display: flex; flex-direction: column; min-width: 0; }
+.studio-root .bw-offline b { font-size: var(--sd-fs-md); font-weight: 600; overflow: hidden; white-space: nowrap; }
+.studio-root .bw-offline .tx > span { font-size: var(--sd-fs-sm); color: var(--sd-text3); }
+.studio-root .bw-alts { display: flex; flex-direction: column; gap: 4px; }
+.studio-root .bw-alt { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px 6px 10px; border-radius: 12px; text-align: left; box-shadow: inset 0 0 0 1px var(--sd-border);
+  transition: background-color var(--sd-t-fast) var(--sd-ease), box-shadow var(--sd-t-fast) var(--sd-ease), transform 200ms var(--sd-ease-out); }
+@media (hover: hover) { .studio-root .bw-alt:hover { background: var(--sd-hover); box-shadow: inset 0 0 0 1px var(--sd-border2); } }
+.studio-root .bw-alt:active { transform: scale(.985); }
+.studio-root .bw-alt .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.studio-root .bw-alt b { font-size: var(--sd-fs-md); font-weight: 500; overflow: hidden; white-space: nowrap; }
+.studio-root .bw-alt .sub { font-size: var(--sd-fs-xs); color: var(--sd-text3); overflow: hidden; white-space: nowrap; }
+.studio-root .bw-alt > svg:last-child { flex: none; width: 15px; height: 15px; color: var(--sd-text3); }
+
+/* —— 手机：版本条、工具面板（最高 30vh）、工具条 —— */
+.studio-root .bw-vstrip { flex: none; height: 62px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; }
+.studio-root .bw-vstrip .bw-vs { min-width: 0; max-width: calc(100% - 44px); padding: 6px 4px 2px; }
+.studio-root .bw-vstrip .bw-ver .fr { width: 30px; height: 37px; }
+.studio-root .bw-vstrip .bw-ver.wide .fr { width: 48px; }
+.studio-root .bw-tray { max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 0 14px 4px; }
+.studio-root .bw-tray::-webkit-scrollbar { display: none; }
+.studio-root .bw-tray .bw-sec { padding: 6px 0 2px; }
+.studio-root .bw-tray .bw-sec + .bw-sec { border-top: 0; margin-top: 0; }
+.studio-root .bw-tray .bw-sec-h { margin-bottom: 6px; font-size: var(--sd-fs-xs); }
+.studio-root .bw-tray .bw-chips { margin-top: 6px; }
+.studio-root .bw-tray .bw-foot { padding: 8px 0 4px; background: var(--sd-bg); }
+.studio-root .bw-tray .bw-btn { height: 40px; }
+.studio-root .bw-tray .sg.grid > .sg-o { height: 44px; }
+
+/* —— 图标钮（工作台自己的：对照、取消、胶囊里的缩放 / 导出 / 更多）—— */
+.studio-root .bw-ib { position: relative; flex: none; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--sd-text2);
+  transition: background-color var(--sd-t-fast) var(--sd-ease), color var(--sd-t-fast) var(--sd-ease), opacity var(--sd-t-fast) var(--sd-ease); }
+.studio-root .bw-ib svg { width: 19px; height: 19px; }
+.studio-root .bw-ib.sm { width: 30px; height: 30px; border-radius: 9px; }
+.studio-root .bw-ib.sm svg { width: 16px; height: 16px; }
+@media (hover: hover) { .studio-root .bw-ib:not(:disabled):hover { background: var(--sd-hover); color: var(--sd-text); } }
+.studio-root .bw-ib:active:not(:disabled), .studio-root .bw-ib.open, .studio-root .bw-ib[aria-expanded="true"] { background: var(--sd-press); color: var(--sd-text); }
+.studio-root .bw-ib:disabled { opacity: .32; }
+
+/* 右上胶囊：−、倍数、＋｜导出｜「…」 */
+.studio-root .bw-cap { display: flex; align-items: center; gap: 0; transition: opacity 120ms var(--sd-ease-in); }
+.studio-root .bw-cap[hidden] { display: none; }
+/* 关的时候立刻让出位置（不是只淡出）：外壳同一刻已经把设置键和种类分段放回来了，这几枚键还占着宽度的话，
+   右胶囊会宽出一截压住分段，分段被挤成只剩字形，等飞回动画结束才弹回去 */
+.studio-root .bw-cap.closing { display: none; }
+.studio-root .bw-zoom { display: flex; align-items: center; }
+.studio-root .bw-zoom .vr { width: 1px; height: 18px; margin: 0 4px; background: var(--sd-border2); }
+.studio-root .bw-zv { position: relative; min-width: 50px; height: 32px; padding: 0 4px; border-radius: 9px; font-size: var(--sd-fs-sm); color: var(--sd-text2); transition: background-color var(--sd-t-fast) var(--sd-ease), color var(--sd-t-fast) var(--sd-ease); }
+@media (hover: hover) { .studio-root .bw-zv:hover { background: var(--sd-hover); color: var(--sd-text); } }
+/* 手机上缩放靠双指：只在放大了时出一枚倍数（点一下回到适应） */
+.studio-root .bw-cap.compact .bw-zoom .z, .studio-root .bw-cap.compact .bw-zoom .vr { display: none; }
+/* 窄的侧列版面（折叠屏展开、小平板竖屏）：−、＋ 让位给左胶囊的作品名（不然作品名被挤到一个字都不剩）；滚轮 / 双指 / 点倍数照旧 */
+.studio-root .bw-cap.narrow .bw-zoom .z { display: none; }
+.studio-root .bw-cap.compact:not(.zoomed) .bw-zoom { display: none; }
+.studio-root .bw-cap.compact .bw-zv { color: var(--sd-text); font-weight: 600; }
+
+/* 导出菜单里的一行：名字 + 下面一行 mono 小字 */
+.studio-root .bw-mi .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0; }
+.studio-root .bw-mi small { font-size: var(--sd-fs-xs); color: var(--sd-text3); }
+.studio-root .bw-mi svg:last-child { width: 16px; height: 16px; color: var(--sd-text3); }
+
+/* —— 触屏：小控件的点按区补到 40 以上（样子不变）—— */
+@media (pointer: coarse) {
+  .studio-root .bw-ib.sm::after, .studio-root .bw-hbtn::after { content: ''; position: absolute; inset: -8px; }
+  .studio-root .bw-chip::after, .studio-root .bw-mchip::after, .studio-root .bw-zv::after { content: ''; position: absolute; inset: -5px -2px; }
+  /* 「详情」是一行小字链接；竖着的版本小样只有 30 宽（左右各借半个间距） */
+  .studio-root .bw-more::after { content: ''; position: absolute; inset: -12px -10px; }
+  .studio-root .bw-ver::after { content: ''; position: absolute; inset: -4px -5px; }
+  /* 提示词那一行点开全文：行高之外上下补到 32 */
+  .studio-root .bw-prompt { padding-top: 7px; padding-bottom: 7px; }
+}
+
+/* 减少动态效果 / 关掉入场动画：裁切标不一笔笔画 */
+.studio-root.sd-noanim .bw-marks.draw .ln, .studio-root.sd-noanim .bw-marks.draw .rg, .studio-root.sd-noanim .bw-marks.draw text { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .studio-root .bw-marks.draw .ln, .studio-root .bw-marks.draw .rg, .studio-root .bw-marks.draw text, .studio-root .bw-ver.live .inkdot, .studio-root .bw-tool.off::after { animation: none; }
+}

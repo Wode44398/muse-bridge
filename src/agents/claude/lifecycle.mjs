@@ -158,6 +158,7 @@ export function detachRun(run) {
   upstreamEvents.off('switch', run.onUpstreamSwitch);
   if (run.offFastFallback) run.offFastFallback();
   if (run.unbindMode) run.unbindMode();   // 会话中切模式的控制口跟着进程走
+  if (run.unbindModel) run.unbindModel();   // 不发消息改会话设置的换模型口（runtime/session-config.mjs）同上
   turnInput.release(); // 松开输入流 gate——挂着的生成器结束，SDK 得以完全收尾
   closeTurn(run);
 }

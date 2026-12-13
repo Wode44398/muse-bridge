@@ -64,6 +64,12 @@ function cutMid(s, max) {
 // —— 上限 ——
 /** 一项上限的值在不在范围里（range = [下限, 上限]，都含）。 */
 export const inRange = (n, r) => isInt(n) && Array.isArray(r) && n >= r[0] && n <= r[1];
+/** 「不限」在存法里是 0（12-13，同服务端 collab/spaces.mjs 的 UNLIMITED）。 */
+export const UNLIMITED = 0;
+/** 一项上限的值合不合法：0（不限）或范围里的整数。 */
+export const okLimit = (n, r) => Array.isArray(r) && (n === UNLIMITED || inRange(n, r));
+/** 全局上限在页面键里的位置（工作空间键都是路径，不会是这个）。 */
+export const GLOBAL_KEY = '*';
 
 /**
  * 规整 GET /api/collab/spaces 的回包。defaults / range 只留四个认识的键里「默认值是整数、范围是 [整数, 整数] 且默认值落在范围里」的；
@@ -74,9 +80,16 @@ export function cleanSpaces(r) {
   const defaults = {}, range = {};
   for (const k of LIMIT_KEYS) {
     const lo = Array.isArray(g[k]) ? g[k][0] : null, hi = Array.isArray(g[k]) ? g[k][1] : null;
-    if (!isInt(lo) || !isInt(hi) || lo > hi || !inRange(d[k], [lo, hi])) continue;
+    if (!isInt(lo) || !isInt(hi) || lo > hi || !okLimit(d[k], [lo, hi])) continue;
     defaults[k] = d[k]; range[k] = [lo, hi];
   }
+  // 12-13：内置默认与存着的全局上限（老服务端不给 builtin：全局那一组不画）
+  const b = isObj(r && r.builtin) ? r.builtin : null;
+  const builtin = {};
+  if (b) for (const k of Object.keys(range)) if (okLimit(b[k], range[k])) builtin[k] = b[k];
+  const hasGlobal = !!b && Object.keys(builtin).length > 0;
+  const gl = {};
+  if (hasGlobal && isObj(r.global)) for (const k of Object.keys(builtin)) if (okLimit(r.global[k], range[k])) gl[k] = r.global[k];
   const spaces = (Array.isArray(r && r.spaces) ? r.spaces : []).filter((s) => s && typeof s.path === 'string' && s.path).map((s) => ({
     path: s.path,
     key: typeof s.key === 'string' ? s.key : '',
@@ -88,30 +101,30 @@ export function cleanSpaces(r) {
     memorySource: typeof s.memorySource === 'string' ? s.memorySource : '',
     limits: isObj(s.limits) ? { ...s.limits } : null,
   }));
-  return { spaces, defaults, range };
+  return { spaces, defaults, range, builtin, global: Object.keys(gl).length ? gl : null, hasGlobal };
 }
 
 /** 界面上要画的上限（defaults 与 range 都有的那几项，按 LIMIT_KEYS 的顺序）。 */
-export const limitKeys = (defaults, range) => LIMIT_KEYS.filter((k) => isObj(defaults) && isObj(range) && inRange(defaults[k], range[k]));
+export const limitKeys = (defaults, range) => LIMIT_KEYS.filter((k) => isObj(defaults) && isObj(range) && okLimit(defaults[k], range[k]));
 
 /** 实际生效的上限：存着的、在范围里的那几项叠在默认值上（同服务端 limitsOf：{ ...defaults, ...limits }）。 */
 export function effectiveLimits(stored, defaults, range) {
   const out = {};
-  for (const k of limitKeys(defaults, range)) out[k] = isObj(stored) && inRange(stored[k], range[k]) ? stored[k] : defaults[k];
+  for (const k of limitKeys(defaults, range)) out[k] = isObj(stored) && okLimit(stored[k], range[k]) ? stored[k] : defaults[k];
   return out;
 }
 
 /** 这一项被改过（存着一个在范围里、又和默认值不同的数）。 */
 export const limitChanged = (stored, k, defaults, range) =>
-  isObj(stored) && isObj(range) && inRange(stored[k], range[k]) && isObj(defaults) && stored[k] !== defaults[k];
+  isObj(stored) && isObj(range) && okLimit(stored[k], range[k]) && isObj(defaults) && stored[k] !== defaults[k];
 
 /** 四项里有没有改过的（「恢复默认」那一行出不出现）。 */
 export const anyLimitChanged = (stored, defaults, range) => limitKeys(defaults, range).some((k) => limitChanged(stored, k, defaults, range));
 
-/** 选择页 / 下拉里的选项：下限到上限逐个，标出默认值。 */
+/** 选择页 / 下拉里的选项：第一档「不限」（0），然后下限到上限逐个；标出默认值。 */
 export function limitOptions(k, defaults, range) {
   if (!isObj(range) || !Array.isArray(range[k])) return [];
-  const [lo, hi] = range[k], out = [];
+  const [lo, hi] = range[k], out = [{ value: UNLIMITED, isDefault: isObj(defaults) && defaults[k] === UNLIMITED }];
   for (let n = lo; n <= hi && out.length < 200; n++) out.push({ value: n, isDefault: isObj(defaults) && n === defaults[k] });
   return out;
 }
@@ -129,7 +142,7 @@ export function limitsWith(stored, k, value, defaults, range) {
   const next = {};
   for (const x of keys) if (x !== k && limitChanged(stored, x, defaults, range)) next[x] = stored[x];
   if (value !== null && value !== undefined) {
-    if (!inRange(value, range[k])) return { ok: false, reason: 'range' };
+    if (!okLimit(value, range[k])) return { ok: false, reason: 'range' };
     if (value !== defaults[k]) next[k] = value;
   }
   return { ok: true, limits: Object.keys(next).length ? next : null };
@@ -181,6 +194,13 @@ export function hintBody(id, text) {
 }
 /** 输入框里的和存着的是不是一句（空白折叠后比）。 */
 export const hintDirty = (draft, saved) => cleanHint(draft) !== cleanHint(saved);
+/** 输入框里这一句按存法算的字数（空白折叠后；计数器与 HINT_MAX 比的就是它）。 */
+export const hintLen = (draft) => cleanHint(draft).length;
+/** 列表页「各 agent 擅长」的行：擅长表按四家的固定顺序排，不认识的排后面（服务端给的顺序不一定是这个）。 */
+export function hintRows(hints) {
+  const list = Array.isArray(hints) ? hints.filter((a) => a && typeof a.id === 'string' && a.id) : [];
+  return availableAgents(list.map((a) => a.id)).map((id) => list.find((a) => a.id === id));
+}
 
 // —— 工作空间表 × 协作空间登记 ——
 const fromOverview = (w) => {
@@ -216,6 +236,17 @@ export function spaceRows(workspaces, spaces) {
     }
   }
   return { on, off };
+}
+/** 这个协作空间实际参与的几家（只在能用的几家里算；agents 为 null = 全部），顺序同 available。 */
+export const participants = (entry, available) =>
+  (Array.isArray(available) ? available : []).filter((id) => agentOn(entry ? entry.agents : null, id));
+/**
+ * 列表行上的小标签：开着「派发前确认」→ ask、开着「协作调试」→ debug、四项上限里有单独设过的 → limits。
+ * entry 为 null（登记还没拿到）时都不标；上限要等登记（总览里没有 limits）。
+ */
+export function spaceBadges(entry, defaults, range) {
+  const e = entry || {};
+  return { ask: e.askFirst === true, debug: e.debug === true, limits: !!entry && anyLimitChanged(e.limits, defaults, range) };
 }
 /** 按工作空间键（或路径）找一行。 */
 export function rowOf(rows, key) {
@@ -253,20 +284,22 @@ export { errorKind } from '../../../lib/collab/spaceErrors.js';
 
 // —— 页面键 ——
 // 手机 / 网页外壳（components/Settings.svelte）一页一个 pid：
-//   'collab' 列表 | 'collab:sp:<工作空间键>' 某个协作空间 | 'collab:hints' 擅长表 | 'collab:lim:<上限>:<工作空间键>' 上限的选择页
-// 桌面外壳（desktop/settings/SettingsDesktop.svelte）是「分区#子页」：'collab' | 'collab#sp:<键>' | 'collab#hints'。
+//   'collab' 列表 | 'collab:sp:<工作空间键>' 某个协作空间 | 'collab:hint:<agent>' 一家的擅长 | 'collab:lim:<上限>:<工作空间键>' 上限的选择页
+// 桌面外壳（desktop/settings/SettingsDesktop.svelte）是「分区#子页」：'collab' | 'collab#sp:<键>' | 'collab#hint:<agent>'。
 // 外部直达（openSettings）用手机那一种写法，两边各自换算。工作空间键里可能带冒号，所以键一律放在最后。
+// 12-13 起擅长表并进列表页（一家一行，点进去单独改）：原来的整页 'collab:hints' 只当旧链接认，落在列表页。
 export const PID_LIST = 'collab';
 export const PID_HINTS = 'collab:hints';
 export const pidSpace = (key) => 'collab:sp:' + key;
+export const pidHint = (id) => 'collab:hint:' + id;
 export const pidLimit = (k, key) => 'collab:lim:' + k + ':' + key;
 
-/** pid → { page: 'list' | 'space' | 'hints' | 'limit', key, limit }；不是这一节的回 null。 */
+/** pid → { page: 'list' | 'space' | 'hint' | 'limit', key, limit }（hint 页的 key 是 agent id）；不是这一节的回 null。 */
 export function parsePid(pid) {
   const s = String(pid || '');
-  if (s === PID_LIST) return { page: 'list', key: '', limit: '' };
-  if (s === PID_HINTS) return { page: 'hints', key: '', limit: '' };
+  if (s === PID_LIST || s === PID_HINTS) return { page: 'list', key: '', limit: '' };
   if (s.startsWith('collab:sp:') && s.length > 10) return { page: 'space', key: s.slice(10), limit: '' };
+  if (s.startsWith('collab:hint:') && s.length > 12) return { page: 'hint', key: s.slice(12), limit: '' };
   const m = /^collab:lim:([A-Za-z]+):(.+)$/.exec(s);
   if (m && LIMIT_KEYS.includes(m[1])) return { page: 'limit', key: m[2], limit: m[1] };
   return null;
@@ -278,23 +311,25 @@ export function touchStack(sec) {
   const p = parsePid(sec);
   if (!p) return null;
   if (p.page === 'list') return ['root', PID_LIST];
-  if (p.page === 'hints') return ['root', PID_LIST, PID_HINTS];
+  if (p.page === 'hint') return ['root', PID_LIST, pidHint(p.key)];
   if (p.page === 'space') return ['root', PID_LIST, pidSpace(p.key)];
+  if (p.key === GLOBAL_KEY) return ['root', PID_LIST, pidLimit(p.limit, p.key)];
   return ['root', PID_LIST, pidSpace(p.key), pidLimit(p.limit, p.key)];
 }
 
-/** 外部直达的分区名 → 桌面外壳的位置（'collab' | 'collab#sp:<键>' | 'collab#hints'）。不是这一节的回 ''。 */
+/** 外部直达的分区名 → 桌面外壳的位置（'collab' | 'collab#sp:<键>' | 'collab#hint:<agent>'）。不是这一节的回 ''。 */
 export function deskLoc(sec) {
   const p = parsePid(sec);
   if (!p) return '';
   if (p.page === 'list') return 'collab';
-  if (p.page === 'hints') return 'collab#hints';
+  if (p.page === 'hint') return 'collab#hint:' + p.key;
+  if (p.key === GLOBAL_KEY) return 'collab';
   return 'collab#sp:' + p.key;
 }
-/** 桌面外壳的子页（clSub）→ { page, key }。 */
+/** 桌面外壳的子页（clSub）→ { page, key }（原来的 'hints' 落在列表页）。 */
 export function parseDeskSub(sub) {
   const s = String(sub || '');
-  if (s === 'hints') return { page: 'hints', key: '' };
   if (s.startsWith('sp:') && s.length > 3) return { page: 'space', key: s.slice(3) };
+  if (s.startsWith('hint:') && s.length > 5) return { page: 'hint', key: s.slice(5) };
   return { page: 'list', key: '' };
 }

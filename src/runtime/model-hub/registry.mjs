@@ -199,8 +199,9 @@ export function setHubFlag(name, on = true) {
   save(); changed();
 }
 // 模型中心的开关（用户能改的设置，不是一次性记号）：
-//   agentMediaConfig  允许 AI 读写媒体模型的调用配置（参数覆盖、调用配方）并预演 / 试跑；默认关。只管 agent 的操作，人在界面里改不受它限制
-export const HUB_PREFS = Object.freeze({ agentMediaConfig: false });
+//   agentMediaConfig  允许 AI 读写媒体模型的调用配置（参数覆盖、调用配方）并预演 / 试跑；12-13 起默认开（维护者：能力默认不砍，
+//                     要收紧由用户自己关）。只管 agent 的操作，人在界面里改不受它限制
+export const HUB_PREFS = Object.freeze({ agentMediaConfig: true });
 function cleanPrefs(v) {
   const out = {};
   for (const [k, d] of Object.entries(HUB_PREFS)) if (v && typeof v === 'object' && typeof v[k] === typeof d && v[k] !== d) out[k] = v[k];

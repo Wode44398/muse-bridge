@@ -1,26 +1,29 @@
 // 会话协作内核·上限与层数（从 runtime/session-family.mjs 拆出，纯搬动）：
 // 协作空间里按空间配的上限（limitsFor / maxStreakFor）、派生层数（depthOf）、开子会话前的上限检查（spawnLimit）。
-import { collabPolicy, DEFAULT_LIMITS } from '../../collab/spaces.mjs';
+import { collabPolicy, caps, globalCaps } from '../../collab/spaces.mjs';
 import { crossAgent } from './envelopes.mjs';
 import { isProjectSession, projectSettings, dailyThreadsLeft, isPaused, PROJECT_MAX_THREADS } from '../project-mode.mjs';
-import { MAX_CHILDREN, MAX_LIVE, MAX_STREAK, K, load, childLaunching } from './state.mjs';
+import { K, load, childLaunching } from './state.mjs';
 import { childrenOf, inSpace, anySpace, dirOf, cwdOf } from './links.mjs';
 import { stateOf } from './status.mjs';
 import { liveFamilyTurns } from './wake.mjs';
 import { projectMaxStreak } from './group-hooks.mjs';
 
-// —— 上限（12-05）：默认值同 DEFAULT_LIMITS；协作空间里按空间配的（collabPolicy，按发起方的工作目录定）——
-// 不在协作空间：maxLive / maxChildren / maxStreak 是原来的常量，maxDepth 为 null（不加层数这道）。
+// —— 上限（12-05）：协作空间里按空间配的（collabPolicy，按发起方的工作目录定）——
+// 不在协作空间：maxLive / maxChildren / maxStreak 按账号的全局上限（12-13，内置默认全部不限），maxDepth 为 null（不加层数这道）。
+// 返回的是拿来比较的数：不限 = Infinity（存法里的 0 已经换掉）。
 // cwd 不给就按这个会话的工作目录（dirOf：内存 → 项目路径 / 驱动 → 调用台账）。
 export function limitsFor(ctx, sid, agent = 'claude', cwd) {
-  const base = { maxLive: MAX_LIVE, maxChildren: MAX_CHILDREN, maxStreak: MAX_STREAK, maxDepth: null };
+  let base;
+  try { const g = globalCaps(ctx); base = { maxLive: g.maxLive, maxChildren: g.maxChildren, maxStreak: g.maxStreak, maxDepth: null }; }
+  catch { base = { maxLive: Infinity, maxChildren: Infinity, maxStreak: Infinity, maxDepth: null }; }
   try {
     if (!anySpace(ctx)) return base;
     const dir = cwd !== undefined ? cwd : dirOf(ctx, agent, sid);
     if (!dir) return base;
     const pol = collabPolicy(ctx, dir, agent || 'claude');
     if (!pol || !pol.on) return base;
-    return { maxLive: pol.limits.maxLive, maxChildren: pol.limits.maxChildren, maxStreak: pol.limits.maxStreak, maxDepth: pol.limits.maxDepth };
+    return caps(pol.limits);
   } catch { return base; }
 }
 export function maxStreakFor(ctx, sid, agent = 'claude') {
@@ -56,7 +59,7 @@ export function spawnLimit(ctx, parentSid, { agent = 'claude', parentAgent = 'cl
   let L = null;
   if (cross || inSpace(ctx, parentAgent, dir)) {
     L = limitsFor(ctx, parentSid, parentAgent, dir);
-    if (L.maxDepth == null) L.maxDepth = DEFAULT_LIMITS.maxDepth;
+    if (L.maxDepth == null) L.maxDepth = globalCaps(ctx).maxDepth;
   }
   if (!L) return spawnLimitPlain(ctx, parentSid);
   const kids = childrenOf(ctx, parentSid);
@@ -72,8 +75,8 @@ export function spawnLimit(ctx, parentSid, { agent = 'claude', parentAgent = 'cl
   if (L.maxDepth && depth + 1 > L.maxDepth) return { code: 'depth', reason: `派活最多 ${L.maxDepth} 层，你已经在第 ${depth} 层了，不能再往下派：这件事自己做，或者在汇报里写清楚、交回上一层去安排` };
   return null;
 }
-// 原来的 spawnLimit（一字未改；maxLive 只给项目会话那一支在协作空间里换上限用）
-function spawnLimitPlain(ctx, parentSid, maxLiveAll = MAX_LIVE) {
+// 原来的 spawnLimit（12-13 起子会话数与同时在跑按全局上限算；maxLive 只给项目会话那一支在协作空间里换上限用）
+function spawnLimitPlain(ctx, parentSid, maxLiveAll = globalCaps(ctx).maxLive) {
   const kids = childrenOf(ctx, parentSid);
   const launchingKids = childLaunching.get(K(ctx.key, parentSid)) || 0;
   // 项目对话：累计讨论串、同时在跑的讨论串、每天新开三道上限（runtime/project-mode.mjs，后两项在设置里）
@@ -83,7 +86,10 @@ function spawnLimitPlain(ctx, parentSid, maxLiveAll = MAX_LIVE) {
     if (dailyThreadsLeft(ctx) <= 0) return { code: 'children', reason: `今天新开的讨论串已到上限（${projectSettings(ctx).daily} 条，设置 › Claude › 项目对话里可以调）` };
     const { maxLive } = projectSettings(ctx);
     if (kids.filter((c) => stateOf(ctx, c.id) === 'working').length + launchingKids >= maxLive) return { code: 'live', reason: `这个项目同时在跑的讨论串已到上限（${maxLive} 条），等其中一条停下再开` };
-  } else if (kids.length + launchingKids >= MAX_CHILDREN) return { code: 'children', reason: `这个会话已经派生了 ${MAX_CHILDREN} 个子会话，到上限了` };
+  } else {
+    const maxChildren = globalCaps(ctx).maxChildren;
+    if (kids.length + launchingKids >= maxChildren) return { code: 'children', reason: `这个会话已经派生了 ${maxChildren} 个子会话，到上限了` };
+  }
   if (liveFamilyTurns(ctx.key, ctx) >= maxLiveAll) return { code: 'live', reason: `同时在跑的会话间任务已到上限（${maxLiveAll} 个），等其中一个停下再试` };
   return null;
 }

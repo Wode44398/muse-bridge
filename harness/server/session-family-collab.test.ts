@@ -721,7 +721,7 @@ const PIN_TEXT = [
   '<note from="c1aude00-0000-4000-8000-N" name="ck" title="Claude kid" status="done" agent="claude" nonce="N">',
   "做完了",
   "</note>",
-  "Next: if what the user asked for here has steps these results unblock, carry on (SendMessage a child session if you need more from it) and tell the user in a sentence; otherwise report the results to the user in a sentence or two. Do not start sessions the user did not ask for.",
+  "Next: if what the user asked for here has steps these results unblock, carry on (SendMessage a child session if you need more from it) and tell the user in a sentence; otherwise report the results to the user in a sentence or two. Next steps of this same task that these results unblock may go to new sessions; do not start sessions for unrelated work.",
   "</side-sessions-event>",
   "",
   "<side-sessions-event>",

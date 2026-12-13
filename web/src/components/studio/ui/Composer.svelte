@@ -3,6 +3,7 @@
   // 发送键空着时不在（没有一颗没用的灰键）；能发时一滴墨从中心胀出来（弹簧）、箭头一笔画上去；
   // 按下往回收（像拉弓）、松开射出去，正文往上飘走变糊；发送中原地转、不改宽；不能发（上传中、缺素材、语言不对）键在但淡。
   // 正文是 contenteditable：页面经 bind:field 读写（草稿预填 / 别处填进来）；发出去成功由这里清空，失败原样回来。
+  // 停止（halt，图像工作台里这条链有一轮在等结果、能取消时）：同一颗键，箭头收进去、一块方墨长出来，底色换成朱；点它 = 取消那一轮。
   import { untrack } from 'svelte';
   import { pastePlainText } from '../../../lib/dropPaste.js';
   import { t } from '../../../lib/i18n.js';
@@ -12,9 +13,10 @@
   let {
     field = $bindable(), hasText = $bindable(false),
     placeholder = '', sendLabel = '',
-    // hidden：空着（键不在）· ready：能发 · blocked：键在但淡（原因由页面写在输入栏下面）· busy：发送中
+    // hidden：空着（键不在）· ready：能发 · blocked：键在但淡（原因由页面写在输入栏下面）· busy：发送中 · halt：停止
     send = 'hidden',
     onsend,          // async () => boolean：成功了这里清空正文
+    onhalt = null,   // () => void：停止键按下
     // 回车直接发送（触屏一律不发，留给换行）；朗读文本这类长文关掉，改 Ctrl/⌘+Enter 发送
     enterSends = true,
     tall = false,
@@ -36,6 +38,8 @@
   }
   function onKey(e) {
     if (e.key !== 'Enter' || e.isComposing) return;
+    // 停止键不接回车：回车是「发」，别一下把在等的那一轮取消了
+    if (send === 'halt') { e.preventDefault(); return; }
     const go = enterSends ? (!e.shiftKey && !touchUI) : (e.ctrlKey || e.metaKey);
     if (go) { e.preventDefault(); fire(); }
   }
@@ -54,7 +58,12 @@
     untrack(() => {
       const p = prev; prev = s;
       if (p === undefined || p === s || !btn || quiet()) return;
-      if (p === 'hidden') {
+      if (s === 'halt' || p === 'halt') {
+        // 变成停止 / 从停止变回来：键原地一沉再弹回（同一颗键换姿势，不是另一颗键冒出来）
+        btn.getAnimations().forEach((a) => a.cancel());
+        btn.animate([{ transform: p === 'hidden' ? 'scale(0)' : 'scale(.86)' }, { transform: 'scale(1)' }], { duration: SPRING_POP.ms, easing: springEasing(SPRING_POP) });
+        if (p === 'halt' && s !== 'hidden') drawArrow(60);
+      } else if (p === 'hidden') {
         // 先撤掉上一次收起留下的动画（坑 3），再从中心胀出来
         btn.getAnimations().forEach((a) => a.cancel());
         btn.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: SPRING_POP.ms, easing: springEasing(SPRING_POP) });
@@ -66,7 +75,7 @@
   });
   let pressAnims = [];
   function press(e) {
-    if (send !== 'ready' || e.button > 0 || quiet()) return;
+    if ((send !== 'ready' && send !== 'halt') || e.button > 0 || quiet()) return;
     pressAnims.forEach((a) => a.cancel());
     pressAnims = [
       btn.animate([{ transform: 'scale(1)' }, { transform: 'scale(.86)' }], { duration: 110, easing: EOUT, fill: 'forwards' }),
@@ -93,6 +102,7 @@
       .finished.then(() => g.remove(), () => g.remove());
   }
   async function fire() {
+    if (send === 'halt') { unpress(); onhalt?.(); return; }
     if (send !== 'ready') { unpress(); return; }
     const had = pressAnims.length > 0;
     pressAnims.forEach((a) => a.cancel());
@@ -117,13 +127,14 @@
     <div class="cp-field" class:tall class:away bind:this={field} contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={placeholder}
       data-ph={placeholder} oninput={onInput} onkeydown={onKey} onpaste={pastePlainText} use:edgeFade={{ top: 8, bot: 8 }}></div>
     <div class="cp-sendw">
-      <button class="cp-send" data-s={send} bind:this={btn} disabled={send !== 'ready'} tabindex={send === 'hidden' ? -1 : 0} aria-hidden={send === 'hidden'}
-        aria-label={sendLabel || t('生成')} title={send === 'hidden' ? null : sendLabel || t('生成')} aria-busy={send === 'busy'}
+      <button class="cp-send" data-s={send} bind:this={btn} disabled={send !== 'ready' && send !== 'halt'} tabindex={send === 'hidden' ? -1 : 0} aria-hidden={send === 'hidden'}
+        aria-label={send === 'halt' ? t('停止') : sendLabel || t('生成')} title={send === 'hidden' ? null : send === 'halt' ? t('停止') : sendLabel || t('生成')} aria-busy={send === 'busy'}
         onpointerdown={press} onpointerleave={unpress} onpointercancel={unpress} onclick={fire}>
         <svg class="cp-ar" bind:this={arrow} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path pathLength="1" d="M12 18.5V6.2" /><path pathLength="1" d="M6.6 11.6 12 6.2l5.4 5.4" />
         </svg>
         <span class="cp-spin" aria-hidden="true"></span>
+        <span class="cp-halt" aria-hidden="true"></span>
       </button>
     </div>
   </div>

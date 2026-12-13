@@ -3,7 +3,8 @@
 // agy 对 MCP 工具一律发 session/request_permission（readOnlyHint 也不认，11-19 探针实测），而 bridge 就是 ACP 客户端、
 // 审批本来就由它答——所以没有对外副作用的那几样直接替用户点允许，不弹卡：
 //   免审批：媒体生成、界面协同、手机文件的只读三样、侧边浏览器、工作区协同、内嵌图表、查 bridge 手册、只读的 bridge 操作、
-//           看电脑（列设备 / 看屏幕 / 设备自己那个浏览器）、会话协作里只看的几样（列会话 / 读汇报 / 撤卡）、
+//           看电脑（列设备 / 看屏幕 / 设备自己那个浏览器）、会话协作里只看的几样（列会话 / 读汇报 / 撤卡）与只管自己派出去的活的两样
+//           （改自己开的子会话的模型 / 推理强度、停下它这一轮：不是开会话发消息，内核只认这个会话自己开的子会话）、
 //           手机操控里只看 / 只问 / 只记经验的动作、PR 状态、项目记忆（只碰 bridge 自己的数据目录）、插件声明为只读的工具。
 //   照常审批：共享终端（在用户看着的 shell 里敲命令）、会改东西的 bridge 操作、动手操作电脑、写 / 删手机文件、
 //           开子会话与发消息、会动手机的操控动作、改 PR 绑定 / 设置 / 分支、远程连接器（ext_*）、插件的写工具。
@@ -35,7 +36,7 @@ const ALWAYS = new Set([
   'browser', 'workspace', 'visualize_read_me', 'visualize_show_widget', 'web_search',
   'manual', 'tool_docs',
   'device_devices', 'device_inspect', 'device_browser',
-  'list_sessions', 'read_session', 'dismiss_task',
+  'list_sessions', 'read_session', 'dismiss_task', 'configure_session', 'stop_session',
   'pr_status',
   'project_memory_read', 'project_memory_write', 'project_memory_delete',
 ]);

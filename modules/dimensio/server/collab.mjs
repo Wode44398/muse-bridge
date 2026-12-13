@@ -15,7 +15,7 @@
 
 import { dimensioRuns, dimensioSessionCwd, dimensioEndedAt, dimensioRecent } from './runtime/collab-live.mjs';
 import { collabInstanceFor, familyCall as realFamilyCall, lastCtxFor, setInstanceUpHook } from './routes/harness.mjs';
-import { readSpaces, collabPolicy, spaceFor } from '@bridge/core/collab/spaces.mjs';
+import { readSpaces, collabPolicy, spaceFor, globalLimits } from '@bridge/core/collab/spaces.mjs';
 import { collabBrief } from '@bridge/core/collab/instructions.mjs';
 import { spawnTargets, labelOf } from '@bridge/core/collab/drivers.mjs';
 import { hintOf } from '@bridge/core/collab/strengths.mjs';
@@ -90,12 +90,13 @@ async function harnessKnowsV2(ctx) {
 }
 
 /**
- * 给 harness 的协作配置：{ v:2, settle:true, agents:[{ id, label, hint }], spaces:[{ path, askFirst, limits, brief, memberBrief, memory? }] }。
+ * 给 harness 的协作配置：{ v:2, settle:true, limits, agents:[{ id, label, hint }], spaces:[{ path, askFirst, limits, brief, memberBrief, memory? }] }。
+ *   limits（12-13）：账号的全局上限（四项都给，0 = 不限）——harness 给不在协作空间里的会话用；老 harness 不认这个字段。
  *   settle：这个 bridge 认「只结案」（12-06，/agent/family/send 的 settle）——harness 看到它才发；老 bridge 不带，harness 就照旧不发
  *           （老 bridge 会把它当汇报 / 回执去唤醒对方）。加字段不动版本号（老 harness 只拷认识的字段）。
  *   agents：dimensio 能派活的 bridge 那边的几家（spawnTargets，不含 dimensio 自己）；
- *   spaces：dimensio 参与的协作空间（collabPolicy(…,'dimensio').on）；limits 只给空间里配了的项（null = 都用默认值，harness 那边
- *           按它自己的常量 / 偏好）；brief = collabBrief(ctx, { agent:'dimensio', cwd: 空间路径 })——说明文字只有这一个来源；
+ *   spaces：dimensio 参与的协作空间（collabPolicy(…,'dimensio').on）；limits 是这个空间生效的四项（12-13 起：空间 ← 全局 ← 内置默认叠好，
+ *           0 = 不限；以前只给空间里配了的项）；brief = collabBrief(ctx, { agent:'dimensio', cwd: 空间路径 })——说明文字只有这一个来源；
  *           memberBrief = 同一处的组员版（member:true，harness 给子会话用）；memory = { dir, rules, memberRules }。
  * 出错的那一部分给空的，不抛。
  */
@@ -122,13 +123,15 @@ export function dimensioCollabConfig(ctx) {
       } catch { memory = null; }
       // memberBrief（12-09）：组员版协作说明（collabBrief 的 member:true），harness 给子会话用；老 harness 只拷认识的字段
       spaces.push({
-        path: s.path, askFirst: pol.askFirst === true, limits: s.limits ? { ...s.limits } : null,
+        path: s.path, askFirst: pol.askFirst === true, limits: { ...pol.limits },
         brief: collabBrief(ctx, { agent: 'dimensio', cwd: s.path }), memberBrief: collabBrief(ctx, { agent: 'dimensio', cwd: s.path, member: true }),
         ...(memory ? { memory } : {}),
       });
     }
   } catch {}
-  return { v: 2, settle: true, agents, spaces };
+  let limits = null;
+  try { limits = globalLimits(ctx); } catch { limits = null; }
+  return { v: 2, settle: true, ...(limits ? { limits } : {}), agents, spaces };
 }
 
 // 推过去的配置里有哪几个记忆目录（按账号）：dimensio 的会话开工时发现它的空间已经钉住了一个这里没有的目录，就再推一次
@@ -429,6 +432,38 @@ export const dimensioCollabDriver = {
     if (!ctx || !sid) return;
     if (isWorking) working.set(K(ctx.key, sid), Date.now());
     else working.delete(K(ctx.key, sid));
+  },
+  // 改运行设置（12-13，内核 session-family/control.mjs 的 configureFor / configureSession：父会话的 configure_session、bridge 操作
+  // chat.configure）：harness 的 /api/family/configure 落在那个会话的配置快照上，同 dimensio 输入框的型号菜单（harness
+  // session/switches.ts setSessionModel）——空闲时当场重建，在跑时这一轮照旧、下一轮开跑前重建。harness 的适配器、工具表、预算都按型号
+  // 建在会话状态上，一轮中途不换，所以恒回 'next'。model / effort 已经过 normalize 的形状校验，null = 回到默认；认不认（这个会话的厂商
+  // 有没有这个型号、auto:<档> 的调用策略开没开）由 harness 判，认不出回原因、什么都不改。老 harness 没有这个接口（404）照实说。
+  async configure(ctx, sid, opts = {}) {
+    if (!available(ctx)) return { ok: false, reason: 'dimensio 没开（或你的账号没有 dimensio），改不了 dimensio 会话' };
+    if (!ID_RE.test(String(sid || ''))) return { ok: false, reason: 'dimensio 会话 id 不对' };
+    const val = (v, n) => (v === null || v === '' ? null : String(v).slice(0, n));
+    const body = { sid };
+    if (opts.model !== undefined) body.model = val(opts.model, 120);
+    if (opts.effort !== undefined) body.effort = val(opts.effort, 20);
+    if (!('model' in body) && !('effort' in body)) return { ok: false, reason: '没有要改的：给 model 或 effort 至少一项' };
+    const OLD = '这个 dimensio 实例还没有改会话设置的接口（dimensio 重启到新版本后才有）：告诉用户去 dimensio 页里那个会话的模型选择器里改';
+    let r;
+    try { r = await call(ctx, 'configure', body, 15_000); }
+    catch (e) { return { ok: false, reason: e && e.status === 404 ? OLD : 'dimensio 那边没答：' + ((e && e.message) || e) }; }
+    if (!r || r.ok !== true) {
+      if (r && r.collabV === undefined && r.httpStatus === 404) return { ok: false, reason: OLD };
+      return { ok: false, reason: (r && r.error) || 'dimensio 没改' };
+    }
+    const notes = [];
+    if (r.running === true) notes.push('那个 dimensio 会话正在跑：这一轮按原来的设置跑完，下一轮起用新的。');
+    if (typeof r.note === 'string' && r.note) notes.push(r.note.slice(0, 300) + '。');
+    return {
+      ok: true, applied: 'next',
+      // 模型只在要改时回（回到默认时回落到的那个）；档位总回——只换模型时它会按新型号收档
+      ...(opts.model !== undefined && typeof r.model === 'string' ? { model: r.model } : {}),
+      ...(typeof r.effort === 'string' ? { effort: r.effort } : {}),
+      ...(notes.length ? { note: notes.join('') } : {}),
+    };
   },
   // 停：新协议 /api/family/stop（harness 那边第 3 期 S5c 才加；之前回「停不了」）
   async stop(ctx, sid) {

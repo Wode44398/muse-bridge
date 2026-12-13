@@ -1,7 +1,8 @@
 // 设置 ›「协作」的状态与动作（两套设置外壳共用一份，模块级单例：手机外壳一页一个组件实例，推进去的详情页和底下的列表读同一份）。
 // 数据从哪来（只经 lib/collab 的接口封装与全局 store，不碰 lib/collab 的实现）：
 //   工作空间表与能用的几家 agent：hub.workspaces / hub.agents（总览，hub 自己按 hello、collab.space、collab.agents 重拉）
-//   协作空间的完整条目（上限、记忆目录）：GET /api/collab/spaces（S4）——面板挂着时拉，collab.space 到了重拉
+//   协作空间的完整条目（上限、记忆目录）：GET /api/collab/spaces（S4）——面板挂着时拉，collab.space 到了重拉；
+//     12-13 起还带全局上限（builtin 内置默认、global 存着的），改它走 POST /api/collab/limits
 //   擅长表：GET /api/collab/agents（带 hintBy，总览里没有）
 //   记忆目录的状态（boundary 只有它说得出来）：GET /api/collab/memory?ws=
 // 写：POST /api/collab/space、POST /api/collab/agents；成功后立即重拉总览（refreshOverview），主页通览与本页同步，
@@ -14,30 +15,34 @@ import { untrack } from 'svelte';
 import { createSpaceWriter, foldIntents } from './writer.js';
 import { busOn } from '../../../lib/bus.js';
 import { t } from '../../../lib/i18n.js';
+import { agentName } from '../../../lib/collab/agents.js';
 import { uiConfirm } from '../../../lib/dialogs.js';
 import { hub, collabOn, refreshOverview } from '../../../lib/collab/hub.svelte.js';
-import { getSpaces, getAgents, getMemory, setSpace, setAgentHints, isGone } from '../../../lib/collab/api.js';
+import { getSpaces, getAgents, getMemory, setSpace, setGlobalLimits, setAgentHints, isGone } from '../../../lib/collab/api.js';
 import {
-  LIMIT_KEYS, HINT_MAX, cleanSpaces, spaceRows, rowOf, availableAgents, hintBody,
-  errorKind, normPath, samePath, baseName, parsePid, PID_LIST, PID_HINTS, pidSpace,
+  LIMIT_KEYS, HINT_MAX, cleanSpaces, spaceRows, rowOf, availableAgents, hintBody, hintRows, limitsWith, UNLIMITED,
+  errorKind, normPath, samePath, baseName, parsePid, PID_LIST, pidSpace,
 } from './core.js';
 
 /**
  * spaces：登记（cleanSpaces 规整过的）；null = 还没拿到，或服务端没有 S4（noApi）。
- * defaults / range：上限的默认值与范围（只含认得的几项）。hints：擅长表 [{ id, label, hint, hintBy }]，null = 还没拿到。
+ * defaults / range：上限的默认值与范围（只含认得的几项）。12-13：defaults = 全局生效的上限（空间里没单独设的项跟随它）；
+ *   builtin = 内置默认（全部不限）；global = 存着的全局上限（null = 都用内置默认）；hasGlobal = 服务端有全局上限这一项（老服务端没有）。
+ *   上限的值 0 = 不限。hints：擅长表 [{ id, label, hint, hintBy }]，null = 还没拿到。
  * mem：normPath(空间路径) → GET /api/collab/memory 的回包。err / busy：行键 → 一句说明 / 排着或在路上。
  * pend：normPath(空间路径) → 排队中的意图（写队列的镜像，界面叠在登记上显示）。
  * reset：行键 → 计数。这一行的改动没生效（失败、确认框取消、算不出请求体）时加一：桌面的开关与下拉自己先翻了，
  *   而它们的入参可能一直没变（例如关之前的确认被取消），只有这一处按它重挂一次回到真实状态，别的控件不动。
  */
 export const collabSet = $state({
-  spaces: null, defaults: {}, range: {}, noApi: false, loadErr: '',
+  spaces: null, defaults: {}, range: {}, builtin: {}, global: null, hasGlobal: false, noApi: false, loadErr: '',
   hints: null, hintsErr: '',
   mem: {}, err: {}, busy: {}, pend: {}, reset: {},
 });
 
-// 行键：列表上某个工作空间的开关 'ws:<键>'、「其他文件夹」'add'、详情里的 '<键>|agent:<id>' '<键>|ask' '<键>|lim:<项>'
-// '<键>|limits'（四项一起恢复默认）'<键>|mem' '<键>|off'、擅长表 'hint:<id>'
+// 行键：详情里的 '<键>|agent:<id>' '<键>|ask' '<键>|debug' '<键>|lim:<项>' '<键>|limits'（四项一起恢复默认）'<键>|mem' '<键>|off'、
+// 擅长 'hint:<id>'、全局上限 'g|lim:<项>' 'g|limits'。
+// 12-13 起列表页不再开关协作空间（设为 / 取消在四个分页侧栏的文件夹菜单里），关闭只在详情页最后一行。
 export const rk = (key, part) => key + '|' + part;
 
 /** 四个上限的名字（术语照落地方案第 6 节）。 */
@@ -48,6 +53,9 @@ export function limitName(k) {
   if (k === 'maxDepth') return t('派发层数');
   return String(k || '');
 }
+
+/** 一项上限的值在界面上的写法：0 = 不限。 */
+export const limitText = (n) => (n === UNLIMITED ? t('不限') : String(n));
 
 /** 记忆目录的来源（memorySource）在界面上的叫法。 */
 export function memorySourceName(src) {
@@ -95,6 +103,7 @@ export function loadSpaces() {
     if (my !== spacesSeq) return;
     const c = cleanSpaces(r);
     collabSet.spaces = c.spaces; collabSet.defaults = c.defaults; collabSet.range = c.range;
+    collabSet.builtin = c.builtin; collabSet.global = c.global; collabSet.hasGlobal = c.hasGlobal;
     collabSet.noApi = false; collabSet.loadErr = '';
   }, (e) => {
     if (my !== spacesSeq) return;
@@ -151,7 +160,7 @@ export function mountCollabSettings() {
 }
 
 // —— 视图 ——
-/** 列表的两组行（已开协作 / 其余工作空间）。 */
+/** 工作空间表对上登记：on = 协作空间（列表页只列这一组）；off = 其余工作空间（只用来认出直达了一个已经不是协作空间的文件夹）。 */
 export const collabRows = () => spaceRows(hub.workspaces, collabSet.spaces);
 /** 能参与的几家（总览给的这个身份能用的 agent，四家的固定顺序）。 */
 export const collabAgents = () => availableAgents(hub.agents);
@@ -164,7 +173,7 @@ export function collabTitle(pid) {
   const p = parsePid(pid);
   if (!p) return '';
   if (p.page === 'list') return t('协作');
-  if (p.page === 'hints') return t('各 agent 适合的任务');
+  if (p.page === 'hint') return agentName(p.key);
   if (p.page === 'limit') return limitName(p.limit);
   const r = rowOf(collabRows(), p.key);
   return r ? r.name : baseName(p.key);
@@ -241,11 +250,11 @@ async function write(errKey, row, intent) {
   return res.ok;
 }
 
-/** 列表 / 详情上某个工作空间的开关：开 = 登记成协作空间；关要先确认（参与名单、上限、记忆目录的设置一并清掉）。 */
-export async function toggleSpace(row, errKey = 'ws:' + row.key) {
+/** 详情页最后一行「关闭协作」：先确认（参与名单、上限、记忆目录的设置一并清掉，记忆文件保留）。回成没成。 */
+export async function turnOffSpace(row) {
+  const errKey = row ? rk(row.key, 'off') : '';
   if (!row || collabSet.busy[errKey]) return false;
-  if (!row.on) return write(errKey, row, { type: 'on' });
-  setBusy(errKey, true);   // 确认框开着时开关保持置灰（它就停在原位，不先滑过去）
+  setBusy(errKey, true);   // 确认框开着时「关闭协作」保持置灰，不接第二下
   let ok = false;
   try {
     ok = await uiConfirm(t('关闭「{name}」的协作？', { name: row.name }), {
@@ -255,9 +264,6 @@ export async function toggleSpace(row, errKey = 'ws:' + row.key) {
   if (!ok) { bumpReset(errKey); return false; }
   return write(errKey, row, { type: 'off' });
 }
-
-/** 「其他文件夹」：选好的目录直接开成协作空间。 */
-export const addSpace = (path) => (path ? write('add', { path, key: '', entry: null }, { type: 'on' }) : Promise.resolve(false));
 
 /** 拨某一家参不参与。最后一家不能关（开关置灰；万一还是点到了，算不出请求体、不发）。 */
 export const setAgent = (row, id, on) => write(rk(row.key, 'agent:' + id), row, { type: 'agent', id, on: !!on });
@@ -276,11 +282,43 @@ export function resetLimits(row) {
   return write(rk(row.key, 'limits'), row, { type: 'limits' });
 }
 
+// —— 全局上限（12-13）：整份替换，一次只发一发（下一发要按上一发落定后的全局算） ——
+const gk = (k) => 'g|lim:' + k;
+/** 全局上限有一发排着或在路上（全局那一组的控件都置灰）。 */
+export const globalBusy = () => Object.keys(collabSet.busy).some((k) => k.startsWith('g|'));
+async function writeGlobal(errKey, limits) {
+  if (globalBusy()) { bumpReset(errKey); return false; }
+  setBusy(errKey, true);
+  setErr(errKey, '');
+  try {
+    const r = await setGlobalLimits(limits);
+    // 回包换进来：defaults（空间里跟随全局的那几项）当场跟着变；随后的 collab.space 事件会再拉一次整份
+    const c = cleanSpaces({ defaults: r && r.defaults, range: collabSet.range, builtin: collabSet.builtin, global: r && r.global });
+    if (Object.keys(c.defaults).length) collabSet.defaults = c.defaults;
+    collabSet.global = c.global;
+    return true;
+  } catch (e) {
+    setErr(errKey, errMsg(e));
+    bumpReset(errKey);
+    return false;
+  } finally {
+    setBusy(errKey, false);
+  }
+}
+/** 改一项全局上限；value 为 null = 这一项回内置默认。 */
+export function setGlobalLimit(k, value) {
+  const r = limitsWith(collabSet.global, k, value, collabSet.builtin, collabSet.range);
+  if (!r.ok) { setErr(gk(k), t('超出可选范围')); bumpReset(gk(k)); return Promise.resolve(false); }
+  return writeGlobal(gk(k), r.limits);
+}
+/** 四项全局上限一起回内置默认。 */
+export function resetGlobalLimits() {
+  for (const k of LIMIT_KEYS) setErr(gk(k), '');
+  return writeGlobal('g|limits', null);
+}
+
 /** 钉住记忆目录（绝对路径）；dir 为 '' = 恢复自动判定。 */
 export const setMemoryDir = (row, dir) => write(rk(row.key, 'mem'), row, { type: 'mem', dir: String(dir || '') });
-
-/** 详情页最后一行「关闭协作」（同列表上的开关，先确认）。 */
-export const turnOffSpace = (row) => toggleSpace({ ...row, on: true }, rk(row.key, 'off'));
 
 /** 改擅长表的一句；text 为空 = 恢复默认。超长的不发。 */
 export async function saveHint(id, text) {
@@ -305,12 +343,16 @@ export async function saveHint(id, text) {
 }
 
 // —— 设置搜索的条目（两套外壳各一种写法；只列此刻看得见的：这套功能开着，协作空间取总览里已开的） ——
+// 擅长那几行：拿到擅长表就照它（列表页画的就是它），设置还没打开过时先用总览里能用的几家
+const hintIds = () => (collabSet.hints ? hintRows(collabSet.hints).map((a) => a.id) : collabAgents());
 /** 手机外壳（settings/ios/search.svelte.js 的 add(标题, 页面栈, { path, k, kw })）。 */
 export function collabTouchIndex(add) {
   if (!collabOn()) return;
   const P = [t('协作')];
   add(t('协作'), [PID_LIST], { kw: t('协作空间 跨 agent 派发 共用记忆 collaboration') });
-  add(t('各 agent 适合的任务'), [PID_LIST, PID_HINTS], { path: P, kw: t('擅长 分工') });
+  for (const k of LIMIT_KEYS) add(limitName(k), [PID_LIST], { path: [...P, t('全局上限')], k: 'glim:' + k, kw: t('全局上限') + ' ' + t('不限') });
+  // 「各 agent 擅长」：一家一行，命中时列表页那一行亮两下
+  for (const id of hintIds()) add(agentName(id), [PID_LIST], { path: [...P, t('各 agent 擅长')], k: 'hint:' + id, kw: t('擅长 分工 适合的任务') });
   for (const r of spaceRows(hub.workspaces, null).on) {
     const st = [PID_LIST, pidSpace(r.key)], sp = [...P, r.name];
     add(r.name, st, { path: P, kw: t('协作空间') + ' ' + r.path });
@@ -326,7 +368,8 @@ export function collabDeskIndex() {
   if (!collabOn()) return [];
   const out = [
     { sec: 'collab', id: 'collab', label: t('协作空间'), keys: t('协作 跨 agent 派发 共用记忆 collaboration') },
-    { sec: 'collab', sub: 'hints', id: 'collab-hints', label: t('各 agent 适合的任务'), keys: t('擅长 分工') },
+    ...LIMIT_KEYS.map((k) => ({ sec: 'collab', id: 'collab-glim:' + k, label: t('全局上限') + ' · ' + limitName(k), keys: t('上限') + ' ' + t('不限') })),
+    ...hintIds().map((id) => ({ sec: 'collab', id: 'collab-hint:' + id, label: t('各 agent 擅长') + ' · ' + agentName(id), keys: t('擅长 分工 适合的任务') })),
   ];
   for (const r of spaceRows(hub.workspaces, null).on) {
     const sub = 'sp:' + r.key, at = (s) => r.name + ' · ' + s;

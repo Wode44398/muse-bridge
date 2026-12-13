@@ -29,10 +29,15 @@ export default {
   "给会话发消息": "Message a session",
   "查看相关会话": "List related sessions",
   "读会话回复": "Read a session’s reply",
+  "改会话设置": "Change a session’s settings",
+  "停下会话": "Stop a session",
   // 后端下发的工具结果行（server/tools/sessions.ts，ToolRow 里 tr()）
   "已开出子会话「{title}」": "Started the child session “{title}”",
   "已开出 Claude 会话「{title}」": "Started the Claude session “{title}”",
   "已送达": "Delivered",
+  "未在运行": "Not running",
+  "已改子会话「{title}」的设置": "Changed the settings of the child session “{title}”",
+  "已停下子会话「{title}」": "Stopped the child session “{title}”",
   "{n} 个相关会话": { one: "{n} related session", other: "{n} related sessions" },
   "还没有回复": "No reply yet",
 

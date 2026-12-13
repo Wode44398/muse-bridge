@@ -74,6 +74,19 @@ export function takeNext(genKey, sid, id = '') {
   return item || null;
 }
 
+// 排着的几条改用新的模型 / 思考档（父会话 configure_session 改了这个会话的设置，collab.mjs 驱动的 configure）：
+// 它们入队时带的是当时界面选择器上的值，不改的话收尾后接着跑的那一轮又换回旧的。patch = { model?, thoughtLevel? }；返回改了几条
+export function retuneQueued(genKey, sid, patch = {}) {
+  const list = queues.get(qkey(genKey, sid));
+  if (!list || !list.length) return 0;
+  const set = {};
+  if (typeof patch.model === 'string' && patch.model) set.model = patch.model;
+  if (typeof patch.thoughtLevel === 'string' && patch.thoughtLevel) set.thoughtLevel = patch.thoughtLevel;
+  if (!Object.keys(set).length) return 0;
+  for (const item of list) item.opts = { ...(item.opts || {}), ...set };
+  return list.length;
+}
+
 // 整队取走（退回给客户端）
 export function drainQueue(genKey, sid) {
   const k = qkey(genKey, sid);

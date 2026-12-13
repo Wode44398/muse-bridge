@@ -9,7 +9,7 @@ import { memoryTools } from './tools/memory.mjs';
 import { fileTools } from './tools/files.mjs';
 import { shellTools } from './tools/shell.mjs';
 import { repoTools } from './tools/repo.mjs';
-import { bridgeOpsTools, opAccess } from './tools/bridge-ops.mjs';
+import { bridgeOpsTools, opAccess, fullOnlyOp } from './tools/bridge-ops.mjs';
 import { delegateTools, delegateSummary } from './tools/delegate.mjs';
 import { phoneTools, PHONE_READ_ACTIONS, PHONE_SELF_CONFIRM } from './tools/phone.mjs';
 import { hostedTools } from './hosted.mjs';
@@ -30,6 +30,7 @@ const NATIVE_RISK = {
   edit_file: (c, a) => ({ title: '在服务器上改文件', summary: `${a.path}${a.replace_all ? '（全部替换）' : ''}`, detail: `- ${String(a.old_string || '').slice(0, 700)}\n+ ${String(a.new_string || '').slice(0, 700)}`, key: 'edit_file' }),
   run_command: (c, a) => ({ title: '在服务器上跑命令', summary: oneLine(a.command, 500), detail: `${a.shell || (process.platform === 'win32' ? 'powershell' : 'bash')} · ${a.cwd || c.ctx.cwd}${a.background ? ' · 后台' : ''}`, key: 'run_command' }),
   bridge_call: (c, a) => {
+    if (c.scope !== 'full' && fullOnlyOp(String(a.op || ''))) return null;   // 本档不给的操作执行时直接拒，不必先弹一张注定作废的卡
     const fileOp = /^files\./.test(String(a.op || '')) && a.args && ['path', 'from', 'to', 'dir'].some((k) => a.args[k] && sensitive(c, a.args[k]));
     if (opAccess(a.op) === 'read' && !fileOp) return null;
     return { title: fileOp ? `bridge 操作 ${a.op}（敏感文件）` : `bridge 操作 ${a.op}`, summary: briefArgs(a.args, 400), key: 'bridge_call:' + a.op };

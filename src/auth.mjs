@@ -14,6 +14,7 @@
 // 老客户端仍拿主令牌当 Bearer 用——照认，行为不变。
 
 import { timingSafeEqual, createHash } from 'node:crypto';
+import { INTERNAL_IDENTITY } from './runtime/identity.mjs';
 
 const sha256hex = (s) => createHash('sha256').update(String(s)).digest('hex');
 
@@ -82,8 +83,13 @@ export function createAuth(token, noAuth, { tokenHash = '', isAdminSession = nul
   // 显式凭据（Bearer / 白名单 ?token=）先于环境 cookie：本机存了几个账号快捷切换时，切到普通账号的页面带的是
   // 那个账号的 Bearer，浏览器里可能还残留着管理员的 bridge_auth cookie——以前 cookie 也算管理员凭据，切过去仍是管理员。
   // 现在显式凭据是一张有效的账号会话 → 不是管理员（只会降权）；显式凭据无效 / 没带 → 照旧看 cookie。
+  // 12-13：进程内请求（agent 接口经 internalRequest 调现成路由，身份挂在 INTERNAL_IDENTITY 这个 Symbol 上，网络伪造不了）
+  // 带的是主机管理员身份时也算管理员凭据——主机自己的 agent 要能像人一样操作控制台（用户、邀请、额度、号池……）。
+  // 成员身份（kind 'user'）照旧不是；「只认本机直连」的那几个动作还看 socket，进程内请求的地址是文档保留段，过不了。
   function adminCredential(req) {
     if (noAuth) return { via: 'noauth', token: '' };
+    const iid = req && req[INTERNAL_IDENTITY];
+    if (iid) return iid.kind === 'admin' ? { via: 'internal', token: '' } : null;
     const explicit = [bearerToken(req), queryToken(req)].filter(Boolean);
     for (const c of explicit) if (tokenMatches(c)) return { via: 'master', token: c };
     for (const c of explicit) if (sessionMatches(c)) return { via: 'session', token: c };

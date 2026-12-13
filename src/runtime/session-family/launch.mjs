@@ -3,7 +3,8 @@
 import { findGenBySession } from '../gen.mjs';
 import { replayChat } from '../claude-queue.mjs';
 import { chatPrefsFor } from '../chat-prefs.mjs';
-import { MAX_LIVE, START_WAIT_MS, MAX_MSG, replayFor, started, launching } from './state.mjs';
+import { START_WAIT_MS, MAX_MSG, replayFor, started, launching } from './state.mjs';
+import { globalCaps } from '../../collab/spaces.mjs';
 import { bump, liveFamilyTurns } from './wake.mjs';
 
 // 请求体：用目标会话自己记住的模型 / effort / fast（别把发消息那方的选择带过去）。
@@ -48,10 +49,10 @@ export function applySpawnEffort(body, effort) {
 }
 
 // 在服务端发起一轮（重放 /api/chat），等它真的开跑。返回 { ok, reason }。
-// maxLive：同时在跑的上限（默认原常量；协作空间里按空间配的）；identity：调用方认好的身份（没记到真人请求时用它现拼重放头）
+// maxLive：同时在跑的上限（不给 = 账号的全局上限；协作空间里按空间配的；不限 = Infinity）；identity：调用方认好的身份（没记到真人请求时用它现拼重放头）
 // whole：message 是内核自己拼出来的整段（信封 / 收件箱整包）——按实际长度放行，不能被 maxLen 拦腰截掉闭合标签与提示（审查 K3）。
 // 会话间消息的正文已按 MAX_MSG 封顶，但派子会话的任务说明 / 背景没有上限（Claude 的 start_session 那边也不限），首条多长就送多长。
-export async function startTurn(ctx, sid, { message, body, family, isNew = false, maxLen = MAX_MSG, maxLive = MAX_LIVE, identity = null, whole = false }) {
+export async function startTurn(ctx, sid, { message, body, family, isNew = false, maxLen = MAX_MSG, maxLive = globalCaps(ctx).maxLive, identity = null, whole = false }) {
   const rp = replayFor(ctx, identity);
   if (!rp) return { ok: false, code: 'identity', reason: '找不到可用的登录身份（服务刚重启、还没有人发过消息）' };
   if (liveFamilyTurns(ctx.key, ctx) >= maxLive) return { ok: false, code: 'live', reason: `同时在跑的会话间任务已到上限（${maxLive} 个），等其中一个停下再试` };

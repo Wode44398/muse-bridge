@@ -424,9 +424,15 @@ export function toolVerb(tool) {
       return R('Read session', 'Reading session', 'Failed to read session', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
     case 'mcp__sessions__list_sessions':
       return R('Listed sessions', 'Listing sessions', 'Failed to list sessions');
-    // 项目对话（协调者）才有的三个：停下讨论串、标已解决 / 重新打开、查它的 PR
+    // 停下子会话（12-13 起所有会话都有）；标已解决 / 重新打开、查 PR 只在项目对话
     case 'mcp__sessions__stop_session':
       return R('Stopped session', 'Stopping session', 'Failed to stop session', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
+    // 改自己开的子会话的设置（12-13）：只改一样时照官方 set_session_* 的说法，几样一起改统称 settings
+    case 'mcp__sessions__configure_session': {
+      const keys = ['model', 'effort', 'permission_mode', 'speed', 'output_style', 'ultracode'].filter((k) => input[k] !== undefined && input[k] !== null);
+      const what = keys.length === 1 ? { model: 'model', effort: 'effort', permission_mode: 'permission mode', speed: 'speed', output_style: 'output style', ultracode: 'Ultracode' }[keys[0]] : 'settings';
+      return R(`Changed session ${what}`, `Changing session ${what}`, `Failed to change session ${what}`, norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
+    }
     case 'mcp__sessions__mark_resolved':
       return input.resolved === false
         ? R('Reopened thread', 'Reopening thread', 'Failed to reopen thread', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } })

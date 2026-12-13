@@ -6,7 +6,7 @@ import { driverAvailable, labelOf } from '../../collab/drivers.mjs';
 import { updateCall, callById, isCollecting, CALL_RE } from '../../collab/calls.mjs';
 import { crossAgent, composeInbox } from './envelopes.mjs';
 import { isProjectSession } from '../project-mode.mjs';
-import { MAX_STREAK, NOTE_CHARS, REPORT_CHARS, withArtifacts, PARENT_AGENT_RE, K, inbox, streak, replayByKey, setStreak, ensureFamilyLoaded, persistSoon, enabled, startedForeign } from './state.mjs';
+import { NOTE_CHARS, REPORT_CHARS, withArtifacts, PARENT_AGENT_RE, K, inbox, streak, replayByKey, setStreak, ensureFamilyLoaded, persistSoon, enabled, startedForeign } from './state.mjs';
 // 要长汇报时读多少正文来找后文提到的文件（withArtifacts）；只是读的上限，交出去的仍按 REPORT_CHARS 截
 const FULL_REPORT_READ = 20_000;
 // NOTE_CHARS 照原样截（逐字不变）；更长的走 withArtifacts
@@ -15,12 +15,13 @@ import { familyLink, driverFor, ownInboxOf, isThenable, dirOf, linkExtra, resolv
 import { stateOf, lastReport } from './status.mjs';
 import { insertRunning, msgCalls, wakeSoon, push, scheduleWake } from './wake.mjs';
 import { withBoard, groupAttached } from './group-hooks.mjs';
+import { limitsFor } from './limits.mjs';
 
 // 消息信封（拼法、防伪、回执块）在 session-family/envelopes.mjs
 
 // —— 一轮的开始 / 结束（claude.mjs 调）——
 // 每轮开跑前：真人发话就把「连续自动续」清零，并把攒着没送出去的会话消息附在这条后面。
-// auto = 额度重置后的自动续跑（limit-resume 重放）：不是用户发话，「每条用户消息之后最多自动开 4 个」的计数不清零。
+// auto = 额度重置后的自动续跑（limit-resume 重放）：不是用户发话，「直接开始」档每条用户消息之后的自动名额计数不清零。
 export function familyTurnStart(ctx, sid, family, limitReplay, { auto = false } = {}) {
   if (!enabled(ctx) || !sid) return null;
   const k = K(ctx.key, sid);
@@ -32,7 +33,7 @@ export function familyTurnStart(ctx, sid, family, limitReplay, { auto = false } 
   }
   if (limitReplay && limitReplay.headers) replayByKey.set(ctx.key, limitReplay);
   if (streak.delete(k)) persistSoon(ctx.key);
-  if (!auto) resetAutoStarts(ctx, sid);   // 「直接开始」档每条用户消息之后最多自动开 4 个（session-proposals.mjs）
+  if (!auto) resetAutoStarts(ctx, sid);   // 「直接开始」档每条用户消息之后的自动名额（session-proposals.mjs，默认不限）
   attachedCalls.delete(k);
   const items = inbox.get(k);
   if (!items || !items.length) return null;
@@ -76,7 +77,7 @@ export function familyPeerTurn(ctx, sid) {
   try { ensureFamilyLoaded(ctx); } catch {}
   const k = K(ctx.key, sid);
   const n = streak.get(k) || 0;
-  if (n >= MAX_STREAK) return false;
+  if (n >= limitsFor(ctx, sid).maxStreak) return false;
   setStreak(k, n + 1);
   persistSoon(ctx.key);
   return true;

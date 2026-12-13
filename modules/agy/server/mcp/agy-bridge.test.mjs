@@ -1162,7 +1162,7 @@ test('11-20 接入复查：改口补漏、不可用原因、系统提示按类�
   const p3 = s.buildEffectiveAgySystemPrompt({}, { hasBridgeTools: true, localCategories: [], hubGroups: ['bridge', 'workspace'] });
   assert.ok(!p3.includes('生成媒体') && p3.includes('tool_docs') && /Claude 分页的会话/.test(p3));
 
-  // bridge 的 call：经 agy 中枢调来的按「同机 agent 实例」对待，不能给自己开 Media Studio 的放行
+  // bridge 的 call：经 agy 中枢调来的带 agy 身份；12-13（932）起同机 agent 实例和 Claude 一样能改这组设置，不再被拒
   const { makeBridgeMcp } = await import('@bridge/core/mcp/bridge-tools.mjs');
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
@@ -1176,8 +1176,7 @@ test('11-20 接入复查：改口补漏、不可用原因、系统提示按类�
     finally { await client.close(); await server.instance.close(); }
   };
   const asAgy = await callVia('agy');
-  assert.equal(asAgy.isError, true);
-  assert.match(asAgy.content[0].text, /同机 agent 实例不能改这组设置/);
+  assert.ok(!/同机 agent 实例/.test(asAgy.content[0].text), 'agy 不再被同机 agent 限制拒：' + asAgy.content[0].text);
   const asClaude = await callVia('');
   assert.ok(!/同机 agent 实例/.test(asClaude.content[0].text), 'Claude 自己不受这条限制（照旧）');
 });

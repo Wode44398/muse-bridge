@@ -2,7 +2,8 @@
 //
 // 双源：服务端 sidecar（src/runtime/chat-prefs.mjs，随 /api/session 和 /api/sessions
 // 下发，跨设备一致）+ 这里的 localStorage 镜像（杀后台冷启动/离线也能立刻恢复，
-// 不用等隧道往返）。合并规则：谁的 at 新听谁的。
+// 不用等隧道往返）。合并规则见 absorbServerPrefs：服务端为准，只有本机挑了、服务端还没确认的
+// 选择（pend）在比服务端那份新时先留着。
 //
 // 纯存储模块——不 import 任何 state（state.svelte.js 反过来要 import 它取启动默认，
 // 别造环）。快照页（IS_CSNAP）由调用方负责不写不读。
@@ -42,10 +43,11 @@ export function lastPrefs() {
 }
 
 // 本地记一笔（选择器变更 / 发送时）。id 为空 = 只更新 last（新会话 id 还没回来）。
+// 会话条目带 pend：这是本机挑的、服务端还没确认的选择（没发出去，或刚发出去服务端还没记上）。
 export function notePrefs(id, p) {
   const s = load();
   const entry = { model: p?.model || null, effort: p?.effort || null, ultracode: !!p?.ultracode, speed: normTier(p?.speed, p?.fast === true), at: Date.now() };
-  if (id) s.sessions[id] = entry;
+  if (id) s.sessions[id] = { ...entry, pend: true };
   s.last = { ...entry, ultracode: false };
   const ids = Object.keys(s.sessions);
   if (ids.length > CAP) {
@@ -55,19 +57,27 @@ export function notePrefs(id, p) {
   save();
 }
 
-// 服务端下发的该会话偏好并入本地（服务端 at 更新才覆盖——本机刚改过的选择不被旧值顶掉）。
-// 返回 true = 本地这条真的变了（调用方据此决定要不要把输入栏芯片换过去）。
+// 两份选择是不是同一个（只比选择本身，不比时刻）
+export function samePrefs(a, b) {
+  const x = norm(a), y = norm(b);
+  return !!x && !!y && x.model === y.model && x.effort === y.effort && x.ultracode === y.ultracode && x.speed === y.speed;
+}
+
+// 服务端下发的该会话偏好并入本地。服务端为准：它记的就是这个会话下一轮真正会用的（每次发送都记，跨设备一致）。
+// 只有本机挑的、服务端还没确认的选择（pend）在比服务端那份新时先留着——人刚改完还没发，或刚发出去服务端还没记上；
+// 服务端回来的和它一样 = 确认了，pend 清掉。以前一律「谁的 at 新听谁的」：本机任何一次误写（12-13：挂直播途中点了
+// 新对话，重放把新对话默认的 Opus 记到了正跑着 Fable 的会话上）都比服务端新，从此永远顶住服务端，芯片一直错。
+// 没有 pend 的老条目照服务端的来，这类坏条目下次并入时自己就好了。
+// 返回 true = 本地这条的选择真的变了。
 export function absorbServerPrefs(id, p) {
   if (!id || !p) return false;
   const s = load();
   const cur = s.sessions[id];
-  if (!cur || (p.at || 0) >= (cur.at || 0)) {
-    const next = norm(p);
-    const changed = !cur || JSON.stringify(norm(cur)) !== JSON.stringify(next);
-    s.sessions[id] = next; save();
-    return changed;
-  }
-  return false;
+  const next = norm(p);
+  if (cur && cur.pend && !samePrefs(cur, next) && (p.at || 0) < (cur.at || 0)) return false;
+  const changed = !cur || !samePrefs(cur, next);
+  if (changed || cur.pend || (cur.at || 0) !== next.at) { s.sessions[id] = next; save(); }
+  return changed;
 }
 
 // 服务端下发的 last 并入（别的设备上最近的选择也能当本机新对话默认）。

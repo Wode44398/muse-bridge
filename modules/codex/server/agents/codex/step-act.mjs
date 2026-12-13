@@ -13,7 +13,8 @@
 //   mcp            → other（obj = 服务.工具）
 //   bridge_tool    会话协作（命名空间 bridge_sessions）：start_session → plan（obj = 标题）；send_message → plan（obj = 发给谁：只留
 //                  派生时起的名字，parent / 会话 id 这类内部写法不显示，核心 collab/step.mjs targetObj）；
-//                  read_session → read（obj 同上）；list_sessions → read（obj 空）；dismiss_task 照旧 other。
+//                  read_session → read（obj 同上）；list_sessions → read（obj 空）；configure_session / stop_session → plan
+//                  （obj 同 send_message）；dismiss_task 照旧 other。
 //                  bridge.call 的 op collab.board_set → plan（obj 空）；其余 bridge 工具 / 操作 → other（obj = 工具名）
 //   dynamic_tool   → other（obj = 工具名）
 //   （Codex 没有「装载 / 查找工具」这类内部动作的条目，不用排除）
@@ -51,7 +52,9 @@ function bridgeToolAct(t) {
   if (t.namespace === 'bridge_sessions') {
     switch (t.tool) {
       case 'start_session': return { act: 'plan', obj: clip(a.title) };
-      case 'send_message': return { act: 'plan', obj: targetObj(a.to) };
+      case 'send_message':
+      case 'configure_session':
+      case 'stop_session': return { act: 'plan', obj: targetObj(a.to) };
       case 'read_session': return { act: 'read', obj: targetObj(a.to) };
       case 'list_sessions': return { act: 'read', obj: '' };
       default: return null;

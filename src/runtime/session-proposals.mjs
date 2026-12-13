@@ -281,7 +281,11 @@ export function forgetProposals(ctx, sid) {
 
 // —— 「直接开始」档的计数：自用户上一条消息起这个会话自动开了几个（内存；用户一发话清零）——
 const autoStarts = new Map();   // key|sid -> n
-export const AUTO_MAX = 4;
+// 每条用户消息之后最多自动开几个：12-13 起默认不限（Infinity）——没人在场的轮里超了退回的卡没人点，等于卡死；
+// 和协作四项上限默认不限同一口径（同时在跑 / 子会话数 / 层数照旧由 spawnLimit 管）。测试里用 _setAutoMax 换成有限值
+export let AUTO_MAX = Infinity;
+/** 测试用：换掉自动名额（null = 回到不限）。 */
+export function _setAutoMax(n) { AUTO_MAX = n == null ? Infinity : n; }
 export const autoStartCount = (ctx, sid) => autoStarts.get(ctx.key + '|' + sid) || 0;
 export function noteAutoStart(ctx, sid) { const k = ctx.key + '|' + sid; autoStarts.set(k, (autoStarts.get(k) || 0) + 1); }
 // 先占的名额没用上（没开起来）：还回去

@@ -16,14 +16,19 @@
 //          一轮收尾（含出错分支）→ familyAgentTurnEnded；「本体说完、后台在干活」可能停下了 → familyAgentSettled（内核没有这个出口时不调）。
 //          钩子在本文件导入时登记到 turn-hooks.mjs。
 //   state：'background' 只算「后台真的还在干活」（subagent-monitor.mjs backgroundWorking：口径同 backgroundBusy，加 10 分钟封顶）。
+//   configure（12-13）：父会话改它开的这个会话之后几轮的模型 / 思考档（configure_session），见文件末尾 configureAgySession。
 
 import path from 'node:path';
-import { getLiveGens, findGenBySession } from '@bridge/core/runtime/gen.mjs';
+import { getLiveGens, findGenBySession, genEmit } from '@bridge/core/runtime/gen.mjs';
+import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { familyAgentTurnStart, familyAgentTurnEnded } from '@bridge/core/runtime/session-family.mjs';
 // familyAgentSettled 是内核后加的出口：按命名空间取、可选调用，内核还没有它时不报错
 import * as sessionFamily from '@bridge/core/runtime/session-family.mjs';
 import { AGY_LABEL, agyGenKey, pendingOf, runView, publishAgySessions } from './presence.mjs';
-import { getSessionMeta, readSessionMetaMap, loadAgySessionDetail, noteSessionMeta, sessionTitleOf } from './sessions.mjs';
+import { getSessionMeta, readSessionMetaMap, loadAgySessionDetail, noteSessionMeta, sessionTitleOf, rememberSessionConfig } from './sessions.mjs';
+import { loadAgySettings } from './settings.mjs';
+import { extractConfigSummary } from './events.mjs';
+import { retuneQueued } from './queue.mjs';
 import { listProjects, authorizeProjectPath } from './projects.mjs';
 import { foldAgyPath } from './paths.mjs';
 import { collabMonitors, backgroundWorking } from './subagent-monitor.mjs';
@@ -277,12 +282,16 @@ function agyCollabWrite() {
         efforts: es.length ? es.map((x) => ({ id: x.value, label: x.name || x.value })) : (cap.efforts || []).map((e) => ({ id: e.id, label: e.name || e.id })),
       };
     },
-    // 模型 / 档位按 agy 的口径认：认不出的丢掉、在 note 里说一声
+    // 模型 / 档位按 agy 的口径认：认不出的丢掉、在 note 里说一声。
+    // 思考档的可选集随模型变，目录里那份只是最近碰过的那个会话的模型的（12-13：给 Carbon 的目录认 xhigh 会把「换成 Hydrogen + xhigh」整个拒掉）：
+    // 再并上静态表里的全部档位；目标模型到底给不给这一档，由开会话 / configure 时按那个会话自己的配置项把关
     normalize(ctx, { model, effort } = {}) {
       let opts = [];
       try { opts = acpPrimary(ctx)?.lastCatalog?.configOptions || []; } catch { opts = []; }
       const m = pickValue(configValues(opts, 'model'), model);
-      const e = pickValue(configValues(opts, 'thought_level'), effort);
+      const levels = configValues(opts, 'thought_level');
+      const known = levels.length ? [...levels, ...((CAPABILITIES.agy || {}).efforts || []).map((x) => ({ value: String(x.id), name: String(x.name || '') }))] : levels;
+      const e = pickValue(known, effort);
       const notes = [];
       if (m.miss) notes.push(`Antigravity 不认 model「${m.miss}」，按它的默认模型开。`);
       if (e.miss) notes.push(`Antigravity 不认 effort「${e.miss}」，按模型自己的思考档开。`);
@@ -371,6 +380,112 @@ function agyCollabWrite() {
         return { ok: true, wasRunning: false };
       } catch (e) { return { ok: false, wasRunning: !!g, reason: String(e?.message || e) }; }
     },
+    configure: (ctx, sid, opts) => configureAgySession(ctx, sid, opts),
+  };
+}
+
+// ── 改运行设置（父会话的 configure_session，12-13）──────────────────────────────
+// 内核 session-family/control.mjs configureFor 认过写法后交过来（约定见核心 collab/drivers.mjs 文件头）：不发消息、不停这一轮，
+// 让这个会话之后的轮按新的 model / thought_level 跑。opts.model / opts.effort 已按上面的 normalize 认过；
+// null = 回到 Antigravity 设置里的默认模型 / 默认思考档；没给的键不改。
+//   · 会话挂在 agy 进程里（空闲挂着、或正在跑）：经 ACP session/set_config_option 当场对这个会话设——和用户在 agy 页的选择器里换
+//     走同一个口（acp/client.mjs setConfigOption，/api/agy/config）。ACP 没规定在跑的那一轮剩下的步骤换不换（agy 也不回报），
+//     所以在跑时照实回 'next'，note 里说清；
+//   · 没挂着：不为改设置去挂载（session/resume 要现起 worker，好几秒），只记下来，下一轮开跑时 runAgyChat 按它补发（applyDesiredConfig）；
+//   · 两种都写进会话侧车表 meta.config（下一轮的 desiredConfig 从这里来），排着的消息一并改（queue.mjs retuneQueued）。
+// 只换模型时：原来的思考档新模型还提供就设回去（agy 换模型会把思考档重置成那一组的默认档；同前端 setAgySpeed）。
+// 开着这个会话的设备：在跑 → 往这一轮的流里补一帧 config（前端 syncConfigFromSnapshot，选择器跟上）；
+// 空闲 → 总线 agy.bg_update（why:'config'），开着它的那一页静默对账（会话详情的指纹含侧车表，取回来的就是新设置）。
+// agy 没有专门的「会话设置变了」总线事件（用户在选择器里换也不广播），这里借后台收尾的那个对账口。
+async function configureAgySession(ctx, sid, opts = {}) {
+  if (!available(ctx)) return { ok: false, reason: 'Antigravity 没开（或你的账号没有 Antigravity），改不了那个会话' };
+  const id = String(sid || '');
+  if (!AGY_SESSION_ID_RE.test(id)) return { ok: false, reason: '不是 Antigravity 的会话 id' };
+  const wantModel = opts.model !== undefined;
+  const wantEffort = opts.effort !== undefined;
+  const settings = loadAgySettings(ctx.agyDir);
+  const model = wantModel ? String(opts.model || settings.defaultModel || '').trim().slice(0, 120) : '';
+  const thought = wantEffort ? String(opts.effort || settings.defaultThoughtLevel || '').trim().slice(0, 40) : '';
+  if (!model && !thought) return { ok: false, reason: '没有要改的：给 model 或 effort 至少一项。' };
+  const meta = getSessionMeta(ctx.agyDir, id);
+  if (meta?.deleted) return { ok: false, reason: '这个 Antigravity 会话已经删除' };
+  const g = liveGen(ctx, id);
+  let client = null;
+  try { client = acpFor(ctx, id); } catch { client = null; }
+  const mounted = client?.getMountedSnapshot?.(id) || null;
+  if (!meta && !g && !mounted) return { ok: false, reason: '找不到这个 Antigravity 会话（可能已删除）' };
+
+  const notes = [];
+  if (wantModel && !opts.model) notes.push(`model 回到默认：Antigravity 设置里的默认模型 ${model}。`);
+  if (wantEffort && !opts.effort) notes.push(`effort 回到默认：Antigravity 设置里的默认思考档 ${thought}。`);
+  let final = { model: model || null, thoughtLevel: thought || null };
+  let liveOpts = null;
+  if (mounted) {
+    try {
+      const before = extractConfigSummary(mounted.configOptions || [], mounted.modes, mounted.models);
+      let res = null;
+      if (model && model !== before.model) res = await client.setConfigOption(id, 'model', model);
+      const cur = () => res?.configOptions || client.getMountedSnapshot?.(id)?.configOptions || mounted.configOptions || [];
+      // 要设的思考档：给了就用给的；只换了模型就设回原来的
+      const keep = thought || (model ? before.thoughtLevel || '' : '');
+      if (keep) {
+        const offered = configValues(cur(), 'thought_level').map((x) => x.value);
+        const now = extractConfigSummary(cur()).thoughtLevel || '';
+        const which = model || before.model || '';
+        if (!offered.length) {
+          if (thought) notes.push(`模型 ${which} 没有思考档，effort 没有设。`);
+        } else if (!offered.includes(keep)) {
+          notes.push(thought ? `模型 ${which} 不提供思考档「${keep}」，按它眼下的「${now}」。` : `新模型不提供原来的思考档「${keep}」，按它的「${now}」。`);
+        } else if (now !== keep) {
+          // 模型已经换上了：思考档设不上只照实说，不把整次说成没改
+          try { res = await client.setConfigOption(id, 'thought_level', keep); }
+          catch (e) { if (!res) throw e; notes.push(`思考档「${keep}」没设上（${String(e?.message || e).slice(0, 120)}），按它眼下的「${now}」。`); }
+        }
+      }
+      liveOpts = cur();
+      const s = extractConfigSummary(liveOpts);
+      final = { model: s.model || final.model, thoughtLevel: s.thoughtLevel || null };
+    } catch (e) {
+      return { ok: false, reason: `Antigravity 没接受这次设置：${String(e?.message || e).slice(0, 200)}` };
+    }
+  } else if (client?.knownSessions?.has?.(id)) {
+    // 这个进程认得它（挂过、被收起了）：下次挂载时补发的那份也换成新的
+    try { client.rememberSession(id, { desiredConfig: { ...(model ? { model } : {}), ...(thought ? { thought_level: thought } : {}) } }); } catch {}
+  }
+
+  // 下一轮的 desiredConfig 从侧车表来：写进去（没设上的思考档不写）
+  try {
+    rememberSessionConfig(ctx.agyDir, id, {
+      ...(final.model ? { model: final.model } : {}),
+      ...(final.thoughtLevel ? { thought_level: final.thoughtLevel } : {}),
+    });
+  } catch (e) { return { ok: false, reason: `记不下这个会话的设置：${e?.message || e}` }; }
+  try {
+    retuneQueued(agyGenKey(ctx.key || 'admin'), id, {
+      ...(model && final.model ? { model: final.model } : {}),
+      ...(thought && final.thoughtLevel ? { thoughtLevel: final.thoughtLevel } : {}),
+    });
+  } catch {}
+
+  // 开着这个会话的设备跟上
+  if (g) {
+    if (final.model) g.collabModel = final.model;
+    if (liveOpts) {
+      try { genEmit(g, { type: 'config', sessionId: id, configOptions: liveOpts, model: final.model, thoughtLevel: final.thoughtLevel }); } catch {}
+      notes.push('它正在跑：新设置已经交给 Antigravity，这一轮余下的步骤换不换由 Antigravity 决定，下一轮一定按新的跑。');
+    } else {
+      notes.push('它这一轮正在开跑（会话还在挂载）：这一轮按开跑时的设置，下一轮按新的跑。');
+    }
+  } else {
+    try { busPublish(ctx.key, { type: 'agy.bg_update', sessionId: id, why: 'config' }); } catch {}
+  }
+  return {
+    ok: true,
+    applied: 'next',
+    ...(wantModel ? { model: final.model } : {}),
+    // 只换了模型、会话挂着：新模型落到的思考档也报回去（agy 换模型会动它）
+    ...(wantEffort || (wantModel && mounted && final.thoughtLevel) ? { effort: final.thoughtLevel } : {}),
+    ...(notes.length ? { note: notes.join('') } : {}),
   };
 }
 

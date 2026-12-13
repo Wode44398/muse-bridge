@@ -267,8 +267,9 @@ export async function runCodexChat(req, res, o) {
     const assistantAttachments = artifacts.collect(convId, r.text);
     if (r.contextUsage) state.contextUsage = r.contextUsage;
     finishTurn({ send, histDir, convId, message, result: r, attachments: assistantAttachments, meta: { ...meta(), assistantAttachments } });
-    // 这一轮实际用的设置记进 sidecar：续聊、会话操作载线程、前端恢复选择器都看它
-    if (convId) codexHist.updateThreadMeta(convId, histDir, { model: codexModel, effort: codexEffort || null, serviceTier: speed || null, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy });
+    // 这一轮实际用的设置记进 sidecar：续聊、会话操作载线程、前端恢复选择器都看它。
+    // 这一轮跑着时父会话改过模型 / 档位（collab.mjs 的 configure，记在 gen.nextConfig）：盖在上面，下一轮按改过的跑
+    if (convId) codexHist.updateThreadMeta(convId, histDir, { model: codexModel, effort: codexEffort || null, serviceTier: speed || null, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, ...(gen.nextConfig || {}) });
     turnEndedOnce = true;
     tools.turnEnded(ctx, gen, { text: r.text || '', status: r.status });
   } catch (err) {

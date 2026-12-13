@@ -1,6 +1,7 @@
 // 页面里的小工具（window.__qa）：拿到与应用同一份模块实例（vite dev 冷模块图里 import 同一个 URL），
 // 造作品 / 任务 / 素材、点按钮、复位状态。场景（scenarios.mjs）只调这些，不直接摸 DOM 细节。
 // v4「作品台」（方案 §12）：每页一面作品墙（studio.walls）、焦点（studio.focus）、素材架挑选态（studio.pick）。
+// §13：图像页打开一件是工作台（bench/**），视频仍是焦点页；隔离后端目录为空时 init 换进 fixture 的目录。
 // 墙用隔离后端里的真实作品（真宽高、真波形）当底子；要极端内容的状态再往上叠造出来的。
 export const HELPERS_SRC = String.raw`
 // 资源计时默认只记 250 条，vite 开发态几百个模块早就记满了：放大，init 要靠它找到应用自己那一份模块地址
@@ -26,6 +27,13 @@ window.__qa = {
     this.adrag = await this.imp('/src/modules/studio/assetDrag.js');
     this.lay = (await this.imp('/src/lib/layout.svelte.js')).layout;
     await this.until(() => this.m.studio.catalog, 15000, '模型目录');
+    // 隔离后端没配服务时目录是空的：换进 fixture 的目录（含 Nano Banana 3——收蒙版、task 有 upscale / svg、背景能透明，工作台五个工具都靠它亮）
+    if (!Object.values(this.m.studio.catalog.kinds || {}).some((k) => (k.groups || []).length)) {
+      const fx = await this.imp('/src/modules/studio/fixture.js');
+      this.m.studio.catalog = await fx.createFixture().handle('GET', '/api/studio/catalog');
+      this.fixtureCatalog = true;
+      await this.sleep(200);
+    }
     // 四面墙和素材架都从后端拉一遍，拍下来当每个状态的底子（复位时原样放回）
     await Promise.all(this.PAGES.map((p) => this.m.loadWall(p, true)));
     await this.m.loadAssets(true);
@@ -138,6 +146,7 @@ window.__qa = {
     if (this.__cat) this.restoreCatalog();
     try { this.dnd.cancelDrag(); } catch {}
     if (this.st.ui.settingsOpen) { try { this.nav.closeSettings?.(); } catch {} this.st.ui.settingsOpen = false; }
+    const benchWas = !!document.querySelector('.studio-root .bw');
     studio.focus = null;
     studio.pick = null;
     studio.drawer = false;
@@ -167,6 +176,8 @@ window.__qa = {
     // 素材架的搜索框开着就关掉
     document.querySelector('.studio-root .sd-shelf-q .sd-ib')?.click();
     for (const r of document.querySelectorAll('.studio-root .sw-scroll, .studio-root .sd-shelf-body, .studio-root .sd-dock-pane, .studio-root .sf-scroll')) r.scrollTop = 0;
+    // 工作台关的时候画面要飞回墙上（JS 动画，关不掉）：等它整个卸掉，下一个状态别开在半路
+    if (benchWas) { try { await this.until(() => !document.querySelector('.studio-root .bw'), 3000, '工作台关掉'); } catch {} }
     await this.sleep(200);
     await this.idle(1500);
     return true;
@@ -202,7 +213,8 @@ window.__qa = {
     this.m.upsertJob(j);
     return this.m.upsertJob({ ...j, state: 'error', error });
   },
-  /** 打开焦点：图像带续改链（chain = 作品列表，at = 看第几版，dev / err = 链尾在跑 / 失败的一轮） */
+  /** 打开一件：图像是工作台（方案 §13.3），带续改链（chain = 作品列表，at = 看第几版，dev / err = 链尾在跑 / 失败的一轮，
+   *  err.resumable = 上游受理过、能继续查询）；视频是焦点页 */
   async focus(a, { chain = null, at = null, dev = null, err = null } = {}) {
     const { studio } = this.m;
     const page = a.kind === 'video' ? 'video' : 'image';
@@ -210,16 +222,49 @@ window.__qa = {
     if (page === 'image') {
       const list = chain || [a];
       const turns = list.map((x) => ({ jobId: null, prompt: x.prompt || '', state: 'done', assets: [x], error: '', srcUrl: '' }));
+      if (err) {
+        const j = this.job('image', err.prompt, { thread: list[0].id });
+        this.m.upsertJob(j);
+        this.m.upsertJob({ ...j, state: 'error', error: err.error, ...(err.resumable ? { resumable: true, upstreamId: 'op-7f3c9a2e41b84c55' } : {}) });
+        turns.push({ jobId: j.id, prompt: err.prompt, state: 'error', assets: [], error: err.error, srcUrl: '' });
+      }
       if (dev) { const j = this.runJob('image', dev, { thread: list[0].id }); turns.push({ jobId: j.id, prompt: dev, state: 'running', assets: [], error: '', srcUrl: '' }); }
-      if (err) { const j = this.failJob('image', err.prompt, err.error, { thread: list[0].id }); turns.push({ jobId: j.id, prompt: err.prompt, state: 'error', assets: [], error: err.error, srcUrl: '' }); }
       studio.views.image = { thread: list[0].id, turns };
       studio.focus = { page, asset: at != null ? list[at] : a };
+      await this.until(() => document.querySelector('.studio-root .sd-page.on .bw .bw-art') && document.querySelector('.studio-root .sd-cap-r .bw-cap:not([hidden])'), 5000, '工作台');
     } else {
       studio.views.video.focus = { asset: a };
       studio.focus = { page, asset: a };
+      await this.until(() => document.querySelector('.studio-root .sd-page.on .sf .sf-media'), 4000, '焦点');
     }
-    await this.until(() => document.querySelector('.studio-root .sd-page.on .sf .sf-media'), 4000, '焦点');
     await this.sleep(300); await this.idle(2500);
+  },
+  // —— 工作台（方案 §13.3）——
+  // model：'nb3' = fixture 目录里的 Nano Banana 3（五个工具都亮）；也可给模型 key（如做不了某工具的 Nano Banana 2.1）；null = 目录默认
+  // tool：切到哪个工具；set(bw, a)：打开后改工作台状态（笔画、画法、比例、档位…）
+  nb3Key() { return this.m.modelsOf('image').find((m) => m.id === 'gemini-nano-banana-3')?.key || ''; },
+  async bench(a, { model = 'nb3', tool = null, set = null, ...rest } = {}) {
+    const { studio } = this.m;
+    if (studio.page !== 'image') await this.go('image');
+    if (model) studio.drafts.image.model = model === 'nb3' ? this.nb3Key() : model;
+    await this.sleep(60);
+    await this.focus(a, rest);
+    this.B ||= await this.imp('/src/modules/studio/bench/state.svelte.js');
+    if (tool) { this.B.bw.tool = tool; await this.sleep(350); }
+    if (set) { await set(this.B.bw, a); await this.sleep(450); }
+    await this.idle(2000);
+  },
+  // 两笔涂抹（原图像素坐标，落在画面中间偏左那一块）
+  strokes(a, n = 2) {
+    const w = a.w || 1024, h = a.h || 1024, bw = Math.round(Math.min(w, h) * 0.06);
+    const out = [{ mode: 'brush', w: bw, pts: [[w * 0.28, h * 0.42], [w * 0.36, h * 0.46], [w * 0.44, h * 0.44], [w * 0.5, h * 0.5]] }];
+    if (n > 1) out.push({ mode: 'brush', w: bw, pts: [[w * 0.3, h * 0.56], [w * 0.4, h * 0.6], [w * 0.48, h * 0.58]] });
+    return out;
+  },
+  lasso(a) {
+    const w = a.w || 1024, h = a.h || 1024, cx = w * 0.55, cy = h * 0.5, r = Math.min(w, h) * 0.18;
+    const pts = []; for (let i = 0; i < 24; i++) { const t = i / 24 * Math.PI * 2; pts.push([cx + Math.cos(t) * r * 1.2, cy + Math.sin(t) * r]); }
+    return [{ mode: 'lasso', w: 0, pts }];
   },
   // —— v3（方案 §9.3）：自动识别出来的目录 ——
   // 后端会话用真目录跑出来的样例（catalog-v3.sample.json：schema 卡、继承卡、通用卡、shelf、isNew），换进 studio.catalog；

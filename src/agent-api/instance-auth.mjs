@@ -7,9 +7,8 @@
 //     令牌里的账号 id 被签名绑死，只能当它所属的那个人。
 // 两种都只认本机直连（socket 是回环、不带任何代理 / 隧道转发头）：凭据万一漏出去，经公网也用不了。
 //
-// 操作范围照 bridge 里 Claude 的 mcp__bridge__call（mcp/bridge-tools.mjs）：设备组与媒体组不给——实例有自己的 Device* 工具，
-// 截图 / 媒体这类大块二进制也不适合走文本。铸 agent 密钥只在设置页（/api/agent-keys/create 走 identify，不认这两种凭据），
-// 操作表里也没有铸密钥的操作；控制台路由认 authOk，同样不认。
+// 操作范围：12-13 起和用户本人一样，操作表全给（维护者：「不要再有不能操作的 bridge 内容」）。以前设备组不给（实例有自己的
+// Device* 工具），现在也给；媒体生成照旧按 设置 › Media Studio 对这一家的放行（那是用户自己配的开关，实例也能用 media.settings_set 改）。
 
 import { timingSafeEqual } from 'node:crypto';
 import { ensureHostSecret, isLocalDirect } from '../runtime/host-secret.mjs';
@@ -17,9 +16,8 @@ import { looksLikeAgentDeviceToken, agentDeviceTokenCtx } from '../runtime/agent
 import { contextFor } from '../runtime/identity.mjs';
 import { identityOfCtx } from './internal.mjs';
 
-/** 实例调不到的操作：设备组（操作电脑用实例自己的 Device* 工具）。媒体组与 studio 组的生成由 设置 › Media Studio 按实例放行，
- *  studio 组的服务与个人设置管理不给实例（ops/media.mjs、ops/studio.mjs）。 */
-export const instanceExcluded = (name) => /^devices\./.test(String(name || ''));
+/** 实例调不到的操作：12-13 起没有（以前是设备组）。留着这个口子给以后真有需要时用；媒体组与 studio 组的生成由 设置 › Media Studio 按实例放行。 */
+export const instanceExcluded = () => false;
 
 function isHostSecret(tok) {
   const want = ensureHostSecret();
@@ -29,7 +27,7 @@ function isHostSecret(tok) {
 
 // 挂在 ctx 上，registry.whyNot 据此把排除的操作判成不可用（目录、whoami 的计数、执行三处一致）
 const opDeny = (op) => (instanceExcluded(op.name)
-  ? `同机 agent 实例不从这里调「${op.group}」组：操作电脑用实例自己的 Device* 工具`
+  ? `同机 agent 实例不从这里调「${op.group}」组`
   : null);
 
 // 主机密钥调用方允许自报的同机受管实例名；未列出的值（如 'api'、'claude' 或未知串）一律归为 'host'，

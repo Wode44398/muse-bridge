@@ -4,6 +4,8 @@
 // v4「作品台」（方案 §12，2026-11-26）：四面作品墙、生成中取景框、失败卡、焦点（版本条 / 续改中）、托盘与单项卡、
 // 全部参数（手机表单 / 平板居中卡 / 宽屏参数坞）、模型选择器（同名合一行）、＋ 添加素材、素材架（收 / 展开 / 抽屉 / 文件 / 挑选态）、
 // 作品菜单、设置入口、落点托盘、长提示词 + 键盘弹起。墙的底子是隔离后端里的真实作品。
+// §13：外壳是三枚浮着的胶囊（shell-*）；图像页打开一件是工作台（bench-*：五个工具面板、续改链、等结果、失败、缩放、导出 / 「…」、
+// 做不了的模型、极端比例、长链）；视频仍是焦点页（focus-video*）。
 
 const LONG_ZH = '帮我改：项目\t原截图\t现在\n时间\t2026-11-05 06:35:39\t2026-11-05 23:02:58\n浮亏\t−1,397,581.00 USDT\t−3,512,458.40 USDT\n浮亏比例\t−50.50%\t−126.92%\n最新价格\t189.33000\t169.34500\n开仓价格\t201.27644\t201.27644\n杠杆\t8x\t8x\n备注：把右上角的数字全部换成「现在」这一列，字体字号保持原样，不要动其它地方，也不要加水印。';
 const LONG_ERR = '上游返回 400：The prompt could not be submitted. Your prompt may violate our usage guidelines (request id 7f3c9a2e-41b8-4c55-9d0e-aa1b2c3d4e5f). 请换个说法再试。';
@@ -57,24 +59,64 @@ S({ id: 'music-long', title: '音乐墙：超长描述 + 一小时以上时长',
 S({ id: 'tabs-busy', title: '顶栏种类：视频 / 音乐页有任务在跑（字形上走着一段墨）', run: R('image') + `
   __qa.runJob('video', ${J(PROMPT.video)}); __qa.runJob('music', ${J(PROMPT.music)}); await __qa.sleep(700);` });
 
-// —— 焦点 ——
-S({ id: 'focus-image', title: '图像焦点（横图）+ 输入栏「接着改」', run: R('image') + `await __qa.focus(__qa.realWhere('image', (a) => a.w > a.h * 1.2));` });
-S({ id: 'focus-image-tall', title: '图像焦点（竖图 9:16）', run: R('image') + `await __qa.focus(__qa.realWhere('image', (a) => a.h > a.w * 1.5));` });
-S({ id: 'focus-chain', title: '续改链：版本条三格、看第 2 版', run: R('image') + `
-  const r = __qa.realWhere('image', (a) => a.w > a.h); const a1 = __qa.clone(r, { ago: 300000 }); const a2 = __qa.clone(__qa.real('image', 1), { ago: 200000, thread: a1.id }); const a3 = __qa.clone(__qa.real('image', 2), { ago: 100000, thread: a1.id });
-  await __qa.focus(a2, { chain: [a1, a2, a3], at: 1 });` });
-S({ id: 'focus-chain-dev', title: '续改中：大图盖一层墨、版本条末格在晕', run: R('image') + `
-  const a1 = __qa.clone(__qa.real('image', 0), { ago: 300000 }); const a2 = __qa.clone(__qa.real('image', 3), { ago: 200000, thread: a1.id });
-  await __qa.focus(a2, { chain: [a1, a2], at: 1, dev: '再把背景换成黄昏' }); await __qa.sleep(900);` });
-S({ id: 'focus-chain-err', title: '续改失败：焦点里出失败卡', run: R('image') + `
-  const a1 = __qa.clone(__qa.real('image', 0), { ago: 300000 }); const a2 = __qa.clone(__qa.real('image', 4), { ago: 200000, thread: a1.id });
-  await __qa.focus(a2, { chain: [a1, a2], at: 1, err: { prompt: '再把背景换成黄昏', error: ${J(LONG_ERR)} } });` });
-S({ id: 'focus-longprompt', title: '焦点：超长提示词 + 超长模型名', run: R('image') + `
-  await __qa.focus(__qa.clone(__qa.real('image', 5), { prompt: ${J(LONG_ZH)}, model: 'gpt-image-2.6-sunburst-extra-long-preview-edition-2026' }));` });
-S({ id: 'focus-video', title: '视频焦点（就地播放控件）', run: R('video') + `await __qa.focus(__qa.realWhere('video', (a) => a.w >= 1280)); await __qa.sleep(600);` });
-S({ id: 'focus-more', title: '焦点「…」作品菜单', run: R('image') + `await __qa.focus(__qa.real('image', 6));
+// —— 外壳（方案 §13.2）：三枚浮着的胶囊；墙 / 素材架通到顶、滚到胶囊底下化开 ——
+S({ id: 'shell-scrolled', title: '作品墙滚到一半：格子从胶囊底下化开', run: R('image') + `
+  const sc = document.querySelector('.sd-page.on .sw-scroll'); sc.scrollTop = Math.min(sc.scrollHeight - sc.clientHeight, Math.round(innerHeight * 0.6)); sc.dispatchEvent(new Event('scroll')); await __qa.sleep(400); await __qa.idle();` });
+S({ id: 'shell-shelf-scrolled', title: '素材架展开 / 抽屉、滚到一半', run: R('image') + `await __qa.shelf(true);
+  const b = document.querySelector('.studio-root .sd-shelf-body'); if (b) { b.scrollTop = Math.round(b.clientHeight * 0.5); b.dispatchEvent(new Event('scroll')); } await __qa.sleep(400); await __qa.idle();` });
+
+// —— 图像工作台（方案 §13.3）：图像页打开一件 = 工作台；默认用 fixture 目录里的 Nano Banana 3（五个工具都亮）——
+const LAND = `__qa.realWhere('image', (a) => a.w > a.h * 1.2) || __qa.real('image', 0)`;
+const PORT = `__qa.realWhere('image', (a) => a.h > a.w * 1.2) || __qa.real('image', 1)`;
+const CHAIN3 = `const a1 = __qa.clone(${LAND}, { ago: 300000 }); const a2 = __qa.clone(__qa.real('image', 1), { ago: 200000, thread: a1.id, parents: [a1.id] }); const a3 = __qa.clone(__qa.real('image', 2), { ago: 100000, thread: a1.id, parents: [a2.id] });`;
+S({ id: 'bench-image', title: '工作台：横图、选取工具（默认）', run: R('image') + `await __qa.bench(${LAND});` });
+S({ id: 'bench-tall', title: '工作台：竖图', run: R('image') + `await __qa.bench(${PORT});` });
+S({ id: 'bench-select-mask', title: '选取：涂了两笔蒙版，输入栏挂「蒙版」标签、写了一句', run: R('image') + `
+  await __qa.bench(${LAND}, { tool: 'select', set: (bw, a) => { bw.strokes = __qa.strokes(a); bw.undo = [[]]; } }); __qa.typeText('把这块换成一盆绿植'); await __qa.sleep(400); await __qa.idle();` });
+S({ id: 'bench-select-lasso', title: '选取：画圈模式 + 一圈选区', run: R('image') + `
+  await __qa.bench(${PORT}, { tool: 'select', set: (bw, a) => { bw.selMode = 'lasso'; bw.strokes = __qa.lasso(a); bw.undo = [[]]; } });` });
+S({ id: 'bench-cutout', title: '抠图面板', run: R('image') + `await __qa.bench(${LAND}, { tool: 'cutout' });` });
+S({ id: 'bench-vector', title: '矢量面板', run: R('image') + `await __qa.bench(${LAND}, { tool: 'vector' });` });
+S({ id: 'bench-reframe', title: '画幅：竖图选了 16:9，画布上预览新画框', run: R('image') + `await __qa.bench(${PORT}, { tool: 'reframe', set: (bw) => { bw.ratio = '16:9'; } }); await __qa.sleep(600);` });
+S({ id: 'bench-upscale', title: '放大面板：选了 4K', run: R('image') + `await __qa.bench(${LAND}, { tool: 'upscale', set: (bw) => { bw.tier = '4K'; } });` });
+S({ id: 'bench-chain', title: '续改链三版、看第 2 版', run: R('image') + CHAIN3 + `await __qa.bench(a2, { chain: [a1, a2, a3], at: 1 });` });
+S({ id: 'bench-live', title: '有一轮在等结果：版本卡晕着墨的空样 + 输入栏停止键', run: R('image') + CHAIN3 + `
+  await __qa.bench(a3, { chain: [a1, a2, a3], at: 2, dev: '再把背景换成黄昏' }); await __qa.sleep(900);` });
+S({ id: 'bench-fail', title: '失败的一格点开：原因 / 重试 / 移除（手机是 Sheet）', run: R('image') + CHAIN3 + `
+  await __qa.bench(a3, { chain: [a1, a2, a3], at: 2, err: { prompt: '再把背景换成黄昏', error: ${J(LONG_ERR)} } });
+  document.querySelector('.studio-root .bw .bw-ver.bad')?.click(); await __qa.sleep(600); await __qa.idle();` });
+S({ id: 'bench-fail-resume', title: '可继续查询的失败（上游受理过）', run: R('image') + CHAIN3 + `
+  await __qa.bench(a3, { chain: [a1, a2, a3], at: 2, err: { prompt: '再把背景换成黄昏', error: '等待上游结果超时；上游可能仍在生成，可以继续查询（只查结果，不重新提交）', resumable: true } });
+  document.querySelector('.studio-root .bw .bw-ver.bad')?.click(); await __qa.sleep(600); await __qa.idle();` });
+S({ id: 'bench-zoom', title: '放大到 100%（右上倍数）', run: R('image') + `await __qa.bench(${LAND}, { tool: 'cutout' });
+  const B = await __qa.imp('/src/modules/studio/bench/state.svelte.js'); B.benchCtl.zoomOne?.(); await __qa.sleep(900); await __qa.idle();` });
+S({ id: 'bench-offmodel', title: '当前模型做不了选取：面板里列出能做的模型', run: R('image') + `
+  await __qa.bench(${LAND}, { model: __qa.m.modelsOf('image').find((m) => m.id === 'gemini-3.1-flash-image')?.key, tool: 'select' });` });
+S({ id: 'bench-export', title: '导出菜单', run: R('image') + `await __qa.bench(${LAND});
+  document.querySelectorAll('.studio-root .sd-cap-r .bw-cap > .bw-ib[aria-haspopup]')[0]?.click(); await __qa.sleep(600); await __qa.idle();` });
+S({ id: 'bench-more', title: '「…」菜单（重画 / 接着做 / 复用参数 / 存进工作空间 / 删除）', run: R('image') + `await __qa.bench(${LAND});
+  document.querySelectorAll('.studio-root .sd-cap-r .bw-cap > .bw-ib[aria-haspopup]')[1]?.click(); await __qa.sleep(600); await __qa.idle();` });
+S({ id: 'bench-longprompt', title: '超长提示词（左上标题渐隐）+ 超长模型名（版本卡、面板头）', run: R('image') + `
+  const c = __qa.m.studio.catalog; __qa.__cat = JSON.stringify(c);
+  for (const g of c.kinds.image.groups) for (const m of g.models) m.label = m.label + ' Extra Long Preview Edition 2026';
+  __qa.m.studio.catalog = { ...c }; await __qa.sleep(200);
+  await __qa.bench(__qa.clone(${LAND}, { prompt: ${J(LONG_ZH)}, model: 'gpt-image-2.6-sunburst-extra-long-preview-edition-2026' }), { tool: 'cutout' });` });
+S({ id: 'bench-wide', title: '极端比例：21:9 横图', run: R('image') + `await __qa.bench(__qa.asset('image', '超宽的海岸线全景，傍晚', { w: 2520, h: 1080 }));` });
+S({ id: 'bench-916', title: '极端比例：9:16 竖图', run: R('image') + `await __qa.bench(__qa.asset('image', '竖版海报：窗边的玻璃瓶', { w: 1080, h: 1920 }));` });
+S({ id: 'bench-long-chain', title: '链很长（12 版）：版本条横向滚、两头渐隐', run: R('image') + `
+  const list = []; for (let i = 0; i < 12; i++) list.push(__qa.clone(__qa.real('image', i), { ago: (12 - i) * 60000, thread: 'qa-long' }));
+  await __qa.bench(list[5], { chain: list, at: 5 });
+  for (const vs of document.querySelectorAll('.studio-root .bw .bw-vs')) { vs.scrollLeft = Math.round((vs.scrollWidth - vs.clientWidth) / 2); vs.dispatchEvent(new Event('scroll')); }
+  await __qa.sleep(400);` });
+S({ id: 'bench-atts', title: '工作台开着：输入栏挂一张参考图 + 写了字', run: R('image') + `await __qa.bench(__qa.real('image', 7));
+  __qa.m.addInput('image', { role: 'ref', url: __qa.svg('ref', 720, 1280), name: 'ref.jpg', kind: 'image', path: '素材/ref.jpg' }); __qa.typeText('把天空换成晚霞'); await __qa.sleep(400); await __qa.idle();` });
+
+// —— 视频焦点（视频仍是焦点页 wall/Focus）——
+S({ id: 'focus-video', title: '视频焦点（就地播放控件）', run: R('video') + `await __qa.focus(__qa.realWhere('video', (a) => a.w >= 1280) || __qa.real('video', 0)); await __qa.sleep(600);` });
+S({ id: 'focus-video-tall', title: '视频焦点（竖版）', run: R('video', `walls: { video: [__qa.asset('video', '竖版短片', { w: 720, h: 1280, duration: 59 }), ...__qa.base.walls.video] }`) + `await __qa.focus(__qa.m.studio.walls.video.items[0]); await __qa.sleep(600);` });
+S({ id: 'focus-video-more', title: '视频焦点「…」作品菜单', run: R('video') + `await __qa.focus(__qa.real('video', 0));
   __qa.find('.sd-page.on .sf-acts .sf-b.icon')?.click(); await __qa.sleep(500); await __qa.idle();` });
-S({ id: 'focus-continue', title: '焦点「接着做」菜单', run: R('image') + `await __qa.focus(__qa.real('image', 6));
+S({ id: 'focus-video-continue', title: '视频焦点「接着做」菜单', run: R('video') + `await __qa.focus(__qa.real('video', 0));
   [...document.querySelectorAll('.sd-page.on .sf-acts .sf-b[aria-haspopup="menu"]')].find((b) => !b.classList.contains('icon'))?.click(); await __qa.sleep(500); await __qa.idle();` });
 
 // —— 托盘（输入栏身后那一条）与单项卡 ——
@@ -114,8 +156,6 @@ S({ id: 'image-atts', title: '4 份素材（改图 + 2 参考 + 上传中）+ �
   __qa.m.addInput('image', { role: 'ref', url: __qa.svg('c', 1280, 720), name: 'wide.jpg', kind: 'image', asset: 'x1', fromAsset: 'x1' });
   __qa.m.addInput('image', { role: 'ref', url: __qa.svg('d'), name: 'uploading.png', kind: 'image', pending: true });
   await __qa.sleep(60); __qa.typeText('把这几张合成一张海报'); await __qa.sleep(300); await __qa.idle();` });
-S({ id: 'focus-atts', title: '焦点开着：素材行最前面「接着改」+ 一张参考图 + 写了字', run: R('image') + `await __qa.focus(__qa.real('image', 7));
-  __qa.m.addInput('image', { role: 'ref', url: __qa.svg('ref', 720, 1280), name: 'ref.jpg', kind: 'image', path: '素材/ref.jpg' }); __qa.typeText('把天空换成晚霞'); await __qa.sleep(400); await __qa.idle();` });
 S({ id: 'video-frames', title: '视频首尾帧 + 互换钮', run: R('video') + `
   __qa.m.addInput('video', { role: 'first', url: __qa.svg('f'), name: 'first.png', kind: 'image', path: 'a.png' });
   __qa.m.addInput('video', { role: 'last', url: __qa.svg('l'), name: 'last.png', kind: 'image', path: 'b.png' });

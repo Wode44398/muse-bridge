@@ -186,9 +186,11 @@ export const AGY_TOOL_FAMILIES = Object.freeze([
       list: 'list_sessions',
       read: 'read_session',
       dismiss: 'dismiss_task',
+      configure: 'configure_session',
+      stop: 'stop_session',
     }),
-    members: ['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task'],
-    description: '开启并协作 Claude / Antigravity / Codex / dimensio 的会话（仅用户要求另开或并行时用），按 action 分：start 开会话（agent 选哪一家，默认 Claude；它看不到当前对话，title / prompt / background 必填，汇报自动作为新消息转回，勿轮询）；send 发消息（to + message）；list 列出相关会话与项目；read 读会话最新回复（to）；dismiss 撤回待开始任务（task_id）。',
+    members: ['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task', 'configure_session', 'stop_session'],
+    description: '开 Claude/Antigravity/Codex/dimensio 会话（仅用户要求另开或并行时用），按 action：start 开会话（agent 默认 Claude；看不到当前对话，title/prompt/background 必填；汇报自动转回勿轮询）；send 发消息（to+message）；list 列会话与项目；read 读回复（to）；dismiss 撤卡（task_id）；configure 换子会话的模型/推理强度（to+model/effort，不必重开）；stop 停下子会话（to）。',
   },
 ]);
 const FAMILY_BY_NAME = new Map(AGY_TOOL_FAMILIES.map((f) => [f.name, f]));

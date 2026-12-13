@@ -1,7 +1,7 @@
 // 工作组的 bridge 操作（协作第 4 期 G3，落地方案第 3.2 节）：
-//   · 会话里能调的三个（collab.groups / board / board_set）认调用方；只给用户的四个（group_new / group_set / handover / agents_set）
-//     从会话里调一律拒（Claude 的 mcp__bridge__call 含首轮还没会话 id、别家工具中枢、同机实例），外部调用照旧；
-//   · collab.board_set 按第 2.2 节的权限表：规划者 / 组员 / 组外 / 用户；会话里调却认不出是谁的不当成用户；
+//   · collab.groups / board / board_set 认调用方；group_new / group_set / handover / agents_set 12-13 起从会话里调也能用
+//     （Claude 的 mcp__bridge__call 含首轮还没会话 id、别家工具中枢、同机实例），和外部调用一样；
+//   · collab.board_set 按第 2.2 节的权限表：规划者 / 组员 / 用户；组外的会话、认不出是谁的会话 12-13 起按用户的口径；
 //   · collab.groups 的 path 缺省（会话里 = 自己所在的协作空间；外部 = 全部）、collab.board 的 group 缺省（自己所在的组）、给会话看的正文过信封改写；
 //   · collab.group_new 以用户身份经 chat.send 开规划者会话：Claude 这个文件夹还没项目时自动登记、chat.send 带上项目 id；开不了新会话的那一家 501。
 // 本文件不能静态 import bridge 的运行时模块：隔离用的环境变量要先于它们设好。
@@ -33,7 +33,6 @@ const { tryStartGen, findGenBySession } = await import('../runtime/gen.mjs');
 const { setInternalRouter } = await import('./internal.mjs');
 const { callOp } = await import('./registry.mjs');
 await import('./ops/index.mjs');
-const { GROUP_USER_ONLY } = await import('./ops/collab.mjs');
 
 after(() => { try { rmSync(root, { recursive: true, force: true }); } catch {} });
 
@@ -72,21 +71,20 @@ const external = { via: 'http', identity: { kind: 'admin' } };
 const op = (name, args, env) => callOp(ctx, name, args, env);
 const codeOf = async (p) => { try { await p; return 'ok'; } catch (e) { return e.code; } };
 
-test('只给用户的四个操作：从会话里调一律拒（Claude 含首轮没 id、别家中枢、同机实例），文案同 space_set 的口径；外部调用照旧', async () => {
+test('12-13 原来只给用户的四个操作：从会话里调也能用（Claude 含首轮没 id、别家中枢、同机实例），和外部调用一样', async () => {
   const sessionEnvs = [{ via: 'mcp' }, fromSession(P), fromSession('agy-sess-0001', { instance: 'agy' }), { via: 'http', instance: 'dimensio', sessionId: 'dim-sess-01' }, { via: 'http', instance: 'host' }];
-  const calls = [
-    ['collab.group_new', { path: space, goal: '新目标' }],
-    ['collab.group_set', { group: gid, goal: '会话想改目标' }],
-    ['collab.handover', { group: gid, to: 'claude:' + M }],
-    ['collab.agents_set', { hints: { claude: '会话自己夸自己' } }],
-  ];
   for (const env of sessionEnvs) {
-    for (const [name, args] of calls) {
-      await assert.rejects(op(name, args, env), (e) => e.code === 'forbidden' && e.message === GROUP_USER_ONLY, `${name} ${JSON.stringify(env)}`);
-    }
+    const tag = JSON.stringify(env);
+    const s = await op('collab.group_set', { group: gid, goal: '会话改的目标' }, env);
+    assert.deepEqual([s.ok, s.group.goal], [true, '会话改的目标'], tag);
+    const a = await op('collab.agents_set', { hints: { claude: '会话写的特长' } }, env);
+    assert.equal(a.agents.find((x) => x.id === 'claude').hint, '会话写的特长', tag);
+    // 建组 / 接任：过了来源这道闸，往下由组模块判（给不成立的参数，组不动）
+    assert.equal(await codeOf(op('collab.group_new', { path: outside, goal: '新目标' }, env)), 'bad_args', tag);
+    const h = await codeOf(op('collab.handover', { group: gid, to: 'claude:ffffffff-0000-4000-8000-0000000000f9' }, env));
+    assert.ok(h !== 'ok' && h !== 'forbidden', `${tag} ${h}`);
   }
-  assert.match(GROUP_USER_ONLY, /只能由用户本人改/);
-  assert.match(GROUP_USER_ONLY, /不要换别的路子绕过去/);
+  await op('collab.agents_set', { hints: { claude: null } }, fromSession(P));
   // 外部调用：照旧能改
   const s = await op('collab.group_set', { group: gid, goal: '用户定的目标' }, external);
   assert.deepEqual([s.ok, s.group.goal, s.group.goalBy], [true, '用户定的目标', 'user']);
@@ -99,7 +97,7 @@ test('只给用户的四个操作：从会话里调一律拒（Claude 含首轮�
   assert.equal(G.groupOfSession(ctx, 'claude', P).role, 'planner');
 });
 
-test('collab.board_set 按权限表：规划者 / 组员 / 组外 / 用户；会话里认不出是谁的不当成用户', async () => {
+test('collab.board_set 按权限表：规划者 / 组员 / 用户；组外的会话、认不出是谁的会话按用户的口径（12-13）', async () => {
   // 用户（外部调用）在上一条定了目标：规划者改不了用户定的目标
   assert.equal(await codeOf(op('collab.board_set', { goal: '规划者想改' }, fromSession(P))), 'forbidden');
   // 规划者：plan / decide 能写（group 缺省 = 自己的组）
@@ -113,16 +111,20 @@ test('collab.board_set 按权限表：规划者 / 组员 / 组外 / 用户；会
   assert.equal(s.board.suggestions.at(-1).by, 'claude:' + M);
   // 规划者处理建议
   assert.equal((await op('collab.board_set', { resolveSuggestion: sid }, fromSession(P))).board.suggestions.find((x) => x.id === sid).done, true);
-  // 组外（别的组的规划者）写这个组：拒
-  assert.equal(await codeOf(op('collab.board_set', { group: gid, decide: '别组插一脚' }, fromSession(Q))), 'forbidden');
+  // 组外（别的组的规划者）写这个组：按用户的口径，能写；改动记录记成它
+  const q = await op('collab.board_set', { group: gid, decide: '别组插一脚' }, fromSession(Q));
+  assert.deepEqual([q.ok, q.group, q.board.decisions.at(-1).by], [true, gid, 'claude:' + Q]);
   // 协作空间里还没派过活的顶层会话：写看板 = 以自己为规划者成组
   const t = await op('collab.board_set', { goal: '一个人的组', plan: '先想清楚' }, fromSession(T));
   assert.deepEqual([t.created, t.group], [true, G.groupIdFor('claude', T)]);
   assert.equal(G.groupOfSession(ctx, 'claude', T).role, 'planner');
-  // 协作空间外的会话：不在任何组里
+  // 协作空间外的会话、不给 group：不在任何组里，没有可写的看板；给了 group 就按组外写
   assert.equal(await codeOf(op('collab.board_set', { plan: 'x' }, fromSession(Z))), 'forbidden');
-  // 会话里调、却没有会话 id（Claude 新会话第一轮）：不能当成用户
-  assert.equal(await codeOf(op('collab.board_set', { group: gid, goal: '冒充用户' }, { via: 'mcp' })), 'forbidden');
+  assert.equal((await op('collab.board_set', { group: gid, decide: '空间外的会话写一条' }, fromSession(Z))).ok, true);
+  // 会话里调、却没有会话 id（Claude 新会话第一轮）：给了 group 按外部调用写；不给 group 认不出要写哪个组
+  const nc = await op('collab.board_set', { group: gid, goal: '首轮会话定的目标' }, { via: 'mcp' });
+  assert.deepEqual([nc.ok, nc.board.goal, nc.board.goalBy], [true, '首轮会话定的目标', 'user']);
+  assert.equal(await codeOf(op('collab.board_set', { plan: 'x' }, { via: 'mcp' })), 'bad_args');
   // 用户：全行；ifRev 对不上 409
   const cur = (await op('collab.board', { group: gid }, external)).board.rev;
   assert.equal(await codeOf(op('collab.board_set', { group: gid, plan: 'x', ifRev: cur + 5 }, external)), 'conflict');
@@ -190,6 +192,13 @@ test('collab.group_new（外部调用）：Claude 这个文件夹还没项目 �
   // 不是协作空间 / 目标为空
   assert.equal(await codeOf(op('collab.group_new', { path: outside, goal: 'x' }, external)), 'bad_args');
   assert.equal(await codeOf(op('collab.group_new', { path: space, goal: '  ' }, external)), 'bad_args');
+  // 12-13 从会话里开：规划者照样以用户身份开（不套会话信封、不算会话代发）
+  const fromP = await op('collab.group_new', { path: space, goal: '会话开的目标' }, fromSession(P));
+  assert.equal(fromP.ok, true);
+  const last = routed.at(-1);
+  assert.match(last.body.message, /^会话开的目标\n\n（bridge：/);
+  assert.equal(last.body.viaSession, undefined, '以用户身份开，不是会话代发');
+  assert.deepEqual([fromP.group.goalBy, fromP.group.planner.sessionId], ['user', fromP.planner.sessionId]);
 });
 
 test('12-09 给会话的回执精简：collab.groups 只有自己的组给全文；collab.board 不带 roster、history 只给条数；board_set 写了 plan 不回显全文', async () => {

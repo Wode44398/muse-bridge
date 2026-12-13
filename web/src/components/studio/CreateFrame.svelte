@@ -15,6 +15,9 @@
   //   最后「全部参数」（滑杆，藏起来的改动带数字）。段点开那一项的卡（锚在段上）；手机一行放不下就两行，不藏任何一段。
   //   值变了只这一段滚字（旧字上走、新字下来、宽度弹过去）。宽屏「全部参数」切右边的参数坞（坞开着时托盘的参数段收起）。
   //   输入栏只留 ＋、正文、发送（ui/Composer）。图像焦点打开时素材行最前面多一块「接着改」，× = 关焦点另起一张。
+  //   图像工作台（bench/）开着时：输入栏挪到画布下沿正中（宽屏让开工具栏和右列）；「接着改」那块不出（画布上就是那一版），
+  //   画着蒙版时挂一枚「蒙版」（× 清掉）；发送交给工作台（有蒙版走 benchRun）；这条链有一轮在等结果、能取消时发送键变成停止；
+  //   「全部参数」走托盘上原有的卡 / Sheet（宽屏的参数坞由外壳关掉）。
   // 参数只按目录的 ParamSpec 渲染（ParamsList）。素材：＋（作品 / 工作空间 / 本机）、拖放（DropTray）、粘贴。
   import { untrack } from 'svelte';
   import { t, tr } from '../../lib/i18n.js';
@@ -33,6 +36,7 @@
   import { slotDropFor, defaultRole, dropOsFile, dropInto, roleAccepts, assetPayload } from '../../modules/studio/drag.js';
   import { icon } from '../../modules/studio/icons.js';
   import { edgeFade } from '../../modules/studio/edge.js';
+  import { bench } from '../../modules/studio/bench/store.svelte.js';
   import { SPRING, SPRING_SOFT, SPRING_POP, springEasing, reducedMotion, pop } from '../../modules/studio/motion.js';
   import Composer from './ui/Composer.svelte';
   import Layer from './ui/Layer.svelte';
@@ -60,8 +64,10 @@
   const paramSets = $derived(paramGroups(model?.params || [], values));
   const chipSpecs = $derived(paramSets.find((g) => g.id === 'basic')?.specs || []);
   const hasParams = $derived(!!(model?.params?.length || model?.inputs?.negative));
-  // 参数坞（宽屏才有）：开着时全部参数在右栏，托盘只留模型——同屏一份信息只出一次
-  const docked = $derived(layout.expanded && !!studio.side.dock && hasParams);
+  // 图像工作台的版面铺开着
+  const benchOn = $derived(page === 'image' && bench.on);
+  // 参数坞（宽屏才有）：开着时全部参数在右栏，托盘只留模型——同屏一份信息只出一次；工作台里没有参数坞
+  const docked = $derived(layout.expanded && !!studio.side.dock && hasParams && !benchOn);
 
   let field = $state(), hasText = $state(false);
   let sending = $state(false), err = $state('');
@@ -90,7 +96,7 @@
   // 发送键：空着（要正文却没写）时不在；写了但发不了是淡的；发送中原地转
   const wants = $derived(hasText || !needText(draft));
   const blocked = $derived(langBad || pending || !!bad.length || !!needRole || !model);
-  const sendState = $derived(sending ? 'busy' : !wants ? 'hidden' : blocked ? 'blocked' : 'ready');
+  const sendState = $derived(sending ? 'busy' : benchOn && bench.halt ? 'halt' : !wants ? 'hidden' : blocked ? 'blocked' : 'ready');
   $effect(() => { model?.key; untrack(() => { err = ''; }); });
   // 一次性提示（已换到 X）：看过 6 秒自己收
   $effect(() => { if (studio.notice && active) { const n = studio.notice; const tm = setTimeout(() => { if (studio.notice === n) studio.notice = ''; }, 6000); return () => clearTimeout(tm); } });
@@ -98,7 +104,12 @@
   // 别处要填进来的正文（文本文件拖入、发到 Studio、接着做、复用参数）
   $effect(() => {
     const pt = studio.pendingText;
-    if (pt && pt.page === page && field) untrack(() => { field.textContent = pt.text; hasText = !!pt.text.trim(); curText = pt.text; studio.pendingText = null; });
+    // ifEmpty：工作台里那一轮没成，把它的话放回来——但输入栏里已经写了新的就不盖掉
+    if (pt && pt.page === page && field) untrack(() => {
+      studio.pendingText = null;
+      if (pt.ifEmpty && (field.textContent || '').trim()) return;
+      field.textContent = pt.text; hasText = !!pt.text.trim(); curText = pt.text;
+    });
   });
 
   async function gen() {
@@ -106,10 +117,10 @@
     const txt = (field?.textContent || '').trim();
     if (needText(draft) && !txt) return false;
     sending = true; err = '';
-    const r = await submit(page, txt);
+    const r = benchOn && bench.submit ? await bench.submit(txt) : await submit(page, txt);
     sending = false;
-    if (r.ok) { curText = ''; studio.notice = ''; return true; }
-    err = r.error || t('生成失败');
+    if (r?.ok) { curText = ''; studio.notice = ''; return true; }
+    err = r?.error || t('生成失败');
     return false;
   }
 
@@ -209,11 +220,11 @@
     });
   });
   function openAll(e) {
-    if (layout.expanded) { studio.side.dock = !studio.side.dock; saveSide(); return; }
+    if (layout.expanded && !benchOn) { studio.side.dock = !studio.side.dock; saveSide(); return; }
     allOpen = allOpen ? null : e.currentTarget;
   }
   // 宽屏切出 / 切进参数坞：别把手机 / 平板时开着的参数表单留着
-  $effect(() => { if (layout.expanded) untrack(() => { allOpen = null; }); });
+  $effect(() => { if (layout.expanded && !benchOn) untrack(() => { allOpen = null; }); });
 
   // —— 托盘一行放不下就排成两行：模型一行、参数一行（参数行自己再折行，不藏任何一段）——
   let trayEl = $state(), two = $state(false);
@@ -253,7 +264,8 @@
   });
 
   // —— 打开图像焦点时：素材行最前面多一块「接着改」（那一版的缩略图），× = 关焦点另起一张 ——
-  const focusImg = $derived(page === 'image' && studio.focus?.page === 'image' ? studio.focus.asset : null);
+  const focusImg = $derived(page === 'image' && studio.focus?.page === 'image' && !benchOn ? studio.focus.asset : null);
+  const maskChip = $derived(benchOn ? bench.mask : null);
   const showAtts = $derived(!!(draft.inputs.length || draft.parent || focusImg));
 
   // —— ＋：先选角色（只有一种就跳过）再选来源（作品 / 工作空间 / 本机）——
@@ -351,7 +363,8 @@
   }
 </script>
 
-<div class="cf" bind:this={cfEl} role="region" aria-label={title}
+<div class="cf" class:bw-on={benchOn} bind:this={cfEl} role="region" aria-label={title}
+  style:--bw-l={benchOn && !layout.compact ? bench.railW + 'px' : null} style:--bw-r={benchOn && !layout.compact ? bench.sideW + 'px' : null}
   ondragenter={h5Enter} ondragover={h5Over} ondragleave={h5Leave} ondrop={(e) => h5Drop(e)}
   use:pasteFiles={{ onFiles: onPaste, filter: (f) => /^(image|audio|video)\//.test(f.type || ''), when: () => active && canAttach }}>
 
@@ -386,7 +399,7 @@
         {/if}
       </div>
       <Composer bind:field bind:hasText send={sendState} {placeholder} sendLabel={pending ? t('素材还在上传') : sendLabel} {enterSends} {tall}
-        onsend={gen} ontext={(s) => (curText = s)}>
+        onsend={gen} onhalt={() => bench.halt?.()} ontext={(s) => (curText = s)}>
         {#snippet atts()}
           {#if showAtts}
             <!-- 素材条：一行横滑（素材多了不把输入栏撑高）；角色写在素材块下面，不压在图上 -->
@@ -433,6 +446,13 @@
         {#snippet plus()}
           {#if canAttach}
             <button class="cp-plus" aria-label={t('添加素材')} title={t('添加素材')} aria-haspopup="dialog" aria-expanded={!!addOpen} onclick={openPlus}>{@html icon('plus')}</button>
+          {/if}
+          <!-- 画着蒙版：正文前面一枚小标签（缩略的是选区本身的形状），× 清掉；不占一整行，画布不被挤小 -->
+          {#if maskChip}
+            <span class="cp-mask" title={t('蒙版：{n} 笔', { n: maskChip.n })} in:pop={{ from: 0.8 }}>
+              <span class="th" aria-hidden="true">{@html maskChip.thumb}</span><span class="k">{t('蒙版')}</span>
+              <button class="x" type="button" aria-label={t('清掉蒙版')} onclick={() => bench.clearMask?.()}>{@html icon('close')}</button>
+            </span>
           {/if}
         {/snippet}
       </Composer>

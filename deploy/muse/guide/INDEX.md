@@ -26,9 +26,9 @@
 | [04-files.md](04-files.md) | 文件：工作空间在哪、上传下载、新建 Markdown、压缩、隐藏项、显示方式与排序（列表 / 图标、电脑上的预览窗格与快速查看）、预览（统一查看器：前后翻、⋮ 菜单、各类文件能看到什么、Office 文件与 LibreOffice）、Markdown 编辑、把文件发给 AI、用插件应用打开文件、分享链接（文件 / 文件夹；对话快照没有入口） |
 | [05-customize.md](05-customize.md) | 扩展（设置 › 扩展）：技能、连接器、插件（装、配置、按 agent 启用、我自用 / 全服统一）、远程连接器授权（OAuth）与控制面板（连接 / 断开连接 / 工具权限）、自备 OAuth 应用（Gmail、Zoom）、Muse 上不能 OAuth 登录的几家（Figma 个人访问令牌、refresh_rejected）、官方市场、插件做成的应用（主页图标、Claude 侧栏的应用、要你同意的页面权限、「新建应用」）、功能扩展（内置功能开关，别动 Muse 关掉的几项；插件详情里的能力、用量、定时任务、插件日志） |
 | [06-users-admin.md](06-users-admin.md) | 多人使用与服务端控制台：邀请码、普通账号和完全信任账号的区别、单人 / 多人（控制台里只读，在 Muse 里说）、额度、管理员可见性（隐私）、给谁开 dimensio、Claude 账号（订阅号池）、服务控制、日志 |
-| [07-settings.md](07-settings.md) | 设置逐项说明：根页（分页卡片、插件、模型与接入、协作、这台设备、服务器）、搜索、宽屏两栏、各分页最底下的「运行组件」、协作（协作空间的参与者、上限、协作调试）、账户（「用量」与「账户」两页、头像与显示名）、Claude Code（订阅号池、子 agent 调用策略、项目对话、调试）、dimensio、Media Studio、模型中心（入口，详见 10）、Agent 接入（密钥、bridge 连接器、手动登记的客户端）、安卓 App、扩展 / 额度与注册 / 服务端控制台、通用（通知）、外观、主页（入口顺序与隐藏、新建应用）、页面权限（撤销插件页面的授权）、壁纸、设备（桌面客户端）、提交反馈、关于，以及桌面客户端里的设置 |
+| [07-settings.md](07-settings.md) | 设置逐项说明：根页（分页卡片、插件、模型与接入、协作、这台设备、服务器）、搜索、宽屏两栏、各分页最底下的「运行组件」、协作（全局上限与「不限」、各 agent 擅长、协作空间的参与者、单独上限、协作调试；设为协作空间改在侧栏文件夹菜单）、账户（「用量」与「账户」两页、头像与显示名）、Claude Code（订阅号池、子 agent 调用策略、项目对话、调试）、dimensio、Media Studio、模型中心（入口，详见 10）、Agent 接入（密钥、管理员密钥能操作控制台、bridge 连接器、手动登记的客户端）、安卓 App、扩展 / 额度与注册 / 服务端控制台、通用（通知）、外观、主页（入口顺序与隐藏、新建应用）、页面权限（撤销插件页面的授权）、壁纸、设备（桌面客户端）、提交反馈、关于，以及桌面客户端里的设置 |
 | [08-faq.md](08-faq.md) | 常见问题与现象速查：一直转圈、审核卡、地址变了、费用、数据放在哪、安全、备份、限制 |
-| [09-media-studio.md](09-media-studio.md) | Media Studio（默认关着，接替了以前的 Gemini · Vertex 扩展，Gemini 对话已下线）：打开、接模型（Vertex 的 Google 云凭据，或 OpenAI / OpenRouter / fal 等地址 + Key）、放行网站、测试报错对照、图像 / 视频 / 配音 / 音乐四个创作页、参数怎么调（值芯片、参数面板、恢复默认、记在本机）、失败后「继续查询」、各模型的设置、中转服务拒收的选项、作品栏与拖放、任务托盘、让 Claude / dimensio / 外部 agent 生成与「主动生成」、能生成哪几种与视频分辨率上限、内容安全过滤、成员怎么用、从旧版升级、费用 |
+| [09-media-studio.md](09-media-studio.md) | Media Studio（默认关着，接替了以前的 Gemini · Vertex 扩展，Gemini 对话已下线）：打开、接模型（Vertex 的 Google 云凭据，或 OpenAI / OpenRouter / fal 等地址 + Key）、放行网站、测试报错对照、图像 / 视频 / 配音 / 音乐四个创作页（顶上浮着的胶囊）、图像工作台（选取、抠图、矢量、画幅、放大）、参数怎么调（值芯片、参数面板、恢复默认、记在本机）、失败后「继续查询」、各模型的设置、中转服务拒收的选项、作品栏与拖放、任务托盘、让 Claude / dimensio / 外部 agent 生成与「主动生成」、能生成哪几种与视频分辨率上限、内容安全过滤、成员怎么用、从旧版升级、费用 |
 | [10-model-hub.md](10-model-hub.md) | 模型中心（设置 → 模型中心，统一配模型服务的地方；Claude 订阅令牌除外）：添加服务与识别模型（快捷卡里的 Vertex AI、ChatGPT 订阅）、按模型给 Claude / dimensio / Media Studio、多把 Key 与冷却、测试、共享给成员、成员的「我的服务」、Vertex AI 对话模型与「检测」新型号、ChatGPT 订阅（登录 ChatGPT 账号用套餐额度）、服务商余额、搜索资源（四家 agent 共用的搜索源池、接管策略、搜索源的出站代理开关）、在 Muse 上先放行网站、从旧版的「自定义 API」/ dimensio 模型服务自动迁移 |
 | [11-antigravity.md](11-antigravity.md) | Antigravity 页（可选、实验性，默认不装，没在真 Muse 上验证过）：怎么加（`set-agents …,agy`，不能单独装）、Google 登录（网页终端里跑 `~/.local/bin/agy`、贴回授权码、「我已登录，刷新」；设置里的「订阅号池」）、新对话与工作文件夹、侧栏（收藏 / 隐藏 / 彻底删除、搜正文）、模型与思考深度、右下角仪表（上下文 / 额度 / 运行模式）、运行模式与完全放行、批准卡与提问卡、插话与「稍后发送」、附件、子代理 / 多代理卡片、右侧工作区（文件 / 审阅 / 终端 / 代理 / 活动，没有浏览器）、能用的 bridge 工具、设置逐项（运行组件）、给完全信任成员开（守卫放行哪些工具）、限制（Google 额度、AES、内存、网站审核卡） |
 | [12-codex.md](12-codex.md) | Codex 页（OpenAI 的 agent；可选、实验性，默认不装，老部署升级也不自动加，没在真 Muse 上实测过）：怎么加 / 去掉（`set-agents …,codex` 或 `install --agents …,codex`，不能单独装；去掉后登录数据和程序留着）、运行组件下载（约 146 MB，失败只警告、bridge 启动时自己再下）与自动跟新版（每 6 小时查一次，GPT-6.3 Astra 要新版）、要批的网站（chatgpt.com、auth.openai.com、api.openai.com、releases.openai.com）、添加账号（ChatGPT 账号设备码登录——先在 ChatGPT「设置 › 安全」里打开设备码登录；或 API 密钥）、号池（共享给成员、停用、冻结、自动换号）、项目与线程（项目行菜单、拖动排序）、计划模式、按住说话发语音、速度档、强度拉条（Ultra、Persistent）、斜杠命令、插话与稍后发送、模型与强度、权限三档、审批卡与提问卡、生图与产物、右侧工作区（更改 / 终端 / 文件，没有浏览器）、插件与技能、设置逐项、给完全信任成员开、限制（成员沙盒 bubblewrap 没实测）、常见报错 |
@@ -69,8 +69,8 @@
 | Claude 回复时往上翻被拽回底部、滚不上去 | 02-claude-code.md「Claude 在干活的时候」 |
 | 服务 / VM 重启后对话自己接着跑、「这一轮被中断」、「正在同步状态…」 | 02-claude-code.md「Claude 在干活的时候」；开关：07-settings.md「Claude Code」 |
 | 撞上 5 小时限额、限额卡、自动继续、用量环不准 | 02-claude-code.md「用量」；08-faq.md |
-| Claude 另开子会话、会话之间发消息、相关会话、建议的任务 | 02-claude-code.md「会话协作」 |
-| 让 Claude 和 dimensio（或 Antigravity、Codex）在同一个文件夹里互相派活、协作空间、设为协作空间、工作组、新建目标、规划者、主页协作通览、协作调试、共用记忆 | 02-claude-code.md「全 agent 协作」；设置项：07-settings.md「协作」 |
+| Claude 另开子会话、会话之间发消息、相关会话、建议的任务、给子会话换模型 / 推理强度 / 权限模式、停下子会话、「直接开始」时被唤醒的轮也开新会话 | 02-claude-code.md「会话协作」 |
+| 让 Claude 和 dimensio（或 Antigravity、Codex）在同一个文件夹里互相派活、协作空间、设为协作空间、工作组、新建目标、规划者、主页协作通览、协作调试、共用记忆、协作上限默认不限 / 全局上限、设置里的协作页找不到加文件夹的地方 | 02-claude-code.md「全 agent 协作」；设置项：07-settings.md「协作」 |
 | 模型菜单里的闪电图标、Fast / Ultrafast、tok/s、运行中换推理强度 | 02-claude-code.md「模型、思考深度」；dimensio：03-dimensio.md |
 | 设置里的「运行组件」、看 Claude / dimensio / Antigravity / Codex 的版本、检查更新、为什么 Claude 没有更新按钮 | 07-settings.md；Codex 自动跟新版：12-codex.md「运行组件：自动跟新版」 |
 | 拉取请求（PR）、合并、自动修复、gh 没登录 | 02-claude-code.md「拉取请求」 |
@@ -107,7 +107,7 @@
 | 让 agent 打开网页、截图、操作浏览器（这台 VM 没有浏览器） | 08-faq.md |
 | 生成图片 / 视频 / 配音 / 音乐、Media Studio、Gemini 分页 / Gemini 对话去哪了、Vertex、Nano Banana、Veo、Google 云凭据、服务账号、「保存并测试」报错（找不到项目、测试模型调不通）、gcloud、fal / Replicate / ElevenLabs 等媒体服务 | 09-media-studio.md；Muse 要做的：`../MUSE.md` 4.9 |
 | 图片尺寸 / 分辨率 / 宽高怎么设、自定义尺寸、没有比例选项、尺寸标红发不出去、改图保持原图大小、视频时长选不了（1080P、参考图） | 09-media-studio.md「用起来」 |
-| Media Studio 新界面（作品墙、素材架、托盘、生成取景框、取消任务、失败重试、点开放大与接着改、版本条、以前的任务托盘 / 作品栏去哪了）、参数在哪调、恢复默认、参数刷新后还在不在、一次出多张、GIF 动图、种子、配音语言 / 双人对白、发送键是灰的（要先给首帧）、「这个服务不收…」、选项上有删除线 | 09-media-studio.md「用起来」 |
+| Media Studio 新界面（顶上的胶囊、作品墙、素材架、托盘、生成取景框、取消任务、失败重试、点开图像进工作台、只改图里的一块（选取）、抠图、转 SVG、换画幅、放大到 4K / 8K、接着改、版本、以前的任务托盘 / 作品栏去哪了）、参数在哪调、恢复默认、参数刷新后还在不在、一次出多张、GIF 动图、种子、配音语言 / 双人对白、发送键是灰的（要先给首帧）、「这个服务不收…」、选项上有删除线 | 09-media-studio.md「用起来」 |
 | Vertex 有新 Gemini 型号怎么加、「检测」按钮、型号标「新」/「调不通」 | 10-model-hub.md「Vertex AI」 |
 | ChatGPT Plus / Pro 的额度给 Claude、dimensio、Codex 用、共享给成员（额度算在管理员账号上）、用 ChatGPT 账号登录而不是填 API Key、登录后停在 127.0.0.1 页面、「需要重新登录」「没授权套餐额度」、为什么没有 Codex 去向（Codex 可选、没装就没有，要 `set-agents …,codex` 加上） | 10-model-hub.md「ChatGPT 订阅」；Codex：12-codex.md |
 | 查 DeepSeek / OpenRouter 等服务的余额、「刷新余额」「余额用完」 | 10-model-hub.md「改一个服务」 |

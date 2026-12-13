@@ -42,6 +42,8 @@ export async function postSeen(items) {
 }
 /** 开 / 关 / 改协作空间：{ path, on, askFirst?, agents?, limits?, memoryDir? } → { ok, changed, space, spaces }。 */
 export const setSpace = (body) => api.post('/api/collab/space', body);
+/** 全局上限（12-13）：limits 整份替换，null 回内置默认；回 { ok, changed, global, defaults }。 */
+export const setGlobalLimits = (limits) => api.post('/api/collab/limits', { limits });
 /** 新建目标：{ path, goal, agent = 'claude', model?, effort?, strict? } → { ok, group, planner: { agent, sessionId, status } }。规划者是 dimensio 时回 501。 */
 export const createGroup = (body) => api.post('/api/collab/group', body);
 /** 改组：{ group, goal?, strict?, archived? } → { ok, group }。规划者不是 Claude 时开严格回 409。 */

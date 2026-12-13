@@ -23,9 +23,7 @@ export const studioPoll = { ms: 2000, totalMs: 20 * 60_000 };
 const callerOf = (ctx) => (ctx && ctx.agentCaller ? String(ctx.agentCaller) : 'api');
 // 生成：调用方层面的放行（设置 › Media Studio「允许的 agent」）；种类在执行时按 kind 再判
 const genDeny = (ctx) => agentMediaDeny(callerOf(ctx), '');
-// 服务与设置的管理：同机 agent 实例不能改，同 media.settings_set——别让 agent 自己给自己接服务、换默认
-const noInstance = (ctx) => (ctx && ctx.agentCaller && ctx.agentCaller !== 'api'
-  ? '同机 agent 实例不能管理 Media Studio 的服务与设置（请用户在 设置 › Media Studio 里改）' : null);
+// 服务与设置的管理：12-13 起同机 agent 实例（dimensio / codex / agy）也能做（维护者：「不要再有不能操作的 bridge 内容」），以前这里拒
 
 function fail(r, what) {
   const code = r.status === 403 ? 'forbidden' : r.status === 404 ? 'not_found' : r.status === 429 ? 'quota' : r.status === 400 ? 'bad_args' : r.status === 409 ? 'conflict' : 'failed';
@@ -392,7 +390,7 @@ defineOp({
 defineOp({
   name: 'studio.my_settings_set', title: '改我的 Media Studio 设置',
   desc: '可改 defaults（{ image: { provider, model }, … }）、autoSave、saveDir；null = 恢复跟主机，任一项不合法整批不改。只在用户要你改时改。',
-  access: 'write', need: NEED, deny: noInstance,
+  access: 'write', need: NEED,
   params: { values: { type: 'object', required: true, desc: '{ key: 新值 }' } },
   handler: async (ctx, args, env) => {
     const keys = Object.keys(args.values);
@@ -417,7 +415,7 @@ defineOp({
   name: 'studio.provider_create', title: '新建媒体服务',
   desc: 'preset 见 studio.providers 的 presets；官方预设不给 baseUrl / models 时用预设自带的。models = [{ id, kind, label? }]，可先用 provider_models 带 draft 拉。建完用 provider_test 测。'
     + SECRET_RULE,
-  access: 'write', need: NEED, deny: noInstance,
+  access: 'write', need: NEED,
   params: {
     preset: { type: 'string', max: 24 },
     dialect: { type: 'string', max: 24 },
@@ -457,7 +455,7 @@ defineOp({
 defineOp({
   name: 'studio.provider_update', title: '改媒体服务',
   desc: 'patch 字段同 provider_create；apiKey 空串 = 清掉；patch.models 整表替换（先用 studio.providers 带 id 取现有的）。' + SECRET_RULE + MANAGED_RULE,
-  access: 'write', need: NEED, deny: noInstance,
+  access: 'write', need: NEED,
   params: {
     id: { type: 'string', required: true, max: 40 },
     patch: { type: 'object', required: true },
@@ -471,7 +469,7 @@ defineOp({
 defineOp({
   name: 'studio.provider_delete', title: '删除媒体服务',
   desc: '连 Key 与日志一起删（不可撤回，作品不受影响），先征得同意。' + MANAGED_RULE,
-  access: 'danger', need: NEED, deny: noInstance,
+  access: 'danger', need: NEED,
   params: { id: { type: 'string', required: true, max: 40 } },
   handler: async (ctx, args, env) => {
     await post(env, '/api/studio/providers/delete', { id: args.id }, '删除媒体服务');
@@ -482,7 +480,7 @@ defineOp({
 defineOp({
   name: 'studio.provider_test', title: '测试媒体服务的连接',
   desc: '只调只读接口、不花钱。给 id 或 draft；返回 result: { ok, ms, error? }。',
-  access: 'write', slow: true, need: NEED, deny: noInstance,
+  access: 'write', slow: true, need: NEED,
   params: {
     id: { type: 'string', max: 40 },
     draft: DRAFT,
@@ -499,7 +497,7 @@ const MAX_REMOTE = 200;
 defineOp({
   name: 'studio.provider_models', title: '拉媒体服务的模型列表',
   desc: '向服务方要模型清单（不花钱），有模型卡的排前面；给 id 或 draft，最多回 200 条。挑好的用 provider_update 的 patch.models 加进去。',
-  access: 'write', slow: true, need: NEED, deny: noInstance,
+  access: 'write', slow: true, need: NEED,
   params: {
     id: { type: 'string', max: 40 },
     draft: DRAFT,
@@ -519,7 +517,7 @@ defineOp({
 defineOp({
   name: 'studio.provider_sync', title: '立即检查新模型',
   desc: '按服务方清单发现新模型、标出下架的（不花钱）。不给 id = 自己全部能发现的服务。',
-  access: 'write', slow: true, need: NEED, deny: noInstance,
+  access: 'write', slow: true, need: NEED,
   params: { id: { type: 'string', max: 40 } },
   handler: async (ctx, args, env) => {
     const r = await post(env, '/api/studio/providers/sync', args.id ? { id: args.id } : {}, '检查新模型', 180_000);
@@ -530,7 +528,7 @@ defineOp({
 defineOp({
   name: 'studio.import_vertex', title: '从主机的 Google 凭据导入媒体服务',
   desc: '把主机的 Google 凭据、Gemini / OpenRouter Key、本机图像模型变成共享服务；可重复执行（就地更新）。',
-  access: 'write', need: ['agent:studio', 'server.manage'], deny: noInstance,
+  access: 'write', need: ['agent:studio', 'server.manage'],
   handler: async (ctx, args, env) => {
     const r = await post(env, '/api/studio/providers/import-vertex', {}, '导入 Vertex', 90_000);
     return { items: r.items, importedAt: r.importedAt };

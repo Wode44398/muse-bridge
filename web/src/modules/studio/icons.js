@@ -68,6 +68,24 @@ const I = {
   dock: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.6"/><path d="M14.5 4.5v15"/>',
   reuse: '<path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4.5 15"/><path d="M4.5 19.5V15H9"/>',
   next: '<path d="M5.5 5.5v6.5a3 3 0 0 0 3 3h10"/><path d="M15 11.5l3.5 3.5-3.5 3.5"/>',
+  // —— 工作台的工具（照样稿 core.js 的线稿）——
+  // 选取：一圈轮廓 + 指针
+  select: '<path d="M10.3 18.6c-3.4-.4-6-2.9-6-6.2 0-3.6 3.2-6.6 7.4-6.6 3.8 0 6.9 2.3 7.3 5.4"/><path d="M13.2 12.6l6.6 2.5-2.9 1.1-1.2 2.9z"/>',
+  // 抠图：棋盘角 + 主体
+  cutout: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4.6 4.6h3.6v3.6H4.6zM15.8 4.6h3.6v3.6h-3.6z" fill="currentColor" stroke="none" opacity=".35"/><circle cx="12" cy="10.6" r="2.6"/><path d="M7.4 19.6c.7-2.6 2.4-4 4.6-4s3.9 1.4 4.6 4"/>',
+  // 矢量：一段贝塞尔 + 两个锚点 + 手柄
+  vector: '<path d="M5.5 17.5C7 10.5 11 8.6 12 8.6s5 1.9 6.5 8.9"/><rect x="3.8" y="16.6" width="3.4" height="3.4" rx=".8"/><rect x="16.8" y="16.6" width="3.4" height="3.4" rx=".8"/><path d="M7 8.6h10"/><circle cx="12" cy="8.6" r="1.3" fill="currentColor"/>',
+  // 画幅：内框 + 外扩角标
+  reframe: '<rect x="7.5" y="8.5" width="9" height="7" rx="1.4"/><path d="M3.5 8V5.2c0-.9.7-1.7 1.7-1.7H8M16 3.5h2.8c.9 0 1.7.8 1.7 1.7V8M20.5 16v2.8c0 .9-.8 1.7-1.7 1.7H16M8 20.5H5.2c-1 0-1.7-.8-1.7-1.7V16"/>',
+  // 放大：小方块 → 斜向箭头 → 大框
+  upscale: '<rect x="3.8" y="13.2" width="7" height="7" rx="1.6"/><path d="M10.5 13.5l8-8M13.2 5.2h5.6v5.6"/><path d="M14.5 20.2h2.8c1.6 0 2.9-1.3 2.9-2.9v-2.8" opacity=".5"/>',
+  brush: '<path d="M14.6 5.2l4.2 4.2-7.6 7.6-4.2-4.2z"/><path d="M7 12.8c-1.8 0-3 1.4-3 3.2 0 1.6-.6 2.6-1.4 3.4 2.6.4 6.4-.2 7.6-2.4"/>',
+  // 画圈：一道虚线圈 + 笔尖
+  lasso: '<path d="M8.4 17.4c-2.6-1-4.4-3-4.4-5.5C4 8.1 7.6 5 12 5s8 3.1 8 6.9c0 3.2-2.6 5.9-6.2 6.7" stroke-dasharray="2.4 2.6"/><path d="M10.5 16.5l2.2 4.3 1.1-2.2 2.4-.3z"/>',
+  undo: '<path d="M8.5 6.5L4.5 10.5l4 4"/><path d="M4.8 10.5h9.4a4.8 4.8 0 0 1 0 9.6H10"/>',
+  compare: '<rect x="4.5" y="5" width="15" height="14" rx="2.4"/><path d="M12 3.5v17"/><path d="M12 5h5a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 17 19h-5z" fill="currentColor" stroke="none" opacity=".18"/>',
+  failx: '<path d="M8 8l8 8M16 8l-8 8"/>',
+  mask: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 15.5c1.4-3.6 3.6-6 7.6-7" stroke-width="3.2" opacity=".42"/>',
 };
 /** 线稿图标的 SVG 字串（sz：边长 px，默认跟随 CSS） */
 export function icon(name, sz) {

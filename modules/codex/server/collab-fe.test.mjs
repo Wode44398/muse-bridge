@@ -44,6 +44,8 @@ test('S2 会话协作类：开会话 / 发消息 / 改看板 → plan，读 / �
   assert.deepEqual(m('bridge_sessions', 'read_session', { to: 'call_abcdefgh' }), { act: 'read', obj: '' }, '调用号不显示');
   assert.deepEqual(m('bridge_sessions', 'read_session', { to: 'api-tests' }), { act: 'read', obj: 'api-tests' });
   assert.deepEqual(m('bridge_sessions', 'list_sessions'), { act: 'read', obj: '' });
+  assert.deepEqual(m('bridge_sessions', 'configure_session', { to: 'api-tests', effort: 'high' }), { act: 'plan', obj: 'api-tests' });
+  assert.deepEqual(m('bridge_sessions', 'stop_session', { to: 'api-tests' }), { act: 'plan', obj: 'api-tests' });
   assert.deepEqual(m('bridge_sessions', 'dismiss_task', { task_id: 't' }), { act: 'other', obj: 'dismiss_task' }, '拿不准的不动');
   assert.deepEqual(m('bridge', 'call', { op: 'collab.board_set', args: {} }), { act: 'plan', obj: '' });
   assert.deepEqual(m('bridge', 'call', { op: 'chat.send', args: {} }), { act: 'other', obj: 'call' }, '别的 bridge 操作照旧');

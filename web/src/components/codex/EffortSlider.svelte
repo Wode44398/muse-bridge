@@ -7,7 +7,7 @@
   // 强度拉条（模型选择器上半截）。样子与特效照官方 Codex 桌面版的 PowerSlider：
   //   普通档一段：蓝色填充、4px 档点、28px 白色滑块（悬停 / 按下放大到 32）。
   //   Ultra：填充换成流动的紫蓝场（WebGL），档点隐去，几粒光点在里面游；拨进 Ultra 的那一下从滑块爆出一圈紫点、场从滑块往左铺开。
-  //   Persistent：单独一格 ∞。拖过最后一档 80px 再撑住 1 秒才锁定（这一档会连续工作很久，不能一滑就进），撑住时 ∞ 一笔笔描出来、
+  //   Persistent：单独一格 ∞。拖过最后一档 80px（手机窄屏按离屏幕右缘的余量缩短）再撑住 1 秒才锁定（这一档会连续工作很久，不能一滑就进），撑住时 ∞ 一笔笔描出来、
   //     粒子往中间聚；锁定后滑块和 ∞ 融成一个圆，整条转深紫，粒子绕着轨道转。点 ∞ 直接进；停在 Persistent 时再点 ∞ 回到进来前那一档，
   //     往左拖 15px 以内只是被拽出来一点，过了才脱开。
   //   速度档：亮着的档点缩小往左飞走，一串光点从滑块底下往回流（Ultrafast 快一倍）。
@@ -20,7 +20,7 @@
   import { roll, reduced, EASE } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
   import { THUMB, clampRubber, nearestStop, liveIndex, springStep, settled, velocity, dotSwell } from '../../lib/codex/picker/slider-math.js';
-  import { ORBIT, PULL, RETREAT_GAP, powerLayout, pullReach } from '../../lib/codex/picker/power-geometry.js';
+  import { ORBIT, PULL, RETREAT_GAP, powerLayout, pullReach, pullDistance } from '../../lib/codex/picker/power-geometry.js';
   import SpeedPills from './SpeedPills.svelte';
   import { tiersOf, speedSvg } from '../../lib/speedTier.js';
   import MaxFill from './effort/MaxFill.svelte';
@@ -96,7 +96,7 @@
   // 物理状态不进响应式：每帧都在变，只由 paint() 直接写到 DOM
   const S = {
     x: NaN, v: 0, target: NaN, tIdx: -1, mode: 'idle', user: false,
-    px: 0, grab: 0, pid: -1, left: 0, scale: 1, samples: [], downX: 0, moved: false,
+    px: 0, grab: 0, pid: -1, left: 0, scale: 1, edge: Infinity, samples: [], downX: 0, moved: false,
     raf: 0, last: 0, idx: -1, on: [], sw: [], w: 0, key: '',
     // Persistent：from = 'orbit'（按下时停在 Persistent）/ 'cap'（按在 ∞ 上、还没进）
     from: '', unlocked: false, pulling: false, pull: 0, hold: null, prog: 0, armed: false,
@@ -134,6 +134,8 @@
       paintCap();
       return;
     }
+    // 刚离开 Persistent 时轨道层还在淡出：让它的填充跟着滑块走，别停在松手那一刻（比滑块靠右、露出方角）
+    if (O.render) { O.x = x; O.render(); }
     const lo = stops[0], hi = stops[n - 1];
     thumbEl.style.transform = `translate3d(${(x - THUMB / 2).toFixed(2)}px,-50%,0)`;
     if (stretchEl) {
@@ -227,11 +229,13 @@
     const fx = S.px - S.grab;
     if (hasOrbit && fx > hi) {
       const over = fx - hi;
-      S.pull = Math.min(1, over / PULL.distance);
+      // 手指在「刚好拉到最后一档」时到屏幕右缘还剩多少：窄屏上拉不了 80px 就按这个缩短
+      const dist = pullDistance(S.edge - S.grab - hi);
+      S.pull = Math.min(1, over / dist);
       S.base = hi + pullReach(S.pull);
       if (!S.pulling) { S.pulling = true; setOrbit(true); }
-      if (over <= PULL.distance - PULL.retreat) disarm();
-      else if (over >= PULL.distance && S.hold == null && !S.armed) S.hold = now;
+      if (over <= dist - PULL.retreat) disarm();
+      else if (over >= dist && S.hold == null && !S.armed) S.hold = now;
       return;
     }
     if (S.pulling) setOrbit(false);
@@ -335,6 +339,9 @@
     const r = root.getBoundingClientRect();
     S.left = r.left;
     S.scale = r.width / (root.offsetWidth || r.width) || 1;
+    // 屏幕右缘换算成轨道坐标：往 Persistent 拉最远只能拉到这里
+    const vw = window.visualViewport?.width || window.innerWidth || document.documentElement.clientWidth;
+    S.edge = vw ? (vw - S.left) / S.scale : Infinity;
   }
 
   function onDown(e) {

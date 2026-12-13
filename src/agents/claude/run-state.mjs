@@ -101,6 +101,7 @@ export function createRun(plan) {
     askedPermMode: undefined,   // 眼下这一轮要的模式（停放复用 / 接力换成新请求的）——init 帧据此认 CLI 降级
     permGate: null,   // 逐次审批 / 计划审批闸门（runtime/permissions.mjs），query 前建
     unbindMode: null,   // 会话中切模式的控制口登记（拿到会话 id 时登记，进程退出注销）
+    unbindModel: null,   // 不发消息改会话设置的换模型口登记（runtime/session-config.mjs，同上）
     interruptTimer: null,   // 软停止（interruptTurn）的兜底：CLI 迟迟不回 result 就整个停
     softStopping: false,   // 软停止已发出、等被打断那一轮的 result
     turnClosed: false,

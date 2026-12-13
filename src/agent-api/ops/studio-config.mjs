@@ -1,6 +1,6 @@
 // Media Studio 的单模型配置：给一个媒体模型补参数（覆盖）、写调用配方、预演与试跑。/api/studio/model-config 与 model-trial 的薄封装。
-// 整组受模型中心的开关「允许 AI 配置媒体接口」（registry 的 prefs.agentMediaConfig，默认关）管：关着时一律 forbidden，
-// 并告诉 agent 去请用户打开——开关只能用户在界面里改，这里没有改它的操作。
+// 整组受模型中心的开关「允许 AI 配置媒体接口」（registry 的 prefs.agentMediaConfig，12-13 起默认开）管：用户关掉时一律 forbidden，
+// 并告诉 agent 怎么打开（跟用户说一声后经 api.call 调 POST /api/model-hub/prefs）。
 // 托管服务（模型中心管的）还没有这个模型时，先替它在模型中心加进目录、给 Media Studio，再写配置（Studio 那边不许直接加）。
 // 配方格式写在手册 studio 章「调用配方」；这里的说明压短（手册按组切段，一组超过 6000 字会被截断）。
 
@@ -12,12 +12,12 @@ import { hubPrefs, catalogAddModel, assignHubModels } from '../../runtime/model-
 import { studioPoll } from './studio.mjs';
 
 defineGroup('studio_config', 'Media Studio 模型配置',
-  '给单个媒体模型补参数、写调用配方（接不标准的中转站接口）、预演与试跑。要用户在 设置 › 模型中心 打开「允许 AI 配置媒体接口」。格式见手册 studio 章「调用配方」。');
+  '给单个媒体模型补参数、写调用配方（接不标准的中转站接口）、预演与试跑。受 设置 › 模型中心 的「允许 AI 配置媒体接口」管（默认开）。格式见手册 studio 章「调用配方」。');
 
 const KINDS = ['image', 'video', 'speech', 'music'];
 const NEED = ['agent:studio'];
 const FINAL = new Set(['done', 'error', 'canceled']);
-const OFF_MSG = '用户没有打开「允许 AI 配置媒体接口」：请用户到 设置 › 模型中心（页面最下面）打开后再试；这个开关只能用户自己开';
+const OFF_MSG = '「允许 AI 配置媒体接口」被关掉了（设置 › 模型中心 页面最下面）。要用就先跟用户说一声，再用 api.call 调 POST /api/model-hub/prefs，body { "agentMediaConfig": true } 打开';
 const gate = () => (hubPrefs().agentMediaConfig ? null : OFF_MSG);
 const callerOf = (ctx) => (ctx && ctx.agentCaller ? String(ctx.agentCaller) : 'api');
 

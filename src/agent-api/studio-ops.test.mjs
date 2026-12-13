@@ -178,7 +178,7 @@ test('网络请求带 source:api 不起作用：照旧按 Studio 发起（自动
   assert.ok(j.result[0].wsPath, 'Studio 发起的照常自动存');
 });
 
-test('放行：外部 agent 被关、种类被关时拒；同机实例能查、不能管服务与设置', async () => {
+test('放行：外部 agent 被关、种类被关时拒；同机实例 12-13 起能查也能管服务与设置，生成照旧按放行', async () => {
   settings.setStudioHostSettings({ apiMedia: false });
   try {
     assert.equal(await code(run('studio.generate', { kind: 'image', prompt: 'x' })), 'forbidden');
@@ -191,8 +191,9 @@ test('放行：外部 agent 被关、种类被关时拒；同机实例能查、�
   } finally { settings.setStudioHostSettings({ agentImage: null }); }
   const inst = { ...contextFor(adminId), agentCaller: 'dimensio' };
   assert.equal(await code(run('studio.providers', {}, inst)), 'ok');
-  assert.equal(await code(run('studio.provider_create', { preset: 'openrouter' }, inst)), 'forbidden');
-  assert.equal(await code(run('studio.my_settings_set', { values: { autoSave: false } }, inst)), 'forbidden');
+  assert.notEqual(await code(run('studio.provider_create', { preset: 'openrouter' }, inst)), 'forbidden');
+  assert.notEqual(await code(run('studio.my_settings_set', { values: { autoSave: false } }, inst)), 'forbidden');
+  await run('studio.my_settings_set', { values: { autoSave: null } }, inst);   // 还原，别影响后面「个人设置」那条
   assert.equal(await code(run('studio.generate', { kind: 'image', prompt: 'x' }, inst)), 'forbidden', 'dimensio 默认没放行');
 });
 

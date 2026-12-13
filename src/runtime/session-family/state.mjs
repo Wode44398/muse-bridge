@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { readJson, writeJson } from '../../jsonfile.mjs';
 import * as claudeProjects from '../../claude-projects.mjs';
 import { CALL_RE, _resetCalls, _reloadCalls } from '../../collab/calls.mjs';
-import { DEFAULT_LIMITS } from '../../collab/spaces.mjs';
+import { builtinLimits, cap } from '../../collab/spaces.mjs';
 import { INTERNAL_IDENTITY, replayHeadersOf, identityOfCtx } from '../identity.mjs';
 import { linkExtras, linkAgent, idReOf, reservedNames, claudeOwn, driverOverride, dirCache } from './links.mjs';
 import { attachedCalls, autoFamily } from './turn.mjs';
@@ -23,10 +23,8 @@ export const idc = claudeProjects.identityCtx;
 // 重放请求上的标记（chat 路由读它）：{ origin:{kind:'spawn'|'inbox', from:[ids]}, newSessionId?, cwd?, worktree? }
 export const FAMILY_REQ = Symbol.for('bridge.sessionFamily');
 
-// 三道上限的默认值只有一个来源：collab/spaces.mjs 的 DEFAULT_LIMITS（6 / 8 / 10；协作空间里可以另配，见 limitsFor）
-export const MAX_CHILDREN = DEFAULT_LIMITS.maxChildren;   // 一个会话最多派生几个子会话
-export const MAX_LIVE = DEFAULT_LIMITS.maxLive;           // 同一身份同时在跑的「会话间发起」的轮
-export const MAX_STREAK = DEFAULT_LIMITS.maxStreak;       // 连续几轮自动续（没有用户发话）之后不再唤醒
+// 三道上限（子会话数 / 同时在跑的会话间任务 / 连续自动续轮数）不再是常量（12-13）：按账号的全局上限与协作空间的设置算，
+// 见 limits.mjs 的 limitsFor 与 collab/spaces.mjs 的 globalCaps；内置默认全部不限。
 export const NOTE_CHARS = 400;          // 汇报引用的长度（官方同款）
 // 协作空间 / 跨 agent 的汇报（规划者要据此推进下一阶段）：引用更长一些，截掉的后半截里提到的文件链接补在末尾（12-09 协作反馈第 7 条：
 // 400 字常把结论拦腰截断）。不在协作空间的 Claude ⇄ Claude 仍是 NOTE_CHARS
@@ -279,4 +277,10 @@ export function _reloadFamily() {
   _reloadCalls();
 }
 export function _inbox(key, sid) { return inbox.get(K(key, sid)) || []; }
-export const _limits = { MAX_CHILDREN, MAX_LIVE, MAX_STREAK, NOTE_CHARS };
+// 测试用：此刻的内置默认（不限 = Infinity；测试里先 _setBuiltinLimits 换成有限值）
+export const _limits = {
+  get MAX_CHILDREN() { return cap(builtinLimits().maxChildren); },
+  get MAX_LIVE() { return cap(builtinLimits().maxLive); },
+  get MAX_STREAK() { return cap(builtinLimits().maxStreak); },
+  NOTE_CHARS,
+};

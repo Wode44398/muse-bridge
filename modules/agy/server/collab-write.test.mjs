@@ -263,7 +263,7 @@ test('工具声明：agent 枚举来自能派给的几家、多了 effort；合�
     hub._clearHubCacheForTest();
     const tools = await hub.listHubTools(ctx, {});
     const sess = tools.find((t) => t.name === 'sessions');
-    assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss']);
+    assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss', 'configure', 'stop']);
     const en = sess.inputSchema.properties.agent.enum;
     assert.equal(en[0], 'claude', 'Claude 排第一（缺省）');
     assert.deepEqual([...en].sort(), ['agy', 'claude', 'codex']);
@@ -643,6 +643,8 @@ test('normalize：按 agy 报过的配置项认模型与思考档，认不出的
     assert.match(n.note, /不认 model「gpt-9」/);
     assert.match(n.note, /不认 effort「max」/);
     assert.deepEqual(agyCollabDriver.normalize(ctx, {}), { model: undefined, effort: undefined });
+    // 思考档的可选集随模型变（目录里只有最近那个模型的）：静态表里有的档也认，目标模型给不给由开会话 / configure 时把关（12-13）
+    assert.equal(agyCollabDriver.normalize(ctx, { effort: 'XHigh' }).effort, 'xhigh');
     testClient.lastCatalog = null;
     assert.deepEqual(agyCollabDriver.normalize(ctx, { model: 'whatever' }), { model: 'whatever', effort: undefined }, '还没拿到目录时原样交给 agy');
   } finally { testClient.lastCatalog = save; }
@@ -946,4 +948,171 @@ test('R2：新主轮一开工就把封顶起算时刻与「后台在干活」清
     assert.deepEqual([m2.mon.bgEnteredAt, m2.mon.collabBg], [0, false], '开工时已清零');
     await again.done;
   } finally { m2.drop(); }
+});
+
+// ── 12-13：父会话管自己开的子会话——驱动 configure、会话工具 configure_session / stop_session ──
+test('驱动 configure（真 agy + 假 ACP）：挂着的会话经 set_config_option 当场设、记进侧车表；只换模型保留思考档；模型没有思考档照实说；回默认；没挂着的只记下（含排着的消息）；在跑补一帧 config', async () => {
+  const { getSessionMeta, noteSessionMeta } = await import('./sessions.mjs');
+  const { loadAgySettings } = await import('./settings.mjs');
+  const { enqueue, takeNext } = await import('./queue.mjs');
+  const { busTap } = await import('@bridge/core/runtime/bus.mjs');
+  const { extractConfigSummary } = await import('./events.mjs');
+  const live = (sid) => extractConfigSummary(testClient.getMountedSnapshot(sid)?.configOptions || []);
+  const bus = [];
+  const offTap = busTap((k, ev) => { if (ev && ev.type === 'agy.bg_update' && ev.why === 'config') bus.push({ k, ev }); });
+  _resetQueuesForTest();
+  try {
+    const s = await agyChat('第一轮');
+    await s.done;
+    assert.ok(testClient.getMountedSnapshot(s.sid), '跑完一轮后会话还挂着');
+
+    // 两样都给：当场对会话设，侧车表记下，空闲时发总线 agy.bg_update(why:config) 让开着它的设备对账
+    const r1 = await agyCollabDriver.configure(ctx, s.sid, { model: 'gemini-4-hydrogen', effort: 'xhigh' });
+    assert.equal(r1.ok, true, r1.reason);
+    assert.equal(r1.applied, 'next');
+    assert.equal(r1.model, 'gemini-4-hydrogen');
+    assert.equal(r1.effort, 'xhigh');
+    assert.deepEqual([live(s.sid).model, live(s.sid).thoughtLevel], ['gemini-4-hydrogen', 'xhigh']);
+    assert.equal(getSessionMeta(ctx.agyDir, s.sid).config.model, 'gemini-4-hydrogen');
+    assert.equal(getSessionMeta(ctx.agyDir, s.sid).config.thought_level, 'xhigh');
+    assert.ok(bus.some((b) => b.k === ctx.key && b.ev.sessionId === s.sid), '空闲会话：总线 agy.bg_update(why:config)');
+
+    // 只换模型：原来的思考档新模型还提供就留着；新模型不提供原来的档照实说
+    await agyCollabDriver.configure(ctx, s.sid, { effort: 'high' });
+    const r2 = await agyCollabDriver.configure(ctx, s.sid, { model: 'gemini-3.8-flash' });
+    assert.equal(r2.ok, true, r2.reason);
+    assert.deepEqual([r2.model, r2.effort], ['gemini-3.8-flash', 'high']);
+    assert.equal(live(s.sid).thoughtLevel, 'high');
+    await agyCollabDriver.configure(ctx, s.sid, { model: 'gemini-4-hydrogen', effort: 'xhigh' });
+    const r2b = await agyCollabDriver.configure(ctx, s.sid, { model: 'gemini-3.8-flash' });
+    assert.equal(r2b.ok, true, r2b.reason);
+    assert.match(r2b.note, /新模型不提供原来的思考档「xhigh」/);
+
+    // 模型没有思考档：模型照换，effort 没设、照实说
+    const r3 = await agyCollabDriver.configure(ctx, s.sid, { model: 'gemini-pro-orchestrator-neon', effort: 'high' });
+    assert.equal(r3.ok, true, r3.reason);
+    assert.equal(live(s.sid).model, 'gemini-pro-orchestrator-neon');
+    assert.match(r3.note, /没有思考档，effort 没有设/);
+
+    // null = 回到 Antigravity 设置里的默认
+    const def = loadAgySettings(ctx.agyDir);
+    const r4 = await agyCollabDriver.configure(ctx, s.sid, { model: null, effort: null });
+    assert.equal(r4.ok, true, r4.reason);
+    assert.equal(r4.model, def.defaultModel);
+    assert.equal(live(s.sid).model, def.defaultModel);
+    assert.match(r4.note, /model 回到默认/);
+    await agyCollabDriver.configure(ctx, s.sid, { model: 'gemini-4-carbon', effort: 'medium' });
+
+    // 没挂着的会话：不去挂载，只记进侧车表；排着的消息一并换；下一轮按它开
+    const cold = randomUUID();
+    noteSessionMeta(ctx.agyDir, cold, { cwd: vaultDir, title: '冷会话', config: { model: 'gemini-4-carbon', thought_level: 'low' } });
+    enqueue(genKey, cold, { text: '排着的', opts: { model: 'gemini-4-carbon', thoughtLevel: 'low' } });
+    const r5 = await agyCollabDriver.configure(ctx, cold, { model: 'gemini-4-hydrogen' });
+    assert.equal(r5.ok, true, r5.reason);
+    assert.equal(r5.applied, 'next');
+    assert.equal(r5.model, 'gemini-4-hydrogen');
+    assert.equal(r5.effort, undefined, '没挂着、只换模型：不报思考档');
+    assert.equal(testClient.getMountedSnapshot(cold), null, '不为改设置去挂载');
+    assert.deepEqual(getSessionMeta(ctx.agyDir, cold).config, { model: 'gemini-4-hydrogen', thought_level: 'low' });
+    assert.deepEqual(takeNext(genKey, cold).opts, { model: 'gemini-4-hydrogen', thoughtLevel: 'low' });
+
+    // 在跑：照样对会话设，回 'next' 并说明；这一轮的流里补一帧 config（开着它的设备选择器跟上）
+    const slow = await agyChat('[SLOW] 慢轮', { sessionId: s.sid });
+    await sleep(80);
+    bus.length = 0;
+    const r6 = await agyCollabDriver.configure(ctx, s.sid, { effort: 'low' });
+    assert.equal(r6.ok, true, r6.reason);
+    assert.equal(r6.applied, 'next');
+    assert.match(r6.note, /它正在跑/);
+    assert.equal(live(s.sid).thoughtLevel, 'low');
+    await sleep(30);
+    assert.ok(slow.frames.some((f) => f.type === 'config' && f.thoughtLevel === 'low'), '流里有新的 config 帧');
+    assert.equal(bus.length, 0, '在跑时走流、不发总线');
+    await agyCollabDriver.stop(ctx, s.sid);
+    await slow.done;
+
+    // 拒：不是 agy 的 id、删掉的会话、没有这个会话、没开 agy、什么都没给
+    assert.equal((await agyCollabDriver.configure(ctx, 'not-an-id', { model: 'x' })).ok, false);
+    const gone = randomUUID();
+    noteSessionMeta(ctx.agyDir, gone, { cwd: vaultDir });
+    const { markSessionDeleted } = await import('./sessions.mjs');
+    markSessionDeleted(ctx.agyDir, gone);
+    assert.match((await agyCollabDriver.configure(ctx, gone, { model: 'gemini-4-carbon' })).reason, /已经删除/);
+    assert.match((await agyCollabDriver.configure(ctx, randomUUID(), { model: 'gemini-4-carbon' })).reason, /找不到这个 Antigravity 会话/);
+    assert.equal((await agyCollabDriver.configure({ ...ctx, kind: 'user' }, s.sid, { model: 'gemini-4-carbon' })).ok, false);
+    assert.match((await agyCollabDriver.configure(ctx, s.sid, {})).reason, /没有要改的/);
+  } finally { offTap(); _resetQueuesForTest(); }
+});
+
+test('会话工具 configure_session / stop_session（经内核 configureFor / stopFor）：改自己开的 agy 子会话、认不出的写法照实拒、不是自己开的拒、"default" 回默认；停在跑的与空闲的；免审批卡', async () => {
+  fam._resetFamily();
+  hub._clearHubCacheForTest();
+  try {
+    const child = await agyChat('子会话第一轮');
+    await child.done;
+    const parent = randomUUID();
+    const gen = fakeGen(parent);
+    fam.addLink(ctx, child.sid, { parent, parentTitle: '父', title: '子任务', name: 'kid', kind: 'fresh', agent: 'agy', parentAgent: 'agy' });
+    const target = await hub.resolveHubTool(ctx, {}, 'sessions');
+    const call = (args) => hub.callHubTool(ctx, gen, target, args);
+
+    // 名字照 agy 报的选项认（大小写、显示名都行）
+    const ok = await call({ action: 'configure', to: 'kid', model: 'Gemini 4 Hydrogen', effort: 'XHigh' });
+    assert.ok(!ok.isError, textOf(ok));
+    assert.match(textOf(ok), /已把Antigravity 子会话「子任务」改成：模型 gemini-4-hydrogen、推理强度 xhigh。它下一轮开跑时生效/);
+    assert.match(textOf(ok), /sessions\(action:"send"\)/);
+    assert.equal(testClient.getMountedSnapshot(child.sid).configOptions.find((c) => c.id === 'model').currentValue, 'gemini-4-hydrogen');
+
+    // 认不出的写法：什么都没改
+    const bad = await call({ action: 'configure', to: 'kid', model: 'gpt-9' });
+    assert.equal(bad.isError, true);
+    assert.match(textOf(bad), /没有改：Antigravity 不认 model「gpt-9」.*什么都没改/);
+    const badE = await call({ action: 'configure', to: 'kid', effort: 'max' });
+    assert.equal(badE.isError, true);
+    assert.match(textOf(badE), /不认 effort「max」/);
+    // 什么都没给
+    assert.match(textOf(await call({ action: 'configure', to: 'kid' })), /没有要改的/);
+    // "default" = 回到默认
+    const { loadAgySettings } = await import('./settings.mjs');
+    const def = await call({ action: 'configure', to: 'kid', effort: 'default' });
+    assert.ok(!def.isError, textOf(def));
+    assert.match(textOf(def), new RegExp(`推理强度 ${loadAgySettings(ctx.agyDir).defaultThoughtLevel}`));
+
+    // 不是自己开的（别人的子会话、没登记的）：拒，说明只能管自己开的
+    const other = randomUUID();
+    fam.addLink(ctx, other, { parent: randomUUID(), parentTitle: '别人', title: '别人的', name: 'theirs', kind: 'fresh', agent: 'agy' });
+    for (const to of [other, 'theirs', 'nobody']) {
+      const r = await call({ action: 'configure', to, model: 'gemini-4-carbon' });
+      assert.equal(r.isError, true, to);
+      assert.match(textOf(r), /只能管你自己开的子会话/, to);
+      assert.match(textOf(r), /sessions\(action:"list"\)/, '内核文案里的 list_sessions 改成 agy 这边的名字');
+      const st = await call({ action: 'stop', to });
+      assert.equal(st.isError, true, to);
+      assert.match(textOf(st), /没停下：.*只能管你自己开的子会话/, to);
+    }
+
+    // stop：空闲 → 不用停；在跑 → 停下这一轮
+    assert.match(textOf(await call({ action: 'stop', to: 'kid' })), /Antigravity 子会话「子任务」现在没在跑，不用停/);
+    const slow = await agyChat('[SLOW] 子会话慢轮', { sessionId: child.sid });
+    await sleep(80);
+    const st = await call({ action: 'stop', to: 'kid' });
+    assert.ok(!st.isError, textOf(st));
+    assert.match(textOf(st), /已停下Antigravity 子会话「子任务」这一轮/);
+    await slow.done;
+    assert.equal(agyCollabDriver.state(ctx, child.sid), 'idle');
+
+    // Claude 子会话（没在跑）：经内核照样认得
+    const claudeKid = randomUUID();
+    fam.addLink(ctx, claudeKid, { parent, parentTitle: '父', title: 'Claude 活', name: 'ck', kind: 'fresh' });
+    assert.match(textOf(await call({ action: 'stop', to: 'ck' })), /Claude 子会话「Claude 活」现在没在跑，不用停/);
+
+    // 审批：只动自己派出去的活，免卡（协作空间里「先问我」也不算派活 / 发消息）
+    for (const a of ['configure', 'stop']) {
+      assert.equal(bridgeToolAutoAllow({ name: 'mcp_bridge_sessions', args: { action: a, to: 'kid' } }), true, a);
+      assert.equal(isCollabAskTool({ name: 'mcp_bridge_sessions', args: { action: a, to: 'kid' } }), false, a);
+    }
+    // 措辞：照 Claude 写的工具名换成 agy 这边的
+    assert.equal(agyWording('用 mcp__sessions__configure_session 改，mcp__sessions__stop_session 停'), '用 sessions(action:"configure") 改，sessions(action:"stop") 停');
+    assert.equal(agyWording('不必停掉重开，用 configure_session'), '不必停掉重开，用 sessions(action:"configure")');
+  } finally { hub._clearHubCacheForTest(); fam._resetFamily(); }
 });

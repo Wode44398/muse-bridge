@@ -30,7 +30,17 @@ export function powerLayout(w, lens) {
 }
 
 /** 往 Persistent 拉：拉过最后一档 distance 才开始计时，退回 retreat 以内就作废；撑满 durationMs 才算锁定。 */
-export const PULL = { distance: 80, retreat: 7, durationMs: 1000, unlock: 15 };
+export const PULL = { distance: 80, retreat: 7, durationMs: 1000, unlock: 15, min: 28, edge: 16 };
+
+/**
+ * 实际要拉多远：room = 手指从「刚好拉到最后一档」起还能往右走多远（到屏幕右缘）。
+ * 宽屏照官方 80px；手机窄屏上最后一档离屏幕边可能只有 50~70px，手指顶到边也拉不满，
+ * 这时缩到离屏幕边还留 PULL.edge 处就算拉满，最少 PULL.min（太短一碰就进，撑 1 秒那道门槛还在）。
+ */
+export function pullDistance(room) {
+  if (!Number.isFinite(room)) return PULL.distance;
+  return Math.max(PULL.min, Math.min(PULL.distance, room - PULL.edge));
+}
 
 /** 拉的程度 p（0..1）→ 滑块朝 ∞ 挪过去多少 px：越往后越紧，拉满也只挪 14.56px。 */
 export const pullReach = (p) => 26 * p * (1 - 0.44 * p);

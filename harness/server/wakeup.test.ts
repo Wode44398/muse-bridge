@@ -290,7 +290,8 @@ test("片段与登记：开头登记进 injections.ts；压缩回填并进后台
   assert.equal(pendingWakeupsSummary("no-such-owner"), "");
   assert.ok(DEFERRED_FAMILIES.some((f) => f.includes("ScheduleWakeup")), "lean 推迟");
   assert.ok(!HARDENED_DEFERRED_FAMILIES.some((f) => f.includes("ScheduleWakeup")), "hardened 的族表不变：完整下发");
-  assert.equal(ALL_TOOLS.at(-1)?.def.name, "ScheduleWakeup", "工具表只往后追加（前面的前缀不变）");
+  // 只往后追加（前面的前缀不变）：ScheduleWakeup 之后只接 12-13 的子会话管理两件
+  assert.deepEqual(ALL_TOOLS.slice(-3).map((t) => t.def.name), ["ScheduleWakeup", "ConfigureSession", "StopSession"], "工具表只往后追加（前面的前缀不变）");
 });
 
 test("界面：定时唤醒在时间线上是一行提示（reason；晚了会说）", async () => {

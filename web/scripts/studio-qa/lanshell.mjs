@@ -130,7 +130,7 @@ try {
   // 进 Media Studio：点主页上的入口
   // 用真实触摸点主页上的入口（主页方块认的是指针手势，element.click() 只会让 Studio 在后台预挂载、不会真打开）
   const tile = await pg.eval(`(() => { const i = [...document.querySelectorAll('img')].find((x) => x.src.includes('/icons/studio-') && x.getBoundingClientRect().width > 0); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const open = () => pg.eval(`(() => document.elementsFromPoint(innerWidth / 2, 70).some((e) => e.classList && (e.classList.contains('sd-top') || e.classList.contains('sd-cbar'))))()`);
+  const open = () => pg.eval(`(() => document.elementsFromPoint(innerWidth / 2, 70).some((e) => e.classList && (e.classList.contains('sd-cap') || e.classList.contains('sd-cap-in'))))()`);
   for (let k = 0; k < 3 && !(await open()); k++) {
     await pg.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tile.x, y: tile.y, id: 1 }] });
     await sleep(80);
@@ -148,7 +148,7 @@ try {
       // 视口外、还没轮到加载的懒加载图不算坏（作品流滚到下面才加载）
       const r = m.getBoundingClientRect();
       const lazyIdle = m.tagName === 'IMG' && m.loading === 'lazy' && !m.complete && (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth || m.closest('[inert],[aria-hidden="true"]'));
-      return { tag: m.tagName.toLowerCase(), cls: ((m.closest('.sd-tile, .sw-tile, .sf-media, .sf-vt, .sw-arow, .cp-att') || m.parentElement)?.className || '').toString().split(' ')[0], host, ok, lazyIdle, state: m.dataset.media || '', err: m.error ? m.error.code : null };
+      return { tag: m.tagName.toLowerCase(), cls: ((m.closest('.sd-tile, .sw-tile, .sf-media, .sf-vt, .bw-img, .bw-ver, .sw-arow, .cp-att') || m.parentElement)?.className || '').toString().split(' ')[0], host, ok, lazyIdle, state: m.dataset.media || '', err: m.error ? m.error.code : null };
     }).filter((m) => m && !m.lazyIdle))()`);
     const r = await pg.send('Page.captureScreenshot', { format: 'jpeg', quality: 72 });
     writeFileSync(path.join(OUT, `${TAG}-${name}.jpg`), Buffer.from(r.data, 'base64'));
@@ -160,7 +160,7 @@ try {
   };
   const tab = (i) => pg.eval(`(async () => { document.querySelectorAll('.studio-root .st-tabs:not(.st-measure) .st-tab')[${i}].click(); await new Promise((r) => setTimeout(r, 700)); return 1; })()`);
   // v4：墙上点一格打开焦点（图像 / 视频）
-  const openTile = () => pg.eval(`(async () => { document.querySelector('.studio-root .sd-page.on .sw-tile')?.click(); for (let i = 0; i < 40 && !document.querySelector('.studio-root .sd-page.on .sf .sf-media'); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1200)); return 1; })()`);
+  const openTile = () => pg.eval(`(async () => { document.querySelector('.studio-root .sd-page.on .sw-tile')?.click(); for (let i = 0; i < 40 && !document.querySelector('.studio-root .sd-page.on :is(.sf .sf-media, .bw .bw-art)'); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1200)); return 1; })()`);
   const closeFocus = async () => { for (const type of ['keyDown', 'keyUp']) await pg.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(900); };
   if (args.settings) {
     // —— 设置 › Media Studio 的体量：条目数、说明小字总字数、手机主页面高度（几屏）；服务编辑器各区说明字数 ——

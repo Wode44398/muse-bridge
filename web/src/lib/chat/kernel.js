@@ -249,6 +249,11 @@ function sealStaleTurn(m) {
 // 事件应用：晚到的旧流事件靠 live === my 一票否决——内核换流后旧流彻底失声。
 function applyLiveEvent(my, ev) {
   if (live !== my || !ev) return;
+  // 为某个会话开的流（挂直播 / 在已有会话里发送），视图却已经换成别的会话或新对话：它是外来的，一帧都不许落进来。
+  // 12-13：挂直播的请求还在路上时点了新对话，接通后整轮重放照样灌进空白新对话——session 帧把会话 id 拽回那个会话，
+  // 还在「新会话首轮补绑选择」那一步把新对话默认的 Opus 记成了它的，正跑着 Fable 的会话芯片从此显示 Opus。
+  if (my.target && my.target !== session.id) { trace('live-foreign', my.target); killLive(); return; }
+  if (my.target && ev.type === 'session' && ev.sessionId) my.target = ev.sessionId;   // 分叉出新 id：视图跟着它走（events 里会把 session.id 换过去）
   if ((ev.type === 'session' || ev.type === 'attach' || ev.type === 'start') && ev.sessionId) my.sessionId = ev.sessionId;
   // 直播流本身就是服务端在说话：收到它的帧，视图的运行状态就有了着落
   if (chat.unverified && (!my.sessionId || my.sessionId === session.id)) { chat.unverified = false; trace('live-confirmed'); }
@@ -296,7 +301,8 @@ function applyLiveEvent(my, ev) {
 // 散场时若没见过终止事件 → 结局未知，唯一的出路是 requestSync（绝不静默收工）。
 function startPump(sid, res, ctrl) {
   killLive();
-  const my = { sessionId: sid || null, ctrl, terminal: false, wdKilled: false };
+  // target：这条流属于哪个会话的视图（新对话首轮为空，id 随 session 帧定下来），见 applyLiveEvent
+  const my = { sessionId: sid || null, target: sid || null, ctrl, terminal: false, wdKilled: false };
   live = my;
   lastLiveAt = Date.now();
   chat.reconnecting = false;
@@ -332,7 +338,7 @@ let attachShareBypass = { sid: '', until: 0 };
 // 起搏跨窗口共享的 /api/attach 会话流（领头直连 + 广播；跟随收广播，领头关窗自动接班）。
 function startSharedAttach(sid, opened, ctrl) {
   killLive();
-  const my = { sessionId: sid || null, ctrl, terminal: false, wdKilled: false };
+  const my = { sessionId: sid || null, target: sid || null, ctrl, terminal: false, wdKilled: false };
   live = my;
   lastLiveAt = Date.now();
   chat.reconnecting = false;
@@ -753,6 +759,7 @@ export async function openSession(id) {
     if (id === liveId) { ui.view = 'chat'; return; }
     detachLive();
   }
+  bumpEpoch();                         // 同 newConversation：还在路上的探活 / 挂直播是给上一个视图的，一律作废
   mutedLive.delete(id);                // 显式点开 = 解除静音
   refreshQueue(id);                    // 这个会话的排队消息（服务端持有）
   // sync:true —— 本地缓存一摆上屏（session.id 已换过来）就开始探活/挂直播，不等整份 transcript
@@ -1004,6 +1011,7 @@ export function stop(opts = {}) {
 
 export function newConversation(projectId) {
   if (session.busy || live || pendingSend || unsettled()) detachLive();   // 直播中也能开新聊天：后台轮继续跑，完成照常提醒
+  bumpEpoch();                      // 没有直播挂着时 detachLive 不动代数：还在路上的探活 / 挂直播（openRun 等 attach 响应头那几秒）照样作废
   bumpLoadGen();                    // 作废在途的历史刷新——慢返回不把空白新聊天顶回旧会话
   replaceMessages([]);
   session.id = null;
@@ -1086,7 +1094,7 @@ export async function loadSession(id, opts) {
     // 连接器状态（最近一轮 init 帧，服务端内存）：重开会话时输入框上方的「需要授权」提示条靠它（流里的 mcp 事件更新的优先）
     if (!before && !IS_CSNAP && Array.isArray(data.mcp) && !mcpState.bySession[id]) mcpState.bySession[id] = { servers: data.mcp, at: Date.now() };
     if (!IS_CSNAP && data.prefs) {
-      absorbServerPrefs(id, data.prefs);                  // 服务端 sidecar（可能来自别的设备）并入本地（谁的 at 新听谁的，并入总是安全的）
+      absorbServerPrefs(id, data.prefs);                  // 服务端 sidecar（可能来自别的设备）并入本地（服务端为准，本机未确认的新选择除外；并入总是安全的）
       absorbSessionOutputStyle(id, data.prefs);           // 会话级输出风格覆盖（加号菜单 › 输出风格 主行首屏就对）
       if (restorePrefs && gen === loadGen && !session.busy) applyPrefs(prefsFor(id));
     }

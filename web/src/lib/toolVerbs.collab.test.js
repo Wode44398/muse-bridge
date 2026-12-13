@@ -24,3 +24,11 @@ test('send_message：to 原样进 sessionRef；调用号按代码显示，别的
     assert.deepEqual(v.sessionRef, { to });
   }
 });
+
+test('configure_session（12-13）：只改一样照官方 set_session_* 的说法，几样一起改统称 settings；sessionRef 指向那个会话', () => {
+  const one = toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'camera-2', model: 'claude-fable-5-2' }, status: 'done' });
+  assert.equal(one.verb, 'Changed session model');
+  assert.deepEqual(one.sessionRef, { to: 'camera-2' });
+  assert.equal(toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'x', permission_mode: 'plan' }, status: 'done' }).verb, 'Changed session permission mode');
+  assert.equal(toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'x', model: 'a', effort: 'max' }, status: 'running' }).runningVerb, 'Changing session settings');
+});

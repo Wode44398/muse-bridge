@@ -9,13 +9,15 @@
 //   · 开别家的会话（agent 不是 claude）：内核在 20 秒内拿不到会话 id 就回 pending，这里把调用号 call_xxx 交给模型；
 //   · 子会话收工的汇报、子会话发来的消息由 session-family 的收件箱照常攒着，唤醒时交给 agy 的协作驱动（../../collab.mjs：
 //     在跑就插话、插不进稍后再送，没在跑就无头开一轮）。轮边界的钩子也在那边登记。
+//   · 管自己开的子会话（12-13）：configure_session 改它的模型 / 推理强度、stop_session 停下它这一轮（内核 configureFor / stopFor；
+//     agy 子会话交给 ../../collab.mjs 驱动的 configure / stop）。只动自己派出去的活，审批上免卡（mcp/approval.mjs）。
 
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { claudeDriver } from '@bridge/core/collab/claude-driver.mjs';
 import { tierOf } from '@bridge/core/collab/models.mjs';
-import { openSessionFor, sendFor, infoFor, resolveTarget, projectChoices, reportModeOf, REPORT_PARAM_DESC } from '@bridge/core/runtime/session-family.mjs';
+import { openSessionFor, sendFor, infoFor, resolveTarget, projectChoices, reportModeOf, REPORT_PARAM_DESC, configureFor, stopFor } from '@bridge/core/runtime/session-family.mjs';
 import { spawnTargets, labelOf } from '@bridge/core/collab/drivers.mjs';
 import { resultText } from '@bridge/core/collab/instructions.mjs';
 import { callById, callsOf, CALL_RE } from '@bridge/core/collab/calls.mjs';
@@ -27,7 +29,7 @@ import { listProjects } from '../../projects.mjs';
 import { RELAY_NOTE } from '../deliver.mjs';
 
 const MIN_BACKGROUND = 80;
-const SESSION_TOOLS = new Set(['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task']);
+const SESSION_TOOLS = new Set(['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task', 'configure_session', 'stop_session']);
 const MAX_BRIEF = 32_000;
 const STATE_TXT = { working: '正在干活', idle: '空闲' };
 const out = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
@@ -50,6 +52,25 @@ function targetIds(ctx) {
 // agy 看到的是合并后的 sessions 一个工具（catalog.mjs 的 AGY_TOOL_FAMILIES）：说明与回执里提到别的动作一律写
 // sessions(action:"…")。尤其别写裸的 send_message——agy 自带同名工具（发给它自己的子代理）。
 const START_DESC = `Start a separate session for a piece of work — a Claude session by default, or another agent's (agent) — only when the user asks to run something separately / in parallel. It is an ordinary session in that agent's page (the user can open, talk to and stop it). No confirmation cards: the call starts it or says why not. It cannot see this conversation, so prompt + background must say everything. When its turn ends, its report arrives here as a new message and you continue — never poll or wait.`;
+
+// 管自己开的子会话（12-13）：改模型 / 推理强度、停下这一轮。都经内核 configureFor / stopFor，只认这个会话自己开的子会话
+//（父子表 parent === 本会话）；不是开会话、发消息，审批上按只看的那几样免卡（mcp/approval.mjs）
+const CONFIGURE_DESC = `Change the model and/or reasoning effort of a session you started — no restart, no message to it. Its next turn uses the new settings (a Claude session that is working switches inside its current turn). The user sees it on that session's model picker. Give only what changes; "default" puts model / effort back to the default. "to" = its id or name from sessions(action:"list") (only sessions you started). Use it instead of stopping and restarting a session just to change its model.`;
+const STOP_DESC = 'Stop a session you started mid-turn — the user asked to stop, or it went off track. Like the user pressing stop in that session. What it already changed stays where it is; sessions(action:"send") it later to continue. "to" = its id or name from sessions(action:"list") (only sessions you started).';
+const isDefault = (v) => typeof v === 'string' && /^\s*default\s*$/i.test(v);
+// 工具参数 → 内核的写法：没给 = 不改（undefined）；"default" = 回到默认（null）；其余原样
+const cfgArg = (v, max) => (v === undefined || v === null ? undefined : isDefault(v) ? null : String(v).trim().slice(0, max) || undefined);
+const childOf = (r) => `${labelOf(r.agent)} 子会话「${r.title}」`;
+
+function configureText(r) {
+  const now = [r.model !== undefined ? `模型 ${r.model || '默认'}` : '', r.effort !== undefined ? `推理强度 ${r.effort || '默认'}` : ''].filter(Boolean).join('、');
+  const when = r.applied === 'live' ? '它正在跑，这一轮剩下的部分已经按新的跑。' : '它下一轮开跑时生效（被你的 sessions(action:"send") 唤醒、或用户在那里发话时）。';
+  return `已把${childOf(r)}改成：${now || '（原样）'}。${when}${r.note ? r.note : ''}`;
+}
+function stopText(r) {
+  if (r.wasRunning === false) return `${childOf(r)}现在没在跑，不用停。`;
+  return `已停下${childOf(r)}这一轮。它改到一半的东西留在原处；要它接着做，用 sessions(action:"send") 告诉它。`;
+}
 
 function startText(r, cwd) {
   const where = r.project ? `它在 Claude 项目「${r.project.name}」（${r.project.path}）里干活` : `它和你在同一个目录（${cwd}）里干活，只提交它自己改的文件`;
@@ -91,7 +112,8 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         const gen = getGen && getGen();
         const sid = gen && gen.sessionId;
         if (!sid) return out('当前会话还没建立好（没有会话 id），先回复用户一句，下一轮再开。', true);
-        if (relayTurn(gen)) return out('没有开：这一轮是 bridge 转来的消息（子会话汇报、会话间消息或 CI 事件）开的，不是用户发起的，这种轮里不替用户开新会话。真值得单独做就在回复里提一句，等用户开口。', true);
+        // 转来的轮（没有真人在场）：「直接开始」档（12-13）和用户在场的轮一视同仁（规划者被组员汇报叫醒后要能接着派活）；别的档照旧不开
+        if (relayTurn(gen) && policy !== 'direct') return out('没有开：这一轮是 bridge 转来的消息（子会话汇报、会话间消息或 CI 事件）开的，不是用户发起的，这种轮里不替用户开新会话。真值得单独做就在回复里提一句，等用户开口。', true);
         const initiation = a.initiation || 'user_asked';
         if (initiation !== 'user_asked' && policy !== 'direct') {
           return out(policy === 'onRequest'
@@ -188,6 +210,30 @@ export function makeAgySessionsMcp({ ctx, getGen }) {
         const info = await infoFor(ctx, caller, { ids: [to], reports: true, max: 6000 });
         const text = String(info?.[to]?.report || '');
         return out(text ? `会话 ${target} 最新一条回复：\n\n${text}` : '这个会话还没有回复（可能刚开跑）。');
+      }),
+      tool('configure_session', CONFIGURE_DESC, {
+        to: z.string().describe('Session id or name from sessions(action:"list") — one you started.'),
+        model: z.string().optional().describe(`New model in the target agent's own terms (see collab.agents), or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" (bridge resolves it per that agent's dispatch ladder). "default" = back to the default model. Omit to keep it.`),
+        effort: z.string().optional().describe(`New reasoning effort in the target agent's own terms (for Antigravity its thought level). "default" = back to the default. Omit to keep it.`),
+      }, async (a) => {
+        const gen = getGen && getGen();
+        const sid = gen && gen.sessionId;
+        if (!sid) return out('当前会话还没有 id。', true);
+        const r = await configureFor(ctx, { agent: 'agy', sid, cwd: cwdOf(gen, sid), gen }, {
+          to: String(a.to || '').trim(), model: cfgArg(a.model, 120), effort: cfgArg(a.effort, 40),
+        });
+        if (!r.ok) return out('没有改：' + r.reason, true);
+        return out(configureText(r));
+      }),
+      tool('stop_session', STOP_DESC, {
+        to: z.string().describe('Session id or name from sessions(action:"list") — one you started.'),
+      }, async (a) => {
+        const gen = getGen && getGen();
+        const sid = gen && gen.sessionId;
+        if (!sid) return out('当前会话还没有 id。', true);
+        const r = await stopFor(ctx, { agent: 'agy', sid, cwd: cwdOf(gen, sid), gen }, { to: String(a.to || '').trim() });
+        if (!r.ok) return out('没停下：' + r.reason, true);
+        return out(stopText(r));
       }),
       tool('dismiss_task', 'Withdraw a session card by its task_id. Antigravity shows no cards (sessions(action:"start") starts or refuses at once), so normally there is nothing to withdraw.', {
         task_id: z.string().describe('task_xxxxxxxx'),

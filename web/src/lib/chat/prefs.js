@@ -4,7 +4,7 @@ import { session, settings } from '../state.svelte.js';
 import { storeSet } from '../store.js';
 import { IS_CSNAP } from '../csnap.js';
 import { IS_SOLO } from '../solo.js';
-import { notePrefs, absorbServerPrefs, prefsFor } from '../chatPrefs.js';
+import { notePrefs, absorbServerPrefs, prefsFor, samePrefs } from '../chatPrefs.js';
 import { normTier } from '../speedTier.js';
 
 // 最近一次打开的会话 id（强持久：apk 杀后台冷启动也能找回）。session.id 的每个赋值点
@@ -39,8 +39,13 @@ export function rememberCurrentPrefs() { notePrefsNow(session.id); }
 // 服务端推来的会话选择（重挂直播的 attach 帧 / 总线 chat.prefs：别的设备刚在这个会话里发过消息）：并入本地，
 // 正看着这个会话就把芯片换过去。一直在跑的会话不会重新 loadSession，以前芯片只能停在本机上次记的选择上——
 // 12-09 别的设备已把会话切到 Opus，手机还显示 Fable；人照着芯片再发一条就真换回 Fable 了。
-// 本机刚改过的选择 at 更新，并入时不会被旧值顶掉（absorbServerPrefs 按 at 判）。
+// 本机刚改过、还没被服务端确认的选择不会被旧值顶掉（见 absorbServerPrefs）。
+// 换不换芯片看并入后的记忆和芯片眼下是不是一回事，而不是「本地这条变没变」：打开在跑的会话时 /api/session
+// 可能先回来、在 busy 里只并入不换芯片，等 attach 帧再带来同一份时本地已经没变化了——以前芯片就一直停在旧选择上。
 export function adoptServerPrefs(id, p) {
   if (IS_CSNAP || !id || !p) return;
-  if (absorbServerPrefs(id, p) && session.id === id) applyPrefs(prefsFor(id));
+  absorbServerPrefs(id, p);
+  if (session.id !== id) return;
+  const want = prefsFor(id);
+  if (want && !samePrefs(want, { model: settings.model, effort: settings.effort, ultracode: settings.ultracode, speed: settings.speed })) applyPrefs(want);
 }

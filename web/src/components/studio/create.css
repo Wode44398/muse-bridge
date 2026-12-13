@@ -118,6 +118,29 @@
 .studio-root .cp-send[data-s="busy"] .cp-spin { opacity: 1; animation: sdSpin .8s linear infinite; }
 @keyframes sdSpin { to { transform: rotate(360deg); } }
 .studio-root.sd-noanim .cp-send[data-s="busy"] .cp-spin { animation-duration: 1.6s; }
+/* 停止（图像工作台里这条链有一轮在等结果、能取消）：同一颗键，箭头收起、一块方墨长出来，底换成朱色（正在发生的事）。
+   朱色是叠在上面的一层、只淡入淡出透明度：直接给底色做过渡的话底色在主线程、方墨在合成线程，主线程一卡方墨到位了颜色还没跟上 */
+.studio-root .cp-send::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--sd-live); opacity: 0; pointer-events: none;
+  transition: opacity var(--sd-t-med) var(--sd-ease); }
+.studio-root .cp-send[data-s="halt"]::after { opacity: 1; }
+.studio-root .cp-halt { position: absolute; z-index: 1; width: 12px; height: 12px; border-radius: 3px; background: var(--sd-surface); opacity: 0; transform: scale(.3);
+  transition: transform var(--sd-t-spring-pop, 560ms) var(--sd-spring-pop, var(--sd-ease-out)), opacity var(--sd-t-fast) var(--sd-ease); }
+.studio-root .cp-send[data-s="halt"] .cp-ar { opacity: 0; }
+.studio-root .cp-send[data-s="halt"] .cp-halt { opacity: 1; transform: none; }
+
+/* —— 图像工作台开着（bench/）：输入栏浮在画布下沿、在画布正中（让开左工具栏和右列）；手机上贴在版面最下面，不再叠在画面上 —— */
+.studio-root .cf.bw-on .cf-dock { left: var(--bw-l, 0px); right: var(--bw-r, 0px); }
+.studio-root .cf.bw-on .cf-dock::before { display: none; }
+.studio-root .cf.bw-on .cf-col { max-width: 640px; }
+.studio-root .cp-mask { flex: none; align-self: center; height: 30px; max-width: 46%; padding: 0 2px 0 4px; border-radius: 9px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--sd-fs-md); color: var(--sd-text); background: var(--sd-accent-soft); white-space: nowrap; cursor: default; }
+.studio-root .cp-mask .th { position: relative; flex: none; width: 22px; height: 22px; border-radius: 6px; overflow: hidden; background: var(--sd-surface); color: var(--sd-text); }
+.studio-root .cp-mask .th svg { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+.studio-root .cp-mask .x { position: relative; flex: none; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: var(--sd-text3); }
+.studio-root .cp-mask .x svg { width: 13px; height: 13px; }
+@media (hover: hover) { .studio-root .cp-mask .x:hover { background: var(--sd-hover); color: var(--sd-text); } }
+@media (pointer: coarse) { .studio-root .cp-mask .x::before { content: ''; position: absolute; inset: -8px; } }
+.studio-root.compact .cp-mask .k { display: none; }
 @media (pointer: coarse) { .studio-root .cp-send::before, .studio-root .cp-plus::before { content: ''; position: absolute; inset: -4px; } }
 /* 拖着素材停在输入栏上 */
 .studio-root .cf-col.dnd-over .cp, .studio-root .cf-col[data-dnd-over] .cp { box-shadow: 0 0 0 2px var(--sd-primary), var(--sd-shadow-2); }

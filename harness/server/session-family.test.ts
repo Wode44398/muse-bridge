@@ -367,6 +367,57 @@ test("问卡：先问我档的 offer 用户选「在这里做」就不开；不�
   assert.equal(Object.values(familyView().links).filter((l) => l.parent === parent.id).length, 0, "没开会话");
 });
 
+test("12-13 直接开始档：被子会话汇报唤醒的那一轮照样能派下一件（own_initiative 直接开）；先问我档照旧不开", async (t: TestContext) => {
+  await setPrefs({ "collab.newSessionPolicy": "direct" });
+  const root = workspace();
+  const parentA = scripted(t);
+  const kid1 = scripted(t).next(say("KID1-DONE"));
+  const kid2 = scripted(t).next(say("KID2-DONE"));
+  const parent = session(parentA, root);
+  childFactory([kid1, kid2], root);
+  parentA.next(
+    useTool("d1", "StartSession", { initiation: "user_asked", title: "First", prompt: "Do the first thing.", background: BG }),
+    say("交出去了。"),
+    (turn: Turn) => {
+      assert.match(allText(turn), /KID1-DONE/);
+      return useTool("d2", "StartSession", { initiation: "own_initiative", title: "Second", prompt: "Do the second thing.", background: BG });
+    },
+    (turn: Turn) => {
+      assert.match(JSON.stringify(turn.messages), /Started the session[^A-Za-z]{1,8}Second/); // 工具结果嵌在 tool_result 里
+      return say("第二件也派出去了。");
+    },
+    (turn: Turn) => {
+      assert.match(allText(turn), /KID2-DONE/);
+      return say("都做完了。");
+    },
+  );
+  await send(parent, "开个会话去做第一件事");
+  await waitFor(() => parentA.callCount === 5 && idle(parent), "第二个子会话汇报回来");
+  assert.equal(Object.values(familyView().links).filter((l) => l.parent === parent.id).length, 2, "汇报唤醒的轮里开出了第二个");
+
+  // 对照：先问我档被汇报唤醒的那一轮不开
+  await setPrefs({ "collab.newSessionPolicy": null });
+  const askA = scripted(t);
+  const kid3 = scripted(t).next(say("KID3-DONE"));
+  const asker = session(askA, root);
+  childFactory([kid3], root);
+  askA.next(
+    useTool("a1", "StartSession", { initiation: "user_asked", title: "Only", prompt: "Do it.", background: BG }),
+    say("交出去了。"),
+    (turn: Turn) => {
+      assert.match(allText(turn), /KID3-DONE/);
+      return useTool("a2", "StartSession", { initiation: "own_initiative", title: "More", prompt: "Do more.", background: BG });
+    },
+    (turn: Turn) => {
+      assert.match(JSON.stringify(turn.messages), /Not started: this turn was not started by the user here/);
+      return say("等你决定。");
+    },
+  );
+  await send(asker, "开个会话去做");
+  await waitFor(() => askA.callCount === 4 && idle(asker), "先问我档被汇报唤醒那一轮收尾");
+  assert.equal(Object.values(familyView().links).filter((l) => l.parent === asker.id).length, 1);
+});
+
 test("跨 agent：dimensio 开 Claude 子会话、收 Claude 的汇报；Claude 开 dimensio 子会话、它收工汇报回 bridge；入站设置", async (t: TestContext) => {
   const prevApi = process.env.BRIDGE_PLUGIN_API;
   const prevSecret = process.env.BRIDGE_PLUGIN_SECRET;

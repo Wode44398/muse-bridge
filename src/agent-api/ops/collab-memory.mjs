@@ -3,7 +3,7 @@
 //   collab.memory_log    { ws?, file?, limit?, before? } → { on, dir, entries, more } | { on:false, reason }
 //   collab.memory_audit  { ws? } → 现跑一次体检的明细 | { on:false, reason }
 // ws 不给：从会话里调 = 调用会话的工作目录；外部调用 = 这个身份的工作目录。ws 过 authorizeProjectPath（成员只能看自己空间里的）。
-// 记忆目录、开关只能由用户改（collab.space_set 的 memoryDir，从会话里调一律被拒）。
+// 记忆目录、开关用 collab.space_set 的 memoryDir 改（12-13 起会话里也能改）。
 
 import { defineOp, OpError } from '../registry.mjs';
 import { authorizeProjectPath } from '../../project-paths.mjs';

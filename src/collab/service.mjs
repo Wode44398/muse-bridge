@@ -1,7 +1,8 @@
 // 协作内核对外的几件事（接口 routes/collab.mjs 与 agent 操作 agent-api/ops/collab.mjs 共用，不各写一份）：
 //   collabOverview(ctx)          总览 { rev, agents, workspaces, runs, recent, groups, groupsAllRev }
 //   setCollabSpace(ctx, b)       开 / 关 / 改协作空间，变了发总线 collab.space
-//   collabSpaces(ctx)            （前端落地方案 S4）协作空间的完整条目 { spaces, defaults, range }
+//   collabSpaces(ctx)            （前端落地方案 S4）协作空间的完整条目 { spaces, defaults, range, builtin, global }
+//   setCollabGlobalLimits(ctx, b) （12-13）全局上限 { limits }
 //   collabCalls(ctx, q)          （第 3 期 S6）和某个会话有关的调用 / 按 id 取一条全文
 //   collabFamily(ctx, agent)     （S6）某一家的父子关系与收件箱条数（agy / Codex 侧栏缩进用）
 //   markCollabSeen(ctx, b)       （S6）「看过了」：记下，在跑表重推一次（最近结局的 unread 变了）
@@ -29,7 +30,7 @@ import { pathRoots } from './workspaces.mjs';
 import { busPublish } from '../runtime/bus.mjs';
 import { moduleAgentOps } from '../modules/registry.mjs';
 import { collabDrivers } from './drivers.mjs';
-import { readSpaces, setSpace, DEFAULT_LIMITS, LIMIT_RANGE } from './spaces.mjs';
+import { readSpaces, setSpace, LIMIT_RANGE, builtinLimits, globalLimits, readGlobalLimits, setGlobalLimits } from './spaces.mjs';
 import { wsKey } from './paths.mjs';
 import { refreshWorkspaces } from './workspaces.mjs';
 import { currentRuns, rememberCtx, noteSpaceChanged, markDirty, snapshot } from './presence.mjs';
@@ -83,8 +84,9 @@ export function setCollabSpace(ctx, body = {}) {
 
 /**
  * 协作空间的完整条目（前端落地方案 S4，设置页的前置）：
- *   { spaces: [{ path, key, since, askFirst, debug, agents, memoryDir, memorySource, limits }], defaults, range }
- * limits = 存着的那几项（null = 全用默认值）；实际生效 = { ...defaults, ...limits }。agents = null 表示这个人能用的全部。
+ *   { spaces: [{ path, key, since, askFirst, debug, agents, memoryDir, memorySource, limits }], defaults, range, builtin, global }
+ * limits = 存着的那几项（null = 全跟随全局）；实际生效 = { ...defaults, ...limits }。agents = null 表示这个人能用的全部。
+ * 12-13：defaults = 全局生效的上限（builtin 内置默认叠上 global 存着的全局设置）；0 = 不限（range 只给有限值的上下限）。
  * key = 工作空间键（同总览 workspaces[].key）。只读这个账号自己的登记（登记时已过路径授权）。
  */
 export function collabSpaces(ctx) {
@@ -100,7 +102,14 @@ export function collabSpaces(ctx) {
   });
   const range = {};
   for (const [k, [lo, hi]] of Object.entries(LIMIT_RANGE)) range[k] = [lo, hi];
-  return { spaces, defaults: { ...DEFAULT_LIMITS }, range };
+  return { spaces, defaults: globalLimits(ctx), range, builtin: { ...builtinLimits() }, global: readGlobalLimits(ctx) };
+}
+
+/** 12-13 全局上限：整份替换（null / {} = 全部回内置默认）。变了发总线 collab.space（前端重拉；开场说明随之更新）。 */
+export function setCollabGlobalLimits(ctx, body = {}) {
+  const r = setGlobalLimits(ctx, body.limits === undefined ? undefined : body.limits);
+  if (r.changed) noteSpaceChanged(ctx, { path: '', on: true, global: true });
+  return { ok: true, changed: r.changed, global: r.limits, defaults: globalLimits(ctx) };
 }
 
 // 第 5 期 M1：总览里开了协作的工作空间，collab 多一个 memory（memorySummary：同步、只读内存，记忆目录没定下 / 冲突时为 null）。

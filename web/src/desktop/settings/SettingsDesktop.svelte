@@ -50,7 +50,7 @@
   import Customize from '../../components/ext/Customize.svelte';
   import HomeLayoutPanel, { HOME_GLYPH } from '../../components/settings/HomeLayoutPanel.svelte';   // 「主页」分区：Dock / 主页入口的顺序与显隐
   import PageGrantsPanel, { PAGE_GRANTS_GLYPH } from '../../components/settings/PageGrantsPanel.svelte';   // 「页面权限」分区：插件页面拿到的权限，逐项撤销
-  import CollabPanel from '../../components/settings/collab/CollabPanel.svelte';   // 「协作」分区：协作空间的开关与设置（子页 'collab#sp:<键>' / 'collab#hints'）
+  import CollabPanel from '../../components/settings/collab/CollabPanel.svelte';   // 「协作」分区：全局上限、各 agent 擅长、各协作空间的设置（子页 'collab#sp:<键>' / 'collab#hint:<agent>'）
   import { collabOn, collabDeskIndex } from '../../components/settings/collab/store.svelte.js';
   import { deskLoc as collabLoc } from '../../components/settings/collab/core.js';
   import PluginFrame from '../../components/ext/PluginFrame.svelte';

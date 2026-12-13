@@ -283,6 +283,39 @@ test('任务：续改链带上一张出图与签名；取消——没发出去�
   } finally { failWith = null; }
 });
 
+test('任务：蒙版（mask）是能传的角色——收不收看卡上的 inputs.mask；PNG、要配正好一张 edit', () => {
+  writeFileSync(path.join(tmp, 'vault', 'm.png'), PNG);
+  writeFileSync(path.join(tmp, 'vault', 'm.jpg'), PNG);
+  const key = catalogMod.catalog('admin').kinds.image.defaults;
+  const k = key.provider + '/' + key.model;
+  // 角色名本身认得（以前在 resolveInput 就被「素材的角色只能是…」拦下，工作台和 agent 都传不进来）；这张卡不收蒙版
+  assert.throws(() => jobs.startJob(admin, { kind: 'image', key: k, prompt: 'x', inputs: [{ role: 'edit', path: 'a.png' }, { role: 'mask', path: 'm.png' }] }), /不收「mask」/);
+  const card = { inputs: { images: { max: 14, roles: ['edit', 'ref'] }, mask: true } };
+  const f = (role, file) => ({ role, file: path.join(tmp, 'vault', file), size: 10 });
+  assert.doesNotThrow(() => jobs.checkInputs(card, [f('edit', 'a.png'), f('mask', 'm.png')]));
+  assert.throws(() => jobs.checkInputs(card, [f('mask', 'm.png')]), /正好给一张「改这张图」/);
+  assert.throws(() => jobs.checkInputs(card, [f('edit', 'a.png'), f('mask', 'm.jpg')]), /PNG/);
+  assert.throws(() => jobs.checkInputs({ inputs: { images: { roles: ['edit'] } } }, [f('edit', 'a.png'), f('mask', 'm.png')]), /不收「mask」/);
+});
+
+test('续改链：SVG 分层那一轮（SVG + PNG 预览）接着改时拿 PNG 预览当图，链不断', () => {
+  const th = media.newId(), svgId = media.newId(), pngId = media.newId(), batch = media.newId();
+  const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>');
+  media.save(th, PNG, 'png', { kind: 'image', prompt: '第一张', sessionId: th });
+  media.save(svgId, SVG, 'svg', { kind: 'image', prompt: '转 SVG', sessionId: th, batchId: batch, batchIndex: 0, params: { task: 'svg' } });
+  media.save(pngId, PNG, 'png', { kind: 'image', prompt: '转 SVG', sessionId: th, batchId: batch, batchIndex: 1, params: { task: 'svg' } });
+  const r = jobs.loadThread(admin, th);
+  assert.ok(r, '最近一轮是 SVG 分层也不整条丢掉');
+  assert.equal(r.turns.length, 2);
+  assert.equal(r.turns.at(-1).imageId, pngId);
+  assert.equal(r.turns.at(-1).mime, 'image/png');
+  // 只有 SVG、没有位图的一轮照旧：在最后就整条不带，夹在中间就跳过
+  const th2 = media.newId(), only = media.newId();
+  media.save(th2, PNG, 'png', { kind: 'image', prompt: 'a', sessionId: th2 });
+  media.save(only, SVG, 'svg', { kind: 'image', prompt: 'b', sessionId: th2 });
+  assert.equal(jobs.loadThread(admin, th2), null);
+});
+
 test('成员：用管理员共享的服务计媒体额度、报错去掉地址；没开 Studio 的成员进不来', async () => {
   await users.createUser('bob', 'password123', 'user');
   const bob = contextFor(userIdentity('bob'));

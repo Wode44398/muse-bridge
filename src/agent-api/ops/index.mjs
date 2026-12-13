@@ -21,8 +21,9 @@ import './server.mjs';
 import './keys.mjs';
 import './plugins.mjs';
 import './feedback.mjs';
+import './api.mjs';
 
-setGroupOrder(['core', 'projects', 'sessions', 'chat', 'collab', 'settings', 'hub', 'dispatch', 'files', 'routines', 'media', 'studio', 'studio_config', 'devices', 'ui', 'modules', 'server', 'plugins', 'keys', 'feedback']);
+setGroupOrder(['core', 'projects', 'sessions', 'chat', 'collab', 'settings', 'hub', 'dispatch', 'files', 'routines', 'media', 'studio', 'studio_config', 'devices', 'ui', 'modules', 'server', 'plugins', 'keys', 'feedback', 'api']);
 
 // 属于可关的内置功能（插件）的整组操作：功能关着时一律报「这台服务器关着」，不用逐条写 need。
 const GROUP_PLUGIN = { routines: 'routines', devices: 'devices' };

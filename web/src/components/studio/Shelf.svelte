@@ -1,16 +1,18 @@
 <script>
-  // 素材架（方案 §12.1）：替换 v3 的作品栏。所有种类混排的小格子（图 / 视频缩略图，音频画 9 根真波形）。
+  // 素材架（方案 §12.1 / §13.2）：所有种类混排的小格子（图 / 视频缩略图，音频画 9 根真波形），是一张浮起的纸卡，通到顶。
   //   宽屏（medium / expanded）：侧列。收着是 64 的一条小格子；展开 300 是三列小墙 + 头部「作品 / 文件」分段 + 搜索 + 按日期小标题。
-  //     展开 / 收起时侧列宽度直接到位，每个格子从原位置 FLIP 到新位置（同一批格子在挪，不是换了一面墙）。
+  //     开合由外壳的一根弹簧推（StudioPage 的 shelf 驱动）：架子宽度、这里每个格子、作品墙每一格在同一帧里写。
+  //     这里先把两头的版面（收起 / 展开）各算一遍，每帧按进度插值写 transform 与宽高——同一批格子在挪，不是换了一面墙。
   //   手机（compact）：同一棵子树放进左缘抽屉，一直是展开的样子。
   // 点格子：图 / 视频 → 切页并打开焦点；音频 → 切页、那一行闪一下（都由 openAsset 做）。
   // 挑选态（studio.pick）：能当这个角色的变实、其余变淡；点一张就挂进那一页的输入栏并飞过去。拖：assetDrag。
   // 「文件」= 核心 WorkspaceEmbed，首次打开才挂、之后常驻（滚动、展开的文件夹都留着）。
-  import { untrack, tick, onDestroy } from 'svelte';
+  import { untrack, onDestroy, getContext } from 'svelte';
   import { t, tc } from '../../lib/i18n.js';
   import { api } from '../../lib/api.js';
   import { dragScrollGuard } from '../../lib/dragdrop.svelte.js';
   import { reduced } from '../../lib/motion.js';
+  import { fadeOverflow } from '../../lib/fadeOverflow.js';
   import { studio, saveSide, loadAssets, openAsset, mediaSrc, addInput, endPick, roleName, onJobDone } from '../../modules/studio/media.svelte.js';
   import { visual } from '../../modules/studio/kinds.js';
   import { roleAccepts } from '../../modules/studio/drag.js';
@@ -23,11 +25,17 @@
   import WorkMenu from './WorkMenu.svelte';
   import WorkspaceEmbed from '../dock/WorkspaceEmbed.svelte';
 
-  // open：侧列展开 / 抽屉拉出；drawer：手机抽屉形态；onclose：抽屉里点了格子之后收起；ontoggle：栏头的展开 / 收起钮
-  let { open = false, drawer = false, ontoggle, onclose } = $props();
+  // open：侧列展开 / 抽屉拉出；drawer：手机抽屉形态；moving：外壳的弹簧还在推（收起途中展开态的东西先留着、跟着进度淡掉）；
+  // onclose：抽屉里点了格子之后收起；ontoggle：栏头的展开 / 收起钮
+  let { open = false, drawer = false, moving = false, ontoggle, onclose } = $props();
+
+  // 外壳的驱动：每帧回调 place(进度)；没有外壳（单独挂）时按 open 直接摆到终态
+  const shell = getContext('sd-shell');
 
   // 格子按「展开」排：侧列展开，或者在抽屉里
   const wide = $derived(drawer || open);
+  // 展开态才有的东西（分段、搜索、日期）：收起途中留到弹簧停下，由进度淡掉
+  const wideUI = $derived(wide || moving);
   const pick = $derived(studio.pick);
   // 收着的一条只有作品格子；挑选态也只看作品
   const tab = $derived(pick || !wide ? 'works' : studio.side.tab);
@@ -58,7 +66,7 @@
   function closeSearch() { searching = false; clearTimeout(qT); if (studio.q) { studio.q = ''; loadAssets(true); } }
   $effect(() => { if (!wide) untrack(() => { if (searching && !studio.q) searching = false; }); });
 
-  // —— 按日期小标题（只在展开时露出来）——
+  // —— 按日期小标题（只在展开时露出来）：宋体 + 发丝线 + 等宽件数 ——
   const dayKey = (ms) => { const d = new Date(ms); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
   const ts = (x) => (typeof x === 'number' ? x : Date.parse(x) || 0);
   function dayLabel(ms) {
@@ -70,14 +78,21 @@
   }
   const rows = $derived.by(() => {
     const out = [];
-    let last = null;
+    let last = null, day = null;
+    const seen = new Map();
     for (const a of studio.assets) {
       const k = dayKey(ts(a.createdAt));
-      if (k !== last) { out.push({ day: true, key: 'd' + k, label: dayLabel(ts(a.createdAt)) }); last = k; }
+      if (k !== last) {
+        // 列表没按时间排好时同一天会分成两段：键加序号，别撞 each 的键
+        const c = seen.get(k) || 0; seen.set(k, c + 1);
+        day = { day: true, key: 'd' + k + (c ? '-' + c : ''), label: dayLabel(ts(a.createdAt)), n: 0 }; out.push(day); last = k;
+      }
+      day.n++;
       out.push({ key: a.id, a });
     }
     return out;
   });
+  const n2 = (n) => String(n).padStart(2, '0');
 
   // —— 音频格子：120 格真峰值抽 9 根（每段取中点；取段内最大值的话响一点的音频九根全顶满，看不出形状） ——
   function bars(peaks) {
@@ -139,37 +154,74 @@
     untrack(() => requestAnimationFrame(() => { if (body && tab === 'works' && body.scrollHeight <= body.clientHeight + 40) onScroll(); }));
   });
 
-  // —— 展开 / 收起：格子从原位置 FLIP 到新位置（先量旧位置，DOM 换完再从旧位置弹到新位置；不 commitStyles，§12.8）——
-  let prevWide;
-  $effect.pre(() => {
-    const w = wide;
-    untrack(() => {
-      if (prevWide === undefined || w === prevWide || drawer || !grid) { prevWide = w; return; }
-      prevWide = w;
-      if (quiet(grid)) return;
-      const vb = body.getBoundingClientRect();
-      const before = new Map();
-      for (const el of grid.querySelectorAll('.sd-tile')) {
-        const r = el.getBoundingClientRect();
-        if (r.bottom > vb.top - 80 && r.top < vb.bottom + 80) before.set(el, r);
+  // —— 两头的版面：收起是一列 44 方格；展开是三列方格 + 日期小标题（宽 = 侧列 300，抽屉里按实宽）——
+  const W1 = 300;
+  const C_X = 10, C_S = 44, C_GAP = 8;
+  const E_PAD = 10, E_GAP = 6, DAY_H = 26, DAY_GAP = 14;
+  let geo = null, geoKey = '';
+  function computeGeo(list, wExp) {
+    const s = (wExp - E_PAD * 2 - E_GAP * 2) / 3;
+    const a = [], b = [];
+    let ya = 0, yb = 0, k = 0, started = false;
+    for (const r of list) {
+      if (r.day) {
+        if (started) yb += Math.ceil(k / 3) * (s + E_GAP) - E_GAP + DAY_GAP;
+        started = true; k = 0;
+        a.push({ day: true, y: ya - DAY_H });
+        b.push({ day: true, y: yb });
+        yb += DAY_H;
+        continue;
       }
-      tick().then(() => {
-        let i = 0;
-        for (const [el, a] of before) {
-          if (!el.isConnected) continue;
-          el._flip?.cancel();
-          const b = el.getBoundingClientRect();
-          if (!a.width || !b.width) continue;
-          el._flip = el.animate([
-            { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: '0 0' },
-            { transform: 'none', transformOrigin: '0 0' },
-          ], { duration: SPRING_SOFT.ms, easing: springEasing(SPRING_SOFT), delay: Math.min(160, i++ * 6), fill: 'backwards' });
-        }
-        for (const d of grid.querySelectorAll('.sd-day')) {
-          if (w) d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 120, fill: 'backwards' });
-        }
-      });
+      a.push({ x: C_X, y: ya, w: C_S, h: C_S });
+      ya += C_S + C_GAP;
+      b.push({ x: E_PAD + (k % 3) * (s + E_GAP), y: yb + Math.floor(k / 3) * (s + E_GAP), w: s, h: s });
+      k++;
+    }
+    return { a, b, ha: Math.max(0, ya - C_GAP), hb: started ? yb + Math.ceil(k / 3) * (s + E_GAP) - E_GAP : 0, dayW: wExp - E_PAD * 2 };
+  }
+  const mix = (x, y, k) => x + (y - x) * k;
+  const smooth = (e0, e1, x) => { const v = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return v * v * (3 - 2 * v); };
+  let curP = 0;
+  /** 按进度 p（0 收起，1 展开）把每个格子、日期、格子区高度写好；抽屉里一直是 1 */
+  function place(p) {
+    if (!grid) return;
+    curP = p;
+    const wExp = drawer ? (body?.clientWidth || W1) : W1;
+    const key = rows.length + ':' + wExp + ':' + (rows[0]?.key || '') + ':' + (rows[rows.length - 1]?.key || '');
+    if (!geo || key !== geoKey) { geo = computeGeo(rows, wExp); geoKey = key; }
+    const k = drawer ? 1 : p, c = Math.min(1, Math.max(0, k));
+    const kids = grid.children, n = Math.min(kids.length, geo.a.length);
+    const dayOp = smooth(0.55, 1, c).toFixed(3);
+    for (let i = 0; i < n; i++) {
+      const el = kids[i], A = geo.a[i], B = geo.b[i];
+      if (A.day) {
+        el.style.transform = `translateY(${mix(A.y, B.y, k).toFixed(2)}px)`;
+        el.style.width = geo.dayW + 'px';
+        el.style.opacity = dayOp;
+        continue;
+      }
+      el.style.transform = `translate(${mix(A.x, B.x, k).toFixed(2)}px, ${mix(A.y, B.y, k).toFixed(2)}px)`;
+      el.style.width = mix(A.w, B.w, k).toFixed(2) + 'px';
+      el.style.height = mix(A.h, B.h, k).toFixed(2) + 'px';
+    }
+    grid.style.height = mix(geo.ha, geo.hb, c).toFixed(1) + 'px';
+  }
+  // 外壳的弹簧每帧来这里写；停着的时候格子增减、换形态、抽屉宽度变了，按此刻的进度重摆（$effect 在 DOM 更新之后、绘制之前）
+  $effect(() => shell?.onShelf?.((p) => place(p)));
+  $effect(() => {
+    rows; drawer; tab;
+    untrack(() => { geo = null; place(drawer ? 1 : shell ? shell.p : open ? 1 : 0); });
+  });
+  $effect(() => {
+    if (!body) return;
+    let w = body.clientWidth;
+    const ro = new ResizeObserver(() => {
+      const nw = body.clientWidth;
+      if (!drawer || nw === w) { w = nw; return; }
+      w = nw; geo = null; place(1);
     });
+    ro.observe(body);
+    return () => ro.disconnect();
   });
 
   // —— 新作品：格子弹进来（任务在墙上原地显影完就是结果，不再飞进侧栏）——
@@ -190,13 +242,13 @@
 </script>
 
 <div class="sd-shelf-in" class:wide>
-  <header class="sd-band sd-shelf-hd">
+  <header class="sd-shelf-hd">
     {#if !drawer}
       <button class="sd-ib" aria-label={open ? t('收起素材架') : t('展开素材架')} aria-expanded={open} onclick={() => ontoggle?.()}>{@html icon('side')}</button>
     {/if}
-    {#if wide}
-      <!-- 「作品 / 文件」是换视图不是选参数：纸面滑块（同顶栏），不用参数面板那种墨块 -->
-      <div class="sd-shelf-seg" role="tablist" aria-label={t('素材架')}>
+    {#if wideUI}
+      <!-- 「作品 / 文件」是换视图不是选参数：纸面滑块（同种类分段），不用参数面板那种墨块 -->
+      <div class="sd-shelf-seg sd-shelf-x" role="tablist" aria-label={t('素材架')}>
         <span class="sd-ss-puck" class:right={tab === 'files'} aria-hidden="true"></span>
         {#each TABS as x (x.value)}
           <button role="tab" class:on={tab === x.value} aria-selected={tab === x.value} tabindex={tab === x.value ? 0 : -1} onclick={() => setTab(x.value)}>{x.label}</button>
@@ -204,7 +256,7 @@
       </div>
       <span class="sd-shelf-gap"></span>
       {#if tab === 'works' && !searching}
-        <button class="sd-ib" aria-label={t('搜索作品')} onclick={openSearch}>{@html icon('search')}</button>
+        <button class="sd-ib sd-shelf-x" aria-label={t('搜索作品')} onclick={openSearch}>{@html icon('search')}</button>
       {/if}
       {#if drawer}
         <button class="sd-ib" aria-label={t('关闭')} onclick={() => onclose?.()}>{@html icon('close')}</button>
@@ -213,15 +265,15 @@
   </header>
 
   {#if pick && wide}
-    <div class="sd-pickbar" role="status">
-      <span>{t('选一张当{role}', { role: roleName(pick.role) })}</span>
+    <div class="sd-pickbar sd-shelf-x" role="status">
+      <span use:fadeOverflow>{t('选一张当{role}', { role: roleName(pick.role) })}</span>
       <button class="sd-ib" aria-label={t('取消挑选')} onclick={endPick}>{@html icon('close')}</button>
     </div>
   {/if}
 
   <div class="sd-shelf-pane" hidden={tab !== 'works'}>
     {#if searching && wide}
-      <label class="sd-shelf-q">
+      <label class="sd-shelf-q sd-shelf-x">
         {@html icon('search')}
         <input bind:this={qEl} bind:value={studio.q} oninput={onQ} placeholder={t('搜提示词')}
           onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); } }} />
@@ -239,26 +291,29 @@
           {/if}
         </div>
       {/if}
+      <!-- 每个子节点和 rows 一一对应（place 按下标取），别往这里塞别的节点 -->
       <div class="sd-sgrid" class:picking={!!pick} bind:this={grid}>
         {#each rows as r (r.key)}
           {#if r.day}
-            <div class="sd-day">{r.label}</div>
+            <div class="sd-day" aria-hidden={!wide || null}><span use:fadeOverflow>{r.label}</span><i class="mono">{n2(r.n)}</i></div>
           {:else}
             {@const a = r.a}
-            <div class="sd-tile" class:dim={!pickable(a)} class:ok={!!pick && pickable(a)} class:on={focusId === a.id} class:flash={studio.flash === a.id}
-              data-id={a.id} data-work={a.id} data-kind={a.kind} role="button" tabindex={pickable(a) ? 0 : -1} aria-disabled={!pickable(a) || null}
-              aria-label={a.prompt || t('作品')} title={wide ? null : a.prompt || null}
-              use:assetDrag={{ asset: a, onStay: (el) => openMenu(a, el) }}
-              oncontextmenu={(e) => { if (e.pointerType !== 'touch') { e.preventDefault(); openMenu(a, e.currentTarget, { x: e.clientX, y: e.clientY }); } }}
-              onclick={(e) => clickTile(e, a)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickTile(e, a); } }}>
-              {#if visual(a.kind)}
-                <Img src={mediaSrc(a, 'thumb')} alt="" loading="lazy" decoding="async" draggable="false" />
-                {#if a.kind === 'video'}<span class="sd-tile-pl" aria-hidden="true">{@html icon('play')}</span>{/if}
-              {:else if Array.isArray(a.peaks) && a.peaks.length}
-                <span class="sd-tile-wv" aria-hidden="true"><svg viewBox="0 0 29 20">{#each bars(a.peaks) as b, i (i)}<rect x={b.x} y={b.y} width="1.8" height={b.h} rx=".9" />{/each}</svg></span>
-              {:else}
-                <span class="sd-tile-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{@html a.kind === 'music' ? KIND.music : KIND.voice}</svg></span>
-              {/if}
+            <div class="sd-cell">
+              <div class="sd-tile" class:dim={!pickable(a)} class:ok={!!pick && pickable(a)} class:on={focusId === a.id} class:flash={studio.flash === a.id}
+                data-id={a.id} data-work={a.id} data-kind={a.kind} role="button" tabindex={pickable(a) ? 0 : -1} aria-disabled={!pickable(a) || null}
+                aria-label={a.prompt || t('作品')} title={wide ? null : a.prompt || null}
+                use:assetDrag={{ asset: a, onStay: (el) => openMenu(a, el) }}
+                oncontextmenu={(e) => { if (e.pointerType !== 'touch') { e.preventDefault(); openMenu(a, e.currentTarget, { x: e.clientX, y: e.clientY }); } }}
+                onclick={(e) => clickTile(e, a)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickTile(e, a); } }}>
+                {#if visual(a.kind)}
+                  <Img src={mediaSrc(a, 'thumb')} alt="" loading="lazy" decoding="async" draggable="false" />
+                  {#if a.kind === 'video'}<span class="sd-tile-pl" aria-hidden="true">{@html icon('play')}</span>{/if}
+                {:else if Array.isArray(a.peaks) && a.peaks.length}
+                  <span class="sd-tile-wv" aria-hidden="true"><svg viewBox="0 0 29 20">{#each bars(a.peaks) as b, i (i)}<rect x={b.x} y={b.y} width="1.8" height={b.h} rx=".9" />{/each}</svg></span>
+                {:else}
+                  <span class="sd-tile-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{@html a.kind === 'music' ? KIND.music : KIND.voice}</svg></span>
+                {/if}
+              </div>
             </div>
           {/if}
         {/each}
@@ -277,7 +332,7 @@
     </div>
   {/if}
 
-  {#if !drawer && !open}
+  {#if !drawer && (!open || moving)}
     <footer class="sd-shelf-ft">
       <button class="sd-ib" aria-label={t('工作空间')} onclick={toFiles}>{@html icon('folder')}</button>
     </footer>

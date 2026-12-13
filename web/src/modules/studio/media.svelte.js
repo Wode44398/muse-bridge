@@ -442,6 +442,65 @@ export async function submit(page, text) {
   }
 }
 
+/**
+ * 工作台发任务（方案 §13.4）：按当前看的这一版改——显式「改这张图」+ 工具的参数覆盖 + 可选蒙版，进图像续改链的 turns。
+ * 不走 submit：输入栏里挂着的素材、草稿血缘都不动（接着改一句话仍走 submit，带蒙版时才走这里）。
+ * tool：select | cutout | vector | reframe | upscale。
+ * opts：{ asset（改这张图；SVG 版传它的 PNG 预览）, from（正看着的那一版的作品 id，记血缘，默认同 asset）, prompt,
+ *         params（覆盖草稿参数；值为 undefined 的键拿掉）, mask: { blob, strokes, nat }（选取的蒙版）, toolArg（版本卡上写的「16:9」「4K」）}
+ * 后端核对：蒙版 / 放大 / SVG 都照带 thread——作品照记进这条链（sessionId）；放大和 SVG 分层的请求体本来就不带链上的历史，
+ * 带蒙版的会带（Nano Banana 3 的 BASE_IMAGE + MASK 跟在历史后面）。回 { ok, job?, error? }。
+ */
+export async function benchRun(tool, opts = {}) {
+  const page = 'image';
+  const model = currentModel(page);
+  if (!model) return { ok: false, error: t('没有可用的模型，先到设置里接一个服务') };
+  const asset = opts.asset || (studio.focus?.page === page ? studio.focus.asset : null);
+  if (!asset?.id) return { ok: false, error: t('生成失败') };
+  const d = studio.drafts[page];
+  const values = resolveValues(model.params || [], d.params, model.id || '', { edit: true });
+  const bad = paramIssues(model.params || [], values)[0];
+  if (bad) return { ok: false, error: t('{param}：{issue}', { param: paramLabel(bad.spec), issue: sizeIssueText(bad.issues[0]) }) };
+  const params = payloadParams(model.params || [], values, d.params);
+  // 任务档由工具定：草稿里选过「放大 / SVG」的别带进选取、抠图、画幅
+  delete params.task;
+  for (const [k, x] of Object.entries(opts.params || {})) { if (x === undefined || x === null || x === '') delete params[k]; else params[k] = x; }
+  for (const k of ['negative', 'negativePrompt']) delete params[k];
+  const v = studio.views.image;
+  if (!v.thread) v.thread = asset.thread || v.turns.find((x) => x.assets?.length)?.assets[0]?.id || asset.id;
+  const prompt = String(opts.prompt || '').trim();
+  const body = { kind: catKind(page), key: model.key, prompt, params, inputs: [{ role: 'edit', asset: asset.id }], thread: v.thread, parent: opts.from || asset.id };
+  if (model.inputs?.negative && d.negative?.trim() && tool !== 'upscale') body.negative = d.negative.trim();
+  // 先占一格（墨马上晕开），蒙版传上去、任务建好再接上任务号；哪一步没成就把这一格拿掉
+  v.turns.push({ jobId: null, prompt, state: 'queued', assets: [], error: '', srcUrl: '', tool, toolArg: opts.toolArg || '', from: opts.from || asset.id,
+    region: opts.mask ? { strokes: opts.mask.strokes, nat: opts.mask.nat } : null });
+  const turn = v.turns[v.turns.length - 1];
+  const drop = () => { const i = studio.views.image.turns.indexOf(turn); if (i >= 0) studio.views.image.turns.splice(i, 1); };
+  try {
+    if (opts.mask?.blob) {
+      const up = await studioApi.upload('mask-' + asset.id + '.png', opts.mask.blob);
+      const rel = uploadRel(up?.path);
+      if (!rel) throw new Error(t('上传失败：{name}', { name: 'mask.png' }));
+      body.inputs.push({ role: 'mask', upload: rel });
+    }
+    const r = await studioApi.createJob(body);
+    const job = upsertJob({ ...r.job, __mine: true, kind: r.job?.kind || body.kind, prompt: r.job?.prompt ?? body.prompt, key: r.job?.key || body.key, createdAt: r.job?.createdAt || Date.now() });
+    turn.jobId = job.id;
+    attachToView(job);
+    return { ok: true, job };
+  } catch (e) {
+    drop();
+    return { ok: false, error: e.status === 401 ? t('需要登录') : tr(e.message || '') || t('生成失败') };
+  }
+}
+/** 版本卡上「移除」一格失败的空样：这一轮从链上拿掉，墙上那张失败卡一起收起 */
+export function dropTurn(turn) {
+  const v = studio.views.image;
+  const i = v.turns.indexOf(turn);
+  if (i >= 0) v.turns.splice(i, 1);
+  if (turn?.jobId) dismissJob(turn.jobId);
+}
+
 export async function cancelJob(id) {
   try { await studioApi.cancelJob(id); } catch {}
   reconcile();
