@@ -59,9 +59,12 @@
 {/if}
 
 <style>
+  /* pointer-events:none 的元素 Chromium 不收它的拖拽区（12-06 实测：这条带原先根本没生效，Claude 页能拖窗口
+     全靠休眠 Codex 页的标题栏，见 app.css .keep.dormant）。所以要可命中；垫到最底层（z-index:-1），
+     点击永远落在上面的页面元素上，不会被这条带截走。 */
   .drag {
-    position: fixed; top: 0; left: 0; right: 0; z-index: 5;
-    -webkit-app-region: drag; pointer-events: none;
+    position: fixed; top: 0; left: 0; right: 0; z-index: -1;
+    -webkit-app-region: drag;
   }
   /* 顶带内既有交互元素的免拖洞（属性门控：data-wco 只在 WCO 壳里出现，
      手机/网页永不匹配，规则零成本）。 */

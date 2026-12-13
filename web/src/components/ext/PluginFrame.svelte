@@ -39,6 +39,7 @@
   import { startDownload } from '../../lib/downloads.svelte.js';
   import { bidiIsolate, clipText } from '../../lib/selfMount.js';
   import { createFrameGate, createWatchHold, fromFrame, makeNonce, confirmParts } from '../../lib/pluginFrameGate.js';
+  import { trackConn } from '../../lib/connDebug.js';
 
   // mode: 'embed'（嵌在插件详情里，高度跟内容走）| 'panel'（占满所在区域）
   // context：{ sessionId, cwd, agent } | null（只有工作台标签给）
@@ -313,6 +314,7 @@
     const unwatch = watchFromPage(sid, () => mine() && foreground());
     // 新登记已经在了，上一回断线留着的才撤（先登后撤，中间不留空）
     holds.releaseSession(sid);
+    const doneConn = trackConn('plugin-chat', sid);
     let error = '';
     try {
       await readSse(res.body, (ev) => { if (mine()) post({ type: 'chat.event', sub, event: ev }); });
@@ -324,6 +326,7 @@
       // 被收掉的（abort 也走这里）就直接注销
       if (mine()) holds.hold(sub, sid, () => live(g) && foreground());
       unwatch();
+      doneConn(ac.signal.aborted ? 'aborted' : 'ended');
     }
     if (!mine()) return;
     subs.delete(sub);

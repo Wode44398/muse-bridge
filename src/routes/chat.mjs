@@ -37,6 +37,7 @@ import { isModeShape, modeFor } from '../runtime/claude-modes.mjs';
 import { registerPermissionRoutes } from '../runtime/permissions.mjs';
 import { supersedeOffer } from '../runtime/session-proposals.mjs';
 import { startTurnTiming, markTurn, handedTurn } from '../runtime/turn-timing.mjs';
+import { normSpeed } from '../runtime/speed-tier.mjs';
 
 // 内部字段 pluginOrigin（插件应用页面开的会话，plugins/page-chat.mjs）：只认带进程内身份标记（INTERNAL_IDENTITY）的请求、
 // 只对新会话、快照轮不给。清洗：插件 id / 应用 id 照命名规则，标签一行、≤60 字。不合格 = 不打标。
@@ -54,6 +55,11 @@ export function pluginOriginFor(req, parsed, { sessionId, isSnap } = {}) {
 // 同 pluginOrigin 只认进程内请求，网络上来的 body 写了也不认。值只认几个 agent id；插件事件 turn.start / turn.end 的 via、
 // 插件消息改写与提示的 turn.via 据此知道「这条不是用户本人发的」。排队消息重放不经内部请求，不带 via。
 const VIA_AGENTS = ['agy', 'dimensio', 'codex'];
+// bridge 里的某个会话经 bridge 操作（mcp__bridge__call 的 chat.send）发来的请求：不是真人。只认进程内请求（INTERNAL_IDENTITY），
+// 客户端 JSON 里带了也不算（伪造不了）。
+export function viaSessionFor(req, parsed) {
+  return !!(req && req[INTERNAL_IDENTITY] && parsed && parsed.viaSession === true);
+}
 export function viaAgentFor(req, parsed, { isSnap } = {}) {
   if (isSnap || !req || !req[INTERNAL_IDENTITY]) return '';
   const v = parsed && parsed.viaAgent;
@@ -151,7 +157,8 @@ export function registerChatRoutes(router, { authOk, identify }) {
         const r = removeItem(ctx.key, sid, itemId);
         if (!r.raw) return reply(404, { error: '这条排队消息已经不在了', items: r.items });
         const uuid = live.steer({ message: r.raw.text, attachments: r.raw.attachments, origin: chatOrigin(ctx, { headers: r.raw.headers, body: r.raw.body, url: r.raw.url }), client: steerClient(r.raw.headers, r.raw.body, r.raw.url) });
-        if (uuid) return reply(200, { items: r.items, steered: true, uuid });
+        // 用户在队列里点「立即发送」= 真人在这一轮中途插话：记下，派活方收到的汇报带 driver="user"（session-family 的 turnEndedCore）
+        if (uuid) { live.userTouched = true; return reply(200, { items: r.items, steered: true, uuid }); }
         // 插不进（这一轮恰好在收尾 / 挂起等后台任务）：放回队首，收尾后第一个发
         enqueueFront(ctx.key, sid, r.raw);
         return reply(200, { items: listQueue(ctx.key, sid), deferred: true });
@@ -308,7 +315,10 @@ export function registerChatRoutes(router, { authOk, identify }) {
     // Ultracode = 常驻动态工作流（Workflow 派一群子 agent，成本倍增器）：快照访客不给
     //（claude.mjs 对无 shell 的沙箱用户再拦一道；Workflow 工具对快照已 disallow）。
     const ultracode = picked.ultracode && !isSnap;
-    const fast = parsed.fast === true && !isSnap;   // fast mode 消耗额外用量，快照访客不给
+    // 速度档（12-12）：speed = 想要的档（'standard' | 'fast' | 'ultrafast'），老客户端只带 fast: true 当作 'fast'。
+    // 消耗额外用量，快照访客不给。fast 留作「不是 Standard」给老的下游（sidecar、预热、插件）用；按型号算生效档在 planTurn
+    const speed = isSnap ? 'standard' : normSpeed(parsed.speed, parsed.fast === true);
+    const fast = speed !== 'standard';
     // 会话级选择器记忆：记「用户显式选了什么」而非 clamp 后的回落值——没选就存 null，
     // 恢复时选择器回到「默认」态，服务端默认将来变了也跟着走。快照访客不记。
     // 新会话草稿里选的形态：项目对话，或插件登记的运行模式（runtime/claude-modes.mjs；这个身份用得了才收，用不了按普通对话）
@@ -318,6 +328,8 @@ export function registerChatRoutes(router, { authOk, identify }) {
       effort: effort || null,
       ultracode,
       fast,
+      // 想要的速度档（不是 Standard 才带，老的 sidecar 形状不变）；fast 照旧记，老前端读它
+      ...(speed !== 'standard' ? { speed } : {}),
       // 会话级输出风格（新会话在发第一条前从加号菜单选的；续聊的覆盖存在 chat-prefs 里，这里不带）。
       // 只收像风格名的字符串，claude-turn-settings 再按可选清单下发。带 sessionId 的一律不收：请求随带的风格
       // 优先级高于 chat-prefs 里的会话覆盖，限额续跑 / 排队重放的旧请求体会把用户后来改的覆盖悄悄撤回去。
@@ -434,7 +446,13 @@ export function registerChatRoutes(router, { authOk, identify }) {
       if (live && !live.done) supersedeOffer(live);
       if (parsed.priority === 'next' && live && !live.done && typeof live.steer === 'function') {
         const uuid = live.steer({ message, attachments, origin: chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url }), client: steerClient(req.headers, parsed, req.url) });
-        if (uuid) { handedTurn(req, sessionId, 'steer'); return reply(200, { ok: true, steered: true, uuid }); }
+        if (uuid) {
+          // 真人在这一轮中途插话：记下（别的 agent 经 chat.send 代发的插话不算，见 viaAgentFor；bridge 里的会话经 chat.send
+          // 给自己插的话也不算——agent-api 只在进程内请求上带 viaSession，见 viaSessionFor；内核自己的插话不走这里）
+          if (!viaAgentFor(req, parsed, { isSnap: !!ctx.snap }) && !viaSessionFor(req, parsed)) live.userTouched = true;
+          handedTurn(req, sessionId, 'steer');
+          return reply(200, { ok: true, steered: true, uuid });
+        }
       }
       if (parsed.priority === 'later' && live && !live.done) {
         const headers = replayHeadersOf(req);
@@ -473,7 +491,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
       res.writeHead(202, { 'Content-Type': 'application/json' });
       res.end('{"ok":true}');
       runClaudeChat(req, null, {
-        message: '', sessionId: undefined, model, effort, ultracode, fast, chatPrefs, attachments: [], research, suggest, compactFrac, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
+        message: '', sessionId: undefined, model, effort, ultracode, fast, speed, chatPrefs, attachments: [], research, suggest, compactFrac, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
         ctx: claudeCtx, prewarm: true, permissionMode, shape,
       }).catch((e) => console.log('[claude] prewarm failed:', e && e.message));
       return;
@@ -495,7 +513,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
     const pluginOrigin = pluginOriginFor(req, parsed, { sessionId, isSnap });
     const viaAgent = viaAgentFor(req, parsed, { isSnap });
     return runClaudeChat(req, res, {
-      message: fromNote ? fromNote + '\n\n' + message : message, sessionId, model, effort, ultracode, fast, chatPrefs, attachments, research, suggest, compactFrac, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
+      message: fromNote ? fromNote + '\n\n' + message : message, sessionId, model, effort, ultracode, fast, speed, chatPrefs, attachments, research, suggest, compactFrac, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
       origin: isSnap ? null : chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url, family }),
       limitReplay, limitResume: (parsed.limitResume === true || restartResume > 0) && !isSnap, restartResume,
       globalMax: isSnap ? SNAP_MAX_TURNS : undefined,

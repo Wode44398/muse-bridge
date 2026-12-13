@@ -13,7 +13,8 @@ let seq = 0;
  * （各端据此在回答中间摆出这条用户消息；断线重连重放时也靠它）。
  * 这一轮此刻收不了消息（还在挂载会话、正在被停下）返回 { ok: false }，由调用方改走排队。
  */
-export function steerAgyTurn(gen, { ctx, sessionId, message = '', attachments = [], userAtts = [], blocks = [], fallback = null } = {}) {
+// event（可无）：并进 steer 事件的额外字段——会话协作内核插话时带 { relay: true, source }（这条是谁发来的，见 collab.mjs）
+export function steerAgyTurn(gen, { ctx, sessionId, message = '', attachments = [], userAtts = [], blocks = [], fallback = null, event = null } = {}) {
   const sid = String(sessionId || gen?.sessionId || '');
   if (!gen || gen.done || !sid) return { ok: false, reason: 'not_running' };
   const r = acpFor(ctx, sid).steerPrompt(sid, blocks, fallback);
@@ -33,6 +34,6 @@ export function steerAgyTurn(gen, { ctx, sessionId, message = '', attachments = 
   }
   // 这一轮「最后一条用户消息」换成了它：被停下时的记录、最后一轮的统计都按它对
   gen.lastUserText = steer.text;
-  genEmit(gen, { type: 'steer', sessionId: sid, ...steer });
+  genEmit(gen, { type: 'steer', sessionId: sid, ...steer, ...(event && typeof event === 'object' ? event : {}) });
   return { ok: true, steer };
 }

@@ -33,6 +33,7 @@ import { findAgentDefinition, loadAgentDefinitions, type AgentDefinition } from 
 import { createWorktree, finishWorktree, reopenWorktree, type AgentWorktree } from "./subagent/worktree.ts";
 import { forkBlocker, forkDirective, forkMessages, FORK_KIND } from "./subagent/fork.ts";
 import { wireApprovals } from "./subagent/approvals.ts";
+import type { SpeedTier } from "../speed-tier.ts";
 import {
   agentIdTaken,
   describeAgent,
@@ -167,8 +168,8 @@ export interface SubAgentEnv {
   model: string;
   baseUrl?: string;
   thinking: ThinkingLevel;
-  // fast mode 开关（现读全局设置）；子 agent 换了不支持的型号时适配器自己不发
-  fast?: () => boolean;
+  // 速度档（现读全局设置的「想要的档」）；子 agent 换了型号时适配器按那个型号自己的 speeds 算生效档，没有就不发
+  speed?: () => SpeedTier;
   sandbox: Sandbox;
   limits: { bashTimeoutMs: number; bashMaxTimeoutMs: number };
   // Live getters, not snapshots: plan approval flips the parent's mode mid-run
@@ -471,7 +472,7 @@ export function makeSubAgentHost(
     const toolMap = new Map<string, Tool>(tools.map((t) => [t.def.name, t]));
 
     // A fresh adapter per child: adapters may carry per-session state, and parallel children must never share streams.
-    const adapter = adapterFactory({ provider: target.provider, apiKey: target.apiKey, model: target.model, baseUrl: target.baseUrl, fast: env.fast, role: "sub" });
+    const adapter = adapterFactory({ provider: target.provider, apiKey: target.apiKey, model: target.model, baseUrl: target.baseUrl, speed: env.speed, role: "sub" });
     const ctx: ToolContext = {
       sandbox,
       // Own read-state: child Reads must not satisfy the parent's Edit gate.
@@ -525,6 +526,8 @@ export function makeSubAgentHost(
     });
     ctx.completeVerificationAudit = (decision, reason) => state.completeVerificationAudit(decision, reason);
     state.usageSink = env.usageSink;
+    // 第 5 期复核三：子 agent 的工具同样在写完那一刻报共用记忆的回执——转给父会话此刻的那一个（换型号重建后也是新的那份）
+    state.ownEditSink = (files, t) => env.parent?.()?.ownEditSink?.(files, t);
     state.usageTask = req.workflowId ? "workflow" : "subagent";
     return { id, label, tier, type: def?.name ?? tier, notes, target, profile, adapter, state, ctx, holder, schema: req.schema, fork: false, worktree, runs: 0 };
   }
@@ -535,7 +538,7 @@ export function makeSubAgentHost(
     const permissionMode: PermissionMode = mode === "plan" ? "read-only" : mode;
     const tier: SubAgentTier = permissionMode === "auto" || permissionMode === "bypass" ? "coder" : "research";
     const adapter = adapterFactory({
-      provider: env.provider, apiKey: env.apiKey, model: env.model, baseUrl: env.baseUrl, fast: env.fast, role: "sub",
+      provider: env.provider, apiKey: env.apiKey, model: env.model, baseUrl: env.baseUrl, speed: env.speed, role: "sub",
       ...(env.cacheTtl ? { cacheTtl: env.cacheTtl } : {}),
     });
     const target: Target = { provider: env.provider, model: env.model, apiKey: env.apiKey, baseUrl: env.baseUrl, thinking: parent.budget.thinking ?? env.thinking };
@@ -576,6 +579,8 @@ export function makeSubAgentHost(
     state.loadedTools = new Set(parent.loadedTools);
     ctx.completeVerificationAudit = (decision, reason) => state.completeVerificationAudit(decision, reason);
     state.usageSink = env.usageSink;
+    // 第 5 期复核三：子 agent 的工具同样在写完那一刻报共用记忆的回执——转给父会话此刻的那一个（换型号重建后也是新的那份）
+    state.ownEditSink = (files, t) => env.parent?.()?.ownEditSink?.(files, t);
     state.usageTask = "subagent";
     return { id, label, tier, type: "fork", notes: [], target, profile: parent.profile, adapter, state, ctx, holder: null, fork: true, runs: 0 };
   }

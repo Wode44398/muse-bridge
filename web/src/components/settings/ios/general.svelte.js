@@ -10,10 +10,10 @@ export function createGeneral() {
   function toggleNotify() { setNoticePref('on', !np.on); }
   const VIBE_HAS = canVibrate();
   const NOTICE_KINDS = [
-    { k: 'question', label: () => t('在等你回答') },
-    { k: 'permission', label: () => t('需要你批准') },
-    { k: 'done', label: () => t('完成') },
-    { k: 'error', label: () => t('出错') },
+    { k: 'question', label: () => t('待回复') },
+    { k: 'permission', label: () => t('待批准') },
+    { k: 'done', label: () => t('已完成') },
+    { k: 'error', label: () => t('失败') },
   ];
   const vibeLabel = () => (VIBES.find((x) => x.id === np.vibe) || VIBES[1]).label();
   const hasNotifySys = typeof window !== 'undefined' && !!window.AndroidStore?.openNotificationSettings;

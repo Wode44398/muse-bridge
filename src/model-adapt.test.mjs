@@ -149,7 +149,8 @@ test('新登记的家族：GPT-6、Grok、Muse、混元、Mistral、聚合站写
   const ids = (id) => guessModel(id, { protocol: 'openai' }).efforts.map((x) => x.id);
   // GPT-6：必须思考的没有关闭档；能关的多一个 none；都不标 alwaysThinks（那会让历史思考以 reasoning_content 回传）
   for (const id of ['gpt-6.1-sol', 'openai/gpt-6.1-sol-pro', 'gpt-6-astra', 'openai/gpt-6-astra-pro', '~openai/gpt-astra-latest', 'gpt-6.1-terra-pro',
-    'openai/gpt-6.2-astra', 'openai/gpt-6.2-astra-pro', 'openai/gpt-6.2-sol', 'gpt-6.2-sol-pro', 'gpt-6-2-sol']) {
+    'openai/gpt-6.2-astra', 'openai/gpt-6.2-astra-pro', 'openai/gpt-6.2-sol', 'gpt-6.2-sol-pro', 'gpt-6-2-sol',
+    'gpt-6.3-astra', 'openai/gpt-6.3-astra', 'gpt-6-3-astra']) {
     assert.deepEqual(ids(id), ['low', 'medium', 'high', 'xhigh', 'max'], id);
   }
   for (const id of ['gpt-6.1-terra', 'openai/gpt-6-luna', 'gpt-6-luna-pro', 'gpt-6-sol', 'gpt-6-sol-pro', 'gpt-5.6-codex']) {
@@ -338,6 +339,22 @@ test('routeOf：认出百炼（含国际站），别的阿里云主机不算', (
   assert.equal(routeOf('dashscope-intl.aliyuncs.com'), 'dashscope');
   assert.equal(routeOf('oss-cn-hangzhou.aliyuncs.com'), '');
   assert.equal(routeOf('https://openrouter.ai/api/v1'), 'openrouter');
+});
+
+// Command Code 的 OpenAI 接口：各家统一 reasoning_effort（off|low|medium|high|xhigh|max，none 是 400），档位按它目录给的；
+// 没给档位的不发推理参数（型号表里厂商直连的 thinking.type 一类不套）；Anthropic 接口照型号表
+test('commandcode 线路：档位照接口给的、关闭发 off；没给档位不套厂商写法', () => {
+  assert.equal(routeOf('https://api.commandcode.ai/provider/v1'), 'commandcode');
+  assert.equal(routeOf('commandcode.ai'), 'commandcode');
+  assert.equal(routeOf('notcommandcode.ai'), '');
+  const api = { reasoning: { supported_efforts: ['high', 'max', 'none'] } };
+  const g = guessModel('deepseek/deepseek-v4-flash', { protocol: 'openai', route: 'commandcode', api });
+  assert.equal(g.effortField, 'reasoning_effort');
+  assert.deepEqual(g.efforts.map((t) => [t.id, t.value]), [['off', 'off'], ['high', 'high'], ['max', 'max']]);
+  assert.equal(guessModel('deepseek/deepseek-v4-flash', { protocol: 'openai', route: 'commandcode' }).thinking, 'none');
+  // 同一型号直连 DeepSeek：照旧是它自己的 thinking.type
+  assert.deepEqual(guessModel('deepseek-v4-flash', { protocol: 'openai' }).efforts[0].value, { thinking: { type: 'disabled' } });
+  assert.equal(guessModel('claude-opus-5-5', { protocol: 'anthropic', route: 'commandcode' }).thinking, 'adaptive');
 });
 
 test('replayOf：按线路回传；百炼上的 Qwen 另带 preserve_thinking，别的线路、别的家族不带', () => {

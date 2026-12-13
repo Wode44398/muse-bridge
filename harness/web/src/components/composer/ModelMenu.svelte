@@ -2,7 +2,8 @@
   // 型号菜单（输入框右下的型号胶囊呼出）：从胶囊里长出来的一张面板（ui/MorphPanel：iOS 下拉按钮的展开 / 收起）。两页：
   //  · 型号页：顶上「模型」+ 当前服务胶囊（厂商标 + 名称 + ›）；型号列表（单选，名称 + 一行能力摘要，当前那个右侧墨色勾；
   //    多了（> 8）出搜索框，id 带 vendor/ 前缀的按前缀分组；放不下自己滚，下面的思考深度不跟着滚走）；思考深度（iOS 带刻度的
-  //    液态玻璃滑块，档名用官方原文；只有开 / 关两档的型号换成开关）；Fast mode（型号支持才露出，iOS 液态玻璃开关）。
+  //    液态玻璃滑块，档名用官方原文；只有开 / 关两档的型号换成开关）；速度（型号有速度档才露出：一行「速度」+ 只有图形的
+  //    胶囊分段 SpeedSeg——空心闪电 / 闪电 / 双闪电，只有 Fast 的型号两段；样稿 bridge前端设计/speed-tier-demo）。
   //  · 服务页：点服务胶囊，同一块面板原地变成服务列表（iOS 子菜单那样：内容横着换页、面板跟着长高 / 缩短，不另开浮层）。
   //    点一家＝切过去，切好回到型号页列它的型号；底下是「添加服务」和「在模型中心管理」（宿主的模型中心能开时才有）。
   // 选型号 / 选档位不关菜单（可以先挑型号再挑档位）；两者都只写全局配置（POST /api/config，后发的赢），本机先上屏。
@@ -14,11 +15,13 @@
     hasHostModelHub,
     modelEfforts,
     modelsOf,
-    modelSupportsFast,
+    modelSpeeds,
     openHostModelHub,
     providerModels,
     setEffort,
-    setFast,
+    setSpeed,
+    speedWant,
+    type SpeedTier,
     setModel,
     switchVendor,
     vendorChoices,
@@ -36,8 +39,11 @@
   import VendorLogo from "../brand/VendorLogo.svelte";
   import TextField from "../ui/TextField.svelte";
   import DepthTrack from "./DepthTrack.svelte";
+  import SpeedSeg from "./SpeedSeg.svelte";
   // @ts-ignore —— bridge 的 JS 组件、没有类型声明；下面按用到的参数收窄
   import ToggleRaw from "../../../../../web/src/components/ios27/Toggle.svelte";
+  // @ts-ignore —— bridge 的共用库（JS、没有类型声明）：速度档的规则与图形四个分页共用一份
+  import { tiersOf, effectiveTier } from "../../../../../web/src/lib/speedTier.js";
   import { fmtTokens } from "../../lib/model-knowledge.ts";
   import { t, tc, tr } from "../../lib/i18n.ts";
 
@@ -62,10 +68,11 @@
   const toggleOnly = $derived(efforts.length === 2 && efforts.includes("off"));
   const onLevel = $derived(efforts.find((e) => e !== "off") ?? "");
   const vid = $derived(vendorId());
-  // fast mode（参照 bridge 本体 Claude 分页）：只有支持的型号才露出开关；开关状态粘性——切去不支持的型号不清除，
-  // 只是不显示、服务端也不发，切回来照旧开着。
-  const fastOk = $derived(modelSupportsFast(app.config?.provider, app.config?.model));
-  const fastOn = $derived(app.config?.fast === true);
+  // 速度档：型号能选哪几档看服务端目录（模型中心官方 OpenAI 型号的 speeds；官方 Claude 的 fast mode 当成只有 Fast）。
+  // 记的是「想要的档」（全局粘性：切到档少的 / 没有速度档的型号不清），这里显示的是这个型号上生效的档（往下就近）
+  const speeds = $derived(modelSpeeds(app.config?.provider, app.config?.model));
+  const tiers = $derived<SpeedTier[]>(tiersOf(speeds));
+  const tierNow = $derived<SpeedTier>(effectiveTier(speedWant(app.config), speeds));
   const vendorName = $derived(vendorInfo(vid).name);
 
   // 型号多了才有搜索；按 id 的 vendor/ 前缀分组（不带前缀的归在一起、排最前）
@@ -131,7 +138,7 @@
     void page;
     void shown.length;
     void efforts.length;
-    void fastOk;
+    void tiers.length;
     if (!open) return;
     void tick().then(() => panel?.refit());
   });
@@ -303,14 +310,11 @@
             </div>
           {/if}
 
-          {#if fastOk}
+          {#if tiers.length}
             <div class="sec">
               <div class="row">
-                <span class="row-body">
-                  <span class="row-t">Fast mode</span>
-                  <span class="row-d">{t("输出更快，按更高单价计费")}</span>
-                </span>
-                <Toggle checked={fastOn} label="Fast mode" onchange={() => void setFast(!fastOn)} />
+                <span class="row-t">{t("速度")}</span>
+                <SpeedSeg {tiers} value={tierNow} onpick={(v) => void setSpeed(v)} />
               </div>
             </div>
           {/if}
@@ -619,24 +623,12 @@
     min-height: 32px;
     padding-bottom: 2px;
   }
-  .row-body {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
   .row > .row-t {
     flex: 1;
   }
   .row-t {
     font-size: var(--fs-base);
     color: var(--text);
-    line-height: 1.35;
-  }
-  .row-d {
-    font-size: var(--fs-sm);
-    color: var(--text3);
     line-height: 1.35;
   }
 

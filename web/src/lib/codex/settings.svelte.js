@@ -9,6 +9,7 @@ import { busOn } from '../bus.js';
 import { me } from '../state.svelte.js';
 import { t, tr } from '../i18n.js';
 import { recall, remember, forget } from '../lastKnown.js';
+import { visibleCodexAccounts } from './settings-logic.js';
 
 // 上次看到的设置、号池（带额度）与已归档列表（lib/lastKnown）：冷开设置推进 Codex 页时第一帧就是完整的各组，
 // 不先出「读取中…」再整页换掉。只记拉到的数据，忙闲、报错与登录流程不记。要声明在 $state 之前（下面展开时就要用）
@@ -177,13 +178,16 @@ export async function setCodexFreeze(id, frozen, forMs = 0) {
 }
 export const restartAccount = (id) => poolOp('acct:' + id + ':restart', 'acct:' + id, '/api/codex/pool/restart', { id }, t('重启失败'));
 export const deleteAccount = (id) => poolOp('acct:' + id + ':delete', 'acct:' + id, '/api/codex/pool/delete', { id }, t('删除失败'));
-/** 上移 / 下移一位（primary / fill 策略按这个顺序取号）。 */
+/** 上移 / 下移一位（primary / fill 策略按这个顺序取号；按可见列表跨过隐藏的未登录本机号）。 */
 export function moveAccount(id, delta) {
   const list = cx.pool?.accounts || [];
-  const i = list.findIndex((a) => a.id === id);
-  if (i < 0) return null;
-  const j = Math.max(0, Math.min(list.length - 1, i + delta));
-  if (j === i) return null;
+  const vis = visibleCodexAccounts(list);
+  const vi = vis.findIndex((a) => a.id === id);
+  if (vi < 0 || !delta) return null;
+  const vj = Math.max(0, Math.min(vis.length - 1, vi + (delta < 0 ? -1 : 1)));
+  if (vj === vi) return null;
+  const j = list.findIndex((a) => a.id === vis[vj].id);
+  if (j < 0) return null;
   return poolOp('acct:' + id + ':move', 'acct:' + id, '/api/codex/pool/move', { id, index: j }, t('没移动成功'));
 }
 /** 用掉一张重置卡（不可撤回：调用方先确认）。 */

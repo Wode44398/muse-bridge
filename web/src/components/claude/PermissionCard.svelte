@@ -11,6 +11,7 @@
   import { t, tc, tr } from '../../lib/i18n.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import { bandIn, bandOut, unfold, fold, armToggle } from '../../lib/transitions.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   let { sessionId = null } = $props();
 
@@ -21,6 +22,7 @@
   const busy = $derived(!!(card && card.submitting));
   const alwaysLabel = $derived(card && card.always && card.always.persistent ? t('始终允许') : t('本会话都允许'));
   let menuOpen = $state(false);
+  $effect(() => { if (menuOpen) return pushBackLayer(() => { menuOpen = false; }, { name: 'card-menu' }); });   // 系统返回先收这个下拉
   let showFields = $state(false);
   let autoAsk = $state(false);   // 「允许，并切换到自动模式」：还没确认过自动模式就先在卡里展开同一个首次确认（A1 §8.7）
   let rootEl = $state(null);
@@ -100,7 +102,7 @@
 </script>
 
 {#if card}
-  <div class="pm" in:bandIn out:bandOut role="alertdialog" aria-label={t('权限请求：{action}', { action: parts.action })} tabindex="-1" bind:this={rootEl}>
+  <div class="pm" data-stage="card.perm" data-stage-key={card.toolUseId} in:bandIn out:bandOut role="alertdialog" aria-label={t('权限请求：{action}', { action: parts.action })} tabindex="-1" bind:this={rootEl}>
     <div class="pm-head">
       <span class="pm-title sel-text">
         {tc('perm', '允许 Claude')}<b>{parts.action}</b>{#if parts.meta}<span class="pm-meta" title={parts.meta}>{parts.meta}</span>{/if}{tc('perm', '？')}
@@ -157,15 +159,15 @@
     {#if card.error}<div class="pm-err" role="status">{card.error}</div>{/if}
 
     <div class="pm-acts">
-      <button type="button" class="pm-btn" class:primary={card.defaultToNo} disabled={busy} onclick={() => decide('deny')}>
+      <button type="button" class="pm-btn" data-stage="perm.deny" data-stage-key={card.toolUseId} class:primary={card.defaultToNo} disabled={busy} onclick={() => decide('deny')}>
         {t('拒绝')}{#if !touchUI}<span class="kb">Esc</span>{/if}
       </button>
       <span class="pm-grow"></span>
       {#if card.canAlways}
-        <button type="button" class="pm-btn" disabled={busy || allowBlocked} title={touchUI || card.defaultToNo ? t('此工具不再询问') : t('此工具不再询问') + ' · ' + kbd + '+Shift+Enter'} onclick={() => decide('always')}>{alwaysLabel}</button>
+        <button type="button" class="pm-btn" data-stage="perm.always" data-stage-key={card.toolUseId} disabled={busy || allowBlocked} title={touchUI || card.defaultToNo ? t('此工具不再询问') : t('此工具不再询问') + ' · ' + kbd + '+Shift+Enter'} onclick={() => decide('always')}>{alwaysLabel}</button>
       {/if}
       <div class="pm-split" class:has-menu={card.canAuto}>
-        <button type="button" class="pm-btn main" class:primary={!card.defaultToNo} disabled={busy || allowBlocked} title={touchUI || card.defaultToNo ? '' : kbd + '+Enter'} onclick={() => decide('once')}>{t('允许一次')}</button>
+        <button type="button" class="pm-btn main" data-stage="perm.allow" data-stage-key={card.toolUseId} class:primary={!card.defaultToNo} disabled={busy || allowBlocked} title={touchUI || card.defaultToNo ? '' : kbd + '+Enter'} onclick={() => decide('once')}>{t('允许一次')}</button>
         {#if card.canAuto}
           <button type="button" class="pm-btn caret" class:primary={!card.defaultToNo} aria-label={t('更多允许选项')} aria-expanded={menuOpen} disabled={busy || allowBlocked} onclick={() => (menuOpen = !menuOpen)}>
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>

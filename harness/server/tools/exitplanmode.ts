@@ -58,7 +58,7 @@ const withOutcome = (outcome: string, r: ToolRunResult): ToolRunResult => ({ ...
 function planResult(decision: PlanDecision): ToolRunResult {
   if (decision.away && decision.approved) {
     // 离开模式 + 设置为「默认同意」：按设置自动批准（不是用户亲手批的，最终回答里要说明）
-    return withOutcome("你不在，按设置自动批准，接着执行", ok(
+    return withOutcome("离开模式：已按设置自动批准，继续执行", ok(
       "plan auto-approved (user away)",
       "The user is away (away mode is on) and their settings approve plans automatically, so this plan is APPROVED and the session is now in normal execution mode. " +
         "Carry the plan out now, in this same run, starting with the first step. In your final answer, mention that the plan was auto-approved while they were away.",
@@ -69,7 +69,7 @@ function planResult(decision: PlanDecision): ToolRunResult {
     return {
       ok: false,
       summary: "plan waiting for the user",
-      outcome: "你不在，计划等你回来审",
+      outcome: "离开模式：计划保留待审",
       content: [{ t: "text", text: "The user is away (away mode is on) and could not review the plan. Stay in plan mode: end this run by presenting the plan as your final answer; they will approve it when they are back." }],
     };
   }

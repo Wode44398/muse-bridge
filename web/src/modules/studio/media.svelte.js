@@ -8,6 +8,7 @@ import { vertexMediaUrl } from '../../lib/preview.svelte.js';
 import { mediaUrl } from '../../lib/server.js';
 import { getToken } from '../../lib/api.js';
 import { t, tc, tr } from '../../lib/i18n.js';
+import { uiConfirm } from '../../lib/dialogs.js';
 import { studioApi, onFixtureEvent } from './api.js';
 import { PAGES, catKind, pageOf, splitKey, uploadRel } from './kinds.js';
 import { resolveValues, payloadParams, roleState, paramIssues } from './params.js';
@@ -310,10 +311,12 @@ export function upsertJob(raw) {
   const prev = i >= 0 ? studio.jobs[i] : null;
   // 第一次见到就已经结束的（进页对账拉回来的历史任务）不算「刚完成」：不冒点、不飞进侧栏
   const wasActive = prev ? isActive(prev) : isActive(raw) || !!raw.__mine;
-  let job;
+  let job, revived = false;
   if (prev) {
-    // 状态只往前走：总线的「完成」可能比创建接口的回包先到，回包里的 queued 不许把它拉回去
-    if (!isActive(prev) && isActive(raw)) { const { state, progress, ...rest } = raw; Object.assign(prev, rest); }
+    // 状态只往前走：总线的「完成」可能比创建接口的回包先到，回包里的 queued 不许把它拉回去。
+    // 例外是可以继续查询的失败任务：继续查询（本页、别的设备或 agent 发起）把它拉回运行中，旧的报错一起清掉
+    if (!isActive(prev) && isActive(raw) && !(prev.state === 'error' && prev.resumable)) { const { state, progress, ...rest } = raw; Object.assign(prev, rest); }
+    else if (!isActive(prev) && isActive(raw)) { Object.assign(prev, { error: null, resumable: false }, raw); revived = true; }
     else Object.assign(prev, raw);
     job = prev;
   }
@@ -330,6 +333,9 @@ export function upsertJob(raw) {
   } else if (job.state === 'error' || job.state === 'canceled') {
     // 墙上只留亲眼看着失败的（ErrCard 原地出）；进页对账拉回来的旧失败不往墙上摆
     if (job.state === 'error' && wasActive) job._failSeen = true;
+    attachToView(job);
+  } else if (revived) {
+    // 继续查询把失败任务拉回运行中：图像焦点里那一轮也切回进行中，别留着旧报错和「重试」
     attachToView(job);
   }
   syncTicker();
@@ -440,8 +446,17 @@ export async function cancelJob(id) {
   try { await studioApi.cancelJob(id); } catch {}
   reconcile();
 }
-/** 失败的任务按原样再发一次 */
+/** 失败的任务按原样再发一次。上游受理过的（有上游任务号）再发就是再生成、再计费一次，先确认 */
 export async function retryJob(job) {
+  if (job.upstreamId || job.resumable) {
+    const ok = await uiConfirm(t('重新提交这个任务？'), {
+      detail: job.resumable
+        ? t('上游已受理过这个任务，重新提交会再生成一次并再次计费。只取上次的结果请用「继续查询」。')
+        : t('上游已受理过这个任务，重新提交会再生成一次并再次计费。'),
+      okLabel: t('重新提交'),
+    });
+    if (!ok) return false;
+  }
   try {
     const body = { kind: job.kind, key: job.key, prompt: job.prompt, params: job.params || {}, inputs: job.inputs || [] };
     for (const k of ['negative', 'thread', 'parent']) if (job[k]) body[k] = job[k];
@@ -457,6 +472,18 @@ export async function retryJob(job) {
     return true;
   }
   catch { return false; }
+}
+
+/** 继续查询：已提交、因轮询超时或服务重启中断的任务，只向上游查结果，不重新提交、不再计费 */
+export async function resumeJob(job) {
+  try {
+    const r = await studioApi.resumeJob(job.id);
+    if (r?.job) upsertJob({ ...r.job, error: null, resumable: false });
+    return { ok: true };
+  } catch (e) {
+    reconcile();
+    return { ok: false, error: tr(e?.message || '') || t('继续查询失败') };
+  }
 }
 
 // —— 作品 ——

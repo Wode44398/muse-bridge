@@ -10,7 +10,7 @@
   import { cxPop, closePop, openPop } from '../../lib/codex/ui.svelte.js';
   import { anim, EASE, roll, reduced } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
-  import { accLabel, planLabel } from '../../lib/codex/settings-logic.js';
+  import { accLabel, planLabel, visibleCodexAccounts } from '../../lib/codex/settings-logic.js';
   import { fmtTok, quotaRows } from '../../lib/codex/picker/format.js';
   import { compaction, startCompact, clearCompaction } from '../../lib/codex/picker/compact.svelte.js';
   import Popover from './Popover.svelte';
@@ -30,7 +30,7 @@
   const accounts = $derived(Array.isArray(codex.pool?.accounts) ? codex.pool.accounts : []);
   const acct = $derived(accounts.find((a) => a.id === codex.usageAccount) || null);
   const acctText = $derived(acct ? [accLabel(acct), planLabel(acct.plan)].filter(Boolean).join(' · ') : '');
-  const canSwitch = $derived(isAdmin() && accounts.length > 1);
+  const canSwitch = $derived(isAdmin() && visibleCodexAccounts(accounts).length > 1);
 
   let barEl = $state(null);
   let ghostEl = $state(null);

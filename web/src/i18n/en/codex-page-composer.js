@@ -11,7 +11,8 @@ export default {
 
   // 底栏
   '添加文件、计划模式、命令': 'Add files, plan mode, commands',
-  '添加文件或图片': 'Add files or images',
+  '添加照片和视频': 'Add photos & videos',
+  '添加文件': 'Add files',
   '先出计划，你点头再动手': 'Plan first, start after you approve',
   '先出计划，你点头再动手 · Shift+Tab': 'Plan first, start after you approve · Shift+Tab',
   '关闭计划模式': 'Turn off plan mode',
@@ -19,6 +20,20 @@ export default {
   '发送（回车）': 'Send (Enter)',
   '插话 · 长按稍后发送': 'Steer · long-press to queue',
   '插话：这一轮下一步就会读到（回车）· {key} 稍后发送': 'Steer: Codex reads it at its next step (Enter) · {key} to queue',
+
+  // 语音消息
+  '语音消息': 'Voice message',
+  '按住说话': 'Hold to talk',
+  '松开发送': 'Release to send',
+  '发送语音': 'Send voice message',
+  '录音太短': 'Too short',
+  '正在录音': 'Recording',
+  '取消录音': 'Cancel recording',
+  '左滑取消': 'Slide left to cancel',
+  '左移取消': 'Move left to cancel',
+  'Esc 取消': 'Esc to cancel',
+  '没有录到声音': 'Nothing was recorded',
+  '语音没有发出去': 'Voice message wasn’t sent',
 
   // 托盘
   '选择项目': 'Choose project',
@@ -65,7 +80,7 @@ export default {
   '现在插话': 'Steer now',
 
   // 审批 / 提问
-  'Codex 想问你': 'Codex has a question',
+  'Codex 的提问': 'Codex has a question',
   '允许 Codex 运行这条命令吗？': 'Allow Codex to run this command?',
   '允许 Codex 修改这些文件吗？': 'Allow Codex to edit these files?',
   '允许 Codex 继续吗？': 'Allow Codex to continue?',

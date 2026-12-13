@@ -23,6 +23,8 @@
 
 `chat.send { sessionId, message }`。那个会话正在跑时默认排队（这一轮结束后自动发）；要它立刻看到就 `whenBusy: "steer"`（插进当前这一轮）；要推翻重来用 `"replace"`。
 
+你自己就是 bridge 里的一个会话、要给另一个会话发消息时，优先用会话工具；用 `chat.send` 也行，它会记成一次调用（返回 `callId`），对方这一轮做完你会收到回执，不用守着 `chat.wait`（见 api 章「从一个会话给别的会话发消息」）。
+
 ## 「Claude 在问我问题 / 要我批准，帮我选」
 
 `chat.pending` 列出所有在等的（或 `chat.wait` 返回的 `pending`）。提问：`chat.answer { id, answers: ["选项文字"] }`；工具审批：`chat.answer { id, decision: "once" }`（只这一次）/ `"always"` / `"deny"`；计划审批：`decision: "accept"` 或 `"revise"` + `feedback`。拿不准用户会怎么选时，先把问题转述给用户。用户界面上同一张卡会同步消失。

@@ -20,7 +20,7 @@
   import { uiConfirm } from '../lib/dialogs.js';
   import { caps, ui, session, agentOn, hostIsServer, pluginOn } from '../lib/state.svelte.js';
   import { api } from '../lib/api.js';
-  import { registerCloser, pushBackLayer } from '../lib/nav.js';
+  import { pushBackLayer } from '../lib/nav.js';
   import { claudeDefaultModel, claudeEffortFallback } from '../lib/caps.js';
   import { isCustomModel } from '../lib/claudeProviders.svelte.js';
   import { portal, escLayer, layerFocus } from './claude/dispatch/dpDom.js';
@@ -36,6 +36,7 @@
   import { parseCron } from '../../../src/cron.mjs';
   import ProjectPicker from './ProjectPicker.svelte';
   import { t, tr, isEn } from '../lib/i18n.js';
+  import { speedSvg } from '../lib/speedTier.js';
 
   let { embedded = false } = $props();
 
@@ -100,7 +101,7 @@
   // 状态：列表卡片底行的词 + 详情页徽标（官方 Active / Paused / Completed；bridge 加 运行中 / 等你处理）
   const stateWord = (r) => (r.enabled === false ? t('已暂停') : isDone(r) ? t('已完成') : t('启用中'));
   const liveDot = (r) => (running(r) ? (liveOf(r)?.waiting ? 'wait' : 'run') : r.lastStatus === 'error' && r.enabled !== false ? 'err' : '');
-  const liveDotLabel = (k) => (k === 'wait' ? t('等你处理') : k === 'run' ? t('运行中') : t('上次失败'));
+  const liveDotLabel = (k) => (k === 'wait' ? t('待处理') : k === 'run' ? t('运行中') : t('上次失败'));
   const cardDesc = (r) => r.description || (String(r.prompt || '').length > 279 ? String(r.prompt).slice(0, 279) + '…' : r.prompt || '');
   const missedAt = (r) => (r.missedAt && r.missedAt > (r.lastRun || 0) ? r.missedAt : 0);
 
@@ -213,15 +214,20 @@
   // 电脑上侧栏照旧可点：点了别的会话 / 新对话，这页让开
   let lastSid = session.id;
   $effect(() => { const sid = session.id; if (sid !== lastSid) { lastSid = sid; if (embedded) untrack(() => { if (ui.routinesOpen) ui.routinesOpen = false; }); } });
-  // 系统返回逐级退：下拉 → 文件夹选择器 → 表单 / 对话框 → 详情 → 关整页
-  $effect(() => registerCloser('routines', () => {
-    if (mlay) { mlay = null; return; }
-    if (pop) { pop = null; return; }
-    if (pickOpen) { pickOpen = false; return; }
-    if (dlg || view === 'form') { leaveForm(); return; }
-    if (view === 'detail') { view = 'list'; return; }
-    ui.routinesOpen = false;
-  }));
+  // 系统返回逐级退：下拉 → 文件夹选择器 → 表单 / 对话框 → 详情 → 列表上的搜索 → 关整页。
+  // 这一页一直挂着（开关是 ui.routinesOpen），所以开着才占这一层
+  $effect(() => {
+    if (!ui.routinesOpen) return;
+    return pushBackLayer(() => {
+      if (mlay) { mlay = null; return; }
+      if (pop) { pop = null; return; }
+      if (pickOpen) { pickOpen = false; return; }
+      if (dlg || view === 'form') { leaveForm(); return; }
+      if (view === 'detail') { view = 'list'; return; }
+      if (searchOpen) { q = ''; searchOpen = false; return; }
+      ui.routinesOpen = false;
+    }, { name: 'routines', container: true });
+  });
   function close() { ui.routinesOpen = false; }
   function openDetail(r) { pop = null; curId = r.id; showAllPrompt = false; opErr = ''; view = 'detail'; if (r.agent === 'dimensio') loadDimCatalog(); }
 
@@ -332,7 +338,7 @@
   const rectOf = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
   // 关掉浮层后焦点回到触发的芯片上（浮层挪到了 body 末尾，不还回去键盘用户就迷路了）
   function closeLayer() { const el = mlay?.el; mlay = null; if (el?.isConnected) try { el.focus({ preventScroll: true }); } catch {} }
-  $effect(() => { if (pop) return pushBackLayer(() => { pop = null; }); });
+  $effect(() => { if (pop) return pushBackLayer(() => { pop = null; }, { name: 'routines-pop' }); });
   $effect(() => (pop ? escLayer(() => { pop = null; }) : undefined));
   $effect(() => (mlay ? escLayer(closeLayer) : undefined));
   // 窗口尺寸变了（手机转屏、软键盘弹出）：普通下拉按旧坐标会错位，直接收起；模型 / 思考强度浮层按芯片现在的位置重新贴
@@ -477,7 +483,7 @@
 
   // 运行记录：状态 → 图标与右侧标签
   const runKind = (run, r) => (run.status === 'running' && liveOf(r)?.waiting ? 'wait' : run.status);
-  const RUN_LABEL = { ok: () => '', error: () => t('失败'), stopped: () => t('已中断'), skipped: () => t('已跳过'), running: () => t('运行中'), wait: () => t('等你处理') };
+  const RUN_LABEL = { ok: () => '', error: () => t('失败'), stopped: () => t('已中断'), skipped: () => t('已跳过'), running: () => t('运行中'), wait: () => t('待处理') };
   const runRight = (run, r) => { const k = runKind(run, r); return k === 'ok' ? (run.endedAt ? durText(run.endedAt - run.at) : '') : (RUN_LABEL[k] || (() => k))(); };
 </script>
 
@@ -546,7 +552,7 @@
           <span class="sp"></span>
           <!-- 模型 / 思考强度：Claude 是输入栏那两枚素文本芯片（点开同一个模型菜单和拉条面板）；dimensio 是它自己目录里的厂商与型号、那个型号的深度档 -->
           <button type="button" class="mchip" aria-haspopup="menu" aria-expanded={isDim ? pop?.key === 'dmodel' : mlay?.kind === 'model'} aria-label={t('模型：{name}', { name: chipModel })}
-            onclick={(e) => (isDim ? openPop(e, 'dmodel', { end: true, w: 280 }) : openLayer(e, 'model'))}><span class="chip-t">{chipModel}</span>{#if !isDim && fastOk && f.fast}<span class="mchip-fast">&nbsp;· Fast</span>{/if}</button>
+            onclick={(e) => (isDim ? openPop(e, 'dmodel', { end: true, w: 280 }) : openLayer(e, 'model'))}><span class="chip-t">{chipModel}</span>{#if !isDim && fastOk && f.fast}<span class="mchip-fast" aria-label="Fast">{@html speedSvg('fast')}</span>{/if}</button>
           <button type="button" class="mchip lvl" class:keep={isDim} aria-haspopup={isDim ? 'menu' : 'dialog'} aria-expanded={isDim ? pop?.key === 'deffort' : mlay?.kind === 'effort'} aria-label={t('思考强度：{name}', { name: chipEffort })}
             onclick={(e) => (isDim ? openPop(e, 'deffort', { end: true, w: 200 }) : openLayer(e, 'effort'))}><span class="chip-t">{chipEffort}</span></button>
         </div>
@@ -568,7 +574,7 @@
       </div>
       {#if isDim}
         {#if rt.dim.phase === 'down'}<p class="note bad">{t('dimensio 的型号没读出来：{reason}', { reason: rt.dim.why })} <button type="button" class="link" onclick={() => loadDimCatalog({ force: true })}>{t('重试')}</button></p>{/if}
-        {#if dimPermEff === 'plan'}<p class="note">{t('「{mode}」档会停在计划上等你批准，会话里亮「待处理」；想全程自己跑完，选「{auto}」。', { mode: dimModeLabel('plan'), auto: dimModeLabel('auto') })}</p>{/if}
+        {#if dimPermEff === 'plan'}<p class="note">{t('「{mode}」档会停在计划上待批准，会话里显示「待处理」；需要全程自动运行时选「{auto}」。', { mode: dimModeLabel('plan'), auto: dimModeLabel('auto') })}</p>{/if}
       {:else if asks(permEff)}<p class="note">{t('「{mode}」模式下遇到要你批准的操作会停下来等，会话里亮「待回答」；想全程自己跑完，选「自动」。', { mode: modeLabel(permEff) })}</p>{/if}
     </div>
 
@@ -755,7 +761,7 @@
         {#if opErr}<div class="err">{opErr}<button class="x" aria-label={t('关闭')} onclick={() => (opErr = '')}>{@render closeIc()}</button></div>{/if}
         {#if lv?.waiting}
           <div class="banner warn">
-            <span>{t('这次运行停在一个需要你批准或回答的地方。')}</span>
+            <span>{t('这次运行停在一处待批准或待回复的操作上。')}</span>
             <button class="btn ghost sm" onclick={() => openSessionId(lv.sessionId, lv.agent)}>{t('去处理')}</button>
           </div>
         {:else if running(cur) && lv?.sessionId}
@@ -782,12 +788,12 @@
               {#if dm}
                 <!-- dimensio：型号 · 深度（目录没拉到时只写「dimensio 默认」）；运行档位 -->
                 <div class="kv-r"><dt>{t('模型')}</dt><dd><span>{dimModelOf(cur.provider, cur.model)}{#if rt.dim.phase === 'ready' || cur.effort}{' · ' + dimEffortOf(cur.provider, cur.model, cur.effort)}{/if}</span></dd></div>
-                <div class="kv-r"><dt>{t('权限')}</dt><dd><span>{dimPermText(cur.permissionMode)}</span><span class="kv-sub">{(cur.permissionMode || dimCfg?.permissionMode) === 'plan' ? t('会停在计划上等你批准') : dimModeDesc(cur.permissionMode || dimCfg?.permissionMode || 'auto')}</span></dd></div>
+                <div class="kv-r"><dt>{t('权限')}</dt><dd><span>{dimPermText(cur.permissionMode)}</span><span class="kv-sub">{(cur.permissionMode || dimCfg?.permissionMode) === 'plan' ? t('会停在计划上，待批准后继续') : dimModeDesc(cur.permissionMode || dimCfg?.permissionMode || 'auto')}</span></dd></div>
               {:else}
                 <div class="kv-r"><dt>{t('模型')}</dt><dd><span>{vx ? engineText(cur) : nameOf(caps.data?.claude?.models, cur.model || defModel)} · {effortText(cur)}{#if cur.fast}{' · Fast'}{/if}</span></dd></div>
               {/if}
               {#if !vx}
-                {#if !dm}<div class="kv-r"><dt>{t('权限')}</dt><dd><span>{permText(cur.permissionMode, cur.shape)}</span><span class="kv-sub">{asks(cur.permissionMode || permDefault) ? t('要批准的操作会停下来等你') : modeDesc(cur.permissionMode || permDefault)}</span></dd></div>{/if}
+                {#if !dm}<div class="kv-r"><dt>{t('权限')}</dt><dd><span>{permText(cur.permissionMode, cur.shape)}</span><span class="kv-sub">{asks(cur.permissionMode || permDefault) ? t('需要批准的操作会暂停，待批准后继续') : modeDesc(cur.permissionMode || permDefault)}</span></dd></div>{/if}
                 <div class="kv-r"><dt>{t('文件夹')}</dt><dd>
                   <span class="kv-ic" title={cur.cwd || rt.home}>{@render folderIc()}<span class:mono={!!cur.cwd}>{cur.cwd ? folderName(cur.cwd) : t('默认工作空间')}</span></span>
                   {#if cur.worktree}<span class="kv-sub kv-ic">{@render branchIc()}<span>{cur.branch ? t('每次从 {b} 切 worktree', { b: cur.branch }) : t('每次切新 worktree')}</span></span>{/if}
@@ -916,7 +922,7 @@
       {:else if pop.key === 'perm' && isDim}
         <!-- dimensio 的运行档位（全权只给主机身份，rt.dimModes 由服务端按身份裁好） -->
         <button class="mi chk" class:sel={!f.permissionMode} onclick={() => pick(() => (f.permissionMode = ''))}><span class="mi-t">{dimPermText('')}</span><span class="mi-d">{t('跟着 设置 › dimensio 里的默认运行档位走')}</span></button>
-        {#each rt.dimModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{dimModeLabel(m)}</span><span class="mi-d">{m === 'plan' ? t('{desc}无人值守时会停在计划上等你批准。', { desc: dimModeDesc(m) }) : dimModeDesc(m)}</span></button>{/each}
+        {#each rt.dimModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{dimModeLabel(m)}</span><span class="mi-d">{m === 'plan' ? t('{desc}无人值守时会停在计划上，待批准后继续。', { desc: dimModeDesc(m) }) : dimModeDesc(m)}</span></button>{/each}
       {:else if pop.key === 'dmodel'}
         <!-- dimensio 的厂商与型号（它自己的目录，含自定义服务；只列能用的） -->
         <button class="mi chk" class:sel={!f.provider} onclick={() => pick(() => pickDimModel(null, null))}><span class="mi-t">{t('设置默认（{mode}）', { mode: dimCfg ? dimModelText(dimCfg.provider, dimCfg.model) : 'dimensio' })}</span><span class="mi-d">{t('跟着 设置 › dimensio 里的默认型号走')}</span></button>
@@ -940,7 +946,7 @@
         {#if !dimEffortList.length}<div class="mi-empty">{dimLoading ? t('正在读取 dimensio 的型号…') : t('这个型号没有可选的思考深度')}</div>{/if}
       {:else if pop.key === 'perm'}
         <button class="mi chk" class:sel={!f.permissionMode} onclick={() => pick(() => (f.permissionMode = ''))}><span class="mi-t">{t('设置默认（{mode}）', { mode: modeLabel(permDefault) })}</span><span class="mi-d">{t('跟着 设置 › Claude 里的默认权限模式走')}</span></button>
-        {#each rt.permissionModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{modeLabel(m)}</span><span class="mi-d">{asks(m) ? t('{desc}；无人值守时会停下来等你', { desc: modeDesc(m) }) : modeDesc(m)}</span></button>{/each}
+        {#each rt.permissionModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{modeLabel(m)}</span><span class="mi-d">{asks(m) ? t('{desc}；无人值守时会暂停，待处理后继续', { desc: modeDesc(m) }) : modeDesc(m)}</span></button>{/each}
         {#if projOk}
           <!-- 以项目对话运行：和上面那档同时选（那档就是讨论串权限）；配「接着上次的会话」就是一个长期挂着的项目 -->
           <div class="mi-sep"></div>
@@ -1183,7 +1189,9 @@
   .mchip.lvl { color: var(--muted); flex-shrink: 3; }
   /* dimensio 的深度只有 off / low / high / max 几个字母，窄屏挤不下时让权限与型号芯片去省略，深度不缩（以前 375 宽下缩成「o.」） */
   .mchip.lvl.keep { flex-shrink: 0; }
-  .mchip-fast { color: var(--muted); }
+  /* 速度档只画图形（lib/speedTier.js；定时任务只能选官方型号，最多 Fast 一档） */
+  .mchip-fast { display: inline-grid; flex: none; width: 13px; height: 13px; margin-left: 6px; color: var(--muted); }
+  .mchip-fast :global(svg) { width: 13px; height: 13px; }
   .mchip[aria-expanded="true"], .mchip:active { background: var(--st-sel); }
   @media (hover: hover) { .mchip:hover { background: var(--st-sel); } }
   .wt { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 8px; font-size: 13px; color: var(--muted); cursor: pointer; }

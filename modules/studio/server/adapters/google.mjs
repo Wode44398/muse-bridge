@@ -46,6 +46,43 @@ export function fitImageBody(turns, inputs) {
   while (kept.length && total > IMG_BODY_LIMIT) total -= b64Len(kept.shift().data.length);
   return kept;
 }
+/**
+ * 图像请求的 contents（Nano Banana generateContent）。p = 规范化后的参数。
+ * - 普通出图 / 改图：续改链里最近 6 轮的「用户的话 + 模型出的图 + thoughtSignature」，再加这一轮的素材和提示词。
+ *   只带 6 张——每张 2K/4K 图 base64 后数 MB，全量重发几轮就撞 Vertex ~20MB 请求上限，此后该对话永久报错。
+ *   有蒙版（mask 角色，Nano Banana 3）：改图那张标 imageMetadata.referenceType = BASE_IMAGE、蒙版标 MASK，选区外像素不动。
+ * - task = upscale：只发改图 / 参考图本身（不带文字、不带续改链；带文字会 400），每张回一张。
+ * - task = svg（SVG_LAYERING）：不能多轮，不带续改链；素材和提示词照发。
+ * 回 { contents, task }（task 原样回给驱动；普通出图是 undefined）。
+ */
+export function imageContents(req, p = {}) {
+  const task = p.task === 'upscale' || p.task === 'svg' ? p.task : undefined;
+  const pics = req.inputs.filter((x) => x.role === 'edit' || x.role === 'ref');
+  const inline = (x) => ({ inlineData: { mimeType: x.mime, data: b64(x.data) } });
+  if (task === 'upscale') {
+    // 没给素材、在续改链上（「继续改这张图」）：放大链上最近那张
+    const last = (req.thread?.turns || []).slice(-1)[0];
+    const src = pics.length ? pics : last ? [{ mime: last.mime, data: last.data }] : [];
+    if (!src.length) throw new AdapterError('放大要先给一张图：把要放大的图加成「改这张图」');
+    return { contents: [{ role: 'user', parts: src.map(inline) }], task };
+  }
+  const contents = [];
+  if (!task) {
+    for (const turn of fitImageBody((req.thread?.turns || []).slice(-6), req.inputs)) {
+      if (turn.userText) contents.push({ role: 'user', parts: [{ text: String(turn.userText) }] });
+      const part = { inlineData: { mimeType: turn.mime, data: b64(turn.data) } };
+      if (turn.signature) part.thoughtSignature = turn.signature;
+      contents.push({ role: 'model', parts: [part] });
+    }
+  }
+  const mask = req.inputs.find((x) => x.role === 'mask');
+  const parts = pics.map((x) => (mask && x.role === 'edit' ? { ...inline(x), imageMetadata: { referenceType: 'BASE_IMAGE' } } : inline(x)));
+  if (mask) parts.splice(pics.findIndex((x) => x.role === 'edit') + 1, 0, { ...inline(mask), imageMetadata: { referenceType: 'MASK' } });
+  parts.push({ text: req.prompt || '生成一张图片' });
+  contents.push({ role: 'user', parts });
+  return { contents, task };
+}
+
 // 卡上某个数字档位参数的最大值（Omni 时长上限按卡走：1.1 是 10 秒，1.2 经参照库精修到 15 秒）
 const maxOption = (card, key) => {
   const vals = ((card?.params || []).find((s) => s.key === key)?.options || []).map((o) => Number(o.value)).filter(Number.isFinite);
@@ -118,28 +155,21 @@ export function googleAdapter(dialect) {
 
       if (kind === 'image') {
         const imagen = await import('./imagen.mjs');
-        // 多轮：续改链（thread）里最近 6 轮的「用户的话 + 模型出的图 + thoughtSignature」；只带 6 张——每张 2K/4K 图 base64 后数 MB，
-        // 全量重发几轮就撞 Vertex ~20MB 请求上限，此后该对话永久报错。
-        const contents = [];
-        for (const turn of fitImageBody((req.thread?.turns || []).slice(-6), req.inputs)) {
-          if (turn.userText) contents.push({ role: 'user', parts: [{ text: String(turn.userText) }] });
-          const part = { inlineData: { mimeType: turn.mime, data: b64(turn.data) } };
-          if (turn.signature) part.thoughtSignature = turn.signature;
-          contents.push({ role: 'model', parts: [part] });
-        }
-        const parts = req.inputs.filter((x) => x.role === 'edit' || x.role === 'ref').map((x) => ({ inlineData: { mimeType: x.mime, data: b64(x.data) } }));
-        parts.push({ text: req.prompt || '生成一张图片' });
-        contents.push({ role: 'user', parts });
+        const { contents, task } = imageContents(req, p);
         const r = await imagen.generateChat({
           model, contents,
-          aspectRatio: p.aspectRatio === 'auto' ? undefined : p.aspectRatio,
+          aspectRatio: p.aspectRatio === 'auto' || task === 'upscale' ? undefined : p.aspectRatio,
           imageSize: p.imageSize, thinkingLevel: p.thinkingLevel, useSearch: p.useSearch, useImageSearch: p.useImageSearch,
           personGeneration: p.personGeneration, temperature: p.temperature, topP: p.topP, outputFormat: p.outputFormat,
           seed: p.seed, outputMimeType: p.outputMimeType, compressionQuality: p.compressionQuality, prominentPeople: p.prominentPeople,
+          background: p.background, task,
           project: t?.project, location: t ? (/^imagen/.test(model) ? t.mediaLocation : t.location) : undefined, credentials: t?.credentials,
           devKey: dev ? apiKey : ctx.devKey, forceDev: dev, signal,
         });
-        return { assets: [{ bytes: r.bytes, mime: r.mime, meta: { signature: r.signature || '', ...(r.dev && !dev ? { channel: 'gemini-api' } : {}) } }] };
+        // 一次回几张就存几件（放大每张输入一张、SVG 分层是 SVG + PNG 预览、拆层 / 多物体抠图好几张），每件带自己的 thoughtSignature
+        const channel = r.dev && !dev ? { channel: 'gemini-api' } : {};
+        const images = r.images && r.images.length ? r.images : [{ bytes: r.bytes, mime: r.mime, signature: r.signature }];
+        return { assets: images.map((x) => ({ bytes: x.bytes, mime: x.mime, meta: { signature: x.signature || '', ...channel, ...(task ? { task } : {}) } })) };
       }
 
       if (kind === 'video') {
@@ -152,7 +182,7 @@ export function googleAdapter(dialect) {
         const capsOf = CAPABILITIES.veo.imgCaps[req.card?.inheritsFrom || model] || {};
         const refs = req.inputs.filter((x) => x.role === 'ref').slice(0, capsOf.ref || 3);
         if (/^gemini-omni/.test(model)) {
-          if (!dev) throw new AdapterError('Omni 只走 Gemini API（Interactions），请用 Gemini API 服务');
+          // Vertex：Interactions 在主区（global）——媒体区 us-central1 没有 Omni（12-10 countTokens 404）
           const omni = await import('./omni.mjs');
           const r = await omni.generate({
             model, prompt: req.prompt, task,
@@ -160,7 +190,8 @@ export function googleAdapter(dialect) {
             lastFrame: task === 'interp' ? img(last) : undefined,
             referenceImages: task === 'ref' && refs.length ? refs.map(img) : undefined,
             aspectRatio: p.aspectRatio, durationSeconds: p.durationSeconds, resolution: p.resolution, maxDuration: maxOption(req.card, 'durationSeconds'),
-            seed: p.seed, apiKey, onProgress, onSubmit: () => ctx.submitted(), signal,
+            seed: p.seed, apiKey, vertex: t ? { project: t.project, location: t.location, credentials: t.credentials } : undefined,
+            onProgress, onSubmit: () => ctx.submitted(), signal,
           });
           return { assets: [{ bytes: r.bytes, mime: r.mime, meta: { task } }] };
         }
@@ -206,11 +237,12 @@ export function googleAdapter(dialect) {
 
       if (kind === 'music') {
         const music = await import('./music.mjs');
-        if (/^lyria-3/.test(model) && !dev) throw new AdapterError('lyria-3 系列只走 Gemini API，请用 Gemini API 服务');
         const images = req.inputs.filter((x) => x.role === 'ref').map((x) => ({ data: b64(x.data), mimeType: x.mime }));
+        // lyria-002 走媒体区 :predict；lyria-3 系在 Vertex 上走主区（global）generateContent（12-10：us-central1 404）
         const r = await music.generate({
           model, prompt: req.prompt, negativePrompt: req.negative || '', seed: p.seed, count: p.count, outputFormat: p.outputFormat, images,
-          project: t?.project, location: t?.mediaLocation, apiKey, credentials: t?.credentials, signal,
+          project: t?.project, location: t?.mediaLocation, apiKey, credentials: t?.credentials,
+          vertex: t ? { project: t.project, location: t.location, credentials: t.credentials } : undefined, signal,
         });
         // 多条（lyria-002 的 count）每条一件作品；lyria-3 回复里的歌词 / 结构说明进作品侧车（lyrics）
         return { assets: r.clips.map((c) => ({ bytes: c.bytes, mime: c.mime, ...(r.lyrics ? { meta: { lyrics: r.lyrics } } : {}) })) };

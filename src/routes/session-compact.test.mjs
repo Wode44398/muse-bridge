@@ -107,3 +107,17 @@ test('斜杠命令开的会话：命令记录还原成「/命令 参数」用户
   assert.equal(msgs[0].text, '/myplug:review src/app.js 看看');
   assert.ok(!JSON.stringify(msgs).includes('长长的命令正文'));
 }));
+
+// CLI 2.1.321：logicalParentUuid 指向 preservedMessages.allUuids 末尾那条，它只在内存里、没落盘
+// （12-05 维护者报：压缩后刷新只剩最后一次压缩之后的内容）。退到 allUuids 里最后一条在文件里的。
+test('logicalParentUuid 指向未落盘记录：顺 preservedMessages.allUuids 退回接链', () => withTranscript([
+  user('u1', null, '第一句'),
+  asst('a1', 'u1', [toolUse('tu1', 'Bash', { command: 'ls', description: 'List files' })]),
+  user('r1', 'a1', toolResult('tu1')),
+  { ...boundary('B', 'GHOST', 'auto', 98086, 18024), compactMetadata: { trigger: 'auto', preTokens: 98086, postTokens: 18024, preservedSegment: { headUuid: 'a1', anchorUuid: 'S', tailUuid: 'r1' }, preservedMessages: { anchorUuid: 'S', uuids: ['a1', 'r1'], allUuids: ['a1', 'r1', 'MEM1', 'GHOST'] } } },
+  user('S', 'B', SUMMARY, { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+  asst('a2', 'S', [{ type: 'text', text: '接着干' }]),
+], async (file) => {
+  const msgs = await readSessionMessages(file);
+  assert.equal(msgs[0].text, '第一句', '压缩前的内容必须还在');
+}));

@@ -8,6 +8,7 @@
   import SaAdminSessions from './SaAdminSessions.svelte';
   import SaAccess from './SaAccess.svelte';
   import { copyText as copyToClipboard } from '../../lib/clipboard.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   $effect(() => { sa.tick; loadUsers(); });
 
@@ -17,6 +18,8 @@
   let delModal = $state(null);      // { name, id, mode: 'purge' | 'archive' }
   let createModal = $state(null);   // { name, pw, tier, service }
   let renameModal = $state(null);   // { name, id, next }
+  const anyModal = $derived(!!(inviteModal || resetModal || delModal || createModal || renameModal));
+  $effect(() => { if (anyModal) return pushBackLayer(() => { inviteModal = resetModal = delModal = createModal = renameModal = null; }, { name: 'sa-users-modal' }); });
   let open = $state('');            // 展开了「权限」面板的那个用户
   let busy = $state(false);
 
@@ -84,6 +87,7 @@
   let defaults = $state({});          // 策略里的默认额度（输入框占位符显示用）
   $effect(() => { sa.tick; api.get('/api/admin/policy').then((r) => { defaults = r?.policy?.quota || {}; }).catch(() => {}); });
   let qEdit = $state(null);           // { name, dayTurns, weekTurns, dayCostUsd, weekCostUsd }
+  $effect(() => { if (qEdit) return pushBackLayer(() => { qEdit = null; }, { name: 'sa-quota-edit' }); });
   const Q_FIELDS = [
     { k: 'dayTurns', label: t('每天轮数') }, { k: 'weekTurns', label: t('7 天轮数') },
     { k: 'dayCostUsd', label: t('每天美元') }, { k: 'weekCostUsd', label: t('7 天美元') },
@@ -179,7 +183,7 @@
       {@const offBySwitch = !sa.multiUser && !u.service}
       <div class="sa-tr ucols">
         <b class="sa-trunc" title={u.id && u.id !== u.name ? t('账号 id：{id}', { id: u.id }) : ''}>{u.name}{#if u.service}<span class="svc">{t('服务')}</span>{/if}</b>
-        <span>{@render tierBadge(u.tier)}{#if u.trustPending}<span class="pend" title={t('改名「完全信任」之前开的，等你确认')}>{t('待确认')}</span>{/if}</span>
+        <span>{@render tierBadge(u.tier)}{#if u.trustPending}<span class="pend" title={t('在改名为「完全信任」之前开通，待确认')}>{t('待确认')}</span>{/if}</span>
         <span>
           {#if u.disabled}<span class="sa-badge red">{t('已禁用')}</span>
           {:else if offBySwitch}<span class="sa-badge gray">{t('登不上')}</span>

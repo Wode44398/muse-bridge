@@ -9,7 +9,7 @@
   import { cxPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { anim, EASE, reduced } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
-  import { accLabel } from '../../lib/codex/settings-logic.js';
+  import { accLabel, visibleCodexAccounts } from '../../lib/codex/settings-logic.js';
   import { openSettingsFromChat, canOpenSettingsFromChat } from '../../lib/settingsNav.svelte.js';
   import { fmtCtx, needSearch, pickerGroups, accountsText, brandOfModel, groupBrand } from '../../lib/codex/picker/format.js';
   import BrandLogo from '../modelhub/BrandLogo.svelte';
@@ -22,7 +22,7 @@
   const open = $derived(cxPop.id === 'picker');
   const groups = $derived(modelGroups());
   const searchable = $derived(needSearch(groups));
-  const poolAccounts = $derived(Array.isArray(codex.pool?.accounts) ? codex.pool.accounts : []);
+  const poolAccounts = $derived(visibleCodexAccounts(codex.pool?.accounts));
 
   let q = $state('');
   let expanded = $state([]);

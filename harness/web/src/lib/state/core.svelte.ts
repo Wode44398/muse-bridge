@@ -63,7 +63,7 @@ export const app = $state({
   // tasksAgent = 压在任务列表之上的子 agent 转录视图。存 id 不存对象：断线对账会把时间线条目
   // 换成记录重建版，对象引用会悬空。
   tasksFocus: null as null | { toolId: string; seq: number },
-  tasksAgent: null as null | { toolId: string; agentId: string },
+  tasksAgent: null as null | { toolId: string; agentId: string; fromList?: boolean },
   // 宿主是否注入了工作空间文件视图（bridge 嵌入态有，独立 8799 没有）——
   // 产物卡据此决定「进右侧工作区读」还是回落全屏查看器。
   hasFilesView: false,

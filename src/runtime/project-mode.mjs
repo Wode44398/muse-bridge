@@ -32,9 +32,13 @@ const SESSION_TOOLS = ['start_session', 'dismiss_task', 'send_message', 'list_se
 // 项目记忆（mcp/project-tools.mjs）：协调者没有写文件工具，记忆只能经它读写
 export const PROJECT_TOOLS = ['memory_read', 'memory_write', 'memory_delete'].map((n) => 'mcp__project__' + n);
 
-/** 协调者的工具白名单。viz = 这一轮挂了图表 MCP（VIZ_ALLOWED_TOOLS 的完整名）。 */
-export function coordinatorTools({ viz = [] } = {}) {
-  return [...COORD_BUILTINS, ...SESSION_TOOLS, ...PROJECT_TOOLS, ...viz];
+// bridge 操作（mcp/bridge-tools.mjs）：只在协作空间里的项目对话补（协作第 4 期 7.4：看板、组、调用台账都是 bridge 操作），
+// 调哪些操作由严格模式钩子（agents/claude/collab-strict-hook.mjs）按操作过滤：读的、chat.send、chat.stop、collab.board_set
+export const COORD_BRIDGE_TOOL = 'mcp__bridge__call';
+
+/** 协调者的工具白名单。viz = 这一轮挂了图表 MCP（VIZ_ALLOWED_TOOLS 的完整名）；bridge = 补 bridge 操作（只在协作空间里给 true）。 */
+export function coordinatorTools({ viz = [], bridge = false } = {}) {
+  return [...COORD_BUILTINS, ...SESSION_TOOLS, ...PROJECT_TOOLS, ...viz, ...(bridge ? [COORD_BRIDGE_TOOL] : [])];
 }
 /** spawn 时并进 CLI 环境变量的那两项。 */
 export function coordinatorEnv(tools) {
@@ -184,13 +188,17 @@ const THREAD_PICK_AUTO = '讨论串的模型和推理强度按用户的子 agent
 // models = 能写进 start_session model 的 Claude 模型 [{ id, name }]（协调者模式的系统提示里没有模型清单，不给它就只能猜 id）
 const threadPickSelf = (models = []) => '讨论串的模型和推理强度由你按每件活的难易来定：model 写模型 id（机械活用便宜快的、常规实现用中档、难题用最强的'
   + (models.length ? '；可选：' + models.map((m) => `${m.id}（${m.name}）`).join('、') : '') + '），effort 写 low / medium / high / xhigh / max（一眼能做完的机械活给低档，难的给高档）；两个都不给就跟你自己现在用的一样。用户点名了模型或档位就照用户的。';
-export function projectNudge({ askFirst = false, context = null, autoTiers = false, models = [] } = {}) {
+// collabAsk = 这条项目对话所在的协作空间开着「先问我」（协作第 4 期 7.5）：项目设置是「直接开」时，那一句不能再说
+//「用户已经同意由你直接开」——协作说明说每次开会话都要用户在卡上同意，两段打架。只在协作空间里为 true
+export function projectNudge({ askFirst = false, context = null, autoTiers = false, models = [], collabAsk = false } = {}) {
   return '\n\n【项目模式】这是一条项目对话，你是这个项目的协调者：用户在这里交代目标、丢进零碎任务和问题，你负责拆分、派活、跟进和汇总。你不亲手改文件；命令只能跑只读的 git / gh 查询，别的命令会被拦下，也别让用户替你跑。'
     + '\n- 自己能做的：用 Read / Glob / Grep 定位代码、核对讨论串交回来的改动（只看相关片段，别通读大文件）；WebSearch / WebFetch 查资料；拿不准用户要什么，用 AskUserQuestion 问。小问题当场回答，别为它开讨论串。'
     + '\n- 核对讨论串的成果用 Bash 跑只读查询：git log / git diff <基线>...<讨论串的分支> 看它提交了什么，git -C <讨论串的工作树> status / diff 看还没提交的，gh pr view / gh pr checks 看 PR。一次一条简单命令，不带管道、重定向和通配；测试、构建、写文件、提交推送都会被拦下，要做就交给讨论串。'
     + '\n- 要动手的活（改代码、跑命令或构建、开 PR、要跑很久的调研）开成「讨论串」：mcp__sessions__start_session（context:"fresh"，带完整的 prompt 和 background）。'
     + (askFirst
       ? '用户的项目设置是「开讨论串前先问我」：用 initiation:"offer" 先问，用户点了才开。'
+      : collabAsk
+      ? '开讨论串由用户在卡上确认（这个文件夹开着「先问我」）：用 initiation:"offer" 带上完整任务说明，用户在卡上同意后它才开始。'
       : '项目里用户已经同意由你直接开，不用先问：用 initiation:"offer" 带上完整任务说明，它会立刻开始。')
     + '每条讨论串默认在自己的 git worktree 里干活。一条消息里有几件互不相关的事就开几条；同一方向的后续工作用 mcp__sessions__send_message 交给已有的讨论串，别重开。任务说明写成没看过这段对话的人也能直接干：目标、涉及的文件、做到什么算完、哪些不许碰。'
     + (autoTiers ? THREAD_PICK_AUTO : threadPickSelf(models))

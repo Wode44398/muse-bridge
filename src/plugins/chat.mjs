@@ -36,6 +36,7 @@ import { cleanTools } from '../runtime/claude-modes.mjs';
 import { sessionPaths } from '../runtime/paths.mjs';
 import { internalRequest, setInternalRouter } from '../agent-api/internal.mjs';
 import { checkTool } from './claude-tools.mjs';
+import { makeShareFileMethods } from './share-file.mjs';
 import { setUsageProvider } from './panel.mjs';
 
 export const HOST_ACCOUNT = '@host';
@@ -552,6 +553,9 @@ export function makeShareService(ctx) {
   }
 
   return {
+    // 单文件公网直链 file / revoke / files（plugins/share-file.mjs）
+    ...makeShareFileMethods(ctx, { resolveAs }),
+
     // 把这个身份工作区里的一批文件 / 文件夹做成公开只读在线工作空间。返回 { url, path, token, expiresAt }。
     async space(as, paths, { ttlHours } = {}) {
       const who = resolveAs(ctx, as);

@@ -13,9 +13,13 @@ import { memberRules } from '@bridge/core/runtime/quota.mjs';
 import { usableProviders, hostProviders, HOST_OWNER } from './providers.mjs';
 import { autoImportIfEmpty, importVertex } from './migrate.mjs';
 import { startSchedule } from './discovery/index.mjs';
+import { resumeInterrupted } from './jobs.mjs';
 
 // 纯 HTTP API；能不能用看有没有可用的服务（agent-status 的认证探测问 studioAuthed）。
 export function runnable() { return true; }
+
+// 设置 › 用量（核心 src/runtime/usage-stats/studio.mjs）：作品侧车都在这个身份的媒体目录里
+export const usage = { studio: (ctx) => (ctx && ctx.media ? { mediaDir: ctx.media } : null) };
 /** 主机有至少一个启用的服务（agent-status 的「认证」提示）。 */
 export function studioAuthed() { return usableProviders(HOST_OWNER).some((p) => p.enabled); }
 
@@ -27,7 +31,9 @@ export function register(router, { authOk, identify }) {
 
 // 首次启动迁移：主机一个 Studio 服务都没有、但 Vertex 已经配好时自动导入一次（升级后零配置就能用）。
 // 自动识别新模型（方案 §9.3）：启动后 2 分钟巡检一次主机的服务，之后每 12 小时（discovery/index.mjs）。
+// 上次没跑完、已经提交到上游的配方任务：启动后接着查结果（jobs.mjs resumeInterrupted），不等有人打开创作页。
 export function startup() {
+  setTimeout(() => { try { resumeInterrupted(); } catch (e) { console.error('[studio] 继续查询中断的任务失败：', (e && e.message) || e); } }, 3000).unref?.();
   setTimeout(() => { autoImportIfEmpty().catch((e) => console.error('[studio] 首次启动导入失败：', (e && e.message) || e)); }, 1500).unref?.();
   if (process.env.BRIDGE_STUDIO_AUTOSYNC !== '0') startSchedule();
 }

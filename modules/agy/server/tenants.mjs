@@ -19,6 +19,7 @@ import { memberProcessEnv } from '@bridge/core/runtime/member-boundary.mjs';
 import { AcpClient } from './acp/client.mjs';
 import { defaultDaemonCwd } from './acp/binary.mjs';
 import { installGuard } from './guard/install.mjs';
+import { AGY_BRIDGE_SERVER } from './mcp/call-mcp-tool.mjs';
 import { guardBroken, markGuardBroken, GUARD_BROKEN_MESSAGE } from './guard/liveness.mjs';
 
 const TENANT_ROOT = path.join(DATA_ROOT, 'agy', 'tenants');
@@ -70,6 +71,10 @@ export function tenantDataDir(ctx) {
 export function tenantArtifactDirs(ctx) {
   const data = tenantDataDir(ctx);
   return [path.join(data, 'brain'), path.join(data, 'scratch')];
+}
+/** 守卫只许读的目录：agy 给 bridge 工具生成的参数表（只开 bridge 这一份，别的服务与上层目录不开）。 */
+export function tenantReadOnlyDirs(ctx) {
+  return [path.join(tenantDataDir(ctx), 'mcp', AGY_BRIDGE_SERVER)];
 }
 
 function ensureIdleTimer() {

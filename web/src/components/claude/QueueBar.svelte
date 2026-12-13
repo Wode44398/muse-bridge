@@ -8,10 +8,12 @@
   import { queuedItems, queueState, removeQueued, moveQueued, clearQueued, promoteQueued, editQueued } from '../../lib/chat.svelte.js';
   import { t } from '../../lib/i18n.js';
   import { bandIn, bandOut, unfold, fold, armToggle } from '../../lib/transitions.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   const items = $derived(queuedItems(session.id));
   let open = $state(false);
   let menu = $state(null);           // { id, x, y }
+  $effect(() => { if (menu) return pushBackLayer(() => { menu = null; }, { name: 'queue-menu' }); });   // 系统返回先收行菜单
   let busyId = $state('');           // 正在处理的那一条（发送中 / 移除中）
   let drag = $state(null);           // { id, from, to, startY, rowH }
   let listEl = $state(null);

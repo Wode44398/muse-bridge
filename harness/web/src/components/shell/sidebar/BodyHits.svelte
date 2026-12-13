@@ -9,6 +9,7 @@
   import VendorLogo from "../../brand/VendorLogo.svelte";
   import { t } from "../../../lib/i18n.ts";
   import { fmtTime } from "./time.ts";
+  import { fadeOverflow } from "../../../lib/fade-overflow.ts"; // 标题放不下：右缘渐隐，不出省略号
   import type { SessionRows } from "./rows.ts";
 
   let {
@@ -35,7 +36,7 @@
     <button class="hit" class:active={h.id === app.chat.id} onclick={() => rows.pick(h.id)} title={rows.titleOf(h)}>
       <span class="hit-head">
         <span class="srow-v"><VendorLogo skin={h.provider} size={12} mono /></span>
-        <span class="hit-title">{rows.titleOf(h)}</span>
+        <span class="hit-title" use:fadeOverflow>{rows.titleOf(h)}</span>
         <span class="hit-time">{fmtTime(h.updatedAt)}</span>
       </span>
       <span class="hit-snip">{h.snippet.before}<mark>{h.snippet.match}</mark>{h.snippet.after}</span>
@@ -105,11 +106,11 @@
     gap: 9px;
     min-width: 0;
   }
+  /* 标题放不下时右缘渐隐，停在时间前 4px */
   .hit-title {
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--fs-md);
     color: var(--text2);
@@ -119,6 +120,7 @@
   }
   .hit-time {
     flex: none;
+    margin-left: -5px;
     font-size: var(--fs-xs);
     color: var(--text3);
     font-variant-numeric: tabular-nums;

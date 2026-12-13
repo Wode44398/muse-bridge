@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { pendingQuestions, pendingFor, sessionQuestions, waitForAnswer } from '@bridge/core/runtime/questions.mjs';
+import { noteCardNeed } from './need-meta.mjs';
 
 // 无人值守的轮（定时任务、agent-api 代发）没人会来点卡：等这么久就拒掉并停下这一轮，免得挂着占住会话
 export const UNATTENDED_WAIT_MS = 30 * 60_000;
@@ -58,7 +59,12 @@ export async function presentCard(ctx, o, { qid, sessionId, ev, kind, questions 
   const announce = () => { if (sessionId) busPublish(key, { type: 'question', sessionId, pending: pendingFor(sessionId, key), kind }); };
   try { o.send(ev); } catch {}
   // agent：核心据此给通知标上 Codex（不然横幅署名成 Claude、点开也去错页）
-  if (sessionId) sessionQuestions.set(sessionId, { qid, kind, ownerKey: key, questions, ts: Date.now(), agent: 'codex' });
+  if (sessionId) {
+    const pending = { qid, kind, ownerKey: key, questions, ts: Date.now(), agent: 'codex' };
+    // 协作在跑表的 need.obj / need.tool（前端落地方案 S3）：挂在条目旁边的 WeakMap 上，不改条目（need-meta.mjs）
+    noteCardNeed(pending, ev);
+    sessionQuestions.set(sessionId, pending);
+  }
   announce();
 
   const unattended = unattendedOf(o)();

@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  parseCheckpointVariant,
   parseAvailableModelLimits,
   lookupModelContextLimit,
   resolveEffectiveContextUsage,
@@ -183,6 +184,111 @@ test('AcpClient：实时 usage_update 与切换模型时同步把 size 换成模
     const switchedClaude = await client.setConfigOption(res.sessionId, 'model', 'claude-opus-4-6-thinking', { cwd: dir });
     assert.equal(switchedClaude.model, 'claude-opus-4-6-thinking');
     assert.equal(switchedClaude.usage?.size, 160000);
+  } finally {
+    client.shutdown();
+  }
+});
+
+test('checkpoint-variant：Claude 5.5 匹配 GetMendelFlags 的 claude-1m_840k 得 840k，而非基础 256k', async () => {
+  _resetAgyQuotaForTest();
+  _resetAgyContextLimitsForTest();
+  const variantModels = {
+    response: {
+      models: {
+        'gemini-4-carbon-high': {
+          maxTokens: 1048576,
+          modelExperiments: {
+            experiments: {
+              CASCADE_USE_EXPERIMENT_CHECKPOINTER: {
+                stringValue: JSON.stringify({ max_token_limit: '512000', enabled: true }),
+              },
+            },
+          },
+        },
+        'claude-opus-5-5-high': {
+          maxTokens: 1000000,
+          modelExperiments: {
+            experiments: {
+              CASCADE_USE_EXPERIMENT_CHECKPOINTER: {
+                stringValue: JSON.stringify({ max_token_limit: '256000', enabled: true }),
+              },
+              'CASCADE_USE_EXPERIMENT_CHECKPOINTER/claude-1m_840k': {
+                stringValue: JSON.stringify({ max_token_limit: '840000', enabled: true }),
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const mendelResp = {
+    experimentConfig: {
+      experiments: [
+        { keyString: 'checkpoint-variant', string: 'claude-1m_840k' },
+      ],
+    },
+  };
+
+  assert.equal(parseCheckpointVariant(mendelResp), 'claude-1m_840k');
+  assert.equal(parseCheckpointVariant({ experimentConfig: { experiments: [{ keyString: 'checkpoint-variant', string: 'claude-1m_840k', disabled: true }] } }), '');
+
+  const withVariant = parseAvailableModelLimits(variantModels, { checkpointVariant: 'claude-1m_840k' });
+  assert.equal(withVariant['claude-opus-5-5-high'], 840000);
+  assert.equal(withVariant['claude-opus-5-5'], 840000);
+  assert.equal(withVariant['gemini-4-carbon'], 512000);
+
+  const withoutVariant = parseAvailableModelLimits(variantModels, { checkpointVariant: '' });
+  assert.equal(withoutVariant['claude-opus-5-5'], 256000);
+
+  const urls = [];
+  const srv = createServer((req, res) => {
+    urls.push(req.url);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (req.url.endsWith('/GetMendelFlags')) {
+      res.end(JSON.stringify(mendelResp));
+      return;
+    }
+    res.end(JSON.stringify(variantModels));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  const dir = mkdtempSync(path.join(tmpdir(), 'agy-ctxvariant-'));
+  const log = path.join(dir, 'acp.log');
+  writeFileSync(log, `I1 Language server listening on random port at ${port} for HTTP\n`);
+
+  try {
+    const client = { status: () => ({ running: true, pid: 9911, logFile: log }) };
+    const limits = await getAgyContextLimits(client);
+    assert.equal(limits['claude-opus-5-5'], 840000);
+    assert.equal(limits['gemini-4-carbon'], 512000);
+    assert.equal(urls.length, 2);
+    const usage = resolveEffectiveContextUsage({ used: 313516, size: 1000000 }, { model: 'claude-opus-5-5', thoughtLevel: 'high', liveLimits: limits });
+    assert.deepEqual(usage, { used: 313516, size: 840000, rawSize: 1000000 });
+  } finally {
+    srv.close();
+  }
+});
+
+test('AcpClient：磁盘快读预热会话后未挂载即切模型，也能保留 rawUsage 并重算新模型上限', async () => {
+  _resetAgyQuotaForTest();
+  _resetAgyContextLimitsForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), 'agy-ctx-seed-'));
+  const fakeScript = path.resolve('modules/agy/server/testing/fake-acp-agent.mjs');
+  const client = new AcpClient({
+    command: process.execPath,
+    args: [fakeScript],
+    daemonCwd: path.join(dir, 'daemon-cwd'),
+    logFile: null,
+  });
+
+  try {
+    const snap = await client.createSession({ cwd: dir, desiredConfig: { model: 'gemini-4-carbon' } });
+    await client.closeSession(snap.sessionId);
+    client.seedHistory(snap.sessionId, [], { rawUsage: { used: 313516, size: 1000000 }, force: true });
+
+    const switched = await client.setConfigOption(snap.sessionId, 'model', 'gemini-3.8-flash', { cwd: dir });
+    assert.equal(switched.usage?.used, 313516);
+    assert.equal(switched.usage?.size, 256000);
   } finally {
     client.shutdown();
   }

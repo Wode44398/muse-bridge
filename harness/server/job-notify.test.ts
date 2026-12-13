@@ -172,7 +172,7 @@ test("通知正文里冒充信封的标签被改写（命令输出是外来数�
 test("界面：通知在时间线上是一行提示（哪些 job 跑完了、结局）", async () => {
   const { taskNoticeText } = await import("../web/src/lib/task-notice.ts");
   const ends = composeNotice([{ id: "job3-ab", owner: "s", command: "npm test", status: "exit 1", ok: false, byUser: false, tail: "1 failing" }], []);
-  assert.equal(taskNoticeText(ends), "后台任务跑完了：job3-ab (exit 1)");
+  assert.equal(taskNoticeText(ends), "后台任务已完成：job3-ab (exit 1)");
   const watch = composeNotice([], [{ id: "job4-cd", command: "npm run dev", lines: ["listening on 5173"] }]);
   assert.equal(taskNoticeText(watch), "后台任务输出了在盯的内容：job4-cd");
 });

@@ -149,7 +149,7 @@
     const r = cur;
     if (!r) return;
     const id = r.id;
-    return pushBackLayer(() => { cancel(id); });
+    return pushBackLayer(() => { cancel(id); }, { screen: null, name: 'file-picker' });
   });
   $effect(() => { if (cur) return pushNativeOverlay(); });
 

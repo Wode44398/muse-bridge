@@ -1,5 +1,6 @@
 <script lang="ts">
-  // 添加文件（输入框的 ＋ 呼出；App 以 <AttachSheet onclose> 挂载）：从设备上传（文件 / 文件夹），或从工作空间里挑。
+  // 添加文件（输入框的 ＋ 呼出；App 以 <AttachSheet onclose> 挂载）：从设备上传（照片和视频 / 文件 / 文件夹），或从工作空间里挑。
+  // 照片和视频那张卡的选择框只收 image/* video/*（Claude 加号菜单同款）：安卓壳见了就开系统照片选择器（相册网格、照片视频混排）。
   // 上传落进这个对话自己的附件目录（.dimensio/uploads/<会话 id 或草稿 id>/，U4 / K08）：不进项目仓库、随对话删除回收、
   // 保留目录结构；同名不覆盖（服务端加序号，芯片用它回的路径）。上传途中切了会话，也落回发起时的那个会话。
   // 工作空间里挑中的项在切目录、切页签之间都留着，关掉面板才清。
@@ -33,6 +34,7 @@
 
   // ── 从设备上传 ─────────────────────────────────────────────────────────────────────────
   let fileInput: HTMLInputElement | undefined = $state();
+  let photoInput: HTMLInputElement | undefined = $state();
   let folderInput: HTMLInputElement | undefined = $state();
   let uploading = $state(false);
   let progress = $state({ done: 0, total: 0 });
@@ -148,6 +150,10 @@
 
   {#if tab === "upload"}
     <div class="pickers">
+      <button class="pick" disabled={uploading} onclick={() => photoInput?.click()}>
+        <span class="pic"><Icon name="image" size={22} stroke={1.5} /></span>
+        <span>{t("照片和视频")}</span>
+      </button>
       <button class="pick" disabled={uploading} onclick={() => fileInput?.click()}>
         <span class="pic"><Icon name="file" size={22} stroke={1.5} /></span>
         <span>{t("选文件")}</span>
@@ -177,6 +183,7 @@
     <p class="note">
       {noteParts[0]}<span class="path">.dimensio/uploads/</span>{noteParts[1]}
     </p>
+    <input bind:this={photoInput} type="file" multiple hidden accept="image/*,video/*" onchange={(e) => picked(e, false)} />
     <input bind:this={fileInput} type="file" multiple hidden onchange={(e) => picked(e, false)} />
     <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={(e) => picked(e, true)} />
   {:else}
@@ -242,6 +249,8 @@
     color: var(--text);
     font-size: var(--fs-base);
     font-weight: 500;
+    text-align: center;
+    min-width: 0;
     transition:
       background-color var(--t-fast) var(--ease),
       opacity var(--t-fast) var(--ease);

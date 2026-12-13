@@ -2,8 +2,10 @@
 
 import * as ops from '../threads/ops.mjs';
 import { codexCtxOf, readJsonBody, replyJson, replyError } from './common.mjs';
+import { INTERNAL_IDENTITY } from '@bridge/core/runtime/identity.mjs';
 
-// POST /api/codex/thread/<名> → ops 里的函数；body 原样当参数（各函数自己挑字段、夹长度）
+// POST /api/codex/thread/<名> → ops 里的函数；body 原样当参数（各函数自己挑字段、夹长度）。
+// 第三个参数 { human }：不是 bridge 的 agent 操作经内部请求代发的（插话、排队据此区分「用户本人」与 agent，见 ops.steer / queueAdd）
 const POST_OPS = {
   fork: ops.fork,
   revert: ops.revert,
@@ -50,7 +52,7 @@ export function registerCodexThreadRoutes(router, { identify }) {
     router.on('POST', `/api/codex/thread/${name}`, async (req, res) => {
       const ctx = codexCtx(req, res); if (!ctx) return;
       const body = await readJsonBody(req, res); if (!body) return;
-      try { replyJson(res, 200, await fn(ctx, body)); }
+      try { replyJson(res, 200, await fn(ctx, body, { human: !req[INTERNAL_IDENTITY] })); }
       catch (e) { replyError(res, e, 502); }
     });
   }

@@ -16,6 +16,7 @@ import { descendantsOf } from '../sessionArchiveView.js';
 import { reportUi } from '../uiReport.js';
 import { runPluginUi, pluginUi, workspaceMenuItems } from '../pluginUi.svelte.js';   // 插件的会话动作（ctx.ui.sessionAction）；估菜单有几行
 import { isNewChatKey } from '../quickChat.js';
+import { spaceSwitch, runSpaceSwitch } from '../collab/spaceSwitch.svelte.js';   // 项目菜单里的「设为 / 取消协作空间」（四个分页共用的判断）
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
 export function createSessionActions(pc) {
@@ -70,8 +71,8 @@ export function createSessionActions(pc) {
   // 已归档视图里点一条 = 打开它看（输入框上方有「此会话已归档」横条）
   function openArchived(s) { markArchivedSeen(s.id); pc.pickSession(s); }
   const projName = (id) => tr(pc.projects.find((p) => p.id === id)?.name || '');
-  // 已归档视图看得见时（常驻侧栏，或窄屏抽屉拉开着）：系统返回先回到会话列表；抽屉收着时不拦
-  $effect(() => { if (arch.view && (pc.pinned || ui.drawerOpen)) return pushBackLayer(closeArchivedView); });
+  // 已归档视图在常驻侧栏里看得见时：系统返回先回到会话列表。窄屏抽屉里的那一份由抽屉那一层管（ClaudePage）
+  $effect(() => { if (arch.view && pc.pinned) return pushBackLayer(closeArchivedView, { name: 'archived' }); });
 
   // 开着的会话报给服务端（视图上报 /api/ui/state 的 claudeOpen）：自动归档跳过有人正开着的会话（官方 on_screen）
   $effect(() => {
@@ -119,7 +120,7 @@ export function createSessionActions(pc) {
     else if (kind === 'project') {
       const p = pc.projects.find((x) => x.id === id);
       extra = !IS_CSNAP && p?.path ? workspaceMenuItems('claude', { path: p.path }).length : 0;
-      rows = 3;
+      rows = 3 + (projectSwitch(p) ? 1 : 0);
     } else extra = IS_CSNAP ? 0 : pluginUi.sessionActions.length;
     return Math.min(292, (rows + extra) * (pointer.fine ? 32 : 40) + 10 + (extra ? 18 : 0));
   }
@@ -146,6 +147,8 @@ export function createSessionActions(pc) {
   }
   // Esc 关闭、方向键、还焦点都在菜单节点的 use:menuNav 里（它调这里）；「确认删除」的二段态跟着复位
   function closeMenu() { menuFor = null; delConfirm = false; }
+  // 系统返回先收行菜单（它盖在抽屉上面；不占这一层的话返回先把底下的抽屉收了，菜单还悬着）
+  $effect(() => { if (menuFor) return pushBackLayer(closeMenu, { name: 'row-menu' }); });
   // 行上右键 = 同一个行菜单（项目行没有 ⋮，右键就是它在电脑上的唯一入口）。只认鼠标：触屏长按也会发 contextmenu，
   // 那是「拿起拖动」的手势，菜单由原地松手补出（sideDnd 的 onStay），不抢。事件带 pointerType 就按它认
   // （触屏笔记本、接了鼠标的平板都对），不带（键盘菜单键 / 老内核）才退回看主指针。
@@ -155,6 +158,16 @@ export function createSessionActions(pc) {
     openMenu(e, kind, id);
   }
   const menuProject = () => pc.projects.find((x) => x.id === (menuFor && menuFor.id)) || null;
+  // 项目菜单里的协作空间开关：这个项目此刻是「设为 / 取消 / 加入」哪一种（响应式，跟着总览变）。
+  // 快照页、临时对话桶、协作没开：没有这一项（回 null）
+  const projectSwitch = (p) => (!IS_CSNAP && p && p.path && !p.quick ? spaceSwitch('claude', { id: p.id, path: p.path, name: tr(p.name || '') }) : null);
+  // 点下去：取消之前的确认框在 runSpaceSwitch 里；成了项目行尾的「和谁共用」随总览出现 / 消失，这里不另报；被服务端拒绝说一句原因
+  async function doSpaceSwitch(p) {
+    closeMenu();
+    if (!p) return;
+    const r = await runSpaceSwitch('claude', { id: p.id, path: p.path, name: tr(p.name || '') });
+    if (!r.ok && !r.cancelled && r.error) uiAlert(r.error, { type: 'error' });
+  }
   const menuStyle = $derived(menuFor
     ? (menuPos.top != null ? `top:${menuPos.top}px;` : `bottom:${menuPos.bottom}px;`) + `right:${menuPos.right}px;max-height:${menuPos.max}px;`
     : '');
@@ -176,6 +189,7 @@ export function createSessionActions(pc) {
   // 桌面壳里点「重命名」毫无反应；网页端也是浏览器原生弹窗，一并换掉。
   // 同一个对话框也给项目（工作空间）改名用：renameFor.kind 区分。
   let renameFor = $state(null);   // { kind: 'session'|'project', id, name }
+  $effect(() => { if (renameFor) return pushBackLayer(() => { renameFor = null; }, { name: 'rename' }); });   // 系统返回 = 取消
   function doRename(s) { closeMenu(); if (s) renameFor = { kind: 'session', id: s.id, name: titleFor(s.id, s.title) || '' }; }
   function doRenameProject(p) { closeMenu(); if (p) renameFor = { kind: 'project', id: p.id, name: p.name || '' }; }
   function commitRename() {
@@ -258,6 +272,8 @@ export function createSessionActions(pc) {
     closeMenu,
     rowCtx,
     get menuProject() { return menuProject; },
+    get projectSwitch() { return projectSwitch; },
+    doSpaceSwitch,
     get menuStyle() { return menuStyle; },
     get menuAt() { return menuAt; },
     get menuTrigger() { return menuTrigger; },

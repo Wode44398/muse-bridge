@@ -4,7 +4,7 @@
 // 做法：把真的 sse.js 拷进临时目录（依赖换成桩），配假 window / document 与假时钟跑。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,6 +42,10 @@ writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
 writeFileSync(join(dir, 'api.js'), 'export const authHeaders = () => ({});');
 writeFileSync(join(dir, 'server.js'), 'export const apiUrl = (p) => p; export const noteNetFail = () => {};');
 writeFileSync(join(dir, 'i18n.js'), 'export const t = (s) => s;');
+writeFileSync(join(dir, 'stage.js'), 'export const noteSseId = () => {}; export const noteSseClosed = () => {}; export const stageActive = () => false;');
+writeFileSync(join(dir, 'connDebug.js'), 'export const trackConn = () => () => {};');
+mkdirSync(join(dir, 'chat'), { recursive: true });
+writeFileSync(join(dir, 'chat', 'attachShare.js'), 'export const openSharedAttach = async () => ({ status: "empty" });');
 writeFileSync(join(dir, 'sse.js'), readFileSync(join(here, 'sse.js'), 'utf8'));
 const { watch } = await import(pathToFileURL(join(dir, 'sse.js')).href);
 

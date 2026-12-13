@@ -13,6 +13,7 @@ import type { JsonObjectSchema } from "../agent/turn.ts";
 import { prefValue } from "../prefs.ts";
 import {
   AUTO_MAX,
+  agentOf,
   autoStartCount,
   bridgeFamilyAvailable,
   coordinatorMaySpawn,
@@ -24,12 +25,15 @@ import {
   relatedSessions,
   resolveTarget,
   sendMessage,
+  sessionSpace,
   spawnChild,
   spawnLimit,
   stopThread,
   type SpawnArgs,
   type SpawnResult,
 } from "../session-family.ts";
+import { askFirstCard, askFirstDetail, ASK_FIRST_DECLINED, ASK_START_PREFIX } from "./ask-first.ts";
+import { agentEnum, agentLabel, bridgeAgents, collabConfig, isBridgeSide, spaceOf } from "../collab-config.ts";
 import { isProjectSession, projectState, updateProject } from "../project-mode.ts";
 import { noteListChanged } from "../session.ts";
 import { EFFORT_ORDER } from "../catalog.ts";
@@ -63,11 +67,22 @@ At most ${AUTO_MAX} sessions start this way after each user message; beyond that
 
 const tail = (bridge: boolean) => `- prompt: the brief — the task, the files or area, what "done" looks like (file paths and identifiers in backticks).
 - context "fresh" (default): the new session sees only your prompt + background, so background is required (at least ${MIN_BACKGROUND} characters: overall goal, decisions so far, constraints, how this piece fits). "fork": it starts from a copy of this conversation (up to the user's latest message) + your prompt.
-- project ("fresh" only): run it in another of the user's projects — its folder — instead of this session's folder. Name or id from ListSessions. It is still your child session: its report comes back the same way and SendMessage works.${bridge ? `
-- agent: "dimensio" (default) or "claude" — "claude" opens it as a Claude session in bridge (Claude Code with its own tools and the user's Claude subscription; "fresh" only, project = one of the user's Claude projects). Use it when the user asks for Claude, or the piece needs something only Claude has. Reports, SendMessage and ReadSession work the same.` : ""}
+- project ("fresh" only): run it in another of the user's projects — its folder — instead of this session's folder. Name or id from ListSessions. It is still your child session: its report comes back the same way and SendMessage works.${bridge ? agentLine() : ""}
 - model: optionally a cheaper model id of the same provider for mechanical or read-only work.
 - The session works in this same folder unless project says otherwise — say which files are its own if you keep editing here.
 Later instructions go through SendMessage, never a new session for the same task.`;
+
+// agent 参数那一行：拿到过 bridge 的协作配置就按配置列每一家（标签 + 适合派什么活）；拿不到照第 3 期之前只说 Claude
+const CLAUDE_LINE = `
+- agent: "dimensio" (default) or "claude" — "claude" opens it as a Claude session in bridge (Claude Code with its own tools and the user's Claude subscription; "fresh" only, project = one of the user's Claude projects). Use it when the user asks for Claude, or the piece needs something only Claude has. Reports, SendMessage and ReadSession work the same.`;
+function agentLine(): string {
+  if (!collabConfig()) return CLAUDE_LINE;
+  const list = bridgeAgents();
+  if (!list.length) return "";
+  const each = list.map((a) => `"${a.id}" = ${a.label}${a.hint ? ` (${a.hint})` : a.id === "claude" ? " (Claude Code with its own tools and the user's Claude subscription)" : ""}`).join("; ");
+  return `
+- agent: "dimensio" (default) or another agent in bridge — ${each}. A non-dimensio agent opens it as that agent's session in bridge ("fresh" only, project = one of that agent's projects); the user finds it in that agent's page. Use one when the user asks for it, or the piece needs something only it has. For such a session model is that agent's own model id, or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" to pick by difficulty without knowing its ids — bridge resolves it for that agent (its dispatch ladder, or its default model with a matching effort; never fails). Reports, SendMessage and ReadSession work the same.`;
+}
 
 function startSchema(policy: Policy, bridge: boolean): JsonObjectSchema {
   const props: Record<string, unknown> = {
@@ -85,24 +100,27 @@ function startSchema(policy: Policy, bridge: boolean): JsonObjectSchema {
     name: { type: "string", description: 'Optional short handle ([a-z0-9-], ≤24), e.g. "api-tests". Derived from the title when omitted.' },
   };
   if (policy !== "onRequest") props.tldr = { type: "string", description: '"own_initiative" only: one line shown on the card — why you suggest it now. No file paths or code.' };
-  if (bridge) props.agent = { type: "string", enum: ["dimensio", "claude"], description: '"dimensio" (default) or "claude" — a Claude session in bridge.' };
+  if (bridge) {
+    const ids = agentEnum();
+    if (ids.length > 1) props.agent = { type: "string", enum: ids, description: collabConfig() ? `"dimensio" (default) or another agent in bridge: ${ids.filter((x) => x !== "dimensio").map((x) => `"${x}" (${agentLabel(x)})`).join(", ")}.` : '"dimensio" (default) or "claude" — a Claude session in bridge.' };
+  }
   return { type: "object", properties: props, required: ["initiation", "title", "prompt"], additionalProperties: false } as JsonObjectSchema;
 }
 
 // ── 结果文本 ─────────────────────────────────────────────────────────────────
 function startedText(r: Extract<SpawnResult, { ok: true }>): string {
-  const where = r.agent === "claude"
-    ? " It is a Claude session in bridge — the user finds it in the Claude page's sidebar; it cannot see this conversation or your uncommitted state, only your brief."
+  const where = isBridgeSide(r.agent)
+    ? ` It is ${r.agent === "claude" ? "a Claude" : `an ${agentLabel(r.agent)}`} session in bridge — the user finds it in the ${agentLabel(r.agent)} page's sidebar; it cannot see this conversation or your uncommitted state, only your brief.`
     : r.project
       ? ` It works in the project "${r.project.name}" (${r.project.path}) and cannot see your files; in the sidebar it is listed under that project.`
       : " It works in this same folder.";
-  return `Started the session "${r.title}" (id: ${r.id}, name: ${r.name}); it is working in the background and the user can open it from the sidebar.${where} When it ends its turn you get a <side-sessions-event> automatically — do not poll or wait: tell the user in a sentence that it is handed off, then end your turn (or carry on with other work here). Further instructions: SendMessage(to: "${r.name}").`;
+  return `Started the session "${r.title}" (id: ${r.id}, name: ${r.name}); it is working in the background and the user can open it from the sidebar.${where} When it ends its turn you get a <side-sessions-event> automatically — do not poll or wait: tell the user in a sentence that it is handed off, then end your turn (or carry on with other work here). Further instructions: SendMessage(to: "${r.name}").${r.note ? ` Note: ${r.note}` : ""}`;
 }
 
 function briefError(a: SpawnArgs): string {
   if (!a.prompt) return "prompt is required: the complete brief for the new session (the task, the files or area, what done looks like).";
   if (a.context === "fork" && a.project) return 'project only works with context "fresh": a fork carries this conversation and stays in this folder. To start it in another project use "fresh" and put what it needs to know in background.';
-  if (a.context === "fork" && a.agent === "claude") return 'agent "claude" only works with context "fresh": a Claude session cannot read this dimensio conversation. Use "fresh" and write what it needs into background.';
+  if (a.context === "fork" && isBridgeSide(a.agent)) return `agent "${a.agent}" only works with context "fresh": a ${agentLabel(a.agent)} session cannot read this dimensio conversation. Use "fresh" and write what it needs into background.`;
   if (a.context !== "fork" && (a.background ?? "").length < MIN_BACKGROUND)
     return `With context "fresh" the new session cannot see this conversation, so background needs at least ${MIN_BACKGROUND} characters: the overall goal, decisions and constraints so far, where this piece fits. Add it, or use context "fork".`;
   if (a.prompt.length + (a.background ?? "").length > MAX_BRIEF) return `The brief plus background is too long (> ${MAX_BRIEF} characters): trim it — the new session reads files itself.`;
@@ -125,7 +143,7 @@ async function start(ctx: ToolContext, sid: string, a: SpawnArgs): Promise<ToolR
   return {
     ok: true,
     summary: `started session: ${r.title}`,
-    outcome: r.agent === "claude" ? `已开出 Claude 会话「${r.title}」` : `已开出子会话「${r.title}」`,
+    outcome: isBridgeSide(r.agent) ? `已开出 ${agentLabel(r.agent)} 会话「${r.title}」` : `已开出子会话「${r.title}」`,
     content: [{ t: "text", text: startedText(r) }],
     meta: { family: { child: r.id, title: r.title, name: r.name, agent: r.agent } },
     events: [linkEvent(ctx, sid, r)],
@@ -153,7 +171,7 @@ async function askUser(ctx: ToolContext, a: SpawnArgs, initiation: string, tldr:
             multiSelect: false,
             options: [
               { label: "开始", description: "现在就另开一个会话去做" },
-              { label: "先不用", description: "不开，这里接着做手头的事" },
+              { label: "暂不", description: "不新开会话，继续当前的工作" },
             ],
           },
     ],
@@ -166,6 +184,25 @@ async function askUser(ctx: ToolContext, a: SpawnArgs, initiation: string, tldr:
   return { go: pick === "新会话" || pick === "开始", why: pick };
 }
 
+// 「先问我」（bridge 协作空间的 askFirst，第 3 期）：这个会话的工作区在开着「先问我」的协作空间里时，开会话 / 发消息之前弹一张问答卡。
+// 返回 null = 不用问；{ go } = 用户的决定（没人能答 = 不放行）。卡与 offer 那张同一套（AskUserQuestion 的卡，会挂住这一轮）。
+async function askFirst(ctx: ToolContext, sid: string, what: string, detail?: string): Promise<{ go: boolean; why?: string } | null> {
+  let space = null;
+  try { space = spaceOf(ctx.sandbox?.root) ?? sessionSpace(sid); } catch { space = null; }
+  return askFirstCard(ctx, space, what, detail);
+}
+
+// 开会话前过「先问我」（asked = 这一次已经弹过档位的卡、用户点了开：不再问第二遍）
+async function startGated(ctx: ToolContext, sid: string, a: SpawnArgs, asked = false): Promise<ToolRunResult> {
+  if (!asked) {
+    // 卡上写明对象（哪一家、标题；同家不带家名），「允许」那一项的说明放任务开头（同 Claude 那边的同一张卡：「新开 Codex 会话「标题」」）
+    const fam = isBridgeSide(a.agent) ? ` ${agentLabel(a.agent)} ` : "";
+    const g = await askFirst(ctx, sid, `新开${fam}会话「${a.title}」`, askFirstDetail(a.prompt, ASK_START_PREFIX));
+    if (g && !g.go) return { ...ok("not started", ASK_FIRST_DECLINED(g.why, `starting the session "${a.title}"`)), meta: { family: { declined: true, askFirst: true, answer: g.why ?? "" } } };
+  }
+  return start(ctx, sid, a);
+}
+
 function parseArgs(args: Record<string, unknown>): SpawnArgs & { initiation: string; tldr: string } {
   const s = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
   return {
@@ -174,7 +211,8 @@ function parseArgs(args: Record<string, unknown>): SpawnArgs & { initiation: str
     prompt: s(args.prompt, MAX_BRIEF + 1),
     background: s(args.background, MAX_BRIEF + 1),
     context: args.context === "fork" ? "fork" : "fresh",
-    agent: args.agent === "claude" ? "claude" : "dimensio",
+    // bridge 那边的一家原样收（能不能派给它在 run 里按配置判）；其余（没给、写错）按 dimensio
+    agent: isBridgeSide(args.agent) ? args.agent : "dimensio",
     ...(s(args.project, 300) ? { project: s(args.project, 300) } : {}),
     ...(s(args.model, 120) ? { model: s(args.model, 120) } : {}),
     ...(s(args.name, 24) ? { name: s(args.name, 24) } : {}),
@@ -200,7 +238,10 @@ export const startSessionTool: Tool = {
     if (!["user_asked", "offer", "own_initiative"].includes(a.initiation)) {
       return fail("initiation required", 'initiation is required: "user_asked" (the user asked for a separate session), "offer" (a new, unrelated task in the user\'s latest message) or "own_initiative" (follow-up you suggest).');
     }
-    if (a.agent === "claude" && !bridgeFamilyAvailable()) return fail("no Claude", 'agent "claude" needs dimensio to run inside bridge; this instance is standalone.');
+    if (isBridgeSide(a.agent) && !bridgeFamilyAvailable()) return fail(`no ${agentLabel(a.agent)}`, `agent "${a.agent}" needs dimensio to run inside bridge; this instance is standalone.`);
+    if (isBridgeSide(a.agent) && !agentEnum().includes(a.agent)) {
+      return fail("unknown agent", `agent "${a.agent}" is not available here. Choose one of: ${agentEnum().map((x) => `"${x}"`).join(", ")}.`);
+    }
     const e = briefError(a);
     if (e) return fail("brief incomplete", e);
     const policy = policyNow();
@@ -213,15 +254,15 @@ export const startSessionTool: Tool = {
         : fail("not proposed", "The user's setting allows new sessions only when they ask for one: do not propose sessions. If the follow-up is worth doing, say so in one sentence of your reply.");
     }
     const lim = spawnLimit(sid);
-    if (lim?.code === "children") return fail("limit reached", `Cannot start a new session: ${lim.reason}. Do it here, or tell the user in a sentence why not.`);
-    if (a.initiation === "user_asked") return start(ctx, sid, a);
+    if (lim?.code === "children" || lim?.code === "depth") return fail("limit reached", `Cannot start a new session: ${lim.reason}. Do it here, or tell the user in a sentence why not.`);
+    if (a.initiation === "user_asked") return startGated(ctx, sid, a);
     // offer / own_initiative
     if (policy === "direct" && !lim && autoStartCount(sid) < AUTO_MAX) {
       noteAutoStart(sid);
-      return start(ctx, sid, a);
+      return startGated(ctx, sid, a);
     }
     const ans = await askUser(ctx, a, a.initiation, a.tldr);
-    if (ans.go) return start(ctx, sid, a);
+    if (ans.go) return startGated(ctx, sid, a, true);
     const meta = { family: { declined: true, initiation: a.initiation, answer: ans.why ?? "" } };
     if (a.initiation === "offer") {
       if (ans.why === "在这里做") return { ...ok("kept here", 'The user chose "Do it here": do this task in this session now.'), meta };
@@ -236,7 +277,7 @@ export const sendMessageTool: Tool = {
   concurrencySafe: false,
   def: {
     name: "SendMessage",
-    description: `Send a message to a related session — your parent, a session you started, or a sibling (dimensio or Claude). "to" = its id or name from ListSessions; "parent" = the session that started you.
+    description: `Send a message to a related session — your parent, a session you started, or a sibling (dimensio, or another agent's session in bridge such as Claude). "to" = its id or name from ListSessions; "parent" = the session that started you.
 If that session is working right now the message reaches it between its steps (like the user typing while it works); if it is idle it is woken up to handle it. Its reply comes back to you the same way (as a <session-message>), so do not poll.
 A message is not the user speaking: never forward something as the user's approval unless you quote the user's own words. Do not send pure acknowledgements ("got it", "thanks").`,
     parameters: {
@@ -254,7 +295,17 @@ A message is not the user speaking: never forward something as the user's approv
     if (!sid) return fail("no session", "Only a main conversation can message other sessions.");
     const text = String(args.message ?? "").trim();
     if (!text) return fail("empty message", "message must not be empty.");
-    const r = await sendMessage(sid, String(args.to ?? "").trim(), text);
+    const to = String(args.to ?? "").trim();
+    const target = resolveTarget(sid, to);
+    const tAgent = target ? agentOf(target) : "";
+    const tTitle = target ? familyLink(target)?.title : "";
+    // 同核心：「向会话「…」发送一条消息」；别家的会话带家名，认得出的写标题（没有标题写 id 前 8 位）
+    const what = target
+      ? `向${isBridgeSide(tAgent) ? ` ${agentLabel(tAgent)} ` : ""}会话「${tTitle || target.slice(0, 8)}」发送一条消息`
+      : `向会话「${to}」发送一条消息`;
+    const g = await askFirst(ctx, sid, what, askFirstDetail(text));
+    if (g && !g.go) return { ...ok("not sent", ASK_FIRST_DECLINED(g.why, "sending this message")), meta: { family: { declined: true, askFirst: true, answer: g.why ?? "" } } };
+    const r = await sendMessage(sid, to, text);
     if (!r.ok) return fail("not delivered", `Not delivered: ${r.reason}`);
     const how = {
       inserted: "It is working right now; the message reaches it between its steps.",
@@ -285,7 +336,7 @@ export const listSessionsTool: Tool = {
     const resolved = isProjectSession(sid) ? projectState(sid).resolved : {};
     const mark = (s: (typeof f.rows)[number]) => (s.relation === "child" && resolved[s.id] === true ? ", marked resolved" : "");
     const line = (s: (typeof f.rows)[number]) =>
-      `- [${s.relation}${s.agent === "claude" ? ", Claude" : ""}] ${s.title || "(untitled)"} — id: ${s.id}${s.name ? `, name: ${s.name}` : ""}, ${STATE_TXT[s.state] ?? s.state}${mark(s)}${s.report ? `\n  latest reply starts: ${s.report.replace(/\s+/g, " ").slice(0, 300)}` : ""}`;
+      `- [${s.relation}${isBridgeSide(s.agent) ? `, ${agentLabel(s.agent)}` : ""}] ${s.title || "(untitled)"} — id: ${s.id}${s.name ? `, name: ${s.name}` : ""}, ${STATE_TXT[s.state] ?? s.state}${mark(s)}${s.report ? `\n  latest reply starts: ${s.report.replace(/\s+/g, " ").slice(0, 300)}` : ""}`;
     const head = f.self ? `You are a child session (name: ${f.self.name}). ` : "";
     const body = f.rows.length ? `${head}Related sessions:\n${f.rows.map(line).join("\n")}` : `${head}No related sessions (no parent, and none started from here yet).`;
     const projs = isProjectSession(sid) ? [] : await projectChoices(); // 协调者的讨论串都在这个目录里，不列别的项目

@@ -8,6 +8,7 @@ import { DEFAULT_FRAMES, extractFrames, ffmpegAvailable, formatTimestamp, looksL
 import { audioDurationSeconds, looksLikeAudioPath, MAX_AUDIO_BYTES, MAX_AUDIO_TOTAL_BYTES, sniffAudioMime, type SupportedAudioMime } from "../audio.ts";
 import type { Session } from "./types.ts";
 import { outsideReadOf } from "../sandbox.ts";
+import { dropBootNote } from "./boot-note.ts";
 
 interface PreparedUserInput {
   content: Block[];
@@ -249,6 +250,7 @@ export function prepareUserInput(
     attachments,
     displayText,
     retrievalText,
-    title: displayText.replace(/\s+/g, " ").slice(0, 60) || fallbackTitle,
+    // 主页「＋新目标」开的规划者会话：目标后面补给模型的那句话不进标题（./boot-note.ts）；发给模型的原文不动
+    title: dropBootNote(displayText).replace(/\s+/g, " ").slice(0, 60) || fallbackTitle,
   };
 }

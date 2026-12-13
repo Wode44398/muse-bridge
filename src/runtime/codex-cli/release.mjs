@@ -52,3 +52,38 @@ export function codexTarget(platform = process.platform, arch = process.arch) {
   if (platform === 'win32' && arch === 'x64') return 'x86_64-pc-windows-msvc';
   return null;
 }
+
+// ── 跟上新版 ─────────────────────────────────────────────────────────────────────────────────────
+// 为什么要跟：OpenAI 按客户端版本下发 Codex 的模型目录，新模型带 minimal_client_version（2026-12-12 实测
+// gpt-6.3-astra 要 ≥0.177.0，0.174.0 的客户端拿到的目录里就没有它）。程序旧了，新模型在 bridge 里就不出现。
+// 上面钉死的版本只是兜底；manager 的 update() 查官方最新稳定版，按该版本的 codex-package_SHA256SUMS
+// （与 install.sh 同源：先 releases.openai.com、后 GitHub）取哈希，HEAD 下载源取大小，再走同一套下载校验。
+export const LATEST_SOURCES = [
+  { kind: 'npm', url: 'https://registry.npmjs.org/@openai/codex/latest' },
+  { kind: 'github', url: 'https://api.github.com/repos/openai/codex/releases/latest' },
+];
+export const SUMS_SOURCES = [
+  'https://releases.openai.com/codex/releases/{version}/codex-package_SHA256SUMS',
+  'https://github.com/openai/codex/releases/download/rust-v{version}/codex-package_SHA256SUMS',
+];
+export const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
+export const assetOf = (target) => `codex-app-server-package-${target}.tar.gz`;
+
+/** SHA256SUMS 正文 → Map(包名 → sha256)。 */
+export function parseSums(text) {
+  const out = new Map();
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = /^([0-9a-f]{64})\s+\*?(\S+)\s*$/i.exec(line.trim());
+    if (m) out.set(m[2], m[1].toLowerCase());
+  }
+  return out;
+}
+
+/** 比较 x.y.z：a 新返回正数，旧返回负数；认不出的当最旧。 */
+export function cmpVersion(a, b) {
+  const pa = STABLE_VERSION.test(String(a || '')) ? String(a).split('.').map(Number) : null;
+  const pb = STABLE_VERSION.test(String(b || '')) ? String(b).split('.').map(Number) : null;
+  if (!pa || !pb) return (pa ? 1 : 0) - (pb ? 1 : 0);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}

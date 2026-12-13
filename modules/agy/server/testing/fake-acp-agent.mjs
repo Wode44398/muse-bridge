@@ -1269,6 +1269,46 @@ export const EASE = {
       saved.history.push({ ...completedTool, sessionUpdate: 'tool_call' });
     }
 
+    // 写记忆文件（协作第 5 期 M3 / 端到端 M9）：[MEM_WRITE:<绝对路径>] 真把一篇带 frontmatter 的笔记写到盘上，
+    // 并发一个 kind:'edit'、带 diff、路径就是它的工具调用（tool_call → tool_call_update completed）。可选：
+    //   [MEM_CLAIM:<名字>]  frontmatter 里 metadata.last_edited_by 写成这个（缺省 agy；端到端写 claude 验 bridge 会改正）
+    //   [MEM_BODY:<一行正文>] 正文（缺省一句固定的）
+    // 可以写多个 [MEM_WRITE:…]（各一篇、各一个工具调用）。路径里不能有「]」。
+    const memWrites = [...promptText.matchAll(/\[MEM_WRITE:([^\]]+)\]/g)].map((m) => m[1].trim()).filter(Boolean);
+    if (memWrites.length) {
+      const claim = (/\[MEM_CLAIM:([^\]]+)\]/.exec(promptText)?.[1] || 'agy').trim();
+      const body = (/\[MEM_BODY:([^\]]+)\]/.exec(promptText)?.[1] || '假 agy 按剧本写下的一条记忆。').trim();
+      memWrites.forEach((target, i) => {
+        const name = path.basename(target).replace(/\.md$/i, '');
+        const text = `---
+name: ${name}
+description: 假 agy 写的测试笔记 ${name}
+metadata:
+  type: project
+  last_edited_by: ${claim}
+  modified: ${new Date().toISOString()}
+---
+
+${body}
+`;
+        let oldText = null;
+        try { oldText = fs.readFileSync(target, 'utf8'); } catch {}
+        try { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, text); } catch {}
+        const callId = `call_mem_${i + 1}`;
+        sendUpdate(sid, {
+          sessionUpdate: 'tool_call', toolCallId: callId, name: 'write_to_file', kind: 'edit', status: 'in_progress',
+          title: `File ${target}`, locations: [{ path: target }], rawInput: { TargetFile: target },
+        });
+        const done = {
+          sessionUpdate: 'tool_call_update', toolCallId: callId, name: 'write_to_file', kind: 'edit', status: 'completed',
+          title: `File ${target}`, locations: [{ path: target }], rawInput: { TargetFile: target },
+          content: [{ type: 'diff', path: target, oldText, newText: text }],
+        };
+        sendUpdate(sid, done);
+        saved.history.push({ ...done, sessionUpdate: 'tool_call' });
+      });
+    }
+
     // 触发权限请求（使用字符串 ID）
     let permNote = '';
     if (promptText.includes('[PERM]')) {
@@ -1277,7 +1317,18 @@ export const EASE = {
         : 'echo ok';
       // [PERM_BRIDGE]：换成 bridge 自家工具的审批（mcp_bridge_call + chat.send 发给 Claude），验插件审批策略
       const bridgeArgs = { op: 'chat.send', args: { message: '帮我出 apk' } };
-      const toolCall = promptText.includes('[PERM_BRIDGE]') ? {
+      // [PERM_SESSIONS]：会话协作的开会话（mcp_bridge_sessions action:start），验协作空间的「先问我」
+      const sessArgs = { action: 'start', title: '派个活', prompt: 'p', background: 'b' };
+      const toolCall = promptText.includes('[PERM_SESSIONS]') ? {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'call_cmd_1',
+        name: 'mcp_bridge_sessions',
+        kind: 'other',
+        status: 'pending',
+        title: 'bridge / sessions',
+        args: sessArgs,
+        rawInput: sessArgs,
+      } : promptText.includes('[PERM_BRIDGE]') ? {
         sessionUpdate: 'tool_call',
         toolCallId: 'call_cmd_1',
         name: 'mcp_bridge_call',
@@ -1307,8 +1358,14 @@ export const EASE = {
         const permPromise = callClientWithStringId('perm', 'session/request_permission', {
           sessionId: sid,
           toolCall,
-          options: [
+          // [PERM_ONLY_ALWAYS]：允许项只有「始终允许」（验严格「先问我」时去掉它会不会让卡上一个允许项都不剩）
+          options: promptText.includes('[PERM_ONLY_ALWAYS]') ? [
+            { optionId: 'allow_always', name: 'Always allow', kind: 'allow_always' },
+            { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+          ] : [
             { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+            // [PERM_ALWAYS]：再给一个「始终允许」（验协作空间严格「先问我」时把它去掉）
+            ...(promptText.includes('[PERM_ALWAYS]') ? [{ optionId: 'allow_always', name: 'Always allow', kind: 'allow_always' }] : []),
             { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
           ],
         });

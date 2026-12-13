@@ -63,6 +63,12 @@ test('会话列表缓存：只留列表要用的字段，隐藏的不回放', ()
   assert.deepEqual(loadSessionsCache(st), []);
 });
 
+test('会话列表缓存：派活标题（familyTitle）跟着回放', () => {
+  const st = fakeStorage();
+  saveSessionsCache([{ sessionId: 'm', title: '录制演示', familyTitle: '录制演示', updatedMs: 9 }], st);
+  assert.deepEqual(loadSessionsCache(st), [{ sessionId: 'm', title: '录制演示', familyTitle: '录制演示', updatedMs: 9 }]);
+});
+
 test('退回的排队消息并回输入框：文字用空行相接，附件按路径去重', () => {
   const out = mergeReturned('  已有的  ', [{ path: 'p1', name: '1' }], [
     { text: '第一条', atts: [{ path: 'p1', name: '1' }, { path: 'p2', name: '2', kind: 'image' }] },

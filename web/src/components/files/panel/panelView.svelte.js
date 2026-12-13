@@ -52,7 +52,6 @@ export function createPanelView(P) {
   // 打开文件：同一文件夹里的图片与视频按列表当前顺序组成一个混合画廊；文档（PDF / Markdown / Office / 文本 / 网页）组成
   // 前后翻页序列；音频自成一组。手机本地的文本类要整份读出来，只放点开的那一份、不拉进序列（几百个源码文件挨个读太重）。
   function openFile(item) {
-    if (P.wsPick) return;                // 选择器形态只挑文件夹：文件列出来是给你认路的，不点开
     if (P.selecting) { P.toggleSel(item.name); return; }
     const kind = fkKind(item.name);
     if (kind === 'other') { P.preview = { name: item.name, rel: P.itemRel(item), kind: 'other', local: P.isLocal }; return; }   // 其余（压缩包等）
@@ -81,7 +80,7 @@ export function createPanelView(P) {
   function viewerActs() {
     const a = {};
     // 发送给 AI：先关查看器，再弹本页那张选目标的菜单（同长按菜单里的「发送给 AI」）
-    if (!P.readonly && !P.guest && (!P.desktopExtra || P.pcLocal)) a.sendAi = (it) => {
+    if (!P.readonly && !P.guest && !P.wsPick && (!P.desktopExtra || P.pcLocal)) a.sendAi = (it) => {
       const f = srcOf(it);
       if (!f) return;
       closePreview();

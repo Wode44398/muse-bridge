@@ -7,9 +7,9 @@
 //   · 祖先里有磨砂玻璃（backdrop-filter）或背景图 → 不画：混合层会让玻璃采不到底而发黑，退回各页的静态选区色。
 const NS = 'http://www.w3.org/2000/svg';
 
-const SKIN_ROOTS = [['.cc-tone', 'claude'], ['.agy-root', 'agy'], ['.hxroot', 'dimensio']];
+const SKIN_ROOTS = [['.cc-tone', 'claude'], ['.cx-host > .cx', 'codex'], ['.agy-root', 'agy'], ['.hxroot', 'dimensio']];
 // 各分页「一整条回复」的容器：右键空白回复时整条复制 / 引用 / 全选
-export const ANSWER = { claude: '.answer', agy: '.agy-md', dimensio: '.md', codex: '.markdown', bridge: '' };
+export const ANSWER = { claude: '.answer', agy: '.agy-md', dimensio: '.md', codex: '.answer, .note-p.md, .pr-md', bridge: '' };
 // 墨的圆角跟各页的圆角刻度走：ChatGPT 更圆、dimensio 纸上的笔画更利落
 export const RADIUS = { claude: 6, codex: 8, agy: 6, dimensio: 5, bridge: 7 };
 

@@ -11,6 +11,33 @@ import { sanitizeName, sweepStaleParts } from '../runtime/paths.mjs';
 import { safeJoin, isPathInside, withinRoot } from '../runtime/http-file.mjs';
 import { recyclePaths } from '../runtime/recycle.mjs';
 import { authorizeProjectPath } from '../project-paths.mjs';
+import { INTERNAL_IDENTITY } from '../runtime/identity.mjs';
+import { noteWrites, noteUserWrite, noteUnknownWrite } from '../collab/memory/index.mjs';
+import { guardedTarget, systemWriteViolation } from '../runtime/member-boundary.mjs';
+
+// —— 共用记忆的写入回执（协作第 5 期 M1；设计第 4.5 节「用户」那一行、第 12 节第 6 条）——
+// 文件路由改动成功之后把改到的绝对路径交给记忆模块（它只收落在本账号已定下的记忆目录里的 .md，别的直接丢，所以这里不用自己判）。
+// 三种来源：
+//   · 真人请求（没有进程内身份标记）→ 用户（noteUserWrite，via 'save'）；
+//   · 进程内请求（bridge 操作 files.* 经 internalRequest）带 x-bridge-actor: <agent>:<会话 id> → 那一家那个会话（noteWrites，via 'op'）；
+//     这个头只对进程内请求认——INTERNAL_IDENTITY 是 Symbol 属性，网络请求带不进来，外面带同名头的照样算真人；
+//   · 进程内请求不带这个头（插件、外部 HTTP 调用的操作）→ 认不出是谁（noteUnknownWrite，via 'op'：by:null、sure:false、不盖章）。
+// 同步、不抛、不改响应：回执出任何错都只记一行日志（memory 模块自己也兜住了）。
+// 回执一律用换 cwd 之前的身份 ctx（scopeCtx 把它挂在 MEMORY_ID_CTX 上）：成员带 ws=<记忆目录> 保存时（记忆卡就这么存），
+// 换过的 ctx 边界就是记忆目录自己，会被记忆内核判成「整个工作空间」而拒掉、记成认不出是谁
+const MEMORY_ID_CTX = Symbol('memory.identityCtx');
+const ACTOR_RE = /^([a-z][a-z0-9-]{1,15}):([A-Za-z0-9_-]{8,100})$/;
+export function memoryReceipt(req, scopedCtx, paths) {
+  try {
+    const ctx = (scopedCtx && scopedCtx[MEMORY_ID_CTX]) || scopedCtx;
+    const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => typeof p === 'string' && p);
+    if (!list.length || !ctx || !ctx.dataDir) return;
+    if (!req || !req[INTERNAL_IDENTITY]) { noteUserWrite(ctx, list); return; }
+    const m = ACTOR_RE.exec(String(req.headers?.['x-bridge-actor'] || '').trim());
+    if (m && m[1] !== 'user') noteWrites(ctx, { agent: m[1], sid: m[2], files: list, via: 'op' });
+    else noteUnknownWrite(ctx, list, { via: 'op' });
+  } catch (e) { console.warn('[collab] 记忆回执出错（不影响这次保存）：', e?.message || e); }
+}
 
 export const bad = (res, code, msg) => {
   res.writeHead(code, { 'Content-Type': 'text/plain' });
@@ -28,7 +55,7 @@ const MAX_UPLOAD = 2_000_000_000;
 export function scopeCtx(ctx, rawWs, res) {
   if (!rawWs) return ctx;
   if (!ctx.shell) { bad(res, 403, 'workspace tools require Pro'); return null; }
-  try { return { ...ctx, cwd: authorizeProjectPath(ctx, rawWs) }; }
+  try { return { ...ctx, cwd: authorizeProjectPath(ctx, rawWs), [MEMORY_ID_CTX]: ctx[MEMORY_ID_CTX] || ctx }; }
   catch (error) {
     bad(res, error?.status || 403, error?.message || 'forbidden');
     return null;
@@ -75,16 +102,23 @@ export function hiddenInList(ctx, name, rel) {
 // 执行命令——服务端已用 member-boundary 的 gitInvocation 关掉能关的几项，过滤器这类没有总开关，最后一道防线是成员写不进 .git。
 // agent 那一侧由 gitInternalsViolation 挡住，这里挡上传 / 新建 / 改名 / 解压这一侧。没有 ctx 的调用方按保守默认算。
 export const gitGuarded = (ctx) => !ctx || (Boolean(ctx.sandbox) && !ctx.shell);
-const isGitSeg = (seg) => (process.platform === 'win32' ? String(seg).toLowerCase() : String(seg)) === '.git';
 
 // 写操作要不要拒绝这个目标。没有 ctx 的调用方（agent 侧的 workspace 工具）走保守默认：
 // 一律护住根下的 .bridge。
+// .git 与 .bridge 的判定与 agent 写类工具同一套（member-boundary.mjs 的 guardedTarget，第 5 期复核三）：原来这里只按字面比，
+// .bridge 区分大小写、不认 8.3 短名与尾随的点——同一个会话换成 files.write 保存 .BRIDGE/routines.json、BRIDGE~1/collab-memory/…、
+// 没有命令行的成员删 / 移进 repo/GIT~1 都绕过去了。现在大小写、短名、数据流写法、尾部的点与空格都还原了再比，
+// 得不出真实落点（悬空的链接）也算碰。对谁生效不变：.git 只管 gitGuarded 的身份，.bridge 只管沙箱身份；两样都不管的
+// （管理员、有命令行的主机目录）只剩分块上传的残片这一条，不碰文件系统
 export function protectedTarget(root, target, ctx = null) {
   const segs = path.relative(path.resolve(root), path.resolve(target)).split(/[\\/]+/).filter(Boolean);
   if (segs.some((seg) => PART_RE.test(seg))) return true;
-  if (gitGuarded(ctx) && segs.some(isGitSeg)) return true;
-  const sandbox = ctx ? Boolean(ctx.sandbox) : true;
-  return sandbox && segs[0] === SYS_DIR;
+  const sys = ctx ? Boolean(ctx.sandbox) : true;
+  if (guardedTarget(root, target, { git: gitGuarded(ctx), sys })) return true;
+  // 作用域被 ws 换到系统数据目录里面时（有命令行的成员带 ws=<根>/.bridge），「根下第一段是 .bridge」对不上：再按这个身份的
+  // 数据目录、用写类工具那一条判定核一次（顶层的系统文件、共用记忆的台账、对话记录；.bridge 下的 Claude 记忆等照常能存）
+  if (sys && ctx && ctx.dataDir && systemWriteViolation('Write', { file_path: path.resolve(target) }, ctx.dataDir, root)) return true;
+  return false;
 }
 
 export function uniquePath(file) {
@@ -311,8 +345,8 @@ export function handleUpload(req, res, url, identify) {
     try { rmSync(part, { force: true }); } catch {}
     return okJson(res, { ok: true });
   }
-  if (url.searchParams.get('commit') === '1') { req.resume(); return commitPart(res, url, dir, part); }
-  if (url.searchParams.has('off')) return writePartAt(req, res, url, dir, part);
+  if (url.searchParams.get('commit') === '1') { req.resume(); return commitPart(res, url, dir, part, (dest) => memoryReceipt(req, ctx, dest)); }
+  if (url.searchParams.has('off')) return writePartAt(req, res, url, dir, part, (dest) => memoryReceipt(req, ctx, dest));
   // 旧协议（按到达顺序追加、last=1 收尾）：老版本客户端与笔记插图还在用，原样保留。
   let existing = 0;
   try { existing = statSync(part).size; } catch {}
@@ -364,6 +398,7 @@ export function handleUpload(req, res, url, identify) {
       return bad(res, 500, 'finalize error');
     }
     okJson(res, { ok: true, name: path.basename(dest) });
+    memoryReceipt(req, ctx, dest);
   });
   req.pipe(writer);
 }
@@ -385,7 +420,8 @@ function rememberCommit(part, name) {
   }
 }
 
-function commitPart(res, url, dir, part) {
+// onDone(dest)：这一次真的转正出一个文件时调（记忆回执用；重发拿回旧结果的不算）
+function commitPart(res, url, dir, part, onDone = null) {
   const done = committedParts.get(part);
   if (done) return okJson(res, { ok: true, name: done.name });
   let size;
@@ -403,9 +439,10 @@ function commitPart(res, url, dir, part) {
   }
   rememberCommit(part, path.basename(dest));
   okJson(res, { ok: true, name: path.basename(dest) });
+  if (onDone) onDone(dest);
 }
 
-function writePartAt(req, res, url, dir, part) {
+function writePartAt(req, res, url, dir, part, onDone = null) {
   const off = Number(url.searchParams.get('off'));
   const len = Number(url.searchParams.get('len'));
   if (!Number.isSafeInteger(off) || off < 0 || !Number.isSafeInteger(len) || len < 0) { req.resume(); return bad(res, 400, 'bad range'); }
@@ -427,7 +464,7 @@ function writePartAt(req, res, url, dir, part) {
   pipeline(req, writer, (err) => {
     if (res.writableEnded || res.destroyed) return;
     if (err || received !== len) return bad(res, 400, 'short body');
-    if (url.searchParams.get('fin') === '1') return commitPart(res, url, dir, part);
+    if (url.searchParams.get('fin') === '1') return commitPart(res, url, dir, part, onDone);
     okJson(res, { ok: true });
   });
 }
@@ -472,6 +509,7 @@ export async function handleNewFile(req, res, identify) {
   try { writeFileSync(file, content, { encoding: 'utf8', flag: 'wx' }); }
   catch (error) { return error?.code === 'EEXIST' ? bad(res, 409, 'exists') : bad(res, 500, 'write error'); }
   okJson(res, { ok: true, name });
+  memoryReceipt(req, ctx, file);
 }
 
 // 删除有两种语义：
@@ -488,15 +526,16 @@ export async function handleDelete(req, res, identify) {
   try { body = JSON.parse(await readBody(req)); } catch { return bad(res, 400, 'bad json'); }
   ctx = scopeCtx(ctx, body.ws, res);
   if (!ctx) return;
-  if (body.trash) return trashTargets(ctx, body, res);
+  if (body.trash) return trashTargets(ctx, body, res, req);
   const target = safeJoin(ctx.cwd, String(body.path || ''));
   if (!target || target === path.resolve(ctx.cwd) || protectedTarget(ctx.cwd, target, ctx)) return bad(res, 403, 'forbidden');
   if (!existsSync(target)) return bad(res, 404, 'not found');
   try { rmSync(target, { recursive: true, force: true }); } catch { return bad(res, 500, 'delete error'); }
   okJson(res, { ok: true });
+  memoryReceipt(req, ctx, target);
 }
 
-async function trashTargets(ctx, body, res) {
+async function trashTargets(ctx, body, res, req = null) {
   if (ctx.kind !== 'admin') return okJson(res, { error: '只有管理员能把文件移到电脑的回收站' }, 403);
   const rels = (Array.isArray(body.paths) ? body.paths : [body.path]).map((rel) => String(rel || ''));
   if (!rels.length || rels.length > 500) return okJson(res, { error: '要删除的项数不对' }, 400);
@@ -522,6 +561,7 @@ async function trashTargets(ctx, body, res) {
   const failed = results.filter((result) => !result.ok);
   if (failed.length === results.length) return okJson(res, { ok: false, error: failed[0].error, results }, 500);
   okJson(res, { ok: failed.length === 0, results });
+  if (req) memoryReceipt(req, ctx, targets.filter((t, i) => results[i] && results[i].ok));
 }
 
 export async function handleRename(req, res, identify) {
@@ -540,11 +580,12 @@ export async function handleRename(req, res, identify) {
   if (existsSync(dst)) return bad(res, 409, 'exists');
   try { renameSync(src, dst); } catch { return bad(res, 500, 'rename error'); }
   okJson(res, { ok: true, name });
+  memoryReceipt(req, ctx, [src, dst]);
 }
 
 // srcCtx：源所在的作用域（缺省＝与目标同一个）。跨作用域搬运（工作台里某个项目目录 → vault 根页，
 // 或反过来）时两边各自是经 scopeCtx 授权过的根，源按 srcCtx 解析、目标按 ctx 解析。
-export function resolveTransfer(ctx, srcRel, destRel, srcCtx = ctx) {
+export function resolveTransfer(ctx, srcRel, destRel, srcCtx = ctx, opts = {}) {
   const src = safeJoin(srcCtx.cwd, srcRel);
   const destDir = safeJoin(ctx.cwd, destRel);
   if (!src || !destDir || src === path.resolve(srcCtx.cwd)
@@ -561,8 +602,12 @@ export function resolveTransfer(ctx, srcRel, destRel, srcCtx = ctx) {
     || isPathInside(destResolved, srcResolved)) {
     return { err: '不能移动/复制到自身或其子目录', code: 400 };
   }
-  if (path.dirname(srcResolved) === destResolved) return { err: '已在该目录', code: 400 };
-  return { src, dst: uniquePath(path.join(destDir, path.basename(src))) };
+  if (!opts.allowSameDir && path.dirname(srcResolved) === destResolved) return { err: '已在该目录', code: 400 };
+  // 最终落点也过一遍（原来只判目标文件夹）：名字是源的名字，源那一侧已经判过，这里兜住「源在别处不受保护、落到这里成了
+  // 受保护的位置」——比如沙箱身份把子目录里一个叫 .bridge 的文件夹搬到根上
+  const dst = uniquePath(path.join(destDir, path.basename(src)));
+  if (protectedTarget(ctx.cwd, dst, ctx)) return { err: 'forbidden', code: 403 };
+  return { src, dst };
 }
 
 // body.fromWs（可选）＝源作用域：给了就按它解析 path（跨作用域拖放），没给＝与 ws 同根。
@@ -598,6 +643,7 @@ export async function handleMove(req, res, identify) {
     }
   }
   okJson(res, { ok: true, name: path.basename(transfer.dst) });
+  memoryReceipt(req, base, [transfer.src, transfer.dst]);
 }
 
 export async function handleCopy(req, res, identify) {
@@ -607,11 +653,13 @@ export async function handleCopy(req, res, identify) {
   try { body = JSON.parse(await readBody(req)); } catch { return bad(res, 400, 'bad json'); }
   const pair = scopePair(base, body, res);
   if (!pair) return;
-  const transfer = resolveTransfer(pair.dst, String(body.path || ''), String(body.dest || ''), pair.src);
+  // 复制允许落在同目录：uniquePath 自动编号生成副本（移动仍拒绝同目录）
+  const transfer = resolveTransfer(pair.dst, String(body.path || ''), String(body.dest || ''), pair.src, { allowSameDir: true });
   if (transfer.err) return bad(res, transfer.code, transfer.err);
   // 异步拷贝：整目录可能很大，cpSync 会阻塞整个事件循环（见 relPosition 注释）。
   try { await cpAsync(transfer.src, transfer.dst, { recursive: true }); } catch { return bad(res, 500, 'copy error'); }
   okJson(res, { ok: true, name: path.basename(transfer.dst) });
+  memoryReceipt(req, base, transfer.dst);
 }
 
 export async function handleSaveFile(req, res, identify) {
@@ -642,6 +690,7 @@ export async function handleSaveFile(req, res, identify) {
   }
   try { writeFileSync(target, content, 'utf8'); } catch { return bad(res, 500, 'write error'); }
   okJson(res, { ok: true });
+  memoryReceipt(req, ctx, target);
 }
 
 // 文本指纹（cyrb53 + 长度），与前端 web/src/lib/textmerge.js 的 textHash 同一算法、同一输入口径

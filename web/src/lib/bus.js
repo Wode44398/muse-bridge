@@ -30,85 +30,66 @@
 import { authHeaders } from './api.js';
 import { apiUrl, noteNetFail } from './server.js';
 import { pump, watch, linkAbort } from './sse.js';
+import { trackConn } from './connDebug.js';
+import { createBusShareController, updateHelloSnapshot } from './busShare.js';
 
 const handlers = new Set();
 let ctrl = null;          // 当前这轮连接循环的 controller（busStop 掐它）
 let running = false;      // 循环是否在跑
-let connected = false;    // 当前是否真的连着（决定调用方要不要开兜底轮询）
+let connected = false;    // 直连模式（无 Web Locks）当前是否真的连着
 let refs = 0;             // busStart/busStop 引用计数——多个组件可以各自 start
+let directHello = null;   // 直连模式（无 Web Locks）最近一次 hello 快照
 
-// —— 同源共享（见文件头）——
+// —— 同源共享（见文件头 + lib/busShare.js）——
 const LOCK = 'bridge-bus';
 const CHAN = 'bridge-bus';
 const canShare = typeof navigator !== 'undefined' && !!navigator.locks && typeof BroadcastChannel !== 'undefined';
 let chan = null;          // BroadcastChannel（start 时开、stop 时关）
-let leader = false;       // 本实例此刻是不是领头（真连着 /api/stream 的那个）
-let peerUp = false;       // 跟随时：领头那边连没连上
+let share = null;         // createBusShareController 实例（跨窗角色/心跳/失联降级）
 let lockWait = null;      // 排队等锁的 AbortController（还没轮到就 stop 了要撤队）
 let lockRelease = null;   // 持锁期间：调用它 = 放锁
-let lastHello = null;     // 领头维护的 hello 快照（跟着 run.start/run.end/question 续写）
+let visCleanup = null;    // 回前台时触发跟随者对账的 visibilitychange 退订函数
 
-export function busConnected() { return leader || !chan ? connected : peerUp; }
+export function busConnected() { return share ? share.isConnected() : connected; }
 
-function noteHello(ev) {
-  if (ev.type === 'hello') {
-    lastHello = { type: 'hello', runs: [...(ev.runs || [])], pending: [...(ev.pending || [])] };
-    if (ev.suggestions) lastHello.suggestions = { ...ev.suggestions };   // 老服务端不带就别造一个空表（空表=清掉全部建议）
-    // 自定义模型清单（只给管理员）：同源跟随页回放的 hello 也带上，芯片不用等 ensureCustomModels 补拉
-    if (Array.isArray(ev.claudeModels)) lastHello.claudeModels = ev.claudeModels;
-    if (ev.noticesV) lastHello.noticesV = ev.noticesV;   // 服务端推会话消息通知（lib/notices.svelte.js）：跟随页也得知道
-    if (Array.isArray(ev.noticeAgents)) lastHello.noticeAgents = [...ev.noticeAgents];
-    // 扩展分页（Antigravity）在跑的轮 / 在等人的卡：跟随页只拿到连上那一刻的快照，之后靠 agy.run 事件自己续
-    if (Array.isArray(ev.ext)) lastHello.ext = ev.ext;
-    return;
-  }
-  // 服务改了（总线整份推来）：快照里那份跟着换，免得之后才起来的跟随页回放到旧清单
-  if (ev.type === 'claude.providers') { if (lastHello && Array.isArray(ev.models)) lastHello.claudeModels = ev.models; return; }
-  if (!lastHello || !ev.sessionId) return;
-  if (ev.type === 'suggestion') {
-    if (lastHello.suggestions) lastHello.suggestions[ev.sessionId] = { text: ev.text, at: ev.at };
-  } else if (ev.type === 'run.start') {
-    if (lastHello.suggestions) delete lastHello.suggestions[ev.sessionId];
-    lastHello.runs = lastHello.runs.filter((r) => r.sessionId !== ev.sessionId);
-    lastHello.runs.push({ sessionId: ev.sessionId, userText: ev.userText, startedAt: ev.startedAt, source: ev.source });
-  } else if (ev.type === 'run.end') {
-    lastHello.runs = lastHello.runs.filter((r) => r.sessionId !== ev.sessionId);
-    lastHello.pending = lastHello.pending.filter((id) => id !== ev.sessionId);
-    if (ev.pending) lastHello.pending.push(ev.sessionId);
-  } else if (ev.type === 'question') {
-    lastHello.pending = lastHello.pending.filter((id) => id !== ev.sessionId);
-    if (ev.pending) lastHello.pending.push(ev.sessionId);
-  } else if (ev.type === 'agy.run') {
-    // Antigravity 的在跑状态跟着续写：之后才起来的跟随页回放到的 ext 不是连上那一刻的旧账
-    const ext = Array.isArray(lastHello.ext) ? lastHello.ext : (lastHello.ext = []);
-    let e = ext.find((x) => x && x.agent === 'agy');
-    if (!e) { e = { agent: 'agy', label: 'Antigravity', runs: [], asks: [] }; ext.push(e); }
-    e.runs = (e.runs || []).filter((r) => r.sessionId !== ev.sessionId);
-    if (ev.live) e.runs.push({ sessionId: ev.sessionId, userText: ev.userText, startedAt: ev.startedAt, pending: ev.pending || '' });
-  }
+function currentHello() {
+  return share ? share.getLastHello() : directHello;
 }
+// 快照会跟着后续事件原地续写，交给订阅者的必须是副本，否则订阅者改一下就污染了以后的补播
+function helloCopy() {
+  const snap = currentHello();
+  return snap ? updateHelloSnapshot(null, snap) : null;
+}
+/**
+ * 这一页最近一次认到的 hello（领头实例：自己那条连接的，跟着事件续写过；跟随实例：领头回放的那份）的副本。还没有回 null。
+ * 订阅晚于 hello 的模块（lib/collab/hub.svelte.js 的 initCollab）订阅之后拿它补认一次。
+ */
+export function busHello() { return helloCopy(); }
+
 function post(msg) { try { chan?.postMessage(msg); } catch { /* 通道已关 */ } }
 function setConnected(v) {
   connected = v;
-  if (leader) post({ __bus: 'state', connected: v });
+  share?.setLeaderConnected(v);
 }
 function onChan(m) {
-  const d = m && m.data;
-  if (!d) return;
-  if (d.__bus === 'ask') {
-    if (!leader) return;
-    // 先补 hello（新来的实例据此对账：列表状态点 + 内核 requestSync），再报连接状态
-    if (connected && lastHello) post({ __bus: 'ev', ev: lastHello });
-    post({ __bus: 'state', connected });
-    return;
-  }
-  if (leader) return;                       // 领头的只听 ask，事件以自己那条连接为准
-  if (d.__bus === 'state') { peerUp = !!d.connected; return; }
-  if (d.__bus === 'ev' && d.ev) { noteHello(d.ev); emit(d.ev); }
+  share?.handleMessage(m && m.data);
 }
 
-export function busOn(fn) {
+/**
+ * 订阅总线事件。replay:false 给自己用 busHello() 同步补认的订阅者（collab/hub），免得同一份 hello 认两遍。
+ */
+export function busOn(fn, { replay = true } = {}) {
   handlers.add(fn);
+  // 晚挂载的页面（镜像窗口经 window:route-action 切进 Claude / Agy / Studio 等分页）错过了启动时那份 hello：
+  // 微任务里补播一次最新快照，新订阅者立即对账会话列表状态点与内核 requestSync，不等下一轮事件。
+  if (replay && currentHello() && busConnected()) {
+    queueMicrotask(() => {
+      if (!handlers.has(fn) || !busConnected()) return;
+      const snap = helloCopy();
+      if (!snap) return;
+      try { fn(snap); } catch { /* 一个订阅者出错不影响别人 */ }
+    });
+  }
   return () => handlers.delete(fn);
 }
 
@@ -119,9 +100,9 @@ function emit(ev) {
 // 领头实例收到服务端事件：本地派发 + 转给同源其余实例
 function emitLive(ev) {
   if (!ev || !ev.type) return;
-  noteHello(ev);
+  if (share) share.noteLeaderEvent(ev);
+  else directHello = updateHelloSnapshot(directHello, ev);
   emit(ev);
-  if (leader) post({ __bus: 'ev', ev });
 }
 
 async function openStream(signal) {
@@ -154,12 +135,22 @@ async function loop(signal) {
     }
     if (opened.unsupported) return;        // 服务端明说不支持：不重试
     attempt = 0;                           // 连上了 → 退避计数归零
+    const doneConn = trackConn('bus', '/api/stream');
     setConnected(true);
     const w = watch(() => opened.res.__attemptAbort?.());
     w.touch();
-    const how = await pump(opened.res, emitLive, signal, w.touch);
-    w.release();
-    setConnected(false);
+    const onByte = () => {
+      w.touch();
+      share?.noteLeaderByte();
+    };
+    let how = 'ended';
+    try {
+      how = await pump(opened.res, emitLive, signal, onByte);
+    } finally {
+      w.release();
+      doneConn(how);
+      setConnected(false);
+    }
     if (how === 'aborted' || signal.aborted) return;
     if (!(await backoff(1, signal))) return;   // 服务端收了连接（重启/心跳超时）→ 重连
   }
@@ -204,20 +195,25 @@ export function busStart() {
   if (chan) {
     // 领头的循环因鉴权失败退出了（401/403：没登录就开了总线、或令牌过期），锁和通道却还攥着——
     // 此时再 start（多半是刚登录 / 换了身份）就用新凭据重连，否则这一整页再也收不到推送。
-    if (leader) runLoop();
+    if (share?.isLeader()) runLoop();
     return;
   }
   if (!canShare) { runLoop(); return; }
   chan = new BroadcastChannel(CHAN);
+  share = createBusShareController({ post, onEvent: emit });
   chan.onmessage = onChan;
-  post({ __bus: 'ask' });                  // 已有领头的话，它会回连接状态 + hello 快照
+  share.startFollower();                   // 已有领头的话，它会回连接状态 + hello 快照
+  if (typeof document !== 'undefined') {
+    const onVis = () => { if (!document.hidden) share?.resyncOnVisible(); };
+    document.addEventListener('visibilitychange', onVis);
+    visCleanup = () => document.removeEventListener('visibilitychange', onVis);
+  }
   const wait = new AbortController();
   lockWait = wait;
   navigator.locks.request(LOCK, { signal: wait.signal }, () => new Promise((release) => {
     // 轮到本实例领头（上一个领头的放锁 / 关窗了）：自己连，事件转给大家
     lockWait = null;
-    leader = true;
-    peerUp = false;
+    share?.promoteToLeader();
     lockRelease = release;
     runLoop();
   })).catch(() => { /* 排队期间被 stop 撤掉 */ });
@@ -229,10 +225,12 @@ export function busStop() {
   try { ctrl?.abort(); } catch {}
   ctrl = null;
   running = false;
-  if (leader) { post({ __bus: 'state', connected: false }); }
   connected = false;
-  leader = false;
-  peerUp = false;
+  directHello = null;
+  try { visCleanup?.(); } catch {}
+  visCleanup = null;
+  try { share?.stop(); } catch {}
+  share = null;
   try { lockWait?.abort(); } catch {}
   lockWait = null;
   const rel = lockRelease; lockRelease = null;

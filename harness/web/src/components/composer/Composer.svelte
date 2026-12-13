@@ -23,6 +23,8 @@
     loadCommands,
     findModel,
     modelsOf,
+    modelSpeeds,
+    speedWant,
     runBuiltin,
     send,
     slashCommands,
@@ -49,7 +51,13 @@
   import ModelMenu from "./ModelMenu.svelte";
   // 会话管理：稍后发送（Ctrl / ⌘ + 回车）、Tab 输入建议（空输入框的灰字）
   import ComposerExtras from "./ComposerExtras.svelte";
+  import { chipMarquee } from "../../lib/chip-marquee.ts";
   import { composerKey, suggestionFor } from "../../lib/sessmgmt.svelte.ts";
+  // 分页里的工作组：嵌在 bridge 里时由宿主交进来（lib/collab-host.svelte.ts）；独立运行时 collabHost.h 为空，底行照原样
+  import { collabDark, collabHost } from "../../lib/collab-host.svelte.ts";
+  import { openFamilySession } from "../../lib/session-family.svelte.ts";
+  // @ts-ignore —— bridge 的共用库（JS、没有类型声明）：速度档的规则与图形四个分页共用一份
+  import { TIER_NAME, effectiveTier, speedSvg } from "../../../../../web/src/lib/speedTier.js";
 
   // 分屏：这一格的会话（没分屏 = app.chat）。显示一律认它；动作走 state 里的函数（作用于 app.chat）——点进这一格、焦点
   // 落进这一格时它先成为 app.chat（ChatPane 捕获阶段挪焦点），所以两者此刻是同一个
@@ -162,13 +170,47 @@
   const thinkingLabel = $derived(
     alwaysOn ? t("模型自带思考") : effLabel === "开启" /* i18n-ignore */ ? t("思考") : effLabel && effLabel !== "默认" /* i18n-ignore */ ? tr(effLabel) : thinking,
   );
-  // fast mode 是全局开关（不进会话快照），型号支持且开着才在胶囊上写「Fast」——与 bridge 本体「Opus 5.5 · Fast」同款
-  const fastShown = $derived(app.config?.fast === true && curModel?.fast === true);
+  // 速度档是全局设置（记「想要的档」、不进会话快照），胶囊上画这个型号上生效的档（往下就近）：Standard 不画，
+  // Fast 一枚闪电、Ultrafast 两枚（样稿 speed-tier-demo 的 DimStage .mspd）。只画图形，档名进 aria-label
+  const speedShown = $derived<string>(effectiveTier(speedWant(app.config), modelSpeeds(shownCfg?.provider, shownCfg?.model)));
   const modelAria = $derived(
     (thinkingShown ? t("模型：{model}，思考：{effort}", { model: modelLabel, effort: thinkingLabel }) : t("模型：{model}", { model: modelLabel })) +
-      (fastShown ? " · Fast" : ""),
+      (speedShown !== "standard" ? ` · ${TIER_NAME[speedShown]}` : ""),
   );
   const vid = $derived(shownCfg?.provider ?? "anthropic");
+
+  // ── 协作芯片（嵌在 bridge 里、这个会话的工作空间是协作空间时才有；宿主的 CollabChip / CollabPop）────────────────
+  // 芯片是「看」：这条会话在工作组里是分段环 +「已回报 / 派出」，否则是这个协作空间此刻的计数。点开的卡挂在卡片外那层 .anchor
+  //（相对定位、不裁切，斜杠面板的先例），锚点是芯片自己；点卡里本页的会话照常打开，别家的由宿主跳过去。
+  const collabWs = $derived(shownCfg?.workspace ?? "");
+  const collabSpace = $derived.by(() => {
+    const h = collabHost.h;
+    if (!h || !collabWs) return null;
+    const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
+    const proj = app.projects.find((p) => !p.quick && norm(p.path) === norm(collabWs));
+    return h.spaceOf("dimensio", { ...(proj ? { id: proj.id } : {}), path: collabWs }) ?? null;
+  });
+  // 页内视图的订阅（宿主的 usePages）只在 untrack 里调：它会先读再写页内视图，被这个 effect 追踪上就会自己把自己标脏、反复重跑
+  $effect(() => {
+    const h = collabHost.h;
+    if (h) return untrack(() => h.use());
+  });
+  let collabOpen = $state(false);
+  let collabChip = $state<HTMLElement | null>(null);
+  // 换了会话 / 换了协作空间（或不在协作空间里了）/ 宿主撤掉了：卡收起
+  const collabKey = $derived(collabSpace ? String((collabSpace as { key?: unknown }).key ?? "") : "");
+  $effect(() => {
+    void pane.chat.id;
+    void collabKey;
+    void collabHost.h;
+    untrack(() => (collabOpen = false));
+  });
+  // 和斜杠面板互斥（两张都从输入框上沿长出来，叠在一起）：打开协作卡时收起斜杠面板，斜杠面板出来时收起协作卡
+  function toggleCollab(v: boolean) {
+    collabOpen = v;
+    if (v && slashOpen) closeSlash();
+  }
+  const openOwnSession = (id: string) => void openFamilySession(id, "dimensio");
 
   // ── 型号菜单（锚点 = 型号胶囊；再点一次收起）──────────────────────────────────────────────
   // 菜单第一次打开才挂、之后一直挂着只切 open：它从胶囊里长出来、收起时缩回胶囊，收起动画要放得完
@@ -205,6 +247,9 @@
   function closeSlash() {
     slashClosedFor = pane.chat.draft;
   }
+  $effect(() => {
+    if (slashOpen) untrack(() => (collabOpen = false));
+  });
 
   async function runSlashBuiltin(b: Builtin, args: string) {
     const chat = pane.chat;
@@ -465,9 +510,9 @@
 {#snippet vendorMark()}<VendorLogo skin={vid} size={15} />{/snippet}
 {#snippet modelText()}
   <span class="mlab">
-    <span class="mname">{modelLabel}</span>
+    <span class="mname" use:chipMarquee><span>{modelLabel}</span></span>
     {#if thinkingShown}<span class="mdot" aria-hidden="true">·</span><span class="meff">{thinkingLabel}</span>{/if}
-    {#if fastShown}<span class="mdot" aria-hidden="true">·</span><span class="meff">Fast</span>{/if}
+    {#if speedShown !== "standard"}<span class="mspd" aria-hidden="true">{@html speedSvg(speedShown)}</span>{/if}
   </span>
 {/snippet}
 
@@ -475,6 +520,11 @@
   <div class="anchor">
     {#if slashOpen}
       <SlashPalette id={paletteId} items={slashItems} selected={slashSel} onpick={pickSlash} onhover={(i) => (slashSel = i)} onclose={closeSlash} />
+    {/if}
+    {#if collabHost.h && collabOpen && collabSpace}
+      <!-- 协作芯片点开的卡：挂在这一层（相对定位、不裁切），从芯片上长出来 -->
+      {@const H = collabHost.h}
+      <H.CollabPop anchor={collabChip} agent="dimensio" sessionId={pane.chat.id ?? ""} space={collabSpace} dark={collabDark()} onopen={openOwnSession} onclose={() => (collabOpen = false)} />
     {/if}
 
     <div
@@ -543,6 +593,11 @@
                   onclick={toggleModel}
                 />
               </span>
+            {/if}
+            {#if collabHost.h && collabSpace}
+              <!-- 协作芯片（不是协作空间、协作功能没开时宿主的组件不产生节点） -->
+              {@const H = collabHost.h}
+              <span class="ctl collab"><H.CollabChip agent="dimensio" sessionId={pane.chat.id ?? ""} space={collabSpace} open={collabOpen} dark={collabDark()} bind:el={collabChip} ontoggle={toggleCollab} /></span>
             {/if}
             <ComposerExtras {hasText} {coarse} onfilled={() => ta?.focus()} />
             <SendButton
@@ -744,15 +799,20 @@
   .mwrap > :global(button) {
     min-width: 0;
   }
+  /* 协作芯片：自己不缩（让路的仍是型号名）；宿主的组件没出节点时不占底行的间隔 */
+  .ctl.collab:empty {
+    display: none;
+  }
   .mlab {
     display: flex;
     align-items: baseline;
     min-width: 0;
   }
+  /* 型号名放不下：右缘渐隐 + 循环滚动播放（lib/chip-marquee.ts，与 bridge 其它分页同规格），不用省略号；
+     思考深度（.meff）flex:none 永远显示全 */
   .mname {
-    min-width: 0;
+    min-width: 2.5em;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .mdot {
@@ -766,6 +826,20 @@
     font-size: var(--fs-xs);
     font-weight: 400;
     color: var(--text3);
+  }
+  /* 生效的速度档：跟在思考深度后面的一枚图形（13px、text3 色，不另写档名） */
+  .mspd {
+    flex: none;
+    display: inline-grid;
+    align-self: center;
+    width: 13px;
+    height: 13px;
+    margin-left: 6px;
+    color: var(--text3);
+  }
+  .mspd :global(svg) {
+    width: 13px;
+    height: 13px;
   }
   /* 触屏：底行控件看着 30–32，点得到 40+（伪元素外扩触控区，不改外观） */
   @media (pointer: coarse) {

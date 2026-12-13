@@ -16,7 +16,11 @@
   // - 自动压缩点滑块（bridge 自加，2026-10-10）：计量条上一颗竖条手柄，位置 = 压缩点 / 模型窗口
   //  （1M 窗口拖到正中 = 500k 压缩）；拖到默认点及以右 = 默认。全局偏好 prefs.compactFrac，随每条
   //   消息带给服务端换成官方设置项 autoCompactWindow（ctx-usage.mjs compactWindowFor），下条消息起生效。
-  import { onMount } from 'svelte';
+  // - 12-06 额度贴着「这一条会用的模型」走（维护者：只有用 Fable 时才该看到 Fable 那一行；新对话也要直接显示按所选模型会分到的号）：
+  //   model = 输入框所选模型（Composer 递进来），refresh 带上它，服务端按「会话 + 模型家族」认号、新对话预估落位；
+  //   各模型独占的周桶（Fable / Opus / Sonnet / model_<名>）只在所选模型是那一家时才摆，共用的 5 小时 / 每周照旧；
+  //   自定义 API 模型不占订阅额度，额度小节只留一句说明。
+  import { onMount, untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { status, session, me, ui, prefs, savePrefs } from '../lib/state.svelte.js';
   import { IS_CSNAP } from '../lib/csnap.js';
@@ -33,6 +37,8 @@
   //   弹层由 PermissionModePicker 出（上半五档），这里的用量小节当片段递进去。
   import PermissionModePicker from './claude/PermissionModePicker.svelte';
   import { perm, currentMode, clampModeLocal, modeView, modeLabel, isProjectView, modeShapeOf, runModeInfo } from '../lib/permissions.svelte.js';
+
+  let { model = '', custom = false } = $props();
 
   const mode = $derived(currentMode() || clampModeLocal(claudeCs.values.permissionMode));
   const proj = $derived(isProjectView(session.id));
@@ -80,6 +86,20 @@
     const hasModelFable = list.some((r) => r.key.startsWith('model_') && /fable/i.test(r.label || ''));
     return list.filter((r) => !HIDDEN.has(r.key) && !(hasModelFable && r.key === 'seven_day_overage_included'));
   }
+  // 各家族独占的桶（与服务端 account-router/buckets.mjs relevantBucket 同口径）：所选模型不是这一家就不摆。
+  // 认不出家族的模型（自动选模型等）全摆；共用桶与不分模型的桶（连接的应用）恒摆。
+  const FAMILY_OF_KEY = {
+    seven_day_overage_included: 'fable', seven_day_fable: 'fable',
+    seven_day_opus: 'opus', opus_weekly: 'opus', seven_day_sonnet: 'sonnet', sonnet_weekly: 'sonnet',
+  };
+  const modelLc = $derived(String(model || '').toLowerCase());
+  const knownFamily = $derived(['fable', 'opus', 'sonnet', 'haiku'].some((f) => modelLc.includes(f)));
+  function forModel(r) {
+    if (!knownFamily) return true;
+    if (r.key.startsWith('model_')) return !r.label || modelLc.includes(String(r.label).toLowerCase());
+    const fam = FAMILY_OF_KEY[r.key];
+    return !fam || modelLc.includes(fam);
+  }
   // 逐桶的取数时刻：比弹层整体的 updatedAt 老 1 小时以上就单独标出来——五小时桶每帧都刷，
   // Fable 周桶只在事件带上它时才刷，两边不同步时别让人以为都是「刚刚」。
   const STALE_MS = 3600_000;
@@ -88,7 +108,9 @@
   async function refresh() {
     if (me.kind === 'none') return;   // 没登录（单 agent 模式下登录框压在 Claude 页上）：不白撞 401
     try {
-      const d = await api.status(session.id);   // 带上正看的会话 → 后端回它自己的 context 填充
+      const sid = session.id;
+      // 带上正看的会话 → 后端回它自己的 context 填充；带上所选模型 → 额度按这个模型会用的号回（自定义 API 不带，不走号池）
+      const d = await api.status(sid, custom ? '' : model);
       status.limits = d.limits || null;
       status.context = d.context || null;
       if (d.context && d.context.sessionId) status.contexts[d.context.sessionId] = d.context;
@@ -97,9 +119,22 @@
       if (session.id && d.effort && typeof d.effort === 'object') status.efforts[session.id] = { level: d.effort.level || null, at: d.effort.at || Date.now() };
       if ('plan' in d) status.plan = d.plan || null;
       status.updatedAt = d.updatedAt || Date.now();
-      if (d.session && d.session.sessionId) status.sessionLimits[d.session.sessionId] = d.session;
+      // 等回来时已经换了模型：这份是按旧模型认的号，丢掉（换模型那次刷新会补上）
+      //（不带 model 字段 = 没按模型认号：自定义 API、或没升级的服务端，照收）
+      const fresh = d.session && (!d.session.model || d.session.model === (custom ? '' : model || ''));
+      if (fresh && d.session.sessionId) status.sessionLimits[d.session.sessionId] = d.session;
+      else if (fresh && !sid) status.draftLimits = d.session;   // 新对话：按所选模型预估的那个号
     } catch {}
   }
+  // 换模型 / 换会话当场重取（不等 30 秒轮询）：新对话里从 Opus 换到 Fable，号和行都跟着变。
+  let lastKey = '';
+  $effect(() => {
+    const key = (session.id || '') + '|' + (custom ? '' : model);
+    if (key === lastKey) return;
+    const first = !lastKey;
+    lastKey = key;
+    if (!first) untrack(() => refresh());   // 第一次由 onMount 刷
+  });
   // 后台标签页不空转轮询（省电省流量），回前台立即刷一次补上。
   onMount(() => {
     refresh();
@@ -111,8 +146,15 @@
 
   // 额度看「这个会话实际在用的号」：智能分派下各会话各绑各的号，激活号只是兜底（12-04 维护者：会话在花的号和弹层显示的号不是一个）。
   // 服务端还没给这个会话的那份（新对话还没发消息 / 旧服务端）才退回激活号的。
-  const lim = $derived((session.id && status.sessionLimits[session.id]) || { limits: status.limits, updatedAt: status.updatedAt, plan: status.plan, noFiveHour: status.noFiveHour });
-  const rows = $derived(dedupe(Object.entries(lim.limits || {}).map(([key, v]) => ({ key, ...v }))).sort((a, b) => rank(a) - rank(b)));
+  // 新对话（以及刚发出第一条、流式帧还没带回会话那份时）看按所选模型预估的号。
+  const draft = $derived(status.draftLimits && (!status.draftLimits.model || status.draftLimits.model === (custom ? '' : model || '')) ? status.draftLimits : null);
+  const lim = $derived((session.id && status.sessionLimits[session.id]) || draft || { limits: status.limits, updatedAt: status.updatedAt, plan: status.plan, noFiveHour: status.noFiveHour });
+  // 重置时刻已过的桶（服务端过 1 小时才清，期间还是重置前那帧的读数，常见「100% · 已拒绝」）：按 0% 显示、标「已重置」——
+  // 分派那边也按已重置算，预估出来的号别看着像是满的。
+  const rows = $derived(custom ? [] : dedupe(Object.entries(lim.limits || {}).map(([key, v]) => {
+    const done = !!v.resetsAt && v.resetsAt <= nowTick;
+    return done ? { key, ...v, pct: 0, done } : { key, ...v };
+  })).filter(forModel).sort((a, b) => rank(a) - rank(b)));
   // 套餐名（"Max (20x)"）：/api/status 的 plan 字段有就摆进标题（官方「Plan usage limits · Max (20x)」）。
   // 号池不止一个号时（只给管理员）再跟上号名，认得出这份额度是哪个号的。
   const planLabel = $derived(lim.plan ? ' · ' + lim.plan : '');
@@ -217,7 +259,7 @@
   const R = 7, C = 2 * Math.PI * R;
 </script>
 
-<div class="qr-wrap">
+<div class="qr-wrap" data-stage="quota">
   <button class="qr-btn" bind:this={ringBtn} aria-haspopup="menu" aria-expanded={open}
     aria-label={[proj ? t('项目对话，讨论串用：{mode}', { mode: modeLabel(mode) }) : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) }) : t('权限模式：{mode}', { mode: modeLabel(mode) }), t('用量'), hasCtx ? 'Context ' + ctx.summary : '', planPeak != null ? 'Plan ' + planPeak + '%' : ''].filter(Boolean).join(' · ')}
     title={modeTitle + ' · ' + t('查看用量') + (coldMin != null ? ' · ' + t('提示缓存大概已经过期') : '') + ' · Ctrl+Shift+M'} onclick={toggle}>
@@ -278,9 +320,12 @@
       <div class="qb-div"></div>
       <!-- 官方「Plan usage limits · Max (20x)」+ 每桶：名字 / 重置时刻 + 百分比 / 4px 条 -->
       <div class="qb-sec">
-        <div class="qb-h static"><span class="qb-k plan" title={lim.label || undefined}>Plan usage limits{planLabel}{lim.label ? ' · ' + lim.label : ''}</span>{#if rows.length && lim.updatedAt}<span class="qb-v">{relTime(lim.updatedAt)}</span>{/if}</div>
+        <!-- predicted：这个模型在本会话还没绑号（新对话 / 刚换了模型家族），显示的是按智能分派预估会落到的号 -->
+        <div class="qb-h static"><span class="qb-k plan" title={lim.label ? lim.label + (lim.predicted ? ' · ' + t('按所选模型预计分到这个号') : '') : undefined}>Plan usage limits{custom ? '' : planLabel}{!custom && lim.label ? ' · ' + (lim.predicted ? t('预计') + ' ' : '') + lim.label : ''}</span>{#if rows.length && lim.updatedAt}<span class="qb-v">{relTime(lim.updatedAt)}</span>{/if}</div>
         <div class="qb-body plan">
-          {#if rows.length}
+          {#if custom}
+            <div class="qb-note">{t('自定义 API 模型按服务方计费，不占订阅额度')}</div>
+          {:else if rows.length}
             <!-- 没有 5 小时限额的号（部分 Ultra）：照官方位置摆一行「无限制」，免得以为数据丢了 -->
             {#if lim.noFiveHour && !rows.some((r) => r.key === 'five_hour')}
               <div class="qb-row">

@@ -1043,7 +1043,7 @@ export interface ProjectThread {
   id: string;
   name: string;
   title: string;
-  agent: "dimensio" | "claude";
+  agent: string; // "dimensio"，或 bridge 那边的一家（"claude" / "agy" / "codex"）：session-family.ts 的 agentOf 归成四家
   state: "working" | "idle";
   waiting: boolean; // 挂着等用户点的卡（提问 / 权限 / 计划）
   resolved: boolean;

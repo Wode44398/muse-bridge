@@ -14,6 +14,8 @@
     removeAgyDraftAtt,
     removeAgyQueued,
     sendAgyQueuedNow,
+    noteAgyDraftInput,
+    openAgySession,
   } from '../../lib/agy/store.svelte.js';
   import { ui } from '../../lib/state.svelte.js';
   import { showToast } from '../../lib/toast.svelte.js';
@@ -26,14 +28,17 @@
     modelDisplayName,
     extractThoughtOptions,
     filterSlashCommands,
+    modelSpeedsOf,
+    agySpeedOf,
   } from '../../lib/agy/logic.js';
+  import { speedSvg, TIER_NAME } from '../../lib/speedTier.js';
   import { brandLogoOfModel, modeShortOf } from '../../lib/agy/composer-meta.js';
   import AgySendCluster from './AgySendCluster.svelte';
-  import { agyContextPct, gaugeQuota } from '../../lib/agy/usage.js';
+  import { agyContextPct, gaugeQuota, quotaGroupOfModel } from '../../lib/agy/usage.js';
   import { refreshAgyQuota } from '../../lib/agy/store.svelte.js';
   import BrandLogo from '../modelhub/BrandLogo.svelte';
   import AgyGauge from './AgyGauge.svelte';
-  import { drag, dragPayload, dropZone } from '../../lib/dragdrop.svelte.js';
+  import { drag, dragPayload, dragShown, dropZone } from '../../lib/dragdrop.svelte.js';
   import { agentDropZone, dtHasWsFiles, wsDescriptorFrom, attachDescriptorToAgent } from '../../lib/fileDrag.js';
   import {
     agySideDrag,
@@ -55,9 +60,14 @@
   import { onMount, onDestroy } from 'svelte';
   import { takeComposerFrom } from '../../lib/agy/hero.js';
   import { SPRING, springTiming, reducedMotion, emphasized } from '../../lib/agy/motion.js';
+  import { chipMarquee } from '../../lib/chipMarquee.js';
   import { glowCaret } from '../../lib/agy/glow-caret.js';
   import { layout } from '../../lib/layout.svelte.js';
   import { agyDeviceView, agyDeviceText } from '../../lib/agy/device-view.js';
+  import { spaceOf } from '../../lib/collab/pages.svelte.js';
+  import { agyIsDark } from '../../lib/agy/theme-toggle.js';
+  import CollabChip from '../collab/inpage/CollabChip.svelte';
+  import CollabPop from '../collab/inpage/CollabPop.svelte';
 
   // centered：欢迎页那只（占位语、不显示排队条）；docked：欢迎页但贴底摆（手机档），外观与位置同对话态
   const { centered = false, docked = false } = $props();
@@ -129,6 +139,11 @@
     // 记着的档位这个模型没有（刚从别的模型切过来）：显示它实际会用的那档（th.current：会话当前档 / 模型默认档），与模型菜单一致
     return th.options.find((o) => o.id === agy.thoughtLevel) || th.options.find((o) => o.id === th.current) || th.options[0];
   });
+  // 速度档：档位后面画生效档的图形（Standard 不画）。型号有速度档却没有思考档可选时，芯片只剩图形（画空心闪电），
+  // 不然就没地方打开速度菜单了
+  const hasSpeeds = $derived(modelSpeedsOf(activeModelId, fallbackAgyCaps().models).length > 0);
+  const activeSpeed = $derived(agySpeedOf(activeModelId, agy.speed, fallbackAgyCaps().models));
+  const speedGlyph = $derived(activeSpeed !== 'standard' ? activeSpeed : (hasSpeeds && !activeThought ? 'standard' : ''));
 
   const modeShort = $derived(modeShortOf(agy.mode || 'default'));
 
@@ -140,16 +155,19 @@
   const devView = $derived(agyDeviceView(devices.list, devPick, thisDeviceId()));
   const devLabel = $derived(agyDeviceText(devView, t));
   const devTone = $derived(devView.tone);
-  // 开口仪表：中间数字 = 当前会话上下文占用，环的填充段 = 周额度，指示点 = 5 小时额度（最吃紧的模型分组），
+  // 开口仪表：中间数字 = 当前会话上下文占用，环的填充段 = 周额度，指示点 = 5 小时额度（仅显示当前所选模型分组），
   // 开口 = 运行模式；点开选模式、看明细
   const ctxPct = $derived(agyContextPct(agy.contextUsage));
-  const gq = $derived(gaugeQuota(agy.quota));
-  // 额度读的是 language server 的本机缓存（不联网、不耗额度）：仅在本分页可见时每分钟读一次，休眠时不空转、切回立刷
+  const gq = $derived(gaugeQuota(agy.quota, activeModelId));
+  // 额度读的是 language server 的本机缓存（不联网、不耗额度）：仅在本分页可见时每分钟读一次，切会话或切模型时同步刷新对应绑定号
   $effect(() => {
     if (ui.screen !== 'agy') return;
-    refreshAgyQuota();
-    const iv = setInterval(() => { if (!document.hidden) refreshAgyQuota(); }, 60_000);
-    const onVis = () => { if (!document.hidden) refreshAgyQuota(); };
+    const model = activeModelId;
+    void agy.sessionId;
+    if (!quotaGroupOfModel(model)) return;
+    refreshAgyQuota({ model });
+    const iv = setInterval(() => { if (!document.hidden) refreshAgyQuota({ model }); }, 60_000);
+    const onVis = () => { if (!document.hidden) refreshAgyQuota({ model }); };
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
   });
@@ -252,7 +270,25 @@
     if (!coarse) textareaEl.focus({ preventScroll: true });
   });
 
+  // 协作芯片（全 agent 协作第二批）：这条会话所在的文件夹是协作空间时，底栏模型组之后出一枚；点开是这个空间的工作组卡。
+  // 不是协作空间（含「对话」区的会话）、功能没开时 spaceOf 回 null，底栏与原来逐字相同。卡和这一页别的弹层互斥。
+  const collabSpace = $derived(agy.standalone ? null : spaceOf('agy', { ...(agy.projectId ? { id: agy.projectId } : {}), ...(agy.cwd ? { path: agy.cwd } : {}) }));
+  let collabOpen = $state(false);
+  let collabChipEl = $state(null);
+  $effect(() => { if (!collabSpace) collabOpen = false; });
+  // 换了会话就收起（用快捷键、侧栏、通知换会话时碰不到卡的「点外面就关」）
+  $effect(() => { void agy.sessionId; collabOpen = false; });
+  function toggleCollab(next) {
+    if (next) {
+      agy.sheetKind = '';
+      agy.projectSheetOpen = false;
+      attachMenuOpen = false;
+    }
+    collabOpen = !!next;
+  }
+
   function openPop(kind, el) {
+    collabOpen = false;
     const r = el?.getBoundingClientRect?.();
     agy.popAnchor = r ? { left: r.left, top: r.top, bottom: r.bottom, width: r.width } : null;
     agy.popAnchorEl = el || null;
@@ -508,6 +544,7 @@
 
   function onInput(ev) {
     agy.draftText = ev.currentTarget.value;
+    noteAgyDraftInput();
     if (slashDismissedFor && agy.draftText !== slashDismissedFor) {
       slashDismissedFor = '';
     }
@@ -531,14 +568,13 @@
     }
   }
 
-  // 加号：触屏多一个照片专用入口（AgyAttachMenu），桌面点了直接选文件
+  // 加号：Claude 加号菜单同款两行（AgyAttachMenu）——照片和视频 / 文件，触屏和桌面都先出菜单
   let photoInputEl = $state(null);
   let addBtnEl = $state(null);
   let attachMenuOpen = $state(false);
   function onAddClick() {
-    const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches;
-    if (coarse) attachMenuOpen = !attachMenuOpen;
-    else fileInputEl?.click();
+    collabOpen = false;
+    attachMenuOpen = !attachMenuOpen;
   }
 
   function onPickFiles(ev) {
@@ -569,7 +605,7 @@
   };
 
   // 侧栏正在拖会话 / 工作空间时的视觉引导（鼠标 HTML5 拖拽 + 触屏长按拿起）
-  const touchSidePayload = $derived(drag.on ? dragPayload() : null);
+  const touchSidePayload = $derived(dragShown() ? dragPayload() : null);
   const sideDragCand = $derived.by(() => {
     if (agySideDrag.kind === 'session') {
       if (agySideDrag.id === agy.sessionId) return { kind: 'session', ok: false, hint: t('当前就在这段对话里') };
@@ -782,12 +818,12 @@
           class="agy-hidden-file"
           onchange={onPickFiles}
         />
-        <!-- 只收图片：安卓壳据此改开系统照片选择器 -->
+        <!-- 只收图片和视频：安卓壳据此改开系统照片选择器（相册网格、照片视频混排） -->
         <input
           bind:this={photoInputEl}
           type="file"
           multiple
-          accept="image/*"
+          accept="image/*,video/*"
           class="agy-hidden-file"
           onchange={onPickFiles}
         />
@@ -807,7 +843,7 @@
 
             <div class="bar-chips">
               <!-- 模型 + 思考深度：一组两个入口，档位是紧跟模型名的淡色调用原名，各自弹自己的小菜单 -->
-              <span class="model-grp" class:on={agy.sheetKind === 'model' || agy.sheetKind === 'effort'}>
+              <span class="model-grp" data-pop-pill class:on={agy.sheetKind === 'model' || agy.sheetKind === 'effort'}>
                 <button
                   type="button"
                   class="agy-chip model"
@@ -816,18 +852,22 @@
                   title={t('模型')}
                 >
                   <BrandLogo logo={activeModelLogo} name={activeModelShort} size={layout.compact ? 17 : 15} plain />
-                  <span class="chip-txt">{activeModelShort}</span>
+                  <span class="chip-txt" use:chipMarquee><span>{activeModelShort}</span></span>
                 </button>
-                {#if activeThought}
+                {#if activeThought || hasSpeeds}
                   <button
                     type="button"
                     class="effort-txt"
                     class:on={agy.sheetKind === 'effort'}
                     onclick={(e) => openPop('effort', e.currentTarget)}
                     title={t('思考深度')}
-                  >{activeThought.name}</button>
+                  >{activeThought?.name || ''}{#if speedGlyph}<span class="spd" class:solo={!activeThought} aria-label={TIER_NAME[speedGlyph]}>{@html speedSvg(speedGlyph)}</span>{/if}</button>
                 {/if}
               </span>
+              {#if collabSpace}
+                <!-- 协作：模型组之后、电脑之前；它不缩（flex: none），窄了让路的仍是模型名 -->
+                <CollabChip agent="agy" sessionId={agy.sessionId || ''} space={collabSpace} open={collabOpen} dark={agyIsDark()} bind:el={collabChipEl} ontoggle={toggleCollab} />
+              {/if}
               {#if showDevice}
                 <!-- 电脑：这个会话连着哪台（它要看屏幕、动你的电脑时用哪台）；贴着芯片弹小菜单，同模型 / 档位 -->
                 <button
@@ -889,6 +929,10 @@
       </div>
     </div>
     <!-- 放在输入框外：.agy-cbox 是尺寸容器（container），里面的 fixed 弹层会被它截成相对定位 -->
+    <!-- 协作芯片的卡：同理挂在输入框外（.agy-composer-inner 相对定位、不裁切），自己量芯片的位置从它上面长出来 -->
+    {#if collabOpen && collabSpace}
+      <CollabPop anchor={collabChipEl} agent="agy" sessionId={agy.sessionId || ''} space={collabSpace} dark={agyIsDark()} onopen={(id) => openAgySession(id)} onclose={() => { collabOpen = false; }} />
+    {/if}
     {#if attachMenuOpen}
       <AgyAttachMenu
         anchorEl={addBtnEl}
@@ -1376,7 +1420,7 @@
   .model-grp {
     display: inline-flex;
     align-items: center;
-    min-width: 64px;
+    min-width: 0;
     flex: 0 1 auto;
     border-radius: 8px;
     transition: background var(--ag-dur-micro) var(--ag-ease-std);
@@ -1402,14 +1446,18 @@
   }
   .effort-txt:hover,
   .effort-txt.on { color: var(--ag-on-sub); opacity: 1; }
+  /* 速度档：档位后面的闪电（13px，和档位字同色）；Ultrafast 两枚错叠 */
+  .spd { display: inline-grid; width: 13px; height: 13px; margin-left: 4px; flex: none; }
+  .spd.solo { margin-left: 0; }
+  .spd :global(svg) { width: 13px; height: 13px; }
 
+  /* 模型名放不下：右缘渐隐 + 循环滚动播放（lib/chipMarquee.js），不用省略号；档位永远显示全 */
   .chip-txt {
     font-weight: 500;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 164px;
-    min-width: 0;
+    min-width: 2.5em;
   }
 
   /* 不透明圆底只盖到仪表环外沿（34px 仪表的环外沿 ≈ 13.7px）：发送键从环沿后面探出来，而不是从一块看不见的 36px 圆后面 */
@@ -1470,7 +1518,7 @@
   }
   /* 按输入框自身宽度收：窄时芯片收紧、档位字号略小；模型名始终保留 */
   @container agy-cbox (max-width: 420px) {
-    .agy-cbox-bar { gap: 2px; padding: 5px 6px 7px; }
+    .agy-cbox-bar { gap: 2px; padding: 5px 6px 7px; --co-chip-px: 5px; --co-chip-fs: 12px; }
     .agy-chip { padding: 0 5px; gap: 3.5px; font-size: 12px; }
     .effort-txt { font-size: 12px; padding-right: 7px; }
     .model-grp { flex: 1 1 auto; min-width: 0; }
@@ -1489,12 +1537,13 @@
   :global(.agy-root.ag-compact) .agy-chip { height: 36px; font-size: 13px; gap: 4px; padding: 0 3px 0 4px; }
   :global(.agy-root.ag-compact) .agy-chip.model { padding-right: 0; max-width: 100%; }
   :global(.agy-root.ag-compact) .effort-txt { height: 36px; font-size: 13px; padding-right: 4px; }
-  /* 发送 / 停止键出来后位置更紧：模型名必须留全，让路的是档位——放不下时它整个折到第二行、被这一行的高度裁掉
-     （折行 + 定高 + 裁切），而不是把模型名或档位截成半个词 */
-  :global(.agy-root.ag-compact) .model-grp { flex-wrap: wrap; height: 36px; overflow: hidden; align-content: flex-start; }
+  /* 发送 / 停止键出来后位置更紧：档位永远显示全（12-06 起不再折行裁掉档位），让路的只是模型名——
+     它收窄后右缘渐隐、自己循环滚动播放，看得到全名 */
+  :global(.agy-root.ag-compact) .model-grp { flex: 1 1 auto; min-width: 0; }
   :global(.agy-root.ag-compact) .dev-dot { width: 6px; height: 6px; }
   :global(.agy-root.ag-compact) .agy-att-strip { padding: 14px 14px 0; }
   @media (max-width: 599px), (hover: none) {
+    .agy-cbox-bar { --co-chip-on: transparent; }
     .agy-chip:hover, .agy-chip.on,
     .model-grp:hover, .model-grp.on { background: transparent; }
     .agy-gauge-btn:hover,

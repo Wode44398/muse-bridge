@@ -12,13 +12,18 @@ import { registerCodexModelRoutes } from './routes/models.mjs';
 import { registerCodexAssetRoutes } from './routes/assets.mjs';
 import { registerCodexHubRoutes } from './hub/router.mjs';
 import { startPool, registerVirtualAccount } from './pool/index.mjs';
-import { listAccounts } from './pool/accounts.mjs';
+import { listAccounts, activeAccountId } from './pool/accounts.mjs';
+import { homeOfId } from './pool/index.mjs';
 import { loggedIn } from './pool/router.mjs';
 import { HUB_ID, hubThreadRoute, hubAvailable } from './hub/provider.mjs';
 import { registerDownloadedCli, warmIfEnabled } from './runtime/startup.mjs';
 import { wireAccountLifecycle } from './lifecycle.mjs';
 import { codexLive } from './live.mjs';
+import { codexCollabDriver } from './collab.mjs';
+import './collab-memory.mjs';   // 共用记忆：开工建目录、轮末写入回执（登记在轮边界钩子上）
 import { codexAgentOps } from './agent-ops.mjs';
+import { codexUsageSource } from './usage.mjs';
+import { codexHarness } from './runtime/harness.mjs';
 import { setCodexHubProbe } from '@bridge/core/runtime/model-hub/overview.mjs';
 
 // 要找到 Codex CLI（CODEX_BIN / 本机已装的 Codex / 下载器装的）。
@@ -28,6 +33,11 @@ export function runnable() { return codexInstalled(); }
 export function codexAuthed() {
   if (process.env.OPENAI_API_KEY) return true;
   return listAccounts().some((a) => !a.disabled && loggedIn(a));
+}
+
+// 记忆板的「常驻上下文」：Codex 用户级 AGENTS.md 在哪个 CODEX_HOME（号池当前激活的那个号；核心经 getModule('codex') 取）
+export function handbookHome() {
+  try { return homeOfId(activeAccountId()) || null; } catch { return null; }
 }
 
 export function register(router, { authOk, identify }) {
@@ -52,8 +62,13 @@ export function startup() {
 // 这个身份在跑的 Codex 轮与在等人的卡（GET /api/active 与总线 hello 的 ext）
 export function live(ctx) { return codexLive(ctx); }
 
-// bridge 的 agent 操作（sessions.* / chat.* 带 agent:'codex'）落到这里，见 src/modules/registry.mjs 的 agentOps
-export const agentOps = { codex: codexAgentOps };
+// 跨 agent 协作的驱动（读侧）：在跑表与工作空间表据此并进 Codex，见核心 src/collab/drivers.mjs。
+// ops = bridge 的 agent 操作（sessions.* / chat.* 带 agent:'codex'）落到这里（第 3 期起从顶层 agentOps 收进来，见 src/modules/registry.mjs）
+export const collab = { codex: { ...codexCollabDriver, ops: codexAgentOps } };
+// 设置 › 用量（核心 src/runtime/usage-stats/）：各号 CODEX_HOME 里的 rollout
+export const usage = { codex: codexUsageSource };
+// 设置 › Codex › 运行组件（核心 src/runtime/harness-version/）：在用的 Codex 程序版本、官方最新版、手动更新
+export const harness = { codex: codexHarness };
 
 // POST /api/chat agent:'codex'
 export const chat = { codex: codexChatEntry };

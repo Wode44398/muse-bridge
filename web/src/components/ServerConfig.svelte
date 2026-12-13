@@ -11,12 +11,15 @@
   import { getServerBase } from '../lib/server.js';
   import { sysTheme } from '../lib/onboard/theme.svelte.js';
   import { enter, ghostOut } from '../lib/onboard/motion.js';
+  import { pushBackLayer } from '../lib/nav.js';
 
   // 地址失效（以前填过）时直接进手填，方便改地址；「返回」回到首屏，重新扫码
   const stale = !!getServerBase();
   let screen = $state(stale ? 'manual' : 'first');
   let dx = $state(0);
   function go(s, dir) { dx = dir * 24; screen = s; }
+  // 系统返回：手填页回首屏（同页上那颗「返回」）；首屏已经是底，再按就退到后台
+  $effect(() => { if (screen === 'manual') return pushBackLayer(() => go('first', -1), { name: 'server-config-manual' }); });
   function scan() { ui.pairScan = { mode: 'connect' }; }
 </script>
 

@@ -13,6 +13,22 @@ export function runTurnStart(ctx, gen, info) {
   for (const fn of starts) { try { fn(ctx, gen, info); } catch (e) { console.error('[codex] 轮开跑钩子出错：', e?.message || e); } }
 }
 
+// 认领的轮（Codex 自己续跑）开工时按「不是真人发话」处理；之后认出它其实是用户在 Codex 里排队的那条（D9）时补一次：
+// fn(ctx, gen)。只给会话协作、拉取请求这类「真人发话就清零计数」的用；开工回调本身不重跑。
+const userTurns = new Set();
+export function onCodexUserTurn(fn) { userTurns.add(fn); return () => userTurns.delete(fn); }
+export function runUserTurn(ctx, gen) {
+  for (const fn of userTurns) { try { fn(ctx, gen); } catch (e) { console.error('[codex] 真人发话钩子出错：', e?.message || e); } }
+}
+
+// 活的轮里一个改文件条目完成（补丁已经落盘）的那一刻：fn(ctx, gen, tool)，tool = { kind:'file_change', id, status:'completed', changes }。
+// 由 agents/codex/stream.mjs 在映射到这个条目时同步调（bridge 开的轮与认领的续跑轮共用；历史条目不经过那里）。共用记忆的即时回执用
+const fileChanges = new Set();
+export function onCodexFileChange(fn) { fileChanges.add(fn); return () => fileChanges.delete(fn); }
+export function runFileChange(ctx, gen, tool) {
+  for (const fn of fileChanges) { try { fn(ctx, gen, tool); } catch (e) { console.error('[codex] 改文件钩子出错：', e?.message || e); } }
+}
+
 export function runTurnEnd(ctx, gen, info) {
   for (const fn of ends) {
     try { Promise.resolve(fn(ctx, gen, info)).catch((e) => console.error('[codex] 轮收尾钩子出错：', e?.message || e)); }

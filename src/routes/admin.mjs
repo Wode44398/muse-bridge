@@ -536,7 +536,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     if (!settingsGate(req, res)) return;
     // apiKeyMode：现在是不是走按量 API Key（'env' / 'desktop' 号池令牌不生效、'config' 号池里加了令牌就改用订阅号、
     // 'config-unused' config.json 里的 key 因号池有令牌没在用、'' 没走 key），见 claude-account.mjs
-    J(res, { accounts: claudeAccounts.listAccounts(), apiKeyMode: claudeAccounts.apiKeyMode() });
+    J(res, { accounts: claudeAccounts.listAccounts(), apiKeyMode: claudeAccounts.apiKeyMode(), localAuthed: claudeAccounts.localAuthed() });
   });
   // 逐号用量（5 小时 / 每周 / Fable 周限额）：来自 Claude Code 真实请求带回的额度信息，闲置的号是上次使用时的数据
   // （source:'last-use'）；配了 overlay 的用量来源就交给它（见 account-usage.mjs）。?force=1 强刷。

@@ -6,12 +6,15 @@
   // 底部仅在确有已隐藏会话时才显示恢复入口，保持界面克制干净。
   // 插件工作区外观（共用文件夹）：有外观的组整组收进底板，标题右端头像组（悬停 / 长按出共用卡）、标题下状态行、底部 footer、
   // 会话行首「谁开的」；文件夹菜单接插件项。画法在各自组件里，进场 / 退场 / 飞行编排在 lib/agy/decor-flight.svelte.js。
-  import { untrack } from 'svelte';
+  // 全 agent 协作（第二批）：文件夹是协作空间时，文件夹行右侧出「和谁共用」（SpaceBadge，收起时带计数），工作组在侧栏里成块
+  //（SideGroups）——一页问一次数据层怎么摆（planPage），每个文件夹先套摆法、再截前 8 条（块算一行）。内置协作空间的文件夹上
+  // 不画旧插件的外观（内置优先）；不是协作空间的文件夹与原来逐字相同。
+  import { onMount, untrack } from 'svelte';
   import { closePage } from '../../lib/pageMorph.js';
   import { openSettings } from '../../lib/settingsNav.svelte.js';
   import { rootScreen } from '../../lib/state.svelte.js';
   import { isPageWindow } from '../../lib/windowPage.svelte.js';
-  import { pointer } from '../../lib/layout.svelte.js';
+  import { pointer, layout } from '../../lib/layout.svelte.js';
   import {
     agy,
     newAgyChat,
@@ -22,8 +25,19 @@
     reorderAgyProjects,
     refreshHiddenSessions,
     openAgySession,
+    renameAgySession,
   } from '../../lib/agy/store.svelte.js';
   import { groupSessionsByProjectAndTime, moveOrderPath, normCmpDir } from '../../lib/agy/logic.js';
+  import { toggleAgyCollabSpace } from '../../lib/agy/workspace-actions.js';
+  import { spaceSwitch } from '../../lib/collab/spaceSwitch.svelte.js';   // 文件夹菜单里的「设为 / 取消协作空间」（判断四个分页共用）
+  import { collabFolders, collabPlansByKey, peekArranged, blockSessionMenu } from '../../lib/agy/session-groups.js';
+  import { setAgyFavorite, purgeAgySession } from '../../lib/agy/session-manage.js';
+  import { usePages, planPage, arrangeRows, groupOf } from '../../lib/collab/pages.svelte.js';
+  import SideGroups from '../collab/inpage/SideGroups.svelte';
+  import SpaceBadge from '../collab/inpage/SpaceBadge.svelte';
+  import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 文件夹名 / 搜索结果标题放不下：右缘渐隐，不出省略号
+  import { askRename } from '../../lib/renamePrompt.js';
+  import { agyIsDark } from '../../lib/agy/theme-toggle.js';
   import { agyApi } from '../../lib/agy/api.js';
   import { highlightParts, contentHitsOf, contentQueryOf } from '../../lib/agy/content-search.js';
   import { bindAgySessionManageBus } from '../../lib/agy/session-manage.js';
@@ -38,9 +52,13 @@
     isAgyChatRef,
     isAgyProjRef,
     makeAgyDragGhost,
+    AGY_CHAT_REF,
+    CHAT_GHOST_IC,
+    canQuoteAgy,
+    quoteAgySession,
   } from '../../lib/agy/chat-quote.svelte.js';
   import { drag, dragPayload, beginDrag, makeHold, dropZone, dragScrollGuard } from '../../lib/dragdrop.svelte.js';
-  import { t } from '../../lib/i18n.js';
+  import { t, tc } from '../../lib/i18n.js';
   import { agySubagents } from '../../lib/agy/subagents.svelte.js';
   import { computeBgWait } from '../../lib/agy/run-status.js';
   import SessionRow from './SessionRow.svelte';
@@ -60,12 +78,21 @@
   import { decorFx, trackDecor, shownDecor } from '../../lib/agy/decor-flight.svelte.js';
   import { cardHoverIn, cardHoverOut, cardPin, closeCard } from '../../lib/agy/decor-card.svelte.js';
   import { decorKey, duoPeers, pluginMenuEntries } from '../../lib/agy/decor-view.js';
+  import { originOf } from '../../lib/collabFamily.svelte.js';
+  import { relayTitle } from '../../lib/collabRelayText.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   bindAgySessionManageBus();
 
   const { wide = false, onCollapse = null } = $props();
 
   const GROUP_PEEK = 8;
+  // 会话行首「谁开的」的标题：开它的是另一条 Antigravity 会话时从列表里取（改过名也跟着），取不到或是别家时用链接里记的父会话标题
+  const originTitleOf = (o) => {
+    if (!o) return '';
+    const own = o.agent === 'agy' ? agy.sessions.find((s) => s.sessionId === o.sessionId)?.title || '' : '';
+    return relayTitle(own || o.title || '');
+  };
   const canExitToHome = $derived(rootScreen() !== 'agy' && !isPageWindow());
 
   let asideEl = $state(null);
@@ -75,6 +102,10 @@
   let moreProjectsOpen = $state(false);
   let menuSid = $state('');
   let favCollapsed = $state(false);
+  // 「对话」区（不属于任何项目 / 文件夹的会话）：默认只露最近 CHAT_PEEK 条，同 Claude 侧栏的临时对话区
+  let chatsCollapsed = $state(false);
+  let chatsExpanded = $state(false);
+  const CHAT_PEEK = 5;
   let wsMenu = $state(null);
 
   // —— 工作空间拖动排序 + 拖出抽屉引用文件夹 ——
@@ -122,6 +153,9 @@
     }) : [];
     return buildSidebarWorkspaceMenu({
       pgrp,
+      // 协作空间那一项此刻是哪一种（跟着协作总览变；这套功能没开、这个文件夹没有目录时为 null，不出这一项）
+      collab: pgrp.path ? spaceSwitch('agy', { ...(pgrp.projectId ? { id: String(pgrp.projectId) } : {}), path: pgrp.path, name: pgrp.name }) : null,
+      onCollab: (arg) => toggleAgyCollabSpace(arg),
       projects: agy.projects,
       recentDirs: agy.recentDirs,
       defaultCwd: agy.defaultCwd,
@@ -139,7 +173,8 @@
     const list = decorOf('agy');
     trackDecor(list.flatMap((d) => d.items), workspaceUi.loaded.agy);
   });
-  const decorOfGroup = (pgrp) => (pgrp?.path ? shownDecor(decorFor('agy', pgrp.path), pgrp.path) : null);
+  // 内置协作空间的文件夹上不画旧插件的外观（同一个文件夹上两套「和谁共用」只留内置的）；别的文件夹照旧
+  const decorOfGroup = (pgrp) => (pgrp?.path && !spaceFor(pgrp) ? shownDecor(decorFor('agy', pgrp.path), pgrp.path) : null);
   const decorCtx = (decor, pgrp) => ({ plugin: decor.plugin, path: pgrp.path, agent: 'agy', projectId: pgrp.projectId || null });
   const wsMenuDecor = $derived(wsMenu ? decorOfGroup(wsMenu.pgrp) : null);
   const wsMenuSub = $derived.by(() => {
@@ -171,6 +206,12 @@
     searchOn = false;
     searchEl?.blur();
   }
+  // 系统返回：侧栏看得见时（常驻列，或手机抽屉拉开着），搜索、行菜单开着就各占一层——先退它们，再轮到收抽屉
+  const sideSeen = $derived(layout.side || agy.drawerOpen);
+  const searchLayer = $derived(searchOn && sideSeen);
+  $effect(() => { if (searchLayer) return pushBackLayer(closeSearch, { name: 'agy-search' }); });
+  const rowMenuLayer = $derived(!!menuSid && sideSeen);
+  $effect(() => { if (rowMenuLayer) return pushBackLayer(() => { menuSid = ''; }, { name: 'agy-row-menu' }); });
   function clearOrClose() {
     if (!query) { closeSearch(); return; }
     query = '';
@@ -272,10 +313,25 @@
   const hasQuery = $derived(Boolean(query.trim()));
   const showContent = $derived(Boolean(contentQueryOf(query)));
   const favClosed = $derived(!hasQuery && favCollapsed);
+  const currentIsChat = $derived(Boolean(agy.sessionId && grouped.standalone.some((s) => s.sessionId === agy.sessionId)));
+  const chatsClosed = $derived(!hasQuery && chatsCollapsed && !currentIsChat);
+  const chatItems = $derived.by(() => {
+    const all = grouped.standalone;
+    if (hasQuery || chatsExpanded || all.length <= CHAT_PEEK) return all;
+    const head = all.slice(0, CHAT_PEEK);
+    const cur = agy.sessionId && all.slice(CHAT_PEEK).find((s) => s.sessionId === agy.sessionId);
+    return cur ? [...head, cur] : head;
+  });
+
+  function startNewChatStandalone(ev) {
+    ev?.stopPropagation?.();
+    newAgyChat({ standalone: true });
+    agy.drawerOpen = false;
+  }
   const currentInMore = $derived(Boolean(
     agy.sessionId && grouped.moreProjects.some((g) => groupHasCurrent(g))
   ));
-  const projDragging = $derived((agySideDrag.kind === 'project' || !!touchProjPath) && !hasQuery);
+  const projDragging = $derived((agySideDrag.kind === 'project' || (!!touchProjPath && drag.moved)) && !hasQuery);
   const showMoreList = $derived(moreProjectsOpen || currentInMore || projDragging);
   const allRealProjects = $derived([...grouped.primaryProjects, ...grouped.moreProjects]);
   const visibleRealCount = $derived(grouped.primaryProjects.length + (showMoreList ? grouped.moreProjects.length : 0));
@@ -371,7 +427,7 @@
   };
   const touchIns = $derived(touchProjPath && drag.overKey === 'agy-proj-order' ? insIndexAt(listAt(drag.x, drag.y), drag.y) : -1);
   const insShown = $derived(touchProjPath ? touchIns : insAt);
-  const liftedProjPath = $derived(agySideDrag.kind === 'project' ? agySideDrag.path : touchProjPath);
+  const liftedProjPath = $derived(agySideDrag.kind === 'project' ? agySideDrag.path : drag.moved ? touchProjPath : '');
 
   function flatItems(pgrp) {
     return (pgrp.timeGroups || []).flatMap((tg) => tg.items);
@@ -405,13 +461,140 @@
     agy.drawerOpen = false;
   }
 
-  function visibleItems(pgrp) {
-    const all = flatItems(pgrp);
-    if (hasQuery || expandedProjects[pgrp.key] || all.length <= GROUP_PEEK) return all;
-    const head = all.slice(0, GROUP_PEEK);
-    const cur = agy.sessionId && all.slice(GROUP_PEEK).find((s) => s.sessionId === agy.sessionId);
-    return cur ? [...head, cur] : head;
+  // —— 全 agent 协作：工作组在侧栏里成块 ——
+  // 页内视图要有人在用才派生（数据层 usePages）；一页问一次摆法，交【全部】文件夹、每个文件夹的【全部】会话（约定 ①）。
+  // 搜索时只留文件夹行的标识、不摆块（结果是逐条的会话）。功能没开、不是协作空间的文件夹，摆法是空的——行与原来逐字相同。
+  onMount(() => usePages());
+  const collabPlans = $derived(collabPlansByKey(grouped.byProject, planPage('agy', collabFolders(grouped.byProject)), { blocks: !hasQuery }));
+  const planFor = (pgrp) => collabPlans.get(pgrp.key) || null;
+  // 本页有没有文件夹落在协作空间里：没有就不去问「这条会话在哪个组」——问了要读页内视图，侧栏会随每次总线事件整棵重算
+  const collabAny = $derived([...collabPlans.values()].some((p) => p && p.space));
+  function spaceFor(pgrp) { return planFor(pgrp)?.space || null; }
+
+  // 先套摆法（锚点那条换成块、其余组员摘掉、活动但本页没有会话的组排最前），再截前 8 条：块算一行；
+  // 当前打开的会话落在截掉的那段里时补在末尾（它在某个块里就补那个块）
+  function visibleRows(pgrp) {
+    const all = arrangeRows(planFor(pgrp), flatItems(pgrp), (s) => s.sessionId);
+    if (hasQuery) return { shown: all, rest: 0, total: all.length };
+    const cur = agy.sessionId || '';
+    const gid = cur && collabAny ? groupOf('agy', cur)?.id || '' : '';
+    return { ...peekArranged(all, { limit: GROUP_PEEK, expanded: !!expandedProjects[pgrp.key], currentId: cur, currentGid: gid }), total: all.length };
   }
+
+  // 块里本页这一家的会话：点了走原来的打开函数；长按 / 右键出会话行「…」里除「隐藏对话」之外的几项（块照组的真实成员画、
+  // 不受本页隐藏影响，块里不给隐藏；块里没有行可以就地改名，改名弹改名框）
+  const openBlockSession = (id) => openAgySession(id);
+  let blockMenu = $state(null);
+  let blockMenuTok = 0;
+  let blockMenuNext = null;   // 删除点了第一次：这张收起之后接着开的那张（「确认删除」）
+  function openBlockMenu(info, at = {}) {
+    if (!info || !info.mine || !info.sessionId) return;
+    menuSid = '';
+    wsMenu = null;
+    blockMenu = {
+      tok: ++blockMenuTok,
+      sessionId: info.sessionId,
+      title: info.title || '',
+      point: at.x != null && at.y != null ? { x: at.x, y: at.y } : null,
+      anchorEl: at.el || null,
+      confirm: false,
+    };
+  }
+  // 块里本页的会话也能拖去引用（同 SessionRow：鼠标 HTML5 拖拽 / 手指长按拿起，原地松手 = 块里那张菜单），
+  // 别的会话拖到它上面松手 = 切过去并引用进它
+  let blockLift = $state('');      // 手指拎着的块内会话 id
+  let blockOver = $state('');      // 鼠标拖着别的会话、正停在它上面的块内会话 id
+  const blockHold = makeHold();
+  $effect(() => { if (!drag.on && blockLift) blockLift = ''; });
+  async function quoteIntoBlock(sid, rec) {
+    if (sid !== agy.sessionId) await openAgySession(sid);
+    quoteAgySession(rec);
+  }
+  function blockDnd(target) {
+    const sid = target?.sessionId;
+    if (!sid) return null;
+    const row = agy.sessions.find((s) => s.sessionId === sid) || null;
+    const title = relayTitle(row?.title || '') || target.title || t('未命名对话');
+    const cwd = row?.cwd || '';
+    return {
+      draggable: mouseDnd ? 'true' : 'false',
+      ondragstart: (ev) => {
+        if (!mouseDnd) { ev.preventDefault(); return; }
+        ev.stopPropagation();
+        try {
+          ev.dataTransfer.setData(AGY_SIDE_DT, JSON.stringify({ kind: 'session', id: sid }));
+          ev.dataTransfer.effectAllowed = 'copy';
+        } catch {}
+        makeAgyDragGhost(ev, title, 'session');
+        beginAgyMouseDrag({ kind: 'session', id: sid, title, cwd, path: '' });
+      },
+      ondragend: () => { endAgyMouseDrag(); blockOver = ''; },
+      ondragover: (ev) => {
+        const rec = getRawAgySideDrag();
+        if (!rec || rec.kind !== 'session' || !canQuoteAgy(rec.id, sid)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        try { ev.dataTransfer.dropEffect = 'copy'; } catch {}
+        blockOver = sid;
+      },
+      ondragleave: (ev) => { if (blockOver === sid && !ev.currentTarget.contains(ev.relatedTarget)) blockOver = ''; },
+      ondrop: (ev) => {
+        const rec = getRawAgySideDrag();
+        if (!rec || rec.kind !== 'session' || !canQuoteAgy(rec.id, sid)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        blockOver = '';
+        quoteIntoBlock(sid, { id: rec.id, title: rec.title, cwd: rec.cwd });
+      },
+      onpointerdown: (ev) => {
+        if (ev.pointerType === 'mouse') return;
+        const el = ev.currentTarget;
+        blockHold.arm(ev, (f) => {
+          const ok = beginDrag({ type: AGY_CHAT_REF, id: sid, name: title, cwd }, {
+            x: f.x, y: f.y, pointerId: f.pointerId, pointerType: f.pointerType, sourceEl: f.el,
+            ghost: { name: title, iconHtml: CHAT_GHOST_IC },
+            onStay: () => openBlockMenu({ ...target, mine: true }, { x: f.x, y: f.y, el }),
+          });
+          if (ok) blockLift = sid;
+        });
+      },
+      onpointermove: (ev) => blockHold.track(ev),
+      onpointerup: () => blockHold.disarm(),
+      onpointercancel: () => blockHold.disarm(),
+      acts: [[dropZone, {
+        key: 'agy-sess:' + sid,
+        label: t('引用到「{title}」', { title }),
+        effect: 'copy',
+        accept: (pl) => isAgyChatRef(pl) && pl.id !== sid,
+        drop: (pl) => quoteIntoBlock(sid, { id: pl.id, title: pl.name, cwd: pl.cwd || '' }),
+      }]],
+      lifted: (agySideDrag.kind === 'session' && agySideDrag.id === sid) || (blockLift === sid && drag.moved),
+      over: blockOver === sid || drag.overKey === 'agy-sess:' + sid,
+    };
+  }
+  async function renameBlockSession(sid, cur) {
+    const next = await askRename(cur, { title: t('重命名'), dark: agyIsDark() });
+    if (next != null && next.trim()) await renameAgySession(sid, next.trim());
+  }
+  const blockMenuItems = $derived.by(() => {
+    const m = blockMenu;
+    if (!m) return [];
+    const sid = m.sessionId;
+    const row = agy.sessions.find((s) => s.sessionId === sid) || null;
+    return blockSessionMenu({
+      favorite: !!row?.favorite,
+      confirm: m.confirm,
+      onFavorite: (v) => setAgyFavorite(sid, v),
+      onRename: () => renameBlockSession(sid, row?.customTitle || relayTitle(row?.title || '') || m.title),
+      // 删除点两次：第一次在原处再开一张，那一项变成「确认删除」
+      // 菜单先收起再执行这一项；不演动效时收起是同步的（这时 blockMenu 已经空了，直接开）
+      onDelete: (sure) => {
+        if (sure) { purgeAgySession(sid); return; }
+        const next = { ...m, tok: ++blockMenuTok, confirm: true };
+        if (blockMenu) blockMenuNext = next; else blockMenu = next;
+      },
+    });
+  });
 
   async function openHiddenSheet() {
     await refreshHiddenSessions();
@@ -471,7 +654,7 @@
       type="button"
       class="sb-new"
       tabindex={searchOn ? -1 : 0}
-      onclick={() => { newAgyChat(); agy.drawerOpen = false; }}
+      onclick={() => { newAgyChat({ entry: true }); agy.drawerOpen = false; }}
     >
       <svg class="sb-ico" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.add} /></svg>
       <span class="sb-new-lab">{t('新建对话')}</span>
@@ -520,6 +703,8 @@
         {item}
         gutter={!!decor}
         by={decor ? sessionMark('agy', item.sessionId)?.by || '' : ''}
+        origin={originOf('agy', item.sessionId)}
+        originTitle={originTitleOf(originOf('agy', item.sessionId))}
         isCurrent={agy.sessionId === item.sessionId}
         isLive={activeSet.has(item.sessionId) || (agy.sessionId === item.sessionId && agy.busy)}
         pending={agy.pendingSessions[item.sessionId] || ''}
@@ -537,6 +722,46 @@
     {:else if grouped.total === 0}
       <div class="sb-empty" class:compact={showContent}>{query ? t('没有匹配的对话') : t('还没有对话')}</div>
     {:else}
+      <!-- 对话区：不属于任何项目 / 文件夹的会话（官方客户端的「会话」区），平铺、最近的在上；在文件夹组之外单算 -->
+      {#if grouped.standalone.length > 0 && !projDragging}
+        <section class="sb-group">
+          <div class="sb-group-bar">
+            <button
+              type="button"
+              class="sb-group-head"
+              onclick={() => { chatsCollapsed = !chatsClosed; }}
+              aria-expanded={!chatsClosed}
+            >
+              <span class="msr gchev" class:closed={chatsClosed}>expand_more</span>
+              <span class="gname">{tc('侧栏分组', '对话')}</span>
+            </button>
+            <button
+              type="button"
+              class="sb-group-add"
+              onclick={startNewChatStandalone}
+              title={t('新建对话（不进文件夹）')}
+              aria-label={t('新建对话（不进文件夹）')}
+            >
+              <span class="msr">add</span>
+            </button>
+          </div>
+          {#if !chatsClosed}
+            {#each chatItems as item (item.sessionId)}
+              {@render sessionRow(item)}
+            {/each}
+            {#if grouped.standalone.length > chatItems.length && !hasQuery}
+              <button type="button" class="sb-peek" onclick={() => { chatsExpanded = true; }}>
+                {t('再显示 {n} 条', { n: grouped.standalone.length - chatItems.length })}
+              </button>
+            {:else if chatsExpanded && grouped.standalone.length > CHAT_PEEK && !hasQuery}
+              <button type="button" class="sb-peek" onclick={() => { chatsExpanded = false; }}>
+                {t('收起')}
+              </button>
+            {/if}
+          {/if}
+        </section>
+      {/if}
+
       {#if grouped.favorites.length > 0 && !projDragging}
         <section class="sb-group">
           <div class="sb-group-bar">
@@ -560,8 +785,9 @@
 
       {#snippet projectGroupBlock(pgrp, orderIdx)}
         {@const closed = isGroupCollapsed(pgrp)}
-        {@const items = closed ? [] : visibleItems(pgrp)}
-        {@const restCount = pgrp.count - items.length}
+        {@const space = spaceFor(pgrp)}
+        {@const vis = closed ? null : visibleRows(pgrp)}
+        {@const restCount = vis ? vis.rest : 0}
         {@const canDragProj = !pgrp.unassigned && !!pgrp.path}
         {@const isLifted = canDragProj && liftedProjPath && sameDirPath(liftedProjPath, pgrp.path)}
         {@const decor = decorOfGroup(pgrp)}
@@ -570,6 +796,7 @@
           class="sb-group"
           class:decor={!!decor}
           class:collab={!!decor?.panel}
+          class:space={!!space}
           class:entering={!!dkey && !!decorFx.entering[dkey]}
           class:leaving={!!dkey && !!decorFx.leaving[dkey]}
           class:flying={!!dkey && !!decorFx.flying[dkey]}
@@ -599,13 +826,13 @@
               aria-expanded={!closed}
             >
               <span class="msr gchev" class:closed>expand_more</span>
-              <span class="gname">{pgrp.name}</span>
+              <span class="gname" use:fadeOverflow>{pgrp.name}</span>
               {#if pgrp.pinned}
                 <span class="gpin" title={t('已置顶')} aria-label={t('已置顶')}>
                   <AgyPinIcon filled size={11} />
                 </span>
               {/if}
-              {#if pgrp.parentHint}<span class="ghint">{pgrp.parentHint}</span>{/if}
+              {#if pgrp.parentHint}<span class="ghint" use:fadeOverflow>{pgrp.parentHint}</span>{/if}
             </button>
             {#if decor}
               {@const dOpen = decorFor('agy', pgrp.path)?.open}
@@ -626,6 +853,11 @@
                 <AgyPeerDuo peers={duoPeers(decor)} busy={decor.busy} size={20} cut={decor.panel ? 'var(--ag-box)' : 'var(--ag-side-bg)'} />
               </span>
             {/if}
+            {#if space}
+              <!-- 协作空间：和谁共用；文件夹收起时再带此刻的计数（不是协作空间时这里什么都没有） -->
+              <!-- 点这些标志 = 展开 / 收起；桌面上行尾的「＋」平时不占位、悬停才把标志往左挤，手机上这一行不出箭头（维护者 12-10） -->
+              <span class="sb-cbadge"><SpaceBadge agent="agy" {space} counts={closed} expanded={!closed} ontoggle={() => toggleProjectGroup(pgrp)} dark={agyIsDark()} /></span>
+            {/if}
             {#if !pgrp.unassigned && (pgrp.path || pgrp.projectId) && !projDragging}
               <button
                 type="button"
@@ -644,14 +876,19 @@
           {/if}
 
           {#if !closed}
-            {#each items as item (item.sessionId)}
-              {@render sessionRow(item, decor)}
+            {#each vis.shown as it (it.key)}
+              {#if it.kind === 'group'}
+                <!-- 工作组块：锚点那条会话原位换成块（键不变），本页其余组员收在块里 -->
+                <div class="sb-cgroup"><SideGroups agent="agy" gids={[it.gid]} selected={agy.sessionId || ''} dark={agyIsDark()} onopen={openBlockSession} onmenu={openBlockMenu} dnd={blockDnd} /></div>
+              {:else}
+                {@render sessionRow(it.row, decor)}
+              {/if}
             {/each}
             {#if restCount > 0 && !hasQuery}
               <button type="button" class="sb-peek" onclick={() => { expandedProjects[pgrp.key] = true; }}>
                 {t('再显示 {n} 条', { n: restCount })}
               </button>
-            {:else if expandedProjects[pgrp.key] && pgrp.count > GROUP_PEEK && !hasQuery}
+            {:else if expandedProjects[pgrp.key] && vis.total > GROUP_PEEK && !hasQuery}
               <button type="button" class="sb-peek" onclick={() => { expandedProjects[pgrp.key] = false; }}>
                 {t('收起')}
               </button>
@@ -730,7 +967,7 @@
             onclick={() => openContentHit(hit)}
             title={hit.cwd || hit.title}
           >
-            <span class="hit-title">{hit.title || t('未命名对话')}</span>
+            <span class="hit-title" use:fadeOverflow>{hit.title || t('未命名对话')}</span>
             <span class="hit-snip">
               <span class="hit-role">{hit.role === 'user' ? t('你') : 'Antigravity'}</span>
               {#each highlightParts(hit.snippet, contentFor) as part, i (i)}
@@ -782,6 +1019,18 @@
       items={wsMenuItems}
       onClose={() => { wsMenu = null; }}
     />
+  {/if}
+
+  {#if blockMenu}
+    {#key blockMenu.tok}
+      <AgyContextMenu
+        point={blockMenu.point}
+        anchorEl={blockMenu.anchorEl}
+        title={relayTitle(agy.sessions.find((s) => s.sessionId === blockMenu.sessionId)?.title || '') || blockMenu.title}
+        items={blockMenuItems}
+        onClose={() => { blockMenu = blockMenuNext; blockMenuNext = null; }}
+      />
+    {/key}
   {/if}
 
   <AgyDecorCard projectIdOf={projectIdOfPath} />
@@ -1148,7 +1397,7 @@
   .sb-group.collab > .sb-group-bar { margin-top: 0; }
   .sb-group.decor .sb-group-head { color: var(--ag-on-sub); }
   .sb-group.decor .sb-group-head:hover { color: var(--ag-on); }
-  .sb-duo { display: inline-flex; flex: none; margin: 0 3px 0 4px; padding: 2px; border-radius: 999px; cursor: default; -webkit-touch-callout: none; user-select: none; outline: none; transition: background var(--ag-dur-micro) var(--ag-ease-std); }
+  .sb-duo { display: inline-flex; flex: none; margin: 0 3px 0 -6px; padding: 2px; border-radius: 999px; cursor: default; -webkit-touch-callout: none; user-select: none; outline: none; transition: background var(--ag-dur-micro) var(--ag-ease-std); }
   .sb-duo.jumps { cursor: pointer; }
   .sb-duo.jumps:hover { background: var(--ag-hover); }
   .sb-duo:focus-visible { box-shadow: 0 0 0 2px var(--ag-accent-bd); }
@@ -1190,9 +1439,9 @@
     color: var(--ag-on-faint);
     opacity: 0.85;
   }
+  /* 文件夹名与它的上级提示：放不下时右缘渐隐（lib/fadeOverflow.js），不出省略号 */
   .gname {
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
   }
@@ -1202,7 +1451,6 @@
     font-weight: 400;
     max-width: 45%;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .gchev {
@@ -1212,9 +1460,14 @@
     flex: none;
   }
   .gchev.closed { transform: rotate(-90deg); }
+  /* 文件夹行的「＋」：露着时中心落在离行尾 17 那一列（同会话行的 ⋯），名字 / 标志停在它的笔画前 4px（「＋」笔画左缘离行尾 21，
+     往回收 12 抵掉名字那颗按钮的右内边距 6 与行间距 2）。
+     桌面上平时不占位（零宽）、悬停 / 键盘聚焦时长出来把名字和标志往左挤（原来只有协作空间的行这样，别的行平时也空着一格隐形的「＋」，
+     名字离行尾 32）；触屏常显（维护者 12-11） */
   .sb-group-add {
     width: 24px;
     height: 24px;
+    margin: 0 5px 0 -12px;
     border-radius: 6px;
     display: inline-flex;
     align-items: center;
@@ -1230,6 +1483,24 @@
   }
   .sb-group-add:hover { background: var(--ag-hover); color: var(--ag-on); }
   .sb-group-add .msr { font-size: 16px; }
+  /* 协作空间的文件夹行：「和谁共用」紧跟名字（离名字 4px），后面贴着「＋」（「＋」露着时离它的笔画 4px；
+     桌面上「＋」收起时标志最后一枚的中心落在离行尾 16.5） */
+  .sb-cbadge { flex: none; display: inline-flex; align-items: center; margin: 0 6px 0 -4px; }
+  .sb-group-bar > .sb-cbadge:empty { display: none; }
+  @media (hover: hover) {
+    .sb-group-add { width: 0; margin: 0; overflow: hidden; pointer-events: none;
+      transition: width .2s cubic-bezier(.3, .9, .3, 1), margin .2s cubic-bezier(.3, .9, .3, 1), opacity var(--ag-dur-micro) var(--ag-ease-std), background var(--ag-dur-micro) var(--ag-ease-std); }
+    .sb-group-bar:is(:hover, :has(:focus-visible)) > .sb-group-add { width: 24px; margin: 0 5px 0 -12px; pointer-events: auto; }
+    .sb-group-bar:has(> .sb-group-add) > .sb-cbadge { margin-right: 8px; transition: margin-right .2s cubic-bezier(.3, .9, .3, 1); }
+    .sb-group-bar:has(> .sb-group-add):is(:hover, :has(:focus-visible)) > .sb-cbadge { margin-right: 6px; }
+  }
+  @media (hover: none) {
+    /* 触屏：协作空间的文件夹不出展开箭头（点标志展开），箭头那一格留着，名字和别的文件夹对齐；「＋」照常 */
+    .sb-group.space > .sb-group-bar:has(:global(.co-sb)) .gchev { visibility: hidden; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sb-group-bar > .sb-cbadge, .sb-group-add { transition: none; } }
+  /* 工作组块：和会话行同一列（行有 1px 的上下间距） */
+  .sb-cgroup { margin: 1px 0; }
   .sb-more { margin-top: 10px; width: 100%; }
 
   .sb-peek {
@@ -1281,7 +1552,6 @@
     font-size: 13px;
     color: var(--ag-on-sub);
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .sb-hit.active .hit-title { color: var(--ag-on); }

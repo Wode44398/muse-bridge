@@ -12,6 +12,7 @@ import { hostedTiers, modelLimits, modelSpec, modelSupportsImages, modelSupports
 import { applyCustomThinking, floorTierWhenNoOff } from "../custom-tiers.ts";
 import { MK } from "../model-knowledge.ts";
 import { applyCustomParams } from "../custom-params.ts";
+import { effectiveSpeed, speedModelId } from "../speed-tier.ts";
 
 // 必须思考的型号上，旁路请求在输出上限之外多给的推理余量（实测最低档的推理用量在一百到几百 token）
 const SIDE_REASONING_HEADROOM = 2048;
@@ -214,6 +215,11 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
       }
       if (sendParallel && Array.isArray(body.tools) && body.tools.length && body.parallel_tool_calls === undefined) body.parallel_tool_calls = true;
       observeWire(turn, "openai", body);
+      // 速度档（模型中心网关）：想要的档在这个型号上生效的是 Fast / Ultrafast，就把档拼在型号名后面（<型号>@fast），网关去掉后缀、
+      // 带上 service_tier（Ultrafast 的 Chat 请求它翻成 Responses）。型号的 speeds 只有官方 OpenAI 的服务才有，每次请求现读目录与设置。
+      // 只在发出去的那一份上改：前缀判定器看的 body 不带后缀（换档不算提示词前缀变了，上游缓存也不受影响）
+      const tier = effectiveSpeed(cfg.speed?.() ?? "standard", modelSpec(cfg.provider, cfg.model)?.speeds);
+      const wireModel = speedModelId(String(body.model ?? cfg.model), tier);
       const url = `${baseUrl}/chat/completions`;
       const send = () =>
         fetchReconnect(url, {
@@ -223,7 +229,7 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
             // 自定义服务：鉴权方式（Bearer / 无……）和自定义请求头按服务设置
             ...(custom ? custom.headers : { authorization: `Bearer ${cfg.apiKey}` }),
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify(wireModel === body.model ? body : { ...body, model: wireModel }),
           signal,
           ...(custom?.noRedirect ? { redirect: "error" as const } : {}),
         });

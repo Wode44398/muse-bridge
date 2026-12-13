@@ -2,6 +2,8 @@
   "port": 8787,
   "token": "",
   "vaultPath": "D:\\Notes",
+  "usersRoot": "",
+  "systemDir": "",
   "model": "",
   "oauthToken": "",
   "vertexProject": "",

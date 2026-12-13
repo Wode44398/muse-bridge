@@ -23,7 +23,7 @@ import { to1M, claudeEffortOptions, splitUltracode, claudeSupportsFast } from '.
 import { billingUser, memberRules } from './quota.mjs';
 import { makeCostMeter } from './usage-ledger.mjs';
 import { noteTurnUsage } from './audit-log.mjs';
-import { claudeEngineEnv, activeAccountId, TOOL_DEFAULT_ENV } from './claude-account.mjs';
+import { claudeEngineEnv, activeAccountId, CLI_COMPAT_ENV, TOOL_DEFAULT_ENV } from './claude-account.mjs';
 import { routeBeforeQuery, noteLimitHit, reasonText } from './account-router.mjs';
 import { isUpstreamEnv, lastServedAccount } from './claude-upstream.mjs';
 import { claudeExtensionsFor, sharedExtensionDirs } from '../extensions.mjs';
@@ -33,8 +33,27 @@ import { addUsage } from '../users.mjs';
 import { PEER_OFF_ENV, PEER_OFF_SETTINGS } from './session-peers.mjs';   // 无人值守：跨会话通道关门
 import { makeKillGuardHook } from './kill-guard.mjs';
 import { cleanQueryOptions } from './claude-modes.mjs';
+import { claudeMemoryPlan, startClaudeMemory, memoryReceiptHooks } from '../agents/claude/collab-memory.mjs';   // 协作空间的共用记忆（第 5 期 M2）
+// 记忆内核的「这个会话在干活」登记（第 5 期审查：无头轮不在在跑表里，内核认不出它还在跑，没收尾就把它写的记忆定下并盖章）。
+// noteSessionWorking 由记忆内核导出；按命名空间导入、有才调——两边谁先合进来都不出错
+import * as collabMemory from '../collab/memory/index.mjs';
+let noteWorkingImpl = null;   // 测试注入（null = 用记忆内核的）
+/** 测试用：换掉「会话在干活」的登记函数（null = 复原）。 */
+export function _setNoteSessionWorkingForTest(fn) { noteWorkingImpl = typeof fn === 'function' ? fn : null; }
+// 第四个参数 { cwd }：这一轮的工作目录。内核拿它判这一轮在不在某个协作空间里；不给就去问驱动的 sessionCwd，
+// 而无头轮不在驱动的表里——它用命令行写的记忆会被记成外部（第 5 期复核）
+function noteSessionWorking(ctx, ref, working) {
+  try {
+    const fn = noteWorkingImpl || (typeof collabMemory.noteSessionWorking === 'function' ? collabMemory.noteSessionWorking : null);
+    if (fn) fn(ctx, ref, working, { cwd: String((ctx && ctx.cwd) || '') });
+  } catch (e) { console.warn('[headless] 登记会话在干活出错：', (e && e.message) || e); }
+}
 
 const UNATTENDED_DENY = '（这一轮是无人值守运行，没有用户在线作答。请基于已有信息用最合理的判断继续完成任务，不要提问。）';
+
+// 测试用：换掉 SDK 的 query（假 CLI 只要吐 init / result 两帧就能把一轮跑完）；null = 复原
+let queryImpl = query;
+export function _setHeadlessQueryForTest(fn) { queryImpl = typeof fn === 'function' ? fn : query; }
 
 /**
  * 跑一轮无头 Claude。
@@ -109,27 +128,32 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     } catch {}
     return {};
   };
+  // 共用记忆（协作第 5 期 M2，agents/claude/collab-memory.mjs）：协作空间里的定时任务 / 插件代跑同样读写共用记忆目录——
+  // settings 多 autoMemoryDirectory、挂写入回执、开工建目录；目录在工作目录外时管理员补附加目录。只补记忆，不补协作说明（D13）。
+  // 空间外 / 净室 / 插件沙箱（快照身份）：OFF，启动参数与以前逐字相同
+  const mem = claudeMemoryPlan(ctx, { cwd: ctx.cwd, snap: ctx.snap || null, clean });
+  if (mem.on) startClaudeMemory(ctx, mem.info);
   const baseOptions = {
     ...claudeCliOptions(),
     cwd: ctx.cwd,
     ...(o.resume ? { resume: o.resume } : {}),
-    additionalDirectories: ctx.sandbox ? (ctx.kind === 'user' ? [...sharedExtensionDirs(), ...[memberSkillRootIfAny(ctx.user)].filter(Boolean)] : (ctx.readRoots || []).map((r) => r.root)) : [UPLOADS, MEDIA, ...(pOpts ? pOpts.additionalDirectories : [])],
+    additionalDirectories: ctx.sandbox ? (ctx.kind === 'user' ? [...sharedExtensionDirs(), ...[memberSkillRootIfAny(ctx.user)].filter(Boolean), ...mem.fenceRoots] : (ctx.readRoots || []).map((r) => r.root)) : [UPLOADS, MEDIA, ...(pOpts ? pOpts.additionalDirectories : []), ...mem.addDirs],
     // 功能扩展的工具（媒体）跟着 agent 开关走（ctx.allowStudio），与主聊天同口径。
     mcpServers: { ...(clean ? {} : moduleClaudeMcp(ctx)), ...plug.mcpServers, ...ext.mcpServers, ...(o.mcpServers || {}) },
     ...(ext.plugins.length ? { plugins: ext.plugins } : {}),
     // snapshot:false 同 claude.mjs：SDK 0.3.267 起默认首轮录制复用，换模型后的身份 nudge 会被冻住。
     systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append: identityNudge(runModelBase) + (ctx.sandbox ? (USER_NUDGE + (ctx.shell ? '' : REGULAR_NUDGE) + mediaNudge(ctx)) : (hostNudge(ctx) + mediaNudge(ctx))) + plug.prompt + (pOpts?.append.length ? '\n\n' + pOpts.append.join('\n\n') : '') + (o.append || '') },
     // 跨会话通道（Desktop / 终端会话互发）一律关：env 关总开关、settings 关入站闸（session-peers.mjs PEER_OFF_*）
-    env: { ...TOOL_DEFAULT_ENV, ...(engineEnv || process.env), ...PEER_OFF_ENV, ...(pOpts ? pOpts.env : {}) },
+    env: { ...TOOL_DEFAULT_ENV, ...CLI_COMPAT_ENV, ...(engineEnv || process.env), ...PEER_OFF_ENV, ...(pOpts ? pOpts.env : {}) },
     ...(pOpts && Object.keys(pOpts.agents).length ? { agents: pOpts.agents } : {}),
     ...(modelId ? { model: modelId } : {}),
     ...(effortOpts.effort ? { effort: effortOpts.effort } : {}),
-    settings: JSON.stringify({ ...(pOpts ? pOpts.settings : {}), ...(effortOpts.settings || {}), ...PEER_OFF_SETTINGS, ...(o.fast && claudeSupportsFast(modelId || runModelBase) ? { fastMode: true } : {}) }),
+    settings: JSON.stringify({ ...(pOpts ? pOpts.settings : {}), ...(effortOpts.settings || {}), ...PEER_OFF_SETTINGS, ...(o.fast && claudeSupportsFast(modelId || runModelBase) ? { fastMode: true } : {}), ...mem.settings }),
     // 沙箱身份同样套硬边界（PreToolUse hook 含只读 + 无 shell disallow + 设置隔离）；插件钩子排在后面。
     // 停进程闸全员挂（runtime/kill-guard.mjs）：无人值守、宿主一律放行，没有分类器把关，按端口 / 进程名停进程只能在这里拦。
     hooks: mergeHooks({
-      PreToolUse: [...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx)] }] : []), { matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] }],
-      PostToolUse: [{ hooks: [toolEndHook] }],
+      PreToolUse: [...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx, mem.fenceRoots.length ? { extraRoots: mem.fenceRoots } : {})] }] : []), { matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] }],
+      PostToolUse: [{ hooks: [toolEndHook] }, ...(mem.on ? memoryReceiptHooks({ ctx, cwd: ctx.cwd, sessionId: () => sessionId, origin: () => String(tbase.kind || 'routine') }) : [])],
     }, plug.hooks),
     ...(ctx.sandbox ? { settingSources: [] } : {}),
     // 权限模式显式传 default（不传 = CLI 按服务端闸自己挑，可能静默变成 auto 分类器审批）+ 下面的宿主放行。
@@ -144,7 +168,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
       if (ctx.sandbox) {
         if (!ctx.shell && (name === 'Bash' || name === 'PowerShell')) return { behavior: 'deny', message: NO_SHELL_MSG };
         // 多根围栏（principal.allowedRoots，开源路线 C5）+ 全服扩展目录只读豁免，与主聊天同一口径
-        const v = sandboxFence(ctx, name, input); if (v) return { behavior: 'deny', message: v };
+        const v = sandboxFence(ctx, name, input, mem.fenceRoots.length ? { extraRoots: mem.fenceRoots } : {}); if (v) return { behavior: 'deny', message: v };
       }
       // 插件的审批策略（ctx.claude.permission）：无人值守的轮里主要用来拦——没表态就照常放行
       const pr = await pluginPermission({ ...tbase, sessionId }, { tool: name, input, mode: 'default', signal: abort.signal });
@@ -155,7 +179,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
       return { behavior: 'allow', updatedInput: input };
     },
   };
-  const q = query({
+  const q = queryImpl({
     prompt: turnInput.stream,
     options: clean ? cleanQueryOptions(baseOptions, { systemPrompt: String(o.append || '').trim(), tools: clean.tools }, { mcpServers: plug.mcpServers, allowedTools: plug.allowedTools }) : baseOptions,
   });
@@ -198,7 +222,19 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     try { abort.abort(); } catch {}
   }, 15_000);
   if (bgWatch.unref) bgWatch.unref();
+  // 协作空间里、有共用记忆目录时：这一轮开工报「在干活」，收尾（成功、出错、被停）报「不干了」。新会话等 init 拿到 id 再报；
+  // 续跑的会话一开工就报；id 中途变了（续跑落到新会话）先撤旧的再报新的
+  let workingRef = '';
+  const markWorking = (sid) => {
+    if (!mem.on || !sid) return;
+    const ref = 'claude:' + sid;
+    if (ref === workingRef) return;
+    if (workingRef) noteSessionWorking(ctx, workingRef, false);
+    workingRef = ref;
+    noteSessionWorking(ctx, ref, true);
+  };
   try {
+    markWorking(sessionId);
     for await (const msg of q) {
       lastMsgAt = Date.now();
       if (msg.type === 'system' && msg.subtype === 'background_tasks_changed') {
@@ -206,6 +242,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
       } else if (msg.type === 'system' && msg.subtype === 'init') {
         sessionId = msg.session_id;
         markBridgeSession(sessionId);
+        markWorking(sessionId);
         try { o.onInit?.(sessionId); } catch {}
       } else if (msg.type === 'rate_limit_event') {
         applyRateLimit(msg.rate_limit_info, servedAcct());
@@ -253,6 +290,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     clearInterval(bgWatch);
     turnInput.release();
     o.signal?.removeEventListener?.('abort', onExternalAbort);
+    if (workingRef) { noteSessionWorking(ctx, workingRef, false); workingRef = ''; }
   }
   // 号池智能路由：撞了额度墙 / token 失效就给这个号记冷却并换号；换成了且这次什么都没干成 → 用新号整条重跑
   //（最多换两次，防在全员用尽时来回打转——noteLimitHit 找不到可用号会回 null，本身也会停）。

@@ -20,8 +20,8 @@
   // split：分屏里的一格；onClose 给了就在工具组末尾多一颗 ✕（关掉这一格）——工作台展开时宿主
   //   要把同一个 onClose 交给 ClaudeDock（toolsClose），那边的工具组照样有 ✕
   // onNew：「新对话」（S1-6）。手机形态塞进右上胶囊的最前面；侧列形态那颗挨着侧栏开关的圆钮归 SidebarToggle。
-  //   宿主不给就不出（快照页、分屏格）。
-  let { onMenu, onDock, onNew = null, hideMenu = false, sat = true, split = false, onClose = null, tools = false } = $props();
+  //   宿主不给就不出（快照页、分屏格）。newQuick：正开着临时对话，这颗换成「新建临时对话」（图标与文字随之换）。
+  let { onMenu, onDock, onNew = null, newQuick = false, hideMenu = false, sat = true, split = false, onClose = null, tools = false } = $props();
   const top = $derived(sat ? 'calc(var(--sat) + 10px)' : '10px');
   const flat = typeof matchMedia !== 'undefined' && !matchMedia('(pointer: coarse)').matches;
   const fg = !flat && (typeof location === 'undefined' || !new URLSearchParams(location.search).has('oldglass'));
@@ -29,14 +29,14 @@
 
 {#snippet newIcon()}
   <!-- 新对话（只有 Claude 页给 onNew）：和侧栏入口行同一枚（气泡 + 星芒），按下时星芒转一格；玻璃胶囊里线宽加到 1.45 -->
-  <SideNavIcon name="chat" sw={1.45} />
+  <SideNavIcon name={newQuick ? 'temp' : 'chat'} sw={1.45} />
 {/snippet}
 {#if !hideMenu}<button class="fab round" class:fg class:flat use:liquidPress={{ disabled: !fg }} aria-label={t('菜单')} style:top onclick={onMenu}>&#xe0dd;</button>{/if}
 {#if tools}
   {#if !dock.open}<DockToolBar {top} {split} {onClose} />{/if}
 {:else}
 <div class="fab pill" class:fg class:flat use:liquidPress={{ disabled: !fg }} style:top>
-  {#if onNew}<button class="pbtn cni-host" aria-label={tc('claude', '新对话')} onclick={onNew}>{@render newIcon()}</button>{/if}
+  {#if onNew}<button class="pbtn cni-host" aria-label={newQuick ? t('新建临时对话') : tc('claude', '新对话')} onclick={onNew}>{@render newIcon()}</button>{/if}
   <button class="pbtn eyes" class:on={dock.open} aria-label={t('工作台')} onclick={onDock}>
     <svg viewBox="0 0 20 20" fill="none"><circle cx="7" cy="9" r="1.6" fill="currentColor"/><circle cx="13" cy="9" r="1.6" fill="currentColor"/></svg>
     {#if browserMountedNow() || (dock.termLive && !dock.open)}<span class="live-dot"></span>{/if}

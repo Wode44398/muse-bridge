@@ -91,7 +91,7 @@ export function tableEntry(id: unknown): TableEntry | null;
 export function inheritEntry(id: unknown): { entry: TableEntry; from: string } | null;
 export function replayOf(id: unknown, opts?: { route?: string }): ReplayPolicy | null;
 export function replaysThinking(id: unknown, opts?: { route?: string }): boolean;
-/** 服务地址（或主机名）→ 线路（"openrouter"、"dashscope"；其余回 ""）。 */
+/** 服务地址（或主机名）→ 线路（"openrouter"、"dashscope"、"commandcode"；其余回 ""）。 */
 export function routeOf(baseUrlOrHost: unknown): string;
 export function fromApi(x: unknown): ApiCaps;
 export function parseModelList(j: unknown): unknown[] | null;

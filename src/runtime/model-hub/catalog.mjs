@@ -14,7 +14,7 @@ import { classifyModality, vendorOf, guessModel, MODALITIES } from '../../model-
 
 export const CATALOG_MAX = 3000;
 const CAT_KINDS = [...MODALITIES, 'other'];
-const SOURCES = ['api', 'catalog', 'name', 'manual'];
+const SOURCES = ['api', 'catalog', 'name', 'manual'];   // 另有 'variant'：读目录时派生的（官方 OpenAI 的 Pro 型号，见 pro-mode.mjs），不落盘
 const SID_RE = /^h-[0-9a-f]{8}$/;
 const MODEL_ID_RE = /^[^\s\u0000-\u001f]{1,200}$/;
 const VENDOR_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -26,6 +26,9 @@ const posInt = (v, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? Math.r
 
 // 目录放在注册表的数据目录下：registry 启动时注入（测试换数据根时跟着走，这里不自己猜路径）
 let rootOf = () => '';
+// 读目录时按服务补派生条目（registry 注入：只有它知道服务的上游）；(sid, models) → models
+let decorate = (_sid, models) => models;
+export function setCatalogDecorator(fn) { decorate = typeof fn === 'function' ? fn : (_sid, models) => models; }
 export function setCatalogRoot(fn) { rootOf = typeof fn === 'function' ? fn : () => ''; cache.clear(); }
 const fileOf = (sid) => {
   if (!SID_RE.test(String(sid))) throw bad('服务 id 不合法');   // 防路径穿越：id 直接拼进文件名
@@ -79,6 +82,7 @@ function cleanMedia(v) {
 function cleanList(list, dfltSource) {
   const seen = new Set(), out = [];
   for (const m of Array.isArray(list) ? list : []) {
+    if (m && m.source === 'variant') continue;   // 派生条目每次读时重算，不写进文件
     const c = cleanCatalogModel(m, dfltSource);
     if (!c || seen.has(c.id)) continue;
     seen.add(c.id);
@@ -88,14 +92,17 @@ function cleanList(list, dfltSource) {
   return out;
 }
 
-/** 读一个服务的目录 → { at, models, media }（没有文件 = 空目录）。返回的是缓存，别改。 */
+/** 读一个服务的目录 → { at, models, media }（没有文件 = 空目录；models 含派生条目）。返回的条目是缓存，别改。 */
 export function readCatalog(sid) {
-  const hit = cache.get(sid);
-  if (hit) return hit;
-  const raw = readJson(fileOf(sid), null);
-  const v = { at: Number.isFinite(raw?.at) ? raw.at : 0, models: cleanList(raw?.models, 'api'), media: cleanMedia(raw?.media) };
-  cache.set(sid, v);
-  return v;
+  let v = cache.get(sid);
+  if (!v) {
+    const raw = readJson(fileOf(sid), null);
+    v = { at: Number.isFinite(raw?.at) ? raw.at : 0, models: cleanList(raw?.models, 'api'), media: cleanMedia(raw?.media) };
+    cache.set(sid, v);
+  }
+  let models = v.models;
+  try { models = decorate(sid, v.models) || v.models; } catch (e) { console.error('[model-hub] 目录派生条目算不出来：', e?.message || e); }
+  return models === v.models ? v : { ...v, models };
 }
 
 /** 整份写目录（新建服务时把识别结果落盘用）。 */
@@ -136,6 +143,8 @@ export function addCatalogModel(sid, model, { protocol = 'openai' } = {}) {
   if (!kind) { kind = classifyModality(id); if (kind === 'other') kind = 'text'; }
   const cur = readCatalog(sid);
   const old = cur.models.find((m) => m.id === id);
+  // 派生的 Pro 型号已经在目录里：手动再加一遍会把它变成「上游真有的型号」，网关就不再替它开 Pro 模式
+  if (old && old.source === 'variant') return old;
   // 文本模型按型号表补上下文 / 识图（只收表里查得到的，兜底默认值不写进目录，免得界面上显示一个瞎猜的数）
   let caps = {};
   if (kind === 'text') {

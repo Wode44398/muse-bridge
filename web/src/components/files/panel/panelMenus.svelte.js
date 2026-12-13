@@ -7,6 +7,7 @@ import { pluginOn } from '../../../lib/state.svelte.js';
 import { canPreview } from '../../../lib/fileKinds.js';
 import { canAllFiles, hasShareMany } from '../../../lib/localfs.js';
 import { kindOf } from '../../../lib/files/common.js';
+import { compactPath, pathLeaf } from '../../../lib/files/pickerRecents.js';
 import { G, dirIcon, ln, locGlyph, locIconOf, locLabel } from './panelLook.js';
 import { panelPluginOpenItems } from './panelPluginOpen.js';
 
@@ -34,12 +35,19 @@ export function createPanelMenus(P) {
     }
     return { srv, dev, devTitle: P.pcAvail ? t('这台电脑') : t('这台手机') };
   });
-  // 位置胶囊点开有没有东西可换：只有一条、又正好就是当前这条时，胶囊不带展开箭头
-  const locChoice = $derived(locGroups.srv.length + locGroups.dev.length > 1);
+  // 位置胶囊点开有没有东西可换：只有一条且无最近选定时，胶囊不带展开箭头
+  const hasRecents = $derived(P.wsPick && (P.pickerRecents?.length || 0) > 0);
+  const locChoice = $derived(locGroups.srv.length + locGroups.dev.length > 1 || hasRecents);
   function locSpec() {
     const { srv, dev, devTitle } = locGroups;
     const items = [];
-    if (srv.length) { if (dev.length) items.push({ head: t('服务器') }); items.push(...srv); }
+    if (srv.length) { if (dev.length || hasRecents) items.push({ head: t('服务器') }); items.push(...srv); }
+    if (hasRecents) {
+      items.push({ head: t('最近选定') });
+      for (const abs of P.pickerRecents.slice(0, 5)) {
+        items.push({ label: pathLeaf(abs), detail: compactPath(abs, 28), icon: G.clock, onclick: () => P.jumpToAbs?.(abs) });
+      }
+    }
     if (dev.length) { items.push({ head: devTitle }); items.push(...dev); }
     return { items };
   }
@@ -85,26 +93,27 @@ export function createPanelMenus(P) {
     const tail = [];
     if (pg?.hidSwitch) tail.push({ label: P.showHidden ? t('收起隐藏项') : t('显示隐藏项'), icon: P.showHidden ? G.eyeOff : G.eye, detail: t('{n} 项', { n: pg.hidTotal }), onclick: P.toggleHidden });
     if (P.canSelect && pg && (pg.showFolders.length || pg.showFiles.length)) tail.push({ label: tc('files', '选择'), icon: G.select, onclick: () => P.enterSelect() });
+    if (P.wsPick) tail.push({ label: t('直达路径…'), icon: G.goto, onclick: () => P.openGotoDlg?.() });
     if (tail.length && L.length) L.push({ sep: true });
     L.push(...tail);
     // 图标只在「显示」和带方向的那一行上有：别的行留着那一列对齐
     return { items: L };
   }
-  const viewMenuOn = $derived(!!P.top && (P.top.gridOn || P.top.hidSwitch));
+  const viewMenuOn = $derived(!!P.top && (P.top.gridOn || P.top.hidSwitch || P.wsPick));
 
   // —— 长按 / 行尾「···」/ 多选时拎起来：快捷四格 + 列表 + 删除段 ——
   function itemSpec(list) {
     const it = list[0], multi = list.length > 1;
     const act = (k) => () => P.itemAct(k, list);
     const writable = !P.readonly;
-    const canAi = writable && !P.guest && (!P.desktopExtra || P.pcLocal) && !(P.isLocal && list.some((x) => x.isDir));
-    const canLink = writable && !P.guest && !P.isLocal && !P.desktopExtra && pluginOn('share');
+    const canAi = writable && !P.guest && !P.wsPick && (!P.desktopExtra || P.pcLocal) && !(P.isLocal && list.some((x) => x.isDir));
+    const canLink = writable && !P.guest && !P.wsPick && !P.isLocal && !P.desktopExtra && pluginOn('share');
     const canMove = (!P.isLocal || P.localOps.move) && writable, canCopy = (!P.isLocal || P.localOps.copy) && writable;
     const canDel = (!P.isLocal || P.localOps.del) && writable;
     const del = canDel ? [{ sep: true }, { label: P.trashing ? (multi ? t('把 {n} 项移到回收站', { n: list.length }) : t('移到回收站')) : (multi ? t('删除 {n} 项', { n: list.length }) : t('删除')), icon: G.trash, danger: true, onclick: act('delete') }] : [];
     if (multi) {
       // 系统分享（app 里）：本地文件一次带多项要新 apk；云端走一条链接带多项
-      const sys = P.isLocal && P.canShare && hasShareMany() && list.every((x) => !x.isDir);
+      const sys = !P.wsPick && P.isLocal && P.canShare && hasShareMany() && list.every((x) => !x.isDir);
       const quick = [];
       if (canAi) quick.push({ label: t('发给 AI'), icon: ln('sendAi', 22), onclick: act('ai') });
       if (sys || canLink) quick.push({ label: t('分享'), icon: ln('share', 22), onclick: act(sys ? 'share' : 'sharelink') });
@@ -113,6 +122,27 @@ export function createPanelMenus(P) {
       const items = [];
       if (P.canZip) items.push({ label: t('压缩成一个存档…'), icon: G.zip, onclick: act('compress') });
       return { cap: t('已选 {n} 项', { n: list.length }), quick, items: [...items, ...del] };
+    }
+    if (P.wsPick) {
+      const canDup = writable && !P.isLocal && !P.desktopNative;
+      const hero = it.isDir
+        ? { label: P.ctaVerb || t('选为工作空间'), detail: it.name, icon: ln('folderCheck', 20, 1.9), onclick: act('pick') }
+        : null;
+      const quick = [
+        writable && { label: t('改名'), icon: ln('rename', 22), onclick: act('rename') },
+        canDup && { label: t('副本'), icon: ln('duplicate', 22), onclick: act('duplicate') },
+        canCopy && { label: t('复制'), icon: ln('copy', 22), onclick: act('copy') },
+        canMove && { label: t('移动'), icon: ln('move', 22), onclick: act('move') },
+      ].filter(Boolean);
+      const L = [];
+      if (it.isDir) L.push({ label: t('打开文件夹'), icon: G.folder, onclick: act('openDir') });
+      else if (canPreview(it.name)) L.push({ label: t('预览'), icon: G.preview, onclick: act('preview') });
+      if (P.absOk) L.push({ label: t('复制路径'), icon: G.link, onclick: act('copyPath') });
+      if (!it.isDir && !P.isLocal && !P.desktopExtra && kindOf(it.name) === 'zip' && writable) L.push({ label: t('解压'), icon: G.unzip, onclick: act('extract') });
+      if (P.canZip) L.push({ label: t('压缩…'), icon: G.zip, onclick: act('compress') });
+      if (P.canSelect) L.push({ label: t('多选'), icon: G.select, onclick: act('select') });
+      L.push({ label: t('显示简介'), icon: G.info, onclick: act('info') });
+      return { hero, cap: hero ? '' : it.name, quick, items: [...L, ...del] };
     }
     const sysShare = writable && !P.guest && !P.desktopNative && P.canShare && !it.isDir;
     const canRename = (!P.isLocal || P.localOps.rename) && writable;
@@ -146,9 +176,11 @@ export function createPanelMenus(P) {
   // 多选动作栏的「更多」
   function actMoreSpec(list) {
     const act = (k) => () => P.itemAct(k, list), one = list.length === 1, L = [];
-    if ((!P.isLocal || P.localOps.copy) && !P.readonly) L.push({ label: t('复制到…'), icon: G.copy, onclick: act('copy') });
+    if (!P.wsPick && (!P.isLocal || P.localOps.copy) && !P.readonly) L.push({ label: t('复制到…'), icon: G.copy, onclick: act('copy') });
+    if (P.wsPick && one && !P.isLocal && !P.desktopNative && !P.readonly) L.push({ label: t('创建副本'), icon: G.duplicate, onclick: act('duplicate') });
     if (P.canZip) L.push({ label: one ? t('压缩…') : t('压缩成一个存档…'), icon: G.zip, onclick: act('compress') });
     if (one && (!P.isLocal || P.localOps.rename) && !P.readonly) L.push({ label: t('改名'), icon: G.rename, onclick: act('rename') });
+    if (P.wsPick && one && P.absOk) L.push({ label: t('复制路径'), icon: G.link, onclick: act('copyPath') });
     if (one) L.push({ label: t('显示简介'), icon: G.info, onclick: act('info') });
     return { items: L };
   }
@@ -156,7 +188,11 @@ export function createPanelMenus(P) {
   function itemAct(k, list) {
     const it = list[0];
     const names = list.map((x) => x.name);
-    if (k === 'preview') P.openFile(it);
+    if (k === 'pick') { if (it?.isDir) P.onPickWs?.(P.absOfRel(P.itemRel(it))); }
+    else if (k === 'openDir') { if (it?.isDir) P.enterDir(it); }
+    else if (k === 'duplicate') P.duplicateItem(it);
+    else if (k === 'copyPath') P.copyPathText(P.absOfRel(P.itemRel(it)));
+    else if (k === 'preview') P.openFile(it);
     else if (k === 'info') P.showInfo(it);
     else if (k === 'rename') { if (P.selecting) P.exitSelect(); P.startRename(it); }
     else if (k === 'delete') (list.length > 1 ? P.deleteMany(list) : P.doDelete(it));

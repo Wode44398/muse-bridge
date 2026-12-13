@@ -96,28 +96,31 @@
 
   // —— 全页一个播放器 ——
   let au = $state();
-  const player = $state({ id: '', src: '', playing: false, cur: 0, dur: 0, failed: '' });
+  // wait：按了播放、数据还没到（缓冲 / 换线路重试中）——播放键画成转圈，别让人以为卡死
+  const player = $state({ id: '', src: '', playing: false, wait: false, cur: 0, dur: 0, failed: '' });
   let pendingSeek = -1, raf = 0;
   function loop() { raf = 0; if (!au || au.paused) return; player.cur = au.currentTime || 0; raf = requestAnimationFrame(loop); }
   function load(a) {
-    player.id = a.id; player.src = mediaSrc(a); player.cur = 0; player.dur = Number(a.duration) || 0; player.failed = '';
+    player.id = a.id; player.src = mediaSrc(a); player.cur = 0; player.dur = Number(a.duration) || 0; player.failed = ''; player.wait = false;
   }
   const ctl = {
     toggle(a) {
       if (!au || !a) return;
-      if (player.failed === a.id) { au.__healRetry?.(); return; }
-      if (player.id === a.id) { au.paused ? au.play().catch(() => {}) : au.pause(); return; }
+      if (player.failed === a.id) { au.__healRetry?.(true); return; }
+      if (player.id === a.id) { au.paused ? play() : au.pause(); return; }
       load(a);
-      queueMicrotask(() => au?.play().catch(() => {}));
+      queueMicrotask(play);
     },
     seek(a, f) {
       if (!au || !a) return;
-      if (player.id !== a.id) { load(a); pendingSeek = f; queueMicrotask(() => au?.play().catch(() => {})); return; }
+      if (player.id !== a.id) { load(a); pendingSeek = f; queueMicrotask(play); return; }
       const d = au.duration || player.dur;
       if (d) { au.currentTime = f * d; player.cur = f * d; }
     },
-    stop() { au?.pause(); player.id = ''; player.src = ''; player.cur = 0; },
+    stop() { au?.pause(); player.id = ''; player.src = ''; player.cur = 0; player.wait = false; },
   };
+  // play() 被拒（换地址的 load() 打断、解码不了）时不会有 pause 事件：按元素的真实状态把播放键对回来
+  function play() { au?.play().catch(() => { if (au) { player.playing = !au.paused; if (au.paused) player.wait = false; } }); }
   function onMeta() {
     if (au && isFinite(au.duration)) player.dur = au.duration;
     if (pendingSeek >= 0 && au && player.dur) { au.currentTime = pendingSeek * player.dur; player.cur = au.currentTime; }
@@ -187,10 +190,12 @@
     {/if}
   </div>
   <audio bind:this={au} src={player.src || undefined} preload="metadata"
-    use:heal={{ src: player.src, onstate: (s) => { if (s === 'failed') { player.failed = player.id; player.playing = false; } else if (s === 'ok' && player.failed === player.id) player.failed = ''; } }}
+    use:heal={{ src: player.src, onstate: (s) => { if (s === 'failed') { player.failed = player.id; player.playing = false; player.wait = false; } else if (s === 'retrying') { if (player.playing) player.wait = true; } else if (s === 'ok' && player.failed === player.id) player.failed = ''; } }}
     onplay={() => { player.playing = true; if (!raf) raf = requestAnimationFrame(loop); }}
-    onpause={() => { player.playing = false; if (au) player.cur = au.currentTime || 0; }}
-    onended={() => { player.playing = false; player.cur = 0; }}
+    onpause={() => { player.playing = false; player.wait = false; if (au) player.cur = au.currentTime || 0; }}
+    onended={() => { player.playing = false; player.wait = false; player.cur = 0; }}
+    onwaiting={() => { if (au && !au.paused) player.wait = true; }}
+    onplaying={() => { player.wait = false; }}
     onloadedmetadata={onMeta} ondurationchange={() => { if (au && isFinite(au.duration)) player.dur = au.duration; }}></audio>
 </div>
 

@@ -16,11 +16,12 @@
 | 位置 | 内容 | 谁能看到 |
 |---|---|---|
 | 最上面 | 搜索框 **「搜索设置」**（Search settings） | 所有人 |
-| 账户卡 | 名字、身份（管理员 / 完全信任用户 / 普通用户），有额度的成员还写着「今天还剩 N 轮」；点进去是「账户」。没登录时写「登录」 | 所有人 |
+| 账户卡 | 头像（没设头像时是名字的首字）、显示的名字、身份（管理员 / 完全信任用户 / 普通用户），有额度的成员还写着「今天还剩 N 轮」；不再写 Claude 的订阅档。点进去是「账户」（见下面「账户」）。没登录时写「登录」 | 所有人 |
 | 待办卡 | 开着、却还没配好的分页（比如 Claude 还没登录、dimensio 没有模型服务），写着「{名字} 还没配好」或「还有 N 个分页没配好」，点 **「继续设置」**（Continue）直接进第一个 | 只有管理员，有没配好的才出现 |
-| **「分页」**（Pages） | 一张张分页卡片：品牌标、名字和一句状态。这台 Muse 上是 Claude Code、dimensio；打开了 Media Studio 时有 Media Studio（管理员看得到关着的 Media Studio 卡片，写着「已关闭」，见 09-media-studio.md）；装了 Antigravity（可选，见 11-antigravity.md）时有 Antigravity；装了 Codex（可选，见 12-codex.md）时有 Codex。管理员最后还有一张 **「添加分页」**（Add a page），点了去「扩展 › 功能扩展」 | 管理员看到服务器上的分页；成员看到自己能用的 |
+| **「分页」**（Pages） | 一张张分页卡片：品牌标、名字和一句状态。这台 Muse 上是 Claude Code、dimensio；打开了 Media Studio 时有 Media Studio（管理员看得到关着的 Media Studio 卡片，写着「已关闭」，见 09-media-studio.md）；装了 Antigravity（可选，见 11-antigravity.md）时有 Antigravity；装了 Codex（可选，见 12-codex.md）时有 Codex。管理员最后还有一张 **「添加分页」**（Add a page），点了直接到「扩展 › 功能扩展」里的 **「分页扩展」**（Pages）一节 | 管理员看到服务器上的分页；成员看到自己能用的 |
+| （不带标题） | **「协作」**（Collaboration）：全 agent 协作的协作空间，行尾写着「N 个协作空间」，见下面「协作」 | 这套功能对你开着时才有（登录的人，各管各的协作空间） |
 | **「插件」**（Plugins） | **「安卓 App」**：Muse 插件的面板，见下面「安卓 App」 | 登录的人 |
-| **「模型与接入」**（Models & access） | **「模型中心」**（Model Hub）、**「Agent 接入」**（Agent access） | 模型中心：管理员，和能自己接模型服务的成员（只有他自己的那一份）；Agent 接入：登录的人 |
+| **「模型与接入」**（Models & access） | **「模型中心」**（Model Hub）、**「Agent 接入」**（Agent access）（agent 密钥和 bridge 连接器） | 模型中心：管理员，和能自己接模型服务的成员（只有他自己的那一份）；Agent 接入：登录的人 |
 | **「这台设备」**（This device） | **「通用」**（General）、**「外观」**（Appearance）（含壁纸）、**「主页」**（Home）、**「页面权限」**（Page permissions）、**「设备」**（Device） | 通用、外观：所有人；主页只在有主页（能用的分页不止一个）时有；页面权限、设备要登录 |
 | **「服务器」**（Server） | **「服务状态」**（Status）、**「成员与额度」**（Members & quotas）、**「默认文件夹」**（Default folder）、**「扩展」**（Extensions）、**「公网访问」**（Public access） | 只有管理员 |
 | **「个性化」**（Personalization） | **「扩展」**（Extensions）——只有技能：自己添加的，以及管理员给所有人加装的（见 05-customize.md「成员自己的技能」） | 注册账号（成员）；管理员的「扩展」在「服务器」一组里 |
@@ -28,7 +29,7 @@
 
 - 分页卡片上的状态是一句话：「已登录 · 本周 N%」「未登录」「没有模型服务」「没接媒体服务」「已关闭」「不可用」「可用」；成员的 Claude 卡片写「今天还剩 N 轮」。点卡片进那一页。
 - 这台 Muse 上没有的：「这台设备」里的 **「手机操控」**——Muse 关掉了手机操控；「软件更新」那一行只在安卓 App 里出现（Muse 用的也是 bridge 的安卓 App，所以 Muse 的 App 里也有），网页里没有（网页总是最新的）。
-- 别用「添加分页」或「扩展 › 功能扩展」装卸 dimensio、Antigravity、Codex：那会和 Muse 的部署对不上，要加减 agent 让 Muse 跑 `set-agents`（见 06-users-admin.md「开关 agent」）。
+- 别用「添加分页」或「扩展 › 功能扩展」里「分页扩展」一节的「+」/ 卸载装卸 dimensio、Antigravity、Codex：那会和 Muse 的部署对不上，要加减 agent 让 Muse 跑 `set-agents`（见 06-users-admin.md「开关 agent」）。
 
 ## 搜索
 
@@ -54,6 +55,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 4. **启用与账号**：管理员的「启用 {名字}」开关（比如「启用 Claude Code」），关掉后所有人都看不到这个分页；Claude 页还有 **「订阅号池」**（Subscription Pool），dimensio 页还有 **「用的模型服务」**（Model services）。
 5. **「常用」**（Common）：最常改的几项。
 6. **「更多」**（More）：其余的按主题收进子页，每行点进去一页。
+7. **「运行组件」**（Runtime）——Claude Code、dimensio、Antigravity、Codex 这四页最底下，只有管理员：这一家在用的版本和程序位置（Claude 另写 Agent SDK 版本）、**「最新版本」**（Latest version）（落后几个版本、上次什么时候查的）、**「检查更新」**（Check for updates）按钮；能在这里更新的，有新版时多一行「更新到 x」。在这台 Muse 上各家能不能在这里更新不一样，见下面各节。
 
 - 改过默认值的项旁边有个小点；单选项点进去改，改过的底部有 **「恢复默认」**（Reset to defaults）。
 - 标着 **「这台设备」**（This device）的项只存在这台设备上，其余存在服务端、按账号保存，各设备一致。
@@ -65,12 +67,12 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 | 位置 | 里面有什么 |
 |---|---|
 | 启用与账号 | 「启用 Claude Code」开关（只有管理员能改）；**「订阅号池」**（Subscription Pool）——只有管理员，行尾写着几个号或「智能分派」，点进去见下面「订阅号池」 |
-| **「常用」**（Common） | **「权限模式」**（Permission mode）（管理员默认「自动」，其他人默认「接受编辑」）、**「回复语言」**（Response language）（跟随对话 / 简体中文 / English）、**「输出风格」**（Output style）、**「输入建议」**（Prompt suggestions）、**「对话内交互图表」**（Inline visualizations）、**「思考动画」**（Thinking animation）（这台设备：**「经典星标」**（Classic spark）（默认）/ **「新版 Claude Code」**（Claude Code (new)）/ **「新版聊天页」**（Chat (new)））、**「桌宠 Clawd」**（Clawd companion）（这台设备，默认开：Claude Code 页输入框上那只像素小螃蟹，关掉就不出现） |
+| **「常用」**（Common） | **「权限模式」**（Permission mode）（管理员默认「自动」，其他人默认「接受编辑」）、**「回复语言」**（Response language）（跟随对话 / 简体中文 / English）、**「输出风格」**（Output style）、**「输入建议」**（Prompt suggestions）、**「对话内交互图表」**（Inline visualizations）、**「思考动画」**（Thinking animation）（这台设备：**「经典星标」**（Classic spark）（默认）/ **「新版 Claude Code」**（Claude Code (new)）/ **「新版聊天页」**（Chat (new)））、**「运行速度」**（Token speed）（这台设备：状态行、子 agent 与工作流面板显示每秒输出多少 token，见 02-claude-code.md）、**「桌宠 Clawd」**（Clawd companion）（这台设备，默认开：Claude Code 页输入框上那只像素小螃蟹，关掉就不出现） |
 | **「更多」** › **「对话与工作流」**（Chat & workflows） | **「动态工作流」**（Dynamic workflows）（关了用不了 Ultracode）、**「子 agent 调用策略」**（Subagent dispatch policy）（行尾是总开关，点进去管生效范围、几套策略、四档用哪个模型、「调用非 Claude 模型」和口述备注，见 02-claude-code.md）、**「消息被拦时自动换模型」**（Switch models when a message is flagged）、**「批准计划时可清空上下文」**（Offer to clear context when approving a plan）、**「Claude 提问无人回答时」**（When Claude’s question goes unanswered）（一直等 / 5 / 10（默认）/ 30 分钟后继续）、**「提示缓存快过期时」**（When the prompt cache is about to expire）（不提示 / 只提示（默认）/ 自动压缩，见 02-claude-code.md「用量」）；在用量弹层里拖过自动压缩点的，这里多一行 **「自动压缩点」**（Auto-compact point），点了恢复默认 |
 | **「更多」** › **「会话与项目」**（Sessions & projects） | **「会话协作」**（Session collaboration）：**「Claude 发起新会话」**（New sessions started by Claude）：先问我（默认）/ 直接开始 / 只在我要求时（能跑命令的身份才有）；管理员还有 **「其它会话发来的消息」**（Messages from other sessions）。**「项目对话」**（Project conversation）（管理员和完全信任账号）：**「开讨论串前先问我」**（Ask before starting a thread），默认关；**「同时在跑的讨论串」**（Threads running at once），默认 4 条；**「每天最多新开讨论串」**（New threads per day），默认 100 条（所有项目合计）。**「整理」**（Cleanup）：**「归档不活跃的会话」**（Archive inactive sessions）：从不（默认）/ 1 / 2 / 7 / 14 / 30 天；**「清理临时对话」**（Clean up temporary chats）：**「30 天没动的」**（After 30 days untouched）（默认）/ 只留最近 10、20、50、100 条 / **「从不清理」**（Never clean up），见 02-claude-code.md「临时对话」；管理员还有 **「跟随 Claude Desktop 的归档」**（Follow Claude Desktop archiving） |
 | **「更多」** › **「Git 与拉取请求」**（Git and pull requests）——能跑命令的身份 | **「分支前缀」**（Branch prefix）（默认 claude）、**「工作树起点」**（Worktree base）（当前分支 / 远端默认分支）、**「自动修复拉取请求」**（Auto-fix pull requests）、**「拉取请求合并或关闭后自动归档」**（Auto-archive after PR merge or close）、**「提交与拉取请求署名」**（Commit and PR attribution）。需要 VM 上 gh 已登录，见 02-claude-code.md「拉取请求」 |
 | **「更多」** › **「通知」**（Notifications）（这台设备） | **「权限请求」**（Permission requests）、**「提问」**（Questions）、**「任务完成」**（Task complete）、**「任务出错」**（Task errors）四项，默认都开；总开关、提醒哪几类、横幅、声音在「通用 → 通知」里（见下面「通用」），总开关关着时这几项灰着 |
-| **「更多」** › **「高级」**（Advanced） | **「安全」**（Security）（只有管理员）：**「允许绕过权限模式」**（Allow bypass permissions mode）（默认关，打开前再确认一次）、**「允许自动模式」**（Allow auto mode）（默认开），对这台服务器上所有人生效。**「续跑」**（Resume）：**「限额重置后自动继续」**（Auto-continue when limits reset）——撞上 5 小时限额后，额度恢复时自动接着跑完这一轮，默认开；**「自动继续被中断的对话」**（Resume interrupted conversations）——见下面。**「这台电脑」**（This computer）（能跑命令的身份）：**「用工作树」**（Use a worktree）（只管这台设备）。**「扩展与记忆」**（Extensions and memory）（只有管理员）：**「技能」**、**「连接器」**、**「插件」**——打开「扩展」页的对应标签，见 05-customize.md——和 **「定时任务」**（Routines）。**「调试」**（Debug）（只有管理员）：**「调试模式」**（Debug mode），默认关，见 02-claude-code.md「调试模式」 |
+| **「更多」** › **「高级」**（Advanced） | **「安全」**（Security）（只有管理员）：**「允许绕过权限模式」**（Allow bypass permissions mode）（默认关，打开前再确认一次）、**「允许自动模式」**（Allow auto mode）（默认开）、**「允许注册用户使用自动模式」**（Allow auto mode for registered users）（默认关；要先开着「允许自动模式」——打开后注册用户的 Claude 也能选「自动」，由官方安全检查判断每一步，仍只能在他自己的文件夹里操作；绕过权限仍只有管理员能用，见 06-users-admin.md「三种身份」），对这台服务器上所有人生效。**「续跑」**（Resume）：**「限额重置后自动继续」**（Auto-continue when limits reset）——撞上 5 小时限额后，额度恢复时自动接着跑完这一轮，默认开；**「自动继续被中断的对话」**（Resume interrupted conversations）——见下面。**「这台电脑」**（This computer）（能跑命令的身份）：**「用工作树」**（Use a worktree）（只管这台设备）。**「扩展与记忆」**（Extensions and memory）（只有管理员）：**「技能」**、**「连接器」**、**「插件」**——打开「扩展」页的对应标签，见 05-customize.md——和 **「定时任务」**（Routines）。**「调试」**（Debug）（只有管理员）：**「调试模式」**（Debug mode），默认关，见 02-claude-code.md「调试模式」 |
 
 - **「自动继续被中断的对话」**：服务中途崩溃、被结束或 VM 重启打断了正在跑的对话时，服务恢复后约 15 秒自动让 Claude 从中断的地方接着做，默认开，按账号各自设置。同一件事最多连着续 3 次；中断超过 12 小时、或你已经先发了消息就不续。关掉后只留一句「这一轮没跑完」，要你自己说「继续」（见 02-claude-code.md「Claude 在干活的时候」）。
 - 项目对话里讨论串用什么模型、推理强度：9.90 起这里不再单独设（以前的「讨论串模型」「讨论串推理强度」去掉了），由协调者按活的难易定；开着「子 agent 调用策略」的「发起新会话」范围时按策略分档。见 02-claude-code.md「项目对话」。
@@ -78,6 +80,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - 提示「这一项你改不了」= 你的身份没有这一项（管理员项）；「这个版本的服务端还不认这一项」= 服务端比页面旧，先更新。
 - 这台 Muse 上「高级 → 这台电脑」里没有保持唤醒那两项（它们只在 Windows 主机上有）。
 - **「自定义 API」这一行没有了**：给 Claude 接别家模型在 **「设置 → 模型中心」**，老的自定义 API 升级时已自动并过去（见下面「模型中心」）。
+- **「运行组件」**（Runtime）——只有管理员，页面最底下：写着在用的 Claude Code 版本、Agent SDK 版本和程序位置，**「检查更新」** 查官方最新版、落后几个版本。**这台 Muse 上只看不装**：Muse 是 Linux + systemd 部署，Claude 的 SDK 版本跟着 bridge 发版走，所以没有「更新到 x」，下面一行小字写着「Claude 运行组件随 bridge 版本一起更新」——要新版就让 Muse 更新 bridge（`../MUSE.md` 第 6 节）。检查更新要访问 npm 的软件源，第一次可能弹审核卡。
 
 ### 订阅号池（管理员）
 
@@ -96,6 +99,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - 启用与账号：「启用 dimensio」开关（只有管理员）、**「用的模型服务」**（Model services）——点了进模型中心。
 - **「常用」**：**「默认运行档位」**（Default mode）、**「访问范围」**（Access）（服务器锁定了访问范围时只能看、改不了）、**「显示全部工作过程」**（Show full work process）、**「工作空间」**。
 - **「更多」**：dimensio 自己的 **「子 agent 调用策略」**——行尾是总开关、**「权限规则」**（Permission rules）（「总是允许」「每次问我」「从不允许」三张清单）、**「记忆」**（Memory）、**「连接器与技能」**（Connectors and skills），以及偏好的几个分组（对话、上下文与成本、会话协作、通知等）和 **「高级」**（Advanced）（**「导出诊断包」**（Export diagnostic report）、版本）。逐项见 03-dimensio.md「dimensio 的设置」。
+- **「运行组件」**（Runtime）——只有管理员，页面最底下：dimensio 是 bridge 自带的，没有单独的版本，跟着服务端一起更新——这里的版本、检查更新就是服务端更新（同「关于 › 服务端更新」）。这台 Muse 上服务端更新由部署方管，没有「更新到 x」，小字写的是同一句「这台是 Muse 部署：在 Muse 里说「更新 bridge」…」（见下面「关于」）。
 - **这一页不管模型**：新对话的默认型号、思考深度、Fast mode 就是 dimensio 输入框型号菜单里最后选的；模型服务和 key 在「设置 → 模型中心」。成员现在网页上没有地方给 dimensio 填自己的 key（见 03-dimensio.md「配 key」）。
 
 ## Antigravity
@@ -103,7 +107,8 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - **「设置 → Antigravity」**（Settings → Antigravity）——装了 Antigravity（可选、实验性，见 11-antigravity.md）才有，「分页」里的 Antigravity 卡片；Antigravity 页侧栏最底下的「设置」打开的也是这一页。
 - 启用与账号：「启用 Antigravity」（只有管理员能改）、**「Google 账号」**（Google accounts）（只有管理员：号池、用量、撞上限额时的自动换号；每个号也能冻结，同上面 Claude 的号池；其中「添加 Google 账号」由本机 agy 在单独目录里托管登录，Muse 上还没实测；从 v0.17.0 起服务器上没有本机登录时，对话会自动借这样加的号登录——以前用不上的问题（Issue #10）上游已修，Muse 上还没实测，见 11-antigravity.md「登录」）。
 - **「常用」**：**「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）、**「界面主题」**（Theme）、**「对话字号」**（Chat font size）（后两项只管 Antigravity 页）。
-- **「更多」**：**「扩展与工具」**（Extensions & tools）（Bridge 工具协同；MCP 服务器和 CLI 插件只有管理员；附加工作目录、系统提示追加）、**「会话管理」**（Session management）（已隐藏的会话）、**「高级」**——只有管理员：运行状态与更新（常驻进程、CLI 版本、日志、重启、检查 CLI 更新）和调试。逐项见 11-antigravity.md「Antigravity 的设置」。
+- **「更多」**：**「扩展与工具」**（Extensions & tools）（Bridge 工具协同；MCP 服务器和 CLI 插件只有管理员；附加工作目录、系统提示追加）、**「会话管理」**（Session management）（已隐藏的会话）、**「高级」**——只有管理员：**「运行状态」**——常驻进程、运行时长、日志、重启——和调试。逐项见 11-antigravity.md「Antigravity 的设置」。
+- **「运行组件」**（Runtime）——只有管理员，页面最底下：以前「高级」里的「CLI 版本」「检查 CLI 更新」并进了这一组——agy 的版本和程序位置、官方最新版、**「检查更新」**；有新版时「更新到 x」会跑 `agy update`，各 Antigravity 进程空闲时重启到新版。用 `AGY_BIN` 指定的或扩展包自带的 agy 不归 `agy update` 管，只看不装。上游已做、Muse 上还没实测；查新版和下载要访问 agy 的更新服务器，第一次可能弹审核卡。
 - 这一页的设置存在服务端，按账号保存。成员（只有完全信任档能开 Antigravity）只看到他能改的几组。
 
 ## Codex
@@ -111,7 +116,8 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - **「设置 → Codex」**——装了 Codex（可选、实验性，见 12-codex.md）才有，「分页」里的 Codex 卡片；Codex 页侧栏最底下账号菜单里的 **「Codex 设置」**（Codex settings）打开的也是这一页。
 - 启用与账号：「启用 Codex」（只有管理员能改）、**「ChatGPT 账号」**——只有管理员：号池（ChatGPT 账号走设备码登录，也能加 API key）、用量、**「共享给成员」**（Share with members）、停用、冻结，以及 **「撞上限额时」**（When you hit a usage limit）的自动换号。
 - **「常用」**：**「批准策略」**（Approval policy）、**「沙盒设置」**（Sandbox settings）、**「网页搜索」**（Web search）、**「推理摘要」**（Reasoning summary）、**「完成提示音」**（Completion sound）（这台设备）。
-- **「更多」**：**「新对话默认」**（New chat defaults）（输出详细程度、允许网络访问、自定义指令）、**「成员的默认档」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、吐字震动——、**「高级」**（Advanced）——实验性质功能、空闲停进程、Codex 程序版本、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
+- **「更多」**：**「新对话默认」**（New chat defaults）（输出详细程度、允许网络访问、自定义指令）、**「成员的默认档」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、吐字震动——、**「高级」**（Advanced）——实验性质功能、空闲停进程、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
+- **「运行组件」**（Runtime）——只有管理员，页面最底下：以前「高级」里的「Codex 程序」一行并进了这一组——在用的 Codex 程序版本、从哪来、程序位置，官方最新稳定版，**「检查更新」**；有新版时「更新到 x」下载并校验官方发行包，空闲的 Codex 进程当场换新版，进行中的对话这一轮结束后再换。上游已做、Muse 上还没实测；下载要访问的网站第一次可能弹审核卡。
 - 成员（只有完全信任档能开 Codex）只看到 **「你的默认档」**（Your defaults）、完成提示音、外观和自己的已归档对话。
 
 ## Media Studio
@@ -119,6 +125,21 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - **「设置 → Media Studio」**（Settings → Media Studio）——打开了 Media Studio 时「分页」里的 Media Studio 卡片，Media Studio 页右上角的齿轮打开的也是这里。
 - 管理员：「启用 Media Studio」开关、**「媒体服务」**（Media providers）（跳到模型中心、Google 云凭据）、四种媒体各自的 **「默认模型」**（Default models）、作品存进工作空间的位置（**「存储」**（Storage）），以及「高级」里哪些 agent 能生成、能生成哪几种、视频最高分辨率、内容安全过滤。成员：自己的默认模型和存储，以及自己接的媒体服务。
 - 逐项见 09-media-studio.md「设置 → Media Studio」。
+
+## 协作
+
+**「设置 → 协作」**（Settings → Collaboration）——根页最上面一组（不带标题）的那一行，这套功能对你开着时才有；行尾写着「N 个协作空间」。在这里按文件夹开「全 agent 协作」：开了协作的文件夹叫协作空间，里面这台 Muse 上装着的几家 agent（默认是 Claude Code 和 dimensio；装了可选的 Antigravity、Codex 时也算）的会话可以互相派活、发消息。默认哪个文件夹都不开，没开的文件夹一切照旧。怎么用（工作组、派出卡、主页协作通览）见 02-claude-code.md「全 agent 协作」。
+
+- 列表页：**「协作空间」**（Collaboration space）一组是已经开了协作的文件夹（每行一个开关，点行进它的设置页）；**「工作空间」**一组是你的项目文件夹，拨开关就开协作；**「其他文件夹…」**（Other folder…）选别的文件夹；**「各 agent 适合的任务」**（What each agent is suited for）写给派活的一方看的每家擅长什么，可以改、可以恢复默认。
+- 也不一定要来这里开：四个分页侧栏的文件夹上右键或长按，菜单里有「设为协作空间」。
+- 一个协作空间的设置页：
+  - **「参与的 agent」**（Participating agents）：哪几家参与。
+  - **「派发前确认」**（Confirm before dispatching）：开着时，agent 开新会话、给别的会话发消息之前先问你。
+  - **「协作调试」**（Collaboration debugging）：开着时，各家在这个空间里协作遇到的协作机制问题（出错、不顺手、缺的功能）会记进服务器本机的反馈文件夹，同一问题只记一次；只记在这台服务器上，不会自动发出去。
+  - **「上限」**（Limits）：同时运行的会话、单个会话可派出的会话、连续自动续轮、派发层数四项，各有默认值，改过的标个小点，可以 **「恢复默认」**（Reset to defaults）。
+  - **「记忆目录」**（Memory folder）：协作空间内的各 agent 共用这个目录中的记忆；默认自动判定，判定不了时写「无法自动确定」，要你 **「选择文件夹…」**（Choose folder…）；只能选你工作空间里的文件夹。
+  - **「新建目标」**（New goal）：在主页打开新建目标的表单；最底下 **「关闭协作」**（Turn off collaboration）——会先确认，参与的 agent、上限和记忆目录的设置一并清除，记忆文件保留。
+- 原来 bridge 插件市场里的「Claude 协作工作空间」插件由这项功能取代，它登记过的文件夹自动成为协作空间（05-customize.md）。
 
 ## 模型中心
 
@@ -130,14 +151,35 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 ## Agent 接入
 
-**「设置 → Agent 接入」**（Settings → Agent access）——根页「模型与接入」一组：让别的 agent（比如部署它的 Muse、Claude Code、脚本）经 HTTP 直接调用这台 Muse Bridge——读项目手册、给 Claude 派活、管文件和定时任务、看谁在跑——不用开浏览器模拟点击。**所有登录的人都能给自己生成**，每个人只管自己的密钥。
+**「设置 → Agent 接入」**（Settings → Agent access）——根页「模型与接入」一组：让别的 agent 直接调用这台 Muse Bridge——读项目手册、给 Claude 派活、管文件和定时任务、看谁在跑——不用开浏览器模拟点击。这一页有两块，分别由「给 agent 的接口」和「bridge 连接器」两个内置功能提供（都在「扩展 › 功能扩展 › bridge 自带」里，Muse 装好时都开着），任一开着就有这一行。**所有登录的人都能用**，每个人只管自己的密钥和授权。
+
+### 密钥（经 HTTP 调用 `/agent`）
 
 - **「地址」**（URL）：**「Agent 入口」**（Agent endpoint）（路径是 `/agent`）和 **「项目手册」**（Project handbook）（`/agent/manual`），各有复制 / 打开按钮。
-- **「生成密钥」**（Create key）：给每个 agent 单独起个名字（比如「我的 Muse」），点 **「生成」**（Generate）。新密钥**只显示这一次**：点 **「复制给 agent 的说明」**（Copy instructions for the agent）把带地址的说明整段交给 agent，或 **「复制密钥」**（Copy key）；点 **「我已保存好」**（I’ve saved it）之后就再也看不到了，丢了就吊销再生成。
-- **「密钥」**（Keys）列表：每把显示创建时间、最近使用、到期日；**「吊销」**（Revoke）→ **「确认吊销」**（Confirm revoke）后用这把密钥的 agent 立刻失去访问。
+- **「密钥」**（Keys）列表：每把显示最近使用和到期日；**「吊销」**（Revoke）→ **「确认吊销」**（Confirm revoke）后用这把密钥的 agent 立刻失去访问。列表最后一行就是生成新密钥的地方（以前单独的「生成密钥」一组并了进来）：在 **「新密钥名称」**（New key name）里给每个 agent 单独起个名字（比如「我的 Muse」），点 **「生成」**（Generate）。
+- 新密钥**只显示这一次**：点 **「复制给 agent 的说明」**（Copy instructions for the agent）把带地址的说明整段交给 agent，或 **「复制密钥」**（Copy key）；点 **「我已保存好」**（I’ve saved it）之后就再也看不到了，丢了就吊销再生成。
 - 密钥**等同你的登录**：只带生成它那个人的权限（管理员的密钥能做管理员能做的，成员的只能动自己的东西）；**90 天后过期**。
 - **改密码 / 重置访问令牌会让全部密钥立即失效**（成员改密码，管理员重置访问令牌）。
 - 给 Muse 用：用户生成后把密钥交给 Muse，Muse 怎么用见 `../MUSE.md` 4.8。别把密钥发在公开的地方。
+
+### bridge 连接器（以远程 MCP 连接器接进来）
+
+让 Claude（网页、桌面版、手机 App）的「添加自定义连接器」、ChatGPT、Cursor、Claude Code 这类支持远程 MCP 的客户端把这台 Muse Bridge 当成一个连接器：填上地址、授权一次，就能在它们自己的对话里查手册、派活给这里的 Claude、读写记忆。
+
+- **「bridge 连接器」**（bridge connector）一组：**「连接地址」**（Connector URL）——公网地址后面加 `/mcp`，点「复制」；**「启用」**——只有管理员能拨，成员看到「已启用」/「已停用」；**「允许完全访问」**（Allow full access）——只有管理员，关掉后已有的完全访问授权一律按「bridge 操作」算。还没有授权的客户端时，下面写着「在 Claude 的「添加自定义连接器」里填这个地址。」
+- **授权分两档**（在授权页、或 bridge 里弹出的 **「连接请求」**（Connection request）卡片上选）：
+  - **bridge 操作**：查项目手册、读会话、发消息与派活给这里的 Claude、定时任务、协作、记忆、生成媒体；碰不到服务器上的文件和命令。成员只能授这一档。
+  - **完全访问**：只有服务器主机（管理员）能授，再加上服务器上的文件与命令、登记过的电脑、手机操控、bridge 自带的无头浏览器等，能力和这里的 Claude 基本一样。**在这台 Muse 上**：「服务器上的文件与命令」指的就是这台 VM；电脑那几项只有用桌面客户端登记了电脑才有（见下面「设备」，Muse 上一般没有）；手机操控、内置浏览器 Muse 关着，用不了。完全访问等于把这台 VM 交给对方客户端，只授权给自己信得过的。
+- **怎么授权**：在客户端里添加连接器后会打开授权页。这个浏览器登录着 bridge 时直接勾档位、点允许；没登录时（手机上的 Claude App 弹出的浏览器多半是这样）授权页显示一个 6 位数字，在任何一台已登录的设备上会弹出「连接请求」卡片，输入这 6 位数字、选好档位、允许，授权页自动跳回客户端。数字输错 5 次这次请求作废，请求 10 分钟过期。
+- **「手动登记的客户端」**（Registered clients）：给添加连接器时要你填「客户端编号」的应用用（Muse 就是这种）。填 **「客户端名称，如 Muse」**（Client name, e.g. Muse），**「跳回地址（可选）」**（Return address (optional)）可以不填，对方还要客户端密钥的打开 **「同时生成客户端密钥」**（Also create a client secret），点 **「登记客户端」**（Register client），拿到一串 `bcl_` 开头的 **「客户端编号」**（Client ID）（和只显示一次的 **「客户端密钥」**（Client secret）），复制填进对方的连接器设置。跳回地址没填时，第一次授权、你点允许的那一刻固定下来，之后别的地址一律拒绝。手动登记的客户端只能由登记它的账号授权；不用了点 **「删除」**，它名下的授权一起失效。每个账号最多登记 20 个。
+- **「确认方式」**（Confirmation）——只有管理员：**「在 bridge 里批准」**（Approve in bridge）（默认：跑命令、写文件、派活这类会改东西的调用，先在 bridge 里弹卡批准，可选一段时间内同类免批，时长在 **「同类免批时长」**（Allow similar calls for）里选）/ **「只在客户端确认」**（Confirm in client only）（bridge 这边不弹卡，手机发短信、打电话仍在 bridge 里确认）/ **「完全放行」**（Allow everything）（bridge 这边什么都不批，选它时下面多一行警告）。不管选哪种，授权一个新客户端那一步都要在 bridge 里确认。
+- **「默认设备」**（Default device）——只有管理员：完全访问的客户端默认操作哪台登记的电脑；这台 Muse 上没有登记的电脑时只有「不指定」。
+- **「已授权的客户端」**（Authorized clients）：每条写着客户端、授权档、最近使用、正开着的同类免批；**「记录」** 看它的调用记录，**「吊销」**（Revoke）→ **「确认吊销」** 后它立刻失去访问。管理员看得到所有人的授权，成员只看到自己的。最后一行 **「调用记录」**（Call log）看全部客户端的每次调用（时间、工具、结果、用时）。
+- **在 Muse 上要注意**：
+  - **连接地址要用固定的公网地址**（自己的域名，`../MUSE.md` 第 5 节）。临时地址（`…trycloudflare.com`）VM 一重启就变，客户端里登记的地址随之失效；而且临时隧道已知会缓冲 SSE 流，连接器的回应可能一直等不到。
+  - 第一次授权、或客户端回调时，Muse 可能弹对方网站的审核卡，要用户批。
+  - 让 Muse 自己把这台 Muse Bridge 加成连接器：Muse 添加连接器时要填客户端编号，就用上面「手动登记的客户端」登记出来的那个。上游已做（bridge 10.96 起），在 Muse Bridge 上还没实测。
+- 连不上时：工具调用一直等不到，先看 bridge 里有没有待批准的卡片；报 401 是授权被吊销或过期，在客户端里重新连接。
 
 ## 安卓 App
 
@@ -205,6 +247,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - **「恢复默认」**（Reset to defaults）：按默认顺序摆、全部显示。
 - **「新建应用」**（New app）——只有管理员：交给 Claude 做一个主页上的应用，见 05-customize.md「插件做成的应用」。
 - 在主页上长按一个方块（电脑上右键）选 **「从主页隐藏」**（Hide from Home Screen），藏掉的也在这里打开开关找回。
+- 安卓 App 里（App 支持时）这一页多一组 **「壁纸」**：**「原生渲染」**（Native rendering）——月尘壁纸和底部 Dock、右上胶囊的玻璃改由 App 直接绘制，主页静置时更省电；关掉回到网页绘制。上游已做、Muse 上还没实测。
 
 ## 页面权限
 
@@ -238,20 +281,33 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 ## 账户
 
-- 页头：头像字母、用户名、身份（**「管理员」**（Admin）/ **「完全信任用户」**（Full trust user）/ **「普通用户」**（Standard user））。
-- **「用量」**（Usage）：共享 Claude 订阅的用量——当前 5 小时窗口和本周各用了多少、多久后重置（80% 以上变红）。大家共用这一份。
-- **「我的额度」**（Your usage）——只有注册账号有：今天和最近 7 天跑了几轮、花了多少，管理员设了上限时显示「已用 / 上限」；没设就写「不限」。
+根页最上面的账户卡点进去（877 起重做）。页头是头像（点了换头像，右下角有个相机角标）、显示的名字、身份（**「管理员」**（Admin）/ **「完全信任用户」**（Full trust user）/ **「普通用户」**（Standard user））和连着的服务器；下面一个分段切换 **「用量」**（Usage）/ **「账户」**（Account）两页。以前账户页里只属于 Claude 的订阅额度和订阅档去掉了——共享 Claude 订阅的 5 小时 / 本周用量在 Claude Code 页的用量环和「设置 → Claude Code」页头下面看。
+
+### 「用量」页
+
+四个分页（Claude Code、dimensio，以及装了的 Antigravity、Codex）合在一起的 token 用量，只算你自己这个账号的，最长约一年。
+
+- 成员最上面先是 **「额度」**（Usage limits）：管理员给你设的每天 / 最近 7 天轮数和花费上限用了多少（额度只算 Claude，见 06-users-admin.md「额度与注册」）。管理员没有这一块。
+- **「时间范围」**（Time range）：今天 / 7 天 / 30 天（默认）/ 90 天 / 全部。下面一条年历带显示每天用了多少——点一格只看那一天，横着拖选一段。
+- 合计和几个指标（输出、请求、会话、活跃、日均、缓存命中等），以及和前一段的对比；切分方式 **「按 Agent」**（By agent）/ **「按模型」**（By model），点图例里的名字只看它。
+- 随时间变化的堆叠柱；**「明细」**（Breakdown）表——输入、缓存读取、缓存写入、输出、合计、占比、请求，点一行展开另一个维度，右上 **「导出 CSV」**（Export CSV）。
+- **「流向」**（Flow）：每个 Agent 用了哪些模型；**「时段」**（Hours）：一周里各个小时的分布；**「记录」**（Records）：最高单日、最长连续这类。
+- 打开了 Media Studio 并生成过东西时，最后一块是 Media Studio 生成了多少图像（张）、视频（秒）、语音和音乐（首）。
+- 还没用过时写「暂无用量记录」。
+
+### 「账户」页
+
+- **「个人信息」**（Profile）：**「头像」**——选一张图后拖动、缩放裁成圆形；设了头像后多一行 **「移除头像」**（Remove photo）。**「名字」**——显示用的名字（侧栏、主页账户卡、各分页左下角的账户行都用它），成员留空就显示登录名。成员还有 **「登录名」**（Username）（只能看，要改请管理员在控制台改）和 **「修改密码」**（Change password）（见 01-access.md「改密码」）。
+- **「账号」**（Account）：这台设备上登录过的账号，当前这个打勾；点另一个直接切过去，不用重新输密码；**「添加账号」**（Add Account）再登一个号，原来的照样留着；× 从这台设备移除。见 01-access.md「切换账号、退出登录」。
+- **「服务器」**（Server）——只在安卓 App 里有：App 里存过的服务器，当前这台打勾；点另一台切过去，× 移除（再点一次才移除），**「添加服务器」**（Add server）。
 - **「管理员可见性」**（Admin visibility）——只有注册账号（成员）看得到，管理员本人没有这块。管理员默认只能看到你的会话标题、时间和用量；下面几个开关由你决定：
   - 允许查看对话内容：Claude 对话正文、定时任务的提示词和结果；
   - 允许代聊与代答：管理员可以在你的空间里代你发消息、替你回答提问和审批（代发的消息开头标着「【管理员代发】」）；接着聊你自己的会话，还要同时允许查看对话内容；
   - 允许看你登记的电脑（见上面「设备」）。
   - 技术上服主仍能读到服务器上的文件，这里约束的是控制台的默认行为。
 - **「管理员的访问记录」**（Admin access history）——同样只有成员看得到：管理员每次查看内容、代聊代答都记在这里，同时会弹一句提示。
-- **「我的文件夹」**（My folder）——只有成员：**「在文件里打开」**（Open in Files）自己的个人空间（见 04-files.md）。管理员的文件夹在「服务器 › 默认文件夹」。
-- **「扫一扫 · 登录网页版」**（Scan to sign in on the web）——只在手机、平板上有：扫电脑上的二维码帮它登录（见 01-access.md）。
-- **「修改密码」**（Change password）——只有注册账号有（见 01-access.md）。
-- **「切换账号」**（Switch Account）：这台设备上登录过的账号，当前这个打勾；点另一个直接切过去，不用重新输密码；**「添加账号」**（Add Account）再登一个号，原来的照样留着；× 从这台设备移除。见 01-access.md「切换账号、退出登录」。
-- **「退出登录」**（Sign out）：只退出这台设备上的当前账号。
+- **「退出登录」**（Sign out）：最底下，只退出这台设备上的当前账号。
+- 以前这一页的「我的文件夹」「扫一扫 · 登录网页版」两行去掉了：成员的个人空间在工作空间里打开（04-files.md）；手机帮电脑扫码登录，用侧栏账户卡菜单或主页账户卡里的扫码入口（01-access.md「扫码」）。
 
 ## 提交反馈
 
@@ -270,7 +326,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - 界面上弹出红字报错时，提示条右边有 **「问 Claude」**（Ask Claude）：点一下会开一个新的 Claude 对话，把报错和出错的界面填进输入框，补一句就能发。Claude 页对你开着才有这个按钮。
 - 也可以直接在 Claude 对话里说「是不是出 bug 了」。Claude 先看现场：版本、服务已运行多久、上报会发到哪。**只有管理员身份它才看得到服务器最近的报错日志和崩溃记录**；成员看不到服务端日志（里面有别人的活动），Claude 就靠你的描述、截图和它自己复现。
 - 是操作或配置问题，它直接帮你解决，不上报。认定是 bug 时，它会先跟你说清要报什么（标题、现象、复现步骤、相关的几行日志）、发到哪，**你同意了才上报**。去向跟上面的表单一样：服务器上的反馈库总存一份（标着「经 Claude 诊断后上报」）；管理员开着上面那个推送开关、你也同意发出去时，才提交成 Muse Bridge 的公开 GitHub Issue——Claude 跟你确认时会说明这是公开的、别写隐私、截图不公开。你是管理员而开关关着时，Claude 会问你要不要顺手打开它。
-- **dimensio 也能做同样的事**：在 dimensio 里说「是不是出 bug 了」，它会查 bridge 的项目手册、看现场（同样只有管理员看得到服务端日志），确认是 bug 后跟你说清内容和去向再上报，去向和 Claude 一样。上报这一步每次都会弹一张审批卡，你点允许才发。dimensio 还能用同一套接口查手册回答「怎么用」、替你操作 bridge（找会话、建定时任务、带你去某一页之类），删除这类危险操作同样每次弹审批卡。这些工具跟设备通道走：在「设置 → 扩展 → 功能扩展」里把「设备」关掉的话，dimensio 就没有它们了（Muse 装好时是开着的）。
+- **dimensio 也能做同样的事**：在 dimensio 里说「是不是出 bug 了」，它会查 bridge 的项目手册、看现场（同样只有管理员看得到服务端日志），确认是 bug 后跟你说清内容和去向再上报，去向和 Claude 一样。上报这一步每次都会弹一张审批卡，你点允许才发。dimensio 还能用同一套接口查手册回答「怎么用」、替你操作 bridge（找会话、建定时任务、带你去某一页之类），删除这类危险操作同样每次弹审批卡。这些工具跟设备通道走：在「设置 → 扩展 → 功能扩展」页底折起的「bridge 自带」里把「设备」关掉的话，dimensio 就没有它们了（Muse 装好时是开着的）。
 - 也可以直接跟 Muse 说「报告一个 bridge 的问题」：Muse 先判断是不是已知问题 / 配置问题，再出草稿给你看，你同意才发（`../MUSE.md` 第 8 节）。Muse 的报告只带版本、服务状态和程序自己的报错，不含对话、文件、key 和地址，不用 GitHub 账号。三条路最后都到同一个 GitHub 仓库，同一件事报一次就够。
 
 ## 关于
@@ -289,13 +345,14 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 桌面客户端里设置是一个窗口：左栏最上面是 **「搜索」**（Search）和账户行，下面一列分区，右边是选中的那一区。各分区的内容和网页版对应的那一页一样，差别是：
 
-- 左栏分区从上到下：**「通用」**、**「外观」**——含壁纸，9.82 起侧栏不再单列「壁纸」——、**「主页」**——有主页时才有——、**「页面权限」**（登录后）、**「快捷键」**（Keyboard shortcuts）；各个分页（Claude Code、dimensio，打开了才有的 Media Studio、装了才有的 Antigravity 和 Codex）、**「模型中心」**（Model Hub）、**「Agent 接入」**（Agent access）；**「扩展」**、**「额度与注册」**（Quotas & sign-ups）（多人用时才有）、**「设备」**；插件面板（**「安卓 App」**）；**「连接与更新」**（Connection & updates）、**「反馈」**（Feedback）。
+- 左栏分区从上到下：**「通用」**、**「外观」**——含壁纸，9.82 起侧栏不再单列「壁纸」——、**「主页」**——有主页时才有——、**「页面权限」**（登录后）、**「快捷键」**（Keyboard shortcuts）；各个分页（Claude Code、dimensio，打开了才有的 Media Studio、装了才有的 Antigravity 和 Codex）、**「协作」**（Collaboration）——这套功能对你开着时才有——、**「模型中心」**（Model Hub）、**「Agent 接入」**（Agent access）；**「扩展」**、**「额度与注册」**（Quotas & sign-ups）（多人用时才有）、**「设备」**；插件面板（**「安卓 App」**）；**「连接与更新」**（Connection & updates）、**「反馈」**（Feedback）。
 - 网页版「服务器」一组在客户端里没有成组：扩展、额度与注册是左栏的分区，**「服务端控制台」**（Admin console）是「连接与更新」里的一行。
 - **「连接与更新」**里是网页版「关于」的内容：服务器地址（可以填新地址 **「连接」**）、**「当前线路」**、**「后端」**、服务端控制台；**「公网」**一组的公网地址和地址类型；**「手机扫码连接」**（Connect a phone）；**「手机 App」**（Phone app）；**「服务端更新」**；客户端自己的 **「软件更新」** 和 **「自动检查更新」**；**「更新日志」**：有没看过的版本时侧栏「连接与更新」后面多一个小点。
 - 「外观」里明暗是三张卡片：**「明亮」**、**「深色」**、**「跟随系统」**（System）。
 - 「通用」里多一项 **「开机自动启动」**（Run on startup）。
+- 账户行点进去同样是「用量」「账户」两页，内容同上面「账户」。
 
 ## 存在哪
 
-- **只存在当前这个浏览器 / 设备里**：「通用」「外观」（含壁纸）「主页」，以及各页里标着「这台设备」的项（思考动画、桌宠 Clawd、Claude 的四类通知、用工作树）；换设备要重新设。
-- **存在服务端、按账号保存**（各设备一致）：Claude Code、dimensio、Antigravity、Codex、Media Studio 这几页的其余设置（Codex 的「外观」存在这台设备上）；模型中心里的服务；号池、成员与额度、默认文件夹这类服务器设置。
+- **只存在当前这个浏览器 / 设备里**：「通用」「外观」（含壁纸）「主页」，以及各页里标着「这台设备」的项（思考动画、运行速度、桌宠 Clawd、Claude 的四类通知、用工作树）；换设备要重新设。
+- **存在服务端、按账号保存**（各设备一致）：Claude Code、dimensio、Antigravity、Codex、Media Studio 这几页的其余设置（Codex 的「外观」存在这台设备上）；模型中心里的服务；协作空间的设置；Agent 接入的密钥、连接器设置与授权；头像和显示的名字；号池、成员与额度、默认文件夹这类服务器设置。

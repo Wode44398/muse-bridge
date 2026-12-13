@@ -3,6 +3,7 @@
   // 从上到下：bridge 月桥（回主页）、线程、定时任务、插件与技能、产物，账号头像在最底下。
   // 选中的那一项底下垫一块底色，换页时滑过去；有线程在等你（审批、跑完没看、出错）而你在别的页时，「线程」上挂一个蓝点
   // （点的显隐由 .cx 根上的 data-attn 驱动，见 theme.css）。手机上窄栏和线程列表一起收在抽屉里。
+  import { shownName, initialOf } from '../../lib/profile.svelte.js';
   import { onMount, tick } from 'svelte';
   import { t } from '../../lib/i18n.js';
   import { me } from '../../lib/state.svelte.js';
@@ -24,7 +25,8 @@
   let navEl = $state(null);
   let selEl = $state(null);
   let homeEl = $state(null);
-  const initial = $derived(String(me.user || '').trim().slice(0, 1).toUpperCase() || '·');
+  const initial = $derived(initialOf(shownName()) || '·');
+  const avatar = $derived(me.kind === 'none' ? null : me.avatar || null);
 
   function setView(v) {
     closePop();
@@ -88,6 +90,6 @@
   {/each}
   <span class="rl-grow"></span>
   <button class="rl-btn rl-me" title={t('账号与额度')} aria-label={t('账号与额度')} aria-haspopup="menu" aria-expanded={cxPop.id === 'acct'} onclick={acct}>
-    <span class="avatar">{initial}</span>
+    <span class="avatar" class:img={!!avatar}>{#if avatar}<img src={avatar} alt="" draggable="false" />{:else}{initial}{/if}</span>
   </button>
 </nav>

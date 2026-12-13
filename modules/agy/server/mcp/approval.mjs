@@ -32,7 +32,7 @@ const ALWAYS = new Set([
   'media_image', 'media_video', 'media_speech', 'media_music', 'media_models', 'media_result',
   'ui_view', 'ui_open', 'ui_toast',
   'phone_list', 'phone_read', 'phone_scan',
-  'browser', 'workspace', 'visualize_read_me', 'visualize_show_widget',
+  'browser', 'workspace', 'visualize_read_me', 'visualize_show_widget', 'web_search',
   'manual', 'tool_docs',
   'device_devices', 'device_inspect', 'device_browser',
   'list_sessions', 'read_session', 'dismiss_task',
@@ -42,16 +42,41 @@ const ALWAYS = new Set([
 // 手机操控（groups/phone.mjs）里只看 / 只问 / 只记经验的动作；与那边的 PHONE_READ_ACTIONS 同一张表（这里不 import 它：那边引了整套手机工具）
 const PHONE_READ = new Set(['devices', 'screen', 'clipboard_get', 'recall', 'learn', 'wait', 'confirm']);
 
-/** 这次调用要不要替用户直接允许。args = agy 带来的工具参数（rawInput）。 */
-export function bridgeToolAutoAllow(toolCall = {}) {
+// 会话协作里会派活 / 发消息的两样：「先问我」开着才要卡（协作空间外恒为开，老口径）
+const COLLAB_WRITE = new Set(['start_session', 'send_message']);
+
+/**
+ * 会话协作里派活 / 发消息的调用吗：开会话、发消息（合并工具按 action 认），以及经 call 调 chat.send。
+ * 协作空间里开着「先问我」时这几样一定上卡、完全放行也不越过（acp/client.mjs _routePermission，整分支审查 M2）。
+ */
+export function isCollabAskTool(toolCall = {}) {
+  const tool = memberToolName(bridgeToolOf(toolCall), toolCall?.args);
+  if (COLLAB_WRITE.has(tool)) return true;
+  return tool === 'call' && String(toolCall?.args?.op || '') === 'chat.send';
+}
+
+// 审批选项里「始终允许」那一类（kind 是 allow_always，或 optionId 写着 always 的允许项）：严格「先问我」时不给
+export function isAlwaysAllowOption(o) {
+  const kind = String(o?.kind || '');
+  if (kind === 'allow_always') return true;
+  return kind.startsWith('allow') && /always/i.test(String(o?.optionId || ''));
+}
+
+/**
+ * 这次调用要不要替用户直接允许。args = agy 带来的工具参数（rawInput）。
+ * askFirst：这一轮所在文件夹的「先问我」（collabPolicy(ctx, 工作目录, 'agy').askFirst，由 runAgyChat 算好挂在 turn 上）；
+ * 缺省 true = 开会话、发消息照旧弹卡。
+ */
+export function bridgeToolAutoAllow(toolCall = {}, { askFirst = true } = {}) {
   // 合并工具（pr / project_memory / phone_files）按 action 换回原工具名再判，口径与合并前一样；action 不认识就按合并名判（要审批）
   const tool = memberToolName(bridgeToolOf(toolCall), toolCall?.args);
   if (!tool) return false;
   if (ALWAYS.has(tool)) return true;
+  if (COLLAB_WRITE.has(tool)) return askFirst === false;
   if (tool === 'call') {
     const name = String(toolCall.args?.op || '');
     // 调试模式记反馈：只往服务端的反馈文件夹里写一份说明（只给主机管理员），每记一条都弹审批的话调试模式没法用
-    if (name === 'feedback.harness') return true;
+    if (name === 'feedback.harness' || name === 'feedback.collab') return true;   // 协作调试记反馈同理（12-09）
     const op = getOp(name);
     return !!op && op.access === 'read';
   }

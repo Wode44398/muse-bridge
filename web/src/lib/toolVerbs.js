@@ -12,6 +12,7 @@
 // Learn more 链接选择、以及 morph 文本切换 action（官方 Lg 的简化版）。
 
 const str = (v) => (typeof v === 'string' ? v : '');
+const CALL_ID_RE = /^call_[0-9a-f]{8}$/;
 const norm = (v) => str(v).replace(/\s+/g, ' ').trim();
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -409,12 +410,16 @@ export function toolVerb(tool) {
       if (ini === 'offer' && oc === 'dismissed') return R('Stopped before it started', 'Offering a new session', undefined, meta);
       if (ini === 'offer') return R('Offered a new session', 'Offering a new session', 'Failed to offer a new session', meta);
       if (ini === 'own_initiative') return R('Suggested task', 'Suggesting task', 'Failed to suggest task', meta);
-      return R('Started session', 'Starting session', 'Failed to start session', meta, { sessionRef: { title: norm(input.title) } });
+      // agent：开给别家时（跨 agent，12-06）ToolRow 按它找那一家的会话、meta 前带那一家的标志
+      const agent = norm(input.agent);
+      return R('Started session', 'Starting session', 'Failed to start session', meta, { sessionRef: { title: norm(input.title), ...(agent ? { agent } : {}) } });
     }
     case 'mcp__sessions__dismiss_task':
       return R('Withdrew suggestion', 'Withdrawing suggestion', 'Failed to withdraw suggestion', norm(input.task_id) || fallback, { metaIsCode: true });
+    // to 也可以是 '<agent>:<会话 id>'、'grp_…'（工作组）、'call_…'（某次调用的发起方）：解析与显示在 ToolRow（sessionFamily.sessionTarget）；
+    // 调用号是一串编号，按代码显示
     case 'mcp__sessions__send_message':
-      return R('Messaged', 'Messaging', 'Failed to message', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
+      return R('Messaged', 'Messaging', 'Failed to message', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) }, ...(CALL_ID_RE.test(norm(input.to)) ? { metaIsCode: true } : {}) });
     case 'mcp__sessions__read_session':
       return R('Read session', 'Reading session', 'Failed to read session', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
     case 'mcp__sessions__list_sessions':

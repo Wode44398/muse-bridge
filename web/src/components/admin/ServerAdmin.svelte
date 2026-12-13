@@ -17,6 +17,7 @@
   import { SI, agentMark } from '../../lib/settingsIcons.js';
   import { t, tc, tr } from '../../lib/i18n.js';
   import { sa, loadOverview, loadLimits, loadActive, loadUsers, loadAccounts, loadDevs, loadPublicAccess, watchPublicAccess, pageVisible, liveGens, supervisedBy, saToastState, saConfirmState, saConfirmSettle } from '../../lib/serverAdmin.svelte.js';
+  import { visibleClaudeAccounts } from '../../lib/agentSettings.svelte.js';
   import GlassButton from '../ios27/GlassButton.svelte';
   import SaOverview from './SaOverview.svelte';
   import SaActive from './SaActive.svelte';
@@ -138,7 +139,8 @@
 
   const title = $derived(LABEL[sa.page] || '');
   const liveN = $derived(liveGens(sa.overview?.gens?.length ? sa.overview.gens : sa.gens).length);
-  const activeAcct = $derived(sa.accounts.find((a) => a.active));
+  const visibleAccts = $derived(visibleClaudeAccounts(sa.accounts, sa.localAuthed, null));
+  const activeAcct = $derived(visibleAccts.find((a) => a.active) || visibleAccts[0] || null);
   const devList = $derived((sa.devs?.devices || []).filter((d) => !d.revoked));
   const devOnline = $derived(devList.filter((d) => d.online).length);
   const host = $derived(sa.overview?.host || {});

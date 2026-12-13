@@ -45,7 +45,7 @@ import { registerFamilyRoutes } from "./family-routes.ts";
 import { registerProjectRoutes } from "./project-routes.ts";
 import { registerDispatchRoutes } from "./dispatch-routes.ts";
 import { refreshDispatchPolicy } from "./agent/dispatch-policy.ts";
-import { startFamily } from "./session-family.ts";
+import { refreshCollabConfig, startFamily } from "./session-family.ts";
 import "./projects.ts";
 import "./quick.ts";
 import "./sandbox.ts";
@@ -272,6 +272,8 @@ const httpServer = app.listen(PORT, HOST, () => {
   }
   // 子 agent 调用策略：起来就向 bridge 取一次（新会话的系统提示是同步拼的，只读缓存；不是 bridge 拉起的什么都不做）
   void refreshDispatchPolicy();
+  // 跨 agent 协作配置（能派给哪几家、协作空间）：同理起来就取一次（startFamily 之后再每 5 分钟兜底；不是 bridge 拉起的什么都不做）
+  void refreshCollabConfig();
   // M13：上一个进程被重启切断 / 直接死掉时在跑的轮，起来之后自动接着做（稍等一下，让 bridge 先连上来）。
   // 测试里拉起的 harness 不做（各测试文件共用一个会话目录，别的进程被切断的轮不该在这儿续；要测就显式开 DIMENSIO_AUTO_RESUME）
   if (process.env.DIMENSIO_TEST_ISOLATION !== "1" || process.env.DIMENSIO_AUTO_RESUME === "1") {

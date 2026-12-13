@@ -59,7 +59,7 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
   devices.json                     设备登记（令牌只存哈希）；见下面「账号与设备的附加字段」
   uploads/  media/  …              主机身份自己的数据
   users/                           用户根（config.json 的 usersRoot / BRIDGE_USERS_ROOT）
-    _system/                       服务进程独占，不在任何人的工作空间里
+    _system/                       服务进程独占，不在任何人的工作空间里（可用 config.json 的 systemDir / BRIDGE_SYSTEM_DIR 放到别处）
       layout.json                  数据布局版本
       users.json  invites.json  sessions.json  usage.json
       retired-accounts.json        删过的账号 id（永不复用）与数据去向
@@ -76,7 +76,7 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
 规则：
 
 - **`_` 开头的名字保留给系统。** 账号名本来就不能以 `_` 开头。将来要加的系统目录一律用 `_` 前缀。
-- **`_system/` 由服务进程独占。** 成员、角色、可见性、组策略、额度这类「授权数据」只放这里。
+- **`_system/` 由服务进程独占。** 成员、角色、可见性、组策略、额度这类「授权数据」只放这里。代码一律经 `SYSTEM_DIR`（`src/config/index.mjs`）取路径，不自己拼 `<usersRoot>/_system`；读写经 `src/runtime/system-store.mjs`：文件不存在当空表，存在但读不出来就拒绝写回，写入先写临时文件再改名。
 - **工作空间里的 `.bridge/` 只放属主可以随便改的数据。** 它在 agent 的工具围栏之内，agent 改得到。
 - **共享空间对所有成员用同一个绝对路径。** 不软链、不挂载进个人目录：会话记录按「配置目录 + 绝对 cwd」存放，路径一变，所有人的会话都要改写。
 

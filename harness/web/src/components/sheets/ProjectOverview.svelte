@@ -8,6 +8,7 @@
   import { untrack } from "svelte";
   import { app } from "../../lib/state.svelte.ts";
   import { family, openFamilySession } from "../../lib/session-family.svelte.ts";
+  import { agentOf } from "../../lib/session-family.ts";
   import { getProject, readProjectMemory, resolveProjectThread, saveProjectInstructions, type ProjectThread, type ProjectView } from "../../lib/api.ts";
   import { haptic } from "../../lib/touch.ts";
   import { collapse } from "../../lib/motion.ts";
@@ -44,7 +45,7 @@
   // ── 讨论串 ──────────────────────────────────────────────────────────────────────────────
   type Group = "waiting" | "working" | "resolved" | "idle";
   const GROUPS: { key: Group; label: string }[] = [
-    { key: "waiting", label: t("等你") },
+    { key: "waiting", label: t("待处理") },
     { key: "working", label: t("进行中") },
     { key: "idle", label: t("空闲") },
     { key: "resolved", label: t("已解决") },
@@ -82,7 +83,7 @@
   function open(th: ProjectThread) {
     haptic("light");
     onclose();
-    void openFamilySession(th.id, th.agent === "claude" ? "claude" : "dimensio");
+    void openFamilySession(th.id, agentOf(th.agent));
   }
 
   // ── 项目说明 ────────────────────────────────────────────────────────────────────────────

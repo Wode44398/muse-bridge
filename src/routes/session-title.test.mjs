@@ -10,6 +10,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { trimTitle } from './sessions.mjs';
 
+test('「＋新目标」开的规划者会话：标题只留目标，不带出后面那句给模型的话', () => {
+  const boot = '（bridge：上面是用户在主页开的一个工作目标，工作组 grp_0a1b2c3d。你是这个组的规划者：先用 bridge 操作 collab.board_set 写下计划，再把活派给合适的 agent；组员的汇报会自动回到你这里。）';
+  assert.equal(trimTitle(`核对更新日志\n\n${boot}`), '核对更新日志');
+});
+
 const withAtt = (text, ...paths) =>
   `${text}\n\n[用户上传了以下附件，绝对路径如下。图片已经直接附在本条消息里]\n`
   + paths.map((p) => '- ' + p).join('\n');

@@ -66,6 +66,7 @@ export const studioApi = {
   job: (id) => req('GET', '/api/studio/jobs/' + encodeURIComponent(id)),
   createJob: (body) => req('POST', '/api/studio/jobs', body),
   cancelJob: (id) => req('POST', '/api/studio/jobs/' + encodeURIComponent(id) + '/cancel', {}),
+  resumeJob: (id) => req('POST', '/api/studio/jobs/' + encodeURIComponent(id) + '/resume', {}),
   assets: ({ kind, cursor, q: text, thread } = {}) => req('GET', '/api/studio/assets' + q({ kind, cursor, q: text, thread })),
   saveAsset: (id, dir) => req('POST', '/api/studio/assets/' + encodeURIComponent(id) + '/save', { dir }),
   deleteAsset: (id) => req('POST', '/api/studio/assets/' + encodeURIComponent(id) + '/delete', {}),

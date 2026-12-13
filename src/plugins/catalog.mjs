@@ -80,6 +80,20 @@ export const BUILTIN_PLUGINS = [
     },
   },
   {
+    id: 'connector', name: 'bridge 连接器', category: 'integration',
+    description: '让别的 agent（claude.ai 与 Claude 手机 App 的自定义连接器、ChatGPT、Cursor……）以远程 MCP 连接器接进 bridge：OAuth 授权，按授权给 bridge 操作或完全访问，会改东西的工具先在 bridge 里批准。',
+    load: async () => {
+      const { mountConnector } = await import('../connector/index.mjs');
+      return {
+        apply(ctx) {
+          ctx.agentGroup('connector', 'bridge 连接器', '远程 MCP 连接器的状态、授权与调用记录');
+          // CORS 中间件排在核心那一道之前：核心的会把 /mcp 的预检直接回 204、不带跨域头
+          mountConnector({ router: ctx.router, earlyRouter: ctx.routerAt(-50), auth: auth(ctx), multiUser: () => !!runtime(ctx).multiUser, agentOp: (spec) => ctx.agentOp(spec) });
+        },
+      };
+    },
+  },
+  {
     id: 'feedback', name: '反馈', category: 'integration',
     description: '设置里的「反馈」：写进本机反馈库；管理员开了推送、提交人也勾了时转给开发者。',
     load: async () => {

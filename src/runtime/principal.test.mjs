@@ -77,6 +77,18 @@ test('allowedRoots：主机不设边界；沙箱身份今天只有 [ctx.cwd]', (
   assert.deepEqual(allowedRoots(null), []);
 });
 
+test('allowedRoots 的 extraRoots（只有 Claude 的工具围栏传）：不给 / 空数组时与以前逐字相同；去空、去重、只收绝对路径；主机仍不设边界', () => {
+  const u = { kind: 'user', cwd: '/u/a/proj' };
+  assert.deepEqual(allowedRoots(u, {}), ['/u/a/proj']);
+  assert.deepEqual(allowedRoots(u, { extraRoots: [] }), ['/u/a/proj']);
+  assert.deepEqual(allowedRoots(u, { extraRoots: ['/u/a/memory', '', '  ', 'relative/x', '/u/a/memory/', '/u/a/proj', null] }), ['/u/a/proj', '/u/a/memory']);
+  assert.deepEqual(allowedRoots({ kind: 'user', cwd: 'C:\\U\\a\\proj' }, { extraRoots: ['c:/u/a/proj', 'C:\\U\\a\\memory', 'c:\\u\\a\\MEMORY\\'] }), ['C:\\U\\a\\proj', 'C:\\U\\a\\memory'], 'Windows 不分大小写、分隔符统一后去重');
+  assert.equal(allowedRoots({ kind: 'admin', cwd: '/vault' }, { extraRoots: ['/x'] }), null);
+  assert.deepEqual(allowedRoots({ kind: 'user' }, { extraRoots: ['/u/a/memory'] }), ['/u/a/memory']);
+  // ctx 上挂同名字段不算数：只认参数（这一轮的 ctx 会一路传到项目路径校验、浏览器路径守卫这些调用方，它们不该变宽）
+  assert.deepEqual(allowedRoots({ ...u, extraRoots: ['/u/a/memory'] }), ['/u/a/proj']);
+});
+
 test('fenceViolation：单根时结果与直接判单根逐字一致；多根任一放行即放行；都拒回第一个原因', () => {
   const check = (root) => (p) => (root && p.startsWith(root + '/') ? null : `出界:${root}`);
   for (const p of ['/u/a/x', '/u/b/x', '/etc/passwd']) {

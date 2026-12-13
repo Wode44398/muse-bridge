@@ -16,6 +16,15 @@ export function createDocEditor(P) {
   const wantEditor = $derived(P.isMd && !P.loading && !P.loadError && (P.mode === 'live' || P.mode === 'source'));
 
   function destroyEditor() { try { editor?.destroy(); } catch {} editor = null; edFor = null; }
+  // 编辑器内核是懒加载的分包：md 打开后趁空闲先拉下来，第一次切到编辑 / 源码态时已经在手上，
+  // 当帧就能建好编辑器、落到原进度，不用对着空白页等它
+  $effect(() => {
+    if (!P.isMd || P.loading || P.loadError) return;
+    const run = () => { import('../../../lib/mdeditor/index.js').catch(() => {}); };
+    const ric = window.requestIdleCallback;
+    const id = ric ? ric(run, { timeout: 2500 }) : setTimeout(run, 800);
+    return () => (ric ? window.cancelIdleCallback(id) : clearTimeout(id));
+  });
 
   // 外链：桌面壳显式交系统浏览器（window.open 在壳里靠 setWindowOpenHandler 兜底，
   // 语义含混且非 http 协议会被静默 deny）；网页保持新标签。

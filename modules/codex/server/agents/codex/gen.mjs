@@ -7,6 +7,7 @@ import {
 } from '@bridge/core/runtime/gen.mjs';
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { noticeCodexEnd } from './notices.mjs';
+import { relayOfGen } from '../../tools/relay-text.mjs';
 
 export function codexGenKey(key = 'admin') { return `codex:${key}`; }
 
@@ -27,11 +28,16 @@ const REFUSED = {
 };
 
 // 总线 codex.run：这个身份的所有设备都知道哪个 Codex 会话开跑 / 收尾了（包括 Codex 自己续跑的轮），据此亮在跑点、去 attach
+// 会话协作转来的消息开的轮（前端落地方案 S8）：userText 换成信封正文的摘要（不再是截断的「转来」前缀 + 信封原文），
+// 另带 relaySource = 结构化来源（sourceOfEnvelope 的结果；source 这个键已经是「chat / codex」那个字符串，不改它）。
+// CI 事件之类不是会话信封的转来消息照旧。
 export function publishRun(ctx, gen) {
   if (!ctx?.key) return;
+  const relay = relayOfGen(gen);
   busPublish(ctx.key, {
     type: 'codex.run', sessionId: gen.sessionId || null, live: !gen.done, startedAt: gen.startedAt || 0,
-    userText: String(gen.userText || '').slice(0, 200), source: gen.source || 'chat', accountId: gen.accountId || null,
+    userText: relay && relay.digest ? relay.digest : String(gen.userText || '').slice(0, 200), source: gen.source || 'chat', accountId: gen.accountId || null,
+    ...(relay ? { relaySource: relay.source } : {}),
   });
 }
 

@@ -183,6 +183,139 @@ test('守卫探活：有工具从开始走到执行完、守卫却没被问过�
   _resetGuardLivenessForTest();
 });
 
+test('经 call_mcp_tool 调 MCP：只放 bridge 自己那份服务的工具，口径与直调 mcp_bridge_<工具> 一样；别的服务、参数认不出来的一律拒', () => {
+  const ctx = member(false);
+  const viaCall = (args) => call(ctx, 'call_mcp_tool', args);
+  assert.equal(viaCall({ ServerName: 'bridge', ToolName: 'media', Arguments: { action: 'image', prompt: 'x' } }), null, '参数是对象');
+  assert.equal(viaCall({ ServerName: 'bridge', ToolName: 'media', Arguments: '{"action":"image","prompt":"x"}' }), null, '参数是 JSON 字符串');
+  assert.equal(viaCall({ ServerName: 'bridge', ToolName: 'browser' }), null, '没带参数按空对象');
+  assert.equal(call(ctx, 'CALL_MCP_TOOL', { ServerName: 'bridge', ToolName: 'browser', Arguments: {} }), null, '工具名大小写不论');
+
+  assert.ok(denied(viaCall({ ServerName: 'bridge', ToolName: 'media', Arguments: '{not json' })), '参数解析不了');
+  assert.ok(denied(viaCall({ ServerName: 'bridge', ToolName: 'media', Arguments: '[1,2]' })), '参数不是对象');
+  assert.ok(denied(viaCall({ ServerName: 'bridge', ToolName: 'media', Arguments: 42 })));
+  assert.ok(denied(viaCall({ ServerName: 'other', ToolName: 'run', Arguments: {} })), '别的服务');
+  assert.ok(denied(viaCall({ ServerName: 'Bridge', ToolName: 'browser', Arguments: {} })), '服务名整串对上才算');
+  assert.ok(denied(viaCall({ ServerName: 'bridge_abc12345', ToolName: 'browser', Arguments: {} })), '同名另一份配置的服务');
+  assert.ok(denied(viaCall({ ServerName: 'bridge', ToolName: 'abc12345_browser', Arguments: {} })), '还原出来是哈希名，同直调口径');
+  assert.ok(denied(viaCall({ ServerName: 'bridge', ToolName: '../x', Arguments: {} })), '工具名不规范');
+  assert.ok(denied(viaCall({ ServerName: 'bridge', Arguments: {} })), '缺工具名');
+  assert.ok(denied(viaCall({ ToolName: 'browser', Arguments: {} })), '缺服务名');
+  assert.ok(denied(viaCall({ ServerName: 'bridge', servername: 'other', ToolName: 'browser' })), '服务名字段写了两份（agy 解码不分大小写，不知道取哪份）');
+  assert.ok(denied(viaCall({ ServerName: 'bridge', ToolName: 'browser', Arguments: {}, arguments: '{}' })));
+  assert.ok(denied(viaCall({ ServerName: 'bridge', Server_Name: 'other', ToolName: 'browser' })), '下划线写法也算同一字段');
+  assert.ok(denied(call(ctx, 'call_mcp_tool', 'not an object')));
+});
+
+test('call_mcp_tool 的还原：审批免卡、工具卡、转录回放（stepsToAcpUpdates）都按直调的 bridge 工具算；别的服务原样（照常上卡）', async () => {
+  const { bridgeCallView, parseCallMcpTool } = await import('../mcp/call-mcp-tool.mjs');
+  const { normalizeToolCall, normalizePermissionRequest } = await import('../events.mjs');
+  const { bridgeToolAutoAllow, bridgeToolOf } = await import('../mcp/approval.mjs');
+
+  assert.deepEqual(bridgeCallView('call_mcp_tool', { ServerName: 'bridge', ToolName: 'ui_view', Arguments: '{"id":"a"}', toolSummary: '看一眼' }),
+    { name: 'mcp_bridge_ui_view', args: { id: 'a', toolSummary: '看一眼' } });
+  assert.deepEqual(bridgeCallView('call_mcp_tool', { ServerName: 'ext', ToolName: 'x', Arguments: {} }).name, 'call_mcp_tool');
+  assert.deepEqual(bridgeCallView('call_mcp_tool', { ServerName: 'bridge', ToolName: 'x', Arguments: '{bad' }).name, 'call_mcp_tool', '参数坏了不还原');
+  assert.equal(bridgeCallView('read_file', { Path: 'x' }).name, 'read_file');
+  assert.ok(parseCallMcpTool({ ServerName: 'bridge', ToolName: 'x', Arguments: 'null' }).bridge);
+
+  const tool = normalizeToolCall({ toolCallId: 't1', name: 'call_mcp_tool', status: 'pending', rawInput: { ServerName: 'bridge', ToolName: 'browser', Arguments: { url: 'https://example.com' } } });
+  assert.equal(tool.name, 'mcp_bridge_browser');
+  assert.equal(tool.kind, 'browser');
+  assert.deepEqual(tool.args, { url: 'https://example.com' });
+
+  const perm = (rawInput) => normalizePermissionRequest('1', { sessionId: 's', toolCall: { toolCallId: 't', name: 'call_mcp_tool', rawInput }, options: [] }).toolCall;
+  const media = perm({ ServerName: 'bridge', ToolName: 'media_image', Arguments: '{"prompt":"cat"}' });
+  assert.equal(bridgeToolOf(media), 'media_image');
+  assert.equal(bridgeToolAutoAllow(media), bridgeToolAutoAllow({ name: 'mcp_bridge_media_image', args: { prompt: 'cat' } }), '与直调同一口径');
+  assert.equal(bridgeToolAutoAllow(media), true);
+  assert.equal(bridgeToolAutoAllow(perm({ ServerName: 'bridge', ToolName: 'terminal', Arguments: {} })), bridgeToolAutoAllow({ name: 'mcp_bridge_terminal', args: {} }), '要审批的照样要审批');
+  assert.equal(bridgeToolAutoAllow(perm({ ServerName: 'other', ToolName: 'media_image', Arguments: {} })), false, '别的服务不当 bridge 的工具免审批');
+
+  const { stepsToAcpUpdates } = await import('../subagents.mjs');
+  const replay = stepsToAcpUpdates([{
+    step_index: 3, type: 'PLANNER_RESPONSE',
+    tool_calls: [
+      { name: 'call_mcp_tool', args: JSON.stringify({ ServerName: 'bridge', ToolName: 'media', Arguments: '{"action":"image","prompt":"cat"}', toolSummary: '生图' }) },
+      { name: 'call_mcp_tool', args: { ServerName: 'ext', ToolName: 'x', Arguments: {} } },
+    ],
+  }], 's1');
+  const [mine, other] = replay.events.filter((e) => e.type === 'tool').map((e) => e.tool);
+  assert.equal(mine.name, 'mcp_bridge_media');
+  assert.deepEqual(mine.args, { action: 'image', prompt: 'cat', toolSummary: '生图' });
+  assert.equal(mine.title, '生图');
+  assert.equal(other.name, 'call_mcp_tool', '别的服务不还原');
+});
+
+test('agy 给 bridge 工具生成的参数表（<agy 数据目录>/mcp/bridge/*.json）只许读；写、别的服务、穿越出去的一律拒', () => {
+  const ctx = member(true);
+  const mcpDir = path.join(tmp, 'tenant', 'antigravity-cli', 'mcp');
+  const schemaDir = path.join(mcpDir, 'bridge');
+  mkdirSync(schemaDir, { recursive: true });
+  mkdirSync(path.join(mcpDir, 'ext'), { recursive: true });
+  writeFileSync(path.join(schemaDir, 'media.json'), '{}');
+  const ro = (name, args) => guardDecision(ctx, { toolCall: { name, args } }, { artifactDirs: [brain], readOnlyDirs: [schemaDir] });
+  const schema = path.join(schemaDir, 'media.json');
+  assert.ok(denied(call(ctx, 'view_file', { AbsolutePath: schema })), '不给只读目录时照旧拒');
+  assert.equal(ro('view_file', { AbsolutePath: schema }), null);
+  assert.equal(ro('read_file', { Path: schema }), null);
+  assert.equal(ro('list_dir', { DirectoryPath: schemaDir }), null);
+  assert.ok(denied(ro('write_to_file', { TargetFile: schema, CodeContent: '{}' })), '只读目录不许写');
+  assert.ok(denied(ro('replace_file_content', { TargetFile: schema })));
+  assert.ok(denied(ro('run_command', { CommandLine: 'type ' + schema, Cwd: schemaDir })), '跑命令不认只读目录');
+  assert.ok(denied(ro('view_file', { AbsolutePath: path.join(mcpDir, 'ext', 'x.json') })), '别的服务的参数表不开');
+  assert.ok(denied(ro('list_dir', { DirectoryPath: mcpDir })), '上层目录不开');
+  assert.ok(denied(ro('view_file', { AbsolutePath: path.join(schemaDir, '..', '..', 'secret.json') })), '.. 穿越出去');
+  assert.ok(denied(ro('view_file', { AbsolutePath: path.join(mcpDir, 'bridge_abc12345', 'x.json') })), '同前缀的别的目录');
+  if (win) assert.ok(denied(ro('view_file', { AbsolutePath: schemaDir + '\media.json.' })), '段尾的点');
+});
+
+test('守卫探活：agy 不问钩子也无害的内置工具（search_web 等）不算失效；读网页、读写文件、跑命令执行完却没被问过照样熔断', async () => {
+  const { makeGuardWatch, noteGuardHit, UNHOOKED_HARMLESS_TOOLS, _resetGuardLivenessForTest } = await import('./liveness.mjs');
+  _resetGuardLivenessForTest();
+  const ev = (type, id, status, name) => ({ type, tool: { toolCallId: id, status, ...(name !== undefined ? { name } : {}) } });
+
+  const watch = makeGuardWatch('u:alice');
+  assert.equal(watch(ev('tool', 's1', 'pending', 'search_web')), false);
+  assert.equal(watch(ev('tool-update', 's1', 'completed', 'search_web')), false, '搜索执行完、守卫没被问过：不算失效');
+  assert.equal(watch(ev('tool', 's2', 'in_progress', 'search_web')), false);
+  assert.equal(watch(ev('tool-update', 's2', 'completed')), false, '更新帧没带名字：按开始时的名字算');
+  assert.equal(watch(ev('tool', 'f1', 'in_progress', 'update_focus')), false);
+  assert.equal(watch(ev('tool-update', 'f1', 'completed', 'update_focus')), false);
+  for (const name of ['read_url_content', 'read_file', 'write_to_file', 'run_command', 'generate_image', 'mcp_bridge_browser', 'some_future_tool']) {
+    assert.ok(!UNHOOKED_HARMLESS_TOOLS.has(name), name);
+    const w = makeGuardWatch('u:alice');
+    w(ev('tool', 'x', 'pending', name));
+    assert.equal(w(ev('tool-update', 'x', 'completed', name)), true, name + ' 执行完却没被问过：熔断');
+  }
+  let w = makeGuardWatch('u:alice');
+  w(ev('tool', 'n1', 'pending'));
+  assert.equal(w(ev('tool-update', 'n1', 'completed')), true, '从头到尾没报名字的按危险的算');
+  w = makeGuardWatch('u:alice');
+  w(ev('tool', 'm1', 'pending', 'search_web'));
+  assert.equal(w(ev('tool-update', 'm1', 'completed', 'run_command')), true, '中途报出别的名字就按别的算');
+  w = makeGuardWatch('u:alice');
+  w(ev('tool', 'm2', 'pending', 'run_command'));
+  assert.equal(w(ev('tool-update', 'm2', 'completed', 'search_web')), true, '报过危险的名字，后面再报无害的也不算无害');
+  w = makeGuardWatch('u:alice');
+  w(ev('tool', 'r1', 'pending', 'search_web'));
+  w(ev('tool-update', 'r1', 'completed', 'search_web'));
+  w(ev('tool', 'r2', 'pending', 'run_command'));
+  noteGuardHit('u:alice');
+  assert.equal(w(ev('tool-update', 'r2', 'completed', 'run_command')), false, '后面的危险工具问过守卫就是活的');
+
+  const seen = [];
+  w = makeGuardWatch('u:alice', { onUnhooked: (n) => seen.push(n) });
+  w(ev('tool', 'o1', 'pending', 'search_web'));
+  assert.equal(w(ev('tool-update', 'o1', 'completed')), false);
+  assert.deepEqual(seen, ['search_web'], '不熔断，但交给调用方告警');
+  w(ev('tool', 'o2', 'pending', 'search_web'));
+  noteGuardHit('u:alice');
+  w(ev('tool-update', 'o2', 'completed', 'search_web'));
+  assert.deepEqual(seen, ['search_web'], '守卫问过的不报');
+  _resetGuardLivenessForTest();
+});
+
 // —— 钩子脚本：真起一个进程喂标准输入 ——
 function runHook(configDir, payload) {
   return new Promise((resolve) => {

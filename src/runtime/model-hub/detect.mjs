@@ -18,6 +18,7 @@ import {
 import { directFetch, defaultAuthStyle, BAD_KEY_RE, BAD_KEY_MSG, BAD_HEADER_MSG, isBadHeader } from './pool.mjs';
 import { detectStudio, studioDialectFor, scrubKey, MEDIA_KINDS } from './studio-link.mjs';
 import { CATALOG_MAX } from './catalog.mjs';
+import { withProVariants, isOfficialOpenAI } from './pro-mode.mjs';
 import { ensurePublicKnown } from '../model-public-catalog.mjs';
 
 export const REQ_MS = 20_000;
@@ -234,8 +235,23 @@ export async function detectModels(input) {
 
   // —— 第 3 步：主列表 ——
   // 列表里有型号表不认识的对话模型：先去公开目录拉一次（最多等 10 秒），这样第一次识别出来的窗口 / 识图就是对的
+  // 条目自带 supported_endpoints 的（Command Code）：这个协议的接口不在里面的型号调不通，不列，数一下告诉用户
+  let offProto = 0;
+  if (win) {
+    const need = win.protocol === 'anthropic' ? '/messages' : win.protocol === 'openai' ? '/chat/completions' : '';
+    win.list = win.list.filter((x) => {
+      const eps = x && typeof x === 'object' && Array.isArray(x.supported_endpoints) ? x.supported_endpoints : null;
+      if (!need || !eps || !eps.length || eps.includes(need)) return true;
+      offProto++;
+      return false;
+    });
+  }
   if (win) await ensurePublicKnown(win.list.map(modelIdOf).filter(Boolean));
   if (win) for (const x of win.list) { const m = fromRaw(x, { source: 'api', protocol: win.protocol }); if (m) put(m, 1); }
+  if (offProto) {
+    const other = win.protocol === 'anthropic' ? 'OpenAI' : 'Anthropic';
+    warnings.push(`另有 ${offProto} 个模型只走 ${other} 接口，这里没有列出${other === 'Anthropic' ? '（Claude 系列都在其中）' : ''}：要用它们，再添加一个同地址的服务，接口类型选 ${other}`);
+  }
 
   // —— 第 4、5 步：补充目录与 Studio 并行 ——
   const jobs = [];
@@ -257,6 +273,19 @@ export async function detectModels(input) {
       })());
     }
   }
+  // Command Code：鉴权的 /models 只有 id、名字、窗口；同一个目录的 ?view=client（CLI 用的，公开）还写着输入模态、输出上限
+  // 和这个型号收的 reasoning_effort 档位——档位记进 probe，型号规格按 commandcode 线路拼思考写法（knowledge.guessModel）
+  let ccInfo = null;
+  if (win && brand?.key === 'commandcode') {
+    jobs.push((async () => {
+      try {
+        if (left() < 300) return;
+        const r = await directFetch(new URL(win.base).origin + '/provider/v1/models?view=client', { headers: headersFor('openai', win.style, key, headers), useProxy, timeoutMs: Math.min(REQ_MS, left()) });
+        if (!r.ok) { await r.body?.cancel?.().catch(() => {}); return; }
+        ccInfo = parseModelList(await r.json().catch(() => null));
+      } catch { /* 补不到就照型号知识层猜，不打扰用户 */ }
+    })());
+  }
   let studio = null, studioErr = null;
   jobs.push((async () => {
     try {
@@ -264,6 +293,19 @@ export async function detectModels(input) {
     } catch (e) { studioErr = e; }
   })());
   await Promise.all(jobs);
+  if (ccInfo) {
+    const at = Date.now();
+    for (const x of ccInfo) {
+      const m = x && typeof x === 'object' && typeof x.id === 'string' ? entries.get(x.id) : null;
+      if (!m || m.kind !== 'text') continue;
+      if (Array.isArray(x.inputModalities)) m.vision = x.inputModalities.includes('image');
+      const mo = Number(x.maxOutputTokens);
+      if (Number.isFinite(mo) && mo > 0) m.maxOutput = Math.round(mo);
+      const eff = Array.isArray(x.reasoningEfforts) ? x.reasoningEfforts.map((s) => String(s).toLowerCase()) : [];
+      const ids = eff.filter((s) => s !== 'off');
+      if (ids.length) m.probe = { at, effortIds: ids, ...(eff.includes('off') ? { effortOff: true } : {}) };
+    }
+  }
 
   if (studio) {
     for (const x of studio.models) {
@@ -287,7 +329,9 @@ export async function detectModels(input) {
     }
   }
 
-  const models = [...entries.values()].slice(0, CATALOG_MAX).map(({ _p, ...m }) => m);
+  let models = [...entries.values()].slice(0, CATALOG_MAX).map(({ _p, ...m }) => m);
+  // 官方 OpenAI：能开 Pro 推理模式的型号各带一条 <本体>-pro（草稿列表里就能勾；落盘时不写，读目录时再派生）
+  if (isOfficialOpenAI({ kind: conn.kind, baseUrl: conn.baseUrl, lines: [] })) models = withProVariants(models);
   const media = studio ? { dialect: studio.dialect, kinds: studio.kinds } : bridgeMedia();
   return {
     conn: { ...conn, name: brand?.name || host, brand: brand ? { key: brand.key, name: brand.name, logo: brand.logo } : null },

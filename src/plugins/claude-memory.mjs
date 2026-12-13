@@ -2,9 +2,13 @@
 // 找法与工作台「记忆」卡同一份（runtime/memory-graph.mjs 的 resolveMemoryDir，照 Claude Code 的 autoMemoryDirectory 规则）。
 // 只给位置与篇数，不读内容——要读内容插件自己读（它本来就在服务器上）。
 // who：身份上下文（list / handler 收到的那个）；缺省按服务器主机算（主机的 Claude 配置目录）。
+// 第 5 期 M1：工作目录落在协作空间里、Claude 参与这个空间、共用记忆目录已定下时，回协作目录（Claude 的 CLI 在那里就用它）；
+// 别的情况照旧。
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
 import { resolveMemoryDir, claudeConfigDir } from '../runtime/memory-graph.mjs';
+import { contextFor } from '../runtime/identity.mjs';
+import { memoryFor } from '../collab/memory/index.mjs';
 
 const COUNT_CAP = 2000;
 const HOST = Object.freeze({ kind: 'admin', configDir: null });
@@ -21,7 +25,21 @@ const idOf = (who) => (who && typeof who === 'object' && typeof who.kind === 'st
 export async function claudeMemoryDir(p, { who } = {}) {
   const ws = absOrNull(p);
   if (!ws) return null;
-  try { return (await resolveMemoryDir(idOf(who), ws))?.dir || null; } catch { return null; }
+  const id = idOf(who);
+  const collab = await collabDirOf(id, ws);
+  if (collab) return collab;
+  try { return (await resolveMemoryDir(id, ws))?.dir || null; } catch { return null; }
+}
+
+// 协作空间里的共用记忆目录（Claude 参与、已定下）；协作空间登记按账号放在 ctx.dataDir 下：who 带着就用它，缺省的主机身份现拼，
+// 别的拿不到数据目录的不判。出错 / 不在协作空间 → ''。
+async function collabDirOf(id, ws) {
+  try {
+    const ctx = id && id.dataDir ? id : id === HOST ? contextFor({ kind: 'admin' }) : null;
+    if (!ctx) return '';
+    const info = await memoryFor(ctx, ws, { agent: 'claude' });
+    return info && info.dir ? info.dir : '';
+  } catch { return ''; }
 }
 
 /** → { dir, exists, index（MEMORY.md 在不在）, files（目录第一层的 .md 数，封顶 2000） } | null */

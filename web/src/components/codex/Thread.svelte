@@ -132,7 +132,7 @@
       {:else if thread.error && thread.id}
         <div class="note sq">
           <span class="n-ico"><Icon name="warn" /></span>
-          <div class="n-txt"><b>{t('没能打开这条线程')}</b><div class="n-sub">{thread.error}</div></div>
+          <div class="n-txt sel-text"><b>{t('没能打开这条线程')}</b><div class="n-sub">{thread.error}</div></div>
           <div class="n-act"><button class="tbtn" onclick={() => loadThread(thread.id)}>{t('重试')}</button></div>
         </div>
       {:else if thread.loaded}
@@ -145,7 +145,7 @@
       {#if thread.error}
         <div class="note sq tail">
           <span class="n-ico"><Icon name="warn" /></span>
-          <div class="n-txt">{thread.error}</div>
+          <div class="n-txt sel-text">{thread.error}</div>
           {#if !thread.loaded && thread.id}<div class="n-act"><button class="tbtn" onclick={() => loadThread(thread.id)}>{t('重试')}</button></div>{/if}
         </div>
       {/if}

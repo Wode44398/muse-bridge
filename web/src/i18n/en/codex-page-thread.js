@@ -11,6 +11,9 @@ export default {
   '正在思考': 'Thinking',
   '正在回答': 'Answering',
   '等你回答': 'Waiting for your answer',
+  '待批准': 'Awaiting approval',
+  '待回复': 'Awaiting reply',
+  '正在工作': 'Working',
   '正在编辑 {name}': 'Editing {name}',
   '正在查看': 'Exploring',
   '工作了 {d}': 'Worked for {d}',
@@ -57,7 +60,6 @@ export default {
   '收回了子智能体': 'Closed a subagent',
   '叫回了子智能体': 'Resumed a subagent',
   '打开它的线程': 'Open its thread',
-  '来自会话': 'From a session',
   '正在插进去…': 'Sending…',
   '跑着的时候插的话，Codex 下一步就会读到': 'Sent while Codex was working; it reads this at its next step',
   '已压缩上下文': 'Context compacted',
@@ -116,7 +118,7 @@ export default {
   '换到 {name} 接着跑这一句': 'Switch to {name} and run this message again',
   '换号继续': 'Switch and continue',
   '没换成，再试一次': 'Couldn’t switch; try again',
-  '这一轮没跑完': 'This turn didn’t finish',
+  '这一轮未完成': 'This turn didn’t finish',
 
   // —— 计划、改动卡 ——
   '第 {i} / {n} 步': 'Step {i} of {n}',
@@ -125,4 +127,9 @@ export default {
   '已编辑的文件': 'Edited files',
   '{n} 个文件已更改': { one: '{n} file changed', other: '{n} files changed' },
   '查看更改': 'View changes',
+
+  // 语音气泡
+  '语音消息 {d}': 'Voice message, {d}',
+  '播放进度': 'Playback position',
+  '这条语音的文件不在了': 'This recording’s file is no longer available',
 };

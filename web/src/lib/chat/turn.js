@@ -28,6 +28,7 @@ export function newAssistant() {
     error: null,
     tokens: 0,
     thinkingTokens: 0,
+    rate: null,           // 输出速度 { tps, live, avg }（服务端 rate 帧，lib/tokRate.js）
     startedAt: Date.now(),
     elapsed: 0,
     question: null,
@@ -192,8 +193,26 @@ function makeTask(x) {
     progress: Array.isArray(x.progress) ? x.progress : [],       // Workflow：合并后的 workflow_progress 快照
     phasesMeta: Array.isArray(x.phasesMeta) ? x.phasesMeta : [], // Workflow：脚本 meta.phases（历史回落占位）
     entries: Array.isArray(x.entries) ? x.entries : [],          // Agent：子转录 {kind:'text',text}|{kind:'tools',tools:[{name,summary}]}|{kind:'thinking'}
-    toolCount: x.toolCount || 0, latestToolName: x.latestToolName || '', model: x.model || '',
+    toolCount: x.toolCount || 0, latestToolName: x.latestToolName || '', model: x.model || '', effort: x.effort || '',
+    rate: x.rate && typeof x.rate === 'object' ? x.rate : null,   // 输出速度（lib/tokRate.js）：子 agent {tps,avg,out}；工作流 {tps,avg,peak,series…}
   };
+}
+const SHORT_MODEL_ALIAS_RE = /^(?:opus|sonnet|haiku|fable|default|inherit)(?:\[[^\]]+\])?$/i;
+const PLACEHOLDER_MODEL_RE = /^(?:default|inherit)$/i;
+const isFullModel = (m) => typeof m === 'string' && !!m && !/^auto:/i.test(m) && !SHORT_MODEL_ALIAS_RE.test(m.trim());
+// 补齐/升级子 agent 的模型与 effort：精确模型可升级短别名（fable → claude-fable-5-2）或 auto:<档>，
+// 但不把精确模型/custom:<服务>:<模型> 降级回短别名；default/inherit 占位不写入。
+export function applyTaskSpec(t, model, effort, { overwriteEffort = false } = {}) {
+  if (!t) return;
+  const m = typeof model === 'string' ? model.trim() : '';
+  if (m && !PLACEHOLDER_MODEL_RE.test(m)) {
+    const cur = typeof t.model === 'string' ? t.model.trim() : '';
+    if (!cur || PLACEHOLDER_MODEL_RE.test(cur)) t.model = m;
+    else if (m.startsWith('custom:') && !cur.startsWith('custom:')) t.model = m;
+    else if (!cur.startsWith('custom:') && !isFullModel(cur) && isFullModel(m)) t.model = m;
+  }
+  const e = typeof effort === 'string' ? effort.trim().toLowerCase() : '';
+  if (e && (overwriteEffort || !t.effort)) t.effort = e;
 }
 // 工具行入段（官方 HD 分桶）：standalone 桶的工具（Workflow 等，toolVerbs.STANDALONE_TOOLS）自己一段，
 // 它后面的工具也另起一段；其余连续 tool_use 并进同一段。服务端历史重建 sessions.mjs 同构。
@@ -273,7 +292,7 @@ export function appendAgentEntry(t, ev) {
   } else if (ev.kind === 'thinking') {
     if (!last || last.kind !== 'thinking') list.push({ kind: 'thinking' });
   }
-  if (ev.model) t.model = ev.model;
+  applyTaskSpec(t, ev.model, ev.effort);
 }
 // 模型切换 / 安全栅门通知段（直播 model_notice 事件与历史 notice 段共用一个形状）。
 export function noticeFromEvent(ev) {

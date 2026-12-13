@@ -1,9 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  groupSessions, matches, markParts, ago, leadToken, diffTotal, historyEnds, parseFolded, toggleFolded,
-  underscoreBox, underscoreFlight, collectArtifacts, splitRoutines, pool,
+  groupSessions, sideFolders, arrangeSide, matches, markParts, ago, leadToken, diffTotal, historyEnds, parseFolded, toggleFolded,
+  collectArtifacts, splitRoutines, pool,
+  LOGO_C, CLOUD_D, parseCubic, cubicPath, scaleCubic, circleLike, morphPaths, arcFrames,
 } from './logic.js';
+import { bezier } from '../motion.js';
+import { arrangeRows } from '../../collab/pagesCore.js';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const src = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (...p) => readFileSync(join(src, ...p), 'utf8');
 
 test('groupSessions：已知项目按顺序，认不出的按名字归组、无名的最后', () => {
   const projects = [{ id: 'a', name: 'web', branch: 'main' }, { id: 'b', name: 'bridge' }];
@@ -19,6 +28,45 @@ test('groupSessions：已知项目按顺序，认不出的按名字归组、无�
   assert.equal(g[0].branch, 'main');
   assert.equal(g[1].sessions.length, 0);
   assert.equal(g[2].known, false);
+});
+
+test('sideFolders：全部项目照侧栏先后、带全部线程 id；认不出的项目不带 id 与目录（不会是协作空间）', () => {
+  const g = groupSessions(
+    [{ id: 'a', name: 'web', path: 'C:\\repo\\web' }, { id: 'b', name: 'bridge', path: 'C:\\repo\\bridge' }],
+    [{ id: '1', projectId: 'a', mtime: 1 }, { id: '2', projectId: 'a', mtime: 5 }, { id: '3', projectId: 'gone', projectName: 'old', mtime: 2 }],
+  );
+  assert.deepEqual(sideFolders(g), [
+    { id: 'a', path: 'C:\\repo\\web', ids: ['2', '1'] },
+    { id: 'b', path: 'C:\\repo\\bridge', ids: [] },
+    { ids: ['3'] },
+  ]);
+});
+
+test('arrangeSide：块算一行、锚点原位换成块、收进块的不画、活动的组排最前；不是协作空间 / 搜索时逐条原样', () => {
+  const g = groupSessions([{ id: 'a', name: 'web', path: 'C:\\w' }, { id: 'b', name: 'x', path: 'C:\\x' }], [
+    { id: 's1', projectId: 'a', mtime: 9 }, { id: 's2', projectId: 'a', mtime: 8 }, { id: 's3', projectId: 'a', mtime: 7 },
+    { id: 's4', projectId: 'b', mtime: 6 },
+  ]);
+  const space = { key: 'c:/w', path: 'C:\\w', collab: { agents: null } };
+  const plans = [
+    { space, anchors: new Map([['s2', 'grp_1']]), hidden: new Set(['s3']), top: ['grp_live'] },
+    { space: null, anchors: new Map(), hidden: new Set(), top: [] },
+  ];
+  const out = arrangeSide(g, plans, arrangeRows);
+  assert.equal(out[0].space, space);
+  assert.deepEqual(out[0].items.map((x) => [x.kind, x.key, x.gid || '']), [
+    ['group', 'top:grp_live', 'grp_live'], ['row', 's1', ''], ['group', 's2', 'grp_1'],
+  ], 's3 收进块里；锚点 s2 的键不变');
+  assert.equal(out[0].items[2].row.id, 's2');
+  assert.equal(out[1].space, null);
+  assert.deepEqual(out[1].items, [{ kind: 'row', key: 's4', row: g[1].sessions[0] }], '没开协作的项目就是原来的列表');
+  const searching = arrangeSide(g, plans, arrangeRows, { searching: true });
+  assert.deepEqual(searching[0].items.map((x) => [x.kind, x.key]), [['row', 's1'], ['row', 's2'], ['row', 's3']], '搜索时块不参加');
+  assert.equal(searching[0].space, space, '标识照旧');
+  // 数据层没开（planPage 给的全是空摆法）：与原来逐条相同
+  const none = arrangeSide(g, g.map(() => ({ space: null, anchors: new Map(), hidden: new Set(), top: [] })), arrangeRows);
+  assert.deepEqual(none.map((x) => x.items.map((i) => [i.kind, i.key])), [[['row', 's1'], ['row', 's2'], ['row', 's3']], [['row', 's4']]]);
+  assert.deepEqual(arrangeSide(g, [], arrangeRows).map((x) => x.space), [null, null], '没有摆法也画得出来');
 });
 
 test('matches / markParts：标题或项目名命中，不分大小写', () => {
@@ -68,15 +116,67 @@ test('parseFolded / toggleFolded', () => {
   assert.deepEqual(toggleFolded(['a', 'b'], 'a'), ['b']);
 });
 
-test('underscoreBox：56px 标志里下划线的位置', () => {
-  const b = underscoreBox({ left: 100, top: 200, width: 418 });
-  assert.equal(Math.round(b.x), 100 + 221);
-  assert.equal(Math.round(b.w), 91);
-  assert.equal(b.h, 24);
-  const f = underscoreFlight({ x: 0, y: 0, w: 10, h: 4 }, { x: 100, y: 300, w: 8, h: 8 });
-  assert.equal(f.frames.length, 3);
-  assert.match(f.frames[2].transform, /99px/);
-  assert.equal(f.frames[0].opacity, '0.3');
+test('标志变形：云和正圆同结构，圆的端点在半径上、方向跟着云的端点', () => {
+  const cloud = parseCubic(CLOUD_D);
+  assert.equal(cloud.segs.length, 14);
+  assert.deepEqual(cloud.start, [247.429, 247.43]);
+  const r = 100;
+  const c = circleLike(cloud, r);
+  assert.equal(c.segs.length, 14);
+  const ends = [c.start, ...c.segs.map((s) => [s[4], s[5]])];
+  for (const [x, y] of ends) assert.ok(Math.abs(Math.hypot(x - LOGO_C, y - LOGO_C) - r) < 1e-6);
+  // 每个端点的方向和云上对应端点一致（径向松开，不拧）
+  const cEnds = [cloud.start, ...cloud.segs.map((s) => [s[4], s[5]])];
+  for (let i = 0; i < ends.length; i++) {
+    const a = Math.atan2(ends[i][1] - LOGO_C, ends[i][0] - LOGO_C), b = Math.atan2(cEnds[i][1] - LOGO_C, cEnds[i][0] - LOGO_C);
+    assert.ok(Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-6);
+  }
+  // 每段中点也在圆上（4/3·tan(Δ/4) 的三次近似，误差远小于 0.1%）
+  let p0 = c.start;
+  for (const s of c.segs) {
+    const mx = (p0[0] + 3 * s[0] + 3 * s[2] + s[4]) / 8, my = (p0[1] + 3 * s[1] + 3 * s[3] + s[5]) / 8;
+    assert.ok(Math.abs(Math.hypot(mx - LOGO_C, my - LOGO_C) - r) < 0.05);
+    p0 = [s[4], s[5]];
+  }
+  // 绕中心缩放：中心不动
+  const k = scaleCubic({ start: [LOGO_C, LOGO_C + 10], segs: [] }, 0.5);
+  assert.deepEqual(k.start, [LOGO_C, LOGO_C + 5]);
+});
+
+test('morphPaths：两头都是 M + 14 段 C + Z，CSS d 才能插值', () => {
+  const { from, to } = morphPaths();
+  for (const d of [from, to]) {
+    assert.match(d, /^M[\d. -]+(C[\d. -]+){14}Z$/);
+  }
+  assert.equal(cubicPath({ start: [1.234, 2], segs: [[1, 2, 3, 4, 5.678, 6]] }), 'M1.23 2C1 2 3 4 5.68 6Z');
+});
+
+test('arcFrames：起点在原地、终点落准，弧往上鼓，大小按曲线走', () => {
+  const from = { x: 200, y: 400 }, to = { x: 40, y: 100 };
+  const f = arcFrames(from, to, { n: 10, s0: 1, s1: 0.25 });
+  assert.equal(f.length, 11);
+  assert.deepEqual(f[0], { x: 0, y: 0, s: 1 });
+  assert.ok(Math.abs(f[10].x + 160) < 1e-9 && Math.abs(f[10].y + 300) < 1e-9);
+  assert.equal(f[10].s, 0.25);
+  // 弧在直线上方：中段比直线中点更高
+  assert.ok(f[5].y < -150);
+  // 目标在正下方时朝右鼓
+  const g = arcFrames({ x: 0, y: 0 }, { x: 0, y: 100 }, { n: 2 });
+  assert.ok(g[1].x > 0);
+  // 大小的曲线单独走
+  const h = arcFrames(from, to, { n: 2, s0: 1, s1: 0, easeScale: (t) => (t >= 0.5 ? 1 : 0) });
+  assert.equal(h[1].s, 0);
+});
+
+test('bezier：数值版 cubic-bezier', () => {
+  const lin = bezier(0, 0, 1, 1);
+  for (const t of [0, 0.1, 0.37, 0.5, 0.9, 1]) assert.ok(Math.abs(lin(t) - t) < 1e-4);
+  const io = bezier(0.42, 0, 0.58, 1);
+  assert.ok(Math.abs(io(0.5) - 0.5) < 1e-4);
+  const out = bezier(0.23, 1, 0.32, 1);
+  let prev = 0;
+  for (let i = 1; i <= 50; i++) { const v = out(i / 50); assert.ok(v >= prev - 1e-9); prev = v; }
+  assert.ok(out(0.2) > 0.6);
 });
 
 test('collectArtifacts：只收助手的附件，按线程分组去重', () => {
@@ -114,4 +214,48 @@ test('pool：限并发、保序、失败为 null', async () => {
   });
   assert.deepEqual(out, [10, 20, null, 40, 50]);
   assert.equal(peak, 2);
+});
+
+/* ---------------- 工作组的挂载点（读源码断言）：都在「是不是协作空间」的判断之后，没开协作的项目、线程、托盘逐字不变 ---------------- */
+
+test('侧栏：项目行的标识只在 g.space 有值时挂；块只在摆法给出 group 时挂（没开协作 = 全是 row，见上面 arrangeSide 的例）', () => {
+  const side = read('components', 'codex', 'Sidebar.svelte');
+  assert.equal((side.match(/<SpaceBadge\b/g) || []).length, 1);
+  // 12-12 起项目行能就地改名、拖动排序：名字那一格在改名时换成输入框（{/if} 收尾），标识与新线程键在改名时让位，拖着项目时新线程键收起
+  assert.match(side, /<span class="proj-branch">\{g\.branch\}<\/span><\/span>\s*\{\/if\}\s*(?:<!--[^]*?-->\s*)*\{#if g\.space && !editing\}<SpaceBadge agent="codex" space=\{g\.space\} counts=\{!open\} expanded=\{open\} ontoggle=\{\(\) => toggle\(g\.key\)\} \{dark\} \/>\{\/if\}\s*\{#if g\.known && !editing && !projDragging\}/, '分支之后、新线程键之前；收起时才计数，点标志 = 展开 / 收起');
+  assert.equal((side.match(/<SideGroups\b/g) || []).length, 1);
+  assert.match(side, /\{#each g\.items as it \(it\.key\)\}\s*\{#if it\.kind === 'group'\}\s*<div class="th-blk"><SideGroups agent="codex" gids=\{\[it\.gid\]\}/);
+  assert.match(side, /const plans = \$derived\(planPage\('codex', sideFolders\(base\)\)\);/, '一页一次问全');
+  assert.match(side, /arrangeSide\(base, plans, arrangeRows, \{ searching: !!q \}\)/, '先套摆法；搜索时块不参加');
+  assert.match(side, /onMount\(\(\) => usePages\(\)\);/);
+});
+
+test('托盘与输入栏：芯片只在 space 有值时挂；卡挂在 .comp-wrap 上、只在开着、是协作空间、不在审批态时挂；--co-* 只挂在 .cx 上', () => {
+  const tray = read('components', 'codex', 'Tray.svelte');
+  assert.equal((tray.match(/<CollabChip\b/g) || []).length, 1);
+  assert.match(tray, /id="tcEnv"[\s\S]*?<\/span>\s*\{#if space\}\s*<CollabChip agent="codex"[^>]*bind:el=\{collabChip\}[^>]*\/>\s*\{\/if\}\s*\{#if branch\}/, '环境之后、分支之前');
+  const comp = read('components', 'codex', 'Composer.svelte');
+  assert.equal((comp.match(/<CollabPop\b/g) || []).length, 1);
+  assert.match(comp, /const collabSpace = \$derived\(proj \? spaceOf\('codex', \{ id: proj\.id, path: proj\.path \}\) : null\);/);
+  assert.match(comp, /\{#if collabOpen && collabSpace && mode === 'input'\}\s*<CollabPop anchor=\{collabChip\}/);
+  const wrap = comp.indexOf('<div class="comp-wrap"'), pop = comp.indexOf('<CollabPop'), dockEnd = comp.indexOf('<PlusMenu');
+  assert.ok(wrap > 0 && pop > wrap && pop < dockEnd, '在 .comp-wrap 里');
+  assert.ok(pop > comp.indexOf('<Tray '), '不在托盘里');
+  const theme = read('components', 'codex', 'theme.css');
+  assert.match(theme, /:where\(\.cx-host\) \.cx \{\s*--co-fg: var\(--fg\);/);
+  const rules = theme.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/(:root|\bhtml\b|\bbody\b)[^{}]*\{[^}]*--co-/.test(rules), '不挂 :root / html / body');
+});
+
+test('顶栏标题过 relayTitle（同侧栏那一行）；块里的线程改名走顶栏', () => {
+  const top = read('components', 'codex', 'TopBar.svelte');
+  assert.match(top, /relayTitle\(tr\(thread\.title \|\| meta\?\.title \|\| ''\)\)/);
+  assert.match(top, /export function renameInTop\(\)/);
+});
+
+test('协作空间变空时弹层复位；块菜单的「重命名」等历史载入后确认还是那条线程才改', () => {
+  const comp = read('components', 'codex', 'Composer.svelte');
+  assert.match(comp, /\$effect\(\(\) => \{ if \(collabOpen && !collabSpace\) untrack\(\(\) => closePop\('collab'\)\); \}\);/);
+  const side = read('components', 'codex', 'Sidebar.svelte');
+  assert.match(side, /await openThread\(id\); \}\s*await tick\(\);[\s\S]{0,120}if \(codex\.sessionId !== id\) return;\s*renameInTop\(\);/);
 });

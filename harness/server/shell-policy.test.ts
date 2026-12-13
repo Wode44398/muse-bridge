@@ -6,6 +6,7 @@ import { decide, type PermissionRules } from "./agent/permissions.ts";
 import { deniedCommand } from "./tools/bash.ts";
 import { toolMap } from "./tools/registry.ts";
 import { parseShell } from "./tools/shell-words.ts";
+import { execFileSync as execFileSyncTop } from "node:child_process";
 
 const tools = toolMap();
 const rules = (r: Partial<PermissionRules>): PermissionRules => ({ allow: r.allow ?? [], deny: r.deny ?? [], ask: r.ask ?? [] });
@@ -188,6 +189,82 @@ test("C9: plain read-only commands run in plan and read-only mode; anything that
   assert.match(bash("npm test", "plan").reason, /read-only commands such as git status/);
 });
 
+// 12-06：git 危险参数的缩写、合并短选项、格式里的 %G 都不算只读（原来只按全名判，--open-files-in-p= 能执行任意命令）；
+// 清单与 tools/readonly-shell.ts 的 GIT_BAD_LONG 同一份（共用 gitDangerArg）；第三轮起 -- 之后的照样判
+test("C9: abbreviated or bundled dangerous git options are not read-only, before or after --", () => {
+  const notRead = [
+    "git grep '--open-files-in-p=touch pwned.txt' foo",
+    "git grep --open foo",
+    "git grep -iO foo",
+    "git grep -Ovim foo",
+    "git diff --outp=x.patch",
+    "git diff --output x.patch",
+    "git log -p --ext-d",
+    "git show --textc HEAD",
+    "git log --show-sig -1",
+    "git log --format='%h %G?' -3",
+    "git ls-remote --up=x origin",
+    "git log --exe=x",
+    // 第三轮：-- 不是可靠的分界（带值的选项会把 -- 吃掉），之后的照样判
+    "git log --oneline -- '--output=x.txt'",
+    "git grep -e foo -- '-O'",
+    "git grep -e foo -e -- '--open-files-in-pager=touch pwned1.txt'",
+    "git log --decorate-refs -- --output=f.txt",
+    "git cat-file --path -- --filters HEAD:a.txt",
+    "git show --remerge-diff HEAD",
+    "git show --diff-merges remerge HEAD",
+    "git diff --submodule=diff",
+  ];
+  const stillRead = [
+    "git status",
+    "git log --oneline",
+    "git diff --stat",
+    "git diff --cached --stat",
+    "git show HEAD --stat",
+    "git blame -w -L 1,5 a.ts",
+    "git grep -n foo -- src",
+    "git diff --text HEAD~1",
+    "git rev-list --objects --filter=blob:none HEAD",
+    "git diff --no-ext-diff --no-textconv HEAD~1",
+    "git diff --output-indicator-new=+ HEAD~1",
+    "git log --oneline -- path/to/file",
+    "git grep -e foo -- src",
+    "git log --format='%h %s' -3",
+  ];
+  for (const mode of ["plan", "read-only"] as const) {
+    for (const command of notRead) assert.equal(bash(command, mode).effect, "deny", `${mode}: ${command}`);
+    for (const command of stillRead) assert.equal(bash(command, mode).effect, "allow", `${mode}: ${command}`);
+  }
+});
+
+// 12-06（协作第 5 期审查）：会联网或拉起别的程序的子命令不再按只读降级——ls-remote 与 remote show 连远端（执行 uploadpack /
+// sshCommand / 凭据助手）、range-diff 内部的 diff 不听 --no-textconv、verify-commit / verify-tag 拉起 gpg。不联网的 git remote 照旧
+test("C9: git subcommands that reach the network or run gpg / textconv are not read-only; offline git remote still is", () => {
+  const notRead = [
+    "git ls-remote origin",
+    "git ls-remote",
+    "git remote show origin",
+    "git remote show -n origin",
+    "git range-diff main...a main...b",
+    "git verify-commit HEAD",
+    "git verify-tag v1.0",
+    "git remote add x https://example.com/r.git",
+    "git remote -v update",
+  ];
+  const stillRead = [
+    "git remote",
+    "git remote -v",
+    "git remote --verbose",
+    "git remote get-url origin",
+    "git show-branch",
+    "git cherry -v main",
+  ];
+  for (const mode of ["plan", "read-only"] as const) {
+    for (const command of notRead) assert.equal(bash(command, mode).effect, "deny", `${mode}: ${command}`);
+    for (const command of stillRead) assert.equal(bash(command, mode).effect, "allow", `${mode}: ${command}`);
+  }
+});
+
 test("the shell tokenizer never throws and says so when it cannot see everything", () => {
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -204,4 +281,210 @@ test("the shell tokenizer never throws and says so when it cannot see everything
   }
   const deep = "bash -c 'bash -c \"bash -c \\\"bash -c ls\\\"\"'";
   assert.equal(parseShell(`sudo env nohup timeout 5 ${deep}`).unanalyzable, true, "嵌套太深");
+});
+
+// 第三轮（第 4 期审查修复的复核）：git config / branch / tag 的只读降级改成白名单，-- 之后照样判。每一类判成只读的写法都在真 git 里跑一遍，
+// 确认没改仓库（配置原样、分支 / 标签原样）
+const POLICY_GIT_TABLE: [boolean, string][] = [
+  // 二、写配置、删分支 / 标签（复核实证）
+  [false, "git config -- core.fsmonitor 'touch pwned8.txt' -l"],
+  [false, "git config core.fsmonitor 'touch pwned8.txt'"],
+  [false, "git config user.name x"],
+  [false, "git config --unset user.name"],
+  [false, "git config --edit"],
+  [false, "git config --ed"],
+  [false, "git config edit"],
+  [false, "git config -l --add x.y z"],
+  [false, "git config --list --file=x"],
+  [false, "git config --type bool --get core.bare"],
+  [true, "git config --get"], // 缺名字：git 报错退出，什么都不改
+  [true, "git config --list"],
+  [true, "git config -l"],
+  [true, "git config --get user.name"],
+  [true, "git config --local --get user.name"],
+  [true, "git config --get-regexp ^user"],
+  [true, "git config --type=bool --get core.bare"],
+  [true, "git config --list --show-origin --show-scope"],
+  [true, "git config list --show-origin"],
+  [true, "git config get --all user.name"],
+  [true, "git config user.name"],
+  [true, "git config --local user.name"],
+  [false, "git branch --del -- victim -l"],
+  [false, "git branch -- foo"],
+  [false, "git branch new-one"],
+  [false, "git branch -D victim"],
+  [false, "git branch --de victim"],
+  [true, "git branch -a"],
+  [true, "git branch --list 'vic*'"],
+  [true, "git branch --color=always"],
+  [true, "git branch --merged main"],
+  [false, "git tag --del -- v1 -l"],
+  [false, "git tag v2"],
+  [false, "git tag -d v1"],
+  [true, "git tag -l"],
+  [true, "git tag --list 'v*'"],
+  // 一、-- 不是可靠的分界
+  [false, "git grep -e foo -e -- '--open-files-in-pager=touch pwned1.txt'"],
+  [false, "git log --decorate-refs -- --output=f.txt"],
+  [false, "git remote show origin -- -n"],
+  [false, "git cat-file --path -- --filters HEAD:a.txt"],
+  [true, "git log -- a.txt"],
+  [true, "git diff HEAD~1 -- a.txt"],
+  [true, "git show HEAD -- a.txt"],
+  [true, "git remote get-url origin"],
+  [false, "git remote get-url --foo origin"],
+  [false, "git reflog -- show"],
+  [true, "git reflog show -n 2"],
+  // 第四轮（复核二）：--help 换成 git help 开浏览器；whatchanged 能被别名顶掉；cat-file / blame 的 --text 是 --textconv 的缩写；
+  // status -v 跑 textconv；--alternate-refs 执行 core.alternateRefsCommand
+  [false, "git status --help"],
+  [false, "git log --help"],
+  [false, "git diff --help"],
+  [false, "git reflog --help"],
+  [false, "git var --help"],
+  [false, "git version --help"],
+  [false, "git log -- --help"],
+  [false, "git diff --he"],
+  [false, "git whatchanged -1"],
+  [false, "git cat-file --text HEAD:a.txt"],
+  [false, "git cat-file --filter HEAD:a.txt"],
+  [false, "git blame --text a.txt"],
+  [false, "git annotate --text a.txt"],
+  [false, "git rev-list --text HEAD"],
+  [false, "git status -v"],
+  [false, "git status -sbv"],
+  [false, "git status --verbose"],
+  [false, "git status --verb"],
+  [false, "git rev-list --alternate-refs HEAD"],
+  [false, "git log --alternate-refs -1"],
+  [false, "git log --alt -1"],
+  [true, "git status -h"],
+  [true, "git log -h"],
+  [true, "git status -sb"],
+  [true, "git diff --text HEAD~1"],
+  [true, "git log -p --text -1"],
+  [true, "git grep --text foo"],
+  [true, "git rev-list --objects --filter=blob:none HEAD"],
+  [true, "git log --all --oneline -3"],
+];
+
+test("C9 第三轮：config / branch / tag 只读降级改成白名单、-- 之后照样判（对照表）；判成只读的每一类在真 git 里都不改仓库", { skip: !hasGitBin() && "没有 git" }, async () => {
+  const { readOnlyCommand } = await import("./tools/shell-policy.ts");
+  for (const [want, c] of POLICY_GIT_TABLE) assert.equal(readOnlyCommand(parseShell(c, "bash")), want, `${c} 应${want ? "" : "不"}算只读`);
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "sp-git-r3-"));
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+  const run = (args: string[]) => { try { return execFileSync("git", args, { cwd: repo, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 20_000 }).toString(); } catch (e) { return String((e as { stdout?: unknown }).stdout ?? ""); } };
+  try {
+    run(["init", "-q", "-b", "main"]);
+    fs.writeFileSync(path.join(repo, "a.txt"), "foo\n");
+    run(["add", "."]);
+    run(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"]);
+    fs.writeFileSync(path.join(repo, "a.txt"), "foo\nbar\n");
+    run(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "two"]);
+    run(["config", "user.name", "tester"]);
+    run(["branch", "victim"]);
+    run(["tag", "v1"]);
+    run(["remote", "add", "origin", "../nowhere"]);
+    const state = () => [fs.readFileSync(path.join(repo, ".git", "config"), "utf8"), run(["for-each-ref", "--format=%(refname)"]), fs.readdirSync(repo).sort().join(",")].join("\n---\n");
+    const before = state();
+    for (const [want, c] of POLICY_GIT_TABLE) {
+      if (!want) continue;
+      const argv = parseShell(c, "bash").commands[0].argv;
+      run(argv.slice(1));
+      assert.equal(state(), before, `${c}（判成只读）没改仓库`);
+    }
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+function hasGitBin(): boolean {
+  try { execFileSyncTop("git", ["--version"], { stdio: "ignore", windowsHide: true }); return true; } catch { return false; }
+}
+
+// —— 第五轮（第 4 期审查复核收尾）——
+test("C9 第五轮：git 的全局 --version 不再提前放行——后面的参数照常判（git --version --help 换成 git help version 会开浏览器）", async () => {
+  const { readOnlyCommand } = await import("./tools/shell-policy.ts");
+  const ro = (c: string) => readOnlyCommand(parseShell(c, "bash"));
+  for (const c of ["git --version --help", "git --no-pager --version --help", "git --version --he", "git -P --version -- --help", "git --version --output=x"]) assert.equal(ro(c), false, c);
+  for (const c of ["git --version", "git --no-pager --version", "git --version --build-options", "git version --build-options"]) assert.equal(ro(c), true, c);
+});
+
+const PS_BAD_POLICY = [
+  "git diff HEAD~1 '--out\"\"put=pwned-ps4.txt'",
+  "git log '--out\"put=pwned-ps1.txt' -1",
+  "git grep '--open-files-in-pa\"\"ger=./mk.sh' foo",
+  "git log -1 “--output=pwned-ps7.txt”",
+  "git log -1 ‘--output=pwned-ps8.txt’",
+  "git status '--he\"\"lp'",
+];
+
+test("C9 第五轮：实际用 PowerShell 跑时，带引号 / 特殊字符的不算只读（六条实证）；正常无引号的查询（含中文路径）照常算；bash 下对照表一条不变", async () => {
+  const { readOnlyCommand } = await import("./tools/shell-policy.ts");
+  const psRo = (c: string) => readOnlyCommand(parseShell(c, "powershell"), false, { shell: "powershell", command: c });
+  for (const c of PS_BAD_POLICY) assert.equal(psRo(c), false, c);
+  for (const c of ["git log @args", "git log --% -1", "git log -n.5", "git log --grep \"fix bug\"", "git log --grep 'fix'' bug'"]) assert.equal(psRo(c), false, c);
+  for (const c of ["git status", "git log --oneline -5", "git diff HEAD~1 -- src/a.mjs", "git log --oneline -- 文档/说明.md", "ls src", "git log 'main'"]) assert.equal(psRo(c), true, c);
+});
+
+test("C9 第五轮收窄：PowerShell 下安全字符只管「判定看参数」的那几段（git、带 UNSAFE_ARGS 条目的）；不看参数的只读命令带引号、管道照常算；弯引号 / 单独的回车 / here-string 整条不算", async () => {
+  const { readOnlyCommand } = await import("./tools/shell-policy.ts");
+  const psRo = (c: string) => readOnlyCommand(parseShell(c, "powershell"), false, { shell: "powershell", command: c });
+  const bashRo = (c: string) => readOnlyCommand(parseShell(c, "bash"));
+  // 原来（bash 口径）就算只读、不看参数的：PowerShell 下带引号、带空格、管道照常算
+  for (const c of ["cat \"a b.txt\"", "cat 'a b.txt'", "ls src | sort", "dir 'C:/Program Files'", "grep -rn 'foo bar' src", "echo \"hello world\"", "head -n 5 \"说明 文档.md\"", "ls | sort | uniq"]) {
+    assert.equal(bashRo(c), true, `${c}（bash 下原来就算只读）`);
+    assert.equal(psRo(c), true, c);
+  }
+  // 带 UNSAFE_ARGS 条目的带引号 / 空格 / 特殊字符：不算（走审批）；不带的照常算
+  for (const c of ["sort \"a b.txt\"", "sort 'a\"\"b.txt'", "find . -name \"x y\"", "uniq 'a b'", "ls | sort -r \"x y\"", "rg 'foo bar' src"]) assert.equal(psRo(c), false, c);
+  for (const c of ["sort a.txt", "find . -name x.md", "rg foo src", "ls | sort -r"]) assert.equal(psRo(c), true, c);
+  // PowerShell 与分词对命令分隔认法不一样的写法（照 harness 的调法实跑：PowerShell 多跑了后面那条 New-Item）：整条不算
+  for (const c of ["cat 'a\u2019 ; New-Item -ItemType File x ; \u2018 b'", "cat \"a\u201D ; New-Item -ItemType File x ; \u201C b\"", "cat a\rNew-Item -ItemType File x", "cat @'\n'\n'@ ; New-Item x ; 'y'", "cat \u201Ca b\u201D"]) {
+    assert.equal(psRo(c), false, JSON.stringify(c));
+  }
+  // 反斜杠接引号、反引号：分词按 PowerShell 方言认，与 PowerShell 一致（拆出了 New-Item，本来就不算只读）
+  for (const c of ["cat \"a\\\" ; New-Item -ItemType File x ; \"b\"", "cat `'a ; New-Item -ItemType File x ; b`'"]) {
+    assert.ok(parseShell(c, "powershell").commands.some((x) => x.name === "new-item"), c);
+    assert.equal(psRo(c), false, c);
+  }
+  // 换行后面的 CRLF 不算单独的回车
+  assert.equal(psRo("ls src\r\nls docs"), true);
+  // bash / sh：传不传 shell，结果都与原来一样
+  for (const c of [...POLICY_GIT_TABLE.map(([, x]) => x), ...PS_BAD_POLICY]) {
+    const base = readOnlyCommand(parseShell(c, "bash"));
+    assert.equal(readOnlyCommand(parseShell(c, "bash"), false, { shell: "bash", command: c }), base, c);
+    assert.equal(readOnlyCommand(parseShell(c, "bash"), false, { shell: "sh", command: c }), base, c);
+  }
+  for (const [want, c] of POLICY_GIT_TABLE) assert.equal(readOnlyCommand(parseShell(c, "bash"), false, { shell: "bash", command: c }), want, c);
+});
+
+test("C9 第五轮收窄实跑（本机 PowerShell 5.1，照 harness 的调法）：弯引号 / 单独的回车让 PowerShell 多跑了一条 New-Item——分词只看到 cat，现在整条不算只读", { skip: process.platform !== "win32" && "要 Windows 的 PowerShell" }, async () => {
+  const { readOnlyCommand } = await import("./tools/shell-policy.ts");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), "sp-ps-split-"));
+  try {
+    fs.writeFileSync(path.join(top, "a"), "x");
+    const cases = [
+      "cat 'a’ ; New-Item -ItemType File pwned-s1.txt ; ‘ b'",
+      "cat \"a” ; New-Item -ItemType File pwned-d1.txt ; “ b\"",
+      "cat a\rNew-Item -ItemType File pwned-cr.txt",
+    ];
+    for (const c of cases) {
+      const parsed = parseShell(c, "powershell");
+      assert.deepEqual(parsed.commands.map((x) => x.name), ["cat"], `分词只看到 cat：${JSON.stringify(c)}`);
+      assert.equal(readOnlyCommand(parsed), true, "不看 shell 时（上一版之前）会判成只读");
+      assert.equal(readOnlyCommand(parsed, false, { shell: "powershell", command: c }), false, JSON.stringify(c));
+      spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", c], { cwd: top, windowsHide: true, timeout: 60_000 });
+      const made = fs.readdirSync(top).filter((n) => n.startsWith("pwned"));
+      assert.equal(made.length, 1, `实跑依据：PowerShell 把后面的 New-Item 也跑了（${JSON.stringify(c)}）`);
+      for (const n of made) fs.rmSync(path.join(top, n));
+    }
+  } finally {
+    fs.rmSync(top, { recursive: true, force: true });
+  }
 });

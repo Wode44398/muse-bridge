@@ -7,6 +7,7 @@ import { syntaxTree, ensureSyntaxTree, indentUnit } from '@codemirror/language';
 import { emptyTableSrc } from './table.js';
 import { requestAutoAdd } from './props.js';
 import { t } from '../i18n.js';
+import { refocus } from './focus.js';
 
 // 从 node 往上找第一个名字在 names 里的祖先（含自身）
 function ancestor(node, names) {
@@ -178,7 +179,7 @@ function wrapPair(view, left, right = left) {
       range: EditorSelection.range(r.from + left.length, r.to + left.length),
     };
   }));
-  view.focus();
+  refocus(view);
 }
 
 function coveredLines(state) {
@@ -232,7 +233,7 @@ function toggleLinePrefix(view, make, re) {
     }
   }
   if (changes.length) dispatchPrefix(view, changes);
-  view.focus();
+  refocus(view);
 }
 
 function cycleHeading(view) {
@@ -245,7 +246,7 @@ function cycleHeading(view) {
     else changes.push({ from: l.from, insert: '#' });
   }
   if (changes.length) dispatchPrefix(view, changes);
-  view.focus();
+  refocus(view);
 }
 
 function insertTable(view) {
@@ -260,7 +261,7 @@ function insertTable(view) {
     changes: { from: line.to, insert },
     selection: { anchor: line.to + prefix.length + src.length + 1 },
   });
-  view.focus();
+  refocus(view);
 }
 
 // 指定级标题（0=正文：只摘掉现有 # 前缀）
@@ -274,7 +275,7 @@ function setHeading(view, level) {
     else if (level && l.text.trim() !== '') changes.push({ from: l.from, insert: mark });
   }
   if (changes.length) dispatchPrefix(view, changes);
-  view.focus();
+  refocus(view);
 }
 
 // 清除格式：抹掉选区内的行内标记（保留 _，snake_case 不受伤）
@@ -300,7 +301,7 @@ function clearFormat(view) {
     }
   }
   if (changes.length) view.dispatch({ changes, userEvent: 'input.type' });
-  view.focus();
+  refocus(view);
 }
 
 // 块级插入：光标行为空则原地放，否则另起一行；光标落进 curOff 指定的偏移
@@ -314,7 +315,7 @@ function insertBlockAfter(view, src, curOff) {
     selection: { anchor: line.to + prefix.length + (curOff ?? src.length + 1) },
     scrollIntoView: true,
   });
-  view.focus();
+  refocus(view);
 }
 
 function insertHr(view) {
@@ -332,7 +333,7 @@ function insertCallout(view) {
     const body = state.sliceDoc(from, to).split('\n').map((l) => '> ' + l).join('\n');
     const src = '> [!note] ' + t('标注') + '\n' + body;
     view.dispatch({ changes: { from, to, insert: src }, selection: { anchor: from + src.length }, scrollIntoView: true });
-    view.focus();
+    refocus(view);
     return;
   }
   const title = t('标注');   // 插进文档的 callout 标题占位（光标停在它后面）
@@ -352,7 +353,7 @@ function insertCodeBlock(view) {
       selection: { anchor: from + 3 },
       scrollIntoView: true,
     });
-    view.focus();
+    refocus(view);
     return;
   }
   insertBlockAfter(view, '```\n\n```', 4);
@@ -367,7 +368,7 @@ function insertMathBlock(view) {
     const inner = state.sliceDoc(r.from, r.to);
     const src = '$$\n' + inner + '\n$$';
     view.dispatch({ changes: { from: r.from, to: r.to, insert: src }, selection: { anchor: r.from + src.length }, scrollIntoView: true });
-    view.focus();
+    refocus(view);
     return;
   }
   insertBlockAfter(view, '$$\n\n$$', 3);
@@ -388,7 +389,7 @@ function insertFootnote(view) {
     selection: { anchor: state.doc.length + mark.length + tail.length },
     scrollIntoView: true,
   });
-  view.focus();
+  refocus(view);
 }
 
 // 笔记属性：面板在就直接开一条新属性；没有 frontmatter 就先铺空块（面板一渲染自动开行）；
@@ -400,7 +401,7 @@ function insertProps(view) {
   const { doc } = view.state;
   if (doc.line(1).text.trim() === '---') {
     view.dispatch({ selection: { anchor: Math.min(doc.line(2).from, doc.length) }, scrollIntoView: true });
-    view.focus();
+    refocus(view);
     return;
   }
   requestAutoAdd();
@@ -741,12 +742,12 @@ export function toggleTask(view) {
 }
 
 // 菜单/浮条入口：执行后把焦点还给编辑器。opts（{ flash }）原样转给命令：缩进命令靠它在首项上给提示
-const withFocus = (fn) => (v, opts) => { fn(v, opts); v.focus(); };
+const withFocus = (fn) => (v, opts) => { fn(v, opts); refocus(v); };
 
 let olCounter = 0;
 export const commands = {
-  undo: (v) => { cmUndo(v); v.focus(); },
-  redo: (v) => { cmRedo(v); v.focus(); },
+  undo: (v) => { cmUndo(v); refocus(v); },
+  redo: (v) => { cmRedo(v); refocus(v); },
   heading: cycleHeading,
   bold: withFocus((v) => toggleFormat(v, 'bold')),
   italic: withFocus((v) => toggleFormat(v, 'italic')),
@@ -774,6 +775,6 @@ export const commands = {
   outdent: withFocus(outdentList),
   indentList: withFocus(indentList),
   outdentList: withFocus(outdentList),
-  selectAll: (v) => { v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }); v.focus(); },
+  selectAll: (v) => { v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }); refocus(v); },
 };
 export { setHeading };

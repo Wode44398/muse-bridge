@@ -42,6 +42,26 @@ export function quotaRows(u) {
   return rows;
 }
 
+/**
+ * 额度条（设置 › 账户 › 用量 顶上那一组）：quotaRows 同样几行，外加 ratio = 这个窗口离上限最近的那一项用了几成
+ * （没设上限的窗口 ratio 为 null，只写用量）；off = 这项功能没开放。
+ */
+export function quotaMeters(u) {
+  if (!u || u.unlimited) return [];
+  const l = u.limits || {};
+  const ratioOf = (used, tk, ck) => {
+    const r = [l[tk] ? (used?.turns || 0) / l[tk] : null, l[ck] ? (used?.costUsd || 0) / l[ck] : null].filter((x) => x != null);
+    return r.length ? Math.max(...r) : null;
+  };
+  return quotaRows(u).map((row, i) => {
+    if (i === 0) return { ...row, ratio: ratioOf(u.today, 'dayTurns', 'dayCostUsd') };
+    if (i === 1) return { ...row, ratio: ratioOf(u.week, 'weekTurns', 'weekCostUsd') };
+    if (row.value === t('未开放')) return { ...row, ratio: null, off: true };
+    const k = row.label === t('今天的视频') ? ['video', 'dayVideo'] : ['media', 'dayMedia'];
+    return { ...row, ratio: l[k[1]] ? ((u.today && u.today[k[0]]) || 0) / l[k[1]] : null };
+  });
+}
+
 /** 花费是怎么算的（订阅号池下不是真花出去的钱）：界面在额度旁边带这一句。 */
 export const costNote = () => t('花费按 API 价估算：大家共用订阅号池时，它反映用了多少，不是真花出去的钱。');
 

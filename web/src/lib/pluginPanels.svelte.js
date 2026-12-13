@@ -8,7 +8,7 @@
 
 import { api } from './api.js';
 import { recall, remember } from './lastKnown.js';
-import { apiUrl } from './server.js';
+import { apiUrl, getServerBase } from './server.js';
 import { busOn } from './bus.js';
 import { isEn, tr } from './i18n.js';
 
@@ -106,7 +106,10 @@ export async function openPluginStandalone(id, { which = 'panel', title = '', pa
   // hc=1：这个 App 会接 bridge-host:// 中转，页面的跳转、授权、选择器才走中转；
   // 旧版 App 没有 resumePluginPage，页面拿不到 hc 就直接报「要新版 App」，而不是发出一个没人接的请求干等。
   if (store && typeof store.resumePluginPage === 'function') hash.set('hc', '1');
-  const url = apiUrl(r.page) + '#' + hash.toString();
+  // 独立页走公网线路（https），不走局域网直连：LAN 是明文 http，页面就不是安全上下文，
+  // WebCodecs、剪贴板、媒体设备这类只给安全上下文的能力全被浏览器拿掉（12-10 安卓卡在家连 Wi-Fi 时放不了画面）。
+  const pub = getServerBase();
+  const url = (/^https:/i.test(pub) ? pub + r.page : apiUrl(r.page)) + '#' + hash.toString();
   if (store && typeof store.openPluginPage === 'function') { store.openPluginPage(url, String(title || ''), currentTheme() === 'dark'); return true; }
   if (store) { location.assign(url); return true; }
   window.open(url, '_blank', 'noopener');

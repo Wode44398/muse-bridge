@@ -13,9 +13,9 @@ const GATEWAY_DOWN = (s) => s === 502 || s === 503 || s === 504 || (s >= 520 && 
 import { storeGet, storeSet } from './store.js';
 import { hasNativeWorkspace, nativeWorkspaceList } from './nativeDesktop.js';
 import { status as statusStore } from './state.svelte.js';
+import { UPLOAD_CHUNK, uploadBlobSequential } from './uploadRetry.js';
 
 let token = storeGet('bridge-token');
-const UPLOAD_CHUNK = 32 * 1024 * 1024;   // uploadBlob 分段大小，远低于 Cloudflare 隧道 100MB 单请求上限
 const wsQuery = (ws) => ws ? '&ws=' + encodeURIComponent(ws) : '';
 const wsBody = (body, ws) => ws ? { ...body, ws } : body;
 
@@ -109,34 +109,35 @@ export const api = {
   // 铸一个「挂载文件夹」的根目录，返回 {dirName, path, name}；随后每个文件带 fdir/frel 传进去。
   uploadFolderInit: (name) => req('POST', '/api/upload/folder', { name }),
   // fdir/frel：把文件落进 uploads/<fdir>/<frel>，保住原目录结构（Claude 才能按原样 Glob/Read）。
-  // 大于 UPLOAD_CHUNK 的按段顺序发（同一 id，服务端追加写，最后一段 last=1 才落成正式文件）：
-  // Cloudflare 隧道单请求体封顶 100MB，整块单发的大视频会被它直接拒掉。每段超时至少按 50KB/s 给足。
-  uploadBlob: async (name, blob, { onProgress, timeout = 120000, fdir = '', frel = '' } = {}) => {
-    const id = 'fb' + Math.random().toString(36).slice(2, 12);
+  // 大于 UPLOAD_CHUNK 的按段串行发（同一 id，服务端追加写，最后一段 last=1 才落成正式文件）；
+  // 单段超时/网络抖动时经 uploadRetry 换新 id 串行重试（不加并发、不重复追加）。
+  uploadBlob: async (name, blob, opts = {}) => {
+    const { onProgress, timeout = 120000, fdir = '', frel = '' } = opts || {};
     const folder = fdir && frel ? `&fdir=${encodeURIComponent(fdir)}&frel=${encodeURIComponent(frel)}` : '';
-    const total = Math.max(1, blob.size);
-    let sent = 0, result = null;
-    do {
-      const piece = blob.size > UPLOAD_CHUNK ? blob.slice(sent, sent + UPLOAD_CHUNK) : blob;
-      const last = sent + piece.size >= blob.size;
-      const base = sent;
-      result = await new Promise((resolve, reject) => {
+    return await uploadBlobSequential({
+      blob,
+      onProgress,
+      timeout,
+      chunkSize: UPLOAD_CHUNK,
+      sendPiece: ({ id, piece, last, timeoutMs, onChunkProgress }) => new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', apiUrl(`/api/upload-chunk?id=${id}&last=${last ? 1 : 0}&name=${encodeURIComponent(name)}${folder}`));
         const h = authHeaders(); for (const k in h) xhr.setRequestHeader(k, h[k]);
-        xhr.timeout = Math.max(timeout, 120000 + Math.ceil(piece.size / 50));
-        if (xhr.upload) xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress((base + e.loaded) / total); };
+        xhr.timeout = timeoutMs;
+        if (xhr.upload) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onChunkProgress(e.loaded); };
         xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) { try { resolve(JSON.parse(xhr.responseText)); } catch { reject(new Error('bad response')); } }
-          else { noteNetFail(); reject(new Error('HTTP ' + xhr.status)); }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try { resolve(JSON.parse(xhr.responseText)); } catch { reject(new Error('bad response')); }
+          } else {
+            noteNetFail();
+            reject(Object.assign(new Error('HTTP ' + xhr.status), { status: xhr.status }));
+          }
         };
-        xhr.onerror = () => { noteNetFail(); reject(new Error('network error')); };
-        xhr.ontimeout = () => reject(new Error('timeout'));
+        xhr.onerror = () => { noteNetFail(); reject(Object.assign(new Error('network error'), { code: 'network', status: 0 })); };
+        xhr.ontimeout = () => reject(Object.assign(new Error('timeout'), { code: 'timeout', status: 0 }));
         xhr.send(piece);
-      });
-      sent += piece.size;
-    } while (sent < blob.size);
-    return result;
+      }),
+    });
   },
 
   // conversations
@@ -175,7 +176,8 @@ export const api = {
 
   // live turn（多对话并发：status 可按会话取 context；stop 可点名停某一轮）
   // noFiveHour（激活号没有 5 小时限额，部分 Ultra）在这里统一落进 status，各处取额度快照的地方就不用逐个记。
-  status: (sessionId) => req('GET', '/api/status' + (sessionId ? '?session=' + encodeURIComponent(sessionId) : ''))
+  // model = 输入框里现在选的模型：用量弹层按它认号（智能分派下新对话也预估会分到哪个号），回在 d.session
+  status: (sessionId, model) => req('GET', '/api/status' + ((q) => (q ? '?' + q : ''))(new URLSearchParams({ ...(sessionId ? { session: sessionId } : {}), ...(model ? { model } : {}) }).toString()))
     .then((d) => { if (d && 'noFiveHour' in d) statusStore.noFiveHour = !!d.noFiveHour; return d; }),
   commands: () => req('GET', '/api/commands'),   // 斜杠命令表 {commands:[{name,description,argumentHint}], terminal:[], at}
   active: () => req('GET', '/api/active'),

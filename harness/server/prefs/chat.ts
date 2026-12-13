@@ -26,7 +26,7 @@ export const CHAT_PREFS: PrefSpec[] = [
     default: "deny",
     group: "chat",
     label: "离开模式下的批准请求",
-    desc: "开着离开模式时，要批准的调用和待审的计划怎么处理。默认不同意：调用直接拒、计划留着等你回来审；默认同意：调用直接放行、计划直接批准并开工（「从不允许」的规则照样拦）",
+    desc: "离开模式开启时，需要批准的调用和待审的计划如何处理。默认不同意：调用直接拒绝、计划保留待审；默认同意：调用直接放行、计划直接批准并开始执行（「从不允许」的规则仍然生效）",
     options: [
       { value: "deny", label: "默认不同意" },
       { value: "approve", label: "默认同意" },
@@ -39,7 +39,7 @@ export const CHAT_PREFS: PrefSpec[] = [
     default: "0",
     group: "sessions",
     label: "归档不活跃的会话",
-    desc: "运行中、在等你处理或有排队消息的会话不会被归档；取消过归档的会话以后不再自动归档",
+    desc: "运行中、有待处理事项或有排队消息的会话不会被归档；取消过归档的会话之后不再自动归档",
     options: [
       { value: "0", label: "从不" },
       { value: "1", label: "1 天" },
@@ -68,7 +68,7 @@ export const CHAT_PREFS: PrefSpec[] = [
     ],
   },
   // —— 通知 ——
-  { key: "notifyPermission", type: "bool", default: true, group: "notify", label: "权限请求", desc: "dimensio 要你批准一个操作或审一份计划时" },
-  { key: "notifyQuestion", type: "bool", default: true, group: "notify", label: "提问", desc: "dimensio 在等你回答问题时" },
-  { key: "notifyTaskComplete", type: "bool", default: true, group: "notify", label: "任务完成", desc: "一轮做完或出错停下时（你自己停的不提醒）" },
+  { key: "notifyPermission", type: "bool", default: true, group: "notify", label: "权限请求", desc: "dimensio 有操作待批准或有计划待审时" },
+  { key: "notifyQuestion", type: "bool", default: true, group: "notify", label: "提问", desc: "dimensio 有问题待回复时" },
+  { key: "notifyTaskComplete", type: "bool", default: true, group: "notify", label: "任务完成", desc: "一轮完成或因出错停止时（手动停止的不提醒）" },
 ];

@@ -2,6 +2,10 @@
   // 单轮消息视图（11-18 翻新）：用户气泡；助手消息按块顺序切成「步骤段」与「正文段」——
   // 连续的思考 / 工具调用并成一段步骤（StepGroup：两步以上折成一行汇总，点开看明细），正文照常排版；其后是审批卡、提问卡、交付物与错误重试。
   // 回答中间还可能夹着：中途插话（用户在它干活时又发的一条）、媒体进度卡（生成图片 / 视频时读秒，生成完原地换成成品）。
+  // 会话之间的往来（全 agent 协作第二批）用四页共用的往来卡（components/collab/inpage/RelayCard.svelte）：
+  //   转来的消息 / 回报 / 回执 → 转来卡、回报卡（正文走这一页的 Markdown）；这条消息里开成了的「另开 … 会话」合成一张派出卡，
+  //   放在那一段步骤之后（没开成的仍是步骤行）；以转来卡开头的一轮，结果交回去了的在回答之后出一行「已回报」。
+  //   拉取请求的检查结果不是往来，照原来那一行。
   import { renderMarkdown, renderStreamingMarkdown, streamBlocks } from '../../lib/md.js';
   import { onMdClick } from '../../lib/linkNav.js';
   import { agyArtifactUrl, openPreview } from '../../lib/preview.svelte.js';
@@ -9,7 +13,7 @@
   import { attLook } from '../../lib/agy/attach-look.js';
   import { isVoiceAtt } from '../../lib/agy/voice-peaks.js';
   import { relativeToWorkspace } from '../../lib/agy/workspace-logic.js';
-  import { resolveAgyLocalLink } from '../../lib/agy/logic.js';
+  import { resolveAgyLocalLink, isStartSessionTool, spawnPlan, pullSpawns, relayCardsOf, relayTurnsOf, isRelayUser } from '../../lib/agy/logic.js';
   import { agy, locateAgyFileInWorkspace, openAgySession, sendAgyMessage } from '../../lib/agy/store.svelte.js';
   import { openAgyAgentsPanel } from '../../lib/dock.svelte.js';
   import { agySubagents, isMultiAgentTool, isSwarmTool, matchSendMessageToSubagent } from '../../lib/agy/subagents.svelte.js';
@@ -24,7 +28,14 @@
   import WidgetFrame from '../claude/WidgetFrame.svelte';
   import { widgetSegOf } from '../../lib/agy/widget.js';
   import { mediaSegOf, inlineMediaPaths, pathKey } from '../../lib/agy/media.js';
-  import { relayedMessage } from '../../lib/agy/relay.js';
+  import { relayedMessage, RELAY_NOTE } from '../../lib/agy/relay.js';
+  import { relayHeadParts } from '../../lib/collabRelayText.js';
+  import { stripBootNote } from '../../lib/collab/envelope.js';
+  import { agyIsDark } from '../../lib/agy/theme-toggle.js';
+  import { familyLinks } from '../../lib/collabFamily.svelte.js';
+  import { outItem, reportsForTurns, sentItem } from '../../lib/collab/relayCore.js';
+  import { useCalls, callsOf } from '../../lib/collab/calls.svelte.js';
+  import RelayCard from '../collab/inpage/RelayCard.svelte';
   import AgyMediaCard from './AgyMediaCard.svelte';
   import AgySubagentCard from './AgySubagentCard.svelte';
   import AgySwarmCard from './AgySwarmCard.svelte';
@@ -51,9 +62,20 @@
   // 刚发出的这条（本地 id = 'u-<时间戳>'）：气泡从输入框方向升上来；打开历史 / 重连补发的不演
   const freshUser = untrack(() => msg.role === 'user' && /^u-\d+$/.test(String(msg.id || '')) && Date.now() - Number(String(msg.id).slice(2)) < 2500);
   const live = $derived(msg.status === 'streaming');
-  // bridge 自动转进来的消息（子会话汇报、会话间消息、CI 事件）：不是用户本人打的，收成一行说明
-  const relayed = $derived(msg.role === 'user' ? relayedMessage(msg.text) : null);
-  const relayLabel = $derived(!relayed ? '' : relayed.kind === 'ci' ? t('bridge 转来：拉取请求的检查结果') : relayed.kind === 'report' ? t('bridge 转来：子会话的汇报') : t('bridge 转来的消息'));
+  // bridge 自动转进来的消息（子会话汇报、会话间消息、回执、CI 事件）：不是用户本人打的，不画成用户气泡。
+  // 历史里的（一条用户消息）与在跑时插进来的（steer 块带 relay）走同一个画法：往来卡（转来 / 回报，默认展开）；
+  // 拉取请求的检查结果照原来的一行。挂上无头转来轮时，用户那句可能被截断：总线 agy.run 给过的来源（msg.relaySource）优先
+  const relayed = $derived(msg.role === 'user' ? relayedMessage(msg.text, msg.relaySource || null) : null);
+  const relayCards = $derived(relayed && relayed.kind !== 'ci' ? relayCardsOf(msg.text, msg.relaySource || null).items : []);
+  // 用户气泡里显示（也就是能选中复制）的字：主页「＋新目标」开的规划者会话，第一条末尾服务端补的那句给模型的话不照登；
+  // 发给服务端、重新生成用的仍是原文 msg.text
+  const userText = $derived(msg.role === 'user' ? stripBootNote(msg.text || '') : '');
+  // 往来卡上点了本页这一家的会话：走原来的打开函数；别家的由卡自己跳去那一家的分页
+  const openOwnSession = (id) => openAgySession(id);
+  const dark = $derived(agyIsDark());
+  // 拉取请求的检查结果那一行（不是往来）：抬头照原来——relayHeadParts 认出 ci 给「bridge 转来：拉取请求的检查结果」；
+  // 认不出时的回退同原来（这一行只剩 ci 会走到，回退在这里只是兜底）
+  const relayFallback = () => t('bridge 转来的消息');
 
   let copied = $state(false);
   let copyTimer = null;
@@ -62,7 +84,7 @@
   );
 
   // 连续的 thinking / tool 块并成一个步骤段，text 块与多代理卡片单独内联成段（不重复叠一层单行工具步骤）
-  const segments = $derived.by(() => {
+  const segmentsBase = $derived.by(() => {
     const out = [];
     const blocks = Array.isArray(msg.blocks) ? msg.blocks : [];
     const tools = blocks.filter((b) => b.type === 'tool').map((b) => b.tool);
@@ -77,7 +99,9 @@
         return;
       }
       if (blk.type === 'steer') {
-        out.push({ kind: 'steer', key: 'u' + (blk.id || bi), blk });
+        const relay = blk.relay || String(blk.text || '').startsWith(RELAY_NOTE) ? relayedMessage(blk.text, blk.source) : null;
+        const cards = relay && relay.kind !== 'ci' ? relayCardsOf(blk.text, blk.source || null).items : [];
+        out.push({ kind: 'steer', key: 'u' + (blk.id || bi), blk, relay, cards });
         return;
       }
       if (blk.type !== 'thinking' && blk.type !== 'tool') return;
@@ -119,6 +143,37 @@
       }
     });
     return out;
+  });
+
+  const msgIndex = $derived(msg.role !== 'user' && sessionId ? agy.messages.indexOf(msg) : -1);
+  // 开成了的「另开 … 会话」：不进步骤行，这条消息里的合成一张派出卡，挂在第一个所在的那一段步骤之后（lib/agy/logic.js 的 pullSpawns）。
+  // 认目标照整条会话的先后逐个来（spawnPlan 维护已认走的会话）；这条消息里没有 start_session 时什么都不算
+  const spawnTargets = $derived.by(() => {
+    if (msgIndex < 0) return null;
+    const blocks = Array.isArray(msg.blocks) ? msg.blocks : [];
+    if (!blocks.some((b) => b.type === 'tool' && isStartSessionTool(msg.toolsById?.[b.toolCallId] || b.tool))) return null;
+    return spawnPlan(agy.messages, { sid: sessionId, links: familyLinks('agy'), upTo: msgIndex });
+  });
+  const pulled = $derived(spawnTargets ? pullSpawns(segmentsBase, (blk) => spawnTargets.get(msgIndex + ':' + String(blk.toolCallId || '')) || null) : { segments: segmentsBase, rows: [] });
+  // 派出卡的行：本页这一家的会话带上这一页知道的状态（在跑 / 待处理），数据层没连上时也不比原来差
+  const outCard = $derived(pulled.rows.length ? outItem(pulled.rows.map((r) => ({
+    ...r,
+    ...(r.agent === 'agy' ? { hint: { busy: agy.activeSessionIds.includes(r.sessionId), pending: !!agy.pendingSessions[r.sessionId] } } : {}),
+  }))) : null);
+  const segments = $derived(pulled.segments.flatMap((s) => (s.kind !== 'out' ? [s] : outCard ? [{ ...s, item: outCard }] : [])));
+
+  // —— 成员这一侧：以转来卡开头的一轮，结果交回去了的在回答之后出一行「已回报」（调用台账对位，lib/collab/relayCore.js）——
+  const answersRelay = $derived(msgIndex > 0 && isRelayUser(agy.messages[msgIndex - 1]));
+  $effect(() => {
+    if (!answersRelay || !sessionId) return;
+    return useCalls('agy', sessionId);
+  });
+  const sentRows = $derived.by(() => {
+    if (!answersRelay) return [];
+    const calls = callsOf('agy', sessionId);
+    if (!calls.length) return [];
+    const { turns, at } = relayTurnsOf(agy.messages);
+    return reportsForTurns(turns, calls).map((r, k) => (at[k] === msgIndex ? sentItem(r) : null)).filter(Boolean);
   });
   // 等的是别的后台子代理（不是生图，没有进度卡）时，在回答末尾留一行「还在等」
   const waitingAgents = $derived(
@@ -230,11 +285,30 @@
   }
 </script>
 
-{#if relayed}
-  <details class="agy-msg agy-relay">
-    <summary><span class="rl-t">{relayLabel}</span>{#if relayed.peek}<span class="rl-p">{relayed.peek}</span>{/if}</summary>
-    <div class="rl-body sel-text">{relayed.body}</div>
+{#snippet relayRow(r, inTurn)}
+  <!-- 拉取请求的检查结果（不是会话之间的往来）：原来那一行，文字与结构不变——认不出来源的分支：抬头、正文预览，点开是原文 -->
+  {@const head = relayHeadParts(r, relayFallback())}
+  <details class="agy-relay" class:agy-msg={!inTurn} class:in-turn={inTurn}>
+    <summary>
+      <span class="rl-t">{head.full}</span>
+      {#if r.peek}<span class="rl-p"><span class="rl-pt">{r.peek}</span></span>{/if}
+    </summary>
+    <div class="rl-body sel-text">{r.body}</div>
   </details>
+{/snippet}
+
+{#snippet relayCardList(cards, inTurn)}
+  <div class="agy-relay-cards sel-text" class:agy-msg={!inTurn} class:in-turn={inTurn}>
+    {#each cards as item, ci (ci)}
+      <RelayCard {item} agent="agy" {sessionId} {dark} md={renderMarkdown} onopen={openOwnSession} />
+    {/each}
+  </div>
+{/snippet}
+
+{#if relayed && relayed.kind === 'ci'}
+  {@render relayRow(relayed, false)}
+{:else if relayed}
+  {#if relayCards.length}{@render relayCardList(relayCards, false)}{/if}
 {:else if msg.role === 'user'}
   <div class="agy-msg user">
     {#if userRows[0].length + userRows[1].length > 0}
@@ -262,8 +336,8 @@
       <AgyVoiceBubble att={vatt} {sessionId} fresh={freshUser} />
     {/each}
 
-    {#if msg.text}
-      <div class="agy-user-bubble sel-text" class:sent={freshUser}>{msg.text}</div>
+    {#if userText}
+      <div class="agy-user-bubble sel-text" class:sent={freshUser}>{userText}</div>
     {/if}
   </div>
 {:else}
@@ -290,6 +364,12 @@
         <AgySwarmCard swarmTools={seg.swarmTools} {sessionId} />
       {:else if seg.kind === 'subagent'}
         <AgySubagentCard tool={seg.tool} msgTools={seg.msgTools} />
+      {:else if seg.kind === 'out'}
+        <div class="agy-relay-cards in-turn"><RelayCard item={seg.item} agent="agy" {sessionId} {dark} md={renderMarkdown} onopen={openOwnSession} /></div>
+      {:else if seg.kind === 'steer' && seg.relay && seg.relay.kind === 'ci'}
+        {@render relayRow(seg.relay, true)}
+      {:else if seg.kind === 'steer' && seg.relay}
+        {#if seg.cards.length}{@render relayCardList(seg.cards, true)}{/if}
       {:else if seg.kind === 'steer'}
         {@const rows = splitRows(seg.blk.atts)}
         {@const steerVoices = voiceAttsOf(seg.blk.atts)}
@@ -373,6 +453,10 @@
         {/each}
       </div>
     {/if}
+
+    {#each sentRows as item (item.to.agent + ':' + item.to.sessionId + ':' + item.at)}
+      <RelayCard {item} agent="agy" {sessionId} {dark} onopen={openOwnSession} />
+    {/each}
 
     {#if msg.status === 'interrupted' && !isLast}
       <div class="agy-interrupted">{t('已停止')}</div>
@@ -471,6 +555,7 @@
   .agy-relay .rl-t { flex: none; color: var(--ag-on-dim); }
   .agy-relay .rl-p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .agy-relay[open] .rl-p { display: none; }
+  .agy-relay.in-turn { margin: 4px 0; }
   .agy-relay .rl-body {
     margin-top: 4px;
     padding: 10px 12px;
@@ -483,6 +568,10 @@
     max-height: 320px;
     overflow: auto;
   }
+
+  /* —— 会话之间的往来卡（共用组件；颜色、圆角走 theme.css 里 .agy-root 的 --co-* 映射）：卡占满对话列宽，几张之间留一点缝 —— */
+  .agy-relay-cards { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .agy-relay-cards.in-turn { margin: 2px 0; }
 
   /* —— 助手消息：步骤段（思考 + 工具）紧凑成行，正文段正常排版 —— */
   .agy-msg.ai { gap: 10px; }

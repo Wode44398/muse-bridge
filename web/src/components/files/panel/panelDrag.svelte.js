@@ -70,7 +70,6 @@ export function createPanelDrag(P) {
     const el = tg.closest('.it'), item = itemOf(el, page);
     const g = (G = { pid: e.pointerId, type: e.pointerType, el: el && item ? el : null, item, page, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, lx: 0, ly: 0, phase: 'press', timers: [],
       inGut: !!tg.closest('.rgut'), onMore: !!tg.closest('.more'), inRecent: !!tg.closest('.rc-row'), vel: M.vel(60), touchId: null });
-    if (P.wsPick) { if (g.el && item.isDir) pkDown(e, item.name, P.itemRel(item)); return; }
     // 「最近」那一排不参与拿起和拖放（横着划是滚它自己），但按住不动照样出菜单：和下面列表里是同一份文件、同一份菜单
     const rf = !g.el && !P.selecting ? recentOf(tg, page) : null;
     if (rf && g.type !== 'mouse') g.timers.push(setTimeout(() => {
@@ -85,11 +84,13 @@ export function createPanelDrag(P) {
     if (canLift()) g.timers.push(setTimeout(() => G === g && g.phase === 'press' && lift(), HOLD * M.scale));
   }
   function onMove(e) {
-    const g = G; if (!g || e.pointerId !== g.pid) return;
-    g.x = e.clientX; g.y = e.clientY; g.vel.push(g.x, g.y);
+    const g = G; if (!g || e.pointerId !== g.pid || g.viaTouch) return;
+    moveG(g, e.clientX, e.clientY);
+  }
+  function moveG(g, x, y) {
+    g.x = x; g.y = y; g.vel.push(g.x, g.y);
     const dx = g.x - g.x0, dy = g.y - g.y0;
     if (g.phase === 'press') {
-      if (P.wsPick) { pkMoveArm(e); return; }
       // 门槛必须低于浏览器自己的 touch slop：一过 slop 它就把这根手指判给滚动，再拎起来也拦不住列表跟着跑
       if (Math.hypot(dx, dy) <= MOVE_TOL) return;
       // 多选态：在勾选圈那一列起手，或图标视图里横着起手＝连选
@@ -108,13 +109,15 @@ export function createPanelDrag(P) {
     if (g.phase === 'menu' && dl > MENU_TOL) return startDrag();
   }
   function onUp(e) {
-    const g = G; if (!g || e.pointerId !== g.pid) return;
+    const g = G; if (!g || e.pointerId !== g.pid || g.viaTouch) return;
+    upG(g);
+  }
+  function upG(g) {
     clearTimers(g);
     G = null;
     if (g.phase !== 'press') swallowAt = performance.now();
     switch (g.phase) {
       case 'press': {
-        if (P.wsPick) { pkCancelArm(); return; }
         const el = g.el; if (!el || g.onMore) return;
         // 轻点太快也给一下反馈；真正的「点开」在随后的 click 里（那一下落在谁身上以浏览器为准）
         if (!el.classList.contains('p1')) { el.classList.add('p1'); setTimeout(() => unpress(el), 90 * M.scale); } else unpress(el);
@@ -126,19 +129,52 @@ export function createPanelDrag(P) {
     }
   }
   function onCancel(e) {
-    const g = G; if (!g || e.pointerId !== g.pid) return;
+    const g = G; if (!g || e.pointerId !== g.pid || g.viaTouch) return;
+    // 浮起 / 出菜单之后浏览器把这根指针收走了（它以为手指在滚）：手指其实还按着，触摸事件照常来——改听触摸，手势接着走。
+    // 以前在这里直接把手势丢掉：菜单悬在那儿、浮起的那一份不落地，手指再挪就被下拉刷新接过去，整页跟着上下晃
+    if ((g.phase === 'lifted' || g.phase === 'menu') && g.touchId != null) { g.viaTouch = true; return; }
+    endG(g);
+  }
+  function endG(g) {
     clearTimers(g);
     G = null;
-    if (g.phase === 'press') { unpress(g.el); if (P.wsPick) pkCancelArm(); return; }
+    if (g.phase === 'press') { unpress(g.el); return; }
     if (g.phase === 'lifted') return unlift();
     if (g.phase === 'back') return P.backEnd(0, true);
   }
+  // 指针被收走以后（viaTouch）按 touch identifier 接着跟这根手指
+  const touchOf = (list, id) => { for (const t of list || []) if (t.identifier === id) return t; return null; };
+  function onTMove(e) {
+    const g = G; if (!g?.viaTouch) return;
+    const t = touchOf(e.touches, g.touchId);
+    if (t) moveG(g, t.clientX, t.clientY);
+  }
+  function onTEnd(e) {
+    const g = G; if (!g?.viaTouch) return;
+    const t = touchOf(e.changedTouches, g.touchId);
+    if (!t) return;
+    if (e.type === 'touchcancel') return endG(g);
+    g.x = t.clientX; g.y = t.clientY;
+    upG(g);
+  }
+  // 安卓长按到 ~500ms 浏览器自己补一发 contextmenu：这时手指底下已经是压暗层 / 浮起的那一份（都不在 .ws-pages 里，onCtxMenu 接不到），
+  // 没人拦它就会去选词、出系统长按菜单。整个触屏按压期间在窗口最外层拦下
+  function ctxGuard(e) { if (G && G.type !== 'mouse') { e.preventDefault(); e.stopPropagation(); } }
   // 页面里随时可能来按压：常驻挂着（处理函数一进来就按 G 短路，没在按的时候什么都不做）
   $effect(() => {
+    const tp = { capture: true, passive: true };
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
-    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onCancel); };
+    window.addEventListener('contextmenu', ctxGuard, true);
+    document.addEventListener('touchmove', onTMove, tp);
+    document.addEventListener('touchend', onTEnd, tp);
+    document.addEventListener('touchcancel', onTEnd, tp);
+    return () => {
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('contextmenu', ctxGuard, true);
+      document.removeEventListener('touchmove', onTMove, tp); document.removeEventListener('touchend', onTEnd, tp); document.removeEventListener('touchcancel', onTEnd, tp);
+    };
   });
   const edgeFree = (x) => { const a = rootRect(); return x > a.left + EDGE_KEEP && x < a.right - EDGE_KEEP; };
 
@@ -164,7 +200,6 @@ export function createPanelDrag(P) {
     tapItem(item, el);
   }
   function tapItem(item, el) {
-    if (P.wsPick) { if (item.isDir) P.enterDir(item, el); return; }   // 选择器只挑文件夹：文件列出来是给你认路的，不点开
     if (P.selecting) { P.toggleSel(item.name, el); return; }
     if (item.isDir) P.enterDir(item, el);
     else P.openFile(item);
@@ -174,7 +209,7 @@ export function createPanelDrag(P) {
     const tg = e.target;
     if (tg?.closest?.('input')) return;
     e.preventDefault();
-    if (e.pointerType === 'touch' || G || L || P.menuOpen || P.overlayOpen || isDragging() || P.navBusy || P.wsPick) return;
+    if (e.pointerType === 'touch' || G || L || P.menuOpen || P.overlayOpen || isDragging() || P.navBusy) return;
     const page = P.top, el = tg?.closest?.('.it'), item = itemOf(el, page);
     const rf = !item && !P.selecting ? recentOf(tg, page) : null;
     if (rf) { P.openItemMenu({ list: [rf], point: { x: e.clientX, y: e.clientY } }); return; }
@@ -185,8 +220,8 @@ export function createPanelDrag(P) {
 
   // ───────── 浮起：同一个东西原地抬起来（不换成别的样子） ─────────
   // 只读分享空间照样能浮起出菜单（预览 / 下载 / 简介），只是拖不走
-  const canLift = () => !P.wsPick && !P.top?.isHome;
-  const canDragAway = () => !P.readonly && !P.wsPick;
+  const canLift = () => !P.top?.isHome;
+  const canDragAway = () => !P.readonly;
   function lift() {
     const g = G; g.phase = 'lifted'; g.lx = g.x; g.ly = g.y;
     // 这会儿手指还在按下的那一点附近：把它认成 touch（指针事件给不出 touch identifier，拖拽内核要靠它在拖源卸载后接着听）
@@ -350,7 +385,7 @@ export function createPanelDrag(P) {
     ? (name ? t('移 {n} 项到「{name}」', { n: p.count, name }) : t('移 {n} 项到「这里」', { n: p.count }))
     : (name ? t('移到「{name}」', { name }) : t('移到「这里」')));
   const moveZone = ({ key, name, rel, hot = null, spring = null, fx = null }) => ({
-    key, effect: 'move', hot, spring, disabled: P.readonly || P.wsPick,
+    key, effect: 'move', hot, spring, disabled: P.readonly,
     label: moveLabel(name),
     accept: (p) => canMoveInto(p, dragCtx, rel),
     drop: (p, pt) => dropMove(p, rel, name, fx, pt),
@@ -364,7 +399,7 @@ export function createPanelDrag(P) {
   });
   // depth：栈里的第几层（0＝位置根）
   const crumbZone = (depth, node) => { const pg = P.stack[depth]; return moveZone({ key: 'ws-crumb:' + depth, name: pg?.title || '', rel: pg?.path || '', spring: () => P.popTo(depth), hot: { el: () => node, pull: .35, scale: .9, endScale: .2 } }); };
-  const upZone = (node) => { const pg = P.stack[P.stack.length - 2]; return { ...moveZone({ key: 'ws-up', name: pg?.title || '', rel: pg?.path || '', hot: { el: () => node, pull: .35, scale: .9, endScale: .2 } }), disabled: P.readonly || P.wsPick || !pg || pg.kind !== 'dir' }; };
+  const upZone = (node) => { const pg = P.stack[P.stack.length - 2]; return { ...moveZone({ key: 'ws-up', name: pg?.title || '', rel: pg?.path || '', hot: { el: () => node, pull: .35, scale: .9, endScale: .2 } }), disabled: P.readonly || !pg || pg.kind !== 'dir' }; };
   async function dropMove(p, destRel, name, fx, pt) {
     const mine = p.owner === me, n = p.count || 1, first = p.name;
     const tgt = fx?.();
@@ -381,15 +416,22 @@ export function createPanelDrag(P) {
     else P.toast(text);
     void pt;
   }
-  // 落点坞：新建文件夹（把手里的装进去）/ 发给 AI / 分享。只接自己这块面板拎出来的
+  // 落点坞：普通态＝新建文件夹 / 发给 AI / 分享；选择器态＝选为工作空间（单文件夹时）/ 移入新文件夹 / 复制到 / 删除
   const dockAccept = (p) => p?.type === WS_FILE && p.owner === me && sameFs(p.ctx, dragCtx);
   const itemsOf = (p) => p.items.map((s) => ({ name: s.name, isDir: s.isDir, rel: s.rel, ...(P.top?.items.find((x) => P.itemRel(x) === s.rel) || {}) }));
   const dockZone = (act, node) => ({
-    key: 'ws-dock:' + act, effect: act === 'newdir' ? 'move' : 'send', label: '', disabled: P.readonly || P.wsPick,
+    key: 'ws-dock:' + act, effect: act === 'newdir' ? 'move' : act === 'copy' ? 'copy' : 'send', label: '', disabled: P.readonly,
     hot: { el: () => node, pull: .5, scale: .76, endScale: .25 },
-    accept: dockAccept,
+    accept: (p) => dockAccept(p) && (act !== 'pick' || (p.items?.length === 1 && !!p.items[0]?.isDir)),
     async drop(p) {
       M.play(node, [{ transform: 'scale(1.1)' }, { transform: 'scale(.9)' }, { transform: 'scale(1)' }], { duration: 300, fill: 'none' });
+      if (act === 'pick') {
+        const s = p.items?.[0];
+        if (s?.isDir) { P.haptic('click'); P.onPickWs?.(P.absOfRel(s.rel, s.root)); }
+        return;
+      }
+      if (act === 'copy') return P.itemAct('copy', itemsOf(p));
+      if (act === 'delete') return P.itemAct('delete', itemsOf(p));
       if (act === 'ai') return P.sendAi(itemsOf(p));
       if (act === 'share') return P.shareAuto(itemsOf(p));
       // 先长出一个新文件夹，手里的装进去，接着原地改名
@@ -404,7 +446,8 @@ export function createPanelDrag(P) {
     },
   });
   // 手里有东西、而且是工作空间里的文件：底栏让位给落点坞
-  const dockOn = $derived(drag.on && !drag.phase && !P.readonly && !P.wsPick && untrack(() => { const p = dragPayload(); return p?.type === WS_FILE && p.owner === me; }));
+  const dockOn = $derived(drag.on && !drag.phase && !P.readonly && untrack(() => { const p = dragPayload(); return p?.type === WS_FILE && p.owner === me; }));
+  const dragSingleDir = $derived(dockOn && untrack(() => { const p = dragPayload(); return p?.items?.length === 1 && !!p.items[0]?.isDir; }));
 
   // ───────── 连选：在勾选圈那一列按住滑 ─────────
   function startPaint() {
@@ -478,69 +521,6 @@ export function createPanelDrag(P) {
     if (alive) await P.load(P.path);
   }
 
-  // ───────── 选择器形态：长按文件夹（或顶上的路径）起拖 → 拖进底栏 → 松手即选定 ─────────
-  // 只有文件夹能拖（文件不是工作空间）。鼠标走的是同一套指针事件，所以按住拖同样成立。
-  let pkTimer = null, pkFrom = null, pkPid = -1;
-  function pkDown(e, name, rel) {
-    if (P.pkDrag) return;
-    pkCancelArm();
-    pkPid = e.pointerId;
-    pkFrom = { x: e.clientX, y: e.clientY, name, rel };
-    pkTimer = setTimeout(() => pkStart(), 420);
-  }
-  function pkMoveArm(e) {
-    if (!pkTimer || !pkFrom) return;
-    // 起拖前手指挪超过 9px＝用户在滚列表，取消这次长按
-    if (Math.hypot(e.clientX - pkFrom.x, e.clientY - pkFrom.y) > 9) { pkCancelArm(); if (G?.phase === 'press') G = null; }
-  }
-  function pkCancelArm() { if (pkTimer) { clearTimeout(pkTimer); pkTimer = null; } pkFrom = null; }
-  // 拖起来之后列表不能再跟着滚：touchmove 必须 passive:false + preventDefault 才拦得住 WebView 的滚动。监听器在选择器挂载期间
-  // 【常驻】而不是起拖时才挂：合成器在 touchstart 那一刻就定下这根手指的 touchmove 能否被拦——手势中途才挂的阻塞监听
-  // 收到的是 cancelable=false 的事件。
-  const pkBlockTouch = (e) => { if (P.pkDrag && e.cancelable) e.preventDefault(); };
-  $effect(() => {
-    if (!P.wsPick) return;
-    window.addEventListener('touchmove', pkBlockTouch, { passive: false });
-    return () => window.removeEventListener('touchmove', pkBlockTouch);
-  });
-  function pkStart() {
-    if (!pkFrom) return;
-    const { name, rel, x, y } = pkFrom;
-    pkTimer = null;
-    if (G?.phase === 'press') G = null;
-    swallowAt = performance.now();
-    P.haptic('heavy');
-    P.pkDrag = { name, abs: P.pkAbs(rel), ...pkLocal(x, y), over: false };
-    window.addEventListener('pointermove', pkMove, { passive: false });
-    window.addEventListener('pointerup', pkUp);
-    window.addEventListener('pointercancel', pkUp);
-  }
-  function pkLocal(cx, cy) { const box = rootRect(); return { x: cx - box.left, y: cy - box.top }; }
-  function pkOverDock(cx, cy) {
-    const r = P.pkDockEl?.getBoundingClientRect();
-    return !!r && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
-  }
-  function pkMove(e) {
-    if (!P.pkDrag || (pkPid >= 0 && e.pointerId !== pkPid)) return;   // 多指：只认起拖的那根
-    if (e.cancelable) e.preventDefault();
-    P.pkDrag = { ...P.pkDrag, ...pkLocal(e.clientX, e.clientY), over: pkOverDock(e.clientX, e.clientY) };
-  }
-  function pkUp(e) {
-    if (pkPid >= 0 && e.pointerId !== pkPid) return;
-    const d = P.pkDrag;
-    pkEnd();
-    swallowAt = performance.now();
-    if (!d) return;
-    if (pkOverDock(e.clientX, e.clientY)) { P.haptic('click'); P.onPickWs?.(d.abs); }
-  }
-  function pkEnd() {
-    P.pkDrag = null; pkPid = -1;
-    pkCancelArm();
-    window.removeEventListener('pointermove', pkMove);
-    window.removeEventListener('pointerup', pkUp);
-    window.removeEventListener('pointercancel', pkUp);
-  }
-
   // ───────── 从系统拖文件进来上传（网盘式：拖在某个文件夹上就传进那个文件夹，拖在空白处传进当前目录）─────────
   // 只在云端工作空间生效：手机本地(SAF)那侧没有这条通路，只读分享空间更不该能写。
   // dropOn：null=没在拖 / ''=当前目录 / '<文件夹名>'=某个文件夹（用来点亮目标）。
@@ -608,6 +588,7 @@ export function createPanelDrag(P) {
     get dockZone() { return dockZone; },
     get dragLeaveRoot() { return dragLeaveRoot; },
     get dragOutOn() { return dragOutOn; },
+    get dragSingleDir() { return dragSingleDir; },
     get dragOverNative() { return dragOverNative; },
     get dragOverRoot() { return dragOverRoot; },
     get dropOn() { return dropOn; }, set dropOn(v) { dropOn = v; },
@@ -623,7 +604,6 @@ export function createPanelDrag(P) {
     get onDropUpload() { return onDropUpload; },
     get onLiftMenuClosed() { return onLiftMenuClosed; },
     get onPageClick() { return onPageClick; },
-    get pkDown() { return pkDown; },
     get rowDragStart() { return rowDragStart; },
     get tapItem() { return tapItem; },
     get upZone() { return upZone; },

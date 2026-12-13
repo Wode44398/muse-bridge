@@ -10,7 +10,7 @@
   import { drag, dragScrollGuard, dropZone } from '../../../lib/dragdrop.svelte.js';
   import { folderIcon } from '../../../lib/fileIcons.js';
   import { fmtSize, kindOf } from '../../../lib/files/common.js';
-  import { CHK, MOON, dirIcon, fileIcon, fmtTime, isHid, ln, locGlyph, locIconOf, pctOf, xferDetail } from './panelLook.js';
+  import { CHK, MOON, dirIcon, fileIcon, fmtTime, isHid, ln, locIconOf, pctOf, xferDetail } from './panelLook.js';
 
   const { P } = $props();
   const SZ = { dir: 56, row: 36, grid: 64, large: 176, card: 64 };
@@ -41,7 +41,7 @@
     return { destroy() { clearTimeout(tm); } };
   }
   const rowSub = (pg, f) => [f.parent ? f.parent : '', fmtTime(f.mtime), f.isDir ? '' : fmtSize(f.size), P.durOf(f, pg), f.linkType ? (f.linkType === 'external-link' ? t('外部链接（只读）') : t('链接')) : ''].filter(Boolean).join(' · ');
-  const emptyHint = () => (P.readonly || P.wsPick || P.isLocal ? '' : t('点右下角的加号新建或上传'));
+  const emptyHint = () => (P.readonly || P.isLocal ? '' : t('点右下角的加号新建或上传'));
 </script>
 
 {#snippet icon(pg, it, size, grid)}
@@ -74,7 +74,7 @@
 {#snippet tile(pg, f, size, grid)}
   {@const rel = relOf(pg, f)}
   <div class="it tile" class:dirt={f.isDir} class:on={P.selecting && P.selected.has(f.name)} class:taken={P.liftRels.has(rel)} class:is-hidden={isHid(f)}
-    class:flash={P.flashRel === rel} class:flat={P.wsPick && !f.isDir} class:picking={P.wsPick && P.pkDrag?.abs === P.pkAbs(rel)}
+    class:flash={P.flashRel === rel} class:wsfile={P.wsPick && !f.isDir}
     class:hot={f.isDir && (P.dropOn === f.name || drag.overKey === 'ws-dir:' + rel)}
     data-fk={pg.keyOf(f)} data-rel={rel} role="button" tabindex="0" draggable={P.dragOutOn ? 'true' : undefined} ondragstart={(e) => P.rowDragStart(e, f)}
     onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) P.tapItem(f, e.currentTarget); }}>
@@ -88,7 +88,7 @@
 {#snippet row(pg, f)}
   {@const rel = relOf(pg, f)}
   <div class="it row" class:dirt={f.isDir} class:on={P.selecting && P.selected.has(f.name)} class:taken={P.liftRels.has(rel)} class:is-hidden={isHid(f)}
-    class:flash={P.flashRel === rel} class:flat={P.wsPick && !f.isDir} class:menu-hl={P.menuHl === rel}
+    class:flash={P.flashRel === rel} class:wsfile={P.wsPick && !f.isDir} class:menu-hl={P.menuHl === rel}
     data-fk={pg.keyOf(f)} data-rel={rel} role="button" tabindex="0" draggable={P.dragOutOn ? 'true' : undefined} ondragstart={(e) => P.rowDragStart(e, f)}
     onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) P.tapItem(f, e.currentTarget); }}>
     <div class="rgut"><span class="chk">{@html CHK}</span></div>
@@ -99,7 +99,7 @@
         <div class="mt">{rowSub(pg, f)}</div>
       </div>
     </div>
-    {#if !P.wsPick}<button type="button" class="more" aria-label={t('更多')}>{@html ln('more', 19)}</button>{/if}
+    <button type="button" class="more" aria-label={t('更多')}>{@html ln('more', 19)}</button>
   </div>
 {/snippet}
 
@@ -184,15 +184,6 @@
             </div>
             <p class="loc-note">{t('这些是你授权 The Bridge 访问的手机文件夹，可随时增删。Claude 的手机文件工具也在这些位置内活动。')}</p>
           {:else}
-            {#if P.wsPick && P.pickerLocations.length > 1}
-              <!-- 选择器的位置：文件管理器本身锁在身份工作空间根，可真实项目一大半在库外；授权边界仍由服务端判 -->
-              <div class="sec"><h2>{tc('files', '位置')}</h2></div>
-              <div class="chips">
-                {#each P.pickerLocations as loc (loc.id)}
-                  <button type="button" class="chip" data-own class:on={loc.id === P.pickerLocationId} onclick={() => P.onPickLocation?.(loc)}>{@html locGlyph(loc, 17)}<span>{tr(loc.name)}</span></button>
-                {/each}
-              </div>
-            {/if}
             {#if P.desktopNative && !P.pcLocal && !pg.path && !pg.q && P.desktopLocations.length}
               <div class="sec"><h2>{tc('files', '位置')}</h2></div>
               <div class="chips">
@@ -243,7 +234,7 @@
                   {#each pg.showFolders as f (pg.keyOf(f))}
                     {@const rel = relOf(pg, f)}
                     <div class="it tile dirt" class:on={P.selecting && P.selected.has(f.name)} class:taken={P.liftRels.has(rel)} class:is-hidden={isHid(f)}
-                      class:picking={P.wsPick && P.pkDrag?.abs === P.pkAbs(rel)} class:hot={P.dropOn === f.name || drag.overKey === 'ws-dir:' + rel}
+                      class:hot={P.dropOn === f.name || drag.overKey === 'ws-dir:' + rel}
                       data-fk={pg.keyOf(f)} data-rel={rel} role="button" tabindex="0" draggable={P.dragOutOn ? 'true' : undefined} ondragstart={(e) => P.rowDragStart(e, f)}
                       use:dirZone={{ f, rel }} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) P.tapItem(f, e.currentTarget); }}>
                       <div class="ic">{@render icon(pg, f, SZ.dir, false)}</div>

@@ -28,5 +28,6 @@ export function clampX(node, opts = 8) {
   };
   fit();
   window.addEventListener('resize', fit);
-  return { destroy() { window.removeEventListener('resize', fit); } };
+  // update：内容变了（换子视图 / 搜索过滤后菜单变宽）由调用方再量一次；Svelte 参数变化时也会走这里
+  return { update: fit, destroy() { window.removeEventListener('resize', fit); } };
 }

@@ -52,6 +52,9 @@
   import QuickMenu from "./sidebar/QuickMenu.svelte";
   import type { SessionRows } from "./sidebar/rows.ts";
   import { canArchive, canRename } from "../../lib/sessmgmt.svelte.ts";
+  // 分页里的工作组：嵌在 bridge 里时由宿主交进来（lib/collab-host.svelte.ts）；独立运行时 collabHost.h 为空，下面几处都照原样
+  import { collabDark, collabHost } from "../../lib/collab-host.svelte.ts";
+  import { fadeOverflow } from "../../lib/fade-overflow.ts"; // 项目名放不下：右缘渐隐，不出省略号
 
   let {
     docked = false,
@@ -90,9 +93,12 @@
     if (!sessMenuOk || (viaCtx && !mouseCtx(e))) return;
     e.preventDefault();
     e.stopPropagation();
+    showSessMenu(s, e.currentTarget as HTMLElement);
+  }
+  function showSessMenu(s: SessionMeta, anchor: HTMLElement) {
     haptic("light");
     swiped = null;
-    sessMenu = { s, anchor: e.currentTarget as HTMLElement };
+    sessMenu = { s, anchor };
   }
   let armTimer = 0;
 
@@ -449,6 +455,13 @@
     haptic("medium");
     if (await setProjectFlags(project, { hidden: true })) toast(t("已隐藏「{name}」，可在列表底部恢复", { name: project.name }));
   }
+  // 「设为 / 取消 / 加入协作空间」：判断、请求、取消之前的确认框都在宿主那边（四个分页共用）；被拒绝时这边用提示条说一句
+  async function toggleCollab(project: ProjectMeta) {
+    rowMenu = null;
+    haptic("light");
+    const r = await collabHost.h?.runSpaceSwitch?.("dimensio", { id: project.id, path: project.path, name: project.name });
+    if (r && !r.ok && !r.cancelled && r.error) toast(r.error);
+  }
   function openMemory(project: ProjectMeta) {
     rowMenu = null;
     haptic("light");
@@ -502,6 +515,54 @@
     titleOf,
   };
 
+  // ── 分页里的工作组（嵌在 bridge 里才有，collabHost.h 为空时这一段什么都不做）──────────────────────────────────────
+  // 协作空间的项目行右侧是「和谁共用」（收起时加计数）；项目里属于同一个工作组的会话收成一块（宿主的 SideGroups），
+  // 块落在它本页最靠前那条会话的位置，本页没有会话参与、正在活动的组排在项目最前。怎么摆由宿主一页一次问全（planPage：
+  // 全部项目、每个项目里的全部会话——不带搜索过滤——照侧栏的先后），再逐个项目 arrangeRows；不是协作空间的项目照原样。
+  // 搜索时不套摆法（同 Antigravity、Codex 两页）：结果照原来一条条列，项目行的标识照旧。
+  // 页内视图的订阅（宿主的 usePages）只在 untrack 里调：它会先读再写页内视图，被这个 effect 追踪上就会自己把自己标脏、反复重跑
+  $effect(() => {
+    const h = collabHost.h;
+    if (h) return untrack(() => h.use());
+  });
+  const collabPlans = $derived.by(() => {
+    const h = collabHost.h;
+    if (!h) return null;
+    return h.planPage(
+      "dimensio",
+      projects.map((p) => ({ id: p.id, path: p.path, ids: sessionsFor(p, false).map((s) => s.id) })),
+    );
+  });
+  // 这一页画出来了的块（各项目摆法里的锚点与排在最前的组）：bridge 子会话「已进块」只认这些
+  const collabShown = $derived(new Set((collabPlans ?? []).flatMap((p) => [...p.anchors.values(), ...p.top])));
+  function collabGidOf(agent: string, id: string): string | null {
+    const G = collabHost.h?.groupOf(agent, id) as { id?: string } | null | undefined;
+    return G?.id && collabShown.has(G.id) ? G.id : null;
+  }
+  // 交给 FamilyList 的：进了块的会话摘掉（锚点那一行留着，由 FamilyList 换成块），以及块落在哪
+  function collabRows(project: ProjectMeta, i: number) {
+    const h = collabHost.h;
+    const plan = collabPlans?.[i] ?? null;
+    if (!h || !plan || !plan.space || q) return { rows: sessionsFor(project), blocks: null };
+    const rows = h.arrangeRows(plan, sessionsFor(project, false)).flatMap((x) => (x.row ? [x.row] : []));
+    return { rows, blocks: { anchors: plan.anchors, hidden: plan.hidden, top: plan.top, gidOf: collabGidOf } };
+  }
+  // 块里本页的会话：点了照侧栏原来的打开（收抽屉、关左滑）；长按 / 右键在那一行上开原来的会话菜单
+  const openFromBlock = (id: string) => pick(id);
+  // 块里本页的会话也能拎起来拖进输入框引用 / 拖进正文分屏（同普通会话行的 dragSource）。手指长按 = 拎起，
+  // 块里那一行按住不再出菜单（普通行的菜单也不靠长按：手机左滑、电脑右键），右键照旧
+  function dndFromBlock(target: { sessionId?: string; title?: string }) {
+    const id = target?.sessionId;
+    if (!id) return null;
+    const s = app.sessions.find((x) => x.id === id) ?? { id, title: target.title ?? "" };
+    return { acts: [[dragSource, sessionDrag(s)]], lifted: dnd.on && dnd.sourceKey === `s:${id}` };
+  }
+  function menuFromBlock(target: { sessionId?: string }, info: { el?: HTMLElement | null }) {
+    const s = app.sessions.find((x) => x.id === target?.sessionId);
+    if (!s || !sessMenuOk || !info?.el) return;
+    showSessMenu(s, info.el);
+  }
+
   onMount(() => {
     const onDown = (e: PointerEvent) => {
       if (!swiped) return;
@@ -519,6 +580,14 @@
 
 {#snippet sessionRow(s: SessionMeta)}
   <SessionRow {s} {rows} />
+{/snippet}
+
+<!-- 分页里的工作组：一个块（宿主的 SideGroups；FamilyList 在锚点 / 项目最前调它） -->
+{#snippet groupBlock(gid: string)}
+  {#if collabHost.h}
+    {@const H = collabHost.h}
+    <H.SideGroups agent="dimensio" gids={[gid]} selected={app.chat.id ?? ""} dark={collabDark()} onopen={openFromBlock} onmenu={menuFromBlock} dnd={dndFromBlock} />
+  {/if}
 {/snippet}
 
 <nav class="sb" bind:this={navEl} class:docked class:drawer={!docked} aria-label={t("项目与会话")}>
@@ -566,7 +635,7 @@
           <div class="prow">
             <button class="prow-main" onclick={openQuick} title={t("快照对话：一次性空间，不属于任何项目，只保留最新一条")}>
               <span class="picon"><Icon name="bolt" size={16} /></span>
-              <span class="pname">{quickName}</span>
+              <span class="pname" use:fadeOverflow>{quickName}</span>
             </button>
             {#if canSaveQuick()}
               <div class="pacts" class:on={!!quickMenu} data-no-drag>
@@ -649,9 +718,15 @@
             {:else}
               <button class="prow-main" onclick={() => toggleProject(project.id)} title={project.path} aria-expanded={open}>
                 <span class="picon"><Icon name={open ? "folderOpen" : "folder"} size={16} /></span>
-                <span class="pname">{project.name}</span>
+                <span class="pname" use:fadeOverflow>{project.name}</span>
                 {#if project.pinned}<span class="ppin" title={t("已置顶")}><Icon name="pin" size={12} /></span>{/if}
               </button>
+            {/if}
+            {#if collabHost.h && collabPlans?.[i]?.space && renaming !== pathKey(project.path)}
+              <!-- 分页里的工作组：协作空间的项目行右侧「和谁共用」，项目收起时加计数（不是协作空间时不产生节点） -->
+              {@const H = collabHost.h}
+              <!-- 点这些标志 = 展开 / 收起（维护者 12-10）；桌面上行内动作与条数平时不占位，悬停才把标志往左挤 -->
+              <span class="pbadge" data-no-drag><H.SpaceBadge agent="dimensio" space={collabPlans?.[i]?.space ?? null} counts={!open} expanded={open} ontoggle={() => toggleProject(project.id)} dark={collabDark()} /></span>
             {/if}
             {#if all.length && renaming !== pathKey(project.path)}<span class="pcount" aria-hidden="true">{all.length}</span>{/if}
             <div class="pacts" class:on={rowMenu?.project.id === project.id} class:off={renaming === pathKey(project.path)} data-no-drag>
@@ -671,9 +746,11 @@
             </div>
           </div>
           {#if open}
+            {@const fam = collabRows(project, i)}
             <div class="sessions" transition:collapse>
-              <!-- 会话协作：FamilyList 按父子关系排（子会话缩进挂在父会话下），每一行仍是上面的 sessionRow -->
-              <FamilyList rows={sessionsFor(project)} row={sessionRow}>
+              <!-- 会话协作：FamilyList 按父子关系排（子会话缩进挂在父会话下），每一行仍是上面的 sessionRow；
+                   分页里的工作组（嵌在 bridge 里、协作空间）：进了块的会话由宿主摆好，块经 group 画 -->
+              <FamilyList rows={fam.rows} row={sessionRow} blocks={fam.blocks} group={groupBlock}>
                 {#snippet empty()}
                   <p class="pempty">{q ? t("没有匹配的对话") : project.exists ? t("暂无对话") : t("文件夹已不存在")}</p>
                 {/snippet}
@@ -730,6 +807,7 @@
     ontogglepin={() => togglePin(target)}
     onmemory={() => openMemory(target)}
     onhide={() => hideProject(target)}
+    oncollab={() => toggleCollab(target)}
   />
 {/if}
 
@@ -875,7 +953,8 @@
     justify-content: space-between;
     height: 30px;
     margin-top: 10px;
-    padding: 0 6px 0 10px;
+    /* 右 4：「新建项目」的中心落在离行尾 17，同下面各行的行尾图标 */
+    padding: 0 4px 0 10px;
     font-size: var(--fs-sm);
     font-weight: 500;
     color: var(--text3);
@@ -935,12 +1014,14 @@
     border-radius: 10px;
     transition: background-color var(--t-fast) var(--ease);
   }
-  /* 计数靠右；行内动作叠在同一个位置（桌面悬停时计数淡出、动作淡入；触屏常显动作） */
+  /* 行内动作（新对话、更多）：触屏常显；桌面上平时不占位，悬停 / 键盘聚焦 / 菜单开着时从零宽长出来、把名字往左挤，条数让位（见文件末尾）。
+     「更多」的中心离行尾 17（同会话行的删除键）；名字停在「新对话」笔画前 4px（笔画左缘离行尾 52.7，往回收 11 / 桌面 13 ——
+     桌面上让了位的条数还在排版流里，多一格间距） */
   .pacts {
     display: flex;
     align-items: center;
     gap: 1px;
-    margin-left: auto;
+    margin-left: -11px;
     padding-right: 3px;
     transition: opacity var(--t-fast) var(--ease);
   }
@@ -963,10 +1044,10 @@
   .current .picon {
     color: var(--accent);
   }
+  /* 项目名：放不下时右缘渐隐（lib/fade-overflow.ts），不出省略号；停在右边第一样东西（标志、条数、行内动作）前 4px（维护者 12-11） */
   .pname {
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 500;
   }
@@ -1002,6 +1083,7 @@
   }
   .ppin {
     display: inline-flex;
+    margin-left: -5px;
     color: var(--text3);
   }
   .pcount {
@@ -1011,15 +1093,20 @@
     font-variant-numeric: tabular-nums;
     transition: opacity var(--t-fast) var(--ease);
   }
+  /* 条数：在排版流里，离名字 / 标志 4px，右缘离行尾 8（同会话行的时间那一列）。原来浮在行尾，名字后面平时空着一格隐形的行内动作（60px）。
+     触屏不出 */
   .prow .pcount {
-    position: absolute;
-    right: 12px;
+    margin: 0 6px 0 -4px;
     pointer-events: none;
   }
   @media not (hover: hover) {
     .prow .pcount {
       display: none;
     }
+  }
+  /* 快照对话那一行的「新建快照」一直露着：中心同样落在离行尾 17 */
+  .prow > .pact {
+    margin-right: 3px;
   }
   .pact {
     flex: none;
@@ -1047,7 +1134,63 @@
   }
   /* 会话缩进挂在项目下：小标对齐项目名的起点 */
   .sessions {
-    padding: 1px 0 6px 25px;
+    --hx-sess-indent: 25px; /* FamilyList 里的工作组块往回收这一档：头行的标志对着项目图标那一列 */
+    padding: 1px 0 6px var(--hx-sess-indent);
+  }
+  /* 分页里的工作组：协作空间的项目行右侧「和谁共用」（宿主的 SpaceBadge，不是协作空间时里面是空的）。
+     紧跟名字（4px），后面的条数 / 行内动作离最后一枚 4px；桌面上什么都不跟时（没有条数、动作收着）最后一枚的中心离行尾 16.5 */
+  .pbadge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    margin-left: -4px;
+    padding: 0 5px 0 0;
+  }
+  .pbadge:empty {
+    display: none;
+  }
+  /* 桌面：条数平时站在行尾（标志在它前面）；悬停 / 键盘聚焦 / 菜单开着时条数收起、行内动作从零宽长出来，把名字和标志往左挤
+    （维护者 12-10 起只有协作空间的行这样，12-11 起所有项目行都这样）。触屏照旧：动作常显、条数不出 */
+  @media (hover: hover) and (pointer: fine) {
+    .prow .pcount {
+      max-width: 40px;
+      overflow: hidden;
+      transition:
+        opacity var(--t-fast) var(--ease),
+        max-width 0.2s cubic-bezier(0.3, 0.9, 0.3, 1),
+        margin 0.2s cubic-bezier(0.3, 0.9, 0.3, 1);
+    }
+    .prow:not(:has(.pcount)) .pbadge {
+      padding-right: 8px;
+      transition: padding-right 0.2s cubic-bezier(0.3, 0.9, 0.3, 1);
+    }
+    .prow .pacts {
+      max-width: 0;
+      padding-right: 0;
+      margin-left: 0;
+      overflow: hidden;
+      transition:
+        opacity var(--t-fast) var(--ease),
+        max-width 0.2s cubic-bezier(0.3, 0.9, 0.3, 1),
+        padding-right 0.2s cubic-bezier(0.3, 0.9, 0.3, 1),
+        margin-left 0.2s cubic-bezier(0.3, 0.9, 0.3, 1);
+    }
+    .prow:hover .pcount,
+    .prow:has(:focus-visible) .pcount,
+    .prow:has(.pacts.on) .pcount {
+      max-width: 0;
+      margin: 0;
+    }
+    .prow:not(:has(.pcount)):is(:hover, :has(:focus-visible), :has(.pacts.on)) .pbadge {
+      padding-right: 5px;
+    }
+    .prow:hover .pacts,
+    .prow:has(:focus-visible) .pacts,
+    .prow .pacts.on {
+      max-width: 64px;
+      padding-right: 3px;
+      margin-left: -13px;
+    }
   }
   .pempty {
     margin: 2px 0 4px;
@@ -1105,12 +1248,12 @@
       opacity: 0;
     }
     .prow:hover .pacts,
-    .prow:focus-within .pacts,
+    .prow:has(:focus-visible) .pacts,
     .pacts.on {
       opacity: 1;
     }
     .prow:hover .pcount,
-    .prow:focus-within .pcount,
+    .prow:has(:focus-visible) .pcount,
     .prow:has(.pacts.on) .pcount {
       opacity: 0;
     }

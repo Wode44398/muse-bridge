@@ -13,6 +13,7 @@ const sig = await import('./signature.mjs');
 const reqMod = await import('./request.mjs');
 const resMod = await import('./response.mjs');
 const cat = await import('./catalog.mjs');
+const callMod = await import('./call.mjs');
 const watch = await import('./watch.mjs');
 const accountsMod = await import('../pool/accounts.mjs');
 const upstreamMod = await import('../pool/upstream.mjs');
@@ -474,6 +475,107 @@ test('端到端：OpenAI 协议的服务经 Claude 代理的翻译；上游 401 
     mode = '429';
     const slow = await call();
     assert.equal(slow.status, 429);
+  } finally {
+    up.srv.close();
+    clearServices();
+    upstreamMod._resetUpstreamForTest();
+  }
+});
+
+// —— 速度档（12-12）：有 speeds 的模型每档一份隐藏别名，请求落在别名上时型号名拼 @fast / @ultrafast ——
+
+test('速度档：别名 id 与本体同一简写、不以本体 id 开头；进目录、排进模型列表、分组照抄；resolveByok 认出档与速度；fallback 带 speeds / speedIds', () => {
+  clearServices();
+  provide(svc({ protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', models: [
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', contextWindow: 400000, maxOutput: 128000, thinking: 'effort', speeds: ['fast', 'ultrafast', 'warp'],
+      efforts: [{ id: 'none', name: 'None', value: 'none' }, { id: 'low', name: 'Low', value: 'low' }, { id: 'high', name: 'High', value: 'high' }], effortDefault: 'high', agents: ['agy'] },
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', contextWindow: 400000, maxOutput: 128000, thinking: 'none', efforts: [], speeds: ['fast'], agents: ['agy'] },
+    { id: 'plain', label: 'Plain', contextWindow: 64000, maxOutput: 8000, agents: ['agy'] },
+  ] }));
+  const [sol, astra, plain] = cat.byokModels('host');
+  assert.deepEqual(sol.speeds, ['fast', 'ultrafast'], '只留认得的档');
+  assert.deepEqual(astra.speeds, ['fast']);
+  assert.deepEqual(plain.speeds, []);
+  assert.deepEqual(plain.speedIds, {});
+  const solFast = sol.speedIds.fast, solUltra = sol.speedIds.ultrafast, astraFast = astra.speedIds.fast;
+  assert.equal(solFast, cat.byokSpeedIdOf('test-plugin/svc', 'gpt-6.2-sol', 'fast'));
+  for (const id of [solFast, solUltra]) {
+    assert.match(id, /^byok-gpt-6\.2-sol-[0-9a-f]{6}$/, '和本体一样的形状（agy 认过的）');
+    assert.notEqual(id, sol.id);
+    assert.ok(!id.startsWith(sol.id + '-'), '不会被当成本体的某一档');
+  }
+  assert.notEqual(solFast, solUltra);
+
+  const j = JSON.parse(cat.patchModelCatalog(googleCatalog(), 'host'));
+  const ids = j.agentModelSorts[0].groups[0].modelIds;
+  for (const id of [`${solFast}-high`, `${solFast}-low`, `${solFast}-none`, `${solUltra}-high`, astraFast]) assert.ok(ids.includes(id), `排进模型列表：${id}`);
+  assert.ok(!ids.includes(plain.speedIds.fast));
+  assert.deepEqual(j.groupedModels[solFast], j.groupedModels[sol.id], '别名分组的档位和本体一样');
+  assert.equal(j.models[`${solFast}-high`].displayName, j.models[`${sol.id}-high`].displayName, '名字和本体一样');
+  assert.equal(j.models[astraFast].maxTokens, 400000);
+  const enums = ids.slice(1).map((id) => j.models[id].model);
+  assert.equal(new Set(enums).size, enums.length, '别名也各占一个枚举');
+
+  assert.deepEqual({ ...cat.resolveByok(`${solFast}-low`, 'host'), entry: undefined }, { entry: undefined, tier: 'low', speed: 'fast' });
+  assert.equal(cat.resolveByok(solUltra, 'host').speed, 'ultrafast');
+  assert.equal(cat.resolveByok(solUltra, 'host').tier, 'high', '分组 id 按默认档');
+  assert.equal(cat.resolveByok(`${solUltra}-none`, 'host').tier, 'none');
+  assert.equal(cat.resolveByok(`${sol.id}-low`, 'host').speed, '', '本体是 Standard');
+  assert.equal(cat.resolveByok(astraFast, 'host').entry.model.id, 'gpt-6.3-astra');
+  assert.equal(cat.resolveByok(astraFast, 'host').speed, 'fast');
+
+  const fb = cat.byokFallbackModels('host');
+  const row = (id) => fb.find((m) => m.id === id);
+  assert.deepEqual(row(sol.id).speeds, ['fast', 'ultrafast']);
+  assert.deepEqual(row(sol.id).speedIds, { fast: solFast, ultrafast: solUltra });
+  assert.deepEqual(row(`${sol.id}-none`).speedIds, { fast: `${solFast}-none`, ultrafast: `${solUltra}-none` }, '单独成模型的档对应别名的同一档');
+  assert.deepEqual(row(astra.id).speedIds, { fast: astraFast });
+  assert.ok(!('speeds' in row(plain.id)), '没有速度档的不带字段');
+  assert.ok(!fb.some((m) => [solFast, solUltra, astraFast].includes(m.id) || m.id.startsWith(solFast)), '别名不单列');
+
+  // speeds 变了指纹跟着变（agy 进程要重新拉目录）
+  const before = cat.byokSignature('host');
+  clearServices();
+  provide(svc({ protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', models: [
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', contextWindow: 400000, maxOutput: 128000, thinking: 'effort', speeds: ['fast'],
+      efforts: [{ id: 'none', name: 'None', value: 'none' }, { id: 'low', name: 'Low', value: 'low' }, { id: 'high', name: 'High', value: 'high' }], effortDefault: 'high', agents: ['agy'] },
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', contextWindow: 400000, maxOutput: 128000, thinking: 'none', efforts: [], speeds: ['fast'], agents: ['agy'] },
+    { id: 'plain', label: 'Plain', contextWindow: 64000, maxOutput: 8000, agents: ['agy'] },
+  ] }));
+  assert.notEqual(cat.byokSignature('host'), before);
+  const stale = cat.resolveByok(solUltra, 'host');
+  assert.equal(stale.entry.model.id, 'gpt-6.2-sol', '撤掉的档：旧别名照样认得出是哪个模型');
+  assert.equal(callMod.speedWireModel('gpt-6.2-sol', stale.speed, stale.entry), 'gpt-6.2-sol', '按 Standard 发，不拼网关不认的后缀');
+  assert.equal(callMod.speedWireModel('gpt-6.2-sol', 'fast', stale.entry), 'gpt-6.2-sol@fast');
+  assert.ok(!JSON.parse(cat.patchModelCatalog(googleCatalog(), 'host')).agentModelSorts[0].groups[0].modelIds.some((id) => id.startsWith(solUltra)), '目录里不再登记这一档');
+  clearServices();
+});
+
+test('速度档端到端：请求落在别名上，发往网关的型号名是 <型号>@fast / @ultrafast；本体照旧不带后缀', async () => {
+  clearServices();
+  upstreamMod._resetUpstreamForTest();
+  accountsMod._setAccountsFileForTest(path.join(tmp, 'accounts-e2e-speed.json'));
+  const up = await fakeUpstream((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const d = (o) => `data: ${JSON.stringify(o)}\n\n`;
+    res.end(d({ choices: [{ delta: { content: '好' }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
+  });
+  upstreamMod._setUpstreamFetchForTest(async () => new Response('{}', { status: 200 }));
+  try {
+    provide(svc({ protocol: 'openai', baseUrl: up.url + '/v1', retries: 0, models: [
+      { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', contextWindow: 400000, maxOutput: 128000, thinking: 'none', efforts: [], speeds: ['fast', 'ultrafast'], agents: ['agy'] },
+    ] }));
+    const e = cat.byokModels('host')[0];
+    const base = await upstreamMod.ensureAgyUpstream();
+    const call = async (model) => {
+      const r = await fetch(`${base}/v1internal:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...ccpa(), model }) });
+      assert.equal(r.status, 200);
+      await r.text();
+      return up.seen.at(-1).body.model;
+    };
+    assert.equal(await call(e.id), 'gpt-6.2-sol');
+    assert.equal(await call(e.speedIds.fast), 'gpt-6.2-sol@fast');
+    assert.equal(await call(e.speedIds.ultrafast), 'gpt-6.2-sol@ultrafast');
   } finally {
     up.srv.close();
     clearServices();

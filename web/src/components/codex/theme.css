@@ -17,6 +17,7 @@
   --ease-out: cubic-bezier(.23, 1, .32, 1);   /* 官方 model-reasoning-effort-motion-easing */
   --ease-in: cubic-bezier(.5, 0, .9, .4);
   --ease-io: cubic-bezier(.45, 0, .55, 1);
+  --ease-sheet: cubic-bezier(.32, .72, 0, 1);  /* 高度的开合（记录折叠、终端展开、前沿收起）：起得干脆、收得很长 */
   --d-1: calc(var(--k) * 90ms);
   --d-2: calc(var(--k) * 150ms);
   --d-3: calc(var(--k) * 220ms);
@@ -65,9 +66,11 @@
   --sel: rgb(26 28 31 / .055);
   --shadow-pop: 0 0 0 1px rgb(26 28 31 / .06), 0 12px 32px -6px rgb(0 0 0 / .14), 0 2px 6px rgb(0 0 0 / .04);
   --shadow-comp: 0 0 0 .5px rgb(26 28 31 / .04), 0 4px 18px -8px rgb(0 0 0 / .10);
-  --logo-op: .3; --logo-op-h: .4;
+  --logo-op: .52; --logo-op-h: .8;
   /* 官网滑杆原件要的变量 */
   --text-tertiary: rgb(0 0 0 / .29); --border-heavy: rgb(13 13 13 / .15); --bg-primary: #fff; --theme-entity-accent: #0d0d0d;
+  /* 强度字的两种高亮（官方 model-picker-highlight 与 text-persistent） */
+  --cx-max-text: #924ff7; --cx-persist-text: #532d8d;
 }
 :where(.cx-host) .cx[data-theme="dark"] {
   color-scheme: dark;
@@ -84,9 +87,29 @@
   --sel: rgb(255 255 255 / .07);
   --shadow-pop: 0 0 0 1px rgb(255 255 255 / .08), 0 16px 40px -8px rgb(0 0 0 / .6);
   --shadow-comp: 0 0 0 .5px rgb(255 255 255 / .03), 0 6px 22px -10px rgb(0 0 0 / .6);
-  --logo-op: .3; --logo-op-h: .45;
+  --logo-op: .52; --logo-op-h: .8;
   --text-tertiary: rgb(255 255 255 / .65); --border-heavy: rgb(255 255 255 / .2); --bg-primary: #212121; --theme-entity-accent: #fff;
+  --cx-max-text: #924ff7; --cx-persist-text: #be95fa;
 }
+/* 分页里的工作组（components/collab/inpage/：侧栏的工作组块、项目行的「和谁共用」、对话里的往来卡、托盘上的协作芯片与它的卡）
+   只认 --co-*，这里把这一页的令牌映射过去（对照表在 components/collab/inpage/pageTokens.css 头注）。只挂在 .cx 上——
+   不能挂 :root / body（主页通览用同一份行与标志，靠「祖先没定义」才逐字不变）。深浅跟着上面两套 data-theme 走，状态色由共用层按 dark 入参给。
+   行照侧栏的 .th-row（圆角 10、字随 .cx 的 13）；往来卡的圆角同它顶替的那个框（.relay 的 14）；芯片照托盘的 .tchip
+   （高 28、左右 8、圆角 9、字 12.5、悬停与打开时的底 --fill3，不铺底）。 */
+:where(.cx-host) .cx {
+  --co-fg: var(--fg); --co-fg2: var(--fg2); --co-fg3: var(--fg3);
+  --co-line: var(--line2); --co-hover: var(--fill2); --co-sel: var(--sel);
+  --co-card: var(--card); --co-pop: var(--menu);
+  --co-mono: var(--mono);
+  --co-row-r: 10px; --co-row-fs: 13px; --co-card-r: 14px;
+  /* 工作组头行的展开箭头：和线程行「⋯」、项目行「开新线程」同宽同右距，箭头中心落在离行尾 16 那一列 */
+  --co-tail-w: 26px; --co-tail-mr: 3px;
+  --co-chip-h: 28px; --co-chip-px: 8px; --co-chip-r: 9px; --co-chip-fs: 12.5px; --co-chip-on: var(--fill3);
+}
+/* 往来卡里的正文走这一页的 Markdown：这一页的 .md 行内代码带底与内边，落到卡里的代码块（<pre>）里不要再套一层；
+   段距、标题、列表的收紧由卡自己管（RelayCard 的 .md 一段） */
+:where(.cx-host) .co-page .md pre code { padding: 0; background: none; border-radius: 0; font-size: inherit; line-height: inherit; }
+:where(.cx-host) .co-page .md li { margin: 2px 0; }
 :where(.cx-host) .cx, :where(.cx-host) .cx *, :where(.cx-host) .cx *::before, :where(.cx-host) .cx *::after { box-sizing: border-box; }
 :where(.cx-host) :where(.cx) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; }
 :where(.cx-host) :where(.cx) button:focus-visible, :where(.cx-host) :where(.cx) [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 8px; }
@@ -136,10 +159,17 @@
 :where(.cx-host) .top-open .rl-dot { top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--bg); }
 :where(.cx-host) .rl-me .avatar { width: 28px; height: 28px; font-size: 12px; }
 :where(.cx-host) .avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 12px; flex: none; }
+/* 有 bridge 账户头像就画照片（窄栏底、账号菜单顶），没有才是字母 */
+:where(.cx-host) .avatar.img { overflow: hidden; background: var(--fill4); }
+:where(.cx-host) .avatar.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 :where(.cx-host) .lot svg { width: 100% !important; height: 100% !important; }
 :where(.cx-host) .lot path[fill]:not([fill="none"]) { fill: currentColor; }
 :where(.cx-host) .lot path[stroke]:not([stroke="none"]) { stroke: currentColor; }
+/* 官方 Lottie 的线条色：assets.js 的 recolorLottie 把纯色写成占位 rgb(1,2,3)，这里换成宿主当前文字色——
+   切明暗时正在播的动画（首页标志的打招呼 6 秒）也立刻跟着变，不停在旧主题 */
+:where(.cx-host) .lot-host [fill="rgb(1,2,3)"] { fill: currentColor; }
+:where(.cx-host) .lot-host [stroke="rgb(1,2,3)"] { stroke: currentColor; }
 
 /* ===================================================================== 圆角面板 */
 :where(.cx-host) .cx-sheet {
@@ -188,7 +218,7 @@
 
 :where(.cx-host) .side-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 8px 14px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 :where(.cx-host) .side-scroll:hover { scrollbar-color: var(--fill4) transparent; }
-:where(.cx-host) .sec-head { display: flex; align-items: center; height: 30px; padding: 8px 2px 0 9px; color: var(--fg3); font-size: 12px; font-weight: 500; }
+:where(.cx-host) .sec-head { display: flex; align-items: center; height: 30px; padding: 8px 3px 0 9px; color: var(--fg3); font-size: 12px; font-weight: 500; }
 :where(.cx-host) .sec-head .lbl { flex: 1; }
 :where(.cx-host) .sec-head .ibtn { opacity: 0; }
 :where(.cx-host) .side-scroll:hover .sec-head .ibtn { opacity: 1; }
@@ -200,8 +230,11 @@
 :where(.cx-host) .proj-row:hover { background: var(--fill2); color: var(--fg); }
 :where(.cx-host) .proj-row .lot { width: 18px; height: 18px; flex: none; color: var(--fg3); }
 :where(.cx-host) .proj-row:hover .lot { color: var(--fg2); }
-:where(.cx-host) .proj-name { color: var(--fg); font-weight: 500; white-space: nowrap; }
-:where(.cx-host) .proj-branch { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg3); font-size: 12px; }
+/* 名字 + 分支是一整段（.proj-label）：放不下时整段右缘渐隐（lib/fadeOverflow.js），先截分支、再截名字 */
+:where(.cx-host) .proj-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+:where(.cx-host) .proj-name { color: var(--fg); font-weight: 500; }
+:where(.cx-host) .proj-branch { margin-left: 8px; color: var(--fg3); font-size: 12px; }
+:where(.cx-host) .proj-branch:empty { display: none; }
 :where(.cx-host) .proj-acts { display: flex; align-items: center; opacity: 0; transform: translateX(3px); transition: opacity var(--d-2), transform var(--d-3) var(--ease-out); }
 :where(.cx-host) .proj-row:hover .proj-acts, :where(.cx-host) .proj-row:focus-within .proj-acts { opacity: 1; transform: none; }
 :where(.cx-host) .proj-acts .ibtn { color: var(--fg3); }
@@ -221,10 +254,11 @@
 :where(.cx-host) .th-row.is-active { color: var(--fg); }
 :where(.cx-host) .th-row.is-active::before { opacity: 0; }
 :where(.cx-host) .th-row.miss { display: none; }
-:where(.cx-host) .th-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where(.cx-host) .th-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
 :where(.cx-host) .th-title mark { background: none; color: var(--fg); font-weight: 600; }
-:where(.cx-host) .th-time { flex: none; color: var(--fg3); font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity var(--d-2); }
-:where(.cx-host) .th-row:hover .th-time { opacity: 1; }
+/* 时间只在窄版（抽屉）里显示，见下面的容器查询；宽版里它一直看不见，干脆不占位（原来隐形地垫着一格，标题停的位置随时间的字宽参差不齐）。
+   离标题 4px（行的间距 8 收 4） */
+:where(.cx-host) .th-time { display: none; flex: none; margin-left: -4px; color: var(--fg3); font-size: 12px; font-variant-numeric: tabular-nums; transition: opacity var(--d-2); }
 /* 状态列：对话里那颗小球的缩影。思考 = 呼吸，跑命令 = 下划线闪，等你 = 声纳圈，没看过的完成 = 蓝点 */
 :where(.cx-host) .th-lead { position: relative; width: 18px; height: 18px; flex: none; display: grid; place-items: center; color: var(--fg3); }
 :where(.cx-host) .th-lead::after {
@@ -258,6 +292,7 @@
 :where(.cx-host) .cx[data-side="closed"]:not([data-layout="wco"]) .top-open { display: grid; }
 :where(.cx-host) .top-new { display: none; }
 :where(.cx-host) .top-title { min-width: 0; max-width: 52%; height: 30px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px 0 8px; border-radius: 9px; transition: background-color var(--d-2); }
+:where(.cx-host) .logo.compact + .top-title { padding-left: 2px; }
 :where(.cx-host) .top-title:hover { background: var(--fill3); }
 :where(.cx-host) .top-title b { font-weight: 500; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: 0; }
 :where(.cx-host) .top-title b[contenteditable="true"] { overflow: visible; text-overflow: clip; box-shadow: 0 1.5px 0 var(--fg3); }
@@ -287,16 +322,22 @@
 :where(.cx-host) .home[hidden] { display: none; }
 :where(.cx-host) .hero { display: flex; flex-direction: column; align-items: center; gap: 20px; }
 :where(.cx-host) .logo {
-  position: relative; width: 56px; height: 56px; color: var(--fg);
+  position: relative; width: 56px; height: 56px; flex: none; color: var(--fg); border-radius: 10px;
   opacity: var(--logo-op); cursor: pointer;
   transition: opacity calc(var(--k) * 150ms) var(--ease-out);
   -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
 @media (hover: hover) and (pointer: fine) { :where(.cx-host) .logo:hover { opacity: var(--logo-op-h); } }
-:where(.cx-host) .logo > svg, :where(.cx-host) .logo > .lot-host { position: absolute; inset: 0; width: 100%; height: 100%; }
-:where(.cx-host) .logo > .lot-host { visibility: hidden; }
-:where(.cx-host) .logo.playing > svg.static { visibility: hidden; }
-:where(.cx-host) .logo.playing > .lot-host { visibility: visible; }
+:where(.cx-host) .logo:focus-visible { opacity: 1; }
+:where(.cx-host) .logo.compact { width: 44px; height: 44px; opacity: 1; color: var(--fg3); }
+:where(.cx-host) .logo.compact:is(:hover, :focus-visible) { color: var(--fg); }
+@media (hover: hover) and (pointer: fine) { :where(.cx-host) .logo.compact:hover { background: var(--fill2); } }
+:where(.cx-host) .logo-art { position: absolute; inset: 0; pointer-events: none; }
+:where(.cx-host) .logo.compact .logo-art { inset: 9.5px; }
+:where(.cx-host) .logo-art > svg, :where(.cx-host) .logo-art > .lot-host { position: absolute; inset: 0; width: 100%; height: 100%; }
+:where(.cx-host) .logo-art > .lot-host { visibility: hidden; }
+:where(.cx-host) .logo.playing .logo-art > svg.static { visibility: hidden; }
+:where(.cx-host) .logo.playing .logo-art > .lot-host { visibility: visible; }
 :where(.cx-host) .hero h1 { margin: 0; font-weight: 400; font-size: 26px; line-height: 1.3; letter-spacing: -.01em; text-align: center; color: var(--fg); text-wrap: balance; }
 :where(.cx-host) .proj-pick { display: inline; cursor: pointer; text-decoration: underline dotted 1.5px; text-decoration-color: var(--fg4); text-underline-offset: 6px; transition: color var(--d-2), text-decoration-color var(--d-2); }
 :where(.cx-host) .proj-pick:hover { color: var(--fg2); text-decoration-color: var(--fg3); }
@@ -312,38 +353,57 @@
 
 /* ---------- 工作记录 ---------- */
 :where(.cx-host) .log { position: relative; display: flex; flex-direction: column; }
-:where(.cx-host) .log-head { display: flex; align-items: center; gap: 8px; height: 28px; color: var(--fg2); font-size: 13px; cursor: default; }
-:where(.cx-host) .log-head .tm { color: var(--fg3); font-variant-numeric: tabular-nums; }
-:where(.cx-host) .log.done .log-head { cursor: pointer; border-radius: 8px; }
-:where(.cx-host) .log.done .log-head:hover { color: var(--fg); }
-:where(.cx-host) .log-head .chev { width: 14px; height: 14px; color: var(--fg3); opacity: 0; transform: rotate(-90deg); transition: transform var(--d-3) var(--ease-out), opacity var(--d-2); }
-:where(.cx-host) .log.done .log-head .chev { opacity: 1; }
-:where(.cx-host) .log.done.open .log-head .chev { transform: none; }
-:where(.cx-host) .log-sum { display: none; }
-:where(.cx-host) .log.done .log-sum { display: inline; }
-:where(.cx-host) .log.done .log-live { display: none; }
-:where(.cx-host) .log-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--d-4) var(--ease-out), opacity var(--d-3) var(--ease-out); }
+/* 收起那一行：只在跑完以后有（跑着时的球和计时是前沿 .front）；收尾那一刻从顶上长出来 */
+:where(.cx-host) .log-head { display: flex; align-items: center; gap: 8px; height: 28px; color: var(--fg2); font-size: 13px; cursor: pointer; border-radius: 8px; transition: color var(--d-2); }
+:where(.cx-host) .log-head:hover { color: var(--fg); }
+:where(.cx-host) .log-head .chev { width: 14px; height: 14px; color: var(--fg3); transform: rotate(-90deg); transition: transform var(--d-3) var(--ease-out); }
+:where(.cx-host) .log.open .log-head .chev { transform: none; }
+:where(.cx-host) .log-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows calc(var(--k) * 420ms) var(--ease-sheet), opacity calc(var(--k) * 240ms) var(--ease-out); }
 :where(.cx-host) .log-body > div { min-height: 0; overflow: hidden; }
 :where(.cx-host) .log.done:not(.open) .log-body { grid-template-rows: 0fr; opacity: 0; }
 :where(.cx-host) .log-items { position: relative; display: flex; flex-direction: column; padding: 2px 0; }
 
-/* 小球：思考时呼吸；跑命令时压成 Codex 的下划线光标并闪烁；等你时停住；回答时它领着字走 */
+/* 收起那一行行首的记号：✓ 完成 / × 出错 / ■ 停了。在你眼前收尾时一笔画出来，历史轮直接画好 */
+:where(.cx-host) .mark { position: relative; width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
+:where(.cx-host) .mark svg { width: 14px; height: 14px; }
+:where(.cx-host) .mark path { fill: none; stroke: var(--fg2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:where(.cx-host) .mark.draw path { stroke-dasharray: 20; stroke-dashoffset: 20; animation: cx-draw calc(var(--k) * 400ms) var(--ease-out) calc(var(--k) * 90ms) forwards; }
+
+/* ---------- 前沿：这一轮最下面那颗小球 + 「正在思考 · 0:12」（Front.svelte）。新的东西都长在它上面 ---------- */
+:where(.cx-host) .front {
+  display: grid; grid-template-rows: 1fr;
+  transition: grid-template-rows calc(var(--k) * 340ms) var(--ease-sheet), margin-top calc(var(--k) * 340ms) var(--ease-sheet), opacity calc(var(--k) * 160ms) var(--ease-out);
+}
+:where(.cx-host) .front > .f-in { min-height: 0; overflow: hidden; }
+:where(.cx-host) .front .f-row { display: flex; align-items: center; gap: 8px; height: 28px; color: var(--fg2); font-size: 13px; }
+/* 正文开始出字：球已经跳进正文末尾，这一行连同上面那道间距一起收掉 */
+:where(.cx-host) .front.away { grid-template-rows: 0fr; margin-top: -10px; opacity: 0; }
+:where(.cx-host) .front:is(.away, .held) .ball i { opacity: 0 !important; animation: none !important; transition: none; }
+:where(.cx-host) .front.held .f-txt { opacity: 0; }
+:where(.cx-host) .f-txt { min-width: 0; display: flex; align-items: center; white-space: nowrap; overflow: hidden; }
+:where(.cx-host) .f-lbl { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+:where(.cx-host) .f-lbl .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:where(.cx-host) .f-lbl .sep { flex: none; margin: 0 5px; color: var(--fg3); }
+:where(.cx-host) .front .tm { flex: none; display: inline-flex; color: var(--fg3); font-variant-numeric: tabular-nums; }
+
+/* 小球：思考时呼吸；跑命令时压成 Codex 的下划线光标并闪烁；等你时停住。弹出来的那一下呼吸先停，弹完从头接上 */
 :where(.cx-host) .ball { position: relative; width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 :where(.cx-host) .ball i {
   display: block; width: 9px; height: 9px; border-radius: 5px; background: var(--btn);
-  transition: width var(--d-3) var(--ease-out), height var(--d-3) var(--ease-out), border-radius var(--d-3) var(--ease-out), transform var(--d-3) var(--ease-out), opacity var(--d-2);
+  transition: width var(--d-3) var(--ease-out), height var(--d-3) var(--ease-out), border-radius var(--d-3) var(--ease-out), transform var(--d-3) var(--ease-out);
 }
 :where(.cx-host) .ball[data-s="think"] i { animation: cx-ball-pulse calc(var(--k) * 2s) cubic-bezier(.4, 0, .6, 1) infinite; }
 :where(.cx-host) .ball[data-s="exec"] i { width: 11px; height: 2.5px; border-radius: 1.5px; transform: translateY(4px); animation: cx-cur-blink calc(var(--k) * 1.06s) steps(1, end) infinite calc(var(--k) * 220ms); }
 :where(.cx-host) .ball[data-s="wait"] i { width: 9px; height: 9px; animation: none; opacity: 1; }
-:where(.cx-host) .ball[data-s="away"] i { transform: scale(0); opacity: 0; transition-timing-function: var(--ease-in); }
-:where(.cx-host) .ball[data-s="ok"] i, :where(.cx-host) .ball[data-s="err"] i, :where(.cx-host) .ball[data-s="stop"] i { transform: scale(.35); opacity: 0; }
-:where(.cx-host) .ball.hold i { opacity: 0 !important; animation: none !important; }
-:where(.cx-host) .ball .mk { position: absolute; inset: 0; width: 14px; height: 14px; opacity: 0; }
-:where(.cx-host) .ball .mk path { fill: none; stroke: var(--fg2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; }
-:where(.cx-host) .ball[data-s="ok"] .mk.ok, :where(.cx-host) .ball[data-s="err"] .mk.err, :where(.cx-host) .ball[data-s="stop"] .mk.stop { opacity: 1; }
-:where(.cx-host) .ball[data-s="ok"] .mk.ok path, :where(.cx-host) .ball[data-s="err"] .mk.err path, :where(.cx-host) .ball[data-s="stop"] .mk.stop path { stroke-dashoffset: 0; transition: stroke-dashoffset var(--d-4) var(--ease-out) var(--d-1); }
+:where(.cx-host) .ball i.popping { animation: none !important; }
 @keyframes cx-ball-pulse { 50% { opacity: .45; transform: scale(.86); } }
+
+/* 飞行中的影子：标志收成的球（hero.js）、交接时贴着正文第一行滑过去的球（fx.js handoff） */
+:where(.cx-host) .cx-morph { position: absolute; z-index: 71; pointer-events: none; will-change: transform, opacity; }
+:where(.cx-host) .cx-morph svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+:where(.cx-host) .cx-morph :is(.m-ring, .m-core, .m-glyph) { transform-box: fill-box; transform-origin: center; }
+:where(.cx-host) .cx-morph .m-core { transform: scale(0); }
+:where(.cx-host) .cx-fly-ball { position: absolute; z-index: 72; left: 0; top: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--btn); pointer-events: none; will-change: transform; }
 
 /* 记录里的一条 */
 :where(.cx-host) .row { position: relative; }
@@ -367,9 +427,10 @@
 :where(.cx-host) .row-chev { width: 14px; height: 14px; color: var(--fg3); opacity: 0; transform: rotate(-90deg); transition: transform var(--d-3) var(--ease-out), opacity var(--d-2); }
 :where(.cx-host) .row.x .row-line:hover .row-chev, :where(.cx-host) .row.open .row-chev { opacity: 1; }
 :where(.cx-host) .row.open .row-chev { transform: none; }
-:where(.cx-host) .row-more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--d-4) var(--ease-out); }
-:where(.cx-host) .row-more > div { min-height: 0; overflow: hidden; }
+:where(.cx-host) .row-more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows calc(var(--k) * 380ms) var(--ease-sheet); }
+:where(.cx-host) .row-more > div { min-height: 0; overflow: hidden; opacity: 0; transition: opacity calc(var(--k) * 160ms) var(--ease-out); }
 :where(.cx-host) .row.open .row-more { grid-template-rows: 1fr; }
+:where(.cx-host) .row.open .row-more > div { opacity: 1; transition: opacity calc(var(--k) * 260ms) var(--ease-out) calc(var(--k) * 70ms); }
 :where(.cx-host) .row-more .inner { padding: 2px 0 8px 24px; }
 :where(.cx-host) .files { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--fg3); font: 12px/1.6 var(--mono); }
 :where(.cx-host) .row.wait .row-line { color: var(--fg); }
@@ -469,15 +530,19 @@
 :where(.cx-host) .md h4 { margin: 18px 0 8px; font-size: 15px; font-weight: 600; }
 :where(.cx-host) .md .bstream { animation: cx-stream-in calc(var(--k) * 260ms) cubic-bezier(.2, .72, .2, 1) backwards; }
 @keyframes cx-stream-in { from { opacity: .08; } }
-/* 克隆页留下来的那颗小球：跟在最后一个字后面 */
-:where(.cx-host) .md.streaming > :last-child::after, :where(.cx-host) .md.streaming > :is(ul, ol):last-child > li:last-child::after {
+/* 克隆页留下来的那颗小球：跟在最后一个字后面。交接时（data-hand）先藏着，跑完（tail-out）缩没 */
+:where(.cx-host) .md:is(.streaming, .tail-out) > :last-child::after, :where(.cx-host) .md:is(.streaming, .tail-out) > :is(ul, ol):last-child > li:last-child::after {
   content: ""; display: inline-block; width: .56em; height: .56em; margin-inline-start: .3em; border-radius: 50%;
   background: var(--btn); vertical-align: baseline; transform: translateY(-.04em);
 }
-:where(.cx-host) .md.streaming > :is(ul, ol):last-child::after { display: none; }
+:where(.cx-host) .md:is(.streaming, .tail-out) > :is(ul, ol):last-child::after { display: none; }
 :where(.cx-host) .md.streaming.wait > :last-child::after { animation: cx-ball-pulse calc(var(--k) * 2s) cubic-bezier(.4, 0, .6, 1) infinite; }
-:where(.cx-host) .md.hand > :last-child::after { opacity: 0; }
-:where(.cx-host) .md.streaming > .widget:last-child::after { display: none; }
+:where(.cx-host) .md[data-hand] > :last-child::after, :where(.cx-host) .md[data-hand] > :is(ul, ol):last-child > li:last-child::after { opacity: 0 !important; animation: none !important; }
+:where(.cx-host) .md.tail-out > :last-child::after, :where(.cx-host) .md.tail-out > :is(ul, ol):last-child > li:last-child::after { animation: cx-tail-out calc(var(--k) * 240ms) var(--ease-in) forwards; }
+@keyframes cx-tail-out { to { transform: translateY(-.04em) scale(0); opacity: 0; } }
+:where(.cx-host) .md:is(.streaming, .tail-out) > .widget:last-child::after { display: none; }
+/* 量正文末尾那颗球位置用的探针：盒子和上面的 ::after 一模一样，插进去量完立刻拿掉 */
+:where(.cx-host) .cx-tail-probe { display: inline-block; width: .56em; height: .56em; margin-inline-start: .3em; vertical-align: baseline; transform: translateY(-.04em); }
 
 /* 改动卡 */
 :where(.cx-host) .changes { --r: 16px; border: 1px solid var(--line2); overflow: hidden; margin-top: 6px; }
@@ -639,6 +704,7 @@
 :where(.cx-host) .roll .ch > span { display: inline-block; }
 :where(.cx-host) .mbtn .fast { width: 13px; height: 13px; color: var(--fg); display: none; }
 :where(.cx-host) .mbtn .eff { color: var(--fg3); margin-left: .38em; }   /* 官方「6 Luna 高」：强度是紧跟模型名的淡字，同字号同字重 */
+:where(.cx-host) .mbtn .eff[data-effort="persistent"] { color: var(--cx-persist-text); }   /* 只有 Persistent 着色（官方同样） */
 :where(.cx-host) .mbtn:hover .eff { color: var(--fg2); }
 :where(.cx-host) .mbtn.fast .fast { display: block; }
 
@@ -833,11 +899,9 @@
 :where(.cx-host) .pk-slider { padding: 12px 14px 8px; }
 :where(.cx-host) .pk-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 :where(.cx-host) .pk-top b { font-weight: 500; font-size: 13px; flex: 1; }
-:where(.cx-host) .pk-top .sub { color: var(--fg3); font-size: 12px; }
-:where(.cx-host) .pk-fast { height: 26px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: 13px; font-size: 12px; color: var(--fg2); background: var(--fill2); transition: background-color var(--d-2), color var(--d-2); }
-:where(.cx-host) .pk-fast svg { width: 13px; height: 13px; }
-:where(.cx-host) .pk-fast[aria-pressed="true"] { background: var(--btn); color: var(--btn-fg); }
-:where(.cx-host) .pk-fast[disabled] { opacity: .4; cursor: default; }
+:where(.cx-host) .pk-top .sub { color: var(--fg3); font-size: 12px; transition: color calc(var(--k, 1) * 200ms) ease; }
+:where(.cx-host) .pk-top .sub[data-v="max"] { color: var(--cx-max-text); }
+:where(.cx-host) .pk-top .sub[data-v="orbit"] { color: var(--cx-persist-text); }
 :where(.cx-host) .pk-search { margin: 2px 8px 2px; position: relative; }
 :where(.cx-host) .pk-search input { width: 100%; height: 32px; border: 0; outline: 0; border-radius: 10px; background: var(--fill2); padding: 0 10px 0 30px; font: 13px var(--font); color: var(--fg); }
 :where(.cx-host) .pk-search input::placeholder { color: var(--fg3); }
@@ -914,6 +978,8 @@
 :where(.cx-host) .cx:not([data-view="threads"]) .pg { display: block; }
 :where(.cx-host) .cx:not([data-view="threads"]) .cx-top, :where(.cx-host) .cx:not([data-view="threads"]) .cx-body { display: none; }
 :where(.cx-host) .pg-in { width: min(720px, 100% - 48px); margin: 0 auto; padding: 34px 0 48px; }
+/* 回线程的键：只有手机上出（电脑上窄栏一直在旁边） */
+:where(.cx-host) .pg-bar { display: none; }
 :where(.cx-host) .pg-hd { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
 :where(.cx-host) .pg-hd .t { flex: 1; min-width: 0; }
 :where(.cx-host) .pg-hd h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
@@ -997,7 +1063,7 @@
 
 /* ===================================================================== 手机（同一份 DOM，容器查询） */
 @container cx (max-width: 640px) {
-  :where(.cx-host) .cx { --rail-w: 0px; --sheet-top: 0px; --sheet-r: 0px; --drawer-x: -380px; padding-top: 0; padding-bottom: 0; }
+  :where(.cx-host) .cx { --rail-w: 0px; --sheet-top: 0px; --sheet-r: 0px; --drawer-x: -380px; padding-top: 0; padding-bottom: 0; --co-chip-px: 7px; }
   :where(.cx-host) .cx-sheet { grid-column: 1 / -1; box-shadow: none; border-radius: 0; }
   /* 抽屉 = 窄栏 + 线程列表，杂项照样不和列表混在一起 */
   :where(.cx-host) .cx-rail { position: absolute; z-index: 52; left: 0; top: 0; bottom: 0; width: 56px; background: var(--chrome); padding-top: calc(var(--safe-top, 0px) + 10px); padding-bottom: calc(var(--safe-bottom, 0px) + 12px); transform: translateX(var(--drawer-x)); transition: transform calc(var(--k) * 420ms) cubic-bezier(.32, .72, 0, 1); }
@@ -1007,7 +1073,7 @@
   :where(.cx-host) .cx[data-drawer="open"] .cx-scrim { opacity: 1; pointer-events: auto; }
   :where(.cx-host) .sd-fold { display: none; }
   :where(.cx-host) .proj-acts { opacity: 1; transform: none; }
-  :where(.cx-host) .th-time { opacity: 1; }
+  :where(.cx-host) .th-time { display: block; }
   :where(.cx-host) .cx-top { padding: var(--safe-top, 0px) 6px 0 6px; height: calc(var(--top-h) + var(--safe-top, 0px)); }
   :where(.cx-host) .top-open { display: grid !important; }
   :where(.cx-host) .top-new { display: grid; }
@@ -1058,7 +1124,11 @@
   :where(.cx-host) .wk-card:not(.cur) { display: none; }
   :where(.cx-host) .wk-card .wk-hd { display: none; }
   :where(.cx-host) .wk-body { padding: 4px 14px calc(16px + var(--safe-bottom, 0px)); }
-  :where(.cx-host) .pg-in { width: calc(100% - 32px); padding-top: 20px; }
+  :where(.cx-host) .pg-in { width: calc(100% - 32px); padding-top: 4px; }
+  /* 和线程页顶栏同一个位置、同一颗键的大小：从线程切过来，左上角那颗键原地换成「返回」。内容从它底下滚过去时化开，不切一条横栏 */
+  :where(.cx-host) .pg-bar { display: flex; align-items: center; position: sticky; top: 0; z-index: 3; height: calc(var(--top-h) + var(--safe-top, 0px)); padding: var(--safe-top, 0px) 6px 0; box-sizing: border-box;
+    background: linear-gradient(to bottom, var(--bg) calc(var(--safe-top, 0px) + 26px), transparent); pointer-events: none; }
+  :where(.cx-host) .pg-bar > .ibtn { pointer-events: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

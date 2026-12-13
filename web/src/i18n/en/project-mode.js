@@ -16,21 +16,14 @@ export default {
   '讨论串开出来时用上面这一档': 'New threads start in the mode above',
 
   // —— 侧栏 / 会话信息面板 / 讨论串卡 ——
-  '有讨论串在等你': 'A thread is waiting for you',
+  '有讨论串待处理': 'A thread is pending',
   '讨论串': 'Threads',
   '{n} 条讨论串': '{n} threads',
-  '{n} 条等你': '{n} waiting on you',
+  '{n} 条待处理': { one: '{n} pending', other: '{n} pending' },
   '{n} 条进行中': '{n} working',
   '{n} 条': '{n}',
-  '等你': 'Waiting on you',
   '进行中': 'Working',
   '开一条讨论串来做？': 'Start a thread for this?',
-  '打开这条讨论串': 'Open this thread',
-  '协调者派来的任务': 'Task from the coordinator',
-  '来自协调者': 'From the coordinator',
-  '讨论串的汇报': 'Report from a thread',
-  '{n} 条讨论串的汇报': 'Reports from {n} threads',
-  '你在讨论串里直接聊的': 'You talked in the thread directly',
 
   // —— 第二期：会话信息面板的项目概览 / 项目说明 / 项目记忆，档位菜单的「转成项目」——
   '在跑 {n}/{max}': '{n}/{max} running',
@@ -68,7 +61,7 @@ export default {
 
   // —— 设置 › Claude › 项目对话 ——
   '开讨论串前先问我': 'Ask before starting a thread',
-  '关着时协调者判断该开就直接开；打开后每条讨论串都先弹卡等你点': 'When off, the coordinator starts threads on its own. When on, each thread waits on a card until you start it',
+  '关闭时由协调者自行决定并直接开始；开启后每条讨论串开始前先弹出确认卡': 'When off, the coordinator starts threads on its own. When on, each thread waits on a card until you start it',
   '同时在跑的讨论串': 'Threads running at once',
   '一个项目里最多几条讨论串同时干活，多出来的要等前面的停下': 'How many threads in one project can work at the same time. Extra ones wait until one stops',
   '1 条': '1', '2 条': '2', '3 条': '3', '4 条': '4', '6 条': '6', '8 条': '8',

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { startMultiHeartbeat } from '../../runtime/sse.mjs';
 import { tryStartGen, genWrite, genSubscribe, genEmit } from '../../runtime/gen.mjs';
 import { makeRetractLedger } from '../../runtime/retract-ledger.mjs';
+import { makeStreamRate, makeRunRates } from '../../runtime/tok-rate.mjs';
 import { sessionPaths } from '../../runtime/paths.mjs';
 import { noteTurnStart } from '../../users.mjs';
 import { makeCostMeter } from '../../runtime/usage-ledger.mjs';
@@ -19,6 +20,7 @@ import { newGen, MAX_PARALLEL_CHATS, announceStart, recordPrefs, recordPhoneTool
 import { warmRuns } from './warm.mjs';
 import { pluginTap } from './emit.mjs';
 import { armBgWatch } from './bg-hold.mjs';
+import { effortKey } from './controls.mjs';
 
 // 开一轮：建 gen、占并发槽、把这条请求挂上去。返回 false = 没占到位（错误已回给请求）。
 export function seatTurn(run, res) {
@@ -104,7 +106,16 @@ export function stageRun(run) {
       const sp = sid ? sessionPaths(sid, (run.gen.mirror && run.gen.mirror.cwd) || ctx.cwd, ctx.configDir) : null;
       return sp ? path.join(sp.subdir, 'subagents') : '';
     },
+    // 输出速度（runtime/tok-rate.mjs）：子 agent / 工作流 agent 读各自转录；started = taskId → 开始时刻，
+    // agentTasks = Agent 工具行 id → taskId（子 agent 的 assistant 帧只带 parent_tool_use_id）
+    started: new Map(),
+    agentTasks: new Map(),
+    sid: () => run.gen.sessionId || sessionId || '',
   };
+  run.wfLive.rates = makeRunRates(() => run.wfLive.dir());
+  // 主线程按流计速（状态行的 tok/s），每轮 resetTurn
+  run.rate = makeStreamRate();
+  run.rateSentAt = new Map();
   // ---- 撤回记账（模型安全栅门）----
   // client lane 下被拒那截半成品可能已经流给了前端（先 stream_event，再来 model_refusal_fallback 通知，
   // 再由回退模型重试）。通知只给被撤回帧的 uuid，前端的 text 段对不上 uuid；所以服务端按 uuid 记
@@ -122,6 +133,7 @@ export function stageRun(run) {
 
   run.bgWatch = armBgWatch(run);
   run.runModel = model;
+  run.runEffort = effortKey(run.plan.effortOpts);   // 进程起来时的档位 / Ultracode（接力换档时对比，见 controls.mjs handoff）
   run.runPermMode = turnPerm.mode;
   run.askedPermMode = turnPerm.mode;
   // 这个进程够不着自动模式的原因（第三方模型）：一个进程不会在官方 / 第三方模型之间切，进程起来时定一次

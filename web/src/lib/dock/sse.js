@@ -4,9 +4,12 @@
 // 手机切后台再回来，连接常常已被系统或隧道掐断，fetch 却既不报错也不结束，不看心跳就永远等下去。
 import { apiUrl } from '../server.js';
 import { authHeaders } from '../api.js';
+import { trackConn, classifyDockSseKind } from '../connDebug.js';
 
 export function readDockSse(path, onEvent, { onDead, onClose, onBeat } = {}) {
   const ctrl = new AbortController();
+  const kind = classifyDockSseKind(path);
+  let doneConn = null;
   (async () => {
     let res;
     try {
@@ -14,6 +17,7 @@ export function readDockSse(path, onEvent, { onDead, onClose, onBeat } = {}) {
     } catch { if (!ctrl.signal.aborted) onClose?.(); return; }
     // 第二个参数：服务端回的 JSON（{error}），面板据此给出具体原因（如设备离线、客户端太老）
     if (!res.ok || !res.body) { onDead?.(res?.status || 0, res ? await res.json().catch(() => null) : null); return; }
+    doneConn = trackConn(kind, path.split('?')[0]);
     const dec = new TextDecoder();
     const reader = res.body.getReader();
     let buf = '';
@@ -37,7 +41,15 @@ export function readDockSse(path, onEvent, { onDead, onClose, onBeat } = {}) {
         drain(dec.decode(value, { stream: true }));
       }
     } catch { /* aborted / network */ }
+    finally {
+      doneConn?.(ctrl.signal.aborted ? 'aborted' : 'ended');
+      doneConn = null;
+    }
     if (!ctrl.signal.aborted) onClose?.();
   })();
-  return () => ctrl.abort();
+  return () => {
+    ctrl.abort();
+    doneConn?.('aborted');
+    doneConn = null;
+  };
 }

@@ -166,6 +166,13 @@ export class FigmaGlassRenderer {
     let legacy = false;
     try { legacy = globalThis.localStorage?.getItem('bridge-perf-legacy') === '1'; } catch {}
     this.cacheStatic = opts.cacheStatic ?? !legacy;
+    // 中间纹理按尺寸留几套、静态图层留几套。缺省照旧（主页 Dock / 胶囊同时只有两三种尺寸）；
+    // 协作通知块（components/collab/glass）十来块、好几种尺寸共用一个实例，要留多一些，否则互相挤掉、每画一块全部重建
+    this.maxSizes = opts.maxSizes ?? 3;
+    this.maxStatic = opts.maxStatic ?? 4;
+    // 填充层（非 NORMAL 的那几张）也进静态图层缓存：每帧省下一到两个整块的模板填充步骤，代价是每套尺寸多两张瓦片大小的纹理。
+    // 主页 / 桌面 Dock 同时只有两三种尺寸，开；协作通知块一个实例要留十几种尺寸，缺省不开
+    this.cacheFills = !!opts.cacheFills;
     this._vb = new Map();          // 形状 → 顶点缓冲（LRU）
     this._bg = new Map();          // 绑定组（LRU）
     this._views = new WeakMap();   // 纹理 → 视图
@@ -225,6 +232,9 @@ export class FigmaGlassRenderer {
       primitive: base.primitive,
     };
     if (base.depthStencil && !(override && override.noStencil)) desc.depthStencil = base.depthStencil;
+    // copyTile 原件不带模板；给它挂上与其余瓦片管线同样的「恒通过、不写」模板状态，才能和它们并进同一个渲染步骤（见 endFrame）。
+    // 这个状态对颜色输出没有任何影响
+    else if (override && override.stencil) desc.depthStencil = FIGMA_PIPELINES['blendTileSimple/COPY'].depthStencil;
     const p = { gpu: this.device.createRenderPipeline(desc), g0, g1, name, stencil: !!desc.depthStencil, pk };
     this.pipelines[pk] = p;
     return p;
@@ -241,7 +251,7 @@ export class FigmaGlassRenderer {
     if (i !== order.length - 1) {
       if (i >= 0) order.splice(i, 1);
       order.push(sk);
-      while (order.length > 3) {
+      while (order.length > this.maxSizes) {
         const old = order.shift();
         for (const [k, t] of this.texPool) if (k.endsWith('@' + old)) { t.destroy(); this.texPool.delete(k); }
       }
@@ -317,6 +327,24 @@ export class FigmaGlassRenderer {
     if (!g) { g = make(); this.lruSet(this._bg, key, g, 1024); }
     return g;
   }
+  // 相邻两步画到同一张纹理、后一步接着画（load）而且不读这张纹理时，并成一个渲染步骤：绘制的先后、混合、输入都不变，
+  // 结果逐像素相同（同一步里的中间结果和分步存回纹理一样按目标格式量化）。手机 GPU 是分块渲染，每多一个步骤就要把整张
+  // 瓦片从显存读进片上、再写回去一遍，一块玻璃每帧原来十几步，带宽和驱动开销都按步数算。
+  // 模板：瓦片管线都是「恒通过、不写」，模板填充的覆盖那一步会把自己写过的模板清回 0，所以合并后模板只在开头清一次也一样；
+  // 一个步骤里的管线要么都带模板、要么都不带（不带的 copyTile 不能和带的并），按这个分组
+  mergedPasses() {
+    const out = [];
+    const stencilOf = (p) => (p.draws.length ? p.draws.some((d) => this.pipeline(d.key, d.override).stencil) : null);
+    for (const p of this.pendingDraws) {
+      const prev = out[out.length - 1];
+      if (prev && p.load && prev.target === p.target && !p.draws.some((d) => d.tex && d.tex.includes(p.target))) {
+        const a = stencilOf(prev), b = stencilOf(p);
+        if (a === null || b === null || a === b) { prev.draws.push(...p.draws); continue; }
+      }
+      out.push({ target: p.target, load: p.load, clear: p.clear, draws: p.draws.slice() });
+    }
+    return out;
+  }
   endFrame() {
     const dev = this.device;
     const need = Math.max(256, this.uniformSlot * 256);
@@ -324,7 +352,7 @@ export class FigmaGlassRenderer {
     const ubuf = cache ? this.uniformBuffer(need) : dev.createBuffer({ size: need, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     dev.queue.writeBuffer(ubuf, 0, this.uniformBytes, 0, need);
     if (cache) this._uUsed = need;
-    for (const p of this.pendingDraws) {
+    for (const p of this.mergedPasses()) {
       const view = cache ? this.view(p.target) : p.target.createView();
       const needStencil = p.draws.some((d) => this.pipeline(d.key, d.override).stencil);
       const rp = this.enc.beginRenderPass({
@@ -356,9 +384,9 @@ export class FigmaGlassRenderer {
 
   // ---- 坐标：节点坐标(单位) ↔ 瓦片 uv；ds = 以瓦片中心缩放的降采样比例（Figma 的 tileExpansionScale 语义） ----
   clipMatrix(ds = 1) {
-    const { TW, TH, M } = this;
+    const { TW, TH, PL, PT } = this;
     const sx = (2 * ds) / TW, sy = (2 * ds) / TH;
-    return { sx, sy, tx: ds * ((2 * M) / TW - 1), ty: ds * ((2 * M) / TH - 1) };
+    return { sx, sy, tx: ds * ((2 * PL) / TW - 1), ty: ds * ((2 * PT) / TH - 1) };
   }
   // loop-Blinn 两步填充：模板非零环绕 + cover（Figma 的 loopBlinnSolidPaint / solidColorPaintLoopBlinn 原件）
   fillPathDraws(shape, color, alpha, ds = 1) {
@@ -415,9 +443,12 @@ export class FigmaGlassRenderer {
   // ---------- 静态图层：只取决于玻璃尺寸与参数、与背景无关的中间结果，按尺寸缓存 ----------
   // 与逐帧路径完全同一串指令画出来（同样的着色器、同样的输入），只是画进专用纹理、下一帧直接用，所以逐像素相同。
   // 形状遮罩被每一步复用；投影与内阴影各要「填形状 → 两次模糊 → 放大」；内阴影还要再乘一次遮罩。
-  // 填充层（LINEAR_DODGE / LUMINOSITY 那两张）只是一次模板填充，便宜，照旧逐帧画，省显存。
-  staticLayers(scene, node, main, fs, glassLayerOn) {
-    const key = JSON.stringify([node.w, node.h, node.radius, node.smoothing, this.M, this.S, this.PW, this.PH, fs.shadows, glassLayerOn ? scene.innerShadows : 0]);
+  // 填充层（LINEAR_DODGE / LUMINOSITY 那两张）只在 cacheFills 开着时缓存（见构造函数），否则照旧逐帧画，省显存。
+  // edgeBleed > 0（由调用方用 CSS clip-path 裁回精准圆角时）：玻璃高光与内阴影的掩码外扩几像素，
+  // 防止 1-bit 非抗锯齿模板边在双线性采样 / 合成器缩放时把外侧未打光的暗底色渗进弧边高光，
+  // 形状内（sd ≤ 0）像素与原版逐像素一致；背景填充与投影仍用原形状，不改模糊采样结果。
+  staticLayers(scene, node, main, fs, glassLayerOn, edgeBleed = 0) {
+    const key = JSON.stringify([node.w, node.h, node.radius, node.smoothing, this.PL, this.PT, this.PR, this.PB, this.S, this.PW, this.PH, edgeBleed, fs.shadows, glassLayerOn ? scene.innerShadows : 0, this.cacheFills ? fs.fills : 0]);
     let e = this.lruGet(this._static, key);
     if (e) return e;
     const mk = (label) => this.device.createTexture({
@@ -425,8 +456,18 @@ export class FigmaGlassRenderer {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
     });
     const black = [0, 0, 0, 1];
-    e = { mask: mk('st-mask'), shadows: [], inner: [] };
+    e = { mask: mk('st-mask'), cmask: edgeBleed > 0 ? mk('st-cmask') : null, shadows: [], inner: [], fills: [] };
     this.fillPath(e.mask, main, black, 1);
+    // 非 NORMAL 填充的那张「形状 × 颜色」图（逐帧路径画进 tex('paint')，见 render 第 2 步）；NORMAL 的直接画在瓦片上，不需要
+    if (this.cacheFills) {
+      for (const f of fs.fills) {
+        if (f.blend === 'NORMAL') { e.fills.push(null); continue; }
+        const T = mk('st-fill');
+        this.fillPath(T, main, [f.color[0], f.color[1], f.color[2], 1], f.opacity);
+        e.fills.push(T);
+      }
+    }
+    if (e.cmask) this.fillPath(e.cmask, shapeFor(node, edgeBleed), black, 1);
     for (const s of fs.shadows) {
       const shp = shapeFor(node, s.spread, s.x, s.y);
       const col = [s.color[0], s.color[1], s.color[2], 1];
@@ -435,86 +476,109 @@ export class FigmaGlassRenderer {
       else this.fillPath(T, shp, col, s.color[3]);
       e.shadows.push(T);
     }
+    const innerMask = e.cmask || e.mask;
     for (const s of glassLayerOn ? scene.innerShadows : []) {
       const shp = shapeFor(node, -s.spread, s.x, s.y);
       const U = this.blurredShape(shp, black, 1, s.radius, this.tex('sU'));
       const I = mk('st-inner');
       const c = s.color;
-      this.blit('maskInnerShadowTile/PREMULTIPLIED', I, false, { quad: [0, 0, 1, 1], color: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] }, [U, e.mask]);
+      this.blit('maskInnerShadowTile/PREMULTIPLIED', I, false, { quad: [0, 0, 1, 1], color: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] }, [U, innerMask]);
       e.inner.push(I);
     }
     // 主页手机上同时只有两三种尺寸（入口方块、右上胶囊、入场鼓包时的低超采样），留 4 套够轮换
-    this.lruSet(this._static, key, e, 4, (o) => { o.mask.destroy(); o.shadows.forEach((t) => t.destroy()); o.inner.forEach((t) => t.destroy()); });
+    this.lruSet(this._static, key, e, this.maxStatic, (o) => { o.mask.destroy(); o.cmask?.destroy(); o.shadows.forEach((t) => t.destroy()); o.inner.forEach((t) => t.destroy()); o.fills.forEach((t) => t?.destroy()); });
     return e;
   }
 
   // ---------- 场景：Figma「Clear Glass」组件（Fill + Shadow 层 + Glass Effect 层） ----------
-  // scene = { node:{w,h,radius,smoothing}, margin, scale, background:{texture?}, fillShadow:{shadows[], fills[]}, glass:{...}, innerShadows[] }
-  render(scene, { target, pageColor = [0, 0, 0, 0], present = true, context = this.ctx } = {}) {
+  // scene = { node:{w,h,radius,smoothing}, margin, pad?, scale, background:{texture?}, fillShadow:{shadows[], fills[]}, glass:{...}, innerShadows[] }
+  //   pad = { l, t, r, b }（可选）：瓦片四边各留多少（缺省四边都是 margin）。尺寸每帧在变的玻璃（协作详情卡的变形）
+  //         用它把瓦片钉在一个固定大小里、形状在里面变——中间纹理、静态图层、上屏画布都不用每帧按新尺寸重建。
+  //   cacheLayers = false：这一次不按尺寸缓存静态图层（形状每帧在变时，缓存只会每帧新建一套纹理），照逐帧路径画进共用纹理
+  render(scene, { target, pageColor = [0, 0, 0, 0], present = true, context = this.ctx, edgeBleed = 0, cacheLayers = true } = {}) {
     const node = scene.node;
     this.M = scene.margin;
-    this.TW = node.w + 2 * this.M;
-    this.TH = node.h + 2 * this.M;
+    const pad = scene.pad;
+    this.PL = pad ? pad.l : this.M; this.PT = pad ? pad.t : this.M;
+    this.PR = pad ? pad.r : this.M; this.PB = pad ? pad.b : this.M;
+    this.TW = node.w + this.PL + this.PR;
+    this.TH = node.h + this.PT + this.PB;
     this.S = scene.scale;
     this.PW = Math.round(this.TW * this.S);
     this.PH = Math.round(this.TH * this.S);
     this._frameBuffers = [];
     this.beginFrame();
-    const F = this.tex('F');
+    // 瓦片在两张纹理之间轮换：自定义混合（LUMINOSITY、LINEAR_BURN 等）要同时读「此刻的瓦片」和写新瓦片，
+    // 原来是先整块拷一份再写回原纹理，现在直接读当前这张、写进另一张，再把两张对调——读到的像素一样，少一个整块的拷贝步骤
+    let F = this.tex('F'), Falt = this.tex('orig');
+    const swap = () => { const t = F; F = Falt; Falt = t; };
     const main = shapeFor(node);
     const black = [0, 0, 0, 1];
 
-    // 0) 瓦片起点：透明（画布页面色不参与混合，最后才合成）；若有背景图层则先画进来
-    if (scene.background && scene.background.texture) {
-      this.blit('copyTile/COPY', F, false, { quad: [-1, -1, 1, 1] }, [scene.background.texture], ['linear']);
+    const fs = scene.fillShadow && !scene.fillShadow.hidden ? scene.fillShadow : { shadows: [], fills: [] };
+    const g = scene.glass;
+    const glassLayerOn = g && !scene.glassHidden;
+    const bleed = edgeBleed > 0 ? Math.min(edgeBleed, Math.max(0, Math.min(this.PL, this.PT, this.PR, this.PB) - 1)) : 0;
+    const clipShape = bleed > 0 ? shapeFor(node, bleed) : main;
+    const st = this.cacheStatic && cacheLayers ? this.staticLayers(scene, node, main, fs, glassLayerOn, bleed) : null;
+    // 形状遮罩：有缓存直接用缓存那张；没有就本帧画一次、后面几处共用（原来每用一次重画一遍，内容完全相同）。
+    // 在画瓦片之前先画好，瓦片上相邻的几步才并得成一步（见 endFrame）
+    let mk = null, cmk = null;
+    const maskTex = () => mk || (mk = st ? st.mask : (this.fillPath(this.tex('mask'), main, black, 1), this.tex('mask')));
+    const clipMaskTex = () => {
+      if (bleed <= 0) return maskTex();
+      return cmk || (cmk = st ? st.cmask : (this.fillPath(this.tex('cmask'), clipShape, black, 1), this.tex('cmask')));
+    };
+    if (fs.shadows.length || glassLayerOn) maskTex();
+    if (glassLayerOn) clipMaskTex();
+
+    // 0) 瓦片起点：透明（画布页面色不参与混合，最后才合成）；若有背景图层则先画进来。
+    //    background.quad（可选）：背景纹理铺在瓦片的哪一块（copyTile 的 quad 语义：[x0, y0, x1, y1]，-1..1，y 朝下），
+    //    调用方直接从源画布按整像素裁一块拷进来时，用它把小数部分的偏移和越出源画布的部分对回去；缺省铺满整块。
+    //    background.veil（可选）：一张「黑色 × 透明度」的预乘纹理，铺满瓦片、按 PREMULTIPLIED 盖在背景上（主页的暗角）
+    const bg = scene.background;
+    if (bg && bg.texture) {
+      const draws = [{ key: 'copyTile/COPY', override: { from: 'copyTile/COPY', stencil: true }, u: this.slot('copyTile', { quad: bg.quad || [-1, -1, 1, 1] }), tex: [bg.texture], samplers: ['linear'] }];
+      if (bg.veil) draws.push({ key: 'copyTile/COPY', override: { from: 'copyTile/COPY', stencil: true, blend: FIGMA_PIPELINES['glass/PREMULTIPLIED'].colorBlend }, u: this.slot('copyTile', { quad: [-1, -1, 1, 1] }), tex: [bg.veil], samplers: ['linear'] });
+      this.pass(F, false, draws);
     } else {
       this.pass(F, false, []);
     }
 
     // 1) Fill + Shadow 层的投影（按效果列表顺序）；图层可整体隐藏（校准用例 C-glass）
-    const fs = scene.fillShadow && !scene.fillShadow.hidden ? scene.fillShadow : { shadows: [], fills: [] };
-    const g = scene.glass;
-    const glassLayerOn = g && !scene.glassHidden;
-    const st = this.cacheStatic ? this.staticLayers(scene, node, main, fs, glassLayerOn) : null;
-    // 有缓存时：形状遮罩直接用缓存那张（内容与现画一张完全相同）
-    const maskTex = () => { if (st) return st.mask; const Mk = this.tex('mask'); this.fillPath(Mk, main, black, 1); return Mk; };
     for (const [si, s] of fs.shadows.entries()) {
       const shp = shapeFor(node, s.spread, s.x, s.y);
       const col = [s.color[0], s.color[1], s.color[2], 1];
       if (s.blend === 'NORMAL') {
         // maskKnockoutShadowTile：阴影 × (形状外)，PREMULTIPLIED 叠到 F
         const U = st ? st.shadows[si] : s.radius > 0 ? this.blurredShape(shp, col, s.color[3], s.radius, this.tex('sU')) : (this.fillPath(this.tex('sU'), shp, col, s.color[3]), this.tex('sU'));
-        const Mk = maskTex();
-        this.blit('maskKnockoutShadowTile/PREMULTIPLIED', F, true, { quad: [0, 0, 1, 1] }, [U, Mk]);
+        this.blit('maskKnockoutShadowTile/PREMULTIPLIED', F, true, { quad: [0, 0, 1, 1] }, [U, maskTex()]);
       } else {
-        // 自定义混合：Orig=拷贝 F；Sh=阴影；Bl=blendTileCustom(Sh over Orig)；F=KnockoutPassThrough(Bl, Orig, 形状)
-        const Orig = this.tex('orig');
-        this.blit('blendTileSimple/COPY', Orig, false, { quad: [0, 0, 1, 1], alpha: 1 }, [F]);
+        // 自定义混合：Sh=阴影；Bl=blendTileCustom(Sh over 此刻的瓦片)；新瓦片=KnockoutPassThrough(Bl, 此刻的瓦片, 形状)
         let Sh;
         if (st) Sh = st.shadows[si];
         else if (s.radius > 0) Sh = this.blurredShape(shp, col, s.color[3], s.radius, this.tex('sU'));
         else { Sh = this.tex('sU'); this.fillPath(Sh, shp, col, s.color[3]); }
         const Bl = this.tex('blend');
-        this.blit('blendTileCustom/COPY', Bl, false, { quad: [0, 0, 1, 1], type_: BLEND[s.blend], alpha: 1 }, [Sh, Orig]);
-        const Mk = maskTex();
-        this.blit('maskKnockoutShadowTilePassThrough/COPY', F, false, { quad: [0, 0, 1, 1], useBinaryKnockoutMask: 1 }, [Bl, Orig, Mk]);
+        this.blit('blendTileCustom/COPY', Bl, false, { quad: [0, 0, 1, 1], type_: BLEND[s.blend], alpha: 1 }, [Sh, F]);
+        this.blit('maskKnockoutShadowTilePassThrough/COPY', Falt, false, { quad: [0, 0, 1, 1], useBinaryKnockoutMask: 1 }, [Bl, F, maskTex()]);
+        swap();
       }
     }
     // 2) Fill + Shadow 层的填充
-    for (const f of fs.fills) {
+    for (const [fi, f] of fs.fills.entries()) {
       if (f.blend === 'NORMAL') {
         // 普通填充直接 PREMULTIPLIED 画到 F（blendTileCustom 没有 NORMAL 分支）
         this.pass(F, true, this.fillPathDraws(main, [f.color[0], f.color[1], f.color[2], 1], f.opacity));
         continue;
       }
-      const P = this.tex('paint');
-      this.fillPath(P, main, [f.color[0], f.color[1], f.color[2], 1], f.opacity);
+      let P = st && st.fills[fi];
+      if (!P) { P = this.tex('paint'); this.fillPath(P, main, [f.color[0], f.color[1], f.color[2], 1], f.opacity); }
       if (f.blend === 'LINEAR_DODGE') {
         this.blit('blendTileSimple/LINEAR_DODGE', F, true, { quad: [0, 0, 1, 1], alpha: 1 }, [P]);
       } else {
-        const Dst = this.tex('orig');
-        this.blit('blendTileSimple/COPY', Dst, false, { quad: [0, 0, 1, 1], alpha: 1 }, [F]);
-        this.blit('blendTileCustom/COPY', F, false, { quad: [0, 0, 1, 1], type_: BLEND[f.blend], alpha: 1 }, [P, Dst]);
+        this.blit('blendTileCustom/COPY', Falt, false, { quad: [0, 0, 1, 1], type_: BLEND[f.blend], alpha: 1 }, [P, F]);
+        swap();
       }
     }
 
@@ -534,10 +598,10 @@ export class FigmaGlassRenderer {
       }
       const blurred = g.frost > 0 ? this.blurChain(src, g.frost, ds, this.tex('gA'), this.tex('gB')) : src;
       const G = this.tex('glassOut');
-      const { TW, TH, M } = this;
+      const { TW, TH, PL, PT } = this;
       this.blit('glass/PREMULTIPLIED', G, false, {
-        nodeToTileSpace: [[1 / TW, 0, 0], [0, 1 / TH, 0], [M / TW, M / TH, 1]],
-        tileToNodeSpace: [[TW, 0, 0], [0, TH, 0], [-M, -M, 1]],
+        nodeToTileSpace: [[1 / TW, 0, 0], [0, 1 / TH, 0], [PL / TW, PT / TH, 1]],
+        tileToNodeSpace: [[TW, 0, 0], [0, TH, 0], [-PL, -PT, 1]],
         quad: [0, 0, 1, 1],
         cornerRadii: Array(4).fill(Math.min(main.r, Math.min(node.w, node.h) / 2)),
         cornerSmoothings: Array(4).fill(effectiveSmoothing(node.w, node.h, node.radius, node.smoothing)),
@@ -553,16 +617,15 @@ export class FigmaGlassRenderer {
         refractionDistance: g.depth,
         lightIntensity: g.lightIntensity,
         lightAngle: (g.lightAngle * Math.PI) / 180,
-        bevelSize: 1,
+        bevelSize: g.bevel ?? 1,   // 高光环宽（Figma 面板没有这一项；协作通知块的材质用它，别处不传 = 1）
         chromaticAberration: g.dispersion * 0.2,
         directComposite: 0,
         textureMaskDirectComposite: 0,
       }, [blurred, this.dummy], ['linear', 'linear']);
-      const Mk = maskTex();
       // Figma 在同一 pass 里紧跟一次 0.4% 黑色形状填充（截获序列 1179–1191）
       this.pass(F, true, [
-        { key: 'maskBackgroundBlurTile/COPY', u: this.slot('maskBackgroundBlurTile', { quad: [0, 0, 1, 1] }), tex: [G, Mk] },
-        ...this.fillPathDraws(main, black, 0.004),
+        { key: 'maskBackgroundBlurTile/COPY', u: this.slot('maskBackgroundBlurTile', { quad: [0, 0, 1, 1] }), tex: [G, clipMaskTex()] },
+        ...this.fillPathDraws(clipShape, black, 0.004),
       ]);
     }
 
@@ -573,19 +636,17 @@ export class FigmaGlassRenderer {
       else {
         const shp = shapeFor(node, -s.spread, s.x, s.y);
         const U = this.blurredShape(shp, black, 1, s.radius, this.tex('sU'));
-        const Mk = maskTex();
         I = this.tex('inner');
         const c = s.color;
-        this.blit('maskInnerShadowTile/PREMULTIPLIED', I, false, { quad: [0, 0, 1, 1], color: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] }, [U, Mk]);
+        this.blit('maskInnerShadowTile/PREMULTIPLIED', I, false, { quad: [0, 0, 1, 1], color: [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] }, [U, clipMaskTex()]);
       }
       if (s.blend === 'LINEAR_DODGE') {
         this.blit('blendTileSimple/LINEAR_DODGE', F, true, { quad: [0, 0, 1, 1], alpha: 1 }, [I]);
       } else if (s.blend === 'NORMAL') {
         this.pass(F, true, [{ key: 'blendTileSimple/COPY', override: { from: 'blendTileSimple/COPY', blend: FIGMA_PIPELINES['glass/PREMULTIPLIED'].colorBlend }, u: this.slot('blendTileSimple', { quad: [0, 0, 1, 1], alpha: 1 }), tex: [I] }]);
       } else {
-        const Dst = this.tex('orig');
-        this.blit('blendTileSimple/COPY', Dst, false, { quad: [0, 0, 1, 1], alpha: 1 }, [F]);
-        this.blit('blendTileCustom/COPY', F, false, { quad: [0, 0, 1, 1], type_: BLEND[s.blend], alpha: 1 }, [I, Dst]);
+        this.blit('blendTileCustom/COPY', Falt, false, { quad: [0, 0, 1, 1], type_: BLEND[s.blend], alpha: 1 }, [I, F]);
+        swap();
       }
     }
 

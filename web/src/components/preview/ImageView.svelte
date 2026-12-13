@@ -338,6 +338,5 @@
   .iv-vid :global(.iv-type), .iv-other :global(.vw-ic) { color: var(--vw-fg-3); }
   .iv-play { position: relative; width: 64px; height: 64px; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
     background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; }
-  .iv-play :global(.vw-ic) { margin-left: 3px; }
   .iv-other { flex-direction: column; gap: 12px; color: var(--vw-fg-2); font-size: 13px; padding: 24px; text-align: center; word-break: break-all; }
 </style>

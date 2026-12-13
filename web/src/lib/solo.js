@@ -12,9 +12,10 @@
 export const NO_SESSION = 'nosession';
 const CARD_KEYS = ['tasks', 'review', 'term', 'browser', 'files', 'memory'];
 // 别的 agent 分页的卡片窗口（&agent=）：只放共用卡（专属卡读的是那一页的会话状态，卡片窗口里没有）
+// （Codex、Antigravity 的记忆卡只在协作空间里有，拖出来的窗口里同样按门禁判，见 lib/dock/collabMemory.svelte.js）
 export const AGENT_CARD_KEYS = {
-  codex: ['review', 'term', 'browser', 'files'],
-  agy: ['files', 'term', 'browser'],
+  codex: ['review', 'term', 'browser', 'files', 'memory'],
+  agy: ['files', 'term', 'browser', 'memory'],
   dimensio: ['files', 'memory', 'term', 'browser'],
 };
 function parse() {

@@ -10,7 +10,7 @@
 //
 // 只有安卓离线壳有原生桥：网页 / 桌面壳 / 旧 apk 上 hasNativeDownload()=false，调用方照走原来的路。
 
-import { tunnelAlt, realUrl } from './server.js';
+import { nativeUrls } from './server.js';
 import { authHeaders } from './api.js';
 import { t, tr } from './i18n.js';
 
@@ -67,17 +67,14 @@ function sync() {
 }
 
 /** 交给原生下载。url 可以是 apiUrl() 的结果（带 ?token 也行，原生另带 Bearer 头）。
-    返回 false = 没有原生桥 / 地址不是 http(s)（blob:、data: 原生取不到）——调用方走原来的路。
+    返回任务 id（真值）；false = 没有原生桥 / 地址不是 http(s)（blob:、data: 原生取不到）——调用方走原来的路。
     quiet：调用方自己给「开始下载」的反馈（工作空间有自己的 toast），这里就不再弹全局提示。 */
 export function startDownload({ url, name = '', quiet = false } = {}) {
   const n = N();
   if (!n || !url) return false;
-  let abs;
-  try { abs = realUrl(new URL(url, location.href).href); } catch { return false; }   // 局域网代理地址原生取不到，还原成真地址
-  if (!/^https?:/i.test(abs)) return false;
-  const urls = [abs];
-  const alt = tunnelAlt(abs);   // 正走局域网直连：附上隧道地址当备用线路
-  if (alt) urls.push(alt);
+  // 局域网代理地址原生取不到，还原成真地址；正走局域网直连时附上隧道地址当备用线路
+  const urls = nativeUrls(url);
+  if (!urls) return false;
   const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   let got = '';
   try { got = n.start(id, JSON.stringify(urls), name || '', JSON.stringify(authHeaders())); } catch { got = ''; }
@@ -86,7 +83,7 @@ export function startDownload({ url, name = '', quiet = false } = {}) {
   meta.set(got, { url, name });
   sync();
   if (!quiet) toast(name ? t('开始下载 {name}，可在工作空间「传输」里看进度', { name }) : t('开始下载，可在工作空间「传输」里看进度'));
-  return true;
+  return got;
 }
 
 /** 失败的下载原样再来一次（换新任务，旧的失败行清掉）。 */

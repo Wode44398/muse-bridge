@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newTurn, applyEvent, applyTool, displayCommand, diffStat, parseTurnDiff, turnSummary, turnFromHistory, mergeHistory } from './turns.js';
+import { newTurn, applyEvent, applyTool, displayCommand, diffStat, parseTurnDiff, turnSummary, turnFromHistory, mergeHistory, relayRow, liveHead, sentByTurn } from './turns.js';
 
 test('displayCommand 去掉 powershell / bash 包装', () => {
   assert.equal(displayCommand('"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "npm test"'), 'npm test');
@@ -125,4 +125,179 @@ test('历史里的思考摘要也穿插成行', () => {
   });
   assert.deepEqual(turn.rows.map((r) => r.kind), ['think', 'cmd']);
   assert.equal(turn.rows[0].text, '**甲**\n\n乙');
+});
+
+/* ---------------- 会话协作转来的消息：历史首条 / 历史后续 / 实时插入 / 无头轮开头，四处长得一样 ---------------- */
+
+// Codex 的转发前缀只有一句（modules/codex/server/tools/relay-text.mjs）；信封照服务端 envelopes.mjs 的拼法
+const NOTE = '（这条由 bridge 自动转来，不是用户本人发的。）';
+const env = ({ agent = 'claude', from = 'c-1', title = '修登录页', body = '把登录按钮改成蓝色' } = {}) =>
+  `<session-message from="${from}" name="fix-login" title="${title}" relation="parent"${agent ? ` agent="${agent}"` : ''} call="call_0a1b2c3d" kind="brief" nonce="a1b2c3d4e5f6">\n${body}\n</session-message>\n<session-hint>用 bridge_sessions.send_message 回复</session-hint>`;
+const report = (agent = 'agy') => `<side-sessions-event>\n你开的子会话现在都停下了。\n<note from="a-1" name="draw" title="画图" status="done" agent="${agent}" call="call_00000001" nonce="a1b2c3d4e5f6">\n图画好了\n</note>\n</side-sessions-event>`;
+const relayed = (e) => `${NOTE}\n\n${e}`;
+const um = (id, text) => ({ type: 'userMessage', id, content: [{ type: 'text', text }] });
+const pick = (r) => ({ kind: r.kind, relay: r.relay, text: r.text, from: r.from, rk: r.rk });
+
+test('历史首条是转来的：没有用户气泡，开头是「来自 …」那一行（来源、正文），不算认领的轮', () => {
+  const turn = turnFromHistory({ id: 't1', status: 'completed', items: [um('u1', relayed(env())), { type: 'agentMessage', id: 'a', text: '已改' }] });
+  assert.equal(turn.user.text, '');
+  assert.equal(turn.adopted, false);
+  assert.deepEqual(pick(turn.relay), { kind: 'steer', relay: true, text: '把登录按钮改成蓝色', from: { agent: 'claude', sessionId: 'c-1', title: '修登录页', name: 'fix-login' }, rk: 'message' });
+  assert.equal(turn.relay.head, true);
+  assert.equal(turn.rows.length, 0, '开头那一行不进工作记录（记录跑完会收起）');
+  assert.equal(turn.answer, '已改');
+});
+
+test('历史后续是转来的：和实时插进来的一样是「来自 …」的行，不是「你插的话」；用户自己插的话不变', () => {
+  const turn = turnFromHistory({
+    id: 't2', status: 'completed',
+    items: [um('u1', '修一下'), um('u2', relayed(report())), um('u3', '再快点'), um('u4', relayed(env({ agent: '', from: 'cx-7', title: '另一条线程' })))],
+  });
+  assert.equal(turn.user.text, '修一下');
+  assert.equal(turn.relay, undefined);
+  assert.deepEqual(turn.rows.map((r) => [r.kind, !!r.relay]), [['steer', true], ['steer', false], ['steer', true]]);
+  assert.deepEqual(pick(turn.rows[0]), { kind: 'steer', relay: true, text: '图画好了', from: { agent: 'agy', sessionId: 'a-1', title: '画图', name: 'draw' }, rk: 'report' });
+  assert.equal(turn.rows[0].notes.length, 1);
+  assert.deepEqual({ ...turn.rows[1] }, { kind: 'steer', id: 'u3', text: '再快点' });
+  assert.equal(turn.rows[2].from.agent, 'codex', '信封里 agent 为空 = 另一条 Codex 线程');
+});
+
+test('实时插进来的（relay 事件）：留下 source，框里是正文；没带 source 也从信封里认', () => {
+  const t = newTurn({ text: '修一下', live: true });
+  const source = { agent: 'agy', sessionId: 'a-1', title: '画图', name: 'draw', relation: 'child', callId: 'call_00000001', kind: 'report' };
+  applyEvent(t, { type: 'relay', text: relayed(report()), source });
+  applyEvent(t, { type: 'relay', text: relayed(env({ agent: 'dimensio', from: 'd-1', title: '整理' })) });
+  assert.deepEqual(pick(t.rows[0]), pick(turnFromHistory({ items: [um('x', '甲'), um('y', relayed(report()))] }).rows[0]), '实时与历史一致');
+  assert.equal(t.rows[0].rk, 'report');
+  assert.deepEqual(t.rows[1].from, { agent: 'dimensio', sessionId: 'd-1', title: '整理', name: 'fix-login' });
+  assert.equal(t.rows[1].text, '把登录按钮改成蓝色');
+  // 认不出来源的转来文字：去掉前缀的原文
+  const odd = relayRow('r', relayed('一段不是信封的话'));
+  assert.equal(odd.from, null);
+  assert.equal(odd.text, '一段不是信封的话');
+});
+
+test('无头轮的开头：总线带 relaySource（userText 已是正文摘要）、/active 的原文、截断的半截、用户自己的话', () => {
+  const src = { agent: 'claude', sessionId: 'c-1', title: '修登录页', name: 'fix-login', relation: 'parent', callId: 'call_0a1b2c3d', kind: 'brief' };
+  const bus = liveHead('把登录按钮改成蓝色', src);
+  assert.equal(bus.text, '');
+  assert.deepEqual(pick(bus.relay), { kind: 'steer', relay: true, text: '把登录按钮改成蓝色', from: { agent: 'claude', sessionId: 'c-1', title: '修登录页', name: 'fix-login' }, rk: 'message' });
+  assert.equal(bus.relay.head, true);
+  const active = liveHead(relayed(env()));
+  assert.deepEqual(pick(active.relay), pick(bus.relay), '/api/codex/active 给的原文解析出来一样');
+  const cut = liveHead(relayed(env()).slice(0, 40));
+  assert.equal(cut.text, '');
+  assert.equal(cut.relay.from, null, '认不出来源：那一行写「来自其他会话的消息」');
+  assert.equal(cut.relay.head, true);
+  assert.deepEqual(liveHead('帮我看看'), { text: '帮我看看', relay: null });
+  assert.deepEqual(liveHead(''), { text: '', relay: null });
+});
+
+test('侧车对历史：转来的轮拿原文对（不偷走后面那条用户消息的附件）；只有侧车时也不画成用户气泡', () => {
+  const raw = [
+    { id: 't1', status: 'completed', items: [um('u1', relayed(env())), { type: 'agentMessage', id: 'a1', text: '已改' }] },
+    { id: 't2', status: 'completed', items: [um('u2', ''), { type: 'agentMessage', id: 'a2', text: '看到图了' }] },
+  ];
+  const turns = mergeHistory(raw, [
+    { role: 'user', text: relayed(env()), attachments: [] },
+    { role: 'assistant', text: '已改', attachments: [{ path: 'out.md', name: 'out.md' }] },
+    { role: 'user', text: '', attachments: [{ path: 'p.png', name: 'p.png', kind: 'image' }] },
+    { role: 'assistant', text: '看到图了', attachments: [] },
+  ]);
+  assert.equal(turns[0].attachments[0].path, 'out.md');
+  assert.equal(turns[0].user.attachments.length, 0);
+  assert.equal(turns[1].user.attachments[0].path, 'p.png');
+  const side = mergeHistory(null, [{ role: 'user', text: relayed(env()) }, { role: 'assistant', text: '已改' }]);
+  assert.equal(side[0].user.text, '');
+  assert.equal(side[0].relay.text, '把登录按钮改成蓝色');
+});
+
+/* ---------------- 往来卡的条目（RelayCard）：三路一致、组头摘掉、检查结果不出卡、成员侧「已回报」 ---------------- */
+
+const groupBrief = () => [
+  '【背景】',
+  '【工作组】你是工作组 grp_0a1b2c3d「做登录页」的组员（规划者：Claude Code「规划」）。这一轮的结论写在最后一条回复的最前面，会自动交回规划者；不要自己改计划。',
+  '',
+  '页面在 web/login',
+  '',
+  '【任务】',
+  '把登录按钮改成蓝色',
+].join('\n');
+
+test('往来卡的条目：历史、实时、无头轮开头三路同一份；任务说明的组头只留组号', () => {
+  const text = relayed(env({ body: groupBrief() }));
+  const hist = turnFromHistory({ id: 't', status: 'completed', items: [um('u1', text)] }).relay.items;
+  assert.equal(hist.length, 1);
+  assert.equal(hist[0].k, 'in');
+  assert.deepEqual(hist[0].from, { agent: 'claude', sessionId: 'c-1', title: '修登录页', name: 'fix-login', open: true });
+  assert.equal(hist[0].text, '把登录按钮改成蓝色', '正文是任务那一段');
+  assert.equal(hist[0].detail.group, 'grp_0a1b2c3d');
+  assert.equal(hist[0].detail.background, '页面在 web/login', '组头摘掉，只剩背景');
+  assert.ok(!JSON.stringify(hist[0]).includes('你是工作组'), '组头不进卡');
+  const t = newTurn({ text: '甲', live: true });
+  applyEvent(t, { type: 'relay', text, source: { agent: 'claude', sessionId: 'c-1', title: '修登录页', kind: 'brief', callId: 'call_0a1b2c3d' } });
+  assert.deepEqual(t.rows[0].items, hist, '实时插进来的同一份');
+  assert.deepEqual(liveHead(text).relay.items, hist, '/active 的原文同一份');
+  // 回报：每条 note 一行
+  const back = relayRow('r', relayed(report())).items;
+  assert.equal(back.length, 1);
+  assert.equal(back[0].k, 'back');
+  assert.deepEqual(back[0].notes.map((n) => [n.agent, n.sessionId, n.status, n.text]), [['agy', 'a-1', 'done', '图画好了']]);
+});
+
+test('往来卡的条目：总线带来的正文摘要（无前缀）按 source 拼；认不出的转来文字是来源不明的转来卡；检查结果不出卡', () => {
+  const src = { agent: 'claude', sessionId: 'c-1', title: '修登录页', name: 'fix-login', relation: 'parent', callId: 'call_0a1b2c3d', kind: 'brief' };
+  const bus = liveHead('把登录按钮改成蓝色', src).relay.items;
+  assert.equal(bus.length, 1);
+  assert.equal(bus[0].k, 'in');
+  assert.equal(bus[0].text, '把登录按钮改成蓝色');
+  assert.equal(bus[0].brief, true);
+  assert.equal(bus[0].call, 'call_0a1b2c3d');
+  assert.deepEqual(bus[0].from, { agent: 'claude', sessionId: 'c-1', title: '修登录页', name: 'fix-login', open: true });
+  const rep = liveHead('图画好了', { agent: 'agy', sessionId: 'a-1', title: '画图', kind: 'report', userTouched: true }).relay.items;
+  assert.equal(rep[0].k, 'back');
+  // 结局照来源给的写；来源没带（老服务端）就空着，卡上不画状态词——不能先画成「已完成」、历史载入后又翻成「失败」
+  assert.deepEqual(rep[0].notes.map((n) => [n.agent, n.sessionId, n.status, n.user, n.text]), [['agy', 'a-1', '', true, '图画好了']]);
+  assert.equal(liveHead('跑不起来', { agent: 'agy', sessionId: 'a-1', title: '画图', kind: 'report', status: 'failed' }).relay.items[0].notes[0].status, 'failed');
+  const odd = relayRow('r', relayed('一段不是信封的话')).items;
+  assert.equal(odd.length, 1);
+  assert.equal(odd[0].k, 'in');
+  assert.equal(odd[0].from.agent, '', '来源不明：卡头只有「转来」');
+  assert.equal(odd[0].from.open, false);
+  assert.equal(odd[0].text, '一段不是信封的话');
+  const ci = relayRow('r', relayed('<ci-monitor-event pr="12">检查通过</ci-monitor-event>'));
+  assert.equal(ci.rk, 'ci');
+  assert.deepEqual(ci.items, [], '拉取请求的检查结果照原来的框画');
+});
+
+test('成员侧「已回报」：以转来卡开头的轮按台账对位；没有台账、没交回去的轮不出', () => {
+  const head = (key, from, call = '') => ({ key, relay: { items: [{ k: 'in', from: { agent: 'claude', sessionId: from, title: '', name: '', open: true }, call }] } });
+  const turns = [head('k1', 'c-1', 'call_00000001'), { key: 'k2', relay: null }, head('k3', 'c-1'), head('k4', 'c-2')];
+  assert.equal(sentByTurn(turns, []).size, 0, '没有台账就不出');
+  const calls = [
+    { id: 'call_00000001', dir: 'in', state: 'done', at: 1, endedAt: 5, from: { agent: 'claude', sid: 'c-1', title: '规划' } },
+    { id: 'call_00000002', dir: 'in', state: 'collected', at: 6, endedAt: 9, from: { agent: 'claude', sid: 'c-1', title: '规划' } },
+    { id: 'call_00000003', dir: 'in', state: 'running', at: 10, from: { agent: 'claude', sid: 'c-2', title: '别处' } },
+  ];
+  const m = sentByTurn(turns, calls);
+  assert.deepEqual([...m.keys()], ['k1', 'k3']);
+  assert.deepEqual(m.get('k1'), [{ k: 'sent', to: { agent: 'claude', sessionId: 'c-1', title: '规划' }, at: 5 }]);
+  assert.equal(m.get('k3')[0].at, 9);
+  assert.equal(m.has('k4'), false, '还在跑的不算交回去了');
+});
+
+test('历史里的语音：Codex 的 localAudio 认成 kind:voice，时长取自文件名；侧车有记录时换成侧车的（带波形）', () => {
+  const raw = [{ id: 't1', status: 'completed', items: [
+    { type: 'userMessage', id: 'u1', content: [{ type: 'text', text: '' }, { type: 'localAudio', path: 'C:/u/uploads/17-codex-voice-3200ms.wav' }] },
+    { type: 'agentMessage', id: 'a1', text: '听到了' },
+  ] }];
+  const only = mergeHistory(raw, []);
+  assert.deepEqual(only[0].user.attachments, [{ path: 'C:/u/uploads/17-codex-voice-3200ms.wav', name: '17-codex-voice-3200ms.wav', kind: 'voice', ms: 3200 }]);
+  const side = [
+    { role: 'user', text: '', attachments: [{ path: 'C:/u/uploads/17-codex-voice-3200ms.wav', name: 'codex-voice-3200ms.wav', kind: 'voice', ms: 3200, peaks: [0.2, 1] }] },
+    { role: 'assistant', text: '听到了' },
+  ];
+  const merged = mergeHistory(raw, side);
+  assert.deepEqual(merged[0].user.attachments[0].peaks, [0.2, 1]);
+  assert.equal(merged[0].answer, '听到了');
 });

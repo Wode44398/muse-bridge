@@ -82,3 +82,17 @@ test('正常的同级移动/拷贝不受影响', () => {
     assert.equal(fs.existsSync(path.join(root, 'Bar', 'a.txt')), true);
   } finally { clean(root); }
 });
+
+test('同目录：移动默认拒绝，复制开启 allowSameDir 自动编号', () => {
+  const root = workspace();
+  try {
+    const mv = resolveTransfer({ cwd: root }, 'Foo', '');
+    assert.equal(mv.code, 400);
+    assert.equal(mv.err, '已在该目录');
+
+    const cp = resolveTransfer({ cwd: root }, 'Foo', '', { cwd: root }, { allowSameDir: true });
+    assert.equal(cp.err, undefined);
+    assert.notEqual(path.basename(cp.dst), 'Foo');
+    assert.match(path.basename(cp.dst), /^Foo/);
+  } finally { clean(root); }
+});

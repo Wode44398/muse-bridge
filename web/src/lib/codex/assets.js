@@ -74,12 +74,18 @@ export function lottieLibrary() {
   return lottieLib;
 }
 
-/** Lottie 默认是黑色描边：按宿主当前文字色重染（官方也是跟着前景色走）。 */
-export function recolorLottie(data, el) {
-  const m = getComputedStyle(el).color.match(/[\d.]+/g) || [0, 0, 0];
-  const rgba = [m[0] / 255, m[1] / 255, m[2] / 255, 1];
+/**
+ * Lottie 默认是黑色描边，官方是跟着前景色走：把不带动画的纯色填充 / 描边统一换成占位色 INK，
+ * lottie-web 画成属性 fill / stroke="rgb(1,2,3)"，theme.css 再把这个值换成 currentColor（改这里要同步改那条规则）。
+ * 不能在挂载时按宿主当前文字色写死：首页标志的打招呼动画长 6 秒，播到一半点标志切明暗，
+ * 写死的颜色会停在旧主题（浅底上浅线、深底上深线，几乎看不见）。
+ * 占位色取 (n + .5) / 255：lottie-web 乘 255 后向下取整，浮点误差落不到相邻整数。
+ * 遮罩自己画的 #ffffff / #000000 不在数据里，不受影响。
+ */
+const INK = [1.5 / 255, 2.5 / 255, 3.5 / 255, 1];
+export function recolorLottie(data) {
   const d = JSON.parse(JSON.stringify(data));
-  const shape = (s) => { if ((s.ty === 'fl' || s.ty === 'st') && s.c && s.c.k && !s.c.a) s.c.k = rgba; if (Array.isArray(s.it)) s.it.forEach(shape); };
+  const shape = (s) => { if ((s.ty === 'fl' || s.ty === 'st') && s.c && s.c.k && !s.c.a) s.c.k = [...INK]; if (Array.isArray(s.it)) s.it.forEach(shape); };
   const layer = (l) => { if (l.ty === 4 && Array.isArray(l.shapes)) l.shapes.forEach(shape); if (Array.isArray(l.layers)) l.layers.forEach(layer); };
   (d.layers || []).forEach(layer);
   (d.assets || []).forEach(layer);
@@ -97,7 +103,7 @@ export async function mountLottie(host, name, opts = {}) {
   host.innerHTML = '';
   const a = lib.loadAnimation({
     container: host, renderer: 'svg', loop: !!opts.loop, autoplay: !!opts.autoplay,
-    animationData: recolorLottie(data, host),
+    animationData: recolorLottie(data),
     rendererSettings: { preserveAspectRatio: 'xMidYMid meet', progressiveLoad: false },
   });
   if (!opts.autoplay) a.addEventListener('DOMLoaded', () => a.goToAndStop(0, true));

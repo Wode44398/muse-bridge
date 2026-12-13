@@ -48,9 +48,11 @@ export const credsTag = (c) => (c && c.client_email ? c.client_email + ':' + cre
 export const vertexClientKey = (project, location, credentials) => project + '@' + location + '#' + vertexCredsEpoch() + (credentials && !VERTEX_RELAY ? '#' + credsTag(credentials) : '');
 
 // Gemini Developer API（API key）客户端。
+// apiVersion 固定 v1beta：@google/genai 3.0 起 dev API 默认改成 v1（Vertex 不受影响），而 -preview 模型、Interactions、
+// 原生透明背景这些只在 v1beta 上；固定住就和 2.x 时的行为一样（2026-12-09 升 3.8 时加）。
 export function geminiGenAI(apiKey) {
-  if (!GEMINI_RELAY) return new (googleGenAILib().GoogleGenAI)({ apiKey });
-  return new (googleGenAILib().GoogleGenAI)({ apiKey: apiKey || RELAY_TOKEN, httpOptions: { baseUrl: GEMINI_RELAY + '/' } });
+  if (!GEMINI_RELAY) return new (googleGenAILib().GoogleGenAI)({ apiKey, apiVersion: 'v1beta' });
+  return new (googleGenAILib().GoogleGenAI)({ apiKey: apiKey || RELAY_TOKEN, apiVersion: 'v1beta', httpOptions: { baseUrl: GEMINI_RELAY + '/' } });
 }
 
 // 直调 Vertex REST（Lyria :predict）的地址与令牌。path 不带开头斜杠，如 'v1/projects/…:predict'。

@@ -14,7 +14,7 @@
 // 新参数的默认值一律「不传」（或与上游默认一致），不改变现有默认行为与计费。
 
 import {
-  CAPABILITIES, imgCardSizes, imgCardSizeClamp, imgCardAspectFor, imgCardAspectOk, imgThinkLevelsFor, imgRefMax, imgPersonGenOk, imgSeedOk,
+  CAPABILITIES, imgCardSizes, imgCardSizeClamp, imgCardAspectFor, imgCardAspectOk, imgThinkLevelsFor, imgRefMax, imgPersonGenOk, imgSeedOk, imgSamplingOk, imgTasksFor,
   IMG_OUTPUT_MIMES, IMG_PROMINENT, IMG_SEARCH_SUPPORT, IMG_IMGSEARCH_SUPPORT, IMG_PERSON_GEN,
   VEO_ASPECTS, VEO_RESOLUTIONS, veoResSupport, veoDurClamp, veoDurSupport, veoOnlyParams, VEO_QUALITIES, VEO_PERSON_GEN, VEO_RESIZE_MODES, veoInterpMaxDur,
   TTS_VOICES, TTS_VOICE_DEFAULT, TTS_MAX_SPEAKERS, ttsMetaStyle, TTS_LANGUAGES,
@@ -40,12 +40,14 @@ const INT32 = 2147483647, UINT32 = 4294967295;
 const VIDEO_NAMES = { 'gemini-omni-1.2-flash': 'Omni 1.2' };
 
 // 各方言能跑的 Google 模型（gemini 方言 = Gemini Developer API Key：2.1 的真 2K/4K、Omni、lyria-3 系列）
+// 2026-12-10：Vertex 目录出现 Omni 1.2（GA）与 Lyria 3 Pro / Clip，global 区 countTokens 200、Interactions 受理 Omni 1.2——
+// 这三款 Vertex 也能跑（都走主区 global，不是媒体区）；Omni 1.1 在 Vertex 只有配额 0 的 preview、Lyria 3.5 Vertex 仍 404，留在 gemini 方言。
 export const GOOGLE_MODELS = Object.freeze({
   vertex: {
-    image: ['gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'],
-    video: ['veo-3.1-fast-generate-001', 'veo-3.1-generate-001', 'veo-3.1-lite-generate-001'],
+    image: ['gemini-nano-banana-3', 'gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'],
+    video: ['veo-3.1-fast-generate-001', 'veo-3.1-generate-001', 'veo-3.1-lite-generate-001', 'gemini-omni-1.2-flash'],
     speech: C.tts.models.map((m) => m.id),
-    music: ['lyria-002'],
+    music: ['lyria-002', 'lyria-3-pro-preview', 'lyria-3-clip-preview'],
   },
   gemini: {
     image: ['gemini-nano-banana-2.1'],
@@ -70,21 +72,48 @@ const TTS_LABEL = (id) => TTS_NAMES[id] || nameOf(C.tts.models, id);
 const opt = (list) => list.map((x) => ({ value: x.id, label: x.name }));
 
 // —— 图像 ——
+// Nano Banana 3 的任务（卡上的 task）：'' = 出图 / 改图；upscale = 只放大（只收图）；svg = SVG 分层
+const TASK_LABEL = { '': '出图', upscale: '放大', svg: 'SVG 分层' };
 function imageCard(model, dialect) {
   const sizes = imgCardSizes(model).filter((s) => s !== 'custom');
   const aspects = C.image.aspects.filter((a) => imgCardAspectOk(model, a.id));
   const thinkLevels = imgThinkLevelsFor(model);
+  const tasks = imgTasksFor(model);   // 只有 NB3 有：透明背景 / 放大 / SVG 分层 / 蒙版
+  const sampling = imgSamplingOk(model);
   // dev API 不认 personGeneration / prominentPeople / 输出格式：gemini 方言整个不给；vertex 方言上 2.1 的 2K / 4K 走 dev API，那时也不给
   const vertex = dialect !== 'gemini';
   const personOk = vertex && imgPersonGenOk(model);
   const devBigWhen = DEV_BIG.has(model) ? { imageSize: ['', '1K'] } : null;
-  const params = [
-    P.enum('aspectRatio', '比例', aspects.map((a) => ({ value: a.id, label: a.name })), { default: 'auto' }),
-    P.enum('imageSize', '尺寸', [{ value: '', label: '默认' }, ...sizes.map((s) => ({ value: s, label: s, ...(DEV_BIG.has(model) && vertex && s !== '1K' ? { note: '走 Gemini API 预付费额度，出 JPEG' } : {}) }))], { default: '' }),
-  ];
-  if (thinkLevels.length) params.push(P.enum('thinkingLevel', '思考', [{ value: '', label: '默认' }, ...thinkLevels.map((x) => ({ value: x, label: C.image.thinkLevelNames[x] || x }))], { group: 'advanced', default: '' }));
-  if (IMG_SEARCH_SUPPORT.has(model)) params.push(P.bool('useSearch', '联网搜索', { default: false, desc: '真实世界的人物、地标、品牌、新事物更准' }));
-  if (IMG_IMGSEARCH_SUPPORT.has(model)) params.push(P.bool('useImageSearch', '图片搜索', { default: false, desc: '含联网搜索' }));
+  // 有任务档的卡：放大只收图（不带比例、搜索、透明背景），SVG 分层不能带工具；这些项按任务显示
+  const genOnly = tasks ? { when: { task: '' } } : {};
+  const notUpscale = tasks ? { when: { task: ['', 'svg'] } } : {};
+  const upTo = tasks?.upscale || [];
+  const params = [];
+  if (tasks) {
+    const taskOpts = [{ value: '', label: TASK_LABEL[''] }];
+    if (tasks.upscale) taskOpts.push({ value: 'upscale', label: TASK_LABEL.upscale, only: { $edit: true } });
+    if (tasks.svg) taskOpts.push({ value: 'svg', label: TASK_LABEL.svg });
+    params.push(P.enum('task', '任务', taskOpts, { default: '', desc: '放大：只放大「改这张图」，不改内容；SVG 分层：出可编辑的 SVG（字是文字、分图层）和一张 PNG 预览' }));
+  }
+  params.push(
+    P.enum('aspectRatio', '比例', aspects.map((a) => ({ value: a.id, label: a.name })), { default: 'auto', ...notUpscale }),
+    P.enum('imageSize', '尺寸', [{ value: '', label: '默认' }, ...sizes.map((s) => ({
+      value: s, label: s,
+      ...(DEV_BIG.has(model) && vertex && s !== '1K' ? { note: '走 Gemini API 预付费额度，出 JPEG' } : {}),
+      // 放大的目标只有 2K / 4K / 8K；SVG 分层不出 4K / 8K（内嵌位图，文件太大）
+      ...(tasks ? (upTo.includes(s) ? (s === '4K' || s === '8K' ? { only: { task: ['', 'upscale'] } } : {}) : { only: { task: ['', 'svg'] } }) : {}),
+    }))], { default: '' }),
+  );
+  if (tasks?.background) {
+    params.push(P.enum('background', '背景', [
+      { value: '', label: '自动' },
+      { value: 'transparent', label: '透明', only: { outputMimeType: ['', 'image/png'] } },
+      { value: 'opaque', label: '不透明' },
+    ], { default: '', desc: '透明 = 出带透明通道的 PNG（贴纸、图标、抠图）', ...genOnly }));
+  }
+  if (thinkLevels.length) params.push(P.enum('thinkingLevel', '思考', [{ value: '', label: '默认' }, ...thinkLevels.map((x) => ({ value: x, label: C.image.thinkLevelNames[x] || x }))], { group: 'advanced', default: '', ...notUpscale }));
+  if (IMG_SEARCH_SUPPORT.has(model)) params.push(P.bool('useSearch', '联网搜索', { default: false, desc: '真实世界的人物、地标、品牌、新事物更准', ...genOnly }));
+  if (IMG_IMGSEARCH_SUPPORT.has(model)) params.push(P.bool('useImageSearch', '图片搜索', { default: false, desc: '含联网搜索', ...genOnly }));
   if (personOk) {
     params.push(P.enum('personGeneration', '人物生成', opt(C.image.personGen), { group: 'advanced', default: '', ...(devBigWhen ? { when: devBigWhen } : {}) }));
     params.push(P.enum('prominentPeople', '名人', opt(C.image.prominentPeople), { group: 'advanced', default: '', ...(devBigWhen ? { when: devBigWhen } : {}) }));
@@ -92,37 +121,49 @@ function imageCard(model, dialect) {
   params.push(P.enum('outputFormat', '输出', [{ value: 'both', label: '图文' }, { value: 'image', label: '仅图' }], { group: 'advanced', default: 'both' }));
   if (vertex) {
     params.push(
-      P.enum('outputMimeType', '格式', opt(C.image.outputMimes), { group: 'advanced', default: '', ...(devBigWhen ? { when: devBigWhen } : {}) }),
+      P.enum('outputMimeType', '格式', opt(C.image.outputMimes).map((o) => (tasks && o.value === 'image/jpeg' ? { ...o, only: { background: ['', 'opaque'] } } : o)), { group: 'advanced', default: '', ...(devBigWhen ? { when: devBigWhen } : notUpscale) }),
       P.num('compressionQuality', 'JPEG 质量', 0, 100, { step: 1, integer: true, when: { outputMimeType: 'image/jpeg', ...(devBigWhen || {}) } }),
     );
   }
-  params.push(
-    P.num('temperature', '温度', 0, 2, { step: 0.05, default: 1 }),
-    P.num('topP', 'Top P', 0, 1, { step: 0.01, default: 0.95 }),
-  );
+  if (sampling) {
+    params.push(
+      P.num('temperature', '温度', 0, 2, { step: 0.05, default: 1 }),
+      P.num('topP', 'Top P', 0, 1, { step: 0.01, default: 0.95 }),
+    );
+  }
   if (imgSeedOk(model)) params.push(P.seed({ max: INT32, desc: '不填 = 随机' }));
   return {
     id: `google:${model}`, kind: 'image', async: false,
     label: nameOf(C.image.models, model),
-    desc: DEV_BIG.has(model) ? '画质与文字渲染更好，独有超宽比例 4:1 / 1:4 / 8:1 / 1:8' : undefined,
-    inputs: { text: true, images: { max: imgRefMax(model), roles: ['edit', 'ref'] }, multiTurn: true },
+    desc: tasks ? '能出透明背景、放大到 8K、出可编辑的 SVG 分层' : DEV_BIG.has(model) ? '画质与文字渲染更好，独有超宽比例 4:1 / 1:4 / 8:1 / 1:8' : undefined,
+    // 蒙版（mask）不放进 images.roles：前端素材菜单按 roles 列，画蒙版的界面还没有；agent / 接口传 mask 角色照收（jobs.checkInputs 看 inputs.mask）
+    inputs: { text: true, images: { max: imgRefMax(model), roles: ['edit', 'ref'] }, multiTurn: true, ...(tasks?.mask ? { mask: true } : {}) },
     params,
-    normalize(raw = {}) {
+    normalize(raw = {}, ctx = {}) {
       const isNano = !/^imagen/.test(model);
-      const imageSize = imgCardSizeClamp(model, raw.imageSize);
-      const useImageSearch = IMG_IMGSEARCH_SUPPORT.has(model) && raw.useImageSearch === true;
+      // 任务：放大要有「改这张图」（没有就按出图走）
+      const task = tasks && ((raw.task === 'upscale' && tasks.upscale && ctx.$edit) || (raw.task === 'svg' && tasks.svg)) ? raw.task : undefined;
+      let imageSize = imgCardSizeClamp(model, raw.imageSize);
+      if (task === 'upscale') imageSize = upTo.includes(imageSize) ? imageSize : upTo[0];
+      if (task === 'svg' && (imageSize === '4K' || imageSize === '8K')) imageSize = '2K';
+      const gen = !task;
+      const useImageSearch = gen && IMG_IMGSEARCH_SUPPORT.has(model) && raw.useImageSearch === true;
       // 2.1 的 2K / 4K 走 dev API：Vertex 专属的几项丢掉（适配器那头也会再丢一遍）
       const vertexOnly = vertex && !(DEV_BIG.has(model) && (imageSize === '2K' || imageSize === '4K'));
-      const outputMimeType = vertexOnly && IMG_OUTPUT_MIMES.has(raw.outputMimeType) ? raw.outputMimeType : undefined;
+      const background = gen && tasks?.background && (raw.background === 'transparent' || raw.background === 'opaque') ? raw.background : undefined;
+      let outputMimeType = vertexOnly && task !== 'upscale' && IMG_OUTPUT_MIMES.has(raw.outputMimeType) ? raw.outputMimeType : undefined;
+      if (background === 'transparent' && outputMimeType === 'image/jpeg') outputMimeType = undefined;   // 透明只配 PNG（配 JPEG 上游 400）
       const out = {
-        aspectRatio: imgCardAspectFor(model, raw.aspectRatio),
+        task,
+        aspectRatio: task === 'upscale' ? undefined : imgCardAspectFor(model, raw.aspectRatio),
         imageSize,
-        thinkingLevel: thinkLevels.includes(raw.thinkingLevel) ? raw.thinkingLevel : undefined,
+        background,
+        thinkingLevel: task !== 'upscale' && thinkLevels.includes(raw.thinkingLevel) ? raw.thinkingLevel : undefined,
         useImageSearch,
-        useSearch: useImageSearch || (IMG_SEARCH_SUPPORT.has(model) && raw.useSearch === true),
+        useSearch: useImageSearch || (gen && IMG_SEARCH_SUPPORT.has(model) && raw.useSearch === true),
         personGeneration: personOk && isNano && IMG_PERSON_GEN.has(raw.personGeneration) ? raw.personGeneration : undefined,
-        temperature: isNano ? clampNum(raw.temperature, 0, 2) : undefined,
-        topP: isNano ? clampNum(raw.topP, 0, 1) : undefined,
+        temperature: isNano && sampling ? clampNum(raw.temperature, 0, 2) : undefined,
+        topP: isNano && sampling ? clampNum(raw.topP, 0, 1) : undefined,
         outputFormat: raw.outputFormat === 'image' ? 'image' : 'both',
         prominentPeople: personOk && vertexOnly && IMG_PROMINENT.has(raw.prominentPeople) ? raw.prominentPeople : undefined,
         outputMimeType,

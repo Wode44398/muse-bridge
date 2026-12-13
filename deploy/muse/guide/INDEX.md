@@ -21,17 +21,17 @@
 |---|---|
 | [onboarding.md](onboarding.md) | 入门讲解：几档讲解各自怎么带（5 分钟快速上手、Claude Code 深入、dimensio 深入、管理员、手机），以及更新后怎么演示新功能 |
 | [01-access.md](01-access.md) | 打开与登录：公网地址、管理员令牌、账号密码、注册、扫码登录、换了地址要重新登录、切换账号（一台设备留着几个账号的登录、添加账号）与退出、主页（摆哪些入口、长按「从主页隐藏」、最多 8 个其余进「更多」）、安卓 App（下载、第一次连接、换地址、几台服务器来回切（账户卡里的「切换服务器」）、更新、旧版迁移）、iPhone、Windows 桌面客户端、语言和明暗 |
-| [02-claude-code.md](02-claude-code.md) | Claude Code 页：对话、项目（改名、归档全部）、临时对话、历史对话（搜索、归档、收藏带上子会话、折叠子会话）、模型和思考深度、权限模式（输入框左下角的圆环，和用量环合在一起）与批准卡、发送键（箭头发送 / 方块停止 / 带横线是稍后发送）、插话（「立即打断」「撤回」）与排队发消息、Esc 停止、往上翻不被拽回、附件与图片 / 视频预览、斜杠命令、会话消息通知、限额卡、会话协作（含和 dimensio 互相派活）、项目对话（协调者拆活、讨论串并行做、项目概览）、拉取请求（PR）、子 agent 调用策略（按难度档选模型）、交互图表、工作台（终端 / 文件 / 任务 / 审阅；卡片间拖缝调高度；终端和 dimensio 共用、浅色配色、「适配面板」）、worktree、引用对话、定时任务、调试模式 |
+| [02-claude-code.md](02-claude-code.md) | Claude Code 页：对话、项目（改名、归档全部）、临时对话、历史对话（搜索、归档、收藏带上子会话、折叠子会话）、模型和思考深度、权限模式（输入框左下角的圆环，和用量环合在一起）与批准卡、发送键（箭头发送 / 方块停止 / 带横线是稍后发送）、插话（「立即打断」「撤回」）与排队发消息、Esc 停止、往上翻不被拽回、附件与图片 / 视频预览、斜杠命令、会话消息通知、限额卡、会话协作（含和 dimensio 互相派活）、全 agent 协作（协作空间、工作组、主页协作通览）、项目对话（协调者拆活、讨论串并行做、项目概览）、拉取请求（PR）、子 agent 调用策略（按难度档选模型）、交互图表、速度档（Fast / Ultrafast）与运行速度（tok/s）、运行组件、工作台（记忆板、终端 / 文件 / 任务 / 审阅；卡片间拖缝调高度；终端和 dimensio 共用、浅色配色、「适配面板」）、worktree、引用对话、定时任务、调试模式 |
 | [03-dimensio.md](03-dimensio.md) | dimensio 页：设置（都在「设置 → dimensio」）、选模型和厂商、配 key（都在模型中心；成员现在网页上填不了自己的 key）、型号菜单（思考深度滑块、原地换服务）、附件（拖进输入框、小图预览）、卡片式工作区（和 Claude 同一套外壳，终端和 Claude 是同一个）、Fast mode、联网搜索、项目和访问范围、权限规则、记忆（含空闲时整理）、子 agent 和任务、和 Claude 互开子会话、工作区协同、拉取请求、后台任务通知、空闲压缩、产物文件 |
 | [04-files.md](04-files.md) | 文件：工作空间在哪、上传下载、新建 Markdown、压缩、隐藏项、显示方式与排序（列表 / 图标、电脑上的预览窗格与快速查看）、预览（统一查看器：前后翻、⋮ 菜单、各类文件能看到什么、Office 文件与 LibreOffice）、Markdown 编辑、把文件发给 AI、用插件应用打开文件、分享链接（文件 / 文件夹；对话快照没有入口） |
 | [05-customize.md](05-customize.md) | 扩展（设置 › 扩展）：技能、连接器、插件（装、配置、按 agent 启用、我自用 / 全服统一）、远程连接器授权（OAuth）与控制面板（连接 / 断开连接 / 工具权限）、自备 OAuth 应用（Gmail、Zoom）、Muse 上不能 OAuth 登录的几家（Figma 个人访问令牌、refresh_rejected）、官方市场、插件做成的应用（主页图标、Claude 侧栏的应用、要你同意的页面权限、「新建应用」）、功能扩展（内置功能开关，别动 Muse 关掉的几项；插件详情里的能力、用量、定时任务、插件日志） |
 | [06-users-admin.md](06-users-admin.md) | 多人使用与服务端控制台：邀请码、普通账号和完全信任账号的区别、单人 / 多人（控制台里只读，在 Muse 里说）、额度、管理员可见性（隐私）、给谁开 dimensio、Claude 账号（订阅号池）、服务控制、日志 |
-| [07-settings.md](07-settings.md) | 设置逐项说明：根页（分页卡片、插件、模型与接入、这台设备、服务器）、搜索、宽屏两栏、账户、Claude Code（订阅号池、子 agent 调用策略、项目对话、调试）、dimensio、Media Studio、模型中心（入口，详见 10）、Agent 接入、安卓 App、扩展 / 额度与注册 / 服务端控制台、通用（通知）、外观、主页（入口顺序与隐藏、新建应用）、页面权限（撤销插件页面的授权）、壁纸、设备（桌面客户端）、提交反馈、关于，以及桌面客户端里的设置 |
+| [07-settings.md](07-settings.md) | 设置逐项说明：根页（分页卡片、插件、模型与接入、协作、这台设备、服务器）、搜索、宽屏两栏、各分页最底下的「运行组件」、协作（协作空间的参与者、上限、协作调试）、账户（「用量」与「账户」两页、头像与显示名）、Claude Code（订阅号池、子 agent 调用策略、项目对话、调试）、dimensio、Media Studio、模型中心（入口，详见 10）、Agent 接入（密钥、bridge 连接器、手动登记的客户端）、安卓 App、扩展 / 额度与注册 / 服务端控制台、通用（通知）、外观、主页（入口顺序与隐藏、新建应用）、页面权限（撤销插件页面的授权）、壁纸、设备（桌面客户端）、提交反馈、关于，以及桌面客户端里的设置 |
 | [08-faq.md](08-faq.md) | 常见问题与现象速查：一直转圈、审核卡、地址变了、费用、数据放在哪、安全、备份、限制 |
-| [09-media-studio.md](09-media-studio.md) | Media Studio（默认关着，接替了以前的 Gemini · Vertex 扩展，Gemini 对话已下线）：打开、接模型（Vertex 的 Google 云凭据，或 OpenAI / OpenRouter / fal 等地址 + Key）、放行网站、测试报错对照、图像 / 视频 / 配音 / 音乐四个创作页、参数怎么调（值芯片、参数面板、恢复默认、记在本机）、各模型的设置、中转服务拒收的选项、作品栏与拖放、任务托盘、让 Claude / dimensio / 外部 agent 生成与「主动生成」、能生成哪几种与视频分辨率上限、内容安全过滤、成员怎么用、从旧版升级、费用 |
-| [10-model-hub.md](10-model-hub.md) | 模型中心（设置 → 模型中心，统一配模型服务的地方；Claude 订阅令牌和小米搜索 key 除外）：添加服务与识别模型、按模型给 Claude / dimensio / Media Studio、多把 Key 与冷却、测试、共享给成员、成员的「我的服务」、Vertex AI 对话模型与「检测」新型号、ChatGPT 订阅（登录 ChatGPT 账号用套餐额度）、服务商余额、在 Muse 上先放行网站、从旧版的「自定义 API」/ dimensio 模型服务自动迁移 |
-| [11-antigravity.md](11-antigravity.md) | Antigravity 页（可选、实验性，默认不装，没在真 Muse 上验证过）：怎么加（`set-agents …,agy`，不能单独装）、Google 登录（网页终端里跑 `~/.local/bin/agy`、贴回授权码、「我已登录，刷新」；设置里的「订阅号池」）、新对话与工作文件夹、侧栏（收藏 / 隐藏 / 彻底删除、搜正文）、模型与思考深度、右下角仪表（上下文 / 额度 / 运行模式）、运行模式与完全放行、批准卡与提问卡、插话与「稍后发送」、附件、子代理 / 多代理卡片、右侧工作区（文件 / 审阅 / 终端 / 代理 / 活动，没有浏览器）、能用的 bridge 工具、设置逐项、给完全信任成员开、限制（Google 额度、AES、内存、网站审核卡） |
-| [12-codex.md](12-codex.md) | Codex 页（OpenAI 的 agent；可选、实验性，默认不装，老部署升级也不自动加，没在真 Muse 上实测过）：怎么加 / 去掉（`set-agents …,codex` 或 `install --agents …,codex`，不能单独装；去掉后登录数据和程序留着）、运行组件下载（约 146 MB，失败只警告、bridge 启动时自己再下）、要批的网站（chatgpt.com、auth.openai.com、api.openai.com）、添加账号（ChatGPT 账号设备码登录——先在 ChatGPT「设置 › 安全」里打开设备码登录；或 API 密钥）、号池（共享给成员、停用、冻结、自动换号）、项目与线程、计划模式、斜杠命令、插话与稍后发送、模型与强度、权限三档、审批卡与提问卡、生图与产物、右侧工作区（更改 / 终端 / 文件，没有浏览器）、插件与技能、设置逐项、给完全信任成员开、限制（成员沙盒 bubblewrap 没实测）、常见报错 |
+| [09-media-studio.md](09-media-studio.md) | Media Studio（默认关着，接替了以前的 Gemini · Vertex 扩展，Gemini 对话已下线）：打开、接模型（Vertex 的 Google 云凭据，或 OpenAI / OpenRouter / fal 等地址 + Key）、放行网站、测试报错对照、图像 / 视频 / 配音 / 音乐四个创作页、参数怎么调（值芯片、参数面板、恢复默认、记在本机）、失败后「继续查询」、各模型的设置、中转服务拒收的选项、作品栏与拖放、任务托盘、让 Claude / dimensio / 外部 agent 生成与「主动生成」、能生成哪几种与视频分辨率上限、内容安全过滤、成员怎么用、从旧版升级、费用 |
+| [10-model-hub.md](10-model-hub.md) | 模型中心（设置 → 模型中心，统一配模型服务的地方；Claude 订阅令牌除外）：添加服务与识别模型（快捷卡里的 Vertex AI、ChatGPT 订阅）、按模型给 Claude / dimensio / Media Studio、多把 Key 与冷却、测试、共享给成员、成员的「我的服务」、Vertex AI 对话模型与「检测」新型号、ChatGPT 订阅（登录 ChatGPT 账号用套餐额度）、服务商余额、搜索资源（四家 agent 共用的搜索源池、接管策略、搜索源的出站代理开关）、在 Muse 上先放行网站、从旧版的「自定义 API」/ dimensio 模型服务自动迁移 |
+| [11-antigravity.md](11-antigravity.md) | Antigravity 页（可选、实验性，默认不装，没在真 Muse 上验证过）：怎么加（`set-agents …,agy`，不能单独装）、Google 登录（网页终端里跑 `~/.local/bin/agy`、贴回授权码、「我已登录，刷新」；设置里的「订阅号池」）、新对话与工作文件夹、侧栏（收藏 / 隐藏 / 彻底删除、搜正文）、模型与思考深度、右下角仪表（上下文 / 额度 / 运行模式）、运行模式与完全放行、批准卡与提问卡、插话与「稍后发送」、附件、子代理 / 多代理卡片、右侧工作区（文件 / 审阅 / 终端 / 代理 / 活动，没有浏览器）、能用的 bridge 工具、设置逐项（运行组件）、给完全信任成员开（守卫放行哪些工具）、限制（Google 额度、AES、内存、网站审核卡） |
+| [12-codex.md](12-codex.md) | Codex 页（OpenAI 的 agent；可选、实验性，默认不装，老部署升级也不自动加，没在真 Muse 上实测过）：怎么加 / 去掉（`set-agents …,codex` 或 `install --agents …,codex`，不能单独装；去掉后登录数据和程序留着）、运行组件下载（约 146 MB，失败只警告、bridge 启动时自己再下）与自动跟新版（每 6 小时查一次，GPT-6.3 Astra 要新版）、要批的网站（chatgpt.com、auth.openai.com、api.openai.com、releases.openai.com）、添加账号（ChatGPT 账号设备码登录——先在 ChatGPT「设置 › 安全」里打开设备码登录；或 API 密钥）、号池（共享给成员、停用、冻结、自动换号）、项目与线程（项目行菜单、拖动排序）、计划模式、按住说话发语音、速度档、强度拉条（Ultra、Persistent）、斜杠命令、插话与稍后发送、模型与强度、权限三档、审批卡与提问卡、生图与产物、右侧工作区（更改 / 终端 / 文件，没有浏览器）、插件与技能、设置逐项、给完全信任成员开、限制（成员沙盒 bubblewrap 没实测）、常见报错 |
 
 ## 按问题找章节
 
@@ -54,7 +54,7 @@
 | 收不到通知、通知太多、每个会话一条通知、横幅、提示音、浏览器通知权限 | 02-claude-code.md「Claude 在干活的时候」里的「会话消息通知」；开关：07-settings.md「通用」 |
 | 插件能做什么（拦命令、自动批准、改写消息、加工具 / 模型 / 通知渠道 / 外部登录、主页卡片和菜单项、工作区卡片、给项目 / 文件夹换外观和加菜单项、要求本人批准） | 05-customize.md「功能扩展」 |
 | 社区插件市场、「官方 / 社区」、「未经人工审核」、含服务端代码的风险确认、插件被下架、把自己的插件「发布到社区」、GitHub 登录码 | 05-customize.md「社区插件市场」 |
-| 官方插件市场里有哪些插件：安卓模拟器、「安卓」卡、Claude 协作工作空间（和 Antigravity 共用文件夹）、Gemini 网页版、QQ 机器人；「本机模型」「空白模式」插件、Claude 输入框里的运行模式（Muse 上没有） | 05-customize.md「官方插件市场里现在有的几个，在 Muse 上的情况」 |
+| 官方插件市场里有哪些插件：安卓模拟器、「安卓」卡、Claude 协作工作空间（已被全 agent 协作取代）、Gemini 网页版、QQ 机器人；「本机模型」「空白模式」插件、Claude 输入框里的运行模式（Muse 上没有） | 05-customize.md「官方插件市场里现在有的几个，在 Muse 上的情况」 |
 | 选中文字的颜色变了、右键菜单（复制为 Markdown、引用回复、在网上搜索）、手机长按选字的墨色和放大镜、改回系统的文字选择 | 01-access.md「选中文字、右键菜单」「手机上的操作习惯」；开关：07-settings.md「通用」 |
 | 开机动画、月桥门洞、打开 App 时的动画能不能跳过；主页方块「在新标签页中打开」/ 独立窗口；安卓 App 名字变成 Bridge | 01-access.md |
 | 插件应用、主页上多了个图标、「新建应用」、应用要「以你的身份和 Claude 对话」/ 读写文件的授权框、撤销授权、页面权限、文件菜单里的「用…打开」 | 05-customize.md「插件做成的应用」；设置：07-settings.md「主页」「页面权限」 |
@@ -68,10 +68,16 @@
 | 服务 / VM 重启后对话自己接着跑、「这一轮被中断」、「正在同步状态…」 | 02-claude-code.md「Claude 在干活的时候」；开关：07-settings.md「Claude Code」 |
 | 撞上 5 小时限额、限额卡、自动继续、用量环不准 | 02-claude-code.md「用量」；08-faq.md |
 | Claude 另开子会话、会话之间发消息、相关会话、建议的任务 | 02-claude-code.md「会话协作」 |
+| 让 Claude 和 dimensio（或 Antigravity、Codex）在同一个文件夹里互相派活、协作空间、设为协作空间、工作组、新建目标、规划者、主页协作通览、协作调试、共用记忆 | 02-claude-code.md「全 agent 协作」；设置项：07-settings.md「协作」 |
+| 模型菜单里的闪电图标、Fast / Ultrafast、tok/s、运行中换推理强度 | 02-claude-code.md「模型、思考深度」；dimensio：03-dimensio.md |
+| 设置里的「运行组件」、看 Claude / dimensio / Antigravity / Codex 的版本、检查更新、为什么 Claude 没有更新按钮 | 07-settings.md；Codex 自动跟新版：12-codex.md「运行组件：自动跟新版」 |
 | 拉取请求（PR）、合并、自动修复、gh 没登录 | 02-claude-code.md「拉取请求」 |
 | 对话里的交互图表、新对话落地页的用量统计 | 02-claude-code.md |
 | 接 DeepSeek / Kimi / OpenRouter 等别家模型、Qwen4 Max、GPT-6.2、保存后列表没刷新、手动添加的新模型自动「探测能力」、「自定义 API」去哪了、一个服务给 Claude 和 dimensio 一起用、多把 Key 轮换、管理员把服务共享给成员、成员菜单里的「管理员共享」、升级后某个模型不见了 | 10-model-hub.md；Muse 要做的：先 `allow-sites <接口地址>`（`../MUSE.md` 4.5） |
 | Agent 密钥、让别的 agent / Muse 经 HTTP 操作 Muse Bridge、`/agent` | 07-settings.md「Agent 接入」；Muse 自己怎么用：`../MUSE.md` 4.8 |
+| 把 Muse Bridge 加成 claude.ai / Muse 的自定义连接器（MCP）、`/mcp` 地址、客户端编号（`bcl_`）、手动登记的客户端、完全访问、完全放行、吊销连接器授权 | 07-settings.md「bridge 连接器」；Muse 要注意的：`../MUSE.md` 4.8 |
+| 联网搜索用哪家、搜索资源、Tavily / 博查 / Exa / Brave / Serper / SearXNG、搜索源连不上（走 bridge 出站代理）、小米搜索要按量 key | 10-model-hub.md「搜索资源」；Muse 要做的：`../MUSE.md` 4.5 |
+| 账户页改了、头像、显示名、四家合计的用量统计、导出 CSV | 07-settings.md「账户」 |
 | Antigravity、agy、Google 的 agent、怎么加 / 去掉、能不能只装它 | 11-antigravity.md；Muse 要做的：`../MUSE.md` 4.10 |
 | Antigravity 没登录、「尚未登录 Antigravity 账号」、授权码、「我已登录，刷新」、「未检测到 Antigravity CLI」、Antigravity 订阅号池 / 添加 Google 账号、号池加的号对话里用不上（Issue #10，v0.17.0 有修复、Muse 上未实测）、成员的 Antigravity 没登录 | 11-antigravity.md「登录」「常见提示」 |
 | 模型中心的服务给 Antigravity 用（「添加到」里点 Antigravity） | 10-model-hub.md「给 Antigravity 用」 |

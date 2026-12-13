@@ -50,7 +50,7 @@ export default {
   "不再允许读这个目录": "Revoke access to this folder",
   "不再允许读": "Revoke access",
   "离开模式": "Away mode",
-  "开着：提问按合理默认继续并写明假设，要批准的调用直接拒，计划留着等你。发新消息自动关。":
+  "开启时：提问按合理默认继续并写明假设，需要批准的调用直接拒绝，计划保留待审。发送新消息后自动关闭。":
     "On. Questions proceed with reasonable defaults and stated assumptions, calls that need approval are denied, and plans wait for you. Turns off when you send a new message.",
   "开着：提问按合理默认继续并写明假设，要批准的调用直接放行，计划直接批准开工。发新消息自动关。":
     "On. Questions proceed with reasonable defaults and stated assumptions, calls that need approval go ahead, and plans are approved and started. Turns off when you send a new message.",
@@ -60,7 +60,7 @@ export default {
   // ── ModelMenu：型号 / 思考深度 / 切换模型服务 ──
   "模型": "Model",
   "思考深度": "Effort",
-  "输出更快，按更高单价计费": "Faster output, billed at a higher rate",
+  "速度": "Speed",
   "开关::开启": "On",
   "开关::关闭": "Off",
   "切换模型服务…": "Switch provider…",
@@ -80,6 +80,7 @@ export default {
   "添加 ({n})": "Add ({n})",
   "添加": "Add",
   "添加方式": "Add from",
+  "照片和视频": "Photos & videos",
   "选文件": "Choose files",
   "选文件夹": "Choose folder",
   "上传中": "Uploading…",

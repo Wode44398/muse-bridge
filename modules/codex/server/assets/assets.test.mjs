@@ -119,6 +119,22 @@ test('目录表：从合成的 asar 里认字体、吉祥物（取最高版本�
   assert.deepEqual(Object.keys(again.lottie), ['hello']);
 });
 
+test('26.1123 起素材在 webview.asar：优先读它；同版本吉祥物取整张图而不是一行预览', async (tt) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'cx-webview-'));
+  tt.after(() => { _setAssetSourceForTest(null, null); rmSync(dir, { recursive: true, force: true }); });
+  writeAsar(path.join(dir, 'app.asar'), { 'package.json': '{}' });
+  writeAsar(path.join(dir, 'webview.asar'), {
+    'webview/assets/OpenAISans-Semibold.ab12.woff2': 'FONT-SB',
+    'webview/assets/codex-spritesheet-v6.aa.webp': 'FULL-SHEET-BIGGER',
+    'webview/assets/codex-spritesheet-v6.bb.webp': 'ROW',
+  });
+  _setAssetSourceForTest(dir, path.join(dir, 'cache'));
+  const idx = await assetIndex();
+  assert.deepEqual(idx.fonts, ['OpenAISans-Semibold']);
+  assert.equal(String(await readAsset('font', 'OpenAISans-Semibold')), 'FONT-SB');
+  assert.equal(String(await readAsset('pet', 'codex')), 'FULL-SHEET-BIGGER');
+});
+
 test('没有桌面版：空清单、取素材 404', async (tt) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'cx-noassets-'));
   tt.after(() => { _setAssetSourceForTest(null, null); rmSync(dir, { recursive: true, force: true }); });

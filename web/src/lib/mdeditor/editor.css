@@ -17,7 +17,8 @@
   font-size: 16px; line-height: 1.72;
 }
 .mde .cm-content {
-  max-width: 760px; margin: 0 auto; padding: 14px 20px 72px;
+  /* 上内边距：宿主把顶部控件浮在正文上时（查看器的浮起顶栏）经 --mde-inset-top 让出起始位置 */
+  max-width: 760px; margin: 0 auto; padding: var(--mde-inset-top, 14px) 20px 72px;
   caret-color: var(--md-accent); word-break: break-word;
   /* content 是 flex 子项，默认 min-width:auto 会被宽 widget（表格/KaTeX/长图）的最小内容宽度一路
      撑上来，窄栏里整篇正文跟着变宽、右边被裁掉。归零后宽东西交给各自的 overflow-x 横滚 */
@@ -33,6 +34,8 @@
 .mde :is(.mde-line-callout, .mde-line-mathsrc, .mde-line-fm) { padding-top: 1px; padding-bottom: 1px; }
 .mde .cm-cursor { border-left-color: var(--md-accent); border-left-width: 2px; }
 .mde .cm-selectionBackground, .mde ::selection { background: var(--md-accent-soft); }
+/* 触屏选区画成墨的时候（touchInk.js）：浏览器自己的选区底色收掉，不叠两层 */
+.mde .cm-editor[data-ink-on] ::selection, .mde .cm-editor[data-ink-on] .cm-selectionBackground { background: transparent; }
 
 /* ———— 源码 token（高亮 tag class，两种模式共用） ———— */
 .mde .mde-t-h { font-weight: 700; }

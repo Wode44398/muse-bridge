@@ -82,20 +82,20 @@ test("P8: notify only for waits that are new, only when nobody is looking — th
 
   // 锁屏时新出现的等待 → 系统通知；正文是终态事实（带工具名，不带命令）
   const locked = noticeFor(state, status("s1", true, { kind: "permission", id: "c1", tool: "Bash" }), view({ hidden: true }));
-  assert.deepEqual(locked, { system: { title: "dimensio · 在等你批准", text: "「修登录页」在等你批准（Bash）" } });
+  assert.deepEqual(locked, { system: { title: "dimensio · 待批准", text: "「修登录页」待批准（Bash）" } });
   // 同一张卡不发第二次
   assert.equal(noticeFor(state, status("s1", true, { kind: "permission", id: "c1", tool: "Bash" }), view({ hidden: true })), null);
   // 正看着这个会话：不发（修前前台会话撞上提问什么都不发，现在是有意不发——卡片就在眼前）
   assert.equal(noticeFor(state, status("s2", true, { kind: "ask", id: "c2" }), view({ foregroundId: "s2" })), null);
   // 页面可见、看的是别的会话、这个会话没挂直播 → 应用内提示
   assert.deepEqual(noticeFor(state, status("s3", true, { kind: "plan", id: "c3" }), view({ foregroundId: "s2" })), {
-    toast: "「修登录页」提交了计划，等你审",
+    toast: "「修登录页」的计划待批准",
   });
   // 挂着直播的后台会话：归约器自己会提示，这里不重复
   assert.equal(noticeFor(state, status("s4", true, { kind: "ask", id: "c4" }), view({ residentIds: new Set(["s4"]) })), null);
   // 跑完：锁屏时系统通知
   noticeFor(state, status("s5", true), view());
   assert.deepEqual(noticeFor(state, status("s5", false), view({ hidden: true })), {
-    system: { title: "dimensio · 完成", text: "「修登录页」这一轮跑完了" },
+    system: { title: "dimensio · 已完成", text: "「修登录页」已完成" },
   });
 });

@@ -24,6 +24,7 @@
   import ClaudeWorkingMark from '../ClaudeWorkingMark.svelte';
   import ClaudeSpriteMark from '../ClaudeSpriteMark.svelte';
   import { t } from '../../lib/i18n.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   let { wide = false } = $props();
 
@@ -47,14 +48,28 @@
           const kind = toolTaskKind(tl);
           if (!kind) continue;
           const task = tl.task;
-          const status = task && task.taskId && holdIds.has(task.taskId) ? 'running' : toolTaskStatus(tl);
-          const rec = { tool: tl, kind, status, running: status === 'running', startedAt: (task && task.startedAt) || 0, endedAt: (task && task.endedAt) || 0, key: tl.id || ('i' + i), index: i };
+          const status = toolTaskStatus(tl);
+          const rec = { tool: tl, kind, status, running: status === 'running', holdActive: false, startedAt: (task && task.startedAt) || 0, endedAt: (task && task.endedAt) || 0, key: tl.id || ('i' + i), index: i };
           const dup = tl.id ? at.get(tl.id) : undefined;
           if (dup !== undefined) { rec.index = out[dup].index; out[dup] = rec; continue; }
           if (tl.id) at.set(tl.id, out.length);
           out.push(rec);
           i++;
         }
+      }
+    }
+    // 同一 taskId 可能因 SendMessage 恢复出现多条历史/本轮工具行：只把最新那条按 bg_hold 电平标成 running，
+    // 避免把之前已 Completed / Failed / Stopped 的旧调用一起拖进 Running 分组。
+    if (holdIds.size) {
+      const latestByTask = new Map();
+      for (let k = 0; k < out.length; k++) {
+        const tid = out[k].tool?.task?.taskId;
+        if (tid && holdIds.has(tid)) latestByTask.set(tid, k);
+      }
+      for (const k of latestByTask.values()) {
+        out[k].status = 'running';
+        out[k].running = true;
+        out[k].holdActive = true;
       }
     }
     return out;
@@ -111,7 +126,7 @@
         name: x.taskType === 'local_bash' ? 'Bash' : 'Task',
         status: 'running',
         input: null,
-        task: { taskId: x.taskId, taskType: x.taskType, description: x.description || x.command || '', command: x.command || '', status: 'running', startedAt: 0, progress: [] },
+        task: { taskId: x.taskId, taskType: x.taskType, description: x.description || x.command || '', command: x.command || '', model: x.model || '', effort: x.effort || '', status: 'running', startedAt: 0, progress: [] },
       },
     }));
   });
@@ -132,6 +147,8 @@
     return it ? it.key : '';
   });
   let flashKey = $state('');
+  // 同一次定位只滚一次：从转录视图返回时这个 effect 会因 tasksAgent 变化重跑，不能每次返回都再滚去那张卡
+  let focusDoneSeq = 0;
   $effect(() => {
     const f = dock.tasksFocus;
     if (!f) return;
@@ -140,6 +157,11 @@
     // 被 Clear 掉的任务又被点开 → 放回列表
     if (clearedKeys.includes(key)) clearedKeys = clearedKeys.filter((k) => k !== key);
     if (dock.tasksAgent) return;   // 压着转录视图时列表没挂，等回到列表再滚
+    if (f.seq === focusDoneSeq) return;
+    focusDoneSeq = f.seq;
+    // 从列表里点进去再返回的：回到原来的位置（下面的恢复 effect 负责）；在转录里又从对话点了别的任务的，以新定位为准
+    if (savedScroll && savedScroll.seq === f.seq) return;
+    savedScroll = null;
     flashKey = key;
     tick().then(() => {
       if (!listEl) return;
@@ -160,10 +182,27 @@
     return list.find((e) => e && e.type === 'workflow_agent' && e.index === av.wf.index) || av.wf;
   });
   const avTitle = $derived(av ? (avWf ? String(avWf.label || 'Agent') : toolTaskTitle(av.tool)) : '');
-  function openAgent(tool, wf) { dock.tasksAgent = { tool, wf }; }
+  // 压上转录视图时任务列表整块卸载，返回时重新挂载会从顶部开始：点进去之前记下滚动位置，回来原样放回
+  let savedScroll = null;
+  function openAgent(tool, wf) {
+    savedScroll = listEl ? { y: listEl.scrollTop, seq: dock.tasksFocus ? dock.tasksFocus.seq : 0 } : null;
+    dock.tasksAgent = { tool, wf, from: 'list' };
+  }
+  // 系统返回：从任务列表点进来的转录，退回列表。从对话里直接点开的那种（lib/dock/claude 的 openTaskDetail）不占这一层——
+  // 人是从对话过来的，返回该回对话（收起工作区），不是先去一趟他没看过的列表
+  $effect(() => { if (av?.from === 'list') return pushBackLayer(backToTaskList, { name: 'task-transcript' }); });
+  $effect(() => {
+    if (av || !listEl || !savedScroll) return;
+    const el = listEl;
+    const y = savedScroll.y;
+    tick().then(() => {
+      savedScroll = null;
+      if (el.isConnected) el.scrollTop = y;
+    });
+  });
 </script>
 
-<div class="tp">
+<div class="tp" data-stage="tasks.panel">
   {#if av}
     <div class="tp-subhead">
       <button type="button" class="tp-back" aria-label={t('返回任务列表')} onclick={backToTaskList}>
@@ -220,9 +259,11 @@
               {#each running as it (it.key)}
                 <div class="tp-item" data-task-key={it.key}>
                   {#if it.kind === 'workflow'}
-                    <WorkflowDetail tool={it.tool} focused={flashKey === it.key} onAgent={(a) => openAgent(it.tool, a)} />
+                    <WorkflowDetail tool={it.tool} focused={flashKey === it.key} onAgent={(a) => openAgent(it.tool, a)}
+                      onStop={canStop && it.tool.task?.taskId ? () => stopTask(it.tool.task.taskId) : undefined} />
                   {:else}
                     <TaskRow tool={it.tool} focused={flashKey === it.key}
+                      statusOverride={it.holdActive ? 'running' : undefined}
                       onTranscript={it.kind === 'agent' ? () => openAgent(it.tool, null) : undefined}
                       onStop={canStop && it.tool.task?.taskId ? () => stopTask(it.tool.task.taskId) : undefined} />
                   {/if}

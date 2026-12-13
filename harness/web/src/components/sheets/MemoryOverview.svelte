@@ -101,7 +101,7 @@
   <MemoryStats {counts} picked={lane} onpick={(l) => (lane = l)} />
 
   {#if todo.length}
-    <Group title={t("等你处理")}>
+    <Group title={t("待处理")}>
       {#snippet aside()}<span class="count">{todo.length}</span>{/snippet}
       {#each todoShown as row, i (row.b.ws + row.m.id)}
         <button class="todo" in:rise|global={{ y: 6, delay: Math.min(i, 8) * 25 }} onclick={() => onopen(row.b, row.m.id)}>

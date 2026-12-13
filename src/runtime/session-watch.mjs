@@ -149,8 +149,19 @@ async function pruneGone(group) {
   });
 }
 
+// 演出实例不看目录：transcript 全由演员写，写完当场调 publishTouch（同一条事件）。目录事件要过 400ms 真实时间的去抖，
+// 逐帧录制时它会随机落在某一帧上，同一份剧本两次录出来的侧栏刷新时机不一样。
+const STAGE = process.env.BRIDGE_STAGE === '1';
+
+/** 不经目录监视、直接播一条 session.touch（演出台的 transcript 写手用）。 */
+export function publishTouch(key, sessionId, mtime) {
+  invalidateSessionFiles();
+  busPublish(key, { type: 'session.touch', sessionId, mtime, live: !!findGenBySession(key, sessionId) });
+}
+
 // 订阅总线时调用。同一个 key 多条连接共用一组 watcher，引用计数。
 export function watchSessions(key, ctx) {
+  if (STAGE) return () => {};
   let group = _groups.get(key);
   if (!group) {
     group = makeGroup(key, ctx);

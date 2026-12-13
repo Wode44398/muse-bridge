@@ -139,7 +139,7 @@ test('OpenAI 请求翻译：系统 / 工具调用 / 工具结果 / 图片 / reas
 const K = await import('./runtime/claude-model-knowledge.mjs');
 
 test('识别：非对话模型 / 型号表 / 接口元数据 / 协议决定思考写法', () => {
-  for (const id of ['mimo-v2.5-asr', 'mimo-v2.5-tts-voiceclone', 'text-embedding-3-small', 'whisper-1', 'bge-reranker-v2', 'gpt-image-1']) assert.equal(K.guessKind(id), 'other', id);
+  for (const id of ['mimo-v2.5-asr', 'mimo-v2.5-tts-voiceclone', 'text-embedding-3-small', 'whisper-1', 'bge-reranker-v2', 'gpt-image-1', 'gpt-live-1', 'gpt-live-1.1']) assert.equal(K.guessKind(id), 'other', id);
   for (const id of ['mimo-v2.6-pro', 'deepseek-flash', 'qwen3.8-max', 'gpt-5', 'claude-opus-5-5', 'k3']) assert.equal(K.guessKind(id), 'chat', id);
   const a = K.guessModel('mimo-v2.6-pro', { protocol: 'anthropic' });
   assert.equal(a.contextWindow, 1_000_000);
@@ -929,7 +929,9 @@ test('插件服务（12-04 本机模型）：请求带 x-bridge-agent: claude；
     const types = ev.map((e) => e.type);
     assert.deepEqual(types.slice(0, 3), ['message_start', 'ping', 'ping'], '第一行注释先补 message_start，每行注释一个 ping');
     assert.equal(types.filter((t) => t === 'message_start').length, 1, '真正的首块不再重复发 message_start');
-    assert.equal(ev[0].message.usage.input_tokens, 0);
+    // 12-06：message_start 带输入粗估（CLI 回复进行中的 token 数靠它），真实用量仍在 message_delta
+    assert.ok(ev[0].message.usage.input_tokens > 0, 'message_start 填输入粗估');
+    assert.equal(ev[0].message.usage.output_tokens, 0);
     assert.equal(ev.filter((e) => e.delta && e.delta.type === 'text_delta').map((e) => e.delta.text).join(''), '你好');
     assert.equal(types.at(-1), 'message_stop');
     assert.equal(up.seen.at(-1).headers['x-bridge-agent'], 'claude');
@@ -995,4 +997,70 @@ test('模型菜单（12-04 本机模型）：customModelsView 给本机型号带
     const cat = P.subagentModelCatalog(P.HOST_OWNER).filter((m) => m.pid === pid);
     assert.ok(cat.every((m) => !('loaded' in m)));
   } finally { svc.dispose(); }
+});
+
+test('速度档（12-12）：模型中心官方 OpenAI 型号带 speeds 进菜单；代理按 .f / .u 把型号名拼成 @fast / @ultrafast，型号没有这一档 / 换到别的服务不拼；官方 Anthropic 的 .u 按 Fast', async () => {
+  const S = await import('./runtime/model-services.mjs');
+  const up = await fakeUpstream((req, res) => {
+    if (req.url.endsWith('/v1/messages')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'OK' }], usage: { input_tokens: 1, output_tokens: 1 } }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1 } }));
+  });
+  const svc = S.provideModelService('speed-hub', '模型中心', {
+    protocol: 'openai', baseUrl: up.url + '/v1', apiKey: 'k', authStyle: 'bearer', agents: ['claude'],
+    models: [{ id: 'gpt-6.2-astra', speeds: ['fast', 'ultrafast'] }, { id: 'gpt-6.3-astra', speeds: ['fast'] }, { id: 'plain-m' }, { id: 'weird-m', speeds: ['ludicrous'] }],
+  });
+  const other = S.provideModelService('speed-hub', '模型中心', { id: 'two', protocol: 'openai', baseUrl: up.url + '/v1', apiKey: 'k2', agents: ['claude'], models: [{ id: 'gpt-6.1-sol', speeds: ['fast', 'ultrafast'] }] });
+  P._fastHostForTests('127.0.0.1');
+  X._resetFastForTests();
+  try {
+    const pid = 'p-' + S.serviceHash('speed-hub', 'default', 10);
+    const view = P.customModelsView().filter((m) => m.provider === pid);
+    assert.deepEqual(view.map((m) => [m.id.split(':').pop(), m.speeds]),
+      [['gpt-6.2-astra', ['fast', 'ultrafast']], ['gpt-6.3-astra', ['fast']], ['plain-m', []], ['weird-m', []]]);
+    assert.ok(view.every((m) => m.fast === false), 'OpenAI 型号不算 fast mode（那是 Anthropic 的 speed 头）');
+
+    const prov = P.findProvider(pid, P.HOST_OWNER);
+    const model = (id) => prov.models.find((m) => m.id === id);
+    const ask = async (env, name) => {
+      const r = await fetch(env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: name, max_tokens: 100, messages: [{ role: 'user', content: 'hi' }] }) });
+      assert.equal(r.status, 200);
+      return up.seen.at(-1).body.model;
+    };
+    const envU = await X.providerEngineEnv({}, { provider: prov, model: model('gpt-6.2-astra'), effort: '', speed: 'ultrafast' });
+    assert.ok(envU.ANTHROPIC_BASE_URL.includes(`/p/${pid}/-.u/gpt-6.2-astra`));
+    assert.equal(await ask(envU, 'gpt-6.2-astra'), 'gpt-6.2-astra@ultrafast');
+    // 同一服务里的别的型号（后台小任务 / 子 agent 点名）：它的 speeds 里没有 Ultrafast 就不拼
+    assert.equal(await ask(envU, 'gpt-6.3-astra'), 'gpt-6.3-astra');
+    // 换到别的服务（pick.routed）：哪怕那边有这一档也不拼
+    assert.equal(await ask(envU, 'gpt-6.1-sol'), 'gpt-6.1-sol');
+
+    const envF = await X.providerEngineEnv({}, { provider: prov, model: model('gpt-6.2-astra'), effort: '', speed: 'fast' });
+    assert.ok(envF.ANTHROPIC_BASE_URL.includes('/-.f/'));
+    assert.equal(await ask(envF, 'gpt-6.2-astra'), 'gpt-6.2-astra@fast');
+    assert.equal(await ask(envF, 'gpt-6.3-astra'), 'gpt-6.3-astra@fast');
+
+    const envP = await X.providerEngineEnv({}, { provider: prov, model: model('plain-m'), effort: '', speed: 'fast' });
+    assert.equal(await ask(envP, 'plain-m'), 'plain-m', '没有速度档的型号不拼');
+    const envS = await X.providerEngineEnv({}, { provider: prov, model: model('gpt-6.2-astra'), effort: '' });
+    assert.ok(!/\.[fu]\//.test(envS.ANTHROPIC_BASE_URL));
+    assert.equal(await ask(envS, 'gpt-6.2-astra'), 'gpt-6.2-astra', 'Standard 不拼');
+
+    // 官方 Anthropic 服务只有 Fast：路径 .u 也按 Fast 带 speed 头
+    const ap = P.createProvider({ name: 'Anth', baseUrl: up.url, apiKey: 'k', compat: { useProxy: false }, models: [{ id: 'claude-opus-5-5' }] });
+    const aprov = P.getProvider(ap.id);
+    assert.deepEqual(P.customSpeeds(aprov, aprov.models[0]), ['fast']);
+    const envA = await X.providerEngineEnv({}, { provider: aprov, model: aprov.models[0], effort: '', speed: 'ultrafast' });
+    await ask(envA, 'claude-opus-5-5');
+    assert.equal(up.seen.at(-1).body.speed, 'fast');
+    assert.match(up.seen.at(-1).headers['anthropic-beta'], /fast-mode-2026-02-01/);
+    // 老写法 fast: true 照旧是 .f
+    const envOld = await X.providerEngineEnv({}, { provider: aprov, model: aprov.models[0], effort: 'high', fast: true });
+    assert.ok(envOld.ANTHROPIC_BASE_URL.includes('/high.f/'));
+    P.deleteProvider(ap.id);
+  } finally { svc.dispose(); other.dispose(); up.close(); X._resetFastForTests(); }
 });

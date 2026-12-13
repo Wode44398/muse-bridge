@@ -16,8 +16,12 @@
   import { toolVerb, morphText } from '../../lib/toolVerbs.js';
   import { taskRunning } from '../../lib/taskModel.js';
   import { glyph } from '../../lib/claudeIcons.js';
-  import { childByTitle, resolveSessionRef, sessionTitle } from '../../lib/sessionFamily.svelte.js';
+  import { sessionTarget, sessionTitle } from '../../lib/sessionFamily.svelte.js';
   import { openSession } from '../../lib/chat.svelte.js';
+  import { openAgentSession } from '../../lib/collab/open.js';
+  import { hub } from '../../lib/collab/hub.svelte.js';
+  import { agentName } from '../../lib/collab/agents.js';
+  import AgentTile from './workspace/AgentTile.svelte';
   import { session } from '../../lib/state.svelte.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
   import ToolCard from './ToolCard.svelte';   // 插件工具的结果卡片（render:'card'，lib/toolCard）
@@ -57,13 +61,19 @@
   const ue = $derived(B && !stopped && le ? d.failedVerb : undefined);
   const verbText = $derived(ce ?? (V ? d.runningVerb : (ue ?? d.verb)));
   const showMeta = $derived(!!d.meta && !ce);
-  // 会话协作工具：meta 指向的会话（派生出的子会话按标题找；发消息 / 读会话按 to 找），找得到就能点过去
-  const refId = $derived.by(() => {
-    const r = d.sessionRef;
-    if (!r || IS_CSNAP) return '';
-    return r.title ? childByTitle('', r.title) : resolveSessionRef(session.id, r.to);
-  });
-  const refLabel = $derived(d.sessionRef && d.sessionRef.to ? (sessionTitle(refId, '') || d.meta) : d.meta);
+  // 会话协作工具：meta 指向的会话（派生出的子会话按标题找；发消息 / 读会话按 to 找），找得到就能点过去。
+  // 跨 agent（12-06）：别家的会话（'agy:<id>'、自动开的、按 name 找到的）点了进那一家分页的那条会话，meta 前带那一家的标志；
+  // 'grp_…' 显示那个工作组的目标、'call_…' 只显示——两种都不可点。Claude 自己的会话照旧在本页打开。
+  // start_session 开出来的别家会话按这一行的调用号（tool.id）精确对上；按标题回退只在同一家里找。
+  const target = $derived(d.sessionRef && !IS_CSNAP ? sessionTarget(session.id, d.sessionRef, tool.id || '') : null);
+  const refId = $derived(target && target.id ? target.id : '');
+  const refAgent = $derived(target && target.agent && target.agent !== 'claude' ? target.agent : '');
+  const groupGoal = $derived(target && target.group ? (hub.groups.find((g) => g && g.id === target.group)?.goal || '') : '');
+  const refLabel = $derived(groupGoal || (d.sessionRef && d.sessionRef.to && refId ? (sessionTitle(refId, '') || d.meta) : d.meta));
+  function openRef(e) {
+    e.stopPropagation();
+    if (refAgent) openAgentSession({ agent: refAgent, sessionId: refId }); else openSession(refId);
+  }
   const metaPrimary = $derived(!!(d.metaIsPath || d.metaIsCode));
   const danger = $derived(!V && B && !stopped && !interrupted && !rejected);
   const tail = $derived(V || (!stopped && !interrupted)
@@ -121,12 +131,15 @@
   function onKey(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }
 </script>
 
-<div class="wrap" class:ingroup={inGroup}>
+<div class="wrap" data-stage="card.tool" data-stage-key={tool.id} class:ingroup={inGroup}>
   <div class="row" class:expandable={expandable} role="button" tabindex="0" aria-expanded={expandable ? open : undefined} onclick={toggle} onkeydown={onKey}>
     <span class="verb" class:cl-shine={V} class:danger={danger} class:trunc={!!ce} class:nowrap={!ce} use:morphText={verbText}>{verbText}</span>
     {#if showMeta}
+      {#if refAgent}<span class="ag" title={agentName(refAgent)}><AgentTile agent={refAgent} size={16} clawd /><span class="sr-only">{agentName(refAgent)}</span></span>{/if}
       {#if refId}
-        <button class="meta pri trunc sref" title={refLabel} onclick={(e) => { e.stopPropagation(); openSession(refId); }}>{refLabel}</button>
+        <button class="meta pri trunc sref" title={refLabel} onclick={openRef}>{refLabel}</button>
+      {:else if groupGoal}
+        <span class="meta pri trunc" title={d.meta}>{groupGoal}</span>
       {:else if d.metaHref}
         <a class="meta pri trunc" href={d.metaHref} target="_blank" rel="noreferrer" onclick={(e) => e.stopPropagation()}>{d.meta}</a>
       {:else}
@@ -185,6 +198,8 @@
   .sref { font: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; min-width: 0; }
   @media (hover: hover) { .sref:hover { text-decoration: underline; text-underline-offset: 3px; } }
   .tail { flex: none; }
+  /* 别家的会话：meta 前一枚连接器方块（同会话消息卡），和动词之间多空一点 */
+  .ag { flex: none; display: inline-flex; line-height: 0; margin: 0 1px 0 2px; }
   .rng { color: inherit; }
   /* 展开箭头（官方 My customSize 14）：字体图标，可变字重 570 ≈ 14px 下的描边粗细 */
   .caret {

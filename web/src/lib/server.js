@@ -236,6 +236,17 @@ export function tunnelAlt(url) {
   return base + url.slice(lanBase.length);
 }
 
+/** 交给 apk 原生去取的地址（下载器、原生播放器）：补成绝对地址、局域网代理地址还原成真地址，
+    正走局域网直连时再附上隧道地址当备用线路。返回 [主, 备?]；不是 http(s)（blob:、data:、解析不了）返回 null。 */
+export function nativeUrls(url) {
+  if (!url) return null;
+  let abs;
+  try { abs = realUrl(new URL(url, location.href).href); } catch { return null; }
+  if (!/^https?:/i.test(abs)) return null;
+  const alt = tunnelAlt(abs);
+  return alt ? [abs, alt] : [abs];
+}
+
 // 直接挂到媒体 <img onerror={mediaImgFallback}>：失败即按上面的策略把 src 重写成隧道版重试一次。
 // 已是隧道/同源（mediaFallbackUrl 原样返回）说明是真失败，不再改 src，交给元素自己的失败态。
 export function mediaImgFallback(e) {

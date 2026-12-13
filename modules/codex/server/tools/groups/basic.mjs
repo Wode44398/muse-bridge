@@ -13,7 +13,10 @@ import { makeTerminalMcp } from '@bridge/core/mcp/terminal-tools.mjs';
 import { makeWorkspaceMcp } from '@bridge/core/mcp/workspace-tools.mjs';
 import { makeDeviceMcp } from '@bridge/core/mcp/device-tools.mjs';
 import { makeVisualizeMcp } from '@bridge/core/mcp/visualize.mjs';
+import { makeSearchMcp } from '@bridge/core/mcp/search-tools.mjs';
+import { callerCanUseSearch, codexSearchPolicy } from '@bridge/core/runtime/model-hub/search/index.mjs';
 import { onCodexTurnStart, onCodexTurnEnd } from '../turn-hooks.mjs';
+import { collabAskFirst } from '../collab-ask.mjs';
 
 const loggedIn = (ctx) => ctx?.kind === 'admin' || ctx?.kind === 'user';
 
@@ -23,6 +26,8 @@ export const BRIDGE_GROUP = Object.freeze({
   available: (ctx) => pluginOn('agent-api') && loggedIn(ctx),
   // instance:'codex'：按「同机 agent 实例」对待（不能改 Media Studio 放行、不能管 studio 服务，反馈记成经 Codex 诊断）
   build: ({ ctx, getGen }) => makeBridgeMcp({ ctx, getGen, instance: 'codex' }),
+  // 协作空间的「先问我」：bridge.call 的 chat.send（给会话发消息 / 开会话）同样先弹卡、不给「始终允许」（见 ../collab-ask.mjs）
+  mustAsk: (ctx, gen, t, args) => t === 'call' && args?.op === 'chat.send' && collabAskFirst(ctx, gen),
 });
 
 export const BROWSER_GROUP = Object.freeze({
@@ -102,4 +107,18 @@ export const VISUALIZE_GROUP = Object.freeze({
   build: ({ getGen }) => makeVisualizeMcp({ platform: getGen?.()?.vizPlatform === 'mobile' ? 'mobile' : 'desktop' }),
 });
 
-export const BASIC_GROUPS = Object.freeze([BRIDGE_GROUP, BROWSER_GROUP, TERMINAL_GROUP, WORKSPACE_GROUP, DEVICE_GROUP, VISUALIZE_GROUP]);
+export const SEARCH_GROUP = Object.freeze({
+  key: 'search',
+  description: '统一联网搜索：按模型中心配置的搜索源优先级、中英文路由与故障转移检索实时网页信息。',
+  available: (ctx) => loggedIn(ctx),
+  callable: (ctx) => {
+    const kind = ctx?.kind || 'admin';
+    if (!callerCanUseSearch(kind)) return '管理员未向成员共享统一搜索资源（设置 › 模型中心 › 搜索资源）';
+    const pol = codexSearchPolicy({ viaHub: true, callerKind: kind });
+    if (pol.scope === 'off') return '模型中心里已关闭 Codex 搜索接管';
+    return '';
+  },
+  build: ({ ctx }) => makeSearchMcp({ ctx, agent: 'codex' }),
+});
+
+export const BASIC_GROUPS = Object.freeze([BRIDGE_GROUP, BROWSER_GROUP, TERMINAL_GROUP, WORKSPACE_GROUP, DEVICE_GROUP, VISUALIZE_GROUP, SEARCH_GROUP]);

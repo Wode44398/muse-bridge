@@ -4,7 +4,7 @@
 // 同一个 effect 也喂「原生返回」（来处是手机 App 里的插件页面）：lib/pluginHostRelay.js 落地后 setNativeReturn，
 // nav.js 的系统返回 takeNativeReturn 后调 AndroidStore.resumePluginPage()。
 import { untrack } from 'svelte';
-import { ui } from './state.svelte.js';
+import { ui, rootScreen, screenOn } from './state.svelte.js';
 import { createScreenReturn, createNativeReturn } from './screenReturn.js';
 
 const core = createScreenReturn();
@@ -34,6 +34,16 @@ function pluginPageAlive() {
 export function setScreenReturn(from, to, opts) {
   feed();
   return core.set(from, to, opts);
+}
+
+/**
+ * 人在一个分页里点了「去另一页」（账户菜单、设置里的「工作空间」这类——不是从主页上的入口进的）：记下来处再切过去，
+ * 到了以后按返回回来处，而不是落回一个他没经过的主页。来处就是根页（主页 / 单 agent 模式的那一页）时不用记，照常就是回它。
+ */
+export function goFrom(to, go) {
+  const from = ui.screen;
+  if (from && from !== to && from !== rootScreen()) setScreenReturn(from, to, { valid: () => String(from).startsWith('app:') || screenOn(from) });
+  go();
 }
 
 /** 系统返回：有该回去的页就回它的键（只认一次），否则 null。 */

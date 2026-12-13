@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agyAccLabel,
+  visibleAgyAccounts,
   agyPlanPill,
   agyPlanChoices,
   agyUsageTone,
@@ -62,4 +63,18 @@ test('路由理由、分派日志与切号 Toast 文案', () => {
   assert.equal(agyRouteLogTitle(logEntry), '重构代理层');
   assert.equal(agyRouteLogSub(logEntry, (_id, fb) => fb), 'Claude / GPT · 主号 → 备号 · Claude / GPT 5 小时额度已满');
   assert.equal(agySwitchToastText({ toLabel: '备号', reason: 'tp_5h' }), '已自动切到「备号」（Claude / GPT 5 小时额度已满）');
+});
+
+test('visibleAgyAccounts：本机未登录时隐藏空的默认本机号，未知或已有真实额度桶时保留', () => {
+  const local = { id: 'ag-loc', label: '默认账号', source: 'local', hasToken: false };
+  const oauth = { id: 'ag-1', label: '主号', source: 'oauth', hasToken: true };
+  const slot = { id: 'ag-2', label: '槽位号', source: 'slot', hasToken: true };
+  assert.deepEqual(visibleAgyAccounts([local, oauth, slot], false).map((a) => a.id), ['ag-1', 'ag-2']);
+  assert.deepEqual(visibleAgyAccounts([local], false), []);
+  assert.deepEqual(visibleAgyAccounts([local, oauth], true).map((a) => a.id), ['ag-loc', 'ag-1']);
+  assert.deepEqual(visibleAgyAccounts([local, oauth], null).map((a) => a.id), ['ag-loc', 'ag-1']);
+  assert.deepEqual(
+    visibleAgyAccounts([local, oauth], false, { 'ag-loc': { gemini_weekly: { usedPct: 12 } } }).map((a) => a.id),
+    ['ag-loc', 'ag-1'],
+  );
 });

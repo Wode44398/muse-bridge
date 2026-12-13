@@ -14,9 +14,12 @@
   import { untrack } from 'svelte';
   import { openTaskDetail } from '../../lib/dock.svelte.js';
   import { toolVerb, mcpDisplayName, parseModel, morphText } from '../../lib/toolVerbs.js';
-  import { agentModelName } from '../../lib/claudeProviders.svelte.js';
+  import { cp, ensureCustomModels, agentModelName, agentEffortName } from '../../lib/claudeProviders.svelte.js';
   import { taskRunning } from '../../lib/taskModel.js';
   import { glyph, iconSvg } from '../../lib/claudeIcons.js';
+  import { prefs } from '../../lib/state.svelte.js';
+  import { agentTps } from '../../lib/tokRate.js';
+  import TokRate from './TokRate.svelte';
 
   let { tool, inGroup = false, live = false, onOpen = undefined } = $props();
   function open() { if (onOpen) onOpen(tool); else openTaskDetail(tool); }
@@ -59,22 +62,27 @@
   // 子 agent 活动（官方 subagentActivity，只在逻辑运行中显示）：最近工具名 + 工具计数
   const activity = $derived(H && task && task.toolCount > 0 ? { latestToolName: task.latestToolName || '', toolCount: task.toolCount } : null);
   const started = $derived(!!task && (task.toolCount > 0 || (Array.isArray(task.entries) && task.entries.length > 0)));
+  $effect(() => { if (!cp.modelsReady && task && String(task.model || '').startsWith('custom:')) ensureCustomModels(); });
   // 模型短名（官方 te：子 agent 帧的 message.model / 历史 resolvedModel），有就一直显示
   // 第三方模型（自定义 API 会话的子 agent）用设置里的名字，别把 custom:p-xxxx: 拆成乱码
   const modelName = $derived.by(() => {
-    const m = task && task.model ? String(task.model) : '';
-    if (!m) return '';
+    const m = task && task.model ? String(task.model).trim() : '';
+    if (!m || /^(?:default|inherit)$/i.test(m)) return '';
     const p = /^(claude-|opus|sonnet|haiku|fable)/i.test(m) ? parseModel(m) : null;
     return p ? p.base : agentModelName(m);
   });
+  const effortName = $derived(task && task.effort ? agentEffortName(task.effort) : '');
+  const modelSpec = $derived([modelName, effortName].filter(Boolean).join(' · '));
+  // 运行速度（设置里开）：只在跑着时挂在模型后面——「Opus 5.5 · 92 tok/s」读作这个模型此刻的速度；跑完收进右侧任务面板
+  const rateV = $derived(prefs.tokRate && H && task ? agentTps(task.rate) : 0);
   const metaIsLink = $derived(/^https?:\/\//i.test(String(d.meta || '')));
   // 形态 A 判定（官方 pe）：非分组、显示为运行中、无子活动、有 description 且不是链接/代码
   const card = $derived(!inGroup && V && !started && !!d.meta && !metaIsLink && !d.metaIsCode && !d.metaIsPath);
 </script>
 
 {#if card}
-  <div class="wrap cardwrap">
-    <div class="card" role="button" tabindex="0" onclick={open} onkeydown={onKey}>
+  <div class="wrap cardwrap" data-stage="card.agent" data-stage-key={tool.id}>
+    <div class="card" data-stage="agent.open" data-stage-key={tool.id} role="button" tabindex="0" onclick={open} onkeydown={onKey}>
       <span class="surface" aria-hidden="true"></span>
       <!-- AgentsSimple 用 SVG 后备：bridge 那份 Anthropicons 字体没有 U+E11C（canvas 墨水探针=0，
            caret/Check/Warning 等码位都有），字体字形会渲染成一片空白 -->
@@ -87,9 +95,10 @@
   <div class="wrap" class:ingroup={inGroup}>
     <div class="row" role="button" tabindex="0" onclick={open} onkeydown={onKey}>
       <span class="verb" class:cl-shine={V} class:danger={danger} class:trunc={!!ce} class:nowrap={!ce} use:morphText={verbText}>{verbText}</span>
-      {#if modelName}<span class="model nowrap">{modelName}</span>{/if}
+      {#if modelSpec}<span class="model nowrap">{modelSpec}</span>{/if}
+      {#if rateV > 0}<span class="rate nowrap">{modelSpec ? '· ' : ''}<TokRate value={rateV} /></span>{/if}
       {#if activity}
-        <span class="act trunc">{modelName ? '· ' : ''}{mcpDisplayName(activity.latestToolName)} · {activity.toolCount}</span>
+        <span class="act trunc">{modelSpec || rateV > 0 ? '· ' : ''}{mcpDisplayName(activity.latestToolName)} · {activity.toolCount}</span>
       {:else if showMeta}
         <span class="meta trunc">{d.meta}</span>
       {/if}
@@ -141,6 +150,7 @@
   .nowrap { flex: none; white-space: nowrap; }
   .danger { color: var(--crit); }
   .model, .act, .meta { color: inherit; }
+  .rate { display: inline-flex; align-items: baseline; color: var(--muted); }
   .tail { flex: none; }
   /* 右侧 CaretRight（官方 Sy center，muted）：可点开子转录；运行中不画 */
   .caret { flex: none; width: 1em; height: 1em; font-size: 16px; font-weight: 533; color: var(--muted); display: flex; align-items: center; justify-content: center; font-feature-settings: "liga" 0; }

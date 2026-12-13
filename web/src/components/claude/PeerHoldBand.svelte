@@ -20,8 +20,8 @@
   };
   const why = $derived([...new Set(items.map((x) => CAUSE[x.cause]).filter(Boolean))].join(' '));
   const msg = $derived(items.length === 1
-    ? t('{name}（{src}）发来一条消息，等你确认', { name: items[0].name || t('未命名会话'), src: srcOf(items[0]) })
-    : t('{n} 条其它 Claude 会话的消息等你确认', { n: items.length }));
+    ? t('来自 {name}（{src}）的消息待确认', { name: items[0].name || t('未命名会话'), src: srcOf(items[0]) })
+    : t('{n} 条来自其他 Claude 会话的消息待确认', { n: items.length }));
   let busy = $state(false);
   let err = $state('');
   async function act(action) {

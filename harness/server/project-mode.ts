@@ -26,7 +26,7 @@ export const isShape = (v: unknown): v is SessionShape => v === "project";
 export const INSTRUCTIONS_MAX = 16_000; // 项目说明上限（官方同款）
 export const PROJECT_MAX_THREADS = 30; // 一条项目对话累计开出的讨论串
 export const PROJECT_MAX_LIVE = 4; // 一条项目对话同时在跑的讨论串
-export const PROJECT_MAX_STREAK = 20; // 连续自动续轮（汇报 → 唤醒 → 再派活连起来会很长，普通会话的默认 6 轮太短）
+export const PROJECT_MAX_STREAK = 20; // 连续自动续轮（汇报 → 唤醒 → 再派活连起来会很长，普通会话的默认 10 轮也不够）
 
 const ID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 

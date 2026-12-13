@@ -216,5 +216,5 @@ export default {
   '只拦高风险': 'Block only high',
   '拦中风险及以上': 'Block medium and above',
   '拦低风险及以上': 'Block low and above',
-  '30 秒没有回应：这台服务器连不上 Google，或出站代理还在等你批准访问 googleapis.com':'No response in 30 seconds: this server can’t reach Google, or the outbound proxy is still waiting for you to approve access to googleapis.com.',
+  '30 秒没有回应：这台服务器连不上 Google，或出站代理对 googleapis.com 的访问尚未批准':'No response in 30 seconds: this server can’t reach Google, or the outbound proxy is still waiting for you to approve access to googleapis.com.',
 };

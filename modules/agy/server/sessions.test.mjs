@@ -18,6 +18,8 @@ import {
   hideSessions,
   markSessionDeleted,
   noteSessionMeta,
+  renameSession,
+  sessionTitleOf,
 } from './sessions.mjs';
 import { buildEffectiveAgySystemPrompt } from './settings.mjs';
 import { createProject } from './projects.mjs';
@@ -112,6 +114,58 @@ test('filterAgySessionList：剥离守护目录伪路径、解码混杂 cwd、�
     platform: 'win32',
   });
   assert.deepEqual(searched.sessions.map((s) => s.sessionId), ['proj-hidden']);
+});
+
+test('前端第二批 S2：标题次序 用户改的名字 > 派活时起的标题（familyTitle）> agy 自己起的；列表行带 familyTitle；agy 之后自己起的不再覆盖', () => {
+  assert.equal(sessionTitleOf({ customTitle: '我改的', familyTitle: '派活标题', title: 'Own' }), '我改的');
+  assert.equal(sessionTitleOf({ familyTitle: '派活标题', title: 'Own' }), '派活标题');
+  assert.equal(sessionTitleOf({ title: 'Own' }), 'Own');
+  assert.equal(sessionTitleOf(null), '');
+
+  // 列表：agy 这会儿报的标题排在派活标题之后
+  const raw = [
+    { sessionId: 'kid', cwd: '/D:/Projects/demo', title: 'Refactor Login Flow', updatedAt: '2026-12-07T10:00:00Z' },
+    { sessionId: 'kid-renamed', cwd: '/D:/Projects/demo', title: 'Another English Name', updatedAt: '2026-12-07T09:00:00Z' },
+    { sessionId: 'plain', cwd: '/D:/Projects/demo', title: 'agy 自己起的', updatedAt: '2026-12-07T08:00:00Z' },
+  ];
+  const metaMap = {
+    kid: { familyTitle: '改登录页', title: '改登录页' },
+    'kid-renamed': { familyTitle: '查词条', title: '查词条', customTitle: '我改的名字' },
+    'fresh-kid': { familyTitle: '刚派出去的', updatedAt: '2026-12-07T11:00:00Z' },
+  };
+  const { sessions } = filterAgySessionList(raw, { metaMap, platform: 'win32' });
+  const by = Object.fromEntries(sessions.map((s) => [s.sessionId, s]));
+  assert.deepEqual([by.kid.title, by.kid.familyTitle, by.kid.customTitle], ['改登录页', '改登录页', '']);
+  assert.deepEqual([by['kid-renamed'].title, by['kid-renamed'].familyTitle, by['kid-renamed'].customTitle], ['我改的名字', '查词条', '我改的名字']);
+  assert.equal(by.plain.title, 'agy 自己起的');
+  assert.equal('familyTitle' in by.plain, false, '不是被派活开出来的会话：行里没有这个字段');
+  assert.equal(by['fresh-kid'].title, '刚派出去的', '只记了派活标题、agy 还没列出它：照样补进列表');
+  assert.deepEqual(filterAgySessionList(raw, { metaMap, query: '登录页', platform: 'win32' }).sessions.map((s) => s.sessionId), ['kid'], '搜索按显示出来的标题');
+  assert.deepEqual(filterAgySessionList(raw, { metaMap, query: 'refactor', platform: 'win32' }).sessions, [], 'agy 自己起的那个名字不再搜得到');
+
+  // 侧车表：记了 familyTitle 之后 agy 再报标题不覆盖；用户改名优先；清掉改名回到派活标题
+  const dir = path.join(tmp, 'family-title');
+  mkdirSync(dir, { recursive: true });
+  noteSessionMeta(dir, 's1', { title: 'Own Title 1', cwd: tmp });
+  noteSessionMeta(dir, 's1', { familyTitle: '  派活\n标题  ' });
+  assert.equal(getSessionMeta(dir, 's1').familyTitle, '派活 标题');
+  noteSessionMeta(dir, 's1', { title: 'Own Title 2', cwd: tmp });
+  const m = getSessionMeta(dir, 's1');
+  assert.equal(m.familyTitle, '派活 标题');
+  assert.equal(sessionTitleOf(m), '派活 标题');
+  assert.equal(m.customTitle || m.title, '派活 标题', '本扩展里读「customTitle || title」的地方（通知标题、会话工具里的调用方标题……）也是派活标题');
+  renameSession(dir, 's1', '我改的');
+  assert.equal(sessionTitleOf(getSessionMeta(dir, 's1')), '我改的');
+  assert.equal(getSessionMeta(dir, 's1').familyTitle, '派活 标题', '不占用户改名那一格，改名也不动它');
+  renameSession(dir, 's1', '');
+  assert.equal(sessionTitleOf(getSessionMeta(dir, 's1')), '派活 标题');
+  // 没有 familyTitle 的会话：agy 起的标题照常跟着变，元数据里也没有这个字段
+  noteSessionMeta(dir, 's2', { title: 'A' });
+  noteSessionMeta(dir, 's2', { title: 'B' });
+  assert.equal(getSessionMeta(dir, 's2').title, 'B');
+  assert.equal('familyTitle' in getSessionMeta(dir, 's2'), false);
+  noteSessionMeta(dir, 's2', { familyTitle: '' });
+  assert.equal('familyTitle' in getSessionMeta(dir, 's2'), false, '空的派活标题不记');
 });
 
 test('invalidateSessionsCache：代数作废在途请求，慢旧响应不会覆盖新缓存', async () => {

@@ -14,6 +14,7 @@
 
   const { P } = $props();
   const stop = (e) => e.stopPropagation();
+  const autofocus = (node) => { queueMicrotask(() => { try { node.focus({ preventScroll: true }); } catch {} }); };
   // 发到 Media Studio 的那几项：字形都是墨线，不各带一种颜色
   const AI_GLYPH = {
     claude: '<path d="M12 3.5l2.2 6.3 6.3 2.2-6.3 2.2L12 20.5l-2.2-6.3-6.3-2.2 6.3-2.2z"/>',
@@ -39,6 +40,29 @@
 {#snippet subline(item)}
   <p class="fd-dlg-sub">{#if item.isDir}{@html folderIconHtml(item.name, 18)}{:else}{@html fileIconHtml(item.name, 18)}{/if}<span>{item.name}</span></p>
 {/snippet}
+
+<!-- 选择器：新建并直接选为工作空间 -->
+{#if P.createPickDlg}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="fd-dlg-mask" onclick={() => { if (!P.createPickDlg.busy) P.createPickDlg = null; }} role="presentation" transition:fade={{ duration: 160 }}>
+    <div class="fd-dlg" onclick={stop} role="presentation" in:pop out:popOut>
+      <div class="fd-dlg-in">
+        <h3>{t('新建并选为工作空间')}</h3>
+        {#if P.createPickDlg.parentLabel}<p class="fd-dlg-sub fd-mono-sub"><span>{P.createPickDlg.parentLabel}</span></p>{/if}
+        <input class="fd-dlg-input" use:autofocus bind:value={P.createPickDlg.name} placeholder={t('输入新文件夹名称')} disabled={P.createPickDlg.busy}
+          spellcheck="false" autocomplete="off"
+          onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Enter') P.runCreatePick(); else if (e.key === 'Escape' && !P.createPickDlg.busy) P.createPickDlg = null; }} />
+        {#if P.createPickDlg.err}<p class="fd-sh-meta fd-err">{P.createPickDlg.err}</p>{/if}
+        <div class="fd-dlg-btns">
+          <button type="button" class="fd-b" use:liquidPress disabled={P.createPickDlg.busy} onclick={() => (P.createPickDlg = null)}>{t('取消')}</button>
+          <button type="button" class="fd-b go" use:liquidPress disabled={P.createPickDlg.busy || !P.createPickDlg.name.trim()} onclick={P.runCreatePick}>
+            {P.createPickDlg.busy ? t('创建中…') : t('创建并选定')}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
 
 <!-- 简介 -->
 {#if P.infoDlg}

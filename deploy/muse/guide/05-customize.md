@@ -115,11 +115,12 @@
 
 ## 「功能扩展」标签（一般不用动）
 
-- 这里是 Muse Bridge 自己的功能开关，从上到下：
-  - **Agent**：agent 扩展：dimensio 和 Media Studio（接替了以前的 Gemini · Vertex 扩展）。装、卸 dimensio 别在这里点，让 Muse 跑 `set-agents`（见 06-users-admin.md）；Media Studio 装好时关着，要用就在这里打开它的开关、再去「设置 → 模型中心」接模型（见 09-media-studio.md）。
-  - **「功能」**（Features）：随程序一起装好的内置功能（定时任务、分享链接、设备、反馈……），按分类逐项开关。这台 Muse 装好时已经关掉了在 VM 上用不了的几项——手机操控、手机文件、内置浏览器、主机的 Edge、保持唤醒——**别把它们打开**，打开了也用不了。
-  - **「插件市场」**（Plugin market）：标题下有 **「官方」**（Official）/ **「社区」**（Community）两栏。「官方」是 bridge 官方发布、签过名的功能插件，一点就装；内置功能（定时任务、分享链接这些）的修复也可能从这里单独发。下载后逐个校验，对不上就不装。「社区」是别人投稿的、没有人工审核，和官方签名发布的不是一回事，见下面「社区插件市场」。两栏里的插件都还很少。
-  - **「已安装的插件」**（Installed plugins）：里面有一个 **Muse Bridge** 插件，它提供设置里的「安卓 App」那一页（下载 App、旧版 Muse App 的换装提示）和项目手册里的「Muse 部署」一章，**别停用、别取消登记**。用户自己要装第三方插件（**「上传 zip」**（Upload zip）、**「GitHub 地址」**（GitHub repo）→ **「从 GitHub 安装插件」**（Install a plugin from GitHub））要谨慎：插件和服务同进程、权限相同，只装信得过的。
+- 这里是 Muse Bridge 自己的功能开关。894 起按使用频率重排，从上到下：
+  - （有才出现的提示）**「有改动等重启生效」**（Changes take effect after a restart）、插件可更新（见下面「插件市场：更新只提示，不自动装」）。
+  - **「已安装的插件」**（Installed plugins）：自己装的插件排在最上面。里面有一个 **Muse Bridge** 插件，它提供设置里的「安卓 App」那一页（下载 App、旧版 Muse App 的换装提示）和项目手册里的「Muse 部署」一章，**别停用、别取消登记**。标题行右边是 **「添加」**（Add）菜单：**「上传 zip」**（Upload zip）、**「登记本机目录」**（Add local folder）、**「从 GitHub 安装」**（Install from GitHub）（打开 **「从 GitHub 安装插件」**（Install a plugin from GitHub），填 owner/repo）。用户自己要装第三方插件要谨慎：插件和服务同进程、权限相同，只装信得过的。
+  - **「分页扩展」**（Pages）：Media Studio、Codex、Antigravity、dimensio 各一张小卡，卡上的开关就是这个分页的总开关，立即生效；没装的显示「+」。这台 Muse 上一般只列 dimensio 和 Media Studio——没选装的 Antigravity、Codex 不列出来。**装、卸 dimensio、Antigravity、Codex 别在这里点**（也别点设置根页「分页」最后那张「添加分页」，它会直接带到这一节），让 Muse 跑 `set-agents`（见 06-users-admin.md「开关 agent」），不然会和 Muse 的部署对不上；只拨开关可以。Media Studio 装好时关着，要用就在这里打开它的开关、再去「设置 → 模型中心」接模型（见 09-media-studio.md）。
+  - **「插件市场」**（Plugin market）：标题行里切 **「官方」**（Official）/ **「社区」**（Community），列的是还没装的插件。「官方」是 bridge 官方发布、签过名的功能插件，一点就装；内置功能（定时任务、分享链接这些）的修复也可能从这里单独发。下载后逐个校验，对不上就不装。「社区」是别人投稿的、没有人工审核，和官方签名发布的不是一回事，见下面「社区插件市场」。两栏里的插件都还很少。
+  - **「bridge 自带」**（Built into bridge）：随程序一起装好的 20 来项内置功能（定时任务、分享链接、设备、反馈、给 agent 的接口、bridge 连接器……），收在页底，默认折着；标题行用一排刻度显示开着几项，出错、待重启、可更新的那几项折着也露在外面，点整行展开、逐项开关。这台 Muse 装好时已经关掉了在 VM 上用不了的几项——手机操控、手机文件、内置浏览器、主机的 Edge、保持唤醒——**别把它们打开**，打开了也用不了。
 - 点开一个已装的插件看详情（只有管理员能看）：
   - **「这个插件会」**（This plugin can）：它声明要用的能力，比如以授权的账号跑 Claude、在自己的隔离沙箱里跑 Claude、在服务器上拉起外部程序、访问外部网络服务、按时间表在后台运行。只是说明，不是开关；装之前先看一眼。
   - 子进程：运行状态、健康检查（**「健康」**（Healthy）/ **「不健康」**（Unhealthy）），掉线会自动重启，点开看它的输出。
@@ -146,7 +147,7 @@
 「官方」那一栏目前有下面这几个（以页面上实际列出的为准）。都**没在真 Muse 上验证过**，装之前先看卡片说明和「这个插件会」；装不装由用户决定。
 
 - **「安卓模拟器」** · `android`：给工作区加一张「安卓」卡，操作服务器上的安卓模拟器或连在服务器电脑上的手机。它要在服务器上装 Android SDK、模拟器和系统镜像（几个 GB），模拟器还要硬件加速；这台 Muse VM 磁盘小、没有连着的手机，**不建议装**。
-- **「Claude 协作工作空间」** · `claude-collab`：让 Antigravity 和 Claude 共用一个文件夹（共用记忆、互相看对话、发消息）。只有装了 Antigravity（见 11-antigravity.md）才有意义，没装 Antigravity 时装了也用不上。
+- **「Claude 协作工作空间」** · `claude-collab`：已由 bridge 自带的「全 agent 协作」取代（设置 › 协作，见 07-settings.md「协作」），不用再装；以前用它登记过的文件夹升级后自动成为协作空间。
 - Gemini 网页版 · `gemini-web`：把 gemini.google.com 网页版的订阅额度做成一个模型服务，给 agent 当模型用，**只适合个人自用**（别共享给成员）。在 Muse 上服务器要访问 Google 的网站，第一次会弹审核卡。它用的是网页版的订阅登录，不是 Google 官方的 API，这种用法可能不符合 Google 的服务条款，账号可能因此被限制。Muse 不主动建议装它；用户明确要装时，先把这一点说清楚，由用户决定。
 - QQ 机器人 · `qqchatbot`：把 QQ 群和私聊接到 Claude——群友 @ 机器人或用前缀提问，插件在自己的沙箱里跑 Claude（每个聊天一个）、把回答发回群里。它本身不登录 QQ，要连一个 OneBot 11 协议端（比如 NapCat）：协议端要另外装在服务器上或别的机器上，并用一个 QQ 号登录；在这台 VM 上装协议端没验证过，协议端访问的网站同样会弹审核卡。回答用的是这台服务器的 Claude 登录和额度（插件详情的「用量」里能看）：群里任何人 @ 机器人或用前缀提问，用掉的都是这台服务器的 Claude 额度。用第三方协议端登录 QQ、把 Claude 订阅开放给群友用，是否符合腾讯和 Anthropic 的条款，由用户自己确认；装之前先跟用户把这两点说清楚。
 - 示例插件 · `hello-world`：给写插件的人看的最小示例（一个接口、一个给 Claude 的工具、一个设置表单和一个插件页面），装上没有实际用处。
@@ -156,7 +157,7 @@
 ### 插件市场：更新只提示，不自动装
 
 - 服务器启动 1 分钟后查一次市场，之后每 6 小时查一次；打开「功能扩展」时也会顺手刷新（标题旁的 **「检查更新」**（Check for updates）手动查）。
-- 有新版本时，「功能扩展」页顶上出现一块 **「{n} 个插件有更新」**（{n} plugin updates），写着 **「只提示，不会自动装」**（Nothing installs automatically）；设置里的「扩展」那一行和「功能扩展」标签上也会出个数字角标。点 **「更新」**（Update）才会装，不点就一直用现在的版本。
+- 有新版本时，「功能扩展」页顶上出现一块 **「{n} 个插件可更新」**（Updates available for {n} plugins），写着 **「仅提示，不自动安装」**（Only announced; nothing installs automatically）；设置里的「扩展」那一行和「功能扩展」标签上也会出个数字角标。点 **「更新」**（Update）才会装，不点就一直用现在的版本。
 - 装完不满意：插件详情里能 **「回退」**（Roll back）到上一版，或在 **「插件市场里的版本」**（Versions in the plugin market）里挑一个指定版本装；内置功能换上了市场版的，还能 **「恢复内置版」**（Restore built-in version）。市场版起不来时会自动退回内置版。有的要重启才生效，页面会提示。
 - 只有管理员能装、能更新。
 - **在 Muse 上**：市场（官方和社区）的索引和插件包都放在 GitHub 的发布页上，服务器在后台去取，要先放行 `github.com` 和 `release-assets.githubusercontent.com`（让 Muse 跑 `allow-sites github.com release-assets.githubusercontent.com`，用户在 Muse 里批审核卡，选项见 `../MUSE.md` 2.0；新装时安装脚本已经一起弹过这两张卡）。页面上出现「插件市场没拉下来：…」多半就是审核卡没人批。

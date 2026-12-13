@@ -1,6 +1,7 @@
-// 对话这一栏的几个编排好的动作（照 demo.js 的 grow / setRow / riseInto / ballHandoff）。只动 DOM，节奏用 motion.js 那一套。
+// 对话这一栏的几个编排好的动作：记录长出来、刚换内容的一行扫光、你的话原地升起、小球交接、收尾卡片浮上来。
+// 只动 DOM，节奏用 motion.js 那一套；系统开了「减少动态效果」时一律不演。
 
-import { anim, EASE, reduced } from '../motion.js';
+import { anim, EASE, reduced, bezier } from '../motion.js';
 
 /** 工作记录新的一条从零高度轻轻弹开，里面的字从下面 5px 跟上来。 */
 export function grow(el, o = {}) {
@@ -32,61 +33,75 @@ export function settleLine(el) {
   anim(el, [{ opacity: 0.25, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { dur: 300, ease: EASE.soft });
 }
 
-const local = (r, root) => {
-  const b = root.getBoundingClientRect();
-  return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height };
-};
-
 /**
- * 你的话：输入框里那段字往上升，变成你的消息（不是凭空冒出一块）。找不到输入框就从下面升上来。
+ * 你的话：就在它自己的位置上从下面升起来（右下角为原点，像从输入栏那边递上来），不从输入框斜着飞过去。
+ * 先淡入（短），位移和大小用软弹簧走完（长）。
  */
-export function riseInto(target) {
-  if (!target || reduced()) return;
-  const root = target.closest('.cx');
-  const input = root?.querySelector('.comp-input');
-  const ir = input?.getBoundingClientRect();
-  if (!root || !ir || !ir.width) {
-    anim(target, [{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { dur: 460, ease: EASE.soft });
-    return;
-  }
-  const src = local(ir, root), dst = local(target.getBoundingClientRect(), root);
-  const cs = getComputedStyle(target);
-  const g = target.cloneNode(true);
-  g.style.cssText = `position:absolute;z-index:70;margin:0;left:${dst.x}px;top:${dst.y}px;width:${dst.w}px;pointer-events:none;`;
-  root.appendChild(g);
-  const sx = src.x - dst.x + 16 - parseFloat(cs.paddingLeft), sy = src.y - dst.y + 13 - parseFloat(cs.paddingTop);
-  target.style.opacity = '0';
-  const end = () => { target.style.opacity = ''; g.remove(); };
-  const a = anim(g, [
-    { transform: `translate(${sx}px,${sy}px)`, backgroundColor: 'transparent' },
-    { transform: 'translate(0,0)', backgroundColor: cs.backgroundColor },
-  ], { dur: 520, ease: EASE.soft });
-  a ? a.finished.then(end, end) : end();
+export function riseIn(el, { delay = 0 } = {}) {
+  if (!el || reduced()) return;
+  el.style.transformOrigin = '100% 100%';
+  anim(el, [{ opacity: 0 }, { opacity: 1 }], { dur: 200, ease: EASE.out, delay });
+  const a = anim(el, [{ transform: 'translateY(14px) scale(.96)' }, { transform: 'none' }], { dur: 520, ease: EASE.soft, delay });
+  const done = () => { el.style.transformOrigin = ''; };
+  a ? a.finished.then(done, done) : done();
 }
 
 /**
- * 小球交接：工作记录顶上那颗沿弧线飞到回答开头，缩成字号大小，之后由回答末尾那颗领着字走。
- * onLand 在落地（或放弃）时调，回答那边据此把末尾那颗亮出来。
+ * 正文末尾那颗球（.md.streaming 最后一块的 ::after）此刻该在的位置（视口坐标的中心点）。
+ * 伪元素量不到：在最后一块末尾临时插一个同样大小的探针（.cx-tail-probe，盒子同 ::after），量完立刻拿掉。
  */
-export function handoff(ball, md, onLand) {
-  const i = ball?.querySelector('i');
+export function tailPoint(md) {
+  let host = md?.lastElementChild;
+  if (!host) return null;
+  if (host.tagName === 'UL' || host.tagName === 'OL') host = host.lastElementChild || host;
+  const p = document.createElement('span');
+  p.className = 'cx-tail-probe';
+  host.appendChild(p);
+  const r = p.getBoundingClientRect();
+  p.remove();
+  return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2, size: r.width } : null;
+}
+
+/**
+ * 小球交接：前沿那颗（from = 视口里的中心点与直径）贴着正文第一行滑到最后一个字后面，
+ * 到了把位置交给 .md.streaming::after 那颗。字一直在长，目标每帧重新量，所以永远落在「此刻的最后一个字」后面。
+ * 球走过的地方字才露出来（正文按球的位置裁一刀）：像是球把这几个字写出来的，不从已经出来的字上压过去。
+ * 飞的期间正文带 data-hand，::after 先藏着；onLand 在落地（或放弃）时调。
+ */
+export function handoff(from, md, { dur = 380, onLand = null } = {}) {
   const root = md?.closest('.cx');
-  if (!i || !root || reduced()) { onLand?.(); return; }
-  const ar = i.getBoundingClientRect();
-  if (!ar.width) { onLand?.(); return; }
-  const a = local(ar, root), p = local(md.getBoundingClientRect(), root);
-  const fs = parseFloat(getComputedStyle(md).fontSize) || 15;
+  if (!root || !from || reduced()) { onLand?.(); return; }
+  md.dataset.hand = '1';
   const g = document.createElement('i');
-  g.style.cssText = `position:absolute;z-index:70;left:${a.x}px;top:${a.y}px;width:9px;height:9px;border-radius:5px;background:var(--btn);pointer-events:none`;
+  g.className = 'cx-fly-ball';
+  g.setAttribute('aria-hidden', 'true');
   root.appendChild(g);
-  const dx = p.x - a.x + 1, dy = p.y - a.y + fs * 0.72;
-  const end = () => { g.remove(); onLand?.(); };
-  const an = anim(g, [
-    { transform: 'translate(0,0) scale(1)' },
-    { transform: `translate(${dx * 0.5}px,${dy * 0.5 - 18}px) scale(1.15)`, offset: 0.45 },
-    { transform: `translate(${dx}px,${dy}px) scale(${(fs * 0.56) / 9})` },
-  ], { dur: 520, ease: EASE.io });
-  an ? an.finished.then(end, end) : end();
+  const lh = parseFloat(getComputedStyle(md).lineHeight) || 26;
+  const ez = bezier(0.3, 0, 0.12, 1);
+  const t0 = performance.now();
+  let raf = 0;
+  const finish = () => {
+    cancelAnimationFrame(raf);
+    g.remove();
+    if (md.isConnected) { delete md.dataset.hand; md.style.clipPath = ''; }
+    onLand?.();
+  };
+  const step = (now) => {
+    if (!md.isConnected) return finish();
+    const t = Math.min(1, Math.max(0, (now - t0) / dur));
+    const to = tailPoint(md) || from;
+    const b = root.getBoundingClientRect();
+    const e = ez(t);
+    const vx = from.x + (to.x - from.x) * e, vy = from.y + (to.y - from.y) * e;
+    const s = (from.size + (to.size - from.size) * e) / 9;
+    g.style.transform = `translate(${vx - b.left - 4.5}px,${vy - b.top - 4.5 - Math.sin(Math.PI * t) * 3}px) scale(${s})`;
+    // 球所在那一行只露到球为止，它下面的行先不露；上面的行照常
+    const m = md.getBoundingClientRect();
+    const bx = (vx - m.left).toFixed(1), top = (vy - m.top - lh / 2 - 2).toFixed(1), bot = (vy - m.top + lh / 2 + 2).toFixed(1);
+    md.style.clipPath = t < 1 ? `polygon(0 0,100% 0,100% ${top}px,${bx}px ${top}px,${bx}px ${bot}px,0 ${bot}px)` : '';
+    if (t < 1) raf = requestAnimationFrame(step); else finish();
+  };
+  step(t0);
 }
 
 /** 刚收尾的卡片（改动卡、产物）从下面 8px 淡入。 */

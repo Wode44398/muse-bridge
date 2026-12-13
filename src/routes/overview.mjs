@@ -13,6 +13,7 @@ import { liveUserAtts } from '../runtime/client-atts.mjs';
 import { getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe } from '../runtime/gen.mjs';
 import { interruptedRun, clearInterrupted, INTERRUPT_NOTE, RESUMING_NOTE } from '../runtime/inflight.mjs';
 import { busAttach } from '../runtime/bus.mjs';
+import { chatPrefsFor, wirePrefs } from '../runtime/chat-prefs.mjs';   // attach 帧带上会话的选择器记忆（重挂直播的设备对齐芯片）
 import { watchSessions } from '../runtime/session-watch.mjs';
 import { sessionQuestions } from '../runtime/questions.mjs';
 import { recentPushes } from '../runtime/push-notices.mjs';
@@ -35,6 +36,8 @@ import { customModelsView, customOwner } from '../runtime/claude-providers.mjs';
 import { publicRestart } from './app-update.mjs';   // hello 带「是不是正等着重启 / 装更新」（S1-5，不含凭据），省掉每次连上补拉 server-info
 import { APP_VERSION_NAME } from '../config/versions.mjs';
 import { moduleLive, moduleNoticeAgents } from '../modules/registry.mjs';   // 扩展分页（agy）在跑的轮 / 在等人的卡
+import { COLLAB_V, rememberCtx as rememberCollabCtx } from '../collab/presence.mjs';   // 跨 agent 协作的在跑表（hello 带版本；记下身份供推送 collab.runs）
+import { rememberGroupsCtx } from '../collab/groups.mjs';
 
 // 扣着跨会话消息等你确认的会话 → 通知条目（kind 'peer'；只给发送方名字，不带正文——CLI 扣着时也没给正文）。
 // 那个 CLI 多半停放着、不在 live 里，所以不按「在跑的轮」过滤。
@@ -45,7 +48,8 @@ function peerAsks(key) {
     const who = String(last.name || (last.source === 'desktop' ? 'Claude Desktop' : last.source === 'terminal' ? '终端会话' : '另一个 Claude 会话')).slice(0, 40);
     return {
       sessionId, ts: Number(last.at) || 0, kind: 'peer', uuid: String(last.uuid || ''), header: who,
-      question: items.length > 1 ? `${items.length} 条其它 Claude 会话的消息等你确认` : `${who} 发来一条消息，等你确认`,
+      // 措辞中性，同在跑表（collab/claude-driver.mjs needOf）
+      question: items.length > 1 ? `${items.length} 条跨会话消息待确认` : `来自「${who}」的消息待确认`,
     };
   });
 }
@@ -157,7 +161,10 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     const userAtts = liveUserAtts(gen.userAtts, ctx);
     // turn = 这一轮（gen）的标识（开跑时刻，只当不透明 id 用）：前端据此认出「挂上来的已经是另一轮」——
     // 上一轮的气泡还没定局时（服务重启后自动继续、排队消息紧跟着开跑），不能把新一轮重放进旧气泡里。
-    genWrite(res, { type: 'attach', turn: gen.startedAt || 0, userText: gen.userText, ...(userAtts.length ? { userAtts } : {}), sessionId: gen.sessionId, done: gen.done, elapsedMs: Math.max(0, Date.now() - (gen.startedAt || Date.now())) });
+    // prefs：这个会话眼下记着的模型 / 档位。一直在跑的会话不会重新 loadSession，切回来的设备只走这里——不带的话芯片停在
+    // 这台设备自己上次记的选择上（12-09：别的设备已切到 Opus，手机还显示 Fable）。快照访客没有选择器记忆。
+    const prefs = !ctx.snap && gen.sessionId ? wirePrefs(chatPrefsFor(ctx, gen.sessionId)) : null;
+    genWrite(res, { type: 'attach', turn: gen.startedAt || 0, userText: gen.userText, ...(userAtts.length ? { userAtts } : {}), sessionId: gen.sessionId, done: gen.done, elapsedMs: Math.max(0, Date.now() - (gen.startedAt || Date.now())), ...(prefs ? { prefs } : {}) });
     for (const ev of gen.events) genWrite(res, ev);
     if (gen.done) { res.end(); return; }
     genSubscribe(gen, res); // live updates from here on (chat's heartbeat covers it)
@@ -201,7 +208,10 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
       // 哪些分页的会话消息通知由服务端发（notice 带 agent）；不在这里的分页前端照旧自己弹本机通知
       noticeAgents: ['claude', ...moduleNoticeAgents()],
       ext: moduleLive(ctx),
+      collabV: COLLAB_V,   // 这台服务端有 /api/collab/* 与总线 collab.runs / collab.space（src/collab/）
     });
+    rememberCollabCtx(ctx);
+    rememberGroupsCtx(ctx);   // 工作组的推送（collab.groups）同样按账号记身份：设备一连上总线就能收到，不必先调一次总览
     let closed = false;
     let offBus = () => {}, offWatch = () => {};
     const cleanup = () => { if (closed) return; closed = true; offBus(); offWatch(); };
@@ -244,7 +254,10 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     const sid = url && url.searchParams ? (url.searchParams.get('session') || '') : '';
     // 这个会话的额度花在哪个号上：代理逐请求选号（智能分派 / 无缝换号）时按会话认号，否则就是激活号（每轮起跑现注它的 token）。
     // 会话的号不是激活号：顺手刷的是它（overlay 用量来源有就探，5 分钟缓存），激活号照旧刷（设置页账户卡看它）。
-    const sAcct = sid ? sessionLimitsView(sid).account : '';
+    // ?model= 输入框里现在选的模型：智能分派下按「这个会话 + 这个模型家族」认号，新对话（没有 session）也预估一次会分到哪个号。
+    const model = url && url.searchParams ? (url.searchParams.get('model') || '').slice(0, 120) : '';
+    const view = sid || model ? sessionLimitsView(sid, { withLabel: ctx.kind === 'admin', model }) : null;
+    const sAcct = view ? view.account : '';
     const more = sAcct && sAcct !== activeAccountId() ? refreshAccounts([sAcct], 5 * 60_000) : null;
     try { await Promise.race([Promise.all([maybeRefreshLimits(), more]), new Promise((r) => setTimeout(r, 4000))]); } catch {}
     pruneStaleLimits();
@@ -257,7 +270,7 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
       plan: statusState.plan || null,   // 套餐显示名（Pro / Max / Ultra，见 status.mjs resolvePlan）
       noFiveHour: statusState.noFiveHour,   // 激活号没有 5 小时限额（部分 Ultra）：前端显示「无限制」而不是空条
       // 上面 limits / plan / noFiveHour 是激活号的（设置页账户卡用）；用量弹层看这一份——这个会话实际在用的号
-      session: sid ? sessionLimitsView(sid, { withLabel: ctx.kind === 'admin' }) : null,
+      session: view,
     }));
   });
 

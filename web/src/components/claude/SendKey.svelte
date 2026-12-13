@@ -9,6 +9,7 @@
   import { SendKeyMotion, resumableFx } from '../../lib/claudeSendKey.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
   import { t } from '../../lib/i18n.js';
+  import { pushBackLayer } from '../../lib/nav.js';
   import './SendKey.css';
 
   let {
@@ -30,6 +31,7 @@
   let stopping = $state(false);      // 点了停止、这一轮还没真停下
   let verifyShown = $state(false);   // 确认超过 400ms 才显示等待（局域网下几百毫秒就确认完，不闪）
   let menuOpen = $state(false);
+  $effect(() => { if (menuOpen) return pushBackLayer(() => { menuOpen = false; }, { name: 'card-menu' }); });   // 系统返回先收这个下拉
   let motion = null, stopT = 0, lpT = 0, lpFired = false, first = true, lastScope;
 
   const speed = () => { try { return parseFloat(getComputedStyle(root).getPropertyValue('--csk-k')) || 1; } catch { return 1; } };
@@ -150,10 +152,10 @@
 
 <div class="csk" bind:this={root} data-m="none" data-touch={touch ? '' : undefined}>
   <span class="csk-slot csk-slot-stop" bind:this={stopSlot}>
-    <button type="button" class="csk-key submit" bind:this={stopEl} data-ic="square" aria-label={stopLabel} title={touch || stopping ? stopLabel : stopLabel + ' · Esc'} onclick={() => doStop()}>{@render faces()}</button>
+    <button type="button" class="csk-key submit" bind:this={stopEl} data-stage="composer.stop" data-ic="square" aria-label={stopLabel} title={touch || stopping ? stopLabel : stopLabel + ' · Esc'} onclick={() => doStop()}>{@render faces()}</button>
   </span>
   <span class="csk-slot" bind:this={sendSlot}>
-    <button type="button" class="csk-key submit" bind:this={sendEl} data-ic="arrow" aria-label={sendLabel} title={sendTitle} aria-haspopup={busy && has && canSteer ? 'menu' : undefined}
+    <button type="button" class="csk-key submit" bind:this={sendEl} data-stage="composer.send" data-ic="arrow" aria-label={sendLabel} title={sendTitle} aria-haspopup={busy && has && canSteer ? 'menu' : undefined}
       onclick={onSendClick} onpointerdown={onSendDown} onpointerup={onSendUp} onpointerleave={onSendUp} onpointercancel={onSendUp} oncontextmenu={onSendContext}>{@render faces()}</button>
   </span>
   {#if menuOpen}

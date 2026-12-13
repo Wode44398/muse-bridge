@@ -11,13 +11,23 @@
 #   logs to %TEMP%\bridge-idle-restart\log.txt and deletes its own task. It exits early when the
 #   8787 server process changed since scheduling (someone else restarted) or another
 #   BridgeRestart* task is already waiting (that one restarts onto the same code). 12h cap.
+#
+#   -SdkVersion x.y.z (Settings > Claude > runtime update, src/runtime/harness-version/claude.mjs):
+#   at idle, instead of restart-server: stop-server -> npm install @anthropic-ai/claude-agent-sdk@x.y.z
+#   -> node scripts/sdk-contract.mjs -> on any failure put package.json / package-lock.json back and
+#   reinstall the old version -> start-server. Progress and outcome go to <root>\harness-update\claude.json
+#   (phase installing | done | failed), which the new server reads. This waiter does not give way to
+#   plain restart waiters (they give way to it), and keeps waiting when someone else restarts the
+#   server in between: the install has not happened yet.
 param(
   [string]$Tag = '',
   [switch]$Schedule,
   [int]$StartPid = 0,
-  [string]$Root = 'C:\Users\you\claude-bridge'
+  [string]$Root = 'C:\Users\you\claude-bridge',
+  [string]$SdkVersion = ''
 )
 $ErrorActionPreference = 'Continue'
+if ($SdkVersion -and $SdkVersion -notmatch '^\d+\.\d+\.\d+$') { Write-Output 'bad -SdkVersion'; exit 2 }
 if (-not $Tag) { $Tag = (Get-Date -Format 'MMddHHmm') }
 $Tag = ($Tag -replace '[^A-Za-z0-9_-]', '')
 $task = 'BridgeRestart' + $Tag
@@ -31,18 +41,27 @@ function Waiting() {
 }
 
 if ($Schedule) {
-  $other = Waiting
-  if ($other.Count) {
+  # @(): a single task comes back unrolled as one CimInstance, whose .Count is empty, so the check used to
+  # let a second waiter in whenever exactly one was already waiting.
+  $other = @(Waiting)
+  if ($other.Count -and -not $SdkVersion) {
     L ("not scheduled: {0} is already waiting and will restart onto the same code" -f $other[0].TaskName)
     Write-Output ("already waiting: {0}" -f $other[0].TaskName)
     exit 0
   }
   $pidNow = Owner
   $self = $MyInvocation.MyCommand.Path
-  $tr = "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$self`" -Tag $Tag -StartPid $pidNow -Root `"$Root`""
+  # conhost --headless: the waiter must own a console that nothing else hosts. With Windows Terminal as
+  # the default terminal, a plain "powershell -WindowStyle Hidden" console is handed off to a background
+  # "WindowsTerminal.exe -Embedding" process that other console programs share; when that process exits
+  # (another console program finishing is enough) every client is closed with it. The waiter then died
+  # silently: LastTaskResult 0xC000013A, no "done" line, task left in Ready -- 9 of the 22 schedules
+  # between 2026-12-06 and 12-08, some within a minute of starting.
+  $tr = "conhost.exe --headless powershell -NoProfile -ExecutionPolicy Bypass -File `"$self`" -Tag $Tag -StartPid $pidNow -Root `"$Root`""
+  if ($SdkVersion) { $tr += " -SdkVersion $SdkVersion" }
   schtasks /create /tn $task /sc once /sd 2099/01/01 /st 23:59 /f /tr $tr | Out-Null
   schtasks /run /tn $task | Out-Null
-  L ("scheduled; server pid={0}" -f $pidNow)
+  L ("scheduled; server pid={0}{1}" -f $pidNow, $(if ($SdkVersion) { "; install sdk $SdkVersion" } else { '' }))
   Write-Output ("scheduled {0} (server pid {1}); log: {2}" -f $task, $pidNow, $log)
   exit 0
 }
@@ -79,6 +98,68 @@ function Busy($serverPid) {
   return $n
 }
 
+$resultFile = Join-Path $Root 'harness-update\claude.json'
+# Progress record for Settings > Claude (keeps "from" written by the server when it scheduled this).
+function Result($phase, $msg, $step = '') {
+  $prev = $null
+  try { $prev = [IO.File]::ReadAllText($resultFile) | ConvertFrom-Json } catch {}
+  $o = [ordered]@{ phase = $phase; version = $SdkVersion; from = ''; task = $task; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); message = "$msg"; step = $step }
+  if ($prev -and $prev.from) { $o.from = [string]$prev.from }
+  try { New-Item -ItemType Directory -Force -Path (Split-Path $resultFile) | Out-Null; [IO.File]::WriteAllText($resultFile, ($o | ConvertTo-Json -Compress)) } catch {}
+}
+function SdkNow() {
+  try { [string]([IO.File]::ReadAllText((Join-Path $Root 'node_modules\@anthropic-ai\claude-agent-sdk\package.json')) | ConvertFrom-Json).version } catch { '' }
+}
+function Tail($s) { $t = (("$s" -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 4) -join ' | '; if ($t.Length -gt 500) { $t.Substring($t.Length - 500) } else { $t } }
+function NpmInstall($spec) {
+  Remove-Item (Join-Path $Root 'node_modules\.package-lock.json') -Force -ErrorAction SilentlyContinue
+  $out = & cmd.exe /d /c ("npm install {0} --prefer-offline --no-audit --no-fund 2>&1" -f $spec) | Out-String
+  return @{ code = $LASTEXITCODE; out = $out }
+}
+function InstallSdk($serverPid) {
+  $from = SdkNow
+  Result 'installing' ''
+  L ("idle, install sdk {0} (now {1}, pid {2})" -f $SdkVersion, $from, $serverPid)
+  $bak = Join-Path $dir ('sdk-backup-' + $Tag)
+  New-Item -ItemType Directory -Force -Path $bak | Out-Null
+  Copy-Item (Join-Path $Root 'package.json') $bak -Force
+  Copy-Item (Join-Path $Root 'package-lock.json') $bak -Force
+  $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'admin.ps1') -Action stop-server 2>&1 | Out-String
+  L ("stop-server: {0}" -f $out.Trim())
+  for ($i = 0; $i -lt 30 -and (Owner) -ne 0; $i++) { Start-Sleep -Seconds 1 }
+  # CLI processes left over from node_modules keep claude.exe locked and npm cannot replace it.
+  $nm = (Join-Path $Root 'node_modules').ToLower()
+  Get-Process -Name claude -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.ToLower().StartsWith($nm) } | ForEach-Object { try { $_.Kill() } catch {} }
+  Start-Sleep -Seconds 1
+  Push-Location $Root
+  $ok = $false; $why = ''; $step = ''
+  try {
+    $r = NpmInstall ("@anthropic-ai/claude-agent-sdk@{0}" -f $SdkVersion)
+    L ("npm install exit={0} {1}" -f $r.code, (Tail $r.out))
+    if ($r.code -ne 0 -or (SdkNow) -ne $SdkVersion) { $why = Tail $r.out; $step = 'npm' }
+    else {
+      $c = & node (Join-Path $Root 'scripts\sdk-contract.mjs') 2>&1 | Out-String
+      $cc = $LASTEXITCODE
+      L ("contract exit={0} {1}" -f $cc, (Tail $c))
+      if ($cc -eq 0) { $ok = $true }
+      else { $why = ((("$c" -split "`r?`n") | Where-Object { $_ -match '^\s*FAIL' } | Select-Object -First 3) -join ' | '); $step = 'contract' }
+    }
+    if (-not $ok) {
+      L 'rolling back package.json / package-lock.json'
+      Copy-Item (Join-Path $bak 'package.json') $Root -Force
+      Copy-Item (Join-Path $bak 'package-lock.json') $Root -Force
+      $r2 = NpmInstall ''
+      L ("rollback npm exit={0}, sdk now {1}" -f $r2.code, (SdkNow))
+    }
+  } finally { Pop-Location }
+  $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'admin.ps1') -Action start-server 2>&1 | Out-String
+  L ("start-server: {0}" -f $out.Trim())
+  $n = 0
+  for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 3; $n = Owner; if ($n -ne 0) { break } }
+  L ("after install: pid {0} -> {1}, sdk {2}" -f $serverPid, $n, (SdkNow))
+  if ($ok) { Result 'done' '' } else { Result 'failed' $why $step }
+}
+
 try {
   if (-not $StartPid) { $StartPid = Owner }
   L ("started; server pid={0}" -f $StartPid)
@@ -86,14 +167,19 @@ try {
   $deadline = (Get-Date).AddHours(12)
   $idle = 0
   $lastBusy = -2
+  $installed = $false
   while ((Get-Date) -lt $deadline) {
-    if ((Waiting).Count) { $idle = 0; Start-Sleep -Seconds 15; continue }
+    if (-not $SdkVersion -and (Waiting).Count) { $idle = 0; Start-Sleep -Seconds 15; continue }
     $o = Owner
     if ($o -eq 0) { $idle = 0; Start-Sleep -Seconds 20; continue }
-    if ($o -ne $StartPid) { L ("server already restarted by someone else (pid {0} -> {1}), nothing to do" -f $StartPid, $o); break }
+    if ($o -ne $StartPid) {
+      if ($SdkVersion) { L ("server restarted by someone else (pid {0} -> {1}); sdk {2} still to install" -f $StartPid, $o, $SdkVersion); $StartPid = $o; $idle = 0; Start-Sleep -Seconds 10; continue }
+      L ("server already restarted by someone else (pid {0} -> {1}), nothing to do" -f $StartPid, $o); break
+    }
     $b = Busy $o
     if ($b -ne $lastBusy) { L ("busy={0}" -f $b); $lastBusy = $b }
     if ($b -eq 0) { $idle++ } else { $idle = 0 }
+    if ($idle -ge 3 -and $SdkVersion) { InstallSdk $o; $installed = $true; break }
     if ($idle -ge 3) {
       L ("idle, restart-server (pid before={0})" -f $o)
       $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'admin.ps1') -Action restart-server 2>&1 | Out-String
@@ -109,6 +195,7 @@ try {
     Start-Sleep -Seconds 10
   }
   if ((Get-Date) -ge $deadline) { L 'gave up: never idle within 12h' }
+  if ($SdkVersion -and -not $installed) { Result 'failed' 'never idle within 12h' 'idle' }
 } finally {
   L 'done'
   schtasks /delete /tn $task /f | Out-Null

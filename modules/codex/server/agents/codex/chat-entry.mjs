@@ -7,6 +7,7 @@ import * as codexProjects from '../../codex-projects.mjs';
 import * as codexHist from '../../codex-history.mjs';
 import { runCodexChat } from '../codex.mjs';
 import { resolveHubModel } from '../../hub/provider.mjs';
+import { voiceFieldsOf } from './voice.mjs';
 import { vizPlatform } from '@bridge/core/mcp/visualize.mjs';
 
 const replyJson = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -30,12 +31,14 @@ function attachmentMetaOf(parsed, files) {
       kind: String(item.kind || '').slice(0, 20),
       mime: String(item.mime || '').slice(0, 120),
       size: Math.max(0, Number(item.size) || 0),
+      ...voiceFieldsOf(item),
     }));
 }
 
 // 会话的项目：已有会话钉在它的项目上（老会话没有项目的归进工作空间项目），新会话要带 codexProjectId
-function projectOf(ctx, sessionId, wantId) {
+export function projectOf(ctx, sessionId, wantId) {
   let projectId = wantId ? String(wantId) : '';
+  let pinned = false;   // 已有会话：钉在它原来的项目上（那个项目从侧栏移除了也照样能续聊）
   if (sessionId) {
     let previous = codexHist.loadConversation(sessionId, ctx.codexHist, { home: null });
     if (previous && !previous.projectId) {
@@ -46,11 +49,14 @@ function projectOf(ctx, sessionId, wantId) {
     if (previous?.projectId) {
       if (projectId && projectId !== previous.projectId) return { status: 400, error: '不能把已有会话切换到另一个项目' };
       projectId = previous.projectId;
+      pinned = true;
     }
   }
   if (!projectId) return { status: 400, error: '请先选择或创建项目' };
   const project = codexProjects.getProject(ctx.codexProjects, projectId);
   if (!project) return { status: 400, error: '项目不存在或无权访问' };
+  // 从侧栏移除了的项目只给它名下已有的线程用；新线程要先把文件夹重新添加回来（客户端手里的项目 id 过期时才会走到这里）
+  if (project.removed && !pinned) return { status: 400, error: '这个项目已从侧栏移除，重新添加后再开新线程' };
   try { return { project: { ...project, path: codexProjects.authorizeProjectPath(ctx, project.path) } }; }
   catch (e) {
     // 项目文件夹被删 / 改名后，项目记录还在：说清是哪个项目、哪个路径，用户才知道去改路径或移除项目
@@ -71,7 +77,7 @@ export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, atta
     message, sessionId,
     codexModel: modelOf(parsed.codexModel, ctx),
     codexEffort: idish(parsed.codexEffort),
-    // 显式给 'default' / 'priority' 才算选过；不给 = 沿用上一轮
+    // 速度档：显式给了才算选过（'standard' / 'fast' / 'ultrafast'，老前端的 'default' / 'priority' 照收）；不给 = 沿用上一轮
     codexServiceTier: parsed.codexServiceTier === undefined ? undefined : (idish(parsed.codexServiceTier) || null),
     codexProject: p.project, attachments: files, attachmentMeta: attachmentMetaOf(parsed, files), ctx,
     // 指定号只给管理员；审批 / 沙箱由 resolvePolicy 夹到身份允许的档

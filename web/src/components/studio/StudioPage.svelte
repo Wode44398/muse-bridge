@@ -10,7 +10,7 @@
   import { layout } from '../../lib/layout.svelte.js';
   import { closePage, backPeek } from '../../lib/pageMorph.js';
   import { swipeDismiss, reduced } from '../../lib/motion.js';
-  import { registerCloser } from '../../lib/nav.js';
+  import { pushBackLayer, registerPageExit } from '../../lib/nav.js';
   import { openSettings } from '../../lib/settingsNav.svelte.js';
   import { drag } from '../../lib/dragdrop.svelte.js';
   import { t } from '../../lib/i18n.js';
@@ -167,14 +167,15 @@
   });
   function back() { if (!pageWin && ui.screen === 'studio') closePage('studio', { onSwitch: resetSlide }); }
 
-  // 系统返回：浮层 → 焦点 → 挑选态 → 抽屉 / 平板侧列 → 回主页
-  $effect(() => registerCloser('studio', () => {
-    if (closeTopLayer()) return;
-    if (studio.focus) { closeFocus(); return; }
-    if (studio.pick) { endPick(); return; }
-    if (studio.drawer && !expanded) { studio.drawer = false; return; }
-    back();
-  }));
+  // 系统返回：浮层各自占层（modules/studio/layers.js）；这里是这一页自己的三样——详情、挑选态、素材架抽屉 / 平板侧列，
+  // 开着才占一层，后开先关；都收完了才回主页
+  $effect(() => registerPageExit('studio', back));
+  const focusOn = $derived(!!studio.focus);
+  $effect(() => { if (focusOn) return pushBackLayer(closeFocus, { name: 'studio-focus' }); });
+  const pickOn = $derived(!!studio.pick);
+  $effect(() => { if (pickOn) return pushBackLayer(endPick, { name: 'studio-pick' }); });
+  const drawerOn = $derived(studio.drawer && !expanded);
+  $effect(() => { if (drawerOn) return pushBackLayer(() => { studio.drawer = false; }, { name: 'studio-drawer' }); });
 
   // —— 核心入口发来的素材（工作空间「发到 Media Studio」、agent 的 ui.cmd）——
   $effect(() => { if (studioInbox.items.length) untrack(() => takeInbox(studioInbox)); });

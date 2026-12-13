@@ -32,6 +32,7 @@
   import HomeMoreSheet from '../../components/apps/HomeMoreSheet.svelte';
   import HomeEntryMenu, { homeEntryMenuItems } from '../../components/apps/HomeEntryMenu.svelte';
   import PluginHomeCards from '../../components/PluginHomeCards.svelte';
+  import CollabHome from '../../components/collab/CollabHome.svelte';   // 协作通览（没有协作空间、也没有会话在跑时不产生任何节点）
   import { initPageWindowsWatch, pageWindowCount } from '../../lib/windowPage.svelte.js';
 
   initPageWindowsWatch();
@@ -235,9 +236,23 @@
       if (!c) return;
       c.addEventListener('webglcontextlost', onGpuLost);   // flux 走 WebGL 时也接自愈（iframe 随 gpuEpoch 重载）
       // 主页隐藏时不再把流光帧拷进 WebGPU Dock 玻璃，避免后台持续提交纹理复制与 2× 离屏渲染
-      w.__fluxFrame = () => { if (homeVisible && fgdLive && wpEl) fgdLive.onSourceDraw(c, wpEl.getBoundingClientRect()); };
+      w.__fluxFrame = () => {
+        if (!homeVisible || !wpEl || !(fgdLive || collabSubs.size)) return;
+        const box = wpEl.getBoundingClientRect();
+        fgdLive?.onSourceDraw(c, box);
+        for (const f of collabSubs) f(c, box);
+      };
     } catch {}
   }
+  // 协作通览的块（components/collab：玻璃归它自己的引擎画）从哪取壁纸——和 Dock 的 Figma 玻璃同一个来源：
+  // 流体壁纸每画完一帧分一份（上面的 __fluxFrame），视差壁纸每画完一帧分一份（SpatialLayer 的 ondraw），静态壁纸给地址
+  //（GlassScene 铺的是视口 cover 居中，引擎缺省就按视口算）。没有 WebGPU、GPU 起不来时不给：块退回磨砂。
+  const collabSubs = new Set();
+  function onSpatialDraw(c) { fgdLive?.onSourceDraw(c); for (const f of collabSubs) f(c); }
+  const collabBg = $derived(gpuDead || typeof navigator === 'undefined' || !navigator.gpu ? null
+    : curWp.dyn ? { kind: 'live', subscribe(fn) { collabSubs.add(fn); return () => collabSubs.delete(fn); } }
+    : spatialOn ? { kind: 'live', subscribe(fn) { collabSubs.add(fn); spatialLayer?.redraw(true); return () => collabSubs.delete(fn); }, request() { spatialLayer?.redraw(true); } }
+    : curWp.url ? { kind: 'image', url: curWp.url } : null);
   // 换壁纸形态时 FigmaGlassDock 会重挂，接管状态先归零，等新实例画出第一帧再报 true。
   // 只认「形态」这几个布尔量，不直接读 curWp.dyn：curWp 是每次现拼的对象，换主题槽、在两张动态壁纸之间换时它也会变，
   // 可形态没变、Dock 玻璃没重挂，也就不会再报一次就绪——这里一清零，Dock 就停在备用的 DOM 玻璃上回不来了
@@ -318,7 +333,7 @@
   {#if curWp.dyn}
     <!-- 开机入场时一开始就挂：门洞里看到的就是它，推镜也由它自己做（lib/boot/intro.js） -->
     {#if ui.booted || ui.bootStage === 'gate'}
-      <iframe class="wp" bind:this={wpEl} src={BASE + (curWp.page || 'wallpaper/drift.html?v=7')} title={t('背景')} scrolling="no" tabindex="-1" onload={onWpLoad}></iframe>
+      <iframe class="wp" bind:this={wpEl} src={BASE + (curWp.page || 'wallpaper/drift.html?v=8')} title={t('背景')} scrolling="no" tabindex="-1" onload={onWpLoad}></iframe>
       {#if portWanted && dockRect}
         <!-- 流体壁纸：玻璃背景每帧从 iframe 里的 flux 画布同步拷取（flux 一直在画，不用向它要帧） -->
         <FigmaGlassDock bind:this={fgdLive} live rect={dockRect} edgeLines={figmaEdge} onready={(ok) => (portOn = ok)} onlost={onGpuLost} />
@@ -326,7 +341,7 @@
     {/if}
   {:else if spatialOn}
     <SpatialLayer bind:this={spatialLayer} imgUrl={curWp.url} depthUrl={wpDepthUrl(curWpId)} amp={spatial[homeSlot].amp}
-                  ondraw={(c) => fgdLive?.onSourceDraw(c)} onlost={onGpuLost} />
+                  ondraw={onSpatialDraw} onlost={onGpuLost} />
     {#if portWanted && dockRect}
       <!-- 视差壁纸：玻璃背景每帧从视差画布同步拷取，折射跟着视差走 -->
       <FigmaGlassDock bind:this={fgdLive} live rect={dockRect} edgeLines={figmaEdge} requestSource={() => spatialLayer?.redraw(true)}
@@ -400,6 +415,9 @@
 
   <!-- 插件的主页卡片：桌面上抬到 Dock 上方（Dock 底 22 + 高 68 + 悬停放大余量），别压住 Dock -->
   <PluginHomeCards bottom="112px" />
+
+  <!-- 协作通览：一个工作空间一列，底边在 Dock 上沿之上（Dock 底 22 + 高 68 + 间距 16）；有插件卡片那一排时它自己改贴在那一排上面 -->
+  <CollabHome dark={!lightIcons} wide bottom="106px" bg={collabBg} veil={{ from: 0.55, a: 0.34 }} />
 
   <div class="hint">Ctrl + K</div>
 

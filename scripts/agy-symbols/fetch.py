@@ -28,6 +28,7 @@ stop_circle terminal tune visibility_off warning wb_twilight
 desktop_windows play_arrow star account_tree
 draft text_snippet table slideshow picture_as_pdf graphic_eq movie folder_zip
 content_cut content_paste format_quote link select_all text_fields
+chat_bubble
 '''.split()))
 
 # 要 woff2 得报一个现代浏览器的 UA

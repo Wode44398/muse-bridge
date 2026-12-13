@@ -8,6 +8,15 @@ import { internalRequest, routeError } from '../internal.mjs';
 import { searchWorkspace } from '../../routes/file-core.mjs';
 import { safeJoin } from '../../runtime/http-file.mjs';
 import { authorizeProjectPath } from '../../project-paths.mjs';
+import { sessionCaller } from '../caller-origin.mjs';
+
+// 共用记忆的写入回执（协作第 5 期 M1）：会改文件的内部请求带上 x-bridge-actor: <agent>:<会话 id>，文件路由据此把改动记到那个会话名下
+//（routes/file-core.mjs memoryReceipt；这个头只对进程内请求认）。不是会话里调的（外部 HTTP 调用、插件）不带。
+function actorOpts(ctx, env, extra = {}) {
+  let me = null;
+  try { me = sessionCaller(ctx, env); } catch { me = null; }
+  return me ? { ...extra, headers: { ...(extra.headers || {}), 'x-bridge-actor': `${me.agent}:${me.sid}` } } : extra;
+}
 
 defineGroup('files', '文件', '调用者工作空间里的文件（路径相对工作空间根）。');
 
@@ -95,10 +104,10 @@ defineOp({
   handler: async (ctx, args, env) => {
     const [dir, name] = splitPath(args.path);
     if (!name) throw new OpError('bad_args', '缺少文件名');
-    const r = await internalRequest(env.identity, 'POST', '/api/files/newfile', withWs(args, { path: dir, name, content: args.content }));
+    const r = await internalRequest(env.identity, 'POST', '/api/files/newfile', withWs(args, { path: dir, name, content: args.content }), actorOpts(ctx, env));
     if (r.status === 200) return { path: norm(args.path), created: true };
     if (r.status === 409 && args.overwrite) {
-      const s = await internalRequest(env.identity, 'POST', '/api/file/save', withWs(args, { path: norm(args.path), content: args.content }));
+      const s = await internalRequest(env.identity, 'POST', '/api/file/save', withWs(args, { path: norm(args.path), content: args.content }), actorOpts(ctx, env));
       if (s.status === 200) return { path: norm(args.path), overwritten: true };
       fail(s, '覆盖文件');
     }
@@ -148,7 +157,7 @@ defineOp({
   access: 'write',
   params: { path: { type: 'string', required: true }, toFolder: { type: 'string', required: true, desc: '目标文件夹（相对工作空间根，空串 = 根）' }, ws: WS },
   handler: async (ctx, args, env) => {
-    const r = await internalRequest(env.identity, 'POST', '/api/files/move', withWs(args, { path: norm(args.path), dest: norm(args.toFolder) }));
+    const r = await internalRequest(env.identity, 'POST', '/api/files/move', withWs(args, { path: norm(args.path), dest: norm(args.toFolder) }), actorOpts(ctx, env));
     if (r.status !== 200) fail(r, '移动');
     const name = r.json?.name || path.basename(norm(args.path));
     return { from: norm(args.path), to: (norm(args.toFolder) ? norm(args.toFolder) + '/' : '') + name };
@@ -160,7 +169,7 @@ defineOp({
   access: 'write',
   params: { path: { type: 'string', required: true }, toFolder: { type: 'string', required: true }, ws: WS },
   handler: async (ctx, args, env) => {
-    const r = await internalRequest(env.identity, 'POST', '/api/files/copy', withWs(args, { path: norm(args.path), dest: norm(args.toFolder) }), { timeoutMs: 300_000 });
+    const r = await internalRequest(env.identity, 'POST', '/api/files/copy', withWs(args, { path: norm(args.path), dest: norm(args.toFolder) }), actorOpts(ctx, env, { timeoutMs: 300_000 }));
     if (r.status !== 200) fail(r, '复制');
     const name = r.json?.name || path.basename(norm(args.path));
     return { from: norm(args.path), to: (norm(args.toFolder) ? norm(args.toFolder) + '/' : '') + name };
@@ -172,7 +181,7 @@ defineOp({
   access: 'write',
   params: { path: { type: 'string', required: true }, name: { type: 'string', required: true, max: 255, desc: '新名字（只是名字，不含路径）' }, ws: WS },
   handler: async (ctx, args, env) => {
-    const r = await internalRequest(env.identity, 'POST', '/api/files/rename', withWs(args, { path: norm(args.path), name: args.name }));
+    const r = await internalRequest(env.identity, 'POST', '/api/files/rename', withWs(args, { path: norm(args.path), name: args.name }), actorOpts(ctx, env));
     if (r.status !== 200) fail(r, '改名');
     const [dir] = splitPath(args.path);
     return { from: norm(args.path), to: (dir ? dir + '/' : '') + (r.json?.name || args.name) };
@@ -189,7 +198,7 @@ defineOp({
     if (!rel) throw new OpError('bad_args', '不能删工作空间根');
     // 回收站只有 Windows 有实现（runtime/recycle.mjs），而且只收主机身份的文件；其余一律永久删除
     const trash = ctx.kind === 'admin' && process.platform === 'win32';
-    const r = await internalRequest(env.identity, 'POST', '/api/files/delete', withWs(args, trash ? { paths: [rel], trash: true } : { path: rel }), { timeoutMs: 120_000 });
+    const r = await internalRequest(env.identity, 'POST', '/api/files/delete', withWs(args, trash ? { paths: [rel], trash: true } : { path: rel }), actorOpts(ctx, env, { timeoutMs: 120_000 }));
     if (r.status !== 200 || (r.json && r.json.ok === false)) {
       if (r.json?.error) throw new OpError(r.status === 403 ? 'forbidden' : 'failed', '删除：' + r.json.error);
       fail(r, '删除');

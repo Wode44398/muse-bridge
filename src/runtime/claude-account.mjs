@@ -203,6 +203,12 @@ function localLoginToken() {
   try { return JSON.parse(readFileSync(path.join(dir, '.credentials.json'), 'utf8')).claudeAiOauth.accessToken || ''; } catch { return ''; }
 }
 
+/** 本机 ~/.claude 是否已登录。macOS 凭据在钥匙串里读不到，回 null 表示未知（前端据此不误隐藏）。 */
+export function localAuthed() {
+  if (process.platform === 'darwin') return null;
+  return !!localLoginToken();
+}
+
 // Claude 现在是不是走按量 API Key（给设置「订阅号池」页一句提示、报错卡片挑说法；来源见 config/index.mjs API_KEY_SOURCE）：
 //   'env'           环境变量给的 ANTHROPIC_API_KEY——CLI 见到它就不用 OAuth，号池里的令牌都不生效；
 //   'desktop'       桌面安装包的本机服务端、向导里选了 API Key——同上，号池令牌不生效；改用订阅号要去托盘「本机服务端 › 重新配置…」；
@@ -220,6 +226,13 @@ export function apiKeyMode() {
 // PYTHONIOENCODING：Windows 上 Python 往管道写默认走 GBK，Bash 工具按 UTF-8 读，中文全成乱码（11-07 调试反馈：pandas 中文列名）。
 // 只管 stdin/stdout/stderr，不碰 open() 的默认编码，读 GBK 文件的老脚本不受影响；PowerShell 工具这边控制台本来就是 UTF-8，照样正常。
 export const TOOL_DEFAULT_ENV = Object.freeze({ PYTHONIOENCODING: 'utf-8' });
+
+// 新版 CLI 的两处默认行为和 bridge 的用法相抵，起 CLI 时关掉（旧版不认这两个变量，带着无害）：
+//   · 续接「别的账号 / API Key 建的会话」时停下来问人（2.1.341 起放量）——号池按请求换号、官方与自定义 API 互切后续聊都会撞上；
+//   · 自动模式检查不了的动作让整轮以 is_error 抛错（2.1.337 起）——第三方模型上安全检查本来就不跑，bridge 已按轮退到接受编辑，
+//     这里保留「拒掉这一步、接着跑」的老行为。
+// 部署方在环境里显式设了的照旧生效（展开在前、会被 process.env 盖掉）。
+export const CLI_COMPAT_ENV = Object.freeze({ CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1', CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR: '1' });
 
 // 号池「会话中无缝换号」的上游代理（claude-upstream.mjs 启动时注册；不反向 import，免得成环）。
 let upstreamHook = null;

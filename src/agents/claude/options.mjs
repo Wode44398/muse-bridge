@@ -4,7 +4,7 @@ import { normalizeEffortLevel, applyEffort } from '../../runtime/ctx-usage.mjs';
 import { pendingFor, sessionQuestions, waitForAnswer, questionTimeoutMs, sdkAnswerInput, formatAnswer } from '../../runtime/questions.mjs';
 import { UPLOADS, MEDIA } from '../../config/index.mjs';
 import { sessionPaths } from '../../runtime/paths.mjs';
-import { TOOL_DEFAULT_ENV } from '../../runtime/claude-account.mjs';
+import { CLI_COMPAT_ENV, TOOL_DEFAULT_ENV } from '../../runtime/claude-account.mjs';
 // Claude Code 可执行文件在哪（源码直跑 = SDK 自带、不传；安装包首启下到数据根 / 本机已装的 → 传路径），见 runtime/claude-cli.mjs
 import { claudeCliOptions } from '../../runtime/claude-cli.mjs';
 import { moduleClaudeMcp } from '../../modules/registry.mjs';
@@ -31,16 +31,19 @@ import { pendingRewindAnchor } from '../claude-rewind.mjs';
 import { deviceLinkFor, setDeviceLink } from '../../runtime/chat-prefs.mjs';
 import { mergeHooks } from '../../plugins/claude-tools.mjs';
 import { makePrMcp } from '../../mcp/pr-tools.mjs';
+import { makeSearchMcp, SEARCH_ALLOWED_TOOLS } from '../../mcp/search-tools.mjs';
 import { CHROME_MCP_NAME, chromeEngineEnv } from './chrome.mjs';
 import { makeSandboxPreToolUse, SHELL_DENY } from './sandbox.mjs';
 import { lastRealUserUuid } from './transcript.mjs';
 import { makeFsEchoHook, makePushHook, makePlaybookMentionHook } from './hooks.mjs';
 import { makeRefusalDialog } from './permission.mjs';
+import { makeCollabStrictHook } from './collab-strict-hook.mjs';
+import { memoryReceiptHooks } from './collab-memory.mjs';
 import { cleanQueryOptions } from '../../runtime/claude-modes.mjs';
 
 // 交给 SDK query 的启动参数。engineEnv / effortOpts / pauseOnFlag / sdkSettings 在启动方案里就算好了（同时进 warmSig）。
 export function buildQueryOptions(run) {
-  const { sessionId, ctx, family, snap, pOpts, custom, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, vizOn, ownSid, turnPerm, allowSkip, wantSuggest, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn, turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, effModel, plug, projPolicy, appendText, engineEnv, effortOpts, pauseOnFlag, sdkSettings, coordTools, clean } = run.plan;
+  const { sessionId, ctx, family, snap, pOpts, custom, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, searchMcpOn, vizOn, ownSid, turnPerm, allowSkip, wantSuggest, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn, turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, effModel, plug, projPolicy, appendText, engineEnv, effortOpts, pauseOnFlag, sdkSettings, coordTools, clean, collabOn, sessionHints, mem } = run.plan;
   const opts = {
     // Claude Code 可执行文件：SDK 自带的不传；还没就绪（首启下载中 / 失败）抛人话错误，下面 catch 成错误卡片
     ...claudeCliOptions(),
@@ -48,7 +51,9 @@ export function buildQueryOptions(run) {
     // Sandboxed users: no dirs beyond their own cwd, and no agy/media MCP yet
     // (per-user media routing lands in the storage pass). admin: host as before.
     // 例外：注册用户可以只读管理员「全服统一」加装的扩展目录（技能正文与脚本）。
-    additionalDirectories: ctx.sandbox ? (ctx.kind === 'user' && !snap ? [...sharedExtensionDirs(), ...[memberSkillRootIfAny(ctx.user)].filter(Boolean)] : []) : [UPLOADS, MEDIA, ...(pOpts ? pOpts.additionalDirectories : [])],
+    // 共用记忆目录在工作目录之外（协作第 5 期 M2）：管理员补进来（mem.addDirs 只在非沙箱、协作空间里有值）；
+    // 成员补 mem.fenceRoots（在他自己的边界里才有值，同时交给下面的工具围栏当额外根）
+    additionalDirectories: ctx.sandbox ? (ctx.kind === 'user' && !snap ? [...sharedExtensionDirs(), ...[memberSkillRootIfAny(ctx.user)].filter(Boolean), ...(mem && mem.on ? mem.fenceRoots : [])] : []) : [UPLOADS, MEDIA, ...(pOpts ? pOpts.additionalDirectories : []), ...(mem && mem.on ? mem.addDirs : [])],
     // Sandboxed users get their OWN media MCP (artifacts -> their .bridge/media,
     // gen_media streamed to their gen); no agy. admin keeps antigravity + media.
     // 档 2 手机文件桥（PHONE_FS 开关，默认关）：命令下发到本 caller 的活跃 gen，
@@ -73,9 +78,11 @@ export function buildQueryOptions(run) {
       ...(wsToolsOn ? { workspace: makeWorkspaceMcp({ getGen: run.getGen, ws: ctx.cwd, ctxKey: ctx.key }) } : {}),
       // bridge 本身：项目手册 + 操作（与外部 agent 的 /agent/v1 同一张操作表；身份就是这一轮的身份）。
       ...(bridgeOn ? { bridge: makeBridgeMcp({ ctx, getGen: run.getGen }) } : {}),
+      // 统一搜索 MCP（模型中心 › 搜索资源 设为外置 MCP 模式时挂上，并禁用原生 WebSearch）
+      ...(searchMcpOn ? { search: makeSearchMcp({ ctx, agent: 'claude' }) } : {}),
       // 会话协作：派生子会话 / 会话间互发消息（session-family.mjs）。快照访客不给。
       // 项目对话里档位按项目设置（默认直接开），讨论串默认各开 worktree、汇报唤醒的轮也能接着派（见 makeSessionsMcp 的 project）
-      ...(sessionsOn ? { sessions: makeSessionsMcp({ getGen: run.getGen, ctx, lastUserUuidFor: (sid) => { const sp = sessionPaths(sid, ctx.cwd, ctx.configDir); return sp ? lastRealUserUuid(sp.file) : null; }, autoTiers: !!sessionAuto, ...(projPolicy ? { project: { policy: projPolicy } } : {}) }) } : {}),
+      ...(sessionsOn ? { sessions: makeSessionsMcp({ getGen: run.getGen, ctx, lastUserUuidFor: (sid) => { const sp = sessionPaths(sid, ctx.cwd, ctx.configDir); return sp ? lastRealUserUuid(sp.file) : null; }, autoTiers: !!sessionAuto, ...(projPolicy ? { project: { policy: projPolicy } } : {}), ...(sessionHints ? { hints: sessionHints } : {}) }) } : {}),
       // 项目记忆（mcp/project-tools.mjs）：协调者记在自己名下，讨论串读写它父会话（项目对话）那一份
       ...(projectShape || inProject ? { project: makeProjectMcp({ ctx, projectId: () => (inProject ? ownLink.parent : (run.getGen()?.sessionId || ownSid)) }) } : {}),
       // 拉取请求：状态 / 绑定 / 自动修复与自动合并开关 / 同步基线分支（pr-tools.mjs，主机本人才有）。
@@ -101,8 +108,8 @@ export function buildQueryOptions(run) {
     // 扩展中心：聚合技能 plugin + 用户装的 Claude Code 插件。
     ...(ext.plugins.length ? { plugins: ext.plugins } : {}),
     // 内嵌图表两件工具免过 auto 模式分类器（纯展示，见 VIZ_ALLOWED_TOOLS 注释）
-    // 插件声明 access:'read' 的工具同理（只读，不弹审批卡）
-    ...(vizOn || plug.allowedTools.length ? { allowedTools: [...(vizOn ? VIZ_ALLOWED_TOOLS : []), ...plug.allowedTools] } : {}),
+    // 插件声明 access:'read' 的工具同理（只读，不弹审批卡）；统一搜索 MCP 同样只读免批
+    ...(vizOn || searchMcpOn || plug.allowedTools.length ? { allowedTools: [...(vizOn ? VIZ_ALLOWED_TOOLS : []), ...(searchMcpOn ? SEARCH_ALLOWED_TOOLS : []), ...plug.allowedTools] } : {}),
     // 手机操作员子 agent：多步手机任务在它自己的上下文里跑，满屏截图不堆进主对话（与主线程共用同一个
     // phoneControl MCP 实例，所以本轮锁定的设备也共享）。只在注入了手机操控时挂。
     ...(phoneControlOn ? { agents: { 'phone-operator': phoneOperatorAgent() } } : {}),
@@ -115,7 +122,7 @@ export function buildQueryOptions(run) {
     // MCP 长调用（媒体生成/agy 委托/手机操控/共享终端）必须同步等结果——SDK 2.1.212 起
     // 默认超 2 分钟自动转后台，会破坏「模型等产物再回看质检」的语义，显式关掉（设 24h）。
     // 项目对话：协调者开关 + 补回工具的白名单（runtime/project-mode.mjs）；普通会话剥掉，别从服务进程的环境里漏进去
-    env: { ...TOOL_DEFAULT_ENV, ...stripCoordinatorEnv(chromeOn && !chromeSplit ? chromeEngineEnv(engineEnv || process.env) : (engineEnv || process.env)), CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '86400000', ...peerEngineEnv(ctx, snap), ...(pOpts ? pOpts.env : {}), ...(coordTools ? coordinatorEnv(coordTools) : {}) },
+    env: { ...TOOL_DEFAULT_ENV, ...CLI_COMPAT_ENV, ...stripCoordinatorEnv(chromeOn && !chromeSplit ? chromeEngineEnv(engineEnv || process.env) : (engineEnv || process.env)), CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '86400000', ...peerEngineEnv(ctx, snap), ...(pOpts ? pOpts.env : {}), ...(coordTools ? coordinatorEnv(coordTools) : {}) },
     // 插件给的子 agent 定义（ctx.claude.options 的 agents）
     // 和内置的子 agent（手机操作员）合并，别整个盖掉；同名时内置的优先
     ...(pOpts && Object.keys(pOpts.agents).length ? { agents: { ...pOpts.agents, ...(phoneControlOn ? { 'phone-operator': phoneOperatorAgent() } : {}) } } : {}),
@@ -145,11 +152,15 @@ export function buildQueryOptions(run) {
     // 停进程闸全员挂、排最后（runtime/kill-guard.mjs）：拦按端口 / 共用进程名停进程，子 agent 的调用同样经过；只回 deny 或放行，不回 allow
     hooks: mergeHooks({
       PreToolUse: [
-        ...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx)] }] : []),
+        ...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx, mem && mem.on && mem.fenceRoots.length ? { extraRoots: mem.fenceRoots } : {})] }] : []),
         ...(projectShape ? [{ matcher: 'Bash', hooks: [makeCoordinatorShellHook()] }] : []),
+        // 工作组的严格模式（collab-strict-hook.mjs）：只在会话在协作空间里时挂（条件同协作说明，不额外冷起）；空间外不挂
+        ...(collabOn && !snap ? [{ hooks: [makeCollabStrictHook({ ctx, getGen: run.getGen, project: !!projectShape })] }] : []),
         { matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] },
       ],
-      PostToolUse: [{ hooks: [makeFsEchoHook(run)] }, ...(snap ? [] : [{ matcher: 'PushNotification', hooks: [makePushHook(run)] }])],
+      // 共用记忆的写入回执（collab-memory.mjs）：协作空间里、记忆目录钉住了才挂，排最后；有无与 settings.autoMemoryDirectory 同进同出
+      PostToolUse: [{ hooks: [makeFsEchoHook(run)] }, ...(snap ? [] : [{ matcher: 'PushNotification', hooks: [makePushHook(run)] }]),
+        ...(mem && mem.on ? memoryReceiptHooks({ ctx, cwd: ctx.cwd, sessionId: () => run.gen.sessionId, origin: () => (run.gen && run.gen.family ? 'session' : 'user') }) : [])],
       // 手机操控经验「文字提到」：用户消息里提到经验库里记过的 app，就把那几个 app 的经验跟着这条消息附上（hooks.mjs）。
       // 以前拼在 append 里按消息变、每条提到 app 的消息都冷起。只在挂了手机操控时挂（净室 / 快照 phoneControlOn 本就是 false）；
       // 项目对话的协调者不挂：它的工具里没有手机操控，append 也特意不拼手机段（plan.mjs），给了经验只会让它以为能操作手机。
@@ -180,12 +191,14 @@ export function buildQueryOptions(run) {
         return {};
       }] }],
     }, plug.hooks),
-    ...(ctx.sandbox ? {
-      settingSources: [],
-      // 快照访客再收紧：不许 Task/Agent 派子 agent、不许 Workflow 跑动态工作流（都是成本倍增器，匿名访客不配）；
-      // 也没有计划模式（没人能批计划，访客界面也没有审批卡）。
-      ...(!ctx.shell ? { disallowedTools: snap ? [...SHELL_DENY, 'Task', 'Agent', 'Workflow', 'EnterPlanMode', 'ExitPlanMode'] : SHELL_DENY } : {}),
-    } : {}),
+    ...(ctx.sandbox ? { settingSources: [] } : {}),
+    ...((() => {
+      const deny = [
+        ...(ctx.sandbox && !ctx.shell ? (snap ? [...SHELL_DENY, 'Task', 'Agent', 'Workflow', 'EnterPlanMode', 'ExitPlanMode'] : SHELL_DENY) : []),
+        ...(searchMcpOn ? ['WebSearch'] : []),
+      ];
+      return deny.length ? { disallowedTools: deny } : {};
+    })()),
     // 权限模式显式传（不传 = CLI 按服务端闸自己挑 default / auto）；bypass 要能中途切进去，启动时就得带 allowDangerouslySkipPermissions。
     permissionMode: turnPerm.mode,
     ...(allowSkip ? { allowDangerouslySkipPermissions: true } : {}),

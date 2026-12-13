@@ -11,6 +11,16 @@ import { agyExtensionParams } from '@bridge/core/extensions.mjs';
 import { enabledHubGroups, hubToolingSig } from './hub.mjs';
 import { pluginPromptsForAgy, pluginPromptSig } from './groups/plugins.mjs';
 import { agyDebugOn } from '../debug-mode.mjs';
+import { collabBrief } from '@bridge/core/collab/instructions.mjs';
+import { agyMemoryMount } from '../collab-memory.mjs';
+import { directNpxServer } from './npx-direct.mjs';
+import { AGY_BRIDGE_SERVER } from './call-mcp-tool.mjs';
+
+// 协作说明：不在协作空间（或没挂会话协作组）回 ''；出错也回 ''（说明拼不出来不能挡住一轮）
+function agyCollabBrief(ctx, hubGroups, cwd) {
+  if (!ctx || !Array.isArray(hubGroups) || !hubGroups.includes('sessions')) return '';
+  try { return collabBrief(ctx, { agent: 'agy', cwd }) || ''; } catch { return ''; }
+}
 
 export const AGY_BRIDGE_MCP_SERVER_PATH = fileURLToPath(new URL('./agy-bridge-server.mjs', import.meta.url));
 
@@ -57,7 +67,7 @@ export function buildAgyBridgeMcpServers({
 
   return [
     {
-      name: 'bridge',
+      name: AGY_BRIDGE_SERVER,
       command: process.execPath,
       args: ['--import', CORE_REGISTER_URL, AGY_BRIDGE_MCP_SERVER_PATH],
       env,
@@ -67,7 +77,14 @@ export function buildAgyBridgeMcpServers({
 
 // 一个 agy 会话挂载时要带的工具与系统提示：Bridge 工具服务 + 扩展中心（stdio 连接器、技能渐进披露）。
 // 新会话（agents/agy.mjs）、续接挂载（routes/agy.mjs）、载入回放（sessions.mjs）三处共用，口径不许漂。
+// 返回的 additionalDirectories = 这次挂载实际要交给 agy 的附加目录（协作空间的记忆目录在工作目录之外时并进去；
+// 其余情况就是传进来的那个数组本身）。三处挂载都用它，会话元数据里记的仍是原来那份。
 export function buildAgySessionTooling({ ctx, settings = {}, cwd = '', additionalDirectories = [] } = {}) {
+  // 共用记忆（协作第 5 期，collab-memory.mjs）：规矩 + 索引快照、记忆目录建好、工作目录外的记忆目录并进附加目录。
+  // 不要求挂了会话协作组；不进 toolingSig（同协作说明：每改一次记忆就重启常驻进程不划算）。空间外 brief 为 ''、目录原样
+  let mem = { brief: '', dirs: additionalDirectories };
+  try { if (ctx) mem = agyMemoryMount(ctx, cwd, additionalDirectories); } catch {}
+  const mountDirs = mem.dirs;
   const bridge = buildAgyBridgeMcpServers({ ctx, settings });
   const hubGroups = bridge.length && ctx ? enabledHubGroups(ctx, settings).map((g) => g.key) : [];
   // 工具指纹：这份设置 / 插件 / 设备状态下 bridge 服务会列出哪些工具。agy 只在子进程启动时取一次 tools/list，
@@ -87,16 +104,19 @@ export function buildAgySessionTooling({ ctx, settings = {}, cwd = '', additiona
   if (ctx && ctx.kind === 'admin' && !ctx.sandbox) {
     try { ext = agyExtensionParams(); } catch (e) { console.error('[agy] 读取扩展中心失败：', e?.message || e); }
   }
-  const mcpServers = [...bridge, ...ext.mcpServers.filter((s) => s.name !== 'bridge')];
+  // npx 起的连接器改成 node 直跑缓存里那份（npx-direct.mjs）：每开一个会话 agy 都要等它答完 initialize 才建会话
+  const mcpServers = [...bridge, ...ext.mcpServers.filter((s) => s.name !== AGY_BRIDGE_SERVER).map((s) => directNpxServer(s))];
   const systemPromptAppend = buildEffectiveAgySystemPrompt(settings, {
     hasBridgeTools: bridge.length > 0,
     localCategories: bridge.length ? effectiveBridgeToolCategories(settings, { ctx }).filter((c) => c !== 'hub') : [],
     hubGroups,
-    // 插件提示与插件工具脱钩：插件没给 agy 工具、或设置里关了插件工具，提示照样带
-    extensionInstructions: [ext.instructions, ctx ? pluginPromptsForAgy(ctx, { cwd }) : ''].filter(Boolean).join('\n'),
+    // 插件提示与插件工具脱钩：插件没给 agy 工具、或设置里关了插件工具，提示照样带。
+    // 跨 agent 协作说明（src/collab/instructions.mjs）：挂了会话协作组、这个目录在协作空间里才有；同插件提示，不进 toolingSig——
+    // agy 的说明只在挂载会话时生效，开关协作空间后已挂着的会话要等常驻进程换过一次（落地方案第 9 节第 4 条）
+    extensionInstructions: [ext.instructions, ctx ? pluginPromptsForAgy(ctx, { cwd }) : '', agyCollabBrief(ctx, hubGroups, cwd), mem.brief].filter(Boolean).join('\n'),
     cwd,
-    additionalDirectories,
+    additionalDirectories: mountDirs,
     debug,
   });
-  return { mcpServers, systemPromptAppend, hubGroups, toolingSig };
+  return { mcpServers, systemPromptAppend, hubGroups, toolingSig, additionalDirectories: mountDirs };
 }

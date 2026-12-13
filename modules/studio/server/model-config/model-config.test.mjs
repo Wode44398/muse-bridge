@@ -181,3 +181,136 @@ test('OpenAI 兼容网关的音乐模型（#8）：条目收得下、目录列�
   // OpenAI 官方的接口是定死的：照旧不收音乐
   assert.throws(() => P.createProvider({ name: 'OpenAI', preset: 'openai', dialect: 'openai', baseUrl: 'https://api.openai.com/v1', models: [{ id: 'x-music', kind: 'music' }] }, 'admin'), /不能做/);
 });
+
+// GitHub #16：异步配方任务提交以后，轮询超时 / 服务重启不该把钱白花掉——记下上游任务号，只查结果不重新提交
+test('继续查询：轮询超时的配方任务标可继续查询、带上游任务号；继续查询只轮询不重新提交，结果照常入库', async () => {
+  MC.writeConfig('admin', { key: `${pid}/kling-v2`, recipe: RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe });
+  jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 0 });
+  try {
+    let id;
+    await withFetch((url) => (url.endsWith('/video/create') ? jsonRes({ id: 'up-7' }) : jsonRes({ status: 'running' })), async () => {
+      const { job, done } = jobs.startJob(admin, { kind: 'video', key: `${pid}/kling-v2`, prompt: '海浪', params: { duration: 5 } });
+      id = job.id;
+      const fin = await done;
+      assert.equal(fin.state, 'error');
+      assert.equal(fin.resumable, true);
+      assert.equal(fin.upstreamId, 'up-7');
+      assert.match(fin.error, /超过 0 分钟还没完成；上游可能仍在生成，可以继续查询/);
+      assert.equal(fin.resume, undefined, '现场不出公开形状');
+    });
+    jobs._setJobPollForTests({ pollMs: 1 });
+    await withFetch((url) => (url.endsWith('/video/create') ? jsonRes({ id: 'dup' })
+      : url.includes('/video/query') ? jsonRes({ status: 'completed', video_url: 'https://cdn.example/b.mp4' })
+      : new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } })), async (calls) => {
+      const j = jobs.resumeJob(admin, id);
+      assert.notEqual(j.state, 'error');
+      assert.equal(j.resumable, undefined);
+      const fin = await jobs._jobDoneForTests(id);
+      assert.equal(fin.state, 'done', fin.error);
+      assert.equal(fin.upstreamId, 'up-7');
+      assert.equal(fin.result.length, 1);
+      assert.ok(!calls.some((c) => c.url.endsWith('/video/create')), '不重新提交');
+      assert.equal(calls[0].url, 'https://relay.example/v1/video/query?id=up-7');
+    });
+    assert.throws(() => jobs.resumeJob(admin, id), (e) => e.status === 409, '已完成的不能再继续查询');
+    assert.equal(jobs.resumeJob(admin, '00000000-0000-4000-8000-000000000000'), null);
+  } finally { jobs._setJobPollForTests(null); }
+});
+
+test('继续查询：上游明确失败的不能继续查询；服务重启时有现场的自动接着查，旧记录照旧标中断、不出继续查询', async () => {
+  jobs._setJobPollForTests({ pollMs: 1 });
+  try {
+    await withFetch((url) => (url.endsWith('/video/create') ? jsonRes({ id: 'up-f' }) : jsonRes({ status: 'failed', error: '内容违规' })), async () => {
+      const { job, done } = jobs.startJob(admin, { kind: 'video', key: `${pid}/kling-v2`, prompt: '海浪' });
+      const fin = await done;
+      assert.equal(fin.state, 'error');
+      assert.match(fin.error, /内容违规/);
+      assert.equal(fin.resumable, undefined);
+      assert.equal(fin.upstreamId, 'up-f');
+      assert.throws(() => jobs.resumeJob(admin, job.id), (e) => e.status === 409);
+    });
+    await new Promise((r) => setTimeout(r, 700));   // 等防抖落盘写完，免得盖掉下面手写的记录
+    const { normalizeRecipe } = await import('../recipe/normalize.mjs');
+    const { resumeState } = await import('../recipe/resume.mjs');
+    const { randomUUID } = await import('node:crypto');
+    const recipe = normalizeRecipe(RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe);
+    const base = { kind: 'video', key: `${pid}/kling-v2`, prompt: 'x', params: {}, inputs: [], progress: 0.3, elapsed: 30, createdAt: Date.now(), finishedAt: null, result: [], error: null, source: 'api' };
+    const A = { ...base, id: randomUUID(), state: 'running', uncancelable: true, upstreamId: 'up-8', resume: resumeState(recipe, { kind: 'video', model: 'kling-v2', params: {} }, { id: 'up-8' }, KEY) };
+    const B = { ...base, id: randomUUID(), state: 'running' };
+    const C = { ...base, id: randomUUID(), state: 'error', error: '生成任务超过 30 分钟还没完成', resumable: true };
+    assert.ok(A.resume);
+    writeFileSync(path.join(tmp, 'studio-providers', 'jobs.json'), JSON.stringify({ jobs: [A, B, C] }));
+    jobs._resetJobsForTests();
+    await withFetch((url) => (url.endsWith('/video/create') ? jsonRes({ id: 'dup' })
+      : url.includes('/video/query') ? jsonRes({ status: 'completed', video_url: 'https://cdn.example/c.mp4' })
+      : new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } })), async (calls) => {
+      jobs.resumeInterrupted();
+      const fin = await jobs._jobDoneForTests(A.id);
+      assert.equal(fin.state, 'done', fin.error);
+      assert.ok(!calls.some((c) => c.url.endsWith('/video/create')), '不重新提交');
+      assert.equal(calls[0].url, 'https://relay.example/v1/video/query?id=up-8');
+    });
+    const b = jobs.getJob('admin', B.id), c = jobs.getJob('admin', C.id);
+    assert.equal(b.state, 'error');
+    assert.equal(b.error, '服务重启，任务中断');
+    assert.equal(b.resumable, undefined, '没有现场的旧记录不出继续查询');
+    assert.equal(c.resumable, undefined);
+    assert.throws(() => jobs.resumeJob(admin, B.id), (e) => e.status === 409);
+  } finally { jobs._setJobPollForTests(null); }
+});
+
+test('继续查询：服务启动时成员的中断任务也接上，账号 id 以 h- 开头的成员不被当成哈希目录跳过', async () => {
+  const users = await import('@bridge/core/users.mjs');
+  const { studioOwnerDir } = await import('@bridge/core/runtime/studio-settings.mjs');
+  const { ownerKey } = await import('@bridge/core/runtime/identity.mjs');
+  const { normalizeRecipe } = await import('../recipe/normalize.mjs');
+  const { resumeState } = await import('../recipe/resume.mjs');
+  const { randomUUID } = await import('node:crypto');
+  const u = await users.createUser('h-member', 'pw-12345678', 'normal');
+  assert.ok(u.ok, u.error);
+  const owner = ownerKey('user', u.id);
+  const dir = studioOwnerDir(owner);
+  assert.ok(path.basename(dir).startsWith('h-'));
+  mkdirSync(dir, { recursive: true });
+  const recipe = normalizeRecipe(RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe);
+  const J = { id: randomUUID(), kind: 'video', key: `${pid}/kling-v2`, prompt: 'x', params: {}, inputs: [], state: 'running', createdAt: Date.now(), result: [], error: null, source: 'api',
+    upstreamId: 'up-m', resume: resumeState(recipe, { kind: 'video', model: 'kling-v2', params: {} }, { id: 'up-m' }, KEY) };
+  writeFileSync(path.join(dir, 'jobs.json'), JSON.stringify({ jobs: [J] }));
+  jobs._resetJobsForTests();
+  jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 0 });
+  try {
+    await withFetch(() => jsonRes({ status: 'running' }), async () => {
+      jobs.resumeInterrupted();
+      await jobs._jobDoneForTests(J.id);
+      await new Promise((r) => setTimeout(r, 900));   // 等防抖落盘
+    });
+  } finally { jobs._setJobPollForTests(null); }
+  const saved = JSON.parse(readFileSync(path.join(dir, 'jobs.json'), 'utf8')).jobs.find((x) => x.id === J.id);
+  assert.notEqual(saved.state, 'running', '启动时就读到了这个成员的记录，没等本人打开创作页');
+});
+
+// GitHub #15：多参考视频模型（Happywan 这类）一次收 50 张参考图 + 10 段音频，整条链路（配方上限 → 件数 / 总量 → 请求体）都要放得下
+test('素材上限：配方设 50 张参考图 / 10 段音频，真能一次提交 50 + 10；超过卡上的 max 照样拒', async () => {
+  const recipe = {
+    submit: { method: 'POST', path: '/video/multi', body: { model: '{{model}}', prompt: '{{prompt}}', images: '{{inputs.ref[*].dataUrl}}', audios: '{{inputs.audio[*].dataUrl}}' } },
+    result: { binary: true, mime: 'video/mp4' },
+    inputs: { images: { max: 50, roles: ['ref'] }, audio: { max: 10 } },
+  };
+  MC.writeConfig('admin', { key: `${pid}/kling-v2`, recipe });
+  const dir = path.join(admin.uploads, 'multi-ref');
+  mkdirSync(dir, { recursive: true });
+  const ins = [];
+  for (let i = 0; i < 51; i++) { writeFileSync(path.join(dir, `r${i}.png`), PNG); ins.push({ role: 'ref', upload: `multi-ref/r${i}.png` }); }
+  for (let i = 0; i < 11; i++) { writeFileSync(path.join(dir, `a${i}.mp3`), Buffer.from('ID3' + i)); ins.push({ role: 'audio', upload: `multi-ref/a${i}.mp3` }); }
+  const refs = ins.filter((x) => x.role === 'ref'), auds = ins.filter((x) => x.role === 'audio');
+  await withFetch(() => new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } }), async (calls) => {
+    const { done } = jobs.startJob(admin, { kind: 'video', key: `${pid}/kling-v2`, prompt: '多参考', inputs: [...refs.slice(0, 50), ...auds.slice(0, 10)] });
+    const fin = await done;
+    assert.equal(fin.state, 'done', fin.error);
+    const body = JSON.parse(calls[0].init.body);
+    assert.equal(body.images.length, 50);
+    assert.equal(body.audios.length, 10);
+  });
+  assert.throws(() => jobs.startJob(admin, { kind: 'video', key: `${pid}/kling-v2`, prompt: 'x', inputs: refs }), /最多收 50 张参考图/);
+  assert.throws(() => jobs.startJob(admin, { kind: 'video', key: `${pid}/kling-v2`, prompt: 'x', inputs: auds }), /最多收 10 个参考音频/);
+});

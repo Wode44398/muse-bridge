@@ -12,13 +12,14 @@ import { t, tr } from './i18n.js';
 import { recall, remember } from './lastKnown.js';
 
 // 记进快照的只有「拉到的数据」，忙闲与报错不记
-const SNAP_KEYS = ['agents', 'multiUser', 'poolOk', 'accounts', 'apiKeyMode', 'usage', 'router', 'resetsOk', 'resets', 'policyOk', 'policy', 'regOpen'];
+const SNAP_KEYS = ['agents', 'multiUser', 'poolOk', 'accounts', 'apiKeyMode', 'localAuthed', 'usage', 'router', 'resetsOk', 'resets', 'policyOk', 'policy', 'regOpen'];
 export const ags = $state({
   agents: null,          // { edition, features, agents:[{id,label,multiUser,switch,runnable,authed,enabled,note}] }
   agentBusy: '',
   poolOk: false,
   accounts: [],          // [{ id, label, active, hasToken, tokenTail }]
   apiKeyMode: '',        // 'env' | 'desktop' | 'config' | 'config-unused' | ''：服务端是不是在用按量 API Key（见 adoptPool）
+  localAuthed: null,     // boolean | null：本机 ~/.claude 是否已登录；macOS 或老服务端为 null（不误隐藏）
   usage: {},             // { [id]: { plan, five_hour, seven_day, fable, error } }
   usageBusy: false,
   router: null,          // { settings:{enabled,strategy,returnToPrimary,seamless}, blocks:{[id]:{until,type}}, log:[…], dispatch?:{accounts:{[id]:{tasks,subs}}, running:[…]} }
@@ -72,7 +73,22 @@ export const agentById = (id) => ags.agents?.agents?.find((a) => a.id === id) ||
 // CLI 见到它就不用订阅令牌；'desktop' 桌面安装包的本机服务端、安装向导里选了 API Key（同 env，号池令牌不生效，
 // 改订阅号要去那台电脑托盘的「本机服务端 › 重新配置…」）；'config' 配置文件里的 API Key 在用（使用中的号没令牌时才注入）；
 // 'config-unused' config.json 写了 anthropicApiKey 但号池里有令牌、没在用；'' 没走 API Key。
-function adoptPool(r) { ags.accounts = r?.accounts || []; ags.apiKeyMode = r?.apiKeyMode || ''; keep(); }
+function adoptPool(r) {
+  ags.accounts = r?.accounts || [];
+  ags.apiKeyMode = r?.apiKeyMode || '';
+  if (r && 'localAuthed' in r) ags.localAuthed = r.localAuthed;
+  keep();
+}
+/** 过滤掉未登录的本机默认账号空壳（hasToken=false 且 localAuthed=false 且无真实额度数据）；localAuthed 未知（非 false）时保留。 */
+export function visibleClaudeAccounts(accounts = ags.accounts, localAuthed = ags.localAuthed, usage = ags.usage) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  if (localAuthed !== false) return list;
+  return list.filter((a) => {
+    if (a?.hasToken) return true;
+    const u = usage?.[a?.id];
+    return !!(u && (u.five_hour || u.seven_day || u.fable));
+  });
+}
 export function loadPool() {
   return once('pool', async () => {
     try { adoptPool(await api.get('/api/admin/claude-accounts')); ags.poolOk = true; keep(); }
@@ -199,7 +215,25 @@ export async function setAccountFreeze(a, frozen, forMs = 0) {
   loadRouter();
   return { ok: true };
 }
-export async function moveAccount(a, delta) { if (await poolPost('/api/admin/claude-account/move', { id: a.id, delta })) await reloadAccounts(); }
+export async function moveAccount(a, delta) {
+  if (!a?.id || !delta) return;
+  const list = ags.accounts;
+  const vis = visibleClaudeAccounts(list, ags.localAuthed, ags.usage);
+  const vi = vis.findIndex((x) => x.id === a.id);
+  const step = delta < 0 ? -1 : 1;
+  const vj = vi + step;
+  if (vi < 0 || vj < 0 || vj >= vis.length) return;
+  const from = list.findIndex((x) => x.id === a.id);
+  const to = list.findIndex((x) => x.id === vis[vj].id);
+  const steps = Math.abs(to - from);
+  if (!steps) return;
+  let moved = false;
+  for (let k = 0; k < steps; k++) {
+    if (!(await poolPost('/api/admin/claude-account/move', { id: a.id, delta: step }))) break;
+    moved = true;
+  }
+  if (moved) await reloadAccounts();
+}
 export async function addAccount(label, token, plan = '') {
   const r = await poolPost('/api/admin/claude-account/add', { label: label.trim(), token: token.trim(), plan });
   if (r) { await reloadAccounts(); loadUsage(true); }

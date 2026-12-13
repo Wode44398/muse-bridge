@@ -56,9 +56,40 @@ export function tierToPlan(tierId = '', tierName = '') {
   return '';
 }
 
+// 「自动」档以实测额度为准：free 号的额度只有周桶、没有 5h 桶（11-28 实测），付费号两组都有 5h 桶。
+// loadCodeAssist 报的订阅档只在加号 / 首次记 project 时取过，升级、降级、试用到期后会一直停在旧值；
+// 额度桶每分钟都在刷新，拿它纠偏。只认上游真回来的桶（429 时 markBucketExhausted 补出来的 5h 桶不算）。
+// 只在内存里，启动时由 quota.mjs 读缓存回填。
+const planEvidence = new Map(); // accountId -> { has5h, hasWeekly }
+
+export function notePlanEvidence(id, buckets) {
+  if (!id) return;
+  const real = Array.isArray(buckets) ? buckets.filter((b) => b && !b.synthetic) : [];
+  if (!real.length) return;
+  planEvidence.set(id, {
+    has5h: real.some((b) => b.window === '5h'),
+    hasWeekly: real.some((b) => b.window === 'weekly'),
+  });
+}
+
+export function forgetPlanEvidence(id) {
+  planEvidence.delete(id);
+}
+
+/** 不看手动档的自动判定：额度桶优先，没有额度读数时退回订阅档名 */
+export function autoPlanOf(acct) {
+  if (!acct) return '';
+  const byTier = tierToPlan(acct.tierId, acct.tierName);
+  const ev = planEvidence.get(acct.id);
+  if (!ev) return byTier;
+  if (ev.has5h) return byTier === 'pro' || byTier === 'ultra' ? byTier : 'pro';
+  if (ev.hasWeekly) return 'free';
+  return byTier;
+}
+
 export function effectivePlan(acct) {
   if (!acct) return '';
-  return normPlan(acct.plan) || tierToPlan(acct.tierId, acct.tierName);
+  return normPlan(acct.plan) || autoPlanOf(acct);
 }
 
 const PLAN_RANK = { ultra: 3, pro: 2, free: 1, '': 0 };
@@ -124,11 +155,12 @@ function loadFromDisk() {
 loadFromDisk();
 
 function safeView(a) {
-  const autoPlan = tierToPlan(a.tierId, a.tierName);
+  const autoPlan = autoPlanOf(a);
+  const effActiveId = effectiveActive()?.id || activeId;
   return {
     id: a.id,
     label: a.label,
-    active: a.id === activeId,
+    active: a.id === effActiveId,
     source: a.source,
     hasToken: !!a.refreshToken || a.source === 'slot',
     tokenTail: a.refreshToken ? a.refreshToken.slice(-6) : '',
@@ -350,6 +382,21 @@ export function noteAccountMeta(id, { email, project, tierId, tierName } = {}) {
   }
   if (dirty) persist();
   return dirty;
+}
+
+// 本机登录换了人（桌面版 agy 换号）：默认账号上一任的邮箱、订阅档、project 全作废，换成新邮箱，其余等新进程上报。
+// noteAccountMeta 只会补写非空值，清不掉旧档，所以单开一个。
+export function resetAccountIdentity(id, { email = '' } = {}) {
+  const a = accounts.find((x) => x.id === id);
+  if (!a) return false;
+  a.email = String(email || '').trim();
+  a.tierId = '';
+  a.tierName = '';
+  a.project = '';
+  planEvidence.delete(id);
+  persist();
+  notifyAccounts('update');
+  return true;
 }
 
 export function moveAccount(id, delta) {

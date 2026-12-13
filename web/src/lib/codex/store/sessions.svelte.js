@@ -5,6 +5,7 @@ import { codexApi } from '../api.js';
 import { mergeHistory } from '../turns.js';
 import { codex, NEW, threadOf, blankThread, sessionMeta } from './state.svelte.js';
 import { restoreFromLast, loadUsage } from './catalog.svelte.js';
+import { prewarm } from './warm.js';
 import { noticeSessionSeen } from '../../notices.svelte.js';
 
 const PROJ_KEY = 'bridge-codex-project';
@@ -47,6 +48,62 @@ export async function createProjectAt(dir) {
   return r?.project || null;
 }
 
+/* ---------------- 项目操作（侧栏项目行的菜单、拖放排序） ---------------- */
+
+// 接口回来的项目表直接换上（带着各项目的分支）；当前选中的项目不在了就重新落定
+function applyProjects(r) {
+  if (Array.isArray(r?.projects)) codex.projects = r.projects;
+  if (codex.projectId && !codex.projects.some((p) => p.id === codex.projectId)) {
+    codex.projectId = '';
+    try { localStorage.removeItem(PROJ_KEY); } catch {}
+  }
+  settleProject();
+}
+
+/** 改项目的显示名（只改侧栏里的名字，文件夹不动）；留空 = 恢复成文件夹名。先上屏，失败退回并抛出。 */
+export async function renameProject(id, name) {
+  const next = String(name ?? '').trim().slice(0, 80);
+  const prev = codex.projects;
+  if (next) codex.projects = prev.map((p) => (p.id === id ? { ...p, name: next } : p));
+  try { applyProjects(await codexApi.renameProject(id, next)); }
+  catch (e) { codex.projects = prev; throw e; }
+}
+
+/** 把项目从侧栏移除（文件夹与线程记录都不动；它名下的线程按原来的项目名归成一组）。 */
+export async function removeProject(id) {
+  applyProjects(await codexApi.deleteProject(id));
+}
+
+/** 拖放排序：ids = 排好的项目 id（全部）。先上屏，失败退回并抛出。 */
+export async function reorderProjects(ids) {
+  const prev = codex.projects;
+  const byId = new Map(prev.map((p) => [p.id, p]));
+  const next = ids.map((id) => byId.get(id)).filter(Boolean);
+  if (next.length !== prev.length) return;
+  codex.projects = next;
+  try { applyProjects(await codexApi.orderProjects(ids)); }
+  catch (e) { codex.projects = prev; throw e; }
+}
+
+/**
+ * 归档一批线程（项目菜单的「归档全部线程」）：在跑、在等批准的跳过。回 { done, skipped, failed }（都是条数）。
+ * 一条条来（服务端每条都要问 Codex 进程），并发 3。
+ */
+export async function archiveThreads(ids, isBusy = () => false) {
+  const todo = [], out = { done: 0, skipped: 0, failed: 0 };
+  for (const id of ids) { if (isBusy(id)) out.skipped++; else todo.push(id); }
+  let i = 0;
+  const worker = async () => {
+    while (i < todo.length) {
+      const id = todo[i++];
+      try { await codexApi.op('archive', id); out.done++; codex.sessions = codex.sessions.filter((s) => s.id !== id); if (codex.sessionId === id) newThread(); }
+      catch { out.failed++; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, todo.length) }, worker));
+  return out;
+}
+
 /* ---------------- 打开 / 新建 ---------------- */
 
 function pushHistory(id) {
@@ -73,6 +130,7 @@ export function newThread({ projectId, fromHistory = false } = {}) {
   codex.view = 'threads';
   if (!fromHistory) pushHistory('');
   loadUsage();
+  prewarm();
 }
 
 export async function openThread(id, { fromHistory = false } = {}) {
@@ -83,8 +141,9 @@ export async function openThread(id, { fromHistory = false } = {}) {
   codex.sessionId = id;
   codex.view = 'threads';
   if (codex.unread[id]) { const u = { ...codex.unread }; delete u[id]; codex.unread = u; }
-  noticeSessionSeen(id);
+  noticeSessionSeen(id, 'codex');
   if (!fromHistory) pushHistory(id);
+  prewarm();
   // 在跑的轮已经在缓存里一路收着事件：别拿历史盖掉它
   if (th.loaded || th.turns.some((x) => x.live)) { restoreFromLast(th.last); loadUsage(); return; }
   await loadThread(id);

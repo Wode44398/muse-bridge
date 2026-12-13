@@ -32,7 +32,7 @@ export async function serveByok({ path, bodyObj, res, scope = 'host', signal }) 
     sendError(res, 400, `这个外接模型已经不在模型中心的 Antigravity 去向里了（${agyModel}），换一个模型再发`);
     return true;
   }
-  const { entry, tier } = hit;
+  const { entry, tier, speed } = hit;
   const tell = (msg) => (scope === 'member' ? lentMessage(entry.provider, msg) : msg);
   let body;
   try { body = toAnthropic(bodyObj); } catch (e) {
@@ -48,7 +48,7 @@ export async function serveByok({ path, bodyObj, res, scope = 'host', signal }) 
 
   let opened;
   try {
-    opened = await openUpstream({ entry, tier, body, signal });
+    opened = await openUpstream({ entry, tier, speed, body, signal });
   } catch (e) {
     if (e?.aborted || signal?.aborted) return true;
     sendError(res, 502, tell(String(e?.message || e)));

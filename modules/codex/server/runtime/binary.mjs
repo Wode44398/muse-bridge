@@ -25,7 +25,7 @@ function extraCandidate() {
     const hit = _extraCandidate();
     const file = typeof hit === 'string' ? hit : (hit?.path || hit?.file || '');
     if (!file || !existsSync(file)) return null;
-    return { file, args: Array.isArray(hit?.args) ? hit.args.map(String) : APP_SERVER_SUBCOMMAND };
+    return { file, args: Array.isArray(hit?.args) ? hit.args.map(String) : APP_SERVER_SUBCOMMAND, version: typeof hit?.version === 'string' ? hit.version : null };
   } catch {
     return null;
   }
@@ -66,6 +66,45 @@ function findNewestExeIn(dir, depth = 3) {
   walk(dir, depth);
   hits.sort((a, b) => b.mtime - a.mtime);
   return hits[0]?.full || null;
+}
+
+// 程序的版本号（`--version` 输出里的 x.y.z）。按「路径 + mtime」缓存，同一份程序只问一次；问不出来 → null。
+const _versions = new Map();
+export function binaryVersion(file) {
+  let mtime;
+  try { mtime = statSync(file).mtimeMs; } catch { return null; }
+  const hit = _versions.get(file);
+  if (hit && hit.mtime === mtime) return hit.version;
+  let version = null;
+  try {
+    const r = spawnSync(file, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 8000 });
+    version = /(\d+\.\d+\.\d+)/.exec(String(r.stdout || '') + String(r.stderr || ''))?.[1] || null;
+  } catch {}
+  _versions.set(file, { mtime, version });
+  return version;
+}
+
+/** x.y.z 比大小：a 新为正、旧为负；认不出的当最旧。 */
+export function cmpVersion(a, b) {
+  const p = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
+  const pa = p(a), pb = p(b);
+  if (!pa || !pb) return (pa ? 1 : 0) - (pb ? 1 : 0);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+/**
+ * 几份候选里挑版本最新的（OpenAI 按客户端版本下发模型目录，旧程序看不到新模型）。只有一份时不问版本。
+ * 版本相同按候选顺序（排前的优先）。version(file) 可注入（测试）。
+ */
+export function pickNewestVersion(cands, version = binaryVersion) {
+  if (cands.length <= 1) return cands[0] || null;
+  let best = null;
+  for (const c of cands) {
+    const v = c.version || version(c.file);
+    if (!best || cmpVersion(v, best.version) > 0) best = { ...c, version: v };
+  }
+  return best;
 }
 
 // 一堆候选里挑修改时间最新的那份（不存在的跳过）。桌面版各渠道的 codex.exe 修改时间就是打包时间，新版一定更晚。
@@ -143,15 +182,18 @@ export const bundledCodex = () => {
 };
 
 // 纯查找、不缓存：resolveCodex 的本体，也给「装没装」探测用（codexInstalled）。
-// 顺序：CODEX_BIN（存在才用）> 扩展包自带 > 下载器已装版本 > Windows 桌面版（商店版 / 旧 bin / 插件，取最新）> npm 全局 > PATH。
+// 顺序：CODEX_BIN（存在才用）> {扩展包自带、下载器已装版本、Windows 桌面版（商店版 / 旧 bin / 插件，取最新）}里版本最新的 > npm 全局 > PATH。
+// 返回 { file, viaShell, appServerArgs?, version? }（version 只在比过版本时有）。
 export function locateCodex() {
   const override = process.env.CODEX_BIN;
   if (override && existsSync(override)) return { file: override, viaShell: /\.(cmd|bat)$/i.test(override) };
+  // 扩展包自带、下载器装的、本机桌面版三者都在时按版本号取最新（同版本按这个顺序）：桌面版没跟上时下载器会装新版顶上
+  const cands = [];
   const bundled = bundledCodex();
-  if (bundled) return { file: bundled, viaShell: false };
+  if (bundled) cands.push({ file: bundled, viaShell: false });
   const downloaded = extraCandidate();
-  if (downloaded) return { file: downloaded.file, viaShell: false, appServerArgs: downloaded.args };
-  if (process.platform !== 'win32') return { file: 'codex', viaShell: false };
+  if (downloaded) cands.push({ file: downloaded.file, viaShell: false, appServerArgs: downloaded.args, version: downloaded.version });
+  if (process.platform !== 'win32') return pickNewestVersion(cands) || { file: 'codex', viaShell: false };
 
   // 本机装的桌面版：商店版包里的、旧安装方式的 bin\<哈希>\、插件目录里的，三处一起比，取最新的那份
   const localapp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
@@ -160,7 +202,8 @@ export function locateCodex() {
     findNewestExeIn(path.join(localapp, 'OpenAI', 'Codex', 'bin'), 2),
     findNewestExeIn(path.join(os.homedir(), '.codex', 'plugins', '.plugin-appserver'), 1),
   ]);
-  if (exe) return { file: exe, viaShell: false };
+  if (exe) cands.push({ file: exe, viaShell: false });
+  if (cands.length) return pickNewestVersion(cands);
 
   const appdata = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   const scope = path.join(appdata, 'npm', 'node_modules', '@openai');

@@ -14,6 +14,9 @@
 // 本文件不 import undici（harness 与 bridge 各有各的 undici 实例；只用 dispatcher 自己的 compose / request），也没有顶层 await。
 
 export const KEEPALIVE = Object.freeze({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 600_000 });
+// 不许保温的上游（订阅号的上游代理：那条路 bridge 不许另发请求，心跳也算）只能把空闲上限放长。
+// Google 约 4 分钟才回收空闲连接，取 3 分钟留余量；偶尔撞上已被代理掐掉的连接，由调用方 fetchReconnect 立刻重发。
+export const KEEPALIVE_LONG_IDLE = Object.freeze({ keepAliveTimeout: 180_000, keepAliveMaxTimeout: 600_000 });
 
 const BEAT_MS = 20_000;          // 心跳间隔（< keepAliveTimeout，也 < 各家对端的空闲回收时间）
 const IDLE_STOP_MS = 15 * 60_000; // 距最后一次真实请求多久停止保温

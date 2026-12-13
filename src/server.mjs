@@ -27,7 +27,7 @@ import { describeDeploy } from './config/deploy-profile.mjs';
 import { announceAccess } from './cli/access.mjs';
 import { createAuth } from './auth.mjs';
 import { isAdminSession, getSession } from './users.mjs';
-import { makeIdentify } from './runtime/identity.mjs';
+import { makeIdentify, contextFor } from './runtime/identity.mjs';
 import { createRouter } from './runtime/router.mjs';
 import { installFatalGuard, attachCrashDebugger } from './runtime/fatal-guard.mjs';
 import { installLifeLog } from './runtime/lifelog.mjs';
@@ -43,6 +43,7 @@ import { initPublicCatalog } from './runtime/model-public-catalog.mjs';
 import { migrateLegacyConfigs } from './runtime/model-hub/legacy-migrate.mjs';
 import { initClaudeCli } from './runtime/claude-cli.mjs';
 import { registerClaudeCliRoutes } from './routes/claude-cli.mjs';
+import { registerHarnessVersionRoutes } from './routes/harness-version.mjs';
 import { lanIPs, registerAdminRoutes } from './routes/admin.mjs';
 import { accountEvents } from './runtime/account-lifecycle.mjs';   // 放在 admin.mjs 之后：模块求值顺序与以前一致
 import { registerAuthRoutes } from './routes/auth.mjs';
@@ -73,9 +74,13 @@ import { registerAdminAccessRoutes } from './routes/admin-access.mjs';
 import { enabledAgents } from './runtime/agent-status.mjs';
 import { registerClaudeDockRoutes } from './routes/claude-dock.mjs';
 import { registerClaudeMemoryRoutes } from './routes/claude-memory.mjs';
+import { registerMemoryBoardRoutes } from './routes/memory-board.mjs';
 import { registerClaudeTaskRoutes } from './routes/claude-tasks.mjs';
+import { registerUsageStatsRoutes } from './routes/usage-stats.mjs';
+import { warmUsageStats } from './runtime/usage-stats.mjs';
 import { registerMcpOAuthRoutes } from './routes/mcp-oauth.mjs';
 import { registerSessionCollabRoutes } from './routes/session-collab.mjs';
+import { registerCollabRoutes } from './routes/collab.mjs';
 import { registerProjectModeRoutes } from './routes/project-mode.mjs';
 import { registerClaudeProviderRoutes } from './routes/claude-providers.mjs';
 import { registerModelHubRoutes } from './routes/model-hub.mjs';
@@ -96,6 +101,7 @@ import { registerPluginRoutes } from './routes/plugins.mjs';
 import { validTicketRequest } from './plugins/tickets.mjs';
 import { warmClientFeed } from './runtime/client-release.mjs';
 import { PROGRAM_ROOT } from './runtime/paths.mjs';
+import { registerStageRoutes } from './stage/routes.mjs';
 
 // 事故防护（2026-10-22）：免鉴权实例必须用环境变量 PORT 显式给端口，且不能是默认的 8787。PORT 一落空就回落到
 // config.port / 8787，而 Windows 允许 127.0.0.1:8787 和正式服的 0.0.0.0:8787 同时监听——测试实例会把本机直连
@@ -280,6 +286,7 @@ registerMemberSkillRoutes(router, { identify });              // /api/my-extensi
 registerModuleAdminRoutes(router, { identify });              // /api/modules* — 扩展中心「功能扩展」（离线包装 / 卸，admin，重启生效）
 registerAgentRoutes(router, { identify });                    // /api/agents — 设置「Agent」页：各 agent 的勾选 / 能跑 / 认证（admin，可远程）
 registerClaudeCliRoutes(router, { identify });                // /api/claude-cli(/retry) — Claude Code 运行组件的下载进度 / 重试（admin）
+registerHarnessVersionRoutes(router, { identify });           // /api/harness/<agent>(/check|/update|/cancel) — 设置 › 各分页 › 运行组件：版本、查新版、更新（admin）
 registerMeRoutes(router, { identify, getCookie, bearerToken }); // /api/me/{usage,password} — 用户自助：看自己的额度、改自己的密码
 registerAdminAccessRoutes(router, { identify });              // /api/me/admin-access — 成员自己决定管理员能不能看内容 / 代聊代答 / 看他的电脑，并看访问记录（S2-7）
 registerUploadRoutes(router, { authOk, identify: identifySnap });   // /api/upload, /api/upload-chunk（快照身份可用）
@@ -289,11 +296,14 @@ registerHtmlSiteRoutes(router);                               // GET /api/hv/<id
   registerSessionRoutes(router, { authOk, identify: identifySnap }); // /api/sessions, /api/session, /api/session/delete, /api/session/export（快照身份可用）
 // /api/claude/{review,dock}/* — Claude 分页右侧工作台的核心部分；终端（term）与浏览器（browser）两组归各自的插件挂
 registerClaudeDockRoutes(pathFilter(router, (p) => !p.startsWith(DOCK_PLUGIN_PATH.browser) && !p.startsWith(DOCK_PLUGIN_PATH.terminal)), { identify: identifySnap });
-registerClaudeMemoryRoutes(router, { identify: identifySnap }); // /api/claude/memory(/roots) — 工作台「记忆」卡：找记忆目录 + 按链接长出的导图（快照访客 403）
+registerClaudeMemoryRoutes(router, { identify: identifySnap }); // /api/claude/memory(/roots) — 工作台「记忆」卡：找记忆目录 + 按链接长出的图（快照访客 403）
+registerMemoryBoardRoutes(router, { identify: identifySnap }); // /api/memory/handbooks、/api/memory/search — 记忆板的手册（四家开工自动读的说明文件）与正文搜索
 registerClaudeTaskRoutes(router, { identify: identifySnap }); // GET /api/claude/agent-transcript（子 agent 转录）+ POST /api/claude/task/stop（任务面板单条停止，鉴权同 /api/session）
+registerUsageStatsRoutes(router, { identify: identifySnap }); // GET /api/usage/stats — 设置 › 用量：各 agent 按小时 × 模型的 token / 请求 / 会话与 Media Studio 生成量（鉴权同 /api/claude/code-stats）
 registerMcpOAuthRoutes(router, { identify });                 // /api/mcp-oauth/* — 远程连接器 OAuth 授权（回调路由不要求登录，只认进行中流程的 state）
 registerClaudeArchiveRoutes(router, { identify });               // POST /api/claude/archive + GET /api/claude/search — 会话归档与全文搜索（登录身份，快照访客不开放）
 registerSessionCollabRoutes(router, { identify });            // /api/claude/proposals、/proposal/{start,dismiss}、/peer-hold — 「Claude 发起新会话」卡片与跨会话消息确认
+registerCollabRoutes(router, { identify: identifySnap });     // /api/collab/{overview,space} — 跨 agent 协作：四家在跑表、工作空间表、协作空间登记（快照访客 403）
 registerProjectModeRoutes(router, { identify });              // /api/claude/project、/project/{resolve,memory} — 项目对话的概览（项目说明、暂停、已解决、项目记忆）
 registerVertexCredentialRoutes(router, { identify });        // /api/vertex/credentials* — 主机的 Google 云凭据（仅管理员；模型中心的 Vertex 与 Media Studio 共用）
 registerModelHubRoutes(router, { identify });                // /api/model-hub/* — 设置 › 模型中心（Claude 与 dimensio 共用的模型服务、API 池、Vertex，仅主机管理员）
@@ -309,6 +319,7 @@ registerAdminRoutes(router, { authOk, adminCredential, adminGen }); // /api/admi
 
 registerAppUpdateRoutes(router, { authOk, identify, lanIPs }); // /api/app/{version,download,hello,server-info} + /download/android（手机扫码下载 App）
 
+await registerStageRoutes(router, { identify });              // /api/stage/* — 演出台（只在过了隔离校验的演出实例里挂，见 stage/isolation.mjs）
 registerPluginRoutes(router, { identify });                   // /api/plugins* — 设置 › 扩展 › 功能扩展（插件管理，admin）+ /plugins/<id>/web/*（插件页面）
 
 // Only the always-on production server schedules routines. The desktop debug
@@ -334,6 +345,8 @@ await registerOverlayRoutes(router, { authOk, identify });
 
 // 'ready'：路由都挂完、开始监听之前（各插件的后台任务、agent 扩展的预热在这里起）。
 await kernel.enterPhase('ready');
+// 设置 › 用量的首扫要十几秒（几 GB 转录）：正式实例起来后在后台先给管理员算一遍，单文件汇总落盘后之后只读增量
+if (PRODUCTION) warmUsageStats(contextFor({ kind: 'admin' }));
 // Bound how long a client may take to send headers / the whole request, so a slow
 // or half-open connection can't tie up a socket indefinitely (slowloris). These
 // govern the REQUEST only — SSE responses stream as long as needed and the 15s

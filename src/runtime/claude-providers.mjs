@@ -403,6 +403,8 @@ export function getProvider(id, owner) { return load(owner).providers.find((p) =
 // 只在内存里：id = p-<10 位哈希>（随插件与服务 id 固定，和随机的 8 位 id 不会撞），owner = 主机（代理按主机取 Key、不查公网），
 // 带 plugin = { id, name }。getProvider 不认它（设置里的编辑器改 / 删 / 测试都够不着），findProvider / usableProviders 认。
 let pluginCache = { rev: -1, list: [], keys: new Map() };
+// 插件给的速度档只收认得的两档、按固定顺序（Standard 不进数组：空 = 没有速度档）
+const cleanSpeeds = (v) => (Array.isArray(v) ? ['fast', 'ultrafast'].filter((t) => v.includes(t)) : []);
 /**
  * 一条插件服务（modelServices 的记录）→ Claude 形状的服务对象：{ provider（normalizeProvider 的结果，带 owner / plugin / members / upstream）| null,
  * skipped（不合 Claude 规则、跳过的模型 id）, error（整条用不了的原因）}。agy 的外接模型也经它规整（翻译复用这边的参数改写，见 modules/agy/server/byok/）。
@@ -426,8 +428,13 @@ export function providerFromModelService(s) {
       compat: { useProxy: false, ...s.compat },
     });
     // 本机模型（12-04）：normalizeModel 不认 local / loaded，按 id 补回去（代理据此放宽 CLI 的流空闲上限，子 agent 候选据此记成本 0）
-    const flags = new Map(s.models.filter((m) => typeof m.local === 'boolean' || typeof m.loaded === 'boolean')
-      .map((m) => [m.id, { ...(typeof m.local === 'boolean' ? { local: m.local } : {}), ...(typeof m.loaded === 'boolean' ? { loaded: m.loaded } : {}) }]));
+    // 速度档（12-12）：模型中心在官方 OpenAI 的服务上给的 speeds（['fast'] / ['fast','ultrafast']）normalizeModel 也不认，同样补回去——
+    // 菜单据此出速度分段，代理据此把型号名拼成 <型号>@fast / @ultrafast 发给网关
+    const flags = new Map(s.models.filter((m) => typeof m.local === 'boolean' || typeof m.loaded === 'boolean' || cleanSpeeds(m.speeds).length)
+      .map((m) => [m.id, {
+        ...(typeof m.local === 'boolean' ? { local: m.local } : {}), ...(typeof m.loaded === 'boolean' ? { loaded: m.loaded } : {}),
+        ...(cleanSpeeds(m.speeds).length ? { speeds: cleanSpeeds(m.speeds) } : {}),
+      }]));
     const pm = flags.size ? { ...p, models: p.models.map((m) => (flags.has(m.id) ? { ...m, ...flags.get(m.id) } : m)) } : p;
     return { provider: { ...pm, owner: HOST_OWNER, plugin: { id: s.plugin, name: s.pluginName }, members: s.members, ...(s.upstream ? { upstream: s.upstream } : {}) }, skipped, error: '' };
   } catch (e) { return { provider: null, skipped, error: String(e?.message || e) }; }
@@ -504,15 +511,17 @@ export function listProviders(owner) { return load(owner).providers.map(publicPr
 /** 这个 owner 能看到的预设（成员没有「本机模型」：只许连公网）。 */
 export const presetsFor = (owner) => (isMemberOwner(owner) ? PRESETS.filter((p) => p.id !== 'local') : PRESETS);
 
-export function createProvider(input, owner) {
+// opts.id：指定服务 id（演出台灌状态用：剧本里的模型写的是原会话的 custom:<服务 id>:<模型>，要原样解析得到）。
+// 格式不对或已被占用就照常随机分配。
+export function createProvider(input, owner, opts = {}) {
   owner = ownerOf(owner);
   const d = load(owner);
   const max = isMemberOwner(owner) ? MEMBER_MAX_PROVIDERS : 30;
   if (d.providers.length >= max) throw bad(`模型服务最多 ${max} 个`);
   // 连管理员共享过来的一起避开（成员的模型 id 里服务 id 撞了，会话就分不清是谁的）
   const taken = new Set(usableProviders(owner).map((x) => x.id));
-  let id;
-  do id = 'p-' + randomBytes(4).toString('hex'); while (taken.has(id));
+  let id = typeof opts.id === 'string' && /^p-[0-9a-f]{6,12}$/.test(opts.id) && !taken.has(opts.id) ? opts.id : '';
+  while (!id || taken.has(id)) id = 'p-' + randomBytes(4).toString('hex');
   const p = { ...normalizeProvider({ ...input, id, ...(isMemberOwner(owner) ? { shared: false } : {}) }), owner };
   const key = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
   if (key.length > 4000) throw bad('API Key 太长');
@@ -633,6 +642,16 @@ export function customSupportsFast(provider, model) {
 }
 
 /**
+ * 这个自定义模型能选的速度档（不含 Standard）：OpenAI 协议、型号带 speeds 的（模型中心的官方 OpenAI 服务）按它给的；
+ * 官方 Anthropic 服务上能开 fast 的 → ['fast']；别的 → []。菜单（customModelsView）与本机代理都按它判。
+ */
+export function customSpeeds(provider, model) {
+  if (!provider || !model) return [];
+  if (provider.protocol === 'openai' && cleanSpeeds(model.speeds).length) return cleanSpeeds(model.speeds);
+  return customSupportsFast(provider, model) ? ['fast'] : [];
+}
+
+/**
  * 模型选择器用的扁平清单：启用的服务里启用的对话模型。服务关了「显示在模型列表」的照样列出、标 hidden——
  * 正在用它的会话芯片要取名字，菜单只在它是当前模型时才露出来。
  */
@@ -653,6 +672,8 @@ export function customModelsView(owner) {
         efforts: (m.efforts || []).map((t) => ({ id: t.id, name: t.name })), effortDefault: m.effortDefault || '', alwaysThinks: !!m.alwaysThinks,
         isDefault: p.defaultModel === m.id, hidden: p.showInPicker === false,
         fast: customSupportsFast(p, m),
+        // 速度档（12-12）：能选的非 Standard 档（customSpeeds）。菜单有档才出速度分段
+        speeds: customSpeeds(p, m),
         // 自动模式用不了（安全检查只在官方接口上跑）：权限模式菜单据此把「自动」置灰
         ...(firstPartyProvider(p) ? {} : { noAuto: true }),
         // 本机模型（插件标了 local）：菜单行小字写「已加载 / 用时加载」。这份清单只给前端菜单（hello 与总线 claude.providers），

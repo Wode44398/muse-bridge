@@ -79,7 +79,7 @@
   }
 </script>
 
-<div class="dock" role={docked ? "region" : undefined} aria-label={docked ? t("等你处理的卡片") : undefined}>
+<div class="dock" role={docked ? "region" : undefined} aria-label={docked ? t("待处理的卡片") : undefined}>
   {#each shown as card (card.id)}
     <div class="slot" in:rise|global={{ y: 12 }} out:sink|global={{ y: 10, out: 200 }} onoutrostart={leave} onintrostart={stay}>
       <CardGuard>

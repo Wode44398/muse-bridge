@@ -158,7 +158,7 @@ test('loadAgySessionDetail：未挂载会话走磁盘快读（0 次 session/load
   assert.equal(detail.usage.size, 512000);
   assert.equal(detail.messages.length, 2);
   assert.equal(detail.messages[1].text, '你好，我在。');
-  assert.ok(detail.fp && detail.fp.startsWith('agy1:'));
+  assert.ok(detail.fp && detail.fp.startsWith('agy2:'));
   assert.ok(fakeAcp.historyUpdates.has(sid), '快读后顺手预热内存历史，续聊可直接 session/resume');
 
   // 二次带上相同 fp：直接返回 unchanged，不重解

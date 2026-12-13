@@ -39,9 +39,11 @@ Google 系内置模型与参数的可选值（服务端按能力表现填；各�
 
 - 每次生成是一个任务：排队 → 运行 → 完成 / 出错 / 已取消。任务托盘列出进行中的任务和最近 50 条。
 - 取消尽力而为：还没发出去的直接停；Veo、Omni 这类发出去就收不回的，标「已放弃（仍可能计费）」，结果到了也不要。
-- 服务重启时没跑完的任务标「服务重启，任务中断」。
+- 异步的调用配方任务（有 poll）提交成功后记下上游任务号（任务详情与 `studio.job` 的 `upstreamId`）和轮询要用的现场（只有配方模板与提交响应，不含 Key）。服务重启时还在排队或运行、且有现场的任务，启动后自动接着轮询（主机和所有成员账号都在启动时接上）；没有现场的标「服务重启，任务中断」，只能重试。轮询超时、轮询时网络 / 鉴权出错的任务标出错但 `resumable: true`，不会自动再查：创作页墙上出它的失败卡（页面关着时超时的也出），在「重试」旁出「继续查询」，或调用 `studio.job_resume`。继续查询只按记下的任务号轮询、取结果，不重新提交、不再计费；还没出结果就再等一整轮，上游明确报失败则照常报错。自动接着查失败（账号停用等）的任务同样停在 `resumable: true`，等手动继续查询。
+- 「重试」是重新提交：上游已受理过的任务（有上游任务号）点重试要先确认一次，会再生成一次并再次计费。
+- 其余没跑完的任务（服务方言适配器的任务、没记下上游任务号的）服务重启后标「服务重启，任务中断」，只能重试。
 
-接口：`GET /api/studio/jobs?active=1`、`POST /api/studio/jobs`、`POST /api/studio/jobs/<id>/cancel`；agent 侧用 `studio.generate` / `studio.jobs` / `studio.job` / `studio.job_cancel`（简化版 `media.image` / `media.video` / `media.speech` / `media.music`）
+接口：`GET /api/studio/jobs?active=1`、`POST /api/studio/jobs`、`POST /api/studio/jobs/<id>/cancel`、`POST /api/studio/jobs/<id>/resume`（继续查询，任务不是 resumable 时回 409）；agent 侧用 `studio.generate` / `studio.jobs` / `studio.job` / `studio.job_cancel` / `studio.job_resume`（简化版 `media.image` / `media.video` / `media.speech` / `media.music`）
 
 ## 作品与工作空间
 
@@ -103,7 +105,7 @@ Google 系内置模型与参数的可选值（服务端按能力表现填；各�
 1. 选模型：`studio.models`（可带 kind、q）。每个模型给 key、服务名、是否默认、inputs（能收的素材角色与张数）、params（参数 key、可选值、范围、默认值、生效条件 when）、priceHint。备选模型（shelf）只有 key 和名字，要参数用 `studio.models { key }` 再查；配音模型这样查还会带上音色。
 2. 生成：`studio.generate { kind, model, prompt, negative?, params?, inputs?, saveTo? }`。params 用卡上的 key；inputs 每项 `{ role, asset | path | upload }`，role 是 edit / ref / first / last（图）或 audio / video，asset = 作品 id、path = 工作空间相对路径。默认等到出结果（最多 20 分钟），返回 job 与作品（id、url、serverPath，给了 saveTo 还有 savedTo）；`wait: false` 立即返回任务，之后用 `studio.job` 查。视频分辨率按管理员设的上限降档。
 3. 续改一张图：`thread` = 那件作品的 thread（没有就用它的 id），`parent` = 那件作品的 id；要拿作品当素材就放进 inputs（如 `{ role: 'edit', asset: <作品 id> }` 或视频首帧 `{ role: 'first', asset: … }`）。
-4. 任务：`studio.jobs`（`active: true` 只看进行中的）、`studio.job`、`studio.job_cancel`（尽力而为，发出去收不回的仍可能计费）。
+4. 任务：`studio.jobs`（`active: true` 只看进行中的）、`studio.job`（带 upstreamId 与 resumable）、`studio.job_cancel`（尽力而为，发出去收不回的仍可能计费）、`studio.job_resume`（resumable 的任务只查上游结果、不重新提交；要重新生成用 `studio.generate`，会再次计费）。
 5. 作品：`studio.assets`（kind / q / thread 过滤、cursor 翻页）、`studio.asset`（完整信息与服务器文件路径）、`studio.asset_save`（复制进工作空间）、`studio.asset_delete`。agent 发起的生成不自动存进工作空间，要存就给 saveTo 或调 `studio.asset_save`。
 6. 个人设置：`studio.my_settings` / `studio.my_settings_set`（默认模型、自动存储）。
 7. 服务：`studio.providers`（不含密钥：Key 只有末 4 位，请求头与额外请求体只给键名）、`studio.provider_create` / `provider_update` / `provider_delete`、`studio.provider_test` 与 `studio.provider_models`（只读、不花钱，可带未保存的 draft）、`studio.provider_sync`、`studio.provider_log`、`studio.import_vertex`（管理员）；`studio.local_image`（管理员，只读）看本机图像模型装没装、模型目录、端口、启动参数、此刻状态与接管它的插件（managedBy）。Key 与服务账号只用用户在对话里明确给的，填之前先确认；模型中心托管的服务在这里改不了。
@@ -136,7 +138,7 @@ agent 用 `studio_config.*` 之前，要用户在 设置 › 模型中心 打开
 - `poll`（异步接口才写）：同样的 `path` / `url` / `query` / `headers` / `body`；`url` 可以整个是占位符（`{{submit.$.status_url}}`），运行时也只许同一个域名。`status` 是状态字段的取值路径，`done` / `failed` 是完成 / 失败时它的值；`error`、`progress`（0–1 或 0–100）可选；`intervalSec`（默认 5）、`timeoutMin`（默认 30）。
 - `result`：`from`（submit / poll，默认有 poll 就 poll）；四选一——`url`（结果文件地址的路径，可以是数组；地址是别的域名时下载不带 Key）、`b64`（base64 或 data URL）、`binary: true`（没有 poll、提交的响应本身就是文件，如配音接口）、`download`（再发一个请求取文件内容，如 `/videos/{{submit.$.id}}/content`）；`mime` 兜底类型。
 - `params`：这个模型在界面和 agent 里能调的参数（key、label、type = enum / number / bool / text / json、options、min / max / step、default、desc）。请求里用 `{{params.<key>}}` 取；另有一个自动加的「额外参数」extra，JSON 请求体时原样并进去。
-- `inputs`：能收的素材，`images: { max, roles }`（roles：edit 改图 / ref 参考图 / first 首帧 / last 尾帧）、`audio: { max }`、`video: { max }`。
+- `inputs`：能收的素材，`images: { max, roles }`（max 1–64；roles：edit 改图 / ref 参考图 / first 首帧 / last 尾帧）、`audio: { max }`（1–16）、`video: { max }`（1–16）。一次任务的素材合计最多 100 件、200 MB（素材整份读进内存，dataUrl / b64 再膨胀约三分之一）。
 - `auth`（可选，不写 = 用服务的鉴权方式）：`{ "header": "X-Token", "prefix": "" }` 或 `{ "query": "key" }` 或 `{ "none": true }`。配方里拿不到 Key 本身。
 - `etaSec`（进度条估时）、`note`（模型说明）。
 
@@ -149,4 +151,4 @@ agent 用 `studio_config.*` 之前，要用户在 设置 › 模型中心 打开
 - 「Google 目录里列出」不等于能调用：Google 预览模型转正后会改名、回收旧 id；一个模型能不能用以真打为准。
 - 部分 Google 模型 / 档位依赖 Gemini API Key（Omni、lyria-3 系列、Nano Banana 2.1 的 2K/4K），没有 Gemini API 服务时用不了或只出 1K。
 - 媒体生成按次 / 按秒计费且较慢；成员受管理员设置的媒体 / 视频开关与每日次数限制。
-- 服务重启会中断正在跑的任务（已经发出去的视频仍可能计费）。
+- 服务重启会中断正在跑的任务（已经发出去的视频仍可能计费）；只有记下了上游任务号的调用配方任务能继续查询，服务方言适配器的任务（Vertex、fal、Replicate、火山方舟等）只能重试。

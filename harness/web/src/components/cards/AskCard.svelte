@@ -218,8 +218,8 @@
               {#if qq.multiSelect}<span class="q-multi">{t("可多选")}</span>{/if}
             </div>
           {/if}
-          {#if qq.question}<p class="q-text">{qq.question}</p>{/if}
-          <div class="opts" role={qq.multiSelect ? "group" : "radiogroup"} aria-label={qq.question || tr(qq.header) || t("选项")}>
+          {#if qq.question}<p class="q-text">{tr(qq.question)}</p>{/if}
+          <div class="opts" role={qq.multiSelect ? "group" : "radiogroup"} aria-label={tr(qq.question) || tr(qq.header) || t("选项")}>
             {#each qq.options as o, i (i)}
               {@const on = isSel(qq, o.label)}
               <button
@@ -234,8 +234,8 @@
                   <span class="fill">{#if qq.multiSelect}<Icon name="check" size={12} stroke={2.6} />{/if}</span>
                 </span>
                 <span class="ob">
-                  <span class="ol">{o.label}</span>
-                  {#if o.description}<span class="od">{o.description}</span>{/if}
+                  <span class="ol">{tr(o.label)}</span>
+                  {#if o.description}<span class="od">{tr(o.description)}</span>{/if}
                 </span>
                 {#if i < 9}<span class="kbd" aria-hidden="true">{i + 1}</span>{/if}
               </button>
@@ -286,13 +286,13 @@
   {:else}
     {#each item.questions as qq (qq.id)}
       <div class="rq">
-        <p class="rq-q">{#if qq.header}<span class="rq-h">{tr(qq.header)}</span>{/if}{qq.question}</p>
+        <p class="rq-q">{#if qq.header}<span class="rq-h">{tr(qq.header)}</span>{/if}{tr(qq.question)}</p>
         {#if qq.options.length}
           <div class="picks">
             {#each qq.options as o, i (i)}
               {@const on = (item.selected[qq.id] ?? []).includes(o.label)}
               <span class="pick" class:on>
-                {#if on}<Icon name="check" size={12} stroke={2.2} />{/if}{o.label}
+                {#if on}<Icon name="check" size={12} stroke={2.2} />{/if}{tr(o.label)}
               </span>
             {/each}
           </div>

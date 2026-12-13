@@ -215,9 +215,40 @@ class Graph {
     t.appendChild(f);
     return t;
   }
+  // 背景闸门：SourceGraphic 过一道只管透明度的传递函数。原生壁纸垫在 WebView 底下时（lib/nativeHome，<html class="nh-home">）
+  // 网页这层的背景是半透明的（只有压暗层），backdrop-filter 的结果又是叠在原背景上画的——滤镜把背景原样带出来就会把压暗叠成两倍、
+  // 滤镜区域一整块发暗。这时闸门关（alpha × 0），玻璃只画自己的填充与描边，底下透出原生壁纸。
+  // 闸门状态跟着 <html> 的 nh-home 随时切（setNativeBackdrop），不只在建滤镜那一刻判断：换明暗会重建滤镜，
+  // 这一下常发生在别的分页里（跟着时间到点换主题），只在建时判就会把「开着」的那种带回主页
+  gate() {
+    if (!GATED) return 'SourceGraphic';   // 没有原生壁纸的环境（网页、桌面壳、旧 App）：不多这一个节点
+    const t = this.transferA('SourceGraphic', 'linear', { slope: nativeBackdrop ? 0 : 1, intercept: 0 });
+    t.setAttribute('data-nhgate', '');
+    return t._r;
+  }
+  // 原生壁纸选择子：不透明度 1（nh-home）/ 0，跟闸门一起切。按它在「有背景时的画法」和「透明底时的画法」间二选一：
+  // comp('out', 普通, sel) + comp('in', 原生, sel)
+  nhSel() {
+    const f = this.add('feFlood', { 'flood-color': '#000', 'flood-opacity': nativeBackdrop ? 1 : 0 });
+    f.setAttribute('data-nhsel', '');
+    return f;
+  }
   flood(rgb, a) { return this.add('feFlood', { 'flood-color': `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})`, 'flood-opacity': a }); }
   comp(op, a, b, k) { return this.add('feComposite', Object.assign({ operator: op }, k ? { k1: k[0], k2: k[1], k3: k[2], k4: k[3] } : {}), [a, b]); }
 }
+// 有原生壁纸能力的 App 才给滤镜装闸门（AndroidStore.nhVersion ≥ 2，同 lib/nativeHome 的 NH_AVAIL）
+const GATED = (() => { try { return typeof window !== 'undefined' && (window.AndroidStore?.nhVersion?.() || 0) >= 2; } catch { return false; } })();
+let nativeBackdrop = typeof document !== 'undefined' && document.documentElement.classList.contains('nh-home');
+/** 原生壁纸接管 / 交还主页时调（lib/nativeHome）：所有液态玻璃滤镜的背景闸门一起切 */
+export function setNativeBackdrop(on) {
+  on = !!on;
+  if (on === nativeBackdrop) return;
+  nativeBackdrop = on;
+  try { for (const f of document.querySelectorAll('[data-nhgate] > feFuncA')) f.setAttribute('slope', on ? '0' : '1'); } catch {}
+  try { for (const f of document.querySelectorAll('[data-nhsel]')) f.setAttribute('flood-opacity', on ? '1' : '0'); } catch {}
+  try { for (const n of document.querySelectorAll('.lq-decor[data-nhdecor]')) { const d = n._lqSpec; if (d) Object.assign(n.style, on ? d.nh : d.css); } } catch {}
+}
+
 function newFilter(prefix) {
   const f = document.createElementNS(SVGNS, 'filter');
   f.id = prefix + (++seq);
@@ -270,8 +301,20 @@ function cssPaint(blend, rgb, a, dark) {
   if (blend === 'LUMINOSITY' && OPTS.quant === 'lum') [rgb, a] = quantPaint(rgb, a);
   let c = rgb.slice(0, 3);
   if (blend === 'LINEAR_BURN') { const b0 = dark ? .11 : .95; c = c.map((v) => clamp((b0 + v - 1) / b0, 0, 1)); }
-  return { color: `rgba(${c.map((v) => Math.round(v * 255)).join(',')},${(+a).toFixed(4)})`, mode: CSS_BLEND[blend] || 'normal' };
+  const mode = CSS_BLEND[blend] || 'normal';
+  return { color: `rgba(${c.map((v) => Math.round(v * 255)).join(',')},${(+a).toFixed(4)})`, mode, nh: nhPaint(mode, c, +a) };
 }
+// 原生壁纸垫在底下时（nh-home）的等效画法。网页这层的底是透明的，玻璃也只是半透明白：
+// plus-lighter 是「预乘颜色相加、透明度相加」，在透明底上提不亮，反而把透明度补满、把自己那块深灰（rgb 40 / 64）
+// 盖在壁纸上——账户卡上下边一圈灰带、底边高光线成了一道黑边；multiply 在透明底上同理是原色直出（外圈发白）。
+// 这里换成普通混合：加亮 → 白 × 亮度，正片叠底 → 黑 × (1 − 亮度)。其余模式不用在装饰上，不换。
+function nhPaint(mode, c, a) {
+  const l = (c[0] + c[1] + c[2]) / 3;
+  if (mode === 'plus-lighter') return { rgb: [1, 1, 1], a: clamp(l * a, 0, 1) };
+  if (mode === 'multiply') return { rgb: [0, 0, 0], a: clamp((1 - l) * a, 0, 1) };
+  return null;
+}
+const rgbaOf = (p) => `rgba(${p.rgb.map((v) => Math.round(v * 255)).join(',')},${p.a.toFixed(4)})`;
 // 暗色下 LINEAR_BURN 的细线（描边、发丝投影）不画：按 b₀ = 0.11 等效出来是「乘纯黑」，菜单 / 透镜浮到图片、亮正文、
 // 象牙色开关轨道上就是一道黑边（真 LINEAR_BURN 只减一个常量，暗底上本来就看不出）。与烘焙贴图去黑环同一口径
 // （design/ios27-settings/tools/dering.py）；主页玻璃、Dock 也早就去掉了这道线。亮色乘 0.8 上下的淡灰线照旧。
@@ -287,12 +330,15 @@ function rimCss(q, ge) {
   const stops = [];
   for (let k = 0; k <= 32; k++) { const y = h * k / 32; stops.push(`rgba(0,0,0,${(f(ny(y)) / fmax).toFixed(3)}) ${(100 * k / 32).toFixed(1)}%`); }
   const g = Math.round(fmax * 255), mask = `linear-gradient(to bottom, ${stops.join(', ')})`;
-  return { boxShadow: `inset 0 0 0 .6px rgb(${g},${g},${g})`, mixBlendMode: 'plus-lighter', maskImage: mask, webkitMaskImage: mask };
+  return [{ boxShadow: `inset 0 0 0 .6px rgb(${g},${g},${g})`, mixBlendMode: 'plus-lighter', maskImage: mask, webkitMaskImage: mask },
+    { boxShadow: `inset 0 0 0 .6px rgba(255,255,255,${fmax.toFixed(4)})`, mixBlendMode: 'normal' }];
 }
 // 一组 Figma 图层 → CSS 装饰说明。opt.fills=false 不出填充；opt.hair=false 不出细描边线；opt.rim=false 不出边缘高光
 function decorSpecs(layers, gi, ge, dark, extraFills, opt = {}) {
   const D = [], external = [];
-  const push = (li, q, css, extra) => D.push({ layer: li, x: q.x, y: q.y, w: q.w, h: q.h, r: radiusOf(q), css, extra });
+  // nh：原生壁纸垫在底下时换上的写法（同样几个键，见 nhPaint）；没有就两种场合一样
+  const push = (li, q, css, extra, nh) => D.push({ layer: li, x: q.x, y: q.y, w: q.w, h: q.h, r: radiusOf(q), css, extra, nh: nh || null });
+  const alt = (p, key, f) => p.nh && { [key]: f(rgbaOf(p.nh)), mixBlendMode: 'normal' };
   layers.forEach((L, li) => {
     const q = L.shape || L, fx = L.effects || [];
     const groups = new Map();
@@ -305,28 +351,32 @@ function decorSpecs(layers, gi, ge, dark, extraFills, opt = {}) {
     if (opt.hair !== false) for (const list of groups.values()) {
       if (darkBurnLine(list[0].blend, dark)) continue;
       const p = cssPaint(list[0].blend, list[0].color, list[0].color[3], dark);
-      push(li, q, { boxShadow: list.map((e) => `${e.x}px ${e.y}px ${(2 * .4227 * e.radius).toFixed(2)}px ${e.spread || 0}px ${p.color}`).join(', '), mixBlendMode: p.mode });
+      const sh = (c) => list.map((e) => `${e.x}px ${e.y}px ${(2 * .4227 * e.radius).toFixed(2)}px ${e.spread || 0}px ${c}`).join(', ');
+      push(li, q, { boxShadow: sh(p.color), mixBlendMode: p.mode }, undefined, alt(p, 'boxShadow', sh));
     }
-    if (opt.rim !== false && li === gi && ge.lightIntensity) push(li, q, rimCss(q, ge));
+    if (opt.rim !== false && li === gi && ge.lightIntensity) { const [css, nh] = rimCss(q, ge); push(li, q, css, undefined, nh); }
     if (opt.fills !== false) {
       for (const f of L.fills || []) {
         if (f.blend === 'MULTIPLY' && f.color.every((v) => v >= .9999)) continue;
         const p = cssPaint(f.blend, f.color, f.opacity, dark);
-        push(li, q, { background: p.color, mixBlendMode: p.mode });
+        push(li, q, { background: p.color, mixBlendMode: p.mode }, undefined, alt(p, 'background', (c) => c));
       }
       for (const [k, ex] of extraFills.entries()) if (ex.layer === li) push(li, q, { background: ex.css || 'rgb(255,255,255)' }, k);
     }
     let last = null;
     for (const e of fx) if (e.type === 'INNER_SHADOW') {
       const p = cssPaint(e.blend, e.color, e.color[3], dark);
-      const sh = `inset ${e.x}px ${e.y}px ${(2 / Math.sqrt(6) * e.radius).toFixed(3)}px ${e.spread || 0}px ${p.color}`;
-      if (last && last.key === p.mode + p.color) last.css.boxShadow += ', ' + sh;
-      else { push(li, q, { boxShadow: sh, mixBlendMode: p.mode }); last = D[D.length - 1]; last.key = p.mode + p.color; }
+      const sh = (c) => `inset ${e.x}px ${e.y}px ${(2 / Math.sqrt(6) * e.radius).toFixed(3)}px ${e.spread || 0}px ${c}`;
+      if (last && last.key === p.mode + p.color) {
+        last.css.boxShadow += ', ' + sh(p.color);
+        if (last.nh) last.nh.boxShadow += ', ' + sh(rgbaOf(p.nh));
+      } else { push(li, q, { boxShadow: sh(p.color), mixBlendMode: p.mode }, undefined, alt(p, 'boxShadow', sh)); last = D[D.length - 1]; last.key = p.mode + p.color; }
     }
     for (const st of L.strokes || []) {
       if (darkBurnLine(st.blend, dark)) continue;
       const p = cssPaint(st.blend, st.color, st.opacity, dark);
-      push(li, q, { boxShadow: `inset 0 0 0 ${L.strokeWeight}px ${p.color}`, mixBlendMode: p.mode });
+      const sh = (c) => `inset 0 0 0 ${L.strokeWeight}px ${c}`;
+      push(li, q, { boxShadow: sh(p.color), mixBlendMode: p.mode }, undefined, alt(p, 'boxShadow', sh));
     }
   });
   return { D, external };
@@ -336,6 +386,8 @@ function makeDecor(spec, parent, ref) {
     const n = document.createElement('div');
     n.className = 'lq-decor';
     Object.assign(n.style, { position: 'absolute', pointerEvents: 'none', borderRadius: d.r + 'px', width: d.w + 'px', height: d.h + 'px' }, d.css);
+    // 有原生壁纸替代写法的装饰：登记一下，setNativeBackdrop 跟着 nh-home 随时换（同滤镜闸门，不只看建的那一刻）
+    if (GATED && d.nh) { n._lqSpec = d; n.setAttribute('data-nhdecor', ''); if (nativeBackdrop) Object.assign(n.style, d.nh); }
     parent.insertBefore(n, ref);
     return { ...d, el: n };
   });
@@ -377,7 +429,9 @@ export class Material {
     const G = new Graph(this.filter);
     const map = G.img(w, h);   // 位移图由 apply() 按当前档位挂（build 末尾就会调到）
     const sig0 = ge.frost / Math.sqrt(6);
-    const blur = G.add('feGaussianBlur', { stdDeviation: sig0, edgeMode: 'duplicate' }, ['SourceGraphic']);
+    // 背景过闸门（见 Graph.gate：原生壁纸垫在底下时关掉，否则半透明的背景被滤镜结果叠画一遍，发暗）
+    const src = G.gate();
+    const blur = G.add('feGaussianBlur', { stdDeviation: sig0, edgeMode: 'duplicate' }, [src]);
     const chroma = CA / 2 * maxOff >= .5;
     // 超采样（sp.aa＝相位数，只给没有色散的材质）：Chromium 的 feDisplacementMap 取色是最近邻，折射带里有一圈「先往里
     // 再往外」的折返，折返处放大倍数趋于无穷，背景的一行像素被拉成一级级硬台阶（按下透镜压在开关轨道边上就是一排黑梳齿，
@@ -474,7 +528,9 @@ export class MorphGlass {
     const [L0, L1] = spec.layers, dark = !!spec.dark;
     const G = new Graph(this.filter);
     this.img1 = G.img(1, 1);
-    let F = 'SourceGraphic';
+    // 背景过闸门（见 Graph.gate）：填充、模糊、折射与形状外那一圈都从闸门后的背景出发
+    const src = G.gate();
+    let F = src;
     for (const fl of L0.fills || []) if (!(fl.blend === 'MULTIPLY' && fl.color.every((v) => v >= .9999))) F = flatFill(G, F, fl.blend, fl.color, fl.opacity);
     const ge = (this.ge = L1.effects.find((e) => e.type === 'GLASS'));
     const blur = G.add('feGaussianBlur', { stdDeviation: ge.frost / Math.sqrt(6), edgeMode: 'duplicate' }, [F]);
@@ -484,7 +540,7 @@ export class MorphGlass {
     const DPR = window.devicePixelRatio || 1, K = SDF_RANGE * DPR;
     const sdfA = G.chanA(this.img1._r, 0);
     const m = G.transferA(sdfA._r, 'linear', { slope: K, intercept: .5 - .5 * K });
-    let outside = 'SourceGraphic';
+    let outside = src;
     const hair = (L0.effects || []).find((e) => e.type === 'DROP_SHADOW' && e.blend !== 'NORMAL' && !e.x && !e.y);
     if (hair && !darkBurnLine(hair.blend, dark)) {
       const g = G.transferA(sdfA._r, 'linear', { slope: K, intercept: .5 - .5 * K + (hair.spread || 0) * DPR });
@@ -492,6 +548,13 @@ export class MorphGlass {
       const p = cssPaint(hair.blend, hair.color, 1, dark);
       const c = p.color.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255);
       outside = blendInto(G, outside, p.mode === 'plus-lighter' ? 'LINEAR_DODGE' : p.mode === 'multiply' ? 'MULTIPLY' : 'NORMAL', c, hair.color[3], ring);
+      // 原生壁纸垫在底下时背景是透明的，正片叠底会把描边色原样画出来（外圈一道发白的线）：换成 nhPaint 的普通混合
+      const nh = GATED && nhPaint(p.mode, c, hair.color[3]);
+      if (nh) {
+        const sel = G.nhSel();
+        const alt = G.comp('in', G.flood(nh.rgb, nh.a)._r, ring._r);
+        outside = G.comp('arithmetic', G.comp('out', outside, sel._r)._r, G.comp('in', alt._r, sel._r)._r, [0, 1, 1, 0])._r;
+      }
     }
     G.comp('arithmetic', G.comp('in', Gs, m._r)._r, G.comp('out', outside, m._r)._r, [0, 1, 1, 0]);
     const ds = decorSpecs([L0, L1], 1, ge, dark, [], { fills: false, hair: false });

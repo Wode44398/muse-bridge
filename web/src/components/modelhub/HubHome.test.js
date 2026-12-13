@@ -52,7 +52,11 @@ put(MH + 'kindIcons.js', 'export const KIND_ICON = { text: "", image: "", video:
 put(MH + 'chatgptKit.js', readFileSync(join(here, 'chatgptKit.js'), 'utf8'));
 comp('web/src/desktop/kit/DSwitch.svelte', '<script>let { checked = false } = $props();</script><i class="dsw" data-on={checked}></i>');
 comp('web/src/components/ios27/Toggle.svelte', '<script>let { checked = false, label = "" } = $props();</script><i class="tgl" data-on={checked} data-label={label}></i>');
+comp('web/src/components/ios27/Segmented.svelte', '<script>let { options = [], value = "" } = $props();</script><i class="iseg" data-val={value} data-opts={options.map((o) => o.label).join(",")}></i>');
 comp('web/src/components/ios27/Sym.svelte', '<i class="sym"></i>');
+comp(MH + 'HsSeg.svelte', '<script>let { options = [], value = "" } = $props();</script><i class="hseg" data-val={value} data-opts={options.map((o) => o.label).join(",")}></i>');
+comp(MH + 'search/HubSearch.svelte', '<script>let { shell = "desk" } = $props();</script><div class="hub-search-stub" data-shell={shell}></div>');
+put('web/src/lib/modelHubSearch.svelte.js', 'export const hubSearch = {}; export const loadHubSearch = async () => {};');
 // —— 桩：别的状态层（数据由测试经 globalThis 现配）——
 put('web/src/lib/claudeProviders.svelte.js', `export const cp = globalThis.__cp;
 export const loadProviders = async () => {}; export const updateProvider = async () => {};
@@ -61,8 +65,9 @@ put('web/src/lib/dimensioSettings.svelte.js', `export const ds = { rev: 0 }; exp
 export const dimReady = () => globalThis.__dim.ready; export const keyVendors = () => globalThis.__dim.vendors;
 export const canSetKey = () => true; export const openInDimensio = () => {}; export const customSummary = () => '';`);
 put('web/src/lib/modelHubAdopt.js', 'export const adoptDimensioService = async () => null;');
-put('web/src/lib/agentSettings.svelte.js', 'export const ags = { poolOk: false, accounts: [], usage: {} }; export const loadPool = async () => {}; export const loadUsage = async () => {};');
+put('web/src/lib/agentSettings.svelte.js', 'export const ags = { poolOk: false, accounts: [], usage: {}, localAuthed: null }; export const loadPool = async () => {}; export const loadUsage = async () => {}; export const visibleClaudeAccounts = (a = ags.accounts) => a;');
 put('web/src/lib/settingsNav.svelte.js', 'export const openSettings = () => {}; export const openSettingsFromChat = () => true;');
+put('web/src/lib/pluginPanels.svelte.js', 'export const pluginPanels = { list: [] }; export const watchPluginPanels = () => {}; export const openPluginStandalone = async () => {}; export const inAndroidApp = () => false; export const panelTitle = (p) => p?.title || "";');
 put('web/src/lib/state.svelte.js', 'export const me = { get kind() { return globalThis.__me; } };');
 put('web/src/lib/lastKnown.js', 'export const recall = () => undefined; export const remember = () => {}; export const forget = () => {};');
 put('web/src/lib/api.js', 'export const api = { get: async () => ({}), post: async () => ({}) };');

@@ -191,7 +191,7 @@ eq "set-agents：后台里重装带上 agy" "$(MB_DETACHED=1 sa claude,dimensio,
 eq "set-agents：去掉 agy" "$(MB_DETACHED=1 sa claude,dimensio)" "REINSTALL --agents claude,dimensio"
 has "set-agents：只选 agy 报错" "$(sa agy)" "DIE 用法：set-agents"
 eq "set-agents：加 codex 时当场弹它的三个站点" "$(MB_DETACHED=1 sa claude,codex)" "REINSTALL --agents claude,codex
-ALLOW chatgpt.com auth.openai.com api.openai.com"
+ALLOW chatgpt.com auth.openai.com api.openai.com releases.openai.com"
 eq "set-agents：没选 codex 不弹" "$(MB_DETACHED=1 sa claude,dimensio,agy | grep -c ALLOW)" "0"
 has "set-agents：只选 codex 报错" "$(sa codex)" "DIE 用法：set-agents"
 has "set-agents：没给参数报错" "$(sa)" "DIE 用法：set-agents"
@@ -217,7 +217,18 @@ has "sites：选了 codex 放行 chatgpt.com" "$(cs claude,codex)" "chatgpt.com"
 has "sites：选了 codex 放行设备码登录" "$(cs claude,codex)" "auth.openai.com"
 has "sites：选了 codex 放行 API key 账号" "$(cs claude,codex)" "api.openai.com"
 eq "sites：没选 codex 不带它的站点" "$(cs claude,dimensio,agy | grep -c 'openai\|chatgpt')" "0"
-eq "sites：codex 不放行 releases.openai.com（运行组件走 GitHub）" "$(cs claude,codex | grep -c 'releases.openai.com')" "0"
+has "sites：选了 codex 放行运行组件的校验清单（自动跟新版时先取 releases.openai.com）" "$(cs claude,codex)" "releases.openai.com"
+has "sites：DuckDuckGo 是四家共用的搜索兜底，只装 Claude 也放行" "$(cs claude)" "html.duckduckgo.com"
+# 模型中心 › 搜索资源里启用着的搜索源（需要 jq；本机没有 jq 时跳过）
+if command -v jq >/dev/null; then
+  mkdir -p "$TMP/srch/model-hub"
+  printf '%s' '{"sources":[{"kind":"tavily","enabled":true,"baseUrl":"https://api.tavily.com/search"},{"kind":"exa","enabled":false,"baseUrl":"https://api.exa.ai/search"},{"kind":"searxng","enabled":true,"baseUrl":"http://127.0.0.1:8888/search"},{"kind":"custom","enabled":true,"baseUrl":""}]}' > "$TMP/srch/model-hub/search.json"
+  css() { ( eval "$(fn configured_sites)"; eval "$(fn site_of)"; vertex_sites() { :; }; key_site() { :; }
+    DATA="$TMP/srch" FEEDBACK_HOST_DEFAULT="" AGENTS=claude configured_sites ); }
+  has "sites：启用着的搜索源放行" "$(css)" "api.tavily.com"
+  eq "sites：停用的搜索源不放行" "$(css | grep -c 'api.exa.ai')" "0"
+  eq "sites：本机回环的搜索源不放行" "$(css | grep -c '^127\.')" "0"
+fi
 
 # install.sh：agy 的解析、默认关、没选就当没装（BRIDGE_MODULES_SKIP）
 INST="$MUSE/install.sh"

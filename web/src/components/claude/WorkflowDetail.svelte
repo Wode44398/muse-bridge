@@ -1,3 +1,8 @@
+<script module>
+  // 工具行 id → 用户手动开合过的 phase（{ [phaseIndex]: bool }），跨挂载保留；只留最近 64 条
+  const phaseMemo = new Map();
+</script>
+
 <script>
   // 官方 /code 页 Tasks 侧栏的「工作流详细卡」RD（桌面端 c360a9e1c 21007-21163，规格
   // workflow-panel.md §3.4–§3.6）：标题（running 流光）/ 「Workflow · 状态 · 时长」/ 「n agents ·
@@ -10,11 +15,20 @@
   // 秒级时钟只在「卡片挂着且工作流还在跑」时 tick——官方 cD(running) 同款，页面隐藏时冻结。
   import { deriveWorkflow, agentState, agentDotStates, reasonFromSummary, toolTaskStatus, toolTaskTitle } from '../../lib/taskModel.js';
   import { fmtCompact, fmtDurPanel } from '../../lib/toolVerbs.js';
+  import { stageTimeScale, stageTickMs } from '../../lib/stage.js';
   import { cp, ensureCustomModels, agentModelName, agentEffortName, agentAutoTier } from '../../lib/claudeProviders.svelte.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import AgentDots from './AgentDots.svelte';
+  import TokRate from './TokRate.svelte';
+  import RateSpark from './RateSpark.svelte';
+  import { prefs } from '../../lib/state.svelte.js';
+  import { agentTps, flowTps, fmtTps, sparkValues } from '../../lib/tokRate.js';
+  import { t } from '../../lib/i18n.js';
 
-  let { tool, onAgent = undefined, focused = false } = $props();
+  // onStop：父组件（TasksPanel）判定「还在跑 + 本轮控制通道活着」才给，同 TaskRow 的单条停止
+  let { tool, onAgent = undefined, focused = false, onStop = undefined } = $props();
+  // 时长显示倍数：演出台把拟真的自然时长压进片子时会给（lib/stage.js），平时是 1
+  const ts = $derived(stageTimeScale(tool && tool.id));
 
   const STATUS_WORD = { running: 'Running', completed: 'Completed', failed: 'Failed', stopped: 'Stopped' };
   // 空 phase 文案（官方 PD），按工作流终态取
@@ -32,14 +46,14 @@
   $effect(() => {
     if (!running) return;
     now = Date.now();
-    const id = setInterval(() => { if (typeof document === 'undefined' || !document.hidden) now = Date.now(); }, 1000);
+    const id = setInterval(() => { if (typeof document === 'undefined' || !document.hidden) now = Date.now(); }, stageTickMs(1000, ts));
     return () => clearInterval(id);
   });
   // 时长：running 且有起点 → 实时；否则 usage.ms → 起止差 → 工具行 tool_done 的 ms
   const timeText = $derived.by(() => {
-    if (running) return task && task.startedAt ? fmtDurPanel(Math.max(0, now - task.startedAt)) : '';
+    if (running) return task && task.startedAt ? fmtDurPanel(Math.max(0, now - task.startedAt) * ts) : '';
     const ms = (task && task.usage && task.usage.ms) || (task && task.endedAt && task.startedAt ? task.endedAt - task.startedAt : 0) || tool.ms || 0;
-    return ms > 0 ? fmtDurPanel(ms) : '';
+    return ms > 0 ? fmtDurPanel(ms * ts) : '';
   });
 
   // 官方 hD：running 时带 now（卡死判定/实时计时），结束后 settled（running 的 phase 视为 done）
@@ -48,42 +62,63 @@
     : undefined);
   const agentCount = $derived(wf ? wf.counts.total : 0);
   const tokens = $derived((task && task.usage && task.usage.tokens) || (wf ? wf.totalTokens : 0) || 0);
+  // 运行速度（设置里开，lib/tokRate.js）：头部「agents · tokens」后面接聚合吞吐（曲线 + 读数），
+  // agent 表多一列 tok/s（每个 agent 自己的平均速度，含首字前等待）
+  const showRate = $derived(!!prefs.tokRate);
+  const rate = $derived(showRate && task ? task.rate : null);
+  const rateV = $derived(flowTps(rate, running));
+  const spark = $derived(rateV > 0 ? sparkValues(rate, running) : []);
+  const rateTip = $derived(!rate ? '' : running
+    ? t('全部 agent 合计输出速度（最近 12 秒）· 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' })
+    : t('全部 agent 合计输出速度 · 全程平均 · 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' }));
   const reason = $derived(task && (status === 'failed' || status === 'stopped')
     ? (reasonFromSummary(task.summary, task.description) || task.error || '') : '');
   // phase 展开态：用户点过才记；默认展开 = 本 phase 有 agent 且（工作流 running（官方 OD）或总共不超过 8 个 agent）。
   // bridge 偏离（10-30）：官方跑完全部收起，每个 agent 用了哪个模型 / 档位得逐个点开才看得到；小工作流直接摊开。换对象即清。
+  // 点开某个 agent 的转录时任务列表整块卸载，回来重新挂载——用户手动开合过的 phase 记在模块级表里按工具行 id 找回，
+  // 否则回来全部回到默认开合，列表高度变了，TasksPanel 恢复的滚动位置也就对不上。
   let phaseOpen = $state({});
-  $effect(() => { void tool; phaseOpen = {}; });
+  $effect(() => { const id = tool && tool.id; phaseOpen = id && phaseMemo.has(id) ? { ...phaseMemo.get(id) } : {}; });
   const isOpen = (ph) => (ph.index in phaseOpen ? !!phaseOpen[ph.index] : (ph.counts.total > 0 && (running || agentCount <= 8)));
   // 第三方模型的友好名在模型清单里（hello 带来；没到就补拉一次）
   $effect(() => { if (!cp.modelsReady && wf && wf.phases.some((p) => p.agents.some((a) => String(a.servedModel || a.model || '').startsWith('custom:')))) ensureCustomModels(); });
   const modelTitle = (a) => [agentModelName(a.model, a.servedModel), agentEffortName(a.effort), agentAutoTier(a.model) || a.model].filter(Boolean).join(' · ');
-  const toggle = (ph) => { phaseOpen[ph.index] = !isOpen(ph); };
+  const toggle = (ph) => {
+    phaseOpen[ph.index] = !isOpen(ph);
+    if (tool && tool.id) { phaseMemo.delete(tool.id); phaseMemo.set(tool.id, { ...phaseOpen }); if (phaseMemo.size > 64) phaseMemo.delete(phaseMemo.keys().next().value); }
+  };
   const dotOpts = () => (running ? { now } : undefined);
   // agent 行的 Time 列：running 且 progress 态且有 startedAt → 实时；否则 durationMs
   const agentTime = (a) => (running && a.state === 'progress' && a.startedAt !== undefined
-    ? fmtDurPanel(Math.max(0, now - a.startedAt))
-    : a.durationMs !== undefined ? fmtDurPanel(a.durationMs) : '');
+    ? fmtDurPanel(Math.max(0, now - a.startedAt) * ts)
+    : a.durationMs !== undefined ? fmtDurPanel(a.durationMs * ts) : '');
   const canOpen = (a) => !!(onAgent && a);
   function pick(a) { if (canOpen(a)) onAgent(a); }
   function onKey(e, a) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(a); } }
 </script>
 
-<div class="rd" class:focused>
+<div class="rd" data-stage="card.workflow.detail" data-stage-key={tool.id} class:focused>
   <div class="rd-head">
     <div class="rd-title-row">
       <span class="rd-title" class:shine={running} class:dim={!running}>{title}</span>
       {#if !running && timeText}<span class="rd-dur num">{timeText}</span>{/if}
+      <!-- 单条停止（同 TaskRow 的 ⏹）：给了 onStop 才摆；停不成功由父组件出提示 -->
+      {#if onStop}
+        <button type="button" class="rd-stop" aria-label={t('停止：{title}', { title })} title={t('停止这个任务')} onclick={onStop}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7.5" y="7.5" width="9" height="9" rx="1.6"/></svg>
+        </button>
+      {/if}
     </div>
     <div class="rd-meta">
       <span class:t7={running}>Workflow</span>
       {#if !running}<span class:crit={status === 'failed'}>{STATUS_WORD[status] || status}</span>
       {:else if timeText}<span class="num">{timeText}</span>{/if}
     </div>
-    {#if agentCount > 0 || tokens > 0}
+    {#if agentCount > 0 || tokens > 0 || rateV > 0}
       <div class="rd-meta">
         {#if agentCount > 0}<span><b class:t7={running}>{agentCount}</b> {agentCount === 1 ? 'agent' : 'agents'}</span>{/if}
         {#if tokens > 0}<span><b class:t7={running}>{fmtCompact(tokens)}</b> tokens</span>{/if}
+        {#if rateV > 0}<span class="rd-rate" title={rateTip}>{#if spark.length}<RateSpark values={spark} live={running} w={44} h={12} />{/if}<TokRate value={rateV} tone={running ? 'live' : 'plain'} /></span>{/if}
       </div>
     {/if}
     {#if task && task.description && task.description !== title}<p class="rd-desc sel-text">{task.description}</p>{/if}
@@ -128,10 +163,11 @@
               {#if !ph.agents.length}
                 <div class="ag-empty">{EMPTY_PHASE[status] || EMPTY_PHASE.completed}</div>
               {:else}
-                <div class="ag-grid" role="table">
+                <div class="ag-grid" class:rated={showRate} role="table">
                   <span class="ag-h"><span class="ag-st"></span>Agent</span>
                   <span class="ag-h ag-model-h">Model</span>
                   <span class="ag-h">Tokens</span>
+                  {#if showRate}<span class="ag-h" title={t('这个 agent 的平均输出速度（含首字前等待）')}>tok/s</span>{/if}
                   <span class="ag-h r">Time</span>
                   {#each ph.agents as a (a.index)}
                     {@const st = agentState(a, dotOpts())}
@@ -139,7 +175,7 @@
                     {@const link = canOpen(a)}
                     <!-- bridge 偏离：行可点 → 该 agent 的提示词 + 转录视图（role/tabindex 只在可点时给） -->
                     <!-- svelte-ignore a11y_no_static_element_interactions a11y_no_noninteractive_tabindex -->
-                    <span class="ag-c ag-name" class:dim class:link role={link ? 'button' : undefined} tabindex={link ? 0 : undefined}
+                    <span class="ag-c ag-name" data-stage="workflow.agent" data-stage-key={a.agentId} class:dim class:link role={link ? 'button' : undefined} tabindex={link ? 0 : undefined}
                       title={link ? (st === 'done' || st === 'error' || !running ? `View transcript: ${a.label}` : `View prompt & live transcript: ${a.label}`) : a.label}
                       onclick={() => pick(a)} onkeydown={(e) => onKey(e, a)}>
                       <span class="ag-st">{#if st === 'done'}<span class="gi xs" role="img" aria-label="Done">{glyph('Check')}</span>{/if}</span>
@@ -157,6 +193,7 @@
                       <!-- 模型友好名 + 档位（档位来自子 agent 转录，收轮后历史重建才补上；窄了先截档位） -->
                       <span class="ag-c ag-model" class:dim title={modelTitle(a)}>{agentModelName(a.model, a.servedModel)}{#if a.effort}<span class="ag-sep" aria-hidden="true">&nbsp;·&nbsp;</span><span class="ag-eff">{agentEffortName(a.effort)}</span>{/if}</span>
                       <span class="ag-c num" class:dim>{a.tokens ? fmtCompact(a.tokens) : ''}</span>
+                      {#if showRate}<span class="ag-c num" class:dim>{#if agentTps(a.rate) > 0}<TokRate value={agentTps(a.rate)} unit={false} />{/if}</span>{/if}
                       <span class="ag-c num r" class:dim>{agentTime(a)}</span>
                     {/if}
                   {/each}
@@ -209,10 +246,17 @@
   .rd-title-row { display: flex; align-items: flex-start; gap: 8px; }
   .rd-title { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; color: var(--text); overflow-wrap: anywhere; text-wrap: balance; }
   .rd-title.dim { color: var(--serif); }
+  .rd-stop { flex: none; width: 24px; height: 24px; margin: -2px -1px 0 0; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); border: 1px solid var(--divider); transition: background-color .12s ease, color .12s ease; }
+  .rd-stop svg { width: 16px; height: 16px; }
+  .rd-stop:active { background: var(--hover-strong); color: var(--text); }
+  @media (hover: hover) { .rd-stop:hover { background: var(--hover-strong); color: var(--text); } }
   .rd-dur { flex: none; padding-right: 2px; font-size: 12.5px; line-height: 20px; color: var(--muted); }
   .rd-meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 3px;
     font-size: 12.5px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
   .rd-meta b { font-weight: 400; }
+  /* 聚合吞吐：曲线与读数一组、不拆行（窄了整组换到下一行），在跑时数字提到次主色 */
+  .rd-rate { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .rd-desc { font-size: 12.5px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; margin: 2px 0 0; user-select: text; }
 
   /* 失败 / 停止原因框（官方：failed 底 = 8% danger，stopped 底 = --t1） */
@@ -278,6 +322,16 @@
   }
   .ag-err { grid-column: span 3; justify-self: end; color: var(--crit); cursor: default; outline: none; }
   @container (max-width: 300px) { .ag-err { grid-column: span 2; } }
+  /* 开了运行速度：Tokens 与 Time 之间多一列 tok/s（数字 ≤4 位，44px 够；Error 格多跨一列） */
+  .ag-grid.rated { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) 56px 44px minmax(56px, max-content); }
+  .ag-grid.rated .ag-err { grid-column: span 4; }
+  @container (max-width: 440px) {
+    .ag-grid.rated { grid-template-columns: minmax(80px, 1fr) minmax(0, max-content) 44px 38px minmax(48px, max-content); }
+  }
+  @container (max-width: 300px) {
+    .ag-grid.rated { grid-template-columns: minmax(0, 1fr) max-content max-content max-content; }
+    .ag-grid.rated .ag-err { grid-column: span 3; }
+  }
 
   .rd-result summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
   .rd-result pre { background: var(--userbubble); border: 1px solid var(--divider); border-radius: 10px; padding: 10px 12px; margin: 6px 0 0;

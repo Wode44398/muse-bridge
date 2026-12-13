@@ -69,6 +69,12 @@ function codeFields(ctx, body, agent) {
     out.permissionMode = m || null;
   }
   if ('fast' in body && !dim) out.fast = body.fast === true;
+  // 速度档（12-12）：带了 speed 以它为准（'standard' | 'fast' | 'ultrafast'），只带 fast 的老前端照旧
+  if ('speed' in body && !dim) {
+    const sp = ['fast', 'ultrafast'].includes(body.speed) ? body.speed : body.speed === 'standard' ? null : body.fast === true ? 'fast' : null;
+    out.speed = sp;
+    out.fast = !!sp;
+  }
   if ('sessionMode' in body) out.sessionMode = body.sessionMode === 'continue' ? 'continue' : 'new';
   // 以项目对话运行（运行档位 › 项目）：协调者收到任务指令后自己派讨论串。要会话工具：管理员 / 有 shell 的身份
   if ('shape' in body && !dim) {

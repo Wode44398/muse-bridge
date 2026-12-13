@@ -83,13 +83,27 @@ export function pickImagePart(parts) {
   return out.find((p) => p.thoughtSignature) || out[out.length - 1] || imgs[imgs.length - 1] || null;
 }
 
+// 回复里的全部成品（2026-12-09 起，Nano Banana 3）：放大一次回多张（每张输入一张）、SVG 分层回 SVG + 一张 PNG 预览、
+// 拆层 / 多物体抠图一次回好几张整幅 PNG。成品 = 非思考的图，按回复里的顺序；一张都没有就退回 pickImagePart 的那一张。
+export function pickImageParts(parts) {
+  const out = (parts || []).filter((p) => p?.inlineData?.data && !p.thought);
+  if (out.length) return out;
+  const one = pickImagePart(parts);
+  return one ? [one] : [];
+}
+
 // 多轮对话式图像编辑（Nano Banana）：传入完整 contents 历史（user 文字 + model 图 + thoughtSignature），
 // 模型带视觉上下文续改，返回新图 + 它的 thoughtSignature（下一轮需带回）。仅 Nano Banana（generateContent）。
-export async function generateChat({ model, contents, aspectRatio, imageSize, thinkingLevel, useSearch, useImageSearch, personGeneration, temperature, topP, outputFormat, seed, outputMimeType, compressionQuality, prominentPeople, project, location, credentials, devKey, forceDev, signal }) {
+export async function generateChat({ model, contents, aspectRatio, imageSize, thinkingLevel, useSearch, useImageSearch, personGeneration, temperature, topP, outputFormat, seed, outputMimeType, compressionQuality, prominentPeople, background, task, project, location, credentials, devKey, forceDev, signal }) {
   const { ai, dev } = pickClient({ model, imageSize, project, location, credentials, devKey, forceDev });
   const imageConfig = {};
   if (aspectRatio) imageConfig.aspectRatio = aspectRatio;
   if (imageSize) imageConfig.imageSize = imageSize;
+  // Nano Banana 3（@google/genai ≥ 3.8，两条通道都认）：background = AUTO / TRANSPARENT / OPAQUE（透明只配 PNG，配 JPEG 400）；
+  // task = UPSCALE（只收图、不带文字和比例，每张输入回一张）/ SVG_LAYERING（回 image/svg+xml + PNG 预览，不能多轮、不能带工具）。
+  // 卡上用小写的 transparent / upscale / svg，这里换成 API 的枚举。
+  if (background) imageConfig.background = String(background).toUpperCase();
+  if (task) imageConfig.task = task === 'svg' ? 'SVG_LAYERING' : String(task).toUpperCase();
   // 人物生成：ALLOW_ALL / ALLOW_ADULT / ALLOW_NONE（Vertex ImageConfig 自己的枚举，
   // 与 Imagen 的 PersonGeneration 不是一套——传 DONT_ALLOW 会 400）。
   // 下面四项都只 Vertex 认：dev API 上 SDK 在客户端直接抛「only supported in Gemini Enterprise Agent Platform mode」，走 dev 通道一律丢掉。
@@ -116,7 +130,11 @@ export async function generateChat({ model, contents, aspectRatio, imageSize, th
   if (signal) config.abortSignal = signal;
   const res = await ai.models.generateContent({ model, contents, config });
   const parts = res.candidates?.[0]?.content?.parts || [];
-  const imgPart = pickImagePart(parts);
-  if (!imgPart) throw new Error(noImageMessage(res));
-  return { bytes: Buffer.from(imgPart.inlineData.data, 'base64'), mime: imgPart.inlineData.mimeType || 'image/png', signature: imgPart.thoughtSignature || '', dev };
+  const picked = pickImageParts(parts);
+  if (!picked.length) throw new Error(noImageMessage(res));
+  const images = picked.map((p) => ({ bytes: Buffer.from(p.inlineData.data, 'base64'), mime: p.inlineData.mimeType || 'image/png', signature: p.thoughtSignature || '' }));
+  // 只要一张的调用方（旧接口、generate()）照旧读 bytes / mime / signature：给它带签名的那张（同 pickImagePart 的挑法）
+  const main = pickImagePart(picked) || picked[0];
+  const first = images[picked.indexOf(main)] || images[0];
+  return { bytes: first.bytes, mime: first.mime, signature: first.signature, images, dev };
 }

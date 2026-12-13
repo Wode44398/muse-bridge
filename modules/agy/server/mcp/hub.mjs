@@ -27,6 +27,8 @@ import { makeTerminalMcp } from '@bridge/core/mcp/terminal-tools.mjs';
 import { makeWorkspaceMcp } from '@bridge/core/mcp/workspace-tools.mjs';
 import { makeDeviceMcp } from '@bridge/core/mcp/device-tools.mjs';
 import { makeVisualizeMcp } from '@bridge/core/mcp/visualize.mjs';
+import { makeSearchMcp } from '@bridge/core/mcp/search-tools.mjs';
+import { agySearchPolicy } from '@bridge/core/runtime/model-hub/search/index.mjs';
 import { getSessionMeta } from '../sessions.mjs';
 import { agyWording, rewordResult } from './wording.mjs';
 import {
@@ -122,6 +124,17 @@ export const HUB_GROUPS = Object.freeze([
     available: () => pluginOn('visualize'),
     // 画图指南按这一轮的发起端给（手机 / 窄屏拿手机版：宽度不同，且手机 App 里不跑脚本）
     build: ({ getGen }) => makeVisualizeMcp({ platform: getGen?.()?.vizPlatform === 'mobile' ? 'mobile' : 'desktop' }),
+  },
+  {
+    key: 'search',
+    setting: 'search',
+    bare: true,
+    available: (ctx) => agySearchPolicy({ callerKind: ctx?.kind || 'admin' }).exposeMcp,
+    sig: (ctx) => {
+      const p = agySearchPolicy({ callerKind: ctx?.kind || 'admin' });
+      return p.exposeMcp ? `on:${p.mode}` : 'off';
+    },
+    build: ({ ctx }) => makeSearchMcp({ ctx, agent: 'agy' }),
   },
   SESSIONS_GROUP,
   PHONE_GROUP,

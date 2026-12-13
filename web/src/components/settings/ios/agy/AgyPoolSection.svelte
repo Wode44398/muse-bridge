@@ -14,6 +14,7 @@
     loadAgyPoolUsage,
     setAgyRouter,
     accLabel,
+    visibleAgyAccounts,
     agyPlanPill,
     agyUsageTone,
     agyHhmm,
@@ -36,6 +37,8 @@
   $effect(() => {
     untrack(() => loadAgyPool({ usage: true }));
   });
+
+  const accounts = $derived(visibleAgyAccounts(agyPool.accounts, agyPool.localAuthed, agyPool.usage));
 </script>
 
 {#snippet chev()}<Sym name="chevron.right" weight={600} size={13} class="chev" />{/snippet}
@@ -55,7 +58,7 @@
 </div>
 
 <div class="ig">
-  {#each agyPool.accounts as acc (acc.id)}
+  {#each accounts as acc (acc.id)}
     {@const u = agyPool.usage[acc.id]}
     {@const planTag = agyPlanPill(u?.plan || acc.effectivePlan)}
     {@const pend = !u && (agyPool.usageBusy || !agyPool.usageLoaded)}
@@ -113,7 +116,7 @@
 </div>
 {#if agyPool.err}<p class="gfoot err">{agyPool.err}</p>{/if}
 <!-- 只在还没有任何登录时给一句怎么授权；号池还不知道时（第一次用、快照也没有）不画，别先画「去授权」再撤 -->
-{#if (agyPool.loaded || agyPool.snap) && agyPool.accounts.length <= 1 && !agyPool.localAuthed && !agyPool.accounts.some((a) => a.hasToken)}
+{#if (agyPool.loaded || agyPool.snap) && !accounts.length}
   <p class="gfoot">{t('可直接点击「添加 Google 账号」在线授权入池，或在电脑终端执行一次 agy 完成本机登录。')}</p>
 {/if}
 
@@ -124,7 +127,7 @@
     <span class="r-main">
       <span class="r-tx">
         {t('额度用尽自动换号')}
-        {#if agyPool.accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}
+        {#if accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}
       </span>
       <Toggle
         checked={routerEnabled()}

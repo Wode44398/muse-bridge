@@ -281,6 +281,7 @@ export default {
 
   // —— 手动添加的模型：标记与删除（HsList / HubService）——
   '手动添加的模型 ID（接口没列出它）': 'Model ID added by hand (the API doesn’t list it)',
+  '{model} 开 Pro 推理模式（reasoning.mode = pro，经 Responses 接口）：推理更久、用量更大': '{model} with Pro reasoning mode (reasoning.mode = pro, via the Responses API): longer reasoning, higher usage',
   '删除这个手动添加的模型': 'Delete this hand-added model',
   '删除手动添加的「{model}」？': 'Delete hand-added “{model}”?',
   '它已经添加给 {list}，会一并撤掉。': 'It’s added to {list}; it will be removed there too.',

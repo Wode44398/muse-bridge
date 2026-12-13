@@ -163,13 +163,20 @@ function remeasure(D) {
     D.remeasureRaf = 0;
     const c = D.cur;
     if (!c || c.exiting) return;
+    // 选中的字被整块删掉时（切换对话、Svelte 重建列表）选区会塌成空，但 Chromium 不发 selectionchange，
+    // syncSel 不会跑：这里是唯一的补救点，选区没了就把墨收掉，否则墨按旧坐标留在新内容上
     const sel = D.win.getSelection();
-    if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+    if (!sel || !sel.rangeCount || sel.isCollapsed) { dropInk(D); return; }
+    const range = sel.getRangeAt(0);
     const layer = layerFor(c.host);
     c.svg = layer;
     if (c.g.parentNode !== layer) layer.append(c.g);
-    const ms = measure(sel.getRangeAt(0), layer.getBoundingClientRect());
-    if (!ms.length) return;
+    const ms = measure(range, layer.getBoundingClientRect());
+    if (!ms.length) {
+      // 量不到行：选区已经不在这个容器里了才收；还在（暂时量不出来）就先留着
+      if (!c.host.contains(range.commonAncestorContainer)) dropInk(D);
+      return;
+    }
     c.set(ms);
     c.snap();
     kick(D);
@@ -346,6 +353,14 @@ function attach(doc, opts) {
 
 export function initSelection() {
   attach(document, {});
+}
+
+// 容器换了一批内容（切换对话）：选区落在里面就清掉，免得浏览器把选区留在按下标复用的节点上、墨跟到新内容的字上
+export function clearSelectionIn(el) {
+  if (!el) return;
+  const sel = el.ownerDocument.defaultView.getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+  if (el.contains(sel.getRangeAt(0).commonAncestorContainer)) sel.removeAllRanges();
 }
 
 // 菜单开在主文档上、字体却是 iframe 里那页的（Codex = OpenAI Sans）：把那几条 @font-face 抄过来，地址换成绝对的

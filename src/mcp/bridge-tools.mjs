@@ -13,6 +13,7 @@ import { contextFor } from '../runtime/identity.mjs';
 import { callOp, allOps, OpError } from '../agent-api/registry.mjs';
 import { identityOfCtx } from '../agent-api/internal.mjs';
 import { manualToc, manualChapter, manualSearch, tocMarkdown, searchMarkdown } from '../agent-api/manual.mjs';
+import { askFirstForChatSend } from '../agent-api/ops/chat-collab.mjs';
 import '../agent-api/ops/index.mjs';   // 登记操作（服务端里 http.mjs 也会 import，模块只求值一次）
 
 // studio.generate 也不给：从这里调会按「外部 agent」放行，绕过 设置 › Media Studio 里对 Claude 的开关；Claude 用 mcp__media__generate_*
@@ -71,11 +72,16 @@ export function makeBridgeMcp({ ctx, getGen, instance = '' }) {
           op: z.string().max(60).describe('操作名，如 routines.list'),
           args: z.record(z.string(), z.any()).optional().describe('操作的参数（对象）'),
         },
-        async ({ op, args }) => {
+        async ({ op, args }, extra) => {
           if (!opCtx) return err('这一轮的身份不能用 bridge 操作');
           if (EXCLUDED(op)) return err(`${op} 不从这里调：操作电脑用 mcp__device__*，生成媒体用 mcp__media__*`);
           try {
             const g = getGen && getGen();
+            // 协作空间的「先问我」兜底（Claude 自己的会话：审批卡批过就放行，自动 / 绕过权限模式下改用问答卡问，见 ops/chat-collab.mjs）
+            if (op === 'chat.send' && !instance) {
+              const no = await askFirstForChatSend(ctx, g, args, String(extra?._meta?.['claudecode/toolUseId'] || '').slice(0, 128));
+              if (no) return err(no);
+            }
             const data = await callOp(opCtx, op, args || {}, {
               via: 'mcp', origin: PUBLIC_ORIGIN || '', identity, sessionId: (g && g.sessionId) || '',
               ...(instance ? { instance } : {}),

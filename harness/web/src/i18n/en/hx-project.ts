@@ -14,7 +14,6 @@ export default {
   // 项目概览（components/sheets/ProjectOverview.svelte）
   "项目概览": "Project overview",
   "讨论串": "Threads",
-  "等你": "Waiting on you",
   "空闲": "Idle",
   "已解决": "Resolved",
   "正在读项目概览…": "Loading the project overview…",

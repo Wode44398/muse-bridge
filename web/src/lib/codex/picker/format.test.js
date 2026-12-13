@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtCtx, fmtTok, windowLabel, resetText, quotaRows, fiveHourLeft, needSearch, pickerGroups, accountsText, brandOfModel } from './format.js';
+import { fmtCtx, fmtTok, windowLabel, resetText, quotaRows, fiveHourLeft, weeklyLeft, needSearch, pickerGroups, accountsText, brandOfModel } from './format.js';
 
 test('上下文大小：K / M，猜的带 ≈', () => {
   assert.equal(fmtCtx(400000), '400K');
@@ -45,7 +45,10 @@ test('额度行：主窗口 5 小时、次窗口每周', () => {
   ] }] }, now);
   assert.deepEqual(rows.map((r) => [r.label, r.left]), [['5 小时', 64], ['每周', 81]]);
   assert.equal(fiveHourLeft({ buckets: [{ id: 'codex', windows: [{ id: 'primary', durationMins: 300, remainingPercent: 64 }] }] }), 64);
+  assert.equal(weeklyLeft({ buckets: [{ id: 'codex', windows: [{ id: 'secondary', durationMins: 10080, remainingPercent: 81 }] }] }), 81);
+  assert.equal(weeklyLeft({ buckets: [{ id: 'codex', windows: [{ id: 'secondary', usedPercent: 25 }] }] }), 75);
   assert.equal(fiveHourLeft(null), null);
+  assert.equal(weeklyLeft(null), null);
 });
 
 const G = [

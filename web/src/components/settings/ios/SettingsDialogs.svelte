@@ -12,7 +12,8 @@
   import { PLAN_CHOICES, accLabel } from '../../../lib/agentSettings.svelte.js';
   import { ds, setWorkspace } from '../../../lib/dimensioSettings.svelte.js';
   import { t, tc } from '../../../lib/i18n.js';
-  const { about, acc, ag, cl, dm, fb, pol, pool, srv, ov } = useSettings();
+  import { me } from '../../../lib/state.svelte.js';
+  const { about, acc, ag, cl, dm, fb, pol, pool, srv, ov, prof } = useSettings();
 </script>
 
 {#if about.addrOpen}
@@ -29,6 +30,16 @@
     onclose={() => { if (!acc.acctBusy) acc.acctAsk = null; }}
     actions={[{ label: acc.acctBusy ? t('请稍候…') : t('退出登录'), role: 'destructive', disabled: acc.acctBusy, onclick: acc.acctConfirm },
       { label: t('取消'), role: 'cancel', onclick: () => { if (!acc.acctBusy) acc.acctAsk = null; } }]} />
+{/if}
+
+{#if prof.nameForm}
+  <Sheet title={t('名字')} closeLabel={t('取消')} confirmLabel={t('保存')} confirmDisabled={prof.nameForm.busy} onclose={() => { if (!prof.nameForm.busy) prof.cancelName(); }} onconfirm={prof.saveName}>
+    <div class="pw-form">
+      <TextField bind:value={prof.nameForm.value} placeholder={me.user || 'Admin'} maxlength="32" autocomplete="nickname" autofocus />
+      {#if prof.nameForm.err}<p class="fb-err">{prof.nameForm.err}</p>{/if}
+      {#if me.kind === 'user'}<p class="fb-intro">{t('留空就显示登录名')}</p>{/if}
+    </div>
+  </Sheet>
 {/if}
 
 {#if acc.pw}

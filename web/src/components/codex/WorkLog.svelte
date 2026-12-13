@@ -1,108 +1,67 @@
 <script>
-  // 一轮的工作记录（demo 的 class Log）。跑着时顶行是小球 + 「正在工作 · 0:12」，下面一条条长出来；
-  // 跑完整段收成一行「工作了 1 分 12 秒 · 4 条命令 · 改了 3 个文件 +24 −6」，点开看完整记录。
-  // 停了 / 出错的轮不收：你要看它停在哪一条。
-  //
-  // 小球（.ball data-s）：思考呼吸 think、跑命令压成闪烁的 `_` exec、等你批准停住 wait、开始回答时飞去回答开头 away，
-  // 收尾变成 ✓ ok / × err / 停止方块 stop。ball 绑出去给回答那边做交接。
+  // 一轮的工作记录。跑着时一条条长在这一轮里（那颗小球和「正在思考 · 0:12」是前沿 Front，排在这一轮最下面）；
+  // 跑完整段收成一行「工作了 1 分 12 秒 · 4 条命令 · 改了 3 个文件 +24 −6」：这一行在收尾那一刻从顶上长出来、
+  // ✓ 一笔画出来，下面的记录同时折进去（两边同一条曲线，正文平平地往上接）。点开看完整记录。
+  // 停了 / 出错的轮不收：你要看它停在哪一条（行首画 ■ / ×）。
+  // 还在写的最后一条思考摘要由前沿替它写（lib/codex/thread/front.js），写完才长进记录里。
+  // 开成了的 start_session 不在这里（hide）：它们合成一张派出卡，排在记录之后（Turn.svelte）。
   import { onMount, untrack } from 'svelte';
-  import { fade } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import LogRow from './LogRow.svelte';
-  import { t } from '../../lib/i18n.js';
   import { turnSummary } from '../../lib/codex/turns.js';
-  import { rolled, anim, EASE } from '../../lib/codex/motion.js';
-  import { clock, cmdHead, summaryLine } from '../../lib/codex/thread/words.js';
+  import { anim, EASE, reduced } from '../../lib/codex/motion.js';
+  import { summaryLine } from '../../lib/codex/thread/words.js';
+  import { logRows } from '../../lib/codex/thread/front.js';
 
-  let { turn, sid = '', ask = null, ball = $bindable(null) } = $props();
+  // late = 这一段是在这一轮挂上以后才出现的（跑着时第一条步骤来了）：里面已有的行也要长出来
+  // hide = 不在记录里画的行（行 id 的集合）
+  let { turn, sid = '', late = false, hide = null } = $props();
 
   // 历史轮默认收着；停了、出错的默认摊开
   let open = $state(untrack(() => turn.status === 'stopped' || turn.status === 'error'));
   let everOpen = $state(untrack(() => turn.live || turn.status === 'stopped' || turn.status === 'error'));
-  let ready = $state(false);       // 挂上之后才长出来的行才播「长出来」
-  let lblEl = $state(null);
-  let sumEl = $state(null);
+  let ready = $state(untrack(() => late && turn.live));   // 挂上之后才长出来的行才播「长出来」
+  let headEl = $state(null);
+  let drew = $state(false);      // 在你眼前收尾：行首的勾画一遍（历史轮直接画好）
 
-  onMount(() => { ready = true; });
+  onMount(() => {
+    ready = true;
+    // 跑着时一直没有要画的行（只有一条思考，由前沿替它写），收尾那一刻这一段才挂上：照样长出来、画勾
+    if (late && !turn.live && turn.endedAt && Date.now() - turn.endedAt < 1500) { drew = true; queueMicrotask(enterHead); }
+  });
 
   const done = $derived(!turn.live);
+  const rows = $derived(hide && hide.size ? logRows(turn).filter((r) => !hide.has(r.id)) : logRows(turn));
   $effect(() => { if (open || turn.live) everOpen = true; });
 
-  // 跑完那一刻：摘要淡入；正常完成的收起来，停了 / 出错的留着
+  // 跑完那一刻：顶上那一行长出来、勾画出来；正常完成的记录折进去，停了 / 出错的留着
   let wasLive = untrack(() => turn.live);
   $effect(() => {
     const live = turn.live;
     if (wasLive && !live) {
       open = turn.status === 'stopped' || turn.status === 'error';
-      queueMicrotask(() => { if (sumEl) anim(sumEl, [{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { dur: 320, delay: 60 }); });
+      drew = true;
+      queueMicrotask(enterHead);
     }
     wasLive = live;
   });
 
-  /* ---------------- 在跑时的顶行 ---------------- */
+  function enterHead() {
+    const el = headEl;
+    if (!el || reduced()) return;
+    const h = el.offsetHeight;
+    if (!h) return;
+    el.style.overflow = 'hidden';
+    // 高度和下面记录的折叠同一条曲线、同一个时长：正文平平地往上接；字比高度早到（记录一淡，这一行就接上）
+    const a = anim(el, [{ height: '0px' }, { height: h + 'px' }], { dur: 420, ease: 'cubic-bezier(.32,.72,0,1)' });
+    anim(el, [{ opacity: 0 }, { opacity: 1 }], { dur: 220, delay: 40, ease: EASE.out });
+    const sum = el.querySelector('.log-sum');
+    if (sum) anim(sum, [{ transform: 'translateY(5px)' }, { transform: 'none' }], { dur: 380, ease: EASE.soft });
+    const clear = () => { el.style.overflow = ''; };
+    a ? a.finished.then(clear, clear) : clear();
+  }
 
-  const pending = $derived.by(() => {
-    for (let i = turn.rows.length - 1; i >= 0; i--) {
-      const r = turn.rows[i];
-      if (r.status === 'run' || r.status === 'wait') return r;
-    }
-    return null;
-  });
-
-  const ballState = $derived.by(() => {
-    if (!turn.live) return turn.status === 'error' ? 'err' : turn.status === 'stopped' ? 'stop' : 'ok';
-    if (turn.status === 'ask') return 'wait';
-    if (turn.status === 'write' && turn.shown !== 0 && turn.answer) return 'away';
-    if (pending?.kind === 'cmd' && pending.status === 'run') return 'exec';
-    return 'think';
-  });
-
-  const label = $derived.by(() => {
-    if (turn.status === 'ask') return pending?.status === 'wait' || ask?.kind === 'perm' ? t('等你批准') : t('等你回答');
-    if (turn.status === 'write' && turn.answer) return t('正在回答');
-    if (pending?.kind === 'cmd') return t('正在运行 {cmd}', { cmd: cmdHead(pending.cmd) });
-    if (pending?.kind === 'edit') return t('正在编辑 {name}', { name: pending.files?.[0]?.name || '' });
-    if (pending?.kind === 'explore') return t('正在查看');
-    if (!turn.rows.length) return t('正在思考');
-    return t('正在工作');
-  });
-  const shimmer = $derived(turn.status !== 'ask');
-
-  // 跑着却安静了 2 秒（没有在跑的命令、没在等你、也没在写思考或回答）：记录末尾补一行「正在思考」。
-  // 长时间纯思考时 Codex 不一定回摘要，顶上的计时行早滚出屏幕了，不补这一行看着就像过程断了。
-  let quiet = $state(false);
-  const beat = $derived.by(() => {
-    const last = turn.rows[turn.rows.length - 1];
-    return turn.rows.length + ':' + (last?.status || '') + ':' + (last?.text?.length || 0) + ':' + turn.answer.length + ':' + turn.status;
-  });
-  $effect(() => {
-    beat;
-    quiet = false;
-    // 最后一条就是思考：它自己扫着光写「正在思考」，不再补
-    if (!turn.live || pending || turn.status === 'ask' || turn.status === 'write' || !turn.rows.length || turn.rows[turn.rows.length - 1].kind === 'think') return;
-    const id = setTimeout(() => { quiet = true; }, 2000);
-    return () => clearTimeout(id);
-  });
-
-  let lastLabel = '';
-  $effect(() => {
-    const l = label;
-    if (lastLabel && l !== lastLabel && lblEl) anim(lblEl, [{ opacity: 0.2 }, { opacity: 1 }], { dur: 260 });
-    lastLabel = l;
-  });
-
-  // 计时：只在跑着时走
-  let now = $state(Date.now());
-  $effect(() => {
-    if (!turn.live) return;
-    now = Date.now();
-    const id = setInterval(() => { now = Date.now(); }, 250);
-    return () => clearInterval(id);
-  });
-  const elapsed = $derived(clock(now - (turn.startedAt || now)));
-
-  /* ---------------- 收起后的那一行 ---------------- */
-
+  const mark = $derived(turn.status === 'error' ? 'err' : turn.status === 'stopped' ? 'stop' : 'ok');
   const sum = $derived(done ? summaryLine(turn.status, turnSummary(turn)) : null);
 
   function toggle() {
@@ -115,31 +74,23 @@
 </script>
 
 <div class="log" class:done class:open>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="log-head" onclick={toggle} onkeydown={onKey} role={done ? 'button' : undefined} tabindex={done ? 0 : undefined} aria-expanded={done ? open : undefined}>
-    <span class="ball" data-s={ballState} bind:this={ball}>
-      <i></i>
-      <svg class="mk ok" viewBox="0 0 14 14"><path d="M3 7.4l2.6 2.5L11 4.4" /></svg>
-      <svg class="mk err" viewBox="0 0 14 14"><path d="M4 4l6 6M10 4l-6 6" /></svg>
-      <svg class="mk stop" viewBox="0 0 14 14"><path d="M4.6 4.6h4.8v4.8H4.6z" /></svg>
-    </span>
-    <span class="log-live"><span class="lbl" class:shimmer bind:this={lblEl}>{label}</span> <span class="tm">· <span class="roll t" use:rolled={elapsed}></span></span></span>
-    <span class="log-sum" bind:this={sumEl}>{#if sum}{sum.text}{#if sum.a != null}{' '}<span class="a">+{sum.a}</span> <span class="d">−{sum.d}</span>{/if}{/if}</span>
-    <Icon name="chev" class="chev" />
-  </div>
+  {#if done}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="log-head" bind:this={headEl} onclick={toggle} onkeydown={onKey} role="button" tabindex="0" aria-expanded={open}>
+      <span class="mark" class:draw={drew} data-s={mark} aria-hidden="true">
+        {#if mark === 'ok'}<svg viewBox="0 0 14 14"><path d="M3 7.4l2.6 2.5L11 4.4" /></svg>
+        {:else if mark === 'err'}<svg viewBox="0 0 14 14"><path d="M4 4l6 6M10 4l-6 6" /></svg>
+        {:else}<svg viewBox="0 0 14 14"><path d="M4.6 4.6h4.8v4.8H4.6z" /></svg>{/if}
+      </span>
+      <span class="log-sum">{#if sum}{sum.text}{#if sum.a != null}{' '}<span class="a">+{sum.a}</span> <span class="d">−{sum.d}</span>{/if}{/if}</span>
+      <Icon name="chev" class="chev" />
+    </div>
+  {/if}
   <div class="log-body"><div><div class="log-items">
     {#if everOpen}
-      {#each turn.rows as row (row)}
+      {#each rows as row (row)}
         <LogRow {row} {turn} {sid} fresh={ready && turn.live} />
       {/each}
-      {#if quiet}
-        <div class="row quiet" in:fade={{ duration: 240 }} out:fade={{ duration: 120 }}>
-          <div class="row-line">
-            <span class="row-ico"><Icon name="eye" /></span>
-            <span class="row-txt"><span class="v shimmer">{t('正在思考')}</span></span>
-          </div>
-        </div>
-      {/if}
     {/if}
   </div></div></div>
 </div>
@@ -149,7 +100,5 @@
   .log-sum .d { color: var(--del); }
   .log-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .log-head { min-width: 0; }
-  .log-live { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .log-live .roll.t { display: inline-flex; vertical-align: top; }
   .log-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 </style>

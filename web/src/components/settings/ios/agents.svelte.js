@@ -2,7 +2,7 @@
 import { untrack } from 'svelte';
 import { ui, me } from '../../../lib/state.svelte.js';
 import { t, tc } from '../../../lib/i18n.js';
-import { ags, loadAgents, setAgentOn, loadPool, loadPolicy, savePolicy, accLabel, smartRouting } from '../../../lib/agentSettings.svelte.js';
+import { ags, loadAgents, setAgentOn, loadPool, loadPolicy, savePolicy, accLabel, smartRouting, visibleClaudeAccounts } from '../../../lib/agentSettings.svelte.js';
 import { loadClaudeSettings } from '../../../lib/claudeSettings.svelte.js';
 import { agentMark } from '../../../lib/settingsIcons.js';
 import { POLICY_FIELDS, policyVal } from '../../../lib/settings/common.js';
@@ -25,15 +25,16 @@ export function createAgents() {
   const dark = $derived(ui.theme !== 'light');
   const markSrc = (id) => agentMark(id, dark);
   // 根页行尾的短状态：Claude 有号池时显示当前号；别的只在「关着 / 跑不了 / 没认证」时出声
-  const activeAcct = $derived(ags.accounts.find((x) => x.active) || null);
+  const clAccounts = $derived(visibleClaudeAccounts());
+  const activeAcct = $derived(clAccounts.find((x) => x.active) || clAccounts[0] || null);
   function agTail(a) {
     if (a.local) return '';
     if (a.id === 'studio') return !a.runnable ? t('不可用') : !a.switch ? tc('开关', '关闭') : '';
     if (!a.runnable) return t('不可用');
     if (!a.switch) return tc('开关', '关闭');
     // 智能分派下各任务各用各的号，没有「当前号」可报
-    if (a.id === 'claude' && ags.poolOk && ags.accounts.length > 1 && smartRouting()) return t('智能分派');
-    if (a.id === 'claude' && ags.poolOk && activeAcct && ags.accounts.length > 1) return accLabel(activeAcct.label);
+    if (a.id === 'claude' && ags.poolOk && clAccounts.length > 1 && smartRouting()) return t('智能分派');
+    if (a.id === 'claude' && ags.poolOk && activeAcct && clAccounts.length > 1) return accLabel(activeAcct.label);
     if (!a.authed) return t('未认证');
     return '';
   }

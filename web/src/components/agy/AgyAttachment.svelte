@@ -7,6 +7,8 @@
   import { mediaFallbackUrl } from '../../lib/server.js';
   import { dragOut } from '../../lib/dragOut.js';
   import { ATT_ICON, attLook, attMeta, clampRatio } from '../../lib/agy/attach-look.js';
+  import { whenVisible } from '../../lib/mediaProbe.js';
+  import { videoThumbQueue, isMediaLoaded, markMediaLoaded } from '../../lib/mediaSlot.js';
   import { t } from '../../lib/i18n.js';
 
   const {
@@ -49,6 +51,15 @@
   });
 
   const imgSrc = $derived(altSrc || cands[tryIdx] || '');
+  const needVideoThumbSlot = $derived(look.media === 'video' && Boolean(imgSrc) && !/^(blob:|data:)/i.test(imgSrc));
+  let queuedImgSrc = $state('');
+  let releaseThumbSlot = null;
+  function freeThumbSlot() {
+    const r = releaseThumbSlot;
+    releaseThumbSlot = null;
+    try { r?.(); } catch {}
+  }
+  const activeImgSrc = $derived(needVideoThumbSlot ? queuedImgSrc : imgSrc);
   const videoSrc = $derived(look.media === 'video' && !imgSrc && localUrl && !videoDead ? localUrl : '');
   const asMedia = $derived(!!look.media && !!(imgSrc || videoSrc));
   // 按原比例的只有交付物和单张；多张的用户附件与草稿一律方格裁切
@@ -56,20 +67,61 @@
 
   function onImgLoad(e) {
     const el = e.currentTarget;
+    if (needVideoThumbSlot && activeImgSrc) markMediaLoaded(activeImgSrc);
+    freeThumbSlot();
     ratio = clampRatio(el.naturalWidth, el.naturalHeight);
     shown = true;
   }
   // 缓存里的图可能在监听挂上之前就解码完了：挂载 / 换地址后补看一眼
   let imgEl = $state(null);
+  // 视频缩略图（thumb=grid / thumb=1）经服务端 ffmpeg 抽帧：进视口再按并发上限 2 排队加载，防止占满 HTTP/1.1 连接池
   $effect(() => {
-    imgSrc;
+    const src = imgSrc;
+    const isVid = needVideoThumbSlot;
     const el = imgEl;
-    if (el && el.complete && el.naturalWidth > 0) {
+    if (!isVid || !src) {
+      freeThumbSlot();
+      queuedImgSrc = '';
+      return;
+    }
+    if (isMediaLoaded(src)) {
+      freeThumbSlot();
+      queuedImgSrc = src;
+      return;
+    }
+    queuedImgSrc = '';
+    const ac = new AbortController();
+    let stopVis = null;
+    const go = () => {
+      if (ac.signal.aborted) return;
+      videoThumbQueue.acquire(ac.signal).then((rel) => {
+        if (!rel) return;
+        if (ac.signal.aborted) { rel(); return; }
+        releaseThumbSlot = rel;
+        queuedImgSrc = src;
+      });
+    };
+    if (el) stopVis = whenVisible(el, go);
+    else go();
+    return () => {
+      try { stopVis?.(); } catch {}
+      ac.abort();
+      freeThumbSlot();
+    };
+  });
+  $effect(() => {
+    activeImgSrc;
+    const el = imgEl;
+    if (el && activeImgSrc && el.complete && el.naturalWidth > 0) {
+      if (needVideoThumbSlot) markMediaLoaded(activeImgSrc);
+      freeThumbSlot();
       ratio = clampRatio(el.naturalWidth, el.naturalHeight);
       shown = true;
     }
   });
   function onImgError() {
+    if (!activeImgSrc) return;
+    freeThumbSlot();
     shown = false;
     // 这条是局域网地址：先换隧道 / 同源版再试一次（顺带记下这台设备媒体走不了 LAN），真失败才换下一个候选
     const cur = imgSrc;
@@ -110,7 +162,7 @@
       <!-- svelte-ignore a11y_media_has_caption -->
       <video src={videoSrc + '#t=0.1'} muted playsinline preload="auto" onloadedmetadata={onVideoMeta} onerror={() => { videoDead = true; }}></video>
     {:else}
-      <img bind:this={imgEl} src={imgSrc} alt={look.name} loading="lazy" decoding="async" draggable="false" onload={onImgLoad} onerror={onImgError} />
+      <img bind:this={imgEl} src={activeImgSrc || undefined} alt={look.name} loading="lazy" decoding="async" draggable="false" onload={onImgLoad} onerror={onImgError} />
     {/if}
     {#if onopen}
       <button type="button" class="aa-hit" aria-label={openLabel} onclick={(e) => onopen(att, e.currentTarget)}></button>

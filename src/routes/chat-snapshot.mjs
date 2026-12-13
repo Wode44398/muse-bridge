@@ -22,7 +22,7 @@ import { requireCtx } from '../runtime/identity.mjs';
 import { readBody } from '../runtime/body.mjs';
 import { getLiveGens } from '../runtime/gen.mjs';
 import { sessionsDir } from '../runtime/paths.mjs';
-import { ROOT, PUBLIC_ORIGIN, PUBLIC_DIR } from '../config/index.mjs';
+import { ROOT, shareOrigin, PUBLIC_DIR } from '../config/index.mjs';
 import { CAPABILITIES } from '../config/capabilities.mjs';
 import { pageLang } from './share-gate.mjs';
 import { setSnapOwnerResolver } from '../runtime/quota.mjs';
@@ -166,7 +166,7 @@ export function registerChatSnapshotRoutes(router, { identify }) {
     };
     save();
     const rel = '/c/' + token;
-    okJson(res, { ok: true, token, path: rel, url: PUBLIC_ORIGIN ? PUBLIC_ORIGIN + rel : null, idleMs: SNAP_IDLE_MS });
+    okJson(res, { ok: true, token, path: rel, url: shareOrigin() ? shareOrigin() + rel : null, idleMs: SNAP_IDLE_MS });
   });
 
   // 快照元数据（公开，前端进页先查；qq-bot 也用它判断旧链接是否还活着）。

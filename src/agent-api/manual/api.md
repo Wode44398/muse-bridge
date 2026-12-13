@@ -9,6 +9,7 @@ bridge 是一个自托管服务：用户在手机、网页、桌面客户端上�
 - 查：我是谁、现在在跑什么（`whoami`、`overview`）、项目手册（`manual`）、会话与历史（`sessions.*`）、文件（`files.list` / `files.read` / `files.search`）、定时任务、设备、额度、Claude 的设置与能选的模型（`settings.claude`、`chat.models`）。
 - 做：给 Claude 发消息并等结果、回答它的提问与审批（`chat.*`）；改 Claude 的设置（`settings.claude_set`，如关掉「自动继续被中断的对话」）；写 / 移动 / 删除文件；建 / 改 / 停 / 立即运行定时任务；生成图片、视频、语音、音乐（装了 Vertex 扩展时）；在用户登记的电脑上执行动作（`devices.run`）；把用户开着的 bridge 界面带到某页、某个会话或某个文件（`ui.open`）。
 - 每个操作都以密钥所属的身份执行，和他本人在界面上操作的权限完全一样：成员只碰得到自己的东西，没有命令行的身份就没有命令行。
+- 支持远程 MCP 的客户端（claude.ai 与 Claude App 的自定义连接器、ChatGPT、Cursor、Claude Code）不必走这套 HTTP 接口：把 `{{origin}}/mcp` 当连接器加进去、OAuth 授权一次即可，工具里同样有 bridge 的手册与全部操作，授了完全访问还能操作文件、命令和用户的电脑。见 connector 章。
 
 入口一览（不带密钥也能看前两个）：
 
@@ -121,6 +122,60 @@ bridge 自己的 Claude 会话里已经挂好两件工具，身份就是这一�
 - 设备与媒体两组不从这里调：会话里有专用的 `mcp__device__*`、`mcp__media__*` 工具；另开并行会话优先用 `mcp__sessions__start_session`。
 
 用户问「这个 app 怎么用 / 在哪 / 能不能……」、或要你替他操作 bridge 本身（定时任务、历史会话、带他去某页……）时用它们——这就是以前「全局助手」做的事。
+
+## 从一个会话给别的会话发消息（chat.send）
+
+会话之间往来，优先用会话工具（Claude 是 `mcp__sessions__start_session` / `send_message` / `read_session`，别家 agent 有同名的一套）：开出来的会话挂在发起方下面、侧栏缩进，卡片和汇报都齐全。`chat.send` 也能用，从 bridge 里的某个会话调（`mcp__bridge__call`，或 Antigravity / Codex / dimensio 经各自的工具调）、发给的不是自己时，语义和会话工具对齐：
+
+- 这次往来记成一次「调用」，返回多一个 `callId`；`collab.calls { sessionId }` 列出一个会话发出 / 收到的调用和状态，`collab.calls { id }` 看一条的全文。
+- 对方收到的消息带来源信封：看得出是哪个会话发的，而且明说这不是用户本人的话。
+- **对方这一轮收尾时，你会收到一条回执**（「你发出的消息，对方这一轮处理完了」+ 它最后回复的开头），你空闲时它唤醒你、你在跑时插进来——不用轮询 `chat.wait`。
+- `wait > 0` 且在时限内等到了对方这一轮的最终结果：结果直接在返回里，这条调用记成 `collected`，不再发回执；没等到（到点、对方在等人回答、你这一轮被停）就照常回执。对方本体说完了、后台（子代理 / 后台任务）还在跑时，返回的是阶段结果并带 `background: true`，调用不记成 `collected`，后台跑完的那一轮收尾时会再来一条回执。
+- 带 `sessionId`（给已有会话发）：`whenBusy` 的 `steer` 插进对方正在跑的这一轮；`queue`（默认）等它这一轮收尾再送进去；`replace` 先停掉它这一轮再发。这时不收 `model` / `effort` / `ultracode` / `permissionMode` / `worktree`（对方用它自己的设置），`attachments` 以路径列在消息末尾。对方连续被自动唤醒到上限时消息先扣着（`held: true`），等用户在那个会话里发话再一起送；`queue` 发给正在跑的对方时先回 `status: queued`，等它这一轮收尾、真送的时候才可能被扣住，那时不会另外告诉你。`replace` 停不下对方（10 秒内还在跑）时报 `conflict`、不发。
+- 消息（连附件那几行）最多 20000 字，超了直接报错、不截断：长内容先 `files.write` 写进文件，消息里给路径。外部调用（没有会话）仍是 100000。
+- 这和用户自己发的不一样：对方收到的是带来源的转来消息、不算用户本人说的，那一轮计入对方「无人发话时连续自动续」的上限，发起方会收到回执。
+- 发给别家的会话时先确认那一家真有这个会话（`agent` 填错会报 `not_found`）；那一家一时答不上来就报 `unavailable`、不发。
+- 协作空间的开关、「先问我」和上限只能由用户本人改：会话里调 `collab.space_set` 一律被拒；开着「先问我」的协作空间里的卡，会话里也不能用 `chat.answer` 替用户点。
+- 不带 `sessionId`（开新会话）：参数照常，开出来的会话不挂在你下面（侧栏不缩进），回执照发。
+- Antigravity 单次工具调用最多 180 秒：从它的会话里调时 `wait` 按 170 秒封顶；要更久就别等，靠回执。
+- 外部 agent 经 HTTP 调（没有会话）一切照旧，没有回执也不记调用。同机的 dimensio 实例替它的某个会话发请求时带请求头 `X-Bridge-Session: <会话 id>`；这个头只对实例凭据认，agent 密钥带了也不认。
+
+## 工作组的接口（协作空间）
+
+工作组是什么、谁能做什么见 overview 章「工作组」。给 agent 用的操作：
+
+| 操作 | 读 / 写 | 会话里能不能调 | 参数 | 返回 |
+|---|---|---|---|---|
+| `collab.groups` | 读 | 能 | `path?`（会话里调缺省 = 你所在的协作空间；外部调用缺省 = 全部）、`archived?`、`full?` | `{ groups }`（会话里调时只有你自己所在的组给全文——`members` 只给前 20 个，多了带 `membersMore`；别的组只给一行摘要，带 `brief: true`；`full: true` 全给全文） |
+| `collab.board` | 读 | 能 | `group?`（会话里调缺省 = 你所在的组）、`history?` | `{ group, board }`（会话里调时 `board` 不带 `roster`，`history` 只给条数 `historyCount`，`history: true` 才给全文） |
+| `collab.board_set` | 写 | 能，按角色：规划者写 `goal` / `plan` / `phase` / `decide` / `resolveSuggestion`，组员只能 `suggest`，组外不能写 | `group?`、`goal?`、`plan?`、`phase?`（当前阶段，≤ 80 字，空串清掉）、`decide?`、`suggest?`、`resolveSuggestion?`、`ifRev?` | `{ ok, group, created, board }`（会话里调时同 `collab.board` 的精简；这次写了 `plan` 的不回显计划全文，给 `planChars`） |
+| `collab.agents` | 读 | 能 | — | `{ agents: [{ id, label, hint, hintBy, models?, efforts?, auto }] }`：`models` = `[{ id, label, efforts?, default? }]`（拿不到省略，如 dimensio）；`efforts` = `[{ id, label }]`（label 是厂商原名）；`auto` = `{ mode: ladder \| native \| default, note, tiers? }`，model 写 `auto:<档>` 时怎么落 |
+| `collab.group_new` | 写 | 不能（只给用户 / 外部调用） | `path`、`goal`、`agent?`（claude / agy / codex）、`model?`、`effort?`、`strict?` | `{ ok, group, planner: { agent, sessionId, status } }` |
+| `collab.group_set` | 写 | 不能 | `group`、`goal?`、`strict?`、`archived?` | `{ ok, group }` |
+| `collab.handover` | 写 | 不能 | `group`、`to`（`<agent>:<会话 id>`） | `{ ok, group, moved, notified }` |
+| `collab.agents_set` | 写 | 不能 | `hints: { <agent>: 一句话 \| null }` | `{ ok, changed, agents }` |
+
+- 一个组的形状：`id`（`grp_xxxxxxxx`）、`kind`（`goal` / `project`）、`ws`、`cwd`、`space`、`goal`、`goalBy`、`strict`（此刻开没开严格模式）、`strictEnforced`（开了严格模式时这一家规划者能不能真被拦住，和此刻开没开无关；本期只有 Claude 规划者为 `true`）、`archived`（`true` / `auto` / `false`）、`active`（规划者或任一组员在跑、或回报已到正要处理）、`planner`（`ref`、`agent`、`sessionId`、`title`、`live`、`waiting`、`idleMs`、`stale`，空缺时 `vacant: true`）、`members`（每人 `ref`、`agent`、`sessionId`、`title`、`name`、`parent`、`depth`、`via`、`callId`（最近一次发给它的调用）、`call`、`live`、`reported`，早于调用台账开的老会话另带 `noCall: true`）、`counts`（`sent`、`reported`、`all`、`working`、`failed`；`sent` / `reported` 只数规划者直属、有调用记录的）、`board`（摘要：`rev`、`updatedAt`、`hasPlan`、`phase`、`decisions`、`suggestions`）。
+- `depth` 是层数：规划者是第 1 层，它直接派出的组员是 2，组员再派的是 3；协作空间的「派活最多 N 层」（默认 3）按这个数算——默认下组员还能再派一层。
+- 看板全文：`goal`、`goalBy`、`plan`、`phase`（当前阶段）、`decisions`、`suggestions`、`rev`、`updatedAt`、`updatedBy`、`history`、`roster`（分工表），项目对话的组另有 `instructions`。
+- 组播：规划者用会话工具发消息时 `to` 写 `grp_xxxxxxxx:members`（或只写 `members` = 自己规划的组），同一条消息逐个发给这个组的全部直属组员（每人记一条调用，各自的汇报照常回来）；只有那个组此刻的规划者能发。dimensio 的 SendMessage 不认这种写法。
+- `collab.board_set` 带 `ifRev`（读到的 `board.rev`）时，看板在这之间被改过就回 `conflict`。
+- `collab.group_new` 选 Claude 而这个文件夹还没有 Claude 项目时会自动登记一个；选 dimensio 回 `unavailable`（bridge 还开不了它的新会话）。
+- 总览 `collab.overview` 多两项：`agents[].hint`、`groups`（此刻有动静、没归档的组）。界面用的 `/api/collab/groups`、`/api/collab/board`、`/api/collab/group`、`/api/collab/group/set`、`/api/collab/group/handover`、`/api/collab/agents` 与上面的操作同一份实现；变化经总线 `collab.groups` 推给各设备。
+
+## 共用记忆的接口（协作空间）
+
+共用记忆是什么见 overview 章「共用记忆」。给 agent 用的操作都只读、会话里能调；`ws` 是任一家会话的工作目录（绝对路径），会话里调不给就是你自己的工作目录。
+
+| 操作 | 参数 | 返回 |
+|---|---|---|
+| `collab.memory` | `ws?` | `{ on, dir, source, exists, space, rules, latest: { file, op, by, at, sure } \| null, audit: { at, errors, warnings } \| null, rev }`；不在协作空间 / 还没定下 / 有冲突：`{ on: false, reason, note }` |
+| `collab.memory_log` | `ws?`、`file?`、`limit?`（1–500，默认 50）、`before?` | `{ on, dir, entries, more }`，新的在前；每条 `{ seq, at, file, op, from?, by, session?, sure, via, candidates?, claimed? }`，`by: null` = 分不清 |
+| `collab.memory_audit` | `ws?` | 现跑一次体检：`{ on, at, dir, files, errors, warnings, items: [{ level, code, file?, msg }] }` |
+
+- 记忆目录只能由用户改：`collab.space_set` 的 `memoryDir`（绝对路径 = 钉住；空串 = 清空、重新自动判定；不给 = 不改），从会话里调一律被拒；返回的 `space` 带定完之后的 `memoryDir` / `memorySource`。
+- 总览 `collab.overview` 里开了协作的工作空间，`collab` 多一个 `memory`：`{ dir, source, latest, errors }`，记忆目录没定下时为 `null`。
+- 界面用的 `/api/collab/memory?ws=`、`/api/collab/memory/log`、`/api/collab/memory/audit` 与上面的操作同一份实现；变化经总线 `collab.memory` 推给各设备。
 
 ## 直接调界面用的 /api/*
 

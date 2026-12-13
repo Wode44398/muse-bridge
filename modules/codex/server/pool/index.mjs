@@ -105,7 +105,7 @@ function publicAccount(a, { admin }) {
 /** 号池快照。管理员看全量；成员只看共享号的名字、套餐与额度概况。 */
 export async function poolSnapshot(ctx, { withLimits = false, force = false } = {}) {
   const admin = ctx?.kind === 'admin';
-  const list = accounts.listAccounts().filter((a) => admin || (a.shared && !a.disabled && !a.pending && !isFrozen(a)));
+  const list = accounts.listAccounts().filter((a) => admin || (a.shared && !a.disabled && !a.pending && !isFrozen(a) && loggedIn(a)));
   const out = list.map((a) => publicAccount(a, { admin }));
   if (withLimits) {
     await Promise.all(out.map(async (a) => { try { a.limits = await readLimits(a.id, { force }); } catch { a.limits = null; } }));

@@ -11,12 +11,12 @@
   import { accessDisclosure, accessItems, logLine } from '../../../lib/adminAccess.js';
   import { ags } from '../../../lib/agentSettings.svelte.js';
   import { canSwitchServers } from '../../../lib/serverProfiles.js';
-  import { hasLimits, quotaRows } from '../../../lib/me.js';
   import { extAuth, startExtLogin } from '../../../lib/authProviders.svelte.js';
   import { isOffline } from '../../../lib/server.js';
-  import { me, pluginOn, prefs, status, ui } from '../../../lib/state.svelte.js';
+  import { me, pluginOn, prefs, ui } from '../../../lib/state.svelte.js';
   import { openInstallPermission } from '../../../lib/appUpdate.js';
   import { panelTitle, pluginPanels } from '../../../lib/pluginPanels.svelte.js';
+  import { openPagesSection } from '../../../lib/extensionsNav.svelte.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
   import { updateInfo } from '../../../lib/updateStore.svelte.js';
   import { clSeen } from '../../../lib/changelog/seen.svelte.js';
@@ -24,12 +24,16 @@
   import { grow, swap } from '../../../lib/arrive.js';
   import { hubSummaryText } from '../../../lib/modelHub.svelte.js';
   import { sa } from '../../../lib/serverAdmin.svelte.js';
-  import { untrack } from 'svelte';
+  import { getContext, untrack } from 'svelte';
   import Meters from './Meters.svelte';
+  import AccountPage from './AccountPage.svelte';
+  import Avatar from '../../account/Avatar.svelte';
   import Num from './Num.svelte';
+  import { collabOn, collabSpaceCount } from '../collab/store.svelte.js';
 
   let { pid } = $props();
   const S = useSettings();
+  const ios = getContext('ios27');
   const { about, acc, ag, dev, fb, nav, phone, up, ov } = S;
   // 行尾放不下整条路径：留最后两级（D:\…\工作\项目），整条在「默认文件夹」页里
   const tailPath = (p) => {
@@ -115,11 +119,11 @@
 
 <!-- ─────────────── 各页内容 ─────────────── -->
 {#snippet avatar(big)}
-  <span class="av" class:big class:none={me.kind === 'none'} aria-hidden="true">
-    {#if me.kind === 'none'}
+  {#if me.kind === 'none'}
+    <span class="av none" class:big aria-hidden="true">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="4.2" fill="currentColor" /><path d="M3.8 21.2c.9-4 4.2-6.4 8.2-6.4s7.3 2.4 8.2 6.4" fill="currentColor" /></svg>
-    {:else}{acc.initial}{/if}
-  </span>
+    </span>
+  {:else}<Avatar name={acc.shownName} src={me.avatar} size={big ? 80 : 50} dark={!!ios?.dark} />{/if}
 {/snippet}
 
 {#snippet hit(text)}
@@ -163,7 +167,7 @@
         {#if me.kind === 'none'}
           <span class="r-tx"><span class="acct-title">{t('登录')}</span></span>
         {:else}
-          <span class="r-tx"><span class="acct-title">{acc.shownName}</span><span class="r-sub">{acc.roleLabel}{status.plan ? ' · ' + status.plan : ''}{ov.left != null ? ' · ' + t('今天还剩 {n} 轮', { n: ov.left }) : ''}</span></span>
+          <span class="r-tx"><span class="acct-title">{acc.shownName}</span><span class="r-sub">{acc.roleLabel}{ov.left != null ? ' · ' + t('今天还剩 {n} 轮', { n: ov.left }) : ''}</span></span>
         {/if}
         {@render chev()}
       </span>
@@ -201,7 +205,7 @@
       </button>
     {/each}
     {#if me.kind === 'admin' && S.ext.ok}
-      <button class="tl add" type="button" onclick={() => nav.openExtType('module')}>
+      <button class="tl add" type="button" onclick={() => openPagesSection(nav.openExtType)}>
         <span class="tl-mark ico">{@html svgOf('plus', 1.8)}</span>
         <span class="tl-tx"><span class="tl-name">{t('添加分页')}</span></span>
       </button>
@@ -211,6 +215,19 @@
 
 <!-- 根页下半截的各组（手机根页与宽屏左列共用；宽屏左列只是样子换成导航） -->
 {#snippet groups()}
+  <!-- 协作：协作空间的开关与设置（settings/collab/）。这套功能对当前身份开着（服务端有协作接口）才有这一行 -->
+  {#if collabOn()}
+    <div class="grp" transition:grow>
+    {#if nav.split}{@render ghead('', true)}{/if}
+    <div class="ig">
+      <button class="r" class:on={nav.cur === 'collab'} type="button" data-k="collab" onclick={() => nav.go('collab')}>
+        {@render ico('collab')}
+        <span class="r-main"><span class="r-tx">{t('协作')}</span>{#if collabSpaceCount()}<span class="r-d">{t('{n} 个协作空间', { n: collabSpaceCount() })}</span>{/if}{@render chev()}</span>
+      </button>
+    </div>
+    </div>
+  {/if}
+
   {#if pluginPanels.list.length}
     <div class="grp" transition:grow>
     {@render ghead(t('插件'), true)}
@@ -225,7 +242,7 @@
     </div>
   {/if}
 
-  {#if S.hub.on || (dev.hasDevices && pluginOn('agent-api'))}
+  {#if S.hub.on || dev.apiRow}
     <div class="grp" transition:grow>
     {@render ghead(t('模型与接入'), true)}
     <div class="ig">
@@ -235,7 +252,7 @@
           <span class="r-main"><span class="r-tx">{t('模型中心')}</span>{#if hubSummaryText()}<span class="r-d">{hubSummaryText()}</span>{/if}{@render chev()}</span>
         </button>
       {/if}
-      {#if dev.hasDevices && pluginOn('agent-api')}
+      {#if dev.apiRow}
         <button class="r" class:on={nav.cur === 'agentapi'} type="button" onclick={() => nav.go('agentapi')} transition:grow>
           {@render ico('agentapi')}
           <span class="r-main"><span class="r-tx">{t('Agent 接入')}</span>{@render chev()}</span>
@@ -588,90 +605,7 @@
 
 {#snippet pAccount()}
   {#if me.kind !== 'none'}
-    <div class="hero">
-      {@render avatar(true)}
-      <div class="hero-name" class:cjk={hasCjk(acc.shownName)}>{acc.shownName}</div>
-      <div class="hero-sub">{acc.roleLabel}{status.plan ? ' · ' + status.plan : ''}</div>
-    </div>
-
-    {@render ghead(t('用量'))}
-    <div class="ig usage">
-      <!-- 没有 5 小时限额的号（部分 Ultra）不摆空的 5 小时条，只留本周 -->
-      {#each [...(status.noFiveHour && !acc.lim.five_hour ? [] : [[t('当前会话（5 小时）'), acc.usePct(acc.lim.five_hour), acc.lim.five_hour]]), [t('本周'), acc.usePct(acc.lim.seven_day), acc.lim.seven_day]] as [name, p, b] (name)}
-        <div class="u">
-          <div class="u-top"><span class="u-l">{name}</span><span class="u-v">{p == null ? '—' : t('{pct}% 已用', { pct: p })}</span></div>
-          <span class="bar-u">{#if p != null}<i style:width="{p}%" class:hot={p >= 80}></i>{/if}</span>
-          {#if acc.resetIn(b)}<span class="u-r">{acc.resetIn(b)}</span>{/if}
-        </div>
-      {/each}
-    </div>
-
-    {#if me.kind === 'user'}
-      {@render ghead(t('我的额度'))}
-      <div class="ig">
-        {#if acc.mine && hasLimits(acc.mine)}
-          {#each quotaRows(acc.mine) as r (r.label)}
-            <div class="r"><span class="r-main"><span class="r-tx">{r.label}</span><span class="r-d" class:err={r.hot}>{r.value}</span></span></div>
-          {/each}
-        {:else}
-          <div class="r"><span class="r-main"><span class="r-tx">{acc.mine ? t('不限') : t('读取中…')}</span></span></div>
-        {/if}
-      </div>
-      {#if acc.aa}
-        {@render ghead(t('管理员可见性'))}
-        <div class="ig">
-          {#each accessItems() as it (it.key)}
-            <div class="r"><span class="r-main"><span class="r-tx">{it.title}<span class="r-sub">{it.sub}</span></span>
-              <Toggle checked={!!acc.aa.consents[it.key]} onchange={() => acc.toggleAa(it.key)} label={it.title} /></span></div>
-          {/each}
-        </div>
-        {@render gfoot(accessDisclosure())}
-        {#if acc.aa.log?.length}
-          {@render ghead(t('管理员的访问记录'))}
-          <div class="ig">
-            {#each acc.aa.log.slice(0, 10) as e, i (e.at + e.action + i)}
-              <div class="r"><span class="r-main"><span class="r-tx">{logLine(e)}<span class="r-sub">{new Date(e.at).toLocaleString()}</span></span></span></div>
-            {/each}
-          </div>
-        {/if}
-      {/if}
-    {/if}
-
-    {#if me.kind === 'user' || acc.canScan}
-    <div class="ig">
-      {#if me.kind === 'user'}
-        <!-- 成员的个人空间：服务器的默认文件夹只在「服务器 › 默认文件夹」一处，管理员在那里看 -->
-        <button class="r" type="button" data-k="myfolder" onclick={acc.openWorkspaceFromAcct}>
-          <span class="r-main"><span class="r-tx">{t('我的文件夹')}</span><span class="r-d">{t('在文件里打开')}</span>{@render chev()}</span>
-        </button>
-      {/if}
-      {#if acc.canScan}
-        <button class="r" type="button" onclick={acc.openScanFromAcct}>
-          <span class="r-main"><span class="r-tx">{t('扫一扫 · 登录网页版')}</span>{@render chev()}</span>
-        </button>
-      {/if}
-      {#if me.kind === 'user'}
-        <button class="r" type="button" onclick={() => { acc.pwDone = false; acc.pw = { old: '', next: '', again: '', busy: false, err: '' }; }}>
-          <span class="r-main"><span class="r-tx">{t('修改密码')}{#if acc.pwDone}<span class="r-sub">{t('已改好。别的设备要用新密码重新登录，这台不受影响。')}</span>{/if}</span>{@render chev()}</span>
-        </button>
-      {/if}
-    </div>
-    {/if}
-
-    {@render ghead(t('切换账号'))}
-    <div class="ig">
-      {@render acctRows()}
-      <button class="r" type="button" onclick={acc.addSignIn} disabled={!!acc.switching}>
-        <span class="r-main"><span class="r-tx accent">{t('添加账号')}</span></span>
-      </button>
-    </div>
-    {#if acc.acctErr}{@render gfoot(acc.acctErr)}{/if}
-
-    <div class="ig">
-      <button class="r" type="button" onclick={() => (acc.acctAsk = 'logout')}>
-        <span class="r-main center"><span class="r-tx red">{t('退出登录')}</span></span>
-      </button>
-    </div>
+    <AccountPage />
   {:else}
     {@const lgTitle = acc.lgMode === 'register' ? t('注册新账号') : acc.lgMode === 'token' ? t('管理员令牌') : acc.lgMode === 'qr' ? t('扫码登录') : t('登录 The Bridge')}
     <div class="hero">

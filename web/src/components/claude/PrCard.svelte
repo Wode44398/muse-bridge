@@ -17,6 +17,7 @@
   import { t, tr } from '../../lib/i18n.js';
 
   import { untrack } from 'svelte';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   let { sid = '' } = $props();
 
@@ -65,6 +66,7 @@
 
   // —— 创建拉取请求（交给 Claude）——
   let menuOpen = $state(false);
+  $effect(() => { if (menuOpen) return pushBackLayer(() => { menuOpen = false; }, { name: 'card-menu' }); });   // 系统返回先收这个下拉
   function createPr(mode = prCreate.mode) {
     menuOpen = false;
     if (mode !== prCreate.mode) setPrCreateMode(mode);

@@ -38,7 +38,7 @@ export function createSidePull(o) {
 
   function guardBack() {
     clearTimeout(backTimer);
-    offBack ??= pushBackLayer(() => {});
+    offBack ??= pushBackLayer(() => {}, { screen: 'claude', name: 'side-pull-guard' });
   }
   function releaseBack() {
     clearTimeout(backTimer);

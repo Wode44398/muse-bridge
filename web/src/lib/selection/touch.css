@@ -14,6 +14,7 @@
 .sel-hd.s .hit { top: -32px; }
 .sel-hd.e .hit { top: calc(var(--h) - 8px); }
 /* 拿起来：圆头放大，像被提起来 */
+.sel-hd.pass .hit { pointer-events: none; }
 .sel-hd.grab .knob { transform: scale(1.32); transition: transform 120ms cubic-bezier(.2,.8,.3,1); }
 
 /* 柄的颜色 = 各分页的强调色（其他分页用正文色） */
@@ -33,6 +34,9 @@
   pointer-events: none; visibility: hidden; transform-origin: 50% 100%; contain: layout paint;
   -webkit-user-select: none; user-select: none; }
 .sel-lp.on { visibility: visible; }
+/* 收起时整个拿出排版：它们挂在滚动容器里、带着上一次的 translate，只藏不拿的话照样算进滚动范围。
+   12-09：在长会话底部选过字，再切到短会话，藏着的柄还在 y≈6666 处把滚动区撑高，页面粘底滚到那片空白里——整屏看着像对话没加载出来 */
+.sel-hd:not(.on), .sel-lp:not(.on) { display: none; }
 .sel-lp-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 /* 克隆进镜子的正文不重播入场动画、不走过渡（不然每次拿起柄，镜里的字都要再淡入一遍） */
 .sel-lp-in, .sel-lp-in * { animation: none !important; transition: none !important; }

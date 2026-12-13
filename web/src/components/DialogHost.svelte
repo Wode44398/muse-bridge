@@ -112,7 +112,7 @@
     const r = cur;
     if (!r) return;
     const id = r.id, role = escRole(r);
-    return pushBackLayer(() => { settle(id, role); });
+    return pushBackLayer(() => { settle(id, role); }, { screen: null, name: 'dialog' });
   });
 
   // 桌面壳的内嵌原生浏览器视图盖在网页之上，弹窗开着时让它让位（整串弹窗只让一次，免得逐条闪）

@@ -125,7 +125,9 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ProviderAdapter {
     async *stream(turn: Turn, signal?: AbortSignal): AsyncIterable<StreamEvent> {
       let body = encode(turn, cfg.model, capabilities, cacheMark, custom);
       // fast mode：开关开着、型号支持、且不在退避期才发（不支持的型号带 speed 必 400）。speed 参数离了 beta 头也是 400。
-      const fast = cfg.fast?.() === true && modelSupportsFast(cfg.provider, cfg.model) && Date.now() >= fastCooldownUntil;
+      // 想要的是 Fast 或 Ultrafast 都按 Fast 发（官方 Claude 只有 Fast 一档，speed-tier.ts 的往下就近）
+      const want = cfg.speed?.() ?? "standard";
+      const fast = want !== "standard" && modelSupportsFast(cfg.provider, cfg.model) && Date.now() >= fastCooldownUntil;
       // 前缀检查兜底（见 enforcesPrefixCheck）：只对官方端点开，第三方兼容端点不认这个字段
       const bindDrop = enforcesPrefixCheck(cfg.model) && official;
       const betas = (withFast: boolean) => [withFast ? FAST_MODE_BETA : "", bindDrop ? THINKING_BINDING_BETA : ""].filter(Boolean).join(",");

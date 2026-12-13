@@ -133,9 +133,9 @@ export async function dropInto(page, role, payload) {
 export async function dropOsFile(page, role, file) {
   const { api } = await import('../../lib/api.js');
   const kind = roleAccepts(role);
-  // 上传本身走 uploadBlob 分段流式（服务端封顶 2GB），真正的上限是生成时服务端的「一次任务素材合计 60MB」
+  // 上传本身走 uploadBlob 分段流式（服务端封顶 2GB），真正的上限是生成时服务端的「一次任务素材合计 200MB」
   // （modules/studio/server/jobs.mjs MAX_INPUT_BYTES：素材整份读进内存发给模型）。单个就超的当场说清，别传完才失败。
-  if (file.size > 60_000_000) { dropToast(t('文件超过 60MB（一次生成的素材合计上限）')); return false; }
+  if (file.size > 200_000_000) { dropToast(t('文件超过 200MB（一次生成的素材合计上限）')); return false; }
   const live = addInput(page, { role, url: kind === 'image' ? URL.createObjectURL(file) : '', name: file.name, kind, pending: true });
   // 图片宽高（尺寸「原图」显示实际像素用）：本地解码，不等上传
   if (kind === 'image' && live.url) {

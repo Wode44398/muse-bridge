@@ -1,19 +1,22 @@
 // agy 各模型真实有效上下文上限：
-// agy acp 的 usage_update.size 报的是模型原生窗口（如 Gemini 4 报 1,048,576），但内嵌 language server
-// 实际按各模型的 CASCADE_USE_EXPERIMENT_CHECKPOINTER.max_token_limit 触发自动压缩（与会话轨迹里
-// contextWindowMetadata.maxContextTokens 一致，如 Gemini 4 = 512k、3.8 Flash = 256k、Claude 4.6 = 160k、GPT-OSS = 80k）。
-// 优先从内嵌 language server 的 GetAvailableModels 实时读取（本机缓存 1–2ms、不联网、不耗额度），
+// agy acp 的 usage_update.size 报的是模型原生窗口（如 Gemini 4 报 1,048,576、Claude 5.5 报 1,000,000），
+// 但内嵌 language server 实际按各模型的 CASCADE_USE_EXPERIMENT_CHECKPOINTER[/<checkpoint-variant>].max_token_limit
+// 触发自动压缩（与会话轨迹里 contextWindowMetadata.maxContextTokens 一致，如 Claude 5.5 在 claude-1m_840k 变体下 = 840k、
+// Gemini 4 = 512k、3.8 Flash = 256k、Claude 4.6 = 160k、GPT-OSS = 80k）。
+// 优先从内嵌 language server 的 GetAvailableModels + GetMendelFlags 实时读取（本机缓存 1–2ms、不联网、不耗额度），
 // 端口未就绪或不可达时回退到静态兜底表，保证界面占比与上限数字对得上真实压缩线。
 
 import { findLanguageServerPort, clearLanguageServerPortCache } from './quota.mjs';
 
 const RPC = 'exa.language_server_pb.LanguageServerService/GetAvailableModels';
+const MENDEL_RPC = 'exa.language_server_pb.LanguageServerService/GetMendelFlags';
+const DEFAULT_CHECKPOINT_VARIANT = 'claude-1m_840k';
 const CACHE_TTL_MS = 5 * 60_000;
 const ERROR_RETRY_MS = 10_000;
 
-const EFFORT_SUFFIX_RE = /^(.*?)(?:-(?:tiered|thinking))?-(xhigh|high|medium|low|max|minimal)$/i;
+const EFFORT_SUFFIX_RE = /^(.*?)(?:-(?:tiered|thinking))?-(xhigh|high|medium|low|max|minimal|off|none)$/i;
 
-// language server 端口尚未就绪时的兜底映射（与 GetAvailableModels 实测一致）；
+// language server 端口尚未就绪时的兜底映射（与 GetAvailableModels + GetMendelFlags 实测一致）；
 // 只要在线读到了实时表，一律以实时表为准，避免上游提额后被旧兜底表锁死。
 export const FALLBACK_MODEL_CONTEXT_LIMITS = Object.freeze({
   'gemini-4-neon': 512_000,
@@ -33,6 +36,10 @@ export const FALLBACK_MODEL_CONTEXT_LIMITS = Object.freeze({
   'gemini-2.5-flash': 128_000,
   'gemini-2.5-flash-lite': 128_000,
   'gemini-2.5-flash-thinking': 128_000,
+  'claude-opus-5-5': 840_000,
+  'claude-opus-5-5-thinking': 840_000,
+  'claude-sonnet-5-5': 840_000,
+  'claude-sonnet-5-5-thinking': 840_000,
   'claude-opus-4-6-thinking': 160_000,
   'claude-opus-4-6': 160_000,
   'claude-sonnet-4-6': 160_000,
@@ -78,26 +85,60 @@ function parsePositiveInt(val) {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
-// 从 GetAvailableModels 响应提取每个模型的真实有效上限（优先 checkpointer.max_token_limit，未启用时退回 maxTokens）
-export function parseAvailableModelLimits(resp) {
+function parseCheckpointerEntry(entry) {
+  const raw = entry?.stringValue;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const cp = JSON.parse(raw);
+    if (!cp || typeof cp !== 'object') return null;
+    if (cp.enabled === false) return { enabled: false, limit: 0 };
+    return { enabled: true, limit: parsePositiveInt(cp.max_token_limit ?? cp.maxTokenLimit) };
+  } catch {
+    return null;
+  }
+}
+
+export function parseCheckpointVariant(resp) {
+  const exps = resp?.experimentConfig?.experiments
+    || resp?.response?.experimentConfig?.experiments
+    || resp?.experiments;
+  if (!Array.isArray(exps)) return null;
+  const hit = exps.find((e) => e && (e.keyString === 'checkpoint-variant' || e.key_string === 'checkpoint-variant'));
+  if (!hit) return null;
+  if (hit.disabled === true) return '';
+  return String(hit.string ?? hit.stringValue ?? '').trim();
+}
+
+export function hasCheckpointVariants(resp) {
+  const models = resp?.response?.models || resp?.models;
+  if (!models || typeof models !== 'object' || Array.isArray(models)) return false;
+  for (const info of Object.values(models)) {
+    const exps = info?.modelExperiments?.experiments;
+    if (!exps || typeof exps !== 'object') continue;
+    if (Object.keys(exps).some((k) => k.startsWith('CASCADE_USE_EXPERIMENT_CHECKPOINTER/'))) return true;
+  }
+  return false;
+}
+
+// 从 GetAvailableModels 响应提取每个模型的真实有效上限：
+// 优先匹配 CASCADE_USE_EXPERIMENT_CHECKPOINTER/<checkpointVariant>，其次基础 checkpointer，未启用时退回 maxTokens
+export function parseAvailableModelLimits(resp, { checkpointVariant = '' } = {}) {
   const models = resp?.response?.models || resp?.models;
   if (!models || typeof models !== 'object' || Array.isArray(models)) return {};
+  const variant = String(checkpointVariant || '').trim();
+  const variantKey = variant ? `CASCADE_USE_EXPERIMENT_CHECKPOINTER/${variant}` : '';
   const exactMap = {};
   const baseMap = {};
 
   for (const [rawId, info] of Object.entries(models)) {
     if (!info || typeof info !== 'object') continue;
     const maxTokens = parsePositiveInt(info.maxTokens ?? info.max_tokens);
-    let cpLimit = 0;
-    const cpRaw = info?.modelExperiments?.experiments?.CASCADE_USE_EXPERIMENT_CHECKPOINTER?.stringValue;
-    if (typeof cpRaw === 'string' && cpRaw.trim()) {
-      try {
-        const cp = JSON.parse(cpRaw);
-        if (cp && cp.enabled !== false) {
-          cpLimit = parsePositiveInt(cp.max_token_limit ?? cp.maxTokenLimit);
-        }
-      } catch {}
-    }
+    const exps = info?.modelExperiments?.experiments || {};
+    const variantParsed = variantKey ? parseCheckpointerEntry(exps[variantKey]) : null;
+    const chosen = variantParsed !== null
+      ? variantParsed
+      : parseCheckpointerEntry(exps.CASCADE_USE_EXPERIMENT_CHECKPOINTER);
+    const cpLimit = chosen && chosen.enabled ? chosen.limit : 0;
 
     const effective = cpLimit > 0
       ? (maxTokens > 0 ? Math.min(maxTokens, cpLimit) : cpLimit)
@@ -188,15 +229,33 @@ export function peekAgyContextLimits(client) {
 async function fetchOnce(client, timeoutMs = 3000) {
   const port = findLanguageServerPort(client);
   if (!port) return null;
+  const headers = { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' };
   try {
     const r = await fetch(`http://127.0.0.1:${port}/${RPC}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' },
+      headers,
       body: '{}',
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const parsed = parseAvailableModelLimits(await r.json());
+    const modelsResp = await r.json();
+    let checkpointVariant = '';
+    if (hasCheckpointVariants(modelsResp)) {
+      checkpointVariant = DEFAULT_CHECKPOINT_VARIANT;
+      try {
+        const mr = await fetch(`http://127.0.0.1:${port}/${MENDEL_RPC}`, {
+          method: 'POST',
+          headers,
+          body: '{}',
+          signal: AbortSignal.timeout(Math.min(timeoutMs, 1500)),
+        });
+        if (mr.ok) {
+          const parsedVariant = parseCheckpointVariant(await mr.json());
+          if (parsedVariant !== null) checkpointVariant = parsedVariant;
+        }
+      } catch {}
+    }
+    const parsed = parseAvailableModelLimits(modelsResp, { checkpointVariant });
     return Object.keys(parsed).length ? parsed : null;
   } catch {
     clearLanguageServerPortCache(client);

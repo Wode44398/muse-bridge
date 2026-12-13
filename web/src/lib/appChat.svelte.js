@@ -25,6 +25,7 @@ import { pageNav } from './pageNav.js';
 import { appViews } from './appView.svelte.js';
 import { me } from './state.svelte.js';
 import { t, tr } from './i18n.js';
+import { trackConn } from './connDebug.js';
 
 const RETRY_MIN = 1000;
 const RETRY_MAX = 30_000;
@@ -189,6 +190,7 @@ export class AppChat {
       const ac = new AbortController();
       this.ac = ac;
       let openedAt = 0;
+      let doneConn = null;
       try {
         const res = await fetch(apiUrl(this.base() + 'chat/events?session=' + encodeURIComponent(sid)), {
           headers: authHeaders({ Accept: 'text/event-stream' }), credentials: 'same-origin', cache: 'no-store', signal: ac.signal,
@@ -208,12 +210,14 @@ export class AppChat {
           throw new Error('HTTP ' + res.status);
         }
         openedAt = Date.now();
+        doneConn = trackConn('plugin-chat', sid);
         this.connected = true;
         this.opened(gen);
         await readSse(res.body, (ev) => { if (gen === this.gen) this.handle(ev); });
       } catch {
         // 网络断 / 被 abort：下面按 gen 判断要不要重连
       } finally {
+        doneConn?.(ac.signal.aborted ? 'aborted' : 'ended');
         if (this.ac === ac) this.ac = null;
         if (gen === this.gen) this.connected = false;
       }
@@ -295,7 +299,7 @@ export class AppChat {
       case 'done': return this.finishTurn({ ok: ev.ok, interrupted: !!ev.interrupted, result: ev.result });
       case 'error': {
         const m = this.curMsg();
-        const msg = tr(String(ev.message || '')) || t('这一轮出错了');
+        const msg = tr(String(ev.message || '')) || t('这一轮失败');
         if (m) m.error = msg; else this.error = msg;
         return this.finishTurn({ errored: true });
       }

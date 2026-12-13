@@ -22,7 +22,7 @@ export const STATUS_LABEL: Record<MemoryMeta["status"], string> = {
 
 // 四类（统计卡 / 分组标题 / 空组提示），归类口径见 memory-viz.ts 的 laneOf
 export const LANE_TEXT: Record<Lane, { label: string; hint: string; empty: string }> = {
-  proposed: { label: t("待确认"), hint: t("等你确认才生效"), empty: t("没有等你确认的记忆") },
+  proposed: { label: t("待确认"), hint: t("确认后生效"), empty: t("没有待确认的记忆") },
   held: { label: t("被隔离"), hint: t("写着生效，却没进提示"), empty: t("没有被隔离的记忆") },
   active: { label: t("生效"), hint: t("进每个新对话的提示"), empty: t("还没有生效的记忆") },
   retired: { label: t("已退场"), hint: t("失效、被替代、驳回"), empty: t("没有退场的记忆") },

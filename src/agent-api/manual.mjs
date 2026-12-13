@@ -31,7 +31,7 @@ export function addManualDir(dir, owner = '') {
   return () => { if (extraDirs.get(key) === owner) extraDirs.delete(key); cache = { mtime: 0, chapters: [] }; };
 }
 // 内置功能对应的章节：功能（插件）关着时目录里注明，免得 agent 照着手册去调一个不存在的接口。
-const CHAPTER_PLUGIN = { routines: 'routines', devices: 'devices', phone: 'phone-control' };
+const CHAPTER_PLUGIN = { routines: 'routines', devices: 'devices', phone: 'phone-control', connector: 'connector' };
 
 let cache = { mtime: 0, chapters: [] };
 function load() {
@@ -77,6 +77,7 @@ function modelsMd() {
 }
 
 const IMG_HINT = {
+  'gemini-nano-banana-3': '最新；Vertex 原生出 1K–8K，卡上有透明背景、只放大、SVG 分层，素材收蒙版（mask）做局部改；不收温度和种子',
   'gemini-3-pro-image': '质量与细节最好，默认首选',
   'gemini-nano-banana-2.1': '画质与文字渲染好，支持思考 / 联网 / 图搜，独有超宽比例',
   'gemini-3.1-flash-image': '快，支持思考 + 联网 + 图搜；要真实世界的新事物时用',
@@ -260,8 +261,18 @@ export function manualSearch(q, ctx, origin, { limit = 5 } = {}) {
     if (terms.length) ranked = rank(terms);
   }
   ranked.sort((a, b) => b.n - a.n);
-  return [...pinned, ...ranked.slice(0, Math.max(0, limit - pinned.length)).map(({ s, n }) => ({ chapter: s.chapter, chapterTitle: s.chapterTitle, section: s.title, score: Math.round(n * 10) / 10, markdown: s.text.length > SECTION_MAX ? s.text.slice(0, SECTION_MAX) + '\n…（本节太长，整章见 manual topic=' + s.chapter + '）' : s.text }))];
+  // 一次检索的总量要压得住（12-09 协作反馈第 14 条：q=collab 一次回了约 2 万字，被 agy 的工具截掉中间一截）：
+  // 排第一的小节最多 SEARCH_FIRST 字，其余每节 SEARCH_REST 字，超了截断并写明怎么取全文；置顶的操作参数表不截
+  return [...pinned, ...ranked.slice(0, Math.max(0, limit - pinned.length)).map(({ s, n }, i) => {
+    const cap = pinned.length === 0 && i === 0 ? SEARCH_FIRST : SEARCH_REST;
+    const markdown = s.text.length > cap
+      ? s.text.slice(0, cap) + `\n…（这一节还有 ${s.text.length - cap} 字没给：整章用 manual topic=${s.chapter}；查某个操作的参数直接 q=<操作名>，如 q=collab.board）`
+      : s.text;
+    return { chapter: s.chapter, chapterTitle: s.chapterTitle, section: s.title, score: Math.round(n * 10) / 10, markdown };
+  })];
 }
+const SEARCH_FIRST = 4000;
+const SEARCH_REST = 1500;
 
 export function tocMarkdown(ctx, origin) {
   const toc = manualToc(ctx, origin);

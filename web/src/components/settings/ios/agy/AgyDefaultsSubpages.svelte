@@ -87,7 +87,7 @@
     <button class="r" type="button" onclick={() => patchAgySettings({ defaultProjectId: '' }, 'defaults')}>
       <span class="r-main">
         <span class="r-tx">
-          <span>{t('不固定（沿用上次项目）')}</span>
+          <span>{t('不指定（新建对话不进文件夹）')}</span>
         </span>
         {#if !cfg.defaultProjectId}{@render check()}{/if}
       </span>

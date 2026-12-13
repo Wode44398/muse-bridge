@@ -23,6 +23,8 @@ import {
   syncDiskTailIntoHistory,
 } from './subagent-monitor.mjs';
 import { extractRecentSessionDirs } from './recent-dirs.mjs';
+import { isStandaloneCwd, outsideProjectIds, officialScratchDir } from './standalone.mjs';
+import { isAgySpareSession, sweepSpareLeftovers } from './spare-ids.mjs';
 import {
   resolveEffectiveContextUsage,
   getAgyContextLimits,
@@ -94,6 +96,22 @@ export function getSessionMeta(agyDir, sessionId) {
   if (!agyDir || !sessionId) return null;
   const store = readMetaStore(agyDir);
   return store.sessions[String(sessionId)] || null;
+}
+
+/**
+ * 会话对外显示的标题（侧车表里的三样按这个次序）：用户改的名字（customTitle）> 派活时起的标题（familyTitle，
+ * 被别的会话派活开出来的会话才有，见 noteSessionMeta）> agy 自己起的（title）。都没有回 ''。
+ * 列表、详情、协作驱动的 title() 与在跑表都走它；另有现取的标题（session/list、回放、挂载快照）的地方，把它们排在 familyTitle 之后。
+ */
+export function sessionTitleOf(meta) {
+  if (!meta || typeof meta !== 'object') return '';
+  return String(meta.customTitle || meta.familyTitle || meta.title || '');
+}
+
+// 整张会话元数据表（读一次盘）：一次要查好几个会话的调用方（协作在跑表的一次汇总，collab.mjs）先拿它再逐个查，
+// 不必每个会话各读一遍文件。只读，别改返回的对象。
+export function readSessionMetaMap(agyDir) {
+  return readMetaStore(agyDir).sessions;
 }
 
 export function isSessionDeleted(agyDir, sessionId) {
@@ -182,12 +200,21 @@ export function noteSessionMeta(agyDir, sessionId, patch = {}) {
       at: patch.appendUserMedia.at || new Date().toISOString(),
     }].filter((item) => item.images.length > 0).slice(-40)
     : prevUserMedia;
+  // familyTitle（前端第二批 S2）= 派活时起的标题：被别的会话派活开出来的会话，协作驱动 spawn 拿到会话 id 时记一次（collab.mjs）。
+  // 显示次序 customTitle > familyTitle > agy 自己起的（sessionTitleOf）；它不占 customTitle 那一格——那一格是用户改名，
+  // 占了改名框会预填派活标题，用户清掉名字也回不到派活标题。
+  // 有 familyTitle 时 title 也固定成它，agy 之后每轮自己起的标题不再写进来：本扩展里还有几处读「customTitle || title」
+  //（通知标题 presence.mjs、会话工具里的调用方标题 mcp/groups/sessions.mjs、设备上「谁在操作」的提示 mcp/hub.mjs、改名接口的返回），
+  // 这样它们不用逐处改就是同一个次序。agy 自己起的那个仍在它自己的会话库里（session/list 的 title），这里不另存。
+  const familyTitle = patch.familyTitle !== undefined
+    ? String(patch.familyTitle || '').replace(/\s+/g, ' ').trim().slice(0, 240)
+    : String(prev.familyTitle || '');
   const next = {
     ...prev,
     ...(cleanCwd ? { cwd: cleanCwd } : {}),
     ...(patch.projectId !== undefined ? { projectId: patch.projectId || null } : {}),
     ...(mergedDirs.length ? { additionalDirectories: mergedDirs } : {}),
-    ...(patch.title ? { title: String(patch.title).slice(0, 240) } : {}),
+    ...(familyTitle ? { familyTitle, title: familyTitle } : (patch.title ? { title: String(patch.title).slice(0, 240) } : {})),
     ...(patch.customTitle !== undefined ? { customTitle: String(patch.customTitle || '').trim().slice(0, 240) } : {}),
     ...(typeof patch.hidden === 'boolean' ? { hidden: patch.hidden } : {}),
     ...(patch.config && typeof patch.config === 'object'
@@ -203,6 +230,7 @@ export function noteSessionMeta(agyDir, sessionId, patch = {}) {
     updatedAt: patch.updatedAt || new Date().toISOString(),
   };
   if (next.cwd && isDaemonPseudoCwd(next.cwd)) delete next.cwd;
+  if (!familyTitle) delete next.familyTitle;
   store.sessions[id] = next;
   writeMetaStore(agyDir, store);
   invalidateSessionsCache();
@@ -305,6 +333,9 @@ export function filterAgySessionList(rawSessions = [], {
   query = '',
   includeHidden = false,
   platform = process.platform,
+  // 对话（不属于任何项目 / 文件夹，见 standalone.mjs）：官方客户端发起的按 id 认，bridge 发起的按工作目录认
+  standaloneIds = null,
+  isStandaloneDir = null,
 } = {}) {
   let targetFoldedCwd = cwd ? foldAgyPath(cwd, platform) : '';
   if (!targetFoldedCwd && projectId && projectsFile) {
@@ -335,7 +366,8 @@ export function filterAgySessionList(rawSessions = [], {
       : '';
     const resolvedCwd = normFromMeta || normFromAgy;
 
-    const title = String(meta.customTitle || rawTitle || meta.title || '新对话').trim();
+    // 用户改的名字 > 派活时起的标题 > agy 这会儿报的 > 侧车表里记的
+    const title = String(meta.customTitle || meta.familyTitle || rawTitle || meta.title || '新对话').trim();
     const updatedAt = rawUpdatedAt || meta.updatedAt || '';
     const updatedMs = Math.max(toTimestampMs(rawUpdatedAt), toTimestampMs(meta.updatedAt));
 
@@ -348,17 +380,21 @@ export function filterAgySessionList(rawSessions = [], {
       if (!hay.includes(q)) return;
     }
 
-    const matchedProj = (!meta.projectId && resolvedCwd && projectsFile)
+    const standalone = Boolean((standaloneIds && standaloneIds.has(id)) || (resolvedCwd && isStandaloneDir && isStandaloneDir(resolvedCwd)));
+    const matchedProj = (!standalone && !meta.projectId && resolvedCwd && projectsFile)
       ? findProjectByPath(projectsFile, resolvedCwd)
       : null;
 
     merged.push({
       sessionId: id,
       cwd: resolvedCwd,
-      projectId: meta.projectId || matchedProj?.id || null,
-      projectName: matchedProj?.name || (resolvedCwd ? path.basename(resolvedCwd) || resolvedCwd : ''),
+      projectId: standalone ? null : (meta.projectId || matchedProj?.id || null),
+      projectName: standalone ? '' : (matchedProj?.name || (resolvedCwd ? path.basename(resolvedCwd) || resolvedCwd : '')),
+      ...(standalone ? { standalone: true } : {}),
       title,
       customTitle: meta.customTitle || '',
+      // 被别的会话派活开出来的才带：前端据此在收到 agy 自己起的标题（title 事件）时不去改这一行
+      ...(meta.familyTitle ? { familyTitle: meta.familyTitle } : {}),
       updatedAt: updatedMs ? new Date(updatedMs).toISOString() : String(updatedAt || ''),
       updatedMs,
       hidden: !!meta.hidden,
@@ -374,7 +410,7 @@ export function filterAgySessionList(rawSessions = [], {
 
   // 本地已由 ACP 确认创建或恢复、尚未刷入 agy 摘要库的会话一并补入列表，防止新建对话瞬间在侧栏消失
   for (const [id, meta] of Object.entries(metaMap)) {
-    if (!seen.has(id) && meta && !meta.deleted && (meta.cwd || meta.title || meta.customTitle)) {
+    if (!seen.has(id) && meta && !meta.deleted && (meta.cwd || meta.title || meta.customTitle || meta.familyTitle)) {
       pushItem(id, meta.cwd || '', meta.title || '新对话', meta.updatedAt || '');
     }
   }
@@ -418,6 +454,9 @@ export async function listAgySessions(ctx, { cwd = '', projectId = '', query = '
   } catch (err) {
     warning = err?.message || String(err);
   }
+  // 新建页打字时预建、还没发第一句的会话（spare.mjs）不进列表
+  sweepSpareLeftovers(ctx);
+  rawSessions = rawSessions.filter((s) => !isAgySpareSession(s?.sessionId));
 
   const filtered = filterAgySessionList(rawSessions, {
     metaMap: store.sessions,
@@ -427,11 +466,13 @@ export async function listAgySessions(ctx, { cwd = '', projectId = '', query = '
     projectsFile: ctx?.agyProjects || '',
     query,
     includeHidden,
+    standaloneIds: outsideProjectIds(ctx),
+    isStandaloneDir: (p) => isStandaloneCwd(ctx, p),
   });
 
   // 未带项目或搜索词过滤时，从全量可见会话提取最多 8 个真实存在的最近工作目录供工作空间弹窗一键选用
   const recentDirs = (!cwd && !projectId && !query)
-    ? extractRecentSessionDirs(filtered.sessions, {
+    ? extractRecentSessionDirs(filtered.sessions.filter((s) => !s.standalone), {
       ctx,
       projectsFile: ctx?.agyProjects || '',
       isPseudoCwd: (p) => isDaemonPseudoCwd(p, client.daemonCwd),
@@ -730,8 +771,9 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
       historyComplete: !!before,
       cwd: meta.cwd || '',
       projectId: meta.projectId || null,
-      title: meta.customTitle || meta.title || history.title || snap?.title || '新对话',
+      title: sessionTitleOf(meta) || history.title || snap?.title || '新对话',
       customTitle: meta.customTitle || '',
+      ...(meta.familyTitle ? { familyTitle: meta.familyTitle } : {}),
       messages: history.messages,
       usage: resolvedUsage,
       commands: snap?.commands?.length ? snap.commands : history.commands,
@@ -743,7 +785,10 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
     };
   }
 
-  const cachedListRow = peekCachedSessionEntry(client, id);
+  // 列表只走主进程（session/list 缓存在它身上）：桌面版建的会话由另一个进程载入，标题与 cwd 要回主进程的缓存里找，
+  // 不然没经 bridge 改过名的桌面版会话（官方客户端里发起的对话）一打开标题就成了「新对话」
+  const primary = acpPrimary(ctx);
+  const cachedListRow = peekCachedSessionEntry(client, id) || (primary !== client ? peekCachedSessionEntry(primary, id) : null);
   const cachedRowCwd = cachedListRow?.cwd && !isDaemonPseudoCwd(cachedListRow.cwd, client.daemonCwd)
     ? normalizeAgyPath(cachedListRow.cwd)
     : '';
@@ -756,6 +801,8 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
   if (!verifiedCwd) {
     verifiedCwd = await resolveVerifiedSessionCwd(ctx, id);
   }
+  // 官方客户端里不选项目发起的对话没有工作区：续聊落在 agy 给它的 brain/<id>/scratch，别落到工作空间根
+  if (!verifiedCwd) verifiedCwd = officialScratchDir(ctx, id);
   let rpcCwd = verifiedCwd;
   if (!rpcCwd && cwd) {
     try { rpcCwd = authorizeProjectPath(ctx, cwd); } catch {}
@@ -788,7 +835,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
 
   const diskInfo = client.dataDir ? getDiskHistoryStamp(client.dataDir, id) : null;
   const cachedMem = client.getCachedHistory?.(id) || null;
-  const cachedTitleHint = meta.customTitle || meta.title || cachedListRow?.title || cachedMem?.snapshot?.title || '新对话';
+  const cachedTitleHint = sessionTitleOf(meta) || cachedListRow?.title || cachedMem?.snapshot?.title || '新对话';
 
   if (cachedMem && cachedMem.mounted && cachedMem.updates.length > 0) {
     // 已挂载空闲会话：先把可能由后台唤醒落盘的新步骤同步进内存，绝不 session/close 杀掉活跃 worker
@@ -807,7 +854,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
         diskRawUsage = disk.rawUsage;
         fastSource = 'mem+disk';
         fastStamp = disk.stamp;
-        client.seedHistory?.(id, disk.updates, { diskStamp: disk.stamp, force: true });
+        client.seedHistory?.(id, disk.updates, { diskStamp: disk.stamp, rawUsage: disk.rawUsage, force: true });
       }
     }
 
@@ -867,7 +914,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
       };
       snapshot = client.buildSyntheticSnapshot?.(id, effectiveDesired) || null;
       // 预热内存历史与会话记录：用户随后若发消息续聊，runPrompt 直接走 session/resume 而不用重跑 session/load
-      client.seedHistory?.(id, disk.updates, { diskStamp: disk.stamp });
+      client.seedHistory?.(id, disk.updates, { diskStamp: disk.stamp, rawUsage: disk.rawUsage });
       client.rememberSession?.(id, {
         cwd: verifiedCwd || '',
         forceCwd: !!verifiedCwd,
@@ -892,7 +939,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
 
   // ── 回落路径：缺少可用磁盘记录（极老 .pb / 空会话 / 测试假 agent）→ 原生 session/load 全量回放 ──
   if (!updates) {
-    const { mcpServers, systemPromptAppend: effectiveSystemPrompt, toolingSig } = buildAgySessionTooling({
+    const { mcpServers, systemPromptAppend: effectiveSystemPrompt, toolingSig, additionalDirectories: mountDirs } = buildAgySessionTooling({
       ctx, settings, cwd: effectiveWorkDir, additionalDirectories: extraDirs,
     });
     const loaded = await client.loadSessionWithReplay(id, {
@@ -900,7 +947,8 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
       fallbackCwd: rpcCwd,
       forceCwd: !!verifiedCwd,
       mcpServers,
-      additionalDirectories: extraDirs,
+      // 协作空间的记忆目录在工作目录外时多一个（config.mjs buildAgySessionTooling）；空间外就是 extraDirs
+      additionalDirectories: mountDirs || extraDirs,
       systemPromptAppend: effectiveSystemPrompt,
       desiredConfig,
       toolingSig,
@@ -929,7 +977,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
     workDir: effectiveWorkDir, additionalDirectories: extraDirs, uploads: ctx?.uploads,
     artifactDir: sessionBrainDir(client.dataDir, id),
   });
-  const title = meta.customTitle || history.title || snapshot?.title || cachedListRow?.title || meta.title || '新对话';
+  const title = meta.customTitle || meta.familyTitle || history.title || snapshot?.title || cachedListRow?.title || meta.title || '新对话';
   if (history.title && !meta.title) {
     noteSessionMeta(ctx?.agyDir, id, {
       ...(verifiedCwd ? { cwd: verifiedCwd } : {}),
@@ -978,6 +1026,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
     projectId: meta.projectId || null,
     title,
     customTitle: meta.customTitle || '',
+    ...(meta.familyTitle ? { familyTitle: meta.familyTitle } : {}),
     messages: history.messages,
     usage: resolvedUsage,
     commands: history.commands.length ? history.commands : (snapshot?.commands || []),

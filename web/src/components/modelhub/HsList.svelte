@@ -214,7 +214,7 @@
         {/if}
         <span class="sub">
           {#if !same || renId === r.id}<span class="id" title={r.id}>{r.id}</span>{/if}
-          {#if r.ctx || r.manual}<span class="ctx">{#if r.manual}<span class="mt" title={t('手动添加的模型 ID（接口没列出它）')}>{t('手动')}</span>{/if}{#if r.ctx}<span title={t('上下文')}>{r.ctx}</span>{/if}</span>{/if}
+          {#if r.ctx || r.manual || r.proOf}<span class="ctx">{#if r.proOf}<span class="mt pro" title={t('{model} 开 Pro 推理模式（reasoning.mode = pro，经 Responses 接口）：推理更久、用量更大', { model: r.proOf })}>Pro</span>{/if}{#if r.manual}<span class="mt" title={t('手动添加的模型 ID（接口没列出它）')}>{t('手动')}</span>{/if}{#if r.ctx}<span title={t('上下文')}>{r.ctx}</span>{/if}</span>{/if}
           {#if (r.cache && oncache) || (r.adv && onadv) || (r.ren && onrename)}<span class="rb">
             {#if r.ren && onrename}<button type="button" class="ren" class:hide={renId === r.id} tabindex="-1" title={t('改备注名')} aria-label={t('改备注名')}>{@html svg(G.pen)}</button>{/if}
             {#if r.cache && oncache}<button type="button" class="cache" class:set={r.cache.set} title={r.cache.title} aria-label={r.cache.title} tabindex="-1">

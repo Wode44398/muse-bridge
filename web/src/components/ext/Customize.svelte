@@ -20,7 +20,7 @@
   import { fileDrop } from '../../lib/dropPaste.js';
   import { t, tc, tr, locale, isEn } from '../../lib/i18n.js';
   import { ic, HERO_ART } from './icons.js';
-  import PluginsPanel from './PluginsPanel.svelte';   // 功能扩展 = bridge 的插件（内含 Agent 区的 ModulesPanel）
+  import PluginsPanel from './PluginsPanel.svelte';   // 功能扩展 = bridge 的插件（内含「分页扩展」一节）
   import ConnDetail from './ConnDetail.svelte';       // 连接器详情 = 官方同款控制面板（连接 / 断开 / 工具权限）
   import { mcpAuth, authFlow, connSid, reserveAuthWindow, startConnectorAuth, submitAuthUrl, confirmAuth, cancelAuth, openAuthPage } from '../../lib/mcpAuth.svelte.js';
 

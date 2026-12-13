@@ -54,6 +54,57 @@ test('自愈：LAN 失败 → 换隧道 → 1.2 秒后带随机参数再试 → 
   h.destroy();
 });
 
+test('音频自愈：放着的时候局域网地址失败，换隧道后照原意接着放；暂停着失败只换地址不自己响', () => {
+  const ls = {};
+  const mk = (src, paused) => {
+    const n = { tagName: 'AUDIO', dataset: {}, currentSrc: src, paused, loads: 0, plays: 0,
+      getAttribute: (k) => (k === 'src' ? n.currentSrc : null),
+      addEventListener: (t, f) => { (ls[t] ||= []).push(f); }, removeEventListener: () => {},
+      fire: (t) => (ls[t] || []).forEach((f) => f()),
+      load() { n.loads++; n.paused = true; }, play() { n.plays++; n.paused = false; return Promise.resolve(); } };
+    Object.defineProperty(n, 'src', { get: () => n.currentSrc, set: (u) => { n.currentSrc = u; } });
+    return n;
+  };
+  const lan = 'http://192.168.1.5:8787/api/vertex/media?id=m&token=t';
+  const n = mk(lan, false);
+  heal(n, { src: lan });
+  n.fire('play');          // 用户按了播放
+  n.fire('error');         // 局域网这条取不到
+  assert.equal(n.currentSrc, 'https://tunnel.test/api/vertex/media?id=m&token=t');
+  assert.equal(n.loads, 1);
+  assert.equal(n.plays, 1, '换完地址接着放');
+  assert.equal(n.paused, false);
+  for (const k in ls) delete ls[k];
+  const m = mk(lan, true);
+  heal(m, { src: lan });
+  m.fire('error');
+  assert.equal(m.plays, 0, '没按播放就不自己响');
+  m.__healRetry(true);
+  assert.equal(m.plays, 1, '「重新加载」是播放键点的：重试后放');
+});
+
+test('音频自愈：加载器停住不报错（stalled 后一直没数据）按失败处理换线路；有数据了不误判', async () => {
+  const ls = {};
+  const lan = 'http://192.168.1.5:8787/api/vertex/media?id=s&token=t';
+  const n = { tagName: 'AUDIO', dataset: {}, currentSrc: lan, paused: false, readyState: 0, loads: 0,
+    getAttribute: (k) => (k === 'src' ? n.currentSrc : null),
+    addEventListener: (t, f) => { (ls[t] ||= []).push(f); }, removeEventListener: () => {},
+    fire: (t) => (ls[t] || []).forEach((f) => f()),
+    load() { n.loads++; }, play() { return Promise.resolve(); } };
+  Object.defineProperty(n, 'src', { get: () => n.currentSrc, set: (u) => { n.currentSrc = u; } });
+  const states = [];
+  const h = heal(n, { src: lan, stallMs: 30, onstate: (s) => states.push(s) });
+  n.fire('stalled');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(n.currentSrc, 'https://tunnel.test/api/vertex/media?id=s&token=t', '停住当失败：换到隧道');
+  assert.deepEqual(states, ['retrying']);
+  // 隧道这条出了元数据之后再 stalled（网速慢）：不算失败
+  n.readyState = 1; n.fire('loadedmetadata'); n.fire('stalled');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(states, ['retrying', 'ok']);
+  h.destroy();
+});
+
 test('出错卡片：上游原话压成一句中文，原话进详情；被拦下的标 policy（按钮换「改提示词」）', async () => {
   const { errBrief } = await import('./errors.js');
   const p = errBrief('上游返回 400：The prompt could not be submitted. Your prompt may violate our usage guidelines (request id 7f3c). 请换个说法再试。');

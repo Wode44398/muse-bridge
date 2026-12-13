@@ -141,9 +141,19 @@ export function repairInline(src, opts) {
       s = s.slice(0, x.index); t = t.slice(0, x.index);
     }
   }
-  // 结尾的一串 * _ ~ 分不清是开是合还是半个闭合——扣住（下一批到了自然见分晓）
-  const tail = tailRe(o.emph).exec(t);
-  if (tail && !(open || link)) { s = s.slice(0, tail.index); t = t.slice(0, tail.index); }
+  // 结尾的一串 * _ ~ 分不清是开是合还是半个闭合——扣住（下一批到了自然见分晓）。
+  // 扣完露出奇数个反斜杠 = 这串符号的头一个其实是被转义的（snake\_ / C:\a\_ / 2 \*）：那个反斜杠一并扣住。
+  // 留着的话它先显示出来，下一个字到了又被转义吃掉（已显形的字回跳）；后面要是补了闭合符，还会把闭合符
+  // 转义掉，正在写的强调闪成字面符号。反斜杠扣掉后可能又露出一串强调符（**\_ 的 **），再来一轮。
+  if (!(open || link)) {
+    const re = tailRe(o.emph);
+    for (let m; (m = re.exec(t));) {
+      s = s.slice(0, m.index); t = t.slice(0, m.index);
+      const esc = /\\+$/.exec(s);
+      if (!esc || esc[0].length % 2 === 0) break;
+      s = s.slice(0, -1); t = t.slice(0, -1);
+    }
+  }
 
   const stack = openEmphasis(t, o.emph);
   let closers = '';

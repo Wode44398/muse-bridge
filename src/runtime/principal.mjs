@@ -11,7 +11,8 @@
 //     （快照访客那一轮 scope 是 'c:<令牌>'，账记给铸快照的人）；
 //   · 一个身份可以属于若干组（ctx.groups）；今天恒为空；
 //   · 管理权按能力判断（can），不再新增 kind === 'admin' 分支；
-//   · 路径边界统一走 allowedRoots(ctx)，返回一组根（今天沙箱身份只有 [ctx.cwd]）；
+//   · 路径边界统一走 allowedRoots(ctx)，返回一组根（沙箱身份是 [ctx.cwd]；Claude 的工具围栏这一轮另可多认几个额外根，
+//     见 allowedRoots 的 extraRoots）；
 //   · 终端与无头浏览器的池子按（属主, 工作空间）键控；
 //   · 持久化的会话引用写成（属主, sessionId）。
 // 纯函数，只依赖 node:path 的语义（不读配置、不碰磁盘），任何模块都能放心 import。
@@ -109,13 +110,36 @@ export function can(ctx, cap) {
 
 // ── 路径边界 ────────────────────────────────────────────────────────────────
 // 这个身份能触及的根目录：null = 不设边界（主机身份，本就有整机命令行）；否则落在任意一个根之内即可。
-// 今天沙箱身份只有一个根 ctx.cwd（自己的空间，或这一轮选的项目目录）。将来的组空间
-// （<usersRoot>/_groups/<组 id>/，对所有成员同一个绝对路径，不软链进个人目录）追加在这里，调用方不用改。
-export function allowedRoots(ctx) {
+// 沙箱身份的根是 ctx.cwd（自己的空间，或这一轮选的项目目录）。
+// extraRoots（可选，绝对路径数组）：调用方这一次另认的根，去空、去重、只收绝对路径，追加在 ctx.cwd 之后。今天只有 Claude 的工具围栏
+// （agents/claude/sandbox.mjs 的 sandboxFence / makeSandboxPreToolUse）在传：协作空间里钉住的共用记忆目录在这一轮的工作目录之外时
+//（成员在空间的子目录里干活），把它作为这一轮的额外根——那个目录钉住时已经过 collab/memory/dir.mjs 的 checkMemoryDir、落在这个成员
+// 自己的边界里，放它不扩大权限。只经参数传、不挂在 ctx 上：这一轮的 ctx 还会一路传到项目路径校验、浏览器与 URL 的路径守卫、
+// 工作空间表这些调用方，它们不该跟着变宽。不给 extraRoots 时返回值与以前逐字相同。
+// 将来的组空间（<usersRoot>/_groups/<组 id>/，对所有成员同一个绝对路径）也加在这里，调用方不用改。
+export function allowedRoots(ctx, { extraRoots } = {}) {
   if (!ctx) return [];
   if (ctx.kind === 'admin') return null;
-  return ctx.cwd ? [ctx.cwd] : [];
+  const base = ctx.cwd ? [ctx.cwd] : [];
+  if (!Array.isArray(extraRoots) || !extraRoots.length) return base;
+  const out = [...base];
+  const seen = new Set(out.map(rootKey));
+  for (const r of extraRoots) {
+    if (typeof r !== 'string' || !r.trim() || !isAbsoluteAny(r.trim())) continue;
+    const k = rootKey(r.trim());
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(r.trim());
+  }
+  return out;
 }
+// 去重用的键（只为比较，不改返回的写法）：分隔符统一、去尾分隔符、Windows 上不分大小写
+function rootKey(p) {
+  let s = String(p).replace(/\\/g, '/');
+  if (s.length > 1) s = s.replace(/\/+$/, '');
+  return /^[a-zA-Z]:/.test(s) ? s.toLowerCase() : s;
+}
+const isAbsoluteAny = (p) => /^[a-zA-Z]:[\\/]/.test(p) || /^[\\/]{2}/.test(p) || p.startsWith('/');
 
 // 多根围栏：check(root) 对单个根给出拒绝原因（字符串）或 null。任意一个根放行即放行；都拒绝时回第一个原因。
 // roots 为 null（不设边界）直接放行；空数组（没有 cwd 的异常 ctx）交给 check(undefined)，与改动前传 ctx.cwd 的结果一致。

@@ -1,32 +1,7 @@
-// 强度滑杆的纯数学：几何（照官方 28px 滑块、内缩 1px）、橡皮筋、带速度投射的吸附、弹簧积分、松手速度。
+// 强度滑杆的手感数学：橡皮筋、带速度投射的吸附、弹簧积分、松手速度。档位几何在 power-geometry.js。
 // 组件（components/codex/EffortSlider.svelte）只管指针与绘制，这里没有 DOM，单测见同目录 slider-math.test.js。
 
 export const THUMB = 28;
-// 滑块中心离轨道两端的距离：官方 Gm/2 - Km（28/2 - 1），滑块贴着轨道内沿走、不出界
-export const HALF = THUMB / 2 - 1;
-
-/** 0..1 的位置 → 滑块中心的 x（相对轨道左沿，px）。 */
-export const xOf = (p, w) => HALF + p * Math.max(0, w - 2 * HALF);
-/** 反过来：x → 0..1（不夹，橡皮筋区会超出）。 */
-export const pOf = (x, w) => (x - HALF) / Math.max(1, w - 2 * HALF);
-
-/** n 档在宽 w 的轨道上各自的中心 x。 */
-export function stopXs(n, w) {
-  if (n <= 1) return [xOf(0, w)];
-  return Array.from({ length: n }, (_, i) => xOf(i / (n - 1), w));
-}
-
-/**
- * 填充条右沿（px）。照官方 Nm/Pm：最低档时填充整条藏起来，往右走填充右沿逐渐追到滑块中心，
- * 到最高档时铺满——这样最低档不会在滑块左边露出一截黑头。
- */
-export function fillRight(p, n, w) {
-  if (!(w > 0) || p <= 0) return 0;
-  if (p >= 1) return w;
-  const s = n > 1 ? 1 / (n - 1) : 1;
-  const pm = HALF * (1 - 2 * p);
-  return p * w + pm * Math.min(p / s, (1 - p) / s, 1);
-}
 
 /**
  * 橡皮筋：越拉越紧，永远到不了 dim（iOS 的 (1 - 1/(x·c/d + 1))·d）。

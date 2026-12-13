@@ -57,7 +57,7 @@ html[data-theme="light"] .skin-claude { --wb-card: #ffffff; --wb-line: rgba(0, 0
 }
 /* 卡里「在这张纸上再浮起一层」的面（浏览器当前标签）退回页面底色；手机抽屉里反过来 */
 .skin-dimensio .wb-card { --dk-bg: var(--surface); --dk-card: var(--rail); }
-.skin-dimensio .wb-sheet { --bg: var(--surface); --dk-bg: var(--surface); --dk-card: var(--bg); border-radius: 22px 22px 0 0; }
+.skin-dimensio .wb-sheet { --bg: var(--surface); --dk-bg: var(--surface); --dk-card: var(--bg); --wb-sheet-r: 22px; border-radius: var(--wb-sheet-r) var(--wb-sheet-r) 0 0; }
 .skin-dimensio .wb-card-body { border-top: 1px solid var(--border); }
 .skin-dimensio .wb-card.flt .wb-card-body { border-top: 0; }
 .skin-dimensio .wb-card-t { font-size: var(--fs-md, 13.5px); }

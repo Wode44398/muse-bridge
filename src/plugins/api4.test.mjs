@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -244,6 +244,130 @@ test('dimensio 的 notify 事件落到实例主人名下的推送（手机 App �
   assert.equal(list.length, before + 1);
   assert.equal(list.at(-1).message, '「修登录」在等你批准（Bash）');
   assert.equal(list.at(-1).sessionId, null, 'dimensio 的会话 id 不冒充 Claude 会话');
+});
+
+test('dimensio 的 session.state（协作在跑表）：只认 dimensio 实例；不进插件事件', async () => {
+  const tok = ensureHostSecret();
+  const post = (headers) => fetch(base + '/agent/events', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok, ...headers }, body: JSON.stringify({ event: 'session.state', payload: { sessionId: 'dim-9', running: true } }) });
+  assert.equal((await post({})).status, 403, '没说自己是 dimensio 的不收');
+  const r = await post({ 'x-bridge-agent': 'dimensio' });
+  assert.equal(r.status, 200);
+  assert.equal(typeof (await r.json()).ok, 'boolean');
+});
+
+test('dimensio 的 memory.write（共用记忆回执，第 5 期 M1）：只认 dimensio 实例；记到实例主人名下、只收协作记忆目录里的；格式不对 400', async () => {
+  const M = await import('../collab/memory/index.mjs');
+  const { contextFor } = await import('../runtime/identity.mjs');
+  const { setCollabSpace } = await import('../collab/service.mjs');
+  const { _setPluginStoreFile } = await import('../collab/spaces.mjs');
+  const work = mkdtempSync(path.join(os.tmpdir(), 'bridge-plugin-api4-mem-'));   // 工作目录不放在数据根下（记忆目录不许落在数据目录里）
+  let clock = Date.parse('2026-12-06T10:00:00Z');
+  M._setMemoryDeps({ claudeResolve: () => null, now: () => clock, watch: false, liveRuns: () => [], sessionState: () => 'idle', sessionCwd: () => '' });
+  _setPluginStoreFile(path.join(work, 'no-plugin.json'));
+  try {
+    const actx = contextFor({ kind: 'admin' });
+    const space = path.join(work, 'space');
+    mkdirSync(space, { recursive: true });
+    setCollabSpace(actx, { path: space, on: true });
+    const info = M.memoryForSync(actx, space);
+    M.ensureMemoryDir(info, actx);
+    await new Promise((r) => setTimeout(r, 20));
+    await M._tickJournal();   // 等这个目录的初始扫描做完
+    writeFileSync(path.join(info.dir, 'dim.md'), '---\nname: dim\n---\ndimensio 写的\n');
+    writeFileSync(path.join(info.dir, 'dim2.md'), '---\nname: dim2\n---\ndimensio 写的第二篇\n');
+    const tok = ensureHostSecret();
+    const post = (payload, headers = {}) => fetch(base + '/agent/events', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok, ...headers }, body: JSON.stringify({ event: 'memory.write', payload }) });
+    const files = [path.join(info.dir, 'dim.md'), path.join(work, 'elsewhere.md')];
+    assert.equal((await post({ sessionId: 'dim-sess-01', files })).status, 403, '没说自己是 dimensio 的不收');
+    // 审查 R3：带这一轮的来源（user / session / auto）；不认识的值当没给
+    const r = await post({ sessionId: 'dim-sess-01', files, origin: 'session' }, { 'x-bridge-agent': 'dimensio' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, noted: 1 }, '只收协作记忆目录里的那一篇');
+    assert.equal((await post({ sessionId: 'dim-sess-02', files: [path.join(info.dir, 'dim2.md')], origin: 'evil' }, { 'x-bridge-agent': 'dimensio' })).status, 200);
+    assert.equal((await post({ sessionId: 'dim-sess-01', files: [] }, { 'x-bridge-agent': 'dimensio' })).status, 400);
+    assert.equal((await post({ sessionId: 'dim-sess-01', files: 'x' }, { 'x-bridge-agent': 'dimensio' })).status, 400);
+    clock += 5000;
+    await M._tickJournal();
+    const e = (await M.memoryLog(actx, space, { file: 'dim.md' })).entries[0];
+    assert.deepEqual([e.by, e.session, e.via, e.op, e.origin], ['dimensio', 'dimensio:dim-sess-01', 'event', 'create', 'session']);
+    const e2 = (await M.memoryLog(actx, space, { file: 'dim2.md' })).entries[0];
+    assert.equal(e2.by, 'dimensio');
+    assert.equal(e2.origin, undefined, '不认识的来源当没给');
+  } finally {
+    try { await M._tickJournal(); M.flushLedgersNow(); } catch {}
+    await M._resetMemory();
+    try { rmSync(work, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test('memory.write 的形状（复核三）：轮末回执只收路径字符串；即时回执（live）另认 { path, at }，只取这两个字段、at 不合理丢掉字段；上限照旧', async () => {
+  const { memoryWriteFiles } = await import('./agent-mcp.mjs');
+  const now = Date.parse('2026-12-06T10:00:00Z');
+  const a = path.join(os.tmpdir(), 'm', 'a.md');
+  // 老形状：照旧；对象形状在轮末回执里一律不收（老 harness 不会发对象）
+  assert.deepEqual(memoryWriteFiles({ files: [a, '', 5, { path: a, at: now }] }, now), { live: false, files: [a] });
+  // 即时回执：at 原样透传；多余字段丢掉；不合理的 at（字符串、小数、早于 2020、比现在晚一分钟以上、NaN）丢掉字段、路径照收
+  const bad = [String(now), now + 0.5, Date.UTC(2019, 11, 31), now + 61_000, NaN, -1, null];
+  const r = memoryWriteFiles({ live: true, files: [{ path: a, at: now - 30, evil: 'x' }, ...bad.map((at) => ({ path: a, at })), a, { path: '' }, { at: now }, 'x'.repeat(1025)] }, now);
+  assert.equal(r.live, true);
+  assert.deepEqual(r.files, [{ path: a, at: now - 30 }, ...bad.map(() => ({ path: a })), a]);
+  assert.deepEqual(memoryWriteFiles({ live: true, files: [{ path: a, at: now + 59_000 }] }, now).files, [{ path: a, at: now + 59_000 }], '一分钟内的时钟差照收');
+  // live 只认 true
+  assert.equal(memoryWriteFiles({ live: 'true', files: [{ path: a, at: now }] }, now).files.length, 0);
+  // 上限：最多 200 项
+  assert.equal(memoryWriteFiles({ live: true, files: Array.from({ length: 300 }, (_, i) => ({ path: a + i, at: now })) }, now).files.length, 200);
+});
+
+test('dimensio 的即时回执（memory.write live，复核三）：记成 via tool、内容哈希对得上就确定；老 bridge 形状（字符串）照旧 via event', async () => {
+  const M = await import('../collab/memory/index.mjs');
+  const { contextFor } = await import('../runtime/identity.mjs');
+  const { setCollabSpace } = await import('../collab/service.mjs');
+  const { _setPluginStoreFile } = await import('../collab/spaces.mjs');
+  const work = mkdtempSync(path.join(os.tmpdir(), 'bridge-plugin-api4-live-'));
+  let clock = Date.parse('2026-12-06T10:00:00Z');
+  M._setMemoryDeps({ claudeResolve: () => null, now: () => clock, watch: false, liveRuns: () => [], sessionState: () => 'idle', sessionCwd: () => '' });
+  _setPluginStoreFile(path.join(work, 'no-plugin.json'));
+  try {
+    const actx = contextFor({ kind: 'admin' });
+    const space = path.join(work, 'space');
+    mkdirSync(space, { recursive: true });
+    setCollabSpace(actx, { path: space, on: true });
+    const info = M.memoryForSync(actx, space);
+    M.ensureMemoryDir(info, actx);
+    await new Promise((r) => setTimeout(r, 20));
+    await M._tickJournal();
+    const tok = ensureHostSecret();
+    const post = (payload) => fetch(base + '/agent/events', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok, 'x-bridge-agent': 'dimensio' }, body: JSON.stringify({ event: 'memory.write', payload }) });
+    const live = path.join(info.dir, 'live.md');
+    const old = path.join(info.dir, 'old.md');
+    writeFileSync(live, '---\nname: live\n---\n即时报的\n');
+    const r = await post({ sessionId: 'dim-sess-live', files: [{ path: live, at: clock }, { path: path.join(work, 'elsewhere.md'), at: clock }], origin: 'user', live: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, noted: 1, live: true });
+    writeFileSync(old, '---\nname: old\n---\n轮末报的\n');
+    assert.equal((await post({ sessionId: 'dim-sess-old', files: [old] })).status, 200);
+    // 即时回执里时刻不合理的那一项：路径照收，但降为参考（via event，不确定）——不能因为没有时刻反而按「现在」算、成了最可信的
+    const loose = path.join(info.dir, 'loose.md');
+    writeFileSync(loose, '---\nname: loose\n---\n时刻不合理的\n');
+    const rl = await post({ sessionId: 'dim-sess-loose', files: [{ path: loose, at: 12 }], origin: 'user', live: true });
+    assert.deepEqual(await rl.json(), { ok: true, noted: 1, live: true });
+    // 即时回执里一个能用的路径都没有 → 400（harness 据此算没送到，轮末补报）
+    assert.equal((await post({ sessionId: 'dim-sess-live', files: [{ path: '' }], live: true })).status, 400);
+    clock += 5000;
+    await M._tickJournal();
+    const e = (await M.memoryLog(actx, space, { file: 'live.md' })).entries[0];
+    assert.deepEqual([e.by, e.session, e.via, e.origin], ['dimensio', 'dimensio:dim-sess-live', 'tool', 'user']);
+    assert.equal(e.sure, true, '哈希对得上：确定');
+    const o = (await M.memoryLog(actx, space, { file: 'old.md' })).entries[0];
+    assert.deepEqual([o.by, o.via], ['dimensio', 'event']);
+    const l = (await M.memoryLog(actx, space, { file: 'loose.md' })).entries[0];
+    assert.deepEqual([l.by, l.via, l.sure], ['dimensio', 'event', false], '时刻不合理的即时回执只当参考');
+    // 轮末回执确不确定归内核定（这棵树上的旧规则下只有它一家报时也算确定，新规则下永远不确定）：这里只看来源
+  } finally {
+    try { await M._tickJournal(); M.flushLedgersNow(); } catch {}
+    await M._resetMemory();
+    try { rmSync(work, { recursive: true, force: true }); } catch {}
+  }
 });
 
 test('ctx.net：proxy / fetch 时限', async () => {

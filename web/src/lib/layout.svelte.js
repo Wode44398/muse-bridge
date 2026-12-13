@@ -104,19 +104,23 @@ if (typeof window !== 'undefined' && window.matchMedia) {
 // 于是：工作台一开 → 侧栏自动收起并记下「本来是常驻的」；工作台一关 → 侧栏自己回来。
 // expanded 档两根并存，不走这套。各分页把自己的 pinned 存取函数注册进来即可复用。
 export function makeSideYield(getPinned, setPinned) {
-  let stashed = false;
+  let stashed = $state(false);
   return {
-    // 工作台开合时调用：open=true 收起侧栏（记账）、false 还原。
+    // 工作台开合时调用：open=true 收起侧栏（记账）、false 还原。返回这一下有没有挪侧栏。
     apply(dockOpen) {
-      if (!layout.medium) { stashed = false; return; }
+      if (!layout.medium) { stashed = false; return false; }
       if (dockOpen) {
-        if (getPinned()) { stashed = true; setPinned(false); }
+        if (getPinned()) { stashed = true; setPinned(false); return true; }
       } else if (stashed) {
         stashed = false;
         setPinned(true);
+        return true;
       }
+      return false;
     },
     // 用户在工作台开着时手动点了常驻：那就是他要侧栏、不要还原了。
     forget() { stashed = false; },
+    // 侧栏此刻是「让位中」（工作台一关就回来）：宿主据此把侧栏留在 DOM 里，回来时不用整块重新挂载
+    get held() { return stashed; },
   };
 }

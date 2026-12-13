@@ -37,7 +37,7 @@ export default {
   // —— 卡片倒计时（读屏）/ 停靠区 ——
   "还剩 {m} 分 {s} 秒": "{m} min {s} sec left",
   "还剩 {s} 秒": "{s} sec left",
-  "等你处理的卡片": "Waiting for you",
+  "待处理的卡片": "Pending cards",
   "还有 {n} 张在排队，处理完这张就轮到下一张": {
     one: "{n} more card in line. It appears when you’re done with this one.",
     other: "{n} more cards in line. The next appears when you’re done with this one.",
@@ -51,7 +51,7 @@ export default {
   "已允许一次": "Allowed once",
   "超时没人批，已按拒绝处理": "Timed out. Denied",
   "没等到裁决，这一轮已结束": "The turn ended before a decision",
-  "需要你批准": "Needs your approval",
+  "待批准": "Awaiting approval",
   "未裁决": "Undecided",
   "命中的规则": "Matched rule",
   "每次都要你点头，不能「本会话都允许」": "Needs your approval every time. “Allow for this session” isn’t available.",
@@ -92,7 +92,7 @@ export default {
   "修改意见：{note}": "Feedback: {note}",
 
   // —— 活动行 ——
-  "本轮已运行（等你处理卡片的时间不算）": "Time this turn has been running, not counting time spent waiting for you",
+  "本轮已运行（不含卡片待处理的时间）": "Time this turn has been running, not counting time spent waiting for you",
   "停止这一轮": "Stop this turn",
   "有工作流或子 agent 在跑，再点一次才停": "A workflow or subagent is running. Tap again to stop.",
   "停止": "Stop",
@@ -280,10 +280,10 @@ export default {
   "未能审计请求": "Failed to audit requests",
   "正在运行子 agent": "Running agent",
   "运行了子 agent": "Ran agent",
-  "子 agent 没跑完": "Failed to run agent",
+  "子 agent 未完成": "Failed to run agent",
   "正在运行工作流": "Running workflow",
   "运行了工作流": "Ran workflow",
-  "工作流没跑完": "Failed to run workflow",
+  "工作流未完成": "Failed to run workflow",
   "正在提问": "Asking",
   "提了问题": "Asked",
   "未能提问": "Failed to ask",

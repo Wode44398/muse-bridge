@@ -20,6 +20,7 @@
   import { busStart, busStop, busOn } from './lib/bus.js';
   import { showToast, setErrorToastAction } from './lib/toast.svelte.js';
   import { handleUiCmd, askClaudeAboutError } from './lib/agentUi.js';
+  import { initCollab } from './lib/collab/hub.svelte.js';
   import { warmThemeWallpapers } from './lib/homeTheme.js';
   import { reportUi } from './lib/uiReport.js';
   import { restoreOnBoot, openSession, newConversation } from './lib/chat.svelte.js';
@@ -34,7 +35,6 @@
   import { pointer, layout } from './lib/layout.svelte.js';
   // Gemini / Codex / dimensio 的页面属于功能扩展：一律懒加载（modules/pages.js），基础版主包里没有它们。
   import { loadPage, resolvedPage } from './modules/pages.js';
-  import BrandTitle from './components/BrandTitle.svelte';
   import ServerConfig from './components/ServerConfig.svelte';
   import Arrival from './components/onboard/Arrival.svelte';
   import { arrival as onboardArrival } from './lib/onboard/arrival.svelte.js';
@@ -62,6 +62,7 @@
   import MediaViewer from './components/preview/MediaViewer.svelte';
   import DragLayer from './components/DragLayer.svelte';
   import { initNav } from './lib/nav.js';
+  import NavScope from './components/NavScope.svelte';   // 分页作用域：里面登记的返回层只在那一屏上算数
   import { autoCheckUpdate } from './lib/appUpdate.js';
   import { updateInfo } from './lib/updateStore.svelte.js';   // serverRestart：服务器为重启 / 装更新正在下线（S1-5），离线条据此不报「电脑没应答」
   import { startAddressHeal } from './lib/serverAddress.js';
@@ -70,6 +71,7 @@
   import LoginDialog from './components/LoginDialog.svelte';
   import Toast from './components/Toast.svelte';
   import NoticeBanner from './components/NoticeBanner.svelte';
+  import ConnectorAsk from './components/connector/ConnectorAsk.svelte';   // bridge 连接器的批准卡片（连接请求、会改东西的工具调用）
   import { initNotices } from './lib/notices.svelte.js';
   import { registerPluginHostRelay, pluginHostReady, pluginHostIdle } from './lib/pluginHostRelay.js';   // 手机 App 插件页面的宿主中转（授权框 / 选择器 / 跳转）
   import { t } from './lib/i18n.js';
@@ -77,6 +79,9 @@
   import { isAppKey, appByKey } from './lib/pluginApps.svelte.js';   // 插件应用：应用键 'app:<插件>:<应用>' 也是 ui.screen 的取值
   import PluginAppPage from './components/apps/PluginAppPage.svelte';
   import { WINDOW_PAGE, isPageWindow, onRouteToPage, pageTitleFor } from './lib/windowPage.svelte.js';
+
+  // dimensio 页挂在两个屏名下（'antigravity' 是老名字）
+  const HX_SCREENS = ['harness', 'antigravity'];
 
   // —— 单 agent 模式 / 独立分页窗口（?page=<key>）——
   const lockedPage = isPageWindow();
@@ -193,6 +198,7 @@
     if (!ui.booted || needConfig || me.kind === 'none') return;
     busStart();
     initNotices();   // 会话消息通知（横幅 / 系统通知 / 铃声震动），只挂一次
+    initCollab();    // 全 agent 协作的全局 store（总览 + 总线增量 + 已读），只挂一次；主页通览、设置、记忆卡都读它
     untrack(pluginHostReady);   // 登录 + 总线就绪：取冷启动时原生记下的插件页面请求，处理排着的（只读写模块内变量，不进依赖）
     // ui.cmd：agent 经接口让用户的界面换页 / 打开会话 / 预览文件 / 弹提示（lib/agentUi.js）
     const off = busOn((ev) => {
@@ -391,7 +397,7 @@
         const act = String(ev.action || '');
         if (act === 'open-session') {
           const ag = String(ev.func || '');
-          const want = ag === 'agy' ? 'agy' : ag === 'codex' ? 'chatgpt' : 'claude';
+          const want = ag === 'agy' ? 'agy' : ag === 'codex' ? 'chatgpt' : ag === 'dimensio' ? 'harness' : 'claude';
           if (lockedPage && WINDOW_PAGE !== want) return;
           if (ev.sessionId) {
             const m = await import('./lib/notices.svelte.js');
@@ -499,7 +505,7 @@
 {#if !single}
   <div style:display={ui.screen !== 'home' && !ui.claudeSliding && !ui.studioSliding && !ui.homeWarm ? 'none' : 'contents'}>
     <!-- 桌面壳走沉浸启动器（批4：Dock + Ctrl+K），手机/网页仍是四宫格 Home -->
-    {#if isNativeDesktop()}<DesktopHome />{:else}<Home />{/if}
+    <NavScope screen="home">{#if isNativeDesktop()}<DesktopHome />{:else}<Home />{/if}</NavScope>
   </div>
 {/if}
 <!-- claude / chatgpt / studio 分页 keep-alive：首次进入才挂载，之后【休眠】保留——
@@ -511,26 +517,26 @@
      不命中、不可聚焦（inert），backdrop-filter 层同样退出合成。
      主页仍用 display:none：flux 流体 iframe 在 display:none 下才会被浏览器节流，省电优先。 -->
 {#if mountClaude && screenOn('claude')}
-  <div class="keep" data-keep="claude" class:dormant={ui.screen !== 'claude'} inert={ui.screen !== 'claude'}><ClaudePage /></div>
+  <div class="keep" data-keep="claude" class:dormant={ui.screen !== 'claude'} inert={ui.screen !== 'claude'}><NavScope screen="claude"><ClaudePage /></NavScope></div>
 {/if}
 {#if (mountChatGPT || ui.screen === 'chatgpt') && screenOn('chatgpt')}
   <div class="keep" data-keep="chatgpt" class:dormant={ui.screen !== 'chatgpt'} inert={ui.screen !== 'chatgpt'}>
-    {#if resolvedPage.chatgpt}{@const Page = resolvedPage.chatgpt.default}<Page />{:else}{#await loadPage.chatgpt() then m}<m.default />{/await}{/if}
+    <NavScope screen="chatgpt">{#if resolvedPage.chatgpt}{@const Page = resolvedPage.chatgpt.default}<Page />{:else}{#await loadPage.chatgpt() then m}<m.default />{/await}{/if}</NavScope>
   </div>
 {/if}
 {#if (mountAgy || ui.screen === 'agy') && screenOn('agy')}
   <div class="keep" data-keep="agy" class:dormant={ui.screen !== 'agy'} inert={ui.screen !== 'agy'}>
-    {#if resolvedPage.agy}{@const Page = resolvedPage.agy.default}<Page />{:else}{#await loadPage.agy() then m}<m.default />{/await}{/if}
+    <NavScope screen="agy">{#if resolvedPage.agy}{@const Page = resolvedPage.agy.default}<Page />{:else}{#await loadPage.agy() then m}<m.default />{/await}{/if}</NavScope>
   </div>
 {/if}
 {#if (mountStudio || ui.screen === 'studio') && screenOn('studio')}
   <div class="keep" data-keep="studio" class:dormant={ui.screen !== 'studio'} inert={ui.screen !== 'studio'}>
-    {#if resolvedPage.studio}{@const Page = resolvedPage.studio.default}<Page />{:else}{#await loadPage.studio() then m}<m.default />{/await}{/if}
+    <NavScope screen="studio">{#if resolvedPage.studio}{@const Page = resolvedPage.studio.default}<Page />{:else}{#await loadPage.studio() then m}<m.default />{/await}{/if}</NavScope>
   </div>
 {/if}
 <!-- 插件应用分页：最近用过的两个保活，同上面的 .keep / dormant / inert -->
 {#each appMounted as k (k)}
-  <div class="keep" data-keep={k} class:dormant={ui.screen !== k} inert={ui.screen !== k}><PluginAppPage appKey={k} /></div>
+  <div class="keep" data-keep={k} class:dormant={ui.screen !== k} inert={ui.screen !== k}><NavScope screen={k}><PluginAppPage appKey={k} /></NavScope></div>
 {/each}
 {#if ui.screen === 'files'}
   <!-- 电脑版工作空间 FilesDesktop：Explorer 级信息密度 + 右键/键盘/拖拽。桌面壳（Electron）恒走它；
@@ -549,9 +555,9 @@
       <aside style="position:relative;flex:none;width:{mockW}px;border-left:1px solid var(--divider);overflow:hidden;transform:translateZ(0)">
         {#if new URLSearchParams(location.search).has('panel')}
           <!-- &panel&ws=…：手机形态侧栏按库外会话目录挂载（起点落进最深的电脑位置） -->
-          <FilesPanel onExit={() => {}} previewHost="dock" workspaceRoot={mockWs} />
+          <NavScope screen="files"><FilesPanel onExit={() => {}} previewHost="dock" workspaceRoot={mockWs} /></NavScope>
         {:else}
-          <FilesDesktop embedded workspaceRoot={mockWs} home={mockWs} onExit={() => {}} />
+          <NavScope screen="files"><FilesDesktop embedded workspaceRoot={mockWs} home={mockWs} onExit={() => {}} /></NavScope>
         {/if}
       </aside>
       <div style="position:absolute;right:10px;top:10px;width:92px;height:44px;border-radius:22px;background:rgba(32,32,30,.42);backdrop-filter:blur(18px) saturate(1.5);pointer-events:none"></div>
@@ -560,17 +566,17 @@
     <!-- 两套外壳各包一层只为换外壳时交叉淡入（浏览器窗口宽度跨过 1024）：过渡是局部的，只在这一层的分支切换时播，
          进出文件页（ui.screen 变）不播。人在哪、选着什么、滚到哪由两套外壳经 lib/files/wsSession.js 交接，不回根目录。
          这一层平时没有 opacity / transform，不建层叠上下文（文件页里的实时玻璃要采得到自己根下的内容，根自己是一个）。 -->
-    <div class="files-shell" transition:fade={{ duration: 180 }}><FilesDesktop /></div>
+    <div class="files-shell" transition:fade={{ duration: 180 }}><NavScope screen="files"><FilesDesktop /></NavScope></div>
   {:else}
     <!-- 位置（工作空间 / 主目录 / 各盘符）由 FilesPanel 自己管：顶栏位置胶囊 -->
-    <div class="files-shell" transition:fade={{ duration: 180 }}><FilesPanel /></div>
+    <div class="files-shell" transition:fade={{ duration: 180 }}><NavScope screen="files"><FilesPanel /></NavScope></div>
   {/if}
 {:else if ui.screen === 'harness' || ui.screen === 'antigravity'}
   <!-- 无权者即便靠陈旧的 screen 状态/深链走到这，也不渲染整页（否则页内每个请求 403，
        变成一屏「加载失败」）。真闸在服务端 /api/harness。 -->
   {#if screenOn('harness')}
     <div class="hx-stage" style:background={hxStageBg}>
-      {#if resolvedPage.harness}{@const Page = resolvedPage.harness.default}<Page />{:else}{#await loadPage.harness() then m}<m.default />{/await}{/if}
+      <NavScope screen={HX_SCREENS}>{#if resolvedPage.harness}{@const Page = resolvedPage.harness.default}<Page />{:else}{#await loadPage.harness() then m}<m.default />{/await}{/if}</NavScope>
     </div>
   {:else}
     <ComingSoon name="dimensio" />
@@ -584,8 +590,6 @@
     <BootGate onDone={() => { ui.booted = true; }} />
   {/if}
 
-  <!-- 持久品牌标题（全程唯一）：固定在主页左上，开机时等门出画才落位 -->
-  <BrandTitle />
 {:else if !needConfig}
   <!-- 单页模式的登录：没登录时压在那一页上（启动自动打开 / 退出后 / 账户菜单「登录」） -->
   <LoginDialog />
@@ -660,6 +664,9 @@
 
 <!-- 会话消息通知的前台横幅（lib/notices.svelte.js）：别的会话在问你 / 跑完了 / 出错了，从顶部滑下一张卡 -->
 <NoticeBanner />
+
+<!-- bridge 连接器的批准卡片：登录了且连接器插件开着时自己拉待办、自己弹（lib/connector.svelte.js） -->
+<ConnectorAsk />
 
 <!-- 统一沉浸式文件查看器（全程常驻，preview.open 时全屏接管；Media Studio 与工作空间共用） -->
 <MediaViewer />

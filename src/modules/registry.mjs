@@ -27,10 +27,17 @@
 //         这个身份眼下在跑的轮与在等人的卡（GET /api/active 的 ext：手机后台服务、桌面壳据此知道「还有别的分页在干活」）
 //   busyRuns() => number | Promise<number>   全服在跑、但【不在核心 gen 表里】的轮数（dimensio 的轮跑在 harness 子进程里）：
 //         「空闲时重启」/ 装更新据此等它们跑完（runtime/service-control.mjs）。登记了 gen 的（Codex、agy）别再报，免得重数。
-//   agentOps: { <agent id>: { list, search, read, send, wait, stop, answer, pending, overview } }
-//         bridge 的 agent 操作（src/agent-api/ops/chat.mjs 的 sessions.* / chat.*）带 agent:<id> 时转到这里。
-//         除 overview 外都是 async (ctx, args, env, kit) => 数据，kit = { OpError, internalRequest, routeError }（核心传入，
-//         扩展不必引 agent-api 的内部文件）；overview(ctx) => { agent, label, running:[], pending:[] }，并进 overview 操作。
+//   collab: { <agent id>: { agent, label, live(ctx), projects(ctx), sessionCwd?(ctx, sid), ops?, …写侧 } }
+//         跨 agent 协作的驱动（字段见 src/collab/drivers.mjs 文件头）：在跑表与工作空间表据此把四家并成一张。
+//         ops = { list, search, read, send, wait, stop, answer, pending, overview }：bridge 的 agent 操作（src/agent-api/ops/chat.mjs 的
+//         sessions.* / chat.*）带 agent:<id> 时转到这里。除 overview 外都是 async (ctx, args, env, kit) => 数据，
+//         kit = { OpError, internalRequest, routeError }（核心传入，扩展不必引 agent-api 的内部文件）；
+//         overview(ctx) => { agent, label, running:[], pending:[] }，并进 overview 操作。
+//         （老的顶层 agentOps 导出在第 3 期回落一个版本后删了：没有扩展再导出它。）
+//   usage: { <agent id>: (ctx) => 描述 | { unavailable: 原因 } | null }   设置 › 用量（GET /api/usage/stats，src/runtime/usage-stats/）的来源：
+//         扩展只说「这个身份的原始记录在哪」，解析与缓存在核心。描述的形状按 agent 定（见 usage-stats/index.mjs 文件头）。
+//   harness: { <agent id>: { name, status(), check(), update(), cancel?() } }   设置里这个分页的「运行组件」：在用的版本、官方最新版、
+//         能不能在这里更新（形状见 src/runtime/harness-version/index.mjs 文件头）。Claude 的那份在核心里。
 //   其余具名导出供核心经 getModule(id) 按需取（控制台、预览子域等）。
 //
 // 测试开关：BRIDGE_MODULES_SKIP=codex,dimensio（或 all）假装这些扩展没装，在满配仓库里模拟基础版；
@@ -410,23 +417,87 @@ export function moduleNoticeAgents() {
   return loadedList().filter((r) => r.exports.notices === true).map((r) => r.id);
 }
 
-// agent 操作的分发表（agent id → { list, search, … }）；扩展没装就是 null。
+// 扩展导出的 collab.<agent>.ops（第 3 期起 agent 操作放这里）；没有 null
+function collabOpsOf(r, agent) {
+  const m = r.exports.collab;
+  const d = m && typeof m === 'object' && Object.hasOwn(m, agent) ? m[agent] : null;
+  return d && typeof d === 'object' && d.ops && typeof d.ops === 'object' ? d.ops : null;
+}
+
+// 老扩展兼容（复核第 4 条）：第 3 期以前的扩展（main 上的 agy、Codex）入口只导出顶层 agentOps: { <agent>: { list, … } }。
+// 新核心配老扩展时还认它，sessions.* / chat.* 带 agent 与总览照常可用；同一家有新写法（collab.<agent>.ops）时只认新的。
+// legacyAgentOpsOf(扩展入口的导出, agent)：scripts/check-core-compat.mjs 也用它钉住这条回落
+export function legacyAgentOpsOf(exp, agent) {
+  const m = exp && exp.agentOps;
+  const h = m && typeof m === 'object' && Object.hasOwn(m, agent) ? m[agent] : null;
+  return h && typeof h === 'object' ? h : null;
+}
+const legacyOpsOf = (r, agent) => legacyAgentOpsOf(r.exports, agent);
+
+// agent 操作的分发表（agent id → { list, search, … }）：各扩展 collab.<agent>.ops，没有再回落老扩展的顶层 agentOps；扩展没装就是 null。
 export function moduleAgentOps(agent) {
   for (const r of loadedList()) {
-    const h = r.exports.agentOps && Object.hasOwn(r.exports.agentOps, agent) ? r.exports.agentOps[agent] : null;
-    if (h && typeof h === 'object') return h;
+    const h = collabOpsOf(r, agent);
+    if (h) return h;
+  }
+  for (const r of loadedList()) {
+    const h = legacyOpsOf(r, agent);
+    if (h) return h;
   }
   return null;
 }
 
-// 有 agent 操作的扩展 agent（overview 逐个问在跑什么）
+// 协作驱动（读侧，src/collab/drivers.mjs）：扩展入口导出 collab: { <agent id>: { agent, label, live(ctx), projects(ctx), sessionCwd? } }。
+// 只收形状对的（有 live 函数）；agent 字段缺省按键名补上。
+export function moduleCollabDrivers() {
+  const out = [];
+  for (const r of loadedList()) {
+    const m = r.exports.collab;
+    if (!m || typeof m !== 'object') continue;
+    for (const k of Object.keys(m)) {
+      const d = m[k];
+      if (d && typeof d === 'object' && typeof d.live === 'function') out.push(d.agent ? d : { ...d, agent: k });
+    }
+  }
+  return out;
+}
+
+// 有 agent 操作的扩展 agent（overview 逐个问在跑什么）：各扩展的 collab.<agent>.ops，按扩展加载顺序、去重
 export function moduleAgentOpsAgents() {
   const out = [];
   for (const r of loadedList()) {
+    const c = r.exports.collab;
+    if (c && typeof c === 'object') for (const k of Object.keys(c)) if (collabOpsOf(r, k) && !out.includes(k)) out.push(k);
+  }
+  for (const r of loadedList()) {   // 老扩展的顶层 agentOps（见 legacyOpsOf）
     const m = r.exports.agentOps;
-    if (m && typeof m === 'object') for (const k of Object.keys(m)) if (m[k] && typeof m[k] === 'object') out.push(k);
+    if (m && typeof m === 'object') for (const k of Object.keys(m)) if (legacyOpsOf(r, k) && !out.includes(k)) out.push(k);
   }
   return out;
+}
+
+// 用量来源（见顶部 usage）：agent id → 钩子返回的描述；钩子抛错的记成 { unavailable: 错误 }。没导出这个 agent 的就不在结果里。
+export async function moduleUsageSources(ctx) {
+  const out = {};
+  for (const r of loadedList()) {
+    const u = r.exports.usage;
+    if (!u || typeof u !== 'object') continue;
+    for (const agent of Object.keys(u)) {
+      if (typeof u[agent] !== 'function' || Object.hasOwn(out, agent)) continue;
+      try { out[agent] = (await u[agent](ctx)) ?? null; }
+      catch (e) { console.warn(`[modules] ${r.id}.usage.${agent} 出错：`, e?.message || e); out[agent] = { unavailable: String(e?.message || e) }; }
+    }
+  }
+  return out;
+}
+
+// 运行组件（见顶部 harness）：agent id → 实现对象；扩展没装 / 没导出就是 null。
+export function moduleHarness(agent) {
+  for (const r of loadedList()) {
+    const h = r.exports.harness && Object.hasOwn(r.exports.harness, agent) ? r.exports.harness[agent] : null;
+    if (h && typeof h.status === 'function') return h;
+  }
+  return null;
 }
 
 // 定时任务引擎（routine.agent → 函数）；扩展没装就是 null。

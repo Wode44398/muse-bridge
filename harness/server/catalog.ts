@@ -80,6 +80,9 @@ export interface ModelSpec {
   // Anthropic fast mode（`speed:"fast"` + beta 头 fast-mode-2026-02-01）。2026-10-14 用真 key 逐个型号实测：
   // Opus 5.5 / Opus 5 / Opus 4.8 回 usage.speed=fast；Sonnet 5.5、Sonnet 4.6、Opus 4.7、Haiku 5.5 直接 400。
   fast?: boolean;
+  // 速度档（OpenAI service_tier，2026-12-12）：模型中心只在官方 OpenAI 的服务上给，['fast'] 或 ['fast','ultrafast']。
+  // 选了就把档拼在型号名后面发给网关（<型号>@fast，speed-tier.ts）。官方 Anthropic 的 fast mode 不写这里、看上面的 fast
+  speeds?: ("fast" | "ultrafast")[];
   note?: string;
   // 只有自定义服务的型号有：不发参数也会思考；autoThinkAt = 选着也照样思考的档（什么都不发的槽，胶囊据此写「模型自带思考」，
   // 不比对档名文字——custom-tiers.ts autoThinkSlots）；group = id 里的 vendor/ 前缀（菜单分组）
@@ -307,6 +310,8 @@ function customModelSpec(m: CustomModel, protocol: CustomProvider["protocol"], o
     ...(m.alwaysThinks ? { alwaysThinks: true, autoThinkAt: autoThinkSlots(m, protocol) } : {}),
     ...(group ? { group } : {}),
     ...(official && anthropicFast(m.id) ? { fast: true } : {}),
+    // 速度档只认 OpenAI 协议（模型中心网关认 <型号>@fast 后缀）；别的协议带了也不出
+    ...(protocol === "openai" && m.speeds?.length ? { speeds: [...m.speeds] } : {}),
     // 本机模型插件给的：跑在本机显卡上、此刻加载没有、旧 id（子 agent 阶梯按前两项挑，旧会话按别名认型号）
     ...(m.local ? { local: true } : {}),
     ...(m.local && typeof m.loaded === "boolean" ? { loaded: m.loaded } : {}),
@@ -493,6 +498,14 @@ function guessImages(modelId: string): boolean {
 // 这个型号能不能开 fast mode（目录外的 id 一律不能：发了必 400）
 export function modelSupportsFast(p: ProviderId, modelId: string): boolean {
   return modelSpec(p, modelId)?.fast === true;
+}
+
+// 这个型号能选的速度档（不含 standard）：模型中心给的 speeds；官方 Anthropic 的 fast mode 当成只有 Fast（发法另走 speed:"fast"）。
+// 目录外的 id 一律没有（发了后缀网关也认不出型号）
+export function modelSpeeds(p: ProviderId, modelId: string): ("fast" | "ultrafast")[] {
+  const spec = modelSpec(p, modelId);
+  if (spec?.speeds?.length) return [...spec.speeds];
+  return spec?.fast === true ? ["fast"] : [];
 }
 
 export function modelLimits(p: ProviderId, modelId: string): { ctx?: number; maxOut?: number; compactAt?: number } {

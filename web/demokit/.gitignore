@@ -1,0 +1,5 @@
+# 标定样稿的打包产物和检测产物（selftest 每次重建）
+check/fixtures/*/index.html
+check/fixtures/*/index.debug.html
+check/fixtures/*/检测/
+**/.kit-build/

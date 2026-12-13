@@ -173,6 +173,7 @@ export const LN = {
   upDown: '<path d="m8 9.5 4-4 4 4M8 14.5l4 4 4-4"/>',
   folderLn: `<path d="${FOLDER_D}"/><path d="M3.5 10.5h17"/>`,
   folderAdd: `<path d="${FOLDER_D}"/><path d="M12 10.75v5.5M9.25 13.5h5.5"/>`,
+  folderCheck: `<path d="${FOLDER_D}"/><path d="m9.25 13.6 2 2 3.75-3.9"/>`,
   folderUp: `<path d="${FOLDER_D}"/><path d="M12 16.5v-5.25M9.6 13.4 12 11l2.4 2.4"/>`,
   reveal: `<path d="${FOLDER_D}"/><circle cx="12" cy="13.5" r="2.4"/><path d="m13.8 15.3 2 2"/>`,
   fileAdd: `<path d="${PAGE_D}"/><path d="M13.5 3.9V8.5h4.6"/><path d="M11.5 12.25v5M9 14.75h5"/>`,

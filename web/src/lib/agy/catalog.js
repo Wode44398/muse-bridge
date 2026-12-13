@@ -1,6 +1,7 @@
 // Antigravity 分页能力目录归一：模型按系列分组、按当前模型动态裁剪思考档位、运行模式元数据与斜杠命令过滤。
 
 import { t } from '../i18n.js';
+import { effectiveTier } from '../speedTier.js';
 
 export function flattenSelectOptions(opt) {
   const out = [];
@@ -40,6 +41,10 @@ const KNOWN_MODEL_NAMES = Object.freeze({
   'gemini-pro-orchestrator-argon': 'Orchestrator (Argon)',
   'gemini-3.8-flash': 'Gemini 3.8 Flash',
   'gemini-3-8-flash': 'Gemini 3.8 Flash',
+  'claude-opus-5-5-thinking': 'Claude Opus 5.5 (Thinking)',
+  'claude-opus-5-5': 'Claude Opus 5.5',
+  'claude-sonnet-5-5-thinking': 'Claude Sonnet 5.5 (Thinking)',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
   'claude-opus-4-6-thinking': 'Claude Opus 4.6 (Thinking)',
   'claude-opus-4-6': 'Claude Opus 4.6',
   'claude-sonnet-4-6-thinking': 'Claude Sonnet 4.6 (Thinking)',
@@ -114,6 +119,51 @@ export function modelDescriptionOf() {
   return '';
 }
 
+// —— 速度档（12-12）——
+// 外接模型里有速度档的（模型中心只在官方 OpenAI 服务上给），服务端给 agy 每档登记了一份隐藏的别名模型
+// （modules/agy/server/byok/catalog.mjs）：fallbackCapabilities 里本体那条带 speeds 与 speedIds（档 → 别名 id）。
+// 界面上始终是本体：发送、改已有会话的模型时换成生效档的别名（wireModelOf），agy 读回来的别名换回本体（baseModelOf）；
+// 别名不进菜单（groupModels 只列 fallback 清单里有的外接模型）。
+
+const byokRows = (fallbackModels) => (Array.isArray(fallbackModels) ? fallbackModels : []).filter((m) => m && m.family === 'byok');
+
+/** 速度档别名 → { base, speed }；本体、agy 自己的模型、认不出的 → null。 */
+export function speedAliasOf(id = '', fallbackModels = []) {
+  const raw = String(id || '');
+  if (!raw.startsWith('byok-')) return null;
+  for (const m of byokRows(fallbackModels)) {
+    if (!m.speedIds || typeof m.speedIds !== 'object') continue;
+    for (const [speed, aid] of Object.entries(m.speedIds)) if (aid === raw) return { base: String(m.id), speed };
+  }
+  return null;
+}
+
+/** 界面上用的模型 id：别名换回本体，别的原样。 */
+export function baseModelOf(id = '', fallbackModels = []) {
+  return speedAliasOf(id, fallbackModels)?.base || String(id || '');
+}
+
+/** 这个模型能选的速度档（服务端的 speeds：[] / ['fast'] / ['fast', 'ultrafast']）。 */
+export function modelSpeedsOf(id = '', fallbackModels = []) {
+  const base = baseModelOf(id, fallbackModels);
+  const row = byokRows(fallbackModels).find((m) => String(m.id) === base);
+  return Array.isArray(row?.speeds) ? row.speeds : [];
+}
+
+/** 想要的档（want）在这个模型上实际生效的档（往下就近；没有速度档 = standard）。 */
+export function agySpeedOf(id = '', want = 'standard', fallbackModels = []) {
+  return effectiveTier(want, modelSpeedsOf(id, fallbackModels));
+}
+
+/** 发给 agy 的模型 id：生效档不是 Standard 就换成那一档的别名（别名缺了就按本体发）。 */
+export function wireModelOf(id = '', want = 'standard', fallbackModels = []) {
+  const base = baseModelOf(id, fallbackModels);
+  const tier = agySpeedOf(base, want, fallbackModels);
+  if (tier === 'standard') return base;
+  const row = byokRows(fallbackModels).find((m) => String(m.id) === base);
+  return row?.speedIds?.[tier] || base;
+}
+
 export function groupModels(configOptions = [], fallbackModels = []) {
   const modelOpt = (Array.isArray(configOptions) ? configOptions : [])
     .find((c) => c && (c.id === 'model' || c.category === 'model'));
@@ -164,7 +214,8 @@ export function groupModels(configOptions = [], fallbackModels = []) {
   }
 
   return {
-    current: modelOpt?.currentValue ? String(modelOpt.currentValue) : (items[0]?.id || ''),
+    // 会话正跑在速度档别名上：显示本体
+    current: modelOpt?.currentValue ? baseModelOf(modelOpt.currentValue, fallbackModels) : (items[0]?.id || ''),
     flat: groups.flatMap((g) => g.models),
     groups,
   };
@@ -184,7 +235,7 @@ export function extractThoughtOptions(configOptions = [], fallbackEfforts = [], 
     : null;
 
   if (hasLiveConfig) {
-    const liveModel = configOptions.find((c) => c && (c.id === 'model' || c.category === 'model'))?.currentValue || '';
+    const liveModel = baseModelOf(configOptions.find((c) => c && (c.id === 'model' || c.category === 'model'))?.currentValue || '', fallbackModels);
     // 若用户在已有会话上刚点了另一个模型而服务端新 configOptions 尚未回包，按目标模型裁剪避免闪旧档位
     if (!selectedModel || !liveModel || selectedModel === liveModel) {
       if (!opt) return { current: '', options: [] };

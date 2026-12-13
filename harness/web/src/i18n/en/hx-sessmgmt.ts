@@ -37,7 +37,7 @@ export default {
   "不在列表里显示，可在侧栏底部「已归档」里找回": "Hide it from the list. Find it under Archived at the bottom of the sidebar.",
   "已归档，可在侧栏底部「已归档」里找回": "Archived. Find it under Archived at the bottom of the sidebar.",
   "归档没成功：{reason}": "Couldn’t archive: {reason}",
-  "这个对话还在运行、在等你处理或有排队的消息，先不归档": "This chat is running, waiting for you, or has queued messages, so it wasn’t archived",
+  "这个对话仍在运行、有待处理事项或有排队的消息，暂不归档": "This chat is running, waiting for you, or has queued messages, so it wasn’t archived",
   "已归档": "Archived",
   "取消归档，放回项目列表": "Unarchive and put it back in the project list",
   "没有匹配的已归档对话": "No matching archived chats",

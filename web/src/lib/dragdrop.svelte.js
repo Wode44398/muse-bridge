@@ -6,6 +6,8 @@
 //
 //   ① 拖源 —— 长按 HOLD_MS 起拖（起拖前挪超过 MOVE_TOL 视为在滚列表，作罢）。
 //      起拖后【不出长按菜单】：原地按住再松手才出（见 onStay）。
+//      带 onStay 的拖源走「先不露面」（lazy，维护者 12-08）：长按到点只震一下，手指再挪过 DROP_TOL
+//      才算拿起——幽灵出现、拖源变淡、落点才开始认；原地松手就只出菜单，不先浮起一份再飞回去。
 //   ② 落点 —— 任意组件把自己的 DOM 用 dropZone 注册成落点，松手时由命中的【最内层】落点接管；
 //      落点可选 spring：拎着东西在它上面悬停一会儿，它就自己打开（iOS 的 spring-loaded folders），
 //      单指也能一路钻进子目录。
@@ -94,7 +96,10 @@ export const drag = $state({
   springMs: SPRING_MS,
   cards: [],        // 手里那一叠：[{ id, html, name }]（DragLayer 画；领头在前）
   hold: 'above',    // above 浮在手指上方 | cursor 贴在光标右下
+  lazy: false,      // 先不露面：挪过 DROP_TOL（drag.moved）之前幽灵不画、拖源不变样、落点不认（见文件头 ①）
 });
+/** 拖拽此刻是不是「看得见」的：lazy 那种在手指真挪开之前只是按着，界面上什么都不该变 */
+export const dragShown = () => drag.on && (drag.moved || !drag.lazy);
 export const CARD_SIZE = { above: 64, cursor: 48 };   // 手里那张图标画多大（触屏 / 鼠标）
 // 每帧都变的那一半（不进响应式）：手指位置、每张卡的起点矩形、落点的吸附、松手后的去向
 export const dragLive = { x: 0, y: 0, rects: [], hotEl: null, pull: 0, hotScale: 1, srcRect: null, onLand: null, end: null };
@@ -210,8 +215,9 @@ export function beginDrag(payload, { x, y, pointerId = -1, pointerType = 'touch'
   if (rec) return false;
   endAnim();
   const touchId = pointerType === 'mouse' ? null : givenTouch !== undefined ? givenTouch : nearestTouch(x, y);
+  const lazy = !!onStay && !moved;
   rec = {
-    payload, pointerId, touchId, sourceEl, onStay,
+    payload, pointerId, touchId, sourceEl, onStay, lazy,
     // 手机端（触屏/触控笔）不做「悬停自动打开文件夹」：维护者 11-15 嫌误入，只保留鼠标拖拽的弹簧
     springOk: pointerType === 'mouse',
     x0: x, y0: y, x, y, moved: !!moved, done: false,
@@ -233,7 +239,7 @@ export function beginDrag(payload, { x, y, pointerId = -1, pointerType = 'touch'
     iconHtml: ghost.iconHtml || '',
     thumb: ghost.thumb || '',
     count: payload.count || 1,
-    x, y, ox, oy, moved: !!moved, overKey: '', overLabel: '', effect: '', springKey: '',
+    x, y, ox, oy, moved: !!moved, lazy, overKey: '', overLabel: '', effect: '', springKey: '',
     hold: hold || (pointerType === 'mouse' ? 'cursor' : 'above'),
     // 老调用方只给一张（ghost）：照样是一叠里的领头那张，从拖源的位置接过来
     cards: (cards?.length ? cards : [{ html: '', name: ghost.name ?? payload.name ?? '' }]).map((c) => ({ id: ++cardSeq, html: c.html || '', name: c.name || '' })),
@@ -369,7 +375,11 @@ function moveTo(x, y) {
   rec.x = x; rec.y = y;
   dragLive.x = x; dragLive.y = y;
   drag.x = x; drag.y = y;
-  if (!rec.moved && Math.hypot(x - rec.x0, y - rec.y0) > DROP_TOL) { rec.moved = true; drag.moved = true; }
+  if (!rec.moved && Math.hypot(x - rec.x0, y - rec.y0) > DROP_TOL) {
+    rec.moved = true; drag.moved = true;
+    if (rec.lazy) haptic('tick');            // 先不露面的这一刻才真拿起来
+  }
+  if (rec.lazy && !rec.moved) return;        // 还只是按着：不认落点、不贴边滚
   updateHit(x, y);
   armAutoScroll(x, y);
 }
@@ -377,6 +387,7 @@ function moveTo(x, y) {
 // 落点判定 + 弹簧计时。手指不动时由 tick 周期性调用：页面会在手指底下变（另一根手指翻页、
 // 弹簧刚打开了文件夹），命中结果必须跟着变。
 function updateHit(x, y) {
+  if (rec.lazy && !rec.moved) return;
   const now = performance.now();
   const hit = zoneAt(x, y);
   const key = hit ? (hit.opts.key || '') : '';
@@ -473,6 +484,8 @@ function endWith(phase, r, hit) {
     Object.assign(dragLive, { end: null, hotEl: null, srcRect: null, onLand: null, rects: [] });
   };
   dragLive.hotEl = null; dragLive.pull = 0; dragLive.hotScale = 1;
+  // 先不露面又没挪过：屏上什么都没画，没有可飞回的，当场收场（不然 drag.on 要挂 1.9 秒，拖源一直淡着）
+  if (r.lazy && !r.moved) { done(); return; }
   dragLive.end = { mode: phase === 'drop' ? 'drop' : 'back', x: tx, y: ty, scale, done };
   animTimer = setTimeout(done, 1900);
 }

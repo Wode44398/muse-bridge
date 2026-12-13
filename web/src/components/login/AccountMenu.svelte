@@ -23,12 +23,13 @@
   import { SI } from '../../lib/settingsIcons.js';
   import { t } from '../../lib/i18n.js';
   import '../ios27/ink.css';
+  import { shownName as nameOf } from '../../lib/profile.svelte.js';
 
   // open：卡开着没有（每次打开时重读一次服务器档案）
   let { open = false, dark = false, onaction } = $props();
   let root = $state();
 
-  const shownName = $derived(me.user || (me.kind === 'admin' ? 'Admin' : ''));
+  const shownName = $derived(nameOf());
   const initial = $derived((shownName || '?').trim().charAt(0).toUpperCase());
   const role = $derived(me.kind === 'admin' ? t('管理员') : me.tier === 'pro' ? t('完全信任用户') : t('普通用户'));
 
@@ -64,7 +65,7 @@
 <div class="am" class:dark bind:this={root}>
   <button class="sec head" type="button" style="--i:0" onclick={(e) => onaction?.('account', e)}
     aria-label={t('账户：{name}，{role}', { name: shownName, role })}>
-    <span class="av i27ink" class:dark aria-hidden="true">{initial}</span>
+    {#if me.avatar}<span class="av i27ink img" class:dark aria-hidden="true"><img src={me.avatar} alt="" draggable="false" /></span>{:else}<span class="av i27ink" class:dark aria-hidden="true">{initial}</span>{/if}
     <span class="who">
       <b>{shownName}</b>
       <small><span>{role}</span>{#if srv.name}<span class="dotsep" aria-hidden="true">·</span>{#if srv.color}<i class="sdot" style:--c={srv.color} aria-hidden="true"></i>{/if}<span class="srv">{srv.name}</span>{/if}</small>
@@ -113,6 +114,7 @@
   .av { width: 40px; height: 40px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
     background: var(--i-av); color: var(--i-av-ink); box-shadow: inset 0 0 0 .5px var(--i-label4);
     font-family: var(--font-brand-serif), Georgia, "Songti SC", serif; font-size: 19px; line-height: 1; font-weight: 500; }
+  .av.img { overflow: hidden; } .av.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .who b { font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -.43px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .who small { display: flex; align-items: center; min-width: 0; font-size: 15px; line-height: 20px; letter-spacing: -.23px; color: var(--dt); white-space: nowrap; }

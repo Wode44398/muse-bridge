@@ -58,6 +58,11 @@ export function createRouter() {
         console.error('route error:', e);
         // 头已发出（处理到一半出错 / 客户端中途断开）就不能再写 500：再 writeHead 会抛 ERR_HTTP_HEADERS_SENT 成为 unhandledRejection
         if (res.headersSent) { if (!res.writableEnded) res.destroy(); }
+        else if (!res.writableEnded && e && e.name === 'StoreUnreadableError') {
+          // 账号数据文件读坏、写入被拦（runtime/system-store.mjs）：回 503 和原因，控制台能看出来；不带文件路径（注册等接口对外）
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: '账号数据文件读取失败，写入已暂停，本次操作未执行。请管理员查看服务端日志并修复该文件。' }));
+        }
         else if (!res.writableEnded) { res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end('internal error'); }
       }
     },

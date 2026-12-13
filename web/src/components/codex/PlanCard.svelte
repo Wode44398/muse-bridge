@@ -33,7 +33,7 @@
       <span class="grow"></span>
       <Icon name="chev" class="pl-chev" />
     </button>
-    <div class="pl-body"><div><div class="pl-in">
+    <div class="pl-body"><div><div class="pl-in sel-text">
       {#if plan.explanation}<p class="pl-ex">{plan.explanation}</p>{/if}
       {#each steps as s, i}
         <div class="step" class:done={/^complete/i.test(s.status)} class:cur={i === cur && live}><span class="ck"><svg viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4" /></svg></span><span class="st">{s.step}</span></div>

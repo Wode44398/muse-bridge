@@ -15,8 +15,9 @@ let last = null;
 const relay = new Map();   // 挂载键 → 现场
 
 /** 外壳在路径 / 选择 / 滚动变化时记一笔（便宜：只是换一个对象） */
-export function saveWsSession({ abs = '', names = [], top = 0 } = {}, key = '') {
-  const s = { abs: String(abs || ''), names: [...names], top: Math.max(0, +top || 0), at: Date.now() };
+export function saveWsSession({ abs = '', names = [], top = 0, walked = 0 } = {}, key = '') {
+  // walked：人从落点往里走了几层（手机外壳的返回键只退这几层，见 files/panel/panelPages 的 base）
+  const s = { abs: String(abs || ''), names: [...names], top: Math.max(0, +top || 0), walked: Math.max(0, walked | 0), at: Date.now() };
   if (!key) { last = s; return; }
   relay.delete(key);
   relay.set(key, s);
@@ -32,7 +33,7 @@ export function takeWsSession(key = '') {
   const s = key ? relay.get(key) : last;
   if (key) relay.delete(key);
   if (!s || !s.abs || Date.now() - s.at > (key ? RELAY_MS : KEEP_MS)) return null;
-  return { abs: s.abs, names: [...s.names], top: s.top };
+  return { abs: s.abs, names: [...s.names], top: s.top, walked: s.walked || 0 };
 }
 export function clearWsSession() { last = null; }
 

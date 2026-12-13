@@ -19,7 +19,7 @@ import { cp, rm } from 'node:fs/promises';
 import { requireCtx } from '../runtime/identity.mjs';
 import { readBody } from '../runtime/body.mjs';
 import { safeJoin } from '../runtime/http-file.mjs';
-import { ROOT, PUBLIC_ORIGIN, PUBLIC_DIR } from '../config/index.mjs';
+import { ROOT, shareOrigin, PUBLIC_DIR } from '../config/index.mjs';
 import { CAPABILITIES } from '../config/capabilities.mjs';
 import { makePwRec, checkPw, gateHtml, goneHtml, pageLang } from './share-gate.mjs';
 import { authorizeProjectPath } from '../project-paths.mjs';
@@ -116,6 +116,30 @@ export async function revokeShareSpacesOf(ownerKey) {
   return toks.length;
 }
 
+// 供 /api/share/list（share.mjs）调：活着的桶 → 列表项（name = 桶里第一项，展示成「名字 等 N 项」）。filter(rec) 为真才要。
+export function listShareSpaces(filter = () => true) {
+  prune();
+  return Object.entries(store).filter(([, rec]) => rec && filter(rec)).map(([tok, rec]) => {
+    let name = '';
+    try { name = readdirSync(path.join(SPACES_DIR, tok)).sort()[0] || ''; } catch {}
+    return {
+      kind: 'space', token: tok, name, count: rec.count, bytes: Number.isFinite(rec.bytes) ? rec.bytes : null,
+      path: '/w/' + tok, createdAt: rec.createdAt, expiresAt: rec.expiresAt, locked: !!rec.pwHash, ...(rec.owner ? { owner: rec.owner } : {}),
+    };
+  });
+}
+
+// 供 /api/share/revoke（share.mjs）调：作废一个桶。owner 给了就只撤这个属主的（null = 主机撤任何人的）。
+// 先摘登记（链接当场失效），桶目录随后异步删。返回是否撤掉了。
+export async function revokeShareSpace(token, owner = null) {
+  const rec = store[token];
+  if (!rec || (owner != null && rec.owner !== owner)) return false;
+  delete store[token];
+  save();
+  await rm(path.join(SPACES_DIR, token), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {});
+  return true;
+}
+
 // 供 /api/share-unlock（share.mjs）调：验对密码 → 返回本桶的 unlock 凭证，否则 null。
 export function hasLockedShareSpace(token) {
   const rec = store[token];
@@ -205,7 +229,7 @@ async function handleMint(req, res, identify) {
   };
   prune(); save();
   const relUrl = '/w/' + token;
-  okJson(res, { ok: true, token, count, path: relUrl, url: PUBLIC_ORIGIN ? PUBLIC_ORIGIN + relUrl : null, expiresAt: store[token].expiresAt, locked: !!pw });
+  okJson(res, { ok: true, token, count, path: relUrl, url: shareOrigin() ? shareOrigin() + relUrl : null, expiresAt: store[token].expiresAt, locked: !!pw });
 }
 
 // GET /w/<token> —— 吐现有 SPA（注入 caps 快照，同 static.mjs）。前端据 /w/ 前缀进只读分享模式。

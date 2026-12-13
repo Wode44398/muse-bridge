@@ -14,7 +14,7 @@
   let imgFailed = $state(false);
 </script>
 
-<div class="tc sel-text" data-tone={card.tone || null}>
+<div class="tc sel-text" data-stage="card.tool" data-tone={card.tone || null}>
   {#if card.title || card.subtitle}
     <div class="tc-head">
       {#if card.title}<div class="tc-title">{card.title}</div>{/if}

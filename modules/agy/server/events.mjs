@@ -2,6 +2,7 @@
 
 import { normalizeAgyPath, cleanTitlePaths } from './paths.mjs';
 import { isWakePrompt } from './wake-prompt.mjs';
+import { bridgeCallView } from './mcp/call-mcp-tool.mjs';
 
 const VALID_KINDS = new Set([
   'read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'browser', 'other',
@@ -19,10 +20,11 @@ function inferToolKind(name, rawKind) {
 }
 
 export function normalizeToolCall(raw = {}, platform = process.platform) {
-  const name = String(raw.name || '');
-  const args = raw.rawInput && typeof raw.rawInput === 'object'
+  // 经 call_mcp_tool 调 bridge 自己的工具：在入口就还原成 mcp_bridge_<工具> 与内层参数，审批免卡、插件审批策略、
+  // 展示、协作在跑表、守卫探活都按直调的口径走（mcp/call-mcp-tool.mjs）
+  const { name, args } = bridgeCallView(String(raw.name || ''), raw.rawInput && typeof raw.rawInput === 'object'
     ? raw.rawInput
-    : (raw.args && typeof raw.args === 'object' ? raw.args : {});
+    : (raw.args && typeof raw.args === 'object' ? raw.args : {}));
   const kind = inferToolKind(name, raw.kind);
   const locations = Array.isArray(raw.locations)
     ? raw.locations

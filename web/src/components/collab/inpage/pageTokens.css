@@ -1,0 +1,56 @@
+/* 分页里的工作组（侧栏的工作组块、文件夹行的标识、对话里的往来卡、输入框的协作芯片与它的卡）用的令牌。
+   四个分页共用同一份组件，颜色分两层：
+
+   ① 所在分页给的（共用层只认 --co-*，自己不设任何一页的颜色）。每一页在自己的根上加一段映射，一次，写在那一页自己的样式里：
+
+      令牌             含义                                   Claude（.cc-tone）     Antigravity（.agy-root）   Codex（.cx）         dimensio（.hxroot）
+      --co-fg          主文字                                 var(--text)            var(--ag-on)               var(--fg)            var(--text)
+      --co-fg2         次级文字                               var(--serif)           var(--ag-on-sub)           var(--fg2)           var(--text2)
+      --co-fg3         三级文字（时长、卡头、说明）           var(--muted)           var(--ag-on-dim)           var(--fg3)           var(--text3)
+      --co-line        描边（卡的边、详情上方的分隔线）       var(--divider)         var(--ag-border)           var(--line2)         var(--border)
+      --co-hover       悬停的底                               var(--hover)           var(--ag-hover)            var(--fill2)         color-mix(in srgb, var(--text) 5%, transparent)
+      --co-sel         选中的底（本页打开着的那条会话）       var(--hover-strong)    var(--ag-active)           var(--sel)           var(--accent-soft)
+      --co-card        往来卡的底                             var(--card)            var(--ag-surface-1)        var(--card)          var(--surface)
+      --co-pop         芯片那张卡的底（必须不透明）           var(--q-card)          var(--ag-pop-bg)           var(--menu)          var(--surface)
+      --co-mono        等宽字体（命令、文件名）               写字面量（同 SessionMsgCard） var(--ag-mono)        var(--mono)          var(--font-mono)
+      --co-row-r       行的圆角（缺省 10px）                  8px                    8px                        照 .th-row           照它的会话行
+      --co-row-fs      行标题的字号（缺省 13.5px）            14px                   14px                       照 .th-row           照它的会话行
+      --co-card-r      往来卡的圆角（缺省 12px）              14px                   12px                       var(--r, 12px)       var(--r-md)
+
+      协作芯片的尺寸与底色照各页自己那一排芯片给（都有缺省值，不给也画得出来）：
+      --co-chip-h 高（28px）、--co-chip-px 左右留白（9px）、--co-chip-r 圆角（8px）、--co-chip-fs 字号（13px）、
+      --co-chip-bg 底（透明）、--co-chip-fg 字色（--co-fg2）、--co-chip-on 悬停与打开时的底（--co-hover）、
+      --co-chip-ring 描边（box-shadow 的写法，缺省没有——那一排芯片带一圈内描边的页面给）。
+      芯片点开的那张卡根上带固定类名 .co-pop：页面要按「卡开着」写规则（比如把所在的槽抬层）就认它，别认 role 之类的属性。
+
+      没给 --co-fg 的地方退到 currentColor，别的没给就退到各自的缺省值——漏了映射只是不够贴合，不至于画不出来。
+      四页的取值与映射的原文在 web/scripts/collab-pages-preview/src/hosts.css（预览页就是照它画的），接入时可以直接抄。
+
+   ② 协作这一层自己的（下面这一段；四页相同，各页不要改）。中性色一律从所在分页的文字色里取：运行中的弧、已回报的细圈、
+      分段里已回报的实色、调用树的树干、待处理的行下面垫的底。只有三种要用户处理的状态带颜色——琥珀 = 待批准 / 待回复，
+      蓝 = 已完成未读，玫红 = 失败——取值同主页通览（../tokens.css）。颜色只出现在环和标签上：不铺彩色底，不用彩色边条。
+      字体不设，跟所在分页走。
+
+   用法：共用组件的根上自己带 .co-page（深色时再带 .dark，由组件的 dark 入参定），各页不用另包一层。
+
+   定义在哪（硬约束）：--co-* 只能定义在各分页自己的容器上（.cc-tone / .agy-root / .cx / .hxroot），本文件的 --c-* / --plate /
+   --co-trunk / --mk-sw* 只定义在共用组件的根（.co-page）上。都不能挂 :root、html、body，或任何会包住主页通览的容器——
+   主页通览用的是同一份 Row / Mark，它们靠「祖先没定义这些变量」才逐字不变（没定义时回落到主页自己的墨色令牌与原来的线宽）。 */
+.co-page {
+  --c-run: color-mix(in srgb, var(--co-fg, currentColor) 56%, transparent);
+  --c-seen: color-mix(in srgb, var(--co-fg, currentColor) 24%, transparent);
+  --c-in: color-mix(in srgb, var(--co-fg, currentColor) 88%, transparent);
+  --plate: color-mix(in srgb, var(--co-fg, currentColor) 6.5%, transparent);
+  --co-trunk: color-mix(in srgb, var(--co-fg, currentColor) 17%, transparent);
+  --c-need: #d19a1c; --c-need-ink: #96680b;
+  --c-done: #3f7dc8; --c-done-ink: #2c66ae;
+  --c-err: #c63f52; --c-err-ink: #b3344a;
+  /* 行小一号，环略粗一点才压得住（../Mark.svelte 留的三个口子） */
+  --mk-sw: 1.8; --mk-sw-on: 2.1; --mk-sw-seen: 1.5;
+}
+.co-page.dark {
+  --c-need: #e9b949; --c-need-ink: #ecc15a;
+  --c-done: #7fb0ec; --c-done-ink: #8ebcf2;
+  --c-err: #f0677a; --c-err-ink: #f47f90;
+}
+

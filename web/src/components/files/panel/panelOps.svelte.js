@@ -16,6 +16,7 @@ import { pcLocalMaterial, pcLocalText } from '../../../lib/pcLocal.js';
 import { pluginOn } from '../../../lib/state.svelte.js';
 import { compressDefaultName, formatShareExpiry, loadCompressFormats, runCompress, shareClipboardText, shareRequest, shareResult, untitledMdName } from '../../../lib/files-business.js';
 import { fmtSize, kindOf, newShareDialog } from '../../../lib/files/common.js';
+import { notifyCrossWindowFs } from '../../../lib/files/fsBroadcast.js';
 import M from '../../../lib/files/wsMotion.js';
 import { locLabel, winAbs } from './panelLook.js';
 import { freeName, reverseMove } from './panelUndo.js';
@@ -28,7 +29,7 @@ export function createPanelOps(P) {
     if (extracting) return;
     extracting = true;
     P.toast(t('解压中…'));
-    try { const r = await api.extractFile(P.itemRel(item), P.cloudRoot); P.toast(t('已解压到「{name}」', { name: r.name })); await P.load(P.path); }
+    try { const r = await api.extractFile(P.itemRel(item), P.cloudRoot); P.toast(t('已解压到「{name}」', { name: r.name })); if (!P.desktopNative) notifyCrossWindowFs({ rel: P.path, ws: P.cloudRoot, source: 'user' }); await P.load(P.path); }
     catch (e) { P.toast(t('解压失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); }
     finally { extracting = false; }
   }
@@ -197,7 +198,7 @@ export function createPanelOps(P) {
     const fail = (why) => { swap(name, old); P.toast(t('重命名失败：{reason}', { reason: tr(why || '') })); return false; };
     if (P.isLocal) { const r = localRename(rel(old), name); if (r.error) return fail(r.error); }
     else if (P.desktopNative) { try { await nativeWorkspaceRename(P.itemRel(item), name, P.desktopLocationId); } catch (e) { return fail(e.message); } }
-    else { try { await api.renameFile(rel(old), name, P.cloudRoot); } catch (e) { return fail(e.body?.error); } }
+    else { try { await api.renameFile(rel(old), name, P.cloudRoot); notifyCrossWindowFs({ rel: rel(old), ws: P.cloudRoot, source: 'user' }); } catch (e) { return fail(e.body?.error); } }
     if (o.undo) P.offerUndo(t('已改名为「{name}」', { name }), async () => { const cur = P.items.find((x) => x.name === name); if (cur) await renameTo(cur, old); });
     return true;
   }
@@ -238,10 +239,10 @@ export function createPanelOps(P) {
       catch (e) { restore(prev); P.toast(t('删除失败：{reason}', { reason: tr(e.message || '') })); return false; }
     }
     if (P.atPcLoc) {
-      try { await api.trashFiles([P.itemRel(item)], P.cloudRoot); P.toast(t('已移到回收站')); return true; }
+      try { await api.trashFiles([P.itemRel(item)], P.cloudRoot); notifyCrossWindowFs({ rel: P.itemRel(item), ws: P.cloudRoot, source: 'user' }); P.toast(t('已移到回收站')); return true; }
       catch (e) { restore(prev); P.toast(t('删除失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); return false; }
     }
-    try { await api.deleteFile(rel(item.name), P.cloudRoot); return true; }
+    try { await api.deleteFile(rel(item.name), P.cloudRoot); notifyCrossWindowFs({ rel: rel(item.name), ws: P.cloudRoot, source: 'user' }); return true; }
     catch (e) { restore(prev); P.toast(t('删除失败：{reason}', { reason: tr(e.body?.error || '') })); return false; }
   }
   async function deleteMany(list) {
@@ -261,6 +262,7 @@ export function createPanelOps(P) {
       } catch (e) { fail = names.length; why = e.body?.error || e.message || ''; }
       if (fail) { await P.load(P.path); P.toast(why ? t('{n} 项没能移到回收站：{reason}', { n: fail, reason: tr(why) }) : t('{n} 项没能移到回收站', { n: fail })); }
       else P.toast(t('已把 {n} 项移到回收站', { n: names.length }));
+      if (fail < names.length) notifyCrossWindowFs({ rel: P.path, ws: P.cloudRoot, source: 'user' });
       return;
     }
     for (const n of names) {
@@ -268,6 +270,7 @@ export function createPanelOps(P) {
       else if (P.desktopNative) { try { await nativeWorkspaceTrash(rel(n), P.desktopLocationId); } catch { fail++; } }
       else { try { await api.deleteFile(rel(n), P.cloudRoot); } catch { fail++; } }
     }
+    if (!P.isLocal && !P.desktopNative && fail < names.length) notifyCrossWindowFs({ rel: P.path, ws: P.cloudRoot, source: 'user' });
     if (fail) { await P.load(P.path); P.toast(t('{n} 项删除失败', { n: fail })); }   // 有失败才重拉准确状态
   }
   // 新建：先用一个不重名的默认名建出来（列表里长出一项），接着原地改名——和电脑上的文件管理器一个习惯
@@ -275,7 +278,7 @@ export function createPanelOps(P) {
     const dir = P.path, name = freeName(t('未命名文件夹'), P.items.map((x) => x.name));
     try {
       if (P.desktopNative) await nativeWorkspaceMkdir(dir, name, P.desktopLocationId);
-      else await api.mkdir(dir, name, P.cloudRoot);
+      else { await api.mkdir(dir, name, P.cloudRoot); notifyCrossWindowFs({ rel: dir, ws: P.cloudRoot, source: 'user' }); }
     } catch (e) { P.toast(t('新建失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); return null; }
     const item = { name, isDir: true, mtime: Date.now(), size: 0 };
     if (P.path === dir) P.reflow(() => { if (!P.items.some((x) => x.name === name)) P.items = [...P.items, item]; }, { enterDelay: 0 });
@@ -292,7 +295,7 @@ export function createPanelOps(P) {
     const dir = P.path, name = untitledMdName(P.items.map((x) => x.name));
     try {
       if (P.desktopNative) await nativeWorkspaceCreateFile(dir, name, '', P.desktopLocationId);
-      else await api.newFile(dir, name, P.cloudRoot);
+      else { await api.newFile(dir, name, P.cloudRoot); notifyCrossWindowFs({ rel: dir, ws: P.cloudRoot, source: 'user' }); }
     } catch (e) {
       const why = e.body?.error || e.body || e.message || '';
       P.toast(why === 'exists' || e.status === 409 ? t('已有同名文件「{name}」', { name }) : t('新建失败：{reason}', { reason: tr(why) }));
@@ -309,7 +312,7 @@ export function createPanelOps(P) {
   // 手机、网页、旧壳：内置选项 sheet → bridge 服务端压缩（/api/files/compress，后台任务 + 轮询）。
   const zipWizard = $derived(hasNativeCompressWizard() && (P.desktopNative || /^([A-Za-z]:|\\\\)/.test(P.cloudRoot)));
   const zipServer = $derived(!P.desktopNative || !P.desktopExtra);
-  const canZip = $derived(!P.isLocal && !P.readonly && !P.guest && !P.wsPick && (zipWizard || zipServer));
+  const canZip = $derived(!P.isLocal && !P.readonly && !P.guest && (zipWizard || zipServer));
   let wizardOpen = false;
   async function doCompress(itemOrList) {
     const list = Array.isArray(itemOrList) ? itemOrList : [itemOrList], item = list[0];
@@ -438,6 +441,7 @@ export function createPanelOps(P) {
       }
       catch (e) { err = e.body?.error || (typeof e.body === 'string' ? e.body : '') || err; }
     }
+    if (!P.desktopNative && okN > 0) notifyCrossWindowFs({ rel: dest, ws: destRoot ?? P.cloudRoot, source: 'user' });
     await P.load(P.path);
     if (!okN) { P.toast(tr(err) || t('操作失败')); return; }
     if (mode !== 'move') { P.toast(t('已复制 {n} 项', { n: okN })); return; }
@@ -453,7 +457,7 @@ export function createPanelOps(P) {
       try {
         if (b.kind === 'local') { const r = localMove(b.path, b.dest); if (r?.error) fail++; }
         else if (b.kind === 'native') await nativeWorkspaceMove(b.path, b.dest, b.locationId);
-        else await api.moveFile(b.path, b.dest, b.ws, b.fromWs);
+        else { await api.moveFile(b.path, b.dest, b.ws, b.fromWs); notifyCrossWindowFs({ rel: b.dest, ws: b.ws || '', source: 'user' }); }
       } catch { fail++; }
     }
     if (fail) P.toast(t('{n} 项没能放回去', { n: fail }));
@@ -484,6 +488,7 @@ export function createPanelOps(P) {
   }
   // 有文件传进了当前看着的目录 → 刷新列表（上传可能是在别的页面/别的目录时发起、现在才完成）
   $effect(() => onUploaded(({ ws: w, dirs }) => {
+    if (!P.isLocal && !P.desktopNative) notifyCrossWindowFs({ rel: (dirs && dirs[0]) || '', ws: w || '', source: 'user' });
     if (!P.isLocal && (w || '') === (P.cloudRoot || '') && dirs.includes(P.path)) P.load(P.path);
   }));
   async function pickDirectoryImport() {
@@ -599,14 +604,54 @@ export function createPanelOps(P) {
     }
   }
 
+  // 同目录创建副本（服务端 /api/files/copy 走 uniquePath 自动编号）
+  async function duplicateItem(item) {
+    if (!item || P.readonly || P.isLocal || P.desktopNative) return;
+    const srcRel = P.itemRel(item);
+    const parent = srcRel.includes('/') ? srcRel.slice(0, srcRel.lastIndexOf('/')) : '';
+    P.toast(t('正在创建副本…'));
+    try {
+      const r = await api.copyFile(srcRel, parent, P.cloudRoot);
+      await P.load(P.path);
+      const made = r?.name || item.name;
+      P.toast(t('已创建副本「{name}」', { name: made }));
+    } catch (e) {
+      P.toast(t('创建副本失败：{reason}', { reason: tr(e.body?.error || e.message || '') }));
+    }
+  }
+
+  async function copyPathText(abs) {
+    const s = String(abs || '');
+    if (!s) return;
+    try {
+      await navigator.clipboard.writeText(s);
+      P.toast(t('已复制路径'));
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = s;
+        ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        P.toast(t('已复制路径'));
+      } catch {
+        P.toast(t('复制失败'));
+      }
+    }
+  }
+
   return {
     get aiMaterial() { return aiMaterial; },
     get aiTextContent() { return aiTextContent; },
     get canZip() { return canZip; },
     get cancelTask() { return cancelTask; },
     get closeZipDlg() { return closeZipDlg; },
+    get copyPathText() { return copyPathText; },
     get copyShare() { return copyShare; },
     get doCompress() { return doCompress; },
+    get duplicateItem() { return duplicateItem; },
     get doDelete() { return doDelete; },
     get doDesktopOpen() { return doDesktopOpen; },
     get doDesktopReveal() { return doDesktopReveal; },

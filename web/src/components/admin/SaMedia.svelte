@@ -105,11 +105,11 @@
   .arow-t { flex: 1; min-width: 0; font-size: 13px; }
   /* 媒体播放钮：暗底白标（与查看器、聊天里的播放条同一套） */
   .arow-play { flex: none; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #18181a; color: #fff; }
-  .arow-play :global(svg) { width: 14px; height: 14px; margin-left: 1px; }
+  .arow-play :global(svg) { width: 14px; height: 14px; }
   .sa-mtile { position: relative; display: block; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 14px; -webkit-tap-highlight-color: transparent; }
   .sa-mtile video { pointer-events: none; }
   .sa-mtile:focus-visible { outline: 2px solid var(--sa-ink, currentColor); outline-offset: 2px; }
   .sa-mplay { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); color: #fff; pointer-events: none; }
-  .sa-mplay :global(svg) { width: 18px; height: 18px; margin-left: 2px; }
+  .sa-mplay :global(svg) { width: 18px; height: 18px; }
 </style>

@@ -82,7 +82,7 @@
   });
   const stateLabel = $derived.by(() => {
     if (!vm) return '';
-    if (vm.needsUser) return t('等你回复');
+    if (vm.needsUser) return t('待回复');
     if (vm.stall) return t('已停滞');
     if (vm.hasActive) return t('协作中');
     if (vm.finished) return t('已完成');

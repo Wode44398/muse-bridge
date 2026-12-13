@@ -5,14 +5,18 @@
 //   liveStep(turns)             在跑时末尾那一行说什么
 // 轮次形状：{ role:'user', text, mine? } | { role:'assistant', status, blocks:[{ type:'text', text } | { type:'tool', id, label, status }] }
 
+import { stripRelay, plainOfRelay } from '../collab/envelope.js';
+
 const str = (v) => (typeof v === 'string' ? v : '');
+// 用户那句：会话协作转来的（转发前缀 + 信封）只留正文，不把前缀与标签原样摆进气泡（本期这个预览栏不再有入口，只保证显示不乱）
+const userLine = (v) => { const s = str(v).trim(); return stripRelay(s).relayed ? plainOfRelay(s, 400) : s; };
 const toolLabel = (t) => str(t?.title).trim() || str(t?.name).trim();
 
 export function turnsFromHistory(messages) {
   const out = [];
   for (const m of Array.isArray(messages) ? messages : []) {
     if (!m || typeof m !== 'object') continue;
-    if (m.role === 'user') { out.push({ role: 'user', text: str(m.text).trim() }); continue; }
+    if (m.role === 'user') { out.push({ role: 'user', text: userLine(m.text) }); continue; }
     const turn = { role: 'assistant', status: m.status === 'error' ? 'error' : m.status === 'interrupted' ? 'interrupted' : 'done', blocks: [] };
     if (Array.isArray(m.blocks) && m.blocks.length) {
       for (const b of m.blocks) {
@@ -44,7 +48,7 @@ export function applyEvent(turns, ev) {
     // 中途挂上在跑的一轮：历史里没有这一轮，用户那句由 attach 带来；之后服务端会把这一轮缓冲的事件重放一遍
     const last = turns[turns.length - 1];
     if (last && last.role === 'assistant' && last.status === 'streaming') { last.blocks = []; return false; }
-    const ut = str(ev.userText).trim();
+    const ut = userLine(ev.userText);
     if (ut && !(last && last.role === 'user' && last.text === ut)) turns.push({ role: 'user', text: ut });
     streamingTurn(turns);
     return false;

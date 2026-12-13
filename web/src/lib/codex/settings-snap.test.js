@@ -39,7 +39,7 @@ put('lib/lastKnown.js', readFileSync(join(lib, 'lastKnown.js'), 'utf8'));
 put('lib/serverProfiles.js', 'export const cacheNamespace = () => "";');
 put('lib/accountVault.js', 'export const bootCacheTag = () => "";');
 put('lib/store.js', 'export const storeGet = (k) => localStorage.getItem(k);');
-put('lib/i18n.js', 'export const t = (s) => s; export const tr = (s) => s;');
+put('lib/i18n.js', 'export const t = (s, p) => (p ? s.replace(/\\{(\\w+)\\}/g, (_, k) => p[k] ?? "") : s); export const tr = (s) => s;');
 put('lib/state.svelte.js', 'export const me = { kind: "admin" };');
 put('lib/bus.js', 'export const busOn = () => () => {};');
 // 接口桩：按路径回应；globalThis.__fail 设了状态码时那条路径抛错
@@ -50,6 +50,7 @@ put('lib/api.js', `export const api = {
 put('lib/agy/api.js', `import { api } from '../api.js';
 export const agyApi = { pool: () => api.get('/api/agy/pool'), poolUsage: () => api.get('/api/agy/pool/usage') };`);
 put('lib/agy/pool-logic.js', readFileSync(join(lib, 'agy', 'pool-logic.js'), 'utf8'));
+put('lib/codex/settings-logic.js', readFileSync(join(lib, 'codex', 'settings-logic.js'), 'utf8'));
 compile('lib/agy/pool.svelte.js');
 compile('lib/codex/settings.svelte.js');
 
@@ -60,6 +61,7 @@ LK.remember('codex', { admin: true, settings: { idleStopMinutes: 30 }, choices: 
 await flushTimers();
 const { agyPool, loadAgyPool } = await import(pathToFileURL(join(dir, 'lib', 'agy', 'pool.svelte.js')).href);
 const { cx, loadCodexSettings, loadCodexPool } = await import(pathToFileURL(join(dir, 'lib', 'codex', 'settings.svelte.js')).href);
+const { visibleCodexAccounts, usageRows } = await import(pathToFileURL(join(dir, 'lib', 'codex', 'settings-logic.js')).href);
 
 test('冷开第一帧：号池账号行带用量，Codex 各组都在；标 snap、不标 loaded，忙闲不从快照来', () => {
   assert.equal(agyPool.accounts[0].id, 'a1');
@@ -104,4 +106,29 @@ test('断网留着上次的；403 作废快照', async () => {
   assert.equal(LK.recall('codex'), undefined);
   assert.deepEqual(agyPool.accounts, []);
   assert.equal(LK.recall('agyPool'), undefined);
+});
+
+test('Codex visibleCodexAccounts 与 usageRows：隐藏未登录本机号，保留 5 小时与每周双窗口', () => {
+  const localOut = { id: 'local', kind: 'local', loggedIn: false, pending: false };
+  const localIn = { id: 'local', kind: 'local', loggedIn: true, pending: false };
+  const localMember = { id: 'local', kind: 'local', shared: true };
+  const addedOut = { id: 'cx-1', kind: 'chatgpt', loggedIn: false, pending: false };
+  const addedIn = { id: 'cx-2', kind: 'chatgpt', loggedIn: true, pending: false };
+  assert.deepEqual(visibleCodexAccounts([localOut, addedIn, addedOut]).map((a) => a.id), ['cx-2', 'cx-1']);
+  assert.deepEqual(visibleCodexAccounts([localIn, addedIn]).map((a) => a.id), ['local', 'cx-2']);
+  assert.deepEqual(visibleCodexAccounts([localMember]).map((a) => a.id), ['local']);
+
+  const rows = usageRows({
+    buckets: [{
+      id: 'codex',
+      name: 'Codex',
+      windows: [
+        { id: 'primary', usedPercent: 57, durationMins: 300, resetsAt: 100 },
+        { id: 'secondary', usedPercent: 25, durationMins: 10080, resetsAt: 200 },
+        { id: 'secondary', usedPercent: 10, durationMins: null, resetsAt: 300 },
+        { id: 'empty', usedPercent: null, durationMins: 300, resetsAt: null },
+      ],
+    }],
+  });
+  assert.deepEqual(rows.map((r) => [r.name, r.usedPercent]), [['5 小时', 57], ['每周', 25], ['每周', 10]]);
 });

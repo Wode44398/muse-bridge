@@ -166,6 +166,7 @@ function harness(ctx, extra = {}) {
     planFrom: extra.planFrom ? () => extra.planFrom : undefined,
     pluginPolicy: extra.pluginPolicy || undefined,
     autoBlock: extra.autoBlock ? () => extra.autoBlock : undefined,
+    collabAsk: extra.collabAsk || undefined,
   });
   return { gate, events, interrupted: () => interrupted, activity: () => activity };
 }
@@ -190,6 +191,9 @@ test('逐次审批：发卡、待回答点按身份、允许一次 / 始终允�
   assert.ok(Q.sessionQuestions.hasFor('sess-1', 'admin'));
   assert.ok(!Q.sessionQuestions.hasFor('sess-1', 'u:dora'), '别的身份看不到这张卡');
   assert.equal(Q.sessionQuestions.get('sess-1').questions[0].question, 'Claude wants to run npm test');
+  // 前端落地方案 S3：内存条目记下工具名与命令原文（协作在跑表的 need 带出）；卡片帧不多字段
+  assert.deepEqual([Q.sessionQuestions.get('sess-1').tool, Q.sessionQuestions.get('sess-1').obj], ['Bash', 'npm test']);
+  assert.equal('obj' in req, false);
   answer(req.qid, { decision: 'always' });
   const r1 = await p1;
   assert.equal(r1.behavior, 'allow');
@@ -434,6 +438,7 @@ test('计划审批：可选目标模式、批准 = allow + session setMode、修
   assert.equal(req.planFile, 'brave-otter.md', '只给文件名，不出服务器绝对路径');
   assert.equal(req.canClear, false);
   assert.equal(Q.sessionQuestions.get('sess-plan').kind, 'plan');
+  assert.equal(Q.sessionQuestions.get('sess-plan').tool, 'ExitPlanMode', 'S3：计划卡记工具名');
   answer(req.qid, { decision: 'accept', mode: 'acceptEdits' });
   const r = await p;
   assert.equal(r.behavior, 'allow');
@@ -734,4 +739,87 @@ test('第三方模型：审批卡不给「切到自动」，计划卡的目标�
   answer(req.qid, { decision: 'accept', mode: 'auto' });
   const r = await p2;
   assert.deepEqual(r.updatedPermissions, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
+});
+
+// —— 协作空间的「先问我」（全 agent 协作第 3 期 S5d；collabAsk 由 agents/claude/permission.mjs 传入 mcp/session-tools.mjs 的 collabAskHit）——
+test('「先问我」命中：逐次弹卡、不给始终允许、批准按 tool_use_id 记账；自家工具免审 / 绕过权限 / 插件放行都不越过；宿主策略直接拒；没命中照旧；判断出错按不拦', async () => {
+  const TA = await import('./runtime/tool-approvals.mjs');
+  TA._resetToolApprovals();
+  S._resetClaudeSettingsCache();
+  S.setClaudeSettings(admin, { allowBypass: true });
+  Q.sessionQuestions.clear();
+  const START = 'mcp__sessions__start_session';
+  const hit = (name) => name === START || name === 'mcp__sessions__send_message';
+  const sdk = (name, extra = {}) => optsFor({ mcpServer: { name, source: 'sdk' }, ...extra });
+  const sugg = [{ type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: [{ toolName: START }] }];
+  // 手动模式：本来免审的自家工具，命中就弹卡、不给始终允许；批准记账
+  const a = harness(admin, { sid: 'sess-cf1', collabAsk: (n) => hit(n) });
+  const o1 = sdk('sessions', { suggestions: sugg });
+  const p1 = a.gate.canUseTool(START, { initiation: 'user_asked', title: 't', prompt: 'p' }, o1);
+  await flush();
+  const req = a.events.at(-1);
+  assert.equal(req.type, 'perm_request');
+  assert.equal(req.canAlways, false);
+  answer(req.qid, { decision: 'always' });   // 老前端硬点「始终允许」：也只按这一次放行，不写规则
+  const r1 = await p1;
+  assert.equal(r1.behavior, 'allow');
+  assert.equal(r1.updatedPermissions, undefined);
+  assert.equal(TA.takeToolApproval(o1.toolUseID, START, 'admin'), true);
+  // 没命中的会话工具照旧免审
+  assert.equal((await a.gate.canUseTool('mcp__sessions__list_sessions', {}, sdk('sessions'))).behavior, 'allow');
+  assert.equal(a.events.filter((e) => e.type === 'perm_request').length, 1);
+  // 绕过权限：本来一张卡都不弹，命中照样弹
+  const b = harness(admin, { sid: 'sess-cf2', mode: 'bypassPermissions', collabAsk: (n) => hit(n) });
+  const p2 = b.gate.canUseTool('mcp__sessions__send_message', { to: 'x', message: 'y' }, sdk('sessions'));
+  await flush();
+  assert.equal(b.events.at(-1).type, 'perm_request');
+  answer(b.events.at(-1).qid, { decision: 'deny', feedback: '先别发' });
+  assert.equal((await p2).behavior, 'deny');
+  assert.equal((await b.gate.canUseTool('Bash', { command: 'ls' }, optsFor())).behavior, 'allow', '没命中的照旧放行');
+  // 插件放行不越过它
+  const c = harness(admin, { sid: 'sess-cf3', collabAsk: (n) => hit(n), pluginPolicy: async () => ({ behavior: 'allow', updatedInput: {} }) });
+  const p3 = c.gate.canUseTool(START, {}, sdk('sessions'));
+  await flush();
+  assert.equal(c.events.at(-1).type, 'perm_request');
+  answer(c.events.at(-1).qid, { decision: 'once' });
+  assert.equal((await p3).behavior, 'allow');
+  // 宿主策略：没人能批，直接拒、不弹卡
+  const d = harness(admin, { sid: 'sess-cf4', policy: 'host', collabAsk: (n) => hit(n) });
+  const r4 = await d.gate.canUseTool(START, {}, sdk('sessions'));
+  assert.equal(r4.behavior, 'deny');
+  assert.match(r4.message, /requires user approval/);
+  assert.equal(d.events.length, 0);
+  // 空间外（collabAsk 回 false）与判断出错：照旧免审
+  const e = harness(admin, { sid: 'sess-cf5', collabAsk: () => false });
+  assert.equal((await e.gate.canUseTool(START, {}, sdk('sessions'))).behavior, 'allow');
+  const f = harness(admin, { sid: 'sess-cf6', collabAsk: () => { throw new Error('坏了'); } });
+  assert.equal((await f.gate.canUseTool(START, {}, sdk('sessions'))).behavior, 'allow');
+  assert.equal(e.events.length + f.events.length, 0);
+  S.setClaudeSettings(admin, { allowBypass: null });
+});
+
+test('「先问我」命中、无人值守的轮：卡等 30 分钟没人答就拒掉并停下这一轮', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  Q.sessionQuestions.clear();
+  const { gate, interrupted } = harness(admin, { unattended: true, sid: 'sess-cf-un', collabAsk: () => true });
+  const p = gate.canUseTool('mcp__sessions__send_message', { to: 'parent', message: 'x' }, optsFor({ mcpServer: { name: 'sessions', source: 'sdk' } }));
+  await flush();
+  assert.equal(gate.pending(), 1);
+  t.mock.timers.tick(30 * 60_000 + 10);
+  const r = await p;
+  assert.equal(r.behavior, 'deny');
+  assert.equal(r.interrupt, true);
+  assert.equal(interrupted(), 1);
+  t.mock.timers.reset();
+});
+
+test('needExtra（S3）：命令 / 路径 / 网址原文，会话间往来取对象；压空白截 120 字；认不出的只给 tool', () => {
+  assert.deepEqual(P.needExtra('Bash', { command: 'npm   test\n--watch' }), { tool: 'Bash', obj: 'npm test --watch' });
+  assert.deepEqual(P.needExtra('Edit', { file_path: 'C:/repo/a.js', old_string: 'x' }), { tool: 'Edit', obj: 'C:/repo/a.js' });
+  assert.deepEqual(P.needExtra('WebFetch', { url: 'https://x.dev/a', prompt: 'p' }), { tool: 'WebFetch', obj: 'https://x.dev/a' });
+  assert.deepEqual(P.needExtra('mcp__sessions__send_message', { to: 'abc123', message: 'hi' }), { tool: 'mcp__sessions__send_message', obj: 'abc123' });
+  assert.deepEqual(P.needExtra('mcp__bridge__call', { op: 'chat.send', args: { agent: 'agy', message: 'x' } }), { tool: 'mcp__bridge__call', obj: 'chat.send → agy' });
+  assert.deepEqual(P.needExtra('mcp__x__y', { n: 1 }), { tool: 'mcp__x__y' });
+  assert.deepEqual(P.needExtra('Write', {}, { blockedPath: '/repo/.git/config' }), { tool: 'Write', obj: '/repo/.git/config' });
+  assert.equal(P.needExtra('Bash', { command: 'x'.repeat(300) }).obj.length, 120);
 });

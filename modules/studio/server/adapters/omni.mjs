@@ -15,7 +15,10 @@
 // come back inline (base64 in a video content part); larger ones may switch to
 // uri delivery (download needs the x-goog-api-key header). background+poll is
 // mandatory — a blocking create hits the SDK client timeout on 4k renders.
-import { geminiGenAI, geminiFileUrl } from '@bridge/core/runtime/google-clients.mjs';
+import { geminiGenAI, geminiFileUrl, vertexGenAI, vertexAccessToken, vertexClientKey } from '@bridge/core/runtime/google-clients.mjs';
+//
+// 2026-12-10：Vertex 也能跑了——目录里 gemini-omni-1.2-flash 转 GA，global 区 Interactions 受理（假模型名报「not supported by the
+// Interactions API」，真模型受理开跑）。传 vertex:{ project, location, credentials } 就走 Vertex 客户端（同一套请求体）；不传照旧走 dev key。
 
 export const isOmni = (model) => /^gemini-omni/.test(model);
 
@@ -23,6 +26,12 @@ let devClient = null, devKey = null;
 function client(apiKey) {
   if (!devClient || devKey !== apiKey) { devClient = geminiGenAI(apiKey); devKey = apiKey; }
   return devClient;
+}
+const vxClients = new Map();
+function vxClient({ project, location, credentials }) {
+  const k = vertexClientKey(project, location, credentials);
+  if (!vxClients.has(k)) vxClients.set(k, vertexGenAI({ project, location, credentials }));
+  return vxClients.get(k);
 }
 
 // Find the first video content part anywhere in the interaction (steps/outputs).
@@ -74,10 +83,10 @@ export function buildRequest({ model, prompt, task, image, lastFrame, referenceI
 
 export async function generate({
   model, prompt, task, image, lastFrame, referenceImages, aspectRatio, durationSeconds, resolution, maxDuration = 10, seed,
-  apiKey, onProgress, onSubmit, signal, pollMs = 8000, timeoutMs = 600000,
+  apiKey, vertex, onProgress, onSubmit, signal, pollMs = 8000, timeoutMs = 600000,
 }) {
-  if (!apiKey) throw new Error('Omni 要用 Gemini API 服务（填好 API Key），且该 key 的项目要开通付费');
-  const ai = client(apiKey);
+  if (!vertex && !apiKey) throw new Error('Omni 要用 Gemini API 服务（填好 API Key）或 Google Vertex AI 服务');
+  const ai = vertex ? vxClient(vertex) : client(apiKey);
   let out = await ai.interactions.create(buildRequest({ model, prompt, task, image, lastFrame, referenceImages, aspectRatio, durationSeconds, resolution, maxDuration, seed }));
   if (onSubmit) onSubmit(out);   // 后台任务已经开跑，取消只能放弃等待
   const start = Date.now();
@@ -95,8 +104,14 @@ export async function generate({
   if (!vid) throw new Error('Omni 未返回视频（可能被安全策略拦截或只回了文本）');
   const mime = vid.mime_type || vid.mimeType || 'video/mp4';
   if (vid.data) return { bytes: Buffer.from(vid.data, 'base64'), mime };
-  // uri delivery (clip too large for inline) — download with the API key header.
-  const r = await fetch(geminiFileUrl(vid.uri), { headers: { 'x-goog-api-key': apiKey } });
+  // uri delivery（片子太大不内联）：dev API 带 key 头下载；Vertex 带 OAuth 令牌（https 直链照取；gs:// 换成 GCS JSON API 的下载地址）
+  let r;
+  if (vertex) {
+    const tok = await vertexAccessToken(vertex.credentials);
+    const gs = /^gs:\/\/([^/]+)\/(.+)$/.exec(vid.uri || '');
+    const url = gs ? `https://storage.googleapis.com/storage/v1/b/${gs[1]}/o/${encodeURIComponent(gs[2])}?alt=media` : vid.uri;
+    r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok } });
+  } else r = await fetch(geminiFileUrl(vid.uri), { headers: { 'x-goog-api-key': apiKey } });
   if (!r.ok) throw new Error('Omni 视频下载失败 HTTP ' + r.status);
   return { bytes: Buffer.from(await r.arrayBuffer()), mime };
 }

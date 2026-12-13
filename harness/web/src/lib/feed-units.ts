@@ -38,10 +38,15 @@ const isAgent = (it: Item | undefined): it is ToolItem => it?.kind === "tool" &&
 // 内嵌图表（ShowWidget）是回答的一部分：不进工具组（下一行的 !isWidgetItem），轮次折叠时也照常显示（planFold）
 const isStep = (it: Item) => it.kind === "thinking" || (it.kind === "tool" && (it as ToolItem).name !== "Workflow" && !isAgent(it) && !isWidgetItem(it));
 
+// keep：要留成单独一条、不进工具组也不收进轮次折叠的条目（缺省没有）。嵌在 bridge 里时 Feed 用它把开成了的 StartSession
+// 留在原位换成派出卡（lib/collab-inpage.ts）：它前后的工具照常成组，卡不随组的形成 / 这一轮收尾而重挂、跳位
+type Keep = (it: Item) => boolean;
+const NONE: Keep = () => false;
+
 // 工具组：tl[from, to) 里连续的只读探索（含穿插的思考）≥2 次工具且段长 ≥3 才收成组卡；
 // 精简模式：连续的工具 / 思考（Workflow、Agent 除外）≥2 次工具就收
-function pushGrouped(out: FeedUnit[], tl: Item[], from: number, to: number, running: boolean, compact = false): void {
-  const inGroup = compact ? isStep : isExplore;
+function pushGrouped(out: FeedUnit[], tl: Item[], from: number, to: number, running: boolean, compact = false, keep: Keep = NONE): void {
+  const inGroup = (it: Item) => !keep(it) && (compact ? isStep(it) : isExplore(it));
   const minLen = compact ? 2 : 3;
   let i = from;
   while (i < to) {
@@ -85,7 +90,7 @@ interface FoldPlan {
 }
 
 // 这一轮要不要折、折哪些：过程 = 工具、思考、中间的叙述（最后一段回答不算）；一次工具都没跑的轮不折
-export function planFold(tl: Item[], from: number, to: number): FoldPlan | null {
+export function planFold(tl: Item[], from: number, to: number, keep: Keep = NONE): FoldPlan | null {
   let lastText = -1;
   for (let i = to - 1; i >= from; i--) {
     if (tl[i].kind === "text") {
@@ -98,7 +103,7 @@ export function planFold(tl: Item[], from: number, to: number): FoldPlan | null 
   let firstTool = "";
   for (let i = from; i < to; i++) {
     const it = tl[i];
-    if (i === lastText) continue;
+    if (i === lastText || keep(it)) continue;
     if (it.kind === "tool" && !isWidgetItem(it)) {
       tools++;
       if (!firstTool) firstTool = it.id;
@@ -118,7 +123,7 @@ export function planFold(tl: Item[], from: number, to: number): FoldPlan | null 
   };
 }
 
-export function feedUnits(tl: Item[], running: boolean, openFolds: Record<string, boolean> = {}, compact = false): FeedUnit[] {
+export function feedUnits(tl: Item[], running: boolean, openFolds: Record<string, boolean> = {}, compact = false, keep: Keep = NONE): FeedUnit[] {
   // 画图前读指南（WidgetGuide）对用户是内部步骤：不上对话流
   if (tl.some(isHiddenToolItem)) tl = tl.filter((it) => !isHiddenToolItem(it));
   const out: FeedUnit[] = [];
@@ -132,17 +137,17 @@ export function feedUnits(tl: Item[], running: boolean, openFolds: Record<string
     const from = cuts[s];
     const to = cuts[s + 1];
     // 最近这一轮不折（跑着的、刚做完的都留着看）
-    const plan = to === tl.length ? null : planFold(tl, from, to);
+    const plan = to === tl.length ? null : planFold(tl, from, to, keep);
     if (!plan) {
-      pushGrouped(out, tl, from, to, running, compact);
+      pushGrouped(out, tl, from, to, running, compact, keep);
       continue;
     }
     const open = openFolds[plan.key] === true;
     const fold: FeedUnit = { g: false, f: true, key: plan.key, items: [...plan.folded].map((i) => tl[i]), tools: plan.tools, open, ...(plan.run ? { run: plan.run } : {}) };
     if (open) {
-      pushGrouped(out, tl, from, plan.first, running, compact);
+      pushGrouped(out, tl, from, plan.first, running, compact, keep);
       out.push(fold);
-      pushGrouped(out, tl, plan.first, to, running, compact);
+      pushGrouped(out, tl, plan.first, to, running, compact, keep);
       continue;
     }
     for (let i = from; i < to; i++) {
@@ -157,7 +162,7 @@ export function feedUnits(tl: Item[], running: boolean, openFolds: Record<string
 export function foldTiming(run: RunTiming | undefined): string {
   if (!run) return "";
   const work = Math.max(0, run.durationMs - run.waitedMs);
-  if (run.waitedMs >= 1000) return t("用时 {d}（等你的 {w}不算）", { d: dur(work), w: dur(run.waitedMs) });
+  if (run.waitedMs >= 1000) return t("用时 {d}（不含待处理的 {w}）", { d: dur(work), w: dur(run.waitedMs) });
   return t("用时 {d}", { d: dur(work) });
 }
 

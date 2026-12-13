@@ -4,7 +4,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { harnessDir } from './harness-dir.mjs';
-import { registerHarnessRoutes, adminCustomProvidersDir, adminEnvFile } from './routes/harness.mjs';
+import { registerHarnessRoutes, adminCustomProvidersDir, adminEnvFile, collabInstances } from './routes/harness.mjs';
+import { dimensioCollabDriver } from './collab.mjs';
+import { dimensioUsageSource } from './usage.mjs';
+import { dimensioHarness } from './harness.mjs';
+import { startDimensioReconcile } from './runtime/collab-live.mjs';
 import { registerFamilyRoutes } from './routes/family.mjs';
 import { startPluginProviderSync } from './runtime/plugin-providers.mjs';
 import { migrateNativeVendors } from './runtime/native-migrate.mjs';
@@ -27,11 +31,21 @@ export { dispatchPreview, dispatchLegacy, dispatchChanged } from './routes/harne
 // （runtime/agent-status.mjs）应当看 harnessEnvFile()，而不是 <harness 目录>/.env。
 export { adminEnvFile as harnessEnvFile, adminDataDir as harnessDataDir } from './routes/harness.mjs';
 
+// 跨 agent 协作的驱动（读侧）：在跑表与工作空间表据此并进 dimensio，见核心 src/collab/drivers.mjs
+export const collab = { dimensio: dimensioCollabDriver };
+// 设置 › 用量（核心 src/runtime/usage-stats/）：这个身份的会话记录在哪
+export const usage = { dimensio: dimensioUsageSource };
+// 设置 › dimensio › 运行组件（核心 src/runtime/harness-version/）：随 bridge 服务端一起更新
+export const harness = { dimensio: dimensioHarness };
+// harness 回报的会话状态（/agent/events 的 session.state，核心 src/plugins/agent-mcp.mjs 经 getModule('dimensio') 转来）
+export { noteHarnessState } from './runtime/collab-live.mjs';
+
 export function runnable() { return existsSync(path.join(harnessDir(), 'server', 'index.ts')); }
 
 export function register(router, { identify }) {
   registerHarnessRoutes(router, { identify });   // /api/harness/* → 反代到独立 harness 底座进程(8799)
   registerFamilyRoutes(router);                  // /agent/family/* ← dimensio 实例开 Claude 子会话、发消息（同机实例凭据）
+  startDimensioReconcile(collabInstances);       // 协作在跑表的缓存定时按各实例 /api/busy 对账，别留僵尸（runtime/collab-live.mjs）
   // 自带适配的厂商交给模型中心（只做一次；做完 plugin-providers.json 才带 builtins）。出错不挡启动：没搬成就照老样子用
   try { migrateNativeVendors({ envFile: adminEnvFile(), dir: adminCustomProvidersDir() }); }
   catch (e) { console.error('[dimensio] 自带厂商没搬进模型中心：', e?.message || e); }

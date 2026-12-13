@@ -143,6 +143,7 @@ export async function signInToken(tok) {
 /** 退出这台设备（服务端吊销本机这张会话，其它设备不受影响），并从保险箱删掉。 */
 export async function signOut() {
   const key = accountKey(me);
+  if (globalThis.window?.AndroidStore?.nvClose) import('./nativeVideo.js').then((m) => m.nvCloseAll()).catch(() => {});   // 手机 App 里原生播放器开着：先收起（它拿着这张令牌在取流）
   try { await api.logout(); } catch {}
   if (key) dropAccount(key);
   setToken(null);
@@ -157,7 +158,7 @@ export async function signOut() {
 export function savedAccounts() {
   rememberCurrent();
   const cur = accountKey(me);
-  return loadVault().map((a) => ({ key: a.key, kind: a.kind, user: a.user, tier: a.tier, at: a.at, current: a.key === cur }));
+  return loadVault().map((a) => ({ key: a.key, kind: a.kind, user: a.user, name: a.name || null, avatar: a.avatar || null, tier: a.tier, at: a.at, current: a.key === cur }));
 }
 
 /**

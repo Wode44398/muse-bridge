@@ -135,7 +135,7 @@
     const r = cur;
     if (!r) return;
     const id = r.id;
-    return pushBackLayer(() => { denyGrant(id); });
+    return pushBackLayer(() => { denyGrant(id); }, { screen: null, name: 'grant' });
   });
 
   // 桌面壳的内嵌原生浏览器视图盖在网页之上，框开着时让它让位

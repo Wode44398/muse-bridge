@@ -6,6 +6,11 @@ import {
   extractThoughtOptions,
   extractModeOptions,
   filterSlashCommands,
+  speedAliasOf,
+  baseModelOf,
+  modelSpeedsOf,
+  agySpeedOf,
+  wireModelOf,
   computeDiffLines,
   classifyToolKind,
   stripWorkspaceCdPrefix,
@@ -152,6 +157,61 @@ test('groupModels：本机模型（12-04）带上 local / loaded，菜单据此�
   assert.equal(by('byok-qwen-a-111111').loaded, true);
   assert.equal(by('byok-qwen-b-222222').loaded, false);
   assert.equal('local' in by('byok-kimi-k3-bbbbbb'), false);
+});
+
+test('速度档（12-12）：别名不进菜单、读回来换回本体；想要的档按型号的 speeds 往下就近；发送换成生效档的别名', () => {
+  const fallback = [
+    { id: 'gemini-4-neon', name: 'Gemini 4 Neon', family: 'gemini', efforts: ['low', 'high'] },
+    { id: 'byok-gpt-6.2-sol-aaaaaa', name: 'GPT-6.2 Sol', family: 'byok', series: 'OpenAI', efforts: ['low', 'high'], effortDefault: 'high',
+      speeds: ['fast', 'ultrafast'], speedIds: { fast: 'byok-gpt-6.2-sol-111111', ultrafast: 'byok-gpt-6.2-sol-222222' } },
+    { id: 'byok-gpt-6.2-sol-aaaaaa-none', name: 'GPT-6.2 Sol (None)', family: 'byok', series: 'OpenAI', efforts: [],
+      speeds: ['fast', 'ultrafast'], speedIds: { fast: 'byok-gpt-6.2-sol-111111-none', ultrafast: 'byok-gpt-6.2-sol-222222-none' } },
+    { id: 'byok-gpt-6.3-astra-bbbbbb', name: 'GPT-6.3 Astra', family: 'byok', series: 'OpenAI', efforts: [],
+      speeds: ['fast'], speedIds: { fast: 'byok-gpt-6.3-astra-333333' } },
+    { id: 'byok-deep-cccccc', name: 'Deep', family: 'byok', series: 'DeepSeek', efforts: [] },
+  ];
+  // agy 的模型选项里有别名（排进了列表），会话正跑在 Ultrafast 的别名上
+  const configOptions = [
+    { id: 'model', category: 'model', currentValue: 'byok-gpt-6.2-sol-222222',
+      options: [
+        { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+        { value: 'byok-gpt-6.2-sol-aaaaaa', name: 'GPT-6.2 Sol' },
+        { value: 'byok-gpt-6.2-sol-111111', name: 'GPT-6.2 Sol' },
+        { value: 'byok-gpt-6.2-sol-222222', name: 'GPT-6.2 Sol' },
+        { value: 'byok-gpt-6.2-sol-aaaaaa-none', name: 'GPT-6.2 Sol (None)' },
+        { value: 'byok-gpt-6.2-sol-111111-none', name: 'GPT-6.2 Sol (None)' },
+      ] },
+    { id: 'thought_level', category: 'thought_level', currentValue: 'low', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+  ];
+  const g = groupModels(configOptions, fallback);
+  assert.ok(!g.flat.some((m) => /-(111111|222222|333333)/.test(m.id)), '别名不出现在菜单里');
+  assert.equal(g.flat.filter((m) => m.name === 'GPT-6.2 Sol').length, 1);
+  assert.equal(g.current, 'byok-gpt-6.2-sol-aaaaaa', '当前模型显示本体');
+  // 会话在别名上、界面选的是本体：思考档照样读会话的，不当成「刚换了模型」
+  const th = extractThoughtOptions(configOptions, [], 'byok-gpt-6.2-sol-aaaaaa', fallback);
+  assert.equal(th.current, 'low');
+
+  assert.deepEqual(speedAliasOf('byok-gpt-6.2-sol-111111-none', fallback), { base: 'byok-gpt-6.2-sol-aaaaaa-none', speed: 'fast' });
+  assert.equal(speedAliasOf('byok-gpt-6.2-sol-aaaaaa', fallback), null);
+  assert.equal(speedAliasOf('gemini-4-neon', fallback), null);
+  assert.equal(baseModelOf('byok-gpt-6.3-astra-333333', fallback), 'byok-gpt-6.3-astra-bbbbbb');
+  assert.equal(baseModelOf('gemini-4-neon', fallback), 'gemini-4-neon');
+  assert.deepEqual(modelSpeedsOf('byok-gpt-6.2-sol-222222', fallback), ['fast', 'ultrafast'], '别名也查得到本体的档');
+  assert.deepEqual(modelSpeedsOf('byok-deep-cccccc', fallback), []);
+
+  // 想要 Ultrafast：6.2 Sol 生效 Ultrafast，6.3 Astra 只有 Fast → Fast，没有速度档的 → Standard（记住的档不清）
+  assert.equal(agySpeedOf('byok-gpt-6.2-sol-aaaaaa', 'ultrafast', fallback), 'ultrafast');
+  assert.equal(agySpeedOf('byok-gpt-6.3-astra-bbbbbb', 'ultrafast', fallback), 'fast');
+  assert.equal(agySpeedOf('byok-deep-cccccc', 'ultrafast', fallback), 'standard');
+  assert.equal(agySpeedOf('gemini-4-neon', 'fast', fallback), 'standard');
+
+  assert.equal(wireModelOf('byok-gpt-6.2-sol-aaaaaa', 'ultrafast', fallback), 'byok-gpt-6.2-sol-222222');
+  assert.equal(wireModelOf('byok-gpt-6.2-sol-aaaaaa-none', 'fast', fallback), 'byok-gpt-6.2-sol-111111-none');
+  assert.equal(wireModelOf('byok-gpt-6.3-astra-bbbbbb', 'ultrafast', fallback), 'byok-gpt-6.3-astra-333333');
+  assert.equal(wireModelOf('byok-gpt-6.2-sol-222222', 'standard', fallback), 'byok-gpt-6.2-sol-aaaaaa', '回到 Standard 发本体');
+  assert.equal(wireModelOf('byok-deep-cccccc', 'fast', fallback), 'byok-deep-cccccc');
+  assert.equal(wireModelOf('gemini-4-neon', 'ultrafast', fallback), 'gemini-4-neon');
+  assert.equal(wireModelOf('byok-gpt-6.2-sol-aaaaaa', 'ultrafast', []), 'byok-gpt-6.2-sol-aaaaaa', '清单还没到：按本体发');
 });
 
 test('filterSlashCommands：仅在首行斜杠词前缀激活，支持前缀优先与描述匹配', () => {
@@ -594,6 +654,11 @@ test('bridge 工具的审批文案：看得清要动什么、落在哪（终端�
   assert.equal(k('media', { action: 'models', kind: 'video' }).verb, '查媒体模型');
   assert.equal(k('ui', { action: 'open', page: 'settings' }).verb, '带你去');
   assert.equal(k('sessions', { action: 'start', title: '跑评测' }).verb, '另开 Claude 会话');
+  // 派给别家：按入参 agent 写（缺省 Claude，文案同原来）
+  assert.equal(k('sessions', { action: 'start', agent: 'codex', title: '跑评测' }).verb, '另开 Codex 会话');
+  assert.equal(k('sessions', { action: 'start', agent: 'agy', title: '跑评测' }).verb, '另开 Antigravity 会话');
+  assert.match(k('sessions', { action: 'start', agent: 'dimensio', title: 'x' }).note, /dimensio 分页/);
+  assert.equal(k('sessions', { action: 'start', agent: 'gemini', title: 'x' }).verb, '另开 Claude 会话', '认不出的当 Claude');
   assert.equal(k('sessions', { action: 'read', to: 'sub' }).verb, '读取会话汇报');
   // bridge 操作：审批卡那一行带参数
   assert.match(k('call', { op: 'routines.create', args: { name: '晨报' } }).detail, /routines\.create .*晨报/);
@@ -881,4 +946,124 @@ test('normalizeHistoryMessages：用户历史图片支持服务端路径与 base
   ], 's1');
   assert.equal(deduped[0].text, '核对');
   assert.deepEqual(deduped[0].atts.map((a) => a.name), ['shot.png', 'gone.png', 'doc.pdf']);
+});
+
+test('中途插话：会话协作转来的留下 relay 与 source；用户自己插的话形状不变', () => {
+  const turn = createEmptyAssistantTurn({ sessionId: 's' });
+  applyAgyStreamEvent(turn, { type: 'steer', id: 'u1', text: '再改一下', atts: [] });
+  assert.deepEqual({ ...turn.blocks[0] }, { type: 'steer', id: 'u1', text: '再改一下', atts: [] });
+  const source = { agent: 'codex', sessionId: 'cx-1', title: '跑测试', name: 'tests', relation: 'child', callId: 'call_12345678', kind: 'report' };
+  applyAgyStreamEvent(turn, { type: 'steer', id: 'u2', text: '（这条由 bridge 自动转来，不是用户本人发的。）…', atts: [], relay: true, source });
+  assert.equal(turn.blocks[1].relay, true);
+  assert.deepEqual(turn.blocks[1].source, source);
+  applyAgyStreamEvent(turn, { type: 'steer', id: 'u3', text: 'x', relay: true });
+  assert.equal(turn.blocks[2].source, null, '没带来源时界面从信封里读');
+});
+
+test('spawnTargetOf：只有开成了的 start_session 合进派出卡；在跑、失败、发消息、认不出目标的仍是步骤行', async () => {
+  const { spawnTargetOf } = await import('./logic.js');
+  const start = (extra = {}) => ({ name: 'mcp_bridge_sessions', status: 'completed', args: { action: 'start', agent: 'codex', title: '审查接口契约', prompt: '只审不改' }, output: '已在 Codex 开了会话「审查接口契约」（id: cx-42），回报会自动转回这里。', ...extra });
+  assert.deepEqual(spawnTargetOf(start()), { agent: 'codex', sessionId: 'cx-42', title: '审查接口契约' });
+  // 旧的单独工具名、缺省是 Claude
+  assert.deepEqual(spawnTargetOf({ name: 'mcp_bridge_start_session', status: 'completed', args: { title: '写文案' }, output: 'id: c-7' }), { agent: 'claude', sessionId: 'c-7', title: '写文案' });
+  assert.equal(spawnTargetOf(start({ status: 'in_progress', output: '' })), null, '还在跑');
+  assert.equal(spawnTargetOf(start({ status: 'failed' })), null, '失败');
+  assert.equal(spawnTargetOf(start({ args: { action: 'send', to: 'cx-42', message: 'hi' } })), null, '发消息不算');
+  assert.equal(spawnTargetOf({ name: 'run_command', kind: 'execute', status: 'completed', command: 'echo id: x' }), null);
+  // 历史里没有结果：按父子关系找标题对得上的子会话；找不到就不算开成（仍是步骤行）
+  const links = [{ id: 'cx-42', agent: 'codex', parent: 'agy-1', parentAgent: 'agy', title: '审查接口契约' }];
+  assert.deepEqual(spawnTargetOf(start({ output: '' }), { sid: 'agy-1', links }), { agent: 'codex', sessionId: 'cx-42', title: '审查接口契约' });
+  assert.equal(spawnTargetOf(start({ output: '' }), { sid: 'agy-1', links: [] }), null);
+  // 结果里只有调用号（会话还没开出来）
+  assert.equal(spawnTargetOf(start({ output: '已派出 id: call_0a1b2c3d' }), { sid: 'agy-1', links: [] }), null);
+});
+
+test('spawnTargetOf：服务端回「没有开 / 没能开」不算（里面的 id 是项目）；taken 里认走的会话不再认', async () => {
+  const { spawnTargetOf } = await import('./logic.js');
+  const tool = (output, extra = {}) => ({ name: 'mcp_bridge_sessions', status: 'completed', args: { action: 'start', agent: 'codex', title: '审查' }, output, ...extra });
+  assert.equal(spawnTargetOf(tool('没有开：这个文件夹不在项目里（id: proj-1）')), null);
+  assert.equal(spawnTargetOf(tool('没能开 Codex 会话：额度用完了')), null);
+  assert.equal(spawnTargetOf(tool('id: cx-1', { status: 'error' })), null, '工具行出错');
+  const links = [
+    { id: 'cx-2', agent: 'codex', parent: 'agy-1', parentAgent: 'agy', title: '审查', at: 2 },
+    { id: 'cx-1', agent: 'codex', parent: 'agy-1', parentAgent: 'agy', title: '审查', at: 1 },
+  ];
+  assert.equal(spawnTargetOf(tool(''), { sid: 'agy-1', links, taken: new Set() }).sessionId, 'cx-1', '取最早的那条');
+  assert.equal(spawnTargetOf(tool(''), { sid: 'agy-1', links, taken: new Set(['cx-1']) }).sessionId, 'cx-2');
+  assert.equal(spawnTargetOf(tool(''), { sid: 'agy-1', links, taken: new Set(['cx-1', 'cx-2']) }), null);
+});
+
+// —— 派出卡的取数：真跑逻辑（哪些步骤并进卡、哪些留在步骤里、步骤数怎么变）——
+const sessTool = (tid, { title = '审查', status = 'completed', output = '', action = 'start' } = {}) => ({
+  type: 'tool', toolCallId: tid,
+  tool: { toolCallId: tid, name: 'mcp_bridge_sessions', status, args: { action, agent: 'codex', title }, output },
+});
+const readTool = (tid) => ({ type: 'tool', toolCallId: tid, tool: { toolCallId: tid, name: 'read_file', kind: 'read', status: 'completed', args: {} } });
+const asMsg = (blocks) => ({ role: 'assistant', blocks, toolsById: Object.fromEntries(blocks.filter((b) => b.type === 'tool').map((b) => [b.toolCallId, b.tool])) });
+// Message.svelte 的分段：连续的思考 / 工具并成一个步骤段，正文单独一段（这里只留这两种）
+const segsOf = (blocks) => {
+  const out = [];
+  blocks.forEach((blk, bi) => {
+    if (blk.type === 'text') { out.push({ kind: 'text', key: 't' + bi }); return; }
+    const last = out[out.length - 1];
+    if (last && last.kind === 'steps') last.items.push({ bi, blk });
+    else out.push({ kind: 'steps', key: 's' + bi, items: [{ bi, blk }] });
+  });
+  return out;
+};
+
+test('spawnPlan：整条会话照先后逐个认——前面消息里认走的会话，后面同标题的调用不再认到；在跑 / 失败 / 没开成 / 发消息的不认', async () => {
+  const { spawnPlan } = await import('./logic.js');
+  const links = [
+    { id: 'cx-1', agent: 'codex', parent: 'agy-1', parentAgent: 'agy', title: '审查', at: 1 },
+    { id: 'cx-2', agent: 'codex', parent: 'agy-1', parentAgent: 'agy', title: '审查', at: 2 },
+  ];
+  const messages = [
+    { role: 'user', text: '开两个审查' },
+    asMsg([sessTool('t1'), readTool('r1'), sessTool('t2', { status: 'failed' })]),
+    { role: 'user', text: '再开一个' },
+    asMsg([sessTool('t3'), sessTool('t4', { status: 'in_progress' }), sessTool('t5', { action: 'send' }), sessTool('t6', { output: '没有开：（id: p-1）' }), sessTool('t7')]),
+  ];
+  const plan = spawnPlan(messages, { sid: 'agy-1', links });
+  assert.deepEqual([...plan.entries()].map(([k, v]) => [k, v.sessionId]), [['1:t1', 'cx-1'], ['3:t3', 'cx-2']], 't7 同标题，两条都被认走了就不认');
+  assert.deepEqual([...spawnPlan(messages, { sid: 'agy-1', links, upTo: 1 }).keys()], ['1:t1'], 'upTo 之后的不看');
+  // 结果里写着 id 的直接认，也算认走——后面按标题找的不会再认到它
+  const withId = [asMsg([sessTool('a', { output: '已开（id: cx-1）' }), sessTool('b')])];
+  assert.deepEqual([...spawnPlan(withId, { sid: 'agy-1', links }).values()].map((v) => v.sessionId), ['cx-1', 'cx-2']);
+});
+
+test('pullSpawns：开成了的拿出步骤段合成一张派出卡，挂在第一个所在那一段之后；没开成的留在步骤里，步骤数跟着少；拿空的段不留', async () => {
+  const { spawnPlan, pullSpawns } = await import('./logic.js');
+  const links = [{ id: 'cx-1', agent: 'codex', parent: 'agy-1', parentAgent: 'agy', title: '审查', at: 1 }];
+  const blocks = [
+    { type: 'thinking', text: '想' }, sessTool('t1'), readTool('r1'), sessTool('t2', { status: 'failed', title: '别的' }),
+    { type: 'text', text: '派好了' },
+    sessTool('t3', { output: 'id: cx-9' }),
+    { type: 'text', text: '又派了一个' },
+  ];
+  const msgs = [asMsg(blocks)];
+  const plan = spawnPlan(msgs, { sid: 'agy-1', links });
+  const { segments, rows } = pullSpawns(segsOf(blocks), (blk) => plan.get('0:' + blk.toolCallId) || null);
+  assert.deepEqual(rows.map((r) => r.sessionId), ['cx-1', 'cx-9']);
+  assert.deepEqual(segments.map((s) => (s.kind === 'steps' ? `steps:${s.items.length}` : s.kind)), ['steps:3', 'out', 'text', 'text'],
+    '第一段 4 步剩 3 步（思考、读文件、没开成的那次），卡在它后面；只有 t3 的那一段拿空了不留');
+  assert.deepEqual(segments[0].items.map((it) => it.bi), [0, 2, 3]);
+  assert.equal(segments[0].key, 's0', '段的键不变');
+  // 一个都没开成：原样返回（同一个数组），没有卡
+  const none = segsOf([readTool('r'), sessTool('x', { status: 'in_progress' })]);
+  const same = pullSpawns(none, () => null);
+  assert.equal(same.segments, none);
+  assert.deepEqual(same.rows, []);
+});
+
+test('agyTitleAllowed：agy 自己起的名只写到没改过名、不是被派活开出来的会话上；这一行还没有时看父子关系', async () => {
+  const { agyTitleAllowed } = await import('./logic.js');
+  const links = [{ id: 'a-2', agent: 'agy', parent: 'c-1', parentAgent: 'claude', title: '核对首页计数' }, { id: 'cx-1', agent: 'codex', parent: 'a-9', parentAgent: 'agy' }];
+  assert.equal(agyTitleAllowed({ title: 'Untitled' }, 'a-1', links), true);
+  assert.equal(agyTitleAllowed(null, 'a-1', links), true, '不在列表里、也不是被派活开出来的');
+  assert.equal(agyTitleAllowed({ customTitle: '我改的' }, 'a-1', links), false);
+  assert.equal(agyTitleAllowed({ familyTitle: '核对首页计数' }, 'a-2', []), false);
+  assert.equal(agyTitleAllowed(null, 'a-2', links), false, '还不在列表里，但父子关系里它是被派活开出来的');
+  assert.equal(agyTitleAllowed({ title: '核对首页计数' }, 'a-2', links), false, '在跑表插的占位行不带 familyTitle');
+  assert.equal(agyTitleAllowed(null, 'cx-1', links), true, '别家的子会话不算');
 });

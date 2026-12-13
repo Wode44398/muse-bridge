@@ -50,9 +50,28 @@ export function foldProgressEvent(prev, next) {
   if (!out.lastTool && prev.lastTool) out.lastTool = prev.lastTool;
   if (!out.summary && prev.summary) out.summary = prev.summary;
   if (!out.usage && prev.usage) out.usage = prev.usage;
+  if (!out.rate && prev.rate) out.rate = prev.rate;   // 输出速度（tok-rate.mjs）：前端只在有值时覆盖 → 取最近一条有值的
   if (Array.isArray(next.progress)) out.progress = mergeSnapshot(prev.progress, next.progress, at);
   else if (Array.isArray(prev.progress)) out.progress = prev.progress;
   return out;
+}
+
+// 输出速度帧只看最新一条：主线程的 rate（整个缓冲一条）、子 agent 的 task_rate（每个 taskId 一条）。
+// 一轮几分钟就是几百条，重放时逐条播没有意义；删旧的、新的放队尾（前端对这两种帧只做覆盖写）。
+export function bufferLatestRate(gen, obj) {
+  if (!obj || (obj.type !== 'rate' && obj.type !== 'task_rate')) return false;
+  const key = obj.type === 'rate' ? 'rate' : 'task_rate:' + (obj.taskId || '');
+  let last = gen.__latestRate;
+  if (!last) {
+    last = new Map();
+    Object.defineProperty(gen, '__latestRate', { value: last, enumerable: false, writable: true });
+  }
+  const prev = last.get(key);
+  const i = prev ? gen.events.lastIndexOf(prev) : -1;
+  if (i >= 0) gen.events.splice(i, 1);
+  gen.events.push(obj);
+  last.set(key, obj);
+  return true;
 }
 
 // genEmit 用：把 task_progress 折进 gen.events。返回 true = 已处理（调用方别再 push）。

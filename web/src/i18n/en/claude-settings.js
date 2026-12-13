@@ -87,12 +87,12 @@ export default {
   '其它会话发来的消息': 'Messages from other sessions',
   '同一台机器上别的 Claude 会话（官方 Claude Desktop、终端或这里的其它会话）发给这里的消息': 'Messages sent here by other Claude sessions on the same machine (Claude Desktop, the terminal, or other sessions here)',
   '跟随 Claude 默认': 'Claude default',
-  '会问你的模式下直接接收；绕过权限时、或对方的权限模式和这里不一致时，暂存等你确认': 'Accepted in modes that ask you first. Held for your review while bypassing permissions, or when the sender’s permission mode differs from this one.',
+  '在会询问的权限模式下直接接收；绕过权限时，或对方的权限模式与这里不一致时，暂存待确认': 'Accepted in modes that ask you first. Held for your review while bypassing permissions, or when the sender’s permission mode differs from this one.',
   '一律直接接收，对方的话会马上开一轮': 'Always accepted. The message starts a turn right away.',
-  '一律暂存，等你点接收才投递': 'Always held until you choose to deliver it.',
+  '一律暂存，确认接收后才投递': 'Always held until you choose to deliver it.',
   '一律拒收': 'Always declined.',
   '直接接收': 'Accept',
-  '暂存等我确认': 'Hold for my review',
+  '暂存待确认': 'Hold for confirmation',
   '拒收': 'Decline',
   '分支前缀': 'Branch prefix',
   '新会话工作树分支名的前缀，如 claude/<名字>': 'Prefix for the worktree branches of new sessions, as in claude/<name>',
@@ -131,6 +131,8 @@ export default {
   '使用电池时也保持唤醒': 'Keep awake on battery power',
   '允许绕过权限模式': 'Allow bypass permissions mode',
   '允许自动模式': 'Allow auto mode',
+  '允许注册用户使用自动模式': 'Allow auto mode for registered users',
+  '注册用户的 Claude 也能选「自动」，由官方安全检查判断每一步；仍只能在自己的文件夹里操作。绕过权限只有管理员能用': 'Registered users can pick Auto too; the safety check reviews each step and they stay inside their own folder. Bypass permissions remains admin-only.',
   // 服务端校验报错（branchPrefixError，前端 tr() 显示）
   '用 1–40 个字母、数字或 . _ -，以字母或数字开头': 'Use 1–40 letters, numbers, or . _ -, starting with a letter or number',
   '这个前缀留给受保护分支': 'This prefix is reserved for protected branches',
@@ -186,6 +188,7 @@ export default {
   '睡眠 唤醒 电池 keep awake sleep battery': 'keep awake sleep battery power',
   '绕过 权限 bypass permissions': 'bypass permissions',
   '自动模式 权限 auto mode': 'auto mode permissions',
+  '注册用户 成员 自动模式 权限 member auto mode': 'registered users members auto mode permissions',
   '调试 反馈 harness debug feedback': 'debug harness feedback',
   '定时 计划任务 routines': 'routines schedule',
 
@@ -203,8 +206,12 @@ export default {
   '没改成，到 设置 › Claude 里改。': 'Couldn’t change it. Change it in Settings → Claude.',
 
   // —— 分类型通知（lib/notify.js notifyKind）——
-  'Claude 需要你批准': 'Claude needs your approval',
-  'Claude 在等你回答': 'Claude is waiting for your answer',
-  '有一个操作在等你批准': 'An action is waiting for your approval',
-  '有一个问题在等你选择': 'A question is waiting for your answer',
+  'Claude · 待批准': 'Claude · Awaiting approval',
+  'Claude · 待回复': 'Claude · Awaiting reply',
+  '有一项操作待批准': 'An action is awaiting approval',
+  '有一个问题待回复': 'A question is awaiting your reply',
+  // 运行速度开关（Claude 设置 · 常用，这台设备）
+  '运行速度': 'Token speed',
+  '状态行、子 agent 与工作流面板显示每秒输出 token 数（tok/s）': 'Show output tokens per second (tok/s) in the status line, subagents and workflow panels',
+  'tok/s token 速度 吞吐 每秒 生成速度 speed throughput': 'tok/s token speed throughput per second generation rate',
 };

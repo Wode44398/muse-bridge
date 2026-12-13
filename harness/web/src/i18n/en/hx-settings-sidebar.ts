@@ -187,7 +187,6 @@ export default {
   "移到这里": "Move here",
   "删除会话": "Delete session",
   "确认删除会话": "Tap again to delete session",
-  "dimensio::等你": "Needs input",
   "昨天": "Yesterday",
 
   // ── 顶栏（TopBar） ──

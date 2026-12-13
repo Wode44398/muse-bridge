@@ -334,6 +334,8 @@ export function dispatchPick(req) {
 export const dispatchBound = (sid) => (smartActive() ? dispatch.boundAccount(sid) : '');
 /** 这个会话主线程在用的号（用量弹层按它显示）；智能分派没开 / 还没分派过 → ''。 */
 export const dispatchSessionAccount = (sid) => (smartActive() && sid ? dispatch.sessionAccount(sid) : '');
+/** 这个会话（或新对话，sid 空）下一条用 model 发出去主线程大概落在哪个号（只读预估，用量弹层用）→ { acct, bound }；智能分派没开 / 不认识的模型 → null。 */
+export const dispatchPreviewAccount = (sid, model) => (smartActive() && model ? dispatch.preview({ sid, model }) : null);
 export const dispatchBegin = (task) => { if (task) dispatch.begin(task); };
 export const dispatchEnd = (task) => { if (task) dispatch.end(task); };
 // 用量与读数在代理开着时一律记（不只智能分派）：计量先学起来，切到智能分派时估计已经有了。

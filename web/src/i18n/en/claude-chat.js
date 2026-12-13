@@ -208,6 +208,9 @@ export default {
   '每周': 'Weekly',
   '每周 · {label}': 'Weekly · {label}',
   '额度 · {key}': 'Usage limit · {key}',
+  '预计': 'expected',
+  '按所选模型预计分到这个号': 'Expected account for the selected model',
+  '自定义 API 模型按服务方计费，不占订阅额度': "Custom API models are billed by the provider and don't use plan limits",
   '用量': 'Usage',
   '查看用量': 'View usage',
   '发一条消息后显示上下文用量': 'Send a message to see context usage',
@@ -478,4 +481,11 @@ export default {
   '自动·难': 'Auto · Hard',
   '自动·常规': 'Auto · Standard',
   '自动·机械': 'Auto · Light',
+  // 运行速度（tok/s）：状态行、工作流卡与详情、子 agent 行的悬停说明
+  '输出速度': 'Output speed',
+  '输出速度 · 本轮平均 {n} tok/s': 'Output speed · {n} tok/s average this turn',
+  '全部 agent 合计输出速度（最近 12 秒）· 峰值 {peak} tok/s': 'Combined output of all agents (last 12 s) · peak {peak} tok/s',
+  '全部 agent 合计输出速度 · 全程平均 · 峰值 {peak} tok/s': 'Combined output of all agents · average over the run · peak {peak} tok/s',
+  '这个 agent 的平均输出速度（含首字前等待）': "This agent's average output speed (includes time to first token)",
+  '平均输出速度（含首字前等待）': 'Average output speed (includes time to first token)',
 };

@@ -389,7 +389,7 @@ const TPL_CHAT_HTML = String.raw`<!doctype html>
     else if (ev.type === 'text') { if (!cur) cur = add('assistant', 'Claude', ''); cur.body.textContent += ev.text; log.scrollTop = log.scrollHeight; }
     else if (ev.type === 'tool' && ev.status === 'start') { add('note', '', '正在用 ' + ev.name + '…'); cur = null; }
     // 页面不能代批：提示去 Claude 分页
-    else if (ev.type === 'approval') add('note', '', 'Claude 在等你批准，去 Claude 分页处理');
+    else if (ev.type === 'approval') add('note', '', 'Claude 有待批准的操作，请到 Claude 分页处理');
     else if (ev.type === 'done') { if (!cur && ev.ok && ev.result) add('assistant', 'Claude', ev.result); cur = null; $('stop').hidden = true; }
     // kind:'stream' = 订阅被切断（撤销了对话权限、插件停用……），SDK 不再重连：清掉，下次发送后重新订
     else if (ev.type === 'error') { add('err', '', ev.message || ev.kind); $('stop').hidden = true; if (ev.kind === 'stream') off = null; }

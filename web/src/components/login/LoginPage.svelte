@@ -48,9 +48,15 @@
   let picked = false;
   $effect(() => { if (!picked && mode === 'login' && me.features?.multiUser === false) untrack(() => { mode = 'token'; }); });
   onMount(() => { if (!isOffline()) loadAuthProviders(); });
-  $effect(() => pushBackLayer(close));
+  $effect(() => pushBackLayer(back, { name: 'login' }));
 
   function close() { if (!loginPage.finishing) ui.loginOpen = false; }
+  // 系统返回：人自己点进去的另一种登录方式（令牌 / 扫码）先退回开头摆着的那一种，再按才收起登录页
+  function back() {
+    const base = me.features?.multiUser === false ? 'token' : 'login';
+    if (picked && (mode === 'token' || mode === 'qr') && mode !== base && !busy) { setMode(base); return; }
+    close();
+  }
   async function setMode(m) {
     if (m === mode) return;
     picked = true;

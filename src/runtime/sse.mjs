@@ -2,6 +2,10 @@
 // All branches (chat, veo, music, attach) share the same response headers and
 // the same heartbeat shape — keep them here so a tweak only happens in one place.
 
+// 演出台（src/stage/sse-tap.mjs）在演出实例里挂上：给每条连接编号、每个事件带 id 行。普通实例永远是 null。
+let tap = null;
+export function _setSseTap(t) { tap = t || null; }
+
 export function writeSseHeaders(res) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -9,10 +13,11 @@ export function writeSseHeaders(res) {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
+  if (tap) tap.open(res);
 }
 
 export function sseWrite(res, obj) {
-  if (res && !res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`);
+  if (res && !res.writableEnded) res.write(tap ? tap.frame(res, obj) : `data: ${JSON.stringify(obj)}\n\n`);
 }
 
 // 心跳间隔：所有 SSE（对话 / attach / 事件总线 bus.mjs / dock 终端）共用这一个数。

@@ -9,8 +9,8 @@ import { saveWsSession, takeWsSession, touchWsSession, clearWsSession, claimInit
 test('独立分页那一份：记下能读回，取过仍在', () => {
   clearWsSession();
   saveWsSession({ abs: '/srv/ws/a', names: ['x.mp4'], top: 120 });
-  assert.deepEqual(takeWsSession(), { abs: '/srv/ws/a', names: ['x.mp4'], top: 120 });
-  assert.deepEqual(takeWsSession(), { abs: '/srv/ws/a', names: ['x.mp4'], top: 120 });
+  assert.deepEqual(takeWsSession(), { abs: '/srv/ws/a', names: ['x.mp4'], top: 120, walked: 0 });
+  assert.deepEqual(takeWsSession(), { abs: '/srv/ws/a', names: ['x.mp4'], top: 120, walked: 0 });
 });
 
 test('带键的现场：按键分开、取过即删，不碰独立分页那一份', () => {
@@ -19,7 +19,7 @@ test('带键的现场：按键分开、取过即删，不碰独立分页那一�
   saveWsSession({ abs: '/srv/ws/videos', names: [], top: 40 }, 'agy|/srv/ws|t3');
   saveWsSession({ abs: '/srv/ws/docs' }, 'claude|/srv/ws|ws');
   assert.equal(takeWsSession('codex|/srv/ws|t3'), null);
-  assert.deepEqual(takeWsSession('agy|/srv/ws|t3'), { abs: '/srv/ws/videos', names: [], top: 40 });
+  assert.deepEqual(takeWsSession('agy|/srv/ws|t3'), { abs: '/srv/ws/videos', names: [], top: 40, walked: 0 });
   assert.equal(takeWsSession('agy|/srv/ws|t3'), null);
   assert.equal(takeWsSession('claude|/srv/ws|ws').abs, '/srv/ws/docs');
   assert.equal(takeWsSession().abs, '/srv/ws/root');
@@ -45,4 +45,11 @@ test('只开一次：同一个挂载键第二次不再开，换了定位目标�
   assert.equal(claimInitialOpen('agy|/srv/ws|t8'), true);
   assert.equal(claimInitialOpen(''), true);
   assert.equal(claimInitialOpen(''), true);
+});
+
+test('人往里走了几层跟着现场一起记：重挂后返回键照样能退那几层', () => {
+  saveWsSession({ abs: '/srv/ws/a/b', top: 0, walked: 2 }, 'claude|/srv/ws|ws');
+  assert.equal(takeWsSession('claude|/srv/ws|ws').walked, 2);
+  saveWsSession({ abs: '/srv/ws/a', walked: -3 }, 'k');
+  assert.equal(takeWsSession('k').walked, 0, '负数当 0');
 });

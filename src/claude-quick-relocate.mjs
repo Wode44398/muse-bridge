@@ -72,20 +72,24 @@ export async function relocateSavedQuick(ctx, dir, { name, busy = new Set(), rel
   for (let i = 2; existsSync(to); i++) to = path.join(root, `${stem}-${i}`);
   const newSlug = encodeCwd(to);
 
+  // 先挪工作目录、后改 transcript 目录名（12-07）：工作目录里常有会话起的 vite / 守护脚本占着（Windows 上
+  // EBUSY），挪不动就什么都没碰过。原先顺序相反：transcript 先改了名、工作目录 EBUSY、回滚又静默失败，
+  // 项目 path 还在旧处而 transcript 落在新 slug 下——会话列表里整个项目的对话全部「不见了」。
+  const pairs = slugs.map((s) => [path.join(base, s), path.join(base, newSlug + s.slice(oldSlug.length))]);
+  const clash = pairs.find(([, b]) => existsSync(b));
+  if (clash) { console.warn('[quick] 存好的工作空间没挪成（原地保留）: 目标会话目录已存在：' + clash[1]); return null; }
+  try { moveDir(from, to); }
+  catch (e) { console.warn('[quick] 存好的工作空间没挪成（原地保留）:', e?.message || e); return null; }
   const moved = [];
-  const rollback = () => { for (const [a, b] of moved.reverse()) { try { renameSync(b, a); } catch {} } };
   try {
-    for (const s of slugs) {
-      const a = path.join(base, s);
-      const b = path.join(base, newSlug + s.slice(oldSlug.length));
-      if (existsSync(b)) throw new Error('目标会话目录已存在：' + b);
-      renameSync(a, b);
-      moved.push([a, b]);
-    }
-    moveDir(from, to);
+    for (const [a, b] of pairs) { renameSync(a, b); moved.push([a, b]); }
   } catch (e) {
-    rollback();
-    console.warn('[quick] 存好的工作空间没挪成（原地保留）:', e?.message || e);
+    let ok = true;
+    for (const [a, b] of moved.reverse()) {
+      try { renameSync(b, a); } catch (re) { ok = false; console.error('[quick] 回滚 transcript 目录失败，需手动改回:', b, '->', a, re?.message || re); }
+    }
+    try { moveDir(to, from); } catch (re) { ok = false; console.error('[quick] 回滚工作目录失败，需手动改回:', to, '->', from, re?.message || re); }
+    console.warn(`[quick] 存好的工作空间没挪成（${ok ? '已回滚' : '回滚不完整'}）:`, e?.message || e);
     return null;
   }
 

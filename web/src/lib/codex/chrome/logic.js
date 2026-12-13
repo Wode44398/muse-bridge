@@ -27,6 +27,38 @@ export function groupSessions(projects = [], sessions = []) {
   return [...out, ...rest];
 }
 
+/**
+ * 侧栏里的工作组块（分页里的工作组，数据层见 lib/collab/pages.svelte.js 与 pagesCore.js 的三条约定）：
+ * 交给 planPage('codex', …) 的文件夹表——侧栏的【全部】项目，照侧栏的先后，每个带它【全部】线程的 id（约定 ①：先套摆法）。
+ * 认不出来的那几组（known 为假：项目被删了、别的号建的）没有项目 id 也没有目录，不会是协作空间。
+ */
+export function sideFolders(groups = []) {
+  return groups.map((g) => ({
+    ...(g.known && g.id ? { id: g.id } : {}),
+    ...(g.known && g.path ? { path: g.path } : {}),
+    ids: g.sessions.map((s) => s.id),
+  }));
+}
+
+/**
+ * 每个项目要画的东西：plans = planPage 给的那一份（与 groups 等长）；arrange = pagesCore.arrangeRows。
+ * → groups 的每一项多带 space（这个项目所在的协作空间，不是协作空间为 null——文件夹行出不出标识看它）
+ *   和 items（[{ kind: 'group', gid, key, row } | { kind: 'row', key, row }]：块算一行，锚点那条线程原位换成块，
+ *   收进块里的其余线程不画，本页没有线程参与、正在活动的组排在最前）。
+ * 搜索时（searching 为真）不套摆法：搜的是线程标题，结果照原来一条条列出来，块不参加。
+ * 没开协作、不是协作空间的项目：space 为 null，items 就是原来的线程列表（逐条、同样的键）。
+ */
+export function arrangeSide(groups = [], plans = [], arrange, { searching = false } = {}) {
+  return groups.map((g, i) => {
+    const plan = plans[i] || null;
+    const space = plan ? plan.space || null : null;
+    const items = !searching && plan && typeof arrange === 'function'
+      ? arrange(plan, g.sessions, (s) => s && s.id)
+      : g.sessions.map((s) => ({ kind: 'row', key: String(s.id), row: s }));
+    return { ...g, space, items };
+  });
+}
+
 /** 侧栏搜索：标题或项目名里有关键字就算命中（不分大小写）。q 空 = 全命中。 */
 export function matches(session, groupName, q) {
   const k = String(q || '').trim().toLowerCase();
@@ -98,36 +130,89 @@ export function toggleFolded(list = [], key) {
   return list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
 }
 
-/* ---------------- 首页标志：发第一句时 `_` 飞下去 ---------------- */
+/* ---------------- 首页标志：发第一句时整朵云收成思考小球 ---------------- */
 
-// 标志的 viewBox 是 149..567（418 单位）；下划线 370.0–436.7，y = 408.7，笔画 24
-const VB = 418, VB0 = 149, UL_X0 = 370.021, UL_X1 = 436.706, UL_Y = 408.738, UL_W = 24;
+// 标志 viewBox 149..567（418 单位），中心 (358, 358)。云的轮廓 = 起点 + 14 段三次贝塞尔（CodexLogo 里的官方线稿原样），
+// 沿路径方向（屏幕坐标）角度单调递增：四个大瓣、四个小瓣，瓣与瓣之间一个凹角。
+export const LOGO_VB = 418;
+export const LOGO_C = 358;
+export const CLOUD_D = 'M247.429 247.43C257.73 208.911 292.871 180.543 334.638 180.543C359.555 180.543 382.115 190.64 398.449 206.964C405.906 204.97 413.743 203.905 421.829 203.905C471.681 203.906 512.096 244.32 512.096 294.173C512.096 302.259 511.031 310.096 509.037 317.553C525.361 333.887 535.458 356.446 535.458 381.364C535.458 423.131 507.09 458.271 468.571 468.572C458.271 507.091 423.131 535.459 381.364 535.459C356.446 535.459 333.886 525.362 317.552 509.037C310.095 511.031 302.258 512.097 294.172 512.097C244.319 512.097 203.906 471.682 203.906 421.829C203.906 413.743 204.969 405.905 206.963 398.448C190.639 382.115 180.543 359.555 180.543 334.638C180.543 292.871 208.91 257.73 247.429 247.43Z';
+export const GLYPH_GT = 'M276.533 309.154L303.468 357.831C304.433 359.575 304.412 361.698 303.414 363.423L276.533 409.854';
+export const GLYPH_UL = 'M436.706 408.738H370.021';
 
-/** 标志的盒子（视口坐标 {left, top, width}）→ 下划线那一笔的盒子 { x, y, w, h }。 */
-export function underscoreBox(logo) {
-  const k = (logo.width || 0) / VB;
+/** 只有 M / C / Z 的路径 → { start:[x, y], segs:[[c1x, c1y, c2x, c2y, x, y], …] }。 */
+export function parseCubic(d) {
+  const nums = (String(d).match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) || []).map(Number);
+  const segs = [];
+  for (let i = 2; i + 6 <= nums.length; i += 6) segs.push(nums.slice(i, i + 6));
+  return { start: nums.slice(0, 2), segs };
+}
+
+const f2 = (n) => Math.round(n * 100) / 100;
+/** 拼回路径字符串。两头命令个数一样（M + n×C + Z），CSS 的 d 才能逐帧插值。 */
+export function cubicPath({ start, segs }) {
+  return `M${f2(start[0])} ${f2(start[1])}` + segs.map((s) => 'C' + s.map(f2).join(' ')).join('') + 'Z';
+}
+
+/** 绕中心按 k 缩放整条路径。 */
+export function scaleCubic(p, k, c = LOGO_C) {
+  const m = (v) => c + (v - c) * k;
+  return { start: p.start.map(m), segs: p.segs.map((s) => s.map(m)) };
+}
+
+/**
+ * 同样结构（同样多段）的正圆：每个端点落在原端点的方向上、半径 r，控制点按圆弧 4/3·tan(Δ/4)·r 放在切线上。
+ * 端点方向不变，变形时每个瓣是径向松开，不会转着拧过去。
+ */
+export function circleLike(p, r, c = LOGO_C) {
+  const pts = [p.start, ...p.segs.map((s) => [s[4], s[5]])];
+  const th = pts.map(([x, y]) => Math.atan2(y - c, x - c));
+  for (let i = 1; i < th.length; i++) while (th[i] <= th[i - 1]) th[i] += 2 * Math.PI;
+  const at = (a) => [c + r * Math.cos(a), c + r * Math.sin(a)];
+  const segs = [];
+  for (let i = 0; i < p.segs.length; i++) {
+    const a0 = th[i], a1 = th[i + 1], k = (4 / 3) * Math.tan((a1 - a0) / 4) * r;
+    const [x0, y0] = at(a0), [x1, y1] = at(a1);
+    segs.push([x0 - k * Math.sin(a0), y0 + k * Math.cos(a0), x1 + k * Math.sin(a1), y1 - k * Math.cos(a1), x1, y1]);
+  }
+  return { start: at(th[0]), segs };
+}
+
+// 收成小球时的尺寸（viewBox 单位）：外壳描边 20.6（= 原件 41.2 宽描边被蒙版只留里半边），
+// 影子不用蒙版，改成居中描边、轮廓往里收半个笔画；收成的圆外径 132，核长到 118、压进外壳那一圈里，两条抗锯齿的边不并排、不留缝。
+export const MORPH = { stroke: 20.6, inset: 0.938, disc: 132, core: 118 };
+
+/** 变形两头的路径：云（往里收半个笔画）→ 同结构的正圆（描边中线半径 = 外径 − 半个笔画）。 */
+export function morphPaths() {
+  const cloud = parseCubic(CLOUD_D);
   return {
-    x: logo.left + (UL_X0 - VB0) * k,
-    y: logo.top + (UL_Y - VB0) * k - (UL_W / 2) * k,
-    w: (UL_X1 - UL_X0) * k + UL_W * k,
-    h: UL_W * k,
+    from: cubicPath(scaleCubic(cloud, MORPH.inset)),
+    to: cubicPath(circleLike(cloud, MORPH.disc - MORPH.stroke / 2)),
   };
 }
 
-/** `_` 从标志飞到小球的关键帧：先往上抛一点、缩成小球，再落到目标。from / to 都是同一坐标系里的 { x, y, w, h }。 */
-export function underscoreFlight(from, to, opacity = 0.3) {
-  const sx = from.x + from.w / 2, sy = from.y + from.h / 2;
-  const ex = to.x + to.w / 2, ey = to.y + to.h / 2;
-  const dx = ex - sx, dy = ey - sy;
-  const lift = Math.min(70, Math.abs(dy) * 0.35 + 24);
-  return {
-    start: { left: sx, top: sy, w: from.w, h: from.h },
-    frames: [
-      { transform: 'translate(-50%,-50%)', width: from.w + 'px', height: from.h + 'px', borderRadius: from.h / 2 + 'px', opacity: String(opacity), easing: 'cubic-bezier(.3,0,.25,1)' },
-      { transform: `translate(calc(-50% + ${dx * 0.32}px), calc(-50% + ${dy * 0.32 - lift}px))`, width: '12px', height: '12px', borderRadius: '6px', opacity: '1', offset: 0.42, easing: 'cubic-bezier(.45,0,.2,1)' },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`, width: to.w + 'px', height: to.h + 'px', borderRadius: to.h / 2 + 'px', opacity: '1' },
-    ],
-  };
+/**
+ * 小球从 from 飞到 to（同一坐标系里的中心点 {x, y}）的关键帧：二次贝塞尔走一道往上鼓的缓弧，
+ * 位置、大小各按自己的曲线（ease / easeScale：t → 进度），一起采样成 n+1 帧（帧间线性，动画本身用 linear）。
+ * 返回 [{ x, y, s }]（相对 from 的位移与缩放）。bend = 弧往外鼓多少（占直线距离的比例）。
+ */
+export function arcFrames(from, to, { n = 24, bend = 0.2, s0 = 1, s1 = 0.25, ease = (t) => t, easeScale = (t) => t } = {}) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  // 两条法线里挑朝上的那条（同高时朝右）：先往上走、再顺着弧收进落点
+  let px = -dy / dist, py = dx / dist;
+  if (py > 0 || (py === 0 && px < 0)) { px = -px; py = -py; }
+  const cx = dx / 2 + px * bend * dist, cy = dy / 2 + py * bend * dist;
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const u = ease(i / n), v = 1 - u;
+    out.push({
+      x: 2 * v * u * cx + u * u * dx + 0,
+      y: 2 * v * u * cy + u * u * dy + 0,
+      s: s0 + (s1 - s0) * easeScale(i / n),
+    });
+  }
+  return out;
 }
 
 /* ---------------- 窄栏几页 ---------------- */

@@ -8,7 +8,7 @@
   import { t, tc } from '../../../lib/i18n.js';
   import { layout } from '../../../lib/layout.svelte.js';
   import { openPreview, previewIsOpen, vertexAssetItem as vxItem } from '../../../lib/preview.svelte.js';
-  import { studio, mediaSrc, closeFocus, rerun, retryJob, continueActions, modelLabelOf } from '../../../modules/studio/media.svelte.js';
+  import { studio, mediaSrc, closeFocus, rerun, retryJob, resumeJob, continueActions, modelLabelOf } from '../../../modules/studio/media.svelte.js';
   import { layerCount } from '../../../modules/studio/layers.js';
   import { showToast } from '../../../lib/toast.svelte.js';
   import { edgeFade } from '../../../modules/studio/edge.js';
@@ -351,7 +351,7 @@
             </div>
           {/if}
           {#if errTurn && !devTurn}
-            <ErrCard error={errTurn.error || errJob?.error || ''} page="image" prompt={errTurn.prompt || ''} onretry={errJob ? () => retryJob(errJob) : null} />
+            <ErrCard error={errTurn.error || errJob?.error || ''} page="image" prompt={errTurn.prompt || ''} onretry={errJob ? () => retryJob(errJob) : null} onresume={errJob?.resumable ? () => resumeJob(errJob) : null} upstreamId={errJob?.upstreamId || ''} />
           {/if}
           {#if shown.prompt}<div class="sf-prompt sel-text" class:open={promptOpen} role="button" tabindex="0" aria-expanded={promptOpen}
             onclick={() => (promptOpen = !promptOpen)} onkeydown={(e) => { if (e.key === 'Enter') promptOpen = !promptOpen; }}>{shown.prompt}</div>{/if}

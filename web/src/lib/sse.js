@@ -22,6 +22,9 @@
 import { authHeaders } from './api.js';
 import { apiUrl, noteNetFail } from './server.js';
 import { t } from './i18n.js';
+import { trackConn } from './connDebug.js';
+import { openSharedAttach } from './chat/attachShare.js';
+import { noteSseId, noteSseClosed, stageActive } from './stage.js';
 
 const DEFAULT_RECONNECT_TIMEOUT_MS = 5 * 60 * 1000;
 const isHeartbeat = (line) => line.charCodeAt(0) === 58; // ':'
@@ -79,19 +82,21 @@ async function withDeadline(signal, ms, task) {
 
 // Split an SSE buffer on blank lines, collect `data:` payloads, JSON-parse, emit.
 // Returns the unconsumed tail.
-function drain(buf, onEvent) {
+// id 行只有演出实例会发（<连接>:<序号>，见 lib/stage.js）：事件交给处理函数之后再记，录制器据此判断这个视口追平了没有。
+function drain(buf, onEvent, ids) {
   let i;
   while ((i = buf.indexOf('\n\n')) >= 0) {
     const frame = buf.slice(0, i);
     buf = buf.slice(i + 2);
-    let data = '';
+    let data = '', id = '';
     for (const raw of frame.split('\n')) {
       const line = raw.charCodeAt(raw.length - 1) === 13 ? raw.slice(0, -1) : raw; // strip \r
       if (!line || isHeartbeat(line)) continue;
       if (line.startsWith('data:')) data += line.slice(5).replace(/^ /, '');
+      else if (line.startsWith('id:')) id = line.slice(3).trim();
     }
-    if (!data) continue;
-    try { onEvent(JSON.parse(data)); } catch { /* ignore malformed frame */ }
+    if (data) { try { onEvent(JSON.parse(data)); } catch { /* ignore malformed frame */ } }
+    if (id) { if (ids) ids.add(id.slice(0, id.lastIndexOf(':'))); noteSseId(id); }
   }
   return buf;
 }
@@ -104,14 +109,19 @@ export async function pump(res, onEvent, signal, onByte) {
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
-  for (;;) {
-    if (signal.aborted) { try { await reader.cancel(); } catch {} return 'aborted'; }
-    let chunk;
-    try { chunk = await reader.read(); }
-    catch { return 'ended'; } // network drop mid-stream
-    if (onByte) onByte();
-    if (chunk.done) { drain(buf + '\n\n', onEvent); return 'ended'; }
-    buf = drain(buf + dec.decode(chunk.value, { stream: true }), onEvent);
+  const ids = new Set();   // 这条连接在演出实例里的编号（普通实例一直是空的）
+  try {
+    for (;;) {
+      if (signal.aborted) { try { await reader.cancel(); } catch {} return 'aborted'; }
+      let chunk;
+      try { chunk = await reader.read(); }
+      catch { return 'ended'; } // network drop mid-stream
+      if (onByte) onByte();
+      if (chunk.done) { drain(buf + '\n\n', onEvent, ids); return 'ended'; }
+      buf = drain(buf + dec.decode(chunk.value, { stream: true }), onEvent, ids);
+    }
+  } finally {
+    if (ids.size) noteSseClosed(ids);
   }
 }
 
@@ -312,9 +322,15 @@ export function startChat(params, handlers, opts) {
         }
       }
       if (!res.ok || !res.body) throw Object.assign(new Error('chat HTTP ' + res.status), { status: res.status });
+      const doneConn = trackConn(scope ? `${scope}:chat` : 'chat', sessionId || params.agent || '');
       w.touch();
-      const how = await pump(res, emit, ctrl.signal, w.touch);
-      w.release();
+      let how = 'ended';
+      try {
+        how = await pump(res, emit, ctrl.signal, w.touch);
+      } finally {
+        w.release();
+        doneConn(how);
+      }
       if (how === 'aborted') return;
       if (!done) await recover();            // clean end without `done` → recover
     } catch (e) {
@@ -420,9 +436,15 @@ export function startChat(params, handlers, opts) {
           // from the start (without the clear, text/tools would render twice).
           // 重新挂上的这条同样要看门：手机反复切后台时，卡住的往往正是 attach 流。
           const aw = watch(() => res.__attemptAbort?.());
+          const doneAtt = trackConn(scope ? `${scope}:attach` : 'attach', sessionId || '');
           aw.touch();
-          const how = await pump(res, emit, ctrl.signal, aw.touch);
-          aw.release();
+          let how = 'ended';
+          try {
+            how = await pump(res, emit, ctrl.signal, aw.touch);
+          } finally {
+            aw.release();
+            doneAtt(how);
+          }
           if (how === 'aborted' || done) return;
           continue; // dropped again mid-attach → re-probe and retry
         }
@@ -490,33 +512,82 @@ export async function resumeActive(handlers, opts) {
     let clock = null;                        // 断开后才起表；「醒着的时限」，冻结/断网不计入
     try {
       for (let attempt = 1; !done && !ctrl.signal.aborted; attempt++) {
-        let res;
-        try {
-          res = await withDeadline(ctrl.signal, clock ? reconnectLimit - clock.since() : reconnectLimit, (signal) => openAttach(signal, scope, session));
+        // 带 session 的跨窗口镜像（Antigravity / Codex）：经 attachShare（Web Locks + BroadcastChannel）
+        // 合并为 1 条 /api/*/attach，避免双窗口各连一条把 HTTP/1.1 连接槽占满。
+        if (session) {
+          const shareCtrl = linkAbort(ctrl.signal);
+          const openScoped = (sid, parentCtrl) => withDeadline(
+            parentCtrl.signal,
+            clock ? reconnectLimit - clock.since() : reconnectLimit,
+            (signal) => openAttach(signal, scope, sid),
+          );
+          const opened = await openSharedAttach(session, shareCtrl, {
+            scope: scope || 'default',
+            openFetch: openScoped,
+            pumpFn: pump,
+            watchFn: watch,
+            trackConn: (kind, target) => trackConn(scope ? `${scope}:${kind}` : kind, target),
+            skipShare: stageActive(),
+          });
+          if (ctrl.signal.aborted || opened.status === 'aborted') return;
+          if (opened.status === 'empty') return;
+          if (opened.status === 'auth') throw opened.error || Object.assign(new Error('attach auth'), { status: 401 });
+          if (opened.status === 'unreachable') {
+            const error = opened.error;
+            if (error?.code === 'RECONNECT_TIMEOUT') throw error;
+            if (!clock) clock = wakeClock();
+            if (clock.since() >= reconnectLimit) throw reconnectTimeoutError();
+            handlers.onReconnecting && handlers.onReconnecting(attempt);
+            const left = reconnectLimit - clock.since();
+            if (!(await delay(Math.min(700 * attempt, 5000, left), ctrl.signal))) return;
+            continue;
+          }
+          if (clock) { clock.release(); clock = null; }
+          const endInfo = await new Promise((resolve) => {
+            opened.start(
+              (ev) => {
+                if (ev.type !== 'attach') emit(ev);
+                else handlers.onEvent && handlers.onEvent(ev);
+              },
+              (info) => resolve(info || {}),
+            );
+          });
+          if (endInfo.aborted || ctrl.signal.aborted || done || endInfo.terminal) return;
+        } else {
+          let res;
+          try {
+            res = await withDeadline(ctrl.signal, clock ? reconnectLimit - clock.since() : reconnectLimit, (signal) => openAttach(signal, scope, session));
+          }
+          catch (error) {
+            if (error?.status === 401 || error?.status === 403) throw error;
+            if (error?.code === 'RECONNECT_TIMEOUT') throw error;
+            if (!clock) clock = wakeClock();
+            if (clock.since() >= reconnectLimit) throw reconnectTimeoutError();
+            handlers.onReconnecting && handlers.onReconnecting(attempt);
+            const left = reconnectLimit - clock.since();
+            if (!(await delay(Math.min(700 * attempt, 5000, left), ctrl.signal))) return;
+            continue;
+          }
+          // 204：服务端这个会话已经没有缓冲了（跑完 60s 就清）。直接 return 会把半截
+          // 内容当成最终答案——真实结局由 finally 的 onEnded 交给上层读 transcript 定。
+          if (!res) return;
+          if (clock) { clock.release(); clock = null; }
+          // 重开会话/镜像挂上来的这条流同样看门：它恰恰是「切后台再回来」最常挂死的一条。
+          const rw = watch(() => res.__attemptAbort?.());
+          const doneAtt = trackConn(scope ? `${scope}:attach` : 'attach', session || '');
+          rw.touch();
+          let how = 'ended';
+          try {
+            how = await pump(res, (ev) => {
+              if (ev.type !== 'attach') emit(ev);
+              else handlers.onEvent && handlers.onEvent(ev);
+            }, ctrl.signal, rw.touch);
+          } finally {
+            rw.release();
+            doneAtt(how);
+          }
+          if (how === 'aborted' || done) return;
         }
-        catch (error) {
-          if (error?.status === 401 || error?.status === 403) throw error;
-          if (error?.code === 'RECONNECT_TIMEOUT') throw error;
-          if (!clock) clock = wakeClock();
-          if (clock.since() >= reconnectLimit) throw reconnectTimeoutError();
-          handlers.onReconnecting && handlers.onReconnecting(attempt);
-          const left = reconnectLimit - clock.since();
-          if (!(await delay(Math.min(700 * attempt, 5000, left), ctrl.signal))) return;
-          continue;
-        }
-        // 204：服务端这个会话已经没有缓冲了（跑完 60s 就清）。直接 return 会把半截
-        // 内容当成最终答案——真实结局由 finally 的 onEnded 交给上层读 transcript 定。
-        if (!res) return;
-        if (clock) { clock.release(); clock = null; }
-        // 重开会话/镜像挂上来的这条流同样看门：它恰恰是「切后台再回来」最常挂死的一条。
-        const rw = watch(() => res.__attemptAbort?.());
-        rw.touch();
-        const how = await pump(res, (ev) => {
-          if (ev.type !== 'attach') emit(ev);
-          else handlers.onEvent && handlers.onEvent(ev);
-        }, ctrl.signal, rw.touch);
-        rw.release();
-        if (how === 'aborted' || done) return;
 
         // A resumed mobile stream can drop again after the page has re-opened.
         // Keep probing/re-attaching just like a newly submitted turn instead of
@@ -538,12 +609,17 @@ export async function resumeActive(handlers, opts) {
           // 已结束的缓冲重放：正常几十毫秒就完；同样看门，免得半开 socket 把
           // 「补全最后一段答案」这步永久挂住（表现同样是停在思考中）。
           const fw = watch(() => finalRes.__attemptAbort?.());
+          const doneFinal = trackConn(scope ? `${scope}:attach` : 'attach', session || '');
           fw.touch();
-          await pump(finalRes, (ev) => {
-            if (ev.type !== 'attach') emit(ev);
-            else handlers.onEvent && handlers.onEvent(ev);
-          }, ctrl.signal, fw.touch);
-          fw.release();
+          try {
+            await pump(finalRes, (ev) => {
+              if (ev.type !== 'attach') emit(ev);
+              else handlers.onEvent && handlers.onEvent(ev);
+            }, ctrl.signal, fw.touch);
+          } finally {
+            fw.release();
+            doneFinal('ended');
+          }
           return;
         }
       }

@@ -205,7 +205,7 @@ export async function buildMemoryGraph(dir) {
         text = buf.toString('utf8');
       } finally { await fh.close(); }
     } catch {}
-    notes.set(rel, { rel, mtime: st.mtimeMs, size: st.size, ...parseNote(text) });
+    notes.set(rel, { rel, mtime: st.mtimeMs, size: st.size, lines: text ? text.split(/\r?\n/).length : 0, ...parseNote(text) });
   }));
 
   // 解析表：rel（小写）/ 去扩展名的 rel / 文件名 / frontmatter name → rel
@@ -305,7 +305,8 @@ export async function buildMemoryGraph(dir) {
     meta[n.rel] = {
       label: label.get(n.rel) || n.h1 || n.fm.name || path.posix.basename(n.rel).replace(/\.md$/i, ''),
       title: n.h1 || '', name: n.fm.name || '', description: plain(n.fm.description || ''), type: n.fm.type || '',
-      hook: hook.get(n.rel) || '', mtime: n.mtime, size: n.size,
+      hook: hook.get(n.rel) || '', mtime: n.mtime, size: n.size, lines: n.lines,
+      by: String(n.fm.last_edited_by || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24),
       out: n.out.filter((l) => l.to).length + n.wout.filter((w) => w.to).length, in: backs.get(n.rel) || 0,
       dead: n.dead,
     };
@@ -314,6 +315,40 @@ export async function buildMemoryGraph(dir) {
     tree, files: meta, links, rootRel,
     stats: { files: notes.size, indexed: placed.size, unindexed: loose.length, dead, links: links.length },
   };
+}
+
+// —— 正文搜索（记忆板的搜索框：标题、钩子前端自己搜，这里只管正文）——
+// 按文件 mtime 缓存正文；一个词在一篇里命中就给一段前后文。→ [{ rel, snip }]（最多 200 篇）
+const textCache = new Map();   // abs → { mtime, text }
+const TEXT_CACHE_MAX = 6000;
+export async function searchMemoryText(dir, q) {
+  const root = path.resolve(dir);
+  const needle = String(q || '').trim().toLowerCase();
+  if (!needle) return [];
+  const out = [];
+  for (const abs of await walkMd(root)) {
+    let st;
+    try { st = await fsp.stat(abs); } catch { continue; }
+    let c = textCache.get(abs);
+    if (!c || c.mtime !== st.mtimeMs) {
+      let text = '';
+      try {
+        const fh = await fsp.open(abs, 'r');
+        try { const buf = Buffer.alloc(Math.min(st.size, READ_CAP)); await fh.read(buf, 0, buf.length, 0); text = buf.toString('utf8'); }
+        finally { await fh.close(); }
+      } catch { continue; }
+      c = { mtime: st.mtimeMs, text, low: text.toLowerCase() };
+      if (textCache.size >= TEXT_CACHE_MAX) textCache.delete(textCache.keys().next().value);
+      textCache.set(abs, c);
+    }
+    const at = c.low.indexOf(needle);
+    if (at < 0) continue;
+    const a = Math.max(0, at - 24);
+    const snip = (a ? '…' : '') + c.text.slice(a, at + needle.length + 64).replace(/\s+/g, ' ').trim();
+    out.push({ rel: toPosix(path.relative(root, abs)), snip });
+    if (out.length >= 200) break;
+  }
+  return out;
 }
 
 // 目录键 → 真实路径（键是有损的：分隔符、空格、点都成了 '-'）。从盘符起逐层在盘上找：这一层里哪个子目录名

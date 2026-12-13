@@ -106,3 +106,19 @@ test("O8 随会话落盘、读回；读回之后主状态的钩子还接着这�
   assert.deepEqual(sessionUsage(id).map((r) => `${r.task}:${r.input}`), ["main:50", "workflow:900"]);
   assert.equal(Object.keys(sessionRecord(session)!.usage ?? {}).length, 2, "落盘的记录里带着");
 });
+
+test("账本逐小时分桶：每次请求落在 UTC 纪元小时的桶里，读回保留（坏桶丢掉），给界面的行不带分桶", () => {
+  const l: UsageLedger = {};
+  const h = 490000;
+  addUsage(l, { provider: "anthropic", model: "c", task: "main", input: 100, output: 10, cacheRead: 60, cacheWrite: 30 }, h * 3600000 + 5);
+  addUsage(l, { provider: "anthropic", model: "c", task: "main", input: 50, output: 5, cacheRead: 40, cacheWrite: 0 }, h * 3600000 + 3599999);
+  addUsage(l, { provider: "anthropic", model: "c", task: "main", input: 7, output: 1, cacheRead: 0, cacheWrite: 0 }, (h + 1) * 3600000);
+  const row = l["anthropic|c|main"];
+  assert.deepEqual(row.hours, { [h]: [150, 15, 100, 30, 2], [h + 1]: [7, 1, 0, 0, 1] });
+  assert.equal(row.calls, 3);
+  const back = sanitizeLedger(JSON.parse(JSON.stringify({ ...l, x: { ...row, hours: { ...row.hours, nope: [1, 2, 3, 4, 5], [h + 2]: "bad" } } })));
+  assert.deepEqual(back["anthropic|c|main"].hours, row.hours);
+  assert.deepEqual(back.x.hours, row.hours, "非小时的键、不是数组的值丢掉");
+  assert.ok(ledgerRows(l).every((r) => !("hours" in r)), "界面的行不带分桶");
+  assert.ok(l["anthropic|c|main"].hours, "ledgerRows 不改原账本");
+});

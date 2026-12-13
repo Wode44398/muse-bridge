@@ -1,30 +1,37 @@
 <script>
-  // 扩展中心 ·「功能扩展」：bridge 的插件（服务端 src/plugins/，接口 /api/plugins*）。四个区：
-  //   插件市场    官方市场（/api/plugins/market，签过名的索引）里还没装的插件，置顶；有更新时页顶列出来——只提示，点了才装。
-  //              内置功能也可以换上市场版（盖住内置实现，详情里「恢复内置版」换回）；装的插件可以「回退」到回收区里的上一版。
-  //              「社区」切换看社区市场（任何人投稿、只有自动检查）：卡片、详情、风险确认、发布面板在 ext/market/，这里只接线。
-  //   Agent      （原来这一页就是它）Media Studio / Codex / dimensio 三个 agent 扩展（原 ModulesPanel：装卸、更新、agent 总开关）；
-  //   功能       随 bridge 发布、默认开着的内置功能（定时任务、分享链接、设备、手机操控、内置浏览器……）按分类排，逐项开关；
-  //   第三方插件  装的 zip / 登记的本机目录：开关、重新加载、卸载，「添加」上传 zip 或填本机目录。
+  // 扩展中心 ·「功能扩展」：bridge 的插件（服务端 src/plugins/，接口 /api/plugins*）。按使用频率从上往下：
+  //   （提示）    改动待重启、插件可更新——有才出现。
+  //   已安装的插件 装的 zip / 登记的本机目录 / 从市场装的：开关、点进详情；「添加」菜单在标题行右边（上传 zip、登记本机目录、从 GitHub 安装）。
+  //   分页扩展    Media Studio / Codex / Antigravity / dimensio，装没装都在这一节（plugins/ModuleTiles）：装好的是开关，没装的是「+」。
+  //   插件市场    官方 / 社区市场里还没装的插件；切换并进标题行。内置功能也可以换上市场版；装的插件可以「回退」到上一版。
+  //              社区条目的卡片、详情、风险确认、发布面板在 ext/market/，这里只接线。
+  //   bridge 自带 随 bridge 装好的内置功能，收在页底一个默认折起的抽屉里（plugins/BuiltinDrawer）；
+  //              折着也会把失败、待重启、可更新的那几行露出来。
+  // 列表里的东西换了位置（装上、卸掉、市场切换、提示出现）都走 FLIP：留下来的从旧位置滑到新位置，同一个插件从市场卡片飞进已安装。
   // 点卡片推入详情：状态、按插件 schema 自动生成的配置表单、来源信息与操作。热插件开关 / 改配置当场生效；
   // restart 插件只落盘，顶部出现「有改动等重启生效」。改动经总线 plugins.changed 推给所有在线页面（App 据此重拉 /api/auth，
   // 入口按开关显隐）——这里也听它，别的设备改了就重拉。
   // 插件的显示位：状态块、动作按钮、托管子进程（看日志）、入站回调地址；配置表单在 PluginForm（按 schema 自动生成）。
   // 插件页面：ui.settings 嵌在详情里（PluginFrame，不透明源 iframe），ui.panel 是设置里单独一页（lib/pluginPanels）；
   // 手机 App 一律交给原生另起的干净 WebView（App 的原生桥会注入所有帧，不能嵌在主页面里）。
-  import { untrack } from 'svelte';
+  import { untrack, onDestroy } from 'svelte';
   import { api, authHeaders } from '../../lib/api.js';
   import { apiUrl } from '../../lib/server.js';
   import { busOn } from '../../lib/bus.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { t, tc, tr, isEn, locale } from '../../lib/i18n.js';
-  import { ui } from '../../lib/state.svelte.js';
+  import { ui, me } from '../../lib/state.svelte.js';
   import { extensionsNav } from '../../lib/extensionsNav.svelte.js';
+  import { M } from '../../lib/files/wsMotion.js';
+  import { flip } from './plugins/flip.js';
+  import { glyph } from './plugins/cats.js';
+  import { Modules } from './plugins/modules.svelte.js';
+  import ModuleTiles from './plugins/ModuleTiles.svelte';
+  import BuiltinDrawer from './plugins/BuiltinDrawer.svelte';
   import { openApp, appByKey, appIconUrl } from '../../lib/pluginApps.svelte.js';
   import { pluginUi } from '../../lib/pluginUi.svelte.js';
   import { pluginIcon } from '../../lib/pluginIcons.js';
   import { ic } from './icons.js';
-  import ModulesPanel from '../ModulesPanel.svelte';
   import PluginForm from './PluginForm.svelte';
   import PluginFrame from './PluginFrame.svelte';
   import { openPluginStandalone, inAndroidApp, plText } from '../../lib/pluginPanels.svelte.js';
@@ -40,37 +47,59 @@
 
   const errMsg = (e) => tr((e?.body && typeof e.body === 'object' ? e.body.error : typeof e?.body === 'string' ? e.body : '') || e?.message || String(e));
 
-  // 分类：顺序即展示顺序
-  const CATS = [
-    { key: 'agent-tools', label: t('Claude 的工具'), g: '<path d="M14.6 5.4a3.6 3.6 0 0 0-4.7 4.7l-5.4 5.4a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3.6 3.6 0 0 0 4.7-4.7l-2.2 2.2-2.3-.3-.3-2.3z"/>' },
-    { key: 'automation', label: t('自动化'), g: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.2l2.8 1.6"/>' },
-    { key: 'devices', label: t('设备与手机'), g: '<rect x="3.5" y="5" width="12" height="9" rx="1.5"/><path d="M7 18.5h5M9.5 14v4.5"/><rect x="16.5" y="9" width="4.5" height="9.5" rx="1.2"/>' },
-    { key: 'sharing', label: t('分享'), g: '<path d="M10.5 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-.8.8"/><path d="M13.5 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l.8-.8"/>' },
-    { key: 'integration', label: t('对接'), g: '<path d="M9 3.5V8M15 3.5V8"/><path d="M7 8h10v3.2a5 5 0 0 1-10 0z"/><path d="M12 16.2v4.3"/>' },
-    { key: 'network', label: t('网络与访问'), g: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.3 2.3 3.4 5 3.4 8s-1.1 5.7-3.4 8c-2.3-2.3-3.4-5-3.4-8S9.7 6.3 12 4z"/>' },
-    { key: 'appearance', label: t('外观'), g: '<path d="M12 4a8 8 0 1 0 0 16c1.2 0 1.8-.8 1.5-1.8-.4-1.1.3-2.2 1.5-2.2H17a3 3 0 0 0 3-3A8 8 0 0 0 12 4z"/><circle cx="8" cy="11" r="1"/><circle cx="11" cy="7.8" r="1"/><circle cx="15" cy="8.6" r="1"/>' },
-    // 应用：插件市场 / 已装列表里 category: 'app' 的一类，字形是四格应用图标
-    { key: 'app', label: tc('插件', '应用'), g: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>' },
-    { key: 'system', label: t('系统'), g: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/>' },
-  ];
-  const PLUGIN_G = '<path d="M10 4.5a1.8 1.8 0 1 1 3.6 0H17a1.4 1.4 0 0 1 1.4 1.4v3.3a1.8 1.8 0 1 0 0 3.6v3.3A1.4 1.4 0 0 1 17 17.5h-3.3a1.8 1.8 0 1 0-3.6 0H7a1.4 1.4 0 0 1-1.4-1.4v-3.4a1.8 1.8 0 1 1 0-3.6V5.9A1.4 1.4 0 0 1 7 4.5z"/>';
-  const glyph = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CATS.find((c) => c.key === p.category)?.g || PLUGIN_G}</svg>`;
+  // 分类与字形在 plugins/cats.js（和「bridge 自带」抽屉共用）
   const SOURCE = { builtin: t('内置'), module: t('agent 扩展'), installed: t('已安装'), local: t('本机目录') };
   // 插件的名称 / 说明 / 面板标题：英文界面优先用插件自带的英文词条（locales/en.json，lib/pluginPanels 的 plText），没有再 tr(中文)
   const pName = (p) => (p ? plText(p, 'name', p.name || p.id) : '');
   const pDesc = (p) => (p ? plText(p, 'description', p.description || '') : '');
   const pPanelTitle = (p) => plText(p, 'ui.panel.title', isEn() && p?.ui?.panel?.titleEn ? p.ui.panel.titleEn : p?.ui?.panel?.title || p?.name || '');
 
+  // ═══ 列表的 FLIP ═══
+  // 列表里带 data-fk 的叶子（标题行、说明、卡片、提示块、抽屉）：数据一变，留下来的从旧位置滑到新位置（plugins/flip.js，同 wsMotion 的 M.flip，只动 transform，跑在合成器上），
+  // 新来的浮现，走掉的在原地淡出。市场卡片和已装卡片用同一个键（pl:<id>），装上 / 卸掉时就是同一张卡飞过去。
+  // 列表藏着（在看详情）时不动画，直接换。
+  let listEl = $state();
+  const leaves = () => (listEl ? listEl.querySelectorAll('[data-fk]') : []);
+  function enterFx(el, j) {
+    M.play(el, [{ opacity: 0, transform: 'translateY(8px) scale(.985)' }, { opacity: 1, transform: 'none' }],
+      { duration: 300, easing: M.EA.out, delay: 80 + Math.min(j, 8) * 32, fill: 'backwards' });
+  }
+  // 走掉的：克隆一份钉在原位淡出（脱离布局，不占位、不挡别人补位）
+  function exitFx(el, r) {
+    if (!listEl || !r.width) return;
+    const box = listEl.getBoundingClientRect();
+    const c = el.cloneNode(true);
+    c.removeAttribute('data-fk');
+    Object.assign(c.style, { position: 'absolute', left: r.left - box.left + 'px', top: r.top - box.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', zIndex: '2' });
+    listEl.appendChild(c);
+    M.done(M.play(c, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: 160, easing: M.EA.in, fill: 'forwards' })).then(() => c.remove());
+  }
+  function flipList(mutate, { lift = '' } = {}) {
+    if (!listEl || listEl.offsetParent === null || M.reduced) { mutate(); return; }
+    // 飞过去的那张（lift）：路上托起一点（放大 2.5%）、落位放下，压在别的卡片上面
+    const res = flip(leaves, mutate, { spring: 'soft', enter: enterFx, exit: exitFx, lift });
+    const f = lift && res.moved.find((el) => el.dataset.fk === lift);
+    if (f) { f.classList.add('pp-flying'); setTimeout(() => f.classList.remove('pp-flying'), 760); }
+  }
+
   // ═══ 数据 ═══
   let data = $state(null);
   let loadErr = $state('');
   async function load() {
-    try { data = await api.get('/api/plugins'); loadErr = ''; }
+    // 第一次拉到直接摆上（进页不演入场），之后的变化才走 FLIP
+    try { const r = await api.get('/api/plugins'); if (!data) data = r; else flipList(() => { data = r; }); loadErr = ''; }
     catch (e) { loadErr = errMsg(e); }
   }
   load();
+  // 分页扩展：数据与动作在 plugins/modules.svelte.js，没装的出卡片、装好的进抽屉
+  const mods = new Modules({ toast: (m, e) => toast(m, e), confirm: (o) => confirm(o) });
+  mods.mutate = (fn) => flipList(fn);
+  // agent 名单变了（别处拨了开关 / 别的设备改了，App 经总线 agents.changed 刷 me）就重拉，开关状态别停在旧值
+  $effect(() => { JSON.stringify(me.agents); untrack(() => mods.load()); });
+  onDestroy(() => mods.stop());
   $effect(() => busOn((ev) => {
-    if (ev?.type === 'plugins.changed') untrack(() => { load(); loadMarket(); });
+    if (ev?.type === 'plugins.changed') untrack(() => { load(); loadMarket(); mods.load(); });
+    else if (ev?.type === 'modules.job') untrack(() => mods.onJob(ev));
     else if (ev?.type === 'plugins.market') untrack(() => loadMarket());
     // 插件状态块 / 子进程状态实时更新（ctx.status.refresh、子进程起停）
     else if (ev?.type === 'plugins.status' && data) untrack(() => {
@@ -81,34 +110,34 @@
     // 页面权限授予 / 撤销（授权框、别的设备、这里的「撤销」）：正看着这个插件的详情就重拉
     else if (ev?.type === 'plugins.grants') untrack(() => { if (selId && ev.plugin === selId && pagePerms) loadGrants(selId); });
   }));
-  const apply = (r) => { if (r && Array.isArray(r.plugins)) data = { plugins: r.plugins, restartPending: !!r.restartPending }; };
+  const apply = (r, o) => { if (r && Array.isArray(r.plugins)) flipList(() => { data = { plugins: r.plugins, restartPending: !!r.restartPending }; }, o); };
 
   const builtins = $derived((data?.plugins || []).filter((p) => p.source === 'builtin'));
   const thirdParty = $derived((data?.plugins || []).filter((p) => p.source === 'installed' || p.source === 'local'));
   // 已装的第三方插件里 category: 'app' 的单独归进「应用」一组，其余照旧一格格排
   const thirdApps = $derived(thirdParty.filter((p) => p.category === 'app'));
   const thirdRest = $derived(thirdParty.filter((p) => p.category !== 'app'));
-  const groups = $derived(CATS.map((c) => ({ ...c, items: builtins.filter((p) => p.category === c.key) }))
-    .concat([{ key: '_other', label: t('其他'), items: builtins.filter((p) => !CATS.some((c) => c.key === p.category)) }])
-    .filter((g) => g.items.length));
   const nameOf = (id) => { const p = (data?.plugins || []).find((x) => x.id === id); return p ? pName(p) : id; };
 
+  // 卡片 / 详情的状态：标签（只有它带颜色）+ 一句中性的说明。err / warn 给详情页的状态块用
   function footOf(p) {
-    if (revokedOf(p)) return { text: t('已被社区市场下架'), err: true };
-    if (p.status === 'error') return { text: t('出错：{reason}', { reason: tr(p.error || '') }), err: true };
-    if (p.pendingRestart) return { text: p.enabled ? (p.active ? t('重启后生效') : t('重启后开启')) : t('重启后关闭'), warn: true };
-    if (p.status === 'blocked') return { text: t('缺依赖：{names}', { names: p.blockedBy.map(nameOf).join('、') }), warn: true };
-    if (p.problems?.length) return { text: t('配置有 {n} 项无效，已用默认值', { n: p.problems.length }), warn: true };
-    if (p.override?.pending) return { text: p.override.pending.restore ? t('重启后恢复内置版') : t('重启后换上市场版 v{v}', { v: p.override.pending.install }), warn: true };
+    if (revokedOf(p)) return { tag: t('已下架'), tone: 'crit', text: t('社区市场已下架此版本'), err: true };
+    if (p.status === 'error') return { tag: t('失败'), tone: 'crit', text: tr(p.error || ''), err: true };
+    if (p.pendingRestart) return { tag: t('待重启'), tone: 'warn', text: p.enabled ? (p.active ? t('重启后生效') : t('重启后启用')) : t('重启后关闭'), warn: true };
+    if (p.status === 'blocked') return { tag: t('缺依赖'), tone: 'warn', text: p.blockedBy.map(nameOf).join('、'), warn: true };
+    if (p.problems?.length) return { tag: t('配置无效'), tone: 'warn', text: t('{n} 项已用默认值', { n: p.problems.length }), warn: true };
+    if (p.override?.pending) return { tag: t('待重启'), tone: 'warn', text: p.override.pending.restore ? t('重启后恢复内置版') : t('重启后换用市场版 v{v}', { v: p.override.pending.install }), warn: true };
     const bits = [];
     if (p.source === 'installed' || p.source === 'local') { if (p.version) bits.push('v' + p.version); bits.push(p.market ? marketSource(p) : SOURCE[p.source]); }
-    else bits.push(p.active ? t('已开启') : t('已关闭'));
+    else bits.push(p.active ? t('已启用') : t('已关闭'));
     if (p.override?.active) bits.push(t('市场版 v{v}', { v: p.override.version }));
     const mx = mktOf(p.id);
-    if (mx?.update) return { text: bits.concat(t('有更新 v{v}', { v: mx.latest.version })).join(' · '), upd: true };
-    if (p.restart) bits.push(t('改动重启生效'));
+    if (mx?.update) return { tag: t('可更新'), tone: 'upd', text: (p.version ? ['v' + p.version + ' → v' + mx.latest.version, ...bits.slice(1)] : bits.concat('v' + mx.latest.version)).join(' · ') };
+    if (p.restart) bits.push(t('重启后生效'));
     return { text: bits.join(' · ') };
   }
+  // 详情页状态块用的那一句：「标签：说明」
+  const stateLine = (f) => (f.tag ? f.tag + '：' + f.text : f.text);
 
   let busy = $state({});
   async function toggle(p) {
@@ -192,15 +221,32 @@
     return document.scrollingElement;
   }
   let listScroll = 0;
+  let listOpened = false;          // 进详情前列表是不是已经露着（直达进来的没露过，返回时要现摆位置）
   function open(p) {
+    listOpened = !!listEl && listEl.offsetParent !== null;
     listScroll = scroller()?.scrollTop || 0;
     selId = p.id;
     queueMicrotask(() => { const sc = scroller(); if (sc) sc.scrollTop = 0; });
   }
+  // 退回列表：回到点进去之前的位置；刚看的是「bridge 自带」里的一项、而抽屉折着（直达进来的）就当场拉开、把那一行摆进视野。
+  // 那一行盖一层淡墨再退，告诉人刚才在哪。
+  let ping = $state(null), pingT = 0;
+  let drawer = $state(), drawerOpen = $state(false);
   function back() {
+    const was = sel;
     landedId = null;
     selId = null;
-    requestAnimationFrame(() => { const sc = scroller(); if (sc) sc.scrollTop = listScroll; });
+    requestAnimationFrame(() => {
+      const sc = scroller();
+      if (sc && listOpened) sc.scrollTop = listScroll;
+      if (!was) return;
+      const key = 'p:' + was.id;
+      const builtin = was.source === 'builtin';
+      const inPeek = listEl?.querySelector(`.bd-peek:not(.gone) [data-row="${key}"]`);
+      if (builtin && !inPeek && !drawerOpen) drawer?.setOpen(true, { instant: true }).then(() => drawer?.focusRow(key));
+      else if (!listOpened) (listEl?.querySelector(`[data-row="${key}"]`) || listEl?.querySelector(`[data-fk="pl:${was.id}"], [data-fk="mod:${was.id}"]`))?.scrollIntoView({ block: 'nearest' });
+      if (builtin) { clearTimeout(pingT); ping = was.id; pingT = setTimeout(() => { ping = null; }, 1300); }
+    });
   }
 
   // 直达某个插件的详情（lib/extensionsNav 的 openPluginDetail：应用页「⋯ › 插件详情」等）：挂载时和 id / seq 变化时消费。
@@ -227,6 +273,31 @@
         mkId = null; mkFrom = null;   // 正开着市场条目详情：直接换成插件详情
         if (!selId) open(p);
         else if (selId !== p.id) { selId = p.id; queueMicrotask(() => { const sc = scroller(); if (sc) sc.scrollTop = 0; }); }
+      });
+    });
+    return () => { live = false; };
+  });
+
+  // 直达「分页扩展」一节（设置总览的「添加分页」、agent 页没装时的「去扩展」）：入口先写 extensionsNav.section = 'pages'
+  // 再 openExtType('module')。这里等列表、分页数据、市场都到了——上面几节和页顶提示的高度定了——
+  // 再消费一次：把这一节的标题摆到滚动区上沿，不演滚动（刚换上来的页面，没有「从哪来」）。没带的照旧落在页顶。
+  $effect(() => {
+    if (extensionsNav.section !== 'pages') return;
+    extensionsNav.seq;
+    if (!(data || loadErr) || !(mods.data || mods.loadErr) || !(mkt || mktErr)) return;
+    let live = true;
+    queueMicrotask(() => {
+      if (!live) return;
+      untrack(() => {
+        if (extensionsNav.section !== 'pages') return;
+        extensionsNav.section = null;
+        requestAnimationFrame(() => {
+          const sc = scroller(), el = listEl?.querySelector('[data-fk="ph:mods"]');
+          if (!sc || !el) return;
+          // 上内边距之外再空 24：手机设置页的顶栏和滚动边缘的渐隐盖在滚动区上沿，比内边距还往下伸一截
+          const pad = parseFloat(getComputedStyle(sc).paddingTop) || 0;
+          sc.scrollTop = Math.max(0, Math.round(el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - pad - 24));
+        });
       });
     });
     return () => { live = false; };
@@ -290,7 +361,8 @@
       ? { title: t('取消登记「{name}」？', { name: pName(p) }), desc: t('停用并从列表里移除；目录里的文件不动，随时可以重新登记。'), yes: t('取消登记'), danger: true }
       : { title: t('卸载「{name}」？', { name: pName(p) }), desc: t('停用并移走它的程序文件（留在回收区，可找回）；它存的数据（plugin-data）不删。'), yes: t('卸载'), danger: true });
     if (!ok) return;
-    try { apply(await api.post('/api/plugins/uninstall', { id: p.id })); selId = null; toast(local ? t('已取消登记') : t('已卸载')); }
+    // 从市场装的卸掉后，市场里那张卡要回来：插件列表和市场一起换
+    try { const r = await api.post('/api/plugins/uninstall', { id: p.id }); selId = null; await applyWithMarket(r); toast(local ? t('已取消登记') : t('已卸载')); }
     catch (e) { toast(errMsg(e), true); }
   }
   // 面板：网页 / 桌面在设置里单独一页（侧栏「插件」组）；手机 App 交给原生的干净页面。
@@ -353,7 +425,16 @@
   const usd = (n) => '$' + (Number(n) || 0).toFixed(2);
   async function copyText(s) { toast((await copyToClipboard(s)) ? t('已复制') : s); }
 
-  // ═══ 添加 ═══
+  // ═══ 添加 ═══（「已安装的插件」标题行右边的菜单：上传 zip / 登记本机目录 / 从 GitHub 安装）
+  const FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8A2 2 0 0 1 5.5 6h3.6l2 2h7.4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>';
+  let addOpen = $state(false);
+  $effect(() => { if (!addOpen) return; return pushBackLayer(() => { addOpen = false; }); });
+  function onWinDown(e) { if (addOpen && !e.target.closest?.('.pp-addw')) addOpen = false; }
+  function onWinKey(e) { if (addOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); addOpen = false; } }
+  // 菜单从按钮下沿长出来：进场略带回弹，退场短、直接走（只动 transform / opacity）
+  function popIn(node, { duration = 200 } = {}) {
+    return { duration, css: (k) => `opacity:${Math.min(1, k * 1.6)};transform:translateY(${(1 - k) * -5}px) scale(${0.97 + 0.03 * k})` };
+  }
   let fileInput;
   let uploading = $state(false);
   async function upload(file) {
@@ -426,11 +507,20 @@
   let mktBusy = $state(false);
   async function loadMarket(refresh = false) {
     if (refresh) mktBusy = true;
-    try { mkt = await api.get('/api/plugins/market' + (refresh ? '?refresh=1' : '')); mktErr = ''; }
+    try { const m = await api.get('/api/plugins/market' + (refresh ? '?refresh=1' : '')); if (!mkt) mkt = m; else flipList(() => { mkt = m; }); mktErr = ''; }
     catch (e) { mktErr = errMsg(e); }
     finally { mktBusy = false; }
   }
   loadMarket();
+  // 装上 / 换版本之后：插件列表和市场一起换（同一次 FLIP），市场里那张卡和已装里新来的那张是同一个键，才飞得过去
+  async function applyWithMarket(r, o) {
+    let m = null;
+    try { m = await api.get('/api/plugins/market'); } catch {}
+    flipList(() => {
+      if (r && Array.isArray(r.plugins)) data = { plugins: r.plugins, restartPending: !!r.restartPending };
+      if (m) { mkt = m; mktErr = ''; }
+    }, o);
+  }
   // 社区一块：老服务端没有 community 字段，那就不出「官方 / 社区」切换
   const cmkt = $derived(mkt?.community || null);
   const mktAll = $derived([...(mkt?.plugins || []), ...(cmkt?.plugins || [])]);
@@ -444,7 +534,16 @@
   const mktNew = $derived((mktTab === 'community' ? cmkt?.plugins || [] : mkt?.plugins || []).filter((x) => !x.builtin && x.state === 'none'));
   // 市场分类筛选：全部 / 应用 / 其它；索引里 category: 'app' 的算应用（服务端 normalizeIndex 保留 category）；官方、社区共用
   let mktCat = $state('all');
-  const mktShown = $derived(mktCat === 'all' ? mktNew : mktNew.filter((x) => (x.category === 'app') === (mktCat === 'app')));
+  // 分类筛选只在「应用」「其它」两类都有时才出（一两个条目时筛不出什么）
+  const mktBoth = $derived(mktNew.some((x) => x.category === 'app') && mktNew.some((x) => x.category !== 'app'));
+  const mktShown = $derived(!mktBoth || mktCat === 'all' ? mktNew : mktNew.filter((x) => (x.category === 'app') === (mktCat === 'app')));
+  // 「检查更新」的悬停说明：索引第几版、上次什么时候查的（不单占一行）
+  const mktIndexLine = $derived.by(() => {
+    const m = mktTab === 'community' && cmkt ? cmkt.market : mkt?.market;
+    if (!m?.ok) return '';
+    return t('索引第 {n} 版', { n: m.seq }) + (m.checkedAt ? ' · ' + t('上次检查 {at}', { at: when(m.checkedAt) }) : '');
+  });
+  function setTab(k) { if (k !== mktTab) flipList(() => { mktTab = k; }); }
   // 应用类卡片的图标：索引只认 https 地址（服务端已滤，这里再挡一道）；加载失败的记下来退回分类字形
   let mkIconBad = $state({});
   // 社区条目不加载作者给的远程图标：没人审过，一张图就能拿到每个打开这页的人的 IP
@@ -497,8 +596,7 @@
         if (!(await confirm(ackConfirm(need, { has, down: has && x.current && cmpVer(need.version || v, x.current) < 0 })))) return;
         r = await api.post('/api/plugins/market/install', { ...body, version: need.version || v });
       }
-      apply(r);
-      await loadMarket();
+      await applyWithMarket(r, { lift: has ? '' : 'pl:' + x.id });
       const p = r.plugin;
       if (p?.override?.error) toast(tr(p.override.error), true);
       else if (p?.status === 'error') toast(t('已安装「{name}」，但启用失败：{reason}', { name: mName(x), reason: tr(p.error || '') }), true);
@@ -517,8 +615,7 @@
     busy[p.id + ':rb'] = true;
     try {
       const r = await api.post('/api/plugins/rollback', { id: p.id });
-      apply(r);
-      await loadMarket();
+      await applyWithMarket(r);
       toast(r.plugin?.pendingRestart || r.plugin?.override?.pending ? t('已换好，重启 bridge 后生效') : t('已换成 v{v}', { v: p.rollbackTo }));
     } catch (e) { toast(errMsg(e), true); }
     finally { busy[p.id + ':rb'] = false; }
@@ -528,8 +625,7 @@
     busy[p.id + ':rb'] = true;
     try {
       const r = await api.post('/api/plugins/restore-builtin', { id: p.id });
-      apply(r);
-      await loadMarket();
+      await applyWithMarket(r);
       toast(r.plugin?.pendingRestart || r.plugin?.override?.pending ? t('重启 bridge 后恢复内置版') : t('已恢复内置版'));
     } catch (e) { toast(errMsg(e), true); }
     finally { busy[p.id + ':rb'] = false; }
@@ -573,7 +669,10 @@
     if (p) open(p);
   }
 
-  // ═══ 重启 ═══（同 ModulesPanel：先交给守护进程空闲重启；没有守护进程时桌面壳退回重拉本地运行时）
+  // ═══ 重启 ═══（先交给守护进程空闲重启；没有守护进程时桌面壳退回重拉本地运行时）
+  // 改动待重启：插件的开关 / 市场版替换，加上分页扩展的装卸，合成一条提示
+  const pendingN = $derived((data?.plugins || []).filter((p) => p.pendingRestart || p.override?.pending).length + mods.pendingCount);
+  const needRestart = $derived(!!data?.restartPending || mods.restartNeeded);
   let restarting = $state(false);
   async function restart() {
     restarting = true;
@@ -587,17 +686,18 @@
   }
 </script>
 
+<svelte:window onpointerdown={onWinDown} onkeydowncapture={onWinKey} />
 <span class="pp-anchor" bind:this={anchor} aria-hidden="true"></span>
 <input bind:this={fileInput} type="file" accept=".zip" hidden onchange={(e) => { upload(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
 
 {#snippet card(p)}
   {@const f = footOf(p)}
-  <div class="cz-card" class:off={!p.active} role="button" tabindex="0" onclick={() => open(p)} onkeydown={(ev) => { if (ev.key === 'Enter') open(p); }}>
+  <div class="cz-card" class:off={!p.active} data-fk={'pl:' + p.id} role="button" tabindex="0" onclick={() => open(p)} onkeydown={(ev) => { if (ev.key === 'Enter') open(p); }}>
     <span class="cz-tile">{@html glyph(p)}</span>
     <div class="cz-body">
       <b class="cz-name">{pName(p)}</b>
       <p class="cz-desc">{pDesc(p)}</p>
-      <span class="cz-foot" class:err={f.err} class:pp-warn={f.warn} class:pp-upd-foot={f.upd}>{f.text}</span>
+      <span class="cz-foot">{#if f.tag}<i class="pp-tg {f.tone}">{f.tag}</i>{/if}{f.text}</span>
     </div>
     {#if !p.locked}
       <button class="cz-sw" class:on={p.enabled} role="switch" aria-checked={p.enabled} disabled={busy[p.id] || (!!revokedOf(p) && !p.enabled)}
@@ -628,7 +728,7 @@
     </div>
     {#if rv}<div class="cz-diag err">{t('已被社区市场下架：{reason}。已自动停用，不能再启用；可以卸载，或在社区市场里装没被下架的版本。', { reason: tr(rv.reason || t('没写原因')).replace(/[。.]$/, '') })}</div>{/if}
     {#if sel.description}<p class="cz-lead">{pDesc(sel)}</p>{/if}
-    {#if (f.err || f.warn) && !rv}<div class="pp-state" class:err={f.err}>{f.text}</div>{/if}
+    {#if (f.err || f.warn) && !rv}<div class="pp-state" class:err={f.err}>{stateLine(f)}</div>{/if}
     {#if sel.problems?.length}<div class="pp-state">{#each sel.problems as pr}<div>{tr(pr)}</div>{/each}</div>{/if}
     {#if sel.override?.error}<div class="pp-state">{tr(sel.override.error)}</div>{/if}
     <!-- 清单体检：不拒装，只提示（插件作者看的，低调些） -->
@@ -650,7 +750,7 @@
         {#if sel.override && !sel.override.pending?.restore}<button class="cz-li act danger" disabled={busy[sel.id + ':rb']} onclick={() => restoreBuiltin(sel)}><span class="cz-li-tx"><span>{t('恢复内置版')}</span><small>{t('不用市场版，换回随 bridge 发布的内置实现')}</small></span></button>{/if}
       </div>
     {/if}
-    {#if sel.locked && sel.source === 'module'}<p class="cz-note">{t('agent 扩展的开关在上面的「Agent」区（或设置里的 Agent 页）。')}</p>{/if}
+    {#if sel.locked && sel.source === 'module'}<p class="cz-note">{t('分页扩展的开关在「功能扩展」的「分页扩展」一节（或设置里的 Agent 页）。')}</p>{/if}
 
     <!-- 能力声明（清单 permissions）：展示用，不强制 -->
     {#if sel.permissions?.length}
@@ -811,19 +911,20 @@
 
 {#snippet mkCard(x)}
   {@const cm = isCommunity(x)}
-  <div class="cz-card" class:pp-cmcard={cm} role="button" tabindex="0" onclick={() => openMk(x)} onkeydown={(ev) => { if (ev.key === 'Enter') openMk(x); }}>
+  <div class="cz-card" class:pp-cmcard={cm} data-fk={'pl:' + x.id} role="button" tabindex="0" onclick={() => openMk(x)} onkeydown={(ev) => { if (ev.key === 'Enter') openMk(x); }}>
     {@render mkTile(x)}
     <div class="cz-body">
       <b class="cz-name">{mName(x)}</b>
       <p class="cz-desc">{mDesc(x)}</p>
-      <span class="cz-foot" class:pp-warn={!x.latest}>{!x.latest ? tr(x.blocked || t('这台 bridge 装不了'))
-        : cm ? '@' + (x.publisher || '?') + ' · ' + kindText(x.latest.kind)
-        : 'v' + x.latest.version + (x.author ? ' · ' + x.author : '') + (x.latest.restart ? ' · ' + t('装完重启生效') : '')}</span>
+      <span class="cz-foot">{#if !x.latest}<i class="pp-tg warn">{t('不可安装')}</i>{tr(x.blocked || t('与这台 bridge 的版本不兼容'))}
+        {:else}{cm ? '@' + (x.publisher || '?') + ' · ' + kindText(x.latest.kind)
+        : 'v' + x.latest.version + (x.author ? ' · ' + x.author : '') + (x.latest.restart ? ' · ' + t('安装后重启生效') : '')}{/if}</span>
     </div>
     {#if cm}<span class="pp-unrev">{t('未经人工审核')}</span>{/if}
     {#if x.latest}
+      <!-- 装的时候「+」原地转圈，按钮大小不变 -->
       <button class="cz-add" disabled={busy['mk:' + x.id]} title={t('安装')} aria-label={t('安装 {name}', { name: mName(x) })}
-        onclick={(ev) => { ev.stopPropagation(); mktInstall(x); }}>{@html ic('plus', 2)}</button>
+        onclick={(ev) => { ev.stopPropagation(); mktInstall(x); }}>{#if busy['mk:' + x.id]}<span class="cz-spin" data-kit-live></span>{:else}{@html ic('plus', 2)}{/if}</button>
     {/if}
   </div>
 {/snippet}
@@ -879,115 +980,134 @@
   </div>
 {/if}
 
-<!-- 列表在看详情时只藏不卸：Agent 区（ModulesPanel）不用重拉数据，返回时滚动位置也还原得回去 -->
-<div class:pp-hide={!!sel || !!mkSel}>
+<!-- 列表在看详情时只藏不卸：抽屉开没开、分页扩展的数据都留着，返回时滚动位置也还原得回去。
+     带 data-fk 的是 FLIP 的叶子（见 flipList）：卡片、标题行、说明、提示块、抽屉。 -->
+<div class="pp-list" class:pp-hide={!!sel || !!mkSel} bind:this={listEl}>
   {#if loadErr}
     <div class="cz-empty">{loadErr}</div>
   {:else if !data}
     <div class="cz-empty">{t('载入中…')}</div>
   {:else}
-    {#if data.restartPending}
-      <div class="cz-mp-banner">
-        <span>{t('有改动等重启生效')}</span>
-        <button class="cz-btn sm pri" disabled={restarting} onclick={restart}>{restarting ? t('正在重启…') : t('立即重启')}</button>
+    {#if needRestart}
+      <div class="pp-note" data-fk="note:restart" role="status">
+        <i class="pp-tg warn">{t('待重启')}</i>
+        <span class="pp-note-tx">{pendingN ? t('{n} 项改动重启 bridge 后生效', { n: pendingN }) : t('改动重启 bridge 后生效')}</span>
+        <button class="cz-btn sm pri" class:pp-busy={restarting} disabled={restarting} onclick={restart}>{t('立即重启')}</button>
       </div>
     {/if}
 
     {#if mktUpdates.length}
-      <div class="pp-upd" role="status">
-        <div class="pp-upd-h"><b>{t('{n} 个插件有更新', { n: mktUpdates.length })}</b><span>{t('只提示，不会自动装')}</span></div>
-        {#each mktUpdates as x (x.id)}
+      <div class="pp-upd" data-fk="note:upd" role="status">
+        <div class="pp-upd-h"><b>{t('{n} 个插件可更新', { n: mktUpdates.length })}</b><span>{t('仅提示，不自动安装')}</span></div>
+        {#each mktUpdates as x (x.channel + ':' + x.id)}
           <div class="pp-upd-row">
             <button class="pp-upd-tx" onclick={() => openMk(x)}>
               <span>{mName(x)}</span>
               <small>{isCommunity(x) ? t('社区') + ' · ' : ''}{x.current ? 'v' + x.current : x.builtin ? t('内置版') : ''} → v{x.latest.version}{x.latest.notes ? ' · ' + tr(x.latest.notes) : ''}</small>
             </button>
-            <button class="cz-btn sm pri" disabled={busy['mk:' + x.id]} onclick={() => mktInstall(x)}>{busy['mk:' + x.id] ? t('正在更新…') : t('更新')}</button>
+            <button class="cz-btn sm pri" class:pp-busy={busy['mk:' + x.id]} disabled={busy['mk:' + x.id]} onclick={() => mktInstall(x)}>{t('更新')}</button>
           </div>
         {/each}
       </div>
     {/if}
 
-    <h3 class="cz-h pp-mkh">{t('插件市场')} {#if mktNew.length}<span class="cz-n">{mktNew.length}</span>{/if}
-      <button class="cz-btn sm" disabled={mktBusy} onclick={() => loadMarket(true)}>{mktBusy ? t('正在检查…') : t('检查更新')}</button></h3>
-    {#if cmkt}
-      <div class="cz-chips pp-mktab" role="tablist" aria-label={t('插件市场')}>
-        {#each [['official', t('官方')], ['community', t('社区')]] as [k, label] (k)}
-          <button class="cz-chip" class:on={mktTab === k} role="tab" aria-selected={mktTab === k} onclick={() => (mktTab = k)}>{label}</button>
-        {/each}
+    <!-- ═══ 已安装的插件 ═══ -->
+    <section class="pp-sec">
+      <div class="ph" data-fk="ph:inst">
+        <h3 class="cz-h">{t('已安装的插件')} {#if thirdParty.length}<span class="cz-n">{thirdParty.length}</span>{/if}</h3>
+        <span class="grow"></span>
+        <span class="pp-addw">
+          <button class="cz-btn sm pp-addbtn" class:on={addOpen} aria-haspopup="menu" aria-expanded={addOpen} disabled={uploading || linking || ghBusy} onclick={() => (addOpen = !addOpen)}>
+            {@html ic('plus', 2)}<span>{uploading || ghBusy ? t('安装中…') : t('添加')}</span><span class="pp-chev">{@html ic('chevDown', 2)}</span>
+          </button>
+          {#if addOpen}
+            <div class="cz-pop pp-addpop" role="menu" transition:popIn>
+              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; fileInput?.click(); }}>{@html ic('upload')}<span class="pp-mi-tx">{t('上传 zip')}<small>{t('插件包，包内含 bridge-plugin.json')}</small></span></button>
+              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; linkOpen = true; linkErr = ''; }}>{@html FOLDER}<span class="pp-mi-tx">{t('登记本机目录')}<small>{t('开发中的插件：修改后「重新加载」即生效')}</small></span></button>
+              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; ghOpen = true; ghErr = ''; }}>{@html ic('link')}<span class="pp-mi-tx">{t('从 GitHub 安装')}<small>{t('owner/repo，安装最新 Release')}</small></span></button>
+            </div>
+          {/if}
+        </span>
       </div>
+      {#if thirdParty.length}
+        {#if thirdApps.length}
+          <div class="cz-sec pp-subh" data-fk="sub:apps">{tc('插件', '应用')}</div>
+          <div class="cz-grid">{#each thirdApps as p (p.id)}{@render card(p)}{/each}</div>
+          {#if thirdRest.length}<div class="cz-sec pp-subh" data-fk="sub:rest">{t('其他')}</div>{/if}
+        {/if}
+        {#if thirdRest.length}<div class="cz-grid">{#each thirdRest as p (p.id)}{@render card(p)}{/each}</div>{/if}
+      {:else}
+        <p class="pp-empty" data-fk="empty:inst">{t('暂无已安装的插件。可从下方插件市场安装，或让 Claude 编写一个并登记。')}</p>
+      {/if}
+    </section>
+
+    <!-- ═══ 分页扩展（装没装都在这一节）═══ -->
+    {#if mods.data}
+      <section class="pp-sec"><ModuleTiles {mods} /></section>
+    {:else if mods.loadErr}
+      <section class="pp-sec"><div class="cz-diag" data-fk="mods:err">{mods.loadErr}</div></section>
     {/if}
-    {#snippet mkCats(emptyApp, emptyOther)}
-      <div class="cz-chips pp-mkcats" role="tablist" aria-label={t('分类')}>
-        {#each [['all', t('全部')], ['app', tc('插件', '应用')], ['other', t('其它')]] as [k, label] (k)}
-          <button class="cz-chip" class:on={mktCat === k} role="tab" aria-selected={mktCat === k} onclick={() => (mktCat = k)}>{label}</button>
-        {/each}
-      </div>
+
+    <!-- ═══ 插件市场 ═══ -->
+    {#snippet mkGrid()}
+      {#if mktBoth}
+        <div class="cz-chips pp-mkcats" role="tablist" aria-label={t('分类')} data-fk="mk:cats">
+          {#each [['all', t('全部')], ['app', tc('插件', '应用')], ['other', t('其它')]] as [k, label] (k)}
+            <button class="cz-chip" class:on={mktCat === k} role="tab" aria-selected={mktCat === k} onclick={() => flipList(() => { mktCat = k; })}>{label}</button>
+          {/each}
+        </div>
+      {/if}
       {#if mktShown.length}
         <div class="cz-grid">{#each mktShown as x (x.channel + ':' + x.id)}{@render mkCard(x)}{/each}</div>
       {:else}
-        <p class="cz-note pp-intro">{mktCat === 'app' ? emptyApp : emptyOther}</p>
+        <p class="pp-empty" data-fk="mk:state">{t('这一类暂无可安装的插件。')}</p>
       {/if}
     {/snippet}
-    {#if mktTab === 'community' && cmkt}
-      {@const cm = cmkt.market || {}}
-      <p class="cz-note pp-mknote">{t('任何 bridge 用户都能投稿的插件，只经过自动检查，没有人工审核。只装你信得过的作者的。')}</p>
-      {#if cm.off}
-        <p class="cz-note pp-intro">{t('社区插件市场在这台服务器上关着（config.json 的 pluginMarket.community）。')}</p>
-      {:else if mktErr || cm.error}
-        <div class="cz-diag">{t('社区插件市场没拉下来：{reason}', { reason: tr(mktErr || cm.error) })}</div>
-      {:else if cm.empty}
-        <p class="cz-note pp-intro">{t('社区插件市场还没开张，还没有人投稿。自己写的插件可以在它的详情里「发布到社区」。')}</p>
-      {:else if mktNew.length}
-        {@render mkCats(t('社区里暂时没有可装的应用。'), t('这一类里暂时没有可装的插件。'))}
-      {:else if cm.ok}
-        <p class="cz-note pp-intro">{(cmkt.plugins || []).length ? t('社区里的插件都装上了。') : t('社区里暂时还没有插件。')}</p>
-      {/if}
-      {#if cm.ok && !cm.empty}<p class="pp-mkfoot">{t('索引第 {n} 版', { n: cm.seq })}{cm.checkedAt ? ' · ' + t('上次检查 {at}', { at: when(cm.checkedAt) }) : ''}</p>{/if}
-    {:else}
-      <p class="cz-note" class:pp-intro={!cmkt} class:pp-mknote={!!cmkt}>{t('bridge 官方发布的插件：不用升级 bridge 就能装新功能、更新插件，内置功能的修复也从这里来。有更新只提示，点了才装。')}</p>
-      {#if mkt?.market?.off}
-        <p class="cz-note">{t('插件市场在这台服务器上关着（config.json 的 pluginMarket）。')}</p>
-      {:else}
-        {#if mktErr || mkt?.market?.error}<div class="cz-diag">{t('插件市场没拉下来：{reason}', { reason: tr(mktErr || mkt.market.error) })}</div>{/if}
-        {#if mktNew.length}
-          {@render mkCats(t('市场里暂时没有可装的应用。'), t('这一类里暂时没有可装的插件。'))}
-        {:else if mkt?.market?.ok}
-          <p class="cz-note pp-intro">{(mkt.plugins || []).length ? t('市场里的插件都装上了。') : t('市场里暂时还没有插件。')}</p>
-        {:else if !mkt && !mktErr}
-          <p class="cz-note pp-intro">{t('载入中…')}</p>
+    <section class="pp-sec">
+      <div class="ph" data-fk="ph:mkt">
+        <h3 class="cz-h">{t('插件市场')} {#if mktNew.length}<span class="cz-n">{mktNew.length}</span>{/if}</h3>
+        {#if cmkt}
+          <!-- 官方 / 社区：选中的底块滑过去（两个钮等宽，只动 transform） -->
+          <span class="pp-seg" role="tablist" aria-label={t('插件市场')}>
+            <span class="pp-thumb" class:right={mktTab === 'community'} aria-hidden="true"></span>
+            {#each [['official', t('官方')], ['community', t('社区')]] as [k, label] (k)}
+              <button role="tab" class:on={mktTab === k} aria-selected={mktTab === k} onclick={() => setTab(k)}>{label}</button>
+            {/each}
+          </span>
         {/if}
-        {#if mkt?.market?.ok}<p class="pp-mkfoot">{t('索引第 {n} 版', { n: mkt.market.seq })}{mkt.market.checkedAt ? ' · ' + t('上次检查 {at}', { at: when(mkt.market.checkedAt) }) : ''}</p>{/if}
+        <span class="grow"></span>
+        <button class="cz-btn sm pp-chk" class:pp-busy={mktBusy} disabled={mktBusy} title={mktIndexLine} onclick={() => loadMarket(true)}>{@html ic('refresh')}<span>{t('检查更新')}</span></button>
+      </div>
+      <p class="ph-sub" data-fk="sub:mkt">{mktTab === 'community' && cmkt ? t('任何 bridge 用户均可投稿，仅经过自动检查、未经人工审核；请只安装信任的作者发布的插件。') : t('bridge 官方发布、签名已验证的插件：不必升级 bridge 即可安装新功能；有更新时仅提示，确认后才安装。')}</p>
+      {#if mktTab === 'community' && cmkt}
+        {@const cm = cmkt.market || {}}
+        {#if cm.off}
+          <p class="pp-empty" data-fk="mk:state">{t('社区插件市场在这台服务器上已关闭（config.json 的 pluginMarket.community）。')}</p>
+        {:else if mktErr || cm.error}
+          <div class="cz-diag" data-fk="mk:state">{t('社区插件市场拉取失败：{reason}', { reason: tr(mktErr || cm.error) })}</div>
+        {:else if cm.empty}
+          <p class="pp-empty" data-fk="mk:state">{t('社区插件市场暂无投稿。自己写的插件可在它的详情里「发布到社区」。')}</p>
+        {:else if mktNew.length}
+          {@render mkGrid()}
+        {:else if cm.ok}
+          <p class="pp-empty" data-fk="mk:state">{(cmkt.plugins || []).length ? t('社区市场中的插件均已安装。') : t('社区市场暂无插件。')}</p>
+        {/if}
+      {:else if mkt?.market?.off}
+        <p class="pp-empty" data-fk="mk:state">{t('插件市场在这台服务器上已关闭（config.json 的 pluginMarket）。')}</p>
+      {:else}
+        {#if mktErr || mkt?.market?.error}<div class="cz-diag" data-fk="mk:err">{t('插件市场拉取失败：{reason}', { reason: tr(mktErr || mkt.market.error) })}</div>{/if}
+        {#if mktNew.length}
+          {@render mkGrid()}
+        {:else if mkt?.market?.ok}
+          <p class="pp-empty" data-fk="mk:state">{(mkt.plugins || []).length ? t('官方市场中的插件均已安装。') : t('官方市场暂无插件。')}</p>
+        {:else if !mkt && !mktErr}
+          <p class="pp-empty" data-fk="mk:state">{t('载入中…')}</p>
+        {/if}
       {/if}
-    {/if}
+    </section>
 
-    <h3 class="cz-h pp-top">{t('Agent')}</h3>
-    <ModulesPanel {toast} {confirm} />
-
-    <h3 class="cz-h pp-top">{t('功能')} <span class="cz-n">{builtins.filter((p) => p.active).length} / {builtins.length}</span></h3>
-    <p class="cz-note pp-intro">{t('随 bridge 一起装好、默认开着的功能。关掉用不上的：它的界面入口、接口和 Claude 的对应工具会一起消失，再打开就回来。')}</p>
-    {#each groups as g (g.key)}
-      <div class="cz-sec">{g.label}</div>
-      <div class="cz-grid">{#each g.items as p (p.id)}{@render card(p)}{/each}</div>
-    {/each}
-
-    <h3 class="cz-h pp-top">{t('已安装的插件')} {#if thirdParty.length}<span class="cz-n">{thirdParty.length}</span>{/if}</h3>
-    {#if thirdParty.length}
-      {#if thirdApps.length}
-        <div class="cz-sec">{tc('插件', '应用')}</div>
-        <div class="cz-grid">{#each thirdApps as p (p.id)}{@render card(p)}{/each}</div>
-        {#if thirdRest.length}<div class="cz-sec">{t('其他')}</div>{/if}
-      {/if}
-      {#if thirdRest.length}<div class="cz-grid">{#each thirdRest as p (p.id)}{@render card(p)}{/each}</div>{/if}
-    {:else}
-      <p class="cz-note pp-intro">{t('还没有装第三方插件。插件就是一个带 bridge-plugin.json 的目录：可以给 Claude 加工具、加接口、加 agent 操作、加定时的后台任务。直接跟 Claude 说想要什么，它可以帮你写好并登记上。')}</p>
-    {/if}
-    <div class="pp-add">
-      <button class="cz-btn" disabled={uploading} onclick={() => fileInput?.click()}>{@html ic('upload')}<span>{uploading ? t('正在安装…') : t('上传 zip')}</span></button>
-      <button class="cz-btn" onclick={() => { linkOpen = true; linkErr = ''; }}>{@html ic('plus')}<span>{t('登记本机目录')}</span></button>
-      <button class="cz-btn" onclick={() => { ghOpen = true; ghErr = ''; }}>{@html ic('link')}<span>{t('GitHub 地址')}</span></button>
-    </div>
-
+    <!-- ═══ bridge 自带（默认折起）═══ -->
+    <BuiltinDrawer bind:this={drawer} bind:open={drawerOpen} items={builtins} {mktOf} {busy} {nameOf} {ping} onopen={open} ontoggle={toggle} />
   {/if}
 </div>
 
@@ -1056,32 +1176,23 @@
   .cz-tile.pp-icon { overflow: hidden; }
   .cz-tile.pp-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .pp-mkcats { margin: 2px 0 12px; }
-  .pp-mktab { margin: -4px 0 0; }
-  .pp-mknote { margin: 12px 2px 12px; }
   /* 社区卡片角落那行「未经人工审核」：只是提醒，压到最淡，不用彩色 */
   .pp-cmcard { padding-bottom: 30px; }
   .pp-unrev { position: absolute; right: 18px; bottom: 12px; font-size: 11.5px; color: var(--cz-ink3); opacity: .75; pointer-events: none; }
-  .pp-upd { margin: 0 0 26px; padding: 14px 16px 6px; border-radius: 14px; background: color-mix(in srgb, var(--cz-crit) 7%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cz-crit) 22%, transparent); }
+  .pp-upd { padding: 12px 16px 4px; border-radius: 14px; background: var(--cz-card); box-shadow: inset 0 0 0 1px var(--cz-line2); }
   .pp-upd-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
   .pp-upd-h b { font-size: 15px; }
   .pp-upd-h span { font-size: 12.5px; color: var(--cz-ink3); }
-  .pp-upd-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--cz-line); }
+  .pp-upd-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--cz-line); }
   .pp-upd-h + .pp-upd-row { border-top: 0; }
   .pp-upd-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; color: var(--cz-ink); font-size: 14.5px; }
   .pp-upd-tx small { color: var(--cz-ink2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pp-updtx { color: var(--cz-crit); font-weight: 600; }
-  .pp-mkh { display: flex; align-items: center; gap: 10px; }
-  .pp-mkh .cz-btn { margin-left: auto; }
-  .pp-mkfoot { margin: 10px 0 0; font-size: 12px; color: var(--cz-ink3); }
   .pp-ver { display: flex; align-items: center; gap: 12px; }
   .pp-ver .cz-li-tx { flex: 1; min-width: 0; }
   .pp-tag { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: var(--cz-sel); color: var(--cz-ink2); font-size: 11.5px; font-weight: 500; vertical-align: 1px; }
   .pp-date { margin-left: 8px; color: var(--cz-ink3); font-size: 12px; }
-  .pp-upd-foot { color: var(--cz-crit); }
   .pp-hide { display: none; }
-  .pp-intro { margin: -6px 0 6px; }
-  .pp-top { margin-top: 38px; }
   .pp-warn { color: var(--cz-warn); }
   .pp-state { margin: 4px 0 6px; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; line-height: 1.55; color: var(--cz-warn);
     background: color-mix(in srgb, var(--cz-warn) 11%, transparent); overflow-wrap: anywhere; }
@@ -1100,8 +1211,6 @@
   .pp-gap { margin-top: 16px; }
   .pp-app-ic img { width: 22px; height: 22px; object-fit: contain; display: block; }
   .pp-mono { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 13px; }
-  .pp-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-  .pp-add :global(svg) { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
   .pp-st { display: flex; align-items: center; gap: 10px; padding: 12px 16px; font-size: 15px; }
   .pp-st-tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .pp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cz-ink3); margin-right: 6px; flex: none; }
@@ -1114,4 +1223,57 @@
   .pp-logm { width: min(760px, 94vw); }
   .pp-log { max-height: 60vh; overflow: auto; margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--cz-line);
     font: 12px/1.5 ui-monospace, "SF Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* ═══ 2026-12 新排版 ═══ */
+  .pp-list { position: relative; }   /* 走掉的卡片的克隆按它定位 */
+  .pp-sec { margin-top: 34px; }
+  .pp-list > .pp-sec:first-child { margin-top: 0; }
+  .pp-note + .pp-sec, .pp-upd + .pp-sec { margin-top: 28px; }
+  .pp-note + .pp-upd { margin-top: 12px; }
+  .ph { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 0 14px; }
+  .ph .grow { flex: 1; }
+  .ph .cz-h { margin: 0; white-space: nowrap; }
+  .ph-sub { margin: -6px 2px 14px; font-size: 13px; line-height: 1.6; color: var(--cz-ink3); }
+  .pp-subh { margin: 6px 2px 10px; }
+  .pp-empty { margin: 0 2px; font-size: 13.5px; line-height: 1.6; color: var(--cz-ink3); }
+  .cz-grid + .pp-subh { margin-top: 22px; }
+  /* 待重启：和卡片同一种面，状态只在标签上带颜色 */
+  .pp-note { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-radius: 12px; background: var(--cz-card); box-shadow: inset 0 0 0 1px var(--cz-line2); }
+  .pp-note-tx { flex: 1; min-width: 0; font-size: 14px; }
+  /* 状态标签：整页只有它带颜色 */
+  .pp-tg { display: inline-block; flex: none; padding: 0 6px; height: 18px; line-height: 18px; border-radius: 5px; font-style: normal; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .pp-tg.crit { color: var(--cz-crit); background: color-mix(in srgb, var(--cz-crit) 13%, transparent); }
+  .pp-tg.warn { color: var(--cz-warn); background: color-mix(in srgb, var(--cz-warn) 15%, transparent); }
+  .pp-tg.upd { color: var(--cz-ink); background: var(--cz-sel); }
+  .cz-foot .pp-tg { margin-right: 7px; vertical-align: 1px; }
+  /* 添加菜单 */
+  .pp-addw { position: relative; flex: none; }
+  .pp-addbtn :global(svg) { width: 15px; height: 15px; }
+  .pp-chev { display: inline-flex; margin: 0 -3px 0 -3px; opacity: .65; transition: transform .22s cubic-bezier(.3, .7, .2, 1.2); }
+  .pp-chev :global(svg) { width: 13px; height: 13px; }
+  .pp-addbtn.on { background: var(--cz-hover); }
+  .pp-addbtn.on .pp-chev { transform: rotate(180deg); }
+  .pp-addpop { min-width: 304px; transform-origin: top right; }
+  .pp-mi-tx { display: flex; flex-direction: column; padding: 7px 0; line-height: 1.35; }
+  .pp-mi-tx small { font-size: 12px; color: var(--cz-ink3); }
+  /* 官方 / 社区：两个等宽的钮，选中的底块滑过去（只动 transform） */
+  .pp-seg { position: relative; flex: none; display: inline-flex; padding: 3px; border-radius: 9px; background: var(--cz-field); box-shadow: inset 0 0 0 1px var(--cz-line); }
+  .pp-seg button { position: relative; z-index: 1; width: 48px; height: 24px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--cz-ink2); transition: color .16s ease; }
+  .pp-seg button:hover, .pp-seg button.on { color: var(--cz-ink); }
+  .pp-thumb { position: absolute; z-index: 0; top: 3px; left: 3px; width: 48px; height: 24px; border-radius: 6px; background: var(--cz-sel); box-shadow: inset 0 0 0 1px var(--cz-line2);
+    transition: transform .34s cubic-bezier(.3, .8, .2, 1.08); }
+  .pp-thumb.right { transform: translateX(48px); }
+  .pp-chk :global(svg) { width: 14px; height: 14px; }
+  /* 忙：字和图标留着占位、看不见，正中转圈（按钮宽度不跳） */
+  .cz-btn.pp-busy { position: relative; color: transparent !important; }
+  .cz-btn.pp-busy :global(svg) { opacity: 0; }
+  .cz-btn.pp-busy::after { content: ''; position: absolute; left: 50%; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%;
+    border: 2px solid var(--cz-ink); border-right-color: transparent; opacity: .75; animation: cz-rot .8s linear infinite; }
+  .cz-btn.pri.pp-busy::after { border-color: var(--cz-on-accent); border-right-color: transparent; }
+  .cz-add :global(.cz-spin) { width: 15px; height: 15px; }
+  :global(.cz-card.pp-flying) { z-index: 3; }
+  @container (max-width: 420px) {
+    .pp-chk > span { display: none; }
+    .pp-chk { padding: 0 8px; }
+    .pp-addpop { min-width: 272px; }
+  }
 </style>

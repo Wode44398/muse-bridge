@@ -405,7 +405,7 @@ void main(){
         bloomDay: .2, bloomNight: .55, vig: .22, grainDay: .014, grainNight: .01, expo: 1,
         vibWidth: .04, vibHz: 3.4, vibDecay: .6, vibAmp: .02,
       };
-      this.hostFps = Infinity; this.zoom = null; this.boot = false;
+      this.hostFps = Infinity; this.zoom = null; this.boot = false; this.paused = false; this._drawn = false;
       this.t = 0; this.slow = 1; this.running = false; this.fps = 60; this._dtAvg = 16.7; this.scale = 1;
       this.tr = {}; for (const k of TRACKS) this.tr[k] = new Track(0);
       this.dirMix = new Track(0);               // 0＝黄昏那一程的天色与日路，1＝黎明那一程
@@ -419,7 +419,7 @@ void main(){
       this._initGL(); this._build();
       this._gustAt = 5;
       this._loop = this._loop.bind(this);
-      this._vis = () => { if (document.hidden) { cancelAnimationFrame(this._raf); this._raf = 0; } else if (this.running && !this._raf) { this._last = 0; this._raf = requestAnimationFrame(this._loop); } };
+      this._vis = () => { if (document.hidden) { cancelAnimationFrame(this._raf); this._raf = 0; } else if (this.running && !this._raf && !this.paused) { this._last = 0; this._raf = requestAnimationFrame(this._loop); } };
       document.addEventListener('visibilitychange', this._vis);
       this.resize();
     }
@@ -660,9 +660,22 @@ void main(){
     start() { if (this.running) return; this.running = true; this._last = 0; if (!document.hidden) this._raf = requestAnimationFrame(this._loop); }
     stop() { this.running = false; cancelAnimationFrame(this._raf); this._raf = 0; }
     destroy() { this.stop(); document.removeEventListener('visibilitychange', this._vis); this._freeTargets(); }
+    // 宿主给 fps ≤ 1（主页被盖住）：整个帧循环停下、时钟不走，画布留着最后一帧；露面时当场同步补画一帧（同一任务里也分给玻璃）再接着跑。
+    // 原来只是把帧间隔拉到 1 秒，RAF 照样每个 vsync 进来一次。同 moondust.js 的 setFps
+    setPaused(p) {
+      p = !!p; if (p === this.paused) return;
+      this.paused = p;
+      if (!this.running) return;
+      if (p) { if (this._drawn) { cancelAnimationFrame(this._raf); this._raf = 0; } return; }   // 还没画出第一帧：排着的那一帧照画（画完不再续）
+      cancelAnimationFrame(this._raf); this._raf = 0;
+      if (document.hidden) return;                       // 回到前台时 _vis 接上
+      // 和切回前台同一个做法：_last 清零，这一帧按 16.7ms 走。补画完再清一次：这一帧拿的是 performance.now()，
+      // 嵌在主页里时它和 RAF 时间戳差几百毫秒，留着的话下一个 RAF 一减，时间会一下跳 0.1 秒（偏快）或停画几百毫秒（偏慢）
+      this._last = 0; this._loop(performance.now()); this._last = 0;
+    }
     _loop(ts) {
       this._raf = 0; if (!this.running) return;
-      this._raf = requestAnimationFrame(this._loop);
+      if (!this.paused) this._raf = requestAnimationFrame(this._loop);
       const cap = this.boot ? 240 : this.hostFps;
       if (this._last && ts - this._last < 1000 / cap - 3) return;
       const raw = this._last ? Math.min(100, ts - this._last) : 16.7; this._last = ts;
@@ -670,7 +683,7 @@ void main(){
       this._slowN = raw > 24 ? (this._slowN || 0) + 1 : Math.max(0, (this._slowN || 0) - 2);
       if (this._slowN > 50 && this.scale > .56) { this.scale = Math.max(.55, this.scale * .85); this._slowN = 0; this.resize(); }
       if (this.beforeFrame) this.beforeFrame();
-      this.render(raw / 1000);
+      this.render(raw / 1000); this._drawn = true;
       if (this.afterFrame) this.afterFrame();
     }
     /** 当前这一刻的所有量 */
@@ -891,7 +904,7 @@ void main(){
     get dark() { return !!wp._lum; },
     setParallax(on, a) { parallaxOn = !!on; if (a != null) amp = Math.max(0, Math.min(2, +a || 0)); if (!on) wp.setPointer(0, 0); },
     tilt(x, y) { if (!parallaxOn) return; wp.setPointer(Math.max(-1.2, Math.min(1.2, (+x || 0) * amp)), Math.max(-1.2, Math.min(1.2, -(+y || 0) * amp))); },
-    setFps(v) { v = Number(v); wp.hostFps = v > 0 ? v : Infinity; },
+    setFps(v) { v = Number(v); wp.hostFps = v > 0 ? v : Infinity; wp.setPaused(wp.hostFps <= 1); },
     get engine() { return wp; },
   };
   if (standalone) {

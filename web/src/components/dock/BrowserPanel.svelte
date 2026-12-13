@@ -2,15 +2,19 @@
   // 浏览器面板：dimensio Agent 浏览器同款交互（screencast 画布 + 全量输入转发 +
   // 设备三档 + 自定义视口/横竖屏/触屏/配色 + 竖屏手机框 + agent 指针回显），Claude 分页配色皮肤。
   // 与 agent 的 mcp__browser__browser 工具共享同一 CDP 实例——agent 操作实时同屏。
+  import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { dock, readDockSse, hostOf, browserSessionOf, noteBrowserMount } from '../../lib/dock.svelte.js';
+  import { createDockStreamGate, shouldHoldDockStream } from '../../lib/dock/streamGate.js';
   import { isNativeDesktop, serverOnThisMachine, mountNativeBrowser, unmountNativeBrowser, onNativeOverlayChange, nativeOverlayActive, pushNativeOverlay, nativeBrowserLayered } from '../../lib/nativeDesktop.js';
   import { apiUrl } from '../../lib/server.js';
   import { authHeaders } from '../../lib/api.js';
   import { t, tr } from '../../lib/i18n.js';
+  import { pushBackLayer } from '../../lib/nav.js';
   // readonly=聊天快照访客：只看直播，不给任何操作（地址栏/前进后退/标签/设备/输入转发全撤）。
   // 页面由 Claude 用 mcp__browser__browser 开；后端对 snap 身份也只放 state/stream 两个读接口。
-  let { dockState = dock, readonly = false } = $props();
+  // active=面板此刻展开：收起 / 页面隐藏超过 10 秒就断流，把连接槽让给普通请求（见 lib/dock/streamGate.js）
+  let { dockState = dock, readonly = false, active = true } = $props();
   // 原生视图只在服务端就在这台电脑上时成立（服务端的浏览器会话落在本壳里）；连远端服务端时它的浏览器在服务器上，走直播画面。
   // 服务端还会在 state 事件里说这份浏览器在不在壳里（desktop）：成员 / 快照访客的是无头浏览器，壳里没有它——
   // 在服务器本机的桌面客户端里登成员账号时也得走直播画面。老服务端不带这个字段，照原来的判断。
@@ -59,6 +63,9 @@
   let urlInput = $state('');
   let navBusy = $state(false);
   let stageW = $state(0);
+  // 面板外框宽度：判断窄模式只看它——窄模式会改画布边距，拿画布宽度自判会来回翻转（工具栏抖动）
+  let bwEl = $state();
+  let bwW = $state(0);
   let stageH = $state(0);
   let agentPtr = $state(null);      // {x,y}
   let ripple = $state(null);        // {x,y,n}
@@ -112,7 +119,8 @@
   // 窄面板（手机 sheet / 桌面把 dock 拖窄）：地址栏优先——「前进」收进菜单，设备键只留图标
   // 粗指针（手机/平板触屏）：放大触控目标、唤键盘按钮
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  const narrowNav = $derived(stageW > 0 && (stageW < 360 || (coarse && stageW < 520)));
+  // 阈值按外框算：常规模式画布左右各 8px 边距，外框 376/536 ≈ 画布 360/520
+  const narrowNav = $derived(bwW > 0 && (bwW < 376 || (coarse && bwW < 536)));
   const showSize = $derived(stageW >= 480);
   const curDevice = $derived(DEVICES.find((d) => d.key === curPreset) || null);
   const fitDims = $derived.by(() => {
@@ -157,10 +165,31 @@
     syncNativeSurface();
   }
 
-  // —— 直播流：持续重连（409=没实例 → 空态慢轮询；断流快重试）——
+  // —— 直播流：按需连接（展开且页面可见才连，隐藏超 10 秒断流释放连接槽）；409=没实例 → 空态慢轮询；断流快重试 ——
   let stopSse = null, retryTimer = 0, gone = false, streamGen = 0;
+  let docHidden = $state(typeof document !== 'undefined' ? !!document.hidden : false);
+  let streamGate = null;
+  $effect(() => {
+    if (typeof document === 'undefined') return;
+    const syncVis = () => { docHidden = !!document.hidden; };
+    syncVis();
+    document.addEventListener('visibilitychange', syncVis);
+    window.addEventListener('pageshow', syncVis);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVis);
+      window.removeEventListener('pageshow', syncVis);
+    };
+  });
+  function disconnectStream() {
+    streamGen++;
+    clearTimeout(retryTimer);
+    stopSse?.();
+    stopSse = null;
+    connecting = false;
+    releaseNative();
+  }
   function stream() {
-    if (gone || !dockState.ws) return;
+    if (gone || !dockState.ws || !streamGate?.isConnected()) return;
     stopSse?.();
     const gen = ++streamGen;
     connecting = true;
@@ -212,28 +241,51 @@
     });
   }
   function schedule(ms) {
-    if (gone) return;
+    if (gone || !streamGate?.isConnected()) return;
     clearTimeout(retryTimer);
     retryTimer = setTimeout(stream, ms);
   }
 
+  // 尺寸观察和流的通断分开：断流期间面板仍可能被拉宽，回来重连时尺寸得是新的
+  $effect(() => {
+    const bw = bwEl, st = stageEl;
+    if (!bw && !st) return;
+    const ro = new ResizeObserver(() => {
+      if (bwEl) bwW = bwEl.clientWidth;
+      if (stageEl) { stageW = stageEl.clientWidth; stageH = stageEl.clientHeight; syncNativeSurface(); }
+    });
+    if (bw) ro.observe(bw);
+    if (st) ro.observe(st);
+    return () => ro.disconnect();
+  });
   $effect(() => {
     if (!dockState.ws) return;
     void sid;   // 切到别的对话 = 换一份浏览器：重挂流（工作台在 ClaudeDock 里也按会话重建，这里兜底）
     gone = false;
-    loadIsolated();
-    stream();
-    const ro = new ResizeObserver(() => {
-      if (stageEl) { stageW = stageEl.clientWidth; stageH = stageEl.clientHeight; syncNativeSurface(); }
+    const g = createDockStreamGate({
+      onConnect: () => {
+        if (gone || !dockState.ws) return;
+        loadIsolated();
+        stream();
+      },
+      onDisconnect: () => disconnectStream(),
     });
-    if (stageEl) ro.observe(stageEl);
+    streamGate = g;
+    untrack(() => g.setActive(shouldHoldDockStream({ expanded: active, pageActive: true, docHidden, hasScope: Boolean(dockState.ws) })));
     return () => {
-      gone = true; stopSse?.(); stopSse = null; clearTimeout(retryTimer); ro.disconnect();
+      gone = true;
+      if (streamGate === g) streamGate = null;
+      g.dispose();
       releaseNative();
     };
   });
+  $effect(() => {
+    const want = shouldHoldDockStream({ expanded: active, pageActive: true, docHidden, hasScope: Boolean(dockState.ws) });
+    void sid;
+    untrack(() => streamGate?.setActive(want));
+  });
   // agent 侧刚打开浏览器（SSE browser 事件）→ 立刻重试挂流，别等慢轮询。
-  $effect(() => { void dockState.browserLive; if (dead && dockState.ws) schedule(120); });
+  $effect(() => { void dockState.browserLive; if (dead && dockState.ws && streamGate?.isConnected()) schedule(120); });
 
   // —— 导航 ——
   async function go() {
@@ -322,6 +374,7 @@
   });
   // 原生模式下菜单等定格好了再出现，免得先在网页底下闪一下
   const menuShown = $derived(menuOpen && (!nativeBrowser || layeredBrowser || frozen || dead));
+  $effect(() => { if (menuOpen) return pushBackLayer(() => { menuOpen = false; }, { name: 'browser-menu' }); });   // 系统返回先收视口菜单
   function applyCustom() {
     const w = Math.round(Number(customW)), h = Math.round(Number(customH));
     if (!(w > 0 && h > 0)) return;
@@ -624,7 +677,7 @@
   }
 </script>
 
-<div class="bw" class:narrow={narrowNav} class:coarse>
+<div class="bw" bind:this={bwEl} class:narrow={narrowNav} class:coarse>
   {#if !dead && tabs.length > 1}
     <!-- 标签条只在多标签时出现：单标签时它只是把标题再写一遍，白占一行 -->
     <div class="bw-tabs">

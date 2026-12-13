@@ -49,15 +49,15 @@ export function noticeText(kind: NotifyKind, title: string, tool?: string): { ti
   const who = nameOf(title);
   switch (kind) {
     case "permission":
-      return { title: "dimensio · 在等你批准", message: tool ? `${who}在等你批准（${tool}）` : `${who}在等你批准` };
+      return { title: "dimensio · 待批准", message: tool ? `${who}待批准（${tool}）` : `${who}待批准` };
     case "ask":
-      return { title: "dimensio · 在等你回答", message: `${who}在等你回答` };
+      return { title: "dimensio · 待回复", message: `${who}待回复` };
     case "plan":
-      return { title: "dimensio · 提交了计划，等你审", message: `${who}提交了计划，等你审` };
+      return { title: "dimensio · 计划待批准", message: `${who}的计划待批准` };
     case "error":
-      return { title: "dimensio · 出错了", message: `${who}这一轮出错停下了` };
+      return { title: "dimensio · 失败", message: `${who}运行失败` };
     default:
-      return { title: "dimensio · 完成", message: `${who}这一轮跑完了` };
+      return { title: "dimensio · 已完成", message: `${who}已完成` };
   }
 }
 

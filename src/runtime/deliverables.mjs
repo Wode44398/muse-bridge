@@ -213,7 +213,8 @@ export function streamArtifactFile(req, res, file, downloadName, download, { cle
     stat: st,
     name: downloadName || file,
     safeMime: true,
-    cacheControl: 'private, max-age=3600',
+    cacheControl: 'private, no-cache',   // 产物会被同名覆盖（重新渲染）：每次按 ETag 回源校验
+    validators: true,
     downloadName: downloadName || path.basename(file),
     download,
     cleanup,

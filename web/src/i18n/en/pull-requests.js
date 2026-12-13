@@ -131,11 +131,12 @@ export default {
   '草稿拉取请求不能自动合并。': 'Draft PRs can’t use auto-merge.',
   '自动合并只能用在这个会话做过的拉取请求上。': 'Auto-merge is only available for pull requests this session has worked on.',
   '这个仓库不允许这种合并方式': 'This repository doesn’t allow that merge method',
-  // —— Claude 用工具开自动合并 / 自动修复时的确认卡（mcp/pr-tools.mjs 发的问答卡，Thread 里过 tr()）——
-  'Claude 想为拉取请求 #{n} 开启「就绪后自动合并」，允许吗？': 'Claude wants to turn on “Auto-merge when ready” for pull request #{n}. Allow it?',
-  'Claude 想为这个会话的拉取请求开启「就绪后自动合并」，允许吗？': 'Claude wants to turn on “Auto-merge when ready” for this session’s pull request. Allow it?',
+  // —— agent 用工具开自动合并 / 自动修复时的确认卡（Claude：mcp/pr-tools.mjs；Antigravity / Codex：各自扩展的 pr 工具组；问句过 tr()）——
+  //     {who} 是发起的那一家（Claude / Antigravity / Codex），专名、不译。
+  '{who} 请求为拉取请求 #{n} 开启「就绪后自动合并」，是否允许？': '{who} requests to turn on “Auto-merge when ready” for pull request #{n}. Allow?',
+  '{who} 请求为这个会话的拉取请求开启「就绪后自动合并」，是否允许？': '{who} requests to turn on “Auto-merge when ready” for this session’s pull request. Allow?',
   '必需的检查和评审通过后直接合进基线分支，不再逐次确认': 'It merges into the base branch as soon as required checks and reviews pass, without asking again',
-  'Claude 想为这个会话打开「自动修复拉取请求」，允许吗？': 'Claude wants to turn on “Auto-fix pull requests” for this session. Allow it?',
+  '{who} 请求为这个会话开启「自动修复拉取请求」，是否允许？': '{who} requests to turn on “Auto-fix pull requests” for this session. Allow?',
   'CI 失败、合并冲突或有新评审意见时，bridge 会叫醒这个会话去修，并推送到拉取请求的分支': 'When CI fails, conflicts appear or new review comments come in, The Bridge wakes this session to fix them and push to the pull request’s branch',
   '允许': 'Allow',
   '不允许': 'Don’t allow',

@@ -10,6 +10,7 @@
   //   3) onExit 回 bridge 主页（侧栏「主页」行 + 安卓返回键都走它）。单 agent 模式（lib/rootScreen.js：
   //      只开了 dimensio）这一页就是根——onExit 传 null（harness 据此不摆「主页」行、返回键到底交还宿主），
   //      侧栏底部挂账户行（sidebarFoot，与 Claude 页侧栏底部同一套 UserMenu），没登录不挂页面、给登录。
+  import { shownName, initialOf } from '../lib/profile.svelte.js';
   import { ui, me, singleMode, prefs, savePrefs, pickTheme, applyFollowSys } from '../lib/state.svelte.js';
   import { isPageWindow } from '../lib/windowPage.svelte.js';
   import { closePage, morphElapsed } from '../lib/pageMorph.js';
@@ -22,7 +23,9 @@
   import { hub, hubUi, loadHub, openModelHub, openHubSheet } from '../lib/modelHub.svelte.js';
   import { adoptDimensioService } from '../lib/modelHubAdopt.js';   // hubUi.sheet：App 根上模型中心浮层的开合
   import { ds } from '../lib/dimensioSettings.svelte.js';
-  import { openClaudeSession } from '../lib/sessionFamily.svelte.js';
+  import { openAgentSession, registerPageSession } from '../lib/collab/open.js';
+  import { isAgent } from '../lib/collab/agents.js';
+  import { registerNoticeAgent } from '../lib/notices.svelte.js';
   import { resolveMode, themeBg, suppressTransitions as hxSuppressTransitions } from '@hx/lib/theme.ts';
   import HarnessApp from '@hx/App.svelte';
   import { drag, dropZone, dropToast } from '../lib/dragdrop.svelte.js';
@@ -30,13 +33,29 @@
   import HxWorkbench from './dock/HxWorkbench.svelte';
   import { uiView, onUiView, currentDraft } from '../lib/uiReport.js';
   import { setWorkspaceHost } from '@hx/lib/workspace-collab.svelte.ts';
+  import { setCollabHost } from '@hx/lib/collab-host.svelte.ts';
+  import SideGroups from './collab/inpage/SideGroups.svelte';
+  import SpaceBadge from './collab/inpage/SpaceBadge.svelte';
+  import AwayTag from './collab/inpage/AwayTag.svelte';
+  import CollabChip from './collab/inpage/CollabChip.svelte';
+  import CollabPop from './collab/inpage/CollabPop.svelte';
+  import HostRelayCards from './collab/inpage/HostRelayCards.svelte';
+  import { usePages, spaceOf as collabSpaceOf, planPage, arrangeRows, groupOf as collabGroupOf } from '../lib/collab/pages.svelte.js';
+  import { useCalls, callsOf } from '../lib/collab/calls.svelte.js';
+  import { relayItems, outItem, reportsForTurns, sentItem } from '../lib/collab/relayCore.js';
+  import { spaceSwitch, runSpaceSwitch } from '../lib/collab/spaceSwitch.svelte.js';
   import ProjectPicker from './ProjectPicker.svelte';
   import UserMenu from './UserMenu.svelte';
   import { updateInfo } from '../lib/updateStore.svelte.js';
   import { hasNativePickDirectory, nativePickDirectory } from '../lib/nativeDesktop.js';
   import { t } from '../lib/i18n.js';
   import { untrack } from 'svelte';
+  import { registerPageBack } from '../lib/nav.js';
   import '@hx/app.css';
+
+  // 系统返回：dimensio 自带一套层（sheet / 抽屉 / 灯箱 / 预览 / 工作区，harness 的 layers.ts），这一页上先问它；
+  // 它退到根上回 false（exit:false = 别替宿主离页），再由 lib/nav.js 决定回来处还是回主页
+  $effect(() => registerPageBack(['harness', 'antigravity'], () => { try { return !!window.__harnessBack?.({ exit: false }); } catch { return false; } }));
 
   configureApi({
     base: () => apiUrl('/api/harness'),
@@ -73,6 +92,19 @@
     preview: (ws, rel) => openPreview({ origin: 'cloud', rel, ws }, 0, { host: 'app' }),
   });
   $effect(() => () => setWorkspaceHost(null));
+
+  // 6b) 分页里的工作组（全 agent 协作第二批）：四个分页共用的组件与数据层，原件交给 dimensio 在它自己的位置画——
+  //     侧栏的工作组块与文件夹行的标识、对话里的往来卡、输入框上的协作芯片与它的卡（端口 @hx/lib/collab-host.svelte.ts）。
+  //     同一个文档、同一个运行时：组件的数据来源（collab/inpage/wiring.js）就是这一份，不另给；不经 /api/harness。
+  //     往来卡包一层（HostRelayCards）：harness 只交信封原文与它的 Markdown 渲染函数，换算在这边。卸载时撤掉——
+  //     撤掉之后 dimensio 的每个接入点都照它独立运行时的画法。
+  setCollabHost({
+    SideGroups, SpaceBadge, CollabChip, CollabPop, AwayTag, RelayCards: HostRelayCards,
+    use: usePages, spaceOf: collabSpaceOf, planPage, arrangeRows, groupOf: collabGroupOf,
+    relayItems, outItem, reportsForTurns, sentItem, useCalls, callsOf,
+    spaceSwitch, runSpaceSwitch,   // 项目菜单里的「设为 / 取消协作空间」
+  });
+  $effect(() => () => setCollabHost(null));
 
   // 全局明暗（11-07）：dimensio 自己的外观档（跟系统 / 浅 / 深）与 bridge 全局明暗双向同步。
   // bridge → dimensio：跟随系统＝auto，否则取 ui.theme；dimensio 设置里改外观 → 回写 bridge
@@ -132,8 +164,16 @@
   // 会话协作（Claude ⇄ dimensio，11-03）：
   //  · Claude 页的会话消息卡 / 相关会话卡点了 dimensio 会话 → lib/sessionFamily.svelte.js 记进 ui.hxOpenSession 换到这一页，
   //    dimensio 起好（booted）之后在这里打开它；
-  //  · dimensio 里点了 Claude 会话 → 它发 dimensio:open-session（harness/web/src/lib/session-family.svelte.ts），这里接住
-  //    （preventDefault = 有宿主接了）换到 Claude 页打开。
+  //  · dimensio 里点了别家的会话（Claude / Antigravity / Codex）→ 它发 dimensio:open-session { agent, id }
+  //    （harness/web/src/lib/session-family.svelte.ts），这里接住（preventDefault = 有宿主接了），交给统一的 openAgentSession
+  //    换到那一家的分页打开。dimensio 自己的会话它自己开，不认识的 agent 不接（它会自己提示）。
+  //  · 这一页此刻开着哪条会话（dimensio 的状态在它自己的前端里）：主页通览「返回收回到这一行」、通知的「人是不是正看着它」都来问。
+  //    这一页离开即卸载：两处登记跟着组件走，卸载时注销（数据层会记下注销那一刻开着的那条，收回落点照样问得到）。
+  $effect(() => {
+    const offSession = registerPageSession('dimensio', () => hxApp.chat?.id || '');
+    registerNoticeAgent('dimensio', { watching: (sid) => (ui.screen === 'harness' || ui.screen === 'antigravity') && hxApp.chat?.id === sid });
+    return () => { offSession(); registerNoticeAgent('dimensio', null); };
+  });
   $effect(() => {
     const id = ui.hxOpenSession;
     if (!id || !hxApp.booted) return;
@@ -143,9 +183,9 @@
   $effect(() => {
     const onOpen = (e) => {
       const d = (e && e.detail) || {};
-      if (d.agent !== 'claude' || !d.id) return;
+      if (!d.id || d.agent === 'dimensio' || !isAgent(d.agent)) return;
       e.preventDefault();
-      void openClaudeSession(String(d.id));
+      void openAgentSession({ agent: String(d.agent), sessionId: String(d.id) });
     };
     window.addEventListener('dimensio:open-session', onOpen);
     return () => window.removeEventListener('dimensio:open-session', onOpen);
@@ -244,9 +284,10 @@
   // 一份），菜单在本页只挂一份（harness 抽屉带 transform，fixed 菜单挂在里面会被吃掉），锚点取被点那颗按钮。
   let umAnchor = $state(null);
   function toggleUserMenu(e) { umAnchor = umAnchor ? null : e.currentTarget.getBoundingClientRect(); }
-  const meName = $derived(me.kind === 'none' ? t('未登录') : (me.user || (me.kind === 'admin' ? 'admin' : '')));
+  const meName = $derived(me.kind === 'none' ? t('未登录') : shownName());
   const meRole = $derived(me.kind === 'admin' ? t('管理员') : me.kind === 'user' ? (me.tier === 'pro' || me.tier === 'full' ? t('完全信任用户') : t('用户')) : '');
-  const meInitial = $derived(me.kind === 'none' ? '?' : (meName || '?').trim().charAt(0).toUpperCase());
+  const meInitial = $derived(me.kind === 'none' ? '?' : initialOf(meName));
+  const meAvatar = $derived(me.kind === 'none' ? null : me.avatar || null);
   $effect(() => { if (!single) umAnchor = null; });
 
   // 4) 新建项目的工作空间选择器由宿主接管（dimensio 自带的目录对话框只在独立 8799 兜底）：
@@ -360,7 +401,7 @@
 {#snippet accountFoot()}
   <button class="hx-me" class:open={!!umAnchor} onclick={toggleUserMenu} aria-haspopup="menu" aria-expanded={!!umAnchor}
     title={t('设置与账户')}>
-    <span class="av">{meInitial}</span>
+    <span class="av" class:img={!!meAvatar}>{#if meAvatar}<img src={meAvatar} alt="" draggable="false" />{:else}{meInitial}{/if}</span>
     <span class="hx-me-n">{meName}{#if meRole}<span class="hx-me-r">{` · ${meRole}`}</span>{/if}</span>
     {#if updateInfo.available}<span class="hx-me-dot" title={t('有新版本')}></span>{/if}
     <span class="hx-me-chev" aria-hidden="true">&#xe027;</span>
@@ -428,6 +469,8 @@
   @media (hover: hover) { .hx-me:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); } }
   .hx-me .av { width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
     background: var(--surface3); color: var(--text); font-size: 12px; font-weight: 560; }
+  .hx-me .av.img { overflow: hidden; }
+  .hx-me .av img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .hx-me-n { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .hx-me-r { color: var(--text3); }
   .hx-me-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--st-accent); }

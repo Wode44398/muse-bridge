@@ -138,13 +138,14 @@ export function mcpToolEvent({ qid, sessionId, requestId, params }) {
 }
 
 /** 工具中枢自己问的工具（不经 Codex 审批）。 */
-export function hubToolEvent({ qid, sessionId, namespace, tool, args, title, detail, callId }) {
+// canAlways：给不给「本会话都允许」（协作空间的「先问我」那种卡不给）
+export function hubToolEvent({ qid, sessionId, namespace, tool, args, title, detail, callId, canAlways = true }) {
   return permEvent({
     qid, sessionId, requestId: null, params: callId ? { itemId: String(callId) } : {}, method: 'bridge/tool',
     tool: `${namespace}.${tool}`, title: title || `Codex 想使用 ${namespace}.${tool}`,
     description: detail || '',
     preview: { kind: 'tool', namespace: String(namespace || ''), tool: String(tool || ''), fields: fieldRows(args), ...(detail ? { detail: s(detail, 2000) } : {}) },
-    canAlways: true,
+    canAlways: canAlways !== false,
   });
 }
 

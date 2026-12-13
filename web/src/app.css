@@ -219,6 +219,12 @@ html[data-wco="1"] .chatgpt-page .chat-frame {
    visibility:hidden 让分页根盒自己的底色也不画；交互与聚焦由包裹层的 inert 挡住。 */
 .keep { display: contents; }
 .keep.dormant > * { visibility: hidden !important; content-visibility: hidden; }
+/* 休眠分页的拖拽区一律撤掉（桌面壳 WCO，12-06）：visibility / content-visibility 挡不住 app-region，
+   休眠页的 drag 照样算进窗口拖拽区；它们在 DOM 里排在 Claude 页后面、后绘制，会把前台分页按钮的 no-drag 洞
+   整条盖回去——去过一次 Codex，它那条整宽 40px 的 .cx-title 就让 Claude 页标题栏带（会话信息 / 终端 / 浏览器 /
+   侧栏开关）全点不动。必须写 initial（= 不参与）；显式写 none 会被算成 no-drag，反过来在全局拖拽条上打出整条洞、
+   窗口拖不动。只点名各分页自己声明的拖拽区（窄选择器，休眠切换时只重算这几个元素）；分页里新加 drag 要补进来。 */
+html[data-wco="1"] .keep.dormant :is(.cx-title, .sb-brand, .brand) { -webkit-app-region: initial !important; }
 /* 休眠分页里的 CSS 动画一并暂停（2026-11-27）：visibility / content-visibility 都不会停 CSS 动画，
    Antigravity 页的协作转圈、语音提示、彩色光标流光在后台照样一直跑。回到前台从暂停处接着播。
    只管 CSS 动画；分页转场是 WAAPI，不受影响。
@@ -232,6 +238,11 @@ html[data-wco="1"] .chatgpt-page .chat-frame {
    html[data-vt] 只在转场进行中存在（open / close / switch / theme）。 */
 @property --vt-r { syntax: "<length>"; inherits: true; initial-value: 0px; }
 html[data-vt]::view-transition { background: #000; }
+/* 原生壁纸（lib/nativeHome）：壁纸垫在 WebView 底下，主页露着（含打开 / 收回转场）时整页透明、转场底板也透明——
+   推近与压暗由原生同步做（压暗压到黑里，同网页版叠在黑底上的效果） */
+html.nh-wall.nh-home body { background: transparent !important; transition: none !important; }
+html.nh-wall.nh-home[data-vt]::view-transition { background: transparent; }
+html[data-vt="theme"][data-vt-codex]::view-transition { pointer-events: none; }
 html[data-vt]::view-transition-old(root),
 html[data-vt]::view-transition-new(root) {
   animation: none; mix-blend-mode: normal;
@@ -288,12 +299,12 @@ html[data-vt="theme"][data-vt-google]::view-transition-new(root) {
    被点的标志单独成层，盖在两层画面之上（它就是波心） */
 html[data-vt-page] *, html[data-vt-page] *::before, html[data-vt-page] *::after { transition: none !important; }
 html[data-vt]::view-transition-group(bridge-theme-mark) { z-index: 3; }
-html[data-vt="theme"][data-vt-google]::view-transition-group(bridge-theme-mark) { animation: none; }
-html[data-vt="theme"][data-vt-google]::view-transition-old(bridge-theme-mark) {
+html[data-vt="theme"]:is([data-vt-google], [data-vt-codex])::view-transition-group(bridge-theme-mark) { animation: none; }
+html[data-vt="theme"]:is([data-vt-google], [data-vt-codex])::view-transition-old(bridge-theme-mark) {
   animation: none;
   opacity: 0;
 }
-html[data-vt="theme"][data-vt-google]::view-transition-new(bridge-theme-mark) {
+html[data-vt="theme"]:is([data-vt-google], [data-vt-codex])::view-transition-new(bridge-theme-mark) {
   animation: none;
   opacity: 1;
   mix-blend-mode: normal;
@@ -344,6 +355,19 @@ html[data-theme="light"] .cc-tone{
      贴在白侧栏上看不见——侧栏行悬停 / 聚焦的底色全没了，刚点的那行没反应，上一行反倒闪一下（11-19） */
   --q-card:#ffffff; --hover:rgba(0,0,0,.05);
   --cc-box:#fff; --cc-box-bd:rgba(11,11,11,.09); --cc-tile:#fff; --cc-ring:rgba(11,11,11,.1); --cc-tip:#1f1f1f;
+}
+/* 分页里的工作组（components/collab/inpage：侧栏的工作组块、项目行的「和谁共用」、对话里的往来卡、协作芯片与它的卡）认的中性令牌，
+   Claude 页的映射（表见 components/collab/inpage/pageTokens.css 头注）。只挂在 .cc-tone 上、不挂 :root——主页通览用同一份 Row / Mark，
+   靠「祖先没定义」才逐字不变。亮暗两套跟着上面的 --text / --card 等走（这里取的是变量，不用再写一份亮色）。
+   行照侧栏的会话行（.d-row 圆角 8、字 14），卡照原来的会话消息卡（圆角 14）；芯片的尺寸与底色在 WorkspaceChips 的 .wchips 上给 */
+.cc-tone{
+  --co-fg:var(--text); --co-fg2:var(--serif); --co-fg3:var(--muted);
+  --co-line:var(--divider); --co-hover:var(--hover); --co-sel:var(--hover-strong);
+  --co-card:var(--card); --co-pop:var(--q-card);
+  --co-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --co-row-r:8px; --co-row-fs:14px; --co-card-r:14px;
+  /* 工作组头行的展开箭头按钮：和侧栏 ⋮ / 项目折叠钮同宽、同右边距，箭头中心落在行尾图标那一列（离行尾 16） */
+  --co-tail-w:28px; --co-tail-mr:2px;
 }
 
 /* Anthropicons 动态图标（claude.ai 同款）：字体自带 ANIM/ANM2 变体轴（0–100 字形形变，
@@ -400,6 +424,17 @@ img,svg{-webkit-user-drag:none;user-drag:none}
   *{scrollbar-width:none}
 }
 #app{height:100%;display:flex;flex-direction:column}
+/* iOS「添加到主屏幕」：viewport-fit=cover + black-translucent 时，WebKit 把初始包含块（height:100%、100dvh）
+   算成「整屏减去顶部安全区」，页面却从状态栏底下画起——底部就空出一条和状态栏一样高（约 59pt）、
+   露出 theme-color 的黑边（WebKit bug 254868，iOS 27 仍在）。独立模式下只有 vh 是整屏，这里换成 100vh。
+   只给 iOS（-webkit-touch-callout 仅 iOS WebKit 认）；安卓 PWA 的 vh 不随键盘收缩，不能套。
+   铺满整屏的壁纸 / 折射 / 空间层原本写 100dvh，同样补齐。 */
+@supports (-webkit-touch-callout: none){
+  @media (display-mode: standalone){
+    html,body{height:100vh}
+    .wp,.refraction,.spatial{height:100vh !important}
+  }
+}
 button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer;touch-action:manipulation}
 /* 禁用的按钮点了没反应，不该再给手型 */
 button:disabled{cursor:default}

@@ -7,13 +7,14 @@ export function createFdKeys(P) {
   // —— 全局键盘 ——
   // 内嵌态不能吃整窗的键盘：工作台侧栏旁边就是 Claude 会话，用户在那儿按 Delete/F2
   // 不该动文件。所以只有焦点真的落在本面板内时才接管（点一下列表即获得焦点）。
-  const kbdMine = () => (P.embedded ? !!P.rootEl && P.rootEl.contains(document.activeElement) : ui.screen === 'files');
+  const kbdMine = () => (P.picker ? !!P.rootEl : P.embedded ? !!P.rootEl && P.rootEl.contains(document.activeElement) : ui.screen === 'files');
   function onKey(e) {
     if (preview.open) return;                       // 沉浸查看器优先
     if (!kbdMine()) return;
     const inField = e.target.closest?.('input, textarea, [contenteditable]');
     const k = e.key;
     if (k === 'Escape') {
+      if (P.createPickDlg) { if (!P.createPickDlg.busy) P.createPickDlg = null; return; }
       if (P.menu?.open) { P.closeMenu(true); return; }
       if (P.drop?.open) { P.closeDrop(); return; }
       if (P.ai.item) { P.ai.close(); return; }
@@ -25,7 +26,8 @@ export function createFdKeys(P) {
       if (inField && inField === P.searchEl) { P.closeSearch(); return; }
       if (P.query || P.searchOpen) { P.closeSearch(); return; }
       P.hideNote(); P.hideFocus(); P.kb = false;
-      P.clearSel();
+      if (P.selected.size) { P.clearSel(); return; }
+      if (P.picker) P.onClosePicker?.();
       return;
     }
     // 菜单开着、焦点却不在菜单里（极少见：被别的脚本挪走）：方向键把焦点送回菜单，其余键不动列表
@@ -59,6 +61,7 @@ export function createFdKeys(P) {
       return;
     }
     if (ctrl) {
+      if (k === 'Enter' && P.picker) { e.preventDefault(); P.confirmPick?.(); return; }
       const c = k.toLowerCase();
       if (c === 'a') { e.preventDefault(); P.selectAll(); return; }
       if (c === 'c') { e.preventDefault(); P.setClipboard('copy'); return; }

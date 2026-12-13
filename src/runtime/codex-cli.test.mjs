@@ -569,3 +569,94 @@ test('集成：真实下载并自检本机目标的发行包', { skip: process.e
     assert.equal(createCodexCli({ dataRoot: root, programRoot: null, env: {}, config: () => ({}) }).installed(), p);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// ── 跟上新版 ───────────────────────────────────────────────────────────────────────────────────────
+// 假 fetch：npm 的最新版本号、该版本的 SHA256SUMS、HEAD 取大小、下载包。新版包里 codex-package.json 写新版本号。
+function newRelease(newVer) {
+  const entries = goodEntries().map((e) => (e.name === 'codex-package.json'
+    ? { ...e, data: JSON.stringify({ layoutVersion: 1, version: newVer, target: TARGET, variant: 'app-server', entrypoint: 'bin/codex-app-server' }) } : e));
+  const body = gzipSync(makeTar(entries));
+  return { body, sums: `${sha(body)}  ${ASSET}\n${'1'.repeat(64)}  codex-package-${TARGET}.tar.gz\n` };
+}
+function fakeNet({ latest, pkgs, hits = [] }) {
+  return async (url, init = {}) => {
+    hits.push(`${init.method || 'GET'} ${url}`);
+    const u = new URL(url);
+    if (u.pathname === '/npm/latest') return latest ? Response.json({ version: latest }) : new Response('', { status: 503 });
+    const m = /^\/dl\/([^/]+)\/(.+)$/.exec(u.pathname);
+    if (!m || !pkgs[m[1]]) return new Response('', { status: 404 });
+    const p = pkgs[m[1]];
+    if (m[2] === 'SHA256SUMS') return new Response(p.sums);
+    if (m[2] !== ASSET) return new Response('', { status: 404 });
+    if (init.method === 'HEAD') return new Response(null, { headers: { 'content-length': String(p.body.length) } });
+    return new Response(p.body, { headers: { 'content-length': String(p.body.length) } });
+  };
+}
+
+test('跟上新版：官方有更新的就下载装好、记住发行信息，重启后认新版；不比 above 新、没新版、关了都不下', async () => {
+  const NEW = '9.9.9';
+  const rel = newRelease(NEW);
+  const root = mkdtempSync(path.join(os.tmpdir(), 'codex-cli-test-'));
+  const hits = [];
+  const logs = [];
+  const base = {
+    dataRoot: root, programRoot: null, env: {}, config: () => ({}), platform: 'linux', arch: 'x64', probeVersion: null, log: (m) => logs.push(m),
+    sources: ['http://x/dl/{version}/{asset}'], latestSources: [{ kind: 'npm', url: 'http://x/npm/latest' }], sumsSources: ['http://x/dl/{version}/SHA256SUMS'],
+  };
+  try {
+    // 本机桌面版已经是这个版本：不下
+    let c = createCodexCli({ ...base, fetch: fakeNet({ latest: NEW, pkgs: { [NEW]: rel }, hits }) });
+    assert.equal(await c.update({ above: NEW }), null);
+    assert.ok(!hits.some((h) => h.includes('/dl/')), '不比 above 新就不去取校验与下载');
+    // 关了跟新版：不下
+    c = createCodexCli({ ...base, env: { BRIDGE_CODEX_CLI_UPDATE: '0' }, fetch: fakeNet({ latest: NEW, pkgs: { [NEW]: rel }, hits }) });
+    assert.equal(await c.update(), null);
+    assert.equal(c.status().autoUpdate, false);
+    // 查不到版本号：不下、记下原因
+    c = createCodexCli({ ...base, fetch: fakeNet({ latest: null, pkgs: {}, hits }) });
+    assert.equal(await c.update(), null);
+    assert.ok(c.status().updateError);
+
+    c = createCodexCli({ ...base, fetch: fakeNet({ latest: NEW, pkgs: { [NEW]: rel }, hits }) });
+    const r = await c.update({ above: '0.1.0' });
+    const dir = path.join(root, '.bin', 'codex', `${NEW}-${TARGET}`);
+    assert.deepEqual(r, { version: NEW, file: path.join(dir, 'bin', 'codex-app-server') });
+    assert.equal(c.installed(), r.file);
+    assert.deepEqual(c.appServer(), { file: r.file, args: [], version: NEW, target: TARGET });
+    assert.equal(c.status().latest, NEW);
+    const saved = JSON.parse(readFileSync(path.join(root, '.bin', 'codex', 'release.json'), 'utf8'));
+    assert.equal(saved.version, NEW);
+    assert.equal(saved.assets[TARGET].sha256, sha(rel.body));
+    assert.equal(saved.assets[TARGET].size, rel.body.length);
+    // 重启：按 release.json 认新版，不再下载；已是最新时 update 不动
+    const again = createCodexCli({ ...base, fetch: fakeNet({ latest: NEW, pkgs: { [NEW]: rel }, hits }) });
+    assert.equal(again.installed(), r.file);
+    const before = hits.length;
+    assert.equal(await again.update(), null);
+    assert.ok(hits.slice(before).every((h) => h.includes('/npm/')), '已是最新只查版本号');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('跟上新版：装新版时旧版本目录留着（进程还在用），prune 只清不在用的；release.json 不被清', async () => {
+  const A = '9.9.8', B = '9.9.9';
+  const ra = newRelease(A), rb = newRelease(B);
+  const root = mkdtempSync(path.join(os.tmpdir(), 'codex-cli-test-'));
+  const base = {
+    dataRoot: root, programRoot: null, env: {}, config: () => ({}), platform: 'linux', arch: 'x64', probeVersion: null, log: () => {},
+    sources: ['http://x/dl/{version}/{asset}'], latestSources: [{ kind: 'npm', url: 'http://x/npm/latest' }], sumsSources: ['http://x/dl/{version}/SHA256SUMS'],
+  };
+  const codexDir = path.join(root, '.bin', 'codex');
+  try {
+    const a = await createCodexCli({ ...base, fetch: fakeNet({ latest: A, pkgs: { [A]: ra } }) }).update();
+    const c = createCodexCli({ ...base, fetch: fakeNet({ latest: B, pkgs: { [A]: ra, [B]: rb } }) });
+    assert.equal(c.installed(), a.file);
+    const b = await c.update();
+    assert.equal(b.version, B);
+    assert.ok(existsSync(a.file), '旧版本还在（可能有进程在用）');
+    c.prune([a.file]);
+    assert.ok(existsSync(a.file), '在用的不清');
+    c.prune([b.file]);
+    assert.ok(!existsSync(path.join(codexDir, `${A}-${TARGET}`)), '不在用的清掉');
+    assert.deepEqual(readdirSync(codexDir).sort(), [`${B}-${TARGET}`, 'release.json']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

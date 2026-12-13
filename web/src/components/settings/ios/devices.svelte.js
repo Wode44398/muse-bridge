@@ -8,6 +8,10 @@ import {
 } from '../../../lib/devices.svelte.js';
 import { agentKeys, watchAgentKeys, createAgentKey, revokeAgentKey, copyText, fmtKeyDay } from '../../../lib/agentKeys.svelte.js';
 import { relTime } from '../../../lib/format.js';
+import {
+  connector, audit, watchConnector, setConnectorSettings, revokeConnectorGrant, loadAudit, closeAudit, grantTitle,
+  createConnectorClient, deleteConnectorClient,
+} from '../../../lib/connector.svelte.js';
 import { copyText as copyToClipboard } from '../../../lib/clipboard.js';
 
 export function createDevices(S) {
@@ -18,6 +22,8 @@ export function createDevices(S) {
   // 根页上按内置功能（插件）显隐的几行：设置 › 扩展 › 功能扩展里关掉就不出现
   const phoneRow = $derived(S.phone.hasPhoneCtrl && pluginOn('phone-control'));
   const devRow = $derived(hasDevices && pluginOn('devices'));
+  // 「Agent 接入」页：密钥（agent-api）与连接器（connector）两个插件共用，任一开着就有
+  const apiRow = $derived(hasDevices && (pluginOn('agent-api') || pluginOn('connector')));
   const myDeviceId = thisDeviceId();
   let dvErr = $state('');
   let dvNote = $state('');
@@ -69,7 +75,7 @@ export function createDevices(S) {
     if (ok) S.nav.pop();
   }
   return {
-    get hasDevices() { return hasDevices; }, get phoneRow() { return phoneRow; }, get devRow() { return devRow; }, myDeviceId,
+    get hasDevices() { return hasDevices; }, get phoneRow() { return phoneRow; }, get devRow() { return devRow; }, get apiRow() { return apiRow; }, myDeviceId,
     get dvErr() { return dvErr; }, get dvNote() { return dvNote; }, get dvBusy() { return dvBusy; },
     get dvName() { return dvName; }, set dvName(v) { dvName = v; },
     get dvFwdDevice() { return dvFwdDevice; }, set dvFwdDevice(v) { dvFwdDevice = v; },
@@ -93,12 +99,42 @@ export function createAgentKeys(S) {
   async function akCreate() { if (akLabel.trim() && !agentKeys.busy && await createAgentKey(akLabel)) akLabel = ''; }
   async function akRevoke(id) { akAsk = ''; if (await revokeAgentKey(id)) akFlash(t('已吊销，用这把密钥的 agent 立刻失去访问')); }
   const akMeta = (k) => [
-    t('创建于 {date}', { date: fmtKeyDay(k.created) }),
     k.seen ? t('最近使用 {when}', { when: relTime(k.seen) }) : t('还没用过'),
     k.expiresAt ? t('{date} 到期', { date: fmtKeyDay(k.expiresAt) }) : '',
   ].filter(Boolean).join(' · ');
   return {
     get akLabel() { return akLabel; }, set akLabel(v) { akLabel = v; }, get akAsk() { return akAsk; }, set akAsk(v) { akAsk = v; },
     get akNote() { return akNote; }, akCopy, akCreate, akRevoke, akMeta,
+  };
+}
+
+export function createConnector(S) {
+  // 「Agent 接入」页里的 bridge 连接器：页面露面期间拉状态、听总线 connector.grants；数据面 lib/connector.svelte.js，与桌面 ConnectorSection 同源
+  const cnOpen = $derived(S.nav.stack.includes('agentapi') && pluginOn('connector'));
+  $effect(() => { if (cnOpen) return untrack(() => watchConnector()); });
+  let cnAsk = $state('');      // 正在确认吊销的那一条
+  let cnNote = $state('');
+  let cnNoteTimer = 0;
+  function cnFlash(text) { cnNote = text; clearTimeout(cnNoteTimer); cnNoteTimer = setTimeout(() => { cnNote = ''; }, 1800); }
+  async function cnCopy(text) { cnFlash((await copyText(text)) ? t('已复制') : t('复制失败')); }
+  async function cnRevoke(id) { cnAsk = ''; if (await revokeConnectorGrant(id)) cnFlash(t('已吊销，那个客户端立刻失去访问')); }
+  const cnSet = (patch) => setConnectorSettings(patch);
+  // 手动登记客户端：名字、跳回地址（可选）、要不要密钥；cliAsk = 正在确认删除的那个
+  let cliName = $state(''), cliUri = $state(''), cliSecret = $state(false), cliAsk = $state('');
+  async function cliCreate() {
+    if (!cliName.trim() || connector.busy === 'client') return;
+    if (await createConnectorClient({ name: cliName, redirectUri: cliUri, secret: cliSecret })) { cliName = ''; cliUri = ''; cliSecret = false; }
+  }
+  async function cliDelete(id) { cliAsk = ''; if (await deleteConnectorClient(id)) cnFlash(t('已删除，它名下的授权一并失效')); }
+  const cnFilterName = $derived.by(() => {
+    const g = audit.grant && connector.grants.find((x) => x.id === audit.grant);
+    return g ? grantTitle(g) : '';
+  });
+  return {
+    get cnAsk() { return cnAsk; }, set cnAsk(v) { cnAsk = v; }, get cnNote() { return cnNote; }, get cnFilterName() { return cnFilterName; },
+    cnCopy, cnRevoke, cnSet, showAudit: (grant) => loadAudit(grant), closeAudit,
+    get cliName() { return cliName; }, set cliName(v) { cliName = v; }, get cliUri() { return cliUri; }, set cliUri(v) { cliUri = v; },
+    get cliSecret() { return cliSecret; }, set cliSecret(v) { cliSecret = v; }, get cliAsk() { return cliAsk; }, set cliAsk(v) { cliAsk = v; },
+    cliCreate, cliDelete,
   };
 }

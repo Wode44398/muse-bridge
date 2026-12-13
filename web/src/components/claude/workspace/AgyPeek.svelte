@@ -13,6 +13,7 @@
   import { layout, pointer } from '../../../lib/layout.svelte.js';
   import { renderMarkdown } from '../../../lib/md.js';
   import { t, tr } from '../../../lib/i18n.js';
+  import { pushBackLayer } from '../../../lib/nav.js';
 
   const items = $derived(compactItems(agyPeek.turns));
   const step = $derived(liveStep(agyPeek.turns));
@@ -52,6 +53,8 @@
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && pointer.fine) { e.preventDefault(); send(); }
     else if (e.key === 'Escape') { e.preventDefault(); closeAgyPeek(); }
   }
+  // 系统返回收起预览（手机上它是整屏的一层，不占这一层的话返回直接把整页送回主页、预览还开着）
+  $effect(() => { if (agyPeek.open) return pushBackLayer(closeAgyPeek, { name: 'agy-peek' }); });
   function openInAgy() {
     const sid = agyPeek.sid, path = agyPeek.path || agyPeek.cwd, plugin = agyPeek.plugin;
     closeAgyPeek();

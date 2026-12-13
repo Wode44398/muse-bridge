@@ -86,6 +86,7 @@ function warmTake(run, { res: nres, message: nmsg, attachments: natts, pin: npin
   run.shellSeenAt.clear(); run.cutShells.clear();
   run.softStopping = false;
   run.turnOut = 0; run.turnThink = 0;
+  if (run.rate) run.rate.resetTurn();
   run.authFailed = false;
   run.turnRejection = null; run.limitFrame = null;
   run.compactAwait = ''; run.compactSeen = false;

@@ -75,6 +75,7 @@ export default {
   '阅读': 'Read',
   '编辑': 'Edit',
   '源码': 'Source',
+  '查看方式': 'View mode',
   '已同步 Claude 的修改': 'Synced Claude’s edits',
   '写入失败': 'Couldn’t write the file',
   '保存失败：{reason}': 'Couldn’t save: {reason}',

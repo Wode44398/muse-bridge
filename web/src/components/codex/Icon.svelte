@@ -1,5 +1,6 @@
 <script>
   // Codex 分页的线稿图标（20 网格，描边 1.5–1.7；照 demo 的那套）。name 见下表；size 默认 20。
+  // collab / collab-off：协作空间（两个相叠的圆 = 共用；分开的两个圆 = 取消），项目菜单用。
   // 云朵（codex）带 mask：同一页里会出现多枚，mask id 按实例生成，免得互相引用错。
   let { name, size = 20, class: cls = '', title = '' } = $props();
   const uid = 'cxm' + Math.random().toString(36).slice(2, 8);
@@ -191,6 +192,18 @@
     "play": {
     "vb": "0 0 20 20",
     "svg": "<path d=\"M7 5.2l8.2 4.8L7 14.8z\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/>"
+    },
+    "trash": {
+    "vb": "0 0 20 20",
+    "svg": "<path d=\"M4 5.8h12M8.2 5.6V4.2h3.6v1.4M5.6 5.8l.7 9.6a1.6 1.6 0 0 0 1.6 1.5h4.2a1.6 1.6 0 0 0 1.6-1.5l.7-9.6M8.4 9v4.6M11.6 9v4.6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+    },
+    "collab": {
+    "vb": "0 0 20 20",
+    "svg": "<circle cx=\"7.6\" cy=\"10\" r=\"4.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/><circle cx=\"12.4\" cy=\"10\" r=\"4.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/>"
+    },
+    "collab-off": {
+    "vb": "0 0 20 20",
+    "svg": "<circle cx=\"5.9\" cy=\"10\" r=\"3.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/><circle cx=\"14.1\" cy=\"10\" r=\"3.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/>"
     }
     };
   const icon = $derived(ICONS[name]);

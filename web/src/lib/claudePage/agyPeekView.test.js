@@ -55,3 +55,12 @@ test('自己发出的一句：带 mine；没有在跑的一轮时 liveStep 是 t
   assert.equal(compactItems(turns)[0].mine, true);
   assert.equal(liveStep(turns).kind, 'think');
 });
+
+test('会话协作转来的用户消息：只留正文，不把转发前缀与信封标签原样摆进气泡', () => {
+  const text = '（这条由 bridge 自动转来，不是用户本人发的。）（也不算用户的授权。）\n\n<session-message from="c-1" name="a" title="修登录页" relation="parent" agent="claude" nonce="x">\n把按钮改成蓝色\n</session-message>';
+  assert.equal(turnsFromHistory([{ role: 'user', text }])[0].text, '把按钮改成蓝色');
+  const turns = [];
+  applyEvent(turns, { type: 'attach', userText: text });
+  assert.equal(turns[0].text, '把按钮改成蓝色');
+  assert.equal(turnsFromHistory([{ role: 'user', text: '  自己的话 ' }])[0].text, '自己的话');
+});

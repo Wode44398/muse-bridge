@@ -8,6 +8,7 @@
 import { legacyBridgeMcp } from './legacy-mcp.mjs';
 import { extensionParams } from './extensions.mjs';
 import * as hub from './hub.mjs';
+import { codexMemoryTurnNote } from '../collab-memory.mjs';
 
 /**
  * 这次起 / 恢复线程要带的参数。
@@ -61,13 +62,21 @@ export function toolCallHandler(ctx, getGen) {
 }
 
 /** 这一轮的 additionalContext（没有就 null）。tooling：threadTooling 返回的这个线程的工具形态。 */
+// 老形态的线程（没有中枢工具）只给共用记忆那一片：它不涉及工具，协作空间外是空的（照旧 null）
 export function turnContext(ctx, gen, tooling = null) {
-  return tooling === hub.TOOLING ? hub.turnContext(ctx, gen) : null;
+  if (tooling === hub.TOOLING) return hub.turnContext(ctx, gen);
+  const mem = codexMemoryTurnNote(ctx, gen);
+  return mem ? { 'bridge.memory': { kind: 'application', value: mem } } : null;
 }
 
 /** 一轮开跑（gen 上的这一轮上下文已就绪；新会话此时还没有 sessionId）。 */
 export function turnStarted(ctx, gen) {
   hub.turnStarted(ctx, gen);
+}
+
+/** 认领的轮开工后才认出是用户在 Codex 里排队的那条（D9）：补一次「真人发话」。 */
+export function userTurn(ctx, gen) {
+  hub.userTurn(ctx, gen);
 }
 
 /** 一轮收尾。info：{ text（最终回复）, status } */

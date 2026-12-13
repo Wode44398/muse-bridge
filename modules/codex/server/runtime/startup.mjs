@@ -1,6 +1,7 @@
 // 扩展启动时的事：登记下载器装的 Codex、找不到就后台下载、预热当前号的 app-server（之后切号、登录完成也跟着预热）。
 
 import { codexInstalled, setExtraCandidate } from './binary.mjs';
+import { startCodexAutoUpdate } from './updater.mjs';
 import { warmActive, watchActive } from '../pool/warm.mjs';
 import { agentEnabled, agentSwitches, refreshAgentStatus } from '@bridge/core/runtime/agent-status.mjs';
 
@@ -30,10 +31,14 @@ export async function registerDownloadedCli() {
     refreshAgentStatus();
     // 本机哪儿都找不到 Codex（Linux VPS、没装桌面版的 Windows）：后台下官方包，装好再重探、预热。
     // 设置里关了 Codex 就不下（BRIDGE_CODEX_CLI_DOWNLOAD=0 / codexCliDownload:false 由下载器自己认）
+    // 先试官方最新版，查不到最新版（断网、关了跟新版）再下钉死的那版
     if (!codexInstalled() && agentSwitches().codex !== false && typeof cli.ensureCodexCli === 'function') {
-      cli.ensureCodexCli()
+      const latest = typeof cli.updateCodexCli === 'function' ? cli.updateCodexCli().catch(() => null) : Promise.resolve(null);
+      latest.then((r) => r?.file || cli.ensureCodexCli())
         .then((p) => { if (p) { refreshAgentStatus(); warmIfEnabled(); } })
         .catch((e) => console.warn('[codex] 下载 Codex 运行组件失败：', e?.message || e));
     }
+    // 之后定期看官方有没有新版：新模型按客户端版本下发，程序旧了新模型不出现（runtime/updater.mjs）
+    startCodexAutoUpdate(cli, { enabled: () => agentEnabled('codex') });
   } catch {}
 }

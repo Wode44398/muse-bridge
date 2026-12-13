@@ -9,12 +9,14 @@
   import { icon, ROLE_ICON } from '../../modules/studio/icons.js';
   import Layer from './ui/Layer.svelte';
   import Img from './ui/Img.svelte';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   let { page, model, roles = [], anchor = null, onworks, onworkpick, onworkspace, ondevice, onclose } = $props();
 
   const okRoles = $derived(roles.filter((r) => roleOk(page, r, model).ok));
   let role = $state(initialRole());
   let step = $state('');            // '' = 选来源 · works = 手机上的作品格子
+  $effect(() => { if (step) return pushBackLayer(() => { step = ''; }, { name: 'studio-add-step' }); });   // 系统返回先回「选来源」，再按才收起整张
   function initialRole() {
     const ok = roles.filter((r) => roleOk(page, r, model).ok);
     return roles.length === 1 || ok.length === 1 ? ok[0] || roles[0] : '';

@@ -1,0 +1,112 @@
+/* 预览页用的四套宿主令牌：把共用组件放进四个分页各自的配色里看。分三段，都挂在各页正式版的那个类名上。
+   ① 各页自己的令牌——变量名与取值照抄各页正式版的主题文件（只抄了共用层用得到的那几个）：
+      Claude       web/src/app.css 的 .cc-tone（--divider / --hover-strong 在它外面的根上，取值同暗 / 亮两套根令牌）
+      Antigravity  web/src/components/agy/theme.css 的 .agy-root / .agy-root.light
+      Codex        web/src/components/codex/theme.css 的 .cx[data-theme]
+      dimensio     harness/web/src/app.css 的 .hxroot（正式版由 lib/theme.ts 按主题写内联值；这里用 .dark 切）
+   ② 映射（--co-*）——四个分页的包接入时，把自己那一段原样加到那一页的样式里就行（方案 3.3 的表）。
+      注意只能加在各页自己的容器上，不能挂 :root / html / body（见 components/collab/inpage/pageTokens.css 头注的最后一段）。
+   ③ 预览页自己画替身用的（--pv-*：页面底、侧栏底、输入框底、用户气泡、字体、侧栏宽），正式版没有、不用抄。
+   字体：Claude 与 Antigravity 的字体在 web/src/visuals/fonts.css 里，预览页带上了；Codex、dimensio 的字体随各自的分页加载，
+   这里退到系统字体。 */
+
+/* ———————————————————— ① 各页自己的令牌 ———————————————————— */
+.cc-tone {
+  --bg: #191919; --side-bg: #1f1f1f; --card: #1f1f1f; --text: #ededed; --serif: #c2c2c2; --muted: #959595;
+  --hover: rgba(255, 255, 255, .075); --hover-strong: rgba(255, 255, 255, .10); --divider: rgba(255, 255, 255, .08);
+  --q-card: #2c2c2c; --userbubble: #262626;
+  /* 输入框上那一排芯片（components/WorkspaceChips.svelte 的 .wchips） */
+  --wc-bg: color-mix(in srgb, #fff 7%, var(--bg)); --wc-bg-hi: color-mix(in srgb, #fff 10%, var(--bg));
+}
+.cc-tone.light {
+  --bg: #ffffff; --side-bg: #fafafa; --card: #ffffff; --text: #1a1a1a; --serif: #383838; --muted: #797979;
+  --hover: rgba(0, 0, 0, .05); --hover-strong: rgba(0, 0, 0, .07); --divider: rgba(0, 0, 0, .10);
+  --q-card: #ffffff; --userbubble: #efefef;
+  --wc-bg: color-mix(in srgb, #000 5%, var(--bg)); --wc-bg-hi: color-mix(in srgb, #000 7%, var(--bg));
+}
+
+.agy-root {
+  --ag-bg: #131313; --ag-side-bg: #0e0e0e; --ag-surface-1: #1a1a1a; --ag-surface-2: #242424; --ag-pop-bg: #1f1f1f; --ag-cbox-bg: #1a1a1a;
+  --ag-on: #f5f5f5; --ag-on-sub: #cfcfcf; --ag-on-dim: #a0a0a0;
+  --ag-border: #2a2a2a; --ag-hover: rgba(255, 255, 255, .055); --ag-active: rgba(255, 255, 255, .09);
+  --ag-mono: 'Google Sans Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+}
+.agy-root.light {
+  --ag-bg: #fafafa; --ag-side-bg: #f2f2f2; --ag-surface-1: #f5f5f5; --ag-surface-2: #ececec; --ag-pop-bg: #ffffff; --ag-cbox-bg: #ffffff;
+  --ag-on: #202124; --ag-on-sub: #3c4043; --ag-on-dim: #5f6368;
+  --ag-border: #dadce0; --ag-hover: rgba(32, 33, 36, .05); --ag-active: rgba(32, 33, 36, .085);
+}
+
+.cx[data-theme='dark'] {
+  --chrome: #0e0e0e; --bg: #181818; --side: #181818; --card: #212121; --menu: #212121; --elev: #363636; --user: #2a2a2a;
+  --fg: #dfdfdf; --fg2: rgb(255 255 255 / .70); --fg3: rgb(255 255 255 / .50);
+  --line2: rgb(255 255 255 / .08); --fill2: rgb(255 255 255 / .045); --fill3: rgb(255 255 255 / .07); --sel: rgb(255 255 255 / .07);
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+}
+.cx[data-theme='light'] {
+  --chrome: #f1f1f1; --bg: #fff; --side: #fafafa; --card: #fff; --menu: #fff; --elev: #fff; --user: #f3f3f3;
+  --fg: #1a1c1f; --fg2: rgb(26 28 31 / .70); --fg3: rgb(26 28 31 / .50);
+  --line2: rgb(26 28 31 / .08); --fill2: rgb(26 28 31 / .045); --fill3: rgb(26 28 31 / .07); --sel: rgb(26 28 31 / .055);
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+}
+
+.hxroot {
+  --bg: #F4F1EA; --rail: #EEEAE2; --surface: #FBFAF6; --surface2: #ECE8DF;
+  --text: #171614; --text2: #48453F; --text3: #6F6B63;
+  --border: rgba(23, 22, 20, .09); --accent-soft: rgba(23, 22, 20, .07);
+  --font-mono: "Dimensio Mono", ui-monospace, Consolas, monospace; --r-md: 12px;
+}
+.hxroot.dark {
+  --bg: #131210; --rail: #0F0E0C; --surface: #1C1A17; --surface2: #25231F;
+  --text: #EEEAE2; --text2: #B9B3A8; --text3: #8A857C;
+  --border: rgba(238, 234, 226, .08); --accent-soft: rgba(238, 234, 226, .09);
+}
+
+/* ———————————————————— ② 映射：各页的包照着加 ———————————————————— */
+/* Claude 页：加在 .cc-tone 上。行照侧栏的 .d-row（8px / 14px），卡照 .smc（14px）；芯片照 .wchips 那一排（高 24、左右 6、圆角 6、字 13，底必须不透明） */
+.cc-tone {
+  --co-fg: var(--text); --co-fg2: var(--serif); --co-fg3: var(--muted);
+  --co-line: var(--divider); --co-hover: var(--hover); --co-sel: var(--hover-strong);
+  --co-card: var(--card); --co-pop: var(--q-card);
+  --co-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --co-row-r: 8px; --co-row-fs: 14px; --co-card-r: 14px;
+  --co-chip-h: 24px; --co-chip-px: 6px; --co-chip-r: 6px; --co-chip-fs: 13px;
+  --co-chip-bg: var(--wc-bg); --co-chip-on: var(--wc-bg-hi); --co-chip-fg: var(--serif);
+}
+/* Antigravity 页：加在 .agy-root 上。行照 SessionRow（8px / 14px），卡 12px；芯片在输入框底部那一行里，照那一排的型号芯片给 */
+.agy-root {
+  --co-fg: var(--ag-on); --co-fg2: var(--ag-on-sub); --co-fg3: var(--ag-on-dim);
+  --co-line: var(--ag-border); --co-hover: var(--ag-hover); --co-sel: var(--ag-active);
+  --co-card: var(--ag-surface-1); --co-pop: var(--ag-pop-bg);
+  --co-mono: var(--ag-mono);
+  --co-row-r: 8px; --co-row-fs: 14px; --co-card-r: 12px;
+  --co-chip-h: 26px; --co-chip-px: 7px; --co-chip-r: 8px; --co-chip-fs: 13px;
+}
+/* Codex 页：加在 .cx 上。行照 .th-row（圆角 10、字 13），卡用 --r；芯片照托盘里的 .tchip（高 28、左右 8、圆角 9、字 12.5，悬停底 --fill3） */
+.cx {
+  --co-fg: var(--fg); --co-fg2: var(--fg2); --co-fg3: var(--fg3);
+  --co-line: var(--line2); --co-hover: var(--fill2); --co-sel: var(--sel);
+  --co-card: var(--card); --co-pop: var(--menu);
+  --co-mono: var(--mono);
+  --co-row-r: 10px; --co-row-fs: 13px; --co-card-r: var(--r, 12px);
+  --co-chip-h: 28px; --co-chip-px: 8px; --co-chip-r: 9px; --co-chip-fs: 12.5px; --co-chip-on: var(--fill3);
+}
+/* dimensio 页：加在 .hxroot 上（宿主交进共用组件时一起给，或写在 harness 自己的样式里）。弹层底用不透明的 --surface，不用半透明的 --glass */
+.hxroot {
+  --co-fg: var(--text); --co-fg2: var(--text2); --co-fg3: var(--text3);
+  --co-line: var(--border); --co-hover: color-mix(in srgb, var(--text) 5%, transparent); --co-sel: var(--accent-soft);
+  --co-card: var(--surface); --co-pop: var(--surface);
+  --co-mono: var(--font-mono);
+  --co-row-r: 9px; --co-row-fs: 13.5px; --co-card-r: var(--r-md);
+  --co-chip-h: 26px; --co-chip-px: 7px; --co-chip-r: 8px; --co-chip-fs: 13px;
+}
+
+/* ———————————————————— ③ 预览页画替身用的 ———————————————————— */
+.cc-tone { --pv-chrome: var(--bg); --pv-bg: var(--bg); --pv-side: var(--side-bg); --pv-comp: var(--card); --pv-user: var(--userbubble); --pv-side-w: 286px; --pv-fs: 15px;
+  --pv-font: "Anthropic Sans", system-ui, -apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif; }
+.agy-root { --pv-chrome: var(--ag-bg); --pv-bg: var(--ag-bg); --pv-side: var(--ag-side-bg); --pv-comp: var(--ag-cbox-bg); --pv-user: var(--ag-surface-2); --pv-side-w: 264px; --pv-fs: 14px;
+  --pv-font: "Google Sans Flex", "Google Sans", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif; }
+.cx { --pv-chrome: var(--chrome); --pv-bg: var(--bg); --pv-side: var(--side); --pv-comp: var(--elev); --pv-user: var(--user); --pv-side-w: 272px; --pv-fs: 13.5px;
+  --pv-font: "OpenAI Sans", ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif; }
+.hxroot { --pv-chrome: var(--bg); --pv-bg: var(--bg); --pv-side: var(--rail); --pv-comp: var(--surface); --pv-user: var(--surface2); --pv-side-w: 272px; --pv-fs: 13.5px;
+  --pv-font: "Dimensio Sans", system-ui, "PingFang SC", "Microsoft YaHei UI", sans-serif; }

@@ -27,6 +27,7 @@ import { prefs } from './state.svelte.js';
 import { serverOnThisMachine, nativeWorkspaceFileUrl, nativeLocLocalOnly } from './nativeDesktop.js';
 import { reportUi } from './uiReport.js';
 import { t } from './i18n.js';
+import { nvAvailable, nvCanTake, nvOpen, nvRectOf } from './nativeVideo.js';
 
 // —— 扩展名 → 预览分类：唯一词表在 lib/fileKinds.js（这里只转出，老调用方 import { kindOf } 照旧可用）——
 // html 点开【直接渲染】（HtmlView sandbox iframe）；svg 按图片打开，查看器里另给「查看源码」（previewViewAs('text')）。
@@ -65,6 +66,9 @@ export function harnessArtifactUrl(id, filePath, { dl = false } = {}) {
   return apiUrl('/api/harness/api/sessions/' + encodeURIComponent(id) + '/artifact?path=' + encodeURIComponent(filePath)
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));
 }
+// 视频的抽帧衍生档（列表缩略 / 大图标 / 海报）带 &fv=2（服务端忽略）：服务端给 HDR 视频抽帧改成做色调映射后，
+// 客户端缓存里那批发灰的旧帧（immutable 一年）换个地址重拉。扩展名同服务端 THUMB_VIDEO_EXT
+const VIDEO_FRAME_RE = /\.(mp4|webm|mov|m4v|mkv|avi|3gp)$/i;
 // http=true：强制走 bridge HTTP。要喂 WebGL/WebGPU 纹理的图（壁纸）必须用它——本地协议
 // bridge-workspace:// 对页面是跨源且不带 CORS 头，读进 GPU 会被安全策略拒绝（画布一片黑）。
 export function cloudFileUrl(rel, { dl = false, thumb = false, grid = false, preview = false, max = false, media = false, mt = 0, ws = '', nativeLocation = '', http = false } = {}) {
@@ -80,7 +84,8 @@ export function cloudFileUrl(rel, { dl = false, thumb = false, grid = false, pre
   }
   // thumb=320 列表图标档 / preview=1280 画廊轻量档（服务端 sharp 衍生，见 files.mjs THUMB_TIERS）/ max=放大用 ≤16.7MP 档（不超直出原字节）。
   // mt=文件 mtime（服务端忽略）：文件被同名替换时 URL 变化，绕开浏览器对旧衍生图的 max-age 缓存。
-  const variant = thumb ? '&thumb=1' : grid ? '&thumb=grid' : preview ? '&thumb=preview' : max ? '&thumb=max' : '';
+  const variant = (thumb ? '&thumb=1' : grid ? '&thumb=grid' : preview ? '&thumb=preview' : max ? '&thumb=max' : '')
+    + ((thumb || grid || preview) && VIDEO_FRAME_RE.test(name) ? '&fv=2' : '');
   // 缩略图 / 预览档只给 <img> 用，走 mediaUrl（局域网直连时媒体可能走不了 LAN，见 server.js）；
   // media=原图但也是给 <img> 等媒体元素用（md 阅读态/编辑态的插图），同走 mediaUrl。
   // 原字节（预览里的原图 / 视频 / 读正文）走 contentUrl：新 apk 在家经局域网代理，否则同 apiUrl；下载恒走 apiUrl。
@@ -116,6 +121,13 @@ function htmlSiteUrl(raw) {
   return null;
 }
 
+
+// 工作区文件的版本后缀（缓存键用）：调用方知道 mtime / 大小就带上，都不知道就空（resolveSrc 还会按大小再核一次）
+function cloudVer(raw) {
+  const mt = Math.round(Number(raw.mt || raw.mtime) || 0);
+  const size = Number.isFinite(raw.size) ? raw.size : 0;
+  return mt || size ? '@' + mt + ':' + size : '';
+}
 
 // —— 归一化：把来源描述符变成查看器统一结构 ——
 function normalize(raw) {
@@ -156,7 +168,10 @@ function normalize(raw) {
     editable: false,
     startMode: raw.startMode || '',   // md 打开时的模式（'live' 等）；空＝沿用上次。新建的空笔记直接进编辑
     saveTarget: null,   // { origin:'cloud'|'local', rel }（B3 编辑保存用）
-    cacheKey: raw.origin === 'vertex' ? 'v:' + raw.id : raw.origin === 'cloud' ? 'c:' + (raw.ws || raw.nativeLocation || '') + ':' + raw.rel : raw.origin === 'upload' ? 'u:' + raw.file : null,  // 视频/音频本地缓存键（本地来源不缓存）
+    // 视频/音频本地缓存键（本地来源不缓存）。工作区文件会被同名覆盖（重新渲染的视频），键里带上 mtime+大小：
+    // 只按路径做键时新版本仍播旧缓存（时长按新元数据显示 35 秒，字节却是旧的 20 秒，播到 20 秒就停）
+    cacheKey: raw.origin === 'vertex' ? 'v:' + raw.id : raw.origin === 'cloud' ? 'c:' + (raw.ws || raw.nativeLocation || '') + ':' + raw.rel + cloudVer(raw) : raw.origin === 'upload' ? 'u:' + raw.file : null,
+    resumeKey: raw.origin === 'cloud' ? 'c:' + (raw.ws || raw.nativeLocation || '') + ':' + raw.rel : null,   // 续播位置键（不带版本）
     prompt: raw.prompt || promptName,   // 生成媒体的提示词（信息面板显示）
   };
   // 调用方带来的几何 / 时长：原样透传（外框开场动画、信息面板用）
@@ -258,6 +273,8 @@ function normalize(raw) {
     if (derive) out.lowUrl = q('&thumb=preview', true);
     out.previewUrl = derive && !out.fullRes ? out.lowUrl : out.url;
     out.thumbUrl = derive ? q('&thumb=1', true) : null;
+    // 视频海报＝服务端抽的 320 帧（起播前垫着）；不给海报，安卓 WebView 会自己画一张灰底大播放键
+    if (kind === 'video') out.poster = q('&thumb=1&fv=2', true);
     out.downloadHref = q('&dl=1');
   } else if (raw.origin === 'url') {
     // 调用方已算好的地址（工具截图 /api/tool-image 等）
@@ -317,18 +334,49 @@ export const preview = $state({
   // 形如 { sendAi?(item), rename?(item, vctx), trash?(item, vctx) }（vctx = 查看器给的 { toast }：失败提示出在查看器里）；没给的项不显示。只有调用方知道怎么刷新自己的列表，
   // 所以删除 / 重命名后要从画廊里拿掉或换名，由回调自己调 previewRemove / previewPatch。
   actions: null,
+  // 这次打开里原生播放器没接（nvOpen 返回 false）：视频页不挂卡片，照旧挂网页播放器（下次 openPreview 复位）
+  nvOff: false,
 });
 
+// —— 手机 App 的原生播放器（lib/nativeVideo.js）——
+/** 这一项在查看器里挂卡片（点了才交给原生）而不是网页播放器：apk 里有原生播放器、触屏、原生能直接取到 */
+export const nvUse = (it) => !!it && it.kind === 'video' && !preview.nvOff && nvAvailable() && nvCanTake(it);
+// App 级打开视频时原生直接接走（网页查看器没开）：{ items, index }，视图上报照样报「正在看哪个文件」
+let nativeNow = null;
+// 播放列表 = 这一组里原生取得到的视频（顺序不变）；从点的那张缩略图长出来、收回到当时那一项的缩略图（不在屏上就原地淡出）
+function openNative(list, i0) {
+  const map = [];
+  list.forEach((it, i) => { if (it.kind === 'video' && nvCanTake(it)) map.push(i); });
+  const vids = map.map((i) => list[i]);
+  const at = map.indexOf(i0);
+  if (at < 0) return false;
+  const thumb = (it) => { const r = nvRectOf(it?.originRect, 8); return r ? { ...r, fit: 'cover' } : null; };
+  const ok = nvOpen(vids, at, {
+    rect: thumb(list[i0]), fit: 'cover',
+    origin: (k) => thumb(vids[k]),
+    onItem: (k) => { if (nativeNow?.items === list && map[k] != null) { nativeNow.index = map[k]; reportPreview(); } },
+    onClosed: () => { if (nativeNow?.items === list) { nativeNow = null; reportPreview(); } },
+  });
+  if (!ok) return false;
+  if (preview.open && preview.host === 'app') closePreview();   // 同 openPreview：新打开的顶掉 App 级查看器里原来那份
+  nativeNow = { items: list, index: i0 };
+  reportPreview();
+  return true;
+}
+
 // 视图上报（工作区协同）：agent 的 workspace.view 就靠这份知道「用户正在看哪个文件」。
+// 网页查看器没开、视频由原生播放器直接接走时报原生那份（host 'native'）
 function reportPreview() {
-  const cur = preview.open ? preview.items[preview.index] : null;
+  const src = preview.open ? { items: preview.items, index: preview.index, host: preview.host, detail: preview.detail }
+    : nativeNow ? { items: nativeNow.items, index: nativeNow.index, host: 'native', detail: null } : null;
+  const cur = src ? src.items[src.index] : null;
   reportUi({
     preview: cur ? {
-      open: true, host: preview.host, name: cur.name, kind: cur.kind, origin: cur.origin,
+      open: true, host: src.host, name: cur.name, kind: cur.kind, origin: cur.origin,
       rel: cur.saveTarget?.rel || cur.absPath || null,
       ws: cur.saveTarget?.ws || '',
-      index: preview.index, count: preview.items.length,
-      detail: preview.detail,
+      index: src.index, count: src.items.length,
+      detail: src.detail,
     } : { open: false },
   });
 }
@@ -352,11 +400,19 @@ export function setPreviewDetail(patch) {
 // 打开。rawItems = 单个描述符 或 数组（画廊）；index = 起始下标。
 // opts.host='dock'：交给侧栏内嵌的 MediaViewer 实例（被 .dk-embed 的 transform 圈定，
 // 预览/编辑留在侧栏里不再全屏接管）；缺省 'app' 维持全屏行为。
+// 手机 App（新 apk、触屏）里 App 级打开的是视频、原生能取到：不开网页查看器，直接交给原生播放器；原生没接就照旧打开。
 export function openPreview(rawItems, index = 0, opts = {}) {
   const list = (Array.isArray(rawItems) ? rawItems : [rawItems]).filter(Boolean).map(normalize);
   if (!list.length) return;
+  const i0 = Math.max(0, Math.min(index, list.length - 1));
+  let nvOff = false;
+  if ((opts.host || 'app') === 'app' && list[i0].kind === 'video' && nvAvailable() && nvCanTake(list[i0])) {
+    if (openNative(list, i0)) return;
+    nvOff = true;
+  }
   preview.items = list;
-  preview.index = Math.max(0, Math.min(index, list.length - 1));
+  preview.index = i0;
+  preview.nvOff = nvOff;
   liftFrom = ''; openNow = true;
   preview.host = opts.host || 'app';
   preview.actions = opts.actions || null;
@@ -365,7 +421,7 @@ export function openPreview(rawItems, index = 0, opts = {}) {
   dropLayers();
   reportPreview();
 }
-export function closePreview() { dropLayers(); liftFrom = ''; openNow = false; preview.open = false; preview.items = []; preview.index = 0; preview.host = 'app'; preview.detail = null; preview.actions = null; reportPreview(); }
+export function closePreview() { dropLayers(); liftFrom = ''; openNow = false; preview.open = false; preview.items = []; preview.index = 0; preview.host = 'app'; preview.detail = null; preview.actions = null; preview.nvOff = false; reportPreview(); }
 
 // —— 内嵌宿主的预览临时「抬」到 App 级全屏实例（触屏视频全屏用），退出再放回原宿主 ——
 // 为什么要抬：内嵌实例被宿主的 transform 圈在面板里，铺不满屏；手机上工作台是底部 sheet，转成横屏后宽度过了

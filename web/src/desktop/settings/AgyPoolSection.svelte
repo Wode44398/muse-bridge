@@ -10,7 +10,7 @@
   import DButton from '../kit/DButton.svelte';
   import DField from '../kit/DField.svelte';
   import { uiConfirm } from '../../lib/dialogs.js';
-  import { registerCloser } from '../../lib/nav.js';
+  import { pushBackLayer } from '../../lib/nav.js';
   import { SI } from '../../lib/settingsIcons.js';
   import PoolFreeze from './PoolFreeze.svelte';
   import FrozenTag from '../../components/FrozenTag.svelte';
@@ -33,6 +33,7 @@
     finishAgyOAuth,
     cancelAgyOAuth,
     accLabel,
+    visibleAgyAccounts,
     agyPlanPill,
     planChoices,
     agyUsageTone,
@@ -106,10 +107,7 @@
 
   $effect(() => {
     if (!modal) return;
-    const unregister = registerCloser(() => {
-      closeModal();
-      return true;
-    });
+    const unregister = pushBackLayer(() => { closeModal(); }, { name: 'agy-pool-modal' });
     // 桌面设置在冒泡阶段监听 Escape 关闭整页：弹窗打开时在捕获阶段先拦截，只关弹窗不退设置页。
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -279,8 +277,9 @@
     }
   }
 
+  const accounts = $derived(visibleAgyAccounts(agyPool.accounts, agyPool.localAuthed, agyPool.usage));
   const poolFoot = $derived.by(() => {
-    if (agyPool.accounts.length <= 1 && !agyPool.localAuthed && !agyPool.accounts.some((a) => a.hasToken)) {
+    if ((agyPool.loaded || agyPool.snap) && !accounts.length) {
       return t('可直接点击「添加 Google 账号」在线授权入池，或在电脑终端执行一次 agy 完成本机登录。');
     }
     return '';
@@ -310,11 +309,12 @@
 
 <DGroup foot={poolFoot}>
   <div class="pool" class:hl-line={fl('ag-pool') || fl('ag-acct')}>
-    {#each agyPool.accounts as acc, i (acc.id)}
+    {#each accounts as acc, i (acc.id)}
       {@const u = agyPool.usage[acc.id]}
       {@const planTag = agyPlanPill(u?.plan || acc.effectivePlan)}
       {@const hasAnyBucket = !!(u && (u.gemini_5h || u.gemini_weekly || u.tp_5h || u.tp_weekly))}
       {@const frz = isFrozenNow(acc)}
+      {@const canDelete = acc.source !== 'local' ? agyPool.accounts.length > 1 : accounts.length > 1}
       <div class="drow prow" class:frozen={frz}>
         <div class="pmain">
           <div class="pname">
@@ -351,16 +351,16 @@
           {:else if !acc.active && !smartRouting()}
             <DButton size="sm" onclick={() => activateAgyAccount(acc)}>{t('切到此号')}</DButton>
           {/if}
-          {#if agyPool.accounts.length > 1}
+          {#if accounts.length > 1}
             <PoolFreeze {acc} name={accLabel(acc.label)} onfreeze={(ms) => setAgyFreeze(acc, true, ms)} onthaw={() => setAgyFreeze(acc, false)} />
           {/if}
           <span class="tools">
-            {#if agyPool.accounts.length > 1}
+            {#if accounts.length > 1}
               <button type="button" class="ico-btn" disabled={i === 0} onclick={() => moveAgyAccount(acc, -1)} title={t('上移')}>{@html svgOf('up', 1.8)}</button>
-              <button type="button" class="ico-btn" disabled={i === agyPool.accounts.length - 1} onclick={() => moveAgyAccount(acc, 1)} title={t('下移')}>{@html svgOf('down', 1.8)}</button>
+              <button type="button" class="ico-btn" disabled={i === accounts.length - 1} onclick={() => moveAgyAccount(acc, 1)} title={t('下移')}>{@html svgOf('down', 1.8)}</button>
             {/if}
             <button type="button" class="ico-btn" onclick={() => openEdit(acc)} title={t('编辑账号')}>{@html svgOf('edit', 1.7)}</button>
-            {#if agyPool.accounts.length > 1}
+            {#if canDelete}
               <button type="button" class="ico-btn danger" onclick={() => askDelete(acc)} title={t('删除账号')}>{@html svgOf('trash', 1.7)}</button>
             {/if}
           </span>
@@ -376,7 +376,7 @@
 <DGroup label={t('撞上限额时')}>
   <DRow
     title={t('额度用尽自动换号')}
-    sub={agyPool.accounts.length < 2 ? t('号池里至少要有两个账号才用得上') : ''}
+    sub={accounts.length < 2 ? t('号池里至少要有两个账号才用得上') : ''}
     highlight={fl('ag-router')}
   >
     {#snippet trailing()}

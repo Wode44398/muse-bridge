@@ -6,6 +6,10 @@ import type { Chat } from "./chat.svelte.ts";
 import { app, pulseGrid, toast } from "./core.svelte.ts";
 import { reloadMeta } from "./boot.ts";
 import { newChat } from "./pool.ts";
+// @ts-ignore —— bridge 的共用库（JS、没有类型声明）：速度档的规则与图形四个分页共用一份
+import { normTier } from "../../../../../web/src/lib/speedTier.js";
+
+export type SpeedTier = "standard" | "fast" | "ultrafast";
 
 // ── 厂商 / 模型 / 配置 ───────────────────────────────────────────────────────
 // 全局配置写入统一走这里：序号守卫防连续切换时的乱序覆盖（最后发起的赢）。
@@ -80,20 +84,27 @@ export async function setModel(model: string) {
 export async function setEffort(thinking: string) {
   await patchConfigOptimistic({ thinking }, (reason) => t("换思考深度没成功：{reason}", { reason }));
 }
-// fast mode：全局粘性开关（服务端每次请求现读，跑着的会话下一次请求就生效），不进会话快照，所以只写全局配置
-export async function setFast(fast: boolean) {
+// 速度档（Standard / Fast / Ultrafast）：全局粘性设置，记的是「想要的档」（服务端每次请求现读、按型号能选的档往下就近，
+// 跑着的会话下一次请求就生效），不进会话快照，所以只写全局配置。老服务端只认布尔 fast：读的时候 speedWant 兼容
+export async function setSpeed(speed: SpeedTier) {
   const prev = app.config;
-  if (prev) app.config = { ...prev, fast };
+  if (prev) app.config = { ...prev, speed };
   try {
-    await patchGlobalConfig({ fast });
+    await patchGlobalConfig({ speed });
   } catch (e: any) {
-    if (app.config?.fast === fast && prev) app.config = { ...app.config, fast: prev.fast };
-    toast(t("切换 fast mode 没成功：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    if (app.config?.speed === speed && prev) app.config = { ...app.config, speed: prev.speed };
+    toast(t("切换速度没成功：{reason}", { reason: tr(String(e?.message ?? e)) }));
   }
 }
-// 当前型号支不支持 fast（服务端 catalog 的 fast 标记；只有 Opus 5.5 / Opus 5 / Opus 4.8）
-export function modelSupportsFast(provider: string | undefined, model: string | undefined): boolean {
-  return modelsOf(provider ?? "").find((m) => m.id === model)?.fast === true;
+// 全局配置里「想要的档」（老服务端只有 fast: true）
+export function speedWant(cfg: any): SpeedTier {
+  return normTier(cfg?.speed, cfg?.fast === true) as SpeedTier;
+}
+// 这个型号能选的速度档（不含 standard）：服务端目录的 speeds（模型中心的官方 OpenAI 型号）；官方 Claude 的 fast mode 当成只有 Fast
+export function modelSpeeds(provider: string | undefined, model: string | undefined): string[] {
+  const m = findModel(modelsOf(provider ?? ""), model);
+  if (Array.isArray(m?.speeds) && m.speeds.length) return m.speeds;
+  return m?.fast === true ? ["fast"] : [];
 }
 function sessionModelAvailable(): boolean {
   return Boolean(app.compat?.caps?.includes("session-model"));

@@ -5,14 +5,19 @@
   //   环境 / 分支  只是写明白，不可点
   //   权限   平时安静，只有「完全访问」用官方警示色把字露出来；点开选档
   //   环     悬停露出百分比，超过 85% 一直露着并且呼吸；点开是用量卡
+  //   协作   只在协作空间的项目里（space 不为空）：环境之后一枚协作芯片（components/collab/inpage/CollabChip），点开是这个空间的
+  //          工作组卡。卡由输入栏挂在 .comp-wrap 上（Composer.svelte），这一排里只有芯片；开合同别的弹层（cxPop 的 'collab'）
   import { t } from '../../lib/i18n.js';
   import Icon from './Icon.svelte';
   import { codex, current, projectOf, permOf } from '../../lib/codex/store.svelte.js';
   import { cxPop, togglePop } from '../../lib/codex/ui.svelte.js';
   import { rolled } from '../../lib/codex/motion.js';
   import { openCodexDock } from '../../lib/dock.svelte.js';
+  import { ui } from '../../lib/state.svelte.js';
+  import CollabChip from '../collab/inpage/CollabChip.svelte';
 
-  let { onAddProject = null, ring = $bindable(null), projChip = $bindable(null) } = $props();
+  // space：这条线程所在项目的协作空间（不是协作空间为 null，芯片不出现）；collabChip（可绑定）：协作芯片的元素，交给卡当锚点
+  let { onAddProject = null, ring = $bindable(null), projChip = $bindable(null), space = null, collabChip = $bindable(null) } = $props();
 
   const thread = $derived(current());
   const inThread = $derived(!!codex.sessionId);
@@ -35,6 +40,8 @@
   }
   function onPerm(e) { e.stopPropagation(); togglePop('perm', e.currentTarget); }
   function onRing(e) { e.stopPropagation(); togglePop('usage', e.currentTarget); }
+  // 协作芯片：开的时候收掉这一页别的弹层（同一时间只开一个），再点一次收起
+  function onCollab() { togglePop('collab', collabChip); }
 
   // 名字放不下时右端淡出（滚动字是一串小格子，用不了省略号）。托盘本身不变宽、只是旁边的一颗被收起
   // （手机宽度藏掉「本地」那颗）时名字也会变得放得下：每个名字自己也盯着，宽度一变就重算
@@ -69,6 +76,9 @@
     <span class="tchip ro" id="tcEnv" title={host ? t('在 {host} 上本地运行', { host }) : t('在这台电脑上本地运行')}>
       <Icon name="laptop" /><span class="t">{t('本地')}{#if host}<span class="dim">{' · ' + host}</span>{/if}</span>
     </span>
+    {#if space}
+      <CollabChip agent="codex" sessionId={codex.sessionId} {space} open={cxPop.id === 'collab'} dark={ui.theme !== 'light'} bind:el={collabChip} ontoggle={onCollab} />
+    {/if}
     {#if branch}
       <span class="tchip ro" id="tcBranch" title={t('分支')}><Icon name="branch" /><span class="t roll" use:rolled={branch}></span></span>
     {/if}

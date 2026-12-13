@@ -32,7 +32,15 @@
 .wsp .ws-scroll.here { box-shadow: inset 0 0 0 2px var(--tx3); border-radius: 30px; }
 .wsp .ws-inner { will-change: transform; min-height: 100%; }
 .wsp.swiping .ws-pages { cursor: grabbing; }
-.wsp.wpick .ws-scroll { padding-bottom: calc(var(--bot) + 122px); }
+.wsp.wpick { overflow: clip; }
+.wsp.wpick .ws-scroll { padding: calc(var(--top) + 108px) 0 calc(var(--bot) + 86px); }
+.wsp.wpick .ws-ptr { top: calc(var(--top) + 104px); }
+.wsp.wpick > .wg-edge { height: calc(var(--top) + 126px); }
+.wsp.wpick .toast { top: calc(var(--top) + 104px); }
+.wsp.wpick .wp-bot-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; z-index: 3; pointer-events: none;
+  background: linear-gradient(to top, var(--bg) 14%, color-mix(in srgb, var(--bg) 68%, transparent) 55%, transparent 100%); }
+.wsp.wpick .it.wsfile { opacity: .82; }
+.wsp.wpick .it.wsfile:hover { opacity: 1; }
 .wsp.nobar .ws-scroll { padding-bottom: calc(var(--bot) + 24px); }
 
 /* 下拉刷新：月桥的拱跟着手指描出来；拉够了，水面线铺开、倒影显出来 */
@@ -52,9 +60,18 @@
 .wsp > .wg-edge { height: calc(var(--top) + 80px); z-index: 4; }
 /* 菜单 / 表单页 / 警告框开着：它们自带一层 backdrop，页面上其余的让出去（同屏多层 backdrop，上层会静默失效）。
    没了模糊，边缘那层半透明底盖不住滚上来的字：状态栏那段铺实底，往下照旧渐隐 */
-.wsp.modal :is(.wg-edge, .wg-frost) { -webkit-backdrop-filter: none; backdrop-filter: none; }
-.wsp.modal > .wg-edge { background: linear-gradient(to bottom, var(--bg) 0, var(--bg) var(--top), color-mix(in srgb, var(--bg) 55%, transparent) calc(var(--top) + 30px), transparent 100%); }
+.wsp.modal :is(.wg-edge, .wg-frost),
+.wsp.morphing :is(.wg-edge, .wg-frost) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.wsp.modal > .wg-edge,
+.wsp.morphing > .wg-edge { background: linear-gradient(to bottom, var(--bg) 0, var(--bg) var(--top), color-mix(in srgb, var(--bg) 68%, transparent) calc(var(--top) + 56px), transparent 100%); }
 .wsp .ws-top { position: absolute; left: 0; right: 0; top: calc(var(--top) - 6px); height: 56px; padding: 0 14px; display: flex; align-items: center; pointer-events: none; }
+.wsp .ws-top.wp-top { top: var(--sat, 0px); height: auto; padding: 12px 14px 0; flex-direction: column; align-items: stretch; gap: 6px; }
+.wsp .wp-grab { position: absolute; top: 5px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--tx4); z-index: 5; pointer-events: none; }
+.wsp .wp-top .tb-set { height: 44px; gap: 8px; flex: none; }
+.wsp .wp-top .wp-row2 { gap: 0; }
+.wsp .wp-top .wp-ttl { flex: 1; min-width: 0; text-align: center; z-index: 5; pointer-events: none; padding: 0 4px; }
+.wsp .wp-top .wp-ttl h2 { font-size: 16.5px; font-weight: 600; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; }
+.wsp .wp-top .tb-sel { top: 12px; bottom: auto; height: 44px; }
 .wsp .ws-top .gb, .wsp .ws-top .pl, .wsp .ws-top .pseg, .wsp .ws-top .txtbtn, .wsp .ws-top .selttl { z-index: 5; pointer-events: auto; }
 .wsp .ws-top .pseg, .wsp .ws-top .selttl { position: relative; }
 /* 菜单把旁边的玻璃钮融进去的那一段：那几枚抬到菜单玻璃（95）和内容（97）之上，不接点击（点到的是菜单的挡板） */
@@ -95,22 +112,23 @@
 .wsp .pl-x { display: grid; grid-template-columns: 1fr; min-width: 0; transition: grid-template-columns .42s var(--ws-out); }
 .wsp .pl-xi { display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; min-width: 0; }
 .wsp .pl-xi > .ln { color: var(--tx3); flex: none; }
-.wsp .pl-n { position: relative; margin-left: 7px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wsp .pl-n { position: relative; margin-left: 7px; overflow: hidden; min-width: 0; }   /* 放不下：右缘渐隐（use:fadeOverflow），不出省略号 */
 .wsp .pl.mini .pl-x { grid-template-columns: 0fr; }
 .wsp .pl.hot { background: var(--accent); color: var(--on-accent); }
 .wsp .pl.hot svg.fi .i, .wsp .pl.hot svg.fi .i2 { stroke: var(--on-accent); }
-/* 收缩：上一级那段按 2、这一级按 1（上一级先让）。别写成 1 和 .5——这一行里能收缩的只剩「这一级」一段时（前面是收起的位置钮和「···」），
+/* 收缩：上一级那段按 20、这一级按 1（上一级先让，这一级的名字尽量留全；按 2 比 1 时两段一起缺，短短一个名字也少半个字）。
+   别写成 1 和 .5——这一行里能收缩的只剩「这一级」一段时（前面是收起的位置钮和「···」），
    收缩系数加起来不到 1，浏览器只按这个比例收掉溢出的一部分（flexbox 规定），长名字就伸到传输环、「···」底下去了 */
-.wsp .pseg { display: flex; align-items: center; height: 44px; overflow: hidden; white-space: nowrap; flex: 0 2 auto; min-width: 0; font-size: 15px; font-weight: 600; letter-spacing: -.1px; color: var(--tx2); transition: color .24s; }
+.wsp .pseg { display: flex; align-items: center; height: 44px; overflow: hidden; white-space: nowrap; flex: 0 20 auto; min-width: 0; font-size: 15px; font-weight: 600; letter-spacing: -.1px; color: var(--tx2); transition: color .24s; }
 .wsp .pseg.cur { color: var(--tx); flex-shrink: 1; opacity: calc(1 - var(--swipe, 0) * .7); }
 .wsp .pseg .sep { display: grid; color: var(--tx4); margin: 0 1px 0 3px; flex: none; }
-.wsp .pseg .t { overflow: hidden; text-overflow: ellipsis; padding: 5px 6px; border-radius: 9px; min-width: 0; transition: background .18s, color .18s; }
+/* 名字放不下时右缘渐隐、不出省略号：渐隐挂在里面那层 .tx 上（use:fadeOverflow），按下 / 落点的底色在外面这层，不跟着淡掉 */
+.wsp .pseg .t { display: flex; padding: 5px 6px; border-radius: 9px; min-width: 0; transition: background .18s, color .18s; }
+.wsp .pseg .tx { overflow: hidden; min-width: 0; }
 .wsp .pseg.dots { flex: none; }
 .wsp .pseg.dots .t { letter-spacing: 1px; }
 .wsp .pseg:not(.cur):active .t { background: var(--press); }
 .wsp .pseg.hot .t { background: var(--accent); color: var(--on-accent); }
-/* 选择器：路径这一行自己也是拖源（已经走进这个文件夹了、想选它本身） */
-.wsp.wpick .ws-path { touch-action: none; cursor: grab; }
 /* 多选：顶栏原地换成「全选 · 已选 N 项 · 完成」 */
 .wsp .tb-sel { position: absolute; inset: 0 14px; display: flex; align-items: center; gap: 8px; pointer-events: none; opacity: 0; transition: opacity .12s var(--ws-in); }
 .wsp .txtbtn { height: 44px; padding: 0 16px; font-size: 16px; font-weight: 500; white-space: nowrap; flex: none; display: grid; place-items: center; }
@@ -273,7 +291,8 @@
 .wsp .dropveil-in { display: flex; align-items: center; gap: 9px; padding: 11px 18px; border-radius: 999px; background: var(--raise); box-shadow: var(--e2); font-size: 15px; font-weight: 600; max-width: 82%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* 浮起的那一份（克隆，摆在原位之上）、走掉的幻影、冒出来的 +N */
-.wsp .ws-layer { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+/* 零尺寸、只当坐标原点（左上角＝根的左上角）：铺满全屏的空层会让合成器把整片列表的触摸判成不可取消，见上面 .ws-dim */
+.wsp .ws-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 30; pointer-events: none; }
 .wsp .ws-layer > * { position: absolute; }
 .wsp .lift { will-change: transform; transform-origin: 50% 50%; pointer-events: none; content-visibility: visible; }
 .wsp .lift .chk { visibility: hidden; }
@@ -287,9 +306,12 @@
 .wsp .ghost { pointer-events: none; content-visibility: visible; }
 .wsp .vghost .ic, .wsp .vghost .nm { visibility: hidden; }
 .wsp .plusn { left: 0; top: 0; font: 700 15px/1 var(--ws-sans); color: var(--tx); pointer-events: none; }
-.wsp .ws-dim { position: absolute; inset: 0; z-index: 20; background: var(--dim); opacity: 0; pointer-events: none; transition: opacity .24s var(--ws-out); }
-.wsp .ws-dim.on { opacity: 1; pointer-events: auto; }
-.wsp .ws-dim.fast { transition-duration: .11s; }
+/* 压暗层不亮的时候必须 visibility:hidden，光 opacity:0 + pointer-events:none 不够：安卓 WebView 的合成器判「这根手指要不要
+   等页面的 touchmove 拦」时先命中盖在最上面的层，一张铺满全屏的空层（哪怕穿透点按）会让整片列表的触摸变成不可取消——
+   列表上常驻的滚动守卫全部失效，浮起 / 出菜单后手指一挪浏览器就判给滚动、补 pointercancel，拖拽断掉、下拉刷新接手（12-06 模拟器实测）。 */
+.wsp .ws-dim { position: absolute; inset: 0; z-index: 20; background: var(--dim); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .24s var(--ws-out), visibility 0s linear .24s; }
+.wsp .ws-dim.fast { transition: opacity .11s var(--ws-out), visibility 0s linear .11s; }
+.wsp .ws-dim.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .24s var(--ws-out), visibility 0s; }
 
 /* ───────── 底栏：搜索框一直在；多选换动作栏；拖拽换落点坞 ───────── */
 .wsp .ws-bottom { position: absolute; left: 14px; right: 14px; bottom: var(--bot); height: 62px; pointer-events: none; }
@@ -315,28 +337,64 @@
 .wsp .act > span, .wsp .slot > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
 .wsp .act.lqx-on, .wsp .slot.lqx-on { scale: 1.12; }
 .wsp .act:disabled { opacity: .3; pointer-events: none; }
+.wsp .act.strong { font-weight: 700; }
 .wsp .act.danger { color: var(--red); }
 .wsp .dock { position: absolute; inset: 0; display: flex; justify-content: center; }
 .wsp .dockin { position: relative; height: 62px; display: flex; align-items: center; gap: 0; padding: 0 4px; }
-.wsp .slot { position: relative; z-index: 6; width: 100px; height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--glass-ink); transition: scale .3s cubic-bezier(.3, 1.5, .5, 1); }
-@media (max-width: 345px) { .wsp .slot { width: 88px; } }
+.wsp .slot { position: relative; z-index: 6; width: 100px; height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--glass-ink); transition: scale .3s cubic-bezier(.3, 1.5, .5, 1), background .16s, color .16s; }
+.wsp .slot.primary { width: auto; min-width: 138px; padding: 0 16px; font-weight: 700; }
+.wsp .slot.primary.over { background: var(--accent); color: var(--on-accent); scale: 1.06; }
+.wsp .slot.danger { color: var(--red); }
+.wsp .slot.over:not(.primary) { background: var(--fill2); scale: 1.05; }
+@media (max-width: 345px) { .wsp .slot { width: 88px; } .wsp .slot.primary { min-width: 118px; padding: 0 12px; } }
 /* 三种形态互相让位：走的短促，来的带一点回弹。停稳以后 transform 是 none（不建层叠上下文，透镜才采得到页面） */
 .wsp .bset, .wsp .actbar, .wsp .dock { opacity: 0; transform: scale(.92); transition: opacity .13s var(--ws-in), transform .13s var(--ws-in); }
 .wsp .ws-bottom[data-st="bar"] .bset, .wsp .ws-bottom[data-st="acts"] .actbar, .wsp .ws-bottom[data-st="dock"] .dock { opacity: 1; transform: none; transition: opacity .2s ease .05s, transform .5s cubic-bezier(.3, 1.3, .5, 1) .05s; }
 .wsp .ws-bottom[data-st="bar"] .bset > *, .wsp .ws-bottom[data-st="acts"] .actbar > .act, .wsp .ws-bottom[data-st="dock"] .slot { pointer-events: auto; }
-/* 选择器底栏：唯一的「选定」落点。长按文件夹（或顶上的路径）拖到这条上松手＝创建 */
-.wsp .pickdock { position: absolute; left: 14px; right: 14px; bottom: var(--bot); z-index: 6; min-height: 78px; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  background: var(--card); border: 1.5px dashed var(--tx4); box-shadow: var(--e1); transition: background .18s, border-color .18s, color .18s, transform .3s var(--ws-pop); }
-.wsp .pickdock.armed { border-color: var(--tx3); }
-.wsp .pickdock.over { background: var(--accent); border-style: solid; border-color: var(--accent); color: var(--on-accent); transform: scale(1.02); }
-.wsp .pickdock b { font-size: 15.5px; font-weight: 600; letter-spacing: -.2px; }
-.wsp .pickdock small { font-size: 12.5px; color: var(--tx2); }
-.wsp .pickdock.over small { color: inherit; opacity: .7; }
-.wsp .pickghost { position: absolute; z-index: 70; pointer-events: none; transform: translate(-50%, -50%) scale(1.04); display: flex; align-items: center; gap: 8px; max-width: 62%; padding: 8px 14px 8px 10px; border-radius: 18px; background: var(--raise);
-  box-shadow: 0 12px 30px var(--lift-shadow), 0 0 0 .5px var(--glass-edge); transition: background .16s, color .16s; }
-.wsp .pickghost.over { background: var(--accent); color: var(--on-accent); }
-.wsp .pickghost span { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wsp .it.picking { opacity: .34; }
+
+/* ───────── 选择器单行液态玻璃融球底栏（PickerBottomBar · GlassMenu + neighbors 物理）─────────
+   层叠铁律：.wp-mb-host 自身绝不设 z-index / transform / opacity，让 MorphGlass 与官方 Figma decor 平铺采样底下列表。 */
+.wsp .wp-mb-scrim { position: fixed; inset: 0; z-index: 4; background: #000; opacity: 0; pointer-events: none; border: 0; padding: 0; margin: 0; will-change: opacity; }
+.wsp .wp-mb-measure { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none; z-index: -1; }
+.wsp .wp-mb-host { position: absolute; left: 0; right: 0; bottom: 0; height: 54px; pointer-events: none; }
+.wsp .wp-mb-host.off, .wsp .wp-mb-host.off * { visibility: hidden !important; pointer-events: none !important; }
+.wsp .wp-mb-host .wp-mb-shadow { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; transform-origin: 0 0; }
+.wsp .wp-mb-host .wp-mb-glass { position: absolute; z-index: 6; pointer-events: none; transform-origin: 0 0; }
+.wsp .wp-mb-host .wp-mb-rim { position: absolute; z-index: 7; pointer-events: none; display: block; transform-origin: 0 0; }
+.wsp .wp-mb-host .wp-mb-bg-search { position: absolute; left: 0; bottom: 3px; width: 48px; height: 48px; --k: 1.0909; z-index: 9; pointer-events: auto; will-change: transform, opacity; }
+.wsp .wp-mb-host .wp-mb-bg-cta { position: absolute; left: 57px; right: 57px; bottom: 2px; height: 50px; border-radius: 999px; background: var(--accent); isolation: isolate; z-index: 8; pointer-events: auto; will-change: transform, opacity;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28), 0 0 0 .5px color-mix(in srgb, var(--on-accent) 16%, transparent) inset; }
+.wsp:not(.dark) .wp-mb-host .wp-mb-bg-cta { box-shadow: 0 8px 22px rgba(24, 20, 14, .18), 0 0 0 .5px color-mix(in srgb, var(--on-accent) 14%, transparent) inset; }
+.wsp .wp-mb-host .wp-mb-bg-sbar { position: absolute; left: 0; bottom: 3px; height: 48px; --k: 1.0909; z-index: 6; cursor: text; }
+.wsp .wp-mb-host .wp-mb-search-ic { position: absolute; left: 0; bottom: 3px; width: 48px; height: 48px; display: grid; place-items: center; color: var(--glass-ink); z-index: 11; pointer-events: none; will-change: transform, opacity; }
+.wsp .wp-mb-host .wp-mb-cta-tx { position: absolute; left: 57px; right: 57px; bottom: 2px; height: 50px; padding: 0 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--on-accent); z-index: 10; pointer-events: none; will-change: transform, opacity; }
+.wsp .wp-mb-host .cta-top { display: flex; align-items: center; gap: 6px; max-width: 100%; font-size: 14.5px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; }
+.wsp .wp-mb-host .cta-lb { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wsp .wp-mb-host .cta-path { max-width: 100%; font: 500 10.5px/1.25 var(--ws-mono); opacity: .66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.wsp .wp-mb-host .wp-mb-search-field { position: absolute; left: 44px; bottom: 3px; height: 48px; display: flex; align-items: center; gap: 6px; padding-right: 10px; z-index: 10; will-change: transform, opacity; }
+.wsp .wp-mb-host .wp-mb-search-field input { flex: 1; min-width: 0; width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 15.5px; color: var(--tx); user-select: text; -webkit-user-select: text; padding: 0; }
+.wsp .wp-mb-host .wp-mb-search-field input::placeholder { color: var(--tx3); }
+.wsp .wp-mb-host .wp-mb-sclr { width: 22px; height: 22px; border-radius: 50%; background: var(--fill2); color: var(--tx2); display: grid; place-items: center; flex: none; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.wsp .wp-mb-host .wp-mb-sclr.on { opacity: 1; pointer-events: auto; }
+.wsp .wp-mb-host .wp-mb-panel-clip { position: absolute; left: 0; top: 0; overflow: hidden; z-index: 9; transform-origin: 0 0; touch-action: none; }
+.wsp .wp-mb-panel-inner { position: absolute; left: 0; top: 0; box-sizing: border-box; color: var(--tx); user-select: none; -webkit-user-select: none; will-change: opacity; }
+.wsp .wp-mb-list { padding: 10px 0; }
+.wsp .wp-mb-sep { height: 1px; background: var(--sep); margin: 5px 20px; }
+.wsp .wp-mb-row { position: relative; width: 100%; min-height: 44px; padding: 9px 20px 9px 18px; display: flex; align-items: center; gap: 11px; box-sizing: border-box; font-size: 15.5px; line-height: 1.26; letter-spacing: -.2px; text-align: left; color: var(--tx); white-space: nowrap; will-change: transform; }
+.wsp .wp-mb-row::before { content: ""; position: absolute; inset: 1px 9px; border-radius: 18px; background: rgba(0, 0, 0, .075); opacity: 0; transition: opacity 110ms linear; pointer-events: none; }
+.wsp.dark .wp-mb-row::before { background: rgba(255, 255, 255, .095); }
+.wsp .wp-mb-row.on::before { opacity: 1; transition: none; }
+@media (hover: hover) { .wsp .wp-mb-row:hover::before { opacity: .85; } }
+.wsp .wp-mb-row .ic { position: relative; width: 22px; height: 22px; flex: none; display: grid; place-items: center; color: var(--tx2); }
+.wsp .wp-mb-row .lb { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden; text-overflow: ellipsis; }
+.wsp .wp-mb-row .lb small { font-size: 11.5px; color: var(--tx3); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wsp .wp-mb-row.emph { font-weight: 600; }
+.wsp .wp-mb-row.emph .ic { color: var(--tx); }
+.wsp .wp-mb-row:disabled { opacity: .36; pointer-events: none; }
+.wsp .wp-mb-host .wp-mb-add-btn { position: absolute; right: 0; bottom: 3px; width: 48px; height: 48px; border-radius: 999px; isolation: isolate; z-index: 10; pointer-events: auto; display: grid; place-items: center; color: var(--glass-ink); transform-origin: 100% 50%; will-change: transform, width, opacity; }
+.wsp .wp-mb-host .wp-mb-add-btn .wp-mb-add-bg { position: absolute; inset: 0; z-index: -1; --k: 1.0909; pointer-events: none; }
+.wsp .wp-mb-host .wp-mb-plus-ic, .wsp .wp-mb-host .wp-mb-cancel-tx { grid-area: 1 / 1; display: grid; place-items: center; pointer-events: none; will-change: transform, opacity; }
+.wsp .wp-mb-host .wp-mb-cancel-tx { font-size: 14.5px; font-weight: 600; white-space: nowrap; letter-spacing: -.01em; }
 
 /* ───────── 撤销条：只在真发生了一件事、还能反悔时出现 ───────── */
 .wsp .undo { position: absolute; left: 50%; bottom: calc(var(--bot) + 74px); z-index: 6; height: 44px; border-radius: 22px; display: flex; align-items: center; gap: 10px; padding: 0 5px 0 14px; white-space: nowrap;
@@ -367,6 +425,13 @@
 
 /* ───────── 菜单里的内容（PanelMenu；底是 MorphMenu 的液态玻璃）───────── */
 .wsp .pm { width: 252px; color: var(--tx); font-family: var(--ws-sans); }
+.wsp .pm-hero-w { padding: 10px 10px 4px; }
+.wsp .pm-hero { width: 100%; min-height: 48px; padding: 9px 14px; border-radius: 22px; background: var(--accent); color: var(--on-accent);
+  display: flex; align-items: center; gap: 10px; text-align: left; font-size: 15px; font-weight: 600; letter-spacing: -.015em; transition: transform .15s var(--ws-pop), opacity .14s; }
+.wsp .pm-hero:active { transform: scale(.97); opacity: .88; }
+.wsp .pm-hero .ic { flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
+.wsp .pm-hero .lb { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.wsp .pm-hero .lb small { display: block; font-size: 11.5px; font-weight: 450; opacity: .74; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .wsp .pm-list { position: relative; padding-bottom: 6px; }
 .wsp .pm > .pm-list:first-child { padding-top: 6px; }
 .wsp .pm-cap { padding: 11px 16px 2px; font-size: 12px; color: var(--tx2); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

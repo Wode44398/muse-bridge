@@ -21,6 +21,7 @@ import { api } from './api.js';
 import { t, tr } from './i18n.js';
 import { isNativeDesktop } from './nativeDesktop.js';
 import { WINDOW_PAGE, isPageWindow, hasDesktopPageWindows, routeToPageWindow } from './windowPage.svelte.js';
+import { screenOf } from './collab/agents.js';
 
 const LS = 'bridge-msg-notify';
 const DEF = { preview: true, sound: true, tone: 'system', toneUri: '', toneName: '', vibrate: true, vibe: 'double', inApp: true, keepAlive: false };
@@ -121,9 +122,13 @@ export const noticesLiveFor = (agent) => live && liveAgents.has(agent);
 // —— 别的分页的会话（notice 带 agent）——
 // 它们的会话 id 和 Claude 的不是一个命名空间：「人是不是正看着它」「点开去哪一页」由那一页自己登记的钩子答。
 // 那一页的代码是懒加载的，没加载时 = 没在看；点开时由 agentUi 把页面带过去。
-const AGENT_LABEL = { agy: 'Antigravity', codex: 'Codex' };
+const AGENT_LABEL = { agy: 'Antigravity', codex: 'Codex', dimensio: 'dimensio' };
 const agentHooks = new Map();          // agent -> { watching(sid) }
-export function registerNoticeAgent(agent, hooks) { if (agent && hooks) agentHooks.set(agent, hooks); }
+// hooks 传 null = 注销（那一页卸载时调；懒加载分块里常驻的数据层登记一次就不用撤）
+export function registerNoticeAgent(agent, hooks) {
+  if (!agent) return;
+  if (hooks) agentHooks.set(agent, hooks); else agentHooks.delete(agent);
+}
 const sidAgent = new Map();            // 会话 id -> agent（只记非 Claude 的；原生通知点进来只给会话 id，靠它认回是哪一页）
 function rememberAgent(sid, agent) {
   if (!sid || !agent || agent === 'claude') return;
@@ -159,8 +164,8 @@ function pageWatching(sid) {
   return false;
 }
 
-// 人正看着这个会话
-function watching(sid, kind, agent = '') {
+// 人正看着这个会话（全 agent 协作的 hub 也问它：正看着的会话出了结局 = 已经看过，见 lib/collab/hub.svelte.js）
+export function watching(sid, kind, agent = '') {
   if (!sid || typeof document === 'undefined' || document.hidden) return false;
   if (isNativeDesktop() && !document.hasFocus()) return false;
   if (agent && agent !== 'claude') {
@@ -178,13 +183,13 @@ export function noticeView(n) {
   const routine = n.sub === 'routine';
   const who = AGENT_LABEL[n.agent] || 'Claude';
   const title = routine ? t('定时任务「{name}」', { name: n.title || '' }) : (n.title || who);
-  const label = n.kind === 'question' ? (n.sub === 'offer' ? t('想另开一个会话') : t('在等你回答'))
-    : n.kind === 'permission' ? (n.sub === 'plan' ? t('计划等你批准') : t('需要你批准'))
+  const label = n.kind === 'question' ? (n.sub === 'offer' ? t('提议新开会话') : t('待回复'))
+    : n.kind === 'permission' ? (n.sub === 'plan' ? t('计划待批准') : t('待批准'))
     : n.kind === 'done' ? t('已完成')
-    : n.kind === 'error' ? t('出错了')
+    : n.kind === 'error' ? t('失败')
     : t('提醒');
-  const fallback = n.kind === 'question' ? t('有一个问题在等你选择') : n.kind === 'permission' ? t('有一个操作在等你批准')
-    : n.kind === 'done' ? t('回复已生成') : n.kind === 'error' ? t('这一轮没有跑完') : '';
+  const fallback = n.kind === 'question' ? t('有一个问题待回复') : n.kind === 'permission' ? t('有一项操作待批准')
+    : n.kind === 'done' ? t('回复已生成') : n.kind === 'error' ? t('这一轮未完成') : '';
   // 关了内容详情：会话名也藏起来（会话名就是第一句话，一样可能是隐私）
   if (!np.preview) return { title: who, label, body: t('你有一条新消息') };
   return { title, label, body: tr(n.body || '') || fallback };
@@ -209,7 +214,8 @@ function onNotice(n) {
     alertNow(n.kind);
     return;
   }
-  if (np.inApp) pushBanner(n);
+  // 连接器的请求在前台由批准卡片（components/connector/ConnectorAsk.svelte）自己弹，横幅再来一张就重复了
+  if (np.inApp && n.sub !== 'connector') pushBanner(n);
   alertNow(n.kind);
 }
 
@@ -230,7 +236,7 @@ export async function openBanner(b) {
 export async function openNoticeTarget(sid, sub, agent = null) {
   try {
     const resolvedAgent = sid ? (agent == null ? await agentOfSession(sid) : agent) : '';
-    const targetPage = resolvedAgent === 'agy' ? 'agy' : resolvedAgent === 'codex' ? 'chatgpt' : 'claude';
+    const targetPage = screenOf(resolvedAgent) || 'claude';   // 四家各自的分页（lib/collab/agents.js）；'' = Claude
     // 独立分页窗口里点到其它分页的通知横幅：经桌面壳路由到对应分页窗口或主窗，不把当前独立窗跳歪
     if (isPageWindow() && WINDOW_PAGE !== targetPage && hasDesktopPageWindows()) {
       if (sid) await routeToPageWindow({ key: targetPage, action: 'open-session', func: resolvedAgent, sessionId: sid });
@@ -326,14 +332,26 @@ export function testNotice() {
   if (!isNativeDesktop() && browserPerm.v === 'granted' && document.hidden) browserNotify(n);
 }
 
-// 别的分页（Antigravity）：人点开 / 正看着它的某个会话时由那一页调，收掉这个会话的横幅与通知栏那条
-export function noticeSessionSeen(sid) { clearSession(sid); }
+// 别的分页（Antigravity / Codex）：人点开 / 正看着它的某个会话时由那一页调，收掉这个会话的横幅与通知栏那条。
+// agent（可选）：调用方是哪一家（'agy' / 'codex' / 'dimensio'）。各家的会话 id 不是一个命名空间，旁听的人（协作的已读）
+// 要靠它认准是哪一家的会话；不传时同以前——按这个会话上次那条通知记下的那一家，没见过通知就是 ''（不知道）。
+export function noticeSessionSeen(sid, agent = '') { clearSession(sid, agent); }
+
+// 「这条会话被看到了」的旁听口（全 agent 协作的 hub 据此把它的未读结局排进已读，见 lib/collab/hub.svelte.js）。
+// fn(sid, agent)：agent 是 'claude' 或别家的 id，认不出时是 ''。回注销函数。
+const seenFns = new Set();
+export function onSessionSeen(fn) { seenFns.add(fn); return () => seenFns.delete(fn); }
 
 // 人点开了 / 正看着某个会话：它的通知全部收掉（同微信：进了聊天，通知栏那条就没了）
 // 会在 $effect 里被调用：读 banners.list 必须 untrack，且只在真有要收的才赋值——否则
 // 「读 list → 赋新数组 → effect 重跑」无限自触发（effect_update_depth_exceeded），整个界面的调度被打崩（2026-11-07 v559 事故）
-function clearSession(sid) {
+function clearSession(sid, agent = '') {
   if (!sid) return;
+  // 旁听的人放到微任务里叫：这里可能正在某个 $effect 里（见上），不能让别人的状态写进这次求值
+  if (seenFns.size) {
+    const who = agent || sidAgent.get(sid) || '';
+    queueMicrotask(() => { for (const fn of [...seenFns]) { try { fn(sid, who); } catch {} } });
+  }
   const list = untrack(() => banners.list);
   if (list.some((b) => b.sessionId === sid)) banners.list = list.filter((b) => b.sessionId !== sid);
   try { A()?.clearSessionNotice?.(sid); } catch {}
@@ -373,7 +391,7 @@ export function initNotices() {
   $effect.root(() => {
     $effect(() => {
       const sid = session.id, on = ui.screen === 'claude' && !ui.settingsOpen;
-      if (on && sid && !document.hidden) untrack(() => clearSession(sid));
+      if (on && sid && !document.hidden) untrack(() => clearSession(sid, 'claude'));
     });
     // Claude 设置页改了分类开关（cs.device）：同步给原生
     $effect(() => { void cs.device; syncNative(); });
@@ -381,7 +399,7 @@ export function initNotices() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     browserPerm.v = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
-    if (ui.screen === 'claude' && !ui.settingsOpen && session.id) clearSession(session.id);
+    if (ui.screen === 'claude' && !ui.settingsOpen && session.id) clearSession(session.id, 'claude');
     keepAliveKick();
   });
   // 别的标签页 / 窗口改了设置

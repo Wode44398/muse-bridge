@@ -1,6 +1,6 @@
 <script>
-  // §1 主页面。深色 flux 流体壁纸（iframe）+ 左上品牌字（接住预载页末态）+
-  // 右上账户 pill（LoginCard，含工作空间入口）+ 中央三入口液态玻璃网格。
+  // §1 主页面（网页与手机 App）。壁纸 + 右上账户 pill（LoginCard，含工作空间 / 设置入口）+
+  // 底部玻璃 Dock 装着各个分页（12-05 起同桌面主页 DesktopHome，原来是屏幕中央的方块网格）。
   // 未登录点任意入口 = 唤起登录。复杂入场动效（玻璃扩散/小人行走/菊花旋转）下一轮做。
   import { onMount, untrack } from 'svelte';
   import { ui, me, quality, fluxParams, fluxProps, bareGlass, screenOn } from '../lib/state.svelte.js';
@@ -23,15 +23,19 @@
   import SpatialLayer from './SpatialLayer.svelte';
   import FigmaGlass from './FigmaGlass.svelte';
   import { homeGlass } from '../lib/figmaHomeGlass.svelte.js';
+  import { NATIVE_BG } from './collab/glass/engine.svelte.js';
+  import { nh, NH_AVAIL, NH_COLLAB, nhActive, nhRun, nhSend, nhMorph, onNhCross, trackSlab, animating, nhHomeShown } from '../lib/nativeHome.svelte.js';
   import { t } from '../lib/i18n.js';
   // Claude 入口的小人（原版资源，web/src/visuals/）由 lib/homeLayout 的 builtinHomeIcon 给；其余入口图标是自有素材
   import PluginHomeCards from './PluginHomeCards.svelte';   // 插件的主页卡片（ctx.ui.homeCard）：贴在底部的一排玻璃卡
-  import { pluginUi, uiIcon } from '../lib/pluginUi.svelte.js';
+  import CollabHome from './collab/CollabHome.svelte';      // 协作通览：各工作空间里的会话在做什么（没有协作空间、也没有会话在跑时不产生任何节点）
+  import { uiIcon } from '../lib/pluginUi.svelte.js';
+  import { tooltip } from '../desktop/kit/tooltip.js';   // 鼠标悬停 Dock 图标出名字（同桌面 Dock）
 
   const BASE = import.meta.env.BASE_URL;
 
-  // —— 入口：lib/homeLayout 的 homeView().shown（内置入口按 screenOn 过滤 + 插件应用，用户排的顺序、去掉隐藏的；
-  // 超过 8 个时第 8 格换成「更多」）。只有内置入口、没有应用时，排法和图标与没装插件时一样（无文字）。
+  // —— 入口：lib/homeLayout 的 homeView(cap).shown（内置入口按 screenOn 过滤 + 插件应用，用户排的顺序、去掉隐藏的；
+  // 超过 Dock 放得下的格数时最后一格换成「更多」）。
   // claude 入口小人是状态指示器：正面站立 = 默认；举旗 = 有任务完成还没看（ui.taskDone，回 claude 页清除）。
   // 主页切到其它分页时由 App.svelte 用 display:none 隐藏而不卸载：分页内切明暗（尤其暗→明）若在隐藏态立刻
   // 切换壁纸与玻璃鼓包，会把纹理重建与 720ms 逐帧 rAF 压进分页的 ViewTransition。锁定已渲染槽位直到主页露面或预热。
@@ -43,21 +47,31 @@
   wpThemeSource(() => renderedSlot);   // 明暗通用的壁纸页挂上时来问：这一刻是明还是暗
   // 明暗通用的壁纸（月桥）占着两个槽时，换明暗不换壁纸：先让它把黄昏 / 黎明演起来，天色过半的那一刻主页的图标、玻璃才换过去
   //（编排见 lib/dualWallpaper.js）。主页不在眼前时换的主题不演，露面时直接落到位。
-  const dusk = createDusk((s) => {
+  const duskApply = (s) => {
     if (renderedSlot === s) return;
     // 图标、标题、玻璃在一次短淡入里换过去；这时有别的转场在跑、或主页已经被盖住，就直接换
     if (ui.morphing || ui.screen !== 'home') setSlot(s); else morphDusk(() => setSlot(s));
-  });
+  };
+  const dusk = createDusk(duskApply);
+  dusk.apply = duskApply;
   // 跟着时间变化（lib/wpClock.js）：天色不演，直接摆在这会儿该在的地方，每 20 秒对一次；到点（天色过半）全局明暗跟着换，这里照旧在那一下换图标。
   // 壁纸页没有 setSky 接口时 dusk.sky 返回 false，按平常换主题的路走：到点照常演一遍。
   const clocked = $derived(clockOn());
   let wasVisible = false, wasClocked = false;
   $effect(() => {
     if (!homeVisible) { wasVisible = false; return; }
-    const s = wantSlot, ck = clocked;
+    const s = wantSlot, ck = clocked, native = nhOn;
     untrack(() => {
       const fresh = !wasVisible; wasVisible = true;
       const left = wasClocked && !ck; wasClocked = ck;   // 刚从「跟着时间」退出来：天色可能停在半路，得走到头
+      // 原生壁纸：黄昏 / 黎明由原生演，天色过半时它回 __nh.cross，那一刻再换图标（见下面 onNhCross）；刚露面 / 开机直接落位
+      if (native) {
+        if (renderedSlot === s) { clearTimeout(nhCrossT); return; }
+        if (fresh || !ui.booted) { setSlot(s); return; }
+        clearTimeout(nhCrossT);
+        nhCrossT = setTimeout(() => { if (renderedSlot !== wantSlot) dusk.apply(wantSlot); }, 6000);   // 原生没回 cross 的兜底
+        return;
+      }
       if (wpDualActive() && dualReady(wpEl)) {
         const still = fresh || !ui.booted;
         if (ck && dusk.sky(wpEl, skyAt(), s, { instant: still })) { if (still && renderedSlot !== s) setSlot(s); return; }
@@ -82,11 +96,25 @@
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', sync); };
   });
   $effect(() => () => dusk.stop());
+  let nhCrossT = 0;
   // 明亮主页的图标浮现着没有。月桥入夜时全局明暗先换（revealIcons 立刻落回 false），主页要等天色过半才换：这段时间图标得留着
   const iconsShown = $derived(ui.revealIcons || (renderedSlot === 'light' && wantSlot !== 'light'));
 
-  const view = $derived(homeView());
+  // —— 底部 Dock（同桌面主页 DesktopHome）：入口不再摆在屏幕中央，一块玻璃条贴在屏幕底部装着各个分页。
+  // 一格 54px，图标约 42px；手机上格距 6、条两端各留 12，宽屏（≥ 700）格距 10、两端 16，条底离屏幕底 22（同桌面）。
+  // 放得下几格按屏宽算（至少 4 格，最多 HOME_CAP），放不下的照样收进「更多」。
+  let vw = $state(typeof innerWidth === 'number' ? innerWidth : 390);
+  const wide = $derived(vw >= 700);
+  const CELL = 54, DOCK_R = 30;
+  const GAP = $derived(wide ? 10 : 6), PAD = $derived(wide ? 16 : 12);
+  const cap = $derived(Math.max(4, Math.floor((Math.min(vw, 900) - 24 - 2 * PAD + GAP) / (CELL + GAP))));
+  const view = $derived(homeView(cap));
   const shown = $derived(view.shown);
+  // 鼠标（电脑浏览器）：悬停放大邻域（同桌面 Dock：hovered 1.3 / 邻位 1.12）+ 名字提示；触屏都不要
+  const fine = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+  let hov = $state(-1);
+  const scaleOf = (i) => (hov < 0 ? 1 : i === hov ? 1.3 : Math.abs(i - hov) === 1 ? 1.12 : 1);
+  let moreBtn = $state(null);
   const lightIcons = $derived(renderedSlot === 'light');   // 明亮主页用深色图标（素材按「图标本身的颜色」命名）
   function iconOf(e) {
     if (e.kind === 'app') {
@@ -102,23 +130,11 @@
   // 「更多」里收着的键（空格分隔）：pageMorph 关页时找不到入口方块就收回「更多」那一格
   const moreKeys = $derived(view.overflow.map((e) => e.key).join(' '));
 
-  // 宽屏（≥ 700）：不超过 5 个时摆成一行（列数 = 个数，方块按屏宽收，尺寸在 CSS 里算），更多时 4 列折行。
-  // 窄屏：有插件应用且超过 4 格时密排成 4 列小方块（同手机桌面），方块按视口夹紧、圆角跟着尺寸走；
-  // 只有内置入口时维持两列（恰好三个时一行，见 .grid.trio）——内置入口的排法不因插件功能而变。
-  // 文字标签：密排或有插件应用时在方块下写名字（光看图标认不出是哪个插件）；只有内置入口时不写。
-  let vw = $state(typeof innerWidth === 'number' ? innerWidth : 390);
-  const hasApps = $derived(shown.some((e) => e.kind !== 'builtin'));
-  const dense = $derived(vw < 700 && shown.length > 4 && hasApps);
-  const trio = $derived(shown.length === 3);
-  const cols = $derived(shown.length <= 5 ? Math.max(1, shown.length) : 4);
-  const labels = $derived(dense || shown.some((e) => e.kind === 'app'));
-  const tileSize = $derived(dense ? Math.max(52, Math.min(74, Math.floor((vw - 32 - 42) / 4))) : 124);
-  const tileR = $derived(dense ? Math.round(tileSize * 0.27) : 30);
-  // FigmaGlass 每块自己量方块：格数 / 顺序 / 密排 / 列数 / 屏宽（宽屏与三个一行时方块随屏宽变）/ 上移，任何一样变了都要重量
-  const glassSig = $derived(shown.map((e) => e.key).join(',') + '|' + (dense ? tileSize : 0) + '|' + cols + '|' + vw + '|' + (lift ? 1 : 0));
+  // Dock 玻璃（FigmaGlass）自己量宿主：格数 / 顺序 / 屏宽变了条的宽度就变，要重量
+  const glassSig = $derived(shown.map((e) => e.key).join(',') + '|' + vw);
 
-  // 玻璃折射参数全部由全局画质驱动（设置页 4 档 + 3 滑块）；改 quality 即所有 tile 实时变。
-  const glassBare = $derived(bareGlass(tileR));   // 与右上登录胶囊共用材质内核（state.bareGlass）
+  // 玻璃折射参数全部由全局画质驱动（设置页 4 档 + 3 滑块）；改 quality 即 Dock 玻璃实时变。
+  const glassBare = $derived(bareGlass(DOCK_R));   // 与右上登录胶囊共用材质内核（state.bareGlass）
   // 入场「鼓包」进度 0→1（quality.ramp，模块级——组件级 $state 到 action 参数的响应
   // 链路实测不可靠，quality 路径已被滑块预览验证可达）：折射/色散从 0 拉到预设，仅明亮主题(B)。
   const glassReveal = $derived({ ...glassBare, scale: quality.refraction * quality.ramp, aberration: quality.dispersion * quality.ramp });
@@ -134,18 +150,14 @@
   const wantFigma = _ov !== 'webgl' && _ov !== 'svg' && typeof navigator !== 'undefined' && !!navigator.gpu;
   const useFigma = $derived(wantFigma && !homeGlass.failed);
   const useWebGL = $derived(isIOS && !curWp.dyn && !useFigma);
-  const frostHigh = $derived({ blur: 9, saturate: 1.25, tint: 0.05, radius: tileR });    // 退路：极高透光毛玻璃
+  const frostHigh = { blur: 9, saturate: 1.25, tint: 0.05, radius: DOCK_R };    // 退路：极高透光毛玻璃
   let glassRects = $state([]);
-  let gridEl = $state();
-  // 底部有插件卡片时入口整体上移一截，别和卡片叠在一起（矮屏照样放得下）；挪完重新量玻璃位置
-  const lift = $derived(me.kind !== 'none' && pluginUi.homeCards.length > 0);
+  let dockEl = $state();
   $effect(() => { glassSig; if (useWebGL) requestAnimationFrame(measureRects); });
   function measureRects() {
-    if (!gridEl) return;
-    glassRects = [...gridEl.querySelectorAll('.tile')].map((tile) => {
-      const r = tile.getBoundingClientRect();
-      return { x: r.left, y: r.top, w: r.width, h: r.height, r: Number(tile.dataset.r) || 30 };
-    });
+    if (!dockEl) return;
+    const r = dockEl.getBoundingClientRect();
+    glassRects = r.width > 1 ? [{ x: r.left, y: r.top, w: r.width, h: r.height, r: DOCK_R }] : [];
   }
   onMount(() => {
     const onR = () => { vw = innerWidth; measureRects(); };
@@ -220,13 +232,15 @@
   const liveSubs = new Set();
   function onSpatialDraw(cv) { for (const f of liveSubs) f(cv); }
   const fluxSubs = new Set();
-  const figBg = $derived(curWp.dyn
+  // 原生壁纸（lib/nativeHome）：月尘 + 开关开着时，壁纸、暗角、Dock 与胶囊的玻璃都由垫在底下的原生层画
+  const nhOn = $derived(nh.pref && NH_AVAIL && curWpId === 'moondust');
+  const figBg = $derived(nhOn ? null : curWp.dyn
     ? { kind: 'live', subscribe(fn) { fluxSubs.add(fn); return () => fluxSubs.delete(fn); } }
     : spatialOn
     ? { kind: 'live', subscribe(fn) { liveSubs.add(fn); spatialRef?.redraw(); return () => liveSubs.delete(fn); }, request() { spatialRef?.redraw(); } }
     : { kind: 'image', url: curWp.url, box: () => wpImgEl?.getBoundingClientRect() });
   // 右上胶囊（LoginCard）跟着用同一套
-  $effect(() => { homeGlass.on = useFigma; homeGlass.bg = figBg; });
+  $effect(() => { homeGlass.on = useFigma && !nhOn; homeGlass.bg = figBg; homeGlass.native = nhOn; });
   // 静态壁纸切换交叉淡出：旧图盖上层 .55s 淡出（涉及 flux 的切换直接切，flux 自带从黑浮现）
   let fxUrl = $state(null);
   let _prevWpUrl = null;
@@ -358,9 +372,10 @@
   function openEntry(e, ev) {
     if (me.kind === 'none') { ui.loginOpen = true; return; } // 未登录 → 唤起登录
     if (ui.morphing || ui.enterClaude || ui.enterStudio) return;
-    const tile = ev?.currentTarget?.querySelector?.('.tile') || ev?.from || null;
-    const radius = ev?.radius ?? tileR;
-    if (e.kind === 'more') { moreOpen = true; return; }
+    const tile = ev?.currentTarget?.querySelector?.('.dico') || ev?.from || null;
+    const radius = ev?.radius ?? 12;   // 圆角 12 = Dock 图标（同桌面）
+    // 「更多」：触屏 / 窄屏弹 Sheet；电脑浏览器宽屏从 Dock 上「更多」那格正上方弹出（同桌面）
+    if (e.kind === 'more') { moreBtn = fine && wide ? ev?.currentTarget || null : null; moreOpen = !moreOpen; return; }
     if (e.kind === 'app') { openApp(e.app || e.key, { from: tile, radius }); return; }
     openPage(e.key, { from: tile, radius });
   }
@@ -448,7 +463,7 @@
       playGlassRamp();
       // 错峰用 stagger()（总尾巴封顶）而不是 i*固定值：入口数量变化时整体节奏不跑偏，
       // 且最后一个也在 ~500ms 内落定，不拖出一条长尾。
-      const tiles = [...(gridEl?.querySelectorAll('.tile') || [])];
+      const tiles = [...(dockEl?.querySelectorAll('.dw') || [])];
       tiles.forEach((tile, i) => {
         tile.animate(
           [{ transform: 'scale(.84)' }, { transform: 'scale(1.04)', offset: .58 }, { transform: 'scale(1)' }],
@@ -457,15 +472,75 @@
       });
     });
   });
+  // —— 原生壁纸（lib/nativeHome）——
+  // 接管：月尘 + 开关；逐帧：主页露着（含打开 / 收回转场、手势返回露出主页），设置页满屏盖住时停
+  const nhVis = $derived(homeVisible || ui.morphing === 'open' || ui.morphing === 'close');
+  $effect(() => { nhActive(nhOn); });
+  $effect(() => { nhHomeShown(nhOn && nhVis); });
+  $effect(() => {
+    const on = nhOn && nhVis && !ui.homeCovered;
+    // 主页不经转场露出来（手势返回拖出主页、开机、从设置回来）时，壁纸原样（打开分页时被推近压暗过）
+    // 返回键收回分页时 closePage 先把主页在分页底下预热（homeWarm）、过一两帧才开转场：这时还不能复原，
+    // 否则原生先回到原样、网页快照却从推近处缩回，胶囊的字和玻璃错开；推近由随后的 close 转场带回去
+    if (on && !ui.morphing && !ui.homeWarm) untrack(() => nhMorph('reset'));
+    nhRun(on);
+  });
+  // 天色过半：这一刻换图标明暗（网页版是壁纸页的 onthemecross）
+  $effect(() => onNhCross((dark) => { clearTimeout(nhCrossT); const s = dark ? 'dark' : 'light'; if (s === wantSlot) duskApply(s); }));
+  // 场景：Dock / 胶囊的布局矩形、明暗（演黄昏时给目标明暗）、跟着时间的天色、视差；变了就重发（定时器防抖，原生盖着时 rAF 不一定跑）
+  let nhTick = $state(0), nhTimer = 0;
+  $effect(() => {
+    if (!nhOn) return;
+    shown; vw; wantSlot; renderedSlot; clocked; nhTick; quality.ramp; spatial[homeSlot].on; spatial[homeSlot].amp; ui.booted; homeVisible;
+    clearTimeout(nhTimer);
+    nhTimer = setTimeout(nhSync, 40);
+    return () => clearTimeout(nhTimer);
+  });
+  $effect(() => {
+    if (!nhOn || !dockEl) return;
+    const bump = () => { nhTick++; };
+    const ro = new ResizeObserver(bump);
+    ro.observe(dockEl);
+    const pill = document.querySelector('.lc-fade .pill');
+    if (pill) ro.observe(pill);
+    const mo = new MutationObserver(bump);
+    if (pill) mo.observe(pill, { attributes: true, attributeFilter: ['style'] });
+    // 位置变了尺寸没变（底部安全区晚到、转屏）ResizeObserver 不报：这几样另听
+    addEventListener('resize', bump);
+    addEventListener('bridge-insets', bump);
+    // Dock 此刻的样子（开机落位的位移缩放与淡入、被藏着）逐帧报给原生，原生按它贴玻璃
+    const tr = trackSlab('dock', dockEl, { watch: [dockEl.parentElement] });
+    return () => { ro.disconnect(); mo.disconnect(); tr.stop(); removeEventListener('resize', bump); removeEventListener('bridge-insets', bump); };
+  });
+  function nhSync() {
+    if (!nhOn || !dockEl) return;
+    // 主页被分页盖住时整页 display:none，量到的 Dock 是 0×0、胶囊不在：不发，原生留着离开前那份布局。
+    // 发了的话原生会照 0×0 把玻璃图层清掉，回来时要等下一次同步才重画——玻璃丢一下再回来（白色主题下明显）。
+    // 露面时（homeVisible 是依赖）再补一次：期间换了明暗或布局变了都能跟上，没变就被去重掉
+    if (!homeVisible) return;
+    // Dock 的布局矩形（玻璃按它画进原生图层）：条或祖先上有动画（开机落位的位移缩放）时量到的不是布局位置，
+    // 等动画走完再量——此刻的样子另由 trackSlab 逐帧报
+    if (animating(dockEl)) { clearTimeout(nhTimer); nhTimer = setTimeout(nhSync, 120); return; }
+    const b = dockEl.getBoundingClientRect();
+    if (!(b.width > 0 && b.height > 0)) return;
+    const dock = { x: b.left, y: b.top, w: b.width, h: b.height, r: DOCK_R, strength: renderedSlot === 'light' ? quality.ramp : 1 };
+    const pill = document.querySelector('.lc-fade .pill');
+    const pg = pill && pill.offsetWidth ? { x: pill.offsetLeft, y: pill.offsetTop, w: pill.offsetWidth, h: pill.offsetHeight, r: pill.offsetHeight / 2 } : null;
+    // instant：网页这边图标已经是这个明暗了（在分页里换的主题、刚露面）——原生直接落位，不再演一遍黄昏
+    nhSend({ dpr: window.devicePixelRatio || 1, theme: homeVisible && ui.booted ? wantSlot : renderedSlot, instant: renderedSlot === wantSlot, clock: clocked, sky: clocked ? skyAt() : -1,
+      parallax: !!spatialActive(homeSlot, curWpId), parallaxAmp: spatial[homeSlot].amp, dock, pill: pg });
+  }
 </script>
 
 <!-- 入场时主页的退后/压暗在转场快照上做（lib/pageMorph.js），主页本身的 DOM 一动不动 -->
-<div class="home" class:dimbg={ui.settingsOpen && !ui.settingsPreview && !ui.wpStage} style:background={curWp.dual ? curWp.css : null}>
-  {#if curWp.dyn}
+<div class="home" class:nh={nhOn} class:dimbg={ui.settingsOpen && !ui.settingsPreview && !ui.wpStage} style:background={nhOn ? null : curWp.dual ? curWp.css : null}>
+  {#if nhOn}
+    <!-- 原生壁纸：月尘、暗角、Dock 与胶囊的玻璃都在 WebView 底下由原生画（lib/nativeHome），这里整页透明 -->
+  {:else if curWp.dyn}
     {#if fluxOk}
       <!-- 流光(flux)：预载结束(booted)才挂载，让流体在主页里「从黑浮现」开场完整可见，不在预载/转场覆盖层下被提前播掉。
            主题换场（明→暗）期间也先不挂：WASM 初始化压在揭幕动画上会整段掉帧；夜色铺满后再挂，流体照旧从黑浮现 -->
-      <iframe class="wp" bind:this={wpEl} src={BASE + (curWp.page || 'wallpaper/drift.html?v=7')} title={t('背景')} scrolling="no" tabindex="-1" onload={onWpLoad}></iframe>
+      <iframe class="wp" bind:this={wpEl} src={BASE + (curWp.page || 'wallpaper/drift.html?v=8')} title={t('背景')} scrolling="no" tabindex="-1" onload={onWpLoad}></iframe>
     {/if}
   {:else if spatialOn}
     <!-- 空间壁纸：深度视差 canvas 替代静态图（电脑指针 / 手机重力跟随），玻璃仍折射它 -->
@@ -480,71 +555,87 @@
     <!-- 壁纸交叉淡出：旧图盖上层渐隐（设计稿 .55s ease） -->
     <img class="wp wp-img wp-fx" src={fxUrl} alt="" draggable="false" onanimationend={() => (fxUrl = null)} />
   {/if}
-  <div class="wp-veil"></div>
+  {#if !nhOn}<div class="wp-veil"></div>{/if}
 
   <LoginCard />
 
-  <div class="grid" class:fade={renderedSlot === 'light'} class:revealed={iconsShown} class:lift class:dense class:trio class:labels
-       class:rows={!dense && shown.length > 5} class:light={lightIcons} style:--cols={cols}
-       style:--ts={dense ? tileSize + 'px' : null} style:--tr={dense ? tileR + 'px' : null} bind:this={gridEl}>
+  <!-- 底部 Dock：一块玻璃条装着各个分页（同桌面主页）。玻璃在条上（Figma 玻璃垫在条里 / SVG 液态玻璃 / iOS 折射层 / 毛玻璃），图标直接画在条上 -->
+  {#snippet dockItems()}
+    {#if useFigma && !nhOn}<FigmaGlass bg={figBg} radius={DOCK_R} strength={renderedSlot === 'light' ? quality.ramp : 1} remeasure={glassSig} />{/if}
     {#each shown as e, i (e.key)}
-      {@const ic = e.kind === 'more' ? null : iconOf(e)}
       {@const badge = badgeOf(e)}
       {@const fit = fitOf(e)}
-      <button class="entry" class:more={e.kind === 'more'} data-entry={e.kind === 'more' ? undefined : e.key} data-more={e.kind === 'more' ? moreKeys : undefined}
-        class:dnd-on={drag.overKey === 'home:' + e.key} style:--i={i} use:entryDrop={e}
-        style:--k={fit.k ?? null} style:--dx={fit.x ?? null} style:--dy={fit.y ?? null}
+      <button class="ditem" class:dnd-on={drag.overKey === 'home:' + e.key} style:--s={scaleOf(i)} style:--i={i} use:entryDrop={e}
+        use:tooltip={fine ? labelOf(e) : ''}
+        data-entry={e.kind === 'more' ? undefined : e.key} data-more={e.kind === 'more' ? moreKeys : undefined}
         onclick={(ev) => onEntryClick(e, ev)} oncontextmenu={(ev) => onEntryCtx(ev, e)}
+        onpointerenter={(ev) => { if (ev.pointerType === 'mouse') hov = i; }}
         onpointerdown={(ev) => pressDown(ev, e)} onpointermove={pressMove} onpointerup={pressUp} onpointercancel={pressUp}
         aria-label={badge ? t('{name}（{badge}）', { name: labelOf(e), badge }) : labelOf(e)}
-        aria-haspopup={e.kind === 'more' ? 'dialog' : undefined}>
-        <!-- use:pressable —— 按下 90ms 干脆压下、松手弹簧回弹（见 lib/motion.js）。
-             此前是 .16s 弹性曲线做【按下】，按下去像踩进棉花，正是"不跟手"的观感来源。
-             .tw 包住方块与角标：角标不跟着按压缩放，也不被玻璃盖住 -->
-        <span class="tw">
-          {#if useFigma}
-            <span class="tile fg" data-r={tileR} use:pressable={{ scale: 0.93 }}>
-              <FigmaGlass bg={figBg} radius={tileR} strength={renderedSlot === 'light' ? quality.ramp : 1} remeasure={glassSig} />
-              {@render glyph(e, ic, '')}
-            </span>
-          {:else if useRefraction}
-            <span class="tile" data-r={tileR} use:pressable={{ scale: 0.93 }}>{@render glyph(e, ic, '')}</span>
+        aria-haspopup={e.kind === 'more' ? 'dialog' : undefined} aria-expanded={e.kind === 'more' ? moreOpen : undefined}>
+        <!-- .dw 包住图标与角标：按下压缩（use:pressable）、设置页返回的弹跳都在这一层，悬停放大在按钮上，两者叠加互不覆盖 -->
+        <span class="dw" use:pressable={{ scale: 0.9 }}>
+          {#if e.kind === 'more'}
+            <!-- 「更多」：3×3 点阵 -->
+            <span class="dico dglyph" data-r="12" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg></span>
           {:else}
-            <span class="tile" class:frost={isIOS} data-r={tileR} use:pressable={{ scale: 0.93 }}
-                  use:liquidGlass={isIOS ? frostHigh : (renderedSlot === 'light' ? glassReveal : glassBare)}>
-              {@render glyph(e, ic, 'lg-content')}
-            </span>
+            {@const ic = iconOf(e)}
+            {#if ic.img}
+              <img class="dico" src={ic.img} alt="" draggable="false"
+                   style:--k={fit.k ?? null} style:--dx={fit.x ?? null} style:--dy={fit.y ?? null} />
+            {:else}
+              <!-- 插件内置图标名：线稿画在一枚浅玻璃小方块里，和 logo 类图标一样有个轮廓 -->
+              <span class="dico dglyph" data-r="12" aria-hidden="true">{@html ic.svg}</span>
+            {/if}
           {/if}
-          {#if badge}<span class="badge" aria-hidden="true">{badge}</span>{/if}
+          {#if badge}<span class="dbadge" aria-hidden="true">{badge}</span>{/if}
         </span>
-        {#if labels}<span class="lbl" aria-hidden="true">{labelOf(e)}</span>{/if}
       </button>
     {/each}
-  </div>
-
-  {#snippet glyph(e, ic, cls)}
-    {#if e.kind === 'more'}
-      <!-- 「更多」：3×3 点阵 -->
-      <span class="{cls} ico svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg></span>
-    {:else if ic.img}
-      <img class="{cls} ico" src={ic.img} alt="" draggable="false" />
-    {:else}
-      <span class="{cls} ico svg" aria-hidden="true">{@html ic.svg}</span>
-    {/if}
   {/snippet}
+  <div class="dock-wrap" class:wide>
+    {#if useFigma || nhOn}
+      <div class="mdock fg" class:fade={renderedSlot === 'light'} class:revealed={iconsShown} class:light={lightIcons}
+           style:--gap={GAP + 'px'} style:--pad={PAD + 'px'} bind:this={dockEl}
+           onpointerleave={() => (hov = -1)} role="toolbar" tabindex="-1">{@render dockItems()}</div>
+    {:else if useRefraction}
+      <div class="mdock" class:fade={renderedSlot === 'light'} class:revealed={iconsShown} class:light={lightIcons}
+           style:--gap={GAP + 'px'} style:--pad={PAD + 'px'} bind:this={dockEl}
+           onpointerleave={() => (hov = -1)} role="toolbar" tabindex="-1">{@render dockItems()}</div>
+    {:else}
+      <div class="mdock" class:frost={isIOS} class:fade={renderedSlot === 'light'} class:revealed={iconsShown} class:light={lightIcons}
+           style:--gap={GAP + 'px'} style:--pad={PAD + 'px'} bind:this={dockEl}
+           use:liquidGlass={isIOS ? frostHigh : (renderedSlot === 'light' ? glassReveal : glassBare)}
+           onpointerleave={() => (hov = -1)} role="toolbar" tabindex="-1">{@render dockItems()}</div>
+    {/if}
+  </div>
 
   <!-- 长按 / 右键菜单、「更多」：挂在 .home（整屏不透明底）直属层级，玻璃采得到底下的主页 -->
   <HomeEntryMenu open={!!entryMenu} point={entryMenu} title={entryMenu?.title || ''} items={entryMenu?.items || []}
     dark={ui.theme !== 'light'} onclose={closeEntryMenu} />
   {#if moreOpen}
-    <HomeMoreSheet items={view.overflow} onpick={pickMore} onclose={() => (moreOpen = false)} />
+    <HomeMoreSheet items={view.overflow} anchor={moreBtn} onpick={pickMore} onclose={() => (moreOpen = false)}
+      onctx={moreBtn ? (ev, it) => { moreOpen = false; onEntryCtx(ev, it); } : null} />
   {/if}
 
-  <PluginHomeCards />
+  <!-- 插件的主页卡片：抬到 Dock 上方（Dock 底 + 高 70 + 间距），别压住 Dock -->
+  <PluginHomeCards bottom={wide ? '106px' : 'calc(max(10px, var(--sab, 0px)) + 92px)'} />
+
+  <!-- 协作通览：贴着 Dock 上沿往上长（Dock 底 + 高 70 + 间距 12，宽屏 14）；有插件卡片那一排时它自己改贴在那一排上面。
+       明暗跟主页眼下画的那一槽走（壁纸天色过半才换），不跟全局主题。块是玻璃（同 Dock 的 Figma 玻璃、同一份壁纸来源），
+       没有 WebGPU 时不给 bg、块退回磨砂；veil = 上面 .wp-veil 的起点与浓度。
+       原生壁纸垫在底下时（nhOn）网页采不到壁纸：支持的包（NH_COLLAB）把块的玻璃也交给原生画（NATIVE_BG），旧包退回磨砂 -->
+  <CollabHome dark={!lightIcons} {wide} bottom={wide ? '106px' : 'calc(max(10px, var(--sab, 0px)) + 90px)'}
+    bg={nhOn ? (NH_COLLAB ? NATIVE_BG : null) : useFigma ? figBg : null} veil={{ from: 0.52, a: 0.38 }} />
 </div>
 
 <style>
-  .home { position: fixed; inset: 0; background: #0a0a0a; overflow: hidden; }  /* 纯黑兜底：flux 未出画面时露此黑，与预载黑屏一致，flux「从黑浮现」无缝、不闪蓝板 */
+  .home { position: fixed; inset: 0; background: #0a0a0a; overflow: hidden; }
+  .home.nh { background: transparent; }
+  /* 原生壁纸下点开协作详情卡：背后那层虚化由原生画在 WebView 底下，盖不住网页这边的字和图标——
+     这些跟着虚化的进度淡掉（--nh-under = 1 − 进度，GroupDetail 写在 .home 上；Dock 与胶囊的玻璃在原生那边被虚化盖住） */
+  .home.nh .brand, .home.nh .ditem, .home.nh :global(.plabel), .home.nh :global(.phc), .home.nh :global(.ov) { opacity: var(--nh-under, 1); }
+  .home.nh:global(.nh-dt) :is(.brand, .ditem, :global(.plabel), :global(.phc), :global(.ov)) { will-change: opacity; }   /* 原生壁纸垫在 WebView 底下 */  /* 纯黑兜底：flux 未出画面时露此黑，与预载黑屏一致，flux「从黑浮现」无缝、不闪蓝板 */
   /* 设置页静止打开时，禁用主页全部 backdrop-filter（液态玻璃折射 + 登录胶囊）。Chromium 下多个
      backdrop-filter 元素共存会互扰：主页这些玻璃绘制在设置页下层，会破坏设置页那层 backdrop-filter
      的合成，令其 computed 是 blur(22px) 却完全不渲染模糊（桌面/移动端皆然，也是 screenshot 卡死之源）。
@@ -568,83 +659,51 @@
     text-shadow: 0 1px 8px rgba(0,0,0,.4);
   }
 
-  /* 中央入口：四个时 2×2（宽屏一行）；三个时一律一行（见下方 .trio）。 */
-  .grid {
-    position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%); z-index: 5;
-    display: grid; grid-template-columns: repeat(2, auto); justify-content: center; gap: 22px; padding: 0 24px;   /* 行距同列距：方块簇四边等距才成一块 */
-  }
-  .grid.lift { top: calc(50% - min(110px, 13vh)); }
+  /* —— 底部 Dock ——
+     条底离屏幕底：手机让开系统手势条（安全区）再留 8px；宽屏 22px（同桌面）。条高 70 = 一格 54 + 上下各 8。 */
+  .dock-wrap { position: fixed; left: 0; right: 0; bottom: calc(max(10px, var(--sab, 0px)) + 8px); z-index: 6;
+               display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
+  .dock-wrap.wide { bottom: 22px; }
   /* 开机入场：门洞透明（流光）时，门开着的那一段藏着，之后由 lib/boot/landing.js 落位。
      门洞里是不透明的风景时不藏：入口在门后面照常画好，玻璃第一次渲染的开销落在开演前，不压在门出画那一帧 */
-  :global(html[data-boot='hide']) .grid { visibility: hidden; }
-  /* 浮现入场：仅明亮主题(多洛米蒂 B)。玻璃框(.tile)带折射全程在、不淡入；只让框里的 logo(.ico)
-     原地纯透明度 0→1 浮现——折射在 .tile 上、不被 opacity 破坏(全程可见)，logo 柔和浮现。轻微 stagger。
-     暗主题(flux)logo 直接显示。触发见 Home $effect：明亮主页露出后才浮现，确保可见。 */
-  /* 折叠屏展开 / 平板（≥700）：2×2 的方块簇在这么宽的屏上缩成中间一小坨，摊成一行更像
-     大屏启动器。奇数个时的「末项跨列居中」规则要一并撤——一行摆得下就不需要它了。 */
-  /* 注意顺序：基础规则必须写在媒体查询【前面】——同优先级后写的赢，之前写反了，宽屏上
-     「末项跨列」撤不掉，三个图标时第三个被挤到第二行、还因空着第四列而偏心。 */
-  .entry { display: flex; flex-direction: column; align-items: center; gap: 11px;
-           -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-  .entry:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; }
-  @media (min-width: 700px) {
-    .grid {
-      grid-template-columns: repeat(var(--cols, 4), auto);
-      gap: 0 clamp(18px, 2.4vw, 30px);
-      --ts: min(124px, calc((100vw - 48px - (var(--cols, 4) - 1) * 24px) / var(--cols, 4)));
-    }
-    .entry:last-child:nth-child(odd) { grid-column: auto; justify-self: auto; }
-    .grid.rows { row-gap: 30px; }   /* 超过 5 个折成两行 */
-  }
-  /* 恰好三个：任何宽度都摆成一行（2+1 金字塔在手机上像少了一块）。窄屏摆不下 3×124 时
-     方块按屏宽等比缩小，logo 跟着缩，间距也收一点。方块尺寸统一走 --ts（密排由脚本写进行内样式）。 */
-  .grid.trio { grid-template-columns: repeat(3, auto); gap: 0 var(--trio-gap); padding: 0 20px;
-               --trio-gap: clamp(14px, 4vw, 30px);
-               --ts: min(124px, calc((100vw - 40px - 2 * var(--trio-gap)) / 3)); }
-  .grid.trio .entry:last-child:nth-child(odd) { grid-column: auto; justify-self: auto; }
-  /* 密排（窄屏超过 4 个）：4 列小方块，最后一行靠左（同手机桌面），不再末项居中 */
-  .grid.dense { grid-template-columns: repeat(4, auto); gap: 16px 14px; padding: 0 16px; }
-  .grid.dense .entry:last-child:nth-child(odd) { grid-column: auto; justify-self: auto; }
-  .grid.labels .entry { gap: 7px; }
-  .grid.labels:not(.dense) { row-gap: 22px; }
-  @media (min-width: 700px) { .grid.labels.rows { row-gap: 26px; } }
-  .tw { position: relative; display: block; }
-  /* 文字标签：12px 白字带一层淡阴影，一行省略；宽度对齐方块，略微探进两侧间距 */
-  .lbl { box-sizing: border-box; width: calc(var(--ts, 124px) + 12px); margin: 0 -6px; padding: 0 2px; text-align: center;
-         color: #fff; font-size: 12px; line-height: 15px; font-weight: 500; letter-spacing: .01em;
-         text-shadow: 0 1px 3px rgba(0, 0, 0, .38); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  /* 角标：功能性的小红圆，压在方块右上角外沿；不随按压缩放，层级高于玻璃 */
-  .badge { position: absolute; z-index: 2; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box;
-           border-radius: 10px; background: #ff3b30; color: #fff; font-size: 12px; line-height: 20px; font-weight: 600; text-align: center;
-           font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(0, 0, 0, .22); pointer-events: none; }
-  .grid.dense .badge { top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; }
-  .grid.fade .ico, .grid.fade .lbl, .grid.fade .badge {
+  :global(html[data-boot='hide']) .dock-wrap { visibility: hidden; }
+  .mdock { pointer-events: auto; position: relative; display: flex; align-items: center; gap: var(--gap, 6px);
+           height: 70px; padding: 0 var(--pad, 12px); border-radius: 30px; max-width: 100%; box-sizing: border-box; }
+  /* Figma 玻璃：画布垫在条里（z-index:-1），条自身定位、自成层叠上下文 */
+  .mdock.fg { isolation: isolate; }
+  /* 退路：极高透光毛玻璃（blur 由 liquidGlass 注入）+ 玻璃边与高光 */
+  .mdock.frost { border: 1px solid rgba(255,255,255,.22);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.32), inset 0 -2px 3px rgba(0,0,0,.12), 0 6px 18px rgba(0,0,0,.18); }
+
+  .ditem { position: relative; flex: none; width: 54px; height: 54px; display: grid; place-items: center;
+           -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+           transform: scale(var(--s, 1)); transform-origin: 50% 100%;
+           transition: transform .22s cubic-bezier(.32, 1.36, .4, 1); }
+  /* transform 由 use:pressable 经 --press-s 驱动（按下 CSS 过渡、松手 JS 弹簧），这里不写 transition——写了会跟弹簧每帧打架 */
+  .dw { position: relative; display: grid; place-items: center; width: 100%; height: 100%; transform: scale(var(--press-s, 1)); }
+  /* 拎着文件悬停在入口上：图标微微鼓起 + 一圈光，说明「丢这儿就发给它」 */
+  .ditem.dnd-on .dw { transform: scale(1.12); transition: transform .14s ease; }
+  .ditem.dnd-on .dico { filter: drop-shadow(0 0 12px rgba(255, 255, 255, .6)); }
+  /* 图标框 = 一枚「虚拟方块」（78px）× 逐枚光学校正的 k（见 lib/homeLayout 的 builtinIconFit；没给的 .55），约 42px。
+     位移用独立的 translate 属性：transform 留给转场的浮现动画（pageMorph bloom 写 transform: scale），两者叠加、互不覆盖。 */
+  .dico { --vt: 78px; width: calc(var(--vt) * var(--k, .55)); height: calc(var(--vt) * var(--k, .55)); flex: none; object-fit: contain;
+          translate: calc(var(--vt) * var(--dx, 0)) calc(var(--vt) * var(--dy, 0));
+          filter: drop-shadow(0 2px 6px rgba(0,0,0,.35)); }
+  /* 线稿图标（插件内置图标名 /「更多」点阵）：浅玻璃小方块 + 线稿，圆角 12 与转场起点一致 */
+  .dglyph { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; color: #fff; box-sizing: border-box;
+            background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28); filter: none; }
+  .dglyph :global(svg) { width: 24px; height: 24px; }
+  .mdock.light .dglyph { color: rgba(29, 27, 24, .86); background: rgba(255, 255, 255, .34); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .5); }
+  /* 角标：功能性的小红圆，压在图标右上角（跟着按压与悬停放大，同桌面 Dock） */
+  .dbadge { position: absolute; z-index: 2; top: 1px; right: 1px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+            border-radius: 9px; background: #ff3b30; color: #fff; font-size: 11px; line-height: 18px; font-weight: 600; text-align: center;
+            font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); pointer-events: none; }
+  /* 浮现入场：仅明亮主题。玻璃条带折射全程在、不淡入；只让条上的图标原地纯透明度 0→1 浮现，轻微 stagger。
+     触发见 Home $effect：明亮主页露出后才浮现，确保可见。 */
+  .mdock.fade .dico, .mdock.fade .dbadge {
     opacity: 0;
     transition: opacity var(--mo-base) var(--ea-fade);
-    transition-delay: calc(var(--i, 0) * 34ms);   /* 4 个入口 → 尾巴封在 ~100ms 内 */
+    transition-delay: calc(var(--i, 0) * 34ms);
   }
-  .grid.fade.revealed .ico, .grid.fade.revealed .lbl, .grid.fade.revealed .badge { opacity: 1; }
-  /* transform 由 use:pressable 经 --press-s 驱动（按下 CSS 过渡、松手 JS 弹簧），
-     故此处不再写 transition——写了会跟弹簧每帧打架，回弹变成一截一截的。 */
-  .tile { width: var(--ts, 124px); height: var(--ts, 124px); display: flex; align-items: center; justify-content: center;
-          transform: scale(var(--press-s, 1)); }
-  /* 拎着文件悬停在入口上：方块微微鼓起 + 描一圈，说明「丢这儿就发给它」 */
-  .entry.dnd-on .tile { transform: scale(1.06); transition: transform .14s ease; }
-  .entry.dnd-on .ico { filter: drop-shadow(0 0 14px rgba(255, 255, 255, .55)); }
-  /* Figma 玻璃：画布垫在方块里（z-index:-1），方块自身定位、自成层叠上下文 */
-  .tile.fg { position: relative; isolation: isolate; }
-  /* 方案 A 极高透光毛玻璃：玻璃边框 + 高光（blur 由 liquidGlass 注入，很透，流体能透过来） */
-  .tile.frost { border-radius: var(--tr, 30px); border: 1px solid rgba(255,255,255,.22);
-    box-shadow: inset 0 1px 1px rgba(255,255,255,.32), inset 0 -2px 3px rgba(0,0,0,.12), 0 6px 18px rgba(0,0,0,.18); }
-  /* 大小与位置逐枚给（--k / --dx / --dy，见 lib/homeLayout 的 builtinIconFit；没给的用方块一半、居中）。
-     位移用独立的 translate 属性：transform 留给转场的浮现动画（pageMorph bloom 写 transform: scale），两者叠加、互不覆盖。 */
-  .ico { width: calc(var(--ts, 124px) * var(--k, .5)); height: calc(var(--ts, 124px) * var(--k, .5)); flex: none; object-fit: contain;
-         translate: calc(var(--ts, 124px) * var(--dx, 0)) calc(var(--ts, 124px) * var(--dy, 0));
-         filter: drop-shadow(0 2px 6px rgba(0,0,0,.35)); }
-  .grid.dense .ico { width: calc(var(--ts) * var(--k, .54)); height: calc(var(--ts) * var(--k, .54)); }
-  /* 线稿图标（插件内置图标名、「更多」点阵）：画在图标框正中，明亮主页用深色 */
-  .ico.svg { display: grid; place-items: center; color: #fff; }
-  .grid.light .ico.svg { color: rgba(29, 27, 24, .86); filter: drop-shadow(0 1px 3px rgba(255, 255, 255, .25)); }
-  .ico.svg :global(svg) { width: 62%; height: 62%; }
-  .entry.more .ico.svg :global(svg) { width: 44%; height: 44%; }
+  .mdock.fade.revealed .dico, .mdock.fade.revealed .dbadge { opacity: 1; }
 </style>

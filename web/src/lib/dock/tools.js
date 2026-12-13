@@ -38,8 +38,9 @@ export const SHARED_TOOLS = [
   },
   {
     key: 'memory', label: tc('dock', '记忆'), closeLabel: tc('dock', '关闭记忆'), col: 'b', kbd: '',
-    // 记忆按 agent 各有各的库：宿主说了读哪家的才给
-    ok: ({ snap, host }) => !snap && !!host.memoryAgent,
+    // 记忆按 agent 各有各的库：宿主说了读哪家的才给；没有自己记忆库的（Antigravity、Codex）
+    // 只在协作空间里给，看的是共用记忆（host.collabMemory，见 ./collabMemory.svelte.js）
+    ok: ({ snap, host }) => !snap && (!!host.memoryAgent || !!host.collabMemory),
   },
 ];
 

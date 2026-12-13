@@ -107,7 +107,7 @@
 <div class="agy-wb" bind:this={root}>
   <Workbench host={agyHost} {tools} {wide} multi skin="agy" mobile="page" filesFloat="always"
     theme={agyTheme} label={t('侧边工作区')}
-    {icon} {panel} {empty} {popOut} keysOn={ui.screen === 'agy'} />
+    {icon} {panel} {empty} {popOut} keysOn={ui.screen === 'agy'} pageActive={ui.screen === 'agy'} />
 </div>
 
 <style>

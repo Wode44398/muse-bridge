@@ -259,6 +259,7 @@ parts of speech.
 | `开关` | The value shown on a toggle: 开 / 关 / 开启 / 关闭 → On / Off |
 | `diff` | Review/diff panel verbs (撤销 → Revert) |
 | `名词` | A Chinese word used as a noun where the plain key is the verb (应用 → App) |
+| `collab` | Cross-agent collaboration overview on the home screen (compact row meta: 刚刚 → now) |
 
 **One merged dictionary.** Inside The Bridge, the bridge dictionary (`web/src/i18n/en`) and the dimensio
 dictionary (`harness/web/src/i18n/en`) are merged into one object and dimensio’s is applied last, so a
@@ -504,6 +505,16 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 控制面文件 | Control file | — | coined |
 | 提示注入 | Prompt injection | — | industry term |
 | 离开模式 | Away mode | chip: Away | coined |
+| 协作 | Collaboration | Cross-agent collaboration (Claude, Antigravity, Codex, dimensio), switched on per workspace |
+| 协作空间 | Collaboration space | A workspace with collaboration on; agents in it share memory and can dispatch work to each other |
+| 工作组 | Work group | One goal, one planner, and the sessions it dispatched |
+| 规划者 | Planner | The session that owns a work group’s goal; reports return to it. 接任 → Reassign planner; 待接任 → Needs a planner |
+| 新建目标 | New goal | Starts a work group from the home screen |
+| 派发前确认 / 派发确认 | Confirm before dispatching / Confirm dispatch | The per-space setting and the title of the card it raises; “dispatch” (not “delegate”) for sending work to another session |
+| 规划者只分派、不执行 | Planner delegates only | Strict mode for a work group’s planner |
+| 共用记忆 | Shared memory | The one memory folder a collaboration space’s agents share; 记忆目录 → Memory folder |
+| 已回报 / 对方已处理 | Reported / Handled by recipient | A dispatched session returned its result / a sent message was processed (receipt) |
+| 待批准 / 待回复 | Awaiting approval / Awaiting reply | Row labels on the collaboration overview; state words there are neutral nouns, never conversational |
 | 安全栅门 | Safety fallback | — | coined |
 | 快速模式 / Fast | Fast mode | 启用: Turn on fast mode | Claude, OpenAI |
 | 超时没人批 · 已按拒绝处理 | Timed out. Denied | plan: Timed out. Plan not approved; ask: Timed out. Continued with reasonable assumptions | — |

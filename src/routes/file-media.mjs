@@ -15,6 +15,8 @@ import { requireReadCtx } from '../runtime/identity.mjs';
 import { DATA_ROOT } from '../runtime/paths.mjs';
 import { safeJoin } from '../runtime/http-file.mjs';
 import { bad, scopeCtx } from './file-core.mjs';
+// 与 video-hdr.mjs 互相引用：两边都只在函数里用对方的导出，求值顺序无所谓
+import { hdrKind, withTonemap } from './video-hdr.mjs';
 
 const CACHE = path.join(DATA_ROOT, 'thumb-cache');
 try { mkdirSync(CACHE, { recursive: true }); } catch {}
@@ -118,7 +120,7 @@ async function probe(file, stat) {
   return once('meta:' + k, async () => {
     const out = await runTool('ffprobe', [
       '-v', 'error', '-show_chapters',
-      '-show_entries', 'format=duration:format_tags:stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation',
+      '-show_entries', 'format=duration:format_tags:stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,color_transfer:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation',
       '-of', 'json', ...FF_INPUT_GUARD, file,
     ], { timeout: 15000 });
     const j = JSON.parse(String(out));
@@ -134,6 +136,7 @@ async function probe(file, stat) {
       width: w, height: h,
       fps: video ? (rate(video.avg_frame_rate) || rate(video.r_frame_rate)) : 0,
       hasVideo: !!video,
+      hdr: hdrKind(video?.color_transfer),   // 'pq' | 'hlg' | ''
       hasAudio: streams.some((s) => s.codec_type === 'audio'),
       hasCover: !!cover,
       title: pickTag(j.format?.tags, 'title'),
@@ -188,7 +191,7 @@ function sbLayout(meta) {
   return { cols, rows: Math.ceil(count / cols), w, h, interval: Math.round(interval * 1000) / 1000, count };
 }
 async function storyboard(file, stat) {
-  const k = keyOf(file, stat) + '-sb';
+  const k = keyOf(file, stat) + '-sb2';   // sb2：HDR 片改成做色调映射后换键重出
   const img = path.join(CACHE, k + '.jpg'), man = path.join(CACHE, k + '.json');
   if (existsSync(img) && existsSync(man)) { try { return { img, manifest: JSON.parse(readFileSync(man, 'utf8')) }; } catch {} }
   if (failed.has(k)) return null;
@@ -202,7 +205,8 @@ async function storyboard(file, stat) {
         '-hide_banner', '-loglevel', 'error',
         ...(meta.duration > SB_LONG ? ['-skip_frame', 'nokey'] : []),
         ...FF_INPUT_GUARD, '-i', file, '-map', '0:V:0', '-an', '-sn', '-dn',
-        '-vf', `fps=1/${L.interval},scale=${L.w}:${L.h}:force_original_aspect_ratio=decrease,pad=${L.w}:${L.h}:(ow-iw)/2:(oh-ih)/2:color=black,tile=${L.cols}x${L.rows}`,
+        '-vf', withTonemap(`fps=1/${L.interval},scale=${L.w}:${L.h}:force_original_aspect_ratio=decrease`, meta.hdr)
+          + `,pad=${L.w}:${L.h}:(ow-iw)/2:(oh-ih)/2:color=black,tile=${L.cols}x${L.rows}`,
         '-frames:v', '1', '-q:v', '5', '-y', tmp,
       ], { timeout: 45000 });
       if (!existsSync(tmp)) throw new Error('no output');

@@ -1,0 +1,9 @@
+/* 跳到侧栏里另一处之后落一下（reveal.js）；外派成员两头互指（悬停其中一处，另一处描一圈）。
+   挂在各页自己的行上，颜色只从所在分页的文字色取（--co-fg 在各页容器上定义） */
+.co-flash { animation: co-flash 1.1s cubic-bezier(.3, 0, .3, 1); }
+@keyframes co-flash {
+  0% { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--co-fg, currentColor) 55%, transparent); background-color: color-mix(in srgb, var(--co-fg, currentColor) 12%, transparent); }
+  100% { box-shadow: inset 0 0 0 1.5px transparent; }
+}
+.co-peer { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--co-fg, currentColor) 30%, transparent); }
+@media (prefers-reduced-motion: reduce) { .co-flash { animation: none; } }

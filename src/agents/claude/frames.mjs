@@ -26,6 +26,8 @@ import { announceStart, recordPrefs, recordPhoneTools, recordOrigin } from './tu
 import { notePermMode } from './permission.mjs';
 import { onBgTasksChanged, noteTaskNotification } from './bg-hold.mjs';
 import { markPluginOrigin } from './plugin-origin.mjs';
+import { recordStep } from '../../collab/step.mjs';   // 协作在跑表的「最近一步」：O(1) 记一笔，推送由协作内核限频
+import { claudeStepMeta } from './step-meta.mjs';      // 工具 → 结构化活动 { act, obj }（前端落地方案 S2）
 
 // 跨会话消息插进了正在跑的这一轮（CLI 在下一个工具回合读到它，流里只有 command_lifecycle）：等 transcript 落盘后
 // 补一个插话段，直播当场看得见（不补的话要刷新才出现）。不是跨会话消息（后台任务通知之类）就什么都不做。
@@ -48,12 +50,13 @@ export function echoPeer(run, uuid) {
 export function emitAgentMsgs(run, m) {
   const content = m.message && Array.isArray(m.message.content) ? m.message.content : [];
   const model = (m.message && m.message.model) || '';
+  const extra = m.agent_id ? { taskId: m.agent_id } : {};
   const at = Date.now();
   for (const b of content) {
     if (!b) continue;
-    if (b.type === 'text' && typeof b.text === 'string' && b.text) run.send({ type: 'agent_msg', toolUseId: m.parent_tool_use_id, kind: 'text', text: clip(b.text, 4000), model, at });
-    else if (b.type === 'tool_use') run.send({ type: 'agent_msg', toolUseId: m.parent_tool_use_id, kind: 'tool', name: b.name || '', summary: toolSummary(b.name, b.input || {}), model, at });
-    else if (b.type === 'thinking' || b.type === 'redacted_thinking') run.send({ type: 'agent_msg', toolUseId: m.parent_tool_use_id, kind: 'thinking', model, at });
+    if (b.type === 'text' && typeof b.text === 'string' && b.text) run.send({ type: 'agent_msg', toolUseId: m.parent_tool_use_id, ...extra, kind: 'text', text: clip(b.text, 4000), model, at });
+    else if (b.type === 'tool_use') run.send({ type: 'agent_msg', toolUseId: m.parent_tool_use_id, ...extra, kind: 'tool', name: b.name || '', summary: toolSummary(b.name, b.input || {}), model, at });
+    else if (b.type === 'thinking' || b.type === 'redacted_thinking') run.send({ type: 'agent_msg', toolUseId: m.parent_tool_use_id, ...extra, kind: 'thinking', model, at });
   }
 }
 
@@ -222,21 +225,71 @@ function onCompactBoundary(run, msg) {
   run.send({ type: 'compact', phase: 'boundary', id: msg.uuid || '', trigger: cm.trigger, preTokens: cm.preTokens, postTokens: cm.postTokens, ms: cm.ms });
 }
 
+// 输出速度（状态行 tok/s，runtime/tok-rate.mjs）：只旁听流事件，不碰下面的分支。
+// 消息开头 / 内容块开头记时刻，增量按字数粗估出实时读数（限频），流尾 message_delta 用真实 output_tokens 定值。
+function tapRate(run, ev) {
+  const r = run.rate;
+  if (!r || !ev) return;
+  const now = Date.now();
+  let f = null;
+  if (ev.type === 'message_start') r.begin(now);
+  else if (ev.type === 'content_block_start') r.block(ev.content_block && ev.content_block.type, now);
+  else if (ev.type === 'content_block_delta') f = r.delta(ev.delta, now);
+  else if (ev.type === 'message_delta' && ev.usage) f = r.end(Number(ev.usage.output_tokens) || 0, now);
+  if (f) run.send(f);
+}
+
+// 子 agent（Agent 工具）的速度：它的 assistant 帧每个内容块一条，借这个节拍读它的转录（同一个 agent 1.5 秒内只读一次）。
+// 工作流里的 agent 不走这里——工作流的进度快照自带逐 agent 速度（task-events.mjs）。
+function tapAgentRate(run, msg) {
+  const rates = run.wfLive && run.wfLive.rates;
+  if (!rates || !run.rateSentAt) return;
+  const tuid = msg.parent_tool_use_id;
+  const taskId = (run.wfLive.agentTasks && run.wfLive.agentTasks.get(tuid)) || '';
+  if (!taskId) return;
+  const now = Date.now();
+  if (now - (run.rateSentAt.get(taskId) || 0) < 1500) return;
+  run.rateSentAt.set(taskId, now);
+  let s = null;
+  try { s = rates.agent(taskId, now); } catch { /* 读不到转录就不报 */ }
+  if (s) run.send({ type: 'task_rate', taskId, toolUseId: tuid, rate: s });
+}
+
 // 只认主线程（parent_tool_use_id 为空）。子 agent 的增量本就不转发，万一来了也不能混进主正文——
 // 它们属于 Agent 卡的转录（走 assistant 帧 → agent_msg）。
 function onStreamEvent(run, msg) {
   const ev = msg.event;
+  tapRate(run, ev);
   if (ev?.type === 'message_start') {
     // 撤回记账：API 消息边界——被拒的半截若没凑成完整 block（没有 uuid 可对），按整条消息的区间撤。
     run.ledger.messageStart();
+    run.callUsage = ev.message && ev.message.usage ? { ...ev.message.usage } : null;   // 本次 API 调用的起始用量（message_delta 叠在它上面）
     run.widgets.reset();   // 内嵌图表：上一条消息没收尾的 show_widget 记录作废（index 重新数）
     run.send({ type: 'mode', mode: 'requesting' });   // 新一条 API 消息开跑：状态行「等待 Claude…」
+  } else if (ev?.type === 'message_delta' && ev.usage) {
+    // 两件事都在这一帧，必须同一个分支里做（12-05：上下文填充单独插成前一个 else-if，把下面的 token 累加
+    // 整段挡掉，状态行一直「0 tokens」）。
+    // ① 状态行实时 token：每条 API 消息一帧 message_delta（带该消息最终 output_tokens），整轮累加；thinking 是 output 的子集。
+    run.turnOut += ev.usage.output_tokens || 0;
+    run.turnThink += (ev.usage.output_tokens_details && ev.usage.output_tokens_details.thinking_tokens) || 0;
+    run.send({ type: 'usage', output: run.turnOut, thinking: run.turnThink });
+    // ② 流尾用量计入上下文填充：官方接口这里是累计 output（input 在 message_start 已给）；自定义 API 的转换层全部 token 都只在这里给。
+    // 非零字段叠到本次调用的 usage 上再算填充——这样第三方模型轮中、轮末（result 用 lastMainUsage）都有数。
+    // 基底只用本次调用 message_start 的 usage（run.callUsage），别拿上一次调用的——它的 cache_read 会残留成虚高。
+    if (usageSum(ev.usage)) {
+      const merged = { ...(run.callUsage || {}) };
+      for (const [k, v] of Object.entries(ev.usage)) if (typeof v === 'number' && v > 0) merged[k] = v;
+      run.callUsage = merged;
+      run.lastMainUsage = merged;
+      pushLiveContext(run, msg.session_id || run.gen.sessionId || '', '');
+    }
   } else if (ev?.type === 'message_stop') {
     run.ledger.messageStop();
   } else if (ev?.type === 'content_block_start' && (ev.content_block?.type === 'thinking' || ev.content_block?.type === 'redacted_thinking')) {
     // 思考块开头：思考内容被隐去（display omitted / redacted）时一条 thinking_delta 都没有，
     // 状态行的「思考中…」只能靠这一帧点亮。
     run.send({ type: 'mode', mode: 'thinking' });
+    recordStep(run.gen, 'think', null, run.plan?.ctx?.key);
   } else if (ev?.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
     // AskUserQuestion / agy / 媒体工具有各自专属 UI（问答卡 / 胶囊 / 媒体卡），不露成工具行；
     // Agent/Task/Workflow 现在【露】——它们的工具行就是子 agent 卡 / 工作流卡的宿主（task_* 按 id 挂上去）。
@@ -254,11 +307,13 @@ function onStreamEvent(run, msg) {
     const t = ev.delta.text || '';
     run.ledger.addText(t.length);
     run.send({ type: 'text', text: t });
+    recordStep(run.gen, 'write', null, run.plan?.ctx?.key);   // 同类只在换类时记
   } else if (ev?.type === 'content_block_delta' && ev.delta?.type === 'thinking_delta') {
     // Claude's extended-thinking stream — the "想法" view (phone hides it by default).
     const t = ev.delta.thinking || '';
     run.ledger.addThink(t.length);
     run.send({ type: 'thinking', text: t });
+    recordStep(run.gen, 'think', null, run.plan?.ctx?.key);
   } else if (ev?.type === 'content_block_delta' && ev.delta?.type === 'input_json_delta') {
     const b = run.streamBlocks[ev.index];
     if (b) { b.json += ev.delta.partial_json || ''; run.widgets.delta(ev.index, b.json); }
@@ -272,6 +327,9 @@ function onStreamEvent(run, msg) {
         const summary = toolSummary(b.name, input);
         const sub = toolInputSubset(b.name, input);
         if (summary || Object.keys(sub).length) run.send({ type: 'tool_args', id: b.id, index: ev.index, summary, input: sub });
+        // 结构化活动；映射说不记的（ToolSearch 装载工具）就不记，在跑表保持上一步
+        const meta = claudeStepMeta(b.name, input, summary);
+        if (meta) recordStep(run.gen, 'tool', summary ? `${b.name}：${summary}` : b.name, run.plan?.ctx?.key, meta);
       }
       if (b.id && FS_EDIT_TOOLS.has(b.name)) {
         const p = input.file_path || input.notebook_path || '';
@@ -279,22 +337,33 @@ function onStreamEvent(run, msg) {
       }
     }
     delete run.streamBlocks[ev.index];
-  } else if (ev?.type === 'message_delta' && ev.usage) {
-    // Live token totals for the thinking status bar. One message_delta per
-    // message (carries that message's final output_tokens), so accumulate
-    // across a multi-message turn. thinking_tokens is a subset of output.
-    run.turnOut += ev.usage.output_tokens || 0;
-    run.turnThink += (ev.usage.output_tokens_details && ev.usage.output_tokens_details.thinking_tokens) || 0;
-    run.send({ type: 'usage', output: run.turnOut, thinking: run.turnThink });
+  }
+}
+
+function usageSum(u) {
+  return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+}
+
+// 轮中实时填充（status.mjs applyLiveContext）：窗口取本会话上一轮的真值 → 用量分布的 max →
+// 自定义模型配置 → 按型号估；轮末 result 再用真窗口覆盖。同一次 API 调用拆成多帧时 used 不变，不重发。
+function pushLiveContext(run, lsid, model) {
+  if (!lsid || !run.lastMainUsage) return;
+  const { ctx, custom, modelFor } = run.plan;
+  const total = getContext(ctx.key, lsid)?.total || getContextUsage(ctx.key, lsid)?.max
+    || (custom ? Number(custom.model.contextWindow) || 0 : 0) || nativeWindow(model || modelFor(run.runModel));
+  const live = applyLiveContext(lsid, run.lastMainUsage, total, ctx.key);
+  if (live && live.used !== run.liveCtxUsed) {
+    run.liveCtxUsed = live.used;
+    run.send({ type: 'context', used: live.used, total: live.total, pct: live.pct, sessionId: live.sessionId, at: live.at });
   }
 }
 
 function onAssistant(run, msg) {
-  const { ctx, custom, modelFor } = run.plan;
   if (msg.parent_tool_use_id) {
     // 子 agent 的完整 assistant 帧 → agent_msg（Agent 卡的实时转录）。它跑在更小的窗口上，
     // usage 不计入主线程上下文（下面 lastMainUsage 只认主线程）。
     emitAgentMsgs(run, msg);
+    tapAgentRate(run, msg);
   } else {
     // Track the MAIN conversation's own last API call — its usage IS the current
     // context fill (prompt this round + the reply that becomes next round's history).
@@ -302,20 +371,11 @@ function onAssistant(run, msg) {
     // them. This replaces the result's top-level usage, which is CUMULATIVE across every
     // API round-trip in the turn (a multi-tool turn sums each round's cache read, so a
     // 200k window reported ~1.6M and pinned the bar at a bogus 100%).
-    if (msg.message && msg.message.usage) {
+    // 自定义 API（OpenAI 兼容转换层 / Gemini）的 message_start 用量恒为 0、真数只在流尾 message_delta：
+    // 全 0 的帧不许盖掉已有的真值，真值由 onStreamEvent 的 message_delta 补上（12-05：本机 Qwen 会话用量环一直空着）。
+    if (msg.message && msg.message.usage && (usageSum(msg.message.usage) || !run.lastMainUsage)) {
       run.lastMainUsage = msg.message.usage;
-      // 轮中实时填充（status.mjs applyLiveContext）：窗口取本会话上一轮的真值 → 用量分布的 max →
-      // 自定义模型配置 → 按型号估；轮末 result 再用真窗口覆盖。同一次 API 调用拆成多帧时 used 不变，不重发。
-      const lsid = msg.session_id || '';
-      if (lsid) {
-        const total = getContext(ctx.key, lsid)?.total || getContextUsage(ctx.key, lsid)?.max
-          || (custom ? Number(custom.model.contextWindow) || 0 : 0) || nativeWindow(msg.message.model || modelFor(run.runModel));
-        const live = applyLiveContext(lsid, run.lastMainUsage, total, ctx.key);
-        if (live && live.used !== run.liveCtxUsed) {
-          run.liveCtxUsed = live.used;
-          run.send({ type: 'context', used: live.used, total: live.total, pct: live.pct, sessionId: live.sessionId, at: live.at });
-        }
-      }
+      pushLiveContext(run, msg.session_id || '', msg.message.model);
     }
     if (msg.error === 'authentication_failed') run.authFailed = true;
     if (msg.error === 'rate_limit') {

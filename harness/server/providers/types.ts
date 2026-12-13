@@ -2,6 +2,7 @@ import type { Turn } from "../agent/turn.ts";
 import type { StreamEvent } from "../agent/events.ts";
 import type { Tier } from "../model-knowledge.ts";
 import type { CustomParams } from "../custom-params.ts";
+import type { SpeedTier } from "../speed-tier.ts";
 
 export type BuiltinProviderId = "anthropic" | "openai" | "qwen" | "zhipu" | "kimi" | "mimo" | "gemini";
 // custom-<hex>：用户在「模型服务」里自己加的第三方接口（OpenAI / Anthropic / Gemini 协议，server/custom-providers.ts）
@@ -39,8 +40,9 @@ export interface AdapterConfig {
   contextWindow?: number;
   maxOutputTokens?: number;
   thinking?: boolean;
-  // Anthropic fast mode 开关，每次请求现读（全局粘性设置，菜单一关下一次请求就停）；型号不支持时适配器自己不发。
-  fast?: () => boolean;
+  // 速度档（想要的档），每次请求现读（全局粘性设置，菜单一换下一次请求就按新的发）。适配器按这个型号能选的档算生效档
+  //（speed-tier.ts effectiveSpeed）：Anthropic 发 speed:"fast" + beta 头，OpenAI 协议把 @fast / @ultrafast 拼在型号名后面；型号没有就不发。
+  speed?: () => SpeedTier;
   // 提示缓存 TTL：主会话传 "1h"（官方端点才生效，见 anthropic.ts）；不传＝默认 5 分钟（子 agent）
   cacheTtl?: "1h";
   // 自定义服务（registry 现读注册表填）：鉴权与自定义头、型号的档位表等。有它时适配器不走按内置厂商 id / 型号名的分支。

@@ -353,23 +353,89 @@ function advance(dt) {
   for (const w of waves) w.ph = (w.ph - w.w * P.speed * dt) % (2 * Math.PI);
 }
 
-function frame(now) {
-  raf = requestAnimationFrame(frame);
-  const fps = Math.min(P.maxfps, hostFps);
-  // 允许 ±半帧的抖动，否则 60Hz 屏上 30 帧会落成 20 帧；开机推镜时每帧都画，和上面那层门同步
-  if (!introCam() && now - lastDraw < 1000 / fps - 4) return;
-  const dt = Math.min(0.1, (now - (lastNow || now)) / 1000);
-  lastNow = now; lastDraw = now;
-  if (dirty && W) { layout(); buildWaves(); dirty = false; }
-  advance(dt);
-  if (shown) draw(now);
+// —— 不出帧的 vsync 不进来 ——
+// 帧率上限（默认 30）低于屏幕刷新率时，原来每个 vsync 都挂一次 RAF 再按上限 return：120Hz 屏上每秒 90 次空转，
+// 同源 iframe 每次空转都拖着宿主整页走一遍主帧生命周期。这里的时间只在出帧时按两帧间隔推进，不出帧的 vsync 什么也不做，
+// 所以直接用计时器睡到下一帧该画的时刻前 1.5 个 vsync 再挂 RAF（计时器晚一点也赶得上同一个 vsync），出帧时刻不变。
+let napTimer = 0, chain = false, lastCb = 0, onRaf = false, paused = false, frozen = false, t0 = 0, vsync = 1000 / 60, rafOff = 0;
+const vsyncWin = [], offWin = [];
+// RAF 的时间戳和这一页的 performance.now() 不一定是同一根时间轴：嵌在主页里时 RAF 时间戳按主页的时间原点算，
+// 比 iframe 自己的 performance.now() 恒定差一截（iframe 晚创建多久就差多久）。推算出的出帧时刻在 RAF 那根轴上，和「此刻」比要先换过去。
+// 回调总晚于帧的起点，「时间戳 − 回调时的 performance.now()」恒小于等于真实偏差，取最近十几次的最大值；
+// 剩下的误差是回调最少迟到的那几毫秒，只会让计时器醒得略晚，吃的是 1.5 个 vsync 的余量
+function sampleOff(d) {
+  offWin.push(d); if (offWin.length > 16) offWin.shift();
+  rafOff = Math.max(...offWin);
+}
+const rafNow = () => performance.now() + rafOff;
+// vsync 间隔从相邻两次 RAF 的时间戳量（屏幕可能是 60 / 90 / 120Hz，也可能中途切换）；取最近几次的中位数，偶尔掉一帧不带偏
+function sampleVsync(ms) {
+  if (!(ms > 2 && ms < 60)) return;
+  vsyncWin.push(ms); if (vsyncWin.length > 9) vsyncWin.shift();
+  const s = vsyncWin.slice().sort((a, b) => a - b); vsync = s[s.length >> 1];
+}
+// 值得睡（至少省下一个 vsync）就返回计时器该等多久，否则 0
+function napDelay() {
+  // onRaf：lastCb 是 RAF 时间戳（露面时同步补画的那一帧不是，那一回不睡）
+  if (!onRaf || document.hidden || vsyncWin.length < 5 || offWin.length < 5) return 0;
+  // 开机推镜每帧都画；iframe 刚挂上的头几秒演出可能才开始，也不睡
+  if (intro && (intro.active || performance.now() - t0 < 3000)) return 0;
+  const v = vsync, due = lastDraw + 1000 / Math.min(P.maxfps, hostFps) - 4;
+  // 第一个满足出帧条件的 vsync；差一点点的那种算早一个（宁可多醒一次，不能睡过头）
+  const j = Math.max(1, Math.ceil((due - lastCb) / v - 0.25));
+  const at = lastCb + (j - 1.5) * v;
+  if (at <= lastCb + v) return 0;
+  return Math.max(1, at - rafNow());
+}
+// fromFrame：在 RAF 回调里排的，下一次回调和这一次隔一个 vsync，可以拿来量间隔
+function plan(fromFrame) {
+  clearTimeout(napTimer); napTimer = 0;
+  if (paused || frozen || !gl) return;
+  const d = napDelay();
+  if (d > 0) {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    napTimer = setTimeout(() => { napTimer = 0; if (!paused && !frozen && !raf) raf = requestAnimationFrame(frame); }, d);
+    return;
+  }
+  if (!raf) { raf = requestAnimationFrame(frame); chain = fromFrame && onRaf; }
+}
+// 睡着时帧率上限变了（宿主降帧、改参数）：重新推算
+function kick() { if (napTimer) plan(false); }
+
+// sync：露面时直接调的，now 已经换到 RAF 那根轴上（见 applyGeneralProperties），但不是真的 RAF 时间戳，不拿来量
+function frame(now, sync) {
+  raf = 0; onRaf = !sync;
+  if (onRaf) sampleOff(now - performance.now());
+  if (chain) sampleVsync(now - lastCb);
+  chain = false; lastCb = now;
+  try {
+    const fps = Math.min(P.maxfps, hostFps);
+    // 允许 ±半帧的抖动，否则 60Hz 屏上 30 帧会落成 20 帧；开机推镜时每帧都画，和上面那层门同步
+    if (!introCam() && now - lastDraw < 1000 / fps - 4) return;
+    const dt = Math.min(0.1, (now - (lastNow || now)) / 1000);
+    lastNow = now; lastDraw = now;
+    if (dirty && W) { layout(); buildWaves(); dirty = false; }
+    advance(dt);
+    if (shown) draw(now);
+  } finally { plan(true); }
 }
 
 // —— 对外接口（同 flux 的 Wallpaper Engine 接口） ——
 window.wallpaperPropertyListener = {
-  applyUserProperties(p) { setProps(p); },
+  applyUserProperties(p) { setProps(p); kick(); },
   applyGeneralProperties(p) {
-    if (p && 'fps' in p) { const v = Number(p.fps); hostFps = v > 0 ? v : Infinity; }
+    if (!(p && 'fps' in p)) return;
+    const v = Number(p.fps); hostFps = v > 0 ? v : Infinity;
+    // 宿主给 1（主页被盖住）：整个帧循环停下、时钟不走，画布留着最后一帧；露面时当场同步补画一帧再接着跑（同 moondust.js 的 setFps）。
+    // 原来只是把帧间隔拉到 1 秒，RAF 照样每个 vsync 进来一次
+    const pause = hostFps <= 1;
+    if (pause === paused) { kick(); return; }
+    paused = pause;
+    if (!gl || frozen) return;
+    cancelAnimationFrame(raf); raf = 0; clearTimeout(napTimer); napTimer = 0; chain = false;
+    // 补画这一帧的时刻记在 RAF 那根轴上：下一个 RAF 拿时间戳和它相减（推进时间、按帧率上限判出帧），两根轴混着减，
+    // 偏差几百毫秒时恢复后第一帧会一下跳 0.1 秒（偏快）或者停画几百毫秒（偏慢）
+    if (!pause) { lastNow = rafNow(); lastDraw = 0; frame(lastNow, true); }
   },
 };
 window.wallpaperRegisterAudioListener = window.wallpaperRegisterAudioListener || function () {};
@@ -381,7 +447,7 @@ const freezeT = q.has('t') ? Number(q.get('t')) : null;
 window.__stats = () => ({ instances: cols * rows, cols, rows, sigma });
 window.__freeze = (t) => {
   if (!gl) return;
-  cancelAnimationFrame(raf);
+  frozen = true; cancelAnimationFrame(raf); raf = 0; clearTimeout(napTimer); napTimer = 0;
   waves.length = 0; wavesKey = ''; simT = 0;
   shown = measure(); layout(); buildWaves(); dirty = false;
   advance(t); born = -1e9; draw(performance.now());
@@ -389,17 +455,23 @@ window.__freeze = (t) => {
 
 function start() {
   if (!init()) { document.body.style.background = '#05070d'; return; }
-  born = performance.now();
+  born = t0 = performance.now();
   if (intro && intro.active) born = -1e9;   // 开机入场：门洞里第一眼就该是这片海，不从黑浮现
   shown = measure();
   if (shown) { layout(); buildWaves(); dirty = false; }
   if (freezeT != null) { window.__freeze(freezeT); return; }
   advance(20 + Math.random() * 300);                           // 每次进来是另一片海
   if (shown) draw(born);
-  raf = requestAnimationFrame(frame);
+  if (!raf) raf = requestAnimationFrame(frame);
 }
 // 尺寸变了当场补画一帧：改 width/height 会清空画布，等下一个 RAF 就会闪一帧黑
 new ResizeObserver(() => { shown = measure(); if (gl && shown) draw(performance.now()); }).observe(canvas);
-canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); });
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; clearTimeout(napTimer); napTimer = 0; });
+// 睡着时切到后台：计时器别留着，挂一个 RAF 等回前台
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || !napTimer) return;
+  clearTimeout(napTimer); napTimer = 0;
+  if (!paused && !frozen && !raf) { raf = requestAnimationFrame(frame); chain = false; }
+});
 canvas.addEventListener('webglcontextrestored', () => { start(); });
 start();

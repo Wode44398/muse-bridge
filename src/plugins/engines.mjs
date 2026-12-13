@@ -15,7 +15,7 @@ export const MIN_PLUGIN_API = 2;
 // 能力名（ctx.has(名字) 探测）：以后加能力只往这里加名字，不升接口版本。
 export const PLUGIN_FEATURES = Object.freeze([
   'chat', 'chat.sandbox', 'chat.tools', 'chat.format', 'chat.history', 'chat.usage', 'chat.budget', 'chat.fast',
-  'files', 'files.rw', 'share.space', 'share.chat',
+  'files', 'files.rw', 'share.space', 'share.chat', 'share.file',
   'process', 'process.health', 'webhook', 'schedule', 'notify', 'log.view',
   'config.hot', 'config.self', 'status', 'action', 'configOptions', 'store', 'panel', 'panel.config', 'process.args', 'sandbox.readDirs', 'claude.tool', 'claude.prompt', 'claude.mcp', 'agentOp', 'manual',
   'models.provide',

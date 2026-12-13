@@ -173,7 +173,7 @@
   let loop = $state(false);
   const persist = () => saveAvPrefs(LS, { volume, muted, rate: baseRate });
   const resume = resumeStore(LS);
-  const rkey = () => item.cacheKey || item.key;
+  const rkey = () => item.resumeKey || item.cacheKey || item.key;   // 续播位置不随文件版本变（cacheKey 带版本）
 
   // —— 回退链 ——
   const STEPS = ['orig-mse', 'orig-src', 'smooth-mse', 'smooth-src'];
@@ -244,6 +244,9 @@
   // （云端海报就是列表缩略图、多半已在缓存里，照常立刻挂）
   let posterLate = $state(false), posterT = null;
   const posterShown = $derived(!isLocal || posterLate ? poster : null);
+  // 没有海报时给一张透明 1×1：不写 poster，安卓 WebView 会自己画一张默认海报（灰底 + 巨大的播放圈，按 object-fit 撑满画面，
+  // 起播前一直挂着）。透明的露出舞台的黑底。同 PairScan 的做法；新 apk 原生 getDefaultVideoPoster 也换成了透明的
+  const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   function armPoster(afterFrame = false) {
     clearTimeout(posterT);
     if (!isLocal || posterLate) return;
@@ -313,7 +316,7 @@
       src = pump.objectUrl;
     } else if (s === 'orig-src') {
       cur = 0; pendingSeek = at > 0.1 ? at : -1;
-      resolveSrc(item.cacheKey, rawUrl())
+      resolveSrc(item.cacheKey, rawUrl(), {}, { expectSize: item.size })
         .then((r) => { if (dead || step !== s) { try { r.revoke(); } catch {} return; } src = r.src; revoke = r.revoke; srcIsBlob = !!r.cached; })
         .catch(() => { if (!dead && step === s) { src = rawUrl(); } });
     } else {   // smooth-src
@@ -789,7 +792,10 @@
   });
 
   const showSpin = $derived((loading || seeking) && !errored && !ended && !!src);
-  const timeText = $derived(remain && effDur ? '−' + fmtTime(Math.max(0, effDur - shownT)) : fmtTime(shownT));
+  // 时间读数用的时长：媒体自己报的优先，还没报上来时先用文件列表带来的（服务端 ffprobe 量的）；都没有就不显示读数，
+  // 免得起播前挂一个「0:00 / 0:00」。只管显示，拖动与跳转的上下界仍以 effDur 为准
+  const shownDur = $derived(effDur || item.duration || 0);
+  const timeText = $derived(remain && shownDur ? '−' + fmtTime(Math.max(0, shownDur - shownT)) : fmtTime(shownT));
   const nocur = $derived(!touch && playing && !controls && !scrubbing);
   const clusterOn = $derived(controls || !started);
   // 触屏中央三钮露不露（玻璃底只在露着时挂滤镜，见 kit/clusterGlass.js）；查看器正在关（整体淡出）时先撤玻璃
@@ -813,8 +819,9 @@
 {/snippet}
 
 {#snippet timeBtn()}
-  <button type="button" class="vp-time" onclick={() => (remain = !remain)} aria-label={remain ? t('显示已播放时间') : t('显示剩余时间')}>
-    <span class="vp-tnow">{timeText}</span><em> / {fmtTime(effDur)}</em>
+  <button type="button" class="vp-time" class:pending={!shownDur} onclick={() => (remain = !remain)} aria-label={remain ? t('显示已播放时间') : t('显示剩余时间')}
+    aria-hidden={!shownDur} tabindex={shownDur ? 0 : -1}>
+    <span class="vp-tnow">{timeText}</span><em> / {fmtTime(shownDur)}</em>
     {#if chapterNow?.title && !touch}<span class="vp-tchap">· {chapterNow.title}</span>{/if}
   </button>
 {/snippet}
@@ -906,7 +913,7 @@
       style:touch-action="none">
       <!-- data-noheal：播放器有自己的回退链（runStep），全局 mediaHeal 别再并行改 src。出错时也一直挂着，重试才有元素可用 -->
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video bind:this={videoEl} class="vp-video" src={src || undefined} poster={posterShown || undefined} data-noheal
+      <video bind:this={videoEl} class="vp-video" src={src || undefined} poster={posterShown || BLANK_POSTER} data-noheal
         playsinline preload="metadata" style:filter={P.bright < 1 && !P.nativeBright() ? `brightness(${P.bright})` : null}
         onloadedmetadata={onLoadedMeta} onloadeddata={onLoadedData} ondurationchange={onDur} ontimeupdate={onTime} onprogress={onProgress}
         onwaiting={onWaiting} onplaying={onPlaying} onplay={() => { ended = false; }} onpause={onPause} onended={onEnded} onerror={onErr}
@@ -1185,6 +1192,10 @@
   .vp-time { display: inline-flex; align-items: center; gap: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; cursor: pointer;
     color: #fff; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); white-space: nowrap; min-width: 0; }
   .vp-time em { font-style: normal; color: rgba(255, 255, 255, .6); margin-left: 3px; }
+  /* 时长还不知道：读数先不露（位置照占，知道了淡入），进度轨上不摆滑块（停在 0 的滑块什么也不代表） */
+  .vp-time { transition: opacity var(--mo-quick) var(--ea-fade); }
+  .vp-time.pending { opacity: 0; pointer-events: none; }
+  .vp-bar :global(.vp-rail.off .vw-track-pos) { visibility: hidden; }
   .vp-tchap { margin-left: 8px; color: rgba(255, 255, 255, .85); overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
   @media (hover: hover) { .vp-time:hover { background: var(--vw-hover); } }
   .vp-time:focus-visible { outline: 1.5px solid var(--vw-fg-3); outline-offset: -1.5px; }

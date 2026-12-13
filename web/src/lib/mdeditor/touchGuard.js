@@ -60,7 +60,7 @@ export function touchSelectGuard() {
     try { view.dispatch({ selection: EditorSelection.single(t.anchor, t.head), userEvent: 'select' }); } finally { self = false; }
   };
   const filter = EditorState.transactionFilter.of((tr) => {
-    if (!tr.selection || self) return tr;
+    if (!tr.selection || self || tr.isUserEvent('select.ink')) return tr;   // select.ink：bridge 自绘选区写进来的（touchInk.js），不是系统选择柄
     if (tr.docChanged || !tr.isUserEvent('select') || !browserDrivenSelection() || recentSelectAll()) { pend = null; return tr; }
     const o = tr.startState.selection.main, n = tr.newSelection.main;
     if (n.empty || tr.newSelection.ranges.length > 1) { pend = null; return tr; }

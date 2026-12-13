@@ -22,11 +22,12 @@
   // locked：外面正在保存模型去向——这期间不许识别（识别结果会和刚落库的目录对不上）
   // onadvanced：已有服务才给，打开「高级设置」（兼容项、超时、重试、鉴权、请求头；HsServiceAdv）
   // onchatgpt：第一步给了它，快捷选择最前面多一张「ChatGPT 订阅」（不走地址 + Key，换成登录面板 HsChatgptLogin）
+  // onvertex：同理多一张「Vertex AI」（整台服务器一份 Google 云凭据，点开是 Vertex 那张卡）；vertexOn = 已经配好
   let {
     mode = 'first', d = $bindable(), svc = null, narrow = false,
     detecting = false, detErr = '', detWarn = [], stale = false, catAt = 0, now = Date.now(),
     ondetect, onsaved, ondelete, testModel = '', dirty = $bindable(false), connErr = '', locked = false,
-    onadvanced = undefined, onchatgpt = undefined,
+    onadvanced = undefined, onchatgpt = undefined, onvertex = undefined, vertexOn = false,
   } = $props();
 
   // 「共享给成员」只有多用户服务器的管理员有（cp.canShare，随 Claude 服务的配置下发）：还没拉过就拉一次
@@ -256,6 +257,13 @@
           <BrandLogo size={24} logo="openai" name="ChatGPT" />
           <span class="fn">{t('ChatGPT 订阅')}</span>
           <span class="fs">{t('登录即用，不用 Key')}</span>
+        </button>
+      {/if}
+      {#if onvertex}
+        <button type="button" class="fc plan" title={t('Vertex AI：用 Google 云凭据调 Gemini 与媒体模型，不用 API Key')} onclick={() => onvertex?.()}>
+          <BrandLogo size={24} logo="vertexai-color" name="Vertex AI" />
+          <span class="fn">Vertex AI</span>
+          <span class="fs">{vertexOn ? t('已接入') : t('Google 云凭据')}</span>
         </button>
       {/if}
       {#each FEATURED_PROVIDERS as p (p.key)}
@@ -495,7 +503,8 @@
   .fc:active { transform: scale(.96); }
   .fc.on { background: var(--st-sel); box-shadow: inset 0 0 0 1.5px var(--text); }
   .fc:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--text); }
-  .fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 一格放不下的名字（Command Code）折成两行，不截成「Command Co…」；一行放得下的照旧居中一行 */
+  .fn { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.2; }
   /* 订阅那张占两格：名字放得下，副标题也把它和同一枚标的「OpenAI」（API Key）分开 */
   .feat:not(.scroll) .fc.plan { grid-column: span 2; }
   .fs { margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--st-muted); white-space: nowrap; }

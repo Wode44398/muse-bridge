@@ -1,64 +1,60 @@
 <script>
-  // 会话间消息卡（session-family）：用户气泡位置上的信封换成卡片——
-  //  · message：另一个会话发来的话（父 / 子 / 兄弟）；brief = 父会话派来的任务说明（背景 + 任务两段）
-  //  · event：子会话汇报（<side-sessions-event>），每个子会话一行：状态 + 标题（点开那个会话）+ 汇报开头
-  //  · peer：官方 Claude Desktop / 终端里的 Claude 会话经 CLI 跨会话通道发来的（<cross-session-message>，session-peers.mjs）——
-  //    那个会话不在 bridge 里，名字只显示不跳；原文信封不进插话气泡
-  // 头部的会话名可点：跳到那个会话。快照访客只看不跳。
+  // Claude 页对话里的往来卡：适配层（全 agent 协作第二批）。挂载点不变（Thread.svelte 的用户气泡与插话位置、PrMsgCard.svelte），
+  // 画法换成四页共用的 components/collab/inpage/RelayCard.svelte——
+  //  · message：另一个会话发来的话 / 派来的任务 → 转来（in）。任务说明的「背景」收进「详情」，服务端拼的组头摘掉、只留组号
+  //  · event：子会话的汇报与回执（<side-sessions-event>）→ 回报（back），每条带状态；用户在成员会话里直接聊的那一轮标「用户发起」
+  //  · peer：官方 Claude Desktop / 终端里的 Claude 会话经 CLI 跨会话通道发来的（<cross-session-message>）→ 转来（in）带来源，不可点
+  //  · 「转自原会话」（relation="source"，转成项目时那张）不是往来，照原来的画
+  // 段 → 条目在 lib/sessionFamily/relayItems.js（口径同 lib/collab/relayCore.js）。正文走本页的 Markdown（md.js 内部 DOMPurify 清洗）。
+  // 本页的会话点了在本页打开，别家的由共用组件跳去那一家的分页；快照访客只看不跳。
+  //
+  // 另一种用法（成员这一侧的「已回报」）：turns = 对话的消息表、at = 一条助手消息的下标。它是一轮由转来消息开头的回答的末尾、
+  // 这一轮的结果已经交回去了（调用台账，relayCore.reportsForTurns）时，回答之后出一行「已回报 · 交给了谁」；否则什么都不画。
   import { openSession } from '../../lib/chat.svelte.js';
-  import { sessionTitle, briefSections, REL_LABEL, openDimensioSession, projectSession } from '../../lib/sessionFamily.svelte.js';
-  import { session } from '../../lib/state.svelte.js';
+  import { sessionTitle, briefSections } from '../../lib/sessionFamily.svelte.js';
+  import { itemOfPart, relayTurnsAt } from '../../lib/sessionFamily/relayItems.js';
+  import { reportsForTurns, sentItem } from '../../lib/collab/relayCore.js';
+  import RelayCard from '../collab/inpage/RelayCard.svelte';
+  import { pageSource } from '../collab/inpage/wiring.js';
+  import { session, ui } from '../../lib/state.svelte.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
   import { renderMarkdown } from '../../lib/md.js';   // 会话间的话基本是 Claude 写的，常带 markdown；md.js 内部 DOMPurify 清洗
   import { t } from '../../lib/i18n.js';
-  import AgentTile from './workspace/AgentTile.svelte';
-  import { openAgyPeek } from '../../lib/claudePage/agyPeek.svelte.js';
 
-  let { part } = $props();
+  let { part = null, turns = null, at = -1 } = $props();
 
+  const dark = $derived(ui.theme !== 'light');
+  const sid = $derived(session.id || '');
+  const openOwn = (id) => { if (id && !IS_CSNAP) openSession(id); };
+
+  // —— 往来卡 ——
+  const item = $derived(part ? itemOfPart(part, { titleOf: sessionTitle }) : null);
+  // 「转自原会话」：照原来的画
+  const source = $derived(!!part && part.kind === 'message' && part.relation === 'source');
+  const fromTitle = $derived(source ? (sessionTitle(part.from, part.title) || part.name || t('另一个会话')) : '');
+  const sections = $derived(source && part.brief ? briefSections(part.body) : null);
   const LONG = 600;
+  const long = $derived(source && part.body.length > LONG);
   let open = $state(false);
-  const fromTitle = $derived(part.kind === 'message' ? (sessionTitle(part.from, part.title) || part.name || t('另一个会话')) : '');
-  // 项目模式：讨论串里，父会话是协调者（「协调者派来的任务」）；项目对话里，子会话的汇报叫讨论串的汇报
-  const fromCoord = $derived(part.kind === 'message' && part.relation === 'parent' && projectSession(part.from));
-  const inProject = $derived(part.kind === 'event' && projectSession(session.id));
-  // 转成项目：项目对话首条消息前面那张「原会话」卡（relation="source"，routes/project-mode.mjs projectSourceNote）
-  const head = $derived(part.kind !== 'message' ? '' : part.relation === 'source' ? t('转自原会话') : fromCoord
-    ? (part.brief ? t('协调者派来的任务') : t('来自协调者'))
-    : part.brief
-    ? t('{rel}派来的任务', { rel: t(REL_LABEL[part.relation] || REL_LABEL.linked) })
-    : t('来自{rel}', { rel: t(REL_LABEL[part.relation] || REL_LABEL.linked) }));
-  const sections = $derived(part.kind === 'message' && part.brief ? briefSections(part.body) : null);
-  const long = $derived((part.kind === 'message' || part.kind === 'peer') && part.body.length > LONG);
-  const peerHead = $derived(part.kind !== 'peer' ? ''
-    : part.source === 'desktop' ? t('来自 Claude Desktop 会话')
-    : part.source === 'terminal' ? t('来自终端会话')
-    : t('来自另一个 Claude 会话'));
-  const STATUS = { done: '这一轮已结束', failed: '这一轮出错了', stopped: '被停下' };
-  let openNotes = $state({});
-  // 跨 agent（11-03）：信封带 agent="dimensio" 的是 dimensio 会话，去 dimensio 页打开
-  // Antigravity 发来的（agent="agy"）：在本页右侧的预览栏里看那个 agy 会话，不跳页
-  function go(id, agent, title = '') { if (!id || IS_CSNAP) return; if (agent === 'agy') openAgyPeek({ id, title }); else if (agent === 'dimensio') openDimensioSession(id); else openSession(id); }
+
+  // —— 已回报 ——
+  const rt = $derived(turns && at >= 0 ? relayTurnsAt(turns, at) : null);
+  $effect(() => { if (rt && sid) return pageSource.useCalls('claude', sid); });
+  const sent = $derived.by(() => {
+    if (!rt || !sid) return [];
+    const done = reportsForTurns(rt.list, pageSource.callsOf('claude', sid));
+    return rt.mine.map((i) => sentItem(done[i])).filter(Boolean);
+  });
 </script>
 
 {#snippet linkIc()}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M6 8.4v3.1a3 3 0 0 0 3 3h6.6"/><path d="M13.6 12l2.4 2.5-2.4 2.5"/></svg>{/snippet}
 
-{#if part.kind === 'message'}
-  <div class="smc">
+{#if source}
+  <div class="smc" data-stage="card.report" data-stage-key={part.from}>
     <div class="smc-head">
-      {#if part.agent === 'agy'}
-        <!-- Antigravity 来信：连接器方块 + 名字写明是谁，右端「查看对话」在右侧预览栏打开它那个会话 -->
-        <span class="smc-ic agy"><AgentTile agent="agy" size={16} /></span>
-        <b class="smc-who">Antigravity</b>
-        <span class="smc-kind">{head}</span>
-        <button class="smc-from" disabled={IS_CSNAP || !part.from} title={t('查看对话')} onclick={() => go(part.from, part.agent, fromTitle)}>{fromTitle}</button>
-        {#if !IS_CSNAP && part.from}<button class="smc-peek" onclick={() => go(part.from, part.agent, fromTitle)}>{t('查看对话')}</button>{/if}
-      {:else}
-        <span class="smc-ic">{@render linkIc()}</span>
-        <span class="smc-kind">{head}</span>
-        <button class="smc-from" disabled={IS_CSNAP || !part.from} title={t('打开这个会话')} onclick={() => go(part.from, part.agent)}>{fromTitle}</button>
-        {#if part.agent === 'dimensio'}<span class="smc-agent">dimensio</span>{/if}
-      {/if}
+      <span class="smc-ic">{@render linkIc()}</span>
+      <span class="smc-kind">{t('转自原会话')}</span>
+      <button class="smc-from" disabled={IS_CSNAP || !part.from} title={t('打开这个会话')} onclick={() => openOwn(part.from)}>{fromTitle}</button>
     </div>
     <div class="smc-body sel-text" class:clamp={long && !open}>
       {#if sections}
@@ -72,57 +68,21 @@
     </div>
     {#if long}<button class="smc-more" onclick={() => (open = !open)}>{open ? t('收起') : t('展开全部')}</button>{/if}
   </div>
-{:else if part.kind === 'event'}
-  <div class="smc">
-    <div class="smc-head">
-      <span class="smc-ic">{@render linkIc()}</span>
-      <span class="smc-kind">{inProject
-        ? (part.notes.length > 1 ? t('{n} 条讨论串的汇报', { n: part.notes.length }) : t('讨论串的汇报'))
-        : part.notes.length > 1 ? t('{n} 个子会话的汇报', { n: part.notes.length }) : t('子会话的汇报')}</span>
-    </div>
-    <div class="smc-notes">
-      {#each part.notes as n, i (n.from + i)}
-        <div class="note">
-          <div class="note-head">
-            <span class="dot {n.status}" aria-hidden="true"></span>
-            <button class="note-title" disabled={IS_CSNAP || !n.from} title={t('打开这个会话')} onclick={() => go(n.from, n.agent)}>{sessionTitle(n.from, n.title) || n.name || t('子会话')}</button>
-            {#if n.agent === 'dimensio'}<span class="smc-agent">dimensio</span>{/if}
-            <span class="note-st">{n.driver === 'user' ? t('你在讨论串里直接聊的') : t(STATUS[n.status] || STATUS.done)}</span>
-          </div>
-          {#if n.text}
-            <div class="note-text smc-md sel-text" class:clamp={!openNotes[i] && n.text.length > 160}>{@html renderMarkdown(n.text)}</div>
-            {#if n.text.length > 160}<button class="smc-more" onclick={() => (openNotes[i] = !openNotes[i])}>{openNotes[i] ? t('收起') : t('展开全部')}</button>{/if}
-          {/if}
-        </div>
-      {/each}
-    </div>
-  </div>
-{:else if part.kind === 'peer'}
-  <div class="smc">
-    <div class="smc-head">
-      <span class="smc-ic">{@render peerIc()}</span>
-      <span class="smc-kind">{peerHead}</span>
-      {#if part.name}<span class="smc-peer" title={part.name}>{part.name}</span>{/if}
-    </div>
-    <div class="smc-body sel-text" class:clamp={long && !open}>
-      <div class="smc-md">{@html renderMarkdown(part.body)}</div>
-    </div>
-    {#if long}<button class="smc-more" onclick={() => (open = !open)}>{open ? t('收起') : t('展开全部')}</button>{/if}
-  </div>
+{:else if item}
+  <div class="rlc sel-text" data-stage="card.report" data-stage-key={item.from?.sessionId}><RelayCard {item} agent="claude" sessionId={sid} {dark} md={renderMarkdown} onopen={openOwn} /></div>
+{:else if sent.length}
+  {#each sent as it, i (i)}<div class="rlc sent" data-stage="card.report" data-stage-key={it.to.sessionId}><RelayCard item={it} agent="claude" sessionId={sid} {dark} /></div>{/each}
 {/if}
 
-<!-- 另一个程序里的会话：两个叠着的窗口（与会话树的「链」图标区分开） -->
-{#snippet peerIc()}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7.5" width="12" height="11" rx="2.2"/><path d="M8.5 7.5V6.2a2.2 2.2 0 0 1 2.2-2.2h7.6a2.2 2.2 0 0 1 2.2 2.2v7.1a2.2 2.2 0 0 1-2.2 2.2h-2.8"/></svg>{/snippet}
-
 <style>
-  .smc-ic.agy { width: auto; height: auto; }
-  .smc-who { flex: none; font-weight: 500; color: var(--text); }
-  .smc-peek { flex: none; margin-left: auto; padding: 3px 8px; border-radius: 6px; font-size: 12.5px; color: var(--serif);
-    transition: background-color 60ms cubic-bezier(.165, .84, .44, 1), color 60ms cubic-bezier(.165, .84, .44, 1); }
-  .smc-peek:active { background: var(--hover-strong); color: var(--text); }
-  @media (hover: hover) { .smc-peek:hover { background: var(--hover); color: var(--text); } }
-  .smc-agent { flex: none; padding: 0 6px; border-radius: 999px; background: var(--userbubble); font-size: 11px; color: var(--muted); }
-  .smc-peer { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-weight: 500; }
+  /* 往来卡：宽度同原来的会话消息卡；令牌是 Claude 页根上的 --co-*（app.css 的 .cc-tone） */
+  .rlc { width: min(560px, 100%); min-width: 0; text-align: left; }
+  .rlc.sent { margin-top: 6px; }
+  /* 本页 Markdown 套的壳（lib/md.js：代码块的 .md-codewrap、宽表格的 .md-tablewrap，全局样式下边距 12）：卡里段距收成 6，
+     末尾一块不留——壳里的 <pre> / <table> 自己是壳的最后一个孩子，卡里「末尾不留边距」那条管不到壳 */
+  .rlc :global(.md-codewrap), .rlc :global(.md-tablewrap) { margin: 0 0 6px; }
+  .rlc :global(.md-codewrap:last-child), .rlc :global(.md-tablewrap:last-child) { margin-bottom: 0; }
+  /* 「转自原会话」（转成项目时那张）：原来的画法 */
   .smc { width: min(560px, 100%); box-sizing: border-box; background: var(--card); border: 1px solid var(--divider); border-radius: 14px; padding: 10px 13px 11px; text-align: left; animation: smcIn .28s cubic-bezier(.22,1,.36,1); }
   @keyframes smcIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .smc { animation: none; } }
@@ -130,10 +90,9 @@
   .smc-ic { width: 16px; height: 16px; flex: none; color: var(--serif); }
   .smc-ic svg { width: 100%; height: 100%; display: block; }
   .smc-kind { flex: none; }
-  .smc-from, .note-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: inherit; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
-  .smc-from { font-weight: 500; }
-  .smc-from:disabled, .note-title:disabled { cursor: default; }
-  @media (hover: hover) { .smc-from:not(:disabled):hover, .note-title:not(:disabled):hover { text-decoration: underline; text-underline-offset: 3px; } }
+  .smc-from { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: inherit; font-weight: 500; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  .smc-from:disabled { cursor: default; }
+  @media (hover: hover) { .smc-from:not(:disabled):hover { text-decoration: underline; text-underline-offset: 3px; } }
   .smc-body { margin-top: 7px; font-size: 14.5px; line-height: 1.55; color: var(--text); word-break: break-word; }
   .smc-body.clamp { max-height: 9.3em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
   .smc-label { font-size: 11.5px; color: var(--muted); margin: 6px 0 2px; letter-spacing: .02em; }
@@ -148,15 +107,4 @@
   .smc-md :global(code) { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .92em; }
   .smc-md :global(a) { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
   .smc-more { margin-top: 4px; font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
-  .smc-notes { display: flex; flex-direction: column; gap: 9px; margin-top: 8px; }
-  .note { min-width: 0; }
-  .note + .note { border-top: 1px solid var(--divider); padding-top: 9px; }
-  .note-head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13.5px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); }
-  .dot.done { background: #3a9f6b; }
-  .dot.failed { background: #d0533f; }
-  .note-title { flex: 0 1 auto; font-weight: 500; }
-  .note-st { flex: none; font-size: 12px; color: var(--muted); }
-  .note-text { margin-top: 4px; font-size: 13.5px; line-height: 1.5; color: var(--text); }
-  .note-text.clamp { max-height: 4.6em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
 </style>

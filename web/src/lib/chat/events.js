@@ -19,10 +19,10 @@ import { noteFamilyLink, noteCollabEvent } from '../sessionFamily.svelte.js';
 import { applyWidgetEvent } from '../widgetSeg.js';   // 对话内嵌交互图表（widget_* 帧 → widget 段；窄屏按手机宽度出图）
 import { showToast } from '../toast.svelte.js';
 import { chat } from './store.svelte.js';
-import { rememberSession, notePrefsNow, rememberCurrentPrefs } from './prefs.js';
+import { rememberSession, notePrefsNow, rememberCurrentPrefs, adoptServerPrefs } from './prefs.js';
 import { toUiAttachments, toDeliverAtts } from './attachments.js';
 import { trackRun } from './runHint.js';
-import { textSeg, findToolByIndex, findMedia, toolById, taskById, resetToolIndex, cardOfTool, applyCompact, pushTool, ensureTask, findTaskEntry, reviveTask, appendAgentEntry, noticeFromEvent, settleTurn, retractTurn, hasBody, lastText, flushText, dropText, queueText } from './turn.js';
+import { textSeg, findToolByIndex, findMedia, toolById, taskById, resetToolIndex, cardOfTool, applyCompact, pushTool, ensureTask, applyTaskSpec, findTaskEntry, reviveTask, appendAgentEntry, noticeFromEvent, settleTurn, retractTurn, hasBody, lastText, flushText, dropText, queueText } from './turn.js';
 import { pendingNew, dropPendingNew } from './pending.svelte.js';
 import { mcpState, noteLimitResume } from './queue.svelte.js';
 import { scheduleAutoRetry } from './kernel.js';
@@ -61,6 +61,8 @@ const PHASE = {
 // session.busy 立起来堵住下一次发送——下一次 sync 的 attach 重放又会把整轮内容灌进这只幽灵，看起来
 // 像回答重复了一遍（2026-09-02 集成验收工作流轮实证：done → ctx_usage → 空气泡 → 重放复制）。
 export const STATUS_ONLY = new Set(['context', 'ctx_usage', 'effort', 'limits', 'perm_mode']);   // perm_mode：权限模式实况，可能在轮外到达
+// 轮外到了就扔的事件：输出速度只对正在跑的这一轮有意义，不许为它补开气泡（同 STATUS_ONLY 那段说的幽灵轮）
+export const TAIL_DROP = new Set(['rate', 'task_rate']);
 export function applyStatusEvent(ev) {
   switch (ev.type) {
     case 'context': {
@@ -112,6 +114,7 @@ export function applyEvent(m, ev) {
         m.startedAt = Date.now() - ev.elapsedMs;
         m.elapsed = ev.elapsedMs;
       }
+      if (ev.prefs) adoptServerPrefs(ev.sessionId || session.id, ev.prefs);   // 会话眼下记着的模型 / 档位（别的设备改过的）
       break;
     case 'session':
       if (ev.sessionId) {
@@ -198,6 +201,9 @@ export function applyEvent(m, ev) {
         const n = workflowNameFromInput(t.input);
         if (n) { t.task.name = n; if (!t.task.workflowName) t.task.workflowName = n; }
       }
+      if ((t.name === 'Agent' || t.name === 'Task') && t.task && t.input) {
+        applyTaskSpec(t.task, t.input.model, t.input.effort);
+      }
       break;
     }
     case 'tool_done': {
@@ -214,6 +220,20 @@ export function applyEvent(m, ev) {
       if (typeof ev.output === 'number') m.tokens = ev.output;
       if (typeof ev.thinking === 'number') m.thinkingTokens = ev.thinking;
       break;
+    // 输出速度（服务端 runtime/tok-rate.mjs）：主线程每半秒一个实时读数、每条 API 消息收尾一个真值
+    case 'rate':
+      if (Number(ev.tps) > 0) m.rate = { tps: Number(ev.tps), live: !!ev.live, avg: Number(ev.avg) || 0 };
+      break;
+    // 子 agent（Agent 工具）的速度：服务端借它的 assistant 帧读转录算出来
+    case 'task_rate': {
+      const entry = findTaskEntry(ev);
+      if (entry && entry.task && ev.rate && typeof ev.rate === 'object') entry.task.rate = ev.rate;
+      // 工作流收尾后的补读：逐 agent 的终值一并给（{ agentId: { tps, avg, out } }）
+      if (entry && entry.task && ev.agents && typeof ev.agents === 'object' && Array.isArray(entry.task.progress)) {
+        entry.task.progress = entry.task.progress.map((e) => (e && e.type === 'workflow_agent' && ev.agents[e.agentId] ? { ...e, rate: { ...ev.agents[e.agentId], live: false } } : e));
+      }
+      break;
+    }
     // 只改 status 的事件（上下文填充 / 分布 / 实际 effort / 额度）——统一走 applyStatusEvent，
     // 收轮之后还会到的那几条（ctx_usage 在 done 之后 ~1.5s）在 applyLiveEvent 里也走它，不再开气泡。
     case 'context': case 'ctx_usage': case 'effort': case 'limits': case 'perm_mode': applyStatusEvent(ev); break;
@@ -287,12 +307,16 @@ export function applyEvent(m, ev) {
       // 工作流名：task_started.workflow_name → tool_args 的 input.name → 脚本头 meta={name}（prompt 是脚本前 300 字）
       const wfName = ev.workflowName || (ev.taskType === 'local_workflow'
         ? (workflowNameFromInput(entry.input) || workflowNameFromInput({ script: ev.prompt || '' }) || '') : '');
-      ensureTask(entry, {
+      const prev = ev.taskId ? findTaskEntry({ taskId: ev.taskId }) : null;
+      const t = ensureTask(entry, {
         taskId: ev.taskId, taskType: ev.taskType, description: ev.description, subagentType: ev.subagentType,
         workflowName: wfName, name: wfName, prompt: ev.prompt,
         backgrounded: typeof ev.backgrounded === 'boolean' ? ev.backgrounded : null, depth: ev.depth,
         status: 'running', startedAt: ev.at || Date.now(),
       });
+      if (prev && prev !== entry && prev.task) applyTaskSpec(t, prev.task.model, prev.task.effort);
+      if (entry.input && typeof entry.input === 'object') applyTaskSpec(t, entry.input.model, entry.input.effort);
+      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true });
       if (ev.taskId) taskById.set(ev.taskId, entry);
       if (tuid) taskById.set(tuid, entry);
       break;
@@ -309,6 +333,8 @@ export function applyEvent(m, ev) {
       if (ev.description) { if (!t.description || t.description === t.taskId) t.description = ev.description; else t.step = ev.description; }
       // workflow_progress 整快照透传：按 `${type}:${index}` 合并、补 startedAt（taskModel.mergeProgress）
       if (Array.isArray(ev.progress)) t.progress = mergeProgress(t.progress, ev.progress, ev.at || Date.now());
+      if (ev.rate && typeof ev.rate === 'object') t.rate = ev.rate;
+      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true });
       if (!t.startedAt) t.startedAt = ev.at || Date.now();
       break;
     }
@@ -333,19 +359,28 @@ export function applyEvent(m, ev) {
       if (ev.outputFile) t.outputFile = ev.outputFile;
       if (Array.isArray(ev.progress) && ev.progress.length) t.progress = mergeProgress(t.progress, ev.progress, at);
       if (t.progress.length) t.progress = settleProgress(t.progress, t.status);   // 官方 _t：残留 progress 态的 agent → error
+      if (ev.rate && typeof ev.rate === 'object') t.rate = ev.rate;
+      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true });
       t.endedAt = at;
       break;
     }
     // 子 agent 转录（parent_tool_use_id 帧）：挂到父 Agent 工具行的 task.entries；task_start
     // 还没到就先立个 running 的 local_agent 记录（父行没找到=深层嵌套，丢弃）。
     case 'agent_msg': {
-      const entry = ev.toolUseId ? toolById.get(ev.toolUseId) : null;
+      const liveEntry = ev.toolUseId ? toolById.get(ev.toolUseId) : null;
+      const entry = liveEntry || findTaskEntry(ev);
       if (!entry) break;
       // 工作流里的 agent 帧分不出是哪个 agent 的（SDK 帧只有 parent_tool_use_id、没有 agent_id），
       // 混着塞进 Workflow 行的 entries 既没人渲染又能堆出几千条——工作流的逐 agent 转录走磁盘 jsonl
       // 轮询（AgentTranscript），这里直接不收。
       if (entry.task && entry.task.taskType === 'local_workflow') break;
-      appendAgentEntry(ensureTask(entry, { taskType: 'local_agent', status: 'running', startedAt: ev.at || Date.now() }), ev);
+      if (liveEntry) {
+        appendAgentEntry(ensureTask(entry, { taskType: 'local_agent', status: 'running', startedAt: ev.at || Date.now() }), ev);
+      } else if (entry.task) {
+        // 历史接回的行（刷新/跨轮）：只补 model / effort，不往 entries 塞半截尾巴，
+        // 避免 AgentTranscript 误判已有完整直播转录而跳过磁盘 jsonl 拉取。
+        applyTaskSpec(entry.task, ev.model, ev.effort);
+      }
       break;
     }
     // 模型切换 / 安全栅门通知（system/model_*）：时间线卡 + 会话实际模型 + 输入栏横条数据源。
@@ -385,6 +420,7 @@ export function applyEvent(m, ev) {
         reviveTask(entry.task);
         if (t.command && !entry.task.command) entry.task.command = t.command;
         if (t.kind && !entry.task.kind) entry.task.kind = t.kind;
+        applyTaskSpec(entry.task, t.model, t.effort, { overwriteEffort: true });
       }
       break;
     }

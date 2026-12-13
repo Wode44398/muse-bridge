@@ -54,6 +54,12 @@ function settingsFields(input, base = {}) {
   if ('branch' in input) out.branch = input.branch ? String(input.branch).slice(0, 200) : null;
   if ('permissionMode' in input) out.permissionMode = input.permissionMode ? String(input.permissionMode) : null;
   if ('fast' in input) out.fast = input.fast === true;
+  // 速度档（12-12）：'fast' | 'ultrafast'（Standard 不存，老任务只有 fast 布尔）；fast 跟着它走，老读法不变
+  if ('speed' in input) {
+    const sp = input.speed === 'fast' || input.speed === 'ultrafast' ? input.speed : null;
+    out.speed = sp;
+    out.fast = !!sp;
+  }
   if ('sessionMode' in input) out.sessionMode = SESSION_MODES.has(input.sessionMode) ? input.sessionMode : 'new';
   if ('notify' in input) out.notify = input.notify === true;
   if ('shape' in input) out.shape = input.shape === 'project' ? 'project' : null;   // 以项目对话运行（runtime/project-mode.mjs）
@@ -120,7 +126,7 @@ export function update(dir, id, patch = {}) {
       //（权限模式两边的取值不同：这次没一起给就回到默认）
       r.threadSessionId = null;
       if (!('permissionMode' in patch)) r.permissionMode = null;
-      if (next === 'dimensio') Object.assign(r, { worktree: false, branch: null, fast: false, shape: null });
+      if (next === 'dimensio') { Object.assign(r, { worktree: false, branch: null, fast: false, shape: null }); delete r.speed; }
       else r.provider = null;
     }
     r.agent = next;

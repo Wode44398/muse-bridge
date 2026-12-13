@@ -9,9 +9,10 @@ import { classifyError, limitNotice } from '../../runtime/status.mjs';
 import { countToolImages } from '../../runtime/tool-images.mjs';
 import { autoServed } from '../../runtime/model-ratings.mjs';
 import { HOST_OWNER } from '../../runtime/principal.mjs';
-import { annotateWorkflowEfforts, clip, COMPACT_TOOL, compactMeta, parseTaskNotification, readWorkflowOutput, toolInputSubset, toolJoins, toolShown, toolSummary, workflowMetaFromScript, workflowNameFromInput } from '../../runtime/tool-summary.mjs';
+import { annotateWorkflowEfforts, resolveSubagentRuntime, clip, COMPACT_TOOL, compactMeta, parseTaskNotification, readWorkflowOutput, toolInputSubset, toolJoins, toolShown, toolSummary, workflowMetaFromScript, workflowNameFromInput } from '../../runtime/tool-summary.mjs';
 import { applyWidgetResult, isVizTool, widgetSegFromToolUse } from '../../mcp/visualize.mjs';
 import { splitAttachments } from '../../runtime/client-atts.mjs';
+import { loadRates, applySavedRates } from '../../runtime/tok-rate.mjs';
 
 // SDK/CLI-injected turns that aren't real conversation — hidden from the phone.
 const SDK_NOISE = new Set([
@@ -232,13 +233,13 @@ function taskFromToolUse(name, input) {
     taskId: '', taskType: '', description: '', subagentType: '', workflowName: '', name: '', prompt: '',
     backgrounded: null, depth: 0, status: 'unknown', startedAt: 0, endedAt: 0, usage: null, lastTool: '',
     summary: '', error: '', result: '', outputFile: '', runId: '', progress: [], phasesMeta: [], entries: [],
-    toolCount: 0, latestToolName: '', model: '',
+    toolCount: 0, latestToolName: '', model: '', effort: '',
   };
   if (name === 'Agent' || name === 'Task') {
     return {
       ...base, taskType: input.isolation === 'remote' ? 'remote_agent' : 'local_agent',
       description: s(input.description), subagentType: s(input.subagent_type), prompt: clip(s(input.prompt), 300),
-      model: s(input.model), backgrounded: input.run_in_background === true ? true : null,
+      model: s(input.model), effort: s(input.effort), backgrounded: input.run_in_background === true ? true : null,
     };
   }
   // 后台 shell（run_in_background）也是一等后台任务——09-15 起它会把这一轮悬停住（不再被收轮杀掉），
@@ -276,6 +277,7 @@ function applyToolResult(task, b, tur) {
     task.taskId = String((r && (r.agentId || r.taskId)) || task.taskId || idFromText);
     if (r) {
       if (r.resolvedModel) task.model = String(r.resolvedModel);
+      if (r.effort) task.effort = String(r.effort);
       if (r.outputFile) task.outputFile = String(r.outputFile);
       if (r.workflowName) { task.workflowName = String(r.workflowName); if (!task.name) task.name = task.workflowName; }
       if (r.runId) task.runId = String(r.runId);
@@ -286,6 +288,15 @@ function applyToolResult(task, b, tur) {
   // 同步子 agent 也记下 agentId（toolUseResult.agentId，或正文末尾 CLI 附的「agentId: …」）：
   // 重建时靠它找子转录（子 agent 生成的图只落在那里）
   if (!task.taskId) task.taskId = String((r && r.agentId) || (text.match(/\bagentId:\s*([A-Za-z0-9_-]+)/) || [])[1] || '');
+  if (r) {
+    if (r.resolvedModel) task.model = String(r.resolvedModel);
+    if (r.effort) task.effort = String(r.effort);
+    // 同步子 agent 没有完成通知，用量只在 toolUseResult 顶层（totalTokens / totalToolUseCount / totalDurationMs，与 tool_result
+    // 正文末尾 CLI 附的 subagent_tokens / tool_uses / duration_ms 同一组数）——不回填的话刷新后卡上没有 tokens / tool uses
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    const tokens = num(r.totalTokens), toolUses = num(r.totalToolUseCount), ms = num(r.totalDurationMs);
+    if (tokens != null || toolUses != null) task.usage = { tokens: tokens || 0, toolUses: toolUses || 0, ms: ms || 0 };
+  }
   if (b.is_error) { task.status = 'failed'; task.error = clip(text, 600); return; }
   task.status = 'completed';
   task.backgrounded = false;
@@ -309,7 +320,11 @@ function chainIncludeSet(cs) {
   while (cur && guard-- > 0) {
     inc.add(cur.uuid);
     if (!cur.parentUuid) {
-      const logical = cur.logicalParentUuid ? byUuid.get(cur.logicalParentUuid) : null;
+      // CLI 2.1.321 起 logicalParentUuid 指向 preservedMessages.allUuids 的最后一条，那几条只在内存里、
+      // 从没落盘（12-05 维护者报：压缩后刷新只剩最后一次压缩之后的内容）。找不到就按候选依次退：
+      // allUuids 从后往前第一条在文件里的 → preservedSegment.tailUuid。
+      let logical = null;
+      for (const u of cur.logicalAlts || []) { logical = byUuid.get(u); if (logical) break; }
       if (!logical) return inc;               // 走到根：链完整
       cur = logical;                          // 压缩边界：接上压缩前的对话
       continue;
@@ -326,6 +341,18 @@ function chainIncludeSet(cs) {
 // 条目带 first = 这个 uuid 第一次出现时的序号：增量续读据此认出「新主链经过了旧内容里的条目」（见 extendHistory）。
 const RETRACT_KEYS = ['retractedMessageUuids', 'retracted_message_uuids', 'supersedes', 'supersedesUuids'];
 export const newChainState = () => ({ byUuid: new Map(), leaf: null, count: 0, failOpen: false, retracted: new Set() });
+// 压缩边界往回接链的候选 uuid（按优先级）；只有 parentUuid 为空的记录才会用到
+function logicalAlts(o) {
+  if (o.parentUuid) return null;
+  const out = [];
+  if (o.logicalParentUuid) out.push(o.logicalParentUuid);
+  const m = o.compactMetadata || o.compact_metadata;
+  const all = m && m.preservedMessages && m.preservedMessages.allUuids;
+  if (Array.isArray(all)) for (let i = all.length - 1; i >= 0; i--) if (typeof all[i] === 'string') out.push(all[i]);
+  const tail = m && m.preservedSegment && m.preservedSegment.tailUuid;
+  if (tail) out.push(tail);
+  return out.length ? out : null;
+}
 // 吃一条记录；返回这一条新撤回了几个 uuid
 export function chainTake(cs, o) {
   if (!o || o.isSidechain) return 0;
@@ -339,7 +366,7 @@ export function chainTake(cs, o) {
   if (ua && !o.uuid) { cs.failOpen = true; return n; }
   if (!o.uuid) return n;
   const prev = cs.byUuid.get(o.uuid);
-  const node = ua ? { uuid: o.uuid, parentUuid: o.parentUuid || null } : { uuid: o.uuid, parentUuid: o.parentUuid || null, logicalParentUuid: o.logicalParentUuid || null };
+  const node = ua ? { uuid: o.uuid, parentUuid: o.parentUuid || null } : { uuid: o.uuid, parentUuid: o.parentUuid || null, logicalAlts: logicalAlts(o) };
   node.first = prev ? prev.first : cs.count;
   cs.byUuid.set(o.uuid, node);
   cs.count++;
@@ -418,6 +445,8 @@ export function makeHistoryParser(file, opts = {}) {
     const askByTool = new Map();    // AskUserQuestion tool_use_id -> ask 段（等它的 tool_result 答案）
     const planByTool = new Map();   // ExitPlanMode tool_use_id -> plan 段（等它的 tool_result 结论）
     const byToolUse = new Map();    // 工具 tool_use_id -> tools 段条目。任务回填（tool_result / 完成通知）跨轮查，不随 asm 清空
+    const resultDone = new Set();   // byToolUse 里已经拿到 tool_result 的 id（其余几张表回填后就删，不用另记）
+    const chainReplies = new Set(); // 主链上 assistant 记录的 message.id（同一次回复拆成的几条记录共用一个，见 adoptStrayResults 上的说明）
     const mediaByTool = new Map();  // mcp__media__generate_* tool_use_id -> { kind, input }（等 tool_result 落 media 段）
     const subMediaDone = new Set(); // 已展开过媒体的子 agent id（同一 agent 只展开一次）
     const widgetByTool = new Map(); // show_widget tool_use_id -> widget 段（tool_result 报错时回填）
@@ -446,13 +475,32 @@ export function makeHistoryParser(file, opts = {}) {
     let pendingManual = null;
     const placeCompact = (entry, ts) => { ensureAsm(ts); pushToolEntry(entry); };
     const flushManual = (ts) => { if (pendingManual) { const e = pendingManual; pendingManual = null; placeCompact(e, ts); } };
-    // 完成通知回填：按 <tool-use-id> 找条目（没有就按 taskId 反查），幂等——同一通知在 transcript 里会
-    // 出现两三次（queue-operation / attachment / user 文本），内容相同，后到的覆盖先到的。
+    const subagentsDir = file ? file.replace(/\.jsonl$/i, '') + path.sep + 'subagents' : '';
+    const agentCache = new Map();
+    // 输出速度：直播收尾时落了盘（runtime/tok-rate.mjs saveRates），这里按会话读一次挂回任务——刷新前后同一张卡不丢数
+    let savedRates = null;
+    const fillRate = (t, toolUseId) => {
+      if (savedRates === null) savedRates = file ? loadRates(path.basename(file, '.jsonl')) : {};
+      applySavedRates(t, savedRates, toolUseId);
+    };
+    const fillAgent = (t) => {
+      if (!t || !t.taskId || !subagentsDir) return;
+      if (t.taskType !== 'local_agent' && t.taskType !== 'remote_agent' && t.taskType !== 'in_process_teammate') return;
+      const info = resolveSubagentRuntime(subagentsDir, t.taskId, {
+        model: t.model, effort: t.effort,
+        autoServed: (name) => autoServed(name, HOST_OWNER),
+        cache: agentCache,
+      });
+      if (info.model) t.model = info.model;
+      if (info.effort) t.effort = info.effort;
+    };
+    // 完成通知回填：按 <tool-use-id> 找条目（没有、或命中的是 SendMessage 这类无 task 的恢复调用时按 taskId 反查），
+    // 幂等——同一通知在 transcript 里会出现两三次（queue-operation / attachment / user 文本），内容相同，后到的覆盖先到的。
     const applyNotification = (text) => {
       const n = parseTaskNotification(text);
       if (!n) return;
       let entry = n.toolUseId ? byToolUse.get(n.toolUseId) : null;
-      if (!entry && n.taskId) for (const e of byToolUse.values()) if (e.task && e.task.taskId === n.taskId) { entry = e; break; }
+      if ((!entry || !entry.task) && n.taskId) for (const e of byToolUse.values()) if (e.task && e.task.taskId === n.taskId) { entry = e; break; }
       if (!entry || !entry.task) return;
       const t = entry.task;
       t.status = n.status;
@@ -471,14 +519,85 @@ export function makeHistoryParser(file, opts = {}) {
         if (o) {
           // 逐 agent 档位不在快照里，从子 agent 转录补（<会话>.jsonl 旁边的 <会话>/subagents）
           // auto:<档> 的落点按主人身份的阶梯补（历史缓存不分人；成员会话少，按主人算）
-          if (o.progress) t.progress = annotateWorkflowEfforts(o.progress, file.replace(/\.jsonl$/i, '') + path.sep + 'subagents', (name) => autoServed(name, HOST_OWNER));
+          if (o.progress) t.progress = annotateWorkflowEfforts(o.progress, subagentsDir, (name) => autoServed(name, HOST_OWNER));
           if (o.result != null) t.result = o.result;
           if (!t.usage && (o.tokens || o.toolCalls)) t.usage = { tokens: o.tokens, toolUses: o.toolCalls, ms: 0 };
         }
+      } else {
+        fillAgent(t);
       }
+    };
+    // 一个 tool_result 块回填到发起它的那一步：AskUserQuestion 的答案回 ask 块、计划结论回 plan 段、图表 / 媒体各回各的段，
+    // 其余工具回工具行状态，Agent/Workflow 再回任务。o = 这个块所在的 user 记录（toolUseResult / permissionMode 在它顶层）。
+    const takeResult = (b, o, ts) => {
+      const id = b.tool_use_id;
+      if (askByTool.has(id)) {
+        applyAnswerResult(askByTool.get(id), resultText(b), o.toolUseResult);
+        askByTool.delete(id);
+        return;
+      }
+      if (planByTool.has(id)) {
+        const { seg, arr } = planByTool.get(id);
+        planByTool.delete(id);
+        // 结论与目标模式：tool_result 记录本身不带 permissionMode（实测），按 tool_use id 查 bridge 的台账（opts.planRecord）
+        const rec = ctl.planRecord ? ctl.planRecord(id) : null;
+        if (!applyPlanResult(seg, b, o.permissionMode || (rec && rec.mode) || '', rec)) { const k = arr.indexOf(seg); if (k >= 0) arr.splice(k, 1); }
+        return;
+      }
+      if (widgetByTool.has(id)) { applyWidgetResult(widgetByTool.get(id), b); widgetByTool.delete(id); return; }
+      // 媒体生成的结果 → media 段（与直播同位：紧跟发起它的那一步，落在当前轮末尾）
+      if (mediaByTool.has(id)) {
+        const u = mediaByTool.get(id);
+        mediaByTool.delete(id);
+        ensureAsm(ts).segments.push(...mediaSegsFromResult(u.kind, u.input, b));
+        return;
+      }
+      const entry = byToolUse.get(id);
+      if (!entry) return;
+      resultDone.add(id);
+      entry.status = b.is_error ? 'error' : 'done';
+      { const card = cardOf(b); if (card) entry.card = card; }   // 插件工具的结果卡片（同直播 tool_done 的 card）
+      { const n = countToolImages(b); if (n) entry.images = n; }   // 结果里的图片张数（状态行缩略图条；图本身按需从 transcript 现取）
+      if (b.is_error) { const rt = resultText(b).trim(); if (isUserDenial(rt)) entry.denied = 'user'; else if (isAutoModeDenial(rt)) entry.denied = 'classifier'; }
+      if (entry.task) { applyToolResult(entry.task, b, o.toolUseResult); fillAgent(entry.task); }
+      // 子 agent 出的图/视频：按 agentId（applyToolResult 刚回填）读它的子转录，就地展开成 media 段。
+      // 没有媒体就什么都不加——别插空段，否则把前后正文切成两段、与直播分段对不上，对账会闪。
+      if (entry.task && entry.task.taskId && (entry.name === 'Agent' || entry.name === 'Task') && !subMediaDone.has(entry.task.taskId)) {
+        subMediaDone.add(entry.task.taskId);
+        const { segs, size } = subagentMedia(file, entry.task.taskId);
+        if (entry.task.backgrounded) watched.push({ file: subagentFile(file, entry.task.taskId), size });
+        if (segs.length) ensureAsm(ts).segments.push(...segs);
+      }
+    };
+    // 主链上发起过、还在等结果的那一步（ask / plan / 图表 / 媒体回填后就从表里删掉；工具行看 resultDone）
+    const awaitsResult = (id) => askByTool.has(id) || planByTool.has(id) || widgetByTool.has(id) || mediaByTool.has(id) || (byToolUse.has(id) && !resultDone.has(id));
+    // —— 并行工具调用落在主链之外的记录 ——
+    // 一次回复里调了几个工具，CLI 把每个内容块各落成一条 assistant 记录（共用这次回复的 message.id，依次以前一条为 parent），
+    // 每个工具的 tool_result 则挂在【发起它的那条】assistant 记录下。于是这一组成了一棵小树，主链从最后一条往回走只经过其中
+    // 一支，另几支被当成孤儿滤掉。实测两种形状（2.1.321）：
+    //   ① 主链走到最后那条 assistant，前面几个工具的结果是它的兄弟节点 → 那几行拿不到结果：报错显示成成功、后台命令 / 后台
+    //      agent 没有 taskId；同步子 agent 走 SubagentHandback 交回时 Agent 行 taskId 空、状态停在 unknown、没有用量。
+    //   ② 主链经过【第一个】工具的结果（它最后写完、后续记录都挂在它下面），排在后面的几条 assistant 记录连同各自的结果整支
+    //      在链外 → 刷新后那几个工具行整个不见（直播「Ran 3 agents, ran a command」，刷新后只剩「Ran agent」）。
+    // CLI 恢复会话时自己也有这一步：按同一个 message.id 把同一次回复的其余记录和挂在它们下面的 tool_result 接回链上。这里放行两样：
+    //   · 链外的 assistant 记录，message.id 与主链上已有的 assistant 记录相同 → 当作主链照常处理（同一次回复的其余内容块）；
+    //   · 链外 user 记录里，tool_use_id 对得上【主链上发起过、还没拿到结果】的那一步的 tool_result 块 → 只拿来回填那一步，
+    //     这条记录的正文、通知、跨会话信封一概不渲染。
+    // 为什么捞不回被回滚 / 编辑掉的分支：回滚和编辑都在用户消息处分叉，被丢掉的那支里每次回复都有自己的 message.id、每个工具
+    // 调用都由那支自己的 assistant 记录发起——message.id 对不上主链上的任何一次回复，tool_use 也从没进过上面这几张表；
+    // message.id 每次回复唯一、tool_use_id 每次调用唯一，对得上的只可能是主链上那次回复本身的内容和那一步自己的结果。
+    // 已经拿到结果的那一步不再被覆盖；安全栅门撤回的记录照旧跳过。同一组记录是一条 parent 链，在主链上的必是前缀，
+    // 所以文件里先读到主链上那几条、chainReplies 已经有了这个 id，后面链外的才对得上。
+    const sameReply = (o) => o.type === 'assistant' && !!o.message && typeof o.message.id === 'string' && !!o.message.id && chainReplies.has(o.message.id);
+    const adoptStrayResults = (o, ts) => {
+      const c = o.message && o.message.content;
+      if (!Array.isArray(c)) return;
+      for (const b of c) if (b && b.type === 'tool_result' && b.tool_use_id && awaitsResult(b.tool_use_id)) takeResult(b, o, ts);
     };
     const finish = () => {
       flushManual(0);
+      // 输出速度：所有带任务的工具行统一在这里挂（同步子 agent 没有完成通知，落盘时按工具行 id 记了一份）
+      for (const [tuid, e] of byToolUse) if (e && e.task && !e.task.rate) fillRate(e.task, tuid);
       // 收尾：assistant 轮补上 flattened text（export/admin 沿用）；丢掉空 assistant 壳。
       const out = [];
       for (const m of msgs) {
@@ -521,9 +640,13 @@ export function makeHistoryParser(file, opts = {}) {
       }
       // 孤儿分支（被回滚掉的轮）：user/assistant 认自己的 uuid；system 通知这类记录没人以它为 parent，
       // 只能靠「它的 parent 在主链上」判定——挂在被回滚轮下的通知也就跟着不渲染。
+      // 例外是并行工具调用落在链外的记录：同一次回复的其余 assistant 记录照常处理，tool_result 只回填主链上那一步，见 adoptStrayResults。
       if (ctl.incSet && o.uuid) {
-        const onChain = ctl.incSet.has(o.uuid) || (o.type !== 'user' && o.type !== 'assistant' && !!o.parentUuid && ctl.incSet.has(o.parentUuid));
-        if (!onChain) return;
+        const onChain = ctl.incSet.has(o.uuid) || (o.type !== 'user' && o.type !== 'assistant' && !!o.parentUuid && ctl.incSet.has(o.parentUuid)) || sameReply(o);
+        if (!onChain) {
+          if (o.type === 'user' && o.message && !ctl.retractedSet.has(o.uuid)) adoptStrayResults(o, ts);
+          return;
+        }
       }
       if (o.uuid && ctl.retractedSet.has(o.uuid)) return;   // 安全栅门撤回的半截帧 / 墓碑 tool_result：直播已撤，历史也不摆
       if (o.type === 'system') {
@@ -557,6 +680,7 @@ export function makeHistoryParser(file, opts = {}) {
         // 停止 / 回答提问打断一轮后 CLI 补写的合成回答（model '<synthetic>'，正文「No response requested.」这类）：不是模型说的，
         // 直播时也没有。不滤就会接在被打断的那段正文后面（「48No response requested.」），插件页面的对话历史里也多出一条回复
         if (o.message.model === '<synthetic>' && blocks.length && blocks.every((b) => b.type === 'text' && SDK_NOISE.has(String(b.text || '').trim()))) return;
+        if (typeof o.message.id === 'string' && o.message.id) chainReplies.add(o.message.id);
         flushManual(ts);
         ensureAsm(ts);
         // 这一轮落盘时的工作目录（模型 cd 过就会变）：交付链接按它解析，见 resolveDeliverPath。
@@ -604,7 +728,11 @@ export function makeHistoryParser(file, opts = {}) {
               // 与直播 tool/tool_args/tool_done 落成的条目同构：id / 摘要 / 安全输入子集 / 状态；
               // Agent/Task/Workflow 再带 task（回填见 applyToolResult / applyNotification）。
               const input = b.input && typeof b.input === 'object' ? b.input : {};
-              const entry = { id: b.id || '', name: b.name, summary: toolSummary(b.name, input), input: toolInputSubset(b.name, input), status: 'done', ms: 0, task: taskFromToolUse(b.name, input) };
+              const task = taskFromToolUse(b.name, input);
+              // 起点用发起这条 tool_use 的落盘时刻：否则刷新/换设备后 startedAt=0，前端第一条 task_progress
+              // 就把它补成「此刻」，跑了三小时的工作流卡片从 0 重新计时（12-09 refine-tiles 显示 5m31s）
+              if (task && ts) task.startedAt = ts;
+              const entry = { id: b.id || '', name: b.name, summary: toolSummary(b.name, input), input: toolInputSubset(b.name, input), status: 'done', ms: 0, task };
               pushToolEntry(entry);
               if (b.id) byToolUse.set(b.id, entry);
             }
@@ -613,45 +741,7 @@ export function makeHistoryParser(file, opts = {}) {
         }
       } else {
         // user 条目：tool_result 先回填——AskUserQuestion 的答案回 ask 块；其余工具回状态，Agent/Workflow 再回任务
-        for (const b of blocks) {
-          if (b.type !== 'tool_result' || !b.tool_use_id) continue;
-          if (askByTool.has(b.tool_use_id)) {
-            applyAnswerResult(askByTool.get(b.tool_use_id), resultText(b), o.toolUseResult);
-            askByTool.delete(b.tool_use_id);
-            continue;
-          }
-          if (planByTool.has(b.tool_use_id)) {
-            const { seg, arr } = planByTool.get(b.tool_use_id);
-            planByTool.delete(b.tool_use_id);
-            // 结论与目标模式：tool_result 记录本身不带 permissionMode（实测），按 tool_use id 查 bridge 的台账（opts.planRecord）
-            const rec = ctl.planRecord ? ctl.planRecord(b.tool_use_id) : null;
-            if (!applyPlanResult(seg, b, o.permissionMode || (rec && rec.mode) || '', rec)) { const k = arr.indexOf(seg); if (k >= 0) arr.splice(k, 1); }
-            continue;
-          }
-          if (widgetByTool.has(b.tool_use_id)) { applyWidgetResult(widgetByTool.get(b.tool_use_id), b); widgetByTool.delete(b.tool_use_id); continue; }
-          // 媒体生成的结果 → media 段（与直播同位：紧跟发起它的那一步，落在当前轮末尾）
-          if (mediaByTool.has(b.tool_use_id)) {
-            const u = mediaByTool.get(b.tool_use_id);
-            mediaByTool.delete(b.tool_use_id);
-            ensureAsm(ts).segments.push(...mediaSegsFromResult(u.kind, u.input, b));
-            continue;
-          }
-          const entry = byToolUse.get(b.tool_use_id);
-          if (!entry) continue;
-          entry.status = b.is_error ? 'error' : 'done';
-          { const card = cardOf(b); if (card) entry.card = card; }   // 插件工具的结果卡片（同直播 tool_done 的 card）
-          { const n = countToolImages(b); if (n) entry.images = n; }   // 结果里的图片张数（状态行缩略图条；图本身按需从 transcript 现取）
-          if (b.is_error) { const rt = resultText(b).trim(); if (isUserDenial(rt)) entry.denied = 'user'; else if (isAutoModeDenial(rt)) entry.denied = 'classifier'; }
-          if (entry.task) applyToolResult(entry.task, b, o.toolUseResult);
-          // 子 agent 出的图/视频：按 agentId（applyToolResult 刚回填）读它的子转录，就地展开成 media 段。
-          // 没有媒体就什么都不加——别插空段，否则把前后正文切成两段、与直播分段对不上，对账会闪。
-          if (entry.task && entry.task.taskId && (entry.name === 'Agent' || entry.name === 'Task') && !subMediaDone.has(entry.task.taskId)) {
-            subMediaDone.add(entry.task.taskId);
-            const { segs, size } = subagentMedia(file, entry.task.taskId);
-            if (entry.task.backgrounded) watched.push({ file: subagentFile(file, entry.task.taskId), size });
-            if (segs.length) ensureAsm(ts).segments.push(...segs);
-          }
-        }
+        for (const b of blocks) if (b.type === 'tool_result' && b.tool_use_id) takeResult(b, o, ts);
         // 完成通知的 user 文本形态（CLI 注入的 <task-notification>，非 isMeta）——在下面的注入过滤之前抠
         for (const b of blocks) if (b.type === 'text' && typeof b.text === 'string' && b.text.includes('-notification>')) { applyNotification(b.text); textBreak = true; }
         // 真·用户消息（有正文文本，且非 SDK 噪声/注入）→ 收束当前 assistant 轮、起新 user 气泡。

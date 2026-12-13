@@ -36,15 +36,15 @@ export interface Notice {
 
 // 标题与正文分开成整句（英文里主语、大小写、语序都跟中文不同，不能拼）
 function waitTitle(kind: WaitingInfo["kind"]): string {
-  if (kind === "permission") return t("dimensio · 在等你批准");
-  if (kind === "ask") return t("dimensio · 在等你回答");
-  return t("dimensio · 提交了计划，等你审");
+  if (kind === "permission") return t("dimensio · 待批准");
+  if (kind === "ask") return t("dimensio · 待回复");
+  return t("dimensio · 计划待批准");
 }
 
 function waitText(kind: WaitingInfo["kind"], who: string, tool?: string): string {
-  if (kind === "permission") return tool ? t("{name}在等你批准（{tool}）", { name: who, tool }) : t("{name}在等你批准", { name: who });
-  if (kind === "ask") return t("{name}在等你回答", { name: who });
-  return t("{name}提交了计划，等你审", { name: who });
+  if (kind === "permission") return tool ? t("{name}待批准（{tool}）", { name: who, tool }) : t("{name}待批准", { name: who });
+  if (kind === "ask") return t("{name}待回复", { name: who });
+  return t("{name}的计划待批准", { name: who });
 }
 
 function name(title: string): string {
@@ -74,8 +74,8 @@ export function noticeFor(state: NotifyState, ev: StatusEvent, view: NotifyView)
   }
   if (was && !ev.running && !ev.waiting) {
     if (watching) return null;
-    const text = t("{name}这一轮跑完了", { name: name(ev.title) });
-    if (view.hidden) return { system: { title: t("dimensio · 完成"), text } };
+    const text = t("{name}已完成", { name: name(ev.title) });
+    if (view.hidden) return { system: { title: t("dimensio · 已完成"), text } };
     return resident ? null : { toast: text };
   }
   return null;

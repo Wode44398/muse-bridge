@@ -10,6 +10,8 @@
 //   边下边算 sha256（对的是发行方 SHA256SUMS 里压缩包本身的值）、边解到临时目录，校验与 `--version` 自检都过了
 //   才整个挪到正式位置；任何一步失败删掉临时目录，不留半截安装。
 // 关掉自动下载：BRIDGE_CODEX_CLI_DOWNLOAD=0 或 config.json "codexCliDownload": false。
+// 跟上新版：钉死的版本只是兜底，updateCodexCli() 查官方最新稳定版、比本机的新就下（新模型按客户端版本下发，旧程序看不到）；
+// 关掉：BRIDGE_CODEX_CLI_UPDATE=0 或 config.json "codexCliAutoUpdate": false。
 // 离线部署：把官方压缩包原样放进 <数据根>/.bin/codex/<包名>，它排在所有下载源前面（关了自动下载也认），同样按固定的
 // sha256 校验、解开、自检，装好后压缩包被清掉。装好的目录整个拷走或被镜像层截掉 mtime 也认：按记录的每文件哈希重新核对。
 // 额外的下载源（镜像站）：BRIDGE_CODEX_CLI_SOURCES，逗号分隔的 URL 模板，{version} / {asset} 会被替换，排在官方源前面。
@@ -22,7 +24,7 @@
 import { createCodexCli } from './codex-cli/manager.mjs';
 
 export { createCodexCli };
-export { APP_SERVER_ARGS, CODEX_CLI_ASSETS, CODEX_CLI_VERSION, DEFAULT_SOURCES, codexTarget, entrypointOf } from './codex-cli/release.mjs';
+export { APP_SERVER_ARGS, CODEX_CLI_ASSETS, CODEX_CLI_VERSION, DEFAULT_SOURCES, cmpVersion, codexTarget, entrypointOf, parseSums } from './codex-cli/release.mjs';
 export { safeRel } from './codex-cli/install.mjs';
 
 // ── 进程级单例 ────────────────────────────────────────────────────────────────────────────────────
@@ -38,6 +40,13 @@ export function installedCodexAppServer() { return cli().appServer(); }
 export function ensureCodexCli({ onProgress, signal } = {}) { return cli().ensure({ onProgress, signal }); }
 // { supported, target, version, installed, path, downloading, progress, error, enabled, asset, size, entrypoint, args, attempts }
 export function codexCliStatus() { return cli().status(); }
+// 跟上官方新版：比 max(已装版本, above) 新就下载装好（见 release.mjs「跟上新版」）。没新版 / 关了 → null；装好 → { version, file }。
+// manual：设置里手动点的，不看「自动跟新版」开关。
+export function updateCodexCli({ above, manual } = {}) { return cli().update({ above, manual }); }
+// 只查官方最新稳定版（不装）：版本号或 null；结果也进 codexCliStatus() 的 latest / checkedAt / updateError。
+export function checkCodexLatest() { return cli().checkLatest(); }
+// 清掉当前版本以外、不在 inUse（正在跑的程序路径）里的旧版本目录。
+export function pruneCodexCli(inUse = []) { return cli().prune(inUse); }
 
 // 测试注入：换下载源（URL 模板数组）/ 发行信息 / 其余构造参数；_resetForTest 丢掉单例。
 export function _setSourcesForTest(list) { testOpts = { ...testOpts, sources: list || undefined }; cli()._setSources(list); }

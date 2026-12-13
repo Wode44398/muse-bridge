@@ -67,6 +67,15 @@ test('没挂来源时 publicLookup 回 null，guessModel 照旧', () => {
   assert.equal(g.source.contextWindow, 'default');
 });
 
+test('带日期的快照查不到时退回本体（只剥 -YYYY-MM-DD）', () => {
+  const idx = { 'gpt-9': { ctx: 400_000, out: 128_000, vision: true }, 'qwen9-235b': { ctx: 1 } };
+  setPublicSource({ lookup: (k) => idx[k] || null });
+  assert.equal(publicLookup('gpt-9-2026-08-07').ctx, 400_000);
+  assert.equal(publicLookup('openai/gpt-9-2026-08-07').ctx, 400_000);
+  assert.equal(publicLookup('qwen9-235b-2507'), null);   // 四位数后缀常是另一个型号，不剥
+  assert.equal(publicLookup('gpt-10-2026-08-07'), null);
+});
+
 test('挂上来源后：型号表没有的模型按公开目录取窗口 / 识图 / 档位；碰到没收录的会通知来源', () => {
   const idx = buildPublicIndex(OR, MD);
   const missed = [];

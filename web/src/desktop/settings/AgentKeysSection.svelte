@@ -9,7 +9,6 @@
   import DField from '../kit/DField.svelte';
   import { t } from '../../lib/i18n.js';
   import { relTime } from '../../lib/format.js';
-  import { me } from '../../lib/state.svelte.js';
   import { agentKeys, watchAgentKeys, createAgentKey, revokeAgentKey, dismissFresh, fmtKeyDay, copyText } from '../../lib/agentKeys.svelte.js';
 
   let { fl = () => false } = $props();   // 设置搜索跳转后的高亮
@@ -34,13 +33,9 @@
     if (await revokeAgentKey(id)) flash(t('已吊销，用这把密钥的 agent 立刻失去访问'));
   }
   const keyMeta = (k) => [
-    t('创建于 {date}', { date: fmtKeyDay(k.created) }),
     k.seen ? t('最近使用 {when}', { when: relTime(k.seen) }) : t('还没用过'),
     k.expiresAt ? t('{date} 到期', { date: fmtKeyDay(k.expiresAt) }) : '',
   ].filter(Boolean).join(' · ');
-  const footInvalidate = $derived(me.kind === 'user'
-    ? t('改密码会让你的全部密钥立即失效。')
-    : t('换访问令牌会让全部密钥立即失效。'));
 </script>
 
 {#if agentKeys.err}<p class="ak-msg err sel-text">{agentKeys.err}</p>{:else if note}<p class="ak-msg">{note}</p>{/if}
@@ -55,7 +50,7 @@
       <span class="ak-sp"></span>
       <DButton size="sm" variant="ghost" onclick={dismissFresh}>{t('我已保存好')}</DButton>
     </div>
-    <p class="ak-warn">{t('关掉之后就再也看不到这把密钥了。丢了就吊销它，再生成一把新的。')}</p>
+    <p class="ak-warn">{t('只显示这一次。')}</p>
   </section>
 {/if}
 
@@ -77,22 +72,9 @@
   </DRow>
 </DGroup>
 
-<DGroup label={t('生成密钥')}>
-  <DRow title={t('名字')} highlight={fl('ak-new')}>
-    {#snippet trailing()}
-      <span class="ak-inline">
-        <DField bind:value={label} placeholder={t('例如「家里的 Codex」')} width="200px" />
-        <DButton size="sm" variant="primary" disabled={!label.trim() || agentKeys.busy === 'create'} onclick={create}>{t('生成')}</DButton>
-      </span>
-    {/snippet}
-  </DRow>
-</DGroup>
-
-<DGroup label={t('密钥')} foot={t('密钥等同你的登录：拿到它的 agent 能做你能做的一切。每把 90 天后过期。') + ' ' + footInvalidate}>
+<DGroup label={t('密钥')} foot={t('密钥等同你的登录。')}>
   {#if !agentKeys.loaded}
     <DRow title={t('正在读取…')} />
-  {:else if !agentKeys.keys.length}
-    <DRow title={t('还没有密钥')} />
   {:else}
     {#each agentKeys.keys as k (k.id)}
       <DRow title={k.label || k.id} sub={keyMeta(k)} highlight={fl('ak-list')}>
@@ -109,6 +91,14 @@
       </DRow>
     {/each}
   {/if}
+  <DRow title={t('新密钥')} highlight={fl('ak-new')}>
+    {#snippet trailing()}
+      <span class="ak-inline">
+        <DField bind:value={label} placeholder={t('例如「家里的 Codex」')} width="200px" />
+        <DButton size="sm" variant="primary" disabled={!label.trim() || agentKeys.busy === 'create'} onclick={create}>{t('生成')}</DButton>
+      </span>
+    {/snippet}
+  </DRow>
 </DGroup>
 
 <style>

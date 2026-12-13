@@ -12,6 +12,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { containsSensitiveData, injectionSignals } from "./memory.ts";
+import { spaceOf } from "./collab-config.ts";
 
 export interface ExternalNote {
   id: string;
@@ -34,15 +35,19 @@ const samePath = (a: string, b: string): boolean => {
   return process.platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
 };
 
-// 这个工作区挂着哪些外部库（目录必须存在）
+// 这个工作区挂着哪些外部库（目录必须存在）。第 5 期：挂的库就是这个工作区所在协作空间的共用记忆目录时跳过它——那边按「共用、可写」
+// 注入与放行（collab-memory.ts），这边再挂一遍就是同一个库注入两遍、还被开成只读。没有协作配置时和原来一样
 export function externalMemoryDirs(workspaceRoot: string): string[] {
   const raw = process.env.DIMENSIO_EXTERNAL_MEMORY ?? "";
   const out: string[] = [];
+  let collabDir = "";
+  try { collabDir = spaceOf(workspaceRoot)?.memory?.dir ?? ""; } catch { collabDir = ""; }
   for (const entry of raw.split(";").map((s) => s.trim()).filter(Boolean)) {
     const [dir, scope] = entry.split("=>").map((s) => s.trim());
     if (!dir || !path.isAbsolute(dir)) continue;
     const workspaces = (scope ?? "").split("|").map((s) => s.trim()).filter(Boolean);
     if (workspaces.length && !workspaces.some((w) => samePath(w, workspaceRoot))) continue;
+    if (collabDir && samePath(dir, collabDir)) continue;
     try {
       if (statSync(dir).isDirectory()) out.push(path.resolve(dir));
     } catch {
@@ -156,6 +161,23 @@ function readIndex(file: string): string | undefined {
   }
 }
 
+// 一个库的 MEMORY.md 正文（有预算）：读不到 / 空的说一句；命中注入特征或像含凭据的不放正文、只给路径；超了截断并写明全文在哪。
+// 外部只读库与协作空间的共用记忆（collab-memory.ts）共用这一份渲染
+// opts.tooLargeNote（共用记忆用）：超过读取上限时明说「太大、给路径、自己分段读」，别说成空的或读不了；外部只读库照旧（输出不变）
+export function renderIndexFile(dir: string, indexFile: string, room: number, opts: { tooLargeNote?: boolean } = {}): string {
+  const file = path.join(dir, indexFile);
+  if (opts.tooLargeNote) {
+    let size = 0;
+    try { size = statSync(file).size; } catch { size = 0; }
+    if (size > MAX_FILE_BYTES * 4) return `(${indexFile} is too large to show here — ${Math.round(size / 1024)} KB; Read ${file} in parts, e.g. with offset and limit)`;
+  }
+  const text = readIndex(file) ?? "";
+  if (!text) return `(${indexFile} is empty or unreadable)`;
+  if (containsSensitiveData(text) || injectionSignals(text).length) return `(${indexFile} is not shown here: it matches prompt-injection or credential patterns)`;
+  if (text.length <= room) return text;
+  return `${text.slice(0, room)}\n[… ${indexFile} truncated: ${room} of ${text.length} characters shown — Read ${file} for the rest]`;
+}
+
 export function externalMemoryIndex(workspaceRoot: string, budget = externalMemoryBudget()): string | undefined {
   const dirs = externalMemoryDirs(workspaceRoot);
   if (!dirs.length) return undefined;
@@ -181,12 +203,7 @@ export function externalMemoryIndex(workspaceRoot: string, budget = externalMemo
     const room = Math.max(500, each - head.length);
     let body: string;
     if (indexFile) {
-      const file = path.join(dir, indexFile);
-      const text = readIndex(file) ?? "";
-      if (!text) body = `(${indexFile} is empty or unreadable)`;
-      else if (containsSensitiveData(text) || injectionSignals(text).length) body = `(${indexFile} is not shown here: it matches prompt-injection or credential patterns)`;
-      else if (text.length <= room) body = text;
-      else body = `${text.slice(0, room)}\n[… ${indexFile} truncated: ${room} of ${text.length} characters shown — Read ${file} for the rest]`;
+      body = renderIndexFile(dir, indexFile, room);
     } else {
       const own = notes.filter((n) => existsSync(path.join(dir, n.source)));
       const lines: string[] = [];

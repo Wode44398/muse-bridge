@@ -114,3 +114,50 @@ test('export → import：状态文件与 Claude 会话按新路径落地，会�
     assert.ok(readdirSync(path.join(dst.claude, 'projects')).includes(newSlug));
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('export → import：账号数据目录外置时，导出真正在用的那份，旧 _system 过期副本不带、不占位', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'bridge-migrate-sys-'));
+  try {
+    const srcData = path.join(tmp, 'src-data');
+    const srcUsers = path.join(tmp, 'src-users');
+    const srcSys = path.join(tmp, 'src-system');
+    mkdirSync(path.join(srcUsers, '_system'), { recursive: true });
+    mkdirSync(path.join(srcUsers, 'alice'), { recursive: true });
+    mkdirSync(srcSys, { recursive: true });
+    mkdirSync(srcData, { recursive: true });
+    writeFileSync(path.join(srcUsers, 'alice', 'note.md'), 'hi');
+    writeFileSync(path.join(srcUsers, '_system', 'users.json'), '{"old":{}}');
+    writeFileSync(path.join(srcUsers, '_system', 'MOVED-TO.json'), JSON.stringify({ to: srcSys }));
+    writeFileSync(path.join(srcSys, 'users.json'), '{"old":{},"newer":{}}');
+    const cfg = { port: 8787, token: 't'.repeat(32), usersRoot: srcUsers };
+    writeFileSync(path.join(srcData, 'config.json'), JSON.stringify(cfg, null, 2));
+    const env = { ...process.env };
+    delete env.BRIDGE_SYSTEM_DIR;
+    const exportArgs = ['--data-root', srcData, '--no-claude', '--no-codex'];
+
+    // config 里没写 systemDir（只配在服务的环境变量里）：靠旧目录里的迁出标记找到正本
+    const out1 = path.join(tmp, 'export1');
+    const exp1 = execFileSync(process.execPath, [path.join(HERE, 'export.mjs'), '--out', out1, ...exportArgs], { encoding: 'utf8', env });
+    assert.match(exp1, /迁出标记/);
+    assert.equal(readFileSync(path.join(out1, 'system', 'users.json'), 'utf8'), '{"old":{},"newer":{}}');
+    assert.ok(!existsSync(path.join(out1, 'users', '_system')), '过期副本不导出');
+    assert.ok(existsSync(path.join(out1, 'users', 'alice', 'note.md')));
+
+    // config.systemDir 写明时同样
+    writeFileSync(path.join(srcData, 'config.json'), JSON.stringify({ ...cfg, systemDir: srcSys }, null, 2));
+    const out = path.join(tmp, 'export');
+    execFileSync(process.execPath, [path.join(HERE, 'export.mjs'), '--out', out, ...exportArgs], { encoding: 'utf8', env });
+    assert.ok(!existsSync(path.join(out, 'users', '_system')));
+    assert.equal(JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8')).source.systemDir, srcSys);
+
+    // 导入：缺省落到 <新用户根>/_system，读到的是正本；config.json 的 systemDir 随映射改写
+    const dstData = path.join(tmp, 'new-data');
+    execFileSync(process.execPath, [path.join(HERE, 'import.mjs'), '--from', out, '--vault', path.join(tmp, 'new-vault'),
+      '--data-root', dstData, '--claude-home', path.join(tmp, 'new-claude'), '--codex-home', path.join(tmp, 'new-codex')], { encoding: 'utf8', env });
+    const landed = path.join(dstData, 'users', '_system');
+    assert.equal(readFileSync(path.join(landed, 'users.json'), 'utf8'), '{"old":{},"newer":{}}');
+    assert.ok(!existsSync(path.join(landed, 'MOVED-TO.json')));
+    assert.ok(existsSync(path.join(dstData, 'users', 'alice', 'note.md')));
+    assert.equal(path.resolve(JSON.parse(readFileSync(path.join(dstData, 'config.json'), 'utf8')).systemDir), landed);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});

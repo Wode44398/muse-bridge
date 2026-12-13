@@ -193,7 +193,8 @@ async function runClaudeRoutine(ctx, r, onSession) {
   const body = {
     agent: 'claude', client: 'web',
     message: r.prompt || '（这条任务没有写指令）', attachments: [],
-    ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}), ...(r.fast ? { fast: true } : {}),
+    ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}), ...(r.fast || r.speed ? { fast: true } : {}),
+    ...(r.speed === 'fast' || r.speed === 'ultrafast' ? { speed: r.speed } : {}),   // 速度档（12-12）：Ultrafast 光靠 fast 带不过去
     ...(cont ? { sessionId: cont } : {
       ...(projectId ? { claudeProjectId: projectId } : {}),
       ...(r.worktree ? { worktree: true, ...(r.branch ? { worktreeFrom: r.branch } : {}) } : {}),

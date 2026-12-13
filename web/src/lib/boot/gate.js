@@ -222,7 +222,14 @@ export function createGate(canvas) {
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    // 用完立即还给 GPU：开机后它一帧都不用再画，留着上下文会占一份显存
-    destroy() { try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch {} },
+    // 用完把显存还掉：开机后它一帧都不用再画。不调 WEBGL_lose_context.loseContext()——桌面客户端（Electron 42）里
+    // 它会让整窗合成出一帧纯白，撤层那一下就闪（12-10，Edge 不会）。删纹理、删程序、画布缩成 1×1 就够，上下文交给回收
+    destroy() {
+      try {
+        for (const t of tex) gl.deleteTexture(t);
+        gl.deleteProgram(prog);
+        canvas.width = 1; canvas.height = 1;
+      } catch {}
+    },
   };
 }

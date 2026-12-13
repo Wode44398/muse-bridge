@@ -3,7 +3,7 @@
 // 重拉时机：会话列表每次重拉时跟着拉（state.svelte.ts refreshSessions）——派生、删会话、收件箱变化服务端都会发 list_changed。
 import * as api from "./api.ts";
 import { t } from "./i18n.ts";
-import type { FamilyAgent, FamilyState } from "./session-family.ts";
+import { agentName, isBridgeAgent, type FamilyAgent, type FamilyState } from "./session-family.ts";
 
 export const family: FamilyState = $state({ links: {}, inbox: {}, working: [] });
 
@@ -27,17 +27,18 @@ export function refreshFamily(): Promise<void> {
   return inflight;
 }
 
-// 嵌在 bridge 里时，Claude 会话由宿主打开：bridge 的 HarnessPage 接这个事件（preventDefault = 接住了），换到 Claude 页打开它
+// 嵌在 bridge 里时，bridge 那边的会话（Claude / Antigravity / Codex）由宿主打开：bridge 的 HarnessPage 接这个事件
+//（preventDefault = 接住了），交给统一的 openAgentSession 换到那一家的分页打开它。detail = { agent, id }。
 export const HOST_OPEN_SESSION = "dimensio:open-session";
 
 export async function openFamilySession(id: string, agent: FamilyAgent): Promise<void> {
   if (!id) return;
-  if (agent === "claude") {
+  if (isBridgeAgent(agent)) {
     const ev = new CustomEvent(HOST_OPEN_SESSION, { cancelable: true, detail: { agent, id } });
     const handled = !window.dispatchEvent(ev);
     if (!handled) {
       const { toast } = await import("./state.svelte.ts");
-      toast(t("这是 bridge 里的 Claude 会话，到 bridge 的 Claude 页打开它"));
+      toast(t("请在 bridge 的 {agent} 页打开此会话", { agent: agentName(agent) }));
     }
     return;
   }

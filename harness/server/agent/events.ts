@@ -243,7 +243,7 @@ export type AgentEvent =
   // 会话协作（session-family.ts）：这一轮跑着时别的会话发来的消息已在回合边界注入（kind 同 Msg.kind；界面上画成会话消息卡）
   | { e: "session_message"; kind: string; text: string }
   // 会话协作：StartSession 开出了一个子会话（工具行据此直接链过去；child 是新会话 id，agent 是它在哪边）
-  | { e: "family_link"; parent: string; child: string; title: string; name: string; agent?: "dimensio" | "claude"; toolId?: string }
+  | { e: "family_link"; parent: string; child: string; title: string; name: string; agent?: string; toolId?: string }
   // N45：这一轮开跑时自动召回了哪些（标题、类别、理由，不含正文）——挂在本轮用户消息下（界面上「召回 N 条」）
   | { e: "recall"; items: RecallRef[] }
   // ── Sub-agents / workflows (visibility into delegated work) ──────────────

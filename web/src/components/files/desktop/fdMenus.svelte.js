@@ -10,12 +10,16 @@ import { kindOf as fkKind } from '../../../lib/fileKinds.js';
 import { kindOf } from '../../../lib/files/common.js';
 import { fdPluginOpenEntries } from './fdPluginOpen.js';
 import { ctxFrame, folderIconHtml, locIconHtml } from './fdLook.js';
+import { glassOf } from './fdGlass.js';
 
 export function createFdMenus(P) {
   // menu：右键菜单 { open, entries, point（视口坐标，交给 MorphMenu）, frame（定位框，根节点局部坐标）, w, ret }
   // drop：按钮下拉 { open, key, anchor, entries, w }。关的时候只把 open 置假：条目留着，收起动画里还要画
   let menu = $state(null);
   let drop = $state(null);
+  // 下拉把工具栏上旁边的玻璃件融进液滴的那一段（MorphMenu 的 onfuse，按菜单计数）：根节点挂 .fusing，那排玻璃件抬到菜单之上
+  let fuseN = $state(0);
+  const onFuse = (on) => { fuseN = Math.max(0, fuseN + (on ? 1 : -1)); };
 
   // 菜单多宽、多高：按文字量（MorphMenu 的自定义内容要先知道宽；高只用来决定往下开还是往上开）
   let measCtx = null;
@@ -83,11 +87,12 @@ export function createFdMenus(P) {
   // 菜单开着（或正在收）时在别处再右键：在落点下面的元素上重放一次 contextmenu——落在行上就在那一行弹、
   // 落在空白处弹空白菜单、落在路径条上弹地址菜单（资源管理器同款）
   function reMenu(e) {
-    if (!e.target.closest?.('.mm-barrier')) return;
+    // 挡板：MorphMenu 的，以及工具栏下拉从胶囊里倒出来那一种（fdLiquid）的
+    if (!e.target.closest?.('.mm-barrier, .fd-pour-barrier')) return;
     e.preventDefault(); e.stopPropagation();
     const x = e.clientX, y = e.clientY;
     closeMenu(); closeDrop();
-    const hit = document.elementsFromPoint(x, y).find((el) => !el.closest('.mm') && P.rootEl?.contains(el));
+    const hit = document.elementsFromPoint(x, y).find((el) => !el.closest('.mm, .fd-pour-barrier') && P.rootEl?.contains(el));
     if (hit) hit.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2, buttons: 2 }));
   }
   function runEntry(entry) {
@@ -100,9 +105,13 @@ export function createFdMenus(P) {
   // —— 按钮下拉 ——
   function openDrop(key, anchor, entries) {
     if (drop?.open && drop.key === key) { closeDrop(); return; }
+    // 菜单从按钮所在的那块玻璃长出来：胶囊里的排序、新建是整枚胶囊（玻璃是胶囊，不是里面那颗钮）
+    const btn = anchor;
+    anchor = glassOf(anchor);
     if (!anchor || !entries.length) return;
     closeMenu();
-    drop = { open: true, key, anchor, entries, w: menuSize(entries).w };
+    // pour：这块玻璃由液态皮肤画着（fdLiquid）——菜单从胶囊里倒出来；否则（路径条的「…」、没有 WebGL2）照旧是 MorphMenu
+    drop = { open: true, key, anchor, btn, entries, w: menuSize(entries).w, pour: !!P.canPour?.(anchor) };
     focusFirst();
   }
   function closeDrop() { if (drop?.open) drop.open = false; }
@@ -121,6 +130,7 @@ export function createFdMenus(P) {
     const off = !P.inBrowse;
     const out = [
       { label: t('新建文件夹'), icon: 'folderAdd', hint: 'Ctrl+Shift+N', disabled: off, act: P.newFolder },
+      ...(P.picker ? [{ label: t('新建并选定…'), icon: 'folderCheck', disabled: off, act: P.openCreatePick }] : []),
       { label: t('新建 Markdown 文件'), icon: 'fileAdd', disabled: off, act: P.newMarkdown },
       { sep: true },
       { label: P.nativeFs ? t('导入文件…') : t('上传文件…'), icon: 'upload', disabled: off, act: () => P.importFiles(false) },
@@ -154,28 +164,38 @@ export function createFdMenus(P) {
     const previewable = it.isDir || fkKind(it.name) !== 'other';
     const entries = [];
     if (!multi) {
+      if (P.picker && it.isDir) {
+        entries.push({ label: P.ctaVerb || t('选为工作空间'), icon: 'folderCheck', hint: 'Ctrl+Enter', bold: true, act: () => P.pickDir(it) });
+        entries.push({ sep: true });
+      }
       // 不可预览类型（zip/exe/未知）不出「预览」——它们的打开动作就是下面的默认应用/定位。
-      if (previewable) entries.push({ label: it.isDir ? t('打开') : t('预览'), icon: it.isDir ? 'folderLn' : 'external', hint: 'Enter', act: () => P.openItem(it), bold: true });
+      if (previewable) entries.push({ label: it.isDir ? t('打开') : t('预览'), icon: it.isDir ? 'folderLn' : 'external', hint: 'Enter', act: () => P.openItem(it), bold: !(P.picker && it.isDir) });
       if (!it.isDir) entries.push({ label: t('快速查看'), icon: 'eye', hint: t('空格'), act: () => P.openQuick(it) });
       if (P.nativeFs && !it.isDir) {
         entries.push({ label: t('用默认应用打开'), icon: 'external', act: () => P.doOpen(it) });
         entries.push({ label: t('打开方式…'), icon: 'openWith', act: () => P.doOpenWith(it) });
       }
       if (P.nativeFs) entries.push({ label: t('在文件资源管理器中显示'), icon: 'reveal', act: () => P.doReveal(it) });
-      entries.push(...fdPluginOpenEntries(P, it));
+      if (!P.picker) entries.push(...fdPluginOpenEntries(P, it));
       entries.push({ sep: true });
-      if (P.serverOps || P.pcFs) {
+      if (!P.picker && (P.serverOps || P.pcFs)) {
         entries.push({ label: t('发送给 AI…'), icon: 'sendAi', act: () => P.ai.open(it) });
         if (P.serverOps && pluginOn('share')) entries.push({ label: t('分享链接…'), icon: 'link', act: () => P.openShare(it) });
         if (P.serverOps && !it.isDir && k === 'zip') entries.push({ label: t('解压到当前文件夹'), icon: 'unzip', act: () => P.doExtract(it) });
         entries.push({ sep: true });
+      } else if (P.picker && P.serverOps && !it.isDir && k === 'zip') {
+        entries.push({ label: t('解压到当前文件夹'), icon: 'unzip', act: () => P.doExtract(it) });
       }
-      if (!it.isDir) entries.push(P.nativeFs ? { label: t('另存为…'), icon: 'download', act: () => P.doSaveAs(it) } : { label: t('下载到本地'), icon: 'download', act: () => P.doDownload(it) });
+      if (P.picker && P.absOk) entries.push({ label: t('复制路径'), icon: 'link', act: () => P.copyText(P.absOfItem(it), t('已复制路径')) });
+      if (!it.isDir && !P.picker) entries.push(P.nativeFs ? { label: t('另存为…'), icon: 'download', act: () => P.doSaveAs(it) } : { label: t('下载到本地'), icon: 'download', act: () => P.doDownload(it) });
     }
     // 多选同样能压（一起打进一个存档）；搜索结果跨目录，服务端只收同一文件夹里的项，搜索态不出
     if (P.canCompress && P.inBrowse) entries.push({ label: multi ? t('压缩 {n} 项…', { n: P.selected.size }) : t('压缩…'), icon: 'zip', act: P.doCompress });
     entries.push({ label: t('剪切'), icon: 'cut', hint: 'Ctrl+X', act: () => P.setClipboard('cut') });
     entries.push({ label: t('复制'), icon: 'copy', hint: 'Ctrl+C', act: () => P.setClipboard('copy') });
+    if (!multi && P.picker && !P.nativeFs && P.inBrowse) {
+      entries.push({ label: t('创建副本'), icon: 'copy', act: () => P.duplicateItem(it) });
+    }
     if (!multi) {
       entries.push({ label: t('重命名'), icon: 'rename', hint: 'F2', act: () => P.startRename(it) });
       entries.push({ label: tc('explorer', '简介'), icon: 'info', act: () => P.showInfo(it) });
@@ -193,6 +213,7 @@ export function createFdMenus(P) {
     const entries = [];
     if (P.inBrowse) {
       entries.push({ label: t('新建文件夹'), icon: 'folderAdd', hint: 'Ctrl+Shift+N', act: P.newFolder });
+      if (P.picker) entries.push({ label: t('新建并选定…'), icon: 'folderCheck', act: P.openCreatePick });
       entries.push({ label: t('新建 Markdown 文件'), icon: 'fileAdd', act: P.newMarkdown });
       entries.push({ label: P.nativeFs ? t('导入文件…') : t('上传文件…'), icon: 'upload', act: () => P.importFiles(false) });
       entries.push({ label: P.nativeFs ? t('导入文件夹…') : t('上传文件夹…'), icon: 'folderUp', act: () => P.importFiles(true) });
@@ -225,11 +246,13 @@ export function createFdMenus(P) {
     get closeDrop() { return closeDrop; },
     get closeMenu() { return closeMenu; },
     get drop() { return drop; },
+    get fuseN() { return fuseN; },
     get itemCtx() { return itemCtx; },
     get locEntries() { return locEntries; },
     get menu() { return menu; },
     get moreEntries() { return moreEntries; },
     get openDrop() { return openDrop; },
+    get onFuse() { return onFuse; },
     get openLocMenu() { return openLocMenu; },
     get popupMenu() { return popupMenu; },
     get reMenu() { return reMenu; },

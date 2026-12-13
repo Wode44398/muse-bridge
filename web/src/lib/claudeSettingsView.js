@@ -58,7 +58,8 @@ export function options(key) {
     return all.map((v) => ({ value: v, label: outputStyleLabel(v), desc: outputStyleDesc(v) }));
   }
   if (key === 'permissionMode') {
-    const base = cs.admin ? PERMISSION_MODES : PERMISSION_MODES_SANDBOX;
+    // 注册用户：三档，主机开了「允许注册用户使用自动模式」（服务端下发的 permissionModes 里有 auto）再加自动
+    const base = cs.admin ? PERMISSION_MODES : PERMISSION_MODES.filter((m) => PERMISSION_MODES_SANDBOX.includes(m) || (m === 'auto' && cs.permissionModes.includes('auto')));
     return base.map((v) => {
       const i = PERMISSION_MODES.indexOf(v);
       const off = !cs.permissionModes.includes(v);

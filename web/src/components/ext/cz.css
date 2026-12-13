@@ -1,4 +1,4 @@
-/* 扩展面板（Customize.svelte / ModulesPanel.svelte）——官方 Claude 桌面「自定义」页的版式，配色走设置页 v5「墨与象牙」：
+/* 扩展面板（Customize.svelte / PluginsPanel.svelte）——官方 Claude 桌面「自定义」页的版式，配色走设置页 v5「墨与象牙」：
    暗 = 墨底象牙字，亮 = 象牙底墨字，唯一强调色＝墨（暗色下是象牙），红 / 琥珀 / 绿只表状态。
    全部选择器挂在 .cz 下；令牌就地定义，嵌进哪套设置外壳都一样。不开 backdrop-filter。 */
 .cz {
@@ -159,11 +159,16 @@
 .cz-sentinel { height: 1px; }
 
 /* —— 开关（墨色单强调：开 = 强调色底 + 反色旋钮）—— */
-.cz-sw { position: relative; flex: none; width: 40px; height: 24px; border-radius: 12px; background: var(--cz-line2); transition: background .2s ease; }
-.cz-sw span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--cz-ink);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .22s cubic-bezier(.3, .7, .2, 1.1), background .2s ease; }
-.cz-sw.on { background: var(--cz-accent); }
-.cz-sw.on span { transform: translateX(16px); background: var(--cz-on-accent); }
+/* 开关：轨道和旋钮的「开」色各叠一层、只淡入淡出 opacity，旋钮只动 transform，全在合成线程上。
+   底色走 background 过渡（主线程）、旋钮走 transform（合成线程）的话，手机主线程一忙两者就错开，颜色追不上旋钮。 */
+.cz-sw { position: relative; flex: none; width: 40px; height: 24px; border-radius: 12px; background: var(--cz-line2); isolation: isolate; }
+.cz-sw::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--cz-accent); opacity: 0; transition: opacity .2s ease; }
+.cz-sw.on::before { opacity: 1; }
+.cz-sw span { position: absolute; z-index: 1; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--cz-ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .22s cubic-bezier(.3, .7, .2, 1.1); }
+.cz-sw span::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--cz-on-accent); opacity: 0; transition: opacity .2s ease; }
+.cz-sw.on span { transform: translateX(16px); }
+.cz-sw.on span::after { opacity: 1; }
 .cz-card .cz-sw { margin-top: 2px; }
 
 /* —— 详情 —— */
@@ -274,12 +279,6 @@ button.cz-li:hover, .cz-li.row:hover { background: var(--cz-hover); }
   background: var(--cz-accent); color: var(--cz-on-accent); box-shadow: 0 12px 32px -8px rgba(0, 0, 0, .4); transition: opacity .18s ease, transform .22s ease; }
 .cz-toast.on { opacity: 1; transform: translate(-50%, 0); }
 .cz-toast.err { background: var(--cz-crit); color: #fff; }
-
-/* —— 功能扩展（ModulesPanel）—— */
-.cz-mp-banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 16px; border-radius: 12px; color: var(--cz-warn);
-  background: color-mix(in srgb, var(--cz-warn) 12%, transparent); font-size: 14px; }
-.cz-mp-banner span { flex: 1; }
-.cz-mp-acts { display: flex; justify-content: flex-end; margin-top: 18px; }
 
 /* —— 窄宽度（设置分区窄、手机）—— */
 @container (max-width: 760px) {

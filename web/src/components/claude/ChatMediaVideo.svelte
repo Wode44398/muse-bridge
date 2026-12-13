@@ -12,6 +12,7 @@
   import { viewerSvg } from '../../lib/viewerIcons.js';
   import { mediaDescriptor, openChatItem } from '../../lib/chatGallery.js';
   import { fmtDuration, knownDuration, probeDuration, rememberDuration, whenVisible } from '../../lib/mediaProbe.js';
+  import { videoThumbQueue, isMediaLoaded, markMediaLoaded } from '../../lib/mediaSlot.js';
   import { t } from '../../lib/i18n.js';
 
   let { seg } = $props();
@@ -23,6 +24,13 @@
   let el = $state();
   let stage = $state('img');                 // img | video | none
   let posterSrc = $state(vertexMediaUrl(id, 'preview'));
+  let activePosterSrc = $state('');
+  let releasePosterSlot = null;
+  function freePosterSlot() {
+    const r = releasePosterSlot;
+    releasePosterSlot = null;
+    try { r?.(); } catch {}
+  }
   let videoSrc = $state(vertexMediaUrl(id));
   let ar = $state(16 / 9);
   let dur = $state(knownDuration(durKey));
@@ -32,13 +40,40 @@
 
   function fitAr(w, h) { if (w > 0 && h > 0) ar = Math.max(0.4, Math.min(2.4, w / h)); }
 
-  function onPosterLoad(e) { fitAr(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight); }
+  function onPosterLoad(e) {
+    if (activePosterSrc) markMediaLoaded(activePosterSrc);
+    freePosterSlot();
+    fitAr(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight);
+  }
   function onPosterError(e) {
+    if (!activePosterSrc) return;
+    freePosterSlot();
     const cur = e.currentTarget.src;
     const next = mediaFallbackUrl(cur);
     if (next !== cur) { posterSrc = next; return; }
     stage = 'video';
   }
+  $effect(() => {
+    const src = posterSrc;
+    const node = el;
+    if (stage !== 'img' || !src) { freePosterSlot(); activePosterSrc = ''; return; }
+    if (/^(blob:|data:)/i.test(src) || isMediaLoaded(src)) { freePosterSlot(); activePosterSrc = src; return; }
+    activePosterSrc = '';
+    const ac = new AbortController();
+    let stopVis = null;
+    const go = () => {
+      if (ac.signal.aborted) return;
+      videoThumbQueue.acquire(ac.signal).then((rel) => {
+        if (!rel) return;
+        if (ac.signal.aborted) { rel(); return; }
+        releasePosterSlot = rel;
+        activePosterSrc = src;
+      });
+    };
+    if (node) stopVis = whenVisible(node, go);
+    else go();
+    return () => { try { stopVis?.(); } catch {} ac.abort(); freePosterSlot(); };
+  });
   function onFrameMeta(e) {
     const v = e.currentTarget;
     fitAr(v.videoWidth, v.videoHeight);
@@ -69,7 +104,7 @@
 <button type="button" class="cmv" bind:this={el} style:--ar={ar} onclick={open}
   aria-label={t('播放视频') + (dur ? ' · ' + fmtDuration(dur) : '')} title={seg.prompt || ''}>
   {#if stage === 'img'}
-    <img class="cmv-media" src={posterSrc} alt="" loading="lazy" decoding="async" draggable="false" onload={onPosterLoad} onerror={onPosterError} />
+    <img class="cmv-media" src={activePosterSrc || undefined} alt="" loading="lazy" decoding="async" draggable="false" onload={onPosterLoad} onerror={onPosterError} />
   {:else if stage === 'video'}
     <video class="cmv-media" src={videoSrc + '#t=0.1'} muted playsinline preload="metadata" disablepictureinpicture data-noheal
       tabindex="-1" onloadedmetadata={onFrameMeta} onerror={onFrameError}></video>
@@ -98,7 +133,7 @@
     box-shadow: 0 0 0 1px rgba(255, 255, 255, .14) inset;
     transition: transform var(--mo-tap) var(--ea-out), background-color var(--mo-tap) var(--ea-out);
   }
-  .cmv-play :global(svg) { width: 24px; height: 24px; margin-left: 2px; }
+  .cmv-play :global(svg) { width: 24px; height: 24px; }
   .cmv:active .cmv-play { transform: scale(.94); }
   @media (hover: hover) and (pointer: fine) {
     .cmv:hover .cmv-play { background: rgba(0, 0, 0, .6); }

@@ -16,7 +16,7 @@ import {
 } from '@bridge/core/runtime/pr-monitor.mjs';
 import { statusPayload, confirmByUser } from '@bridge/core/mcp/pr-tools.mjs';
 import { deliverToCodex, RELAY_NOTE } from '../deliver.mjs';
-import { onCodexTurnStart, onCodexTurnEnd } from '../turn-hooks.mjs';
+import { onCodexTurnStart, onCodexTurnEnd, onCodexUserTurn } from '../turn-hooks.mjs';
 import { codexWording } from '../wording.mjs';
 
 const PR_CREATED_RE = /<pr-created>\s*(https?:\/\/[^\s<]+)\s*<\/pr-created>/g;
@@ -34,6 +34,8 @@ registerPrAgent('codex', {
   deliver: (ctx, sid, text) => deliverToCodex(ctx, sid, codexWording(text), { ifBusy: 'busy' }),
 });
 onCodexTurnStart((ctx, gen, { relay }) => { if (!relay && gen?.sessionId && pluginOn('pr') && prCapable(ctx)) notePrTurnStart(ctx, keyOf(gen.sessionId)); });
+// 认领的轮后来认出是用户在 Codex 里排队的那条（D9）：同样算真人发话
+onCodexUserTurn((ctx, gen) => { if (gen?.sessionId && pluginOn('pr') && prCapable(ctx)) notePrTurnStart(ctx, keyOf(gen.sessionId)); });
 onCodexTurnEnd(async (ctx, gen, { text }) => {
   if (!text || !text.includes('<pr-created>') || !gen?.sessionId || !pluginOn('pr') || !prCapable(ctx)) return;
   const base = identityCtx(ctx);
@@ -76,7 +78,7 @@ export function makeCodexPrMcp({ ctx, getGen }) {
       }, async (a) => run(async (sid, gen) => {
         if (a.auto_fix && !autoFixActive(base, keyOf(sid)).length) {
           if (ciTurn(gen)) return out('自动修复叫醒的这一轮里不能开自动修复：请用户自己在对话里说要开。', true);
-          const ok = await confirmByUser(base, gen, 'Codex 想为这个会话打开「自动修复拉取请求」，允许吗？', 'CI 失败、合并冲突或有新评审意见时，bridge 会叫醒这个会话去修，并推送到拉取请求的分支');
+          const ok = await confirmByUser(base, gen, 'Codex 请求为这个会话开启「自动修复拉取请求」，是否允许？', 'CI 失败、合并冲突或有新评审意见时，bridge 会叫醒这个会话去修，并推送到拉取请求的分支');
           if (!ok) return out('用户没有同意（拒绝或没回应），自动修复保持关闭。用户没再提就别再问。', true);
         }
         await prOp(base, keyOf(sid), 'monitor', { autoFix: !!a.auto_fix }, { fromTool: true });
@@ -91,7 +93,7 @@ export function makeCodexPrMcp({ ctx, getGen }) {
         if (a.enabled && !fromCiTurn) {
           const p = statusPayload(await prView(base, keyOf(sid)));
           const num = prNumberOf(a.url) || (p.pr ? String(p.pr.number) : '');
-          const ok = await confirmByUser(base, gen, num ? `Codex 想为拉取请求 #${num} 开启「就绪后自动合并」，允许吗？` : 'Codex 想为这个会话的拉取请求开启「就绪后自动合并」，允许吗？', '必需的检查和评审通过后直接合进基线分支，不再逐次确认');
+          const ok = await confirmByUser(base, gen, num ? `Codex 请求为拉取请求 #${num} 开启「就绪后自动合并」，是否允许？` : 'Codex 请求为这个会话的拉取请求开启「就绪后自动合并」，是否允许？', '必需的检查和评审通过后直接合进基线分支，不再逐次确认');
           if (!ok) return out('用户没有同意（拒绝或没回应），自动合并保持关闭。用户没再提就别再问。', true);
         }
         const r = await prOp(base, keyOf(sid), 'autoMerge', { url: a.url, enabled: a.enabled, method: a.merge_method }, { fromTool: true, fromCiTurn });

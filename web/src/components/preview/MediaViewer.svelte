@@ -8,7 +8,7 @@
   // role=dialog、画廊 ←/→ 与左右箭头、滚动锁、桌面壳原生视图让位、ui.pageChrome 暗色、
   // 溢出菜单的通用项（下载 / 分享 / 打开方式 / 在文件夹中显示 / 复制路径 / 复制链接 / 文件信息 / 发送给 AI）、ios27 上下文。
   import { untrack, tick, setContext } from 'svelte';
-  import { preview, closePreview, previewNext, previewPrev, previewGo, previewPop, previewLayers } from '../../lib/preview.svelte.js';
+  import { preview, closePreview, previewNext, previewPrev, previewGo, previewPop, previewLayers, nvUse } from '../../lib/preview.svelte.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { pushNativeOverlay } from '../../lib/nativeDesktop.js';
   import { pointer } from '../../lib/layout.svelte.js';
@@ -18,12 +18,14 @@
   import ImageGallery from './ImageGallery.svelte';
   import { firstSrc } from './ImageView.svelte';
   import VideoPlayer from './VideoPlayer.svelte';
+  import NativeVideoCard from './NativeVideoCard.svelte';
   import AudioPlayer from './AudioPlayer.svelte';
   import DocViewer from './DocViewer.svelte';
   import PdfView from './PdfView.svelte';
   import OfficeView from './OfficeView.svelte';
   import HtmlView from './HtmlView.svelte';
   import ViewerBar from './kit/ViewerBar.svelte';
+  import ViewerBarFloat from './kit/ViewerBarFloat.svelte';
   import ViewerMenu from './kit/ViewerMenu.svelte';
   import ViewerToast from './kit/ViewerToast.svelte';
   import ViewerInfo from './kit/ViewerInfo.svelte';
@@ -103,6 +105,8 @@
   const subtitle = $derived(decl.subtitle !== undefined ? val(decl.subtitle) : many ? `${preview.index + 1} / ${count}` : '');
   const barMode = $derived(val(decl.bar) || 'auto');
   const overlayBar = $derived(isMedia ? barMode !== 'solid' : barMode === 'overlay');
+  // 浮起形态（kit/ViewerBarFloat.svelte）：只给文档皮肤；正文铺到顶，翻页从顶栏挪进「更多」菜单
+  const floatBar = $derived(!isMedia && barMode === 'float');
 
   // —— 沉浸：顶栏 / 底栏 / 浮条一起显隐 ——
   let chromeOn = $state(true);
@@ -185,6 +189,12 @@
   const ctx = { toast: (text, o) => toast(text, o), openInfo: () => openInfo() };
   function mainMenuItems() {
     const own = (val(decl.menu) || []).filter(Boolean);
+    if (floatBar && many) {
+      const stem = (it) => (it?.name || '').replace(/\.(md|markdown)$/i, '');
+      if (own.length) own.push({ sep: true });
+      own.push({ id: 'prev', label: t('上一个'), icon: 'prev', detail: stem(preview.items[preview.index - 1]), disabled: !canPrev, onSelect: () => go(-1) },
+        { id: 'next', label: t('下一个'), icon: 'next', detail: stem(preview.items[preview.index + 1]), disabled: !canNext, onSelect: () => go(1) });
+    }
     const c = decl.common === false ? [] : commonMenu(cur, ctx, val(decl.common));
     return own.length && c.length ? [...own, { sep: true }, ...c] : [...own, ...c];
   }
@@ -412,7 +422,7 @@
   });
 
   // 系统返回（安卓返回键 / 浏览器后退）：走带动画的关闭；查看器里后开的层（菜单、笔记栈、信息面板）在它之上先关
-  $effect(() => { if (!active) return; return pushBackLayer(() => requestClose()); });
+  $effect(() => { if (!active) return; return pushBackLayer(() => requestClose(), { name: host === 'app' ? 'preview' : 'preview:' + host, container: true }); });
 
   // 打开时锁住背景滚动
   $effect(() => {
@@ -485,13 +495,17 @@
        data-pv-root 给 web/scripts/preview-qa 定位用 -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="vw-root mv-root vw-{skin}" data-pv-root={host} data-kind={cur.kind} class:vw-fine={fine} class:vw-touch={!fine} class:vw-closing={closing}
-    class:vw-flip-in={flipLatched} class:vw-flip-out={flipOut} class:vw-info-open={infoOpen && fine}
+    class:vw-flip-in={flipLatched} class:vw-flip-out={flipOut} class:vw-info-open={infoOpen && fine} data-bar={floatBar ? 'float' : null}
     bind:this={rootEl} role="dialog" aria-modal="true" aria-label={title} tabindex="-1"
     onpointermove={onRootMove} onanimationend={onRootAnimEnd} onfocusin={onRootFocusIn} onfocusout={onRootFocusOut}>
     <div class="vw-backdrop" style:opacity={isMedia ? 1 - dragP * 0.85 : null}></div>
 
     <div class="vw-frame">
-      {#if barMode !== 'none'}
+      {#if floatBar}
+        <ViewerBarFloat item={val(decl.dragItem) || cur} {title} {subtitle} subtitleSnippet={decl.subtitleSnippet} barEnd={decl.barEnd}
+          tools={val(decl.tools) || []} touch={!fine} hidden={!chromeOn}
+          menuOpen={menu.open && menu.anchor === moreEl} onMore={onMore} bind:moreEl bind:closeEl onClose={requestClose} stacked={previewLayers.depth > 0} onhold={onBarHold} />
+      {:else if barMode !== 'none'}
         <ViewerBar item={val(decl.dragItem) || cur} {title} {subtitle} subtitleSnippet={decl.subtitleSnippet} barEnd={decl.barEnd}
           tools={val(decl.tools) || []} touch={!fine} overlay={overlayBar} hidden={!chromeOn || dragP > 0.02}
           nav={(!isMedia || val(decl.barNav)) && many ? { canPrev, canNext, onPrev: () => go(-1), onNext: () => go(1), kbd: val(decl.arrowKbd) } : null}
@@ -506,7 +520,8 @@
             {#if useGallery}
               <ImageGallery item={cur} />
             {:else if cur.kind === 'video'}
-              <VideoPlayer item={cur} />
+              <!-- 手机 App 里原生播放器能接的：挂卡片，点了才交给原生（lib/nativeVideo.js）；否则网页播放器 -->
+              {#if nvUse(cur)}<NativeVideoCard item={cur} />{:else}<VideoPlayer item={cur} />{/if}
             {:else if cur.kind === 'audio'}
               <AudioPlayer item={cur} />
             {:else if cur.kind === 'pdf'}

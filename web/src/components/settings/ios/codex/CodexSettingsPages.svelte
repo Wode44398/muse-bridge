@@ -38,7 +38,6 @@
     optionLabel,
     idleOptions,
     maxRunsOptions,
-    cliSourceLabel,
   } from '../../../../lib/codex/settings-logic.js';
   import CodexPoolSection from './CodexPoolSection.svelte';
   import CodexAccountSubpages from './CodexAccountSubpages.svelte';
@@ -48,7 +47,7 @@
   import { chime } from '../../../../lib/codex/feedback.js';
   import { pets, loadPets, petLabel } from './codex-pets.svelte.js';
   import Meters from '../Meters.svelte';
-  import { usageRows, usageTone } from '../../../../lib/codex/settings-logic.js';
+  import { usageRows, usageTone, resetText, visibleCodexAccounts } from '../../../../lib/codex/settings-logic.js';
 
   let { pid = 'ag-codex', enabled = true, lead = null, push, pop, openExt, onModal } = $props();
 
@@ -74,17 +73,17 @@
   const bh = $derived(behavior());
   const instr = $derived(String(bh.instructions ?? ''));
   const instrPreview = $derived(instr.trim() ? (instr.trim().replace(/\s+/g, ' ').slice(0, 14) + (instr.trim().length > 14 ? '…' : '')) : t('未设置'));
-  const cliMeta = $derived([cx.cli?.version ? 'v' + String(cx.cli.version).replace(/^v/i, '') : '', cliSourceLabel(cx.cli?.source)].filter(Boolean).join(' · '));
   $effect(() => { if (enabled && pid === 'ag-codex') untrack(() => loadPets()); });
   const noPets = $derived(pets.loaded && !pets.available.length);
   const archivedCount = $derived(cx.archivedLoaded ? t('{n} 个', { n: cx.archived.length }) : '');
-  // 头图下面的用量：在用的那个号的各个额度窗口（成员看共享给他的第一个号）
-  const curAcct = $derived((cx.pool?.accounts || []).find((a) => a.id === cx.pool?.activeId) || (cx.pool?.accounts || [])[0] || null);
+  // 头图下面的用量：在用的那个号的各个额度窗口（成员看共享给他的第一个号）；未登录的本机号不计入
+  const accounts = $derived(visibleCodexAccounts(cx.pool?.accounts));
+  const curAcct = $derived(accounts.find((a) => a.id === cx.pool?.activeId) || accounts[0] || null);
   const meters = $derived(usageRows(curAcct?.limits).slice(0, 3).map((r) => {
     const tone = usageTone(r.usedPercent);
-    return { l: r.name, v: String(Math.max(0, Math.round(Number(r.usedPercent) || 0))), u: '%', p: Number(r.usedPercent) || 0, tone: tone === 'red' || tone === 'amber' ? tone : '' };
+    return { l: r.name, v: String(Math.max(0, Math.round(Number(r.usedPercent) || 0))), u: '%', p: Number(r.usedPercent) || 0, r: resetText(r.resetsAt), tone: tone === 'red' || tone === 'amber' ? tone : '' };
   }));
-  const poolLine = $derived((cx.pool?.accounts || []).length ? t('{n} 个号', { n: cx.pool.accounts.length }) : '');
+  const poolLine = $derived(accounts.length ? t('{n} 个号', { n: accounts.length }) : '');
 </script>
 
 {#snippet chev()}<Sym name="chevron.right" weight={600} size={13} class="chev" />{/snippet}
@@ -267,18 +266,6 @@
   <h2 class="ghead">{tc('settings', '运行')}</h2>
   <div class="ig">
     {@render pushRow('cx:idle', t('空闲多久停掉进程'), optionLabel(idleOptions(), cx.settings?.idleStopMinutes ?? 60), 'idle')}
-    {#if cx.cli}
-      <div class="r cx-cli">
-        <span class="r-main">
-          <!-- 版本号很长（0.167.0-alpha.3.2）：放进副标题，别和路径抢一行的宽度 -->
-          <span class="r-tx">
-            <span>{t('Codex 程序')}</span>
-            {#if cliMeta}<span class="r-sub">{cliMeta}</span>{/if}
-            {#if cx.cli.file || cx.cli.command}<span class="r-sub cx-path">{cx.cli.file || cx.cli.command}</span>{/if}
-          </span>
-        </span>
-      </div>
-    {/if}
   </div>
 
   {@render archivedGroup()}
@@ -303,14 +290,4 @@
 
 <style>
   @import '../kit.css';
-  .cx-cli .r-main { align-items: flex-start; }
-  .cx-cli .r-d { padding-top: 0; }
-  .cx-path {
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-    font-size: 12px;
-    line-height: 17px;
-    word-break: break-all;
-    user-select: text;
-    -webkit-user-select: text;
-  }
 </style>

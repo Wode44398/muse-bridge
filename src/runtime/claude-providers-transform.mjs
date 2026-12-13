@@ -14,7 +14,7 @@
 // 档位怎么写进请求（budget / adaptive / effort）、深合并、点分路径写值都在共用的型号知识模块里（dimensio 的自定义服务同一份）。
 import { deepMerge, setPath, tierOf, writeTier, applyTier, OFF_TIER_IDS, tableEntry, replayOf, routeOf, bareModelId } from '../model-knowledge/knowledge.mjs';
 // Gemini 原生协议的翻译在 claude-providers-gemini.mjs；这里只认它装思维签名的思考块
-import { SIG_PREFIX as GEMINI_SIG } from './claude-providers-gemini.mjs';
+import { SIG_PREFIX as GEMINI_SIG, deltaUsage } from './claude-providers-gemini.mjs';
 export { deepMerge, setPath };
 // 「关闭」档的常见名字：服务策略「始终关」找它，「始终开」跳过它
 const OFF_TIERS = new Set(OFF_TIER_IDS);
@@ -379,8 +379,10 @@ const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n
  * 思考（reasoning_content / reasoning）→ thinking 块；正文 → text 块；tool_calls → tool_use 块（参数走 input_json_delta）。
  */
 export class OpenAIStream {
-  constructor(modelId) {
+  // inputEstimate：这次请求输入的粗估 token 数，只写进 message_start（见 #start）。
+  constructor(modelId, { inputEstimate = 0 } = {}) {
     this.model = modelId;
+    this.inputEstimate = Number.isFinite(inputEstimate) && inputEstimate > 0 ? Math.round(inputEstimate) : 0;
     this.started = false;
     this.block = null;        // { kind:'thinking'|'text'|'tool', index, key? }
     this.index = -1;
@@ -392,7 +394,11 @@ export class OpenAIStream {
   #start() {
     if (this.started) return '';
     this.started = true;
-    return sse('message_start', { type: 'message_start', message: { id: 'msg_' + Date.now().toString(36), type: 'message', role: 'assistant', model: this.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } });
+    // OpenAI 兼容流的真实用量只在末块（→ message_delta）；官方 API 的 message_start 就带输入 token，CLI 在回复进行中
+    // 读的正是它——工作流 / 子 agent 面板的实时 token（workflow runner 每块都按「当前这条消息的 usage」发进度）。
+    // 记 0 的话运行中整列空白，要等 agent 跑完才出数（12-06 本机 Qwen4 跑工作流 5 分钟 Tokens 一栏全空）。
+    // 这里填粗估；message_delta 到时 CLI 换成真实值（只在 delta 的 input_tokens > 0 时换，上游不给用量就留着粗估）。
+    return sse('message_start', { type: 'message_start', message: { id: 'msg_' + Date.now().toString(36), type: 'message', role: 'assistant', model: this.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: this.inputEstimate, output_tokens: 0 } } });
   }
   /**
    * 保活（12-04，本机模型插件）：上游只发了 SSE 注释行（模型加载 / 排队中）。还没发过 message_start 就先补一个（usage 记 0，
@@ -450,7 +456,7 @@ export class OpenAIStream {
     if (this.done) return '';
     this.done = true;
     let s = this.#start() + this.#close();
-    s += sse('message_delta', { type: 'message_delta', delta: { stop_reason: this.stop || 'end_turn', stop_sequence: null }, usage: { ...this.usage } });
+    s += sse('message_delta', { type: 'message_delta', delta: { stop_reason: this.stop || 'end_turn', stop_sequence: null }, usage: deltaUsage(this.usage, this.inputEstimate) });
     s += sse('message_stop', { type: 'message_stop' });
     return s;
   }

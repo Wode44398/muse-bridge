@@ -1,6 +1,6 @@
 // 自定义 API 的本机代理（注册表见 claude-providers.mjs，改写规则见 claude-providers-transform.mjs）。
 //
-// CLI 的 ANTHROPIC_BASE_URL 指到这里：http://127.0.0.1:<端口>/<随机键>/p/<服务 id>/<档位 id>[.f]/<模型 id 编码>（.f = 开 fast）
+// CLI 的 ANTHROPIC_BASE_URL 指到这里：http://127.0.0.1:<端口>/<随机键>/p/<服务 id>/<档位 id>[.f|.u]/<模型 id 编码>（.f = Fast、.u = Ultrafast，见下面 handle 的档位段）
 // 路径里带着「这一轮用哪个服务、哪个模型、哪一档思考」——它们本来就进停放复用签名（换了就冷起），
 // 放进地址里就不用另设旁路。每个请求现读注册表：改参数、换 Key、换地址都立即对下一个请求生效。
 //
@@ -18,17 +18,21 @@
 // 设置页用的几件（不经 CLI，直接按同一套规则打）：fetchRemoteModels 拉模型列表（附能力猜测）、testProvider 测试连接、
 // detectProtocol 一键识别协议与地址、probeModel 真打几次探测一个模型的能力。
 import http from 'node:http';
-import { randomBytes, createHmac } from 'node:crypto';
+import { randomBytes, createHmac, createHash } from 'node:crypto';
 import { Agent } from 'undici';
-import { HOST_OWNER, isMemberOwner, providerProxyForced, getProvider, findProvider, providerKey, resolveCustomModel, resolveSubagentModel, customModelId, customSupportsFast, fastCapableProvider, fastProbe, recordFastProbe } from './claude-providers.mjs';
+import { HOST_OWNER, isMemberOwner, providerProxyForced, getProvider, findProvider, providerKey, resolveCustomModel, resolveSubagentModel, customModelId, customSupportsFast, customSpeeds, fastCapableProvider, fastProbe, recordFastProbe } from './claude-providers.mjs';
 import { assertPublicUrl, publicDispatcher } from './public-net.mjs';
 import { applyModelMiddleware, hasModelMiddleware } from './model-services.mjs';
+import { speedModelId, speedSeg, speedOfSeg } from './speed-tier.mjs';
 import { KEEPALIVE, withWarm, fetchReconnect, textWithin } from './upstream-conn.mjs';
 import { emitBridgeEvent } from '../plugins/events.mjs';
 import { ensurePublicKnown } from './model-public-catalog.mjs';
 import { isAutoModel, resolveAuto, applyAutoTarget } from './model-ratings.mjs';
-import { applyParams, pickTarget, keepsBetas, isOfficial, toOpenAI, openAIReasoning, OpenAIStream, fromOpenAI, estimateTokens } from './claude-providers-transform.mjs';
+import { applyParams, pickTarget, keepsBetas, isOfficial, toOpenAI, openAIReasoning, OpenAIStream, fromOpenAI, estimateTokens, estimateInputTokens } from './claude-providers-transform.mjs';
 import { toGemini, fromGemini, GeminiStream, wantsSearch } from './claude-providers-gemini.mjs';
+import {
+  claudeSearchPolicy, unifiedSearch, extractClaudeWebSearchQuery, buildAnthropicSearchMessage, buildAnthropicSearchSse,
+} from './model-hub/search/index.mjs';
 // 型号知识 / 报错解读 / 检测与探测的判读和 dimensio 的自定义服务共用（src/model-knowledge/）
 import { guessModel, routeOf, isOffTier, siblingBaseUrls, anthropicUrl, openaiUrl, geminiUrl, parseModelList, modelIdOf, labelOf, modelsUrlCandidates } from '../model-knowledge/knowledge.mjs';
 import { vendorText, classifyProbe as classify, pickDetect, parseLimit, parseEffortList, looksNotChat, looksBilling, mentionsModel, endpointHint, protocolName, RED_PNG } from '../model-knowledge/diagnose.mjs';
@@ -134,6 +138,18 @@ export function authHeaders(provider, key) {
 }
 // 发给插件提供的服务的请求带上「谁在调」（12-04，本机模型插件据此记请求来源）；别的服务不带
 const agentHeader = (provider) => (provider.plugin ? { 'x-bridge-agent': 'claude' } : {});
+// 会话亲和（12-09，自部署引擎的前缀缓存）：CLI 每个请求都带 x-claude-code-session-id，子 agent / 工作流 agent 另带
+// x-claude-code-agent-id。按「会话 + agent」给上游一个稳定的 x-session-id：Basalt / llama.cpp 一类按会话把请求钉回它自己的槽，
+// 不再按最长公共前缀选槽——几十个 agent 共用同一段系统提示时，新 agent 会顶掉正在跑工具的 agent 的槽，回来就整段重读
+// （实测 10 分钟 178 个请求命中 6.9%）。只发哈希，不发原始会话 id；官方端点不带。
+// 不加 x-session-conversations:1：同一个 agent 也会发标题 / 摘要这类旁支请求，钉成一个槽反而互相顶。
+export function sessionHeader(req, provider) {
+  if (isOfficial(provider)) return {};
+  const sid = String((req && req.headers && req.headers['x-claude-code-session-id']) || '');
+  if (!sid) return {};
+  const agent = String(req.headers['x-claude-code-agent-id'] || '');
+  return { 'x-session-id': 'cc-' + createHash('sha256').update(sid + '|' + agent).digest('hex').slice(0, 24) };
+}
 export function customHeaders(provider) {
   const h = {};
   for (const x of provider.headers || []) h[x.name.toLowerCase()] = x.value;
@@ -271,11 +287,12 @@ function sseUsageTap(onUsage) {
 
 async function handle(req, res) {
   const url = req.url || '';
-  // 档位段：档位 id（小写字母数字与 _ -，最长 24）或 '-'（没选），后缀 .f = 这一轮开了 fast mode
-  const m = /^\/([0-9a-f]{32})\/p\/(p-[0-9a-f]{6,12})\/([a-z0-9_-]{1,24})(\.f)?\/([^/]+)(\/.*)$/.exec(url);
+  // 档位段：档位 id（小写字母数字与 _ -，最长 24）或 '-'（没选），后缀是这一轮的速度档：.f = Fast、.u = Ultrafast（12-12），没有 = Standard
+  const m = /^\/([0-9a-f]{32})\/p\/(p-[0-9a-f]{6,12})\/([a-z0-9_-]{1,24})(\.[fu])?\/([^/]+)(\/.*)$/.exec(url);
   const owner = m && tokens.get(m[1]);
   if (!owner) { res.writeHead(404); res.end(); return; }
-  const [, , pid, effortSeg, fastSeg, modelEnc, rest] = m;
+  const [, , pid, effortSeg, speedSegment, modelEnc, rest] = m;
+  const speedWant = speedOfSeg(speedSegment);
   const sub = rest.split('?')[0];
   let effort = effortSeg === '-' ? '' : effortSeg;
   let mainId = '';
@@ -333,13 +350,48 @@ async function handle(req, res) {
   }
 
   const t0 = Date.now();
+  // 统一搜索接管（模型中心 › 搜索资源）：拦截 CLI 原生 WebSearch 子请求（web_search_20250305），按统一搜索链执行并合成 Anthropic SSE/JSON。
+  if (wantsSearch(body)) {
+    const callerKind = isMemberOwner(owner) ? 'user' : 'admin';
+    const sp = claudeSearchPolicy({ isCustom: true, callerKind });
+    if (sp.active && sp.mode === 'proxy') {
+      const upstreamNative = sp.preferUpstream && (
+        provider.protocol === 'gemini'
+        || (provider.protocol === 'anthropic' && (isOfficial(provider) || /api\.deepseek\.com/i.test(String(provider.baseUrl || ''))))
+      );
+      if (!upstreamNative) {
+        const query = extractClaudeWebSearchQuery(body);
+        const sr = await unifiedSearch(query, { agent: 'claude', route: sp.route, callerKind, signal: ac.signal });
+        if (ac.signal.aborted) {
+          note(provider, { model: model.id, effort: effort || '', stream: !!body.stream, status: 499, ms: Date.now() - t0, error: '客户端中止' });
+          return;
+        }
+        const logSearch = { model: model.id, effort: effort || '', stream: !!body.stream };
+        if (!body.stream) {
+          const msg = buildAnthropicSearchMessage(sr, model.id);
+          note(provider, { ...logSearch, status: 200, ms: Date.now() - t0, ...logUsage(msg.usage) });
+          sendJson(res, 200, msg);
+          return;
+        }
+        const { sse, usage } = buildAnthropicSearchSse(sr, model.id);
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        res.end(sse);
+        note(provider, { ...logSearch, status: 200, ms: Date.now() - t0, firstMs: Date.now() - t0, ...logUsage(usage) });
+        return;
+      }
+    }
+  }
   const { body: applied, model: target, effort: eff } = applyParams(body, provider, model, effort);
   // 插件的模型请求中间件（ctx.models.middleware）：按服务参数改写完、发上游之前
   const out = hasModelMiddleware() ? await applyModelMiddleware({ provider, model: target, owner, body: applied }) : applied;
-  // fast：开关开着（路径 .f）、型号支持（换成了别的型号——如后台小任务映射到 Haiku——就不发，带了必 400）、不在退避期
-  const wantFast = !!fastSeg && !pick.routed && provider.protocol === 'anthropic' && customSupportsFast(provider, target);
+  // fast：开关开着（路径 .f；官方 Anthropic 只有 Fast 一档，.u 也按 Fast）、型号支持（换成了别的型号——如后台小任务映射到 Haiku——
+  // 就不发，带了必 400）、不在退避期
+  const wantFast = speedWant !== 'standard' && !pick.routed && provider.protocol === 'anthropic' && customSupportsFast(provider, target);
   const fast = wantFast && !fastCooling(provider.id, provider.owner);
-  const logBase = { model: target.id, effort: eff || '', stream: !!out.stream, ...(wantFast ? { fast } : {}) };
+  // OpenAI 协议的速度档（模型中心的官方 OpenAI 服务，12-12）：型号名拼成 <型号>@fast / @ultrafast 发给网关，网关去后缀、带 service_tier。
+  // 只在目标型号的 speeds 里真有这一档时拼；子 agent / 后台小任务换到别的型号（pick.routed）不拼
+  const oaiSpeed = speedWant !== 'standard' && !pick.routed && provider.protocol === 'openai' && customSpeeds(provider, target).includes(speedWant) ? speedWant : '';
+  const logBase = { model: target.id, effort: eff || '', stream: !!out.stream, ...(wantFast ? { fast } : {}), ...(oaiSpeed ? { speed: oaiSpeed } : {}) };
   // 成员在用管理员共享的服务（子 agent 也可能换到别的共享服务上，所以现算）：给他的错误不带地址
   const lent = () => (provider.owner || HOST_OWNER) !== owner;
   const fail = (status, message, type) => {
@@ -349,7 +401,7 @@ async function handle(req, res) {
 
   try {
     if (provider.protocol === 'anthropic') {
-      const headers = { 'content-type': 'application/json', 'anthropic-version': req.headers['anthropic-version'] || '2023-06-01', ...customHeaders(provider), ...authHeaders(provider, apiKey), ...agentHeader(provider) };
+      const headers = { 'content-type': 'application/json', 'anthropic-version': req.headers['anthropic-version'] || '2023-06-01', ...customHeaders(provider), ...authHeaders(provider, apiKey), ...agentHeader(provider), ...sessionHeader(req, provider) };
       if (keepsBetas(provider) && req.headers['anthropic-beta']) headers['anthropic-beta'] = req.headers['anthropic-beta'];
       const upUrl = anthropicUrl(provider.baseUrl, '/v1/messages');
       // speed 离了 beta 头也是 400
@@ -419,13 +471,14 @@ async function handle(req, res) {
       upBody = toGemini(out, provider, target, eff);
       upUrl = geminiUrl(provider.baseUrl, target.id, !!out.stream);    } else {
       upBody = openAIReasoning(toOpenAI(out, provider, target), target, eff);
+      if (oaiSpeed) upBody.model = speedModelId(upBody.model || target.id, oaiSpeed);
       // 额外请求体在 Anthropic 形状上合并过了；OpenAI 专属字段（如 reasoning、provider）也该能写进来——
       // 约定：额外请求体里的 openai 子对象原样并进翻译后的请求。
       const extraOai = out.openai && typeof out.openai === 'object' ? out.openai : null;
       if (extraOai) Object.assign(upBody, extraOai);
       upUrl = openaiUrl(provider.baseUrl, '/chat/completions');
     }
-    const headers = { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, apiKey), ...agentHeader(provider) };
+    const headers = { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, apiKey), ...agentHeader(provider), ...sessionHeader(req, provider) };
     const up = await upstreamFetch(provider, upUrl, { method: 'POST', headers, body: JSON.stringify(upBody) }, ac.signal);
     if (!up.ok) {
       const text = await up.text().catch(() => '');
@@ -442,7 +495,9 @@ async function handle(req, res) {
       return;
     }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-    const tr = gem ? new GeminiStream(target.id, { search: wantsSearch(out) }) : new OpenAIStream(target.id);
+    // 输入粗估只进 message_start，让 CLI 在回复进行中就有 token 数（见 OpenAIStream#start）
+    const inputEstimate = estimateInputTokens(out);
+    const tr = gem ? new GeminiStream(target.id, { search: wantsSearch(out), inputEstimate }) : new OpenAIStream(target.id, { inputEstimate });
     const dec = new TextDecoder();
     let buf = '', firstMs = 0;
     const flush = (line) => {
@@ -503,16 +558,17 @@ export async function providersProxyBase(owner) {
  * 给 CLI 子进程的环境变量：在 base（claudeEngineEnv 的结果或 process.env 副本）上改。
  * 去掉订阅 OAuth token（绝不能发给第三方）、指向本机代理、把后台小任务 / 子 agent 的模型别名映射到本服务。
  * effort = 这一轮的档位 id（'' = 没选，代理按模型默认档）；fast = 开 fast mode（调用方已按 customSupportsFast 门控）。
+ * speed = 这一轮的速度档（'standard' | 'fast' | 'ultrafast'，调用方已按 customSpeeds 算成生效档）；给了就以它为准，fast 只是老写法。
  * fast 由代理自己加 speed 与 beta 头：CLI 的 fast 判定要拿 env 里的 Key 去官方查组织额度，而这里给它的只是占位 Key，永远点不亮。
  */
 // owner = 这一轮是谁的（会话属主）。代理令牌必须按它算、不能按 provider.owner：成员用管理员共享的服务时 provider 是管理员那份，
 // 按 provider.owner 算就把管理员的令牌塞进成员 CLI 的环境变量里，成员能拿它摸到管理员没共享的服务。按成员算的令牌，
 // 代理那边只解析得到他自己的 + 管理员共享的（findProvider）。不传 = provider.owner（老调用方）。
-export async function providerEngineEnv(base, { provider, model, effort, fast = false, owner }) {
+export async function providerEngineEnv(base, { provider, model, effort, fast = false, speed = '', owner }) {
   const root = await providersProxyBase(owner || provider.owner);
   const env = { ...base };
   for (const k of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', '_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) delete env[k];
-  env.ANTHROPIC_BASE_URL = `${root}/p/${provider.id}/${effort || '-'}${fast ? '.f' : ''}/${encodeURIComponent(model.id)}`;
+  env.ANTHROPIC_BASE_URL = `${root}/p/${provider.id}/${effort || '-'}${speedSeg(speed || (fast ? 'fast' : 'standard'))}/${encodeURIComponent(model.id)}`;
   env.ANTHROPIC_API_KEY = 'bridge-local-proxy';   // 代理不认它，真 Key 只在代理里
   env.ANTHROPIC_DEFAULT_OPUS_MODEL = model.id;
   env.ANTHROPIC_DEFAULT_SONNET_MODEL = model.id;

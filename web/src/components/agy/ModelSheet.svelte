@@ -3,9 +3,13 @@
   // mode 由开口仪表（AgyGauge）打开：上半选模式，下半是上下文与额度明细（AgyUsageSection）。
   // 手机档底栏没有电脑芯片（放不下），它成了 mode 菜单里的一行「运行环境」：点开就地展开候选，选完即关。
   // 各自贴着自己的芯片弹出，选完即关，全部保持紧凑单行、不挂冗余说明字。
-  import { agy, fallbackAgyCaps, changeAgyConfig, setAgyDevice, refreshAgyStatus } from '../../lib/agy/store.svelte.js';
+  // effort 菜单：型号有速度档时（模型中心官方 OpenAI 服务上的外接型号），档位行下面隔一道线多一行只有图形的等分格：
+  //   空心闪电 Standard / 闪电 Fast / 双闪电 Ultrafast（lib/speedTier.js 的 speedSvg，四页共用；Material 的 bolt 两枚叠起来像 #，不用）；
+  //   当前格（生效的档）是选中底色，选完即关；档名只进 aria-label / title。样稿：bridge前端设计/未实装/speed-tier-demo（12-12 定稿）
+  import { agy, fallbackAgyCaps, changeAgyConfig, setAgyDevice, refreshAgyStatus, setAgySpeed } from '../../lib/agy/store.svelte.js';
   import { devices, loadDevices, thisDeviceId } from '../../lib/devices.svelte.js';
-  import { groupModels, extractThoughtOptions, extractModeOptions } from '../../lib/agy/logic.js';
+  import { groupModels, extractThoughtOptions, extractModeOptions, modelSpeedsOf, agySpeedOf } from '../../lib/agy/logic.js';
+  import { tiersOf, speedSvg, TIER_NAME } from '../../lib/speedTier.js';
   import { brandLogoOfSeries } from '../../lib/agy/composer-meta.js';
   import { t } from '../../lib/i18n.js';
   import BrandLogo from '../modelhub/BrandLogo.svelte';
@@ -29,6 +33,15 @@
   );
   const modeData = $derived(extractModeOptions(agy.configOptions, agy.modes, fb.modes));
   const activeMode = $derived(agy.mode || modeData.current);
+  // 速度档：能选哪几格看当前型号的 speeds；亮的是想要的档在这个型号上生效的那档
+  const speedTiers = $derived(tiersOf(modelSpeedsOf(activeModel, fb.models)));
+  const tierNow = $derived(agySpeedOf(activeModel, agy.speed, fb.models));
+  function pickSpeed(v) {
+    haptic('tick');
+    setAgySpeed(v);
+    if (pop) pop.close();
+    else onClose?.();
+  }
 
   // 选完走弹层自己的 close()：卡片缩回芯片 / 仪表再摘掉（container transform 的后半段）
   let pop = $state(null);
@@ -111,6 +124,17 @@
           {#if activeThought === opt.id}<span class="msr4 row-chk">check</span>{/if}
         </button>
       {/each}
+    {/if}
+    {#if speedTiers.length}
+      <div class="agy-menu-sep"></div>
+      <div class="ms-speed" role="radiogroup" aria-label="Speed">
+        {#each speedTiers as v (v)}
+          <button type="button" class="ms-sp" class:cur={tierNow === v} data-tier={v} role="radio"
+            aria-checked={tierNow === v} aria-label={TIER_NAME[v]} title={TIER_NAME[v]} onclick={() => pickSpeed(v)}>
+            <span class="ms-g">{@html speedSvg(v)}</span>
+          </button>
+        {/each}
+      </div>
     {/if}
   {:else if kind === 'device'}
     {@render deviceRows()}
@@ -203,6 +227,24 @@
   .ms-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--ag-on-faint); opacity: 0.5; }
   .ms-dot.on { background: var(--ag-ok); opacity: 1; }
   .ms-tag { font-size: 11.5px; color: var(--ag-on-faint); flex: none; }
+  /* 速度：一行等分的图形格，选中格用菜单当前行的底色；Fast / Ultrafast 是实心闪电，Ultrafast 两枚错叠 */
+  .ms-speed { display: flex; gap: 2px; padding: 2px 0 0; }
+  .ms-sp {
+    flex: 1 1 0;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font-size: 17px;
+    color: var(--ag-on-faint);
+    transition: background var(--ag-dur-micro) var(--ag-ease-std), color var(--ag-dur-micro) var(--ag-ease-std);
+  }
+  .ms-sp:hover { background: var(--ag-chip-hover); color: var(--ag-on-sub); }
+  .ms-sp.cur { background: var(--ag-active); color: var(--ag-on); }
+  .ms-g { display: grid; width: 1em; height: 1em; }
+  .ms-g :global(svg) { width: 100%; height: 100%; }
+  :global(.sheet) .ms-sp { height: 44px; font-size: 20px; }
   /* 运行环境：一行显示当前连的那台（淡字 + 在线点），点开在下面就地展开候选；候选缩进到与行名对齐 */
   .ms-env-val {
     flex: 0 1 auto;

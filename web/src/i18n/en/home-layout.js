@@ -7,6 +7,10 @@ export default {
   '在主页显示「{name}」': 'Show “{name}” on the home screen',
   '现在没有能摆上主页的入口': 'Nothing to put on the home screen right now',
   '按默认顺序摆，全部显示': 'Default order, everything shown',
+  // 原生壁纸（lib/nativeHome）
+  '原生渲染': 'Native rendering',
+  '月尘壁纸': 'Moondust wallpaper',
+  '原生渲染壁纸': 'Render the wallpaper natively',
   // 桌面设置搜索关键词
   '主页 Dock 图标 应用 排序 隐藏 更多 home': 'home screen dock icons apps order arrange hide more layout',
 

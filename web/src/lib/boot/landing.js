@@ -37,17 +37,6 @@ export function land({ cx, cy }) {
   const off = (p, amt) => `translate(${((cx - p.x) * amt).toFixed(2)}px, ${((cy - p.y) * amt).toFixed(2)}px)`;
   const dist = (p) => Math.hypot(p.x - cx, p.y - cy);
 
-  // —— 手机 / 网页主页：入口方块 ——
-  for (const en of document.querySelectorAll('.home .grid .entry')) {
-    const p = center(en);
-    if (!p.ok) continue;
-    const d = Math.min(45, dist(p) * 0.14);
-    end = Math.max(end, run(en, [{ transform: `${off(p, 0.07)} scale(.93)` }, { transform: 'none' }], { duration: SP.place.duration, delay: d, easing: SP.place.easing }));
-    fade(en.querySelector('.tile'), d);
-    const ico = en.querySelector('.ico');
-    run(ico, [{ scale: '.88' }, { scale: '1' }], { duration: SP.glyph.duration, delay: d + 18, easing: SP.glyph.easing });
-    for (const x of [ico, en.querySelector('.lbl'), en.querySelector('.badge')]) fade(x, d + 18, 140);
-  }
   // 右上账户胶囊：透明度由它自己按 ui.booted 淡入（容器里有液态玻璃，不能在容器上叠透明度），这里只给位移
   const pill = document.querySelector('.home .plabel');
   const lc = document.querySelector('.home .lc-fade');
@@ -56,15 +45,16 @@ export function land({ cx, cy }) {
     if (p.ok) run(lc, [{ transform: off(p, 0.05) }, { transform: 'none' }], { duration: SP.place.duration, delay: 50, easing: SP.place.easing });
   }
 
-  // —— 桌面主页：Dock ——
-  const dock = document.querySelector('.dh .dock');
+  // —— Dock：桌面主页 .dh .dock；手机 / 网页主页 .home .mdock（12-05 起也是底部 Dock，玻璃画在条自己身上或条里的画布上）——
+  const dock = document.querySelector('.dh .dock, .home .mdock');
   if (dock) {
     const p = center(dock);
     const t0 = 0;
     const slab = [{ transform: `${off(p, 0.06)} scale(.97)` }, { transform: 'none' }];
     const so = { duration: SP.slab.duration, delay: t0, easing: SP.slab.easing };
     run(dock, slab, so);
-    if (dock.classList.contains('domglass')) fade(dock, t0, 160);   // DOM 玻璃：玻璃就在它身上，透明度加在它自己
+    // DOM 玻璃 / 手机 Dock：玻璃就在它身上（或画在它里面的画布上），透明度加在它自己
+    if (dock.classList.contains('domglass') || dock.classList.contains('mdock')) fade(dock, t0, 160);
     const fgd = document.querySelector('.dh .fgd');                 // Figma 玻璃画在 Dock 外面的画布上，跟着一起动
     if (fgd) { run(fgd, slab, so); fade(fgd, t0, 160); }
     end = Math.max(end, t0 + SP.slab.duration);
@@ -86,6 +76,20 @@ export function land({ cx, cy }) {
     const d = Math.min(50, dist(p) * 0.14);
     run(phc, [{ transform: off(p, 0.06) }, { transform: 'none' }], { duration: SP.place.duration, delay: d, easing: SP.place.easing });
     for (const c of phc.querySelectorAll('.phc-card')) fade(c, d);
+    end = Math.max(end, d + SP.place.duration);
+  }
+
+  // —— 协作通览（两种主页都有；没有工作组在活动时这一层不存在）：位移给容器，透明度逐块给（块是玻璃 / 磨砂；一叠里叠在后面的不算）——
+  for (const ov of document.querySelectorAll('.collab-home > .ov')) {
+    // 容器从账户胶囊下面一直铺到 Dock 上沿，卡只占贴着 Dock 的那一截：离门心多远按卡实际占的那一块算
+    const cards = [...ov.querySelectorAll('.slot:not(.back) > .nc, .peek.on')];
+    const rs = cards.map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    if (!rs.length) continue;
+    const p = { x: (Math.min(...rs.map((r) => r.left)) + Math.max(...rs.map((r) => r.right))) / 2,
+                y: (Math.min(...rs.map((r) => r.top)) + Math.max(...rs.map((r) => r.bottom))) / 2 };
+    const d = Math.min(50, dist(p) * 0.14);
+    run(ov, [{ transform: off(p, 0.06) }, { transform: 'none' }], { duration: SP.place.duration, delay: d, easing: SP.place.easing });
+    for (const c of cards) fade(c, d);
     end = Math.max(end, d + SP.place.duration);
   }
 

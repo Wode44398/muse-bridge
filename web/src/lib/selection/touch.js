@@ -1,6 +1,10 @@
 // 触屏长按选中：在正文区（.sel-text；Codex 的 iframe 里是消息节点）整套接管系统的长按选字，换成和电脑端同一种墨，
 // 外加一对自绘选择柄、拖动时的放大镜、松手后的横排工具条。系统的选择柄和浮条网页改不了样子，所以选区不进浏览器，
-// 用一对文本位置自己记（words.js）。输入框、代码编辑器、终端、文档阅读器（有自己调过的长段护栏）照旧用系统的。
+// 用一对文本位置自己记（words.js）。输入框、代码编辑器、终端照旧用系统的。
+//
+// 有自己的选区模型的编辑器（md 编辑器）也可以接进来：在它的内容根上标 data-sel-touch，并挂一个适配器 el.__selTouch
+// （接口见下面 adapter 一节）。这时选区以编辑器的状态为准，这里的一对文本位置只是它在当前 DOM 里的投影——
+// 编辑器重画了 DOM（虚拟滚动、标记显隐）就从状态重新取，不会因为节点被换掉而丢选区。
 //
 // 不接管的情况：iOS（没有真机验过，系统选择照旧）；设置里打开了「使用系统的文字选择」；安卓读屏（TalkBack）开着。
 //
@@ -14,7 +18,7 @@ import { Ink } from './engine.js';
 import { measure } from './measure.js';
 import { findHost, skinOf, backdropOf, themeOf, bgOf, layerFor, RADIUS } from './host.js';
 import { caretAt, wordAt, elRange, cmp, mkRange, alive } from './words.js';
-import { createHandles, mountHandles, handleOf, grab, showHandles, hideHandles, stepHandles } from './handles.js';
+import { createHandles, mountHandles, handleOf, grab, passHandles, showHandles, hideHandles, stepHandles } from './handles.js';
 import { createLoupe, showLoupe, hideLoupe, stepLoupe } from './loupe.js';
 import { showBar, hideBar, confirmBar, barContains, barOn } from './touchbar.js';
 import { rangeToMd } from './markdown.js';
@@ -29,6 +33,22 @@ const URL_RE = /https?:\/\/[^\s<>"'）)】]+/;
 const REDUCE = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const elOf = (n) => (n && n.nodeType === 3 ? n.parentElement : n);
 let active = null;   // 有触屏选区的那个文档（全局只有一处选区）
+const states = new WeakMap();   // 文档 → 它的触屏状态（给编辑器适配器回调用）
+
+// ── 编辑器适配器（el.__selTouch）──
+// 位置用编辑器自己的文档位置（整数）；s / e 是它在当前 DOM 里的文本位置 { n, o }（按渲染出来的那一段夹过）。
+//   select(s, e)          长按落定：把这两个文本位置之间选中 → { s, e, from, to }，选不了返回 null
+//   setRange(anchor, head) 按文档位置改选区（head 是手指带着的那一头）→ { s, e, from, to } | null
+//   range()               编辑器此刻的选区 → { s, e, from, to }；没有选区返回 null
+//   posAt(pt)             文本位置 → 文档位置
+//   all()                 全选 → { s, e, from, to } | null
+//   items(api)            工具条条目；api = { confirmed(label), clear(), selectAll() }
+//   keep(target)          点在编辑器自己的浮层上（格式条、菜单）：不算「点别处」，选区留着给那个按钮用
+//   shell()               放大镜克隆内容时，祖先空壳套到哪一层为止（编辑器的样式挂在滚动容器之外的祖先上）
+//   on() / drop(collapse) 墨出现 / 收掉（collapse：顺手把编辑器的选区收成光标）
+const adOf = (zone) => (zone && zone.__selTouch) || null;
+// 编辑器里自带输入的小部件（表格格子、属性面板）和整块渲染的部件不接管：它们的字对不上文档位置
+const ED_SKIP = 'input, textarea, select, button, [contenteditable="false"], [contenteditable="plaintext-only"], [data-sel-ink-off]';
 
 let a11yAt = -1e9, a11yVal = false;
 function a11yOn() {
@@ -76,7 +96,7 @@ export function touchGuard(node) {
 function stateFor(doc, opts) {
   const T = {
     doc, win: doc.defaultView, skin: opts.skin || '', frame: opts.frame || null,
-    inks: new Set(), ink: null, s: null, e: null, w0: null, side: 'e',
+    inks: new Set(), ink: null, s: null, e: null, w0: null, side: 'e', ad: null, zoneAd: false,
     host: null, layer: null, zskin: 'bridge', theme: 'dark', bg: '#000',
     phase: 'idle', press: null, drag: null, finger: null, auto: 0, autoAcc: 0,
     H: createHandles(doc), L: createLoupe(doc), raf: 0, last: 0, watch: null, remeasureRaf: 0, check: 0, scrollT: 0, gen: 0,
@@ -92,7 +112,10 @@ function frameOffset(T) {
   return { x: r.left + T.frame.clientLeft, y: r.top + T.frame.clientTop };
 }
 function zoneOf(T, el) {
-  if (!el || !el.closest || el.closest(NO_TOUCH)) return null;
+  if (!el || !el.closest) return null;
+  const ed = el.closest('[data-sel-touch]');
+  if (ed) { const skip = el.closest(ED_SKIP); return skip && ed.contains(skip) ? null : ed; }
+  if (el.closest(NO_TOUCH)) return null;
   return T.skin === 'codex' ? el.closest('[data-message-author-role]') : el.closest('.sel-text');
 }
 const inHost = (T, pt) => !!(pt && zoneOf(T, pt.n.parentElement) && findHost(pt.n.parentElement) === T.host);
@@ -149,7 +172,7 @@ function loop(T, now) {
     if (ed) {
       const pos = which === 's' ? T.s : T.e, live = pos && alive(pos);
       const root = live ? zoneOf(T, pos.n.parentElement) || pos.n.parentElement : null;
-      stepLoupe(T.L, { edge: ed[which], which, pos: live ? pos : null, finger: T.finger, root, host: T.host,
+      stepLoupe(T.L, { edge: ed[which], which, pos: live ? pos : null, finger: T.finger, root, host: (T.ad && T.ad.shell()) || T.host,
         layer: T.layer, inks: T.inks, dt, reduce, vis: visOf(T) });
     }
     act = true;
@@ -158,18 +181,36 @@ function loop(T, now) {
   T.raf = act ? T.win.requestAnimationFrame((n) => loop(T, n)) : 0;
 }
 
+// 选区的两个文本位置还作数吗。编辑器里以它的状态为准，每次都重新取（DOM 可能刚被它重画过）
+function fresh(T) {
+  if (!T.s) return false;
+  if (T.ad) {
+    const r = T.ad.range();
+    if (!r) return false;
+    T.s = r.s; T.e = r.e;
+    return true;
+  }
+  return alive(T.s) && alive(T.e);
+}
+
 // ── 版面变了（流式输出撑开、窗口转屏、内容被换掉）：重新量，直接落位 ──
 function remeasure(T) {
   if (T.remeasureRaf) return;
   T.remeasureRaf = T.win.requestAnimationFrame(() => {
     T.remeasureRaf = 0;
     if (!T.s || !T.ink) return;
-    if (!alive(T.s) || !alive(T.e) || !T.host.isConnected) { clear(T); return; }
+    if (!T.host.isConnected) { clear(T); return; }
+    if (!fresh(T)) { clear(T, false); return; }
     const layer = layerFor(T.host);
     if (layer !== T.layer) { T.layer = layer; for (const i of T.inks) i.svg = layer; }
     mountHandles(T.H, layer.parentNode, T.zskin, T.theme);
     const ms = measure(mkRange(T.s, T.e), layer.getBoundingClientRect());
-    if (!ms.length) { clear(T); return; }
+    if (T.ad) T.L.src = null;   // 放大镜里的克隆跟着重做（编辑器可能刚重画过这几行）
+    if (!ms.length) {
+      // 编辑器只画视口附近的行：选区整个滚到了没画出来的地方，墨先收着、选区还在，滚回来再量
+      if (T.ad) { T.ink.set([]); T.ink.snap(); kick(T); return; }
+      clear(T); return;
+    }
     T.ink.set(ms);
     T.ink.snap();
     kick(T);
@@ -188,7 +229,8 @@ function watch(T) {
   clearInterval(T.check);
   T.check = setInterval(() => {
     if (!T.s) return;
-    if (!T.host.isConnected || !T.host.getClientRects().length || !alive(T.s) || !alive(T.e) || T.doc.visibilityState === 'hidden') clear(T);
+    if (!T.host.isConnected || !T.host.getClientRects().length || T.doc.visibilityState === 'hidden') clear(T);
+    else if (!fresh(T)) clear(T, false);
   }, 600);
 }
 function unwatch(T) {
@@ -207,14 +249,19 @@ function updateInk(T) {
   kick(T);
 }
 
-function clear(T) {
+// collapse：编辑器里顺手把它的选区收成光标（选区是它自己先没的——打字替换掉、撤销——就不必）
+function clear(T, collapse = true) {
   T.gen++;
+  const ad = T.ad;
+  T.ad = null;
+  if (ad) try { ad.drop(collapse); } catch {}
   if (T.press) cancelPress(T);
   if (T.ink) { T.ink.exit(); T.ink = null; }
   const reduce = REDUCE();
   hideHandles(T.H, reduce);
   hideLoupe(T.L, reduce);
   grab(T.H, '', false);
+  passHandles(T.H, false);
   if (active === T) { hideBar(); active = null; }
   T.s = T.e = T.w0 = null;
   T.phase = 'idle';
@@ -256,19 +303,33 @@ function commit(T) {
   T.anchorKey = '';
   hideBar();
   hideLoupe(T.L, true);
-  T.s = p.word.s; T.e = p.word.e; T.w0 = p.word; T.side = 'e';
+  // 编辑器：先把这个词写进它的选区，再按它重画之后的 DOM 取回两个位置
+  const ad = adOf(zoneOf(T, p.word.s.n.parentElement));
+  let sel = p.word, w0 = p.word;
+  if (ad) {
+    const r = ad.select(p.word.s, p.word.e);
+    if (!r) { cancelPress(T); return; }
+    sel = r; w0 = { from: r.from, to: r.to };
+  }
+  if (T.ad && T.ad !== ad) try { T.ad.drop(true); } catch {}
+  T.ad = ad;
+  if (ad) ad.on();
+  T.s = sel.s; T.e = sel.e; T.w0 = w0; T.side = 'e';
   const z = zoneCtx(T, T.s.n.parentElement);
   Object.assign(T, { host: z.host, layer: z.layer, zskin: z.skin, theme: z.theme, bg: z.bg });
   mountHandles(T.H, z.layer.parentNode, z.skin, z.theme);
   const lr = z.layer.getBoundingClientRect();
-  if (p.charge && p.charge.svg === z.layer && !p.charge.exiting) { T.ink = p.charge; T.ink.mode = 'word'; T.ink.alphaT = null; }
-  else {
+  if (p.charge && p.charge.svg === z.layer && !p.charge.exiting) {
+    T.ink = p.charge; T.ink.mode = 'word'; T.ink.alphaT = null;
+    if (ad) T.ink.set(measure(mkRange(T.s, T.e), lr));   // 编辑器写选区时可能重画了这一行（标记收起），按新版面再量一次
+  } else {
     if (p.charge) p.charge.exit();
     T.ink = newInk(T, z.layer, z.skin, 'word', { ox: p.x - lr.left, oy: p.y - lr.top });
     T.ink.set(measure(mkRange(T.s, T.e), lr));
   }
   p.charge = null;
   T.phase = 'extend';
+  passHandles(T.H, true);
   active = T;
   haptic('click');
   const g = T.gen;
@@ -282,6 +343,20 @@ function extendTo(T, x, y) {
   const pt = caretAt(T.doc, x, y);
   if (!inHost(T, pt)) return;
   const w = wordAt(T.doc, pt, x) || { s: pt, e: pt }, w0 = T.w0;
+  if (T.ad) {
+    const a = T.ad.posAt(w.s), b = T.ad.posAt(w.e), cur = T.ad.range();
+    let from, to, sd;
+    if (a >= w0.from) { from = w0.from; to = Math.max(b, w0.to); sd = 'e'; } else { from = a; to = w0.to; sd = 's'; }
+    if (!cur || (cur.from === from && cur.to === to)) return;
+    const r = sd === 'e' ? T.ad.setRange(from, to) : T.ad.setRange(to, from);
+    if (!r) return;
+    T.s = r.s; T.e = r.e; T.side = sd;
+    haptic('tick');
+    if (from !== w0.from || to !== w0.to) showLoupe(T.L, T.layer.parentNode, T.layer, T.bg, REDUCE());
+    else hideLoupe(T.L, REDUCE());
+    updateInk(T);
+    return;
+  }
   let s, e, side;
   if (cmp(w.s, w0.s) >= 0) { s = w0.s; e = cmp(w.e, w0.e) > 0 ? w.e : w0.e; side = 'e'; }
   else { s = w.s; e = w0.e; side = 's'; }
@@ -300,6 +375,9 @@ function startDrag(T, which, x, y, id) {
   T.phase = 'drag';
   T.autoAcc = 0;
   grab(T.H, which, true);
+  // 拖着的时候两枚柄都不接触摸：取字点就在被拖那枚柄的触摸范围里（它从行底往下伸出 36px），不放开的话
+  // 取字取到的是柄自己，选区不动；要等手指拖出这一截才动，一动就跳过一两行。这一轮触摸已经认定了目标，放开不影响它
+  passHandles(T.H, true);
   hideBar(true);
   showLoupe(T.L, T.layer.parentNode, T.layer, T.bg, REDUCE());
   kick(T);
@@ -322,6 +400,22 @@ function dragTo(T, x, y) {
   }
   const pt = caretAt(T.doc, px, py);
   if (!inHost(T, pt)) return;
+  if (T.ad) {
+    const cur = T.ad.range();
+    if (!cur) return;
+    const pos = T.ad.posAt(pt);
+    let from = cur.from, to = cur.to, which = d.which;
+    if (which === 'e') { if (pos > from) to = pos; else if (pos < from) { to = from; from = pos; which = 's'; } else return; }
+    else if (pos < to) from = pos; else if (pos > to) { from = to; to = pos; which = 'e'; } else return;
+    if (from === cur.from && to === cur.to) return;
+    const r = which === 'e' ? T.ad.setRange(from, to) : T.ad.setRange(to, from);
+    if (!r) return;
+    swapHand(T, which);
+    T.s = r.s; T.e = r.e;
+    softTick();
+    updateInk(T);
+    return;
+  }
   const fixed = d.which === 'e' ? T.s : T.e, c = cmp(pt, fixed);
   if (c === 0) return;
   let s = T.s, e = T.e;
@@ -353,6 +447,7 @@ function stepAuto(T, dt) {
 }
 function endDrag(T) {
   grab(T.H, '', false);
+  passHandles(T.H, false);
   T.drag = null;
   T.auto = 0;
   T.phase = 'sel';
@@ -413,10 +508,10 @@ function confirmed(T, label) {
 }
 
 function selectAll(T) {
-  const z = zoneOf(T, T.s.n.parentElement), r = z && elRange(z);
+  const z = zoneOf(T, T.s.n.parentElement), r = T.ad ? T.ad.all() : z && elRange(z);
   if (!r) return;
   const old = T.ink, obb = old && old.bbox();
-  T.s = r.s; T.e = r.e; T.w0 = { s: r.s, e: r.e };
+  T.s = r.s; T.e = r.e; T.w0 = T.ad ? { from: r.from, to: r.to } : { s: r.s, e: r.e };
   // 在已有的那块墨上逐行漫开：同一行沿用它此刻的样子
   const ink = newInk(T, T.layer, T.zskin, 'all', { ox: null, oy: obb ? (obb.t + obb.b) / 2 : null, inherit: old ? old.lines : null });
   if (old) { old.g.remove(); T.inks.delete(old); }
@@ -427,6 +522,7 @@ function selectAll(T) {
 }
 
 function itemsFor(T) {
+  if (T.ad) return T.ad.items({ confirmed: (label) => confirmed(T, label), clear: () => clear(T), selectAll: () => selectAll(T) });
   const r = mkRange(T.s, T.e), text = textOf(r), el = T.s.n.parentElement, skin = T.zskin;
   const ctx = { el, skin, range: r, text };
   const out = [];
@@ -458,12 +554,13 @@ function onSelection(T, x, y) {
 
 function onStart(T, e) {
   if (barContains(e.target)) return;
+  if (T.ad && T.ad.keep(e.target)) { cancelPress(T); return; }
   if (e.touches.length > 1) { cancelPress(T); if (T.drag) endDrag(T); return; }
   const tc = e.changedTouches[0], x = tc.clientX, y = tc.clientY;
   T.finger = { x, y };
   T.touchAt = performance.now();
   T.zoneTouch = false;
-  if (T.s && (!alive(T.s) || !alive(T.e))) clear(T);
+  if (T.s && !fresh(T)) clear(T, false);
   const hw = handleOf(e.target);
   if (hw && T.s) { cancelPress(T); startDrag(T, hw, x, y, tc.identifier); return; }
   const target = elOf(e.target);
@@ -474,6 +571,7 @@ function onStart(T, e) {
   cancelPress(T);
   T.press = { x, y, id: tc.identifier, t0: performance.now(), word, onSel: !!(T.s && onSelection(T, x, y)), charge: null, t1: 0, t2: 0 };
   T.zoneTouch = !!word;
+  T.zoneAd = !!adOf(z);
   if (word) {
     T.press.t1 = setTimeout(() => startCharge(T), CHARGE_MS);
     T.press.t2 = setTimeout(() => commit(T), LONG_MS);
@@ -507,6 +605,7 @@ function onEnd(T, e) {
   if (T.phase === 'extend') {
     T.press = null;
     T.phase = 'sel';
+    passHandles(T.H, false);
     hideLoupe(T.L, REDUCE());
     placeBar(T, true);
     if (e.cancelable) e.preventDefault();   // 长按松手不再派发点击（落在链接上也不跳转）
@@ -524,8 +623,20 @@ function onEnd(T, e) {
   clear(T);   // 点别处：取消（这一下点击照常生效）
 }
 
+// 编辑器的选区或版面变了（打字、撤销、菜单命令、虚拟滚动重画）：有墨就按它的新状态重新量；选区没了墨跟着收
+export function refreshTouchSelection(zone) {
+  const T = zone && states.get(zone.ownerDocument);
+  if (T && T.ad && T.ad === adOf(zone) && T.s) remeasure(T);
+}
+// 编辑器卸载：墨、柄、工具条一起收
+export function dropTouchSelection(zone) {
+  const T = zone && states.get(zone.ownerDocument);
+  if (T && T.ad && T.ad === adOf(zone)) clear(T, false);
+}
+
 export function attachTouch(doc, opts = {}) {
   const T = stateFor(doc, opts);
+  states.set(doc, T);
   const win = T.win;
   doc.addEventListener('touchstart', (e) => onStart(T, e), { passive: true, capture: true });
   doc.addEventListener('touchmove', (e) => onMove(T, e), { passive: true, capture: true });
@@ -535,8 +646,16 @@ export function attachTouch(doc, opts = {}) {
   doc.addEventListener('contextmenu', (e) => {
     if (T.press?.word || T.phase === 'extend' || T.drag || handleOf(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
+  // 长按时浏览器还会补一发 mousedown（当成右键按下：先聚焦，再弹菜单）。编辑器收到它会把光标挪到按下的位置，
+  // 刚选好的词就没了。手指还按着的时候来的 mousedown 只能是这一发（点一下的那发在抬手之后），拦在编辑器前面
+  doc.addEventListener('mousedown', (e) => {
+    if (T.zoneAd && (T.press?.word || T.phase === 'extend')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   doc.addEventListener('selectstart', (e) => {
-    if (T.zoneTouch && performance.now() - T.touchAt < 1500 && takeoverOn()) e.preventDefault();
+    if (!T.zoneTouch || !takeoverOn()) return;
+    // 编辑器里只拦手指还按着的那一段（长按时浏览器自己要选词、带出系统选择柄）：点一下落光标也是一次 selectstart，
+    // 它在抬手之后才来，拦了光标就挪不动
+    if (T.zoneAd ? !!(T.press?.word || T.phase === 'extend') : performance.now() - T.touchAt < 1500) e.preventDefault();
   }, true);
   // 滑动时工具条先让开，停下 220ms 后回来
   doc.addEventListener('scroll', () => {

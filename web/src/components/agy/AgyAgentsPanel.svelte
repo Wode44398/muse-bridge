@@ -24,6 +24,7 @@
     findSwarmMemberByConvId,
   } from '../../lib/agy/swarm.svelte.js';
   import { t, tc } from '../../lib/i18n.js';
+  import { pushBackLayer } from '../../lib/nav.js';
   import { cronLabel, timerMs, fmtSpan, fmtLeft, BG_STALL_MS } from '../../lib/agy/run-status.js';
   import AgyAgentDots from './AgyAgentDots.svelte';
   import AgyAgentTranscript from './AgyAgentTranscript.svelte';
@@ -59,6 +60,9 @@
   let flashId = $state('');
 
   const topAgentId = $derived(agyDock.agentStack.length ? agyDock.agentStack[agyDock.agentStack.length - 1] : '');
+  // 系统返回：人在卡里一层层点进去的转录，一层层退回来；从对话里直接点开的那一层不算（那该回对话，由工作区那一层收）
+  const drilled = $derived(agyDock.agentStack.length > (agyDock.agentBase || 0));
+  $effect(() => { if (drilled) return pushBackLayer(popAgyAgentTranscript, { name: 'agy-agent-transcript' }); });
   const topSwarmMember = $derived(topAgentId ? findSwarmMemberByConvId(topAgentId) : null);
   const topAgent = $derived(topAgentId ? findSubagentInStore(topAgentId) : null);
 
@@ -368,7 +372,7 @@
       {/if}
     </span>
     {#if !running}
-      <span class="ag-bg-st" title={tk.status === 'lost' ? t('bridge 或 Antigravity 重启时这个任务还没跑完') : ''}>{tk.status === 'error' ? t('出错') : tk.status === 'lost' ? t('已中断') : t('已结束')}</span>
+      <span class="ag-bg-st" title={tk.status === 'lost' ? t('bridge 或 Antigravity 重启时这个任务尚未完成') : ''}>{tk.status === 'error' ? t('出错') : tk.status === 'lost' ? t('已中断') : t('已结束')}</span>
     {/if}
   </div>
 {/snippet}

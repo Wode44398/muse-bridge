@@ -1,6 +1,28 @@
 // 一轮的事件映射：协议客户端的回调 / 原始通知 → bridge SSE 事件（字段见方案第十五节，只加不改名）。
 
 import path from 'node:path';
+import { recordStep } from '@bridge/core/collab/step.mjs';   // 协作在跑表的「最近一步」（O(1)，推送由协作内核限频）
+import { runFileChange } from '../../tools/turn-hooks.mjs';
+import { codexStepMeta } from './step-act.mjs';   // 最近一步的结构化活动 { act, obj }（前端落地方案 S2）
+
+// 一个工具条目 → 在跑表里的一句话（只取看得懂的那一点，不带输出）
+export function codexStepText(t) {
+  if (!t || typeof t !== 'object') return '';
+  switch (t.kind) {
+    case 'command': return `运行：${String(t.command || '').replace(/\s+/g, ' ')}`;
+    case 'file_change': { const p = Array.isArray(t.changes) && t.changes[0] ? String(t.changes[0].path || '') : ''; return p ? `改文件：${path.basename(p)}${t.changes.length > 1 ? ` 等 ${t.changes.length} 个` : ''}` : '改文件'; }
+    case 'mcp': return `${t.server || 'mcp'}.${t.tool || ''}`;
+    case 'dynamic_tool': case 'bridge_tool': return String(t.tool || t.name || '工具');
+    case 'web_search': return `搜索：${t.query || ''}`;
+    case 'todo': return '更新计划';
+    case 'collab_agent': case 'subagent': return '子 agent';
+    case 'image_generation': return '生成图片';
+    case 'image_view': return '看图';
+    case 'review': return '代码审查';
+    case 'compaction': return '压缩上下文';
+    default: return String(t.kind || '工具');
+  }
+}
 
 /** 原始通知里要单独转成 SSE 的那几种（其余由 turn.mjs 已映射成 text / reasoning / tool 等）。 */
 export function notificationEvent(method, params, state) {
@@ -42,11 +64,14 @@ export function notificationEvent(method, params, state) {
 
 /**
  * runTurn 的回调集合。
- * @param {{ send:(ev:object)=>void, gen:any, cwd:string, artifacts:any, meta:object, onThread:(id:string)=>void }} o
- *   meta：session 事件里带的 model / effort / serviceTier / accountId
+ * @param {{ send:(ev:object)=>void, gen:any, cwd:string, artifacts:any, meta:object, onThread:(id:string)=>void, ctx?:object }} o
+ *   meta：session 事件里带的 model / effort / serviceTier / accountId；
+ *   ctx：这一轮的身份——改文件条目完成时交给 onCodexFileChange 的钩子（共用记忆的即时回执）；不给就不调
  */
-export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread }) {
+export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx = null }) {
   const state = { acc: '', sessionSent: false, threadSeen: null, lastDiff: null };
+  // 协作在跑表：这一轮所用型号（认领 Codex 自己续跑的轮时 meta 不带型号，就不记）
+  try { if (meta && meta.model) gen.collabModel = String(meta.model); } catch {}
   const callbacks = {
     onSession: (tid) => {
       state.sessionSent = true;
@@ -56,22 +81,25 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread }) {
       send({ type: 'session', sessionId: tid, ...meta });
     },
     onTurnStarted: (turnId) => { gen.turnId = turnId; send({ type: 'turn', sessionId: gen.sessionId, turnId }); },
-    onText: (d) => { state.acc += d; send({ type: 'text', text: d }); },
+    onText: (d) => { state.acc += d; send({ type: 'text', text: d }); recordStep(gen, 'write', null, gen.ctxKey); },
     onUsage: (contextUsage) => send({ type: 'context-usage', sessionId: gen.sessionId, contextUsage }),
     onCommentary: (d, m = {}) => send({ type: 'commentary', itemId: m.itemId || '', text: d }),
-    onThinking: (d, m = {}) => send({ type: 'reasoning', itemId: m.itemId || '', summaryIndex: m.summaryIndex ?? 0, text: d }),
+    onThinking: (d, m = {}) => { send({ type: 'reasoning', itemId: m.itemId || '', summaryIndex: m.summaryIndex ?? 0, text: d }); recordStep(gen, 'think', null, gen.ctxKey); },
     onTool: (t) => {
       artifacts.noteTool(t);
       // Plan 模式的回答就是一份计划（plan item），正文为空：留着它当这一轮的结果
       if (t?.kind === 'todo' && typeof t.text === 'string' && t.text.trim()) state.planText = t.text;
       const publicTool = t?.kind === 'dynamic_tool' || t?.kind === 'bridge_tool' ? { ...t, contentItems: undefined } : t;
       send({ type: 'tool', tool: publicTool });
+      if (t && t.status !== 'completed') recordStep(gen, 'tool', codexStepText(t), gen.ctxKey, codexStepMeta(t));
       // 改文件落盘 → fs 事件：打开中的文档预览实时跟盘（与 Claude 页同一事件形状）
       if (t?.kind === 'file_change' && t.status === 'completed') {
         for (const ch of (Array.isArray(t.changes) ? t.changes : [])) {
           const p = ch && ch.path ? String(ch.path) : '';
           if (p) send({ type: 'fs', path: path.isAbsolute(p) ? p : path.resolve(cwd, p) });
         }
+        // 补丁已经落盘的这一刻（活的轮才经过这里：通知只派给在跑的轮，恢复线程时不重放历史）：交给轮边界钩子，共用记忆据此即时报回执
+        if (ctx) { try { runFileChange(ctx, gen, t); } catch {} }
       }
     },
     onNotification: (method, params) => {

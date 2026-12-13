@@ -59,6 +59,24 @@ test('协调者白名单：补回看 / 问 / 查、只读命令与会话工具�
   assert.equal(PM.stripCoordinatorEnv(same), same);
 });
 
+test('协调者白名单（协作第 4 期 7.4）：bridge:true 才补 mcp__bridge__call；不给时与以前逐字相同', () => {
+  const base = PM.coordinatorTools({ viz: ['mcp__visualize__read_me'] });
+  assert.ok(!base.includes('mcp__bridge__call'));
+  assert.deepEqual(PM.coordinatorTools({ viz: ['mcp__visualize__read_me'], bridge: false }), base);
+  const withBridge = PM.coordinatorTools({ viz: ['mcp__visualize__read_me'], bridge: true });
+  assert.deepEqual(withBridge, [...base, 'mcp__bridge__call']);
+  assert.equal(PM.COORD_BRIDGE_TOOL, 'mcp__bridge__call');
+});
+
+test('项目说明与协作空间「先问我」（协作第 4 期 7.5）：直接开的项目在开着「先问我」的协作空间里改口；项目本身先问时不变；空间外逐字不变', () => {
+  const plain = PM.projectNudge();
+  assert.equal(PM.projectNudge({ collabAsk: false }), plain);
+  const ask = PM.projectNudge({ collabAsk: true });
+  assert.match(ask, /开讨论串由用户在卡上确认（这个文件夹开着「先问我」）/);
+  assert.doesNotMatch(ask, /用户已经同意由你直接开/);
+  assert.equal(PM.projectNudge({ askFirst: true, collabAsk: true }), PM.projectNudge({ askFirst: true }));
+});
+
 test('上限：项目对话累计讨论串放宽到 30（普通会话 8），每天新开到上限就开不了', () => {
   recordChatPrefs(ctx, P, { shape: 'project' });
   for (let i = 1; i <= 8; i++) { addLink(ctx, uuid(100 + i), { parent: P, title: 't' + i }); addLink(ctx, uuid(200 + i), { parent: N, title: 'n' + i }); }

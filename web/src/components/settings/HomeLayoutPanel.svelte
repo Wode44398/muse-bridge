@@ -26,6 +26,7 @@
   import { SI } from '../../lib/settingsIcons.js';
   import { DUR, bezier, reduced } from '../../lib/motion.js';
   import Toggle from '../ios27/Toggle.svelte';
+  import { nh, NH_AVAIL, setNativeHome } from '../../lib/nativeHome.svelte.js';
   import DGroup from '../../desktop/kit/DGroup.svelte';
   import DRow from '../../desktop/kit/DRow.svelte';
   import DSwitch from '../../desktop/kit/DSwitch.svelte';
@@ -93,6 +94,18 @@
   {/if}
 {:else}
   <div class="hl">
+    {#if NH_AVAIL}
+      <!-- 原生壁纸（lib/nativeHome）：月尘壁纸与 Dock / 胶囊玻璃由 App 直接绘制；关掉回到网页层绘制 -->
+      <p class="ghead">{t('壁纸')}</p>
+      <div class="ig">
+        <div class="r">
+          <span class="r-main">
+            <span class="r-tx"><span class="r-nm">{t('原生渲染')}</span><span class="r-sub">{t('月尘壁纸')}</span></span>
+            <Toggle checked={nh.pref} onchange={() => setNativeHome(!nh.pref)} label={t('原生渲染壁纸')} />
+          </span>
+        </div>
+      </div>
+    {/if}
     <p class="ghead">{t('主页上的入口')}</p>
     <div class="ig">
       {#each list as e, i (e.key)}

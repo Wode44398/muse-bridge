@@ -55,6 +55,41 @@ export function pushToBridge(payload: { title: string; message: string; sessionI
   return true;
 }
 
+// 其它回报（跨 agent 协作的会话状态 session.state，见 bridge-collab.ts）：同一条通道、同样 fire-and-forget。
+// 返回是否真的发了（没接 bridge 的独立 dimensio 返回 false）。
+export function sendBridgeEvent(event: string, payload: Record<string, unknown>): boolean {
+  const ch = channel();
+  if (!ch) return false;
+  void fetch(ch.api + "/agent/events", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${ch.secret}`, "Content-Type": "application/json", "X-Bridge-Agent": "dimensio" },
+    body: JSON.stringify({ event, payload }),
+    redirect: "error",
+    signal: AbortSignal.timeout(3000),
+  }).catch(() => {});
+  return true;
+}
+
+// 同一条通道，但要知道送没送到（共用记忆的即时回执：送到了，轮末那一条就不再补报它；bridge 重启 / 卡住 / 老 bridge 回 400 →
+// false，轮末照旧补报、记成不确定）。3 秒时限，不重试、不排队；绝不抛。没接 bridge 的独立 dimensio → false。
+export async function deliverBridgeEvent(event: string, payload: Record<string, unknown>): Promise<boolean> {
+  const ch = channel();
+  if (!ch) return false;
+  try {
+    const res = await fetch(ch.api + "/agent/events", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${ch.secret}`, "Content-Type": "application/json", "X-Bridge-Agent": "dimensio" },
+      body: JSON.stringify({ event, payload }),
+      redirect: "error",
+      signal: AbortSignal.timeout(3000),
+    });
+    try { await res.body?.cancel(); } catch { /* 不读正文 */ }
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…（共 ${s.length} 字）` : s);
 
 /** 这一轮最后一条可见回答的文字（从 from 往后找）。 */

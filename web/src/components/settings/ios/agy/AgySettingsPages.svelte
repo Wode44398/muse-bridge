@@ -12,7 +12,7 @@
 <script>
   // 手机 / 网页设置（iOS 外壳）› Antigravity 主页与子页路由入口（懒加载模块边界，避免扩展代码漏入核心主包）。
   //   'ag-agy'     分页骨架的后半（头图与待办外壳已画）：用量 → 启用与账号（外壳经 lead 给启用开关）→ 常用 → 更多
-  //   'agy:pool' / 'agy:g:*'  「更多」里的子页：号池与换号、扩展与工具、会话管理、高级（运行状态与更新、调试）
+  //   'agy:pool' / 'agy:g:*'  「更多」里的子页：号池与换号、扩展与工具、会话管理、高级（运行状态、调试）
   import { untrack } from 'svelte';
   import Sym from '../../../ios27/Sym.svelte';
   import Segmented from '../../../ios27/Segmented.svelte';
@@ -30,7 +30,6 @@
     refreshAgyRuntimeStatus,
     patchAgySettings,
     restartAgyDaemon,
-    checkAgyUpdate,
     restoreAllHiddenFromSettings,
     settingsModeCatalog,
     agyThemeOptions,
@@ -44,7 +43,7 @@
   import AgyPoolSection from './AgyPoolSection.svelte';
   import AgyPoolSubpages from './AgyPoolSubpages.svelte';
   import Meters from '../Meters.svelte';
-  import { agyPool, agyUsageTone, poolResetAt } from '../../../../lib/agy/pool.svelte.js';
+  import { agyPool, agyUsageTone, poolResetAt, visibleAgyAccounts } from '../../../../lib/agy/pool.svelte.js';
 
   let { pid = 'ag-agy', enabled = true, lead = null, push, pop, onModal } = $props();
 
@@ -55,8 +54,9 @@
   });
 
   const cfg = $derived(agyPrefs.settings);
-  // 头图下面的用量：在用的那个号（智能分派下是排第一的号）本周的 Gemini 与 Claude / GPT 两份额度
-  const curAcct = $derived(agyPool.accounts.find((a) => a.active) || agyPool.accounts[0] || null);
+  // 头图下面的用量：在用的那个号（智能分派下是排第一的号）本周的 Gemini 与 Claude / GPT 两份额度；未登录的本机号不计入
+  const accounts = $derived(visibleAgyAccounts(agyPool.accounts, agyPool.localAuthed, agyPool.usage));
+  const curAcct = $derived(accounts.find((a) => a.active) || accounts[0] || null);
   const meters = $derived.by(() => {
     const u = curAcct ? agyPool.usage[curAcct.id] : null;
     if (!u) return [];
@@ -73,7 +73,7 @@
     modeCat.options.find((m) => m.id === cfg.defaultMode)?.name || cfg.defaultMode
   );
   const curProjName = $derived(
-    agyPrefs.projects.find((p) => p.id === cfg.defaultProjectId)?.name || t('沿用上次')
+    agyPrefs.projects.find((p) => p.id === cfg.defaultProjectId)?.name || t('不指定')
   );
   const curThemeName = $derived(
     themeOpts.find((o) => o.value === cfg.theme)?.label || cfg.theme
@@ -133,7 +133,7 @@
       {#if lead}{@render lead()}{/if}
       {#if agyHostAdmin()}
         <button class="r" type="button" data-k="pool" onclick={() => push?.('agy:pool', t('Google 账号'))}>
-          <span class="r-main"><span class="r-tx">{t('Google 账号')}</span><span class="r-d">{agyPool.accounts.length ? t('{n} 个号', { n: agyPool.accounts.length }) : ''}</span>{@render chev()}</span>
+          <span class="r-main"><span class="r-tx">{t('Google 账号')}</span><span class="r-d">{accounts.length ? t('{n} 个号', { n: accounts.length }) : ''}</span>{@render chev()}</span>
         </button>
       {/if}
     </div>
@@ -179,7 +179,7 @@
     </div>
   {/if}
 
-<!-- 「更多」里的子页：号池、扩展与工具（含附加工作目录与系统提示追加）、会话管理、高级（运行状态与更新、调试） -->
+<!-- 「更多」里的子页：号池、扩展与工具（含附加工作目录与系统提示追加）、会话管理、高级（运行状态、调试） -->
 {:else if pid === 'agy:pool'}
   <AgyPoolSection {push} />
 {:else if pid === 'agy:g:tools'}
@@ -223,7 +223,7 @@
   {#if agyPrefs.errors.sessions}<p class="gfoot err">{agyPrefs.errors.sessions}</p>{/if}
 {:else if pid === 'agy:g:adv'}
   <div class="ghead-row">
-    <h2 class="ghead">{t('运行状态与更新')}</h2>
+    <h2 class="ghead">{t('运行状态')}</h2>
     <button class="gh-ico" type="button" onclick={() => refreshAgyRuntimeStatus({ ensure: false, probe: false })} aria-label={t('刷新')}>{@html svgOf('refresh', 1.8)}</button>
   </div>
   <div class="ig">
@@ -232,9 +232,6 @@
         <span class="r-tx">{t('常驻进程')}</span>
         <span class="r-d" class:err={st?.stoppedAfterCrashes}>{#if st?.running}<i class="live-dot"></i>{/if}<span>{daemonStateText(st)}{st?.pid ? ` · PID ${st.pid}` : ''}</span></span>
       </span>
-    </div>
-    <div class="r" data-k="cli">
-      <span class="r-main"><span class="r-tx">{t('CLI 版本')}</span><span class="r-d num">{st?.cliVersion || st?.agentInfo?.version || '—'}</span></span>
     </div>
     {#if st?.running && st?.startedAt}
       <div class="r">
@@ -255,20 +252,8 @@
     <button class="r" type="button" disabled={agyPrefs.busy === 'restart'} onclick={askRestart}>
       <span class="r-main center"><span class="r-tx accent">{agyPrefs.busy === 'restart' ? t('正在重启…') : t('重启常驻进程')}</span></span>
     </button>
-    <button class="r" type="button" disabled={agyPrefs.update.busy} onclick={() => checkAgyUpdate()}>
-      <span class="r-main center"><span class="r-tx accent">{agyPrefs.update.busy ? t('检查中…') : t('检查 CLI 更新')}</span></span>
-    </button>
-    {#if agyPrefs.update.result?.output}
-      <div class="r raw-row">
-        <pre class="raw-pre">{agyPrefs.update.result.output}</pre>
-        {#if agyPrefs.update.result.updated}
-          <button type="button" class="upd-restart" onclick={askRestart}>{t('重启进程使新版本生效')}</button>
-        {/if}
-      </div>
-    {/if}
   </div>
   {#if agyPrefs.errors.runtime}<p class="gfoot err">{agyPrefs.errors.runtime}</p>{/if}
-  {#if agyPrefs.errors.update}<p class="gfoot err">{agyPrefs.errors.update}</p>{/if}
 
   {#if agyDebugVisible()}
     <h2 class="ghead">{t('调试')}</h2>
@@ -294,29 +279,4 @@
 <style>
   @import '../kit.css';
   .font-seg { width: 168px; flex: none; }
-  .raw-row { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 16px; }
-  .raw-pre {
-    margin: 0;
-    padding: 8px 10px;
-    border-radius: 10px;
-    background: var(--i-fill4);
-    font-family: var(--font-mono, ui-monospace, Menlo, Consolas, monospace);
-    font-size: 12px;
-    line-height: 1.45;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    user-select: text;
-  }
-  .upd-restart {
-    align-self: flex-start;
-    padding: 6px 12px;
-    border: 0;
-    border-radius: 9px;
-    background: var(--i-accent);
-    color: var(--i-on-accent);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-  }
 </style>

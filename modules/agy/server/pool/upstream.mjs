@@ -16,7 +16,8 @@ import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { plainDispatcher } from '@bridge/core/runtime/net-proxy.mjs';
+import { plainDispatcher, longIdleDispatcher } from '@bridge/core/runtime/net-proxy.mjs';
+import { fetchReconnect } from '@bridge/core/runtime/upstream-conn.mjs';
 import {
   activeAccountId,
   getAccountInternal,
@@ -45,6 +46,7 @@ import {
   groupOfModel,
 } from './router.mjs';
 import { serveByok, patchModelCatalog, scrubForGoogle, noteCatalogServed } from '../byok/index.mjs';
+import { controlCacheKind, controlCacheKey, readControlCache, storeControlCache, controlCacheStatus, _resetControlCacheForTest } from './control-cache.mjs';
 
 const DEBUG = process.env.BRIDGE_AGY_UPSTREAM_DEBUG === '1';
 const MAX_SWITCHES = 3;
@@ -69,10 +71,12 @@ const servedBySid = new Map();
 const seenTurnRequest = new Set(); // 记录已跑过首请求的会话，供 primary 策略区分轮次边界
 
 let fetchOverride = null;
+// 走空闲连接留 3 分钟的那个连接池：用户读完回复、打完下一句往往超过一分钟，默认池到时就把到 Google 的连接丢了，
+// 下一句得经代理重新握手（0.3–1.9 秒）。连接被代理或对端悄悄掐掉时 fetchReconnect 立刻原样重发一次（只在失败来得很快时）。
 function doFetch(url, init = {}) {
-  if (fetchOverride) return fetchOverride(url, init);
-  const plain = plainDispatcher();
-  return fetch(url, { ...init, ...(plain ? { dispatcher: plain } : {}) });
+  if (fetchOverride) return fetchReconnect(url, init, fetchOverride);
+  const pool = longIdleDispatcher() || plainDispatcher();
+  return fetchReconnect(url, { ...init, ...(pool ? { dispatcher: pool } : {}) });
 }
 
 function noteServed(sid, acctId) {
@@ -138,12 +142,16 @@ export function classifyUpstreamError(status, text = '') {
   return '';
 }
 
-function writeHead(res, up) {
-  const out = {};
+function headerPairs(up) {
+  const out = [];
   up.headers.forEach((v, k) => {
-    if (!DROP_RES.has(k.toLowerCase())) out[k] = v;
+    if (!DROP_RES.has(k.toLowerCase())) out.push([k, v]);
   });
-  res.writeHead(up.status, out);
+  return out;
+}
+
+function writeHead(res, up) {
+  res.writeHead(up.status, Object.fromEntries(headerPairs(up)));
 }
 
 function failJson(res, status, message) {
@@ -306,7 +314,24 @@ async function handleRequest(req, res) {
     if (!creds.authHeader && hostAuthHeader) creds = { authHeader: hostAuthHeader, project: '', isLocal: true };
 
     const fwdBody = creds.isLocal ? rawBody : rewriteProjectBody(rawBody, bodyObj, creds.project);
+
+    // 新起的 worker 一开头就串行问这两样，几分钟内同一个号问到的都一样：命中就不去 Google（control-cache.mjs）
+    const cacheKind = req.method === 'POST' ? controlCacheKind(upstreamPath) : '';
+    const cacheKey = cacheKind
+      ? controlCacheKey({ kind: cacheKind, path: upstreamPath, authHeader: creds.authHeader, body: fwdBody })
+      : '';
+    const hit = readControlCache(cacheKey);
+    if (hit) {
+      if (DEBUG) console.log(`[agy-upstream] ${upstreamPath.split('?')[0]} 缓存命中（${Math.round(hit.ageMs / 1000)}s 前）`);
+      const text = isModelsList ? (patchModelCatalog(hit.text, scope) ?? hit.text) : hit.text;
+      if (isModelsList) noteCatalogServed(scope);
+      res.writeHead(hit.status, Object.fromEntries(hit.headers));
+      res.end(text);
+      return;
+    }
+
     const headers = buildForwardHeaders(req.headers, creds.authHeader);
+    const t0 = DEBUG ? Date.now() : 0;
     let up;
     try {
       up = await doFetch(CCPA_UPSTREAM() + upstreamPath, {
@@ -320,6 +345,7 @@ async function handleRequest(req, res) {
       if (!ac.signal.aborted) failJson(res, 502, 'Antigravity 上游代理连接失败：' + (e?.message || e));
       return;
     }
+    if (DEBUG) console.log(`[agy-upstream] ${req.method} ${upstreamPath.split('?')[0]} → ${up.status}（${Date.now() - t0}ms）`);
 
     if (isLoadCodeAssist || isQuotaSummary || isFetchUserInfo) {
       const text = await up.text().catch(() => '');
@@ -350,14 +376,16 @@ async function handleRequest(req, res) {
           noteQuotaFromUpstream(targetId, parsed);
         }
       } catch {}
+      if (isLoadCodeAssist) storeControlCache(cacheKey, cacheKind, { status: up.status, headers: headerPairs(up), text });
       writeHead(res, up);
       res.end(text);
       return;
     }
 
-    // 模型目录：加上这个范围的外接模型（没有外接模型、或应答不是认得的形状就原样转发）
+    // 模型目录：加上这个范围的外接模型（没有外接模型、或应答不是认得的形状就原样转发）。缓存存的是 Google 的原文，取用时再加
     if (isModelsList && up.ok) {
       const text = await up.text().catch(() => '');
+      storeControlCache(cacheKey, cacheKind, { status: up.status, headers: headerPairs(up), text });
       const patched = patchModelCatalog(text, scope);
       noteCatalogServed(scope);
       writeHead(res, up);
@@ -546,6 +574,7 @@ export function agyUpstreamStatus() {
   return {
     running: !!(server && origin),
     port: server?.address?.()?.port || null,
+    controlCache: controlCacheStatus(),
   };
 }
 
@@ -569,6 +598,7 @@ export function _resetUpstreamForTest() {
   servedBySid.clear();
   seenTurnRequest.clear();
   fetchOverride = null;
+  _resetControlCacheForTest();
 }
 
 process.once('exit', () => {

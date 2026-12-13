@@ -81,7 +81,8 @@ export function putDraft(map, sid, text, atts, now = Date.now()) {
 }
 
 // —— 会话列表缓存 ——
-const ROW_KEYS = ['sessionId', 'cwd', 'projectId', 'projectName', 'title', 'customTitle', 'updatedAt', 'updatedMs', 'hidden'];
+// familyTitle：被派活开出来的会话的派活标题——有它的行，流里的 title 事件不去覆盖标题（store.svelte.js），缓存回放时也得带着
+const ROW_KEYS = ['sessionId', 'cwd', 'projectId', 'projectName', 'title', 'customTitle', 'familyTitle', 'updatedAt', 'updatedMs', 'hidden'];
 export function saveSessionsCache(rows, storage = ls()) {
   if (!storage) return;
   try {

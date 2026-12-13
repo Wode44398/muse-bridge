@@ -6,6 +6,7 @@ import { runMismatch, touchSession } from "./lifecycle.ts";
 import { startRun } from "./run.ts";
 import { isAway, setSessionAway } from "./switches.ts";
 import type { Session } from "./types.ts";
+import { familyUserTouched } from "../session-family.ts";
 
 // Steering (from POST /:id/steer): deliver a message into a RUN that is already
 // in flight, instead of the old hard 409. The loop injects it at its next turn
@@ -36,6 +37,8 @@ export function steerSession(
     inj ? { name: inj.name, kind: inj.kind, text: inj.text, ...(inj.pkg ? { pkg: true } : {}) } : undefined,
   );
   touchSession(session);
+  // 会话协作：这一轮用户插过手（它要是 bridge 那边会话派的活，收尾汇报带 driver="user"）
+  try { familyUserTouched(session.id); } catch { /* 只是标记 */ }
   fanout(session, { e: "steer_queued", text: clean, id });
   return { ok: true, id };
 }

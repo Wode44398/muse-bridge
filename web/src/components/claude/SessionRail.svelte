@@ -12,6 +12,7 @@
   import { dock, toggleDockView, openDockFiles, ensureDockMeta } from '../../lib/dock.svelte.js';
   import { chat, send, queueSend, mcpState, openSession } from '../../lib/chat.svelte.js';
   import { REL_LABEL, openFamilySession } from '../../lib/sessionFamily.svelte.js';
+  import { agentName } from '../../lib/collab/agents.js';
   import { isProjectView } from '../../lib/permissions.svelte.js';
   import { proj, loadProject, saveProject, resolveThread, stopThread, readMemory, writeMemory } from '../../lib/projectMode.svelte.js';
   import { busOn } from '../../lib/bus.js';
@@ -27,6 +28,7 @@
   import { IS_CSNAP } from '../../lib/csnap.js';
   import { t, tr } from '../../lib/i18n.js';
   import { menuPop } from '../../lib/menuMotion.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   // name：项目名（芯片同款）；path：工作目录绝对路径
   let { name = '', path = '' } = $props();
@@ -132,18 +134,21 @@
 
   // —— 相关会话（会话协作：父 / 子 / 兄弟，session-family）——
   const fam = $derived(railData.for === sid ? railData.family : null);
+  // 跨 agent（12-06）：每一行都带 agent；别家的会话进那一家分页的那条会话（lib/collab/open.js），Claude 的照旧在本页打开
+  const foreignRow = (r) => !!r.agent && r.agent !== 'claude';
+  const openRow = (r) => (foreignRow(r) ? openFamilySession(r.id, r.agent) : openSession(r.id));
   const famRows = $derived(fam ? [...(fam.parent ? [fam.parent] : []), ...fam.children, ...fam.siblings] : []);
   const famWorking = $derived(famRows.filter((r) => r.state === 'working').length);
   // 项目对话（运行档位 › 项目）：子会话就是讨论串——卡名换成「讨论串」，每行按状态点：等你（有审批卡 / 提问在等）> 进行中 > 空闲
   const famProject = $derived(!!fam?.project);
   const famWaiting = $derived(famProject ? famRows.filter((r) => r.waiting).length : 0);
   const famSummary = $derived(famProject
-    ? (famWaiting ? t('{n} 条等你', { n: famWaiting }) : famWorking ? t('{n} 条进行中', { n: famWorking }) : t('{n} 条', { n: famRows.length }))
+    ? (famWaiting ? t('{n} 条待处理', { n: famWaiting }) : famWorking ? t('{n} 条进行中', { n: famWorking }) : t('{n} 条', { n: famRows.length }))
     : famWorking ? t('{n} 个在干活', { n: famWorking }) : t('{n} 个', { n: famRows.length }));
   // 讨论串绑定的 PR 开着：bridge 代管着自动合并 = 合并中，否则 = 待评审（草稿 PR 不算，照常按在跑 / 空闲）
   const prOpen = (r) => !!r.pr && r.pr.state === 'open';
   const threadState = (r) => (r.waiting ? 'wait' : r.state === 'working' ? 'work' : r.resolved ? 'done' : prOpen(r) ? (r.pr.landing ? 'land' : 'review') : 'idle');
-  const THREAD_LABEL = { review: '待评审', wait: '等你', work: '进行中', land: '合并中', idle: '空闲', done: '已解决' };
+  const THREAD_LABEL = { review: '待评审', wait: '待处理', work: '进行中', land: '合并中', idle: '空闲', done: '已解决' };
 
   // —— 项目概览（项目对话：讨论串按状态分组 + 暂停 / 恢复 + 项目说明 + 项目记忆，lib/projectMode.svelte.js）——
   // 官方六组同序：待评审 / 等你 / 进行中 / 合并中 / 空闲 / 已解决（已解决默认收起；PR 状态用台账里记的，不现读 GitHub）
@@ -158,7 +163,7 @@
   let showDone = $state(false);
   $effect(() => { sid; showDone = false; });
   const projSummary = $derived(pv?.paused ? t('已暂停')
-    : famWaiting ? t('{n} 条等你', { n: famWaiting })
+    : famWaiting ? t('{n} 条待处理', { n: famWaiting })
     : t('在跑 {n}/{max}', { n: famWorking, max: pv?.limits?.maxLive || 4 }));
   // 用量按讨论串拆分（服务端读 transcript 里 CLI 记的累计花费，按 API 价折算）
   const usd = (n) => (n >= 10 ? '$' + n.toFixed(1) : '$' + (n || 0).toFixed(2));
@@ -254,6 +259,9 @@
     const r = rootEl?.getBoundingClientRect();
     return r ? { left: r.right - 32, top: r.top - 36, width: 32, height: 28 } : null;
   };
+  // 弹层形态（窄屏点按钮弹出来的）：系统返回先收它
+  const popOn = $derived(!docked && visible);
+  $effect(() => { if (popOn) return pushBackLayer(() => toggleRail(false), { name: 'session-rail' }); });
   $effect(() => {
     if (docked || !visible) return;
     const down = (e) => {
@@ -336,7 +344,7 @@
                 {#if grp.g !== 'done' || showDone}
                   {#each grp.rows as r (r.id)}
                     <div class="rr th">
-                      <button class="th-open" title={(r.report || r.title || '') + (r.cost ? '\n' + t('约 {cost}（按 API 价折算）', { cost: usd(r.cost) }) : '')} onclick={() => (r.agent === 'dimensio' ? openFamilySession(r.id, 'dimensio') : openSession(r.id))}>
+                      <button class="th-open" title={(r.report || r.title || '') + (r.cost ? '\n' + t('约 {cost}（按 API 价折算）', { cost: usd(r.cost) }) : '')} onclick={() => openRow(r)}>
                         <span class="th-dot {grp.g}" aria-hidden="true"></span>
                         <span class="rr-txt">{r.title || r.name || t('（无标题）')}</span>
                       </button>
@@ -425,18 +433,18 @@
           {#if !isFolded('family')}
             <div class="rc-body">
               {#each famRows as r (r.id)}
-                <!-- 跨 agent（11-03）：dimensio 那边的会话（r.agent）标出来，点了去 dimensio 页 -->
-                <button class="rr click fam" title={r.report || r.title} onclick={() => (r.agent === 'dimensio' ? openFamilySession(r.id, 'dimensio') : openSession(r.id))}>
+                <!-- 跨 agent：别家的会话（r.agent）在行尾标出是哪一家，点了进那一家分页的那条会话 -->
+                <button class="rr click fam" title={r.report || r.title} onclick={() => openRow(r)}>
                   {@render ic(r.relation === 'parent' ? '<path d="M12 19V7"/><path d="M7 11l5-5 5 5"/>' : r.relation === 'child' ? '<path d="M6 5v7a3 3 0 0 0 3 3h9"/><path d="M14 11l4 4-4 4"/>' : '<path d="M6 5v14M18 5v14M6 12h12"/>')}
                   <span class="rr-txt">{r.title || r.name || t('（无标题）')}</span>
                   <span class="rr-grow"></span>
                   {#if famProject && r.relation === 'child'}
                     {@const st = threadState(r)}
                     <span class="th-dot {st}" aria-hidden="true"></span>
-                    <span class="rr-st" class:wait={st === 'wait'}>{t(THREAD_LABEL[st])}{#if r.agent === 'dimensio'} · dimensio{/if}</span>
+                    <span class="rr-st" class:wait={st === 'wait'}>{t(THREAD_LABEL[st])}{#if foreignRow(r)} · {agentName(r.agent)}{/if}</span>
                   {:else}
                     {#if r.state === 'working'}<span class="fam-dot" aria-hidden="true"></span>{/if}
-                    <span class="rr-st">{t(REL_LABEL[r.relation] || REL_LABEL.linked)}{#if r.agent === 'dimensio'} · dimensio{/if}</span>
+                    <span class="rr-st">{t(REL_LABEL[r.relation] || REL_LABEL.linked)}{#if foreignRow(r)} · {agentName(r.agent)}{/if}</span>
                   {/if}
                 </button>
               {/each}

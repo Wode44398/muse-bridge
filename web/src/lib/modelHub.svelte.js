@@ -52,7 +52,7 @@ function hubSnap(o) {
  */
 export const hubUi = $state({ sheet: null });
 
-const SHEET_TYPES = new Set(['service', 'vertex', 'claude', 'dkey', 'studio', 'builtin']);
+const SHEET_TYPES = new Set(['service', 'vertex', 'claude', 'dkey', 'studio', 'builtin', 'search-edit', 'search-add', 'search-agent', 'search-budget', 'search-sim']);
 // 成员只有自己的 Claude 服务可管；其余浮层背后的接口都只给服务器管理员，开了也是一屏 403
 const MEMBER_SHEETS = new Set(['claude']);
 

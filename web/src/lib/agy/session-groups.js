@@ -144,12 +144,15 @@ export function groupSessionsByProjectAndTime(
   const projBuckets = new Map();
   // 收藏的会话单独放在侧栏最上面一组，不在下面按文件夹分的组里重复出现（同 Claude 侧栏）
   const favorites = [];
+  // 对话（不属于任何项目 / 文件夹，服务端标 standalone）：单独一组、平铺按时间倒序，不占文件夹组的名额（同 Claude 侧栏的临时对话）
+  const standalone = [];
 
   for (const s of filtered) {
     const ms = Number(s.updatedMs) || Date.parse(s.updatedAt || '') || 0;
     if (s.favorite) { favorites.push(s); continue; }
     const tb = timeBucketOf(ms, nowMs);
     timeMap.get(tb).push(s);
+    if (s.standalone) { standalone.push(s); continue; }
 
     const cleanCwd = isDaemonPseudoPath(s.cwd) ? '' : String(s.cwd || '').trim();
     const proj = (s.projectId ? projById.get(s.projectId) : null)
@@ -237,15 +240,85 @@ export function groupSessionsByProjectAndTime(
     .filter((k) => timeMap.get(k).length > 0)
     .map((k) => ({ key: k, label: timeBucketLabel(k), items: timeMap.get(k) }));
 
+  const msOf = (s) => Number(s.updatedMs) || Date.parse(s.updatedAt || '') || 0;
+  standalone.sort((a, b) => msOf(b) - msOf(a));
+
   return {
     total: filtered.length,
     favorites,
+    standalone,
     byProject,
     primaryProjects,
     moreProjects,
     otherProjects,
     byTime,
   };
+}
+
+// —— 侧栏里的工作组（全 agent 协作第二批）——
+// 数据层（lib/collab/pages.svelte.js）一页问一次怎么摆：planPage('agy', 全部文件夹) → 每个文件夹一项 { space, anchors, hidden, top }；
+// 再用 arrangeRows 把一个文件夹的全部会话排成要画的东西（块算一行），最后才截「前 N 条」（约定 ①：先套摆法、再截）。
+// 下面三个是这一页的接法：文件夹交给数据层时长什么样、搜索时只留标识不摆块、摆完之后怎么截。
+
+const flatSessions = (g) => (Array.isArray(g?.timeGroups) ? g.timeGroups.flatMap((tg) => (Array.isArray(tg.items) ? tg.items : [])) : []);
+
+/**
+ * 侧栏的文件夹组 → 交给 planPage 的文件夹：{ id?, path?, ids }，照侧栏的先后；ids = 这个文件夹里的【全部】会话 id（照列表的先后）。
+ * id 是这一页的项目 id（agy 项目表里的那个，与服务端给协作总览的 projects.agy.id 同一套）；只认目录的组（cwd:…）只给 path。
+ * 「其他」组（没有目录）什么都不给，数据层回 null——它不会是协作空间；「对话」区与「收藏」不在文件夹组里，不交。
+ */
+export function collabFolders(groups = []) {
+  return (Array.isArray(groups) ? groups : []).map((g) => {
+    const f = { ids: flatSessions(g).map((s) => String(s.sessionId || '')).filter(Boolean) };
+    if (g && !g.unassigned && g.projectId) f.id = String(g.projectId);
+    if (g && !g.unassigned && g.path) f.path = String(g.path);
+    return f;
+  });
+}
+
+/**
+ * planPage 的结果按组的 key 收成 Map。blocks 为假（侧栏在搜索）时只留 space（文件夹行照样出「和谁共用」），
+ * 不摆块——搜索结果是逐条的会话，块会把命中的行收进去、还会在最前面多出活动的组。
+ */
+export function collabPlansByKey(groups = [], plans = [], { blocks = true } = {}) {
+  const out = new Map();
+  (Array.isArray(groups) ? groups : []).forEach((g, i) => {
+    const p = Array.isArray(plans) ? plans[i] : null;
+    if (!g || !p) return;
+    out.set(g.key, blocks ? p : { space: p.space || null, anchors: new Map(), hidden: new Set(), top: [] });
+  });
+  return out;
+}
+
+/**
+ * 摆好的一个文件夹（arrangeRows 的结果）截成「前 limit 条」：块算一行。
+ *   expanded   用户点过「再显示」：全给
+ *   currentId  当前打开的会话：它落在截掉的那一段里时补在末尾（它是普通行就补那一行，它在某个块里就补那个块）
+ *   currentGid 当前会话所在的工作组 id（不在组里给 ''）
+ * → { shown, rest }：要画的、截掉了几条
+ */
+export function peekArranged(arranged = [], { limit = 8, expanded = false, currentId = '', currentGid = '' } = {}) {
+  const all = Array.isArray(arranged) ? arranged : [];
+  if (expanded || all.length <= limit) return { shown: all, rest: 0 };
+  const head = all.slice(0, limit);
+  const cur = (currentId || currentGid) ? all.slice(limit).find((it) => (it.kind === 'row' ? !!currentId && it.key === currentId : !!currentGid && it.gid === currentGid)) : null;
+  const shown = cur ? [...head, cur] : head;
+  return { shown, rest: all.length - shown.length };
+}
+
+/**
+ * 块里本页会话的菜单（长按 / 右键）：会话行上「…」那张里除「隐藏对话」之外的几项——收藏 / 重命名 / 删除（点两次确认）。
+ * 不给「隐藏对话」：隐藏是整理列表的动作，工作组块照组的真实成员画、不受本页隐藏影响，在块里点了那一行也还在，看上去没反应。
+ * 块里没有会话行可以就地改名，重命名交给 onRename 弹改名框。confirm = 删除已点过一次，这一项变成「确认删除」。
+ * 回 AgyContextMenu 的条目。
+ */
+export function blockSessionMenu({ favorite = false, confirm = false, onFavorite, onRename, onDelete } = {}) {
+  return [
+    { id: 'fav', label: favorite ? t('取消收藏') : t('收藏'), icon: 'star', onclick: () => onFavorite?.(!favorite) },
+    { id: 'rename', label: t('重命名'), icon: 'edit', onclick: () => onRename?.() },
+    { sep: true },
+    { id: 'delete', label: confirm ? t('确认删除') : t('删除'), icon: 'delete', danger: true, onclick: () => onDelete?.(confirm) },
+  ];
 }
 
 export function resolveAgyLocalLink(href = '', sessionCwd = '') {

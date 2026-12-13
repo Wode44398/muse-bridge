@@ -13,6 +13,7 @@
   function meta(a) {
     if (a.error) return a.error;
     if (a.kind === 'chat') return a.progress != null ? t('正在整理对话…') : (a.count ? t('引用的对话 · {n} 条', { n: a.count }) : t('引用的对话'));
+    if (a.kind === 'folder') return t('文件夹');
     if (a.progress != null) return t('上传中 {p}%', { p: Math.round(a.progress * 100) });
     const kind = a.kind === 'image' ? t('图片') : ext(a.name) || t('文件');
     return a.size ? `${kind} · ${fmtSize(a.size)}` : kind;
@@ -27,9 +28,9 @@
 
 <div class="comp-atts">
   {#each draft.atts as a (a.id)}
-    <div class="att sq" class:err={!!a.error} class:up={a.progress != null} title={a.name} in:chipIn out:chipOut>
+    <div class="att sq" class:err={!!a.error} class:up={a.progress != null} title={a.kind === 'folder' ? a.path : a.name} in:chipIn out:chipOut>
       <span class="th sq">
-        {#if a.thumb}<img src={a.thumb} alt="" draggable="false" />{:else}<Icon name={a.kind === 'image' ? 'image' : a.kind === 'chat' ? 'msg' : 'file'} />{/if}
+        {#if a.thumb}<img src={a.thumb} alt="" draggable="false" />{:else}<Icon name={a.kind === 'image' ? 'image' : a.kind === 'chat' ? 'msg' : a.kind === 'folder' ? 'folder' : 'file'} />{/if}
       </span>
       <span class="tx"><b>{a.name}</b><span>{meta(a)}</span></span>
       <button type="button" class="ibtn sm" title={t('移除')} aria-label={t('移除 {name}', { name: a.name })} onclick={(e) => remove(e, a.id)}><Icon name="x" /></button>

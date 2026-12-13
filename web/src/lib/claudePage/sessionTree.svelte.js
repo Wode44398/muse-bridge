@@ -1,7 +1,14 @@
 // Claude 页·侧栏分组：项目组折叠、收藏优先、子会话树、组内懒加载与向服务端翻页找回老会话、临时对话区的分页。
+// 子会话树里也挂别家的子会话（12-06，全 agent 协作）：数据与摆放见 ./sessionTree/peerKids.js。
 
+import { untrack } from 'svelte';
 import { api } from '../api.js';
 import { session } from '../state.svelte.js';
+import { IS_CSNAP } from '../csnap.js';
+import { peerFamily, usePeerFamily } from '../sessionFamily.svelte.js';
+import { peerKidsByParent, openersOf, peerCounts, placePeerKids } from './sessionTree/peerKids.js';
+import { foldersOf, nestFamilies, famIds, isBlock, projectRows, groupedRows, foldFamilies as foldRows, pageOf } from './sessionTree/groupBlocks.js';
+import { usePages, planPage, groupOf } from '../collab/pages.svelte.js';
 import { isStarred } from '../library.svelte.js';
 import { arch, isArchivedId } from '../sessionArchive.svelte.js';
 import { mergeOlder, pagerFrom, serverRestOf } from '../sessionArchiveView.js';
@@ -80,19 +87,21 @@ export function createSessionTree(pc) {
     pc.chosenQuick = id;
     pc.openNew(id);
   }
+  // 每个项目的【全部】会话（含被收藏、跟去收藏区的；不含临时对话），照列表先后——工作组块的摆法要的是这一份
+  // 默认工作空间认 def 标记（服务端保证 projects[0] 是它，但侧栏顺序可以被拖乱）；归属对不上号的兜进它
+  const projectAll = $derived(projectRows(pc.realProjects, listed, isQuickSession));
+  // —— 工作组块（全 agent 协作第二批）：协作空间里的项目，块落在组里本页最靠前那条会话的位置、组里其余的会话收进块里、
+  // 本页没有会话参与的活动组排在项目最前；这一页全部项目一次问（lib/collab/pages.svelte.js 的 planPage）。
+  // 不是协作空间的项目（协作没开、老服务端、这一家不参与）plan.space 为 null，列表与没有这一层时逐字相同。纯逻辑在 ./sessionTree/groupBlocks.js ——
+  $effect(() => { if (IS_CSNAP) return; return untrack(() => usePages()); });
+  const plans = $derived(planPage('claude', foldersOf(pc.realProjects, projectAll)));
+  /** 项目 id → 它所在的协作空间（不是为 null）：项目行的「和谁共用」看它。 */
+  const spaceOfProject = $derived(new Map(pc.realProjects.map((p, i) => [p.id, (plans[i] && plans[i].space) || null])));
+  // 本页有没有文件夹落在协作空间里：没有就不去问「这条会话在哪个组」——问了要读页内视图，侧栏会随每次总线事件整棵重算
+  const anySpace = $derived(plans.some((p) => p && p.space));
+  const gidOf = (id) => (anySpace ? groupOf('claude', id)?.id || '' : '');
   // 组里全部行（一家子已排好、还没按折叠摘掉子行）；grouped = 按折叠摘过的，分页与侧栏都认它
-  const groupedAll = $derived.by(() => {
-    const map = new Map(pc.realProjects.map((p) => [p.id, []]));
-    // 默认工作空间认 def 标记（服务端保证 projects[0] 是它，但侧栏顺序可以被拖乱）
-    const defId = (pc.realProjects.find((p) => p.def) || pc.realProjects[0])?.id ?? null;
-    for (const s of listed) {
-      if (starredIds.has(s.id) || follows(s) || isQuickSession(s)) continue;
-      const key = (s.projectId && map.has(s.projectId)) ? s.projectId : defId;
-      if (key != null) map.get(key).push(s);
-    }
-    for (const [k, list] of map) map.set(k, nestFamilies(list));
-    return map;
-  });
+  const groupedAll = $derived(groupedRows(pc.realProjects, projectAll, plans, { keep: (s) => !(starredIds.has(s.id) || follows(s)), gidOf }));
   const grouped = $derived.by(() => {
     const map = new Map();
     for (const [k, list] of groupedAll) map.set(k, foldFamilies(list));
@@ -102,18 +111,30 @@ export function createSessionTree(pc) {
   // 同组里根在场就把子行紧贴在根下面缩进一级；一家子的位置＝其中最新那条的位置（列表本就按 mtime 倒序，
   // 第一次碰到哪个成员就在哪落座）。根不在本组（不在列表里）时子会话照常平铺；根被收藏了，整家跟去收藏区。
   // childIds = 挂在根下缩进的那些行；kidCount = 根 id → 名下几条（没摘折叠前数），父行的折叠钮显示它。
+  // 别家的子会话也算进父行的条数（折叠钮跟着出现）；它们不在 childIds 里（不是侧栏列表里的行）
   const famInfo = $derived.by(() => {
     const childIds = new Set(), kidCount = new Map();
     for (const list of [starredAll, ...groupedAll.values()]) {
-      const ids = new Set(list.map((s) => s.id));
+      const ids = famIds(list);
       for (const s of list) {
         if (!s.parentId || !ids.has(s.parentId)) continue;
         childIds.add(s.id);
         kidCount.set(s.parentId, (kidCount.get(s.parentId) || 0) + 1);
       }
+      for (const [root, n] of peerCounts(list.filter((s) => !isBlock(s)), peerKids)) kidCount.set(root, (kidCount.get(root) || 0) + n);
     }
     return { childIds, kidCount };
   });
+
+  // —— 别家的子会话（GET /api/collab/family?agent=claude，侧栏挂着才拉）——
+  // peerKids：Claude 父会话 id → 名下别家的会话；openers：别家开的 Claude 会话 → 那一家（行首「谁开的」）
+  $effect(() => { if (IS_CSNAP) return; return untrack(() => usePeerFamily()); });
+  const peerKids = $derived(peerKidsByParent(peerFamily.links));
+  const openers = $derived(openersOf(peerFamily.links));
+  /** 这一段已摆好的行里，别家的叶子挂在哪一行后面（Map 行 id → 叶子 []）。工作组块不挂（组里别家的成员在块里）。 */
+  const peerKidsAfter = (rows) => placePeerKids(rows.some(isBlock) ? rows.filter((s) => !isBlock(s)) : rows, peerKids, famFolded);
+  /** 别家开的 Claude 会话：开它的那一家；不是回 ''。 */
+  const peerOpener = (id) => openers.get(id) || '';
   const childIds = $derived(famInfo.childIds);
   const kidCount = $derived(famInfo.kidCount);
 
@@ -127,11 +148,7 @@ export function createSessionTree(pc) {
     if (famFolded[id]) delete famFolded[id]; else famFolded[id] = true;
     try { localStorage.setItem(FAM_LS, JSON.stringify(famFolded)); } catch {}
   }
-  function foldFamilies(list) {
-    if (!list.some((s) => s.parentId && famFolded[s.parentId])) return list;
-    const ids = new Set(list.map((s) => s.id));
-    return list.filter((s) => !(s.parentId && famFolded[s.parentId] && ids.has(s.parentId) && s.id !== pc.curId));
-  }
+  const foldFamilies = (list) => foldRows(list, famFolded, pc.curId);
   // 项目对话（运行档位 › 项目）：它的讨论串有在等你的（审批卡 / 提问），项目行行尾亮一个红点——讨论串行滚出视野也看得见
   const projectWaiting = $derived.by(() => {
     const out = new Set();
@@ -139,26 +156,7 @@ export function createSessionTree(pc) {
     if (proj.size) for (const s of pc.sessions) if (s.pending && s.spawnedBy && proj.has(s.spawnedBy)) out.add(s.spawnedBy);
     return out;
   });
-  function nestFamilies(list) {
-    if (!list.some((s) => s.parentId)) return list;
-    const ids = new Set(list.map((s) => s.id));
-    const kids = new Map();
-    for (const s of list) {
-      if (!s.parentId || !ids.has(s.parentId)) continue;
-      if (!kids.has(s.parentId)) kids.set(s.parentId, []);
-      kids.get(s.parentId).push(s);
-    }
-    const out = [];
-    const placed = new Set();
-    for (const s of list) {
-      const rootId = s.parentId && ids.has(s.parentId) ? s.parentId : s.id;
-      if (placed.has(rootId)) continue;
-      placed.add(rootId);
-      out.push(rootId === s.id ? s : list.find((x) => x.id === rootId));
-      for (const k of kids.get(rootId) || []) out.push(k);
-    }
-    return out;
-  }
+  // 一家子怎么排（nestFamilies）在 ./sessionTree/groupBlocks.js：要认得工作组块的占位行
 
   // —— 组内懒加载：一个项目会话一多整条侧栏就被它撑满，每组先只渲染最新 PAGE 条，
   // 末尾「显示更多」每次再放 PAGE_STEP 条，全放完换成「收起」。展开数只活在本次页面里（不持久化）。
@@ -168,15 +166,8 @@ export function createSessionTree(pc) {
   let shown = $state({});
   const paged = $derived.by(() => {
     const out = new Map();
-    for (const [id, list] of grouped) {
-      let n = shown[id] || PAGE;
-      while (n < list.length && childIds.has(list[n].id)) n++;
-      // 只剩 1 条就直接放出来：「显示更多（1）」自己也占一行，折着不省地方，还多点一下
-      if (n >= list.length - 1) { out.set(id, { rows: list, rest: 0 }); continue; }
-      const rows = list.slice(0, n);
-      const cur = pc.curId ? list.find((s, i) => i >= n && s.id === pc.curId) : null;
-      out.set(id, { rows: cur ? [...rows, cur] : rows, rest: list.length - rows.length });
-    }
+    const curGid = pc.curId ? gidOf(pc.curId) : '';   // 当前会话所在的组：它可能在别的文件夹里，块在这儿
+    for (const [id, list] of grouped) out.set(id, pageOf(list, { shown: shown[id], page: PAGE, childIds, curId: pc.curId, curGid }));
     return out;
   });
   function showMore(id) {
@@ -268,9 +259,12 @@ export function createSessionTree(pc) {
     get orphanBlank() { return orphanBlank; },
     openOrphan,
     get grouped() { return grouped; },
+    get spaceOfProject() { return spaceOfProject; },
     get childIds() { return childIds; },
     get kidCount() { return kidCount; },
     get famFolded() { return famFolded; },
+    get peerKidsAfter() { return peerKidsAfter; },
+    get peerOpener() { return peerOpener; },
     toggleFamily,
     get projectWaiting() { return projectWaiting; },
     get shown() { return shown; }, set shown(v) { shown = v; },

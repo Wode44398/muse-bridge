@@ -16,6 +16,7 @@
 
 import { busPublish } from './bus.mjs';
 import { onQuestionSet } from './questions.mjs';
+import { plainOfEnvelope } from './session-family/envelopes.mjs';
 
 const KEEP_MS = 30 * 60_000;
 const MAX_PER_KEY = 40;
@@ -48,6 +49,10 @@ function titleFor(key, sid) {
   const v = sid ? titles.get(tkey(key, sid)) : '';
   return v || '';
 }
+// 已解析好的会话标题（开跑时缓存的那份；没有回 ''）：协作在跑表（src/collab/claude-driver.mjs）同步取标题用
+export function noticeTitle(key, sid) {
+  return key && sid ? titleFor(key, sid) : '';
+}
 function rememberTitle(key, sid, title) {
   if (!key || !sid || !title) return;
   const k = tkey(key, sid);
@@ -58,6 +63,18 @@ function rememberTitle(key, sid, title) {
 
 // agent：这条通知属于哪个分页（不带 = Claude）。别的 agent（agy）的会话 id 和 Claude 的不是一个命名空间，
 // 客户端据此判断「人是不是正看着它」、点开时去哪一页。
+// title 过一遍 plainOfEnvelope：被转来消息开出来的会话，占位标题就是那条消息的开头（转发前缀 + 信封），横幅只该显示正文开头；
+// 只在开头是转发前缀 / 信封标签时才处理，普通标题一字不变。只改通知条目，不改缓存的会话标题（noticeTitle 那份照旧）。
+// 调用方给的标题常是截过的（agy 取开头 40 字、Codex 取第一行）：截在标签半中间的那一截也去掉；剥完是空的就退回缓存的会话标题（同样过一遍）。
+// 占位标题只取首条开头几十个字：会话里用 chat.send 新开的 Claude 会话，首条就是信封，nonce 在开标签靠后的位置、被截掉了——
+// 这种「开头是内核信封的开标签、带着属性、却没有收尾的 >」的整段去掉（退回缓存的标题，再没有就空着由客户端兜底）。
+const CUT_ENVELOPE_RE = /^\s*(?:<side-sessions-event>\s*)?<(?:session-message|note|cross-session-message)\s+[a-z-]+=[^>]*$/i;
+function bannerTitle(t) {
+  const s = t == null ? '' : String(t);
+  if (CUT_ENVELOPE_RE.test(s)) return '';
+  const p = plainOfEnvelope(s);
+  return p === s ? s : p.replace(/<\/?[A-Za-z][^>]*$/, '').trim();
+}
 export function postNotice(key, { kind, sub = '', sessionId = null, title = '', body = '', agent = '' } = {}) {
   if (!key || !kind) return null;
   const now = Date.now();
@@ -66,7 +83,7 @@ export function postNotice(key, { kind, sub = '', sessionId = null, title = '', 
     id: `${now.toString(36)}-${(++seq).toString(36)}`,
     kind: String(kind), sub: String(sub || ''),
     sessionId: sid,
-    title: clip(title || titleFor(key, sid), 60),
+    title: clip(bannerTitle(title) || bannerTitle(titleFor(key, sid)), 60),
     body: clip(body, 240),
     ...(agent ? { agent: String(agent) } : {}),
     at: now,

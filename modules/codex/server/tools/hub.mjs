@@ -12,7 +12,8 @@
 //
 // 组的写法（groups/ 下一组一个文件，这里只登记）：
 //   key（Claude 的服务键）/ description（命名空间说明）/ available(ctx) / build({ ctx, getGen, cwd }) → 进程内 MCP（.instance）；
-//   可选 callable(ctx, gen, tool, args) → '' 或调不了的原因；readOnly(ctx, gen, tool) → 组自己声明的只读（插件工具）。
+//   可选 callable(ctx, gen, tool, args) → '' 或调不了的原因；readOnly(ctx, gen, tool) → 组自己声明的只读（插件工具）；
+//   mustAsk(ctx, gen, tool, args) → true 时这次调用一定先问用户（协作空间的「先问我」：不给「始终允许」，策略 never 也问）。
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -22,7 +23,7 @@ import { hubAutoAllow } from './approval.mjs';
 import { codexWording, rewordResult, namespaceOf } from './wording.mjs';
 import { buildInstructions } from './prompt.mjs';
 import { buildTurnContext } from './context.mjs';
-import { runTurnStart, runTurnEnd } from './turn-hooks.mjs';
+import { runTurnStart, runTurnEnd, runUserTurn } from './turn-hooks.mjs';
 import { relayTurn } from './deliver.mjs';
 import { BASIC_GROUPS } from './groups/basic.mjs';
 import { moduleGroups } from './groups/modules.mjs';
@@ -143,12 +144,12 @@ export async function threadSpec(ctx, { cwd = '' } = {}) {
       console.error(`[codex-hub] 列出 ${group.key} 组工具失败：`, e?.message || e);
     }
   }
-  return { dynamicTools, instructions: buildInstructions(ctx, keys) };
+  return { dynamicTools, instructions: buildInstructions(ctx, keys, { cwd: cwd || ctx?.cwd || '' }) };
 }
 
 /** resume 时重给的说明（动态工具不重给；按眼下能用的组拼，与冻结的清单可能略有出入）。 */
-export async function threadInstructions(ctx, _o = {}) {
-  return buildInstructions(ctx, enabledGroups(ctx).map((g) => g.key));
+export async function threadInstructions(ctx, { cwd = '' } = {}) {
+  return buildInstructions(ctx, enabledGroups(ctx).map((g) => g.key), { cwd: cwd || ctx?.cwd || '' });
 }
 
 // —— 结果转换 ——
@@ -209,14 +210,19 @@ export function callHandler(ctx, getGen) {
     const signal = gen.abort?.signal || null;
     let declaredReadOnly = false;
     try { declaredReadOnly = !!group.readOnly?.(ctx, gen, tool); } catch {}
+    // 「先问我」（协作空间的 askFirst，组自己判 mustAsk）：免卡的工具也弹卡，不给「始终允许」、不认以前的「始终允许」、
+    // 会话策略 never 也照问。协作空间外 mustAsk 恒为假，老行为不变
+    let mustAsk = false;
+    try { mustAsk = typeof group.mustAsk === 'function' && group.mustAsk(ctx, gen, tool, args) === true; } catch { mustAsk = false; }
     // 「始终允许」由审批桥按会话记（同一会话里同一个 命名空间.工具 以后不再弹卡）
-    if (!hubAutoAllow(ns, tool, args, { declaredReadOnly })) {
+    if (mustAsk || !hubAutoAllow(ns, tool, args, { declaredReadOnly })) {
       let verdict = 'deny';
       try {
         verdict = await approvals.askTool(ctx, { getGen: () => gen, send: (ev) => genEmit(gen, ev), signal }, {
           namespace: ns, tool, args, title: `${ns}.${tool}`, detail: summarize(args),
           // 卡片随 Codex 了结这次调用一起收掉、那条工具行标成被拒（审批桥按这两个认）
           requestId: req.id, callId: params.callId || '',
+          ...(mustAsk ? { strict: true } : {}),
         });
       } catch { verdict = 'deny'; }
       if (verdict !== 'once' && verdict !== 'always') {
@@ -245,7 +251,10 @@ export function turnContext(ctx, gen) {
 }
 
 /** 一轮开跑 / 收尾：各组登记的钩子（会话协作、拉取请求、电脑连接）。 */
-export function turnStarted(ctx, gen) { runTurnStart(ctx, gen, { relay: relayTurn(gen) }); }
+// relay：bridge 转来的消息开的轮，或 Codex 自己续跑、被认领的轮（gen.family.origin.kind === 'auto'）——都不算真人发话
+export function turnStarted(ctx, gen) { runTurnStart(ctx, gen, { relay: relayTurn(gen) || gen?.family?.origin?.kind === 'auto' }); }
 export function turnEnded(ctx, gen, info = {}) { runTurnEnd(ctx, gen, info); }
+/** 认领的轮后来认出是用户排队的那条（D9）：补一次真人发话（只调登记了 onCodexUserTurn 的组）。 */
+export function userTurn(ctx, gen) { runUserTurn(ctx, gen); }
 
 export function _clearHubCacheForTest() { listCache.clear(); }

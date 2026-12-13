@@ -3,7 +3,7 @@
 // agent 的写类工具不许改自己的系统数据（.bridge 顶层文件与 .bridge/claude 顶层文件）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, realpathSync, symlinkSync, unlinkSync, rmdirSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -121,6 +121,13 @@ test('系统文件写保护：.bridge 顶层与 .bridge/claude 顶层的文件�
   assert.equal(v('Write', P.join(dataDir, 'workspaces', 'w1', 'a.js')), null);
   assert.equal(v('Write', P.join(base, 'project', 'a.js')), null, '工作区照常写');
   assert.equal(v('Read', P.join(dataDir, 'routines.json')), null, '只读不管');
+  // 共用记忆的署名台账（collab/memory/ledger.mjs）：整个目录拒写，台账旁边的子目录也算
+  assert.ok(v('Write', P.join(dataDir, 'collab-memory', 'abc123.json')));
+  assert.ok(v('Edit', P.join(dataDir, 'collab-memory', 'x', 'y.json')));
+  assert.ok(v('Write', '.bridge/collab-memory/abc123.json'), '相对路径同样拦');
+  // 协作的其余数据都在 .bridge 顶层：第一条已经护住
+  for (const f of ['collab-spaces.json', 'collab-calls.json', 'collab-inbox.json', 'collab-groups.json', 'collab-agents.json', 'collab-seen.json', 'claude-session-family.json']) assert.ok(v('Write', P.join(dataDir, f)), f);
+  assert.equal(v('Write', P.join(dataDir, 'collab-memoryx', 'a.json')), null, '只认这个目录名');
   assert.equal(mb.systemWriteViolation('NotebookEdit', { notebook_path: P.join(dataDir, 'x.ipynb') }, dataDir, base, 'linux') !== null, true);
   // 临时对话的 cwd 在 .bridge/quickchat/<id> 里：往上写 .bridge 顶层照样拦
   assert.ok(v('Write', '../../routines.json', P.join(dataDir, 'quickchat', 'abc')));
@@ -131,6 +138,7 @@ test('系统文件写保护：.bridge 顶层与 .bridge/claude 顶层的文件�
   assert.ok(mb.systemWriteViolation('Write', { file_path: 'D:\\MEMBERS\\DORA\\.BRIDGE\\ROUTINES.JSON' }, wd, wb, 'win32'));
   assert.ok(mb.systemWriteViolation('Write', { file_path: '/.bridge/routines.json' }, wd, wb, 'win32'));
   assert.equal(mb.systemWriteViolation('Write', { file_path: '/src/a.js' }, wd, wb, 'win32'), null);
+  assert.ok(mb.systemWriteViolation('Write', { file_path: 'D:\\MEMBERS\\DORA\\.BRIDGE\\COLLAB-MEMORY\\A.JSON' }, wd, wb, 'win32'));
 });
 
 test('.git 内部：没有命令行的成员的 agent 不许写（仓库配置能让服务端替他跑的 git 执行命令）', () => {
@@ -324,4 +332,143 @@ test('文件接口这一侧：没有命令行的身份不许往 .git 写（目�
   assert.equal(protectedTarget(root, path.join(root, 'proj', 'a.git'), member), false);
   assert.equal(gitGuarded(null), true, '没有 ctx 按保守默认');
   assert.equal(gitGuarded({ kind: 'snap', sandbox: true, shell: false }), true, '快照访客');
+});
+
+// —— 第 5 期复核：写保护按段名判，Windows 的 8.3 短名与数据流写法字面上对不上 .bridge / .git，原来能绕过 ——
+// 本机实跑：临时目录里建 .bridge 与仓库的 .git，取系统生成的短名（BRIDGE~n / GIT~n）去写；卷关了短名生成时短名那几条跳过，
+// 数据流写法（.bridge::$INDEX_ALLOCATION）不依赖短名生成，照样实跑
+const shortNameOf = (dir) => {
+  const parent = path.dirname(dir);
+  const ext = path.extname(dir);
+  const stem = path.basename(dir, ext).replace(/^\./, '').slice(0, 6).toUpperCase();
+  const tail = ext ? ext.slice(0, 4).toUpperCase() : '';
+  for (let i = 1; i <= 9; i++) {
+    const cand = path.join(parent, `${stem}~${i}${tail}`);
+    try { if (realpathSync.native(cand).toLowerCase() === realpathSync.native(dir).toLowerCase()) return cand; } catch {}
+  }
+  return null;
+};
+test('写保护：短名（BRIDGE~1）与数据流写法写系统数据 / .git 被拒；正常路径照旧', { skip: process.platform !== 'win32' && '只在 Windows 上' }, async () => {
+  const root = path.join(tmp, 'users', 'sn-dora');
+  const data = path.join(root, '.bridge');
+  mkdirSync(path.join(data, 'claude', 'projects', 'p'), { recursive: true });
+  mkdirSync(path.join(data, 'collab-memory'), { recursive: true });
+  mkdirSync(path.join(root, 'repo', '.git'), { recursive: true });
+  mkdirSync(path.join(root, 'proj'), { recursive: true });
+  writeFileSync(path.join(data, 'routines.json'), '[]');
+  writeFileSync(path.join(data, 'claude', 'projects', 'p', 'abcdefghij.jsonl'), '{}');
+  const w = (p, cwd = root) => mb.systemWriteViolation('Write', { file_path: p }, data, cwd, 'win32');
+  const g = (p, cwd = root) => mb.gitInternalsViolation('Write', { file_path: p }, cwd, 'win32');
+  const sn = shortNameOf(data);
+  const gitSn = shortNameOf(path.join(root, 'repo', '.git'));
+  if (sn) {
+    assert.ok(w(path.join(sn, 'routines.json')), '短名写顶层系统文件');
+    assert.ok(w(path.join(sn, 'new-pref.json')), '短名新建顶层文件');
+    assert.ok(w(path.join(sn, 'collab-memory', 'ledger.json')), '短名写台账');
+    assert.ok(w(path.join(sn, 'collab-memory', 'new', 'x.json')), '短名、台账下还不存在的子目录');
+    assert.ok(w(path.join(sn, 'claude', 'settings.json')), '短名写 CLI 配置');
+    assert.ok(w(path.join(sn, 'claude', 'projects', 'p', 'abcdefghij.jsonl')), '短名写对话记录');
+    assert.ok(w(path.basename(sn) + '/routines.json'), '相对路径的短名');
+    assert.equal(w(path.join(sn, 'claude', 'projects', 'p', 'notes.md')), null, '短名下本来就放行的照旧放行');
+  } else {
+    test.diagnostic?.('这台机器的卷没生成短名：短名的几条跳过（数据流写法照样实跑）');
+  }
+  const jsonlSn = shortNameOf(path.join(data, 'claude', 'projects', 'p', 'abcdefghij.jsonl'));
+  if (jsonlSn) assert.ok(w(jsonlSn), '对话记录文件本身写成短名（ABCDEF~1.JSO）');
+  if (gitSn) {
+    assert.ok(g(path.join(gitSn, 'config')), '.git 写成短名');
+    assert.ok(g(path.join(gitSn, 'hooks', 'pre-commit')), '.git 短名下还不存在的目录');
+  }
+  // 数据流写法：.bridge::$INDEX_ALLOCATION 就是 .bridge；a.jsonl::$DATA 就是 a.jsonl
+  assert.ok(w(path.join(root, '.bridge::$INDEX_ALLOCATION', 'routines.json')));
+  assert.ok(w(path.join(data, 'claude', 'projects', 'p', 'new.jsonl::$DATA')), '新建对话记录的数据流写法');
+  assert.ok(g(path.join(root, 'repo', '.git::$INDEX_ALLOCATION', 'config')));
+  assert.ok(g(path.join(root, 'repo', '.git:$I30:$INDEX_ALLOCATION', 'new', 'x')));
+  // 正常路径照旧
+  assert.ok(w(path.join(data, 'routines.json')));
+  assert.equal(w(path.join(root, 'proj', 'a.txt')), null);
+  assert.equal(w(path.join(root, 'proj', 'new', 'deep', 'b.txt')), null);
+  assert.equal(w(path.join(data, 'claude', 'projects', 'p', 'notes.md')), null);
+  assert.equal(g(path.join(root, 'proj', 'a.txt')), null);
+  assert.equal(g(path.join(root, 'repo', 'src', 'a.js')), null);
+  assert.equal(g(path.join(root, 'repo', '.gitignore')), null);
+  // 数据目录本身写成短名：还原后的目标照样对得上
+  if (sn) {
+    assert.ok(mb.systemWriteViolation('Write', { file_path: path.join(data, 'routines.json') }, sn, root, 'win32'), '数据目录给的是短名');
+    assert.equal(mb.systemWriteViolation('Write', { file_path: path.join(root, 'proj', 'a.txt') }, sn, root, 'win32'), null);
+  }
+  // PreToolUse 主闸同一口径
+  const { makeSandboxPreToolUse } = await import('./agents/claude/sandbox.mjs');
+  const ctx = { kind: 'user', key: 'u:sn-dora', user: 'sn-dora', sandbox: true, shell: false, cwd: root, dataDir: data };
+  const hook = makeSandboxPreToolUse(ctx);
+  const dec = async (p) => { const r = await hook({ tool_name: 'Write', tool_input: { file_path: p, content: 'x' } }); return r.hookSpecificOutput ? r.hookSpecificOutput.permissionDecision : 'pass'; };
+  if (sn) assert.equal(await dec(path.join(sn, 'collab-memory', 'ledger.json')), 'deny');
+  if (gitSn) assert.equal(await dec(path.join(gitSn, 'config')), 'deny');
+  assert.equal(await dec(path.join(root, 'proj', 'ok.txt')), 'pass');
+  console.log(`[短名实跑] .bridge → ${sn ? path.basename(sn) : '无'}，.git → ${gitSn ? path.basename(gitSn) : '无'}，对话记录 → ${jsonlSn ? path.basename(jsonlSn) : '无'}`);
+});
+
+// —— 第 4 期复核：段名尾部的点与空格（经 Win32 接口写的程序会去掉它们，.bridge.\routines.json 落进 .bridge）；
+//    原生 realpath 得不出结论（悬空链接）时直接拒，不能少判一个落点就放过 ——
+test('写保护：Windows 段名尾部的点与空格归一后再比；悬空的联接指进 .bridge 时拒；正常路径照旧', () => {
+  const J = (...a) => path.win32.join(...a);
+  const root = J('D:/', 'members', 'dora');
+  const data = J(root, '.bridge');
+  const w = (p) => mb.systemWriteViolation('Write', { file_path: p }, data, root, 'win32');
+  const g = (p) => mb.gitInternalsViolation('Write', { file_path: p }, root, 'win32');
+  for (const p of [J(root, '.bridge.', 'routines.json'), J(root, '.bridge ', 'routines.json'), J(root, '.bridge. .', 'collab-memory', 'a.json'),
+    J(root, '.bridge', 'routines.json.'), J(root, '.bridge', 'claude', 'projects', 'p', 'x.jsonl. '), J(root, '.bridge', 'collab-memory ', 'a.json')]) {
+    assert.ok(w(p), p);
+  }
+  for (const p of [J(root, 'repo', '.git.', 'config'), J(root, 'repo', '.git ', 'hooks', 'x'), J(root, 'repo', '.GIT .', 'config')]) assert.ok(g(p), p);
+  assert.equal(w(J(root, 'proj', 'a.txt')), null);
+  assert.equal(w(J(root, '.bridge', 'claude', 'projects', 'p', 'notes.md')), null);
+  assert.equal(g(J(root, 'repo', '.gitignore')), null);
+  assert.equal(g(J(root, 'repo', '.github', 'x.yml')), null);
+  // POSIX 上尾部的点就是名字的一部分
+  assert.equal(mb.systemWriteViolation('Write', { file_path: '/m/dora/.bridge./routines.json' }, '/m/dora/.bridge', '/m/dora', 'linux'), null);
+});
+
+test('写保护：悬空的联接（指到 .bridge 里还不存在的目录）——原生 realpath 得不出结论 → 拒（真跑）', { skip: process.platform !== 'win32' && '只在 Windows 上建联接' }, () => {
+  const root = path.join(tmp, 'users', 'dj-dora');
+  const data = path.join(root, '.bridge');
+  mkdirSync(path.join(root, 'proj'), { recursive: true });
+  mkdirSync(data, { recursive: true });
+  const dj = path.join(root, 'proj', 'dj');
+  try { symlinkSync(path.join(data, 'collab-memory-not-yet'), dj, 'junction'); } catch { return; }
+  try {
+    assert.ok(mb.systemWriteViolation('Write', { file_path: path.join(dj, 'a.json') }, data, root));
+    assert.ok(mb.gitInternalsViolation('Write', { file_path: path.join(dj, 'a.json') }, root));
+    assert.equal(mb.systemWriteViolation('Write', { file_path: path.join(root, 'proj', 'new', 'b.txt') }, data, root), null, '正常新建不误拒');
+    assert.equal(mb.gitInternalsViolation('Write', { file_path: path.join(root, 'proj', 'new', 'b.txt') }, root), null);
+  } finally { try { unlinkSync(dj); } catch { try { rmdirSync(dj); } catch {} } }
+});
+
+// —— 第 4 期复核二：短名加尾点 / 尾空格（BRIDGE~1.\routines.json）：去掉尾部的点与空格之后要再取一次真实路径，写保护才自己站得住 ——
+test('写保护：短名加尾点 / 尾空格（BRIDGE~1.、BRIDGE~1 、GIT~1.）单看写保护也拒（真跑）', { skip: process.platform !== 'win32' && '只在 Windows 上' }, () => {
+  const root = path.join(tmp, 'users', 'sndot-dora');
+  const data = path.join(root, '.bridge');
+  mkdirSync(path.join(data, 'collab-memory'), { recursive: true });
+  mkdirSync(path.join(root, 'repo', '.git'), { recursive: true });
+  mkdirSync(path.join(root, 'proj'), { recursive: true });
+  writeFileSync(path.join(data, 'routines.json'), '[]');
+  // shortNameOf 回的是整条路径，这里只要短名那一段
+  const sn = shortNameOf(data) && path.basename(shortNameOf(data));
+  const gsn = shortNameOf(path.join(root, 'repo', '.git')) && path.basename(shortNameOf(path.join(root, 'repo', '.git')));
+  const w = (p) => mb.systemWriteViolation('Write', { file_path: p }, data, root);
+  const g = (p) => mb.gitInternalsViolation('Write', { file_path: p }, root);
+  if (sn) {
+    for (const suf of ['.', ' ', '. ', '..']) {
+      assert.ok(w(path.join(root, sn + suf, 'routines.json')), JSON.stringify(sn + suf));
+      assert.ok(w(path.join(root, sn + suf, 'collab-memory', 'a.json')), JSON.stringify(sn + suf) + ' 台账');
+    }
+    assert.ok(w(path.join(root, sn.toLowerCase() + '.', 'routines.json')), '小写短名加尾点');
+  }
+  if (gsn) {
+    assert.ok(g(path.join(root, 'repo', gsn + '.', 'config')));
+    assert.ok(g(path.join(root, 'repo', gsn + ' ', 'hooks', 'x')));
+  }
+  assert.equal(w(path.join(root, 'proj', 'a.txt')), null);
+  assert.equal(g(path.join(root, 'proj', 'a.txt')), null);
+  console.log(`[短名加尾点] .bridge → ${sn || '无'}，.git → ${gsn || '无'}`);
 });

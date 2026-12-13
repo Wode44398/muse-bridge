@@ -115,3 +115,27 @@ test('钩子只剩标点不算；目录键能反解回真实路径（含空格�
     assert.equal(await resolveKeyPath(projectKey(path.join(d, 'nope', 'zz'))), '');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+test('记忆板：每篇带自报的「谁改的」与行数；正文搜索给前后文、改了文件重读', async () => {
+  const d = tmp();
+  try {
+    put(d, 'MEMORY.md', '- [一篇](a.md) — 钩子\n');
+    put(d, 'a.md', '---\nname: a\ndescription: d\nmetadata:\n  type: project\n  last_edited_by: Codex\n---\n第一行\n这里提到了月桥壁纸的做法\n');
+    put(d, 'b.md', '没有别的\n');
+    const g = await buildMemoryGraph(d);
+    assert.equal(g.files['a.md'].by, 'codex');
+    assert.equal(g.files['b.md'].by, '');
+    assert.equal(g.files['a.md'].lines, 10);
+    const { searchMemoryText } = await import('./memory-graph.mjs');
+    const hits = await searchMemoryText(d, '月桥');
+    assert.deepEqual(hits.map((h) => h.rel), ['a.md']);
+    assert.match(hits[0].snip, /月桥壁纸的做法/);
+    assert.deepEqual(await searchMemoryText(d, '   '), []);
+    // 改了内容（mtime 变了）就重读，不吃旧缓存
+    await new Promise((r) => setTimeout(r, 20));
+    put(d, 'b.md', '现在也有月桥了\n');
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(path.join(d, 'b.md'), later, later);
+    assert.deepEqual((await searchMemoryText(d, '月桥')).map((h) => h.rel).sort(), ['a.md', 'b.md']);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});

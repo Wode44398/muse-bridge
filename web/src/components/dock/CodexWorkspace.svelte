@@ -24,7 +24,7 @@
 <!-- 侧列形态多卡、宽度规则与别的分页同一套（lib/dock/sizing.js）；线程列表和工作区同在一行，经 aside 报给外壳 -->
 <Workbench host={codexHost} {tools} {wide} multi skin="codex" mobile="page"
   {aside} widthKey="bridge-chatgpt-workspace-w" label={t('工作区')}
-  {empty} {popOut} keysOn={ui.screen === 'chatgpt'} />
+  {empty} {popOut} keysOn={ui.screen === 'chatgpt'} pageActive={ui.screen === 'chatgpt'} />
 
 <style>
   .empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--muted); font-size: 14px; }

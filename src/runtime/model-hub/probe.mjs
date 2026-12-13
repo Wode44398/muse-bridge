@@ -2,6 +2,7 @@
 import { lineFetch, scrubKey, netText, isBadHeader, BAD_HEADER_MSG } from './pool.mjs';
 import { vendorText, parseLimit, parseEffortList, looksNotChat, RED_PNG } from '../../model-knowledge/diagnose.mjs';
 import { handleChatgpt } from './chatgpt/upstream.mjs';
+import { isOpenAIOfficialHost } from './advanced.mjs';
 
 // 上游报错 / 连不上的原因：一律先抹 Key 再截断（上游可能回显 Key；请求头不合法时 undici 的原文里就是整段 Key）
 const errText = async (r, key) => {
@@ -27,6 +28,11 @@ export async function fetchLineModels(service, line, key) {
 }
 
 /** 用这条线路真打一次最小请求 → { ok, status, ms, error }。 */
+// OpenAI 官方的新型号（GPT-5 起、o 系列）只认 max_completion_tokens，发 max_tokens 是 400；老型号两个都认
+function maxField(service, line) {
+  try { return isOpenAIOfficialHost(new URL(line?.baseUrl || service.baseUrl).hostname.toLowerCase()) ? 'max_completion_tokens' : 'max_tokens'; } catch { return 'max_tokens'; }
+}
+
 export async function testLine(service, line, key, model) {
   if (service.kind === 'chatgpt') return testPlanLine(service, line, model);
   const t0 = Date.now();
@@ -34,7 +40,7 @@ export async function testLine(service, line, key, model) {
   let rest, body;
   if (service.kind === 'anthropic') { rest = '/v1/messages'; body = { model, max_tokens: 16, messages: [say] }; }
   else if (service.kind === 'gemini') { rest = `/models/${encodeURIComponent(model)}:generateContent`; body = { contents: [{ role: 'user', parts: [{ text: 'hi' }] }] }; }
-  else { rest = '/chat/completions'; body = { model, max_tokens: 16, messages: [say] }; }
+  else { rest = '/chat/completions'; body = { model, [maxField(service, line)]: 16, messages: [say] }; }
   let r;
   try { r = await lineFetch(service, line, key, rest, { method: 'POST', body, timeoutMs: 60_000 }); }
   catch (e) { return { ok: false, status: 0, ms: Date.now() - t0, error: netErr(e, key) }; }
@@ -60,7 +66,7 @@ async function testPlanLine(service, line, model) {
 // 能不能看图（32×32 红图）、OpenAI 端点认哪些 reasoning_effort（乱填一个，从报错里读）。上下文窗口不探：
 // 要发一段超长输入才读得出，端点不校验时那就是一次百万 token 的真请求。
 const say = (rest, body) => ({ rest, body });
-function probeReq(kind, model, what) {
+function probeReq(kind, model, what, mf = 'max_tokens') {
   const q = what === 'vision' ? '这张图是什么颜色？只回答颜色。' : what === 'limit' ? 'hi' : '1+1 等于几？只回答数字。';
   const max = what === 'limit' ? 10_000_000 : 2048;
   if (kind === 'anthropic') {
@@ -72,7 +78,7 @@ function probeReq(kind, model, what) {
     return say(`/models/${encodeURIComponent(model)}:generateContent`, { contents: [{ role: 'user', parts }], generationConfig: { maxOutputTokens: max } });
   }
   const content = what === 'vision' ? [{ type: 'image_url', image_url: { url: 'data:image/png;base64,' + RED_PNG } }, { type: 'text', text: q }] : q;
-  return say('/chat/completions', { model, max_tokens: max, messages: [{ role: 'user', content }], ...(what === 'effort' ? { max_tokens: 16, reasoning_effort: 'zzz-bridge-probe' } : {}) });
+  return say('/chat/completions', { model, [mf]: max, messages: [{ role: 'user', content }], ...(what === 'effort' ? { [mf]: 16, reasoning_effort: 'zzz-bridge-probe' } : {}) });
 }
 // 回复 → { text, thought }（thought：这一次有没有想）
 function readReply(kind, j) {
@@ -93,7 +99,7 @@ const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 /** → { kind:'text'|'other', thinks?, maxOutput?, vision?, effortIds?, effortOff?, notes:[中文句子], error? }。只读不写。 */
 export async function probeLineModel(service, line, key, model) {
   const once = async (what) => {
-    const { rest, body } = probeReq(service.kind, model, what);
+    const { rest, body } = probeReq(service.kind, model, what, maxField(service, line));
     try {
       const r = await lineFetch(service, line, key, rest, { method: 'POST', body, timeoutMs: 60_000 });
       const text = await r.text().catch(() => '');

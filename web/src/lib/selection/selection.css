@@ -6,6 +6,8 @@
 :where(html[data-theme="light"]) ::selection { background-color: #dfdcd3; }
 .cc-tone ::selection { background-color: #62382a; }
 html[data-theme="light"] .cc-tone ::selection { background-color: #f5dacd; }
+.cx-host ::selection { background-color: #31587a; }
+.cx-host.light ::selection { background-color: #b8dcff; }
 .agy-root ::selection { background-color: #22354f; }
 .agy-root.light ::selection { background-color: #dae6f8; }
 

@@ -183,6 +183,10 @@ export default {
   '请选择文件夹': 'Choose a folder',
   '项目路径必须位于你的工作空间内': 'The project path must be inside your workspace',
   '无法创建项目': 'Couldn’t create project',
+  '这个项目已从侧栏移除，重新添加后再开新线程': 'This project was removed from the sidebar. Add it again to start a new thread.',
+  '无法重命名项目': 'Couldn’t rename project',
+  '无法移除项目': 'Couldn’t remove project',
+  '无法保存项目顺序': 'Couldn’t save project order',
 
   // ——— Codex（agents/codex.mjs、codex.mjs、routes/codex.mjs）———
   '已有 Codex 任务正在执行，请等待完成或先停止当前任务': 'A Codex task is already running. Wait for it to finish or stop it first.',
@@ -464,6 +468,12 @@ export default {
   '文件太大（分享上限 2GB）': 'File is too large (2 GB share limit)',
   '密码不正确': 'Incorrect password',
   '尝试太频繁，请稍后再试': 'Too many attempts. Try again later.',
+  '取件次数要是 1~{n} 的整数': 'Download limit must be a whole number from 1 to {n}',
+  '路径越界（经链接指到了工作区外面）': 'Path is out of bounds (a link points outside the workspace)',
+  'bridge 自己的数据文件不能公开分享': 'The Bridge’s own data files can’t be shared publicly',
+  '系统目录 .bridge 里的文件不能公开分享': 'Files in the .bridge system folder can’t be shared publicly',
+  '没有这条链接': 'Link not found',
+  '有效期要是秒数': 'Expiry must be a number of seconds',
 
   // ——— 聊天快照（routes/chat-snapshot.mjs、mcp/snapshot.mjs）———
   '这个账号没有铸聊天快照的权限': 'This account isn’t allowed to create chat snapshots',
@@ -586,7 +596,416 @@ export default {
   '{device}（安卓 {version}）': '{device} (Android {version})',
   '{device}（{model}，安卓 {version}）': '{device} ({model}, Android {version})',
 
+  // ——— 全 agent 协作：派发确认卡（mcp/session-tools.mjs、agent-api/ops/chat-collab.mjs；dimensio 的同一张卡在
+  //     harness/server/tools/ask-first.ts，句式逐字同构）。问句也会原样出现在主页通览那一行「待回复」后面与通知里。
+  //     {who} 是发起的那一家（Claude / dimensio），{agent} 是目标那一家的显示名，都是专名、不译。———
+  '派发确认': 'Confirm dispatch',
+  '{who} 请求新开 {agent} 会话「{title}」，是否允许？': '{who} requests a new {agent} session “{title}”. Allow?',
+  '{who} 请求新开会话「{title}」，是否允许？': '{who} requests a new session “{title}”. Allow?',
+  '{who} 请求新开 {agent} 会话并交代任务，是否允许？': '{who} requests a new {agent} session with a task brief. Allow?',
+  '{who} 请求新开会话并交代任务，是否允许？': '{who} requests a new session with a task brief. Allow?',
+  '{who} 请求向 {agent} 会话「{to}」发送一条消息，是否允许？': '{who} requests to message {agent} session “{to}”. Allow?',
+  '{who} 请求向会话「{to}」发送一条消息，是否允许？': '{who} requests to message session “{to}”. Allow?',
+  '交代内容：{text}': 'Brief: {text}',
+  '发送内容：{text}': 'Message: {text}',
+  '仅允许这一次': 'Allow this once',
+  '跳过这一步': 'Skip this step',
+  // 在跑表的「待批准 / 待回复」那一行与通知：跨会话消息被暂存、dimensio 的计划（collab/claude-driver.mjs、routes/overview.mjs、harness/server/bridge-collab.ts）
+  '来自「{source}」的消息待确认': 'Message from “{source}” awaiting confirmation',
+  '{n} 条跨会话消息待确认': { one: '{n} cross-session message awaiting confirmation', other: '{n} cross-session messages awaiting confirmation' },
+  '计划待批准': 'Plan awaiting approval',
+
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  'Codex 分页可以按住说话发语音':
+    'Hold to talk: voice messages in Codex',
+  'Codex 分页可以发语音了：①型号能直接听语音时（现在是 GPT-6.3 Astra），输入栏空着的时候右下角是一颗语音键（四根竖条）——按住说话，松开就发；按着往左拖过线再松开是取消，按 Esc 也取消。点一下不会开始录，只会在键上方提示「按住说话」。②发过去的是录音本身，模型直接听，不是先转成文字。③录的时候输入框的位置上是一条跟着声音走的波形和时长，输入栏高度不变；发出后对话里是一条语音气泡，点播放键能回放，点或拖上面的柱子能跳到那里。④换到不能听语音的型号时这颗键会收起。电脑上用鼠标按住，手机上用手指，是同一套。':
+    'Codex can take voice messages now: (1) When the model can listen to audio directly (GPT-6.3 Astra today), the empty composer shows a voice key at the bottom right (four bars) — hold to talk, release to send; drag left past the line and release to cancel, or press Esc. A tap doesn’t record, it just shows “Hold to talk” above the key. (2) What’s sent is the recording itself — the model listens to it, nothing is transcribed first. (3) While recording, a waveform and timer take the place of the text field without changing the composer’s height; once sent, the message appears as a voice bubble you can play back, and you can tap or drag its bars to seek. (4) The key goes away when you switch to a model that can’t listen. Mouse on desktop, finger on phone — same gesture.',
+  '文件夹菜单里能直接设为协作空间；Codex 项目能改名、排序、移除':
+    'Make a folder a collaboration space from its menu; rename, reorder and remove Codex projects',
+  '① Claude、Antigravity、Codex、dimensio 四个分页，在左侧的文件夹（项目）上点右键或长按，菜单里多了「设为协作空间」：点一下，这个文件夹就成了协作空间，行尾随即出现和它共用的几家；已经是协作空间的显示「取消协作空间」（会先确认），参与名单里没有这一家时显示「加入协作空间」，不用再到设置里去开。② Codex 分页左侧的项目行以前没有菜单，现在右键或长按可以：新线程、重命名（在行上直接改，只改显示名，文件夹不动）、复制路径、归档全部线程、移除项目（文件夹和线程记录都保留）。③ Codex 的项目可以按住拖动换位置，顺序会保存，换设备也一样；把项目拖进对话区或输入栏，就把这个文件夹引用进这一轮。':
+    '① In Claude, Antigravity, Codex and dimensio, right-click or long-press a folder (project) in the sidebar: the menu now has “Make collaboration space”. One click turns the folder into a collaboration space and the agents sharing it appear at the end of the row. A folder that already is one shows “Remove collaboration space” (asks first); if this agent isn’t on the participant list it shows “Join collaboration space”. No trip to Settings needed. ② Project rows in the Codex sidebar had no menu before. Right-click or long-press now offers: New thread, Rename (edited in place; only the display name changes, the folder stays as is), Copy path, Archive all threads, and Remove project (the folder and thread history are kept). ③ Codex projects can be dragged to reorder; the order is saved and follows you across devices. Drag a project into the conversation or the composer to reference that folder in the next message.',
+  '协作卡片的边缘和展开动画重做':
+    'Collaboration cards: new edge light and a reworked expand animation',
+  '主页协作卡片的边缘和点开变大的动画重做了：①边缘那圈细高光换成一层新的边光——连续、带抗锯齿，不再是一格一格的断线；上边迎光最亮、下边一道回光，卡的上半截也有了清楚的玻璃边。通知块、叠在后面露出的卡边、「收起」键和详情卡是同一套；②点开变大不再一下子冲到位：从静止起步、加速、减速，约 0.3 秒到位，轻轻多长出一点再收回来；收回约 0.35 秒、不弹；变大途中点收回会先慢下来再往回，不当场掉头；③变大途中卡的边不再一跳一跳，边上的高光不再一明一暗地闪；④块上的内容先让开、标题跟上、正文最后升上来，标志全程不闪。明亮主页的卡片样子不变。':
+    'The edge of the collaboration cards on the home screen and the animation that expands them were redone: ① the thin highlight on the edge is replaced by a new edge light that is continuous and anti-aliased instead of a broken, stair-stepped line; it is brightest along the top with a softer return light along the bottom, so the upper half of a card has a clear glass edge too. Blocks, the peeking edges of a stack, the Collapse button and the detail card all share it; ② a card no longer jumps open: it starts from rest, speeds up, slows down, reaches full size in about 0.3 s, grows slightly past it and settles back; closing takes about 0.35 s with no bounce; closing a card while it is still growing slows it down first instead of reversing on the spot; ③ the card\'s edges no longer step from pixel to pixel while it grows, and the edge highlight no longer flickers; ④ the block\'s content makes way first, then the title appears and the body rises in last, while the mark stays solid throughout. Cards on a light home screen look the same as before.',
+  '原生壁纸下协作卡片的玻璃折射与虚化回来了':
+    'Collaboration cards are glass again on the native wallpaper',
+  '手机 App 用原生壁纸（月尘）时，主页协作卡片的玻璃重新有了折射和磨砂：①通知块、叠在后面露出的卡边、「收起」键、点开变大的详情卡，玻璃、墨层和投影都改由原生画，不再是一块没模糊的半透明黑；②一叠展开、详情卡打开时背后的虚化也回来了，主页上的字和图标跟着虚化淡掉；③静止的卡只在壁纸变化时隔一段刷新一次，详情卡开稳后被盖住的东西不再画，比网页版画玻璃更省电。':
+    'With the native wallpaper (Moondust) on the phone app, collaboration cards on the home screen are glass again: ① blocks, the peeking edges of a stack, the Collapse button and the expanded detail card now get their glass, ink layer and shadow from the native renderer instead of an unblurred translucent black; ② the blur behind a fanned-out stack or an open detail card is back, and home-screen labels and icons fade along with it; ③ idle cards refresh only every so often as the wallpaper changes, and whatever an open detail card covers is no longer drawn, so it uses less power than drawing the glass in the web layer.',
+  'Codex 强度拉条照官方重做：Ultra 光场、Persistent 拉住锁定':
+    'Codex effort slider redone to match the official app',
+  'Codex 模型选择器里的强度拉条照官方桌面版重做：① 填充改成官方蓝，Persistent 单独一格 ∞ 放在最右；② 拨到 Ultra 时填充变成流动的紫蓝光场，档点隐去、几粒光点在里面游，拨进去的那一下从滑块爆出一圈紫点；③ 进 Persistent 要把滑块往右拉过头再撑住 1 秒，撑住时 ∞ 一笔笔描出来，锁定后滑块和 ∞ 融成一个圆、整条转深紫、光点绕着轨道转；也可以直接点 ∞，锁定后再点 ∞ 回到原来那一档；④ 开速度档时亮着的档点飞走、一串光点从滑块下往回流；⑤ 触控板横扫或滚轮也能换档；Ultra 与 Persistent 的强度字分别是紫色和深紫色。':
+    'The effort slider in the Codex model picker now matches the official desktop app: ① the fill uses the official blue, and Persistent sits in its own ∞ slot at the far right; ② at Ultra the fill turns into a flowing violet-blue field with drifting sparks, the tick dots fade out, and a ring of violet particles bursts from the thumb as you enter it; ③ to enter Persistent, drag past the last step and hold for one second — the ∞ draws itself while you hold, then the thumb merges into it, the whole track turns deep purple and sparks orbit along it; you can also tap ∞ directly, and tapping it again returns to the previous step; ④ with a speed tier on, the lit dots fly away and a stream of sparks flows back under the thumb; ⑤ trackpad swipes and the scroll wheel also change the step; the Ultra and Persistent labels are shown in violet and deep purple.',
+  '四个分页的设置里都能看版本、检查更新和更新':
+    'Each agent\'s settings can now show its version, check for updates and update',
+  '设置里 Claude Code、Codex、Antigravity、dimensio 四个分页最底下各多了一组「运行组件」：① 看这一家在用的版本和程序位置（Claude 另写 Agent SDK 版本）；② 「检查更新」查官方最新版，显示落后几个版本、上次检查时间；③ 有新版时「更新到 x」：Codex 下载后空闲进程立刻换，Antigravity 跑 agy update 后等空闲重启，Claude 先核对新版接口、再在所有对话结束时停服约半分钟安装、不通过自动退回，dimensio 随服务端更新。Antigravity 页原来的「CLI 版本 / 检查 CLI 更新」、Codex 页的「Codex 程序」并进了这一组。':
+    'The Claude Code, Codex, Antigravity and dimensio settings pages each end with a new Runtime group: ① the version in use and where the program lives (Claude also shows the Agent SDK version); ② Check for updates looks up the latest official release, how many versions behind you are and when it last checked; ③ Update to x when there\'s a new one: Codex switches idle processes right after downloading, Antigravity runs agy update and restarts when idle, Claude checks the new version\'s interfaces first and installs once all chats have finished (about half a minute of downtime), rolling back if anything fails, and dimensio updates with the server. Antigravity\'s old CLI version and update rows and Codex\'s program row are now part of this group.',
+  'Codex 首页标志切明暗时不再变得看不见':
+    'Codex home logo no longer vanishes when switching light/dark',
+  'Codex 页首页那朵云标志：鼠标悬停时会播一段打招呼（6 秒）或加载（12 秒）动画，这时点标志切明暗，动画线条会停在旧主题的颜色——浅色下是浅线、深色下是深线，几乎看不见，要等动画播完才恢复。现在动画线条跟着主题实时变色，播到一半切换也立刻对上。':
+    'Codex home cloud logo: hovering plays a hello (6 s) or loader (12 s) animation; switching light/dark by clicking the logo mid-animation left the strokes in the old theme colour (light lines on light, dark lines on dark, nearly invisible) until the animation ended. The animation strokes now follow the theme instantly.',
+  '四个分页都能选速度档：Fast 与 Ultrafast':
+    'Speed tiers in all four tabs: Fast and Ultrafast',
+  '① Claude、Codex、dimensio、Antigravity 四个分页的型号菜单都能选速度档了：空心闪电是标准速度、闪电是 Fast、双闪电是 Ultrafast，只画图形不写字；② 接 OpenAI 官方 API 的型号能开 Fast，GPT-6.2 Astra / Sol、GPT-6 Astra、GPT-6.1 Sol 还能开 Ultrafast（其余型号自动按 Fast 或标准速度发）；③ 输入框里模型名后面会画出当前的速度档；④ Antigravity 手机端的弹出菜单滑进滑出时，屏幕底边不再露出一条阴影。':
+    '① The model menus in Claude, Codex, dimensio and Antigravity now offer a speed tier: an outline bolt for Standard, a bolt for Fast and a double bolt for Ultrafast, drawn as icons only; ② Models on the official OpenAI API can use Fast, and GPT-6.2 Astra / Sol, GPT-6 Astra and GPT-6.1 Sol can also use Ultrafast (other models fall back to Fast or Standard automatically); ③ The composer shows the current speed tier as an icon after the model name; ④ Antigravity\'s bottom sheets on phones no longer show a strip of shadow at the bottom edge while sliding in or out.',
+  'Codex 自动跟上新版，GPT-6.3 Astra 出现在选择器里':
+    'Codex keeps itself up to date; GPT-6.3 Astra in the picker',
+  'Codex 分页会自己认新模型了：OpenAI 新出的模型（比如 GPT-6.3 Astra）只发给新版 Codex 程序，本机的 Codex 桌面版没更新时选择器里就没有。现在 bridge 会每隔几小时查一次官方最新版，比本机的新就自动下载、校验装好，空闲时换上，选择器随之出现新模型，不用手动更新。① 选择器里出现 GPT-6.3 Astra；② 它新增的 Persistent 强度档排在 Ultra 之后；③ 以后 OpenAI 再出新模型，照此自动出现。':
+    'The Codex page now picks up new models on its own: OpenAI only offers new models (such as GPT-6.3 Astra) to newer Codex builds, so they were missing whenever the local Codex desktop app lagged behind. Bridge now checks for the latest official release every few hours, downloads and verifies it when it is newer, and switches over when idle, so new models appear in the picker without manual updates. (1) GPT-6.3 Astra now shows up in the picker; (2) its new Persistent effort level sits after Ultra; (3) future OpenAI models will appear the same way.',
+  '主页账户卡去掉原生壁纸下的黑边与灰带':
+    'Account card on Home: no more dark edge with native wallpaper',
+  '手机 App 开着原生壁纸时，主页右上角账户卡的玻璃边缘不再出现一圈灰带、底边一道黑线和外圈发白的描边，卡片边缘恢复干净的高光。':
+    'With the native wallpaper on in the phone app, the account card in the top-right corner of Home no longer shows a gray band around its edges, a dark line along the bottom, or a whitish outer outline.',
+  '返回键重排：最后打开的先关，一级级退回':
+    'Back now closes what you opened last, one level at a time',
+  '返回键（安卓返回键 / 侧滑、浏览器后退）整套重排：现在永远是「最后打开的先关」，一级一级往回退，退到这一页的最外层才回主页。① Codex 的「定时任务 / 插件与技能 / 产物」按返回回到线程，不再直接跳回主页；手机上这几页左上角多了一颗返回键。② 工作区里的工作空间：进了几级文件夹就一级级退回来，开着的菜单、搜索、多选先收，退到进来的地方再收起工作区。③ 别的分页里开着的工作区不再吃掉这一页的返回（以前在主页按返回偶尔没反应就是它）。④ 补齐以前按返回会被跳过的层：主页入口长按菜单、会话行菜单与重命名、会话信息、斜杠命令、各种卡片下拉、终端「选择文本」、浏览器视口菜单、子 agent 转录、Antigravity 侧栏搜索、控制台弹窗、切换服务器的编辑态等。':
+    'Back (the Android back key or gesture, and the browser\'s back button) now always closes whatever you opened last and steps out one level at a time; it only returns to Home from a page\'s outermost level. ① In Codex, Back from Scheduled tasks, Plugins & skills, or Artifacts returns to threads instead of jumping Home, and on phones those pages now have a back button in the top-left corner. ② In the workspace inside a work area, Back steps out of folders one level at a time and closes open menus, search, or selection first; the work area closes once you are back where you started. ③ A work area left open on another page no longer swallows Back on the page you are on. ④ Layers that Back used to skip now close first: the Home entry menu, session row menus and rename, session info, slash commands, card dropdowns, the terminal\'s Select text view, the browser viewport menu, subagent transcripts, Antigravity sidebar search, console dialogs, and edit mode in the server switcher.',
+  '拖选择柄选字不再卡住后跳行':
+    'Dragging a selection handle no longer sticks and skips lines',
+  '修好手机上拖选择柄选字时，选区先卡住不动、再一下跳过一两行的问题：现在手指挪到哪一行就选到哪一行。对话页和 Markdown 查看器都一样。':
+    'Fixed text selection on phones where dragging a selection handle stuck at first and then jumped a line or two: the selection now follows your finger line by line, in chats and in the Markdown viewer.',
+  '连接器可以手动登记客户端，Muse 能连上了':
+    'Register connector clients by hand, so Muse can connect',
+  'bridge 连接器现在可以手动登记客户端了：像 Muse 这样添加连接器时要你填「客户端编号」的应用，以前填什么都会被授权页拦下、报「不认识这个 client_id」。现在到 设置 › Agent 接入 ›「手动登记的客户端」里填个名字、点「登记客户端」，就会拿到一串 bcl_ 开头的编号，复制过去填上即可；对方还要客户端密钥的，登记时打开「同时生成客户端密钥」（密钥只显示一次）。跳回地址可以不填：第一次授权、你点「允许」的那一刻自动固定下来，授权页和 bridge 里的连接请求卡都会写明，之后别的地址一律拒绝。手动登记的客户端只能由登记它的账号授权，授权页不再让你填账号；不用了点「删除」，它名下的授权会一起失效。':
+    'The bridge connector now lets you register clients by hand. Apps like Muse, which ask for a client ID when you add a connector, used to be stopped at the authorization page with “unknown client_id” no matter what you entered. Now go to Settings › Agent access › Registered clients, enter a name and tap Register client to get an ID starting with bcl_, then paste it into the other app. If it also wants a client secret, turn on Also create a client secret (the secret is shown only once). You can leave the return address empty: it’s fixed the moment you tap Allow on the first authorization, and both the authorization page and the connection request card in bridge say so; any other address is refused after that. A registered client can only be authorized by the account that registered it, so the authorization page no longer asks for an account. Tap Delete when you no longer need it, and its authorizations stop working too.',
+  'Markdown 查看器换新顶栏，编辑器选字不再弹系统菜单':
+    'New Markdown viewer top controls; editor text selection without the system menu',
+  '① Markdown 查看器顶上不再是一条横栏，换成两枚浮起的胶囊，正文铺到顶；往下读时自动收起，往回翻一点就回来。② 阅读 / 编辑 / 源码改成三枚图标，文件名能看全了；上一篇、下一篇收进「更多」菜单。③ 手机上在编辑器里长按选字，改用和对话里一样的选中样式与工具条（剪切、复制、粘贴、全选），不再弹出系统菜单。④ 选字、点加粗这类操作不再把键盘带出来，点一下正文才出键盘。⑤ 修好切换阅读 / 编辑 / 源码时页面先跳回开头再跳回原处的闪动。':
+    '(1) The Markdown viewer drops the full-width top bar for two floating pills, with the text running to the top; the pills tuck away as you read down and return when you scroll back. (2) Read / Edit / Source are now three icons, so the file name fits; Previous and Next moved into the More menu. (3) On phones, long-pressing text in the editor uses the same selection style and toolbar as chats (Cut, Copy, Paste, Select all) instead of the system menu. (4) Selecting text or tapping Bold no longer brings up the keyboard; tap the text to type. (5) Fixed the page jumping to the top and back when switching between Read, Edit and Source.',
+  '工作空间顶栏标题放不下时改成渐隐':
+    'Workspace top bar titles fade instead of truncating',
+  '工作空间顶栏的标题放不下时改成右缘渐隐，不再出省略号：① 进出文件夹时，位置名和路径上的文件夹名是平滑显出来的，不再随着宽度变化一个字一个字地蹦；② 新进的文件夹名一路长到全宽，不会先停在半截再跳成完整的；③ 路径有两级时上一级先让位，当前文件夹的名字尽量显示完整；④ 电脑端路径条同样改成渐隐。':
+    'Titles in the workspace top bar now fade out at the right edge instead of ending in an ellipsis: (1) when you enter or leave a folder, the location name and folder names are revealed smoothly rather than popping in one character at a time as the width changes; (2) a newly entered folder name grows straight to its full width instead of pausing half-shown and then jumping; (3) with two path levels, the parent yields first so the current folder name stays complete where possible; (4) the desktop path bar fades the same way.',
+  '修好返回主页时底栏玻璃闪没':
+    'Fixed the Dock glass vanishing when returning home',
+  '修好原生壁纸下从主页打开工作空间（或别的分页）再返回时，底栏和右上胶囊的玻璃先消失一下、过一会儿才出来的问题：现在一回到主页玻璃就在。':
+    'Fixed the Dock and top-right capsule glass briefly disappearing with the native wallpaper when coming back to the home screen from Workspace (or another page): the glass is now there as soon as you\'re back.',
+  '修好账户卡周围的暗色方块':
+    'Fixed the dark block around the account card',
+  '修好原生壁纸下的一处显示问题：在分页里切换过明暗（包括「跟着时间」到点自动切换）之后回到主页，打开账户卡时卡片周围会出现一整块发暗的矩形，现在不会了。':
+    'Fixed a display issue with the native wallpaper: after switching between light and dark while on another page (including the automatic switch when following the time of day), opening the account card on the home screen showed a darkened rectangle around it. That no longer happens.',
+  '修好刚进主页时底栏玻璃错位':
+    'Fixed the Dock glass misalignment on entering the home screen',
+  '修好原生壁纸下刚进主页时底栏玻璃错位（玻璃比图标偏高一截）：开机落位、转场、安全区变化时底栏和右上胶囊的玻璃都跟着它们一起动、一起淡入，落定后与图标对齐。':
+    'Fixed the Dock glass sitting too high right after opening the home screen with the native wallpaper: the Dock and top-right capsule glass now move and fade in together with them during the opening animation, page transitions, and safe-area changes, and line up with the icons once settled.',
+  '月尘壁纸改由原生绘制，主页更省电':
+    'Moondust wallpaper now rendered natively for a lighter home screen',
+  '① 月尘壁纸改由 App 原生绘制、垫在界面底下：主页的壁纸、暗角和 Dock、右上胶囊的玻璃都由系统 GPU 直接画，网页层不再每帧合成壁纸，主页静置时 CPU 占用明显下降；② 打开账户卡、长按菜单时壁纸照常流动，点外面关卡片时液滴照旧缩回胶囊；③ 打开分页时壁纸跟着推近、压暗，和原来一致；④ 设置 › 主页 › 壁纸 › 原生渲染 可以关掉，回到网页绘制。账户卡里的玻璃暂时看不到壁纸的折射。':
+    '① The Moondust wallpaper is now drawn natively by the app underneath the interface: the wallpaper, vignette, and the Dock and top-right capsule glass are rendered directly on the GPU, so the web layer no longer composites the wallpaper every frame and the home screen uses noticeably less CPU at rest; ② the wallpaper keeps moving while the account card or a long-press menu is open, and tapping outside still shrinks the card back into the capsule; ③ opening a page still pushes in and dims the wallpaper as before; ④ turn it off in Settings › Home › Wallpaper › Native rendering to go back to web rendering. Glass inside the account card doesn\'t refract the wallpaper for now.',
+  '点开视频不再先压扁，播放三角居中':
+    'Videos open at the right aspect, play glyph centered',
+  '① 手机上点开视频，画面不再先压成横条：竖屏录像从一开始就按原比例展开 ② 视频卡、附件缩略图上的播放三角不再偏右':
+    '① Videos no longer open squashed on the phone: portrait recordings expand at their real aspect ratio from the start ② The play triangle on video cards and attachment thumbnails is centered again',
+  '手机工作台滑动文件时顶部圆角不再闪成直角':
+    'Workbench sheet keeps its rounded top corners while scrolling files',
+  '手机重下同一文件时替换旧版':
+    'Re-downloading a file replaces the old copy',
+  '手机端「下载到本地」重下同一个文件时替换旧版：以前文件更新后再下，手机「下载」文件夹里会多出一份「名 (1)」，原名那份还是旧的，从相册或文件管理点开看到的一直是老版本；现在新文件下完整后会删掉本 app 以前下的同名旧版并沿用原名，下到一半失败时旧版原样保留；只替换来自同一路径的文件，不同目录里同名的文件不会互相覆盖，别的 app 存的同名文件也不动。':
+    'Re-downloading a file on the phone now replaces the old copy: previously an updated file was saved as "name (1)" while the original name kept the stale version, so the gallery or file manager kept opening the old one. Now, once the new file finishes, the app removes its own earlier copy with the same name and keeps the original name; if the download fails the old copy stays. Only files from the same path are replaced; same-named files from other folders or other apps are left alone.',
+  'Codex、Antigravity、dimensio 侧栏标题也改成渐隐并对齐':
+    'Codex, Antigravity and dimensio sidebars: titles fade out and line up',
+  'Codex、Antigravity、dimensio 的侧栏也改成放不下的标题右缘渐隐：① 线程 / 会话标题、项目与文件夹名、搜索结果、别家开的子会话放不下时不再显示省略号，末尾渐渐淡出 ② 标题淡出的位置统一贴到挡住它的东西跟前（时间、条数、协作标志、⋯、新建键、删除键），不再离得远近不一；电脑上平时看不见的按钮不再隐形占位，标题能一直铺到行尾，悬停时按钮伸出来、标题跟着让位 ③ 每一页行尾的按钮、展开箭头和协作标志对齐在同一列':
+    'The Codex, Antigravity and dimensio sidebars now fade out titles that do not fit too: ① Thread and session titles, project and folder names, search results and sub-sessions opened by other agents no longer end with an ellipsis; they fade out at the end ② The fade now ends right before whatever covers the title (time, count, collaboration badges, the ⋯ button, new and delete buttons) instead of at uneven distances; on desktop, buttons that are hidden until hover no longer take up space, so titles reach the end of the row and move back when the buttons slide out ③ On each page, the row-end buttons, expand arrows and collaboration badges line up in one column',
+  '侧栏放不下的标题改成渐隐，贴紧图标并对齐':
+    'Sidebar titles fade out instead of truncating, aligned to the icons',
+  '侧栏里放不下的标题改成右缘渐隐：① Claude 侧栏的项目名、工作组标题和成员、已归档会话、应用名放不下时不再显示省略号，末尾渐渐淡出；会话标题的渐隐统一成同样的长度 ② 标题淡出的位置统一贴到挡住它的图标跟前（协作标志、展开箭头、⋮、子会话条数、进度数字），不再有的远有的近；电脑上悬停伸出来的箭头和 ⋮ 也一样，标题跟着让位 ③ 工作组的展开箭头和项目折叠箭头、⋮ 对齐在同一列；子会话收起时条数是两位数也不再压住标题':
+    'Titles that do not fit in the sidebar now fade out: ① In the Claude sidebar, project names, workgroup titles and members, archived sessions and app names no longer end with an ellipsis; they fade out at the end, and session titles use the same fade length ② The fade now ends right before whatever covers the title (collaboration badges, expand arrows, the ⋮ button, sub-session counts, progress numbers) instead of at uneven, distant gaps; on desktop, the arrows and ⋮ that slide out on hover push the title back the same way ③ Workgroup expand arrows line up with project fold arrows and ⋮ in one column; a two-digit sub-session count no longer overlaps the title',
+  '手机端更省电：主页玻璃每帧渲染步骤减半，壁纸闲着不再空转':
+    'Lower power use on phones: half the render passes for the home glass, no idle spinning in wallpapers',
+  '手机端更省电（画面不变）：① 主页底部 Dock 和右上账户胶囊的玻璃，每帧的渲染步骤从 15 个减到 7 个，背景直接从壁纸画面拷进来、不再经过中转画布，玻璃看上去和原来一样；电脑主页的 Dock 同样受益 ② 月尘、月桥壁纸闲着只画 30 帧时，不再每个屏幕刷新周期都把整页叫醒一次；弦渡、流光壁纸在主页被盖住时整个停下 ③ Claude 侧栏收起时，会话行上那个看不见的脉冲点不再在后台跑':
+    'Lower power use on phones, with no visual change: (1) The glass behind the home Dock and the account pill now takes 7 render passes per frame instead of 15 and copies the wallpaper directly instead of through an intermediate canvas; the glass looks the same, and the desktop Dock benefits too. (2) The Moon Dust and Moon Bridge wallpapers no longer wake the whole page on every screen refresh while idling at 30 fps; the String Crossing and Flux wallpapers stop completely while the home screen is covered. (3) The pulsing session dots no longer keep animating while the Claude sidebar is closed.',
+  '工作组卡展开不再掉帧、圆角不再有锯齿细弧':
+    'Work group cards open smoothly; no more jagged hairline on corners',
+  '① 主页工作组卡点开、收回不再明显掉帧：变形途中卡里各层不再每帧重新绘制，手机上展开从二三十帧提到六十帧上下，过程中正文不再一闪一闪 ② 卡和通知块的圆角上不再漏出一圈锯齿状的白色细弧，「收起」键同样修好 ③ 外观、投影、动效曲线都与原来一致':
+    '① Opening and closing a work group card on the home page no longer stutters: the layers inside the card stop repainting every frame during the morph, so phones go from twenty-odd frames per second to around sixty and the text no longer flickers ② The rounded corners of the card and the notification blocks no longer show a jagged white hairline; the Collapse button is fixed too ③ Look, shadow and motion curves are unchanged',
+  '视频改用原生播放器：从卡片长到全屏，HDR 直通屏幕':
+    'Videos use a native player: grows from the card to full screen, HDR passes through to the display',
+  '① 手机 App 里的视频改由原生播放器全屏播放：从点的那张缩略图或卡片连续长到全屏，返回时缩回原处，卡片停在刚才的画面和位置 ② HDR10 / HLG 视频在支持 HDR 的屏幕上直通显示，文件名旁标出动态范围；安卓 15 起高光在开播后约 0.6 秒渐亮 ③ 控件照搬原来的播放器：中央 −10 / 播放 / +10 磨砂钮，双击两侧跳转、长按 2 倍速、横滑拖进度、下滑退出，全屏里左侧调亮度、右侧调音量；齿轮里是播放速度、画质、字幕、循环，⋮ 里是文件信息、下载、分享 ④ 回桌面自动进画中画，锁屏和通知栏有媒体卡，熄屏后照样出声 ⑤ 原画解不动时自动换到流畅画质，失败页写明是哪一步出错':
+    '① Videos in the phone app now play in a native full-screen player: it grows continuously out of the thumbnail or card you tapped and shrinks back on return, leaving the card at the frame and position you stopped at ② HDR10 / HLG videos pass through to HDR-capable screens, with the dynamic range shown next to the file name; on Android 15 and later, highlights ramp up over about 0.6 s after playback starts ③ Controls follow the previous player: frosted −10 / play / +10 in the center, double-tap the sides to skip, long-press for 2×, swipe sideways to scrub, swipe down to exit, and in full screen swipe the left side for brightness and the right side for volume; the gear holds speed, quality, subtitles and loop, and ⋮ holds file info, download and share ④ Going home enters picture-in-picture automatically, the lock screen and notification shade show a media card, and audio keeps playing with the screen off ⑤ When the original can\'t be decoded it switches to Smooth quality automatically, and the error page names the step that failed',
+  '功能扩展页重新排版：自己装的插件在最上，内置功能收进页底':
+    'Modules page reordered: your plugins first, built-in features tucked away at the bottom',
+  '设置 › 扩展 › 功能扩展按使用频率重新排了一遍：① 自己装的插件排在最上面，一进来就看得到，「添加」挪到标题行右边；② Media Studio、Codex、Antigravity、dimensio 单独成一节「分页扩展」，一个分页一张小卡，开关就是这个分页的总开关，没装的点「+」直接装，设置首页的「添加分页」会直接带到这一节；③ 随 bridge 自带的 20 项内置功能收进页底折起的「bridge 自带」，标题行用一排刻度显示开着几项，出错、待重启、可更新的那几项折着也露在外面，点整行展开；④ 开关在手机卡顿时颜色不再跟不上旋钮，从市场装插件、重启生效后，下面的内容不再一下跳上去。':
+    'Settings › Extensions › Modules is reordered by how often you use it: (1) plugins you installed come first, visible as soon as you open the page, with Add moved to the right of the heading; (2) Media Studio, Codex, Antigravity and dimensio get their own Pages section, one small card per page whose switch turns that page on or off, and a plus button installs one that isn’t there yet; Add a page on the Settings overview takes you straight to this section; (3) the 20 built-in features that ship with bridge move into a collapsed Built into bridge section at the bottom, whose heading shows a row of ticks for what’s on, keeps anything failed, waiting for a restart or with an update visible while collapsed, and expands when you tap the row; (4) switches no longer lag behind their knob when the phone is busy, and installing from the market or restarting no longer makes the content below jump up.',
+  '主页协作卡展开不再中途停顿、边缘不再闪烁':
+    'Home collaboration cards open without a mid-way pause or flickering edges',
+  '① 主页点开协作卡时，计划与最近决定晚到也不再让卡片先停住、再长第二截，卡片一次长到完整高度；② 展开收尾时卡片顶边不再闪出一道直的高光，长大途中贴近底边的内容也不再露出圆角之外；③ 指针移到或按下一张卡时即预取它的看板，多数情况下点开就是完整高度。':
+    '① When you open a collaboration card on Home, a plan or recent decision that arrives late no longer makes the card stop and then grow a second time — it grows to full size in one motion; ② the card\'s top edge no longer flashes a straight highlight as the animation settles, and content near the bottom no longer pokes out past the rounded corners while it grows; ③ the board is fetched as soon as you hover over or press a card, so most cards open at their full height right away.',
+  'OpenAI 官方 API 的 Pro 型号与新模型修复':
+    'Pro models and fixes for the official OpenAI API',
+  '① 模型中心接 OpenAI 官方 API 时，支持 Pro 推理模式的型号（GPT-5.6 起、GPT-6 全系）会多出一个「-pro」型号，比如 gpt-6.2-astra-pro，行上标 Pro，和普通型号一样勾给 Claude、dimensio、Codex、Antigravity；② 修复 GPT-5 起的新型号在 Claude 页和 dimensio 里一发消息就 400；③ 普通型号选 Max 档也能用了；④ GPT-Live 不再被当成文本模型，带日期的型号补上了上下文窗口。':
+    '① With the official OpenAI API, models that support Pro reasoning mode (GPT-5.6 and later, all of GPT-6) get an extra "-pro" model such as gpt-6.2-astra-pro, tagged Pro, assignable to Claude, dimensio, Codex and Antigravity like any other model; ② fixed GPT-5 and newer models failing with 400 on the first message in Claude and dimensio; ③ the Max effort tier now works on regular models; ④ GPT-Live is no longer treated as a text model, and dated model snapshots now get their context window.',
+  'Agent 接入页更清爽：去掉说明小字、合并分组':
+    'A cleaner Agent access page',
+  '设置里的「Agent 接入」页去掉了大段灰色说明：确认方式只保留三个选项，选「完全放行」时才出一行警告；连接器的填写指引只在还没有授权客户端时出现；生成密钥并进密钥列表，允许完全访问并进连接器一组；密钥和已授权客户端的副标题只留最近使用与到期，默认设备的在线状态单独排在右侧。':
+    'The Agent access page in Settings drops its long gray notes. Confirmation shows just the three options, with a one-line warning only when Allow everything is picked. The connector setup hint appears only until a client is authorized. Creating a key now lives at the end of the key list, and Allow full access sits with the connector. Keys and authorized clients show only last use and expiry, and the default device shows its online status on the right.',
+  '视频加载不再出现灰底播放键；HDR 视频封面与流畅画质不再发灰':
+    'No gray play-button placeholder while videos load; HDR covers and Smooth quality no longer washed out',
+  '① 视频起播前不再出现安卓 WebView 自带的灰底大播放圈，加载时保持黑底；还不知道时长时不再显示「0:00 / 0:00」，进度条上的滑块等能拖了再出现 ② 聊天里上传的视频打开时先用封面垫底 ③ HDR 视频（HDR10 / HLG）的缩略图、拖进度时的预览帧和「流畅」画质先做色调映射再转成普通画面，颜色不再发灰发闷；之前缓存的发灰缩略图会重新生成':
+    '① Videos no longer show Android WebView\'s gray placeholder with a large play circle before playback starts; the stage stays black while loading. The time readout no longer shows "0:00 / 0:00" before the duration is known, and the progress handle appears once seeking is possible ② Videos uploaded in chat open with their cover frame underneath ③ HDR videos (HDR10 / HLG) are tone-mapped for thumbnails, scrubbing previews and Smooth quality, so colors no longer look washed out; previously cached gray thumbnails are regenerated',
+  '音乐页长曲子点播放不再一直转圈':
+    'Long tracks on the music page no longer spin forever',
+  '① Media Studio 音乐页里较长的曲子（Lyria 生成、十几 MB 以上的 wav）在手机上点播放不再一直转圈、停在 0:00；② 音频或视频加载停住、几秒内毫无数据时，会自动换线路重试，仍不行就显示「重新加载」，不再无限等待。':
+    '① Longer tracks on the Media Studio music page (Lyria WAVs over ~15 MB) no longer spin forever at 0:00 when played on the phone; ② when audio or video loading stalls with no data for a few seconds, it now switches route and retries, then shows Reload instead of waiting forever.',
+  '各分页左下角头像跟随 bridge 账户头像':
+    'Page avatars follow your bridge account picture',
+  '① Claude、Codex、dimensio 分页左下角的头像改为显示你在 bridge 账户里设的头像，没设头像时仍是名字首字；② Claude 分页底部的名字改为显示名优先。':
+    '① The avatar at the bottom-left of the Claude, Codex and dimensio pages now shows your bridge account picture, falling back to the first letter of your name; ② the Claude page footer now shows your display name first.',
+  '主页协作卡点开、收回不再卡':
+    'Collaboration cards on Home open and close smoothly',
+  '① 主页协作卡点开变大、收回时不再卡顿：玻璃在变形过程中不再每帧重建显卡资源，手机上点开从二三十帧提到六十帧左右，开着时稳定满帧；② 点开以后不再先长一截、等计划和最近决定到了再长第二截，一次长到位；③ 来回点开收回之后主页不会越用越卡。':
+    '① Opening and closing a collaboration card on Home no longer stutters: the glass no longer rebuilds GPU resources on every frame while it morphs — on phones opening goes from roughly 25–35 fps to about 60, and an open card stays at full frame rate; ② the card now grows to its final height in one go instead of growing again when the plan and latest decision arrive; ③ Home no longer gets slower after opening and closing cards repeatedly.',
+  '音乐页点播放不再卡在 0:00':
+    'Music play no longer stalls at 0:00',
+  '① 音乐和配音页按了播放，局域网那条取不到、自动换线路时会把播放打断，播放键停在暂停、时间停在 0:00 像卡死；现在换完线路接着放 ② 数据还没到时播放键外圈转，看得出是在缓冲':
+    'Music and voice: when the LAN route failed and playback switched lines, it stopped silently at 0:00 with the pause icon showing; it now keeps playing after the switch. While audio is buffering, a thin ring spins around the play button.',
+  '模型中心添加服务可直接接入 Vertex AI':
+    'Add Vertex AI from Model Hub\'s add service page',
+  '模型中心「添加模型服务」的快捷选择里多了一张「Vertex AI」卡，和「ChatGPT 订阅」并排放在最前面：点开就是 Vertex 的设置（上传 Google 云凭据、填项目、选型号），不用 API Key；左上角返回键回到添加页。已经配好的服务器上卡片写「已接入」。':
+    'The quick picks in Model Hub › Add model service now include a Vertex AI card next to ChatGPT plan. It opens the Vertex settings (upload Google Cloud credentials, set the project, pick models) with no API key needed, and the back button returns to the add page. On servers where Vertex is already set up, the card reads Connected.',
+  '连接器确认方式加「完全放行」':
+    'Connector confirmation: “Allow everything”',
+  '设置 › Agent 接入 › 连接器 › 确认方式新增「完全放行」：① 选它后 bridge 这边不再弹任何批准卡，claude.ai 等客户端的工具调用直接执行，连手机发短信、打电话、读敏感文件也不再确认；② 授权新客户端那一步照旧要在 bridge 里确认；③ 原来的「只在客户端确认」说明里补上手机发短信、打电话仍在 bridge 里确认。':
+    'Settings › Agent access › Connector › Confirmation has a new “Allow everything” option: ① bridge shows no approval cards at all, so tool calls from claude.ai and other clients run right away, including texting and calling from your phone and reading sensitive files; ② authorizing a new client still needs confirming in bridge; ③ the “Confirm in client only” description now notes that texting and calling are still confirmed in bridge.',
+  '开机入场切到壁纸时不再闪白':
+    'No white flash when the boot intro hands off to the wallpaper',
+  '修复桌面客户端开机时，环形入场动画切到壁纸那一下整屏闪一帧白。':
+    'Fixed a one-frame white flash on the desktop client when the ring intro handed off to the home wallpaper.',
+  'Agent 接入设置切换时整页不再闪动':
+    'Agent access settings no longer flash when switching',
+  '设置 › Agent 接入里切换「同类免批时长」、开关或默认设备时，整页不再跟着变暗闪一下；连续快速切换也不会被先回来的保存结果改回旧值。':
+    'In Settings › Agent access, switching the auto-approve window, toggles or default device no longer makes the whole page dim and flash; rapid changes are no longer reverted by an earlier save response.',
+  '修复用量年历选区轮廓两侧被裁':
+    'Usage calendar selection outline no longer clipped',
+  '主页「用量」年历带选中一段日期时，选区轮廓在最左、最右两列被切掉半边的问题已修好，现在轮廓完整显示。':
+    'Fixed the selection outline on the Usage calendar being clipped at the leftmost and rightmost columns.',
+  '新增 bridge 连接器：claude.ai 等以自定义连接器接入':
+    'New bridge connector: connect claude.ai and other clients as a custom connector',
+  '新增「bridge 连接器」：别的 agent 可以把 bridge 当成远程连接器接进来。① 设置 › Agent 接入 › 连接器 里有现成的地址（…/mcp），填进 Claude（网页、桌面版、手机 App）的「添加自定义连接器」，授权一次后就能在 Claude 的对话里查手册、派活给 bridge 里的 Claude、读写记忆；ChatGPT、Cursor、Claude Code 这类支持远程 MCP 的客户端同样可用；② 授权分两档：「bridge 操作」，以及只有服务器主机能给的「完全访问」（服务器上的文件与命令、你的电脑、已登录的浏览器、手机）；浏览器没登录 bridge 时，在已登录的 bridge 里输入授权页上的 6 位数字确认；③ 会改东西的操作（跑命令、写文件、动桌面、发消息、派活）先在 bridge 里弹出卡片批准，可选一段时间内同类免批；读 bridge 自己的凭据这类敏感文件也要批；④ 设置里能改确认方式、关掉完全访问、选默认电脑，逐条吊销已授权的客户端，查看每次调用的记录。':
+    'New “bridge connector”: other agents can connect to bridge as a remote connector. ① Settings › Agent access › Connector shows the address (…/mcp); add it in Claude (web, desktop or mobile app) under “Add custom connector”, authorize once, and Claude can read the handbook, hand tasks to Claude in bridge, and read and write memory from its own conversations; ChatGPT, Cursor, Claude Code and other remote MCP clients work too; ② two levels of access: “bridge operations”, and “full access” that only the server host can grant (files and commands on the server, your computers, signed-in browsers, phone); when the browser isn’t signed in to bridge, confirm by entering the 6-digit code from the authorization page in a signed-in bridge; ③ actions that change things (running commands, writing files, controlling the desktop, sending messages, delegating) first show a card in bridge for approval, with an option to allow the same kind for a while; reading bridge’s own credentials and other sensitive files also needs approval; ④ in Settings you can change how approval works, turn off full access, pick the default computer, revoke authorized clients one by one, and review every call.',
+  '工作区「记忆」卡重做成记忆板':
+    'The Memory card is now a memory board',
+  '工作区的「记忆」卡重做：① 条目再多也不再长成一条：记忆按索引的小节分成等宽的版，排成几栏，一版不超过一屏，装不下就接在下面续页；② 缩放只换细节：拉远看全貌（每张卡是缩印小样，越新墨越重，版名按版宽换行写全），推近先看标题、再看钩子、类型、时间和谁改的；看不清时点卡是推近，看得清时点卡是打开；③ 第一版是「手册」：这个工作目录里 Claude、Codex、Antigravity、dimensio 开工时会自动读的 CLAUDE.md、AGENTS.md 等，右上角「常驻上下文」按家列出载入的先后和大约多少 token；④ 可以按索引、按时间、按类型排列；搜索连正文一起搜，可按类型、时间、谁改的筛；⑤ 点开一篇用原来的阅读器（阅读、编辑、源码），窄的时候从卡片展开、盖满，卡片放大后停在右边，板上同时连出它的关联。':
+    'The Memory card in the workspace has been redesigned: ① it no longer turns into one long strip as memories pile up — memories are grouped by the index headings into equal-width sections laid out in columns, each no taller than one screen and continuing below when full; ② zooming changes the level of detail: zoom out for the overview (each card a thumbnail that gets darker the more recent it is, with section names wrapped to fit), zoom in for titles and then summaries, type, time and who edited it; tapping a card zooms in when it’s too small to read and opens it when it’s readable; ③ the first section holds the handbooks: the CLAUDE.md, AGENTS.md and similar files that Claude, Codex, Antigravity and dimensio load automatically in this folder, and “Always-loaded context” at the top right lists what each agent loads, in order, with approximate token counts; ④ arrange by index, time or type; search also covers the full text and can filter by type, time and who edited; ⑤ opening a memory uses the existing reader (read, edit, source): on narrow cards it grows out of the card and fills it, on wide cards it docks on the right while the board shows its links.',
+  '折叠屏上展开工作区不再卡顿':
+    'Opening the workspace no longer stutters on foldables',
+  '折叠屏展开、竖屏平板上，侧栏开着时点开右侧工作区不再卡顿：① 以前正文会先被挤成一条窄缝、再被撑开、再缩回去，每一帧整篇重新排字，对话越长越卡；现在正文一开始就是展开后的宽度，跟着侧栏一起平移，工作区从右边露出来，长对话也流畅；② 收起工作区时侧栏不再整块重新加载，滑回来更快；③ 侧栏关着时、电脑宽屏和手机上的行为不变。':
+    'On foldables (unfolded) and portrait tablets, opening the right-side workspace while the sidebar is shown no longer stutters: (1) the chat used to be squeezed into a narrow strip, widened, then narrowed again, re-laying out the whole conversation every frame; now it takes its final width right away and slides along with the sidebar while the workspace is revealed from the right, so long chats stay smooth; (2) closing the workspace no longer reloads the sidebar, so it slides back faster; (3) nothing changes with the sidebar hidden, on wide desktop windows or on phones.',
+  '设置 › 账户重做：用量统计、头像与名字':
+    'Rebuilt Account page: usage statistics, profile photo and name',
+  '设置里的账户页重做了：① 去掉了只属于 Claude 的订阅额度和订阅档，分成「用量」和「账户」两页；② 用量页把 Claude、Codex、Antigravity、dimensio 的 token 用量合在一起统计，可以按 Agent 或按模型看：一条年历带显示每天用了多少（点一格看那一天、横着拖选一段），下面是合计与输出、请求、会话、缓存命中等指标，随时间变化的堆叠柱，可以展开、能导出 CSV 的明细表，每个 Agent 用了哪些模型的流向图，一周里各个小时的分布，以及 Media Studio 生成了多少图片、视频、语音和音乐；③ 账户页可以换头像（选图后拖动、缩放裁成圆形）和改显示的名字，成员还能看到自己的登录名、修改密码；这台设备上登录过的账号、手机 App 里存过的服务器，都在这一页切换、移除或添加；④ 设置侧栏、主页账户卡、各分页侧栏的账户行都改用新的名字和头像。':
+    'The Account page in Settings has been rebuilt: ① the Claude-only plan usage and plan tier are gone; the page now has two tabs, Usage and Account; ② Usage combines token usage from Claude, Codex, Antigravity and dimensio, broken down by agent or by model: a calendar strip shows daily usage (tap a day, or drag across to pick a range), followed by totals with output, requests, sessions and cache hits, a stacked chart over time, an expandable breakdown table you can export as CSV, a flow chart of which agents used which models, usage by hour of the week, and how many images, videos, speech clips and music tracks Media Studio generated; ③ on the Account tab you can change your profile photo (drag and zoom to crop it into a circle) and your display name; members also see their username and can change their password; accounts signed in on this device and, in the mobile app, saved servers can be switched, removed or added here; ④ the settings sidebar, the home account card and each page\'s sidebar account row now show your new name and photo.',
+  '主页协作改成通知块：一个目标一块，叠成一叠':
+    'Home collaboration is now notification blocks, one per goal',
+  '主页的协作通览重做了：现在一个目标（工作组）是一块玻璃通知，同一个工作空间的几个目标叠成一叠，最要紧的在最前，像手机锁屏上的通知。点一叠展开看每个目标；点一块，它原地变大成详情卡，里面是进度、分工（点一行进那条会话，返回时回到详情）、计划的前几行和最近的决定。长按或右键一块出菜单：打开会话、工作组详情、新建目标、协作设置、归档、关闭协作。块的材质和 Dock 是同一套液态玻璃：暗色主页是墨玻璃，明亮主页是浅色水润玻璃，圆角是平滑圆角；不支持 WebGPU 的设备退回磨砂。主页上没有工作组在活动时不显示协作内容，这时新建目标从「设置 › 协作」里某个协作空间的「新建目标」开。':
+    'The collaboration overview on the home screen has been redesigned: each goal (work group) is now a glass notification block, and goals in the same workspace stack together with the most urgent one in front, like notifications on a phone’s lock screen. Tap a stack to fan it out; tap a block and it grows in place into a detail card showing progress, assignments (tap a row to open that session, and going back returns you to the card), the first lines of the plan and the latest decision. Long-press or right-click a block for its menu: open session, work group details, new goal, collaboration settings, archive, turn off collaboration. The blocks use the same liquid glass as the Dock: ink glass on the dark home screen, clear dewy glass on the light one, with smooth continuous corners; devices without WebGPU fall back to frosted panels. When no work group is active the home screen shows nothing for collaboration, and new goals are started from “New goal” under a collaboration space in Settings › Collaboration.',
+  '修复工作区重新打开后卡片全部消失':
+    'Fix workbench cards vanishing after reopening',
+  '① 修复工作区卡片全部消失：把一张卡放大后收起整个工作区，再打开时其余的卡全被藏起来，只剩中间一条分隔线；现在重新打开时卡片都能正常显示 ② 新打开的卡不会再偶尔停在全透明的状态':
+    '① Fixed workbench cards vanishing: after maximizing a card and collapsing the workbench, reopening it hid every other card and left only the divider; cards now show normally ② A newly opened card no longer sometimes stays fully transparent',
+  '手机侧栏会话行去掉 ⋮，长按出菜单':
+    'Phone sidebar: no ⋮ on session rows, long-press for the menu',
+  '手机和平板上侧栏的会话行不再显示「⋮」按钮，标题能显示得更长；要收藏、重命名、归档或删除，长按那一行再松手就会弹出菜单（Claude 与 Antigravity 两页；Codex 和 dimensio 本来就是这样）。已归档列表里的行没有长按，仍保留按钮。':
+    'On phones and tablets, session rows in the sidebar no longer show the ⋮ button, so titles have more room; long-press a row and release to open its menu (favorite, rename, archive, delete) on the Claude and Antigravity pages, matching Codex and dimensio. Archived rows keep the button since they have no long-press.',
+  '同名覆盖的视频不再播旧版本':
+    'Overwritten videos no longer play the old version',
+  '① 工作区里被同名覆盖的视频 / 音频（比如重新渲染的成片）不再播出旧版本：之前本地缓存只认路径，新视频显示新时长、播的却是旧字节，到旧时长就停 ② 会话产物（Claude / Codex / Antigravity 交付的文件）改为每次校验是否更新，覆盖后打开即是新文件 ③ 续播位置照旧保留':
+    '(1) Workspace video/audio overwritten under the same name (e.g. a re-rendered cut) no longer plays the old version: the local cache was keyed by path only, so the new duration showed but the old bytes played and stopped at the old length (2) Session deliverables from Claude / Codex / Antigravity are now revalidated on every open, so an overwritten file opens as the new one (3) Resume positions are kept',
+  '外派到别处的工作组成员看得出来了，协作文件夹标题更长':
+    'See work-group members working in other folders; longer collab folder names',
+  '① 别的工作空间的工作组派到这个文件夹来干活的会话，行尾多一枚标记：组的进度环加上组所在的工作空间，点开看整组，点里面的规划者会跳过去；组那边这名成员的连线画成虚线，并写明它住在哪；② 协作空间的文件夹行不再给展开箭头留空位，标题能显示得更长，电脑上鼠标移上去才出箭头，手机上点那几枚标志就是展开 / 收起；③ 工作组头行的箭头也是鼠标移上去才出，组里全部回报后不再显示「2/2」这类数字。':
+    '(1) A session working here for another workspace\'s work group now shows a tag at the end of its row: the group\'s progress ring and the workspace it belongs to. Tap it to see the whole group; tapping the planner jumps there. On the group\'s side, the line to that member is dashed and shows where it lives. (2) Collab folder rows no longer reserve space for the expand arrow, so names show longer; on desktop the arrow appears on hover, and on phones tapping the agent logos expands or collapses the folder. (3) Work group headers also show the arrow only on hover, and hide counts like "2/2" once every member has reported.',
+  '侧栏分组标题更好认，回收站挪到标题行尾':
+    'Clearer sidebar section headings; recycle bin moved to the heading line',
+  '① Claude 侧栏的分组标题（临时对话、收藏、项目）改成小号加粗、后面带一根细线，读作分隔，不再和可点的行混在一起；② 回收站从列表末尾挪到「临时对话」标题线的尽头，一枚垃圾桶加条数；③ 「显示更多 / 收起」行首加箭头，条数放进小方块。':
+    '(1) Section headings in the Claude sidebar (Temporary chats, Starred, Projects) are now small bold labels followed by a hairline, so they read as dividers rather than clickable rows; (2) the recycle bin moved from the end of the list to the end of the Temporary chats heading line, as a trash icon with a count; (3) Show more / Collapse now lead with a chevron and show the count in a small badge.',
+  '手机在家连 Wi-Fi 时安卓卡能看到画面了':
+    'Android card shows the screen on home Wi-Fi',
+  '① 修复：手机 App 在家连 Wi-Fi（局域网直连）时，插件页面（如安卓卡）打开后提示「这个浏览器放不了画面」。插件页改走 https 公网线路，模拟器画面、剪贴板等需要安全连接的能力恢复可用。':
+    '① Fix: in the phone app on home Wi-Fi (LAN direct), plugin pages such as the Android card said this browser cannot play the screen. Plugin pages now load over the public https route, so the emulator view, clipboard and other secure-context features work again.',
+  '工作流面板返回子 agent 列表不再跳回顶部':
+    'Workflow panel keeps its scroll position when returning from a sub-agent',
+  '① 工作流面板里点开子 agent 的对话后返回，列表停在原来的位置，不再跳回顶部 ② 手动展开或收起的阶段返回后保持原样':
+    '① Returning from a sub-agent transcript in the workflow panel keeps the list where it was instead of jumping to the top ② Phases you expanded or collapsed stay that way',
+  '修复打开对话偶尔整屏空白':
+    'Fixed occasional blank screen when opening a conversation',
+  '修复手机上打开对话偶尔整屏空白：在一个长对话里长按选过字后，再切到较短的对话，隐藏的选择柄仍把页面撑得很长，页面自动滚到底部那片空白，看着像对话没加载出来。现在选择柄收起后不再占位，打开对话直接看到内容。':
+    'Fixed an occasional blank screen when opening a conversation on the phone: after selecting text in a long conversation and switching to a shorter one, the hidden selection handles kept the page artificially tall and it scrolled into empty space. Hidden handles no longer take up room, so conversations open straight to their content.',
+  '工作组块里的会话能拖动引用':
+    'Drag to quote sessions in work-group blocks',
+  '协作空间侧栏里的工作组块：块里本页这一家的会话现在和普通会话行一样能拖动引用——拖进输入框或另一条会话上松手即引用这段对话，别的会话也能拖到块里的行上；手机上长按拿起，原地松手出菜单。Claude、Antigravity、Codex、dimensio 四页都接上了。':
+    'In collab spaces, sessions inside a sidebar work-group block can now be dragged to quote them, like normal session rows: drop on the composer or another session; other sessions can also be dropped onto block rows. On touch, long-press to lift, release in place for the menu. Works on all four pages.',
+  'Claude 分页显示运行速度（tok/s）':
+    'Claude page shows token speed (tok/s)',
+  'Claude 分页可以显示运行速度了：在设置 › Claude Code › 常用 里打开「运行速度」后，①运行中的状态行在 tokens 后面多一段每秒输出 token 数（正在出字时数字提亮，跑工具时退淡，悬停看本轮平均）；②工作流卡右上角显示所有 agent 合计的吞吐和一条迷你曲线，点开详情头部同样有，agent 表多一列每个 agent 的速度；③子 agent 在对话里运行时、任务面板和转录页都显示它的平均速度。刷新或换设备后，已完成的工作流和子 agent 速度照样在。':
+    'The Claude page can now show output speed. Turn on Token speed under Settings › Claude Code › General: ① while Claude runs, the status line shows output tokens per second after the token count (the number brightens while text is streaming and dims while tools run; hover for the turn average); ② workflow cards show the combined throughput of all agents with a small curve in the top-right corner, the detail panel shows the same in its header, and the agent table gains a per-agent tok/s column; ③ subagents show their average speed in the chat while running, in the Tasks panel and in their transcript view. Finished workflows and subagents keep their speeds after a refresh or on another device.',
+  'Antigravity 新建对话沿用当前文件夹':
+    'Antigravity new chat keeps the current folder',
+  '① Antigravity 分页顶栏右上角的「新建对话」不再把工作空间重置成「对话」：在哪个文件夹的会话里点，就开那个文件夹的新对话；当前是不进文件夹的对话时照旧。② 桌面顶栏按钮与新建快捷键同样如此。':
+    '① The New chat button at the top right of the Antigravity page no longer resets the workspace: tapping it inside a folder\'s session starts a new chat in that same folder; standalone chats behave as before. ② The desktop toolbar button and the new-chat shortcut work the same way.',
+  '插话里的图片不再变成文件卡':
+    'Images in interjections stay as thumbnails',
+  '① Claude 页插话带图后点「立即打断」重发，或撤回放回输入框时，图片照常显示为缩略图，不再变成写着存盘名的文件卡。':
+    'Interjections with images: after "Interrupt now" re-sends or retracting back to the composer, images show as thumbnails instead of file cards named by their stored file name.',
+  '协作空间新增「协作调试」，自动记下协作中的问题':
+    'Collaboration debugging: sessions log collaboration issues',
+  '① 设置 › 协作 › 每个协作空间新增「协作调试」开关；② 开着时 Claude、Codex、Antigravity、dimensio 在这个空间里协作时，会把遇到的协作机制问题（出错、不符合直觉、缺的功能、不得不绕的路）记进本机反馈文件夹，自动带上会话、工作组和角色；③ 同一问题只记一次，可统一汇总查看。':
+    '(1) Settings › Collaboration: each space gets a "Collaboration debugging" switch. (2) When on, Claude, Codex, Antigravity and dimensio log collaboration issues they hit (errors, unintuitive behavior, missing features, workarounds) to the local feedback folder, tagged with session, group and role. (3) Each issue is logged once and can be reviewed in one place.',
+  '运行中换推理强度真正生效，多设备芯片同步':
+    'Effort changes apply mid-run; model chip syncs across devices',
+  '①会话一直挂着后台任务时，在运行中发的新消息现在会按你选的推理强度和 Ultracode 跑（以前只换模型，强度一直停在进程起来时或新模型的默认档）；②手机和电脑开着同一个在跑的会话时，一边改了模型或强度，另一边输入栏也跟着变，不再显示旧的模型。':
+    '①In a session with background tasks running, new messages now use the effort level and Ultracode you picked (previously only the model switched). ②When the same running session is open on phone and computer, a model or effort change on one now shows on the other.',
+  '修复切换对话后选区高亮残留':
+    'Fix selection highlight lingering after switching conversations',
+  '选中对话里的文字后切到另一个对话，偶尔会把选区的高亮块一起带过去、盖在新对话上；现在切换对话时会先清掉选区，选中的内容被整块换掉时高亮也会跟着收掉。':
+    'Selecting text in a conversation and then switching to another one could occasionally leave the selection highlight on top of the new conversation. Switching now clears the selection first, and the highlight also goes away when the selected content is replaced.',
+  '侧栏长按：停住出菜单，挪开才拖':
+    'Sidebar long-press: hold for menu, move to drag',
+  '侧栏会话和项目的长按改成「停住＝菜单、拖走＝拖放」：① 长按到点只轻震一下，原地松手直接出菜单，不再先浮起一个拖拽块再变成菜单；② 长按后手指挪开才拿起来拖（引用对话、项目排序照旧）；③ Claude、Codex、Antigravity 三个侧栏和 Studio 作品同一套手感。':
+    'Long-press in the sidebar now follows "hold = menu, drag = move": ① holding only gives a light buzz, and releasing in place opens the menu directly instead of first lifting a drag card; ② you pick the item up only after moving your finger (quoting chats and reordering projects work as before); ③ Claude, Codex, Antigravity sidebars and Studio assets share the same feel.',
+  '中文里紧贴汉字的公式不再显示源码':
+    'Inline math next to CJK text no longer shows raw source',
+  '① 回答里公式两边直接贴着汉字或全角括号时（如「（$G_0/G_1$ 期）」「函数$f(x)$的」），以前会原样显示美元符号和源码，现在正常渲染成公式；② 货币写法（$5 到 $10）、shell 变量照旧不会被误当公式。':
+    '① Inline math that sits right next to CJK characters or full-width punctuation (e.g. "（$G_0/G_1$ 期）") used to show raw source; it now renders as a formula; ② currency like "$5 to $10" and shell variables are still left alone.',
+  '终端里用输入法打中文不再把画面往左顶':
+    'Typing Chinese in the terminal no longer shifts the screen left',
+  '终端里用中文输入法打字时，如果光标停在最右边（Claude Code、Command Code 这类全屏程序常这样），整屏内容会被往左顶、左边几列被切掉，打完字也不回来。现在拼音组字框会收在屏幕右沿以内，终端画面不再移动。':
+    'Typing with a Chinese IME in the terminal no longer shoves the whole screen to the left when the cursor sits at the right edge (as full-screen tools like Claude Code park it). The composition box now stays inside the right edge and the terminal stays put.',
+  '模型中心补齐 20 家厂商标':
+    'Model Hub logos for 20 more vendors',
+  '① 模型中心补上 20 家厂商的官方标：Recursive（Flint）、KT（Mi:dm）、PrismML（Bonsai）、Particle AI、RadixArk、Writer、Nomic、Moondream、Cartesia、TwelveLabs、面壁 MiniCPM、云知声等；② 新认出 13 家厂商，此前显示为首字头像或认不出厂商的型号（如 Flint、Pareto、Motif 3）现在归到正确厂商；③ 品牌图标库更新到最新版。':
+    '① Model Hub adds official logos for 20 vendors: Recursive (Flint), KT (Mi:dm), PrismML (Bonsai), Particle AI, RadixArk, Writer, Nomic, Moondream, Cartesia, TwelveLabs, OpenBMB MiniCPM, Unisound and more; ② 13 new vendors recognized, so models such as Flint, Pareto and Motif 3 now show under the right vendor instead of an initial or no vendor; ③ brand icon library updated to the latest release.',
+  '模型中心认出 Command Code':
+    'Model Hub recognizes Command Code',
+  '① 模型中心添加服务的快捷选择里多了 Command Code（带品牌标），填它的地址或只填 api.commandcode.ai 都能认出；② 识别时只列所选接口调得通的模型：OpenAI 接口列 GPT、DeepSeek、Kimi、Gemini 等，Claude 系列只走 Anthropic 接口，要用就再加一个同地址、接口类型选 Anthropic 的服务，识别提示里会写明；③ 它的模型自动带上识图、输出上限和推理档位，「关闭思考」按它的写法发送；④ 快捷选择卡上一格放不下的名字改为折成两行，不再截断。':
+    '① Command Code (with its logo) is now a quick pick when adding a service in Model Hub, and is recognized from its full address or just api.commandcode.ai; ② detection only lists the models the chosen interface can call: the OpenAI interface lists GPT, DeepSeek, Kimi, Gemini and more, while Claude models only use the Anthropic interface, so add a second service with the same address and the Anthropic interface type to use them (the detection note says so); ③ its models come with vision, output limits and reasoning levels filled in, and "thinking off" is sent the way Command Code expects; ④ quick-pick names too long for one cell now wrap to two lines instead of being cut off.',
+  '主页协作通览只显示正在协作的空间':
+    'Home collaboration overview shows only active collaboration',
+  '主页的协作通览只显示正在协作的协作空间：有工作组在进行（成员在跑、在等你处理，或有结果还没看）的空间才出现，每块里只有工作组；同一个文件夹里没在协作的普通对话、空着的协作空间、没开协作的工作空间、临时对话都不再显示，工作组收尾并看过之后整块离开。':
+    'The collaboration overview on the home screen now shows only collaboration spaces with active work: a space appears only while a work group is in progress (members running, waiting for you, or results not yet viewed), and each card lists only its work groups. Regular conversations in the same folder, idle collaboration spaces, folders without collaboration and temporary chats no longer appear; a space leaves once its work groups are finished and viewed.',
+  'dimensio 分页「已回报」一行的间距':
+    'dimensio page: spacing of the Reported line',
+  'dimensio 分页：成员会话每轮回答之后的「已回报」一行现在贴着它所属的回答，并和下一条转来的任务拉开距离，不再像下一张卡的抬头。':
+    'dimensio page: in a member session, the Reported line after each answer now sits close to the answer it belongs to, with more space before the next incoming task, so it no longer reads like a heading of the next card.',
+  '注册用户也能用 Claude 自动模式':
+    'Auto mode for registered users',
+  '① 设置 › Claude › 高级 › 安全里新增「允许注册用户使用自动模式」（默认关），打开后注册用户的 Claude 也能选「自动」，由官方安全检查判断每一步，仍只能在自己的文件夹里操作；② 绕过权限仍只有管理员能用。':
+    '(1) New setting under Settings › Claude › Advanced › Safety: "Allow auto mode for registered users" (off by default). When on, registered users can pick Auto; the safety check reviews each step and they stay inside their own folder. (2) Bypass permissions remains admin-only.',
+  '全 agent 协作：四个分页里的工作组':
+    'Cross-agent collaboration: work groups inside all four agent pages',
+  '协作空间里的工作组现在在四个分页里都看得到（没开协作的文件夹一切照旧）：① 侧栏：协作空间的文件夹行标出和哪几家共用，文件夹收起时再带上此刻运行中、待处理的数量。一个工作组在侧栏里是一个块：规划者是头行，带分段的环与「已回报 / 派出」，成员不管是哪一家的都列在下面，点别家的直接跳到那一页；全部回报并看过之后收成一行。② 对话：派出去的任务合成一张派出卡，每一项的状态是活的（运行中、待批准、待回复、已回报）。别的会话转来的任务与消息是转来卡，先给任务标题与正文，工作组、规划者、背景收在「详情」里，写给模型的那段说明不再露出来。成员交回的结果是回报卡；成员这一侧，一轮回答之后有一行「已回报」。四个分页是同一套画法与用词。③ 输入框上多一枚协作芯片：这条会话在工作组里时是分段环与进度，否则是这个协作空间此刻的计数；点开是这个空间的工作组，点任意一行跳过去。④ 被派活开出来的 Antigravity 与 dimensio 会话，标题保持派活时起的，不再被它们自己起的名字换掉。⑤ 回答里的 Windows 路径不再少反斜杠，流式输出时带转义符的词不再闪。':
+    'Work groups in a collaboration space now show up inside all four agent pages (folders without collaboration work exactly as before). ① Sidebar: the folder row of a collaboration space shows which agents share it, and when the folder is collapsed it also shows how many items are running or waiting. A work group is one block in the sidebar: the planner is the header row with a segmented ring and the reported / dispatched count, and members from any agent are listed under it. Clicking a member from another agent jumps to that page. Once everything is reported and read, the block collapses to one row. ② Conversation: dispatched tasks are merged into one Dispatched card with live status per item (Running, Awaiting approval, Awaiting reply, Reported). Tasks and messages from other sessions are Incoming cards that lead with the task title and body; the work group, planner and background sit under Details, and the instructions written for the model are no longer shown. Results sent back by members are Report cards. On the member side, a Reported line follows the answer. All four pages use the same cards and wording. ③ The composer has a collaboration chip: a segmented ring with progress when this session is in a work group, otherwise the current counts for this collaboration space. Open it to see the work groups in this space and jump to any row. ④ Antigravity and dimensio sessions started by a dispatch keep the dispatch title instead of being renamed by the agent. ⑤ Windows paths in answers no longer lose backslashes, and words with escape characters no longer flicker while streaming.',
+  '工作空间顶栏的搜索与菜单材质调整':
+    'Search and menu glass tuned in the workspace toolbar',
+  '电脑版工作空间顶栏的液态玻璃调整：① 搜索框展开时始终是一条干净的胶囊，去掉了途中鼓起的水滴和变细，只保留轻轻到位的回弹；② 加号、排序、位置的下拉菜单打开后回到原来的菜单玻璃质感，去掉了贴边那圈厚厚的立体边和内框；③ 菜单展开途中不再提前露出一条灰色高亮。':
+    'Tuned the liquid glass in the desktop workspace toolbar: (1) the search field now stays a clean capsule while it expands, without the bulging drop and thinning along the way, keeping only a gentle settle; (2) the New, Sort and Location menus settle into the original menu glass, without the thick beveled edge and inner frame; (3) the menu no longer shows a gray highlight bar before its items appear.',
+  '电脑版工作空间顶栏换成液态玻璃':
+    'Liquid glass in the desktop workspace toolbar',
+  '电脑版工作空间顶栏的玻璃换成液态材质：① 点搜索，圆钮像一滴水被拉开成输入框，到位轻轻回弹，清除钮从右端鼓出来；收起时缩回圆钮再弹一下；② 排序、新建、位置的下拉菜单从按钮里倒出来，中间连着一段颈子，断开后菜单停在工具栏下方，不再盖住旁边的按钮；收起时流回按钮；③ 按下任意顶栏按钮，整块玻璃会被轻轻压扁再弹回；④ 去掉搜索框展开后多出来的那圈亮边。':
+    'The glass in the desktop workspace toolbar is now liquid: (1) clicking Search stretches the round button into the field like a drop of water, with a gentle settle and the clear button swelling out from the right end; closing shrinks it back with a small pop; (2) the Sort, New and Location menus pour out of their button through a short neck, then rest below the toolbar without covering the buttons next to them, and flow back in when closed; (3) pressing any toolbar button squashes the glass slightly before it springs back; (4) removed the extra bright outline around the expanded search field.',
+  'Antigravity 新建对话与续聊提速':
+    'Faster Antigravity new chats and follow-ups',
+  '① 新建对话时一开始输入，后台就预先建好会话，发出第一句直接开始生成；② 点开历史会话后在后台预先挂载，续聊不再等待会话启动；③ 会话启动时的连接器与账号配置检查更快，空闲几分钟后到 Google 的连接仍可复用。':
+    '(1) When you start typing in a new chat, the session is prepared in the background so the first message starts generating right away; (2) opening a past conversation mounts it in the background, so follow-ups no longer wait for startup; (3) faster connector and account checks at session start, and the connection to Google is kept for reuse after a few idle minutes.',
+  '动态壁纸手机端陀螺仪左右方向反过来':
+    'Dynamic wallpaper: phone gyroscope horizontal direction reversed',
+  '手机上动态壁纸随陀螺仪的左右方向反过来了：往右转手机，画面视差也往右偏。上下方向和电脑上的鼠标跟随不变。':
+    'On the phone, the dynamic wallpaper now follows the gyroscope the other way horizontally: turn the phone right and the parallax shifts right too. Vertical direction and mouse following on a computer are unchanged.',
+  'Antigravity 侧栏加「对话」组，新建对话默认不进文件夹':
+    'Antigravity: a Chats group for chats outside any folder; New chat starts one by default',
+  'Antigravity 侧栏和官方客户端对齐：① 不属于任何项目或文件夹的会话（官方客户端里不选项目发起的那种）单独成「对话」组，放在侧栏最上面，最近的在上，不再压在最底下的「其他」里；② 「新建对话」没设默认项目时建的就是对话，服务端给它单独一个空目录，文件夹组的 + 照旧进那个文件夹，顶栏芯片和文件夹弹层里也能在「对话」和文件夹之间切换；③ 官方客户端发起的对话在 bridge 里接着聊时落在它自己的目录，不再落到工作空间根，打开时标题也不再显示成「新对话」。':
+    'Antigravity sidebar now matches the official client: (1) chats that belong to no project or folder (the ones started without a project in the official client) get their own "Chats" group at the top, newest first, instead of being buried in "Other" at the bottom; (2) "New chat" creates such a chat when no default project is set, and the server gives it its own empty directory; a folder group\'s + still starts in that folder, and the top-bar chip and folder menu switch between a chat and a folder; (3) continuing an official-client chat in bridge runs in its own directory instead of the workspace root, and its title no longer shows as "New chat".',
+  'Codex、Antigravity、dimensio 添加附件分成照片和视频、文件两栏':
+    'Codex, Antigravity and dimensio: attachments split into Photos & videos and Files',
+  'Codex、Antigravity、dimensio 的添加附件入口和 Claude 一样分成「照片和视频」「文件」两栏：① Codex 加号菜单的「添加文件或图片」拆成「添加照片和视频」「添加文件」两行；② Antigravity 在电脑上点加号也先出菜单，「照片」改成「照片和视频」，现在能直接选视频；③ dimensio 的添加文件面板多了一张「照片和视频」卡。在手机上点「照片和视频」会打开系统相册（照片视频按时间混排），不用再去文件管理器里翻目录。':
+    'Codex, Antigravity and dimensio now split adding attachments into "Photos & videos" and "Files", just like Claude: ① Codex\'s plus menu replaces "Add files or images" with "Add photos & videos" and "Add files"; ② in Antigravity the plus button opens the menu on the computer too, and "Photos" is now "Photos & videos", so you can pick videos directly; ③ dimensio\'s Add files panel has a new "Photos & videos" card. On the phone, "Photos & videos" opens the system photo picker (photos and videos together, newest first) instead of making you dig through folders in the file manager.',
+  '工作空间按住拿起后再挪不会断，拖放不再抖':
+    'Workspace: moving after a long-press no longer breaks drag and drop',
+  '①工作空间里按住文件或文件夹拿起来、出了菜单之后再挪，不会再被当成滚动吃掉：以前手指一动拖拽就断、菜单悬着不收、整页跟着下拉刷新上下晃，现在会顺着转成拖放；②列表在最顶上时，按住期间手指稍微往下溜几像素也照样能拿起来，不再误触下拉刷新；③长按时系统补发的长按事件一并拦下。':
+    '① Long-pressing a file or folder in Workspace and then moving no longer gets swallowed as a scroll: previously the drag broke, the menu stayed open and the page bounced with pull-to-refresh — now it turns into drag and drop. ② At the top of the list, a slight downward drift while holding no longer triggers pull-to-refresh instead of picking up the item. ③ The system\'s own long-press event is now blocked during the gesture.',
+  '界面文案改用中性术语：待批准、待回复、已完成':
+    'Neutral wording for status and prompts',
+  '界面里的状态词和提示换成了统一的中性说法，功能没有变化：① 「等你批准 / 需要你批准」一律写「待批准」，「等你回答 / 等你回复」写「待回复」，「等你处理 / 等你」写「待处理」，「跑完了 / 出错了」写「已完成 / 失败」——四个分页的侧栏、会话卡、项目概览、定时任务和通知都按这一套。② 通知标题统一成「Claude · 待批准」「dimensio · 已完成」这种样子，设置 › 通用 › 通知 里的四类也跟着改名为待回复、待批准、已完成、失败。③ agent 开启拉取请求自动修复、自动合并时的确认问句改成「Claude 请求为…开启…，是否允许？」，Antigravity、Codex 同样。④ 主页协作通览里「待批准」后面不再出现英文原句：计划写「计划」，其余写命令或工具名。⑤ Claude 与 dimensio 设置里几句说明的措辞一并改了。':
+    'Status words and prompts now use one neutral vocabulary. Nothing works differently. ① “Awaiting approval”, “Awaiting reply”, “Pending”, “Completed” and “Failed” replace the more conversational wording in all four tabs’ sidebars, session cards, the project overview, routines and notifications. ② Notification titles follow one pattern, such as “Claude · Awaiting approval” or “dimensio · Completed”, and the four notification types in Settings › General › Notifications are renamed to match. ③ The confirmation shown when an agent turns on Auto-fix or Auto-merge for a pull request now reads “Claude requests to turn on … Allow?”, and the same for Antigravity and Codex. ④ On the home collaboration overview, the text after “Awaiting approval” no longer shows a raw English sentence: a plan shows “Plan”, and anything else shows the command or tool name. ⑤ A few setting descriptions for Claude and dimensio were reworded.',
+  '重做共用工作空间文件夹选择器与液态玻璃融球底栏':
+    'Redesigned workspace folder picker with liquid-glass metaball bar',
+  '重做所有分页与设置共用的工作空间文件夹选择器（沿用「墨与象牙」中性外框，跟随全站明暗）：① 手机端去掉旧版白色顶栏与虚线拖放底栏，改为两行融合液态玻璃顶栏与可下拉切换的位置胶囊（含 Dimensio Projects 与最近选定，切换不再整页重建），保留完整文件管理能力（改名、同目录创建副本、复制、移动、删除/回收站、压缩解压、预览、视图与排序、多选、撤销、拖拽）；② 手机端底部改用单行液态玻璃融球底栏（基于 MorphGlass 与耦合水滴弹簧）：点搜索融并中间选择胶囊为搜索栏、右侧 ＋ 弹性变为取消，点 ＋ 从右下膨出菜单并吞吸选择胶囊、左侧搜索钮保持独立且支持一键接力切去搜索；支持三种选定方式（进入目录点底栏主钮 / 长按或「···」顶行按钮 / 拖进底栏落点坞），并新增「新建并选为工作空间」与「直达路径」；③ 宽屏（≥ 720px）改为基于 FilesDesktop 的居中弹窗，侧栏新增最近选定、右键置顶选为工作空间、支持 Ctrl+Enter 与拖文件夹到底部主钮确认；④ 服务端 /api/files/copy 放开同目录自动编号生成副本（移动仍拒绝同目录）。':
+    'Redesigned the shared workspace folder picker across all tabs and settings using the neutral Ink & Ivory theme (matching system light/dark mode): (1) On mobile, replaced the harsh white header and dashed drop bar with a unified two-row liquid-glass header, smooth location dropdown (including Dimensio Projects and recent picks without full remount), and full file operations (rename, in-place duplicate, copy, move, delete/trash, compress/extract, preview, view/sort, multi-select, undo, and drag-and-drop). (2) Added a single-row liquid-glass metaball bottom bar (powered by MorphGlass and coupled droplet springs): tapping Search fuses the orb with the center CTA into a search pill while the right + morphs into Cancel; tapping + expands a menu that swallows only the center CTA while keeping Search independent with seamless relay handoff. Supports three ways to pick (enter folder + CTA, long-press/more menu hero button, or drag to glass dock), plus New folder & select and Go to path. (3) On wide screens (≥ 720px), presents a centered FilesDesktop modal with recent picks in the sidebar, context-menu hero pick action, Ctrl+Enter shortcut, and drag-to-button confirmation. (4) Enabled auto-numbered same-folder copies in /api/files/copy (moves still reject the same folder).',
+  '全 agent 协作：四家互派、工作组与主页通览':
+    'Cross-agent collaboration: dispatch, work groups and a home overview',
+  '新增「全 agent 协作」，在 设置 › 协作 里按文件夹开启（默认不开，没开的文件夹一切照旧）：① 开了协作的文件夹是协作空间，里面的 Claude、Antigravity、Codex、dimensio 会话可以互相派活、发消息，对方做完自动回报给派活的那条会话；对方收到的是带来源的转来消息，不算你本人发的。② 主页多了协作通览：按工作空间列出所有在跑的会话，状态用环和图形表示（运行中、待批准、待回复、等待回报、已完成、失败），第二行是它此刻在做什么，点一行直接进那个分页的那条会话；看过的结果会自己收走。③ 点工作空间名旁边的「＋」新建目标：选一个规划者，它写下计划、把活派给合适的 agent、收齐回报后汇总。按目标成工作组，长按（电脑上右键）一行能看工作组详情——目标、计划、决定、分工，也能换规划者、让规划者只分派不执行、归档。④ 协作空间里四家共用一个记忆目录，工作台的记忆卡上标出每一篇是谁改的；只有确定是哪一家写的，才会改正文件里写错或漏写的署名。⑤ 每个协作空间可以单独设：哪几家参与、派发前确认（开会话、给别的会话发消息之前先问你）、同时运行的会话数等四项上限、记忆目录。⑥ 原来的「Claude 协作工作空间」插件由这项功能取代，它登记过的文件夹自动成为协作空间。另有几处行为变化：会话里用 bridge 操作给别的会话发消息时，对方收到的同样是带来源的转来消息，发起方会收到回执；Antigravity、Codex 被别的会话连续自动叫醒的轮数现在也计数，到上限会先停下等你发话；被派出去的 Antigravity 会话说完话、后台任务还在跑时，派活的一方最多等 10 分钟，后台做完会再回一份。':
+    'New: cross-agent collaboration. Turn it on per folder in Settings › Collaboration (off by default; folders without it work exactly as before). ① A folder with collaboration on is a collaboration space. Claude, Antigravity, Codex and dimensio sessions in it can dispatch work and send messages to each other, and a dispatched session reports back automatically when it finishes. The recipient sees a relayed message with its source, not a message from you. ② The home screen has a collaboration overview: every running session, grouped by workspace. A ring and a small glyph show its state (Running, Awaiting approval, Awaiting reply, Awaiting reports, Completed, Failed), the second line shows what it is doing, and tapping a row opens that session in its own tab. Results you have seen clear themselves. ③ Tap + next to a workspace name to start a new goal: pick a planner, and it writes a plan, dispatches the work to suitable agents and summarizes once the reports are in. Sessions working on one goal form a work group. Long-press a row (right-click on desktop) for the work group’s details: goal, plan, decisions and assignments. You can also reassign the planner, make the planner delegate only, or archive the group. ④ Agents in a collaboration space share one memory folder, and the Memory card in the workbench shows who last edited each note. A wrong or missing author line is corrected only when bridge is certain which agent wrote it. ⑤ Each collaboration space has its own settings: which agents take part, Confirm before dispatching (ask you before a session is started or messaged), four limits such as concurrent sessions, and the memory folder. ⑥ This replaces the “Claude collaboration workspace” plugin, and folders registered there become collaboration spaces automatically. Behavior changes: when a session uses a bridge operation to message another session, the recipient also gets a relayed message with its source and the sender gets a receipt; automatic turns that other sessions trigger in Antigravity and Codex now count toward the limit and pause for you once it is reached; and when a dispatched Antigravity session has finished talking but still has background tasks, the dispatcher waits up to 10 minutes and gets a second report when they finish.',
+  '临时对话里右上角改为新建临时对话':
+    'New-chat button in temporary chats starts a temporary chat',
+  '在临时对话里点手机右上角的新建按钮，现在会接着开一个新的临时对话，不再跳回普通工作空间；按钮图标也随之换成「新建临时对话」的图标。':
+    'In a temporary chat, the new-chat button at the top right on mobile now starts another temporary chat instead of jumping back to a regular workspace, and its icon changes to the new-temporary-chat icon.',
+  'Codex 动效重新打磨：思考小球挪到内容下面，由首页标志变过来':
+    'Codex motion polish: the thinking dot moves below the content and grows out of the logo',
+  '① 发出去的话不再先从输入框斜着飞到右上角再归位，就在自己的位置上从下面轻轻升起来；插话气泡也一样。② 思考时的小白球挪到这一轮内容的最下面，和计时并成一行「正在思考 · 0:12」，新的步骤都长在它上面，长任务时计时也一直看得见；跑命令时小球压成 _ 光标，等批准时停住，正在写的思考摘要直接写在球后面。③ 首页发第一句时，中间的 Codex 标志本体收成这颗小球：云朵八瓣松成正圆、>_ 缩成核再长满，沿一道缓弧缩小落到内容下面，落地轻轻一鼓，旁边的字从球里展开。④ 开始回答时小球贴着第一行把头几个字写出来再跟着吐字走；一轮结束时记录平平地折进顶上那行摘要、勾一笔画出，末尾的球缩没；快命令的终端不再一闪一收。⑤ 修好 Codex 吐字的震动在切到别的分页时也会响：现在只有打开着这条对话时才震。':
+    '① Your message no longer flies diagonally from the input box before settling — it rises gently into its own place; steer messages do the same. ② The thinking dot now sits below the turn’s content, sharing a line with the timer (“Thinking · 0:12”); new steps appear above it, so the timer stays in view on long tasks. It turns into a _ cursor while a command runs, stops while waiting for approval, and the reasoning summary being written shows right after it. ③ When you send the first message from the home screen, the Codex logo itself turns into that dot: the cloud’s lobes relax into a circle, >_ shrinks into a core that fills it, and it glides along a gentle arc down to the content, lands with a soft swell, and the label unfolds from it. ④ When the answer starts, the dot writes out the first words and then leads the text; when a turn finishes, the steps fold smoothly into the summary line, the check mark draws in, and the trailing dot shrinks away; quick commands no longer flash their terminal open and shut. ⑤ Fixed Codex’s typing vibration still buzzing after switching to another page: it now only vibrates while that conversation is open.',
+  'Claude 思考菊花动画恢复显示':
+    'Claude spinner animation restored',
+  '① 修好 Claude 分页运行时的菊花思考动画：上一版改地球帧裁边后，星标条带在首次进入运行态时被生成成空图，菊花整个不显示；现在思考、写作、地球等各态恢复逐帧播放，地球帧底边也保持完整。':
+    '① Fixed the Claude tab\'s spinner while running: after the previous orbit-frame cropping change, the star strip was generated empty on first entering a running state, so the spinner vanished entirely; thinking, writing, orbiting and other states now animate frame by frame again, with the globe frame\'s bottom edge intact.',
+  '用量环按所选模型显示额度与预计分到的号':
+    'Usage ring follows the selected model and its expected account',
+  '① 用量环按输入框所选的模型显示：只有选了 Fable 才会出现「每周 · Fable」那一行，Opus、Sonnet 的独占周额度同理；② 智能分派下，新对话还没发消息时，用量环也直接显示按当前模型会分到的那个号的额度，标题里号名前标「预计」，换模型当场跟着变；③ 自定义 API 模型不再显示订阅额度，改为一句说明；④ 已过重置时刻的额度桶显示「已重置 0%」，不再停在重置前的 100%。':
+    '(1) The usage ring follows the model selected in the composer: the Weekly · Fable row only appears when Fable is selected, and the same goes for Opus- and Sonnet-only weekly limits. (2) With smart dispatch, a new chat shows the limits of the account the selected model is expected to land on before you send anything, marked "expected" before the account name, and it updates as soon as you switch models. (3) Custom API models no longer show plan limits; a short note explains why. (4) Limits whose reset time has passed show "Reset 0%" instead of the stale 100%.',
+  'Antigravity 修复 Claude 上下文上限并按模型过滤用量环，电脑端文件工具栏菜单液态融合':
+    'Antigravity fixes Claude context limit and filters quota by model; desktop Files toolbar menus fuse like liquid glass',
+  '① 修好 Antigravity 里 Claude 5.5 上下文窗口显示成 256k、刚到三十多万 token 就误报 100% 的问题：现在按真实的 840k 自动压缩线计算占比与上限，切换模型时上下文上限也会立刻跟着重算。② 优化输入框右下角用量环与点开后的额度明细：选 Gemini 模型时只显示 Gemini 的周额度与 5 小时额度，选 Claude / GPT 时只显示三方额度，互不串扰（比如 Claude 5 小时满了不会再让 Gemini 的用量环亮红点）；选外接模型时不再显示无关的账号额度。③ 电脑端文件页工具栏的排序、新建下拉菜单展开时，和手机端一样把同排相邻的搜索钮、视图切换与胶囊融进液滴，收起时滴回原位。':
+    '① Fixed Claude 5.5 chats in Antigravity showing a 256k context limit and hitting 100% prematurely around 300k tokens: context percentage and cap now use the real 840k compaction threshold and recalculate immediately when you switch models. ② Optimized the composer usage ring and quota popover so they only show the quota group matching your selected model — picking Gemini shows only Gemini’s weekly and 5-hour quota, picking Claude / GPT shows only third-party quota without cross-group red dots, and external models hide account quota altogether. ③ On the desktop Files toolbar, opening the Sort or New menu now fuses neighboring glass buttons and pills into the droplet and drips them back into place on close, matching the phone app.',
+  'Antigravity 底栏菜单改为包住芯片展开，过渡不再出尖角':
+    'Antigravity composer menus now wrap the chip as they open, with no sharp corners mid-transition',
+  'Antigravity 分页输入框底栏的菜单（模型、思考深度、电脑、＋、仪表，以及顶栏文件夹）重做了展开方式：①菜单把亮着的那一整块芯片外扩一圈包进来，芯片原地不动、成为菜单的底座，点它也能收起；②形状从芯片四周长出去，圆角与芯片同心，展开和收起的任何一帧都不再出现尖角和被切开的芯片；③菜单行从离芯片最近的一行开始逐行出现。手机上的底部抽屉不变。':
+    'The Antigravity composer menus (model, thinking level, computer, +, gauge, and the top-bar folder) now open by wrapping the highlighted chip: (1) the chip stays in place as the menu\'s base and closes it when tapped; (2) the menu grows out around the chip with concentric corners, so no frame of opening or closing shows sharp corners or a sliced chip; (3) rows appear one by one starting nearest the chip. The phone bottom sheet is unchanged.',
+  'Codex 账号补齐周限展示，并隐藏未登录本机空账号':
+    'Show weekly limits in Codex accounts and hide signed-out local accounts',
+  '① 设置里的「ChatGPT 账号」列表和 Codex 页左下角的账号菜单现在会同时显示 5 小时与每周额度及重置时间，不再只挑 5 小时那一条；Codex 概览页的用量卡也补上了重置时间。② Codex、Antigravity 与 Claude 号池在服务器本机未登录时不再显示空的「本机账号 / 默认账号」占位行，账号数量、排序、冻结与换号按钮提示也一并按实际已登录账号计算；本机登录后会自动重新出现。':
+    '① The ChatGPT accounts list in Settings and the Codex account menu now show both 5-hour and weekly limits alongside reset times, instead of only the 5-hour window; reset times also appear on the Codex overview meters. ② When the host machine is signed out, Codex, Antigravity, and Claude pools no longer show an empty local placeholder account, and account counts, ordering, freezing, and auto-switch hints match the active logged-in accounts; once signed in on the host, the local account reappears automatically.',
+  'Claude 星标的地球帧不再被切掉底边':
+    'Claude mark globe frames no longer clipped at the bottom',
+  '① 经典星标「联网/搜索」时那颗条纹地球，底边不再被削掉一小截，圆环完整显示；② 其余星标动画同样不再削上下边。':
+    '① The striped globe in the classic Claude mark (shown while searching) no longer has its bottom edge clipped; ② the other mark animations no longer lose a sliver at the top and bottom either.',
+  '手机陀螺仪视差上下方向反过来':
+    'Phone gyro parallax: vertical direction flipped',
+  '①手机陀螺仪视差的上下方向反过来了，前后翻手机时壁纸朝和原来相反的方向动；左右不变；②（同 827）月尘壁纸晃动不再脱出暗环、两侧不露黑边。':
+    'Phone gyro parallax: the vertical direction is flipped (left/right unchanged). Also includes the Moondust fix from 827.',
+  '月尘壁纸晃动不再脱出暗环、两侧不露黑边':
+    'Moondust: no detached ring or black edges when tilting',
+  '①白色主题下左右晃手机，月尘壁纸不再从光环里脱出一个暗环；②极限角度下画面两侧不再露出黑边。':
+    'Moondust wallpaper: no more detached dark ring when tilting the phone in light theme, and no black edges at extreme angles.',
+  'Claude 子 agent 完整显示模型与强度':
+    'Show model and effort on Claude subagents',
+  '① Claude 任务面板、对话内 Agent 行与转录面板现在都会显示普通子 agent 的模型型号与推理强度（如 Fable 5.2 · Extra high，保留厂商英文原名）；② 服务端在直播任务事件、bg_hold 与历史重建中按缓存读取子 agent 的 .meta.json / 转录，修复 SendMessage 恢复、跨轮刷新及同步完成时模型缺失；③ 修复同一子 agent 被 SendMessage 多次恢复时，历史已完成/失败/中止行被一并归入 Running 的问题。':
+    '1) Claude subagent cards in the Tasks panel, inline Agent rows, and transcript headers now display both the resolved model and reasoning effort (e.g. Fable 5.2 · Extra high); 2) Server backfills model and effort with caching from subagent .meta.json and transcripts across live task events, bg_hold, and history rebuild, fixing missing model info on SendMessage-resumed, reloaded, and sync-completed agents; 3) Only the latest row per taskId is promoted to Running under bg_hold so earlier finished invocations stay in Finished.',
+  '长模型名渐隐滚动，强度完整显示，输入栏不再挤成两层':
+    'Long model names fade and scroll; effort always shown; composer stays on one row',
+  '① Claude、Codex、Antigravity、dimensio 四个分页的输入栏：模型名太长放不下时，右侧渐隐并自己循环滚动播放全名，不再显示成省略号；② 推理强度永远完整显示（不再被挤成「h…」或在手机上被折掉）；③ 输入栏底部工具条始终保持一行，不会再被长模型名顶成两层。':
+    '① In the Claude, Codex, Antigravity and dimensio composers, a model name too long to fit now fades out on the right and scrolls through its full name on a loop instead of being cut off with an ellipsis; ② the reasoning effort is always shown in full (no more "h…" or being dropped on phones); ③ the composer toolbar always stays on one row instead of being pushed into two by a long model name.',
+  '优化主页底部应用栏与账户胶囊边缘抗锯齿':
+    'Smooth liquid glass edges on home dock and account pill',
+  '① 消除主页底部应用栏与右上角账户胶囊弧边高光锯齿：Figma WebGPU 玻璃渲染器新增可选边缘外扩掩码，避免 1-bit 模板边界在双线性采样下将暗底色渗入高光；② 放开高分屏原生 DPR（上限 2→4）并为 ≤2× 屏幕保留动态壁纸 2× 超采样，同时动态壁纸背景拷帧保持 ≤2× 以免增加额外 CPU 与上传开销。':
+    '① Eliminated jagged rim highlights on the home bottom app dock and account pill by adding an opt-in edge bleed mask in the Figma WebGPU glass renderer, preventing 1-bit stencil edges from leaking dark background pixels into the highlight arc under bilinear filtering; ② Raised the native DPR cap from 2 to 4 and kept 2× supersampling for ≤2× displays even on live wallpapers, while capping live wallpaper 2D background uploads at 2× to avoid extra CPU/upload overhead.',
+  '打开在跑的会话时，模型与强度芯片显示正确':
+    'Model and effort chips are correct when opening a running session',
+  '① 从「限额已重置」通知或别的会话点进一个正在跑的会话时，输入框的模型与推理强度芯片会恢复成这个会话自己的选择，不再停在上一个会话或新对话的默认（以前会把 Fable 5.2·Max 的会话显示成 Opus 5.5 加点线 Max，照着再发一条就真换了模型）':
+    'When you open a running session from the "limit reset" notification or from another session, the model and effort chips now restore that session\'s own choice instead of keeping the previous session\'s or the new-chat default (a Fable 5.2 · Max session used to show as Opus 5.5 with a dotted Max, and sending again really switched the model).',
+  '修复 Codex 分页消息无法选中':
+    'Fix text selection in Codex messages',
+  '修复 Codex 分页中自己发的消息与 Codex 回复无法选中的问题：① 用户消息、插话、Codex 回复、进度说明、计划正文、展开的命令输出、改动 diff、思考摘要与错误提示补齐可选区并保持界面骨架禁选；② 接入原生 Codex 蓝色选区墨层、右键菜单、引用回复到输入栏及手机端长按选择柄与工具条。':
+    'Fixed an issue where user and Codex messages could not be selected in the Codex tab: (1) enabled text selection on user messages, steer messages, Codex replies, commentary, plans, expanded command outputs/diffs/reasoning, and error notices while keeping UI chrome non-selectable; (2) wired native Codex blue selection ink, context menu, quote-reply to composer, and mobile touch long-press handles and toolbar.',
+  'Codex 云朵一键切换明暗主题':
+    'Switch Codex themes with the cloud logo',
+  '新线程页和对话顶栏都能点云朵切换明暗主题，云朵保留原有的旋转和回弹。':
+    'Click the cloud on the new-thread screen or in the conversation header to switch between light and dark themes. The cloud keeps its original spin and bounce.',
+  '模型中心新增搜索资源配置与四端统一搜索接管':
+    'Model Hub Search Resources & Unified 4-Agent Search',
+  '① 设置 › 模型中心顶部新增「模型服务 / 搜索资源」切换，支持配置 Tavily、博查、Exa、Brave、Serper、SearXNG、DuckDuckGo、自定义接口及复用模型中心自带搜索（Vertex、智谱、小米 MiMo、Kimi、通义千问、Gemini 等），支持中英文语言路由、拖拽排序、单源测速、试搜模拟与预算控制；② 实时同步模型中心服务开关与 Key 状态，自动识别小米 Token Plan 限制并引导配置专用 Key；③ Claude Code、Codex、Antigravity 与 dimensio 四端 Agent 统一接入同一搜索源池并支持独立接管策略；④ 移动端全面采用液态玻璃开关、分段器、滑杆与底部抽屉交互。':
+    '① Added a Models / Search switch in Settings › Model Hub supporting dedicated search APIs (Tavily, Bocha, Exa, Brave, Serper, SearXNG, DuckDuckGo, Custom) plus reusable Model Hub search providers (Vertex, Zhipu, Xiaomi MiMo, Kimi, Qwen, Gemini, etc.) with CJK/English routing, drag-to-reorder priority, health probes, dry-run route simulation, and budget controls; ② Live status sync with Model Hub toggles and credentials, including Xiaomi Token Plan detection; ③ Unified search takeover policies across Claude Code, Codex, Antigravity, and dimensio; ④ Native liquid-glass switches, segmented controls, sliders, and sheets on mobile.',
+  '主页入口搬到底部 Dock，和电脑端一样':
+    'Home entries move to a bottom Dock, like on desktop',
+  '手机 App 和网页的主页跟电脑客户端一样了：Claude Code、Codex、Antigravity、dimensio、Media Studio 和插件应用不再摆在屏幕中央，改成装在底部一条玻璃 Dock 里。① 屏幕窄放不下时，最后一格换成「更多」；② 长按入口照样能从主页隐藏，从工作空间拖文件丢到 Claude / Antigravity / Studio 图标上照样会直接发过去；③ 在电脑浏览器里用鼠标时，悬停会放大并显示名字，「更多」从 Dock 上方弹出。工作空间和设置还在右上角的账户卡里。':
+    'The phone app and web home now match the desktop client: Claude Code, Codex, Antigravity, dimensio, Media Studio and plugin apps sit in a glass Dock at the bottom instead of the middle of the screen. (1) On narrow screens the last slot becomes "More". (2) Long-press still hides an entry, and dropping workspace files onto Claude / Antigravity / Studio still sends them. (3) With a mouse in a desktop browser, icons magnify on hover and show their names, and "More" pops up above the Dock. Workspace and Settings stay in the account card at the top right.',
   'Codex 与 Antigravity 提示词精简后的补漏':
     'Fixes after slimming the Codex and Antigravity prompts',
   '上一版给 Codex 与 Antigravity 精简提示词时砍过头的几处补回来：① Antigravity 的已装技能清单又能看到每个技能「什么时候用」（上一版只留了第一句）；② 两边的项目记忆恢复原来的用法：Antigravity 在带 AGENTS.md 的项目里不再把项目记忆晾在一边，开工先读索引、只记定下来的事；③ Antigravity 开子会话、取还没生成完的媒体时，回执里写的都是它真能调用的工具名，不会再错调成它自带的同名工具；媒体工具的说明也不再被截成半句；④ Codex 查自己的历史对话、往会话里发消息时不再误用 Claude 分页的会话，操作你的电脑时只做被要求的事；⑤ 自动转来的消息开头那句说明更短，界面上照样收成一行。':

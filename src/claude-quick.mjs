@@ -127,10 +127,24 @@ export function savedQuickRoot(ctx) {
   return root === SHARED_ROOT ? path.join(os.homedir(), 'Bridge Workspaces') : path.join(root, 'saved');
 }
 
+// i-<哈希> 子目录里记一笔它属于哪个数据根（.root）：属主实例据此认出「数据根已经不在了」的夹具子目录并删掉
+//（pruneStaleInstances）。集成测试用临时 BRIDGE_DATA_ROOT 起服务、主目录却是真的，每跑一次就在共用根下
+// 多一个 i-<哈希>；没有这条清理，12-09 实测已攒到 1.3 万个。
+const ROOT_MARK = '.root';
+const INSTANCE_DIR = /^i-[0-9a-f]{10}$/;
+function markInstanceRoot(ctx, root) {
+  if (ctx.kind !== 'admin' || root === SHARED_ROOT) return;
+  const f = path.join(root, ROOT_MARK);
+  if (existsSync(f)) return;
+  try { mkdirSync(root, { recursive: true }); writeFileSync(f, path.resolve(ctx.dataDir || '')); } catch {}
+}
+
 function mint(ctx) {
   const id = crypto.randomUUID();
-  const dir = path.join(bucketRoot(ctx), id);
+  const root = bucketRoot(ctx);
+  const dir = path.join(root, id);
   mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  markInstanceRoot(ctx, root);
   // 第二道闸：这只桶不读也不写自动记忆（键见 SDK settings schema）。写失败不致命——
   // 桶已在仓库外，第一道闸就够；这里只是纵深防御，所以吞掉异常。
   try { writeFileSync(path.join(dir, '.claude', 'settings.local.json'), JSON.stringify({ autoMemoryEnabled: false }, null, 2)); } catch {}
@@ -405,7 +419,61 @@ export async function pruneQuick(ctx, { ttlMs = QUICK_TTL_DAYS * DAY, trashMs = 
     if (recycle(ctx, name, a, now)) out.recycled++;
   }
   out.purged = await purgeTrash(ctx, { trashMs, now, onDrop });
+  if (root === SHARED_ROOT) out.instances = await pruneStaleInstances({ now });
   return out;
+}
+
+// 共用根的属主顺手清别的实例留下的 i-<哈希> 子目录（只有属主做：夹具不碰共用根的任何东西）。删的条件，缺一不可：
+//   · 子目录（及它下面一层）最后改动超过 1 天——在跑的夹具、刚铸的桶都不碰；
+//   · 要么 .root 记的数据根已经不在盘上（夹具跑完删了临时目录）；
+//   · 要么没有 .root（这条改动之前留下的）而且里面全是「没用过的空桶」——每只桶只有铸桶时写的
+//     .claude/settings.local.json，没有 saved/、回收站或任何别的文件。
+// .root 记的数据根还在（比如长期开着的测试服）一律不碰。每轮最多看 STALE_SCAN 个，剩下的下一轮接着清。
+const STALE_INSTANCE_MS = DAY;
+const STALE_SCAN = 4000;
+async function onlyEmptyBuckets(dir) {
+  let ents;
+  try { ents = await readdir(dir, { withFileTypes: true }); } catch { return false; }
+  for (const e of ents) {
+    if (!e.isDirectory() || !BUCKET_ID.test(e.name)) return false;
+    let inner;
+    try { inner = await readdir(path.join(dir, e.name), { withFileTypes: true }); } catch { return false; }
+    for (const f of inner) {
+      if (!f.isDirectory() || f.name !== '.claude') return false;
+      let cfg;
+      try { cfg = await readdir(path.join(dir, e.name, '.claude')); } catch { return false; }
+      if (cfg.some((n) => n !== 'settings.local.json')) return false;
+    }
+  }
+  return true;
+}
+async function newestMtime(dir) {
+  let last = 0;
+  try { last = (await stat(dir)).mtimeMs; } catch { return Infinity; }
+  try {
+    for (const n of await readdir(dir)) {
+      try { last = Math.max(last, (await stat(path.join(dir, n))).mtimeMs); } catch {}
+    }
+  } catch {}
+  return last;
+}
+export async function pruneStaleInstances({ now = Date.now(), root = SHARED_ROOT, limit = STALE_SCAN } = {}) {
+  let removed = 0, seen = 0;
+  let ents = [];
+  try { ents = await readdir(root, { withFileTypes: true }); } catch { return 0; }
+  for (const e of ents) {
+    if (!e.isDirectory() || !INSTANCE_DIR.test(e.name)) continue;
+    if (++seen > limit) break;
+    const dir = path.join(root, e.name);
+    if (now - await newestMtime(dir) < STALE_INSTANCE_MS) continue;
+    let owner = null;
+    try { owner = readFileSync(path.join(dir, ROOT_MARK), 'utf8').trim(); } catch {}
+    const gone = owner ? !existsSync(owner) : await onlyEmptyBuckets(dir);
+    if (!gone) continue;
+    try { await rm(dir, { recursive: true, force: true }); removed++; } catch {}
+  }
+  if (removed) console.log(`[quick] 清掉 ${removed} 个已不在的实例留下的临时对话子目录（i-<哈希>）`);
+  return removed;
 }
 
 // 节流版：/api/sessions 每次列表都会叫，按身份 5 分钟最多扫一遍。不 await——回收在后台跑，不拖慢列表。

@@ -8,9 +8,11 @@
   import HubService from './HubService.svelte';
   import HubVertex from './HubVertex.svelte';
   import HubBuiltin from './HubBuiltin.svelte';
+  import SearchOverlays from './search/SearchOverlays.svelte';
   import BrandLogo from './BrandLogo.svelte';
   import ProviderEditor from '../claude/providers/ProviderEditor.svelte';
-  import { hub, hubUi, loadHub, closeHubSheet, PROTO_NAME } from '../../lib/modelHub.svelte.js';
+  import { hub, hubUi, loadHub, openHubSheet, closeHubSheet, PROTO_NAME } from '../../lib/modelHub.svelte.js';
+  import { loadHubSearch } from '../../lib/modelHubSearch.svelte.js';
   import { cp, loadProviders, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
   import { ds, setVendorKey, errOf, setErr } from '../../lib/dimensioSettings.svelte.js';
   import { loadPage } from '../../modules/pages.js';
@@ -107,6 +109,7 @@
 
   function refresh() {
     loadHub(true);
+    loadHubSearch(true);
     if (canUseCustomApi()) loadProviders(true);
   }
 
@@ -144,9 +147,12 @@
       : { name: '', protocol: 'anthropic', baseUrl: '', models: [] }, true);
   }
 
-  // 还有上一级可回（从预设网格进的、还没存过的草稿）：返回回网格；否则返回 = 关掉
-  const canStepBack = $derived(shown?.type === 'claude' && view === 'edit' && fromPresets && !cEditing?.id);
-  function stepBack() { view = 'presets'; cEditing = null; dirty = false; }
+  // 还有上一级可回：从预设网格进的、还没存过的草稿 → 回网格；带 back 打开的（添加页快捷选择里点的 Vertex）→ 回那一页；否则返回 = 关掉
+  const canStepBack = $derived(!!shown?.back || (shown?.type === 'claude' && view === 'edit' && fromPresets && !cEditing?.id));
+  function stepBack() {
+    if (shown?.back) { dirty = false; openHubSheet(shown.back); return; }
+    view = 'presets'; cEditing = null; dirty = false;
+  }
 
   async function okToLeave() {
     if (!dirty) return true;
@@ -272,6 +278,8 @@
 {#if hubUi.sheet?.type === 'service'}
   <HubService sheet={hubUi.sheet} onClose={closeHubSheet} />
 {/if}
+
+<SearchOverlays />
 
 {#if hubUi.sheet?.type === 'studio' && StudioComp}
   {#key studioKey}

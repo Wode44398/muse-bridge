@@ -14,6 +14,8 @@ import { instanceCaller } from '../agent-api/instance-auth.mjs';
 import { readBody } from '../runtime/body.mjs';
 import { emitBridgeEvent, ownerOf } from './events.mjs';
 import { notePush } from '../runtime/push-notices.mjs';
+import { getModule } from '../modules/registry.mjs';
+import { noteWrites } from '../collab/memory/index.mjs';
 
 export const AGENT_MCP_PATH = '/agent/mcp/plugins';
 
@@ -95,6 +97,43 @@ export function registerAgentMcpRoute(router) {
       const item = notePush(who.ctx.key, { sessionId: null, message, title: String(p.title || 'dimensio').slice(0, 120), level: p.level === 'warn' ? 'warn' : 'info' });
       return reply(200, { ok: Boolean(item) });
     }
+    // 会话状态（开工 / 收工 / 等人 / 标题 / 最近一步）：给跨 agent 协作的在跑表，按这个实例主人的账号缓存（dimensio 扩展
+    // runtime/collab-live.mjs）。不进插件事件——插件订阅的还是 turn.start / turn.end 那一对。
+    if (b.event === 'session.state') {
+      if (who.instance !== 'dimensio') return reply(403, { error: 'only dimensio' });
+      if (!who.ctx?.key) return reply(400, { error: 'no owner' });
+      let ok = false;
+      try { const fn = getModule('dimensio')?.noteHarnessState; ok = typeof fn === 'function' ? fn(who.ctx.key, p) === true : false; }
+      catch (e) { console.warn('[collab] dimensio 会话状态没记上：', e?.message || e); }
+      return reply(200, { ok });
+    }
+    // 共用记忆的写入回执（协作第 5 期 M1；复核三起分两种，只含落在协作记忆目录里的）：
+    //   · 即时回执（live: true，harness 在每个改文件的工具完成那一刻报，collab-memory.ts collabMemoryLive）：files 是 [{ path, at }]，
+    //     at = 工具完成的时刻（毫秒）→ noteWrites(via 'tool')，每一项的 at 原样带过去（内核收下时当场算内容哈希；送达比 at 晚太多的只当参考）。
+    //     at 不是合理的毫秒时刻（不是有限整数、早于 2020 年、比现在还晚 1 分钟以上）就丢掉这个字段，路径照收——但这一项降为参考
+    //     （via 'event'）：只有带合理时刻的才当即时回执。
+    //   · 轮末回执（不带 live；老 harness 只会发这种）：files 是路径字符串 → via 'event'，只作参考、永远不确定。
+    // 老 bridge 收到即时回执：只收字符串，对象形状的 files 全被滤掉 → 400 no files → harness 算没送到、轮末照旧补报（退回不确定）。
+    // 只认 dimensio 实例（同 session.state）；记到这个实例主人的账号下。不进插件事件。
+    if (b.event === 'memory.write') {
+      if (who.instance !== 'dimensio') return reply(403, { error: 'only dimensio' });
+      if (!who.ctx?.dataDir) return reply(400, { error: 'no owner' });
+      const sid = typeof p.sessionId === 'string' && MEMORY_SID_RE.test(p.sessionId) ? p.sessionId : '';
+      const { live, files } = memoryWriteFiles(p, Date.now());
+      if (!files.length) return reply(400, { error: 'no files' });
+      let noted = 0;
+      // 这一轮的来源（harness 带的 origin：user / session / auto；不认识的、老 harness 没带的当没给）
+      const origin = MEMORY_ORIGINS.has(p.origin) ? p.origin : undefined;
+      // 即时回执里没带合理时刻的那几项降为参考（via 'event'）：没有事件时刻内核就按「收下的这一刻」算，反而成了最可信的（收尾复核）
+      const timed = live ? files.filter((f) => f && typeof f === 'object' && Number.isFinite(f.at)) : [];
+      const loose = live ? files.filter((f) => !(f && typeof f === 'object' && Number.isFinite(f.at))) : files;
+      const base = { agent: 'dimensio', sid: sid || null, ...(origin ? { origin } : {}) };
+      try {
+        if (timed.length) noted += noteWrites(who.ctx, { ...base, files: timed, via: 'tool' }) || 0;
+        if (loose.length) noted += noteWrites(who.ctx, { ...base, files: loose, via: 'event' }) || 0;
+      } catch (e) { console.warn('[collab] dimensio 的记忆回执没记上：', e?.message || e); }
+      return reply(200, { ok: true, noted, ...(live ? { live: true } : {}) });
+    }
     emitBridgeEvent(b.event, { ...p, agent: 'dimensio', kind: typeof p.kind === 'string' ? p.kind : 'chat', owner: ownerOf(who.ctx) });
     reply(200, { ok: true });
   };
@@ -102,4 +141,28 @@ export function registerAgentMcpRoute(router) {
   return [router.on('POST', AGENT_MCP_PATH, handle), router.on('GET', AGENT_MCP_PATH, handle), router.on('DELETE', AGENT_MCP_PATH, handle),
     router.on('POST', '/agent/events', events)];
 }
-const DIMENSIO_EVENTS = new Set(['turn.start', 'turn.end', 'notify']);
+const DIMENSIO_EVENTS = new Set(['turn.start', 'turn.end', 'notify', 'session.state', 'memory.write']);
+// memory.write 的上限：一次最多 200 个路径、每个最长 1024 字（请求体本身另有 64KB 上限）
+const MEMORY_FILES_MAX = 200;
+const MEMORY_PATH_MAX = 1024;
+const MEMORY_SID_RE = /^[A-Za-z0-9_-]{8,100}$/;
+const MEMORY_ORIGINS = new Set(['user', 'session', 'auto']);
+// 即时回执每一项的 at（工具完成的时刻，毫秒）：有限整数、不早于 2020-01-01、不晚于收下时刻 1 分钟以上（两边同机，留一点时钟余量）。
+// 早得离谱的不在这里拦——送达太晚的由内核判（只当参考）
+const MEMORY_AT_MIN = Date.UTC(2020, 0, 1);
+const MEMORY_AT_FUTURE_MS = 60_000;
+const memoryAtOk = (at, now) => Number.isSafeInteger(at) && at >= MEMORY_AT_MIN && at <= now + MEMORY_AT_FUTURE_MS;
+const memoryPathOk = (x) => typeof x === 'string' && x.length > 0 && x.length <= MEMORY_PATH_MAX;
+/**
+ * memory.write 的 payload → { live, files }（白名单与上限：最多 200 项、路径 1..1024 字）。轮末回执只收路径字符串；即时回执（live: true）
+ * 另认 { path, at } 对象——只取这两个字段，at 不合理就丢掉这个字段（路径照收）。导出给测试。
+ */
+export function memoryWriteFiles(p, now) {
+  const live = p?.live === true;
+  const files = (Array.isArray(p?.files) ? p.files : []).slice(0, MEMORY_FILES_MAX).flatMap((f) => {
+    if (memoryPathOk(f)) return [f];
+    if (!live || !f || typeof f !== 'object' || !memoryPathOk(f.path)) return [];
+    return [{ path: f.path, ...(memoryAtOk(f.at, now) ? { at: f.at } : {}) }];
+  });
+  return { live, files };
+}

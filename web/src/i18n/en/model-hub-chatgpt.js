@@ -6,6 +6,9 @@ export default {
   'ChatGPT 订阅': 'ChatGPT plan',
   '登录即用，不用 Key': 'Sign in, no key needed',
   'ChatGPT 订阅：登录账号用套餐额度，不用 API Key': 'ChatGPT plan: sign in and use your plan usage, no API key needed',
+  // 添加页快捷选择里同排的「Vertex AI」卡（整台服务器一份 Google 云凭据）
+  'Vertex AI：用 Google 云凭据调 Gemini 与媒体模型，不用 API Key': 'Vertex AI: use Google Cloud credentials for Gemini and media models, no API key needed',
+  '已接入': 'Connected',
   '登录 ChatGPT 账号，用它的套餐额度给 Claude、dimensio、Codex 调模型，不用 API Key。':
     'Sign in with your ChatGPT account and let Claude, dimensio and Codex use its plan usage. No API key needed.',
   '套餐额度与 ChatGPT、Codex 共用；需要 Plus / Pro 等付费套餐。': 'Plan usage is shared with ChatGPT and Codex. Requires a paid plan such as Plus or Pro.',

@@ -3,6 +3,8 @@
 // 形状：{ <来源 id>: { kind:'application', value } }，来源 id 固定，Codex 按 id 分片（同 id 的新一轮替换旧的）。
 
 import { originLabel } from '@bridge/core/runtime/client-origins.mjs';
+import { collabTurnNote } from '@bridge/core/collab/instructions.mjs';
+import { codexMemoryTurnNote } from '../collab-memory.mjs';
 import { ownDevices } from '@bridge/core/runtime/devices.mjs';
 import { isControlOnline } from '@bridge/core/runtime/phone-control.mjs';
 import { getUiState } from '@bridge/core/runtime/ui-state.mjs';
@@ -66,5 +68,9 @@ export function buildTurnContext(ctx, gen, groups) {
   if (groups.has('device')) { try { put('bridge.device', deviceText(ctx, gen)); } catch {} }
   try { put('bridge.phone', phoneText(ctx, gen, groups)); } catch {}
   if (groups.has('workspace')) { try { put('bridge.workspace', workspaceText(ctx)); } catch {} }
+  // 协作空间（≤600 字，不在协作空间为空）：能派给谁、结果怎么回来、这一轮是谁派来的。老线程也生效，开关切换下一轮就跟上
+  if (groups.has('sessions')) { try { put('bridge.collab', collabTurnNote(ctx, { agent: 'codex', cwd: gen?.cwd || '', gen })); } catch {} }
+  // 共用记忆（协作空间里、记忆目录已钉住才有；不要求会话协作组）：目录一句 + 自上一轮以来别家改了哪几篇。老线程的开场说明里没有记忆段，靠它
+  try { put('bridge.memory', codexMemoryTurnNote(ctx, gen)); } catch {}
   return Object.keys(out).length ? out : null;
 }

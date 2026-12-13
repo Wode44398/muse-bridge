@@ -87,7 +87,7 @@ export default {
   '已有首尾帧': 'Has first or last frame',
   '不记血缘': 'Don’t link to the source',
   '接着做：来自「{p}」': 'Continuing from “{p}”',
-  '文件超过 60MB（一次生成的素材合计上限）': 'File is over 60 MB (the limit for all inputs in one generation)',
+  '文件超过 200MB（一次生成的素材合计上限）': 'File is over 200 MB (the limit for all inputs in one generation)',
   '这个位置的文件要先放进工作空间': 'Move files from this location into your workspace first',
 
   // —— 入口：主页 / 命令面板 / 工作空间「发给 AI」/ 定时任务 ——
@@ -350,4 +350,11 @@ export default {
   '跟随原图': 'Match input',
   '；': '; ',
   '档位时比例写进提示词；要定比例就用自定义宽高': 'With a size tier, put the aspect ratio in the prompt; use a custom size to pin it',
+  '继续查询': 'Check result',
+  '继续查询失败': 'Could not check the result',
+  '重新提交这个任务？': 'Resubmit this task?',
+  '重新提交': 'Resubmit',
+  '上游任务号：{id}': 'Provider task ID: {id}',
+  '上游已受理过这个任务，重新提交会再生成一次并再次计费。': 'The provider already accepted this task. Resubmitting generates it again and is billed again.',
+  '上游已受理过这个任务，重新提交会再生成一次并再次计费。只取上次的结果请用「继续查询」。': 'The provider already accepted this task. Resubmitting generates it again and is billed again. To fetch the previous result only, use "Check result".',
 };

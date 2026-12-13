@@ -7,12 +7,16 @@ import os from "node:os";
 import path from "node:path";
 import test, { after, afterEach, beforeEach, type TestContext } from "node:test";
 import { attachSession } from "./test-harness/session-fixture.ts";
-import { say, scripted, useTool, type ScriptedAdapter } from "./test-harness/scripted-adapter.ts";
+import { say, scripted, useTool, ScriptedAdapter } from "./test-harness/scripted-adapter.ts";
 import { answerAsk, deleteSession, getSession, startRun, watchSession, type Session } from "./session.ts";
 import { readTool } from "./tools/read.ts";
 import { SESSION_TOOLS } from "./tools/sessions.ts";
 import { messageKind } from "./agent/injections.ts";
 import { reloadPrefs, setPrefs } from "./prefs.ts";
+import { onTurnEvent } from "./bridge-events.ts";
+import { setAuxAdapterFactory } from "./sessmgmt/aux-model.ts";
+import { getFlags } from "./sessmgmt/store.ts";
+import { maybeAiTitle, renameSession } from "./sessmgmt/titles.ts";
 import { parseSessionText } from "../web/src/lib/session-family.ts";
 import type { Msg, Turn } from "./agent/turn.ts";
 import {
@@ -442,4 +446,92 @@ test("跨 agent：dimensio 开 Claude 子会话、收 Claude 的汇报；Claude 
   assert.equal(refused.ok, false);
   const spawnRefused = await inboundSpawn({ parent: claudeParent, title: "x", prompt: "y" });
   assert.equal(spawnRefused.ok, false);
+});
+
+test("前端第二批 S3：被派活开出来的会话标 titleBy:\"family\"——之后的「AI 起标题」不换掉派活标题；用户改名照样变成 user；没开成时撤掉标记", async (t: TestContext) => {
+  // 一轮正常收尾 → AI 起标题：照 sessmgmt/index.ts 的 onTurn 接（那份接线本身由 sessmgmt.test.ts 的「AI 起标题」用例看着）。
+  // 这里不挂整套会话管理——它是进程级的、撤不掉，还会带进队列重放、输入建议与通知。
+  // 旁路小请求用脚本化 provider 顶替，记下每次起标题时看到的对话摘录（据此认出是替哪个会话起的）。
+  const AI = "AI 起的标题";
+  const titleAsks: string[] = [];
+  setAuxAdapterFactory((cfg) => new ScriptedAdapter({ id: cfg.provider, model: cfg.model, validate: false }).always((turn: Turn) => {
+    titleAsks.push(allText(turn));
+    return say(AI);
+  }));
+  const offTurn = onTurnEvent((event, p) => {
+    const s = event === "turn.end" && p.ok === true ? getSession(String(p.sessionId ?? "")) : undefined;
+    if (s) void maybeAiTitle(s, () => {});
+  });
+  t.after(() => {
+    offTurn();
+    setAuxAdapterFactory(null);
+  });
+  const root = workspace();
+
+  // 对照：用户自己开的普通会话，首轮做完标题被 AI 换掉——接线通着、偏好开着（它接着当下面的父会话）
+  const parentA = scripted(t);
+  const parent = session(parentA, root);
+  parentA.next(say("earlier answer"));
+  await send(parent, "PARENT-QUESTION about the login page");
+  // 等标记落成 ai（maybeAiTitle 整个走完）：标题是先改到内存里、落盘之后才写标记的
+  await waitFor(() => getFlags(parent.id).titleBy === "ai", "对照：普通会话首轮做完，标题被 AI 换掉");
+  assert.equal(parent.title, AI);
+
+  // ① dimensio 会话自己开的子会话。用分叉：对话副本里带着父会话那句用户的话，没标出处的话它首轮一做完就会被 AI 换标题
+  const forkA = scripted(t).next(say("FORK-CHILD done"));
+  childFactory([forkA], root);
+  parentA.next(say("report seen"));
+  const fk = await spawnChild(parent.id, { title: "整理登录页的文案", prompt: "Continue from here.", context: "fork" });
+  assert.ok(fk.ok);
+  const forkId = fk.ok ? fk.id : "";
+  assert.equal(getFlags(forkId).titleBy, "family", "开出来时就标上");
+  await waitFor(() => parentA.callCount === 2 && idle(parent) && idle(getSession(forkId)), "分叉的子会话首轮做完、父会话被汇报唤醒的那一轮也做完");
+
+  // ② bridge 那边派来的。首条是任务卡（harness 片段，不算用户的话），首轮本来就不起标题；
+  // 用户直接在这个成员会话里聊一轮之后，对话里有了用户自己的话——没标出处的话这一轮收尾就会被 AI 换标题
+  const kidA = scripted(t).next(say("KID-FIRST done"));
+  childFactory([kidA], root);
+  const sp = await inboundSpawn({ parent: "c1aude00-0000-4000-8000-0000000000b1", parentTitle: "Claude parent", title: "核对英文词条", prompt: "Check it.", background: BG });
+  assert.ok(sp.ok);
+  const kid = getSession(sp.ok ? sp.id : "")!;
+  assert.equal(getFlags(kid.id).titleBy, "family", "开出来时就标上");
+  await waitFor(() => kidA.callCount === 1 && idle(kid), "派来的会话首轮做完");
+  kidA.next(say("KID-SECOND done"));
+  await send(kid, "KID-USER-QUESTION: what about French?");
+
+  // 再开一个普通会话当对照：它的标题换好的时候，前面几轮的收尾早都处理完了
+  //（起标题的请求是在一轮收尾的回调里同步发出去的，所以这时 titleAsks 里有没有它们已经是定数）
+  const lateA = scripted(t).next(say("late done"));
+  const late = session(lateA, root);
+  await send(late, "LATE-QUESTION");
+  await waitFor(() => getFlags(late.id).titleBy === "ai", "后一个对照会话的标题也被 AI 换掉");
+  assert.equal(late.title, AI);
+  assert.deepEqual(titleAsks.filter((x) => /FORK-CHILD|KID-/.test(x)), [], "没有替它们发过起标题的请求");
+  assert.equal(getSession(forkId)?.title, "整理登录页的文案", "dimensio 自己开的子会话：首轮之后派活标题还在");
+  assert.equal(kid.title, "核对英文词条", "bridge 那边派来的会话：用户在里面聊过一轮，派活标题也还在");
+  assert.deepEqual([getFlags(forkId).titleBy, getFlags(kid.id).titleBy], ["family", "family"]);
+
+  // 用户改名：照样变成 user
+  assert.deepEqual(await renameSession(kid.id, "我改的名字"), { ok: true, title: "我改的名字" });
+  assert.equal(kid.title, "我改的名字");
+  assert.equal(getFlags(kid.id).titleBy, "user");
+
+  // 没开成（这里让新建的会话已经在跑，首轮开不了）：标记跟着父子关系一起撤掉，不留一条指着已经丢掉的会话的记录
+  const dead: Session[] = [];
+  familyHooks.createChild = () => {
+    const s = session(scripted(t), root);
+    s.running = true;
+    dead.push(s);
+    return s;
+  };
+  const bad1 = await inboundSpawn({ parent: "c1aude00-0000-4000-8000-0000000000b1", title: "开不成的", prompt: "x" });
+  const bad2 = await spawnChild(parent.id, { title: "也开不成", prompt: "y", background: BG });
+  assert.deepEqual([bad1.ok, bad2.ok], [false, false]);
+  assert.equal(dead.length, 2);
+  for (const s of dead) {
+    s.running = false;
+    assert.equal(getFlags(s.id).titleBy, undefined, "没开成：标记撤掉");
+    assert.equal(familyLink(s.id), null);
+    assert.equal(getSession(s.id), undefined, "会话也丢掉了");
+  }
 });

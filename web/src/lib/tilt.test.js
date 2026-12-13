@@ -52,24 +52,24 @@ test('鼠标指针：位置就是偏移；触摸不算；移出窗口回中', as
   assert.equal(left(), 0, '停止后不留监听');
 });
 
-test('竖拿左右转（绕机身 Y）：只动 x；往右转 = 眼睛在左 = x 负，和指针在左同向', async () => {
+test('竖拿左右转（绕机身 Y）：只动 x；往右转 = x 正（12-06 左右反过来）', async () => {
   const { w, last, stop } = await setup();
   spin(w, [0, 40, 0], 300);
   const [x, y] = last();
-  assert.ok(x < -0.4, `往右转 0.3 秒，x 应明显为负，实际 ${x}`);
+  assert.ok(x > 0.4, `往右转 0.3 秒，x 应明显为正，实际 ${x}`);
   assert.equal(y, 0, '左右转不该带动上下');
   spin(w, [0, -80, 0], 300);
-  assert.ok(last()[0] > 0.2, '往回转过头，x 变正');
+  assert.ok(last()[0] < -0.2, '往回转过头，x 变负');
   assert.equal(last()[1], 0);
   stop();
 });
 
-test('上下翻（绕机身 X）：只动 y；上沿朝自己翻 = 眼睛在上 = y 负', async () => {
+test('上下翻（绕机身 X）：只动 y；上沿朝自己翻 = y 正（12-06 上下反过来）', async () => {
   const { w, last, stop } = await setup();
   spin(w, [40, 0, 0], 300);
   const [x, y] = last();
   assert.equal(x, 0, '上下翻不该带动左右');
-  assert.ok(y < -0.4, `上沿朝自己翻，y 应明显为负，实际 ${y}`);
+  assert.ok(y > 0.4, `上沿朝自己翻，y 应明显为正，实际 ${y}`);
   stop();
 });
 
@@ -85,19 +85,19 @@ test('横屏换轴：屏幕的左右、上下跟着屏幕走，不跟着机身�
   let s = await setup();
   s.w.screen.orientation.angle = 90;
   spin(s.w, [40, 0, 0], 300);
-  assert.ok(s.last()[0] < -0.4 && s.last()[1] === 0, `angle 90 绕机身 X = 往右转：${s.last()}`);
+  assert.ok(s.last()[0] > 0.4 && s.last()[1] === 0, `angle 90 绕机身 X = 往右转：${s.last()}`);
   s.stop();
   s = await setup();
   s.w.screen.orientation.angle = 90;
   spin(s.w, [0, 40, 0], 300);
-  assert.ok(s.last()[0] === 0 && s.last()[1] > 0.4, `angle 90 绕机身 Y = 上沿往后翻：${s.last()}`);
+  assert.ok(s.last()[0] === 0 && s.last()[1] < -0.4, `angle 90 绕机身 Y = 上沿往后翻（y 负）：${s.last()}`);
   s.stop();
   // 顺时针横过来（270 / -90）方向相反；只有 window.orientation 的老浏览器也认
   for (const set of [(w) => { w.screen.orientation.angle = 270; }, (w) => { w.screen.orientation = null; w.window.orientation = -90; }]) {
     s = await setup();
     set(s.w);
     spin(s.w, [40, 0, 0], 300);
-    assert.ok(s.last()[0] > 0.4 && s.last()[1] === 0, `顺时针横屏绕机身 X = 往左转：${s.last()}`);
+    assert.ok(s.last()[0] < -0.4 && s.last()[1] === 0, `顺时针横屏绕机身 X = 往左转：${s.last()}`);
     s.stop();
   }
 });
@@ -107,10 +107,10 @@ test('死区、回中、软限幅', async () => {
   spin(w, [0.3, -0.4, 0.2], 300);
   assert.ok(out.every(([x, y]) => x === 0 && y === 0), '拿稳时的噪声（<0.5°/s）不动');
   spin(w, [0, 400, 0], 2000);
-  assert.ok(last()[0] > -1 && last()[0] < -0.97, `一直转也只逼近满偏，不顶死：${last()}`);
+  assert.ok(last()[0] < 1 && last()[0] > 0.97, `一直转也只逼近满偏，不顶死：${last()}`);
   spin(w, [0, 0, 0], 3000);
   const mid = last()[0];
-  assert.ok(mid < -0.3 && mid > -0.97, `停住 3 秒还在往回走（回中的时间常数 2.6 秒）：${mid}`);
+  assert.ok(mid > 0.3 && mid < 0.97, `停住 3 秒还在往回走（回中的时间常数 2.6 秒）：${mid}`);
   spin(w, [0, 0, 0], 8000);
   assert.ok(Math.abs(last()[0]) < 0.1, `停住十来秒回到中间：${last()}`);
   stop();
@@ -139,9 +139,9 @@ test('没有陀螺仪：按重力算，和陀螺仪同一个方向约定；中�
   ori(0, 0, 0);                    // 平放
   assert.deepEqual(last(), [0, 0]);
   ori(0, 10, 16);                  // 绕机身 Y 转 10°（右边沿往下）= 往右转
-  assert.ok(last()[0] < -0.5 && Math.abs(last()[1]) < 1e-9, `往右转 x 负、y 不动：${last()}`);
+  assert.ok(last()[0] > 0.5 && Math.abs(last()[1]) < 1e-9, `往右转 x 正、y 不动：${last()}`);
   ori(10, 10, 16);                 // 再绕机身 X 转 10°（上沿抬起来朝自己）
-  assert.ok(last()[1] < -0.3, `上沿朝自己 y 负：${last()}`);
+  assert.ok(last()[1] > 0.3, `上沿朝自己 y 正：${last()}`);
   for (let i = 0; i < 700; i++) ori(10, 10, 16);
   assert.ok(Math.abs(last()[0]) < 0.05 && Math.abs(last()[1]) < 0.05, `停在新握姿十来秒后回中：${last()}`);
   w.fire('window', 'pointermove', { clientX: 100, clientY: 100, pointerType: 'mouse' });

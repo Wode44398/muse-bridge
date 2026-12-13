@@ -14,6 +14,7 @@ import { commands, setHeading } from './commands.js';
 import { canAttach, pickAttachments, pasteFiles } from './attach.js';
 import { t, tc } from '../i18n.js';
 import { lastPointerTouch } from '../touchSelection.js';
+import { refocus } from './focus.js';
 
 const SVG = (paths, extra = '') =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${extra}${paths.map((d) => `<path d="${d}"/>`).join('')}</svg>`;
@@ -122,12 +123,12 @@ export function createMenuCtl() {
   }
 
   // ———— 剪贴板 ————
-  async function doCopy(v) {
+  async function doCopy(v, quiet = false) {   // quiet：调用方自己给反馈（触屏工具条收成「已复制 · N 字」）
     const r = v.state.selection.main;
     if (r.empty) return;
     const txt = v.state.sliceDoc(r.from, r.to);
     try { await navigator.clipboard.writeText(txt); } catch { legacyCopy(txt); }
-    flash(t('已复制'));
+    if (!quiet) flash(t('已复制'));
   }
   async function doCut(v) {
     const r = v.state.selection.main;
@@ -135,7 +136,7 @@ export function createMenuCtl() {
     const txt = v.state.sliceDoc(r.from, r.to);
     try { await navigator.clipboard.writeText(txt); } catch { legacyCopy(txt); }
     v.dispatch({ changes: { from: r.from, to: r.to }, selection: { anchor: r.from } });
-    v.focus();
+    refocus(v);
   }
   async function doPaste(v) {
     if (v.state.readOnly) return;
@@ -149,11 +150,11 @@ export function createMenuCtl() {
           if (type) files.push(new File([await item.getType(type)], 'image.' + (type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg'), { type }));
         }
       } catch {}
-      if (pasteFiles(v, files)) { v.focus(); return; }
+      if (pasteFiles(v, files)) { refocus(v); return; }
     }
     if (!txt) { flash(t('无法读取剪贴板，请用键盘粘贴')); return; }
     v.dispatch(v.state.replaceSelection(txt));
-    v.focus();
+    refocus(v);
   }
 
   // ———— 查找：循环选中下一处（选区即查询词） ————
@@ -170,7 +171,7 @@ export function createMenuCtl() {
     let ord = 0;
     for (let i = hay.indexOf(q); i !== -1 && i <= idx; i = hay.indexOf(q, i + q.length)) ord++;
     v.dispatch({ selection: { anchor: idx, head: idx + q.length }, scrollIntoView: true });
-    v.focus();
+    refocus(v);
     flash(t('第 {i} / {n} 处', { i: ord, n: total }));
   }
 
@@ -614,5 +615,5 @@ export function createMenuCtl() {
     root = null; bar = null; menu = null; sub = null; view = null; host = null;
   }
 
-  return { extension, attach, destroy, openMenu, flash };
+  return { extension, attach, destroy, openMenu, flash, clip: { copy: doCopy, cut: doCut, paste: doPaste }, findNext };
 }

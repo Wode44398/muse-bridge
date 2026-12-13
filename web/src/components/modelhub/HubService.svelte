@@ -27,7 +27,7 @@
   import { isCg, accountsText } from './chatgptKit.js';
   import DpMenu from '../claude/dispatch/DpMenu.svelte';
   import { G, svg, AGENT_ORDER, ordAgents, claudeBlock, planAssign, pinFirst, normUrl, urlOk, hostOf, isLocal, keyTail, tailText, fmtCtx, fmtCacheMin, CACHE_STEPS } from './HsKit.js';
-  import { hub, hubPost, hubAsk, hubGet, loadHub, KINDS, KIND_NAME, AGENT_NAME, PROTO_NAME, mediaConfigList } from '../../lib/modelHub.svelte.js';
+  import { hub, hubPost, hubAsk, hubGet, loadHub, KINDS, KIND_NAME, AGENT_NAME, PROTO_NAME, mediaConfigList, openHubSheet } from '../../lib/modelHub.svelte.js';
   import { providerOf, vendorOf, vendorInfo } from '../../../../src/model-knowledge/brands.mjs';
   import { pushBackLayer } from '../../lib/nav.js';
   import { uiConfirm } from '../../lib/dialogs.js';
@@ -175,9 +175,11 @@
     const custom = madv ? mediaCustom(mediaCfg[id]) : !!a?.custom;
     // 手动添加的（目录里 source = manual，或已添加却不在目录里的老配置）：标出来、能删
     const manual = m.source === 'manual';
+    // 官方 OpenAI 的 Pro 派生型号（服务端读目录时派生，variantOf = 本体）：行上标「Pro」
+    const proOf = m.source === 'variant' && m.variantOf ? String(m.variantOf) : '';
     // 改备注名：已有服务里已添加的模型才能改（名字存在服务里、跟着发布给 Claude / dimensio / Studio）
     const ren = !!(sid && a && agents.length);
-    return { id, label, orig, kind: k, tab, vKey, vName, vLogo, agents, ctx, block, can: !why, why, hay, cache, adv, custom, media: madv, manual, ren };
+    return { id, label, orig, kind: k, tab, vKey, vName, vLogo, agents, ctx, block, can: !why, why, hay, cache, adv, custom, media: madv, manual, proOf, ren };
   }
   const blockText = (b, a = 'claude') => (a === 'agy'
     ? (b === 'ctx' ? t('上下文窗口不到 4096，Antigravity 用不了') : t('模型 ID 不合 Antigravity 的格式'))
@@ -504,6 +506,8 @@
 
   // —— ChatGPT 订阅 ——
   function pickChatgpt() { if (!sid && phase === 'first') { via = 'chatgpt'; detErr = ''; keepFocus(); } }
+  // Vertex AI：整台服务器只有一份（Google 云凭据 + 项目），不建新服务——换到 Vertex 那张卡，它的返回键回到这一页
+  function pickVertex() { if (!sid && phase === 'first') openHubSheet({ type: 'vertex', back: { type: 'service', add: true } }); }
   // 登录成功、看过「你正在使用 ChatGPT 套餐额度」：目录换成这个账号能用的模型，进模型勾选（同识别成功）。
   // det 记下眼前草稿的连接（都是空的）：stale 恒假，关闭前照样问一句「放弃这个服务？」
   function useChatgpt(login) {
@@ -1021,7 +1025,8 @@
             {#if via === 'chatgpt'}
               <HsChatgptLogin mode="new" {narrow} ondone={useChatgpt} onback={() => { via = ''; keepFocus(); }} />
             {:else}
-              <HsConn mode="first" bind:d {narrow} {detecting} {detErr} ondetect={detect} onchatgpt={pickChatgpt} />
+              <HsConn mode="first" bind:d {narrow} {detecting} {detErr} ondetect={detect} onchatgpt={pickChatgpt}
+                onvertex={hub.vertex ? pickVertex : undefined} vertexOn={!!hub.vertex?.configured} />
             {/if}
           </div>
         </div>

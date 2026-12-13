@@ -1,3 +1,9 @@
+<script module>
+  // 侧栏工作组块里的线程没有自己的一行可以就地改名：线程菜单的「重命名」先打开它，再到这里的标题上原地改（Sidebar.svelte）
+  let topRename = null;
+  export function renameInTop() { topRename?.(); }
+</script>
+
 <script>
   // 主区顶栏：打开侧栏（手机是抽屉键）、线程标题（点开线程菜单；首页是灰色的「新线程」，不能点）、项目 · 分支、
   // 改动计数（只滚变了的那一位，点开工作区的「更改」卡）、新线程（手机）、工作区开关（终端 / 浏览器被 agent 动过而卡没开时亮一个点）。
@@ -8,17 +14,20 @@
   import { codexDock, openCodexDock, closeCodexDock } from '../../lib/dock.svelte.js';
   import { codex, current, newThread, projectOf, sessionMeta, renameThread, errText } from '../../lib/codex/store.svelte.js';
   import { turnSummary } from '../../lib/codex/turns.js';
+  import { relayTitle } from '../../lib/collabRelayText.js';
   import { cxPop, togglePop, closePop } from '../../lib/codex/ui.svelte.js';
   import { rolled } from '../../lib/codex/motion.js';
   import { diffTotal } from '../../lib/codex/chrome/logic.js';
   import { takeTitleFlight, flyTitle } from '../../lib/codex/chrome/flight.js';
   import Icon from './Icon.svelte';
+  import CodexLogo from './CodexLogo.svelte';
   import ThreadMenu from './ThreadMenu.svelte';
 
   const thread = $derived(current());
   const home = $derived(!codex.sessionId);
   const meta = $derived(codex.sessionId ? sessionMeta(codex.sessionId) : null);
-  const title = $derived(home ? t('新线程') : tr(thread.title || meta?.title || '') || t('新线程'));
+  // 转来的消息开的线程、标题还是那条消息的开头（转发前缀 + 信封）时只显示正文（同侧栏那一行）
+  const title = $derived(home ? t('新线程') : relayTitle(tr(thread.title || meta?.title || '')) || t('新线程'));
   const project = $derived(projectOf(thread.projectId || meta?.projectId || ''));
   const sub = $derived.by(() => {
     if (home) return '';
@@ -70,6 +79,10 @@
     sel.removeAllRanges();
     sel.addRange(rg);
   }
+  $effect(() => {
+    topRename = startRename;
+    return () => { if (topRename === startRename) topRename = null; };
+  });
   function endRename(commit) {
     if (!renaming) return;
     const id = codex.sessionId;
@@ -108,6 +121,7 @@
   <button class="ibtn top-open" title={layout.side ? t('打开侧栏') : t('线程列表')} aria-label={layout.side ? t('打开侧栏') : t('线程列表')} onclick={openSide}>
     <Icon name="side" /><i class="rl-dot"></i>
   </button>
+  {#if !home}<CodexLogo compact />{/if}
   <button class="top-title" title={home ? undefined : t('线程操作')} disabled={home} aria-haspopup={home ? undefined : 'menu'}
     aria-expanded={home ? undefined : cxPop.id === 'thread' && !cxPop.data?.id} onclick={menu}>
     {#if renaming}

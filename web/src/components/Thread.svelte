@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import { chat, answerQuestion, send, rewindToMessage, attImgFallback, openSession, retractSteer, forceSteer } from '../lib/chat.svelte.js';
   import { attVideoCover } from '../lib/chat/attachments.js';
+  import { queuedThumbSrc } from '../lib/mediaProbe.js';
   import { IS_CSNAP } from '../lib/csnap.js';
   import { session, settings, prefs, ui } from '../lib/state.svelte.js';
   import { switchPageTheme } from '../lib/homeTheme.js';
@@ -9,6 +10,9 @@
   import { renderMarkdown, renderStreamingMarkdown, streamBlocks } from '../lib/md.js';
   import { claudeFade } from '../lib/claudeFade.js';
   import { fmtElapsed, fmtTokens } from '../lib/format.js';
+  import { stageElapsed, stageFastForward } from '../lib/stage.js';
+  import { fmtTps } from '../lib/tokRate.js';
+  import TokRate from './claude/TokRate.svelte';
   import { fade } from 'svelte/transition';
   import { unfold, fold, armToggle } from '../lib/transitions.js';
   import { glyph } from '../lib/claudeIcons.js';
@@ -24,6 +28,7 @@
   import SessionMsgCard from './claude/SessionMsgCard.svelte';
   import PlanCard from './claude/PlanCard.svelte';   // 计划审批卡（ExitPlanMode，lib/permissions.svelte.js）
   import { hasSessionEnvelope, parseSessionText } from '../lib/sessionFamily.svelte.js';
+  import { stripBootNote } from '../lib/collab/envelope.js';   // 主页「＋新目标」开的规划者会话：首条消息末尾那句写给模型的话，气泡里不显示
   // 拉取请求：/create-pr 提示词与 Auto-fix 的 CI 事件在转录里的样子（pr.svelte.js）
   import PrMsgCard from './claude/PrMsgCard.svelte';
   import { prEnvelope } from '../lib/pr.svelte.js';
@@ -376,9 +381,17 @@
   const vidKey = (a) => attKey(a) + '|' + (a.vurl || '');
   const vidSrc = (a) => { const c = attVideoCover(a, session.id); return c ? c[vidStage[vidKey(a)] || 0] || null : null; };
   const vidFail = (a) => { const k = vidKey(a); vidStage[k] = (vidStage[k] || 0) + 1; };
+
+  // 演出台：有快进的工作流时，状态行的用时按 50ms 刷新（平时它跟着 m.elapsed 一秒一跳；lib/stage.js）
+  let stageNow = $state(Date.now());
+  $effect(() => {
+    if (!stageFastForward()) return;
+    const id = setInterval(() => { stageNow = Date.now(); }, 50);
+    return () => clearInterval(id);
+  });
 </script>
 
-<div class="thread">
+<div class="thread" data-stage="thread" data-stage-key={session.id}>
   {#if winStart > 0}
     <button class="earlier" onclick={expandEarlier}>{t('查看更早的 {n} 条消息', { n: winStart })}</button>
   {/if}
@@ -387,7 +400,7 @@
     {@const skippable = wi < chat.messages.length - winStart - 2 && m.status !== 'streaming'}
     {@const unconfirmed = chat.unverified && i === chat.messages.length - 1 && m.status !== 'streaming'}
     {#if m.role === 'user'}
-      <div class="turn-user" use:skipWhen={skippable}>
+      <div class="turn-user" data-stage="msg.user" data-stage-key={m.uuid} use:skipWhen={skippable}>
         <div class="u-col">
           {#if m.attachments && m.attachments.length}
             {@const imgCount = m.attachments.filter((x) => (x.kind === 'image' && x.url) || vidSrc(x)).length}
@@ -408,7 +421,7 @@
                       <!-- svelte-ignore a11y_media_has_caption -->
                       <video src={vs.video} muted playsinline preload="metadata" tabindex="-1" onerror={() => vidFail(a)}></video>
                     {:else}
-                      <img src={vs.img} alt={a.name} loading="lazy" decoding="async" onerror={() => vidFail(a)} />
+                      <img use:queuedThumbSrc={vs.img} alt={a.name} loading="lazy" decoding="async" onerror={() => vidFail(a)} />
                     {/if}
                     <span class="u-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.2 6.6v10.8a.7.7 0 0 0 1.07.6l8.5-5.4a.7.7 0 0 0 0-1.2l-8.5-5.4a.7.7 0 0 0-1.07.6Z"/></svg></span>
                   </button>
@@ -456,12 +469,12 @@
             <!-- 另一个会话发来的话 / 父会话派的任务 / 子会话汇报（session-family）：画成卡片；用户自己打的字仍是气泡 -->
             {@const sp = parseSessionText(m.text)}
             {#each sp.parts as part, pi (pi)}<SessionMsgCard {part} />{/each}
-            {#if sp.rest}<div class="bubble sel-text">{sp.rest}</div>{/if}
-          {:else if m.text}<div class="bubble sel-text">{m.text}</div>{/if}
+            {#if sp.rest}<div class="bubble sel-text">{stripBootNote(sp.rest)}</div>{/if}
+          {:else if m.text}<div class="bubble sel-text">{stripBootNote(m.text)}</div>{/if}
           {#if (m.uuid || msgActs('user').length) && !IS_CSNAP}
             <div class="u-acts">
               {#if msgActs('user').length && (!m.__rw || !m.uuid)}
-                <button class="act rw-ico" aria-label={t('插件动作')} aria-haspopup="menu" title={t('插件动作')} onclick={(e) => openMsgMenu(e, 'user', m.text || '')}>
+                <button class="act rw-ico" aria-label={t('插件动作')} aria-haspopup="menu" title={t('插件动作')} onclick={(e) => openMsgMenu(e, 'user', stripBootNote(m.text || ''))}>
                   <svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18.5" cy="12" r="1" fill="currentColor"/></svg>
                 </button>
               {/if}
@@ -564,11 +577,11 @@
             {#key seg.id}<WidgetFrame {seg} live={m.status === 'streaming'} />{/key}
           {:else if seg.kind === 'ask'}
             <!-- AskUserQuestion：未答=可交互选择；已答=只读块（高亮所选），常驻历史，重开也在 -->
-            <div class="qcard ask-seg" class:answered={seg.answered}>
+            <div class="qcard ask-seg" data-stage="card.ask" data-stage-key={seg.qid} class:answered={seg.answered}>
               {#each seg.items as it, qi}
                 {#if it.question}<div class="qhead"><div class="qtext sel-text">{tr(it.question)}</div></div>{/if}
                 {#each it.options as opt, oi}
-                  <button class="qopt {it.selected.includes(opt.label) ? 'sel' : ''}" disabled={seg.answered} onclick={() => toggleOpt(it, opt.label)}>
+                  <button data-stage="ask.option" data-stage-key={seg.items.length > 1 ? `${seg.qid}:${qi}.${oi}` : `${seg.qid}:${oi}`} class="qopt {it.selected.includes(opt.label) ? 'sel' : ''}" disabled={seg.answered} onclick={() => toggleOpt(it, opt.label)}>
                     <span class="qnum">{oi + 1}</span>
                     <span class="qlabel">{tr(opt.label)}{#if opt.description}<small class="qdesc">{tr(opt.description)}</small>{/if}</span>
                     {#if it.selected.includes(opt.label)}<span class="qcheck">✓</span>{/if}
@@ -585,7 +598,7 @@
                 {#if seg.submitError}<div class="qerror sel-text" role="status">{seg.submitError}</div>{/if}
                 <div class="qactions">
                   <button class="qskip" onclick={() => answerQuestion(seg, { cancelled: true })}>Skip</button>
-                  <button class="qsubmit" disabled={!answered(seg) || seg.submitting} onclick={() => answerQuestion(seg)}>{t('提交回答')}</button>
+                  <button class="qsubmit" data-stage="ask.submit" data-stage-key={seg.qid} disabled={!answered(seg) || seg.submitting} onclick={() => answerQuestion(seg)}>{t('提交回答')}</button>
                 </div>
               {:else if seg.cancelled}
                 <div class="qskipped">{t('已跳过')}</div>
@@ -634,6 +647,9 @@
           {/if}
         {/if}
 
+        <!-- 成员这一侧：由转来消息开头的一轮，结果交回去之后在回答下面出一行「已回报」（判断在 SessionMsgCard 里，不是就不画） -->
+        {#if m.status !== 'streaming'}<SessionMsgCard turns={chat.messages} at={i} />{/if}
+
         <!-- 结局还没确认（unconfirmed）时这一排先占着位置、不显示也不可点：等确认了再冒出来的话，
              正文会在打开会话后一两百毫秒突然长高一截，末尾的星芒被顶到输入区后面 -->
         {#if m.status !== 'streaming'}
@@ -660,7 +676,7 @@
         {/if}
 
         {#if i === chat.messages.length - 1}
-          <div class="turn-foot">
+          <div class="turn-foot" data-stage="status">
             <span class="logo-fly" use:mountDrag={{ config: () => ({ kind: 'continue', sessionId: session.id, model: settings.model, effort: settings.effort }) }} in:fade|global={{ duration: 260 }}>{#if m.status === 'streaming' && prefs.claudeMark === 'sprite'}<button class="markbtn" type="button" aria-label={t('切换明暗主题')} onclick={(e) => switchPageTheme(e.currentTarget)}><ClaudeSpriteMark phase={spritePhase(m)} box={26} /></button>{:else if m.status === 'streaming' && prefs.claudeMark !== 'classic'}{@const ma = markActivity(m)}<button class="markbtn" type="button" aria-label={t('切换明暗主题')} onclick={(e) => switchPageTheme(e.currentTarget)}><ClaudeWorkingMark activity={ma.activity} state={ma.state} size={24} box={26} /></button>{:else}<ClaudeLogo anim={unconfirmed ? 'waiting' : starState(m)} size={26} interactive onpress={switchPageTheme} />{/if}</span>
             {#if unconfirmed}
               <!-- 缓冲态（unconfirmed）：最后一轮的结局还没经服务端确认（切会话 / 回前台后，摆的是缓存或
@@ -672,7 +688,9 @@
               <!-- 官方 desktop 同款状态语法：时长 · tokens · 状态文字。悬停（等后台任务）拼第三段
                    作挂起提示——与真结束（无状态行）一眼可分；这一段可点，直开右侧工作台「任务」
                    面板看逐条详情（命令行/耗时/输出）。 -->
-              <span class="meta">{chat.reconnecting ? t('重连中…') : fmtElapsed(m.elapsed) + ' · ' + fmtTokens(m.tokens) + ' tokens'}{#if m.hint && !chat.reconnecting}{' · '}<span class="hint" class:shimmer={m.hint.k !== 'thought'}>{hintText(m.hint)}</span>{/if}</span>
+              <!-- 运行速度（设置里开，lib/tokRate.js）：tokens 后面一段「86 tok/s」——正在出字时数字提亮、
+                   跑工具 / 等请求时整段退淡（还是上一条消息的速度）；悬停看本轮平均 -->
+              <span class="meta">{chat.reconnecting ? t('重连中…') : fmtElapsed(stageElapsed(m, stageNow)) + ' · ' + fmtTokens(m.tokens) + ' tokens'}{#if prefs.tokRate && m.rate && m.rate.tps > 0 && !chat.reconnecting}{' · '}<TokRate value={m.rate.tps} tone={m.rate.live ? 'live' : 'idle'} title={m.rate.avg > 0 ? t('输出速度 · 本轮平均 {n} tok/s', { n: fmtTps(m.rate.avg) }) : t('输出速度')} />{/if}{#if m.hint && !chat.reconnecting}{' · '}<span class="hint" class:shimmer={m.hint.k !== 'thought'}>{hintText(m.hint)}</span>{/if}</span>
               {#if m.bgHold && !chat.reconnecting}
                 <!-- 官方 /code 页同款：菊花右侧一颗蓝色任务芯片（「1 running task」），点开任务面板 -->
                 <button class="bgchip" title={t('查看后台任务详情')} onclick={() => openDock('tasks')}>{bgHoldText(m.bgHold)}</button>
@@ -734,7 +752,7 @@
     box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22), 0 2px 8px rgba(0, 0, 0, .18);
     transition: transform .18s cubic-bezier(.3, .7, .4, 1), background-color .18s;
   }
-  .u-play svg { width: 18px; height: 18px; fill: #fff; margin-left: 2px; }
+  .u-play svg { width: 18px; height: 18px; fill: #fff; }
   .u-img:not(.single) .u-play { width: 32px; height: 32px; margin: -16px 0 0 -16px; }
   .u-img:not(.single) .u-play svg { width: 15px; height: 15px; }
   @media (hover: hover) { .u-vid:hover .u-play { transform: scale(1.08); background: rgba(0, 0, 0, .56); } }

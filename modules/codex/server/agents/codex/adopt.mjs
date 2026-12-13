@@ -61,6 +61,69 @@ export function reservedRuns(key, exceptThread = null) {
   return n;
 }
 
+// —— 用户在 Codex 里排队的消息（D9）——
+// 认领的轮一律先按「不是真人发话」开工（目标续跑、agent 经 chat.send 排的都不算）。用户本人在 Codex 分页里排进去的那条
+//（threads/ops.mjs 的 queueAdd，路由认出不是内部请求）记在这里；认领的轮读到用户消息、正文对得上其中一条时，
+// 这一轮改算真人发话：去掉 auto 标记，开工前认出就按真人开工，开工后才认出就补一次 tools.userTurn。
+// 排队的那条被改写 / 删掉时同步清掉旧记录（forgetUserQueued*，threads/ops.mjs 调），免得之后正文相同的自动续跑轮被当成真人发话。
+// 已知限制：用户在 Codex 桌面版里直接排队（不经 bridge）的消息不在这里，认不出。
+const USER_QUEUED_TTL_MS = 24 * 60 * 60_000;
+const USER_QUEUED_PER_THREAD = 20;
+const USER_QUEUED_THREADS = 500;
+const userQueued = new Map();   // threadId -> [{ text, at, id? }]（id = Codex 的 queuedSubmissionId，拿得到才有）
+const queuedKey = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+/** 用户本人在 Codex 里排了一条（不是 agent / bridge 代排的）。id = 这条排队项的 id（拿得到就给，改写 / 删除时据此清记录）。 */
+export function noteUserQueued(threadId, text, id = '') {
+  const k = queuedKey(text);
+  if (!threadId || !k) return;
+  const now = Date.now();
+  const list = (userQueued.get(threadId) || []).filter((x) => now - x.at < USER_QUEUED_TTL_MS);
+  list.push({ text: k, at: now, ...(id ? { id: String(id) } : {}) });
+  while (list.length > USER_QUEUED_PER_THREAD) list.shift();
+  userQueued.delete(threadId);
+  userQueued.set(threadId, list);
+  while (userQueued.size > USER_QUEUED_THREADS) userQueued.delete(userQueued.keys().next().value);
+}
+/** 这条用户消息是不是用户本人排的（对上了就消掉那一条）。 */
+export function takeUserQueued(threadId, text) {
+  const list = userQueued.get(threadId);
+  const k = queuedKey(text);
+  if (!list || !k) return false;
+  const now = Date.now();
+  const i = list.findIndex((x) => x.text === k && now - x.at < USER_QUEUED_TTL_MS);
+  if (i < 0) return false;
+  list.splice(i, 1);
+  if (!list.length) userQueued.delete(threadId);
+  return true;
+}
+/** 这个线程眼下有没有用户排队的记录（给了 id 就看有没有按这个 id 记的）：没有就不必为清记录去查 Codex 的队列。 */
+export function hasUserQueued(threadId, id = '') {
+  const list = userQueued.get(threadId);
+  return !!list?.length && (!id || list.some((x) => x.id === String(id)));
+}
+/** 按排队项 id 清记录（改写 / 删除时）；清掉了回 true，这个 id 没记过回 false。 */
+export function forgetUserQueuedById(threadId, id) {
+  const list = userQueued.get(threadId);
+  if (!list || !id) return false;
+  const before = list.length;
+  const left = list.filter((x) => x.id !== String(id));
+  if (left.length === before) return false;
+  if (left.length) userQueued.set(threadId, left); else userQueued.delete(threadId);
+  return true;
+}
+/** 按旧正文清一条记录（id 没记过时，先查出那条排队项的旧正文再清）；清掉了回 true。 */
+export function forgetUserQueued(threadId, text) {
+  const list = userQueued.get(threadId);
+  const k = queuedKey(text);
+  if (!list || !k) return false;
+  const i = list.findIndex((x) => x.text === k);
+  if (i < 0) return false;
+  list.splice(i, 1);
+  if (!list.length) userQueued.delete(threadId);
+  return true;
+}
+export function _resetUserQueuedForTest() { userQueued.clear(); }
+
 const CALLBACKS = ['onText', 'onCommentary', 'onThinking', 'onTool', 'onUsage', 'onNotification'];
 
 // 接一轮：先同步登记到客户端（后面的通知才映射得上），gen 稍后再开——上一轮的 turn/completed 与这一轮的 turn/started
@@ -101,11 +164,20 @@ function adopt(server, threadId, turn) {
     const { gen, send } = run;
     gen.abort.signal.addEventListener('abort', () => abort.abort(), { once: true });
     // 没有发起请求的人在等：卡片 30 分钟没人答就拒掉并停下这一轮（目标续跑时尤其如此）
-    Object.assign(gen, { cwd, home, approvalPolicy, sandbox, ctxKey: ctx.key, turnOrigin: null, unattended: true });
+    // family.origin = auto：Codex 自己续跑的轮，不算「用户在聊」（开工回调按非真人发话处理，不清零连续唤醒等计数）
+    Object.assign(gen, { cwd, home, approvalPolicy, sandbox, ctxKey: ctx.key, turnOrigin: null, unattended: true, family: { origin: { kind: 'auto' } } });
     const artifacts = artifactCollector({ cwd, home, uploads: ctx.uploads, threadId });
-    const { callbacks, state } = streamCallbacks({ send, gen, cwd, artifacts, meta: { accountId, adopted: true }, onThread: () => {} });
+    const { callbacks, state } = streamCallbacks({ send, gen, cwd, artifacts, ctx, meta: { accountId, adopted: true }, onThread: () => {} });
     const approve = approvals.approvalHandler(ctx, { getGen: () => gen, send, signal: gen.abort.signal, unattended: true });
     let userText = '';
+    // D9：用户排队的那条开出来的轮算真人发话（hooksStarted = 开工回调已经按非真人调过了）
+    let human = false, hooksStarted = false;
+    const checkHuman = () => {
+      if (human || !userText || !takeUserQueued(threadId, userText)) return;
+      human = true;
+      if (gen.family?.origin?.kind === 'auto') delete gen.family;
+      if (hooksStarted) { try { tools.userTurn(ctx, gen); } catch {} }
+    };
     live = {
       approve,
       tools: tools.toolCallHandler(ctx, () => gen),
@@ -117,6 +189,7 @@ function adopt(server, threadId, turn) {
           if (!userText && item?.type === 'userMessage' && (method === 'item/started' || method === 'item/completed')) {
             userText = textOf(item.content);
             gen.userText = userText;
+            checkHuman();
           }
           approve.onNotification(method, params);
           callbacks.onNotification(method, params);
@@ -127,8 +200,12 @@ function adopt(server, threadId, turn) {
     if (turn?.id) callbacks.onTurnStarted(turn.id);
     for (const [name, args] of early.splice(0)) { try { live.callbacks[name](...args); } catch {} }
     markReady(true);
+    // 认领的轮同样走轮边界回调（会话协作、拉取请求、电脑连接）：开工在这里，收工在下面 finally 里，各一次
+    try { tools.turnStarted(ctx, gen); } catch {}
+    hooksStarted = true;
+    let r;
     try {
-      let r = await result;
+      r = await result;
       // Plan 模式只给计划（plan item）、正文为空：同发消息那条路，算正常完成
       if (r.status === 'completed' && !String(r.text || '').trim() && state.planText) r = { ...r, text: state.planText, isError: false, errorMsg: '' };
       const attachments = artifacts.collect(threadId, r.text);
@@ -144,6 +221,7 @@ function adopt(server, threadId, turn) {
     } catch (e) {
       try { send({ type: 'error', message: 'Codex 调用失败：' + String(e?.message || e) }); } catch {}
     } finally {
+      try { tools.turnEnded(ctx, gen, { text: r?.text || '', status: r?.status || 'failed' }); } catch {}
       run.close();
     }
   })().catch(() => {});

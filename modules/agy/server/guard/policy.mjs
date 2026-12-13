@@ -12,7 +12,9 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { withinDir, sandboxViolation } from '@bridge/core/agents/claude/sandbox.mjs';
 import { fenceViolation, allowedRoots } from '@bridge/core/runtime/principal.mjs';
+import { agySearchPolicy } from '@bridge/core/runtime/model-hub/search/index.mjs';
 import { normalizeAgyPath } from '../paths.mjs';
+import { CALL_MCP_TOOL, parseCallMcpTool } from '../mcp/call-mcp-tool.mjs';
 
 const deny = (reason) => ({ decision: 'deny', reason });
 
@@ -156,8 +158,9 @@ function privateHost(host) {
  * ctx          这个注册用户的身份上下文（kind 必须是 user）
  * payload      钩子给的原样内容：{ toolCall: { name, args }, cwd, workspacePaths, conversationId, … }
  * artifactDirs 这个人的 agy 进程自己的产物目录（自带生图的成品、草稿），读写放行
+ * readOnlyDirs 只许读文件类工具读的目录：agy 给 bridge 工具生成的参数表（call_mcp_tool 的说明要模型先读它再调）
  */
-export function guardDecision(ctx, payload = {}, { artifactDirs = [] } = {}) {
+export function guardDecision(ctx, payload = {}, { artifactDirs = [], readOnlyDirs = [] } = {}) {
   if (!ctx || ctx.kind !== 'user' || !ctx.cwd) return deny('这个会话的身份认不出来，已拒绝。');
   const name = String(payload?.toolCall?.name || '').trim().toLowerCase();
   const args = payload?.toolCall?.args && typeof payload.toolCall.args === 'object' ? payload.toolCall.args : {};
@@ -167,21 +170,21 @@ export function guardDecision(ctx, payload = {}, { artifactDirs = [] } = {}) {
   if (!roots.length) return deny('没有可用的工作目录，已拒绝。');
 
   // 一个路径：所有读法都得是规范的绝对路径、落在围栏里；返回它的各种读法（含真实位置），出问题返回 { error }
-  const fenceOne = (raw) => {
+  const fenceOne = (raw, fence = roots) => {
     const readings = agyPathReadings(raw);
     if (!readings) return { error: '请用完整的绝对路径（在你自己的文件夹里）。' };
     const out = [];
     for (const abs of readings) {
-      if (oddBelowRoots(roots, abs)) return { error: '这个路径的写法不规范（段尾的点或空格、冒号、~1 这类短名），已拒绝。' };
-      if (!insideAny(roots, abs) || !insideReal(roots, abs)) return { error: OUTSIDE };
+      if (oddBelowRoots(fence, abs)) return { error: '这个路径的写法不规范（段尾的点或空格、冒号、~1 这类短名），已拒绝。' };
+      if (!insideAny(fence, abs) || !insideReal(fence, abs)) return { error: OUTSIDE };
       out.push(abs, realish(abs));
     }
     return { paths: [...new Set(out)] };
   };
-  const fenced = (list) => {
+  const fenced = (list, fence = roots) => {
     const out = [];
     for (const raw of list) {
-      const f = fenceOne(raw);
+      const f = fenceOne(raw, fence);
       if (f.error) return f;
       out.push(...f.paths);
     }
@@ -189,7 +192,7 @@ export function guardDecision(ctx, payload = {}, { artifactDirs = [] } = {}) {
   };
 
   if (READ_TOOLS.has(name) || WRITE_TOOLS.has(name)) {
-    const f = fenced(pathArgs(args));
+    const f = fenced(pathArgs(args), READ_TOOLS.has(name) ? [...roots, ...readOnlyDirs.filter(Boolean)] : roots);
     if (f.error) return deny(f.error);
     // 文件类工具却没带路径：说不清它要动哪里，不放
     if (!f.paths.length) return deny('这次文件操作没有给出路径，已拒绝。');
@@ -230,8 +233,22 @@ export function guardDecision(ctx, payload = {}, { artifactDirs = [] } = {}) {
     return null;
   }
 
+  // 经通用工具 call_mcp_tool 调 MCP：只认调 bridge 自己那份服务的，还原成直调名再判一遍，口径与直接调 mcp_bridge_<工具> 完全一样；
+  // 别的服务（不论叫什么）、参数认不出来的，一律拒
+  if (name === CALL_MCP_TOOL) {
+    const c = parseCallMcpTool(args);
+    if (c.error) return deny(c.error);
+    if (!c.bridge) return deny(`经 call_mcp_tool 调用的「${c.server.slice(0, 80)}」服务在这个环境里不可用。`);
+    return guardDecision(ctx, { ...payload, toolCall: { ...payload.toolCall, name: c.name, args: c.args } }, { artifactDirs, readOnlyDirs });
+  }
   if (BRIDGE_TOOL_RE.test(name)) return null;
   if (PLAIN_TOOLS.has(name)) {
+    if (name === 'search_web') {
+      const sp = agySearchPolicy({ isCustom: true, callerKind: ctx.kind });
+      if (sp.active && sp.mode === 'hook') {
+        return deny('模型中心已启用统一搜索强接管：请改用 mcp_bridge_web_search 工具执行联网搜索。');
+      }
+    }
     const v = looseArgsViolation(args, fenceOne);
     return v ? deny(v) : null;
   }

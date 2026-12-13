@@ -19,8 +19,8 @@ import { hitR } from './fdMotion.js';
 const DRAG_AT = 4, MARQ_AT = 5;
 
 export function createFdDrag(P) {
-  // 能原生拖出（桌面壳、文件就在这台电脑上）就走原生那条；否则走指针拖放
-  const dragOutOn = $derived(hasNativeDragOut() && (P.nativeFs || P.wsRootLocal));
+  // 能原生拖出（桌面壳、文件就在这台电脑上）就走原生那条；选择器与浏览器走指针拖放（支持拖到底栏按钮选定）
+  const dragOutOn = $derived(!P.picker && hasNativeDragOut() && (P.nativeFs || P.wsRootLocal));
 
   // —— 按下：选中 / 起拖 / 框选 ——
   let press = null, pressGrab = false;

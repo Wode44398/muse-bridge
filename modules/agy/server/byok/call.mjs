@@ -52,12 +52,19 @@ async function* translatedEvents(up, tr) {
   yield* dataOf(tr.end());
 }
 
+// 速度档（catalog.mjs 的别名）：发往网关的型号名后面拼 @fast / @ultrafast，网关（src/runtime/model-hub/pro-mode.mjs）
+// 去掉后缀、带上 service_tier。只在这个模型真有这一档时拼（别名过期了就按 Standard 发，不让网关收到它不认的名字）
+export function speedWireModel(modelId, speed, entry) {
+  return speed && Array.isArray(entry?.speeds) && entry.speeds.includes(speed) ? `${modelId}@${speed}` : modelId;
+}
+
 /**
- * 发出去。entry：catalog.mjs 的外接模型；tier：这次的档位（'' = 模型的默认档）；body：request.mjs 翻好的 Anthropic 请求。
+ * 发出去。entry：catalog.mjs 的外接模型；tier：这次的档位（'' = 模型的默认档）；speed：速度档（'' = Standard）；
+ * body：request.mjs 翻好的 Anthropic 请求。
  * 回 { ok: true, events（Anthropic 流式事件的异步迭代）, model（实际模型）} 或 { ok: false, status, message（人话）}。
  * 调用方断开（signal）时抛 { aborted: true }。
  */
-export async function openUpstream({ entry, tier = '', body, signal }) {
+export async function openUpstream({ entry, tier = '', speed = '', body, signal }) {
   const { provider, model, apiKey } = entry;
   const { body: applied, model: target, effort } = applyParams({ ...body, model: model.id }, provider, model, tier);
   const out = hasModelMiddleware() ? await applyModelMiddleware({ provider, model: target, owner: 'agy', body: applied }) : applied;
@@ -82,6 +89,8 @@ export async function openUpstream({ entry, tier = '', body, signal }) {
     // 额外请求体里的 openai 子对象原样并进翻译后的请求（与 Claude 代理同一约定）
     if (out.openai && typeof out.openai === 'object') Object.assign(upBody, out.openai);
   }
+  // 速度档只有官方 OpenAI 的服务给（Gemini 协议的型号名在地址里，不会走到这里）
+  if (kind !== 'gemini') upBody.model = speedWireModel(upBody.model, speed, entry);
 
   let up;
   try {

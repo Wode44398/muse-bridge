@@ -2,6 +2,7 @@
 // 生成的媒体、自动审查、换号。只出字和小结构，不碰 DOM（组件照着画；有单测）。
 
 import { t, isEn } from '../../i18n.js';
+import { sessionLookup, spawnedSession } from '../../collabRelay.js';
 
 const sep = () => (isEn() ? ', ' : '，');
 
@@ -152,6 +153,64 @@ function browserObj(a, tool) {
 }
 
 /**
+ * 会话协作工具那一行（bridge_sessions）联系的是哪个会话：{ agent, sessionId } | null（认不出、是调用号、还没开出来）。
+ *   start_session  开出来的那个：结果里的「id: …」（实时才有），没有就按父子关系找标题 / 名字对得上的子会话
+ *   send_message / read_session  参数 to：'<agent>:<id>'、会话 id 或名字（按父子关系认是哪一家）
+ *   sid = 这条 Codex 线程；links = GET /api/collab/family?agent=codex 的 links
+ *   taken（可选，Set<会话 id>）：这条线程里前面的 start_session 已经认走的会话——按标题找时跳过它们（见 collabRelay.js 的 spawnedSession）
+ */
+export function sessionTargetOf(row, { sid = '', links = [], taken = null } = {}) {
+  if (row?.kind !== 'tool' || !isBridge(row.ns) || nsKey(row.ns).toLowerCase() !== 'sessions') return null;
+  const tool = String(row.tool || '');
+  const a = row.args && typeof row.args === 'object' ? row.args : {};
+  if (tool === 'start_session') return row.status === 'fail' ? null : spawnedSession({ args: a, result: row.text, sid, host: 'codex', links, taken });
+  if (tool === 'send_message' || tool === 'read_session') return sessionLookup(a.to, links);
+  return null;
+}
+
+/**
+ * 这一轮里开成了的 start_session（自己派出去的活）→ 合成一张派出卡（lib/collab/relayCore.js 的 outItem 收这一份 rows）。
+ *   开成了 = 工具已经回来（不在跑、没失败、不在等批准），而且认得出开出来的是哪条会话（sessionTargetOf：结果里的 id，或按父子关系找到的）。
+ *   没开成的、还认不出目标的仍是工作记录里的工具行；send_message / read_session 不进卡。
+ *   hintOf(agent, sessionId) → { busy, pending } | null：页面自己知道的状态（数据层没连上时派出卡的行退到它）。
+ *   taken（可选，Set<会话 id>）：这条线程里前面已经认走的会话；认到的会话 id 会加进去（调用方照先后逐轮传同一个 Set，见 spawnedInThread）。
+ * → { ids: Set<行 id>（这几行从工作记录里拿掉）, rows: [{ agent, sessionId, title, hint? }] }（照工作记录的先后；同一会话只留一行）
+ */
+export function spawnedRows(rows = [], { sid = '', links = [], hintOf = null, taken = null } = {}) {
+  const ids = new Set(), out = [], seen = new Set();
+  const claimed = taken instanceof Set ? taken : new Set();
+  for (const r of rows || []) {
+    if (r?.kind !== 'tool' || String(r.tool || '') !== 'start_session') continue;
+    if (r.status === 'run' || r.status === 'fail' || r.status === 'wait' || r.status === 'deny') continue;
+    const to = sessionTargetOf(r, { sid, links, taken: claimed });
+    if (!to || !to.agent || !to.sessionId) continue;
+    claimed.add(String(to.sessionId));
+    ids.add(r.id);
+    const k = to.agent + ':' + to.sessionId;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const a = r.args && typeof r.args === 'object' ? r.args : {};
+    const hint = typeof hintOf === 'function' ? hintOf(to.agent, to.sessionId) : null;
+    out.push({ agent: to.agent, sessionId: to.sessionId, title: String(a.title || a.name || ''), ...(hint ? { hint } : {}) });
+  }
+  return { ids, rows: out };
+}
+
+/**
+ * 一轮的派出卡，按整条线程的先后认会话：历史里的工具行不带结果，只能按标题在链接里找——第 1 轮与第 5 轮都派过同一个标题时，
+ * 前面几轮先认走各自的那条，这一轮才对得上自己开的（同一轮里两个同标题的也各认各的）。
+ *   turns = 这条线程的全部轮（照先后）；turn = 要算的那一轮（按 key 在 turns 里找；找不到就只看它自己）。其余参数同 spawnedRows。
+ * 只读得到这一轮及它之前的轮：后面的轮在跑（往里加行）时，前面各轮不用重算。
+ */
+export function spawnedInThread(turns = [], turn = null, { sid = '', links = [], hintOf = null } = {}) {
+  const list = Array.isArray(turns) ? turns : [];
+  const at = turn ? list.findIndex((x) => x && x.key === turn.key) : -1;
+  const taken = new Set();
+  for (let i = 0; i < at; i++) spawnedRows(list[i]?.rows, { sid, links, taken });
+  return spawnedRows(turn?.rows, { sid, links, hintOf, taken });
+}
+
+/**
  * tool / mcp 行 → { ico, verb, pre, obj, mono, link }：
  *   pre 是宾语前面的淡字（「打开」），link 是行尾那个跳到工作区卡片的小键（{ label, view }）。
  * 认不出的命名空间照原名写「调用了 ns.tool」。
@@ -185,7 +244,7 @@ export function toolView(row) {
     case 'pr':
       return Object.assign(v, { ico: 'pr', verb: t('处理了拉取请求'), obj: clip(a.title || a.number || tool, 60) });
     case 'sessions':
-      return Object.assign(v, { ico: 'msg', verb: t('联系了别的会话'), obj: clip(a.title || a.name || a.session || tool, 60) });
+      return Object.assign(v, { ico: 'msg', verb: t('联系了别的会话'), obj: clip(a.title || a.name || a.session || a.to || tool, 60) });
     case 'project':
       return Object.assign(v, { ico: 'folder', verb: t('查看了项目'), obj: clip(a.name || a.path || tool, 60) });
     case 'plugins':

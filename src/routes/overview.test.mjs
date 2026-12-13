@@ -72,6 +72,10 @@ test('跨会话消息「待你确认」也进 pending / pendingDetail（kind pee
     assert.equal(out.pendingDetail[0].kind, 'peer');
     assert.equal(out.pendingDetail[0].header, '终端里的会话');
     assert.equal(out.pendingDetail[0].uuid, undefined);
+    assert.equal(out.pendingDetail[0].question, '来自「终端里的会话」的消息待确认', '措辞中性，同在跑表');
+    P.notePeerHold({ key: 'admin' }, sid, { state: 'held', message_uuid: 'm-0', from: 'uds:y', from_name: '另一个' }, async () => {});
+    assert.equal(captureOverview().pendingDetail[0].question, '2 条跨会话消息待确认');
+    P.notePeerHold({ key: 'admin' }, sid, { state: 'dropped', message_uuid: 'm-0' }, async () => {});
     let handler = null;
     const router = { on: (m, p, fn) => { if (m === 'GET' && p === '/api/active') handler = fn; } };
     registerOverviewRoutes(router, { authOk: () => true, identify: () => ({ kind: 'admin' }) });

@@ -7,6 +7,7 @@ import { MD_EXT_RE, renderFootnoteSection, renderObsMarkdown, scanFootnotes } fr
 import { findSafeCut } from '../../../lib/md.js';
 import { t } from '../../../lib/i18n.js';
 import { guardSelection } from '../../../lib/touchSelection.js';
+import { takeoverOn } from '../../../lib/selection/touch.js';
 import { edgeAutoScroll } from '../../../lib/touchAutoScroll.js';
 import { artifactRef, siblingDesc } from '../../../lib/docres.js';
 import { kindOf } from '../../../lib/fileKinds.js';
@@ -59,10 +60,14 @@ export function createDocRead(P) {
       requestAnimationFrame(run);
       setTimeout(run, 250);
     };
+    // 从编辑 / 源码切回来、要落回原进度的那一次：头一拍放宽到 150ms，一般的笔记一帧出齐、当帧落位；
+    // 按 12ms 分帧的话先画出页首那一块，等全部渲完才跳回原处
+    let budget = untrack(() => P.pendingScroll) ? 150 : 12;
     const step = () => {
       if (job !== renderJob) return;
-      const t0 = performance.now();
-      while (acc.length < parts.length && performance.now() - t0 < 12) acc.push(renderObsMarkdown(parts[acc.length], { embedUrl: P.embedUrl, embedAlts: P.embedAlts, footnotes }));
+      const t0 = performance.now(), lim = budget;
+      budget = 12;
+      while (acc.length < parts.length && performance.now() - t0 < lim) acc.push(renderObsMarkdown(parts[acc.length], { embedUrl: P.embedUrl, embedAlts: P.embedAlts, footnotes }));
       if (acc.length < parts.length) { if (!same) { mdBlocks = [...acc]; mdRendering = true; } schedule(); return; }
       const notes = renderFootnoteSection(footnotes, { embedUrl: P.embedUrl, embedAlts: P.embedAlts });
       const blocks = notes ? [...acc, notes] : [...acc];
@@ -109,8 +114,10 @@ export function createDocRead(P) {
       window.removeEventListener('pointercancel', up, true);
     };
   });
+  // 触屏选字已由全站那套接管时（墨、自绘选择柄，lib/selection/touch.js）系统选择柄不出现，这两样用不上，
+  // 也不能挂：挂了正文会被标成「不接管」。只在用系统选择的环境里挂（iOS、设置里开了「使用系统的文字选择」、读屏）
   $effect(() => {
-    if (!pageEl) return;
+    if (!pageEl || takeoverOn()) return;
     const offGuard = guardSelection(pageEl, { scroller: () => P.docScrollEl, allEl: () => mdEl });
     const offScroll = edgeAutoScroll(pageEl, { scroller: () => P.docScrollEl });
     return () => { offGuard(); offScroll(); };

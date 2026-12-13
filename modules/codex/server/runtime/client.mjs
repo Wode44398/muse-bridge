@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import os from 'node:os';
 import { createInterface } from 'node:readline';
-import { forgetResolvedCodex, spawnAppServer } from './binary.mjs';
+import { forgetResolvedCodex, resolveCodex, spawnAppServer } from './binary.mjs';
 import { buildChildEnv } from './env.mjs';
 
 export const METHOD_NOT_FOUND = -32601;
@@ -218,6 +218,7 @@ export class AppServerClient {
       loadedThreads: this.loadedThreads.size,
       pendingServerRequests: this.serverRequests.size,
       version: this.version || null,
+      binFile: this.proc ? this.binFile || null : null,
     };
   }
 
@@ -240,6 +241,8 @@ export class AppServerClient {
     }
 
     this.proc = proc;
+    // 这个进程跑的是哪份程序：Codex 程序有新版时（runtime/updater.mjs）按它判断要不要换
+    this.binFile = resolveCodex().file;
     this.ready = false;
     this.readyAt = 0;
     this.stderrTail = [];

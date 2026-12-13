@@ -33,7 +33,8 @@
   import { usePane } from "../../lib/pane.ts";
   import { t, tr } from "../../lib/i18n.ts";
   import Icon from "../ui/Icon.svelte";
-  import { isSessionTool, toolSessionTarget } from "../../lib/session-family.ts";
+  import AgentMark from "../brand/AgentMark.svelte";
+  import { agentName, isSessionTool, toolSessionTarget } from "../../lib/session-family.ts";
   import { family, openFamilySession } from "../../lib/session-family.svelte.ts";
 
   const pane = usePane(); // 分屏：这一格的会话（没分屏 = app.chat）
@@ -243,7 +244,7 @@
       <button class="famref" title={t("打开这个会话")} onclick={() => void openFamilySession(famRef.id, famRef.agent)}>
         <Icon name="link" size={12} />
         <span class="famref-t">{famRef.title || famRef.id.slice(0, 8)}</span>
-        {#if famRef.agent === "claude"}<span class="famref-tag">Claude</span>{/if}
+        {#if famRef.agent !== "dimensio"}<span class="famref-tag"><AgentMark agent={famRef.agent} size={11} />{agentName(famRef.agent)}</span>{/if}
       </button>
     {/if}
 
@@ -305,7 +306,7 @@
       <button class="famref" title={t("打开这个会话")} onclick={() => void openFamilySession(famRef.id, famRef.agent)}>
         <Icon name="link" size={12} />
         <span class="famref-t">{famRef.title || famRef.id.slice(0, 8)}</span>
-        {#if famRef.agent === "claude"}<span class="famref-tag">Claude</span>{/if}
+        {#if famRef.agent !== "dimensio"}<span class="famref-tag"><AgentMark agent={famRef.agent} size={11} />{agentName(famRef.agent)}</span>{/if}
       </button>
     {/if}
 
@@ -364,7 +365,11 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  /* bridge 那边的会话：那一家的标志 + 名称（dimensio 自己的不带） */
   .famref-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     flex: none;
     font-size: var(--fs-xs);
     color: var(--text3);

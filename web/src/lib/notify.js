@@ -103,8 +103,8 @@ export function notifyKind(kind, { title = '', body = '', watching = false, tag 
     shownTags.add(k);
     if (shownTags.size > 200) shownTags.delete(shownTags.values().next().value);
   }
-  const head = title || (kind === 'permission' ? t('Claude 需要你批准') : kind === 'question' ? t('Claude 在等你回答') : t('{label} · 完成', { label: 'Claude' }));
-  const text = clip(body) || (kind === 'permission' ? t('有一个操作在等你批准') : kind === 'question' ? t('有一个问题在等你选择') : t('回复已生成'));
+  const head = title || (kind === 'permission' ? t('Claude · 待批准') : kind === 'question' ? t('Claude · 待回复') : t('{label} · 完成', { label: 'Claude' }));
+  const text = clip(body) || (kind === 'permission' ? t('有一项操作待批准') : kind === 'question' ? t('有一个问题待回复') : t('回复已生成'));
   const a = A();
   if (a && a.showNotification) { try { a.showNotification(head, text); return true; } catch {} }
   try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') { new Notification(head, { body: text, tag: tag || undefined }); return true; } } catch {}

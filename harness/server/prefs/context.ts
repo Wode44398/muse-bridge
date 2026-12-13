@@ -51,7 +51,7 @@ export const CONTEXT_PREFS: PrefSpec[] = [
     default: true,
     group: "memory",
     label: "空闲时整理记忆",
-    desc: "所有对话都停了 20 分钟以上时，dimensio 把还没复核的记忆拿回写它时的原始对话核对一遍：合并重复、改正、退掉错的；只有找得到你亲口说过的原话才让它生效，其余留在记忆面板里等你确认。同一个项目半天最多一次，用的是这个项目最近一次对话的模型",
+    desc: "所有对话都停了 20 分钟以上时，dimensio 把还没复核的记忆拿回写它时的原始对话核对一遍：合并重复、改正、退掉错的；只有能找到你原话的才生效，其余留在记忆面板中待确认。同一个项目半天最多一次，用的是这个项目最近一次对话的模型",
     en: {
       label: "Tidy up memory while idle",
       desc: "When every conversation has been idle for 20 minutes, dimensio checks memory notes nobody has reviewed against the conversation each was written in: it merges duplicates, corrects or retires wrong ones, and makes a note take effect only when it finds your own words saying so — the rest wait in the memory panel for you. At most once every half day per project, using the model of that project's latest conversation.",

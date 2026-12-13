@@ -21,6 +21,7 @@ export const LN = {
   external: '<path d="M13.75 4.75h5.5v5.5M19 5l-8 8"/><path d="M17.25 13.75v4a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5v-9.5a1.5 1.5 0 0 1 1.5-1.5h4"/>',
   folder: `<path d="${FOLDER}"/><path d="M3.5 10.5h17"/>`,
   folderAdd: `<path d="${FOLDER}"/><path d="M12 10.75v5.5M9.25 13.5h5.5"/>`,
+  folderCheck: `<path d="${FOLDER}"/><path d="m9.25 13.6 2 2 3.75-3.9"/>`,
   move: `<path d="${FOLDER}"/><path d="M9 13.5h6M12.75 11.25 15 13.5l-2.25 2.25"/>`,
   reveal: `<path d="${FOLDER}"/><circle cx="12" cy="13.6" r="2.1"/>`,
   fileAdd: `<path d="${PAGE}"/><path d="M13.5 3.9V8.5h4.6"/><path d="M11.5 12.25v5M9 14.75h5"/>`,
@@ -28,6 +29,9 @@ export const LN = {
   download: '<path d="M12 4.5v10M7.75 10.5 12 14.75l4.25-4.25"/><path d="M5 19.5h14"/>',
   rename: '<path d="M4.75 19.25h14.5"/><path d="M14.25 5.25l3 3-7.5 7.5H6.75v-3z"/>',
   copy: '<rect x="8.5" y="8.5" width="11.25" height="11.25" rx="2.4"/><path d="M15.5 8.5V6.6a2.35 2.35 0 0 0-2.35-2.35H6.6A2.35 2.35 0 0 0 4.25 6.6v6.55a2.35 2.35 0 0 0 2.35 2.35h1.9"/>',
+  duplicate: '<rect x="8.5" y="8.5" width="11.25" height="11.25" rx="2.4"/><path d="M15.5 8.5V6.6a2.35 2.35 0 0 0-2.35-2.35H6.6A2.35 2.35 0 0 0 4.25 6.6v6.55a2.35 2.35 0 0 0 2.35 2.35h1.9"/><path d="M14.12 11.75v4.75M11.75 14.12h4.75"/>',
+  clock: '<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3 2"/>',
+  goto: '<path d="m14 10 5 5-5 5"/><path d="M5 4v7a4 4 0 0 0 4 4h10"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1.5-1.5"/>',
   trash: '<path d="M5 7h14M10 4h4"/><path d="M7 7l.8 11.2a2 2 0 0 0 2 1.8h4.4a2 2 0 0 0 2-1.8L17 7"/>',
   sendAi: '<path d="M11 4c.55 3.95 2.55 5.95 6.5 6.5-3.95.55-5.95 2.55-6.5 6.5-.55-3.95-2.55-5.95-6.5-6.5C8.45 9.95 10.45 7.95 11 4Z"/><path d="M18 14.75c.22 1.5.98 2.27 2.5 2.5-1.52.23-2.28.99-2.5 2.5-.22-1.51-.98-2.27-2.5-2.5 1.52-.23 2.28-1 2.5-2.5Z"/>',
@@ -60,7 +64,7 @@ export const MOON = '<svg class="mb" viewBox="0 0 48 30" aria-hidden="true"><pat
 export const RING = '<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="tr" cx="18" cy="18" r="16"/><circle class="pr" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>';
 
 // 菜单条目的图标（ios27/MorphMenu 的 icon：21 见方）
-export const G = Object.fromEntries(['folder', 'folderAdd', 'move', 'copy', 'zip', 'unzip', 'reveal', 'select', 'upload', 'download', 'fileAdd', 'rename', 'info', 'link', 'share', 'external', 'trash', 'sendAi', 'list', 'grid', 'large', 'sortUp', 'sortDown', 'eye', 'eyeOff', 'phone', 'desktop', 'plus'].map((k) => [k, ln(k, 21)]));
+export const G = Object.fromEntries(['folder', 'folderAdd', 'folderCheck', 'move', 'copy', 'duplicate', 'clock', 'goto', 'zip', 'unzip', 'reveal', 'select', 'upload', 'download', 'fileAdd', 'rename', 'info', 'link', 'share', 'external', 'trash', 'sendAi', 'list', 'grid', 'large', 'sortUp', 'sortDown', 'eye', 'eyeOff', 'phone', 'desktop', 'plus'].map((k) => [k, ln(k, 21)]));
 G.remove = ln('minus', 21); G.pcAdd = ln('desktop', 21); G.preview = ln('eye', 21);
 
 // —— 图标：这一项该画哪一枚 ——

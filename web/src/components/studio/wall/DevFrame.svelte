@@ -6,7 +6,7 @@
   // 离屏、页面隐藏、被焦点盖住（paused）时不画；手机 grid 64 + 30fps；减少动态效果时不画墨，只留静态框和计时。
   import { onMount, onDestroy, untrack } from 'svelte';
   import { t } from '../../../lib/i18n.js';
-  import { jobElapsed, cancelJob, retryJob, dismissJob, mediaSrc } from '../../../modules/studio/media.svelte.js';
+  import { jobElapsed, cancelJob, retryJob, resumeJob, dismissJob, mediaSrc } from '../../../modules/studio/media.svelte.js';
   import { create as inkCreate } from '../../../modules/studio/ink.js';
   import Mark from '../ui/Mark.svelte';
   import ErrCard from '../ui/ErrCard.svelte';
@@ -139,6 +139,6 @@
     {/if}
   </span>
   {#if phase === 'err'}
-    <ErrCard frame error={job?.error || ''} {page} prompt={job?.prompt || ''} onretry={() => retryJob(job)} ondismiss={() => dismissJob(job.id)} />
+    <ErrCard frame error={job?.error || ''} {page} prompt={job?.prompt || ''} onretry={() => retryJob(job)} onresume={job?.resumable ? () => resumeJob(job) : null} upstreamId={job?.upstreamId || ''} ondismiss={() => dismissJob(job.id)} />
   {/if}
 </div>

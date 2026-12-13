@@ -3,14 +3,18 @@
 //         GET  /api/family/related/:id    一个会话的相关会话（父 / 子 / 兄弟，含 Claude 那边的）
 //   bridge（同机、带令牌直连，modules/dimensio/server/routes/harness.mjs 的 familyCall）：
 //         POST /api/family/spawn | deliver | state | info
+//         POST /api/family/stop     第 3 期：bridge 那边的父会话停下它开的 dimensio 子会话这一轮 { sid } → { ok, wasRunning }
+//         POST /api/family/config   第 3 期：bridge 推来的协作配置 { agents, spaces }（harness 起来时自己也拉一次，见 collab-config.ts）
 //         POST /api/family/routine | routine-status   定时任务用 dimensio 跑（routine-runs.ts）
 // bridge 那几条要求请求头 x-dimensio-family-call: 1——bridge 的反代转发浏览器请求时会把这个头剥掉，所以只有 bridge 服务端自己发得出来：
 // 浏览器里的页面（同样带着令牌经反代进来）冒充不了「Claude 会话发来的消息」。
+// 第 3 期起这几条的回复都带 collabV: 2：bridge 据此知道这个 harness 认回执与「用户插手」通报（老 harness 不带，bridge 就先不送这两样）。
 import type { Express, Request, Response } from "express";
-import { familyView, inboundDeliver, inboundInfo, inboundSpawn, inboundState, relatedSessions } from "./session-family.ts";
+import { applyCollabConfig, familyView, inboundDeliver, inboundInfo, inboundSpawn, inboundState, inboundStop, relatedSessions } from "./session-family.ts";
 import { routineStatus, startRoutine } from "./routine-runs.ts";
 
 export const FAMILY_CALL_HEADER = "x-dimensio-family-call";
+export const COLLAB_V = 2;
 const ID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 
@@ -47,12 +51,17 @@ export function registerFamilyRoutes(app: Express): void {
       ...(b.project ? { project: str(b.project, 300) } : {}),
       ...(b.model ? { model: str(b.model, 120) } : {}),
       ...(b.name ? { name: str(b.name, 24) } : {}),
+      ...(b.parentAgent ? { parentAgent: str(b.parentAgent, 16) } : {}),
+      ...(b.effort ? { effort: str(b.effort, 20) } : {}),
+      ...(b.call ? { call: str(b.call, 20) } : {}),
+      ...(b.cwd ? { cwd: str(b.cwd, 1000) } : {}),
+      ...(Number.isInteger(b.depth) ? { depth: Number(b.depth) } : {}),
     });
     if (!r.ok) {
-      res.status(r.code === "refused" ? 403 : r.code === "bad" ? 400 : 409).json({ ok: false, code: r.code, error: r.reason });
+      res.status(r.code === "refused" ? 403 : r.code === "bad" ? 400 : 409).json({ ok: false, code: r.code, error: r.reason, collabV: COLLAB_V });
       return;
     }
-    res.json(r);
+    res.json({ ...r, collabV: COLLAB_V });
   });
 
   app.post("/api/family/deliver", async (req, res) => {
@@ -66,24 +75,48 @@ export function registerFamilyRoutes(app: Express): void {
       kind: b.kind === "note" ? "note" : "message",
       text: str(b.text, 20_000),
       status: str(b.status, 20),
+      ...(b.fromAgent ? { fromAgent: str(b.fromAgent, 16) } : {}),
+      ...(b.call ? { call: str(b.call, 20) } : {}),
+      ...(b.receipt === true ? { receipt: true } : {}),
+      ...(b.notice === true ? { notice: true } : {}),
+      ...(b.driver === "user" ? { driver: "user" } : {}),
+      // 第 4 期：看板摘要块（规划者收的汇报才有；≤ 2000 字，超了在 inboundDeliver 里当没给）
+      ...(typeof b.board === "string" && b.board ? { board: str(b.board, 4000) } : {}),
     });
     if (!r.ok) {
-      res.status(409).json({ ok: false, error: r.reason });
+      res.status(409).json({ ok: false, error: r.reason, collabV: COLLAB_V });
       return;
     }
-    res.json(r);
+    res.json({ ...r, collabV: COLLAB_V });
   });
 
   app.post("/api/family/state", (req, res) => {
     if (!fromBridge(req, res)) return;
     const b = req.body ?? {};
-    res.json({ ok: inboundState({ sid: str(b.sid, 100), working: b.working === true }) });
+    res.json({ ok: inboundState({ sid: str(b.sid, 100), working: b.working === true }), collabV: COLLAB_V });
+  });
+
+  app.post("/api/family/stop", (req, res) => {
+    if (!fromBridge(req, res)) return;
+    const r = inboundStop({ sid: str(req.body?.sid, 100) });
+    if (!r.ok) {
+      res.status(409).json({ ok: false, error: r.reason, collabV: COLLAB_V });
+      return;
+    }
+    res.json({ ...r, collabV: COLLAB_V });
+  });
+
+  // 拉不到时 harness 自己每 5 分钟兜底拉一次；推来的形状不对 400、缓存不动
+  app.post("/api/family/config", (req, res) => {
+    if (!fromBridge(req, res)) return;
+    const ok = applyCollabConfig(req.body);
+    res.status(ok ? 200 : 400).json(ok ? { ok: true, collabV: COLLAB_V } : { ok: false, error: "bad config", collabV: COLLAB_V });
   });
 
   app.post("/api/family/info", async (req, res) => {
     if (!fromBridge(req, res)) return;
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map((x: unknown) => str(x, 100)).filter((x: string) => ID_RE.test(x)) : [];
-    res.json({ ok: true, sessions: await inboundInfo(ids) });
+    res.json({ ok: true, sessions: await inboundInfo(ids), collabV: COLLAB_V });
   });
 
   // 定时任务（bridge 的 Routines，routine-runs.ts）：开 / 续一个会话起一轮，再按 runId 等结局。拒收是 200 + { ok:false, code }，

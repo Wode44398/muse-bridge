@@ -9,6 +9,7 @@
   import { ic } from './icons.js';
   import { t, tr } from '../../lib/i18n.js';
   import OAuthAppSetup from './OAuthAppSetup.svelte';   // 授权服务器不开放动态注册时：服主自备 OAuth 应用
+  import { pushBackLayer } from '../../lib/nav.js';
 
   let {
     it, st = null, loading = false, flow = null,
@@ -46,6 +47,7 @@
 
   let folded = $state({});
   let menu = $state('');   // '' | more | g:<组>
+  $effect(() => { if (menu) return pushBackLayer(() => { menu = ''; }, { name: 'conn-menu' }); });   // 系统返回先收菜单，不是直接退出详情
   let pasted = $state('');
   function setGroup(list, v) { menu = ''; onPolicy(Object.fromEntries(list.map((x) => [x.name, v]))); }
   function onWinDown(e) { if (menu && !e.target.closest?.('.cd-pop, .cd-popbtn')) menu = ''; }

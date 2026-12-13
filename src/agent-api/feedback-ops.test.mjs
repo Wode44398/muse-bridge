@@ -122,3 +122,21 @@ test('feedback.harness：标题里的 Windows 非法字符（含反斜杠）不�
   assert.ok(!/[\/:*?"<>|]/.test(path.basename(file)), path.basename(file));
   assert.ok(readFileSync(file, 'utf8').startsWith('# ' + title));
 });
+
+test('feedback.collab：成员落自己数据目录、同一会话同标题只记一次、collab_list 能列能取全文且不越出 collab/', async () => {
+  const m = { ...member, dataDir: path.join(tmp, 'users', 'u1-data') };
+  const args = { kind: 'unintuitive', area: 'send', title: 'to 写法拿不准', details: '现象', expected: '预期' };
+  const e = { ...env(m), sessionId: 'sess-cf-1' };
+  const r1 = await callOp(m, 'feedback.collab', args, e);
+  assert.equal(r1.saved, true);
+  assert.ok(r1.file.startsWith(path.join(m.dataDir, 'collab-feedback', 'collab')), r1.file);
+  const r2 = await callOp(m, 'feedback.collab', args, e);
+  assert.equal(r2.duplicate, true);
+  const L = await callOp(m, 'feedback.collab_list', {}, env(m));
+  assert.equal(L.total, 1);
+  assert.equal(L.items[0].collabArea, 'send');
+  const one = await callOp(m, 'feedback.collab_list', { file: L.items[0].file }, env(m));
+  assert.ok(one.text.includes('## 当时预期的样子'), one.text);
+  await assert.rejects(callOp(m, 'feedback.collab_list', { file: '../../config.json' }, env(m)), (x) => x instanceof OpError);
+});
+

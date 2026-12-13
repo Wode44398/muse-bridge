@@ -67,7 +67,7 @@ const prov = P.createProvider({
 const KEY = prov.id + '/openai/gpt-image-2.5-sunburst';
 
 const NAMES = ['studio.models', 'studio.jobs', 'studio.job', 'studio.assets', 'studio.asset', 'studio.providers', 'studio.provider_log', 'studio.my_settings',
-  'studio.generate', 'studio.job_cancel', 'studio.asset_save', 'studio.asset_delete', 'studio.my_settings_set',
+  'studio.generate', 'studio.job_cancel', 'studio.job_resume', 'studio.asset_save', 'studio.asset_delete', 'studio.my_settings_set',
   'studio.provider_create', 'studio.provider_update', 'studio.provider_delete', 'studio.provider_test', 'studio.provider_models', 'studio.provider_sync', 'studio.import_vertex', 'studio.local_image'];
 
 test('登记：全部操作都在、都要 agent:studio、权限档对、排在 media 组后面；参数类型都是注册表认的', () => {
@@ -82,6 +82,7 @@ test('登记：全部操作都在、都要 agent:studio、权限档对、排在 
   assert.ok(getOp('studio.local_image').need.includes('server.manage'));
   for (const n of ['studio.provider_delete', 'studio.asset_delete']) assert.equal(getOp(n).access, 'danger', n);
   assert.equal(getOp('studio.generate').access, 'write');
+  assert.equal(getOp('studio.job_resume').access, 'write');
   assert.equal(getOp('studio.generate').slow, true);
   assert.ok(getOp('studio.import_vertex').need.includes('server.manage'));
   const groups = allOps().map((o) => o.group);

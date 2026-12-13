@@ -15,7 +15,7 @@
 //              ctx.runtime                            { production, noAuth, port, dataRoot, programRoot, multiUser }
 //   运行环境   ctx.chat.{ run, history, usage, reset, sessionOf, configure }   以授权账号 / 沙箱跑一轮无人值守的 Claude（plugins/chat.mjs）
 //              ctx.sandbox(key, { web })                    插件自管的隔离工作区（不用建账号），句柄能当 as 用
-//              ctx.files.{ put, write, append, read, list, remove, root, path } / ctx.share.{ space, chat, chats, chatLog }
+//              ctx.files.{ put, write, append, read, list, remove, root, path } / ctx.share.{ space, file, revoke, files, chat, chats, chatLog }
 //              ctx.process.{ spawn, get, list }              托管子进程：按进程树收尸、退避重启、健康检查、日志（plugins/process.mjs）
 //              ctx.webhook(name, handler, { verify })        入站回调 /hook/<id>/<name>，必须声明校验（plugins/webhook.mjs）
 //              ctx.schedule(name, when, fn)                  定时任务：落盘、错过补跑、状态并进详情页（plugins/schedule.mjs）

@@ -7,15 +7,26 @@
   //       offer 待选      「单独开一个会话来做？」+ 用户原话 + 不再询问▾ /「在这里做」(esc) /「新会话」(ctrl+enter)
   //       提议卡待开      标题（点开看完整任务说明）+ 位置 · 一句话理由 + X 忽略 + 选项 /「开始」；≥2 张组头「全部开始」
   //       进行中          正在写任务说明…（offer 选了新会话、等 Claude 补说明）/ 正在开始…
-  //       已开始          子会话一行：点开它；还在干活时可停止（「直接开始」档的「已开始」卡就是这一行）
   //       结束            已忽略 / 已过期 / 没能开始（提议卡可重试）
-  //   · 没卡（用户明说的 user_asked、带 proposal_id 的那次、offer 留在这里做 / 没作答）：普通工具行。
+  //   · 开成了的（卡片「已开始」，含「直接开始」档自动开的别家会话 sessionFamily.autoStartForTool；以及没卡、但按 toolUseId 对得上
+  //     一条带子会话的链接的 sessionFamily.spawnedForTool）：不再画在提议卡里，合成一张派出卡（全 agent 协作第二批，四页共用的
+  //     components/collab/inpage/RelayCard.svelte 的 out）——每行的状态是活的，点了进那条会话。行上不放「停止」：长按 / 右键一行，
+  //     那条 Claude 会话正在干活时菜单里出「停止」（还是原来那个 api.stop）。
+  //   · 没卡、也对不上链接（用户明说的 user_asked、带 proposal_id 的那次、offer 留在这里做 / 没作答）：普通工具行。
+  // 先后：工具行（前）→ 派出卡 → 提议卡 → 工具行（后）。还要用户点的离输入框近；全部开始之后提议卡自己消失，派出卡留在原位不跳。
   // 快照访客只看不点。界面文案无官方中文，按调研报告建议译法。
   import { untrack } from 'svelte';
   import ToolRow from './ToolRow.svelte';
-  import { collab, proposalForTool, loadProposals, answerOffer, startProposals, dismissProposal, sessionById, sessionTitle, projectSession } from '../../lib/sessionFamily.svelte.js';
+  import { collab, proposalForTool, autoStartForTool, spawnedForTool, loadProposals, answerOffer, startProposals, dismissProposal, sessionById, sessionTitle, projectSession } from '../../lib/sessionFamily.svelte.js';
   import { openSession } from '../../lib/chat.svelte.js';
-  import { session } from '../../lib/state.svelte.js';
+  import { hub } from '../../lib/collab/hub.svelte.js';
+  import { outItem } from '../../lib/collab/relayCore.js';
+  import { splitStart, headKind, outRowsOf } from '../../lib/sessionFamily/startCards.js';
+  import RelayCard from '../collab/inpage/RelayCard.svelte';
+  import { menuPop, menuNav, backdropOut } from '../../lib/menuMotion.js';
+  import { agentName } from '../../lib/collab/agents.js';
+  import AgentTile from './workspace/AgentTile.svelte';
+  import { session, ui } from '../../lib/state.svelte.js';
   import { approvalWaiting } from '../../lib/permissions.svelte.js';
   import { api } from '../../lib/api.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
@@ -29,18 +40,16 @@
   // 打开会话时拉一次它名下的卡（历史重开 / 别的设备上答过的）
   $effect(() => { const sid = session.id; if (sid) untrack(() => loadProposals(sid)); });
 
-  // 卡片态：offer 留在这里做 / 没作答 / 被停下 → 退回工具行（官方 kept_here 不画卡）
-  const ROW_ONLY = new Set(['kept_here', 'unanswered', 'superseded']);
-  const cardOf = (p) => !!p && !(p.kind === 'offer' && (ROW_ONLY.has(p.status) || p.status === 'dismissed'));
-  const entries = $derived(tools.map((tool) => ({ tool, p: proposalForTool(tool.id) })));
-  const cards = $derived(entries.filter((e) => cardOf(e.p)).map((e) => e.p));
-  // 带 proposal_id 的那次（offer 选了新会话后补说明）：卡就在同一段里、已经显示开没开起来，工具行不再重复
-  const cardIds = $derived(new Set(cards.map((p) => p.id)));
-  const rowOnly = (e) => !cardOf(e.p) && !(e.tool.input && e.tool.input.proposal_id && cardIds.has(e.tool.input.proposal_id));
-  // 工具行按先后摆在卡组前 / 后（卡组的位置 = 第一张卡）
-  const firstCard = $derived(entries.findIndex((e) => cardOf(e.p)));
-  const rowsBefore = $derived(entries.filter((e, i) => rowOnly(e) && (firstCard < 0 || i < firstCard)));
-  const rowsAfter = $derived(firstCard < 0 ? [] : entries.filter((e, i) => rowOnly(e) && i > firstCard));
+  // 每次调用对上卡片台账（或直接开始档自动开的别家会话）；没卡的再按 toolUseId 对开出来的会话
+  const entries = $derived(tools.map((tool) => {
+    const p = proposalForTool(tool.id) || autoStartForTool(tool.id);
+    return { tool, p, link: p ? null : spawnedForTool(tool.id) };
+  }));
+  // 怎么分（派出卡 / 提议卡 / 工具行前后）在 lib/sessionFamily/startCards.js：提议卡里的卡不含已开始的
+  const split = $derived(splitStart(entries));
+  const cards = $derived(split.cards);
+  const rowsBefore = $derived(split.before);
+  const rowsAfter = $derived(split.after);
 
   // 工具行：offer 的结局写进动词（toolVerbs 认 outcome）；直接开始档自动开的照「Started session」
   function rowTool(e) {
@@ -58,13 +67,12 @@
   const OPEN = new Set(['pending', 'start_failed']);
   const startable = (p) => p.kind === 'own' && OPEN.has(p.status);
   const startableIds = $derived(cards.filter(startable).map((p) => p.id));
-  const startedN = $derived(cards.filter((p) => p.status === 'started').length);
-  const single = $derived(cards.length === 1 ? cards[0] : null);
   const offerPending = $derived(cards.find((p) => p.kind === 'offer' && p.status === 'pending' && p.qid) || null);
   // 项目对话（运行档位 › 项目）：开出来的是讨论串
   const inProject = $derived(projectSession(session.id));
-  const head = $derived(cards.length > 1 ? (inProject ? t('{n} 条讨论串', { n: cards.length }) : t('{n} 个建议任务', { n: cards.length }))
-    : single && single.kind === 'offer' && single.status === 'pending' ? (inProject ? t('开一条讨论串来做？') : t('单独开一个会话来做？'))
+  const hk = $derived(headKind(cards));
+  const head = $derived(hk === 'count' ? (inProject ? t('{n} 条讨论串', { n: cards.length }) : t('{n} 个建议任务', { n: cards.length }))
+    : hk === 'ask' ? (inProject ? t('开一条讨论串来做？') : t('单独开一个会话来做？'))
     : inProject ? t('讨论串') : t('新会话'));
 
   // >6 张只露前 5 张（官方）
@@ -80,12 +88,46 @@
   }
   const wtPick = $state({});   // 「选项」里改的 use_worktree（只这张卡、只这次开始）
   async function start(p) { await startProposals([p.id], { useWorktree: typeof wtPick[p.id] === 'boolean' ? wtPick[p.id] : undefined }); }
-  async function stopChild(p) {
-    if (!p.child || p.stopping) return;
-    p.stopping = true;
-    try { await api.stop(p.child); } catch {} finally { p.stopping = false; }
+  const foreign = (p) => p.kind === 'peer';
+
+  // —— 派出卡 ——
+  // 页面自己知道的状态（hub 没连上、页内视图里没有这条会话时，派出卡的行退到它）：在干活 = 在跑表里 / 侧栏说它在想；
+  // 等人 = 它那里有审批卡 / 提问在等（只认得 Claude 自己的会话）
+  const busyOf = (agent, id) => !!id && (agent !== 'claude'
+    ? hub.runs.some((r) => r && r.agent === agent && r.sessionId === id)
+    : !!(collab.live[id] || sessionById(id)?.thinking));
+  const outRows = $derived(outRowsOf(split.outs, {
+    titleOf: sessionTitle, busyOf, pendingOf: (agent, id) => agent === 'claude' && !!sessionById(id)?.pending,
+  }));
+  const outCard = $derived(outItem(outRows));
+  const dark = $derived(ui.theme !== 'light');
+  const openOwn = (id) => { if (id && !IS_CSNAP) openSession(id); };
+  // 行上的菜单（长按 / 右键一行）：这条 Claude 会话正在干活时只有一项「停止」——没有可做的就不开
+  // 开没开（menuOn）与「哪一条、从哪一点长出来」（menuId / menuAt）分开存：关菜单只拨 menuOn，后两样留着——
+  // 退场过渡的参数在出场那一刻重新求值、模板在退场期间也还在读，清掉了就读到 null（照侧栏 at: () => pc.menuAt 的写法）
+  let menuOn = $state(false);
+  let menuId = $state('');
+  let menuAt = $state.raw({ left: 0, top: 0, width: 0, height: 0 });   // 视口里按住的那一点
+  const stopping = $state({});
+  function outMenu(target, at) {
+    if (IS_CSNAP || !target || !target.mine || !target.sessionId || !busyOf('claude', target.sessionId)) return;
+    menuId = target.sessionId;
+    menuAt = { left: at?.x ?? 0, top: at?.y ?? 0, width: 0, height: 0 };
+    menuOn = true;
   }
-  const working = (p) => !!(p.child && (collab.live[p.child] || sessionById(p.child)?.thinking));
+  const closeMenu = () => { menuOn = false; };
+  $effect(() => { if (menuOn) return pushBackLayer(closeMenu); });
+  const menuStyle = $derived.by(() => {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const left = Math.max(8, Math.min(menuAt.left, vw - 184));
+    return menuAt.top + 64 > vh ? `left:${left}px;bottom:${vh - menuAt.top + 4}px` : `left:${left}px;top:${menuAt.top + 4}px`;
+  });
+  async function stopOut(id) {
+    closeMenu();
+    if (!id || stopping[id]) return;
+    stopping[id] = true;
+    try { await api.stop(id); } catch {} finally { delete stopping[id]; }
+  }
 
   // 位置 · 一句话理由（官方 data-start-where + tldr；offer 是用户原话）
   function whereOf(p) {
@@ -155,12 +197,16 @@
   <ToolRow tool={rowTool(e)} {live} />
 {/each}
 
+{#if outCard}
+  <!-- 派出卡：开成了的会话，每行的状态是活的；点了进那条会话（别家的进那一家的分页） -->
+  <div class="ssc-out"><RelayCard item={outCard} agent="claude" sessionId={session.id || ''} {dark} onopen={openOwn} onmenu={IS_CSNAP ? null : outMenu} /></div>
+{/if}
+
 {#if cards.length}
   <div class="ssc" role="group" aria-label={head} bind:this={root}>
     <div class="ssc-card">
       <div class="ssc-head">
         <span class="ssc-h">{head}</span>
-        {#if cards.length > 1 && startedN}<span class="ssc-hn">{t('已开始 {n} 个', { n: startedN })}</span>{/if}
         {#if startableIds.length >= 2 && !IS_CSNAP}
           <button type="button" class="ghost sm push" disabled={groupBusy} onclick={startAll}>{t('全部开始')}</button>
         {/if}
@@ -230,23 +276,9 @@
           {:else if p.status === 'accepted' || p.status === 'starting'}
             <!-- 进行中：offer 选了新会话、等 Claude 补任务说明 / 正在派生 -->
             <div class="ssc-line">
+              {#if foreign(p)}<span class="ssc-ag"><AgentTile agent={p.agent} size={16} clawd /><b class="ssc-who">{agentName(p.agent)}</b></span>{/if}
               <span class="ssc-title cl-shine">{p.title || t('未命名任务')}</span>
               <span class="ssc-st">{p.status === 'accepted' ? t('正在写任务说明…') : t('正在开始…')}</span>
-            </div>
-          {:else if p.status === 'started'}
-            <!-- 已开始：子会话一行，点开它；还在干活时可停止 -->
-            {@const busy = working(p)}
-            <!-- 项目对话里是讨论串：状态按讨论串的三态说（等你 = 它那里有审批卡 / 提问在等） -->
-            {@const wait = inProject && !!sessionById(p.child)?.pending}
-            <div class="ssc-line">
-              <button type="button" class="ssc-child" disabled={IS_CSNAP || !p.child} title={inProject ? t('打开这条讨论串') : t('打开这个会话')} onclick={() => openSession(p.child)}>
-                <span class="dot" class:on={busy && !wait} class:wait aria-hidden="true"></span>
-                <span class="ssc-title">{sessionTitle(p.child, p.title) || p.title || t('未命名任务')}</span>
-              </button>
-              <span class="ssc-st" class:wait>{inProject ? (wait ? t('等你') : busy ? t('进行中') : t('空闲')) : busy ? t('正在干活') : t('已开始')}</span>
-              {#if busy && !IS_CSNAP}
-                <button type="button" class="ghost sm" disabled={p.stopping} onclick={() => stopChild(p)}>{t('停止')}</button>
-              {/if}
             </div>
           {:else}
             <!-- 结束：已忽略 / 已过期 / 没能开始（offer 的） -->
@@ -272,6 +304,14 @@
   <ToolRow tool={rowTool(e)} {live} />
 {/each}
 
+{#if menuOn}
+  <!-- 派出卡一行的菜单：侧栏行菜单同一套（app.css 的 --mm-*、lib/menuMotion.js），从按住的那一点长出来 -->
+  <button class="ssc-mbd" data-mm-bd tabindex="-1" aria-label={t('关闭')} onclick={closeMenu} out:backdropOut></button>
+  <div class="ssc-menu mm-stagger" role="menu" style={menuStyle} use:menuNav={{ onClose: closeMenu }} transition:menuPop={{ at: () => menuAt }}>
+    <button role="menuitem" disabled={!!stopping[menuId]} onclick={() => stopOut(menuId)}><span class="gi mi" aria-hidden="true">{glyph('Stop')}</span>{t('停止')}</button>
+  </div>
+{/if}
+
 <style>
   /* 官方 MJe：epitaxy-card-outline / max-w 480 / rounded-card / overflow-clip；外包 my 6px */
   .ssc { margin: 6px 0; width: 100%; min-width: 0; }
@@ -284,7 +324,6 @@
   /* 组头（官方 mQ：浅底条 gap-md px-lg py-md） */
   .ssc-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; padding: 8px 12px; background: var(--hover); border-radius: 12px 12px 0 0; }
   .ssc-h { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; color: var(--text); }
-  .ssc-hn { flex: none; font-size: 13px; color: var(--muted); }
   .push { margin-left: auto; }
   /* 行（官方 hQ：border-t、px-lg py-md、首行无上边） */
   .ssc-row { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border-top: 1px solid var(--divider); }
@@ -313,23 +352,15 @@
   kbd { font: inherit; font-size: 11.5px; line-height: 16px; padding: 0 4px; border-radius: 4px; opacity: .6; box-shadow: 0 0 0 1px currentColor; }
   @media (pointer: coarse) { kbd { display: none; } }
   .car { font-size: 12px; width: 12px; height: 12px; }
-  /* 进行中 / 已开始 / 结束：一行 */
+  /* 进行中 / 结束：一行 */
   .ssc-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .ssc-line .ssc-title { flex: 0 1 auto; -webkit-line-clamp: 1; }
   .ssc-line.ended .ssc-title { color: var(--muted); font-weight: 400; }
   .ssc-st { flex: none; margin-left: auto; font-size: 13px; color: var(--muted); }
   .ssc-st.err { color: var(--crit); }
-  .ssc-child { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; font: inherit; text-align: left; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
-  .ssc-child:disabled { cursor: default; }
-  @media (hover: hover) { .ssc-child:not(:disabled):hover .ssc-title { text-decoration: underline; text-underline-offset: 3px; } }
-  .ssc-line .ssc-st + .ghost { margin-left: 0; }
-  .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .6; }
-  .dot.on { background: var(--text); opacity: 1; animation: sscPulse 1.6s ease-in-out infinite; }
-  @keyframes sscPulse { 50% { opacity: .35; } }
-  @media (prefers-reduced-motion: reduce) { .dot.on { animation: none; } }
-  /* 讨论串在等你（项目对话）：琥珀点 + 琥珀字，同侧栏「等人」 */
-  .dot.wait { background: var(--warn); opacity: 1; }
-  .ssc-st.wait { color: var(--warn); }
+  /* 别家的会话：连接器方块 + 名字（同会话消息卡的卡头） */
+  .ssc-ag { flex: none; display: inline-flex; align-items: center; gap: 6px; line-height: 0; }
+  .ssc-who { font-weight: 500; line-height: 20px; color: var(--text); }
   .ssc-more { display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--divider); font-size: 13px; color: var(--serif); text-align: left; }
   @media (hover: hover) { .ssc-more:hover { color: var(--text); } }
   /* 弹层（官方 popover：完整任务说明 w-120 / 选项 w-114 / 不再询问菜单） */
@@ -345,4 +376,18 @@
   .gi { font-family: var(--icons); font-style: normal; font-feature-settings: "liga" 0; font-variation-settings: "opsz" 16, "wght" 533;
     font-size: 16px; line-height: 1; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
   .gi.car { font-size: 12px; width: 12px; height: 12px; }
+  /* 派出卡：与提议卡同宽同距 */
+  .ssc-out { margin: 6px 0; width: 100%; max-width: 480px; min-width: 0; }
+  /* 派出卡一行的菜单：尺寸同侧栏的行菜单（app.css 的 --mm-*） */
+  .ssc-mbd { position: fixed; inset: 0; z-index: 55; border: 0; background: transparent; cursor: default; }
+  .ssc-menu { position: fixed; z-index: 56; min-width: 176px; max-width: 260px; padding: var(--mm-pad); background: var(--q-card); border-radius: var(--mm-radius); box-shadow: var(--q-shadow);
+    display: flex; flex-direction: column; outline: none; }
+  .ssc-menu button { flex: none; width: 100%; display: flex; align-items: center; gap: var(--mm-gap); min-height: var(--mm-row-h); padding: 0 var(--mm-row-px); border-radius: var(--mm-row-r);
+    font-size: var(--mm-fs); color: var(--text); text-align: left; transition: background-color 60ms ease; }
+  .ssc-menu button:active { background: var(--hover); }
+  @media (hover: hover) { .ssc-menu button:hover { background: var(--hover); } }
+  .ssc-menu button:focus-visible { outline: none; background: var(--hover); }
+  .ssc-menu button:global(.mm-picked) { background: var(--hover-strong); }
+  .ssc-menu button:disabled { opacity: .45; pointer-events: none; }
+  .ssc-menu .mi { width: 20px; height: auto; font-size: 18px; }
 </style>

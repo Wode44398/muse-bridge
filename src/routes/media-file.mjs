@@ -28,13 +28,15 @@ export const mediaSafetyHeaders = (file) => (path.extname(String(file || '')).sl
 // 把已定位的媒体文件流式发出（图片整发；视频/音频带 Range 206）。供普通端点与 admin 跨用户端点共用。
 // 一律走 stream.pipeline：裸 pipe 在读流出错（文件被删/IO 错）时没人接 error 事件会
 // 崩掉整个进程；客户端中断（拖视频进度条）也不会销毁源流、泄漏 fd。
-export function serveMediaFile(req, res, file) {
+// wav 默认发「播放视图」（去掉 data 块后的尾块，见 http-file.mjs wavPlayableView）；?dl=1 下载照发原文件。
+export function serveMediaFile(req, res, file, { download = false } = {}) {
   const ext = path.extname(file).slice(1).toLowerCase();
   streamFile(req, res, file, {
     contentType: mimeType(file),
     cacheControl: 'private, max-age=86400',
     range: RANGE_EXT.has(ext),
     headers: mediaSafetyHeaders(file),
+    wavPlayable: !download,
   });
 }
 
@@ -57,7 +59,7 @@ async function handleMediaFile(req, res, url, identify) {
       }
     } catch {}
   }
-  serveMediaFile(req, res, file);
+  serveMediaFile(req, res, file, { download: url.searchParams.get('dl') === '1' });
 }
 
 export function registerMediaFileRoutes(router, { identify }) {

@@ -7,6 +7,7 @@ import { currentTrace } from "../trace.ts";
 import { traceEvent } from "../trace-log.ts";
 import { registry } from "./registry.ts";
 import type { PendingPermission, Session } from "./types.ts";
+import { collabStatus, collabStep } from "../bridge-collab.ts";
 
 export function permissionAskEvent(id: string, p: Omit<PendingPermission, "resolve">): Record<string, unknown> {
   return {
@@ -38,6 +39,8 @@ export function fanout(session: Session, ev: AgentEvent | Record<string, unknown
   if (!appendRunLog(session.runLog, ev as Record<string, unknown>, MAX_RUN_LOG)) session.runLogTruncated = true;
   // Q12：旁路落盘（结构性事件、脱敏、有界、写失败全吞——诊断永不影响主链路）
   traceEvent(session.id, ev as Record<string, unknown>, currentTrace() ?? session.trace);
+  // 给 bridge 的跨 agent 协作在跑表记最近一步（O(1)，每会话每秒最多回报一次，见 bridge-collab.ts）
+  collabStep(session, ev as Record<string, unknown>);
   for (const w of session.watchers) {
     try {
       w(ev as Record<string, unknown>);
@@ -216,6 +219,7 @@ export function noteSessionStatus(s: Session): void {
   // 空闲的记录攒多了就整批清掉（下次它再变动，照发一条就是）
   if (lastStatusKey.size > 500) for (const [id, k] of lastStatusKey) if (k === "0|") lastStatusKey.delete(id);
   emitGlobal({ e: "session_status", id: s.id, title: s.title, running: s.running, waiting, at: Date.now() });
+  collabStatus(s); // 给 bridge 的跨 agent 协作在跑表：在跑 / 等人变了（收工时报 running:false）
 }
 
 // 此刻在跑或在等人的会话

@@ -7,12 +7,18 @@ export const codexApi = {
   sessions: () => api.get('/api/codex/sessions'),
   projects: () => api.get('/api/codex/projects'),
   createProject: (path) => api.post('/api/codex/project/create', { name: '', path }),
+  /** 侧栏项目菜单与拖放排序：都只动项目表，成功带回最新的 { projects } */
+  renameProject: (id, name) => api.post('/api/codex/project/rename', { id, name }),
+  deleteProject: (id) => api.post('/api/codex/project/delete', { id }),
+  orderProjects: (ids) => api.post('/api/codex/project/order', { ids }),
   session: (id) => api.get('/api/codex/session?id=' + enc(id)),
   turns: (id, { cursor = '', limit = 30 } = {}) =>
     api.get(`/api/codex/thread/turns?session=${enc(id)}&limit=${limit}&sort=desc` + (cursor ? '&cursor=' + enc(cursor) : '')),
   deleteSession: (id) => api.post('/api/codex/session/delete', { id }),
   /** 引用线程：整理成 Markdown 落进 uploads，回 { path, name, count } */
   quoteSession: (id, title = '') => api.post('/api/codex/session/quote', { id, ...(title ? { title } : {}) }),
+  /** 预热：{ sessionId } 把老会话载进进程；{ projectId, codexModel, codexApproval, codexSandbox } 给新对话备线程。回 202 */
+  prewarm: (body) => api.post('/api/codex/prewarm', body),
   stop: (sessionId) => api.post('/api/codex/stop', sessionId ? { sessionId } : {}),
   /** 线程操作：fork / revert / compact / steer / rename / archive / unarchive / review / shell / migrate / queue/* / goal */
   op: (op, session, body = {}) => api.post('/api/codex/thread/' + op, { session, ...body }),

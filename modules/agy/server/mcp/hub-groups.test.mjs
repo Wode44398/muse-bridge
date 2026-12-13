@@ -261,7 +261,7 @@ test('确认卡：照 agy 的提问卡格式发进这一轮、经 /api/agy/quest
   assert.equal(takeManualApproval(g2, 'pr_set_monitor', { auto_fix: true }), true);
 });
 
-test('投递口：会话空闲时无头开一轮（标明是 bridge 转来的），在跑时排进它的队或回 busy', async () => {
+test('投递口：会话空闲时无头开一轮（标明是 bridge 转来的），在跑时回 busy（不排进它的队）', async () => {
   _resetQueuesForTest();
   const first = await agyChat('第一句');
   assert.ok(first.sid);
@@ -276,9 +276,9 @@ test('投递口：会话空闲时无头开一轮（标明是 bridge 转来的）
   const slow = await agyChat('[SLOW] 慢慢做', { sessionId: first.sid });
   await sleep(50);
   assert.deepEqual(await deliverToAgy(ctx, first.sid, 'CI 失败了', { ifBusy: 'busy' }), { ok: false, busy: true, reason: '那个会话正在跑' });
-  assert.deepEqual(await deliverToAgy(ctx, first.sid, '子会话的消息'), { ok: true, how: 'queued' });
-  assert.equal(listQueue(genKey, first.sid).length, 1);
-  assert.match(listQueue(genKey, first.sid)[0].text, /bridge 自动转来/);
+  // 缺省也是 busy：转来的话不排进 agy 自己的队（那条队出错 / 被停下时会退回用户输入框，见 deliver.mjs）
+  assert.deepEqual(await deliverToAgy(ctx, first.sid, '子会话的消息'), { ok: false, busy: true, reason: '那个会话正在跑' });
+  assert.equal(listQueue(genKey, first.sid).length, 0);
   await fetch(`${BASE}/api/agy/stop`, { method: 'POST', headers: HEADERS, body: JSON.stringify({ sessionId: first.sid }) });
   await slow.done;
   _resetQueuesForTest();
@@ -330,13 +330,21 @@ test('会话协作：Claude 子会话收工 → 汇报转进 agy 父会话并无
   assert.ok(String(g.userText).startsWith(RELAY_NOTE));
   assert.ok(!/mcp__sessions__/.test(g.userText), '转给 agy 的信封里不该有 Claude 的工具名');
   assert.match(g.userText, /sessions\(action:"read"\)/);
-  // 这一轮还在跑（假 agy 很快跑完；用慢轮验排队）
+  // 这一轮还在跑（假 agy 很快跑完；用慢轮验插话）：S5a 起 agy 驱动会插话——插进当前这一轮，不再排队
   await g.settled;
   const slow = await agyChat('[SLOW] 忙着', { sessionId: parent.sid });
   await sleep(50);
   const r = await fam.sendToSession(ctx, child, 'parent', '我还有个问题');
-  assert.deepEqual([r.ok, r.how], [true, 'queued']);
-  assert.match(listQueue(genKey, parent.sid)[0].text, /我还有个问题/);
+  assert.deepEqual([r.ok, r.how], [true, 'inserted']);
+  assert.equal(listQueue(genKey, parent.sid).length, 0);
+  const live = findGenBySession(genKey, parent.sid);
+  const st = live.events.find((e) => e.type === 'steer');
+  assert.ok(st && st.relay === true && st.text.startsWith(RELAY_NOTE) && /我还有个问题/.test(st.text));
+  assert.equal(st.source.agent, 'claude');
+  assert.equal(st.source.sessionId, child);
+  assert.equal(st.source.kind, 'message');
+  assert.ok(live.familyTouched.has(child), '插话的会话记进 familyTouched');
+  assert.equal(live.family, null, '用户自己发起的轮不补 gen.family');
   await fetch(`${BASE}/api/agy/stop`, { method: 'POST', headers: HEADERS, body: JSON.stringify({ sessionId: parent.sid }) });
   await slow.done;
   _resetQueuesForTest();

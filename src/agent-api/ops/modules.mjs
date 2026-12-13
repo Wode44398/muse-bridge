@@ -5,7 +5,7 @@ import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import { MODULE_CATALOG } from '../../modules/registry.mjs';
 import { modulesOverviewRemote, installFromRelease } from '../../modules/remote.mjs';
 
-defineGroup('modules', 'agent 扩展', 'Media Studio、Codex、dimensio 三个可选模块（功能扩展页的「Agent」区）：查看状态，从 GitHub 发版一键安装 / 更新（重启服务端后生效）。内置功能与第三方插件见 plugins 组。');
+defineGroup('modules', 'agent 扩展', 'Media Studio、Codex、Antigravity、dimensio 几个可选模块（功能扩展页的「分页扩展」一节）：查看状态，从 GitHub 发版一键安装 / 更新（重启服务端后生效）。内置功能与第三方插件见 plugins 组。');
 
 const RESTART_HINT = '重启服务端后生效：设置 › 扩展 › 功能扩展 ›「立即重启」，或服务端控制台 › 服务控制';
 const CODE_OF = { 400: 'bad_args', 404: 'not_found', 409: 'conflict', 503: 'unavailable', 504: 'timeout' };

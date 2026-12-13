@@ -80,7 +80,7 @@ export function swarmStatusLabel(status) {
     case 'working': return t('运行中');
     case 'waiting': return t('待命');
     case 'waiting_on': return t('等待回复');
-    case 'needs_you': return t('等你回复');
+    case 'needs_you': return t('待回复');
     case 'stuck': return t('可能卡住');
     case 'quota': return t('额度不足');
     case 'error': return t('出错');

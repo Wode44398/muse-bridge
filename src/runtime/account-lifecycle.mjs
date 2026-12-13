@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync, readFileSync } from '
 import { readdir, stat, rm } from 'node:fs/promises';
 import path from 'node:path';
 import * as users from '../users.mjs';
-import { NATIVE_ROOT, ROOT, userRoot } from '../config/index.mjs';
+import { NATIVE_ROOT, ROOT, SYSTEM_DIR_MEMBER_NAME, userRoot } from '../config/index.mjs';
 import { ownerKey, parseOwnerKey } from './principal.mjs';
 import { listDevices, deviceById, revokeDevice, deleteDevice, setDevicesSuspended } from './device-registry.mjs';
 import { abortDevice, onlineDeviceIds } from './device-control.mjs';
@@ -33,6 +33,7 @@ import { getLiveGens } from './gen.mjs';
 import { busPublish, busSubscribers, busDropKey } from './bus.mjs';
 import { deviceAudit } from './device-audit.mjs';
 import { dropAccessOf } from './admin-access.mjs';
+import { dropProfile } from './profiles.mjs';
 
 export const accountEvents = new EventEmitter();
 accountEvents.setMaxListeners(50);
@@ -112,6 +113,8 @@ function accountDir(id) {
   if (!id || id.startsWith('_') || /[\\/]/.test(id) || id === '.' || id === '..') return null;
   const dir = path.resolve(userRoot(id));
   const rel = path.relative(path.resolve(NATIVE_ROOT), dir);
+  // 账号数据目录配在用户根里时，那一层不是谁的账号目录，绝不能删或归档（启动时已要求它以 _ 开头，这里再挡一层）
+  if (SYSTEM_DIR_MEMBER_NAME && id.toLowerCase() === SYSTEM_DIR_MEMBER_NAME) return null;
   return rel && rel === id && !path.isAbsolute(rel) ? dir : null;
 }
 
@@ -353,9 +356,12 @@ export async function deleteAccount(ref, { mode = 'purge', drainMs = 5000 } = {}
   await callEach(SHARES, key);
   emitEnded({ id, key, name, reason: 'deleted', data: want });
   // ③ 账本：用过的邀请记录、用量（归档时随数据留底）、成员侧的管理员可见性与访问记录
-  const invites = users.dropInvitesOf(id);
-  const usage = users.dropUsage(id);
+  // 账号行已经删了：邀请 / 用量文件读坏（system-store 拒绝写回）时留着旧记录，别让后面的数据收尾跟着中断
+  let invites = 0, usage = null;
+  try { invites = users.dropInvitesOf(id); } catch (e) { console.error(`[account] 删除 ${name}（${id}）：没能摘掉邀请记录：${(e && e.message) || e}`); }
+  try { usage = users.dropUsage(id); } catch (e) { console.error(`[account] 删除 ${name}（${id}）：没能摘掉用量记录：${(e && e.message) || e}`); }
   try { dropAdminAccess(id); } catch {}
+  try { dropProfile(key); } catch {}
   // ④ 数据：等停放的 CLI 退干净、刚中止的轮收尾、他的总线订阅断干净，再删 / 归档
   const parked = await parkedP;
   if (runs) await sleep(800);

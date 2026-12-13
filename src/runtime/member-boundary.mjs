@@ -23,6 +23,7 @@
 import path from 'node:path';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { NATIVE_ROOT, ROOT } from '../config/index.mjs';
+import { resolveNearest, realPathOr, winSegment, winNormalPath } from './real-path.mjs';
 
 const up = (k) => String(k).toUpperCase();
 
@@ -158,8 +159,73 @@ export function terminalEnv(ws, src = process.env, { owner = '' } = {}) {
 const WRITE_KEY = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
 const SYSTEM_WRITE_MSG = '这是 bridge 的系统数据（定时任务、偏好、会话索引、CLI 配置、对话记录），只能由 bridge 自己改，已拒绝。';
 const GIT_WRITE_MSG = '不能直接改 git 仓库的内部文件（.git 目录）。改代码照常写工作区里的文件就行。';
+const UNSURE_MSG = '这个路径解析不出真实落点（悬空的链接或读不了的目录），已拒绝。换一个普通的路径再写。';
 
-// 写类工具要写的目标：{ P, abs, real }（real = 父目录按真实路径解析后的目标，父目录不存在为 null）；不是写类工具 → null
+// —— 同一个写入目标的几种写法 → 各个真实落点（写类工具与文件路由共用，口径只有一份）——
+// writeViews(abs, platform) → { P, targets, unsure }。targets 是同一个目标的各个落点（各判一次，任一命中即拒）：
+//   · 字面路径本身
+//   · 父目录按真实路径解析后的目标（原有：经符号链接 / junction 指进来的）
+//   · 目标（不存在时最近的已存在上级）用原生 realpath 还原后的路径（第 5 期复核：非原生的 realpath 不展开 Windows 的 8.3 短名，
+//     <根>\BRIDGE~1\routines.json 字面上没有 .bridge 这一段、写保护整个漏掉；数据流写法 .bridge::$INDEX_ALLOCATION 同理）。
+//     只在判的就是本机平台时做（测试里在 Windows 上拿 POSIX 写法判时，本机的真实路径没有意义）
+//   · Windows 上再把上面每一条逐段去掉数据流后缀与尾部的点、空格（经 Win32 接口写的程序会把 .bridge.\routines.json 写进 .bridge）
+// unsure：原生 realpath 得不出结论（某一级自己存在而真实路径取不到 = 悬空链接、读不了；或层数超限）。这时少判一个落点就等于
+// 放过（第 4 期复核：悬空的链接可以指到 .bridge 里还不存在的文件），调用方都直接拒
+export function writeViews(abs, platform = process.platform) {
+  const P = platform === 'win32' ? path.win32 : path.posix;
+  const list = [abs];
+  try { list.push(P.join(realpathSync(P.dirname(abs)), P.basename(abs))); } catch {}
+  let unsure = false;
+  if (platform === process.platform) {
+    const r = resolveNearest(abs, { P });
+    if (r.path) list.push(r.path);
+    else if (r.unsure) unsure = true;
+  }
+  if (platform === 'win32') {
+    const normAbs = winNormalPath(P, abs);
+    list.push(...list.map((x) => winNormalPath(P, x)));
+    // 去掉尾部的点与空格、数据流后缀之后再取一次真实路径（第 4 期复核二）：BRIDGE~1.\routines.json 归一成 BRIDGE~1\routines.json
+    // 之后还得把短名还原成 .bridge，写保护才自己站得住（文件路由那一侧前面没有围栏的段名规则兜底）
+    if (normAbs !== abs && platform === process.platform) {
+      const r = resolveNearest(normAbs, { P });
+      if (r.path) list.push(r.path);
+      else if (r.unsure) unsure = true;
+    }
+  }
+  return { P, targets: [...new Set(list)], unsure };
+}
+// 各个落点相对 base 的段（已按平台归一：Windows 不分大小写、去掉数据流后缀与尾部的点和空格）。base 也按字面与真实路径各认一次
+// （base 本身写成短名、或经联接时，还原后的落点也对得上）；落在 base 外的落点不算，正好是 base 时给 []
+export function segmentsUnder(base, views, platform = process.platform) {
+  const { P } = views;
+  const b = P.resolve(base);
+  const bases = platform === process.platform ? [...new Set([b, realPathOr(b)])] : [b];
+  const seg = segOf(platform);
+  const out = [];
+  for (const t of views.targets) {
+    for (const bb of bases) {
+      const rel = P.relative(bb, t);
+      if (rel === '..' || rel.startsWith('..' + P.sep) || P.isAbsolute(rel)) continue;
+      out.push(rel ? rel.split(P.sep).filter(Boolean).map(seg) : []);
+    }
+  }
+  return out;
+}
+/**
+ * 文件路由（保存 / 新建 / 删除 / 改名 / 移动 / 复制 / 上传 / 解压 / 压缩……，routes/file-core.mjs 的 protectedTarget）用：
+ * root 下的 target 碰不碰受保护的位置。git：任何一段是 .git；sys：第一段是 .bridge（系统数据目录）。
+ * 与写类工具同一套落点（writeViews / segmentsUnder）：大小写、8.3 短名、数据流写法、尾部的点与空格都还原了再比；
+ * 得不出真实落点（unsure）一律算碰。两样都不查时直接 false（不碰文件系统）。
+ */
+export function guardedTarget(root, target, { git = false, sys = false, platform = process.platform } = {}) {
+  if (!git && !sys) return false;
+  const P = platform === 'win32' ? path.win32 : path.posix;
+  const views = writeViews(P.resolve(target), platform);
+  if (views.unsure) return true;
+  return segmentsUnder(root, views, platform).some((segs) => (git && segs.includes('.git')) || (sys && segs[0] === '.bridge'));
+}
+
+// 写类工具要写的目标：{ P, abs, targets, unsure }（见 writeViews）；不是写类工具 → null
 function writeTarget(name, input, cwd, platform) {
   const key = WRITE_KEY[name];
   if (!key) return null;
@@ -171,17 +237,19 @@ function writeTarget(name, input, cwd, platform) {
   const isWinAbs = /^[a-zA-Z]:[\\/]/.test(s) || /^[\\/]{2}/.test(s);
   if (platform === 'win32' && !isWinAbs && /^[\\/]/.test(s)) s = s.replace(/^[\\/]+/, '');
   const abs = P.resolve(P.resolve(cwd || '.'), s);
-  // 经符号链接 / junction 指进来的：按父目录的真实路径再判一次（父目录不存在就算了）
-  let real = null;
-  try { real = P.join(realpathSync(P.dirname(abs)), P.basename(abs)); } catch {}
-  return { P, abs, real };
+  return { abs, ...writeViews(abs, platform) };
 }
+// 按段名判之前的归一：Windows 去掉数据流后缀与尾部的点、空格，不分大小写（real-path.mjs 的 winSegment）
+const segOf = (platform) => (platform === 'win32' ? winSegment : (x) => x);
 
 /**
  * 写类工具要写的是不是成员自己的系统文件。是 → 返回给人看的拒绝理由；不是 → null。
  *   · .bridge 顶层的文件（routines.json、权限模式、会话偏好、项目表……）
  *   · .bridge/claude 顶层的文件（CLI 的 .claude.json、settings.json、凭据）
  *   · .bridge/claude/projects 下的对话记录（*.jsonl）：改了能篡改记账的起点（runtime/usage-ledger.mjs）
+ *   · .bridge/collab-memory/ 整个目录（共用记忆的署名台账，collab/memory/ledger.mjs）：台账是「agent 改不到的权威记录」，
+ *     被注入的会话改了它就能在重启后伪造「谁改的」。协作的其余数据（协作空间、调用台账、收件箱、工作组、擅长表、看过）都是
+ *     .bridge 顶层的文件，上面第一条已经护住
  * @param {string} name 工具名
  * @param {object} input 工具入参
  * @param {string} dataDir 这个身份的 .bridge 目录（ctx.dataDir）
@@ -191,17 +259,14 @@ export function systemWriteViolation(name, input, dataDir, cwd, platform = proce
   if (!dataDir) return null;
   const t = writeTarget(name, input, cwd || dataDir, platform);
   if (!t) return null;
-  const { P } = t;
-  const hit = (target) => {
-    const rel = P.relative(P.resolve(dataDir), target);
-    if (!rel || rel.startsWith('..') || P.isAbsolute(rel)) return false;
-    const parts = rel.split(P.sep).filter(Boolean);
-    const norm = platform === 'win32' ? parts.map((x) => x.toLowerCase()) : parts;
+  if (t.unsure) return UNSURE_MSG;
+  const hit = (norm) => {
+    if (!norm.length) return false;
     if (norm.length === 1 || (norm.length === 2 && norm[0] === 'claude')) return true;
+    if (norm[0] === 'collab-memory') return true;
     return norm[0] === 'claude' && norm[1] === 'projects' && norm[norm.length - 1].endsWith('.jsonl');
   };
-  if (hit(t.abs) || (t.real && hit(t.real))) return SYSTEM_WRITE_MSG;
-  return null;
+  return segmentsUnder(dataDir, t, platform).some(hit) ? SYSTEM_WRITE_MSG : null;
 }
 
 /**
@@ -214,8 +279,10 @@ export function systemWriteViolation(name, input, dataDir, cwd, platform = proce
 export function gitInternalsViolation(name, input, cwd, platform = process.platform) {
   const t = writeTarget(name, input, cwd, platform);
   if (!t) return null;
-  const isGit = (p) => String(p).split(/[\\/]+/).some((seg) => (platform === 'win32' ? seg.toLowerCase() : seg) === '.git');
-  return isGit(t.abs) || (t.real && isGit(t.real)) ? GIT_WRITE_MSG : null;
+  if (t.unsure) return UNSURE_MSG;
+  const seg = segOf(platform);
+  const isGit = (p) => String(p).split(/[\\/]+/).some((x) => seg(x) === '.git');
+  return t.targets.some(isGit) ? GIT_WRITE_MSG : null;
 }
 
 // ---- 服务端替成员跑 git 时（工作台审阅、worktree、PR）用：仓库是成员自己能写的，配置不可信 ----

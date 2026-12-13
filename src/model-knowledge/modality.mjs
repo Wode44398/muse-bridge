@@ -49,6 +49,7 @@ const OTHER_RES = [
   w('aqa'),
   /(?:^|[^a-z])gpt-(?:[\w.]+-)*audio(?![a-z])/,               // gpt-4o-audio-preview、gpt-audio-mini：音频对话，不是配音
   /gemini(?:[\w.-]*-)?live(?![a-z])/,                         // Gemini Live（gemini-2.0-flash-live-001、gemini-live-2.5-flash）
+  /(?:^|[^a-z])gpt-live(?![a-z])/,                            // GPT-Live（gpt-live-1、gpt-live-1.1、gpt-live-1-mini）：全双工实时语音，只走 Realtime 接口
   /sound-?effects?|mmaudio|foley/, w('sfx'),                  // 音效：既不是配音也不是音乐
   /hunyuan3d|seed3d|trellis|tripo|meshy|rodin|hyper3d/, w('3d'), // 3D 生成
   w('bert|roberta|deberta|distilbert|xlm-roberta'),          // 分类 / 抽取用的编码器

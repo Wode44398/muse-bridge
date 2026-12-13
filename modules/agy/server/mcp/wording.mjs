@@ -45,12 +45,29 @@ const WORDING_PLAIN = [
   [/桌面端按 Ctrl\+Shift\+B 或点工作台的浏览器卡片，手机上点顶栏的眼睛键/g, '点右上角侧边工作区里的「浏览器」卡片（手机上先点顶栏的工作区按钮）'],
 ];
 
-/** 把照 Claude 写的工具名改成 agy 这边实际的名字（工具说明、返回文字都过一遍）。 */
-export function agyWording(text) {
-  let s = String(text ?? '');
+function reword(text) {
+  let s = text;
   if (s.includes('mcp__')) for (const [re, to] of WORDING) s = s.replace(re, to);
   for (const [re, to] of WORDING_PLAIN) s = s.replace(re, to);
   return s;
+}
+
+// 会话协作信封的开标签（<session-message …> / <note …>）原样跳过：属性里的标题、名字是别的会话起的，可能正好含
+// list_sessions 这类词，改写会塞进带双引号的 sessions(action:"list")，把属性截断、信封就坏了。
+// 属性值里的尖括号已被内核换成 ‹ ›（session-family/envelopes.mjs attr），所以 [^>]* 一定止于这个标签自己的 >。
+const ENVELOPE_OPEN = /<(?:session-message|note)\b[^>]*>/g;
+
+/** 把照 Claude 写的工具名改成 agy 这边实际的名字（工具说明、返回文字都过一遍）。信封开标签里的属性不动。 */
+export function agyWording(text) {
+  const s = String(text ?? '');
+  if (!s.includes('<session-message') && !s.includes('<note')) return reword(s);
+  let out = '';
+  let last = 0;
+  for (const m of s.matchAll(ENVELOPE_OPEN)) {
+    out += reword(s.slice(last, m.index)) + m[0];
+    last = m.index + m[0].length;
+  }
+  return out + reword(s.slice(last));
 }
 
 export function rewordResult(result) {

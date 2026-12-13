@@ -2,13 +2,16 @@
 // 把一台 bridge 服务端的数据导出成一个目录，搬到新机器上用 import.mjs 落地（家里主机 → VPS 就靠它）。
 //
 //   node scripts/server/migrate/export.mjs --out D:\bridge-export [--media] [--no-users] [--no-claude] [--no-codex]
-//        [--relay-devices <老中继的 devices.json>] [--dry-run]
+//        [--system-dir <账号数据目录>] [--relay-devices <老中继的 devices.json>] [--dry-run]
 //
 // 导出什么（只读源头，什么都不删）：
 //   data/            数据根里的状态：config.json、会话索引、偏好、Routines、分享链接、设备登记、扩展中心、
 //                    dimensio 的会话 / 记忆 / 知识库……（数据根是 git 工程时 = 被 .gitignore 忽略的那些，减去缓存与构建产物）
 //                    上传与生成的媒体（uploads、media、genmedia……）体积大，加 --media 才带
 //   users/           多用户的各自空间（config.json 的 usersRoot）
+//   system/          账号数据（config.json 的 systemDir，单独配在数据根与 usersRoot 以外时才有；缺省在 usersRoot/_system，随 users/ 走）。
+//                    位置依次取 --system-dir、BRIDGE_SYSTEM_DIR、config.systemDir、旧 _system 里的迁出标记 MOVED-TO.json；
+//                    单独配过时，旧的 usersRoot/_system 是迁移那一刻的过期副本，不导出（不然新机器会用上旧账号库）
 //   claude-home/     ~/.claude 里有用的部分：会话记录 projects/、技能、插件、settings.json、CLAUDE.md、hooks……
 //                    （缓存、遥测、调试日志不带）
 //   codex-home/      ~/.codex：登录态、配置、会话（Codex 自带的二进制不带，新机器上重新装）
@@ -119,6 +122,21 @@ function workspaces() {
   return out;
 }
 
+const usersRoot = config.usersRoot ? path.resolve(config.usersRoot) : '';
+// 账号数据目录。单独配过（不是 <usersRoot>/_system）时，旧 _system 只是迁移那一刻的副本（服务端启动时复制过去、
+// 留着备回退），导出了就会在新机器上占住位置、盖掉真正的账号库——数据根和 users/ 两处都跳过它。
+const fold = (p) => { const r = path.resolve(String(p)); return process.platform === 'win32' ? r.toLowerCase() : r; };
+const legacySystemDir = path.join(usersRoot || path.join(DATA_ROOT, 'users'), '_system');
+let movedTo = '';
+try { movedTo = String(JSON.parse(readFileSync(path.join(legacySystemDir, 'MOVED-TO.json'), 'utf8')).to || ''); } catch {}
+const systemDirRaw = args['system-dir'] || process.env.BRIDGE_SYSTEM_DIR || config.systemDir || movedTo || '';
+const systemDir = systemDirRaw ? path.resolve(String(systemDirRaw)) : '';
+const systemDirNotes = [];
+if (systemDir && systemDirRaw === movedTo) systemDirNotes.push(`  · 账号数据目录取自 ${legacySystemDir} 里的迁出标记：${systemDir}（不对就用 --system-dir 指定）`);
+const staleLegacy = !!systemDir && fold(systemDir) !== fold(legacySystemDir);
+const isStaleLegacy = (abs) => staleLegacy && fold(abs) === fold(legacySystemDir);
+if (staleLegacy && existsSync(legacySystemDir)) systemDirNotes.push(`  · 旧账号数据目录 ${legacySystemDir} 是过期副本，不导出`);
+
 // ── 开工 ──────────────────────────────────────────────────────────────────
 const parts = [];
 const total = { files: 0, bytes: 0 };
@@ -136,18 +154,27 @@ console.log(`  数据根 ${DATA_ROOT}`);
 if (!DRY) mkdirSync(OUT, { recursive: true });
 
 const d = dataEntries();
+for (const n of systemDirNotes) console.log(n);
 console.log(`数据根（${d.isRepo ? 'git 工程，只取被忽略的运行时数据' : '整个目录'}）：`);
-for (const rel of d.picked) part('data/' + rel, path.join(DATA_ROOT, rel), path.join(OUT, 'data', rel), { skip: (r) => never(rel + '/' + r) });
+for (const rel of d.picked) {
+  if (isStaleLegacy(path.join(DATA_ROOT, rel))) continue;
+  part('data/' + rel, path.join(DATA_ROOT, rel), path.join(OUT, 'data', rel), { skip: (r) => never(rel + '/' + r) || isStaleLegacy(path.join(DATA_ROOT, rel, r)) });
+}
 if (args.media) for (const rel of d.media) part('data/' + rel, path.join(DATA_ROOT, rel), path.join(OUT, 'data', rel));
 else if (d.media.length) {
   const groups = [...new Set(d.media.map((r) => (r.startsWith('harness/workspace') ? 'harness/workspace' : r)))];
   console.log(`  · 媒体与上传没带（${groups.join('、')}）——要带加 --media`);
 }
 
-const usersRoot = config.usersRoot ? path.resolve(config.usersRoot) : '';
 if (!args['no-users'] && usersRoot && path.resolve(usersRoot) !== DATA_ROOT) {
   console.log('多用户空间：');
-  part('users', usersRoot, path.join(OUT, 'users'), { skip: (r) => /(^|\/)node_modules$/.test(r) || (!args.media && /(^|\/)(uploads|media|genmedia)$/.test(r)) });
+  part('users', usersRoot, path.join(OUT, 'users'), { skip: (r) => /(^|\/)node_modules$/.test(r) || (!args.media && /(^|\/)(uploads|media|genmedia)$/.test(r)) || isStaleLegacy(path.join(usersRoot, r)) });
+}
+// 账号数据目录单独配过（systemDir）且不在上面两处里面：单独带上，不然账号、邀请、额度都丢了
+const inside = (child, parent) => { if (!parent) return false; const rel = path.relative(parent, child); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+if (!args['no-users'] && systemDir && !inside(systemDir, DATA_ROOT) && !inside(systemDir, usersRoot)) {
+  console.log('账号数据：');
+  part('system', systemDir, path.join(OUT, 'system'));
 }
 // --projects-since N：Claude 的会话记录只带最近 N 天有动静的项目（全部动辄好几 GB）
 const since = Number(args['projects-since']) > 0 ? Date.now() - Number(args['projects-since']) * 86400_000 : 0;
@@ -186,7 +213,7 @@ const manifest = {
   createdAt: new Date().toISOString(),
   source: {
     platform: process.platform, hostname: os.hostname(), home: HOME,
-    dataRoot: DATA_ROOT, usersRoot, vaultPath: ws.vaultPath, claudeHome: CLAUDE_HOME, codexHome: CODEX_HOME,
+    dataRoot: DATA_ROOT, usersRoot, systemDir, vaultPath: ws.vaultPath, claudeHome: CLAUDE_HOME, codexHome: CODEX_HOME,
     port: Number(config.port) || 8787,
   },
   media: !!args.media,

@@ -40,8 +40,12 @@
     });
   }
   onMount(() => { for (const p of list) if (!p.active) measure(p); });
-  // 安卓返回键 / 侧滑：先关面板
-  $effect(() => pushBackLayer(() => close()));
+  // 安卓返回键 / 侧滑：先退删除确认、再退编辑态，最后收起面板
+  $effect(() => pushBackLayer(() => {
+    if (confirmDel) { confirmDel = ''; return; }
+    if (editing) { editing = false; return; }
+    close();
+  }, { name: 'server-switcher' }));
 
   function pick(p) {
     if (editing || picked) return;

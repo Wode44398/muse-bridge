@@ -14,6 +14,7 @@
   // 官方的 taskEvents（「Background agent started」芯片）在 bridge 里已折进工具行的 task
   // 字段，没有单独的芯片行。配色铁律「彩色只留星芒」：官方 accent 一律改 var(--text)。
   import { untrack } from 'svelte';
+  import { stageToolsBoost, stageTickMs } from '../../lib/stage.js';
   import { openTaskDetail } from '../../lib/dock.svelte.js';
   import { toolVerb, groupSummary, morphText, isCompactTool, START_SESSION_TOOL } from '../../lib/toolVerbs.js';
   import SessionStartCards from './SessionStartCards.svelte';
@@ -110,10 +111,11 @@
   $effect(() => {
     if (!running || !t0) return;
     now = Date.now();
-    const id = setInterval(() => (now = Date.now()), 1000);
+    const id = setInterval(() => (now = Date.now()), stageTickMs(1000, stageToolsBoost(tools) > 0 ? 2 : 1));
     return () => clearInterval(id);
   });
-  const secs = $derived(running && t0 ? Math.max(0, Math.floor((now - t0) / 1000)) : 0);
+  // 演出台快进的工作流：在跑那段按倍数加上（lib/stage.js；平时是 0）
+  const secs = $derived(running && t0 ? Math.max(0, Math.floor((now - t0 + stageToolsBoost(tools, now)) / 1000)) : 0);
   const fmtSecs = (n) => (n < 60 ? tr('{n}秒', { n }) : tr('{m}分{s}秒', { m: Math.floor(n / 60), s: n % 60 }));
   const hasTrail = $derived(shots.length > 0 || agents > 0 || secs >= 2);
 </script>

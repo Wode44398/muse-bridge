@@ -9,7 +9,7 @@
 //       有 → 老部署：补成升级前的行为（不限额、不限每人并发、成员能用 fast / Ultracode / 1M / 媒体 / 视频）；
 //       没有 → 新部署：补推荐值（recommendedPolicy，按这台机器的内存定全服并发）。
 //   · 回退旧版本：旧代码只认 register / quota / maxUserTurns / timezone，多出来的键与额度维度它会忽略。
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CONFIG_PATH, config, FEATURES, SYSTEM_DIR } from '../config/index.mjs';
@@ -82,11 +82,24 @@ const LEGACY = Object.freeze({
 });
 
 // 这台服务器升级前有没有账号（有 = 老部署，按旧行为补齐）。
+// 账号库在但读不出来时按「有账号」算：猜错成新部署会给老成员套上推荐额度、关掉他们一直在用的功能，
+// 猜成老部署最多是新部署少收了一层限制，管理员在控制台一键就能改回推荐值。
 function hadAccounts() {
+  const file = path.join(SYSTEM_DIR, 'users.json');
+  let text;
+  try { text = readFileSync(file, 'utf8'); }
+  catch (e) {
+    if (e && e.code === 'ENOENT') return false;
+    console.error(`[policy] 账号库读取失败（${file}：${(e && e.message) || e}），按已有账号补齐默认值`);
+    return true;
+  }
   try {
-    const u = JSON.parse(readFileSync(path.join(SYSTEM_DIR, 'users.json'), 'utf8').replace(/^\uFEFF/, ''));
+    const u = JSON.parse(text.replace(/^\uFEFF/, ''));
     return !!u && typeof u === 'object' && Object.keys(u).length > 0;
-  } catch { return false; }
+  } catch (e) {
+    console.error(`[policy] 账号库解析失败（${file}：${(e && e.message) || e}），按已有账号补齐默认值`);
+    return true;
+  }
 }
 
 // 缺哪项补哪项（纯函数，单测直接调）。返回 { raw, changed }。
@@ -122,20 +135,39 @@ let policy;
 
 export function getPolicy() { return { ...policy, quota: { ...policy.quota }, member: { ...policy.member } }; }
 
-function persist() {
+// 返回是否写成。config.json 在但读不出来时不写：只带 policy 的一份会把 token 等其它配置整个冲掉。
+// 先写临时文件再改名，写到一半断电也不会留下半截的 config.json。
+function persist(p = policy) {
   let raw = {};
-  try { raw = JSON.parse(readFileSync(CONFIG_PATH, 'utf8').replace(/^\uFEFF/, '')); } catch {}
-  raw.policy = getPolicy();
-  try { writeFileSync(CONFIG_PATH, JSON.stringify(raw, null, 2)); }
-  catch (e) { console.error('[policy] persist failed:', (e && e.message) || e); }
+  try { raw = JSON.parse(readFileSync(CONFIG_PATH, 'utf8').replace(/^\uFEFF/, '')); }
+  catch (e) {
+    if (!e || e.code !== 'ENOENT') {
+      console.error(`[policy] config.json 读取失败（${(e && e.message) || e}），额度策略没有写回`);
+      return false;
+    }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    console.error('[policy] config.json 不是对象，额度策略没有写回');
+    return false;
+  }
+  raw.policy = { ...p, quota: { ...p.quota }, member: { ...p.member } };
+  const tmp = `${CONFIG_PATH}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(raw, null, 2), { mode: 0o600 });
+    renameSync(tmp, CONFIG_PATH);
+    return true;
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch {}
+    console.error('[policy] persist failed:', (e && e.message) || e);
+    return false;
+  }
 }
 
 {
   const legacy = hadAccounts();
   const filled = fillPolicyDefaults(config.policy, { legacy });
   policy = norm(filled.raw);
-  if (filled.changed) {
-    persist();
+  if (filled.changed && persist()) {
     console.log(`[policy] 补齐额度策略默认值（${legacy ? '已有账号，沿用升级前的行为' : '新部署，用推荐值'}），已写回 config.json`);
   }
 }
@@ -158,8 +190,9 @@ export function setPolicy(patch = {}) {
     if (!validTz(patch.timezone)) return { error: '不认识的时区：' + patch.timezone };
     next.timezone = patch.timezone;
   }
-  policy = norm(next);
-  persist();
+  const normed = norm(next);
+  if (!persist(normed)) return { error: '配置文件读取或写入失败，策略没有保存' };
+  policy = normed;
   return { ok: true, policy: getPolicy() };
 }
 

@@ -213,3 +213,27 @@ test('12-04 实况二：Haiku 后台小请求、同会话自己的任务不算�
   assert.equal(busy[0].id, 'acctA');
   assert.equal(reasonFor(busy, t), 'spread');
 });
+
+test('12-11 实况：周额度 93%、Fable 86% 的号 4 小时后重置，Opus 和 Fable 都先用它（剩的就要作废了）', () => {
+  // 真实读数与学到的速率（百分点 / MW）：Opus 周桶 0.13、Fable 周桶 0.43、Fable 周限额 1.0
+  const realRate = (_a, k, f) => (k === 'five_hour' ? 2 : k === 'seven_day_overage_included' ? 1 : f === 'fable' ? 0.43 : 0.13);
+  const sun = NOW + 63 * H, fri = NOW + 136 * H;
+  const acctA = acct('acctA', 0, { five_hour: { pct: 2, resetsAt: NOW + 5 * H }, seven_day: { pct: 96, resetsAt: sun }, seven_day_overage_included: { pct: 100, status: 'rejected', resetsAt: sun } }, { fable: true });
+  acctA.until = { fable: sun };
+  const acctB = acct('acctB', 1, { five_hour: { pct: 0, resetsAt: NOW + 5 * H }, seven_day: { pct: 8, resetsAt: fri }, seven_day_overage_included: { pct: 14, resetsAt: fri } });
+  const acctC = acct('acctC', 2, { five_hour: { pct: 0, resetsAt: NOW + 5 * H }, seven_day: { pct: 93, resetsAt: NOW + 4.2 * H }, seven_day_overage_included: { pct: 86, resetsAt: NOW + 4.2 * H } });
+  const rankReal = (t) => rankAccounts({ accounts: [acctA, acctB, acctC], task: t, rate: realRate, now: NOW });
+  for (const est of [1.1, 2.8]) {
+    const opus = rankReal(task('opus', est));
+    assert.equal(opus[0].id, 'acctC', `Opus ${est} MW`);
+    assert.equal(reasonFor(opus, task('opus', est)), 'expiring');
+    // 吃掉的共用额度 4 小时后就还回来了，「挤占 Fable」几乎不扣
+    assert.ok(opus[0].parts.scarce > -0.2);
+    const fable = rankReal(task('fable', est));
+    assert.equal(fable[0].id, 'acctC', `Fable ${est} MW`);
+    assert.equal(reasonFor(fable, task('fable', est)), 'expiring');
+  }
+  // 同样的余量，重置点挪到下周五：不再抢先，Fable 回到剩得最多的 acctB
+  const later = { ...acctC, limits: { ...acctC.limits, seven_day: { pct: 93, resetsAt: fri }, seven_day_overage_included: { pct: 86, resetsAt: fri } } };
+  assert.equal(rankAccounts({ accounts: [acctA, acctB, later], task: task('fable', 2.8), rate: realRate, now: NOW })[0].id, 'acctB');
+});

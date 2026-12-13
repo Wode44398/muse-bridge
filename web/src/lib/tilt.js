@@ -14,6 +14,10 @@
 //   deviceorientation 的 alpha / beta / gamma 是另一套：alpha 绕 Z、beta 绕 X、gamma 绕 Y。两套名字一样、意思不同——
 //   旧版把 rotationRate.gamma 当成「左右转」、beta 当成「前后翻」，结果左右转手机壁纸上下动，上下翻手机反而没反应（维护者 12-04 真机报的）。
 //   转速的正负按右手定则：绕 Y 为正 = 屏幕朝向往右转（右边沿往后）；绕 X 为正 = 上沿朝自己翻过来。
+//
+// 上下反过来（维护者 12-06：「手机端陀螺仪的上下是反的」）：上沿朝自己翻过来时 y 为正（等于指针在下），
+// 不再按上面「眼睛到了屏幕上方」那套推。左右同日也反过来（维护者 12-06：「反转一下水平方向」）：往右转时 x 为正（等于指针在右）。
+// 只改手机这两条路（陀螺仪、重力兜底都经 setTarget），电脑鼠标不受影响。
 const GYRO_RANGE = 11;   // 满偏移所需转角(度)：越小越灵敏
 const RECENTER = 2.6;    // 回中时间常数(秒)：越大停住后保持偏移越久、慢转也有视差；越小越快回正
 const DEG = 180 / Math.PI;
@@ -39,10 +43,11 @@ export function watchTilt(set) {
   function onLeave(){ if (!usingGyro) set(0, 0); }
 
   const axes = () => screenAxes((screen.orientation && screen.orientation.angle) || window.orientation || 0);
-  // turnDeg：绕屏幕竖轴转了多少度（正 = 往右转）；tipDeg：绕屏幕横轴（正 = 上沿朝自己）。眼睛的位置和转动方向相反，所以取负
+  // turnDeg：绕屏幕竖轴转了多少度（正 = 往右转）；tipDeg：绕屏幕横轴（正 = 上沿朝自己）。
+  // 左右、上下都按维护者 12-06 的手感反过来，都不取负（往右转 = x 正，上沿朝自己 = y 正）
   function setTarget(turnDeg, tipDeg){
     // 软限幅（tanh）：大幅转动时平滑地逼近满偏，不在 ±1 处硬顶出一道「撞墙」
-    set(Math.tanh(-turnDeg / GYRO_RANGE), Math.tanh(-tipDeg / GYRO_RANGE));
+    set(Math.tanh(turnDeg / GYRO_RANGE), Math.tanh(tipDeg / GYRO_RANGE));
   }
 
   let rateLive = false, turn = 0, tip = 0, lastRateT = 0, lastOriT = 0;

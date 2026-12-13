@@ -14,9 +14,12 @@ import { migrateThread } from '../pool/migrate.mjs';
 import { messageOf } from '../runtime/client.mjs';
 import { ownsThread, threadAccount, claimThread, setThreadAccount } from '../ownership.mjs';
 import { threadSetup, threadPolicy } from '../agents/codex/thread-setup.mjs';
-import { rememberOwner, installAdopter, reserveRun, reservedRuns } from '../agents/codex/adopt.mjs';
+import { HUB_ID } from '../hub/provider.mjs';
+import {
+  rememberOwner, installAdopter, reserveRun, reservedRuns, noteUserQueued, hasUserQueued, forgetUserQueuedById, forgetUserQueued,
+} from '../agents/codex/adopt.mjs';
 import { codexGenKey, runLimits } from '../agents/codex/gen.mjs';
-import { getLiveGens } from '@bridge/core/runtime/gen.mjs';
+import { getLiveGens, findGenBySession } from '@bridge/core/runtime/gen.mjs';
 import { billingUser, quotaBlock } from '@bridge/core/runtime/quota.mjs';
 import { noteTurnStart } from '@bridge/core/users.mjs';
 
@@ -52,8 +55,21 @@ async function ensureLoaded(ctx, t) {
   const s = t.server;
   if (s.loadedThreads.has(t.sessionId) || s.turns.has(t.sessionId)) return;
   const policy = threadPolicy(ctx, t.meta);
-  const setup = await threadSetup(ctx, { cwd: t.cwd, server: s, tooling: t.meta.tooling || null, resume: true });
+  const setup = await threadSetup(ctx, { cwd: t.cwd, server: s, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
   await s.loadThread(t.sessionId, { cwd: t.cwd, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, model: t.meta.model || null, thread: setup });
+}
+
+/**
+ * 预热：打开老会话时就按发消息同一份参数把线程载进进程（Codex 借此做完插件同步、连 WebSocket、startup_prewarm），
+ * 发消息时首字不用再等这一串。已加载 / 在跑 / 号冻结了什么都不做（冻结的号发消息时会先迁走，载了也白载）。
+ */
+export async function preloadThread(ctx, { session } = {}) {
+  // use：进程没起就起（同发消息的准入），载线程要它在跑
+  const t = threadOf(ctx, session, { use: true });
+  if (t.accountId !== HUB_ID && pool.accountFrozen(t.accountId)) return { skipped: 'frozen' };
+  if (t.server.loadedThreads.has(t.sessionId) || t.server.turns.has(t.sessionId)) return { loaded: true, already: true };
+  await ensureLoaded(ctx, t);
+  return { loaded: true };
 }
 
 // 会让 Codex 开跑的操作：额度（同发消息那道闸）、成员并发、登记线程主人（认领那一轮要它）
@@ -111,7 +127,7 @@ export async function fork(ctx, { session, turnId = null } = {}) {
   const t = threadOf(ctx, session);
   // 分叉出来的线程直接加载在进程里：参数与发消息同一份（动态工具随源线程继承，不重给），否则之后带参数的 resume 被忽略
   const policy = threadPolicy(ctx, t.meta);
-  const setup = await threadSetup(ctx, { cwd: t.cwd, server: t.server, tooling: t.meta.tooling || null, resume: true });
+  const setup = await threadSetup(ctx, { cwd: t.cwd, server: t.server, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
   const { dynamicTools: _frozen, ...forkParams } = setup.params;
   let r;
   try {
@@ -172,14 +188,18 @@ export async function compact(ctx, { session } = {}) {
   return { ok: true };
 }
 
-/** 插话：只在有在跑的轮时；内容并进当前轮。 */
-export async function steer(ctx, { session, text } = {}) {
+/**
+ * 插话：只在有在跑的轮时；内容并进当前轮。
+ * human：用户本人插的（路由认出不是 agent 操作经内部请求代插的）——会话协作据此知道「用户插手过这一轮」（gen.userTouched）。
+ */
+export async function steer(ctx, { session, text } = {}, { human = false } = {}) {
   const t = threadOf(ctx, session);
   const turnId = running(t);
   if (!turnId) throw err(409, '这个会话没有在跑的轮，直接发消息就行', 'not-running');
   const body = String(text || '').trim();
   if (!body) throw err(400, '插话内容是空的');
   const r = await t.server.request('turn/steer', { threadId: t.sessionId, expectedTurnId: turnId, input: [{ type: 'text', text: body.slice(0, 100_000) }] }, 30_000);
+  if (human) { try { const g = findGenBySession(codexGenKey(ctx.key), t.sessionId); if (g && !g.done) g.userTouched = true; } catch {} }
   return { ok: true, turnId: r?.turnId || turnId };
 }
 
@@ -204,30 +224,64 @@ export async function archive(ctx, { session, archived = true } = {}) {
 // ── 排队消息（Codex 在当前轮结束后自动接着跑；那一轮由 adopt.mjs 认领）─────────────────
 const textInput = (text) => [{ type: 'text', text: String(text || '').slice(0, 100_000) }];
 
+// 排队项的 id 与正文。依据 app-server v2 协议类型（codex-cli 0.173.0-alpha.4.1 的 `app-server generate-ts --experimental` 核实）：
+//   QueuedSubmission = { id: string, input: Array<UserInput>, clientUserMessageId, responsesapiClientMetadata }
+//   ThreadQueueAddResponse / ThreadQueueUpdateResponse = { queuedSubmission: QueuedSubmission }
+//   ThreadQueueListResponse = { data: Array<QueuedSubmission>, nextCursor }
+// 只按这个形状取；认不出回 ''（调用方退到查队列 / 记录留着）。
+const submissionId = (s) => (s && typeof s.id === 'string' ? s.id : '');
+const submissionText = (s) => (Array.isArray(s?.input) ? s.input : [])
+  .map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).filter(Boolean).join('\n');
+// D9 的排队记录（agents/codex/adopt.mjs）：改写 / 删除一条排队项时把它的旧记录清掉。按 id 记过的直接清；
+// 没记过 id、这个线程又有记录时，改删之前先查一次队列拿旧正文。查不到（请求失败、条目里认不出）就照常改删、记录留着（24 小时过期）。
+// 返回改删成功之后要调的清理函数。
+async function queuedForget(ctx, t, id) {
+  const sid = t.sessionId;
+  if (!id || !hasUserQueued(sid)) return () => {};
+  if (hasUserQueued(sid, id)) return () => { try { forgetUserQueuedById(sid, id); } catch {} };
+  let old = '';
+  try {
+    const r = await call(ctx, t, 'thread/queue/list', { threadId: sid, limit: 50 }, 5_000);
+    const hit = (Array.isArray(r?.data) ? r.data : []).find((x) => submissionId(x) === id);
+    old = hit ? submissionText(hit) : '';
+  } catch { old = ''; }
+  return () => { if (old) { try { forgetUserQueued(sid, old); } catch {} } };
+}
+
 export async function queueList(ctx, { session } = {}) {
   const t = threadOf(ctx, session);
   const r = await call(ctx, t, 'thread/queue/list', { threadId: t.sessionId, limit: 50 });
   return { queue: r?.data || [] };
 }
-export async function queueAdd(ctx, { session, text } = {}) {
+// human：用户本人排的（路由认出不是内部请求）——这条开出来的轮由认领者按真人发话处理（D9，agents/codex/adopt.mjs）
+export async function queueAdd(ctx, { session, text } = {}, { human = false } = {}) {
   const t = threadOf(ctx, session, { use: true });
   if (!String(text || '').trim()) throw err(400, '排队内容是空的');
   // 在跑的时候排进去，是这一轮结束后接着跑：同样算一轮，过同一道闸
   admitRun(ctx, t);
   await ensureLoaded(ctx, t);
   const r = await t.server.request('thread/queue/add', { threadId: t.sessionId, clientUserMessageId: randomUUID(), input: textInput(text) }, 30_000);
+  if (human) { try { noteUserQueued(t.sessionId, String(text || '').slice(0, 100_000), submissionId(r?.queuedSubmission)); } catch {} }
   // 线程空着的时候排进去也不会自己开跑：直接开始
   if (!running(t)) { try { await t.server.request('thread/queue/start', { threadId: t.sessionId }, 30_000); } catch {} }
   return { ok: true, result: r || null };
 }
-export async function queueUpdate(ctx, { session, id, text } = {}) {
+export async function queueUpdate(ctx, { session, id, text } = {}, { human = false } = {}) {
   const t = threadOf(ctx, session);
-  await call(ctx, t, 'thread/queue/update', { threadId: t.sessionId, queuedSubmissionId: String(id || ''), input: textInput(text) });
+  const qid = String(id || '');
+  const forget = await queuedForget(ctx, t, qid);
+  await call(ctx, t, 'thread/queue/update', { threadId: t.sessionId, queuedSubmissionId: qid, input: textInput(text) });
+  // 旧正文的记录清掉；用户改过的那条算用户本人的（D9），agent 代改的不算
+  forget();
+  if (human) { try { noteUserQueued(t.sessionId, String(text || '').slice(0, 100_000), qid); } catch {} }
   return { ok: true };
 }
 export async function queueDelete(ctx, { session, id } = {}) {
   const t = threadOf(ctx, session);
-  await call(ctx, t, 'thread/queue/delete', { threadId: t.sessionId, queuedSubmissionId: String(id || '') });
+  const qid = String(id || '');
+  const forget = await queuedForget(ctx, t, qid);
+  await call(ctx, t, 'thread/queue/delete', { threadId: t.sessionId, queuedSubmissionId: qid });
+  forget();
   return { ok: true };
 }
 export async function queueReorder(ctx, { session, ids } = {}) {

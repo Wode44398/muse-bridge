@@ -13,7 +13,7 @@
   // 手指位置、落点的吸附、松手后的去向都从 dragLive 读（非响应式），这里每帧只写 transform / opacity。
   // 配色中性：强调只有墨（这一层压在四个分页任何一页上，不带哪一家的颜色）。
   import { untrack } from 'svelte';
-  import { drag, dragLive, dndToast, CARD_SIZE } from '../lib/dragdrop.svelte.js';
+  import { drag, dragLive, dndToast, dragShown, CARD_SIZE } from '../lib/dragdrop.svelte.js';
   import { tr } from '../lib/i18n.js';
   import { ui } from '../lib/state.svelte.js';
   import { fileIcon, folderIcon } from '../lib/fileIcons.js';
@@ -199,14 +199,16 @@
     if (sim.phase === 'end') checkEnd();
     return !sim?.done;
   }
+  // 先不露面（lazy）的拖拽：手指真挪开才开画，从拖源原位接过来
+  const shown = $derived(dragShown());
   $effect(() => {
-    if (!drag.on) return;
+    if (!shown) return;
     untrack(start);
     return stop;
   });
 </script>
 
-{#if drag.on}
+{#if shown}
   <div class="dnd-layer wsk" class:dark={ui.theme !== 'light'} aria-hidden="true">
     {#each drag.cards as c, i (c.id)}
       <div class="dnd-gc" bind:this={cardEls[i]} style:z-index={20 - Math.min(i, 19)} style:opacity="0">
@@ -238,7 +240,9 @@
 {/if}
 
 <style>
-  .dnd-layer { position: fixed; inset: 0; z-index: 4000; pointer-events: none; }
+  /* 零尺寸、只当坐标原点：铺满全屏的空层会让安卓 WebView 合成器把它底下的触摸判成不可取消（另一根手指落下时浏览器自己滚、
+     页面拦不住），见 files/panel/panel.css 的 .ws-dim。里面每一张都用 transform 摆到视口坐标上，不依赖这一层的尺寸 */
+  .dnd-layer { position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 4000; pointer-events: none; }
   .dnd-gc, .dnd-count, .dnd-lab { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
   .dnd-gi { display: grid; place-items: center; }
   .dnd-th { object-fit: cover; border-radius: 12px; box-shadow: 0 0 0 .5px var(--glass-edge), 0 6px 16px var(--lift-shadow); }

@@ -80,7 +80,7 @@ export function replyPlaceholder(card: CardItem): string {
 
 // 时间线里交互态卡片的占位行
 export function slotText(card: CardItem, docked: boolean, typing: boolean): string {
-  const what = card.kind === "permission" ? t("一次操作等你批准") : card.kind === "ask" ? t("一个问题等你回答") : t("一份计划等你审");
+  const what = card.kind === "permission" ? t("一项操作待批准") : card.kind === "ask" ? t("一个问题待回复") : t("一份计划待批准");
   if (docked) return t("{what}——在输入框上方", { what });
   if (typing) return t("{what}——停下输入后出现在输入框上方", { what });
   return t("{what}——排在上一张之后", { what });

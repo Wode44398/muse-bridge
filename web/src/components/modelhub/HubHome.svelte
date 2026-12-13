@@ -15,13 +15,17 @@
   import { isCg, accountsText, accountTags } from './chatgptKit.js';
   import DSwitch from '../../desktop/kit/DSwitch.svelte';
   import Toggle from '../ios27/Toggle.svelte';
+  import Segmented from '../ios27/Segmented.svelte';
   import Sym from '../ios27/Sym.svelte';
+  import HsSeg from './HsSeg.svelte';
+  import HubSearch from './search/HubSearch.svelte';
   import { hub, loadHub, hubPost, openHubSheet, hubLegacy, kindTally, adoptReach, KINDS, coolingCount, setHubPrefs } from '../../lib/modelHub.svelte.js';
+  import { loadHubSearch } from '../../lib/modelHubSearch.svelte.js';
   import { loadBalance, balanceBrief } from '../../lib/modelHubBalance.svelte.js';
   import { cp, loadProviders, updateProvider, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
   import { ds, loadDimensio, dimReady, keyVendors, canSetKey, openInDimensio, customSummary } from '../../lib/dimensioSettings.svelte.js';
   import { adoptDimensioService } from '../../lib/modelHubAdopt.js';
-  import { ags, loadPool, loadUsage } from '../../lib/agentSettings.svelte.js';
+  import { ags, loadPool, loadUsage, visibleClaudeAccounts } from '../../lib/agentSettings.svelte.js';
   import { openSettings } from '../../lib/settingsNav.svelte.js';
   import { pluginPanels, watchPluginPanels, openPluginStandalone, inAndroidApp, panelTitle } from '../../lib/pluginPanels.svelte.js';
   import { me } from '../../lib/state.svelte.js';
@@ -37,6 +41,11 @@
   let settled = $state(false);      // 进来时那一轮拉取（总览 + Claude 服务）都有了结果，不论成败
   let retrying = $state(false);
   let now = $state(Date.now());     // 冷却是按时间过去的：每 30 秒重算一次「N 条线路冷却中」
+  let hubTab = $state('models');    // 'models' | 'search'（模型服务 | 搜索资源）
+  const HUB_TABS = $derived([
+    { value: 'models', label: t('模型服务') },
+    { value: 'search', label: t('搜索资源') },
+  ]);
   let kind = $state('all');
   let pend = $state({});            // 行 key → 开关的目标值：提交中先按目标值显示，失败删掉即回到真实值
   let busy = $state({});            // 行 key → true：「改为共用」进行中
@@ -278,7 +287,7 @@
   // 订阅号与内置厂商都是文本模型：筛别的种类时这两组一并收起
   const textish = $derived(fk === 'all' || fk === 'text');
 
-  const acctRows = $derived(mode === 'admin' && ags.poolOk ? ags.accounts.map((a) => {
+  const acctRows = $derived(mode === 'admin' && ags.poolOk ? visibleClaudeAccounts().map((a) => {
     const name = a.label || t('默认账号');
     const plan = PLAN[ags.usage[a.id]?.plan];
     return {
@@ -354,7 +363,10 @@
   async function flip(r, v) {
     if (!r.toggle || r.key in pend) return;
     pend[r.key] = v;
-    try { await r.toggle.fn(v); }
+    try {
+      await r.toggle.fn(v);
+      loadHubSearch(true);
+    }
     catch (e) { uiAlert(e?.message || t('没改成'), { type: 'error' }); }
     finally { delete pend[r.key]; }
   }
@@ -625,6 +637,20 @@
     {/if}
 
     {#if mode === 'admin'}
+      {#if !legacy}
+        <div class="hh-tabs">
+          {#if desk}
+            <div class="hh-tabs-desk">
+              <HsSeg tabs options={HUB_TABS} value={hubTab} label={t('模型中心分区')} onchange={(v) => { hubTab = v; if (v === 'search') loadHubSearch(); }} />
+            </div>
+          {:else}
+            <Segmented size="small" options={HUB_TABS} value={hubTab} label={t('模型中心分区')} onchange={(v) => { hubTab = v; if (v === 'search') loadHubSearch(); }} />
+          {/if}
+        </div>
+      {/if}
+      {#if !legacy && hubTab === 'search'}
+        <HubSearch {shell} />
+      {:else}
       {#if legacy}
         <div class="hh-note hh-note-plain" role="status"><span class="hh-note-tx">{oldServerText()}</span></div>
       {/if}
@@ -689,6 +715,7 @@
             {/each}
           </div>
         </section>
+      {/if}
       {/if}
 
     {:else}
@@ -874,6 +901,10 @@
   .hh-adopt:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--hh-ink) 35%, transparent); }
   @container hh (max-width: 559px) { .hh-adopt { display: none; } }
   @media (max-width: 699px) { .hh-adopt { display: none; } }
+
+  /* —— 顶部分区切换（模型服务 | 搜索资源） —— */
+  .hh-tabs { margin-bottom: 16px; }
+  .hh-tabs-desk { max-width: 280px; }
 
   /* —— 顶行：种类筛选 + 添加服务 —— */
   .hh-top { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 12px; }

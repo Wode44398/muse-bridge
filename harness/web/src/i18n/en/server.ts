@@ -186,7 +186,7 @@ export default {
   "验证没过：{verify}（{status}）": "Check didn’t pass: {verify} ({status})",
   "失败": "Failed",
   // ExitPlanMode
-  "你不在，计划等你回来审": "You’re away. The plan will wait for your review.",
+  "离开模式：计划保留待审": "You’re away. The plan will wait for your review.",
   "超时没人审，计划保持未批准": "Timed out. Plan not approved",
   "没等到决定，这一轮先结束了": "The turn ended before a decision",
   "转到新会话实施": "Handed off to a new session",

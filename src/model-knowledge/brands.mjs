@@ -46,7 +46,7 @@ export const VENDORS = Object.freeze({
   iflytek: V('讯飞星火', 'spark-color'),
   sensenova: V('商汤日日新', 'sensenova-color'),
   internlm: V('书生 InternLM', 'internlm-color'),
-  openbmb: V('面壁 MiniCPM'),
+  openbmb: V('面壁 MiniCPM', 'openbmb'),
   meituan: V('美团 LongCat', 'longcat-color'),
   antgroup: V('蚂蚁百灵', 'ling-color'),
   kuaishou: V('可灵', 'kling-color'),             // 可灵视频、可图（Kolors）
@@ -83,11 +83,24 @@ export const VENDORS = Object.freeze({
   relace: V('Relace', 'relace'),
   typesafe: V('Typesafe', 'typesafeai'),
   menlo: V('Menlo / Jan', 'menlo-color'),
-  writer: V('Writer'),
+  writer: V('Writer', 'writer'),
   thinkingmachines: V('Thinking Machines'),
-  nexagi: V('Nex AGI'),
-  moondream: V('Moondream'),
-  eleutherai: V('EleutherAI'),
+  recursive: V('Recursive', 'recursive'),                       // Flint 编码模型
+  ricursiveai: V('ricursiveAI', 'ricursiveai'),                   // Ripple；和上面的 Recursive 是两家
+  radixark: V('RadixArk', 'radixark'),
+  motif: V('Motif Technologies', 'motif'),
+  particleai: V('Particle AI', 'particleai'),
+  elorian: V('Elorian', 'elorian'),
+  prismml: V('PrismML', 'prismml'),
+  unbiased: V('Unbiased', 'unbiased'),
+  scaledown: V('ScaleDown'),
+  subquadratic: V('Subquadratic', 'subquadratic'),
+  ornith: V('Ornith'),
+  kt: V('KT Mi:dm', 'kt'),
+  unisound: V('云知声', 'unisound'),
+  nexagi: V('Nex AGI', 'nexagi'),
+  moondream: V('Moondream', 'moondream'),
+  eleutherai: V('EleutherAI', 'eleutherai'),
   fireworks: V('Fireworks', 'fireworks-color'),
   inferencenet: V('Inference.net', 'inference'),
   huggingface: V('Hugging Face', 'huggingface-color'),
@@ -103,9 +116,9 @@ export const VENDORS = Object.freeze({
   // 向量 / 重排
   jina: V('Jina AI', 'jina'),
   voyage: V('Voyage AI', 'voyage-color'),
-  nomic: V('Nomic AI'),
+  nomic: V('Nomic AI', 'nomic'),
   mixedbread: V('Mixedbread'),
-  twelvelabs: V('TwelveLabs'),                     // 视频理解（Pegasus / Marengo），Bedrock 上有
+  twelvelabs: V('TwelveLabs', 'twelvelabs'),                     // 视频理解（Pegasus / Marengo），Bedrock 上有
   // 图像
   bfl: V('Black Forest Labs', 'bfl'),
   stability: V('Stability AI', 'stability-color'),
@@ -116,7 +129,7 @@ export const VENDORS = Object.freeze({
   bria: V('Bria', 'briaai-color'),
   reve: V('Reve', 'reve'),
   prunaai: V('Pruna AI', 'prunaai-color'),
-  sourceful: V('Sourceful'),
+  sourceful: V('Sourceful', 'sourceful'),
   adobe: V('Adobe Firefly', 'adobefirefly-color'),
   // 视频
   runway: V('Runway', 'runway'),
@@ -136,7 +149,7 @@ export const VENDORS = Object.freeze({
   udio: V('Udio', 'udio-color'),
   elevenlabs: V('ElevenLabs', 'elevenlabs'),
   fishaudio: V('Fish Audio', 'fishaudio'),
-  cartesia: V('Cartesia'),
+  cartesia: V('Cartesia', 'cartesia'),
 });
 
 // 「厂商/型号」前缀里的组织名 → 模型厂。覆盖 OpenRouter、Hugging Face、硅基流动、Replicate、fal、
@@ -211,6 +224,10 @@ const VENDOR_ALIASES = {
   'menlo': 'menlo', 'janhq': 'menlo',
   'writer': 'writer',
   'thinkingmachines': 'thinkingmachines', 'thinking-machines': 'thinkingmachines',
+  'recursive': 'recursive', 'ricursiveai': 'ricursiveai', 'radixark': 'radixark',
+  'motif-technologies': 'motif', 'motiftechnologies': 'motif', 'particle-ai': 'particleai', 'particleai': 'particleai',
+  'elorian': 'elorian', 'prism-ml': 'prismml', 'prismml': 'prismml', 'unbiased': 'unbiased', 'scaledown': 'scaledown',
+  'subquadratic': 'subquadratic', 'ornith': 'ornith', 'kt': 'kt', 'unisound': 'unisound',
   'nex-agi': 'nexagi', 'nexagi': 'nexagi',
   'moondream': 'moondream', 'vikhyatk': 'moondream',
   'eleutherai': 'eleutherai',
@@ -368,6 +385,17 @@ const VENDOR_RULES = [
   [/^(?:sonic-|cartesia)/, 'cartesia'],
   // OpenRouter 上的小厂：没有前缀时也认得出
   [/^inkling/, 'thinkingmachines'],
+  [/^flint(?:-|$)/, 'recursive'],
+  [/^ripple-\d/, 'ricursiveai'],
+  [/^daisyrose/, 'radixark'],
+  [/^motif-\d/, 'motif'],
+  [/^particle-\d/, 'particleai'],
+  [/^(?:ternary-)?bonsai-\d/, 'prismml'],
+  [/^pareto-/, 'unbiased'],
+  [/^subq-/, 'subquadratic'],
+  [/^ornith/, 'ornith'],
+  [/^midm-/, 'kt'],
+  [/^unisound/, 'unisound'],
   [/^nex-n\d/, 'nexagi'],
   [/^aion-/, 'aionlabs'],
   [/^perceptron/, 'perceptron'],
@@ -482,6 +510,9 @@ export const PROVIDERS = Object.freeze([
   P('mistral', 'Mistral', 'mistral-color', [h('mistral.ai')], { baseUrl: 'https://api.mistral.ai/v1', protocol: 'openai', featured: true }),
   P('groq', 'Groq', 'groq', [h('groq.com')], { baseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai', featured: true }),
   P('together', 'Together AI', 'together-color', [h('together.xyz'), h('together.ai')], { baseUrl: 'https://api.together.xyz/v1', protocol: 'openai', featured: true }),
+  // Command Code 的 Provider API（官方文档 commandcode.ai/docs/provider）：同一个根地址下 /chat/completions、/responses、/messages 都有，
+  // 但按型号分——Claude 系列只走 /messages，其余大多只走 OpenAI 那两个（/models 每条的 supported_endpoints 写着）。Key 与 CLI 通用。
+  P('commandcode', 'Command Code', 'commandcode', [h('commandcode.ai')], { baseUrl: 'https://api.commandcode.ai/provider/v1', protocol: 'openai', featured: true }),
 
   // —— 聚合 / 中转 ——
   P('aihubmix', 'AiHubMix', 'aihubmix-color', [h('aihubmix.com')], { baseUrl: 'https://aihubmix.com/v1', protocol: 'openai' }),

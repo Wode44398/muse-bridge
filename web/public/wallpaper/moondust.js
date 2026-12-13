@@ -1345,7 +1345,14 @@ void main(){
     else { vec3 q = (wp - uRefPos)*uRefRot; vDio = vec3(q.xy/max(-q.z, 1e-3)/uFovK*ds, -ds); }
   }
   if (medium){
-    gl_Position = uProj*(uView*vec4(wp, 1.0));
+    // 介质沿原位视线收到拱圈那一层（z = 0），整层跟着拱一起走、自己不带纵深。
+    // 原来每颗按底片的远近放：镜头一偏，拱洞里那团远处的亮天朝一边滑出拱圈、拱圈原位留下一道暗弧，
+    // 糊开以后就是一个和颗粒对不上的「脱离出来的环」（维护者 12-06 白天录屏）；远处的天整片往一侧滑，
+    // 另一侧画面边上没有介质，露出一条黑边。介质是糊过四遍的底色，挪到同一层看不出纵深上的差别；
+    // 镜头绕着拱转，拱那一层在画面上几乎不动，底片多拍的那一圈（OS）就够盖满画面
+    vec3 dd = wp - uRefPos;
+    vec3 mp = dd.z < -1e-3 ? uRefPos + dd*(-uRefPos.z/dd.z) : wp;
+    gl_Position = uProj*(uView*vec4(mp, 1.0));
     vCol = min(col, vec3(uMedClamp))*uMedGain;   // 夜里介质不带灯的亮度：灯的光晕交给光体积和泛光
     vSz = uMedSize;
     gl_PointSize = uMedSize;
@@ -2251,7 +2258,7 @@ function create(canvas, opt = {}) {
     //   帧率（动的时候 60、平时 30，不跟高刷屏跑 120）、光晕并进颗粒那一遍、底片 / 光体积 / 介质隔帧才重算、不做色差
     quality: 1, lite: coarse,
     ptr: { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, last: -1e9 },   // 视差
-    stir: { x: 0, y: 0, last: -1e9, inside: false },               // 指针在画面上的位置（搅动用）
+    stir: { last: -1e9, pts: new Map() },     // 指针在画面上的位置（搅动用）：鼠标一个、触屏每根手指各一个，各搅各的
     nightClock: 0, pulse: { theta: 10, amp: 0 },
     flash: 1,                                 // 缝光点着那一瞬的过亮还算不算（天色停在半路时不算，否则有一道缝一直过亮着）
     intro: bootShow || reduced ? 1 : 0,       // 颗粒分批显出来
@@ -2294,7 +2301,7 @@ function create(canvas, opt = {}) {
   let filmAge = 1e9, lightAge = 1e9, medAge = 1e9;   // 底片、光体积、介质上次重算之后又画了几帧（手机档隔帧才重算；换了渲染目标就清零重来）
   // 光体积的分辨率（原站各页是 0.25～0.5）。手机档 0.22：它是一层很柔的光，还要糊两遍；12-05 量过它是手机档最贵的一遍（核显上平摊每帧 6～13 毫秒）
   const lightRes = () => (S.lite ? 0.22 : S.quality === 2 ? 0.5 : 0.42);
-  const VPT = { mouse: null, sun: null, pulse: null, pulse2: null };        // 往流场里「拖一笔」的几样东西上一帧在画面上的位置
+  const VPT = { sun: null, pulse: null, pulse2: null };        // 往流场里「拖一笔」的几样东西上一帧在画面上的位置
   function resize() {
     const r = canvas.getBoundingClientRect();
     cssW = Math.max(1, r.width); cssH = Math.max(1, r.height);
@@ -2342,7 +2349,7 @@ function create(canvas, opt = {}) {
     for (let i = 0; i < 6; i++) { RT.bloom.push(makeRT(bw, bh)); bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1); }
     filmAge = lightAge = medAge = 1e9;
     makeFluid();
-    VPT.sun = VPT.pulse = VPT.pulse2 = VPT.mouse = null;
+    VPT.sun = VPT.pulse = VPT.pulse2 = null; for (const q of S.stir.pts.values()) q.prev = null;
     frameCamera();
     need = true; skipPerf = 30;
   }
@@ -2471,6 +2478,90 @@ function create(canvas, opt = {}) {
   /* ---------- 帧 ---------- */
   let need = true, lastNow = performance.now(), lastRender = 0, frames = 0, fpsT = 0, fps = 0, first = true, running = false, raf = 0, footOn = false;
   let bootT = 0, slowN = 0, perfN = 0, skipPerf = 60;
+  // —— 不出帧的 vsync 不进来 ——
+  // 帧率上限低于屏幕刷新率时（手机档空闲 30、桌面失焦 20），原来每个 vsync 都挂一次 RAF、进来积分一步再按上限 return：
+  // 120Hz 屏上每秒 90 次空转，而这页是同源 iframe，每次空转都拖着宿主整页走一遍主帧生命周期。
+  // 现在先往后推算：接下来几个 vsync 既不到出帧时刻、帧率上限也不会变（视差弹簧、过桥光照样逐 vsync 推一遍），
+  // 就用计时器睡到那一刻前 1.5 个 vsync 再挂 RAF——计时器晚一点也赶得上同一个 vsync；醒来把睡掉的 vsync 按间隔分成同样多的子步补积分，
+  // 出帧的时刻和出帧时的状态都和逐 vsync 跑一样。外面的入口（视差、换主题、搅动、调参……）进来先把已经过去的 vsync 补积分（settle），
+  // 改完再重新推算一次（kick）：该提帧的当场挂 RAF，不会晚一拍。
+  let vsync = 1000 / 60, napTimer = 0, napped = false, napSpan = 0, chain = false, rBusy = false, rafOff = 0, onRaf = false;
+  const vsyncWin = [], offWin = [];
+  // RAF 的时间戳和这一页的 performance.now() 不一定是同一根时间轴：嵌在主页里时 RAF 时间戳按主页的时间原点算，
+  // 比 iframe 自己的 performance.now() 恒定快（或慢）一截（iframe 晚创建多久就差多久，几百毫秒常见）。
+  // 推算出来的时刻（lastNow、出帧时刻）都在 RAF 那根轴上，要和「此刻」比就得先换过去。回调总晚于帧的起点，
+  // 所以「时间戳 − 回调时的 performance.now()」恒小于等于真实偏差，取最近十几次的最大值最接近；剩下的误差是回调最少迟到的那几毫秒，
+  // 只会让计时器醒得略晚，吃的是 1.5 个 vsync 的余量
+  function sampleOff(d) {
+    offWin.push(d); if (offWin.length > 16) offWin.shift();
+    rafOff = Math.max(...offWin);
+  }
+  const rafNow = () => performance.now() + rafOff;
+  // vsync 间隔从相邻两次 RAF 的时间戳量（屏幕可能是 60 / 90 / 120Hz，也可能中途切换）；取最近几次的中位数，偶尔掉一帧（隔两个 vsync）不带偏
+  function sampleVsync(ms) {
+    if (!(ms > 2 && ms < 60)) return;
+    vsyncWin.push(ms); if (vsyncWin.length > 9) vsyncWin.shift();
+    const s = vsyncWin.slice().sort((a, b) => a - b); vsync = s[s.length >> 1];
+  }
+  // 这一刻的帧率上限（vx / vy、pAmp 单独传进来：往后推算时用推出来的值）；rBusy 留给推算用
+  function rates(now, vx, vy, pAmp) {
+    const show = !!(intro && intro.active);                       // 开机演出：不限帧
+    // 画面里有东西在快动：换主题、颗粒刚显出来、镜头在跟着手动、手指 / 鼠标正在搅
+    const busy = show || S.tSun.moving || S.L.moving || S.slow || S.intro < 1 || (now - S.ptr.last < 1200) || Math.hypot(vx, vy) > 0.002 || (now - S.stir.last < 1500);
+    // 桌面：过桥光、搅动的余波也算；手机上这两样在 30 帧下一样顺，不为它们拉满（夜里它们几乎一直在，等于永远满帧）
+    const active = busy || (!S.lite && (pAmp > 0.01 || fluidLive()));
+    rBusy = busy;
+    return show ? 240 : Math.min(S.lite ? (active ? 60 : 30) : ((S.eco && !active && !need) ? 30 : 120), hostFps);
+  }
+  // 从 lastNow 那个 vsync 往后推，找第一个「要出帧或帧率上限会变」的 vsync；值得睡（至少省下一个 vsync）就返回计时器该等多久，否则 0
+  function napDelay() {
+    // onRaf：lastNow 是 RAF 时间戳（露面时同步补画的那一帧拿的是 performance.now()，不在同一根轴上，那一回不睡）
+    if (!onRaf || document.hidden || vsyncWin.length < 5 || offWin.length < 5) return 0;
+    // 开机演出期间每帧都要跟着推镜；iframe 刚挂上的头几秒演出可能才开始，也不睡
+    if (intro && (intro.active || performance.now() - bootT < 3000)) return 0;
+    const v = vsync, dt = Math.min(0.1, v / 1000), w = 4.2, p = S.ptr;
+    const tx = S.parallax ? p.tx * S.amp : 0, ty = S.parallax ? p.ty * S.amp : 0;
+    const night = S.L.v > 0.985 && !S.L.moving && !reduced;
+    let x = p.x, y = p.y, vx = p.vx, vy = p.vy, nc = S.nightClock;
+    const pl = { theta: S.pulse.theta, amp: S.pulse.amp };
+    let j = 1;
+    for (; j <= 48; j++) {
+      const t = lastNow + j * v, cap = rates(t, vx, vy, pl.amp);
+      if (rBusy || t - lastRender >= 1000 / cap - 3) break;
+      // 照 update() 推一个 vsync（只推会影响帧率上限的两样，式子一字不差）
+      vx += (w * w * (tx - x) - 2 * w * vx) * dt; vy += (w * w * (ty - y) - 2 * w * vy) * dt;
+      x += vx * dt; y += vy * dt;
+      if (night) { nc += dt; pulseAt(nc, pl); } else pl.amp *= Math.exp(-dt * 6);
+    }
+    const at = lastNow + (j - 1.5) * v;
+    if (at <= lastNow + v) return 0;
+    napSpan = j * v;
+    return Math.max(1, at - rafNow());
+  }
+  // 每次 RAF 回调末尾、外面的入口改完之后：要么挂下一个 RAF，要么睡
+  function plan() {
+    clearTimeout(napTimer); napTimer = 0;
+    if (!running || hostPaused) return;
+    const d = napDelay();
+    if (d > 0) {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      napped = true;
+      napTimer = setTimeout(() => { napTimer = 0; if (running && !hostPaused && !raf) raf = requestAnimationFrame(frame); }, d);
+      return;
+    }
+    if (!raf) { raf = requestAnimationFrame(frame); chain = !napped && onRaf; }
+  }
+  // 睡着时外面改状态：先把已经过去的 vsync 按原来的状态补积分（它们本该在改之前就走完），lastNow 落到最近那个 vsync 上
+  function settle() {
+    if (!napped || !running || hostPaused) return;
+    const v = vsync, t = rafNow(), k = Math.floor((t - lastNow) / v);
+    if (k <= 0 || t - lastNow > napSpan + 1.5 * v) return;   // 超出预计的睡眠窗口（切后台、长卡顿）：交给下一帧，照原来那样走一步
+    for (let i = 0; i < k; i++) step(v);
+    lastNow += k * v; napSpan -= k * v;
+  }
+  function kick() { if (napped) plan(); }
+  // 外面的入口：改之前 settle、改完 kick
+  const poke = (fn) => function (...a) { settle(); try { return fn.apply(this, a); } finally { kick(); } };
   function seamLevels(t) {
     const L = S.L.v, out = new Float32Array(16), spread = 2.2;
     let sum = 0;
@@ -2485,40 +2576,56 @@ function create(canvas, opt = {}) {
     }
     return { out, sum };
   }
+  // 过桥光走到哪、多亮（nc = 入夜后走了多少秒）；update() 和往后推算共用这一份
+  function pulseAt(nc, o) {
+    const per = 9, travel = 2.8, ph = (nc - 2.2) % per;
+    if (nc > 2.2 && ph < travel) {
+      const u = ph / travel, e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      o.theta = Math.PI + 0.35 - (Math.PI + 0.7) * e;
+      o.amp = Math.pow(Math.sin(Math.PI * u), 0.6);
+    } else o.amp = 0;
+  }
   function update(dt, dtReal) {
     S.tSun.update(dt); S.L.update(dt);
     S.flash += ((S.mode !== 'sky' || S.L.moving ? 1 : 0) - S.flash) * (1 - Math.exp(-dtReal * 2.5));
     const dk = S.tSun.v > 0.5;
     if (dk !== wasDark) { wasDark = dk; try { if (window.onthemecross) window.onthemecross(dk); } catch {} }
     // 夜里每 9 秒一束光沿拱从此岸走到彼岸
-    if (S.L.v > 0.985 && !S.L.moving && !reduced) {
-      S.nightClock += dt;
-      const per = 9, travel = 2.8, ph = (S.nightClock - 2.2) % per;
-      if (S.nightClock > 2.2 && ph < travel) {
-        const u = ph / travel, e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
-        S.pulse.theta = Math.PI + 0.35 - (Math.PI + 0.7) * e;
-        S.pulse.amp = Math.pow(Math.sin(Math.PI * u), 0.6);
-      } else S.pulse.amp = 0;
-    } else { S.nightClock = 0; S.pulse.amp *= Math.exp(-dt * 6); }
+    if (S.L.v > 0.985 && !S.L.moving && !reduced) { S.nightClock += dt; pulseAt(S.nightClock, S.pulse); }
+    else { S.nightClock = 0; S.pulse.amp *= Math.exp(-dt * 6); }
     // 视差：临界阻尼弹簧
     const p = S.ptr, w = 4.2, tx = S.parallax ? p.tx * S.amp : 0, ty = S.parallax ? p.ty * S.amp : 0;
     p.vx += (w * w * (tx - p.x) - 2 * w * p.vx) * dtReal; p.vy += (w * w * (ty - p.y) - 2 * w * p.vy) * dtReal;
     p.x += p.vx * dtReal; p.y += p.vy * dtReal;
     if (S.intro < 1) S.intro = Math.min(1, S.intro + dt / 2.4);
   }
-  function frame(now) {
-    if (!running) return;
-    raf = hostPaused ? 0 : requestAnimationFrame(frame);   // 暂停时只画这一帧（启动时已被盖住也要有第一帧）
-    const dtReal = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
-    const speed = S.slow ? 0.25 : 1;
-    const show = !!(intro && intro.active);                       // 开机演出：不限帧
-    // 画面里有东西在快动：换主题、颗粒刚显出来、镜头在跟着手动、手指 / 鼠标正在搅
-    const busy = show || S.tSun.moving || S.L.moving || S.slow || S.intro < 1 || (now - S.ptr.last < 1200) || Math.hypot(S.ptr.vx, S.ptr.vy) > 0.002 || (now - S.stir.last < 1500);
-    // 桌面：过桥光、搅动的余波也算；手机上这两样在 30 帧下一样顺，不为它们拉满（夜里它们几乎一直在，等于永远满帧）
-    const active = busy || (!S.lite && (S.pulse.amp > 0.01 || fluidLive()));
-    const cap = show ? 240 : Math.min(S.lite ? (active ? 60 : 30) : ((S.eco && !active && !need) ? 30 : 120), hostFps);
+  // 一个 vsync 的积分
+  function step(ms) {
+    const dtReal = Math.min(0.1, ms / 1000), speed = S.slow ? 0.25 : 1;
     if (!S.still) S.simTime += dtReal * speed;
     update(dtReal * speed, dtReal);
+  }
+  // 暂停时 plan() 不再续，只画这一帧（启动时已被盖住也要有第一帧）；try / finally：这一帧出错也照样续上。
+  // sync：setFps 露面时直接调的，now 是 performance.now()，不是 RAF 时间戳
+  function frame(now, sync) {
+    if (!running) return;
+    raf = 0; onRaf = !sync;
+    if (onRaf) sampleOff(now - performance.now());
+    try { tick(now); } finally { plan(); }
+  }
+  function tick(now) {
+    const span = now - lastNow;
+    // 睡过来的：睡掉的那几个 vsync 先补上（原来它们也只积分、不出帧）；超出预计窗口的（切后台、长卡顿）照原来那样只走一步。
+    // k = 0：输入进来时 settle 已经把这个 vsync 算进去了（输入和这一帧挨得很近），不再重复积分
+    let k = 1;
+    if (napped) { if (span <= napSpan + 1.5 * vsync) k = Math.max(0, Math.round(span / vsync)); }
+    else if (chain) sampleVsync(span);
+    napped = chain = false;
+    for (let i = 1; i < k; i++) step(span / k);
+    lastNow = now;
+    const show = !!(intro && intro.active);
+    const cap = rates(now, S.ptr.vx, S.ptr.vy, S.pulse.amp);
+    if (k > 0) step(span / k);
     if (now - lastRender < 1000 / cap - 3) return;
     // 跟不上就自动降一档渲染分辨率（只降不升；换画质档时复位）
     if (cap >= 30 && !show && lastRender && !S.fixedRes && skipPerf-- <= 0) {
@@ -2635,18 +2742,21 @@ function create(canvas, opt = {}) {
       mark('fluid');
       // 3. 流体场：指针划过搅一下；换主题时太阳像一根手指，拖着悬浊液沉下去或浮上来；夜里过桥的光带起一道尾流
       if (FLD) {
-        const m = S.stir;
-        const here = (m.inside && now - m.last < 80) ? [m.x, m.y] : null;
-        if (here && VPT.mouse) {
-          const dx = here[0] - VPT.mouse[0], dy = here[1] - VPT.mouse[1];
-          if (dx !== 0 || dy !== 0) {
-            // 原站：划得越快力度越大（每秒 500 像素起，到 1 万像素翻倍）
-            const boost = 1 + sstep(500, 1e4, Math.hypot(dx, dy) / Math.max(dt, 1e-4));
-            const F = FL.force * boost * (reduced ? 0.25 : 1);
-            fluidSplat(here[0], here[1], dx * F, dy * F, FL.radius * 50, VPT.mouse[0], VPT.mouse[1]);
+        // 每个指针各自从自己上一帧的位置划到现在的位置（多指时各搅各的；同一根手指的前后两帧才连成一笔）
+        for (const [id, q] of S.stir.pts) {
+          const here = (q.inside && now - q.last < 80) ? [q.x, q.y] : null;
+          if (here && q.prev) {
+            const dx = here[0] - q.prev[0], dy = here[1] - q.prev[1];
+            if (dx !== 0 || dy !== 0) {
+              // 原站：划得越快力度越大（每秒 500 像素起，到 1 万像素翻倍）
+              const boost = 1 + sstep(500, 1e4, Math.hypot(dx, dy) / Math.max(dt, 1e-4));
+              const F = FL.force * boost * (reduced ? 0.25 : 1);
+              fluidSplat(here[0], here[1], dx * F, dy * F, FL.radius * 50, q.prev[0], q.prev[1]);
+            }
           }
+          q.prev = here;
+          if (q.gone) S.stir.pts.delete(id);
         }
-        VPT.mouse = here;
         if (!reduced && !cam) {
           dragFluid('sun', sunUp > 0.02 && S.tSun.moving ? project(refVP, add(CAM.pos, mul(sunDir, 1000)), OS) : null, 2.2, 150);
           const th = S.pulse.theta, lit = S.pulse.amp > 0.03 && Math.sin(th) > 0;
@@ -2829,20 +2939,44 @@ function create(canvas, opt = {}) {
   // 搅动要指针在画面上的真实位置。主页里这一页不收指针事件（上面盖着图标和玻璃），所以到父页上听；
   // 主页被别的页面盖住时（宿主把帧率降到 1）不听。
   const src = standalone ? window : (() => { try { return parent; } catch { return null; } })();
-  const onMove = (e) => {
+  // id：鼠标 'm'，手指 't' + identifier。每个 id 一笔，按下时新建（不和别的手指、也不和自己上一笔连起来）
+  const MAX_PTS = 5;
+  const put = (id, cx, cy) => {
     if (hostFps <= 1) return;
     let ox = 0, oy = 0;
     if (!standalone) { try { const fr = window.frameElement.getBoundingClientRect(); ox = fr.left; oy = fr.top; } catch { return; } }
-    const m = S.stir;
-    m.x = e.clientX - ox; m.y = e.clientY - oy; m.last = performance.now();
-    m.inside = m.x >= 0 && m.y >= 0 && m.x <= cssW && m.y <= cssH;
-    if (standalone) tilt((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1);
+    const pts = S.stir.pts, now = performance.now();
+    let q = pts.get(id);
+    if (!q || q.gone) {
+      if (!q && pts.size >= MAX_PTS) return;
+      q = { x: 0, y: 0, last: 0, inside: false, prev: null, gone: false }; pts.set(id, q);
+    }
+    q.x = cx - ox; q.y = cy - oy; q.last = S.stir.last = now;
+    q.inside = q.x >= 0 && q.y >= 0 && q.x <= cssW && q.y <= cssH;
+    if (standalone && id === 'm') tilt((cx / innerWidth) * 2 - 1, (cy / innerHeight) * 2 - 1);
   };
-  try { if (src) src.addEventListener('pointermove', onMove, { passive: true }); } catch {}
-  window.addEventListener('pagehide', () => { try { if (src) src.removeEventListener('pointermove', onMove); } catch {} });
-  if (standalone) { S.parallax = true; document.addEventListener('pointerleave', () => tilt(0, 0)); }
+  const lift = (id) => { const q = S.stir.pts.get(id); if (q) q.gone = true; };   // 下一帧把最后一段画完再删
+  // 触屏不用 pointermove：主页能横滑 / 竖滚，手指一动浏览器就接管手势、发 pointercancel，之后这根手指再没有 pointermove
+  // （12-06 维护者真机：只有第一帧搅得动，随即断触）。touchmove 在浏览器滚动期间照样送（只是不能 preventDefault），所以触屏走它。
+  // 多点触控：每根手指按 identifier 各记一个位置、各搅各的（最多 5 根）。12-06 第一版只合用一个位置，各指轮流改写，
+  // 流场每帧在两指之间来回劈一刀、画面抽搐——各指必须分开记。
+  const onMove = poke((e) => { if (e.pointerType !== 'touch') put('m', e.clientX, e.clientY); });
+  const onTouch = poke((e) => {
+    const list = e.changedTouches, end = e.type === 'touchend' || e.type === 'touchcancel';
+    for (let i = 0; i < list.length; i++) { const t = list[i]; if (end) lift('t' + t.identifier); else put('t' + t.identifier, t.clientX, t.clientY); }
+    // 漏了 touchend 的手指（切后台等）：按 e.touches 清掉，免得占着名额
+    if (e.touches) {
+      const alive = new Set(Array.prototype.map.call(e.touches, (t) => 't' + t.identifier));
+      for (const id of S.stir.pts.keys()) if (id !== 'm' && !alive.has(id)) lift(id);
+    }
+  });
+  const TOUCH = ['touchstart', 'touchmove', 'touchend', 'touchcancel'];
+  const lopt = { passive: true, capture: true };   // capture：主页里有拦冒泡的手势层也照样收得到
+  try { if (src) { src.addEventListener('pointermove', onMove, lopt); for (const t of TOUCH) src.addEventListener(t, onTouch, lopt); } } catch {}
+  window.addEventListener('pagehide', () => { try { if (src) { src.removeEventListener('pointermove', onMove, lopt); for (const t of TOUCH) src.removeEventListener(t, onTouch, lopt); } } catch {} });
+  if (standalone) { S.parallax = true; document.addEventListener('pointerleave', poke(() => tilt(0, 0))); }
   // 尺寸变了当场补画一帧：改画布宽高会清空它，等下一个 RAF 就会闪一帧底色
-  const ro = new ResizeObserver((es) => {
+  const ro = new ResizeObserver(poke((es) => {
     if (!running) return;
     // 宿主把主页 display:none（被分页盖住）时这块量出来是 0：别跟着缩成 2×2、把全部渲染目标（连流体）清掉重建，
     // 露面时尺寸原样回来就什么都不用做（12-05 真机：原来每次开 / 收分页白白 20–66ms 主线程 + 一整套纹理重新分配）。同 drift.js
@@ -2850,10 +2984,16 @@ function create(canvas, opt = {}) {
     if (box && (box.width < 2 || box.height < 2)) return;
     resize();
     if (need) { need = false; lastRender = performance.now(); draw(S.simTime, 1 / 60, lastRender); try { if (window.__fluxFrame) window.__fluxFrame(); } catch {} }
-  });
+  }));
   ro.observe(canvas);
+  // 睡着时切到后台：计时器别留着。照原来的样子挂一个 RAF 等回前台（回来那一帧照原来只走一步）
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !napTimer) return;
+    settle(); clearTimeout(napTimer); napTimer = 0; napped = false;
+    if (running && !hostPaused && !raf) { raf = requestAnimationFrame(frame); chain = false; }
+  });
   // GPU 进程重启：上下文回来时全部资源都得重建，整页重载最干净（桌面主页另有自己的整组重挂，见 DesktopHome 的 gpuEpoch）
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); running = false; cancelAnimationFrame(raf); });
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); running = false; cancelAnimationFrame(raf); clearTimeout(napTimer); napTimer = 0; });
   canvas.addEventListener('webglcontextrestored', () => { location.reload(); });
 
   /* ---------- 接口 ---------- */
@@ -2874,15 +3014,16 @@ function create(canvas, opt = {}) {
       S.ptr.last = performance.now();
     },
     setFps(v) {
+      settle();
       v = Number(v); hostFps = v > 0 ? v : Infinity;
       // 宿主给 1（主页被盖住）：整个帧循环停下、模拟时钟不走，画布留着最后一帧；露面时从同一相位接着走，
       // 当场同步补画一帧（同一任务里也分给玻璃），不等下一个 RAF。原来是时钟照走、每秒画一帧，回来第一帧会跳一下
       const pause = hostFps <= 1;
-      if (pause === hostPaused) return;
+      if (pause === hostPaused) { kick(); return; }   // 失焦 20 ↔ 不限：帧率上限变了，重新推算
       hostPaused = pause;
       if (!running) return;
-      cancelAnimationFrame(raf); raf = 0;
-      if (!pause) { lastNow = performance.now(); lastRender = 0; frame(lastNow); }
+      cancelAnimationFrame(raf); raf = 0; clearTimeout(napTimer); napTimer = 0; napped = chain = false;
+      if (!pause) { lastNow = performance.now(); lastRender = 0; frame(lastNow, true); }
     },
     // 各阶段平均 GPU 毫秒（每帧平摊）；reset = 读完清零
     prof(reset) {
@@ -2906,6 +3047,9 @@ function create(canvas, opt = {}) {
       need = true;
     },
   };
+
+  // 会改帧率上限或模拟状态的对外接口都过一遍 poke（setFps 自己处理；只读的 dark / progress / stats / prof 不用）
+  for (const k of ['setTheme', 'setSky', 'scrub', 'resize', 'tilt', 'fluidSplat', 'tune', 'setParallax', 'set']) api[k] = poke(api[k]);
 
   /* ---------- 启动：等着色器在后台编完 ---------- */
   const list = Object.values(P).concat(FLP ? Object.values(FLP) : []);

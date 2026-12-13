@@ -36,6 +36,8 @@ export interface PromptEnv {
   // 外部记忆库的索引（external-memory.ts externalMemoryIndex）与这个工作区最近的会话（recent-sessions.ts）：排在记忆索引后面，
   // 建会话时定下，不随 World State 更新
   externalMemory?: string;
+  // 第 5 期：bridge 协作空间的共用记忆（collab-memory.ts collabMemorySection；World State 的 collabMemory 节，一轮开跑时现读）
+  collabMemory?: string;
   recentSessions?: string;
   // Deterministic workspace facts (profile, commands, test-map summary).
   // Rebuilt from files; unlike memory, this contains no model-authored claims.
@@ -227,6 +229,10 @@ export function describeWorldChange(section: WorldSection, value: string, was: s
         : "Debug mode is OFF now — the DEBUG MODE instructions given earlier (in the system prompt or an earlier update) no longer apply; just do the task.";
     case "jobs":
       return `Background jobs of this session that have finished: ${value}. Poll a job for its output if you have not yet.`;
+    case "collabMemory":
+      return value
+        ? `Shared memory of the collaboration space, current (replaces the Shared memory section of the system prompt):\n\n${value}`
+        : "This folder no longer has a shared collaboration memory — the Shared memory section of the system prompt no longer applies.";
     case "agents":
       return value ? `Custom sub-agent types changed — current list (replaces the Sub-agent types section):\n${value}` : "No custom sub-agent types are defined any more; research and coder still work.";
   }
@@ -345,6 +351,8 @@ ${skills}`);
   }
   const external = env.externalMemory?.trim();
   if (external) sections.push(`## External memory library\n${external}`);
+  const shared = env.collabMemory?.trim();
+  if (shared) sections.push(`## Shared memory (collaboration space)\n${shared}`);
   const recent = env.recentSessions?.trim();
   if (recent) sections.push(recent);
 

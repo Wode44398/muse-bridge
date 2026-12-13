@@ -51,6 +51,13 @@ export function handleOf(target) {
   return w ? w.dataset.selHandle : null;
 }
 
+// 长按落定后手指还没抬起的那一段：柄只是画出来，不接触摸。它的触摸范围正好垫在手指下面，浏览器这时做的
+// 长按命中会落在柄上、把焦点从正文挪走（编辑器开着键盘时一长按就失焦）
+export function passHandles(H, on) {
+  H.s.el.classList.toggle('pass', on);
+  H.e.el.classList.toggle('pass', on);
+}
+
 export function grab(H, which, on) {
   H.s.el.classList.toggle('grab', on && which === 's');
   H.e.el.classList.toggle('grab', on && which === 'e');

@@ -20,6 +20,7 @@
   import { glyph } from '../../lib/claudeIcons.js';
   import { t, tc } from '../../lib/i18n.js';
   import { unfold, fold, armToggle } from '../../lib/transitions.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   let { seg, live = false } = $props();
 
@@ -39,6 +40,8 @@
   $effect(() => { if (!pending && !userToggled) open = false; });
   let revising = $state(false);
   let menuOpen = $state(false);
+  const menuOn = $derived(menuOpen && pending);   // 卡在别处被答掉后下拉不再显示，那一层也跟着撤
+  $effect(() => { if (menuOn) return pushBackLayer(() => { menuOpen = false; }, { name: 'card-menu' }); });   // 系统返回先收这个下拉
 
   // —— 接受选项 ——
   const ACCEPT_LABEL = {

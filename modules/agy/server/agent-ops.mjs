@@ -202,9 +202,6 @@ async function send(ctx, args, env, kit) {
   const whenBusy = args.whenBusy || 'queue';
   let live = sid ? findGenBySession(key, sid) : null;
   if (live?.done) live = null;
-  if (live && whenBusy === 'steer') {
-    throw new kit.OpError('bad_args', 'Antigravity 不支持插进正在跑的这一轮', { hint: 'whenBusy 用 queue（这一轮结束后自动发）或 replace（停掉这一轮再发）' });
-  }
   if (live && whenBusy === 'replace') {
     try { live.abort.abort(); } catch {}
     await within(live.settled, 10_000);
@@ -221,15 +218,24 @@ async function send(ctx, args, env, kit) {
   if (args.model) body.agyModel = args.model;
   if (args.effort) body.agyThoughtLevel = args.effort;
   if (Array.isArray(args.attachments) && args.attachments.length) body.attachments = args.attachments.map(String).slice(0, 20);
-  if (live) body.queue = true;
+  // 在跑：steer = 插进这一轮（做完手头这一步就读到；还没到能收消息的那一步时路由自己改成排队），否则排队
+  if (live && whenBusy === 'steer') body.steer = true;
+  else if (live) body.queue = true;
 
   const r = await kit.internalRequest(env.identity, 'POST', '/api/chat', body, {
     until: (ev) => ev.type === 'session' || TERMINAL.has(ev.type), timeoutMs: 90_000,
   });
   if (!r.sse) {
     const j = r.json || {};
+    if (r.status === 200 && j.steered) {
+      return { sessionId: sid, status: 'steered', note: '已插进正在跑的这一轮（它做完手头这一步就读到）', next: 'chat.wait（agent:"agy"）等这一轮结束' };
+    }
     if (r.status === 200 && j.queued) {
-      return { sessionId: sid, status: 'queued', note: '这一轮结束后自动发出（排队的消息一条一轮，按先后）', next: '之后 chat.wait（agent:"agy"）等结果' };
+      return {
+        sessionId: sid, status: 'queued',
+        note: body.steer ? '这一轮还没到能收消息的那一步，插不进去，已改成排队：这一轮结束后自动发出' : '这一轮结束后自动发出（排队的消息一条一轮，按先后）',
+        next: '之后 chat.wait（agent:"agy"）等结果',
+      };
     }
     if (r.status === 200 && j.started && sid) {
       return (await waitAgyTurn(ctx, sid, args.wait || 0, env.signal)) || { sessionId: sid, status: 'running', next: 'chat.wait（agent:"agy"）等结果' };

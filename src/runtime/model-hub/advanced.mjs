@@ -151,11 +151,23 @@ export function cleanCompat(v, { strict = false } = {}) {
  * 兼容项的自动值（不覆盖时实际按什么跑）：顶层是 Claude 外接的默认 + 上游是官方 Anthropic 时那一套；
  * agents 里是某个 agent 自动值与顶层不同的项——dimensio 的提示缓存在 Anthropic 协议下不分上游默认开。
  */
-export function autoCompat({ official = false } = {}) {
-  const base = official
-    ? { promptCaching: true, stripBetas: false, slimBody: false, stripThinkingHistory: false, replayReasoning: false, maxTokensField: 'max_tokens' }
-    : { promptCaching: false, stripBetas: true, slimBody: true, stripThinkingHistory: false, replayReasoning: false, maxTokensField: 'max_tokens' };
-  return { ...base, agents: { dimensio: { promptCaching: true } } };
+export function autoCompat({ kind = '', upstream = '' } = {}) {
+  const base = { promptCaching: false, stripBetas: true, slimBody: true, stripThinkingHistory: false, replayReasoning: false, maxTokensField: 'max_tokens' };
+  return { ...base, ...hostCompat(kind, upstream), agents: { dimensio: { promptCaching: true } } };
+}
+
+/** 上游是 OpenAI 官方（含 Azure OpenAI）。 */
+export const isOpenAIOfficialHost = (h) => h === 'api.openai.com' || /\.openai\.azure\.com$/.test(String(h || ''));
+/**
+ * 按上游定的兼容项默认（用户在高级设置里改过的压在上面）：
+ *   官方 Anthropic：和官方预设一样开提示缓存、不精简请求体、转发 beta 头；
+ *   官方 OpenAI：GPT-5 起与 o 系列只认 max_completion_tokens（发 max_tokens 是 400，2026-12-11 实测 gpt-6.2-astra），老型号两个都认。
+ * upstream = 所有启用线路共同的主机（混挂不同主机时为空串，不套任何一家）。
+ */
+export function hostCompat(kind, upstream) {
+  if (kind === 'anthropic' && upstream === 'api.anthropic.com') return { promptCaching: true, slimBody: false, stripBetas: false };
+  if (kind === 'openai' && isOpenAIOfficialHost(upstream)) return { maxTokensField: 'max_completion_tokens' };
+  return {};
 }
 
 // 认得原生 Responses 接口的上游主机：自动时只有这几家透传，其余一律转换（中转站大多只有 Chat Completions，透过去就 404）

@@ -408,6 +408,21 @@ export function createVoiceRecorder({
     return smoothLevel;
   }
 
+  // 此刻的原始音量：线性 RMS（0..1），不放大、不平滑。sampleLevel 为了驱动一颗跟着声音胀缩的键，把音量放大并抹平了，
+  // 画成一格一格的波形会是一整块；要画波形的调用方（Codex 输入栏）取这个，自己决定怎么映射
+  function rawLevel() {
+    if (!active) return 0;
+    if (activeNativeBridge) {
+      // 原生桥给的是放大 3.8 倍并夹到 0.04..1 的值（VoiceRecorder.java），除回去
+      try { const lv = Number(activeNativeBridge.level?.()); return Number.isFinite(lv) ? clamp(lv, 0, 1) / 3.8 : 0; } catch { return 0; }
+    }
+    if (!analyser || !timeData) return 0;
+    analyser.getFloatTimeDomainData(timeData);
+    let sq = 0;
+    for (let i = 0; i < timeData.length; i++) sq += timeData[i] * timeData[i];
+    return Math.sqrt(sq / timeData.length);
+  }
+
   function recordEnvelopePoint(level) {
     if (active) envelope.push(clamp(Number(level) || 0.04, 0, 1));
   }
@@ -525,6 +540,7 @@ export function createVoiceRecorder({
     stop,
     cancel,
     sampleLevel,
+    rawLevel,
     recordEnvelopePoint,
     isActive: () => active,
   };

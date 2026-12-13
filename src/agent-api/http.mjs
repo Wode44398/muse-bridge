@@ -27,11 +27,34 @@ import './ops/index.mjs';
 const HEARTBEAT_MS = 10_000;
 const SLOW_GRACE_MS = 4_000;     // 慢操作这么久还没结果才先回 200 开始保活（快的照常带真实状态码）
 
+// 只在本机或局域网里才连得上的主机名：回环、私网 IPv4（10 / 172.16–31 / 192.168 / 169.254 / 100.64–127 CGNAT·Tailscale）、
+// IPv6 回环 / ULA / 链路本地、不带点的机器名、.local / .lan / .home.arpa。
+export function isLocalHost(host) {
+  const h = String(host || '').trim().toLowerCase();
+  if (!h) return true;
+  if (h.startsWith('[')) return /^\[(::1\]|f[cd][0-9a-f]{0,2}:|fe[89ab][0-9a-f]?:)/.test(h);
+  const name = h.replace(/:\d+$/, '');
+  const m = name.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    return a === 127 || a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return !name.includes('.') || /\.(local|lan|home\.arpa|localhost)$/.test(name);
+}
+
+// 写进给 agent 的地址（入口说明、手册链接、「复制给 agent 的说明」）用哪个 origin：请求走的是公网地址就照用
+// （备用线路 hk.<域> 也算）；走的是本机 / 局域网地址（在家用 192.168… 打开设置页）时，配了公网地址就换成公网的——
+// 云端 agent 连不到局域网。没配公网地址才退回请求地址。
+export function pickOrigin(host, proto, publicOrigin) {
+  if (host && !isLocalHost(host)) return proto + '://' + host;
+  return publicOrigin || (host ? proto + '://' + host : '');
+}
+
 function originOf(req) {
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
   const proto = String(req.headers['x-forwarded-proto'] || (req.socket && req.socket.encrypted ? 'https' : 'http')).split(',')[0].trim();
-  if (host && !/^(127\.|localhost|\[::1\])/.test(host)) return proto + '://' + host;
-  return PUBLIC_ORIGIN || (host ? proto + '://' + host : '');
+  return pickOrigin(host, proto, PUBLIC_ORIGIN);
 }
 
 function cors(res) {
@@ -186,6 +209,17 @@ export function handoffPrompt(origin, key) {
   ].join('\n');
 }
 
+// 同机 agent 实例（dimensio 的 harness）替它的某个会话发的请求：请求头 X-Bridge-Session 带那个会话的 id，读进 env.sessionId，
+// chat.send 据此把这次往来记成会话之间的调用（有来源信封、有回执，见 ops/chat.mjs）。只认实例凭据、而且实例名是已知的 agent——
+// 外部 agent 密钥 / 主令牌带了也不认（它们不是会话，不能冒充会话发消息）。
+const INSTANCE_AGENTS = new Set(['dimensio', 'agy', 'codex']);
+const HEADER_SID_RE = /^[A-Za-z0-9_-]{8,100}$/;
+function instanceSession(req, caller) {
+  if (!caller || !caller.instance || !INSTANCE_AGENTS.has(caller.instance)) return {};
+  const sid = String(req.headers['x-bridge-session'] || '').trim();
+  return HEADER_SID_RE.test(sid) ? { sessionId: sid } : {};
+}
+
 async function runOp(req, res, url, { name, caller, origin }) {
   const t0 = Date.now();
   const op = getOp(name);
@@ -209,6 +243,7 @@ async function runOp(req, res, url, { name, caller, origin }) {
     via: 'http', origin, identity: caller.identity, signal: ac.signal, requestId: randomUUID(),
     ...(caller.key ? { keyId: caller.key.id, keyLabel: caller.key.label } : {}),
     ...(caller.instance ? { instance: caller.instance } : {}),   // 同机 agent 实例（如 'dimensio'），操作可据此标来源
+    ...instanceSession(req, caller),
   };
 
   // 慢操作：过了宽限期还没结果，先回 200 再定期写空白保活（隧道 / 代理对 100 秒没字节的响应会掐）

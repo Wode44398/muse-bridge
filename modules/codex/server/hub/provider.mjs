@@ -14,6 +14,7 @@ import { registryDir } from '../pool/accounts.mjs';
 import { getAppServer, listAppServers, retireAppServer } from '../runtime/instances.mjs';
 import { touch, busy } from '../pool/hosts.mjs';
 import { buildHubCatalog, codexEfforts } from './catalog.mjs';
+import { cleanSpeeds, effectiveSpeed, speedSlug } from '../models/speed.mjs';
 import { codexInstalled } from '../runtime/binary.mjs';
 
 export const HUB_ID = 'hub';
@@ -103,7 +104,7 @@ export function hubServices(ctx) {
   return modelServices('codex').filter((s) => s.responsesUrl && (admin || s.members));
 }
 
-/** 给前端的模型中心目录：[{ service, name, logo, models:[{ id:'<服务>/<模型>', model, label, contextWindow?, efforts?, local?, loaded? }] }] */
+/** 给前端的模型中心目录：[{ service, name, logo, models:[{ id:'<服务>/<模型>', model, label, contextWindow?, efforts?, speeds?, local?, loaded? }] }] */
 export function hubCatalog(ctx) {
   return hubServices(ctx).map((s) => ({
     service: serviceTag(s), name: s.name, logo: s.logo || '',
@@ -113,6 +114,8 @@ export function hubCatalog(ctx) {
       // 只给 Codex 认得的强度名（off → none）：前端拿它当 Codex 的 effort 发
       ...(Array.isArray(m.efforts) ? { efforts: codexEfforts(m.efforts) } : {}),
       isDefault: m.id === s.defaultModel,
+      // 速度档（只官方 OpenAI 的服务有）：['fast'] / ['fast','ultrafast']，选择器据此出速度胶囊
+      ...(cleanSpeeds(m.speeds).length ? { speeds: cleanSpeeds(m.speeds) } : {}),
       // 本机模型（插件标了 local）：带上此刻加载没有，菜单行小字写「已加载 / 用时加载」
       ...(m.local ? { local: true, loaded: !!m.loaded } : {}),
     })),
@@ -144,6 +147,16 @@ export function hubRoute(ctx, { model }) {
   }
   touch(HUB_ID);
   return { accountId: HUB_ID, server: hubServer(), home: hubHome(), picked: 'hub', model: name };
+}
+
+/**
+ * 这一轮交给 hub 进程的型号名与生效的速度档：name = 「<服务>/<模型>」（已夹好的本体），want = 想要的档（任意写法）。
+ * 型号的 speeds 里没有这一档就往下就近（Ultrafast → Fast），一档都没有 = Standard。
+ * @returns {{ turnModel: string, tier: null|'fast'|'ultrafast' }}  turnModel = 本体或「本体@档」（hub/catalog.mjs 登记的隐藏别名）
+ */
+export function hubTurnModel(ctx, name, want) {
+  const tier = effectiveSpeed(want, resolveHubModel(name, ctx)?.spec?.speeds);
+  return { turnModel: speedSlug(name, tier), tier };
 }
 
 /** 模型中心会话的进程（会话操作、删除用）：成员还得有能用的模型中心服务，否则够不着。 */

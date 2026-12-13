@@ -6,10 +6,12 @@
   // 登录了且装了插件应用：扫一扫之后再一组应用（图标 + 名字），两种模式都有——单页模式没有主页，这是进应用的地方。
   // 账户不单列：从「设置」进（顶部账户卡）；退出登录 / 切换账号也都在设置 › 账户（要先确认，免误触）。
   // 由 ClaudePage 在页面级只挂一份（侧栏在中屏会同时渲染常驻列与隐藏抽屉两份，菜单不能跟着各挂一份）。
+  import { shownName as nameOf } from '../lib/profile.svelte.js';
   import { ui, me } from '../lib/state.svelte.js';
   import { openSettings } from '../lib/settingsNav.svelte.js';
   import { updateInfo } from '../lib/updateStore.svelte.js';
   import { pushBackLayer } from '../lib/nav.js';
+  import { goFrom } from '../lib/screenReturn.svelte.js';
   import { menuPop, menuNav, backdropOut } from '../lib/menuMotion.js';
   import { isOffline } from '../lib/server.js';
   import { t } from '../lib/i18n.js';
@@ -24,7 +26,7 @@
   const canScan = (() => { try { return isOffline() || matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
   const roleLabel = $derived(me.kind === 'admin' ? t('管理员') : me.kind === 'user' ? (me.tier === 'pro' || me.tier === 'full' ? t('完全信任用户') : t('普通用户')) : t('未登录'));
   const apps = $derived(me.kind === 'none' ? [] : pluginUi.apps);
-  const shownName = $derived(me.user || (me.kind === 'admin' ? 'admin' : ''));
+  const shownName = $derived(nameOf());
 
   const W = Math.min(272, window.innerWidth - 16);
   const left = $derived(Math.max(8, Math.min(anchor.left, window.innerWidth - W - 8)));
@@ -57,7 +59,7 @@
     </button>
   {/if}
   <div class="um-sep" role="separator"></div>
-  <button class="um-i" role="menuitem" onclick={() => pick(() => { if (isPageWindow() && canOpenPageInWindow()) openPageInWindow('files', { title: t('工作空间') }); else ui.screen = 'files'; })}><span class="ic" aria-hidden="true">&#xe072;</span><span class="um-l">{t('工作空间')}</span></button>
+  <button class="um-i" role="menuitem" onclick={() => pick(() => { if (isPageWindow() && canOpenPageInWindow()) openPageInWindow('files', { title: t('工作空间') }); else goFrom('files', () => { ui.screen = 'files'; }); })}><span class="ic" aria-hidden="true">&#xe072;</span><span class="um-l">{t('工作空间')}</span></button>
   {#if canScan && me.kind !== 'none'}
     <button class="um-i" role="menuitem" onclick={() => pick(() => { ui.pairScan = { mode: 'scan' }; })}><span class="ic svg" aria-hidden="true">{@html SCAN}</span><span class="um-l">{t('扫一扫登录网页版')}</span></button>
   {/if}

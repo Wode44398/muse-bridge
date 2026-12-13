@@ -90,7 +90,8 @@ const H = { authorization: `Bearer ${MASTER}`, 'content-type': 'application/json
 
 const adminId = { kind: 'admin', user: null };
 const admin = contextFor(adminId);
-const env = { via: 'mcp', identity: adminId };
+// 外部 agent 经 HTTP 调的那种（没有会话）：via 'mcp' 只属于会话里的进程内工具，不带会话 id 时 chat.send 会拒（caller-origin.mjs unboundSendMode）
+const env = { via: 'http', identity: adminId };
 const run = (op, args = {}) => callOp(admin, op, args, env);
 const codeOf = async (p) => { try { await p; return 'ok'; } catch (e) { assert.ok(e instanceof OpError, String(e?.stack || e)); return e.code; } };
 
@@ -389,7 +390,10 @@ test('agent 操作 agent:agy：发消息等结果、列表 / 搜索 / 读取、�
   assert.equal(running.status, 'running');
   const queued = await run('chat.send', { agent: 'agy', sessionId: sid, message: '排队这条' });
   assert.equal(queued.status, 'queued');
-  assert.equal(await codeOf(run('chat.send', { agent: 'agy', sessionId: sid, message: 'x', whenBusy: 'steer' })), 'bad_args');
+  // 插话（协作第 3 期 S0-c）：在跑的这一轮里插进去，不再报 bad_args
+  const steered = await run('chat.send', { agent: 'agy', sessionId: sid, message: '插一句 steer-me', whenBusy: 'steer' });
+  assert.equal(steered.status, 'steered');
+  assert.equal(steered.sessionId, sid);
   const ov = await run('overview');
   const agyOv = ov.agents?.find((x) => x.agent === 'agy');
   assert.ok(agyOv && agyOv.running.some((r) => r.sessionId === sid));

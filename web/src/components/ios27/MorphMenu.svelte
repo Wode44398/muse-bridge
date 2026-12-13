@@ -11,6 +11,10 @@
   //           展开后按住菜单可滑动换高亮、松手选中，按住时整块 LiquidStretch（1.02 + 远离锚点方向的拉伸）。
   //           neighbors（按钮旁边的同排玻璃按钮）：终态菜单会盖到的那几个，菜单边缘扫到时并进同一块液滴（SDF 平滑并集），
   //           缩成水滴流进菜单；收起时从退回的菜单边缘滴出来、回到原位，交接回原按钮并弹一下（同 GlassMenu 的交接）。
+  //           也可以给函数 (按钮) => 元素数组：每次量几何时现取（按下预热、空闲排练也算得到它们，外包范围和真展开一样大，
+  //           展开那一帧不用重建滤镜；给数组的话预热时多半还是空的）。
+  //           dripGlass：邻钮滴回来时，它自己的玻璃跟着符号一起按大小显出来（缺省照样稿：滴回来的一路只有实时水滴，交接那一下才换回按钮的玻璃）。
+  //           按钮底下是一片纯色时给（电脑工具栏）：实时玻璃没东西可折射、水滴又不带高光边，深色下几乎看不见，只剩符号悬着、交接时玻璃一下冒出来。
   //           样稿 bridge前端设计/液态玻璃组件样稿/顶栏融合菜单demo.html。只在实时液滴材质下有；退路材质照旧盖在上面。
   // 怎么动（长按）= 同库 GlassContextMenu（glass_context_menu.dart）的提交段：190ms 线性时间轴，t>0.12 起动作盘从靠手指那条边、
   //           手指横坐标处 0.4→1 放大（easeOutCubic）、透明度 ×3 淡入，压暗层 easeOut 走前 25%；收起 170ms：前 25% 里淡出并缩到 0.88，
@@ -54,12 +58,13 @@
   import { LIQUID, MorphGlass, sdfOf, cssShadow, smin, fuseSdf } from '../../lib/liquid/glass.js';
   import { warmAct, warmHold, onScreen } from '../../lib/liquid/warm.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   // flat：只要这套展开 / 收起的动作、不要玻璃材质（电脑端的纸面菜单）——不建折射滤镜，玻璃层只是个跟着形状走的空壳，
   //       底色、描边、投影由调用方经 class 给（:global(.xx .mm-glass) / .mm-shadow）。
   // radius：终态圆角（缺省 = kit 菜单的 34；纸面菜单按自己设计语言给小一些的）。
   // drift：J 形路径的漂移钳（缺省 = 样稿的 ±8）。内容多的自定义面板给 0：内容已经显形后整块再回位 8px，看着像抖了一下。
-  let { open = false, anchor = null, point = null, neighbors = [], onfuse, items = [], title = '', header = null, width = 250, flat = false, radius = 0, drift = 8, warmOn = '', onwarm, class: cls = '', onclose, children,
+  let { open = false, anchor = null, point = null, neighbors = [], onfuse, dripGlass = false, items = [], title = '', header = null, width = 250, flat = false, radius = 0, drift = 8, warmOn = '', onwarm, class: cls = '', onclose, children,
     onframe, dim = 0, dimRgb = '24, 21, 17', openSpring = null, sizeEase = null, steady = false } = $props();
   const ios = getContext('ios27');
   const dark = $derived(!!ios?.dark);
@@ -209,6 +214,8 @@
     return () => host.removeEventListener('pointerdown', h, { capture: true });
   });
   $effect(() => { const o = open; untrack(() => { if (o) openNow(); else closeNow(); wake(ctl); }); });
+  // 系统返回先收菜单。写在组件里而不是各调用方：这个菜单到处在用（主页入口、终端、文件、账户卡……），漏接一处就是「开着菜单按返回，底下的页先没了」
+  $effect(() => { if (open) return pushBackLayer(() => requestClose(), { name: 'menu' }); });
 
   // 触发按钮：玻璃按钮登记过渐隐 / 撞一下接口；别的元素直接改样式
   // fade(a, hit)：hit 明说接不接点按（收起途中按钮虽然还藏着，照样要接——再点一下就原路长回去）；不给就按看不看得见
@@ -297,7 +304,7 @@
     const nb = [];
     if (ctl.morph && !reduceMotion()) {
       const fF = sdfOf({ x: fx, y: fy, w: g.W, h: g.H, r: MR() });
-      for (const el of neighbors || []) {
+      for (const el of (typeof neighbors === 'function' ? neighbors(a) : neighbors) || []) {
         if (!el || el === a || !el.isConnected) continue;
         const nr = el.getBoundingClientRect();
         if (!nr.width || !nr.height) continue;
@@ -685,7 +692,8 @@
         const t = `translate(${(cx - hcx).toFixed(2)}px, ${(cy - hcy).toFixed(2)}px) scale(${sz.toFixed(4)})`;
         // 搭上的那一下：按钮自己的玻璃在前 20% 里交给液滴；符号跟着流进去、缩到 6 成就淡没，滴回来时晚一点才显出来
         // 收起途中它虽然还是一滴水，照样接点按（不然点它就漏到背后去了）
-        nf.fuse(n.s.t === 0 ? clamp((sz - .8) / .2, 0, 1) : 0, n.s.t === 0 ? clamp((sz - .6) / .35, 0, 1) : clamp((sz - .5) / .4, 0, 1), t, closing ? true : undefined);
+        const back = clamp((sz - .5) / .4, 0, 1);
+        nf.fuse(n.s.t === 0 ? clamp((sz - .8) / .2, 0, 1) : dripGlass ? back : 0, n.s.t === 0 ? clamp((sz - .6) / .35, 0, 1) : back, t, closing ? true : undefined);
       } else {
         const sz = n.s.x;
         nf.fuse(1, 1, Math.abs(sz - 1) > 1e-3 ? `scale(${sz.toFixed(4)})` : '');

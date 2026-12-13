@@ -258,3 +258,15 @@ function contextBase(identity) {
     claudeProjects: path.join(sys, 'claude-projects.json'),
   };
 }
+
+// 把 ctx 还原成身份（MCP 那条路没有请求可认，只有 ctx）。主机身份照原样；账号从账号库现拼（停用的拿不到）。
+export function identityOfCtx(ctx) {
+  if (!ctx) return null;
+  if (ctx.kind === 'admin') return { kind: 'admin', user: null };
+  if (ctx.kind === 'user') {
+    const id = userIdentity(ctx.user);
+    return id ? { ...id, sid: ctx.sid || '', loginAt: ctx.loginAt || 0 } : null;
+  }
+  return null;
+}
+

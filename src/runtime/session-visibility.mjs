@@ -15,7 +15,7 @@
 // 接口按以后能换成数据库来设计（C14）：调用方只用这里导出的函数，不直接读写这个文件。
 
 import path from 'node:path';
-import { readJson, writeJson } from '../jsonfile.mjs';
+import { readStore, writeStore, storeReadOk } from './system-store.mjs';
 import { SYSTEM_DIR } from '../config/index.mjs';
 import { normVisibility, parseSessionRef } from './principal.mjs';
 import { appendAudit } from './audit-log.mjs';
@@ -25,8 +25,10 @@ export const SESSION_VISIBILITY_FILE = path.join(SYSTEM_DIR, 'session-visibility
 let cache = null;   // 单进程独占写：内存为准，磁盘只是持久化
 function load() {
   if (cache) return cache;
-  const raw = readJson(SESSION_VISIBILITY_FILE, {});
-  cache = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const raw = readStore(SESSION_VISIBILITY_FILE, {});
+  // 读坏了不进缓存，下次重读；这期间写入由 writeStore 拒绝，不会把空表写回去
+  if (storeReadOk(SESSION_VISIBILITY_FILE) === false) return raw;
+  cache = raw;
   return cache;
 }
 
@@ -51,7 +53,7 @@ export function setSessionVisibility(ref, visibility, { actor = '', via = '' } =
   else bucket[r.sessionId] = v;
   if (Object.keys(bucket).length) data[r.owner] = bucket;
   else delete data[r.owner];
-  writeJson(SESSION_VISIBILITY_FILE, data, 2);
+  writeStore(SESSION_VISIBILITY_FILE, data, 2);
   appendAudit({ actor: actor || r.owner, via, action: 'session/visibility', target: r.owner, scope: r.owner, meta: { sessionId: r.sessionId, visibility: v } });
   return { ok: true, visibility: v, changed: true };
 }

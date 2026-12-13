@@ -12,12 +12,13 @@
   import DSelect from '../kit/DSelect.svelte';
   import DSwitch from '../kit/DSwitch.svelte';
   import DimensioSection from './DimensioSection.svelte';
+  import HarnessVersion from './HarnessVersion.svelte';
   import PoolFreeze from './PoolFreeze.svelte';
   import FrozenTag from '../../components/FrozenTag.svelte';
   import { isFrozenNow } from '../../lib/poolFreeze.svelte.js';
   import { loadPage } from '../../modules/pages.js';
   import { S as CS, changed, label as csLabel, options as csOptions, resetVal, setVal, val, valueLabel, visible } from '../../lib/claudeSettingsView.js';
-  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, setRouter, smartRouting, usageTone, whyText } from '../../lib/agentSettings.svelte.js';
+  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, setRouter, smartRouting, usageTone, visibleClaudeAccounts, whyText } from '../../lib/agentSettings.svelte.js';
   import { cs } from '../../lib/claudeSettings.svelte.js';
   import { pluginOn, prefs, savePrefs } from '../../lib/state.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
@@ -28,6 +29,7 @@
   const svgOf = (name, w = 1.6) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${SI[name] || ''}</svg>`;
   const id = $derived(D.sec.slice(3));
   const a = $derived(agentById(id));
+  const clAccounts = $derived(visibleClaudeAccounts());
   // 枚举项的控件：短的用分段，其余下拉（宽度照官方：一般 160，无关任务 220）
   const SEGMENTED = new Set(['worktreeBaseRef', 'attribution']);
   const SELECT_W = { newSessionPolicy: '220px', crossSessionInbound: '180px' };
@@ -83,9 +85,10 @@
     <!-- 脚注只留「号池里的令牌没生效」这类状态（apiKeyNote） -->
     <DGroup foot={apiKeyNote()}>
       <div class="pool" class:hl-line={D.fl('pool')}>
-        {#each ags.accounts as acc, i (acc.id)}
+        {#each clAccounts as acc, i (acc.id)}
           {@const u = ags.usage[acc.id]}
           {@const frz = isFrozenNow(acc)}
+          {@const canDelete = acc.hasToken ? ags.accounts.length > 1 : clAccounts.length > 1}
           <div class="drow prow" class:frozen={frz}>
             <div class="pmain">
               <div class="pname">
@@ -114,14 +117,14 @@
             <div class="pacts">
               {#if frz}<DButton size="sm" onclick={() => setAccountFreeze(acc, false)}>{t('解冻')}</DButton>
               {:else if !acc.active && !smartRouting()}<DButton size="sm" onclick={() => activateAccount(acc)}>{t('切到此号')}</DButton>{/if}
-              {#if ags.accounts.length > 1}<PoolFreeze {acc} name={accLabel(acc.label)} onfreeze={(ms) => setAccountFreeze(acc, true, ms)} onthaw={() => setAccountFreeze(acc, false)} />{/if}
+              {#if clAccounts.length > 1}<PoolFreeze {acc} name={accLabel(acc.label)} onfreeze={(ms) => setAccountFreeze(acc, true, ms)} onthaw={() => setAccountFreeze(acc, false)} />{/if}
               <span class="tools">
-                {#if ags.accounts.length > 1}
+                {#if clAccounts.length > 1}
                   <button class="ico-btn" disabled={i === 0} onclick={() => moveAccount(acc, -1)} title={t('上移')}>{@html svgOf('up', 1.8)}</button>
-                  <button class="ico-btn" disabled={i === ags.accounts.length - 1} onclick={() => moveAccount(acc, 1)} title={t('下移')}>{@html svgOf('down', 1.8)}</button>
+                  <button class="ico-btn" disabled={i === clAccounts.length - 1} onclick={() => moveAccount(acc, 1)} title={t('下移')}>{@html svgOf('down', 1.8)}</button>
                 {/if}
                 <button class="ico-btn" onclick={() => ag.openEditAcct(acc)} title={t('编辑账号')}>{@html svgOf('edit', 1.7)}</button>
-                {#if ags.accounts.length > 1}<button class="ico-btn danger" onclick={() => { ag.acctDel = acc; }} title={t('删除账号')}>{@html svgOf('trash', 1.7)}</button>{/if}
+                {#if canDelete}<button class="ico-btn danger" onclick={() => { ag.acctDel = acc; }} title={t('删除账号')}>{@html svgOf('trash', 1.7)}</button>{/if}
               </span>
             </div>
           </div>
@@ -137,7 +140,7 @@
   <DGroup label={t('撞上限额时')}>
     {@render crow('autoContinueOnLimit', 'climit')}
     {#if ags.poolOk}
-      <DRow title={t('额度用尽自动换号')} sub={ags.accounts.length < 2 ? t('号池里至少要有两个账号才用得上') : ''} highlight={D.fl('router')}>
+      <DRow title={t('额度用尽自动换号')} sub={clAccounts.length < 2 ? t('号池里至少要有两个账号才用得上') : ''} highlight={D.fl('router')}>
         {#snippet trailing()}<DSwitch checked={ag.routerOn} disabled={!ags.router || ags.routerBusy} onchange={(v) => setRouter({ enabled: v })} />{/snippet}
       </DRow>
       {#if ag.routerOn}
@@ -220,6 +223,10 @@
         <DSelect options={gen.markOpts} value={prefs.claudeMark} onchange={gen.onClaudeMark} width="170px" />
       </span>
     </div>
+    <div class="drow cr" class:hl={D.fl('tokrate')}>
+      <span class="cr-tx"><span class="cr-t">{t('运行速度')}<span class="pill">{t('这台设备')}</span></span><span class="cr-s">{t('状态行、子 agent 与工作流面板显示每秒输出 token 数（tok/s）')}</span></span>
+      <span class="cr-tr"><DSwitch checked={prefs.tokRate} onchange={(v) => { prefs.tokRate = v; savePrefs(); }} /></span>
+    </div>
     <div class="drow cr" class:hl={D.fl('clawd')}>
       <span class="cr-tx"><span class="cr-t">{t('桌宠 Clawd')}<span class="pill">{t('这台设备')}</span></span></span>
       <span class="cr-tr"><DSwitch checked={prefs.clawd.on} onchange={(v) => { prefs.clawd.on = v; savePrefs(); }} /></span>
@@ -293,6 +300,7 @@
     <DGroup label={t('安全')}>
       {#key clp.bypassAsk}{@render crow('allowBypass', 'cbypass')}{/key}
       {@render crow('allowAutoMode', 'cauto')}
+      {@render crow('allowMemberAutoMode', 'cmauto')}
     </DGroup>
     <!-- 调试（改进 harness 用，v558 起注册表就有、外壳漏渲染）：只给主机管理员 -->
     {#if visible('debugMode')}
@@ -327,6 +335,11 @@
 {/if}
 
 {#if !a && id !== 'claude' && id !== 'dimensio' && id !== 'codex'}<p class="note">{t('只有管理员能改这里')}</p>{/if}
+
+<!-- 运行组件：在用的版本、官方最新版、检查更新与更新（四家同一个组件，只给主机管理员）。{#key} 让切分区时换成那一家的 -->
+{#if a && a.runnable && ['claude', 'codex', 'agy', 'dimensio'].includes(id)}
+  {#key id}<HarnessVersion agent={id} highlight={D.fl('harness')} />{/key}
+{/if}
 
 <style>
   @import './kit.css';

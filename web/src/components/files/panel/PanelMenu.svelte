@@ -29,7 +29,7 @@
       // 收起途中又点开（菜单原路长回去）：内容还在眼前，不重播进场——重播会先整片消失再一行行出来
       const body = el.closest('.mm-body');
       if (body && body.style.visibility !== 'hidden' && +body.style.opacity > .4) return;
-      const rows = el.querySelectorAll('.pm-cap, .pm-q, .pm-band, .pm-list > *');
+      const rows = el.querySelectorAll('.pm-hero, .pm-cap, .pm-q, .pm-band, .pm-list > *');
       rows.forEach((r, i) => (mode === 'ctx'
         ? M.play(r, [{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: M.EA.out, delay: 36 + i * 14, fill: 'backwards' })
         : M.play(r, [{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: M.EA.out, delay: 150 + i * 16, fill: 'backwards' })));
@@ -39,6 +39,14 @@
 
 {#if view}
   <div class="pm" class:noic bind:this={el} role="menu" onpointerdowncapture={() => (armed = true)}>
+    {#if view.hero}
+      <div class="pm-hero-w">
+        <button type="button" role="menuitem" class="pm-hero" onclick={(e) => pick(e, view.hero)}>
+          <span class="ic">{@html view.hero.icon || ''}</span>
+          <span class="lb">{view.hero.label}{#if view.hero.detail}<small>{view.hero.detail}</small>{/if}</span>
+        </button>
+      </div>
+    {/if}
     {#if view.cap}<div class="pm-cap">{view.cap}</div>{/if}
     {#if view.quick?.length}
       <div class="pm-q">

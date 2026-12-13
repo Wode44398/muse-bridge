@@ -6,6 +6,8 @@ import { modelSupportsFast } from "./catalog.ts";
 import { getConfig, resolveConfig } from "./config.ts";
 
 // fast mode：开关开着且型号支持 → 请求体带 speed:"fast" + beta 头；其余情况两样都不带（不支持的型号带了必 400）。
+// 12-12 起全局设置是速度档（config.speed）：这里的「开关开着」= 想要的档是 Fast（或 Ultrafast，官方 Claude 往下就近按 Fast 发）。
+const asSpeed = (fast?: () => boolean) => (fast ? () => (fast() ? ("fast" as const) : ("standard" as const)) : undefined);
 
 const turn: Turn = {
   system: "s",
@@ -28,7 +30,7 @@ async function capture(model: string, fast?: () => boolean, baseUrl = "https://a
     return done.clone();
   }) as typeof fetch;
   try {
-    const adapter = createAnthropicAdapter({ provider: "anthropic", apiKey: "FAKE-key", model, baseUrl, fast });
+    const adapter = createAnthropicAdapter({ provider: "anthropic", apiKey: "FAKE-key", model, baseUrl, speed: asSpeed(fast) });
     for await (const _ of adapter.stream(turn)) void _;
   } finally {
     globalThis.fetch = originalFetch;
@@ -71,9 +73,30 @@ test("目录的 fast 表与 2026-10-14 实测一致", () => {
   assert.equal(modelSupportsFast("kimi", "k3"), false);
 });
 
-test("配置：fast 只收布尔值", () => {
-  assert.equal(resolveConfig(getConfig(), { fast: true }).fast, true);
-  assert.throws(() => resolveConfig(getConfig(), { fast: "yes" as unknown as boolean }), /fast must be/);
+test("配置：旧前端发的 fast 只收布尔值，换成速度档", () => {
+  const old = (v: unknown) => ({ fast: v }) as unknown as Parameters<typeof resolveConfig>[1];
+  assert.equal(resolveConfig(getConfig(), old(true)).speed, "fast");
+  assert.equal(resolveConfig(getConfig(), old(false)).speed, "standard");
+  assert.equal("fast" in resolveConfig(getConfig(), old(true)), false, "fast 不再进配置");
+  assert.throws(() => resolveConfig(getConfig(), old("yes")), /fast must be/);
+});
+
+test("想要 Ultrafast：官方 Claude 只有 Fast，往下就近按 Fast 发", async () => {
+  resetFastCooldown();
+  const originalFetch = globalThis.fetch;
+  let body: any;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body));
+    return done.clone();
+  }) as typeof fetch;
+  try {
+    const adapter = createAnthropicAdapter({ provider: "anthropic", apiKey: "FAKE-key", model: "claude-opus-5-5", baseUrl: "https://anthropic.test", speed: () => "ultrafast" });
+    for await (const _ of adapter.stream(turn)) void _;
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(body.speed, "fast");
+  assert.equal(body.model, "claude-opus-5-5", "Anthropic 不拼型号后缀");
 });
 
 // ── fast 自己的 429：当场按普通速度重发、退避一段时间、在对话里说一声 ─────────────────────────
@@ -91,7 +114,7 @@ async function runSeq(replies: Array<() => Response>, fast: () => boolean = () =
   }) as typeof fetch;
   const events: any[] = [];
   try {
-    const adapter = createAnthropicAdapter({ provider: "anthropic", apiKey: "FAKE-key", model: "claude-opus-5-5", baseUrl: "https://anthropic.test", fast });
+    const adapter = createAnthropicAdapter({ provider: "anthropic", apiKey: "FAKE-key", model: "claude-opus-5-5", baseUrl: "https://anthropic.test", speed: asSpeed(fast) });
     for await (const ev of adapter.stream(turn)) events.push(ev);
   } finally {
     globalThis.fetch = originalFetch;

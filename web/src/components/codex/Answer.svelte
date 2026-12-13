@@ -1,15 +1,16 @@
 <script>
   // 一轮的回答正文。在跑时只画宿主已经放出来的那截（turn.answer.slice(0, turn.shown)，按帧放字在 store/run），
   // 新字 260ms 从淡到实（lib/codex/thread/streamFade.js），旧字不随 markdown 重渲染再闪。
-  // 末尾那颗小球（.md.streaming 的 ::after）领着字走；开始回答的那一刻，工作记录顶上那颗沿弧线飞过来交接。
+  // 末尾那颗小球（.md.streaming 的 ::after）领着字走；开始回答的那一刻，前沿（Front）那颗贴着第一行滑过来交接
+  //（交接期间前沿给这里挂 data-hand，::after 先藏着）。跑完那颗球在最后一个字后面缩没，不是一下消失。
   // 只有末块随每批字重渲染（streamBlocks 把前面稳定的块切出去），长回答不会每帧整段重排。
   import { untrack } from 'svelte';
   import { renderMarkdown, renderStreamingMarkdown, streamBlocks } from '../../lib/md.js';
   import { streamFade } from '../../lib/codex/thread/streamFade.js';
-  import { handoff } from '../../lib/codex/thread/fx.js';
+  import { reduced } from '../../lib/codex/motion.js';
   import { codexMdClick } from '../../lib/codex/thread/links.js';
 
-  let { turn, sid = '', ball = null } = $props();
+  let { turn, sid = '' } = $props();
 
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
@@ -29,19 +30,23 @@
     return () => clearTimeout(id);
   });
 
-  // 交接只在你眼前从「没有字」到「有字」那一下发生（切回一条正在回答的线程时不重播）
-  const startedEmpty = untrack(() => !text);
-  let hand = $state(false);
-  function arrive(node) {
-    if (!startedEmpty || !untrack(() => turn.live) || document.visibilityState !== 'visible') return;
-    hand = true;
-    handoff(ball, node, () => { hand = false; });
-  }
+  // 跑完那一刻：末尾那颗球多留一下、缩没（退场短、加速）
+  let tail = $state(false);
+  let wasLive = untrack(() => turn.live);
+  $effect(() => {
+    const live = turn.live;
+    if (wasLive && !live) untrack(() => {
+      if (!text || reduced() || document.visibilityState !== 'visible') return;
+      tail = true;
+      setTimeout(() => { tail = false; }, 300);
+    });
+    wasLive = live;
+  });
 </script>
 
 {#if text && !dup}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="md answer" class:streaming={turn.live} class:wait={turn.live && (idle || turn.status !== 'write')} class:hand use:arrive use:streamFade={{ live: turn.live }} onclick={(e) => codexMdClick(e, sid)}>
+  <div class="md answer sel-text" class:streaming={turn.live} class:wait={turn.live && (idle || turn.status !== 'write')} class:tail-out={tail} use:streamFade={{ live: turn.live }} onclick={(e) => codexMdClick(e, sid)}>
     {#if blocks}{#each blocks as b, i (i)}{@html i === blocks.length - 1 ? renderStreamingMarkdown(b) : renderMarkdown(b)}{/each}{:else}{@html renderMarkdown(text)}{/if}
   </div>
 {/if}

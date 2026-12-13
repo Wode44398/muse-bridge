@@ -40,6 +40,7 @@ export function toHarnessProvider(s) {
     ...(typeof m.local === 'boolean' ? { local: m.local } : {}),
     ...(typeof m.loaded === 'boolean' ? { loaded: m.loaded } : {}),
     ...(Array.isArray(m.aliases) && m.aliases.length ? { aliases: [...m.aliases] } : {}),
+    ...(Array.isArray(m.speeds) && m.speeds.length ? { speeds: [...m.speeds] } : {}),   // 速度档（模型中心只在官方 OpenAI 服务上给），dimensio 按它出控件、拼 @fast / @ultrafast
     source: { contextWindow: 'user', maxOutput: 'user', vision: 'user', thinking: 'user' },
   }));
   return {

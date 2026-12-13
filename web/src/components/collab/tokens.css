@@ -1,0 +1,35 @@
+/* 通览自己的令牌。底子是正式版的「墨与象牙」（ios27/ink.css 的 --i-*，通览的根上同时挂 i27ink），
+   这里只补通览要的：卡的材质、状态环与「待用户处理」的三种颜色。四个分页共用的东西，不取任何一家的品牌色；
+   失败的红往冷里收（玫红），和 Clawd 的珊瑚色拉开，免得 Claude 的行看着像出错。
+   字体用全局的 --sans；等宽没有全局变量（只有 Codex 页与工作空间各自带一份），这里自带一份 --cv-mono。 */
+/* 详情卡变大的进度（GroupDetail 每帧写在外壳上，只有外壳自己的投影用）：注册成不继承——普通的自定义属性会继承，
+   每帧一改，卡里一两百个子元素都要跟着重算样式 */
+@property --dt-sh { syntax: "<number>"; inherits: false; initial-value: 0; }
+/* 详情卡整张的平滑圆角路径（GroupDetail 每帧写在外壳上，外壳自己的 clip-path 用）：同样不继承 */
+@property --dt-clip { syntax: "*"; inherits: false; }
+.collab-ink {
+  --cv-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", "PingFang SC", "Microsoft YaHei", monospace;
+  --pl-bg: rgba(247, 246, 242, .7); --pl-bg0: rgba(247, 246, 242, 0); --pl-rim: rgba(255, 255, 255, .62); --pl-hair: rgba(0, 0, 0, .06); --pl-drop: rgba(0, 0, 0, .14);
+  --ghost-ink: rgba(29, 27, 24, .72); --ghost-sh: none;
+  --c-run: rgba(29, 27, 24, .46); --c-seen: rgba(29, 27, 24, .2); --c-in: rgba(29, 27, 24, .8); --line: rgba(29, 27, 24, .15); --plate: rgba(29, 27, 24, .055);
+  --c-need: #d19a1c; --c-need-ink: #96680b;
+  --c-done: #3f7dc8; --c-done-ink: #2c66ae;
+  --c-err: #c63f52; --c-err-ink: #b3344a;
+  --drop: rgba(29, 27, 24, .66);
+  /* 通知块（一个项目组一块）与详情卡：玻璃画不出来时（没有 WebGPU）的磨砂底、卡边、投影；--nc-body 是块上第二行的字色；
+     --dt-tint 是详情卡变大后再厚的那一层，--dt-check 是计划里对勾的线色（画在 --c-in 的圆底上） */
+  --nc-bg: rgba(250, 249, 246, .66); --nc-peek1: rgba(250, 249, 246, .5); --nc-peek2: rgba(250, 249, 246, .32); --nc-peek-rim: rgba(0, 0, 0, .05);
+  --nc-drop: rgba(0, 0, 0, .1); --nc-body: rgba(29, 27, 24, .86); --dt-tint: rgba(250, 249, 246, .34); --dt-check: #f7f6f2;
+  font-family: var(--sans); -webkit-font-smoothing: antialiased;
+}
+.collab-ink.dark {
+  --pl-bg: rgba(27, 27, 29, .6); --pl-bg0: rgba(27, 27, 29, 0); --pl-rim: rgba(255, 255, 255, .1); --pl-hair: rgba(255, 255, 255, .08); --pl-drop: rgba(0, 0, 0, .36);
+  --ghost-ink: rgba(241, 236, 226, .8); --ghost-sh: 0 1px 10px rgba(0, 0, 0, .5);
+  --c-run: rgba(241, 236, 226, .62); --c-seen: rgba(241, 236, 226, .22); --c-in: rgba(241, 236, 226, .9); --line: rgba(241, 236, 226, .15); --plate: rgba(255, 255, 255, .07);
+  --c-need: #e9b949; --c-need-ink: #ecc15a;
+  --c-done: #7fb0ec; --c-done-ink: #8ebcf2;
+  --c-err: #f0677a; --c-err-ink: #f47f90;
+  --drop: rgba(241, 236, 226, .86);
+  --nc-bg: rgba(30, 30, 32, .56); --nc-peek1: rgba(52, 52, 56, .56); --nc-peek2: rgba(52, 52, 56, .36); --nc-peek-rim: rgba(255, 255, 255, .07);
+  --nc-drop: rgba(0, 0, 0, .28); --nc-body: rgba(241, 236, 226, .9); --dt-tint: rgba(26, 26, 28, .4); --dt-check: #1b1b1d;
+}

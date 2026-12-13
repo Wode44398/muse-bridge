@@ -6,7 +6,10 @@ import * as codexHist from '../codex-history.mjs';
 import * as codexProjects from '../codex-projects.mjs';
 import * as pool from '../pool/index.mjs';
 import { readLimits } from '../pool/limits.mjs';
-import { codexCtxOf } from './common.mjs';
+import { codexCtxOf, readJsonBody, replyJson } from './common.mjs';
+import { preloadThread } from '../threads/ops.mjs';
+import { prewarmNewThread } from '../agents/codex/spare.mjs';
+import { projectOf as chatProjectOf } from '../agents/codex/chat-entry.mjs';
 import { ownsThread, threadAccount, forgetThread } from '../ownership.mjs';
 import { forgetOwner } from '../agents/codex/adopt.mjs';
 import { generatedDir } from '../agents/codex/artifacts.mjs';
@@ -26,7 +29,8 @@ function streamArtifact(req, res, file, downloadName, download) {
     stat: st,
     name: downloadName || file,
     safeMime: true,
-    cacheControl: 'private, max-age=3600',
+    cacheControl: 'private, no-cache',   // 产物会被同名覆盖（重新渲染）：每次按 ETag 回源校验
+    validators: true,
     downloadName: downloadName || path.basename(file),
     download,
   });
@@ -101,6 +105,31 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     genSubscribe(gen, res);
   });
 
+  // 预热（前端打开新对话页、点开老会话、输入框获得焦点时打）：带 sessionId = 把老会话载进进程；不带 = 给这个项目备一条新线程。
+  // 立刻回，活在后台做；失败只记日志——预热不成，发消息时照常现建现载。
+  router.on('POST', '/api/codex/prewarm', async (req, res) => {
+    const ctx = codexCtx(req, res); if (!ctx) return;
+    const body = await readJsonBody(req, res); if (!body) return;
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.slice(0, 120) : '';
+    const pick = (v, max = 80) => (typeof v === 'string' && v ? v.slice(0, max) : null);
+    let job;
+    if (sessionId) {
+      if (!ownsThread(ctx, sessionId)) return replyJson(res, 404, { error: '没有这个会话' });
+      job = preloadThread(ctx, { session: sessionId });
+    } else {
+      const p = chatProjectOf(ctx, null, body.projectId);
+      if (p.error) return replyJson(res, p.status || 400, { error: p.error });
+      job = prewarmNewThread(ctx, {
+        cwd: p.project.path,
+        model: typeof body.codexModel === 'string' && body.codexModel.length <= 300 ? body.codexModel : null,
+        approval: pick(body.codexApproval, 20), sandbox: pick(body.codexSandbox, 30),
+        account: ctx.kind === 'admin' ? pick(body.codexAccount) : null,
+      });
+    }
+    job.catch((e) => console.log('[codex] 预热没做成：', e?.message || e));
+    replyJson(res, 202, { ok: true });
+  });
+
   router.on('POST', '/api/codex/stop', async (req, res) => {
     const ctx = codexCtx(req, res); if (!ctx) return;
     // 带 sessionId 只停那个会话；不带停最新一轮（老调用点）
@@ -137,6 +166,37 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
       res.writeHead(e?.status || 400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: e?.message || '无法创建项目' }));
     }
+  });
+
+  // 侧栏项目菜单与拖放排序（都只动项目表，不碰文件夹和线程记录）。成功都带回最新的项目表，前端直接换上。
+  const projReply = (res, ctx, extra = {}) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, ...extra, projects: codexProjects.listProjectsWithBranch(ctx.codexProjects) }));
+  };
+  const projFail = (res, e, fallback) => {
+    res.writeHead(e?.status || 400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e?.message || fallback }));
+  };
+  // 重命名：{ id, name }——只改显示名；name 留空 = 恢复成文件夹名
+  router.on('POST', '/api/codex/project/rename', async (req, res) => {
+    const ctx = codexCtx(req, res); if (!ctx) return;
+    let body; try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
+    try { projReply(res, ctx, { project: codexProjects.renameProject(ctx.codexProjects, body?.id, body?.name) }); }
+    catch (e) { projFail(res, e, '无法重命名项目'); }
+  });
+  // 移除：{ id }——从项目表里拿掉；它名下的线程留着，侧栏里按原来的项目名归成一组
+  router.on('POST', '/api/codex/project/delete', async (req, res) => {
+    const ctx = codexCtx(req, res); if (!ctx) return;
+    let body; try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
+    try { projReply(res, ctx, { deleted: !!codexProjects.deleteProject(ctx.codexProjects, body?.id) }); }
+    catch (e) { projFail(res, e, '无法移除项目'); }
+  });
+  // 排序：{ ids: [项目 id…] } 整表覆盖（只存显示顺序）
+  router.on('POST', '/api/codex/project/order', async (req, res) => {
+    const ctx = codexCtx(req, res); if (!ctx) return;
+    let body; try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
+    try { projReply(res, ctx, { order: codexProjects.setProjectOrder(ctx.codexProjects, body?.ids) }); }
+    catch (e) { projFail(res, e, '无法保存项目顺序'); }
   });
 
   router.on('GET', '/api/codex/session', (req, res, url) => {

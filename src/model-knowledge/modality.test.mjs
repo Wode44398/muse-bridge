@@ -52,6 +52,8 @@ const CASES = {
     ['gpt-4o-realtime-preview', 'other'], ['gpt-4o-mini-realtime-preview', 'other'], ['text-embedding-3-small', 'other'],
     ['text-embedding-3-large', 'other'], ['text-embedding-ada-002', 'other'], ['omni-moderation-latest', 'other'],
     ['text-moderation-latest', 'other'], ['computer-use-preview', 'other'],
+    ['gpt-live-1', 'other'], ['gpt-live-1.1', 'other'], ['gpt-live-1-mini', 'other'], ['gpt-live-transcribe', 'other'],
+    ['gpt-realtime-translate', 'other'], ['gpt-transcribe', 'other'], ['gpt-5-search-api-2025-10-14', 'text'],
   ],
   'Gemini API': [
     ['models/gemini-2.5-pro', 'text'], ['models/gemini-2.5-flash', 'text'], ['models/gemini-2.5-flash-lite', 'text'],

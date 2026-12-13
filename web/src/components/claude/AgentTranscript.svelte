@@ -22,10 +22,12 @@
   import { renderMarkdown } from '../../lib/md.js';
   import { onMdClick } from '../../lib/linkNav.js';
   import { toolTaskStatus } from '../../lib/taskModel.js';
-  import { modelLabel, mcpDisplayName, fmtCompact, fmtDurPanel } from '../../lib/toolVerbs.js';
+  import { mcpDisplayName, fmtCompact, fmtDurPanel } from '../../lib/toolVerbs.js';
+  import { cp, ensureCustomModels, agentModelName, agentEffortName } from '../../lib/claudeProviders.svelte.js';
   import { mergeEntries } from '../../lib/agentTranscript.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import { t } from '../../lib/i18n.js';
+  import { agentTps, fmtTps } from '../../lib/tokRate.js';
   import ClaudeLogo from '../ClaudeLogo.svelte';
   import ClaudeWorkingMark from '../ClaudeWorkingMark.svelte';
   import ClaudeSpriteMark from '../ClaudeSpriteMark.svelte';
@@ -55,7 +57,7 @@
   const liveEntries = $derived(!isWf && task && Array.isArray(task.entries) ? task.entries : []);
 
   // —— 磁盘转录（懒同步）——
-  const EMPTY = { key: '', state: 'idle', entries: [], model: '', prompt: '', offset: 0 };
+  const EMPTY = { key: '', state: 'idle', entries: [], model: '', effort: '', prompt: '', offset: 0 };
   let fetched = $state(EMPTY);
   let reqSeq = 0, inflight = false;
   const fkey = $derived(agentId && session.id ? session.id + ':' + agentId : '');
@@ -79,11 +81,20 @@
       if (inc && r && r.delta) {
         // 增量：没新行就什么都不换（免得列表白重渲染、滚动位置跳）
         const more = Array.isArray(r.entries) ? r.entries : [];
-        if (more.length) fetched = { ...cur, entries: mergeEntries(cur.entries, more), model: cur.model || r.model || '', offset };
-        else if (offset !== cur.offset) fetched = { ...cur, offset };
+        const nextModel = cur.model || r.model || '';
+        const nextEffort = cur.effort || r.effort || '';
+        if (more.length) fetched = { ...cur, entries: mergeEntries(cur.entries, more), model: nextModel, effort: nextEffort, offset };
+        else if (offset !== cur.offset || nextModel !== cur.model || nextEffort !== cur.effort) fetched = { ...cur, model: nextModel, effort: nextEffort, offset };
         return;
       }
-      fetched = { key, state: 'ok', entries: Array.isArray(r && r.entries) ? r.entries : [], model: (r && r.model) || '', prompt: (r && r.prompt) || '', offset };
+      fetched = {
+        key, state: 'ok',
+        entries: Array.isArray(r && r.entries) ? r.entries : [],
+        model: (r && (r.model || (r.meta && r.meta.model))) || '',
+        effort: (r && (r.effort || (r.meta && r.meta.effort))) || '',
+        prompt: (r && r.prompt) || '',
+        offset,
+      };
     } catch (e) {
       if (seq !== reqSeq) return;
       if (cur.key === key && cur.state === 'ok') return;   // 轮询失败一次：留着上次拉到的
@@ -107,7 +118,20 @@
   });
   const fx = $derived(fkey && fetched.key === fkey ? fetched : null);
   const entries = $derived(fx && fx.state === 'ok' && fx.entries.length ? fx.entries : liveEntries);
-  const model = $derived(isWf ? (agent.model || (fx ? fx.model : '')) : (task ? (task.model || (fx ? fx.model : '')) : ''));
+  const SHORT_ALIAS_RE = /^(?:opus|sonnet|haiku|fable|default|inherit)(?:\[[^\]]+\])?$/i;
+  const fxModel = $derived(fx ? String(fx.model || '').trim() : '');
+  const taskModel = $derived(task ? String(task.model || '').trim() : '');
+  const model = $derived.by(() => {
+    if (isWf) return agent.model || fxModel;
+    if (taskModel && !SHORT_ALIAS_RE.test(taskModel)) return taskModel;
+    if (fxModel && !/^(?:default|inherit)$/i.test(fxModel)) return fxModel;
+    return taskModel && !/^(?:default|inherit)$/i.test(taskModel) ? taskModel : '';
+  });
+  const servedModel = $derived(isWf ? (agent.servedModel || fxModel) : fxModel);
+  $effect(() => { if (!cp.modelsReady && (String(model || '').startsWith('custom:') || String(servedModel || '').startsWith('custom:'))) ensureCustomModels(); });
+  const modelText = $derived(model ? agentModelName(model, servedModel) : '');
+  const effort = $derived(isWf ? (agent.effort || (fx ? fx.effort : '')) : (task ? (task.effort || (fx ? fx.effort : '')) : ''));
+  const effortText = $derived(effort ? agentEffortName(effort) : '');
   const diskPrompt = $derived(fx && fx.state === 'ok' ? fx.prompt : '');
   const prompt = $derived(isWf ? (diskPrompt || agent.promptPreview || '') : (task ? (task.prompt || diskPrompt) : ''));
   // 只拿到 progress 帧的 400 字预览（排队中 / 转录还没拉到）且确实被截过：标出来，别让人以为这就是全文
@@ -207,6 +231,9 @@
     const parts = ['Agent', STATUS_WORD[status] || cap(status)];
     const tokens = isWf ? (agent.tokens || 0) : (task && task.usage ? task.usage.tokens : 0);
     if (tokens) parts.push(fmtCompact(tokens) + ' tokens');
+    // 运行速度（设置里开）：这个 agent 的平均输出速度（工作流 agent 取快照记录上的，子 agent 取任务上的）
+    const rv = prefs.tokRate ? agentTps(isWf ? agent.rate : task && task.rate) : 0;
+    if (rv) parts.push(fmtTps(rv) + ' tok/s');
     const tu = isWf ? (agent.toolCalls || 0) : (task ? (task.usage ? task.usage.toolUses : task.toolCount) : 0);
     if (tu) parts.push(tu + (tu === 1 ? ' tool use' : ' tool uses'));
     if (timeText) parts.push(timeText);
@@ -217,7 +244,7 @@
 </script>
 
 <div class="tr" bind:this={rootEl}>
-  {#if model}<p class="tr-model">Model <span class="t7">{modelLabel(model) || model}</span></p>{/if}
+  {#if modelText || effortText}<p class="tr-model">Model {#if modelText}<span class="t7">{modelText}</span>{/if}{#if modelText && effortText}&nbsp;·&nbsp;{/if}{#if effortText}<span class="t7">{effortText}</span>{/if}</p>{/if}
   {#if prompt}
     <section class="pv" aria-label={t('提示词')}>
       <div class="pv-head">

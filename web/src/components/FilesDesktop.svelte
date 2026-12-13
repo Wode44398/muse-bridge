@@ -17,19 +17,23 @@
   import { filterFilesByName, makeFileComparator, normalizeFileQuery } from '../lib/files-business.js';
   import { hasNativeWorkspaceDropImport, hasNativeWorkspaceOps, hasNativeWorkspaceRecent, hasPcDropImport, hasPcLocalFs, isNativeDesktop, nativeWorkspaceCreateFile, nativeWorkspaceInspect, nativeWorkspaceList, nativeWorkspaceLocations, nativeWorkspaceMkdir, nativeWorkspaceRecent, nativeWorkspaceRelease, nativeWorkspaceRename, nativeWorkspaceSearch, nativeWorkspaceTrash, onNativeWorkspaceChanged, serverOnThisMachine } from '../lib/nativeDesktop.js';
   import { onAgentFs, onAgentGoto, reportUi } from '../lib/uiReport.js';
-  import { drag } from '../lib/dragdrop.svelte.js';
+  import { drag, dropZone } from '../lib/dragdrop.svelte.js';
+  import { WS_FILE } from '../lib/fileDrag.js';
+  import { liquidPress } from '../lib/liquid/press.js';
   import { locale, t, tr } from '../lib/i18n.js';
   import { extOf, iconKindOf } from '../lib/fileKinds.js';
   import { fmtDur, loadSortPref, saveSortPref, watchMeta } from '../lib/fileGrid.js';
   import { fmtSize, kindOf } from '../lib/files/common.js';
+  import { notifyCrossWindowFs, shouldRefreshCloudFilesOnVisible } from '../lib/files/fsBroadcast.js';
   import { AiSend } from '../lib/files/aiSend.svelte.js';
   import { M } from '../lib/files/wsMotion.js';
   import { saveWsSession, takeWsSession, touchWsSession, claimInitialOpen } from '../lib/files/wsSession.js';
-  import { baseName, foldAbs, joinPath, normAbs, relUnder, splitAbs } from './files/desktop/fdLook.js';
+  import { baseName, foldAbs, folderIconHtml, joinPath, ln, normAbs, relUnder, splitAbs } from './files/desktop/fdLook.js';
   import { createListFlip, ghostIn, hitR } from './files/desktop/fdMotion.js';
   import { createFdCrumbs } from './files/desktop/fdCrumbs.svelte.js';
   import { createFdDirSizes } from './files/desktop/fdDirSizes.svelte.js';
   import { createFdLayout } from './files/desktop/fdLayout.svelte.js';
+  import { createFdLiquid } from './files/desktop/fdLiquid.svelte.js';
   import { createFdSelect } from './files/desktop/fdSelect.svelte.js';
   import { createFdThumbs } from './files/desktop/fdThumbs.svelte.js';
   import { createFdNav } from './files/desktop/fdNav.svelte.js';
@@ -73,12 +77,16 @@
     // hostChrome：宿主自带卡片标题行（放大 / 关闭）——工具栏不再摆「返回工作台」，收起只认宿主那颗 ✕，
     // 与工作台里其它卡片同一套手势；↑ 只管上一级。
     hostChrome = false,
+    // picker：宽屏「选择工作空间文件夹」弹窗形态——强制走服务端云端通道（含 Dimensio Projects），
+    // 不污染 workspace.view 与 wsSession，底部带确认栏（支持单击选中 / Ctrl+Enter / 拖拽文件夹到主钮）。
+    picker = false, pickerLocations = [], pickerRecents = [], ctaVerb = '', onPick = null, onClosePicker = null,
   } = $props();
   // P：本页状态与动作的视图（getter / setter 直通这里的 $state），交给拆出去的逻辑模块（files/desktop/*.svelte.js）
   // 与子组件（files/desktop/*.svelte）；模块各自的状态与动作建好后也挂到 P 上（expose），彼此都经 P 互相够得着。
   // 组件入参（embedded、theme、hostChrome…）在 P 上只给读口。
   const P = {
     get BASE() { return BASE; },
+    get absOfItem() { return absOfItem; },
     get absOk() { return absOk; },
     get ai() { return ai; },
     get anchorRel() { return anchorRel; }, set anchorRel(v) { anchorRel = v; },
@@ -87,16 +95,21 @@
     get barEl() { return barEl; }, set barEl(v) { barEl = v; },
     get bodyEl() { return bodyEl; }, set bodyEl(v) { bodyEl = v; },
     get busyLabel() { return busyLabel; }, set busyLabel(v) { busyLabel = v; },
+    get dark() { return dark; },
     get canDropImport() { return canDropImport; },
     get canPaste() { return canPaste; },
     get canRecent() { return canRecent; },
     get canUp() { return canUp; },
     get clipboard() { return clipboard; }, set clipboard(v) { clipboard = v; },
     get closeFloat() { return closeFloat; },
+    get confirmPick() { return confirmPick; },
+    get createPickDlg() { return createPickDlg; }, set createPickDlg(v) { createPickDlg = v; },
+    get ctaVerb() { return ctaVerb; },
     get curAbs() { return curAbs; },
     get curLoc() { return curLoc; },
     get cutSet() { return cutSet; },
     get dropOn() { return dropOn; }, set dropOn(v) { dropOn = v; },
+    get duplicateItem() { return duplicateItem; },
     get durOf() { return durOf; },
     get effSort() { return effSort; },
     get embedded() { return embedded; },
@@ -140,6 +153,8 @@
     get nativeFs() { return nativeFs; },
     get nativeOk() { return nativeOk; },
     get notify() { return notify; },
+    get onClosePicker() { return onClosePicker; },
+    get openCreatePick() { return openCreatePick; },
     get openPreview() { return openPreview; },
     get openRecent() { return openRecent; },
     get parentOf() { return parentOf; },
@@ -149,6 +164,9 @@
     get pcSide() { return pcSide; },
     get peekOn() { return peekOn; }, set peekOn(v) { peekOn = v; },
     get pendingUps() { return pendingUps; }, set pendingUps(v) { pendingUps = v; },
+    get pickDir() { return pickDir; },
+    get picker() { return picker; },
+    get pickerRecents() { return pickerRecents; },
     get prefs0() { return prefs0; },
     get query() { return query; }, set query(v) { query = v; },
     get recentItems() { return recentItems; }, set recentItems(v) { recentItems = v; },
@@ -158,6 +176,7 @@
     get renaming() { return renaming; }, set renaming(v) { renaming = v; },
     get rootEl() { return rootEl; }, set rootEl(v) { rootEl = v; },
     get rootLabel() { return rootLabel; },
+    get runCreatePick() { return runCreatePick; },
     get rowOf() { return rowOf; },
     get rows() { return rows; },
     get rowsEl() { return rowsEl; }, set rowsEl(v) { rowsEl = v; },
@@ -197,19 +216,23 @@
   setContext('ios27', { get dark() { return dark; }, ink: true });
 
   // —— 位置与数据通道 ——
-  const nativeOk = isNativeDesktop() && hasNativeWorkspaceOps();
+  const isPicker = untrack(() => !!picker);
+  const nativeOk = !isPicker && isNativeDesktop() && hasNativeWorkspaceOps();
   // 「这台电脑」：桌面客户端连的是远端服务端时，位置栏在服务器的位置之外再列一组本机授权过的文件夹
   // （壳的原生位置，同手机 App 的本地 SAF）——本机直接列目录、本地协议直读预览，字节不经过服务器。
   // 这组位置服务端不认识：分享链接 / 解压 / 零拷贝发给 AI 都没有，发给 AI 改成现读现传（lib/pcLocal.js）。
-  const pcOk = !nativeOk && isNativeDesktop() && hasPcLocalFs();
+  const pcOk = !isPicker && !nativeOk && isNativeDesktop() && hasPcLocalFs();
   const nativeAny = nativeOk || pcOk;
   const idLocId = nativeOk ? 'primary' : 'ws';   // 身份文件根所在的位置（桌面壳 primary＝服务端 vaultPath）
   // [{ id, name, kind:'native'|'cloud', root（云端 ws 作用域，''=身份根）, abs（根的绝对路径）, removable, hidden, pc（这台电脑）}]
   // 上次拿到的列表按形态缓存在 window 上：每次换会话侧栏都会重挂，进来即出、不晚一拍冒出侧栏。
   const LOC_LIST = (window.__bridgeFdLocList ||= { native: null, cloud: null, pc: null });
-  let locations = $state(nativeOk ? (LOC_LIST.native || []) : [...(LOC_LIST.cloud || []), ...((pcOk && LOC_LIST.pc) || [])]);
+  const mapPickerLocs = (arr) => (arr || []).filter((l) => l && l.id && l.path)
+    .map((l) => ({ id: l.id, name: l.name, kind: 'cloud', root: l.id === 'ws' ? '' : l.path, abs: l.path, removable: false }));
+  const initLocs = isPicker ? mapPickerLocs(untrack(() => pickerLocations)) : nativeOk ? (LOC_LIST.native || []) : [...(LOC_LIST.cloud || []), ...((pcOk && LOC_LIST.pc) || [])];
+  let locations = $state(initLocs);
   // 有起点时先不认任何位置：位置列表（含各根绝对路径）到齐、按路径落好位再说，免得先闪一下身份根
-  let locationId = $state(untrack(() => workspaceRoot) ? '' : idLocId);
+  let locationId = $state(untrack(() => workspaceRoot) ? '' : (isPicker ? (initLocs[0]?.id || 'ws') : idLocId));
   const curLoc = $derived(locations.find((l) => l.id === locationId) || null);
   // 列表没到之前 primary 先按原生算（独立分页老路，首屏不等位置列表）
   const nativeFs = $derived(nativeOk ? (curLoc ? curLoc.kind === 'native' : locationId === 'primary') : pcOk && curLoc?.kind === 'native');
@@ -219,8 +242,8 @@
   // 云端通道的作用域根（/api/files?ws=）：'' = 身份文件根
   const wsRoot = $derived(!nativeFs && curLoc?.kind === 'cloud' ? curLoc.root : '');
   const scopedTo = (url, root) => (root ? url + (url.includes('?') ? '&' : '?') + 'ws=' + encodeURIComponent(root) : url);
-  // 内嵌时预览留在侧栏（host='dock'），独立分页仍是全屏——影子包装，调用点零改动。
-  const openPreview = (list, idx, opts = {}) => openPreviewRaw(list, idx, { host: previewHost || (embedded ? 'dock' : 'app'), ...opts });
+  // 内嵌时预览留在侧栏（host='dock'），独立分页与选择器弹窗仍是全屏（压在弹窗 z:96 之上）
+  const openPreview = (list, idx, opts = {}) => openPreviewRaw(list, idx, { host: previewHost || (embedded && !picker ? 'dock' : 'app'), ...opts });
 
   // 本组件从头到尾拿 rel（根相对路径）当每一项的【主键】：选中、剪贴板、重命名、拖拽、
   // data-rel 全靠它。原生 IPC 每项自带 rel，云端 /api/files 只给 name（+ 搜索结果的 parent），
@@ -233,12 +256,13 @@
   });
 
   // 统一数据入口：上面这两条通道的唯一分叉处，其余代码只认 fs*。
-  // fresh：用户主动刷新时让主进程跳过列表缓存（云端通道本来就现拉）
+  // fresh：用户主动刷新时让主进程跳过列表缓存（云端通道本来就现拉）；云端写操作完成后广播给同源其它窗口重列
+  const cloudMut = (p, rel = '') => p.then((r) => { notifyCrossWindowFs({ rel, ws: wsRoot, source: 'user' }); return r; });
   const fsList = (p, fresh = false) => (nativeFs ? nativeWorkspaceList(p, locationId, fresh ? { fresh: true } : null) : api.files(p, wsRoot));
-  const fsMkdir = (p, name) => (nativeFs ? nativeWorkspaceMkdir(p, name, locationId) : api.mkdir(p, name, wsRoot));
-  const fsNewFile = (p, name) => (nativeFs ? nativeWorkspaceCreateFile(p, name, '', locationId) : api.newFile(p, name, wsRoot));
-  const fsRename = (rel, name) => (nativeFs ? nativeWorkspaceRename(rel, name, locationId) : api.renameFile(rel, name, wsRoot));
-  const fsRemove = (rel) => (nativeFs ? nativeWorkspaceTrash(rel, locationId) : api.deleteFile(rel, wsRoot));
+  const fsMkdir = (p, name) => (nativeFs ? nativeWorkspaceMkdir(p, name, locationId) : cloudMut(api.mkdir(p, name, wsRoot), p));
+  const fsNewFile = (p, name) => (nativeFs ? nativeWorkspaceCreateFile(p, name, '', locationId) : cloudMut(api.newFile(p, name, wsRoot), p));
+  const fsRename = (rel, name) => (nativeFs ? nativeWorkspaceRename(rel, name, locationId) : cloudMut(api.renameFile(rel, name, wsRoot), rel));
+  const fsRemove = (rel) => (nativeFs ? nativeWorkspaceTrash(rel, locationId) : cloudMut(api.deleteFile(rel, wsRoot), rel));
 
   // —— 核心状态 ——
   let mode = $state('browse');          // browse | recent
@@ -261,6 +285,7 @@
   let infoDlg = $state(null);
   let shareDlg = $state(null);
   let zipDlg = $state(null);            // 内置压缩选项 { rels, sub, name, format, level, formats, busy, note }
+  let createPickDlg = $state(null);     // 选择器：新建并直接选定 { name, parentLabel, busy, err }
   // 「发送给 AI」的状态与流程（lib/files/aiSend.svelte.js，与手机版共用）；素材怎么备见 aiMaterial / aiTextContent
   const ai = new AiSend({ kindOf, material: (it, direct) => P.aiMaterial(it, direct), readText: (it) => P.aiTextContent(it), toast: (m) => toast(m) });
   let busyLabel = $state('');
@@ -344,11 +369,12 @@
   const sideLocs = $derived(locations.filter((l) => !l.hidden));
   const srvSide = $derived(sideLocs.filter((l) => !l.pc));
   const pcSide = $derived(sideLocs.filter((l) => l.pc));
-  const showSide = $derived(nativeAny || locations.length > 1);
+  const showSide = $derived(nativeAny || locations.length > 1 || (picker && pickerRecents.length > 0));
   // 位置行的选中态：正停在会话目录时让给「会话目录」那一行，侧栏只亮一处
   const locOn = (loc) => locationId === loc.id && (mode === 'browse' || searching) && !atHome;
 
   expose(createFdLayout(P));
+  expose(createFdLiquid(P));
   expose(createFdSelect(P));
   expose(createFdCrumbs(P));
   expose(createFdDirSizes(P));
@@ -390,7 +416,7 @@
   const cutSet = $derived(clipboard?.mode === 'cut' && clipboard.locationId === locationId ? new Set(clipboard.rels) : new Set());
   const canPaste = $derived(Boolean(clipboard && clipboard.locationId === locationId && inBrowse));
   const listBusy = $derived(searching ? searchBusy : mode === 'recent' ? recentLoading : loading);
-  const anyDialog = $derived(Boolean(P.menu?.open || P.drop?.open || infoDlg || shareDlg || zipDlg || ai.item || renaming));
+  const anyDialog = $derived(Boolean(P.menu?.open || P.drop?.open || infoDlg || shareDlg || zipDlg || createPickDlg || ai.item || renaming));
   const selSize = $derived.by(() => { let n = 0; for (const r of rows) if (selected.has(r.rel)) n += r.isDir ? P.dirSizeOf(r)?.size || 0 : r.size || 0; return n; });
 
   expose(createFdThumbs(P));
@@ -456,6 +482,8 @@
   const goHomeDir = () => { if (!atHome) goAbs(homeAbs, { kind: pcOk ? 'cloud' : '' }); };
 
   let loadSeq = 0;
+  let lastCloudLoadAt = 0;
+  let lastCloudLoadFailed = false;
   async function load(p = path, { keepSel = false, fresh = false } = {}) {
     const my = ++loadSeq;
     loading = true;
@@ -464,6 +492,7 @@
       if (my !== loadSeq) return;   // 已被更新的导航替代（跨位置连点时旧结果别落进新位置）
       path = r.path ?? p;
       items = withRel(r.items, path); truncated = Boolean(r.truncated);
+      if (!nativeFs) { lastCloudLoadAt = Date.now(); lastCloudLoadFailed = false; }
       P.hydrateEager(items);
       if (keepSel) {
         const rels = new Set(items.map((x) => x.rel));
@@ -471,6 +500,7 @@
       }
     } catch (e) {
       if (my !== loadSeq) return;
+      if (!nativeFs) lastCloudLoadFailed = true;
       items = []; truncated = false; toast(t('加载失败：{reason}', { reason: tr(e.body?.error || e.message || '') }));
     }
     loading = false;
@@ -499,7 +529,15 @@
   }
   async function refreshLocations() {
     let list = null;
-    if (nativeOk) {
+    if (isPicker) {
+      if (pickerLocations?.length) {
+        list = mapPickerLocs(pickerLocations);
+      } else {
+        const srv = await api.projectLocations().catch(() => null);
+        list = mapPickerLocs(srv?.locations || []);
+      }
+      if (!list.length) list = [{ id: 'ws', name: t('工作空间'), kind: 'cloud', root: '', abs: '', removable: false }];
+    } else if (nativeOk) {
       try {
         const raw = (await nativeWorkspaceLocations()) || [];
         const abs = await Promise.all(raw.map((l) => nativeLocAbs(l.id)));
@@ -528,7 +566,7 @@
     // 临时位置（会话目录 + 往上漂出来的上级）不在服务端列表里，刷新时原样留着
     locations = [...list, ...locations.filter((l) => l.id === 'session' || /^abs:/.test(l.id))];
     // 当前位置没了（被移除 / 那个盘拔掉了）：回身份根。locationId 为空＝起点还在落位，不动它
-    if (locationId && !locations.some((l) => l.id === locationId)) { locationId = idLocId; mode = 'browse'; await load(''); }
+    if (locationId && !locations.some((l) => l.id === locationId)) { locationId = isPicker ? (list[0]?.id || 'ws') : idLocId; mode = 'browse'; await load(''); }
   }
   // 起点落位：没有绝对路径起点（独立分页 / 工作空间就在身份根里）＝身份根 + 相对路径，位置列表后台到；
   // 有起点＝等位置（含各根绝对路径）到齐，落进最深的那个位置；哪个都不含它就补一个临时位置。
@@ -547,12 +585,24 @@
       }
     }
     if (!workspaceRoot) {
-      if (!keep) refreshLocations();
+      if (!keep) await refreshLocations();
+      if (isPicker && !locationId) locationId = locations[0]?.id || 'ws';
       path = p0;
       return load(p0);
     }
     await refreshLocations();
     const hit = resolveAbs(joinPath(workspaceRoot, p0), pcOk ? 'cloud' : '');   // 会话目录在服务器上
+    if (isPicker) {
+      const loc = hit ? hit.loc : locations[0];
+      let rel = hit ? hit.rel : '';
+      locationId = loc?.id || 'ws';
+      if (rel) {
+        try { await api.files(rel, loc?.root || ''); }
+        catch { rel = ''; }
+      }
+      path = rel;
+      return load(rel);
+    }
     const loc = hit ? hit.loc : sessionLocFor(workspaceRoot);
     const rel = hit ? hit.rel : p0;
     locationId = loc.id; path = rel;
@@ -562,11 +612,11 @@
   onMount(() => {
     // initialPath：内嵌宿主指定的起始目录（工作台侧栏按会话工作空间挂载时用，相对 workspaceRoot）；
     // 没传才吃 ui.filesPath 那份一次性预置（独立分页老路）。
-    const preset = initialPath ?? ui.filesPath;
+    const preset = isPicker ? (initialPath ?? '') : (initialPath ?? ui.filesPath);
     const p0 = preset ?? '';
-    if (initialPath == null) ui.filesPath = null;
+    if (!isPicker && initialPath == null) ui.filesPath = null;
     // 独立分页、又没有指定去处：接上另一套外壳留下的现场；工作区文件卡刚卸下又挂上（同一个挂载键）也接着刚才
-    const keep = sessKey ? takeWsSession(sessKey) : standalone && preset == null ? takeWsSession() : null;
+    const keep = isPicker ? null : (sessKey ? takeWsSession(sessKey) : standalone && preset == null ? takeWsSession() : null);
     const first = startAt(p0, keep);
     // initialOpen：列表就位后自动打开指定文件的预览（产物卡「在工作区里打开」走它）。同一个定位目标只开一次（见 claimInitialOpen）
     if (initialOpen) Promise.resolve(first).then(() => {
@@ -606,30 +656,124 @@
   });
 
   // 云端通道：改由 agent 的 fs 事件驱动刷新（原生通道那条 watcher 在这儿不存在），
-  // 顺带上报当前目录，让 agent 的 workspace.view 知道用户在看哪儿——与手机版同一套。
+  // 顺带上报当前目录，让 agent 的 workspace.view 知道用户在看哪儿——选择器弹窗不上报、不被 goto 抢跳。
   $effect(() => {
-    if (nativeFs) return;
+    if (nativeFs || picker) return;
     reportUi({ files: { path, ws: wsRoot, query: q || '' } });
   });
   $effect(() => {
     if (nativeFs) return;
     let fsTimer = 0;
     const offFs = onAgentFs(() => { clearTimeout(fsTimer); fsTimer = setTimeout(() => load(path, { keepSel: true }), 350); });
-    // goto 的路径相对【身份文件根】：人在别的位置里时先换回身份根所在的位置
-    const offGoto = onAgentGoto((rootRel) => P.navTo({ locationId: idLocId, mode: 'browse', path: rootRel }));
-    return () => { clearTimeout(fsTimer); offFs(); offGoto(); };
+    const offGoto = picker ? () => {} : onAgentGoto((rootRel) => P.navTo({ locationId: idLocId, mode: 'browse', path: rootRel }));
+    // 云端通道没有本机 watcher：窗口从后台回到前台时按间隔（或上次失败）静默重列当前目录
+    const onVis = () => {
+      if (typeof document === 'undefined') return;
+      if (!shouldRefreshCloudFilesOnVisible({ hidden: document.hidden, loading, lastLoadedAt: lastCloudLoadAt, lastLoadFailed: lastCloudLoadFailed })) return;
+      if (lastCloudLoadFailed && workspaceRoot && !locationId) startAt(path);
+      else load(path, { keepSel: true });
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearTimeout(fsTimer);
+      offFs();
+      offGoto();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+    };
   });
 
   // 两套外壳共用的现场（lib/files/wsSession.js）：独立分页记一份，工作区文件卡带了挂载键的按键记；这台电脑的位置不记（那不是服务器上的路径）
-  const standalone = !untrack(() => embedded) && !untrack(() => workspaceRoot);
-  const sessKey = untrack(() => sessionKey);
+  const standalone = !untrack(() => embedded) && !untrack(() => workspaceRoot) && !isPicker;
+  const sessKey = untrack(() => (isPicker ? '' : sessionKey));
   function keepSession() {
-    if ((!standalone && !sessKey) || !curAbs || pcFs || mode !== 'browse') return;
+    if (isPicker || (!standalone && !sessKey) || !curAbs || pcFs || mode !== 'browse') return;
     saveWsSession({ abs: curAbs, names: [...selected].filter((rel) => parentOf(rel) === path).map((rel) => rel.split('/').pop()), top: rowsEl?.scrollTop || 0 }, sessKey);
   }
   $effect(() => { curAbs; selected; mode; untrack(keepSession); });
   // 带键的现场只认刚卸下的：卸载这一刻把时间戳挪过来（现场本身随走随记，已是最新）
-  $effect(() => () => touchWsSession(sessKey));
+  $effect(() => () => { if (sessKey) touchWsSession(sessKey); });
+
+  // —— 宽屏选择器：选定目标 / 新建并选定 / 同目录副本 / 拖到底栏主钮 ——
+  const defaultWsAbs = $derived(locations.find((l) => l.id === 'ws')?.abs || '');
+  const absOfItem = (it) => {
+    if (!it) return '';
+    const base = curLoc?.abs || defaultWsAbs;
+    return base ? joinPath(base, it.rel) : '';
+  };
+  const pickTarget = $derived.by(() => {
+    if (!picker) return null;
+    if (selected.size === 1) {
+      const only = rowOf([...selected][0]);
+      if (only?.isDir) {
+        const abs = absOfItem(only);
+        const relDisp = rootLabel + (only.rel ? ' / ' + only.rel.split('/').join(' / ') : '');
+        return { name: only.name, abs, displayPath: absOk ? abs : relDisp, isSelected: true };
+      }
+    }
+    const nm = segs.length ? segs[segs.length - 1] : rootLabel;
+    const relDisp = rootLabel + (path ? ' / ' + path.split('/').join(' / ') : '');
+    return { name: nm, abs: curAbs, displayPath: absOk ? curAbs : relDisp, isSelected: false };
+  });
+  function pickDir(it) {
+    if (!it?.isDir) return;
+    const abs = absOfItem(it);
+    if (abs) onPick?.(abs);
+  }
+  function confirmPick() {
+    if (pickTarget?.abs) onPick?.(pickTarget.abs);
+  }
+  function openCreatePick() {
+    if (!inBrowse) return;
+    const relDisp = rootLabel + (path ? ' / ' + path.split('/').join(' / ') : '');
+    createPickDlg = { name: '', parentLabel: absOk ? curAbs : relDisp, busy: false, err: '' };
+  }
+  async function runCreatePick() {
+    const d = createPickDlg;
+    if (!d || d.busy) return;
+    const name = d.name.trim();
+    if (!name) return;
+    if (/[\\/]/.test(name) || name === '.' || name === '..') { d.err = t('文件夹名不能包含斜杠或点路径'); return; }
+    d.busy = true; d.err = '';
+    const dir = path;
+    try {
+      await fsMkdir(dir, name);
+    } catch (e) {
+      d.busy = false;
+      d.err = tr(e?.body?.error || e?.message) || t('新建失败');
+      return;
+    }
+    const base = curLoc?.abs || defaultWsAbs;
+    const targetAbs = base ? joinPath(base, dir ? dir + '/' + name : name) : '';
+    createPickDlg = null;
+    if (targetAbs) onPick?.(targetAbs);
+    else await load(dir);
+  }
+  async function duplicateItem(it) {
+    if (!it || nativeFs) return;
+    const destDir = parentOf(it.rel);
+    toast(t('正在创建副本…'));
+    try {
+      const r = await api.copyFile(it.rel, destDir, wsRoot);
+      await refresh();
+      toast(t('已创建副本「{name}」', { name: r?.name || it.name }));
+    } catch (e) {
+      toast(t('创建副本失败：{reason}', { reason: tr(e?.body?.error || e?.message || '') }));
+    }
+  }
+  const pickFootZone = {
+    key: 'fd-pick-foot',
+    effect: 'send',
+    get disabled() { return !picker; },
+    label: (p) => (p?.items?.[0]?.name ? t('选定「{name}」', { name: p.items[0].name }) : ctaVerb || t('选为工作空间')),
+    accept: (p) => p?.type === WS_FILE && p.items?.length === 1 && !!p.items[0]?.isDir && p.ctx?.origin === 'cloud',
+    drop: (p) => {
+      const it = p.items?.[0];
+      if (!it?.isDir) return;
+      const base = p.ctx?.ws || defaultWsAbs || curLoc?.abs || '';
+      const abs = base ? joinPath(base, it.rel) : '';
+      if (abs) onPick?.(abs);
+    },
+  };
   let scrollRaf = 0;
   function onScroll() {
     P.syncEdge();
@@ -748,28 +892,70 @@
 <svelte:window onkeydown={P.onKey} />
 
 <!-- 根节点是这一页所有玻璃的「底」：实时玻璃（菜单、透镜）和它们的装饰层平铺在这里面，中间不再隔层叠上下文 -->
-<div class="fd-root wsk {dark ? 'dark fi-dark' : 'fi-light'}" class:embedded class:noside={!P.sideShown}
-  class:modal={anyDialog || !!P.ql} class:dragging={drag.on && P.liftRels.size > 0} class:marquee={P.marquee}
+<div class="fd-root wsk {dark ? 'dark fi-dark' : 'fi-light'}" class:embedded class:fd-picker={picker} class:noside={!P.sideShown}
+  class:modal={anyDialog || !!P.ql} class:dragging={drag.on && P.liftRels.size > 0} class:marquee={P.marquee} class:fusing={P.fuseN > 0} class:mopen={!!P.drop?.open}
   data-view={view} data-w={P.wTier || undefined} bind:this={rootEl} role="presentation"
   oncontextmenu={(e) => e.preventDefault()} oncontextmenucapture={P.reMenu}>
-  <!-- 侧栏：通用（会话目录 / 最近）+ 位置。无论挂在哪个会话、起点在哪个盘，都是同一份全盘位置。窄了自动收起，入口挪到工具栏上的位置下拉 -->
-  {#if showSide}
-    <FdSide {P} />
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="fd-split" class:off={!P.sideShown} onpointerdown={(e) => P.splitDown(e, 'side')} ondblclick={() => P.splitReset('side')}></div>
-  {/if}
+  {#if picker}
+    <div class="fd-pick-stage">
+      {#if showSide}
+        <FdSide {P} />
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="fd-split" class:off={!P.sideShown} onpointerdown={(e) => P.splitDown(e, 'side')} ondblclick={() => P.splitReset('side')}></div>
+      {/if}
+      <div class="fd-paper">
+        <section class="fd-main" bind:this={mainEl}>
+          <FdList {P} {onScroll} />
+          <FdToolbar {P} />
+          <FdStatus {P} />
+        </section>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="fd-split" class:off={!P.peekShown} onpointerdown={(e) => P.splitDown(e, 'peek')} ondblclick={() => P.splitReset('peek')}></div>
+        <FdPeek {P} />
+      </div>
+    </div>
+    <footer class="fd-pick-foot">
+      <div class="fd-pick-tgt">
+        <span class="fd-pick-ic">{@html folderIconHtml(pickTarget?.name || '', 24)}</span>
+        <div class="fd-pick-tx">
+          <div class="fd-pick-nm">
+            <b>{pickTarget?.name || rootLabel}</b>
+            <span class="fd-pick-tag">{pickTarget?.isSelected ? t('已选文件夹') : t('当前目录')}</span>
+          </div>
+          <div class="fd-pick-path" title={pickTarget?.displayPath || ''}>{pickTarget?.displayPath || ''}</div>
+        </div>
+      </div>
+      <div class="fd-pick-acts">
+        <button type="button" class="fd-pick-btn sub-create" disabled={!inBrowse} use:liquidPress title={t('新建并选定…')} onclick={openCreatePick}>
+          {@html ln('folderAdd', 15)}<span>{t('新建并选定…')}</span>
+        </button>
+        <button type="button" class="fd-pick-btn" use:liquidPress onclick={() => onClosePicker?.()}>{t('取消')}</button>
+        <button type="button" class="fd-pick-btn prom" class:hot={drag.on && !drag.phase && drag.overKey === 'fd-pick-foot'}
+          disabled={!pickTarget?.abs} use:liquidPress use:dropZone={pickFootZone} onclick={confirmPick}>
+          {@html ln('folderCheck', 15, 1.9)}<span>{ctaVerb || t('选为工作空间')}</span><kbd>Ctrl+↵</kbd>
+        </button>
+      </div>
+    </footer>
+  {:else}
+    <!-- 侧栏：通用（会话目录 / 最近）+ 位置。无论挂在哪个会话、起点在哪个盘，都是同一份全盘位置。窄了自动收起，入口挪到工具栏上的位置下拉 -->
+    {#if showSide}
+      <FdSide {P} />
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="fd-split" class:off={!P.sideShown} onpointerdown={(e) => P.splitDown(e, 'side')} ondblclick={() => P.splitReset('side')}></div>
+    {/if}
 
-  <div class="fd-paper">
-    <!-- 主区里的先后就是叠放的先后：列表 → 滚动边缘效果 → 表头 → 工具栏 → 状态栏（容器都不带 z-index） -->
-    <section class="fd-main" bind:this={mainEl}>
-      <FdList {P} {onScroll} />
-      <FdToolbar {P} />
-      <FdStatus {P} />
-    </section>
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="fd-split" class:off={!P.peekShown} onpointerdown={(e) => P.splitDown(e, 'peek')} ondblclick={() => P.splitReset('peek')}></div>
-    <FdPeek {P} />
-  </div>
+    <div class="fd-paper">
+      <!-- 主区里的先后就是叠放的先后：列表 → 滚动边缘效果 → 表头 → 工具栏 → 状态栏（容器都不带 z-index） -->
+      <section class="fd-main" bind:this={mainEl}>
+        <FdList {P} {onScroll} />
+        <FdToolbar {P} />
+        <FdStatus {P} />
+      </section>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="fd-split" class:off={!P.peekShown} onpointerdown={(e) => P.splitDown(e, 'peek')} ondblclick={() => P.splitReset('peek')}></div>
+      <FdPeek {P} />
+    </div>
+  {/if}
 
   <FdMenus {P} />
   <FdQuickLook {P} />

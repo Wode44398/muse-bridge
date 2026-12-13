@@ -49,7 +49,7 @@ import { isCustomModelId, resolveSubagentModel } from './claude-providers.mjs';
 import { isAutoModel, resolveAuto, applyAutoTarget } from './model-ratings.mjs';
 import { providersProxyBase, ownerOfRouteToken } from './claude-providers-proxy.mjs';
 import { Transform } from 'node:stream';
-import { seamlessActive, proxyRouting, leaveIfBlocked, noteLimitHit, onRouterSettings, dispatchPick, dispatchBound, dispatchSessionAccount, dispatchBegin, dispatchEnd, dispatchUsage, dispatchReadings, dispatchLimitHit } from './account-router.mjs';
+import { seamlessActive, proxyRouting, leaveIfBlocked, noteLimitHit, onRouterSettings, dispatchPick, dispatchBound, dispatchSessionAccount, dispatchPreviewAccount, dispatchBegin, dispatchEnd, dispatchUsage, dispatchReadings, dispatchLimitHit } from './account-router.mjs';
 import { loginToken, bucket } from './account-usage.mjs';
 import { applyProbedLimits, noteFiveHourPresence, noteUpgradePaths, accountStatus } from './status.mjs';
 
@@ -379,13 +379,19 @@ export function sessionAccount(sid) {
 // fallback：认不出时退回的号（默认激活号；在跑的轮传本轮起跑时的号）。
 // withLabel：带号名——只给管理员（号池是部署方的），号池里不止一个号才有意义；
 // 代理开着却认不出这个会话的号时不报，智能分派下激活号只是兜底，报出来反而误导。
-export function sessionLimitsView(sid, { fallback = '', withLabel = false } = {}) {
-  const known = sessionAccount(sid);
+// model：输入框里现在选的模型（12-06 维护者：新对话也要直接显示「按这个模型会分到的号」）。智能分派下按会话 + 模型家族认号——
+// 这个家族在本会话绑过号就是它，没绑过（新对话、刚换了模型）就预估一次落位（dispatch.preview，只读）；predicted 标出是预估。
+// 自定义 API 模型不走号池，不预估。sid 可以空（新对话还没有会话 id）。
+export function sessionLimitsView(sid, { fallback = '', withLabel = false, model = '' } = {}) {
+  let known = '', predicted = false;
+  const pv = model && !isCustomModelId(model) ? dispatchPreviewAccount(sid, model) : null;
+  if (pv) { known = pv.acct; predicted = !pv.bound; }
+  else if (sid) known = sessionAccount(sid);
   const account = known || fallback || activeAccountId();
   let label = '';
   if (withLabel && (known || !proxyRouting())) {
     const list = listAccounts();
     if (list.length >= 2) label = (list.find((a) => a.id === account) || {}).label || '';
   }
-  return { sessionId: sid, account, ...(label ? { label } : {}), ...accountStatus(account) };
+  return { sessionId: sid || '', account, ...(label ? { label } : {}), ...(predicted ? { predicted: true } : {}), ...(model ? { model } : {}), ...accountStatus(account) };
 }

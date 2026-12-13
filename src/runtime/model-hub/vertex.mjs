@@ -37,9 +37,14 @@ async function accessToken() {
   return t.token;
 }
 
+export async function vertexAccessToken() {
+  return accessToken();
+}
 export const vertexProject = () => VERTEX_PROJECT;
 export const vertexConfigured = () => !!VERTEX_PROJECT;
-const host = (loc) => (loc === 'global' ? 'https://aiplatform.googleapis.com' : `https://${loc}-aiplatform.googleapis.com`);
+export const vertexLocation = () => VERTEX_LOCATION || 'global';
+export const vertexHost = (loc) => (loc === 'global' ? 'https://aiplatform.googleapis.com' : `https://${loc}-aiplatform.googleapis.com`);
+const host = vertexHost;
 
 // —— 思维签名 ——
 const sigs = new Map();   // tool_call id → 签名（插入序 = 新旧序）

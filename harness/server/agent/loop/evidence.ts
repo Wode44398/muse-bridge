@@ -8,6 +8,7 @@ import type { ToolRunResult } from "../../tools/types.ts";
 import { noteKnowledgeEdit } from "../../knowledge-service.ts";
 import { MAX_MEMORY_AUDIT_NUDGES, MAX_VERIFICATION_AUDIT_NUDGES } from "./limits.ts";
 import { clipDetail } from "./outcomes.ts";
+import { bashOwnEdits } from "./own-edits.ts";
 
 // V2（#21）：只改了文档类文件（.md、.txt、图片…）不进验证门禁——没有可执行的东西可验。
 const DOC_EXT_RE = /\.(?:md|markdown|mdx|txt|rst|adoc|asciidoc|org|csv|tsv|log|png|jpe?g|gif|webp|ico|bmp)$/i;
@@ -18,9 +19,61 @@ export const touchesCode = (files: Iterable<string>): boolean => [...files].some
 // 两路信号：① 调用自己报的——coder / Workflow 的 editedFiles、Bash 命令里明确写的路径（按调用的时刻记，与验证的
 // 先后关系是准的）；② 影子 git：这一轮开跑时的快照到现在，工作区改了哪些文件（有会话、开着检查点时才有；
 // 兜住 npm run format、脚本生成这类看不出写了什么的）。
-export function noteToolEdits(state: AgentState, call: { name: string; args: Record<string, unknown> }, res: ToolRunResult): void {
-  const paths = [...(res.editedFiles ?? []), ...(state.toolMap.get(call.name)?.permissionView?.(call.args)?.edits ?? [])];
-  if (!paths.length) return;
+type EditCall = { id?: string; name: string; args: Record<string, unknown> };
+
+/**
+ * 这次调用【自己】改的文件（绝对路径、去重）：共用记忆回执的口径（AgentState.ownEdits 的来源）——成功的 Edit / Write 的目标、工具与
+ * 子 agent 报上来的（editedFiles、createdFiles）、工具的写目标视图（permissionView 的 edits）；Bash 那一路剔掉只改属性的、只改时间戳的
+ * touch（own-edits.ts bashOwnEdits——它会取走 notePreRun 记的那一笔，一次调用只能算一回）。解析不了 / 工作区外解析会拒的不算。绝不抛。
+ */
+export function toolOwnEdits(state: AgentState, call: EditCall, res: ToolRunResult): string[] {
+  const out = new Set<string>();
+  try {
+    const viewEdits = call.name === "Bash" ? [] : (state.toolMap.get(call.name)?.permissionView?.(call.args)?.edits ?? []);
+    const raw = call.name === "Bash" ? [...(res.editedFiles ?? []), ...bashOwnEdits(state, call)] : [...(res.editedFiles ?? []), ...viewEdits];
+    if ((call.name === "Edit" || call.name === "Write") && res.ok && call.args.path) raw.push(String(call.args.path));
+    raw.push(...(res.createdFiles ?? []));
+    for (const p of raw) {
+      try {
+        out.add(state.ctx.sandbox.resolve(p));
+      } catch {
+        /* 工作区外 / 解析不了 */
+      }
+    }
+  } catch {
+    /* 只是记账 */
+  }
+  return [...out];
+}
+
+// 转报子 agent 改动的工具：子 agent 自己的工具在写完那一刻已经即时报过（它们的 ownEditSink 转给父会话），这里再报时刻就晚了
+const RELAYS_SUBAGENT_EDITS = new Set(["Agent", "Workflow"]);
+
+/**
+ * 第 5 期复核三：工具返回的那一刻（agent/loop.ts，并行的一批里各自在自己完成时调，不等整批），算出这次调用自己改的文件，交给
+ * AgentState.ownEditSink（共用记忆的即时回执，collab-memory.ts collabMemoryLive）。返回算出的列表——后面 noteToolEdits 直接用它
+ * （Bash 的 touch 那一笔只能取一次）。绝不抛。
+ */
+export function ownEditsNow(state: AgentState, call: EditCall, res: ToolRunResult, startAt: number): string[] {
+  const doneAt = Date.now();
+  const own = toolOwnEdits(state, call, res);
+  if (own.length && state.ownEditSink && !RELAYS_SUBAGENT_EDITS.has(call.name)) {
+    try {
+      state.ownEditSink(own, { startAt, doneAt });
+    } catch {
+      /* 回执出错不影响这一轮 */
+    }
+  }
+  return own;
+}
+
+export function noteToolEdits(state: AgentState, call: EditCall, res: ToolRunResult, ownPrecomputed?: string[]): void {
+  const viewEdits = state.toolMap.get(call.name)?.permissionView?.(call.args)?.edits ?? [];
+  const paths = [...(res.editedFiles ?? []), ...viewEdits];
+  // 共用记忆的回执（ownEdits）：工具返回时已经算过的（ownEditsNow）直接用；没算过的（测试直接调、工具抛错的那一路）现算——
+  // 工具与子 agent 报的照收；Bash 那一路再剔掉只改属性的、只改时间戳的 touch（own-edits.ts）
+  const own = ownPrecomputed ?? (call.name === "Bash" ? [...(res.editedFiles ?? []), ...bashOwnEdits(state, call)] : paths);
+  if (!paths.length && !own.length) return;
   const fresh: string[] = [];
   for (const raw of paths) {
     try {
@@ -29,6 +82,15 @@ export function noteToolEdits(state: AgentState, call: { name: string; args: Rec
       fresh.push(abs);
     } catch {
       /* 工作区外 / 解析不了的路径：门禁管不到它 */
+    }
+  }
+  // 工具自己报的（子 agent / Workflow 的改动、Bash 命令里明写、改了内容的写目标——重定向、tee、sed -i、cp / mv 的落点；只读命令里
+  // 出现的路径不在其中，见 shell-policy.ts shellTouches 的 edits）：共用记忆的回执认它
+  for (const raw of own) {
+    try {
+      state.ownEdits.add(state.ctx.sandbox.resolve(raw));
+    } catch {
+      /* 同上 */
     }
   }
   // 只有改到代码才把「验过了」作废——写个日志、改个 README 不该让门禁重新追问

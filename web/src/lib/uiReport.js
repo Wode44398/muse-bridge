@@ -10,6 +10,7 @@
 // FilesPanel 反向引用，静态引用会成环。
 
 import { api } from './api.js';
+import { notifyCrossWindowFs, onCrossWindowFs } from './files/fsBroadcast.js';
 
 const cid = (() => {
   try {
@@ -89,6 +90,10 @@ export function registerDraft(fn) { draftProvider = fn; return () => { if (draft
 // 文件面板订阅（agent fs 刷新 / goto 导航；面板挂载时注册）
 const fsSubs = new Set();
 export function onAgentFs(fn) { fsSubs.add(fn); return () => fsSubs.delete(fn); }
+// 接收同源其它窗口经 bridge-fs-sync 广播来的云端文件变更：只触发本窗文件面板刷新，不再二次转发（零回环）
+onCrossWindowFs((ev) => {
+  for (const fn of fsSubs) { try { fn(ev?.rel || null); } catch {} }
+});
 const gotoSubs = new Set();
 export function onAgentGoto(fn) { gotoSubs.add(fn); return () => gotoSubs.delete(fn); }
 
@@ -105,6 +110,7 @@ export async function handleWsx(ev) {
     switch (ev.op) {
       case 'fs':
         for (const fn of fsSubs) { try { fn(ev.rel || null); } catch {} }
+        notifyCrossWindowFs({ rel: ev.rel || '', ws: ev.ws || '', source: 'agent' });
         break;
       case 'goto': {
         // rootRel：调用方已换算好的「相对文件根」（agy 的 ui_open 由服务端算，见 agentUi.openAgyTarget）；没带照旧按 ws 换算

@@ -10,6 +10,8 @@
 // （ctx.dataDir）隔离，多用户互不可见；条目上限防无限膨胀。
 import path from 'node:path';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { busPublish } from './bus.mjs';
+import { normSpeed } from './speed-tier.mjs';
 
 const CAP = 400;           // 只留最近 N 个会话的偏好
 const cache = new Map();   // file -> data（bridge 单进程，读写都走这份内存，磁盘只是持久化）
@@ -34,6 +36,9 @@ function persist(file, data) {
   } catch {}
 }
 
+// 速度档（12-12）：想要的档。speed 只在请求显式带了、又不是 Standard 时记（老请求只带 fast: true 的，条目形状和以前一样，读的人按 fast 推出 'fast'）
+const speedOf = (p) => normSpeed(p && p.speed, !!(p && p.fast));
+const speedField = (p) => (p && typeof p.speed === 'string' && speedOf(p) !== 'standard' ? { speed: speedOf(p) } : {});
 // 只存显式选择：model/effort 为 null = 用服务端默认（前端选择器的「默认」态）。
 // ultracode 与档位独立（10-30）；旧写法 effort:'ultracode' 记成 xhigh + ultracode。
 const norm = (p) => {
@@ -41,7 +46,8 @@ const norm = (p) => {
   return {
     model: p && typeof p.model === 'string' && p.model ? p.model : null,
     effort: legacy ? 'xhigh' : p && typeof p.effort === 'string' && p.effort ? p.effort : null,
-    fast: !!(p && p.fast),
+    fast: speedOf(p) !== 'standard',
+    ...speedField(p),
     ...(legacy || (p && p.ultracode === true) ? { ultracode: true } : {}),
   };
 };
@@ -83,6 +89,15 @@ export function recordChatPrefs(ctx, sessionId, prefs) {
     for (const id of drop.slice(0, ids.length - CAP)) delete data.sessions[id];
   }
   persist(file, data);
+  // 推给这个身份的所有设备：别的设备正开着这个会话（尤其一直在跑、不会重新加载的会话）时，输入栏芯片跟着换，
+  // 不再停在它自己上次记的模型上——人照着旧芯片再发一条，就真把会话换回旧模型了（12-09 手机停在 Fable）。
+  if (ctx.key) { try { busPublish(ctx.key, { type: 'chat.prefs', sessionId, prefs: wirePrefs(entry) }); } catch {} }
+}
+
+// 发给前端的选择器字段（会话连接的设备、权限模式这些不在这里带）
+export function wirePrefs(p) {
+  if (!p) return null;
+  return { model: p.model || null, effort: p.effort || null, fast: speedOf(p) !== 'standard', ...speedField(p), ...(p.ultracode ? { ultracode: true } : {}), at: p.at || 0 };
 }
 
 export function chatPrefsFor(ctx, sessionId) {

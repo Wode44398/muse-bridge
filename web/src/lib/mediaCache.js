@@ -63,6 +63,17 @@ export async function hasBlob(key) {
   } catch { return false; }
 }
 
+export async function dropBlob(key) {
+  if (!key) return;
+  try {
+    const db = await openDB();
+    const tx = db.transaction([S_BLOB, S_IDX], 'readwrite');
+    tx.objectStore(S_BLOB).delete(key);
+    tx.objectStore(S_IDX).delete(key);
+    await txDone(tx);
+  } catch {}
+}
+
 async function evictIfNeeded(db) {
   try {
     const idxStore = db.transaction(S_IDX, 'readonly').objectStore(S_IDX);
@@ -124,9 +135,11 @@ export async function cacheInBackground(key, url, fetchInit = {}) {
 
 // 播放器一句话拿源：命中→{src:objectURL, revoke, cached:true}；未命中→{src:url, revoke:noop, cached:false}
 // 并在未命中时触发后台缓存（下次即命中）。
-export async function resolveSrc(key, url, fetchInit = {}) {
+// expectSize：调用方知道的文件当前大小。缓存里的字节数对不上说明文件被同名替换过 → 丢掉旧缓存、走流式并重新缓存。
+export async function resolveSrc(key, url, fetchInit = {}, { expectSize = null } = {}) {
   if (key) {
-    const blob = await getBlob(key);
+    let blob = await getBlob(key);
+    if (blob && Number.isFinite(expectSize) && expectSize > 0 && blob.size !== expectSize) { await dropBlob(key); blob = null; }
     if (blob) {
       const obj = URL.createObjectURL(blob);
       return { src: obj, cached: true, revoke: () => { try { URL.revokeObjectURL(obj); } catch {} } };

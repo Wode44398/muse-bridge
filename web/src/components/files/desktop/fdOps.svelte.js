@@ -13,6 +13,7 @@ import { pcLocalMaterial, pcLocalText } from '../../../lib/pcLocal.js';
 import { isEn, t, tc, tr } from '../../../lib/i18n.js';
 import { M } from '../../../lib/files/wsMotion.js';
 import { fmtSize, kindOf, mintShareLink, newShareDialog } from '../../../lib/files/common.js';
+import { notifyCrossWindowFs } from '../../../lib/files/fsBroadcast.js';
 import { baseName, foldAbs, joinPath } from './fdLook.js';
 import { copyText as copyToClipboard } from '../../../lib/clipboard.js';
 
@@ -49,9 +50,10 @@ export function createFdOps(P) {
   // ctx＝{ origin:'native'|'cloud', ws, locationId }（同 lib/fileDrag 的作用域指纹）。云端跨根由服务端带 fromWs 一次搬完
   const fsCtx = $derived({ origin: P.nativeFs ? 'native' : 'cloud', ws: P.nativeFs ? '' : P.wsRoot || '', locationId: P.nativeFs ? P.locationId : '' });
   const fromWs = (src, dest) => (sameFs(src, dest) ? undefined : src.ws || '');
-  const moveVia = (src, rel, dest, destRel) => (src.origin === 'native' ? nativeWorkspaceMove(rel, destRel, src.locationId) : api.moveFile(rel, destRel, dest.ws || '', fromWs(src, dest)));
-  const copyVia = (src, rel, dest, destRel) => (src.origin === 'native' ? nativeWorkspaceCopy(rel, destRel, src.locationId) : api.copyFile(rel, destRel, dest.ws || '', fromWs(src, dest)));
-  const renameVia = (ctx, rel, name) => (ctx.origin === 'native' ? nativeWorkspaceRename(rel, name, ctx.locationId) : api.renameFile(rel, name, ctx.ws || ''));
+  const cloudNotify = (p, rel, ws) => p.then((r) => { notifyCrossWindowFs({ rel, ws: ws || '', source: 'user' }); return r; });
+  const moveVia = (src, rel, dest, destRel) => (src.origin === 'native' ? nativeWorkspaceMove(rel, destRel, src.locationId) : cloudNotify(api.moveFile(rel, destRel, dest.ws || '', fromWs(src, dest)), destRel, dest.ws || ''));
+  const copyVia = (src, rel, dest, destRel) => (src.origin === 'native' ? nativeWorkspaceCopy(rel, destRel, src.locationId) : cloudNotify(api.copyFile(rel, destRel, dest.ws || '', fromWs(src, dest)), destRel, dest.ws || ''));
+  const renameVia = (ctx, rel, name) => (ctx.origin === 'native' ? nativeWorkspaceRename(rel, name, ctx.locationId) : cloudNotify(api.renameFile(rel, name, ctx.ws || ''), rel, ctx.ws || ''));
   const isHere = (ctx) => sameFs(ctx, fsCtx);
 
   function startRename(it) {
@@ -221,7 +223,7 @@ export function createFdOps(P) {
     if (extracting) return;
     extracting = true;
     P.toast(t('解压中…'));
-    try { const r = await api.extractFile(it.rel, P.srvRoot); P.toast(t('已解压到「{name}」', { name: r.name })); await P.refresh(); }
+    try { const r = await api.extractFile(it.rel, P.srvRoot); P.toast(t('已解压到「{name}」', { name: r.name })); if (!P.nativeFs) notifyCrossWindowFs({ rel: P.path, ws: P.wsRoot, source: 'user' }); await P.refresh(); }
     catch (e) { P.toast(t('解压失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); }
     finally { extracting = false; }
   }
@@ -278,6 +280,7 @@ export function createFdOps(P) {
       });
       if (P.zipDlg === d) P.zipDlg = null;
       P.toast(t('已压缩为「{name}」', { name: r.name }));
+      if (!P.nativeFs) notifyCrossWindowFs({ rel: dir, ws: P.wsRoot, source: 'user' });
       await P.refresh();
       if (P.path === dir && P.inBrowse) P.focusRel((dir ? dir + '/' : '') + r.name);
     } catch (e) {
@@ -335,7 +338,10 @@ export function createFdOps(P) {
     }
     P.busyLabel = '';
     P.sizesTouched([], [destDir]);
-    if (ok) P.toast(t('已上传 {n} 项', { n: ok }));
+    if (ok) {
+      P.toast(t('已上传 {n} 项', { n: ok }));
+      if (!P.nativeFs) notifyCrossWindowFs({ rel: destDir, ws: P.wsRoot, source: 'user' });
+    }
     await P.refresh();
     P.pendingUps = P.pendingUps.filter((x) => !mine.some((m) => m.rel === x.rel));
   }

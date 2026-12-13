@@ -80,15 +80,24 @@ export function quotaRows(usage, now = Date.now()) {
   return rows;
 }
 
-/** 5 小时窗口还剩多少（账号菜单每行右边那个数）；不知道 = null。 */
-export function fiveHourLeft(view) {
+function windowLeft(view, match) {
   const buckets = Array.isArray(view?.buckets) ? view.buckets : [];
   const b = buckets.find((x) => x.id === 'codex') || buckets[0];
   if (!b) return null;
-  const w = (b.windows || []).find((x) => x.durationMins === 300) || (b.windows || []).find((x) => x.id === 'primary');
+  const w = match(b.windows || []);
   if (!w) return null;
   const left = w.remainingPercent != null ? w.remainingPercent : w.usedPercent != null ? 100 - w.usedPercent : null;
   return left == null ? null : Math.max(0, Math.min(100, Math.round(left)));
+}
+
+/** 5 小时窗口还剩多少（账号菜单每行右边那个数）；不知道 = null。 */
+export function fiveHourLeft(view) {
+  return windowLeft(view, (ws) => ws.find((x) => x.durationMins === 300) || ws.find((x) => x.id === 'primary'));
+}
+
+/** 每周窗口还剩多少（账号菜单每行右边那个数）；不知道 = null。 */
+export function weeklyLeft(view) {
+  return windowLeft(view, (ws) => ws.find((x) => x.durationMins === 10080) || ws.find((x) => x.id === 'secondary'));
 }
 
 /** 条目多到要出搜索框了没有。 */

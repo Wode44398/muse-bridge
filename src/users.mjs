@@ -5,16 +5,17 @@
 // Low-concurrency personal bridge: writes are tmp+rename (atomic, no corruption);
 // read-modify-write races between the production and loopback-admin instances are
 // possible but acceptable here. admin (access token) never touches this store.
+// 读写经 runtime/system-store.mjs：文件在但读不了时不当空表，也拒绝写回（原因见那里）。
 
 import { mkdirSync, watch, existsSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { scrypt, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { SYSTEM_DIR, userRoot } from './config/index.mjs';
+import { SYSTEM_DIR, SYSTEM_DIR_MEMBER_NAME, userRoot } from './config/index.mjs';
 import { USER_DEFAULT_AGENTS, normAgentList } from './config/agents.mjs';
 import { dayKey, normOverride } from './runtime/policy.mjs';
-import { readJson as readJsonFile, writeJson as writeJsonAtomic } from './jsonfile.mjs';
+import { readStore, writeStore, storeReadOk, StoreUnreadableError } from './runtime/system-store.mjs';
 
 // 异步 scrypt：同步版每次登录阻塞事件循环 ~50-100ms，公网上被刷 /api/login 会拖垮
 // 整个单线程 server（SSE 心跳、其他用户请求全卡住）。异步版跑在 libuv 线程池。
@@ -43,33 +44,47 @@ const HOT_CACHE_MS = 5000;
 function readHotJson(file) {
   const hit = hotCache.get(file);
   if (hit && Date.now() - hit.at < HOT_CACHE_MS) return hit.value;
-  const value = readJsonFile(file, {});
+  const value = readStore(file, {});
   hotCache.set(file, { value, at: Date.now() });
   return value;
 }
 function invalidateHot(file) { hotCache.delete(file); }
 try {
+  // Windows：被监听的目录一旦被删，监听器会以目录自己的路径无限连发事件（实测 1.5 秒约 30 万个，占满一个核、进程退不出去）。
+  // 目录不在了就关掉监听（每秒最多看一次；热缓存本来就有 5 秒的过期兜底）
+  let checkedAt = 0;
   const watcher = watch(SYSTEM_DIR, { persistent: false }, (_event, filename) => {
     const name = filename == null ? '' : String(filename).toLowerCase();
     if (!name || name === path.basename(USERS).toLowerCase()) invalidateHot(USERS);
     if (!name || name === path.basename(SESSIONS).toLowerCase()) invalidateHot(SESSIONS);
+    const now = Date.now();
+    if (now - checkedAt >= 1000) {
+      checkedAt = now;
+      if (!existsSync(SYSTEM_DIR)) { try { watcher.close(); } catch {} }
+    }
   });
   watcher.on('error', () => {});
 } catch {}
 
 // These files are human-inspectable, so keep them pretty-printed (the atomic
-// tmp+rename write itself lives in jsonfile.mjs).
+// tmp+rename write itself lives in runtime/system-store.mjs).
 const writeJson = (file, obj) => {
-  writeJsonAtomic(file, obj, 2);
+  writeStore(file, obj, 2);
   invalidateHot(file);
 };
-const readJson = readJsonFile;
+const writeJsonAtomic = writeStore;
+const readJson = readStore;
+// 一次改好几个文件的操作先确认都读成功了再动手，免得写了一半才被拒
+function requireReadable(...files) {
+  for (const f of files) if (storeReadOk(f) === false) throw new StoreUnreadableError(f);
+}
 // 只认自己的键：账号名 / 令牌 / 用量键都来自外部，'__proto__'、'constructor' 这类名字不能读到 Object.prototype 上去
 // （否则改账号的接口会改到原型上，整个进程的对象都「长出」tier / trustAck）。
 const own = (o, k) => (o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined);
 
 // ---- username (becomes a folder name; ASCII only, case-insensitive unique) ----
-const RESERVED = new Set(['_system', 'admin', 'con', 'nul', 'prn', 'aux', 'system']);
+// SYSTEM_DIR_MEMBER_NAME：账号数据目录配在用户根里面时占掉的那一层名字（启动时已要求以 _ 开头），不能再当账号目录
+const RESERVED = new Set(['_system', 'admin', 'con', 'nul', 'prn', 'aux', 'system', SYSTEM_DIR_MEMBER_NAME].filter(Boolean));
 // Windows reserves these device names as filenames — a user folder named e.g. com1
 // would be uncreatable/broken. The name IS a folder, so block them (already lowercased).
 const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
@@ -127,6 +142,8 @@ export function updateRetired(id, patch) {
 const ID_ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';   // 32 个，去掉易混的 l / o / 0 / 1
 function newAccountId(n, u) {
   const retired = new Set(retiredList().map((x) => x && x.id).filter(Boolean));
+  // 退役名单读坏了就不发 id：可能撞上删过的人，接手他留下的东西
+  requireReadable(RETIRED);
   const ids = idIndex(u);
   for (let i = 0; i < 64; i++) {
     let s = '';
@@ -308,11 +325,12 @@ export function deleteUser(ref) {
   const u = readJson(USERS, {}); const k = locate(u, ref);
   if (!k) return { error: '用户不存在' };
   const rec = u[k]; const id = accountId(rec);
-  delete u[k]; writeJson(USERS, u);
   const s = readJson(SESSIONS, {}); const gone = [];
+  const list = retiredList();
+  requireReadable(USERS, SESSIONS, RETIRED);
+  delete u[k]; writeJson(USERS, u);
   for (const [key, v] of Object.entries(s)) if (v && !v.admin && v.user === id) { delete s[key]; gone.push(sidOfStoredKey(key)); }
   if (gone.length) writeJson(SESSIONS, s);
-  const list = retiredList();
   list.push({ id, name: rec.name, deletedAt: Date.now(), data: 'kept' });
   writeJsonAtomic(RETIRED, list.slice(-2000), 2);
   endedSessions(gone);
@@ -624,9 +642,12 @@ function pruneSessionObject(s, now = Date.now()) {
   }
   return changed;
 }
+// 定时器里跑：sessions.json 读坏时 writeJson 会抛，不能让它变成未捕获异常（读失败的日志 system-store 已经打过）
 function pruneSessionsFile() {
-  const s = readJson(SESSIONS, {});
-  if (pruneSessionObject(s)) writeJson(SESSIONS, s);
+  try {
+    const s = readJson(SESSIONS, {});
+    if (pruneSessionObject(s)) writeJson(SESSIONS, s);
+  } catch {}
 }
 const initialSessionPrune = setTimeout(() => { try { migrateSessionKeys(); } catch {} pruneSessionsFile(); }, 0);
 initialSessionPrune.unref?.();

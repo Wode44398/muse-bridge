@@ -1,6 +1,8 @@
 // SDK 的任务帧 → 前端任务卡的事件。
 
-import { annotateWorkflowEfforts, clip, taskUsage, normTaskStatus, readWorkflowOutput } from '../../runtime/tool-summary.mjs';
+import { annotateWorkflowEfforts, resolveSubagentRuntime, clip, taskUsage, normTaskStatus, readWorkflowOutput } from '../../runtime/tool-summary.mjs';
+import { saveRates } from '../../runtime/tok-rate.mjs';
+import { hostTimer } from '../../runtime/host-timer.mjs';
 
 // 工具行摘要 toolSummary / 露不露 toolShown：见 runtime/tool-summary.mjs（与历史重建共用，别在这里再抄一份）。
 
@@ -24,10 +26,55 @@ const AGENT_TASK_TYPES = new Set(['local_agent', 'remote_agent', 'in_process_tea
 // wf = { dir(): <会话>/subagents | '', cache: Map }：点名模型的 agent（不是 auto:<档>）档位只在它自己的转录里，
 // 运行中也读出来（按 agent 缓存，见 annotateWorkflowEfforts），不用等收轮后历史重建才显示。
 export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf) {
+  const subDir = () => {
+    try { return wf ? wf.dir() || '' : ''; } catch { return ''; /* 拿不到会话目录就只补 auto agent */ }
+  };
   const wfp = (p) => {
-    let dir = '';
-    try { dir = wf ? wf.dir() || '' : ''; } catch { /* 拿不到会话目录就只补 auto agent */ }
+    const dir = subDir();
     return autoServed || dir ? annotateWorkflowEfforts(p, dir, autoServed, wf && wf.cache) : p;
+  };
+  const agentSpec = (id, tt) => {
+    if (tt ? !AGENT_TASK_TYPES.has(tt) : (Array.isArray(msg.workflow_progress) || /^Dynamic workflow\b/.test(msg.summary || ''))) return null;
+    const dir = subDir();
+    if (!dir && !autoServed) return null;
+    const info = resolveSubagentRuntime(dir, id, { autoServed, cache: wf && wf.cache });
+    if (!info.model && !info.effort) return null;
+    return { ...(info.model ? { model: info.model } : {}), ...(info.effort ? { effort: info.effort } : {}) };
+  };
+  // 输出速度（runtime/tok-rate.mjs）：wf.rates 由 lifecycle 挂上；没挂（测试 / 旧调用方）就不算
+  const rates = wf && wf.rates ? wf.rates : null;
+  const wfRate = (id, p, at, done) => {
+    if (!rates) return { progress: p, rate: null };
+    try { return rates.workflow(id, p, at, { startedAt: wf.started ? wf.started.get(id) || 0 : 0, done }); } catch { return { progress: p, rate: null }; }
+  };
+  const agentRate = (id, at, final) => {
+    if (!rates) return null;
+    try { return rates.agent(id, at, final ? { force: true, final: true } : {}); } catch { return null; }
+  };
+  // 按 taskId 记一份；给了工具行 id 再按它记一份（历史重建里子 agent 的 taskId 可能回填不上，见 history-parse 收尾）
+  const save = (sid, id, v, toolUseId) => {
+    saveRates(sid, id, v);
+    if (toolUseId && toolUseId !== id) saveRates(sid, toolUseId, v);
+  };
+  const persist = (id, at, toolUseId) => {
+    if (!rates) return;
+    try { const sid = wf.sid ? wf.sid() : ''; const v = rates.snapshot(id, at); if (sid && v) save(sid, id, v, toolUseId); } catch { /* 落不了盘就只在直播里有 */ }
+  };
+  // 完成后 2 秒再读一遍转录、封账、再落一次盘：最后几行转录常比完成通知晚到。读到了就补发一条 task_rate
+  //（这一轮还在跑时前端就地更新；轮已结束前端会丢掉，刷新后从盘上读回）。走宿主计时器：演出实例里按演出时间到点
+  const settleLater = (id, toolUseId) => {
+    if (!rates) return;
+    hostTimer.set(() => {
+      try {
+        const now = Date.now();
+        const v = rates.close(id, now);
+        if (!v) return;
+        const sid = wf.sid ? wf.sid() : '';
+        if (sid) save(sid, id, v, toolUseId);
+        const rate = v.rate !== undefined && v.agents ? v.rate : { tps: v.tps, avg: v.avg, out: v.out, live: false };
+        if (rate) send({ type: 'task_rate', taskId: id, toolUseId: toolUseId || null, rate, ...(v.agents ? { agents: v.agents } : {}), at: now });
+      } catch { /* 读不到就算了 */ }
+    }, 2000);
   };
   const taskId = msg.task_id;
   if (!taskId) return;
@@ -43,6 +90,9 @@ export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf) {
   const at = Date.now();
   if (msg.subtype === 'task_started') {
     if (taskTypes && msg.task_type) taskTypes.set(taskId, msg.task_type);
+    if (wf && wf.started) wf.started.set(taskId, at);
+    // 子 agent 的 assistant 帧只带 parent_tool_use_id（有时不带 agent_id）：记下工具行 → taskId，计速时按它找转录
+    if (wf && wf.agentTasks && msg.tool_use_id && AGENT_TASK_TYPES.has(msg.task_type || '')) wf.agentTasks.set(msg.tool_use_id, taskId);
     send({
       type: 'task_start', taskId, toolUseId: msg.tool_use_id || null,
       taskType: msg.task_type || '', description: msg.description || '', subagentType: msg.subagent_type || '',
@@ -50,14 +100,20 @@ export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf) {
       prompt: clip(msg.prompt, 300),   // local_workflow 的 prompt 是整段脚本，只留前 300
       backgrounded: !!msg.is_backgrounded || msg.task_type === 'local_workflow',
       depth: Number(msg.spawn_depth) || 0,
+      ...agentSpec(taskId, msg.task_type || ''),
       at,
     });
   } else if (msg.subtype === 'task_progress') {
+    const tt = msg.task_type || (taskTypes ? taskTypes.get(taskId) : '') || '';
+    const wr = Array.isArray(msg.workflow_progress) ? wfRate(taskId, wfp(msg.workflow_progress), at, false) : null;
+    const ar = !wr && AGENT_TASK_TYPES.has(tt) ? agentRate(taskId, at, false) : null;
     send({
       type: 'task_progress', taskId, toolUseId: msg.tool_use_id || null,
       description: msg.description || '', lastTool: msg.last_tool_name || '', summary: msg.summary || '',
       usage: taskUsage(msg.usage),
-      ...(Array.isArray(msg.workflow_progress) ? { progress: wfp(msg.workflow_progress) } : {}),
+      ...(wr ? { progress: wr.progress } : {}),
+      ...(wr && wr.rate ? { rate: wr.rate } : ar ? { rate: ar } : {}),
+      ...agentSpec(taskId, tt),
       at,
     });
   } else if (msg.subtype === 'task_updated') {
@@ -70,19 +126,32 @@ export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf) {
       at,
     });
   } else if (msg.subtype === 'task_notification') {
+    const tt = taskTypes ? taskTypes.get(taskId) : '';
     const ev = {
       type: 'task_done', taskId, toolUseId: msg.tool_use_id || null,
       status: normTaskStatus(msg.status), summary: msg.summary || '',
-      usage: taskUsage(msg.usage), outputFile: msg.output_file || '', at,
+      usage: taskUsage(msg.usage), outputFile: msg.output_file || '',
+      ...agentSpec(taskId, tt || ''),
+      at,
     };
-    const tt = taskTypes ? taskTypes.get(taskId) : '';
     if (tt === 'local_workflow' || (!tt && /^Dynamic workflow\b/.test(ev.summary))) {
       const o = readWorkflowOutput(msg.output_file);
       if (o) {
         if (o.progress) ev.progress = wfp(o.progress);
         if (o.result != null) ev.result = o.result;
       }
-    } else if (AGENT_TASK_TYPES.has(tt) && ev.summary) {
+      // 收尾：每个 agent 的转录读到底、封账，聚合值按结束时刻定格；落盘给历史重建
+      const wr = wfRate(taskId, ev.progress || [], at, true);
+      if (ev.progress) ev.progress = wr.progress;
+      if (wr.rate) ev.rate = wr.rate;
+      persist(taskId, at, msg.tool_use_id);
+      settleLater(taskId, msg.tool_use_id);
+    } else if (AGENT_TASK_TYPES.has(tt)) {
+      const ar = agentRate(taskId, at, false);
+      if (ar) { ev.rate = { ...ar, live: false }; persist(taskId, at, msg.tool_use_id); }
+      settleLater(taskId, msg.tool_use_id);
+    }
+    if (AGENT_TASK_TYPES.has(tt) && ev.summary) {
       // 子 agent：SDK 帧的 summary 就是它的最终回复（probe 实测 summary:"ok"）；历史重建从 <task-notification>
       // 拿到的是 summary='Agent "…" finished' + result='ok'——两边都把结论落在 result，刷新前后同一张卡不换文案。
       ev.result = clip(ev.summary, 600);

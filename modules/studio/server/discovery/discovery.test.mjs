@@ -65,13 +65,17 @@ test('Gemini models.list：只收图像 / 视频 / 配音 / 音乐；preview 有
   assert.equal(got.find((m) => m.id === 'gemini-omni-1.2-flash').label, 'Gemini Omni 1.2 Flash');
 });
 
-test('Vertex 目录：只收能零成本探活的 Nano Banana / TTS / Veo；Omni、Lyria、Imagen、实时不收', () => {
+test('Vertex 目录：收 Nano Banana / TTS / Veo / Omni 正式版 / Lyria 3；Omni preview、lyria-002、Imagen、实时不收', () => {
   const got = sources.parseVertexModels(fx('vertex-publisher-models.json').publisherModels);
   const ids = got.map((m) => m.id).sort();
   assert.ok(ids.includes('gemini-3.8-flash-tts') && ids.includes('gemini-3.8-flash-lite-tts'));
   assert.ok(ids.includes('veo-3.1-lite-generate-001'));
-  assert.ok(!ids.some((id) => /omni|lyria|imagen|live|chirp|automl|segmentation/.test(id)), ids.join(','));
-  assert.equal(ids.length, 13, ids.join(','));
+  // 2026-12-10：Omni 1.2（GA）与 Lyria 3 Pro / Clip 在 Vertex global 能调
+  assert.ok(ids.includes('gemini-omni-1.2-flash') && ids.includes('lyria-3-pro-preview') && ids.includes('lyria-3-clip-preview'));
+  assert.equal(got.find((m) => m.id === 'gemini-omni-1.2-flash').kind, 'video');
+  assert.equal(got.find((m) => m.id === 'lyria-3-pro-preview').kind, 'music');
+  assert.ok(!ids.some((id) => /omni.*preview|lyria-002|imagen|live|chirp|automl|segmentation/.test(id)), ids.join(','));
+  assert.equal(ids.length, 16, ids.join(','));
   assert.ok(!ids.includes('gemini-3.1-flash-image-preview'), '有正式版的 preview 不收');
   assert.equal(sources.probeVerdict(400), true);
   assert.equal(sources.probeVerdict(429), true);

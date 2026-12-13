@@ -18,13 +18,18 @@
   // 连接器方块：Claude 里第三方应用（连接器）图标的写法——圆角方块 + 1px 描边，里面是对方的官方标志。
   // agent = 'agy'：Antigravity 标志走它自己的引擎（lib/agy/antigravity-logo.js），mark 是引擎状态；
   //   在跑用 'writing'——'thinking' 在 20px 以下只剩一个蓝点，读不出是谁。
-  // agent = 'claude'：官方星芒（lib/claudeSpark.js，陶土色）。
+  // agent = 'claude'：官方星芒（lib/claudeSpark.js，陶土色）；clawd = 并列展示几家 agent 的地方（「谁发的 / 开给谁」）用 Clawd
+  //   ——星芒是模型的标志，Clawd 才是 agent 的标志（12-06 定；原有用星芒的地方不传它，照旧）。
+  // agent = 'codex' / 'dimensio'：它们自己的标志图（lib/collab/agents.js 的 markSrc，按界面明暗取那一枚）。
   // bare：只画标志、不要方块（行尾「在跑」旁边那枚）；mono：单色（跟 currentColor，菜单图标用）。
   // 引擎取不到（agy 没开 / 没装）时画静态标志（核心自带的 assets/icons/antigravity.svg），不动。
   import { untrack } from 'svelte';
   import ClaudeSpark from './ClaudeSpark.svelte';
+  import { ui } from '../../../lib/state.svelte.js';
+  import { markSrc, CLAWD } from '../../../lib/collab/agents.js';
 
-  let { agent = 'agy', size = 20, mark = 'static', bare = false, mono = false } = $props();
+  let { agent = 'agy', size = 20, mark = 'static', bare = false, mono = false, clawd = false } = $props();
+  const imgSrc = $derived(agent === 'codex' || agent === 'dimensio' ? markSrc(agent, ui.theme !== 'light') : '');
 
   const inner = $derived(Math.round(size * (bare ? 1 : 0.72)));
   let host = $state(null);
@@ -63,6 +68,10 @@
   {#if agent === 'agy'}
     <span class="at-lg" bind:this={host}></span>
     {#if fallback}<span class="at-fb" class:mono style="--src:url('{STATIC_LOGO}')"></span>{/if}
+  {:else if imgSrc}
+    <span class="at-im" class:mono style="--src:url('{imgSrc}')"></span>
+  {:else if agent === 'claude' && clawd}
+    <svg class="at-cw" viewBox={CLAWD.viewBox} style="width:{inner}px">{#if mono}<path d={CLAWD.body + CLAWD.eyes} fill="currentColor" fill-rule="evenodd" />{:else}<path d={CLAWD.body} fill={CLAWD.fill} /><path d={CLAWD.eyes} fill={CLAWD.eyeFill} />{/if}</svg>
   {:else}
     <span class="at-cl" class:mono><ClaudeSpark size={inner} /></span>
   {/if}
@@ -80,6 +89,10 @@
   .at-lg :global(svg) { display: block; width: 100%; height: 100%; overflow: visible; }
   .at-cl { display: inline-flex; color: var(--coral); }
   .at-cl.mono { color: inherit; }
+  .at-im { width: var(--l); height: var(--l); display: block; background: var(--src) center / contain no-repeat; }
+  .at-im.mono { background: currentColor; -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+  /* Clawd 是 129×86 的横幅：宽占方块内区，高按比例 */
+  .at-cw { display: block; height: auto; overflow: visible; }
   .at-fb { position: absolute; inset: 0; margin: auto; width: var(--l); height: var(--l); background: var(--src) center / contain no-repeat; }
   .at-fb.mono { background: currentColor; -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
 </style>

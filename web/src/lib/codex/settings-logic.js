@@ -69,12 +69,6 @@ export function idleOptions() {
 export function maxRunsOptions() {
   return [1, 2, 3, 4, 5].map((n) => ({ value: n, label: t('{n} 轮', { n }) }));
 }
-export function cliSourceLabel(source) {
-  return ({
-    desktop: t('Codex 桌面版'), bundled: t('扩展自带'), download: t('bridge 下载'), env: 'CODEX_BIN',
-    plugin: t('Codex 插件目录'), npm: 'npm', path: 'PATH',
-  })[source] || String(source || '');
-}
 
 // —— 号池 ——
 const LOCAL_LABEL = '本机账号'; // i18n-ignore 服务端给本机账号的默认名，用来认出来再翻
@@ -101,15 +95,20 @@ export function hostStateText(host) {
 }
 export function flowStateText(state) {
   return ({
-    pending: t('等你在浏览器里输入验证码…'), finishing: t('已登录，正在读取账号信息…'), done: t('登录成功'),
+    pending: t('等待在浏览器中输入验证码…'), finishing: t('已登录，正在读取账号信息…'), done: t('登录成功'),
     failed: t('登录失败'), cancelled: t('已取消'), expired: t('验证码已过期'), duplicate: t('这个账号已经在号池里了'),
   })[state] || '';
 }
 
+/** 过滤掉未登录的本机账号空壳；手动添加的号未登录仍保留，方便重新登录或删除。 */
+export function visibleCodexAccounts(accounts) {
+  return (Array.isArray(accounts) ? accounts : []).filter((a) => !(a?.kind === 'local' && a.loggedIn === false && !a.pending));
+}
+
 /** 额度窗口的名字（windowDurationMins）：5 小时、每周、30 天…… */
-export function windowName(mins) {
+export function windowName(mins, id = '') {
   const n = Number(mins) || 0;
-  if (!n) return t('额度');
+  if (!n) return id === 'secondary' ? t('每周') : id === 'primary' ? t('5 小时') : t('额度');
   if (n === 10080) return t('每周');
   if (n % 1440 === 0) return t('{n} 天', { n: n / 1440 });
   if (n % 60 === 0) return t('{n} 小时', { n: n / 60 });
@@ -147,7 +146,8 @@ export function usageRows(limits) {
   const buckets = Array.isArray(limits?.buckets) ? limits.buckets : [];
   for (const b of buckets) {
     for (const w of b.windows || []) {
-      const name = (buckets.length > 1 && b.id !== 'codex' ? b.name + ' · ' : '') + windowName(w.durationMins);
+      if (w.usedPercent == null) continue;
+      const name = (buckets.length > 1 && b.id !== 'codex' ? b.name + ' · ' : '') + windowName(w.durationMins, w.id);
       out.push({ key: b.id + ':' + w.id, name, usedPercent: w.usedPercent, resetsAt: w.resetsAt });
     }
   }

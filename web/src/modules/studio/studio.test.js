@@ -201,6 +201,15 @@ test('墙上的任务：在跑的不分来源，失败的只要亲眼看着失�
   assert.equal(PAGE_ASSET_KIND.voice, 'audio');
 });
 
+test('墙上的任务：进页对账才拉回来的可继续查询失败任务也上墙，收起后不再出', () => {
+  const jobs = [
+    { id: 'r', kind: 'video', state: 'error', createdAt: 300, resumable: true },
+    { id: 'o', kind: 'video', state: 'error', createdAt: 200 },
+    { id: 'x', kind: 'video', state: 'error', createdAt: 100, resumable: true, _dismissed: true },
+  ];
+  assert.deepEqual(pickWallJobs(jobs, 'video').map((j) => j.id), ['r']);
+});
+
 test('按作品找回模型：服务/模型 → 裸 id → 去厂商前缀；都不中回 null', () => {
   const models = [{ key: 'or/openai/gpt-image-2.6', id: 'openai/gpt-image-2.6' }, { key: 'vx/imagen-4', id: 'imagen-4' }];
   assert.equal(matchModel(models, { provider: 'vx', model: 'imagen-4' }).key, 'vx/imagen-4');

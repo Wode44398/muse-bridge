@@ -86,7 +86,7 @@
 
   const statusText = $derived.by(() => {
     if (!liveSnap) return active ? t('启动中') : '';
-    if (vm?.needsUser) return t('等你回复');
+    if (vm?.needsUser) return t('待回复');
     if (vm?.stall) return t('已停滞');
     if (liveSnap.hasActive) return t('协作中');
     if (vm?.finished) return t('已完成');

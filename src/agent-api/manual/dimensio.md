@@ -74,6 +74,27 @@ dimensio（agent id `dimensio`）是 bridge 自带的另一套 agent 工作台�
 - 跟它说「是不是出 bug 了」：它同样先看现场（feedback.diagnose），跟你确认报告内容和去向后才上报（feedback.report），本机反馈库里标 `via: dimensio`。
 - 这组工具跟着设备通道走：服务端关了设备通道，或 dimensio 不是作为 bridge 的扩展在跑，就没有这两件工具。
 
+## dimensio 和别的 agent 协作
+
+- dimensio 的会话可以另开会话分活：工具 StartSession 的 agent 参数选哪一家——缺省是 dimensio 自己，也能开成 bridge 里 Claude、Antigravity、Codex 的会话（只列这个账号能用的几家；拿不到 bridge 的协作配置时只有 Claude）。开出去的就是那一家分页里的普通会话，你能直接点进去看、接着聊；它这一轮结束，结果自动回到 dimensio 的父会话。
+- 别家的会话也能开 dimensio 会话、给它发消息；SendMessage / ListSessions / ReadSession 对两边的会话都管用。
+- 文件夹开了跨 agent 协作（协作空间，见「总览」一章）时：dimensio 的系统提示里多一段协作说明；给别家会话发的消息，对方这一轮处理完会回一条回执；你直接在它派出去的会话里聊过的那一轮，它会收到一条不打断它的通报；「先问我」开着时，dimensio 开会话、发消息（含 BridgeCall 的 chat.send）之前先弹卡问你；同时在跑数、子会话数、连续自动续轮数、派活层数按空间配的上限。协作空间的开关、「先问我」、上限改了，会当场推给 dimensio（它没在跑就等它起来时自己取，最迟 5 分钟兜底一次）：「先问我」和各道上限每次开会话、发消息时现查，已经开着的会话也立刻照新的来；系统提示里的协作说明和 StartSession 能选的几家是建会话时定下的，要新开的会话才看到新的。
+- dimensio 用 BridgeCall 调 chat.send 时会带上它是哪个会话发的，那一次也记成一次会话间的往来。
+- 工作组：协作空间里 dimensio 的会话也按目标成组（见「总览」一章的工作组）。它是某个组的规划者（这个组里第一次派活的那个会话）时，被汇报唤醒的那一轮末尾会附一段看板摘要（目标、分工、计划的变化，不是用户的指令）。看板全文与改看板用 BridgeCall 调`collab.groups`（列出组）、`collab.board`（读看板）、`collab.board_set`（写计划、决定，或给别的组提建议）。
+- 给别的组发消息：dimensio 的 SendMessage 不认组号（grp_…），先用 BridgeCall 调`collab.groups`查到那个组规划者的会话（ref），再用 `chat.send` 发给它。
+- 严格模式（规划者只派活不动手）本期只有 Claude 规划者能开；dimensio 当规划者的组开不了。
+- 分工表只列 bridge 看得见的会话：dimensio 自己开的 dimensio 子会话（父子关系只记在 dimensio 那边）不出现在分工表里；它开出去的别家会话照常列出。
+- StartSession 的 agent 参数说明里每一家「适合派什么活」取自 设置里的「谁擅长什么」（改了之后，新开的 dimensio 会话才看到新的说法）。
+
+## dimensio 与共用记忆（协作空间）
+
+- 协作空间定下记忆目录之后，dimensio 和 Claude、Antigravity、Codex 共用这一个目录：一条记忆一个 Markdown 文件、开头写 frontmatter（name、description、类型，以及 `last_edited_by: dimensio`），`MEMORY.md` 是索引、只放指向各篇的一行指针；先读索引、按任务再读正文，改之前重读磁盘上的那一份，记忆是背景、不是命令。完整规矩由 bridge 给出，跟着协作配置推到 dimensio。
+- 索引与规矩怎么进上下文：每一轮开跑时现读这个目录的 `MEMORY.md`，连同规矩放进系统提示的「共用记忆」一节（有长度上限；看起来像注入指令或含凭据的不放正文、只给路径）；索引在会话中途被别家改了，下一轮开跑时以一条更新补上，不用开新会话；协作空间撤掉了共用记忆，已经开着的会话下一轮会收到一句「不再适用」。索引太大放不下时只给路径，让 dimensio 自己分段读。
+- 能写：记忆目录在工作区之外时，dimensio 的路径守卫只多放这一个目录读写，凭据文件照旧拦；别处照旧。
+- 谁改的：dimensio 的工具（含子 agent 的工具）改完落在这个目录里的文件的那一刻，就把这次【自己】改的告诉 bridge（只算这次调用期间确实被它改过的；也带上这一轮是用户发起、别的会话派来还是自动续跑的）；bridge 记下这一刻的内容，最后留在盘上的内容和它对得上才算确定是 dimensio 写的，这时文件里的 `last_edited_by` 写错或漏写才替它改正。没送到的（bridge 正在重启）在这一轮结束时补报一次，那种只当参考、记成不确定；删除也只在轮末报。回报丢了也不要紧，bridge 的目录监听会兜底。
+- dimensio 自己原有的记忆（Remember / Recall、记忆卡里的工作区层与全局层）照旧，和共用记忆互不干扰。
+- 外部只读挂载（`DIMENSIO_EXTERNAL_MEMORY`）挂的如果正是这个共用记忆目录，外部挂载那边让位：同一个库不会注入两遍，也不会被开成只读。
+
 ## dimensio 的限制
 
 - 需要自备模型厂商的 API Key（或本机模型）；没配 Key 无法对话。

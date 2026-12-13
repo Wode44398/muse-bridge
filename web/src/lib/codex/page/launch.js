@@ -1,10 +1,11 @@
-// 发第一句 / 插话时页面这一半的动效（输入栏发事件，这里接）：
-//   cx-launch  首页发第一句前：记下标志里那根 `_`，等线程画出那颗小球，`_` 沿弧线落进去（chrome/hero.js）
-//   cx-rise    插话后：记录里那个插话气泡从输入框的位置飞进去（普通发送那条「你的话」由 Turn 自己从输入框升起）
-// 都在 .cx 根上听；系统开了「减少动态效果」时什么都不画。
+// 首页发第一句时页面这一半的动效（输入栏在 .cx 根上发 cx-launch，这里接）：
+//   按下发送、首页还在：标志原地换成影子开始收（chrome/hero.js captureHero）；
+//   这一轮的前沿（.front）画出来以后：影子沿缓弧飞过去、落成那颗思考小球（landHero）。
+// 你的话、插的话都在自己的位置上原地升起（Turn / LogRow 自己演），不再从输入框斜着飞过去。
+// 系统开了「减少动态效果」时什么都不画。
 
-import { anim, EASE, reduced } from '../motion.js';
-import { captureHero, landHero } from '../chrome/hero.js';
+import { reduced } from '../motion.js';
+import { captureHero, landHero, abortHero } from '../chrome/hero.js';
 
 /** 等某个元素出现（下一帧起最多等 ms 毫秒），拿不到给 null。 */
 function waitFor(find, ms = 900) {
@@ -20,55 +21,25 @@ function waitFor(find, ms = 900) {
   });
 }
 
-function riseInto(root, target, d) {
-  if (!target?.isConnected || !d?.rect) return;
-  const base = root.getBoundingClientRect();
-  const dst = target.getBoundingClientRect();
-  const cs = getComputedStyle(target);
-  const g = target.cloneNode(true);
-  g.style.cssText = `position:absolute;z-index:70;margin:0;left:${dst.left - base.left}px;top:${dst.top - base.top}px;width:${dst.width}px;pointer-events:none;`;
-  root.appendChild(g);
-  const sx = d.rect.left - dst.left + (d.padL ?? 16) - parseFloat(cs.paddingLeft || '0');
-  const sy = d.rect.top - dst.top + (d.padT ?? 13) - parseFloat(cs.paddingTop || '0');
-  target.style.opacity = '0';
-  const done = () => { target.style.opacity = ''; g.remove(); };
-  const a = anim(g, [
-    { transform: `translate(${sx}px,${sy}px)`, backgroundColor: 'transparent' },
-    { transform: 'translate(0,0)', backgroundColor: cs.backgroundColor },
-  ], { dur: 520, ease: EASE.soft });
-  if (a) a.finished.then(done, done); else done();
-}
-
 export function wireLaunch(root) {
   if (!root) return () => {};
   let cap = null;
   const onLaunch = () => {
     if (reduced()) return;
+    if (cap) abortHero(cap);
     cap = captureHero(root);
     if (!cap) return;
     const mine = cap;
-    // 线程挂上、这一轮的小球画出来以后再落
-    waitFor(() => root.querySelector('.cx-col .turn:last-child .log-head .ball')).then((ball) => {
+    waitFor(() => root.querySelector('.cx-col .turn:last-child .front')).then((front) => {
       if (cap !== mine) return;
       cap = null;
-      if (ball) landHero(root, mine, ball);
-      else mine.ghost?.remove?.();
+      if (front) landHero(root, mine, front);
+      else abortHero(mine);
     });
   };
-  const onRise = (e) => {
-    if (reduced()) return;
-    const d = e.detail || {};
-    if (d.kind !== 'steer') return;
-    waitFor(() => {
-      const all = root.querySelectorAll('.cx-col .msg-steer');
-      return all.length ? all[all.length - 1] : null;
-    }, 400).then((el) => riseInto(root, el, d));
-  };
   root.addEventListener('cx-launch', onLaunch);
-  root.addEventListener('cx-rise', onRise);
   return () => {
     root.removeEventListener('cx-launch', onLaunch);
-    root.removeEventListener('cx-rise', onRise);
-    cap?.ghost?.remove?.();
+    if (cap) abortHero(cap);
   };
 }

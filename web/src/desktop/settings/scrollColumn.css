@@ -14,3 +14,4 @@
 /* 英文副标题只在英文界面放开换行 */
 html[lang='en'] .det > .scroll .drow .s { white-space: normal; }
 .det > .scroll .gcard .drow.cr.ind::before { left: 34px; }
+.det > .scroll > .acw { max-width: 880px; }   /* 设置 › 账户：用量图表摆不进 600 的标准列 */

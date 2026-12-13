@@ -26,20 +26,23 @@
   // 新对话入口 + 临时对话（原「快照」）按时间回收（S1-6，2026-10-22）
   import TempChatBand from '../TempChatBand.svelte';
   import { usePage } from '../../../lib/claudePage/context.js';
-  import { touchGuard } from '../../../lib/selection.js';
+  import { touchGuard, clearSelectionIn } from '../../../lib/selection.js';
   import { chat } from '../../../lib/chat/store.svelte.js';
 
   const pc = usePage();
   const { saveCurQuick, onScroll, onWheel, onTouchStart, onTouchEnd, keepCurQuick } = pc;
 
   // 官方 /code 落地页问候（cc43287c9 nz，What’s up next, {name}?）
-  const greetName = $derived(me.user ? t('{name}，接下来做什么？', { name: me.user }) : t('接下来做什么？'));
+  // 只用真名字问候（显示名或登录名）；主机没起名时不写「Admin，…」
+  const greetName = $derived(me.kind !== 'none' && (me.name || me.user) ? t('{name}，接下来做什么？', { name: me.name || me.user }) : t('接下来做什么？'));
   // 落地页的退场：发出第一条时问候 / 用量卡照旧飞走淡出（与输入框的形变是一套编排）；
   // 打开一个已有会话时（退场那一刻 session.id 已经换成它）直接让位——否则用量卡和星标会压在刚摆上来的对话上半帧到三分之一秒。
   // 给 1ms 而不是 0：时长 0 的退场 Svelte 不生成关键帧，元素原样可见，一直挂到输入框的形变（约 320ms）走完整块才拿掉
   const quit = (d) => (session.id ? 1 : d);
   // 桌宠头顶「等你回答」被点了：把对话滚到底，等着的那张卡就在最后
   const revealWaiting = () => { const el = pc.scrollEl; if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); };
+  // 换对话：在 DOM 换内容之前清掉对话里的选区（点侧栏不会取消选区；Thread 按下标复用节点，不清的话选区和墨会跟到新对话的字上）
+  $effect.pre(() => { session.id; clearSelectionIn(pc.scrollEl); });
 </script>
 <div class="stage" class:opening={!!chat.opening}>
 {#if ui.view === 'greeting'}
@@ -168,6 +171,8 @@
   .chips-slot.foot { opacity: 1; transform: translateY(0); pointer-events: auto; }
   /* 这一槽自己是个层叠上下文（上面那条 transform），芯片的弹出菜单困在里面：开着菜单时把整槽抬到桌宠那一层（1）之上，不然他会站在菜单前面 */
   .chips-slot:has(:global(.backdrop)) { z-index: 2; }
+  /* 协作芯片点开的卡（components/collab/inpage/CollabPop，挂在 .wchips 上）同理 */
+  .chips-slot:has(:global(.wchips > .co-pop)) { z-index: 2; }
   /* 芯片是几条窄胶囊，挡不住整行正文——正文从悬浮输入栏下方穿过时，会有残字从芯片旁边
      露出来。补一层向上渐隐到页底色的薄罩把正文先化掉（官方在芯片行与输入框之间也垫了
      一层同作用的 pointer-events:none 元素）。z-index:-1 只退到 .composer-wrap 这个

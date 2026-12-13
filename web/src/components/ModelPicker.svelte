@@ -13,22 +13,26 @@
   import { reduced } from '../lib/motion.js';
   import { clampX } from '../lib/clampx.js';
   import { t } from '../lib/i18n.js';
-  import { cp, ensureCustomModels, isCustomModel, effortsFor, modelSupportsFast } from '../lib/claudeProviders.svelte.js';
+  import { cp, ensureCustomModels, isCustomModel, effortsFor, modelSpeeds } from '../lib/claudeProviders.svelte.js';
+  import { tiersOf, effectiveTier } from '../lib/speedTier.js';
+  import SpeedSeg from './SpeedSeg.svelte';
   // 受控模式（设置 › Claude › 子 agent 调用策略 的档位自定义，2026-11）：给了 onpick 就只回调、不读写全局 settings，
   // 也不调 rememberCurrentPrefs。下面这些参数都不传时，输入栏里的行为与外观和原来完全一样。
   //   value          当前选中的模型 id（claude-* 或 custom:…）；空 = 哪个都不打勾
   //   onpick(id)     选了一个模型（随后照常 onClose）
-  //   showFast       false = 不出底部的 Fast mode 开关（它改的是当前会话）
+  //   showFast       false = 不出底部的「Speed」速度档一行（它改的是当前会话）
   //   includeHidden  连「不显示在模型列表」的服务也列出来（子 agent 照样派得到它们）
   //   filter(m)      只留返回真的模型（m 是 caps 的官方模型或 cp.models 的条目）
   //   anchor         触发按钮的视口矩形（getBoundingClientRect）。给了就改用 fixed 定位贴着它展开——
   //                  调用方把本组件挪到 body 上时用（设置页的面板带 transform / 滚动裁切，absolute 弹层出不来）
-  //   fast / onfast  受控的 Fast 开关（定时任务表单：Fast 存在任务里，不是当前会话的）。给了 onfast 才生效，
-  //                  不给就和原来一样读写当前会话的 settings.fast
-  let { onClose, dir = 'up', value = undefined, onpick = null, showFast = true, includeHidden = false, filter = null, anchor = null, fast = undefined, onfast = null } = $props();
+  //   speed / onspeed  受控的速度档（定时任务表单：档存在任务里，不是当前会话的）：'standard' | 'fast' | 'ultrafast'。
+  //                  给了 onspeed 才生效，不给就和原来一样读写当前会话的 settings.speed
+  //   fast / onfast  老写法的受控 Fast 开关（布尔）：照样能用，Fast / Ultrafast 都回 true
+  let { onClose, dir = 'up', value = undefined, onpick = null, showFast = true, includeHidden = false, filter = null, anchor = null,
+    speed = undefined, onspeed = null, fast = undefined, onfast = null } = $props();
   const controlled = $derived(typeof onpick === 'function');
-  const fastCtl = $derived(typeof onfast === 'function');
-  const fastVal = $derived(fastCtl ? !!fast : settings.fast);
+  // 速度档记的是「想要的档」：受控时是调用方给的，否则是当前会话的 settings.speed
+  const speedWant = $derived(typeof onspeed === 'function' ? (speed || 'standard') : typeof onfast === 'function' ? (fast ? 'fast' : 'standard') : settings.speed);
 
   let view = $state('main');
   let q = $state('');
@@ -92,10 +96,11 @@
   const restShown = $derived(split.rest.filter((m) => hit(m)));
   const groupsShown = $derived(groups.map((g) => ({ ...g, shown: g.models.filter((m) => hit(m, g.name)) })).filter((g) => g.shown.length));
   const subGroup = $derived(view.startsWith('prov:') ? groups.find((g) => 'prov:' + g.id === view) : null);
-  // fast mode（官方同款：菜单底部「Fast mode」小节 + Enable fast mode 开关行）。
-  // 仅支持的模型显示（官方模型按 caps.claude.fast；官方 API 地址的自定义服务按服务端真探测的结果 m.fast）；开关状态粘性——
-  // 切去不支持的模型时不清除，只是不显示也不随请求发送（Composer 芯片与服务端都按同一判定门控）。
-  const fastOk = $derived(showFast && modelSupportsFast(curModelId, caps.data));
+  // 速度档（12-12，样稿 bridge前端设计/未实装/speed-tier-demo，代替原来的「Fast mode」开关）：菜单底部一行「Speed」+ 只有图形的小分段。
+  // 型号有速度档才出（官方 Opus 按 caps.claude.fast、官方 Anthropic 服务按探测结果：两段；模型中心的官方 OpenAI 按 speeds：两段或三段）。
+  // 记住的是「想要的档」，分段画的是这个型号上实际生效的档；切去档少 / 没有档的型号不清记住的档，只是不显示也不发（服务端同一判定）
+  const tiers = $derived(showFast ? tiersOf(modelSpeeds(curModelId, caps.data)) : []);
+  const tierNow = $derived(effectiveTier(speedWant, modelSpeeds(curModelId, caps.data)));
 
   // 贴着 anchor 的 fixed 定位：下方放得下（或比上方宽裕）就朝下，否则朝上；高度收在可用空间里。
   // 横向先按触发按钮的左边对齐，探出视口由下面的 fit 拉回来。
@@ -106,11 +111,16 @@
     const down = below >= above || below >= 340;
     return { down, x: Math.round(anchor.left), y: Math.round(down ? anchor.bottom + gap : vh - anchor.top + gap), h: Math.max(140, Math.floor((down ? below : above) - gap - 12)) };
   });
-  // 横向收边（use:fit）：平时（输入栏）就是 clampX，和原来一样；给了 anchor 时自己量——探出右边就往左收。
-  // 换到 More models / 某个服务的子列表后菜单会变宽，量一次不够：换视图、搜索过滤之后再量一次。
+  // 横向收边（use:fit）：平时（输入栏）就是 clampX；给了 anchor 时自己量——探出右边就往左收。
+  // 换到 More models / 某个服务的子列表后菜单会变宽（本机模型名动辄五六十个字符），量一次不够：
+  // 换视图、搜索过滤之后再量一次——两种用法都要（12-05：输入栏里点进 More models，右锚的菜单往左长出屏幕）。
   let refit = null;
   function fit(node) {
-    if (!anchor) return clampX(node);
+    if (!anchor) {
+      const h = clampX(node);
+      refit = h.update;
+      return { destroy() { refit = null; h.destroy(); } };
+    }
     const run = () => {
       node.style.left = '';
       const left = node.getBoundingClientRect().left, wide = node.offsetWidth, vw = window.innerWidth, pad = 8;
@@ -123,7 +133,6 @@
     return { destroy() { refit = null; window.removeEventListener('resize', run); } };
   }
   $effect(() => {
-    if (!anchor) return;
     view; ql;
     tick().then(() => { if (refit) refit(); });
   });
@@ -147,7 +156,12 @@
     drawing = id;
     drawT = setTimeout(() => onClose && onClose(), MENU_T.checkWait);
   }
-  function toggleFast() { if (fastCtl) { onfast(!fast); return; } settings.fast = !settings.fast; rememberCurrentPrefs(); }
+  function pickTier(tier) {
+    if (typeof onspeed === 'function') { onspeed(tier); return; }
+    if (typeof onfast === 'function') { onfast(tier !== 'standard'); return; }
+    settings.speed = tier;
+    rememberCurrentPrefs();
+  }
 </script>
 
 {#snippet check(draw = false)}<svg class="mp-check" class:draw viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>{/snippet}
@@ -187,13 +201,12 @@
         {@render chevR()}
       </button>
     {/if}
-    {#if fastOk}
+    {#if tiers.length}
       <div class="mp-div"></div>
-      <div class="mp-label">Fast mode</div>
-      <button class="mp-row" role="menuitemcheckbox" data-mm-stay aria-checked={fastVal} onclick={toggleFast}>
-        <span class="mp-name">Enable fast mode</span>
-        <span class="mp-switch" class:on={fastVal} aria-hidden="true"><span class="mp-knob"></span></span>
-      </button>
+      <div class="mp-row sp-row">
+        <span class="mp-name">Speed</span>
+        <SpeedSeg {tiers} value={tierNow} onpick={pickTier} />
+      </div>
     {/if}
   {:else if subGroup}
     {@render backRow(subGroup.name, 'more')}
@@ -261,11 +274,7 @@
     border: 1px solid var(--divider); border-radius: var(--mm-row-r); background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: 0; }
   .mp-search:focus { border-color: var(--muted); }
   .mp-empty { padding: 6px var(--mm-row-px); font-size: 12.5px; color: var(--muted); }
-  /* Fast mode 开关（官方 claude.ai/code 同款：iOS 式蓝色 toggle，32×18 / knob 14） */
-  .mp-switch { flex: none; width: 32px; height: 18px; border-radius: 999px; background: var(--hover-strong, var(--hover));
-    position: relative; transition: background var(--mo-micro) var(--ea-fade); }
-  .mp-switch.on { background: #2f80ed; }
-  .mp-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 999px;
-    background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left var(--mo-quick) var(--ea-std); }
-  .mp-switch.on .mp-knob { left: 16px; }
+  /* 速度档一行：整行不是按钮（点的是右边的分段），不吃悬停 / 按下的底色 */
+  .sp-row { cursor: default; padding-right: 3px; }
+  .sp-row:active, .sp-row:hover { background: none !important; }
 </style>

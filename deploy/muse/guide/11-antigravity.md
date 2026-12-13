@@ -12,7 +12,7 @@ Antigravity 是 Google 的 agent（Google 官方的 Antigravity CLI，命令叫 
 
 - 装、去掉都是 Muse 在 VM 上做的事，步骤见 `../MUSE.md` 4.10：先跟用户说明会做什么、会弹哪几张网站审核卡，他同意后跑 `set-agents <现在的名单>,agy`（比如 `set-agents claude,dimensio,agy`）。
 - **不能单独装**：名单里 claude、dimensio 至少要有一个，agy 只能附加在后面。
-- 会以服务账号 `bridge` 的身份运行 Google 官方的安装脚本，把约 270 MB 的 CLI 装到 `/home/hatch/bridge-srv/home/.local/bin/agy`（数据目录里，VM 重启后还在）；CLI 之后自己在后台更新。
+- 会以服务账号 `bridge` 的身份运行 Google 官方的安装脚本，把约 270 MB 的 CLI 装到 `/home/hatch/bridge-srv/home/.local/bin/agy`（数据目录里，VM 重启后还在）；CLI 之后自己在后台更新，管理员也可以在设置最底下的「运行组件」里手动查、手动更新（见下面「Antigravity 的设置」）。
 - 装好后主页多一个 Antigravity 方块，设置首页「分页」那一排卡片里多一张 Antigravity。装 CLI 失败时页面会显示 **「未检测到 Antigravity CLI」**（Antigravity CLI not found）的横幅——请 Muse 确认网站都放行了、再跑一次同样的 `set-agents`，别照横幅上「在运行 Bridge 的电脑上安装」的字面去自己装。
 - 不要了：`set-agents` 去掉 `,agy`。CLI 和登录凭据留在数据目录里，用户想清掉再按 4.10 删。
 - 别在 **「设置 → 扩展 → 功能扩展」**（Settings → Extensions → Modules）里装卸 Antigravity，那会和 Muse 的部署对不上。
@@ -43,7 +43,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 ### 设置里的「订阅号池」
 
-**「设置 → Antigravity」**（Settings → Antigravity）顶上「启用」开关下面的 **「Google 账号」**（Google accounts）一行点进去，是 **「订阅号池」**（Subscription Pool），只有管理员看得到。这是管理员管理这台服务器上 Antigravity 所用 Google 账号的地方：列着账号和用量，终端里登录的那个显示为「本机」。
+**「设置 → Antigravity」**（Settings → Antigravity）顶上「启用」开关下面的 **「Google 账号」**（Google accounts）一行点进去，是 **「订阅号池」**（Subscription Pool），只有管理员看得到。这是管理员管理这台服务器上 Antigravity 所用 Google 账号的地方：列着账号和用量，终端里登录的那个显示为「本机」；终端里没登录时不显示「本机」这一行，账号数量、排序和换号也不算它，登录后自动出现。
 
 - **「添加 Google 账号」**（Add Google account）：Muse Bridge 不内置 Google OAuth 客户端，所以这里走的是「本机 agy 托管」方式——由这台服务器上已装好的 `agy` 在一个单独的目录里完成登录，不碰终端里登录的那个「本机」账号。点了之后：
   1. 弹窗里给出授权链接（**「复制授权链接」**（Copy authorization link），没打开就点 **「重新打开授权页」**（Reopen authorization page）），用户在**自己的浏览器**里打开、登录 Google 并同意。要加别的号，在登录页切换账号或用无痕窗口打开。
@@ -57,7 +57,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 ## 页面布局
 
-- **左侧栏**：左上角是「Antigravity」字样，从主页进来时字样左边是 bridge 的月桥标——点它 **「回到 bridge 主页」**（Back to bridge home）（鼠标放上去拱会轻轻浮起）；右端是 **「收起侧栏」**（Collapse sidebar）。下面一行是一块浮起的 **「新建对话」**（New chat）按钮，右边一枚放大镜是 **「搜索对话」**（Search chats）——点它时「新建对话」那一块就地长成搜索框，按 Esc 清空并收回。然后是会话列表——收藏过的在最上面的 **「收藏」**（Star）组，其余按工作文件夹分组、组内按时间排，每组先显示最近 8 条，组头悬停有 **「在此文件夹新建对话」**（New chat in this folder）。最底下是 **「设置」**（Settings）——打开「设置 → Antigravity」；藏过对话时还有 **「已隐藏」**（Hidden）。列表往下滚之后，顶上出现一条细线、列表上沿慢慢化掉。
+- **左侧栏**：左上角是「Antigravity」字样，从主页进来时字样左边是 bridge 的月桥标——点它 **「回到 bridge 主页」**（Back to bridge home）（鼠标放上去拱会轻轻浮起）；右端是 **「收起侧栏」**（Collapse sidebar）。下面一行是一块浮起的 **「新建对话」**（New chat）按钮，右边一枚放大镜是 **「搜索对话」**（Search chats）——点它时「新建对话」那一块就地长成搜索框，按 Esc 清空并收回。然后是会话列表——不属于任何文件夹的对话单独成 **「对话」**（Chat）组，放在最上面、最近的在上（默认只露最近几条）；收藏过的在 **「收藏」**（Star）组，其余按工作文件夹分组、组内按时间排，每组先显示最近 8 条，组头悬停有 **「在此文件夹新建对话」**（New chat in this folder）。最底下是 **「设置」**（Settings）——打开「设置 → Antigravity」；藏过对话时还有 **「已隐藏」**（Hidden）。列表往下滚之后，顶上出现一条细线、列表上沿慢慢化掉。
 - **快捷键**（电脑上，和官方 Antigravity 同一套）：Ctrl ⇧ O（Mac 上 ⌘ ⇧ O；Windows 桌面客户端里是 Ctrl N）新建对话——鼠标放在「新建对话」上时右边会写出来；Ctrl K 搜索对话；Ctrl B 收起或展开侧栏。
 - 这一页停着不动时很省电脑：输入框的流光环、协作头像外圈的进度弧交给显卡转，欢迎页的标志每秒最多重画 60 次，高刷新率屏幕上处理器占用大约减半。
 - **中间**：对话和输入框。新对话页中间是 Antigravity 图标，点一下切换明暗（全站一起变）。
@@ -78,7 +78,12 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 ## 开始一个对话
 
 - 点 **「新建对话」**，或某个文件夹组头上的「在此文件夹新建对话」。
-- **工作文件夹**：发第一条消息之前，点页面左上角侧栏按钮旁边的文件夹按钮（悬停提示 **「选择这次对话的工作空间文件夹」**（Choose the working folder for this chat）），在 **「工作空间文件夹」**（Working folder）里选 **「工作空间根目录（默认）」**（Workspace root (default)）、**「最近用过」**（Recent）里的，或 **「选择其他文件夹…」**（Choose a different folder…）。**对话开始后就不能换文件夹了**，要换就新建一个对话。
+  - 侧栏的「新建对话」：设置里没指定「默认项目工作空间」时，建的是一个不进任何文件夹的**对话**——服务器给它单独一个空目录，它出现在侧栏最上面的「对话」组里；指定了就进那个文件夹。
+  - 顶栏右上角的「新建对话」（以及新建快捷键）：在哪个文件夹的会话里点，就开那个文件夹的新对话；当前是不进文件夹的对话时，新开的也是对话。
+  - 文件夹组头上的「在此文件夹新建对话」照旧进那个文件夹。
+- **工作文件夹**：发第一条消息之前，点页面左上角侧栏按钮旁边的文件夹按钮（悬停提示 **「选择这次对话的工作空间文件夹」**（Choose the working folder for this chat）），在 **「工作空间文件夹」**（Working folder）里选：最上面的 **「对话」**（Chat）——不属于任何文件夹、单独一个空目录；**「工作空间根目录（默认）」**（Workspace root (default)）；**「最近用过」**（Recent）里的；或 **「选择其他文件夹…」**（Choose a different folder…）。**对话开始后就不能换文件夹了**，要换就新建一个对话。
+- 新对话里一开始打字，服务器就在后台先把会话建好，发出第一句直接开始生成；点开历史对话时也会在后台先挂好，接着聊不用等启动。
+- 在官方 Antigravity 客户端里发起、没选项目的对话，在这里接着聊时落在它自己的目录，标题也照原样显示。
 - 进 Antigravity 页时停在新对话页，不会自动跳进上次的对话；要看哪个从侧栏点开。
 
 ## 历史对话
@@ -109,7 +114,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 ### 附件
 
-- 输入框左下角 ＋ **「添加图片或文件」**（Attach images or files）：电脑上直接选文件；手机上弹出 **「添加到对话」**（Add to chat）菜单，有 **「照片」**（Photos）和「文件」。
+- 输入框左下角 ＋ **「添加图片或文件」**（Attach images or files）：电脑和手机上都先弹出 **「添加到对话」**（Add to chat）菜单，分 **「照片和视频」**（Photos & videos）和「文件」两栏；「照片和视频」能直接选视频，手机上打开系统相册（照片视频按时间混排）。
 - 也可以把文件、整个文件夹拖进或粘贴进输入框。**不再限 20MB**：和 Claude Code 页一样，单个文件最大 2GB，整个文件夹最多 8GB；从工作空间挂进来的文件最大也是 2GB。大视频、大文档都能传，太大、没法直接交给模型看的，会改成告诉 Antigravity 文件放在哪，由它自己打开。
 - 附上的音频、视频、PDF、文本文件，内容会直接送进模型（模型收不了的那类，会让它自己去读文件）。图片除了直接给模型看，还会把无损原图的路径一起交给它：超长截图、小字看不清、要保留透明背景或照片信息时，它能去读原图；重开历史对话时也优先显示原图。
 - 输入框里的图片、视频点一下全屏看（多张左右切）；它交给你的文件、回答里的文件链接，点一下在右侧工作区的「文件」里打开预览，不会弹出全屏。
@@ -117,6 +122,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 ## 模型、思考深度、运行模式
 
 - 输入框下面：**「模型」**（Model）芯片显示型号名，点开选，按 Gemini / Claude / GPT 分组。可选的型号以菜单为准（由 Google 的账号决定）。管理员在模型中心里把某个服务的模型「添加到」Antigravity 后，菜单最后多出这家服务的一组（带服务的标），用的是那家服务的 Key 和余额、不占 Google 账号的额度（见 10-model-hub.md「给 Antigravity 用」）。
+- 管理员在模型中心接的 OpenAI 官方 API 型号，菜单里还能选速度档：闪电是 Fast、双闪电是 Ultrafast（部分型号才有），都不亮是标准速度；输入框里型号名后面会画出当前的速度档。速度档更快出结果、消耗更多用量，用的是那家服务的余额。Google 账号自带的型号没有速度档。
 - 紧跟在型号名后面的淡色小字是 **「思考深度」**（Effort），直接写调用名 low / medium / high / xhigh，点它换。有的型号不能调（比如 Orchestrator），菜单里写「当前模型不支持调整思考深度」；切到这种型号后直接发消息就行（v0.16.0 修好了以前切过去会报「Thinking level high is not offered」的问题）。
 - **没有「默认模型」「默认思考档位」设置了**：新建对话直接沿用你上次在这里选的模型和思考档位，和 Claude Code 页一样，换一次就一直记着（记在这台设备的浏览器里）。
 
@@ -125,7 +131,8 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 输入框右下角那颗小圆仪表：中间的数字是这个对话的上下文用了多少，外圈的填充段是本周额度用了多少，圈上的小圆点是 5 小时额度用了多少，底部缺口里的小图标是当前运行模式。点开是 **「运行模式与用量」**（Mode & usage）（手机上点一下就稳稳展开，长按仍是语音输入）：
 
 - 上半选运行模式（见下一节）。
-- 下半是 **「上下文窗口」**（Context window）和 **「额度」**（Usage limits）：Gemini、Claude / GPT 两组各有 **「5 小时」**（5-hour）和 **「每周」**（Weekly）两条，写着用了多少、多久后重置。新对话发第一条消息之前写「发一条消息后显示」；取不到时写「额度暂时取不到」。
+- 下半是 **「上下文窗口」**（Context window）和 **「额度」**（Usage limits）：额度**只显示当前所选模型那一组**——选 Gemini 型号只显示 Gemini 的 **「5 小时」**（5-hour）和 **「每周」**（Weekly），选 Claude / GPT 型号只显示那一组的，写着用了多少、多久后重置；仪表的填充段和小圆点也跟着这一组走，不会因为另一组满了亮红点。选模型中心接的型号时不显示 Google 账号的额度。新对话发第一条消息之前写「发一条消息后显示」；取不到时写「额度暂时取不到」。
+- 上下文占比按这个型号真实的上限算（比如 Claude 5.5 按 840k 的自动压缩线），换型号时上限当场跟着重算。
 - 额度是登录的那个 Google 账号在 Google 那边的额度，不是 Muse Bridge 定的。
 
 ## 运行模式和批准
@@ -199,10 +206,11 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 |---|---|
 | 顶上 | 在用的那个号本周的 Gemini、Claude / GPT 用量；「启用 Antigravity」开关——只有管理员能改，CLI 没装好时写着不可用 |
 | **「Google 账号」**（Google accounts）——只有管理员 | 点进去是 **「订阅号池」**（Subscription Pool）：每个 Google 账号一行，带 Gemini、Claude / GPT 的 5 小时和每周用量；**「添加 Google 账号」**（Add Google account）——由本机 `agy` 托管登录，Muse 上还没实测；从 v0.17.0 起没有本机登录时，对话会自动借这样加的号登录（以前用不上，Issue #10），见上面「设置里的「订阅号池」」。点进一个账号：用量、「冻结」一组、**「切到此号」**（Switch to this account）、**「编辑账号」**（Edit account）、顺序、删除账号或「退出本机登录」。号池下面的 **「撞上限额时」**（When you hit a usage limit）一组是号池里有两个以上账号时的切换方式，最后是 **「最近的分派」**（Recent dispatches）/ **「最近的自动切换」**（Recent automatic switches）记录 |
-| **「常用」**（Common） | **「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）——默认「沿用上次」，只管新建的对话；**「界面主题」**（Theme）：跟随 Bridge（默认）/ Azure（深色）/ Daylight（浅色）——只管 Antigravity 页；**「对话字号」**（Chat font size）：小 / 标准 / 大。**没有「默认模型」「默认思考档位」**：新对话沿用上次在输入框里选的 |
+| **「常用」**（Common） | **「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）——默认 **「不指定（新建对话不进文件夹）」**（None (new chats are not in a folder)），也可以选一个项目，只管侧栏「新建对话」建出来的对话；**「界面主题」**（Theme）：跟随 Bridge（默认）/ Azure（深色）/ Daylight（浅色）——只管 Antigravity 页；**「对话字号」**（Chat font size）：小 / 标准 / 大。**没有「默认模型」「默认思考档位」**：新对话沿用上次在输入框里选的 |
 | **「更多」** › **「扩展与工具」**（Extensions & tools） | **「Bridge 工具协同」**（Bridge tools）——总开关 **「允许 Antigravity 使用 Bridge 工具」**（Allow Antigravity to use Bridge tools）和逐类开关（见上一节）；**「MCP 服务器」**（MCP servers）、**「CLI 插件」**（CLI plugins）——只有管理员，管的是 CLI 自己的配置，加的 MCP 服务器要上网的话，先让 Muse 跑 `allow-sites <它的地址>`。同一页下面是 **「权限与附加工作目录」**（Permissions & additional directories）：**「附加工作目录」**（Additional working directories）——主文件夹之外，允许它读取和交付文件的文件夹，新对话生效；**「追加提示词（Bridge 协作约定）」**（Appended instructions (Bridge conventions)）——每个新对话开头带上的说明，自带一份默认的，改过会标出来 |
 | **「更多」** › **「会话管理」**（Session management） | **「已隐藏的会话」**（Hidden chats）有几条，**「全部恢复」**（Restore all） |
-| **「更多」** › **「高级」**（Advanced）——只有管理员 | **「运行状态与更新」**（Runtime & updates）：**「常驻进程」**（ACP daemon）在不在跑、**「CLI 版本」**（CLI version）、启动时间、在跑的轮数；**「运行日志文件」**（Daemon log file）→ **「打开日志」**（View log）；**「重启常驻进程」**（Restart ACP daemon）——有对话在跑时会先确认，会打断它们；**「检查 CLI 更新」**（Check CLI updates）——装了新版后点「重启进程使新版本生效」。下面是 **「调试」**（Debug）：**「调试模式」**（Debug mode），默认关，让 Antigravity 把用 bridge 工具时遇到的问题记成反馈，是给开发者改进用的，平时不用开 |
+| **「更多」** › **「高级」**（Advanced）——只有管理员 | **「运行状态」**（Status）：**「常驻进程」**（ACP daemon）在不在跑、启动时间、在跑的轮数；**「运行日志文件」**（Daemon log file）→ **「打开日志」**（View log）；**「重启常驻进程」**（Restart ACP daemon）——有对话在跑时会先确认，会打断它们。CLI 的版本和更新挪到了最底下的「运行组件」。下面是 **「调试」**（Debug）：**「调试模式」**（Debug mode），默认关，让 Antigravity 把用 bridge 工具时遇到的问题记成反馈，是给开发者改进用的，平时不用开 |
+| 最底下 **「运行组件」**（Runtime）——只有管理员 | 在用的 Antigravity CLI：版本、来源（Muse 上是 **「本机安装」**（Installed on this computer））和程序位置；**「最新版本」**（Latest version）——官方最新稳定版、落后几个版本、上次检查时间；有新版时「更新到 x」：确认后跑 `agy update` 装新版，各 Antigravity 进程等空闲时重启到新版，已打开的会话自动重新挂上；**「检查更新」**（Check for updates）。以前「高级」里的「CLI 版本」「检查 CLI 更新」并进了这一组。查版本访问的是 `antigravity-cli-auto-updater-974169037036.us-central1.run.app`，更新下载走的也是安装时放行的那几个站点；这一组在 Muse 上还没实测 |
 
 - 常驻进程连着异常退出几次后会停下不再自动重启，页面上出 **「常驻进程已暂停自动重启」**（ACP daemon auto-restart paused）的横幅，点 **「重启进程」**（Restart daemon）或 **「设置与日志」**（Settings & log）。反复这样就照实报告。
 - Windows 桌面客户端的设置里也有 Antigravity 一个分区，内容一样，只是按分组平铺在一页里。
@@ -212,6 +220,10 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 - **只能开给「完全信任」档的成员**：Antigravity 自带的工具直接作用在服务器上，还会执行工作文件夹里的钩子脚本，相当于命令行权限。普通档成员在名单里会写「只能开给完全信任档」，勾不上。
 - 管理员在服务端控制台的用户名单里，展开那个人，在 **「能用的 agent」**（Available agents）里勾上 Antigravity（见 06-users-admin.md）。
 - 每个成员一个单独的 Antigravity 进程和一份自己的对话，看不到管理员和别人的对话；他的每一次工具调用都经 bridge 的守卫检查，读写文件只能在他自己的文件夹里，守卫不认识的工具一律拦下。守卫自己出了错（连不上 bridge、20 秒内没给出结论等）时，这次调用同样拦下，成员会看到「工具调用守卫出错，为安全起见已拒绝这次调用」，稍后重试即可，一直这样就照实报告（v0.18.0 起；以前新版 Antigravity 遇到守卫出错会照常执行）。闲置 10 分钟后他的进程会被收掉，下次用时再起。
+- **守卫对几样工具的处理**（上游已做、Muse 上还没实测）：
+  - **经 `call_mcp_tool` 调工具**：新版 Antigravity 有时不直接调 bridge 给它的工具，而是经通用的 `call_mcp_tool` 转一手。守卫会认出调的是不是 bridge 自己那份工具：是的话，按直接调那个工具的同一套规则判（该先审批的照样审批）；调别的 MCP 服务、或参数认不出来的，一律拦下，成员看到「经 call_mcp_tool 调用的「…」服务在这个环境里不可用」。以前这类调用会被当成不认识的工具拦下，成员那边 bridge 工具时灵时不灵。
+  - **自带的联网搜索 `search_web`**：成员照常能用。守卫还带一项自检：一次工具调用执行完了、守卫却没被问过，就认定守卫没生效，当场停掉这个成员的 Antigravity（成员看到「Antigravity 的工具调用守卫没有生效，为安全起见已停用你的 Antigravity。请联系管理员…」）。按上游的说法，`search_web` 不经这台服务器上的文件和命令，所以把它从这项自检里排除了，成员正常搜索不该再被误停；读写文件、跑命令、读网页这类照旧算。Muse 上还没实测，真遇到这句提示，照实报告。
+  - 管理员在模型中心「搜索资源」里把 Antigravity 设成「PreToolUse 强拦截改走统一搜索」、并打开了「共享给成员」时，成员的 `search_web` 会被守卫拦下，要它改用 bridge 的搜索工具（见 10-model-hub.md「搜索资源」）。
 - **成员用的也是服务器上的 Google 账号的额度**（Windows 上是本机登录的那个号；Linux 上是号池里的号，见下一条；成员没有地方登录自己的 Google 账号），大家共用。开给谁之前先想好，这样共用要遵守 Google 的使用条款。
 - 在 Linux 服务器（包括 Muse VM）上，成员的 Antigravity 进程读不到管理员在终端里的本机登录，要靠号池里「添加 Google 账号」加的号：从 v0.17.0 起会自动借这样的号登录（以前成员在 Linux 上用不了）。号池里一个这样的号都没有时，成员那边会显示没登录。这一点在 Muse VM 上也还没实测过。
 - 这样借来的登录凭据放在服务器数据目录里成员那个进程的目录下（不在成员的文件夹里，他的工具调用读写也限在自己的文件夹里），但成员的 Antigravity 毕竟相当于有命令行权限，原则上可能接触到这份凭据。只开给你愿意让他使用这个 Google 账号的人。

@@ -10,13 +10,14 @@ import { providerSecret, isMemberOwner } from '../providers.mjs';
 
 const KIND_NAME = { image: '图像', video: '视频', speech: '配音', music: '音乐' };
 const KINDS = Object.keys(KIND_NAME);
-const ROLE_NAME = { edit: '改图', ref: '参考图', first: '首帧', last: '尾帧' };
+const ROLE_NAME = { edit: '改图', ref: '参考图', mask: '蒙版', first: '首帧', last: '尾帧' };
 
 // 素材：images.roles + 张数上限；参考音频 / 视频；负面提示词
 function inputsLine(inp = {}) {
   const out = [];
   const img = inp.images;
   if (img && Array.isArray(img.roles) && img.roles.length) out.push(img.roles.join('/') + (img.max > 1 ? ' 共≤' + img.max + ' 张' : ''));
+  if (inp.mask) out.push('mask 蒙版 1 张（黑白 PNG、与 edit 同尺寸，白色 = 要改的地方）');
   if (inp.video) out.push('video' + (inp.video.max ? '≤' + inp.video.max : ''));
   if (inp.audio) out.push('audio' + (inp.audio.max ? '≤' + inp.audio.max : ''));
   return out.join('，');

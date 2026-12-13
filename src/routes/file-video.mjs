@@ -5,6 +5,7 @@ import { requireReadCtx } from '../runtime/identity.mjs';
 import { safeJoin } from '../runtime/http-file.mjs';
 import { bad, scopeCtx } from './file-core.mjs';
 import { FF_INPUT_GUARD } from './file-media.mjs';
+import { hdrKind, SDR_TAGS, withTonemap } from './video-hdr.mjs';
 
 const STREAM_VIDEO_EXT = new Set(['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', '3gp']);
 const STREAM_MAX_CONC = 2;
@@ -60,7 +61,7 @@ function ffprobeMeta(file) {
   return new Promise((resolve, reject) => {
     const child = spawn('ffprobe', [
       '-v', 'error',
-      '-show_entries', 'stream=codec_type,codec_name,profile,level,width,height:format=duration,bit_rate',
+      '-show_entries', 'stream=codec_type,codec_name,profile,level,width,height,color_transfer:format=duration,bit_rate',
       '-of', 'json',
       ...FF_INPUT_GUARD, file,
     ], { windowsHide: true });
@@ -83,12 +84,24 @@ function ffprobeMeta(file) {
           bitrate: parseInt(parsed.format?.bit_rate, 10) || 0,
           hasAudio: streams.some((stream) => stream.codec_type === 'audio'),
           mseCodecs: mseCodecString(video),
+          hdr: hdrKind(video.color_transfer),   // 'pq' | 'hlg' | ''：流畅档按它决定要不要做色调映射
         });
       } catch (error) {
         reject(error);
       }
     });
   });
+}
+
+async function metaOf(file, stat) {
+  const key = `${file}|${stat.mtimeMs}|${stat.size}`;
+  let metadata = probeCache.get(key);
+  if (!metadata) {
+    metadata = await ffprobeMeta(file);
+    if (probeCache.size > 200) probeCache.clear();
+    probeCache.set(key, metadata);
+  }
+  return metadata;
 }
 
 export async function handleStream(req, res, url, identify) {
@@ -105,14 +118,8 @@ export async function handleStream(req, res, url, identify) {
   if (!STREAM_VIDEO_EXT.has(ext)) return bad(res, 415, 'not a video');
 
   if (url.searchParams.get('probe') === '1') {
-    const key = `${file}|${stat.mtimeMs}|${stat.size}`;
     try {
-      let metadata = probeCache.get(key);
-      if (!metadata) {
-        metadata = await ffprobeMeta(file);
-        if (probeCache.size > 200) probeCache.clear();
-        probeCache.set(key, metadata);
-      }
+      const metadata = await metaOf(file, stat);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=3600' });
       res.end(JSON.stringify(metadata));
     } catch (error) {
@@ -144,6 +151,8 @@ export async function handleStream(req, res, url, identify) {
     ];
   } else {
     const nvenc = await nvencAvailable();
+    // HDR 源（PQ / HLG）缩完再做色调映射，不然 8 位 BT.709 的流畅档整片发灰；探测失败当 SDR，不挡转码
+    const hdr = (await metaOf(file, stat).catch(() => null))?.hdr || '';
     const videoEncoder = nvenc
       ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '26', '-maxrate', '6M', '-bufsize', '12M']
       : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-maxrate', '6M', '-bufsize', '12M'];
@@ -153,8 +162,9 @@ export async function handleStream(req, res, url, identify) {
       ...(time > 0.1 ? ['-ss', String(time)] : []),
       ...FF_INPUT_GUARD, '-i', file,
       '-map', '0:v:0', '-map', '0:a:0?', '-sn',
-      '-vf', "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+      '-vf', withTonemap("scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", hdr),
       '-pix_fmt', 'yuv420p',
+      ...(hdr ? SDR_TAGS : []),
       ...videoEncoder,
       '-profile:v', 'high', '-level', '4.2', '-g', '120',
       '-c:a', 'aac', '-b:a', '128k', '-ac', '2',

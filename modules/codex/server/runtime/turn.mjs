@@ -1,7 +1,9 @@
 // 一轮对话：thread/start|resume -> turn/start -> item/* 通知映射成 bridge 回调 -> turn/completed。
 // 进程与 JSON-RPC 在 client.mjs；线程参数（工具、指令、MCP）由调用方备好传进来，这里只管起线程、跑一轮和事件映射。
 
+import { effortValue } from './efforts.mjs';
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 import os from 'node:os';
 import { normalizeContextUsage } from '../codex-usage.mjs';
 import { AppServerClient, messageOf } from './client.mjs';
@@ -12,6 +14,57 @@ function workDirOf(cwd) {
   return existsSync(dir) ? dir : os.homedir();
 }
 
+/**
+ * 往 workspaceWrite 策略里并几个可写根（协作空间的共用记忆目录在工作目录外时，collab-memory.mjs 给）。
+ * 依据 app-server v2 协议（codex-cli 0.173.0-alpha.4.1 generate-ts 核实）：SandboxPolicy 的 workspaceWrite 形如
+ * { type:'workspaceWrite', writableRoots: AbsolutePathBuf[], networkAccess, excludeTmpdirEnvVar, excludeSlashTmp }。
+ * 不是 workspaceWrite、或要并的都已经在里面 → null（不用带）。其余字段原样保留。
+ */
+export function withWritableRoots(policy, roots) {
+  if (!policy || policy.type !== 'workspaceWrite' || !Array.isArray(roots) || !roots.length) return null;
+  const fold = (p) => { const r = path.resolve(String(p)); return process.platform === 'win32' ? r.toLowerCase() : r; };
+  const cur = Array.isArray(policy.writableRoots) ? policy.writableRoots.slice() : [];
+  const have = new Set(cur.map(fold));
+  let added = false;
+  for (const r of roots) {
+    if (typeof r !== 'string' || !path.isAbsolute(r) || have.has(fold(r))) continue;
+    have.add(fold(r));
+    cur.push(path.resolve(r));
+    added = true;
+  }
+  return added ? { ...policy, writableRoots: cur } : null;
+}
+
+// 合并后比原始多出来的那几个可写根 → 规整后的键（排序、Windows 下不分大小写）；没多出来 → ''
+const MAX_ADDED_PER_THREAD = 20;
+const MAX_ADDED_THREADS = 2000;
+const foldRoot = (p) => { const r = path.resolve(String(p)); return process.platform === 'win32' ? r.toLowerCase() : r; };
+function addedRootsKey(base, merged) {
+  if (!merged) return '';
+  const had = new Set((Array.isArray(base?.writableRoots) ? base.writableRoots : []).map(foldRoot));
+  return merged.writableRoots.map(foldRoot).filter((r) => !had.has(r)).sort().join('|');
+}
+
+/**
+ * 线程载入时 Codex 回包给的 workspaceWrite 策略 → { raw, present }：raw = 扣掉「我们并进去过的目录」（ours，规整后的路径集合）之后的原始策略；
+ * present = 回包里还含着的我们的目录（规整后、排好序、用 | 连起来，同 addedRootsKey 的键）。回包里没有我们的目录时 raw 就是回包原样。
+ * 只扣 ours 里记下的那几个；用户自己配进 writableRoots 的目录要是恰好和其中某个相同（极少见），也会被扣掉——
+ * 协作空间开着时我们每轮会再并回去，空间关掉之后它才不再可写。
+ */
+export function stripOurRoots(actual, ours) {
+  const roots = Array.isArray(actual?.writableRoots) ? actual.writableRoots : [];
+  if (!ours || !ours.size || !roots.length) return { raw: actual, present: '' };
+  const keep = [];
+  const present = new Set();
+  for (const r of roots) {
+    let f = '';
+    try { f = foldRoot(r); } catch { f = ''; }
+    if (f && ours.has(f)) present.add(f); else keep.push(r);
+  }
+  if (!present.size) return { raw: actual, present: '' };
+  return { raw: { ...actual, writableRoots: keep }, present: [...present].sort().join('|') };
+}
+
 /** 沙箱档（thread 参数的写法）→ turn/start 的 sandboxPolicy。 */
 export function sandboxPolicyOf(mode) {
   if (mode === 'read-only') return { type: 'readOnly' };
@@ -20,9 +73,7 @@ export function sandboxPolicyOf(mode) {
   return null;
 }
 
-export function effortValue(value) {
-  return ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value) ? value : undefined;
-}
+export { effortValue };
 
 export function toolEvent(item) {
   if (!item || typeof item !== 'object') return null;
@@ -186,6 +237,14 @@ export class CodexAppServer extends AppServerClient {
     // 线程当前的沙箱档、workspace-write 实际被给成什么（换档用，见 noteThreadSandbox / _sandboxOverride）；随进程走
     this.threadSandbox = new Map();
     this.effectiveSandbox = new Map();
+    // threadId -> 这个线程的原始 workspaceWrite 策略（Codex 载线程时回包给的，或换档时给的那份；不含我们并进去的可写根）：
+    // 每轮并记忆目录都从它出发，联网等其余字段都取它的。线程每次载入（起 / 恢复 / 分叉）时刷新
+    this.threadPolicies = new Map();
+    // threadId -> 上一次实际发出去、Codex 收下了的「额外可写根」（规整后的键；没有这一项 = 没并过）。这一轮该并的和它不同时才带一次
+    this.threadExtraRoots = new Map();
+    // threadId -> Set(规整后的路径)：我们给这个线程并进去过的所有目录（不随载入清掉；有上界）。载入时从回包里扣掉它们再记成原始策略——
+    // 同一个进程里线程被重新载入、Codex 又把我们每轮覆盖的 sandboxPolicy 算进了线程原来的策略时，原始策略里也不会混进我们加的目录
+    this.threadAddedRoots = new Map();
     this.loadingThreads = new Map();
   }
 
@@ -284,8 +343,8 @@ export class CodexAppServer extends AppServerClient {
    * onNotification(method, params)：这一轮的原始通知，在映射之前先给调用方（新事件类型由调用方自己映射）。
    */
   async runTurn({
-    message, threadId, model, effort, serviceTier = null, images, cwd, sandbox = 'workspace-write',
-    approvalPolicy = 'never', ephemeral = false, thread = null, turn: turnExtra = null,
+    message, threadId, model, effort, serviceTier = null, images, audios, cwd, sandbox = 'workspace-write',
+    approvalPolicy = 'never', ephemeral = false, thread = null, turn: turnExtra = null, writableRoots = null,
     onText, onCommentary, onThinking, onTool, onSession, onUsage, onTurnStarted, onNotification, onServerRequest,
     signal, timeoutMs = 0,
   } = {}) {
@@ -315,6 +374,10 @@ export class CodexAppServer extends AppServerClient {
     for (const image of (Array.isArray(images) ? images : [])) {
       if (typeof image === 'string' && existsSync(image)) input.push({ type: 'localImage', path: image });
     }
+    // 语音消息：录音本身交给模型听（只有目录里标了 audio 的型号收；调用方先查过）
+    for (const audio of (Array.isArray(audios) ? audios : [])) {
+      if (typeof audio === 'string' && existsSync(audio)) input.push({ type: 'localAudio', path: audio });
+    }
 
     const { turn, result } = createTurn(this, { threadId: foundId, signal, onText, onCommentary, onThinking, onTool, onUsage, onNotification });
 
@@ -340,7 +403,7 @@ export class CodexAppServer extends AppServerClient {
       turn.killTimer.unref?.();
     }
 
-    const sandboxChange = this._sandboxOverride(foundId, sandbox);
+    const sandboxChange = this._sandboxOverride(foundId, sandbox, writableRoots);
     try {
       const response = await this.request('turn/start', {
         threadId: foundId,
@@ -439,19 +502,68 @@ export class CodexAppServer extends AppServerClient {
     else if (type === 'readOnly') mode = requested === 'workspace-write' ? 'workspace-write' : 'read-only';
     if (mode) this.threadSandbox.set(threadId, mode);
     if (requested === 'workspace-write' && type === 'readOnly') this.effectiveSandbox.set('workspace-write', actual);
+    // 原始策略 = 回包扣掉我们并过的目录；回包里还含着的那几个算作「已经并着」（空间关掉时照样发一次收回，开着时不重复发）
+    let present = '';
+    if (type === 'workspaceWrite') {
+      const s = stripOurRoots(actual, this.threadAddedRoots.get(threadId));
+      this.threadPolicies.set(threadId, s.raw);
+      present = s.present;
+    } else this.threadPolicies.delete(threadId);
+    if (present) this.threadExtraRoots.set(threadId, present); else this.threadExtraRoots.delete(threadId);
+  }
+
+  // 记下这次并进去的目录（want = addedRootsKey 的键），载入时据此扣掉。每个线程最多记 MAX_ADDED_PER_THREAD 个、最多记 MAX_ADDED_THREADS 个线程
+  _rememberAdded(threadId, want) {
+    if (!want) return;
+    let set = this.threadAddedRoots.get(threadId);
+    if (!set) set = new Set();
+    this.threadAddedRoots.delete(threadId);
+    for (const r of want.split('|')) if (r) { set.delete(r); set.add(r); }
+    while (set.size > MAX_ADDED_PER_THREAD) set.delete(set.values().next().value);
+    this.threadAddedRoots.set(threadId, set);
+    while (this.threadAddedRoots.size > MAX_ADDED_THREADS) this.threadAddedRoots.delete(this.threadAddedRoots.keys().next().value);
   }
 
   // 线程已在进程里时 thread/resume 不会再发，换沙箱档只能在 turn/start 上覆盖。档没变就不带：显式给 workspaceWrite
   // 会让没配沙箱的 Windows 真去进沙箱、命令卡住，而线程创建时 Codex 是把它降成只读的——所以换档时照 Codex 当时实际给的那种给
   // 返回要合进 turn/start 的参数；commit() 在 turn/start 成功后调（被拒的话线程还是旧档，下一轮要再带）
-  _sandboxOverride(threadId, mode) {
+  // roots：这一轮要并进 workspaceWrite 可写根的目录（协作记忆目录在工作目录外时，就那一个）。每轮都从原始策略（threadPolicies，
+  // 不含我们并过的）出发只并这一轮的；和上一轮实际并过的（threadExtraRoots）一样就不带，不一样才带一次——包括「上一轮并过、
+  // 这一轮不该并了」（记忆目录改了地方、协作空间关了）：发一次原始策略把它收回。联网等其余字段一律取原始策略的，不凭空造；
+  // 拿不到原始策略（Codex 没回）就不带（退到审批卡）。只在 workspaceWrite 时并，别的策略类型不动；不改记住的档位。
+  // roots 为空、又没并过时与原来逐字相同。
+  _sandboxOverride(threadId, mode, roots = null) {
+    const none = { params: {}, commit: () => {} };
+    const extra = Array.isArray(roots) ? roots : [];
     const cur = this.threadSandbox.get(threadId);
-    if (!mode || !cur || cur === mode) return { params: {}, commit: () => {} };
+    if (!mode || !cur || cur === mode) {
+      const sent = this.threadExtraRoots.get(threadId) || '';
+      if ((!extra.length && !sent) || mode !== 'workspace-write') return none;
+      const base = this.threadPolicies.get(threadId);
+      if (!base || base.type !== 'workspaceWrite') return none;
+      const merged = withWritableRoots(base, extra);
+      const want = addedRootsKey(base, merged);
+      if (want === sent) return none;
+      const policy = merged || base;
+      return {
+        params: { sandboxPolicy: policy },
+        commit: () => { if (want) { this.threadExtraRoots.set(threadId, want); this._rememberAdded(threadId, want); } else this.threadExtraRoots.delete(threadId); },
+      };
+    }
     const learned = mode === 'workspace-write' ? this.effectiveSandbox.get(mode) : null;
-    const policy = learned
+    const raw = learned
       || (mode === 'workspace-write' && process.platform === 'win32' ? { type: 'readOnly', networkAccess: false } : sandboxPolicyOf(mode));
-    if (!policy) return { params: {}, commit: () => {} };
-    return { params: { sandboxPolicy: policy }, commit: () => this.threadSandbox.set(threadId, mode) };
+    if (!raw) return none;
+    const merged = extra.length ? withWritableRoots(raw, extra) : null;
+    const want = addedRootsKey(raw, merged);
+    return {
+      params: { sandboxPolicy: merged || raw },
+      commit: () => {
+        this.threadSandbox.set(threadId, mode);
+        if (raw.type === 'workspaceWrite') this.threadPolicies.set(threadId, raw); else this.threadPolicies.delete(threadId);
+        if (want) { this.threadExtraRoots.set(threadId, want); this._rememberAdded(threadId, want); } else this.threadExtraRoots.delete(threadId);
+      },
+    };
   }
 
   /** 在跑的那一轮的 id（steer / interrupt 用）；没有在跑返回 null。 */

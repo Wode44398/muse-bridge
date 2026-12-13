@@ -14,6 +14,7 @@
   import { currentJobs, refreshJobs } from "../../lib/jobs.svelte.ts";
   import { haptic } from "../../lib/touch.ts";
   import { t } from "../../lib/i18n.ts";
+  import { pushLayer } from "../../lib/layers.ts";
   import { collapse, fade, rise } from "../../lib/motion.ts";
   import Icon from "../ui/Icon.svelte";
   import IconButton from "../ui/IconButton.svelte";
@@ -68,6 +69,11 @@
   });
   $effect(() => {
     if (app.tasksAgent && !av) backToTaskList();
+  });
+  // 系统返回：从任务列表点进来的转录，退回列表；不占这一层的话返回直接把整个工作区收了
+  const drilled = $derived(Boolean(av && app.tasksAgent?.fromList));
+  $effect(() => {
+    if (drilled) return pushLayer(backToTaskList, { escape: false, native: false });
   });
   // 同伴：工作流里的 agent（阶段顺序，同点阵）/ 同一批并行派出去的子 agent（时间线顺序）。多于一个才有「上一个 / 下一个」。
   const sib = $derived.by(() => {

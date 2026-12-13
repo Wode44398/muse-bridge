@@ -73,6 +73,7 @@ export function jobView(env, j) {
     createdAt: j.createdAt, finishedAt: j.finishedAt,
     result: (j.result || []).map((a) => ({ id: a.id, kind: a.kind, url: absUrl(env, a.url), ...(a.thread ? { thread: a.thread } : {}), ...(a.wsPath ? { wsPath: a.wsPath } : {}) })),
     ...(j.error ? { error: j.error } : {}), ...(j.note ? { note: j.note } : {}), source: j.source, ...(j.uncancelable ? { uncancelable: true } : {}),
+    ...(j.upstreamId ? { upstreamId: j.upstreamId } : {}), ...(j.resumable ? { resumable: true } : {}),
   };
 }
 
@@ -188,7 +189,7 @@ defineOp({
 
 defineOp({
   name: 'studio.job', title: '看一个生成任务',
-  desc: '状态、进度（progress 0–1、elapsed / eta 秒）、实际参数与结果。',
+  desc: '状态、进度（progress 0–1、elapsed / eta 秒）、实际参数与结果；upstreamId = 上游任务号，resumable = 可以 studio.job_resume 继续查询。',
   need: NEED,
   params: { id: { type: 'string', required: true } },
   handler: async (ctx, args, env) => ({ job: jobView(env, (await get(env, '/api/studio/jobs/' + idArg(args.id, '任务'), '查任务')).job) }),
@@ -344,6 +345,14 @@ defineOp({
   access: 'write', need: NEED,
   params: { id: { type: 'string', required: true } },
   handler: async (ctx, args, env) => ({ job: jobView(env, (await post(env, '/api/studio/jobs/' + idArg(args.id, '任务') + '/cancel', {}, '取消任务')).job) }),
+});
+
+defineOp({
+  name: 'studio.job_resume', title: '继续查询生成任务',
+  desc: '只对 resumable 的任务（已提交、因轮询超时或服务重启中断）：按上游任务号接着查结果并入库，不重新提交、不再计费；上游还没完成就再等一轮。重新生成另用 studio.generate（会再计费）。',
+  access: 'write', need: NEED,
+  params: { id: { type: 'string', required: true } },
+  handler: async (ctx, args, env) => ({ job: jobView(env, (await post(env, '/api/studio/jobs/' + idArg(args.id, '任务') + '/resume', {}, '继续查询任务')).job) }),
 });
 
 // ———————————————— 作品 ————————————————

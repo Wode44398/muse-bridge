@@ -67,6 +67,26 @@ test('权限模式裁剪', () => {
   S.setClaudeSettings(admin, { allowAutoMode: true });
 });
 
+test('注册用户的自动模式：主机开关默认关；打开后注册用户多出自动（绕过照旧没有），快照访客不跟着开', () => {
+  assert.equal(S.getClaudeSettings(admin).allowMemberAutoMode, false);
+  assert.ok(!S.permissionModesFor(user).includes('auto'));
+  assert.throws(() => S.setClaudeSettings(user, { permissionMode: 'auto' }), (e) => e.status === 400);
+  assert.throws(() => S.setClaudeSettings(user, { allowMemberAutoMode: true }), (e) => e.status === 403);
+  S.setClaudeSettings(admin, { allowMemberAutoMode: true, allowBypass: true });
+  assert.deepEqual(S.permissionModesFor(user), ['default', 'acceptEdits', 'plan', 'auto']);
+  assert.deepEqual(S.permissionModesFor({ ...user, snap: true }), ['default', 'acceptEdits', 'plan']);
+  assert.equal(S.defaultPermissionModeFor(user), 'auto');
+  S.setClaudeSettings(user, { permissionMode: 'auto' });
+  assert.throws(() => S.setClaudeSettings(user, { permissionMode: 'bypassPermissions' }), (e) => e.status === 400);
+  assert.deepEqual(S.claudeSettingsSnapshot(user).permissionModes, ['default', 'acceptEdits', 'plan', 'auto']);
+  S.setClaudeSettings(admin, { allowAutoMode: false });   // 总开关关了，注册用户的也跟着没有
+  assert.ok(!S.permissionModesFor(user).includes('auto'));
+  assert.equal(S.defaultPermissionModeFor(user), 'acceptEdits');
+  S.setClaudeSettings(user, { permissionMode: null });
+  S.setClaudeSettings(admin, { allowAutoMode: true, allowMemberAutoMode: false, allowBypass: false });
+  assert.ok(!S.permissionModesFor(user).includes('auto'));
+});
+
 test('分支前缀校验', () => {
   assert.equal(branchPrefixError('claude'), null);
   assert.ok(branchPrefixError('main'));

@@ -336,6 +336,12 @@ export class AgentState {
   // Source files edited this run (absolute paths) — feeds the done-gate's
   // reverse-dependency test scan. Reset per user message.
   editedFiles = new Set<string>();
+  // 第 5 期：这一轮【工具自己】改的文件（绝对路径）——成功的 Edit / Write、工具与子 agent 报上来的、Bash 命令里明写的写目标；
+  // 不含影子 git 补进 editedFiles 的那一路（那是整个工作区这一轮的改动，可能是别家写的）。共用记忆的署名回执只用它（collab-memory.ts）。
+  ownEdits = new Set<string>();
+  // 第 5 期复核三：工具完成的那一刻，把这次调用自己改的文件交给它（共用记忆的即时回执：session/run.ts 每轮开跑时装上
+  // collab-memory.ts collabMemoryLive 的 sink；子 agent 的状态装的是转给父会话此刻那一个的，agent/subagent.ts）。没装 = 不报。不随轮重置。
+  ownEditSink: ((files: string[], t: { startAt: number; doneAt: number }) => unknown) | null = null;
   // Files created this run (absolute paths). This is deliberately separate
   // from editedFiles so ordinary source edits do not become attachment cards.
   createdFiles = new Set<string>();
@@ -670,6 +676,7 @@ export class AgentState {
     this.undeclaredEvidence = [];
     this.lengthContinues = 0;
     this.editedFiles = new Set();
+    this.ownEdits = new Set();
     this.createdFiles = new Set();
     // Budgets are per-run: they must be re-specified with each user message.
     this.runStartedAt = Date.now();

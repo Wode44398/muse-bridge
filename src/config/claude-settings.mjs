@@ -37,8 +37,10 @@ export const CLAUDE_SETTING_GROUPS = Object.freeze([
 ]);
 
 export const PERMISSION_MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']);
-// 非管理员（注册用户、沙箱身份）能选的权限模式：绕过与自动只给主机管理员。
+// 非管理员（注册用户、沙箱身份）能选的权限模式：绕过只给主机管理员；自动要主机开「允许注册用户使用自动模式」。
 export const PERMISSION_MODES_SANDBOX = Object.freeze(['default', 'acceptEdits', 'plan']);
+// 开了「允许注册用户使用自动模式」时注册用户的上限（与 PERMISSION_MODES 同序）。快照访客不在此列。
+export const PERMISSION_MODES_MEMBER_AUTO = Object.freeze(['default', 'acceptEdits', 'plan', 'auto']);
 export const BUILTIN_OUTPUT_STYLES = Object.freeze(['default', 'Proactive', 'Concise', 'Explanatory', 'Learning']);
 // 分支前缀不许用的受保护名（官方 ccd_settings 的校验口径）。
 export const BRANCH_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
@@ -102,12 +104,12 @@ export const CLAUDE_SETTINGS = Object.freeze([
   // 显式 accept 会压掉 CLI 的这两层保护，所以不能当默认（10-21 安全审查）。
   { key: 'crossSessionInbound', group: 'collab', scope: 'user', type: 'enum', options: ['default', 'accept', 'hold', 'refuse'], default: 'default', admin: true,
     label: '其它会话发来的消息', desc: '同一台机器上别的 Claude 会话（官方 Claude Desktop、终端或这里的其它会话）发给这里的消息',
-    optionLabels: ['跟随 Claude 默认', '直接接收', '暂存等我确认', '拒收'],
-    optionDescs: ['会问你的模式下直接接收；绕过权限时、或对方的权限模式和这里不一致时，暂存等你确认', '一律直接接收，对方的话会马上开一轮', '一律暂存，等你点接收才投递', '一律拒收'] },
+    optionLabels: ['跟随 Claude 默认', '直接接收', '暂存待确认', '拒收'],
+    optionDescs: ['在会询问的权限模式下直接接收；绕过权限时，或对方的权限模式与这里不一致时，暂存待确认', '一律直接接收，对方的话会马上开一轮', '一律暂存，确认接收后才投递', '一律拒收'] },
 
   // —— 项目对话（运行档位 › 项目：协调者只派活，讨论串去做，runtime/project-mode.mjs）——
   { key: 'projectAskFirst', group: 'project', scope: 'user', type: 'bool', default: false, shell: true,
-    label: '开讨论串前先问我', desc: '关着时协调者判断该开就直接开；打开后每条讨论串都先弹卡等你点' },
+    label: '开讨论串前先问我', desc: '关闭时由协调者自行决定并直接开始；开启后每条讨论串开始前先弹出确认卡' },
   { key: 'projectMaxLive', group: 'project', scope: 'user', type: 'int', options: [1, 2, 3, 4, 6, 8], default: 4, shell: true,
     label: '同时在跑的讨论串', desc: '一个项目里最多几条讨论串同时干活，多出来的要等前面的停下',
     optionLabels: ['1 条', '2 条', '3 条', '4 条', '6 条', '8 条'] },
@@ -159,6 +161,10 @@ export const CLAUDE_SETTINGS = Object.freeze([
     label: '允许绕过权限模式' },
   { key: 'allowAutoMode', group: 'safety', scope: 'host', type: 'bool', default: true, admin: true,
     label: '允许自动模式' },
+  // 注册用户（沙箱身份）也能选自动：路径围栏照旧是硬闸，命令行多一道官方安全检查（auto-mode-rules.mjs 给它写明成员的边界）。
+  // 绕过权限不给注册用户——命令行筛查只是字符串匹配，没人看着就只剩这一层（2026-12-08 维护者拍板只开自动）。
+  { key: 'allowMemberAutoMode', group: 'safety', scope: 'host', type: 'bool', default: false, admin: true, dependsOn: 'allowAutoMode',
+    label: '允许注册用户使用自动模式', desc: '注册用户的 Claude 也能选「自动」，由官方安全检查判断每一步；仍只能在自己的文件夹里操作。绕过权限只有管理员能用' },
   // —— 调试（改进 harness 用）：开着时系统提示要求 Claude 批判性使用工具，把 harness 的毛病记进服务端根目录 harness-feedback/（agent-api/ops/feedback.mjs feedback.harness）——
   { key: 'debugMode', group: 'debug', scope: 'user', type: 'bool', default: false, admin: true,
     label: '调试模式', desc: '让 Claude 批判性地使用 harness：工具报错先查是不是工具的锅，遇到冗余设计、缺的功能、不得不绕的路都记成反馈，存进服务端根目录的 harness-feedback 文件夹。用来改进 harness，开着时任务本身排第二' },

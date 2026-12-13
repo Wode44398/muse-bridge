@@ -94,3 +94,45 @@ test('Codex 经 hub 进程跑模型中心的模型；成员只看共享的服务
   assert.ok(res2.events.find((e) => e.type === 'done'), JSON.stringify(res2.events.filter((e) => e.type === 'error')));
   assert.ok(upstream.posts().length >= 2);
 });
+
+// 速度档（12-12）：选了 Fast / Ultrafast，编排把「<服务>/<模型>@<档>」交给 hub 进程（资料表里登记了隐藏别名），
+// hub 进程照这个名字发 Responses，内部接口转给服务时是「<模型>@<档>」（再往后由网关去掉后缀、带 service_tier）
+test('速度档：真 hub 进程认得「…@ultrafast」别名，服务收到「<模型>@ultrafast」；sidecar 记本体与生效档', { skip, timeout: 180_000 }, async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'codex-hub-speed-it-'));
+  accounts._setRegistryFileForTest(path.join(dir, 'accounts.json'));
+  const upstream = await startMockResponses({ script: (body) => ({ items: [mockText('上游答：' + body?.model)] }) });
+  const web = await hubHttp();
+  _setHubBaseForTest(web.url);
+  const svc = provideModelService('it-plugin-speed', 'IT', { id: 'svc-s', name: '速度服务', protocol: 'openai', baseUrl: upstream.baseUrl, responsesUrl: upstream.baseUrl, agents: ['codex'], members: true,
+    models: [{ id: 'gpt-6.2-sol', speeds: ['fast', 'ultrafast'] }] });
+  t.after(async () => {
+    try { getAppServer(HUB_ID).killSync(); } catch {}
+    await removeAppServer(HUB_ID, { graceful: false });
+    svc.dispose();
+    _setHubBaseForTest('');
+    await web.close();
+    await upstream.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+  const modelId = hubCatalog({ kind: 'admin' }).find((s) => s.name === '速度服务').models[0].id;
+  const work = path.join(dir, 'work');
+  mkdirSync(work, { recursive: true });
+  const ctx = { kind: 'admin', key: 'admin-hub-speed-it', shell: false, cwd: work, codexHist: path.join(dir, 'hist'), codexProjects: path.join(dir, 'projects.json') };
+  const project = codexProjects.createProject(ctx.codexProjects, ctx, { path: work });
+  const send = (parsed, message, sessionId) => {
+    const res = fakeRes();
+    return Promise.resolve(codexChatEntry({}, res, { parsed: { codexEffort: 'medium', codexProjectId: project.id, ...parsed }, message, sessionId, ctx, attachments: () => [] })).then(() => res);
+  };
+  const res = await send({ codexModel: modelId, codexServiceTier: 'ultrafast' }, '你好');
+  const done = res.events.find((e) => e.type === 'done');
+  assert.ok(done, JSON.stringify(res.events.filter((e) => e.type === 'error')) + (res.body || ''));
+  assert.equal(done.result, '上游答：gpt-6.2-sol@ultrafast');
+  assert.ok(!res.events.some((e) => e.type === 'warning' && /Model metadata for/.test(e.message || '')), '别名登记进了资料表：不该报 Model metadata not found');
+  const meta = codexHist.readThreadMeta(done.sessionId, ctx.codexHist);
+  assert.deepEqual([meta.model, meta.serviceTier], [modelId, 'ultrafast']);
+  // 换回 Standard 续聊：同一线程，服务收到不带后缀的本体
+  const res2 = await send({ codexServiceTier: 'standard' }, '再来', done.sessionId);
+  const done2 = res2.events.find((e) => e.type === 'done');
+  assert.ok(done2, JSON.stringify(res2.events.filter((e) => e.type === 'error')));
+  assert.equal(done2.result, '上游答：gpt-6.2-sol');
+});

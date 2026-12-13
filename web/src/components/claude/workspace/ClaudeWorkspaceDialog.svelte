@@ -10,6 +10,7 @@
   import WorkspaceIcon from './WorkspaceIcon.svelte';
   import { registerWorkspaceDialog } from '../../../lib/pluginUi.svelte.js';
   import { t, tr } from '../../../lib/i18n.js';
+  import { pushBackLayer } from '../../../lib/nav.js';
 
   let cur = $state(null);        // { dialog, meta, values, resolve }
   let leaving = $state(false);
@@ -40,6 +41,8 @@
   });
 
   $effect(() => { if (cur && okBtn) queueMicrotask(() => okBtn?.focus({ preventScroll: true })); });
+  const dlgOn = $derived(!!cur);
+  $effect(() => { if (dlgOn) return pushBackLayer(() => finish(null), { name: 'workspace-dialog' }); });   // 系统返回 = 取消
 
   function onKey(e) {
     if (!cur || leaving) return;

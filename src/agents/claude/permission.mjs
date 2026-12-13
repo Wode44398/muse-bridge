@@ -13,6 +13,8 @@ import { lastRealUserUuid } from './transcript.mjs';
 import { applyRetraction } from './frames.mjs';
 import { NO_SHELL_MSG } from './prompts.mjs';
 import { sandboxFence } from './sandbox.mjs';
+import { collabAskHit } from '../../mcp/session-tools.mjs';
+import { turnCwd } from '../../collab/spaces.mjs';
 
 // 暂停对话框走 AskUserQuestion 同一条等待通道：发 refusal_prompt 给前端（输入框上方的 Paused 卡）、
 // 会话列表亮「待回答」、POST /api/answer 带 choice 回来（10 分钟没人答按 cancelled）。三种结局：
@@ -95,10 +97,12 @@ function keepsChosenAuto(run, sid, mode, trigger) {
 // 逐次工具审批 / 计划审批（AskUserQuestion 之外的工具在 canUseTool 末尾交给它）。沙箱复检放在弹卡之前
 // （别让人批一个注定被拒的调用）；拒绝且不带反馈 = 停下这一轮（官方），按软停止收、不报错。
 export function armPermGate(run) {
-  const { source, ctx, snap, permPolicy } = run.plan;
+  const { source, ctx, snap, permPolicy, sessionsOn, bridgeOn, projPolicy, mem } = run.plan;
+  // 共用记忆目录在成员工作目录之外时，复检用的围栏同样多认它（同 options.mjs 的 PreToolUse 主闸，collab-memory.mjs 的 fenceRoots）
+  const fenceOpts = mem && mem.on && mem.fenceRoots && mem.fenceRoots.length ? { extraRoots: mem.fenceRoots } : {};
   run.permGate = makePermissionGate({
     ctx, policy: permPolicy, send: (ev) => run.send(ev), sid: () => run.gen.sessionId, currentMode: () => run.runPermMode,
-    guard: ctx.sandbox ? (name, input) => ((!ctx.shell && (name === 'Bash' || name === 'PowerShell')) ? NO_SHELL_MSG : sandboxFence(ctx, name, input)) : null,
+    guard: ctx.sandbox ? (name, input) => ((!ctx.shell && (name === 'Bash' || name === 'PowerShell')) ? NO_SHELL_MSG : sandboxFence(ctx, name, input, fenceOpts)) : null,
     onInterrupt: () => { run.softStopping = true; },
     planFrom: () => run.planFrom || null,
     autoBlock: () => run.autoBlock || '',
@@ -113,5 +117,14 @@ export function armPermGate(run) {
     // 插件的审批策略（ctx.claude.permission）：快照访客不问
     pluginPolicy: snap ? null : (name, input, o) => pluginPermission({ kind: 'chat', ctx, snap: null, sessionId: run.gen.sessionId || null, source },
       { tool: name, input, mode: run.runPermMode, agentID: o && o.agentID, signal: o && o.signal }),
+    // 协作空间的「先问我」（落地方案 3.1）：开会话（真会开的那种）、给别的会话发消息、bridge 的 chat.send 逐次弹卡。
+    // 只有挂了会话工具或 bridge 工具的轮才可能命中；collabAskHit 自己先按工具名筛（常数级），出错按不拦
+    collabAsk: snap || !(sessionsOn || bridgeOn) ? null : (name, input) => collabAskHit(ctx, name, input, {
+      // 这一轮实际的工作目录（gen.collabCwd 优先；会话工具与 chat.send 的兜底用同一个函数，集成修补 E6）
+      cwd: turnCwd(ctx, run.gen),
+      // 项目对话按项目设置的档位；讨论串、普通会话按这个身份的设置
+      ...(projPolicy ? { policy: projPolicy, project: true } : {}),
+      unattended: !!(run.gen && (run.gen.family || run.gen.autoTurn)),
+    }),
   });
 }

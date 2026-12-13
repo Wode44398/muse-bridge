@@ -227,6 +227,10 @@ export const CAPABILITIES = {
       // 坑：Vertex 上 imageSize 会校验（乱填 400），但 2K / 4K 实际都只出 1K（同请求 3.1 Flash 出 2048×2048）；
       // Gemini Developer API 同模型真出大图 → 2K / 4K 改走 dev API（见下方 devBig 与 imagen.mjs viaDevApi）。
       { id: 'gemini-nano-banana-2.1', name: 'Nano Banana 2.1' },
+      // 2026-12-08 GA。12-09 Vertex global 真打（SDK 3.8）：2K → 2048²、4K 16:9 → 5440×3060、8K → 8192²（单张约 25MB），
+      // 大尺寸 Vertex 原生就出，不用像 2.1 那样借 dev API；temperature 400「not supported」；透明配 JPEG 400。
+      // 新能力（透明背景 / 放大 / SVG 分层 / 蒙版）只在模型卡上开，见下面 tasksBy。
+      { id: 'gemini-nano-banana-3', name: 'Nano Banana 3' },
       { id: 'gemini-3.1-flash-image', name: 'Nano Banana Flash' },
       { id: 'gemini-3.1-flash-lite-image', name: 'Nano Banana Lite' },
       { id: 'gemini-2.5-flash-image', name: 'Nano Banana 2.5' },
@@ -273,6 +277,7 @@ export const CAPABILITIES = {
     // 模型卡用的按型号思考档（aistudio.google.com/docs/image-generation §thinking-levels，2026-11-15 查）：
     // 2.1 = minimal / medium / high（默认 medium）；3.1 Flash、Lite = minimal / high（默认 minimal）；Pro 恒思考不可调、2.5 不思考。
     thinkLevelsBy: {
+      'gemini-nano-banana-3': ['minimal', 'medium', 'high'],
       'gemini-nano-banana-2.1': ['minimal', 'medium', 'high'],
       'gemini-3.1-flash-image': ['minimal', 'high'],
       'gemini-3.1-flash-lite-image': ['minimal', 'high'],
@@ -281,18 +286,28 @@ export const CAPABILITIES = {
     // 模型卡用的超宽 / 超长比例（4:1 / 1:4 / 8:1 / 1:8）放行表。上面 aspects 里的 `only`（只 2.1）是 Claude 媒体工具与旧接口在用，
     // 别改（工具默认模型就是 3.1 Flash，改了会让它传的 4:1 从「按自动处理」变成真出超宽图）。文档：2.1 与 3.1 Flash 两条通道都支持；
     // Lite 页面自相矛盾（说 14 种却只列 10 种）、Pro 只有 Vertex 页列了，都没放行（未证实）。
-    wideAspectModels: ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image'],
+    wideAspectModels: ['gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image'],
     // 模型卡用的尺寸档：比 sizeSupport 多一个 512（只 3.1 Flash，两条通道的文档都列了；写作 '512'，不带 K）。
     // sizeSupport / sizes 是 Claude 媒体工具在用的（IMAGE_SIZES 白名单与 imgSizeClamp），别往里加。
-    cardSizeSupport: { 'gemini-3.1-flash-image': ['512', '1K', '2K', '4K'] },
+    // 8K 只 Nano Banana 3（12-09 Vertex 真打 8192²）。
+    cardSizeSupport: { 'gemini-3.1-flash-image': ['512', '1K', '2K', '4K'], 'gemini-nano-banana-3': ['1K', '2K', '4K', '8K'] },
+    // 模型卡用：不收 temperature / topP 的型号（卡上不出这两项，规范化时丢掉）。NB3：12-09 Vertex 真打 temperature、top_p 都 400（not supported for this model）。
+    noSampling: ['gemini-nano-banana-3'],
+    // 模型卡用：Nano Banana 3 的新能力（aistudio.google.com/docs/image-generation、SDK 3.8 的 ImageConfig / ImageMetadata，12-09 Vertex 真打）：
+    //   background：AUTO / TRANSPARENT / OPAQUE，透明只配 PNG（配 JPEG 400「requires output MIME type image/png」）；
+    //   upscale：task UPSCALE，只收图（不带文字和比例），每张输入回一张，目标 2K / 4K / 8K（1024 → 2048 真打通过）；
+    //   svg：task SVG_LAYERING，回 image/svg+xml（带 id 的 <g> 分组、可改的 <text>、照片部分是 <image>）+ 一张 PNG 预览，不能多轮、不能带工具；
+    //   mask：改图那张标 imageMetadata.referenceType BASE_IMAGE、黑白 PNG 蒙版标 MASK（同尺寸，白色可改）。
+    tasksBy: { 'gemini-nano-banana-3': { background: true, upscale: ['2K', '4K', '8K'], svg: true, mask: true } },
     // 参考图张数（改图 + 参考图合计）：2.1 / 3.1 Flash / Pro / Lite 都是 14，2.5 是 3（各模型页 Maximum images per prompt）。
     refMax: { 'gemini-2.5-flash-image': 3 },
     refMaxDefault: 14,
     // Vertex 上支持人物生成（imageConfig.personGeneration / prominentPeople）的模型：2.5 的 Vertex 模型页写 Person generation: Not supported。
-    personGenSupport: ['gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image'],
+    personGenSupport: ['gemini-nano-banana-3', 'gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image'],
     // 不收 generationConfig.seed 的模型：Vertex 的 2.1 模型页写「seed / topK / logprobs / temperature / topP 不支持，传了报错」。
     // （temperature / topP 线上一直 200，先不动；seed 按文档不给。）其余型号是通用字段，对出图有没有效果未证实。
-    noSeed: ['gemini-nano-banana-2.1'],
+    // NB3：12-09 Vertex 真打 seed → 400「seed is not supported for this model」。
+    noSeed: ['gemini-nano-banana-2.1', 'gemini-nano-banana-3'],
     // 输出格式（只 Vertex：imageConfig.imageOutputOptions.mimeType / compressionQuality，SDK 写法 outputMimeType / outputCompressionQuality；
     // dev API 不认，SDK 在客户端直接抛错）。取值域文档没写，按 SDK 注释「compression quality 只对 image/jpeg」给 PNG / JPEG + 0–100。
     outputMimes: [{ id: '', name: '默认' }, { id: 'image/png', name: 'PNG' }, { id: 'image/jpeg', name: 'JPEG' }],
@@ -306,9 +321,11 @@ export const CAPABILITIES = {
     //   2.5-flash-image:        nothing advanced (conservative)；1K/2K/4K 实测都收
     //   nano-banana-2.1 (10-06): thinking YES（minimal/medium/high 都收，不传=模型默认 medium），web + image search YES，
     //                            personGeneration 仅 Vertex（1K）；2K/4K 走 dev API，超宽比例、思考、图搜在 dev API 上同样实测通过
+    //   nano-banana-3 (12-09):   thinking minimal/medium/high、web + image search、personGeneration + prominentPeople、
+    //                            outputMimeType PNG、background OPAQUE 都 200；temperature、top_p、seed 400；1K–8K Vertex 原生
     thinkSupport: ['gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-nano-banana-2.1'],
-    searchSupport: ['gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-nano-banana-2.1'],
-    imageSearchSupport: ['gemini-3.1-flash-image', 'gemini-nano-banana-2.1'],
+    searchSupport: ['gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'gemini-nano-banana-3'],
+    imageSearchSupport: ['gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'gemini-nano-banana-3'],
     // 选 2K / 4K 时改走 Gemini Developer API（预付费 key、返回 JPEG、不认 personGeneration）的模型；1K 仍走 Vertex。
     // 没配 dev key 时 imagen.mjs 照走 Vertex（会出 1K）。前端据此在大尺寸下隐藏人物生成、标注扣费通道。
     devBig: ['gemini-nano-banana-2.1'],
@@ -410,15 +427,17 @@ export const CAPABILITIES = {
     defaults: { model: 'lyria-002' },
   },
   codex: {
-    // Verified against the installed Codex App Server model/list catalog.
-    // Codex supports Astra Ultra (the public API effort list is different).
-    // Keep the ids exact because they are passed straight to App Server turn/start.
+    // 兜底表：只在一个号的 model/list 目录都还没拉到时用（选择器、发送夹紧都以目录为准）。
+    // 2026-12-12 按 Codex 0.177.4 的 model/list 抄录；新模型不用来这里加——bridge 会自动跟上 Codex 新版
+    //（runtime/updater.mjs），目录里有就有。目录没拉到时不在表里的型号也原样交给 Codex（models/catalog.mjs clampTurn）。
     models: [
-      { id: 'gpt-6.1-sol', name: '6.1 Sol', description: '编程与日常工作的主力', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
-      { id: 'gpt-6-astra', name: '6 Astra', description: '复杂推理、编程与专业工作', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
-      { id: 'gpt-5.6-sol', name: '5.6 Sol', description: '复杂、开放式任务', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
-      { id: 'gpt-5.6-terra', name: '5.6 Terra', description: '日常通用工作', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
-      { id: 'gpt-5.6-luna', name: '5.6 Luna', description: '快速、清晰任务', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], serviceTiers: ['priority'] },
+      { id: 'gpt-6.3-astra', name: '6.3 Astra', description: '最强、最懂意图', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], serviceTiers: ['priority'] },
+      { id: 'gpt-6.2-sol', name: '6.2 Sol', description: '编程与日常工作的主力', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
+      { id: 'gpt-6.2-astra', name: '6.2 Astra', description: '复杂编程与专业工作（上一代）', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
+      { id: 'gpt-6.1-terra', name: '6.1 Terra', description: '视觉理解与操作电脑', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
+      { id: 'gpt-6.1-sol', name: '6.1 Sol', description: '编程与日常工作（上一代）', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
+      { id: 'gpt-6-astra', name: '6 Astra', description: '复杂编程与专业工作（上一代）', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], serviceTiers: ['priority'] },
+      { id: 'gpt-6-luna', name: '6 Luna', description: '快速、便宜，简单任务', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], serviceTiers: ['priority'] },
     ],
     efforts: [
       { id: 'low', name: 'Light' },
@@ -427,8 +446,9 @@ export const CAPABILITIES = {
       { id: 'xhigh', name: 'Extra High' },
       { id: 'max', name: 'Max' },
       { id: 'ultra', name: 'Ultra' },
+      { id: 'persistent', name: 'Persistent' },
     ],
-    defaults: { model: 'gpt-6.1-sol', effort: 'medium', serviceTier: null },
+    defaults: { model: 'gpt-6.2-sol', effort: 'medium', serviceTier: null },
   },
   agy: {
     // 真实可用列表以 ACP session/new 返回的 configOptions 为准；此处仅在守护进程尚未握手时作前端初始展示。
@@ -441,8 +461,8 @@ export const CAPABILITIES = {
       { id: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)', family: 'gemini', efforts: [] },
       { id: 'gemini-pro-orchestrator-argon', name: 'Orchestrator (Argon)', family: 'gemini', efforts: [] },
       { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', family: 'gemini', efforts: ['low', 'medium', 'high'] },
-      { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Thinking)', family: 'claude', efforts: [] },
-      { id: 'claude-opus-4-6-thinking', name: 'Claude Opus 4.6 (Thinking)', family: 'claude', efforts: [] },
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', family: 'claude', efforts: ['low', 'medium', 'high'] },
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', family: 'claude', efforts: ['low', 'medium', 'high'] },
       { id: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)', family: 'gpt-oss', efforts: [] },
     ],
     efforts: [
@@ -558,15 +578,20 @@ export const imgSizeClamp = (model, size) => {
 };
 
 // —— 模型卡专用（Claude 媒体工具不用这几张：它们的取值域比工具的宽，见 image 块里的注释）——
-export const IMG_CARD_SIZES = new Set(['512', ...CAPABILITIES.image.sizes.map((x) => x.id)]);
+export const IMG_CARD_SIZES = new Set(['512', ...CAPABILITIES.image.sizes.map((x) => x.id), '8K']);
 export const imgCardSizes = (model) => CAPABILITIES.image.cardSizeSupport[model] || CAPABILITIES.image.sizeSupport[model] || ['1K', '2K', '4K'];
-// 模型卡的尺寸夹紧：512 只给收它的型号，别的型号收到 512 落到它最小的一档（不能像工具那样落到最大档——4K 贵得多）；其余同 imgSizeClamp
+// 模型卡的尺寸夹紧：512 只给收它的型号，别的型号收到 512 落到它最小的一档（不能像工具那样落到最大档——4K 贵得多）；
+// 8K 只给收它的型号（NB3），别的落到它最大的一档；其余同 imgSizeClamp
 export const imgCardSizeClamp = (model, size) => {
   if (!size || !IMG_CARD_SIZES.has(size)) return undefined;
   const sup = imgCardSizes(model);
   if (size === '512') return sup.includes('512') ? '512' : sup[0];
+  if (size === '8K') return sup.includes('8K') ? '8K' : sup[sup.length - 1];
   return imgSizeClamp(model, size);
 };
+const IMG_NO_SAMPLING = new Set(CAPABILITIES.image.noSampling || []);
+export const imgSamplingOk = (model) => !IMG_NO_SAMPLING.has(model);
+export const imgTasksFor = (model) => (CAPABILITIES.image.tasksBy || {})[model] || null;
 const IMG_WIDE = new Set(CAPABILITIES.image.wideAspectModels);
 const IMG_WIDE_ASPECTS = new Set(CAPABILITIES.image.aspects.filter((a) => a.only).map((a) => a.id));
 export const imgCardAspectOk = (model, aspect) => IMAGE_ASPECTS.has(aspect) && (!IMG_WIDE_ASPECTS.has(aspect) || IMG_WIDE.has(model));

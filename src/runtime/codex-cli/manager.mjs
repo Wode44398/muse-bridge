@@ -9,7 +9,10 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, r
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { DATA_ROOT, PROGRAM_ROOT } from '../paths.mjs';
-import { APP_SERVER_ARGS, CODEX_CLI_ASSETS, CODEX_CLI_VERSION, DEFAULT_SOURCES, codexTarget, entrypointOf } from './release.mjs';
+import {
+  APP_SERVER_ARGS, CODEX_CLI_ASSETS, CODEX_CLI_VERSION, DEFAULT_SOURCES, LATEST_SOURCES, STABLE_VERSION, SUMS_SOURCES,
+  assetOf, cmpVersion, codexTarget, entrypointOf, parseSums,
+} from './release.mjs';
 import { DlError, MB, STALL_TIMEOUT, fetchAndUnpack, fileResponse, hostOf, humanError, probeVersion } from './install.mjs';
 
 const readJson = (f) => { const raw = readFileSync(f, 'utf8'); return JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw); };
@@ -18,6 +21,8 @@ const OLD = '.old-';
 const STALE_STAGING = 6 * 3600_000;   // 别的进程留下、这么久没动的临时目录才清（同一数据根上可能有另一个实例正在下）
 const SWAP_RETRY = [100, 300, 1000];  // Windows 上杀毒软件扫新 exe 时改名会短暂 EPERM / EBUSY
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY']);
+const RELEASE_FILE = 'release.json';  // update() 装好的新版的发行信息（cleanupOld 不清它）
+const QUERY_TIMEOUT = 20_000;         // 查最新版本号、取校验清单、HEAD 取大小，每次请求的上限
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // installed() 是同步的，重认也只能同步读；只在 mtime 对不上时走这条，每个目录每种状态只读一次（见 verifiedCache）。
@@ -43,7 +48,7 @@ export function createCodexCli(opts = {}) {
   const log = opts.log || ((m) => console.log('[codex-cli] ' + m));
   const platform = opts.platform || process.platform;
   const arch = opts.arch || process.arch;
-  let release = opts.release || { version: CODEX_CLI_VERSION, assets: CODEX_CLI_ASSETS };
+  const PINNED = { version: CODEX_CLI_VERSION, assets: CODEX_CLI_ASSETS };
   let sourceOverride = opts.sources || null;
 
   const target = codexTarget(platform, arch);
@@ -52,8 +57,21 @@ export function createCodexCli(opts = {}) {
   const runnable = target && target === codexTarget(process.platform, process.arch);
   const probe = opts.probeVersion !== undefined ? opts.probeVersion : (runnable ? probeVersion : null);
 
-  const expect = () => (target ? release.assets?.[target] || null : null);
   const baseOf = (root) => path.join(root, '.bin', 'codex');
+  // update() 装好新版后记下它的发行信息（版本、包名、sha256、大小），重启后按它认已装的那份；比钉死的旧才用。
+  const savedFile = () => path.join(baseOf(dataRoot), RELEASE_FILE);
+  function loadSaved() {
+    try {
+      const r = readJson(savedFile());
+      const ex = r?.assets?.[target];
+      if (!STABLE_VERSION.test(String(r?.version || '')) || !ex || typeof ex.asset !== 'string'
+        || !/^[0-9a-f]{64}$/.test(String(ex.sha256 || '')) || !(ex.size > 0)) return null;
+      return cmpVersion(r.version, PINNED.version) > 0 ? { version: r.version, assets: { [target]: { asset: ex.asset, sha256: ex.sha256, size: ex.size } } } : null;
+    } catch { return null; }
+  }
+  let release = opts.release || (target && loadSaved()) || PINNED;
+
+  const expect = () => (target ? release.assets?.[target] || null : null);
   const dirOf = (root) => path.join(baseOf(root), `${release.version}-${target}`);
   const cfg = () => { try { return readConfig() || {}; } catch { return {}; } };
   const downloadEnabled = () => env.BRIDGE_CODEX_CLI_DOWNLOAD !== '0' && cfg().codexCliDownload !== false;
@@ -127,17 +145,40 @@ export function createCodexCli(opts = {}) {
   let attempts = [];
 
   // 收尾：清掉别的版本与早就没人管的临时目录（正在用的被锁着删不掉就算了，下次再清）。
-  function cleanupOld(keepDir) {
+  // keepVersions（update() 装新版时）：别的版本目录先不动——正在跑的 app-server 还要用里面的辅助程序
+  // （沙箱、code-mode-host、rg），等它们换到新程序后由 prune() 清。
+  function cleanupOld(keepDir, { keepVersions = !!opts.keepVersions } = {}) {
     const base = path.dirname(keepDir);
     let names = [];
     try { names = readdirSync(base); } catch { return; }
     for (const n of names) {
       const p = path.join(base, n);
-      if (p === keepDir) continue;
+      if (p === keepDir || n === RELEASE_FILE) continue;
+      if (keepVersions && /^\d+\.\d+\.\d+-/.test(n)) continue;
       if (n.startsWith(STAGING)) {
         try { if (Date.now() - statSync(p).mtimeMs < STALE_STAGING) continue; } catch { continue; }
       }
       try { rmSync(p, { recursive: true, force: true }); } catch {}
+    }
+  }
+
+  // 清掉当前版本以外、也不在 inUse（正在跑的程序的绝对路径）里的旧版本目录。
+  function prune(inUse = []) {
+    if (!target) return;
+    const keep = dirOf(dataRoot);
+    const used = inUse.filter(Boolean).map((f) => path.resolve(f).toLowerCase());
+    let names = [];
+    try { names = readdirSync(baseOf(dataRoot)); } catch { return; }
+    for (const n of names) {
+      if (!/^\d+\.\d+\.\d+-/.test(n) && !n.startsWith(OLD)) continue;
+      const p = path.join(baseOf(dataRoot), n);
+      if (p === keep) continue;
+      const lp = path.resolve(p).toLowerCase() + path.sep;
+      if (used.some((f) => f.startsWith(lp))) continue;
+      // 先改名：Windows 上别的进程（同一数据根上的另一个实例）还开着里面的程序就改不动，跳过，免得删成半截
+      const trash = path.join(baseOf(dataRoot), `${OLD}prune-${n}-${process.pid}-${randomBytes(4).toString('hex')}`);
+      try { if (!n.startsWith(OLD)) rename(p, trash); } catch { continue; }
+      try { rmSync(n.startsWith(OLD) ? p : trash, { recursive: true, force: true }); log(`清掉旧版本 ${n}`); } catch {}
     }
   }
 
@@ -298,6 +339,11 @@ export function createCodexCli(opts = {}) {
       entrypoint,
       args: [...APP_SERVER_ARGS],
       attempts: attempts.slice(-4),
+      autoUpdate: updateEnabled(),
+      latest: lastCheck?.latest || null,
+      checkedAt: lastCheck?.at || null,
+      updateError: lastCheck?.error || null,
+      updating: !!updating,
     };
   }
 
@@ -307,9 +353,98 @@ export function createCodexCli(opts = {}) {
     return file ? { file, args: [...APP_SERVER_ARGS], version: release.version, target } : null;
   }
 
+  // ── 跟上新版（见 release.mjs「跟上新版」）────────────────────────────────────────────────────────
+  // 关掉：BRIDGE_CODEX_CLI_UPDATE=0 或 config.json "codexCliAutoUpdate": false；关了自动下载也不跟。
+  const updateEnabled = () => downloadEnabled() && env.BRIDGE_CODEX_CLI_UPDATE !== '0' && cfg().codexCliAutoUpdate !== false;
+  const latestSources = opts.latestSources || LATEST_SOURCES;
+  const sumsSources = opts.sumsSources || SUMS_SOURCES;
+  const timed = (init = {}) => ({ ...init, signal: AbortSignal.timeout(opts.queryTimeoutMs || QUERY_TIMEOUT) });
+  let updating = null;
+  let lastCheck = null;   // { at, latest, error }
+
+  async function latestVersion() {
+    for (const s of latestSources) {
+      try {
+        const r = await netFetch(s.url, timed({ headers: { accept: 'application/json', 'user-agent': 'claude-bridge' } }));
+        if (!r.ok) continue;
+        const j = await r.json();
+        const v = s.kind === 'github' ? String(j?.tag_name || '').replace(/^rust-v/, '') : String(j?.version || '');
+        if (STABLE_VERSION.test(v)) return v;
+      } catch {}
+    }
+    return null;
+  }
+
+  // 某个版本本机目标的 { version, assets }：哈希取官方 SHA256SUMS，大小 HEAD 下载源。拿不全 → null。
+  async function releaseFor(version) {
+    const asset = assetOf(target);
+    let sha256 = null;
+    for (const tpl of sumsSources) {
+      try {
+        const r = await netFetch(tpl.replaceAll('{version}', version), timed());
+        if (r.ok) sha256 = parseSums(await r.text()).get(asset) || null;
+      } catch {}
+      if (sha256) break;
+    }
+    if (!sha256) return null;
+    let size = 0;
+    for (const tpl of sources()) {
+      if (!/^https?:/.test(tpl)) continue;
+      try {
+        const r = await netFetch(tpl.replaceAll('{version}', version).replaceAll('{asset}', asset), timed({ method: 'HEAD' }));
+        const n = Number(r.headers?.get?.('content-length'));
+        if (r.ok && n > 0) size = n;
+      } catch {}
+      if (size) break;
+    }
+    return size ? { version, assets: { [target]: { asset, sha256, size } } } : null;
+  }
+
+  // 只查官方最新稳定版、不装（设置 › Codex › 运行组件的「检查更新」）。查不到 → null，原因记在 lastCheck.error。
+  async function checkLatest() {
+    if (!target) return null;
+    const latest = await latestVersion();
+    lastCheck = { at: Date.now(), latest, error: latest ? null : '查不到最新版本号' };
+    return latest;
+  }
+
+  /**
+   * 官方有比 max(当前发行版, above) 新的稳定版就下载、校验、装好，之后 installed() / appServer() 指向它。
+   * above：本机别的 Codex 程序（桌面版）的版本，不比它新就不下。没新版 / 关了 → null；装好 → { version, file }；失败抛错。
+   * manual：设置里手动点的更新，只看「允许下载」，不看「自动跟新版」那个开关。
+   */
+  function update({ above = null, manual = false } = {}) {
+    if (!target || !(manual ? downloadEnabled() : updateEnabled())) return Promise.resolve(null);
+    if (updating) return updating;
+    updating = (async () => {
+      let latest = null;
+      try {
+        latest = await latestVersion();
+        lastCheck = { at: Date.now(), latest, error: latest ? null : '查不到最新版本号' };
+        if (!latest) return null;
+        const floor = cmpVersion(above, release.version) > 0 ? above : release.version;
+        if (cmpVersion(latest, floor) <= 0) return null;
+        const next = await releaseFor(latest);
+        if (!next) throw new Error(`取不到 Codex ${latest} 的校验信息`);
+        // 另起一个按新版发行信息的下载器去装：装好之前 installed() 仍指向旧的那份，不会有一段「没装」的空窗
+        const file = await createCodexCli({ ...opts, release: next, keepVersions: true }).ensure();
+        if (!file) return null;
+        try { writeFileSync(savedFile(), JSON.stringify({ ...next, installedAt: new Date().toISOString() }, null, 2)); } catch {}
+        release = next;
+        log(`Codex 运行组件已更新到 ${latest} → ${file}`);
+        return { version: latest, file };
+      } catch (e) {
+        lastCheck = { at: Date.now(), latest, error: e?.message || String(e) };
+        throw e;
+      }
+    })().finally(() => { updating = null; });
+    return updating;
+  }
+
   return {
-    installed, ensure, status, appServer,
+    installed, ensure, status, appServer, update, prune, checkLatest,
+    lastCheck: () => (lastCheck ? { ...lastCheck, updating: !!updating } : { updating: !!updating }),
     _setSources(list) { sourceOverride = list ? [...list] : null; },
-    _setRelease(r) { release = r || { version: CODEX_CLI_VERSION, assets: CODEX_CLI_ASSETS }; },
+    _setRelease(r) { release = r || PINNED; },
   };
 }

@@ -56,7 +56,7 @@
         note = t('它问了你一个问题，去主窗回答');
         break;
       // 逐次工具审批 / 计划审批（lib/permissions.svelte.js）：同样去主窗处理；别处批完了就收起提示
-      case 'perm_request': case 'plan_request': waitingAnswer = true; note = t('它在等你批准，去主窗处理'); break;
+      case 'perm_request': case 'plan_request': waitingAnswer = true; note = t('有待批准的操作，请到主窗口处理'); break;
       case 'perm_answer': case 'plan_answer': waitingAnswer = false; note = ''; break;
       case 'error': status = 'error'; errorText = ev.message || ev.title || t('出错了'); note = ''; break;
       case 'done':

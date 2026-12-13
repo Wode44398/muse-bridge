@@ -4,7 +4,7 @@ import { untrack } from 'svelte';
 import { me } from '../../../lib/state.svelte.js';
 import { api } from '../../../lib/api.js';
 import { t, tr } from '../../../lib/i18n.js';
-import { ags, agentById, accLabel, smartRouting, poolResetIn, usageTone } from '../../../lib/agentSettings.svelte.js';
+import { ags, agentById, accLabel, smartRouting, poolResetIn, usageTone, visibleClaudeAccounts } from '../../../lib/agentSettings.svelte.js';
 import { fetchMyUsage } from '../../../lib/me.js';
 import { recall, remember } from '../../../lib/lastKnown.js';
 
@@ -64,7 +64,8 @@ export function createOverview(S) {
   });
 
   // —— 一个分页的一句状态 ——
-  const activeAcct = $derived(ags.accounts.find((x) => x.active) || null);
+  const clAccounts = $derived(visibleClaudeAccounts());
+  const activeAcct = $derived(clAccounts.find((x) => x.active) || clAccounts[0] || null);
   function stateOf(id) {
     const m = modById(id);
     if (m && !m.installed && !m.builtin) return m.pending?.action === 'install' ? { t: t('重启后可用'), cls: 'need', why: 'restart' } : { t: t('未安装'), cls: 'off', why: 'install' };
@@ -82,8 +83,8 @@ export function createOverview(S) {
       if (id === 'studio') return { t: t('没接媒体服务'), cls: 'need', why: 'service' };
       return { t: t('未登录'), cls: 'need', why: 'login' };
     }
-    if (id === 'claude' && ags.poolOk && ags.accounts.length) {
-      if (ags.accounts.length > 1 && smartRouting()) return { t: t('{n} 个号 · 智能分派', { n: ags.accounts.length }), cls: '' };
+    if (id === 'claude' && ags.poolOk && clAccounts.length) {
+      if (clAccounts.length > 1 && smartRouting()) return { t: t('{n} 个号 · 智能分派', { n: clAccounts.length }), cls: '' };
       const u = activeAcct ? ags.usage[activeAcct.id] : null;
       if (u?.seven_day) return { t: t('已登录 · 本周 {p}%', { p: Math.round(u.seven_day.pct) }), cls: '', ring: u.five_hour ? u.five_hour.pct : null };
       return { t: activeAcct ? accLabel(activeAcct.label) : t('已登录'), cls: '' };
@@ -110,7 +111,7 @@ export function createOverview(S) {
   // Claude 页的用量：管理员看在用的那个号，成员看自己的额度
   const claudeMeters = $derived.by(() => {
     if (me.kind === 'user') return memberMeters;
-    if (!ags.poolOk || !activeAcct || (ags.accounts.length > 1 && smartRouting())) return [];
+    if (!ags.poolOk || !activeAcct || (clAccounts.length > 1 && smartRouting())) return [];
     const u = ags.usage[activeAcct.id];
     if (!u || (u.error && !u.five_hour && !u.seven_day)) return [];
     const m = (l, b) => (b ? { l, v: String(Math.round(b.pct)), u: '%', p: b.pct, r: poolResetIn(b.resetsAt), tone: usageTone(b) === 'ok' ? '' : usageTone(b) } : null);

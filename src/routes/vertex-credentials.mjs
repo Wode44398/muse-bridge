@@ -83,7 +83,7 @@ const capped = (p) => {
   return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(TIMED_OUT)), TEST_TIMEOUT_MS); })]).finally(() => clearTimeout(t));
 };
 const failText = (e, fallback) => (String((e && e.message) || e) === TIMED_OUT
-  ? '30 秒没有回应：这台服务器连不上 Google，或出站代理还在等你批准访问 googleapis.com'
+  ? '30 秒没有回应：这台服务器连不上 Google，或出站代理对 googleapis.com 的访问尚未批准'
   : explain(e) || fallback);
 
 async function runTest() {

@@ -127,6 +127,22 @@ export function createDispatch(deps) {
     return a && exists(a) ? a : boundAccount(sid);
   }
 
+  /**
+   * 用量弹层的预估（只读，不建任务、不绑号、不记分派）：这个会话下一条用 model 发出去，主线程大概会落到哪个号。
+   *   · 这个会话里这个家族已经绑过号、而且那个号对它没被挡住（没快满 / 用满 / 冷却）→ 就是它（下一段多半留原号，缓存热）；
+   *   · 否则（新对话、刚换了模型家族、原号被挡住）→ 照新任务落位打一遍分，取第一名。
+   * 返回 { acct, bound }（bound = 就是已经绑着的号，不是预估）；null = 不归智能分派管（不认识的模型）或者没号可用，调用方退回老口径。
+   */
+  function preview({ sid = '', model }) {
+    const fam = familyOf(model);
+    if (fam === 'other') return null;
+    const cur = sid ? tasks.familyAcct(sid, fam) : '';
+    if (exists(cur) && !deps.blocked(cur, model, { soft: true })) return { acct: cur, bound: true };
+    const t = { key: '', sid: sid || '', agent: '', family: fam, acct: '', hint: '', lastAt: 0, inflight: 0, burstW: 0, burstAt: 0, ema: 0, n: 0, ctx: 0 };
+    const { rows } = rank(t);
+    return rows.length ? { acct: rows[0].id, bound: false } : null;
+  }
+
   const begin = (t) => tasks.begin(t);
   const end = (t) => tasks.end(t);
 
@@ -188,5 +204,5 @@ export function createDispatch(deps) {
   }
   const gc = () => tasks.gc();
 
-  return { pick, boundAccount, sessionAccount, begin, end, usage, readings, limitHit, sessionLimitHit, setLabel, status, dump, load, gc, _meter: meter, _tasks: tasks };
+  return { pick, boundAccount, sessionAccount, preview, begin, end, usage, readings, limitHit, sessionLimitHit, setLabel, status, dump, load, gc, _meter: meter, _tasks: tasks };
 }

@@ -3,14 +3,17 @@
 //   2. 在跑就停：清掉排队，按停止，等这一轮收尾（有上限，不卡死接口）；
 //   3. 关掉并忘掉 ACP 挂载（主进程与桌面版存储进程都问一遍）；
 //   4. 删 agy 自己的文件（purge-files.mjs，删不掉的进待清理清单，下次 agy 进程 spawn 前清）；
-//   5. 删 bridge 这边的侧车：工具返回内容、设备连接、搜索索引条目、已收尾的 gen 缓存。
+//   5. 删 bridge 这边的侧车：工具返回内容、设备连接、搜索索引条目、已收尾的 gen 缓存；
+//   6. bridge 发起的对话（standalone.mjs）那只专属工作目录一并删掉——它只属于这一条对话。
 
 import { getLiveGens, getGens, clearCurrentGenIfMatches } from '@bridge/core/runtime/gen.mjs';
 import { setAgentDeviceLink } from '@bridge/core/runtime/agent-device-links.mjs';
 import { acpClientsOf, acpFor, agyDataDirsOf } from './acp/index.mjs';
 import { agyGenKey } from './presence.mjs';
 import { drainQueue } from './queue.mjs';
-import { markSessionDeleted, isSessionDeleted } from './sessions.mjs';
+import { rmSync } from 'node:fs';
+import { markSessionDeleted, isSessionDeleted, getSessionMeta } from './sessions.mjs';
+import { isStandaloneCwd } from './standalone.mjs';
 import { dropToolOutputs } from './tool-outputs.mjs';
 import { forgetAgySearchEntry } from './transcript-search.mjs';
 import { isAgySessionId, purgeSessionFiles } from './purge-files.mjs';
@@ -33,6 +36,9 @@ export async function deleteAgySession(ctx, sessionId, deps = {}) {
   const agyDir = ctx?.agyDir;
   if (!agyDir) throw Object.assign(new Error('缺少 Antigravity 数据目录'), { status: 500 });
 
+  // 墓碑会丢掉 cwd，先记下：是 bridge 铸的对话目录才删，别的目录（项目文件夹）一律不碰
+  const metaCwd = getSessionMeta(agyDir, id)?.cwd || '';
+  const chatDir = metaCwd && isStandaloneCwd(ctx, metaCwd) ? metaCwd : '';
   markSessionDeleted(agyDir, id);
 
   // 在跑：排着的话不再接着发，停掉这一轮并等它收尾（收尾时写元数据会被墓碑挡掉）
@@ -56,6 +62,10 @@ export async function deleteAgySession(ctx, sessionId, deps = {}) {
 
   const dirs = deps.dataDirs || agyDataDirsOf(ctx);
   const { removed, pending } = purgeSessionFiles(id, dirs, { file: deps.pendingFile, rm: deps.rm });
+  if (chatDir) {
+    try { (deps.rmDir || ((p) => rmSync(p, { recursive: true, force: true })))(chatDir); removed.push(chatDir); }
+    catch { pending.push(chatDir); }
+  }
 
   dropToolOutputs(agyDir, id);
   try { setAgentDeviceLink(ctx, 'agy', id, ''); } catch {}

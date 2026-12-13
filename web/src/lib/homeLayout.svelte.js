@@ -61,11 +61,12 @@ export function homeItems() {
 }
 
 /** 主页该怎么摆：ordered（全部，含隐藏的，设置页用）、shown（主页 / Dock 上那几格，可能以 { key: 'more', kind: 'more', badge } 收尾）、overflow（收进「更多」的）、hidden（隐藏的键）。 */
-export function homeView() {
+// cap：最多摆几格（默认 HOME_CAP）。手机主页的底部 Dock 按屏宽算放得下几格，传进来；放不下的照样收进「更多」。
+export function homeView(cap = HOME_CAP) {
   const items = homeItems();
   const byKey = new Map(items.map((e) => [e.key, e]));
   const layout = normalizeLayout(prefs.homeLayout);
-  const r = arrangeHome(items.map((e) => e.key), layout, HOME_CAP);
+  const r = arrangeHome(items.map((e) => e.key), layout, Math.min(HOME_CAP, cap));
   const overflow = r.overflow.map((k) => byKey.get(k));
   const more = { key: 'more', kind: 'more', badge: moreBadge(overflow.map((e) => (e.kind === 'app' ? e.app?.badge : ''))) };
   return {

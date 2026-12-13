@@ -3,6 +3,9 @@
 //   node scripts/sdk-contract.mjs            静态：版本三处一致 + sdk.d.ts / sdk.mjs / claude.exe 里每个依赖点都在
 //   node scripts/sdk-contract.mjs --live     再加实打：把 bridge 依赖的运行时行为真跑一遍（小模型，几分钱）
 //        [--model claude-haiku-5-5]
+//   node scripts/sdk-contract.mjs --root <目录> --json
+//        只做静态检查，查的是 <目录>/node_modules 里那份（升级前先把新版解到临时目录里查，见 runtime/harness-version/claude.mjs）；
+//        --json 在最后一行打出全部结果给调用方解析
 // 任何 fail 级不通过 → 退出码 1：不许重启上线，先查清楚（清单与每条的来由见 src/runtime/sdk-contract.mjs）。
 // 实打与正式轮同一个号：bridge 当前激活的账号（claude-account.mjs，号池/切号后的那个）；没有就用环境里的登录。
 // 在临时目录里跑、不加载任何用户设置。号额度用尽时实打结果记为「无法验证」（退出码 2），不算 SDK 坏了。
@@ -14,14 +17,16 @@ import { randomUUID } from 'node:crypto';
 import { versionReport, surfaceReport } from '../src/runtime/sdk-contract.mjs';
 
 const args = process.argv.slice(2);
-const LIVE = args.includes('--live');
+const ROOT_ARG = (() => { const i = args.indexOf('--root'); return i >= 0 ? args[i + 1] : undefined; })();
+const JSON_OUT = args.includes('--json');
+const LIVE = args.includes('--live') && !ROOT_ARG;
 const MODEL = (() => { const i = args.indexOf('--model'); return i >= 0 ? args[i + 1] : 'claude-haiku-5-5'; })();
 const rows = [];
 let quotaBlocked = false;
 const add = (r) => { rows.push(r); console.log(`${r.ok ? '  ok ' : r.level === 'warn' ? ' WARN' : ' FAIL'}  ${r.item}${r.ok ? '' : '  —— ' + r.detail}`); };
 
 console.log('== 静态 ==');
-for (const r of [...versionReport(), ...surfaceReport()]) add(r);
+for (const r of [...versionReport({ root: ROOT_ARG }), ...surfaceReport({ root: ROOT_ARG })]) add(r);
 
 if (LIVE) {
   console.log(`\n== 实打（${MODEL}）==`);
@@ -179,4 +184,5 @@ if (LIVE) {
 const fails = rows.filter((r) => !r.ok && r.level !== 'warn');
 const warns = rows.filter((r) => !r.ok && r.level === 'warn');
 console.log(`\n共 ${rows.length} 项：失败 ${fails.length}，需人工看一眼 ${warns.length}${quotaBlocked ? '；实打因额度中止（未验证）' : ''}`);
+if (JSON_OUT) console.log(JSON.stringify({ fails: fails.length, warns: warns.length, rows: rows.filter((r) => !r.ok) }));
 process.exit(fails.length ? 1 : quotaBlocked ? 2 : 0);

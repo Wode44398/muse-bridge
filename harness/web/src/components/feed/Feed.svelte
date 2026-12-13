@@ -8,7 +8,7 @@
   // 内容长高时的跟底是缓动的（与 bridge Claude 分页同一套）：正文逐字淡入，视口每批「咔」地跳一行很出戏，改成每帧把视口
   // 往底部缓动（τ≈90ms；落差特别大或减弱动态效果直接到底）。切会话、自己发消息、键盘 / 容器尺寸变化照旧立刻到底。
   // 离底 > 320px 浮出「回到底部」。换会话无条件回到底部。键盘弹出 / 收起（视口变化）与时间线容器尺寸变化保持贴底。
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { app, rewindFrom, type ArtifactItem, type Item } from "../../lib/state.svelte.ts";
   import { feedUnits, groupEntries, type FeedUnit } from "../../lib/feed-units.ts";
   import { isPendingCard } from "../../lib/card-dock.ts";
@@ -37,8 +37,15 @@
   import { isWidgetItem } from "../../lib/widget-tools.ts";
   import { usePane } from "../../lib/pane.ts";
   import { t } from "../../lib/i18n.ts";
+  // 分页里的工作组：嵌在 bridge 里时由宿主交进来（lib/collab-host.svelte.ts）；独立运行时 collabHost.h 为空，条目就是显示单元本身
+  import { collabDark, collabHost, type RelayItem } from "../../lib/collab-host.svelte.ts";
+  import { feedEntries, inTurns, startedTarget, type FeedEntry, type InRef } from "../../lib/collab-inpage.ts";
+  import { family, openFamilySession } from "../../lib/session-family.svelte.ts";
+  import { renderMarkdown } from "../../lib/markdown.ts";
 
   const pane = usePane(); // 分屏：这一格的会话（没分屏 = app.chat）
+  // 分页里的工作组：开成了的 StartSession → 派出卡的一行（见下面「分页里的工作组」那一段）
+  const outOf = (it: Item) => startedTarget(it, pane.chat.id, family);
 
   let { onOpenArtifact = null }: { onOpenArtifact?: ((artifact: ArtifactItem, sessionId: string) => void) | null } = $props();
 
@@ -229,7 +236,68 @@
   let foldOpen = $state<Record<string, boolean>>({});
   // 精简（默认）：连续的工具调用收成一行、单独的工具行只留头行；设置里打开「显示全部工作过程」= 原来逐条平铺的样子
   const compact = $derived(!app.feedDetail);
-  const units = $derived(feedUnits(pane.chat.timeline, pane.chat.running, foldOpen, compact));
+  // 嵌在 bridge 里时（分页里的工作组，见下面那一段）：开成了的 StartSession 留成单独一条、不进工具组也不收进轮次折叠（keep），
+  // 由条目换成派出卡；独立运行时不传，显示单元与原来一样
+  const units = $derived(feedUnits(pane.chat.timeline, pane.chat.running, foldOpen, compact, collabHost.h ? (it) => Boolean(outOf(it)) : undefined));
+
+  // ── 分页里的工作组（嵌在 bridge 里才有）：对话里的派出卡与成员这一侧的「已回报」 ──────────────────────────────
+  //  · 自己派活：开成了的 StartSession 换成宿主的派出卡（目标就是工具行上原来那条会话链接），落在那次调用原来的位置
+  //    （它不进工具组、不收进折叠，见上面 units 的 keep）；
+  //    别的会话工具（SendMessage / ReadSession…）与派发确认卡不动
+  //  · 以转来卡开头的一轮：这一轮的结果交回去了（宿主的调用台账说 done / collected），回答之后加一行「已回报 · 交给了谁」
+  // 宿主没给时条目就是 units 逐个照搬（key 不变），下面的模板与原来一样。
+  const turns = $derived.by(() => {
+    const h = collabHost.h;
+    if (!h) return [];
+    return inTurns(units, (text) =>
+      h
+        .relayItems(text, { host: "dimensio" })
+        .items.filter((x) => x.k === "in" && x.from?.sessionId)
+        .map((x): InRef => ({ from: { agent: String(x.from?.agent ?? ""), sessionId: String(x.from?.sessionId ?? "") }, ...(x.call ? { call: String(x.call) } : {}) })),
+    );
+  });
+  // 这条会话的调用台账：有以转来卡开头的轮才盯
+  $effect(() => {
+    const h = collabHost.h;
+    const id = pane.chat.id;
+    if (!h || !id || !turns.length) return;
+    // 订阅只在 untrack 里调：调用时它会读写台账的状态，被这个 effect 追踪上就会台账一变就注销再重订
+    return untrack(() => h.useCalls("dimensio", id));
+  });
+  const sentAfter = $derived.by(() => {
+    const m = new Map<number, RelayItem[]>();
+    const h = collabHost.h;
+    const id = pane.chat.id;
+    if (!h || !id || !turns.length) return m;
+    const done = h.reportsForTurns(turns.flatMap((x) => x.refs), h.callsOf("dimensio", id));
+    let i = 0;
+    for (const turn of turns) {
+      const items: RelayItem[] = [];
+      for (const _ of turn.refs) {
+        const it = h.sentItem(done[i++]);
+        const to = it?.to as { agent?: string; sessionId?: string } | undefined;
+        if (it && !items.some((x) => (x.to as typeof to)?.sessionId === to?.sessionId && (x.to as typeof to)?.agent === to?.agent)) items.push(it);
+      }
+      if (items.length) m.set(turn.end, items);
+    }
+    return m;
+  });
+  const entries = $derived<FeedEntry<RelayItem>[]>(
+    collabHost.h ? feedEntries(units, outOf, sentAfter) : units.map((u) => ({ key: u.key, u })),
+  );
+  // 派出卡的条目（宿主 outItem 换算；同一张卡的 key 不变，换算结果跟着行变）
+  const outCards = $derived.by(() => {
+    const h = collabHost.h;
+    const m = new Map<string, RelayItem>();
+    if (!h) return m;
+    for (const e of entries) {
+      if (!("out" in e)) continue;
+      const it = h.outItem(e.out);
+      if (it) m.set(e.key, it);
+    }
+    return m;
+  });
+  const openOwn = (id: string) => void openFamilySession(id, "dimensio");
 
   // 新条目浮起只给「直播时一条条追加」：一次冒出一大批（附着直播时服务端整批重放这一轮、对账合并补进一截尾巴）就直接出现，
   // 不让几十条一起动；用户自己点开一轮的处理过程除外（那是展开，浮起正合适）。
@@ -250,7 +318,8 @@
 
   // 量线：思考 / 工具 / 工具组 / 折叠行是线上的节点，相邻的两行接起来（活动行接在最后）
   const onRail = (u: FeedUnit) => u.f || u.g || u.a || (u.item.kind === "tool" && !isWidgetItem(u.item)) || u.item.kind === "thinking";
-  const rails = $derived(units.map(onRail));
+  // （派出卡、「已回报」不上量线：两边的节点在它们那里断开，同图表卡）
+  const rails = $derived(entries.map((e) => "u" in e && onRail(e.u)));
 
   // 正在流的思考行此刻露在屏上（单独一行，或在展开着的 / 不套组头的工具组里）：它自己在说「思考中…」，活动行就不重复
   const thinkShown = $derived.by(() => {
@@ -316,10 +385,12 @@
       <!-- 点击委托：代码块的「复制」（lib/copy-click.ts），回执卡里的也算 -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="col" use:followContent onclick={handleCopyClick} in:fade={{ duration: 160 }}>
-        {#each units as u, k (u.key)}
+        {#each entries as e, k (e.key)}
+          {#if "u" in e}
+          {@const u = e.u}
           {@const rail = rails[k]}
           {@const up = rail && k > 0 && rails[k - 1]}
-          {@const down = rail && (k < units.length - 1 ? rails[k + 1] : pane.chat.running)}
+          {@const down = rail && (k < entries.length - 1 ? rails[k + 1] : pane.chat.running)}
           <!-- 新一轮 = 用户自己发的消息（运行中插话不算，不另起一段呼吸） -->
           <div class="u" class:rail class:user={!u.f && !u.g && !u.a && u.item.kind === "user" && !u.item.steer} in:rise={riseIn()}>
             {#if u.f}
@@ -371,6 +442,20 @@
               {/if}
             {/if}
           </div>
+          {:else if collabHost.h}
+            <!-- 分页里的工作组：派出卡 / 成员这一侧的「已回报」（宿主的往来卡；不上量线） -->
+            {@const H = collabHost.h}
+            <div class="u" class:sent={!("out" in e)} in:rise={riseIn()}>
+              {#if "out" in e}
+                {@const it = outCards.get(e.key)}
+                {#if it}<H.RelayCards item={it} agent="dimensio" sessionId={pane.chat.id ?? ""} dark={collabDark()} md={renderMarkdown} onopen={openOwn} />{/if}
+              {:else}
+                {#each e.sent as it, j (j)}
+                  <H.RelayCards item={it} agent="dimensio" sessionId={pane.chat.id ?? ""} dark={collabDark()} md={renderMarkdown} onopen={openOwn} />
+                {/each}
+              {/if}
+            </div>
+          {/if}
         {/each}
 
         {#if pane.chat.running}
@@ -447,6 +532,14 @@
     margin-top: var(--rail-gap);
   }
   .u.user:not(:first-child) {
+    margin-top: 28px;
+  }
+  /* 成员这一侧的「已回报」：贴着它上面那条回答（回答自己的操作行已经留了空），和下一轮的开头拉开。
+     两边等距时它离下一张转来卡更近，看着像那张卡的抬头（转来卡开的一轮不是 .user，没有上面那 28px）。 */
+  .u + .u.sent {
+    margin-top: 2px;
+  }
+  .u.sent + .u {
     margin-top: 28px;
   }
 

@@ -10,6 +10,17 @@ export function agyAccLabel(label) {
   return m[1] ? t('账号 {n}', { n: m[1] }) : t('默认账号');
 }
 
+/** 过滤掉未登录的本机默认账号空壳；localAuthed 未知（非 false）或已有真实额度桶时保留。 */
+export function visibleAgyAccounts(accounts, localAuthed, usage = null) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  if (localAuthed !== false) return list;
+  return list.filter((a) => {
+    if (!(a?.source === 'local' && !a.hasToken)) return true;
+    const u = usage?.[a.id];
+    return !!(u && (u.gemini_5h || u.gemini_weekly || u.tp_5h || u.tp_weekly));
+  });
+}
+
 export function agyPlanPill(plan) {
   return ({ ultra: 'Ultra', pro: 'Pro', free: 'Free' })[String(plan || '').toLowerCase()] || '';
 }

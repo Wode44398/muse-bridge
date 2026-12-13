@@ -5,23 +5,38 @@
 import * as tools from '../../tools/index.mjs';
 import * as approvals from '../../approvals/index.mjs';
 import { effectiveSettings, behaviorThreadParams } from '../../settings.mjs';
+import { codexMemorySection } from '../../collab-memory.mjs';
+import { codexSearchPolicy } from '@bridge/core/runtime/model-hub/search/index.mjs';
 
 /**
  * tools.threadTooling 的结果，再并进设置里的 Codex 行为：config 覆盖（网页搜索、推理摘要、回复详略、联网）、
  * 审批桥要的特性开关（线程级 features 是认的，不写各号 home 的配置）、自定义指令（拼在 developerInstructions 末尾）。
  */
-export async function threadSetup(ctx, { cwd, server, tooling = null, resume = false }) {
+export async function threadSetup(ctx, { cwd, server, tooling = null, resume = false, viaHub = false }) {
   const t = await tools.threadTooling(ctx, { cwd, server, tooling, resume });
   const b = behaviorThreadParams();
   const cfg = t.params.config || {};
+  const sp = codexSearchPolicy({ viaHub, callerKind: ctx?.kind || 'admin' });
+  const disableNativeSearch = sp.active && sp.mode === 'dynamic';
   // 审批桥按设置打开的实验特性（如提问工具）每开一条线程 Codex 都会报一句「Under-development features enabled」，对用户只是噪音
   t.params.config = {
-    ...cfg, ...b.config, suppress_unstable_features_warning: true,
+    ...cfg, ...b.config,
+    ...(disableNativeSearch ? { web_search: 'disabled' } : {}),
+    suppress_unstable_features_warning: true,
     features: { ...(cfg.features || {}), ...approvals.homeFeatures(b.features) },
   };
+  if (disableNativeSearch) {
+    t.params.developerInstructions = [
+      t.params.developerInstructions,
+      '## 联网搜索\n当前会话已启用模型中心统一搜索接管：请直接使用 bridge_search.web_search 执行联网查询。',
+    ].filter(Boolean).join('\n\n');
+  }
   if (b.instructions) {
     t.params.developerInstructions = [t.params.developerInstructions, '## 用户的自定义指令\n' + b.instructions].filter(Boolean).join('\n\n');
   }
+  // 协作空间的共用记忆（规矩 + MEMORY.md 快照）拼在最末：不跟着工具组走（没有任何组时也给）；空间外是 ''，原样不动
+  const mem = codexMemorySection(ctx, cwd);
+  if (mem) t.params.developerInstructions = [t.params.developerInstructions, mem].filter(Boolean).join('\n\n');
   return t;
 }
 

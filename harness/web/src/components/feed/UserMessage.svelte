@@ -16,6 +16,7 @@
   import RecallChip from "./RecallChip.svelte";
   import { usePane } from "../../lib/pane.ts";
   import { t, tr } from "../../lib/i18n.ts";
+  import { stripBootNote } from "../../lib/collab-inpage.ts";
 
   const pane = usePane(); // 分屏：这一格的会话（没分屏 = app.chat）
 
@@ -28,7 +29,9 @@
     onrewind,
   }: { item: UserItem; actsOn?: boolean; ontoggle: () => void; onrewind: () => void } = $props();
 
-  const text = $derived(item.text.trim());
+  // 主页「＋新目标」开的规划者会话：第一条用户消息末尾服务端补的那句给模型的话不照登（显示与复制都去掉；发给服务端的原文不动）
+  const shownText = $derived(stripBootNote(item.text));
+  const text = $derived(shownText.trim());
   const canRewind = $derived(rewindAvailable() && Boolean(pane.chat.id) && !pane.chat.running && !item.steer);
 
   // 鼠标点气泡不切换（悬停已经亮了）；触屏 / 笔点一下切换
@@ -39,7 +42,7 @@
     ontoggle();
   }
   function copy() {
-    navigator.clipboard?.writeText(item.text).then(() => toast(t("已复制")));
+    navigator.clipboard?.writeText(shownText).then(() => toast(t("已复制")));
   }
   const attIcon = (k: string): IconName => (k === "audio" ? "audio" : k === "video" ? "play" : k === "image" ? "camera" : k === "folder" ? "folder" : "file");
   const attName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;

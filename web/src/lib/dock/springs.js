@@ -237,7 +237,9 @@ export function createEngine() {
         if (c.mode !== 'carry') { c.rx = r.rx; c.y = r.y; c.vrx = c.vy = 0; }
         c.w = r.w; c.h = r.h; c.vw = c.vh = 0;
         if (c.mode !== 'carry') unpin(c);
-        paint(c);
+        // 位置到位了，透明度 / 缩放可能还在半路：pop() 在卡片还没落座时把它压到透明，计时器那一帧又因为
+        // 没落座被跳过——这里不接着跑的话，卡片会停在 opacity 0 直到下一次别的动画
+        if (paint(c)) kick();
         if (opt.onRest) opt.onRest();
         return;
       }

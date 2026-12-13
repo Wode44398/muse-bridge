@@ -236,7 +236,7 @@ export async function setArchived(id: string, on: boolean): Promise<boolean> {
   try {
     const r = await sessJson<{ changed: string[]; skipped: string[] }>(`/api/sessions/${enc(id)}/archive`, sessPost({ on }));
     if (r.skipped?.includes(id)) {
-      toast(t("这个对话还在运行、在等你处理或有排队的消息，先不归档"));
+      toast(t("这个对话仍在运行、有待处理事项或有排队的消息，暂不归档"));
       return false;
     }
     if (on) {

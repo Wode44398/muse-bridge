@@ -61,6 +61,8 @@ function mount(L, root, host) {
   c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
   c.removeAttribute('id');
   c.querySelectorAll('[data-sel-composer]').forEach((n) => n.removeAttribute('data-sel-composer'));
+  // 克隆的是编辑器内容根时：镜子里那份不能编辑、不算选字区
+  for (const at of ['contenteditable', 'data-sel-touch', 'virtualkeyboardpolicy', 'tabindex', 'role']) c.removeAttribute(at);
   for (const p of INHERITED) c.style[p] = cs[p];
   const cw = root.getBoundingClientRect().width;
   c.style.cssText += `;position:absolute;left:0;top:0;margin:0;width:${cw}px;`;

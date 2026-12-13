@@ -74,7 +74,7 @@ export default {
   '用的是粘贴的令牌': 'Using a pasted token',
   '在 GitHub 上输入这个登录码': 'Enter this code on GitHub',
   '打开 GitHub': 'Open GitHub',
-  '等你在 GitHub 上确认…确认后这里自动登录。': 'Waiting for you to confirm on GitHub… You’ll be signed in here automatically.',
+  '等待在 GitHub 上确认…确认后这里自动登录。': 'Waiting for you to confirm on GitHub… You’ll be signed in here automatically.',
   '还没登录': 'Not signed in',
   '用 GitHub 登录': 'Sign in with GitHub',
   '粘贴令牌': 'Paste a token',

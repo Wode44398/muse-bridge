@@ -16,7 +16,8 @@ import { dispatchScopes } from '../runtime/claude-turn-settings.mjs';
 import { busPublish } from '../runtime/bus.mjs';
 import { findGenBySession } from '../runtime/gen.mjs';
 import * as claudeProjects from '../claude-projects.mjs';
-import { childrenOf, familyLink, wakeSoon, sessionTitleOf, defuseEnvelopes, envelopeNonce } from '../runtime/session-family.mjs';
+import { childrenOf, familyLink, wakeSoon, sessionTitleOf, defuseEnvelopes, envelopeNonce, agentOf } from '../runtime/session-family.mjs';
+import { getDriver, driverAvailable, labelOf } from '../collab/drivers.mjs';
 import { isProjectSession, projectState, updateProject, projectSettings, dailyThreadsLeft, memoryList, memoryRead, memoryWrite, memoryNameOk, INSTRUCTIONS_MAX } from '../runtime/project-mode.mjs';
 
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -74,15 +75,48 @@ function viewOf(ctx, sid) {
     limits: { maxLive, daily, dailyLeft: Math.max(0, dailyThreadsLeft(ctx)), instructionsMax: INSTRUCTIONS_MAX },
   };
 }
-// 暂停：项目对话和它在跑的讨论串当场停下（硬停，同输入框的停止）
-function stopAll(ctx, sid) {
+// 暂停：项目对话和它在跑的讨论串当场停下（硬停，同输入框的停止）。
+// 别家的讨论串（Antigravity / Codex / dimensio，协作第 4 期 7.5 第 1 条）：gen 表里查不到它们的轮，改调那一家驱动的 stop
+//（驱动声明了 caps.stop、这个身份能用才调；每家最多等 STOP_WAIT_MS，等不到按没停算）。返回停下了几个。
+const STOP_WAIT_MS = 5000;
+async function stopForeign(ctx, agent, id) {
+  const d = getDriver(agent);
+  if (!d || !(d.caps && d.caps.stop) || typeof d.stop !== 'function' || !driverAvailable(ctx, d)) return false;
+  let timer = null;
+  try {
+    const r = await Promise.race([
+      Promise.resolve().then(() => d.stop(ctx, id)),
+      new Promise((res) => { timer = setTimeout(() => res(null), STOP_WAIT_MS); if (timer.unref) timer.unref(); }),
+    ]);
+    if (!r) console.warn(`[project] 暂停时没停下 ${labelOf(agent)} 讨论串 ${String(id).slice(0, 8)}：那一家没答`);
+    return !!(r && r.ok && r.wasRunning !== false);
+  } catch (e) {
+    console.warn(`[project] 暂停时停 ${labelOf(agent)} 讨论串出错：`, (e && e.message) || e);
+    return false;
+  } finally { if (timer) clearTimeout(timer); }
+}
+async function stopAll(ctx, sid) {
   let n = 0;
+  const foreign = [];
   for (const id of [sid, ...childrenOf(ctx, sid).map((c) => c.id)]) {
+    const agent = id === sid ? 'claude' : agentOf(ctx, id);
+    if (agent !== 'claude') { foreign.push(stopForeign(ctx, agent, id)); continue; }
     const g = findGenBySession(ctx.key, id);
     if (!g || g.done) continue;
     try { if (typeof g.hardStop === 'function') g.hardStop(); else g.abort.abort(); n++; } catch {}
   }
+  for (const ok of await Promise.all(foreign)) if (ok) n++;
   return n;
+}
+// 讨论串 id 的格式按那一家的 caps.idRe 认（第 12 节第 6 条：别家的会话不一定是十六进制 UUID）：Claude 仍是 ID_RE
+const LOOSE_SID_RE = /^[A-Za-z0-9_-]{8,100}$/;
+function threadIdOk(ctx, tid) {
+  if (!LOOSE_SID_RE.test(tid)) return false;
+  const agent = agentOf(ctx, tid);
+  if (agent === 'claude') return ID_RE.test(tid);
+  let re = null;
+  try { re = getDriver(agent)?.caps?.idRe; } catch { re = null; }
+  return re instanceof RegExp ? re.test(tid) : true;
 }
 
 export function registerProjectModeRoutes(router, { identify }) {
@@ -122,7 +156,7 @@ export function registerProjectModeRoutes(router, { identify }) {
     if (typeof b.paused === 'boolean') patch.paused = b.paused;
     updateProject(ctx, sid, patch);
     let stopped = 0;
-    if (patch.paused === true && !before.paused) stopped = stopAll(ctx, sid);
+    if (patch.paused === true && !before.paused) stopped = await stopAll(ctx, sid);
     if (patch.paused === false && before.paused) wakeSoon(ctx, sid);
     changed(ctx, sid);
     json(res, 200, { ok: true, stopped, ...viewOf(ctx, sid) });
@@ -133,7 +167,7 @@ export function registerProjectModeRoutes(router, { identify }) {
     const b = await bodyOf(req, res); if (!b) return;
     const sid = projectSid(ctx, res, b.session); if (!sid) return;
     const tid = String(b.thread || '');
-    if (!ID_RE.test(tid) || familyLink(ctx, tid)?.parent !== sid) return json(res, 404, { error: '这条讨论串不在这个项目里' });
+    if (!LOOSE_SID_RE.test(tid) || familyLink(ctx, tid)?.parent !== sid || !threadIdOk(ctx, tid)) return json(res, 404, { error: '这条讨论串不在这个项目里' });
     const st = updateProject(ctx, sid, { resolve: { id: tid, value: b.resolved === true } });
     changed(ctx, sid, { thread: tid });
     json(res, 200, { ok: true, resolved: st.resolved[tid] === true });

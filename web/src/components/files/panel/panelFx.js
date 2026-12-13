@@ -67,8 +67,9 @@ export function plusN(layer, pt, n) {
 /** 走掉的那一份：在原位留一份幻影（克隆进 layer），缩一点、淡掉。r：它原来的视口矩形 */
 export function ghostOut(layer, el, r, i = 0) {
   if (!layer || !el) return;
-  const a = layer.getBoundingClientRect();
-  if (r.bottom < a.top - 60 || r.top > a.bottom + 60) return;
+  // layer 是零尺寸的坐标原点（见 panel.css .ws-layer）：摆位置按它，看不看得见按它的宿主
+  const a = layer.getBoundingClientRect(), b = layer.parentElement?.getBoundingClientRect() || a;
+  if (r.bottom < b.top - 60 || r.top > b.bottom + 60) return;
   const g = el.cloneNode(true);
   g.classList.remove('p1', 'p2', 'taken', 'hide', 'on'); g.classList.add('ghost'); g.removeAttribute('data-fk');
   Object.assign(g.style, { position: 'absolute', left: r.left - a.left + 'px', top: r.top - a.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', contentVisibility: 'visible' });

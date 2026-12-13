@@ -36,7 +36,7 @@ export default {
   '免费版': 'Free',
   '正在停止': 'Stopping',
   '启动失败，稍后重试': 'Failed to start; retrying soon',
-  '等你在浏览器里输入验证码…': 'Waiting for you to enter the code in a browser…',
+  '等待在浏览器中输入验证码…': 'Waiting for you to enter the code in a browser…',
   '已登录，正在读取账号信息…': 'Signed in. Reading account details…',
   '登录成功': 'Signed in',
   '验证码已过期': 'The code expired',

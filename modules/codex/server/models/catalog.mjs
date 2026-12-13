@@ -8,6 +8,7 @@ import {
 } from '@bridge/core/config/capabilities.mjs';
 import { listAppServers } from '../runtime/instances.mjs';
 import { setModelSupport } from '../pool/router.mjs';
+import { learnEfforts } from '../runtime/efforts.mjs';
 
 const TTL_MS = 30 * 60_000;
 const cache = new Map();     // accountId -> { models, at }
@@ -54,6 +55,7 @@ export async function modelsFor(accountId, { force = false } = {}) {
         cursor = r?.nextCursor || null;
         if (!cursor) break;
       }
+      for (const m of out) learnEfforts(m.supportedReasoningEfforts);
       const changed = !hit || sig(hit.models) !== sig(out);
       cache.set(accountId, { models: out, at: Date.now() });
       if (changed) for (const fn of listeners) { try { fn(accountId); } catch {} }
@@ -61,6 +63,23 @@ export async function modelsFor(accountId, { force = false } = {}) {
     })().catch(() => hit?.models || null).finally(() => pending.delete(accountId)));
   }
   return pending.get(accountId);
+}
+
+/** 任一号已拉到的目录里有没有这个模型（会话协作开 Codex 会话时认模型名用；没拉到过目录的号不算）。 */
+export function knownModel(model) {
+  const m = String(model || '');
+  if (!m) return false;
+  for (const { models } of cache.values()) if ((models || []).some((x) => x.model === m || x.id === m)) return true;
+  return false;
+}
+
+/** 各号已拉到的目录并成一张（按型号去重，先拉到的在前；隐藏的不算）。一个都没拉到 → null。协作的 collab.agents 列可选模型用。 */
+export function mergedModels() {
+  const seen = new Map();
+  for (const { models } of cache.values()) {
+    for (const m of models || []) if (m && !m.hidden && !seen.has(m.model)) seen.set(m.model, m);
+  }
+  return seen.size ? [...seen.values()] : null;
 }
 
 export function supports(accountId, model) {
@@ -76,6 +95,11 @@ setModelSupport(supports);
 export function clampTurn(accountId, { model, effort, serviceTier }) {
   const list = cachedModels(accountId);
   if (!list || !list.length) {
+    // 目录还没拉到：兜底表认得的照表夹紧；不认得但像 Codex 型号名的（兜底表之后出的新模型）原样交给 Codex，
+    // 强度也原样给——换成兜底表里的旧型号反而是悄悄换模型
+    if (!CODEX_MODELS.has(model) && /^gpt-[a-z0-9][\w.-]{0,80}$/i.test(String(model || ''))) {
+      return { model, effort: effort || CODEX_EFFORT_DEFAULT, serviceTier: serviceTier === 'priority' ? serviceTier : null, source: 'static' };
+    }
     const m = CODEX_MODELS.has(model) ? model : CODEX_MODEL_DEFAULT;
     return {
       model: m,
@@ -92,4 +116,8 @@ export function clampTurn(accountId, { model, effort, serviceTier }) {
 }
 
 export function _resetCatalogForTest() { cache.clear(); pending.clear(); }
-export function _setCatalogForTest(accountId, models) { cache.set(accountId, { models: models.map(normalizeModel).filter(Boolean), at: Date.now() }); }
+export function _setCatalogForTest(accountId, models) {
+  const list = models.map(normalizeModel).filter(Boolean);
+  for (const m of list) learnEfforts(m.supportedReasoningEfforts);
+  cache.set(accountId, { models: list, at: Date.now() });
+}

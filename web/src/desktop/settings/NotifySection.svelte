@@ -16,10 +16,10 @@
   const shell = isNativeDesktop();
   const VIBE_HAS = canVibrate();
   const KINDS = [
-    { k: 'question', label: () => t('在等你回答') },
-    { k: 'permission', label: () => t('需要你批准') },
-    { k: 'done', label: () => t('完成') },
-    { k: 'error', label: () => t('出错') },
+    { k: 'question', label: () => t('待回复') },
+    { k: 'permission', label: () => t('待批准') },
+    { k: 'done', label: () => t('已完成') },
+    { k: 'error', label: () => t('失败') },
   ];
   const toneOpts = $derived([{ value: 'system', label: t('系统通知声音') }, ...TONES.map((x) => ({ value: x.id, label: x.label() }))]);
   const vibeOpts = $derived(VIBES.map((x) => ({ value: x.id, label: x.label() })));

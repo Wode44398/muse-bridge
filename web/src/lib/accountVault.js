@@ -42,6 +42,8 @@ export function upsertAccount(me, token) {
   const old = list.find(same);
   const ent = {
     key, kind: me.kind, user: me.user || (me.kind === 'admin' ? 'Admin' : ''), uid: me.uid || null, tier: me.tier || null,
+    // 显示名和头像跟着存：切换账号的列表里要画出来（登录态之外的号拿不到它们的 /api/auth）
+    name: me.name || null, avatar: me.avatar || null,
     token, at: Date.now(),
     tag: old ? old.tag : (list.length ? tagFor(key) : ''),
   };

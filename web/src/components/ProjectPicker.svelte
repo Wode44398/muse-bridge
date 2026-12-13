@@ -1,147 +1,418 @@
 <script>
-  // 「新建项目」工作空间选择器（远程端：网页 / 手机 / 老桌面壳）。
+  // 共用工作空间文件夹选择器（Claude / Codex / Antigravity / dimensio / Routines / 设置页共用）。
   //
-  // 三家 agent（Claude / Codex / dimensio）共用这一个。旧的三套自建目录浏览弹窗全部退役。
-  // 基底就是 bridge 现成的工作空间文件管理器本体（FilesPanel 的 picker 形态），不是仿它的
-  // 另一套控件——面包屑、缩略图、新建文件夹、搜索全是同一份代码。
-  //
-  // 选定手势只有一个：长按文件夹（或顶部当前路径条）拖到底栏松手。刻意不做「点一下选中」的
-  // 兜底——点文件夹恒等于「进去」，一旦同一次点按也可能是「选它」，用户和代码都再分不清。
-  //
-  // 位置栏：文件管理器锁在身份工作空间根内（admin=vault），但真实项目大量在库外
-  // （claude-bridge / agent trading / Dimensio Projects…）。/api/project/locations 给出
-  // 工作空间 + 主目录 + Dimensio Projects + 各盘符，把可达范围补回与旧自建选择器等价。
-  // 授权边界一字未改：服务端 authorizeProjectPath 判，Pro 只会拿到自己那一条（位置栏不出现）。
+  // 外观统一走「墨与象牙」（wsInk.css，跟全站明暗同步，不带任何单一分页的主题色）：
+  //   · 窄屏 / 手机（< 720px）：整屏复用 FilesPanel 的 picker 形态（两行融合玻璃头 + 完整文件操作
+  //     + 单行液态玻璃融球底栏 PickerBottomBar + 拖拽落点坞）；
+  //   · 宽屏 / 电脑（≥ 720px）：居中弹窗复用 FilesDesktop 的 picker 形态（下沉侧栏含最近选定
+  //     + 32px 烘焙玻璃工具栏 + 完整右键/键盘/预览窗格 + 底部确认栏与拖拽落点）。
+  // 位置列表一次性从 /api/project/locations 拉取（保留 Dimensio Projects），内部平滑切换，
+  // 不再用 {#key} 整棵销毁重建；授权边界完全由服务端 authorizeProjectPath 决定。
+  import './files/wsInk.css';
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { pushBackLayer } from '../lib/nav.js';
+  import { me, ui } from '../lib/state.svelte.js';
+  import { loadPickerRecents, recordPickerRecent } from '../lib/files/pickerRecents.js';
   import FilesPanel from './FilesPanel.svelte';
+  import FilesDesktop from './FilesDesktop.svelte';
   import { t, tr } from '../lib/i18n.js';
 
-  // title/hint 由调用方给（三家措辞略有不同）；busy 期间盖一层遮罩免得连拖两次。
   const {
     title = t('新建项目'),
-    hint = t('把文件夹拖进底栏，它就是新项目的工作空间'),
-    preferPath = '',          // 优先落到哪个位置（一般传当前项目路径，开箱即在熟悉的地方）
-    onPick,                   // (absPath) => Promise|void
+    hint = '',
+    preferPath = '',
+    ctaVerb = '',
+    shortVerb = '',
+    theme = '',
+    onPick,
     onClose,
   } = $props();
 
+  const dark = $derived(theme === 'dark' || (theme !== 'light' && ui.theme !== 'light'));
+  const acctKey = $derived(me?.id || me?.name || 'default');
+
+  let wide = $state(typeof window !== 'undefined' ? window.innerWidth >= 720 : false);
   let locations = $state([]);
-  let locId = $state('');
+  let loaded = $state(false);
   let loadErr = $state('');
   let busy = $state(false);
   let err = $state('');
+  let recents = $state([]);
+  let panelRef = $state(null);
 
-  const current = $derived(locations.find((l) => l.id === locId) || null);
-  const fold = (p) => String(p || '').replace(/[\\/]+$/, '').toLowerCase();
-  const under = (base, target) => {
-    const b = fold(base), tg = fold(target);
-    return !!b && (tg === b || tg.startsWith(b + '/') || tg.startsWith(b + '\\'));
-  };
+  $effect(() => {
+    recents = loadPickerRecents(acctKey);
+  });
 
-  $effect(() => pushBackLayer(() => onClose?.()));
+  // 系统返回：关掉选择器。窄屏里那张文件页自己另占一层（菜单 / 搜索 / 多选 / 人走进去的子目录先一步步退，
+  // 见 FilesPanel 的 sysBack），它退到头了才轮到这里
+  $effect(() => pushBackLayer(() => {
+    if (busy) return;
+    onClose?.();
+  }, { name: 'project-picker', container: true }));
 
-  onMount(async () => {
-    try {
-      const r = await api.projectLocations();
-      locations = r.locations || [];
-    } catch (e) {
+  onMount(() => {
+    const mq = window.matchMedia('(min-width: 720px)');
+    const sync = () => { wide = mq.matches; };
+    sync();
+    mq.addEventListener?.('change', sync);
+
+    let dead = false;
+    api.projectLocations().then((r) => {
+      if (dead) return;
+      const list = (r?.locations || []).filter((l) => l && l.id && l.path);
+      if (!list.length) { loadErr = t('没有可用的位置'); loaded = true; return; }
+      locations = list;
+      loaded = true;
+    }).catch((e) => {
+      if (dead) return;
       loadErr = tr(e?.body?.error) || t('无法读取可选位置');
-      return;
-    }
-    if (!locations.length) { loadErr = t('没有可用的位置'); return; }
-    // 落点：能包住 preferPath 的最深那个位置（盘符与工作空间可能互相嵌套，取最长匹配），
-    // 都不匹配就用第一条（恒为「工作空间」）。
-    let best = null;
-    for (const loc of locations) {
-      if (preferPath && under(loc.path, preferPath) && (!best || fold(loc.path).length > fold(best.path).length)) best = loc;
-    }
-    locId = (best || locations[0]).id;
+      loaded = true;
+    });
+
+    return () => {
+      dead = true;
+      mq.removeEventListener?.('change', sync);
+    };
   });
 
   async function pick(abs) {
     if (busy || !abs) return;
-    busy = true; err = '';
-    try { await onPick?.(abs); }
-    catch (e) { err = tr(e?.body?.error || e?.message) || t('创建失败'); busy = false; return; }
+    busy = true;
+    err = '';
+    try {
+      await onPick?.(abs);
+      recents = recordPickerRecent(abs, acctKey);
+    } catch (e) {
+      err = tr(e?.body?.error || e?.message) || t('创建失败');
+      busy = false;
+      return;
+    }
     busy = false;
+  }
+
+  function closeNow() {
+    if (busy) return;
+    onClose?.();
+  }
+
+  function onWinKey(e) {
+    if (e.key !== 'Escape' || busy) return;
+    if (!loaded || loadErr) { e.preventDefault(); closeNow(); }
   }
 </script>
 
-<div class="pp-root">
-  <button class="pp-scrim" aria-label={t('关闭')} onclick={() => onClose?.()}></button>
-  <!-- .pp-card 带 transform：FilesPanel 的 fixed 根/浮层/长按弹层全被圈进这张卡里
-       （与 Claude 工作台的 .dk-embed 同一手法），否则它会铺满整个视口。 -->
+<svelte:window onkeydown={onWinKey} />
+
+<div class="pp-root wsk {dark ? 'dark fi-dark' : 'fi-light'}" class:wide>
+  <button type="button" class="pp-scrim" aria-label={t('关闭')} onclick={closeNow}></button>
   <div class="pp-card" role="dialog" aria-modal="true" aria-label={title}>
-    <div class="pp-head">
-      <div class="pp-tt"><h2>{title}</h2><p>{hint}</p></div>
-      <button class="pp-x" aria-label={t('关闭')} onclick={() => onClose?.()}>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M2.5 2.5l11 11M13.5 2.5l-11 11" /></svg>
-      </button>
-    </div>
-    <div class="pp-body">
+    {#if wide}
+      <header class="pp-winbar" title={hint || undefined}>
+        <span class="pp-win-ic" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3.5 7.6A2.6 2.6 0 0 1 6.1 5h3.1c.5 0 1 .2 1.3.6l1.3 1.5h6.1a2.6 2.6 0 0 1 2.6 2.6v7.7a2.6 2.6 0 0 1-2.6 2.6H6.1a2.6 2.6 0 0 1-2.6-2.6z"/>
+            <path d="m9.25 13.6 2 2 3.75-3.9"/>
+          </svg>
+        </span>
+        <h2>{title}</h2>
+        <span class="pp-win-sp"></span>
+        <button type="button" class="pp-win-x" aria-label={t('关闭')} onclick={closeNow}>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <path d="M3 3l10 10M13 3L3 13"/>
+          </svg>
+        </button>
+      </header>
+    {/if}
+
+    <div class="pp-body" class:keep-sat={!wide}>
       {#if loadErr}
-        <div class="pp-msg">{loadErr}</div>
-      {:else if current}
-        {#key current.id}
-          <FilesPanel
+        <div class="pp-msg">
+          {#if !wide}
+            <button type="button" class="pp-fallback-x" aria-label={t('关闭')} onclick={closeNow}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>
+            </button>
+          {/if}
+          <span>{loadErr}</span>
+        </div>
+      {:else if loaded && locations.length}
+        {#if wide}
+          <FilesDesktop
             picker
-            workspaceRoot={current.path}
-            rootName={current.name}
+            embedded
+            hostChrome
+            {theme}
+            previewHost="app"
+            workspaceRoot={preferPath}
             pickerLocations={locations}
-            pickerLocationId={locId}
-            onPickLocation={(loc) => (locId = loc.id)}
+            pickerRecents={recents}
+            {ctaVerb}
             onPick={pick}
-            onExit={() => onClose?.()}
+            onClosePicker={closeNow}
           />
-        {/key}
+        {:else}
+          <FilesPanel
+            bind:this={panelRef}
+            picker
+            {theme}
+            previewHost="app"
+            workspaceRoot={preferPath}
+            pickerLocations={locations}
+            pickerRecents={recents}
+            pickerTitle={title}
+            {ctaVerb}
+            {shortVerb}
+            onPick={pick}
+            onClosePicker={closeNow}
+            onExit={closeNow}
+          />
+        {/if}
       {:else}
-        <div class="pp-msg">{t('正在读取位置…')}</div>
+        <div class="pp-msg">
+          {#if !wide}
+            <button type="button" class="pp-fallback-x" aria-label={t('关闭')} onclick={closeNow}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>
+            </button>
+          {/if}
+          <span class="pp-spin" aria-hidden="true"></span>
+          <span>{t('正在读取位置…')}</span>
+        </div>
       {/if}
-      {#if busy}<div class="pp-busy">{t('创建中…')}</div>{/if}
+
+      {#if busy}
+        <div class="pp-busy" role="status" aria-live="polite">
+          <div class="pp-busy-pill">
+            <span class="pp-spin" aria-hidden="true"></span>
+            <span>{t('正在确认…')}</span>
+          </div>
+        </div>
+      {/if}
     </div>
-    {#if err}<div class="pp-err">{err}</div>{/if}
+
+    {#if err}
+      <div class="pp-err" role="alert">
+        <span>{err}</span>
+        <button type="button" aria-label={t('关闭')} onclick={() => (err = '')}>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>
+        </button>
+      </div>
+    {/if}
   </div>
 </div>
 
 <style>
-  .pp-root { position: fixed; inset: 0; z-index: 96; display: flex; align-items: center; justify-content: center; }
-  .pp-scrim { position: absolute; inset: 0; background: rgba(0,0,0,.42); border: none; animation: pp-fade .18s ease both; }
-  @keyframes pp-fade { from { opacity: 0; } }
-  .pp-card {
-    position: relative; display: flex; flex-direction: column;
-    width: min(760px, 100%); height: min(78vh, 760px);
-    border-radius: 20px; overflow: hidden; background: #f2f2f7; color: #000;
-    box-shadow: 0 26px 70px rgba(0,0,0,.34);
-    animation: pp-in .26s cubic-bezier(.22,1,.36,1) both;
-    font-family: -apple-system, 'SF Pro Text', BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', sans-serif;
+  .pp-root {
+    position: fixed;
+    inset: 0;
+    z-index: 96;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--ws-sans);
+    color: var(--tx);
   }
-  @keyframes pp-in { from { opacity: 0; transform: translateY(12px) scale(.985); } }
-  .pp-head { display: flex; align-items: flex-start; gap: 14px; padding: 16px 16px 12px; background: #fff;
-    border-bottom: 1px solid rgba(60,60,67,.12); flex: none; }
-  .pp-tt { min-width: 0; flex: 1; }
-  .pp-tt h2 { font-size: 19px; font-weight: 680; letter-spacing: -.02em; }
-  .pp-tt p { margin-top: 3px; font-size: 12.5px; color: rgba(60,60,67,.6); }
-  .pp-x { width: 30px; height: 30px; flex: none; border-radius: 50%; display: inline-flex; align-items: center;
-    justify-content: center; background: rgba(120,120,128,.14); color: rgba(60,60,67,.7); border: none; }
-  .pp-x svg { width: 13px; height: 13px; }
-  /* transform 造包含块（与工作台 .dk-embed 同一手法）：FilesPanel 是 fixed inset:0 的整页，
-     不圈住就会连头带尾铺满整个视口。圈在 body 上而不是卡上，头部才不会被它盖掉。 */
-  /* --sat 归零：安全区已由 .pp-head 让过一次，FilesPanel 内部再让一次就是双份留白 */
-  .pp-body { position: relative; flex: 1; min-height: 0; overflow: hidden; transform: translateZ(0); --sat: 0px; }
-  .pp-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-size: 14px; color: rgba(60,60,67,.6); }
-  .pp-busy { position: absolute; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
-    background: rgba(255,255,255,.72); font-size: 15px; font-weight: 620; color: #0088ff; }
-  .pp-err { flex: none; padding: 9px 16px; background: #fff; border-top: 1px solid rgba(60,60,67,.12);
-    color: #ff383c; font-size: 12.5px; }
+  .pp-scrim {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, .48);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    animation: pp-fade .18s ease both;
+    cursor: default;
+  }
+  .pp-root:not(.dark) .pp-scrim {
+    background: rgba(20, 18, 14, .28);
+  }
+  @keyframes pp-fade { from { opacity: 0; } }
 
-  /* 手机 / 窄屏：整屏接管（工作台在窄屏也是这个形态） */
-  @media (max-width: 719px) {
-    .pp-card { width: 100%; height: 100%; border-radius: 0; animation: pp-up .3s cubic-bezier(.32,.72,0,1) both; }
-    @keyframes pp-up { from { transform: translateY(16px); opacity: 0; } }
-    .pp-head { padding: calc(var(--sat,0px) + 14px) 14px 11px; }
-    .pp-scrim { display: none; }
+  .pp-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(980px, calc(100vw - 36px));
+    height: min(680px, calc(100vh - 44px));
+    border-radius: 18px;
+    overflow: clip;
+    background: var(--bg);
+    color: var(--tx);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, .48), 0 0 0 .5px var(--hair);
+    animation: pp-in .24s cubic-bezier(.22, 1, .36, 1) both;
+  }
+  .pp-root:not(.dark) .pp-card {
+    box-shadow: 0 26px 72px rgba(24, 20, 14, .22), 0 0 0 .5px var(--hair);
+  }
+  @keyframes pp-in {
+    from { opacity: 0; transform: translateY(10px) scale(.985); }
+  }
+
+  .pp-winbar {
+    flex: none;
+    height: 42px;
+    padding: 0 12px 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg);
+    border-bottom: .5px solid var(--sep);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .pp-win-ic {
+    display: grid;
+    place-items: center;
+    color: var(--tx2);
+    flex: none;
+  }
+  .pp-winbar h2 {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pp-win-sp { flex: 1; }
+  .pp-win-x {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border: 0;
+    padding: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--fill);
+    color: var(--tx2);
+    cursor: pointer;
+    transition: background .14s, color .14s;
+  }
+  .pp-win-x:hover {
+    background: var(--fill2);
+    color: var(--tx);
+  }
+
+  /* transform: translateZ(0) 把内部 fixed 的 FilesPanel / FilesDesktop 圈进弹窗内 */
+  .pp-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: clip;
+    transform: translateZ(0);
+    --sat: 0px;
+  }
+  .pp-body.keep-sat {
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+
+  .pp-msg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--tx2);
+    font-size: 14px;
+    text-align: center;
+  }
+  .pp-fallback-x {
+    position: absolute;
+    top: calc(var(--sat, 0px) + 12px);
+    left: 14px;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--fill);
+    color: var(--tx);
+    cursor: pointer;
+  }
+
+  .pp-busy {
+    position: absolute;
+    inset: 0;
+    z-index: 95;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--bg) 56%, transparent);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  .pp-busy-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    height: 44px;
+    padding: 0 20px;
+    border-radius: 999px;
+    background: var(--raise);
+    color: var(--tx);
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: var(--e2), 0 0 0 .5px var(--hair);
+  }
+  .pp-spin {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 2px solid var(--fill2);
+    border-top-color: var(--tx);
+    animation: pp-rot .75s linear infinite;
+    flex: none;
+  }
+  @keyframes pp-rot { to { transform: rotate(360deg); } }
+
+  .pp-err {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 14px;
+    background: var(--card);
+    border-top: .5px solid var(--sep);
+    color: var(--red);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .pp-err button {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--fill);
+    color: var(--tx2);
+    cursor: pointer;
+  }
+
+  /* 手机 / 窄屏：全屏接管，顶栏完全融入 FilesPanel 两行液态玻璃头 */
+  .pp-root:not(.wide) .pp-card {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+    animation: pp-up .28s cubic-bezier(.32, .72, 0, 1) both;
+  }
+  .pp-root:not(.wide) .pp-scrim {
+    display: none;
+  }
+  @keyframes pp-up {
+    from { transform: translateY(18px); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pp-scrim, .pp-card { animation: none; }
   }
 </style>

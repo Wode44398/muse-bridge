@@ -11,7 +11,11 @@ import {
   listAccountsInternal,
   getAccountInternal,
   effectivePlan,
+  autoPlanOf,
+  tierToPlan,
   noteAccountMeta,
+  notePlanEvidence,
+  forgetPlanEvidence,
 } from './accounts.mjs';
 import {
   CCPA_UPSTREAM,
@@ -40,8 +44,53 @@ function doFetch(url, init = {}) {
 function loadCache() {
   const raw = readJson(cacheFile, null);
   byAccount = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  for (const [id, e] of Object.entries(byAccount)) notePlanEvidence(id, e?.buckets);
 }
 loadCache();
+
+// 一份上游真回来的额度落进缓存：顺带记下它长什么样（有没有 5h 桶）给「自动」档用，档位和额度对不上就重查订阅档
+function storeReal(accountId, entry) {
+  byAccount[accountId] = entry;
+  schedulePersist();
+  notePlanEvidence(accountId, entry.buckets);
+  maybeRefreshProfile(accountId);
+  return entry;
+}
+
+// ── 订阅档复查 ────────────────────────────────────────────────────────────────
+// 订阅档（loadCodeAssist 的 paidTier / currentTier）原先只在加号、首次记 project 时取一次，升级后永远停在
+// 「Antigravity Starter Quota」。现在：额度桶推出来的档和订阅档名对不上时（升 / 降级、试用到期）立刻复查，
+// 否则每个号 6 小时复查一次（Pro 升 Ultra 额度形状不变，只能靠定期）。同一个号 10 分钟内最多查一次。
+const PROFILE_MAX_AGE_MS = 6 * 3600_000;
+const PROFILE_MIN_GAP_MS = 10 * 60_000;
+const profileCheckedAt = new Map();
+const profileInflight = new Set();
+let profileRefreshOn = true; // 测试里默认关（_resetQuotaCacheForTest），免得假号去打真 Google
+
+function maybeRefreshProfile(accountId) {
+  if (!profileRefreshOn) return;
+  const acct = getAccountInternal(accountId);
+  if (!acct || profileInflight.has(acct.id)) return;
+  const last = profileCheckedAt.get(acct.id) || 0;
+  const since = Date.now() - last;
+  if (since < PROFILE_MIN_GAP_MS) return;
+  const byTier = tierToPlan(acct.tierId, acct.tierName);
+  const mismatch = byTier !== autoPlanOf(acct);
+  if (!mismatch && since < PROFILE_MAX_AGE_MS) return;
+  profileInflight.add(acct.id);
+  profileCheckedAt.set(acct.id, Date.now());
+  (async () => {
+    const tok = await getAccessToken(acct.id);
+    if (!tok?.token) return;
+    const prof = await fetchAccountProfile(tok.token);
+    // 本机号的令牌来自宿主进程：查的途中本机换了号，这份资料就是上一任的，不写
+    const now = getAccountInternal(acct.id);
+    if (!now || (acct.source === 'local' && now.email && prof.email && now.email.toLowerCase() !== prof.email.toLowerCase())) return;
+    if (prof.tierId || prof.tierName || prof.project) {
+      noteAccountMeta(acct.id, { project: prof.project, tierId: prof.tierId, tierName: prof.tierName });
+    }
+  })().catch(() => {}).finally(() => profileInflight.delete(acct.id));
+}
 
 function schedulePersist() {
   if (persistTimer) return;
@@ -121,9 +170,7 @@ export function noteQuotaFromUpstream(accountId, resp) {
   if (!accountId || !resp) return null;
   const buckets = normalizeQuotaSummary(resp);
   if (!buckets.length) return null;
-  byAccount[accountId] = { buckets, at: Date.now(), error: null };
-  schedulePersist();
-  return byAccount[accountId];
+  return storeReal(accountId, { buckets, at: Date.now(), error: null });
 }
 
 export function noteQuotaBuckets(accountId, rawBuckets, at = Date.now()) {
@@ -132,9 +179,7 @@ export function noteQuotaBuckets(accountId, rawBuckets, at = Date.now()) {
     const gi = groupInfo(b.group, b.id);
     return { ...b, group: gi.group, groupKey: gi.groupKey };
   });
-  byAccount[accountId] = { buckets, at: Number(at) || Date.now(), error: null };
-  schedulePersist();
-  return byAccount[accountId];
+  return storeReal(accountId, { buckets, at: Number(at) || Date.now(), error: null });
 }
 
 export function markBucketExhausted(accountId, groupKey, resetAt = null) {
@@ -148,6 +193,7 @@ export function markBucketExhausted(accountId, groupKey, resetAt = null) {
     hit.usedPct = 100;
     if (resetAt && resetAt > Date.now()) hit.resetAt = resetAt;
   } else {
+    // 补出来的桶不是上游给的：标 synthetic，「自动」档不拿它当付费号的证据（free 号撞 429 也会走到这里）
     buckets.push({
       id: id5h,
       group: gName,
@@ -155,6 +201,7 @@ export function markBucketExhausted(accountId, groupKey, resetAt = null) {
       window: '5h',
       usedPct: 100,
       resetAt: resetAt && resetAt > Date.now() ? resetAt : null,
+      synthetic: true,
     });
   }
   byAccount[accountId] = { buckets, at: Date.now(), error: null };
@@ -231,8 +278,7 @@ export async function fetchAccountQuota(accountId, { force = false, maxAgeMs = S
               const gi = groupInfo(b.group, b.id);
               return { ...b, group: gi.group, groupKey: gi.groupKey };
             });
-            byAccount[acct.id] = { buckets: norm, at: fb.at || Date.now(), error: null };
-            schedulePersist();
+            storeReal(acct.id, { buckets: norm, at: fb.at || Date.now(), error: null });
             return formatEntry(getAccountInternal(acct.id) || acct, byAccount[acct.id]);
           }
           if (fb?.error) {
@@ -243,8 +289,7 @@ export async function fetchAccountQuota(accountId, { force = false, maxAgeMs = S
           }
         }
         if (!res.error && Array.isArray(res.buckets)) {
-          byAccount[acct.id] = { buckets: res.buckets, at: Date.now(), error: null };
-          schedulePersist();
+          storeReal(acct.id, { buckets: res.buckets, at: Date.now(), error: null });
           return formatEntry(getAccountInternal(acct.id) || acct, byAccount[acct.id]);
         }
         const errMsg = res.error === 'unavailable' ? '尚未获取到本机登录态，发一条消息或启动进程后自动读取' : res.error;
@@ -292,7 +337,10 @@ export async function refreshAccounts(ids = [], { maxAgeMs = 120_000, fallbackFn
 }
 
 export function deleteAccountQuota(accountId) {
-  if (!accountId || !byAccount[accountId]) return;
+  if (!accountId) return;
+  forgetPlanEvidence(accountId);
+  profileCheckedAt.delete(accountId);
+  if (!byAccount[accountId]) return;
   delete byAccount[accountId];
   schedulePersist();
 }
@@ -300,6 +348,10 @@ export function deleteAccountQuota(accountId) {
 export function _setQuotaCacheFileForTest(p) {
   cacheFile = p || path.join(DATA_ROOT, 'agy', 'quota-cache.json');
   loadCache();
+}
+
+export function _setProfileRefreshForTest(on) {
+  profileRefreshOn = !!on;
 }
 
 export function _setQuotaFetchForTest(fn) {
@@ -312,5 +364,8 @@ export function _resetQuotaCacheForTest() {
   byAccount = {};
   lastForceAllAt = 0;
   inflightByAcct.clear();
+  profileCheckedAt.clear();
+  profileInflight.clear();
+  profileRefreshOn = false;
   fetchOverride = null;
 }

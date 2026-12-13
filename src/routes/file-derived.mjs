@@ -12,7 +12,7 @@ import { readBody } from '../runtime/body.mjs';
 import { sanitizeName, stripLinks } from '../runtime/paths.mjs';
 import { safeJoin, withinRoot } from '../runtime/http-file.mjs';
 import {
-  SEARCH_SKIP, bad, gitGuarded, hiddenInList, okJson, protectedTarget, scopeCtx, uniquePath,
+  SEARCH_SKIP, bad, gitGuarded, hiddenInList, memoryReceipt, okJson, protectedTarget, scopeCtx, uniquePath,
 } from './file-core.mjs';
 
 // 解出来的树里所有叫 .git 的项（目录或 worktree 指针文件）整个删掉：没有命令行的身份不许有 git 仓库内部文件
@@ -93,6 +93,9 @@ export async function extractArchive(root, rel, { dropGit = true } = {}) {
   const ext = path.extname(file).slice(1).toLowerCase();
   if (!ARCHIVE_EXT.has(ext)) return { error: '不是支持的压缩包格式（支持 rar/zip/7z/tar/gz 等）' };
   const dest = uniquePath(path.join(path.dirname(file), archiveBaseName(path.basename(file))));
+  // 解到的文件夹也过一遍（第 5 期复核三）：压缩包叫 .bridge..zip 时文件夹名是 .bridge.——Node 建出来是一个真叫 .bridge. 的目录，
+  // 但解压工具经 Win32 接口写，会去掉尾部的点、解进真的 .bridge 里
+  if (protectedTarget(root, dest)) return { error: '不能解到 bridge 的系统目录' };
 
   const unrar = UNRAR();
   const sevenz = SEVENZ();
@@ -151,6 +154,8 @@ export async function handleExtract(req, res, identify) {
     return;
   }
   okJson(res, result);
+  // 解到共用记忆目录里的：解出来的那个文件夹交给记忆回执（它会展开成其下的 .md，别处的直接丢）
+  memoryReceipt(req, ctx, path.resolve(ctx.cwd, result.path));
 }
 
 // —— 压缩（工作空间长按/右键「压缩…」，手机与网页端的内置选项；桌面壳走 Windows 自带的「创建存档」向导）——

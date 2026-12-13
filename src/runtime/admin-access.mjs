@@ -18,7 +18,7 @@
 
 import path from 'node:path';
 import { SYSTEM_DIR } from '../config/index.mjs';
-import { readJson, writeJson } from '../jsonfile.mjs';
+import { readStore, writeStore } from './system-store.mjs';
 import { getUser, getUserById, accountId } from '../users.mjs';
 import { ownerKey, parseOwnerKey } from './principal.mjs';
 import { busPublish } from './bus.mjs';
@@ -61,13 +61,14 @@ const KIND_DENIED = Object.freeze({
 export const deniedMessage = (kind) => KIND_DENIED[kind] || '这个成员没有允许这项操作。';
 
 function load() {
-  const d = readJson(FILE, {});
+  // 读坏时 readStore 给上一次读到的（没有就是空 = 谁都没允许），且 save 会被拒，不会把空表写回去
+  const d = readStore(FILE, {});
   return {
     consents: d && typeof d.consents === 'object' && d.consents ? d.consents : {},
     log: d && typeof d.log === 'object' && d.log ? d.log : {},
   };
 }
-function save(d) { writeJson(FILE, d, 2); }
+function save(d) { writeStore(FILE, d, 2); }
 
 // 登录名 / 账号 id / owner 键（'u:<id>'）→ 账号记录
 function recordOf(ref) {

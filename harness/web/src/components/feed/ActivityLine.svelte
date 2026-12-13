@@ -109,7 +109,7 @@
 </script>
 
 {#snippet line()}
-  {#if elapsed}<span class="time" title={t("本轮已运行（等你处理卡片的时间不算）")}>{elapsed}</span>{/if}
+  {#if elapsed}<span class="time" title={t("本轮已运行（不含卡片待处理的时间）")}>{elapsed}</span>{/if}
   {#if hint}
     {#if elapsed}<span class="dot" aria-hidden="true">·</span>{/if}
     <span class="what" class:hx-shimmer={phase !== "wait"} class:wait={phase === "wait"} use:morphText={phase === "think" ? hint : phase}>{hint}</span>

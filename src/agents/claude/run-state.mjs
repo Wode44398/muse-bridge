@@ -65,6 +65,8 @@ export function createRun(plan) {
     hookLevel: null,   // ultracode 轮 Stop hook 回报的档位，等 settleEffort 定局
     turnOut: 0,
     turnThink: 0,   // running output / thinking token totals for the live thinking-status bar
+    rate: undefined,         // 主线程流式计速（runtime/tok-rate.mjs makeStreamRate），lifecycle 挂上
+    rateSentAt: undefined,   // 子 agent taskId → 上次发 task_rate 的时刻（限频）
     lastMainUsage: null,   // usage of the MAIN conversation's last API call (for real context fill)
     liveCtxUsed: 0,   // 上次发出的轮中实时填充（去重）
     costMeter: undefined,
@@ -93,6 +95,7 @@ export function createRun(plan) {
     steerItems: new Map(),
     interimResult: null,
     runModel: undefined,   // 这个 CLI 进程眼下的模型（接力时用户换了模型 → setModel）
+    runEffort: undefined,  // 这个 CLI 进程眼下的档位与 Ultracode（{ effort, ultra }；接力时换了 → applyFlagSettings）
     runPermMode: undefined,   // 这个 CLI 进程眼下的权限模式（init / status 帧实况、会话中切换）
     planFrom: null,             // Claude 自己进计划模式之前的权限模式（用户选的计划模式 = null），见 notePermMode
     askedPermMode: undefined,   // 眼下这一轮要的模式（停放复用 / 接力换成新请求的）——init 帧据此认 CLI 降级

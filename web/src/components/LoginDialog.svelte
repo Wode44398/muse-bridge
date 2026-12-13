@@ -26,7 +26,7 @@
   const claudeRoot = $derived(rootScreen() === 'claude');
   // 已登录还被人置了 loginOpen（旧入口 / 竞态）：这张卡没有东西可显示，直接收掉
   $effect(() => { if (ui.loginOpen && me.kind !== 'none') ui.loginOpen = false; });
-  $effect(() => { if (open) return pushBackLayer(close); });
+  $effect(() => { if (open) return pushBackLayer(close, { name: 'login' }); });
 
   function close() { ui.loginOpen = false; err = ''; }
   function reset() { username = ''; password = ''; password2 = ''; invite = ''; tok = ''; err = ''; }

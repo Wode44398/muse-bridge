@@ -142,3 +142,21 @@ claude-restart-resume.json
 claude-restart-resume.json.tmp
 live-runs.json
 live-runs.json.tmp
+# 跨 agent 协作（协作空间、收件箱、调用台账、看过、工作组、擅长、共用记忆；按账号落盘，见 src/collab/）
+collab-spaces.json
+collab-spaces.json.tmp
+collab-inbox.json
+collab-inbox.json.tmp
+collab-calls.json
+collab-calls.json.tmp
+collab-seen.json
+collab-seen.json.tmp
+collab-groups.json
+collab-groups.json.tmp
+collab-agents.json
+collab-agents.json.tmp
+collab-memory/
+# dimensio 更新暂存、用量统计缓存
+/harness-update/
+usage-stats-cache.json
+usage-stats-cache.json.tmp

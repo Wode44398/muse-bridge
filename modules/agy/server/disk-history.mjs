@@ -349,7 +349,7 @@ export function computeAgyDetailFingerprint({
     ta: m.toolApprovals ? Object.keys(m.toolApprovals).length : 0,
     um: Array.isArray(m.userMedia) ? m.userMedia.length : 0,
   });
-  return 'agy1:' + createHash('sha1').update(payload).digest('hex').slice(0, 16);
+  return 'agy2:' + createHash('sha1').update(payload).digest('hex').slice(0, 16);
 }
 
 export function _clearDiskHistoryCacheForTest() {

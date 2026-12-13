@@ -133,7 +133,7 @@
   const status = $derived(
     chat.needGrant ? '' :
     chat.loading ? t('加载中') :
-    chat.approval ? t('等你批准') :
+    chat.approval ? t('待批准') :
     chat.running ? t('正在回复') :
     chat.sid && !chat.connected && !chat.error ? t('正在连接') : '',
   );
@@ -216,7 +216,7 @@
       {#if chat.approval}
         <div class="cb-appr" role="status">
           <div class="cb-appr-t">
-            <b>{chat.approval.kind === 'question' ? t('Claude 在等你回答') : t('Claude 在等你批准')}</b>
+            <b>{chat.approval.kind === 'question' ? t('Claude · 待回复') : t('Claude · 待批准')}</b>
             {#if chat.approval.title}<small>{chat.approval.title}</small>{/if}
           </div>
           <button type="button" class="cb-btn go" onclick={() => chat.openInClaude()}>{t('去处理')}</button>

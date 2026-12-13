@@ -3,7 +3,7 @@
 // 这边接管了的右键 nativeMenu 看到 defaultPrevented 就让位；认不出的照旧交给桌面壳的系统菜单）。
 import { initSelection } from './selection/controller.js';
 
-export { attachSelectionDoc } from './selection/controller.js';
+export { attachSelectionDoc, clearSelectionIn } from './selection/controller.js';
 // 对话的滚动容器常驻挂：<div class="scroll" use:touchGuard>（触屏长按后接着拖时不让页面滚，见 selection/touch.js）
 export { touchGuard } from './selection/touch.js';
 

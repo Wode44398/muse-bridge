@@ -158,6 +158,8 @@ test('号池「默认账号」在主进程借着别的号时退出路由、不�
   assert.equal(accounts.activeAccountId(), local);
   accounts.setLocalSignedOut(true);
   assert.equal(accounts.activeAccountId(), a, '激活号实际落到槽位号上');
+  assert.equal(accounts.listAccounts().find((x) => x.id === a).active, true, 'safeView 的 active 随实际激活号落到槽位号上');
+  assert.equal(accounts.listAccounts().find((x) => x.id === local).active, false);
   assert.ok(!accounts.routableAccounts().some((x) => x.id === local), '默认账号不参与路由');
   accounts.setLocalSignedOut(false);
   assert.equal(accounts.activeAccountId(), local);

@@ -9,6 +9,7 @@
   import SidebarAppHost from './apps/SidebarAppHost.svelte';   // 侧栏「应用」组点开的插件应用（pin: 'sidebar'）
   import { api } from '../lib/api.js';
   import { me, ui, session, singleMode, sessionWt } from '../lib/state.svelte.js';
+  import { shownName, initialOf } from '../lib/profile.svelte.js';
   import { isPageWindow } from '../lib/windowPage.svelte.js';
   import UserMenu from './UserMenu.svelte';
   import { swipeDismiss } from '../lib/motion.js';
@@ -17,7 +18,8 @@
   import { chat, newConversation, openSession } from '../lib/chat.svelte.js';
   import { busConnected } from '../lib/bus.js';
   import { titleFor, resetLibrary } from '../lib/library.svelte.js';
-  import { registerCloser } from '../lib/nav.js';
+  import { pushBackLayer, registerPageExit, backLayerOpen } from '../lib/nav.js';
+  import { arch, closeArchivedView } from '../lib/sessionArchive.svelte.js';
   import { cacheSessions } from '../lib/cache.js';
   import ClaudeDock from './dock/ClaudeDock.svelte';
   import ProjectPicker from './ProjectPicker.svelte';
@@ -25,6 +27,7 @@
   import { dock, openDock, closeDock, setDockWs } from '../lib/dock.svelte.js';
   import { layout, pointer, makeSideYield } from '../lib/layout.svelte.js';
   import { drag, dropZone, dragScrollGuard } from '../lib/dragdrop.svelte.js';
+  import { unseenMark } from '../lib/unseenMark.js';
   import { dockOverlayFor } from '../lib/claudeSplit.js';
   import { agentDropZone, attachToAgent, dtHasWsFiles, wsDescriptorFrom, attachDescriptorToAgent, WS_FILE } from '../lib/fileDrag.js';
   import { isChatRef, isProjRef, canQuote, quoteSession, canRefFolder, refClaudeFolder } from '../lib/chatQuote.js';
@@ -72,6 +75,7 @@
     get meName() { return meName; },
     get meRole() { return meRole; },
     get meInitial() { return meInitial; },
+    get meAvatar() { return meAvatar; },
     pickSession,
     newInProject,
     openRoutines,
@@ -259,7 +263,64 @@
   // 工作台开合 → medium 档让位/还原（expanded 不受影响，见 makeSideYield 内的档位判断）。
   // untrack：apply 内部要读写 sidePinned，不隔离的话这个 effect 会把自己的写入当依赖再跑一轮，
   // 「工作台开着时手动点常驻」那条路径的时序就得靠 closeDock 的同步性撑着，太脆。
-  $effect(() => { const open = dock.open; untrack(() => yielder.apply(open)); });
+  // 用 .pre：让位要和工作区挂上来落在同一次 DOM 更新里——晚一拍的话，工作区挂载时当场量宽度，
+  // 浏览器得先把「侧栏还在、工作区已插进来」那一版排一遍（对话列被挤到最窄、长正文整篇重新断行），白排。
+  $effect.pre(() => { const open = dock.open; untrack(() => { if (yielder.apply(open)) panStart(); }); });
+
+  // —— 让位平移（medium 档：工作区一开侧栏收起、一关侧栏回来）——
+  // 侧栏外层是逐帧过渡宽度的；以前对话列吃剩下的宽度，跟着逐帧变窄变宽，工作区还先按窄的那一行定宽、
+  // 侧栏收完再弹簧追宽——对话列 461 → 161 → 400 → 360 来回挤三次，每一帧长正文都整篇重新断行，折叠屏上掉帧严重。
+  // 现在：这一下开始时就算好对话列的【终点宽度】（这一行的终点宽度 − 工作区将要占的 − 这一行里别的列），
+  // 过渡期间对话列钉在这个宽度上（只在第一帧断一次行），侧栏照旧滑出 / 滑进、对话跟着平移；
+  // 工作区吃剩下的那一截、从右边一点点露出来（卡片按右缘定位，本身不动）。过渡走完放开——宽度相同，不再重排。
+  let rootW = $state(0);   // 整个分页这一横排的宽度（侧栏 + 正文区），侧栏怎么动它都不变
+  const sbTarget = $derived(pullColumn ? pull.x : pinned ? sbW : 0);   // 侧栏外层要去的宽度（模板里同一个值）
+  // 工作区那一行（.pane.main）马上要变成多宽。只在 medium 给：那一档工作区一开侧栏必让位，所以开着时按侧栏为 0 算——
+  // 工作区挂上来那一刻侧栏还没收（同一次更新里才改），按「将要」算才不会先定窄再追宽。手拉侧栏时照量出来的走。
+  const rowW = $derived(layout.medium && !pc.splitOn && !pullColumn && rootW > 0 ? rootW - (dock.open ? 0 : sbTarget) : 0);
+  let dockPlanOf = null;   // 工作区交来的读数函数（见 Workbench 的 planRef）
+  const planRef = (get) => { dockPlanOf = get; };
+  let restW = 0;           // 这一行里除了对话列、工作区之外还占着宽度的（AgyPeek 收着时那 1px 边）
+  let pan = $state(false);
+  let panTimer = 0;
+  const chatPin = $derived(pan && rowW > 0 ? Math.max(0, rowW - (dockPlanOf?.() || 0) - restW) : 0);
+  function panStart() {
+    if (!rowW) return;
+    pan = true;
+    clearTimeout(panTimer);
+    panTimer = setTimeout(() => { pan = false; }, 900);   // 兜底：过渡被取消 / 减少动态效果时 transitionend 不来
+  }
+  $effect(() => {
+    const wrap = sbWrapEl;
+    if (!pan || !wrap) return;
+    const onEnd = (e) => { if (e.target === wrap && e.propertyName === 'width') { clearTimeout(panTimer); pan = false; } };
+    wrap.addEventListener('transitionend', onEnd);
+    return () => wrap.removeEventListener('transitionend', onEnd);
+  });
+  $effect(() => () => clearTimeout(panTimer));
+  // 量宽度都在 ResizeObserver 回调里（那时排版是新的，读数不逼浏览器重排）
+  function watchRoot(node) {
+    const ro = new ResizeObserver((es) => { const w = es[0]?.contentRect?.width; if (w > 0) rootW = w; });
+    ro.observe(node);
+    return { destroy() { ro.disconnect(); } };
+  }
+  function watchRest(col) {
+    const read = () => {
+      if (pan) return;
+      const row = col.parentElement;
+      if (!row) return;
+      let w = 0;
+      for (const el of row.children) {
+        if (el === col || el.classList.contains('wb-wide')) continue;
+        const p = getComputedStyle(el).position;
+        if (p !== 'absolute' && p !== 'fixed') w += el.getBoundingClientRect().width;
+      }
+      restW = w;
+    };
+    const ro = new ResizeObserver(read);
+    ro.observe(col);
+    return { destroy() { ro.disconnect(); } };
+  }
   // —— 桌面侧栏拉动（官方 claude.ai/code 同款实测规格）：宽度 200–420 钳制（官方
   // aria-valuemin/max 同值）、拖拽跟手无过渡、键盘可调（role=separator + 方向键）、
   // localStorage 持久；把手 12px 隐形条骑缝在侧栏右缘，悬停 200ms 延迟浮现 3×48 指示条。 ——
@@ -481,7 +542,12 @@
     if (ui.screen !== 'claude') return;
     closePage('claude', { onSwitch: resetSlide });
   }
-  $effect(() => registerCloser('claudeSlide', () => slideOut()));
+  $effect(() => registerPageExit('claude', slideOut));
+  // 系统返回收抽屉；抽屉里正看着「已归档」就先回会话列表（同一层管这两步：两个各占一层的话，谁先谁后要看登记的先后）
+  $effect(() => {
+    if (!ui.drawerOpen) return;
+    return pushBackLayer(() => { if (arch.view) closeArchivedView(); else closeDrawer(); }, { name: 'drawer' });
+  });
   // —— 单 agent 模式（lib/state 的 rootScreen）：这一页就是根——没有「主页」行、左缘右滑不退页。
   // 侧栏底部是账户卡（claude.ai 左下角用户行同款），点开是设置 / 账户 / 关于与更新菜单；常规模式
   // 同一张卡，菜单换成主页 / 设置 / 工作空间 / 退出。
@@ -489,9 +555,10 @@
   const single = $derived(singleMode() || isPageWindow());
   let umAnchor = $state(null);
   function toggleUserMenu(e) { umAnchor = umAnchor ? null : e.currentTarget.getBoundingClientRect(); }
-  const meName = $derived(me.kind === 'none' ? t('未登录') : (me.user || (me.kind === 'admin' ? 'admin' : '')));
+  const meName = $derived(me.kind === 'none' ? t('未登录') : shownName());
   const meRole = $derived(me.kind === 'admin' ? t('管理员') : me.kind === 'user' ? (me.tier === 'pro' || me.tier === 'full' ? t('完全信任用户') : t('用户')) : '');
-  const meInitial = $derived(me.kind === 'none' ? '?' : (meName || '?').trim().charAt(0).toUpperCase());
+  const meInitial = $derived(me.kind === 'none' ? '?' : initialOf(meName));
+  const meAvatar = $derived(me.kind === 'none' ? null : me.avatar || null);
   // 左缘右滑跟手返回。起手区 40px（安卓系统手势同量级；旧值 28px 偏窄，常"划不着"）。
   const edgeSwipe = (node) => swipeDismiss(node, {
     axis: 'x', dir: 1, edge: 40, threshold: 0.32,
@@ -499,8 +566,9 @@
     // 单页模式身后没有主页可露。
     // 按在侧栏把手上的手指只归把手：把手的 pointerdown 是 Svelte 委托到根节点才执行的，它里面的 stopPropagation
     // 拦不住这里的原生监听（这里先跑），必须在这儿认出来让开，否则同一根手指既拉侧栏又缩页面。
+    // 这一页上还开着东西（工作台、预览、弹层……凡是占着返回层的）：先关它们，不把整页划走
     guard: (e) => !(e?.target?.closest?.('[data-side-pull]') || pull.live
-      || single || wide || pinned || ui.drawerOpen || ui.routinesOpen || pc.sideApp || ui.morphing),
+      || single || wide || pinned || ui.drawerOpen || ui.routinesOpen || pc.sideApp || ui.morphing || backLayerOpen('claude')),
     base: () => dragX, cur: () => dragX,
     onStart: () => { sliding = true; ui.claudeSliding = true; },
     onMove: (x) => { dragX = x; },
@@ -656,16 +724,17 @@
      style:clip-path={peek.clip} use:edgeSwipe>
 <!-- .wide 管的是【横向分栏】本身（侧栏/工作台都靠它成为左右列），不等于「侧栏常驻」：
      medium 档侧栏让位给工作台时 pinned=false，但仍必须是 row，否则工作台会掉到正文下面。 -->
-<div class="claude-root" class:wide={pinned || sideMode}>
+<div class="claude-root" class:wide={pinned || sideMode} use:watchRoot>
 
 <!-- 侧列两档的常驻侧栏：外层 .sb-wrap 过渡宽度（0 ↔ sbW），里面的侧栏本体恒宽、贴外层右缘——
      外层变窄时本体从左边被裁掉，看上去就是整块侧栏从左边滑进滑出、把正文推开；侧栏里的行自己不跟着
      逐帧重排。收起时本体多留一个动画时长（sbLive）才卸载。开关按钮（SidebarToggle）挂在 .panes 里，
      .panes 的左缘就是这里的右缘，跟着走。 -->
 {#if sideMode}
-  <div class="sb-wrap" class:open={pinned} class:drag={sbDrag || pullColumn} style:width={(pullColumn ? pull.x : pinned ? sbW : 0) + 'px'} inert={!pinned && !pullColumn} bind:this={sbWrapEl}>
-    {#if pinned || sbLive || pullColumn}
-      <aside class="drawer pinned" style:width={sbW + 'px'} use:dragScrollGuard><ClaudeSidebar /></aside>
+  <div class="sb-wrap" class:open={pinned} class:drag={sbDrag || pullColumn} style:width={sbTarget + 'px'} inert={!pinned && !pullColumn} bind:this={sbWrapEl}>
+    <!-- 让位给工作区期间（yielder.held）侧栏留在 DOM 里：工作区一关它就回来，整块重新挂载要一大帧 -->
+    {#if pinned || sbLive || pullColumn || yielder.held}
+      <aside class="drawer pinned" data-stage="sidebar" style:width={sbW + 'px'} use:dragScrollGuard use:unseenMark><ClaudeSidebar /></aside>
     {/if}
   </div>
 {/if}
@@ -698,15 +767,17 @@
     front={layout.compact && (ui.drawerOpen || (pullDrawer && pull.x > 0))} />
 {/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="pane main" class:focused={pc.splitOn && !pc.paneFocus} style={pc.splitOn ? pc.paneStyle(pc.mainSide) + (pc.mainSide === 'left' ? '--pane-wco-r:0px;' : '') : ''}
+<div class="pane main" class:pan={chatPin > 0} class:focused={pc.splitOn && !pc.paneFocus} style={pc.splitOn ? pc.paneStyle(pc.mainSide) + (pc.mainSide === 'left' ? '--pane-wco-r:0px;' : '') : ''}
   use:measureW={(pc.measureTick, (w) => { pc.mainPaneW = w; })}
   onpointerdowncapture={() => { pc.paneFocus = false; }} onfocusincapture={() => { pc.paneFocus = false; }}>
 <!-- 顶栏挂在【这一格】上而不是对话列里：侧列形态的工具开关组要坐在这一格右上角——工作台展开时正好在
      卡片上方那条带里（桌面壳下＝标题栏带、与最小化/关闭同一排），盖在正文上的工作台也压不住它。
      汉堡只在手机档出；侧列两档换成上面 .panes 里的 SidebarToggle（展开时并进侧栏标题行）。
      分屏时每一格各有一组（工具开关 · ⋮ · 关掉这一格）；贴窗口右缘的那一格才让系统窗控（--pane-wco-r）。 -->
-<TopBar onMenu={onMenuKey} onDock={toggleDock} onNew={IS_CSNAP ? null : newChat} hideMenu={sideMode} tools={sideMode} split={pc.splitOn} onClose={pc.splitOn ? pc.closeMain : null} />
-<div class="main-col" bind:this={pc.mainColEl} class:dnd-on={drag.overKey === 'chat:claude' || wsDragOver} role="presentation" use:dropZone={claudeDrop}
+<!-- 手机顶栏的「新对话」：正开着临时对话时换成「新建临时对话」（图标同侧栏那行），留在临时对话里接着开新的 -->
+<TopBar onMenu={onMenuKey} onDock={toggleDock} onNew={IS_CSNAP ? null : (curQuick ? pc.newQuick : newChat)} newQuick={curQuick} hideMenu={sideMode} tools={sideMode} split={pc.splitOn} onClose={pc.splitOn ? pc.closeMain : null} />
+<div class="main-col" bind:this={pc.mainColEl} class:dnd-on={drag.overKey === 'chat:claude' || wsDragOver} role="presentation" use:dropZone={claudeDrop} use:watchRest
+  style:flex={chatPin > 0 ? '0 0 auto' : null} style:width={chatPin > 0 ? chatPin + 'px' : null}
   ondragover={onWsDragOver} ondragleave={onWsDragLeave} ondrop={onWsDrop}>
 
 <ClaudeStage />
@@ -715,7 +786,7 @@
 
 <!-- 工作台归这一格：分屏且这一格不够宽时盖在正文上（不挤），够宽照旧挤开正文。
      多张卡同时开：不分屏的整页都给（折叠屏展开也是，卡片在一列里上下叠；与另外三家同一条规则），分屏两格都窄、一次一张。 -->
-<ClaudeDock wide={sideMode} overlay={pc.splitOn && dockOverlayFor(pc.mainPaneW)} multi={!pc.splitOn} toolsClose={pc.splitOn ? pc.closeMain : null} />
+<ClaudeDock wide={sideMode} overlay={pc.splitOn && dockOverlayFor(pc.mainPaneW)} multi={!pc.splitOn} toolsClose={pc.splitOn ? pc.closeMain : null} {rowW} {planRef} />
 </div>
 
 {#if pc.splitOn}
@@ -759,7 +830,7 @@
   <!-- 把手带着走的时候（pullDrawer）：位移 / 遮罩浓度逐帧跟 pull.x，过渡先关掉 -->
   <button class="scrim {ui.drawerOpen ? 'open' : ''}" class:pulling={pullDrawer} class:leaving={pullDrawer && pull.closing} aria-label={t('关闭侧栏')} onclick={closeDrawer}
     style:opacity={pullDrawer ? pull.x / drawerW : null} style:visibility={pullDrawer ? (pull.x > 0 ? 'visible' : 'hidden') : null}></button>
-  <aside class="drawer {ui.drawerOpen ? 'open' : ''}" class:pulling={pullDrawer} bind:this={pc.drawerEl} use:dragScrollGuard
+  <aside class="drawer {ui.drawerOpen ? 'open' : ''}" data-stage="sidebar" class:pulling={pullDrawer} bind:this={pc.drawerEl} use:dragScrollGuard use:unseenMark
     style:transform={pullDrawer ? `translateX(${pull.x - drawerW}px)` : null}
     style:visibility={pullDrawer ? (pull.x > 0 ? 'visible' : 'hidden') : null}><ClaudeSidebar /></aside>
 {/if}
@@ -805,6 +876,10 @@
   .panes { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
   .pane { position: relative; min-width: 0; min-height: 0; display: flex; }
   .pane.main { flex: 1; }
+  /* 让位平移中（脚本里的 pan）：对话列钉在终点宽度，工作区吃这一行剩下的那截——平时它 flex:none、
+     折叠屏上还有 min-width 300（外壳 .mid 那条三个类的规则，只能 !important 压），这里放开收缩、
+     裁掉露不下的部分：卡片按右缘定位不动，工作区左缘跟着对话列右缘走，看上去是从右边一点点露出来。 */
+  .pane.main.pan > :global(.wb-wide) { flex-shrink: 1; min-width: 0 !important; overflow: clip; }
   .pane.frame { background: var(--bg); }
   .pane.frame iframe { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
   /* 拖会话 / 拖分隔条期间 iframe 不吃指针：拖拽事件才落得到本页的落点层，指针滑过去也不丢 move */
@@ -889,6 +964,13 @@
   /* 把手带着走：位移由内联样式逐帧给，过渡让开（两套插值并存会一顿一顿的）；露出来就带上投影 */
   .drawer.pulling, .drawer.open.pulling { transition: none; box-shadow: 0 0 40px rgba(0,0,0,.3); }
   .scrim.pulling, .scrim.open.pulling { transition: none; }
+  /* 侧栏整块看不见（data-unseen，lib/unseenMark.js）时停掉会话行的脉冲点：看不见的动画进不了合成线程，
+     会逼整页每帧跑主线程。只停 .d-dot——SideDock 挂在列表滚动上的滚动驱动动画本来就不逐帧跑，别碰。
+     状态类兜住开合途中：抽屉 .open / .pulling、常驻列外层 .open / .drag 一挂上就照常播（观察器回调晚一帧到），
+     只有关着、且观察器确认整块移出视口 / 被裁到零时才停；重新露面从停下的相位接着播。
+     属性是运行时挂的，编译器在模板里看不到，所以包 :global，否则整条规则被当成没用到删掉。 */
+  .drawer:not(.pinned):not(.open):not(.pulling):global([data-unseen]) :global(.d-dot),
+  .sb-wrap:not(.open):not(.drag) > .drawer:global([data-unseen]) :global(.d-dot) { animation-play-state: paused; }
   /* 退场中的遮罩不拦底下的正文：松手往回收的那一小段，以及关上后它自己淡出的那 .25s */
   .scrim.leaving, .scrim:not(.open):not(.pulling) { pointer-events: none; }
 

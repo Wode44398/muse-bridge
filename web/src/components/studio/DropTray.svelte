@@ -5,7 +5,7 @@
   // 触屏 / 指针拖拽：每个槽是一个 dropZone（全域拖放命中最内层落点）；
   // 桌面 HTML5（工作空间电脑版拖文件、从系统拖图片进来）：dragover 阶段读不到内容，只按模型能力判断，松手时再按真实内容落。
   import { t } from '../../lib/i18n.js';
-  import { drag, dropZone, dragPayload } from '../../lib/dragdrop.svelte.js';
+  import { drag, dropZone, dragPayload, dragShown } from '../../lib/dragdrop.svelte.js';
   import { roleName, roleOk } from '../../modules/studio/media.svelte.js';
   import { SLOTS, OPTIONAL_SLOTS, slotState, slotDropFor } from '../../modules/studio/drag.js';
   import { icon, ROLE_ICON } from '../../modules/studio/icons.js';
@@ -13,7 +13,7 @@
   let { page, model, html5 = null, onhtml5drop = null } = $props();
 
   // 指针拖拽此刻拎着的东西（只在拖拽中有意义；dragPayload 不是响应式的，靠 drag.on / overKey 触发重算）
-  const payload = $derived(drag.on ? (drag.overKey, dragPayload()) : null);
+  const payload = $derived(dragShown() ? (drag.overKey, dragPayload()) : null);
   const live = $derived(!!payload || !!html5);
   const LABEL_TEXT = { image: t('作为提示词'), video: t('作为提示词'), voice: t('朗读文本'), music: t('作为提示词') };
   const nameOf = (role) => (role === 'text' ? LABEL_TEXT[page] : roleName(role));

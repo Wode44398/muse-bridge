@@ -2,30 +2,49 @@
   // Codex 输入栏（整块 .comp-dock）：托盘、附件、正文、底栏（+、计划药丸、按键提示、模型、发送键），
   // 上沿叠着状态 / 出错 / 稍后发送的消息和吉祥物；轮到你决定时整块原地变成审批 / 提问面板。
   //
+  // 语音消息：型号收音频时，空着的发送键那一格是语音键（四根竖条）。
+  //   只有按住才录：按满了开始，输入框的位置上铺开波形（VoiceStrip），「+」转成「×」，这颗键变成发送键
+  //   松开 = 发出；往左拖过线再松开 = 取消；Esc 也取消
+  //   点一下（没按满）不录：键弹回去，上方冒一句「按住说话」。录得不足半秒的也不发，同一个位置提示「录音太短」
+  //   发出去的是录音本身：作为一条 kind:'voice' 的附件跟这一轮走（服务端写成 Codex 的 localAudio 输入），不转文字
+  //
   // 和页面的约定（CodexPage 负责另一半）：
-  //   cx-launch  首页发第一句前，在 .cx 根上发 { detail:{ from: 发送键的矩形 } }：页面让标志的下划线飞下来
-  //   cx-rise    发出去 / 插话后发 { detail:{ kind:'send'|'steer', text, rect: 输入框矩形, padL, padT } }：
-  //              页面让对话里那条新消息从输入框的位置升上去（「输入框里那段字往上升，变成你的消息」）
+  //   cx-launch  首页发第一句前，在 .cx 根上发 { detail:{ from: 发送键的矩形 } }：页面让标志本体收成思考小球、落到这一轮的前沿
+  //   你的话 / 插的话不从输入框飞过去：对话里那条新消息在自己的位置上原地升起（Turn、LogRow 自己演）
   //   附件       页面级拖放（工作空间文件、整页接住的系统文件）往 lib/codex/composer/atts.svelte.js 里塞
-  import { dtHasCxThread, rawCxSideDrag, canQuoteCx, quoteCxThread, endCxMouseDrag } from '../../lib/codex/chrome/sideDnd.svelte.js';
+  //   协作       项目在协作空间里时托盘上有协作芯片；它点开的卡（components/collab/inpage/CollabPop）挂在 .comp-wrap 上
+  //              （相对定位、不裁切；托盘自成一层、审批时淡掉，不挂在那里）。开合同别的弹层（cxPop 的 'collab'），进审批态时收掉
+  import {
+    dtHasCxThread, rawCxSideDrag, canQuoteCx, quoteCxThread, endCxMouseDrag,
+    dtHasCxProj, rawCxProjDrag, canRefCxFolder, refCxFolder,
+  } from '../../lib/codex/chrome/sideDnd.svelte.js';
   import { tick, untrack, onMount } from 'svelte';
   import { t } from '../../lib/i18n.js';
   import Icon from './Icon.svelte';
   import Tray from './Tray.svelte';
   import SendKey from './SendKey.svelte';
+  import VoiceStrip from './VoiceStrip.svelte';
+  import { createRecorder, voiceErrorMessage } from '../../lib/codex/voice/recorder.js';
+  import { MIN_MS } from '../../lib/codex/voice/level.js';
+  import { haptic } from '../../lib/codex/feedback.js';
   import AskPanel from './AskPanel.svelte';
   import QueueStack from './QueueStack.svelte';
   import ComposerAtts from './ComposerAtts.svelte';
   import SlashMenu from './SlashMenu.svelte';
   import PlusMenu from './PlusMenu.svelte';
   import Pet from './Pet.svelte';
+  import CollabPop from '../collab/inpage/CollabPop.svelte';
+  import { spaceOf } from '../../lib/collab/pages.svelte.js';
+  import { ui } from '../../lib/state.svelte.js';
   import {
-    codex, current, send, stop, steer, enqueue, answerAsk, findModel, effortLabel, projectOf,
-    newThread, forkThread, compactThread, errText, isAdmin,
+    codex, current, send, sendVoice, stop, steer, enqueue, answerAsk, findModel, effortLabel, speedOf, projectOf,
+    newThread, forkThread, compactThread, errText, isAdmin, prewarm, openThread, refreshSessions,
   } from '../../lib/codex/store.svelte.js';
   import { codexApi } from '../../lib/codex/api.js';
   import { cxPop, togglePop, openPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { anim, EASE, reduced, roll } from '../../lib/codex/motion.js';
+  import { chipMarquee } from '../../lib/chipMarquee.js';
+  import { speedSvg } from '../../lib/speedTier.js';
   import { draft, addFiles, readyAtts, uploading, whenUploaded, clearAtts, sendShape, registerComposer } from '../../lib/codex/composer/atts.svelte.js';
   import { sendState, keyAction, placeholderKind, slashMatches, bangCommand } from '../../lib/codex/composer/logic.js';
   import { riseIn, lineOut } from '../../lib/codex/composer/fx.js';
@@ -61,6 +80,7 @@
   let projChip = $state(null);
   let sendKey = $state(null);
   let askPanel = $state(null);
+  let collabChip = $state(null);
 
   /* ---------------- 状态 ---------------- */
   let text = $state('');
@@ -78,8 +98,34 @@
   const proj = $derived(projectOf(inThread ? thread.projectId : codex.projectId));
   const hasText = $derived(text.trim().length > 0);
   // 跑着时插话 / 稍后发送只带字；附件留着等下一句
-  const st = $derived(sendState({ draft: busy ? hasText : hasText || draft.atts.length > 0, busy }));
+  const baseSt = $derived(sendState({ draft: busy ? hasText : hasText || draft.atts.length > 0, busy }));
+
+  /* ---------------- 语音 ---------------- */
+  const micOk = $derived(!!findModel(codex.model)?.audio);
+  let recOn = $state(false);         // 正在录
+  let recVia = $state('mouse');      // 这一次是怎么按住的：touch | mouse | key（左端那句提示跟着换）
+  let recArmed = $state(false);      // 按住说话时拖过了取消线
+  let recPull = $state(0);           // 手往左拖了多少
+  let stripOn = $state(false);       // 波形条在不在（退场演完才拿掉）
+  let strip = $state(null);
+  let recorder = null;
+  let recSeq = 0;                    // 开麦是异步的：等权限的工夫里又取消 / 松手了，用它认出过期的那一次
+  let holdEnded = null;              // 麦还没开好就松手了（true = 被打断）
+  // 发送键：录着时是「发送」（松开就发）；空着、没在跑、型号收音频时是语音键
+  const st = $derived(recOn ? 'ready' : baseSt === 'none' && micOk && mode === 'input' ? 'voice' : baseSt);
   const errLine = $derived(localErr || thread.error || '');
+  // 这条线程（首页上是选中的项目）所在的协作空间：不是协作空间、没开协作为 null——托盘上没有芯片，这里也不挂卡
+  const collabSpace = $derived(proj ? spaceOf('codex', { id: proj.id, path: proj.path }) : null);
+  const collabOpen = $derived(cxPop.id === 'collab');
+  // 卡开着、这条线程却不在协作空间里了（换了线程 / 项目、空间关了）：弹层复位，免得回到协作项目时卡自己弹出来
+  $effect(() => { if (collabOpen && !collabSpace) untrack(() => closePop('collab')); });
+  // 卡里点了本页的线程：照常打开（还没进列表的也打得开，顺手刷新列表）
+  function openOwn(id) {
+    if (!id) return;
+    codex.drawer = false;
+    openThread(id);
+    if (!codex.sessions.some((s) => s.id === id)) refreshSessions();
+  }
 
   const placeholder = $derived.by(() => {
     const k = placeholderKind({ home: !inThread, plan: codex.plan, busy, touch: touch || narrow });
@@ -94,11 +140,13 @@
   const model = $derived(findModel(codex.model));
   const modelName = $derived(model?.name || codex.model || t('模型'));
   const effortName = $derived(codex.effort ? effortLabel(codex.effort) : '');
+  // 生效的速度档：Standard 不画；Fast 一枚闪电，Ultrafast 两枚错开叠在一起（lib/speedTier.js 的 speedSvg）
+  const speedTier = $derived(speedOf(model));
   let lastW = 0;
   let firstRoll = true;
   $effect(() => {
     const name = modelName, eff = effortName;
-    void codex.fast;
+    void speedTier;
     if (!mbtn || !nameEl || !effEl) return;
     untrack(() => {
       const motion = !firstRoll && !reduced();
@@ -238,14 +286,111 @@
     runOp(t('正在运行 {cmd}', { cmd: command.length > 48 ? command.slice(0, 47) + '…' : command }), () => codexApi.op('shell', id, { command }));
   }
 
+  /* ---------------- 语音：开始 / 发出 / 取消 ---------------- */
+  async function voiceStart(how = 'mouse') {
+    if (recOn || busy || mode !== 'input') return;
+    if (cxPop.id) closePop();
+    localErr = '';
+    const seq = ++recSeq;
+    holdEnded = null;
+    // 录到上限：照「松开」处理，这一条照常发出
+    const r = createRecorder({ onAutoStop: () => { if (recorder === r) voiceSend(); } });
+    let ok = false;
+    try { ok = await r.start(); } catch (e) {
+      if (seq === recSeq) localErr = voiceErrorMessage(e, t);
+      return;
+    }
+    if (seq !== recSeq || !ok) { r.cancel(); return; }
+    recorder = r;
+    recVia = how;
+    recArmed = false;
+    recPull = 0;
+    stripOn = true;
+    recOn = true;
+    haptic('tick');
+    await tick();
+    strip?.enter();
+    // 麦还没开好手就松了
+    if (holdEnded !== null) { const cut = holdEnded; holdEnded = null; cut ? voiceCancel() : voiceSend(); }
+  }
+
+  function voiceEnd(kind) {
+    recOn = false;
+    recArmed = false;
+    recPull = 0;
+    sendKey?.level(0);
+    const s = strip;
+    if (!s) { stripOn = false; return; }
+    s.exit(kind).then(() => { if (!recOn) stripOn = false; });
+  }
+
+  function voiceCancel() {
+    recSeq++;
+    if (!recOn) return;
+    recorder?.cancel();
+    recorder = null;
+    haptic('click');
+    voiceEnd('cancel');
+    if (!touch) tick().then(focusInput);
+  }
+
+  function voiceSend() {
+    if (!recOn || !recorder) return;
+    // 太短（刚按满就松了）：不发，在键上方说一声
+    if (recorder.ms < MIN_MS) {
+      voiceCancel();
+      sendKey?.nudge(t('录音太短'));
+      return;
+    }
+    const isNew = !codex.sessionId;
+    if (isNew && !codex.projectId) {
+      voiceCancel();
+      localErr = t('先选一个项目');
+      if (projChip) { if (codex.projects.length) openPop('proj', projChip); else onAddProject?.(); }
+      return;
+    }
+    const clip = recorder.finish();
+    recorder = null;
+    if (isNew) dispatch('cx-launch', { from: sendKey?.rect?.() || null });
+    sendKey?.launch();
+    voiceEnd('send');
+    sendVoice(clip);
+    if (!touch) tick().then(focusInput);
+  }
+
+  // 发送键报上来的：按满了、手挪了多少、松开
+  function onHoldStart(how) { voiceStart(how); }
+  function onHoldMove(dx) {
+    if (!recOn) return;
+    recPull = dx;
+    const was = recArmed;
+    recArmed = was ? dx < -54 : dx < -72;      // 过线和退回各有一条线，手抖不会来回跳
+    if (recArmed !== was) haptic('tick');
+  }
+  function onHoldEnd(cut) {
+    if (!recOn) { holdEnded = !!cut; return; }
+    if (cut || recArmed) voiceCancel(); else voiceSend();
+  }
+
+  // 录着时的键盘：Esc 取消（抢在输入框自己的按键处理之前）。发出靠松开，不靠回车
+  $effect(() => {
+    if (!recOn) return;
+    const onKeyRec = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); voiceCancel(); }
+    };
+    window.addEventListener('keydown', onKeyRec, true);
+    return () => window.removeEventListener('keydown', onKeyRec, true);
+  });
+
+  // 录着时这一轮被别处占了（别的设备发起、审批面板弹出）或换到了不收音频的型号：收掉
+  $effect(() => {
+    const gone = busy || mode !== 'input' || !micOk;
+    if (gone && untrack(() => recOn)) untrack(voiceCancel);
+  });
+
   /* ---------------- 发送 / 插话 / 稍后发送 ---------------- */
   function dispatch(name, detail) {
     comp?.closest('.cx')?.dispatchEvent(new CustomEvent(name, { detail }));
-  }
-  function riseDetail(kind, msg) {
-    const r = input?.getBoundingClientRect();
-    const cs = input ? getComputedStyle(input) : null;
-    return { kind, text: msg, rect: r, padL: cs ? parseFloat(cs.paddingLeft) : 16, padT: cs ? parseFloat(cs.paddingTop) : 13 };
   }
 
   async function submit(kind) {
@@ -259,11 +404,8 @@
         return;
       }
       sendKey?.steerFly();
-      const detail = riseDetail('steer', msg);
       clearText();
-      const ok = steer(msg);
-      tick().then(() => dispatch('cx-rise', detail));
-      await ok;
+      await steer(msg);
       return;
     }
     if (bang !== null) { runShell(bang); return; }
@@ -284,13 +426,11 @@
       return;
     }
     if (isNew) dispatch('cx-launch', { from: sendKey?.rect?.() || null });
-    const detail = riseDetail('send', body);
     sendKey?.launch();
     const ok = send(body, { attachments: sendShape(atts) });
     if (!ok) return;
     clearText();
     clearAtts();
-    tick().then(() => dispatch('cx-rise', detail));
   }
 
   function onKey(e) {
@@ -313,6 +453,7 @@
   }
 
   function onSendKey(state) {
+    if (recOn || state === 'voice') return;             // 语音键不认点按（按住才录，松开才发；点一下的提示由键自己出）
     if (state === 'busy') { stop(); return; }
     submit(state === 'steer' ? 'steer' : 'send');
   }
@@ -329,8 +470,10 @@
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
   // 侧栏拖来的线程 = 引用那条线程（同 Claude 输入栏）；系统文件 = 上传成附件
   const threadDrag = (e) => { const r = dtHasCxThread(e) && rawCxSideDrag(); return r && canQuoteCx(r.id) ? r : null; };
+  // 侧栏拖来的项目 = 引用这个文件夹
+  const projDrag = (e) => { const r = dtHasCxProj(e) && rawCxProjDrag(); return r && canRefCxFolder(r.path) ? r : null; };
   function onDragOver(e) {
-    if (mode === 'input' && threadDrag(e)) {
+    if (mode === 'input' && (threadDrag(e) || projDrag(e))) {
       e.preventDefault(); e.stopPropagation();
       try { e.dataTransfer.dropEffect = 'copy'; } catch {}
       dropHot = true;
@@ -347,6 +490,8 @@
     dropHot = false;
     const rec = mode === 'input' ? threadDrag(e) : null;
     if (rec) { e.preventDefault(); e.stopPropagation(); endCxMouseDrag(); quoteCxThread(rec); return; }
+    const proj = mode === 'input' ? projDrag(e) : null;
+    if (proj) { e.preventDefault(); e.stopPropagation(); endCxMouseDrag(); refCxFolder({ path: proj.path, name: proj.title }); return; }
     if (!hasFiles(e) || mode !== 'input') return;
     e.preventDefault();
     e.stopPropagation();
@@ -459,7 +604,7 @@
       ro = new ResizeObserver(() => { narrow = root.clientWidth <= 640; });
       ro.observe(root);
     }
-    return () => { off(); ro?.disconnect(); };
+    return () => { off(); ro?.disconnect(); recSeq++; recorder?.cancel(); };
   });
 
   // 换线程 / 选了项目：出错行与操作行是之前的，清掉；桌面上光标回到输入框
@@ -469,6 +614,7 @@
     untrack(() => {
       localErr = '';
       opLine = '';
+      if (recOn) voiceCancel();
       if (!touch) tick().then(focusInput);
     });
   });
@@ -479,7 +625,11 @@
     if (th.error) th.error = '';
   }
 
-  function onPlus(e) { e.stopPropagation(); togglePop('plus', e.currentTarget); }
+  function onPlus(e) {
+    e.stopPropagation();
+    if (recOn) { voiceCancel(); return; }     // 录着时「+」转成了「×」：取消
+    togglePop('plus', e.currentTarget);
+  }
   function onModel(e) { e.stopPropagation(); togglePop('picker', e.currentTarget); }
   function onSlashFromPlus() {
     text = '/';
@@ -499,20 +649,21 @@
       {/if}
       {#if errLine}
         <div class="st-line err" role="alert" in:riseIn={{ dy: 8 }} out:lineOut>
-          <Icon name="warn" size={15} /><span class="tx">{errLine}</span>
+          <Icon name="warn" size={15} /><span class="tx sel-text">{errLine}</span>
           <button type="button" class="ibtn sm" title={t('知道了')} aria-label={t('知道了')} onclick={dismissErr}><Icon name="x" /></button>
         </div>
       {/if}
       <QueueStack {busy} onerror={(m) => { localErr = m; }} />
     </div>
 
-    <Tray {onAddProject} bind:ring bind:projChip />
+    <Tray {onAddProject} bind:ring bind:projChip space={collabSpace} bind:collabChip />
 
     <div
       class="comp sq"
       class:drop={dropHot}
       data-mode={mode}
       data-plan={planVis ? 'on' : 'off'}
+      data-rec={recOn ? recVia : undefined}
       bind:this={comp}
       ondragover={onDragOver}
       ondragleave={onDragLeave}
@@ -522,25 +673,33 @@
     >
       <div class="comp-face" bind:this={face} inert={mode === 'ask'}>
         <ComposerAtts onremove={focusInput} />
-        <div class="comp-field">
+        <div class="comp-field" class:vx={stripOn}>
           <textarea
             bind:this={input}
             bind:value={text}
             class="comp-input"
+            data-sel-composer
             rows="1"
             {placeholder}
             aria-label={t('给 Codex 的消息')}
             enterkeyhint={touch ? 'enter' : 'send'}
             onkeydown={onKey}
             onpaste={onPaste}
+            onfocus={prewarm}
+            readonly={recOn}
           ></textarea>
+          {#if stripOn}
+            <VoiceStrip bind:this={strip} {recorder} hint={recVia === 'touch' ? t('左滑取消') : recVia === 'key' ? t('Esc 取消') : t('左移取消')} armed={recArmed} pull={recPull} onlevel={(v) => sendKey?.level(v)} />
+          {/if}
         </div>
         <div class="comp-bar">
           <button
             type="button"
             class="cbtn round"
-            title={t('添加文件、计划模式、命令')}
-            aria-label={t('添加文件、计划模式、命令')}
+            class:vx-x={recOn}
+            class:vx-hot={recOn && recArmed}
+            title={recOn ? t('取消录音') : t('添加文件、计划模式、命令')}
+            aria-label={recOn ? t('取消录音') : t('添加文件、计划模式、命令')}
             aria-expanded={cxPop.id === 'plus' ? 'true' : 'false'}
             onclick={onPlus}
           ><Icon name="plus" /></button>
@@ -556,12 +715,15 @@
             bind:this={mbtn}
             type="button"
             class="cbtn mbtn"
-            class:fast={codex.fast}
+            class:vx-dim={recOn}
+            inert={recOn}
+            class:fast={speedTier !== 'standard'}
             title={t('模型与强度')}
             aria-expanded={cxPop.id === 'picker' ? 'true' : 'false'}
             onclick={onModel}
-          ><Icon name="bolt" class="fast" /><span class="roll" bind:this={nameEl}></span><span class="eff roll" bind:this={effEl}></span><Icon name="chev" class="cv" /></button>
-          <SendKey bind:this={sendKey} {st} touch={touch || narrow} onpress={onSendKey} onqueue={() => submit('queue')} />
+          ><span class="fast" aria-hidden="true">{#if speedTier !== 'standard'}{@html speedSvg(speedTier)}{/if}</span><span class="nm-mq" use:chipMarquee><span class="roll" bind:this={nameEl}></span></span><span class="eff roll" data-effort={codex.effort || undefined} bind:this={effEl}></span><Icon name="chev" class="cv" /></button>
+          <SendKey bind:this={sendKey} {st} touch={touch || narrow} rec={recOn} armed={recArmed} onpress={onSendKey} onqueue={() => submit('queue')}
+            onholdstart={onHoldStart} onholdmove={onHoldMove} onholdend={onHoldEnd} />
         </div>
       </div>
       <div class="comp-ask" bind:this={askEl}>
@@ -570,6 +732,11 @@
         {/if}
       </div>
     </div>
+
+    {#if collabOpen && collabSpace && mode === 'input'}
+      <CollabPop anchor={collabChip} agent="codex" sessionId={codex.sessionId} space={collabSpace} dark={ui.theme !== 'light'}
+        onopen={openOwn} onclose={() => closePop('collab')} />
+    {/if}
   </div>
 </div>
 
@@ -584,6 +751,24 @@
   .st-line.err { height: auto; min-height: 28px; padding: 4px 4px 4px 12px; color: var(--fg); }
   .st-line.err > :global(svg) { flex: none; color: var(--warn); }
   .st-line .ibtn { flex: none; }
-  .mbtn { flex: none; }
+  /* 模型名太长时（自定义服务的长型号名）：整颗按钮可收窄、只让名字收——右缘渐隐 + 循环滚动播放
+     （lib/chipMarquee.js），强度与 chevron 永远显示全；+、计划、发送键不让 */
+  .mbtn { flex: 0 1 auto; min-width: 0; }
+  .mbtn .nm-mq { flex: 0 1 auto; min-width: 2.5em; }
+  .mbtn .eff, .mbtn :global(.cv), .mbtn :global(.fast) { flex: none; }
   .mbtn .eff:empty { display: none; }
+  .mbtn .fast :global(svg) { display: block; width: 13px; height: 13px; }
+  .planind { flex: none; }
+
+  /* ---------------- 语音 ---------------- */
+  /* 开始录：占位字往下沉一点淡掉，波形盖在它的位置上——输入框还在原处占着高度，输入栏一像素不动 */
+  /* 占位字等波形退完（那一条拿掉）才回来：它的淡入走合成线程，波形在主线程画，两样叠在同一处同时动的话，主线程一卡就错开 */
+  .comp-field .comp-input { transition: opacity calc(var(--k) * 220ms) var(--ease-out), transform calc(var(--k) * 320ms) var(--ease-out); }
+  .comp-field.vx .comp-input { opacity: 0; transform: translateY(3px); pointer-events: none; transition: opacity calc(var(--k) * 110ms) var(--ease-in), transform calc(var(--k) * 110ms) var(--ease-in); }
+  /* 「+」转成「×」：同一个图标转 45°（和点开菜单时是同一下）；拖过取消线时它亮起来接着（只换底色，不放大：放大走合成线程，和这时主线程画的波形错开） */
+  .cbtn.round.vx-x :global(svg) { transform: rotate(45deg); }
+  .cbtn.round.vx-hot { background: var(--fill4); color: var(--fg); }
+  /* 录着时模型不能换：按钮留在原处、淡下去 */
+  .mbtn { transition: opacity var(--d-3); }
+  .mbtn.vx-dim { opacity: .38; }
 </style>

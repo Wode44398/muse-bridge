@@ -4,7 +4,7 @@
 
 import { instanceCaller } from '@bridge/core/agent-api/instance-auth.mjs';
 import { guardDecision } from '../guard/policy.mjs';
-import { tenantArtifactDirs } from '../tenants.mjs';
+import { tenantArtifactDirs, tenantReadOnlyDirs } from '../tenants.mjs';
 import { noteGuardHit } from '../guard/liveness.mjs';
 
 export function registerAgyGuardRoutes(router, { parseJsonBody, sendJson }) {
@@ -22,7 +22,7 @@ export function registerAgyGuardRoutes(router, { parseJsonBody, sendJson }) {
     noteGuardHit(ctx.key);
     let out;
     try {
-      out = guardDecision(ctx, body.payload && typeof body.payload === 'object' ? body.payload : {}, { artifactDirs: tenantArtifactDirs(ctx) });
+      out = guardDecision(ctx, body.payload && typeof body.payload === 'object' ? body.payload : {}, { artifactDirs: tenantArtifactDirs(ctx), readOnlyDirs: tenantReadOnlyDirs(ctx) });
     } catch (err) {
       // 判定本身出错：按拒绝回，别让一次异常变成放行
       out = { decision: 'deny', reason: '守卫判定出错，已拒绝：' + String(err?.message || err).slice(0, 200) };

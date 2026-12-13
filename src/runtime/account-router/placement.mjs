@@ -7,11 +7,15 @@
 //   · 替稀缺额度让路：家族独占的桶（Fable 周限额）只能给那个家族用，共用的 5 小时 / 每周额度谁都能用。
 //     一个 Opus 任务放在还有 Fable 余量、且共用额度正卡着 Fable 的号上，每用一点就少一点 Fable 能用的；
 //     放在 Fable 已用完（或根本没有 Fable，比如 Pro 号）的号上，一点不耽误 Fable——按「会吃掉多少别的家族的可用量」扣分。
+//     共用额度快重置时，被吃掉的那点到重置点就还回来了，Fable 在这之前多半也用不完——按离重置有多近打折（12-11）。
 //   · 用别人用不了的额度（维护者 11-23）：Fable 已用完 / 没有 Fable 的号，剩下的共用额度到 Fable 重置前只有非 Fable 任务用得上，
 //     非 Fable 任务优先去那里——直接加分，不管共用额度此刻卡不卡 Fable（上面那项只在共用额度正卡着 Fable 时才扣分，
 //     Fable 被它自己的周限额先卡住时等于零，Opus 就会被「均衡」「快重置」拉回还能跑 Fable 的号）。Fable 越快恢复，加分越少；
 //     但共用周额度跟 Fable 一起（或更早）重置时不打折——剩下的到作废都轮不到 Fable。Fable 周限额到了 98% 也算用完（Fable 任务已不会再来）。
-//   · 快重置的先用：离重置越近、剩得越多的额度越该先用掉（过了重置点就作废了）。半小时内就重置的桶不算（同 capacity）：
+//   · 快重置的先用：过了重置点没用掉的额度就作废了。5 小时桶按「剩下的比例 × 离重置有多近」；周桶（共用周额度、Fable 周限额等）
+//     按「这段任务能从快作废的额度里吃到多少」——剩的装得下这一段，就按离重置有多近给分，不再乘「剩几成」
+//     （维护者 12-11：周额度 93%、Fable 86% 的号 4 小时后重置，剩的 5% 够 Opus 跑几十 MW，旧公式乘 5% 只给 0.05 分，Opus、Fable 全绕开它）。
+//     一个任务同时吃几个周桶时取最不急的那个（有一个桶不快重置，吃它就是真花额度）。半小时内就重置的桶不算（同 capacity）：
 //     几分钟里根本用不掉多少，过了点又是满的。
 //   · 分开并行：号上已经在跑的任务越多扣分越多，并行的任务各占一个号，也就不会一起把一个号挤满、再一起换号。
 //   · 均衡：同样装得下时，周额度（Fable 任务看 Fable 周限额）剩得多的号优先——各号的余量拉平，以后并行的任务都还有号可去；
@@ -23,8 +27,9 @@ import { relevantBucket, isShared, DEDICATED } from './buckets.mjs';
 
 export const FIT_MARGIN = 1.25;
 const REFILL_SOON = 30 * 60_000;                  // 这么快就重置的桶不算卡脖子（中途会补满）
-const TAU = { five_hour: 1.5 * 3600_000, other: 36 * 3600_000 };   // 「快重置」的时间尺度
-const W = { stickWarm: 0.8, stickCold: 0.25, parent: 0.6, scarce: 1.5, free: 1.4, urgency: 1.2, load: 0.35, loadSub: 0.15, balance: 0.8, room: 0.6, order: 0.02 };
+// 「快重置」的时间尺度：other 给「均衡」往后看（refill）；expire 给「快作废先用」和「挤占稀缺额度」的打折——半天内重置才算真要作废
+const TAU = { five_hour: 1.5 * 3600_000, other: 36 * 3600_000, expire: 12 * 3600_000 };
+const W = { stickWarm: 0.8, stickCold: 0.25, parent: 0.6, scarce: 1.5, free: 1.4, urgency: 1.2, expiring: 2, load: 0.35, loadSub: 0.15, balance: 0.8, room: 0.6, order: 0.02 };
 const FREE_HORIZON = 24 * 3600_000;   // 稀缺家族在这个号上还要挡这么久以上，「用别人用不了的额度」拿满分；更快恢复的按比例减
 const RESET_SLACK = 5 * 60_000;       // 两个桶的重置时刻差这么点以内算「一起重置」（Fable 周限额和共用周额度通常同一刻重置）
 const UNKNOWN_PCT = { five_hour: 0, seven_day: 30, dedicated: 30 };   // 这个号没报过这个桶：5 小时多半是新窗口，周桶不知道就按 30%
@@ -59,8 +64,8 @@ export function rankAccounts({ accounts, task, others = [], rate, demanded = () 
     if (loss.total > 0) { parts.scarce = -W.scarce * loss.total; parts.scarceFor = loss.top; }
     const fr = freeShare(a, fam, P, now, limitPct, demanded);
     if (fr.v > 0) { parts.free = W.free * fr.v; parts.freeFor = fr.top; }
-    const u = urgency(a, fam, P, now, limitPct);
-    if (u > 0) parts.urgency = W.urgency * u;
+    const u = urgency(a, fam, task.est, P, rate, now, limitPct);
+    if (u > 0) parts.urgency = u;
     const load = others.filter((o) => o.acct === a.id && countsAsLoad(o, task)).reduce((s, o) => s + (o.sub ? W.loadSub : W.load), 0);
     if (load > 0) parts.load = -load;
     const wl = weeklyLeft(a, fam, P, limitPct, now);
@@ -125,9 +130,15 @@ function scarceLoss(a, fam, est, P, rate, now, limitPct, demanded) {
     if (c === fam || !demanded(c) || a.blocked[c] || !known(a, k)) continue;
     const before = capacity(a, c, P, rate, now, limitPct);
     if (!(before > 0)) continue;
-    const after = { ...P };
-    for (const s of Object.keys(after)) if (isShared(s) && relevantBucket(s, a.limits[s], fam)) after[s] += rate(a.id, s, fam) * est;
-    const lost = Math.min(before, Math.max(0, before - capacity(a, c, after, rate, now, limitPct))) / Math.max(est, 1e-6);
+    const shared = Object.keys(P).filter((s) => isShared(s) && relevantBucket(s, a.limits[s], fam));
+    const lostWith = (ks) => {
+      const after = { ...P };
+      for (const s of ks) after[s] += rate(a.id, s, fam) * est;
+      return Math.min(before, Math.max(0, before - capacity(a, c, after, rate, now, limitPct)));
+    };
+    // 每个共用桶各自吃掉的那份，按它离重置有多近打折（到点就还回来了），合起来不超过一起吃掉的量
+    const discounted = shared.reduce((sum, s) => sum + lostWith([s]) * (1 - soonness(a, s, now)), 0);
+    const lost = Math.min(lostWith(shared), discounted) / Math.max(est, 1e-6);
     total += lost;
     if (lost > topLost) { topLost = lost; top = c; }
   }
@@ -184,17 +195,28 @@ function weeklyLeft(a, fam, P, limitPct, now) {
   return { left, ahead };
 }
 
-// 快重置的额度先用：每个管这个家族的桶，「剩下的比例 × 离重置有多近」，取最大的那个。
-function urgency(a, fam, P, now, limitPct) {
-  let u = 0;
+// 这个桶离重置有多近（0–1，越近越大）：过了重置点还没用掉的就作废了。没有重置时刻 / 已过点 = 0。
+function soonness(a, k, now) {
+  const r = a.limits && a.limits[k] && a.limits[k].resetsAt;
+  if (!r || r <= now) return 0;
+  return Math.exp(-(r - now) / (k === 'five_hour' ? TAU.five_hour : TAU.expire));
+}
+
+// 快重置的额度先用（返回已加权的分）。两种桶分开算，取大的：
+//   · 5 小时桶：「剩下的比例 × 离重置有多近」——5 小时窗口个个都快重置，按剩几成区分；
+//   · 周桶：「离重置有多近 × 这一段能从它里面吃到的比例」（剩的装得下这一段 = 1），不乘剩几成——剩 5% 的号照样能把这一段全吃在
+//     快作废的额度上（12-11）。这个家族要吃的周桶都得快重置才算：取最不急的那个，有一个桶不快重置、没有重置时刻都是 0。
+function urgency(a, fam, est, P, rate, now, limitPct) {
+  let short = 0, week = Infinity;
   for (const k of Object.keys(P)) {
     const b = a.limits && a.limits[k];
-    if (!b || !b.resetsAt || b.resetsAt <= now || !relevantBucket(k, b, fam) || refillsSoon(a, k, now)) continue;
-    const left = Math.max(0, limitPct - P[k]) / 100;
-    const tau = k === 'five_hour' ? TAU.five_hour : TAU.other;
-    u = Math.max(u, left * Math.exp(-(b.resetsAt - now) / tau));
+    if (!relevantBucket(k, b, fam) || !known(a, k)) continue;
+    const s = refillsSoon(a, k, now) ? 0 : soonness(a, k, now);
+    if (k === 'five_hour') { short = (Math.max(0, limitPct - P[k]) / 100) * s; continue; }
+    const cap = Math.max(0, limitPct - P[k]) / rate(a.id, k, fam);
+    week = Math.min(week, s * Math.min(1, est > 0 ? cap / est : 1));
   }
-  return u;
+  return Math.max(W.urgency * short, W.expiring * (Number.isFinite(week) ? week : 0));
 }
 
 /**

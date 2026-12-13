@@ -7,6 +7,7 @@ import { agyApi } from './api.js';
 import { recall, remember } from '../lastKnown.js';
 import {
   groupModels,
+  baseModelOf,
   extractThoughtOptions,
   extractModeOptions,
 } from './catalog.js';
@@ -83,7 +84,6 @@ export const {
   uninstallPlugin: uninstallAgyPlugin,
   logout: logoutAgyAccount,
   restartDaemon: restartAgyDaemon,
-  checkUpdate: checkAgyUpdate,
   restoreAllHidden: restoreAllHiddenFromSettings,
   setErr: setAgySettingsErr,
 } = ctl;
@@ -125,7 +125,7 @@ export function settingsThoughtCatalog(forModelId = agyPrefs.settings.defaultMod
   const fb = settingsFallbackCaps();
   const cfgOpts = agyPrefs.status?.catalog?.configOptions || [];
   // 设置里选的是指定默认模型的思考档位：当目录来自其它模型的在线 configOptions 时，按模型能力表裁剪
-  const liveCurrentModel = cfgOpts.find((c) => c?.id === 'model')?.currentValue;
+  const liveCurrentModel = baseModelOf(cfgOpts.find((c) => c?.id === 'model')?.currentValue || '', fb.models);
   const useLive = cfgOpts.length > 0 && liveCurrentModel === forModelId;
   return extractThoughtOptions(useLive ? cfgOpts : [], fb.efforts, forModelId, fb.models);
 }

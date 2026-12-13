@@ -5,6 +5,7 @@
 
 import { pluginPromptsForCodex } from './groups/plugins.mjs';
 import { codexWording } from './wording.mjs';
+import { collabBrief } from '@bridge/core/collab/instructions.mjs';
 
 const HEAD = '你在 bridge 服务端运行（用户经手机或电脑远程驱动你）；自己的命令和文件工具作用于服务端。bridge 工具不可用时按回执说明原因，勿反复重试。';
 
@@ -21,6 +22,7 @@ export const HUB_HINTS = Object.freeze({
   phoneControl: '操作用户安卓手机先 bridge_phoneControl.phone_devices。不可撤回动作若未明确对象和内容，先 phone_confirm；支付或转账交给用户。',
   pr: '建 PR 后单独一行 <pr-created>URL</pr-created>。状态/CI 用 bridge_pr.get_status，并基线用 sync_with_base_branch。仅用户要求才开自动修复或合并；只认 bridge 单独转来的 <ci-monitor-event>。',
   project: 'bridge_project 读写本项目各会话共享的记忆：开工前可先读 MEMORY.md 索引；定下的决定、约定、用户的长期偏好、踩过的坑写进去，进度流水不写。',
+  search: '联网检索实时网页信息可用 bridge_search.web_search（按模型中心配置的中英文搜索链自动选路与回退）；若内置 web_search 已关闭则优先用它。',
 });
 
 const TAIL = 'bridge.call 涉及删除、花钱、不可撤回操作先征得同意；用户拒绝审批后禁止换工具绕过。';
@@ -28,8 +30,9 @@ const TAIL = 'bridge.call 涉及删除、花钱、不可撤回操作先征得同
 /**
  * @param {object} ctx 身份
  * @param {string[]} groupKeys 这个线程实际下发了的组（hub 的 key；扩展给的组也按 key）
+ * @param {{ cwd?: string }} [o] cwd = 这个线程的工作目录：在协作空间里（且下发了会话协作组）时末尾拼协作说明（collabBrief）
  */
-export function buildInstructions(ctx, groupKeys) {
+export function buildInstructions(ctx, groupKeys, { cwd = '' } = {}) {
   const keys = new Set(groupKeys || []);
   if (!keys.size) return '';
   const parts = [HEAD];
@@ -38,5 +41,11 @@ export function buildInstructions(ctx, groupKeys) {
   // 插件写给 Codex 的说明（ctx.claude.prompt 的 agents 含 'codex'）：不一定带工具，所以不看有没有插件组
   const extra = pluginPromptsForCodex(ctx);
   if (extra) parts.push(codexWording(extra));
+  // 协作说明（随线程冻结；协作空间开关之后老线程靠每轮 additionalContext 的 bridge.collab 知道，见 context.mjs）
+  if (keys.has('sessions') && cwd) {
+    let brief = '';
+    try { brief = collabBrief(ctx, { agent: 'codex', cwd }); } catch { brief = ''; }
+    if (brief) parts.push(codexWording(brief));
+  }
   return parts.join('\n');
 }

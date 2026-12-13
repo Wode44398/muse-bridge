@@ -2,12 +2,13 @@
 // 在新机器上落地 export.mjs 导出的数据，并把里面的路径改成新机器的（Windows → Linux、换盘符换目录都行）。
 //
 //   node scripts/server/migrate/import.mjs --from <导出目录> --vault <新工作区根>
-//        [--data-root <新数据根>] [--users-root <新多用户根>] [--claude-home <新 ~/.claude>] [--codex-home <新 ~/.codex>]
+//        [--data-root <新数据根>] [--users-root <新多用户根>] [--system-dir <新账号数据目录>] [--claude-home <新 ~/.claude>] [--codex-home <新 ~/.codex>]
 //        [--map 旧前缀=新前缀 ...] [--dry-run] [--force]
 //
 // 默认映射（manifest.json 里记着源机器上的位置）：
 //   源数据根 → 新数据根（默认就是这份程序目录，或 BRIDGE_DATA_ROOT）
 //   源 usersRoot → --users-root（默认 <新数据根>/users）
+//   源 systemDir（单独配过才有）→ --system-dir（默认 <新多用户根>/_system）
 //   源 vaultPath → --vault（必填：会话里的项目路径都在这下面）
 //   源 ~/.claude、~/.codex → 新机器上的同名目录
 //   源用户主目录 → 新机器的用户主目录（兜底：其它在家目录下的路径）
@@ -46,6 +47,8 @@ const T = {
   codexHome: path.resolve(String(args['codex-home'] || process.env.CODEX_HOME || path.join(HOME, '.codex'))),
 };
 T.usersRoot = path.resolve(String(args['users-root'] || path.join(T.dataRoot, 'users')));
+// 源机器单独配过的账号数据目录：默认落回新机器的缺省位置，config.json 里的 systemDir 随映射改过来
+T.systemDir = path.resolve(String(args['system-dir'] || path.join(T.usersRoot, '_system')));
 T.vault = args.vault ? path.resolve(String(args.vault)) : '';
 if (src.vaultPath && !T.vault) {
   console.error(`源机器的工作区在 ${src.vaultPath}：用 --vault 告诉我它在新机器上的位置（会话里的项目路径都要按它改）。`);
@@ -58,6 +61,7 @@ const add = (from, to) => { if (from && to && from !== to) mapList.push(`${from}
 add(src.vaultPath, T.vault);
 add(src.dataRoot, T.dataRoot);
 if (src.usersRoot) add(src.usersRoot, T.usersRoot);
+if (src.systemDir && existsSync(path.join(FROM, 'system'))) add(src.systemDir, T.systemDir);
 add(src.claudeHome, T.claudeHome);
 add(src.codexHome, T.codexHome);
 add(src.home, HOME);
@@ -79,6 +83,8 @@ function land(name, from, to, opts = {}) {
 
 console.log('落地：');
 land('数据根', path.join(FROM, 'data'), T.dataRoot);
+// 账号数据先落：缺省位置在多用户空间里面，万一导出里还夹着一份旧 _system，已有文件不覆盖，正本不会被它占位
+land('账号数据', path.join(FROM, 'system'), T.systemDir);
 land('多用户空间', path.join(FROM, 'users'), T.usersRoot);
 land('~/.claude', path.join(FROM, 'claude-home'), T.claudeHome);
 land('~/.codex', path.join(FROM, 'codex-home'), T.codexHome);
@@ -160,7 +166,7 @@ const cfgPath = path.join(T.dataRoot, 'config.json');
 if (!DRY && existsSync(cfgPath)) {
   try {
     const cfg = JSON.parse(readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
-    for (const k of ['vaultPath', 'usersRoot', 'codexBin', 'spatialPython', 'clientDist', 'claudeChromeConfigDir']) {
+    for (const k of ['vaultPath', 'usersRoot', 'systemDir', 'codexBin', 'spatialPython', 'clientDist', 'claudeChromeConfigDir']) {
       if (cfg[k] && !existsSync(cfg[k])) console.log(`! config.json 的 ${k} 指向 ${cfg[k]}，这台机器上不存在——改掉或删掉这一项`);
     }
   } catch {}

@@ -4,7 +4,9 @@
 export {
   BYOK_PREFIX,
   SCOPES,
+  SPEED_TIERS,
   byokIdOf,
+  byokSpeedIdOf,
   byokModels,
   resolveByok,
   looksByok,

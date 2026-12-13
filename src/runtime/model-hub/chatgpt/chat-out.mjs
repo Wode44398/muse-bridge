@@ -35,8 +35,9 @@ export function failureOf(ev) {
 
 export class ChatFromResponses {
   /** model：回给 agent 的型号名；onDone({ items, callIds, text })：正常结束时调；onFail({ code, message })：流里失败时调。 */
-  constructor({ model, onDone = null, onFail = null, includeUsage = true } = {}) {
+  constructor({ model, name = 'ChatGPT', onDone = null, onFail = null, includeUsage = true } = {}) {
     this.model = model;
+    this.name = name;   // 报错里怎么称呼上游（订阅通道 ChatGPT、官方 API 的 Pro 翻译 OpenAI）
     this.id = 'chatcmpl-' + Math.random().toString(36).slice(2, 14);
     this.created = now();
     this.onDone = onDone; this.onFail = onFail; this.includeUsage = includeUsage;
@@ -153,7 +154,7 @@ export class ChatFromResponses {
   cut() {
     if (this.done) return [];
     this.done = true;
-    this.error = { code: 'server_error', message: 'ChatGPT 的回复流没说完就断了' };
+    this.error = { code: 'server_error', message: `${this.name} 的回复流没说完就断了` };
     return [{ error: { message: this.error.message, type: 'upstream_error', code: this.error.code } }];
   }
   /** 非流式请求：整段应答。 */

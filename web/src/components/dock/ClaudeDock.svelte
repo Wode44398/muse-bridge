@@ -20,7 +20,8 @@
   // overlay = 侧列盖在正文上（分屏的窄格）；multi = 允许几张卡同时开（主窗口单格、够宽才给）
   // toolsClose = 分屏格的「关掉这一格」：工具开关组挂进外壳顶带时 ✕ 跟着过来
   // card = 卡片窗口（工作区的一张卡被拖出 app）：整扇窗只放这一张
-  let { wide = false, overlay = false, multi = false, toolsClose = null, card = '' } = $props();
+  // rowW / planRef：原样交给外壳（这一行马上要多宽、工作区将要占多宽），见 Workbench 的说明
+  let { wide = false, overlay = false, multi = false, toolsClose = null, card = '', rowW = 0, planRef = null } = $props();
   const dock = claudeHost.state;
   const snap = $derived(dockSnapMode());
 
@@ -68,9 +69,9 @@
   {/if}
 {/snippet}
 
-<Workbench host={claudeHost} {tools} {wide} {overlay} {multi} {card} skin="claude" mobile="sheet" {snap}
+<Workbench host={claudeHost} {tools} {wide} {overlay} {multi} {card} {rowW} {planRef} skin="claude" mobile="sheet" {snap}
   band={wide ? band : null} {panel} popOut={snap ? null : popOut} onCardBack={cardBack}
-  keysOn={ui.screen === 'claude'} {onShown} />
+  keysOn={ui.screen === 'claude'} pageActive={Boolean(card || snap || IS_SOLO) || ui.screen === 'claude'} {onShown} />
 
 <style>
   .gone { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; padding: 0 24px; text-align: center; line-height: 1.7; }

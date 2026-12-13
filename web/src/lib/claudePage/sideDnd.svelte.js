@@ -277,7 +277,8 @@ export function createSideDnd(pc) {
   let touchSess = $state(null);    // 手指拎着的会话 id
   const sessHold = makeHold();
   const CHAT_GHOST_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.2c0 3.9-3.6 7-8 7-1.1 0-2.2-.2-3.1-.6L4.5 20l1.2-3.5C4.6 15.3 4 13.8 4 12.2c0-3.9 3.6-7 8-7s8 3.1 8 7z"/><path d="M8.6 11h6.8M8.6 14h4.2"/></svg>';
-  function sessHoldDown(e, s) {
+  // stay：原地按住又松手时做什么（工作组块里的行没有 ⋮，由块交来它自己的菜单）；不给就点这一行的 ⋮
+  function sessHoldDown(e, s, stay = null) {
     if (e.pointerType === 'mouse' || IS_CSNAP) return;
     const row = e.currentTarget;
     sessHold.arm(e, (f) => {
@@ -285,7 +286,7 @@ export function createSideDnd(pc) {
       const ok = beginDrag({ type: CHAT_REF, id: s.id, name: title }, {
         x: f.x, y: f.y, pointerId: f.pointerId, pointerType: f.pointerType, sourceEl: f.el,
         ghost: { name: title, iconHtml: CHAT_GHOST_IC },
-        onStay: () => { const b = row.querySelector('.d-more'); if (b) pc.openMenu({ currentTarget: b, stopPropagation() {} }, 'session', s.id); },
+        onStay: stay ? () => stay(f) : () => { const b = row.querySelector('.d-more'); if (b) pc.openMenu({ currentTarget: b, stopPropagation() {} }, 'session', s.id); },
       });
       if (ok) touchSess = s.id;
     });
@@ -322,7 +323,8 @@ export function createSideDnd(pc) {
   // 手指拎起项目后真挪了才收起会话行：长按现在也是开菜单的手势，原地按住时整列一收一放会闪一下
   const projDragging = $derived(sideDrag?.kind === 'project' || (!!touchProj && drag.moved));
   const insShown = $derived(touchProj ? touchIns : insAt);
-  const liftedId = $derived(sideDrag?.id || touchProj || touchSess || null);
+  // 手指那两样是「先不露面」的拖拽（dragdrop 的 lazy）：真挪开之前原地长按只是要菜单，行不变淡
+  const liftedId = $derived(sideDrag?.id || (drag.moved ? touchProj || touchSess : null) || null);
 
   return {
     get mouseDnd() { return mouseDnd; },

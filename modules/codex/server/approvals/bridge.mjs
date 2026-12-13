@@ -233,19 +233,21 @@ function grantTool(namespace, tool, args) {
   return tool;
 }
 
+// req.strict：协作空间的「先问我」——不认以前的「始终允许」、卡上不给「始终允许」（点了也只算这一次）
 export async function askToolCard(ctx, o, req) {
   const namespace = String(req?.namespace || '');
   const tool = String(req?.tool || '');
+  const strict = req?.strict === true;
   const grantKey = grantTool(namespace, tool, req?.args);
   const threadId = String(o?.getGen?.()?.sessionId || '');
-  if (granted(ctx, threadId, namespace, grantKey)) return 'always';
+  if (!strict && granted(ctx, threadId, namespace, grantKey)) return 'always';
   const qid = threadId && req?.requestId != null ? qidOf(threadId, req.requestId) : localQid(threadId || 'new');
-  const ev = E.hubToolEvent({ qid, sessionId: threadId || null, namespace, tool, args: req?.args, title: req?.title, detail: req?.detail, callId: req?.callId });
+  const ev = E.hubToolEvent({ qid, sessionId: threadId || null, namespace, tool, args: req?.args, title: req?.title, detail: req?.detail, callId: req?.callId, canAlways: !strict });
   const out = await presentCard(ctx, o, {
     qid, sessionId: threadId || null, ev, kind: 'permission',
     questions: [{ header: 'Codex', question: ev.title }],
   });
-  const decision = decisionOf(out, { always: true });
+  const decision = decisionOf(out, { always: !strict });
   try { o.send(E.permAnswer(ev, out.why ? 'cancelled' : decision, byOf(out, decision))); } catch {}
   if (out.why === 'timeout') return 'deny';
   if (decision === 'always') grant(ctx, threadId, namespace, grantKey);

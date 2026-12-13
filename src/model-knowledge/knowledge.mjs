@@ -31,7 +31,7 @@ const OFF_SET = new Set(OFF_TIER_IDS);
 export const isOffTier = (id) => OFF_SET.has(String(id || ''));
 
 // —— 非对话模型：语音识别 / 合成、向量、重排、生图、审核……加进来默认不启用，也不进模型菜单 ——
-export const NON_CHAT_RE = /(?:^|[-_.\/:])(?:asr|tts|whisper|transcri\w*|speech|voice\w*|audio|embed\w*|rerank\w*|moderation|dall-e|imagen|image|sora|veo|ocr|realtime)(?=$|[-_.\/:\d])/i;
+export const NON_CHAT_RE = /(?:^|[-_.\/:])(?:asr|tts|whisper|transcri\w*|speech|voice\w*|audio|embed\w*|rerank\w*|moderation|dall-e|imagen|image|sora|veo|ocr|realtime|live)(?=$|[-_.\/:\d])/i;
 export const VISION_RE = /(?:^|[-_.\/])(?:vl|vision|omni)(?:$|[-_.\/])|gpt-[4-6]|^o\d|glm-[\d.]+v|pixtral|llava|qvq/i;
 
 /** 比对用的裸型号：去掉 vendor/ 前缀（含 Gemini 的 models/）、:free 之类的后缀和 [1m]。 */
@@ -154,7 +154,7 @@ export function thinkingTemplate(key, protocol, opts = {}) {
       return generic();
     // 下面几族「必须思考」用「不提供关闭档」表达，不标 alwaysThinks：那个标记会让历史思考以 reasoning_content 回传，
     // 这几家都不认（OpenRouter 静默丢弃，官方直连可能拒）。
-    case 'gpt6':              // GPT-6 Astra / 6.1 Sol / 6.2 全系 / 各 Pro：low 到 max，必须思考（none 是 400），上游默认 medium
+    case 'gpt6':              // GPT-6 Astra / 6.1 Sol / 6.2 全系 / 6.3 Astra / 各 Pro：low 到 max，必须思考（none 是 400），上游默认 medium
       return effort(['low', 'medium', 'high', 'xhigh', 'max'], { dflt: d('medium') });
     case 'gpt6-off':          // GPT-6.1 Terra / 6 Luna / 6 Sol / 5.6：多一个 none（真关，推理 token 为 0）
       return oai ? think('effort', [NONE_OFF, ...levels(['low', 'medium', 'high', 'xhigh', 'max'])], { field: 'reasoning_effort', dflt: d('medium') }) : null;
@@ -253,7 +253,7 @@ const TABLE = [
   // 必须思考的：6.1 Sol、6.1 Sol Pro、6 Astra、6 Astra Pro、6.1 Terra Pro；其余（6.1 Terra、6 Luna、6 Sol 及其 Pro、5.6 系）可以关。
   // GPT-6.2（2026-11-17 上 OpenRouter）：Astra、Astra Pro、Sol、Sol Pro 四个都是必须思考（reasoning.mandatory）、low 到 max、默认 medium，窗口 / 输出同上。
   { re: /^gpt-oss/, ctx: 131_072, vision: false, think: 'effort3' },
-  { re: /^gpt-6[.-]2-|^gpt-6[.-]1-sol|^gpt-6-astra|^gpt-astra-latest|^gpt-6[.-]1-terra-pro/, ctx: 1_050_000, out: 128_000, vision: true, think: 'gpt6', media: GPT6_MEDIA },
+  { re: /^gpt-6[.-][23]-|^gpt-6[.-]1-sol|^gpt-6-astra|^gpt-astra-latest|^gpt-6[.-]1-terra-pro/, ctx: 1_050_000, out: 128_000, vision: true, think: 'gpt6', media: GPT6_MEDIA },
   { re: /^gpt-6/, ctx: 1_050_000, out: 128_000, vision: true, think: 'gpt6-off', media: GPT6_MEDIA },
   { re: /^gpt-5\.6/, vision: true, think: 'gpt6-off' },
   { re: /^(?:gpt-5|o\d)/, vision: true, think: 'openai' },
@@ -277,13 +277,15 @@ const TABLE = [
 
 /**
  * 服务地址（或主机名）→ 线路：'openrouter'（对所有家族用自己的统一推理写法）、'dashscope'（阿里云百炼，托管的别家型号也按它的
- * 参数约定：enable_thinking、不认 thinking_budget 的家族……）、''（厂商直连或认不出的中转）。
+ * 参数约定：enable_thinking、不认 thinking_budget 的家族……）、'commandcode'（Command Code 的 Provider API：OpenAI 接口上
+ * 所有家族统一 reasoning_effort，档位按型号由它的目录给）、''（厂商直连或认不出的中转）。
  */
 export function routeOf(baseUrlOrHost) {
   let h = String(baseUrlOrHost || '').toLowerCase();
   try { if (/^[a-z]+:\/\//.test(h)) h = new URL(h).hostname; } catch { return ''; }
   if (h === 'openrouter.ai' || h.endsWith('.openrouter.ai')) return 'openrouter';
   if (/^dashscope(?:-[a-z]+)?\.aliyuncs\.com$/.test(h)) return 'dashscope';
+  if (h === 'commandcode.ai' || h.endsWith('.commandcode.ai')) return 'commandcode';
   return '';
 }
 
@@ -447,6 +449,14 @@ export function guessModel(id, { protocol = 'anthropic', api = null, defaults = 
   const audio = a.audio === true || !!(e && e.audio) || (!tableMods && !!(pub && pub.audio));
   let th = e && e.think ? thinkingTemplate(e.think, protocol, { dflt: e.dflt, route, id: bare }) : null;
   if (th) source.thinking = 'table';
+  // 线路 = Command Code 的 OpenAI 接口：它把各家的推理参数统一成顶层 reasoning_effort（off / low / medium / high / xhigh / max，
+  // 关 = off，发 none 是 400；2026-12-08 实测报错原文），每个型号收哪几档写在它的目录里（识别时记进 probe）。厂商直连的写法
+  // （thinking.type、enable_thinking……）在这条线路上不用；目录没给档位的型号不发推理参数，免得 400（「总会思考」照型号表留着）。
+  if (route === 'commandcode' && protocol === 'openai') {
+    const always = !!(th && th.alwaysThinks);
+    if (a.effortIds && a.effortIds.length) { th = effortsThink(a.effortIds, { ...a, alwaysThinks: a.alwaysThinks || always }, protocol, 'off'); source.thinking = 'api'; }
+    else { th = NONE(always); source.thinking = 'default'; }
+  }
   if (!th && a.effortIds && a.effortIds.length) { th = effortsThink(a.effortIds, a, protocol); source.thinking = 'api'; }
   // 公开目录的档位是 OpenRouter 的 reasoning_effort 口径：OpenAI 协议与 Gemini 的 thinkingLevel 同名可用；Anthropic 协议的端点各家写法不一，不套
   if (!th && pub && pub.efforts && pub.efforts.length && protocol !== 'anthropic') { th = effortsThink(pub.efforts, pub, protocol); source.thinking = 'public'; }
@@ -468,10 +478,11 @@ export function guessModel(id, { protocol = 'anthropic', api = null, defaults = 
 }
 
 // 接口 / 公开目录直接给的档位 id → 思考写法。x：{ effortOff?, effortDefault?, alwaysThinks? }
-function effortsThink(ids, x, protocol) {
+// offValue：「关闭」那档发的值（OpenAI 口径是 none；Command Code 只认 off）
+function effortsThink(ids, x, protocol, offValue = 'none') {
   const field = protocol === 'openai' ? 'reasoning_effort' : protocol === 'gemini' ? 'generationConfig.thinkingConfig.thinkingLevel' : 'output_config.effort';
   const tiers = levels(ids, protocol === 'gemini' ? (v) => v.toUpperCase() : (v) => v);
-  return think('effort', x.effortOff && protocol === 'openai' ? [T('off', '关闭', 'none'), ...tiers] : tiers,
+  return think('effort', x.effortOff && protocol === 'openai' ? [T('off', '关闭', offValue), ...tiers] : tiers,
     { field, dflt: x.effortDefault && ids.includes(x.effortDefault) ? x.effortDefault : '', always: !!x.alwaysThinks });
 }
 
@@ -537,7 +548,8 @@ export function protocolMismatch(protocol, baseUrl) {
   const b = String(baseUrl || '').trim().replace(/\/+$/, '');
   let host = '';
   try { host = new URL(b).hostname; } catch { return null; }
-  if (protocol === 'anthropic' && /\/v1$/.test(b) && host !== 'api.anthropic.com') {
+  // Command Code 的 …/provider/v1 下面 /messages 与 /chat/completions 并存（按型号分），两种协议都对
+  if (protocol === 'anthropic' && /\/v1$/.test(b) && host !== 'api.anthropic.com' && routeOf(host) !== 'commandcode') {
     const known = ANTHROPIC_HOME.find((h) => h.host.test(host));
     return known ? { to: 'openai', alt: new URL(b).origin + known.path, sure: true } : { to: 'openai', alt: b.replace(/\/v1$/, '/anthropic'), sure: false };
   }

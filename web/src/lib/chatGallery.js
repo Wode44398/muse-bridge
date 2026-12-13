@@ -108,9 +108,19 @@ export function openChatImage(key, el, fallback = null) {
 }
 
 /** 非图片的单个附件 / 媒体（视频、音频、pdf…）：单独打开 */
+// 缩略图的原始宽高：视频描述符多半不带宽高，原生播放器拿不到就只能先按 16:9 展开（竖屏录像先被压扁）
+function naturalSize(el) {
+  const m = el?.matches?.('img, video') ? el : el?.querySelector?.('img, video');
+  const w = m?.naturalWidth || m?.videoWidth || 0, h = m?.naturalHeight || m?.videoHeight || 0;
+  return w > 0 && h > 0 ? { width: w, height: h } : null;
+}
+
 export function openChatItem(desc, el) {
   if (!desc) return false;
   const r = rectOf(el);
-  openPreview([r ? { ...desc, originRect: r } : desc], 0);
+  let d = r ? { ...desc, originRect: r } : desc;
+  // 用户发的视频附件描述符不带 kind（查看器按文件名再判），所以这里只排除图片 / 音频
+  if (d.kind !== 'image' && d.kind !== 'audio' && !(Number(d.width) > 0 && Number(d.height) > 0)) { const n = naturalSize(el); if (n) d = { ...d, ...n }; }
+  openPreview([d], 0);
   return true;
 }

@@ -34,6 +34,9 @@
 // 工具行有结果【状态】事件（tool_done：成败/耗时）但没有结果正文——正文只在服务端 transcript。
 
 import { pump, watch, linkAbort } from '../sse.js';
+import { trackConn } from '../connDebug.js';
+import { openSharedAttach } from './attachShare.js';
+import { stageActive } from '../stage.js';
 import { api, authHeaders } from '../api.js';
 import { apiUrl, noteNetFail } from '../server.js';
 import { session, settings, ui, status, compose, refusalBand, prefs, sessionWt, hostIsServer } from '../state.svelte.js';
@@ -59,14 +62,14 @@ import { effectiveEffort } from '../claudeProviders.svelte.js';   // 自定义�
 import { showToast } from '../toast.svelte.js';
 import { chat } from './store.svelte.js';
 import { _trace, trace, noteSlow, timed } from './trace.js';
-import { LAST_KEY, rememberSession, applyPrefs, notePrefsNow } from './prefs.js';
+import { LAST_KEY, rememberSession, applyPrefs, notePrefsNow, adoptServerPrefs } from './prefs.js';
 import { sentAttachments, cacheChat, revokeMessageBlobUrls, toUiAttachments } from './attachments.js';
 import { tickHint } from './runHint.js';
 import { newAssistant, cur, hasContent, flushText, dropText } from './turn.js';
 import { pendingNew, notePendingNew, dropPendingNew } from './pending.svelte.js';
 import { queueState, mcpState, noteLimitResume, refreshQueue, takeSteer, attsFromPaths } from './queue.svelte.js';
 import { toUiMessages, trimTurnTail, mergeMessages } from './history.js';
-import { STATUS_ONLY, applyStatusEvent, applyEvent } from './events.js';
+import { STATUS_ONLY, TAIL_DROP, applyStatusEvent, applyEvent } from './events.js';
 
 const isTerminal = (ev) => ev && (ev.type === 'done' || ev.type === 'interrupted' || ev.type === 'error');
 // /api/active 归一：新后端 runs[]=全部在跑的轮；旧后端只有顶层单轮字段。
@@ -264,6 +267,7 @@ function applyLiveEvent(my, ev) {
   if (!m || m.role !== 'assistant' || m.status !== 'streaming') {
     // 轮已定局后的尾巴事件（ctx_usage 等，见 STATUS_ONLY）：只改 status，绝不为它们再开一条气泡。
     if (STATUS_ONLY.has(ev.type)) { lastLiveAt = Date.now(); applyStatusEvent(ev); return; }
+    if (TAIL_DROP.has(ev.type)) { lastLiveAt = Date.now(); return; }
     // attach 整轮重放的开头：历史尾部若已带着这一轮（缓存快照/落盘竞态），先剪掉再由重放原样补回=净去重。
     // 补回的用户气泡要带上附件：优先沿用被剪掉那条的（图已加载、带 path 供重试），没有就用服务端随 attach 帧给的。
     // 以前只补文字——切到别的 app 再回来、重挂直播那一下，刚发的图就从气泡里消失了。
@@ -288,7 +292,7 @@ function applyLiveEvent(my, ev) {
   }
 }
 
-// 起搏一条已打开的 SSE 响应：看门狗判半开（sse.js 全局巡检）就掐这条连接；
+// 起搏一条已打开的 SSE 响应（POST /api/chat）：看门狗判半开（sse.js 全局巡检）就掐这条连接；
 // 散场时若没见过终止事件 → 结局未知，唯一的出路是 requestSync（绝不静默收工）。
 function startPump(sid, res, ctrl) {
   killLive();
@@ -300,11 +304,16 @@ function startPump(sid, res, ctrl) {
   if (m0 && m0.role === 'assistant' && m0.status === 'streaming' && m0.wait === 'sending') m0.wait = 'starting';
   failingSince = 0;
   behindRuns = 0;
+  const doneConn = trackConn('chat', sid || 'new');
   const w = watch(() => { my.wdKilled = true; if (res.__attemptAbort) res.__attemptAbort(); else { try { ctrl.abort(); } catch {} } });
   w.touch();
   (async () => {
-    try { await pump(res, (ev) => applyLiveEvent(my, ev), ctrl.signal, w.touch); } catch { /* 网络断流 */ }
-    w.release();
+    let how = 'ended';
+    try { how = await pump(res, (ev) => applyLiveEvent(my, ev), ctrl.signal, w.touch); } catch { /* 网络断流 */ }
+    finally {
+      w.release();
+      doneConn(my.wdKilled ? 'watchdog' : how);
+    }
     flushText();
     if (live === my) live = null;
     if (my.terminal) return;                              // 正常终局：finishTurn 已在事件里做完
@@ -315,6 +324,41 @@ function startPump(sid, res, ctrl) {
       requestSync('stream-lost');
     }
   })();
+}
+
+// 跟随态若被看门狗判死（领头窗口被节流或挂死），短时跳过跨窗共享直连一次，避免再次挂回同一个卡死领头
+let attachShareBypass = { sid: '', until: 0 };
+
+// 起搏跨窗口共享的 /api/attach 会话流（领头直连 + 广播；跟随收广播，领头关窗自动接班）。
+function startSharedAttach(sid, opened, ctrl) {
+  killLive();
+  const my = { sessionId: sid || null, ctrl, terminal: false, wdKilled: false };
+  live = my;
+  lastLiveAt = Date.now();
+  chat.reconnecting = false;
+  const m0 = cur();
+  if (m0 && m0.role === 'assistant' && m0.status === 'streaming' && m0.wait === 'sending') m0.wait = 'starting';
+  failingSince = 0;
+  behindRuns = 0;
+  opened.start(
+    (ev) => applyLiveEvent(my, ev),
+    (info) => {
+      if (info?.wdKilled) {
+        my.wdKilled = true;
+        if (info.role === 'follower' && sid) {
+          attachShareBypass = { sid, until: Date.now() + 15_000 };
+        }
+      }
+      flushText();
+      if (live === my) live = null;
+      if (my.terminal || info?.terminal) return;
+      if (ctrl.signal.aborted && !my.wdKilled) return;
+      if (!my.sessionId || my.sessionId === session.id) {
+        if (unsettled()) chat.reconnecting = true;
+        requestSync('stream-lost');
+      }
+    },
+  );
 }
 
 async function openAttachFetch(sid, parentCtrl) {
@@ -340,21 +384,27 @@ async function openAttachFetch(sid, parentCtrl) {
 }
 
 // attach 一个会话（在跑的轮=挂直播；完成的轮=整轮重放到 done 后服务端自动收流）。
+// 同源多窗口看同一会话时经 attachShare（Web Locks + BroadcastChannel）合并为一条 /api/attach。
 // 返回 'attached' | 'empty'(204) | 'unreachable' | 'auth' | 'stale'。
 async function tryAttach(sid) {
   const ep = kernelEpoch;
   const ctrl = new AbortController();
-  let res;
-  try { res = await openAttachFetch(sid, ctrl); }
-  catch (e) {
-    if (ep !== kernelEpoch) return 'stale';
-    if (e && (e.status === 401 || e.status === 403)) return 'auth';
-    noteNetFail();
-    return 'unreachable';
-  }
+  const skipShare = Boolean(sid && attachShareBypass.sid === sid && Date.now() < attachShareBypass.until);
+  if (skipShare) attachShareBypass = { sid: '', until: 0 };
+  const opened = await openSharedAttach(sid, ctrl, {
+    scope: 'claude',
+    openFetch: openAttachFetch,
+    pumpFn: pump,
+    watchFn: watch,
+    trackConn,
+    skipShare: skipShare || stageActive(),
+  });
   if (ep !== kernelEpoch) { try { ctrl.abort(); } catch {} return 'stale'; }
-  if (!res) return 'empty';
-  startPump(sid, res, ctrl);
+  if (opened.status === 'aborted') return 'stale';
+  if (opened.status === 'auth') return 'auth';
+  if (opened.status === 'unreachable') { noteNetFail(); return 'unreachable'; }
+  if (opened.status === 'empty') return 'empty';
+  startSharedAttach(sid, opened, ctrl);
   return 'attached';
 }
 
@@ -549,6 +599,11 @@ async function doSync() {
     } else if (live) {
       killLive();   // 单流不变量的保险丝：直播挂在别的会话上不该发生
     }
+    // 窗口处于后台且本地视图未处于流式态时，不为空闲窗口抢占 HTTP/1.1 连接；回到前台时 wake() 会立刻 requestSync 补连
+    if (typeof document !== 'undefined' && document.hidden && !unsettled()) {
+      chat.unverified = true;
+      return;
+    }
     await openRun(run);
     return;
   }
@@ -607,6 +662,7 @@ function feedSynthetic(ev) {
   let m = cur();
   if (!m || m.role !== 'assistant' || m.status !== 'streaming') {
     if (STATUS_ONLY.has(ev.type)) { applyStatusEvent(ev); return; }   // 与 applyLiveEvent 同规矩
+    if (TAIL_DROP.has(ev.type)) return;
     m = newAssistant();
     session.busy = true;
     startTimer();
@@ -796,7 +852,9 @@ function chatParams(t, atts) {
   if (eff) params.effort = eff;
   // Ultracode 与档位独立（10-30）；快照访客没有它（服务端也会拦），不带
   if (settings.ultracode && !IS_CSNAP) params.ultracode = true;
-  if (settings.fast) params.fast = true;
+  // 速度档（12-12）：带「想要的档」，服务端按这个模型实际有的档往下就近（官方 Opus 只有 Fast；模型中心的官方 OpenAI 型号按 speeds）——
+  // 和原来粘性的 fast 开关一样，不支持的模型服务端不发、会话偏好里记的档不清。fast: true 给只认它的老服务端
+  if (settings.speed === 'fast' || settings.speed === 'ultrafast') { params.speed = settings.speed; params.fast = true; }
   if (settings.research) params.research = true;
   // 输入建议：开关开着才让服务端生成（定局后 CLI 预测下一句）。自 2026-10-20 起两项都以服务端设置为准
   //（claudeCs），这里照带只为与老服务端兼容；新服务端改过的值盖过请求体。
@@ -988,9 +1046,12 @@ export async function loadSession(id, opts) {
   const before = opts && opts.before;
   const gen = ++loadGen;
   // 选择器恢复：先按本地镜像立即回到该会话上次的选择（点开秒生效，不等隧道）；
-  // 网络返回后若服务端 sidecar 更新（别的设备聊过）再覆盖一次。before = 恢复直播
-  // 中的同一会话，不动选择器。
-  if (!before) applyPrefs(prefsFor(id));
+  // 网络返回后若服务端 sidecar 更新（别的设备聊过）再覆盖一次。before 模式（openRun 挂直播前补历史）
+  // 只有「重新挂上眼下这个会话」才不动选择器（人可能刚在直播里改过）；从别的会话 / 通知 / 冷启动跳进
+  // 一个在跑的会话同样要恢复——以前一律跳过，芯片停在上一个会话或新对话默认（12-06：限额续跑的
+  // Fable·Max 会话显示成 Opus 5.5 + 点线 Max，人照着芯片再发一条就真换成 Opus 了）。
+  const restorePrefs = !before || session.id !== id;
+  if (restorePrefs) applyPrefs(prefsFor(id));
   let shown = false;
   if (!before) {
     const cached = await getCachedMessages(id);
@@ -1024,10 +1085,10 @@ export async function loadSession(id, opts) {
     if (!before && !IS_CSNAP) cacheMessages(id, msgs, data.fp);    // 在线成功 → 写本地缓存（离线可读；截断态不缓存；快照模式不落）
     // 连接器状态（最近一轮 init 帧，服务端内存）：重开会话时输入框上方的「需要授权」提示条靠它（流里的 mcp 事件更新的优先）
     if (!before && !IS_CSNAP && Array.isArray(data.mcp) && !mcpState.bySession[id]) mcpState.bySession[id] = { servers: data.mcp, at: Date.now() };
-    if (!before && !IS_CSNAP && data.prefs) {
-      absorbServerPrefs(id, data.prefs);                  // 服务端 sidecar（可能来自别的设备）并入本地
+    if (!IS_CSNAP && data.prefs) {
+      absorbServerPrefs(id, data.prefs);                  // 服务端 sidecar（可能来自别的设备）并入本地（谁的 at 新听谁的，并入总是安全的）
       absorbSessionOutputStyle(id, data.prefs);           // 会话级输出风格覆盖（加号菜单 › 输出风格 主行首屏就对）
-      if (gen === loadGen && !session.busy) applyPrefs(prefsFor(id));
+      if (restorePrefs && gen === loadGen && !session.busy) applyPrefs(prefsFor(id));
     }
   } catch {
     if (shown) return;                       // 缓存已渲染，网络失败就先看缓存（离线只读）
@@ -1085,6 +1146,10 @@ export function onBusEvent(ev) {
       return;
     case 'suggestion':
       noteSuggestion(ev.sessionId, ev);
+      return;
+    case 'chat.prefs':
+      // 会话的模型 / 档位记忆变了（某台设备刚在这个会话里发了消息）：正看着它就换芯片，纯选择器状态
+      adoptServerPrefs(ev.sessionId, ev.prefs);
       return;
     case 'browser.mount':
       // 这个对话的浏览器有没有标签（工具开关上的状态灯），纯显示态，照事件直接记
@@ -1148,7 +1213,7 @@ function steerParams(t, atts, priority) {
   const eff = effectiveEffort(settings.model, settings.effort);
   if (eff) params.effort = eff;
   if (settings.ultracode && !IS_CSNAP) params.ultracode = true;
-  if (settings.fast) params.fast = true;
+  if (settings.speed === 'fast' || settings.speed === 'ultrafast') { params.speed = settings.speed; params.fast = true; }
   if (settings.research) params.research = true;
   if (claudeCs.values.promptSuggestions !== false && !IS_CSNAP) params.suggest = true;
   if (claudeCs.values.compactFrac && !IS_CSNAP) params.compactFrac = claudeCs.values.compactFrac;

@@ -18,10 +18,22 @@ import { wikiCompletion } from './complete.js';
 import { createMenuCtl } from './menu.js';
 import { attachments, insertFilesAt } from './attach.js';
 import { touchSelectGuard, keepNativeTouchSelection } from './touchGuard.js';
+import { touchInk } from './touchInk.js';
 import { edgeAutoScroll } from '../touchAutoScroll.js';
 import { t } from '../i18n.js';
 import '../doctheme.css';   // --md-* 配色令牌（编辑器也能脱离 DocViewer 单独挂，令牌得自带）
 import './editor.css';
+
+// 正文让出的顶部那一段（上内边距超出平常 14px 的部分）。scrollMargins 每次量测都问，样式值半秒内不重读
+const insetMemo = new WeakMap();
+function topInset(view) {
+  const now = performance.now(), m = insetMemo.get(view);
+  if (m && now - m.at < 500) return m.v;
+  let v = 0;
+  try { v = Math.max(0, (parseFloat(getComputedStyle(view.contentDOM).paddingTop) || 14) - 14); } catch {}
+  insetMemo.set(view, { at: now, v });
+  return v;
+}
 
 // opts:
 //   parent      挂载点（编辑器自滚动，占满父容器）
@@ -75,11 +87,14 @@ export function createMdEditor(opts = {}) {
       EditorView.contentAttributes.of({ autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }),
       // 光标离视口/软键盘边缘留 48px（默认 5px，打字到底部时插入符贴边）
       EditorView.cursorScrollMargin.of({ x: 8, y: 48 }),
+      // 宿主有东西浮在正文顶上时（--mde-inset-top，见 editor.css）：滚到光标、滚到某一行都停在它下面，不钻到底下去
+      EditorView.scrollMargins.of((v) => ({ top: topInset(v) })),
       scrollPastEnd(),
       docTail(lpOpts),   // 文末尾栏（反链/出链/词数）：两种模式都挂，底部与阅读态一致
       menuCtl.extension,
       attachments(lpOpts),  // 粘贴/拖入图片与文件 → 存附件、写 ![[ ]]
-      touchSelectGuard(),   // 触屏长选区护栏（起拖时固定端被误命中、活动端甩出可视区）
+      touchInk({ clip: menuCtl.clip, findNext: menuCtl.findNext }),   // 触屏长按选字：bridge 的墨 / 自绘柄 / 工具条，不出系统那套
+      touchSelectGuard(),   // 没接管时（iOS、设置里用系统选择）的长选区护栏：起拖时固定端被误命中、活动端甩出可视区
       roComp.of(roExt(readOnly)),
       lpComp.of(mode === 'live' ? livePreview(lpOpts) : []),
     ],
@@ -277,6 +292,9 @@ export function createMdEditor(opts = {}) {
       // 每拍顺手 requestMeasure，让 CM 的行高表也跟上 DOM。用户一动手（滚轮/触摸/按键/点按）立刻收手，不跟人抢滚动
       // 别的代码（或拖滚动条）把视口挪走了一大截（>150px，CM 自己为保视口顶做的微调远小于此）也收手
       view.dispatch({ effects: EditorView.scrollIntoView(Math.min(len, Math.floor(p)), { y: 'start', yMargin: dy }) });
+      // 滚动目标要等 CM 下一次量测才生效（下一帧）：当场量一次、当场精调第一拍，切模式后画出来的第一帧就在原处，
+      // 不先露一帧页首再跳下去
+      try { view.measure(); } catch {}
       let n = 0, stop = false;
       sc.__mdeSettled = null;
       const quit = () => { stop = true; };
@@ -294,7 +312,7 @@ export function createMdEditor(opts = {}) {
         }
         for (const e of evs) sc.removeEventListener(e, quit, { capture: true });
       };
-      requestAnimationFrame(fix);
+      fix();
     },
     focus: () => view.focus(),
     destroy: () => { offAutoScroll(); menuCtl.destroy(); view.destroy(); },

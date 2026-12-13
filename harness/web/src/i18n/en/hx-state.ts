@@ -52,7 +52,7 @@ export default {
   "上游超时": "Timed out",
   "服务端出错": "Server error",
   "连接断了": "Connection lost",
-  "出错了": "Something went wrong",
+  "出错": "Something went wrong",
   "{why}，{sec} 秒后第 {attempt} 次重试": "{why}, retrying in {sec}s (attempt {attempt})",
 
   // ── 待送达托盘（插话什么时候送进模型）──
@@ -60,12 +60,12 @@ export default {
   "下一步送达": "Will send at the next step",
 
   // ── 后台会话在等人（提示）──
-  "「{title}」在等你回答": "“{title}” is waiting for your answer",
-  "「后台对话」在等你回答": "A background chat is waiting for your answer",
-  "「{title}」在等你批准一次操作": "“{title}” is waiting for your approval",
-  "「后台对话」在等你批准一次操作": "A background chat is waiting for your approval",
-  "「{title}」提交了一份计划等你批准": "“{title}” has a plan waiting for your approval",
-  "「后台对话」提交了一份计划等你批准": "A background chat has a plan waiting for your approval",
+  "「{title}」待回复": "“{title}” is awaiting your reply",
+  "「后台对话」待回复": "A background chat is awaiting your reply",
+  "「{title}」有一项操作待批准": "“{title}” has an action awaiting approval",
+  "「后台对话」有一项操作待批准": "A background chat has an action awaiting approval",
+  "「{title}」的计划待批准": "“{title}” has a plan awaiting approval",
+  "「后台对话」的计划待批准": "A background chat has a plan awaiting approval",
   "这一轮已结束，刚才的插话没送出，已放回输入框": "The turn ended before your steering message was delivered. It’s back in the composer.",
 
   // ── 时间线提示条 ──
@@ -112,7 +112,7 @@ export default {
   "切换失败：{reason}": "Couldn’t switch: {reason}",
   "换型号没成功：{reason}": "Couldn’t switch model: {reason}",
   "换思考深度没成功：{reason}": "Couldn’t change effort: {reason}",
-  "切换 fast mode 没成功：{reason}": "Couldn’t toggle fast mode: {reason}",
+  "切换速度没成功：{reason}": "Couldn’t change speed: {reason}",
   "这一轮跑完后生效，下一条消息起用新的设置": "Takes effect after this turn — your next message uses the new setting",
   "这一轮跑完后换，对话接着用": "Switches after this turn; the conversation carries on",
   "在当前对话里换，聊过的内容接着用": "Switches in this conversation; everything so far carries over",
@@ -173,13 +173,13 @@ export default {
   "撤销失败：{reason}": "Couldn’t undo: {reason}",
   "已撤销改写": "Edit undone",
   // ── lib/task-notice.ts：后台任务通知（server/job-notify.ts）──
-  "后台任务跑完了：{list}": "Background task finished: {list}",
+  "后台任务已完成：{list}": "Background task finished: {list}",
   "定时唤醒：{reason}": "Scheduled wakeup: {reason}",
   "定时唤醒（晚了一会儿）：{reason}": "Scheduled wakeup (fired late): {reason}",
   "定时唤醒": "Scheduled wakeup",
   "定时唤醒（晚了一会儿）": "Scheduled wakeup (fired late)",
   "后台任务输出了在盯的内容：{list}": "Background task printed a watched line: {list}",
   "后台任务通知": "Background task notice",
-  "后台子 agent 跑完了：{label}": "Background sub-agent finished: {label}",
-  "后台子 agent 没跑完：{label}": "Background sub-agent did not finish: {label}",
+  "后台子 agent 已完成：{label}": "Background sub-agent finished: {label}",
+  "后台子 agent 未完成：{label}": "Background sub-agent did not finish: {label}",
 };

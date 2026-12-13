@@ -38,11 +38,12 @@ export function freeName(base, names) {
 export function estMenuH(spec) {
   if (!spec) return 0;
   let h = 0;
+  if (spec.hero) h += spec.hero.detail ? 66 : 58;
   if (spec.cap) h += 30;
   const items = spec.items || [];
   if (spec.quick?.length) h += 76 + (items.length ? 7 : 0);
   if (items.length) {
-    h += 6 + (spec.quick?.length || spec.cap ? 0 : 6);
+    h += 6 + (spec.quick?.length || spec.cap || spec.hero ? 0 : 6);
     for (const it of items) h += it.sep ? 7 : it.head ? 30 : it.detail ? 52 : 44;
   }
   return h;

@@ -1,5 +1,6 @@
 // Codex 官方素材（字体、Lottie、吉祥物精灵图、提示音）：运行时从本机 Codex 桌面版的安装里读，
-// 绝不拷进仓库。目录在第一次请求时建一次、按 asar 路径 + 大小 + 修改时间缓存（内存 + 数据目录），
+// 绝不拷进仓库。26.1123 起网页素材拆进了单独的 webview.asar，有它就读它，没有退回 app.asar。
+// 目录在第一次请求时建一次、按 asar 路径 + 大小 + 修改时间缓存（内存 + 数据目录），
 // 桌面版更新后自动重建。没装桌面版或不是 Windows：一律空表，不抛。
 
 import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
@@ -32,7 +33,7 @@ const ASYNC = 'webview/assets/async/';
 const MAX_CHUNK = 200 * 1024;
 const SOUND_FILE = 'codex-notification.wav';
 const RECHECK_MS = 60_000;
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 export const MIME = { font: 'font/woff2', lottie: 'application/json', pet: 'image/webp', sound: 'audio/wav' };
 
@@ -54,8 +55,10 @@ export function pickStatic(files) {
     if (font && FONT_NAMES.includes(font[1])) { fonts[font[1]] = { ...entry }; continue; }
     const pet = /^([a-z0-9-]+)-spritesheet-v(\d+)\.[0-9a-f]+\.webp$/i.exec(base);
     if (pet) {
+      // 同一版本有整张精灵图和一行预览图（1536×208）两份，取体积大的那张
       const v = Number(pet[2]);
-      if (!(pet[1] in petVer) || v > petVer[pet[1]]) { petVer[pet[1]] = v; pets[pet[1]] = { ...entry }; }
+      const same = v === petVer[pet[1]] && entry.size > pets[pet[1]].size;
+      if (!(pet[1] in petVer) || v > petVer[pet[1]] || same) { petVer[pet[1]] = v; pets[pet[1]] = { ...entry }; }
     }
   }
   return { fonts, pets };
@@ -98,7 +101,8 @@ export async function scanLotties(asarFile, base, files) {
  * @returns {Promise<{ key:string, asar:string, base:number, fonts:object, pets:object, lottie:object, sound:string|null }>}
  */
 export async function buildCatalog(resourcesDir, { cacheDir = null } = {}) {
-  const asar = path.join(resourcesDir, 'app.asar');
+  const webview = path.join(resourcesDir, 'webview.asar');
+  const asar = (await stat(webview).then((x) => x.isFile(), () => false)) ? webview : path.join(resourcesDir, 'app.asar');
   const st = await stat(asar);
   const key = `${asar}|${st.size}|${st.mtimeMs}`;
   const soundPath = path.join(resourcesDir, SOUND_FILE);

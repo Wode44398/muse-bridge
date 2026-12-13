@@ -15,8 +15,11 @@ export default {
   "{n} 个子会话的汇报": "Reports from {n} sessions",
   "子会话的汇报": "Report from a session",
   "这一轮已结束": "Turn ended",
-  "这一轮出错了": "Turn failed",
-  "被停下": "Stopped",
+  "这一轮失败": "Turn failed",
+  "已停止": "Stopped",
+  // 侧栏会话行「谁开的」的悬停与读屏（components/shell/sidebar/SessionRow.svelte；同 bridge 的 web/src/i18n/en/collab-relay.js）
+  "来自 {agent} ·「{title}」": "From {agent} · “{title}”",
+  "来自 {agent}": "From {agent}",
   // 打开 Claude 会话（lib/session-family.svelte.ts、components/shell/FamilyList.svelte）
   "这是 bridge 里的 Claude 会话，到 bridge 的 Claude 页打开它": "This is a Claude session in bridge. Open it from bridge’s Claude page.",
   "在 bridge 的 Claude 页打开": "Open in bridge’s Claude page",
@@ -32,4 +35,11 @@ export default {
   "已送达": "Delivered",
   "{n} 个相关会话": { one: "{n} related session", other: "{n} related sessions" },
   "还没有回复": "No reply yet",
+
+  // —— 项目菜单里的协作空间开关（shell/sidebar/ProjectMenu.svelte；状态与动作由宿主给）——
+  "设为协作空间": "Make collaboration space",
+  "取消协作空间": "Remove collaboration space",
+  "加入协作空间": "Join collaboration space",
+  "各 agent 在这个文件夹里共用记忆、互相派发": "Agents share memory and dispatch work to each other in this folder",
+  "位于协作空间「{name}」内": "Inside the collaboration space “{name}”",
 };

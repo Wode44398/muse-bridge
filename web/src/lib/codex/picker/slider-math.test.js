@@ -1,32 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  HALF, xOf, pOf, stopXs, fillRight, rubber, clampRubber, nearestStop, liveIndex,
-  springStep, settled, velocity, dotSwell,
+  rubber, clampRubber, nearestStop, liveIndex, springStep, settled, velocity, dotSwell,
 } from './slider-math.js';
-
-test('几何：滑块中心贴着轨道内沿，两端各留 13px', () => {
-  assert.equal(xOf(0, 300), HALF);
-  assert.equal(xOf(1, 300), 300 - HALF);
-  assert.equal(pOf(xOf(0.4, 300), 300).toFixed(6), '0.400000');
-  assert.deepEqual(stopXs(3, 226), [13, 113, 213]);
-  assert.deepEqual(stopXs(1, 200), [13]);
-});
-
-test('填充：最低档藏起来、最高档铺满、中间右沿落在滑块中心', () => {
-  assert.equal(fillRight(0, 4, 300), 0);
-  assert.equal(fillRight(1, 4, 300), 300);
-  // 第一档以后右沿 = 滑块中心
-  const p = 1 / 3;
-  assert.ok(Math.abs(fillRight(p, 4, 300) - xOf(p, 300)) < 1e-9);
-  // 单调不减
-  let prev = -1;
-  for (let i = 0; i <= 100; i++) {
-    const r = fillRight(i / 100, 4, 300);
-    assert.ok(r >= prev - 1e-9);
-    prev = r;
-  }
-});
 
 test('橡皮筋：越拉越紧、有上限、界内原样', () => {
   assert.equal(rubber(0), 0);

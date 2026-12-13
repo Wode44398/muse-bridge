@@ -252,7 +252,7 @@
               <div class="hero-col">
                 <div class="greeting">
                   <span class="logo"><ClaudeLogo anim="static" size={24} interactive /></span>
-                  <h1>{me.user ? t('{name}，接下来做什么？', { name: me.user }) : t('接下来做什么？')}</h1>
+                  <h1>{me.kind !== 'none' && (me.name || me.user) ? t('{name}，接下来做什么？', { name: me.name || me.user }) : t('接下来做什么？')}</h1>
                 </div>
                 <div class="hero-stats"><CodeStatsCard /></div>
               </div>

@@ -11,6 +11,7 @@ import { nativePathForFile } from '../nativeDesktop.js';
 import { agyApi } from './api.js';
 import { agyPrefs } from './settings.svelte.js';
 import { askRename } from '../renamePrompt.js';
+import { runSpaceSwitch } from '../collab/spaceSwitch.svelte.js';
 import { agy, newAgyChat, refreshAgyProjects, refreshAgySessions, refreshHiddenSessions, cacheAgyProjectOrder, bumpAgyOrderPending } from './store.svelte.js';
 
 function sameDirPath(a = '', b = '') {
@@ -191,6 +192,17 @@ export async function renameAgyProject({ id = '', path = '', name = '' } = {}) {
     showToast(tr(err?.body?.error || err?.message) || t('重命名工作空间失败'), 'err');
     return false;
   }
+}
+
+/**
+ * 文件夹菜单「设为 / 取消 / 加入协作空间」：判断与请求四个分页共用（lib/collab/spaceSwitch.svelte.js，取消之前的确认框也在那里）。
+ * 成了文件夹行尾的「和谁共用」随协作总览出现 / 消失，这里不另报；被服务端拒绝用提示条说一句原因。
+ */
+export async function toggleAgyCollabSpace({ id = '', path = '', name = '' } = {}) {
+  if (!path) return false;
+  const r = await runSpaceSwitch('agy', { ...(id ? { id } : {}), path, name });
+  if (!r.ok && !r.cancelled && r.error) showToast(r.error, 'err');
+  return !!r.ok;
 }
 
 export async function reorderAgyProjects(nextPaths) {

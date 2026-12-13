@@ -7,7 +7,6 @@
   // 开关、互斥、切会话收起都归 ClaudePage 管；这里只负责画，以及挂一层「返回」。
   import { untrack } from 'svelte';
   import { ui } from '../../lib/state.svelte.js';
-  import { preview } from '../../lib/preview.svelte.js';
   import { appByKey, parseAppKey, appIconUrl } from '../../lib/pluginApps.svelte.js';
   import { uiIcon } from '../../lib/pluginUi.svelte.js';
   import { dockContext } from '../../lib/dock.svelte.js';
@@ -38,11 +37,8 @@
   $effect(() => { if (kind === 'view' && !AppViewC && untrack(() => viewLoad) === '') fetchAppView(); });
 
   // 手机系统返回 / 左缘右滑先关这一层（ClaudePage 的左缘右滑守卫也认它，不会把整页划走）。
-  // 只在它确实是最上层时挂：Claude 页是保活的，人走到别的分页、或上面盖了设置 / 登录 / 文件预览时，
-  // 瞬态层栈排在这些之前，挂着就会让返回先去关这个看不见的应用（设置关不掉、回主页那一下被吞、跳走再回来应用已经没了）
-  $effect(() => {
-    if (ui.screen === 'claude' && !ui.settingsOpen && !ui.loginOpen && !preview.open) return pushBackLayer(() => onClose?.());
-  });
+  // 人走到别的分页时这一层不算数（返回层只在所在分页上算，lib/nav.js）；上面后开的设置 / 登录 / 文件预览各占各的层、先关它们
+  $effect(() => pushBackLayer(() => onClose?.(), { name: 'sidebar-app', container: true }));
 </script>
 
 <section class="sah" class:embedded data-sidebar-app={appKey}>

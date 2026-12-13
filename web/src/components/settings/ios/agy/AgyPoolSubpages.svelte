@@ -25,6 +25,7 @@
     finishAgyOAuth,
     cancelAgyOAuth,
     accLabel,
+    visibleAgyAccounts,
     agyPlanPill,
     planChoices,
     agyUsageTone,
@@ -246,7 +247,9 @@
 
 {#if isDetail && account}
   {@const u = agyPool.usage[account.id]}
-  {@const idx = agyPool.accounts.findIndex((x) => x.id === account.id)}
+  {@const accounts = visibleAgyAccounts(agyPool.accounts, agyPool.localAuthed, agyPool.usage)}
+  {@const idx = accounts.findIndex((x) => x.id === account.id)}
+  {@const canDelete = account.source !== 'local' ? agyPool.accounts.length > 1 : accounts.length > 1}
   {@const planTag = agyPlanPill(u?.plan || account.effectivePlan)}
   {@const hasAnyBucket = !!(u && (u.gemini_5h || u.gemini_weekly || u.tp_5h || u.tp_weekly))}
   <div class="hero">
@@ -284,7 +287,7 @@
     {/if}
   </div>
 
-  {#if agyPool.accounts.length > 1}
+  {#if accounts.length > 1}
     <FreezeGroup acc={account} onfreeze={(ms) => setAgyFreeze(account, true, ms)} onthaw={() => setAgyFreeze(account, false)} />
   {/if}
 
@@ -297,14 +300,14 @@
     <button class="r" type="button" onclick={() => push?.('agy:acct-edit:' + account.id, t('编辑账号'))}>
       <span class="r-main"><span class="r-tx">{t('编辑账号')}</span>{@render chev()}</span>
     </button>
-    {#if agyPool.accounts.length > 1}
+    {#if accounts.length > 1 && idx >= 0}
       <div class="r">
         <span class="r-main">
           <span class="r-tx">{t('顺序')}</span>
-          <span class="r-d num">{idx + 1} / {agyPool.accounts.length}</span>
+          <span class="r-d num">{idx + 1} / {accounts.length}</span>
           <span class="steps">
             <button type="button" disabled={idx <= 0} onclick={() => moveAgyAccount(account, -1)} aria-label={t('上移')}>{@html svgOf('up', 1.8)}</button>
-            <button type="button" disabled={idx >= agyPool.accounts.length - 1} onclick={() => moveAgyAccount(account, 1)} aria-label={t('下移')}>{@html svgOf('down', 1.8)}</button>
+            <button type="button" disabled={idx >= accounts.length - 1} onclick={() => moveAgyAccount(account, 1)} aria-label={t('下移')}>{@html svgOf('down', 1.8)}</button>
           </span>
         </span>
       </div>
@@ -313,14 +316,14 @@
 
   {#if agyPool.err}<p class="gfoot err">{agyPool.err}</p>{/if}
 
-  {#if agyPool.accounts.length > 1 || (account.source === 'local' && agyPool.localAuthed)}
+  {#if canDelete || (account.source === 'local' && agyPool.localAuthed)}
     <div class="ig">
       {#if account.source === 'local' && agyPool.localAuthed}
         <button class="r" type="button" onclick={askLogoutLocal}>
           <span class="r-main center"><span class="r-tx red">{t('退出本机登录')}</span></span>
         </button>
       {/if}
-      {#if agyPool.accounts.length > 1}
+      {#if canDelete}
         <button class="r" type="button" onclick={() => askDelete(account)}>
           <span class="r-main center"><span class="r-tx red">{t('删除账号')}</span></span>
         </button>

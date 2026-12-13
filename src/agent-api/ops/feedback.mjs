@@ -227,3 +227,147 @@ details 写清现象与你判断是 harness 的锅（而不是任务本身 / 你
     return { saved: true, file, note: '已记下。继续手头的任务，再遇到 harness 的问题照样随手记。' };
   },
 });
+
+// —— 协作调试反馈（12-09）：协作空间开着 debug 时，四家的协作说明要求把「协作机制自己的毛病」顺手记一条（collab/instructions.mjs DEBUG_LINES）——
+// 主机管理员落在 harness-feedback/collab/<日期>/（和调试模式同一个根，index.jsonl 多 area:'collab' 与组信息）；
+// 别的身份落在自己数据目录的 collab-feedback/。只落本机、不发给任何人、不用问用户。
+// 调用方是会话时自动补上：哪一家、会话 id、工作组、规划者 / 组员、层数、所在协作空间、那个空间的协作调试开没开。
+// 每个会话最多记 CF_MAX 条（防一个组跑下来刷出几十条）；同一会话同一 area+标题重复记 → 回已有的那份，不另写。
+const CF_KINDS = { bug: '协作机制行为不对', unintuitive: '不符合直觉', missing: '功能缺失', workaround: '不得不绕路', friction: '别扭难用' };
+const CF_AREAS = ['spawn', 'send', 'report', 'board', 'group', 'limits', 'envelope', 'memory', 'instructions', 'other'];
+const CF_MAX = 30;
+const cfSeen = new Map();   // '<agent>:<sid>' → Map(area|title → file)
+
+async function collabWho(ctx, env) {
+  const out = { agent: ['dimensio', 'agy', 'codex'].includes(env.instance) ? env.instance : 'claude', sid: String(env.sessionId || ''), group: '', role: '', depth: 0, space: '', debugOn: null };
+  try {
+    const { sessionCaller } = await import('../caller-origin.mjs');
+    const me = sessionCaller(ctx, env);
+    if (!me) return out;
+    out.agent = me.agent; out.sid = me.sid;
+    const { collabPolicy } = await import('../../collab/spaces.mjs');
+    const pol = collabPolicy(ctx, me.cwd, me.agent);
+    if (pol && pol.space) { out.space = pol.space.path; out.debugOn = pol.debug === true; }
+    const { groupOfSession, groupRaw } = await import('../../collab/groups/derive.mjs');
+    const g = groupOfSession(ctx, me.agent, me.sid);
+    if (g) {
+      out.group = g.id; out.role = g.role === 'planner' ? 'planner' : 'member';
+      const G = groupRaw(ctx, g.id);
+      const m = G && Array.isArray(G.members) ? G.members.find((x) => x.agent === me.agent && x.sid === me.sid) : null;
+      out.depth = m ? Number(m.depth) || 0 : (out.role === 'planner' ? 1 : 0);
+      if (!out.space && G && G.space) out.space = G.space;
+    }
+  } catch {}
+  return out;
+}
+
+export function saveCollabFeedback({ baseDir, who, args }) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const hms = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const dir = path.join(baseDir, 'collab', day);
+  mkdirSync(dir, { recursive: true });
+  const stem = `${hms}-${args.area}-${args.kind}-${hfSlug(args.title)}`;
+  let file = path.join(dir, `${stem}.md`);
+  for (let i = 2; existsSync(file); i++) file = path.join(dir, `${stem}-${i}.md`);
+  const roleText = who.role === 'planner' ? '规划者' : who.role === 'member' ? '组员' : '';
+  const meta = [
+    `- 类型：${args.kind}（${CF_KINDS[args.kind]}）`,
+    `- 环节：${args.area}`,
+    `- 严重度：${args.severity}`,
+    `- agent：${who.agent}${args.model ? ' · ' + args.model : ''}`,
+    ...(who.sid ? [`- 会话：${who.sid}`] : []),
+    ...(who.group ? [`- 工作组：${who.group}${roleText ? ' · ' + roleText : ''}${who.depth ? ' · 第 ' + who.depth + ' 层' : ''}`] : []),
+    ...(args.peer ? [`- 对方：${args.peer}`] : []),
+    ...(who.space ? [`- 协作空间：${who.space}${who.debugOn === false ? '（协作调试没开）' : ''}`] : []),
+    `- 时间：${now.toISOString()}`,
+  ];
+  const body = [
+    `# ${args.title.trim()}`, '', ...meta, '',
+    ...(args.task ? ['## 当时在做什么', args.task.trim(), ''] : []),
+    '## 现象', args.details.trim(), '',
+    ...(args.expected ? ['## 当时预期的样子', args.expected.trim(), ''] : []),
+    ...(args.evidence ? ['## 证据（工具返回 / 调用参数 / 信封摘录）', '```', args.evidence.trim(), '```', ''] : []),
+    ...(args.workaround ? ['## 我是怎么绕过去的', args.workaround.trim(), ''] : []),
+    ...(args.suggestion ? ['## 改进建议', args.suggestion.trim(), ''] : []),
+  ].join('\n');
+  writeFileSync(file, body, 'utf8');
+  const rel = path.relative(baseDir, file).split(path.sep).join('/');
+  appendFileSync(path.join(baseDir, 'index.jsonl'), JSON.stringify({
+    at: now.toISOString(), area: 'collab', agent: who.agent, kind: args.kind, collabArea: args.area, severity: args.severity,
+    title: args.title.trim(), file: rel, session: who.sid, group: who.group, role: who.role, depth: who.depth, peer: args.peer || '', space: who.space,
+  }) + '\n', 'utf8');
+  return file;
+}
+
+const collabFeedbackDir = (ctx) => (isAdmin(ctx) ? HARNESS_FEEDBACK_DIR : (ctx && ctx.dataDir ? path.join(ctx.dataDir, 'collab-feedback') : ''));
+
+defineOp({
+  name: 'feedback.collab', title: '协作调试：记一条协作机制的反馈',
+  access: 'write',
+  desc: `协作空间开着「协作调试」时用：把跨 agent 协作机制本身（派活、发消息、汇报回送、回执、看板、工作组、上限、信封、共用记忆、协作说明）的毛病记进本机反馈文件夹，供之后打磨协作。
+不发给任何人、不用先问用户；一个问题一条，发现就记；任务本身排第一，别为了记问题停下。
+kind：bug=协作机制行为不对；unintuitive=不符合直觉（说明让你误解、写法拿不准、分工让你犹豫、时机出乎意料）；missing=缺的功能；workaround=不得不绕的路；friction=能用但别扭。
+area：${CF_AREAS.join(' / ')}。details 写现象，expected 写你当时预期的样子；只写观察到的现象与建议，不抄对话原文、文件内容、密钥。会话、工作组、角色、层数自动记上。`,
+  params: {
+    kind: { type: 'string', required: true, enum: Object.keys(CF_KINDS), desc: 'bug | unintuitive | missing | workaround | friction' },
+    area: { type: 'string', required: true, enum: CF_AREAS, desc: '哪个环节' },
+    title: { type: 'string', required: true, max: 120, desc: '一句话标题，如「子会话汇报回来时规划者正在跑，汇报插在了工具结果中间」' },
+    details: { type: 'string', required: true, max: 6000, desc: '现象：发生了什么、怎么触发、影响' },
+    expected: { type: 'string', max: 2000, desc: '你当时预期的样子（unintuitive 时尽量写）' },
+    severity: { type: 'string', enum: ['low', 'medium', 'high'], default: 'medium', desc: 'high=挡住协作或结果错；medium=多花了明显的功夫；low=小瑕疵' },
+    peer: { type: 'string', max: 120, desc: '涉及的对方（如 codex 子会话 call_xxxx、grp_xxx 的规划者）' },
+    task: { type: 'string', max: 600, desc: '当时在做的事（一两句）' },
+    evidence: { type: 'string', max: 4000, desc: '工具返回 / 调用参数 / 信封摘录（去掉隐私）' },
+    workaround: { type: 'string', max: 2000, desc: '你是怎么绕过去的（kind=workaround 时必写）' },
+    suggestion: { type: 'string', max: 3000, desc: '改进建议' },
+    model: { type: 'string', max: 80, desc: '你当前的模型名' },
+  },
+  handler: async (ctx, args, env = {}) => {
+    const baseDir = collabFeedbackDir(ctx);
+    if (!baseDir) throw new OpError('forbidden', '这个身份没有数据目录，记不了');
+    const who = await collabWho(ctx, env);
+    const ref = who.sid ? `${who.agent}:${who.sid}` : '';
+    const seen = ref ? (cfSeen.get(ref) || new Map()) : null;
+    const dupKey = `${args.area}|${args.title.trim()}`;
+    if (seen && seen.has(dupKey)) return { saved: false, duplicate: true, file: seen.get(dupKey), note: '这条这个会话已经记过了，不用再记。继续手头的任务。' };
+    if (seen && seen.size >= CF_MAX) return { saved: false, note: `这个会话已经记了 ${CF_MAX} 条，先不再记；继续手头的任务。` };
+    let file;
+    try { file = saveCollabFeedback({ baseDir, who, args }); }
+    catch (e) { throw new OpError('failed', '写反馈文件失败：' + ((e && e.message) || e)); }
+    if (seen) { seen.set(dupKey, file); cfSeen.set(ref, seen); if (cfSeen.size > 500) cfSeen.delete(cfSeen.keys().next().value); }
+    return { saved: true, file, note: '已记下。继续手头的任务，再遇到协作机制的问题照样顺手记。' };
+  },
+});
+
+defineOp({
+  name: 'feedback.collab_list', title: '协作调试：看记下的协作反馈',
+  access: 'read',
+  desc: '列出「协作调试」记下的协作反馈（新的在前），可按 kind / area / group / agent 筛；给 file 取那一条全文。用来汇总、去重、排优先级。',
+  params: {
+    kind: { type: 'string', enum: Object.keys(CF_KINDS), desc: '只看这一类' },
+    area: { type: 'string', enum: CF_AREAS, desc: '只看这个环节' },
+    group: { type: 'string', max: 40, desc: '只看这个工作组（grp_…）' },
+    agent: { type: 'string', max: 16, desc: '只看这一家记的' },
+    file: { type: 'string', max: 300, desc: '一条的相对路径（列表里的 file）：取全文' },
+    limit: { type: 'integer', min: 1, max: 500, default: 100, desc: '最多几条' },
+  },
+  returns: '{ dir, total, items: [{ at, agent, kind, collabArea, severity, title, file, session, group, role, depth, peer }] } | { file, text }',
+  handler: async (ctx, args) => {
+    const baseDir = collabFeedbackDir(ctx);
+    if (!baseDir) throw new OpError('forbidden', '这个身份没有数据目录');
+    if (args.file) {
+      const abs = path.resolve(baseDir, args.file);
+      if (!abs.startsWith(path.resolve(baseDir, 'collab') + path.sep)) throw new OpError('bad_args', 'file 要是列表里给的相对路径');
+      if (!existsSync(abs)) throw new OpError('not_found', '没有这一条');
+      return { file: args.file, text: readFileSync(abs, 'utf8') };
+    }
+    const idx = path.join(baseDir, 'index.jsonl');
+    let rows = [];
+    try { rows = readFileSync(idx, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && r.area === 'collab'); } catch {}
+    rows = rows.filter((r) => (!args.kind || r.kind === args.kind) && (!args.area || r.collabArea === args.area) && (!args.group || r.group === args.group) && (!args.agent || r.agent === args.agent));
+    rows.reverse();
+    return { dir: path.join(baseDir, 'collab'), total: rows.length, items: rows.slice(0, args.limit || 100).map(({ area, space, ...r }) => r) };
+  },
+});

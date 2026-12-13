@@ -154,18 +154,82 @@ function balanceInlineHtml(list) {
   for (const o of open) bad.push(o.i);
   for (const i of bad) list[i] = { type: 'text', raw: list[i].raw, text: list[i].raw };   // 无 escaped → 渲染时转义
 }
-function walkInlineHtml(list) {
+// —— Windows 路径里的反斜杠别被转义吃掉 ——
+// CommonMark 的行内转义：反斜杠后面跟 ASCII 标点就只留标点。Windows 路径撞上去就少一个反斜杠：
+//   D:\Notes\bridge build\memory\_accept.md → …\memory_accept.md；\.claude、\-x、开头的 \\server 同理。
+// 正常的转义（\_强调\_、snake\_case、\*）不能动，所以只在「看得出是路径」时把 escape 记号换回原文。
+// 在记号层做：代码块 / 行内代码本来就不进这里，表格、列表、加粗、链接文字里的都照得到；不碰源码字符串。
+//   1) 转义前紧挨着的那一串文件名字符里已有反斜杠，或者它就是盘符（C:\_x）；
+//   2) 盘符 / UNC 路径里带一个空格的目录名，空格后那半截直接接转义（bridge build\.claude）；
+//   3) 开头的 \\ 后面紧跟「主机名 + 反斜杠」（\\server\share）。
+// 放过的（宁可漏、不改坏）：单层相对路径 memory\_x.md——和 my\_file.py 字面上分不出来；路径中间的 \\
+//（多半是有意双写，照旧只留一个）；成对的转义括号 \(…\) \[…\] \{…\} 里面（多半是没被渲染的公式）。
+// 前两条只看转义前面的字，流式时一个转义一露面就定了形，后面的字再来也不变。第 3 条要往后看：流式时
+// 主机名后面的反斜杠和下一个字到了才认得出是 UNC，那一刻在开头补上第二个反斜杠、后面的字挪一格。
+// 这一下有意接受：把没打完的主机名先扣住的话，正文以「\\词」结尾而消息还在流式（后面在跑工具）时，
+// 那个词要一直缺到消息结束，比挪一格糟得多。
+const PATH_CH = /[\p{L}\p{N}\p{M}\\/:._\-~$#%&@+=^*[\]{}<>]/u;   // 文件名里会出现的字符；空白、引号、逗号分号、圆括号、中文标点都不算，片段到此为止
+const DRIVE_END = /(?:^|[^A-Za-z0-9])[A-Za-z]:$/;                 // 片段就是盘符（它后面那个反斜杠正是当前的转义）；note:\_x 这种词尾的冒号不算
+const ROOTED = /(?:^|[^A-Za-z0-9])[A-Za-z]:\\|\\\\/;              // 盘符或 UNC 起头
+const NAME_WORD = /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;              // 带空格的目录名：空格后那半截
+const NAME_HEAD = /(?:^|\\)[^\\.]*[\p{L}\p{N}]$/u;                // 空格前那一截：字母数字结尾、最后一段不带点（带点的像文件名，路径到此为止）
+const UNC_HOST = /^(?:[\p{L}\p{N}._$@-]{2,}|[?.])\\[^]/u;        // \\ 后面：主机名 + 反斜杠 + 还有字（\\?\、\\.\ 也算；单字母的 \\n\t 不算）
+const CLOSER = { '(': ')', '[': ']', '{': '}' };
+
+function segStart(s, end) {   // s[..end) 末尾那一串文件名字符从哪开始
+  while (end > 0 && PATH_CH.test(s[end - 1])) end--;
+  return end;
+}
+function inPath(run) {
+  let a = segStart(run, run.length);
+  const seg = run.slice(a);
+  if (seg.includes('\\') || DRIVE_END.test(seg)) return true;
+  if (!NAME_WORD.test(seg)) return false;
+  for (;;) {                                      // 第 2 条：往回一次只跨一个空格，追到盘符 / UNC 起头才算
+    if (run[a - 1] !== ' ') return false;
+    const b = segStart(run, a - 1), head = run.slice(b, a - 1);
+    if (!NAME_HEAD.test(head)) return false;
+    if (ROOTED.test(head)) return true;
+    if (!head.includes('\\')) return false;       // 中间的每一截都得自带反斜杠（句子里的普通词没有）
+    a = b;
+  }
+}
+// list[i] 这个 \\ 是不是 UNC 开头
+function uncAt(list, i, run) {
+  if (/[A-Za-z0-9]$/.test(run) || DRIVE_END.test(run) || list[i - 1]?.type === 'escape') return false;   // abc\\def、C:\\Users、\\\\server：有意双写
+  const next = list[i + 1];
+  return next?.type === 'text' && !next.tokens && UNC_HOST.test(next.text);
+}
+function restorePathEscapes(list) {
+  if (!list.some((t) => t.type === 'escape')) return;
+  let run = '', close = '';   // run：上一个断点以来的文字；close：正等着的转义闭括号（成对的转义括号里不动）
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i];
+    if (t.type === 'text' && !t.tokens) { run += t.text; continue; }
+    if (t.type !== 'escape') { run = ''; continue; }          // 加粗 / 链接 / 行内代码 / 换行…：片段到此为止
+    const ch = t.text;
+    let keep = false;
+    if (close) { if (ch === close) close = ''; }
+    else keep = ch === '\\' ? uncAt(list, i, run) : inPath(run);
+    if (keep) { list[i] = { type: 'text', raw: t.raw, text: t.raw }; run += t.raw; continue; }
+    if (!close && CLOSER[ch]) close = CLOSER[ch];
+    run = '';                                                  // 这里刚用过一个正常的转义：后面的从头看起
+  }
+}
+function walkInline(list) {
   balanceInlineHtml(list);
+  restorePathEscapes(list);
   for (const t of list) {
-    if (Array.isArray(t.tokens)) walkInlineHtml(t.tokens);
-    if (Array.isArray(t.items)) walkInlineHtml(t.items);
+    if (Array.isArray(t.tokens)) walkInline(t.tokens);
+    if (Array.isArray(t.items)) walkInline(t.items);
     if (t.type === 'table') {
-      for (const c of t.header || []) walkInlineHtml(c.tokens || []);
-      for (const row of t.rows || []) for (const c of row) walkInlineHtml(c.tokens || []);
+      for (const c of t.header || []) walkInline(c.tokens || []);
+      for (const row of t.rows || []) for (const c of row) walkInline(c.tokens || []);
     }
   }
 }
-export const inlineHtmlGuard = { hooks: { processAllTokens(tokens) { walkInlineHtml(tokens); return tokens; } } };
+// obsmd.js 也挂这一只钩子：工作空间阅读器里的路径一并还原
+export const inlineHtmlGuard = { hooks: { processAllTokens(tokens) { walkInline(tokens); return tokens; } } };
 marked.use({ extensions: [cjkStrong, looseLink, soloTilde] }, inlineHtmlGuard);
 
 // 只有真外链才新开（防 tab-nabbing）。内部链接（模型写的产物路径 / 同源 API）不加

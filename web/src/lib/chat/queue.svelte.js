@@ -9,6 +9,7 @@ import { devices } from '../devices.svelte.js';   // 用户的电脑（设备）
 import { parseDeviceRef } from '../deviceRefs.js';   // 引用电脑上的文件夹（device://）：排队消息放回输入框时认出来
 import { showToast } from '../toast.svelte.js';
 import { chat } from './store.svelte.js';
+import { uploadThumbUrl } from '../composerDrafts.svelte.js';   // uploads 副本的 1280 缩略图：放回 / 重发的图片照样画成图
 
 // —— 插话 / 稍后发送（官方 Code 页：Claude 工作中 回车 = 插话，Ctrl+Enter = 稍后发送）——
 // 排队消息由服务端持有（手机电脑看同一份、页面关了也照发），这里只是镜像 + 操作口。
@@ -88,6 +89,7 @@ export async function editQueued(id) {
   restoreAttachments(it.attachments, it.files);
   return true;
 }
+const IMG_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif|avif|svg)$/i;
 // 服务端交还的附件路径 → 输入栏暂存区同款条目（放回输入框、「立即打断」直接重发共用）
 export function attsFromPaths(paths, files) {
   return (paths || []).map((p, i) => {
@@ -97,7 +99,16 @@ export function attsFromPaths(paths, files) {
       const name = (files && files[i]) || ref.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
       return { path: p, name, kind: 'folder', url: null, count: null, note: '', pending: false, device: { id: ref.deviceId, name: devices.list.find((d) => d.id === ref.deviceId)?.name || '' } };
     }
-    return { path: p, name: (files && files[i]) || String(p).split(/[\\/]/).pop(), kind: 'file', url: null, pending: false, local: true };
+    const name = (files && files[i]) || String(p).split(/[\\/]/).pop();
+    // uploads 里的副本（输入栏上传过的）：图片还原成图片附件、带服务端缩略图，不当本机零拷贝文件。
+    // 以前一律当本机文件卡——插话「立即打断」重发 / 撤回放回输入框后，图就成了写着存盘名的文件卡。
+    const thumb = uploadThumbUrl(p);
+    if (thumb) {
+      const shown = String(name).replace(/^\d{10,}-/, '') || name;   // 存盘名去掉上传时间戳前缀
+      if (IMG_RE.test(shown)) return { path: p, name: shown, kind: 'image', url: thumb, pending: false };
+      return { path: p, name: shown, kind: 'file', url: null, pending: false };
+    }
+    return { path: p, name, kind: 'file', url: null, pending: false, local: true };
   });
 }
 // 放回输入框的附件（排队消息「编辑」与撤回插话共用）：按路径回暂存区，已在的不重复放

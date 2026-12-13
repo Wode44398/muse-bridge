@@ -13,12 +13,15 @@
 import type { PermissionView, PreparedCall, Tool, ToolContext, ToolRunResult } from "./types.ts";
 import { fail, ok } from "./types.ts";
 import { channel } from "./localpc.ts";
+import { agentLabel, spaceOf } from "../collab-config.ts";
+import { askFirstCard, askFirstDetail, ASK_FIRST_DECLINED, ASK_SEND_PREFIX, ASK_START_PREFIX } from "./ask-first.ts";
 
 type OpInfo = { name: string; group?: string; title?: string; access?: string; slow?: boolean; available?: boolean; unavailableReason?: string };
 
 const MAX_TEXT = 60_000;
 const CATALOG_TTL_MS = 5 * 60_000;
 const EXCLUDED = /^devices\./;
+const SESSION_RE = /^[A-Za-z0-9_-]{8,100}$/;
 
 export const bridgeToolAvailable = (): boolean => channel() !== null;
 
@@ -26,9 +29,11 @@ const clip = (s: string, max = MAX_TEXT) => (s.length <= max ? s : `${s.slice(0,
 
 class BridgeError extends Error {}
 
+// session：发起调用的会话 id（ToolContext.ownerId）——带在 X-Bridge-Session 头里，bridge 据此把「会话里调 chat.send 给别的会话发消息」
+// 记成一次会话间的调用（来源、回执，协作第 3 期 2.6）；不影响权限（权限只看凭据）
 async function request(
   pathname: string,
-  opts: { body?: unknown; timeoutMs: number; signal?: AbortSignal; markdown?: boolean },
+  opts: { body?: unknown; timeoutMs: number; signal?: AbortSignal; markdown?: boolean; session?: string },
 ): Promise<{ status: number; text: string }> {
   const ch = channel();
   if (!ch) throw new BridgeError("Not connected to bridge (BRIDGE_DEVICE_API / BRIDGE_DEVICE_SECRET): this dimensio was not started by bridge.");
@@ -43,6 +48,7 @@ async function request(
         "X-Bridge-Agent": "dimensio", // 只用来标来源（日志、bug 上报），权限只看凭据
         Accept: opts.markdown ? "text/markdown" : "application/json",
         ...(opts.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(opts.session && SESSION_RE.test(opts.session) ? { "X-Bridge-Session": opts.session } : {}),
       },
       ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
       redirect: "error", // 凭据只发给这一个地址
@@ -192,6 +198,8 @@ export const bridgeCallTool: Tool = {
     if (info.available === false) {
       return { veto: { summary: `bridge ${op} unavailable`, content: `${op} is not available to this user: ${info.unavailableReason ?? "no reason given"}` } };
     }
+    // 「先问我」（协作空间的 askFirst）不在这里：它在 run 里弹问答卡（tools/ask-first.ts），和 StartSession / SendMessage 同一口径——
+    // 走权限层的 confirm 会被「本会话都允许」和完全放行档放开
     if (info.access !== "danger") return null;
     return {
       confirm: {
@@ -222,11 +230,29 @@ export const bridgeCallTool: Tool = {
     try {
       if (!op) return await listOps(ctx);
       if (EXCLUDED.test(op)) return fail(`bridge ${op} not offered`, EXCLUDED_TEXT(op));
+      // 「先问我」：从会话里经 bridge 给别的会话发消息，同 SendMessage——每次都问、没有「本会话都允许」、完全放行档也问
+      if (op === "chat.send" && ctx.ownerId) {
+        let space = null;
+        // 取法同 StartSession / SendMessage：先看工作区，取不到再看这个会话记下的工作区
+        // session-family 经 session → tools/registry 又引回本文件：用到时再动态取，免得谁先加载本文件时成环出错
+        try { space = spaceOf(ctx.sandbox?.root) ?? (await import("../session-family.ts")).sessionSpace(ctx.ownerId); } catch { space = null; }
+        // 卡上写明对象（同核心 chat.send 那张卡）：带 sessionId 的是「向 <哪一家> 会话「<id 前 8 位>」发送一条消息」，不带的是
+        //「新开 <哪一家> 会话并交代任务」（agent 缺省 Claude）；「允许」那一项的说明：发消息「发送内容：」、开会话「交代内容：」加 message 的开头
+        const a = opArgs(args);
+        const agent = typeof a.agent === "string" && a.agent ? a.agent : "claude";
+        // 同家（发给 dimensio 会话）不带家名，同核心
+        const fam = agent === "dimensio" ? "" : ` ${agentLabel(agent)} `;
+        const sid = typeof a.sessionId === "string" ? a.sessionId.trim() : "";
+        const what = sid ? `向${fam}会话「${sid.slice(0, 8)}」发送一条消息` : `新开${fam}会话并交代任务`;
+        const g = await askFirstCard(ctx, space, what, askFirstDetail(a.message, sid ? ASK_SEND_PREFIX : ASK_START_PREFIX));
+        if (g && !g.go) return { ...ok("not sent", ASK_FIRST_DECLINED(g.why, "sending this message (chat.send)")), meta: { family: { declined: true, askFirst: true, answer: g.why ?? "" } } };
+      }
       const slow = cachedOp(op)?.slow === true;
       const r = await request(`/agent/v1/${encodeURIComponent(op)}`, {
         body: opArgs(args),
         timeoutMs: slow ? 15 * 60_000 : 2 * 60_000,
         ...(ctx.signal ? { signal: ctx.signal } : {}),
+        ...(ctx.ownerId ? { session: ctx.ownerId } : {}),
       });
       const j = parse(r);
       if (j.ok !== true) return fail(`bridge ${op} failed`, errText(j));

@@ -10,6 +10,7 @@ import os from 'node:os';
 import { DATA_ROOT, PROGRAM_ROOT } from '../runtime/paths.mjs';
 import { CLAUDE_MODEL_DEFAULT } from './capabilities.mjs';
 import { resolveDeployProfile, DEFAULTS_VERSION } from './deploy-profile.mjs';
+import { resolveSystemDir, systemDirProblem, systemDirMemberName, seedSystemDir } from './system-dir.mjs';
 
 // Mutable data can move out of the program tree in the packaged desktop client.
 // ROOT remains the historical public name for the data root; static assets always
@@ -210,12 +211,24 @@ export const WALLPAPER_DIR = config.wallpaperFolder || '壁纸';
 
 // Multi-user (Phase 1). Account/password users are sandboxed to their own folder
 // under NATIVE_ROOT/<username>; system data (accounts, invite codes, auth sessions,
-// usage — including password hashes) lives under NATIVE_ROOT/_system and must NEVER
+// usage — including password hashes) lives in SYSTEM_DIR and must NEVER
 // sit inside a user folder. admin (the access token) is unaffected and keeps using
 // the host (VAULT + ~/.claude + ROOT) exactly as before.
+// SYSTEM_DIR 缺省 <usersRoot>/_system，可用 BRIDGE_SYSTEM_DIR / config.systemDir 单独放（见 system-dir.mjs）；
+// 读写账号数据一律经这个常量，别再按 '_system' 拼路径。
 export const NATIVE_ROOT = process.env.BRIDGE_USERS_ROOT || config.usersRoot || DEFAULT_USERS_ROOT;
-export const SYSTEM_DIR = path.join(NATIVE_ROOT, '_system');
+export const SYSTEM_DIR = resolveSystemDir({ env: process.env, config, usersRoot: NATIVE_ROOT });
+{
+  const bad = systemDirProblem(NATIVE_ROOT, SYSTEM_DIR);
+  if (bad) { console.error(`Refusing to start: ${bad}（systemDir=${SYSTEM_DIR}，usersRoot=${NATIVE_ROOT}）。改 config.json 的 systemDir 或环境变量 BRIDGE_SYSTEM_DIR。`); process.exit(1); }
+  const seeded = seedSystemDir({ systemDir: SYSTEM_DIR, usersRoot: NATIVE_ROOT });
+  // 复制失败、或旧目录已迁出而新目录是空的（被清空 / 盘没挂上）就停下：带着空的新目录起来，所有人都登不上，
+  // 第一次写入后新目录不再是空的、也就再不会补复制
+  if (seeded.error) { console.error(`Refusing to start: 账号数据目录 ${SYSTEM_DIR} 没能从 ${seeded.from} 准备好：${seeded.error}`); process.exit(1); }
+}
 try { mkdirSync(SYSTEM_DIR, { recursive: true }); } catch {}
+// 账号数据目录在用户根里面时占掉的那层名字：不能当账号目录（users.mjs validName、account-lifecycle accountDir）
+export const SYSTEM_DIR_MEMBER_NAME = systemDirMemberName(NATIVE_ROOT, SYSTEM_DIR);
 export const userRoot = (name) => path.join(NATIVE_ROOT, name);
 
 // 公网预览子域根域：pv-<token>.<该域> 经隧道 wildcard ingress 打回 bridge，由
@@ -238,6 +251,12 @@ export function setRuntimePublicOrigin(url) {
   PUBLIC_ORIGIN = url ? String(url).replace(/\/+$/, '') : CONFIGURED_PUBLIC_ORIGIN;
 }
 export const configuredPublicOrigin = () => CONFIGURED_PUBLIC_ORIGIN;
+
+// 分享出去的链接（/w/ 分享空间、/s/ 直链、/c/ 对话快照）用哪个公网地址：env BRIDGE_SHARE_ORIGIN / config.shareOrigin，
+// 没配就跟 PUBLIC_ORIGIN。和主地址分开，是为了让访客走另一条线路（比如香港线 hk.<域>）而不改动设备连接用的主地址。
+// 用函数现读：PUBLIC_ORIGIN 会被「公网访问」运行态覆盖。
+const CONFIGURED_SHARE_ORIGIN = String(process.env.BRIDGE_SHARE_ORIGIN || config.shareOrigin || '').trim().replace(/\/+$/, '');
+export const shareOrigin = () => CONFIGURED_SHARE_ORIGIN || PUBLIC_ORIGIN || '';
 
 // 备用公网线路：同一台服务器的另外几个固定公网地址（比如主地址走 Cloudflare 隧道，再架一条经自己 VPS 反代进来的线路）。
 // 环境变量 BRIDGE_PUBLIC_ALT_ORIGINS（逗号分隔）/ config.json 的 publicAltOrigins（数组或逗号分隔）。

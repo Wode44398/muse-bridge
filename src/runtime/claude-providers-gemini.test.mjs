@@ -1,8 +1,8 @@
 // Anthropic ⇄ Gemini 原生协议翻译（claude-providers-gemini.mjs）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toGemini, fromGemini, GeminiStream, sanitizeSchema, SIG_PREFIX, SKIP_SIGNATURE, rememberSignature } from './claude-providers-gemini.mjs';
-import { applyParams } from './claude-providers-transform.mjs';
+import { toGemini, fromGemini, GeminiStream, sanitizeSchema, SIG_PREFIX, SKIP_SIGNATURE, rememberSignature, deltaUsage } from './claude-providers-gemini.mjs';
+import { applyParams, OpenAIStream } from './claude-providers-transform.mjs';
 import { guessModel } from '../model-knowledge/knowledge.mjs';
 
 const prov = { id: 'p-gem', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', compat: {}, params: {}, models: [] };
@@ -197,4 +197,25 @@ test('WebSearch 请求：来源翻成 server_tool_use + web_search_tool_result�
 test('sanitizeSchema 只去 $schema', () => {
   assert.deepEqual(sanitizeSchema({ $schema: 'x', type: 'object', properties: { a: { $schema: 'y', const: 1, type: ['string', 'null'] } } }),
     { type: 'object', properties: { a: { const: 1, type: ['string', 'null'] } } });
+});
+
+test('输入粗估（12-06）：message_start 带粗估、message_delta 带真实值；整段命中缓存时挪 1 个到 input，总数不变', () => {
+  const ev = (s) => s.split('\n\n').filter(Boolean).map((b) => JSON.parse(b.split('\n').find((l) => l.startsWith('data: ')).slice(6)));
+  const o = new OpenAIStream('m', { inputEstimate: 1234.4 });
+  const a = ev(o.push({ choices: [{ delta: { content: 'hi' } }] }));
+  assert.equal(a[0].type, 'message_start');
+  assert.deepEqual(a[0].message.usage, { input_tokens: 1234, output_tokens: 0 });
+  o.push({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 7 } });
+  const d = ev(o.end()).find((e) => e.type === 'message_delta');
+  assert.equal(d.usage.input_tokens, 900);
+  assert.equal(d.usage.output_tokens, 7);
+  assert.deepEqual(new OpenAIStream('m').push({ choices: [{ delta: { content: 'x' } }] }).includes('"input_tokens":0'), true, '不给粗估照旧记 0');
+  // 全命中缓存：未缓存部分 0，CLI 不会拿 0 覆盖粗估 → 挪 1 个
+  assert.deepEqual(deltaUsage({ input_tokens: 0, output_tokens: 3, cache_read_input_tokens: 500 }, 800), { input_tokens: 1, output_tokens: 3, cache_read_input_tokens: 499 });
+  assert.deepEqual(deltaUsage({ input_tokens: 0, output_tokens: 3, cache_creation_input_tokens: 10 }, 800), { input_tokens: 1, output_tokens: 3, cache_creation_input_tokens: 9 });
+  assert.deepEqual(deltaUsage({ input_tokens: 0, output_tokens: 3, cache_read_input_tokens: 500 }, 0), { input_tokens: 0, output_tokens: 3, cache_read_input_tokens: 500 }, '没填粗估不动');
+  assert.deepEqual(deltaUsage({ input_tokens: 5, output_tokens: 3 }, 800), { input_tokens: 5, output_tokens: 3 });
+  const g = new GeminiStream('g', { inputEstimate: 50 });
+  const gs = ev(g.push({ candidates: [{ content: { parts: [{ text: 'x' }] } }] }));
+  assert.equal(gs[0].message.usage.input_tokens, 50);
 });

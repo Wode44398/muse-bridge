@@ -55,7 +55,11 @@ export function contextOf(D, target, x, y, kb = false) {
   if (pre) return { ...base, kind: 'code', pre };
   const ans = ANSWER[skin] && target.closest(ANSWER[skin]);
   if (ans) return { ...base, kind: 'msg', msg: ans, pt: { x, y } };
-  const ub = skin === 'claude' && target.closest('.bubble.sel-text');
+  const ub = skin === 'claude'
+    ? target.closest('.bubble.sel-text')
+    : skin === 'codex'
+      ? target.closest('.msg-user.sel-text, .msg-steer.sel-text')
+      : null;
   if (ub) return { ...base, kind: 'umsg', msg: ub, pt: { x, y } };
   return null;
 }

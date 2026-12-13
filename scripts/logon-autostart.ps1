@@ -26,10 +26,14 @@ $watchdog = @($procs | Where-Object { $_.CommandLine -match 'tunnel-watchdog' })
 # Second public route (HK line keeper); only on machines that have its launcher.
 $hkVbs    = Test-Path -LiteralPath (Join-Path $root 'task-hk-tunnel.vbs') -PathType Leaf
 $hk       = @($procs | Where-Object { $_.CommandLine -match 'hk-tunnel\.mjs' }).Count -gt 0
+# Third public route (home broadband direct, home-line.mjs); only where its launcher exists.
+$homeVbs  = Test-Path -LiteralPath (Join-Path $root 'task-home-line.vbs') -PathType Leaf
+$homeLine = @($procs | Where-Object { $_.CommandLine -match 'home-line\.mjs' }).Count -gt 0
 
 $done = @()
 if (-not $server)   { Launch 'task-server.vbs';   $done += 'server' }
 if (-not $tunnel)   { Launch 'task-tunnel.vbs';   $done += 'tunnel' }
 if (-not $watchdog) { Launch 'task-watchdog.vbs'; $done += 'watchdog' }
 if ($hkVbs -and -not $hk) { Launch 'task-hk-tunnel.vbs'; $done += 'hk-tunnel' }
-L ("logon: launched [{0}]; already running: server={1} tunnel={2} watchdog={3} hk={4}" -f ($done -join ','), $server, $tunnel, $watchdog, $hk)
+if ($homeVbs -and -not $homeLine) { Launch 'task-home-line.vbs'; $done += 'home-line' }
+L ("logon: launched [{0}]; already running: server={1} tunnel={2} watchdog={3} hk={4} home={5}" -f ($done -join ','), $server, $tunnel, $watchdog, $hk, $homeLine)

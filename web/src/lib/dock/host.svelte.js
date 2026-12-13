@@ -137,7 +137,8 @@ export function createDockHost({ id, initialView = 'review', keys, sortable = nu
   function ensureMeta() {
     const ws = state.ws;
     if (!ws) return Promise.resolve(null);
-    if (state.meta && metaWs === ws && !metaInflight) return Promise.resolve(state.meta);
+    // 瞬时网络失败留下的 _err 兜底不短路，下次请求重新探测，避免工作区文件卡被永久锁死在失败态
+    if (state.meta && !state.meta._err && metaWs === ws && !metaInflight) return Promise.resolve(state.meta);
     if (metaInflight && metaWs === ws) return metaInflight;
     metaWs = ws;
     metaInflight = (async () => {
@@ -145,11 +146,13 @@ export function createDockHost({ id, initialView = 'review', keys, sortable = nu
       // 走 api.get 而不是裸 fetch：网络层失败要把直连切回隧道并亮离线态
       // gone = 服务端 404（工作空间目录已不在盘上）：如实说「文件夹不存在」
       let gone = false;
-      try { m = await api.get(`/api/claude/dock/meta?ws=${encodeURIComponent(ws)}`); } catch (e) { m = null; gone = e?.status === 404; }
-      if (!m) m = { rel: null, git: false, branch: null, worktree: false, shell: false, gone };
+      let netErr = false;
+      try { m = await api.get(`/api/claude/dock/meta?ws=${encodeURIComponent(ws)}`); }
+      catch (e) { m = null; gone = e?.status === 404; netErr = !gone; }
+      if (!m) m = { rel: null, git: false, branch: null, worktree: false, shell: false, gone, ...(netErr ? { _err: true } : {}) };
       // 拉取期间可能已切走工作空间——晚到的结果不许盖到新 ws 头上
       if (state.ws === ws) state.meta = m;
-      keepMeta(ws, m);
+      if (!netErr) keepMeta(ws, m);
       metaInflight = null;
       return m;
     })();

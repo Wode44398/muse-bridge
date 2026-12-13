@@ -7,7 +7,9 @@
 
 import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
-import { INTERNAL_IDENTITY, userIdentity } from '../runtime/identity.mjs';
+import { INTERNAL_IDENTITY } from '../runtime/identity.mjs';
+// identityOfCtx 挪到 runtime/identity.mjs（runtime 里的会话协作也要用，免得 runtime 反向依赖 agent-api），这里转导出，老调用方不变
+export { identityOfCtx } from '../runtime/identity.mjs';
 
 let router = null;
 // 只收真路由器：agent-api 作为内置插件启用时拿到的 ctx.router 是插件宿主的记账版（只有 on / use / prefix），
@@ -121,17 +123,6 @@ export function internalRequest(identity, method, url, body = null, { headers = 
     // 非 SSE 的错误码（4xx/5xx JSON 或纯文本）要等 end；SSE 头一出来就看帧
     Promise.resolve(router.dispatch(req, res)).catch(() => finish({ error: true }));
   });
-}
-
-// 把 ctx 还原成身份（MCP 那条路没有请求可认，只有 ctx）。主机身份照原样；账号从账号库现拼（停用的拿不到）。
-export function identityOfCtx(ctx) {
-  if (!ctx) return null;
-  if (ctx.kind === 'admin') return { kind: 'admin', user: null };
-  if (ctx.kind === 'user') {
-    const id = userIdentity(ctx.user);
-    return id ? { ...id, sid: ctx.sid || '', loginAt: ctx.loginAt || 0 } : null;
-  }
-  return null;
 }
 
 // 统一的「路由回了错」→ OpError 消息：JSON 的 error / message 字段，或纯文本正文。

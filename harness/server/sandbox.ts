@@ -315,6 +315,7 @@ export class Sandbox {
     const view = new Sandbox(this.root, this.access);
     view.extraRead = this.extraRead;
     view.ownState = this.ownState;
+    view.collabWrite = this.collabWrite;
     view.realRootCache = this.realRootCache;
     const base = this.readGrants;
     view.readGrants = () => [...base(), ...dirs.map((d) => path.resolve(d))];
@@ -338,6 +339,37 @@ export class Sandbox {
     const own = this.ownState.dirs.find((d) => isInside(d, abs));
     if (own) return own;
     return this.ownState.fence.some((d) => isInside(d, abs)) ? null : undefined;
+  }
+
+  // 第 5 期：bridge 协作空间的共用记忆目录（collab-memory.ts collabWriteDirs）——工作区之外也能读能写，只放这一个目录；
+  // 凭据判定（按它当根）与受保护路径照旧，在越界判定之前放行。会话挂上取值函数（每次判定现问：配置推过来就生效）。
+  // 和 setOwnStateDirs 不是一回事：那是 dimensio 自己的记忆（另有 Write / Edit 白名单与 .history），这里不复用它。
+  private collabWrite: () => string[] = () => [];
+  private collabWriteKey = "";
+  private collabWriteAll: string[] = [];
+  setCollabWriteDirs(fn: () => string[]): void {
+    this.collabWrite = fn;
+    this.collabWriteKey = "";
+  }
+  private collabWriteDir(abs: string): string | undefined {
+    let dirs: string[];
+    try {
+      dirs = this.collabWrite();
+    } catch {
+      return undefined;
+    }
+    if (!dirs.length) return undefined;
+    const key = dirs.join("\0");
+    if (key !== this.collabWriteKey) {
+      // 目录本身在链接后面（或临时目录的 8.3 短名）时真实落点也算（同 setOwnStateDirs）
+      this.collabWriteAll = dirs.flatMap((d) => {
+        const a = path.resolve(d);
+        const real = realOrNearest(a);
+        return real && fold(real) !== fold(a) ? [a, real] : [a];
+      });
+      this.collabWriteKey = key;
+    }
+    return this.collabWriteAll.find((d) => isInside(d, abs));
   }
 
   private realRootCache: string | null = null;
@@ -379,6 +411,16 @@ export class Sandbox {
     const rel = path.relative(root, abs);
     const outside =
       rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel);
+    // 第 5 期：协作空间的共用记忆目录（工作区外）——读写都放，凭据判定按它当根、受保护路径与会话库写保护照旧
+    const collab = outside && !bypass ? this.collabWriteDir(abs) : undefined;
+    if (collab) {
+      const v = readVerdict(abs, collab);
+      if (v) throw new SandboxError(`${v}: ${p}${via}`);
+      if (opts.forWrite && PROTECTED_WRITE_RE.test(abs)) throw new SandboxError(`Refusing to write inside a protected path: ${p}${via}`);
+      const st = opts.forWrite ? protectedStateViolation(abs) : null;
+      if (st) throw new SandboxError(`${st}: ${p}${via}`);
+      return;
+    }
     // S4：凭据判定先于边界判定（名字 / 注册表 / bridge 配置 / 工作区外的密钥件与家目录点目录），
     // 这样模型拿到的是「密钥守卫」而不是「越界」，不会转头去切整机模式重试。
     const verdict = readVerdict(abs, root, { bypass });

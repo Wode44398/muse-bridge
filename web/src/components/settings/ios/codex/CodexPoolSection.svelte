@@ -15,20 +15,21 @@
     coolingText,
     usageRows,
     usageTone,
+    resetText,
     routeStrategies,
     optionLabel,
+    visibleCodexAccounts,
   } from '../../../../lib/codex/settings-logic.js';
 
   let { push } = $props();
 
   const svgOf = (name, w = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${SI[name] || ''}</svg>`;
 
-  const accounts = $derived(cx.pool?.accounts || []);
+  const accounts = $derived(visibleCodexAccounts(cx.pool?.accounts));
   const router = $derived(cx.pool?.router || null);
 
-  // 行尾的短状态：当前号写「使用中」，否则按 停用 > 登录中 > 未登录 > 撞线冷却 > 进程出错 取第一条
+  // 行尾的短状态（正常态「使用中 / 在跑」放在名字旁 .cur，留出整行宽度排两列用量条）
   function rowStatus(acc) {
-    if (acc.id === cx.pool?.activeId && !routerOn()) return { text: t('使用中'), tone: '' };
     if (acc.disabled) return { text: t('已停用'), tone: '' };
     if (acc.pending) return { text: t('登录中'), tone: '' };
     if (!acc.loggedIn) return { text: t('未登录'), tone: 'warn' };
@@ -36,12 +37,6 @@
     if (c) return { text: c, tone: 'warn' };
     if (acc.host?.state === 'error' || acc.host?.state === 'backoff') return { text: t('进程出错'), tone: 'err' };
     return null;
-  }
-  // 行下那一条用量：取用得最多的窗口（单窗口的号就是第一条）
-  function tightest(acc) {
-    const rows = usageRows(acc.limits);
-    if (!rows.length) return null;
-    return rows.reduce((m, r) => ((Number(r.usedPercent) || 0) > (Number(m.usedPercent) || 0) ? r : m), rows[0]);
   }
   const pct = (v) => Math.max(0, Math.round(Number(v) || 0));
 </script>
@@ -64,7 +59,7 @@
 <div class="ig">
   {#each accounts as acc (acc.id)}
     {@const st = rowStatus(acc)}
-    {@const u = tightest(acc)}
+    {@const rows = usageRows(acc.limits)}
     {@const plan = planLabel(acc.plan)}
     <!-- 第一次用时账号行晚到：从 0 长出来把下面平滑推开；有快照时跟着页面一起出现，不播 -->
     <button class="r acct-r" class:frozen={isFrozenNow(acc)} type="button" transition:grow onclick={() => push?.('cx:acct:' + acc.id, accLabel(acc))}>
@@ -74,20 +69,36 @@
             <span>{accLabel(acc)}</span>
             {#if plan}<span class="pill">{plan}</span>{/if}
             {#if acc.kind && acc.kind !== 'chatgpt' && kindLabel(acc.kind)}<span class="pill">{kindLabel(acc.kind)}</span>{/if}
-            {#if isFrozenNow(acc)}<FrozenTag {acc} skin="ios" />{/if}
+            {#if isFrozenNow(acc)}
+              <FrozenTag {acc} skin="ios" />
+            {:else if routerOn()}
+              {#if acc.host?.activeTurns > 0}<span class="cur">{t('在跑 {n} 轮', { n: acc.host.activeTurns })}</span>{/if}
+            {:else if acc.id === cx.pool?.activeId && !acc.disabled}
+              <span class="cur">{t('使用中')}</span>
+            {/if}
           </span>
-          {#if !u && acc.limits === undefined && cx.usageBusy}
-            <!-- 额度还在路上（总线推来的号池不带额度）：先按到齐后的样子占一格，回来只是数字填进去，行高不变 -->
+          {#if !rows.length && acc.limits === undefined && cx.usageBusy}
+            <!-- 额度还在路上（总线推来的号池不带额度）：先按到齐后的样子占两格（5 小时 / 每周），回来只是数字填进去，行高不变 -->
             <span class="mini cx-mini" aria-hidden="true">
-              <span class="mini-m pend"><span class="mini-h">&nbsp;<b>—</b></span><span class="mini-bar"><i style:width="0%"></i></span></span>
+              {#each [t('5 小时'), t('每周')] as name (name)}
+                <span class="mini-m pend">
+                  <span class="mini-h"><span class="mini-l">{name}</span><b>—</b></span>
+                  <span class="mini-bar"><i style:width="0%"></i></span>
+                  <span class="mini-r">&nbsp;</span>
+                </span>
+              {/each}
             </span>
-          {:else if u}
-            {@const tone = usageTone(u.usedPercent)}
+          {:else if rows.length}
             <span class="mini cx-mini">
-              <span class="mini-m">
-                <span class="mini-h">{u.name}<b class={tone}>{pct(u.usedPercent)}%</b></span>
-                <span class="mini-bar"><i class={tone} style:width="{Math.min(100, pct(u.usedPercent))}%"></i></span>
-              </span>
+              {#each rows as r (r.key)}
+                {@const tone = usageTone(r.usedPercent)}
+                {@const p = pct(r.usedPercent)}
+                <span class="mini-m">
+                  <span class="mini-h"><span class="mini-l">{r.name}</span><b class={tone}>{p}%</b></span>
+                  <span class="mini-bar"><i class={tone} style:width="{Math.min(100, p)}%"></i></span>
+                  <span class="mini-r">{resetText(r.resetsAt)}</span>
+                </span>
+              {/each}
             </span>
           {/if}
         </span>
@@ -110,7 +121,10 @@
   <div class="ig">
     <div class="r">
       <span class="r-main">
-        <span class="r-tx">{t('额度用尽自动换号')}</span>
+        <span class="r-tx">
+          {t('额度用尽自动换号')}
+          {#if accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}
+        </span>
         <Toggle
           checked={routerOn()}
           disabled={!router || cx.busy === 'router'}
@@ -147,7 +161,16 @@
 <style>
   @import '../kit.css';
   .mini.cx-mini {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: 220px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
+  .mini-l {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mini.cx-mini .mini-h b {
+    flex: none;
   }
 </style>

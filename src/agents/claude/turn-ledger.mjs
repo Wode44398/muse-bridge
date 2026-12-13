@@ -43,6 +43,15 @@ export function newGen(run, userText, src, sid, atts) {
     done: false,
     startedAt: Date.now(), // boundary for reattach: transcript msgs at/after this belong to this in-flight turn
     settled: new Promise((r) => { run.settleGen = r; }),
+    // 协作在跑表（src/collab/claude-driver.mjs）：这一轮的工作目录，与一个现取本体状态的探针（悬停 / 型号 / 后台任务电平）。
+    // 只是挂个引用，热路径上不做任何事；最近一步由 frames.mjs 经 collab/step.mjs 记到 collabStep 上。
+    collabCwd: (run.plan && run.plan.ctx && run.plan.ctx.cwd) || '',
+    collabProbe: () => ({
+      held: !!(run.heldResult && !run.doneEmitted),
+      model: run.runModel || (run.plan && run.plan.model) || '',
+      bgTasks: run.bgTasks,
+      cutShells: run.cutShells,
+    }),
   });
 }
 

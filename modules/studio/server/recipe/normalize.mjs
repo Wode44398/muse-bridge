@@ -10,7 +10,7 @@
 //   result:  { from?: submit|poll（默认有 poll 就 poll）, url?: '$.路径' | b64?: '$.路径' | binary?: true（响应本身就是文件）
 //              | download?: { method?, path? | url?, query?, headers? }, mime?: 'video/mp4' },
 //   params?: [{ key, label?, type: enum|number|bool|text|json, options?, min?, max?, step?, default?, desc?, group? }],
-//   inputs?: { images?: { max, roles: [edit|ref|first|last] }, audio?: { max }, video?: { max } },
+//   inputs?: { images?: { max ≤64, roles: [edit|ref|first|last] }, audio?: { max ≤16 }, video?: { max ≤16 } },
 //   auth?:   { header?: 'X-Token', prefix?: 'Bearer ' } | { query: 'key' } | { none: true }（不写 = 用服务的鉴权方式）,
 //   etaSec?, note?
 // }
@@ -160,6 +160,10 @@ function cleanParam(p, i, seen) {
   return out;
 }
 
+// 多参考视频模型（如 Happywan）一次收 50 张参考图、10 段音频，上限留出余量；
+// 再往上卡的是 jobs.mjs 的件数与总字节上限，不在这里。
+const INPUT_CAP = { images: 64, audio: 16, video: 16 };
+
 function cleanInputs(v) {
   if (v === undefined) return undefined;
   if (!isObj(v)) throw bad('inputs 要是对象');
@@ -169,9 +173,9 @@ function cleanInputs(v) {
     if (!isObj(v.images)) throw bad('inputs.images 要是 { max, roles }');
     const roles = (Array.isArray(v.images.roles) ? v.images.roles : ['ref']).map(String);
     if (!roles.length || !roles.every((r) => IMAGE_ROLES.includes(r))) throw bad(`inputs.images.roles 只能是 ${IMAGE_ROLES.join(' / ')}`);
-    out.images = { max: num(v.images.max ?? 1, 1, 16, 'inputs.images.max'), roles: [...new Set(roles)] };
+    out.images = { max: num(v.images.max ?? 1, 1, INPUT_CAP.images, 'inputs.images.max'), roles: [...new Set(roles)] };
   }
-  for (const k of ['audio', 'video']) if (v[k] !== undefined) out[k] = { max: num(isObj(v[k]) ? v[k].max ?? 1 : v[k], 1, 8, `inputs.${k}.max`) };
+  for (const k of ['audio', 'video']) if (v[k] !== undefined) out[k] = { max: num(isObj(v[k]) ? v[k].max ?? 1 : v[k], 1, INPUT_CAP[k], `inputs.${k}.max`) };
   return out;
 }
 

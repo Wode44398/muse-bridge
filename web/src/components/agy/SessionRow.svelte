@@ -3,6 +3,7 @@
   // 以及拖放引用对话（鼠标 HTML5 拖拽 / 触屏长按拿起，拖进输入栏或另一条会话松手即可引用）。
   // 菜单：收藏 / 重命名 / 隐藏（可恢复）/ 删除（彻底删除、不可恢复，点两次确认，同 Claude 侧栏）。
   // gutter：所在文件夹带插件外观（共用文件夹）时，标题对齐 26px 身份栏那根竖线；by = 'claude' 时身份栏里画 Claude 的小头像（谁开的）。
+  // origin：会话协作里开这一条的那个会话（数据是 /api/collab/family，不靠插件）；有它就画那一家的标志，优先于插件的 by。
   import {
     agy,
     openAgySession,
@@ -27,6 +28,11 @@
   import { pointer } from '../../lib/layout.svelte.js';
   import { t } from '../../lib/i18n.js';
   import AgyPeerDuo from './AgyPeerDuo.svelte';
+  import CollabAgentMark from '../CollabAgentMark.svelte';
+  import AwayTag from '../collab/inpage/AwayTag.svelte';
+  import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 标题放不下：右缘渐隐，不出省略号
+  import { originText, relayTitle } from '../../lib/collabRelayText.js';
+  import { agyIsDark } from '../../lib/agy/theme-toggle.js';
 
   const {
     item,
@@ -41,7 +47,11 @@
     onCloseMenu,
     gutter = false,
     by = '',
+    // 会话协作里谁开的这一条（GET /api/collab/family）：{ agent, sessionId } | null；originTitle = 开它的那条会话的标题（拿得到才有）
+    origin = null,
+    originTitle = '',
   } = $props();
+  const originLabel = $derived(origin ? originText(origin, originTitle) : '');
 
   let editing = $state(false);
   let delConfirm = $state(false);
@@ -55,9 +65,10 @@
   let rowHover = $state(false);
   let touchLifted = $state(false);
 
-  const rowTitle = $derived(item.title || t('未命名对话'));
+  // 转来的消息开的会话、标题还是那条消息的开头（转发前缀 + 信封）时只显示正文
+  const rowTitle = $derived(relayTitle(item.title) || t('未命名对话'));
   const mouseDnd = $derived(pointer.fine && !editing);
-  const lifted = $derived((agySideDrag.kind === 'session' && agySideDrag.id === item.sessionId) || touchLifted);
+  const lifted = $derived((agySideDrag.kind === 'session' && agySideDrag.id === item.sessionId) || (touchLifted && drag.moved));
   const dropKey = $derived('agy-sess:' + item.sessionId);
 
   $effect(() => { if (!drag.on && touchLifted) touchLifted = false; });
@@ -65,7 +76,7 @@
   const hold = makeHold();
   function onRowPointerDown(ev) {
     if (ev.pointerType === 'mouse' || editing) return;
-    if (ev.target?.closest?.('.sb-more-btn, .sb-menu, .sb-swipe-acts')) return;
+    if (ev.target?.closest?.('.sb-more-btn, .sb-menu, .sb-swipe-acts, .co-aw')) return;
     hold.arm(ev, (f) => {
       const ok = beginDrag(
         { type: AGY_CHAT_REF, id: item.sessionId, name: rowTitle, cwd: item.cwd || '' },
@@ -76,7 +87,8 @@
           pointerType: f.pointerType,
           sourceEl: f.el,
           ghost: { name: rowTitle, iconHtml: CHAT_GHOST_IC },
-          onStay: () => { onToggleMenu?.(); },
+          // 原地松手 = 菜单（触屏上 ⋯ 不出，菜单只靠这里）：往上还是往下开照这一行在列表里的位置算
+          onStay: () => { openUpward = upFrom(f.el); onToggleMenu?.(); },
         },
       );
       if (ok) touchLifted = true;
@@ -151,17 +163,15 @@
     if (next) await renameAgySession(item.sessionId, next);
   }
 
+  // 菜单往上开：这一处离列表底边不到 150px
+  function upFrom(el) {
+    const scroller = el?.closest?.('.sb-list');
+    if (!el || !scroller) return false;
+    return scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom < 150;
+  }
   function handleMoreClick(ev) {
     ev.stopPropagation();
-    const btn = ev.currentTarget;
-    const scroller = btn?.closest?.('.sb-list');
-    if (btn && scroller) {
-      const br = btn.getBoundingClientRect();
-      const sr = scroller.getBoundingClientRect();
-      openUpward = sr.bottom - br.bottom < 150;
-    } else {
-      openUpward = false;
-    }
+    openUpward = upFrom(ev.currentTarget);
     onToggleMenu?.();
   }
 
@@ -209,6 +219,7 @@
     <div
       class="sb-item"
       class:active={isCurrent}
+      class:menu-on={menuOpen}
       class:lifted
       class:drop-quote={rowHover || drag.overKey === dropKey}
       draggable={mouseDnd}
@@ -229,18 +240,24 @@
         class:gutter
         onclick={() => openAgySession(item.sessionId)}
       >
-        {#if gutter && by === 'claude'}
+        {#if origin}
+          <!-- 谁开的（会话协作的父子关系）：共用文件夹里落在身份栏，其余放在标题前面；Claude 用 Clawd -->
+          <span class={gutter ? 'og' : 'og-i'} title={originLabel} role="img" aria-label={originLabel}><CollabAgentMark agent={origin.agent} size={13} dark={agyIsDark()} /></span>
+        {:else if gutter && by === 'claude'}
           <span class="og" title={t('Claude 开的对话')}><AgyPeerDuo peers={['claude']} size={13} cut="var(--ag-box)" /></span>
         {/if}
         {#if pending}
-          <span class="wait-dot" title={pending === 'question' ? t('在等你回答') : t('需要你批准')} aria-label={pending === 'question' ? t('在等你回答') : t('需要你批准')}></span>
+          <span class="wait-dot" title={pending === 'question' ? t('待回复') : t('待批准')} aria-label={pending === 'question' ? t('待回复') : t('待批准')}></span>
         {:else if isLive}
           <span class="live-dot" aria-label={t('运行中')}></span>
         {:else if bgWait}
           <span class="bg-ring" title={t('后台还在跑')} aria-label={t('后台还在跑')}></span>
         {/if}
-        <span class="stitle">{rowTitle}</span>
+        <span class="stitle" use:fadeOverflow>{rowTitle}</span>
       </button>
+
+      <!-- 属于别处的工作组（别的协作空间派到这里来的成员）：组环 + 组所在的工作空间，点开看整组（维护者 12-10） -->
+      <AwayTag agent="agy" sessionId={item.sessionId} dark={agyIsDark()} onopen={(id) => openAgySession(id)} />
 
       <button
         type="button"
@@ -355,6 +372,7 @@
     display: grid;
     place-items: center;
   }
+  .og-i { flex: none; display: inline-flex; align-items: center; }
   .sb-item.active .sb-item-main {
     color: var(--ag-on);
   }
@@ -394,30 +412,50 @@
     background: var(--ag-warn);
     flex: none;
   }
+  /* 标题：放不下时右缘渐隐（lib/fadeOverflow.js），不出省略号 */
   .stitle {
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     flex: 1;
   }
+  /* 行尾让位（维护者 12-11）：标题框停在挡住它的那枚图形的笔画前 4px，行尾图标对齐一列（中心离行尾 17：⋯、文件夹行的「＋」、工作组的展开箭头）。
+     ⋯ 不再隐形地占着一格（原来平时也空着 30px，标题离行尾 34）：浮在行尾，悬停 / 选中 / 菜单开着时淡进来，
+     标题框的右内边距同时 4 → 27（⋯ 的三个点笔画左缘离行尾约 23）。
+     带「属于别处的工作组」标记的行不收：标记紧跟标题（离组环 4px），⋯ 出来时标记往左让 */
+  .sb-item-main { transition: padding-right .18s cubic-bezier(.165, .84, .44, 1); }
+  .sb-item:not(:has(> :global(.co-aw))):is(:hover, .active, .menu-on, :has(:focus-visible)) .sb-item-main { padding-right: 27px; }
+  .sb-item > :global(.co-aw) { margin: 0 4px 0 -5px; transition: margin-right .18s cubic-bezier(.165, .84, .44, 1), background-color .15s, color .15s; }
+  .sb-item:is(:hover, .active, .menu-on, :has(:focus-visible)) > :global(.co-aw) { margin-right: 32px; }
   .sb-more-btn {
+    position: absolute;
+    right: 4px;
+    top: 50%;
     width: 26px;
     height: 26px;
-    margin-right: 4px;
+    margin-top: -13px;
     border-radius: 7px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--ag-on-faint);
     opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s ease;
   }
   .sb-item:hover .sb-more-btn,
-  .sb-item.active .sb-more-btn {
+  .sb-item.active .sb-more-btn,
+  .sb-item.menu-on .sb-more-btn,
+  .sb-item:has(:focus-visible) .sb-more-btn {
     opacity: 1;
+    pointer-events: auto;
   }
+  /* 触屏（维护者 12-10）：不出 ⋯，菜单只靠长按原地松手（onRowPointerDown 的 onStay）——标题吃满整行，也不用让位 */
   @media (pointer: coarse) {
-    .sb-more-btn { opacity: 1; }
+    .sb-more-btn { display: none; }
+    .sb-item:is(:hover, .active, .menu-on, :has(:focus-visible)) .sb-item-main { padding-right: 4px; }
+    .sb-item:is(:hover, .active, .menu-on, :has(:focus-visible)) > :global(.co-aw) { margin-right: 4px; }
   }
+  @media (prefers-reduced-motion: reduce) { .sb-item-main, .sb-item > :global(.co-aw) { transition: none; } }
   .sb-more-btn:hover { background: var(--ag-hover); color: var(--ag-on); }
   .sb-more-btn .msr { font-size: 18px; }
 

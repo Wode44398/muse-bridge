@@ -98,6 +98,9 @@ node scripts/server/migrate/export.mjs --out <导出目录>
 
 - 先加 `--dry-run` 看一遍会带什么、多大。数据根不对时，脚本会提示找不到可读的 `config.json`。
 - 媒体与上传（uploads、genmedia、Gemini 记录、分享空间、dimensio 工作区文件……）加 `--media` 才带。
+- 账号数据目录单独配过（`systemDir` / `BRIDGE_SYSTEM_DIR`）时，导出的是它，旧的 `<usersRoot>/_system`（当初迁出时留下的过期副本）不导出。
+  位置依次取 `--system-dir`、环境变量 `BRIDGE_SYSTEM_DIR`、`config.json` 的 `systemDir`、旧目录里的迁出标记 `MOVED-TO.json`；
+  只配在服务的环境变量里、又找不到标记时，用 `--system-dir` 显式给出。
 - 以前用独立中继登记过设备的，加 `--relay-devices <中继的 devices.json>`，已登记的老客户端不用重配。
 - 输出末尾会列出**有未提交改动**和**没有远端**的工作区仓库：先提交、推到远端，否则新机器上 clone 不到。
 
@@ -170,7 +173,8 @@ node scripts/server/migrate/import.mjs --from <导出目录> --vault <工作区>
 
 导入的规则：
 
-- 默认映射：老数据根 → 这台的数据根，老 `usersRoot` → `<数据根>/users`（`--users-root` 改），老 `vaultPath` → `--vault`，
+- 默认映射：老数据根 → 这台的数据根，老 `usersRoot` → `<数据根>/users`（`--users-root` 改），
+  老机器单独配过的账号数据目录 `systemDir` → `<usersRoot>/_system`（`--system-dir` 改），老 `vaultPath` → `--vault`，
   老 `~/.claude` / `~/.codex` → 这台的，老用户主目录 → 这台运行脚本的用户的主目录。别的位置用 `--map 旧前缀=新前缀` 补。
 - 落地只增不删，已有文件不覆盖。`config.json` 若是安装或首次启动生成的那份，加 `--force` 用老的（令牌、账号、各家 key 都沿用），
   或手动把需要的字段合过去。

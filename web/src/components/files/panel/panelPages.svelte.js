@@ -13,6 +13,7 @@ import { nativeWorkspaceList } from '../../../lib/nativeDesktop.js';
 import { filterFilesByName } from '../../../lib/files-business.js';
 import { ROOT_LIST_KEY, forgetRoot, recallRoot, recallRootMeta, rememberRoot, rememberRootMeta } from '../../../lib/files/lastSeen.js';
 import M from '../../../lib/files/wsMotion.js';
+import { MOVE_TOL } from '../../../lib/dragdrop.svelte.js';
 import { foldOpen, ghostOut, revealBlocks } from './panelFx.js';
 import { isHid } from './panelLook.js';
 import { chainOf, planNav } from './panelStack.js';
@@ -86,7 +87,7 @@ export class PageModel {
     if (this.segs.length || this.q || P.readonly || P.wsPick || P.atPcLoc || P.pcLocal || this.isHome) return [];
     return [...this.files].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)).slice(0, 8);
   });
-  gridOn = $derived(!this.#P.wsPick && !this.isHome);
+  gridOn = $derived(!this.isHome);
   albumDir = $derived(this.gridOn && isAlbumDir(this.segs.length ? this.title : '', this.items));
   viewMode = $derived(this.gridOn ? viewFor(this.#P.viewPrefs, this.albumDir) : 'list');
   isEmpty = $derived(!this.loading && !this.skel && !(this.isTop && this.#P.searchBusy) && !this.showFolders.length && !this.showFiles.length);
@@ -102,6 +103,10 @@ export function createPanelPages(P) {
   let stack = $state([]);
   let leaving = $state([]);            // 正在退场的页（还画着）：{ pg, over }——over＝盖在新页上面（推出）/ 垫在底下（换位置）
   let busy = $state(false);            // 横拖返回的收尾还没落定：这会儿不接新的导航
+  // 系统返回能退到的最浅一层（深度从 1 数起）。落位那一下（头一次进来、换位置）定在落点；之后往里走不动它，
+  // 往外退到比它还浅就跟着变浅。于是返回键只把人自己往里走的那几步退回去，不会把人带到比进来的地方更上面——
+  // 工作区里的文件卡落在会话目录，再往上是整块盘；那是屏幕上「上一级」钮的事，不是返回键的事。
+  let base = $state(1);
   const top = $derived(stack[stack.length - 1] || null);
   const under = $derived(stack.length > 1 ? stack[stack.length - 2] : null);
   // 挂着的页，自下而上：垫底退场的、栈顶下面那页、栈顶、盖着退场的
@@ -154,6 +159,7 @@ export function createPanelPages(P) {
       const out = old, tgt = cur[c - 1];
       leaving.push({ pg: out, over: true }); out.leaving = true;
       stack.splice(c);
+      if (stack.length < base) base = stack.length;
       flush();
       rest(tgt, 'top');
       if (anim && live(out)) {
@@ -166,6 +172,8 @@ export function createPanelPages(P) {
       const next = want.map((w, i) => (i < c ? cur[i] : mkPage(w.path, w.kind)));
       if (anim) for (const pg of olds.slice(-2)) if (!next.includes(pg)) { pg.leaving = true; leaving.push({ pg, over: false }); }
       stack = next;
+      // 同一个位置里跳到旁支：退到两边共同的那一层为止；换了位置 / 头一次落位：落点就是底
+      base = c > 0 ? Math.min(base, c) : next.length;
       flush();
       const np = top;
       rest(np, 'top');
@@ -186,6 +194,8 @@ export function createPanelPages(P) {
   // 乐观导航：页先推进来——缓存命中立即是上次的内容，网络退到后面对账；没缓存才等，等久了才出骨架。
   // 同一页的刷新（agent 改了文件、写操作后对账）保留现有内容，变了的走 FLIP，不清屏不回顶。
   const sameList = (a, b) => a.length === b.length && a.every((x, i) => x.name === b[i].name && x.mtime === b[i].mtime && x.size === b[i].size && !!x.isDir === !!b[i].isDir && x.linkType === b[i].linkType);
+  let lastCloudLoadAt = 0;
+  let lastCloudLoadFailed = false;
   async function fetchPage(pg, { quiet = false } = {}) {
     if (!pg || pg.kind !== 'dir') return;
     const my = ++pg.seq, p = pg.path, key = pg.lk;
@@ -215,12 +225,14 @@ export function createPanelPages(P) {
       if (my !== pg.seq) return;   // 已被更新的请求替代：结果只进缓存不上屏
       await settleSkel(pg);
       if (my !== pg.seq) return;
+      if (!P.desktopNative && !P.isLocal) { lastCloudLoadAt = Date.now(); lastCloudLoadFailed = false; }
       apply(pg, r.items || [], meta);
       if (P.desktopNative) P.hydrateDesktopThumbs(pg.items, P.desktopLocationId, false, pg);
     } catch (e) {
       // 断网 / 超时不动快照；只有确定打不开了（没登录 / 没权限 / 不存在）才作废，下次冷开别再先画它
       if (key === ROOT_LIST_KEY && [401, 403, 404].includes(e?.status)) forgetRoot();
       if (my !== pg.seq) return;
+      if (!P.desktopNative && !P.isLocal) lastCloudLoadFailed = true;
       await settleSkel(pg);
       const why = e?.name === 'AbortError' ? t('加载超时')
         : tr(e.body?.error || '') || (e.status === 404 ? t('这个文件夹不存在（可能已被移走或删除）') : e.status === 403 ? t('没有权限打开这个文件夹') : '') || tr(e.message || '');
@@ -453,6 +465,7 @@ export function createPanelPages(P) {
         const tgt = g.under;
         if (tgt.kind === 'pchome') P.onPcHome?.();
         stack.pop();
+        if (stack.length < base) base = stack.length;
         flush();
         rest(tgt, 'top');
         if (under) { rest(under, 'under'); ensure(under); }
@@ -512,7 +525,9 @@ export function createPanelPages(P) {
       if (!tch) return;
       const dy = e.touches[0].clientY - tch.y, dx = e.touches[0].clientX - tch.x;
       if (!tch.on) {
-        if (sc.scrollTop > 0 || dy <= 4 || Math.abs(dx) > Math.abs(dy) || pg.refreshing) return;
+        // 门槛不能低于按住的抖动容忍（MOVE_TOL）：列表在顶上时，按住文件不动的那几百毫秒里手指往下溜个四五像素是常事，
+        // 下拉刷新先接手就把这次长按掐掉了（拿不起来）。超过 MOVE_TOL 时按住那边已经自己作罢，这里再接
+        if (sc.scrollTop > 0 || dy <= MOVE_TOL + 1 || Math.abs(dx) > Math.abs(dy) || pg.refreshing) return;
         tch.on = true; tch.y0 = e.touches[0].clientY - (tch.base ? tch.base * 2 : 0);
         P.cancelPress?.();
       }
@@ -545,6 +560,9 @@ export function createPanelPages(P) {
     get top() { return top; },
     get under() { return under; },
     get navBusy() { return busy; },
+    get base() { return base; },
+    /** 接着上一次的现场重挂时用：人已经往里走了 n 层 */
+    get walked() { return (n) => { base = Math.max(1, Math.min(stack.length, stack.length - Math.max(0, n | 0))); }; },
     get listKey() { return listKey; },
     get load() { return load; },
     get reset() { return reset; },
@@ -560,5 +578,7 @@ export function createPanelPages(P) {
     get backEnd() { return backEnd; },
     get pageMount() { return pageMount; },
     get whenIdle() { return () => tick(); },
+    get lastCloudLoadAt() { return lastCloudLoadAt; },
+    get lastCloudLoadFailed() { return lastCloudLoadFailed; },
   };
 }

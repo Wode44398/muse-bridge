@@ -19,6 +19,7 @@ import { isWakePrompt } from './wake-prompt.mjs';
 import { extractUserRequestText } from './user-media.mjs';
 import { hasActiveSwarm, listSwarmMemberNodes, readSwarmSummary } from './swarm.mjs';
 import { agyProcessEpoch } from './proc-epoch.mjs';
+import { bridgeCallView } from './mcp/call-mcp-tool.mjs';
 
 const ID_RE = /^[0-9a-f-]{8,64}$/i;
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
@@ -116,6 +117,12 @@ function clip(str, n = 200) {
 function clipLine(str, n = 140) {
   const s = String(str ?? '').replace(/\s+/g, ' ').trim();
   return s.length > n ? s.slice(0, n) + '…' : s;
+}
+
+// 一次工具调用的名字与参数；经 call_mcp_tool 调 bridge 工具的还原成直调（同 events.mjs normalizeToolCall）
+function toolCallOf(tc) {
+  const v = bridgeCallView(String(tc.name), parseArgs(tc.args));
+  return { name: String(v.name), args: v.args };
 }
 
 function parseArgs(raw) {
@@ -618,11 +625,11 @@ function summarizeTranscriptFile(file) {
         for (const tc of o.tool_calls) {
           if (!tc || !tc.name) continue;
           res.toolCallsCount++;
-          const args = parseArgs(tc.args);
-          pendingCalls.push({ name: String(tc.name), args });
+          const { name, args } = toolCallOf(tc);
+          pendingCalls.push({ name, args });
           lastToolRef = {
-            name: String(tc.name),
-            summary: toolQuickSummary(tc.name, args),
+            name,
+            summary: toolQuickSummary(name, args),
             status: 'running',
             at,
           };
@@ -781,8 +788,7 @@ export function stepsToAcpUpdates(steps = [], sessionId = '', {
         step.tool_calls.forEach((tc, ti) => {
           if (!tc || !tc.name) return;
           const toolCallId = `disk_${idx}_${ti}`;
-          const name = String(tc.name);
-          const args = parseArgs(tc.args);
+          const { name, args } = toolCallOf(tc);
           const kind = inferToolKind(name);
           const title = String(args.toolSummary || name);
           const locPath = args.Path || args.path || args.AbsolutePath || args.TargetFile || '';
@@ -1360,13 +1366,13 @@ export function readSubagentTranscript(dataDir, rootSessionId, targetAgentId, { 
         const tools = [];
         o.tool_calls.forEach((tc, ti) => {
           if (!tc || !tc.name) return;
-          const args = parseArgs(tc.args);
+          const { name, args } = toolCallOf(tc);
           const item = {
             id: `${stepIndex}:${ti}`,
-            name: String(tc.name),
-            kind: inferToolKind(tc.name),
+            name,
+            kind: inferToolKind(name),
             args,
-            summary: toolQuickSummary(tc.name, args),
+            summary: toolQuickSummary(name, args),
             status: 'in_progress',
             output: '',
             error: '',

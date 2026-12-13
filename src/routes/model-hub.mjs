@@ -48,6 +48,7 @@ import { hubOverview, exportDimensioProvider } from '../runtime/model-hub/overvi
 import { fetchLineModels, testLine } from '../runtime/model-hub/probe.mjs';
 import { readServiceBalance } from '../runtime/model-hub/balance.mjs';
 import { registerChatgptRoutes } from './model-hub-chatgpt.mjs';
+import { registerModelHubSearchRoutes } from './model-hub-search.mjs';
 
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
@@ -100,6 +101,7 @@ export function registerModelHubRoutes(router, { identify }) {
 
   post('/api/model-hub/detect', (b) => detectHub(b));
   registerChatgptRoutes(post);   // ChatGPT 订阅的登录与建服务（model-hub-chatgpt.mjs）
+  registerModelHubSearchRoutes(router, { guard, post, json, sendError });   // 搜索资源与统一搜索路由（model-hub-search.mjs）
   post('/api/model-hub/catalog/add', (b) => catalogAddAndProbe(id(b), b.model));
   post('/api/model-hub/model/probe', (b) => probeHubModel(id(b), String(b.model || ''), String(b.lineId || '')));
   post('/api/model-hub/create', (b) => {

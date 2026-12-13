@@ -18,6 +18,34 @@ export function spring(bounce = 0.15, dur = 0.55, n = 56) {
   return `linear(${out.join(',')})`;
 }
 
+/**
+ * cubic-bezier 的数值版：返回 t∈[0,1] → 进度。采样关键帧时用（一条 WAAPI 动画里位置、大小各走各的曲线）。
+ * 牛顿法解 x(u)=t，导数太小或跑出 [0,1] 就退回二分。
+ */
+export function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (u) => ((ax * u + bx) * u + cx) * u;
+  const sy = (u) => ((ay * u + by) * u + cy) * u;
+  const dx = (u) => (3 * ax * u + 2 * bx) * u + cx;
+  return (t) => {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    let u = t;
+    for (let i = 0; i < 8; i++) {
+      const e = sx(u) - t, d = dx(u);
+      if (Math.abs(e) < 1e-6) return sy(u);
+      if (Math.abs(d) < 1e-6) break;
+      u -= e / d;
+    }
+    if (!(u >= 0 && u <= 1) || Math.abs(sx(u) - t) > 1e-4) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 30; i++) { u = (lo + hi) / 2; if (sx(u) < t) lo = u; else hi = u; }
+    }
+    return sy(u);
+  };
+}
+
 export const EASE = {
   out: 'cubic-bezier(.23,1,.32,1)',
   in: 'cubic-bezier(.5,0,.9,.4)',

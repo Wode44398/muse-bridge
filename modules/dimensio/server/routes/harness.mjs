@@ -21,7 +21,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { existsSync, mkdirSync } from 'node:fs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
-import { PV_PUBLIC_DOMAIN, PORT as BRIDGE_PORT, ROOT, NATIVE_ROOT, VAULT, config, userRoot } from '@bridge/core/config/index.mjs';
+import { PV_PUBLIC_DOMAIN, PORT as BRIDGE_PORT, ROOT, NATIVE_ROOT, SYSTEM_DIR, VAULT, config, userRoot } from '@bridge/core/config/index.mjs';
 import { PROGRAM_ROOT } from '@bridge/core/runtime/paths.mjs';
 import { DESKTOP_HOST_FILE } from '@bridge/core/runtime/desktop-host.mjs';
 import { EXT_REGISTRY_FILE } from '@bridge/core/extensions.mjs';
@@ -36,6 +36,7 @@ import { harnessDir } from '../harness-dir.mjs';
 import { CORE_REGISTER_URL } from '@bridge/core/modules/core-resolve.mjs';
 import { agentEnabled } from '@bridge/core/runtime/agent-status.mjs';
 import { accountEvents } from '@bridge/core/runtime/account-lifecycle.mjs';
+import { dropDimensioRuns } from '../runtime/collab-live.mjs';   // 协作在跑表的缓存：子进程退出就清掉这个账号的
 
 // harness 位置见 harness-dir.mjs（仓库满配 = 程序目录的 harness/，离线包 = 扩展目录自带）。
 const HARNESS_DIR = harnessDir();
@@ -81,6 +82,9 @@ const adminWorkspaceDefault = (env) => {
 };
 // 管理员那份自定义服务目录：成员实例只读它，用管理员标了「共享给成员」的服务（harness/server/custom-providers.ts）。
 export const adminCustomProvidersDir = () => harnessItemPath('custom-providers', { env: adminDataEnv(), envFile: currentAdminEnvFile(), harnessDir: HARNESS_DIR });
+// 会话记录目录（设置 › 用量读各会话的用量账本，见 ../usage.mjs）：管理员实例按它的 .env / 数据目录推，成员 = 他自己的 .bridge/dimensio/sessions
+export const adminSessionsDir = () => harnessItemPath('sessions', { env: adminDataEnv(), envFile: currentAdminEnvFile(), harnessDir: HARNESS_DIR });
+export const tenantSessionsDir = (user) => tenantDirs(user).SESSIONS_DIR;
 // 可经环境变量覆盖：并行 worktree 各跑一份 bridge，就得各带一个 harness，不能共抢 8799。
 const HARNESS_PORT = Number(process.env.HARNESS_PORT || 8799);
 const HARNESS_HOST = '127.0.0.1';
@@ -117,6 +121,10 @@ function deviceEnv(userId = null) {
   };
 }
 
+// 实例起来了（这个 bridge 进程里第一次确认、或换了子进程）：协作那边（../collab.mjs）据此把协作配置推过去。key = 实例属主（ctx.key）
+let onInstanceUp = null;
+export function setInstanceUpHook(fn) { onInstanceUp = typeof fn === 'function' ? fn : null; }
+
 // ── 一个 harness 实例（管理员那个，或某个用户的）──────────────────────────────────
 class HarnessInstance {
   constructor({ key, port, token, env, ready = null }) {
@@ -130,6 +138,7 @@ class HarnessInstance {
     this.starting = null;          // in-flight ensure() promise (dedupe concurrent boots)
     this.lastUsed = Date.now();
     this.active = 0;               // 正在代理中的请求数（开着的 SSE 也算）——大于 0 就不回收
+    this.upSeen = -1;              // 上一次通报「起来了」时的 spawnedAt（换了子进程就再通报一次）
   }
   headers() { return { [INTERNAL_TOKEN_HEADER]: this.token }; }
   alive() { return this.child !== null; }
@@ -168,6 +177,7 @@ class HarnessInstance {
     c.on('exit', (code, sig) => {
       console.log(tag + 'child exited', code, sig || '');
       if (this.child === c) this.child = null;
+      try { dropDimensioRuns(this.key); } catch {}
     });
     this.child = c;
     this.spawnedAt = Date.now();
@@ -184,7 +194,11 @@ class HarnessInstance {
       childAgeMs: () => Date.now() - this.spawnedAt,
       spawn: () => { this.spawn(); },
       killChild: () => killTreeAndWait(this.child),
-    })).finally(() => { this.starting = null; });
+    })).then((up) => {
+      // 这个进程第一次确认它起来了、或者换了一个子进程：告诉协作那边推一次配置（../collab.mjs；钩子只排个定时器，不拖慢这里）
+      try { if (up && this.upSeen !== this.spawnedAt) { this.upSeen = this.spawnedAt; onInstanceUp?.(this.key); } } catch {}
+      return up;
+    }).finally(() => { this.starting = null; });
     return this.starting;
   }
 
@@ -336,9 +350,9 @@ function tenantEnv(user, port, token, { shell }) {
   const envFile = currentAdminEnvFile();
   // 管理员共享给成员的自定义服务（只读）：成员实例在服务端现取共享的那几条，Key 不出服务端、地址不下发。
   const sharedProviders = adminCustomProvidersDir();
-  // 不许碰的位置（命令里出现就拒）：bridge 的数据根 / 程序目录 / 用户根（自己的目录除外）/ 管理员工作区 / 管理员的自定义服务目录
-  //（通常已在前面几个里面；管理员用环境变量另指了位置时靠这一项）。
-  const deny = [ROOT, PROGRAM_ROOT, NATIVE_ROOT, VAULT, sharedProviders].filter(Boolean).join(path.delimiter);
+  // 不许碰的位置（命令里出现就拒）：bridge 的数据根 / 程序目录 / 用户根（自己的目录除外）/ 账号数据目录 / 管理员工作区 /
+  // 管理员的自定义服务目录（账号数据目录与自定义服务目录通常已在前面几个里面；部署者另指了位置时靠单列的这两项）。
+  const deny = [ROOT, PROGRAM_ROOT, NATIVE_ROOT, SYSTEM_DIR, VAULT, sharedProviders].filter(Boolean).join(path.delimiter);
   return {
     ...base,
     PORT: String(port),
@@ -462,8 +476,14 @@ function endTenant(key, why) {
 accountEvents.on('ended', (e) => { if (e && e.key) endTenant(e.key, e.reason === 'disabled' ? '账号已停用' : '账号已删除').catch(() => {}); });
 accountEvents.on('downgraded', (e) => { if (e && e.key) endTenant(e.key, '降为普通档').catch(() => {}); });
 
+// 每个账号最近一次用 dimensio 时的身份（协作配置的推送要按身份算「能派给哪几家、哪些协作空间」，推送由总线 / 实例起来触发、手上没有 ctx）
+const lastCtx = new Map();   // ctx.key → ctx
+/** 这个账号最近一次用 dimensio 时的 ctx（没见过 null）。 */
+export function lastCtxFor(key) { return lastCtx.get(key) || null; }
+
 // 档位变了（完全信任 ↔ 普通 = 有没有命令行）：旧实例按旧档位起的，下次请求前换一份。
 async function instanceFor(ctx) {
+  try { if (ctx && ctx.key && (ctx.kind === 'admin' || ctx.kind === 'user') && !ctx.snap) lastCtx.set(ctx.key, ctx); } catch {}
   if (ctx.kind !== 'user') return admin;
   const t = await tenantFor(ctx);
   if (t && t.shell !== !!ctx.shell && t.active === 0) {
@@ -533,7 +553,8 @@ export function upstreamRequest(reqHeaders, url, token = ADMIN_TOKEN) {
 // 剥掉它（STRIP_HEADERS），所以浏览器里的页面冒充不了「Claude 会话发来的消息」。
 const FAMILY_CALL_HEADER = 'x-dimensio-family-call';
 // routine / routine-status：定时任务用 dimensio 跑（核心 runtime/routines-runner.mjs；harness 那边是 routine-runs.ts）——同一把令牌、同一个头
-const FAMILY_OPS = new Set(['spawn', 'deliver', 'state', 'info', 'routine', 'routine-status']);
+// stop / config：协作第 3 期 S5c（停 bridge 那边父会话开的 dimensio 子会话；推协作配置，见 ../collab.mjs）
+const FAMILY_OPS = new Set(['spawn', 'deliver', 'state', 'info', 'routine', 'routine-status', 'stop', 'config']);
 export async function familyCall(ctx, op, body, timeoutMs = 30_000) {
   if (!FAMILY_OPS.has(op)) throw new Error('unknown family op: ' + op);
   if (!agentEnabled('dimensio') || !ctx || !ctx.allowDimensio) throw new Error('dimensio 没开，或这个账号没有 dimensio');
@@ -543,8 +564,11 @@ export async function familyCall(ctx, op, body, timeoutMs = 30_000) {
   if (!(await inst.ensure())) throw new Error('dimensio 没起来');
   inst.lastUsed = Date.now();
   const r = await inst.request('POST', '/api/family/' + op, body ?? {}, { timeoutMs, headers: { [FAMILY_CALL_HEADER]: '1' } });
-  if (!r.json || typeof r.json !== 'object') throw new Error(`dimensio 没答（${r.status ? 'HTTP ' + r.status : '连不上'}）`);
-  return r.json;   // { ok, ... }：拒收 / 关系不对是 4xx + { ok:false, error }
+  // 抛出去的错带结构化的 status（HTTP 状态码；连不上 / 超时为 0），调用方按它判（如 collab.mjs 认 404 = 老版本没有这个接口）
+  if (!r.json || typeof r.json !== 'object') throw Object.assign(new Error(`dimensio 没答（${r.status ? 'HTTP ' + r.status : '连不上'}）`), { status: r.status || 0 });
+  // { ok, ... }：拒收 / 关系不对是 4xx + { ok:false, error }。HTTP 状态码挂在不可枚举的 httpStatus 上（展开、序列化都不带，回复形状不变）
+  try { Object.defineProperty(r.json, 'httpStatus', { value: r.status || 0, enumerable: false }); } catch {}
+  return r.json;
 }
 
 // —— 子 agent 调用策略（设置 › dimensio › 子 agent 调用策略，核心 routes/dispatch.mjs 经 getModule('dimensio') 调）——
@@ -647,6 +671,24 @@ export async function busyRuns() {
     return runs || (r.json?.running ? 1 : 0);
   }));
   return counts.reduce((a, b) => a + b, 0);
+}
+
+// 协作在跑表（runtime/collab-live.mjs）对账用：各实例的属主键（= ctx.key）、是否在跑、此刻在跑哪些会话（问不到回 null）。
+export function collabInstances() {
+  return [admin, ...tenants.values()].map((t) => ({
+    key: t.key,
+    alive: t.alive(),
+    busyRuns: async () => {
+      const r = await t.request('GET', '/api/busy');
+      return r.ok && Array.isArray(r.json?.runs) ? r.json.runs.map((x) => String(x?.sessionId || '')).filter(Boolean) : null;
+    },
+  }));
+}
+
+// 协作驱动问项目表用：这个身份的实例（不拉起；没在跑回 null）。
+export function collabInstanceFor(ctx) {
+  const inst = !ctx ? null : ctx.kind === 'user' ? tenants.get(ctx.key) : ctx.kind === 'admin' ? admin : null;
+  return inst && inst.alive() ? inst : null;
 }
 
 // 控制台「重启服务」（runtime/service-control.mjs）用：同一套排空，但不替调用方退出进程。

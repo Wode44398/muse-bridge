@@ -1,12 +1,12 @@
 // 英文界面文案 · 会话消息通知（lib/notices.svelte.js、NoticeBanner、设置 › 通用 › 通知；键 = 中文原文，见 lib/i18n.js）
 export default {
   // 横幅 / 系统通知
-  '在等你回答': 'Waiting for your answer',
-  '想另开一个会话': 'Wants to start a new session',
-  '需要你批准': 'Needs your approval',
-  '计划等你批准': 'Plan awaiting approval',
+  '待回复': 'Awaiting reply',
+  '提议新开会话': 'Proposes a new session',
+  '待批准': 'Awaiting approval',
+  '计划待批准': 'Plan awaiting approval',
   '提醒': 'Reminder',
-  '这一轮没有跑完': 'This turn didn’t finish',
+  '这一轮未完成': 'This turn didn’t finish',
   '你有一条新消息': 'You have a new message',
   '定时任务「{name}」': 'Routine “{name}”',
   '现在': 'now',

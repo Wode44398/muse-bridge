@@ -74,18 +74,20 @@ Muse Bridge 会访问的网站和用途（`allow-sites` 不带参数时按当前
 | 网站 | 用途 |
 |---|---|
 | `api.anthropic.com` | Claude（装了 Claude Code 才有） |
-| `html.duckduckgo.com` | dimensio 联网搜索的备用搜索（装了 dimensio 才有） |
+| `html.duckduckgo.com` | 联网搜索的免 Key 兜底：模型中心「搜索资源」的默认搜索源，Claude、dimensio（和装了的 Antigravity、Codex）共用 |
 | `github.com`、`release-assets.githubusercontent.com` | 下载发布包、看门狗每 6 小时查一次新版本、bridge 的插件市场（官方和社区两栏） |
 | `registry.npmjs.org` | 安装和更新时下载 npm 依赖 |
 | `muse-bridge-feedback.huole8610.workers.dev` | Muse Bridge 项目自己的反馈中继（源码在仓库的 `feedback-worker/`），收问题报告并转成本项目的 GitHub Issue（第 8 节，用户同意了才发） |
 | 各家模型的接口网站（如 `api.deepseek.com`） | 模型中心里加了哪家的服务才有，以前写进 dimensio 的 key 对应的也算（4.5） |
 | `auth.openai.com`、`api.openai.com` | 模型中心里加了「ChatGPT 订阅」才有：登录与令牌续期、调 OpenAI 的模型（4.5） |
 | 自定义模型服务的地址 | 用户自己加的才有（第 6 节） |
+| 搜索服务的接口网站（如 `api.tavily.com`、`api.bochaai.com`、`api.exa.ai`） | 模型中心 › 搜索资源里加了、并启用着的搜索源才有（4.5）。「网页补抓」打开时还会去抓搜索结果里的网页，那些网站没法提前列出，用到时弹卡 |
 | `api.github.com` | 不在 `allow-sites` 的名单里：只有用户自己把写的插件「发布到社区」时才访问（登录 GitHub、提交拉取请求），用到时弹卡，批不批由用户在卡上自己定（2.0） |
 | Google 的接口（`oauth2.googleapis.com`、`aiplatform.googleapis.com` 等 4 个） | 打开了 Media Studio，或上传了 Google 云凭据才有（4.9） |
 | `antigravity.google`、`antigravity-cli-auto-updater-974169037036.us-central1.run.app`、`storage.googleapis.com` | 下载、安装 Google 的 Antigravity CLI，CLI 之后也从这里自动更新（选了 Antigravity 才有，4.10） |
 | `daily-cloudcode-pa.googleapis.com`、`cloudcode-pa.googleapis.com`、`oauth2.googleapis.com`、`www.googleapis.com` | Antigravity 的对话、Google 登录令牌续期和账号信息（选了 Antigravity 才有，4.10）。CLI 还可能访问别的 Google 网站（比如用量统计），那些会在用到时弹卡 |
-| `chatgpt.com`、`auth.openai.com`、`api.openai.com` | Codex 用 ChatGPT 账号时调模型、查额度，设备码登录与令牌续期，API key 账号调模型（选了 Codex 才有，4.11）。Codex 的运行组件从 GitHub 下，不另弹卡 |
+| `chatgpt.com`、`auth.openai.com`、`api.openai.com` | Codex 用 ChatGPT 账号时调模型、查额度，设备码登录与令牌续期，API key 账号调模型（选了 Codex 才有，4.11） |
+| `releases.openai.com` | Codex 运行组件自动跟新版时取官方校验清单（选了 Codex 才有，4.11）：启动 2 分钟后、之后每 6 小时查一次新版本，有新版就从 GitHub 下载、按清单校验后换上 |
 
 ### 2.1 下载并解压
 
@@ -210,7 +212,7 @@ Claude 需要用户自己的 Claude 订阅（Pro 或 Max）。令牌**只能在�
 
 **用户想用 ChatGPT 付费套餐（Plus / Pro 等）而不是填 API key 时**：模型中心「添加服务」最前面有 **「ChatGPT 订阅」**（ChatGPT plan），用 ChatGPT 账号登录就能把套餐额度给 Claude 和 dimensio 用（能不能这样用以 OpenAI 的条款和账号设置为准，由用户自己确认）。先告诉他会弹 `auth.openai.com` 和 `api.openai.com` 两张审核卡，他同意后跑 `allow-sites https://auth.openai.com https://api.openai.com`；然后请他自己在网页里登录。登录完他的浏览器会停在一个打不开的 `http://127.0.0.1:…` 页面，这是正常的：让他把地址栏整段复制回登录面板（**不要**贴进聊天），再勾模型、保存。登录面板上提到的 Codex 是可选的：装了 Codex（4.11）时去向多一个 Codex，没装就只有 Claude 和 dimensio，想要再按 4.11 加。步骤和提示对照在 `guide/10-model-hub.md`「ChatGPT 订阅」。
 
-`set-api-key` 这条命令还在，但**模型中心接管之后（升级到这个版本、或新装后第一次启动就接管了），它写的 key 对管理员的 dimensio 不再生效**——命令会照实告诉你「这次写进 .env 的不会生效 / 不会替换」，然后照样把这家的接口网站访问一次、弹出审核卡。所以别再用它代填 key；用户把 key 发给你了，告诉他 key 要在网页模型中心里填，并提醒他删掉聊天里那条消息。它认的名字（`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`（存成 `OPENAI_API_KEY`）、`GEMINI_API_KEY`、`KIMI_API_KEY`、`ZHIPU_API_KEY`、`QWEN_API_KEY`、`MIMO_API_KEY`、`MIMO_SEARCH_API_KEY`）里，**只有 `MIMO_SEARCH_API_KEY`（小米联网搜索专用，见下面「联网搜索」）照旧要用它写**。
+`set-api-key` 这条命令还在，但**模型中心接管之后（升级到这个版本、或新装后第一次启动就接管了），它写的 key 对管理员的 dimensio 不再生效**——命令会照实告诉你「这次写进 .env 的不会生效 / 不会替换」，然后照样把这家的接口网站访问一次、弹出审核卡。所以别再用它代填 key；用户把 key 发给你了，告诉他 key 要在网页模型中心里填，并提醒他删掉聊天里那条消息。它认的名字（`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`（存成 `OPENAI_API_KEY`）、`GEMINI_API_KEY`、`KIMI_API_KEY`、`ZHIPU_API_KEY`、`QWEN_API_KEY`、`MIMO_API_KEY`、`MIMO_SEARCH_API_KEY`）里，**只有 `MIMO_SEARCH_API_KEY`（小米联网搜索专用，见下面「联网搜索」）还用它写，而且只在关掉了 dimensio 的搜索接管时才起作用**——默认接管开着，小米的专用搜索 key 请用户在「搜索资源」里填。
 
 ```bash
 bash /home/hatch/bridge-ops/bootstrap.sh set-api-key MIMO_SEARCH_API_KEY <key>
@@ -218,7 +220,9 @@ bash /home/hatch/bridge-ops/bootstrap.sh set-api-key MIMO_SEARCH_API_KEY <key>
 
 从旧版本升上来的：以前写进服务器的 key、网页里填的 key、Claude 的「自定义 API」、dimensio 自己的模型服务，第一次启动时都已自动搬进模型中心，用法不变；之后换 key 也在模型中心里换（`guide/10-model-hub.md`「从旧版本升级上来」）。
 
-**联网搜索**：dimensio 的联网搜索用的是所配厂商自带的搜索（同一把 key，不用另外申请）：当前对话用哪家，就先用哪家的；其余配了 key 的厂商依次备用，都没有时退回免费但不太稳的 DuckDuckGo。智谱、Kimi（`sk-kimi-` 订阅 key）、DeepSeek、通义、Gemini、Claude 配上 key 就能搜；**小米要多一步**：联网搜索是小米控制台「插件管理」里的「联网搜索」插件（按次计费，约 ¥16 / 千次，从账户余额扣），而且**只在按量付费的 key 上能用**。用户填的如果是 Token Plan 订阅的 key（`tp-` 开头），这把 key 搜不了（小米的 Token Plan 接口不开放插件，控制台开了也没用）：想用小米搜索，就让他在控制台再建一把按量付费的 API key，用 `set-api-key MIMO_SEARCH_API_KEY <那把 key>` 单独配给搜索，聊天照旧用 Token Plan。不配也行，小米搜不了会自动退回别家，搜索结果里会提醒。
+**联网搜索**：dimensio 的联网搜索默认交给上面的「搜索资源」，用的是所配厂商自带的搜索（同一把 key，不用另外申请）：当前对话用哪家，就先用哪家的；其余配了 key 的厂商依次备用，都没有时退回免费但不太稳的 DuckDuckGo。管理员在搜索资源里关掉 dimensio 的接管、或成员没被共享搜索资源时，dimensio 改用它自己的搜索，规则同上。智谱、Kimi（`sk-kimi-` 订阅 key）、DeepSeek、通义、Gemini、Claude 配上 key 就能搜；**小米要多一步**：联网搜索是小米控制台「插件管理」里的「联网搜索」插件（按次计费，约 ¥16 / 千次，从账户余额扣），而且**只在按量付费的 key 上能用**。用户填的如果是 Token Plan 订阅的 key（`tp-` 开头），这把 key 搜不了（小米的 Token Plan 接口不开放插件，控制台开了也没用）：想用小米搜索，就让他在控制台再建一把按量付费的 API key，请他自己在「搜索资源」里小米 MiMo 那一行改填这把专用 key（搜索资源会认出 Token Plan 的 key 并提示），聊天照旧用 Token Plan；只有关掉了 dimensio 的接管时，才用 `set-api-key MIMO_SEARCH_API_KEY <那把 key>` 单独配给 dimensio 自己的搜索。不配也行，小米搜不了会自动退回别家，搜索结果里会提醒。
+
+**搜索资源（模型中心里的另一页）**：**「设置 → 模型中心」** 顶部能在 **「模型服务」**（Model services）和 **「搜索资源」**（Search Resources）之间切换。搜索资源是四家 agent 共用的一池搜索源：专用搜索 API（Tavily、博查、Exa、Brave、Serper、SearXNG、自定义接口）要各自的 key，也能复用模型中心里已配厂商自带的搜索；不配也有免 Key 的 DuckDuckGo 兜底。Claude 只在接的是别家模型时才用这里的搜索（用 Anthropic 官方模型时用它自己的搜索）；dimensio 默认也走这里，先挑当前对话那家厂商的搜索源。用户要加专用搜索源时，和加模型服务一样：先说明会弹这家接口网站的审核卡，他同意后跑 `allow-sites <接口地址>`（比如 `https://api.tavily.com`），再请他自己在网页里填 key；之后不带参数的 `allow-sites` 也会把启用着的搜索源算进去。「网页补抓」打开时，搜索结果里的网页要逐个去抓，那些网站没法提前放行，会在用到时弹卡或抓取失败。细节见 `guide/10-model-hub.md`「搜索资源」。
 
 **网络审核（重要）**：这台 VM 访问外部网站要用户在 Muse 里批准，卡片是「允许 Muse 与 <网站> 分享信息？」。模型中心识别模型、或 dimensio 在后台第一次调某家模型时如果弹这张卡、而用户不在场，就会一直停在那里（识别超时、对话停在「等待模型回复」）。所以加服务之前先跑 `allow-sites <接口地址>`，趁用户在场把卡片弹出来。跑之前先告诉用户：马上会弹一张这家接口网站的审核卡；选「允许一次」的话，以后 dimensio 在后台调这家时还会再弹，没人批就会卡住，选「总是允许此站点」就不再问（各选项见 2.0），由他决定。你看不到卡片，命令会停在那里等他批（最多 3 分钟）；输出里 ✓ 表示放行了。然后再让他去模型中心添加。
 
@@ -239,6 +243,7 @@ Muse Bridge 自带一套给 agent 用的 HTTP 接口（入口 `/agent`，项目�
 - **会改东西的操作先问用户**：给 Claude 派活、建定时任务、改设置之前，先告诉用户要做什么，他同意再做。
 - **别把密钥写进长期记忆或任何笔记**（同第 0 节第 6 条），只放在环境变量或权限 600 的文件里；丢了就请用户吊销再生成一把。
 - 用户问「这个设置页是干什么的」，说明书见 `guide/07-settings.md`「Agent 接入」。
+- **另一条路：把 Muse Bridge 加成 Muse 的自定义连接器（MCP）**。「设置 → Agent 接入」里还有「连接器」：Muse Bridge 自己提供一个远程 MCP 地址（`<公网地址>/mcp`），claude.ai、Muse 这类支持远程连接器的应用加上它、授权一次后，就能在它们的对话里查手册、给 Claude 派活。Muse 添加连接器时要填「客户端编号」：请用户在同一页的 **「手动登记的客户端」** 里登记一个（名字写「Muse」），把拿到的 `bcl_` 开头的编号填过去；跳回地址可以不填，第一次授权时用户点「允许」那一刻自动固定。要注意：① 这条路走公网地址，**要先换成固定域名**（第 5 节），临时地址重启会变，变了就得重加；② 会改东西的调用默认先在 Muse Bridge 网页里弹卡请用户批准，确认方式里的「完全放行」会让这些调用不再确认，选不选由用户决定；③ 上游的更新说明写着 Muse 能连上（bridge 909），这台 Muse Bridge 的部署没有实测过，不通就照实告诉用户、先跑 `known-issues`。用户问到时再介绍它和上面密钥那条路的区别：密钥走 VM 本机回环、不经公网；连接器走公网地址，在 Muse 的对话里直接可用。
 
 ### 4.9 Media Studio（图像 / 视频 / 配音 / 音乐，可选）
 Media Studio 接替了以前的 Gemini · Vertex 扩展（Gemini 对话已经下线）。装好时是关着的。用户想生图、生视频、配音、配乐时：
@@ -263,7 +268,7 @@ Antigravity 是 Google 的 agent，在 Muse Bridge 里是第三个对话页，�
 ### 4.11 Codex（可选、实验性）
 Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。它用用户自己的 ChatGPT 账号额度（要付费套餐），也可以用 OpenAI API key。默认不装。**这条路还没在真 Muse VM 上端到端验证过**：下载运行组件、登录、对话、成员的沙箱，任何一步都可能不通。不通就照实告诉用户，先跑 `known-issues` 看是不是已知问题，再问他要不要报告（第 8 节）。界面怎么用在 `guide/12-codex.md`。
 
-1. **先说明再装**：会以服务账号 `bridge` 的身份，从 GitHub Releases 下载 OpenAI 官方的 Codex 运行组件（独立的 codex-app-server，约 150 MB），按固定的 sha256 校验后装到 `/home/hatch/bridge-srv/.bin/codex/`，在数据目录里，VM 重启后还在。下载走的是已放行的 GitHub，不另弹卡。但用的时候要放行 2.0 表里 Codex 那三个网站（`chatgpt.com`、`auth.openai.com`、`api.openai.com`），选项由他定。还要知道：每个在用的 Codex 账号一个常驻进程，8G 的 VM 上几个人同时用会吃紧。
+1. **先说明再装**：会以服务账号 `bridge` 的身份，从 GitHub Releases 下载 OpenAI 官方的 Codex 运行组件（独立的 codex-app-server，约 150 MB），按固定的 sha256 校验后装到 `/home/hatch/bridge-srv/.bin/codex/`，在数据目录里，VM 重启后还在。下载走的是已放行的 GitHub，不另弹卡。但用的时候要放行 2.0 表里 Codex 那三个网站（`chatgpt.com`、`auth.openai.com`、`api.openai.com`），选项由他定。还要知道：每个在用的 Codex 账号一个常驻进程，8G 的 VM 上几个人同时用会吃紧；装好以后运行组件会**自己跟新版**——启动 2 分钟后、之后每 6 小时查一次 OpenAI 的最新版本，有新版就下载、按官方校验清单核对后在空闲时换上，不再逐次问用户（会访问 `releases.openai.com`，见 2.0 的表）。网页设置和 `bootstrap.sh` 里都没有关掉它的开关，用户不接受的话就先别装。
 2. 他同意后：`set-agents <现在的名单>,codex`。比如现在是两个都装，就 `set-agents claude,dimensio,codex`；现在的名单看结果块的 agent 一行。跟 `install` 一样会自己转到后台，没等完就 `wait`，完了等没人在聊时切换。装好后脚本会依次访问那三个网站，把审核卡弹出来请他批，每张最多等 2 分钟；没批完的，之后在他在场时跑 `allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com`。结果块的 agent 一行会写「Codex 运行组件已装」或「还没装好」：没装好不影响 Claude / dimensio，bridge 每次启动时会自己再下，也可以再跑一次同样的 `set-agents` 补装。
 3. **登录由用户自己在网页里做**：你别替他登录，也别让他把代码、key 贴进聊天。账号只能在设置里加，Codex 页上没有添加入口：请管理员打开 **「设置 → Codex」→「ChatGPT 账号」**（进去后的标题是「Codex 账号」）。号池里固定有一行「本机账号」，在 Muse 上一般显示未登录，删不掉，只能停用，不用管它。添加有两种方式：
    - **ChatGPT 账号**：点「添加 ChatGPT 账号」→「用 ChatGPT 账号登录」，走设备码。用户要**先在 ChatGPT「设置 › 安全」里打开设备码登录**，否则拿不到代码。网页会给出验证网址（「打开验证页」）和一串代码，他在**自己的浏览器**里打开网址、登录 ChatGPT、输入代码，网页上就会显示登录成功。代码大约 15 分钟有效，过期了点「重新开始」。
@@ -302,8 +307,11 @@ Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。�
 | 「地址是多少」「打不开了」 | `status`，把**公网地址**和**状态**告诉他 |
 | 「令牌忘了」 | 先说明旧令牌和所有已登录的管理员设备都会失效，他同意后执行 `reset-token`，把新令牌交给他 |
 | 「换 Claude 令牌」 | 首选让他自己在控制台「Claude 账号」里改；否则 `set-claude-token <令牌>` |
-| 「给 dimensio 加 / 换 / 删一家模型的 key」「接一个别家的模型 / 中转站 / OpenRouter」「Claude Code 页想用 DeepSeek」「自定义 API 去哪了」 | 按 4.5：先问接口地址，告诉他会弹这个地址的审核卡（选项见 2.0），跑 `allow-sites <地址>`，放行后**再**让他去网页 **「设置 → 模型中心」** 里「添加服务」（换 key、删 key 也在那里：打开这个服务，在「API Key」一栏操作）——否则识别模型会卡到超时。别用 `set-api-key` 代填（模型中心接管后不生效，只有 `MIMO_SEARCH_API_KEY` 例外） |
+| 「给 dimensio 加 / 换 / 删一家模型的 key」「接一个别家的模型 / 中转站 / OpenRouter」「Claude Code 页想用 DeepSeek」「自定义 API 去哪了」 | 按 4.5：先问接口地址，告诉他会弹这个地址的审核卡（选项见 2.0），跑 `allow-sites <地址>`，放行后**再**让他去网页 **「设置 → 模型中心」** 里「添加服务」（换 key、删 key 也在那里：打开这个服务，在「API Key」一栏操作）——否则识别模型会卡到超时。别用 `set-api-key` 代填（模型中心接管后不生效，只有 `MIMO_SEARCH_API_KEY` 在关掉 dimensio 搜索接管时例外） |
 | 「生成图片 / 视频 / 配音 / 音乐」「Gemini 分页去哪了」 | 按 4.9：Media Studio 默认关，请管理员在「功能扩展」里打开并在模型中心接模型；Gemini 对话已下线，媒体生成都在 Media Studio |
+| 「让 Claude 和 dimensio（或别的 agent）一起做」「协作空间」「工作组」 | 网页里的功能，不用跑命令：在 **「设置」** 的协作里按文件夹开协作空间（默认不开），或在侧栏文件夹上右键 / 长按「设为协作空间」；之后那个文件夹里各家会话能互相派活，主页能新建目标、成工作组（`guide/02-claude-code.md`「全 agent 协作」）。这台 Muse 默认只有 Claude 和 dimensio 两家，装了 Antigravity、Codex 才参与。几家同时跑，额度消耗快，这台 VM 每人同时最多 3 个对话在跑 |
+| 「搜索不好用」「想换个搜索」「Claude 接别家模型后搜不了」 | 按 4.5「搜索资源」：搜索源在 **「设置 → 模型中心」** 顶部切到「搜索资源」里配；加专用搜索 API 前先说明会弹它接口网站的审核卡，他同意后跑 `allow-sites <接口地址>`，再请他自己在网页里填 key（`guide/10-model-hub.md`「搜索资源」） |
+| 「把 Muse Bridge 接到 Muse / claude.ai 的连接器里」「Muse 要填客户端编号」 | 按 4.8 最后一条：先确认已用固定域名（第 5 节），请他在 **「设置 → Agent 接入」** 的「手动登记的客户端」里登记一个，把 `bcl_` 编号填进 Muse；这条路这台部署没实测过，不通先跑 `known-issues` |
 | 「让几个 Claude 一起做一件大事」「项目对话」 | 网页里的功能，不用跑命令：新对话里点输入框左下角的圆环勾「项目」再发（`guide/02-claude-code.md`「项目对话」）。提醒他几条讨论串同时跑，订阅额度消耗快，这台 VM 每人同时最多 3 个对话在跑 |
 | 「对话一直在等待模型回复」「模型没反应」 | 多半是有网站的审核卡没人批：让他看 Muse 里有没有待审核的卡片（输入框上方或右侧面板）；或者用户在场时跑 `allow-sites`（按现在的配置把要用的网站挨个访问一遍，卡片会再弹出来，选项见 2.0） |
 | 「我也想用 dimensio」「不要 dimensio 了」等 | `set-agents claude` / `set-agents dimensio` / `set-agents claude,dimensio`（要重新装依赖、构建，几分钟；跟 `install` 一样自己转后台，没等完就 `wait`；完了等没人在聊时自动切换） |

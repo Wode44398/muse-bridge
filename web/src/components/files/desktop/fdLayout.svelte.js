@@ -1,6 +1,6 @@
 // 工作空间 · 桌面版（FilesDesktop）的版面：侧栏与预览窗格的开合（弹簧）、拖宽与窄了自动让位，列宽，
-// 工具栏按宽度分档，滚动边缘效果，搜索框从一枚圆钮展开成胶囊。
-// 尺寸都写成根节点上的 CSS 变量（--side-w / --peek-cur / --w-* / --sw / --bar-h / --edge / --edge-b），样式表里只读它们：
+// 工具栏按宽度分档，滚动边缘效果。（搜索框的展开在 fdLiquid.svelte.js：和工具栏的液态玻璃同一个帧循环）
+// 尺寸都写成根节点上的 CSS 变量（--side-w / --peek-cur / --w-* / --bar-h / --edge / --edge-b），样式表里只读它们：
 // 跟手和弹簧每帧只改一个变量，不经过 Svelte 的重渲染。
 // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图，见那边的 P。
 import { untrack } from 'svelte';
@@ -20,8 +20,6 @@ export function createFdLayout(P) {
   let cols = $state({ time: num(pf.cols?.time, LIM.col, COL0.time), kind: num(pf.cols?.kind, LIM.col, COL0.kind), size: num(pf.cols?.size, LIM.col, COL0.size) });
   let rootW = $state(9999), mainW = $state(9999), tbW = $state(9999);
   let peekLive = $state(false);                      // 预览窗格里的内容画着（收起的那段弹簧里还要画）
-  let searchOpen = $state(false);
-  let searchWide = $state(false);                    // 搜索框的贴图是胶囊那张（展开着、以及收起的那段弹簧里）；收到底才换回圆钮那张
 
   // 窄了以后预览窗格和侧栏依次收起；再宽回来自己回来
   const sideAuto = $derived(rootW < 720);
@@ -160,44 +158,20 @@ export function createFdLayout(P) {
   // 工具栏和表头盖在列表上面：滚轮滚在它们身上，也是滚列表
   function passWheel(e) { if (e.ctrlKey || !P.rowsEl) return; P.stopScroll(); P.rowsEl.scrollTop += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; }
 
-  // —— 搜索：放大镜展开成输入框（宽度用弹簧推）——
-  let sws = null, swCur = 32;
-  function searchW(to, done) {
-    sws?.stop();
-    if (M.reduced) { swCur = to; setVar('--sw', to + 'px'); done?.(); return; }
-    sws = M.run({ from: swCur, to, k: 560, z: .9, eps: .4, onUpdate: (v) => { swCur = v; setVar('--sw', v.toFixed(1) + 'px'); }, onDone: done });
-  }
-  function openSearch() {
-    if (!searchOpen) { searchOpen = true; searchWide = true; searchW(Math.min(220, Math.max(140, mainW * .26))); }
-    try { P.searchEl?.focus({ preventScroll: true }); } catch {}
-  }
-  function closeSearch() {
-    P.query = '';
-    if (!searchOpen) return;
-    searchOpen = false;
-    try { P.searchEl?.blur(); } catch {}
-    searchW(32, () => { if (!searchOpen) searchWide = false; });
-    if (!document.activeElement || document.activeElement === document.body) try { P.rowsEl?.focus({ preventScroll: true }); } catch {}
-  }
-
-  $effect(() => () => { ss?.stop(); ps?.stop(); sws?.stop(); });
+  $effect(() => () => { ss?.stop(); ps?.stop(); });
 
   return {
     get HEAD_H() { return HEAD_H; },
     get barH() { return barH; },
-    get closeSearch() { return closeSearch; },
     get colDown() { return colDown; },
     get colDragged() { return colDragged; },
     get cols() { return cols; },
-    get openSearch() { return openSearch; },
     get passWheel() { return passWheel; },
     get peekFits() { return peekFits; },
     get peekLive() { return peekLive; },
     get peekShown() { return peekShown; },
     get peekW() { return peekW; },
     get rootW() { return rootW; },
-    get searchOpen() { return searchOpen; },
-    get searchWide() { return searchWide; },
     get sideOn() { return sideOn; },
     get sideAuto() { return sideAuto; },
     get sideShown() { return sideShown; },

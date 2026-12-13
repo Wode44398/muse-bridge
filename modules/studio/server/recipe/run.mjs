@@ -5,6 +5,7 @@ import { AdapterError, authHeaders, joinUrl, http, download, poll, isTransient, 
 import { previewBody, scrubSecrets } from '../adapters/trace.mjs';
 import { renderString, renderValue, DROP } from './template.mjs';
 import { getPath } from './path.mjs';
+import { resumeState, upstreamIdOf } from './resume.mjs';
 
 const FALLBACK_MIME = { image: 'image/png', video: 'video/mp4', speech: 'audio/mpeg', music: 'audio/mpeg' };
 const MAX_RESULTS = 16;
@@ -104,13 +105,12 @@ export function previewRecipe(recipe, req, provider, key) {
 const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v.flat() : [v]);
 const brief = (j) => { try { return JSON.stringify(j).slice(0, 300); } catch { return String(j).slice(0, 300); } };
 
-/** 跑一次配方 → { assets: [{ bytes, mime }] }。 */
+/** 跑一次配方 → { assets: [{ bytes, mime }] }。有轮询的，提交后经 ctx.checkpoint({ upstreamId, state }) 交出继续查询的现场（见 resume.mjs）。 */
 export async function runRecipe(recipe, req, provider, ctx) {
   const key = ctx.secret?.key || '';
   const tctx = templateCtx(req);
   const signal = ctx.signal;
   const dispatcher = ctx.dispatcher;
-  const base = String(provider.baseUrl || '');
   const s = buildStep('submit', recipe.submit, tctx, provider, recipe, key);
   const binary = !!recipe.result.binary;
   const timeoutMs = (recipe.submit.timeoutSec || 300) * 1000;
@@ -124,7 +124,22 @@ export async function runRecipe(recipe, req, provider, ctx) {
     return { assets: [{ bytes, mime: type && !/octet-stream/.test(type) ? type : recipe.result.mime || FALLBACK_MIME[req.kind] }] };
   }
   tctx.submit = submitted;
+  if (recipe.poll) ctx.checkpoint?.({ upstreamId: upstreamIdOf(recipe, submitted), state: resumeState(recipe, req, submitted, key) });
+  return finishRecipe(recipe, tctx, req.kind, provider, ctx, key);
+}
 
+/** 继续查询：按 resume.mjs 存的现场只轮询 + 取结果，不重新提交。Key 用服务配置里现在的。 */
+export async function resumeRecipe(state, provider, ctx) {
+  if (!state || state.via !== 'recipe' || !state.recipe?.poll || state.submit === undefined) throw new AdapterError('任务记录里没有继续查询需要的信息');
+  const tctx = { prompt: '', negative: '', model: state.model, kind: state.kind, params: state.params || {}, inputs: [], submit: state.submit };
+  return finishRecipe(state.recipe, tctx, state.kind, provider, ctx, ctx.secret?.key || '');
+}
+
+// 轮询 + 取结果：首次跑与继续查询共用；recipe 只用到 poll / result / auth
+async function finishRecipe(recipe, tctx, kind, provider, ctx, key) {
+  const signal = ctx.signal;
+  const dispatcher = ctx.dispatcher;
+  const base = String(provider.baseUrl || '');
   if (recipe.poll) {
     const p = recipe.poll;
     const hasDone = (st) => p.done.some((d) => String(d) === String(st));
@@ -136,13 +151,14 @@ export async function runRecipe(recipe, req, provider, ctx) {
       catch (e) { if (isTransient(e)) return {}; throw e; }
       const st = getPath(j, p.status);
       if (hasDone(st)) return { done: true, value: j };
-      if (hasFail(st)) return { failed: true, error: String((p.error && getPath(j, p.error)) ?? st).slice(0, 400) };
+      // 上游明确说失败：单独标出来，这种任务不能继续查询
+      if (hasFail(st)) { const why = String((p.error && getPath(j, p.error)) ?? st).slice(0, 400); throw new AdapterError(`生成任务失败：${why || '服务方没给原因'}`, { code: 'upstream_failed', detail: why }); }
       let pr = p.progress ? Number(getPath(j, p.progress)) : NaN;
       if (Number.isFinite(pr) && pr > 1) pr /= 100;
       return { progress: Number.isFinite(pr) ? pr : undefined };
     }, {
       intervalMs: ctx.pollMs ?? (p.intervalSec || 5) * 1000,   // pollMs：单测用
-      timeoutMs: Math.min((p.timeoutMin || 30) * 60_000, longWaitMs(provider) * 4),
+      timeoutMs: ctx.pollTimeoutMs ?? Math.min((p.timeoutMin || 30) * 60_000, longWaitMs(provider) * 4),   // pollTimeoutMs：单测用
       signal, label: '生成任务',
       onTick: ({ elapsed, progress }) => ctx.progress?.({ elapsed, ...(typeof progress === 'number' ? { progress } : {}) }),
     });
@@ -150,7 +166,7 @@ export async function runRecipe(recipe, req, provider, ctx) {
 
   const res = recipe.result;
   const src = res.from === 'poll' ? tctx.poll : tctx.submit;
-  const fallbackMime = res.mime || FALLBACK_MIME[req.kind];
+  const fallbackMime = res.mime || FALLBACK_MIME[kind];
   const assets = [];
   if (res.download) {
     const d = buildStep('download', res.download, tctx, provider, recipe, key);
@@ -188,4 +204,5 @@ export const recipeAdapter = {
     if (!recipe) throw new AdapterError('这个模型没有配方');
     return runRecipe(recipe, req, provider, ctx);
   },
+  resume: resumeRecipe,
 };

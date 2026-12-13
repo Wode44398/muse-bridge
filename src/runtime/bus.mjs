@@ -27,7 +27,17 @@ const _subs = new Map(); // key -> Set<res>
 // 「客户端异常没断干净」时有个上界，超出踢最老的那条（它多半已经是死连接）。
 const MAX_PER_KEY = 8;
 
+// 进程内旁听口（协作内核的在跑表 src/collab/presence.mjs 用）：每次 busPublish 都先过一遍，【在「没人订阅就返回」之前】——
+// 别的设备都没连着时在跑表也得知道变化（总览接口现算、对账）。旁听者必须 O(1)、不抛错（抛了也吞掉），绝不拖慢发布方。
+const _taps = new Set();
+export function busTap(fn) {
+  if (typeof fn !== 'function') return () => {};
+  _taps.add(fn);
+  return () => _taps.delete(fn);
+}
+
 export function busPublish(key, obj) {
+  for (const fn of _taps) { try { fn(key, obj); } catch {} }
   const set = _subs.get(key);
   if (!set || !set.size) return;
   for (const res of set) sseWrite(res, obj);

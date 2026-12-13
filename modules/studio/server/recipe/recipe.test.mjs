@@ -7,6 +7,7 @@ import { getPath } from './path.mjs';
 import { recipeCard } from './card.mjs';
 import { runRecipe, previewRecipe, recipeAdapter } from './run.mjs';
 import { RECIPE_EXAMPLES } from './examples.mjs';
+import { upstreamIdOf, resumeState } from './resume.mjs';
 import { withTrace } from '../adapters/http.mjs';
 import { applySpecs } from '../cards/spec.mjs';
 
@@ -174,4 +175,72 @@ test('预演只拼不发、Key 抹掉；试跑记录里没有 Key、素材 base6
   assert.match(sink.entries[0].request.body, /base64 约/);
   assert.equal(sink.entries[0].response.status, 200);
   assert.match(sink.entries[2].response.body, /文件 video\/mp4/);
+});
+
+test('素材上限：配方 inputs 收得下 50 张参考图 + 10 段音频，超过 64 / 16 报错', () => {
+  const ok = { submit: { path: '/x', body: {} }, result: { url: '$.u' } };
+  const r = normalizeRecipe({ ...ok, inputs: { images: { max: 50, roles: ['ref'] }, audio: { max: 10 }, video: { max: 16 } } });
+  assert.equal(r.inputs.images.max, 50);
+  assert.equal(r.inputs.audio.max, 10);
+  assert.equal(r.inputs.video.max, 16);
+  assert.throws(() => normalizeRecipe({ ...ok, inputs: { images: { max: 65 } } }), /1–64/);
+  assert.throws(() => normalizeRecipe({ ...ok, inputs: { audio: { max: 17 } } }), /1–16/);
+});
+
+test('继续查询：提交后交出上游任务号与现场（不含 Key）；按现场只轮询 + 取结果，不重新提交', async () => {
+  const r = normalizeRecipe(RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe);
+  const marks = [];
+  await withFetch((url) => {
+    if (url.endsWith('/video/create')) return jsonRes({ id: 't-42' });
+    if (url.includes('/video/query')) return jsonRes({ status: 'running' });
+    return jsonRes({ error: 'no' }, 404);
+  }, async () => {
+    await assert.rejects(
+      runRecipe(r, { kind: 'video', model: 'vid-1', prompt: '海浪', params: { duration: 5 }, inputs: [] }, PROVIDER(), CTX({ checkpoint: (x) => marks.push(x), pollTimeoutMs: 0 })),
+      (e) => e.code === 'timeout',
+    );
+  });
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].upstreamId, 't-42');
+  const state = JSON.parse(JSON.stringify(marks[0].state));   // 落盘再读回来的样子
+  assert.equal(state.via, 'recipe');
+  assert.deepEqual(state.submit, { id: 't-42' });
+  assert.ok(!JSON.stringify(state).includes(KEY), '现场里不许有 Key');
+  assert.equal(state.recipe.submit, undefined, '现场不带提交模板');
+
+  await withFetch((url) => {
+    if (url.includes('/video/query')) return jsonRes({ status: 'completed', video_url: 'https://cdn.example/v.mp4' });
+    if (url === 'https://cdn.example/v.mp4') return binRes(Buffer.from('MP4'), 'video/mp4');
+    return jsonRes({ error: 'no' }, 404);
+  }, async (calls) => {
+    const out = await recipeAdapter.resume(state, PROVIDER(), CTX({ secret: { key: 'sk-new-key-999' } }));
+    assert.equal(out.assets[0].bytes.toString(), 'MP4');
+    assert.ok(!calls.some((c) => c.url.endsWith('/video/create')), '不重新提交');
+    assert.equal(calls[0].url, `${BASE}/video/query?id=t-42`);
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer sk-new-key-999', 'Key 用服务现在的');
+  });
+});
+
+test('继续查询：上游明确失败标 upstream_failed；没有现场直接报错；同步配方不交现场', async () => {
+  const r = normalizeRecipe(RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe);
+  await withFetch((url) => (url.endsWith('/video/create') ? jsonRes({ id: 't' }) : jsonRes({ status: 'failed', error: '内容违规' })), async () => {
+    await assert.rejects(runRecipe(r, { kind: 'video', model: 'm', prompt: 'x', params: {}, inputs: [] }, PROVIDER(), CTX()), (e) => e.code === 'upstream_failed' && /内容违规/.test(e.message));
+  });
+  await assert.rejects(recipeAdapter.resume(null, PROVIDER(), CTX()), /继续查询需要的信息/);
+  const img = normalizeRecipe(RECIPE_EXAMPLES.find((x) => x.id === 'sync-image').recipe);
+  const marks = [];
+  await withFetch(() => jsonRes({ data: [{ b64_json: Buffer.from('A').toString('base64') }] }), async () => {
+    await runRecipe(img, { kind: 'image', model: 'm', prompt: 'x', params: {}, inputs: [] }, PROVIDER(), CTX({ checkpoint: (x) => marks.push(x) }));
+  });
+  assert.equal(marks.length, 0);
+});
+
+test('上游任务号：轮询模板里取的提交响应值优先，地址类跳过，再按常见键名找', () => {
+  const rec = (poll) => ({ poll: { method: 'GET', status: '$.s', done: ['ok'], ...poll } });
+  assert.equal(upstreamIdOf(rec({ path: '/q/{{submit.$.data.task_id}}' }), { data: { task_id: 'abc' } }), 'abc');
+  assert.equal(upstreamIdOf(rec({ url: '{{submit.$.polling_url}}' }), { polling_url: 'https://relay.test.example/v1/q/1', request_id: 'r-9' }), 'r-9');
+  assert.equal(upstreamIdOf(rec({ path: '/q' }), { data: { id: 7 } }), '7');
+  assert.equal(upstreamIdOf(rec({ path: '/q' }), { nothing: true }), '');
+  assert.equal(resumeState({ poll: { path: '/q' }, result: {} }, { kind: 'video', model: 'm' }, { token: KEY }, KEY), null, '响应里带 Key 的不存');
+  assert.equal(resumeState({ poll: { path: '/q' }, result: {} }, { kind: 'video', model: 'm' }, { big: 'x'.repeat(70_000) }, KEY), null, '太大的不存');
 });

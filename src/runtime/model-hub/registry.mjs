@@ -27,13 +27,14 @@ import { DATA_ROOT } from '../paths.mjs';
 import { readJson, writeJson } from '../../jsonfile.mjs';
 import { readSecrets, writeSecrets } from '../../extension-secrets.mjs';
 import { provideModelService, MODEL_AGENTS, DEFAULT_MODEL_AGENTS, modelServices, serviceHash, setAutoResponsesUrl } from '../model-services.mjs';
-import { guessModel, routeOf, providerOf, vendorOf, MODALITIES, cacheTtl, cacheTtlNote, normalizeCacheTtl } from '../../model-knowledge/index.mjs';
+import { guessModel, routeOf, providerOf, vendorOf, MODALITIES, cacheTtl, cacheTtlNote, normalizeCacheTtl, thinkingTemplate } from '../../model-knowledge/index.mjs';
+import { withProVariants, isOfficialOpenAI, proBaseOf, withOfficialOpenAI, speedTiersOf } from './pro-mode.mjs';
 import { ensureGateway, gatewayUrl, setServiceResolver, registerUpstream } from './gateway.mjs';
 import { setResponsesModelSpec } from './responses.mjs';
 import { makePoolHandler, lineState, forgetService, clearCooldown, defaultAuthStyle, BAD_KEY_RE, BAD_KEY_MSG } from './pool.mjs';
 import { handleVertex, vertexConfigured, detectVertexChat, VERTEX_KNOWN_MODELS, VERTEX_DEFAULT_MODELS } from './vertex.mjs';
 import {
-  setCatalogRoot, readCatalog, writeCatalog, mergeCatalog, addCatalogModel, removeCatalogModel, removeCatalog, catalogMeta, cleanCatalogModel, CATALOG_MAX,
+  setCatalogRoot, setCatalogDecorator, readCatalog, writeCatalog, mergeCatalog, addCatalogModel, removeCatalogModel, removeCatalog, catalogMeta, cleanCatalogModel, CATALOG_MAX,
   cleanProbe, probeCaps, patchCatalogProbe,
   _resetCatalogCacheForTests,
 } from './catalog.mjs';
@@ -43,7 +44,7 @@ import {
 } from './studio-link.mjs';
 import { detectModels } from './detect.mjs';
 import { NATIVE_VENDOR_IDS, nativeVendor, nativeVendorOf, nativeEndpoint, hostedForeign } from '../../model-knowledge/dimensio-native.mjs';
-import { cleanOver, cleanParams, cleanCompat, autoCompat, isCustomized, cleanResponsesApi, autoResponsesApi } from './advanced.mjs';
+import { cleanOver, cleanParams, cleanCompat, autoCompat, hostCompat, isCustomized, cleanResponsesApi, autoResponsesApi } from './advanced.mjs';
 import { probeLineModel } from './probe.mjs';
 import { onPublicCatalogUpdate, ensurePublicKnown } from '../model-public-catalog.mjs';
 import { balanceSupported } from './balance.mjs';
@@ -94,6 +95,11 @@ let dirOverride = '';
 const dir = () => dirOverride || path.join(DATA_ROOT, 'model-hub');
 const file = () => path.join(dir(), 'services.json');
 setCatalogRoot(() => dir());   // 目录跟着注册表的数据目录走（测试换目录时一起换）
+// 官方 OpenAI 的服务：目录里给能开 Pro 推理模式的型号各派生一条 <本体>-pro（pro-mode.mjs）。注册表还没读进来时不派生（不缓存，下次读就有）
+setCatalogDecorator((sid, models) => {
+  const s = data && data.services.find((x) => x.id === sid);
+  return s && isOfficialOpenAI(s) ? withProVariants(models) : models;
+});
 setChatgptRoot(() => dir());
 
 let data = null;
@@ -496,6 +502,8 @@ function autoSpec(m, protocol, route = '') {
   // 探测出来的 reasoning_effort 档位（型号表没有这个型号的思考写法时才用得上：guessModel 里型号表优先）
   const p = m.probe?.effortIds?.length ? { reasoning: { supported_efforts: [...m.probe.effortIds, ...(m.probe.effortOff ? ['none'] : [])] } } : null;
   const g = guessModel(m.id, { protocol, route, api: p });
+  // Pro 型号（官方 API 上由网关开 reasoning.mode = pro，OpenRouter 上是同名真型号）：一律 low 到 max、必须思考，none 是 400
+  if (proBaseOf(m.id)) { const t = thinkingTemplate('gpt6', protocol, { dflt: 'medium' }); if (t) Object.assign(g, t); }
   const thinks = g.thinking && g.thinking !== 'none' && g.efforts?.length;
   return {
     contextWindow: m.contextWindow || known?.contextWindow || g.contextWindow,
@@ -588,9 +596,8 @@ function desiredSpecs() {
     }
     const upstream = upstreamHostOf(s);
     const route = routeOf(upstream);
-    // 上游就是官方 Anthropic：和官方预设一样开提示缓存、不精简请求体、转发 beta 头；用户在高级设置里改过的压在上面
-    const official = s.kind === 'anthropic' && upstream === 'api.anthropic.com';
-    const compat = { ...(official ? { promptCaching: true, slimBody: false, stripBetas: false } : {}), ...(s.compat || {}) };
+    // 按上游套默认（官方 Anthropic / 官方 OpenAI，见 hostCompat）；用户在高级设置里改过的压在上面
+    const compat = { ...hostCompat(s.kind, upstream), ...(s.compat || {}) };
     // 服务级 agents = 各模型去向的并集（model-services 按它取交集）；模型级 agents 决定每个 agent 看到哪几个
     out.set(s.id, {
       // 这两个键每次都给全：已登记的服务是把新规格合并到旧规格上，不给就会留着旧值（改了地址、加了混挂线路之后还按官方处理）
@@ -600,7 +607,7 @@ function desiredSpecs() {
       // codex 的 provider base_url 填它（Codex 自己在后面拼 /responses）；网关按 responsesApi 透传或转换
       responsesUrl: gatewayUrl(s.id, 'responses'),
       agents: TEXT_AGENTS.filter((a) => texts.some((m) => m.agents.includes(a))), members: s.members,
-      models: texts.map((m) => ({ ...modelSpec(m, protoOf(s), route), agents: [...m.agents] })),   // 不带 kind：Claude 的 normalizeModel 不认它
+      models: texts.map((m) => ({ ...modelSpec(m, protoOf(s), route), ...speedSpec(s, m.id), agents: [...m.agents] })),   // 不带 kind：Claude 的 normalizeModel 不认它
       defaultModel: pickDefault(texts, s.defaultModel), timeoutSec: s.timeoutSec, logo: brandLogoOf(s.baseUrl),
       native,
     });
@@ -619,13 +626,19 @@ function responsesProfile(service) {
   const s = d.services.find((x) => x.id === service.id);
   if (!s) return null;
   const upstream = upstreamHostOf(s), route = routeOf(upstream);
-  const official = s.kind === 'anthropic' && upstream === 'api.anthropic.com';
   const proto = s.kind === 'gemini' ? 'openai' : protoOf(s);
   return {
     upstream,
-    compat: { ...(official ? { promptCaching: true, slimBody: false, stripBetas: false } : {}), ...(s.compat || {}) },
-    models: s.models.filter((m) => m.kind === 'text' && m.agents.length).map((m) => ({ ...modelSpec(m, proto, route), agents: [...m.agents] })),
+    compat: { ...hostCompat(s.kind, upstream), ...(s.compat || {}) },
+    models: s.models.filter((m) => m.kind === 'text' && m.agents.length).map((m) => ({ ...modelSpec(m, proto, route), ...speedSpec(s, m.id), agents: [...m.agents] })),
   };
+}
+// 速度档（只在官方 OpenAI 的服务上）：{ speeds: ['fast'] | ['fast', 'ultrafast'] }，没有就不带这个字段（老规格形状不变）。
+// 各 agent 据此出速度控件，选了就把 @fast / @ultrafast 拼在型号名后面发给网关（pro-mode.mjs）
+function speedSpec(s, id) {
+  if (s.kind !== 'openai' || !isOfficialOpenAI(s)) return {};
+  const speeds = speedTiersOf(id);
+  return speeds.length ? { speeds } : {};
 }
 
 function publish() {
@@ -730,6 +743,7 @@ function cleanMediaHint(v) {
 function cleanCatalogList(list) {
   const seen = new Set(), out = [];
   for (const m of Array.isArray(list) ? list : []) {
+    if (m && m.source === 'variant') continue;   // 派生条目（Pro）由服务端自己算，前端带回来的不收
     const c = cleanCatalogModel(m, 'api');
     if (!c || seen.has(c.id)) continue;
     seen.add(c.id); out.push(c);
@@ -922,7 +936,7 @@ export async function initModelHub() {
   setResponsesModelSpec(responsesProfile);
   registerUpstream('vertex', handleVertex);
   const pool = makePoolHandler(keyOf);
-  for (const k of KINDS) registerUpstream(k, pool);
+  for (const k of KINDS) registerUpstream(k, k === 'openai' ? withOfficialOpenAI(pool) : pool);   // 官方 OpenAI 的 Pro 型号与 Max 档改道 Responses
   registerUpstream(CHATGPT, handleChatgpt);
   registerUpstream(PLUGIN_KIND, handlePluginUpstream);
   startKeepAlive();
@@ -947,11 +961,10 @@ function serviceView(s, sec = secrets()) {
   if (s.kind !== CHATGPT) try { media = mediaInfo(s, meta.media, k); } catch (e) { console.error('[model-hub] 媒体接口信息算不出来：', e?.message || e); }
   const plan = s.kind === CHATGPT ? accountsOf(s) : null;
   const upstream = upstreamHostOf(s), route = routeOf(upstream);
-  const official = s.kind === 'anthropic' && upstream === 'api.anthropic.com';
   return {
     id: s.id, name: s.name, kind: s.kind, baseUrl: s.baseUrl, host: hostOf(s.baseUrl),
     // 高级设置：兼容项（compat 是用户改过的那几项，compatAuto 是不改时的值）、失败重试（retries 没有 = 1）
-    compat: s.compat || {}, compatAuto: autoCompat({ official }), retries: s.retries ?? null,
+    compat: s.compat || {}, compatAuto: autoCompat({ kind: s.kind, upstream }), retries: s.retries ?? null,
     // Responses 接口（codex 用）：responsesApi 是用户定的（null = 自动），responsesAuto 是自动时的走法
     responsesApi: s.responsesApi || null, responsesAuto: autoResponsesApi(s),
     brand: brand ? { key: brand.key, name: brand.name, logo: brand.logo } : null,
@@ -1154,7 +1167,8 @@ export function createHubFromDetect(b) {
     native: nativeVendorOf(baseUrl),   // 地址是 dimensio 自带适配的那几家：勾给 dimensio 的模型走它的专门适配
   }, null);
   const catalog = cleanCatalogList(b.catalog);
-  const catMap = new Map(catalog.map((m) => [m.id, m]));
+  // 官方 OpenAI 的 Pro 派生型号不落盘，但新建时就能勾（同读目录时的派生）
+  const catMap = new Map((isOfficialOpenAI(s) ? withProVariants(catalog) : catalog).map((m) => [m.id, m]));
   // 识别结果里的 media（Studio 说这个地址的媒体接口是什么方言、能做哪几类）一起带回来：自定义地址按地址认不出方言时靠它
   const media = cleanMediaHint(b.media);
   s.models = applyAssign(s, b.assign ?? [], (id) => catMap.get(id), media);
@@ -1606,6 +1620,22 @@ export function _resetHubForTests(d) {
   _resetCatalogCacheForTests();
 }
 export { keyOf as _hubKeyForTests };
+export function hubDataDir() { return dir(); }
+/** 仅服务端内部用（搜索资源复用模型中心凭据）：取某服务的线路与明文 Key，不下发给前端。 */
+export function hubServiceAuth(id) {
+  const s = load().services.find((x) => x.id === id);
+  if (!s) return null;
+  const sec = secrets();
+  return {
+    id: s.id, name: s.name, kind: s.kind, baseUrl: s.baseUrl, authStyle: s.authStyle,
+    headers: s.headers || [], useProxy: s.useProxy !== false, enabled: s.enabled !== false,
+    members: s.members === true, native: s.native || '',
+    lines: (s.lines || []).map((l) => ({
+      id: l.id, label: l.label || '', baseUrl: l.baseUrl || '', enabled: l.enabled !== false,
+      key: keyIn(sec, s.id, l.id),
+    })),
+  };
+}
 
 /**
  * 测试 / 拉模型用：定位一条线路 → { service, line, key }。

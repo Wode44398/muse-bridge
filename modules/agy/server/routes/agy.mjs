@@ -22,6 +22,8 @@ import { guardBroken, GUARD_BROKEN_MESSAGE } from '../guard/liveness.mjs';
 import { registerAgyGuardRoutes } from './agy-guard.mjs';
 import { agyDataDir } from '../acp/binary.mjs';
 import { agyGenKey } from '../agents/agy.mjs';
+import { scheduleAgyPremount } from '../premount.mjs';
+import { prewarmAgyNewChat, spareEnabled } from '../spare.mjs';
 import {
   listAgySessions, loadAgySessionDetail, hideSession, hideSessions, restoreSession,
   restoreAllHiddenSessions, countHiddenSessions, renameSession, getSessionMeta,
@@ -45,6 +47,8 @@ import { getAgyQuota } from '../quota.mjs';
 import {
   activeAccountId,
   boundAccountForSession,
+  checkHostLogin,
+  hostLoginStale,
   effectivePlan,
   fetchAccountQuota,
   getAccountInternal,
@@ -62,6 +66,7 @@ import { listQueue, removeQueued, queueView } from '../queue.mjs';
 import { sessionBrainDir } from '../background.mjs';
 import { isSessionArtifact } from '../deliverables.mjs';
 import { isSwarmFrameFile } from '../swarm.mjs';
+import { isStandaloneSession, officialScratchDir } from '../standalone.mjs';
 import { genEmit } from '@bridge/core/runtime/gen.mjs';
 
 const sendJson = (res, code, obj, extraHeaders = {}) => {
@@ -137,6 +142,8 @@ export function registerAgyRoutes(router, { identify }) {
     if (url.searchParams.get('probe') === '1' && !client.stoppedAfterCrashes) {
       await probeCatalogAndTierIfNeeded(client);
     }
+    // 桌面版 agy 换了号：默认账号跟着换（最多等 1.5 秒，读不完下次再说）
+    if (host) await Promise.race([checkHostLogin().catch(() => null), new Promise((r) => setTimeout(r, 1500))]);
     const status = client.status();
     const cliVersion = await getAgyCliVersion(client);
     const localAccount = readAgyAccountInfo(host ? client : getAcpClient());
@@ -196,7 +203,8 @@ export function registerAgyRoutes(router, { identify }) {
     const host = ctx.kind === 'admin';
     const force = url.searchParams.get('force') === '1';
     const sid = String(url.searchParams.get('session') || '').trim();
-    const targetId = (smartActive() && sid && boundAccountForSession(sid)) || activeAccountId();
+    const model = String(url.searchParams.get('model') || '').trim();
+    const targetId = (smartActive() && sid && boundAccountForSession(sid, model)) || activeAccountId();
     const acct = targetId ? getAccountInternal(targetId) : null;
     const accountTag = host && acct
       ? { id: acct.id, label: acct.label, email: acct.email, plan: effectivePlan(acct), source: acct.source }
@@ -216,7 +224,8 @@ export function registerAgyRoutes(router, { identify }) {
 
     const q = await getAgyQuota(acpPrimary(ctx), { force });
     if (!q.error && Array.isArray(q.buckets) && q.buckets.length) {
-      if (acct) noteQuotaBuckets(acct.id, q.buckets, q.at);
+      // 本机刚换号、进程还没重启时读到的是上一任的额度：照常显示（进程确实还在用它），但别记到默认账号上
+      if (acct && !(acct.source === 'local' && hostLoginStale())) noteQuotaBuckets(acct.id, q.buckets, q.at);
       sendJson(res, 200, accountTag ? { ...q, account: accountTag } : q, { 'Cache-Control': 'no-store' });
       return;
     }
@@ -428,6 +437,8 @@ export function registerAgyRoutes(router, { identify }) {
         cwd: url.searchParams.get('cwd') || '',
         fp: url.searchParams.get('fp') || '',
       });
+      // 对话（不属于任何项目 / 文件夹）：顶栏不显示那只临时目录的名字，显示「对话」
+      if (detail && typeof detail === 'object' && isStandaloneSession(ctx, id, detail.cwd || '')) detail.standalone = true;
       sendJson(res, 200, detail);
     } catch (err) {
       sendJson(res, err?.status || 500, { error: err?.message || '加载会话失败' });
@@ -513,7 +524,7 @@ export function registerAgyRoutes(router, { identify }) {
 
     const settings = loadAgySettings(ctx.agyDir);
     const meta = getSessionMeta(ctx.agyDir, sessionId);
-    const verifiedCwd = meta?.cwd || await resolveVerifiedSessionCwd(ctx, sessionId);
+    const verifiedCwd = meta?.cwd || await resolveVerifiedSessionCwd(ctx, sessionId) || officialScratchDir(ctx, sessionId);
     let sessionCwd = verifiedCwd;
     if (!sessionCwd && body.cwd) {
       try { sessionCwd = authorizeProjectPath(ctx, body.cwd); } catch {}
@@ -527,7 +538,8 @@ export function registerAgyRoutes(router, { identify }) {
       cwd: resolvedMountCwd,
       forceCwd: !!verifiedCwd,
       mcpServers: tooling.mcpServers,
-      additionalDirectories: extraDirs,
+      // 协作空间的记忆目录在工作目录外时多一个（config.mjs buildAgySessionTooling）；空间外就是 extraDirs
+      additionalDirectories: tooling.additionalDirectories || extraDirs,
       systemPromptAppend: tooling.systemPromptAppend,
     };
 
@@ -603,6 +615,8 @@ export function registerAgyRoutes(router, { identify }) {
     const liveAll = getLiveGens(key);
     const gen = wantedSid ? findGenBySession(key, wantedSid) : getCurrentGen(key);
     const active = !!(gen && !gen.done);
+    // 带着 session 来问 = 用户刚点开 / 切回这个会话：不在跑就趁他看历史时在后台把它挂上（premount.mjs）
+    if (wantedSid && !active) scheduleAgyPremount(ctx, wantedSid);
 
     sendJson(res, 200, {
       active,
@@ -626,6 +640,21 @@ export function registerAgyRoutes(router, { identify }) {
       // 这台服务端会为 agy 发会话消息通知（/api/active 的 notices，带 agent:'agy'）：桌面壳据此不再自己按快照猜「跑完了」
       notices: true,
     });
+  });
+
+  // ── 新建页打字：按眼下选的目标在后台预建一个会话备着，第一句发出时直接用（spare.mjs）────────────
+  // 请求体与发消息同口径（agyStandalone / agyProjectId / cwd / additionalDirectories）。立即回，预建在后台跑。
+  router.on('POST', '/api/agy/prewarm', async (req, res) => {
+    const ctx = agyCtx(req, res); if (!ctx) return;
+    const body = await parseJsonBody(req, res); if (!body) return;
+    const parsed = {
+      ...(body.agyStandalone === true ? { agyStandalone: true } : {}),
+      ...(typeof body.agyProjectId === 'string' && body.agyProjectId ? { agyProjectId: body.agyProjectId.slice(0, 200) } : {}),
+      ...(typeof body.cwd === 'string' && body.cwd ? { cwd: body.cwd.slice(0, 1000) } : {}),
+      ...(Array.isArray(body.additionalDirectories) ? { additionalDirectories: body.additionalDirectories.slice(0, 8).map((d) => String(d || '').slice(0, 1000)) } : {}),
+    };
+    sendJson(res, 202, { ok: true, enabled: spareEnabled() });
+    prewarmAgyNewChat(ctx, parsed).catch(() => {});
   });
 
   // ── 排队消息：撤回一条 / 立即发送一条（停下手头这一步，马上把它作为下一轮发出去）──────────
@@ -792,7 +821,8 @@ export function registerAgyRoutes(router, { identify }) {
         stat: st,
         name: dlName,
         safeMime: true,
-        cacheControl: 'private, max-age=3600',
+        cacheControl: 'private, no-cache',   // 产物会被同名覆盖（重新渲染）：每次按 ETag 回源校验
+        validators: true,
         downloadName: dlName,
         download: url.searchParams.get('dl') === '1',
       });

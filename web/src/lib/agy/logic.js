@@ -4,12 +4,21 @@
 import { t, tc } from '../i18n.js';
 import { stripWorkspaceCdPrefix } from './session-groups.js';
 import { splitAttachedPaths } from './attach-look.js';
+import { normAgent, agentName } from '../collab/agents.js';
+import { stripRelay } from '../collab/envelope.js';
+import { relayItems } from '../collab/relayCore.js';
+import { spawnedSession } from '../collabRelay.js';
 
 export {
   modelDisplayName,
   modelSeriesOf,
   modelDescriptionOf,
   groupModels,
+  speedAliasOf,
+  baseModelOf,
+  modelSpeedsOf,
+  agySpeedOf,
+  wireModelOf,
   thoughtLabelOf,
   extractThoughtOptions,
   modeMetaOf,
@@ -205,8 +214,14 @@ function bridgeToolMetaOf(id, a = {}) {
     const verb = sub === 'devices' ? t('查看我的电脑') : sub === 'inspect' ? t('看电脑屏幕') : t('操作电脑浏览器');
     return mk('other', 'smart_toy', verb, clip(a.url || a.query || act) + dev);
   }
-  // 会话协作：开的是 Claude 子会话，汇报会转回这里
-  if (id === 'start_session') return mk('other', 'smart_toy', t('另开 Claude 会话'), clip(a.title), { detail: clip(`${a.title || ''}${a.prompt ? ' — ' + a.prompt : ''}`, 300), note: t('会在 Claude 分页另开一个会话在后台干活，做完把汇报转回这里') });
+  // 会话协作：开的是哪一家的会话看入参 agent（缺省 Claude，文案同原来），汇报会转回这里
+  if (id === 'start_session') {
+    const target = normAgent(a.agent) || 'claude';
+    const detail = clip(`${a.title || ''}${a.prompt ? ' — ' + a.prompt : ''}`, 300);
+    if (target === 'claude') return mk('other', 'smart_toy', t('另开 Claude 会话'), clip(a.title), { detail, note: t('会在 Claude 分页另开一个会话在后台干活，做完把汇报转回这里') });
+    const agent = agentName(target);
+    return mk('other', 'smart_toy', t('另开 {agent} 会话', { agent }), clip(a.title), { detail, note: t('在 {agent} 分页另开一个会话在后台处理，回报自动转回这里', { agent }) });
+  }
   if (id === 'send_message') return mk('other', 'north_east', t('给会话发消息'), clip(a.to), { detail: clip(`${a.to || ''}：${a.message || ''}`, 300), note: t('会把这段话发给另一个会话，它没在跑时会被唤醒') });
   if (id === 'list_sessions') return mk('other', 'checklist', t('查看相关会话'), '');
   if (id === 'read_session') return mk('read', 'description', t('读取会话汇报'), clip(a.to));
@@ -570,7 +585,8 @@ export function applyAgyStreamEvent(turn, ev) {
     return turn;
   }
 
-  // 中途插话：用户在这一轮还在跑时又发的一条，摆在回答中间（重开历史时 agy 的回放里它本来就是夹在两段回答之间的用户消息）
+  // 中途插话：用户在这一轮还在跑时又发的一条，摆在回答中间（重开历史时 agy 的回放里它本来就是夹在两段回答之间的用户消息）。
+  // 会话协作转来的（relay: true，带结构化来源 source）留着这两项：界面上画成和历史里一样的「来自 …」那一行，不画成用户气泡
   if (ev.type === 'steer') {
     const id = String(ev.id || '');
     if (id && turn.blocks.some((b) => b.type === 'steer' && b.id === id)) return turn;
@@ -579,6 +595,7 @@ export function applyAgyStreamEvent(turn, ev) {
       id: id || ('steer-' + turn.blocks.length),
       text: String(ev.text || ''),
       atts: Array.isArray(ev.atts) ? ev.atts : [],
+      ...(ev.relay ? { relay: true, source: ev.source && typeof ev.source === 'object' ? ev.source : null } : {}),
     });
     return turn;
   }
@@ -838,4 +855,130 @@ export function normalizeHistoryMessages(rawMessages = [], sessionId = '') {
     }
   }
   return out;
+}
+
+// —— 对话里的往来（全 agent 协作第二批）——
+// 往来卡本身是共用的 components/collab/inpage/RelayCard.svelte，条目由 lib/collab/relayCore.js 从信封换算；
+// 下面是这一页把自己的数据（agy 的工具记录、历史里的转来消息）交过去之前的那一步。
+
+/**
+ * agy 流里的 title 事件（它自己起的名）能不能写到这条会话上（store.svelte.js 用）：用户改过名（customTitle）、
+ * 被派活开出来的（列表行带 familyTitle，或这一行还没有 / 只是占位、但父子关系 links 里它是被别的会话开出来的 Antigravity 会话）都不能。
+ *   row = agy.sessions 里这一行（没有为 null）；links = familyLinks('agy')
+ */
+export function agyTitleAllowed(row, sid, links = []) {
+  if (row && (row.customTitle || row.familyTitle)) return false;
+  const id = String(sid || '');
+  if (id && (Array.isArray(links) ? links : []).some((l) => l && String(l.id) === id && (l.agent || 'claude') === 'agy' && l.parent)) return false;
+  return true;
+}
+
+/** 这一步工具是不是 start_session（bridge 的 sessions 族 action:"start"，或旧的单独工具），不管开没开成。 */
+export function isStartSessionTool(tool) {
+  if (!tool || typeof tool !== 'object') return false;
+  const fam = bridgeToolOf(tool);
+  if (!fam) return false;
+  return bridgeMemberId(fam, tool.args && typeof tool.args === 'object' ? tool.args : {}) === 'start_session';
+}
+
+/**
+ * 这一步工具是不是「开成了」的 start_session：是的话回 { agent, sessionId, title }——开出来的那条会话（结果里的「id: …」，
+ * 历史里没有结果时按父子关系 links 找），title = 派活时起的标题；不是、还在跑、工具行失败 / 出错、服务端回「没有开 / 没能开」、
+ * 认不出开出来的是谁，都回 null（仍画成步骤行）。
+ *   sid    这条 agy 会话；links = GET /api/collab/family?agent=agy 的 links（lib/collabFamily.svelte.js 的 familyLinks）
+ *   taken  （可选，Set）前面的调用已经认走的会话：按 links 找时不再认到它们（同一条会话里几次开同一个标题）。这里不往里加，见 spawnPlan
+ */
+export function spawnTargetOf(tool, { sid = '', links = [], taken = null } = {}) {
+  if (!isStartSessionTool(tool)) return null;
+  if (tool.status !== 'completed') return null;
+  const a = tool.args && typeof tool.args === 'object' ? tool.args : {};
+  const hit = spawnedSession({ args: a, result: tool.output || '', sid, host: 'agy', links, taken });
+  return hit ? { agent: hit.agent, sessionId: hit.sessionId, title: String(a.title || a.name || '').trim() } : null;
+}
+
+/**
+ * 整条会话里开成了的 start_session，照先后逐个认（维护 taken：前面认走的会话，后面同标题的调用不再认到同一条）。
+ *   messages  这条会话的消息（agy.messages）；upTo = 只看到第几条为止（含），派出卡只要它自己那条及之前的
+ * → Map<'<消息下标>:<toolCallId>', { agent, sessionId, title }>
+ */
+export function spawnPlan(messages, { sid = '', links = [], upTo = Infinity } = {}) {
+  const out = new Map();
+  const taken = new Set();
+  const list = Array.isArray(messages) ? messages : [];
+  for (let i = 0; i < list.length && i <= upTo; i++) {
+    const m = list[i];
+    if (!m || m.role === 'user' || !Array.isArray(m.blocks)) continue;
+    for (const blk of m.blocks) {
+      if (!blk || blk.type !== 'tool') continue;
+      const tool = (m.toolsById && m.toolsById[blk.toolCallId]) || blk.tool;
+      const hit = spawnTargetOf(tool, { sid, links, taken });
+      if (!hit) continue;
+      taken.add(hit.sessionId);
+      out.set(i + ':' + String(blk.toolCallId || ''), hit);
+    }
+  }
+  return out;
+}
+
+/**
+ * 一条消息的段落（步骤段 { kind: 'steps', key, items: [{ bi, blk }] } 与别的段）里，把开成了的 start_session 从步骤段里拿出来：
+ *   targetOf(blk, bi) → 开出来的会话 | null
+ * → { segments, rows }：rows = 拿出来的（照先后），合成一张派出卡；segments 里在第一个被拿走的那一段之后插 { kind: 'out', key: 'out' }，
+ *   拿空了的步骤段不留；没开成的仍在步骤段里（步骤数跟着少）。一个都没拿走时 segments 原样返回。
+ */
+export function pullSpawns(segments, targetOf) {
+  const list = Array.isArray(segments) ? segments : [];
+  const out = [];
+  const rows = [];
+  let anchored = false;
+  for (const seg of list) {
+    if (!seg || seg.kind !== 'steps' || typeof targetOf !== 'function') { out.push(seg); continue; }
+    const keep = [];
+    let took = false;
+    for (const it of seg.items || []) {
+      const hit = it && it.blk && it.blk.type === 'tool' ? targetOf(it.blk, it.bi) : null;
+      if (hit) { rows.push(hit); took = true; } else keep.push(it);
+    }
+    if (keep.length) out.push(took ? { ...seg, items: keep } : seg);
+    if (took && !anchored) { anchored = true; out.push({ kind: 'out', key: 'out' }); }
+  }
+  return rows.length ? { segments: out, rows } : { segments: list, rows };
+}
+
+/** 一条用户消息是不是 bridge 转来的（开头带转发前缀；口径同 relay.js 的 relayedMessage）。 */
+export function isRelayUser(m) {
+  return !!m && m.role === 'user' && stripRelay(String(m.text || '')).relayed;
+}
+
+/**
+ * 一条转来的消息（历史里的用户消息、在跑时插进来的那一段）→ 往来卡的条目。
+ * → { ci, items }：ci = 拉取请求的检查结果（不是往来卡，照原来的画法）；items = relayItems 出的条目。
+ * 信封认不出来（只剩转发前缀与半截正文）时是一张来源空着的转来卡，正文是剩下的字——卡头只写「转来」（回退在共用层 relayItems 里）。
+ */
+export function relayCardsOf(text, source = null) {
+  const r = relayItems(text, { host: 'agy', source: source && typeof source === 'object' ? source : null });
+  return r.ci ? { ci: true, items: [] } : { ci: false, items: r.items };
+}
+
+/**
+ * 成员这一侧「已回报」要的各轮：这条会话里由转来消息开头的轮（照先后；一轮开头的消息里有几张转来卡就各放一项）。
+ * → { turns: [{ from: { agent, sessionId }, call? }], at: [回答的那条消息在 messages 里的下标，没有为 -1] }（只有调用号、没有会话 id 的转来卡也算一项）
+ * turns 直接交给 relayCore 的 reportsForTurns；at 用来把结果对回某一条回答。
+ */
+export function relayTurnsOf(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  const turns = [];
+  const at = [];
+  list.forEach((m, i) => {
+    if (!isRelayUser(m)) return;
+    const next = list[i + 1];
+    const answer = next && next.role !== 'user' ? i + 1 : -1;
+    for (const it of relayCardsOf(m.text, m.relaySource || null).items) {
+      // 没有会话 id、只有调用号的也留着（按号对位）；两样都没有的由 reportsForTurns 自己跳过——同 Codex 页（lib/codex/turns.js 的 sentByTurn）
+      if (it.k !== 'in' || !it.from) continue;
+      turns.push({ from: { agent: it.from.agent || '', sessionId: it.from.sessionId || '' }, ...(it.call ? { call: it.call } : {}) });
+      at.push(answer);
+    }
+  });
+  return { turns, at };
 }

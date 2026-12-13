@@ -19,8 +19,8 @@ export default {
   "模型写的": "Written by the model",
 
   // —— 四类（统计卡 / 分组 / 空组）——
-  "等你确认才生效": "Active once you confirm",
-  "没有等你确认的记忆": "No pending memories",
+  "确认后生效": "Active once you confirm",
+  "没有待确认的记忆": "No pending memories",
   "被隔离": "Quarantined",
   "写着生效，却没进提示": "Marked active, not in prompt",
   "没有被隔离的记忆": "No quarantined memories",
@@ -151,7 +151,7 @@ export default {
   "读取失败：{reason}": "Couldn’t load: {reason}",
   "还没有全局记忆": "No global memories yet",
   "还没有记忆": "No memories yet",
-  "模型在任何项目里记下的「你是谁、这台机器怎么用」会先放在这里等你确认，确认了才进每个项目的对话。":
+  "模型在任何项目里记下的「你是谁、这台机器怎么用」会先放在这里，确认后才进入每个项目的对话。":
     "What the model learns in any project about who you are or how this computer is set up waits here until you confirm it. Confirmed memories go into chats in every project.",
   "对话里模型觉得以后用得上、又没法从代码里看出来的事（决定、原因、偏好、踩过的坑），会记在这里。":
     "When the model learns something in a chat that will be useful later and isn’t obvious from the code (decisions, reasons, preferences, pitfalls), it’s saved here.",
@@ -190,7 +190,7 @@ export default {
   "进提示 {used} / {budget} 字": "In prompt: {used} / {budget} chars",
   "进提示 {n} 字": { one: "In prompt: {n} char", other: "In prompt: {n} chars" },
   "写着生效却没进提示": "Marked active but not in the prompt",
-  "等你处理": "Waiting for you",
+  "待处理": "Pending",
   "收起": "Collapse",
   "再看 {n} 条": "Show {n} more",
   "各处的记忆": "Memory by location",

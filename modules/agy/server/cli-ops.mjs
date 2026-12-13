@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnAgyProcess, killProcessTree, agyDataDir, agyCredentialsPresent, listWorkerLogFiles } from './acp/binary.mjs';
 import { normalizeAgyPath } from './paths.mjs';
+import { hostLoginEmail } from './pool/host-login.mjs';
 
 const SAFE_NAME_RE = /^[A-Za-z0-9._@-]{1,80}$/;
 
@@ -193,6 +194,9 @@ export function readAgyAccountInfo(client) {
         break;
       }
     }
+    // 本机登录凭据里的邮箱比进程日志新：桌面版换号后进程没重启前，日志里还是上一任（借号时凭据不是本机登录，不用）
+    const fromCred = client?.loginSource ? '' : hostLoginEmail();
+    if (fromCred) email = fromCred;
   }
 
   return {

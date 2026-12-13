@@ -587,9 +587,9 @@
   .chev { color: var(--ink3); pointer-events: none; }
   .chev svg { width: 18px; height: 18px; }
   .play { position: absolute; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.42); }
-  .play svg { width: 16px; height: 16px; fill: #fff; margin-left: 2px; }
+  .play svg { width: 16px; height: 16px; fill: #fff; }
   .play.sm { width: 20px; height: 20px; }
-  .play.sm svg { width: 10px; height: 10px; margin-left: 1px; }
+  .play.sm svg { width: 10px; height: 10px; }
 
   /* —— 网格 —— */
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 10px; margin-top: 6px; }

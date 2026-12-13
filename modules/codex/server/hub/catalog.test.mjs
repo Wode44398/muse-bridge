@@ -46,3 +46,25 @@ test('强度名只给 Codex 认得的（12-04）：off / disabled → none，on 
   assert.deepEqual(data.models[1].supported_reasoning_levels.map((x) => x.effort), ['none', 'high'], '只有开关两档的仍能打开思考');
   assert.equal(data.models[2].default_reasoning_level, 'xhigh', '没给默认档、也没有 medium：取第一个能思考的，不默认关');
 });
+
+test('速度档（12-12）：有 speeds 的型号每档加一条隐藏别名「…@fast / …@ultrafast」，内容同本体；本体与别名都不带 service_tiers', () => {
+  const data = buildHubCatalog([{ tag: 'h3', models: [
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', contextWindow: 640000, speeds: ['fast', 'ultrafast'] },
+    { id: 'gpt-6-luna', speeds: ['fast', 'turbo'] },
+    { id: 'deepseek-chat' },
+  ] }], official);
+  const by = new Map(data.models.map((m) => [m.slug, m]));
+  assert.deepEqual(data.models.map((m) => m.slug), [
+    'h3/gpt-6.2-sol', 'h3/gpt-6.2-sol@fast', 'h3/gpt-6.2-sol@ultrafast',
+    'h3/gpt-6-luna', 'h3/gpt-6-luna@fast',
+    'h3/deepseek-chat',
+  ]);
+  const base = by.get('h3/gpt-6.2-sol'), uf = by.get('h3/gpt-6.2-sol@ultrafast');
+  assert.equal(base.visibility, 'list');
+  assert.equal(uf.visibility, 'hide', '别名不进选择器');
+  assert.equal(uf.display_name, 'GPT-6.2 Sol');
+  assert.equal(uf.context_window, 640000);
+  assert.equal(uf.marker, 'sol', '资料抄的是本体那份');
+  for (const m of data.models) assert.deepEqual([m.service_tiers, m.additional_speed_tiers], [[], []], m.slug);
+  assert.equal(new Set(data.models.map((m) => m.priority)).size, data.models.length, '优先级不重号');
+});

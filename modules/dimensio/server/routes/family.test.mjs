@@ -49,3 +49,175 @@ test('/agent/family/*：没带凭据 401，带了不认识的凭据也不放行'
   assert.equal(r2.code, 401);
   assert.equal(JSON.parse(r2.body).ok, false);
 });
+
+test('/agent/family/spawn：透传 model（Claude 认得的才收，认不出的丢掉按默认开）', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const { setQueueReplayer } = await import('@bridge/core/runtime/claude-queue.mjs');
+  const { _resetFamily } = await import('@bridge/core/runtime/session-family.mjs');
+  const { CLAUDE_MODELS } = await import('@bridge/core/config/capabilities.mjs');
+  const model = [...CLAUDE_MODELS][0];
+  const seen = [];
+  // 重放口打桩：记下发起的 /api/chat 请求体，回失败（测试里不真开轮）
+  setQueueReplayer(async (rq) => { seen.push(rq.body); return { status: 503, detail: '{"error":"测试不开轮"}' }; });
+  try {
+    const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+    const spawn = async (extra) => {
+      _resetFamily();
+      const res = fakeRes();
+      const parent = 'dddddddd-0000-4000-8000-00000000000d';
+      await handleFamily('spawn', fakeReq(headers, JSON.stringify({ parent, title: '模型透传', prompt: '做事', ...extra })), res);
+      return res;
+    };
+    const r1 = await spawn({ model });
+    assert.equal(r1.code, 200);
+    assert.equal(JSON.parse(r1.body).ok, false, '重放口打桩成失败');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].model, model, 'model 透传到发起的那一轮');
+    const r2 = await spawn({ model: 'not-a-claude-model' });
+    assert.equal(r2.code, 200);
+    assert.equal(seen.length, 2);
+    assert.equal(seen[1].model, undefined, '认不出的模型丢掉');
+  } finally {
+    setQueueReplayer(null);
+  }
+});
+
+test('S5c /agent/family/config：harness 来拉协作配置，回 { ok, v:2, agents, spaces }', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const res = fakeRes();
+  await handleFamily('config', fakeReq({ authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' }), res);
+  assert.equal(res.code, 200);
+  const j = JSON.parse(res.body);
+  assert.equal(j.ok, true);
+  assert.equal(j.v, 2);
+  assert.equal(j.settle, true, '这个 bridge 认「只结案」（harness 看到才发）');
+  assert.ok(Array.isArray(j.agents) && Array.isArray(j.spaces));
+  assert.equal(j.agents.some((a) => a.id === 'dimensio'), false, '不含 dimensio 自己');
+});
+
+test('S5c /agent/family/spawn 开别家：agent / model（原样，交给那一家的 normalize）/ effort / cwd 透传；内核回 pending 时等到拿到会话 id 再回', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  const G = 'aaaa0000-0000-4000-8000-00000000a9a9';
+  const seen = [];
+  const fake = {
+    agent: 'agy', label: 'Antigravity', live: () => [], caps: { steer: true, stop: true },
+    available: () => true, state: () => 'idle', title: () => '', report: () => '', deliver: async () => ({ ok: true, how: 'woke' }),
+    normalize: (_c, { model, effort }) => ({ model, effort, note: model === 'weird' ? '没认出模型「weird」，按默认开' : undefined }),
+    spawn: async (_c, req) => { seen.push(req); setTimeout(() => req.onSession(G), 30); return { ok: true, id: null, pending: true }; },
+  };
+  F._resetFamily();
+  F._setDriverForTest('agy', fake);
+  F._setOpenForeignTimes({ waitFinal: 5000 });   // 等最终结果由内核的 waitFinal 一个计时方管（审查 S5）
+  try {
+    const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+    const res = fakeRes();
+    const parent = 'dddddddd-0000-4000-8000-0000000000d1';
+    await handleFamily('spawn', fakeReq(headers, JSON.stringify({ parent, title: '给 agy', prompt: '做事', agent: 'agy', model: 'weird', effort: 'high', cwd: 'E:/w' })), res);
+    const j = JSON.parse(res.body);
+    assert.equal(j.ok, true, res.body);
+    assert.equal(j.id, G, '等到了会话 id');
+    assert.equal(j.pending, undefined);
+    assert.match(j.callId, /^call_[0-9a-f]{8}$/);
+    assert.match(j.note || '', /weird/, 'normalize 的说明带回去');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].model, 'weird');
+    assert.equal(seen[0].effort, 'high');
+    assert.equal(seen[0].cwd, 'E:/w');
+    assert.equal(seen[0].parent.agent, 'dimensio');
+    assert.equal(seen[0].depth, 2, '没报层数：发起会话按顶层算，新会话第 2 层');
+  } finally { F._setOpenForeignTimes({}); F._resetFamily(); }
+});
+
+test('审查 S5：内核已经回了「没开成」之后才晚到的会话——停掉它、不登记、调用保持失败；层数协议：b.depth 和这边算的取大', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  const { callById } = await import('@bridge/core/collab/calls.mjs');
+  const G = 'aaaa0000-0000-4000-8000-00000000b1b1';
+  const reqs = [];
+  const stopped = [];
+  const fake = {
+    agent: 'agy', label: 'Antigravity', live: () => [], caps: { steer: true, stop: true },
+    available: () => true, state: () => 'idle', title: () => '', report: () => '', deliver: async () => ({ ok: true, how: 'woke' }),
+    stop: async (_c, sid) => { stopped.push(sid); return { ok: true, wasRunning: true }; },
+    spawn: async (_c, req) => { reqs.push(req); return { ok: true, id: null, pending: true }; },
+  };
+  const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+  const { dimensioCollabDriver } = await import('../collab.mjs');
+  const admin = contextFor({ kind: 'admin' });
+  F._resetFamily();
+  F._setDriverForTest('agy', fake);
+  F._setDriverForTest('dimensio', dimensioCollabDriver);   // 发起方那家（收件箱在自己那边）
+  F._setOpenForeignTimes({ waitFinal: 50 });
+  const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+  const parent = 'dddddddd-0000-4000-8000-0000000000d2';
+  try {
+    const res = fakeRes();
+    await handleFamily('spawn', fakeReq(headers, JSON.stringify({ parent, title: '慢的', prompt: '做事', agent: 'agy' })), res);
+    const j = JSON.parse(res.body);
+    assert.equal(j.ok, false, '等超时：回没开成');
+    assert.equal(callById(admin, reqs[0].callId).state, 'failed');
+    reqs[0].onSession(G);   // 晚到
+    assert.deepEqual(stopped, [G], '晚到的会话被停掉');
+    assert.equal(F.familyMaps(admin).parentOf.has(G), false, '不登记');
+    assert.equal(callById(admin, reqs[0].callId).state, 'failed', '调用保持失败');
+    // 层数：harness 报发起会话在第 3 层（缺省 maxDepth 3）→ 不能再往下开
+    const r2 = fakeRes();
+    await handleFamily('spawn', fakeReq(headers, JSON.stringify({ parent, title: '再开一层', prompt: '做事', agent: 'agy', depth: 3 })), r2);
+    const j2 = JSON.parse(r2.body);
+    assert.equal(j2.ok, false);
+    assert.equal(j2.code, 'depth');
+    // 不合法的 depth 当没给
+    F._setOpenForeignTimes({ waitFinal: 5000 });
+    fake.spawn = async (_c, req) => { reqs.push(req); return { ok: true, id: 'aaaa0000-0000-4000-8000-00000000b2b2' }; };
+    const r3 = fakeRes();
+    await handleFamily('spawn', fakeReq(headers, JSON.stringify({ parent, title: '坏层数', prompt: '做事', agent: 'agy', depth: 99 })), r3);
+    assert.equal(JSON.parse(r3.body).ok, true);
+    assert.equal(reqs.at(-1).depth, 2);
+  } finally { F._setOpenForeignTimes({}); F._resetFamily(); }
+});
+
+test('12-06 /agent/family/send 只结案：settle 透传给内核——那条调用记成结了、不进对方收件箱；消息请求带了 settle 也不当结案', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  const { callById, allCalls } = await import('@bridge/core/collab/calls.mjs');
+  const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+  const admin = contextFor({ kind: 'admin' });
+  const A = 'aaaaaaaa-0000-4000-8000-0000000000a7';   // Claude 会话（父）
+  const P = 'dddddddd-0000-4000-8000-0000000000d7';   // dimensio 会话（子）
+  const fakeDim = {
+    agent: 'dimensio', label: 'dimensio', live: () => [], caps: { ownInbox: true, steer: true, stop: true, idRe: /^[A-Za-z0-9_-]{8,100}$/ },
+    available: () => true, state: () => 'idle', title: () => '', report: () => '',
+    deliver: async () => ({ ok: true, how: 'woke' }), note: async () => ({ ok: true }), noteState() {}, async childState() {},
+  };
+  F._resetFamily();
+  F._setDriverForTest('dimensio', fakeDim);
+  const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+  const post = async (body) => { const res = fakeRes(); await handleFamily('send', fakeReq(headers, JSON.stringify(body)), res); return JSON.parse(res.body); };
+  try {
+    F.addLink(admin, P, { parent: A, title: 'dim', name: 'dimmy', agent: 'dimensio' });
+    const sent = await F.sendToSession(admin, A, 'dimmy', 'one more thing');
+    assert.equal(sent.ok, true);
+    const msg = allCalls(admin).find((c) => c.kind === 'message' && c.from.sid === A && c.to.sid === P);
+    assert.ok(msg && msg.state === 'running');
+    const r = await post({ from: P, to: A, kind: 'note', settle: true, call: msg.id, text: 'handled', status: 'done', receipt: true });
+    assert.deepEqual([r.ok, r.how], [true, 'settled']);
+    const c = callById(admin, msg.id);
+    assert.deepEqual([c.state, c.turns, c.result], ['done', 1, 'handled']);
+    assert.equal(F._inbox(admin.key, A).length, 0, '只记台账：父会话的收件箱里没有多出一条汇报');
+    // kind 不是 note 的请求带了 settle：路由不透传，照普通消息走——台账里多一条 P → A 的消息调用（测试里 A 没有真会话，送不送得到不管）
+    const before = allCalls(admin).filter((x) => x.kind === 'message' && x.from.sid === P && x.to.sid === A).length;
+    const m = await post({ from: P, to: A, kind: 'message', settle: true, text: 'hello' });
+    assert.notEqual(m.how, 'settled');
+    assert.equal(allCalls(admin).filter((x) => x.kind === 'message' && x.from.sid === P && x.to.sid === A).length, before + 1, '按消息记了一条调用');
+    assert.deepEqual([callById(admin, msg.id).state, callById(admin, msg.id).turns], ['done', 1], '先前结掉的那条没被再动');
+    // cover 透传：P 接任改挂到 S 之后，原父会话 A 发的消息被「只结案」并注明是被汇报覆盖的——内核改成回执送回 A（how 不再是 settled）
+    const S = 'aaaaaaaa-0000-4000-8000-0000000000a8';
+    assert.equal(F.reparentChildren(admin, A, { agent: 'claude', sid: S, title: 's' }).ok, true);
+    const { newCall } = await import('@bridge/core/collab/calls.mjs');
+    const asked = newCall(admin, { kind: 'message', from: { agent: 'claude', sid: A }, to: { agent: 'dimensio', sid: P }, brief: { title: '', text: '接任之后问的' }, receipt: true, state: 'running' });
+    const rc = await post({ from: P, to: A, kind: 'note', settle: true, cover: 'report', call: asked.id, text: '给 A 的答复', status: 'done', receipt: true });
+    assert.deepEqual([rc.ok, rc.how], [true, 'queued'], 'cover 到了内核：照回执送');
+    assert.ok(F._inbox(admin.key, A).some((i) => i.kind === 'receipt' && i.call === asked.id));
+  } finally { F._setDriverForTest('dimensio', null); F._resetFamily(); }
+});

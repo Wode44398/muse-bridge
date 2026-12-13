@@ -4,7 +4,7 @@
   // 在跑：播放键里是错拍标，波形位置一条墨线上走着一小段波；完成：真波形一根根立起来，错拍标合拍后变回播放键。
   import { onMount, onDestroy, untrack } from 'svelte';
   import { t } from '../../../lib/i18n.js';
-  import { studio, modelLabelOf, jobElapsed, cancelJob, retryJob, dismissJob } from '../../../modules/studio/media.svelte.js';
+  import { studio, modelLabelOf, jobElapsed, cancelJob, retryJob, resumeJob, dismissJob } from '../../../modules/studio/media.svelte.js';
   import { assetDrag } from '../../../modules/studio/assetDrag.js';
   import { icon } from '../../../modules/studio/icons.js';
   import Mark from '../ui/Mark.svelte';
@@ -173,7 +173,7 @@
 
 <div class="sw-arow" class:music={page === 'music'} class:dev={phase === 'run' || phase === 'err'} class:playing={mine && player.playing} bind:this={root}
   role="group" aria-label={text.slice(0, 60) || (page === 'music' ? t('音乐') : t('配音'))} oncontextmenu={ctx} use:assetDrag={{ asset: take, onStay: (node) => take && onmenu?.({ asset: take, anchor: node }) }}>
-  <button class="sw-aplay" bind:this={playEl} type="button" data-nodrag
+  <button class="sw-aplay" class:wait={mine && player.playing && player.wait} bind:this={playEl} type="button" data-nodrag
     disabled={phase === 'run' || phase === 'err' || phase === 'reveal'}
     aria-label={player.failed && mine ? t('重新加载') : mine && player.playing ? t('暂停') : t('播放')}
     onclick={() => ctl.toggle(take)}>
@@ -187,7 +187,7 @@
         onclick={() => (open = !open)} onkeydown={(e) => { if (e.key === 'Enter') open = !open; }}><div class="sw-atext sel-text" class:open>{text}</div></div>
     {/if}
     {#if phase === 'err'}
-      <ErrCard frame error={job?.error || ''} {page} prompt={job?.prompt || ''} onretry={() => retryJob(job)} ondismiss={() => dismissJob(job.id)} />
+      <ErrCard frame error={job?.error || ''} {page} prompt={job?.prompt || ''} onretry={() => retryJob(job)} onresume={job?.resumable ? () => resumeJob(job) : null} upstreamId={job?.upstreamId || ''} ondismiss={() => dismissJob(job.id)} />
     {:else}
       <div class="sw-awave" role="slider" tabindex="0" data-nodrag aria-label={t('进度')} aria-valuemin="0" aria-valuemax={Math.round(total)} aria-valuenow={Math.round(p * total)}
         onpointerdown={seekStart} onkeydown={waveKey}>

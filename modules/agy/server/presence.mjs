@@ -10,6 +10,8 @@ import { postNotice, plainSummary } from '@bridge/core/runtime/notices.mjs';
 import { getLiveGens } from '@bridge/core/runtime/gen.mjs';
 import { getSessionMeta } from './sessions.mjs';
 import { memberToolName } from './mcp/catalog.mjs';
+import { RELAY_NOTE } from './mcp/relay-note.mjs';
+import { sourceOfEnvelope } from '@bridge/core/runtime/session-family/envelopes.mjs';
 
 export const AGY_LABEL = 'Antigravity';
 
@@ -114,9 +116,26 @@ function titleOf(ctx, gen) {
   return clip(meta?.customTitle || meta?.title || gen?.userText || '', 60);
 }
 
+// 这一轮是会话协作转来的消息开的（开头是 RELAY_NOTE、里面是会话信封）：结构化来源（sourceOfEnvelope）；不是回 null。
+// CI 事件之类不是会话信封的转来消息也回 null。按 gen 缓存（userText 不变就不重算：agy.run 一轮要发好几次）
+const relayCache = new WeakMap();
+export function agyRelaySource(gen) {
+  try {
+    const text = String(gen?.userText || '');
+    if (!text.startsWith(RELAY_NOTE)) return null;
+    const hit = relayCache.get(gen);
+    if (hit && hit.text === text) return hit.v;
+    const v = sourceOfEnvelope(text);
+    relayCache.set(gen, { text, v });
+    return v;
+  } catch { return null; }
+}
+
+// relaySource（前端落地方案 S8）：转来的消息开的轮多带这一项，agy 页在历史载入之前就能把开头画成「来自谁」
 export function publishAgyRun(ctx, gen, { live = !gen?.done } = {}) {
   if (!ctx?.key || !gen?.sessionId) return;
-  busPublish(ctx.key, { type: 'agy.run', ...runView(gen), live: !!live, turn: gen.startedAt || 0 });
+  const src = agyRelaySource(gen);
+  busPublish(ctx.key, { type: 'agy.run', ...runView(gen), live: !!live, turn: gen.startedAt || 0, ...(src ? { relaySource: src } : {}) });
 }
 
 export function publishAgySessions(ctx, { sessionId = '', why = '' } = {}) {

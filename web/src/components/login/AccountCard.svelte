@@ -24,12 +24,14 @@
   import { t } from '../../lib/i18n.js';
   import { loginPage } from '../../lib/login/page.svelte.js';
   import { warmSettings } from '../../lib/settings/warm.js';
+  import { shownName } from '../../lib/profile.svelte.js';
+  import { trackSlab } from '../../lib/nativeHome.svelte.js';
 
   // 只在已登录时展开成卡；没登录的「登录」交给整屏登录页（登录页收尾那一下 finishing 时身份已经有了，卡也先别展开）
   const open = $derived(ui.loginOpen && me.kind !== 'none' && !loginPage.finishing);
   const dark = $derived(ui.theme !== 'light');
   setContext('ios27', { get dark() { return dark; } });   // MorphMenu 读它定玻璃的明暗
-  const pillLabel = $derived(me.kind === 'none' ? t('登录') : (me.user || (me.kind === 'admin' ? 'Admin' : t('我'))));
+  const pillLabel = $derived(me.kind === 'none' ? t('登录') : (shownName() || t('我')));
 
   // —— 胶囊几何（右上角，WCO 无边框壳里让开系统窗控）——
   const PILL_H = 40, M = 16;
@@ -93,6 +95,14 @@
     return () => triggers.delete(el);
   });
 
+  // 原生画胶囊玻璃时：胶囊的液态按压（transform）、液滴菜单展开时的淡出（玻璃壳的 opacity / visibility）、开机落位与淡入
+  //（外层的 WAAPI 位移与 opacity 过渡）都得让原生跟上——trackSlab 盯着玻璃壳，有动静就逐帧报此刻的包围盒与实际不透明度
+  $effect(() => {
+    if (!homeGlass.native || !pillEl || !glassEl) return;
+    const tr = trackSlab('pill', glassEl, { watch: [pillEl, pillEl.parentElement] });
+    return () => tr.stop();
+  });
+
   function toggle() { ui.loginOpen = !ui.loginOpen; }
   function close() { ui.loginOpen = false; }
 
@@ -119,7 +129,10 @@
 <div class="lc-fade" class:appeared={ui.booted}>
   <div class="pill" bind:this={pillEl} use:liquidPress={{ glow: false }}
     style:left="{pillLeft}px" style:top="{pillTop}px" style:width="{pillW}px" style:height="{PILL_H}px">
-    {#if homeGlass.on}
+    {#if homeGlass.native}
+      <!-- 原生壁纸接管：玻璃由原生画（lib/nativeHome），这里只留一块空壳——它的变换、透明度逐帧报给原生 -->
+      <div class="refract" bind:this={glassEl} aria-hidden="true"></div>
+    {:else if homeGlass.on}
       <!-- Figma 玻璃（与四个入口同一套，见 Home / FigmaGlass）；几何直接给 -->
       <div class="refract" bind:this={glassEl} aria-hidden="true"><FigmaGlass bg={homeGlass.bg} radius={PILL_H / 2} rect={{ x: pillLeft, y: pillTop, w: pillW, h: PILL_H }} /></div>
     {:else}

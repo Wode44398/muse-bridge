@@ -17,6 +17,7 @@
   // 外观＝iOS 27 语言（与设置页同一套 ios27 控件、「墨与象牙」配色）：整层像系统相机一样恒为暗色——kit 暗色液态玻璃
   // 圆钮 / 胶囊、象牙色取景角、一道柔光扫过；扫到码那一刻把当前帧定格（取景角收拢），结果卡（kit「Sheet」暗色材质）
   // 浮在这张定格的模糊底片上，而不是一块黑屏。结果卡不跟 ui.theme：亮色玻璃（#F6F6F6@73%）压在暗底上是一片脏灰。
+  import { shownName } from '../lib/profile.svelte.js';
   import { onMount, setContext } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
@@ -83,7 +84,7 @@
   const natCam = typeof window !== 'undefined' && !!window.BridgeScan?.start;
   let nativeOn = $state(false);
   let natTarget = null;           // 换相机后要落到的那一档
-  const ident = $derived(me.kind === 'admin' ? t('管理员') : (me.user || t('我')));
+  const ident = $derived(me.kind === 'admin' && !me.name ? t('管理员') : (shownName() || t('我')));
   const secure = typeof window !== 'undefined' && window.isSecureContext !== false;
   const sheet = $derived(phase !== 'camera' && phase !== 'checking');
 

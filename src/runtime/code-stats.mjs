@@ -19,16 +19,15 @@
 // - 文件系统层面的问题（目录读不了、stat 失败、读到一半出错、缓存读写失败）一律静默降级；
 //   底数文件结构本身坏掉（数组里混进 null 等）则让计算失败，路由回 500。
 // - 只依赖 Node 内置模块；所有模块级状态都在本文件里（换一个模块实例 = 冷启动）。
-import { createReadStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { forEachLine } from './jsonl-lines.mjs';
 
 const DAY_MS = 86400000;
 const WINDOW_DAYS = 182;                 // 没有底数时往回看的天数
 const RESULT_TTL_MS = 300000;            // 结果缓存有效期
 const MAX_FILE_BYTES = 1073741824;       // 单个转录超过 1 GiB 不看
-const MAX_LINE_UNITS = 16777216;         // 单行超过 16 Mi 个 UTF-16 码元整行丢弃
 const MIN_SEED_VERSION = 5;              // 底数里 dailyModelTokens 的口径版本下限
 const SEED_NAME = 'stats-cache.json';
 const MEMO_NAME = 'code-stats-cache.json';
@@ -118,7 +117,7 @@ async function listDir(dir) {
 }
 
 // 返回候选文件路径（未分类）。只认目录项类型：符号链接 / 目录联接一律不跟。
-async function findTranscripts(dir) {
+export async function findTranscripts(dir) {
   const root = path.join(dir, 'projects');
   const projects = (await listDir(root)).filter((e) => e.isDirectory());
   const perProject = await Promise.all(projects.map(async (proj) => {
@@ -142,58 +141,9 @@ async function findTranscripts(dir) {
   return perProject.flat();
 }
 
-const isSubagentPath = (file) => file.includes(SUBAGENT_SEGMENT);
+export const isSubagentPath = (file) => file.includes(SUBAGENT_SEGMENT);
 
-// —— 逐行读取 ——
-// \n、\r\n、单独的 \r 都是换行（\r\n 被分块切开也只算一次）；空行不回调；超长行整行丢弃；
-// 不剥离 BOM（流按 UTF-8 解码，开头的 U+FEFF 会留在第一行里）。
-
-const LINE_BREAK = /[\r\n]/g;
-const CR = 13;
-const LF = 10;
-
-async function forEachLine(file, onLine) {
-  const stream = createReadStream(file, { encoding: 'utf8', highWaterMark: 1 << 20 });
-  let line = '';
-  let overflow = false;        // 当前行已超长：剩余部分丢到下一个换行为止
-  let crAtChunkEnd = false;    // 上一块以 \r 收尾：本块开头的 \n 与它是同一次换行
-  for await (const chunk of stream) {
-    if (!chunk.length) continue;
-    let i = 0;
-    if (crAtChunkEnd) {
-      crAtChunkEnd = false;
-      if (chunk.charCodeAt(0) === LF) i = 1;
-    }
-    while (i < chunk.length) {
-      LINE_BREAK.lastIndex = i;
-      const hit = LINE_BREAK.exec(chunk);
-      const end = hit ? hit.index : chunk.length;
-      if (!overflow) {
-        if (line.length + (end - i) > MAX_LINE_UNITS) {
-          overflow = true;
-          line = '';
-        } else {
-          line += chunk.slice(i, end);
-        }
-      }
-      if (!hit) break;
-      if (!overflow && line) onLine(line);
-      line = '';
-      overflow = false;
-      if (chunk.charCodeAt(end) === CR) {
-        if (end + 1 === chunk.length) {
-          crAtChunkEnd = true;
-          i = end + 1;
-        } else {
-          i = chunk.charCodeAt(end + 1) === LF ? end + 2 : end + 1;
-        }
-      } else {
-        i = end + 1;
-      }
-    }
-  }
-  if (!overflow && line) onLine(line);
-}
+// —— 逐行读取：见 jsonl-lines.mjs（与设置 › 用量共用） ——
 
 // —— 单文件汇总 ——
 // 结果 { firstTs, days: { 日期: { messageCount, userMessageCount, replyCount, toolCallCount, usageByModel: { 模型: 四项 } } } }，
@@ -377,7 +327,7 @@ async function loadSummary(memo, file, fromMs) {
   return { sum };
 }
 
-async function mapLimited(items, limit, fn) {
+export async function mapLimited(items, limit, fn) {
   const out = new Array(items.length);
   let next = 0;
   const worker = async () => {

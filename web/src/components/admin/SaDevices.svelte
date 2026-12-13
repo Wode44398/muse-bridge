@@ -12,6 +12,7 @@
   import { t, tc, tr, locale, isEn } from '../../lib/i18n.js';
   import SaPairCard from '../pairing/SaPairCard.svelte';
   import { copyText as copyToClipboard } from '../../lib/clipboard.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   // 打开即拉、之后每 5s 刷一次（在线状态要跟得上；设备事件只推给设备主人，看所有人的设备只能轮询）；
   // 页面在后台时不拉（R6）。手动刷新走 sa.tick（外层刷新按钮只加 tick，不再另拉一次）。
@@ -63,6 +64,7 @@
   // —— 设备操作 ——
   let openId = $state('');
   let renameOf = $state(null);      // { id, name }
+  $effect(() => { if (renameOf) return pushBackLayer(() => { renameOf = null; }, { name: 'sa-device-rename' }); });
   let detail = $state({});          // id -> { sysinfo, shot, audit, busy }
   const D = (id) => detail[id] || {};
   function patchDetail(id, p) { detail = { ...detail, [id]: { ...D(id), ...p } }; }

@@ -23,7 +23,7 @@
   import { ags, agentById, setAgentOn, accLabel, PLAN_CHOICES } from '../../lib/agentSettings.svelte.js';
   import ClaudeResets from '../../components/ClaudeResets.svelte';   // 号池「重置卡」弹窗（与手机设置的账号页共用）
   import { SI, agentMark } from '../../lib/settingsIcons.js';
-  import { registerCloser } from '../../lib/nav.js';
+  import { pushBackLayer } from '../../lib/nav.js';
   import { hasSilentUpdate } from '../../lib/appUpdate.js';
   import { wcoActive, wcoHeight } from '../chrome/wco.svelte.js';
   import DGroup from '../kit/DGroup.svelte';
@@ -37,6 +37,7 @@
   import './ShortcutRecorder.svelte';
   import DevicesSection from './DevicesSection.svelte';
   import AgentKeysSection from './AgentKeysSection.svelte';
+  import ConnectorSection from './ConnectorSection.svelte';   // 设置 › Agent 接入 › bridge 连接器（数据面 lib/connector.svelte.js，与手机共用）
   import './DimensioSection.svelte';   // 设置 › dimensio（数据面 lib/dimensioSettings.svelte.js，与手机共用）
   import { prefLabel, prefDesc, visiblePrefItems, dimReady } from '../../lib/dimensioSettings.svelte.js';
   import './AdminAccessSection.svelte';
@@ -49,6 +50,9 @@
   import Customize from '../../components/ext/Customize.svelte';
   import HomeLayoutPanel, { HOME_GLYPH } from '../../components/settings/HomeLayoutPanel.svelte';   // 「主页」分区：Dock / 主页入口的顺序与显隐
   import PageGrantsPanel, { PAGE_GRANTS_GLYPH } from '../../components/settings/PageGrantsPanel.svelte';   // 「页面权限」分区：插件页面拿到的权限，逐项撤销
+  import CollabPanel from '../../components/settings/collab/CollabPanel.svelte';   // 「协作」分区：协作空间的开关与设置（子页 'collab#sp:<键>' / 'collab#hints'）
+  import { collabOn, collabDeskIndex } from '../../components/settings/collab/store.svelte.js';
+  import { deskLoc as collabLoc } from '../../components/settings/collab/core.js';
   import PluginFrame from '../../components/ext/PluginFrame.svelte';
   import { pluginPanels, watchPluginPanels, panelTitle } from '../../lib/pluginPanels.svelte.js';
   import '../../components/pairing/ConnectQr.svelte';
@@ -82,6 +86,8 @@
   import { clSeen } from '../../lib/changelog/seen.svelte.js';
   import { badgeOut } from '../../lib/changelog/badgeOut.js';
   import HelpSection from './HelpSection.svelte';
+  import Avatar from '../../components/account/Avatar.svelte';
+  import { shownName } from '../../lib/profile.svelte.js';
 
   // ═══ 分区导航 ═══（外部直达 settingsNav.sec 优先；dev ?dsec=xxx 供 headless 逐区截图，
   // ?dme=admin|user|pro|none 预置登录态供账户区截图）
@@ -102,9 +108,12 @@
   const sec0 = settingsNav.sec || (import.meta.env.DEV && new URLSearchParams(location.search).get('dsec')) || 'general';
   // 位置 = 分区，或「分区#子页」：Claude 与 dimensio 分区里有就地展开的子页（clSub，眼下只有 'dispatch' = 子 agent 调用策略，两边各一份）。
   // 子页不另起 sec：侧栏高亮、搜索过滤、「分区被收走就回通用」都按 sec 判，子页只是这个分区正文的另一副样子
-  const loc0 = SEC_ALIAS[sec0] || sec0;
-  let sec = $state(loc0.split('#')[0]);
-  let clSub = $state(loc0.split('#')[1] || '');
+  // 协作的直达名（'collab:sp:<键>' 等，两套外壳共用的写法）换成本外壳的「分区#子页」
+  const loc0 = SEC_ALIAS[sec0] || collabLoc(sec0) || sec0;
+  // 只切第一个 #（同下面的 setLoc）：子页里的工作空间键可能自己带 #（如「c# projects」）
+  const cut0 = loc0.indexOf('#');
+  let sec = $state(cut0 < 0 ? loc0 : loc0.slice(0, cut0));
+  let clSub = $state(cut0 < 0 ? '' : loc0.slice(cut0 + 1));
   settingsNav.sec = null;   // 消费一次即清
   if (import.meta.env.DEV) {
     const dm = new URLSearchParams(location.search).get('dme');
@@ -158,9 +167,12 @@
     ],
     [
       ...D.ag.agentRows.map((a) => ({ key: a.id === 'studio' ? 'studio' : 'ag-' + a.id, label: tr(a.label), brand: a.id, off: !a.local && !a.enabled })),
+      // 协作：几家 agent 之间的协作空间（这套功能对当前身份开着才有）
+      ...(collabOn() ? [{ key: 'collab', label: t('协作'), ico: 'collab' }] : []),
       // 模型中心紧跟各 agent：几个 agent 的模型都从这里来
       ...(D.ag.mhOn ? [{ key: 'model-hub', label: t('模型中心'), ico: 'modelhub' }] : []),
-      ...((me.kind === 'admin' || me.kind === 'user') && pluginOn('agent-api') ? [{ key: 'agentapi', label: t('Agent 接入'), ico: 'agentapi' }] : []),
+      // 密钥（agent-api）与连接器（connector）两个插件共用这一页，任一开着就有
+      ...((me.kind === 'admin' || me.kind === 'user') && (pluginOn('agent-api') || pluginOn('connector')) ? [{ key: 'agentapi', label: t('Agent 接入'), ico: 'agentapi' }] : []),
     ],
     [
       ...(D.ag.extOk ? [{ key: 'extensions', label: t('扩展'), ico: 'extensions', badge: me.pluginUpdates }] : []),
@@ -197,7 +209,7 @@
   $effect(() => {
     const s = settingsNav.sec;
     if (!s) return;
-    untrack(() => { settingsNav.sec = null; navigate(SEC_ALIAS[s] || s); });
+    untrack(() => { settingsNav.sec = null; navigate(SEC_ALIAS[s] || collabLoc(s) || s); });
   });
 
   // ═══ 设置搜索：扁平索引 → 过滤 → 跳区 + 行闪烁 ═══
@@ -206,7 +218,8 @@
   const INDEX = $derived([
     // 搜索关键词（keys）也过 t()：英文界面换成英文关键词表，中英各自能搜到
     { sec: 'account', id: 'acct', label: t('账户'), keys: t('登录 注册 令牌 退出 用户 account') },
-    { sec: 'account', id: 'usage', label: t('订阅额度'), keys: t('用量 5小时 每周 quota') },
+    { sec: 'account', id: 'usage', label: t('用量'), keys: t('用量 token 统计 模型 消耗 usage') },
+    { sec: 'account', id: 'profile', label: t('个人信息'), keys: t('头像 名字 昵称 改名 密码 profile avatar') },
     { sec: 'account', id: 'admin-access', label: t('管理员可见性'), keys: t('管理员 隐私 访问记录 查看 代聊 电脑') },   // 只有成员看得到（AdminAccessSection）
     { sec: 'general', id: 'lang', label: t('语言'), keys: t('界面语言 中文 英文 English language i18n') },
     { sec: 'general', id: 'notify', label: t('通知'), keys: t('任务完成 提醒 notification') },
@@ -219,6 +232,7 @@
     { sec: 'general', id: 'fullres', label: t('原图加载'), keys: t('画质 相册 流量') },
     { sec: 'ag-claude', id: 'suggest', label: t('输入建议'), keys: t('提示词 预测 下一句 Tab 补全') },
     { sec: 'ag-claude', id: 'thinkmark', label: t('思考动画'), keys: t('菊花 星标 动画 Claude Code 经典 加载') },
+    { sec: 'ag-claude', id: 'tokrate', label: t('运行速度'), keys: t('tok/s token 速度 吞吐 每秒 生成速度 speed throughput') },
     { sec: 'ag-claude', id: 'clawd', label: t('桌宠 Clawd'), keys: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') },
     // Claude 设置（注册表项；key 用来按身份过滤：管理员项 / shell 项别人搜不到）。keys 带官方英文词
     { sec: 'ag-claude', id: 'climit', key: 'autoContinueOnLimit', label: t('限额重置后自动继续'), keys: t('限额 续跑 auto-continue usage limit') },
@@ -255,6 +269,7 @@
     { sec: 'ag-claude', id: 'cawake', key: 'keepAwake', label: t('Claude 工作时保持唤醒'), keys: t('睡眠 唤醒 电池 keep awake sleep battery') },
     { sec: 'ag-claude', id: 'cbypass', key: 'allowBypass', label: t('允许绕过权限模式'), keys: t('绕过 权限 bypass permissions') },
     { sec: 'ag-claude', id: 'cauto', key: 'allowAutoMode', label: t('允许自动模式'), keys: t('自动模式 权限 auto mode') },
+    { sec: 'ag-claude', id: 'cmauto', key: 'allowMemberAutoMode', label: t('允许注册用户使用自动模式'), keys: t('注册用户 成员 自动模式 权限 member auto mode') },
     { sec: 'ag-claude', id: 'cdebug', key: 'debugMode', label: t('调试模式'), keys: t('调试 反馈 harness debug feedback') },
     { sec: 'ag-claude', id: 'agents', label: t('Agent 开关'), keys: t('claude codex chatgpt dimensio 分页 启用 关闭 认证') },
     { sec: 'ag-claude', id: 'pool', label: t('订阅号池'), keys: t('账号 切号 token 用量 Max Pro') },
@@ -295,9 +310,15 @@
       { sec: 'ag-agy', id: 'ag-theme', label: t('Antigravity 界面主题'), keys: t('Antigravity agy 外观 主题 Azure Daylight 深色 浅色 theme') },
       { sec: 'ag-agy', id: 'ag-font', label: t('Antigravity 对话字号'), keys: t('Antigravity agy 字号 字体 大小 font size') },
       { sec: 'ag-agy', id: 'ag-runtime', label: t('Antigravity 常驻进程状态'), keys: t('Antigravity agy 常驻进程 PID 重启 日志 acp daemon log') },
-      { sec: 'ag-agy', id: 'ag-update', label: t('Antigravity 检查 CLI 更新'), keys: t('Antigravity agy 更新 版本 升级 update version') },
+      { sec: 'ag-agy', id: 'harness', label: t('Antigravity 运行组件'), keys: t('Antigravity agy CLI 版本 更新 升级 检查更新 update version runtime') },
       { sec: 'ag-agy', id: 'ag-hidden', label: t('Antigravity 已隐藏的会话'), keys: t('Antigravity agy 隐藏 会话 恢复 hidden sessions restore') },
       { sec: 'ag-agy', id: 'ag-debug', label: t('Antigravity 调试模式'), keys: t('Antigravity agy 调试 harness 反馈 debug feedback') },
+    ] : []),
+    // 运行组件（各 agent 分区底部的 HarnessVersion，只给主机管理员；Antigravity 的在上面那组里）
+    ...(me.kind === 'admin' ? [
+      { sec: 'ag-claude', id: 'harness', label: t('Claude Code 运行组件'), keys: t('Claude Code Agent SDK 版本 更新 升级 检查更新 update version runtime') },
+      { sec: 'ag-codex', id: 'harness', label: t('Codex 运行组件'), keys: t('Codex CLI 版本 更新 升级 检查更新 update version runtime') },
+      { sec: 'ag-dimensio', id: 'harness', label: t('dimensio 运行组件'), keys: t('dimensio 版本 更新 升级 检查更新 服务端 update version runtime') },
     ] : []),
     // Codex（正文是懒加载的 codex 扩展 CodexSection；id 对应它里面的行）。成员只有默认档、外观与已归档的对话
     ...(me.kind === 'admin' ? [
@@ -315,7 +336,6 @@
       { sec: 'ag-codex', id: 'cx-instructions', label: t('Codex 自定义指令'), keys: t('Codex 指令 提示词 系统提示 AGENTS.md custom instructions') },
       { sec: 'ag-codex', id: 'cx-idle', label: t('Codex 空闲进程回收'), keys: t('Codex 进程 空闲 停止 内存 idle app-server') },
       { sec: 'ag-codex', id: 'cx-maxruns', label: t('Codex 成员同时运行的轮数'), keys: t('Codex 成员 并发 同时 max runs') },
-      { sec: 'ag-codex', id: 'cx-cli', label: t('Codex 程序'), keys: t('Codex 版本 路径 程序 CLI app-server version') },
       { sec: 'ag-codex', id: 'cx-ext', label: t('Codex 技能与连接器'), keys: t('Codex 技能 连接器 MCP 扩展 skills connectors') },
     ] : []),
     { sec: 'ag-codex', id: 'cx-pet', label: t('Codex 吉祥物'), keys: t('Codex 外观 吉祥物 宠物 角色 精灵 pet mascot appearance') },
@@ -334,6 +354,8 @@
       { sec: 'studio', id: 'st-kinds', label: t('允许的种类'), keys: t('图片 语音 音乐 视频 分辨率 4K 1080p') },
       { sec: 'studio', id: 'st-safety', label: t('内容安全过滤'), keys: t('Gemini Google 安全 过滤 骚扰 仇恨 色情 危险 safety') },
     ] : []),
+    // 协作（各协作空间里的行，sub = 'sp:<键>'；条件与页面一致，见 components/settings/collab/store.svelte.js）
+    ...collabDeskIndex(),
     { sec: 'policy', id: 'policy', label: t('额度与注册'), keys: t('邀请码 注册 限额 时区') },
     { sec: 'extensions', id: 'ext-skill', label: t('技能'), keys: t('扩展 skill 指引包') },
     { sec: 'extensions', id: 'ext-connector', label: t('连接器'), keys: t('扩展 mcp connector 服务') },
@@ -344,6 +366,11 @@
     { sec: 'agentapi', id: 'ak-url', label: t('Agent 入口与项目手册'), keys: t('agent 接口 API 地址 手册 manual 接入') },
     { sec: 'agentapi', id: 'ak-new', label: t('生成密钥'), keys: t('agent 接口 API 密钥 key token 接入') },
     { sec: 'agentapi', id: 'ak-list', label: t('吊销密钥'), keys: t('agent 密钥 key token 吊销 revoke') },
+    { sec: 'agentapi', id: 'mc-url', label: t('连接器地址'), keys: t('bridge 连接器 MCP claude.ai 自定义连接器 地址 connector url') },
+    ...(me.kind === 'admin' ? [{ sec: 'agentapi', id: 'mc-confirm', label: t('连接器确认方式'), keys: t('bridge 连接器 批准 确认 免批 完全访问 默认设备 connector approval') }] : []),
+    { sec: 'agentapi', id: 'mc-grants', label: t('已授权的客户端'), keys: t('bridge 连接器 授权 客户端 吊销 OAuth connector grants revoke') },
+      { sec: 'agentapi', id: 'mc-clients', label: t('手动登记的客户端'), keys: t('bridge 连接器 登记 客户端编号 client_id Muse 密钥 client secret') },
+    { sec: 'agentapi', id: 'mc-audit', label: t('连接器调用记录'), keys: t('bridge 连接器 调用 记录 日志 审计 connector audit log') },
     { sec: 'devices', id: 'dv-tier', label: t('Claude 能用这台电脑吗'), keys: t('本机 设备 观察 操作 权限 档位 agent') },
     { sec: 'devices', id: 'dv-forward', label: t('端口转发'), keys: t('端口 转发 dev server 预览 本机模型') },
     { sec: 'devices', id: 'dv-web-bridge', label: t('浏览器扩展 Web Bridge'), keys: t('浏览器 扩展 插件 Edge Chrome 安装') },
@@ -389,7 +416,9 @@
    .filter((e) => !e.key || visible(e.key))
    .filter((e) => e.id !== 'cdispatch' || D.dsp.dpShown)   // 跟「对话」组里那一行的出现条件一致
    .filter((e) => e.id !== 'ddispatch' || dimReady())   // 跟 dimensio 分区里那一行的出现条件一致
-   .filter((e) => e.sec !== 'policy' || (ags.policyOk && ags.multiUser)));
+   .filter((e) => e.sec !== 'policy' || (ags.policyOk && ags.multiUser))
+   .filter((e) => !e.id.startsWith('ak-') || pluginOn('agent-api'))   // 跟「Agent 接入」页里两块各自的出现条件一致
+   .filter((e) => !e.id.startsWith('mc-') || pluginOn('connector')));
   const SECNAME = $derived(Object.fromEntries([['account', t('账户')], ...NAV_GROUPS.flat().map((n) => [n.key, n.label])]));
   // 选中的分区被收走（权限 / 扩展探针变化）时回到通用。模型中心例外一段时间：直达它时总览多半还没到，等两边都落定再判；
   // 扩展同理（直达插件详情时探针还没回来），探针落定了确实没过才退
@@ -472,7 +501,7 @@
       setTimeout(() => { ui.settingsOpen = false; }, 170);
     });
   }
-  $effect(() => registerCloser('settings', back));
+  $effect(() => pushBackLayer(() => back(), { name: 'settings', container: true }));
   // 快捷键清单的真相在主进程（注册成没成功只有它知道）：进设置拉一次，之后跟着它推。
   $effect(() => {
     D.sc.scRefresh();
@@ -502,7 +531,7 @@
 <svelte:window onkeydown={onKey} />
 
 {#snippet ava(cls = '')}
-  <span class="ava {cls}" class:none={me.kind === 'none'}>{#if me.kind !== 'none'}{D.acc.initial}{:else}{@html PERSON}{/if}</span>
+  {#if me.kind !== 'none'}<Avatar name={shownName()} src={me.avatar} size={32} {dark} />{:else}<span class="ava {cls} none">{@html PERSON}</span>{/if}
 {/snippet}
 {#snippet nico(n)}
   <span class="nico" aria-hidden="true">{#if n.brand}{#if markSrc(n.brand)}<img src={markSrc(n.brand)} alt="" draggable="false" />{:else}{@html svgOf('orb')}{/if}{:else}{@html svgOf(n.ico)}{/if}</span>
@@ -533,7 +562,7 @@
       <button class="acct" class:on={sec === 'account'} onclick={() => navigate('account')}>
         {@render ava()}
         <span class="atxt">
-          <b>{me.kind === 'none' ? t('未登录') : (me.user || 'Admin')}</b>
+          <b>{me.kind === 'none' ? t('未登录') : shownName()}</b>
           <i>{me.kind === 'none' ? t('登录 bridge 账户') : D.acc.roleLabel}</i>
         </span>
       </button>
@@ -645,6 +674,8 @@
       <HomeLayoutPanel variant="desktop" />
     {:else if sec === 'page-grants'}
       <PageGrantsPanel variant="desktop" />
+    {:else if sec === 'collab'}
+      <CollabPanel variant="desktop" />
 
     {:else if sec === 'extensions'}
       {#key D.ag.extKey}<Customize />{/key}
@@ -657,7 +688,8 @@
         <span class="mark">{@html svgOf('agentapi', 1.4)}</span>
         <h2>{t('Agent 接入')}</h2>
       </div>
-      <AgentKeysSection {fl} />
+      {#if pluginOn('agent-api')}<AgentKeysSection {fl} />{/if}
+      {#if pluginOn('connector')}<ConnectorSection {fl} />{/if}
 
     {:else if sec === 'devices'}
       <DevicesSection {fl} />

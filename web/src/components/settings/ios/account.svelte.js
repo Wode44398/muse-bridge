@@ -1,14 +1,15 @@
-// 设置 › 账户（iOS 外壳，设置 App 顶上那张 Apple 账户卡）：资料、用量、改密码、切换账号、退出；没登录时这一页就是登录页。
+// 设置 › 账户（iOS 外壳，设置 App 顶上那张 Apple 账户卡）：改密码、切换账号、退出、成员的管理员可见性；没登录时这一页就是登录页。
+// 用量统计（components/usage/UsageView）与个人信息、服务器两组（lib/settings/profileEditor.svelte.js）各管各的数据。
 import { untrack } from 'svelte';
-import { ui, me, status } from '../../../lib/state.svelte.js';
+import { ui, me } from '../../../lib/state.svelte.js';
+import { goFrom } from '../../../lib/screenReturn.svelte.js';
 import { t, tr } from '../../../lib/i18n.js';
-import { api } from '../../../lib/api.js';
 import { signIn, signUp, signInToken, signOut, recentUsers, forgetUser, savedAccounts, switchTo, parkCurrent, forgetAccount } from '../../../lib/account.js';
-import { fetchMyUsage } from '../../../lib/me.js';
 import { fetchAdminAccess, saveAdminAccess, onAdminAccess } from '../../../lib/adminAccess.js';
 import { isOffline } from '../../../lib/server.js';
 import { loadAuthProviders } from '../../../lib/authProviders.svelte.js';
 import { roleLabelOf } from '../../../lib/settings/common.js';
+import { shownName as shownNameOf } from '../../../lib/profile.svelte.js';
 import { createPairLogin, createPasswordChange } from '../../../lib/settings/common.svelte.js';
 
 export function createAccount(S) {
@@ -16,21 +17,15 @@ export function createAccount(S) {
   // 原先这些散在主页右上的账户胶囊卡和 Claude 侧栏菜单里，退出登录也在菜单里——统一收进这里。
   // 身份那一行（两套外壳共用，lib/settings/common.js 的 roleLabelOf；tier 'pro' = 「完全信任」档）
   const roleLabel = $derived(roleLabelOf(me));
-  const shownName = $derived(me.user || (me.kind === 'admin' ? 'Admin' : ''));
+  const shownName = $derived(shownNameOf());
   const initial = $derived((shownName || '?').trim().charAt(0).toUpperCase());
   // 「扫一扫登录网页版」只给手机形态（apk / 触屏）；网页登录页的「扫码登录」反过来只给电脑
   const canScan = (() => { try { return isOffline() || matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
   const acctOpen = $derived(S.nav.stack.includes('account'));
   // 登录页一露面就拉一次外部登录方式（离线 App 里不拉、不显示）
   $effect(() => { if (acctOpen && me.kind === 'none') untrack(() => loadAuthProviders()); });
-  // 用量：进账户页才拉
-  let mine = $state(null);
-  $effect(() => {
-    if (!acctOpen || me.kind === 'none') return;
-    api.status().then((s) => { status.limits = s.limits || null; status.context = s.context || null; if (s.plan) status.plan = s.plan; status.updatedAt = Date.now(); }).catch(() => {});
-    if (me.kind === 'user') fetchMyUsage().then((r) => { mine = r; }).catch(() => {});
-    if (me.kind === 'user') loadAa();
-  });
+  // 管理员可见性：进账户页才拉
+  $effect(() => { if (acctOpen && me.kind === 'user') loadAa(); });
   // 管理员可见性（S2-7，lib/adminAccess.js）：成员自己决定管理员能不能看内容 / 代聊代答 / 看他的电脑，并看访问记录
   let aa = $state(null);
   const loadAa = () => fetchAdminAccess().then((r) => { aa = r && !r.admin ? r : null; }).catch(() => {});
@@ -41,15 +36,6 @@ export function createAccount(S) {
     const next = !aa.consents[key];
     aa.consents[key] = next;
     try { const r = await saveAdminAccess({ [key]: next }); if (r?.consents) aa.consents = r.consents; } catch { aa.consents[key] = !next; }
-  }
-  const lim = $derived(status.limits || {});
-  const usePct = (b) => (b && typeof b.pct === 'number' ? Math.max(0, Math.min(100, Math.round(b.pct))) : null);
-  function resetIn(b) {
-    const s = b?.resetsAt ? Math.round((b.resetsAt - Date.now()) / 1000) : 0;
-    if (s <= 0) return '';
-    if (s < 3600) return t('{n} 分钟后重置', { n: Math.max(1, Math.round(s / 60)) });
-    if (s < 86400) return t('{n} 小时后重置', { n: Math.round(s / 3600) });
-    return t('{n} 天后重置', { n: Math.round(s / 86400) });
   }
 
   // 登录表单（未登录时账户页的内容）：login | register | token | qr
@@ -102,7 +88,7 @@ export function createAccount(S) {
   async function addSignIn() {
     if (switching) return;
     await parkCurrent();
-    mine = null; pwc.done = false;
+    pwc.done = false;
     lgReset(); recents = recentUsers(); refreshAccts();
   }
   async function dropAcct(a) { await forgetAccount(a.key); refreshAccts(); }
@@ -118,16 +104,16 @@ export function createAccount(S) {
     if (acctBusy) return;
     acctBusy = true;
     await signOut();
-    acctBusy = false; acctAsk = null; mine = null; pwc.done = false;
+    acctBusy = false; acctAsk = null; pwc.done = false;
     lgReset(); recents = recentUsers(); refreshAccts();
     // 回设置根页（账户卡变成「登录」）；保险箱里还有别的号就留在这一页，点一下切过去
     if (!accts.length && S.nav.stack.length > 1) S.nav.pop();
   }
-  function openWorkspaceFromAcct() { ui.settingsOpen = false; ui.screen = 'files'; }
+  function openWorkspaceFromAcct() { ui.settingsOpen = false; goFrom('files', () => { ui.screen = 'files'; }); }
   function openScanFromAcct() { ui.pairScan = { mode: 'scan' }; }   // 全屏取景层（z 400）盖在设置上，扫完回到这里
   return {
     get roleLabel() { return roleLabel; }, get shownName() { return shownName; }, get initial() { return initial; }, canScan,
-    get mine() { return mine; }, get aa() { return aa; }, toggleAa, get lim() { return lim; }, usePct, resetIn,
+    get aa() { return aa; }, toggleAa,
     get lgMode() { return lgMode; },
     get lgUser() { return lgUser; }, set lgUser(v) { lgUser = v; }, get lgPass() { return lgPass; }, set lgPass(v) { lgPass = v; },
     get lgPass2() { return lgPass2; }, set lgPass2(v) { lgPass2 = v; }, get lgInvite() { return lgInvite; }, set lgInvite(v) { lgInvite = v; },

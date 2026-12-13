@@ -22,10 +22,9 @@
   import { api } from '../lib/api.js';
   import { downloads } from '../lib/downloads.svelte.js';
   import { uploads } from '../lib/uploads.svelte.js';
-  import { registerCloser } from '../lib/nav.js';
+  import { pushBackLayer, PASS } from '../lib/nav.js';
   import { openPreview as openPreviewRaw } from '../lib/preview.svelte.js';
   import { extOf, iconKindOf } from '../lib/fileKinds.js';
-  import { folderIcon } from '../lib/fileIcons.js';
   import { loadSortPref, loadViewPrefs, saveSortPref, saveViewPrefs, withView } from '../lib/fileGrid.js';
   import { hasLocalCopy, hasLocalDelete, hasLocalFs, hasLocalMove, hasLocalRename, hasLocalRoot, hasMultiRoot, hasOpenWith, hasShare, localRootName, localRoots, pickLocalRoot, removeLocalRoot, requestAllFiles } from '../lib/localfs.js';
   import { hasNativeWorkspaceOps, hasPcLocalFs, isNativeDesktop, nativeLocLocalOnly, nativeWorkspaceAddLocation, nativeWorkspaceInspect, nativeWorkspaceLocations, nativeWorkspaceRelease, nativeWorkspaceRemoveLocation, nativeWorkspaceReveal, nativeWorkspaceSearch, nativeWorkspaceThumbnail, onNativeWorkspaceChanged } from '../lib/nativeDesktop.js';
@@ -33,6 +32,7 @@
   import { drag, dropZone, haptic } from '../lib/dragdrop.svelte.js';
   import { makeFileComparator, nextSort, normalizeFileQuery } from '../lib/files-business.js';
   import { kindOf } from '../lib/files/common.js';
+  import { shouldRefreshCloudFilesOnVisible } from '../lib/files/fsBroadcast.js';
   import { AiSend } from '../lib/files/aiSend.svelte.js';
   import { recallLocs, rememberLocs } from '../lib/files/lastSeen.js';
   import { saveWsSession, takeWsSession, claimInitialOpen } from '../lib/files/wsSession.js';
@@ -43,6 +43,7 @@
   import './files/panel/panel.css';
   import { ln, locGlyph, locIconOf, locLabel, resolveStart, winAbs } from './files/panel/panelLook.js';
   import { roll, swapText } from './files/panel/panelFx.js';
+  import { fadeOverflow } from '../lib/fadeOverflow.js';
   import { glassBtn, glassRow } from './files/panel/panelGlass.js';
   import { estMenuH } from './files/panel/panelUndo.js';
   import { createPanelPages } from './files/panel/panelPages.svelte.js';
@@ -54,6 +55,7 @@
   import PanelMenu from './files/panel/PanelMenu.svelte';
   import PanelSheets from './files/panel/PanelSheets.svelte';
   import PanelTransfers from './files/panel/PanelTransfers.svelte';
+  import PickerBottomBar from './files/panel/PickerBottomBar.svelte';
 
   const BASE = import.meta.env.BASE_URL;
 
@@ -61,20 +63,23 @@
   // onExit：内嵌宿主（Claude 工作台把本页整体挂进右侧栏）传入——根部返回时交还宿主，并跳过全局 closer 注册。
   // guest = 聊天快照访客（/c/ 链接，工作台内嵌）：文件读写照常（服务端已把 cwd 锁死在快照桶），
   //   但去掉「不属于这个身份」的入口——手机本地切换、分享链接铸造、发送给 AI。
-  // picker = 「新建项目」选择器形态：同一套文件管理器，只做一件事——把某个文件夹选成新项目的工作空间。写操作只留「新建文件夹」，
-  //   文件只展示不可点开。选定手势只有「拖进底栏」这一个，不做点按兜底——点文件夹恒等于「进去」。
+  // picker = 工作空间文件夹选择器形态：保留完整文件管理能力（复制/副本/改名/移动/删除/压缩/预览/搜索/视图排序/多选/撤销/拖拽），
+  //   底部改用单行液态玻璃融球底栏（PickerBottomBar），支持三种选定方式：进入目录点底栏主钮 / 长按或「···」顶行 / 拖进底栏落点坞。
   // hostChrome：宿主自带标题行 / 收起钮——顶栏返回键只管「上一级」，到了最上层就不出。
   const {
     readonly = false, guest = false, onExit = null, theme = '', workspaceRoot = '', rootName = '',
     initialPath = null, initialOpen = '', previewHost = '', sessionKey = '',
-    picker: wsPick = false, pickerLocations = [], pickerLocationId = '', onPickLocation = null,
-    onPick: onPickWs = null, pickLabel = t('拖入选为工作空间'),
+    picker: wsPick = false, pickerLocations = [], pickerLocationId = '', pickerRecents = [],
+    pickerTitle = '', ctaVerb = '', shortVerb = '',
+    onPick: onPickWs = null, onClosePicker = null,
     hostChrome = false,
   } = $props();
   // P：本页状态与动作的视图（getter / setter 直通下面的状态），交给拆出去的逻辑模块与子组件；
   // 模块各自的状态与动作建好后也挂到 P 上（expose），彼此都经 P 互相够得着。
   const P = {
     get BASE() { return BASE; },
+    get absOfRel() { return absOfRel; },
+    get absOk() { return absOk; },
     get addDesktopLocation() { return addDesktopLocation; },
     get ai() { return ai; },
     get atPcLoc() { return atPcLoc; },
@@ -91,6 +96,8 @@
     get cloudRoot() { return cloudRoot; },
     get convAbs() { return convAbs; },
     get convName() { return convName; },
+    get createPickDlg() { return createPickDlg; }, set createPickDlg(v) { createPickDlg = v; },
+    get ctaVerb() { return ctaVerb; },
     get desktopExtra() { return desktopExtra; },
     get desktopLocationId() { return desktopLocationId; },
     get desktopLocations() { return desktopLocations; },
@@ -111,6 +118,7 @@
     get goConv() { return goConv; },
     get goLocal() { return goLocal; },
     get goPcLoc() { return goPcLoc; },
+    get gotoDlg() { return gotoDlg; }, set gotoDlg(v) { gotoDlg = v; },
     get guest() { return guest; },
     get haptic() { return haptic; },
     get hydrateDesktopThumbs() { return hydrateDesktopThumbs; },
@@ -119,6 +127,7 @@
     get isLocal() { return isLocal; },
     get itemRel() { return itemRel; },
     get items() { return pages.top?.items ?? []; }, set items(v) { if (pages.top) pages.top.items = v; },
+    get jumpToAbs() { return jumpToAbs; },
     get layerEl() { return layerEl; },
     get listMeta() { return pages.top?.listMeta; },
     get load() { return load; },
@@ -135,10 +144,11 @@
     get navBusy() { return pages.navBusy; },
     get offerUndo() { return offerUndo; },
     get onPcHome() { return onPcHome; },
-    get onPickLocation() { return onPickLocation; },
     get onPickWs() { return onPickWs; },
     get onRefresh() { return onRefresh; },
     get openBtnMenu() { return openBtnMenu; },
+    get openCreatePickDlg() { return openCreatePickDlg; },
+    get openGotoDlg() { return openGotoDlg; },
     get openItemMenu() { return openItemMenu; },
     get openPreview() { return openPreview; },
     get openSearch() { return openSearch; },
@@ -153,9 +163,7 @@
     get pickWs() { return pickWs; },
     get pickerLocationId() { return pickerLocationId; },
     get pickerLocations() { return pickerLocations; },
-    get pkAbs() { return pkAbs; },
-    get pkDockEl() { return pkDockEl; },
-    get pkDrag() { return pkDrag; }, set pkDrag(v) { pkDrag = v; },
+    get pickerRecents() { return pickerRecents; },
     get popTo() { return popTo; },
     get preview() { return preview; }, set preview(v) { preview = v; },
     get q() { return q; },
@@ -168,6 +176,8 @@
     get rootEl() { return rootEl; },
     get rootIcon() { return rootIcon; },
     get rootLabel() { return rootLabel; },
+    get runCreatePickDlg() { return runCreatePickDlg; },
+    get runGotoDlg() { return runGotoDlg; },
     get rootMap() { return rootMap; },
     get rootSnapshotOk() { return rootSnapshotOk; },
     get roots() { return roots; },
@@ -207,9 +217,9 @@
     get zipDlg() { return zipDlg; }, set zipDlg(v) { zipDlg = v; },
   };
   const expose = (o) => Object.defineProperties(P, Object.getOwnPropertyDescriptors(o));
-  // 内嵌态的文件预览 / 编辑也留在侧栏（host:'dock' → 侧栏内嵌 MediaViewer 实例接管，不再全屏）；独立分页维持全屏
-  const openPreview = (items, idx, opts = {}) => openPreviewRaw(items, idx, { host: previewHost || (onExit ? 'dock' : 'app'), ...opts });
-  const embeddedUi = $derived(Boolean(onExit) || previewHost === 'dock');
+  // 内嵌态的文件预览 / 编辑也留在侧栏（host:'dock' → 侧栏内嵌 MediaViewer 实例接管，不再全屏）；独立分页与选择器维持全屏（压在弹窗 z:96 之上）
+  const openPreview = (items, idx, opts = {}) => openPreviewRaw(items, idx, { host: previewHost || (onExit && !wsPick ? 'dock' : 'app'), ...opts });
+  const embeddedUi = $derived(!wsPick && (Boolean(onExit) || previewHost === 'dock'));
   // 明暗：宿主强制档（theme）优先，否则跟全站 data-theme。ios27 套件（MorphMenu / Sheet / Alert…）按这个上下文挑材质，ink＝墨色强调
   const iosDark = $derived(theme === 'dark' || (theme !== 'light' && ui.theme !== 'light'));
   setContext('ios27', { get dark() { return iosDark; }, ink: true });
@@ -221,24 +231,26 @@
   // /api/project/locations 给出 工作空间 + 主目录 + 各盘符（授权边界仍由服务端判——普通用户只拿到自己那一条）。
   // 选中「工作空间」时 cloudRoot=''，走身份根；其余位置把绝对路径当 ws 交给 /api/files*。桌面壳走主进程的原生位置，不在这里。
   // workspaceRoot（内嵌工作台按会话目录挂载时的绝对路径）是【起点】不是围栏：挂载时按绝对路径落进【最深】的那个位置；
-  // 哪个位置都不含它（非 admin 越界、位置没拉到）才退回老形态：以 ws 为根（fenced）。选择器 / 分享只读 / 快照访客维持围栏。
+  // 哪个位置都不含它（非 admin 越界、位置没拉到）才退回老形态：以 ws 为根（fenced）。选择器复用传入的 pickerLocations（含 Dimensio Projects）。
   const LOC_CACHE = (window.__bridgeFilesLocs ||= { list: me.kind === 'admin' ? recallLocs() : null });
-  let cloudLocs = $state(me.kind === 'admin' ? LOC_CACHE.list || [] : []);
-  let cloudLocId = $state('ws');
-  const cloudLoc = $derived(cloudLocs.find((l) => l.id === cloudLocId) || null);
+  const initPickLocs = untrack(() => (wsPick ? (pickerLocations || []).filter((l) => l && l.id && l.path) : null));
+  let cloudLocs = $state(initPickLocs ? initPickLocs : (me.kind === 'admin' ? LOC_CACHE.list || [] : []));
+  let cloudLocId = $state(untrack(() => (wsPick && (pickerLocationId || initPickLocs?.[0]?.id)) || 'ws'));
+  const cloudLoc = $derived(cloudLocs.find((l) => l.id === cloudLocId) || cloudLocs[0] || null);
   // 挂载时拍下（宿主换 ws 会按 key 重挂）；卸载后不再回读 props
+  const isWsPickInit = untrack(() => !!wsPick);
   const startRoot = untrack(() => workspaceRoot);
   const canStart = untrack(() => !!startRoot && !readonly && !guest && !wsPick);
-  let fenced = $state(!!startRoot);  // true＝以 startRoot 为根的老形态（起点尚未 / 无法落进某个位置）
+  let fenced = $state(isWsPickInit ? !(initPickLocs && initPickLocs.length > 0) : !!startRoot);  // true＝以 startRoot 为根的老形态（起点尚未 / 无法落进某个位置）
   const cloudRoot = $derived(fenced ? startRoot : (cloudLoc && cloudLoc.id !== 'ws' ? cloudLoc.path : ''));
   const atPcLoc = $derived(!fenced && !!cloudRoot && !desktopNative);   // 此刻在「电脑位置」里，而不是身份工作空间
   const scoped = (url) => cloudRoot ? url + (url.includes('?') ? '&' : '?') + 'ws=' + encodeURIComponent(cloudRoot) : url;
   // 进页默认落在身份工作空间根目录时，可以先摆上次的快照（冷开第一帧就有内容）
-  const rootSnapshotOk = untrack(() => !workspaceRoot && !readonly && !(isNativeDesktop() && hasNativeWorkspaceOps()));
+  const rootSnapshotOk = untrack(() => !workspaceRoot && !readonly && !wsPick && !(isNativeDesktop() && hasNativeWorkspaceOps()));
 
   // —— 在哪：服务器（cloud）/ 这台手机（SAF）/ 这台电脑（桌面客户端连远端服务端时的本机文件夹）——
   let ws = $state('cloud');
-  const localAvail = $derived(!fenced && hasLocalFs()); // 围栏形态固定在 ws 根，不混入手机 SAF 位置
+  const localAvail = $derived(!fenced && !wsPick && hasLocalFs()); // 围栏/选择器形态不混入手机 SAF 位置
   const pcAvail = $derived(!fenced && !readonly && !guest && !wsPick && isNativeDesktop() && hasPcLocalFs());
   const pcLocal = $derived(ws === 'local' && pcAvail);
   const isLocal = $derived(ws === 'local' && !pcLocal);   // 手机本地 SAF
@@ -251,18 +263,17 @@
   let localPicking = $state(false);
   let roots = $state([]);            // 本地位置列表 [{id,name,mode}]
   const rootMap = $derived(Object.fromEntries(roots.map((r) => [r.id, r.name]))); // 根 id → 显示名
-  const desktopNative = $derived(pcLocal || (isNativeDesktop() && !workspaceRoot && !readonly && !guest && hasNativeWorkspaceOps()));
+  const desktopNative = $derived(!wsPick && (pcLocal || (isNativeDesktop() && !workspaceRoot && !readonly && !guest && hasNativeWorkspaceOps())));
   let desktopLocationId = $state('primary');
   let desktopLocations = $state([]);
   let pcLocAbs = $state({});         // 位置 id → 绝对路径（位置主页的副标题）
   const desktopLocation = $derived(desktopLocations.find((item) => item.id === desktopLocationId));
   // 服务端不认识的原生位置（额外授权位置 / 这台电脑）：分享链接、解压、服务端压缩这些要服务端摸文件的动作都没有
   const desktopExtra = $derived(desktopNative && nativeLocLocalOnly(desktopLocationId));
-  const cloudLocsOn = $derived(!fenced && !readonly && !guest && !wsPick);   // 这一形态有没有「电脑位置」这回事
+  const cloudLocsOn = $derived(!fenced && !readonly && !guest);   // 这一形态有没有「电脑位置」这回事
   const showCloudLocs = $derived(cloudLocsOn && !desktopNative && cloudLocs.length > 1);
-  const convAbs = $derived(canStart && !fenced ? startRoot : '');
+  const convAbs = $derived((canStart || (wsPick && !!startRoot && !!resolveStart(cloudLocs, startRoot))) && !fenced ? startRoot : '');
   const convName = $derived(convAbs ? (String(convAbs).split(/[\\/]/).filter(Boolean).pop() || convAbs) : '');
-  const pkAbs = (rel) => joinAbs(workspaceRoot, rel);
 
   // 「发送给 AI」选目标的状态与流程（lib/files/aiSend.svelte.js，与电脑版共用）；素材怎么备见 panelOps
   const ai = new AiSend({ kindOf, material: (it, direct) => P.aiMaterial(it, direct), readText: (it) => P.aiTextContent(it), toast: (m) => toast(tr(m)) });
@@ -292,8 +303,11 @@
   let preview = $state(null);      // 接不住的类型的兜底预览（压缩包等）
   let shareDlg = $state(null);     // 分享链接设置 { item, items, pwOn, password, ttl, busy, result }
   let zipDlg = $state(null);       // 压缩选项
-  let pkDrag = $state(null);       // 选择器形态正在拖的那一份 { name, abs, x, y, over }（.ws-root 局部坐标）
-  let pkDockEl = $state();
+  let createPickDlg = $state(null);// 选择器：新建并直接选为工作空间 { name, parentAbs, busy, err }
+  let gotoDlg = $state(null);      // 选择器：直达路径 { value, placeholder, busy, err }
+  let addOpen = $state(false);     // 选择器：底部液态玻璃融球「添加」菜单是否展开
+  let morphActive = $state(false); // 选择器：PickerBottomBar 是否正在跑 MorphGlass 实时折射
+  let pickFocusSearch = null;
   let tasks = $state([]);          // 分享页的跟踪下载（传输面板；上传行在 uploads 引擎里）
   let fileInput = $state();
 
@@ -305,17 +319,18 @@
   // 路径首段（本地多根时是根 id）翻译成显示名；其余段原样
   const segLabel = (s, i) => (isLocal && multiRoot && i === 0 ? (rootMap[s] || s) : s);
   const itemRel = (item) => item?.rel || (P.path ? P.path + '/' + item.name : item?.name || '');
-  const canSelect = $derived(!readonly && !wsPick && !(desktopNative && !!q) && !!pages.top && !pages.top.isHome);
+  const canSelect = $derived(!readonly && !(desktopNative && !!q) && !!pages.top && !pages.top.isHome);
 
   // —— 导航（实现在 panelPages；这里只是进出时顺手收掉搜索 / 多选）——
   const load = (p, o) => pages.load(p, o);
-  function enterDir(item, el) { if (searching || query) closeSearch(true); pages.enterDir(item, el); }
-  function popTo(depth) { if (searching || query) closeSearch(true); if (selecting) exitSelect(); pages.popTo(depth); }
+  function enterDir(item, el) { if (addOpen) addOpen = false; if (searching || query) closeSearch(true); pages.enterDir(item, el); }
+  function popTo(depth) { if (addOpen) addOpen = false; if (searching || query) closeSearch(true); if (selecting) exitSelect(); pages.popTo(depth); }
   function onPcHome() { if (selecting) exitSelect(); closeSearch(true); }
   function onRefresh(pg) { if (isLocal && multiRoot) refreshRoots(); return pages.fetchPage(pg, { quiet: true }); }
   // 切电脑位置（p = 在那个位置里直接去的相对路径，agent 的 goto 用）。多选 / 搜索都属于上一个位置，一并收掉
   function selectCloudLoc(id, p = '') {
-    if (!cloudLocs.some((l) => l.id === id)) id = 'ws';
+    if (addOpen) addOpen = false;
+    if (!cloudLocs.some((l) => l.id === id)) id = cloudLocs[0]?.id || 'ws';
     if (ws !== 'cloud' || id !== cloudLocId) {
       if (selecting) exitSelect();
       closeSearch(true);
@@ -328,6 +343,88 @@
     const hit = resolveStart(cloudLocs, convAbs);
     if (hit) selectCloudLoc(hit.loc.id, hit.rel);
   }
+  async function jumpToAbs(abs) {
+    const raw = String(abs || '').trim();
+    if (!raw) return false;
+    const hit = resolveStart(cloudLocs, raw);
+    if (!hit) { toast(t('「{path}」不在可访问的位置里', { path: raw })); return false; }
+    const root = hit.loc.id === 'ws' ? '' : hit.loc.path;
+    try {
+      await api.files(hit.rel, root);
+    } catch (e) {
+      toast(t('无法打开该路径：{reason}', { reason: tr(e?.body?.error || e?.message || '') }));
+      return false;
+    }
+    await selectCloudLoc(hit.loc.id, hit.rel);
+    return true;
+  }
+  function openCreatePickDlg() {
+    addOpen = false;
+    createPickDlg = { name: '', parentAbs: absOk ? curAbs : displayCurPath, busy: false, err: '' };
+  }
+  async function runCreatePickDlg() {
+    const d = createPickDlg;
+    if (!d || d.busy) return;
+    const name = d.name.trim();
+    if (!name) return;
+    if (/[\\/]/.test(name) || name === '.' || name === '..') { d.err = t('文件夹名不能包含斜杠或点路径'); return; }
+    d.busy = true; d.err = '';
+    const dir = P.path;
+    try {
+      await api.mkdir(dir, name, cloudRoot);
+    } catch (e) {
+      d.busy = false;
+      d.err = tr(e?.body?.error || e?.message) || t('新建失败');
+      return;
+    }
+    const targetAbs = absOfRel(dir ? dir + '/' + name : name);
+    createPickDlg = null;
+    if (targetAbs) onPickWs?.(targetAbs);
+    else await load(dir);
+  }
+  function openGotoDlg() {
+    addOpen = false;
+    gotoDlg = { value: absOk ? curAbs : P.path, placeholder: absOk ? (curAbs || 'E:\\Projects') : t('例如 docs/api'), busy: false, err: '' };
+  }
+  async function runGotoDlg() {
+    const d = gotoDlg;
+    if (!d || d.busy) return;
+    const raw = d.value.trim();
+    if (!raw) return;
+    d.busy = true; d.err = '';
+    let targetLoc = cloudLoc;
+    let targetRel = '';
+    const isAbsInput = /^([A-Za-z]:|\\\\|\/)/.test(raw);
+    if (isAbsInput) {
+      const hit = resolveStart(cloudLocs, raw);
+      if (!hit) { d.busy = false; d.err = t('不在当前账号已授权的位置内'); return; }
+      targetLoc = hit.loc;
+      targetRel = hit.rel;
+    } else {
+      const cleaned = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (cleaned.split('/').some((s) => s === '..')) { d.busy = false; d.err = t('路径不能包含 ..'); return; }
+      targetRel = cleaned;
+    }
+    const root = targetLoc && targetLoc.id !== 'ws' ? targetLoc.path : '';
+    try {
+      await api.files(targetRel, root);
+    } catch (e) {
+      d.busy = false;
+      d.err = tr(e?.body?.error || e?.message) || t('文件夹不存在或无权访问');
+      return;
+    }
+    gotoDlg = null;
+    if (targetLoc) await selectCloudLoc(targetLoc.id, targetRel);
+    else await load(targetRel);
+  }
+  function goUpPicker() {
+    if (addOpen) { addOpen = false; return; }
+    if (searching || query) { closeSearch(); return; }
+    if (selecting) { exitSelect(); return; }
+    if (deep) { pages.popTo(pages.stack.length - 2); return; }
+    if (parentHit) selectCloudLoc(parentHit.loc.id, parentHit.rel);
+  }
+  function closePicker() { (onClosePicker || onExit)?.(); }
   // 位置根之上的上级（D:\Notes 工作空间根 → D:\Notes 落进 E 盘），落不进任何位置＝null
   const parentHit = $derived.by(() => {
     if (pages.stack.length > 1 || isLocal || !cloudLocsOn || desktopNative || !cloudLoc?.path) return null;
@@ -347,21 +444,30 @@
     if (onExit) { onExit(); return; }   // 内嵌在 Claude 工作台里：根部返回=回工作台菜单
     ui.screen = rootScreen();           // 单 agent 模式没有主页：回那一页
   }
-  // 系统返回键 / 侧滑 / 顶栏返回键：先收浮着的，再退搜索 / 多选，再一级级往外退（和点返回键是同一个出页动画），到根再回主页
-  function back() {
-    if (ai.item) { if (ai.view === 'chat') { ai.chatBack(); return; } if (ai.view === 'video') { ai.view = 'studio'; return; } if (ai.view === 'studio') { ai.view = 'root'; return; } ai.item = null; return; }
-    if (infoItem) { infoItem = null; return; }
-    if (P.picker) { P.picker = null; return; }
-    if (preview) { preview = null; return; }
-    if (menu) { closeItemMenu(); return; }
-    if (bmenu) { bmenu = null; return; }
-    if (zipDlg) { P.closeZipDlg(); return; }
-    if (shareDlg) { shareDlg = null; return; }
-    if (P.renaming) { P.endRename('esc'); return; }
-    if (transferOpen) { transferOpen = false; return; }
-    if (searching || query) { closeSearch(); return; }
-    if (selecting) { exitSelect(); return; }
+  // 浮着的东西、搜索、多选：开着哪样就收哪样（一次一样，最上面的先收）。收了回 true
+  function closeInner() {
+    if (createPickDlg) { if (!createPickDlg.busy) createPickDlg = null; return true; }
+    if (gotoDlg) { if (!gotoDlg.busy) gotoDlg = null; return true; }
+    if (ai.item) { if (ai.view === 'chat') ai.chatBack(); else if (ai.view === 'video') ai.view = 'studio'; else if (ai.view === 'studio') ai.view = 'root'; else ai.item = null; return true; }
+    if (infoItem) { infoItem = null; return true; }
+    if (P.picker) { P.picker = null; return true; }
+    if (preview) { preview = null; return true; }
+    if (menu) { closeItemMenu(); return true; }
+    if (bmenu) { bmenu = null; return true; }
+    if (addOpen) { addOpen = false; return true; }
+    if (zipDlg) { P.closeZipDlg(); return true; }
+    if (shareDlg) { shareDlg = null; return true; }
+    if (P.renaming) { P.endRename('esc'); return true; }
+    if (transferOpen) { transferOpen = false; return true; }
+    if (searching || query) { closeSearch(); return true; }
+    if (selecting) { exitSelect(); return true; }
+    return false;
+  }
+  // 顶栏返回键：先收浮着的，再退搜索 / 多选，再一级级往外退（和系统返回是同一个出页动画），到根再回主页
+  export function back() {
+    if (closeInner()) return;
     if (deep) { pages.popTo(pages.stack.length - 2); return; }
+    if (wsPick) { closePicker(); return; }
     // 内嵌在工作台里：返回键就是「上一级」——位置根之上还有父目录就换进含它的位置，到顶即止（收起交给宿主）
     if (hostChrome) { if (parentHit) selectCloudLoc(parentHit.loc.id, parentHit.rel); return; }
     // 电脑位置的根：独立分页先回「工作空间」再回主页；内嵌在工作台里直接交还宿主
@@ -369,8 +475,23 @@
     if (readonly) return;   // 分享页没有主页可回
     goHome();
   }
-  // 独立分页时才注册全局返回 closer；内嵌态由宿主 dock 的瞬态返回层接管
-  $effect(() => { if (!onExit) return registerCloser('files', back); });
+  // —— 系统返回（安卓返回键 / 侧滑）——
+  // 三种形态同一套：这一页里还有一步可退的时候才占一层返回——浮着的东西、搜索 / 多选、人自己走进去的那几级文件夹
+  // （walkedIn：只退到进来的地方为止，见 panelPages 的 base）。退到头就不占了，外面那层接手：
+  // 内嵌在工作区里 = 收起工作区；选择器 = 关掉选择器；独立分页 = 回主页（电脑位置的根先回「工作空间」）。
+  // 和顶栏返回键不是一回事：那颗键在工作区里是「上一级」，可以一路走到会话目录外面去；返回键不该把人带到比进来的地方更上面。
+  const walkedIn = $derived(pages.stack.length > pages.base);
+  const innerOpen = $derived(Boolean(createPickDlg || gotoDlg || ai.item || infoItem || P.picker || preview || menu || bmenu || addOpen
+    || zipDlg || shareDlg || P.renaming || transferOpen || searching || query || selecting));
+  const pcRootFirst = $derived(!onExit && !wsPick && atPcLoc && !isLocal);
+  const sysBackable = $derived(innerOpen || walkedIn || pcRootFirst);
+  function sysBack() {
+    if (closeInner()) return;
+    if (walkedIn) { pages.popTo(pages.stack.length - 2); return; }
+    if (pcRootFirst) { selectCloudLoc('ws'); return; }
+    return PASS;
+  }
+  $effect(() => { if (sysBackable) return pushBackLayer(sysBack, { name: 'files' }); });
 
   // —— 这台手机 / 这台电脑 ——
   function refreshRoots() { roots = multiRoot ? localRoots() : []; }
@@ -515,27 +636,57 @@
   }
 
   // —— 工作区协同：① 视图上报（agent 的 workspace.view 知道用户面板在哪个目录）；
-  // ② 订阅 agent 的 fs 刷新（agent 改完文件列表自动跟上）与 goto 导航。仅云端工作空间——手机本地盘 agent 够不着。
-  $effect(() => { if (ws === 'cloud' && !readonly) reportUi({ files: { path: P.path, ws: cloudRoot || '', query: q || '' } }); });
+  // ② 订阅 agent 的 fs 刷新（agent 改完文件列表自动跟上）与 goto 导航。仅云端工作空间——选择器与手机本地盘不上报。
+  $effect(() => { if (ws === 'cloud' && !readonly && !wsPick) reportUi({ files: { path: P.path, ws: cloudRoot || '', query: q || '' } }); });
   $effect(() => {
     if (ws !== 'cloud' || readonly) return;
     let timer = 0;
     const offFs = onAgentFs(() => { clearTimeout(timer); timer = setTimeout(() => load(P.path), 350); });
-    // goto 的路径相对【身份文件根】：人在电脑位置里时先切回「工作空间」再去
-    const offGoto = onAgentGoto((rootRel) => (atPcLoc ? selectCloudLoc('ws', rootRel) : load(rootRel)));
-    return () => { clearTimeout(timer); offFs(); offGoto(); };
+    // goto 的路径相对【身份文件根】：选择器不被 agent goto 抢跳
+    const offGoto = wsPick ? () => {} : onAgentGoto((rootRel) => (atPcLoc ? selectCloudLoc('ws', rootRel) : load(rootRel)));
+    const onVis = () => {
+      if (typeof document === 'undefined' || desktopNative || isLocal) return;
+      if (!shouldRefreshCloudFilesOnVisible({
+        hidden: document.hidden,
+        loading: Boolean(pages.top?.loading),
+        lastLoadedAt: pages.lastCloudLoadAt,
+        lastLoadFailed: pages.lastCloudLoadFailed,
+      })) return;
+      load(P.path);
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearTimeout(timer);
+      offFs();
+      offGoto();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+    };
   });
 
   // 跨宽度换外壳（手机 ↔ 电脑）时接着刚才的地方：独立分页那一份；工作区文件卡带了挂载键的，按键各记一份（见 lib/files/wsSession.js）
   const sessKey = untrack(() => sessionKey);
-  const sessionOn = untrack(() => !!sessKey || (!onExit && !readonly && !guest && !wsPick && !workspaceRoot && previewHost !== 'dock'));
-  const wsAbs = $derived(cloudRoot || cloudLocs.find((l) => l.id === 'ws')?.path || '');
+  const sessionOn = untrack(() => !wsPick && (!!sessKey || (!onExit && !readonly && !guest && !workspaceRoot && previewHost !== 'dock')));
+  const joinServerAbs = (base, rel) => {
+    const b = String(base || '');
+    if (!b) return '';
+    if (!rel) return b;
+    return /^([A-Za-z]:|\\\\)/.test(b) ? winAbs(b, rel) : joinAbs(b, rel);
+  };
+  const defaultWsPath = $derived(cloudLocs.find((l) => l.id === 'ws')?.path || '');
+  const wsAbs = $derived(fenced ? startRoot : (cloudRoot || cloudLoc?.path || defaultWsPath || startRoot || ''));
+  const curAbs = $derived(wsAbs ? joinServerAbs(wsAbs, P.path) : '');
+  const absOk = $derived(Boolean(wsAbs) && me.kind === 'admin');
+  const displayCurPath = $derived(absOk ? curAbs : (P.path ? rootLabel + ' / ' + P.path.split('/').join(' / ') : rootLabel));
+  const absOfRel = (r, rootOverride = '') => {
+    const base = rootOverride || wsAbs || defaultWsPath;
+    return base ? joinServerAbs(base, r) : '';
+  };
   let sessNow = null;   // 卸载那一刻要记的现场（销毁回调里读响应式值拿到的是旧值，所以平时就备好）
   $effect(() => {
     if (!sessionOn) return;
     const pg = pages.top, abs = ws === 'cloud' && !desktopNative && wsAbs && pg?.kind === 'dir' ? joinAbs(wsAbs, pg.path) : '';
-    sessNow = abs ? { abs, names: [...selected], pg } : null;
-    return () => { const s = sessNow; if (s) saveWsSession({ abs: s.abs, names: s.names, top: s.pg.sc ? s.pg.sc.scrollTop : s.pg.top }, sessKey); };
+    sessNow = abs ? { abs, names: [...selected], pg, walked: Math.max(0, pages.stack.length - pages.base) } : null;
+    return () => { const s = sessNow; if (s) saveWsSession({ abs: s.abs, names: s.names, top: s.pg.sc ? s.pg.sc.scrollTop : s.pg.top, walked: s.walked }, sessKey); };
   });
 
   // ui.filesPath：一次性初始路径（内嵌宿主开工作台「文件」时预置成工作空间目录；消费即清）
@@ -569,6 +720,29 @@
         desktopLocations = list || [];
         if (!desktopLocations.some((item) => item.id === desktopLocationId)) desktopLocationId = 'primary';
       }).catch(() => {});
+    } else if (wsPick) {
+      const landPicker = (list) => {
+        const clean = (list || []).filter((l) => l && l.id && l.path);
+        if (!clean.length) return;
+        cloudLocs = clean;
+        fenced = false;
+        if (startRoot && settle(clean, startRoot)) return;
+        if (pickerLocationId && clean.some((l) => l.id === pickerLocationId)) { cloudLocId = pickerLocationId; p0 = ''; return; }
+        cloudLocId = clean[0].id; p0 = '';
+      };
+      const loadPickerStart = async () => {
+        if (p0) {
+          try { await api.files(p0, cloudRoot); }
+          catch { p0 = ''; }
+        }
+        return pages.load(p0, { how: 'none' });
+      };
+      if (initPickLocs && initPickLocs.length) {
+        landPicker(initPickLocs);
+        p = loadPickerStart();
+      } else {
+        p = api.projectLocations().then((r) => landPicker(r?.locations || []), () => {}).then(loadPickerStart);
+      }
     } else if (canStart) {
       // 有上次的位置表：当帧落位、后台对账；没有就等位置表到了再落（拉不到＝留在围栏形态）。接着刚才的现场落不进任何位置就回起点
       const land = (list) => (sess && settle(list, sess.abs) ? !!(resume = sess) : settle(list, joinAbs(startRoot, p0)));
@@ -583,7 +757,8 @@
     p ||= first();
     Promise.resolve(p).then(async () => {
       if (resume) {
-        // 换外壳接着刚才：选着的还选着、滚到的地方还在
+        // 换外壳接着刚才：选着的还选着、滚到的地方还在；刚才往里走了几层，返回键照样能退那几层
+        pages.walked(resume.walked);
         const names = resume.names.filter((n) => P.items.some((x) => x.name === n));
         if (names.length && canSelect) { selecting = true; selected = new Set(names); }
         await tick();
@@ -631,11 +806,12 @@
   let qTimer = 0;
   function beginSearch() {
     if (pages.top?.isHome) { searchEl?.blur(); toast(t('先进入一个位置再搜索')); return; }   // 搜索是在某个位置里按名字找
+    if (addOpen) addOpen = false;
     if (searching) return;
     searching = true;
     if (selecting) exitSelect();
   }
-  function openSearch() { beginSearch(); setTimeout(() => searchEl?.focus(), 60); }
+  function openSearch() { beginSearch(); setTimeout(() => (wsPick ? pickFocusSearch?.() : searchEl?.focus()), 60); }
   function onQueryInput(e) { draft = e.currentTarget.value; clearTimeout(qTimer); qTimer = setTimeout(applyQuery, 90); }
   function applyQuery() {
     if (query === draft) return;
@@ -707,6 +883,7 @@
   const popChk = (el) => { const c = el?.querySelector('.chk'); if (c) M.play(c, [{ transform: 'scale(.78)' }, { transform: 'scale(1)' }], { spring: 'pop', fill: 'none' }); };
   async function enterSelect(seedName) {
     if (!canSelect) return;
+    if (addOpen) addOpen = false;
     if (selecting) { if (seedName && !selected.has(seedName)) toggleSel(seedName, P.elOf(itemRel({ name: seedName }))); return; }
     selecting = true; selected = new Set(seedName ? [seedName] : []);
     await tick();
@@ -765,8 +942,9 @@
   let transferOpen = $state(false);
   let xferBtn = $state(), xferNb = $state.raw([]), xferMenu = $state();
   const menuOpen = $derived(!!menu || !!bmenu || transferOpen);
-  const overlayOpen = $derived(!!(infoItem || preview || shareDlg || zipDlg || ai.item || P.picker));
+  const overlayOpen = $derived(!!(infoItem || preview || shareDlg || zipDlg || createPickDlg || gotoDlg || ai.item || P.picker));
   function openItemMenu(o) {
+    if (addOpen) addOpen = false;
     if (menuOpen) return;
     menu = { list: o.list, spec: o.spec || P.itemSpec(o.list), anchor: o.anchor || null, point: o.point || null, lifted: !!o.lifted };
     menuHl = o.hl?.dataset.rel || '';
@@ -778,6 +956,7 @@
     if (m.lifted && mode !== 'drag') P.onLiftMenuClosed();
   }
   function openBtnMenu(anchor, kind, arg) {
+    if (addOpen) addOpen = false;
     if (bmenu) { bmenu = null; return; }
     if (menuOpen || !anchor) return;
     // 手指按下时已经为这枚按钮备好的那一份（warmBtnMenu）直接用：内容不用重建，展开那一帧只剩玻璃的活
@@ -793,7 +972,7 @@
   let bpre = $state.raw(null);     // { el, kind, spec, at }
   function mmKind(el) {
     const k = el?.dataset.mm;
-    if (k === 'loc') return P.locChoice && !wsPick ? k : '';
+    if (k === 'loc') return P.locChoice ? k : '';
     if (k === 'add') return searching || query || pcHome ? '' : isLocal ? 'addloc' : 'add';
     return k || '';
   }
@@ -823,7 +1002,7 @@
   });
   const allDone = $derived(xfers.length > 0 && activeN === 0);
   // 顶栏那枚传输环只在有东西在传 / 刚传完时出现（这台电脑的本机文件夹不走传输面板）
-  const xfShown = $derived(!wsPick && !isLocal && !pcLocal && (xfers.length > 0 || transferOpen));
+  const xfShown = $derived(!isLocal && !pcLocal && (xfers.length > 0 || transferOpen));
   $effect(() => { xfers.length; untrack(() => xferMenu?.refit?.()); });
   // 正在传进眼前这个文件夹的：先在列表里摆一项（传完由刷新换成真文件）
   const pendingUps = $derived.by(() => {
@@ -878,21 +1057,26 @@
   });
   const capLabel = $derived(pages.stack[0]?.title ?? rootLabel);
   const rootIcon = (size = 20) => (readonly ? ln('link', size)
-    : wsPick ? locGlyph({ id: pickerLocationId || 'ws' }, size)
     : pcLocal ? locIconOf('pc', size)
     : isLocal ? locIconOf('phone', size)
     : desktopNative ? locIconOf(desktopLocationId === 'primary' ? 'ws' : 'drive', size)
     : fenced ? locIconOf('session', size)
     : locGlyph(cloudLoc || { id: cloudLocId }, size));
   let locBtn = $state(), addBtn = $state();
-  function onLocClick() { if (P.locChoice && !wsPick) openBtnMenu(locBtn, 'loc'); else if (deep) popTo(0); }
+  function onLocClick() { if (P.locChoice) openBtnMenu(locBtn, 'loc'); else if (deep) popTo(0); }
+  // 顶栏的位置名、路径段放不下时右缘渐隐，不出省略号：这两处的宽度会做动画（胶囊收起、新一段长出来），
+  // 省略号每帧重算，字是一个个蹦出来的；渐隐宽度跟着溢出量走（见 lib/fadeOverflow.js 的 ramp）
+  const FO_RAMP = { ramp: true };
   // 路径里新长出来的一段：宽度从零弹到位、字从右边滑进来（页面刚挂上时已经在的不播）
   let mounted = false;
   onMount(() => { const tm = setTimeout(() => (mounted = true), 400); return () => clearTimeout(tm); });
   function segIn(node) {
     if (!mounted || M.reduced) return;
-    const w = node.getBoundingClientRect().width;
-    M.play(node, [{ width: '0px' }, { width: w + 'px' }], { spring: 'snap', fill: 'none' });
+    // 长的是 max-width、终点是名字写全时的宽度：这一刻位置胶囊还没收起，这一段被挤着，量到的不是最后的宽度——
+    // 按它做 width 动画，名字会先卡在半截、动画结束才跳成全的；max-width 只管「长到哪了」，放得下多少交给排版每帧自己算
+    let w = node.getBoundingClientRect().width;
+    for (const tx of node.querySelectorAll('.tx')) w += Math.max(0, tx.scrollWidth - tx.clientWidth);
+    M.play(node, [{ maxWidth: '0px' }, { maxWidth: w + 'px' }], { spring: 'snap', fill: 'none' });
     M.play(node, [{ opacity: 0, transform: 'translateX(14px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: M.EA.out, delay: 60, fill: 'backwards' });
   }
   const segOut = (node) => { const w = node.offsetWidth; return M.reduced ? { duration: 0 } : { duration: 190, css: (k) => `width:${k * w}px;opacity:${k * k};pointer-events:none` }; };
@@ -908,9 +1092,25 @@
     const z = dropZone(node, P.upZone(node));
     return { update() { z.update(P.upZone(node)); }, destroy: z.destroy };
   }
-  // 选择器：路径这一行自己也是拖源（已经走进这个文件夹了、想选它本身，不必退回上一级去拖它）
-  const pkPathDown = (e) => { if (!e.target.closest('.pseg:not(.cur), .dots')) P.pkDown(e, P.title, P.path); };
   const [selPre, selPost] = t('已选 {n} 项', { n: '\x00' }).split('\x00');
+
+  // 选择器底部融球「添加」菜单项
+  const wsPickAddItems = $derived(wsPick ? [
+    { label: t('新建文件夹'), icon: ln('folderAdd', 20), emph: true, onclick: () => P.newFolder() },
+    { label: t('新建并选为工作空间…'), detail: t('创建后直接确认'), icon: ln('folderCheck', 20), onclick: openCreatePickDlg },
+    { label: t('新建 Markdown 文件'), icon: ln('fileAdd', 20), onclick: () => P.newMarkdown() },
+    { sep: true },
+    { label: t('直达路径…'), icon: ln('goto', 20), onclick: openGotoDlg },
+    { label: t('上传文件'), icon: ln('upload', 20), onclick: () => P.pickUpload() },
+  ] : []);
+  function togglePickAdd() {
+    if (menu) closeItemMenu();
+    if (bmenu) bmenu = null;
+    if (transferOpen) transferOpen = false;
+    if (searching || query) closeSearch();
+    if (selecting) exitSelect();
+    addOpen = !addOpen;
+  }
 
   // —— 底栏：搜索框一直在（加号在它右边）；多选换成动作栏；拎着东西时换成落点坞 ——
   const bottomSt = $derived(P.dockOn ? 'dock' : selecting ? 'acts' : 'bar');
@@ -929,6 +1129,16 @@
   const canMkdir = $derived(!readonly && !isLocal);
   const acts = $derived.by(() => {
     const list = selItems, any = list.length > 0;
+    if (wsPick) {
+      const oneDir = list.length === 1 && list[0]?.isDir ? list[0] : null;
+      return [
+        { k: 'pick', label: t('选定'), ic: 'folderCheck', strong: true, on: !!oneDir, run: () => { if (oneDir) { exitSelect(); onPickWs?.(absOfRel(itemRel(oneDir))); } } },
+        { k: 'copy', label: t('复制'), ic: 'copy', on: any, run: () => P.itemAct('copy', list) },
+        { k: 'move', label: t('移动'), ic: 'move', on: any, run: () => P.itemAct('move', list) },
+        { k: 'delete', label: t('删除'), ic: 'trash', danger: true, on: any, run: () => P.itemAct('delete', list) },
+        { k: 'more', label: t('更多'), ic: 'more', on: any, run: (e) => openBtnMenu(e.currentTarget, 'actmore', list) },
+      ];
+    }
     return [
       { k: 'share', label: t('分享'), ic: 'share', on: any && !!P.shareWay(list), run: () => P.shareAuto(list) },
       { k: 'ai', label: t('发给 AI'), ic: 'sendAi', on: any && canAi && !(isLocal && list.some((x) => x.isDir)), run: () => P.sendAi(list) },
@@ -937,11 +1147,26 @@
       { k: 'more', label: t('更多'), ic: 'more', on: any, run: (e) => openBtnMenu(e.currentTarget, 'actmore', list) },
     ];
   });
-  const slots = $derived([
-    canMkdir && { k: 'newdir', label: t('新建文件夹'), ic: 'folderAdd' },
-    canAi && { k: 'ai', label: t('发给 AI'), ic: 'sendAi' },
-    !guest && { k: 'share', label: t('分享'), ic: 'share' },
-  ].filter(Boolean));
+  const slots = $derived.by(() => {
+    if (wsPick) {
+      if (P.dragSingleDir) {
+        return [
+          { k: 'pick', label: ctaVerb || t('选为工作空间'), ic: 'folderCheck', primary: true },
+          { k: 'newdir', label: t('移入新文件夹'), ic: 'folderAdd' },
+        ];
+      }
+      return [
+        { k: 'newdir', label: t('移入新文件夹'), ic: 'folderAdd' },
+        { k: 'copy', label: t('复制到…'), ic: 'copy' },
+        { k: 'delete', label: t('删除'), ic: 'trash', danger: true },
+      ];
+    }
+    return [
+      canMkdir && { k: 'newdir', label: t('新建文件夹'), ic: 'folderAdd' },
+      canAi && { k: 'ai', label: t('发给 AI'), ic: 'sendAi' },
+      !guest && { k: 'share', label: t('分享'), ic: 'share' },
+    ].filter(Boolean);
+  });
   function dockDrop(node, act) {
     const z = dropZone(node, P.dockZone(act, node));
     return { destroy: z.destroy };
@@ -990,6 +1215,7 @@
 <div class="ws-root wsp wsk" class:dark={iosDark} class:fi-dark={iosDark} class:fi-light={!iosDark}
   class:embedded={embeddedUi} class:chrome={hostChrome} class:wpick={wsPick}
   class:selecting class:nsel={selecting} class:searching class:hasq={!!draft} class:fusing={fuseN > 0} class:mopen={menuOpen}
+  class:morphing={morphActive}
   class:modal={menuOpen || overlayOpen || ovLeaving > 0}
   bind:this={rootEl} bind:clientWidth={rootW} role="presentation"
   ondragover={(e) => { P.dragOverNative(e); P.dragOverRoot(e); }} ondragleave={P.dragLeaveRoot} ondrop={P.onDropUpload}>
@@ -998,64 +1224,106 @@
 
   <!-- 滚动边缘效果：内容滚进顶栏底下多少就显多少（--edge 由当前页的滚动位置写） -->
   <div class="wg-edge"></div>
+  {#if wsPick}<div class="wp-bot-fade" aria-hidden="true"></div>{/if}
 
   <!-- 从桌面拖文件 / 文件夹进来：整块提示；拖在某个文件夹格子上时改说传进那个文件夹 -->
   {#if P.dropOn !== null}
     <div class="dropveil"><div class="dropveil-in">{@html ln('upload', 20)}<span>{P.dropOn ? t('上传到「{name}」', { name: P.dropOn }) : t('上传到当前文件夹')}</span></div></div>
   {/if}
 
-  <!-- 顶栏：返回 + 位置与路径 + 传输环 + 「···」。容器不带 z-index，层级放在每一枚钮上（见 panel.css 文件头） -->
-  <header class="ws-top">
-    <div class="tb-set">
-      <span class="bk-w" class:on={showBack}>
-        <button type="button" class="gb wg wg-o" class:hot={drag.overKey === 'ws-up'} use:glassBtn use:upDrop={stackSig} tabindex={showBack ? 0 : -1}
-          aria-label={hostChrome && !searching && !selecting ? t('上一级') : t('返回')} onclick={back}>{@html ln('back', 20, 1.9)}</button>
-      </span>
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <nav class="ws-path" aria-label={t('路径')} onpointerdown={wsPick ? pkPathDown : undefined}>
-        <button type="button" class="pl wg wg-cap" class:mini={deep} class:hot={drag.overKey === 'ws-crumb:0'} bind:this={locBtn} data-mm="loc" use:glassBtn
-          use:crumbDrop={{ depth: 0, sig: stackSig, on: deep }} aria-label={t('位置：{name}', { name: capLabel })} onclick={onLocClick}>
-          <span class="pl-ic">{@html rootIcon(20)}</span>
-          <span class="pl-x"><span class="pl-xi"><span class="pl-n" use:swapText={capLabel}></span>{#if P.locChoice && !wsPick}{@html ln('upDown', 13, 2)}{/if}</span></span>
-        </button>
-        {#each pathModel as m (m.key)}
-          {#if m.type === 'dots'}
-            <button type="button" class="pseg dots" data-mm="crumb" use:segIn out:segOut aria-label={t('上级文件夹')} onclick={(e) => openBtnMenu(e.currentTarget, 'crumb')}><i class="sep">{@html ln('chev', 13, 2)}</i><span class="t">···</span></button>
-          {:else}
-            <button type="button" class="pseg" class:cur={m.cur} class:hot={drag.overKey === 'ws-crumb:' + m.depth} use:segIn out:segOut
-              use:crumbDrop={{ depth: m.depth, sig: stackSig, on: !m.cur }} title={m.pg.title} aria-current={m.cur ? 'page' : undefined}
-              onclick={() => { if (!m.cur) popTo(m.depth); }}><i class="sep">{@html ln('chev', 13, 2)}</i><span class="t">{m.pg.title}</span></button>
-          {/if}
-        {/each}
-      </nav>
-      <span class="tb-sp"></span>
-      <span class="xf-w" class:on={xfShown} class:done={allDone}>
-        <button type="button" class="gb wg wg-o" bind:this={xferBtn} use:glassBtn tabindex={xfShown ? 0 : -1} aria-label={t('传输')} onclick={toggleXfer}>
-          <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="tr" cx="18" cy="18" r="16" /><circle class="pr" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 - ringPct * 100} /></svg>
-          {@html ln('xfer', 17, 1.8)}
-          {#if activeN > 1}<span class="xf-n">{activeN}</span>{/if}
-        </button>
-      </span>
-      {#if wsPick}
-        <!-- 选择器只留「新建文件夹」：要一个全新的空项目就在这儿建，建完拖进底栏即可 -->
-        <button type="button" class="gb wg wg-o" use:glassBtn aria-label={t('新建文件夹')} onclick={() => P.newFolder()}>{@html ln('folderAdd', 20)}</button>
-      {:else if P.viewMenuOn || canSelect}
-        <button type="button" class="gb wg wg-o" data-mm="view" use:glassBtn aria-label={t('显示方式')} onclick={(e) => openBtnMenu(e.currentTarget, 'view')}>{@html ln('more', 20)}</button>
-      {/if}
-    </div>
-    <div class="tb-sel" aria-hidden={selecting ? undefined : 'true'}>
-      <button type="button" class="txtbtn wg wg-cap" use:glassBtn tabindex={selecting ? 0 : -1} onclick={selectAll}>{allSelected ? t('全不选') : t('全选')}</button>
-      <div class="selttl">{selPre}<span class="cnt" use:roll={selected.size}></span>{selPost}</div>
-      <button type="button" class="txtbtn wg wg-cap strong" use:glassBtn tabindex={selecting ? 0 : -1} onclick={exitSelect}>{t('完成')}</button>
-    </div>
-  </header>
+  <!-- 顶栏：容器不带 z-index，层级放在每一枚钮上（见 panel.css 文件头） -->
+  {#if wsPick}
+    <header class="ws-top wp-top">
+      <i class="wp-grab" aria-hidden="true"></i>
+      <div class="tb-set wp-row1">
+        <button type="button" class="gb wg wg-o" use:glassBtn aria-label={t('关闭')} onclick={closePicker}>{@html ln('close', 18, 1.95)}</button>
+        <div class="wp-ttl"><h2 use:fadeOverflow>{pickerTitle || t('选择工作空间文件夹')}</h2></div>
+        <span class="xf-w" class:on={xfShown} class:done={allDone}>
+          <button type="button" class="gb wg wg-o" bind:this={xferBtn} use:glassBtn tabindex={xfShown ? 0 : -1} aria-label={t('传输')} onclick={toggleXfer}>
+            <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="tr" cx="18" cy="18" r="16" /><circle class="pr" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 - ringPct * 100} /></svg>
+            {@html ln('xfer', 17, 1.8)}
+            {#if activeN > 1}<span class="xf-n">{activeN}</span>{/if}
+          </button>
+        </span>
+        <button type="button" class="gb wg wg-o" data-mm="view" use:glassBtn aria-label={t('显示方式与操作')} onclick={(e) => openBtnMenu(e.currentTarget, 'view')}>{@html ln('more', 20)}</button>
+      </div>
+      <div class="tb-set wp-row2">
+        <span class="bk-w" class:on={canBack}>
+          <button type="button" class="gb wg wg-o" class:hot={drag.overKey === 'ws-up'} use:glassBtn use:upDrop={stackSig} tabindex={canBack ? 0 : -1}
+            aria-label={t('上一级')} onclick={goUpPicker}>{@html ln('back', 20, 1.9)}</button>
+        </span>
+        <nav class="ws-path" aria-label={t('路径')}>
+          <button type="button" class="pl wg wg-cap" class:mini={deep} class:hot={drag.overKey === 'ws-crumb:0'} bind:this={locBtn} data-mm="loc" use:glassBtn
+            use:crumbDrop={{ depth: 0, sig: stackSig, on: deep }} aria-label={t('位置：{name}', { name: capLabel })} onclick={onLocClick}>
+            <span class="pl-ic">{@html rootIcon(20)}</span>
+            <span class="pl-x"><span class="pl-xi"><span class="pl-n" use:swapText={capLabel} use:fadeOverflow={FO_RAMP}></span>{#if P.locChoice}{@html ln('upDown', 13, 2)}{/if}</span></span>
+          </button>
+          {#each pathModel as m (m.key)}
+            {#if m.type === 'dots'}
+              <button type="button" class="pseg dots" data-mm="crumb" use:segIn out:segOut aria-label={t('上级文件夹')} onclick={(e) => openBtnMenu(e.currentTarget, 'crumb')}><i class="sep">{@html ln('chev', 13, 2)}</i><span class="t">···</span></button>
+            {:else}
+              <button type="button" class="pseg" class:cur={m.cur} class:hot={drag.overKey === 'ws-crumb:' + m.depth} use:segIn out:segOut
+                use:crumbDrop={{ depth: m.depth, sig: stackSig, on: !m.cur }} title={m.pg.title} aria-current={m.cur ? 'page' : undefined}
+                onclick={() => { if (!m.cur) popTo(m.depth); }}><i class="sep">{@html ln('chev', 13, 2)}</i><span class="t"><span class="tx" use:fadeOverflow={FO_RAMP}>{m.pg.title}</span></span></button>
+            {/if}
+          {/each}
+        </nav>
+      </div>
+      <div class="tb-sel" aria-hidden={selecting ? undefined : 'true'}>
+        <button type="button" class="txtbtn wg wg-cap" use:glassBtn tabindex={selecting ? 0 : -1} onclick={selectAll}>{allSelected ? t('全不选') : t('全选')}</button>
+        <div class="selttl">{selPre}<span class="cnt" use:roll={selected.size}></span>{selPost}</div>
+        <button type="button" class="txtbtn wg wg-cap strong" use:glassBtn tabindex={selecting ? 0 : -1} onclick={exitSelect}>{t('完成')}</button>
+      </div>
+    </header>
+  {:else}
+    <header class="ws-top">
+      <div class="tb-set">
+        <span class="bk-w" class:on={showBack}>
+          <button type="button" class="gb wg wg-o" class:hot={drag.overKey === 'ws-up'} use:glassBtn use:upDrop={stackSig} tabindex={showBack ? 0 : -1}
+            aria-label={hostChrome && !searching && !selecting ? t('上一级') : t('返回')} onclick={back}>{@html ln('back', 20, 1.9)}</button>
+        </span>
+        <nav class="ws-path" aria-label={t('路径')}>
+          <button type="button" class="pl wg wg-cap" class:mini={deep} class:hot={drag.overKey === 'ws-crumb:0'} bind:this={locBtn} data-mm="loc" use:glassBtn
+            use:crumbDrop={{ depth: 0, sig: stackSig, on: deep }} aria-label={t('位置：{name}', { name: capLabel })} onclick={onLocClick}>
+            <span class="pl-ic">{@html rootIcon(20)}</span>
+            <span class="pl-x"><span class="pl-xi"><span class="pl-n" use:swapText={capLabel} use:fadeOverflow={FO_RAMP}></span>{#if P.locChoice}{@html ln('upDown', 13, 2)}{/if}</span></span>
+          </button>
+          {#each pathModel as m (m.key)}
+            {#if m.type === 'dots'}
+              <button type="button" class="pseg dots" data-mm="crumb" use:segIn out:segOut aria-label={t('上级文件夹')} onclick={(e) => openBtnMenu(e.currentTarget, 'crumb')}><i class="sep">{@html ln('chev', 13, 2)}</i><span class="t">···</span></button>
+            {:else}
+              <button type="button" class="pseg" class:cur={m.cur} class:hot={drag.overKey === 'ws-crumb:' + m.depth} use:segIn out:segOut
+                use:crumbDrop={{ depth: m.depth, sig: stackSig, on: !m.cur }} title={m.pg.title} aria-current={m.cur ? 'page' : undefined}
+                onclick={() => { if (!m.cur) popTo(m.depth); }}><i class="sep">{@html ln('chev', 13, 2)}</i><span class="t"><span class="tx" use:fadeOverflow={FO_RAMP}>{m.pg.title}</span></span></button>
+            {/if}
+          {/each}
+        </nav>
+        <span class="tb-sp"></span>
+        <span class="xf-w" class:on={xfShown} class:done={allDone}>
+          <button type="button" class="gb wg wg-o" bind:this={xferBtn} use:glassBtn tabindex={xfShown ? 0 : -1} aria-label={t('传输')} onclick={toggleXfer}>
+            <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="tr" cx="18" cy="18" r="16" /><circle class="pr" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 - ringPct * 100} /></svg>
+            {@html ln('xfer', 17, 1.8)}
+            {#if activeN > 1}<span class="xf-n">{activeN}</span>{/if}
+          </button>
+        </span>
+        {#if P.viewMenuOn || canSelect}
+          <button type="button" class="gb wg wg-o" data-mm="view" use:glassBtn aria-label={t('显示方式')} onclick={(e) => openBtnMenu(e.currentTarget, 'view')}>{@html ln('more', 20)}</button>
+        {/if}
+      </div>
+      <div class="tb-sel" aria-hidden={selecting ? undefined : 'true'}>
+        <button type="button" class="txtbtn wg wg-cap" use:glassBtn tabindex={selecting ? 0 : -1} onclick={selectAll}>{allSelected ? t('全不选') : t('全选')}</button>
+        <div class="selttl">{selPre}<span class="cnt" use:roll={selected.size}></span>{selPost}</div>
+        <button type="button" class="txtbtn wg wg-cap strong" use:glassBtn tabindex={selecting ? 0 : -1} onclick={exitSelect}>{t('完成')}</button>
+      </div>
+    </header>
+  {/if}
 
   <div class="ws-dim" class:on={P.dimOn} class:fast={P.dimFast} role="presentation" onclick={P.onDimClick}></div>
   <div class="ws-layer" bind:this={layerEl}></div>
 
-  {#if !wsPick}
-    <!-- 底栏：搜索框 + 加号 / 多选的动作栏 / 拎着东西时的落点坞。三种互相让位 -->
-    <div class="ws-bottom" data-st={bottomSt}>
+  <!-- 底栏：常态（普通=搜索框+加号 / 选择器=液态玻璃融球底栏） / 多选动作栏 / 拎着东西时的落点坞 -->
+  <div class="ws-bottom" data-st={bottomSt}>
+    {#if !wsPick}
       <div class="bset">
         {#if searchOk}
           <label class="sbox wg wg-cap wg-frost" use:glassBtn={{ glow: false }}>
@@ -1072,34 +1340,47 @@
           </button>
         {/if}
       </div>
-      <div class="actbar" bind:this={actbarEl}>
+    {:else}
+      <PickerBottomBar
+        dark={iosDark}
+        active={bottomSt === 'bar'}
+        {searching}
+        {addOpen}
+        {draft}
+        curTitle={P.title}
+        curAbs={displayCurPath}
+        {shortVerb}
+        ctaDisabled={!curAbs}
+        addItems={wsPickAddItems}
+        onOpenSearch={openSearch}
+        onCloseSearch={() => closeSearch()}
+        onSearchInput={onQueryInput}
+        onClearSearch={() => { draft = ''; applyQuery(); }}
+        onPickCurrent={() => { if (curAbs) onPickWs?.(curAbs); }}
+        onToggleAdd={togglePickAdd}
+        onCloseAdd={() => { addOpen = false; }}
+        onMorphActive={(on) => { morphActive = on; }}
+        exposeFocus={(fn) => { pickFocusSearch = fn; }}
+      />
+    {/if}
+    <div class="actbar" bind:this={actbarEl}>
+      <i class="bar-bg wg wg-bar wg-frost"></i>
+      {#each acts as a (a.k)}
+        <button type="button" class="act" data-mm={a.k === 'more' ? 'actmore' : undefined} class:strong={a.strong} class:danger={a.danger} disabled={!a.on} tabindex={selecting ? 0 : -1} onclick={a.run}>{@html ln(a.ic, 21)}<span>{a.label}</span></button>
+      {/each}
+    </div>
+    <div class="dock" aria-hidden="true">
+      <div class="dockin" bind:this={dockEl}>
         <i class="bar-bg wg wg-bar wg-frost"></i>
-        {#each acts as a (a.k)}
-          <button type="button" class="act" data-mm={a.k === 'more' ? 'actmore' : undefined} class:danger={a.danger} disabled={!a.on} tabindex={selecting ? 0 : -1} onclick={a.run}>{@html ln(a.ic, 21)}<span>{a.label}</span></button>
+        {#each slots as s (s.k)}
+          <div class="slot" class:primary={s.primary} class:danger={s.danger} class:over={drag.overKey === 'ws-dock:' + s.k} data-act={s.k} use:dockDrop={s.k}>{@html ln(s.ic, 21)}<span>{s.label}</span></div>
         {/each}
       </div>
-      <div class="dock" aria-hidden="true">
-        <div class="dockin" bind:this={dockEl}>
-          <i class="bar-bg wg wg-bar wg-frost"></i>
-          {#each slots as s (s.k)}
-            <div class="slot" data-act={s.k} use:dockDrop={s.k}>{@html ln(s.ic, 21)}<span>{s.label}</span></div>
-          {/each}
-        </div>
-      </div>
     </div>
-  {:else}
-    <!-- 选择器底栏：唯一的「选定」落点。长按文件夹（或顶上的路径）拖到这条上松手＝创建 -->
-    <div class="pickdock" class:over={pkDrag?.over} class:armed={!!pkDrag} bind:this={pkDockEl}>
-      <b>{#if pkDrag?.over}{t('松手即可创建')}{:else if pkDrag}{t('拖到这里松手')}{:else}{pickLabel}{/if}</b>
-      {#if !pkDrag}<small>{t('长按文件夹拖进来')}</small>{/if}
-    </div>
-  {/if}
-  {#if pkDrag}
-    <div class="pickghost" class:over={pkDrag.over} style="left:{pkDrag.x}px; top:{pkDrag.y}px">{@html folderIcon({ size: 26 })}<span>{pkDrag.name || t('工作空间')}</span></div>
-  {/if}
+  </div>
 
-  <!-- 撤销条（常驻，靠类切换进出） -->
-  <div class="undo wg wg-cap wg-frost" class:on={undoOn} aria-hidden={undoOn ? undefined : 'true'} style:--undo-ms="{6000 * M.scale}ms">
+  <!-- 撤销条（常驻，靠类切换进出；选择器展开添加菜单时让位） -->
+  <div class="undo wg wg-cap wg-frost" class:on={undoOn && !addOpen} aria-hidden={undoOn && !addOpen ? undefined : 'true'} style:--undo-ms="{6000 * M.scale}ms">
     {#key undo?.id}<svg class="cd" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" transform="rotate(-90 10 10)" /></svg>{/key}
     <span class="tx">{undo?.text || ''}</span>
     <button type="button" tabindex={undoOn ? 0 : -1} onclick={runUndo}>{t('撤销')}</button>

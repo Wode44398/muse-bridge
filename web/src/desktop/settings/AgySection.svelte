@@ -24,7 +24,6 @@
     removeAgyExtraDir,
     resetAgySystemPrompt,
     restartAgyDaemon,
-    checkAgyUpdate,
     restoreAllHiddenFromSettings,
     settingsModeCatalog,
     agyThemeOptions,
@@ -57,7 +56,7 @@
   );
 
   const projectOptions = $derived([
-    { value: '', label: t('不固定（沿用上次项目）') },
+    { value: '', label: t('不指定（新建对话不进文件夹）') },
     ...agyPrefs.projects.map((p) => ({ value: p.id, label: `${p.name}（${p.path}）` })),
   ]);
 
@@ -253,15 +252,14 @@
     </div>
   </DGroup>
 
-  <!-- 8. 运行状态与更新（重启进程、升级 CLI、看日志：只给主机管理员） -->
+  <!-- 8. 运行状态（重启进程、看日志：只给主机管理员）。CLI 版本与更新在分区底部的「运行组件」（HarnessVersion） -->
   {#if agyHostAdmin()}
-  <DGroup label={t('运行状态与 CLI 维护')}>
+  <DGroup label={t('运行状态')}>
     <div class="drow cr" class:hl={fl('ag-runtime')}>
       <span class="cr-tx">
         <span class="cr-t">
           <b>{daemonStateText(st)}</b>
           {#if st?.pid}<span class="pill">PID {st.pid}</span>{/if}
-          {#if st?.cliVersion}<span class="pill">v{String(st.cliVersion).replace(/^v/i, '')}</span>{/if}
         </span>
         {#if (st?.running && st?.startedAt) || st?.lastExitReason}<span class="cr-s">
           {#if st?.running && st?.startedAt}
@@ -282,25 +280,6 @@
           {agyPrefs.busy === 'restart' ? t('重启中…') : t('重启进程')}
         </DButton>
       </span>
-    </div>
-
-    <div class="drow cr dsp" class:hl={fl('ag-update')}>
-      <span class="cr-tx">
-        <span class="cr-t">{t('CLI 版本与更新')}</span>
-        <span class="cr-s">{st?.cliPath || 'agy'}</span>
-        {#if agyPrefs.errors.update}<span class="cr-s bad">{agyPrefs.errors.update}</span>{/if}
-      </span>
-      <span class="cr-tr">
-        <DButton size="sm" disabled={agyPrefs.update.busy} onclick={() => checkAgyUpdate()}>
-          {agyPrefs.update.busy ? t('检查中…') : t('检查更新')}
-        </DButton>
-      </span>
-      {#if agyPrefs.update.result}
-        <pre class="raw-box sel-text">{agyPrefs.update.result.output}</pre>
-        {#if agyPrefs.update.result.updated}
-          <span class="cr-s warn-txt">{t('已安装新版本 CLI，请点击上方「重启进程」让常驻服务加载新版二进制。')}</span>
-        {/if}
-      {/if}
     </div>
 
     {#if st?.logInfo?.path}
@@ -379,7 +358,6 @@
   .cr-t.mono, .cr-s.mono { font-family: var(--font-mono, ui-monospace, Menlo, Consolas, monospace); font-size: 12px; overflow-wrap: anywhere; }
   .cr-s { font-size: var(--dsk-fs-sm); line-height: 1.35; color: var(--dsk-ink-3); }
   .cr-s.bad { color: var(--dsk-crit); }
-  .cr-s.warn-txt { color: var(--dsk-warn, #b0741c); }
   .cr-tr { flex: none; display: inline-flex; align-items: center; gap: var(--dsk-s2); color: var(--dsk-ink-2); font-size: var(--dsk-fs-ui); }
   .chg { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsk-accent); }
   .cr-reset { padding: 2px 7px; border-radius: 6px; font-family: inherit; font-size: var(--dsk-fs-sm); color: var(--dsk-ink-3); }
@@ -407,19 +385,5 @@
     color: var(--dsk-ink);
   }
   .dsp-box textarea:focus { outline: none; box-shadow: var(--dsk-focus); background: var(--dsk-panel-strong); }
-  .raw-box {
-    width: 100%;
-    margin: 4px 0 0;
-    padding: 8px 10px;
-    border-radius: var(--dsk-r-sm);
-    background: var(--dsk-panel);
-    box-shadow: 0 0 0 1px var(--dsk-line);
-    font-family: var(--font-mono, ui-monospace, Menlo, Consolas, monospace);
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--dsk-ink-2);
-    white-space: pre-wrap;
-    word-break: break-all;
-  }
   .note { margin: 0 14px; font-size: var(--dsk-fs-sm); color: var(--dsk-ink-3); }
 </style>

@@ -46,11 +46,12 @@ const isActive = (j) => j && (j.state === 'queued' || j.state === 'running');
 
 /**
  * 这一页墙上要画的任务：在跑的（不管谁发起），加上本页面亲眼看着失败、还没收起的；新的在前。
+ * 可以继续查询的失败任务不论是不是亲眼看着失败都上墙：长视频超时多半发生在页面关着的时候，墙是唯一的入口。
  * 视频任务的尾帧图这类跨种类的结果不影响：按任务的 kind 归页。
  */
 export function pickWallJobs(jobs, page) {
   return (jobs || [])
-    .filter((j) => pageOf(j.kind) === page && (isActive(j) || (j.state === 'error' && j._failSeen && !j._dismissed)))
+    .filter((j) => pageOf(j.kind) === page && (isActive(j) || (j.state === 'error' && (j._failSeen || j.resumable) && !j._dismissed)))
     .sort((a, b) => ts(b.createdAt) - ts(a.createdAt));
 }
 

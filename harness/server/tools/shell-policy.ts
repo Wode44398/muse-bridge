@@ -3,6 +3,10 @@
 //     `rm -fr /`、`rm -r -f ~`、`rm --recursive --force /` 不再漏；分析不了又带高危程序名的转问，不放行。
 //   · 规则子命令（A5，#4）：给权限判定逐条子命令的原文——deny/ask 任一命中即生效，allow 须全部覆盖。
 //   · 只读降级（C9）：纯读命令（git status、ls、grep …）在 plan / read-only 档也能跑。
+//     第五轮（协作第 4 期复核）：① git 的全局选项里不再提前放行——git --version --help 原来判成只读，git 把它换成 git help version、
+//     开浏览器（配置能指定开浏览器的命令）；现在 --version 当 version 子命令、后面的参数照常判。② 实际用 PowerShell 跑时（没装到
+//     Program Files 的 Git Bash，bash/env.ts 回落），git 与带 UNSAFE_ARGS 条目的那几段参数词不许有引号、空格与特殊字符，整条命令里
+//     不许有弯引号、单独的回车、here-string（readonly-shell.ts powershellPlainWords / powershellSplitMismatch）；bash / sh 下判法不变。
 //   · 不可恢复的操作（P12）：检查点兜不住的——auto 下也转问（见文件末尾）。
 import {
   parseShell,
@@ -13,6 +17,7 @@ import {
   type ShellRedirect,
   type ShellWord,
 } from "./shell-words.ts";
+import { gitDangerArg, gitListOnlyVerdict, powershellPlainWords, powershellSplitMismatch, type ShellKind } from "./readonly-shell.ts";
 
 // Verbs that only LOOK at the filesystem. The path guard cannot tell a read from
 // a write inside a shell command, so a directory the user opened for READING is
@@ -509,25 +514,57 @@ const UNSAFE_ARGS: Record<string, (args: string[]) => boolean> = {
 // 只改 shell 自己的状态（每次调用都是新 shell）
 const NAVIGATION = new Set(["cd", "pushd", "popd", "[", "[["]);
 
+// 12-06（协作第 5 期审查）拿掉：ls-remote（连远端，会执行 remote.<名>.uploadpack / core.sshCommand / 凭据助手）、
+// range-diff（内部的 diff 不听 --no-textconv，会跑 textconv / 外部 diff）、verify-commit / verify-tag（拉起 gpg.program）。
+// 第四轮拿掉 whatchanged：被弃用的内建命令能被别名顶掉（alias.whatchanged = "!<命令> #" 时 git whatchanged 执行了别名，实跑）。
+// 同口径见 tools/readonly-shell.ts 的 GIT_READ
 const GIT_READ = new Set([
-  "status", "log", "show", "diff", "rev-parse", "ls-files", "ls-tree", "ls-remote", "blame", "annotate",
+  "status", "log", "show", "diff", "rev-parse", "ls-files", "ls-tree", "blame", "annotate",
   "describe", "shortlog", "grep", "cat-file", "merge-base", "name-rev", "count-objects", "for-each-ref",
-  "show-ref", "check-ignore", "check-attr", "check-ref-format", "whatchanged", "rev-list", "diff-tree",
-  "diff-files", "diff-index", "var", "version", "cherry", "range-diff", "show-branch", "verify-commit", "verify-tag",
+  "show-ref", "check-ignore", "check-attr", "check-ref-format", "rev-list", "diff-tree",
+  "diff-files", "diff-index", "var", "version", "cherry", "show-branch",
 ]);
-// 会写文件或拉起别的程序的 git 参数：--output、grep -O（用分页器打开）、外部 diff、--upload-pack/--exec
-const GIT_UNSAFE_ARG = /^(?:--output(?:=|$)|--open-files-in-pager|-O|--ext-diff$|--upload-pack|--receive-pack|--exec(?:=|$))/;
+// 会写文件或拉起别的程序的 git 参数：与项目对话协调者的只读判定共用 tools/readonly-shell.ts 的 gitDangerArg（与 bridge 的
+// src/runtime/readonly-shell.mjs 同口径）——危险长选项按前缀（git 接受无歧义缩写）、要看值的（--diff-merges=remerge、--submodule=diff）、
+// 短选项簇里的 -O、格式里的 %G / %(signature)；第四轮加：任何位置的 --help（git 换成 git help <子命令>、开浏览器，配置能指定命令）、
+// git status 的 -v / --verbose（出补丁跑 textconv）、--alternate-refs（执行 core.alternateRefsCommand），--text / --filter 只在是那个子命令的
+// 正式选项时豁免（cat-file --text 是 --textconv 的缩写）。扫全部参数，-- 这个词本身跳过、后面的照样判（第三轮：git 里带值的选项会把紧跟的 --
+// 吃成自己的值，后面的照样当选项）。branch / tag / stash / worktree / remote / reflog 的参数白名单同样共用 gitListOnlyVerdict。
+// 这里只判「能不能按只读降级」（判成只读就免审批），不改写命令。
+// 已知限制（如实写下，不在这里解决）：这一处只看命令本身、不改写命令。当前工作目录这个仓库自己的 .git/config 里如果写了
+// core.fsmonitor、diff.external、diff.<驱动>.textconv、.gitattributes 的 filter、remote.<名>.uploadpack（含 promisor 远端的懒取：
+// cat-file / show / log 一个不存在的对象会去取）、gpg.program、log.diffMerges=remerge（git log -m / show -m 跑 merge.<驱动>.driver）、
+// diff.submodule=diff（子模块里的 diff 跑外部 diff）……，git status / diff / show / log -p / blame 这些照样会执行它们——这里仍按只读降级
+// （判成只读就免审批，原来就是这样：只把「cd / -C 去别的仓库」当危险，信任会话自己所在的仓库）。会话在前面某一步改过自己仓库的
+// .git/config 时，后面免审批的「只读」git 命令可能执行其中的程序。协调者的只读 Bash（tools/readonly-shell.ts）会改写命令关掉其中能关的
+// 几样（传输、log.diffMerges、diff.submodule、fsmonitor、外部 diff、textconv）；这里不改写，管不到。
+// 写配置本身不算只读：git config 只认读动作的白名单（gitConfigReadOnly），第三轮修掉了「看到 -l 就算读」——
+// git config -- core.fsmonitor '<命令>' -l 原来判成只读、真的写进了 .git/config，接着 git status（也判只读）就执行了它。
 // 只改输出、不换仓库的全局选项；-C / --git-dir / -c / --exec-path 一律不算只读
 const GIT_SAFE_GLOBAL =
   /^(?:--no-pager|-P|--no-optional-locks|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-replace-objects)$/;
 
-export function readOnlyCommand(parsed: ShellParse, elsewhere = false): boolean {
+/**
+ * 这条命令能不能按只读降级（免审批）。run = 实际怎么跑（bash/tool.ts 传 bash/env.ts 的 shell.kind 与原命令）；不给 / bash / sh：判法不变。
+ * PowerShell 下多两道（第五轮；字符集与依据见 readonly-shell.ts）：
+ *   · 整条命令里有 PowerShell 与分词对命令分隔认法不一样的写法（弯引号、单独的回车、here-string）→ 不算（powershellSplitMismatch）；
+ *   · 「判定看参数」的那几段——git（gitReadOnly）与带 UNSAFE_ARGS 条目的——每个参数词都要是不会被重新拆开的样子（powershellPlainWords：
+ *     没有引号、空格、特殊字符）：PowerShell 5.1 交给原生程序的参数里的双引号不转义，git log '--out"put=x' 被 git 重新拆成 --output=x、
+ *     写出了文件。不看参数就算只读的（ls、cat、echo、cd……）参数怎么拆都不改变结论，不要求（收窄自上一版的「整条命令都要过安全字符」）。
+ */
+export function readOnlyCommand(parsed: ShellParse, elsewhere = false, run?: { shell: ShellKind; command: string }): boolean {
   if (parsed.unanalyzable || !parsed.commands.length) return false;
+  const ps = run?.shell === "powershell";
+  if (ps && powershellSplitMismatch(run.command)) return false;
   // ZCode 的安全阀：cd 进别的仓库再跑 git，会读那个仓库的配置（fsmonitor、textconv、外部 diff 都能执行程序）。
   // 目录跨调用保留之后，「上一次调用 cd 过去、这一次跑 git」同样算（elsewhere）
   const moves = movesDir(parsed, elsewhere);
-  return parsed.commands.every((c) => readOnlyOne(c, moves));
+  return parsed.commands.every((c) => readOnlyOne(c, moves) && (!ps || !argsDecide(c) || powershellPlainWords(c.argv)));
 }
+
+// 判定结果取决于参数的命令（PowerShell 下这几段的参数词要过 powershellPlainWords）：git、带 UNSAFE_ARGS 条目的。readOnlyOne 的其它分支
+// 不看参数：NAVIGATION（cd / pushd / popd / [ / [[）直接算只读，READ_ONLY_VERBS 里没有 UNSAFE_ARGS 条目的也直接算
+const argsDecide = (c: ShellCommand): boolean => c.name === "git" || Object.hasOwn(UNSAFE_ARGS, c.name);
 
 function readOnlyOne(c: ShellCommand, moves: boolean): boolean {
   if (!c.name || c.redirects.some(writesFile) || privileged(c)) return false;
@@ -542,43 +579,69 @@ function gitReadOnly(c: ShellCommand, moves: boolean): boolean {
   if (moves || c.dynamic) return false;
   const a = c.argv.slice(1);
   let k = 0;
+  // 全局选项循环里不提前放行（第五轮：原来见到 --version 就返回 true、后面的参数不看——git 把全局位置上的 --version 换成 version 子命令、
+  // 后面的照样当它的参数，git --version --help 就成了 git help version，开浏览器 / 执行配置里的 browser.<名>.cmd，实跑）。
+  // --version 当成 version 子命令、后面的参数照常判（git --version --build-options 与 git version --build-options 一样，只打印构建信息，实跑）
+  let sub: string | undefined;
   while (k < a.length && a[k].startsWith("-")) {
-    if (a[k] === "--version") return true;
+    if (a[k] === "--version") {
+      sub = "version";
+      break;
+    }
     if (!GIT_SAFE_GLOBAL.test(a[k])) return false;
     k++;
   }
-  const sub = a[k];
+  sub ??= a[k];
   const rest = a.slice(k + 1);
-  if (!sub || rest.some((x) => GIT_UNSAFE_ARG.test(x))) return false;
+  if (!sub || gitDangerArg(sub, rest)) return false;
   if (GIT_READ.has(sub)) return true;
-  const flagsOnly = rest.every((x) => x.startsWith("-"));
-  const listing = rest.includes("-l") || rest.includes("--list");
-  // 短选项可以捆在一起（-vD = -v -D），逐个字母看
-  const short = (x: string, letters: string) => /^-[A-Za-z]+$/.test(x) && [...x.slice(1)].some((ch) => letters.includes(ch));
   switch (sub) {
+    // 列出 / 查看类：参数白名单与 bridge、协调者那份同口径（带 -- 一律不算；branch / tag 每个 - 开头的参数都要在白名单里、有位置参数
+    // 必须带列出类参数——修掉了 git branch --del -- victim -l、git tag --del -- v1 -l 判成只读并真的删掉了分支 / 标签）
     case "branch":
-      return (flagsOnly || listing) &&
-        !rest.some((x) => short(x, "dDmMcCfut") || /^--(?:delete|move|copy|force|track|no-track|set-upstream|unset-upstream|edit-description|create-reflog)/.test(x));
     case "tag":
-      return (flagsOnly || listing) &&
-        !rest.some((x) => short(x, "dasufmFe") || /^--(?:delete|annotate|sign|local-user|force|message|file|edit|create-reflog)/.test(x));
-    case "remote":
-      return rest.length === 0 || (rest.length === 1 && /^(?:-v|--verbose)$/.test(rest[0])) || rest[0] === "show" || rest[0] === "get-url";
     case "stash":
-    case "notes":
-      return rest[0] === "list" || rest[0] === "show";
-    case "config":
-      return rest.some((x) => /^(?:--get|--get-all|--get-regexp|--get-urlmatch|--list|-l)$/.test(x)) &&
-        !rest.some((x) => /^(?:--add|--unset|--unset-all|--replace-all|--rename-section|--remove-section|--edit|-e)$/.test(x));
     case "worktree":
-      return rest[0] === "list";
-    case "submodule":
-      return rest.length === 0 || rest[0] === "status";
     case "reflog":
-      return rest.length === 0 || rest[0] === "show" || rest[0].startsWith("-");
+      return gitListOnlyVerdict(sub, rest) === "";
+    case "remote":
+      // 比协调者那份更严：remote show（哪怕带 -n）一律不降级（原来就是这样）；其余同口径（列出、get-url）
+      return rest[0] !== "show" && gitListOnlyVerdict(sub, rest) === "";
+    case "notes":
+      return (rest[0] === "list" || rest[0] === "show") && !rest.includes("--");
+    case "config":
+      return gitConfigReadOnly(rest);
+    case "submodule":
+      return rest.length === 0 || (rest.length === 1 && rest[0] === "status");
     default:
       return false;
   }
+}
+
+// git config 只认读（第三轮：原来「看到 --get / -l 就算读」，git config -- core.fsmonitor '<命令>' -l 判成只读、真的写进了配置）：
+//   · 出现 -- 一律不算；
+//   · 读动作：--get / --get-all / --get-regexp / --get-urlmatch / --list / -l，或新式的 list / get 子命令；它前面只能是无害的修饰；
+//   · 其余参数只能是不以 - 开头的名字 / 值模式，或无害的修饰（按 git 2.54 的 git config -h 逐个核对，全名才认——git 接受长选项缩写，
+//     --ed 就是 --edit，缩写一律不认）；
+//   · 老式的 git config <名字>（恰好一个位置参数、带点的键名、不是新式子命令名，可以带无害的修饰）是读。
+const CONFIG_READ_ACTIONS = new Set(["--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l"]);
+const CONFIG_SUBCOMMANDS = new Set(["list", "get", "set", "unset", "rename-section", "remove-section", "edit"]);
+const CONFIG_SAFE_MODS = new Set([
+  "--global", "--local", "--system", "--worktree", "--show-origin", "--show-scope", "--name-only", "--show-names", "-z", "--null",
+  "--includes", "--no-includes", "--all", "--fixed-value", "--bool", "--int", "--bool-or-int", "--path", "--expiry-date",
+]);
+const CONFIG_SAFE_VALUED = /^--(?:type|default|regexp|value|url)=/;
+const configModOk = (x: string): boolean => CONFIG_SAFE_MODS.has(x) || CONFIG_SAFE_VALUED.test(x);
+export function gitConfigReadOnly(rest: string[]): boolean {
+  if (rest.includes("--")) return false;
+  const first = rest.findIndex((x) => !configModOk(x));
+  if (first < 0) return false; // 只有修饰、没有动作
+  const head = rest[first];
+  const tail = rest.slice(first + 1);
+  const restOk = tail.every((x) => !x.startsWith("-") || configModOk(x));
+  if (CONFIG_READ_ACTIONS.has(head) || head === "list" || head === "get") return restOk;
+  // 老式读：恰好一个位置参数（带点的键名、不是子命令名），别的只有修饰
+  return !head.startsWith("-") && !tail.length && head.includes(".") && !CONFIG_SUBCOMMANDS.has(head);
 }
 
 // ── N26（HT3）：删文件、丢弃 git 工作区改动的命令 ─────────────────────────────────

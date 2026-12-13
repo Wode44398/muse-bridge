@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "9dce4380492f8632640f9aecb9dcc4aef06da59f",
+  "commit": "abe490e9867bb33d777b0565d79a78deb90ac251",
   "files": {
     "web/src/visuals/assets/icons/workspace.png": "8c5b79e540afa594dee7e089d7649ff95f3d33e88f5eb2422c1c5a03056dab1c",
     "web/src/visuals/assets/mascot/claude-小人-举旗.svg": "08235c2cff5779633adbe2d23ca6fa5817de8989afd0431abdfd2b8247518e63",
@@ -41,7 +41,7 @@
     "web/src/visuals/figma-glass/tb-orb44-dark.png": "c1c31e6e9bb09fb4846488e1c66ed13ca8212045b212fca63e03bd088511225d",
     "web/src/visuals/figma-glass/tb-orb44-light.png": "b20867a947cf8399ac2ae380b0b6390b1a3802dbf86311b6a4629c9b723c1db5",
     "web/src/visuals/fonts.css": "7bd4d636911d1a541f7c4c397805740b52d1fa5e96f480cbe83e81cc82b48894",
-    "web/src/visuals/fonts/agy/material-symbols-rounded-agy.woff2": "f56e404d669b5dc2c46aa0bfd4f67889e6292a5b6934e8cb022b0628c4f75d1e",
+    "web/src/visuals/fonts/agy/material-symbols-rounded-agy.woff2": "4573fae09d67056e68495c52d16f884dfd28f57d1afddb243753aa88e8e69249",
     "web/src/visuals/fonts/anthropic-mono.woff2": "733058e04b14288752355e2095676b645d0db7f252e575ef0f085c81572c43bf",
     "web/src/visuals/fonts/anthropic-sans.woff2": "1c98b0a3e14b9e57436d3a2bcc9c6f0c9483d30ec7356a5368ab6f0828e424b3",
     "web/src/visuals/fonts/anthropic-serif.woff2": "55ac354a8885bfc60bc6fb71690c8dd9fcaa319ef40e0733d173e0fa38f35cca",
@@ -149,7 +149,7 @@
     "web/src/visuals/modules/clay-mark.js": "ce1b159a529fdbb5222aac1b21dc6f3be2ffffa5dbfca52e8b5444afb071b1dc",
     "web/src/visuals/modules/effort-field.js": "1b8642145e39561505250412b8c2ae2298f868cf5a93d25929204868e62b8784",
     "web/src/visuals/modules/figma-glass/figma-shaders.js": "93aa4b925d8a9af93401bb27aa4f8b443f0464a9370f4e4e4420dd2e76293578",
-    "web/src/visuals/modules/figma-glass/renderer.js": "5aad19b8693b0ade872c3b313a68738c5534f87e1c07ea506df555c068c8b018",
+    "web/src/visuals/modules/figma-glass/renderer.js": "e7d81c9e69c809c238238ddafdfa1651e1ae18fa1a3e9e9921a272167c4e18cb",
     "web/src/visuals/modules/landing-texture.js": "0269c8e2f0f07be99077d853a31885349109a3f7ae99e09511bba1d6a416fb2e",
     "web/src/visuals/modules/lg-map.js": "9fd0bdabdc488a46dd8fa1ea2289e5f82cddea50118b74c01324f4d1d6ca3f6f",
     "web/src/visuals/modules/menu-icons.js": "37dafcc705781ecdca3696d17f8d521b72af4ed4d534501bb1bf75d7613e4029",

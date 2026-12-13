@@ -481,6 +481,38 @@ scenario('后台任务悬停：挂起中来了新消息 → 接力（换 gen、�
   h.snapshot();
 });
 
+scenario('后台任务悬停：接力只换档位（同模型 xhigh + Ultracode）→ 当轮下发；档位没变的下一条不再下发', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield* startBackground(io, f);
+    const u2 = await io.user();
+    yield f.init(io);
+    yield* closing(io, f, '第二条的回答。', { bg: [BG_SHELL_INFO], result: { user_message_uuids: [u2.uuid] } });
+    const u3 = await io.user();
+    yield f.init(io);
+    yield* closing(io, f, '第三条的回答。', { bg: [BG_SHELL_INFO], result: { user_message_uuids: [u3.uuid] } });
+    await io.pause('held3');
+  }, CONTROL);
+  const call1 = h.chat(chatArgs(ctx, '后台构建一下'));
+  await h.at(cli, 'user#2');
+  const up = { sessionId: sid, effort: 'xhigh', ultracode: true, chatPrefs: { model: MODEL, effort: 'xhigh', ultracode: true, fast: false } };
+  const call2 = h.chat(chatArgs(ctx, '换高一档', up));
+  await h.done(call2);
+  await h.at(cli, 'user#3');
+  const call3 = h.chat(chatArgs(ctx, '再来一条', up));
+  await h.done(call3);
+  await h.at(cli, 'held3');
+  h.snapshot('第三轮也挂起');
+  await h.stopTask(ctx.key, sid, 'bg1');
+  h.stop(ctx.key, sid, { release: true });
+  await h.done(call1);
+  h.snapshot();
+});
+
 scenario('后台任务悬停：挂起中 CLI 自己退了 → 以暂存的 result 定局', async (h) => {
   const ctx = h.ctx();
   const sid = h.sid();

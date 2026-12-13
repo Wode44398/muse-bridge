@@ -461,7 +461,8 @@
 
     // 安卓返回键 / bridge 返回链：先关最上面的浮层（菜单、sheet、灯箱、抽屉……都在浮层栈里），
     // 再关手机的工作区，最后嵌入态回 bridge 主页；全关完返回 false 让壳退后台。
-    const back = () => {
+    // opts.exit === false：宿主自己管「离开这一页」（bridge 到这一页的根上还要先看有没有该回去的来处）——到根就回 false，不替它退
+    const back = (opts?: { exit?: boolean }) => {
       if (closeTopLayer()) return true;
       if (app.projectModal) {
         app.projectModal = false;
@@ -483,7 +484,7 @@
         closeDrawer();
         return true;
       }
-      if (embedded && onExit) {
+      if (embedded && onExit && opts?.exit !== false) {
         onExit();
         return true;
       }

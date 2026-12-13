@@ -270,6 +270,60 @@ html.hx-dnd-live {
   }
 }
 
+/* ── 分页里的工作组（全 agent 协作第二批）：bridge 四个分页共用的组件（侧栏的工作组块、项目行的「和谁共用」、对话里的往来卡、
+   输入框的协作芯片与它的卡）只认 --co-*，由宿主经 lib/collab-host.svelte.ts 交进来、画在 .hxroot 里面。这里把 dimensio 自己的
+   令牌映射过去（表见 bridge 的 web/src/components/collab/inpage/pageTokens.css 头注）。只挂在 .hxroot 上、不挂 :root——
+   bridge 主页通览靠「祖先没定义这些变量」才逐字不变；独立运行时没有这些组件，这一段不影响任何东西。
+   行照侧栏的会话行（圆角 10、字 13）；卡照会话消息卡（圆角 14）；芯片照输入框底行的型号胶囊（高 30、左右 10、胶囊圆角、字 13、
+   悬停与打开时 --surface2）。弹层底用不透明的 --surface，不用半透明的 --glass。 */
+.hxroot {
+  --co-fg: var(--text);
+  --co-fg2: var(--text2);
+  --co-fg3: var(--text3);
+  --co-line: var(--border);
+  --co-hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --co-sel: var(--accent-soft);
+  --co-card: var(--surface);
+  --co-pop: var(--surface);
+  --co-mono: var(--font-mono);
+  --co-row-r: 10px;
+  --co-row-fs: var(--fs-md, 13px);
+  /* 工作组头行的展开箭头：和项目行的「更多」、会话行的删除键同宽同右距，箭头中心落在离行尾 17 那一列 */
+  --co-tail-w: 28px;
+  --co-tail-mr: 3px;
+  --co-card-r: 14px;
+  --co-chip-h: 30px;
+  --co-chip-px: 10px;
+  --co-chip-r: var(--r-pill, 999px);
+  --co-chip-fs: var(--fs-md, 13px);
+  --co-chip-fg: var(--text2);
+  --co-chip-on: var(--surface2);
+}
+/* 往来卡的正文走 dimensio 的 Markdown（下面 .md 那一段是给对话正文的版式）：卡里收紧——段距、标题不放大、代码块贴着正文，
+   行高跟卡自己的（.tx 21px、详情 19px），别把一张小卡撑成一篇文章 */
+.hxroot .co-page .md {
+  line-height: 21px;
+}
+.hxroot .co-page dd.md {
+  line-height: 19px;
+}
+.hxroot .co-page .md p {
+  margin: 0 0 6px;
+}
+.hxroot .co-page .md p:last-child {
+  margin-bottom: 0;
+}
+.hxroot .co-page .md .md-h {
+  margin: 0 0 4px;
+  font-size: 1em;
+}
+.hxroot .co-page .md .cb {
+  margin: 6px 0;
+}
+.hxroot .co-page .md .cb:last-child {
+  margin-bottom: 0;
+}
+
 /* ── markdown 输出（Feed 里 {@html}，必须全局作用域；类名由 lib/markdown.ts 产出，
    server/md-stream.test.ts 钉着它的结构）──────────────────────────────────────────── */
 .hxroot .md {

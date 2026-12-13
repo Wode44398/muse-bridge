@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { pendingRewindAnchor } from '../../agents/claude-rewind.mjs';
 import { chatPrefsFor } from '../../runtime/chat-prefs.mjs';
 import { splitAttachments } from '../../runtime/client-atts.mjs';
+import { dropBootNote } from '../../runtime/session-family/envelopes.mjs';
 import { isInjectedText } from './history-parse.mjs';
 
 function extractText(content) {
@@ -46,7 +47,8 @@ export function trimTitle(s) {
   const { text, attachments } = splitAttachments(String(s));
   // 会话间消息的信封（session-family.mjs）：派生的子会话第一条就是父会话发来的任务说明——
   // 标题取信封里的正文（去掉「【任务】」这类小标题），不出标签。
-  let body = text.replace(/<session-hint>[\s\S]*?<\/session-hint>/g, '')
+  // 主页「＋新目标」开的规划者会话：首条末尾那句给模型的话不进标题（目标短时会被带出来）
+  let body = dropBootNote(text).replace(/<session-hint>[\s\S]*?<\/session-hint>/g, '')
     .replace(/<side-sessions-event>[\s\S]*?<\/side-sessions-event>/g, '')
     .replace(/<session-message\b[^>]*>([\s\S]*?)<\/session-message>/g, (_, b) => b.replace(/【(背景|任务)】/g, ' '))
     .replace(/<cross-session-message\b[^>]*>([\s\S]*?)<\/cross-session-message>/g, '$1')   // Desktop / 终端会话发来的（session-peers.mjs）

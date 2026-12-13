@@ -12,7 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sseWrite } from './sse.mjs';
-import { bufferTaskProgress } from './gen-fold.mjs';
+import { bufferTaskProgress, bufferLatestRate } from './gen-fold.mjs';
 
 // ---- gens: in-flight generations PER caller (admin or each user) ----
 // Keyed so concurrent callers don't supersede each other. Key is 'admin' for the
@@ -196,7 +196,7 @@ export const genWrite = sseWrite;
 const MERGEABLE = new Set(['text', 'thinking', 'commentary', 'reasoning']);
 export function genEmit(gen, obj) {
   const last = gen.events[gen.events.length - 1];
-  if (bufferTaskProgress(gen, obj)) {
+  if (bufferTaskProgress(gen, obj) || bufferLatestRate(gen, obj)) {
     // 已折进缓冲；直播照发原始事件
   } else if (obj && MERGEABLE.has(obj.type) && last && last.type === obj.type &&
       (last.itemId || null) === (obj.itemId || null) &&

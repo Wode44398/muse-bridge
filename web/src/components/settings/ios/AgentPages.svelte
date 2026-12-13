@@ -13,15 +13,17 @@
   import ClaudeWorkingMark from '../../ClaudeWorkingMark.svelte';
   import Sym from '../../ios27/Sym.svelte';
   import FreezeGroup from './FreezeGroup.svelte';
+  import HarnessVersion from './HarnessVersion.svelte';
   import FrozenTag from '../../FrozenTag.svelte';
   import { frozenShort, isFrozenNow } from '../../../lib/poolFreeze.svelte.js';
   import Toggle from '../../ios27/Toggle.svelte';
   import { ACCESS, MODES, accessLocked, dimReady, extOk as dmExtOk, ds, errOf, exportDiag, feed, hasCap, loadDimensio, mcpLine, memLine, memoryOk, openInDimensio, prefChanged, prefGroupLabel, prefGroups, prefItems, prefLabel, prefOptions, prefValueLabel, removeRule, rulesOf, sessionTitle, setAccess, setFeedDetail, setMode, setPref, skillLine, versionLine } from '../../../lib/dimensioSettings.svelte.js';
   import { S as CS, changed, label as csLabel, options as csOptions, resetVal, setVal, val, valueLabel, visible } from '../../../lib/claudeSettingsView.js';
-  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, savePolicy, setRouter, smartRouting, usageTone, whyText } from '../../../lib/agentSettings.svelte.js';
+  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, savePolicy, setRouter, smartRouting, usageTone, visibleClaudeAccounts, whyText } from '../../../lib/agentSettings.svelte.js';
   import { cs } from '../../../lib/claudeSettings.svelte.js';
   import { hubSummaryText } from '../../../lib/modelHub.svelte.js';
   import { loadPage, resolvedPage } from '../../../modules/pages.js';
+  import { openPagesSection } from '../../../lib/extensionsNav.svelte.js';
   import { bodies, loadHubHome } from '../../../lib/settings/bodies.svelte.js';
   import { me, pluginOn, prefs, savePrefs } from '../../../lib/state.svelte.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
@@ -80,7 +82,7 @@
     {@render todo(t('还没装 {name} 扩展', { name }), m.remote.size ? (m.remote.size / 1048576).toFixed(0) + ' MB' : '',
       S.ov.modBusy === id ? t('安装中…') : t('安装'), () => S.ov.installModule(id), !!S.ov.modBusy, S.ov.modErr)}
   {:else}
-    {@render todo(t('还没装 {name} 扩展', { name }), t('这台服务器不能在线安装，去「扩展 › 功能扩展」上传离线包'), S.ext.ok ? t('去扩展') : '', () => nav.openExtType('module'))}
+    {@render todo(t('还没装 {name} 扩展', { name }), t('这台服务器不能在线安装，去「扩展 › 功能扩展」上传离线包'), S.ext.ok ? t('去扩展') : '', () => openPagesSection(nav.openExtType))}
   {/if}
 {/snippet}
 
@@ -88,12 +90,13 @@
 <!-- Claude › 订阅号池：逐号用量、添加；撞上限额时的自动换号与分派方式；最近的分派 -->
 {#snippet pClPool()}
   {#if ags.poolOk}
+    {@const accounts = visibleClaudeAccounts()}
     <div class="ghead-row">
-      {@render ghead(ags.accounts.length ? t('{n} 个号', { n: ags.accounts.length }) : t('订阅号池'))}
+      {@render ghead(accounts.length ? t('{n} 个号', { n: accounts.length }) : t('订阅号池'))}
       <button class="gh-ico" class:busy={ags.usageBusy} type="button" onclick={() => loadUsage(true)} disabled={ags.usageBusy} aria-label={ags.usageBusy ? t('刷新中…') : t('刷新用量')}>{@html svgOf('refresh', 1.8)}</button>
     </div>
     <div class="ig">
-      {#each ags.accounts as a (a.id)}
+      {#each accounts as a (a.id)}
         {@const u = ags.usage[a.id]}
         <button class="r acct-r" class:frozen={isFrozenNow(a)} type="button" onclick={() => nav.push('acct:' + a.id)}>
           <span class="r-main">
@@ -136,7 +139,7 @@
     {@render ghead(t('撞上限额时'))}
     <div class="ig">
       <div class="r" data-k="router">
-        <span class="r-main"><span class="r-tx">{t('额度用尽自动换号')}{#if ags.accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}</span>
+        <span class="r-main"><span class="r-tx">{t('额度用尽自动换号')}{#if accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}</span>
           <Toggle checked={pool.routerOn} disabled={!ags.router || ags.routerBusy} onchange={() => setRouter({ enabled: !pool.routerOn })} label={t('额度用尽自动换号')} /></span>
       </div>
       {#if pool.routerOn}
@@ -190,8 +193,9 @@
     <div class="ig">
       {@render enableRow('claude')}
       {#if ags.poolOk}
+        {@const clAccounts = visibleClaudeAccounts()}
         <button class="r" type="button" data-k="pool" onclick={() => nav.push('cl-pool')}>
-          <span class="r-main"><span class="r-tx">{t('订阅号池')}</span><span class="r-d">{smartRouting() ? t('智能分派') : ags.accounts.length ? t('{n} 个号', { n: ags.accounts.length }) : ''}</span>{@render chev()}</span>
+          <span class="r-main"><span class="r-tx">{t('订阅号池')}</span><span class="r-d">{smartRouting() && clAccounts.length > 1 ? t('智能分派') : clAccounts.length ? t('{n} 个号', { n: clAccounts.length }) : ''}</span>{@render chev()}</span>
         </button>
       {/if}
     </div>
@@ -208,6 +212,10 @@
     <button class="r" type="button" data-k="thinkmark" onclick={() => nav.push('thinkmark')}>
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('思考动画')}{@render devPill()}</span></span><span class="r-d">{cl.markLabel}</span>{@render chev()}</span>
     </button>
+    <div class="r" data-k="tokrate">
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('运行速度')}{@render devPill()}</span><span class="r-sub">{t('状态行、子 agent 与工作流面板显示每秒输出 token 数（tok/s）')}</span></span>
+        <Toggle checked={prefs.tokRate} onchange={() => { prefs.tokRate = !prefs.tokRate; savePrefs(); }} label={t('运行速度')} /></span>
+    </div>
     <div class="r" data-k="clawd">
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('桌宠 Clawd')}{@render devPill()}</span></span>
         <Toggle checked={prefs.clawd.on} onchange={() => { prefs.clawd.on = !prefs.clawd.on; savePrefs(); }} label={t('桌宠 Clawd')} /></span>
@@ -235,6 +243,7 @@
     </button>
   </div>
   {#if cl.clErr}<p class="gfoot err">{cl.clErr}</p>{/if}
+  {#if me.kind === 'admin'}<HarnessVersion agent="claude" />{/if}
 {/snippet}
 
 <!-- Claude 设置的行零件：标签旁「已改过默认值」小点、本机项「这台设备」胶囊、开关行、推入行（行尾当前值） -->
@@ -356,6 +365,7 @@
       <div class="ig">
         {@render cToggle('allowBypass')}
         {@render cToggle('allowAutoMode')}
+        {@render cToggle('allowMemberAutoMode')}
       </div>
     {/if}
     {#if visible('autoContinueOnLimit') || visible('autoResumeOnRestart')}
@@ -411,7 +421,9 @@
   {@const a = pool.acctById(id)}
   {#if a}
     {@const u = ags.usage[a.id]}
-    {@const idx = ags.accounts.indexOf(a)}
+    {@const accounts = visibleClaudeAccounts()}
+    {@const idx = accounts.findIndex((x) => x.id === a.id)}
+    {@const canDelete = a.hasToken ? ags.accounts.length > 1 : accounts.length > 1}
     <div class="hero">
       <span class="av big" aria-hidden="true">{(accLabel(a.label) || '?').trim().charAt(0).toUpperCase()}</span>
       <div class="hero-name" class:cjk={hasCjk(accLabel(a.label))}>{accLabel(a.label)}</div>
@@ -433,7 +445,7 @@
       <div class="ig"><ClaudeResets account={a} skin="ios" /></div>
     {/if}
     <!-- 冻结：号池里不止一个号才有意义（总得留一个能用的） -->
-    {#if ags.accounts.length > 1}
+    {#if accounts.length > 1}
       <FreezeGroup acc={a} onfreeze={(ms) => setAccountFreeze(a, true, ms)} onthaw={() => setAccountFreeze(a, false)} />
     {/if}
     <div class="ig">
@@ -441,20 +453,20 @@
         <button class="r" type="button" onclick={() => activateAccount(a)}><span class="r-main"><span class="r-tx accent">{t('切到此号')}</span></span></button>
       {/if}
       <button class="r" type="button" onclick={() => pool.openEditAcct(a)}><span class="r-main"><span class="r-tx">{t('编辑账号')}</span>{@render chev()}</span></button>
-      {#if ags.accounts.length > 1}
+      {#if accounts.length > 1 && idx >= 0}
         <!-- 顺序：一行两枚小钮（原来是「上移」「下移」两整行） -->
         <div class="r">
-          <span class="r-main"><span class="r-tx">{t('顺序')}</span><span class="r-d num">{idx + 1} / {ags.accounts.length}</span>
+          <span class="r-main"><span class="r-tx">{t('顺序')}</span><span class="r-d num">{idx + 1} / {accounts.length}</span>
             <span class="steps">
               <button type="button" disabled={idx <= 0} onclick={() => moveAccount(a, -1)} aria-label={t('上移')}>{@html svgOf('up', 1.8)}</button>
-              <button type="button" disabled={idx >= ags.accounts.length - 1} onclick={() => moveAccount(a, 1)} aria-label={t('下移')}>{@html svgOf('down', 1.8)}</button>
+              <button type="button" disabled={idx >= accounts.length - 1} onclick={() => moveAccount(a, 1)} aria-label={t('下移')}>{@html svgOf('down', 1.8)}</button>
             </span>
           </span>
         </div>
       {/if}
     </div>
     {@render agErr()}
-    {#if ags.accounts.length > 1}
+    {#if canDelete}
       <div class="ig">
         <button class="r" type="button" onclick={() => (pool.acctDel = a)}><span class="r-main center"><span class="r-tx red">{t('删除账号')}</span></span></button>
       </div>
@@ -673,6 +685,7 @@
       </div>
     {/if}
     <p class="gfoot dm-ver">{versionLine()}</p>
+    {#if me.kind === 'admin'}<HarnessVersion agent="dimensio" />{/if}
   {/if}
 {/snippet}
 
@@ -700,6 +713,7 @@
   {@const a = agentById('codex')}
   {@const CodexBody = m.default}
   <CodexBody pid={pageId} enabled={!a || Boolean(a.switch && a.runnable)} lead={a ? leadCodex : null} push={S.codex.cxPush} pop={() => nav.pop()} openExt={(type) => nav.openExtType(type)} onModal={(v) => { S.codex.cxModal = Boolean(v); }} />
+  {#if pageId === 'ag-codex' && me.kind === 'admin'}<HarnessVersion agent="codex" />{/if}
 {/snippet}
 {#snippet leadCodex()}{@render enableRow('codex')}{/snippet}
 {#snippet leadAgy()}{@render enableRow('agy')}{/snippet}
@@ -717,6 +731,7 @@
   {@const a = agentById('agy')}
   {@const AgyBody = m.default}
   <AgyBody pid={pageId} enabled={Boolean(a && a.switch && a.runnable)} lead={leadAgy} push={agy.agyPush} pop={() => nav.pop()} onModal={(v) => { agy.agyModal = Boolean(v); }} />
+  {#if pageId === 'ag-agy' && me.kind === 'admin'}<HarnessVersion agent="agy" />{/if}
 {/snippet}
 {#snippet pAgy(pageId)}
   {#if resolvedPage.agyIosSettings}{@render agyBody(resolvedPage.agyIosSettings, pageId)}

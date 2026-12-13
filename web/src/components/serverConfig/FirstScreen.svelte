@@ -10,6 +10,7 @@
   import { listProfiles, monogram } from '../../lib/serverProfiles.js';
   import { switchServer } from '../../lib/serverSwitch.js';
   import { t } from '../../lib/i18n.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   let { onscan, onmanual } = $props();
 
@@ -19,6 +20,7 @@
   async function pickSaved(p) { if (switching) return; switching = p.id; try { await switchServer(p.id); } finally { switching = ''; } }
 
   let whereOpen = $state(false), whereBtn = $state(), whereCard = $state();
+  $effect(() => { if (whereOpen) return pushBackLayer(() => { whereOpen = false; }, { name: 'where-card' }); });
   function toggleWhere() {
     whereOpen = !whereOpen;
     if (whereOpen) requestAnimationFrame(() => anim(whereCard, [{ opacity: 0, transform: 'translateY(-4px) scale(.96)' }, { opacity: 1, transform: 'none' }], { dur: SP.pop.dur, ease: SP.pop.easing }));

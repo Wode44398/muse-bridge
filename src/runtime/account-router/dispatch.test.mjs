@@ -161,3 +161,26 @@ test('用量弹层认会话的号：主线程绑的号，不被分到别处的�
   d2.load(saved);
   assert.equal(d2.sessionAccount('s1'), 'a');   // 重启后还没发请求：看落盘的主线程绑定
 });
+
+test('用量弹层按所选模型预估：已绑的家族就是原号；新对话 / 换家族按落位打分预估；只读不留痕', () => {
+  const { d } = setup({
+    limits: { a: fresh(), b: fresh(), c: fresh() },
+    blockedFor: (id, model) => (id === 'a' && /fable/.test(model) ? { until: Infinity, type: 'seven_day_overage_included' } : null),
+  });
+  const main = d.pick({ sid: 's1', model: 'claude-opus-5-5' });
+  run(d, main, 0.5);
+  assert.deepEqual(d.preview({ sid: 's1', model: 'claude-opus-5-5' }), { acct: main.acct, bound: true });
+  // 同一会话换到 Fable：原号对 Fable 被挡住，预估去别的号，标成预估
+  const pf = d.preview({ sid: 's1', model: 'claude-fable-5-2' });
+  assert.equal(pf.bound, false);
+  assert.notEqual(pf.acct, 'a');
+  // 新对话（没有会话 id）也给得出号；Fable 不会预估到被挡住的 a
+  const pn = d.preview({ model: 'claude-fable-5-2' });
+  assert.ok(pn && pn.acct && pn.acct !== 'a');
+  assert.equal(d.preview({ model: 'custom:x:y' }), null);   // 不认识的模型不归分派管
+  // 只读：没建任务、没记分派
+  assert.equal(d.status().log.length, 1);
+  assert.equal(d._tasks.all().length, 1);
+  // 真去发这一条，落到的号与预估一致
+  assert.equal(d.pick({ sid: 's2', model: 'claude-fable-5-2' }).acct, pn.acct);
+});

@@ -34,6 +34,7 @@ import { cleanCustomParams, type CustomParams } from "./custom-params.ts";
 import { customProvidersDir, sharedProvidersDir } from "./paths.ts";
 import { tenantMode } from "./tenant.ts";
 import { slotView, tierForLevel } from "./custom-tiers.ts";
+import { cleanSpeeds } from "./speed-tier.ts";
 import type { ThinkingLevel } from "./agent/turn.ts";
 
 export type CustomProtocol = "openai" | "anthropic" | "gemini";
@@ -66,6 +67,9 @@ export interface CustomModel {
   local?: true;
   loaded?: boolean;
   aliases?: string[];
+  // 速度档（2026-12-12）：bridge 模型中心只在官方 OpenAI 的服务上给（['fast'] 或 ['fast','ultrafast']），目录据此出速度控件、
+  // OpenAI 适配器据此把 @fast / @ultrafast 拼在型号名后面（speed-tier.ts）
+  speeds?: ("fast" | "ultrafast")[];
 }
 
 export interface CustomProvider {
@@ -285,6 +289,7 @@ function normalizeModel(raw: unknown, i: number, protocol: CustomProtocol, stric
     ...(params ? { params } : {}),
     source,
     ...localFields(m),
+    ...(cleanSpeeds((m as { speeds?: unknown }).speeds).length ? { speeds: cleanSpeeds((m as { speeds?: unknown }).speeds) } : {}),
   };
 }
 

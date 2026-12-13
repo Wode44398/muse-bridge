@@ -52,6 +52,11 @@
   // aside = 这一行里除了对话和工作区，还有谁占着宽度（Codex 的线程列表）；侧栏在这一行外面的分页不用给
   //   四个分页的宽度规则全在 lib/dock/sizing.js 一处算：给对话留多少、一列 / 两列的上下限、多宽才摆两列
   // reserve = 直接指定这一行里必须留给别人的宽度（覆盖 aside + 对话下限的算法；一般不用）
+  // rowW = 这一行【马上要变成】多宽（宿主正让这一行外面的列让位 / 回来，例如折叠屏上工作区一开侧栏就收起）：
+  //   给了就按它定工作区宽度，不跟着逐帧量出来的宽度走——否则开头按窄的那一行定宽、侧栏收着收着再弹簧追宽，
+  //   对话列被来回挤三次。0 = 照量出来的
+  // planRef(get) = 挂载时交给宿主一个读数函数：get() = 工作区在这一行里将要占多宽（放大 / 盖在正文上 / 收着 = 0）。
+  //   读的是响应式的值，宿主在模板里调它就能跟着变；宿主拿它算对话列的终点宽度
   // filesFloat = 文件卡的标题行浮在工作空间页上：'touch' 只在触屏那套文件页时浮，'always' 恒浮
   // band / panel / icon / empty = 宿主片段：顶带、专属卡内容、工具图标、没有工作空间时的空态
   // popOut = { url(view), key(view) }：给了就能把卡拖出 app 成独立窗口；onCardBack = 卡片窗口的「放回工作台」
@@ -60,10 +65,10 @@
   let {
     host, tools = [], wide = false, overlay = false, multi = false, card = '',
     skin = 'claude', mobile = 'sheet', sizing = 'self', twoOk = null, two = $bindable(false), spanOk = null, span = $bindable(1),
-    aside = 0, reserve = null, widthKey = '', filesFloat = 'touch',
+    aside = 0, reserve = null, rowW = 0, planRef = null, widthKey = '', filesFloat = 'touch',
     snap = false, theme = '', label = t('工作台'),
     band = null, panel = null, icon = null, empty = null,
-    popOut = null, onCardBack = null, keysOn = true, backLayer = pushBackLayer, onShown = null,
+    popOut = null, onCardBack = null, keysOn = true, pageActive = true, backLayer = pushBackLayer, onShown = null,
   } = $props();
 
   const st = $derived(host.state);
@@ -94,7 +99,9 @@
   const eng = createEngine();
   $effect(() => () => eng.destroy());
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  let hostW = $state(0);    // 这一行的宽度
+  let hostWm = $state(0);   // 这一行的宽度（量出来的）
+  // 这一行的宽度：宿主说了「马上要变成多宽」就按那个，否则按量出来的
+  const hostW = $derived(rowW > 0 ? rowW : hostWm);
   let areaH = $state(0);    // 卡片区的高
   let areaWm = $state(0);   // 卡片区的宽（量出来的；宽度归宿主管时按它摆）
   const selfW = $derived(sizing === 'self');
@@ -149,6 +156,9 @@
   const maxed = $derived(wide && st.max && shown.includes(st.max) ? st.max : '');
   const dockPlan = $derived(tiling && selfW ? (sort ? sort.dockW : dockWFor(presented)) : null);
   const dockTarget = $derived(maxed ? null : dockPlan);
+  // 交给宿主的读数：工作区在这一行里将要占多宽（放大是盖在整格上、overlay 是浮在正文上，都不占这一行）
+  // （只在挂载时交一次：宿主给的是个固定的登记函数，不会换）
+  untrack(() => planRef)?.(() => (dockTarget != null && !overlay ? dockTarget : 0));
   const areaW = $derived(dockPlan != null ? dockPlan - DOCK_PAD : areaWm);
   const lay = $derived(liveTree && areaW > 0 && areaH > 0 ? T.layout(liveTree, 0, 0, areaW, areaH) : null);
   // 这张卡的格子（按卡片区右上角记）
@@ -170,10 +180,12 @@
     const el = dockEl && hostBox();
     if (!el) return;
     // 这一页被藏起来时（分页保活）量到的是 0：留着上一次的值，别让排布跟着塌成一列
-    const read = () => { const w = el.clientWidth; if (w > 0) hostW = w; };
+    const read = () => { const w = el.clientWidth; if (w > 0) hostWm = w; };
     const ro = new ResizeObserver(read);
     ro.observe(el);
-    read();
+    // 宿主已经给了终点宽度就不当场量：刚挂上来时当场读 clientWidth 会逼浏览器先把「工作区刚插进来、
+    // 侧栏还没让开」那一版整页排一遍（对话列被挤到最窄、长正文全部重新断行），这一版马上又作废
+    if (!untrack(() => rowW > 0)) read();
     return () => ro.disconnect();
   });
   $effect(() => {
@@ -251,11 +263,16 @@
   let landing = '', landVel = null;   // 刚松手的那张：带着手上的速度落进格子
   let topCard = $state('');           // 该压在最上面的那张（正在放大 / 还原 / 落位）
   let maxCover = $state('');          // 放大的那张已经盖严了：别的卡这时才藏起来
+  // 只在它【此刻仍是放大的那张】时才藏别的卡：放大着整个收起工作区（收起会清掉 max）再打开时，
+  // 新的一棵 DOM 看不到「放大 → 还原」这一跳，maxCover 会留着旧值——以前别的卡就全被 display:none，
+  // 工作区只剩卡间缝、卡片全丢。按 maxed 校验一遍，旧值不再有效。
+  const coverBy = $derived(maxCover && maxCover === maxed ? maxCover : '');
   const fullRect = () => ({ rx: 0, y: 0, w: cardsEl.clientWidth, h: cardsEl.clientHeight });
   const targetOf = (v) => (maxed === v ? fullRect() : slotOf(v));
   function applyLayout() {
     if (!tiling || !cardsEl || !dockEl) return;
-    if (dockEl !== lastDock) { eng.setDock(null, null); lastDock = dockEl; prevKey = ''; prevMax = ''; }
+    // 换了一棵 DOM（收起再打开、手机抽屉与侧列来回切）：上一棵留下的放大 / 置顶标记一并作废，下面按此刻的 maxed 重新给
+    if (dockEl !== lastDock) { eng.setDock(null, null); lastDock = dockEl; prevKey = ''; prevMax = ''; maxCover = ''; topCard = ''; }
     if (selfW && !hostW) return;
     const key = `${sort ? 'S' : ''}${T.skey(liveTree)}|${maxed}`;
     const structural = key !== prevKey;
@@ -678,9 +695,12 @@
   let winMax = $state(false);
   $effect(() => winCtl?.onMaximize?.((on) => { winMax = on; }));
 
-  // 返回键 / 侧滑：先收工作区（预览层优先级更高、先被收掉）。折叠屏展开仍是安卓，也要占这一层；
+  // 返回键 / 侧滑：收起工作区。它是最底下那一层——卡里面的东西（文件夹层级、预览、子 agent 转录、菜单）
+  // 各占各的层、都比它晚登记，先一步步退完才轮到这里。折叠屏展开仍是安卓，也要占这一层；
   // 只有 expanded（桌面浏览器 / 大平板，通常没有系统返回键）不占。
-  $effect(() => { if (st.open && !layout.expanded && !card) return backLayer(() => host.close()); });
+  // 先归成一个布尔：层的先后就是登记的先后，条件里别的值变了（转屏）不该让它重新登记、跑到卡里那些层的上面去
+  const backOn = $derived(st.open && !layout.expanded && !card);
+  $effect(() => { if (backOn) return backLayer(() => host.close(), { name: 'workbench', container: true }); });
 
   // 桌面快捷键：开关对应那张卡
   $effect(() => {
@@ -792,7 +812,7 @@
   {#if icon}{@render icon(x.key)}{:else}{@html x.icon || ''}{/if}
 {/snippet}
 
-{#snippet body(view)}
+{#snippet body(view, cardActive = true)}
   {@const x = toolOf(view)}
   {#if x?.own && panel}
     {@render panel(view)}
@@ -800,7 +820,7 @@
     <!-- 文件卡带着定位目标时照样能开，不要求这个对话已经绑了工作空间 -->
     {#if empty}{@render empty(view)}{:else}<div class="wb-wait">{t('工作空间加载中…')}</div>{/if}
   {:else}
-    <SharedPanel {host} {view} {wide} {snap} {theme} {files} onExitFiles={exitFiles} />
+    <SharedPanel {host} {view} {wide} {snap} {theme} {files} active={Boolean(pageActive && cardActive)} onExitFiles={exitFiles} />
   {/if}
 {/snippet}
 
@@ -867,7 +887,7 @@
       <div class="wb-why" role="status" bind:this={whyEl}>{blockText}</div>
     {/if}
     {#each cards as c (c.v)}
-      <section class="wb-card" class:hid={!c.on || (!!maxCover && maxCover !== c.v)} class:flt={c.v === 'files' && filesFlt} class:lifted={sort?.v === c.v} class:top={topCard === c.v} class:tearing={sort?.v === c.v && sort.out}
+      <section class="wb-card" class:hid={!c.on || (!!coverBy && coverBy !== c.v)} class:flt={c.v === 'files' && filesFlt} class:lifted={sort?.v === c.v} class:top={topCard === c.v} class:tearing={sort?.v === c.v && sort.out}
         aria-label={c.tool?.label} use:cardRef={c.v} out:fade={{ duration: 120, easing: cubicIn }} onpointerdowncapture={() => host.noteFocus?.(c.v)}>
         <!-- 标题行 = 拖拽把手：拖动换位置 / 并排 / 叠放 / 互换，拖出 app 成独立窗口；双击放大 / 还原 -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -881,7 +901,7 @@
           <button class="wb-cbtn" aria-label={maxed === c.v ? t('还原') : t('放大')} title={maxed === c.v ? t('还原') : t('放大铺满')} onclick={() => host.toggleMax(c.v)}>{@html dockIcon(maxed === c.v ? 'shrink' : 'expand')}</button>
           <button class="wb-cbtn" aria-label={c.tool?.closeLabel || t('关闭')} title={t('关闭')} onclick={() => host.closeView(c.v)}>{@html dockIcon('close')}</button>
         </header>
-        <div class="wb-card-body">{@render body(c.v)}</div>
+        <div class="wb-card-body">{@render body(c.v, c.on && !(coverBy && coverBy !== c.v))}</div>
         <span class="wb-ring" aria-hidden="true" use:ringRef={c.v}></span>
       </section>
     {/each}
@@ -1118,7 +1138,7 @@
   /* —— 手机底部抽屉 —— */
   .wb-sheetwrap { position: fixed; inset: 0; z-index: var(--wb-mobile-z, 58); display: flex; align-items: flex-end; }
   .wb-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); animation: wbFade .24s ease; }
-  .wb-sheet { position: relative; width: 100%; height: calc(100dvh - 52px - var(--sat, 0px)); border-radius: 20px 20px 0 0;
+  .wb-sheet { --wb-sheet-r: 20px; position: relative; width: 100%; height: calc(100dvh - 52px - var(--sat, 0px)); border-radius: var(--wb-sheet-r) var(--wb-sheet-r) 0 0;
     background: var(--wb-sheet, var(--bg));
     padding-bottom: max(var(--sab, 0px), var(--kb, 0px));
     box-shadow: 0 -10px 44px rgba(0, 0, 0, .35); overflow: hidden;
@@ -1137,6 +1157,9 @@
      （阅读形态 chip 条收起、带变矮，--sat 跟着变）。量到之前先按常态高度兜底。 */
   .wb-sheet.flt > .wb-gripzone { position: absolute; top: 0; left: 0; right: 0; z-index: 3; }
   .wb-sheet.flt :global(.wb-embed) { --sat: var(--wb-grip-h, 62px); }
+  /* 文件页顶上那层滚动边缘磨砂（.wg-edge：backdrop-filter + mask，透明度随滚动变）在安卓 WebView 里单独合成，
+     会跳出抽屉 overflow:hidden 的圆角裁切——一滚动顶角就闪成直角。让它自己带同样的顶角，不靠祖先裁 */
+  .wb-sheet.flt :global(.wsp > .wg-edge) { border-radius: var(--wb-sheet-r) var(--wb-sheet-r) 0 0; }
   .wb-gripbar { display: block; width: 38px; height: 4.5px; border-radius: 3px; background: var(--divider); margin: 8px auto 2px; }
   .wb-sheet.pv .wb-gripbar { margin: 6px auto 5px; }
   .wb-chiprow { display: flex; align-items: center; padding: 6px 8px 8px 0; }

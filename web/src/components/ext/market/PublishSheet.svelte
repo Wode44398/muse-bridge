@@ -200,7 +200,7 @@
           <button class="cz-btn" onclick={copyCode}>{t('复制')}</button>
           <button class="cz-btn" onclick={cancelDevice}>{t('取消')}</button>
         </div>
-        <small>{t('等你在 GitHub 上确认…确认后这里自动登录。')}</small>
+        <small>{t('等待在 GitHub 上确认…确认后这里自动登录。')}</small>
       </div>
     {:else}
       <div class="cz-li">

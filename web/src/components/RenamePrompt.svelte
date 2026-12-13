@@ -61,7 +61,7 @@
     const onUp = (e) => { if (!settled) e.stopImmediatePropagation(); };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onUp, true);
-    const popBack = pushBackLayer(() => finish(null));
+    const popBack = pushBackLayer(() => finish(null), { screen: null, name: 'rename' });
     return () => {
       clearTimeout(timer);
       window.removeEventListener('keydown', onKey, true);

@@ -5,14 +5,15 @@
   import { onMount, untrack } from 'svelte';
   import { ui, me } from '../../lib/state.svelte.js';
   import { layout, makeSideYield } from '../../lib/layout.svelte.js';
-  import { registerCloser } from '../../lib/nav.js';
+  import { pushBackLayer } from '../../lib/nav.js';
   import { reportUi } from '../../lib/uiReport.js';
   import { codexDock, dock as claudeDock, openCodexDock, closeCodexDock, setCodexDockWs, setCodexDockSession } from '../../lib/dock.svelte.js';
   import { drag, dropZone } from '../../lib/dragdrop.svelte.js';
+  import { touchGuard } from '../../lib/selection.js';
   import { hasNativePickDirectory, nativePickDirectory } from '../../lib/nativeDesktop.js';
   import { t } from '../../lib/i18n.js';
   import { codex, current, bootCodex, refreshAll, newThread, createProjectAt, projectOf, leadOf, loadUsage } from '../../lib/codex/store.svelte.js';
-  import { closePop } from '../../lib/codex/ui.svelte.js';
+  import { cxPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { codexDrop, onWsDragOver, onWsDrop } from '../../lib/codex/page/drop.js';
   import { wireLaunch } from '../../lib/codex/page/launch.js';
   import CodexWorkspace from '../dock/CodexWorkspace.svelte';
@@ -28,10 +29,12 @@
   import UsageCard from './UsageCard.svelte';
   import PermMenu from './PermMenu.svelte';
   import ProjectMenu from './ProjectMenu.svelte';
+  import ProjectRowMenu from './ProjectRowMenu.svelte';
   import AccountMenu from './AccountMenu.svelte';
   import TasksPage from './pages/TasksPage.svelte';
   import PluginsPage from './pages/PluginsPage.svelte';
   import LibraryPage from './pages/LibraryPage.svelte';
+  import Icon from './Icon.svelte';
 
   const isActive = $derived(ui.screen === 'chatgpt');
   const thread = $derived(current());
@@ -119,12 +122,24 @@
   // 线程列表和工作区同在一行（.cx-sheet）：开着时报给外壳，它给对话留宽、判两列都要扣掉这一截
   const dockAside = $derived(codex.sideOpen ? 272 : 0);
 
-  // 返回键 / Esc 先收抽屉、再收工作区
-  $effect(() => registerCloser('codexLayer', () => {
-    if (codex.drawer) { codex.drawer = false; return true; }
-    if (codexDock.open) { closeCodexDock(); return true; }
-    return false;
-  }));
+  // —— 系统返回：这一页里开着的每一样各占一层，后开先关（工作区自己占一层，见 dock/Workbench）——
+  // 窄栏的那几页（定时任务 / 插件与技能 / 产物）是从线程往里走了一级：返回回线程，不是直接离开 Codex。
+  // 手机上它们没有顶栏、窄栏又收在抽屉里，所以页头另给一颗回线程的键（模板里的 .pg-bar）
+  function backToThreads() { closePop(); codex.view = 'threads'; }
+  const subPage = $derived(codex.view !== 'threads');
+  $effect(() => { if (subPage) return pushBackLayer(backToThreads, { name: 'codex-subpage' }); });
+  // 抽屉（手机）：里面正搜着就先退搜索
+  const drawerOn = $derived(codex.drawer && !wide);
+  $effect(() => {
+    if (!drawerOn) return;
+    return pushBackLayer(() => {
+      if (codex.searching) { codex.searching = false; codex.search = ''; return; }
+      codex.drawer = false;
+    }, { name: 'codex-drawer' });
+  });
+  // 弹层（模型、额度、权限、项目、线程菜单……同一时间只开一个）；协作卡自己占着一层
+  const popOn = $derived(!!cxPop.id && cxPop.id !== 'collab');
+  $effect(() => { if (popOn) return pushBackLayer(() => closePop(), { name: 'codex-pop' }); });
 
   function onKey(e) {
     if (!isActive || ui.settingsOpen) return;
@@ -174,7 +189,7 @@
       <main class="cx-main">
         <TopBar />
         <div class="cx-body">
-          <div class="cx-scroll">
+          <div class="cx-scroll" use:touchGuard>
             {#if home}
               <Home onAddProject={addProject} />
             {:else}
@@ -185,6 +200,9 @@
         </div>
         {#if codex.view !== 'threads'}
           <div class="pg">
+            <div class="pg-bar">
+              <button class="ibtn" title={t('返回线程')} aria-label={t('返回线程')} onclick={backToThreads}><Icon name="back" /></button>
+            </div>
             {#if codex.view === 'tasks'}<TasksPage />
             {:else if codex.view === 'plugins'}<PluginsPage />
             {:else if codex.view === 'library'}<LibraryPage />{/if}
@@ -204,6 +222,7 @@
     <UsageCard />
     <PermMenu />
     <ProjectMenu onAdd={addProject} />
+    <ProjectRowMenu />
     <AccountMenu />
   </div>
   {#if !wide}

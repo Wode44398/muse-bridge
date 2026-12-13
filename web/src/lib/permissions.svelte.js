@@ -203,7 +203,7 @@ export function onPermEvent(m, ev) {
         submitting: false, submitError: '', comments: [], shownAt: Date.now(),
       });
       pendingPlans.set(ev.qid, sidOf(ev));
-      remind('plan', ev.qid, sidOf(ev), () => t('Claude 提出了一个计划，等你审批'));
+      remind('plan', ev.qid, sidOf(ev), () => t('Claude 提交了一份计划，待批准'));
       return;
     }
     case 'plan_answer': {
@@ -345,7 +345,7 @@ function remind(kind, qid, sid, bodyFn) {
   setTimeout(() => {
     const still = kind === 'plan' ? pendingPlans.has(qid) : pendingCards(sid).some((c) => c.qid === qid);
     if (!still) return;
-    const title = kind === 'plan' ? t('计划等你审批') : t('Claude 需要你批准');
+    const title = kind === 'plan' ? t('计划待批准') : t('Claude · 待批准');
     let body = '';
     try { body = bodyFn(); } catch {}
     const watching = ui.screen === 'claude' && typeof document !== 'undefined' && !document.hidden && session.id === sid;
@@ -361,7 +361,7 @@ export function approvalWaiting(sid) {
 // 插话推进去了，但这个会话正卡在审批上：CLI 要等「手头这一步」做完才读插话，而这一步就是在等你批（B1 §4.5-4）
 export function steerWhileWaiting(sid) {
   if (!approvalWaiting(sid)) return;
-  toast(t('Claude 正等你批准，批完才会读到这条插话'));
+  toast(t('Claude 有待批准的操作，批准后才会读到这条插话'));
 }
 
 // ---- 快捷键让路 ---------------------------------------------------------------------------------
@@ -405,8 +405,8 @@ const CLI_REASON = {
   'Managed settings require approval': t('组织的托管设置要求这一步由你批准。'),
   'Your organization requires approval for this tool': t('你的组织要求这个工具由你批准。'),
   'This command uses shell operators that require approval for safety': t('这条命令用了需要批准的 shell 操作符。'),
-  'Multiple directory changes in one command require approval for clarity': t('一条命令里切换了多次目录，需要你批准。'),
-  'Compound commands with cd and git require permission checks for enhanced security': t('cd 和 git 连在一起的复合命令需要你批准。'),
+  'Multiple directory changes in one command require approval for clarity': t('一条命令里切换了多次目录，需要批准。'),
+  'Compound commands with cd and git require permission checks for enhanced security': t('cd 与 git 连用的复合命令需要批准。'),
 };
 export function permReason(card) {
   const raw0 = String((card && card.reason) || '').trim();

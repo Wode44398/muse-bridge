@@ -268,13 +268,27 @@ export function fromGemini(json, modelId, { search = false } = {}) {
 const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
 /**
+ * message_delta 的 usage（与 OpenAIStream 共用）。message_start 填过输入粗估时：CLI 合并用量只在 delta 的 input_tokens > 0
+ * 时覆盖，整段命中缓存（未缓存部分 = 0）会把粗估留下、再叠上 cache_read 重复计数——这时从缓存数里挪 1 个到 input，总数不变。
+ */
+export function deltaUsage(usage, inputEstimate) {
+  const u = { ...usage };
+  if (inputEstimate > 0 && !(u.input_tokens > 0)) {
+    if (u.cache_read_input_tokens > 0) { u.cache_read_input_tokens -= 1; u.input_tokens = 1; }
+    else if (u.cache_creation_input_tokens > 0) { u.cache_creation_input_tokens -= 1; u.input_tokens = 1; }
+  }
+  return u;
+}
+
+/**
  * streamGenerateContent?alt=sse → Anthropic SSE。用法同 OpenAIStream：每个 data JSON → push(json) 得到要写回的字符串；结束 → end()。
  * 思考 part（thought:true）→ thinking 块；正文 → text 块；functionCall 整条到（不分片）→ tool_use 块一次给全参数。
  */
 export class GeminiStream {
-  constructor(modelId, { search = false } = {}) {
+  constructor(modelId, { search = false, inputEstimate = 0 } = {}) {
     this.model = modelId;
     this.search = search;
+    this.inputEstimate = Number.isFinite(inputEstimate) && inputEstimate > 0 ? Math.round(inputEstimate) : 0;
     this.started = false;
     this.block = null;     // { kind:'thinking'|'text', index }
     this.index = -1;
@@ -288,7 +302,7 @@ export class GeminiStream {
   #start() {
     if (this.started) return '';
     this.started = true;
-    return sse('message_start', { type: 'message_start', message: { id: 'msg_' + rand(), type: 'message', role: 'assistant', model: this.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } });
+    return sse('message_start', { type: 'message_start', message: { id: 'msg_' + rand(), type: 'message', role: 'assistant', model: this.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: this.inputEstimate, output_tokens: 0 } } });   // 输入粗估：同 OpenAIStream#start
   }
   /**
    * 保活（12-04，本机模型插件）：上游只发了 SSE 注释行（模型加载 / 排队中）。还没发过 message_start 就先补一个（usage 记 0，
@@ -361,7 +375,7 @@ export class GeminiStream {
     const extra = (found ? '' : sourcesText(this.grounding)) || (empty ? this.blocked : '');
     if (extra) s += this.#text('text', empty ? extra.replace(/^\n+/, '') : extra);
     s += this.#close();
-    s += sse('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { ...this.usage } });
+    s += sse('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: deltaUsage(this.usage, this.inputEstimate) });
     s += sse('message_stop', { type: 'message_stop' });
     return s;
   }

@@ -132,16 +132,17 @@ export function prettyGoogleId(id) {
     .map((w) => (w === 'tts' ? 'TTS' : /^\d/.test(w) ? w : w[0].toUpperCase() + w.slice(1))).join(' ');
 }
 
-// Vertex 目录（publisher models）→ 候选：只认能零成本探活的三类——Nano Banana 图像、TTS（generateContent → countTokens），
-// Veo（predictLongRunning → 带保险丝非法值，只认 400）。Omni 在 Vertex 上只有配额 0 的 preview（走 Gemini API）、
-// Lyria / Imagen 走 :predict 没有安全的探法（Imagen 本项目也没准入），一律不收。
+// Vertex 目录（publisher models）→ 候选：只认能零成本探活的——Nano Banana 图像、TTS、Omni、Lyria 3 系（都是 generateContent / Interactions
+// 一族，countTokens 探活），Veo（predictLongRunning → 带保险丝非法值，只认 400）。
+// 2026-12-10 起 Omni 正式版（1.2 GA）与 Lyria 3 Pro / Clip 在 Vertex global 能调，收；Omni 的 -preview 只有配额 0（必 429）不收；
+// lyria-002 / Imagen 走 :predict 没有安全的探法（Imagen 本项目也没准入），不收——lyria-002 是内置的。
+// 注意：Interactions 的 duration 越界不报错（12-10 拿 '99s' 当保险丝，Vertex 照样受理开跑），Omni 绝不能走「保险丝」探法。
 export function parseVertexModels(list) {
   const out = [];
   for (const m of Array.isArray(list) ? list : []) {
     const id = String(m?.name || '').split('/').pop();
     const kind = classifyGoogle(id);
-    if (!kind || /^gemini-omni|^lyria|^imagen/.test(id)) continue;
-    if (kind === 'video' && !/^veo-/.test(id)) continue;
+    if (!kind || /^imagen|^lyria-(?!3)|^gemini-omni.*preview/.test(id)) continue;
     out.push({ id, label: prettyGoogleId(id), kind, stage: m.launchStage || '' });
   }
   return dropSupersededPreviews(out);
@@ -190,10 +191,10 @@ async function discoverVertex(p, ctx) {
   return { models: out.map(({ id, label, kind }) => ({ id, label, kind })), complete: true };
 }
 
-// 零成本探针（记忆「探针纪律」）：generateContent 类走 countTokens；Veo 必须带确定会被校验掉的保险丝（aspectRatio:'ZZZ'，最先校验），只有 400 算拿到结论
+// 零成本探针（记忆「探针纪律」）：generateContent 类（含 Omni、Lyria 3）走 countTokens；Veo 必须带确定会被校验掉的保险丝（aspectRatio:'ZZZ'，最先校验），只有 400 算拿到结论
 async function probeVertex(c, t, { vertexGenAI, vertexRestUrl, headers, signal, log }) {
   try {
-    if (c.kind === 'video') {
+    if (c.kind === 'video' && /^veo-/.test(c.id)) {
       const url = vertexRestUrl(t.mediaLocation, `v1/projects/${t.project}/locations/${t.mediaLocation}/publishers/google/models/${c.id}:predictLongRunning`);
       try {
         await http(url, { method: 'POST', headers, body: { instances: [{ prompt: 'probe' }], parameters: { aspectRatio: 'ZZZ', sampleCount: 1, durationSeconds: 4 } }, timeoutMs: 30_000, signal, label: 'Vertex 探针' });

@@ -22,6 +22,7 @@
 //       GET  /api/studio/jobs?active=1                 → { ok, jobs, active? }
 //       GET  /api/studio/jobs/<id>                     → { ok, job }
 //       POST /api/studio/jobs/<id>/cancel              → { ok, job }
+//       POST /api/studio/jobs/<id>/resume              → { ok, job }（继续查询：只查上游结果，不重新提交；任务要带 resumable）
 // 作品  GET  /api/studio/assets?kind=&cursor=&q=&thread= → { ok, items, cursor }
 //       GET  /api/studio/assets/<id>                   → { ok, asset }
 //       GET  /api/studio/assets/<id>/peaks             → { ok, peaks?, duration? }（配音 / 音乐的 120 格波形，算过的写回侧车；
@@ -51,7 +52,7 @@ import { dialectBuiltinModels } from '../cards/dialects.mjs';
 import { catalog, resolveKey, resolvedModel } from '../catalog.mjs';
 import { syncProvider, syncOwner, maybeSyncStale, ensureSchema, discoverable } from '../discovery/index.mjs';
 import { syncView } from '../discovery/store.mjs';
-import { startJob, listJobs, getJob, cancelJob, forgetResult } from '../jobs.mjs';
+import { startJob, listJobs, getJob, cancelJob, resumeJob, forgetResult } from '../jobs.mjs';
 import { listAssets, saveAsset, deleteAsset, getAsset, assetExists } from '../assets.mjs';
 import { ensurePeaks } from '../media-probe.mjs';
 import { providerLog, logCall, dropLog } from '../log.mjs';
@@ -282,8 +283,15 @@ export function registerStudioApi(router, { identify }) {
   });
   router.prefix('POST', '/api/studio/jobs/', async (req, res, url) => {
     const g = guard(req, res); if (!g) return;
-    const m = /^\/api\/studio\/jobs\/([0-9a-f-]{36})\/cancel$/.exec(url.pathname);
+    const m = /^\/api\/studio\/jobs\/([0-9a-f-]{36})\/(cancel|resume)$/.exec(url.pathname);
     if (!m) return json(res, 404, { error: 'not found' });
+    if (m[2] === 'resume') {
+      return run(res, () => {
+        const job = resumeJob(g.ctx, m[1]);
+        if (!job) throw Object.assign(new Error('没有这个任务'), { status: 404 });
+        return { job };
+      });
+    }
     const job = cancelJob(g.owner, m[1]);
     if (!job) return json(res, 404, { error: '没有这个任务' });
     json(res, 200, { ok: true, job });

@@ -647,3 +647,351 @@ test('auto:<档>（发起新会话范围）：落到的档位没写 → 子会�
   assert.equal(replays.at(-1).body.model, 'claude-opus-5-5');
   assert.equal(replays.at(-1).body.effort, 'low');
 });
+
+test('父会话开着 Ultracode：start_session 开出的子会话（本项目 / 别的项目）照抄模型与档位，但不带 Ultracode', async () => {
+  const { recordChatPrefs } = await import('../runtime/chat-prefs.mjs');
+  const D = await import('../runtime/dispatch-policy.mjs');
+  const CP = await import('../claude-projects.mjs');
+  const srv = setup('ask');
+  D._resetPolicyForTests();
+  D.updatePolicy(ctx, { scope: { session: false } });
+  recordChatPrefs(ctx, PARENT, { model: 'claude-opus-5-5', effort: 'high', ultracode: true });
+  const check = (b) => {
+    assert.equal(b.model, 'claude-opus-5-5');
+    assert.equal(b.effort, 'high');
+    assert.equal(Object.hasOwn(b, 'ultracode'), false, '子会话不该沿用父会话的 Ultracode');
+  };
+  await call(srv, 'start_session', { initiation: 'user_asked', title: '组员甲', prompt: 'p', background: BG, use_worktree: false });
+  check(replays.at(-1).body);
+  const other = mkdtempSync(path.join(tmpdir(), 'stools-uc-'));
+  const proj = CP.createProject(ctx.claudeProjects, ctx, { path: other });
+  await call(srv, 'start_session', { initiation: 'user_asked', title: '组员乙', prompt: 'p', background: BG, project: proj.id });
+  assert.equal(replays.at(-1).family.projectId, proj.id);
+  check(replays.at(-1).body);
+});
+
+// —— 全 agent 协作第 3 期 S5d：Claude 的会话工具接入协作内核 ——
+const { registerCollabDriver } = await import('../collab/drivers.mjs');
+const SP = await import('../collab/spaces.mjs');
+const CALLS = await import('../collab/calls.mjs');
+const TA = await import('../runtime/tool-approvals.mjs');
+const { collabAskHit } = await import('./session-tools.mjs');
+SP._setPluginStoreFile(path.join(ROOT, 'no-plugin-store.json'));   // 别把本机旧协作插件的文件夹导进来
+
+const uid = (n) => `dddddddd-0000-4000-8000-${String(n).padStart(12, '0')}`;
+let fakeSeq = 0;
+// 内存里的假驱动（有写侧 = 能当派活目标）；calls 记下 spawn / deliver / stop
+function fakeDriver(agent, label, { hint = '', stop = true, cwdOf = () => '', runs = () => [] } = {}) {
+  const d = {
+    agent, label, hint, calls: [],
+    live: () => runs(), projects: () => [], sessionCwd: (c, sid) => cwdOf(sid),
+    caps: { steer: true, stop, ownInbox: false },
+    available: () => true,
+    state: () => 'idle', title: () => '',
+    report: async (c, sid) => `${label} 的回复：${sid}`,
+    spawn: async (c, req) => { d.calls.push(['spawn', req]); return { ok: true, id: uid(900 + ++fakeSeq), title: req.title }; },
+    deliver: async (c, sid, text, opts) => { d.calls.push(['deliver', sid, text, opts]); return { ok: true, how: 'woke' }; },
+    ...(stop ? { stop: async (c, sid) => { d.calls.push(['stop', sid]); return { ok: true, wasRunning: true }; } } : {}),
+  };
+  return d;
+}
+function withDrivers(list) {
+  const offs = list.map((d) => registerCollabDriver(d));
+  return () => { for (const off of offs) off(); };
+}
+const shapeOf = (srv) => { const sh = srv.instance._registeredTools.start_session.inputSchema; return sh.def?.shape || sh.shape || {}; };
+const space = (on, extra = {}) => SP.setSpace(ctx, { path: ctx.cwd, on, ...extra });
+
+test('跨 agent：agent 枚举来自登记表，参数说明按登记表现拼每家的名字与特长；start_session 说明正文不变、不超 4096', async (t) => {
+  const plain = setup('ask');
+  assert.equal(shapeOf(plain).agent, undefined, '没有别家能派时不多这个参数');
+  const desc0 = plain.instance._registeredTools.start_session.description;
+  const off = withDrivers([fakeDriver('agy', 'Antigravity', { hint: '擅长读网页、操作浏览器' }), fakeDriver('codex', 'Codex')]);
+  t.after(off);
+  for (const policy of ['ask', 'direct']) {
+    const srv = setup(policy);
+    const a = shapeOf(srv).agent;
+    assert.deepEqual(a.unwrap().options, ['claude', 'agy', 'codex']);
+    assert.match(a.description, /"agy" = Antigravity \(擅长读网页、操作浏览器\)/);
+    assert.match(a.description, /"codex" = Codex/);
+    assert.match(a.description, policy === 'direct' ? /any initiation/ : /initiation "user_asked"/);
+    assert.match(a.description, /no mode \/ files \/ use_worktree/);
+    const d = srv.instance._registeredTools.start_session.description;
+    assert.ok(d.length <= 4096);
+    if (policy === 'ask') assert.equal(d, desc0, '登记表只进参数说明，不改说明正文');
+  }
+});
+
+test('跨 agent 开会话：user_asked 开到别家（链接 / family_link 带 agent、model 原样交给那一家）；不收 mode / files / use_worktree / fork；proposal_id 不收别家', async (t) => {
+  const agy = fakeDriver('agy', 'Antigravity');
+  t.after(withDrivers([agy]));
+  const srv = setup('ask');
+  const base = { initiation: 'user_asked', agent: 'agy', title: '查网页', prompt: '看看 example.com 首页写了什么', background: BG };
+  assert.match(text(await call(srv, 'start_session', { ...base, use_worktree: true })), /agent "agy" 不收 use_worktree/);
+  assert.match(text(await call(srv, 'start_session', { ...base, context: 'fork' })), /只能 context:"fresh"：Antigravity 会话/);
+  assert.match(text(await call(srv, 'start_session', { ...base, files: ['a.txt'] })), /不收 mode \/ files/);
+  assert.equal(agy.calls.length, 0);
+  const r = await call(srv, 'start_session', { ...base, model: 'gemini-9-pro' }, 'toolu_x1');
+  assert.equal(r.isError, undefined, text(r));
+  assert.match(text(r), /它是 Antigravity 会话（bridge 里的另一个 agent），在 Antigravity 页的侧栏里/);
+  assert.match(text(r), /调用号是 call_[0-9a-f]{8}/);
+  const [, req] = agy.calls[0];
+  assert.equal(req.model, 'gemini-9-pro', '别家的型号名原样交过去（不按 Claude 白名单滤掉）');
+  assert.equal(req.prompt, base.prompt);
+  const link = ev('family_link').at(-1);
+  assert.equal(link.agent, 'agy');
+  assert.equal(link.toolUseId, 'toolu_x1');
+  assert.equal(F.familyLink(ctx, link.child).agent, 'agy');
+  assert.equal(replays.length, 0, '没开 Claude 会话');
+  const own = text(await call(srv, 'start_session', { initiation: 'own_initiative', title: '后续', prompt: 'p', background: BG })).match(/task_[0-9a-f]{8}/)[0];
+  assert.match(text(await call(srv, 'start_session', { proposal_id: own, agent: 'agy' })), /proposal_id 开的是卡上记的 Claude 会话/);
+});
+
+test('发起档位：要出卡的档对别家回一句话、不出卡；直接开始档 offer / own_initiative 直接开（同一套名额、超了不退回卡片）；没人在场不开', async (t) => {
+  const agy = fakeDriver('agy', 'Antigravity');
+  t.after(withDrivers([agy]));
+  const full = { agent: 'agy', title: '查网页', prompt: 'p', background: BG };
+  let srv = setup('ask');
+  for (const initiation of ['offer', 'own_initiative']) {
+    const r = await call(srv, 'start_session', { initiation, ...full });
+    assert.equal(r.isError, true);
+    assert.match(text(r), /先出卡问他，而 Antigravity 会话还不能落成卡片/);
+  }
+  assert.equal(P.proposalsOf(ctx, PARENT).length, 0);
+  assert.equal(gen.pendingOffer, undefined);
+  srv = setup('direct');
+  const r1 = await call(srv, 'start_session', { initiation: 'own_initiative', ...full }, 'toolu_d1');
+  assert.match(text(r1), /它是 Antigravity 会话/);
+  assert.equal(P.proposalsOf(ctx, PARENT).length, 0, '别家的会话不落卡片记录');
+  assert.equal(P.autoStartCount(ctx, PARENT), 1);
+  assert.equal(ev('family_link').at(-1).auto, true);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'offer', agent: 'agy', title: '没说明' })), /一次带齐/);
+  for (let i = 1; i < P.AUTO_MAX; i++) await call(srv, 'start_session', { initiation: 'offer', ...full, title: 'o' + i });
+  assert.equal(agy.calls.filter((c) => c[0] === 'spawn').length, P.AUTO_MAX);
+  const over = await call(srv, 'start_session', { initiation: 'own_initiative', ...full, title: '第五个' });
+  assert.match(text(over), /到上限了。别家 agent 的会话不出卡片/);
+  assert.equal(P.proposalsOf(ctx, PARENT).length, 0);
+  gen.family = { origin: { kind: 'inbox', from: ['x'] } };
+  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', ...full })), /不能替用户开 Antigravity 会话/);
+  assert.equal(agy.calls.filter((c) => c[0] === 'spawn').length, P.AUTO_MAX);
+});
+
+test('depth 码（审查 B11）：层数到上限照实说一句「交回上一层」，不当成同时在跑到上限、不退回卡片；空间外的 Claude ⇄ Claude 不受层数限制', async (t) => {
+  const agy = fakeDriver('agy', 'Antigravity');
+  t.after(withDrivers([agy]));
+  const chain = () => { F.addLink(ctx, PARENT, { parent: uid(2), title: '二' }); F.addLink(ctx, uid(2), { parent: uid(1), title: '一' }); };   // PARENT 在第 3 层
+  let srv = setup('direct');
+  chain();
+  const full = { agent: 'agy', title: '查网页', prompt: 'p', background: BG };
+  for (const initiation of ['user_asked', 'own_initiative', 'offer']) {
+    const r = await call(srv, 'start_session', { initiation, ...full });
+    assert.equal(r.isError, true);
+    assert.match(text(r), /没有开：派活最多 3 层，你已经在第 3 层了.*交回上一层/);
+  }
+  assert.equal(agy.calls.length, 0);
+  // 协作空间里的 Claude ⇄ Claude 同样有层数这道：「直接开始」档不退回卡片、offer 也不弹卡
+  space(true);
+  for (const [initiation, id] of [['own_initiative', 'toolu_dp1'], ['offer', 'toolu_dp2']]) {
+    const r = await call(srv, 'start_session', { initiation, title: '再派一层', ...(initiation === 'own_initiative' ? { prompt: 'p', background: BG } : {}) }, id);
+    assert.match(text(r), /没有开：派活最多 3 层/);
+    assert.equal(recordsOf(id).length, 0, '不落卡');
+  }
+  srv = setup('ask');
+  chain();
+  space(true);
+  const ask = await call(srv, 'start_session', { initiation: 'offer', title: '先问我档的 offer' }, 'toolu_dp3');
+  assert.match(text(ask), /派活最多 3 层/);
+  assert.equal(gen.pendingOffer, undefined, '开不了就不弹卡');
+  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', title: '提议', prompt: 'p', background: BG })), /派活最多 3 层/);
+  space(false);
+  // 空间外：Claude ⇄ Claude 没有层数这道，照旧开
+  srv = setup('direct');
+  chain();
+  assert.match(text(await call(srv, 'start_session', { initiation: 'own_initiative', title: '照开', prompt: 'p', background: BG })), /已开出子会话/);
+});
+
+test('list_sessions 多两段（有往来的会话、协作空间里这个工作空间在跑的）；read_session 认 call_xxx 与 agent:id；send_message 的调用号只在跨 agent / 协作空间里给', async (t) => {
+  const RUN = uid(77), PEER = uid(78);
+  let runCwd = '';
+  const agy = fakeDriver('agy', 'Antigravity', {
+    cwdOf: (sid) => (sid === RUN ? runCwd : ''),
+    runs: () => [{ sessionId: RUN, title: '读网页', userText: '去看看文档', cwd: runCwd, startedAt: 1, state: 'running', step: { kind: 'tool', text: '打开 example.com', at: 1 } }],
+  });
+  t.after(withDrivers([agy]));
+  const srv = setup('ask', { agents: ['claude', 'agy'] });
+  runCwd = path.join(ctx.cwd, 'sub');
+  mkdirSync(runCwd, { recursive: true });
+  // 空间外：Claude 子会话的往来文案一字不变（没有调用号）
+  await call(srv, 'start_session', { initiation: 'user_asked', title: '子会话', name: 'kid', prompt: 'p', background: BG });
+  const plainSend = text(await call(srv, 'send_message', { to: 'kid', message: '补一句' }));
+  assert.equal(plainSend, '对方正在收尾，消息排在它的收件箱里，这一轮一结束就送到。 它的回复会以 <session-message> 的形式回到你这里，不用轮询。');
+  let ls = text(await call(srv, 'list_sessions', {}));
+  assert.doesNotMatch(ls, /有过往来的会话|这个工作空间里在跑的/);
+  // 和一个 Antigravity 会话有过往来（跨 agent 的调用台账）
+  const c = CALLS.newCall(ctx, { kind: 'message', from: { agent: 'agy', sid: PEER, title: 'agy 那边' }, to: { agent: 'claude', sid: PARENT }, brief: { title: '', text: 'x' }, receipt: true, state: 'running' });
+  ls = text(await call(srv, 'list_sessions', {}));
+  assert.match(ls, new RegExp(`有过往来的会话[^]*\\[linked，Antigravity\\] agy 那边 — id: ${PEER}，调用: ${c.id}`));
+  assert.match(text(await call(srv, 'read_session', { to: c.id })), new RegExp(`Antigravity 的回复：${PEER}`));
+  assert.doesNotMatch(ls, /这个工作空间里在跑的/, '不在协作空间：没有在跑那一段');
+  // 协作空间里：列出同一工作空间在跑的（写成 agent:id，带它在干什么）；agent:id 能读、能发
+  space(true);
+  ls = text(await call(srv, 'list_sessions', {}));
+  assert.match(ls, new RegExp(`这个工作空间里在跑的（to 写成 agent:id）：\\n- Antigravity「读网页」— agy:${RUN}，在跑，在做：打开 example\\.com`));
+  assert.match(text(await call(srv, 'read_session', { to: `agy:${RUN}` })), new RegExp(`Antigravity 的回复：${RUN}`));
+  const sent = text(await call(srv, 'send_message', { to: `agy:${RUN}`, message: '你那边读到第几节了？' }));
+  assert.match(sent, /^对方原本空闲，已唤醒它开一轮来处理这条消息。 这次往来的调用号是 call_[0-9a-f]{8}（to 也可以写它）；对方这一轮处理完你会收到一条回执。/);
+  const [, to, msg] = agy.calls.find((x) => x[0] === 'deliver');
+  assert.equal(to, RUN);
+  assert.match(msg, /你那边读到第几节了/);
+  // 协作空间里的 Claude ⇄ Claude 也给调用号（那种往来有回执）
+  assert.match(text(await call(srv, 'send_message', { to: 'kid', message: '再补一句' })), /调用号是 call_/);
+  space(false);
+});
+
+test('stop_session（项目对话）：别家的讨论串交给驱动的 stop；驱动不会停的照实说', async (t) => {
+  const agy = fakeDriver('agy', 'Antigravity');
+  const codex = fakeDriver('codex', 'Codex', { stop: false });
+  t.after(withDrivers([agy, codex]));
+  setup('direct');
+  const srv = makeSessionsMcp({ getGen: () => gen, ctx, lastUserUuidFor: () => null, project: { policy: 'direct' } });
+  await call(srv, 'start_session', { initiation: 'user_asked', agent: 'agy', title: 'agy 讨论串', prompt: 'p', background: BG });
+  await call(srv, 'start_session', { initiation: 'user_asked', agent: 'codex', title: 'codex 讨论串', prompt: 'p', background: BG });
+  const kids = F.childrenOf(ctx, PARENT);
+  const a = kids.find((k) => F.familyLink(ctx, k.id).agent === 'agy').id;
+  const x = kids.find((k) => F.familyLink(ctx, k.id).agent === 'codex').id;
+  assert.match(text(await call(srv, 'stop_session', { to: a })), /已停下 Antigravity 讨论串「agy 讨论串」这一轮/);
+  assert.deepEqual(agy.calls.at(-1), ['stop', a]);
+  const no = await call(srv, 'stop_session', { to: x });
+  assert.equal(no.isError, true);
+  assert.match(text(no), /是 Codex 的会话，这里停不了：告诉用户去 Codex 页里停/);
+});
+
+test('「先问我」兜底：审批卡没批过时工具自己弹问答卡，同意才开 / 发，不同意不做（名额还回去）；批过的不再问；空间外不问', async (t) => {
+  t.after(() => space(false));
+  const answerQ = async (label) => {
+    for (let i = 0; i < 100 && !ev('question').length; i++) await new Promise((r) => setTimeout(r, 5));
+    const q = ev('question').at(-1);
+    pendingQuestions.get(q.qid).settle({ answers: [{ selected: [label] }] });
+    events.length = 0;
+    return q;
+  };
+  let srv = setup('ask');
+  space(true, { askFirst: true });
+  // 同意 → 开
+  let p = call(srv, 'start_session', { initiation: 'user_asked', title: '跑测试', prompt: 'p', background: BG }, 'toolu_q1');
+  const q = await answerQ('允许');
+  assert.equal(q.questions[0].question, 'Claude 请求新开会话「跑测试」，是否允许？', '同家：不带家名；措辞中性');
+  assert.equal(q.questions[0].options[0].description, '交代内容：p', '「允许」那一项：固定前缀 + 正文开头（四家一个样）');
+  assert.deepEqual(q.questions[0].options.map((o) => [o.label, o.description]), [['允许', '交代内容：p'], ['不允许', '跳过这一步']], '选项名不变（判定按它）');
+  assert.match(text(await p), /已开出子会话/);
+  assert.equal(replays.length, 1);
+  // 不同意 → 不开
+  p = call(srv, 'start_session', { initiation: 'user_asked', title: '不开', prompt: 'p', background: BG }, 'toolu_q2');
+  await answerQ('不允许');
+  const no = await p;
+  assert.equal(no.isError, true);
+  assert.match(text(no), /协作空间开着「先问我」，用户没有同意/);
+  assert.equal(replays.length, 1);
+  // 审批卡上已经批过这一次（tool_use_id 对得上）：不再问
+  TA.noteToolApproval('toolu_q3', 'mcp__sessions__start_session', ctx.key);
+  assert.match(text(await call(srv, 'start_session', { initiation: 'user_asked', title: '批过', name: 'kid', prompt: 'p', background: BG }, 'toolu_q3')), /已开出子会话/);
+  assert.equal(ev('question').length, 0);
+  // 发消息：同样先问（认不出的对方不白问）
+  assert.match(text(await call(srv, 'send_message', { to: 'nobody-here', message: 'x' })), /没送到/);
+  assert.equal(ev('question').length, 0);
+  p = call(srv, 'send_message', { to: 'kid', message: '补一句' });
+  const qs = await answerQ('不允许');
+  assert.equal(qs.questions[0].options[0].description, '发送内容：补一句');
+  assert.equal(qs.questions[0].question, 'Claude 请求向会话「kid」发送一条消息，是否允许？');
+  assert.match(text(await p), /没发：.*用户没有同意这条消息/);
+  // 「直接开始」档：名额先占着再问，不同意就还回去
+  srv = setup('direct');
+  space(true, { askFirst: true });
+  p = call(srv, 'start_session', { initiation: 'own_initiative', title: '后续', prompt: 'p', background: BG }, 'toolu_q4');
+  await answerQ('不允许');
+  assert.equal((await p).isError, true);
+  assert.equal(P.autoStartCount(ctx, PARENT), 0);
+  // 空间外：一张卡都不问
+  space(false);
+  srv = setup('ask');
+  assert.match(text(await call(srv, 'start_session', { initiation: 'user_asked', title: '空间外', prompt: 'p', background: BG })), /已开出子会话/);
+  assert.equal(ev('question').length, 0);
+});
+
+test('派发确认卡（别家）：问句带那一家的名字、措辞中性；选项名不变', async (t) => {
+  const agy = fakeDriver('agy', 'Antigravity');
+  const off = withDrivers([agy]);
+  t.after(() => { off(); space(false); });
+  const srv = setup('ask', { agents: ['claude', 'agy'] });
+  space(true, { askFirst: true });
+  const p = call(srv, 'start_session', { initiation: 'user_asked', agent: 'agy', title: '核对更新日志', prompt: '看下 CHANGELOG', background: BG }, 'toolu_fq1');
+  for (let i = 0; i < 100 && !ev('question').length; i++) await new Promise((r) => setTimeout(r, 5));
+  const q = ev('question').at(-1);
+  assert.equal(q.questions[0].header, '派发确认');
+  assert.equal(q.questions[0].question, 'Claude 请求新开 Antigravity 会话「核对更新日志」，是否允许？');
+  assert.deepEqual(q.questions[0].options.map((o) => [o.label, o.description]), [['允许', '交代内容：看下 CHANGELOG'], ['不允许', '跳过这一步']]);
+  pendingQuestions.get(q.qid).settle({ answers: [{ selected: ['不允许'] }] });
+  const no = await p;
+  assert.equal(no.isError, true);
+  assert.match(text(no), /用户没有同意/, '给模型的拒绝提示不变');
+  events.length = 0;
+});
+
+test('collabAskHit（权限闸用）：只认开会话 / 发消息 / chat.send 三种，别的工具常数级放过；按协作空间与档位判「真开」', async () => {
+  setup('ask');
+  // 别的工具：连 ctx 都不碰
+  const trap = new Proxy({}, { get() { throw new Error('不该读 ctx'); } });
+  assert.equal(collabAskHit(trap, 'Bash', { command: 'ls' }), false);
+  assert.equal(collabAskHit(trap, 'mcp__sessions__list_sessions', {}), false);
+  const S0 = 'mcp__sessions__start_session';
+  const go = { initiation: 'user_asked', title: 't', prompt: 'p' };
+  assert.equal(collabAskHit(ctx, S0, go), false, '空间外不拦');
+  space(true);
+  assert.equal(collabAskHit(ctx, S0, go), false, '「先问我」关着不拦');
+  space(true, { askFirst: true });
+  assert.equal(collabAskHit(ctx, S0, go), true);
+  assert.equal(collabAskHit(ctx, S0, { ...go, prompt: '' }), false, '没有任务说明开不了');
+  assert.equal(collabAskHit(ctx, S0, { ...go, initiation: 'offer' }), false, '先问我档的 offer 只出卡');
+  assert.equal(collabAskHit(ctx, S0, { ...go, initiation: 'own_initiative' }), false, '先问我档的提议只落卡');
+  assert.equal(collabAskHit(ctx, S0, { ...go, initiation: 'own_initiative' }, { policy: 'direct' }), true, '直接开始档会真开');
+  assert.equal(collabAskHit(ctx, S0, go, { unattended: true }), false, '没人在场的轮本来就开不了');
+  assert.equal(collabAskHit(ctx, S0, { ...go, initiation: 'offer' }, { unattended: true, project: true, policy: 'direct' }), true, '项目协调者被汇报唤醒的轮能派活');
+  const { proposal: own } = P.addProposal(ctx, { parent: PARENT, kind: 'own', title: 'x', prompt: 'p' });
+  const { proposal: acc } = P.addProposal(ctx, { parent: PARENT, kind: 'offer', status: 'accepted', title: 'y' });
+  const { proposal: auto } = P.addProposal(ctx, { parent: PARENT, kind: 'offer', status: 'accepted', auto: true, title: 'z' });
+  const { proposal: wait } = P.addProposal(ctx, { parent: PARENT, kind: 'offer', title: 'w' });
+  assert.equal(collabAskHit(ctx, S0, { proposal_id: own.id }), true, '提议卡口头说开：问');
+  assert.equal(collabAskHit(ctx, S0, { proposal_id: acc.id }), false, '用户在 offer 卡上点过「新会话」：算同意过');
+  assert.equal(collabAskHit(ctx, S0, { proposal_id: auto.id }), true, '「直接开始」档替他记的：问');
+  assert.equal(collabAskHit(ctx, S0, { proposal_id: wait.id }), false, '还在等用户点的 offer 开不了');
+  assert.equal(collabAskHit(ctx, 'mcp__sessions__send_message', { to: 'x', message: 'y' }), true);
+  assert.equal(collabAskHit(ctx, 'mcp__bridge__call', { op: 'chat.send', args: {} }), true);
+  assert.equal(collabAskHit(ctx, 'mcp__bridge__call', { op: 'sessions.list', args: {} }), false);
+  // 工作目录不在空间里：不拦
+  assert.equal(collabAskHit(ctx, 'mcp__sessions__send_message', {}, { cwd: path.join(tmpdir(), 'elsewhere-' + n) }), false);
+  space(false);
+});
+
+test('集成修补 E5：send_message 发给自己派出去的别家子会话——说「它这一轮结束时你会收到它的汇报」，不许诺 <session-message>；空间外 Claude ⇄ Claude 文案不变', async (t) => {
+  const agy = fakeDriver('agy', 'Antigravity');
+  t.after(withDrivers([agy]));
+  const srv = setup('ask', { agents: ['claude', 'agy'] });
+  const started = text(await call(srv, 'start_session', { initiation: 'user_asked', agent: 'agy', title: 'agy 子会话', name: 'agy-kid', prompt: 'p', background: BG }));
+  assert.match(started, /agy-kid|已开出/);
+  const sent = text(await call(srv, 'send_message', { to: 'agy-kid', message: '补一句' }));
+  assert.match(sent, /调用号是 call_[0-9a-f]{8}（to 也可以写它）；它这一轮结束时你会收到它的汇报（<side-sessions-event>），不用轮询。$/);
+  assert.doesNotMatch(sent, /session-message|回执/);
+  // 空间外的 Claude 子会话：一字不变
+  await call(srv, 'start_session', { initiation: 'user_asked', title: '子会话', name: 'kid', prompt: 'p', background: BG });
+  assert.match(text(await call(srv, 'send_message', { to: 'kid', message: 'x' })), / 它的回复会以 <session-message> 的形式回到你这里，不用轮询。$/);
+});
+
+test('send_message 超过会话间上限：老路径照旧截掉尾部，结果里加一句「后面的没有送过去」（数字取常量）；没超长时一字不变', async () => {
+  const { FAMILY_MAX_MSG } = await import('../runtime/session-family.mjs');
+  const srv = setup('ask');
+  await call(srv, 'start_session', { initiation: 'user_asked', title: '子会话', name: 'kid', prompt: 'p', background: BG });
+  const ok = text(await call(srv, 'send_message', { to: 'kid', message: 'x'.repeat(FAMILY_MAX_MSG) }));
+  assert.doesNotMatch(ok, /后面的没有送过去/, '正好在上限：结果不变');
+  const long = text(await call(srv, 'send_message', { to: 'kid', message: 'x'.repeat(FAMILY_MAX_MSG + 1) }));
+  assert.ok(long.endsWith(`（消息超过 ${FAMILY_MAX_MSG} 字，后面的没有送过去。）`), long);
+});

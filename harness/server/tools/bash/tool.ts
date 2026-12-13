@@ -30,7 +30,7 @@ export const bashTool: Tool = {
     const command = typeof args.command === "string" ? args.command.trim() : "";
     if (!command || args.background === true || args.verify === true || args.jobs === true) return false;
     if ([args.poll, args.wait, args.kill].some((v) => typeof v === "string" && v.trim())) return false;
-    return readOnlyCommand(parseShell(command, shellDialect()), viewCwd(args) !== null);
+    return readOnlyCommand(parseShell(command, shellDialect()), viewCwd(args) !== null, { shell: shell.kind, command });
   },
   // P4：按子命令给规则判定（A5）、纯读命令降为 read（C9）、分析不了的高危命令转问（K5）。硬拒仍在 run() 里。
   // P5：顺带给「本会话按前缀允许」的候选前缀。P12：检查点兜不住的操作也转问——这两类都只给字面规则、不给前缀。
@@ -50,7 +50,8 @@ export const bashTool: Tool = {
     const touches = { writes: absolutize(cwd, touched.writes), edits: absolutize(cwd, touched.edits), mentions: absolutize(cwd, touched.mentions) };
     const destructive = destructiveView(parsed, command, elsewhere);
     return {
-      ...(readOnlyCommand(parsed, elsewhere) && args.background !== true ? { effect: "read" as const } : {}),
+      // 只读判定要知道实际用哪种 shell 跑（PowerShell 下只认没有引号与特殊字符的命令，shell-policy.ts readOnlyCommand）
+      ...(readOnlyCommand(parsed, elsewhere, { shell: shell.kind, command }) && args.background !== true ? { effect: "read" as const } : {}),
       subjects: ruleSubjects(parsed),
       ...(parsed.unanalyzable ? { partial: true } : {}),
       ...(!risk.deny && risk.ask ? { ask: risk.ask } : {}),

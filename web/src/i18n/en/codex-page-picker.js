@@ -53,6 +53,7 @@ export default {
   '每一轮按各号剩余额度自动挑号，这里不用手动切。在 Codex 设置里可以关掉。':
     'Each turn picks the account with the most remaining limits, so there’s no need to switch here. You can turn this off in Codex settings.',
   '5 小时剩 {n}%': '5h: {n}% left',
+  '每周剩 {n}%': 'Weekly: {n}% left',
   'Codex 设置': 'Codex settings',
   '回到 bridge 主页': 'Back to bridge home',
 };

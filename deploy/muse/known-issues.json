@@ -221,6 +221,45 @@
       "fixed_in": "v0.18.0",
       "notify": false,
       "issue": null
+    },
+    {
+      "id": "codex-update-check-review-card",
+      "title": "装了 Codex 后，后台检查 Codex 新版本时可能弹出 releases.openai.com 的审核卡",
+      "title_en": "With Codex installed, the background check for new Codex versions may raise a review card for releases.openai.com",
+      "symptom": "只影响选了 Codex 的服务器。从 v0.19.0 起 Codex 的运行组件会自己跟新版：服务启动 2 分钟后、之后每 6 小时查一次官方最新版本，有新版就下载、校验、空闲时换上（OpenAI 的新模型只发给新版 Codex，比如 GPT-6.3 Astra）。取校验清单时先访问 releases.openai.com，这个网站没放行时，Muse 里会冒出它的审核卡；没人批的话这次检查等 20 秒后改从 GitHub 取，照样能更新，只是卡会留在那里。",
+      "workaround": "更新到 v0.19.0 时脚本会把 releases.openai.com 算进 Codex 要访问的网站、弹卡请用户批；当时没批的，之后在用户在场时跑 allow-sites https://releases.openai.com。选「允许一次」以后后台检查还会再弹，选不选「总是允许此站点」由用户决定；拒绝也不影响 Codex 使用，只是更新检查每次多等 20 秒。",
+      "workaround_en": "When updating to v0.19.0 the script adds releases.openai.com to the sites Codex needs and raises its card for the user to approve; if it was not approved then, run allow-sites https://releases.openai.com later while the user is present. With \"Allow once\" the background check will ask again; whether to choose \"Always allow this site\" is the user's call. Declining does not break Codex; each update check just waits 20 seconds longer.",
+      "cause": "上游 bridge 11.0（913）给 Codex 加了自动跟新版：版本号查 npm 源，校验清单按官方安装脚本的顺序先 releases.openai.com 后 GitHub，下载走 Muse 部署写好的 GitHub 源。Muse VM 上没实测过。",
+      "since": "v0.19.0",
+      "fixed_in": null,
+      "notify": false,
+      "issue": null
+    },
+    {
+      "id": "bridge-connector-unverified-on-muse",
+      "title": "把 Muse Bridge 加成 Muse / claude.ai 的自定义连接器（MCP）：这台部署还没实测过",
+      "title_en": "Adding Muse Bridge as a custom connector (MCP) in Muse or claude.ai has not been tested on this deployment",
+      "symptom": "v0.19.0 起「设置 → Agent 接入」里有「连接器」：别的应用把 <公网地址>/mcp 加成远程连接器、授权后就能调 Muse Bridge。可能遇到：① 用临时 trycloudflare 地址加的，VM 重启或隧道重连后地址变了，连接器失效；临时地址还会缓冲流式响应，调用可能等很久或超时；② Muse 添加连接器要填客户端编号，填别的会被授权页拦下（报不认识这个 client_id）；③ 授权页要在已登录的 Muse Bridge 里输入 6 位数字确认，或在网页里批准连接请求卡；④「完全访问」里的电脑、浏览器、手机这些在 Muse VM 上没有对应的设备，用不了。",
+      "workaround": "先换成固定域名（MUSE.md 第 5 节）再加连接器；Muse 要的客户端编号在「设置 → Agent 接入」的「手动登记的客户端」里登记，拿 bcl_ 开头的编号填过去。不通时改用 agent 密钥的 HTTP 接口（MUSE.md 4.8），并请用户报告问题（附上报错原文）。",
+      "workaround_en": "Switch to a fixed domain first (MUSE.md section 5), then add the connector; register the client ID Muse asks for under Settings → Agent access → manually registered clients and paste the bcl_ ID. If it does not work, use the agent-key HTTP interface instead (MUSE.md 4.8) and ask the user to report it with the exact error.",
+      "cause": "上游 bridge 10.67–10.96（880、884、909）新加 bridge 连接器，909 说明在 Muse 上连通过；Muse Bridge 的部署（出站代理、Cloudflare 隧道）下没有实跑过。",
+      "since": "v0.19.0",
+      "fixed_in": null,
+      "notify": false,
+      "issue": null
+    },
+    {
+      "id": "search-sources-direct-by-default",
+      "title": "模型中心「搜索资源」里国内几家搜索源默认直连，在 Muse 上搜不到，退回别的搜索源",
+      "title_en": "In Model Hub › Search Resources, several China-based search sources connect directly by default and fail on Muse, falling back to other sources",
+      "symptom": "v0.19.0 起四家 agent 的联网搜索默认经「搜索资源」。其中博查、智谱、小米 MiMo、Kimi、阿里云百炼、DeepSeek、SearXNG 和自定义接口这几种来源，「走 bridge 出站代理」开关默认是关的（在国内直连更快）；这台 VM 只能经出站代理上网，这些来源每次都连不上，搜索会退回下一个来源（最后是 DuckDuckGo），结果变差或变慢，试搜、测速显示失败。模型中心里模型服务的「走出站代理」不受影响（Muse 部署强制走代理）。",
+      "workaround": "请管理员在「设置 → 模型中心」顶部切到「搜索资源」，点开这些来源，把「走 bridge 出站代理」打开；用之前照常先跑 allow-sites 放行它们的接口网站。",
+      "workaround_en": "Ask the admin to open Settings → Model Hub, switch to Search Resources at the top, open each of these sources and turn on the outbound-proxy switch; as usual, run allow-sites for their API sites first.",
+      "cause": "上游 bridge 10.07（820）新加的搜索资源按每个来源自己的代理开关发请求，没有跟随部署方的 BRIDGE_PROXY_FORCED（模型服务是跟的）。已反馈给上游，修好前按上面的办法手动打开。现象是按代码推断的，Muse 上还没实测。",
+      "since": "v0.19.0",
+      "fixed_in": null,
+      "notify": false,
+      "issue": null
     }
   ]
 }

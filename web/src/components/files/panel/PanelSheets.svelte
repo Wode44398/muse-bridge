@@ -203,6 +203,50 @@
     </div>
   {/if}
 
+  <!-- 选择器：新建并直接选为工作空间 -->
+  {#if P.createPickDlg}
+    <div class="ov" out:leave onoutrostart={() => P.ovLeave(1)} onoutroend={() => P.ovLeave(-1)}>
+      <Sheet title={t('新建并选为工作空间')} closeLabel={t('取消')} confirmLabel={P.createPickDlg.busy ? t('创建中…') : t('创建并选定')}
+        confirmDisabled={P.createPickDlg.busy || !P.createPickDlg.name.trim()}
+        onclose={() => { if (!P.createPickDlg?.busy) P.createPickDlg = null; }} onconfirm={P.runCreatePickDlg}>
+        {#if P.createPickDlg.parentAbs}<p class="k-cap k-mono">{P.createPickDlg.parentAbs}</p>{/if}
+        <h4 class="k-head">{t('文件夹名称')}</h4>
+        <div class="k-gap">
+          <TextField bind:value={P.createPickDlg.name} placeholder={t('输入新文件夹名称')} disabled={P.createPickDlg.busy}
+            onkeydown={(e) => e.key === 'Enter' && P.runCreatePickDlg()} autocapitalize="off" autocorrect="off" spellcheck="false" />
+        </div>
+        {#if P.createPickDlg.err}<p class="k-foot k-err">{P.createPickDlg.err}</p>{/if}
+        <div class="pk-foot">
+          <button class="k-btn prom wide" disabled={P.createPickDlg.busy || !P.createPickDlg.name.trim()} onclick={P.runCreatePickDlg}>
+            {P.createPickDlg.busy ? t('创建中…') : t('创建并选定')}
+          </button>
+        </div>
+      </Sheet>
+    </div>
+  {/if}
+
+  <!-- 选择器：直达路径 -->
+  {#if P.gotoDlg}
+    <div class="ov" out:leave onoutrostart={() => P.ovLeave(1)} onoutroend={() => P.ovLeave(-1)}>
+      <Sheet title={t('直达路径')} closeLabel={t('取消')} confirmLabel={P.gotoDlg.busy ? t('跳转中…') : t('前往')}
+        confirmDisabled={P.gotoDlg.busy || !P.gotoDlg.value.trim()}
+        onclose={() => { if (!P.gotoDlg?.busy) P.gotoDlg = null; }} onconfirm={P.runGotoDlg}>
+        <h4 class="k-head">{t('完整路径或当前位置内的子路径')}</h4>
+        <div class="k-gap">
+          <TextField bind:value={P.gotoDlg.value} placeholder={P.gotoDlg.placeholder || ''} disabled={P.gotoDlg.busy}
+            onkeydown={(e) => e.key === 'Enter' && P.runGotoDlg()} autocapitalize="off" autocorrect="off" spellcheck="false" />
+        </div>
+        {#if P.gotoDlg.err}<p class="k-foot k-err">{P.gotoDlg.err}</p>
+        {:else}<p class="k-foot">{t('仅可前往当前账号已授权的位置内的文件夹')}</p>{/if}
+        <div class="pk-foot">
+          <button class="k-btn prom wide" disabled={P.gotoDlg.busy || !P.gotoDlg.value.trim()} onclick={P.runGotoDlg}>
+            {P.gotoDlg.busy ? t('跳转中…') : t('前往')}
+          </button>
+        </div>
+      </Sheet>
+    </div>
+  {/if}
+
   <!-- 显示简介：分组卡（左标签右值） -->
   {#if P.infoItem}
     <div class="ov" out:leave onoutrostart={() => P.ovLeave(1)} onoutroend={() => P.ovLeave(-1)}>
@@ -252,8 +296,10 @@
   .k-tile :global(svg) { width: 19px; height: 19px; }
   .k-head { margin: 4px 0 8px; padding: 0 16px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: .2px; color: var(--tx2); }
   .k-cap { margin: 0 0 14px; padding: 0 16px; display: flex; align-items: center; gap: 6px; justify-content: center; font-size: 14px; line-height: 20px; color: var(--tx2); word-break: break-all; text-align: center; }
+  .k-cap.k-mono { font-family: var(--ws-mono); font-size: 12px; }
   .k-cap-ic { display: inline-flex; flex: none; }
   .k-foot { margin: 0 0 16px; padding: 8px 16px 0; font-size: 12.5px; line-height: 18px; color: var(--tx2); text-align: center; }
+  .k-foot.k-err { color: var(--red); }
   .k-foot b { color: var(--tx); user-select: text; -webkit-user-select: text; }
   .k-gap { margin: -4px 0 14px; }
   .zp-name { display: flex; align-items: center; gap: 8px; }

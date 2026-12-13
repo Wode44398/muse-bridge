@@ -28,7 +28,8 @@ import "../retire.ts";
 import { childSpan, runInTrace, traceIterable } from "../trace.ts";
 import { bringsExternalContent, buildVerifyNudge, renderRaw, renderTodoReminder, sleep, thinkingOnlyReply, todoReminderDue } from "./loop/checks.ts";
 import { profileToolPolicy } from "./profile.ts";
-import { attachFootnote, attachPlaybooks, destructiveLabel, mayHaveWritten, noteInvariants, noteToolEdits, noteUnseenChanges, ownRequestText, RETRACT_REASON, RETRACTED_NOTICE, touchesCode, verificationFootnote } from "./loop/evidence.ts";
+import { notePreRun } from "./loop/own-edits.ts";
+import { attachFootnote, attachPlaybooks, destructiveLabel, mayHaveWritten, noteInvariants, noteToolEdits, noteUnseenChanges, ownEditsNow, ownRequestText, RETRACT_REASON, RETRACTED_NOTICE, touchesCode, verificationFootnote } from "./loop/evidence.ts";
 import { announcesMore, ANSWER_NUDGE, AUDIT_CLOSURE_TOOLS, AUDIT_LIFECYCLE_TOOLS, budgetExhaustedText, budgetNudgeText, budgetStatus, CUTOFF_NUDGE, EMPTY_RESPONSE_KIND, isSilentTool, LENGTH_CONTINUE_NUDGE, looksCutOff, MAX_MEMORY_AUDIT_NUDGES, MAX_VERIFICATION_AUDIT_NUDGES, MEMORY_AUDIT_NUDGE, MIN_OUTPUT_TOKENS, OUTPUT_ROOM_MARGIN, PLAN_SUBMIT_NUDGE, PRECOMPACT_AUDIT_NUDGE, RAN_COMMANDS_CAP, REDUNDANT_AUDIT_MESSAGE, REDUNDANT_AUDIT_TURNS, retryDelayMs, retryScale, type RetryWhy, STEER_PREFIX, UNDECLARED_EVIDENCE_CAP } from "./loop/limits.ts";
 import { abortedEvent, byRestart, closeCutTurn, consentText, cutReason, denialsStopText, failureEvent, NOT_STARTED_RESTART, NOT_STARTED_USER_STOP, ranSummary, withLoopCut } from "./loop/outcomes.ts";
 import { askOutsideRead, auditPermission, callContext, type PermissionAuditBy } from "./loop/permission-flow.ts";
@@ -845,6 +846,8 @@ export async function* runAgent(
             state.snappedAtSeq = state.workSeq;
             await state.ctx.snapshotFiles(destructiveLabel(call.args));
           }
+          // 第 5 期：共用记忆回执要知道 touch 的目标跑之前在不在（只算它新建的，own-edits.ts）
+          notePreRun(state, call);
           try {
             // Q12：每个工具调用一个子 span（它发的出站请求、落盘的事件据此归到这一轮）
             const span = childSpan("tool", call.name);
@@ -863,14 +866,18 @@ export async function* runAgent(
                 return { ...fail("tool error", `${call.name} threw: ${(e as Error).message}`), outsideRead: { dirs: [readRootFor(outside.path)] } };
               }
             };
+            const startAt = Date.now();
             let res = await runWith();
             // P13（X18）：只因为读了工作区外被拒，有人在场就问：允许这一次 / 本会话把这些目录设为只读 / 拒绝；批了带放行重跑。
             // 写、凭据、别名这些拒绝不带 outsideRead，永远不问；没人在场（子 agent、无头）照旧直接失败
             if (res.outsideRead?.dirs.length && state.ctx.requestPermission) res = await askOutsideRead(state, call, res, runWith, receipts);
+            // 第 5 期复核三：工具一返回就算出这次自己改的文件、即时报共用记忆的回执（evidence.ts ownEditsNow）——并行的一批里各报各的、
+            // 不等整批，也排在 PostToolUse 钩子之前（钩子可能要跑好几秒，回执的时刻要是工具完成的那一刻）
+            const own = ownEditsNow(state, call, res, startAt);
             // 没加载说明就直接执行了的推迟工具：结果后面附上这一族的完整说明
             if (docs?.length && state.ctx.deferredTools) res = withDeferredDocs(res, docs, state.ctx.deferredTools);
             res = await postToolHook(state, call, res, pre);
-            return { call, denied: undefined, invoked: true, receipts, res };
+            return { call, denied: undefined, invoked: true, receipts, res, own };
           } catch (e) {
             return { call, denied: undefined, invoked: true, receipts, res: fail("tool error", `${call.name} threw: ${(e as Error).message}`) };
           }
@@ -916,7 +923,7 @@ export async function* runAgent(
         // V5（#20）：Edit/Write 之外改过的文件也进门禁的账——coder 子 agent / Workflow 报上来的，Bash 命令明确写的
         // （重定向、tee、sed -i、cp / mv 的落点……）。排在记验证结果之前：`npm test > out.log` 自己写的日志不能
         // 把自己刚交的验证作废。
-        if ("invoked" in outcome) noteToolEdits(state, call, res);
+        if ("invoked" in outcome) noteToolEdits(state, call, res, "own" in outcome ? outcome.own : undefined);
         if ("invoked" in outcome && mayHaveWritten(state, call)) state.workSeq++; // N26
         if (res.verification) {
           state.recordVerification(res.verification.passed, res.verification.detail);
@@ -974,6 +981,7 @@ export async function* runAgent(
           try {
             const edited = state.ctx.sandbox.resolve(String(call.args.path));
             state.editedFiles.add(edited);
+            state.ownEdits.add(edited);
             noteKnowledgeEdit(state.ctx.sandbox.root);
           } catch {
             // path resolved fine inside the tool; a throw here is cosmetic

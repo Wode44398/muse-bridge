@@ -130,12 +130,21 @@ export function buildPublicIndex(openrouterJson, modelsDevJson) {
 
 // —— 查询入口（服务端挂进来；没挂 = 没有这一层）——
 let source = null;
+// 日期快照后缀 -YYYY-MM-DD（gpt-5-2025-08-07、o3-2025-04-16）：公开目录多半只收本体，本体的窗口 / 输出 / 识图就是快照的。
+// 只认这一种写法——-2507、-0613 这类四位数后缀常常是另一个型号（qwen3-…-2507），不剥
+const SNAPSHOT_RE = /-20\d{2}-[01]\d-[0-3]\d$/;
 /** src: { lookup(key) → 聚合能力 | null, miss?(key) }；传 null 卸下。 */
 export function setPublicSource(src) { source = src && typeof src.lookup === 'function' ? src : null; }
 /** 这个型号在公开目录里的聚合能力；没挂来源或没收录回 null。 */
 export function publicLookup(id) {
   if (!source) return null;
-  try { return source.lookup(publicKey(id)) || null; } catch { return null; }
+  try {
+    const k = publicKey(id);
+    const hit = source.lookup(k);
+    if (hit) return hit;
+    const base = k.replace(SNAPSHOT_RE, '');
+    return (base !== k && source.lookup(base)) || null;
+  } catch { return null; }
 }
 /** 告诉来源：碰到一个型号表和公开目录都没有的型号（来源决定要不要去拉一次）。 */
 export function notePublicMiss(id) {

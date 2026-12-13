@@ -10,13 +10,12 @@ import { devicesEnabled, ownDevices } from '@bridge/core/runtime/devices.mjs';
 import { agentDeviceLink, setAgentDeviceLink } from '@bridge/core/runtime/agent-device-links.mjs';
 import { acpFor } from '../acp/index.mjs';
 import { extractConfigSummary } from '../events.mjs';
-import { foldAgyPath } from '../paths.mjs';
 import { collectDeliverableAttachments, extractDeliverablePaths } from '../deliverables.mjs';
 import {
-  getSessionMeta, noteSessionMeta, rememberSessionConfig, resolveVerifiedSessionCwd,
+  getSessionMeta, noteSessionMeta, rememberSessionConfig,
 } from '../sessions.mjs';
 import { loadAgySettings } from '../settings.mjs';
-import { getProject, listProjects, authorizeProjectPath } from '../projects.mjs';
+import { listProjects } from '../projects.mjs';
 import { buildAgySessionTooling } from '../mcp/config.mjs';
 import {
   agyGenKey, publishAgyRun, publishAgySessions, noticeAgyPending, noticeAgyEnd,
@@ -32,15 +31,23 @@ import {
   finishPassiveGenForSession,
   markSessionTranscriptSynced,
   noteSessionOwner,
+  noteMainTurnStarted,
 } from '../subagent-monitor.mjs';
-import { runAgyUserTurnHooks, runAgyTurnEndHooks } from '../turn-hooks.mjs';
+import { runAgyUserTurnHooks, runAgyTurnEndHooks, runAgyTurnStartHooks } from '../turn-hooks.mjs';
+import { collabPolicy } from '@bridge/core/collab/spaces.mjs';   // 「先问我」：协作空间外恒为 true（老口径：派活 / 发消息弹卡）
 import { agyTurnEvents } from '../turn-events.mjs';
 import { isAgyTenant, guardLivenessOn, tripTenantGuard } from '../tenants.mjs';
 import { makeGuardWatch, GUARD_BROKEN_MESSAGE } from '../guard/liveness.mjs';
+import { agySearchPolicy } from '@bridge/core/runtime/model-hub/search/index.mjs';
 import { extractUserImageAtts } from '../user-media.mjs';
+import { recordStep } from '@bridge/core/collab/step.mjs';   // 协作在跑表的「最近一步」（O(1)，推送由协作内核限频）
+import { agyStepMeta } from '../collab-step.mjs';            // 最近一步的结构化活动 { act, obj }（前端落地方案 S2）
 import { buildPromptBlocks, buildPromptPlan } from './agy/prompt-blocks.mjs';
 import { uploadDirsForAttachments } from './agy/attachment-dirs.mjs';
 import { makeAgyPermissionPolicy } from '../plugin-permission.mjs';
+import { agyMemoryTurnStart, noteAgyToolWrite } from '../collab-memory.mjs';
+import { resolveContinueTarget, resolveNewTarget, collectExtraDirs, wantsStandalone, turnWorkDir } from './agy/work-dir.mjs';
+import { takeSpareStandaloneDir, awaitPendingSpare } from '../spare.mjs';
 
 export { extractDeliverablePaths, agyGenKey, buildPromptBlocks };
 
@@ -48,6 +55,17 @@ const replyJson = (res, code, obj) => {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(obj));
 };
+
+// 统一搜索强接管（hook 模式）靠守卫拒掉原生 search_web 生效；成员的 search_web 执行了守卫却没被问到时这条强接管就落空了，
+// 探活又不再为它熔断，只能告警让管理员知道。每个成员只报一次，免得刷屏。
+const searchBypassWarned = new Set();
+function warnSearchHookBypassed(ctx, name) {
+  if (name !== 'search_web' || searchBypassWarned.has(ctx?.key)) return;
+  const sp = agySearchPolicy({ isCustom: true, callerKind: ctx?.kind });
+  if (!sp.active || sp.mode !== 'hook') return;
+  searchBypassWarned.add(ctx?.key);
+  console.warn(`[agy-guard] 成员 ${ctx?.user || ctx?.key} 的 search_web 执行时守卫未被询问：统一搜索强接管（hook 模式）对他的原生搜索无效`);
+}
 
 // 界面附件（用户气泡里那几张图 / 文件卡）：只留显示要用的字段，截长防滥用
 function cleanUserAtts(raw) {
@@ -73,81 +91,20 @@ export async function handleAgyChat(req, res, { parsed, message, sessionId, ctx,
   const settings = loadAgySettings(ctx.agyDir);
   const savedMeta = sessionId ? getSessionMeta(ctx.agyDir, sessionId) : null;
 
-  let projectId = '';
-  let workDir = '';
+  // 工作目录与附加目录的口径与预挂载、预建新会话共用（agents/agy/work-dir.mjs）
+  // 新建页打字时预建的会话还没建好：等它（它做的正是这一句要做的事），免得另起一个
+  if (!sessionId) await awaitPendingSpare(ctx, parsed);
+  const target = sessionId
+    ? await resolveContinueTarget(ctx, sessionId, { parsed, settings, savedMeta })
+    // 「新建对话」：预建新会话时已经铸好的那只目录先拿来用（spare.mjs），这样第一句才能接上预建的会话
+    : resolveNewTarget(ctx, { parsed, settings, standaloneDir: wantsStandalone(parsed) ? takeSpareStandaloneDir(ctx) : '' });
+  if (target.error) return replyJson(res, target.status, { error: target.error });
+  const projectId = target.projectId;
+  const workDir = target.workDir;
 
-  if (sessionId) {
-    // 续聊以服务端已确认的会话归属为准，禁止客户端借请求参数篡改项目或工作目录；
-    // 且此处绝不提前落盘元数据，防止伪造的不存在 sessionId 产生幽灵会话。
-    if (savedMeta?.projectId) {
-      if (parsed.agyProjectId && String(parsed.agyProjectId) !== savedMeta.projectId) {
-        return replyJson(res, 400, { error: '不能把已有会话切换到另一个项目' });
-      }
-      projectId = savedMeta.projectId;
-    }
-    const verifiedCwd = savedMeta?.cwd || await resolveVerifiedSessionCwd(ctx, sessionId);
-    if (verifiedCwd) {
-      if (parsed.cwd && foldAgyPath(parsed.cwd) !== foldAgyPath(verifiedCwd)) {
-        return replyJson(res, 400, { error: '不能更改已有会话的工作目录' });
-      }
-      try { workDir = authorizeProjectPath(ctx, verifiedCwd); }
-      catch (err) { return replyJson(res, err?.status || 400, { error: err?.message || '工作目录不可用' }); }
-    } else if (projectId) {
-      const proj = getProject(ctx.agyProjects, projectId);
-      if (!proj) return replyJson(res, 400, { error: '项目不存在或无权访问' });
-      try { workDir = authorizeProjectPath(ctx, proj.path); }
-      catch (err) { return replyJson(res, err?.status || 400, { error: err?.message || '项目路径不可用' }); }
-    } else if (settings.defaultCwd) {
-      try { workDir = authorizeProjectPath(ctx, settings.defaultCwd); }
-      catch { workDir = ctx.cwd; }
-    } else {
-      workDir = ctx.cwd;
-    }
-  } else {
-    projectId = parsed.agyProjectId ? String(parsed.agyProjectId) : '';
-    if (!projectId && !parsed.cwd && settings.defaultProjectId) {
-      const defProj = getProject(ctx.agyProjects, settings.defaultProjectId);
-      if (defProj) projectId = defProj.id;
-    }
-    if (projectId) {
-      const proj = getProject(ctx.agyProjects, projectId);
-      if (!proj) return replyJson(res, 400, { error: '项目不存在或无权访问' });
-      try { workDir = authorizeProjectPath(ctx, proj.path); }
-      catch (err) { return replyJson(res, err?.status || 400, { error: err?.message || '项目路径不可用' }); }
-    } else if (parsed.cwd) {
-      try { workDir = authorizeProjectPath(ctx, parsed.cwd); }
-      catch (err) { return replyJson(res, err?.status || 400, { error: err?.message || '工作目录不可用' }); }
-    } else if (settings.defaultCwd) {
-      try { workDir = authorizeProjectPath(ctx, settings.defaultCwd); }
-      catch { workDir = ctx.cwd; }
-    } else {
-      workDir = ctx.cwd;
-    }
-  }
-
-  const extraDirs = [...(Array.isArray(savedMeta?.additionalDirectories) ? savedMeta.additionalDirectories : [])];
-  if (!sessionId && Array.isArray(settings.additionalDirectories)) {
-    for (const cfgDir of settings.additionalDirectories) {
-      try {
-        const authDir = authorizeProjectPath(ctx, cfgDir);
-        if (!extraDirs.some((d) => foldAgyPath(d) === foldAgyPath(authDir))) {
-          extraDirs.push(authDir);
-        }
-      } catch {}
-    }
-  }
-  if (Array.isArray(parsed.additionalDirectories)) {
-    for (const rawDir of parsed.additionalDirectories.slice(0, 8)) {
-      try {
-        const authDir = authorizeProjectPath(ctx, rawDir);
-        if (!extraDirs.some((d) => foldAgyPath(d) === foldAgyPath(authDir))) {
-          extraDirs.push(authDir);
-        }
-      } catch (err) {
-        return replyJson(res, err?.status || 400, { error: err?.message || '附加工作目录不可用' });
-      }
-    }
-  }
+  const extra = collectExtraDirs(ctx, { parsed, settings, savedMeta, isNew: !sessionId });
+  if (extra.error) return replyJson(res, extra.status, { error: extra.error });
+  const extraDirs = extra.dirs;
 
   // 成员重新生成带历史图片的消息时，放行本会话 .user_uploaded 目录内的原图
   let userUploadDir = '';
@@ -221,6 +178,10 @@ export async function runAgyChat(req, res, {
   client = null,
   computer = '',
   internalWake = false,
+  // 会话协作内核发起的轮（开会话 / 唤醒 / 排队的转来消息）：{ origin, calls }，原样挂到 gen.family（见 collab.mjs）
+  family = null,
+  // 新会话一拿到 id 就调一次（会话协作的 spawn 靠它补登父子关系）；出错吞掉
+  onSession: onSessionCb = null,
   ctx,
   vizPlatform: turnVizPlatform = 'desktop',
 }) {
@@ -244,7 +205,11 @@ export async function runAgyChat(req, res, {
         if (steer && res) {
           const plan = buildPromptPlan(message, attachments, { caps: acp.promptCapabilities?.() ?? null });
           const done = steerAgyTurn(liveSame, { ctx, sessionId, message, attachments, userAtts, blocks: plan.blocks, fallback: plan.fallback });
-          if (done.ok) return replyJson(res, 200, { ok: true, steered: true, sessionId, steer: done.steer });
+          if (done.ok) {
+            // 真人中途插过话（会话协作：这一轮的汇报标 driver="user"）
+            liveSame.userTouched = true;
+            return replyJson(res, 200, { ok: true, steered: true, sessionId, steer: done.steer });
+          }
           // 这一轮还在挂载会话、没到能收消息的那一步（或正在被停下）：改成排队，别把话丢了
           queue = true;
         }
@@ -286,6 +251,8 @@ export async function runAgyChat(req, res, {
     userAtts: internalWake ? [] : userAtts,
     internalWake: Boolean(internalWake),
     backgroundWake: Boolean(internalWake),
+    // 会话协作：内核发起的轮原样挂它给的 family；后台兜底唤醒标成自动续（不算「用户在聊」）；用户自己发起的轮没有
+    family: internalWake ? { origin: { kind: 'auto' } } : (family && typeof family === 'object' ? family : null),
     turnOrigin: client?.origin || null,
     deviceLink: '',
     events: [],
@@ -306,7 +273,7 @@ export async function runAgyChat(req, res, {
 
   const settings = loadAgySettings(ctx?.agyDir);
   const savedMeta = sessionId ? getSessionMeta(ctx?.agyDir, sessionId) : null;
-  const workDir = savedMeta?.cwd || cwd || settings.defaultCwd || ctx?.cwd || process.cwd();
+  const workDir = turnWorkDir(ctx, { savedMeta, cwd, settings });
   const effectiveProjectId = savedMeta?.projectId || projectId || null;
   gen.cwd = workDir;
   gen.projectId = effectiveProjectId;
@@ -330,13 +297,16 @@ export async function runAgyChat(req, res, {
   };
   const turnUserImages = !internalWake ? extractUserImageAtts(attachments, userAtts) : [];
   let savedTurnMedia = false;
-  const { mcpServers, systemPromptAppend: effectiveSystemPrompt, toolingSig } = buildAgySessionTooling({
+  // 共用记忆：这个空间第一次有轮开工 → 建记忆目录与骨架（只挂载 / 只看历史不建；空间外什么都不做）
+  agyMemoryTurnStart(ctx, workDir);
+  // mountDirs：这次挂载交给 agy 的附加目录（协作空间的记忆目录在工作目录外时多一个）；会话元数据里记的仍是 additionalDirectories
+  const { mcpServers, systemPromptAppend: effectiveSystemPrompt, toolingSig, additionalDirectories: mountDirs } = buildAgySessionTooling({
     ctx, settings, cwd: workDir, additionalDirectories,
   });
   let mountedSid = null;
   let sawMultiAgentTool = false;
   // 成员的进程：盯着守卫是不是真的在把关，没在就当场停（guard/liveness.mjs）
-  let guardWatch = isAgyTenant(ctx) && guardLivenessOn() ? makeGuardWatch(ctx.key) : null;
+  let guardWatch = isAgyTenant(ctx) && guardLivenessOn() ? makeGuardWatch(ctx.key, { onUnhooked: (name) => warnSearchHookBypassed(ctx, name) }) : null;
   let guardTripped = false;
   // 这一轮收尾时替 agy 等自带生图子代理的回报，到了就续接；其余多代理交给 subagent-monitor.mjs 持续跟踪
   const background = makeBackgroundWaiter({
@@ -364,6 +334,25 @@ export async function runAgyChat(req, res, {
   };
   // 续聊：一开跑别的设备就该看到；新会话要等 onSession 拿到 id
   if (sessionId) publishAgyRun(ctx, gen);
+  // 开工钩子（会话协作：内核发起的轮告诉父会话那边「它开工了」）：有会话 id 时调一次，新会话等 onSession
+  let startHooked = false;
+  const turnStarted = () => {
+    if (startHooked || !gen.sessionId) return;
+    startHooked = true;
+    // 会话协作：新主轮开工，后台封顶的起算时刻清零（subagent-monitor.mjs）
+    try { noteMainTurnStarted(ctx?.key || 'admin', gen.sessionId); } catch {}
+    runAgyTurnStartHooks(ctx, gen);
+  };
+  turnStarted();
+  // 「先问我」（会话协作）：协作空间里按空间的设置，空间外恒为 true——开会话、发消息照旧弹审批卡（acp/client.mjs）
+  // collabStrict：这个文件夹在协作空间里、且开着「先问我」——派活 / 发消息一定上卡，完全放行也不越过，且不给「始终允许」（整分支审查 M2）
+  let collabAskFirst = true;
+  let collabStrict = false;
+  try {
+    const pol = collabPolicy(ctx, workDir, 'agy');
+    collabAskFirst = pol?.askFirst !== false;
+    collabStrict = !!(pol?.on && pol?.askFirst);
+  } catch {}
 
   // 这个会话连哪台电脑（device_* 工具的默认目标）：已经选过的不动；没选过时——新会话用设备芯片里的选择，
   // 其次是发起这条消息的那台桌面客户端（同 Claude：从哪台电脑发起就连哪台，之后从手机接着聊也还是它）。
@@ -402,6 +391,7 @@ export async function runAgyChat(req, res, {
   const turnEv = agyTurnEvents(ctx, gen, { model: desiredConfig.model || '', message: internalWake ? '' : message, isNew: !sessionId, wake: !!internalWake });
   turnEv.start();
 
+  let endHooked = false;   // 轮末钩子（runAgyTurnEndHooks）只调一次：正常收尾调过，出错分支就不再调
   try {
     const result = await acp.runPrompt({
       sessionId,
@@ -409,7 +399,7 @@ export async function runAgyChat(req, res, {
       promptBlocks: planPrompt,
       mcpServers,
       systemPromptAppend: effectiveSystemPrompt,
-      additionalDirectories,
+      additionalDirectories: mountDirs || additionalDirectories,
       desiredConfig,
       toolingSig,
       signal: abort.signal,
@@ -417,6 +407,8 @@ export async function runAgyChat(req, res, {
       permissionTimeoutMs: 0,
       // 插件的审批策略（agents 含 'agy'）：先问它再走自动放行 / 审批卡；后台唤醒的轮没人在，策略要用户批的按拒绝
       permissionPolicy: makeAgyPermissionPolicy(ctx, gen, { cwd: workDir, unattended: !!internalWake }),
+      collabAskFirst,
+      collabStrict,
       questionTimeoutMs: questionTimeoutMs(ctx),
       onIdle: background.onIdle,
       onSession: (snapshot) => {
@@ -446,6 +438,7 @@ export async function runAgyChat(req, res, {
         });
         if (turnUserImages.length) savedTurnMedia = true;
         turnEv.note({ model: summary.model });
+        if (summary.model) gen.collabModel = summary.model;   // 协作在跑表（collab.mjs）
         send({
           type: 'session',
           sessionId: sid,
@@ -458,6 +451,9 @@ export async function runAgyChat(req, res, {
           tier: snapshot.tier || null,
         });
         publishAgyRun(ctx, gen);
+        // 会话协作的 spawn 等的就是这个 id（只调一次）；之后才是开工钩子——父子关系已经登记好了
+        if (onSessionCb) { const cb = onSessionCb; onSessionCb = null; try { cb(sid); } catch (e) { console.error('[agy] onSession 回调出错：', e?.message || e); } }
+        turnStarted();
       },
       onEvent: (evt) => {
         if (evt.type === 'title' && mountedSid) {
@@ -488,6 +484,14 @@ export async function runAgyChat(req, res, {
           try { abort.abort(); } catch {}
           tripTenantGuard(ctx, `工具 ${evt.tool?.name || evt.tool?.title || ''} 执行完了，守卫却没被问过`);
         }
+        // 协作在跑表的「最近一步」：思考 / 生成回复只在换类时记，工具按标题记、另带结构化的 { act, obj }
+        if (evt.type === 'thinking') recordStep(gen, 'think', null, ctx?.key);
+        else if (evt.type === 'text') recordStep(gen, 'write', null, ctx?.key);
+        else if (evt.type === 'tool' && evt.tool) recordStep(gen, 'tool', evt.tool.title || evt.tool.name, ctx?.key, agyStepMeta(evt.tool));
+        else if (evt.type === 'config' && evt.model) gen.collabModel = evt.model;
+        // 共用记忆的即时回执：编辑类工具调用完成（fs 帧只在 completed 时出）的那一刻报，内核当场算内容哈希（collab-memory.mjs）。
+        // onEvent 只收这一轮在跑时的活更新，挂载 / 看历史时的重放到不了这里
+        if (evt.type === 'fs' && evt.path) { try { noteAgyToolWrite(ctx, gen, evt.path); } catch {} }
         send(evt);
       },
       onPermission: (perm) => {
@@ -533,6 +537,7 @@ export async function runAgyChat(req, res, {
     });
 
     const convId = mountedSid || result.sessionId || null;
+    endHooked = true;
     runAgyTurnEndHooks(ctx, gen, { status: result.status || 'completed', text: result.text || '' });
     // 本轮用时与 token（输出 + 思考）：给消息底部状态栏；记进会话元数据，重新打开时最后一轮也能显示
     const elapsedMs = Math.max(0, Date.now() - (gen.startedAt || Date.now()));
@@ -645,6 +650,8 @@ export async function runAgyChat(req, res, {
     });
     noticeAgyEnd(ctx, gen, { kind: 'error', text: errMsg });
     turnEv.end({ ok: false, error: errMsg });
+    // 出错的轮也要收工（会话协作补送汇报、父会话等子会话收工都靠它）；上面已调过的不再调
+    if (!endHooked) { endHooked = true; try { runAgyTurnEndHooks(ctx, gen, { status: 'failed', text: '' }); } catch {} }
   } finally {
     // 兜底：上面各分支都已发过就什么也不做
     turnEv.end({ ok: false, stopped: abort.signal.aborted });

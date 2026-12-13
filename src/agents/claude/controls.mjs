@@ -72,10 +72,15 @@ function hardStop(run) {
   return true;
 }
 
+// 启动参数里的档位与 Ultracode，归一成可比较的样子（claudeEffortOptions 的产物 → { effort, ultra }）。
+export function effortKey(opts) {
+  return { effort: (opts && opts.effort) || null, ultra: !!(opts && opts.settings && opts.settings.ultracode) };
+}
+
 // 挂起接力：挂起中（模型已停笔、后台任务在跑）同会话又来一条消息 → 上一轮按正常定局收尾
 //（done + 附件卡、台账结清），新消息推进同一个 CLI 的输入流开新一轮；gen 换新，后台任务、
 // 权限通道、封顶计时都原样延续。返回 false = 不接（这一轮并没在挂起），调用方照旧顶掉重开。
-async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin: npin, source: nsrc, model: nmodel, chatPrefs: nprefs, origin: norigin, client: nclient, family: nfam, permMode: nmode, permPolicy: npolicy, limitReplay: nreplay, auto: nauto }) {
+async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin: npin, source: nsrc, model: nmodel, effortOpts: neff, chatPrefs: nprefs, origin: norigin, client: nclient, family: nfam, permMode: nmode, permPolicy: npolicy, limitReplay: nreplay, auto: nauto }) {
   const { ctx, permPolicy, modelFor, billTo, turnInput } = run.plan;
   // 软停止刚打断这一轮、result 还没回（停止键 / 插话「立即打断」之后紧跟着发来的这条）：等它定局——
   // 转入挂起就照常接力（后台任务照跑），收尾了就回 false 走普通新一轮。以前这里直接回 false，
@@ -136,6 +141,7 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   run.doneEmitted = false;
   run.interimResult = null;
   run.turnOut = 0; run.turnThink = 0;
+  if (run.rate) run.rate.resetTurn();
   run.authFailed = false;
   run.turnRejection = null; run.limitFrame = null;
   run.compactAwait = ''; run.compactSeen = false;
@@ -150,9 +156,25 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   if (nreplay) run.limitReplay = nreplay;
   announceStart(run);
   if (nprefs && run.gen.sessionId) { try { recordChatPrefs(ctx, run.gen.sessionId, nprefs); } catch {} }
-  // 选择器换了模型：同一进程里 setModel（effort / fast 这类启动参数本轮沿用，下一次新开进程才生效）。
-  if (nmodel && nmodel !== run.runModel) {
+  // 选择器换了模型：同一进程里 setModel（fast 这类启动参数本轮沿用，下一次新开进程才生效）。
+  const modelSwitched = !!nmodel && nmodel !== run.runModel;
+  if (modelSwitched) {
     try { await run.q.setModel(modelFor(nmodel)); run.runModel = nmodel; } catch (e) { console.log('[claude] handoff setModel failed:', e && e.message); }
+  }
+  // 档位 / Ultracode 也跟着这条消息走。它们是 spawn 参数，接力进同一个进程时以前一律沿用旧的；setModel 还会把档位
+  // 重置成新模型的默认档——12-09 实例：一个常年挂着后台任务的会话，Fable·High 起的进程里切到 Opus 5.5，此后每条消息
+  // 都接力进同一进程，API 请求一直是 Opus 的默认 medium，选了 xhigh / Ultracode 也没生效（芯片只能点线标「实际 Medium」）。
+  // 用 applyFlagSettings 在本轮开跑前补上：effortLevel null = 回到模型默认档；ultracode 键总带上——只改档位不带它，CLI 会顺手把 Ultracode 关掉。
+  // 自定义 API 模型不在这里改：它的档位由代理按档位表写，CLI 那一档只是记号（plan.mjs levelForTier），照旧等下一次冷起。
+  if (neff && !isCustomModelId(run.runModel)) {
+    const want = effortKey(neff);
+    const had = run.runEffort || {};
+    if (modelSwitched || want.effort !== had.effort || want.ultra !== had.ultra) {
+      try {
+        await run.q.applyFlagSettings({ effortLevel: want.effort, ultracode: want.ultra, ...(want.ultra ? { enableWorkflows: true } : {}) });
+        run.runEffort = want;
+      } catch (e) { console.log('[claude] handoff applyFlagSettings(effort) failed:', e && e.message); }
+    }
   }
   // 后台子 agent 还在等的审批卡：重发进新一轮的缓冲、待回答点重新亮（retireTurn 刚把旧轮的清掉）
   if (run.permGate) run.permGate.rehome();

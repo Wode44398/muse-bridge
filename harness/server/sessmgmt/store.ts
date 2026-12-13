@@ -15,8 +15,9 @@ export interface SessionFlags {
   archivedBy?: "user" | "inactive";
   // 手动取消归档的时刻：取消过的不再被自动归档（与 Claude 同）
   unarchivedAt?: number;
-  // 当前标题的出处：user = 用户改过（AI 不再覆盖），ai = AI 起的
-  titleBy?: "user" | "ai";
+  // 当前标题的出处：user = 用户改过（AI 不再覆盖），ai = AI 起的，
+  // family = 派活时起的（被别的会话派活开出来的会话，session-family.ts 开它时记；首轮之后 AI 不再覆盖，用户改名照样变成 user）
+  titleBy?: "user" | "ai" | "family";
   // AI 起标题试过几次（失败两次就不再试，回退原来的首句标题）
   titleTries?: number;
 }

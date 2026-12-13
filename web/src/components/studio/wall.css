@@ -132,6 +132,15 @@
 .studio-root .sw-aplay .sd-mk { width: 24px; height: 24px; color: var(--sd-text); }
 .studio-root .sw-aplay:active:not(:disabled) { transform: scale(.9); }
 .studio-root .sw-aplay:disabled { background: var(--sd-w-soft); color: var(--sd-text3); cursor: default; }
+/* 按了播放、数据还没到：键外一圈细弧在转（键里仍是暂停，点了照样停） */
+.studio-root .sw-aplay { position: relative; }
+.studio-root .sw-aplay.wait::after {
+  content: ''; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
+  border: 1.5px solid transparent; border-top-color: var(--sd-text2); border-right-color: var(--sd-text2);
+  animation: swBuf 900ms linear infinite;
+}
+@keyframes swBuf { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .studio-root .sw-aplay.wait::after { animation-duration: 2.4s; } }
 .studio-root .sw-amain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .studio-root .sw-atext {
   font-size: var(--sd-fs-base); line-height: 1.45; color: var(--sd-text); cursor: pointer;

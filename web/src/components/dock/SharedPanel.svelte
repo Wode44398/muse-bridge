@@ -14,7 +14,7 @@
 
   // files = 外壳算好的文件卡挂载参数（{ key, ws, rel, open, home }；null = 此刻挂不了，见下面的说明文案）
   // theme = 宿主自有明暗档（''＝跟全站）；snap = 快照访客（只读浏览器、访客版文件页）
-  let { host, view, wide = false, snap = false, theme = '', files = null, onExitFiles = null } = $props();
+  let { host, view, wide = false, snap = false, theme = '', files = null, active = true, onExitFiles = null } = $props();
   const st = $derived(host.state);
   const rootName = $derived(files?.ws ? (files.ws.split(/[\\/]/).filter(Boolean).pop() || '') : '');
   // 文件页里开预览用哪个查看器实例：缺省实例（'dock'）由文件页自己按「是不是内嵌」推出来，不用传
@@ -26,8 +26,8 @@
   {@const w = workbenchByKey(view)}
   {#if w}<PluginWorkbench {w} {host} />{:else}<div class="wb-wait">{t('这个插件页面不在了（插件被关掉或卸载了）')}</div>{/if}
 {:else if view === 'memory'}
-  <!-- 记忆按工作目录找记忆库，不用等 meta -->
-  {#key st.ws}<MemoryPanel ws={st.ws} agent={host.memoryAgent} {theme} />{/key}
+  <!-- 记忆按工作目录找记忆库，不用等 meta；没有自己记忆库的宿主（Antigravity、Codex）传自己的 id，卡里只看共用记忆 -->
+  {#key st.ws}<MemoryPanel ws={st.ws} agent={host.memoryAgent || host.id} {theme} worktree={!!st.meta?.worktree} />{/key}
 {:else if view === 'files'}
   {#if files}
     {#key files.key}
@@ -48,8 +48,8 @@
 {:else}
   {#key st.ws}
     {#if view === 'review'}<ReviewPanel dockState={st} />
-    {:else if view === 'term'}<TermPanel dockState={st} />
-    {:else if view === 'browser'}{#key host.browserSession()}<BrowserPanel dockState={st} readonly={snap} />{/key}
+    {:else if view === 'term'}<TermPanel dockState={st} {active} />
+    {:else if view === 'browser'}{#key host.browserSession()}<BrowserPanel dockState={st} readonly={snap} {active} />{/key}
     {/if}
   {/key}
 {/if}

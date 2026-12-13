@@ -2,13 +2,15 @@
 //   · ProjectMemoryRead / Write / Delete：读写这个项目的共享记忆（projectMemoryRoot()/<项目对话>/，MEMORY.md 是索引）。
 //     协调者没有写文件工具、讨论串的工作目录也不在记忆目录里，两边都经这三件读写同一份。项目 = projectIdFor(会话)。
 //     协调者那份按 read 判（不碰工作区；项目对话的权限档是讨论串的权限，不拦协调者），讨论串那份写 / 删按 write 判（同 Remember）。
-//   · 协调者的 Bash：只放行一条只读的 git / gh 查询（readonly-shell.ts 的判法），放行时改写成 git --no-optional-locks、不许挂后台，
+//   · 协调者的 Bash：只放行一条只读的 git / gh 查询（readonly-shell.ts 的判法），放行时改写（git 补上关掉外部程序的 -c 与
+//     --no-optional-locks、出补丁的子命令补 --no-ext-diff --no-textconv）、不许挂后台，
 //     交给真 Bash 去跑（路径守卫、超时、输出截断都照旧）；拦下的不执行、不弹卡。
 //   · coordinatorToolTable：普通会话的工具表 → 协调者的（只读的看 / 查 / 问 / 计划 / 图表 + 会话工具 + 项目记忆 + 只读 Bash）。
 import type { Tool, ToolEffect, ToolRunResult } from "./types.ts";
 import { fail } from "./types.ts";
 import { bashTool } from "./bash.ts";
 import { READONLY_DENY_HINT, readonlyCommandVerdict } from "./readonly-shell.ts";
+import { shell } from "./bash/env.ts";
 import { SHOW_WIDGET, WIDGET_GUIDE } from "./visualize.ts";
 import { MEMORY_INDEX, memoryList, memoryRead, memoryWrite, projectIdFor } from "../project-mode.ts";
 import { noteListChanged } from "../session.ts";
@@ -114,8 +116,9 @@ export const threadMemoryTools = (): Tool[] => [memoryReadTool(), memoryWriteToo
 // ── 协调者的 Bash ─────────────────────────────────────────────────────────────
 const SYNC_TIMEOUT_MS = 120_000;
 
+// 判定要知道实际用哪种 shell 跑（bash/env.ts 的 shell：进程启动时探测一次、之后不变）：PowerShell 下只放行没有引号与特殊字符的命令
 function verdictOf(args: Record<string, unknown>) {
-  return readonlyCommandVerdict(typeof args.command === "string" ? args.command : "");
+  return readonlyCommandVerdict(typeof args.command === "string" ? args.command : "", shell.kind);
 }
 
 export const coordinatorBashTool: Tool = {
@@ -155,7 +158,17 @@ export const coordinatorBashTool: Tool = {
     if (!v.ok) return fail("blocked", `Not run: ${v.reason}. ${READONLY_DENY_HINT}`);
     const asked = Number(args.timeout);
     const timeout = Number.isFinite(asked) && asked > 0 ? Math.min(asked, SYNC_TIMEOUT_MS) : SYNC_TIMEOUT_MS;
-    return bashTool.run({ command: v.command, timeout }, ctx);
+    const r = await bashTool.run({ command: v.command, timeout }, ctx);
+    if (!v.patched) return r;
+    // 改写过的 git 命令很长：界面上那一行摘要换回模型写的原命令（模型看到的结果正文就是命令输出，不受改写影响）
+    // （bash 的摘要截前 60 字、后台任务的截前 50 字：两种截法都换）
+    const original = String(args.command ?? "").trim();
+    let summary = typeof r.summary === "string" ? r.summary : "";
+    for (const n of [60, 50]) {
+      const cut = (c: string) => `${c.slice(0, n)}${c.length > n ? "…" : ""}`;
+      if (summary.includes(cut(v.command))) summary = summary.replace(cut(v.command), cut(original));
+    }
+    return { ...r, summary };
   },
 };
 

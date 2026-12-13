@@ -1,24 +1,31 @@
 <script>
-  // 开口仪表弹层的下半：上下文窗口（仪表中间的数字）+ 额度各桶（仪表画最吃紧那一组：周限 = 环的填充段、
-  // 5 小时 = 指示点；这两行标题前各带一枚小图例，对得上仪表上的哪一笔）。
+  // 开口仪表弹层的下半：上下文窗口（仪表中间的数字）+ 当前所选模型所属分组的额度桶（周限 = 环的填充段、
+  // 5 小时 = 指示点；这两行标题前各带一枚小图例，对得上仪表上的哪一笔；选 Gemini 不显 Claude 限额，反之同理，外接模型不显）。
   // 上半是运行模式五档（ModelSheet kind=mode），这里只出数据、不放按钮。
-  import { agy, refreshAgyQuota } from '../../lib/agy/store.svelte.js';
-  import { agyContextPct, quotaBuckets, gaugeQuota, fmtTokens, fmtResetIn, usageLevel } from '../../lib/agy/usage.js';
+  import { agy, fallbackAgyCaps, refreshAgyQuota } from '../../lib/agy/store.svelte.js';
+  import { groupModels } from '../../lib/agy/logic.js';
+  import { agyContextPct, quotaGroupOfModel, quotaBuckets, gaugeQuota, fmtTokens, fmtResetIn, usageLevel } from '../../lib/agy/usage.js';
   import { agyAccLabel, agyPlanPill } from '../../lib/agy/pool-logic.js';
   import { t } from '../../lib/i18n.js';
 
+  const activeModelId = $derived.by(() => {
+    const fb = fallbackAgyCaps();
+    return agy.model || groupModels(agy.configOptions, fb.models).current;
+  });
+  const targetGroup = $derived(quotaGroupOfModel(activeModelId));
   const ctxPct = $derived(agyContextPct(agy.contextUsage));
-  const buckets = $derived(quotaBuckets(agy.quota));
-  const gq = $derived(gaugeQuota(agy.quota));
+  const buckets = $derived(quotaBuckets(agy.quota, activeModelId));
+  const gq = $derived(gaugeQuota(agy.quota, activeModelId));
   const acct = $derived(agy.quota?.account || null);
   const acctTag = $derived(acct?.label ? [agyAccLabel(acct.label), agyPlanPill(acct.plan)].filter(Boolean).join(' · ') : '');
   const groups = $derived([...new Set(buckets.map((b) => b.group))]);
   const windowName = (b) => (b.window === '5h' ? t('5 小时') : b.window === 'weekly' ? t('每周') : b.window);
-  const mark = (b) => (!gq || buckets.length < 2 ? '' : b.id === gq.weekly?.id ? 'arc' : b.id === gq.fiveH?.id ? 'dot' : '');
+  const mark = (b) => (!gq ? '' : b.id === gq.weekly?.id ? 'arc' : b.id === gq.fiveH?.id ? 'dot' : '');
   let now = $state(Date.now());
 
   $effect(() => {
-    refreshAgyQuota({ force: true });
+    const model = activeModelId;
+    if (quotaGroupOfModel(model)) refreshAgyQuota({ force: true, model });
     const iv = setInterval(() => { now = Date.now(); }, 30_000);
     return () => clearInterval(iv);
   });
@@ -40,38 +47,42 @@
     {/if}
   </div>
 
-  <div class="us-sec">
-    <div class="us-head">
-      <span class="us-name">{t('额度')}</span>
-      {#if acctTag}<span class="us-acct">{acctTag}</span>{/if}
-    </div>
-    {#if buckets.length}
-      {#each groups as g (g)}
-        <div class="us-group">{g}</div>
-        {#each buckets.filter((b) => b.group === g) as b (b.id)}
-          <div class="us-row" class:tight={!!mark(b)}>
-            <div class="us-head">
-              <span class="us-label">
-                {#if mark(b) === 'arc'}
-                  <svg class="us-mark" viewBox="0 0 12 12" aria-label={t('仪表填充段')}><path d="M2.2 8.6A4.6 4.6 0 0 1 9.8 3.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-                {:else if mark(b) === 'dot'}
-                  <svg class="us-mark" viewBox="0 0 12 12" aria-label={t('仪表指示点')}><circle cx="6" cy="6" r="2.6" fill="currentColor" /></svg>
-                {/if}
-                {windowName(b)}
-                {#if b.resetAt}<span class="us-reset">· {fmtResetIn(b.resetAt, now)}</span>{/if}
-              </span>
-              <span class="us-val {usageLevel(b.usedPct)}">{Math.round(b.usedPct)}%</span>
+  {#if targetGroup}
+    <div class="us-sec">
+      <div class="us-head">
+        <span class="us-name">{t('额度')}</span>
+        {#if acctTag}<span class="us-acct">{acctTag}</span>{/if}
+      </div>
+      {#if buckets.length}
+        {#each groups as g (g)}
+          <div class="us-group">{g}</div>
+          {#each buckets.filter((b) => b.group === g) as b (b.id)}
+            <div class="us-row" class:tight={!!mark(b)}>
+              <div class="us-head">
+                <span class="us-label">
+                  {#if mark(b) === 'arc'}
+                    <svg class="us-mark" viewBox="0 0 12 12" aria-label={t('仪表填充段')}><path d="M2.2 8.6A4.6 4.6 0 0 1 9.8 3.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                  {:else if mark(b) === 'dot'}
+                    <svg class="us-mark" viewBox="0 0 12 12" aria-label={t('仪表指示点')}><circle cx="6" cy="6" r="2.6" fill="currentColor" /></svg>
+                  {/if}
+                  {windowName(b)}
+                  {#if b.resetAt}<span class="us-reset">· {fmtResetIn(b.resetAt, now)}</span>{/if}
+                </span>
+                <span class="us-val {usageLevel(b.usedPct)}">{Math.round(b.usedPct)}%</span>
+              </div>
+              <div class="us-bar {usageLevel(b.usedPct)}"><span style:width="{Math.max(b.usedPct, 1.5)}%"></span></div>
             </div>
-            <div class="us-bar {usageLevel(b.usedPct)}"><span style:width="{Math.max(b.usedPct, 1.5)}%"></span></div>
-          </div>
+          {/each}
         {/each}
-      {/each}
-    {:else if agy.quota?.error}
-      <div class="us-sub">{t('额度暂时取不到')}</div>
-    {:else}
-      <div class="us-sub">{t('正在读取…')}</div>
-    {/if}
-  </div>
+      {:else if agy.quota?.error}
+        <div class="us-sub">{t('额度暂时取不到')}</div>
+      {:else if Array.isArray(agy.quota?.buckets) && agy.quota.buckets.length > 0}
+        <div class="us-sub">{t('当前账号暂无该模型额度')}</div>
+      {:else}
+        <div class="us-sub">{t('正在读取…')}</div>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>

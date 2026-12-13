@@ -80,6 +80,23 @@ test('数学块没闭合整块扣住；行内 HTML / 实体 / 反斜杠', () => 
   assert.equal(repairInline('路径 C:\\'), '路径 C:');
 });
 
+test('行内：写头处被转义的强调符，连它的反斜杠一起扣住', () => {
+  assert.equal(repairInline('snake\\_'), 'snake');             // 以前剩一个悬空的反斜杠：先显示出来，下一个字到了又被转义吃掉
+  assert.equal(repairInline('snake\\_c'), 'snake\\_c');
+  assert.equal(repairInline('路径 C:\\a\\_'), '路径 C:\\a');
+  assert.equal(repairInline('2 \\*'), '2');
+  assert.equal(repairInline('*斜 a\\*'), '*斜 a*');            // 以前是 *斜 a\*：补上的闭合符被转义掉，斜体闪成字面星号
+  assert.equal(repairInline('**粗 x\\_'), '**粗 x**');
+  assert.equal(repairInline('~~删 p\\~'), '~~删 p~~');
+  assert.equal(repairInline('前文 **\\_'), '前文');            // 反斜杠扣掉后露出来的 ** 照旧扣住
+  assert.equal(repairInline('\\_\\_'), '');                    // \_\_init\_\_ 打到一半
+  assert.equal(repairInline('a\\\\_'), 'a\\\\');               // 两个反斜杠是一个转义的反斜杠，后面的 _ 才是强调符：只扣 _
+  assert.equal(repairInline('a\\\\\\_'), 'a\\\\');             // 三个：转义的反斜杠 + 转义的 _
+  assert.equal(repairInline('`a\\`_'), '`a\\`');               // 行内代码里的反斜杠不是转义
+  assert.equal(repairInline('a\\*', { emph: '*' }), 'a');      // 收窄口径下同理
+  assert.equal(repairInline('a\\_', { emph: '*' }), 'a\\_');   // 不认 _ 强调：不扣
+});
+
 test('splitCells：转义竖线不切', () => {
   assert.deepEqual(splitCells('| a | b\\|c |'), [' a ', ' b\\|c ']);
 });
@@ -111,11 +128,11 @@ console.log(x * 2);
 最后一段，English words and 中文混排，区间 90~95%，结束。`;
 
 // 逐字喂进去：每一步的可见文字都应是下一步的前缀（吐字引擎按可见字序号显形，前缀稳定 = 不回跳）。
-function sweep(fix) {
+function sweep(fix, text = SAMPLE) {
   let prev = '', bad = [];
-  for (let i = 1; i <= SAMPLE.length; i++) {
-    const v = visible(html(fix(SAMPLE.slice(0, i))));
-    if (!v.startsWith(prev)) bad.push({ i, at: JSON.stringify(SAMPLE.slice(Math.max(0, i - 12), i)), prev: prev.slice(-12), now: v.slice(-12) });
+  for (let i = 1; i <= text.length; i++) {
+    const v = visible(html(fix(text.slice(0, i))));
+    if (!v.startsWith(prev)) bad.push({ i, at: JSON.stringify(text.slice(Math.max(0, i - 12), i)), prev: prev.slice(-12), now: v.slice(-12) });
     prev = v;
   }
   return bad;
@@ -131,6 +148,23 @@ test('逐字前缀扫描：修补后可见文字单调增长（对照：不修�
     const t = tags(html(repairTail(SAMPLE.slice(0, i))));
     assert.ok(!t.includes('h1') && !t.includes('h3'), '不应闪出别级标题 @' + i);
   }
+});
+
+// 转义的强调符（\_ \* \~）出现在正文、斜体、粗体、删除线、列表里：写头经过它们时也不回跳
+const ESCAPED = [
+  '变量 snake\\_case 与 \\_\\_init\\_\\_，乘法 2 \\* 3，约 \\~5。',
+  '',
+  '*斜体里 a\\*b* 与 **粗体里 x\\_y**，还有 ~~删除里 p\\~q~~。',
+  '',
+  '- 列表项 my\\_file.py',
+  '- **粗 \\_x\\_** 收尾',
+].join('\n');
+
+test('逐字前缀扫描：转义的强调符经过写头时不回跳（对照：不修补会回跳）', () => {
+  assert.ok(sweep((s) => s, ESCAPED).length > 5, '对照组应该有回跳，否则样张没覆盖到');
+  const fixed = sweep(repairTail, ESCAPED);
+  assert.deepEqual(fixed, [], '修补后不应有回跳：' + JSON.stringify(fixed.slice(0, 5)));
+  assert.equal(visible(html(repairTail(ESCAPED))), visible(html(ESCAPED)));   // 走到头 = 原文渲染
 });
 
 test('可选口径（给语法更少的渲染器，如 dimensio）：不认的定界符 / 围栏 / 公式不补不扣，写头链接替身可换', () => {

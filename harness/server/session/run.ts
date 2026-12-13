@@ -1,7 +1,9 @@
 // 一轮的运行：发送回执、开跑、执行与收尾、轮后的记忆沉淀。
 import { clipMessage, lastAnswer, notifyBridge } from "../bridge-events.ts";
+import { collabTurnEnd, collabTurnStart } from "../bridge-collab.ts";
 import { prAfterTurn } from "../pr-bridge.ts";
-import { type FamilyOrigin, familyRunEnd, familyRunStart } from "../session-family.ts";
+import { type FamilyOrigin, familyRunEnd, familyRunOrigin, familyRunStart } from "../session-family.ts";
+import { collabMemoryLive, reportCollabMemoryWrites } from "../collab-memory.ts";
 import { jobNotifyRunEnd, jobNotifyRunStart } from "../job-notify.ts";
 import { settlePendingAgentCards } from "./subagents.ts";
 import { cancelIdleCompact, idleCompactRunEnd } from "../idle-compact.ts";
@@ -232,6 +234,8 @@ export function startRun(
     sessionId: session.id, model: session.cfg?.model ?? "", provider: session.cfg?.provider ?? "",
     kind: opts.resume ? "resume" : opts.goal ? "goal" : opts.event ? "event" : opts.routine ? "routine" : "chat", isNew: !(session.state?.messages.length), message: clipMessage(message),
   });
+  // 给 bridge 的跨 agent 协作在跑表：开工（带这一轮开头那句，见 bridge-collab.ts）
+  collabTurnStart(session, message, opts.resume ? "resume" : opts.goal ? "goal" : opts.event ? "event" : opts.routine ? "routine" : "chat");
   // Pre-existing gap fixed: without this, tools never saw the abort signal —
   // stopping a session left running Bash children / fetches / walks alive.
   session.state.ctx.signal = abort.signal;
@@ -288,6 +292,10 @@ async function executeRun(
   ownUserMsg: Msg | null = null,
 ): Promise<void> {
   const state = session.state!;
+  // 第 5 期复核三：共用记忆的即时回执——工具完成的那一刻报（agent/loop.ts → AgentState.ownEditSink；子 agent 转给这一个）。
+  // 来源在开跑时取定（familyRunStart 已经记下这一轮是谁发起的）；轮末据 delivered 只补报没送到的（collab-memory.ts collabMemoryLive）
+  const liveMemory = collabMemoryLive(session.id, session.cfg?.workspace ?? workspaceRoot(), familyRunOrigin(session.id));
+  state.ownEditSink = liveMemory.sink;
   const runMsgStart = state.messages.length; // bridge 插件的 turn.end 只取这一轮里的回答
   // P9（K22）：这一轮开跑时的检查点——收尾时给它补结束快照（回滚前据此分出外部改动）
   let runCheckpoint: { n: number; ws: string } | null = null;
@@ -459,6 +467,12 @@ async function executeRun(
       pending.resolve({ approved: false, note: "run ended", unanswered: true });
     }
     session.pendingPlans.clear();
+    // 给 bridge 的跨 agent 协作在跑表：这一轮的结局随下面收工那条回报一起带过去（bridge 的「最近结局」，见 bridge-collab.ts）
+    collabTurnEnd(session, {
+      kind: outcome.kind, aborted: abort.signal.aborted,
+      summary: outcome.kind === "error" ? String((outcome as { summary?: string }).summary ?? "") : "",
+      answer: outcome.kind === "done" && !abort.signal.aborted ? lastAnswer(state.messages, runMsgStart) : "",
+    });
     noteSessionStatus(session); // P8：全局通道——收尾（在跑与等人都清了）
     state.ctx.askUser = undefined;
     state.ctx.requestPermission = undefined;
@@ -520,6 +534,16 @@ async function executeRun(
     jobNotifyRunEnd(session);
     // 后台子 agent 在发起它的那条 tool_result 落进转录之前就结束了：卡片记录这时补上（session/subagents.ts）
     settlePendingAgentCards(session);
+    // 第 5 期：这一轮【工具自己】改过 / 新建的文件里落在协作空间共用记忆目录里的，回报给 bridge 记署名（collab-memory.ts；发了就不管）。
+    // 只用 ownEdits ∪ createdFiles：editedFiles 里还并着影子 git 看到的整个工作区的改动（别家这一轮里写的也在内），不能算成 dimensio 写的。
+    // 复核三起这只是补报：工具完成那一刻已经即时报过、送到了的（liveMemory.delivered）不再报；先等还在路上的即时回执落定（不 await：
+    // 收尾的先后不动，补报本来就是发了不管）。名单与来源在这里取定——排在 familyRunEnd 之前：要读这一轮是谁发起的（它收尾时就清掉了）
+    {
+      const endFiles = [...state.ownEdits, ...state.createdFiles];
+      const endOrigin = familyRunOrigin(session.id);
+      const ws = session.cfg?.workspace ?? workspaceRoot();
+      void liveMemory.settle().then(() => reportCollabMemoryWrites(session.id, ws, endFiles, endOrigin, liveMemory.delivered));
+    }
     // 会话协作：子会话这一轮收工 → 给父会话汇报、该唤醒的唤醒；没送进模型的会话消息收回收件箱（session-family.ts）
     familyRunEnd(session, {
       outcome: outcome.kind,

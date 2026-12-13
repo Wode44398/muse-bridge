@@ -65,7 +65,7 @@
   );
   const title = $derived(
     !isPerm
-      ? (tr(q?.header) || t('Codex 想问你'))
+      ? (tr(q?.header) || t('Codex 的提问'))
       : pv.kind === 'command' ? t('允许 Codex 运行这条命令吗？')
         : pv.kind === 'edit' ? t('允许 Codex 修改这些文件吗？')
           : (tr(ask?.title) || t('允许 Codex 继续吗？')),
@@ -243,11 +243,11 @@
 
   {#if isPerm && pv.kind === 'command'}
     <div class="ask-cmd sq">
-      <span class="pfx">$</span><span class="c">{cmd}</span>
+      <span class="pfx">$</span><span class="c sel-text">{cmd}</span>
       <button type="button" class="ibtn sm" title={copied ? t('已复制') : t('复制命令')} aria-label={t('复制命令')} onclick={copy}><Icon name={copied ? 'check' : 'copy'} /></button>
     </div>
   {:else if isPerm && pv.kind === 'edit'}
-    <div class="ask-diff sq">
+    <div class="ask-diff sq sel-text">
       {#each files as f (f.path)}
         <div class="df-hd"><span class="p mono">{f.path}</span><span class="s"><span class="a">+{f.a}</span> <span class="d">−{f.d}</span></span></div>
         {#if f.view.lines.length}
@@ -259,14 +259,14 @@
       {#if pv.more}<div class="df-more">{t('还有 {n} 个文件', { n: pv.more })}</div>{/if}
     </div>
   {:else if isPerm && fields.length}
-    <div class="ask-kv sq">
+    <div class="ask-kv sq sel-text">
       {#each fields as [k, v], i (i)}<div class="kv"><span class="k mono">{k}</span><span class="v mono">{v}</span></div>{/each}
     </div>
   {/if}
 
   {#if isPerm}
     {#if ask.reason || cwd || (ask.description && pv.kind !== 'command')}
-      <p class="ask-why">
+      <p class="ask-why sel-text">
         {#if ask.reason}{tr(ask.reason)}{:else if ask.description && pv.kind !== 'command'}{tr(ask.description)}{/if}
         {#if cwd && cwd !== '.'}<span class="dim">{ask.reason ? ' · ' : ''}{runIn[0]}</span><span class="mono">{cwd}/</span><span class="dim">{runIn[1] || ''}</span>{:else if cwd === '.'}<span class="dim">{ask.reason ? ' · ' : ''}{t('在项目根目录运行')}</span>{/if}
       </p>
@@ -274,7 +274,7 @@
       <div class="gap"></div>
     {/if}
   {:else}
-    <p class="ask-why">
+    <p class="ask-why sel-text">
       {tr(q?.question) || tr(ask.message) || ''}
       {#if ask.url}<a class="ask-url" href={ask.url} target="_blank" rel="noopener noreferrer">{t('打开链接')}</a>{/if}
     </p>
@@ -331,7 +331,7 @@
     </div>
   {/if}
 
-  {#if err}<p class="ask-err" role="alert"><Icon name="warn" size={14} />{err}</p>{/if}
+  {#if err}<p class="ask-err sel-text" role="alert"><Icon name="warn" size={14} />{err}</p>{/if}
 {/if}
 
 <style>

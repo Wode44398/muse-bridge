@@ -75,18 +75,29 @@ export function readAgentTranscript(file, { from = 0 } = {}) {
   const start = Number.isFinite(from) && from > 0 && from <= size ? Math.floor(from) : 0;
   const delta = start > 0;
   if (size - start > MAX_BYTES) throw Object.assign(new Error('too large'), { status: 413 });
-  if (delta && start === size) return { entries: [], model: '', prompt: '', mtime, size, offset: size, delta };
+  if (delta && start === size) return { entries: [], model: '', effort: '', prompt: '', mtime, size, offset: size, delta };
   const buf = Buffer.alloc(size - start);
   const fd = openSync(file, 'r');
   try { readSync(fd, buf, 0, buf.length, start); } finally { closeSync(fd); }
   const nl = buf.lastIndexOf(0x0a);
   const used = nl < 0 ? 0 : nl + 1;
   const entries = [];
-  let model = '', prompt = '', promptDone = delta;
+  let model = '', reqModel = '', effort = '', prompt = '', promptDone = delta;
   for (const line of buf.subarray(0, used).toString('utf8').split('\n')) {
     if (!line.trim()) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
-    if (!o || !o.message) continue;
+    if (!o) continue;
+    if (o.type === 'api-request') {
+      const p = o.params;
+      if (p && typeof p === 'object') {
+        const ef = p.output_config && p.output_config.effort;
+        if (!effort && typeof ef === 'string' && ef.trim()) effort = ef.trim().toLowerCase();
+        const pm = p.model;
+        if (!reqModel && typeof pm === 'string' && pm && !pm.startsWith('<') && !/^auto:/i.test(pm)) reqModel = pm.slice(0, 120);
+      }
+      continue;
+    }
+    if (!o.message) continue;
     if (o.type === 'user') {
       // prompt = 开头那串连续 user 记录里的最后一条正文（CLI readWorkflowAgentTranscript 同款：前面几条可能是
       //「user request」「assistant context」这类转述框，最后一条才是这个 agent 的任务）；第一条 assistant 之后不再改
@@ -95,7 +106,7 @@ export function readAgentTranscript(file, { from = 0 } = {}) {
     }
     if (o.type !== 'assistant') continue;
     promptDone = true;
-    if (!model && o.message.model) model = String(o.message.model);
+    if (!model && o.message.model && !String(o.message.model).startsWith('<')) model = String(o.message.model).slice(0, 120);
     const content = Array.isArray(o.message.content) ? o.message.content : [];
     for (const b of content) {
       if (!b) continue;
@@ -103,7 +114,7 @@ export function readAgentTranscript(file, { from = 0 } = {}) {
       else if (b.type === 'tool_use') pushEntry(entries, { kind: 'tools', tools: [{ name: b.name || '', summary: toolSummary(b.name, b.input || {}) }] });
     }
   }
-  return { entries, model, prompt, mtime, size, offset: start + used, delta };
+  return { entries, model: model || reqModel, effort, prompt, mtime, size, offset: start + used, delta };
 }
 
 export function registerClaudeTaskRoutes(router, { identify }) {
@@ -131,11 +142,18 @@ export function registerClaudeTaskRoutes(router, { identify }) {
     if (!data) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
     let meta = null;
     if (!data.delta) { try { meta = JSON.parse(readFileSync(loc.meta, 'utf8')); } catch {} }
+    const metaModel = meta && typeof meta.model === 'string' ? meta.model.trim().slice(0, 120) : '';
+    const metaEffort = meta && typeof meta.effort === 'string' ? meta.effort.trim().toLowerCase() : '';
+    const outModel = metaModel.startsWith('custom:')
+      ? metaModel
+      : (data.model || (metaModel && !/^(?:default|inherit)$/i.test(metaModel) ? metaModel : ''));
+    const outEffort = data.effort || metaEffort;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       sessionId: sid, agentId, ...data,
+      model: outModel, effort: outEffort,
       meta: meta && typeof meta === 'object'
-        ? { agentType: String(meta.agentType || ''), description: String(meta.description || ''), toolUseId: String(meta.toolUseId || ''), spawnDepth: Number(meta.spawnDepth) || 0 }
+        ? { agentType: String(meta.agentType || ''), description: String(meta.description || ''), toolUseId: String(meta.toolUseId || ''), spawnDepth: Number(meta.spawnDepth) || 0, model: metaModel, effort: metaEffort }
         : null,
     }));
   });

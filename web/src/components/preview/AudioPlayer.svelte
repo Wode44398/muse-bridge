@@ -9,7 +9,7 @@
   //   · 切到后台不暂停（后台播放）；音量 / 静音 / 倍速与视频共用一份全局偏好。
   // 外框契约：标题栏、⋮ 菜单（下载等）由外框给；这里声明快捷键、文件信息；倍速菜单走 viewer.openMenu。
   import { onDestroy, untrack, tick } from 'svelte';
-  import { getBlob } from '../../lib/mediaCache.js';
+  import { dropBlob, getBlob } from '../../lib/mediaCache.js';
   import { mediaFallbackUrl } from '../../lib/server.js';
   import { pointer } from '../../lib/layout.svelte.js';
   import { t, tc } from '../../lib/i18n.js';
@@ -47,7 +47,7 @@
   let loop = $state(false);
   const persist = () => saveAvPrefs(LS, { volume, muted, rate: baseRate });
   const resume = resumeStore(LS);
-  const rkey = () => item.cacheKey || item.key;
+  const rkey = () => item.resumeKey || item.cacheKey || item.key;   // 续播位置不随文件版本变（cacheKey 带版本）
 
   // —— 标签 / 封面 / 波形 ——
   const srv = () => item.saveTarget?.origin === 'cloud' && !!item.saveTarget?.rel && !nativeLocLocalOnly(item.saveTarget.nativeLocation);
@@ -187,6 +187,8 @@
     pendingSeek = at > 0.1 ? at : -1;
     let blob = null;
     try { blob = item.cacheKey ? await getBlob(item.cacheKey) : null; } catch {}
+    // 文件被同名替换过（大小对不上）：丢掉旧缓存走流式
+    if (blob && Number.isFinite(item.size) && item.size > 0 && blob.size !== item.size) { dropBlob(item.cacheKey); blob = null; }
     if (dead) return;
     if (blob) { const o = URL.createObjectURL(blob); revoke = () => { try { URL.revokeObjectURL(o); } catch {} }; srcCached = true; src = o; }
     else { srcCached = false; src = item.url; }

@@ -102,7 +102,6 @@ export function copyText(text, label) {
 // ── 引用回复：引文飞进这个分页的输入栏，落地时以 Markdown 引用插在最前面，光标停在下面 ──
 // 只在这个分页自己的根节点里找输入栏（各分页常驻在同一文档里，别跨页找到别人的）；其他分页没有对话输入栏，不给引用
 export function composerFor(D, el, skin) {
-  if (skin === 'codex') return D.doc.getElementById('prompt-textarea');
   if (skin === 'bridge') return null;
   const root = pageRootOf(el, skin);
   if (!root || root === el.ownerDocument.body) return null;

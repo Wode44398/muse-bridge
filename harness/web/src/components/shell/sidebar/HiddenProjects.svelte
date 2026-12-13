@@ -5,6 +5,7 @@
   import { collapse } from "../../../lib/motion.ts";
   import Icon from "../../ui/Icon.svelte";
   import { t, tc } from "../../../lib/i18n.ts";
+  import { fadeOverflow } from "../../../lib/fade-overflow.ts"; // 项目名放不下：右缘渐隐，不出省略号
 
   let { projects, open = $bindable() }: { projects: ProjectMeta[]; open: boolean } = $props();
 
@@ -25,7 +26,7 @@
     <div transition:collapse>
       {#each projects as project (project.id)}
         <div class="hidden-row">
-          <span class="hidden-name" title={project.path}>{project.name}</span>
+          <span class="hidden-name" title={project.path} use:fadeOverflow>{project.name}</span>
           <button class="restore" onclick={() => restoreProject(project)}>{tc("dimensio", "恢复")}</button>
         </div>
       {/each}
@@ -73,17 +74,18 @@
     height: 32px;
     padding: 0 6px 0 35px;
   }
+  /* 项目名放不下时右缘渐隐，停在「恢复」那块底色前 4px */
   .hidden-name {
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--fs-md);
     color: var(--text2);
   }
   .restore {
     flex: none;
+    margin-left: -4px;
     padding: 4px 10px;
     border-radius: var(--r-pill);
     font-size: var(--fs-sm);

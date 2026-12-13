@@ -63,7 +63,7 @@ export default {
   '完全信任': 'Full trust',
   '完全信任用户': 'Full trust user',   // 设置页「账户」里自己的身份（Settings.svelte / SettingsDesktop.svelte）
   '待确认': 'Review',
-  '改名「完全信任」之前开的，等你确认': 'Created before the Full trust rename. Waiting for you to confirm.',
+  '在改名为「完全信任」之前开通，待确认': 'Granted before the Full trust rename. Awaiting confirmation.',
   '账号 id：{id}': 'Account ID: {id}',
   '＋ 完全信任邀请码': '＋ Full trust invite',
   '完全信任档有命令行、终端和浏览器，跑在服务端同一个系统账户下：能读到服务器上所有人的对话、文件和全部凭据（号池令牌、各家 API Key），等同管理员。只给你完全信任的人。':

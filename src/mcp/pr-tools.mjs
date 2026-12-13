@@ -121,7 +121,7 @@ export const makePrMcp = ({ getGen, ctx }) => {
         if (patch.autoFix === true && !autoFixActive(base, sid).length) {
           const g = getGen && getGen();
           if (g && g.family && g.family.origin && g.family.origin.kind === 'ci') return out('Auto-fix can\'t be turned on from a turn started by a <ci-monitor-event>. Ask the user to turn it on from the PR card.', true);
-          const ok = await confirmByUser(base, g, 'Claude 想为这个会话打开「自动修复拉取请求」，允许吗？', 'CI 失败、合并冲突或有新评审意见时，bridge 会叫醒这个会话去修，并推送到拉取请求的分支', { toolName: 'mcp__pr__set_monitor', toolUseId: toolUseIdOf(extra) });
+          const ok = await confirmByUser(base, g, 'Claude 请求为这个会话开启「自动修复拉取请求」，是否允许？', 'CI 失败、合并冲突或有新评审意见时，bridge 会叫醒这个会话去修，并推送到拉取请求的分支', { toolName: 'mcp__pr__set_monitor', toolUseId: toolUseIdOf(extra) });
           if (!ok) return out('The user did not approve turning Auto-fix on, so it stays off. Don\'t ask again unless the user brings it up.', true);
         }
         await prOp(base, sid, 'monitor', patch, { fromTool: true });
@@ -142,7 +142,7 @@ export const makePrMcp = ({ getGen, ctx }) => {
         if (args.enabled && !fromCiTurn) {
           const p = statusPayload(await prView(base, sid));
           const n = prNumberOf(args.url) || (p.pr ? String(p.pr.number) : '');
-          const ok = await confirmByUser(base, g, n ? `Claude 想为拉取请求 #${n} 开启「就绪后自动合并」，允许吗？` : 'Claude 想为这个会话的拉取请求开启「就绪后自动合并」，允许吗？', '必需的检查和评审通过后直接合进基线分支，不再逐次确认', { toolName: 'mcp__pr__set_auto_merge', toolUseId: toolUseIdOf(extra) });
+          const ok = await confirmByUser(base, g, n ? `Claude 请求为拉取请求 #${n} 开启「就绪后自动合并」，是否允许？` : 'Claude 请求为这个会话的拉取请求开启「就绪后自动合并」，是否允许？', '必需的检查和评审通过后直接合进基线分支，不再逐次确认', { toolName: 'mcp__pr__set_auto_merge', toolUseId: toolUseIdOf(extra) });
           if (!ok) return out('The user did not approve auto-merge, so it stays off. Don\'t ask again unless the user brings it up.', true);
         }
         const r = await prOp(base, sid, 'autoMerge', { url: args.url, enabled: args.enabled, method: args.merge_method }, { fromTool: true, fromCiTurn });

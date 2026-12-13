@@ -119,23 +119,12 @@ async function openSessionTarget(id) {
   return true;
 }
 // 会话消息通知（lib/notices.svelte.js）：点横幅 / 系统通知 → 打开那个会话；定时任务没有会话时打开定时任务页
-// agent：这个会话属于哪个分页（'' / 'claude' = Claude；'agy' = Antigravity，它的会话 id 是另一个命名空间）
-async function openAgySessionTarget(id) {
-  if (!screenOn('agy')) return notOpen();
-  await gotoScreen('agy');
-  const { openAgySession, agy } = await import('./agy/store.svelte.js');
-  if (agy.sessionId !== String(id)) await openAgySession(String(id));
-  return true;
+// agent：这个会话属于哪一家（'' / 'claude' = Claude；agy / codex / dimensio 的会话 id 各是各的命名空间）。
+// 四家统一走 lib/collab/open.js 的 openAgentSession：没开放就提示；先让那一页切到这条会话、再换页（转场里就是它）。
+export async function openSessionFromNotice(id, agent = '') {
+  const { openAgentSession } = await import('./collab/open.js');
+  return openAgentSession({ agent: agent || 'claude', sessionId: String(id) });
 }
-// Codex 的会话 id 是 Codex 自己的线程 id：交给 Codex 页的数据层打开（页面代码懒加载，Codex 没开就不去取）
-async function openCodexSessionTarget(id) {
-  if (!screenOn('chatgpt')) return notOpen();
-  await gotoScreen('chatgpt');
-  const { openThread, codex } = await import('./codex/store.svelte.js');
-  if (codex.sessionId !== String(id)) await openThread(String(id));
-  return true;
-}
-export const openSessionFromNotice = (id, agent = '') => (agent === 'agy' ? openAgySessionTarget(id) : agent === 'codex' ? openCodexSessionTarget(id) : openSessionTarget(id));
 export async function openRoutinesFromNotice() {
   if (!screenOn('claude')) return notOpen();
   await gotoScreen('claude');

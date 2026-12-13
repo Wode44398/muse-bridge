@@ -45,16 +45,16 @@ export const COLLAB_PREFS: CollabPref[] = [
       options: { accept: "Accept", hold: "Hold them until I next write in that session", refuse: "Decline" },
     },
   },
-  // 防无限互唤（对标 Claude 的 MAX_STREAK=6）：连续这么多轮都是会话间自动续、没有你发话，就不再唤醒，攒着等你下一次发话
+  // 防无限互唤（对标 Claude 的 MAX_STREAK=10，12-10 由 6 调上来）：连续这么多轮都是会话间自动续、没有你发话，就不再唤醒，攒着等你下一次发话
   {
     key: "collab.maxAutoTurns",
     type: "number",
-    default: 6,
+    default: 10,
     min: 1,
     max: 20,
     group: "collab",
     label: "会话之间连续自动续的上限",
-    desc: "会话之间互相唤醒连着这么多轮没有你发话，就先停下，攒着的消息等你下次在那个会话里发话时一起送到",
+    desc: "会话之间连续互相唤醒达到这个轮数、其间没有用户发话时先暂停；积压的消息在你下次于该会话发话时一并送达",
     en: {
       label: "Limit on automatic back-and-forth between sessions",
       desc: "After this many automatic turns in a row without you writing, sessions stop waking each other; waiting messages arrive with your next message in that session",

@@ -9,15 +9,17 @@ export { codex, NEW, current, threadOf, lastTurn, leadOf, projectOf, sessionMeta
 export {
   refreshSessions, selectProject, createProjectAt, newThread, openThread, loadThread, loadOlder, goHistory,
   renameThread, archiveThread, deleteThread, forkThread, compactThread, ctxOf, errText,
+  renameProject, removeProject, reorderProjects, archiveThreads,
 } from './store/sessions.svelte.js';
 export {
-  send, stop, steer, isRunning, enqueue, loadQueue, updateQueued, removeQueued, reorderQueue, answerAsk,
+  send, sendVoice, stop, steer, isRunning, enqueue, loadQueue, updateQueued, removeQueued, reorderQueue, answerAsk,
   resumeAll, watchBus, stopAll,
 } from './store/run.svelte.js';
 export {
-  EFFORT_LABEL, EFFORT_ORDER, effortLabel, modelGroups, findModel, clampEffort, selectModel, loadModels,
+  EFFORT_LABEL, EFFORT_ORDER, effortLabel, modelGroups, findModel, clampEffort, selectModel, speedOf, loadModels,
   PERMS, allowedPerms, defaultPerm, permOf, loadSettings, loadPool, activeAccount, loadUsage, switchAccount, isAdmin,
 } from './store/catalog.svelte.js';
+export { prewarm } from './store/warm.js';
 
 import { codex } from './store/state.svelte.js';
 import { refreshSessions } from './store/sessions.svelte.js';
@@ -26,6 +28,7 @@ import { loadModels, loadSettings, loadPool, loadUsage } from './store/catalog.s
 import { loadCodexFonts } from './assets.js';
 import { registerNoticeAgent } from '../notices.svelte.js';
 import { ui } from '../state.svelte.js';
+import { watchFamily } from '../collabFamily.svelte.js';
 
 let bootP = null;
 /** 进页（或预挂载）时调一次：列表、目录、号池、额度、设置并行拉，接上在跑的轮，听总线。 */
@@ -35,6 +38,8 @@ export function bootCodex() {
     watchBus();
     // 通知：人是不是正看着某条 Codex 线程，由这一页自己答（lib/notices.svelte.js）
     registerNoticeAgent('codex', { watching: (sid) => ui.screen === 'chatgpt' && codex.sessionId === sid });
+    // 侧栏行首「谁开的」、工作记录里认出联系的会话：会话协作的父子关系（拉一次，之后跟着总线）
+    watchFamily('codex');
     await Promise.all([refreshSessions(), loadModels(), loadSettings(), loadPool().then(() => loadUsage())]);
     codex.booted = true;
     resumeAll();

@@ -21,9 +21,11 @@ export default {
   '没有找到相关线程': 'No matching threads',
   '添加一个项目，Codex 就能在里面开工': 'Add a project and Codex can start working in it',
   '{n} 周': { one: '{n} week', other: '{n} weeks' },
+  '线程名称': 'Thread name',
 
   // —— 顶栏 / 标题栏 ——
   '线程列表': 'Thread list',
+  '返回线程': 'Back to threads',
   '线程操作': 'Thread actions',
   '查看改动': 'View changes',
   '改名没成功': 'Couldn’t rename',
@@ -107,4 +109,24 @@ export default {
   'Codex 在线程里生成的图片、写出的文件会收在这里': 'Images Codex generates and files it writes in threads show up here',
   '打开这条线程': 'Open this thread',
   '有 {n} 条线程的记录没读出来，点「刷新」再试一次。': 'Couldn’t load {n} threads. Click Refresh to try again.',
+
+  // —— 侧栏项目行的菜单、就地改名、拖动排序（ProjectRowMenu.svelte、Sidebar.svelte）——
+  '项目操作': 'Project actions',
+  '项目名称': 'Project name',
+  '复制路径': 'Copy path',
+  '未能写入剪贴板：{text}': 'Couldn’t copy to the clipboard: {text}',
+  '归档全部线程': 'Archive all threads',
+  '归档「{name}」里的全部线程？': 'Archive all threads in “{name}”?',
+  '正在运行的线程不受影响。归档的线程可以在 Codex 设置里恢复。': 'Running threads aren’t affected. Archived threads can be restored in Codex settings.',
+  '{n} 条线程未能归档': { one: '{n} thread couldn’t be archived', other: '{n} threads couldn’t be archived' },
+  '{n} 条线程正在运行，未归档': { one: '{n} thread is running and wasn’t archived', other: '{n} threads are running and weren’t archived' },
+  '移除项目': 'Remove project',
+  '从侧栏移除「{name}」？': 'Remove “{name}” from the sidebar?',
+  '文件夹与线程记录都会保留；这个项目里的 {n} 条线程仍列在侧栏、可以继续对话，重新添加这个文件夹后回到项目下。': { one: 'The folder and thread history are kept. The {n} thread in this project stays in the sidebar and can be continued; add the folder again to put it back under the project.', other: 'The folder and thread history are kept. The {n} threads in this project stay in the sidebar and can be continued; add the folder again to put them back under the project.' },
+  '搜索时不能调整顺序': 'Can’t reorder while searching',
+  '文件夹会保留，之后可以重新添加。': 'The folder is kept. You can add it again later.',
+  '未能移除项目': 'Couldn’t remove the project',
+  '重命名失败': 'Couldn’t rename',
+  '项目顺序未保存': 'Project order wasn’t saved',
+  '引用的对话 · {n} 条': { one: 'Quoted chat · {n} message', other: 'Quoted chat · {n} messages' },
 };

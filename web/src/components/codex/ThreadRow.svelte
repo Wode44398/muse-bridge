@@ -11,6 +11,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { cubicIn } from 'svelte/easing';
   import { t, tr } from '../../lib/i18n.js';
+  import AwayTag from '../collab/inpage/AwayTag.svelte';
   import { layout, pointer } from '../../lib/layout.svelte.js';
   import { codex, leadOf, openThread, renameThread, errText } from '../../lib/codex/store.svelte.js';
   import { cxPop, openPop, closePop } from '../../lib/codex/ui.svelte.js';
@@ -24,7 +25,12 @@
     isCxThreadRef, canQuoteCx, quoteCxThread, cxDragGhost,
   } from '../../lib/codex/chrome/sideDnd.svelte.js';
   import { drag, beginDrag, makeHold, dropZone, dropToast } from '../../lib/dragdrop.svelte.js';
+  import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 标题放不下：右缘渐隐，不出省略号
   import Icon from './Icon.svelte';
+  import CollabAgentMark from '../CollabAgentMark.svelte';
+  import { ui } from '../../lib/state.svelte.js';
+  import { originOf } from '../../lib/collabFamily.svelte.js';
+  import { originText, relayTitle } from '../../lib/collabRelayText.js';
 
   let { session, q = '', miss = false, active = false, grow = false } = $props();
 
@@ -35,9 +41,15 @@
   let moreEl = $state(null);
   let inputEl = $state(null);
 
-  const title = $derived(tr(session.title || '') || t('新线程'));
+  // 转来的消息开的线程、标题还是那条消息的开头（转发前缀 + 信封）时只显示正文
+  const title = $derived(relayTitle(tr(session.title || '')) || t('新线程'));
   const parts = $derived(markParts(title, q));
   const st = $derived(leadToken(leadOf(session.id)));
+  // 会话协作里谁开的这条线程：状态列空着（没在跑、没在等、没有未读）时那一格画开它的那一家的标志（Claude 用 Clawd）
+  const origin = $derived(originOf('codex', session.id));
+  // 标题：父会话是 Codex 线程时从列表里取（改过名也跟着），取不到或是别家时用链接里记的父会话标题
+  const originTitle = $derived(origin ? relayTitle((origin.agent === 'codex' ? codex.sessions.find((s) => s.id === origin.sessionId)?.title : '') || origin.title || '') : '');
+  const originLabel = $derived(origin ? originText(origin, originTitle) : '');
   const when = $derived(agoText(session.mtime, clock.now));
   const menuOpen = $derived(cxPop.id === 'thread' && cxPop.data?.id === session.id);
 
@@ -99,7 +111,7 @@
   const mouseDnd = $derived(pointer.fine && !editing);
   let hover = $state(false);     // 另一条线程正拖到这一行上
   let touchLifted = $state(false);
-  const lifted = $derived(cxSideDrag.id === session.id || touchLifted);
+  const lifted = $derived(cxSideDrag.id === session.id || (touchLifted && drag.moved));
   const dropKey = $derived('codex-thread:' + session.id);
 
   function onDragStart(e) {
@@ -219,10 +231,12 @@
       aria-current={active ? 'page' : undefined} onclick={go}
       draggable={mouseDnd} ondragstart={onDragStart} ondragend={onDragEnd}
       onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerUp}>
-      <span class="th-lead" data-st={st} bind:this={leadEl}>{#if st === 'err'}<Icon name="warn" />{/if}</span>
-      <span class="th-title" bind:this={titleEl}>{#each parts as p, i (i)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
+      <span class="th-lead" data-st={st} bind:this={leadEl}>{#if st === 'err'}<Icon name="warn" />{:else if !st && origin}<span class="th-origin" title={originLabel} role="img" aria-label={originLabel}><CollabAgentMark agent={origin.agent} size={13} dark={ui.theme !== 'light'} /></span>{/if}</span>
+      <span class="th-title" bind:this={titleEl} use:fadeOverflow>{#each parts as p, i (i)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
       <span class="th-time">{when}</span>
     </button>
+    <!-- 属于别处的工作组（别的协作空间派到这里来的成员）：组环 + 组所在的工作空间，点开看整组（维护者 12-10） -->
+    <AwayTag agent="codex" sessionId={session.id} dark={ui.theme !== 'light'} onopen={(id) => { codex.drawer = false; openThread(id); }} />
     <button class="ibtn sm th-more" bind:this={moreEl} tabindex="-1" title={t('线程操作')} aria-label={t('线程操作')}
       aria-haspopup="menu" aria-expanded={menuOpen} onclick={onMore}><Icon name="more" /></button>
   {/if}
@@ -231,8 +245,10 @@
 <style>
   .th-wrap { position: relative; flex: none; border-radius: 10px; transition: opacity var(--d-2), box-shadow var(--d-2); }
   .th-wrap.miss { display: none; }
+  .th-origin { display: inline-flex; }
   .th-row { width: 100%; -webkit-touch-callout: none; }
-  /* 「⋯」坐在时间那一格上：悬停 / 菜单开着时时间让位，「⋯」淡进来 */
+  /* 「⋯」坐在行尾（中心离行尾 16，同项目行的「开新线程」、工作组的展开箭头）：悬停 / 菜单开着时淡进来。
+     时间只在窄版（抽屉）里显示（theme.css），那里它垫在「⋯」底下、悬停时让位；宽版没有时间，标题框在悬停时收窄让位（见下） */
   .th-more {
     position: absolute; right: 3px; top: 50%; width: 26px; height: 26px; margin-top: -13px; z-index: 2;
     color: var(--fg3); opacity: 0; pointer-events: none; transform: translateX(3px);
@@ -246,8 +262,28 @@
   }
   /* 触屏：长按就是菜单，不放这颗键 */
   @media (hover: none) { .th-more { display: none; } }
+  /* 标题让位（维护者 12-11）：放不下时右缘渐隐、不出省略号，框缘停在挡住它的那枚图形的笔画前 4px。
+     宽版悬停 / 菜单开着 / 键盘聚焦：「⋯」浮在行尾（键 26 宽、离行尾 3，三个点的笔画左缘离行尾 21），行的右内边距 9 → 25，标题框跟着收窄；
+     窄版里那一格本来就被时间占着（时间比「⋯」宽），不收。带「属于别处的工作组」标记的行由标记往左让，行本身不收 */
+  .th-row { transition: padding-right .18s cubic-bezier(.165, .84, .44, 1), color var(--d-2); }
+  @media (hover: hover) {
+    .th-wrap:not(:has(> :global(.co-aw))):hover .th-row, .th-wrap:not(:has(> :global(.co-aw))).menu-open .th-row,
+    .th-wrap:not(:has(> :global(.co-aw))):has(:focus-visible) .th-row { padding-right: 25px; }
+    @container cx (max-width: 640px) {
+      .th-wrap:not(:has(> :global(.co-aw))):hover .th-row, .th-wrap:not(:has(> :global(.co-aw))).menu-open .th-row,
+      .th-wrap:not(:has(> :global(.co-aw))):has(:focus-visible) .th-row { padding-right: 9px; }
+    }
+  }
   .menu-open :global(.th-row::before) { opacity: 1; }
 
+  /* 带「属于别处的工作组」标记的行：行与标记并排（标记在行按钮外面），悬停时「⋯」浮在行尾，标记往左让出它的位置。
+     标题（窄版里是时间）停在标记的组环前 4px：行不留右内边距，标记往回收 1（它自己左内边距 5） */
+  .th-wrap:has(> :global(.co-aw)) { display: flex; align-items: center; }
+  .th-wrap:has(> :global(.co-aw)) > .th-row { flex: 1; min-width: 0; width: auto; padding-right: 0; }
+  .th-wrap > :global(.co-aw) { margin: 0 4px 0 -1px; transition: margin-right var(--d-3) var(--ease-out), background-color var(--d-2), color var(--d-2); }
+  @media (hover: hover) {
+    .th-wrap:hover > :global(.co-aw), .th-wrap.menu-open > :global(.co-aw), .th-wrap:focus-within > :global(.co-aw) { margin-right: 32px; }
+  }
   /* 拖着的那一行变淡；另一条线程拖到这一行上 = 引用落点 */
   .th-wrap.lifted { opacity: .35; }
   .th-wrap.drop-quote { box-shadow: inset 0 0 0 1.5px var(--fg3); }

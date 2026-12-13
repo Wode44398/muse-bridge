@@ -288,7 +288,10 @@ const OWN_DEVICE_TOOLS = new Set(['mcp__device__devices', 'mcp__device__inspect'
 function bridgeReadOnly(name, input) {
   if (name === 'mcp__bridge__manual') return true;
   if (name !== 'mcp__bridge__call') return false;
-  const op = getOp(String((input && input.op) || ''));
+  const name2 = String((input && input.op) || '');
+  // 调试模式 / 协作调试记反馈：只往本机反馈文件夹写一份说明，每条都弹卡就没法用（agy / Codex 的审批同口径）
+  if (name2 === 'feedback.harness' || name2 === 'feedback.collab') return true;
+  const op = getOp(name2);
   return !!op && op.access === 'read';
 }
 function ownMcp(name, opts, input) {
@@ -308,6 +311,25 @@ function reasonAndDesc(opts) {
   let desc = stripAnsi(opts && opts.description).trim();
   if (reason && desc.endsWith(reason)) desc = desc.slice(0, -reason.length).trim();
   return { reason, desc };
+}
+
+// 协作在跑表的待批准对象（前端落地方案 S3）：{ tool, obj }——obj = 命令原文 / 路径原文 / 网址 / 检索词 / 会话间往来的对象，
+// 认不出的工具只给 tool。只进内存里的会话待办条目（sessionQuestions），不进卡片帧、不进任何提示词。
+const NEED_OBJ_KEYS = ['command', 'file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'];
+export function needExtra(name, input, opts) {
+  try {
+    const tool = String(name || '').slice(0, 80);
+    const i = input && typeof input === 'object' ? input : {};
+    let obj = '';
+    for (const k of NEED_OBJ_KEYS) if (typeof i[k] === 'string' && i[k].trim()) { obj = i[k]; break; }
+    // 会话间往来（开会话 / 发消息 / bridge 的 chat.send）：对象是对方
+    if (!obj && tool.startsWith('mcp__sessions__')) obj = String(i.to || i.title || '');
+    if (!obj && tool === 'mcp__bridge__call' && i.op) obj = String(i.op) + (i.args && typeof i.args === 'object' && i.args.agent ? ` → ${i.args.agent}` : '');
+    if (!obj && opts && opts.blockedPath) obj = String(opts.blockedPath);
+    obj = obj.replace(/\s+/g, ' ').trim();
+    if (obj.length > 120) obj = obj.slice(0, 119) + '…';
+    return { ...(tool ? { tool } : {}), ...(obj ? { obj } : {}) };
+  } catch { return null; }
 }
 
 // 官方拒绝措辞（Desktop ToolPermissionBroker / CLI 同一句前缀）
@@ -330,9 +352,13 @@ const PLAN_NOBODY = 'No one can answer that prompt from plan mode in this sessio
  *   limitReplay       这一轮的请求身份（清空上下文后执行要在服务端另开会话）；可以是取值函数——
  *                     停放复用 / 预热接管 / 挂起接力时一个进程换了请求方，要取「眼下这一轮」的
  *   autoBlock()       这个进程够不着自动模式的原因（第三方模型，runtime/auto-mode-reach.mjs）：审批卡与计划卡不给「切到自动」
+ *   collabAsk(name, input)  协作空间的「先问我」（mcp/session-tools.mjs collabAskHit，agents/claude/permission.mjs 传入）：
+ *                     为 true 时这次调用（开会话 / 给别的会话发消息 / bridge 的 chat.send）一律弹卡、不给「始终允许」，插件放行、
+ *                     自家工具免审、绕过权限都不越过它；宿主策略的轮没人能批，直接拒。每次工具调用都会问它：它自己先按工具名筛，
+ *                     这里再包一层 try/catch，出错按不拦处理并记日志。
  */
 const UNATTENDED_WAIT_MS = 30 * 60_000;
-export function makePermissionGate({ ctx, policy = 'interactive', send, sid, currentMode, guard, onInterrupt, onActivity, limitReplay, turnOrigin, unattended, pluginPolicy, planFrom, autoBlock }) {
+export function makePermissionGate({ ctx, policy = 'interactive', send, sid, currentMode, guard, onInterrupt, onActivity, limitReplay, turnOrigin, unattended, pluginPolicy, planFrom, autoBlock, collabAsk }) {
   const noAuto = () => !!(autoBlock && autoBlock());
   const replay = () => (typeof limitReplay === 'function' ? limitReplay() : limitReplay) || null;
   const pend = new Map();   // qid -> { ev, entry, sid, kind }
@@ -347,9 +373,10 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
     return cur !== 'plan' && deferredModeFor(ctx, sid(), cur) === 'bypassPermissions';
   };
   const announce = (s, kind) => { if (s) busPublish(ctx.key, { type: 'question', sessionId: s, pending: pendingFor(s, ctx.key), kind }); };
-  const hold = (qid, ev, header, question, kind) => {
+  // extra = { tool?, obj? }：协作在跑表的 need 带出（前端落地方案 S3：要批的工具名、命令或路径原文）。只记在内存条目上，不进卡片帧
+  const hold = (qid, ev, header, question, kind, extra = null) => {
     const s = sid();
-    const entry = { qid, kind, ownerKey: ctx.key, questions: [{ header, question }], ts: Date.now() };
+    const entry = { qid, kind, ownerKey: ctx.key, questions: [{ header, question }], ts: Date.now(), ...(extra || {}) };
     pend.set(qid, { ev, entry, sid: s, kind });
     send(ev);
     if (s) sessionQuestions.set(s, entry);
@@ -395,7 +422,7 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
       type: 'plan_request', qid, sessionId: sid() || null, toolUseId: (opts && opts.toolUseID) || '',
       plan: clip(plan, 100_000), planFile: planFile ? path.basename(planFile) : '',
       accept, trust, canClear, at: Date.now(),
-    }, 'Plan approval', 'Claude proposed a plan', 'plan');
+    }, 'Plan approval', 'Claude proposed a plan', 'plan', { tool: 'ExitPlanMode' });
     let ans = null, why = '';
     try { ans = await wait(qid, opts && opts.signal); } catch (e) { why = e && e.message === 'timeout' ? 'timeout' : 'abort'; }
     release(qid);
@@ -434,10 +461,11 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
     return { behavior: 'deny', message: '（计划审批没有完成：已取消或连接中断。）', interrupt: false };
   }
 
-  async function permCard(name, input, opts) {
+  // perCall：这一次必须逐次批准（协作空间「先问我」命中的调用）——同 needsUserApproval 那几样，不给「始终允许」，批准按 tool_use_id 记下
+  async function permCard(name, input, opts, { perCall: forcePerCall = false } = {}) {
     const qid = 'perm-' + randomBytes(6).toString('hex');
     // 要逐次批准的那几样（开自动合并 / 开 Auto-fix）不给「始终允许」：一条 allow 规则会让以后的调用绕过审批卡
-    const perCall = needsUserApproval(name, input);
+    const perCall = forcePerCall || needsUserApproval(name, input);
     const sugg = opts && !opts.suppressAlwaysAllowRule && !perCall ? filterSuggestions(name, opts.suggestions, { sandbox: !!ctx.sandbox }) : [];
     const scope = alwaysScope(sugg);
     const planMode = planModeAsk(opts);
@@ -457,7 +485,7 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
       agentId: (opts && opts.agentID) || null, mcp,
       canAlways: sugg.length > 0, always: scope, defaultToNo: !!(opts && opts.defaultToNo),
       planMode, canAuto, at: Date.now(),
-    }, String((opts && opts.displayName) || name || 'Permission request'), title || ('Claude wants to use ' + name), 'permission');
+    }, String((opts && opts.displayName) || name || 'Permission request'), title || ('Claude wants to use ' + name), 'permission', needExtra(name, input, opts));
     let ans = null, why = '';
     try { ans = await wait(qid, opts && opts.signal); } catch (e) { why = e && e.message === 'timeout' ? 'timeout' : 'abort'; }
     release(qid);
@@ -503,18 +531,33 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
     async canUseTool(name, input, opts) {
       if (name === 'ExitPlanMode') return planGate(input, opts);
       if (guard) { const v = guard(name, input); if (v) return { behavior: 'deny', message: v }; }
+      // 协作空间的「先问我」：只在开会话 / 发消息那三种调用上为 true（collabAsk 自己先按工具名常数级筛掉别的工具）
+      let collabHit = false;
+      if (collabAsk) {
+        try { collabHit = collabAsk(name, input) === true; }
+        catch (e) { console.warn('[perm] 判「先问我」出错，按不拦处理：', (e && e.message) || e); collabHit = false; }
+      }
       // 插件的审批策略（ctx.claude.permission，plugins/claude-tools.mjs）：沙箱复检之后问。拒绝随时有效；放行不越过计划模式、
       // 也不越过要用户本人逐次批准的那几样（开自动合并 / Auto-fix）。都没表态就照原来的路走。
       if (pluginPolicy && !planModeAsk(opts)) {
         const r = await pluginPolicy(name, input, opts);
         if (r && r.behavior === 'deny') return { behavior: 'deny', message: r.message };
-        if (r && r.behavior === 'allow' && !needsUserApproval(name, input)) return { behavior: 'allow', updatedInput: r.updatedInput };
+        if (r && r.behavior === 'allow' && !needsUserApproval(name, input) && !collabHit) return { behavior: 'allow', updatedInput: r.updatedInput };
         // 插件要用户本人批：直接弹卡（不走下面的宿主放行 / 自家工具免审批 / 绕过权限）；宿主策略的轮没人能批，拒
         if (r && r.behavior === 'ask') {
           if (hostPolicy) return { behavior: 'deny', message: "This tool requires user approval, which isn't available in this context." };
-          return permCard(name, input, opts);
+          return permCard(name, input, opts, { perCall: collabHit });
         }
       }
+      // 「先问我」命中：排在插件策略之后、宿主放行 / 自家工具免审 / 绕过权限之前——逐次弹卡、不给「始终允许」；
+      // 宿主策略的轮（管理台代聊等）没人能批，直接拒。无人值守的轮照 wait() 的 30 分钟超时收掉这一轮
+      if (collabHit) {
+        if (hostPolicy) return { behavior: 'deny', message: "This tool requires user approval, which isn't available in this context." };
+        return permCard(name, input, opts, { perCall: true });
+      }
+      // 演出台（src/stage/）：剧本里写了 approve 的调用要这张卡一定出现、等人点——不走自家工具免审、绕过权限这些放行。
+      // 只有演员会带这个字段（CLI 从不带）；宿主策略的轮没人能批，照下面的老路走
+      if (opts && opts.forceCard === true && !hostPolicy) return permCard(name, input, opts);
       if (hostPolicy) {
         // 无人值守：保持宿主放行；只有计划模式里的写请求没人能批（官方无头措辞）
         if (planModeAsk(opts)) return { behavior: 'deny', message: PLAN_NOBODY };

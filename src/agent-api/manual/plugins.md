@@ -52,7 +52,7 @@ bridge 的功能都是插件：内置功能（定时任务、分享链接、设�
 
 ```
 chat  chat.sandbox  chat.tools  chat.format  chat.history  chat.usage  chat.budget  chat.fast
-files  files.rw  share.space  share.chat  process  process.health  webhook  schedule  notify  log.view
+files  files.rw  share.space  share.file  share.chat  process  process.health  webhook  schedule  notify  log.view
 config.hot  config.self  status  action  configOptions  store  panel  panel.config  process.args  sandbox.readDirs  claude.tool  claude.prompt  claude.mcp  agentOp  manual
 models.provide
 events  claude.hook  claude.permission  claude.input  claude.options  tools.agents  tools.agy  tools.codex  net  oauth  models.middleware  tool.card
@@ -642,6 +642,8 @@ turn.stop();
 | | |
 |---|---|
 | `await ctx.share.space(as, paths)` | 把工作区里的文件 / 文件夹做成公开只读在线工作空间，返回 `{ url, path, token, expiresAt }`（要开着「分享链接」） |
+| `await ctx.share.file(as, relPath, { ttl, password, maxDownloads, inline })` | 把工作区里的一个文件发成公网直链 `/s/<token>`，链接直接回文件字节（带 Content-Type / Content-Length / Content-Disposition，支持 Range），给只认网址的外部服务用。`ttl` 是秒，缺省 3600、最短 60、最长 30 天，不是数字时报错；`maxDownloads` 1~100，服务端计数、取完即失效（从第 0 字节起的请求算一次，30 分钟内同一取件方的续段不另算）；`password` 设了以后程序用 HTTP Basic 取件（口令 = 密码）；`inline` true = 浏览器里打开、false = 一律附件。返回 `{ url, path, token, expiresAt, size, mime, maxDownloads?, locked }`。路径守卫：不能出工作区、不能经链接逃出；身份的 `.bridge` 里只能发 `quickchat/`、`workspaces/`、`uploads/`、`media/` 下的文件，比 `space` 严；要开着「分享链接」 |
+| `await ctx.share.revoke(token)` / `ctx.share.files()` | 作废这个插件发过的一条直链（之后立即 404；返回 true = 撤掉了，false = 早已过期；不是本插件发的会报错）/ 本插件发过、还没到期的直链 `[{ token, name, createdAt, expiresAt }]` |
 | `await ctx.share.chat({ note })` | 铸一个公开的**快照对话页** `/c/<token>`：拿到链接的人在网页上和 Claude 单独聊（隔离工作区、闲置自动销毁，用服务器主机的额度）。返回 `{ url, path, token }`（`url` 要配了公网地址才有；要开着「快照对话」） |
 | `await ctx.share.chats()` / `await ctx.share.chatLog(token)` / `ctx.share.forgetChat(token)` | 这个插件铸过的快照（`live` 是否还开着）/ 某个快照的对话转录（快照销毁后读归档）/ 从登记簿删掉 |
 

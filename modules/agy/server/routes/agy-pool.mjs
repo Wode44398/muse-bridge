@@ -7,6 +7,7 @@ import { getAgyQuota } from '../quota.mjs';
 import {
   listAccounts,
   localAccountId,
+  localSignedOutNow,
   noteAccountMeta,
   setActive,
   setFreeze,
@@ -30,6 +31,8 @@ import {
   poolAuthMode,
   deleteSlotDir,
   agyUpstreamStatus,
+  checkHostLogin,
+  hostLoginStale,
 } from '../pool/index.mjs';
 
 const warmedOAuthFlows = new Set();
@@ -37,7 +40,12 @@ const warmedOAuthFlows = new Set();
 function syncLocalAccountMeta() {
   const info = readAgyAccountInfo(getAcpClient());
   const lid = localAccountId();
-  if (lid && info.authed) {
+  // 主进程借着槽位号登录时（本机没登录 agy），不要把借来的号的信息记到本机默认账号上
+  if (localSignedOutNow()) return { ...info, authed: false };
+  // 本机刚换号、进程没重启：进程报的档位是上一任的（邮箱已取自本机凭据，是新的）
+  if (lid && info.authed && hostLoginStale()) {
+    if (info.email) noteAccountMeta(lid, { email: info.email });
+  } else if (lid && info.authed) {
     const tierName = typeof info.tier === 'string'
       ? info.tier
       : (info.tier?.name || info.tier?.displayName || '');
@@ -49,6 +57,11 @@ function syncLocalAccountMeta() {
   return info;
 }
 
+// 桌面版 agy 换了号：默认账号跟着换（最多等 1.5 秒）
+function checkHostLoginQuick() {
+  return Promise.race([checkHostLogin().catch(() => null), new Promise((r) => setTimeout(r, 1500))]);
+}
+
 async function warmQuotaQuick(accountId, timeoutMs = 2500) {
   if (!accountId) return;
   await Promise.race([
@@ -58,10 +71,14 @@ async function warmQuotaQuick(accountId, timeoutMs = 2500) {
 }
 
 export function registerAgyPoolRoutes(router, { agyCtx, parseJsonBody, sendJson }) {
-  const localQuotaFallback = (opts) => getAgyQuota(getAcpClient(), opts);
+  // 本机刚换号、进程还没重启：进程里的额度是上一任的，不拿来当默认账号的
+  const localQuotaFallback = (opts) => (hostLoginStale()
+    ? Promise.resolve({ buckets: [], error: '本机刚换了号，Antigravity 进程空闲后自动重启，之后读取新号额度' })
+    : getAgyQuota(getAcpClient(), opts));
 
-  router.on('GET', '/api/agy/pool', (req, res) => {
+  router.on('GET', '/api/agy/pool', async (req, res) => {
     const ctx = agyCtx(req, res); if (!ctx) return;
+    await checkHostLoginQuick();
     const localInfo = syncLocalAccountMeta();
     sendJson(res, 200, {
       accounts: listAccounts(),
@@ -75,6 +92,7 @@ export function registerAgyPoolRoutes(router, { agyCtx, parseJsonBody, sendJson 
 
   router.on('GET', '/api/agy/pool/usage', async (req, res, url) => {
     const ctx = agyCtx(req, res); if (!ctx) return;
+    await checkHostLoginQuick();
     syncLocalAccountMeta();
     const force = url.searchParams.get('force') === '1';
     const usage = await poolUsage({ force, fallbackFn: localQuotaFallback });

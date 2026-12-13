@@ -809,9 +809,10 @@ key_site() {
 }
 # 按现在的配置算出要放行的站点：启用的 agent、已填的 key、自定义模型服务
 configured_sites() {
-  local env="$DATA/dimensio/.env" line name val cp="$DATA/dimensio/custom-providers/providers.json" hub="$DATA/model-hub/services.json"
+  local env="$DATA/dimensio/.env" line name val cp="$DATA/dimensio/custom-providers/providers.json" hub="$DATA/model-hub/services.json" search="$DATA/model-hub/search.json"
   case ",${AGENTS:-claude,dimensio}," in *,claude,*) echo api.anthropic.com ;; esac
-  case ",${AGENTS:-claude,dimensio}," in *,dimensio,*) echo html.duckduckgo.com ;; esac   # dimensio 的联网搜索兜底
+  # DuckDuckGo：模型中心「搜索资源」的默认免 Key 兜底，四家 agent 共用（以前只有 dimensio 用）
+  echo html.duckduckgo.com
   if agents_has "${AGENTS:-}" agy; then agy_sites; fi
   if agents_has "${AGENTS:-}" codex; then codex_sites; fi
   # 问题反馈的提交通道：装的时候就放行，用户报问题时才不用再批一张卡
@@ -837,6 +838,14 @@ configured_sites() {
     echo auth.openai.com
     echo api.openai.com
   fi
+  # 小米 MiMo：Token Plan 的对话走 token-plan-cn.xiaomimimo.com，搜索资源复用它时搜索走 api.xiaomimimo.com
+  #（搜索资源没改过时 search.json 还不存在，下面读不到）
+  if [ -f "$hub" ] && jq -e 'any(.services[]?; .enabled != false and ((.baseUrl // "") | test("xiaomimimo[.]com")))' "$hub" >/dev/null 2>&1; then
+    echo api.xiaomimimo.com
+  fi
+  # 模型中心 › 搜索资源里启用着的搜索源（Tavily、博查、Exa、Brave、Serper、SearXNG、自定义接口……）：各自的接口地址
+  [ -f "$search" ] && jq -r '.sources[]? | select(.enabled != false) | .baseUrl // empty | select(. != "")' "$search" 2>/dev/null \
+    | while IFS= read -r u; do site_of "$u"; done | grep -vE '^(127\.|localhost$|\[?::1)' || true
   # 用到 Vertex 时（Media Studio 开着，或上传了 Google 云凭据）：换令牌、对话（global 或所选区域）、媒体（默认 us-central1）、Gemini API Key 各一个站点
   vertex_sites
   return 0
@@ -853,11 +862,14 @@ agy_sites() {
   echo www.googleapis.com
 }
 # 选了 Codex 时要访问的 OpenAI 网站：用 ChatGPT 账号时调模型、查额度（chatgpt.com），设备码登录与令牌续期（auth.openai.com），
-# API key 账号（api.openai.com）。运行组件从 GitHub 下（github.com 上面已经列了）；设备码的验证页在用户自己的浏览器里打开，不经这台 VM
+# API key 账号（api.openai.com）。运行组件从 GitHub 下（github.com 上面已经列了）；设备码的验证页在用户自己的浏览器里打开，不经这台 VM。
+# 运行组件会自己跟新版（启动 2 分钟后、之后每 6 小时查一次）：版本号查 npm 源（上面已列），校验清单先取 releases.openai.com、
+# 取不到再取 GitHub——不放行它，后台每次检查都会先停在审核卡上
 codex_sites() {
   echo chatgpt.com
   echo auth.openai.com
   echo api.openai.com
+  echo releases.openai.com
 }
 # Vertex 要访问的 Google 接口（Media Studio 关着、也没上传 Google 云凭据时什么都不输出）。区域跟 config.json 的 vertexLocation / vertexMediaLocation 走
 vertex_sites() {

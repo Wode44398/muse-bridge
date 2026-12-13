@@ -16,6 +16,16 @@
   import { agentModelMix } from '../../lib/claudeProviders.svelte.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import AgentDots from './AgentDots.svelte';
+  import TokRate from './TokRate.svelte';
+  import RateSpark from './RateSpark.svelte';
+  import { prefs } from '../../lib/state.svelte.js';
+  import { flowTps, fmtTps, sparkValues } from '../../lib/tokRate.js';
+  import { t } from '../../lib/i18n.js';
+  import { stageWfDotRows, stageTimeScale, stageTickMs } from '../../lib/stage.js';
+  // 点阵行数上限：产品默认 8 行；演出台可覆盖（lib/stage.js，只在演出模式里认）
+  const dotRows = stageWfDotRows(8);
+  // 时长显示倍数：演出台把拟真的自然时长压进片子时会给（lib/stage.js），平时是 1
+  const ts = $derived(stageTimeScale(tool.id));
 
   let { tool, inGroup = false, live = false, onOpen = undefined } = $props();
   // 点开 = 官方 openTasksPaneAtTask：右侧工作台切到「任务」视图并定位到这条工作流的详细卡
@@ -49,7 +59,7 @@
   $effect(() => {
     if (!compact || !running) return;
     now = Date.now();
-    const id = setInterval(() => { if (typeof document === 'undefined' || !document.hidden) now = Date.now(); }, 1000);
+    const id = setInterval(() => { if (typeof document === 'undefined' || !document.hidden) now = Date.now(); }, stageTickMs(1000, ts));
     return () => clearInterval(id);
   });
   // 进度树（官方 hD）→ 计数 / 点阵；agents 按 phase 顺序一格一个。跑完后先按任务终态收尾
@@ -63,28 +73,42 @@
   const modelLine = $derived(wf ? agentModelMix(wf.phases.flatMap((p) => p.agents)).map((m) => (m.count > 1 ? `${m.name} ×${m.count}` : m.name)).join(' · ') : '');
   const startedAt = $derived(task && task.startedAt ? task.startedAt : 0);
   const elapsed = $derived.by(() => {
-    if (running) return startedAt ? fmtDurPanel(Math.max(0, now - startedAt)) : '';
+    if (running) return startedAt ? fmtDurPanel(Math.max(0, now - startedAt) * ts) : '';
     const ms = (task && task.usage && task.usage.ms) || (task && task.endedAt && startedAt ? task.endedAt - startedAt : 0) || tool.ms || 0;
-    return ms > 0 ? fmtDurPanel(ms) : '';
+    return ms > 0 ? fmtDurPanel(ms * ts) : '';
   });
+  // 运行速度（设置里开，lib/tokRate.js）：卡片右上角一枚读数——所有 agent 合起来的吞吐 + 迷你曲线。
+  // 在跑 = 最近 12 秒的吞吐（数字提亮、曲线末端呼吸点），跑完 = 全程均值、曲线定格
+  const rate = $derived(prefs.tokRate && compact && task ? task.rate : null);
+  const rateV = $derived(flowTps(rate, running));
+  const spark = $derived(rateV > 0 ? sparkValues(rate, running) : []);
+  const rateTip = $derived(!rate ? '' : running
+    ? t('全部 agent 合计输出速度（最近 12 秒）· 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' })
+    : t('全部 agent 合计输出速度 · 全程平均 · 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' }));
   const STATUS_WORD = { completed: 'Completed', failed: 'Failed', stopped: 'Stopped' };
   const statusWord = $derived(running ? '' : (STATUS_WORD[status] || ''));
 </script>
 
 {#if compact}
-  <div class="wrap cardwrap">
-    <button type="button" class="card" class:settled={!running} aria-label={name ? `View workflow: ${name}` : 'View workflow'} onclick={open}>
+  <div class="wrap cardwrap" data-stage="card.workflow" data-stage-key={tool.id}>
+    <button type="button" class="card" data-stage="workflow.open" data-stage-key={tool.id} class:settled={!running} aria-label={name ? `View workflow: ${name}` : 'View workflow'} onclick={open}>
       <span class="surface" aria-hidden="true"></span>
       <span class="col">
-        {#if name}<span class="ttl trunc" class:cl-shine={running}>{name}</span>{/if}
+        {#if name}
+          <span class="ttl-row">
+            <span class="ttl trunc" class:cl-shine={running}>{name}</span>
+            {#if rateV > 0}<span class="flow-rate" title={rateTip}>{#if spark.length}<RateSpark values={spark} live={running} w={30} h={11} />{/if}<TokRate value={rateV} tone={running ? 'live' : 'plain'} /></span>{/if}
+          </span>
+        {/if}
         <span class="meta" class:pb={!name}>
           <span class="kind" class:t7={!!name} class:cl-shine={running && !name}>{pre ? 'Starting workflow' : 'Workflow'}</span>
           {#if statusWord}<span class="st" class:danger={failed}>{statusWord}</span>{/if}
           {#if hasAgents}<span class="cnt"><span class="t7">{counts.total}</span>{counts.total === 1 ? ' agent' : ' agents'}</span>{/if}
           {#if elapsed}<span class="tm">{elapsed}</span>{/if}
+          {#if !name && rateV > 0}<span class="flow-rate" title={rateTip}><TokRate value={rateV} tone={running ? 'live' : 'plain'} /></span>{/if}
         </span>
         {#if running || hasAgents}
-          <span class="dots"><AgentDots {counts} {agents} wrap={true} maxRows={8} anticipate={running} /></span>
+          <span class="dots"><AgentDots {counts} {agents} wrap={true} maxRows={dotRows} anticipate={running} /></span>
         {/if}
         {#if modelLine}<span class="models" title={modelLine}>{modelLine}</span>{/if}
         {#if reason}<span class="why">{reason}</span>{/if}
@@ -132,6 +156,11 @@
   .card:active .surface { transform: scale(.99); transition: transform 60ms ease-out; }
   .col { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
   .ttl { font-size: 14px; line-height: 20px; }
+  /* 标题行：名字占满、截断；右端吞吐读数不让位（曲线 + 数字，次要字色，等宽数字） */
+  .ttl-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ttl-row .ttl { flex: 1; }
+  .flow-rate { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 16px; color: var(--muted);
+    font-variant-numeric: tabular-nums; --tkr-hi: var(--cl-t7); }
   .trunc { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   /* 副行（官方 text-footnote text-muted tabular-nums，minHeight=leading-body）：gap 12px */
   .meta { display: flex; min-width: 0; align-items: center; gap: 12px; min-height: 20px; font-size: 12.5px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }

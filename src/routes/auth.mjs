@@ -13,6 +13,7 @@ import { FEATURES, TOKEN_HASH, DEPLOY } from '../config/index.mjs';
 import { enabledAgents } from '../runtime/agent-status.mjs';
 import { registrationOpen } from '../runtime/policy.mjs';
 import { describeClient } from './pair.mjs';
+import { getProfile } from '../runtime/profiles.mjs';
 
 // In-memory login throttle, resets on restart. 双键：按用户名（6 次/5 分钟，护账号）
 // + 按来源 IP（20 次/15 分钟，防换用户名绕过的枚举/撞库——之前只按用户名计数，
@@ -51,6 +52,7 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
     const ctx = id.kind === 'none' ? null : contextFor(id);
     res.writeHead(id.kind === 'none' ? 401 : 200, { 'Content-Type': 'application/json' });
     const isAcct = id.kind === 'user' || id.kind === 'admin';
+    const prof = isAcct && ctx?.key ? getProfile(ctx.key) : null;
     res.end(JSON.stringify({
       kind: id.kind,
       // user = 登录名（显示用，可改）；uid = 账号 id（不变）；key = owner 键（桌面客户端登记设备时据此认主人）
@@ -58,6 +60,9 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
       uid: id.kind === 'user' ? (id.user || null) : null,
       key: isAcct ? (ctx?.key || null) : null,
       tier: ctx?.tier || null,
+      // 个人资料（runtime/profiles.mjs）：name = 显示名（没设 = null，界面退回登录名）；avatar = 小图的 data URL
+      name: prof?.name || null,
+      avatar: prof?.avatar || null,
       tokenHashed: !!TOKEN_HASH,
       // 部署形态两分（'host' 自己的电脑 / 'server' 服务器，config/deploy-profile.mjs 的 hosting）：前端据此挑「电脑 / 服务器」
       // 措辞（离线提示条等）。和发行版声明（品牌、默认语言：config/distro.mjs → window.__DISTRO__）不是一回事。
@@ -142,7 +147,13 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
     // doesn't burn a code. createUser 若仍失败（极小概率竞态/校验），回滚邀请码。
     const tier = users.consumeInvite(invite, users.normName(username)); // 'pro' | 'user' | null（过期 / 作废 / 用过都是 null）
     if (!tier) { noteFail(ipKey); return fail('邀请码无效、已过期或已被使用'); }
-    const c = await users.createUser(username, password, tier);
+    let c;
+    try { c = await users.createUser(username, password, tier); }
+    catch (e) {
+      // users.json 读坏时 createUser 抛错（拒绝写回）：账号没建成，邀请码退回去，不然只能让管理员重发
+      try { users.revertInvite(invite); } catch (e2) { console.error('[register] 邀请码回滚失败：', (e2 && e2.message) || e2); }
+      throw e;
+    }
     if (c.error) { users.revertInvite(invite); return fail(c.error, 500); }
     // 补记新账号 id；完全信任的码是管理员确认过才发的，用它注册的账号直接记为已确认。
     const ackAt = users.noteInviteAccount(invite, c.id);

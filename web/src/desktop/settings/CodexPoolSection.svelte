@@ -45,6 +45,7 @@
     resetText,
     coolingText,
     routeStrategies,
+    visibleCodexAccounts,
   } from '../../lib/codex/settings-logic.js';
   import { copyText as copyToClipboard } from '../../lib/clipboard.js';
 
@@ -52,7 +53,7 @@
 
   const svgOf = (name, w = 1.6) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${SI[name] || ''}</svg>`;
 
-  const accounts = $derived(cx.pool?.accounts || []);
+  const accounts = $derived(visibleCodexAccounts(cx.pool?.accounts));
   const strategy = $derived(cx.pool?.router?.strategy || 'smart');
   const isBusy = (id, op) => cx.busy === 'acct:' + id + ':' + op;
 
@@ -335,6 +336,7 @@
 <DGroup label={t('撞上限额时')}>
   <DRow
     title={t('额度用尽自动换号')}
+    sub={accounts.length < 2 ? t('号池里至少要有两个账号才用得上') : ''}
     highlight={fl('cx-router')}
   >
     {#snippet trailing()}

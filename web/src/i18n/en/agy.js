@@ -225,8 +225,6 @@ export default {
   '当前所选模型使用固定思考策略。': 'The selected model uses a fixed thinking strategy.',
   '默认运行模式': 'Default execution mode',
   '默认项目工作空间': 'Default project workspace',
-  '不固定（沿用上次项目）': 'Unpinned (reuse last project)',
-  '沿用上次': 'Last used',
 
   '权限与附加工作目录': 'Permissions & additional directories',
   '附加工作目录': 'Additional working directories',
@@ -399,8 +397,8 @@ export default {
   '生成音乐': 'Generate music',
   '手机文件': 'Phone files',
 
-  'Antigravity 需要你批准': 'Antigravity needs your approval',
-  'Antigravity 在等你回答': 'Antigravity is waiting for your answer',
+  'Antigravity · 待批准': 'Antigravity · Awaiting approval',
+  'Antigravity · 待回复': 'Antigravity · Awaiting reply',
   '当附件向 Antigravity 提问': 'Ask Antigravity with this attachment',
   'Antigravity 分页（Google 官方 CLI 常驻 ACP 接入，含多模型对话与侧边工作区）': 'The Antigravity page (resident Google CLI ACP integration with multi-model chat and side workspace)',
 
@@ -507,6 +505,7 @@ export default {
   '仪表填充段': 'Gauge fill',
   '仪表指示点': 'Gauge dot',
   '额度暂时取不到': 'Quota unavailable right now',
+  '当前账号暂无该模型额度': 'No quota data for this model on the current account',
   '即将重置': 'Resets soon',
   '{h} 小时后重置': { one: 'Resets in {h} hour', other: 'Resets in {h} hours' },
   // bridge 工具中枢（11-19）
@@ -699,7 +698,6 @@ export default {
   '等后台子代理回报…': 'Waiting for a background subagent…',
   '派出子代理': 'Start a subagent',
   'bridge 转来：拉取请求的检查结果': 'From bridge: pull request checks',
-  'bridge 转来：子会话的汇报': 'From bridge: a side session reported back',
   'bridge 转来的消息': 'Message relayed by bridge',
   '对话还在建立，稍等一下再发': 'The chat is still starting. Try again in a moment.',
   '排队失败': 'Couldn’t queue the message',
@@ -715,7 +713,7 @@ export default {
   '让 Antigravity 批判性地使用 harness：工具报错先查是不是工具的锅，遇到冗余设计、缺的功能、不得不绕的路都记成反馈，存进服务端根目录的 harness-feedback 文件夹。用来改进 harness，开着时任务本身排第二；改动在常驻进程空闲时自动重启一次后生效': 'Make Antigravity use the harness critically: when a tool errors it first checks whether the tool is at fault, and it files redundant design, missing features and forced workarounds as feedback in the harness-feedback folder at the server root. Meant for improving the harness — the task itself comes second while it is on. Changes take effect after the background process restarts once it is idle',
   // —— 输入框加号（触屏菜单） ——
   '添加到对话': 'Add to chat',
-  '照片': 'Photos',
+  '照片和视频': 'Photos & videos',
 
   // —— Antigravity 多号池与智能换号 ——
   'Antigravity 订阅号池': 'Antigravity account pool',
@@ -870,7 +868,7 @@ export default {
   '实时同步中': 'Live syncing',
 
   // —— Native Swarm 多代理协作 ——
-  '等你回复': 'Waiting on you',
+  '待回复': 'Awaiting reply',
   '已停滞': 'Stalled',
   '协作中': 'Active',
   '待命中': 'Standby',
@@ -1024,10 +1022,17 @@ export default {
   '已结束': 'Ended',
   '周期任务': 'Recurring',
   '定时唤醒': 'Wake-up timer',
-  'bridge 或 Antigravity 重启时这个任务还没跑完': 'This task was still running when bridge or Antigravity restarted',
+  'bridge 或 Antigravity 重启时这个任务尚未完成': 'This task was still running when bridge or Antigravity restarted',
 
   // —— 插件工作区外观（共用文件夹）——
   '共用文件夹': 'Shared folder',
   'Claude 开的对话': 'Started by Claude',
   '到 Claude Code 的这个项目': 'Go to this project in Claude Code',
+  // —— 对话（不属于任何项目 / 文件夹的会话）——
+  '侧栏分组::对话': 'Chats',
+  '新建对话（不进文件夹）': 'New chat (no folder)',
+  '不进任何文件夹；点开可换成文件夹': 'Not in any folder. Click to pick a folder instead',
+  '对话 · 不属于任何文件夹': 'Chat · not in any folder',
+  '不属于任何文件夹，单独一个空目录': 'Not in any folder; gets its own empty directory',
+  '不指定（新建对话不进文件夹）': 'None (new chats are not in a folder)',
 };

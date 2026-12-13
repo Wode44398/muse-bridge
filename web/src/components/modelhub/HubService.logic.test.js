@@ -97,6 +97,7 @@ const Hub = await build('hub.svelte.js', `
   export const loadHub = (f) => globalThis.__hs.loadHub(f);
   export const lineNote = () => '';
   export const mediaConfigList = () => Promise.resolve({});
+  export const openHubSheet = (x) => { globalThis.__hs.sheets?.push(x); return true; };
 `);
 // Claude 服务的配置（只用到 canShare：多用户服务器的管理员才有「共享给成员」）
 const Cp = await build('cp.svelte.js', `

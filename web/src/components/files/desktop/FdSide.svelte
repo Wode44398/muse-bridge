@@ -6,7 +6,8 @@
   import { me } from '../../../lib/state.svelte.js';
   import { dropZone } from '../../../lib/dragdrop.svelte.js';
   import { t, tc } from '../../../lib/i18n.js';
-  import { ln, locIconHtml } from './fdLook.js';
+  import { pathLeaf } from '../../../lib/files/pickerRecents.js';
+  import { foldAbs, ln, locIconHtml } from './fdLook.js';
   import { slideTo } from './fdMotion.js';
 
   const { P } = $props();
@@ -57,6 +58,15 @@
     {#if P.pcOk}
       <div class="fd-sh">{t('这台电脑')}</div>
       {#each P.pcSide as loc (loc.id)}{@render locRow(loc)}{/each}
+    {/if}
+    {#if P.picker && P.pickerRecents?.length}
+      <div class="fd-sh">{t('最近选定')}</div>
+      {#each P.pickerRecents as abs (abs)}
+        <button type="button" class="fd-sr rec" class:cur={P.inBrowse && P.curAbs && foldAbs(P.curAbs) === foldAbs(abs)}
+          title={P.absOk ? abs : undefined} onclick={() => P.goAbs(abs)} oncontextmenu={stopCtx}>
+          <span class="fd-sr-ic">{@html ln('clock', 16)}</span><span class="fd-sr-nm">{pathLeaf(abs)}</span>
+        </button>
+      {/each}
     {/if}
     {#if P.nativeAny}
       <button type="button" class="fd-sr add" onclick={P.addLocation}>

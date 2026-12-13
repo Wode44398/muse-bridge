@@ -15,7 +15,7 @@ process.env.BRIDGE_GEMINI_RELAY = '';
 writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port: 1, token: 'test-token-not-real' }));
 installCoreResolver();
 const { googleCard } = await import('../cards/google.mjs');
-const { googleAdapter, fitImageBody } = await import('./google.mjs');
+const { googleAdapter, fitImageBody, imageContents } = await import('./google.mjs');
 const tts = await import('./tts.mjs');
 const omni = await import('./omni.mjs');
 const music = await import('./music.mjs');
@@ -33,7 +33,9 @@ let calls = [], reply = null;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url instanceof URL ? url : url?.url || url);
+  // @google/genai 3.x 的 Interactions 改成 fetch(Request)：地址、请求体、请求头都在 Request 里
   let body = init.body;
+  if (url instanceof Request) { body = await url.clone().text(); init = { ...init, headers: Object.fromEntries(url.headers) }; }
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch {} }
   const call = { url: u, body, headers: init.headers };
   calls.push(call);
@@ -147,6 +149,91 @@ test('图像请求体大小保护：参考图 ≤3 张照旧；超过 3 张时�
   assert.equal(kept[0], turns[1]);
   const huge = Array.from({ length: 14 }, () => ({ role: 'ref', data: Buffer.alloc(2e6) }));
   assert.throws(() => fitImageBody([], huge), /参考图加起来太大/);
+});
+
+// —— Nano Banana 3（2026-12-09 接入）——
+test('NB3 卡：任务 / 背景 / 8K；不出温度与 Top P；收蒙版但素材菜单的 roles 不变', () => {
+  const card = googleCard('vertex', 'gemini-nano-banana-3');
+  assert.equal(card.label, 'Nano Banana 3');
+  assert.deepEqual(values(spec(card, 'task')), ['', 'upscale', 'svg']);
+  assert.deepEqual(spec(card, 'task').options.find((o) => o.value === 'upscale').only, { $edit: true });
+  assert.deepEqual(values(spec(card, 'imageSize')), ['', '1K', '2K', '4K', '8K']);
+  assert.deepEqual(values(spec(card, 'background')), ['', 'transparent', 'opaque']);
+  assert.deepEqual(values(spec(card, 'thinkingLevel')), ['', 'minimal', 'medium', 'high']);
+  assert.ok(values(spec(card, 'aspectRatio')).includes('8:1'));
+  assert.equal(spec(card, 'temperature'), undefined);
+  assert.equal(spec(card, 'topP'), undefined);
+  assert.equal(spec(card, 'seed'), undefined, 'NB3 不收种子（Vertex 400）');
+  assert.equal(card.normalize({ seed: 5 }).seed, undefined);
+  assert.deepEqual(card.inputs.images.roles, ['edit', 'ref']);
+  assert.equal(card.inputs.mask, true);
+  // 别的型号不受影响：没有任务 / 背景、照旧有温度、8K 落到最大档
+  const nb21 = googleCard('vertex', 'gemini-nano-banana-2.1');
+  assert.equal(spec(nb21, 'task'), undefined);
+  assert.equal(spec(nb21, 'background'), undefined);
+  assert.ok(spec(nb21, 'temperature'));
+  assert.equal(nb21.normalize({ imageSize: '8K' }).imageSize, '4K');
+  assert.equal(nb21.inputs.mask, undefined);
+});
+
+test('NB3 规范化：放大要有改图、只留 2K/4K/8K、不带比例；SVG 不出 4K/8K；透明配 JPEG 时丢掉 JPEG；温度丢掉', () => {
+  const card = googleCard('vertex', 'gemini-nano-banana-3');
+  assert.equal(card.normalize({ task: 'upscale', imageSize: '4K' }).task, undefined, '没有改图：按出图走');
+  const up = card.normalize({ task: 'upscale', imageSize: '1K', aspectRatio: '16:9', useSearch: true, background: 'transparent' }, { $edit: true });
+  assert.deepEqual([up.task, up.imageSize, up.aspectRatio, up.useSearch, up.background], ['upscale', '2K', undefined, false, undefined]);
+  assert.equal(card.normalize({ task: 'upscale', imageSize: '8K' }, { $edit: true }).imageSize, '8K');
+  const svg = card.normalize({ task: 'svg', imageSize: '8K', useImageSearch: true });
+  assert.deepEqual([svg.task, svg.imageSize, svg.useSearch], ['svg', '2K', false]);
+  const tr = card.normalize({ background: 'transparent', outputMimeType: 'image/jpeg', compressionQuality: 80, temperature: 0.5, topP: 0.9 });
+  assert.deepEqual([tr.background, tr.outputMimeType, tr.compressionQuality, tr.temperature, tr.topP], ['transparent', undefined, undefined, undefined, undefined]);
+  assert.equal(card.normalize({ imageSize: '8K' }).imageSize, '8K');
+});
+
+test('NB3 请求体：背景与任务换成 API 枚举；放大只发图（续改链上就放大链上最近那张）；蒙版标 BASE_IMAGE / MASK；SVG 不带续改链', () => {
+  const pic = (role, d) => ({ role, data: Buffer.from(d), mime: 'image/png' });
+  const thread = { turns: [{ userText: '上一轮', data: Buffer.from('T'), mime: 'image/jpeg', signature: 'sg' }] };
+  const up = imageContents({ prompt: '放大', inputs: [pic('edit', 'A')], thread }, { task: 'upscale' });
+  assert.equal(up.task, 'upscale');
+  assert.deepEqual(up.contents, [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/png', data: Buffer.from('A').toString('base64') } }] }]);
+  const upChain = imageContents({ prompt: '', inputs: [], thread }, { task: 'upscale' });
+  assert.equal(upChain.contents[0].parts[0].inlineData.mimeType, 'image/jpeg');
+  assert.throws(() => imageContents({ prompt: '', inputs: [], thread: null }, { task: 'upscale' }), /放大要先给一张图/);
+  const mk = imageContents({ prompt: '换成玻璃', inputs: [pic('ref', 'R'), pic('edit', 'E'), pic('mask', 'M')], thread: null }, {});
+  const parts = mk.contents[0].parts;
+  assert.deepEqual(parts.map((p) => p.imageMetadata?.referenceType || (p.text ? 'text' : 'plain')), ['plain', 'BASE_IMAGE', 'MASK', 'text']);
+  assert.equal(parts[1].inlineData.data, Buffer.from('E').toString('base64'));
+  const svg = imageContents({ prompt: '海报', inputs: [], thread }, { task: 'svg' });
+  assert.equal(svg.contents.length, 1, 'SVG 分层不带续改链');
+  const plain = imageContents({ prompt: '接着改', inputs: [], thread }, {});
+  assert.equal(plain.contents.length, 3, '普通改图照旧带续改链');
+});
+
+test('NB3 适配器：透明背景 / 放大进 imageConfig；一次回几张存几件（SVG + PNG 预览，思考草图不算），每件带任务', async () => {
+  const card = googleCard('vertex', 'gemini-nano-banana-3');
+  calls = []; reply = imgReply;
+  await run('vertex', { kind: 'image', model: 'gemini-nano-banana-3', card, prompt: '贴纸', params: card.normalize({ background: 'transparent', imageSize: '1K', temperature: 1 }) });
+  let b = calls.find((c) => /:generateContent/.test(c.url)).body;
+  assert.deepEqual(b.generationConfig.imageConfig, { imageSize: '1K', background: 'TRANSPARENT' });
+  assert.equal(b.generationConfig.temperature, undefined);
+  calls = [];
+  await run('vertex', { kind: 'image', model: 'gemini-nano-banana-3', card, prompt: 'x', params: card.normalize({ task: 'upscale', imageSize: '4K' }, { $edit: true }), inputs: [{ role: 'edit', data: PNG, mime: 'image/png' }] });
+  b = calls.find((c) => /:generateContent/.test(c.url)).body;
+  assert.deepEqual(b.generationConfig.imageConfig, { imageSize: '4K', task: 'UPSCALE' });
+  assert.ok(!b.contents[0].parts.some((p) => p.text), '放大不带文字');
+  calls = [];
+  const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><text>山柚</text></svg>');
+  reply = () => ({ candidates: [{ content: { parts: [
+    { text: '思考', thought: true },
+    { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') }, thought: true },
+    { inlineData: { mimeType: 'image/svg+xml', data: SVG.toString('base64') } },
+    { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') }, thoughtSignature: 'sig-png' },
+  ] } }] });
+  const out = await run('vertex', { kind: 'image', model: 'gemini-nano-banana-3', card, prompt: '海报', params: card.normalize({ task: 'svg' }) });
+  b = calls.find((c) => /:generateContent/.test(c.url)).body;
+  assert.equal(b.generationConfig.imageConfig.task, 'SVG_LAYERING');
+  assert.deepEqual(out.assets.map((a) => a.mime), ['image/svg+xml', 'image/png']);
+  assert.deepEqual(out.assets.map((a) => [a.meta.task, a.meta.signature]), [['svg', ''], ['svg', 'sig-png']]);
+  assert.equal(out.assets[0].bytes.toString(), SVG.toString());
 });
 
 // ====================== 视频 ======================

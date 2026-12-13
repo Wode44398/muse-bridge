@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { homesRoot } from '../pool/homes.mjs';
+import { cleanSpeeds, speedSlug } from '../models/speed.mjs';
 
 const EFFORT_DESC = {
   none: 'No reasoning', minimal: 'Minimal reasoning', low: 'Fast responses with lighter reasoning',
@@ -85,7 +86,8 @@ export function buildHubCatalog(services, official = officialModels()) {
       e.visibility = 'list';
       e.priority = priority++;
       e.upgrade = null;
-      // 这条通道不收 service_tier（Fast）：别让 Codex 以为能开
+      // 速度档不走 Codex 自己的 service_tier（App Server 只认 priority / default，没有 Ultrafast）：
+      // 一律清空，选了速度档就换用下面登记的「…@fast / …@ultrafast」别名（见 models/speed.mjs）
       e.service_tiers = [];
       e.additional_speed_tiers = [];
       if (Number.isFinite(m.contextWindow) && m.contextWindow > 0) e.context_window = m.contextWindow;
@@ -98,6 +100,11 @@ export function buildHubCatalog(services, official = officialModels()) {
         else if (!efforts.includes(e.default_reasoning_level)) e.default_reasoning_level = efforts.includes('medium') ? 'medium' : (efforts.find((x) => x !== 'none') || efforts[0]);
       }
       models.push(e);
+      // 有速度档的型号（只官方 OpenAI 的服务给 speeds）：每档登记一条隐藏别名，内容同本体、只改名字。
+      // Codex 按名字查资料（上下文、强度档），别名不登记就退回通用资料；visibility 'hide' 不进 model/list
+      for (const tier of cleanSpeeds(m.speeds)) {
+        models.push({ ...JSON.parse(JSON.stringify(e)), slug: speedSlug(e.slug, tier), visibility: 'hide', priority: priority++ });
+      }
     }
   }
   return models.length ? { models } : null;

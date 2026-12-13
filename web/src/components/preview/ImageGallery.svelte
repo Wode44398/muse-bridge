@@ -14,17 +14,21 @@
   //   · 预载器：当前页出图后才开拉，并发 2，向后 3 张、向前 2 张；挤出窗口的取消并忘掉（decode() 只发不等）
   //   · 混排里的视频页：滑轨里是海报 + 播放钮占位，停稳在该页才挂 VideoPlayer，切走即卸载；
   //     播放器挂上后手势全归它（横滑是拖进度），电脑上它的底栏也不叠缩略图条
+  //   · 手机 App 里原生播放器能接的视频页：挂 NativeVideoCard（卡片，点播放钮才交给原生），不挂 VideoPlayer——
+  //     手势照图片页归画廊（横滑翻页、下拉关闭、轻点显隐），只有播放钮归卡片
   // 坐标：视图 { s, x, y } 以舞台中心为原点——s=1 即适应框，x/y 是适应框中心的位移（CSS 像素）。
   import { untrack, onMount, tick } from 'svelte';
   import ImageView, { firstSrc } from './ImageView.svelte';
   import VideoPlayer from './VideoPlayer.svelte';
+  import NativeVideoCard from './NativeVideoCard.svelte';
   import VIcon from './kit/VIcon.svelte';
   import { useViewer, isEditable } from './kit/context.js';
   import { tip } from './kit/tooltip.js';
   import { spring, SPRING, velocityTracker, project, reduced, animate, DUR, EASE } from '../../lib/motion.js';
   import { imageMeta, fmtExifDate, fmtCamera, fmtExposure } from '../../lib/imageMeta.js';
   import { registerCapture } from '../../lib/uiReport.js';
-  import { previewViewAs } from '../../lib/preview.svelte.js';
+  import { previewViewAs, nvUse } from '../../lib/preview.svelte.js';
+  import { nvActive } from '../../lib/nativeVideo.js';
   import { t, tc } from '../../lib/i18n.js';
 
   let { item } = $props();
@@ -103,7 +107,8 @@
       lastIdx = i;
       playerKey = '';
       if (railAnim && railTarget === i) return;   // 手势松手时已经在往那儿弹了
-      if (!fine && !gesture && Math.abs(i - pos) <= 1.5 && !reduced()) springRail(i, 0);
+      // 原生播放器盖着时（它的列表换了项，这边跟着翻）直接到位：收起时要量这一页卡片的矩形，不能还在滑
+      if (!fine && !gesture && Math.abs(i - pos) <= 1.5 && !reduced() && !nvActive()) springRail(i, 0);
       else { railAnim?.cancel(); railAnim = null; pos = i; onSettle(); }
     });
   });
@@ -128,7 +133,7 @@
     if (!it) return;
     if (vk !== it.key) { stopView(); cv = { s: 1, x: 0, y: 0 }; vk = it.key; }
     dis = null;
-    if (it.kind === 'video') playerKey = it.key;
+    if (it.kind === 'video' && !nvUse(it)) playerKey = it.key;   // 卡片页不挂播放器，手势照旧归画廊
   }
   onMount(() => { untrack(onSettle); });
   const videoUp = () => item?.kind === 'video' && playerKey === item.key;
@@ -858,7 +863,9 @@
     {#each slots as s (s.i + '|' + s.it.key)}
       {@const cur = s.i === index}
       <div class="ig-slot" data-pv-slot={s.i} style:transform={`translate3d(${s.i * P}px,0,0)`} aria-hidden={cur ? undefined : 'true'}>
-        {#if s.it.kind === 'video' && cur && s.it.key === playerKey}
+        {#if s.it.kind === 'video' && nvUse(s.it)}
+          <NativeVideoCard item={s.it} rail current={cur} dis={cur ? dis : null} onfallback={() => { if (cur) playerKey = s.it.key; }} />
+        {:else if s.it.kind === 'video' && cur && s.it.key === playerKey}
           <VideoPlayer item={s.it} />
         {:else}
           <ImageView item={s.it} {W} {H} current={cur} {fine}

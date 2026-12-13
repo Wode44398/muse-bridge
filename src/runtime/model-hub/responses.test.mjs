@@ -681,3 +681,16 @@ test('model-services 新字段（12-04）：takeover / local / loaded / aliases 
   b.dispose();
   assert.equal(S.modelServices().some((x) => x.plugin === 'lm2'), false);
 });
+
+test('按上游定的兼容项默认：官方 OpenAI（含 Azure）发 max_completion_tokens，官方 Anthropic 开缓存，其余不套', async () => {
+  const { hostCompat, autoCompat } = await import('./advanced.mjs');
+  assert.deepEqual(hostCompat('openai', 'api.openai.com'), { maxTokensField: 'max_completion_tokens' });
+  assert.deepEqual(hostCompat('openai', 'acme.openai.azure.com'), { maxTokensField: 'max_completion_tokens' });
+  assert.deepEqual(hostCompat('openai', 'openrouter.ai'), {});
+  assert.deepEqual(hostCompat('openai', ''), {}, '混挂不同主机：不套');
+  assert.deepEqual(hostCompat('anthropic', 'api.openai.com'), {});
+  assert.equal(hostCompat('anthropic', 'api.anthropic.com').promptCaching, true);
+  assert.equal(autoCompat({ kind: 'openai', upstream: 'api.openai.com' }).maxTokensField, 'max_completion_tokens');
+  assert.equal(autoCompat({ kind: 'openai', upstream: 'api.deepseek.com' }).maxTokensField, 'max_tokens');
+  assert.equal(autoCompat({ kind: 'anthropic', upstream: 'api.anthropic.com' }).slimBody, false);
+});

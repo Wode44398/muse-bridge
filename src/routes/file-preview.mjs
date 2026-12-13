@@ -15,6 +15,7 @@ import { isHtmlFile, respondHtmlSite } from '../runtime/html-site.mjs';
 import {
   HEIF_EXT, LIST_THUMB_EXT, dropWorkDir, makeWorkDir, needsRaster, quickGate, rasterize, runTool,
 } from './file-thumb.mjs';
+import { videoHdr, withTonemap } from './video-hdr.mjs';
 
 const NATIVE = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'mp4', 'webm', 'mov',
@@ -48,11 +49,13 @@ function rememberThumbFailure(key) {
   }
 }
 
-// 视频抽一帧：并发上限与超时同 file-thumb.mjs 的外部进程（一屏几十个视频不会同时拉起几十个 ffmpeg）
-async function extractFrame(src, framePng) {
+// 视频抽一帧：并发上限与超时同 file-thumb.mjs 的外部进程（一屏几十个视频不会同时拉起几十个 ffmpeg）。
+// HDR 源（PQ / HLG）缩完做色调映射，不然缩略图和海报整张发灰（见 video-hdr.mjs）
+async function extractFrame(src, framePng, stat) {
+  const hdr = await videoHdr(src, stat);
   await quickGate(() => runTool(
     'ffmpeg',
-    ['-y', '-ss', '0.2', '-i', src, '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", framePng],
+    ['-y', '-ss', '0.2', '-i', src, '-frames:v', '1', '-vf', withTonemap("scale='min(1280,iw)':-2", hdr), framePng],
   ));
   if (!existsSync(framePng)) throw new Error('ffmpeg no frame');
 }
@@ -60,8 +63,9 @@ async function extractFrame(src, framePng) {
 // 按 (路径|mtime|大小) 派生缓存键 → thumb-cache/<sha1><tier>.webp；同一文件并发只跑一次
 // （thumbing 去重），失败进 thumbFailures 不再重试。工作空间与 uploads 共用这一套。
 export async function imageThumb(file, stat, isVideo = false, tier = THUMB_TIERS['1']) {
+  // 视频帧的键带 |f2：HDR 视频抽帧改成做色调映射后，之前缓存的那批（HDR 的整张发灰）换键重抽
   const key = crypto.createHash('sha1')
-    .update(`${file}|${stat.mtimeMs}|${stat.size}`)
+    .update(`${file}|${stat.mtimeMs}|${stat.size}${isVideo ? '|f2' : ''}`)
     .digest('hex') + tier.tag;
   const output = path.join(THUMB_CACHE, key + '.webp');
   if (existsSync(output)) return output;
@@ -75,7 +79,7 @@ export async function imageThumb(file, stat, isVideo = false, tier = THUMB_TIERS
       const sharp = (await import('sharp')).default;
       let input = file;
       if (isVideo) {
-        await extractFrame(file, frameTmp);
+        await extractFrame(file, frameTmp, stat);
         input = frameTmp;
       } else if (needsRaster(ext)) {
         work = makeWorkDir();
@@ -257,6 +261,7 @@ export async function handleFile(req, res, url, identify) {
     contentType,
     cacheControl: 'private, max-age=30',
     highWaterMark: 1 << 20,
+    wavPlayable: !download,   // wav 预览不发 data 块后的尾块（Lyria 的 C2PA 会让安卓 WebView 卡住，见 http-file.mjs）
     ...(download ? { downloadName: path.basename(file), download: true } : {}),
   });
 }

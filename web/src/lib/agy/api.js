@@ -10,10 +10,11 @@ export const agyApi = {
     const tail = qs.toString();
     return api.get('/api/agy/status' + (tail ? '?' + tail : ''));
   },
-  quota: (force = false, sessionId = '') => {
+  quota: (force = false, sessionId = '', model = '') => {
     const qs = new URLSearchParams();
     if (force) qs.set('force', '1');
     if (sessionId) qs.set('session', sessionId);
+    if (model) qs.set('model', model);
     const tail = qs.toString();
     return api.get('/api/agy/quota' + (tail ? '?' + tail : ''));
   },
@@ -32,7 +33,6 @@ export const agyApi = {
   poolOAuthCancel: (flowId) => api.post('/api/agy/pool/oauth/cancel', { flowId }),
   restart: () => api.post('/api/agy/restart', {}),
   logout: () => api.post('/api/agy/logout', {}),
-  checkUpdate: () => api.post('/api/agy/update', {}),
 
   getSettings: () => api.get('/api/agy/settings'),
   saveSettings: (patch) => api.post('/api/agy/settings', patch || {}),
@@ -98,6 +98,10 @@ export const agyApi = {
 
   answerQuestion: (requestId, action, content = {}) =>
     api.post('/api/agy/question', { requestId, action, content }),
+
+  // 新建页打字时让服务端按这个目标预建一个会话备着（服务端 spare.mjs），第一句发出时直接用上
+  prewarm: (target = {}) =>
+    api.post('/api/agy/prewarm', target),
 
   active: (sessionId = '') =>
     api.get('/api/agy/active' + (sessionId ? '?session=' + encodeURIComponent(sessionId) : '')),

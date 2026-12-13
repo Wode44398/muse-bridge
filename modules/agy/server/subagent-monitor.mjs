@@ -12,6 +12,7 @@
 //      自动发一条静默续接（internalWake）唤醒主会话，彻底告别「每次手动追问好了么」。
 
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
+import { pokeCollab } from '@bridge/core/collab/step.mjs';
 import {
   findGenBySession, setCurrentGen, genEmit, genFinish, retireGen,
 } from '@bridge/core/runtime/gen.mjs';
@@ -19,6 +20,9 @@ import { startMultiHeartbeat } from '@bridge/core/runtime/sse.mjs';
 import { questionTimeoutMs } from '@bridge/core/runtime/questions.mjs';
 import { unansweredSenders, sessionBrainDir } from './background.mjs';
 import { AGY_WAKE_PROMPT } from './wake-prompt.mjs';
+import { runAgyPassiveEndHooks, runAgyBackgroundSettledHooks } from './turn-hooks.mjs';
+import { collabPolicy } from '@bridge/core/collab/spaces.mjs';
+import { agyMemoryTurnStart } from './collab-memory.mjs';
 import { collectDeliverableAttachments } from './deliverables.mjs';
 import { getSessionMeta, noteSessionMeta } from './sessions.mjs';
 import { BYPASS_MODE } from './acp/bypass.mjs';
@@ -100,6 +104,93 @@ export function countBackgroundBusySessions() {
   return n;
 }
 
+/** 协作在跑表（collab.mjs）：这个身份各会话监视器的后台概况（子代理 / 后台任务数、是否只剩后台在跑、此刻有没有用户轮）。 */
+export function collabMonitors(ctxKey) {
+  const prefix = `${ctxKey || 'admin'}::`;
+  const out = [];
+  for (const [k, mon] of monitors) {
+    if (!k.startsWith(prefix) || mon.stopped) continue;
+    let activeTurn = false;
+    try { activeTurn = !!mon.client?.hasActiveTurn?.(mon.sessionId); } catch {}
+    out.push({ sessionId: mon.sessionId, bgActive: !!mon.bgActive, activeTurn, since: mon.bgSince || 0, subagents: mon.collabCounts?.subagents || 0, bg: mon.collabCounts?.bg || 0 });
+  }
+  return out;
+}
+
+// ── 会话协作：「本体说完、后台还真的在干活」（协作驱动的 state 用，整分支审查 M1）──────────────────────────
+// 口径同空闲重启的 backgroundBusy（subagents.mjs）：只剩 Cron、长时间没动静的后台命令、随旧进程死掉停在 RUNNING 的子代理都不算——
+// 不然「起个 dev server 再测」的子会话会一直算在干活，父会话永远等不到汇报。被动轮挂着那一支同样要过这道口径。
+// 封顶：从本体这一轮说完、进入后台（监视器第一次看到没有主轮）起最多算 COLLAB_BG_CAP_MS，过了一律不算。
+// 取舍：封顶只决定最坏情况下派活方多等多久——后台是不会结束、又一直有输出的常驻任务（打日志的 dev server）时，派活方要等到封顶
+// 才收到汇报；真有活在后台跑超过封顶的，派活方先收到一份阶段汇报、后台做完再收到续跑那份，不丢东西。所以取短的 10 分钟。
+const COLLAB_BG_CAP_MS = 10 * 60_000;
+const DEFAULT_COLLAB_BG_CAP_MS = COLLAB_BG_CAP_MS;
+let collabBgCapMs = DEFAULT_COLLAB_BG_CAP_MS;
+/** 测试用：换掉封顶时长（null = 复原）。 */
+export function setCollabBgCapForTest(ms) { collabBgCapMs = ms == null ? DEFAULT_COLLAB_BG_CAP_MS : Math.max(0, Number(ms) || 0); }
+
+function collabWorkingOf(mon, now = Date.now()) {
+  if (!mon || mon.stopped) return false;
+  try { if (mon.client?.hasActiveTurn?.(mon.sessionId)) return false; } catch { return false; }
+  const passive = !!(mon.passiveGen && !mon.passiveGen.done);
+  if (!passive && !mon.bgActive) return false;
+  if (!mon.bgBusy) return false;
+  const from = Number(mon.bgEnteredAt) || 0;
+  return !(from && now - from >= collabBgCapMs);
+}
+/** 协作驱动的 state（collab.mjs）用：这个会话「本体说完、后台还真的在干活」吗。常数级、只查内存。 */
+export function backgroundWorking(ctxKey, sessionId, now = Date.now()) {
+  return collabWorkingOf(monitors.get(monKey(ctxKey, sessionId)), now);
+}
+
+/**
+ * 新的主轮开工了（agents/agy.mjs runAgyChat 一拿到会话 id 就调；被动轮不是主轮、不调）：封顶的起算时刻与「后台在干活」清零。
+ * 不等轮询碰巧遇上主轮——那样一个不到 2 秒的主轮可能被错过，新的一段后台会接着旧的起算时刻、提前到封顶（整分支审查 R2）。
+ * 常数级；没有监视器就什么都不做。
+ */
+export function noteMainTurnStarted(ctxKey, sessionId) {
+  const mon = monitors.get(monKey(ctxKey, sessionId));
+  if (!mon) return;
+  mon.bgEnteredAt = 0;
+  mon.collabBg = false;
+}
+
+// 这个会话可能从「后台在干活」变回空闲：告诉会话协作一声（collab.mjs → 内核 familyAgentSettled，等它的那方重新判一次）
+function collabSettled(mon) {
+  try { runAgyBackgroundSettledHooks(mon.ctx, mon.sessionId); } catch {}
+}
+// 每次轮询后重算：由「在干活」变成「不算了」（后台真停了、只剩常驻任务、到了封顶）就说一声
+function noteCollabBackground(mon, now = Date.now()) {
+  const was = !!mon.collabBg;
+  const w = collabWorkingOf(mon, now);
+  mon.collabBg = w;
+  if (was && !w) collabSettled(mon);
+}
+
+/** 后台唤醒的审批（不在一轮里）：这个会话的文件夹在协作空间里、而且开着「先问我」吗（拿不到身份或目录就 false = 维持原口径）。 */
+export function collabStrictOf(sessionId) {
+  const owner = sessionOwners.get(sessionId);
+  if (!owner?.ctx) return false;
+  try {
+    const cwd = getSessionMeta(owner.ctx.agyDir, sessionId)?.cwd || '';
+    if (!cwd) return false;
+    const pol = collabPolicy(owner.ctx, cwd, 'agy');
+    return !!(pol && pol.on && pol.askFirst);
+  } catch { return false; }
+}
+
+/** 测试用：直接放一个只有协作用得到的几项的监视器（不轮询）；返回撤掉的函数。 */
+export function _putMonitorForTest(ctx, sessionId, fields = {}) {
+  const k = monKey(ctx?.key, sessionId);
+  const mon = { key: k, ctx, sessionId, client: null, stopped: false, passiveGen: null, bgActive: false, bgBusy: false, bgEnteredAt: 0, collabBg: false, timer: null, ...fields };
+  monitors.set(k, mon);
+  return {
+    mon, recheck: (now) => noteCollabBackground(mon, now), drop: () => { if (monitors.get(k) === mon) monitors.delete(k); },
+    // 造 / 收一个真实形状的被动轮（同后台监视；mon.client 要给 historyUpdates / cancelSession 这几样）
+    createPassive: () => createPassiveGen(mon), closePassive: (o) => closePassiveGen(mon, o),
+  };
+}
+
 export function getPassiveBackgroundGen(ctxKey, sessionId) {
   const mon = monitors.get(monKey(ctxKey, sessionId));
   return mon?.passiveGen && !mon.passiveGen.done ? mon.passiveGen : null;
@@ -178,6 +269,8 @@ function createPassiveGen(mon) {
 
   setCurrentGen(genKey, gen);
   mon.passiveGen = gen;
+  // 共用记忆：被动轮开工也算「有轮开工」（建记忆目录与骨架；空间外什么都不做，绝不抛）
+  agyMemoryTurnStart(ctx, gen.cwd);
   mon.passiveBaseStep = mon.emittedStep;
   mon.passiveText = '';
   mon.passivePendingTools = [];
@@ -282,6 +375,13 @@ function closePassiveGen(mon, { status = 'completed', notify = true } = {}) {
     stepIndex: mon.syncedStep,
     status,
   });
+  // 会话协作（集成修补 E1）：被动轮说了话才算一轮结果（空的、紧接着要兜底唤醒的不报，等唤醒那一轮）
+  if (text || status === 'interrupted') {
+    try { runAgyPassiveEndHooks(ctx, gen, { status, text }); } catch {}
+  }
+  // 被动轮收尾（不论有没有正文）：后台可能就此停了，让等它的那方重新判一次（整分支审查 M1）
+  mon.collabBg = collabWorkingOf(mon);
+  collabSettled(mon);
 }
 
 /** 用户主动发新消息前，把被动后台唤醒 gen 干净收掉（不 cancel agy、不挡住用户发言）。 */
@@ -474,6 +574,16 @@ async function pollMonitor(mon) {
     const tree = readSubagentTree(client.dataDir, sessionId);
     mon.bgActive = backgroundShown(tree);
     mon.bgBusy = backgroundBusy(tree);
+    // 会话协作：主轮在跑时不算后台（state 由 gen 表给 working）；主轮说完后记下进入后台的时刻（封顶从这里算），再看是不是刚停下
+    try {
+      if (client.hasActiveTurn(sessionId)) { mon.bgEnteredAt = 0; mon.collabBg = false; }
+      else { if (!mon.bgEnteredAt) mon.bgEnteredAt = Date.now(); noteCollabBackground(mon); }
+    } catch {}
+    // 协作在跑表（collab.mjs）：在跑的子代理 / 后台任务数，与转入「只剩后台在跑」的时刻
+    try {
+      mon.collabCounts = { subagents: Number(tree.counts?.active) || 0, bg: (Array.isArray(tree.parentTasks) ? tree.parentTasks : []).filter((t) => t?.status === 'running').length };
+      mon.bgSince = mon.bgActive ? (mon.bgSince || Date.now()) : 0;
+    } catch {}
     // 无论主轮是否正在运行，一旦有子代理/Swarm 成员卡在待审批（status=9）立即接通其 ACP 更新流
     attachWaitingSubagents(mon, tree);
     if (tree.signature !== mon.lastTreeSig) {
@@ -661,6 +771,7 @@ export function stopSubagentMonitor(ctxKey, sessionId) {
   const k = monKey(ctxKey, sessionId);
   const mon = monitors.get(k);
   if (!mon) return;
+  const wasBusy = !!mon.collabBg;
   mon.stopped = true;
   clearTimeout(mon.timer);
   mon.timer = null;
@@ -668,6 +779,10 @@ export function stopSubagentMonitor(ctxKey, sessionId) {
     closePassiveGen(mon, { status: 'completed', notify: false });
   }
   monitors.delete(k);
+  // 会话协作：监视器撤了，它要是被算作「后台在干活」，现在不算了（被动轮收尾那一支上面已经说过，再说一次无妨）
+  if (wasBusy) collabSettled(mon);
+  // 协作在跑表：监视器停掉不发总线事件，「只剩后台在跑」那一条要消失——只说一声这个账号的在跑表可能变了（每秒最多一次，O(1)）
+  try { pokeCollab(mon.ctx?.key || ctxKey || 'admin'); } catch {}
 }
 
 export function stopAllMonitorsForKey(ctxKey) {
@@ -812,6 +927,8 @@ export function attachAcpBackgroundBridge(client) {
     },
     rebuildHistory: (sid) => (client.dataDir ? readFullTranscriptAsUpdates(client.dataDir, sid).updates : []),
     hasSessionOwner: (sid) => sessionOwners.has(sid),
+    // 不在一轮里的审批：按这个会话的文件夹现算协作空间的「先问我」（整分支审查 M2）
+    collabStrict: (sid) => collabStrictOf(sid),
     isBypass: (sid) => {
       const owner = sessionOwners.get(sid);
       return Boolean(owner && getSessionMeta(owner.ctx?.agyDir, sid)?.config?.mode === BYPASS_MODE);

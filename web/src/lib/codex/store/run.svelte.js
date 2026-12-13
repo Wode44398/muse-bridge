@@ -12,18 +12,25 @@ import { noteCodexAgentBrowser } from '../../dock.svelte.js';
 import { busOn } from '../../bus.js';
 import { t } from '../../i18n.js';
 import { codexApi } from '../api.js';
-import { newTurn, applyEvent } from '../turns.js';
+import { api } from '../../api.js';
+import { newTurn, applyEvent, liveHead } from '../turns.js';
 import { haptic, processHaptic, resetProcessHaptic, chime } from '../feedback.js';
 import { reduced } from '../motion.js';
+import { ui } from '../../state.svelte.js';
 import { codex, NEW, threadOf, blankThread, lastTurn } from './state.svelte.js';
-import { PERMS, permOf, loadPool, loadUsage, loadModels } from './catalog.svelte.js';
+import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf } from './catalog.svelte.js';
 import { refreshSessions, ctxOf, errText } from './sessions.svelte.js';
+import { prewarmUsed } from './warm.js';
 
 /** 正在跑的：线程对象 -> { handle, turn, pending, budget, lastAt } */
 const runs = new Map();
 let frame = 0;
 
+// viewing：这条线程是 Codex 页当前打开的那条（侧栏不记未读、额度跟着刷）。
+// watching：你此刻真看着它——Codex 页在前台（不是切到了别的分页、没被设置盖住）且开着的就是这条。
+// 吐字震动、过程轻震、完成震动只认 watching：Codex 在后台接着跑时，别的分页里不该跟着震；提示音反过来，看不见时才响。
 const viewing = (th) => (codex.sessionId || '') === (th.id || '') && typeof document !== 'undefined' && !document.hidden;
+const watching = (th) => viewing(th) && ui.screen === 'chatgpt' && !ui.settingsOpen;
 
 /* ---------------- 按帧放字 ---------------- */
 
@@ -60,7 +67,7 @@ function tick(now) {
       const end = safeEnd(turn.answer, shown + n);
       const piece = turn.answer.slice(shown, end);
       turn.shown = end;
-      if (/\S/.test(piece) && viewing(th)) haptic('text');
+      if (/\S/.test(piece) && watching(th)) haptic('text');
     }
     if (turn.shown < turn.answer.length) { more = true; continue; }
     r.lastAt = 0;
@@ -119,10 +126,10 @@ function onEvent(th, r, ev) {
   }
   if (out.row?.kind === 'tool' && /bridge[_-]?browser/i.test(out.row.ns) && out.row.args?.url) noteCodexAgentBrowser(out.row.args.url);
   if (ev.type === 'tool' && ev.tool?.kind === 'mcp' && /bridge[_-]browser/i.test(String(ev.tool.server || ''))) noteCodexAgentBrowser(ev.tool.url || 'about:blank');
-  if (out.haptic?.startsWith('tick:')) { if (viewing(th)) processHaptic(out.haptic.slice(5)); }
+  if (out.haptic?.startsWith('tick:')) { if (watching(th)) processHaptic(out.haptic.slice(5)); }
   if (out.ask) {
     th.ask = { ...out.ask, kind: out.ask.type === 'perm_request' ? 'perm' : 'question' };
-    if (viewing(th)) haptic('tick');
+    if (watching(th)) haptic('tick');
   }
   if (out.askClosed && th.ask?.qid === out.askClosed.qid) th.ask = null;
   if (out.rateLimits?.limits && (!codex.usageAccount || codex.usageAccount === out.rateLimits.accountId)) {
@@ -147,9 +154,9 @@ function settle(th, r) {
   if (th.ask && (ev.type !== 'done')) th.ask = null;
   r.turn.shown = -1;
   const hapticKind = ev.type === 'done' ? 'done' : ev.type === 'error' ? 'error' : 'click';
-  if (viewing(th)) haptic(hapticKind);
+  if (watching(th)) haptic(hapticKind);
   // 不在看这条线程（后台、别的线程、别的页面）时跑完：侧栏记一个蓝点，响一声
-  const away = !viewing(th) || (typeof document !== 'undefined' && !document.hasFocus?.());
+  const away = !watching(th) || (typeof document !== 'undefined' && !document.hasFocus?.());
   if (th.id && !viewing(th) && ev.type !== 'interrupted') codex.unread = { ...codex.unread, [th.id]: ev.type === 'error' ? 'error' : 'done' };
   if (away && ev.type !== 'interrupted' && !r.turn.adopted) chime();
   if (th.id) { const l = { ...codex.liveRuns }; delete l[th.id]; codex.liveRuns = l; }
@@ -172,18 +179,16 @@ function handlersFor(th, r) {
 /* ---------------- 发送 ---------------- */
 
 /**
- * 发一句话。新线程要有项目。返回 false = 没发出去（原因写在 th.error / 线程里）。
- * attachments：[{ path, name, kind, mime, size }]（已上传好的）
+ * 在正在看的线程上开一轮：你的话先上屏、占住这条线程，请求参数按此刻的选择定好（模型、强度、权限档在开跑那一刻就定，
+ * 之后再改选择器不影响这一轮）。返回 { th, r, params(attachments) }；开不了（已经在跑、新线程没选项目）返回 null。
  */
-export function send(text, { attachments = [] } = {}) {
-  const msg = String(text || '');
-  if (!msg.trim() && !attachments.length) return false;
+function openTurn(msg, attachments) {
   const isNew = !codex.sessionId;
   const th = threadOf(codex.sessionId);
-  if (runs.has(th)) return false;
-  if (isNew && !codex.projectId) { th.error = t('先选一个项目'); return false; }
+  if (runs.has(th)) return null;
+  if (isNew && !codex.projectId) { th.error = t('先选一个项目'); return null; }
   th.error = '';
-  if (isNew) { th.projectId = codex.projectId; codex._pendingNew = th; }
+  if (isNew) { th.projectId = codex.projectId; codex._pendingNew = th; prewarmUsed(); }
   const turn = newTurn({ text: msg, attachments, live: true });
   th.turns.push(turn);
   const live = th.turns[th.turns.length - 1];     // 推进数组后拿回代理过的那份，之后改它界面才跟着动
@@ -192,23 +197,73 @@ export function send(text, { attachments = [] } = {}) {
   resetProcessHaptic();
   haptic('click');
   const perm = PERMS[permOf()] || PERMS.auto;
-  const params = {
+  const base = {
     agent: 'codex',
     message: msg,
     sessionId: codex.sessionId || undefined,
     codexModel: codex.model || undefined,
     codexEffort: codex.effort || undefined,
-    codexServiceTier: codex.fast ? 'priority' : 'default',
+    // 生效的速度档（'standard' / 'fast' / 'ultrafast'）：服务端按号池（fast → priority）/ 模型中心（型号名后缀）各自落地
+    codexServiceTier: speedOf(),
     codexProjectId: isNew ? codex.projectId : undefined,
     codexApproval: perm.approval,
     codexSandbox: perm.sandbox,
     ...(codex.plan ? { codexMode: 'plan' } : {}),
-    attachments: attachments.map((a) => a.path).filter(Boolean),
-    codexAttachmentMeta: attachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, mime: a.mime, size: a.size })),
   };
   const r = { handle: null, turn: live, pending: null, budget: 0, lastAt: 0 };
   runs.set(th, r);
-  r.handle = startChat(params, handlersFor(th, r), { scope: 'codex' });
+  const params = (list) => ({
+    ...base,
+    attachments: list.map((a) => a.path).filter(Boolean),
+    codexAttachmentMeta: list.map((a) => ({
+      path: a.path, name: a.name, kind: a.kind, mime: a.mime, size: a.size,
+      ...(a.kind === 'voice' ? { ms: a.ms, peaks: a.peaks } : {}),
+    })),
+  });
+  return { th, r, params };
+}
+
+/**
+ * 发一句话。新线程要有项目。返回 false = 没发出去（原因写在 th.error / 线程里）。
+ * attachments：[{ path, name, kind, mime, size }]（已上传好的）
+ */
+export function send(text, { attachments = [] } = {}) {
+  const msg = String(text || '');
+  if (!msg.trim() && !attachments.length) return false;
+  const o = openTurn(msg, attachments);
+  if (!o) return false;
+  o.r.handle = startChat(o.params(attachments), handlersFor(o.th, o.r), { scope: 'codex' });
+  return true;
+}
+
+/**
+ * 发一条语音（录音本身交给模型听，不转文字）。clip 来自录音器的 finish()：{ name, mime, ms, peaks, blob: Promise<Blob|null> }。
+ * 气泡马上上屏（时长和波形当场就有），录音在后面取到、上传，传完这一轮才真正开跑；
+ * 这工夫里点了停止，传完也不再发。返回 false = 没发出去。
+ */
+export function sendVoice(clip) {
+  if (!clip) return false;
+  const voice = { path: '', name: clip.name, kind: 'voice', mime: clip.mime || 'audio/wav', size: 0, ms: clip.ms || 0, peaks: clip.peaks || [], url: '' };
+  const o = openTurn('', [voice]);
+  if (!o) return false;
+  const { th, r } = o;
+  const att = r.turn.user.attachments[0];      // 代理过的那份：改它气泡才跟着动
+  const alive = () => runs.get(th) === r && !r.pending;
+  (async () => {
+    try {
+      const blob = await clip.blob;
+      if (!blob) throw new Error(t('没有录到声音'));
+      att.url = URL.createObjectURL(blob);       // 刚发完就能回放，不等上传
+      att.size = blob.size;
+      const d = await api.uploadBlob(clip.name, blob);
+      if (!d?.path) throw new Error(t('上传失败'));
+      att.path = d.path;
+      if (!alive()) return;
+      r.handle = startChat(o.params([att]), handlersFor(th, r), { scope: 'codex' });
+    } catch (e) {
+      if (alive()) onEvent(th, r, { type: 'error', message: errText(e, t('语音没有发出去')), status: e?.status || '' });
+    }
+  })();
   return true;
 }
 
@@ -317,13 +372,18 @@ export async function answerAsk(th, payload) {
 
 /* ---------------- 重连 / 别处发起的轮 ---------------- */
 
-async function attach(sessionId, userText = '', startedAt = 0) {
+// relaySource：总线 codex.run 在会话协作转来的消息开的轮上带的结构化来源。这种轮没有用户气泡，开头是「来自 …」那一行
+//（liveHead；认出转发前缀、没有来源时写「来自其他会话的消息」），历史载入后换成完整的
+async function attach(sessionId, userText = '', startedAt = 0, relaySource = null) {
   if (!sessionId) return;
   const th = threadOf(sessionId);
   if (runs.has(th)) return;
   let turn = lastTurn(th);
   if (!turn?.live) {
-    th.turns.push(newTurn({ text: userText, live: true }));
+    const head = liveHead(userText, relaySource);
+    const fresh = newTurn({ text: head.text, live: true });
+    if (head.relay) fresh.relay = head.relay;
+    th.turns.push(fresh);
     turn = th.turns[th.turns.length - 1];
     if (startedAt) turn.startedAt = startedAt;
   }
@@ -373,7 +433,7 @@ export function watchBus() {
       codex.liveRuns = { ...codex.liveRuns, [ev.sessionId]: { startedAt: ev.startedAt || 0, userText: ev.userText || '' } };
       // 正在看的线程或已经打开过的线程：接上看它跑
       const th = codex.threads[ev.sessionId];
-      if (th && !runs.has(th)) attach(ev.sessionId, ev.userText || '', ev.startedAt || 0);
+      if (th && !runs.has(th)) attach(ev.sessionId, ev.userText || '', ev.startedAt || 0, ev.relaySource || null);
     } else {
       const l = { ...codex.liveRuns };
       delete l[ev.sessionId];

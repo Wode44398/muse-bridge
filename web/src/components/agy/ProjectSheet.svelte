@@ -1,6 +1,6 @@
 <script>
   // 文件夹选择（mode=project，贴着顶栏文件夹按钮弹出）与已隐藏对话（mode=hidden，居中对话框：恢复或彻底删除，删除点两次确认）。
-  // 文件夹 = 新对话的工作目录：工作空间根（默认）/ 已保存的项目 / 最近用过的目录 / 选择其他文件夹。
+  // 文件夹 = 新对话的工作目录：对话（不进任何文件夹）/ 工作空间根 / 已保存的项目 / 最近用过的目录 / 选择其他文件夹。
   // 已保存的项目与最近用过的目录支持长按 / 右键（桌面亦可点行尾 ⋯）弹出菜单，进行置顶或移除。
   import { hasNativePickDirectory, nativePickDirectory } from '../../lib/nativeDesktop.js';
   import {
@@ -41,7 +41,7 @@
     return /^[A-Za-z]:/.test(na) ? na.toLowerCase() === nb.toLowerCase() : na === nb;
   }
 
-  const isDefaultSel = $derived(!agy.projectId && (!agy.cwd || samePath(agy.cwd, agy.defaultCwd)));
+  const isDefaultSel = $derived(!agy.standalone && !agy.projectId && (!agy.cwd || samePath(agy.cwd, agy.defaultCwd)));
   // 最近目录里去掉已作为项目列出的、以及工作空间根本身
   const recent = $derived(
     agy.recentDirs.filter((d) =>
@@ -108,6 +108,12 @@
     ];
   });
 
+  function pickStandalone() {
+    newAgyChat({ standalone: true });
+    closePop();
+    agy.drawerOpen = false;
+  }
+
   function pickDefault() {
     newAgyChat({ projectId: '' });
     closePop();
@@ -132,6 +138,15 @@
 
 {#if mode === 'project'}
   <AgyPopover bind:this={pop} skin="var(--ag-bg)" anchor={agy.popAnchor} anchorEl={agy.popAnchorEl} width={340} title={t('工作空间文件夹')} locked={!!ctxMenu} {onClose}>
+    <!-- 对话：不进任何文件夹（官方客户端不选项目发起的那种），服务端给它单独一只空目录 -->
+    <button type="button" class="agy-menu-row" class:cur={agy.standalone} onclick={pickStandalone}>
+      <span class="msr4 row-ico">chat_bubble</span>
+      <span class="row-main">
+        <span class="row-name">{t('对话')}</span>
+        <span class="row-desc">{t('不属于任何文件夹，单独一个空目录')}</span>
+      </span>
+      {#if agy.standalone}<span class="msr4 row-chk">check</span>{/if}
+    </button>
     {#if agy.defaultCwd}
       <button type="button" class="agy-menu-row" class:cur={isDefaultSel} onclick={pickDefault} title={agy.defaultCwd}>
         <span class="msr4 row-ico">folder</span>

@@ -22,7 +22,7 @@ const ALWAYS = new Set([
 ]);
 // 整组免卡（同 Claude 的 OWN_MCP）：媒体花钱由 Media Studio 的放行与额度管；会话协作按用户的「新会话」设置；
 // 手机操控的高危动作工具自己确认；拉取请求开长期授权的两样工具自己逐次问；项目记忆只碰 bridge 自己的数据目录
-const ALWAYS_NS = new Set(['bridge_media', 'bridge_sessions', 'bridge_phoneControl', 'bridge_pr', 'bridge_project']);
+const ALWAYS_NS = new Set(['bridge_media', 'bridge_sessions', 'bridge_phoneControl', 'bridge_pr', 'bridge_project', 'bridge_search']);
 
 /**
  * 这次调用直接执行（true），还是先问用户（false）。
@@ -36,7 +36,7 @@ export function hubAutoAllow(namespace, tool, args = {}, { declaredReadOnly = fa
   if (ns === 'bridge' && t === 'call') {
     const name = String(args?.op || '');
     // 调试模式记反馈：只往服务端的反馈文件夹写一份说明（只给主机管理员），每条都弹卡的话调试模式没法用
-    if (name === 'feedback.harness') return true;
+    if (name === 'feedback.harness' || name === 'feedback.collab') return true;   // 协作调试记反馈同理（12-09）
     const op = getOp(name);
     return !!op && op.access === 'read';
   }

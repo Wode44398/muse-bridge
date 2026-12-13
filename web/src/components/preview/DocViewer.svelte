@@ -12,7 +12,7 @@
   //   · md 编辑态防抖自动保存（失败退草稿+限次重试）；未保存草稿按文件键存内存，误关再开自动恢复
   //     （磁盘期间被别处改过：先三方合并，合不上以磁盘为准、横幅让用户选）
   //   · 键盘避让（padding-bottom: --kb）；返回自动落盘（不可保存时才弹确认）
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import '../../lib/doctheme.css';   // --md-* 纸面配色令牌（亮象牙白 / 暗暖墨，跟随全站明暗；编辑态/Office/PDF 共用）
   import { hasLocalWrite, localReadText } from '../../lib/localfs.js';
   import { previewViewAs, setPreviewDetail } from '../../lib/preview.svelte.js';
@@ -30,6 +30,7 @@
   import CodeView from './CodeView.svelte';
   import TableView from './TableView.svelte';
   import FindBar from './paged/FindBar.svelte';
+  import ModeSeg from './doc/ModeSeg.svelte';
   import { SAVE_MAX, capFor, readCapped } from '../../lib/codeview/readtext.js';
   import { ENCODINGS, decodeBytes, detectEncoding, encLabel, eolOf, isUtf8, looksText } from '../../lib/codeview/encoding.js';
   import { looksLikeLog } from '../../lib/codeview/textutil.js';
@@ -41,6 +42,7 @@
   import { createDocAttach } from './doc/docAttach.svelte.js';
   import { createDocRead } from './doc/docRead.svelte.js';
   import { createDocEditor } from './doc/docEditor.svelte.js';
+  import { createDocChrome } from './doc/docChrome.svelte.js';
 
   // 纯文本 / 代码 / 日志 / JSON / CSV（非 md）走 CodeView（CM6 只读视图，编辑入口在顶栏工具与 ⋮ 菜单里，
   // 默认不是可写 textarea）；CSV / TSV 默认表格（TableView），可切原文。读取按字节、带上限（lib/codeview/readtext.js），
@@ -291,7 +293,9 @@
     if (untrack(() => P.takeJumpHead())) return;  // 双链 [[笔记#标题]] 跳过来：定位到标题，这次不按进度落位
     if (!pendingScroll) return;
     pendingScroll = false;
-    applyScroll();
+    // 刚从编辑 / 源码切回来时，这一轮里 mdBlocks 才换上、正文的 DOM 还是空的：等它落到 DOM 上再量、再落位
+    // （都在同一帧画出来之前）。当场量的话第一次落在页首，60ms 后的补拍才跳回原处，看着就是闪一下
+    tick().then(() => { if (mode === 'preview') applyScroll(); });
   });
 
   // 提示统一走外框的 toast 出口（文档皮肤胶囊、底栏上沿往上 12px）
@@ -582,6 +586,7 @@
     subtitle: '',                 // 不要外框默认的画廊计数（副标题是保存状态 / 文件夹，见 subHead）
     subtitleSnippet: subHead,
     barEnd: barEndSnip,
+    bar: () => (isMd ? 'float' : 'auto'),   // md：浮起的两枚胶囊、正文铺到顶；纯文本 / 表格仍是实底顶栏（它们的内容区没有让出顶部）
     onBack: P.back,
     tools: docTools,
     menu: docMenu,
@@ -598,6 +603,7 @@
   expose(createDocAttach(P));
   expose(createDocRead(P));
   expose(createDocEditor(P));
+  createDocChrome(P);
 
   // —— 属性面板（阅读态只读；编辑态的可写面板在 mdeditor/props.js，类型判定共用 obsmd.propKind）——
   const chipText = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -630,15 +636,10 @@
   {#if encText}<span class="doc-sub doc-sub-enc" class:solo={!status}>{encText}</span>{/if}
 {/snippet}
 
-<!-- 顶栏自定义区（交给外框）：md 的阅读 / 编辑 / 源码三段；纯文本有改动时的保存钮 -->
+<!-- 顶栏自定义区（交给外框）：md 的阅读 / 编辑 / 源码切换；纯文本有改动时的保存钮 -->
 {#snippet barEndSnip()}
   {#if isMd}
-    <div class="doc-seg">
-      <span class="doc-seg-cap" style:transform="translateX({mode === 'live' ? '100%' : mode === 'source' ? '200%' : '0'})"></span>
-      <button class:on={mode === 'preview'} onclick={() => setMdMode('preview')}>{t('阅读')}</button>
-      <button class:on={mode === 'live'} onclick={() => setMdMode('live')}>{t('编辑')}</button>
-      <button class:on={mode === 'source'} onclick={() => setMdMode('source')}>{t('源码')}</button>
-    </div>
+    <ModeSeg {mode} onpick={setMdMode} touch={viewer.touch} />
   {/if}
   {#if editable && isText && !isMd && dirty && !conflict}
     <!-- 纯文本文件不自动保存：有改动时给一个文字按钮（md 自动保存，不需要） -->
@@ -818,22 +819,18 @@
   .doc-sub-enc:not(.solo)::before { content: '·'; margin-right: 5px; }
   @keyframes docsub { from { opacity: 0; transform: translateY(2px); } }
 
-  /* 阅读/编辑/源码 三段切换：暖灰轨道 + 滑帽（亮白 / 暗里抬一级的暖灰） */
-  /* 三段等宽（grid 1fr）：滑帽固定 1/3 宽，英文三段字长不一（Read/Edit/Source）时也对得齐 */
-  .doc-seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: rgba(var(--md-ink), .06); border-radius: 999px; padding: 2px; flex: none; }
-  .doc-seg-cap { position: absolute; top: 2px; left: 2px; width: calc(33.333% - 1.4px); height: calc(100% - 4px); background: var(--md-thumb); border-radius: 999px;
-    box-shadow: var(--md-shadow-thumb); transition: transform var(--mo-quick, 200ms) var(--md-ease); }
-  .doc-seg button { position: relative; z-index: 1; padding: 5px 12px; font-size: 12.5px; color: var(--md-fg-2); font-weight: 500; flex: 1 0 auto;
-    border-radius: 999px; transition: color var(--mo-micro, 140ms); }
-  .doc-seg button.on { color: var(--md-fg); font-weight: 600; }
-  /* 英文（html[lang=en]，lib/i18n.js 设置）：等宽三段按最长的 Source 撑宽，收窄左右内边距给文件名腾位（窄屏/工作台侧栏）；中文不动 */
-  :global(html[lang='en']) .doc-seg button { padding-left: 8px; padding-right: 8px; }
-  /* 触屏：段按钮视觉 30 高（轨道 34）、13px 字，命中区上下各扩 7px 到 44（外框顶栏 52 高，扩出去也还在栏内） */
-  :global(.vw-touch) .doc-seg button { padding-top: 7px; padding-bottom: 7px; font-size: 13px; line-height: 16px; }
-  :global(.vw-touch) .doc-seg button::after { content: ''; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
+  /* 顶栏是浮起形态（md）时正文铺到顶：阅读态版心的顶部内边距换成胶囊让出的那一段（编辑 / 源码态同值，在 mdeditor/editor.css）。
+     顶上有提示条（冲突、截断）或触屏查找条时，它们排在胶囊下面，正文接在它们后面、不再重复让位 */
+  :global(.vw-root[data-bar='float']) .doc-page { padding-top: var(--vb-inset); }
+  :global(.vw-root[data-bar='float'] .doc-root:has(> .doc-notice, > .fb)) { padding-top: calc(var(--vb-inset) - 6px); }
+  :global(.vw-root[data-bar='float'] .doc-root:has(> .doc-notice, > .fb) .doc-page) { padding-top: 14px; }
+  :global(.vw-root[data-bar='float'] .doc-root:has(> .doc-notice, > .fb) .doc-cm) { --mde-inset-top: 14px; }
+  /* 电脑上的查找条浮在正文右上角：挪到胶囊下面 */
+  :global(.vw-root[data-bar='float']) .doc-body > :global(.fb.fine) { margin-top: calc(var(--vb-inset) - 10px); }
 
   /* CM6 编辑器容器（内部样式在 mdeditor/editor.css，全局注入防 Svelte 剪枝） */
   .doc-cm { position: absolute; inset: 0; }
+  :global(.vw-root[data-bar='float']) .doc-cm { --mde-inset-top: var(--vb-inset); }
 
   /* 纯文本文件的保存：文字按钮（深珊瑚），不用色块 */
   .doc-savebtn { flex: none; padding: 6px 4px 6px 6px; font-size: 15px; font-weight: 600; color: var(--md-accent-deep); background: none;

@@ -20,6 +20,7 @@ import {
   providerBaseUrl,
 } from "./catalog.ts";
 import { isLegacyLocal, LEGACY_LOCAL_MESSAGE, legacyThinking, resolveLegacyProvider } from "./legacy-local.ts";
+import { normSpeed, SPEED_TIERS, type SpeedTier } from "./speed-tier.ts";
 import {
   customProviderKey,
   getCustomProvider,
@@ -48,9 +49,10 @@ export interface RuntimeConfig {
   // "full" allows absolute paths anywhere on the machine, Claude-Code-style
   // (secret guard + .git write-protection still apply everywhere).
   access: SandboxAccess;
-  // Anthropic fast mode（更快输出、按更高单价计费）。全局粘性开关：切到不支持的型号不清除，
-  // 只是适配器不发（catalog 的 fast 表门控），切回来照旧开着——与 bridge 本体 Claude 分页同一套行为。
-  fast: boolean;
+  // 速度档（2026-12-12，取代原来的布尔 fast）：记的是用户「想要的档」，全局粘性——切到档数少的型号不改它，
+  // 适配器每次请求按型号能选的档算生效档（speed-tier.ts effectiveSpeed）：想要 Ultrafast、型号只有 Fast 就按 Fast；
+  // 型号没有速度档就什么都不发，切回来照旧。官方 Anthropic 的 Fast 走 speed:"fast" + beta 头，模型中心的 OpenAI 型号走 <型号>@<档>。
+  speed: SpeedTier;
 }
 
 // Boot-time default; `workspace: ""` in a config patch resets back to this.
@@ -182,7 +184,7 @@ interface SavedConfig {
   permissionMode?: PermissionMode;
   permissionRules?: PermissionRules;
   access?: SandboxAccess;
-  fast?: boolean;
+  speed?: SpeedTier;
   // 设置页选的工作空间（11-13 起落盘：以前只在内存，harness 一重启就回默认工作区）。没存 = 默认
   workspace?: string;
   // 每家上次用的型号 / 深度（切回这家时继承，维护者 10-11：「一切换 claude 就默认 sonnet4.6」）
@@ -268,7 +270,8 @@ function loadSavedChoice(): SavedConfig | null {
   }
   if (raw?.permissionRules && typeof raw.permissionRules === "object") out.permissionRules = cleanRules(raw.permissionRules);
   if (raw?.access === "workspace" || raw?.access === "full") out.access = raw.access;
-  if (typeof raw?.fast === "boolean") out.fast = raw.fast;
+  // 速度档：新写法 speed；老配置只有 fast: true 的当作 'fast'（fast: false / 没有 = 不写，按默认 standard）
+  if (raw?.speed !== undefined || raw?.fast === true) out.speed = normSpeed(raw?.speed, raw?.fast === true);
   if (typeof raw?.workspace === "string" && raw.workspace.trim()) {
     // 文件夹被删了 / 租户越界：静默回默认（绝不因此起不来）
     try {
@@ -336,7 +339,9 @@ function persistChoice(): void {
     permissionMode: config.permissionMode,
     permissionRules: config.permissionRules,
     access: config.access,
-    fast: config.fast,
+    speed: config.speed,
+    // 旧字段：盘上残留的 fast 一并清掉（undefined 序列化时整项去掉），免得以后又被当成旧值读回来
+    fast: undefined,
     // 就是默认工作区就不记（undefined 盖掉盘上的旧值、序列化时整项去掉）：默认位置以后改了跟着走
     workspace: config.workspace === defaultWorkspace() ? undefined : config.workspace,
     models: { ...pendingModels, ...modelPrefs },
@@ -368,7 +373,7 @@ let config: RuntimeConfig = {
   thinking: saved?.thinking ?? clampEffort(initP, initDefaults.model, "off"),
   workspace: saved?.workspace ?? defaultWorkspace(),
   access: accessLock() ?? saved?.access ?? defaultAccess(),
-  fast: saved?.fast ?? false,
+  speed: saved?.speed ?? "standard",
 };
 const modelPrefs: ModelPrefs = saved?.models ?? {};
 let pendingChoice: SavedConfig["pending"] | null = saved?.pending ?? null;
@@ -461,7 +466,7 @@ const cleanRuleList = (v: unknown): string[] =>
 // 显示的那一份）共用这一套校验与联动。不合法就抛——调用方回 400。
 // opts.ownKey：同一个补丁里带了这家 provider 的 key（setConfig 用；租户改 baseUrl 要靠它，见 effectiveBaseUrl）。
 export function resolveConfig(base: RuntimeConfig, patch: Omit<ConfigPatch, "apiKey">, opts: { ownKey?: boolean } = {}): RuntimeConfig {
-  patch = legacyPatch(patch);
+  patch = legacyFastPatch(legacyPatch(patch));
   const { workspace, access, permissionMode, permissionRules, ...rest } = patch;
   if (rest.provider !== undefined && !knownProvider(rest.provider)) {
     throw new Error(`unknown provider: ${String(rest.provider)}`);
@@ -472,7 +477,7 @@ export function resolveConfig(base: RuntimeConfig, patch: Omit<ConfigPatch, "api
   // Validate workspace/access BEFORE touching config — a bad patch must not
   // leave a half-applied state. Throws surface to the client as HTTP 400.
   const extra: Partial<RuntimeConfig> = {};
-  if (rest.fast !== undefined && typeof rest.fast !== "boolean") throw new Error("fast must be true or false");
+  if (rest.speed !== undefined && !SPEED_TIERS.includes(rest.speed)) throw new Error("speed must be standard, fast or ultrafast");
   if (workspace !== undefined) {
     const trimmed = String(workspace).trim();
     const abs = trimmed ? path.resolve(trimmed) : defaultWorkspace();
@@ -544,6 +549,15 @@ export function resolveConfig(base: RuntimeConfig, patch: Omit<ConfigPatch, "api
   // push an unsupported tier (e.g. "max" to Qwen, or "off" to an adaptive model).
   next.thinking = clampEffort(next.provider, next.model, next.thinking);
   return next;
+}
+
+// 旧前端（手机里缓存的旧版页面）还发布尔的 fast：换成速度档（true = Fast，false = Standard）；同时带了 speed 的以 speed 为准
+function legacyFastPatch<T extends Omit<ConfigPatch, "apiKey">>(patch: T): T {
+  const old = (patch as { fast?: unknown }).fast;
+  if (old === undefined) return patch;
+  if (typeof old !== "boolean") throw new Error("fast must be true or false");
+  const { fast: _old, ...rest } = patch as T & { fast?: boolean };
+  return (rest.speed === undefined ? { ...rest, speed: old ? "fast" : "standard" } : rest) as T;
 }
 
 // 旧的本机厂商（还装着旧前端的手机、评测脚本里写的 local/<型号>）：换成接替它的插件服务（旧 id 按别名认，档位照旧本机的口径），

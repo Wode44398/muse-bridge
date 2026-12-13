@@ -4,6 +4,7 @@
 // 用脚本化 provider 驱动真 loop，对时间线的文本形态做快照。
 // Svelte 5 深代理的坑：往 $state 数组 push 字面量之后，要改就改数组里那个代理元素，别改字面量——pushItem 返回的就是它。
 import { toolMeta } from "./icons.ts";
+import { agentOf } from "./session-family.ts";
 import { t, tr } from "./i18n.ts";
 import { TASK_NOTIFICATION_KIND, taskNoticeText } from "./task-notice.ts";
 import { WAKEUP_KIND, wakeupNoticeText } from "./wakeup-notice.ts";
@@ -78,7 +79,7 @@ const RETRY_WHY: Record<string, string> = {
 };
 // U6：「被限流，12 秒后第 2 次重试」
 export function retryActivity(cls: unknown, inMs: number, attempt: number): string {
-  const why = (typeof cls === "string" && RETRY_WHY[cls]) || t("出错了");
+  const why = (typeof cls === "string" && RETRY_WHY[cls]) || t("出错");
   return t("{why}，{sec} 秒后第 {attempt} 次重试", { why, sec: Math.max(1, Math.round(inMs / 1000)), attempt });
 }
 
@@ -609,7 +610,7 @@ export function reduceTimeline(m: TimelineModel, ev: any, fx: TimelineEffects) {
       m.askRefs.set(ev.id, item);
       m.activity = ""; // 等用户回答，不显示“思考中”转圈
       // 后台会话在等人 —— 提醒一声，免得它无声卡在提问上
-      if (!(fx.visible ?? fx.foreground)) fx.toast(m.title ? t("「{title}」在等你回答", { title: m.title }) : t("「后台对话」在等你回答"));
+      if (!(fx.visible ?? fx.foreground)) fx.toast(m.title ? t("「{title}」待回复", { title: m.title }) : t("「后台对话」待回复"));
       break;
     }
     case "ask_answer": {
@@ -671,7 +672,7 @@ export function reduceTimeline(m: TimelineModel, ev: any, fx: TimelineEffects) {
       }) as PermissionItem;
       m.permRefs.set(ev.id, item);
       m.activity = ""; // 在等人点，不转圈
-      if (!(fx.visible ?? fx.foreground)) fx.toast(m.title ? t("「{title}」在等你批准一次操作", { title: m.title }) : t("「后台对话」在等你批准一次操作"));
+      if (!(fx.visible ?? fx.foreground)) fx.toast(m.title ? t("「{title}」有一项操作待批准", { title: m.title }) : t("「后台对话」有一项操作待批准"));
       break;
     }
     case "permission_resolved": {
@@ -697,7 +698,7 @@ export function reduceTimeline(m: TimelineModel, ev: any, fx: TimelineEffects) {
       }) as PlanItem;
       m.planRefs.set(ev.id, item);
       m.activity = "";
-      if (!(fx.visible ?? fx.foreground)) fx.toast(m.title ? t("「{title}」提交了一份计划等你批准", { title: m.title }) : t("「后台对话」提交了一份计划等你批准"));
+      if (!(fx.visible ?? fx.foreground)) fx.toast(m.title ? t("「{title}」的计划待批准", { title: m.title }) : t("「后台对话」的计划待批准"));
       break;
     }
     case "plan_resolved": {
@@ -775,7 +776,7 @@ export function reduceTimeline(m: TimelineModel, ev: any, fx: TimelineEffects) {
     // 会话协作：StartSession 开出了一个会话——工具行据此链过去（侧栏的台账随列表重拉）
     case "family_link": {
       const ref = typeof ev.toolId === "string" ? m.toolRefs.get(ev.toolId) : undefined;
-      if (ref && typeof ev.child === "string") ref.family = { child: ev.child, title: String(ev.title ?? ""), agent: ev.agent === "claude" ? "claude" : "dimensio" };
+      if (ref && typeof ev.child === "string") ref.family = { child: ev.child, title: String(ev.title ?? ""), agent: agentOf(ev.agent) };
       break;
     }
     // 适配器层的提示：fast mode 撞了自己的限流，这次已改按普通速度重发，之后一段时间不再试 fast

@@ -28,7 +28,7 @@
   import { setContext, untrack } from 'svelte';
   import { ui, me, rootScreen } from '../lib/state.svelte.js';
   import { devices, loadDevices, loadForwards } from '../lib/devices.svelte.js';
-  import { registerCloser } from '../lib/nav.js';
+  import { pushBackLayer } from '../lib/nav.js';
   import { swipeDismiss, spring, NAV_SPRING } from '../lib/motion.js';
   import { layout } from '../lib/layout.svelte.js';
   import { platform } from '../lib/appUpdate.js';
@@ -48,6 +48,9 @@
   import Customize from './ext/Customize.svelte';
   import HomeLayoutPanel from './settings/HomeLayoutPanel.svelte';   // 「主页」分区：主页入口的顺序与显隐
   import PageGrantsPanel from './settings/PageGrantsPanel.svelte';   // 「页面权限」分区：插件页面拿到的权限，逐项撤销
+  import CollabPanel from './settings/collab/CollabPanel.svelte';   // 「协作」分区：协作空间的开关与设置（pid 'collab' / 'collab:…'）
+  import { collabOn, collabTitle } from './settings/collab/store.svelte.js';
+  import { isCollabPid, touchStack as collabStack } from './settings/collab/core.js';
   import PluginFrame from './ext/PluginFrame.svelte';
   import { pluginPanels, watchPluginPanels, openPluginStandalone, inAndroidApp, panelTitle } from '../lib/pluginPanels.svelte.js';
   import { showToast } from '../lib/toast.svelte.js';
@@ -60,9 +63,10 @@
   import { createDispatch, DISPATCH_PAGES } from './settings/ios/dispatch.svelte.js';
   import { createDimensio, DM_TITLE } from './settings/ios/dimensio.svelte.js';
   import { createPhone } from './settings/ios/phone.svelte.js';
-  import { createDevices, createAgentKeys } from './settings/ios/devices.svelte.js';
+  import { createDevices, createAgentKeys, createConnector } from './settings/ios/devices.svelte.js';
   import { createAgents, createPolicy, createStudio, createAgy, createCodex } from './settings/ios/agents.svelte.js';
   import { createAccount } from './settings/ios/account.svelte.js';
+  import { createProfileEditor } from '../lib/settings/profileEditor.svelte.js';
   import { createWallpaper } from './settings/ios/wallpaper.svelte.js';
   import { wp } from '../lib/wallpaper.svelte.js';
   import { tuneTitle, wpTunable } from '../lib/wallpaperTune.svelte.js';
@@ -142,6 +146,7 @@
   // 模型中心的浮层（添加 / 服务详情，挂在 App 根上）开着也算弹层：设置别响应左缘右滑、顶栏去掉磨砂；调用策略子页里的浮层（dpModal）同理
   const anyAgModal = $derived(!!S.menu.menu || !!S.srv.folderEdit || S.srv.folderPicking || S.srv.restart === 'ask' || S.ov.restartAsk || !!S.pool.acctForm || !!S.pool.acctDel || !!S.pol.numEdit || !!S.ag.agLast || S.cl.bypassAsk || !!S.cl.prefixEdit || !!hubUi.sheet || !!S.dm.dmEdit || S.dm.dmPicking || S.st.stModal || S.agy.agyModal || S.codex.cxModal || S.dp.dpModal);
   S.acc = createAccount(S);
+  S.prof = createProfileEditor();
   S.wpc = createWallpaper(S);
   S.up = createUpdate();
   S.about = createAbout(S);
@@ -181,6 +186,7 @@
     if (pid.startsWith('acct:')) return accLabel(S.pool.acctById(pid.slice(5))?.label || '') || t('账号');
     if (pid.startsWith('device:')) return devices.list.find((d) => d.id === pid.slice(7))?.name || t('设备');
     if (pid.startsWith('wpt:')) return wpTunable(pid.slice(4)) ? tuneTitle(pid.slice(4)) : '';
+    if (isCollabPid(pid)) return collabTitle(pid);
     return '';
   }
   // 外部入口直达某页（侧栏菜单「设置 / 关于与更新」、主页账户卡「账户」、输入框电脑芯片「管理设备…」、
@@ -212,7 +218,7 @@
     // 已登录就先当它在（跳得过来的只有已登录的人，插件详情只有主机），探针落定了确实没过再由下面的收尾 effect 撤掉。
     // 桌面设置同一个思路（探针落定前「分区被收走就回通用」不判扩展）
     if (s === 'extensions') return me.kind === 'none' ? ['root'] : ['root', 'extensions'];
-    if (s === 'agentapi' || s === 'agent-api') return S.dev.hasDevices ? ['root', 'agentapi'] : ['root'];
+    if (s === 'agentapi' || s === 'agent-api') return S.dev.apiRow ? ['root', 'agentapi'] : ['root'];
     // 服务器分组：默认文件夹（老名字「工作空间」也指过来）、成员与额度（原「额度与注册」页）
     if (s === 'srv-folder' || s === 'folder' || s === 'vault' || s === 'workspace') return me.kind === 'admin' ? ['root', 'srv-folder'] : ['root', 'account'];
     if (s === 'srv-members' || s === 'policy' || s === 'members') return me.kind === 'admin' ? ['root', 'srv-members'] : ['root'];
@@ -223,6 +229,9 @@
     if (s === 'account' || s === 'about' || s === 'general' || s === 'appearance' || s === 'language') return ['root', s];
     if (s === 'notify' || s === 'notifications') return ['root', 'general', 'notify'];
     if (s.startsWith('plg-')) return ['root', s];   // 插件面板（手机 App 里不进这里：交给原生页面，见 openPlg）
+    // 协作：'collab'、某个协作空间 'collab:sp:<工作空间键>'、'collab:hints'（settings/collab/nav.js 的 openCollabSettings）；这套功能没开时落根页
+    const cst = collabStack(s);
+    if (cst) return collabOn() ? cst : ['root'];
     return ['root'];
   }
   // 反馈是根页上弹出的表单页（Sheet），不是推入页：直达 = 叠在根页上把它弹出来
@@ -404,6 +413,8 @@
   });
   // 「Agent 接入」页露面期间拉密钥列表、听总线 agent.keys；退出这一页就丢掉没看完的明文密钥
   S.ak = createAgentKeys(S);
+  // 同一页里的 bridge 连接器：露面期间拉地址、设置与授权，听总线 connector.grants
+  S.cn = createConnector(S);
   // 「关于」进页才拉：服务器上的版本与历史、服务器状态（要登录）、这一份 apk 的信息；服务端更新（管理员）
   S.about.watchOpen();
 
@@ -425,8 +436,10 @@
     // 模型中心的浮层（添加服务 / 编辑 / 迁移）盖在设置上：正常由它自己挂的返回层先接住；万一没接住，
     // 这一下也只关浮层，不能连设置的页一起退掉
     if (hubUi.sheet) { closeHubSheet(); return; }
-    const { about, fb, acc, pool, pol, ag, cl, dm, wpc, menu, srv, ov, search } = S;
+    const { about, fb, acc, pool, pol, ag, cl, dm, wpc, menu, srv, ov, search, prof } = S;
     if (menu.menu) { menu.close(); return; }
+    if (prof.cropFile) { prof.cancelCrop(); return; }
+    if (prof.nameForm) { if (!prof.nameForm.busy) prof.cancelName(); return; }
     if (srv.folderPicking) { srv.folderPicking = false; return; }
     if (srv.folderEdit) { if (!srv.folderEdit.busy) srv.folderEdit = null; return; }
     if (srv.restart === 'ask') { srv.restart = ''; return; }
@@ -450,7 +463,7 @@
   }
   // 关掉设置（根页返回钮、双栏左列的返回钮——那里右栏推到几层都直接关；右栏是调用策略子页且有没保存的改动时先由它问一句）
   function close() { if (closing) return; S.dp.dpLeave(() => { ui.homePop++; closing = true; setTimeout(() => { ui.settingsOpen = false; }, 360); }); }
-  $effect(() => registerCloser('settings', back));
+  $effect(() => pushBackLayer(back, { name: 'settings', container: true }));
   // 键盘 Esc = 一次「返回」（电脑浏览器上用；原单页设置按 Esc 就关，合一后补回来）：先关弹层，子页退一页，根页关设置。
   // 让路：别人已经接住（扩展页的弹层在捕获阶段先 preventDefault）、供应商管理与服务端控制台自带 Esc、正在输入法组字。
   // 输入框里写着字（反馈正文、登录表单）时第一下只让它失焦，免得一按把写了一半的东西关掉；警告框里的输入框除外——
@@ -507,6 +520,7 @@
   {:else if pid === 'appearance'}<PrefsPages {pid} />   <!-- 下半截是壁纸（PrefsPages 里挂 WallpaperPages）-->
   {:else if pid === 'home'}<HomeLayoutPanel variant="touch" />
   {:else if pid === 'page-grants'}<PageGrantsPanel variant="touch" />
+  {:else if isCollabPid(pid)}<CollabPanel variant="touch" {pid} />
   {:else if pid === 'wallpaper' || pid === 'flux' || pid.startsWith('wpt:')}<WallpaperPages {pid} />
   {:else if pid === 'agentapi'}<DevicePages {pid} />
   {:else if pid === 'model-hub'}<AgentPages {pid} />
@@ -566,7 +580,7 @@
 
 <!-- ─────────────── 外壳 ─────────────── -->
 <svelte:window onkeydown={onKey} bind:innerWidth={winW} />
-<div class="settings ios" class:dark class:split class:closing class:previewing={!!sliding} class:staged={!!S.wpc.stage} class:modal={S.about.addrOpen || S.fb.fbOpen || !!S.wpc.wpMenu || !!S.acc.acctAsk || !!S.acc.pw || anyAgModal}
+<div class="settings ios" class:dark class:split class:closing class:previewing={!!sliding} class:staged={!!S.wpc.stage} class:modal={S.about.addrOpen || S.fb.fbOpen || !!S.wpc.wpMenu || !!S.acc.acctAsk || !!S.acc.pw || !!S.prof.nameForm || anyAgModal}
   class:covered={ui.serverAdminOpen || ui.agentsOpen} class:solid-cover={ui.serverAdminOpen && !ui.agentsOpen} style:--sq={`url("${sq26}")`} use:edgeSwipe>
   <div class="panel" class:dragging bind:this={panelEl} bind:clientWidth={panelBoxW} onanimationend={(e) => { if (e.target === e.currentTarget) panelIn = true; }} style:transform={dragX > 0 ? `translateX(${dragX}px)` : null}>
     {#if split}

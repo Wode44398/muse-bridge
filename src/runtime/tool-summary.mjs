@@ -134,7 +134,7 @@ export function toolSummary(name, input) {
 
 // tool_args / 历史条目携带的输入子集：只挑安全字段（存在才带），给前端工具行的参数表用。
 // 不带脚本正文、不带任意 MCP 字段——那些既可能巨大，也可能夹着不该出服务器的东西。
-const SAFE_KEYS = ['file_path', 'notebook_path', 'path', 'pattern', 'glob', 'command', 'description', 'url', 'query', 'skill', 'subject', 'subagent_type', 'run_in_background', 'offset', 'limit'];
+const SAFE_KEYS = ['file_path', 'notebook_path', 'path', 'pattern', 'glob', 'command', 'description', 'url', 'query', 'skill', 'subject', 'subagent_type', 'model', 'effort', 'run_in_background', 'offset', 'limit'];
 export function toolInputSubset(name, input) {
   if (!input || typeof input !== 'object') return {};
   const out = {};
@@ -148,7 +148,8 @@ export function toolInputSubset(name, input) {
   if (name === 'Workflow') { const n = workflowNameFromInput(input); if (n) out.name = n; }
   // 会话协作工具（bridge 自己的，字段都是模型写的说明文字）：工具行要拿 title / to 跳到对应会话、展开体列出发了什么
   if (typeof name === 'string' && name.startsWith('mcp__sessions__')) {
-    for (const k of ['title', 'to', 'context', 'name', 'model', 'message']) if (typeof input[k] === 'string' && input[k]) out[k] = clip(input[k], k === 'message' ? 400 : 120);
+    // agent：开给 / 发给哪一家（跨 agent 协作：工具行与「已开始」卡据此画那一家的标志、点了进它的分页）
+    for (const k of ['title', 'to', 'context', 'name', 'model', 'message', 'agent']) if (typeof input[k] === 'string' && input[k]) out[k] = clip(input[k], k === 'message' ? 400 : 120);
     // start_session 三态与提议卡（session-tools.mjs）：工具行按 initiation 选动词，卡片按 proposal_id / task_id 对上
     for (const k of ['initiation', 'proposal_id', 'task_id', 'tldr']) if (typeof input[k] === 'string' && input[k]) out[k] = clip(input[k], 300);
     if (typeof input.use_worktree === 'boolean') out.use_worktree = input.use_worktree;
@@ -239,7 +240,8 @@ export function readWorkflowOutput(file) {
 // 工作流 agent 的推理强度：workflow_progress 快照不带，但 CLI 2.1.311 起子 agent 转录里落 api-request 行，
 // params.output_config.effort 就是主会话给这个 agent 定的档（第三方模型由代理再换算成它自己的档位）。
 // 转录在 <会话>/subagents/workflows/<wf>/agent-<id>.jsonl；只读文件头 512KB，找第一条带档位的 api-request。
-const EFFORT_RE = /"output_config":\{[^{}]*?"effort":"([a-z]+)"/;
+const EFFORT_RE = /"output_config":\{[^{}]*?"effort":"([a-z0-9_-]+)"/i;
+const REQ_MODEL_RE = /"params":\{[^{}]*?"model":"([^"\\]{1,120})"/;
 const HEAD_BYTES = 512 * 1024;
 function transcriptHead(file) {
   let fd;
@@ -250,11 +252,29 @@ function transcriptHead(file) {
     return buf.toString('utf8', 0, n).split('\n');
   } catch { return []; /* 文件不在 / 读不了 */ } finally { if (fd !== undefined) try { closeSync(fd); } catch { /* ignore */ } }
 }
+function readTranscriptRuntime(file) {
+  let servedModel = '', reqModel = '', effort = '';
+  for (const line of transcriptHead(file)) {
+    if ((!effort || !reqModel) && line.includes('"type":"api-request"')) {
+      if (!effort) { const em = EFFORT_RE.exec(line); if (em) effort = em[1].toLowerCase(); }
+      if (!reqModel) { const mm = REQ_MODEL_RE.exec(line); if (mm && !mm[1].startsWith('<')) reqModel = mm[1]; }
+    }
+    if (!servedModel && line.includes('"type":"assistant"')) {
+      try {
+        const j = JSON.parse(line);
+        const m = j && j.type === 'assistant' && j.message && j.message.model;
+        if (typeof m === 'string' && m && !m.startsWith('<')) servedModel = m.slice(0, 120);
+      } catch { /* 截断的最后一行 */ }
+    }
+    if (servedModel && effort) break;
+  }
+  return { servedModel, reqModel, effort };
+}
 export function agentEffortFromTranscript(file) {
   for (const line of transcriptHead(file)) {
     if (!line.includes('"type":"api-request"')) continue;
     const m = EFFORT_RE.exec(line);
-    if (m) return m[1];
+    if (m) return m[1].toLowerCase();
   }
   return '';
 }
@@ -271,6 +291,79 @@ export function agentServedModel(file) {
   return '';
 }
 const AUTO_RE = /^auto:/i;
+const SHORT_MODEL_ALIAS_RE = /^(?:opus|sonnet|haiku|fable|default|inherit)(?:\[[^\]]+\])?$/i;
+const PLACEHOLDER_MODEL_RE = /^(?:default|inherit)$/i;
+const EFFORT_VAL_RE = /^[a-z0-9_-]{1,24}$/i;
+const isResolvedModel = (m) => typeof m === 'string' && !!m && !AUTO_RE.test(m) && !SHORT_MODEL_ALIAS_RE.test(m.trim());
+const preferModel = (a, b) => {
+  if (b && b.startsWith('custom:') && !(a && a.startsWith('custom:'))) return b;
+  if (isResolvedModel(a)) return a;
+  if (isResolvedModel(b)) return b;
+  return a || b || '';
+};
+function readAgentMetaFile(file) {
+  try {
+    const st = statSync(file);
+    if (!st.isFile() || st.size > 65_536) return { model: '', effort: '' };
+    const j = JSON.parse(readFileSync(file, 'utf8'));
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { model: '', effort: '' };
+    const model = typeof j.model === 'string' ? j.model.trim().slice(0, 120) : '';
+    const rawE = typeof j.effort === 'string' ? j.effort.trim() : '';
+    const effort = rawE && EFFORT_VAL_RE.test(rawE) ? rawE.toLowerCase() : '';
+    return { model, effort };
+  } catch { return { model: '', effort: '' }; }
+}
+/**
+ * 补齐普通子 agent（<subagentsDir>/agent-<id>.{meta.json,jsonl}）的模型与推理强度：
+ *   · .meta.json 起步即落盘，含 model（可能是短别名如 fable/opus）与 effort；
+ *   · 已有精确模型且已有 effort 时不再打开 .jsonl（历史重建几十条子 agent 只读 .meta.json）；
+ *   · 缺精确模型或缺 effort 时读一次 .jsonl 文件头（assistant message.model → api-request params.model 与 output_config.effort）；
+ *   · auto:<档> 的 effort 优先取 autoServed(name)（bridge 改写请求时的阶梯落点，转录里 CLI 发的不作数）。
+ * 直播传 cache（与 annotateWorkflowEfforts 共用 Map，键前缀 'sa:'）：精确模型与 effort 都拿齐后不再读盘，否则隔 MISS_RETRY_MS 重试。
+ */
+export function resolveSubagentRuntime(subagentsDir, agentId, { model = '', effort = '', autoServed = null, cache = null } = {}) {
+  const rawM = typeof model === 'string' ? model.trim().slice(0, 120) : '';
+  const rawE0 = typeof effort === 'string' ? effort.trim() : '';
+  const rawE = rawE0 && EFFORT_VAL_RE.test(rawE0) ? rawE0.toLowerCase() : '';
+  const clean = (m) => (PLACEHOLDER_MODEL_RE.test(m) ? '' : m);
+  if (typeof agentId !== 'string' || !/^[\w-]{1,64}$/.test(agentId) || (!subagentsDir && !autoServed)) {
+    return { model: clean(rawM), effort: rawE };
+  }
+  const key = 'sa:' + agentId;
+  const now = Date.now();
+  const hitCache = cache ? cache.get(key) : null;
+  if (hitCache && (hitCache.done || now - hitCache.at < MISS_RETRY_MS)) {
+    return { model: clean(preferModel(hitCache.model, rawM)), effort: hitCache.effort || rawE };
+  }
+  const meta = subagentsDir ? readAgentMetaFile(path.join(subagentsDir, 'agent-' + agentId + '.meta.json')) : { model: '', effort: '' };
+  const autoName = AUTO_RE.test(rawM) ? rawM : (AUTO_RE.test(meta.model) ? meta.model : '');
+  let outM = '';
+  let outE = '';
+  let done = false;
+  if (autoName) {
+    let tier = null;
+    try { tier = autoServed ? autoServed(autoName) : null; } catch { /* 不补 */ }
+    const tr = subagentsDir ? readTranscriptRuntime(path.join(subagentsDir, 'agent-' + agentId + '.jsonl')) : { servedModel: '', reqModel: '', effort: '' };
+    outM = tr.servedModel || (tier && tier.model) || (isResolvedModel(rawM) ? rawM : '') || autoName;
+    outE = (tier && tier.effort) || rawE || meta.effort || tr.effort;
+    done = !!(tr.servedModel && outE);
+  } else {
+    outM = preferModel(rawM, meta.model);
+    outE = rawE || meta.effort;
+    if (subagentsDir && (!isResolvedModel(outM) || !outE)) {
+      const tr = readTranscriptRuntime(path.join(subagentsDir, 'agent-' + agentId + '.jsonl'));
+      if (!outM.startsWith('custom:')) {
+        if (tr.servedModel && !AUTO_RE.test(tr.servedModel)) outM = tr.servedModel;
+        else if (!isResolvedModel(outM) && tr.reqModel && !AUTO_RE.test(tr.reqModel)) outM = tr.reqModel;
+      }
+      if (!outE && tr.effort) outE = tr.effort;
+    }
+    outM = clean(outM);
+    done = !!(isResolvedModel(outM) && outE);
+  }
+  if (cache) cache.set(key, { model: outM, effort: outE, done, at: now });
+  return { model: outM, effort: outE };
+}
 /**
  * 给 progress 里的 workflow_agent 补 effort（subagentsDir = <会话>/subagents）；读不到的原样，返回新数组。
  * auto:<档> 的 agent 改补 servedModel（实际落到的模型）与 effort——它的档位由 bridge 按阶梯定，转录里 CLI 发的那个不作数；

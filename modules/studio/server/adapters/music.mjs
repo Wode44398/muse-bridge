@@ -8,12 +8,12 @@
 //    Developer API does (needs billing enabled on the key's project). Returns
 //    inline audio (MP3 by default; lyria-3.5 can do WAV via generationConfig.responseFormat)
 //    plus text parts (lyrics / song structure). lyria-3.5 (GA 2026-09-04) also takes up to 10 images.
-import { geminiGenAI, vertexAccessToken, vertexRestUrl } from '@bridge/core/runtime/google-clients.mjs';
+import { geminiGenAI, vertexGenAI, vertexClientKey, vertexAccessToken, vertexRestUrl } from '@bridge/core/runtime/google-clients.mjs';
 
 const isLyria3 = (model) => /^lyria-3/.test(model);
 
 /** lyria-3 的 generateContent 参数（单测直接测它，不联网）。 */
-export function buildLyria3Request({ model, prompt, images = [], outputFormat }) {
+export function buildLyria3Request({ model, prompt, images = [], outputFormat, vertex = false }) {
   // 图在前、文字在后（文档示例是文字在前，两种顺序都是合法的多模态输入）
   const parts = [...images.filter((x) => x && x.data).map((x) => ({ inlineData: { data: x.data, mimeType: x.mimeType || 'image/jpeg' } })), { text: String(prompt || '') }];
   const req = { model, contents: [{ role: 'user', parts }] };
@@ -22,19 +22,31 @@ export function buildLyria3Request({ model, prompt, images = [], outputFormat })
   if (outputFormat === 'wav') {
     req.config = { responseModalities: ['AUDIO', 'TEXT'], httpOptions: { extraBody: { generationConfig: { responseFormat: { audio: { mimeType: 'AUDIO_WAV' } } } } } };
   }
+  // Vertex 不给 responseModalities 就 400「unsupported response modalities」（默认只有 TEXT）；带上 AUDIO + TEXT 实测出 mp3 + 歌词（2026-12-10）
+  else if (vertex) req.config = { responseModalities: ['AUDIO', 'TEXT'] };
   return req;
 }
 
-// lyria-3 via Gemini Developer API (API key).
+// lyria-3 via Gemini Developer API (API key)；2026-12-10 起 lyria-3-pro / clip-preview 也能走 Vertex（global 区 generateContent，
+// 目录里有、countTokens 200；us-central1 404）。传 vertex:{ project, location, credentials } 就用 Vertex 客户端。lyria-3.5 Vertex 仍 404。
 let devClient = null, devKey = null;
-async function generateLyria3({ model, prompt, images, outputFormat, apiKey }) {
-  if (!apiKey) throw new Error('lyria-3 要用 Gemini API 服务（填好 API Key），且该 key 的项目要开通付费');
-  if (!devClient || devKey !== apiKey) { devClient = geminiGenAI(apiKey); devKey = apiKey; }
+const vxClients = new Map();
+async function generateLyria3({ model, prompt, images, outputFormat, apiKey, vertex }) {
+  let client;
+  if (vertex) {
+    const k = vertexClientKey(vertex.project, vertex.location, vertex.credentials);
+    if (!vxClients.has(k)) vxClients.set(k, vertexGenAI(vertex));
+    client = vxClients.get(k);
+  } else {
+    if (!apiKey) throw new Error('lyria-3 要用 Gemini API 服务（填好 API Key）或 Google Vertex AI 服务');
+    if (!devClient || devKey !== apiKey) { devClient = geminiGenAI(apiKey); devKey = apiKey; }
+    client = devClient;
+  }
   // lyria-3 preview is flaky: it sometimes returns only a text part (e.g.
   // "<instrumental>") and no audio. Retry a couple times before giving up.
   let lastText = '';
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await devClient.models.generateContent(buildLyria3Request({ model, prompt, images, outputFormat }));
+    const res = await client.models.generateContent(buildLyria3Request({ model, prompt, images, outputFormat, vertex: !!vertex }));
     const parts = res.candidates?.[0]?.content?.parts || [];
     const audio = parts.find((p) => p.inlineData && p.inlineData.data && /^audio\//.test(p.inlineData.mimeType || ''));
     // 文字段 = 歌词 / 歌曲结构说明（不保证在第一段）；思考段不算
@@ -65,8 +77,8 @@ export function lyria2Clips(j) {
  * Generate music. Returns playable audio clips (WAV or MP3) and, for lyria-3, the lyrics text.
  * @returns {Promise<{ clips: Array<{ bytes: Buffer, mime: string }>, lyrics?: string }>}
  */
-export async function generate({ model = 'lyria-002', prompt, negativePrompt, seed, count, outputFormat, images, project, location, apiKey, credentials, signal }) {
-  if (isLyria3(model)) return generateLyria3({ model, prompt, images, outputFormat, apiKey });
+export async function generate({ model = 'lyria-002', prompt, negativePrompt, seed, count, outputFormat, images, project, location, apiKey, credentials, vertex, signal }) {
+  if (isLyria3(model)) return generateLyria3({ model, prompt, images, outputFormat, apiKey, vertex });
   const tok = await vertexAccessToken(credentials);
   if (!tok) throw new Error('拿不到 Vertex 访问令牌（ADC 未配置？）');
   const url = vertexRestUrl(location, `v1/projects/${project}/locations/${location}/publishers/google/models/${model}:predict`);

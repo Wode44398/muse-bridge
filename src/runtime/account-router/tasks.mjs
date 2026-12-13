@@ -124,6 +124,14 @@ export function createTasks() {
     const f = Object.entries(s.fam).find(([k]) => k !== 'haiku');
     return f ? f[1].acct || '' : '';
   }
+  /** 这个会话某个家族的主线程绑在哪个号（只读，不建任务；内存没有就看落盘的绑定）。'' = 这个家族还没在这个会话里跑过。 */
+  function familyAcct(sid, fam) {
+    if (!sid || !fam) return '';
+    const t = tasks.get(taskKey(sid, '', fam));
+    if (t && t.acct) return t.acct;
+    const f = (sessions.get(sid) || { fam: {} }).fam[fam];
+    return (f && f.acct) || '';
+  }
   /** 同一个会话主线程现在绑在哪个号（子 agent、后台小请求优先跟它同号）。 */
   function parentAcct(t) {
     if (!t.agent && t.family !== 'haiku') return '';
@@ -171,7 +179,7 @@ export function createTasks() {
   }
 
   return {
-    get, active, begin, end, addUsage, bind, stopBurst, estimate, remaining, rebuildCost, warm, others, parentAcct, mainAcct,
+    get, active, begin, end, addUsage, bind, stopBurst, estimate, remaining, rebuildCost, warm, others, parentAcct, mainAcct, familyAcct,
     find, forSession, setLabel, labelOf, demanded, gc, dump, load, all: () => [...tasks.values()],
   };
 }

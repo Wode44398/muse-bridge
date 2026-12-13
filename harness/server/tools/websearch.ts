@@ -135,6 +135,64 @@ function render(label: string, hits: SearchHit[], answer?: string, note?: string
   return parts.join("\n\n");
 }
 
+// ── 托管模式：委托给 bridge 模型中心 › 搜索资源 ───────────────────────────────
+// 当 harness 由 bridge 拉起（注入了 BRIDGE_PLUGIN_API 与 BRIDGE_PLUGIN_SECRET）时，
+// 优先走模型中心统一的搜索链、专用搜索引擎（Tavily / 博查 / Exa 等）、预算与缓存；
+// 若模型中心关闭了 dimensio 接管或本机独立运行无 bridge，自动回退到下方内置后端链。
+interface BridgeSearchResponse {
+  ok?: boolean;
+  delegated?: boolean;
+  disabled?: boolean;
+  cached?: boolean;
+  sourceName?: string;
+  detail?: string;
+  hits?: SearchHit[];
+  answer?: string;
+  error?: string;
+}
+
+async function tryBridgeSearch(query: string, ctx: ToolContext): Promise<ToolRunResult | null> {
+  const api = process.env.BRIDGE_PLUGIN_API?.trim();
+  const secret = process.env.BRIDGE_PLUGIN_SECRET?.trim();
+  if (!api || !secret) return null;
+  try {
+    const sig = ctx.signal
+      ? AbortSignal.any([ctx.signal, AbortSignal.timeout(TOTAL_BUDGET_MS)])
+      : AbortSignal.timeout(TOTAL_BUDGET_MS);
+    const res = await fetch(`${api.replace(/\/$/, "")}/api/internal/model-hub/search`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${secret}`,
+        "x-bridge-agent": "dimensio",
+      },
+      body: JSON.stringify({ query, provider: ctx.provider }),
+      signal: sig,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as BridgeSearchResponse;
+    if (!data || data.delegated !== true) return null;
+    stats.calls++;
+    if (data.ok) {
+      const label = data.detail ? `${data.sourceName || "模型中心搜索"} · ${data.detail}` : (data.sourceName || "模型中心搜索");
+      const hits = Array.isArray(data.hits) ? data.hits : [];
+      const text = render(label, hits, data.answer);
+      if (data.cached) stats.cacheHits++;
+      return {
+        ok: true,
+        summary: `web search (${label}${data.cached ? ", cached" : ""}): ${clipQ(query)} → ${hits.length} results`,
+        outcome: `${hits.length} 条结果（${data.sourceName || "模型中心搜索"}${data.cached ? " · 缓存" : ""}）`,
+        content: [{ t: "text", text: `${WEB_CONTENT_NOTE}\n${text}${data.cached ? "\n\n（缓存结果）" : ""}` }],
+      };
+    }
+    stats.failed++;
+    return fail("search failed", `WebSearch failed via Model Hub: ${data.error || "unknown error"}`);
+  } catch {
+    if (ctx.signal?.aborted) return fail("aborted", "WebSearch aborted.");
+    return null;
+  }
+}
+
 export const webSearchTool: Tool = {
   effect: "read",
   concurrencySafe: true,
@@ -153,6 +211,9 @@ export const webSearchTool: Tool = {
   async run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolRunResult> {
     const query = String(args.query ?? "").trim();
     if (!query) return fail("empty query", "Provide a query to search for.");
+
+    const delegated = await tryBridgeSearch(query, ctx);
+    if (delegated) return delegated;
 
     const chain = pickChain(ctx.provider);
     if (!chain.length) {

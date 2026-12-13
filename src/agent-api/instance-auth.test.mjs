@@ -70,6 +70,22 @@ test('按人令牌：就是那个成员本人；主机密钥：管理员', async
   assert.equal(man.status, 200);
 });
 
+// 协作第 3 期 S6：X-Bridge-Session（实例替它的某个会话发的请求）只对实例凭据认，读进 env.sessionId；外部密钥 / 主令牌带了也不认
+test('X-Bridge-Session：只对同机实例身份认（按人令牌、自报已知名字的主机密钥）；agent 密钥、没自报身份的主机密钥带了也不认', async () => {
+  const { defineOp } = await import('./registry.mjs');
+  defineOp({ name: 'zz_test.env_echo', title: '测试：回显 env', handler: async (ctx, args, env) => ({ sessionId: env.sessionId || null, instance: env.instance || null }) });
+  const SID = 'dim-sess-0001';
+  const echo = async (tok, headers) => (await call('zz_test.env_echo', {}, tok, headers)).body.data;
+  assert.deepEqual(await echo(FRANK, { 'x-bridge-session': SID }), { sessionId: SID, instance: 'dimensio' });
+  assert.deepEqual(await echo(FRANK, {}), { sessionId: null, instance: 'dimensio' }, '没带头 = 不是从会话里调');
+  assert.equal((await echo(FRANK, { 'x-bridge-session': 'bad id!' })).sessionId, null, '格式不对不认');
+  assert.deepEqual(await echo(ensureHostSecret(), { 'x-bridge-agent': 'dimensio', 'x-bridge-session': SID }), { sessionId: SID, instance: 'dimensio' });
+  assert.deepEqual(await echo(ensureHostSecret(), { 'x-bridge-session': SID }), { sessionId: null, instance: 'host' }, '主机密钥没自报是哪个实例：不认');
+  const k = users.createAgentKey({ user: frank.id }, { label: 'session-hdr' });
+  assert.deepEqual(await echo(k.token, { 'x-bridge-session': SID }), { sessionId: null, instance: null }, '外部 agent 密钥：不认');
+  users.revokeAgentKey({ user: frank.id }, k.id);
+});
+
 test('设备组不给、媒体组默认不给：目录里标不可用，调用回 403；其余照常', async () => {
   for (const tok of [FRANK, ensureHostSecret()]) {
     const cat = await catalogOf(tok);

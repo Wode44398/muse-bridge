@@ -721,3 +721,68 @@ html[data-wco="1"] .agy-root {
     border: 2px solid transparent;
   }
 }
+
+/* —— 全 agent 协作：分页里的工作组（components/collab/inpage）——
+   共用组件只认 --co-*（取值表见 inpage/pageTokens.css 头注）。这里映射到本页的令牌，深浅随 .light 一起切；
+   只能挂在本页的根上（不能挂 :root / body：主页通览靠「祖先没定义」才逐字不变）。
+   行照侧栏会话行（SessionRow：圆角 8、字 13.5），卡圆角 12；芯片照输入框底栏的芯片（.agy-chip：高 30、圆角 8、字 12.5、淡字，
+   悬停 / 打开垫 --ag-chip-hover）——窄输入框与触屏的收法在 Composer.svelte 里跟 .agy-chip 一起写。 */
+.agy-root {
+  --co-fg: var(--ag-on);
+  --co-fg2: var(--ag-on-sub);
+  --co-fg3: var(--ag-on-dim);
+  --co-line: var(--ag-border);
+  --co-hover: var(--ag-hover);
+  --co-sel: var(--ag-active);
+  --co-card: var(--ag-surface-1);
+  --co-pop: var(--ag-pop-bg);
+  --co-mono: var(--ag-mono);
+  --co-row-r: 8px;
+  --co-row-fs: 13.5px;
+  /* 工作组头行的展开箭头：和会话行 ⋯ 同宽同右距，箭头中心落在离行尾 17 那一列（同文件夹行的「＋」） */
+  --co-tail-w: 26px;
+  --co-tail-mr: 4px;
+  --co-card-r: 12px;
+  --co-chip-h: 30px;
+  --co-chip-px: 8px;
+  --co-chip-r: 8px;
+  --co-chip-fs: 12.5px;
+  --co-chip-fg: var(--ag-on-dim);
+  --co-chip-on: var(--ag-chip-hover);
+}
+/* 手机档：底栏芯片 36 高、字 13（同 .agy-chip） */
+.agy-root.ag-compact {
+  --co-chip-h: 36px;
+  --co-chip-px: 5px;
+  --co-chip-fs: 13px;
+}
+/* 往来卡里的正文走本页的 Markdown（lib/md.js）：卡自己已收紧段距、标题不放大、代码块垫底；
+   这里补本页的行内代码、代码块复制键的底（同代码块的底，不透明）与表格 */
+.agy-root .co-page .md {
+  --md-codecopy-bg: color-mix(in srgb, var(--ag-on) 6%, var(--ag-surface-1));
+}
+.agy-root .co-page .md code {
+  background: var(--ag-code-bg);
+  border: 1px solid var(--ag-code-bd);
+  padding: 0.5px 5px;
+  border-radius: 5px;
+  color: var(--ag-code-on);
+}
+.agy-root .co-page .md pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+}
+.agy-root .co-page .md .md-tablewrap {
+  width: fit-content;
+  margin: 0 0 6px;
+  border: 1px solid var(--ag-divider);
+  border-radius: 10px;
+}
+.agy-root .co-page .md .md-tablewrap:last-child { margin-bottom: 0; }
+.agy-root .co-page .md table { border-collapse: collapse; font-size: 12.5px; }
+.agy-root .co-page .md th,
+.agy-root .co-page .md td { border: 0; border-bottom: 1px solid var(--ag-divider); padding: 5px 10px; text-align: left; }
+.agy-root .co-page .md tr:last-child > td { border-bottom: 0; }
+.agy-root .co-page .md th { font-weight: 560; }

@@ -1,5 +1,6 @@
 // 按会话配置建 AgentState（适配器、工具表、system、World State），以及记录回填。
-import { familyPromptSection } from "../session-family.ts";
+import { familyLink, familyPromptSection } from "../session-family.ts";
+import { foldMemberDocs } from "../collab-memory-docs.ts";
 import { coordinatorRoleSection, projectContextText, projectIdFor, registerProjectSession } from "../project-mode.ts";
 import { coordinatorToolTable, threadMemoryTools } from "../tools/project.ts";
 import { COORDINATOR_SESSION_TOOLS } from "../tools/sessions.ts";
@@ -9,7 +10,7 @@ import type { PermissionMode } from "../agent/permissions.ts";
 import { transcriptReadExternal } from "../agent/loop.ts";
 import { describeWorldChange, LEGACY_AUDIT_CONTRACT, refreshDynamicContext, refreshPlanSection, systemPrompt } from "../agent/prompt.ts";
 import { type Posture, resolveProfile } from "../agent/profile.ts";
-import { worldToken, worldTokens, type WorldTokens, type WorldValues } from "../agent/world-state.ts";
+import { worldBaseline, worldToken, worldTokens, type WorldTokens, type WorldValues } from "../agent/world-state.ts";
 import { Sandbox, type SandboxAccess } from "../sandbox.ts";
 import { archiveDir, planArchive, writeArchive } from "../compaction-archive.ts";
 import { outputsDir, persistOutput } from "../tools/result-store.ts";
@@ -29,6 +30,7 @@ import { memoryRoot } from "../memory.ts";
 import { memoryIndexChanges, renderAllMemoryForPrompt } from "../memory-index.ts";
 import { memoryGrantDirs } from "../memory-files.ts";
 import { externalMemoryBudget, externalMemoryIndex, externalReadDirs } from "../external-memory.ts";
+import { collabMemorySection, collabWriteDirs } from "../collab-memory.ts";
 import { recentSessionsSection } from "../recent-sessions.ts";
 import { managedSkillsSection } from "../extensions.ts";
 import { SessionHooks } from "../hooks/index.ts";
@@ -37,6 +39,7 @@ import { renderProjectKnowledgeForPrompt } from "../knowledge.ts";
 import { knowledgeSnapshot } from "../knowledge-service.ts";
 import { type PersistedConfig, type PersistedSession, sessionsDir } from "../store.ts";
 import type { ToolDef } from "../agent/turn.ts";
+import type { SpeedTier } from "../speed-tier.ts";
 import { deferToolDefs, TOOL_SEARCH, toolSearchTool } from "../agent/deferred-tools.ts";
 import { shapeVerifyTable, VERIFY_CONTRACT_MARKER } from "../agent/verify-tools.ts";
 import { describeTable, describeTool } from "../agent/tool-descriptions.ts";
@@ -63,8 +66,8 @@ function safeMemoryRoot(): string | null {
   }
 }
 
-// fast mode 是全局粘性开关，适配器每次请求现读：菜单里一关，跑着的会话下一次请求就按标准速度计费
-const fastMode = (): boolean => getConfig().fast;
+// 速度档是全局粘性设置，适配器每次请求现读：菜单里一换，跑着的会话下一次请求就按新档发（型号没有这档时适配器自己往下就近）
+const speedTier = (): SpeedTier => getConfig().speed;
 
 
 // ── State construction ───────────────────────────────────────────────────────
@@ -153,6 +156,8 @@ export function buildState(
   sandbox.setOwnStateDirs(memoryGrantDirs(sandbox.root), safeMemoryRoot());
   // P13（X18）：用户在卡片上放行的工作区外只读目录——沙箱每次判定现读（子 agent 共用这个沙箱，同样看得到）
   sandbox.setReadGrants(() => stateRef?.readRoots ?? []);
+  // 第 5 期：bridge 协作空间的共用记忆目录在工作区外时可读可写（只放这一个目录；每次判定现问，配置推过来就生效）
+  sandbox.setCollabWriteDirs(() => collabWriteDirs(sandbox.root));
   const readFileState = new Map<string, FileState>();
 
   // 租户模式：用的是服务端共享 key 时，地址只能是服务端配置的默认地址（config.ts 的 effectiveBaseUrl）
@@ -162,7 +167,7 @@ export function buildState(
     apiKey,
     model: cfg.model,
     baseUrl,
-    fast: fastMode,
+    speed: speedTier,
     cacheTtl: "1h",
   });
   // 模型档案（agent/profile.ts）：按这个会话的型号解析一次——提示词、工具、请求、loop 阈值都从它取。新建 / 从盘上恢复 /
@@ -209,7 +214,7 @@ export function buildState(
     model: cfg.model,
     baseUrl,
     thinking: cfg.thinking,
-    fast: fastMode,
+    speed: speedTier,
     sandbox,
     limits,
     parentMode: () => liveState()?.permissionMode ?? cfg.permissionMode,
@@ -288,6 +293,14 @@ export function buildState(
   // 协调者没有浏览器工具，提示词也不写那几句）；讨论串照常的工具表，后面追加项目记忆三件（MCP 之后、延迟加载之前）。
   // 建会话时定一次：形态在新会话第一轮就定下，讨论串的标记在它开出来时就在台账里。
   const coordinator = cfg.shape === "project";
+  // 组员：别的会话派出来的子会话（session-family 的父子链接在建 state 之前就登记好了）。协作空间里它的共用记忆只拿指针、
+  // 项目指令里讲共用记忆读写的那几节折成一行指针（collab-memory.ts / collab-memory-docs.ts，12-09 减负）；顶层会话不变
+  let member = false;
+  try {
+    member = Boolean(sessionId && familyLink(sessionId));
+  } catch {
+    member = false;
+  }
   const projectId = coordinator ? (sessionId ?? null) : projectIdFor(sessionId);
   if (coordinator) {
     const trimmed = coordinatorToolTable(tmap, COORDINATOR_SESSION_TOOLS);
@@ -335,7 +348,10 @@ export function buildState(
   // 项目对话与讨论串多一节 project（项目说明 + 项目记忆索引，一轮开跑时对一次）
   const readWorld = (runStart: boolean): WorldValues => ({
     guide: readGuide(sandbox.root) ?? "",
-    projectDocs: readProjectDocs(sandbox.root, { contextWindow: adapter.capabilities.contextWindow, importCache }) ?? "",
+    projectDocs: (() => {
+      const docs = readProjectDocs(sandbox.root, { contextWindow: adapter.capabilities.contextWindow, importCache });
+      return (member && !coordinator ? foldMemberDocs(docs, sandbox.root) : docs) ?? "";
+    })(),
     // C5：目录预算按这个模型的窗口算（×2%，封顶 1 万 token）
     ...(coordinator ? {} : { skills: managedSkillsSection({ contextWindow: adapter.capabilities.contextWindow, workspace: sandbox.root }) ?? "" }),
     jobs: sessionId ? finishedJobsSummary(sessionId) : "",
@@ -350,6 +366,20 @@ export function buildState(
           // 自定义子 agent 类型的清单（.claude/agents、.dimensio/agents；有 Agent 才给）
           ...(tmap.has("Agent") ? { agents: agentTypesSection(sandbox.root, adapter.capabilities.contextWindow) } : {}),
           ...(projectId ? { project: projectContextText(projectId) } : {}),
+          // 第 5 期：共用记忆（索引 + 规矩）。工作区不在有共用记忆的协作空间里时没有这一节（系统提示与令牌同原来）；
+          // 但模型见过这一节（基线里有它）、之后空间撤掉了记忆：给空值，让差异机制发一次「已不再适用」（只发一次：之后基线就是空）
+          ...(() => {
+            if (coordinator) return {};
+            const shared = collabMemorySection(sandbox.root, externalMemoryBudget(adapter.capabilities.contextWindow), { member });
+            if (shared !== undefined) return { collabMemory: shared };
+            let seen: string | undefined;
+            try {
+              seen = stateRef ? worldBaseline(stateRef.systemWorld, stateRef.messages).collabMemory : storedWorld?.collabMemory;
+            } catch {
+              seen = undefined;
+            }
+            return seen ? { collabMemory: "" } : {};
+          })(),
         }
       : {}),
   });
@@ -379,6 +409,7 @@ export function buildState(
       memory: world.memory,
       // 外部记忆库的索引与这个工作区最近的会话：建 system 时定下，不走 World State（协调者没有记忆工具，不写）
       externalMemory: coordinator ? undefined : externalMemoryIndex(sandbox.root, externalMemoryBudget(adapter.capabilities.contextWindow)),
+      collabMemory: world.collabMemory || undefined,
       recentSessions: coordinator ? undefined : recentSessionsSection(sandbox.root, sessionId),
       date: world.date,
       webSearch: hasWebSearch,
@@ -396,7 +427,8 @@ export function buildState(
           ? dispatchSection({ tools: { agent: tmap.has("Agent"), workflow: tmap.has("Workflow"), session: tmap.has("StartSession") } })
           : undefined,
       // 会话协作：有 StartSession 才写这一段；子会话另带「你是子会话」（session-family.ts，建会话时定下）。协调者的协作规矩在它的角色段里
-      collab: tmap.has("StartSession") && !coordinator ? familyPromptSection(sessionId) : undefined,
+      // 工作区在 bridge 的协作空间里时，这一段末尾带上 bridge 渲染的协作说明（collab-config.ts）
+      collab: tmap.has("StartSession") && !coordinator ? familyPromptSection(sessionId, sandbox.root) : undefined,
       // 项目对话：协调者整段换成协调者版（project-mode.ts 的角色段）；协调者与讨论串都带项目说明 + 项目记忆索引
       coordinator: coordinator ? coordinatorRoleSection() : undefined,
       project: world.project || undefined,
@@ -417,7 +449,8 @@ export function buildState(
       cfg.permissionMode,
       hasWebSearch,
     );
-    const { date: _notInLegacySystem, agents: _agentsNotInLegacySystem, ...rest } = world;
+    // 共用记忆（第 5 期）同样不在老 system 里：不记它的令牌，下一轮开跑时以片段补上
+    const { date: _notInLegacySystem, agents: _agentsNotInLegacySystem, collabMemory: _collabMemoryNotInLegacySystem, ...rest } = world;
     initialWorld = worldTokens({ mode: cfg.permissionMode, access: sandbox.access, ...rest });
   } else {
     const world = worldValues(true);

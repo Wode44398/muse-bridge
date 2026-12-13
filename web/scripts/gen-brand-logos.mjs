@@ -11,6 +11,8 @@
 //   - 单色标（没有渐变 / 图片，填色只有 none、currentColor 或近黑）：近黑填色改 currentColor，根上没有 fill 就补 fill="currentColor"；
 //     彩色标保留原色（与 web/src/lib/providerLogos.js 的约定一致）；
 //   - 含 <script>、事件属性、外部引用、style 里内联填色的输入直接拒绝（记入 bad，退出码 1）。
+// 补充目录 web/scripts/brand-logos-extra/：图标库里没有的厂商，从官网收的官方矢量标（来源记在该目录 SOURCES.md），
+// 同名时优先于图标库，清洗规则相同。
 // 缺失的 logoKey 只列出来、不中断（前端会退回首字头像）。输出没有时间戳，重跑逐字节相同。
 
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -21,6 +23,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
 const BRANDS_FILE = join(REPO, 'src', 'model-knowledge', 'brands.mjs');
 const OUT_FILE = join(REPO, 'web', 'src', 'lib', 'brandLogos.js');
+const EXTRA_DIR = join(HERE, 'brand-logos-extra');
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // 根 <svg> 上不要的属性（viewBox、xmlns、aria-hidden 由下面统一补）
@@ -150,6 +153,7 @@ export function renderModule(entries, meta) {
   const head = [
     '// 模型中心品牌标——生成物，请勿手改。重跑：node web/scripts/gen-brand-logos.mjs <图标目录>（清洗规则见该脚本）。',
     `// 来源：${meta.name}@${meta.version}，许可 ${meta.license}（原始许可见图标包）。收 src/model-knowledge/brands.mjs 用到的 ${entries.length} 个 logoKey。`,
+    ...(meta.extra ? [`// 其中 ${meta.extra} 个来自 web/scripts/brand-logos-extra/（各厂商官网的官方标，来源见该目录 SOURCES.md）。`] : []),
     '// SVG 已去掉 <title> 与根上的固定宽高 / style；id 加了 bl-<logoKey>- 前缀防撞；单色标的近黑填色改为 currentColor，彩色标保留原色。',
     '// 体积大，只许动态 import（BrandLogo.svelte 首次用到时才加载），不要静态引入。',
   ];
@@ -175,7 +179,7 @@ function readMeta(iconsDir) {
  * 跑一遍生成。brandsFile / outFile 默认指向仓库里的真文件；测试时可以指到临时目录。
  * 返回统计：collected（写进产物的个数）、keys（brands 用到的总数）、mono / colored、各种字节数、missing / bad / warnings。
  */
-export async function generate({ iconsDir, brandsFile = BRANDS_FILE, outFile = OUT_FILE }) {
+export async function generate({ iconsDir, extraDir = EXTRA_DIR, brandsFile = BRANDS_FILE, outFile = OUT_FILE }) {
   const brands = await import(pathToFileURL(brandsFile).href);
   const keys = collectLogoKeys(brands);
   const entries = [];
@@ -185,8 +189,11 @@ export async function generate({ iconsDir, brandsFile = BRANDS_FILE, outFile = O
   let rawBytes = 0;
   let cleanBytes = 0;
   let mono = 0;
+  let extra = 0;
   for (const key of keys) {
-    const file = join(iconsDir, `${key}.svg`);
+    const own = extraDir ? join(extraDir, `${key}.svg`) : '';
+    const fromExtra = !!own && existsSync(own);
+    const file = fromExtra ? own : join(iconsDir, `${key}.svg`);
     if (!existsSync(file)) {
       missing.push(key);
       continue;
@@ -195,6 +202,7 @@ export async function generate({ iconsDir, brandsFile = BRANDS_FILE, outFile = O
     try {
       const info = cleanSvgInfo(readFileSync(file, 'utf8'), key);
       entries.push([key, info.svg]);
+      if (fromExtra) extra++;
       cleanBytes += Buffer.byteLength(info.svg);
       if (info.mono) mono++;
       for (const w of info.warnings) warnings.push(`${key}：${w}`);
@@ -202,11 +210,12 @@ export async function generate({ iconsDir, brandsFile = BRANDS_FILE, outFile = O
       bad.push(`${key}：${e.message}`);
     }
   }
-  const text = renderModule(entries, readMeta(iconsDir));
+  const text = renderModule(entries, { ...readMeta(iconsDir), extra });
   writeFileSync(outFile, text);
   return {
     keys: keys.length,
     collected: entries.length,
+    extra,
     mono,
     colored: entries.length - mono,
     rawBytes,
@@ -228,7 +237,7 @@ async function main(argv) {
   const r = await generate({ iconsDir: resolve(iconsArg) });
   const list = (xs) => (xs.length ? `：\n  ${xs.join('\n  ')}` : '');
   console.log([
-    `收录 ${r.collected} / ${r.keys} 个 logoKey（单色 ${r.mono}，彩色 ${r.colored}）`,
+    `收录 ${r.collected} / ${r.keys} 个 logoKey（单色 ${r.mono}，彩色 ${r.colored}；补充目录 ${r.extra} 个）`,
     `SVG 原始 ${r.rawBytes} 字节 → 清洗后 ${r.cleanBytes} 字节；${basename(r.outFile)} 写出 ${r.outBytes} 字节`,
     `缺失 ${r.missing.length} 个${list(r.missing)}`,
     `拒收 ${r.bad.length} 个${list(r.bad)}`,

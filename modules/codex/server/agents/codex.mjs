@@ -18,6 +18,8 @@ import { streamCallbacks } from './codex/stream.mjs';
 import { finishTurn, finishCrashed } from './codex/finish.mjs';
 import { limitHit, switchAfterLimit, moveOffFrozen } from './codex/switch.mjs';
 import { threadSetup } from './codex/thread-setup.mjs';
+import { codexMemoryRoots } from '../collab-memory.mjs';
+import { takeSpare } from './codex/spare.mjs';
 import { CODEX_MODEL_DEFAULT, CODEX_EFFORT_DEFAULT } from '@bridge/core/config/capabilities.mjs';
 import { clampTurn, modelsFor, cachedModels } from '../models/catalog.mjs';
 import { noteHealthy, markLimited, onLimitsChange, cachedLimits } from '../pool/limits.mjs';
@@ -25,13 +27,16 @@ import { touch } from '../pool/hosts.mjs';
 import { installAdopter, rememberOwner } from './codex/adopt.mjs';
 import { effectiveSettings, reasoningSummaryOf } from '../settings.mjs';
 import { poolSettings } from '../pool/accounts.mjs';
-import { HUB_ID, hubRoute, resolveHubModel } from '../hub/provider.mjs';
+import { HUB_ID, hubRoute, resolveHubModel, hubTurnModel } from '../hub/provider.mjs';
+import { normSpeed } from '../models/speed.mjs';
 import { ownsThread, threadAccount, claimThread } from '../ownership.mjs';
+
+import { voicePaths, hearsAudio, voiceRefused } from './codex/voice.mjs';
 
 export { codexGenKey } from './codex/gen.mjs';
 export { pathsFromText, pathsFromTool } from './codex/artifacts.mjs';
 
-// 图片走 App Server 原生的 localImage；其余文件以已过守卫的绝对路径写进提示，由 Codex 用自己的工具去看。
+// 图片走 App Server 原生的 localImage，语音走 localAudio（codex/voice.mjs）；其余文件以已过守卫的绝对路径写进提示，由 Codex 用自己的工具去看。
 const IMAGE_ATTACHMENT = /\.(?:png|jpe?g|webp|gif)$/i;
 
 function userAttachmentsOf(attachments, attachmentMeta) {
@@ -42,14 +47,20 @@ function userAttachmentsOf(attachments, attachmentMeta) {
     if (!size) { try { size = statSync(file).size; } catch {} }
     return {
       name: String(meta.name || path.basename(file)), path: file,
-      kind: kindOf(meta.name || file), size, mime: String(meta.mime || mimeType(meta.name || file, { fallback: '' })), source: 'upload',
+      kind: meta.voice ? 'voice' : kindOf(meta.name || file), size, mime: String(meta.mime || mimeType(meta.name || file, { fallback: '' })), source: 'upload',
+      // 语音：时长和波形柱一起记进侧车，重开线程时气泡照原样画
+      ...(meta.voice ? { ms: meta.ms, peaks: meta.peaks } : {}),
     };
   });
 }
 
 /**
  * @param {object} o  { message, sessionId, codexModel, codexEffort, codexServiceTier, codexProject, attachments, attachmentMeta, ctx,
- *                      codexAccount?, codexApproval?, codexSandbox?, codexMode? }
+ *                      codexAccount?, codexApproval?, codexSandbox?, codexMode?,
+ *                      family?, onSession?, onGen?, titleHint? }
+ *   family：会话协作内核发起的轮（开会话 / 唤醒）原样挂到 gen.family 上（{ origin, calls }，见 src/collab/drivers.mjs）；
+ *   onSession(id)：拿到线程 id 就调一次（协作驱动开新会话时据此尽早登记父子关系）；onGen(gen)：占到 gen 槽时调（没占到不调）；
+ *   titleHint：新会话的标题（不给按消息正文）。
  */
 export async function runCodexChat(req, res, o) {
   const { message, sessionId, codexProject, attachments, attachmentMeta, ctx } = o;
@@ -63,7 +74,9 @@ export async function runCodexChat(req, res, o) {
   // 没指定模型 / 强度的（无头转来的轮、前端没选）：续聊沿用这个会话上一轮实际用的
   const wantModel = o.codexModel || threadMeta.model || CODEX_MODEL_DEFAULT;
   const wantEffort = o.codexEffort || threadMeta.effort || CODEX_EFFORT_DEFAULT;
-  const wantTier = o.codexServiceTier !== undefined ? o.codexServiceTier : (threadMeta.serviceTier || null);
+  // 速度档：前端发生效的档（'standard' / 'fast' / 'ultrafast'；老前端发 'default' / 'priority'），sidecar 里老会话记的是 'priority'。
+  // 一律规整成 null / 'fast' / 'ultrafast'（models/speed.mjs），下面按号池 / 模型中心各自落地
+  const wantTier = normSpeed(o.codexServiceTier !== undefined ? o.codexServiceTier : (threadMeta.serviceTier || null));
   // 会话所在的号冻结了：先迁到能接手的号再跑（迁不动就由 serverForTurn 照实报「冻结了」）
   let frozenFrom = null;
   if (resumeId && pool.accountFrozen(threadAcct)) {
@@ -92,27 +105,41 @@ export async function runCodexChat(req, res, o) {
   });
   if (!run) return;
   const { gen, send } = run;
+  if (typeof o.onGen === 'function') { try { o.onGen(gen); } catch {} }
   if (frozenFrom) send({ type: 'account-switch', sessionId: resumeId, from: frozenFrom, to: route.accountId, reason: 'frozen' });
 
   // 按所选号的模型目录夹紧。各号目录不同（免费号不支持静态表里的默认模型），目录还没拉到就先把进程起来拉一次（限时），
-  // 拉不到才退回静态表；这一轮反正要起进程。模型中心：模型已在 hubRoute 里夹好，强度照传，没有 Fast
+  // 拉不到才退回静态表；这一轮反正要起进程。模型中心：模型已在 hubRoute 里夹好，强度照传
   if (!viaHub && !cachedModels(route.accountId)) {
     try {
       await route.server.ensureStarted();
       await Promise.race([modelsFor(route.accountId), new Promise((r) => setTimeout(r, 8000).unref?.())]);
     } catch {}
   }
-  const clampFor = (acct) => (viaHub
-    ? { model: route.model, effort: wantEffort, serviceTier: null }
-    : clampTurn(acct, { model: wantModel, effort: wantEffort, serviceTier: wantTier }));
-  let { model: codexModel, effort: codexEffort, serviceTier: codexServiceTier } = clampFor(route.accountId);
+  // 夹紧结果：model = 本体（记进 sidecar、session 事件）；turnModel = 交给 App Server 的名字；
+  // serviceTier = 交给 App Server 的 serviceTier（只有号池的 'priority'）；speed = 生效的速度档（null / 'fast' / 'ultrafast'，记进 sidecar）。
+  //   号池：订阅只有 Fast，想要 fast / ultrafast 都按 priority 试，目录里这个型号没有 priority 就是 Standard；
+  //   模型中心：App Server 不认 ultrafast，走型号名后缀「<标签>/<型号>@<档>」（hubTurnModel，见 models/speed.mjs 文件头）
+  const clampFor = (acct) => {
+    if (viaHub) {
+      const { turnModel, tier } = hubTurnModel(ctx, route.model, wantTier);
+      return { model: route.model, turnModel, effort: wantEffort, serviceTier: null, speed: tier };
+    }
+    const c = clampTurn(acct, { model: wantModel, effort: wantEffort, serviceTier: wantTier ? 'priority' : null });
+    return { model: c.model, turnModel: c.model, effort: c.effort, serviceTier: c.serviceTier, speed: c.serviceTier === 'priority' ? 'fast' : null };
+  };
+  let { model: codexModel, turnModel, effort: codexEffort, serviceTier: codexServiceTier, speed } = clampFor(route.accountId);
   if (!viaHub) modelsFor(route.accountId).catch(() => {});
 
   const cwd = codexProject?.path || (ctx ? ctx.cwd : process.cwd());
+  const memRoots = codexMemoryRoots(ctx, cwd);
   const userAttachments = userAttachmentsOf(attachments, attachmentMeta);
-  const attNote = (attachments && attachments.length)
-    ? '本轮附件（只处理这些已授权路径）：\n' + attachments.map((p) => '- ' + p).join('\n') + '\n\n' : '';
-  const titleHint = message || userAttachments.map((a) => a.name).join('、');
+  // 语音不列进附件说明：模型直接听，不用它拿工具去打开那个文件
+  const voice = voicePaths(userAttachments);
+  const listed = (attachments || []).filter((p) => !voice.includes(p));
+  const attNote = listed.length
+    ? '本轮附件（只处理这些已授权路径）：\n' + listed.map((p) => '- ' + p).join('\n') + '\n\n' : '';
+  const titleHint = (typeof o.titleHint === 'string' && o.titleHint.trim()) || message || userAttachments.map((a) => (a.kind === 'voice' ? '语音消息' : a.name)).join('、');
   // 请求没指定就用设置里这个身份的默认档；都夹到身份允许的范围
   const eff = effectiveSettings(ctx);
   const policy = approvals.resolvePolicy(ctx, { approval: o.codexApproval || eff.approvalPolicy, sandbox: o.codexSandbox || eff.sandbox });
@@ -122,6 +149,8 @@ export async function runCodexChat(req, res, o) {
     ctxKey: ctx?.key || 'admin', turnOrigin: o.turnOrigin || null, vizPlatform: o.vizPlatform || null,
     // 没有发起连接的轮（会话协作转来的、自动修复叫醒的）没人盯着：审批卡 30 分钟没人答就拒掉并停下
     unattended: !res,
+    // 会话协作内核发起的轮才有（用户自己发的轮一律没有：内核靠它判「这一轮是不是用户在聊」）
+    ...(o.family && typeof o.family === 'object' ? { family: o.family } : {}),
   });
   tools.turnStarted(ctx, gen);
   // 这一轮所用号的额度推送转给前端（rate-limits 事件）：用量环实时走
@@ -131,44 +160,53 @@ export async function runCodexChat(req, res, o) {
   installAdopter(route.server);
   const ownerInfo = () => ({ ctx, histDir, project: codexProject, cwd, approvalPolicy: policy.approvalPolicy, sandbox: policy.sandbox, accountId: route.accountId, home: route.home });
   let threadTools = null;
+  let sessionNoted = false;
   const { callbacks, state } = streamCallbacks({
-    send, gen, cwd, artifacts,
-    meta: { model: codexModel, effort: codexEffort, serviceTier: codexServiceTier, accountId: route.accountId, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy },
+    send, gen, cwd, artifacts, ctx,
+    meta: { model: codexModel, effort: codexEffort, serviceTier: speed, accountId: route.accountId, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy },
     onThread: (tid) => {
       rememberOwner(tid, ownerInfo());
       // 新线程登记归属；老会话第一次续聊补登所属号
       claimThread(ctx, tid, route.accountId);
-      if (resumeId) return;
-      codexHist.ensureConversation(tid, histDir, {
-        projectId: codexProject?.id, projectName: codexProject?.name, titleHint,
-        accountId: route.accountId, tooling: threadTools?.tooling || null,
-      });
+      if (!resumeId) {
+        codexHist.ensureConversation(tid, histDir, {
+          projectId: codexProject?.id, projectName: codexProject?.name, titleHint,
+          accountId: route.accountId, tooling: threadTools?.tooling || null,
+        });
+      }
+      // 归属、sidecar 都落好之后再告诉调用方（协作驱动据此登记父子关系；之后别人给它发消息要能认出是它的）
+      if (!sessionNoted && typeof o.onSession === 'function') { sessionNoted = true; try { o.onSession(tid); } catch {} }
     },
   });
   const meta = () => ({
     contextUsage: state.contextUsage, projectId: codexProject?.id, projectName: codexProject?.name, titleHint, userAttachments,
   });
 
+  let turnEndedOnce = false;
   try {
-    const planExtra = o.codexMode === 'plan' && codexModel ? { collaborationMode: { mode: 'plan', settings: { model: codexModel } } } : {};
+    // 计划模式的 settings.model 会盖过这一轮的模型：给交给 App Server 的那个名字（模型中心带速度后缀时也得带上）
+    const planExtra = o.codexMode === 'plan' && turnModel ? { collaborationMode: { mode: 'plan', settings: { model: turnModel } } } : {};
     // 审批桥一轮一个：卡片挂在 gen 上，这一轮收尾时还挂着的一并收掉；它要先看到这一轮的原始通知（改文件的 diff、resolved 收卡）
     const approve = approvals.approvalHandler(ctx, { getGen: () => gen, send, signal: gen.abort.signal });
     const runOnce = async (threadId, tooling, text = attNote + message) => {
-      threadTools = await threadSetup(ctx, { cwd, server: route.server, tooling, resume: !!threadId });
+      threadTools = await threadSetup(ctx, { cwd, server: route.server, tooling, resume: !!threadId, viaHub });
       // 逐轮上下文只给中枢的线程（要先知道这个线程的工具形态）
       const additionalContext = tools.turnContext(ctx, gen, threadTools.tooling);
       try {
         return await route.server.runTurn({
           message: text,
           threadId,
-          model: codexModel,
+          model: turnModel,
           effort: codexEffort,
           serviceTier: codexServiceTier,
           images: (attachments || []).filter((p) => IMAGE_ATTACHMENT.test(p)),
+          audios: voice,
           cwd,
           sandbox: policy.sandbox,
           approvalPolicy: policy.approvalPolicy,
           thread: threadTools,
+          // 协作空间的共用记忆目录在工作目录之外时并进 workspaceWrite 的可写根（空间外是空的，原样不动）
+          ...(memRoots.length ? { writableRoots: memRoots } : {}),
           // 推理摘要按轮带：线程级 config 只在建 / 载线程时生效，按轮带上已开着的对话下一轮就跟着设置走
           turn: { summary: reasoningSummaryOf(), ...(additionalContext ? { additionalContext } : {}), ...planExtra },
           onServerRequest: [
@@ -185,7 +223,16 @@ export async function runCodexChat(req, res, o) {
       }
     };
 
-    let r = await runOnce(resumeId, threadMeta.tooling || null);
+    // 新对话：接手打字时备好的空线程（agents/codex/spare.mjs），Codex 那一串建线程的准备已经在后台做完了
+    let firstThread = resumeId;
+    let firstTooling = threadMeta.tooling || null;
+    // 带语音、这个型号又不收音频：不开跑，照实报出来
+    const deaf = voice.length > 0 && !hearsAudio(route.accountId, codexModel, { viaHub });
+    if (!resumeId && !viaHub && !deaf) {
+      const spare = await takeSpare(ctx, { accountId: route.accountId, server: route.server, cwd });
+      if (spare) { firstThread = spare.threadId; firstTooling = spare.tooling; }
+    }
+    let r = deaf ? voiceRefused(resumeId) : await runOnce(firstThread, firstTooling);
     // 撞线：原号冷却；开着无缝换号就迁到下一个号重跑一次（只换一次，换过去还撞就照实报错）
     if (limitHit(r) && !gen.abort.signal.aborted) {
       const tid = r.threadId || resumeId || state.threadSeen || null;
@@ -193,7 +240,7 @@ export async function runCodexChat(req, res, o) {
       if (sw.route) {
         send({ type: 'account-switch', sessionId: tid, from: route.accountId, to: sw.route.accountId, reason: 'rate-limit' });
         route = sw.route;
-        ({ model: codexModel, effort: codexEffort, serviceTier: codexServiceTier } = clampFor(route.accountId));
+        ({ model: codexModel, turnModel, effort: codexEffort, serviceTier: codexServiceTier, speed } = clampFor(route.accountId));
         installAdopter(route.server);
         Object.assign(gen, { accountId: route.accountId, home: route.home });
         artifacts.setHome(route.home);
@@ -211,15 +258,18 @@ export async function runCodexChat(req, res, o) {
     if (r.status === 'completed' && !r.isError && route.accountId !== HUB_ID) noteHealthy(route.accountId);
     if (r.errorInfo === 'unauthorized' && route.accountId !== HUB_ID) markLimited(route.accountId, { until: Date.now() + 30 * 60_000, reason: 'auth' });
     const convId = r.threadId || resumeId || state.threadSeen || null;
-    if (!state.sessionSent && convId) send({ type: 'session', sessionId: convId, model: codexModel, effort: codexEffort, serviceTier: codexServiceTier, accountId: route.accountId });
+    if (!state.sessionSent && convId) send({ type: 'session', sessionId: convId, model: codexModel, effort: codexEffort, serviceTier: speed, accountId: route.accountId });
     const assistantAttachments = artifacts.collect(convId, r.text);
     if (r.contextUsage) state.contextUsage = r.contextUsage;
     finishTurn({ send, histDir, convId, message, result: r, attachments: assistantAttachments, meta: { ...meta(), assistantAttachments } });
     // 这一轮实际用的设置记进 sidecar：续聊、会话操作载线程、前端恢复选择器都看它
-    if (convId) codexHist.updateThreadMeta(convId, histDir, { model: codexModel, effort: codexEffort || null, serviceTier: codexServiceTier || null, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy });
+    if (convId) codexHist.updateThreadMeta(convId, histDir, { model: codexModel, effort: codexEffort || null, serviceTier: speed || null, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy });
+    turnEndedOnce = true;
     tools.turnEnded(ctx, gen, { text: r.text || '', status: r.status });
   } catch (err) {
     finishCrashed({ send, histDir, convId: resumeId || state.threadSeen, message, partial: state.acc, meta: meta(), error: err });
+    // 崩溃的轮也要收工：会话协作补送攒着的汇报、父会话等子会话收工都靠它（只调一次）
+    if (!turnEndedOnce) { turnEndedOnce = true; try { tools.turnEnded(ctx, gen, { text: '', status: 'failed' }); } catch {} }
   } finally {
     offLimits();
     // 最近使用记在收尾：长轮刚跑完别被空闲回收

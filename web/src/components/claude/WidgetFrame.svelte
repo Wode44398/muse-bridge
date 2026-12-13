@@ -42,6 +42,7 @@
   import { buildSrcdoc, themeVars, currentMode, bridgeVarRefs, styleText, widgetCss, ARROW_DEFS, sanitizeStatic, stripScripts, visibleMarkup, isSvgCode, standaloneFile, fileStem } from '../../lib/widgetShell.js';
   import ClaudeLogo from '../ClaudeLogo.svelte';
   import { copyText as copyToClipboard } from '../../lib/clipboard.js';
+  import { pushBackLayer } from '../../lib/nav.js';
 
   // sendPrompt：别的分页（Antigravity）嵌这张卡时传自己的发送函数（返回 false = 没发出去）；不传就发到 Claude 当前对话
   const { seg, live = false, sendPrompt = null } = $props();
@@ -68,6 +69,7 @@
   let animH = $state(false);      // 第一次量到高度之后才开高度过渡（回放占位别从 0 长出来）
   let codeOpen = $state(false);
   let menuOpen = $state(false);
+  $effect(() => { if (menuOpen) return pushBackLayer(() => { menuOpen = false; }, { name: 'card-menu' }); });   // 系统返回先收这个下拉
   let copied = $state(false);
   let note = $state('');          // 卡下操作的一过性结果（已复制 / 已下载 / 失败）
   let ldIdx = $state(0);

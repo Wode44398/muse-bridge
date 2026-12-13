@@ -38,7 +38,8 @@ export function resolvePolicy(ctx, { approval, sandbox } = {}) {
  */
 export async function askTool(ctx, o, req) {
   const gen = o?.getGen?.();
-  if (gen?.approvalPolicy === 'never') return 'once';
+  // strict（协作空间的「先问我」）：策略 never 也弹卡
+  if (gen?.approvalPolicy === 'never' && req?.strict !== true) return 'once';
   return askToolCard(ctx, o, req);
 }
 

@@ -1,8 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { diffLines, splitPath, bar5 } from './diff.js';
-import { fmtDur, fmtSecs, clock, fmtUntil, summaryLine, exploreText, approvalTag, outLines, toolView, nsKey, mediaFromText, mediaKindOf, isWidgetRow, agentVerb, reviewOf, pickAccount, firstLine } from './words.js';
+import { fmtDur, fmtSecs, clock, fmtUntil, summaryLine, exploreText, approvalTag, outLines, toolView, nsKey, mediaFromText, mediaKindOf, isWidgetRow, agentVerb, reviewOf, pickAccount, firstLine, sessionTargetOf, spawnedRows, spawnedInThread } from './words.js';
 import { track, hitsIn } from './streamFade.js';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const src = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (...p) => readFileSync(join(src, ...p), 'utf8');
 
 test('unified diff 拆成带行号的行，段与段之间一个分隔', () => {
   const d = [
@@ -206,4 +212,116 @@ test('正文里就地摆出来的文件：Codex 生图与只回了路径的媒�
   assert.ok(set.has(pathKey('D:\\proj\\hero.png')));
   assert.ok(!set.has(pathKey('C:\\seen.png')), '看图不算产物');
   assert.equal(set.size, 2);
+});
+
+test('会话协作工具那一行联系的会话：start_session 开出来的、send_message 的目标；认不出 / 调用号 / 别的工具不可点', () => {
+  const links = [
+    { id: 'c-3', agent: 'claude', parent: 'cx-1', parentAgent: 'codex', title: '写文档', name: 'docs' },
+    { id: 'a-2', agent: 'agy', parent: 'cx-1', parentAgent: 'codex', title: '画图', name: 'draw' },
+  ];
+  const row = (tool, args, extra = {}) => ({ kind: 'tool', ns: 'bridge_sessions', tool, args, status: 'ok', text: '', ...extra });
+  // 实时：结果里有 id
+  assert.deepEqual(sessionTargetOf(row('start_session', { agent: 'agy', title: '画图' }, { text: '已开出 Antigravity 会话「画图」（id: a-9，name: draw）' }), { sid: 'cx-1', links }), { agent: 'agy', sessionId: 'a-9' });
+  // 历史：没有结果，按父子关系认
+  assert.deepEqual(sessionTargetOf(row('start_session', { title: '写文档' }), { sid: 'cx-1', links }), { agent: 'claude', sessionId: 'c-3' });
+  assert.equal(sessionTargetOf(row('start_session', { title: '写文档' }, { status: 'fail' }), { sid: 'cx-1', links }), null, '没开出来的不可点');
+  assert.deepEqual(sessionTargetOf(row('send_message', { to: 'draw', message: 'x' }), { sid: 'cx-1', links }), { agent: 'agy', sessionId: 'a-2' });
+  assert.deepEqual(sessionTargetOf(row('send_message', { to: 'dimensio:d-1' }), { links }), { agent: 'dimensio', sessionId: 'd-1' });
+  assert.equal(sessionTargetOf(row('send_message', { to: 'call_0a1b2c3d' }), { links }), null);
+  assert.equal(sessionTargetOf(row('list_sessions', {}), { links }), null);
+  assert.equal(sessionTargetOf({ kind: 'tool', ns: 'bridge_browser', tool: 'navigate', args: { to: 'c-3' } }, { links }), null);
+  assert.equal(sessionTargetOf({ kind: 'cmd', cmd: 'ls' }, { links }), null);
+  // 行上写的对象：send_message 没有标题时写目标
+  assert.equal(toolView(row('send_message', { to: 'draw', message: 'x' })).obj, 'draw');
+});
+
+test('派出卡：这一轮里开成了的 start_session 合成一张（从工作记录里拿掉）；在跑、失败、认不出目标的、发消息的照旧是工具行', () => {
+  const links = [{ id: 'c-3', agent: 'claude', parent: 'cx-1', parentAgent: 'codex', title: '写文档', name: 'docs' }];
+  const row = (id, tool, args, extra = {}) => ({ id, kind: 'tool', ns: 'bridge_sessions', tool, args, status: 'ok', text: '', ...extra });
+  const rows = [
+    { id: 'c0', kind: 'cmd', cmd: 'ls', status: 'ok' },
+    row('t1', 'start_session', { agent: 'agy', title: '画图' }, { text: '已开出 Antigravity 会话「画图」（id: a-9，name: draw）' }),
+    row('t2', 'start_session', { title: '写文档' }),
+    row('t3', 'start_session', { title: '还在开' }, { status: 'run' }),
+    row('t4', 'start_session', { title: '没开成' }, { status: 'fail', text: 'id: x-1' }),
+    row('t5', 'start_session', { title: '认不出' }),
+    row('t6', 'send_message', { to: 'docs', message: '再补一句' }),
+    row('t7', 'start_session', { agent: 'codex', title: '同一条' }, { text: '（id: cx-9）' }),
+    row('t8', 'start_session', { agent: 'codex', title: '同一条' }, { text: '（id: cx-9）' }),
+  ];
+  const hintOf = (agent, sid) => (agent === 'codex' ? { busy: sid === 'cx-9', pending: false } : null);
+  const out = spawnedRows(rows, { sid: 'cx-1', links, hintOf });
+  assert.deepEqual([...out.ids], ['t1', 't2', 't7', 't8'], '这几行从工作记录里拿掉');
+  assert.deepEqual(out.rows, [
+    { agent: 'agy', sessionId: 'a-9', title: '画图' },
+    { agent: 'claude', sessionId: 'c-3', title: '写文档' },
+    { agent: 'codex', sessionId: 'cx-9', title: '同一条', hint: { busy: true, pending: false } },
+  ], '同一会话只留一行；页面知道的状态带在 hint 上');
+  assert.deepEqual(spawnedRows([], { sid: 'cx-1', links }), { ids: new Set(), rows: [] });
+  assert.equal(spawnedRows(rows, { sid: 'cx-1', links: [] }).ids.has('t2'), false, '历史里没有结果、链接还没到：先是工具行');
+});
+
+test('对话里的往来（读源码断言）：转来 / 回报换成共用往来卡、正文走这一页的 Markdown；派出卡在记录之后、回答之前；已回报在回答之后', () => {
+  const log = read('components', 'codex', 'LogRow.svelte');
+  assert.match(log, /\{#if row\.relay && row\.items\?\.length\}[\s\S]{0,200}<RelayCard \{item\} agent="codex" sessionId=\{sid\} \{dark\} md=\{renderMarkdown\} onopen=\{openOwn\} \/>/);
+  assert.ok(!log.includes("t('来自会话')") && !log.includes("t('来自其他会话的消息')"), '旧的抬头不再用');
+  const turn = read('components', 'codex', 'Turn.svelte');
+  const at = (s) => turn.indexOf(s);
+  assert.ok(at('<WorkLog {turn} {sid} late={mounted} hide={spawned.ids} />') > 0, '开成了的那几行从记录里拿掉');
+  assert.ok(at('{#if outCard}<RelayCard item={outCard}') > at('<WorkLog '), '派出卡在记录之后');
+  assert.ok(at('{#if outCard}<RelayCard item={outCard}') < at('<Answer {turn} {sid} />'), '回答之前');
+  assert.ok(at('{#each sent as item, i (i)}<RelayCard {item}') > at('<Answer {turn} {sid} />'), '已回报在回答之后');
+  assert.match(turn, /\{#if turn\.relay\}<LogRow row=\{turn\.relay\} \{turn\} \{sid\} \/>\{\/if\}/, '轮头那条不随记录收起，位置不动');
+  const wl = read('components', 'codex', 'WorkLog.svelte');
+  assert.match(wl, /logRows\(turn\)\.filter\(\(r\) => !hide\.has\(r\.id\)\)/);
+});
+
+test('拉取请求检查结果的框与改之前逐字相同（结构、文字、样式；正文不保留换行）', () => {
+  const log = read('components', 'codex', 'LogRow.svelte');
+  const frame = log.slice(log.indexOf('{:else if row.relay}'), log.indexOf('{:else}', log.indexOf('{:else if row.relay}')));
+  // 改之前（463c9acc）检查结果走的那一支：认不出来源（relayKnown 为假）时的画法
+  assert.match(frame, /<div class="row" use:enter>\s*<div class="relay sq">\s*<div class="hd">\s*(?:<!--[^>]*-->\s*)?<Icon name="msg" class="mi-ico" \/>\s*<span class="rl-h" title=\{head\.full\}><span class="rl-lead">\{head\.lead\}<\/span>\{#if head\.title\}<span class="rl-ti">\{head\.title\}<\/span>\{\/if\}<\/span>\s*<\/div>\s*\{#if row\.text\}<p class="sel-text">\{row\.text\}<\/p>\{\/if\}\s*<\/div>\s*<\/div>/);
+  assert.match(frame, /relayHeadParts\(\{ kind: row\.rk, from: null \}/);
+  const css = log.slice(log.indexOf('<style>'));
+  assert.ok(css.includes('.relay .rl-h { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; }'));
+  assert.ok(css.includes('.relay .rl-lead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }'));
+  assert.ok(!/\.relay p\b/.test(css), '框的正文不另设换行规则（原来就是压平的）');
+  assert.ok(!/\.relay p\b/.test(read('components', 'codex', 'theme.css').replace(/\.relay p \{ margin: 0; color: var\(--fg2\); font-size: 13px; \}/, '')), 'theme.css 里只有原来那一条');
+});
+
+test('派出卡：同标题的派活按整条线程的先后各对各的会话（历史里工具行不带结果，只能按标题找）；没开成的回话不顶替', () => {
+  const links = [
+    { id: 'c-5', agent: 'claude', parent: 'cx-1', parentAgent: 'codex', title: '代码审查', name: 'r2', at: 50 },
+    { id: 'c-1', agent: 'claude', parent: 'cx-1', parentAgent: 'codex', title: '代码审查', name: 'r1', at: 10 },
+    { id: 'c-7', agent: 'claude', parent: 'cx-1', parentAgent: 'codex', title: '代码审查', name: 'r3', at: 70 },
+  ];
+  const row = (id, extra = {}) => ({ id, kind: 'tool', ns: 'bridge_sessions', tool: 'start_session', args: { title: '代码审查' }, status: 'ok', text: '', ...extra });
+  const turns = [
+    { key: 't1', rows: [row('a')] },
+    { key: 't2', rows: [{ id: 'x', kind: 'cmd', cmd: 'ls', status: 'ok' }] },
+    { key: 't5', rows: [row('b'), row('c')] },
+  ];
+  const opts = { sid: 'cx-1', links };
+  assert.deepEqual(spawnedInThread(turns, turns[0], opts).rows.map((r) => r.sessionId), ['c-1'], '第 1 轮认最早的那条');
+  assert.deepEqual(spawnedInThread(turns, turns[2], opts).rows.map((r) => r.sessionId), ['c-5', 'c-7'], '第 5 轮跳过第 1 轮认走的；同一轮两个同标题的各认各的');
+  assert.deepEqual([...spawnedInThread(turns, turns[2], opts).ids], ['b', 'c']);
+  assert.deepEqual(spawnedInThread(turns, { key: 'zz', rows: [row('d')] }, opts).rows.map((r) => r.sessionId), ['c-1'], '不在列表里的轮只看它自己');
+  // 结果里带 id 的先认走，后面按标题找的不再拿它
+  const live = [{ key: 'k1', rows: [row('e', { text: '已开出子会话「代码审查」（id: c-1，name: r1）' }), row('f')] }];
+  assert.deepEqual(spawnedInThread(live, live[0], opts).rows.map((r) => r.sessionId), ['c-1', 'c-5']);
+  // 没开成的回话（以「没有开」开头，里面可能列着项目的 id）不算，也不去按标题找
+  const refused = [{ key: 'k2', rows: [row('g', { text: '没有开：没有叫「x」的项目。能用的项目：「web」（id: p-1）' })] }];
+  assert.deepEqual(spawnedInThread(refused, refused[0], opts).rows, []);
+});
+
+test('一轮：用户气泡显示过 stripBootNote（重试仍发原文）；派出卡菜单的「重命名」确认还是那条线程才改', async () => {
+  const turn = read('components', 'codex', 'Turn.svelte');
+  assert.match(turn, /const userShown = \$derived\(stripBootNote\(turn\.user\?\.text \|\| ''\)\);/);
+  assert.match(turn, /\{#if userShown\}<div class="msg-user sq sel-text" use:rise>\{userShown\}<\/div>\{\/if\}/);
+  assert.ok(!turn.includes('{turn.user.text}'), '气泡里不再直接画原文');
+  assert.match(turn, /await tick\(\);\s*if \(codex\.sessionId !== id\) return;[^\n]*\s*renameInTop\(\);/);
+  assert.match(read('components', 'codex', 'TurnFoot.svelte'), /send\(turn\.user\.text,/, '重试发的仍是原文');
+  const { stripBootNote } = await import('../../collab/envelope.js');
+  const raw = '把登录页做完\n\n（bridge：上面是用户在主页开的一个工作目标，工作组 grp_0a1b2c3d。你是这个组的规划者：先拆计划再派活。）';
+  assert.equal(stripBootNote(raw), '把登录页做完');
 });

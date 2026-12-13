@@ -124,8 +124,10 @@ export function openTaskDetail(toolId: string, agentId?: string) {
   app.tasksAgent = agentId ? { toolId, agentId } : null;
   openDock("tasks");
 }
+// fromList：从任务列表点进来的（系统返回退回列表）。从对话里直接点开的（openTaskDetail）不带——那时返回该回对话。
+// 转录里切「上一个 / 下一个」同伴时沿用原来的。
 export function openTaskAgent(toolId: string, agentId: string) {
-  app.tasksAgent = { toolId, agentId };
+  app.tasksAgent = { toolId, agentId, fromList: app.tasksAgent ? app.tasksAgent.fromList : true };
 }
 export function backToTaskList() {
   app.tasksAgent = null;

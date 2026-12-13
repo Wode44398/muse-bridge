@@ -659,3 +659,143 @@ test('upstream：路径前缀鉴权、Authorization/project 改写、429 无缝�
   assert.equal(seenCalls[2].auth, 'Bearer tok-a2');
   assert.equal(seenCalls[2].project, 'proj-a2');
 });
+
+test('自动档以实测额度为准：有 5h 桶不是 free、只有周桶是 free；429 补出来的桶不算；手动档优先；档位对不上就复查订阅档', async () => {
+  resetAll();
+  const up = accountsMod.addAccount({
+    label: '刚升级', refreshToken: '1//rt-up-1', email: 'up@example.com', project: 'proj-up',
+    tierId: 'free-tier', tierName: 'Antigravity Starter Quota',
+  }).id;
+  const down = accountsMod.addAccount({
+    label: '试用到期', refreshToken: '1//rt-down-1', email: 'down@example.com', project: 'proj-down',
+    tierId: 'g1-pro-tier', tierName: 'Google AI Pro',
+  }).id;
+  const ultra = accountsMod.addAccount({
+    label: 'Ultra', refreshToken: '1//rt-ultra-1', email: 'u@example.com', project: 'proj-u',
+    tierId: 'g1-ultra-tier', tierName: 'Google AI Ultra',
+  }).id;
+  const plan = (id) => accountsMod.listAccounts().find((a) => a.id === id).effectivePlan;
+  assert.equal(plan(up), 'free');
+
+  const paid = [
+    { id: 'gemini-weekly', group: 'Gemini', window: 'weekly', usedPct: 1 },
+    { id: 'gemini-5h', group: 'Gemini', window: '5h', usedPct: 0 },
+  ];
+  const freeOnly = [{ id: 'gemini-weekly', group: 'Gemini', window: 'weekly', usedPct: 3 }];
+  quotaMod.noteQuotaBuckets(up, paid);
+  quotaMod.noteQuotaBuckets(down, freeOnly);
+  quotaMod.noteQuotaBuckets(ultra, paid);
+  assert.equal(plan(up), 'pro');
+  assert.equal(plan(down), 'free');
+  assert.equal(plan(ultra), 'ultra');
+  assert.equal(quotaMod.accountQuotaSnapshot(up).plan, 'pro');
+
+  // free 号撞 429 时补出来的 5h 桶不当付费证据
+  quotaMod.markBucketExhausted(down, 'gemini');
+  assert.equal(quotaMod.accountQuotaSnapshot(down).gemini_5h.usedPct, 100);
+  assert.equal(plan(down), 'free');
+
+  // 手动选的档照旧优先
+  accountsMod.updateAccount(down, { plan: 'pro' });
+  assert.equal(plan(down), 'pro');
+  accountsMod.updateAccount(down, { plan: '' });
+  assert.equal(plan(down), 'free');
+
+  // 额度推出来的档与订阅档名对不上 → 复查 loadCodeAssist，订阅档名更新
+  resetAll();
+  const acc = accountsMod.addAccount({
+    label: '刚升级2', refreshToken: '1//rt-up-2', email: 'up2@example.com', project: 'proj-up2',
+    tierId: 'free-tier', tierName: 'Antigravity Starter Quota',
+  }).id;
+  let lcaCalls = 0;
+  oauthMod._setOAuthFetchForTest(async (url) => {
+    const u = String(url);
+    if (u.includes('oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'tok-up2', expires_in: 3600 }), { status: 200 });
+    if (u.includes('userinfo')) return new Response(JSON.stringify({ email: 'up2@example.com' }), { status: 200 });
+    if (u.includes('loadCodeAssist')) {
+      lcaCalls++;
+      return new Response(JSON.stringify({ cloudaicompanionProject: 'proj-up2', paidTier: { id: 'g1-pro-tier', name: 'Google AI Pro' } }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  });
+  quotaMod._setProfileRefreshForTest(true);
+  quotaMod.noteQuotaBuckets(acc, paid);
+  for (let i = 0; i < 50 && !accountsMod.getAccountInternal(acc).tierName.includes('Pro'); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(lcaCalls, 1);
+  assert.equal(accountsMod.getAccountInternal(acc).tierId, 'g1-pro-tier');
+  assert.equal(accountsMod.listAccounts().find((a) => a.id === acc).autoPlan, 'pro');
+  // 10 分钟内不重复查
+  quotaMod.noteQuotaBuckets(acc, paid);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(lcaCalls, 1);
+});
+
+test('本机登录换人（桌面版 agy 换号）：默认账号换新邮箱、旧档位与额度作废、进程早于登录写入才重启；换号未重启期间宿主回写被挡住', async () => {
+  resetAll();
+  const hostMod = await import('./host-login.mjs');
+  hostMod._resetHostLoginForTest();
+  try {
+    const lid = accountsMod.localAccountId();
+    accountsMod.noteAccountMeta(lid, { email: 'old@example.com', project: 'proj-old', tierId: 'g1-ultra-tier', tierName: 'Google AI Ultra' });
+    quotaMod.noteQuotaBuckets(lid, [{ id: 'gemini-5h', group: 'Gemini', window: '5h', usedPct: 5 }]);
+    assert.equal(accountsMod.effectivePlan(accountsMod.getAccountInternal(lid)), 'ultra');
+
+    let startedAt = 1000;
+    hostMod.setHostLoginClientInfo(() => ({ startedAt, borrowed: false }));
+    let peek = { email: 'old@example.com', writtenAt: 500, store: 'keyring' };
+    hostMod._setHostLoginPeekForTest(async () => peek);
+    const events = [];
+    hostMod.onHostLoginChanged((ev) => events.push(ev));
+
+    // 没换人：什么都不动
+    assert.deepEqual(await hostMod.checkHostLogin({ force: true }), { email: 'old@example.com', changed: false, restart: false });
+    assert.equal(events.length, 0);
+
+    // 桌面版在进程起来之后换了号
+    peek = { email: 'new@example.com', writtenAt: 2000, store: 'keyring' };
+    const r = await hostMod.checkHostLogin({ force: true });
+    assert.equal(r.changed, true);
+    assert.equal(r.restart, true);
+    assert.deepEqual(events.map((e) => [e.previous, e.email, e.restart]), [['old@example.com', 'new@example.com', true]]);
+    const acct = accountsMod.getAccountInternal(lid);
+    assert.equal(acct.email, 'new@example.com');
+    assert.equal(acct.tierName, '');
+    assert.equal(acct.project, '');
+    assert.equal(accountsMod.effectivePlan(acct), '');
+    assert.equal(quotaMod.accountQuotaSnapshot(lid).buckets.length, 0);
+    assert.equal(hostMod.hostLoginEmail(), 'new@example.com');
+
+    // 进程还没重启：旧进程经代理报回来的身份与令牌不记
+    assert.equal(hostMod.hostLoginStale(), true);
+    oauthMod.noteHostAuth({ authHeader: 'Bearer old-tok', email: 'old@example.com', tierName: 'Google AI Ultra', project: 'proj-old' });
+    assert.equal(oauthMod.getHostAuth().accessToken, '');
+    assert.equal(accountsMod.getAccountInternal(lid).email, 'new@example.com');
+
+    // 同一次登录写入只处理一次
+    accountsMod.noteAccountMeta(lid, { email: 'old@example.com' });
+    await hostMod.checkHostLogin({ force: true });
+    assert.equal(events.length, 1);
+
+    // 进程重启后：闸门打开，新进程报的身份照常记
+    startedAt = 3000;
+    assert.equal(hostMod.hostLoginStale(), false);
+    oauthMod.noteHostAuth({ authHeader: 'Bearer new-tok', email: 'new@example.com', tierId: 'free-tier', tierName: 'Antigravity Starter Quota', project: 'proj-new' });
+    assert.equal(oauthMod.getHostAuth().accessToken, 'new-tok');
+    assert.equal(accountsMod.getAccountInternal(lid).tierId, 'free-tier');
+
+    // bridge 重启后才发现换过号（进程已经是新号）：只换身份，不重启
+    peek = { email: 'third@example.com', writtenAt: 2500, store: 'keyring' };
+    const r2 = await hostMod.checkHostLogin({ force: true });
+    assert.equal(r2.changed, true);
+    assert.equal(r2.restart, false);
+    assert.equal(hostMod.hostLoginStale(), false);
+
+    // 借号模式不管本机登录
+    hostMod.setHostLoginClientInfo(() => ({ startedAt: 1, borrowed: true }));
+    peek = { email: 'fourth@example.com', writtenAt: 9000, store: 'file' };
+    assert.equal(await hostMod.checkHostLogin({ force: true }), null);
+    assert.equal(accountsMod.getAccountInternal(lid).email, 'third@example.com');
+  } finally {
+    hostMod._resetHostLoginForTest();
+  }
+});

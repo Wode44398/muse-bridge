@@ -5,6 +5,7 @@ import { recall, remember } from './lastKnown.js';
 import { t } from './i18n.js';
 import { presets } from './liquidGlass.js';
 import { lastPrefs } from './chatPrefs.js';
+import { normTier } from './speedTier.js';
 import { IS_CSNAP } from './csnap.js';
 import { serverHosted } from './deployFlags.js';
 import { AGENT_IDS, screenAgents } from '../../../src/config/agents.mjs';
@@ -30,7 +31,9 @@ export const settings = $state({
   // Ultracode（动态工作流编排）：与 effort 档位独立的勾选（10-30，对齐桌面端 4.29）。只对当前会话生效，
   // 新对话从关着起步（lastPrefs 不带它）。
   ultracode: false,
-  fast: !!(_lp && _lp.fast),       // fast mode（Opus 5/4.8/4.7；加速输出、消耗额外用量）
+  // 速度档（12-12，原 fast 布尔）：'standard' | 'fast' | 'ultrafast'，记的是「想要的档」——显示与发送按当前模型实际生效的档
+  //（lib/speedTier.js 的 effectiveTier；官方 Opus 只有 Fast，模型中心的官方 OpenAI 型号有 Fast / Ultrafast）。老记录 fast: true 读成 'fast'
+  speed: normTier(_lp && _lp.speed, !!(_lp && _lp.fast)),
 
   research: false,   // Research 深度研究模式（注入研究指令，放开多轮 WebSearch/Task）
 });
@@ -52,6 +55,7 @@ export const ui = $state({
   drawerOpen: false,
   routinesOpen: false,    // the Routines (定时触发) full-screen page
   loginOpen: false,       // 登录/注册/用户信息卡（主页右上 pill 展开）
+  collabSheet: false,     // 主页协作通览的表单（新建目标 / 工作组详情）开着（components/collab/CollabHome 维护）：左上的品牌标题这时让位，免得压在表单的关闭键上
   serverSwitcherOpen: false, // 切换服务器面板（手机 App 多服务器档案，lib/serverProfiles.js + components/ServerSwitcher.svelte）
   serverSwitching: false, // 切换服务器的转场进行中（lib/serverSwitch.js）：主页标题让位给转场封面里的那一份
   pairScan: null,         // 手机端「扫一扫」登录网页版：null | { mode:'scan' } | { mode:'confirm', id, key }（系统相机扫到 ?pair= 直达确认卡）
@@ -112,6 +116,9 @@ function normMe(m) {
   const kind = (m && m.kind) || 'none';
   return {
     kind, user: m?.user || null, tier: m?.tier || null,
+    // 个人资料（/api/me/profile）：name = 显示名（没设 = null，界面退回登录名，见 lib/profile.svelte.js）；avatar = 小图 data URL
+    name: typeof m?.name === 'string' && m.name ? m.name : null,
+    avatar: typeof m?.avatar === 'string' && m.avatar.startsWith('data:image/') ? m.avatar : null,
     // 账号 id 与 owner 键：本机账号保险箱（lib/accountVault.js）据此认「是不是同一个号」
     uid: m?.uid || null, key: m?.key || null,
     allowCodex: !!m?.allowCodex, allowAgy: !!m?.allowAgy, allowDimensio: !!m?.allowDimensio,
@@ -175,8 +182,9 @@ export function singleMode() { return rootScreen() !== 'home'; }
 // 账户卡一展开就有两根条，而不是先「—」再跳成数字；接口回来再原地换。
 // sessionLimits：按会话记的「这个会话实际在用的号」的额度 { sessionId, account, label?, limits, updatedAt, plan, noFiveHour }
 //（/api/status?session= 的 session 字段、流式 limits 帧的 session 字段）。智能分派下各会话各绑各的号，用量弹层看它，没有才退回激活号。
+// draftLimits：新对话（还没有会话 id）按输入框所选模型预估会分到的号的那一份（/api/status?model=，带 model / predicted）。
 const lastStatus = recall('status') || {};
-export const status = $state({ limits: lastStatus.limits || null, sessionLimits: {}, context: null, contexts: {}, usages: {}, efforts: {}, models: {}, suggestions: {}, commands: null, plan: lastStatus.plan || null, noFiveHour: !!lastStatus.noFiveHour, updatedAt: 0, fast: null });
+export const status = $state({ limits: lastStatus.limits || null, sessionLimits: {}, draftLimits: null, context: null, contexts: {}, usages: {}, efforts: {}, models: {}, suggestions: {}, commands: null, plan: lastStatus.plan || null, noFiveHour: !!lastStatus.noFiveHour, updatedAt: 0, fast: null });
 $effect.root(() => { $effect(() => { const v = { limits: status.limits, plan: status.plan, noFiveHour: status.noFiveHour }; if (v.limits) remember('status', v); }); });
 
 // 任务详情（Agent 子转录 / Workflow 阶段面板）2026-09-05 起住进右侧工作台的「任务」视图
@@ -258,6 +266,7 @@ export function toggleGlassMode() { setHomeMode(ui.glassMode === 'A' ? 'B' : 'A'
 // 'sprite' 只可能是主动选的，照留。存档一律写 markV: 2，之后再选 'clay' 就认
 // compactFrac: Claude 自动压缩点（用量弹层计量条上的滑块）= 占模型窗口的比例，null = 默认（CLI 自定）
 // homeLayout: 主页入口的顺序与隐藏（{ order, hidden }，lib/homeLayoutCore 清洗；只存本机，不进账号）
+// tokRate: 运行速度（tok/s）——Claude 状态行、子 agent 行、工作流卡与详情里显示每秒输出 token 数（lib/tokRate.js），默认关
 // sysSelect: 触屏长按用系统自带的文字选择（关 = bridge 自己的墨、选择柄、工具条，见 lib/selection/touch.js，那边直接读本机存档）
 const PREFS_KEY = 'bridge-prefs';
 const fracOk = (v) => (typeof v === 'number' && v > 0 && v < 1 ? v : null);
@@ -265,8 +274,8 @@ const fracOk = (v) => (typeof v === 'number' && v > 0 && v < 1 ? v : null);
 const CLAWD_HOMES = ['desk', 'chips', 'stats'];
 const clawdOk = (c) => ({ on: !c || c.on !== false, quiet: !!(c && c.quiet), sound: !!(c && c.sound), away: !!(c && c.away), home: c && CLAWD_HOMES.includes(c.home) ? c.home : null });
 function loadPrefs() {
-  try { const p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); if (p) return { followSys: !!p.followSys, wpClock: !!p.wpClock && !p.followSys, followPage: !!p.followPage, noEnterAnim: !!p.noEnterAnim, fullResMedia: !!p.fullResMedia, promptSuggest: p.promptSuggest !== false, worktree: !!p.worktree, claudeMark: p.claudeMark === 'sprite' || (p.markV === 2 && p.claudeMark === 'clay') ? p.claudeMark : 'classic', compactFrac: fracOk(p.compactFrac), homeLayout: normalizeLayout(p.homeLayout), sysSelect: !!p.sysSelect, clawd: clawdOk(p.clawd) }; } catch {}
-  return { followSys: false, wpClock: false, followPage: false, noEnterAnim: false, fullResMedia: false, promptSuggest: true, worktree: false, claudeMark: 'classic', compactFrac: null, homeLayout: normalizeLayout(null), sysSelect: false, clawd: clawdOk(null) };
+  try { const p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); if (p) return { followSys: !!p.followSys, wpClock: !!p.wpClock && !p.followSys, followPage: !!p.followPage, noEnterAnim: !!p.noEnterAnim, fullResMedia: !!p.fullResMedia, promptSuggest: p.promptSuggest !== false, worktree: !!p.worktree, claudeMark: p.claudeMark === 'sprite' || (p.markV === 2 && p.claudeMark === 'clay') ? p.claudeMark : 'classic', compactFrac: fracOk(p.compactFrac), homeLayout: normalizeLayout(p.homeLayout), sysSelect: !!p.sysSelect, clawd: clawdOk(p.clawd), tokRate: !!p.tokRate }; } catch {}
+  return { followSys: false, wpClock: false, followPage: false, noEnterAnim: false, fullResMedia: false, promptSuggest: true, worktree: false, claudeMark: 'classic', compactFrac: null, homeLayout: normalizeLayout(null), sysSelect: false, clawd: clawdOk(null), tokRate: false };
 }
 export const prefs = $state(loadPrefs());
 
@@ -275,7 +284,7 @@ export const prefs = $state(loadPrefs());
 // 工作台与归属芯片据此指向 worktree，而不是项目的主检出。
 export const sessionWt = $state({});
 export function savePrefs() {
-  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ followSys: prefs.followSys, wpClock: !!prefs.wpClock, followPage: prefs.followPage, noEnterAnim: prefs.noEnterAnim, fullResMedia: prefs.fullResMedia, promptSuggest: prefs.promptSuggest, worktree: prefs.worktree, claudeMark: prefs.claudeMark, markV: 2, compactFrac: prefs.compactFrac, homeLayout: normalizeLayout(prefs.homeLayout), sysSelect: !!prefs.sysSelect, clawd: clawdOk(prefs.clawd) })); } catch {}
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ followSys: prefs.followSys, wpClock: !!prefs.wpClock, followPage: prefs.followPage, noEnterAnim: prefs.noEnterAnim, fullResMedia: prefs.fullResMedia, promptSuggest: prefs.promptSuggest, worktree: prefs.worktree, claudeMark: prefs.claudeMark, markV: 2, compactFrac: prefs.compactFrac, homeLayout: normalizeLayout(prefs.homeLayout), sysSelect: !!prefs.sysSelect, clawd: clawdOk(prefs.clawd), tokRate: !!prefs.tokRate })); } catch {}
 }
 
 // 按主页明暗系统的叫法手动切（点 THE BRIDGE、设置页选壁纸槽）：全局明暗统一，等价于 pickTheme。

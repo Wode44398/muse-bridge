@@ -67,6 +67,32 @@ export function makeRewriter(oldBase, newBase) {
 
 // ── 小工具 ──────────────────────────────────────────────────────────────────
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); } catch { return d; } };
+// 账号库专用：没有文件 = 空表；文件在但读不出来就停下。宽松读法会把坏掉的账号库当成空表，
+// 导入完再写回去，原有账号就全没了。
+function readAccountJson(f, d) {
+  let text;
+  try { text = readFileSync(f, 'utf8'); }
+  catch (e) {
+    if (e && e.code === 'ENOENT') return d;
+    throw new Error(`账号数据文件读取失败，没有改动任何账号：${f}（${(e && e.message) || e}）`);
+  }
+  let v;
+  try { v = JSON.parse(text.replace(/^\uFEFF/, '')); }
+  catch (e) { throw new Error(`账号数据文件不是合法的 JSON，没有改动任何账号：${f}（${(e && e.message) || e}）`); }
+  if (!v || typeof v !== 'object' || Array.isArray(v) !== Array.isArray(d)) throw new Error(`账号数据文件格式不对，没有改动任何账号：${f}`);
+  return v;
+}
+// 先写临时文件再改名：中途出错不会留下半截的账号库
+function writeAccountJson(f, obj) {
+  const tmp = `${f}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(obj, null, 2));
+  renameSync(tmp, f);
+}
+// child 是不是 parent 本身或在它里面（Windows 不分大小写）
+function within(child, parent) {
+  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
 function* walkFiles(dir) {
   let ents; try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
   for (const e of ents) {
@@ -149,8 +175,8 @@ export function rewriteUserData(userDir, rw, { candidates = [] } = {}) {
 
 // ── 导出（主机）─────────────────────────────────────────────────────────────
 export function exportUsers({ usersRoot, systemDir, out, only = null, log = console.log }) {
-  const users = readJson(path.join(systemDir, 'users.json'), {});
-  const usage = readJson(path.join(systemDir, 'usage.json'), {});
+  const users = readAccountJson(path.join(systemDir, 'users.json'), {});
+  const usage = readAccountJson(path.join(systemDir, 'usage.json'), {});
   const names = Object.keys(users).filter((n) => !only || only.includes(n));
   if (!names.length) throw new Error('没有要导出的账号');
   mkdirSync(path.join(out, 'files'), { recursive: true });
@@ -183,13 +209,12 @@ export function importUsers({ usersRoot, systemDir, from, only = null, overwrite
   const rw = makeRewriter(manifest.from.usersRoot, usersRoot);
   const usersFile = path.join(systemDir, 'users.json');
   const usageFile = path.join(systemDir, 'usage.json');
-  const users = readJson(usersFile, {});
-  const usage = readJson(usageFile, {});
-  // 本机删过的账号 id（S2-4：永不复用——导进来的账号拿到它，就接上了那个人留下的墓碑、退役记录）
-  const retiredRaw = readJson(path.join(systemDir, 'retired-accounts.json'), []);
-  const retired = new Set((Array.isArray(retiredRaw) ? retiredRaw : []).map((x) => x && x.id).filter(Boolean));
-  const done = [];
   mkdirSync(systemDir, { recursive: true });
+  const users = readAccountJson(usersFile, {});
+  const usage = readAccountJson(usageFile, {});
+  // 本机删过的账号 id（S2-4：永不复用——导进来的账号拿到它，就接上了那个人留下的墓碑、退役记录）
+  const retired = new Set(readAccountJson(path.join(systemDir, 'retired-accounts.json'), []).map((x) => x && x.id).filter(Boolean));
+  const done = [];
   for (const u of manifest.users) {
     const name = String(u?.name || '');
     if (only && !only.includes(name)) continue;
@@ -209,6 +234,8 @@ export function importUsers({ usersRoot, systemDir, from, only = null, overwrite
     if (nameHolder && nameHolder !== self) { log(`跳过 ${name}：这个登录名是本机账号 ${nameHolder} 的 id`); continue; }
     if (retired.has(id)) { log(`跳过 ${name}：账号 id ${id} 在这台服务端删过，不再复用`); continue; }
     const dst = path.join(usersRoot, id);
+    // 账号数据目录配在用户根里面、名字正好是这个 id：导进去就是把成员文件铺进账号库
+    if (within(systemDir, dst)) { log(`跳过 ${name}：账号 id ${id} 与账号数据目录 ${systemDir} 重名`); continue; }
     // 目录已存在：有文件要导就会混进去；没文件要导就会直接接手那个目录（多半是以前删号留下的）——都先跳过
     if (existsSync(dst) && !overwrite) { log(`跳过 ${name}：目录 ${dst} 已存在`); continue; }
     if (self && overwrite) {
@@ -230,8 +257,8 @@ export function importUsers({ usersRoot, systemDir, from, only = null, overwrite
     if (u.usage) usage[id] = u.usage;
     done.push(name);
   }
-  writeFileSync(usersFile, JSON.stringify(users, null, 2));
-  writeFileSync(usageFile, JSON.stringify(usage, null, 2));
+  writeAccountJson(usersFile, users);
+  writeAccountJson(usageFile, usage);
   return done;
 }
 

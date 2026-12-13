@@ -1,6 +1,6 @@
 // 「从哪来回哪去」的一次性返回记录——纯逻辑，接线在 screenReturn.svelte.js。
 //
-// 平时分页之间是「主页上的入口 ↔ 分页」：系统返回（安卓返回键 / 浏览器后退，lib/nav.js 的 closeTopLayer）= 收回入口回主页。
+// 平时分页之间是「主页上的入口 ↔ 分页」：系统返回（安卓返回键 / 浏览器后退，lib/nav.js）= 收回入口回主页。
 // 只有插件页面替人跳走的那一下（bridge.nav 去会话 / 别的应用、bridge.composer 交给 Claude，lib/pageNav.js）是「页 → 页」：
 // 人没经过主页，按返回却落回主页，刚才那个应用（还保活着、状态都在）就得回主页再点一次才回得去。
 // 文件预览（nav.file）是盖在页面上的层，本来就回得去，不用记。
@@ -62,7 +62,7 @@ export function createScreenReturn({ now = () => Date.now(), arriveMs = ARRIVE_M
 //   · 主界面整个切到后台（回了插件页 / 回桌面）= 回了来处，作废；
 //   · 落地以后人又在上面开了别的层（抽屉、设置、预览……）：这次返回先照常关那一层，记录留着。
 export const NATIVE_PAGE = 'native:plugin-page';
-// nav.js closeTopLayer 里这几层的先后（从上到下）：目标层之上的开着 = 人后来另开的
+// 这几层的名字（lib/nav.js 里登记返回层时起的同名），先后 = 从上到下：目标层之上的开着 = 人后来另开的
 export const NATIVE_LAYERS = ['preview', 'settings', 'login', 'routines', 'drawer'];
 
 export function createNativeReturn(opts) {

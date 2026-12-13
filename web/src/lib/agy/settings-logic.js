@@ -45,7 +45,6 @@ export function createInitialAgyPrefsState() {
     phonePluginOn: false,
     mcp: { loading: false, items: [], parseError: false, rawOutput: '' },
     plugins: { loading: false, items: [], parseError: false, rawOutput: '' },
-    update: { busy: false, result: null },
   };
 }
 
@@ -416,22 +415,6 @@ export function createAgySettingsController({
     }
   }
 
-  async function checkUpdate() {
-    setErr('update', '');
-    state.update.busy = true;
-    try {
-      const res = await api.checkUpdate();
-      state.update.result = res;
-      await refreshStatus({ ensure: false, probe: false });
-      return res;
-    } catch (err) {
-      setErr('update', errMsgOf(err, t('检查更新失败')));
-      return null;
-    } finally {
-      state.update.busy = false;
-    }
-  }
-
   async function restoreAllHidden() {
     setErr('sessions', '');
     state.busy = 'restoreHidden';
@@ -468,7 +451,6 @@ export function createAgySettingsController({
     uninstallPlugin,
     logout,
     restartDaemon,
-    checkUpdate,
     restoreAllHidden,
   };
 }

@@ -44,18 +44,24 @@ import net from 'node:net';
 import os from 'node:os';
 import { readFileSync } from 'node:fs';
 import { EnvHttpProxyAgent, Agent, setGlobalDispatcher, ProxyAgent } from 'undici';
-import { KEEPALIVE, withWarm, retireDispatcher } from './upstream-conn.mjs';
+import { KEEPALIVE, KEEPALIVE_LONG_IDLE, withWarm, retireDispatcher } from './upstream-conn.mjs';
 
 // 进程内 fetch 的全局出口：连接池调大空闲保留时间 + 模型上游保温（upstream-conn.mjs）。换出口时把旧的收掉。
-let currentGlobal = null, currentPlain = null;
+let currentGlobal = null, currentPlain = null, currentLongIdle = null;
 /** 当前出口不带保温的那一层（同一个连接池）：订阅号上游代理用它——那条路 bridge 不许另发自己的请求，心跳也算。 */
 export const plainDispatcher = () => currentPlain;
-function installGlobal(agent) {
-  const prev = currentGlobal;
+/** 同一出口、不保温、空闲连接留 3 分钟的另一个连接池（KEEPALIVE_LONG_IDLE）：给对端空闲回收很久、又不许发心跳的上游。 */
+export const longIdleDispatcher = () => currentLongIdle;
+// make(连接池参数) → 新连接池：长空闲那份要和全局出口走同一条代理，所以两份按同一个造法各造一个
+function installGlobal(make) {
+  const prev = currentGlobal, prevLong = currentLongIdle;
+  const agent = make(KEEPALIVE);
   currentPlain = agent;
+  currentLongIdle = make(KEEPALIVE_LONG_IDLE);
   currentGlobal = withWarm(agent);
   setGlobalDispatcher(currentGlobal);
   retireDispatcher(prev);
+  retireDispatcher(prevLong);
 }
 import { CONFIG_PATH } from '../config/index.mjs';
 
@@ -171,10 +177,10 @@ function applyProxy(url) {
     process.env.https_proxy = url;
     process.env.NO_PROXY = noProxyList();
     process.env.no_proxy = process.env.NO_PROXY;
-    installGlobal(new EnvHttpProxyAgent(KEEPALIVE));
+    installGlobal((o) => new EnvHttpProxyAgent(o));
   } else {
     for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) delete process.env[k];
-    installGlobal(new Agent(KEEPALIVE));
+    installGlobal((o) => new Agent(o));
   }
 }
 
@@ -277,7 +283,7 @@ export async function initOutboundProxy() {
   if (preset) {
     state = { mode: 'manual', proxy: preset, checkedAt: Date.now(), reason: '沿用启动环境里已有的代理设置' };
     if (!process.env.NO_PROXY) { process.env.NO_PROXY = noProxyList(); process.env.no_proxy = process.env.NO_PROXY; }
-    installGlobal(new EnvHttpProxyAgent(KEEPALIVE));
+    installGlobal((o) => new EnvHttpProxyAgent(o));
     console.log('[net] 出站走代理 ' + preset + '（环境变量已指定，不自动探测）');
     return state;
   }

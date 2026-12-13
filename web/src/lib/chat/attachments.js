@@ -84,15 +84,17 @@ export function revokeMessageBlobUrls(list) {
 // 非图片也留着 file / rel：文件卡点开走统一查看器（pdf / office / md / 代码…），取原文件同一条路。
 const IMG_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'svg'];
 // 衍生档走 mediaUrl、原图走 contentUrl：新 apk 在家经局域网代理（<img> 直连 http 局域网会被当混合内容拦掉，见 server.js）
+// 视频封面（服务端抽帧）带 &fv=2：HDR 视频抽帧改成做色调映射后，缓存里那批发灰的旧封面换个地址重拉（同 preview.svelte.js）
+const thumbQ = (name, thumb) => (thumb ? '&thumb=' + thumb + (/\.(mp4|webm|mov|m4v|mkv|avi|3gp)$/i.test(name) ? '&fv=2' : '') : '');
 function uploadRawUrl(file, thumb) {
   const t = getToken();
   return (thumb ? mediaUrl : contentUrl)('/api/upload/raw?name=' + encodeURIComponent(file)
-    + (thumb ? '&thumb=' + thumb : '') + (t ? '&token=' + encodeURIComponent(t) : ''));
+    + thumbQ(file, thumb) + (t ? '&token=' + encodeURIComponent(t) : ''));
 }
 function wsFileUrl(rel, thumb) {
   const t = getToken();
   return (thumb ? mediaUrl : contentUrl)('/api/file?path=' + encodeURIComponent(rel)
-    + (thumb ? '&thumb=' + thumb : '') + (t ? '&token=' + encodeURIComponent(t) : ''));
+    + thumbQ(rel, thumb) + (t ? '&token=' + encodeURIComponent(t) : ''));
 }
 // 每张图给两条 URL：
 //   thumb —— 气泡里内联显示用（1280px webp，服务端 thumb-cache 缓存）
