@@ -98,7 +98,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     genWrite(res, {
       type: 'attach', agent: 'codex', userText: gen.userText || '',
       sessionId: gen.sessionId || null, projectId: gen.projectId || null,
-      done: !!gen.done, elapsedMs: Math.max(0, Date.now() - (gen.startedAt || Date.now())),
+      done: !!gen.done, startedAt: gen.startedAt || 0, elapsedMs: Math.max(0, Date.now() - (gen.startedAt || Date.now())),
     });
     for (const event of gen.events) genWrite(res, event);
     if (gen.done) { res.end(); return; }

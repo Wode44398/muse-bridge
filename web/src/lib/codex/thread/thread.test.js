@@ -267,7 +267,7 @@ test('对话里的往来（读源码断言）：转来 / 回报换成共用往�
   assert.ok(!log.includes("t('来自会话')") && !log.includes("t('来自其他会话的消息')"), '旧的抬头不再用');
   const turn = read('components', 'codex', 'Turn.svelte');
   const at = (s) => turn.indexOf(s);
-  assert.ok(at('<WorkLog {turn} {sid} late={mounted} hide={spawned.ids} />') > 0, '开成了的那几行从记录里拿掉');
+  assert.match(turn, /<WorkLog\b[^>]*hide=\{spawned\.ids\}/, '开成了的那几行从记录里拿掉');
   assert.ok(at('{#if outCard}<RelayCard item={outCard}') > at('<WorkLog '), '派出卡在记录之后');
   assert.ok(at('{#if outCard}<RelayCard item={outCard}') < at('<Answer {turn} {sid} />'), '回答之前');
   assert.ok(at('{#each sent as item, i (i)}<RelayCard {item}') > at('<Answer {turn} {sid} />'), '已回报在回答之后');

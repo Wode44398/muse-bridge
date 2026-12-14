@@ -23,7 +23,7 @@ import {
   rememberOwner, installAdopter, reserveRun, reservedRuns, noteUserQueued, hasUserQueued, forgetUserQueuedById, forgetUserQueued,
 } from '../agents/codex/adopt.mjs';
 import { codexGenKey, runLimits } from '../agents/codex/gen.mjs';
-import { getLiveGens, findGenBySession } from '@bridge/core/runtime/gen.mjs';
+import { getLiveGens, findGenBySession, genEmit } from '@bridge/core/runtime/gen.mjs';
 import { billingUser, quotaBlock } from '@bridge/core/runtime/quota.mjs';
 import { noteTurnStart } from '@bridge/core/users.mjs';
 
@@ -217,15 +217,28 @@ export async function compact(ctx, { session } = {}) {
  * 插话：只在有在跑的轮时；内容并进当前轮。
  * human：用户本人插的（路由认出不是 agent 操作经内部请求代插的）——会话协作据此知道「用户插手过这一轮」（gen.userTouched）。
  */
-export async function steer(ctx, { session, text } = {}, { human = false } = {}) {
+export async function steer(ctx, { session, text, clientId } = {}, { human = false } = {}) {
   const t = threadOf(ctx, session);
   const turnId = running(t);
   if (!turnId) throw err(409, '这个会话没有在跑的轮，直接发消息就行', 'not-running');
   const body = String(text || '').trim();
   if (!body) throw err(400, '插话内容是空的');
-  const r = await t.server.request('turn/steer', { threadId: t.sessionId, expectedTurnId: turnId, input: [{ type: 'text', text: body.slice(0, 100_000) }] }, 30_000);
-  if (human) { try { const g = findGenBySession(codexGenKey(ctx.key), t.sessionId); if (g && !g.done) g.userTouched = true; } catch {} }
-  return { ok: true, turnId: r?.turnId || turnId };
+  const trimmed = body.slice(0, 100_000);
+  const cid = typeof clientId === 'string' && clientId.trim() ? clientId.trim().slice(0, 120) : `steer:${randomUUID()}`;
+  const r = await t.server.request('turn/steer', {
+    threadId: t.sessionId, expectedTurnId: turnId, clientUserMessageId: cid,
+    input: [{ type: 'text', text: trimmed }],
+  }, 30_000);
+  const activeId = r?.turnId || turnId;
+  try { t.server.noteSteer?.(t.sessionId, cid); } catch {}
+  try {
+    const g = findGenBySession(codexGenKey(ctx.key), t.sessionId);
+    if (g && !g.done) {
+      if (human) g.userTouched = true;
+      genEmit(g, { type: 'steer', sessionId: t.sessionId, turnId: activeId, id: cid, text: trimmed });
+    }
+  } catch {}
+  return { ok: true, turnId: activeId, id: cid };
 }
 
 export async function rename(ctx, { session, name } = {}) {

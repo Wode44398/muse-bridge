@@ -81,9 +81,20 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
       send({ type: 'session', sessionId: tid, ...meta });
     },
     onTurnStarted: (turnId) => { gen.turnId = turnId; send({ type: 'turn', sessionId: gen.sessionId, turnId }); },
-    onText: (d) => { state.acc += d; send({ type: 'text', text: d }); recordStep(gen, 'write', null, gen.ctxKey); },
+    onText: (d, m = {}) => { state.acc += d; send({ type: 'text', ...(m.itemId ? { itemId: m.itemId } : {}), text: d }); recordStep(gen, 'write', null, gen.ctxKey); },
     onUsage: (contextUsage) => send({ type: 'context-usage', sessionId: gen.sessionId, contextUsage }),
     onCommentary: (d, m = {}) => send({ type: 'commentary', itemId: m.itemId || '', text: d }),
+    onMidMessage: (d, m = {}) => {
+      send({
+        type: 'mid-message', itemId: m.itemId || '', text: d,
+        ...(m.phase ? { phase: m.phase } : {}),
+        ...(m.delivery ? { delivery: m.delivery } : {}),
+        ...(Array.isArray(m.questions) && m.questions.length ? { questions: m.questions } : {}),
+        ...(m.replace ? { replace: true } : {}),
+      });
+      recordStep(gen, 'write', null, gen.ctxKey);
+    },
+    onSteer: (s) => { if (s?.text) send({ type: 'steer', id: s.id || '', text: s.text }); },
     onThinking: (d, m = {}) => { send({ type: 'reasoning', itemId: m.itemId || '', summaryIndex: m.summaryIndex ?? 0, text: d }); recordStep(gen, 'think', null, gen.ctxKey); },
     onTool: (t) => {
       artifacts.noteTool(t);

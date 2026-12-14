@@ -9,7 +9,7 @@
   import { codexArtifactUrl } from '../../lib/preview.svelte.js';
   import { codexMdClick, openCodexFile } from '../../lib/codex/thread/links.js';
   import { openCodexDock } from '../../lib/dock.svelte.js';
-  import { codex, openThread, findModel, refreshSessions } from '../../lib/codex/store.svelte.js';
+  import { codex, openThread, findModel, refreshSessions, steer } from '../../lib/codex/store.svelte.js';
   import { accLabel } from '../../lib/codex/settings-logic.js';
   import { rolled, roll, anim, EASE, reduced } from '../../lib/codex/motion.js';
   import { diffLines } from '../../lib/codex/thread/diff.js';
@@ -26,7 +26,7 @@
   import { relayHeadParts } from '../../lib/collabRelayText.js';
   import RelayCard from '../collab/inpage/RelayCard.svelte';
 
-  let { row, turn, sid = '', fresh = false } = $props();
+  let { row, turn, sid = '', fresh = false, answered = false } = $props();
 
   let el = $state(null);
   let lineEl = $state(null);
@@ -231,6 +231,26 @@
   // 会话协作工具那一行联系的会话：认得出就可点
   const target = $derived(sessionTargetOf(row, { sid, links: familyLinks('codex') }));
   const openSession = (to) => { if (to?.agent && to.sessionId) openAgentSession({ agent: to.agent, sessionId: to.sessionId }); };
+  // 异步提问快捷回复选项：仅在当前轮仍在跑且后面尚未出现用户插话时显示，点击直接插话回复
+  const quickOpts = $derived.by(() => {
+    if (row.kind !== 'mid' || !turn.live || answered || !Array.isArray(row.questions) || !row.questions.length) return [];
+    const seen = new Set();
+    const out = [];
+    for (const q of row.questions) {
+      for (const opt of Array.isArray(q?.options) ? q.options : []) {
+        const s = String(opt || '').trim();
+        if (s && !seen.has(s)) { seen.add(s); out.push(s); }
+      }
+    }
+    return out;
+  });
+  let pickedOpt = $state('');
+  async function pickAsyncOption(opt) {
+    if (!opt || pickedOpt || !turn.live) return;
+    pickedOpt = opt;
+    const ok = await steer(opt);
+    if (!ok) pickedOpt = '';
+  }
 </script>
 
 {#snippet okMark()}<span class="res ok"><svg viewBox="0 0 14 14"><path d="M3 7.4l2.6 2.5L11 4.4" /></svg></span>{/snippet}
@@ -242,6 +262,18 @@
   <div class="row" use:enter>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="note-p md sel-text" use:streamFade={{ live: turn.live }} onclick={mdLink}>{@html turn.live ? renderStreamingMarkdown(row.text) : renderMarkdown(row.text)}</div>
+  </div>
+{:else if row.kind === 'mid'}
+  <div class="row mid-row" use:enter>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="md mid-msg sel-text" use:streamFade={{ live: turn.live }} onclick={mdLink}>{@html turn.live ? renderStreamingMarkdown(row.text) : renderMarkdown(row.text)}</div>
+    {#if quickOpts.length}
+      <div class="mid-opts">
+        {#each quickOpts as opt (opt)}
+          <button type="button" class="mid-opt sq" disabled={!!pickedOpt} onclick={() => pickAsyncOption(opt)}>{opt}</button>
+        {/each}
+      </div>
+    {/if}
   </div>
 {:else if row.kind === 'steer'}
   {#if row.relay && row.items?.length}
@@ -455,11 +487,31 @@
   .nrow { padding: 3px 0; }
   .note .n-txt { overflow-wrap: anywhere; }
 
-  .steer-in { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 100%; }
+  /* 宽度上限设在外层容器，里层 .msg-steer 用 max-width:100%——否则 flex shrink-to-fit 后 76% 会把短词压扁换行（puck -> pu\nck） */
+  .steer-in { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: min(76%, 500px); }
   .msg-steer { transition: opacity var(--d-3); }
   .msg-steer.pending { opacity: .55; }
   .msg-steer.failed { opacity: .6; }
   .steer-fail { color: var(--fg3); font-size: 12px; }
+  .mid-row { display: flex; flex-direction: column; gap: 8px; }
+  .mid-msg { margin-top: 2px; }
+  .mid-msg :global(a) { color: var(--link); text-decoration: none; }
+  .mid-msg :global(a:hover) { text-decoration: underline; text-underline-offset: 3px; }
+  .mid-msg :global(pre) { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--term); border: 1px solid var(--line1); overflow-x: auto; font: 12.5px/1.6 var(--mono); }
+  .mid-msg :global(pre code) { padding: 0; background: none; font-size: inherit; }
+  .mid-msg :global(h1), .mid-msg :global(h2), .mid-msg :global(h3) { margin: 20px 0 8px; font-weight: 600; line-height: 1.35; }
+  .mid-msg :global(blockquote) { margin: 0 0 12px; padding-left: 12px; border-left: 2px solid var(--line3); color: var(--fg2); }
+  .mid-msg :global(hr) { border: 0; height: 1px; background: var(--line2); margin: 16px 0; }
+  .mid-msg :global(table) { border-collapse: collapse; font-size: 13.5px; }
+  .mid-msg :global(th), .mid-msg :global(td) { padding: 5px 10px; border-bottom: 1px solid var(--line2); text-align: left; }
+  .mid-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mid-opt {
+    min-height: 30px; padding: 5px 11px; --r: 10px;
+    background: var(--fill2); border: 1px solid var(--line2); color: var(--fg); font-size: 13px; line-height: 1.4;
+    transition: background-color var(--d-2), border-color var(--d-2), opacity var(--d-2);
+  }
+  .mid-opt:hover:not(:disabled) { background: var(--fill3); border-color: var(--line3); }
+  .mid-opt:disabled { opacity: .45; cursor: default; }
   /* 往来卡：一个条目一张，卡与卡之间留一道缝；离上一条记录的距离同原来那个框 */
   .relay-cards { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
   /* 拉取请求的检查结果（原来的框，样式照旧）：抬头一句可截 */

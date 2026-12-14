@@ -301,3 +301,85 @@ test('历史里的语音：Codex 的 localAudio 认成 kind:voice，时长取自
   assert.deepEqual(merged[0].user.attachments[0].peaks, [0.2, 1]);
   assert.equal(merged[0].answer, '听到了');
 });
+
+test('多步复杂任务（实时事件）：异步提问 / 阶段答复不锁死 write 态、不占最终回答槽；旧回答后有新步骤自动归档；steer 去重', async () => {
+  const { answering } = await import('./thread/front.js');
+  const t = newTurn({ text: '做全片配音', live: true });
+  applyEvent(t, { type: 'tool', tool: { kind: 'bridge_tool', id: 'm1', namespace: 'bridge_media', tool: 'generate_speech', status: 'completed', text: 'ok C:\\m\\11111111-1111-4111-8111-111111111111.wav' } });
+  // 异步提问：不进入 turn.answer，不把 status 变成 write，前沿保持可见
+  applyEvent(t, {
+    type: 'mid-message', itemId: 'call_q1', delivery: 'async',
+    text: '选哪把声音？\n- Puck\n- Achird',
+    questions: [{ title: '选哪把声音？', options: ['Puck', 'Achird'] }],
+  });
+  assert.equal(t.answer, '');
+  assert.notEqual(t.status, 'write');
+  assert.equal(answering(t), false, '异步提问后前沿不被隐藏');
+  assert.equal(t.rows.at(-1).kind, 'mid');
+  assert.equal(t.rows.at(-1).questions.length, 1);
+
+  // 乐观插话 + SSE 回放同一 id：原地去 pending，绝不重复
+  applyEvent(t, { type: 'steer', id: 'st-1', text: 'puck', pending: true });
+  applyEvent(t, { type: 'steer', id: 'st-1', text: 'puck' });
+  const steers = t.rows.filter((r) => r.kind === 'steer');
+  assert.equal(steers.length, 1);
+  assert.equal(steers[0].pending, false);
+
+  // 中途出现一段普通 text，随后又来了新工具：旧 text 原地归档为 mid，status 切回 exec，前沿恢复
+  applyEvent(t, { type: 'text', itemId: 'a_early', text: '先试好了' });
+  t.shown = 4;
+  assert.equal(t.status, 'write');
+  assert.equal(answering(t), true);
+  applyEvent(t, { type: 'tool', tool: { kind: 'command', id: 'c2', status: 'inProgress', command: 'ffprobe a.wav' } });
+  assert.equal(t.answer, '');
+  assert.equal(t.status, 'exec');
+  assert.equal(answering(t), false, '新工具开始后前沿重新出现');
+  assert.deepEqual(t.rows.map((r) => r.kind), ['tool', 'mid', 'steer', 'mid', 'cmd']);
+  assert.equal(t.rows[3].text, '先试好了');
+
+  // 最终答复 + done
+  applyEvent(t, { type: 'text', itemId: 'a_final', text: '全片完成' });
+  applyEvent(t, { type: 'done', result: '全片完成' });
+  assert.equal(t.answer, '全片完成');
+  assert.equal(t.status, 'done');
+});
+
+test('多步复杂任务（历史还原）：动态工具提取 contentItems、异步提问与中途普通回复保留在真实位置、轮末不重复', () => {
+  const turn = turnFromHistory({
+    id: 'turn-4', status: 'completed',
+    items: [
+      um('u0', relayed(env({ body: '开始全片配音' }))),
+      { type: 'dynamicToolCall', id: 's1', namespace: 'bridge_media', tool: 'generate_speech', status: 'completed', success: true, arguments: { text: '开场1' }, contentItems: [{ type: 'inputText', text: '已生成 C:\\m\\aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.wav' }] },
+      um('u1', '这个声音太显老了'),
+      { type: 'dynamicToolCall', id: 's2', namespace: 'bridge_media', tool: 'generate_speech', status: 'completed', success: true, arguments: { text: '青年版' }, contentItems: [{ type: 'inputText', text: '已生成 C:\\m\\bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.wav' }] },
+      { type: 'agentMessage', id: 'call_q', phase: 'final_answer', delivery: 'async', text: '你更喜欢哪把声音？\n- Puck\n- Achird', questions: [{ title: '你更喜欢哪把声音？', options: ['Puck', 'Achird'] }] },
+      { type: 'commandExecution', id: 'c1', status: 'completed', command: 'ffprobe x.wav', exitCode: 0 },
+      um('u2', 'puck'),
+      { type: 'agentMessage', id: 'say1', phase: 'commentary', text: '就用 Puck。' },
+      { type: 'agentMessage', id: 'm_mid', phase: 'final_answer', text: '第一段好了' },
+      { type: 'commandExecution', id: 'c2', status: 'completed', command: 'ffprobe y.wav', exitCode: 0 },
+      { type: 'agentMessage', id: 'm_end', phase: 'final_answer', text: '全部 64 句配音已完成' },
+    ],
+  });
+  assert.equal(turn.relay.head, true);
+  assert.deepEqual(
+    turn.rows.map((r) => [r.kind, r.text || r.cmd || r.tool]),
+    [
+      ['tool', '已生成 C:\\m\\aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.wav'],
+      ['steer', '这个声音太显老了'],
+      ['tool', '已生成 C:\\m\\bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.wav'],
+      ['mid', '你更喜欢哪把声音？\n- Puck\n- Achird'],
+      ['cmd', 'ffprobe x.wav'],
+      ['steer', 'puck'],
+      ['say', '就用 Puck。'],
+      ['mid', '第一段好了'],
+      ['cmd', 'ffprobe y.wav'],
+    ],
+  );
+  assert.equal(turn.answer, '全部 64 句配音已完成');
+  // 只有 mid、没有 final_answer 时，finish / mergeHistory 不会把同一段话再复制进 turn.answer
+  const onlyMid = newTurn({ text: '问一下', live: true });
+  applyEvent(onlyMid, { type: 'mid-message', itemId: 'm1', delivery: 'async', text: '只发了一句异步消息' });
+  applyEvent(onlyMid, { type: 'done', result: '只发了一句异步消息' });
+  assert.equal(onlyMid.answer, '');
+});

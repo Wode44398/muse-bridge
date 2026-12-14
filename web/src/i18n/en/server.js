@@ -616,6 +616,10 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  'Codex 多步任务聊天时序、插话与实时进度修复':
+    'Fix Codex multi-step chat timeline, steers, and live status',
+  '修复 Codex 多步复杂任务聊天时序错乱与用户消息错位：① 识别并按真实时间线内联渲染异步提问、中途回复与语音/媒体产物，不再堆到轮末并恢复底部实时进度条；② 插话消息广播进事件流并在重连和已完成折叠中保留，不再丢失或错位，同时修复短消息气泡竖向折行；③ 进入已在运行的线程时自动补齐前面的历史轮次并恢复历史媒体卡片。':
+    'Fixed Codex chat timeline ordering and message placement during multi-step tasks: (1) render async questions, mid-turn replies, and inline media in chronological order while keeping the live status bar active; (2) broadcast mid-turn steer messages into the SSE stream so they survive reconnects and collapsed turns, and fix short steer bubble wrapping; (3) backfill earlier turns and media cards when opening an already-running thread.',
   '号池能看到工作流和子 agent 用的是哪个号':
     'See which account workflows and subagents run on',
   '号池用智能分派时，设置里 Claude 号池的每个号除了显示在跑几个对话，还会显示在跑几个子 agent（包括工作流里派出去的每个 agent）；号池下面新增「在跑」列表，按对话列出主线程用的是哪个号、子 agent 分别落在哪些号上、用的什么模型。以前工作流开跑后主线程只在等结果，几分钟后整个对话就从号池上消失了，现在会一直算在跑。设置页开着时每 10 秒自动刷新一次。':

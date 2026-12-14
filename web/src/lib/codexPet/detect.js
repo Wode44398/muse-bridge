@@ -28,7 +28,7 @@ export function liveMood(turn) {
       case 'edit': return 'edit';
       case 'web': case 'explore': if (running) return 'search'; break;
       case 'cmd': case 'tool': case 'mcp': case 'agent': case 'image': if (running) return 'command'; break;
-      case 'say': return 'reply';
+      case 'say': case 'mid': return 'reply';
       default: break;
     }
   }

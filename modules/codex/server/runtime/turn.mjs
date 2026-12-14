@@ -8,6 +8,7 @@ import os from 'node:os';
 import { normalizeContextUsage } from '../codex-usage.mjs';
 import { AppServerClient, messageOf } from './client.mjs';
 import { isBridgeNamespace, bridgeToolEvent } from './bridge-tool-event.mjs';
+import { RELAY_NOTE } from '../tools/relay-text.mjs';
 
 function workDirOf(cwd) {
   const dir = cwd || os.homedir();
@@ -127,51 +128,186 @@ export function toolEvent(item) {
   }
 }
 
+function formatAsyncQuestions(questions) {
+  if (!Array.isArray(questions) || !questions.length) return '';
+  return questions.map((q) => {
+    const title = String(q?.title || '').trim();
+    const opts = Array.isArray(q?.options) ? q.options.map((o) => String(o || '').trim()).filter(Boolean) : [];
+    return [title, ...opts.map((o) => `- ${o}`)].filter(Boolean).join('\n');
+  }).filter(Boolean).join('\n\n');
+}
+
+function userMessageText(content) {
+  return (Array.isArray(content) ? content : [])
+    .filter((c) => c?.type === 'text' && typeof c.text === 'string')
+    .map((c) => c.text)
+    .join('\n')
+    .trim();
+}
+
+function messageMetaOf(item) {
+  const delivery = typeof item?.delivery === 'string' && item.delivery ? item.delivery : null;
+  const questions = Array.isArray(item?.questions) && item.questions.length ? item.questions : null;
+  return delivery || questions ? { delivery, questions } : null;
+}
+
+const isMidMessage = (phase, meta) => (
+  phase === 'partial_answer'
+  || meta?.delivery === 'async'
+  || (Array.isArray(meta?.questions) && meta.questions.length > 0)
+);
+
 // 一轮的状态机：累积文本、按 item 去重补尾、终态只结算一次。
-function createTurn(server, { threadId, signal, onText, onCommentary, onThinking, onTool, onUsage, onNotification }) {
+function createTurn(server, { threadId, signal, onText, onCommentary, onMidMessage, onThinking, onTool, onSteer, onUsage, onNotification }) {
   let resolveTurn;
   const result = new Promise((resolve) => { resolveTurn = resolve; });
   const turn = {
     threadId,
     turnId: null,
     finalText: '',
+    fallbackText: '',
+    finalItemId: null,
+    hadActivitySinceFinal: false,
+    sawFirstUser: false,
+    firstUserItemId: null,
+    emittedSteerIds: new Set(),
     usage: null,
     errorMsg: '',
     done: false,
     aborted: false,
     messageByItem: new Map(),
     messagePhaseByItem: new Map(),
+    messageMetaByItem: new Map(),
+    emittedAsByItem: new Map(),
     reasoningByPart: new Map(),
     onText,
     onCommentary,
+    onMidMessage,
     onThinking,
     onTool,
+    onSteer,
     onUsage,
     onNotification,
     contextUsage: null,
-    registerMessage: (itemId, phase) => {
-      if (!itemId) return;
-      if (phase === 'commentary' || phase === 'final_answer') turn.messagePhaseByItem.set(itemId, phase);
+    noteActivity: () => {
+      if (turn.finalText) turn.hadActivitySinceFinal = true;
     },
-    emitMessage: (itemId, delta, phase) => {
+    noteSteer: (id) => {
+      if (id) turn.emittedSteerIds.add(String(id));
+      turn.noteActivity();
+    },
+    registerMessage: (itemId, phase, meta = null) => {
+      if (!itemId) return;
+      if (phase === 'commentary' || phase === 'partial_answer' || phase === 'final_answer') {
+        turn.messagePhaseByItem.set(itemId, phase);
+      }
+      if (meta && typeof meta === 'object') {
+        const prev = turn.messageMetaByItem.get(itemId) || {};
+        const next = {
+          delivery: meta.delivery || prev.delivery || null,
+          questions: Array.isArray(meta.questions) && meta.questions.length ? meta.questions : (prev.questions || null),
+        };
+        if (next.delivery || next.questions) turn.messageMetaByItem.set(itemId, next);
+      }
+    },
+    emitMessage: (itemId, delta, phase, meta = null) => {
       if (!delta) return;
-      turn.registerMessage(itemId, phase);
+      turn.registerMessage(itemId, phase, meta);
       const previous = turn.messageByItem.get(itemId) || '';
-      turn.messageByItem.set(itemId, previous + delta);
+      const fullNow = previous + delta;
+      turn.messageByItem.set(itemId, fullNow);
       const messagePhase = turn.messagePhaseByItem.get(itemId) || 'final_answer';
+      const resolvedMeta = turn.messageMetaByItem.get(itemId) || meta || null;
       if (messagePhase === 'commentary') {
+        turn.emittedAsByItem.set(itemId, 'commentary');
+        turn.noteActivity();
         if (turn.onCommentary) { try { turn.onCommentary(delta, { itemId, phase: messagePhase }); } catch {} }
+      } else if (isMidMessage(messagePhase, resolvedMeta)) {
+        turn.emittedAsByItem.set(itemId, 'mid');
+        turn.fallbackText = fullNow;
+        turn.noteActivity();
+        const midCb = turn.onMidMessage || turn.onCommentary;
+        if (midCb) {
+          try {
+            midCb(delta, {
+              itemId, phase: messagePhase,
+              delivery: resolvedMeta?.delivery || null,
+              questions: resolvedMeta?.questions || null,
+            });
+          } catch {}
+        }
       } else {
+        if (turn.finalItemId && itemId && itemId !== turn.finalItemId && turn.hadActivitySinceFinal) {
+          turn.finalText = '';
+        }
+        if (itemId) turn.finalItemId = itemId;
+        turn.hadActivitySinceFinal = false;
+        turn.emittedAsByItem.set(itemId, 'final');
         turn.finalText += delta;
         if (turn.onText) { try { turn.onText(delta, { itemId, phase: messagePhase }); } catch {} }
       }
     },
-    emitCompletedMessage: (itemId, full, phase) => {
-      if (!full) return;
-      turn.registerMessage(itemId, phase);
+    emitCompletedMessage: (itemId, full, phase, meta = null) => {
+      turn.registerMessage(itemId, phase, meta);
+      const messagePhase = turn.messagePhaseByItem.get(itemId) || phase || 'final_answer';
+      const resolvedMeta = turn.messageMetaByItem.get(itemId) || meta || null;
+      const body = String(full || '') || (isMidMessage(messagePhase, resolvedMeta) ? formatAsyncQuestions(resolvedMeta?.questions) : '');
       const previous = turn.messageByItem.get(itemId) || '';
-      if (!previous) turn.emitMessage(itemId, full, phase);
-      else if (full.startsWith(previous)) turn.emitMessage(itemId, full.slice(previous.length), phase);
+      const prevKind = turn.emittedAsByItem.get(itemId);
+      // 极少数乱序：delta 先被当成最终回答发出，completed 才标出 delivery:'async' / questions / partial_answer——就地纠正为中途消息
+      if (isMidMessage(messagePhase, resolvedMeta) && prevKind === 'final') {
+        const text = body || previous;
+        turn.messageByItem.set(itemId, text);
+        turn.emittedAsByItem.set(itemId, 'mid');
+        if (turn.finalItemId === itemId) { turn.finalText = ''; turn.finalItemId = null; }
+        turn.fallbackText = text;
+        turn.noteActivity();
+        const midCb = turn.onMidMessage || turn.onCommentary;
+        if (midCb && text) {
+          try {
+            midCb(text, {
+              itemId, phase: messagePhase,
+              delivery: resolvedMeta?.delivery || null,
+              questions: resolvedMeta?.questions || null,
+              replace: true,
+            });
+          } catch {}
+        }
+        return;
+      }
+      if (!body) return;
+      if (!previous) turn.emitMessage(itemId, body, phase, resolvedMeta);
+      else if (body.startsWith(previous) && body.length > previous.length) turn.emitMessage(itemId, body.slice(previous.length), phase, resolvedMeta);
+      else if (isMidMessage(messagePhase, resolvedMeta) && resolvedMeta?.questions?.length && turn.onMidMessage) {
+        // delta 期间还没带 questions，完成包补上了选项：补发一次元数据（不追加重复正文）
+        try {
+          turn.onMidMessage('', {
+            itemId, phase: messagePhase,
+            delivery: resolvedMeta.delivery || null,
+            questions: resolvedMeta.questions,
+          });
+        } catch {}
+      }
+    },
+    emitUserMessage: (item) => {
+      if (!item || item.type !== 'userMessage') return;
+      if (!turn.sawFirstUser) {
+        turn.sawFirstUser = true;
+        turn.firstUserItemId = item.id || null;
+        return;
+      }
+      if (item.id && item.id === turn.firstUserItemId) return;
+      const cid = item.clientId ? String(item.clientId) : '';
+      const iid = item.id ? String(item.id) : '';
+      if ((cid && turn.emittedSteerIds.has(cid)) || (iid && turn.emittedSteerIds.has(iid))) return;
+      if (cid) turn.emittedSteerIds.add(cid);
+      if (iid) turn.emittedSteerIds.add(iid);
+      const text = userMessageText(item.content);
+      if (!text || text.startsWith(RELAY_NOTE)) return;
+      turn.noteActivity();
+      if (turn.onSteer) {
+        try { turn.onSteer({ id: cid || iid || ('steer:' + Date.now()), itemId: iid, text }); } catch {}
+      }
     },
     emitReasoning: (itemId, summaryIndex, delta) => {
       if (!delta) return;
@@ -179,6 +315,7 @@ function createTurn(server, { threadId, signal, onText, onCommentary, onThinking
       const key = `${itemId || 'reasoning'}:${index}`;
       const previous = turn.reasoningByPart.get(key) || '';
       turn.reasoningByPart.set(key, previous + delta);
+      turn.noteActivity();
       if (turn.onThinking) { try { turn.onThinking(delta, { itemId, summaryIndex: index }); } catch {} }
     },
     emitCompletedReasoning: (itemId, summaryIndex, full) => {
@@ -198,12 +335,13 @@ function createTurn(server, { threadId, signal, onText, onCommentary, onThinking
       if (server.turns.get(threadId) === turn) server.turns.delete(threadId);
       turn.releaseRequestHandler?.();
       const error = extraError || turn.errorMsg;
+      const textOut = turn.finalText.trim() ? turn.finalText : (turn.fallbackText || '');
       resolveTurn({
-        text: turn.finalText,
+        text: textOut,
         threadId,
         status,
         isError: status === 'failed' || status === 'timed_out',
-        errorMsg: error || (status === 'completed' && !turn.finalText.trim() ? 'Codex 无输出' : ''),
+        errorMsg: error || (status === 'completed' && !textOut.trim() ? 'Codex 无输出' : ''),
         usage: turn.usage,
         contextUsage: turn.contextUsage,
         // Codex 给的错误分类（usageLimitExceeded / rateLimitExceeded …）：判撞线认它，比认错误文本可靠
@@ -290,15 +428,23 @@ export class CodexAppServer extends AppServerClient {
       case 'item/started':
       case 'item/completed': {
         const item = params.item || {};
-        if (item.type === 'agentMessage') turn.registerMessage(item.id, item.phase);
-        if (method === 'item/completed' && item.type === 'agentMessage') {
-          turn.emitCompletedMessage(item.id, item.text || '', item.phase);
+        if (item.type === 'userMessage') {
+          turn.emitUserMessage?.(item);
+        } else if (item.type === 'agentMessage') {
+          const meta = messageMetaOf(item);
+          if (meta) turn.registerMessage(item.id, item.phase, meta);
+          else turn.registerMessage(item.id, item.phase);
+          if (method === 'item/completed') {
+            if (meta) turn.emitCompletedMessage(item.id, item.text || '', item.phase, meta);
+            else turn.emitCompletedMessage(item.id, item.text || '', item.phase);
+          }
         } else if (method === 'item/completed' && item.type === 'reasoning') {
           const parts = Array.isArray(item.summary) ? item.summary : [];
           parts.forEach((part, index) => turn.emitCompletedReasoning(item.id, index, part || ''));
         }
         const event = toolEvent(item);
         if (event && turn.onTool) {
+          turn.noteActivity?.();
           try { turn.onTool(event); } catch {}
         }
         break;
@@ -345,7 +491,7 @@ export class CodexAppServer extends AppServerClient {
   async runTurn({
     message, threadId, model, effort, serviceTier = null, images, audios, cwd, sandbox = 'workspace-write',
     approvalPolicy = 'never', ephemeral = false, thread = null, turn: turnExtra = null, writableRoots = null,
-    onText, onCommentary, onThinking, onTool, onSession, onUsage, onTurnStarted, onNotification, onServerRequest,
+    onText, onCommentary, onMidMessage, onThinking, onTool, onSteer, onSession, onUsage, onTurnStarted, onNotification, onServerRequest,
     signal, timeoutMs = 0,
   } = {}) {
     if (signal?.aborted) {
@@ -379,7 +525,7 @@ export class CodexAppServer extends AppServerClient {
       if (typeof audio === 'string' && existsSync(audio)) input.push({ type: 'localAudio', path: audio });
     }
 
-    const { turn, result } = createTurn(this, { threadId: foundId, signal, onText, onCommentary, onThinking, onTool, onUsage, onNotification });
+    const { turn, result } = createTurn(this, { threadId: foundId, signal, onText, onCommentary, onMidMessage, onThinking, onTool, onSteer, onUsage, onNotification });
 
     this.turns.set(foundId, turn);
     const handlers = (Array.isArray(onServerRequest) ? onServerRequest : [onServerRequest]).filter((fn) => typeof fn === 'function');
@@ -436,10 +582,10 @@ export class CodexAppServer extends AppServerClient {
    * 回调与 runTurn 相同；返回结果 Promise（同 runTurn）。这一轮已被接管则返回 null。
    */
   adoptTurn(threadId, turnId, {
-    onText, onCommentary, onThinking, onTool, onUsage, onNotification, onServerRequest, signal,
+    onText, onCommentary, onMidMessage, onThinking, onTool, onSteer, onUsage, onNotification, onServerRequest, signal,
   } = {}) {
     if (!threadId || this.turns.has(threadId)) return null;
-    const { turn, result } = createTurn(this, { threadId, signal, onText, onCommentary, onThinking, onTool, onUsage, onNotification });
+    const { turn, result } = createTurn(this, { threadId, signal, onText, onCommentary, onMidMessage, onThinking, onTool, onSteer, onUsage, onNotification });
     turn.turnId = turnId || null;
     this.turns.set(threadId, turn);
     this.loadedThreads.add(threadId);
@@ -570,6 +716,12 @@ export class CodexAppServer extends AppServerClient {
   activeTurnId(threadId) {
     const turn = this.turns.get(threadId);
     return turn && !turn.done ? turn.turnId : null;
+  }
+
+  /** 记下已经经由 bridge steer 广播过的插话 id，避免随后 App Server 推 userMessage 通知时重复发一遍。 */
+  noteSteer(threadId, clientId) {
+    const turn = this.turns.get(threadId);
+    if (turn && !turn.done) turn.noteSteer?.(clientId);
   }
 
   async deleteThread(threadId) {

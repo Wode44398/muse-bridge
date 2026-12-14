@@ -347,9 +347,9 @@
 :where(.cx-host) .thread[hidden] { display: none; }
 :where(.cx-host) .turn { position: relative; display: flex; flex-direction: column; gap: 10px; margin-bottom: 28px; }
 :where(.cx-host) .msg-user { align-self: flex-end; max-width: min(80%, 560px); padding: 9px 14px; background: var(--user); --r: 18px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* 跑着时插的话：就是你的一句话，靠右的小气泡，排在这一轮当时走到的位置 */
-:where(.cx-host) .steer-row { display: flex; justify-content: flex-end; padding: 4px 0 6px; }
-:where(.cx-host) .msg-steer { max-width: min(76%, 500px); padding: 6px 12px; background: var(--user); --r: 15px; font-size: 13.5px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 跑着时插的话：就是你的一句话，靠右的气泡，排在这一轮当时走到的位置（宽度上限设在 .steer-in，里层用 100% 避免短词被压扁） */
+:where(.cx-host) .steer-row { display: flex; justify-content: flex-end; padding: 2px 0; }
+:where(.cx-host) .msg-steer { max-width: 100%; padding: 8px 13px; background: var(--user); --r: 17px; font-size: 14px; line-height: 1.55; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---------- 工作记录 ---------- */
 :where(.cx-host) .log { position: relative; display: flex; flex-direction: column; }

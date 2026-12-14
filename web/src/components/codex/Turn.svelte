@@ -12,20 +12,16 @@
   import Icon from './Icon.svelte';
   import WorkLog from './WorkLog.svelte';
   import LogRow from './LogRow.svelte';
+  import InlineOuts from './InlineOuts.svelte';
   import Front from './Front.svelte';
   import PlanCard from './PlanCard.svelte';
   import Answer from './Answer.svelte';
   import TurnFoot from './TurnFoot.svelte';
-  import GenImage from './GenImage.svelte';
   import VoiceMsg from './VoiceMsg.svelte';
-  import WidgetFrame from '../claude/WidgetFrame.svelte';
-  import ChatMediaImage from '../claude/ChatMediaImage.svelte';
-  import ChatMediaVideo from '../claude/ChatMediaVideo.svelte';
-  import ChatMediaAudio from '../claude/ChatMediaAudio.svelte';
   import { codexArtifactUrl, openPreview, kindOf } from '../../lib/preview.svelte.js';
   import { openQuoted, parseChatRefName } from '../../lib/sessionRef.svelte.js';
-  import { send, enqueue, codex, leadOf, openThread, refreshSessions } from '../../lib/codex/store.svelte.js';
-  import { isWidgetRow, mediaKindOf, mediaFromText, mediaPaths, spawnedInThread } from '../../lib/codex/thread/words.js';
+  import { codex, leadOf, openThread, refreshSessions } from '../../lib/codex/store.svelte.js';
+  import { spawnedInThread } from '../../lib/codex/thread/words.js';
   import { sentByTurn } from '../../lib/codex/turns.js';
   import { openPop } from '../../lib/codex/ui.svelte.js';
   import { ui } from '../../lib/state.svelte.js';
@@ -37,6 +33,7 @@
   import { renameInTop } from './TopBar.svelte';
   import { riseIn } from '../../lib/codex/thread/fx.js';
   import { logRows } from '../../lib/codex/thread/front.js';
+  import { turnSegments } from '../../lib/codex/thread/timeline.js';
 
   let { turn, sid = '', last = false, running = false, ask = null } = $props();
 
@@ -79,41 +76,6 @@
     else openPreview([{ origin: 'codex', id: sid, path: a.path, name: a.name, kind: 'text', size: a.size, mime: a.mime }], 0);
   }
 
-  /* ---------------- 图表与媒体 ---------------- */
-
-  const outs = $derived.by(() => {
-    const list = [];
-    for (const r of turn.rows) {
-      if (isWidgetRow(r)) {
-        const failed = r.status === 'fail';
-        list.push({
-          type: 'widget', key: 'w:' + r.id,
-          seg: {
-            kind: 'widget', id: r.id, title: String(r.args.title || ''),
-            loading: Array.isArray(r.args.loading_messages) ? r.args.loading_messages.map(String).slice(0, 4) : [],
-            code: r.args.widget_code, status: failed ? 'error' : r.status === 'run' ? 'streaming' : 'ready',
-            error: failed ? String(r.text || '').slice(0, 300) : '',
-          },
-        });
-        continue;
-      }
-      const mk = mediaKindOf(r);
-      if (mk) {
-        const segs = mediaFromText(mk, r.text, r.args?.prompt || r.args?.text || '');
-        for (const seg of segs) list.push({ type: 'media', key: 'm:' + seg.id, seg });
-        // 认不出作品 id（写到了 outputPath 之类）：按回执里的文件路径从产物接口取
-        if (!segs.length && r.status === 'ok') for (const p of mediaPaths(r.text)) list.push({ type: 'file', key: 'f:' + r.id + p, path: p });
-        continue;
-      }
-      // Codex 自带生图：开始画就占位，画完原地显影（见 GenImage）
-      if (r.kind === 'image' && r.gen) list.push({ type: 'gen', key: 'g:' + r.id, row: r });
-    }
-    return list;
-  });
-
-  // 图表里的按钮替你发话：跑着就排进「稍后发送」
-  const widgetSend = (text) => (running ? enqueue(text) : send(text));
-
   /* ---------------- 会话协作：派出卡、已回报 ---------------- */
 
   const dark = $derived(ui.theme !== 'light');
@@ -148,8 +110,11 @@
     } });
   }
 
-  // 记录里有东西要画才占位（跑着时还没有步骤、或只有一条正在写的思考，由前沿画，这里不留一道空缝）；收进派出卡的行不算
-  const showLog = $derived(logRows(turn).some((r) => !spawned.ids.has(r.id)) || (!turn.live && (!!turn.thinking || turn.status === 'stopped' || turn.status === 'error')));
+  // 按对话主干节点（用户插话、协作转来卡、中途助手消息）切分时间线：
+  // 跑着时每一段的媒体 / 图表紧跟产生它的行原地渲染；跑完后每个工作段各自折叠，它的媒体留在自己这一段下面。
+  const keepEmptyWork = $derived(!turn.live && (!!turn.thinking || turn.status === 'stopped' || turn.status === 'error'));
+  const segments = $derived(turnSegments(logRows(turn), { hide: spawned.ids, keepEmptyWork }));
+  const workCount = $derived(segments.filter((s) => s.kind === 'work').length);
 </script>
 
 <div class="turn">
@@ -175,41 +140,21 @@
   {#each voices as v, i (i)}<VoiceMsg clip={v} {sid} {fresh} />{/each}
   {#if userShown}<div class="msg-user sq sel-text" use:rise>{userShown}</div>{/if}
 
-  {#if showLog}
-    <div class="log-wrap"><WorkLog {turn} {sid} late={mounted} hide={spawned.ids} /></div>
-  {/if}
-  {#if outCard}<RelayCard item={outCard} agent="codex" sessionId={sid} {dark} onopen={openOwn} onmenu={menuOut} />{/if}
-
-  {#if turn.plan?.steps?.length}<PlanCard plan={turn.plan} live={turn.live} />{/if}
-
-  {#each outs as o (o.key)}
-    {#if o.type === 'widget'}
-      <div class="t-widget">{#key o.seg.id}<WidgetFrame seg={o.seg} live={turn.live} sendPrompt={widgetSend} />{/key}</div>
-    {:else if o.type === 'gen'}
-      <GenImage {sid} path={o.row.path} status={o.row.status} failure={o.row.failure} live={turn.live} />
-    {:else if o.type === 'media'}
-      <div class="t-media">
-        {#key o.seg.id}
-          {#if o.seg.mediaKind === 'image'}<ChatMediaImage id={o.seg.id} prompt={o.seg.prompt} ext={o.seg.ext || ''} />
-          {:else if o.seg.mediaKind === 'video'}<ChatMediaVideo seg={o.seg} />
-          {:else}<ChatMediaAudio seg={o.seg} />{/if}
-        {/key}
+  {#each segments as seg (seg.key)}
+    {#if seg.kind === 'work'}
+      <div class="log-wrap">
+        <WorkLog {turn} {sid} segRows={seg.rows} whole={workCount === 1} inlineOuts={turn.live} {running} late={mounted} hide={spawned.ids} />
       </div>
-    {:else}
-      {@const fk = kindOf(baseName(o.path))}
-      {@const src = codexArtifactUrl(sid, o.path, { name: baseName(o.path) })}
-      {#if fk === 'video'}
-        <!-- svelte-ignore a11y_media_has_caption -->
-        <video class="t-av sq" {src} controls preload="metadata"></video>
-      {:else if fk === 'audio'}
-        <audio class="t-aud" {src} controls preload="metadata"></audio>
-      {:else}
-        <button class="t-gen sq" onclick={() => openPreview({ origin: 'codex', id: sid, path: o.path, name: baseName(o.path), kind: 'image' })} title={o.path}>
-          <img {src} alt="" loading="lazy" />
-        </button>
+      {#if !turn.live && seg.outs.length}
+        <InlineOuts outs={seg.outs} {sid} live={false} {running} />
       {/if}
+    {:else}
+      <LogRow row={seg.row} {turn} {sid} answered={seg.answered} fresh={mounted && turn.live} />
     {/if}
   {/each}
+
+  {#if outCard}<RelayCard item={outCard} agent="codex" sessionId={sid} {dark} onopen={openOwn} onmenu={menuOut} />{/if}
+  {#if turn.plan?.steps?.length}<PlanCard plan={turn.plan} live={turn.live} />{/if}
 
   <Answer {turn} {sid} />
   {#each sent as item, i (i)}<RelayCard {item} agent="codex" sessionId={sid} {dark} />{/each}
@@ -226,10 +171,4 @@
   .u-file.dir:hover { background: var(--fill2); }
   .u-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .log-wrap { display: flex; flex-direction: column; }
-  .t-widget { margin: 2px 0; }
-  .t-media { align-self: flex-start; max-width: 100%; }
-  .t-gen { align-self: flex-start; --r: 12px; overflow: hidden; border: 1px solid var(--line2); background: var(--fill1); }
-  .t-gen img { display: block; max-width: min(100%, 360px); max-height: 320px; object-fit: contain; }
-  .t-av { align-self: flex-start; display: block; --r: 12px; max-width: min(100%, 480px); max-height: 320px; background: var(--fill2); }
-  .t-aud { align-self: flex-start; width: min(100%, 420px); }
 </style>

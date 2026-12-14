@@ -8,14 +8,19 @@
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import LogRow from './LogRow.svelte';
-  import { turnSummary } from '../../lib/codex/turns.js';
+  import InlineOuts from './InlineOuts.svelte';
+  import { turnSummary, rowsSummary } from '../../lib/codex/turns.js';
   import { anim, EASE, reduced } from '../../lib/codex/motion.js';
   import { summaryLine } from '../../lib/codex/thread/words.js';
   import { logRows } from '../../lib/codex/thread/front.js';
+  import { outsOfRow } from '../../lib/codex/thread/timeline.js';
 
   // late = 这一段是在这一轮挂上以后才出现的（跑着时第一条步骤来了）：里面已有的行也要长出来
   // hide = 不在记录里画的行（行 id 的集合）
-  let { turn, sid = '', late = false, hide = null } = $props();
+  // segRows = 指定这一工作段的行（多段轮由 Turn 切分传入）；不传则走整轮 logRows(turn)
+  // whole = 是否为整轮唯一的工作段（单段汇总带整轮总时长与 diff；多段各自汇总本段步骤）
+  // inlineOuts = 跑着时把本段内生成的媒体 / 图表 / 生图紧跟在对应工具行下方原地渲染
+  let { turn, sid = '', late = false, hide = null, segRows = null, whole = true, inlineOuts = false, running = false } = $props();
 
   // 历史轮默认收着；停了、出错的默认摊开
   let open = $state(untrack(() => turn.status === 'stopped' || turn.status === 'error'));
@@ -31,7 +36,7 @@
   });
 
   const done = $derived(!turn.live);
-  const rows = $derived(hide && hide.size ? logRows(turn).filter((r) => !hide.has(r.id)) : logRows(turn));
+  const rows = $derived(segRows ?? (hide && hide.size ? logRows(turn).filter((r) => !hide.has(r.id)) : logRows(turn)));
   $effect(() => { if (open || turn.live) everOpen = true; });
 
   // 跑完那一刻：顶上那一行长出来、勾画出来；正常完成的记录折进去，停了 / 出错的留着
@@ -62,7 +67,7 @@
   }
 
   const mark = $derived(turn.status === 'error' ? 'err' : turn.status === 'stopped' ? 'stop' : 'ok');
-  const sum = $derived(done ? summaryLine(turn.status, turnSummary(turn)) : null);
+  const sum = $derived(done ? summaryLine(turn.status, whole ? turnSummary(turn) : rowsSummary(rows)) : null);
 
   function toggle() {
     if (!done) return;
@@ -90,6 +95,12 @@
     {#if everOpen}
       {#each rows as row (row)}
         <LogRow {row} {turn} {sid} fresh={ready && turn.live} />
+        {#if inlineOuts && turn.live}
+          {@const ro = outsOfRow(row)}
+          {#if ro.length}
+            <div class="log-outs"><InlineOuts outs={ro} {sid} live={turn.live} {running} /></div>
+          {/if}
+        {/if}
       {/each}
     {/if}
   </div></div></div>
@@ -101,4 +112,5 @@
   .log-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .log-head { min-width: 0; }
   .log-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .log-outs { padding: 6px 0 8px; }
 </style>

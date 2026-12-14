@@ -193,12 +193,15 @@ export const genWrite = sseWrite;
 // 从数万个单 token 事件降到几十个块，/api/attach 重放时手机不再逐帧解析几万条 SSE，
 // 内存占用也同步缩小。直播订阅者不受影响（仍实时收到原始增量）。
 // task_progress 另有一道折叠（每条都是整个工作流的快照，同一任务只留最新合成的一条），见 gen-fold.mjs。
-const MERGEABLE = new Set(['text', 'thinking', 'commentary', 'reasoning']);
+const MERGEABLE = new Set(['text', 'thinking', 'commentary', 'reasoning', 'mid-message']);
 export function genEmit(gen, obj) {
   const last = gen.events[gen.events.length - 1];
+  const canMergeMid = obj?.type !== 'mid-message' || (
+    !obj.replace && !obj.questions && !last?.questions && (last?.delivery || null) === (obj.delivery || null) && (last?.phase || null) === (obj.phase || null)
+  );
   if (bufferTaskProgress(gen, obj) || bufferLatestRate(gen, obj)) {
     // 已折进缓冲；直播照发原始事件
-  } else if (obj && MERGEABLE.has(obj.type) && last && last.type === obj.type &&
+  } else if (obj && MERGEABLE.has(obj.type) && canMergeMid && last && last.type === obj.type &&
       (last.itemId || null) === (obj.itemId || null) &&
       (last.summaryIndex ?? null) === (obj.summaryIndex ?? null) &&
       typeof last.text === 'string' && last.text.length < 4096) {

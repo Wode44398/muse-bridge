@@ -124,7 +124,7 @@ export function forgetUserQueued(threadId, text) {
 }
 export function _resetUserQueuedForTest() { userQueued.clear(); }
 
-const CALLBACKS = ['onText', 'onCommentary', 'onThinking', 'onTool', 'onUsage', 'onNotification'];
+const CALLBACKS = ['onText', 'onCommentary', 'onMidMessage', 'onThinking', 'onTool', 'onSteer', 'onUsage', 'onNotification'];
 
 // 接一轮：先同步登记到客户端（后面的通知才映射得上），gen 稍后再开——上一轮的 turn/completed 与这一轮的 turn/started
 // 常在同一批里读到，那时上一轮的 gen 还没收尾，同会话占不到槽。开 gen 之前来的回调先攒着、服务端请求先等着。

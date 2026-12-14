@@ -11,6 +11,7 @@
 //   mcp      MCP 工具：{ server, tool, status, err }
 //   agent    派出子智能体：{ tool, prompt, status, threads }
 //   say      进度说明（commentary）：{ text }
+//   mid      中途助手消息（异步提问 / 阶段答复 / 后面又继续工作或被插话打断的回复）：{ itemId, text, delivery, questions }
 //   think    思考摘要：{ text, part }（一个 reasoning 条目一行，排在它发生的位置；part = 正在写第几段）
 //   steer    你插的话：{ text }；会话协作转来的消息也是这一种，多带 relay:true（见下面 relayRow）
 //   compact  已压缩上下文
@@ -34,6 +35,7 @@ export function newTurn({ text = '', attachments = [], live = false, id = null }
     rows: [],
     thinking: '',
     answer: '',
+    answerId: '',               // 当前正在写的最终回答对应的 agentMessage itemId
     shown: live ? 0 : -1,       // 呈现到第几个字（-1 = 全部；实时轮由宿主按帧放字）
     status: live ? 'think' : 'done',   // think | exec | ask | write | done | error | stopped
     startedAt: live ? Date.now() : null,
@@ -201,7 +203,10 @@ function commandRow(turn, tool) {
 /** 后端已经映射过的 tool 事件（runtime/turn.mjs 的 toolEvent）→ 行。返回动到的那一行。 */
 export function applyTool(turn, tool) {
   if (!tool || !tool.id) return null;
-  if (turn.status === 'think') turn.status = 'exec';
+  const known = turn.rows.some((r) => r.id === tool.id || r.ids?.includes(tool.id));
+  const st = cmdStatus(tool.status, tool.exitCode ?? null);
+  if (turn.answer && (!known || st === 'run')) archiveAnswer(turn);
+  if (turn.status === 'think' || (turn.status === 'write' && (!known || st === 'run'))) turn.status = 'exec';
   switch (tool.kind) {
     case 'command':
       return commandRow(turn, tool);
@@ -245,8 +250,96 @@ export function applyTool(turn, tool) {
   }
 }
 
+function formatAsyncQuestions(questions) {
+  if (!Array.isArray(questions) || !questions.length) return '';
+  return questions.map((q) => {
+    const title = String(q?.title || '').trim();
+    const opts = Array.isArray(q?.options) ? q.options.map((o) => String(o || '').trim()).filter(Boolean) : [];
+    return [title, ...opts.map((o) => `- ${o}`)].filter(Boolean).join('\n');
+  }).filter(Boolean).join('\n\n');
+}
+
+/** 之前写进 turn.answer 的一段回复后面又来了新步骤 / 插话：原地归档进 rows（kind:'mid'），把最底部交回给后续过程与前沿。 */
+export function archiveAnswer(turn) {
+  const txt = String(turn?.answer || '');
+  if (!txt) return null;
+  const prev = lastRow(turn);
+  if (prev?.kind === 'explore') prev.closed = true;
+  const id = 'mid:' + (turn.answerId || ('a' + turn.rows.length));
+  let row = turn.rows.find((r) => r.kind === 'mid' && r.id === id);
+  if (row) row.text = txt;
+  else {
+    row = { kind: 'mid', id, itemId: turn.answerId || '', text: txt, delivery: null, questions: null };
+    turn.rows.push(row);
+  }
+  turn.answer = '';
+  turn.answerId = '';
+  turn.shown = turn.live ? 0 : -1;
+  return row;
+}
+
+/** 中途助手消息（delivery:'async' 异步提问 / phase:'partial_answer' 阶段答复）：原地留在时间线，不抢占最终回答槽也不锁死写字态。 */
+export function applyMidMessage(turn, ev) {
+  const itemId = ev?.itemId ? String(ev.itemId) : '';
+  const delivery = ev?.delivery ? String(ev.delivery) : null;
+  const questions = Array.isArray(ev?.questions) && ev.questions.length ? ev.questions : null;
+  const text = String(ev?.text || '');
+  if (itemId && turn.answerId && turn.answerId === itemId) {
+    turn.answer = '';
+    turn.answerId = '';
+    turn.shown = turn.live ? 0 : -1;
+  } else if (turn.answer) {
+    archiveAnswer(turn);
+  }
+  if (turn.status === 'write') turn.status = 'think';
+  const id = 'mid:' + (itemId || ('m' + turn.rows.length));
+  let row = turn.rows.find((r) => r.kind === 'mid' && r.id === id);
+  if (!row) {
+    const prev = lastRow(turn);
+    if (prev?.kind === 'explore') prev.closed = true;
+    row = { kind: 'mid', id, itemId, text: '', delivery, questions };
+    turn.rows.push(row);
+  }
+  if (ev?.replace) row.text = text;
+  else if (text) row.text += text;
+  if (delivery) row.delivery = delivery;
+  if (questions) row.questions = questions;
+  if (!row.text && row.questions) row.text = formatAsyncQuestions(row.questions);
+  return row;
+}
+
+/** 用户中途插话（乐观上屏 + SSE 广播 + 跨端 / 重连回放）：按 id 或末尾 pending 同文本去重。 */
+export function applySteer(turn, ev) {
+  const text = String(ev?.text || '').trim();
+  if (!text) return null;
+  const id = ev?.id ? String(ev.id) : '';
+  const pending = ev?.pending === true;
+  let existing = id ? turn.rows.find((r) => r.kind === 'steer' && !r.relay && r.id === id) : null;
+  if (!existing && !pending) {
+    for (let i = turn.rows.length - 1; i >= 0; i--) {
+      const r = turn.rows[i];
+      if (r.kind === 'steer' && !r.relay && r.pending && norm(r.text) === norm(text)) { existing = r; break; }
+    }
+  }
+  if (existing) {
+    if (id) existing.id = id;
+    existing.text = text;
+    if (!pending) { existing.pending = false; delete existing.failed; }
+    return existing;
+  }
+  if (turn.answer) archiveAnswer(turn);
+  if (turn.status === 'write') turn.status = 'think';
+  const prev = lastRow(turn);
+  if (prev?.kind === 'explore') prev.closed = true;
+  const row = { kind: 'steer', id: id || ('steer:' + turn.rows.length), text, ...(pending ? { pending: true } : {}) };
+  turn.rows.push(row);
+  return row;
+}
+
 /** 进度说明（commentary）：按 itemId 累加成一行「say」。 */
 export function applyCommentary(turn, itemId, text) {
+  if (turn.answer) archiveAnswer(turn);
+  if (turn.status === 'write') turn.status = 'think';
   const id = 'say:' + (itemId || 'c');
   let row = turn.rows.find((r) => r.id === id);
   if (!row) {
@@ -271,6 +364,8 @@ function note(turn, code, data = {}, tone = 'info') {
  */
 export function applyReasoning(turn, itemId, text, part = 0) {
   if (!text) return null;
+  if (turn.answer) archiveAnswer(turn);
+  if (turn.status === 'write') turn.status = 'think';
   turn.thinking += text;
   const id = 'think:' + (itemId || 'r');
   let row = turn.rows.find((r) => r.id === id);
@@ -307,8 +402,17 @@ export function applyEvent(turn, ev) {
       if (ev.turnId) turn.id = ev.turnId;
       return out;
     case 'text':
+      if (turn.answer && ev.itemId && turn.answerId && ev.itemId !== turn.answerId) turn.answer += '\n\n';
+      if (ev.itemId) turn.answerId = String(ev.itemId);
       turn.answer += ev.text || '';
       if (turn.status !== 'ask') turn.status = 'write';
+      return out;
+    case 'mid-message':
+      out.row = applyMidMessage(turn, ev);
+      out.haptic = 'tick:mid:' + (ev.itemId || '');
+      return out;
+    case 'steer':
+      out.row = applySteer(turn, ev);
       return out;
     case 'commentary':
       out.row = applyCommentary(turn, ev.itemId, ev.text);
@@ -358,10 +462,13 @@ export function applyEvent(turn, ev) {
       return out;
     case 'relay':
       // 会话协作在这一轮跑着时插进来的消息：服务端带结构化来源 source（谁发来的），正文从信封里取
+      if (turn.answer) archiveAnswer(turn);
+      if (turn.status === 'write') turn.status = 'think';
       out.row = upsert(turn, relayRow('relay:' + turn.rows.length, ev.text || '', ev.source));
       return out;
     case 'perm_request':
     case 'question':
+      if (turn.answer) archiveAnswer(turn);
       if (ev.type === 'question') turn.asked = { qid: ev.qid, questions: Array.isArray(ev.questions) ? ev.questions : [] };
       turn.status = 'ask';
       out.ask = ev;
@@ -430,10 +537,30 @@ function settleApproval(turn, ev) {
   else if (row.status === 'wait') row.status = 'deny';
 }
 
+/** 某段文本是否已经和最后一条中途助手消息（mid）内容一致（避免轮末 fallbackText 被重复画成最终回答）。 */
+export function sameAsLastMid(turn, text) {
+  const t = norm(text);
+  if (!t) return false;
+  const rows = turn?.rows || [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.kind === 'mid') return norm(r.text) === t;
+    if (r.kind === 'steer') return false;
+  }
+  return false;
+}
+
 function finish(turn, ev) {
   turn.live = false;
   turn.endedAt = Date.now();
-  if (ev.result && String(ev.result).length > turn.answer.length) turn.answer = String(ev.result);
+  if (ev.result) {
+    const res = String(ev.result);
+    if (turn.answer) {
+      if (res.length > turn.answer.length) turn.answer = res;
+    } else if (!sameAsLastMid(turn, res)) {
+      turn.answer = res;
+    }
+  }
   if (Array.isArray(ev.attachments) && ev.attachments.length) turn.attachments = ev.attachments;
   if (ev.type === 'done') turn.status = 'done';
   else if (ev.type === 'interrupted') turn.status = 'stopped';
@@ -449,11 +576,11 @@ function finish(turn, ev) {
 
 /* ---------------- 统计 ---------------- */
 
-/** 收起来那一行要写的：用了多久、几条命令、改了几个文件、增删行数。 */
-export function turnSummary(turn) {
+/** 统计一组工作记录行：用了多久、几条命令、改了几个文件、增删行数（单段 / 整轮共用）。 */
+export function rowsSummary(rows = [], { diff = null, ms = null } = {}) {
   let commands = 0, explored = 0, tools = 0;
   const files = new Map();
-  for (const r of turn.rows) {
+  for (const r of rows || []) {
     if (r.kind === 'cmd' && r.status !== 'deny') commands++;
     else if (r.kind === 'explore') explored += r.items.length;
     else if (r.kind === 'tool' || r.kind === 'mcp' || r.kind === 'web') tools++;
@@ -465,10 +592,15 @@ export function turnSummary(turn) {
   }
   let list = [...files.values()];
   // 整轮 diff 是准的（多次编辑同一文件时逐次相加会重复算）：有就以它为准
-  if (turn.diff?.files?.length) list = turn.diff.files;
+  if (diff?.files?.length) list = diff.files;
   const a = list.reduce((s, f) => s + f.a, 0), d = list.reduce((s, f) => s + f.d, 0);
-  const ms = turn.startedAt && turn.endedAt ? turn.endedAt - turn.startedAt : turn.durationMs ?? null;
   return { commands, explored, tools, files: list, a, d, ms };
+}
+
+/** 收起来那一行要写的：用了多久、几条命令、改了几个文件、增删行数。 */
+export function turnSummary(turn) {
+  const ms = turn.startedAt && turn.endedAt ? turn.endedAt - turn.startedAt : turn.durationMs ?? null;
+  return rowsSummary(turn.rows || [], { diff: turn.diff, ms });
 }
 
 /* ---------------- 历史 ---------------- */
@@ -554,6 +686,18 @@ export function liveHead(userText = '', relaySource = null) {
   return { text: '', relay: { ...relayRow('relay:head', s), head: true } };
 }
 
+function dynamicToolText(items) {
+  const parts = [];
+  for (const it of Array.isArray(items) ? items : []) {
+    if ((it?.type === 'inputText' || it?.type === 'input_text') && typeof it.text === 'string') parts.push(it.text);
+  }
+  return parts.join('\n');
+}
+
+function dynamicToolImages(items) {
+  return (Array.isArray(items) ? items : []).filter((it) => it?.type === 'inputImage' || it?.type === 'input_image').length;
+}
+
 /** 原始 ThreadItem（thread/turns 的 itemsView:full）→ 和实时事件同形的 tool 描述。 */
 export function toolFromItem(item) {
   switch (item?.type) {
@@ -564,7 +708,14 @@ export function toolFromItem(item) {
     case 'mcpToolCall':
       return { kind: 'mcp', id: item.id, status: item.status, server: item.server, tool: item.tool, error: item.error };
     case 'dynamicToolCall':
-      return { kind: /^bridge(?:_|$)/.test(item.namespace || '') ? 'bridge_tool' : 'dynamic_tool', id: item.id, status: item.status, namespace: item.namespace, tool: item.tool, success: item.success, durationMs: item.durationMs, args: item.arguments && typeof item.arguments === 'object' ? item.arguments : null };
+      return {
+        kind: /^bridge(?:_|$)/.test(item.namespace || '') ? 'bridge_tool' : 'dynamic_tool',
+        id: item.id, status: item.status, namespace: item.namespace, tool: item.tool,
+        success: item.success, durationMs: item.durationMs,
+        args: item.arguments && typeof item.arguments === 'object' ? item.arguments : null,
+        text: dynamicToolText(item.contentItems),
+        images: dynamicToolImages(item.contentItems),
+      };
     case 'webSearch':
       return { kind: 'web_search', id: item.id, query: item.query || item.action?.query || '' };
     case 'collabAgentToolCall':
@@ -597,7 +748,15 @@ export function turnFromHistory(t) {
   turn.endedAt = t.completedAt ? (t.completedAt < 1e12 ? t.completedAt * 1000 : t.completedAt) : null;
   if (Number.isFinite(t.durationMs)) turn.durationMs = t.durationMs;
   let sawUser = false;
-  const finals = [];
+  let pendingFinals = [];
+  const flushFinalsToMid = () => {
+    if (!pendingFinals.length) return;
+    for (const f of pendingFinals) {
+      if (!f.text) continue;
+      applyMidMessage(turn, { itemId: f.id, text: f.text, delivery: null, questions: null, replace: true });
+    }
+    pendingFinals = [];
+  };
   for (const item of Array.isArray(t.items) ? t.items : []) {
     if (item.type === 'userMessage') {
       const txt = userText(item);
@@ -605,27 +764,48 @@ export function turnFromHistory(t) {
       // 后续 = 跑着时插进来的，和实时的 relay 行一样（不画成「你插的话」）
       if (isRelayed(txt)) {
         if (!sawUser) { turn.user = { text: '', attachments: [] }; turn.relay = { ...relayRow(item.id, txt), head: true }; turn.userRaw = txt; sawUser = true; }
-        else turn.rows.push(relayRow(item.id, txt));
+        else { flushFinalsToMid(); turn.rows.push(relayRow(item.id, txt)); }
         continue;
       }
       if (!sawUser) { turn.user = { text: txt, attachments: [...userImages(item), ...userAudios(item)] }; sawUser = true; }
-      else if (txt) turn.rows.push({ kind: 'steer', id: item.id, text: txt });
+      else if (txt) { flushFinalsToMid(); turn.rows.push({ kind: 'steer', id: item.id, text: txt }); }
       continue;
     }
     if (item.type === 'agentMessage') {
-      if (item.phase === 'commentary') applyCommentary(turn, item.id, item.text || '');
-      else finals.push(item.text || '');
+      if (item.phase === 'commentary') {
+        flushFinalsToMid();
+        applyCommentary(turn, item.id, item.text || '');
+      } else if (item.phase === 'partial_answer' || item.delivery === 'async' || (Array.isArray(item.questions) && item.questions.length > 0)) {
+        flushFinalsToMid();
+        applyMidMessage(turn, {
+          itemId: item.id,
+          text: item.text || '',
+          delivery: item.delivery || null,
+          questions: Array.isArray(item.questions) && item.questions.length ? item.questions : null,
+          replace: true,
+        });
+      } else {
+        pendingFinals.push({ id: item.id || '', text: item.text || '' });
+      }
       continue;
     }
     if (item.type === 'reasoning') {
-      (item.summary || []).forEach((part, i) => applyReasoning(turn, item.id, String(part || ''), i));
+      const parts = Array.isArray(item.summary) ? item.summary.filter(Boolean) : [];
+      if (parts.length) {
+        flushFinalsToMid();
+        parts.forEach((part, i) => applyReasoning(turn, item.id, String(part || ''), i));
+      }
       continue;
     }
-    if (item.type === 'plan') { turn.planText = item.text || ''; continue; }
+    if (item.type === 'plan') { flushFinalsToMid(); turn.planText = item.text || ''; continue; }
     const tool = toolFromItem(item);
-    if (tool) applyTool(turn, tool);
+    if (tool) {
+      flushFinalsToMid();
+      applyTool(turn, tool);
+    }
   }
-  turn.answer = finals.filter(Boolean).join('\n\n');
+  turn.answer = pendingFinals.map((f) => f.text).filter(Boolean).join('\n\n');
+  if (pendingFinals.length) turn.answerId = pendingFinals[pendingFinals.length - 1].id || '';
   const st = t.status;
   turn.status = st === 'interrupted' ? 'stopped' : st === 'failed' ? 'error' : st === 'inProgress' ? 'exec' : 'done';
   if (st === 'failed' && t.error) turn.error = { message: String(t.error.message || ''), limit: null, status: '' };
@@ -674,7 +854,7 @@ export function mergeHistory(rawTurns, messages) {
     j = k + 1;
     if (s.attachments.length) turn.user.attachments = s.attachments;
     if (s.produced.length) turn.attachments = s.produced;
-    if (!turn.answer && s.reply) turn.answer = s.reply;
+    if (!turn.answer && s.reply && !sameAsLastMid(turn, s.reply)) turn.answer = s.reply;
   }
   return turns;
 }

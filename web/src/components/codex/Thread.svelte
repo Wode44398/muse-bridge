@@ -112,6 +112,21 @@
       tick().then(() => toBottom(true));
     }
   });
+
+  // 跑着时你刚插了一句话：自动滚到底让你看到自己的气泡和后续进展
+  let lastSteerId = '';
+  $effect(() => {
+    const rows = lastT?.live ? (lastT.rows || []) : [];
+    let sid = '';
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].kind === 'steer' && !rows[i].relay && rows[i].pending) { sid = rows[i].id || ''; break; }
+    }
+    if (sid && sid !== lastSteerId) {
+      lastSteerId = sid;
+      follow = true;
+      tick().then(() => toBottom(true));
+    }
+  });
 </script>
 
 <section class="thread" bind:this={section}>

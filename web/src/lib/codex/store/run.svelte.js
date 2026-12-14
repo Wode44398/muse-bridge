@@ -13,7 +13,7 @@ import { busOn } from '../../bus.js';
 import { t } from '../../i18n.js';
 import { codexApi } from '../api.js';
 import { api } from '../../api.js';
-import { newTurn, applyEvent, liveHead } from '../turns.js';
+import { newTurn, applyEvent, liveHead, sameAsLastMid } from '../turns.js';
 import { haptic, processHaptic, resetProcessHaptic, chime } from '../feedback.js';
 import { reduced } from '../motion.js';
 import { ui } from '../../state.svelte.js';
@@ -100,23 +100,44 @@ function moveNewThread(th, sid) {
 
 function onEvent(th, r, ev) {
   if (ev?.type === 'attach') {
-    // 重连会把这一轮从头重放一遍：清掉已收的，保留你的话
+    // 重连会把这一轮从头重放一遍：清掉已收的，保留你的话（或轮头转来卡）
     const old = r.turn;
-    const fresh = newTurn({ text: old.user.text, attachments: old.user.attachments, live: true });
+    let user = old.user;
+    let relay = old.relay;
+    if (!user?.text && !user?.attachments?.length && !relay && ev.userText) {
+      const head = liveHead(ev.userText);
+      user = { text: head.text, attachments: [] };
+      if (head.relay) relay = head.relay;
+    }
+    const fresh = newTurn({ text: user?.text || '', attachments: user?.attachments || [], live: true });
     fresh.key = old.key;
-    fresh.startedAt = ev.startedAt || old.startedAt;
-    Object.assign(old, { ...fresh, user: old.user });
+    fresh.startedAt = ev.startedAt || (Number.isFinite(ev.elapsedMs) ? Date.now() - ev.elapsedMs : 0) || old.startedAt;
+    Object.assign(old, { ...fresh, user, ...(relay ? { relay } : {}) });
+    r.budget = 0;
+    r.lastAt = 0;
     resetProcessHaptic();
     return;
   }
   if (TERMINAL.has(ev?.type)) {
     // 终态先压着：等屏幕上的字放完再收口（尾巴 0.55 秒内放完），小球领着最后几个字走完再收起
-    if (ev.result && String(ev.result).length > r.turn.answer.length) r.turn.answer = String(ev.result);
+    if (ev.result) {
+      const res = String(ev.result);
+      if (r.turn.answer) {
+        if (res.length > r.turn.answer.length) r.turn.answer = res;
+      } else if (!sameAsLastMid(r.turn, res)) {
+        r.turn.answer = res;
+      }
+    }
     r.pending = ev;
     schedule();
     return;
   }
+  const hadAnswer = !!r.turn.answer;
   const out = applyEvent(r.turn, ev);
+  if (hadAnswer && !r.turn.answer) {
+    r.budget = 0;
+    r.lastAt = 0;
+  }
   if (out.session) {
     const s = out.session;
     moveNewThread(th, s.sessionId);
@@ -290,16 +311,21 @@ export async function steer(text) {
   const r = runs.get(th);
   const msg = String(text || '').trim();
   if (!r || !msg || !th.id) return false;
-  r.turn.rows.push({ kind: 'steer', id: 'steer:' + Date.now(), text: msg, pending: true });
-  const row = r.turn.rows[r.turn.rows.length - 1];
+  const id = 'st:' + Date.now() + ':' + Math.random().toString(36).slice(2, 7);
+  applyEvent(r.turn, { type: 'steer', id, text: msg, pending: true });
+  r.budget = 0;
+  r.lastAt = 0;
+  const row = r.turn.rows.find((x) => x.kind === 'steer' && !x.relay && x.id === id);
   try {
-    await codexApi.op('steer', th.id, { text: msg });
-    row.pending = false;
+    await codexApi.op('steer', th.id, { text: msg, clientId: id });
+    if (row) row.pending = false;
     haptic('tick');
     return true;
   } catch (e) {
-    row.pending = false;
-    row.failed = errText(e, t('没插进去'));
+    if (row) {
+      row.pending = false;
+      row.failed = errText(e, t('没插进去'));
+    }
     return false;
   }
 }

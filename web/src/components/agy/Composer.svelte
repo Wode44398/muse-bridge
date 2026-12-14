@@ -484,7 +484,9 @@
   function syncHeight() {
     if (!textareaEl) return;
     textareaEl.style.height = 'auto';
-    textareaEl.style.height = Math.min(180, Math.max(24, textareaEl.scrollHeight)) + 'px';
+    // 分页还没显示（display:none）时 scrollHeight 是 0：别把 0 夹成固定高度写死，留给 CSS 的 min-height
+    const sh = textareaEl.scrollHeight;
+    textareaEl.style.height = sh > 0 ? Math.min(180, sh) + 'px' : '';
   }
 
   $effect(() => {
@@ -1158,7 +1160,8 @@
     display: block;
     width: 100%;
     box-sizing: border-box;
-    min-height: 24px;
+    /* 至少一行字 + 上下内边距（border-box）；原先 24px 比内边距加一行还矮，高度被写成 24 时字只剩上半截 */
+    min-height: calc(17px + 1.5em);
     max-height: 180px;
     padding: 13px 18px 4px;
     border: 0;
@@ -1549,7 +1552,7 @@
   /* 手机档（.ag-compact）：整体放大一档——输入 17、芯片 13 / 36 高、按钮 40；圆角 28，
      底栏内缩 8 时 40 的圆钮正好与外角同心（28 − 8 = 20） */
   :global(.agy-root.ag-compact) .agy-cbox { border-radius: 28px; }
-  :global(.agy-root.ag-compact) .agy-cbox-input { font-size: 17px; padding: 17px 22px 4px; }
+  :global(.agy-root.ag-compact) .agy-cbox-input { font-size: 17px; padding: 17px 22px 4px; min-height: max(46px, calc(21px + 1.5em)); }
   :global(.agy-root.ag-compact) .voice-top-hud { padding: 17px 22px 4px; }
   :global(.agy-root.ag-compact) .agy-cbox-bar { padding: 6px 8px 8px; gap: 2px; }
   :global(.agy-root.ag-compact) .bar-left { gap: 2px; }

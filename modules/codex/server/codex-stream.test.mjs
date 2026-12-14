@@ -144,3 +144,94 @@ test('toolEvent：命令带解析动作、耗时与目录；子 agent、看图�
   assert.deepEqual(toolEvent({ type: 'contextCompaction', id: 'cc' }), { kind: 'compaction', id: 'cc' });
   assert.equal(toolEvent({ type: 'sleep', id: 'z' }), null);
 });
+
+test('异步提问（delivery:async / questions）与 partial_answer 走 onMidMessage，不污染最终答复；中途插话 userMessage 去重同步', async () => {
+  const server = new CodexAppServer();
+  const events = [];
+  server.ensureStarted = async () => {};
+  let emitTurnId = null;
+  server.request = async (method, params) => {
+    if (method === 'thread/start') return { thread: { id: 'th-multi' } };
+    assert.equal(method, 'turn/start');
+    emitTurnId = 'turn-multi';
+    return { turn: { id: emitTurnId } };
+  };
+  try {
+    const p = server.runTurn({
+      message: '做配音',
+      onText: (d, m) => events.push(['text', m.itemId, d]),
+      onCommentary: (d, m) => events.push(['commentary', m.itemId, d]),
+      onMidMessage: (d, m) => events.push(['mid', m.itemId, d, m.delivery || null, m.phase || null, (m.questions || []).length, !!m.replace]),
+      onSteer: (s) => events.push(['steer', s.id, s.text]),
+      onTool: (t) => events.push(['tool', t.id, t.kind]),
+    });
+    await new Promise((r) => setImmediate(r));
+    const notify = (method, params) => server._handleNotification(method, { threadId: 'th-multi', turnId: emitTurnId, ...params });
+    // 首条 userMessage（开轮首句）不发 steer
+    notify('item/completed', { item: { id: 'u0', type: 'userMessage', content: [{ type: 'text', text: '做配音' }] } });
+    // 1. 异步提问（request_user_input_async）：带 phase:final_answer + delivery:async + questions
+    notify('item/completed', {
+      item: {
+        id: 'call_async1', type: 'agentMessage', phase: 'final_answer', delivery: 'async',
+        text: '你喜欢哪把声音？\n- Puck\n- Achird',
+        questions: [{ title: '你喜欢哪把声音？', options: ['Puck', 'Achird'] }],
+      },
+    });
+    // 2. 阶段答复（partial_answer）
+    notify('item/started', { item: { id: 'm_part', type: 'agentMessage', phase: 'partial_answer' } });
+    notify('item/agentMessage/delta', { itemId: 'm_part', delta: '已完成第一段' });
+    // 3. 已由 ops.steer 广播过的 clientId：后续 App Server 推 userMessage 不重复发
+    server.noteSteer('th-multi', 'st-known');
+    notify('item/completed', { item: { id: 'u1', clientId: 'st-known', type: 'userMessage', content: [{ type: 'text', text: 'puck' }] } });
+    // 4. 外部直接插话（没记过 clientId）：兜底发一次 onSteer，且 started + completed 不重复
+    notify('item/started', { item: { id: 'u2', clientId: 'ext-1', type: 'userMessage', content: [{ type: 'text', text: '慢一点读' }] } });
+    notify('item/completed', { item: { id: 'u2', clientId: 'ext-1', type: 'userMessage', content: [{ type: 'text', text: '慢一点读' }] } });
+    // 5. 先出一条普通 final_answer，随后又跑了工具，再出真正最终答复：r.text 只保留最后一条最终答复
+    notify('item/completed', { item: { id: 'm_early', type: 'agentMessage', phase: 'final_answer', text: '早期结论' } });
+    notify('item/completed', { item: { id: 'cmd_1', type: 'commandExecution', status: 'completed', command: 'echo ok', exitCode: 0 } });
+    notify('item/completed', { item: { id: 'm_last', type: 'agentMessage', phase: 'final_answer', text: '全片配音完成' } });
+    notify('turn/completed', { turn: { status: 'completed' } });
+
+    const r = await p;
+    assert.equal(r.text, '全片配音完成', '中途异步提问、partial_answer 和被工具打断的旧回答都不污染最终答复');
+    assert.deepEqual(events, [
+      ['mid', 'call_async1', '你喜欢哪把声音？\n- Puck\n- Achird', 'async', 'final_answer', 1, false],
+      ['mid', 'm_part', '已完成第一段', null, 'partial_answer', 0, false],
+      ['steer', 'ext-1', '慢一点读'],
+      ['text', 'm_early', '早期结论'],
+      ['tool', 'cmd_1', 'command'],
+      ['text', 'm_last', '全片配音完成'],
+    ]);
+  } finally { server.shutdown(); }
+});
+
+test('只有中途异步消息没有 final_answer 时，轮末用它兜底不误报「Codex 无输出」；genEmit 按 itemId 分开 text 与 mid-message', async () => {
+  const server = new CodexAppServer();
+  server.ensureStarted = async () => {};
+  server.request = async (method) => (method === 'thread/start' ? { thread: { id: 'th-fb' } } : { turn: { id: 'turn-fb' } });
+  try {
+    const p = server.runTurn({ message: 'hi', onMidMessage: () => {} });
+    await new Promise((r) => setImmediate(r));
+    server._handleNotification('item/completed', {
+      threadId: 'th-fb', turnId: 'turn-fb',
+      item: { id: 'm1', type: 'agentMessage', phase: 'partial_answer', text: '仅阶段答复' },
+    });
+    server._handleNotification('turn/completed', { threadId: 'th-fb', turnId: 'turn-fb', turn: { status: 'completed' } });
+    const r = await p;
+    assert.equal(r.text, '仅阶段答复');
+    assert.equal(r.errorMsg, '');
+  } finally { server.shutdown(); }
+
+  const gen = { events: [], subscribers: new Set() };
+  genEmit(gen, { type: 'text', itemId: 'a1', text: '甲' });
+  genEmit(gen, { type: 'text', itemId: 'a1', text: '乙' });
+  genEmit(gen, { type: 'text', itemId: 'a2', text: '丙' });
+  genEmit(gen, { type: 'mid-message', itemId: 'm1', text: '问', delivery: 'async' });
+  genEmit(gen, { type: 'mid-message', itemId: 'm1', text: '题', delivery: 'async', questions: [{ title: '问题', options: ['A'] }] });
+  assert.deepEqual(gen.events, [
+    { type: 'text', itemId: 'a1', text: '甲乙' },
+    { type: 'text', itemId: 'a2', text: '丙' },
+    { type: 'mid-message', itemId: 'm1', text: '问', delivery: 'async' },
+    { type: 'mid-message', itemId: 'm1', text: '题', delivery: 'async', questions: [{ title: '问题', options: ['A'] }] },
+  ]);
+});

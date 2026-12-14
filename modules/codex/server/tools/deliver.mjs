@@ -59,6 +59,7 @@ async function steer(ctx, live, sid, message, opts) {
   } catch (e) {
     return { ok: false, reason: 'busy', detail: String(e?.message || e) };
   }
+  try { server.noteSteer?.(sid, ''); } catch {}
   if (opts?.family) noteFamily(live, opts);
   try { genEmit(live, { type: 'relay', sessionId: sid, turnId, text: message, ...(opts?.source ? { source: opts.source } : {}) }); } catch {}
   return { ok: true, how: 'inserted' };

@@ -145,9 +145,45 @@ export async function openThread(id, { fromHistory = false } = {}) {
   noticeSessionSeen(id, 'codex');
   if (!fromHistory) pushHistory(id);
   prewarm();
-  // 在跑的轮已经在缓存里一路收着事件：别拿历史盖掉它
-  if (th.loaded || th.turns.some((x) => x.live)) { restoreFromLast(th.last); loadUsage(); return; }
+  // 在跑的轮已经在缓存里一路收着事件：别拿历史盖掉它；但如果这条线程之前是进页 resumeAll 接上的、还没读过历史前几轮，补读并插在当前轮前面
+  if (th.loaded) { restoreFromLast(th.last); loadUsage(); return; }
+  if (th.turns.some((x) => x.live)) {
+    restoreFromLast(th.last);
+    loadUsage();
+    loadHistoryBeforeLive(id);
+    return;
+  }
   await loadThread(id);
+}
+
+/** 线程已被 resumeAll 提前接上了在跑的最后一轮、但还没载入前面的历史轮：把历史里已完成的轮补在当前轮之前，不动在跑那一轮。 */
+async function loadHistoryBeforeLive(id) {
+  const th = threadOf(id);
+  if (th.loaded || th.loading) return;
+  th.loading = true;
+  try {
+    const [s, h] = await Promise.all([
+      codexApi.session(id),
+      codexApi.turns(id).catch(() => null),
+    ]);
+    if (th.loaded) return;
+    const liveIdx = th.turns.findIndex((x) => x.live);
+    if (liveIdx < 0) return;
+    const liveTurn = th.turns[liveIdx];
+    const raw = Array.isArray(h?.turns) ? [...h.turns].reverse() : [];
+    const merged = mergeHistory(raw, s?.messages || []);
+    const past = merged.filter((t) => t.status !== 'exec' && (!liveTurn.id || t.id !== liveTurn.id));
+    if (past.length) th.turns = [...past, ...th.turns.slice(liveIdx)];
+    th.cursor = h?.nextCursor || null;
+    th.projectId = s?.projectId || th.projectId;
+    th.accountId = s?.accountId || th.accountId;
+    th.last = s?.last || th.last;
+    th.ctx = ctxOf(s?.contextUsage) || th.ctx;
+    th.loaded = true;
+    if ((codex.sessionId || '') === id) { restoreFromLast(th.last); loadUsage(); }
+  } catch {} finally {
+    th.loading = false;
+  }
 }
 
 /** follow：读完若这条线程在跑就接上（attach 自己收尾时重读传 false，免得来回）。 */
