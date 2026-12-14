@@ -9,7 +9,7 @@
 // for inputs the CLI's card-answer admitter would refuse (and for cancel/timeout).
 
 import { readBody } from './body.mjs';
-import { contextFor } from './identity.mjs';
+import { contextFor, INTERNAL_IDENTITY } from './identity.mjs';
 import { claudeSetting } from './claude-settings.mjs';
 
 // 「Claude 提问无人回答时」（设置 questionTimeout，2026-10-20）：多久没人答就让 Claude 自己接着做
@@ -63,6 +63,8 @@ class SessionPending {
     for (const sid of this.keysFor(key)) yield [sid, this.list(sid).filter((e) => visibleTo(e, key)).pop()];
   }
   hasFor(sid, key) { return this.list(sid).some((e) => visibleTo(e, key)); }
+  /** 按卡的 id 找登记的那一条（不分会话）；没有 undefined。 */
+  findByQid(qid) { const k = String(qid || ''); for (const per of this.#m.values()) { const e = per.get(k); if (e) return e; } return undefined; }
 }
 // 登记一张卡时的旁听者（notices.mjs：按会话出「在等你回答」通知）。登记口是函数，免得 questions.mjs 反向 import。
 const setListeners = new Set();
@@ -236,6 +238,13 @@ export async function handleAnswer(req, res, { identify }) {
   if (!entry) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('no pending question for that id');
+    return;
+  }
+  // 只能用户本人在界面上答的卡（登记时带 userOnly：放宽权限、删除会话之类的同意卡，见 runtime/confirm-card.mjs 与 Codex 的同意卡）：
+  // agent 经内部请求（bridge 操作 chat.answer / api.call、会话工具 manage_session 的 answer）来答一律拒，不然一个会话能替用户点头
+  if (req[INTERNAL_IDENTITY] && sessionQuestions.findByQid(qid)?.userOnly) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('这张卡只能用户本人在界面上答');
     return;
   }
   // Bind the answer to the identity whose turn raised the question. The qid is only

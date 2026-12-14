@@ -12,6 +12,7 @@
 //   nhCollab(包)   协作通览的玻璃（块、卡边、「收起」、详情卡、整屏虚化）此刻的样子：components/collab/glass/engine.svelte.js 的原生分支
 //                  每帧量、有变化才发；原生（nh/CollabGL）画玻璃、墨层、投影与虚化，网页只留字和图标。nhVersion() ≥ 3 的包才有
 // 原生 → 网页：window.__nh.cross(dark)：明暗通用壁纸演黄昏 / 黎明到一半，这一刻换图标明暗（同网页版 onthemecross）
+//              window.__nh.resync()：App 回到前台，原生请网页把协作玻璃整包重发一次（旧包没有这一条，网页自己在回前台时也会重发）
 //
 // 别的网页玻璃（账户卡、长按菜单、「更多」、插件卡片）是 backdrop-filter，采不到 WebView 底下的原生画面：
 // 卡片里看到的是没经折射的壁纸。开关在 设置 › 主页（支持的 App 才出现），关掉就回到网页自己画壁纸。
@@ -51,7 +52,12 @@ export function nhRun(on) {
   if (!NH_AVAIL || !lastActive || on === lastRun) return;
   lastRun = on;
   try { S.nhRun(!!on); } catch {}
+  // 重新开始逐帧：停着那段原生画的是离开前的样子，协作玻璃整包重发一次，对齐到现在
+  if (on) for (const f of resyncFns) try { f(); } catch {}
 }
+// 要把协作玻璃整包重发的时刻（原生重新开始逐帧、App 回到前台）：玻璃引擎挂上自己的处理
+const resyncFns = new Set();
+export function onNhResync(fn) { resyncFns.add(fn); return () => resyncFns.delete(fn); }
 export function nhSend(payload) {
   if (!lastActive) return;
   const j = JSON.stringify(payload);
@@ -158,7 +164,10 @@ export function nhHomeShown(on) {
 const crossFns = new Set();
 export function onNhCross(fn) { crossFns.add(fn); return () => crossFns.delete(fn); }
 if (NH_AVAIL && typeof window !== 'undefined') {
-  window.__nh = { cross(dark) { for (const f of crossFns) try { f(!!dark); } catch {} } };
+  window.__nh = {
+    cross(dark) { for (const f of crossFns) try { f(!!dark); } catch {} },
+    resync() { for (const f of resyncFns) try { f(); } catch {} },
+  };
 }
 
 export function nhTheme() { return ui.glassMode === 'B' ? 'light' : 'dark'; }

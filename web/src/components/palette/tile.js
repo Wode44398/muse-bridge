@@ -4,7 +4,7 @@
 // 在哪一种由面板呼出的那一刻定，开着的时候不换：动画途中换材质会闪一下。
 import { glass } from '../collab/glass/engine.svelte.js';
 import { staticRim } from '../collab/glass/rim.js';
-import { materialOf, CARD } from '../collab/glass/materials.js';
+import { materialOf, PALETTE_CARD } from '../collab/glass/materials.js';
 
 const plain = new Set();
 
@@ -19,7 +19,7 @@ export function tile(node, o) {
     const w = node.offsetWidth, h = node.offsetHeight;
     if (!w || !h || !node.isConnected) return;
     const b = node.getBoundingClientRect();
-    rim.sync({ left: b.left, top: b.top, w, h, r: Math.min(CARD.radius, w / 2, h / 2), smooth: 0, edge: materialOf(dark).edge, tag: dark ? 'd' : 'l' });
+    rim.sync({ left: b.left, top: b.top, w, h, r: Math.min(PALETTE_CARD.radius, w / 2, h / 2), smooth: 0, edge: materialOf(dark).edge, tag: dark ? 'd' : 'l' });
   };
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
   ro?.observe(node);

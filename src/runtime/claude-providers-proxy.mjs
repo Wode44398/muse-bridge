@@ -28,7 +28,7 @@ import { KEEPALIVE, withWarm, fetchReconnect, textWithin } from './upstream-conn
 import { emitBridgeEvent } from '../plugins/events.mjs';
 import { ensurePublicKnown } from './model-public-catalog.mjs';
 import { isAutoModel, resolveAuto, applyAutoTarget } from './model-ratings.mjs';
-import { applyParams, pickTarget, keepsBetas, isOfficial, toOpenAI, openAIReasoning, OpenAIStream, fromOpenAI, estimateTokens, estimateInputTokens } from './claude-providers-transform.mjs';
+import { applyParams, pickTarget, keepsBetas, isOfficial, stripBillingHeader, toOpenAI, openAIReasoning, OpenAIStream, fromOpenAI, estimateTokens, estimateInputTokens } from './claude-providers-transform.mjs';
 import { toGemini, fromGemini, GeminiStream, wantsSearch } from './claude-providers-gemini.mjs';
 import {
   claudeSearchPolicy, unifiedSearch, extractClaudeWebSearchQuery, buildAnthropicSearchMessage, buildAnthropicSearchSse,
@@ -330,6 +330,7 @@ async function handle(req, res) {
   const pick = pickTarget(body, provider, model, effort, (name) => resolveSubagentModel(name, owner));
   provider = pick.provider; model = pick.model; effort = pick.effort;
   body = { ...body, model: model.id };
+  if (!isOfficial(provider)) body = stripBillingHeader(body);
   const apiKey = providerKey(provider.id, provider.owner);
   const counting = /count_tokens/.test(sub);
 

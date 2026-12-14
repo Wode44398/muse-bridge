@@ -1318,8 +1318,11 @@ ${body}
       // [PERM_BRIDGE]：换成 bridge 自家工具的审批（mcp_bridge_call + chat.send 发给 Claude），验插件审批策略
       const bridgeArgs = { op: 'chat.send', args: { message: '帮我出 apk' } };
       // [PERM_SESSIONS]：会话协作的开会话（mcp_bridge_sessions action:start），验协作空间的「先问我」
-      const sessArgs = { action: 'start', title: '派个活', prompt: 'p', background: 'b' };
-      const toolCall = promptText.includes('[PERM_SESSIONS]') ? {
+      // [PERM_MANAGE]：管会话里撤不回的那一样（sessions action:manage op:delete），验它不分空间一律上卡、完全放行也不越过
+      const sessArgs = promptText.includes('[PERM_MANAGE]')
+        ? { action: 'manage', op: 'delete', to: 'kid' }
+        : { action: 'start', title: '派个活', prompt: 'p', background: 'b' };
+      const toolCall = promptText.includes('[PERM_SESSIONS]') || promptText.includes('[PERM_MANAGE]') ? {
         sessionUpdate: 'tool_call',
         toolCallId: 'call_cmd_1',
         name: 'mcp_bridge_sessions',

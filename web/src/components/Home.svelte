@@ -90,6 +90,8 @@
       applyClock();
       // 到点换了明暗的话，上面那个 effect 会跟着跑一遍，这里就不重复送了
       if (ui.theme === was && wpDualActive() && dualReady(wpEl)) dusk.sky(wpEl, skyAt(), wantSlot);
+      // 原生壁纸没有壁纸页：天色跟着场景同步走，这里叫它重发一次（天色没变会被去重掉）
+      if (nhOn) nhTick++;
     };
     const id = setInterval(sync, 20000);
     document.addEventListener('visibilitychange', sync);
@@ -527,7 +529,10 @@
     const pill = document.querySelector('.lc-fade .pill');
     const pg = pill && pill.offsetWidth ? { x: pill.offsetLeft, y: pill.offsetTop, w: pill.offsetWidth, h: pill.offsetHeight, r: pill.offsetHeight / 2 } : null;
     // instant：网页这边图标已经是这个明暗了（在分页里换的主题、刚露面）——原生直接落位，不再演一遍黄昏
-    nhSend({ dpr: window.devicePixelRatio || 1, theme: homeVisible && ui.booted ? wantSlot : renderedSlot, instant: renderedSlot === wantSlot, clock: clocked, sky: clocked ? skyAt() : -1,
+    // sky 发数字（0 昼 … 1 夜）+ skyUp（入夜还是天亮）：原生按数字读，发成 skyAt() 那个对象它只会当成「没有天色」
+    const sk = clocked ? skyAt() : null;
+    nhSend({ dpr: window.devicePixelRatio || 1, theme: homeVisible && ui.booted ? wantSlot : renderedSlot, instant: renderedSlot === wantSlot, clock: clocked,
+      sky: sk ? +sk.t.toFixed(4) : -1, skyUp: sk ? sk.up : true,
       parallax: !!spatialActive(homeSlot, curWpId), parallaxAmp: spatial[homeSlot].amp, dock, pill: pg });
   }
 </script>

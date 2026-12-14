@@ -4,12 +4,12 @@
 // 写操作一律走现成路由（/api/chat、/api/codex/stop、/api/codex/thread/*、/api/answer），准入、额度、附件守卫都在路由里。
 
 import { findGenBySession, getLiveGens } from '@bridge/core/runtime/gen.mjs';
-import { sessionQuestions } from '@bridge/core/runtime/questions.mjs';
 import { ID_RE } from '@bridge/core/jsonfile.mjs';
 import * as codexHist from './codex-history.mjs';
 import * as codexProjects from './codex-projects.mjs';
 import { codexGenKey } from './agents/codex/gen.mjs';
 import { ownsThread } from './ownership.mjs';
+import { pendingOfGen, answerPlan } from './pending-cards.mjs';
 
 const LABEL = 'Codex';
 const TERMINAL = new Set(['done', 'error', 'interrupted']);
@@ -28,32 +28,8 @@ function needSid(ctx, kit, v) {
   return s;
 }
 
-// ---- 在等人的卡：从这一轮的事件缓冲里取卡面（选项、预览），待回答表里有的才算 ----
-export function pendingOfGen(ctx, gen) {
-  if (!gen || gen.done || !gen.sessionId) return [];
-  const open = new Set(sessionQuestions.list(gen.sessionId).filter((e) => !e.ownerKey || e.ownerKey === ctx.key).map((e) => String(e.qid)));
-  if (!open.size) return [];
-  const out = [];
-  for (const ev of gen.events) {
-    if (!open.has(String(ev.qid || ''))) continue;
-    if (ev.type === 'perm_request') {
-      out.push({
-        id: ev.qid, sessionId: gen.sessionId, kind: 'approval', tool: ev.tool || ev.preview?.kind || '',
-        title: clip(ev.title || ev.displayName || '', 300),
-        ...(ev.preview?.command ? { command: clip(ev.preview.command, 1000) } : {}),
-        answerWith: `decision: once（允许这一次）${ev.canAlways ? '| always（本会话都允许）' : ''}| deny（拒绝）；或 cancel=true`,
-      });
-    } else if (ev.type === 'question') {
-      out.push({
-        id: ev.qid, sessionId: gen.sessionId, kind: 'question', message: clip(ev.message || '', 2000),
-        questions: (ev.questions || []).map((q) => ({ header: q.header || '', question: q.question || '', multiSelect: !!q.multiSelect, options: (q.options || []).map((o) => o.label).filter(Boolean) })),
-        answerWith: 'answers: 每个问题一项——选项文字（字符串）或 {selected:[…], custom:"…"}；或 cancel=true',
-      });
-    }
-    open.delete(String(ev.qid));
-  }
-  return out;
-}
+// 在等人的卡（卡面、只能用户本人答的过滤、拼答复）在 pending-cards.mjs，协作驱动也用
+export { pendingOfGen, answerPlan };
 
 function partialText(events, max = 2000) {
   let s = '';
@@ -232,12 +208,6 @@ async function wait(ctx, args, env, kit) {
   return { sessionId: sid, status: 'idle', reply: last ? String(last.text || '').trim() : '', note: '这个会话现在没有在跑的轮；reply 是最后一条回答' };
 }
 
-async function stop(ctx, args, env, kit) {
-  const sid = needSid(ctx, kit, args.sessionId);
-  const r = await kit.internalRequest(env.identity, 'POST', '/api/codex/stop', { sessionId: sid });
-  if (r.status !== 200) throw new kit.OpError(r.status === 403 ? 'forbidden' : 'failed', kit.routeError(r));
-  return { sessionId: sid, stopped: true };
-}
 
 async function pending(ctx, args, env, kit) {
   const live = liveMap(ctx);
@@ -245,34 +215,12 @@ async function pending(ctx, args, env, kit) {
   return { pending: [...live.values()].flatMap((g) => pendingOfGen(ctx, g)) };
 }
 
-// 字符串答案：是选项文字就当选中，否则当自定义回答（卡片作答格式同 Claude 的 AskUserQuestion）
-function answerItem(q, a) {
-  if (a && typeof a === 'object' && !Array.isArray(a)) return { selected: (a.selected || []).map(String), ...(a.custom ? { custom: String(a.custom) } : {}) };
-  const opts = (q?.options || []).map((o) => o.label);
-  const list = Array.isArray(a) ? a.map(String) : [String(a ?? '')];
-  const selected = list.filter((s) => opts.includes(s));
-  const custom = list.filter((s) => !opts.includes(s) && s).join('\n');
-  return { selected, ...(custom ? { custom } : {}) };
-}
-
 async function answer(ctx, args, env, kit) {
-  const qid = String(args.id || '');
-  let gen = null, ev = null;
-  for (const g of getLiveGens(keyOf(ctx))) {
-    const hit = pendingOfGen(ctx, g).find((p) => p.id === qid);
-    if (hit) { gen = g; ev = g.events.find((e) => e.qid === qid && (e.type === 'perm_request' || e.type === 'question')); break; }
-  }
-  if (!gen || !ev) throw new kit.OpError('not_found', '这个提问已经答过、超时或不存在', { hint: '用 chat.pending（agent:"codex"）看现在还在等的' });
-  let body;
-  if (args.cancel) body = { qid, cancelled: true };
-  else if (ev.type === 'perm_request') {
-    const d = ['once', 'accept'].includes(args.decision) ? 'once' : args.decision === 'always' ? 'always' : ['deny', 'reject'].includes(args.decision) ? 'deny' : '';
-    if (!d) throw new kit.OpError('bad_args', '审批要给 decision：once / always / deny（或 cancel=true）');
-    body = { qid, decision: d };
-  } else {
-    if (!Array.isArray(args.answers)) throw new kit.OpError('bad_args', '提问要给 answers（每个问题一项），或 cancel=true');
-    body = { qid, answers: (ev.questions || []).map((q, i) => answerItem(q, args.answers[i])) };
-  }
+  const plan = answerPlan(ctx, args);
+  if (plan.code === 'not_found') throw new kit.OpError('not_found', plan.message, { hint: '用 chat.pending（agent:"codex"）看现在还在等的' });
+  if (plan.code) throw new kit.OpError(plan.code, plan.message);
+  const { gen, body } = plan;
+  const qid = body.qid;
   const r = await kit.internalRequest(env.identity, 'POST', '/api/answer', body);
   if (r.status === 404) throw new kit.OpError('not_found', '这个提问已经答过、超时或不存在');
   if (r.status !== 200) throw new kit.OpError(r.status === 403 ? 'forbidden' : 'failed', kit.routeError(r));
@@ -290,4 +238,5 @@ function overview(ctx) {
   return { agent: 'codex', label: LABEL, running, pending: waiting };
 }
 
-export const codexAgentOps = { list, search, read, send, wait, stop, pending, answer, overview };
+export const codexAgentOps = { list, search, read, send, wait, pending, answer, overview };
+// 停下一个会话：bridge 操作 chat.stop 与会话工具 stop_session 都经内核（runtime/session-family/manage.mjs stopSession → 驱动的 stop）

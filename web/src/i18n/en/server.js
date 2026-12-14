@@ -616,6 +616,26 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  '图片长按菜单不再一松手就误选':
+    'Image long-press menu no longer picks an item on release',
+  '① 图片预览里长按弹出菜单后原地松手，菜单会留着等你点，不再误点到手指下面那一项（如「复制路径」）；按住直接滑到某一项再松手照样能选。':
+    '① Long-pressing an image in the preview now keeps the menu open when you lift your finger in place, instead of triggering the item under your finger (such as Copy path); sliding onto an item and releasing still selects it.',
+  '月尘壁纸不再整屏变黑，跟着时间时傍晚清晨慢慢换天色':
+    'Moondust no longer turns all black; dusk and dawn follow the clock gradually',
+  '① 手机主页的月尘壁纸有时整屏变黑、之后一直黑着（底栏和右上胶囊还在）：折叠屏展开合上、或壁纸自动降清晰度时会重建画面缓冲，原生这边拿到的是没清空的旧显存，一个坏值就会被摊满整屏。现在缓冲建好当场清空，逐帧累加的几层也会把坏值换掉，万一还是黑了，几秒内会自己重建恢复。② 开着「跟着时间变化」时，原生壁纸现在会像网页版一样在傍晚和清晨慢慢换天色，不再只在过半那一刻突然切换明暗。':
+    '① The Moondust wallpaper on the phone home screen could turn completely black and stay black (the Dock and the top-right capsule still showing): rebuilding its buffers after folding / unfolding or an automatic quality drop picked up uncleared GPU memory, and one bad value spread over the whole screen. Buffers are now cleared when created, the layers that accumulate frame by frame drop bad values, and if the image still goes black it rebuilds itself within a few seconds. ② With "Follow the time of day" on, the native wallpaper now moves through dusk and dawn gradually like the web version, instead of switching all at once at the halfway point.',
+  '四家会话管理统一：改设置、换号、停下、删改、替它答卡':
+    'Unified session management across all four agents',
+  '① 会话里的 agent 现在能对相关会话（也能写成 agent:会话 id 点名账号下任意会话）做界面上能做的事：改模型、推理强度、权限、账号等设置，停下，改名、归档、删除，压缩上下文、回退，替它回答在等的审批或提问，Claude、Codex、Antigravity、dimensio 四家同一套；② 先只给目标调一次，就能看到它能改什么、现在是什么、能做哪些操作；放宽权限、删除会话会先弹卡问你；③ Codex 会话能在号池的号和模型中心之间换号接着聊；④ bridge 操作新增 sessions.manage，chat.configure 也能改各家专有的设置。':
+    '① An agent in a session can now do to its related sessions (or any session of your account, written as agent:session-id) what you can do from the session\'s page: change the model, reasoning effort, permissions, account and other settings, stop it, rename, archive or delete it, compact or rewind it, and answer an approval or question it is waiting on — the same tools for Claude, Codex, Antigravity and dimensio; ② calling it with just the target lists what it can change, the current values and the actions it supports; loosening permissions or deleting a session asks you on a card first; ③ a Codex session can switch between pool accounts and the model hub and keep going; ④ new bridge operation sessions.manage, and chat.configure now takes each agent\'s own settings.',
+  '协作卡背后的虚化不再留着收不掉，展开收起更顺':
+    'Collaboration cards: no leftover blur, smoother expand and collapse',
+  '① 主页上一叠协作卡收起后，背后那层整屏虚化有时留着收不掉：收起的动画不再只靠画面刷新推进，没人管的虚化 1.5 秒内自动撤掉；回到主页、回到前台时原生壁纸上的卡片会重新对齐一次。② 展开、收起一叠和开合详情卡时，背后虚化的壁纸不再十来帧一秒地跳，动的那一段跟着壁纸每一帧更新，停稳后才回到省电的节奏。③ 卡片在动时不再让月尘壁纸误判「跟不上」而降低清晰度。':
+    '(1) The full-screen blur behind a stack of collaboration cards could stay on the home screen after the stack collapsed: the collapse no longer depends on frame callbacks alone, a leftover blur clears itself within 1.5 s, and cards on the native wallpaper realign when you return to the home screen or to the app. (2) While a stack expands or collapses, or a detail card opens or closes, the blurred wallpaper behind it now updates with every wallpaper frame instead of about ten times a second; the power-saving pace returns once things settle. (3) Card animations no longer make the Moondust wallpaper lower its resolution.',
+  '协作卡改成通知条，展开更跟手、可拖着收回':
+    'Collab cards become notification bars; smoother, draggable expand',
+  '主页的协作卡换了样子和手感：① 没展开时是一条通知条，和 Dock 同高、同圆角，里面两行——目标与工作空间名、眼下最要紧的事与成员的小标志；展开后的详情卡是同一个圆角。② 点开更跟手：手指按上去时详情卡就在背后备好，放手当帧起步，卡从原地往上长，不再飞到屏幕中间；标题是同一行字在变大，正文一节一节出来。③ 详情卡可以按着往下拖着收回，上沿跟着手指走，放手按位置和速度决定收回还是弹回去。④ 一叠展开到一半点收起，会顺着原来的势头转回去。⑤ 高分屏上动的时候玻璃少画一半以上的像素，更省。':
+    'The collaboration cards on Home have a new shape and feel: (1) A collapsed card is now a notification bar with the same height and corner radius as the Dock, showing two lines: the goal with its workspace, and the most urgent item with member marks. The expanded detail card uses the same corner radius. (2) Opening is more responsive: the detail card is prepared while your finger is down and starts moving on the frame you lift, growing upward in place instead of flying to the center; the title scales as one line and the sections appear one after another. (3) Drag the detail card down to collapse it. Its top edge follows your finger, and on release it collapses or springs back depending on position and speed. (4) Collapsing a stack midway through expanding now carries the existing momentum. (5) On high-density screens the glass draws less than half the pixels while moving.',
   '连接器「bridge 操作」档不再能调通用接口':
     'Connectors on Bridge actions can no longer call the generic API',
   '连接器只授了「bridge 操作」时，不能再调通用接口（api.get / api.call / api.routes）：这组接口能以你的身份调任意路由，会越过这一档本来不给的文件与连接器设置；要用请重新连接并勾上「完全访问」。这一档不给的操作也不再先弹一张批准卡。':

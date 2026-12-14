@@ -18,7 +18,9 @@
   // 挂法：通览、背景、详情卡、动效层、菜单与两张表单都是主页根（.home / .dh，整屏不透明底）的直属子级——外面这一层 display: contents、
   // 不产生盒子：块没有 WebGPU 时是磨砂、菜单是液态玻璃，要直接落在主页根这一层上才采得到底下的壁纸。
   //   点一叠（两块以上）       → 展开这一叠（哪一叠展开着记在这里，不存；点背景、「收起」、Esc、系统返回收起）
-  //   点一块                 → 这一块变大成详情卡；点外面、关闭键、Esc、系统返回收回
+  //   点一块                 → 这一块变大成详情卡；点外面、关闭键、Esc、系统返回、按着卡往下拖收回
+  //   手指刚按到一块上       → 详情卡先挂上预备着（arm：几乎全透明、不接事件），放手算点的那一下才开演（GroupDetail 的 go）；
+  //                            没点成（滑走、长按出了菜单、滚动）就悄悄卸掉。预备着的详情不算「详情开着」（下面的 opened）
   //   点详情里的一行          → source.open（这一行长成那一家的分页，返回时收回到这一行、详情还开着）
   //   点规划者空缺的那一行    → 工作组详情，直接到接任那一页
   //   长按 / 右键一块         → menus.js 的 blockMenu：这个组的（打开会话 / 工作组详情 / 归档…）加它所在协作空间的
@@ -45,6 +47,7 @@
   import { prefetchBoard } from './boardCache.js';
   import { setBackground, glassState, nativeShown } from './glass/engine.svelte.js';
   import { materialOf, CARD } from './glass/materials.js';
+  import { calm } from './calm.js';
 
   let { dark = false, wide = false, bottom = null, top = null, source = liveSource, bg = null, veil = null } = $props();
 
@@ -96,8 +99,9 @@
 
   // —— 一叠展开、详情卡、表单与菜单 ——
   let fans = $state({});      // { 工作空间键: true }：展开着的一叠（只管眼前，不存）
-  let detail = $state(null);  // { gid, el, fanned }：正变大成详情的那一块（el = 它的按钮）
+  let detail = $state(null);  // { gid, el, fanned, armed }：正变大成详情的那一块（el = 它的按钮）；armed = 还只是预备着
   let detailRef = $state();
+  const opened = $derived(detail && !detail.armed ? detail : null);   // 详情真开着（预备着的不算）
   let goal = $state(null);    // { ws }：新建目标表单开着（含它离场的那一小段）
   let grp = $state(null);     // { id, page, to }：工作组详情开着
   let menu = $state(null);    // { x, y, title, items }
@@ -115,10 +119,11 @@
 
   const anyFan = $derived(stacks.some((x) => fans[x.sp.id] && x.groups.length > 1));
   function setFan(ws, on) {
+    disarm();
     if (moving() || detail) return;
     if (on) fans[ws] = true; else delete fans[ws];
   }
-  function collapseAll() { if (!moving() && !detail) fans = {}; }
+  function collapseAll() { disarm(); if (!moving() && !detail) fans = {}; }
   // 展开着的那一叠只剩一块、或整叠不在了：记着的清掉（免得它再有两块时自己又展开）。
   // 刚建成目标的那一叠例外（hold）：新的那一块要过一会儿才进视图，这期间先留着
   let hold = { ws: '', until: 0 };
@@ -127,11 +132,31 @@
     for (const k of Object.keys(fans)) if (!live.has(k) && !(k === hold.ws && Date.now() < hold.until)) delete fans[k];
   });
 
+  const fannedAt = (G) => { const st = stacks.find((x) => x.sp.id === G.ws); return !!(st && fans[st.sp.id] && st.groups.length > 1); };
   function grow(G, el) {
-    if (!G || !el || moving() || detail || goal || grp || menu) return;
-    const st = stacks.find((x) => x.sp.id === G.ws);
-    detail = { gid: G.id, el, fanned: !!(st && fans[st.sp.id] && st.groups.length > 1) };
+    if (!G || !el || moving() || goal || grp || menu) return;
+    // 预备着的正是这一块：放手了，开演（同一个任务里当场提交第一帧，不等下一帧）
+    if (detail?.armed && detail.gid === G.id && detailRef) { clearTimeout(armT); detail.armed = false; detailRef.go(); return; }
+    disarm();
+    if (detail) return;
+    detail = { gid: G.id, el, fanned: fannedAt(G), armed: false };
   }
+  // 手指 / 鼠标刚按到一块上：详情卡先挂好、量好终点、玻璃先按动画的尺寸画一遍（都在看不见的地方），放手那一帧就能动。
+  // 不演动效时不预备（点了直接到位）
+  let armT = 0;
+  function arm(G, el) {
+    if (!G || !el || moving() || detail || goal || grp || menu || !onHome || calm()) return;
+    detail = { gid: G.id, el, fanned: fannedAt(G), armed: true };
+  }
+  function disarm() { clearTimeout(armT); if (detail?.armed) detail = null; }
+  $effect(() => {
+    if (!detail?.armed) return;
+    // 放手之后「点」要晚一点才到（触屏的点是手势识别出来的，另一个任务）：等一小会儿还没点成就卸掉；被系统拿去滚动了当场卸
+    const up = () => { clearTimeout(armT); armT = setTimeout(disarm, 400); };
+    addEventListener('pointerup', up, true);
+    addEventListener('pointercancel', disarm, true);
+    return () => { removeEventListener('pointerup', up, true); removeEventListener('pointercancel', disarm, true); clearTimeout(armT); };
+  });
   // 那个项目组没了（别处收尾、归档了）：详情直接撤掉
   $effect(() => { if (detail && !view.groups[detail.gid]) detail = null; });
   const detailG = $derived(detail ? view.groups[detail.gid] : null);
@@ -146,24 +171,27 @@
   // 菜单里的「打开会话」同样经 source.open（i.el 是那一行 / 那一块：分页从它长出、返回时收回到它）
   const menuDeps = { openAgentSession: (o) => source.open(o) };
   function onRowMenu(sid, i) {
+    disarm();
     if (menu || busy()) return;
     const m = rowMenu(view, sid, host, { el: i.el, deps: menuDeps });
     if (m) menu = { x: i.x, y: i.y, ...m };
   }
   function onBlockMenu(gid, i) {
+    disarm();
     if (menu || busy()) return;
     const m = blockMenu(view, gid, menuHost(), { el: i.el, deps: menuDeps });
     if (m) menu = { x: i.x, y: i.y, ...m };
   }
   function onSpaceMenu(ws, i) {
+    disarm();
     if (menu || busy() || !source.on) return;
     const m = spaceMenu(view, ws, host);
     if (m) menu = { x: i.x, y: i.y, ...m };
   }
   // 系统返回：后开的先收——菜单、详情卡、展开着的一叠（两张表单各自管自己的返回）。
   // 详情卡与一叠只在人在主页上时接：从详情里点进分页之后，返回是那一页的事
-  $effect(() => { if (anyFan && onHome && !detail) return pushBackLayer(collapseAll); });
-  $effect(() => { if (detail && onHome) return pushBackLayer(() => detailRef?.close()); });
+  $effect(() => { if (anyFan && onHome && !opened) return pushBackLayer(collapseAll); });
+  $effect(() => { if (opened && onHome) return pushBackLayer(() => detailRef?.close()); });
   $effect(() => { if (menu) return pushBackLayer(() => (menu = null)); });
   // 通览整块不在了（工作组都收尾了、协作被关掉、换了人）：开着的详情、工作组详情与菜单跟着一起卸了，这里把记着的也清掉——
   // 免得通览再出现时它们自己又开出来。新建目标的表单不跟通览走（没有工作组时也要开得出来），协作断开时才收
@@ -180,13 +208,13 @@
   // 详情卡、表单开着（含表单离场的那一小段）时记在 ui.collabSheet 上：主页上浮在最上面的东西（左上的品牌标题）读它让位。
   // 菜单不算（小，压不到）。都没开、组件卸下时是 false。
   $effect(() => {
-    ui.collabSheet = !!(goal || (shown && (grp || detail)));
+    ui.collabSheet = !!(goal || (shown && (grp || opened)));
     return () => { ui.collabSheet = false; };
   });
   // 建成了：那个空间已经有别的目标的话把这一叠展开，新的那一块才看得见
   function created(r) {
     const st = r && stacks.find((x) => x.sp.id === r.ws);
-    if (st && !detail) { hold = { ws: st.sp.id, until: Date.now() + 30000 }; fans[st.sp.id] = true; }
+    if (st && !opened) { hold = { ws: st.sp.id, until: Date.now() + 30000 }; fans[st.sp.id] = true; }
   }
   // 详情卡上面盖着别的（分页、表单、菜单）：这时 Esc 与点外面都不收详情
   const covered = $derived(!onHome || !!goal || !!grp || !!menu);
@@ -225,18 +253,18 @@
 {#if shown || goal}
   <!-- nhg：玻璃、墨层、投影、整屏虚化由原生画（glass/engine.svelte.js 的原生分支），网页这边那几层都不画（各组件的 :global(.nhg …) 规则） -->
   <div class="collab-home collab-ink" class:dark class:nhg={glassState.native} bind:this={wrap}
-    style:--nc-r={CARD.radius + 'px'} style:--r0={CARD.radius + 'px'}
+    style:--nc-r={CARD.radius + 'px'} style:--r0={CARD.radius + 'px'} style:--nc-h={CARD.barH + 'px'}
     style:--ink-top={mat.inkTop} style:--ink-knee={pct(mat.inkKnee)} style:--ink-knee-a={mat.inkKneeA} style:--ink-bot={mat.inkBot}
     style:--ink-knee-l={pct(mat.inkKneeL)} style:--ink-knee-al={mat.inkKneeAL}
     style:--drop-a={mat.dropA} style:--drop-y={mat.dropY + 'px'} style:--drop-b={(mat.dropR * 0.8454).toFixed(1) + 'px'}>
     {#if shown}
-    <FanBackdrop on={anyFan} {dark} quiet={!homeVisible} blocked={covered || !!detail} onclose={collapseAll} />
-    <Overview {view} {stacks} now={source.now} {dark} {wide} top={ovTop} bottom={ovBottom} quiet={!homeVisible} {fans} hiddenG={detail?.gid || ''}
-      onfan={setFan} ongrow={grow} onblockmenu={onBlockMenu} onspacemenu={onSpaceMenu} />
+    <FanBackdrop on={anyFan} {dark} quiet={!homeVisible} blocked={covered || !!opened} onclose={collapseAll} />
+    <Overview {view} {stacks} now={source.now} {dark} {wide} top={ovTop} bottom={ovBottom} quiet={!homeVisible} {fans} hiddenG={opened?.gid || ''}
+      onfan={setFan} ongrow={grow} onarm={arm} onblockmenu={onBlockMenu} onspacemenu={onSpaceMenu} />
     {#if detail && detailG}
       {#key detail.gid}
         <GroupDetail bind:this={detailRef} {view} G={detailG} wsName={detailWs} now={source.now} {dark} {wide} top={ovTop} bottom={ovBottom}
-          from={detail.el} fanned={detail.fanned} blocked={covered} quiet={!homeVisible} board={source.board || null} boardRev={source.boardRev?.(detail.gid) || 0}
+          from={detail.el} fanned={detail.fanned} armed={detail.armed} blocked={covered} quiet={!homeVisible} board={source.board || null} boardRev={source.boardRev?.(detail.gid) || 0}
           pendingSid={source.opening?.sid || ''} onopen={openRow} onmenu={onRowMenu} onblockmenu={onBlockMenu}
           onboard={(gid) => host.openGroup(gid)} onclosed={() => (detail = null)} />
       {/key}

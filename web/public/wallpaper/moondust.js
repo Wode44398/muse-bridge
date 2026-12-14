@@ -320,9 +320,15 @@ float mist(vec3 p){
 }
 `;
 
+/* mdFin(v, f)：v 里有 NaN / 无穷大（或离半精度上限 65504 不远了）就换成 f。
+   用在逐帧累加的缓冲（底片平滑、光层、拖影、流体）和泛光的取亮那一步：累加缓冲里一旦留下一个坏值，以后每帧都混着它，
+   再经泛光逐级缩小又放大，会把一个坏像素摊成整屏一片黑，而且以后一直黑。
+   判据写成「每个分量的绝对值都小于 6e4」：NaN、无穷大的比较一律为假，就落到 f 上；不用 isnan，有的驱动按「不会有 NaN」把它优化掉 */
 const FS_HEAD = `#version 300 es
 precision highp float;
 precision highp int;
+vec4 mdFin(vec4 v, vec4 f){ return all(lessThan(abs(v), vec4(6e4))) ? v : f; }
+vec3 mdFin(vec3 v, vec3 f){ return all(lessThan(abs(v), vec3(6e4))) ? v : f; }
 `;
 const VS_QUAD = `#version 300 es
 in vec2 aPos;
@@ -749,7 +755,8 @@ void main(){
   vec2 uv = gl_FragCoord.xy/uOutRes;
   vec2 o = uSrcTexel;
   // 半分辨率目标的一个像素正对原图 2×2 个像素的公共角：在这里取一次双线性就是它们的平均（原来分四次取、每次合成都要读五张纹理）
-  vec3 c = f(uv);
+  // 坏值在这里就换成 0：泛光后面要逐级缩小再放大，一个坏像素进去出来就是整屏
+  vec3 c = mdFin(f(uv), vec3(0.0));
   float br = max(c.r, max(c.g, c.b));
   float rq = clamp(br - uThresh + uKnee, 0.0, 2.0*uKnee);
   rq = rq*rq/(4.0*uKnee + 1e-4);
@@ -840,6 +847,7 @@ void main(){
   else if (uDbg > 2.5) c = texture(uMed, uv).rgb;                              // 只看介质
   else if (uDbg > 1.5) c = vec3(0.5) + vec3(texture(uFluidDbg, uv).xy, 0.0)*0.08; // 只看流速
   else if (uDbg > 0.5) c = texture(uVol, (uv - 0.5)/uOS + 0.5).rgb*4.0;         // 只看体积光
+  c = mdFin(c, vec3(0.0));   // 这一帧哪儿算坏了，只坏那一个像素一帧
   c *= uExposure;
   vec2 q = uv - 0.5;
   c *= 1.0 - uVignette*dot(q, q)*2.0;
@@ -1686,8 +1694,8 @@ uniform float uHasFluid; // 流场在不在动
 out vec4 fragColor;
 void main(){
   vec2 uv = gl_FragCoord.xy/uOutRes;
-  vec4 cur = texture(uCur, uv);
-  vec4 prev = texture(uPrev, uv);
+  vec4 cur = mdFin(texture(uCur, uv), vec4(0.0));
+  vec4 prev = mdFin(texture(uPrev, uv), cur);   // 拖影是逐帧累加的：上一帧的坏值不许带下去
   float keep = step(uThresh, dot(prev.rgb, vec3(0.299, 0.587, 0.114)));
   vec4 after = max(cur, prev*(uDamp*keep));
   // 镜头快移时近处水面颗粒拖成一排排点，所以压拖影；但指针划过、液体被搅动的地方照旧留：
@@ -1709,8 +1717,8 @@ out vec4 fragColor;
 void main(){
   vec2 uv = gl_FragCoord.xy/uOutRes;
   vec3 v = texture(uVol, uv).rgb;
-  vec4 cur = vec4(texture(uCur, uv).rgb + v, dot(v, vec3(0.2126, 0.7152, 0.0722)));
-  fragColor = mix(texture(uPrev, uv), cur, uK);
+  vec4 cur = mdFin(vec4(texture(uCur, uv).rgb + v, dot(v, vec3(0.2126, 0.7152, 0.0722))), vec4(0.0));
+  fragColor = mix(mdFin(texture(uPrev, uv), cur), cur, uK);   // 混合比是 1 也洗不掉 NaN（NaN × 0 还是 NaN），要先换掉
 }
 `;
 
@@ -1723,7 +1731,8 @@ uniform float uK;
 out vec4 fragColor;
 void main(){
   vec2 uv = gl_FragCoord.xy/uOutRes;
-  fragColor = mix(texture(uPrev, uv), texture(uCur, uv), uK);
+  vec4 c = mdFin(texture(uCur, uv), vec4(0.0));
+  fragColor = mix(mdFin(texture(uPrev, uv), c), c, uK);
 }
 `;
 
@@ -1801,7 +1810,7 @@ uniform float dt;
 uniform float dissipation;
 void main(){
   vec2 coord = vUv - dt*texture(uVelocity, vUv).xy*texelSize;
-  fragColor = dissipation*texture(uSource, coord);
+  fragColor = mdFin(dissipation*texture(uSource, coord), vec4(0.0));
   fragColor.a = 1.0;
 }
 `;
@@ -1824,7 +1833,7 @@ void main(){
   float d = segmentDistance(vUv, prevPoint, point);
   vec3 splat = exp(-(d*d)/max(radius, 1e-6))*color;
   vec3 base = texture(uTarget, vUv).xyz;
-  fragColor = vec4(base + splat, 1.0);
+  fragColor = vec4(mdFin(base + splat, vec3(0.0)), 1.0);
 }
 `;
 const FS_FL_CURL = FL_HEAD + `
@@ -1854,7 +1863,7 @@ void main(){
   force *= curl*C;
   force.y *= -1.0;
   vec2 vel = texture(uVelocity, vUv).xy;
-  fragColor = vec4(vel + force*dt, 0.0, 1.0);
+  fragColor = mdFin(vec4(vel + force*dt, 0.0, 1.0), vec4(0.0, 0.0, 0.0, 1.0));
 }
 `;
 const FS_FL_DIV = FL_HEAD + `
@@ -1877,7 +1886,7 @@ const FS_FL_CLEAR = FL_HEAD + `
 uniform sampler2D uTexture;
 uniform float value;
 void main(){
-  fragColor = value*texture(uTexture, vUv);
+  fragColor = mdFin(value*texture(uTexture, vUv), vec4(0.0));
 }
 `;
 const FS_FL_PRES = FL_HEAD + `
@@ -1890,7 +1899,7 @@ void main(){
   float B = texture(uPressure, vB).x;
   float divergence = texture(uDivergence, vUv).x;
   float pressure = (L + R + B + T - divergence)*0.25;
-  fragColor = vec4(pressure, 0.0, 0.0, 1.0);
+  fragColor = mdFin(vec4(pressure, 0.0, 0.0, 1.0), vec4(0.0, 0.0, 0.0, 1.0));
 }
 `;
 const FS_FL_GRAD = FL_HEAD + `
@@ -1903,7 +1912,7 @@ void main(){
   float B = texture(uPressure, vB).x;
   vec2 velocity = texture(uVelocity, vUv).xy;
   velocity.xy -= vec2(R - L, T - B);
-  fragColor = vec4(velocity, 0.0, 1.0);
+  fragColor = mdFin(vec4(velocity, 0.0, 1.0), vec4(0.0, 0.0, 0.0, 1.0));
 }
 `;
 
@@ -2436,6 +2445,7 @@ function create(canvas, opt = {}) {
   // 沿「上一个位置 → 现在位置」这一段往流场里注入速度。坐标是画面里的 CSS 像素，y 向下
   function fluidSplat(x, y, dx, dy, radius, px, py) {
     if (!FLD) return;
+    if (![x, y, dx, dy, radius, px, py].every(Number.isFinite)) return;   // 坏数注进流场会随压力求解铺满整张
     const r = radius / 200;
     gl.disable(gl.BLEND);
     pass(FLP.splat, FLD.vel.write, {

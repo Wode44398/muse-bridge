@@ -120,8 +120,9 @@ test('清单预算：六组都挂上后中枢总量仍压在 8000 以内，大�
   for (const k of ['url', 'base', 'abort', 'auto_fix', 'enabled', 'merge_method']) assert.ok(pr.inputSchema.properties[k], `pr 缺参数 ${k}`);
   assert.deepEqual(pr.inputSchema.required, ['action']);
   const sess = tools.find((t) => t.name === 'sessions');
-  assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss', 'configure', 'stop']);
-  for (const k of ['title', 'prompt', 'background', 'initiation', 'project', 'name', 'model', 'effort', 'to', 'message', 'task_id']) assert.ok(sess.inputSchema.properties[k], `sessions 缺参数 ${k}`);
+  assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss', 'configure', 'stop', 'manage']);
+  // manage_session 自己的 action 在合并工具里写作 op（catalog.mjs renames）
+  for (const k of ['title', 'prompt', 'background', 'initiation', 'project', 'name', 'model', 'effort', 'to', 'message', 'task_id', 'settings', 'op', 'decision', 'answers']) assert.ok(sess.inputSchema.properties[k], `sessions 缺参数 ${k}`);
   assert.deepEqual(tools.find((t) => t.name === 'project_memory').inputSchema.properties.action.enum, ['read', 'write', 'delete']);
   for (const n of names) assert.match(n, /^[a-z0-9_]+$/, n);
   const total = tools.reduce((a, t) => a + cost(t), 0);
@@ -196,9 +197,12 @@ test('审批口径：只看 / 只问的免卡；开会话、发消息、动手�
   for (const a of ['read', 'write', 'delete']) assert.equal(allow('project_memory', { action: a }), true, a);
   for (const a of ['list', 'read', 'scan']) assert.equal(allow('phone_files', { action: a }), true, a);
   for (const a of ['write', 'delete', '']) assert.equal(allow('phone_files', { action: a }), false, a);
-  // 改自己开的子会话的设置、停下它：只动自己派出去的活，不是开会话发消息，免卡（12-13）
-  for (const a of ['list', 'read', 'dismiss', 'configure', 'stop']) assert.equal(allow('sessions', { action: a }), true, a);
+  // 改设置、停下这一轮、管会话里撤得回的：和用户在界面上点一样，免卡；彻底删除、改权限类设置要用户点头
+  for (const a of ['list', 'read', 'dismiss', 'configure', 'stop', 'manage']) assert.equal(allow('sessions', { action: a }), true, a);
   for (const a of ['start', 'send', 'nuke', '']) assert.equal(allow('sessions', { action: a }), false, a);
+  assert.equal(allow('sessions', { action: 'manage', op: 'delete' }), false);
+  assert.equal(allow('sessions', { action: 'configure', settings: { permission_mode: 'bypass' } }), false);
+  assert.equal(allow('sessions', { action: 'configure', permission_mode: 'plan' }), false);
   for (const a of ['image', 'video', 'speech', 'music', 'result', 'models']) assert.equal(allow('media', { action: a }), true, a);
   for (const a of ['view', 'open', 'toast']) assert.equal(allow('ui', { action: a }), true, a);
   // 标题里带工具名不算

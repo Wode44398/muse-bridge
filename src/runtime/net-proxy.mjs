@@ -47,14 +47,27 @@ import { EnvHttpProxyAgent, Agent, setGlobalDispatcher, ProxyAgent } from 'undic
 import { KEEPALIVE, KEEPALIVE_LONG_IDLE, withWarm, retireDispatcher } from './upstream-conn.mjs';
 
 // 进程内 fetch 的全局出口：连接池调大空闲保留时间 + 模型上游保温（upstream-conn.mjs）。换出口时把旧的收掉。
-let currentGlobal = null, currentPlain = null, currentLongIdle = null;
+let currentGlobal = null, currentPlain = null, currentLongIdle = null, currentMake = null;
 /** 当前出口不带保温的那一层（同一个连接池）：订阅号上游代理用它——那条路 bridge 不许另发自己的请求，心跳也算。 */
 export const plainDispatcher = () => currentPlain;
 /** 同一出口、不保温、空闲连接留 3 分钟的另一个连接池（KEEPALIVE_LONG_IDLE）：给对端空闲回收很久、又不许发心跳的上游。 */
 export const longIdleDispatcher = () => currentLongIdle;
+/**
+ * 把长空闲连接池整个换新（同一出口），返回新池；旧池里空闲的连接随之关掉，在途的请求照常跑完。
+ * 给「请求发出去后对端一声不吭」用：连接在代理那头已经断了却没回断开，留在池里的同批连接多半也一样，不能再借。
+ * 出口还没装好时回 null。
+ */
+export function renewLongIdleDispatcher() {
+  if (!currentMake) return null;
+  const prev = currentLongIdle;
+  currentLongIdle = currentMake(KEEPALIVE_LONG_IDLE);
+  retireDispatcher(prev);
+  return currentLongIdle;
+}
 // make(连接池参数) → 新连接池：长空闲那份要和全局出口走同一条代理，所以两份按同一个造法各造一个
 function installGlobal(make) {
   const prev = currentGlobal, prevLong = currentLongIdle;
+  currentMake = make;
   const agent = make(KEEPALIVE);
   currentPlain = agent;
   currentLongIdle = make(KEEPALIVE_LONG_IDLE);

@@ -190,6 +190,7 @@ const VERBS: Record<string, Verbs> = {
   ListSessions: () => [t("正在查看相关会话"), t("查看了相关会话"), t("未能查看相关会话")],
   ReadSession: () => [t("正在读会话回复"), t("读了会话回复"), t("未能读会话回复")],
   StopSession: () => [t("正在停下讨论串"), t("停下了讨论串"), t("未能停下讨论串")],
+  ManageSession: () => [t("正在管理会话"), t("管理了会话"), t("未能管理会话")],
   MarkResolved: () => [t("正在标记已解决"), t("标记了已解决"), t("未能标记已解决")],
   ProjectMemoryRead: () => [t("正在读项目记忆"), t("读了项目记忆"), t("未能读项目记忆")],
   ProjectMemoryWrite: () => [t("正在写项目记忆"), t("写了项目记忆"), t("未能写项目记忆")],

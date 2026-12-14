@@ -93,7 +93,7 @@ export const clipLine = clip;
 // 文案照原工具来（pr + action:"status" → pr_status、sessions + action:"start" → start_session）
 const FAMILY_PREFIX = Object.freeze({ pr: 'pr_', project_memory: 'project_memory_', phone_files: 'phone_', media: 'media_', ui: 'ui_' });
 const FAMILY_ACTIONS = Object.freeze({
-  sessions: Object.freeze({ start: 'start_session', send: 'send_message', list: 'list_sessions', read: 'read_session', dismiss: 'dismiss_task', configure: 'configure_session', stop: 'stop_session' }),
+  sessions: Object.freeze({ start: 'start_session', send: 'send_message', list: 'list_sessions', read: 'read_session', dismiss: 'dismiss_task', configure: 'configure_session', stop: 'stop_session', manage: 'manage_session' }),
 });
 export function bridgeMemberId(id, a = {}) {
   const act = String(a?.action || '').trim().toLowerCase();
@@ -226,9 +226,25 @@ function bridgeToolMetaOf(id, a = {}) {
   if (id === 'list_sessions') return mk('other', 'checklist', t('查看相关会话'), '');
   if (id === 'read_session') return mk('read', 'description', t('读取会话汇报'), clip(a.to));
   if (id === 'dismiss_task') return mk('other', 'close', t('撤回会话卡片'), clip(a.task_id));
-  // 12-13：管自己开的子会话——改它之后用的模型 / 思考档（不重开），或停下它这一轮
-  if (id === 'configure_session') return mk('other', 'tune', t('改子会话设置'), clip(a.to), { detail: clip([a.to, a.model, a.effort].filter(Boolean).join(' · '), 300), note: t('改它之后用的模型或思考档，不重开、不发消息') });
-  if (id === 'stop_session') return mk('other', 'stop_circle', t('停下子会话'), clip(a.to), { note: t('停下它正在跑的这一轮，已经改的东西留在原处') });
+  // 管会话：改它之后怎么跑（模型、思考档、权限……，不重开）；只给 to = 查看它能改什么；停下这一轮；
+  // 生命周期操作（合并工具里 manage 自己的 action 叫 op，同 modules/agy/server/mcp/catalog.mjs）
+  if (id === 'configure_session') {
+    const st = a.settings && typeof a.settings === 'object' ? Object.entries(a.settings).map(([k, v]) => `${k}=${v}`) : [];
+    const parts = [a.model, a.effort, ...st].filter(Boolean);
+    if (!parts.length) return mk('read', 'info', t('查看会话能改什么'), clip(a.to));
+    return mk('other', 'tune', t('改会话设置'), clip(a.to), { detail: clip([a.to, ...parts].join(' · '), 300), note: t('改它之后怎么跑（模型、思考档、权限等），不重开、不发消息') });
+  }
+  if (id === 'stop_session') return mk('other', 'stop_circle', t('停下会话'), clip(a.to), { note: t('停下它正在跑的这一轮，已经改的东西留在原处') });
+  if (id === 'manage_session') {
+    const op = String(a.op || a.action || 'info').trim().toLowerCase();
+    if (op === 'info' || op === 'manage') return mk('read', 'info', t('查看会话'), clip(a.to));
+    const M = {
+      rename: ['edit', t('给会话改名')], archive: ['inventory_2', t('归档会话')], unarchive: ['unarchive', t('取消归档会话')],
+      delete: ['delete', t('删除会话')], compact: ['compress', t('压缩会话上下文')], fork: ['call_split', t('分叉会话')],
+      rewind: ['undo', t('回退会话对话')], answer: ['how_to_reg', t('替会话答卡')],
+    }[op] || ['settings', t('管理会话')];
+    return mk('other', M[0], M[1], clip(a.to), op === 'delete' ? { note: t('删除后撤不回，会先问你') } : {});
+  }
   // 手机操控：一个工具，按 action 说人话
   if (id === 'phone_control') {
     const dev = a.device ? ` @${clip(a.device, 30)}` : '';

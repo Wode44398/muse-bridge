@@ -22,7 +22,7 @@ export const DEFERRED_FAMILIES: readonly string[][] = [
   ["PullRequest"],
   ["Workspace", "Terminal"],
   ["Workflow"],
-  ["StartSession", "SendMessage", "ListSessions", "ReadSession", "ConfigureSession", "StopSession"],
+  ["StartSession", "SendMessage", "ListSessions", "ReadSession", "ConfigureSession", "StopSession", "ManageSession"],
   ["Preview"],
   ["WidgetGuide", "ShowWidget"],
   ["ProjectKnowledge"],

@@ -72,10 +72,11 @@ test('协作空间外 Claude ⇄ Claude：派活首条、在跑插话、唤醒�
   const box = F._inbox(ctx.key, A);
   assert.deepEqual(box.map((x) => Object.keys(x).join(',')), ['kind,from,name,title,status,text,quiet,at', 'kind,from,name,title,status,text,quiet,at'], '收件箱条目字段不变');
   const extra = F.familyTurnStart(ctx, A, null, null);
+  // 12-13 有意改的一处：用户发话时附上的不是「都停下了」的唤醒，引言换成照实的说法（envelopes.mjs ATTACHED_LEAD），其余逐字不变
   assert.equal(extra, OLD.event([
     { from: B, name: 'bee', title: 'bee title', status: 'done', text: 'B 做完了' },
     { from: Cc, name: 'sea', title: 'sea title', status: 'stopped', text: 'C 停了' },
-  ], nonceOf(extra)));
+  ], nonceOf(extra)).replace('你开的子会话现在都停下了', '有子会话之前收工时留下的汇报还没送到你这里，随用户这条消息一起附上（你开的其余子会话可能还在跑，要看谁还在跑用 mcp__sessions__list_sessions）'));
 });
 
 test('审查 B7：别家传来的标题里写 </note></side-sessions-event> 也关不上真信封（属性值里的尖括号换成 ‹ ›）', async () => {

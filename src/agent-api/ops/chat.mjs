@@ -15,8 +15,11 @@ import { moduleAgentOps } from '../../modules/registry.mjs';
 import { sessionCaller, isSelf, sendFromSession, beginOpen, attachOpen, finishOpen, failOpen } from './chat-collab.mjs';
 import { calledFromSession, unboundSendMode } from '../caller-origin.mjs';
 import { neutralizeExternal } from '../../runtime/session-family/envelopes.mjs';
-import { configureSession } from '../../runtime/session-family/control.mjs';
-import { getDriver } from '../../collab/drivers.mjs';
+import { configureSession, stopSession, manageSession, describeText, configureText, manageText } from '../../runtime/session-family/manage.mjs';
+import { getDriver, labelOf } from '../../collab/drivers.mjs';
+import { pendingOf, answerCard } from '../../runtime/claude-pending.mjs';
+import { confirmInSession } from '../../runtime/confirm-card.mjs';
+import { BRIDGE_CALL_TOOL } from './chat-collab.mjs';
 
 defineGroup('projects', '项目', 'Claude 的项目（每个项目一个工作目录）。');
 defineGroup('sessions', '会话', 'Claude 会话的列表、搜索与读取。');
@@ -59,33 +62,8 @@ function partialText(events, max = 2000) {
   return s.length > max ? '…' + s.slice(-max) : s;
 }
 
-// 这个会话里在等人回答的提问 / 审批（只看调用者自己的）。详情从那一轮的帧里补（选项、要批的工具与入参预览）。
-export function pendingOf(ctx, sid) {
-  const entries = sessionQuestions.list(sid).filter((e) => (e.ownerKey ? e.ownerKey === ctx.key : ctx.key === 'admin'));
-  if (!entries.length) return [];
-  const g = findGenBySession(ctx.key, sid);
-  const frames = new Map();
-  for (const ev of g ? g.events : []) if (ev.qid && (ev.type === 'question' || ev.type === 'perm_request' || ev.type === 'plan_request' || ev.type === 'refusal_prompt')) frames.set(ev.qid, ev);
-  return entries.map((e) => {
-    const f = frames.get(e.qid) || {};
-    const base = { id: e.qid, sessionId: sid, since: e.ts || 0 };
-    if (f.type === 'perm_request' || e.kind === 'permission') {
-      return { ...base, kind: 'approval', tool: f.tool || '', title: f.title || (e.questions?.[0]?.question || ''), description: f.description || '', preview: f.preview ?? null, reason: f.reason || '', canAlways: !!f.canAlways, canAuto: !!f.canAuto, answerWith: 'decision: once | always | auto | deny（deny 可带 feedback）' };
-    }
-    if (f.type === 'plan_request' || e.kind === 'plan') {
-      return { ...base, kind: 'plan', plan: clip(f.plan || '', 20000), answerWith: 'decision: accept（可带 mode）| reject | revise（带 feedback）' };
-    }
-    if (f.type === 'refusal_prompt' || e.kind === 'refusal') {
-      return { ...base, kind: 'paused', question: e.questions?.[0]?.question || '', answerWith: 'choice: retry_fallback | edit_prompt' };
-    }
-    const qs = Array.isArray(f.questions) ? f.questions : (e.questions || []);
-    return {
-      ...base, kind: 'question',
-      questions: qs.map((q) => ({ header: q.header || '', question: q.question || '', multiSelect: !!q.multiSelect, options: (q.options || []).map((o) => (typeof o === 'string' ? o : o.label)).filter(Boolean) })),
-      answerWith: 'answers: 每个问题一项——选项文字（字符串）或 {selected:[…], custom:"…"}',
-    };
-  });
-}
+// 在等人回答的卡：实现在 runtime/claude-pending.mjs（会话管理的 answer 也用），这里转导出给 overview / chat-collab
+export { pendingOf };
 
 // 一轮的结果。g = gen；没有 gen（太久以前跑的、服务重启过）返回 null。
 export function turnResult(ctx, sid, g) {
@@ -331,7 +309,7 @@ defineOp({
         turnResult, pendingOf,
         stopFallback: (agent, sessionId) => (agent === 'claude'
           ? internalRequest(env.identity, 'POST', '/api/stop', { sessionId })
-          : viaAgent(ctx, { agent, sessionId }, env, 'stop')),
+          : stopSession(ctx, agent, sessionId)),
       });
     }
     // 认不出是哪个会话（12-06 审查第 7 条，见 caller-origin.mjs unboundSendMode）：Claude 会话里调却拿不到会话 id → 拒；
@@ -442,9 +420,45 @@ defineOp({
   },
 });
 
+// —— 管会话的几个操作共用：会话 id 的格式、那一家有没有这个会话、要用户点头时怎么问 ——
+const ANY_SID_RE = /^[A-Za-z0-9_-]{8,100}$/;
+const OP_REFS = { send: 'chat.send', configure: 'chat.configure', stop: 'chat.stop', manage: 'sessions.manage' };
+function needAnySid(v) {
+  const sid = String(v || '').trim();
+  if (!ANY_SID_RE.test(sid)) throw new OpError('bad_args', 'sessionId 格式不对', { hint: '会话 id 来自 sessions.list / chat.send 的返回' });
+  return sid;
+}
+// 那一家明确说没有这个会话才拦（答不上来照常往下走，5 秒为限）
+async function mustExist(ctx, agent, sid) {
+  const d = agent === 'claude' ? getDriver('claude') : getDriver(agent);
+  if (!d || typeof d.exists !== 'function') return;
+  let had;
+  try { had = await Promise.race([Promise.resolve(d.exists(ctx, sid)), sleep(5000).then(() => undefined)]); } catch { had = undefined; }
+  if (had === false) throw new OpError('not_found', agent === 'claude' ? '这个账号下没有这个会话' : `${labelOf(agent)} 那边没有这个会话`, { hint: '会话 id 来自 sessions.list / chat.send 的返回；agent 填对那一家' });
+}
+// 放宽权限、不可撤回的操作要用户点头：外部调用方（HTTP / agent 密钥）就是用户本人；Claude 会话里调弹问答卡（审批卡批过这一次就不再问）；
+// 别家会话里调让它改用自己的会话工具（它们在工具中枢的审批层问用户）
+// 认不出是哪个会话、却是从会话里来的（工具没带会话 id、dimensio 没带会话头）：按不同意算，不替用户点头；主机密钥是既定的信任对象
+function consentFor(ctx, env) {
+  const caller = sessionCaller(ctx, env);
+  if (!caller) {
+    if (calledFromSession(env) && env.instance !== 'host') return { confirm: async () => false, who: '会话', unbound: true };
+    return { confirm: async () => true, who: '外部调用' };
+  }
+  if (caller.agent === 'claude') return { confirm: (question, detail) => confirmInSession(ctx, caller.gen, { question, detail, toolUseId: env.toolUseId || '', toolName: BRIDGE_CALL_TOOL, userOnly: true }), who: 'Claude' };
+  return { confirm: async () => false, who: labelOf(caller.agent), viaTools: true };
+}
+const CODE_OF = { unsupported: 'unavailable', bad_args: 'bad_args', not_found: 'not_found', forbidden: 'forbidden' };
+function failOf(r, consent) {
+  const reason = r.code === 'declined' && consent.viaTools ? `${r.reason.replace(/。?$/, '。')}从 ${consent.who} 会话里做这一步请改用会话工具 configure_session / manage_session（会先问用户）。`
+    : r.code === 'declined' && consent.unbound ? `${r.reason.replace(/。?$/, '。')}这次调用认不出是哪个会话发的，没法问用户；请改用会话工具 configure_session / manage_session。`
+    : r.reason;
+  return new OpError(CODE_OF[r.code] || 'failed', reason);
+}
+
 defineOp({
   name: 'chat.stop', title: '停止一个会话正在跑的轮',
-  desc: '默认只打断当前作答（还有后台任务时它们继续跑）；all=true 连后台任务一起停。agent:"agy" 停 Antigravity 的对话（排着的消息退回，不再接着发）。',
+  desc: 'Claude 会话：默认只打断当前作答（还有后台任务时它们继续跑），all=true 连后台任务一起停。别家（agent 填 agy / codex / dimensio）：停下它正在跑的这一轮（同会话工具 stop_session）。',
   access: 'write', need: ['agent:claude'], needFor: needAgent,
   params: {
     agent: AGENT_PARAM,
@@ -452,7 +466,13 @@ defineOp({
     all: { type: 'boolean', default: false, desc: '连后台任务一起停' },
   },
   handler: async (ctx, args, env) => {
-    if (otherAgent(args)) return viaAgent(ctx, args, env, 'stop');
+    if (otherAgent(args)) {
+      const sid = needAnySid(args.sessionId);
+      await mustExist(ctx, args.agent, sid);
+      const r = await stopSession(ctx, args.agent, sid);
+      if (!r.ok) throw new OpError('failed', r.reason);
+      return { sessionId: sid, agent: args.agent, stopped: true, wasRunning: r.wasRunning };
+    }
     const sid = needSid(args.sessionId);
     const r = await internalRequest(env.identity, 'POST', '/api/stop', { sessionId: sid, ...(args.all ? { release: true } : {}) });
     if (r.status !== 200) throw new OpError('failed', routeError(r));
@@ -461,16 +481,15 @@ defineOp({
   },
 });
 
-// 12-13：不发消息、不重开改一个会话的模型 / 推理强度（以前只有「下一条消息带上」，从会话里给别的会话发消息时还不收这两项）
 defineOp({
-  name: 'chat.configure', title: '改一个会话的模型 / 推理强度',
+  name: 'chat.configure', title: '改一个会话的设置（模型、推理强度、权限、账号…）',
   desc: [
-    '不发消息、不重开，改一个会话之后用的模型与推理强度（Claude 会话还能开关 Ultracode、改速度档）：它正在跑就在这一轮里当场换（status=live），',
-    '否则它下一轮开跑时生效（status=next）；界面上那个会话的模型选择器跟着变。只给要改的项，model / effort 写 "default" = 回到默认。',
-    'Claude：model 填 chat.models 里的 id（或 custom:<服务>:<型号>），effort = low / medium / high / xhigh / max（自定义模型用它自己的档位）；',
-    'model 也可以写 auto:top / auto:hard / auto:normal / auto:light，按调用策略落到具体模型与档位。',
-    'agent 填别家（codex / agy / dimensio）时 model / effort 用那一家自己的写法（collab.agents 列出），那一家还不支持时报 unavailable。',
-    '能改你账号下任何一个会话，包括调用方自己这个会话；在 bridge 的会话里改自己开的子会话，用会话工具 configure_session 更顺手（按 name 找、结果说清什么时候生效）。',
+    '不发消息、不重开，改一个会话之后怎么跑：model / effort 四家都有；各家另有的设置写进 settings（Claude：ultracode、speed、permission_mode、output_style；',
+    'Codex：permission_mode、speed、account（号池里的号或 hub = 模型中心，只能空闲时换）；Antigravity：permission_mode；dimensio：permission_mode、access、away）。',
+    '每个会话能改哪些、现在是什么、可选值：sessions.manage（action 不填 = info）。只给要改的项，"default" = 回到默认。',
+    'model 也可以写 auto:top / auto:hard / auto:normal / auto:light，按那一家的调用策略落到具体模型与档位。Claude 会话在跑时模型 / 档位当场换（status=live），其余下一轮生效（status=next）。',
+    '往宽里改权限要用户点头：从 Claude 会话里调会弹问答卡；从别家会话里调请改用它的会话工具 configure_session。',
+    '能改你账号下任何一个会话，包括调用方自己这个会话；在 bridge 的会话里改相关会话，用会话工具 configure_session 更顺手（按 name 找、结果说清什么时候生效）。',
   ].join(''),
   access: 'write', need: ['agent:claude'], needFor: needAgent,
   params: {
@@ -478,42 +497,67 @@ defineOp({
     sessionId: { type: 'string', required: true, max: 100 },
     model: { type: 'string', max: 200, desc: '新模型；"default" = 回到默认；不填 = 不改' },
     effort: { type: 'string', max: 40, desc: '新推理强度；"default" = 模型默认档；不填 = 不改（只换模型时，新模型不认的旧档位自动回默认）' },
-    ultracode: { type: 'boolean', desc: '只对 Claude：开 / 关 Ultracode（最耗额度）' },
-    speed: { type: 'string', enum: ['standard', 'fast', 'ultrafast'], desc: '只对 Claude：速度档（型号支持才生效，额外用量；下一轮生效）' },
+    settings: { type: 'object', desc: '其余设置，键 → 值，如 {"permission_mode":"plan"}、{"account":"hub"}；能改哪些见 sessions.manage 的 info' },
+    ultracode: { type: 'boolean', desc: '只对 Claude：开 / 关 Ultracode（同 settings.ultracode）' },
+    speed: { type: 'string', enum: ['standard', 'fast', 'ultrafast'], desc: '速度档（同 settings.speed；型号支持才生效，下一轮生效）' },
   },
-  returns: '{ sessionId, agent, status: live|next, model, effort, ultracode?, speed?, note? }',
+  returns: '{ sessionId, agent, status: live|next, changed: { 键: 新值 }, model?, effort?, note?, text }',
   example: { sessionId: '0f3c…', model: 'claude-fable-5-2', effort: 'xhigh' },
   handler: async (ctx, args, env) => {
     const agent = args.agent || 'claude';
-    const sid = String(args.sessionId || '').trim();
-    if (!/^[A-Za-z0-9_-]{8,100}$/.test(sid)) throw new OpError('bad_args', 'sessionId 格式不对', { hint: '会话 id 来自 sessions.list / chat.send 的返回' });
-    const def = (v) => (typeof v === 'string' && /^\s*default\s*$/i.test(v) ? null : v);
-    const req = { model: def(args.model), effort: def(args.effort), ultracode: args.ultracode, speed: args.speed };
-    if (agent === 'claude') {
-      // 走现成路由（身份、会话归属、快照拦截都在那边）；auto:<档> 先在内核里落成具体的
-      if (typeof req.model === 'string' && /^auto:/i.test(req.model.trim())) {
-        const r = await configureSession(ctx, 'claude', needSid(sid), req);
-        if (!r.ok) throw new OpError(r.code === 'unsupported' ? 'unavailable' : r.code || 'failed', r.reason);
-        return { sessionId: sid, agent, status: r.applied, model: r.model ?? null, effort: r.effort ?? null, ...(r.ultracode !== undefined ? { ultracode: r.ultracode } : {}), ...(r.speed ? { speed: r.speed } : {}), ...(r.note ? { note: r.note } : {}) };
-      }
-      const body = { session: needSid(sid) };
-      for (const k of ['model', 'effort', 'ultracode', 'speed']) if (req[k] !== undefined) body[k] = req[k];
-      const r = await internalRequest(env.identity, 'POST', '/api/claude/session-config', body);
-      if (r.status !== 200) throw new OpError(r.status === 404 ? 'not_found' : r.status === 400 ? 'bad_args' : r.status === 403 ? 'forbidden' : 'failed', routeError(r));
-      const j = r.json || {};
-      const p = j.prefs || {};
-      return { sessionId: sid, agent, status: j.applied, model: p.model || null, effort: p.effort || null, ultracode: !!p.ultracode, speed: p.speed || (p.fast ? 'fast' : 'standard'), ...(Array.isArray(j.notes) && j.notes.length ? { note: j.notes.join('') } : {}) };
+    const sid = needAnySid(args.sessionId);
+    await mustExist(ctx, agent, sid);
+    const consent = consentFor(ctx, env);
+    const r = await configureSession(ctx, agent, sid, { model: args.model, effort: args.effort, settings: args.settings, ultracode: args.ultracode, speed: args.speed }, consent);
+    if (!r.ok) throw failOf(r, consent);
+    return {
+      sessionId: sid, agent, status: r.applied, changed: r.changed,
+      model: r.model ?? null, effort: r.effort ?? null,
+      ...(r.ultracode !== undefined ? { ultracode: r.ultracode } : {}), ...(r.speed ? { speed: r.speed } : {}),
+      ...(r.note ? { note: r.note } : {}),
+      text: configureText(r, `${labelOf(agent)} 会话`, OP_REFS),
+    };
+  },
+});
+
+// 会话的生命周期操作与「它能改什么、能做什么」：和会话工具 manage_session 同一个内核（runtime/session-family/manage.mjs）
+defineOp({
+  name: 'sessions.manage', title: '管一个会话（看能改什么、改名、归档、删除、压缩、回退、替它答卡…）',
+  desc: [
+    'action 不填 = info：这个会话的状态、能改的设置（现值与可选值，改用 chat.configure）、能做的操作、在等人回答的卡、其余操作去哪调。',
+    '其余 action：rename（title）、archive / unarchive、delete（撤不回，要用户点头）、compact（压缩上下文，只在空闲时）、fork（分叉出新会话，turns = 往回几轮）、',
+    'rewind（对话往回退 turns 轮，文件不动）、answer（替它答在等的卡：id，decision 如 once / always / deny，或 answers；同用户本人在卡上点）。',
+    '各家支持的不一样（Antigravity 没有 compact / fork / rewind，Claude 没有 fork），info 列得出来。agent 填会话是哪一家的（不填 = Claude）。',
+    '在 bridge 的会话里用会话工具 manage_session 更顺手（按 name 找相关会话）。',
+  ].join(''),
+  access: 'write', need: ['agent:claude'], needFor: needAgent,
+  params: {
+    agent: AGENT_PARAM,
+    sessionId: { type: 'string', required: true, max: 100 },
+    action: { type: 'string', max: 40, desc: 'info（缺省）/ rename / archive / unarchive / delete / compact / fork / rewind / answer，或 info 列出的专有操作' },
+    title: { type: 'string', max: 120, desc: 'rename：新标题（"" = 回到自动标题）' },
+    turns: { type: 'number', desc: 'rewind：往回退几轮；fork：从往回几轮处分叉（不填 = 最新）' },
+    id: { type: 'string', max: 120, desc: 'answer：在等的那张卡的 id（info 里有；只有一张时可省）' },
+    decision: { type: 'string', max: 40, desc: 'answer：审批 once / always / deny（有的家还有 auto），计划 accept / reject / revise' },
+    answers: { type: 'array', desc: 'answer：提问的答案，每个问题一项——选项文字或 {selected:[…], custom:"…"}' },
+    feedback: { type: 'string', max: 8000, desc: 'answer：附带说明（拒绝的理由、要怎么改）' },
+  },
+  returns: 'info：{ agent, sessionId, title, state, settings, actions, pending, apiHint, text }；其余：{ ok, action, id?, text }',
+  example: { agent: 'codex', sessionId: '019a…', action: 'info' },
+  handler: async (ctx, args, env) => {
+    const agent = args.agent || 'claude';
+    const sid = needAnySid(args.sessionId);
+    await mustExist(ctx, agent, sid);
+    const consent = consentFor(ctx, env);
+    const { agent: _a, sessionId: _s, action, ...rest } = args;
+    const name = String(action || 'info').trim() || 'info';
+    const r = await manageSession(ctx, agent, sid, name, rest, consent);
+    if (!r.ok) throw failOf(r, consent);
+    if (name === 'info') {
+      const { ok, id, ...info } = r;
+      return { sessionId: sid, ...info, text: describeText(r, OP_REFS) };
     }
-    // 别家：先问那一家有没有这个会话（同 chat.send 的约定 ①：明确回 false 才拦，答不上来照常往下走，5 秒为限）
-    const d = getDriver(agent);
-    if (d && typeof d.exists === 'function') {
-      let had;
-      try { had = await Promise.race([Promise.resolve(d.exists(ctx, sid)), sleep(5000).then(() => undefined)]); } catch { had = undefined; }
-      if (had === false) throw new OpError('not_found', `${agent} 那边没有这个会话`, { hint: '会话 id 来自 sessions.list / chat.send 的返回；agent 填对那一家' });
-    }
-    const r = await configureSession(ctx, agent, sid, req);
-    if (!r.ok) throw new OpError(r.code === 'unsupported' ? 'unavailable' : r.code || 'failed', r.reason);
-    return { sessionId: sid, agent, status: r.applied, model: r.model ?? null, effort: r.effort ?? null, ...(r.note ? { note: r.note } : {}) };
+    return { ok: true, action: r.action, ...(r.id ? { id: r.id } : {}), text: manageText(r, `${labelOf(agent)} 会话「${r.title || sid.slice(0, 8)}」`, OP_REFS) };
   },
 });
 
@@ -553,39 +597,11 @@ defineOp({
     cancel: { type: 'boolean', default: false },
   },
   handler: async (ctx, args, env) => {
-    // 12-13：会话里调和用户本人一样能答（含开着「先问我」的协作空间里的卡；那个开关会话里也能改）
+    // 会话里调和用户本人一样能答（含开着「先问我」的协作空间里的卡；那个开关会话里也能改）
     if (otherAgent(args)) return viaAgent(ctx, args, env, 'answer');
-    const body = { qid: args.id };
-    if (args.cancel) body.cancelled = true;
-    else {
-      if (args.answers) {
-        // 字符串答案：是某个选项就当选中，否则当自定义回答
-        const p = pendingFromAnyGen(ctx, args.id);
-        const qs = p && p.kind === 'question' ? p.questions : [];
-        body.answers = args.answers.map((a, i) => {
-          if (a && typeof a === 'object') return { selected: Array.isArray(a.selected) ? a.selected.map(String) : [], ...(a.custom ? { custom: String(a.custom) } : {}) };
-          const s = String(a ?? '');
-          return (qs[i]?.options || []).includes(s) ? { selected: [s] } : { selected: [], custom: s };
-        });
-      }
-      if (args.decision) body.decision = args.decision === 'revise' ? 'revise' : args.decision;
-      if (args.mode) body.mode = args.mode;
-      if (args.feedback) body.feedback = args.feedback;
-      if (args.choice) body.choice = args.choice;
-      if (!body.answers && !body.decision && !body.choice) throw new OpError('bad_args', '要给 answers、decision 或 choice 之一（或 cancel=true）');
-    }
-    const r = await internalRequest(env.identity, 'POST', '/api/answer', body);
-    if (r.status === 404) throw new OpError('not_found', '这个提问已经答过、超时或不存在', { hint: '用 chat.pending 看现在还在等的' });
-    if (r.status === 403) throw new OpError('forbidden', '这不是你的会话里的提问');
-    if (r.status !== 200) throw new OpError('failed', routeError(r));
+    const r = await answerCard(ctx, args, { identity: env.identity });
+    if (!r.ok) throw new OpError(r.code === 'not_found' ? 'not_found' : r.code === 'forbidden' ? 'forbidden' : r.code === 'bad_args' ? 'bad_args' : 'failed', r.reason, r.code === 'not_found' ? { hint: '用 chat.pending 看现在还在等的' } : undefined);
     return { answered: true, id: args.id, next: '用 chat.wait 等这一轮接着跑完' };
   },
 });
 
-function pendingFromAnyGen(ctx, qid) {
-  for (const sid of sessionQuestions.keysFor(ctx.key)) {
-    const hit = pendingOf(ctx, sid).find((p) => p.id === qid);
-    if (hit) return hit;
-  }
-  return null;
-}

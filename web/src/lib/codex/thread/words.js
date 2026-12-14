@@ -155,16 +155,18 @@ function browserObj(a, tool) {
 /**
  * 会话协作工具那一行（bridge_sessions）联系的是哪个会话：{ agent, sessionId } | null（认不出、是调用号、还没开出来）。
  *   start_session  开出来的那个：结果里的「id: …」（实时才有），没有就按父子关系找标题 / 名字对得上的子会话
- *   send_message / read_session  参数 to：'<agent>:<id>'、会话 id 或名字（按父子关系认是哪一家）
+ *   send_message / read_session / configure_session / stop_session / manage_session  参数 to：'<agent>:<id>'、会话 id 或名字（按父子关系认是哪一家）
  *   sid = 这条 Codex 线程；links = GET /api/collab/family?agent=codex 的 links
  *   taken（可选，Set<会话 id>）：这条线程里前面的 start_session 已经认走的会话——按标题找时跳过它们（见 collabRelay.js 的 spawnedSession）
  */
+// 参数 to 点名一个会话的那几件（发消息、读、改设置、停下、管会话）
+const TARGET_TOOLS = new Set(['send_message', 'read_session', 'configure_session', 'stop_session', 'manage_session']);
 export function sessionTargetOf(row, { sid = '', links = [], taken = null } = {}) {
   if (row?.kind !== 'tool' || !isBridge(row.ns) || nsKey(row.ns).toLowerCase() !== 'sessions') return null;
   const tool = String(row.tool || '');
   const a = row.args && typeof row.args === 'object' ? row.args : {};
   if (tool === 'start_session') return row.status === 'fail' ? null : spawnedSession({ args: a, result: row.text, sid, host: 'codex', links, taken });
-  if (tool === 'send_message' || tool === 'read_session') return sessionLookup(a.to, links);
+  if (TARGET_TOOLS.has(tool)) return sessionLookup(a.to, links);
   return null;
 }
 

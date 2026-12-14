@@ -14,12 +14,9 @@
 //     「有人在等」）；对方只是本体说完、后台还在跑（'background'）时不标 collected，最终结果靠后续回执（K5）。
 //   · 返回形状不变，多一个 callId。
 
-import { randomBytes } from 'node:crypto';
 import { OpError } from '../registry.mjs';
-import { findGenBySession, genEmit } from '../../runtime/gen.mjs';
-import { busPublish } from '../../runtime/bus.mjs';
-import { waitForAnswer, sessionQuestions, pendingFor } from '../../runtime/questions.mjs';
-import { takeToolApproval } from '../../runtime/tool-approvals.mjs';
+import { findGenBySession } from '../../runtime/gen.mjs';
+import { confirmInSession, _setConfirmWait } from '../../runtime/confirm-card.mjs';
 import { collabPolicy, turnCwd } from '../../collab/spaces.mjs';
 import * as FAMILY from '../../runtime/session-family.mjs';
 import { sendFor, reportOf, sessionTitleOf, familyLink, sessionFileOf } from '../../runtime/session-family.mjs';
@@ -315,7 +312,6 @@ export function failOpen(ctx, open, err) {
 // 只在这次 chat.send 会走内核（目标不是自己）、发起方的工作目录落在开着 askFirst 的协作空间里时问；协作空间外一切不变。
 // 判断只做常数级的事（collabPolicy 有按文件修改时间失效的缓存）；出错按不拦处理、记日志。
 export const BRIDGE_CALL_TOOL = 'mcp__bridge__call';
-const ALLOW = '允许';
 const ASK_REFUSED = '没发：这个文件夹的协作空间开着「先问我」，用户没有同意这条消息（或没人回答）。在回复里用一句话说明想发给谁、发什么，等用户决定。';
 
 /** 要不要问：会话里调的 chat.send、目标不是自己、发起方所在协作空间开着「先问我」。判断本身出错按要问（同 session-tools 的 confirmCollab 口径）。 */
@@ -340,37 +336,15 @@ export function chatSendNeedsAsk(ctx, gen, args = {}) {
  */
 export async function askFirstForChatSend(ctx, gen, args, toolUseId) {
   if (!chatSendNeedsAsk(ctx, gen, args)) return null;
-  try {
-    if (takeToolApproval(toolUseId, BRIDGE_CALL_TOOL, ctx.key)) return null;   // 审批卡上已经允许过这一次
-    if (gen.done) return ASK_REFUSED;
-    const a = args || {};
-    // 问句与选项说明只给用户看（卡片、在跑表的 need.text、通知横幅）：措辞中性，同 mcp/session-tools.mjs 的派发确认卡；选项名「允许」「不允许」是判定依据，别改
-    const fam = a.agent && a.agent !== 'claude' ? labelOf(a.agent) + ' ' : '';   // 家名用显示名（Antigravity / Codex），不把内部 id 放上卡
-    const question = a.sessionId ? `Claude 请求向${fam ? ' ' + fam : ''}会话「${String(a.sessionId).slice(0, 8)}」发送一条消息，是否允许？` : `Claude 请求新开${fam ? ' ' + fam : ''}会话并交代任务，是否允许？`;
-    // 「允许」那一项的说明：固定前缀 + 正文开头（正文是模型写的，开头可以写成误导的话；四家一个样）
-    const body = String(a.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-    const detail = body ? (a.sessionId ? '发送内容：' : '交代内容：') + body : '';
-    const qid = 'cfq-' + randomBytes(6).toString('hex');
-    const questions = [{ header: '派发确认', question, multiSelect: false, options: [{ label: ALLOW, description: detail }, { label: '不允许', description: '跳过这一步' }] }];
-    const sid = gen.sessionId;
-    genEmit(gen, { type: 'question', qid, questions });
-    sessionQuestions.set(sid, { qid, kind: 'question', ownerKey: ctx.key, questions, ts: Date.now() });
-    busPublish(ctx.key, { type: 'question', sessionId: sid, pending: true });
-    let ans = null;
-    try { ans = await waitForAnswer(qid, gen.abort && gen.abort.signal, ASK_WAIT_MS, ctx.key); } catch {}
-    sessionQuestions.delete(sid, qid);
-    busPublish(ctx.key, { type: 'question', sessionId: sid, pending: pendingFor(sid, ctx.key) });
-    const answers = ans && !ans.cancelled && Array.isArray(ans.answers) ? ans.answers : null;
-    genEmit(gen, { type: 'answer', qid, answers, cancelled: !answers });
-    const sel = answers && answers[0] && Array.isArray(answers[0].selected) ? answers[0].selected : [];
-    return sel.includes(ALLOW) ? null : ASK_REFUSED;
-  } catch (e) {
-    // 已经判定要问了：问的过程出错按不发（同 confirmCollab，抛错即不做）
-    console.warn('[agent-api] chat.send 的「先问我」确认出错，按不发处理：', (e && e.message) || e);
-    return ASK_REFUSED;
-  }
+  const a = args || {};
+  // 家名用显示名（Antigravity / Codex），不把内部 id 放上卡；「允许」那一项的说明 = 固定前缀 + 正文开头（正文是模型写的，开头可以写成误导的话）
+  const fam = a.agent && a.agent !== 'claude' ? labelOf(a.agent) + ' ' : '';
+  const question = a.sessionId ? `Claude 请求向${fam ? ' ' + fam : ''}会话「${String(a.sessionId).slice(0, 8)}」发送一条消息，是否允许？` : `Claude 请求新开${fam ? ' ' + fam : ''}会话并交代任务，是否允许？`;
+  const body = String(a.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const detail = body ? (a.sessionId ? '发送内容：' : '交代内容：') + body : '';
+  const ok = await confirmInSession(ctx, gen, { question, detail, toolUseId, toolName: BRIDGE_CALL_TOOL });
+  return ok ? null : ASK_REFUSED;
 }
 
-let ASK_WAIT_MS = 300_000;
 /** 测试用：换掉问答卡的等待时长（null = 复原 5 分钟）。 */
-export function _setAskWait(ms) { ASK_WAIT_MS = ms == null ? 300_000 : ms; }
+export function _setAskWait(ms) { _setConfirmWait(ms); }

@@ -424,14 +424,35 @@ export function toolVerb(tool) {
       return R('Read session', 'Reading session', 'Failed to read session', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
     case 'mcp__sessions__list_sessions':
       return R('Listed sessions', 'Listing sessions', 'Failed to list sessions');
-    // 停下子会话（12-13 起所有会话都有）；标已解决 / 重新打开、查 PR 只在项目对话
+    // 停下会话这一轮；标已解决 / 重新打开、查 PR 只在项目对话
     case 'mcp__sessions__stop_session':
       return R('Stopped session', 'Stopping session', 'Failed to stop session', norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
-    // 改自己开的子会话的设置（12-13）：只改一样时照官方 set_session_* 的说法，几样一起改统称 settings
+    // 改会话的设置：只改一样时照官方 set_session_* 的说法，几样一起改统称 settings；只给 to = 查看它能改什么
+    // 各家专有的设置写在 input.settings 里（runtime/session-family/manage.mjs）
     case 'mcp__sessions__configure_session': {
-      const keys = ['model', 'effort', 'permission_mode', 'speed', 'output_style', 'ultracode'].filter((k) => input[k] !== undefined && input[k] !== null);
-      const what = keys.length === 1 ? { model: 'model', effort: 'effort', permission_mode: 'permission mode', speed: 'speed', output_style: 'output style', ultracode: 'Ultracode' }[keys[0]] : 'settings';
-      return R(`Changed session ${what}`, `Changing session ${what}`, `Failed to change session ${what}`, norm(input.to) || fallback, { sessionRef: { to: norm(input.to) } });
+      const st = input.settings && typeof input.settings === 'object' ? input.settings : {};
+      const keys = [...['model', 'effort'].filter((k) => input[k] !== undefined && input[k] !== null), ...Object.keys(st).filter((k) => st[k] !== undefined)];
+      const ref = { sessionRef: { to: norm(input.to) } };
+      if (!keys.length) return R('Looked up session', 'Looking up session', 'Failed to look up session', norm(input.to) || fallback, ref);
+      const NAMES = { model: 'model', effort: 'effort', permission_mode: 'permission mode', speed: 'speed', output_style: 'output style', ultracode: 'Ultracode', account: 'account', access: 'access', away: 'away mode' };
+      const what = keys.length === 1 ? NAMES[keys[0]] || 'settings' : 'settings';
+      return R(`Changed session ${what}`, `Changing session ${what}`, `Failed to change session ${what}`, norm(input.to) || fallback, ref);
+    }
+    // 管会话（manage_session）：按 action 照官方 ccd_session_mgmt 的说法；info（缺省）= 查看
+    case 'mcp__sessions__manage_session': {
+      const ref = { sessionRef: { to: norm(input.to) } };
+      const V = {
+        info: ['Looked up session', 'Looking up session', 'Failed to look up session'],
+        rename: ['Renamed session', 'Renaming session', 'Failed to rename session'],
+        archive: ['Archived session', 'Archiving session', 'Failed to archive session'],
+        unarchive: ['Unarchived session', 'Unarchiving session', 'Failed to unarchive session'],
+        delete: ['Deleted session', 'Deleting session', 'Failed to delete session'],
+        compact: ['Compacted session', 'Compacting session', 'Failed to compact session'],
+        fork: ['Forked session', 'Forking session', 'Failed to fork session'],
+        rewind: ['Rewound session', 'Rewinding session', 'Failed to rewind session'],
+        answer: ['Answered for session', 'Answering for session', 'Failed to answer for session'],
+      }[str(input.action) || 'info'] || ['Managed session', 'Managing session', 'Failed to manage session'];
+      return R(V[0], V[1], V[2], norm(input.to) || fallback, ref);
     }
     case 'mcp__sessions__mark_resolved':
       return input.resolved === false

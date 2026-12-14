@@ -867,21 +867,27 @@
   }
   // 长按菜单是按住时弹出来的（鼠标长按、壁纸长按）：那根手指 / 鼠标不松开直接滑进菜单也算滑选，松在哪行选哪行。
   // 只认弹出前就按着的那一根——弹出后新按下的都落在压暗层上、菜单随即收起；按钮菜单是松手后才展开的，用不上
-  let carry = null, gliding = false;
+  // 先得真滑起来才算滑选（iOS 同款：长按出菜单后原地松手，菜单留着等点）：手指按着总会抖几个像素，
+  // 菜单又高（图片长按 11 项，上下都放不下就压在手指正中），不设门槛的话一抖就高亮了指下那行、松手直接选中（12-14 图片长按误点「复制路径」）
+  const GLIDE_SLOP = 10;
+  let carry = null, carryAt = null, gliding = false;
   function wmove(e) {
     if (!shown || ctl.closing || press || children || !ctl.ctx) return;
-    if (carry == null) { if (!e.buttons) return; carry = e.pointerId; }
-    if (e.pointerId === carry) setSel(rowAt(e));
+    if (carry == null) { if (!e.buttons) return; carry = e.pointerId; carryAt = { x: e.clientX, y: e.clientY }; }
+    if (e.pointerId !== carry) return;
+    if (carryAt) { if (Math.hypot(e.clientX - carryAt.x, e.clientY - carryAt.y) < GLIDE_SLOP) return; carryAt = null; }
+    setSel(rowAt(e));
   }
   function wup(e) {
     if (carry == null || e.pointerId !== carry) return;
-    carry = null;
+    const slid = !carryAt;
+    carry = null; carryAt = null;
     const i = sel;
-    if (e.type === 'pointerup' && i >= 0) pick(i); else sel = -1;
+    if (e.type === 'pointerup' && slid && i >= 0) pick(i); else sel = -1;
   }
   function glide(on) {
     if (on === gliding) return;
-    gliding = on; carry = null;
+    gliding = on; carry = null; carryAt = null;
     const f = on ? addEventListener : removeEventListener;
     f('pointermove', wmove, true); f('pointerup', wup, true); f('pointercancel', wup, true);
   }

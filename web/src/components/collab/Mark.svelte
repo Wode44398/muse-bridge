@@ -16,9 +16,18 @@
   const gap = $derived(n > 1 ? (n > 5 ? 5.5 : 7) : 0);
   const len = $derived(n ? Math.max(1.5, 100 / n - gap) : 0);
   const tone = (x) => (x === 'seen' || x === 'done' ? 'in' : x === 'need' ? 'need' : x === 'err' ? 'err' : 'out');
+  // 转动的相位对着同一个钟（挂上时按当前时刻倒推起点）：同一个状态的标志换一个节点接着画时（通知块 → 详情卡 → 通知块），
+  // 转着的弧接在原来的角度上，不跳回起点。只在浏览器里设（服务端渲染出来的不带）
+  let el = $state();
+  $effect(() => {
+    if (!el || typeof performance === 'undefined') return;
+    const now = performance.now();
+    el.style.setProperty('--mk-ph-a', -(now % 1500).toFixed(0) + 'ms');
+    el.style.setProperty('--mk-ph-b', -(now % 9000).toFixed(0) + 'ms');
+  });
 </script>
 
-<span class="mk" class:tally={!!tally} class:bare class:ringOnly data-st={bare || ringOnly ? undefined : st} data-agent={agent || undefined} style:--S={size + 'px'}>
+<span class="mk" bind:this={el} class:tally={!!tally} class:bare class:ringOnly data-st={bare || ringOnly ? undefined : st} data-agent={agent || undefined} style:--S={size + 'px'}>
   <svg class="ring a" viewBox="0 0 28 28" aria-hidden="true"><circle class="arc" cx="14" cy="14" r="12.4" pathLength="100" /></svg>
   <svg class="ring b" viewBox="0 0 28 28" aria-hidden="true"><circle class="dash" cx="14" cy="14" r="12.4" pathLength="100" /></svg>
   {#if tally}
@@ -42,8 +51,8 @@
   .mk { position: relative; flex: none; width: var(--S); height: var(--S); display: grid; place-items: center;
         transition: width .34s cubic-bezier(.2, .9, .25, 1), height .34s cubic-bezier(.2, .9, .25, 1); }
   .ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .ring.a { animation: mk-spin 1.5s linear infinite; animation-play-state: paused; }
-  .ring.b { animation: mk-spin 9s linear infinite; animation-play-state: paused; opacity: 0; transition: opacity .3s; }
+  .ring.a { animation: mk-spin 1.5s linear var(--mk-ph-a, 0s) infinite; animation-play-state: paused; }
+  .ring.b { animation: mk-spin 9s linear var(--mk-ph-b, 0s) infinite; animation-play-state: paused; opacity: 0; transition: opacity .3s; }
   .ring.t { transform: rotate(-90deg); }
   /* 环的粗细留了三个口子（--mk-sw / --mk-sw-on / --mk-sw-seen）：页内的行小一号，环略粗一点才压得住（inpage/pageTokens.css）；主页不定义，照原值 */
   .arc, .dash, .sg { fill: none; stroke-width: var(--mk-sw, 1.7); stroke-linecap: round; }

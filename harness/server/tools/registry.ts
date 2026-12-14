@@ -28,7 +28,7 @@ import { deviceInspectTool, deviceActTool, deviceBrowserTool, deviceShellTool, d
 import { bridgeManualTool, bridgeCallTool } from "./bridgeapi.ts";
 import { pullRequestTool } from "./pullrequest.ts";
 import { widgetGuideTool, showWidgetTool } from "./visualize.ts";
-import { SESSION_MANAGE_TOOLS, SESSION_TOOLS } from "./sessions.ts";
+import { manageSessionTool, SESSION_MANAGE_TOOLS, SESSION_TOOLS } from "./sessions.ts";
 import { disabledTools } from "../tenant.ts";
 // 工作区协同：看用户界面、共享终端
 import { workspaceTool } from "./workspace.ts";
@@ -77,7 +77,8 @@ export const ALL_TOOLS: Tool[] = [
   showWidgetTool,
   ...SESSION_TOOLS, // 会话协作（StartSession / SendMessage / ListSessions / ReadSession）
   scheduleWakeupTool, // 会话内定时唤醒（只往后追加）
-  ...SESSION_MANAGE_TOOLS, // 12-13：管自己开的子会话（ConfigureSession / StopSession；只往后追加）
+  ...SESSION_MANAGE_TOOLS, // 管会话（ConfigureSession / StopSession；只往后追加）
+  manageSessionTool, // 管会话：会话全貌与生命周期操作（只往后追加）
 ];
 
 function enabledTools(): Tool[] {

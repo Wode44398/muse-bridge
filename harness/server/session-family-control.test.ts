@@ -1,4 +1,4 @@
-// 会话协作 · 父会话管自己开的子会话（12-13）：ConfigureSession 换模型 / 推理强度（不停不重开）、普通会话也有的 StopSession。
+// 会话协作 · 父会话管自己开的子会话：ConfigureSession 换模型 / 推理强度（不停不重开）、普通会话也有的 StopSession。
 // 本机的 dimensio 子会话落在会话配置快照上（session/switches.ts setSessionModel：空闲当场重建、在跑时下一轮起）；bridge 那边的经
 // familyBridge.call("configure" | "stop")（bridge 的 /agent/family/*，那边内核 configureFor / stopFor）。bridge 来改这边会话走 inboundConfigure。
 // 会话用生产路径建（真 buildState），跑的那一轮把适配器换成脚本（同 session-model.test.ts）。
@@ -193,15 +193,21 @@ test("工具：ConfigureSession / 普通会话的 StopSession（结果文本给�
   const kn = kidOf(kid);
   const r = await configureSessionTool.run({ to: kn, model: "deepseek-v4-pro", effort: "default" }, toolCtx(P));
   assert.equal(r.ok, true, text(r));
-  assert.match(text(r), /Changed the session "Kid task": model deepseek-v4-pro \(openai\), effort \w+\. Its next turn uses them/);
+  assert.match(text(r), /^已把 dimensio 会话「Kid task」改成：模型 [^、]*deepseek-v4-pro[^、]*、推理强度 \w+。它下一轮开跑时生效。/);
   assert.equal(kid.cfg?.model, "deepseek-v4-pro");
+  // 只给 to：列出能改什么（不改）
   const none = await configureSessionTool.run({ to: kn }, toolCtx(P));
-  assert.equal(none.ok, false);
+  assert.equal(none.ok, true);
+  assert.match(text(none), /能改的设置（ConfigureSession/);
+  // 不相干的会话写名字：这边认不出，交给 bridge 认（bridge 说找不到就照转）
+  answer = (op) => (op === "manage" ? { ok: false, error: "找不到会话「kid」", text: "没有改：找不到会话「kid」" } : { ok: true });
   const notMine = await configureSessionTool.run({ to: kn, effort: "low" }, toolCtx(OTHER));
-  assert.match(text(notMine), /Not changed: 找不到你开的子会话/);
+  assert.equal(notMine.ok, false);
+  assert.match(text(notMine), /没有改：找不到会话/);
+  answer = () => ({ ok: true });
 
   const idle = await stopChildSessionTool.run({ to: kn }, toolCtx(P));
-  assert.match(text(idle), /The session "Kid task" is not running right now/);
+  assert.match(text(idle), /dimensio 会话「Kid task」现在没在跑，不用停/);
   let release!: () => void;
   const gate = new Promise<void>((res) => { release = res; });
   let entered = false;
@@ -216,18 +222,19 @@ test("工具：ConfigureSession / 普通会话的 StopSession（结果文本给�
   assert.ok(entered && kid.running);
   const stopped = await stopChildSessionTool.run({ to: kn }, toolCtx(P));
   assert.equal(stopped.ok, true);
-  assert.match(text(stopped), /Stopped the current turn of the session "Kid task"/);
-  assert.equal(stopped.outcome, "已停下子会话「Kid task」");
+  assert.match(text(stopped), /已停下 dimensio 会话「Kid task」这一轮/);
+  assert.equal(stopped.outcome, "已停下会话「Kid task」");
   release();
   await run.done;
   assert.equal(kid.running, false);
 
-  // 普通会话的工具表末尾有这两件；协调者保留 ConfigureSession、StopSession 换成讲讨论串的那一版
+  // 普通会话的工具表末尾有这三件；协调者保留 ConfigureSession / ManageSession、StopSession 换成讲讨论串的那一版
   const names = [...toolMap().keys()];
-  assert.deepEqual(names.slice(-2), ["ConfigureSession", "StopSession"], "追加在工具表末尾（不动前缀）");
+  assert.deepEqual(names.slice(-3), ["ConfigureSession", "StopSession", "ManageSession"], "追加在工具表末尾（不动前缀）");
   const coord = coordinatorToolTable(toolMap(), COORDINATOR_SESSION_TOOLS);
   assert.equal(coord.get("ConfigureSession"), configureSessionTool);
   assert.equal(coord.get("StopSession"), stopSessionTool);
-  assert.ok(DEFERRED_FAMILIES.some((f) => f.includes("StartSession") && f.includes("ConfigureSession") && f.includes("StopSession")));
-  assert.match(familyPromptSection(undefined), /use ConfigureSession, to stop its turn use StopSession — no need to stop and restart it/);
+  assert.ok(coord.has("ManageSession"));
+  assert.ok(DEFERRED_FAMILIES.some((f) => f.includes("StartSession") && f.includes("ConfigureSession") && f.includes("StopSession") && f.includes("ManageSession")));
+  assert.match(familyPromptSection(undefined), /use ConfigureSession, to stop its turn use StopSession — no need to stop and restart it; ManageSession shows/);
 });

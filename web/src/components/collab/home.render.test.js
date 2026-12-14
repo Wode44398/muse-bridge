@@ -55,6 +55,7 @@ const MAP = {
   './glass/dropShadow.js': real('glass/dropShadow.js'),
   './glass/inkCanvas.js': real('glass/inkCanvas.js'),
   './glass/rim.js': real('glass/rim.js'),
+  './glass/frame.js': real('glass/frame.js'),
   '../../lib/collab/viewCore.js': real('../../lib/collab/viewCore.js'),
   '../../lib/collab/agents.js': real('../../lib/collab/agents.js'),
   '../../lib/collab/pagesCore.js': real('../../lib/collab/pagesCore.js'),
@@ -197,10 +198,10 @@ test('块上写什么：标题是目标；第二行是组里最要紧的事—�
   assert.ok(hot, '夹具里有成员在等批准');
   assert.deepEqual([b.tag, b.from, b.obj], ['待批准', true, hot.need.text]);
   assert.deepEqual(new Set(b.team), new Set(G.members), '成员都在块底那一排（各带 data-sid，动效落在这里）');
-  // 成员多于 6 个：排前 6 个，后面写 +n
+  // 成员多：宽的排前 5 个（窄屏 3 个，要量了宽度才知道，这里是服务端渲染），后面写 +n
   const many = viewOf('many');
   const mb = mount(many).stacks[0].blocks[0];
-  assert.deepEqual([mb.team.length, mb.more], [6, '+6']);
+  assert.deepEqual([mb.team.length, mb.more], [5, '+7']);
   // 规划者自己在跑、成员没有要紧的：写规划者自己的，不带标志
   const busy = mount(viewOf('busy')).stacks[0].blocks[0];
   assert.equal(busy.from, false);
@@ -349,7 +350,8 @@ test('演不演动效都只问 calm()；过渡的时长都经 d()；玻璃上的
   assert.match(gd, /place\(\);\s*if \(spring && spring\.onStep\(v, vel\) === false\) spring = null;\s*(\/\/[^\n]*\n\s*)*flushSync\(\);\s*glassFlush\(\);/);
   // 12-11 维护者录屏「展开中间顿一下、边上闪毛边」：缩放脉冲折进几何，外壳与投影都不挂 transform（一挂顶边就闪出一道直的高光）；
   // 正文与块原来那层按平滑圆角路径裁（不从圆角外面露出来）；内容中途变了当场换终点，不等开稳
-  assert.doesNotMatch(gd, /`scale\(/);
+  //（12-13 起按下去缩着的那一点、标题的字号变化用到 scale，都在卡里面的层上；外壳本身仍然不挂 transform）
+  assert.doesNotMatch(gd, /<div class="shell"[^>]*style:transform/s);
   // 12-11 Z Fold 录屏「展开掉帧、正文一闪一闪」：变形途中每层都改尺寸 / 裁切路径，每帧整块重新光栅化。
   // 平滑圆角只在外壳上裁一层（玻璃画布、墨层画布、正文、块原来那层都不各自裁）；正文高度在变形途中钉住；投影是画布
   assert.match(gd, /style:--dt-clip=\{clipD\}/);
@@ -377,7 +379,7 @@ test('演不演动效都只问 calm()；过渡的时长都经 d()；玻璃上的
   for (const [f, src] of [['GoalBlock', gb], ['SpaceStack', ss]]) assert.equal((src.match(/clip-path: var\(--sq-clip/g) || []).length, 1, `${f} 只在宿主上裁一次`);
   assert.match(gd, /function retarget\(\) \{\s*if \(closing \|\| gone/);
   assert.match(gd, /new ResizeObserver\(\(\) => retarget\(\)\)/);
-  assert.match(read('SpaceStack.svelte'), /glassFlush\(\);\s*if \(p < 1\) run\.raf = requestAnimationFrame\(frame\);/);
+  assert.match(read('SpaceStack.svelte'), /glassFlush\(\);\s*if \(p < 1\) run\.stop = nextFrame\(frame\);/);
   // 飞滴、珠子、敲一下：play() 开头就问；表单盖着时藏不藏新行的标志、放开后演不演也问
   assert.equal((read('FxLayer.svelte').match(/\bcalm\(\)/g) || []).length, 3);
 });
@@ -386,15 +388,15 @@ test('主页壳：交给通览的是 homeStacks；没连上时不接空间的菜
   const read = (f) => readFileSync(join(HERE, f), 'utf8');
   const home = read('CollabHome.svelte');
   assert.match(home, /const stacks = \$derived\(homeStacks\(view\)\);/);
-  assert.match(home, /function onSpaceMenu\(ws, i\) \{\s*if \(menu \|\| busy\(\) \|\| !source\.on\) return;/);
+  assert.match(home, /function onSpaceMenu\(ws, i\) \{\s*disarm\(\);\s*if \(menu \|\| busy\(\) \|\| !source\.on\) return;/);
   assert.match(home, /openGoal: \(ws\) => \{ if \(!ws \|\| busy\(\) \|\| !source\.on\) return;/);
   assert.match(home, /const menuHost = \(\) => \(source\.on \? host : \{ openGroup: host\.openGroup \}\);/);
   // 玻璃：壁纸来源交给引擎，卸下时撤掉
   assert.match(home, /\$effect\(\(\) => \{ setBackground\(bg \|\| null, \{ light: !dark, veil: veil \|\| undefined \}\); \}\);/);
   assert.match(home, /\$effect\(\(\) => \(\) => setBackground\(null\)\);/);
   // 系统返回：详情卡与一叠只在人在主页上时接（从详情里点进分页之后，返回是那一页的事）
-  assert.match(home, /if \(detail && onHome\) return pushBackLayer\(\(\) => detailRef\?\.close\(\)\);/);
-  assert.match(home, /if \(anyFan && onHome && !detail\) return pushBackLayer\(collapseAll\);/);
+  assert.match(home, /if \(opened && onHome\) return pushBackLayer\(\(\) => detailRef\?\.close\(\)\);/);
+  assert.match(home, /if \(anyFan && onHome && !opened\) return pushBackLayer\(collapseAll\);/);
   const wiring = read('wiring.js');
   assert.match(wiring, /get on\(\) \{ return collabOn\(\); \}/);
   assert.match(wiring, /board: getBoard,/);
@@ -404,7 +406,7 @@ test('CollabHome 把「详情卡 / 新建目标 / 工作组详情开着」记在
   const read = (rel) => readFileSync(join(HERE, rel), 'utf8');
   const home = read('CollabHome.svelte');
   // 只在通览在、且有一样开着时为真；重跑与卸下时先复位
-  assert.match(home, /\$effect\(\(\) => \{\s*ui\.collabSheet = !!\(goal \|\| \(shown && \(grp \|\| detail\)\)\);\s*return \(\) => \{ ui\.collabSheet = false; \};\s*\}\);/);
+  assert.match(home, /\$effect\(\(\) => \{\s*ui\.collabSheet = !!\(goal \|\| \(shown && \(grp \|\| opened\)\)\);\s*return \(\) => \{ ui\.collabSheet = false; \};\s*\}\);/);
   // 通览整块不在了：记着的详情、表单、菜单与展开状态一并清掉（否则通览再出现时它们自己又开出来）
   assert.match(home, /\$effect\(\(\) => \{ if \(!shown\) \{ grp = null; menu = null; detail = null; fans = \{\}; \} \}\);/);
   // 新建目标的表单不跟通览走（设置 › 协作里也能开）：通览不在时照样挂得出来，协作断开才收
@@ -437,9 +439,51 @@ test('12-12 维护者录屏「边缘细高光怪、展开时抽搐、展开傻�
   // 停稳按像素判（定住那一下看不出跳）；终点对到整设备像素
   assert.match(gd, /Math\.abs\(x - 1\) \* px < 0\.2 && Math\.abs\(vv\) \* px < 6/);
   assert.match(gd, /const snap = \(q, o\) => Math\.round\(\(q \+ o\) \* d\) \/ d - o/);
-  // 弹簧：变大带一点回弹（阻尼比 0.75–0.86）、收回几乎不弹（≥ 0.85）；都比原来的软（原来 k289 / k324）
+  // 弹簧：变大带一点回弹（阻尼比 0.75–0.9）、收回几乎不弹（≥ 0.85）。12-13 起放手带初速出发，阻尼比略加大（落地多长出不到 0.5%）
   const num = (k) => +mo.match(new RegExp(k + ': ([0-9.]+)'))[1];
   const zg = num('growC') / (2 * Math.sqrt(num('growK'))), zs = num('shrinkC') / (2 * Math.sqrt(num('shrinkK')));
-  assert.ok(zg > 0.75 && zg < 0.86 && zs >= 0.85 && zs < 1, `阻尼比 ${zg.toFixed(3)} / ${zs.toFixed(3)}`);
-  assert.ok(num('growK') < 289 && num('shrinkK') < 324);
+  assert.ok(zg > 0.75 && zg <= 0.9 && zs >= 0.85 && zs < 1, `阻尼比 ${zg.toFixed(3)} / ${zs.toFixed(3)}`);
+  assert.ok(num('growK') < 289 && num('shrinkK') < 400);
+});
+
+test('12-13 维护者「做成和 dock 同款形状轮廓和圆角…设计一个不卡顿、更丝滑、更跟手的展开和交互动画」：通知条的形状、预备与开演、拖着收回', () => {
+  const read = (f) => readFileSync(join(HERE, f), 'utf8');
+  const mat = read('glass/materials.js'), eng = read('glass/engine.svelte.js'), gb = read('GoalBlock.svelte'), gd = read('GroupDetail.svelte'), home = read('CollabHome.svelte'), mo = read('glass/motion.js');
+  // 形状：和主页 Dock 同高、同圆角、普通圆弧（Home.svelte 的 .mdock：高 70、border-radius 30px；FigmaGlass 里 smoothing 0）
+  assert.match(mat, /export const CARD = \{ barH: 70, radius: 30, detailRadius: 30, smooth: 0,/);
+  assert.match(read('../Home.svelte'), /\.mdock \{[^}]*height: 70px;[^}]*border-radius: 30px;/s);
+  assert.match(gb, /\.hit \{[^}]*height: var\(--nc-h, 70px\);[^}]*border-radius: var\(--nc-r, 30px\);/s);
+  assert.match(home, /style:--nc-r=\{CARD\.radius \+ 'px'\}[^\n]*style:--nc-h=\{CARD\.barH \+ 'px'\}/);
+  // 命令面板借这套引擎，形状是它自己的：引擎按块读平滑度
+  assert.match(mat, /export const PALETTE_CARD = \{ radius: 22, smooth: 0\.6 \};/);
+  assert.match(eng, /const smOf = \(it\) => it\.opts\.smooth \?\? CARD\.smooth;/);
+  assert.match(read('../palette/Palette.svelte'), /radius: PALETTE_CARD\.radius, smooth: PALETTE_CARD\.smooth,/);
+  // 两行：没有块底那一行了；垫在详情卡里的那层不画标志
+  assert.doesNotMatch(gb, /class="l3"/);
+  assert.match(gb, /<span class="ic">\{#if !bare\}<Mark /);
+  // 预备与开演：按下就挂（预备着的不算开着），点的那一下当场开演；没点成就卸掉
+  assert.match(gb, /onpointerdown=\{down\}/);
+  assert.match(home, /const opened = \$derived\(detail && !detail\.armed \? detail : null\);/);
+  assert.match(home, /if \(detail\?\.armed && detail\.gid === G\.id && detailRef\) \{ clearTimeout\(armT\); detail\.armed = false; detailRef\.go\(\); return; \}/);
+  assert.match(home, /addEventListener\('pointercancel', disarm, true\);/);
+  assert.match(home, /hiddenG=\{opened\?\.gid \|\| ''\}/);
+  assert.match(gd, /<div class="dt [^>]*class:idle [^>]*inert=\{idle\}/);
+  assert.match(gd, /\.dt\.idle \{ opacity: \.004; pointer-events: none; \}/);
+  assert.match(gd, /export function go\(commit = true\) \{/);
+  assert.match(gd, /vel = calm\(\) \? 0 : MOTION\.kick;/);
+  // 引擎：详情卡第一张就按动画的画法画、预备着不补超采样、动的时候密度有上限
+  assert.match(eng, /const anim = \(it\.shown \|\| \(!!o\.morph && mv\)\) &&/);
+  assert.match(eng, /doPaint\(it, geo, anim \? Math\.min\(dpr, ANIM_S_MAX\) : full, hard, soft, anim\);/);
+  assert.match(eng, /if \(it\.dirty > 0 && !\(o\.moving && o\.moving\(\)\) && --it\.dirty === 0 && it\.low\) it\.ready = true;/);
+  // 原地长：终点的底边对着原块的底边
+  assert.match(gd, /const y0 = o \? clamp\(o\.y \+ o\.h - h, aTop, Math\.max\(aTop, aTop \+ maxH - h\)\)/);
+  // 内容交接只有一套（不分变大 / 收回）；块的第二行淡完了详情的副标题才出来
+  assert.doesNotMatch(gd, /closing \? (1 - )?ramp\(u, MOTION\./);
+  const pair = (k) => mo.match(new RegExp('\\b' + k + ': \\[([0-9.]+), ([0-9.]+)\\]')).slice(1).map(Number);
+  assert.ok(pair('head')[0] >= pair('cmp')[1], '副标题从块的第二行淡完的地方起');
+  // 拖着收回：进度照手指的位置、速度交给弹簧；拖过之后那一下不算点
+  assert.match(gd, /onpointerdown=\{dragDown\}/);
+  assert.match(gd, /v = dragV\(drag\.y - drag\.y0\);\s*vel = -drag\.vy \/ travel\(\);/);
+  assert.match(gd, /addEventListener\('click', eat, \{ capture: true, once: true \}\);/);
+  assert.match(gd, /\.shell \{[^}]*touch-action: none;/);
 });

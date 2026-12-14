@@ -11,6 +11,7 @@ import * as codexHist from '../codex-history.mjs';
 import * as pool from '../pool/index.mjs';
 import * as tools from '../tools/index.mjs';
 import * as approvals from '../approvals/index.mjs';
+import { PERMS } from '../approvals/perms.mjs';
 import { messageOf } from '../runtime/client.mjs';
 import { openCodexGen, runLimits } from './codex/gen.mjs';
 import { artifactCollector, kindOf } from './codex/artifacts.mjs';
@@ -145,9 +146,12 @@ export async function runCodexChat(req, res, o) {
   // 引用的对话（chatref 存盘名）行尾标注「引用的对话」并补一句先读再答（codex/chat-quote.mjs）
   const attNote = attachmentNote(listed);
   const titleHint = (typeof o.titleHint === 'string' && o.titleHint.trim()) || message || userAttachments.map((a) => (a.kind === 'voice' ? '语音消息' : a.name)).join('、');
-  // 请求没指定就用设置里这个身份的默认档；都夹到身份允许的范围
+  // 请求没指定（bridge 发起的轮：转来的消息、bridge 操作发的、CI 叫醒的）：会话管理给这个会话设过档（侧车 relayPermission）就用它，
+  // 否则用设置里这个身份的默认档；都夹到身份允许的范围。界面发话一律带自己选的档，不看 relayPermission——
+  // 侧车的 approvalPolicy / sandbox 每轮被界面的选择覆盖，拿它给无人在场的轮用会把用户一次「完全访问」带到之后所有转来的轮
   const eff = effectiveSettings(ctx);
-  const policy = approvals.resolvePolicy(ctx, { approval: o.codexApproval || eff.approvalPolicy, sandbox: o.codexSandbox || eff.sandbox });
+  const relay = PERMS[threadMeta.relayPermission] || null;
+  const policy = approvals.resolvePolicy(ctx, { approval: o.codexApproval || relay?.approvalPolicy || eff.approvalPolicy, sandbox: o.codexSandbox || relay?.sandbox || eff.sandbox });
   // 这一轮的上下文挂在 gen 上：工具中枢与审批桥按 gen 取（池键、相对路径、放不放行都看它）
   Object.assign(gen, {
     cwd, home: route.home, approvalPolicy: policy.approvalPolicy, sandbox: policy.sandbox,

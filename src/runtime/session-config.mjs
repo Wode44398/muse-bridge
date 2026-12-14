@@ -1,13 +1,11 @@
-// 不发消息、改一个 Claude 会话的运行设置：模型 / 推理档 / Ultracode / 速度档（12-13）。
-//
-// 以前只有「下一条消息带上」一条路：界面上换芯片只记在本机、随下一条消息过去；父会话想给子会话换模型只能停掉重开
-//（12-13 维护者截图：主会话「已有会话的模型和强度我改不了，只能在开会话时指定」）。现在：
+// 不发消息、改一个 Claude 会话的运行设置：模型 / 推理档 / Ultracode / 速度档。
+// 界面上换芯片只记在本机、随下一条消息过去；这里是不经消息的那条路：
 //   · 记进这个会话的选择器记忆（chat-prefs.patchChatPrefs）——它下一轮（被唤醒、收到消息、用户在那里发话）按新的跑，
 //     开着那个会话的设备芯片经总线 chat.prefs 当场跟上；
 //   · 它正在跑一轮时，同一个 CLI 进程里当场换（agents/claude/retune.mjs：setModel + applyFlagSettings），这一轮剩下的请求就用新的；
 //     换到 / 换出自定义 API 模型、自定义模型的档位、速度档是启动参数，当场换不了，下一轮生效（结果里说清）。
-// 谁能调：POST /api/claude/session-config（界面 / api.call / bridge 操作 chat.configure），以及会话协作内核的 configureFor
-//（父会话的 mcp__sessions__configure_session，经 Claude 协作驱动的 configure）。鉴权在调用方：路由按身份、内核只认自己开的子会话。
+// 谁能调：POST /api/claude/session-config（界面 / api.call），以及会话管理内核（runtime/session-family/manage.mjs：会话工具
+// configure_session、bridge 操作 chat.configure，经 Claude 协作驱动的 configure → collab/claude-manage.mjs）。鉴权在调用方。
 import { CLAUDE_MODELS, CLAUDE_EFFORTS, splitUltracode, claudeEffortOptions } from '../config/capabilities.mjs';
 import { isCustomModelId, customEffortOk, customOwner } from './claude-providers.mjs';
 import { chatPrefsFor, patchChatPrefs, wirePrefs } from './chat-prefs.mjs';

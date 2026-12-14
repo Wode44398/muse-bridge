@@ -10,7 +10,8 @@ import { listQueue } from './queue.mjs';
 import { listAgySessions, loadAgySessionDetail, isSessionDeleted } from './sessions.mjs';
 import { searchAgySessions } from './transcript-search.mjs';
 import { isAgySessionId } from './purge-files.mjs';
-import { pickAllowOption } from './acp/bypass.mjs';
+import { permissionChoice, questionContent } from './session-actions.mjs';
+import { isConsentTool } from './mcp/approval.mjs';
 
 const TERMINAL = new Set(['done', 'error', 'interrupted']);
 const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
@@ -40,10 +41,14 @@ const projectFilter = (p) => {
 };
 
 // ---- 在跑 / 在等人 ----
+// 管会话里要用户点头的卡（删除会话、改权限类设置）：卡本身就是用户的同意，只能用户本人在界面上答，不列给 agent
+const userOnly = (p) => { try { return isConsentTool(p?.toolCall || {}); } catch { return true; } };
+const permsOf = (gen) => (Array.isArray(gen?.pendingPermissions) && gen.pendingPermissions.length ? gen.pendingPermissions : (gen?.pendingPermission ? [gen.pendingPermission] : []));
+
 export function pendingOfGen(gen) {
   if (!gen || gen.done || !gen.sessionId) return [];
   const out = [];
-  const p = gen.pendingPermission;
+  const p = permsOf(gen).find((x) => x && !userOnly(x));
   if (p) {
     const tc = p.toolCall || {};
     out.push({
@@ -265,12 +270,6 @@ async function wait(ctx, args, env, kit) {
   return { sessionId: sid, status: 'idle', reply: last ? String(last.text || '').trim() : '', note: '这个会话现在没有在跑的轮；reply 是最后一条回答' };
 }
 
-async function stop(ctx, args, env, kit) {
-  const sid = needSid(kit, args.sessionId);
-  const r = await kit.internalRequest(env.identity, 'POST', '/api/agy/stop', { sessionId: sid });
-  if (r.status !== 200) throw new kit.OpError(r.status === 403 ? 'forbidden' : 'failed', kit.routeError(r));
-  return { sessionId: sid, stopped: true };
-}
 
 async function pending(ctx, args, env, kit) {
   const live = liveMap(ctx);
@@ -281,58 +280,31 @@ async function pending(ctx, args, env, kit) {
   return { pending: [...live.values()].flatMap((g) => pendingOfGen(g)) };
 }
 
-// 字符串答案：是某个选项（文字或取值）就当选中，否则当自定义回答
-function fieldValue(f, a) {
-  const opts = Array.isArray(f.options) ? f.options : [];
-  const pick = (s) => { const o = opts.find((x) => x.label === s || x.value === s); return o ? o.value : null; };
-  if (a && typeof a === 'object' && !Array.isArray(a)) {
-    const sel = (Array.isArray(a.selected) ? a.selected : []).map(String);
-    if (f.kind === 'multi') return [...sel.map((s) => pick(s) ?? s), ...(a.custom ? [String(a.custom)] : [])];
-    const first = sel.length ? (pick(sel[0]) ?? sel[0]) : (a.custom != null ? String(a.custom) : '');
-    return fieldValue(f, first);
-  }
-  if (f.kind === 'multi') return (Array.isArray(a) ? a : [a]).map((s) => pick(String(s)) ?? String(s));
-  if (f.kind === 'boolean') return a === true || /^(true|yes|y|1|是|好|对|允许)$/i.test(String(a).trim());
-  if (f.kind === 'number') { const n = Number(a); return Number.isFinite(n) ? n : String(a); }
-  const s = String(a ?? '');
-  return f.kind === 'single' ? (pick(s) ?? s) : s;
-}
-
 async function answer(ctx, args, env, kit) {
   // overview / 侧栏通知里的 id 是「会话:请求」，这里两种都认
   const rid = String(args.id || '').split(':').pop();
-  let gen = null, kind = '';
+  let gen = null, kind = '', perm = null;
   for (const g of getLiveGens(keyOf(ctx))) {
-    if (g.pendingPermission && String(g.pendingPermission.requestId) === rid) { gen = g; kind = 'approval'; break; }
+    perm = permsOf(g).find((p) => p && String(p.requestId) === rid) || null;
+    if (perm) { gen = g; kind = 'approval'; break; }
     if (g.pendingQuestion && String(g.pendingQuestion.requestId) === rid) { gen = g; kind = 'question'; break; }
   }
   if (!gen) throw new kit.OpError('not_found', '这个提问已经答过、超时或不存在', { hint: '用 chat.pending（agent:"agy"）看现在还在等的' });
 
   let r;
   if (kind === 'approval') {
-    const opts = gen.pendingPermission.options || [];
-    let body;
-    if (args.cancel) body = { requestId: rid, outcome: 'cancelled' };
-    else if (['once', 'always', 'auto', 'accept'].includes(args.decision)) {
-      const allow = pickAllowOption(opts);
-      if (!allow) throw new kit.OpError('failed', '这张审批卡没有「允许」选项');
-      body = { requestId: rid, optionId: allow.optionId };
-    } else if (['deny', 'reject'].includes(args.decision)) {
-      const no = opts.find((o) => String(o.kind).startsWith('reject')) || opts.find((o) => /^(deny|reject)/i.test(String(o.optionId)));
-      body = no ? { requestId: rid, optionId: no.optionId } : { requestId: rid, outcome: 'cancelled' };
-    } else {
-      throw new kit.OpError('bad_args', '审批要给 decision：once / deny（或 cancel=true）');
-    }
-    r = await kit.internalRequest(env.identity, 'POST', '/api/agy/permission', body);
+    if (userOnly(perm)) throw new kit.OpError('forbidden', '这张卡只能用户本人在界面上答。');
+    // 决定 → 卡上的选项：和管会话的 answer 同一份（session-actions.mjs permissionChoice）
+    const choice = permissionChoice(perm.options, args.cancel ? 'cancel' : args.decision);
+    if (!choice) throw new kit.OpError('bad_args', '审批要给 decision：once / deny（或 cancel=true）');
+    if (choice.error) throw new kit.OpError('failed', choice.error);
+    r = await kit.internalRequest(env.identity, 'POST', '/api/agy/permission', { requestId: rid, ...choice });
   } else {
     let body;
     if (args.cancel) body = { requestId: rid, action: 'cancel' };
     else {
       if (!Array.isArray(args.answers)) throw new kit.OpError('bad_args', '提问要给 answers（每个问题一项），或 cancel=true');
-      const fields = Array.isArray(gen.pendingQuestion.fields) ? gen.pendingQuestion.fields : [];
-      const content = {};
-      fields.forEach((f, i) => { if (args.answers[i] !== undefined && args.answers[i] !== null) content[f.key] = fieldValue(f, args.answers[i]); });
-      body = { requestId: rid, action: 'accept', content };
+      body = { requestId: rid, action: 'accept', content: questionContent(gen.pendingQuestion.fields, args.answers) };
     }
     r = await kit.internalRequest(env.identity, 'POST', '/api/agy/question', body);
   }
@@ -354,4 +326,5 @@ function overview(ctx) {
   return { agent: 'agy', label: AGY_LABEL, running, pending: waiting };
 }
 
-export const agyAgentOps = { list, search, read, send, wait, stop, pending, answer, overview };
+export const agyAgentOps = { list, search, read, send, wait, pending, answer, overview };
+// 停下一个会话：bridge 操作 chat.stop 与会话工具 stop_session 都经内核（runtime/session-family/manage.mjs stopSession → 驱动的 stop）

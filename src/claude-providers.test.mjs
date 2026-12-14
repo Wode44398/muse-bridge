@@ -380,6 +380,31 @@ test('代理：Anthropic 协议改写参数、换鉴权、不外泄 OAuth、按�
   } finally { up.close(); }
 });
 
+test('计费头：非官方上游剥掉 CLI 每次都变的 x-anthropic-billing-header（否则前缀缓存全灭）', async () => {
+  const H = 'x-anthropic-billing-header: cc_version=2.1.321.eac; cc_entrypoint=sdk-ts; cch=b4b20; cc_prompt_id=71917140-f0fb-41c4-bb4d-eea6fbcbbba1;';
+  const sys = [{ type: 'text', text: H }, { type: 'text', text: 'You are Claude Code.', cache_control: { type: 'ephemeral' } }];
+  assert.deepEqual(T.stripBillingHeader({ system: sys }).system, [sys[1]]);
+  assert.equal(T.stripBillingHeader({ system: H + '\nrest' }).system, 'rest');
+  assert.deepEqual(T.stripBillingHeader({ system: [{ type: 'text', text: H + '\nkeep me' }] }).system, [{ type: 'text', text: 'keep me' }]);
+  const plain = { system: [{ type: 'text', text: 'mentions x-anthropic-billing-header: later' }] };
+  assert.equal(T.stripBillingHeader(plain), plain);
+  const up = await fakeUpstream((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1 } })); });
+  const anth = await fakeUpstream((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'OK' }], usage: { input_tokens: 3, output_tokens: 1 } })); });
+  try {
+    const send = async (p) => {
+      const env = await X.providerEngineEnv({ PATH: 'x' }, { provider: P.getProvider(p.id), model: P.getProvider(p.id).models[0], effort: '' });
+      const r = await fetch(env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'm', max_tokens: 100, system: sys, messages: [{ role: 'user', content: 'hi' }] }) });
+      assert.equal(r.status, 200);
+      P.deleteProvider(p.id);
+    };
+    await send(P.createProvider({ name: 'O', protocol: 'openai', baseUrl: up.url + '/v1', apiKey: 'k', compat: { useProxy: false }, models: [{ id: 'm' }] }));
+    assert.equal(up.seen[0].body.messages[0].role, 'system');
+    assert.equal(up.seen[0].body.messages[0].content, 'You are Claude Code.');
+    await send(P.createProvider({ name: 'A', baseUrl: anth.url, apiKey: 'k', compat: { useProxy: false }, models: [{ id: 'm' }] }));
+    assert.ok(!JSON.stringify(anth.seen[0].body.system).includes('billing-header'));
+  } finally { up.close(); anth.close(); }
+});
+
 test('fast：只有官方 api.anthropic.com + 实测支持的 Opus 才算；第三方地址、OpenAI 协议、Sonnet 一律不算', () => {
   const off = P.normalizeProvider({ name: 'A', baseUrl: 'https://api.anthropic.com', models: [{ id: 'claude-opus-5-5' }, { id: 'claude-opus-4-7' }, { id: 'claude-sonnet-5-5' }] });
   assert.equal(P.customSupportsFast(off, off.models[0]), true);

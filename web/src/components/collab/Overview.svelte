@@ -15,9 +15,10 @@
 
   // view：视图；stacks：[{ sp, groups: [G] }]（shape.js 的 homeStacks）；now：算时长用的表。
   // top / bottom：这一摞的上下边界（CSS 长度）。quiet：过渡不演。fans：{ 工作空间键: 展开着 }；hiddenG：正变大成详情的那个组。
-  // onfan(工作空间键, 开没开)、ongrow(G, 按钮)、onblockmenu(组 id, { x, y, el, via })、onspacemenu(工作空间键, { x, y, el, via })。
+  // onfan(工作空间键, 开没开)、ongrow(G, 按钮)、onarm(G, 按钮)：手指刚按到一块上（点了是看详情的才报）、
+  // onblockmenu(组 id, { x, y, el, via })、onspacemenu(工作空间键, { x, y, el, via })。
   let { view, stacks = [], now = 0, dark = false, wide = false, top = null, bottom = null, quiet = false, fans = {}, hiddenG = '',
-        onfan = null, ongrow = null, onblockmenu = null, onspacemenu = null } = $props();
+        onfan = null, ongrow = null, onarm = null, onblockmenu = null, onspacemenu = null } = $props();
 
   // 不演 = 主页不在眼前，或系统开了「减少动态效果」，或用户关了转场（calm.js）：过渡给 1ms（给 0 不出关键帧），状态直接到位
   const d = (ms) => (quiet || calm() ? 1 : ms);
@@ -43,7 +44,7 @@
     {#each stacks as x (x.sp.id)}
       <div class="it" animate:shift in:stIn|global out:stOut|global>
         <SpaceStack sp={x.sp} groups={x.groups} {view} {now} {dark} {quiet} fan={!!fans[x.sp.id]} {hiddenG} reserve={wide}
-          {onfan} {ongrow} onmenu={onblockmenu} {onspacemenu} />
+          {onfan} {ongrow} {onarm} onmenu={onblockmenu} {onspacemenu} />
       </div>
     {/each}
   </div>

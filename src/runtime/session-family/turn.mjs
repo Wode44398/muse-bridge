@@ -40,7 +40,7 @@ export function familyTurnStart(ctx, sid, family, limitReplay, { auto = false } 
   inbox.delete(k);
   persistSoon(ctx.key);
   noteAttachedCalls(k, items);
-  return composeInbox(items, 'claude', ctx);
+  return composeInbox(items, 'claude', ctx, { attached: true });
 }
 // 用户发话时附上的消息带的调用（这一轮的 gen 那时还没有）：记在这里，这一轮收尾时（closeCalls）一并结案、照常发回执
 export const attachedCalls = new Map();   // key|sid -> [callId]
@@ -170,6 +170,26 @@ export function familyAgentTurnStart(ctx, agent, sid, { user = false } = {}) {
     if (streak.delete(K(ctx.key, sid))) persistSoon(ctx.key);
     wakeSoon(ctx, sid);
   } catch (e) { console.log('[family] 外部 agent 开工出错：', e && e.message); }
+}
+
+// —— 服务意外重启后自动续跑接上「这一轮是谁派的」（12-13）——
+// 进程死在一轮中间时，这一轮挂着的 gen.family 跟着内存一起没了；restart-resume 补发的「继续」原先不带 family，
+// 续跑那一轮收尾时就落进 turnEndedCore 的第 ④ 支（当成用户在子会话里自己聊的），父会话只收到一条不唤醒的安静通报。
+// 这里给 inflight 台账一份可落盘的快照：from = origin.from ∪ 在跑时插进来过消息的会话，calls = 开轮挂的 ∪ 插进来的调用号，
+// user = 真人中途插过话。续跑时挂成 { origin: { kind: 'restart', from }, calls }（restart-resume.mjs），parentDriven 照常认得出来。
+export function turnFamilyOf(gen) {
+  try {
+    const f = gen && gen.family;
+    const o = f && f.origin;
+    const from = new Set();
+    const calls = new Set();
+    if (o && Array.isArray(o.from)) for (const s of o.from) if (typeof s === 'string' && s) from.add(s);
+    if (gen && gen.familyTouched) for (const s of gen.familyTouched) if (typeof s === 'string' && s) from.add(s);
+    if (f && Array.isArray(f.calls)) for (const c of f.calls) if (CALL_RE.test(String(c))) calls.add(String(c));
+    if (gen && gen.familyCalls) for (const c of gen.familyCalls) if (CALL_RE.test(String(c))) calls.add(String(c));
+    if (!from.size && !calls.size) return null;
+    return { from: [...from].slice(0, 20), calls: [...calls].slice(0, 20), ...(gen.userTouched ? { user: true } : {}) };
+  } catch { return null; }
 }
 
 // 收尾的五件事（落地方案 2.1）。collabExtra 为假时（不在协作空间的 Claude ⇄ Claude）与原来的 familyTurnEnded 逐行等价：

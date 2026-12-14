@@ -27,6 +27,8 @@ export function seatTurn(run, res) {
   const { message, attachments, source, limitResume, globalMax, ctx, family, isSpare, ownSid, memberCaps, billTo } = run.plan;
   run.gen = newGen(run, message, source, ownSid, attachments);
   run.gen.family = family;   // 会话间发起的轮（session-family.mjs）：收尾时据此给父会话送汇报
+  // 服务意外重启后接着跑的那一轮（restart-resume.mjs，origin 'restart'）：被打断那一轮真人插过话就照记，汇报照旧带 driver="user"
+  if (family && family.userTouched === true) run.gen.userTouched = true;
   run.gen.autoTurn = !!limitResume || !!(family && family.origin && (family.origin.kind === 'routine' || family.origin.kind === 'idle-compact'));   // 额度重置后的自动续跑 / 定时任务：没人在场，sessions MCP 不替用户开会话（session-tools.mjs）
   // 全服上限：快照访客（c:）一个通道；注册用户（u:）合计一个通道（策略 maxUserTurns，0 = 不限）。管理员不设。
   const userCap = ctx.kind === 'user' ? getPolicy().maxUserTurns : 0;

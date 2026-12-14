@@ -19,7 +19,7 @@ import { reduced } from '../motion.js';
 import { ui } from '../../state.svelte.js';
 import { codex, NEW, threadOf, blankThread, lastTurn } from './state.svelte.js';
 import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf, restoreFromLast, modelGroups, findModel } from './catalog.svelte.js';
-import { refreshSessions, ctxOf, errText } from './sessions.svelte.js';
+import { refreshSessions, ctxOf, errText, loadThread } from './sessions.svelte.js';
 import { prewarmUsed } from './warm.js';
 
 /** 正在跑的：线程对象 -> { handle, turn, pending, budget, lastAt } */
@@ -381,6 +381,9 @@ async function attach(sessionId, userText = '', startedAt = 0, relaySource = nul
   const th = threadOf(sessionId);
   if (runs.has(th)) return;
   let turn = lastTurn(th);
+  // 历史里读到的「还在跑」那一轮（Codex 报 inProgress）：就地接上，别在后面再挂一轮——attach 事件会把它从头重放
+  const reused = !!turn && !turn.live && turn.status === 'exec';
+  if (reused) Object.assign(turn, { live: true, shown: 0, status: 'think', endedAt: null });
   if (!turn?.live) {
     const head = liveHead(userText, relaySource);
     const fresh = newTurn({ text: head.text, live: true });
@@ -400,10 +403,32 @@ async function attach(sessionId, userText = '', startedAt = 0, relaySource = nul
       th.running = false;
       th.turns = th.turns.filter((x) => x !== turn);
       th.loaded = false;
+      // 接的是历史里那一轮：拿掉之后重读，别让正开着的线程少一轮
+      if (reused) {
+        const l = { ...codex.liveRuns }; delete l[sessionId]; codex.liveRuns = l;
+        loadThread(sessionId, { follow: false });
+      }
     }
   } catch {
-    if (runs.get(th) === r) { runs.delete(th); th.running = false; }
+    if (runs.get(th) === r) {
+      runs.delete(th);
+      th.running = false;
+      if (reused) Object.assign(turn, { live: false, shown: -1, status: 'exec' });
+    }
   }
+}
+
+/**
+ * 读完历史后：这条线程此刻在跑（总线报过、或历史里最后一轮还是 inProgress）就接上看它跑。
+ * 页面开着时协作新开的线程，总线只记了 liveRuns（那时还没有这份线程，watchBus 不接）——
+ * 不补这一下，点进去看到的就是打开那一刻的快照，侧栏转着、正文不动。
+ */
+export function attachIfLive(sessionId) {
+  const th = codex.threads[sessionId];
+  if (!th || runs.has(th)) return;
+  const live = codex.liveRuns[sessionId];
+  if (!live && lastTurn(th)?.status !== 'exec') return;
+  attach(sessionId, live?.userText || '', live?.startedAt || 0);
 }
 
 /** 进页时接上所有在跑的轮（别的设备发起的、Codex 自己续跑的也算）。 */
@@ -430,8 +455,9 @@ export function watchBus() {
     }
     // 某个号的模型目录到了 / 变了（号刚起来）：重拉选择器
     if (ev?.type === 'codex.models') { loadModels(); return; }
-    // 父会话不发消息改了这个线程的模型 / 推理强度（会话工具 configure_session、bridge 操作 chat.configure，12-13）：
-    // 并进线程记着的 last；正开着它的这台设备当场把选择器换过去——否则下一条消息带着旧选择发出去，又把改的盖回去
+    // 别的会话不发消息改了这个线程的设置（会话工具 configure_session、bridge 操作 chat.configure）：
+    // 并进线程记着的 last；正开着它的这台设备当场把选择器换过去——否则下一条消息带着旧选择发出去，又把改的盖回去。
+    // 换了号（accountId，迁到号池里的别的号或模型中心）：线程挂到那个号上，额度卡跟着换。权限档是每台设备自己的选择，不跟
     if (ev?.type === 'codex.config' && ev.sessionId) {
       const th = codex.threads[ev.sessionId];
       if (th) {
@@ -439,8 +465,10 @@ export function watchBus() {
         // model: null = 回到默认模型（号池里标了默认的那个，同 settleSelection 的兜底）
         if ('model' in ev) last.model = ev.model || modelGroups().flatMap((g) => g.items).find((x) => x.isDefault && !x.hub)?.id || last.model;
         if ('effort' in ev) last.effort = ev.effort || findModel(last.model)?.defEffort || undefined;   // null = 这个模型的默认档
+        if ('serviceTier' in ev) last.serviceTier = ev.serviceTier || undefined;
         th.last = last;
-        if ((codex.sessionId || '') === ev.sessionId) restoreFromLast(last);
+        if (ev.accountId) { th.accountId = ev.accountId; loadPool(); }
+        if ((codex.sessionId || '') === ev.sessionId) { restoreFromLast(last); if (ev.accountId) loadUsage(ev.accountId); }
       }
       return;
     }

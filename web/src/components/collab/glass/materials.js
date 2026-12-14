@@ -36,11 +36,18 @@ export const CLEAR_LIGHT = {
 export const materialOf = (dark) => (dark ? INK_DARK : CLEAR_LIGHT);
 
 // 卡片与背后（不是玻璃着色器的参数）：
-//   radius / detailRadius  块、详情卡的圆角；smooth 圆角平滑度（Figma corner smoothing，Siri 面板是 60%）
+//   barH                   没展开的块有多高：和主页 Dock 同高（手机 / 网页主页的 Dock 是 70，见 components/Home.svelte 的 .mdock）
+//   radius / detailRadius  块、详情卡的圆角；smooth 圆角平滑度（Figma corner smoothing）
+//                          2026-12-13 维护者：「非展开状态做成和 dock 同款形状轮廓和圆角（最接近 apple 官方消息通知条那样），展开后的圆角同理」——
+//                          Dock 是高 70、圆角 30 的普通圆弧（FigmaGlass 里 smoothing 0、CSS border-radius 30px），这里照它：
+//                          块高 70、圆角 30、不做平滑；详情卡同一个圆角。原来是高 99 的方卡片、圆角 22、平滑 60%（详情卡 30 / 60%）
 //   scrimBlur              详情卡背后把主页虚化多少（样稿自定）；scrimDark / scrimLight 黑色遮罩的透明度
 //                          （照 liquid_glass_widgets 的 ios27 默认：0x6D000000 ≈ 0.427、0x2B000000 ≈ 0.169）
 //   fanBlur / fanDim       一叠展开时背后那层薄材质（Kavsoft Interactive Toasts 用 .ultraThinMaterial；数值样稿自定）
-export const CARD = { radius: 22, detailRadius: 30, smooth: 0.6, scrimBlur: 16, scrimDark: 0.427, scrimLight: 0.169, fanBlur: 14, fanDim: 0.12 };
+export const CARD = { barH: 70, radius: 30, detailRadius: 30, smooth: 0, scrimBlur: 16, scrimDark: 0.427, scrimLight: 0.169, fanBlur: 14, fanDim: 0.12 };
+// 命令面板（components/palette）借这套引擎画玻璃，形状是它自己的（12-13 维护者定的那版）：圆角 22、平滑 60%。
+// 协作卡改形状时别带上它——use:glass 的 radius / smooth 由面板自己给
+export const PALETTE_CARD = { radius: 22, smooth: 0.6 };
 
 const g3 = (v) => [v, v, v];
 

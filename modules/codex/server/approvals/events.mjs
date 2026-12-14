@@ -139,14 +139,17 @@ export function mcpToolEvent({ qid, sessionId, requestId, params }) {
 
 /** 工具中枢自己问的工具（不经 Codex 审批）。 */
 // canAlways：给不给「本会话都允许」（协作空间的「先问我」那种卡不给）
-export function hubToolEvent({ qid, sessionId, namespace, tool, args, title, detail, callId, canAlways = true }) {
-  return permEvent({
+export function hubToolEvent({ qid, sessionId, namespace, tool, args, title, detail, callId, canAlways = true, userOnly = false, fields = null }) {
+  const ev = permEvent({
     qid, sessionId, requestId: null, params: callId ? { itemId: String(callId) } : {}, method: 'bridge/tool',
     tool: `${namespace}.${tool}`, title: title || `Codex 想使用 ${namespace}.${tool}`,
     description: detail || '',
-    preview: { kind: 'tool', namespace: String(namespace || ''), tool: String(tool || ''), fields: fieldRows(args), ...(detail ? { detail: s(detail, 2000) } : {}) },
+    preview: { kind: 'tool', namespace: String(namespace || ''), tool: String(tool || ''), fields: Array.isArray(fields) ? fields.slice(0, 20).map(([k, v]) => [clip(k, 80), shown(v)]) : fieldRows(args), ...(detail ? { detail: s(detail, 2000) } : {}) },
     canAlways: canAlways !== false,
   });
+  // 只能用户本人答（会话工具要的用户同意）：agent 的 pending / answer 据此跳过
+  if (userOnly) ev.userOnly = true;
+  return ev;
 }
 
 /** perm_answer：卡片的结局。by 只在不是用户点的时候带（codex / abort / timeout / closed / policy）。 */

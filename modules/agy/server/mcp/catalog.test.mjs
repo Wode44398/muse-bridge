@@ -62,6 +62,17 @@ test('同族合并：一个工具按 action 分派，参数取并集，原顺序
   assert.deepEqual(sessMerged[0].inputSchema.properties.action.enum, ['start', 'list', 'read']);
   assert.deepEqual(Object.keys(sessMerged[0].inputSchema.properties), ['action', 'title', 'prompt', 'to']);
   assert.equal(expandFamilyCall('sessions', { action: 'start', title: 'x' }).member, 'start_session');
+
+  // 成员自己也有 action 参数（manage_session）：合并工具里露成 op，执行前换回 action；别的成员带 op 原样
+  const withManage = mergeFamilies([
+    tool('list_sessions', {}),
+    tool('manage_session', { to: { type: 'string' }, action: { type: 'string' }, title: { type: 'string' } }),
+  ])[0];
+  assert.deepEqual(withManage.inputSchema.properties.action.enum, ['list', 'manage']);
+  assert.deepEqual(Object.keys(withManage.inputSchema.properties), ['action', 'to', 'op', 'title']);
+  assert.deepEqual(expandFamilyCall('sessions', { action: 'manage', op: 'delete', to: 'kid' }), { family: familyOfMember('manage_session'), member: 'manage_session', args: { to: 'kid', action: 'delete' } });
+  assert.deepEqual(expandFamilyCall('sessions', { action: 'read', op: 'x', to: 'kid' }).args, { op: 'x', to: 'kid' });
+  assert.equal(memberToolName('sessions', { action: 'manage', op: 'delete' }), 'manage_session');
 });
 
 test('参数表清洗与同构去描述：剥掉 Zod 安全整数边界与 $schema，device_browser 保留全部字段名但省掉与 browser 重复的描述', () => {

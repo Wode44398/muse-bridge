@@ -234,6 +234,7 @@ function grantTool(namespace, tool, args) {
 }
 
 // req.strict：协作空间的「先问我」——不认以前的「始终允许」、卡上不给「始终允许」（点了也只算这一次）
+// req.userOnly：要用户本人同意的调用——卡与待回答条目都标上，agent 列不出也答不了（pending-cards.mjs）；req.fields：卡面字段行（不给按 args 排）
 export async function askToolCard(ctx, o, req) {
   const namespace = String(req?.namespace || '');
   const tool = String(req?.tool || '');
@@ -242,9 +243,10 @@ export async function askToolCard(ctx, o, req) {
   const threadId = String(o?.getGen?.()?.sessionId || '');
   if (!strict && granted(ctx, threadId, namespace, grantKey)) return 'always';
   const qid = threadId && req?.requestId != null ? qidOf(threadId, req.requestId) : localQid(threadId || 'new');
-  const ev = E.hubToolEvent({ qid, sessionId: threadId || null, namespace, tool, args: req?.args, title: req?.title, detail: req?.detail, callId: req?.callId, canAlways: !strict });
+  const userOnly = req?.userOnly === true;
+  const ev = E.hubToolEvent({ qid, sessionId: threadId || null, namespace, tool, args: req?.args, title: req?.title, detail: req?.detail, callId: req?.callId, canAlways: !strict && !userOnly, userOnly, fields: req?.fields });
   const out = await presentCard(ctx, o, {
-    qid, sessionId: threadId || null, ev, kind: 'permission',
+    qid, sessionId: threadId || null, ev, kind: 'permission', userOnly,
     questions: [{ header: 'Codex', question: ev.title }],
   });
   const decision = decisionOf(out, { always: !strict });

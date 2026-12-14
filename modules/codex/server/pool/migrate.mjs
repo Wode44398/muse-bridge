@@ -1,8 +1,10 @@
-// 会话跨号迁移：复制 rollout + 单写者（方案 4.6，第 0 期 probe-D 实测）。
+// 会话跨号迁移：复制 rollout + 单写者（方案 4.6，probe-D 实测）。
 // 约束：① 文件名必须是规范的 rollout-<ts>-<uuid>.jsonl（放在 sessions/YYYY/MM/DD 下），否则 resume 找不到；
-// ② 所有 home 的 provider 名一致（基线配置都是 openai）；③ 同一线程不能同时被两个进程加载，
+// ② 线程记着的提供方要和目标 home 的当前提供方一致（号池各 home 都是 openai，模型中心是 bridge_hub）：
+// 号池 ⇄ 模型中心互迁时改写记录里的提供方、清掉目标库里的旧行（rollout-rewrite.mjs）；③ 同一线程不能同时被两个进程加载，
 // thread/unsubscribe 之后约 60 秒才真卸载；④ 跨号默认整行删掉 response_item 里的 reasoning（只删字段会发出带 id 无内容的
 // reasoning，可能被拒）。同一 id 的 .jsonl 与 .jsonl.zst 不能并存。目录联接共享会写乱，不用。
+// 模型中心不在号池注册表里：它的 home 与进程由 hub/provider.mjs 管，这里按 HUB_ID 认（endpoint）。
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { zstdDecompressSync } from 'node:zlib';
@@ -11,6 +13,9 @@ import { LOCAL_ID, getAccount } from './accounts.mjs';
 import { homeOf, orphansRoot } from './homes.mjs';
 import { isPathInside } from '@bridge/core/runtime/http-file.mjs';
 import { hostOf, busy } from './hosts.mjs';
+import { listAppServers } from '../runtime/instances.mjs';
+import { HUB_ID, HUB_PROVIDER, hubHome } from '../hub/provider.mjs';
+import { rewriteProvider, providerOfHome, purgeThreadRows } from './rollout-rewrite.mjs';
 
 const locks = new Set();
 const err = (status, message, code) => Object.assign(new Error(message), { status, code });
@@ -64,12 +69,26 @@ function looksResumable(file, threadId) {
   } catch { return false; }
 }
 
-// 源号 home 里的记录挪进 orphans/<号>/sessions/<原日期目录>/（找源时也看那里）；已经在 orphans 里的不动
-function stashSource(fromId, file, m) {
+/**
+ * 迁移的一端：号池里的号或模型中心。{ id, hub, home, server, provider } / null（号不存在）。
+ * server 只取已有的进程对象、不新建：模型中心的进程由 hubServer() 按当前配置起，下一轮发消息时自然起来。
+ */
+export function endpoint(id) {
+  if (id === HUB_ID) {
+    return { id, hub: true, home: hubHome(), server: listAppServers().find((s) => s.id === HUB_ID) || null, provider: HUB_PROVIDER };
+  }
+  const a = getAccount(id);
+  if (!a) return null;
+  const home = homeOf(a);
+  return { id, hub: false, home, server: hostOf(id), provider: providerOfHome(home) };
+}
+
+// 源 home 里的记录挪进 orphans/<号>/sessions/<原日期目录>/（找源时也看那里）；已经在 orphans 里的不动
+function stashSource(from, file, m) {
   try {
-    const home = homeOf(getAccount(fromId));
+    const home = from?.home;
     if (!home || !isPathInside(file, home)) return;
-    const dir = path.join(orphansRoot(), fromId, 'sessions', m[1], m[2], m[3]);
+    const dir = path.join(orphansRoot(), from.id, 'sessions', m[1], m[2], m[3]);
     mkdirSync(dir, { recursive: true });
     renameSync(file, path.join(dir, path.basename(file)));
   } catch {}
@@ -80,9 +99,8 @@ function readRollout(file) {
   return file.endsWith('.zst') ? zstdDecompressSync(buf).toString('utf8') : buf.toString('utf8');
 }
 
-async function sourceFile({ threadId, fromId }) {
-  const from = getAccount(fromId);
-  const server = from ? hostOf(fromId) : null;
+async function sourceFile({ threadId, fromId, from }) {
+  const server = from?.server || null;
   if (server?.ready) {
     try {
       const r = await server.request('thread/read', { threadId, includeTurns: false }, 15_000);
@@ -91,7 +109,7 @@ async function sourceFile({ threadId, fromId }) {
     } catch {}
   }
   const roots = [];
-  if (from) { roots.push(path.join(homeOf(from), 'sessions'), path.join(homeOf(from), 'archived_sessions')); }
+  if (from?.home) { roots.push(path.join(from.home, 'sessions'), path.join(from.home, 'archived_sessions')); }
   roots.push(path.join(orphansRoot(), fromId, 'sessions'));
   for (const root of roots) {
     const hits = findRollouts(root, threadId);
@@ -106,19 +124,21 @@ async function sourceFile({ threadId, fromId }) {
  * 把线程从 fromId 迁到 toId。调用前这个线程不能在跑（在跑的轮先 interrupt）。
  * 迁完目标进程的 loadedThreads 里没有它：下一轮 runTurn 会照常 thread/resume（带上工具与指令参数）。
  * onCopied({ to, path })：目标写好、核过之后、动源之前调（改所属号用）。
- * @returns {Promise<{ ok:true, from:string, to:string, path:string, strippedReasoning:boolean }>}
+ * fromId / toId 可以是 HUB_ID（模型中心）：记录里的提供方改成目标那边的，去模型中心时去掉 creator_*。
+ * @returns {Promise<{ ok:true, from:string, to:string, path:string, strippedReasoning:boolean, provider:string, purged:object }>}
  */
 export async function migrateThread({ threadId, fromId, toId, stripReasoning = true, onCopied = null }) {
   if (!threadId) throw err(400, '缺少会话 id');
   if (!toId || fromId === toId) throw err(400, '目标账号和当前账号相同');
-  const to = getAccount(toId);
+  const to = endpoint(toId);
   if (!to) throw err(404, '目标账号不存在');
   if (locks.has(threadId)) throw err(409, '这个会话正在迁移');
   locks.add(threadId);
   try {
-    const src = getAccount(fromId) ? hostOf(fromId) : null;
+    const from = endpoint(fromId);
+    const src = from?.server || null;
     if (src?.turns.has(threadId)) throw err(409, '这个会话还在跑，先停下再换号');
-    const file = await sourceFile({ threadId, fromId });
+    const file = await sourceFile({ threadId, fromId, from });
     if (!file) throw err(404, '找不到这个会话的记录（原账号的 home 与 orphans 里都没有）');
     const m = ROLLOUT_RE.exec(path.basename(file));
     if (!m) throw err(500, '会话记录的文件名不规范：' + path.basename(file));
@@ -126,9 +146,10 @@ export async function migrateThread({ threadId, fromId, toId, stripReasoning = t
     let text = readRollout(file);
     const strip = stripReasoning && fromId !== toId;
     if (strip) text = stripReasoningLines(text);
+    text = rewriteProvider(text, { provider: to.provider, dropCreator: to.hub }).text;
 
     // 目标进程此刻若加载着同一线程（刚从那边迁走、60 秒内还没卸载）：空闲就重启它，否则放弃
-    const dst = hostOf(toId);
+    const dst = to.server;
     if (dst?.ready) {
       let loaded = [];
       try { loaded = (await dst.request('thread/loaded/list', {}, 10_000))?.data || []; } catch {}
@@ -138,7 +159,16 @@ export async function migrateThread({ threadId, fromId, toId, stripReasoning = t
       }
     }
 
-    const toHome = homeOf(to);
+    const toHome = to.home;
+    // 目标库里这个线程的旧行（以前在这边待过）指着旧文件、旧偏移：删掉。库被进程占着时进程空闲就停下再删一次，
+    // 还删不掉就照迁（Codex 载线程时多半会按新记录对上，留一句日志）
+    let purged = purgeThreadRows(toHome, threadId);
+    if (purged.locked.length && dst?.ready && !busy(dst)) {
+      await dst.stop({ graceful: true });
+      const again = purgeThreadRows(toHome, threadId);
+      purged = { ...again, removed: purged.removed + again.removed };
+    }
+    if (purged.locked.length || purged.failed.length) console.warn(`[codex] 迁移 ${threadId}：目标库里的旧行没清掉（${[...purged.locked, ...purged.failed].join('、')}）`);
     for (const old of findRollouts(path.join(toHome, 'sessions'), threadId)) rmSync(old, { force: true });
     const destDir = path.join(toHome, 'sessions', m[1], m[2], m[3]);
     mkdirSync(destDir, { recursive: true });
@@ -162,8 +192,8 @@ export async function migrateThread({ threadId, fromId, toId, stripReasoning = t
       src.loadedThreads?.delete(threadId);
       src._runThreadCleanups?.(threadId);
     }
-    if (fromId !== LOCAL_ID && getAccount(fromId)) stashSource(fromId, file, m);
-    return { ok: true, from: fromId, to: toId, path: dest, strippedReasoning: strip };
+    if (fromId !== LOCAL_ID && from) stashSource(from, file, m);
+    return { ok: true, from: fromId, to: toId, path: dest, strippedReasoning: strip, provider: to.provider, purged: { removed: purged.removed, locked: purged.locked, failed: purged.failed } };
   } finally {
     locks.delete(threadId);
   }

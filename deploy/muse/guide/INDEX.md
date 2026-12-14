@@ -69,7 +69,7 @@
 | Claude 回复时往上翻被拽回底部、滚不上去 | 02-claude-code.md「Claude 在干活的时候」 |
 | 服务 / VM 重启后对话自己接着跑、「这一轮被中断」、「正在同步状态…」 | 02-claude-code.md「Claude 在干活的时候」；开关：07-settings.md「Claude Code」 |
 | 撞上 5 小时限额、限额卡、自动继续、用量环不准 | 02-claude-code.md「用量」；08-faq.md |
-| Claude 另开子会话、会话之间发消息、相关会话、建议的任务、给子会话换模型 / 推理强度 / 权限模式、停下子会话、「直接开始」时被唤醒的轮也开新会话 | 02-claude-code.md「会话协作」 |
+| Claude 另开子会话、会话之间发消息、相关会话、建议的任务、管会话（改设置、停下、改名、归档、删除、替它答卡，四家通用）、「直接开始」时被唤醒的轮也开新会话 | 02-claude-code.md「会话协作」 |
 | 让 Claude 和 dimensio（或 Antigravity、Codex）在同一个文件夹里互相派活、协作空间、设为协作空间、工作组、新建目标、规划者、主页协作通览、协作调试、共用记忆、协作上限默认不限 / 全局上限、设置里的协作页找不到加文件夹的地方 | 02-claude-code.md「全 agent 协作」；设置项：07-settings.md「协作」 |
 | 模型菜单里的闪电图标、Fast / Ultrafast、tok/s、运行中换推理强度 | 02-claude-code.md「模型、思考深度」；dimensio：03-dimensio.md |
 | 设置里的「运行组件」、看 Claude / dimensio / Antigravity / Codex 的版本、检查更新、为什么 Claude 没有更新按钮 | 07-settings.md；Codex 自动跟新版：12-codex.md「运行组件：自动跟新版」 |
@@ -84,6 +84,7 @@
 | Antigravity 没登录、「尚未登录 Antigravity 账号」、授权码、「我已登录，刷新」、「未检测到 Antigravity CLI」、Antigravity 订阅号池 / 添加 Google 账号、号池加的号对话里用不上（Issue #10，v0.17.0 有修复、Muse 上未实测）、成员的 Antigravity 没登录 | 11-antigravity.md「登录」「常见提示」 |
 | 模型中心的服务给 Antigravity 用（「添加到」里点 Antigravity） | 10-model-hub.md「给 Antigravity 用」 |
 | Antigravity 新对话用哪个模型（沿用上次选的，没有默认模型了）、快捷键（Ctrl ⇧ O / Ctrl B；Ctrl K 改为全站命令面板）、附件 2GB | 11-antigravity.md |
+| Antigravity 报「上游代理连接失败」「上游 N 秒没有回应」 | 11-antigravity.md「常见提示」 |
 | Antigravity 整轮报错、错误里有 `building toolbox`（挂了参数带正则校验的远程连接器，比如 Cloudflare 官方连接器；v0.20.0 修好） | 11-antigravity.md「Antigravity 能用的 bridge 工具」；已知问题 `agy-connector-pattern-toolbox` |
 | Antigravity 每步都问我、完全放行、换模型 / 思考深度、仪表上的数字和圆点、额度用完、插话 / 稍后发送、子代理卡片、工作区里没有浏览器、给成员开 Antigravity | 11-antigravity.md |
 | Antigravity 语音输入（长按仪表录音、左滑取消、麦克风权限）、工作空间置顶 / 重命名 / 移除 / 隐藏全部对话 / 拖动排序、引用对话、「后台任务在跑」、附件（PDF、音视频）模型看不到 | 11-antigravity.md |
@@ -96,10 +97,10 @@
 | dimensio 怎么换模型、加 key、换了 key 不生效、加自定义服务（OpenAI 兼容）、设置里的「模型」「API Key」去哪了、成员怎么加自己的 key、子 agent 调用策略单独一套 / 跟随 Claude、把服务共享给成员、联网搜索、记忆、权限、子 agent、和 Claude 互开子会话、dimensio 的设置在哪 | 03-dimensio.md；加 key：10-model-hub.md 与 `../MUSE.md` 4.5；key 不生效：08-faq.md |
 | dimensio 的记忆（每条是一个文件、标题常驻上下文）、读不读 AGENTS.md / CLAUDE.md、`.claude/` 里的技能 / 斜杠命令 / hooks / 自定义子 agent、后台子 agent、定时唤醒、压缩后丢了上下文、「⚠️ 未验证」不见了 | 03-dimensio.md「记忆」「项目里自带的技能、命令、hooks」「子 agent、工作流、任务」 |
 | 工作空间（文件）新样子：手机推页与右划返回、位置菜单（原「工作空间 / 本地」切换）、按住拖动移动、撤销、多选分享；电脑版工具栏、空格快速查看、隐藏文件 Ctrl+H | 04-files.md「手机上（触屏）」「电脑上（浏览器 + 鼠标）」 |
-| 文件在哪、上传下载、大小限制、预览、视频快退快进与「当前网络较慢」提示、手机上拖文件进文件夹、新建 / 编辑 Markdown、压缩文件夹、隐藏文件、分享链接、密码、过期 | 04-files.md |
+| 文件在哪、上传下载、大小限制、预览、视频快退快进与「当前网络较慢」提示、图片长按菜单一松手就误选、手机上拖文件进文件夹、新建 / 编辑 Markdown、压缩文件夹、隐藏文件、分享链接、密码、过期 | 04-files.md |
 | 技能、连接器、插件、MCP、连接器要登录 / 授权（OAuth）、断开连接、工具权限（总是允许 / 需要批准 / 禁止）、Gmail / Zoom 要配 OAuth 应用（回调地址）、Figma 连不上 / Figma 个人访问令牌 / refresh_rejected / 「平台不允许在这里登录这个服务」、Stripe / Zapier 等被拦的连接器、给所有成员统一装（全服统一）、成员自己添加技能、功能扩展、插件市场（有更新只提示）跟官方插件目录的区别、插件日志 / 定时任务 / 用量 | 05-customize.md |
 | 给朋友开账号、邀请码（作废、7 天）、改登录名、删除并归档、完全信任（原 Pro）、额度、成员高消耗功能、单人 / 多人、谁能用什么、服务端控制台、重启服务、看日志 | 06-users-admin.md |
-| 某个设置项是干什么的、设置首页的分页卡片 / 「更多」子页 / 搜索、语言、明暗外观、壁纸（在「外观」里；月桥、弦渡、月尘、默认月尘、跟着时间变化、月尘参数、手机上转手机壁纸方向不对）、桌宠与思考动画开关、通知、设备和端口转发、调试模式 | 07-settings.md |
+| 某个设置项是干什么的、设置首页的分页卡片 / 「更多」子页 / 搜索、语言、明暗外观、壁纸（在「外观」里；月桥、弦渡、月尘、默认月尘、跟着时间变化、月尘参数、手机上转手机壁纸方向不对、安卓 App 原生绘制的月尘整屏变黑）、桌宠与思考动画开关、通知、设备和端口转发、调试模式 | 07-settings.md |
 | 每一版更新了什么、更新日志、「新 N 版」小点 | 07-settings.md「关于」 |
 | 桌面客户端里 agent 操作电脑：后台点击不占鼠标、按 Esc 叫停、按应用授权（「可操作的程序」） | 07-settings.md「设备」 |
 | 号池「冻结」某个号（Claude Code、Antigravity、Codex） | 07-settings.md「订阅号池（管理员）」；06-users-admin.md；Antigravity：11-antigravity.md；Codex：12-codex.md「设置里的号池」 |
@@ -112,7 +113,7 @@
 | ChatGPT Plus / Pro 的额度给 Claude、dimensio、Codex 用、共享给成员（额度算在管理员账号上）、用 ChatGPT 账号登录而不是填 API Key、登录后停在 127.0.0.1 页面、「需要重新登录」「没授权套餐额度」、为什么没有 Codex 去向（Codex 可选、没装就没有，要 `set-agents …,codex` 加上） | 10-model-hub.md「ChatGPT 订阅」；Codex：12-codex.md |
 | 查 DeepSeek / OpenRouter 等服务的余额、「刷新余额」「余额用完」 | 10-model-hub.md「改一个服务」 |
 | 模型改备注名（行尾铅笔、调用配置里的「显示名」）、厂商筛选、媒体模型的「调用配置」（补取值、调用配方、预演、试跑）、中转站接口接不通、「允许 AI 配置媒体接口」、让 Claude 帮我接通媒体接口 | 10-model-hub.md「媒体模型的调用配置」；Media Studio 那头：09-media-studio.md |
-| 提示缓存、缓存过期 / 缓存冷了、用量环上的小点、自动压缩、模型的调用配置（上下文窗口、输出上限、思考档位、temperature）、服务的高级设置（超时、重试、请求头）、删掉手动添加的模型 | 10-model-hub.md；Claude：02-claude-code.md「用量」；dimensio：03-dimensio.md「上下文、压缩、用量」 |
+| 提示缓存、缓存过期 / 缓存冷了、Claude 用 ChatGPT 订阅等非官方服务时缓存几乎不命中（v0.22.0 修好，见 10-model-hub.md「ChatGPT 订阅」）、用量环上的小点、自动压缩、模型的调用配置（上下文窗口、输出上限、思考档位、temperature）、服务的高级设置（超时、重试、请求头）、删掉手动添加的模型 | 10-model-hub.md；Claude：02-claude-code.md「用量」；dimensio：03-dimensio.md「上下文、压缩、用量」 |
 | Claude 老是自己配图 / 太费钱、不让 Claude 生成、让 dimensio 生成图片、关掉视频生成、限制视频分辨率、内容安全过滤、生成被「内容安全过滤」拦下 | 09-media-studio.md「谁能生成、能生成什么、内容安全过滤」 |
 | 装、更新、回滚、换域名、自动更新、卸载、服务挂了 | `../MUSE.md`（第 2、5、6、7 节） |
 | 报 bug、提建议、自动上报、网页里的提交反馈、「问 Claude」、让 Claude 诊断上报、反馈会不会公开 | `../MUSE.md` 第 8 节；网页里的表单和 Claude 上报：07-settings.md「提交反馈」 |

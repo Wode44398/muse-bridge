@@ -13,7 +13,9 @@
 // 组的写法（groups/ 下一组一个文件，这里只登记）：
 //   key（Claude 的服务键）/ description（命名空间说明）/ available(ctx) / build({ ctx, getGen, cwd }) → 进程内 MCP（.instance）；
 //   可选 callable(ctx, gen, tool, args) → '' 或调不了的原因；readOnly(ctx, gen, tool) → 组自己声明的只读（插件工具）；
-//   mustAsk(ctx, gen, tool, args) → true 时这次调用一定先问用户（协作空间的「先问我」：不给「始终允许」，策略 never 也问）。
+//   mustAsk(ctx, gen, tool, args) → 真值时这次调用一定先问用户（不给「始终允许」，策略 never 也问）：true = 协作空间的「先问我」，
+//                                   'consent' = 要用户本人同意的调用（这张卡只许用户答，agent 列不出也答不了，见 pending-cards.mjs）。
+//   cardDetail?(tool, args) → { detail, fields }   用户同意卡上的摘要：要紧的字段排最前（原始参数里可以塞别的键把它挤出截断范围）。
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -212,17 +214,23 @@ export function callHandler(ctx, getGen) {
     try { declaredReadOnly = !!group.readOnly?.(ctx, gen, tool); } catch {}
     // 「先问我」（协作空间的 askFirst，组自己判 mustAsk）：免卡的工具也弹卡，不给「始终允许」、不认以前的「始终允许」、
     // 会话策略 never 也照问。协作空间外 mustAsk 恒为假，老行为不变
-    let mustAsk = false;
-    try { mustAsk = typeof group.mustAsk === 'function' && group.mustAsk(ctx, gen, tool, args) === true; } catch { mustAsk = false; }
+    let ask = false;
+    try { ask = typeof group.mustAsk === 'function' ? group.mustAsk(ctx, gen, tool, args) : false; } catch { ask = false; }
+    const userOnly = ask === 'consent';
+    const mustAsk = ask === true || userOnly;
+    let card = null;
+    if (userOnly && typeof group.cardDetail === 'function') { try { card = group.cardDetail(tool, args) || null; } catch { card = null; } }
     // 「始终允许」由审批桥按会话记（同一会话里同一个 命名空间.工具 以后不再弹卡）
     if (mustAsk || !hubAutoAllow(ns, tool, args, { declaredReadOnly })) {
       let verdict = 'deny';
       try {
         verdict = await approvals.askTool(ctx, { getGen: () => gen, send: (ev) => genEmit(gen, ev), signal }, {
-          namespace: ns, tool, args, title: `${ns}.${tool}`, detail: summarize(args),
+          namespace: ns, tool, args, title: `${ns}.${tool}`, detail: card?.detail || summarize(args),
+          ...(Array.isArray(card?.fields) ? { fields: card.fields } : {}),
           // 卡片随 Codex 了结这次调用一起收掉、那条工具行标成被拒（审批桥按这两个认）
           requestId: req.id, callId: params.callId || '',
           ...(mustAsk ? { strict: true } : {}),
+          ...(userOnly ? { userOnly: true } : {}),
         });
       } catch { verdict = 'deny'; }
       if (verdict !== 'once' && verdict !== 'always') {

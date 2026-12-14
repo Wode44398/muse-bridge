@@ -14,7 +14,11 @@ import { migrateThread } from '../pool/migrate.mjs';
 import { messageOf } from '../runtime/client.mjs';
 import { ownsThread, threadAccount, claimThread, setThreadAccount } from '../ownership.mjs';
 import { threadSetup, threadPolicy } from '../agents/codex/thread-setup.mjs';
-import { HUB_ID } from '../hub/provider.mjs';
+import { HUB_ID, hubServices, serviceTag, resolveHubModel } from '../hub/provider.mjs';
+import { codexEfforts } from '../hub/catalog.mjs';
+import { cachedModels, clampTurn } from '../models/catalog.mjs';
+import { normSpeed } from '../models/speed.mjs';
+import { CODEX_MODEL_DEFAULT } from '@bridge/core/config/capabilities.mjs';
 import {
   rememberOwner, installAdopter, reserveRun, reservedRuns, noteUserQueued, hasUserQueued, forgetUserQueuedById, forgetUserQueued,
 } from '../agents/codex/adopt.mjs';
@@ -120,6 +124,27 @@ export async function listItems(ctx, { session, turnId = null, cursor = null, li
     threadId: t.sessionId, limit: clampInt(limit, 1, 200, 50), ...(turnId ? { turnId: String(turnId) } : {}), ...(cursor ? { cursor } : {}),
   });
   return { items: r?.data || [], nextCursor: r?.nextCursor || null };
+}
+
+/**
+ * 从最新往回数第 back 个带用户消息的轮（0 = 最新那一轮）：{ id, count }；不够数回 { id: null, count = 一共几轮 }。
+ * 只数带用户消息的轮，同 revert 截侧车的口径（压缩、审查这类轮不算）。
+ */
+export async function userTurnBack(ctx, { session, back = 0 } = {}) {
+  const t = threadOf(ctx, session);
+  const want = Math.max(0, Math.floor(Number(back) || 0));
+  let cursor = null, seen = 0;
+  for (let page = 0; page < 20; page++) {
+    const r = await call(ctx, t, 'thread/turns/list', { threadId: t.sessionId, limit: 50, sortDirection: 'desc', itemsView: 'full', ...(cursor ? { cursor } : {}) });
+    for (const turn of r?.data || []) {
+      if (!(turn?.items || []).some((it) => it?.type === 'userMessage')) continue;
+      if (seen === want) return { id: String(turn.id), count: seen + 1 };
+      seen += 1;
+    }
+    cursor = r?.nextCursor || null;
+    if (!cursor) break;
+  }
+  return { id: null, count: seen };
 }
 
 /** 分叉：同号、同项目的新会话；turnId 给了就只带到那一轮（含）。sidecar 记 parentId。 */
@@ -344,16 +369,66 @@ export async function shell(ctx, { session, command, timeoutMs = 60_000 } = {}) 
   return t.server.request('thread/shellCommand', { threadId: t.sessionId, command: cmd, timeoutMs: ms }, ms + 15_000);
 }
 
+// 第一个能用的模型中心模型（<服务>/<模型>）与它的规格；这个身份没有模型中心服务回 null
+function firstHubModel(ctx) {
+  for (const s of hubServices(ctx)) {
+    const id = s.defaultModel || s.models?.[0]?.id;
+    if (!id) continue;
+    const spec = s.models.find((m) => m.id === id) || null;
+    return { name: `${serviceTag(s)}/${id}`, spec };
+  }
+  return null;
+}
+
 /**
- * 把自己的会话迁到另一个号（所属号撞线 / 停用 / 被删 / 取消共享时「换号继续」）。成员只能迁到他够得着的号；
- * 源号够不着也照迁（记录从源 home 或 orphans 里取），这正是要迁走的情形。模型中心的会话不能换到 ChatGPT 号上。
+ * 换了一边（号池 ⇄ 模型中心）之后侧车里的模型要换成那一边认的：号池的模型名到模型中心不认（hubRoute 会悄悄换成
+ * 第一个服务的默认模型），模型中心的「<服务>/<模型>」到号池也不认。返回要写进侧车的 { model, effort, serviceTier? } 与说明；
+ * 同一边（号池里换号）不动——每轮开跑按目标号的目录夹紧。
+ */
+export function sideModel(ctx, meta, fromId, toId) {
+  const toHub = toId === HUB_ID;
+  if (toHub === (fromId === HUB_ID)) return null;
+  if (toHub) {
+    const cur = meta.model ? resolveHubModel(meta.model, ctx) : null;
+    if (cur) return null;
+    const first = firstHubModel(ctx);
+    if (!first) return null;
+    const efforts = codexEfforts(first.spec?.efforts);
+    const effort = !efforts.length || efforts.includes(meta.effort) ? (meta.effort || null) : (efforts.includes('medium') ? 'medium' : efforts[0]);
+    return { patch: { model: first.name, effort }, note: `模型换成模型中心的 ${first.name}` };
+  }
+  const list = cachedModels(toId) || [];
+  const def = list.find((m) => m.isDefault)?.model || CODEX_MODEL_DEFAULT;
+  const c = clampTurn(toId, { model: def, effort: meta.effort || undefined, serviceTier: null });
+  // 号池只有 Fast：Ultrafast 记成 Fast，开跑时再按型号夹
+  const tier = normSpeed(meta.serviceTier) ? 'fast' : null;
+  return { patch: { model: c.model, effort: c.effort || null, serviceTier: tier }, note: `模型换成这个号的默认模型 ${c.model}` };
+}
+
+/**
+ * 把自己的会话迁到另一个号（所属号撞线 / 停用 / 被删 / 取消共享时「换号继续」），或在号池与模型中心之间互迁。
+ * 成员只能迁到他够得着的号；去模型中心要这个身份有能用的模型中心服务（同模型中心会话的路由）。
+ * 源号够不着也照迁（记录从源 home 或 orphans 里取），这正是要迁走的情形。
+ * 换边时侧车的模型一并换成那一边认的（sideModel），结果里带 model / effort / note。
  */
 export async function migrate(ctx, { session, toAccount } = {}) {
   const id = String(session || '');
   if (!id || !ownsThread(ctx, id)) throw err(404, '没有这个会话');
   const fromId = threadAccount(id) || pool.LOCAL_ID;
   const toId = String(toAccount || '');
-  if (fromId === 'hub' || toId === 'hub') throw err(400, '模型中心的会话和 ChatGPT 号之间不能互迁');
-  if (ctx?.kind !== 'admin' && !reachable(ctx, listAccounts()).some((a) => a.id === toId)) throw err(403, '这个 Codex 账号没有共享给你', 'not-shared');
-  return migrateThread({ threadId: id, fromId, toId, onCopied: () => setThreadAccount(ctx, id, toId) });
+  if (toId === HUB_ID) {
+    if (!hubServices(ctx).length) throw err(403, ctx?.kind === 'admin' ? '模型中心里没有给 Codex 用的模型（模型中心 › 服务 › 去向勾上 Codex）' : '模型中心没有共享给你的 Codex 模型', 'no-hub-model');
+  } else if (ctx?.kind !== 'admin' && !reachable(ctx, listAccounts()).some((a) => a.id === toId)) {
+    throw err(403, '这个 Codex 账号没有共享给你', 'not-shared');
+  }
+  const meta = codexHist.readThreadMeta(id, ctx.codexHist) || {};
+  const side = sideModel(ctx, meta, fromId, toId);
+  const r = await migrateThread({
+    threadId: id, fromId, toId,
+    onCopied: () => {
+      setThreadAccount(ctx, id, toId);
+      if (side) codexHist.updateThreadMeta(id, ctx.codexHist, side.patch);
+    },
+  });
+  return { ...r, ...(side ? { model: side.patch.model, effort: side.patch.effort, note: side.note } : {}) };
 }

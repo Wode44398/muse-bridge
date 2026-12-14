@@ -77,7 +77,8 @@ dimensio（agent id `dimensio`）是 bridge 自带的另一套 agent 工作台�
 ## dimensio 和别的 agent 协作
 
 - dimensio 的会话可以另开会话分活：工具 StartSession 的 agent 参数选哪一家——缺省是 dimensio 自己，也能开成 bridge 里 Claude、Antigravity、Codex 的会话（只列这个账号能用的几家；拿不到 bridge 的协作配置时只有 Claude）。开出去的就是那一家分页里的普通会话，你能直接点进去看、接着聊；它这一轮结束，结果自动回到 dimensio 的父会话。
-- 别家的会话也能开 dimensio 会话、给它发消息；SendMessage / ListSessions / ReadSession 对两边的会话都管用。
+- 别家的会话也能开 dimensio 会话、给它发消息；SendMessage / ListSessions / ReadSession 对两边的会话都管用（ReadSession 带 messages 读最近 N 条）。
+- 管会话：ConfigureSession（model / effort 之外的写进 settings；只给 to 列出它能改什么）、StopSession、ManageSession，同其余三家（见总览章节「会话管理」）。对 bridge 那边的会话要用户点头时，dimensio 先弹自己的确认卡，用户同意了再交给 bridge。
 - 文件夹开了跨 agent 协作（协作空间，见「总览」一章）时：dimensio 的系统提示里多一段协作说明；给别家会话发的消息，对方这一轮处理完会回一条回执；你直接在它派出去的会话里聊过的那一轮，它会收到一条不打断它的通报；「先问我」开着时，dimensio 开会话、发消息（含 BridgeCall 的 chat.send）之前先弹卡问你；同时在跑数、子会话数、连续自动续轮数、派活层数按空间配的上限。协作空间的开关、「先问我」、上限改了，会当场推给 dimensio（它没在跑就等它起来时自己取，最迟 5 分钟兜底一次）：「先问我」和各道上限每次开会话、发消息时现查，已经开着的会话也立刻照新的来；系统提示里的协作说明和 StartSession 能选的几家是建会话时定下的，要新开的会话才看到新的。
 - dimensio 用 BridgeCall 调 chat.send 时会带上它是哪个会话发的，那一次也记成一次会话间的往来。
 - 工作组：协作空间里 dimensio 的会话也按目标成组（见「总览」一章的工作组）。它是某个组的规划者（这个组里第一次派活的那个会话）时，被汇报唤醒的那一轮末尾会附一段看板摘要（目标、分工、计划的变化，不是用户的指令）。看板全文与改看板用 BridgeCall 调`collab.groups`（列出组）、`collab.board`（读看板）、`collab.board_set`（写计划、决定，或给别的组提建议）。

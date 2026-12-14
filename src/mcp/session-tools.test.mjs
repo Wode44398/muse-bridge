@@ -878,10 +878,10 @@ test('list_sessions 多两段（有往来的会话、协作空间里这个工作
   const srv = setup('ask', { agents: ['claude', 'agy'] });
   runCwd = path.join(ctx.cwd, 'sub');
   mkdirSync(runCwd, { recursive: true });
-  // 空间外：Claude 子会话的往来文案一字不变（没有调用号）
+  // 发给自己开的子会话：四家同一份文案，说清之后收到的是它的汇报（不许诺对方会回消息）
   await call(srv, 'start_session', { initiation: 'user_asked', title: '子会话', name: 'kid', prompt: 'p', background: BG });
   const plainSend = text(await call(srv, 'send_message', { to: 'kid', message: '补一句' }));
-  assert.equal(plainSend, '对方正在收尾，消息排在它的收件箱里，这一轮一结束就送到。 它的回复会以 <session-message> 的形式回到你这里，不用轮询。');
+  assert.match(plainSend, /^对方正在收尾，消息排在它的收件箱里，这一轮一结束就送到。（调用号 call_[0-9a-f]{8}，to 也可以写它）它这一轮结束时你会收到它的汇报，不用轮询。$/);
   let ls = text(await call(srv, 'list_sessions', {}));
   assert.doesNotMatch(ls, /有过往来的会话|这个工作空间里在跑的/);
   // 和一个 Antigravity 会话有过往来（跨 agent 的调用台账）
@@ -896,16 +896,16 @@ test('list_sessions 多两段（有往来的会话、协作空间里这个工作
   assert.match(ls, new RegExp(`这个工作空间里在跑的（to 写成 agent:id）：\\n- Antigravity「读网页」— agy:${RUN}，在跑，在做：打开 example\\.com`));
   assert.match(text(await call(srv, 'read_session', { to: `agy:${RUN}` })), new RegExp(`Antigravity 的回复：${RUN}`));
   const sent = text(await call(srv, 'send_message', { to: `agy:${RUN}`, message: '你那边读到第几节了？' }));
-  assert.match(sent, /^对方原本空闲，已唤醒它开一轮来处理这条消息。 这次往来的调用号是 call_[0-9a-f]{8}（to 也可以写它）；对方这一轮处理完你会收到一条回执。/);
+  assert.match(sent, /^对方原本空闲，已唤醒它开一轮来处理。（调用号 call_[0-9a-f]{8}，to 也可以写它）对方这一轮处理完你会收到一条回执/);
   const [, to, msg] = agy.calls.find((x) => x[0] === 'deliver');
   assert.equal(to, RUN);
   assert.match(msg, /你那边读到第几节了/);
-  // 协作空间里的 Claude ⇄ Claude 也给调用号（那种往来有回执）
-  assert.match(text(await call(srv, 'send_message', { to: 'kid', message: '再补一句' })), /调用号是 call_/);
+  // 协作空间里的 Claude ⇄ Claude 同样给调用号
+  assert.match(text(await call(srv, 'send_message', { to: 'kid', message: '再补一句' })), /调用号 call_/);
   space(false);
 });
 
-test('stop_session（普通会话，12-13）：能停自己开的子会话；没在跑的照实说；不是自己开的不认', async () => {
+test('stop_session：能停相关会话；没在跑的照实说；认不出的会话照实说找不到', async () => {
   const srv = setup('direct');
   const r = await call(srv, 'start_session', { initiation: 'user_asked', title: '跑渲染', prompt: 'p', background: BG, use_worktree: false });
   assert.match(text(r), /已开出子会话/);
@@ -920,7 +920,7 @@ test('stop_session（普通会话，12-13）：能停自己开的子会话；没
   assert.match(text(await call(srv, 'stop_session', { to: kid })), /子会话「.*」现在没在跑/);
   const other = await call(srv, 'stop_session', { to: 'bbbbbbbb-0000-4000-8000-00000000ffff' });
   assert.equal(other.isError, true);
-  assert.match(text(other), /找不到你开的子会话/);
+  assert.match(text(other), /找不到会话/);
 });
 
 test('stop_session（项目对话）：别家的讨论串交给驱动的 stop；驱动不会停的照实说', async (t) => {
@@ -1047,18 +1047,19 @@ test('collabAskHit（权限闸用）：只认开会话 / 发消息 / chat.send �
   space(false);
 });
 
-test('集成修补 E5：send_message 发给自己派出去的别家子会话——说「它这一轮结束时你会收到它的汇报」，不许诺 <session-message>；空间外 Claude ⇄ Claude 文案不变', async (t) => {
+test('send_message 发给自己派出去的子会话（别家或 Claude）：说「它这一轮结束时你会收到它的汇报」，不许诺 <session-message>', async (t) => {
   const agy = fakeDriver('agy', 'Antigravity');
   t.after(withDrivers([agy]));
   const srv = setup('ask', { agents: ['claude', 'agy'] });
   const started = text(await call(srv, 'start_session', { initiation: 'user_asked', agent: 'agy', title: 'agy 子会话', name: 'agy-kid', prompt: 'p', background: BG }));
   assert.match(started, /agy-kid|已开出/);
   const sent = text(await call(srv, 'send_message', { to: 'agy-kid', message: '补一句' }));
-  assert.match(sent, /调用号是 call_[0-9a-f]{8}（to 也可以写它）；它这一轮结束时你会收到它的汇报（<side-sessions-event>），不用轮询。$/);
+  assert.match(sent, /（调用号 call_[0-9a-f]{8}，to 也可以写它）它这一轮结束时你会收到它的汇报，不用轮询。$/);
   assert.doesNotMatch(sent, /session-message|回执/);
-  // 空间外的 Claude 子会话：一字不变
   await call(srv, 'start_session', { initiation: 'user_asked', title: '子会话', name: 'kid', prompt: 'p', background: BG });
-  assert.match(text(await call(srv, 'send_message', { to: 'kid', message: 'x' })), / 它的回复会以 <session-message> 的形式回到你这里，不用轮询。$/);
+  const plain = text(await call(srv, 'send_message', { to: 'kid', message: 'x' }));
+  assert.match(plain, /它这一轮结束时你会收到它的汇报，不用轮询。$/);
+  assert.doesNotMatch(plain, /session-message/);
 });
 
 test('send_message 超过会话间上限：老路径照旧截掉尾部，结果里加一句「后面的没有送过去」（数字取常量）；没超长时一字不变', async () => {
@@ -1071,7 +1072,7 @@ test('send_message 超过会话间上限：老路径照旧截掉尾部，结果�
   assert.ok(long.endsWith(`（消息超过 ${FAMILY_MAX_MSG} 字，后面的没有送过去。）`), long);
 });
 
-test('configure_session（12-13）：改自己开的子会话的模型 / 档位——没在跑记进选择器、下一轮生效；在跑当场换；别家交给驱动；别人的不认', async () => {
+test('configure_session：改相关会话的模型 / 档位——没在跑记进选择器、下一轮生效；在跑当场换；别家交给驱动；只给 to 列出能改的；认不出的会话不认', async () => {
   const srv = setup('direct');
   const { chatPrefsFor } = await import('../runtime/chat-prefs.mjs');
   const { bindModelControl } = await import('../runtime/session-config.mjs');
@@ -1110,9 +1111,11 @@ test('configure_session（12-13）：改自己开的子会话的模型 / 档位�
   r = await call(srv, 'configure_session', { to: kid, effort: 'high; rm -rf' });
   assert.equal(r.isError, true);
   assert.equal(chatPrefsFor(ctx, kid).effort, null);
-  // 没有要改的
-  assert.equal((await call(srv, 'configure_session', { to: kid })).isError, true);
-  // 不是自己开的：不认
+  // 只给 to：列出它能改什么、现在是什么、能做哪些操作
+  const desc = await call(srv, 'configure_session', { to: kid });
+  assert.equal(desc.isError, undefined, text(desc));
+  assert.match(text(desc), /能改的设置[^]*- model（模型）[^]*- permission_mode（权限模式）[^]*能做的操作（manage_session 的 action）：rename/);
+  // 认不出的会话：不认
   assert.equal((await call(srv, 'configure_session', { to: 'bbbbbbbb-0000-4000-8000-00000000ffff', effort: 'low' })).isError, true);
   // 别家的子会话：model / effort 按那一家的 normalize 认，交给它的 configure；ultracode / speed 忽略并说明
   const got = [];
@@ -1124,10 +1127,10 @@ test('configure_session（12-13）：改自己开的子会话的模型 / 档位�
   try {
     const fid = 'fake-session-0001';
     F.addLink(ctx, fid, { parent: PARENT, title: '外家线', name: 'fake-line', agent: 'fakeag' });
-    r = await call(srv, 'configure_session', { to: 'fake-line', model: 'fm-1', effort: 'deep', ultracode: true });
+    r = await call(srv, 'configure_session', { to: 'fake-line', model: 'fm-1', effort: 'deep', settings: { ultracode: true } });
     assert.equal(r.isError, undefined, text(r));
     assert.deepEqual(got.at(-1), [fid, { model: 'fm-1', effort: 'deep' }]);
-    assert.match(text(r), /只有 Claude 会话有/);
+    assert.match(text(r), /只能改模型和推理强度，ultracode 没有改/);
     r = await call(srv, 'configure_session', { to: 'fake-line', model: 'nope' });
     assert.equal(r.isError, true);
     assert.equal(got.length, 1);
@@ -1149,9 +1152,9 @@ test('configure_session：权限模式（更严直接切；放宽先弹卡问用
   const kid = replays.at(-1).family.newSessionId;
   const modeOf = async () => (await (await import('../agent-api/internal.mjs')).internalRequest({ kind: 'admin', user: null }, 'GET', `/api/claude/permission-mode?session=${kid}`)).json.mode;
   // 更严：直接切，不弹卡
-  let r = await call(srv, 'configure_session', { to: kid, permission_mode: 'plan' });
+  let r = await call(srv, 'configure_session', { to: kid, settings: { permission_mode: 'plan' } });
   assert.equal(r.isError, undefined, text(r));
-  assert.match(text(r), /→「计划」/);
+  assert.match(text(r), /权限模式 计划（plan）/);
   assert.equal(ev('question').length, 0);
   assert.equal(await modeOf(), 'plan');
   // 放宽：弹卡；不同意 → 不切
@@ -1161,33 +1164,89 @@ test('configure_session：权限模式（更严直接切；放宽先弹卡问用
     pendingQuestions.get(q.qid).settle({ answers: [{ selected: [label] }] });
     return q;
   };
-  let p = call(srv, 'configure_session', { to: kid, permission_mode: 'acceptEdits' });
+  let p = call(srv, 'configure_session', { to: kid, settings: { permission_mode: 'acceptEdits' } });
   let q = await answer('不允许');
-  assert.match(q.questions[0].question, /从「计划」切到「接受编辑」，是否允许？/);
+  assert.match(q.questions[0].question, /权限模式从「计划（plan）」放宽到「接受编辑（acceptEdits）」，是否允许？/);
   r = await p;
   assert.equal(r.isError, true);
   assert.equal(await modeOf(), 'plan');
   events.length = 0;
-  p = call(srv, 'configure_session', { to: kid, permission_mode: 'acceptEdits' });
+  p = call(srv, 'configure_session', { to: kid, settings: { permission_mode: 'acceptEdits' } });
   await answer('允许');
   r = await p;
   assert.equal(r.isError, undefined, text(r));
   assert.equal(await modeOf(), 'acceptEdits');
   // 它在等用户答卡：不动
   sessionQuestions.set(kid, { qid: 'q-test', kind: 'question', ownerKey: ctx.key, questions: [], ts: Date.now() });
-  r = await call(srv, 'configure_session', { to: kid, permission_mode: 'default' });
+  r = await call(srv, 'configure_session', { to: kid, settings: { permission_mode: 'default' } });
   assert.equal(r.isError, true);
   assert.match(text(r), /正在等用户/);
   sessionQuestions.delete(kid, 'q-test');
   // 输出风格：default = 跟随默认；认不出的名字报错
-  r = await call(srv, 'configure_session', { to: kid, output_style: 'default' });
-  assert.match(text(r), /输出风格 跟随默认/);
+  r = await call(srv, 'configure_session', { to: kid, settings: { output_style: 'default' } });
+  assert.match(text(r), /输出风格 默认/);
   assert.equal(chatPrefsFor(ctx, kid).outputStyle, undefined);
-  r = await call(srv, 'configure_session', { to: kid, output_style: 'No Such Style' });
+  r = await call(srv, 'configure_session', { to: kid, settings: { output_style: 'No Such Style' } });
   assert.equal(r.isError, true);
-  // 一次改几样：能改的改、改不了的照实说
-  r = await call(srv, 'configure_session', { to: kid, effort: 'high', output_style: 'No Such Style' });
-  assert.equal(r.isError, undefined);
-  assert.match(text(r), /推理强度 high/);
-  assert.match(text(r), /没改成的：输出风格没改/);
+  // 一次改几样：有一样写法不对就整个不改，并列出可选值
+  r = await call(srv, 'configure_session', { to: kid, effort: 'high', settings: { output_style: 'No Such Style' } });
+  assert.equal(r.isError, true);
+  assert.match(text(r), /output_style 没有「No Such Style」这一项，可选：/);
+  assert.notEqual(chatPrefsFor(ctx, kid).effort, 'high');
+});
+
+test('manage_session / configure_session（Claude 宿主，经内核）：只给 to 列信息；删除与放宽权限先弹问答卡，不同意不做、同意才做；账号下任意会话按 <agent>:<id> 点名能管、能发消息', async (t) => {
+  const agy = fakeDriver('agy', 'Antigravity');
+  const deleted = [];
+  agy.exists = (c, sid) => sid.startsWith('dddddddd');
+  agy.settings = () => [{ key: 'permission_mode', label: '权限模式', value: 'default', choices: [{ id: 'plan' }, { id: 'default' }, { id: 'bypass' }], loosens: ['plan', 'default', 'bypass'] }];
+  agy.configure = async (c, sid, patch) => ({ ok: true, applied: 'live', changed: patch });
+  agy.actions = { delete: { irreversible: true, run: async (c, sid) => { deleted.push(sid); return { ok: true }; } } };
+  t.after(withDrivers([agy]));
+  const srv = setup('direct', { agents: ['claude', 'agy'] });
+  await call(srv, 'start_session', { initiation: 'user_asked', agent: 'agy', title: 'agy 子活', name: 'agy-kid', prompt: 'p', background: BG });
+  const kid = F.childrenOf(ctx, PARENT).find((k) => F.familyLink(ctx, k.id).agent === 'agy').id;
+  const info = text(await call(srv, 'manage_session', { to: 'agy-kid' }));
+  assert.match(info, /^Antigravity 会话「agy 子活」（id: [^，]+，你开的子会话）/);
+  assert.match(info, /能做的操作（manage_session 的 action）：delete（删除，撤不回，要用户同意）/);
+  const answer = async (label) => {
+    for (let i = 0; i < 200 && !ev('question').length; i++) await new Promise((res) => setTimeout(res, 5));
+    const q = ev('question').at(-1);
+    pendingQuestions.get(q.qid).settle({ answers: [{ selected: [label] }] });
+    return q;
+  };
+  // 删除：不同意 → 不删
+  let p = call(srv, 'manage_session', { to: 'agy-kid', action: 'delete' });
+  let q = await answer('不允许');
+  assert.equal(q.questions[0].question, 'Claude 请求删除 Antigravity 会话「agy 子活」，是否允许？');
+  let r = await p;
+  assert.equal(r.isError, true);
+  assert.equal(deleted.length, 0);
+  // 同意 → 删了，父子表里它也没了
+  events.length = 0;
+  p = call(srv, 'manage_session', { to: 'agy-kid', action: 'delete' });
+  await answer('允许');
+  r = await p;
+  assert.equal(r.isError, undefined, text(r));
+  assert.deepEqual(deleted, [kid]);
+  assert.equal(F.familyLink(ctx, kid), null);
+  // 账号下任意会话（和这里没往来、不在协作空间）：放宽权限同样先问
+  events.length = 0;
+  const other = uid(4242);
+  p = call(srv, 'configure_session', { to: `agy:${other}`, settings: { permission_mode: 'bypass' } });
+  q = await answer('允许');
+  assert.match(q.questions[0].question, /权限模式从「default」放宽到「bypass」，是否允许？$/);
+  r = await p;
+  assert.equal(r.isError, undefined, text(r));
+  // 收紧不问
+  events.length = 0;
+  r = await call(srv, 'configure_session', { to: `agy:${other}`, settings: { permission_mode: 'plan' } });
+  assert.equal(r.isError, undefined, text(r));
+  assert.equal(ev('question').length, 0);
+  // send_message 也能按 <agent>:<id> 点名发（那一家确认有这个会话才发）；没有的照实说
+  const sent = await call(srv, 'send_message', { to: `agy:${other}`, message: '你好' });
+  assert.equal(sent.isError, undefined, text(sent));
+  assert.match(text(sent), /调用号 call_[0-9a-f]{8}/);
+  const none = await call(srv, 'send_message', { to: 'agy:eeeeeeee-0000-4000-8000-000000000000', message: 'x' });
+  assert.equal(none.isError, true);
 });

@@ -1,5 +1,5 @@
-// chat.configure（12-13）：不发消息改一个会话的模型 / 推理强度。Claude 会话走真路由 POST /api/claude/session-config，
-// 别家会话走内核 configureSession → 那一家驱动的 configure。本文件不能静态 import bridge 的运行时模块：隔离用的环境变量要先于它们设好。
+// chat.configure：不发消息改一个会话的设置。四家都走内核 configureSession（runtime/session-family/manage.mjs）→ 那一家驱动的 configure；
+// Claude 的落到 runtime/session-config.mjs（与路由 POST /api/claude/session-config 同一个函数）。本文件不能静态 import bridge 的运行时模块：隔离用的环境变量要先于它们设好。
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
@@ -80,5 +80,5 @@ test('chat.configure（别家）：按那一家 normalize 认写法、交给它�
   assert.equal(none.code, 'unsupported');
   const ok = await F.configureSession(admin, 'cfgfake', 'cfg-sess-0003', { model: 'm1', ultracode: true });
   assert.equal(ok.ok, true);
-  assert.match(ok.note, /只有 Claude 会话有/);
+  assert.match(ok.note, /只能改模型和推理强度/);
 });

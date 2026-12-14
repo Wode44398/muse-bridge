@@ -357,7 +357,7 @@ test('老线程按老参数（没有 agent / effort）调进来：照常开 Clau
   const r = await hub.callHandler(ctx, () => gen)(call('bridge_sessions', 'start_session', { title: '老活', prompt: '做', background: BG, model: 'gpt-x' }));
   const text = textOf(r);
   assert.equal(r.result.success, true, text);
-  assert.match(text, /^已开出 Claude 子会话「老活」（id: [0-9a-f-]{36}，name: /);
+  assert.match(text, /^已开出 Claude 会话「老活」（id: [0-9a-f-]{36}，name: /);
   assert.match(text, /用户能在 Claude 分页的侧栏里点开它/);
   assert.match(text, /model「gpt-x」不是 Claude 认的模型/);
   assert.equal(replays.length, 1);
@@ -416,7 +416,7 @@ test('send_message / list_sessions / read_session 走内核通用口：发给 ag
   assert.match(textOf(s), /唤醒|插进|收件箱/);
   assert.ok(gen.familySent?.has(id), '记下这一轮主动给谁发过消息（对方收尾时不补回执）');
   const l = await h(call('bridge_sessions', 'list_sessions', {}));
-  assert.match(textOf(l), /画界面（Antigravity） — id: agy-sess-0001，name: ui/);
+  assert.match(textOf(l), /\[child，Antigravity\] 画界面 — id: agy-sess-0001，name: ui/);
   const rd = await h(call('bridge_sessions', 'read_session', { to: 'ui' }));
   assert.equal(rd.result.success, true);
 });
@@ -847,7 +847,7 @@ test('configure_session：改自己开的 Codex 子会话（下一轮生效）�
   const h = hub.callHandler(ctx, () => gen);
   const r = await h(call('bridge_sessions', 'configure_session', { to: 'kid', model: 'gpt-6-luna', effort: 'high' }));
   assert.equal(r.result.success, true, textOf(r));
-  assert.equal(textOf(r), '已把Codex 子会话「子活」改成：模型 gpt-6-luna、推理强度 high。它下一轮开跑时生效（被你的消息唤醒、或用户在那里发话时）。');
+  assert.match(textOf(r), /^已把 Codex 子会话「子活」改成：模型 [^（]*（gpt-6-luna）、推理强度 [^（]*（high）。它下一轮开跑时生效（被你的 send_message 唤醒、或用户在那里发话时）。$/);
   assert.deepEqual([metaOf(KID).model, metaOf(KID).effort], ['gpt-6-luna', 'high']);
 
   const bad = await h(call('bridge_sessions', 'configure_session', { to: 'kid', effort: 'turbo' }));
@@ -858,15 +858,18 @@ test('configure_session：改自己开的 Codex 子会话（下一轮生效）�
   assert.match(textOf(noTier), /^没有改：模型 gpt-6-luna 没有「ultra」这一档/);
   assert.deepEqual([metaOf(KID).model, metaOf(KID).effort], ['gpt-6-luna', 'high']);
 
-  // 自己名下、但不是这个会话开的
+  // 自己名下、但和这个会话没有往来：裸 id 认不出；写 codex:<id> 就能改（账号下任意会话）
   ownThread(IDLE_T, work);
   const notMine = await h(call('bridge_sessions', 'configure_session', { to: IDLE_T, effort: 'low' }));
   assert.equal(notMine.result.success, false);
-  assert.match(textOf(notMine), /找不到你开的子会话/);
+  assert.match(textOf(notMine), /找不到会话「/);
+  const direct = await h(call('bridge_sessions', 'configure_session', { to: `codex:${IDLE_T}`, effort: 'low' }));
+  assert.equal(direct.result.success, true, textOf(direct));
+  assert.equal(metaOf(IDLE_T).effort, 'low');
 
   const def = await h(call('bridge_sessions', 'configure_session', { to: 'kid', model: 'default', effort: 'Default' }));
   assert.equal(def.result.success, true, textOf(def));
-  assert.match(textOf(def), /改成：模型 gpt-6\.2-sol、推理强度 medium。/);
+  assert.match(textOf(def), /改成：模型 [^（]*（gpt-6\.2-sol）、推理强度 [^（]*（medium）。/);
   assert.equal(gen.events.filter((e) => e.type === 'perm_request').length, 0);
 });
 
@@ -882,14 +885,14 @@ test('stop_session：停自己开的 Codex 子会话这一轮；没在跑照实�
   t.after(() => endGen(live));
   const r = await h(call('bridge_sessions', 'stop_session', { to: 'kid' }));
   assert.equal(r.result.success, true, textOf(r));
-  assert.match(textOf(r), /^已停下Codex 子会话「子活」这一轮。/);
+  assert.match(textOf(r), /^已停下 Codex 子会话「子活」这一轮。/);
   assert.equal(live.abort.signal.aborted, true);
   const no = await h(call('bridge_sessions', 'stop_session', { to: 'nobody' }));
   assert.equal(no.result.success, false);
-  assert.match(textOf(no), /^找不到你开的子会话「nobody」/);
+  assert.match(textOf(no), /^找不到会话「nobody」/);
 });
 
-test('「先问我」开着时 configure_session / stop_session 也不弹卡；清单里有这两个工具', async (t) => {
+test('「先问我」开着时 configure_session（不动权限类设置）/ stop_session 也不弹卡；清单里有管会话的三件', async (t) => {
   ownThread(THREAD, space);
   ownThread(KID, space, '子活');
   F.addLink(ctx, KID, { parent: THREAD, parentTitle: '父', title: '子活', name: 'kid', kind: 'fresh', agent: 'codex', parentAgent: 'codex' });
@@ -904,8 +907,10 @@ test('「先问我」开着时 configure_session / stop_session 也不弹卡；�
   assert.equal(gen.events.filter((e) => e.type === 'perm_request').length, 0);
   const spec = await hub.namespaceSpec(hub.allGroups(ctx).find((g) => g.key === 'sessions'), ctx, space);
   const names = spec.tools.map((x) => x.name);
-  for (const n of ['configure_session', 'stop_session']) assert.ok(names.includes(n), n);
+  for (const n of ['configure_session', 'stop_session', 'manage_session']) assert.ok(names.includes(n), n);
   const cfg = spec.tools.find((x) => x.name === 'configure_session');
-  assert.deepEqual(Object.keys(cfg.inputSchema.properties).sort(), ['effort', 'model', 'to']);
+  assert.deepEqual(Object.keys(cfg.inputSchema.properties).sort(), ['effort', 'model', 'settings', 'to']);
+  const mng = spec.tools.find((x) => x.name === 'manage_session');
+  assert.ok(mng.inputSchema.properties.action && mng.inputSchema.properties.answers, 'manage_session 收 action 与答卡参数');
   assert.match(cfg.inputSchema.properties.model.description, /auto:top/);
 });

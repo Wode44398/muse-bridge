@@ -29,11 +29,11 @@
 //         「空闲时重启」/ 装更新据此等它们跑完（runtime/service-control.mjs）。登记了 gen 的（Codex、agy）别再报，免得重数。
 //   collab: { <agent id>: { agent, label, live(ctx), projects(ctx), sessionCwd?(ctx, sid), ops?, …写侧 } }
 //         跨 agent 协作的驱动（字段见 src/collab/drivers.mjs 文件头）：在跑表与工作空间表据此把四家并成一张。
-//         ops = { list, search, read, send, wait, stop, answer, pending, overview }：bridge 的 agent 操作（src/agent-api/ops/chat.mjs 的
+//         ops = { list, search, read, send, wait, answer, pending, overview }：bridge 的 agent 操作（src/agent-api/ops/chat.mjs 的
 //         sessions.* / chat.*）带 agent:<id> 时转到这里。除 overview 外都是 async (ctx, args, env, kit) => 数据，
 //         kit = { OpError, internalRequest, routeError }（核心传入，扩展不必引 agent-api 的内部文件）；
 //         overview(ctx) => { agent, label, running:[], pending:[] }，并进 overview 操作。
-//         （老的顶层 agentOps 导出在第 3 期回落一个版本后删了：没有扩展再导出它。）
+//         停下、改设置、生命周期操作不在这里：走驱动的 stop / configure / actions（会话管理内核 runtime/session-family/manage.mjs）。
 //   usage: { <agent id>: (ctx) => 描述 | { unavailable: 原因 } | null }   设置 › 用量（GET /api/usage/stats，src/runtime/usage-stats/）的来源：
 //         扩展只说「这个身份的原始记录在哪」，解析与缓存在核心。描述的形状按 agent 定（见 usage-stats/index.mjs 文件头）。
 //   harness: { <agent id>: { name, status(), check(), update(), cancel?() } }   设置里这个分页的「运行组件」：在用的版本、官方最新版、

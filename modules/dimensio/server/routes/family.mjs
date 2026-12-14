@@ -4,16 +4,23 @@
 //   POST /agent/family/state   dimensio 子会话（父会话在 bridge 这边的）开工 / 收工
 //   POST /agent/family/info    问几个 bridge 这边会话的标题 / 状态 / 最新回答（只答跟 dimensio 会话有父子关系或调用往来的）
 //   POST /agent/family/config  第 3 期：harness 起来时（之后每 5 分钟）拉协作配置 { v, agents, spaces }（../collab.mjs dimensioCollabConfig）
-//   POST /agent/family/configure  12-13：dimensio 会话改它开的 bridge 这边子会话的模型 / 推理强度 { from, to, model?, effort?, cwd? }（null = 回到默认）
-//   POST /agent/family/stop       12-13：dimensio 会话停下它开的 bridge 这边子会话这一轮 { from, to, cwd? }
-//                                 （这两条只管 dimensio 会话自己开出来的：内核 configureFor / stopFor 再核一遍父子关系、交给那一家的驱动）
+//   POST /agent/family/manage     dimensio 会话管 bridge 这边的一个会话 { from, to, action, args?, settings?, model?, effort?, confirmed?, cwd? }
+//                                 （harness/server/session-manage.ts）：action = info / configure / stop / read / 驱动实现的操作（rename、delete、answer …）。
+//                                 目标按内核的规矩认（targetOf：会话树、调用号、工作组、协作空间、<agent>:<id> 任意会话），执行在内核
+//                                 runtime/session-family/manage.mjs。放宽权限、不可撤回的操作内核要用户点头：没带 confirmed:true 时回
+//                                 { ok:false, code:'declined', confirm:{ question, detail } }，harness 在它那边弹卡，用户同意了带 confirmed:true 重发。
+//                                 回复带 text（内核按 dimensio 的工具名渲染好的结果文案，harness 原样给模型看）
+//   POST /agent/family/configure  老 harness 用：改模型 / 推理强度 { from, to, model?, effort?, cwd? }（null = 回到默认）
+//   POST /agent/family/stop       老 harness 用：停下这一轮 { from, to, cwd? }
+//                                 （这两条和 manage 同一套目标规矩，只是不收别的设置、不弹确认）
 // 鉴权 = 同机实例凭据（核心 agent-api/instance-auth.mjs instanceCaller）：只认本机直连；管理员实例的主机密钥 → 管理员，
 // 成员实例的按人令牌 → 他本人——碰得到的只有这个身份自己的会话（父子台账、会话都按身份分）。只给 dimensio 实例
 //（按人令牌里签着 agent；主机密钥看它自报的 X-Bridge-Agent）。开 Claude 会话要这个身份有 Claude；开别家由内核按那一家的驱动判。
 // 运行时在核心 runtime/session-family.mjs（spawnFromForeign / deliverFromForeign / foreignState / foreignInfo）。
 import { instanceCaller } from '@bridge/core/agent-api/instance-auth.mjs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
-import { spawnFromForeign, deliverFromForeign, foreignState, foreignInfo, configureFor, stopFor, familyLink } from '@bridge/core/runtime/session-family.mjs';
+import { spawnFromForeign, deliverFromForeign, foreignState, foreignInfo, configureFor, stopFor } from '@bridge/core/runtime/session-family.mjs';
+import { manageFromDimensio } from './family-manage.mjs';
 import { spawnTargets } from '@bridge/core/collab/drivers.mjs';
 import { CLAUDE_MODELS } from '@bridge/core/config/capabilities.mjs';
 import { isCustomModelId } from '@bridge/core/runtime/claude-providers.mjs';
@@ -26,7 +33,7 @@ const reply = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'appli
 const str = (v, n) => String(v ?? '').slice(0, n);
 const claudeModelOk = (m) => typeof m === 'string' && m.length <= 120 && (CLAUDE_MODELS.has(m) || isCustomModelId(m));
 const AGENT_RE = /^[a-z][a-z0-9-]{1,15}$/;
-const OPS = ['spawn', 'send', 'state', 'info', 'config', 'configure', 'stop'];
+const OPS = ['spawn', 'send', 'state', 'info', 'config', 'configure', 'stop', 'manage'];
 export const FAMILY_PATHS = OPS.map((op) => '/agent/family/' + op);
 
 // 开别家时那一家挂载新会话要一阵子：harness 那边要拿到会话 id 才登记父子关系、才认得它的汇报，所以不收 pending——
@@ -94,12 +101,11 @@ export async function handleFamily(op, req, res) {
       return reply(res, 200, r.ok ? r : { ok: false, error: r.reason });
     }
     if (op === 'state') return reply(res, 200, { ok: foreignState(who.ctx, { sid: str(b.sid, 100), working: b.working === true }) });
+    if (op === 'manage') return reply(res, 200, await manageFromDimensio(who.ctx, b));
     if (op === 'configure' || op === 'stop') {
-      // 只管 dimensio 会话自己开出来的：台账上 to 的父会话是 from、且记着父会话是 dimensio 的（同一身份的 dimensio 实例借这条接口
-      // 也管不到 Claude / Codex 会话开的子会话）；之后内核 ownChild 按同一张台账再核一遍
-      const from = str(b.from, 100), to = str(b.to, 100);
-      const l = to ? familyLink(who.ctx, to) : null;
-      if (!from || !l || l.parent !== from || l.parentAgent !== 'dimensio') return reply(res, 200, { ok: false, error: `找不到这个 dimensio 会话开的子会话「${to}」——只能管它自己开的` });
+      // 目标按内核 targetOf 认（同 manage）：同一身份的 dimensio 实例本来就能经 bridge 操作管这个账号下的任意会话
+      const from = str(b.from, 100), to = str(b.to, 200);
+      if (!from || !to) return reply(res, 200, { ok: false, error: '要给 from（发起的 dimensio 会话）和 to（目标会话）' });
       const caller = { agent: 'dimensio', sid: from, cwd: b.cwd ? str(b.cwd, 1000) : '' };
       if (op === 'stop') {
         const r = await stopFor(who.ctx, caller, { to });

@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { plainDispatcher, longIdleDispatcher } from '@bridge/core/runtime/net-proxy.mjs';
+import { plainDispatcher, longIdleDispatcher, renewLongIdleDispatcher } from '@bridge/core/runtime/net-proxy.mjs';
 import { fetchReconnect } from '@bridge/core/runtime/upstream-conn.mjs';
 import {
   activeAccountId,
@@ -73,10 +73,72 @@ const seenTurnRequest = new Set(); // 记录已跑过首请求的会话，供 pr
 let fetchOverride = null;
 // 走空闲连接留 3 分钟的那个连接池：用户读完回复、打完下一句往往超过一分钟，默认池到时就把到 Google 的连接丢了，
 // 下一句得经代理重新握手（0.3–1.9 秒）。连接被代理或对端悄悄掐掉时 fetchReconnect 立刻原样重发一次（只在失败来得很快时）。
-function doFetch(url, init = {}) {
+// fresh：先把整池换新再发（见 fetchWithStallGuard）。
+function doFetch(url, init = {}, { fresh = false } = {}) {
   if (fetchOverride) return fetchReconnect(url, init, fetchOverride);
-  const pool = longIdleDispatcher() || plainDispatcher();
+  const pool = (fresh && renewLongIdleDispatcher()) || longIdleDispatcher() || plainDispatcher();
   return fetchReconnect(url, { ...init, ...(pool ? { dispatcher: pool } : {}) });
+}
+
+// 发出请求后多久还没收到响应头算卡死。Google 的 SSE 要等首个 token 生成才回头：正常 2.5–11 秒，长上下文 + high 思考见过
+// 54、86 秒。卡死那种（2026-12-14 实测：请求发进一条在代理那头已断、却没回断开的连接）会一声不吭等满 undici 的 300 秒上限，
+// 一轮里撞上几次就是十几分钟；拿到响应头之后的正文流不归它管。
+const msEnv = (name, def) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : def; };
+const STALL_MS = {
+  infer: msEnv('BRIDGE_AGY_STALL_MS', 120_000),          // streamGenerateContent / generateContent
+  quick: msEnv('BRIDGE_AGY_QUICK_STALL_MS', 45_000),     // countTokens 与几样认得的控制面请求：都是小应答
+};
+const SLOW_LOG_MS = 30_000;
+
+class UpstreamStall extends Error {
+  constructor(ms) {
+    super(`上游 ${Math.round(ms / 1000)} 秒没有回应`);
+    this.code = 'AGY_UPSTREAM_STALL';
+  }
+}
+const isStall = (e) => e?.code === 'AGY_UPSTREAM_STALL';
+const fmtSec = (ms) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`;
+
+// 「fetch failed」本身看不出原因：把 cause 链上的错误码带上（UND_ERR_HEADERS_TIMEOUT、ECONNRESET…）
+function errDetail(e) {
+  const codes = [];
+  for (let x = e, i = 0; x && i < 4; x = x.cause, i++) if (x.code && !codes.includes(x.code)) codes.push(x.code);
+  const msg = e?.message || String(e);
+  return codes.length ? `${msg}（${codes.join(' / ')}）` : msg;
+}
+
+/**
+ * doFetch 加看门狗：stallMs 内没收到响应头就中断，把长空闲连接池整个换新后原样重发一次（同批借出的连接多半一起断了）；
+ * 重发也卡住就抛 UpstreamStall，交回 agy 自己的重试。调用方自己中断（agy 断开）照常抛出、不重发。
+ * 只用在请求体能重放的请求上（这里一律是 Buffer）。
+ */
+async function fetchWithStallGuard(url, init, stallMs, label) {
+  for (let attempt = 0; ; attempt++) {
+    const ctl = new AbortController();
+    const stall = new UpstreamStall(stallMs);
+    const timer = setTimeout(() => ctl.abort(stall), stallMs);
+    const t0 = Date.now();
+    try {
+      const signal = init.signal ? AbortSignal.any([init.signal, ctl.signal]) : ctl.signal;
+      const up = await doFetch(url, { ...init, signal }, { fresh: attempt > 0 });
+      const ms = Date.now() - t0;
+      if (attempt > 0) console.log(`[agy-upstream] 换新连接重发后 ${fmtSec(ms)} 拿到响应头（${label}）`);
+      else if (ms >= SLOW_LOG_MS) console.log(`[agy-upstream] 响应头 ${fmtSec(ms)} 才到（${label}）`);
+      return up;
+    } catch (e) {
+      if (!ctl.signal.aborted || init.signal?.aborted) throw e;
+      console.warn(`[agy-upstream] ${fmtSec(stallMs)} 没收到响应头（${label}）` + (attempt === 0 ? '，换一池新连接重发' : '，重发仍没回应，交回 agy 重试'));
+      if (attempt >= 1) throw stall;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function upstreamFailMessage(e) {
+  return isStall(e)
+    ? `Antigravity 上游${e.message}（已换新连接重发一次）`
+    : 'Antigravity 上游代理连接失败：' + errDetail(e);
 }
 
 function noteServed(sid, acctId) {
@@ -332,17 +394,22 @@ async function handleRequest(req, res) {
 
     const headers = buildForwardHeaders(req.headers, creds.authHeader);
     const t0 = DEBUG ? Date.now() : 0;
+    const fwdInit = {
+      method: req.method,
+      headers,
+      body: fwdBody.length ? fwdBody : undefined,
+      signal: ac.signal,
+      redirect: 'manual',
+    };
+    // 认得的几样控制面请求都是小应答，套看门狗；其余没见过的原样直通（说不定是长轮询）
+    const quick = isLoadCodeAssist || isModelsList || isQuotaSummary || isFetchUserInfo;
     let up;
     try {
-      up = await doFetch(CCPA_UPSTREAM() + upstreamPath, {
-        method: req.method,
-        headers,
-        body: fwdBody.length ? fwdBody : undefined,
-        signal: ac.signal,
-        redirect: 'manual',
-      });
+      up = quick
+        ? await fetchWithStallGuard(CCPA_UPSTREAM() + upstreamPath, fwdInit, STALL_MS.quick, upstreamPath.split('?')[0].replace(/^\/v1internal:/, '') + ' via ' + (targetId || 'host'))
+        : await doFetch(CCPA_UPSTREAM() + upstreamPath, fwdInit);
     } catch (e) {
-      if (!ac.signal.aborted) failJson(res, 502, 'Antigravity 上游代理连接失败：' + (e?.message || e));
+      if (!ac.signal.aborted) failJson(res, 502, upstreamFailMessage(e));
       return;
     }
     if (DEBUG) console.log(`[agy-upstream] ${req.method} ${upstreamPath.split('?')[0]} → ${up.status}（${Date.now() - t0}ms）`);
@@ -456,16 +523,17 @@ async function handleRequest(req, res) {
     dispatchBegin(task);
     let up;
     try {
-      up = await doFetch(CCPA_UPSTREAM() + upstreamPath, {
+      const label = `${isCountTokens ? 'countTokens' : (model || 'generate')} via ${acctId || 'host'}${resolvedSid ? ' · ' + resolvedSid.slice(0, 8) : ''}`;
+      up = await fetchWithStallGuard(CCPA_UPSTREAM() + upstreamPath, {
         method: req.method,
         headers,
         body: fwdBody.length ? fwdBody : undefined,
         signal: ac.signal,
         redirect: 'manual',
-      });
+      }, isInference ? STALL_MS.infer : STALL_MS.quick, label);
     } catch (e) {
       dispatchEnd(task);
-      if (!ac.signal.aborted) failJson(res, 502, 'Antigravity 上游代理连接失败：' + (e?.message || e));
+      if (!ac.signal.aborted) failJson(res, 502, upstreamFailMessage(e));
       return;
     }
 
@@ -592,12 +660,19 @@ export function _setUpstreamFetchForTest(fn) {
   fetchOverride = fn || null;
 }
 
+const STALL_DEFAULTS = { ...STALL_MS };
+export function _setStallMsForTest({ infer, quick } = {}) {
+  STALL_MS.infer = infer || STALL_DEFAULTS.infer;
+  STALL_MS.quick = quick || STALL_DEFAULTS.quick;
+}
+
 export function _resetUpstreamForTest() {
   stopAgyUpstream();
   lastServed = '';
   servedBySid.clear();
   seenTurnRequest.clear();
   fetchOverride = null;
+  _setStallMsForTest();
   _resetControlCacheForTest();
 }
 

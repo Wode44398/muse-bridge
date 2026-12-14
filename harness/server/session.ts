@@ -10,7 +10,7 @@ export type { StopReport } from "./session/lifecycle.ts";
 export { sessionUsage } from "./session/build-state.ts";
 export { isAway, awayApproves, setSessionAway, revokeReadRoot, setSessionMode, setSessionAccess, setSessionModel } from "./session/switches.ts";
 export { recordFp, sessionRecord, persistNow, getOrLoadSession } from "./session/persist.ts";
-export { rollbackSession, PRE_ROLLBACK_LABEL, PRE_REWIND_LABEL, REWIND_KIND, locateRewind, rewindSession, PRE_RESTORE_LABEL, RESTORE_KIND, sessionReview, sessionReviewDiff, restoreSessionFiles, undoRewind } from "./session/history.ts";
+export { rollbackSession, PRE_ROLLBACK_LABEL, PRE_REWIND_LABEL, REWIND_KIND, locateRewind, rewindTargetForTurns, rewindSession, PRE_RESTORE_LABEL, RESTORE_KIND, sessionReview, sessionReviewDiff, restoreSessionFiles, undoRewind } from "./session/history.ts";
 export type { RewindResult, SessionReview, RestoreResult } from "./session/history.ts";
 export { goalAction } from "./session/goal-run.ts";
 export type { GoalAction, GoalActionResult } from "./session/goal-run.ts";

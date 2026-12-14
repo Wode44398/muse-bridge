@@ -15,7 +15,7 @@ import { isHtmlFile, respondHtmlSite } from '@bridge/core/runtime/html-site.mjs'
 import { refreshAgentStatus } from '@bridge/core/runtime/agent-status.mjs';
 import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
-import { getAcpClient, acpFor, acpPrimary, acpClientsOf, restartAgy } from '../acp/index.mjs';
+import { getAcpClient, acpFor, acpPrimary, restartAgy } from '../acp/index.mjs';
 import { isAgyTenant } from '../tenants.mjs';
 import { byokFallbackModels } from '../byok/index.mjs';
 import { guardBroken, GUARD_BROKEN_MESSAGE } from '../guard/liveness.mjs';
@@ -25,16 +25,13 @@ import { agyGenKey } from '../agents/agy.mjs';
 import { scheduleAgyPremount } from '../premount.mjs';
 import { prewarmAgyNewChat, spareEnabled } from '../spare.mjs';
 import {
-  listAgySessions, loadAgySessionDetail, hideSession, hideSessions, restoreSession,
-  restoreAllHiddenSessions, countHiddenSessions, renameSession, getSessionMeta,
-  rememberSessionConfig, resolveVerifiedSessionCwd,
+  listAgySessions, loadAgySessionDetail, hideSessions,
+  restoreAllHiddenSessions, countHiddenSessions, getSessionMeta, resolveVerifiedSessionCwd,
 } from '../sessions.mjs';
 import {
   loadAgySettings, saveAgySettings, DEFAULT_AGY_SETTINGS,
 } from '../settings.mjs';
 import { listProjects, projectOrder, setProjectOrder, createProject, pinProject, renameProject, deleteProject, getProject, authorizeProjectPath } from '../projects.mjs';
-import { buildAgySessionTooling } from '../mcp/config.mjs';
-import { answerBridgeQuestion } from '../mcp/ask.mjs';
 import {
   readAgyAccountInfo,
   resolveAgyLogInfo,
@@ -59,14 +56,17 @@ import {
 } from '../pool/index.mjs';
 import { registerAgyInternalRoutes } from './agy-internal.mjs';
 import { registerAgySessionManageRoutes } from './agy-session-manage.mjs';
+import {
+  hideAgySession, restoreAgySession, renameAgySession, applyAgyConfig, answerAgyPermission, answerAgyQuestion,
+} from '../session-actions.mjs';
 import { registerAgySubagentRoutes } from './agy-subagents.mjs';
-import { stopSubagentMonitor, noteSessionOwner, listBackgroundWaitingSessions } from '../subagent-monitor.mjs';
+import { stopSubagentMonitor, listBackgroundWaitingSessions } from '../subagent-monitor.mjs';
 import { runView, publishAgySessions, publishAgyProjects } from '../presence.mjs';
 import { listQueue, removeQueued, queueView } from '../queue.mjs';
 import { sessionBrainDir } from '../background.mjs';
 import { isSessionArtifact } from '../deliverables.mjs';
 import { isSwarmFrameFile } from '../swarm.mjs';
-import { isStandaloneSession, officialScratchDir } from '../standalone.mjs';
+import { isStandaloneSession } from '../standalone.mjs';
 import { genEmit } from '@bridge/core/runtime/gen.mjs';
 
 const sendJson = (res, code, obj, extraHeaders = {}) => {
@@ -88,17 +88,6 @@ async function parseJsonBody(req, res) {
     return null;
   }
   return parsed;
-}
-
-// 审批 / 提问按 requestId 应答：请求可能来自主进程，也可能来自桌面版存储进程，逐个试到命中为止。
-// 只在这个身份自己名下的进程里找——requestId 是每个进程各自从 1 数起的小整数，跨身份去试就能替别人点允许。
-function answerAcross(ctx, fn) {
-  let last = null;
-  for (const c of acpClientsOf(ctx)) {
-    last = fn(c);
-    if (last?.ok) return last;
-  }
-  return last || { ok: false, error: '该请求已结束或不存在' };
 }
 
 export function registerAgyRoutes(router, { identify }) {
@@ -460,12 +449,7 @@ export function registerAgyRoutes(router, { identify }) {
     const body = await parseJsonBody(req, res); if (!body) return;
     const id = String(body.id || body.sessionId || '').trim();
     if (!id) { sendJson(res, 400, { error: '缺少会话 id' }); return; }
-    hideSession(ctx.agyDir, id);
-    stopSubagentMonitor(ctx.key, id);
-    const owner = acpFor(ctx, id);
-    await owner.closeSession(id).catch(() => {});
-    owner.forgetSession(id);
-    publishAgySessions(ctx, { sessionId: id, why: 'hide' });
+    await hideAgySession(ctx, id);
     sendJson(res, 200, { ok: true, hidden: true });
   });
 
@@ -493,8 +477,7 @@ export function registerAgyRoutes(router, { identify }) {
     const body = await parseJsonBody(req, res); if (!body) return;
     const id = String(body.id || body.sessionId || '').trim();
     if (!id) { sendJson(res, 400, { error: '缺少会话 id' }); return; }
-    restoreSession(ctx.agyDir, id);
-    publishAgySessions(ctx, { sessionId: id, why: 'restore' });
+    restoreAgySession(ctx, id);
     sendJson(res, 200, { ok: true });
   });
 
@@ -510,8 +493,7 @@ export function registerAgyRoutes(router, { identify }) {
     const body = await parseJsonBody(req, res); if (!body) return;
     const id = String(body.id || body.sessionId || '').trim();
     if (!id) { sendJson(res, 400, { error: '缺少会话 id' }); return; }
-    const meta = renameSession(ctx.agyDir, id, body.title ?? '');
-    publishAgySessions(ctx, { sessionId: id, why: 'rename' });
+    const meta = renameAgySession(ctx, id, body.title ?? '');
     sendJson(res, 200, { ok: true, title: meta?.customTitle || meta?.title || '' });
   });
 
@@ -522,49 +504,12 @@ export function registerAgyRoutes(router, { identify }) {
     const sessionId = String(body.sessionId || body.id || '').trim();
     if (!sessionId) { sendJson(res, 400, { error: '缺少 sessionId' }); return; }
 
-    const settings = loadAgySettings(ctx.agyDir);
-    const meta = getSessionMeta(ctx.agyDir, sessionId);
-    const verifiedCwd = meta?.cwd || await resolveVerifiedSessionCwd(ctx, sessionId) || officialScratchDir(ctx, sessionId);
-    let sessionCwd = verifiedCwd;
-    if (!sessionCwd && body.cwd) {
-      try { sessionCwd = authorizeProjectPath(ctx, body.cwd); } catch {}
-    }
-    if (!sessionCwd) sessionCwd = settings.defaultCwd || ctx.cwd;
-
-    const resolvedMountCwd = verifiedCwd || sessionCwd;
-    const extraDirs = Array.isArray(meta?.additionalDirectories) ? meta.additionalDirectories : [];
-    const tooling = buildAgySessionTooling({ ctx, settings, cwd: resolvedMountCwd, additionalDirectories: extraDirs });
-    const sessionMeta = {
-      cwd: resolvedMountCwd,
-      forceCwd: !!verifiedCwd,
-      mcpServers: tooling.mcpServers,
-      // 协作空间的记忆目录在工作目录外时多一个（config.mjs buildAgySessionTooling）；空间外就是 extraDirs
-      additionalDirectories: tooling.additionalDirectories || extraDirs,
-      systemPromptAppend: tooling.systemPromptAppend,
-    };
-
+    const set = body.configId ? { configId: body.configId, value: body.value }
+      : body.modeId ? { modeId: body.modeId }
+      : body.modelId ? { modelId: body.modelId } : null;
+    if (!set) { sendJson(res, 400, { error: '请提供 configId、modeId 或 modelId' }); return; }
     try {
-      const client = acpFor(ctx, sessionId);
-      noteSessionOwner(ctx, client, sessionId);
-      client.noteTooling?.(tooling.toolingSig);   // 改配置也会挂载会话：工具清单变了同样先换进程
-      let out;
-      if (body.configId) {
-        out = await client.setConfigOption(sessionId, body.configId, body.value, sessionMeta);
-      } else if (body.modeId) {
-        out = await client.setMode(sessionId, body.modeId, sessionMeta);
-      } else if (body.modelId) {
-        out = await client.setModel(sessionId, body.modelId, sessionMeta);
-      } else {
-        sendJson(res, 400, { error: '请提供 configId、modeId 或 modelId' });
-        return;
-      }
-
-      rememberSessionConfig(ctx.agyDir, sessionId, {
-        ...(out.model ? { model: out.model } : {}),
-        ...(out.thoughtLevel ? { thought_level: out.thoughtLevel } : {}),
-        ...(out.mode ? { mode: out.mode } : {}),
-      }, verifiedCwd ? { cwd: verifiedCwd } : {});
-
+      const out = await applyAgyConfig(ctx, sessionId, set, { cwd: body.cwd || '' });
       sendJson(res, 200, { ok: true, sessionId, ...out });
     } catch (err) {
       sendJson(res, err?.status || 500, { ok: false, error: err?.message || '切换配置失败' });
@@ -581,7 +526,7 @@ export function registerAgyRoutes(router, { identify }) {
     const outcome = body.outcome === 'cancelled' || body.cancel === true ? 'cancelled' : 'selected';
     const optionId = body.optionId || (body.allow === true ? 'allow' : (body.allow === false ? 'deny' : ''));
     try {
-      const r = answerAcross(ctx, (c) => c.answerPermission(requestId, { optionId, outcome }));
+      const r = answerAgyPermission(ctx, requestId, { optionId, outcome });
       sendJson(res, r.ok ? 200 : 409, r);
     } catch (err) {
       sendJson(res, 500, { ok: false, error: err?.message || String(err) });
@@ -596,11 +541,9 @@ export function registerAgyRoutes(router, { identify }) {
 
     const action = body.action || (body.cancel === true ? 'cancel' : 'accept');
     const content = body.content && typeof body.content === 'object' ? body.content : {};
-    // bridge 自己弹的确认卡（发短信、开自动合并之类，mcp/ask.mjs）不在 ACP 那边
-    const own = answerBridgeQuestion(ctx, requestId, { action, content });
-    if (own) { sendJson(res, own.ok ? 200 : 409, own); return; }
     try {
-      const r = answerAcross(ctx, (c) => c.answerQuestion(requestId, { action, content }));
+      // bridge 自己弹的确认卡（发短信、开自动合并之类，mcp/ask.mjs）先认，再挨个问 ACP 进程
+      const r = answerAgyQuestion(ctx, requestId, { action, content });
       sendJson(res, r.ok ? 200 : 409, r);
     } catch (err) {
       sendJson(res, 500, { ok: false, error: err?.message || String(err) });

@@ -1,5 +1,6 @@
 // Claude 的协作驱动（核心自带）。导入即登记。
-// 第 3 期写侧：state / title / report / read / stop（与 caps）纯委托；spawn / deliver（S4）委托 session-family 的 claudeStartFor / claudeDeliverText。
+// 写侧：state / title / report / read / stop（与 caps）纯委托；spawn / deliver 委托 session-family 的 claudeStartFor / claudeDeliverText；
+// 管会话的 settings / configure / actions / pending 在 ./claude-manage.mjs。
 //
 // 在跑的轮 = 核心 gen 表里这个身份（ctx.key）的轮。gen 上为在跑表多记了几样（agents/claude/turn-ledger.mjs 的 newGen）：
 //   collabCwd   这一轮的工作目录（开轮时的 ctx.cwd，项目 / worktree 已覆写好）
@@ -22,6 +23,7 @@ import { isCustomModelId, customOwner, customModelId, listProviders, sharedProvi
 import { tierOf, resolveAutoFor, claudeAutoPick } from './models.mjs';
 import { registerCollabDriver } from './drivers.mjs';
 import { pokeCollab } from './step.mjs';
+import { claudeSettings, claudeConfigureAll, claudeActions, claudePendingList, CLAUDE_API_HINT } from './claude-manage.mjs';
 
 // ── 标题回退 ────────────────────────────────────────────────────────────
 // 推送路径每秒可能走一次，这里只查内存：缓存里没有 / 过期了就在旁路异步解析一次（走标题链，要读盘），这次先回 ''，
@@ -193,7 +195,7 @@ export const claudeDriver = {
     return g ? g.collabCwd || '' : '';
   },
 
-  // —— 写侧（第 3 期 S3 纯委托的几样 + S4 的 spawn / deliver）——
+  // —— 写侧 ——
   caps: { steer: true, stop: true, ownInbox: false, idRe: ID_RE },
   // 约定 ①：这一家确实有这个会话、而且属于这个身份（gen 表里有，或本账号能找到它的会话文件）。同步
   exists(ctx, sid) {
@@ -221,9 +223,9 @@ export const claudeDriver = {
   },
   // auto:<档> 的阶梯：Claude 的子 agent 调用策略（「发起新会话」范围开着才有）
   autoTier(ctx, tier) { return claudeAutoPick(ctx, 'auto:' + tier); },
-  // 模型 / 档位按 Claude 的口径认（集成修补 E3）：模型 = Claude 的模型清单或自定义模型（模型中心 / 自建服务的前缀写法），
+  // 模型 / 档位按 Claude 的口径认：模型 = Claude 的模型清单或自定义模型（模型中心 / 自建服务的前缀写法），
   // 档位 = Claude 的推理档（不含 ultracode——它是开关，不是档位）。认不出的丢掉，在 note 里说一声。同步、只查内存。
-  // 12-09：model 写 auto:<档> 先按 Claude 的调用策略（「发起新会话」范围）落到具体模型与档位；范围没开 → 默认模型、思考档按难度取（collab/models.mjs）
+  // model 写 auto:<档> 先按 Claude 的调用策略（「发起新会话」范围）落到具体模型与档位；范围没开 → 默认模型、思考档按难度取（collab/models.mjs）
   normalize(ctx, { model, effort } = {}) {
     const notes = [];
     let picked = false;   // 阶梯落的档位（自定义模型自己档位表里的也算）claudeAutoPick 已经认过
@@ -239,11 +241,12 @@ export const claudeDriver = {
     if (effort && !e) notes.push(`Claude 不认 effort「${String(effort).slice(0, 60)}」，按默认档位开。`);
     return { model: m, effort: e, ...(notes.length ? { note: notes.join('') } : {}) };
   },
-  // 不发消息改会话设置（12-13，内核 configureFor → runtime/session-config.mjs）：记进选择器记忆，在跑就当场换
-  async configure(ctx, sid, opts = {}) {
-    const { claudeConfigure } = await import('../runtime/session-config.mjs');
-    return claudeConfigure(ctx, sid, opts);
-  },
+  // —— 管会话（collab/claude-manage.mjs；内核 runtime/session-family/manage.mjs）——
+  settings(ctx, sid) { return claudeSettings(ctx, sid, claudeDriver.models(ctx).models || []); },
+  configure(ctx, sid, patch = {}) { return claudeConfigureAll(ctx, sid, patch); },
+  actions: claudeActions,
+  pending(ctx, sid) { return claudePendingList(ctx, sid); },
+  apiHint: CLAUDE_API_HINT,
   // 同步、不发请求：这一轮在 gen 表里没收尾就是在跑（同 session-family stateOf 的 Claude 分支）
   state(ctx, sid) {
     try { const g = sid ? findGenBySession(ctx?.key, sid) : null; return g && !g.done ? 'working' : 'idle'; } catch { return 'idle'; }
@@ -283,7 +286,7 @@ export const claudeDriver = {
       return await claudeDeliverText(ctx, sid, text, opts);
     } catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }
   },
-  // 停：同 session-tools 的 stop_session（hardStop 能连 CLI 一起停，没有就 abort）
+  // 停：连后台任务一起停（hardStop 能连 CLI 一起停，没有就 abort）
   async stop(ctx, sid) {
     const g = sid ? findGenBySession(ctx?.key, sid) : null;
     if (!g || g.done) return { ok: true, wasRunning: false };

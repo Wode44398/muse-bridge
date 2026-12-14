@@ -4,8 +4,11 @@
 //   bridge（同机、带令牌直连，modules/dimensio/server/routes/harness.mjs 的 familyCall）：
 //         POST /api/family/spawn | deliver | state | info
 //         POST /api/family/stop     第 3 期：bridge 那边的父会话停下它开的 dimensio 子会话这一轮 { sid } → { ok, wasRunning }
-//         POST /api/family/configure 12-13：改一个 dimensio 会话之后的轮用的模型 / 推理强度 { sid, model?, effort? }（null = 回到默认）
+//         POST /api/family/configure 老 bridge 用：改一个 dimensio 会话之后的轮用的模型 / 推理强度 { sid, model?, effort? }（null = 回到默认）
 //                                   → { ok, applied:"next", provider, model, effort, running, note }（父会话的 configure_session、bridge 操作 chat.configure）
+//         POST /api/family/manage   管一个 dimensio 会话 { sid, action, args }（bridge 的 dimensio 协作驱动，见 session-manage.ts inboundManage）：
+//                                   settings | configure { patch } | pending | read { limit } | rename | archive | unarchive | delete | compact | rewind | answer。
+//                                   确认（放宽、删除）已在 bridge 那边做过，这里只执行；失败 409 + { ok:false, code, error }
 //         POST /api/family/config   第 3 期：bridge 推来的协作配置 { agents, spaces }（harness 起来时自己也拉一次，见 collab-config.ts）
 //         POST /api/family/routine | routine-status   定时任务用 dimensio 跑（routine-runs.ts）
 // bridge 那几条要求请求头 x-dimensio-family-call: 1——bridge 的反代转发浏览器请求时会把这个头剥掉，所以只有 bridge 服务端自己发得出来：
@@ -14,6 +17,7 @@
 import type { Express, Request, Response } from "express";
 import { applyCollabConfig, familyView, inboundConfigure, inboundDeliver, inboundInfo, inboundSpawn, inboundState, inboundStop, relatedSessions } from "./session-family.ts";
 import { routineStatus, startRoutine } from "./routine-runs.ts";
+import { inboundManage } from "./session-manage.ts";
 
 export const FAMILY_CALL_HEADER = "x-dimensio-family-call";
 export const COLLAB_V = 2;
@@ -119,6 +123,24 @@ export function registerFamilyRoutes(app: Express): void {
       return;
     }
     res.json({ ...r, collabV: COLLAB_V });
+  });
+
+  app.post("/api/family/manage", async (req, res) => {
+    if (!fromBridge(req, res)) return;
+    const b = req.body ?? {};
+    const sid = str(b.sid, 100);
+    const action = str(b.action, 40).trim();
+    const args = b.args && typeof b.args === "object" && !Array.isArray(b.args) ? (b.args as Record<string, unknown>) : {};
+    try {
+      const r = await inboundManage(sid, action, args);
+      if (r.ok !== true) {
+        res.status(409).json({ ...r, ok: false, error: String(r.reason ?? "没做成"), collabV: COLLAB_V });
+        return;
+      }
+      res.json({ ...r, collabV: COLLAB_V });
+    } catch (e) {
+      res.status(500).json({ ok: false, code: "failed", error: (e as Error).message, collabV: COLLAB_V });
+    }
   });
 
   // 拉不到时 harness 自己每 5 分钟兜底拉一次；推来的形状不对 400、缓存不动

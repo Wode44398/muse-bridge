@@ -127,13 +127,13 @@ bridge 自己的 Claude 会话里已经挂好两件工具，身份就是这一�
 
 ## 从一个会话给别的会话发消息（chat.send）
 
-会话之间往来，优先用会话工具（Claude 是 `mcp__sessions__start_session` / `send_message` / `read_session`，别家 agent 有同名的一套）：开出来的会话挂在发起方下面、侧栏缩进，卡片和汇报都齐全。`chat.send` 也能用，从 bridge 里的某个会话调（`mcp__bridge__call`，或 Antigravity / Codex / dimensio 经各自的工具调）、发给的不是自己时，语义和会话工具对齐：
+会话之间往来，优先用会话工具（Claude 是 `mcp__sessions__start_session` / `send_message` / `read_session`，管会话是 `configure_session` / `stop_session` / `manage_session`，别家 agent 有同名的一套，见总览章节「会话管理」）：开出来的会话挂在发起方下面、侧栏缩进，卡片和汇报都齐全。`chat.send` 也能用，从 bridge 里的某个会话调（`mcp__bridge__call`，或 Antigravity / Codex / dimensio 经各自的工具调）、发给的不是自己时，语义和会话工具对齐：
 
 - 这次往来记成一次「调用」，返回多一个 `callId`；`collab.calls { sessionId }` 列出一个会话发出 / 收到的调用和状态，`collab.calls { id }` 看一条的全文。
 - 对方收到的消息带来源信封：看得出是哪个会话发的，而且明说这不是用户本人的话。
 - **对方这一轮收尾时，你会收到一条回执**（「你发出的消息，对方这一轮处理完了」+ 它最后回复的开头），你空闲时它唤醒你、你在跑时插进来——不用轮询 `chat.wait`。
 - `wait > 0` 且在时限内等到了对方这一轮的最终结果：结果直接在返回里，这条调用记成 `collected`，不再发回执；没等到（到点、对方在等人回答、你这一轮被停）就照常回执。对方本体说完了、后台（子代理 / 后台任务）还在跑时，返回的是阶段结果并带 `background: true`，调用不记成 `collected`，后台跑完的那一轮收尾时会再来一条回执。
-- 带 `sessionId`（给已有会话发）：`whenBusy` 的 `steer` 插进对方正在跑的这一轮；`queue`（默认）等它这一轮收尾再送进去；`replace` 先停掉它这一轮再发。这时不收 `model` / `effort` / `ultracode` / `permissionMode` / `worktree`（对方用它自己的设置；要改对方的模型 / 推理强度用 `chat.configure`，自己开的子会话用会话工具 `configure_session`），`attachments` 以路径列在消息末尾。对方连续被自动唤醒到上限时消息先扣着（`held: true`），等用户在那个会话里发话再一起送；`queue` 发给正在跑的对方时先回 `status: queued`，等它这一轮收尾、真送的时候才可能被扣住，那时不会另外告诉你。`replace` 停不下对方（10 秒内还在跑）时报 `conflict`、不发。
+- 带 `sessionId`（给已有会话发）：`whenBusy` 的 `steer` 插进对方正在跑的这一轮；`queue`（默认）等它这一轮收尾再送进去；`replace` 先停掉它这一轮再发。这时不收 `model` / `effort` / `ultracode` / `permissionMode` / `worktree`（对方用它自己的设置；要改对方的设置用 `chat.configure`，会话里用会话工具 `configure_session`），`attachments` 以路径列在消息末尾。对方连续被自动唤醒到上限时消息先扣着（`held: true`），等用户在那个会话里发话再一起送；`queue` 发给正在跑的对方时先回 `status: queued`，等它这一轮收尾、真送的时候才可能被扣住，那时不会另外告诉你。`replace` 停不下对方（10 秒内还在跑）时报 `conflict`、不发。
 - 消息（连附件那几行）最多 20000 字，超了直接报错、不截断：长内容先 `files.write` 写进文件，消息里给路径。外部调用（没有会话）仍是 100000。
 - 这和用户自己发的不一样：对方收到的是带来源的转来消息、不算用户本人说的，那一轮计入对方「无人发话时连续自动续」的上限，发起方会收到回执。
 - 发给别家的会话时先确认那一家真有这个会话（`agent` 填错会报 `not_found`）；那一家一时答不上来就报 `unavailable`、不发。

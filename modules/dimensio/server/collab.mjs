@@ -4,7 +4,8 @@
 // GET /api/projects（实例没在跑不拉起它，回上一次问到的那份；harness 的项目 id = 路径哈希）。
 //
 // 写侧（协作第 3 期 S4，从核心 runtime/session-family.mjs 的 dimensio 特例搬来）：经 familyCall（routes/harness.mjs，
-// 带令牌直连这个身份的 harness 实例的 /api/family/<op>）开会话、送消息、交汇报、报子会话开工收工。
+// 带令牌直连这个身份的 harness 实例的 /api/family/<op>）开会话、送消息、交汇报、报子会话开工收工；管会话（看设置、改设置、
+// 改名 / 归档 / 删除 / 压缩 / 回退 / 替它答卡、读最近几条消息）在 collab-manage.mjs。
 // caps.ownInbox = true：dimensio 的收件箱、连续唤醒计数、外发箱都在 harness 那边（落盘、可靠投递），bridge 不替它攒——
 // 汇报 / 回执经 note 交过去，「你的某个外部子会话开工 / 收工了」经 childState 交过去。
 //
@@ -14,6 +15,7 @@
 // 老 harness 照旧不送（它会把它们当普通汇报、去唤醒父会话）。
 
 import { dimensioRuns, dimensioSessionCwd, dimensioEndedAt, dimensioRecent } from './runtime/collab-live.mjs';
+import { dimensioManageHooks } from './collab-manage.mjs';
 import { collabInstanceFor, familyCall as realFamilyCall, lastCtxFor, setInstanceUpHook } from './routes/harness.mjs';
 import { readSpaces, collabPolicy, spaceFor, globalLimits } from '@bridge/core/collab/spaces.mjs';
 import { collabBrief } from '@bridge/core/collab/instructions.mjs';
@@ -341,11 +343,6 @@ export const dimensioCollabDriver = {
     const s = await dimensioCollabDriver.info(ctx, [sid]);
     return String((s[sid] && s[sid].report) || '').slice(0, max);
   },
-  async read(ctx, sid) {
-    const s = await dimensioCollabDriver.info(ctx, [sid]);
-    const f = s[sid] || {};
-    return { title: String(f.title || ''), running: f.state === 'working', messages: f.report ? [{ role: 'assistant', text: String(f.report) }] : [] };
-  },
   // 开会话：harness 自己拼信封（它那边的收件箱与提示词），所以交过去的是原始的 prompt / background，不是内核拼好的 text。
   // 时限 60 秒，和 ackMs 赛跑：ackMs 先到就回 pending，之后拿到 id 经 onSession 补登（没开成经 onFail 告诉内核）。
   async spawn(ctx, req = {}) {
@@ -433,38 +430,6 @@ export const dimensioCollabDriver = {
     if (isWorking) working.set(K(ctx.key, sid), Date.now());
     else working.delete(K(ctx.key, sid));
   },
-  // 改运行设置（12-13，内核 session-family/control.mjs 的 configureFor / configureSession：父会话的 configure_session、bridge 操作
-  // chat.configure）：harness 的 /api/family/configure 落在那个会话的配置快照上，同 dimensio 输入框的型号菜单（harness
-  // session/switches.ts setSessionModel）——空闲时当场重建，在跑时这一轮照旧、下一轮开跑前重建。harness 的适配器、工具表、预算都按型号
-  // 建在会话状态上，一轮中途不换，所以恒回 'next'。model / effort 已经过 normalize 的形状校验，null = 回到默认；认不认（这个会话的厂商
-  // 有没有这个型号、auto:<档> 的调用策略开没开）由 harness 判，认不出回原因、什么都不改。老 harness 没有这个接口（404）照实说。
-  async configure(ctx, sid, opts = {}) {
-    if (!available(ctx)) return { ok: false, reason: 'dimensio 没开（或你的账号没有 dimensio），改不了 dimensio 会话' };
-    if (!ID_RE.test(String(sid || ''))) return { ok: false, reason: 'dimensio 会话 id 不对' };
-    const val = (v, n) => (v === null || v === '' ? null : String(v).slice(0, n));
-    const body = { sid };
-    if (opts.model !== undefined) body.model = val(opts.model, 120);
-    if (opts.effort !== undefined) body.effort = val(opts.effort, 20);
-    if (!('model' in body) && !('effort' in body)) return { ok: false, reason: '没有要改的：给 model 或 effort 至少一项' };
-    const OLD = '这个 dimensio 实例还没有改会话设置的接口（dimensio 重启到新版本后才有）：告诉用户去 dimensio 页里那个会话的模型选择器里改';
-    let r;
-    try { r = await call(ctx, 'configure', body, 15_000); }
-    catch (e) { return { ok: false, reason: e && e.status === 404 ? OLD : 'dimensio 那边没答：' + ((e && e.message) || e) }; }
-    if (!r || r.ok !== true) {
-      if (r && r.collabV === undefined && r.httpStatus === 404) return { ok: false, reason: OLD };
-      return { ok: false, reason: (r && r.error) || 'dimensio 没改' };
-    }
-    const notes = [];
-    if (r.running === true) notes.push('那个 dimensio 会话正在跑：这一轮按原来的设置跑完，下一轮起用新的。');
-    if (typeof r.note === 'string' && r.note) notes.push(r.note.slice(0, 300) + '。');
-    return {
-      ok: true, applied: 'next',
-      // 模型只在要改时回（回到默认时回落到的那个）；档位总回——只换模型时它会按新型号收档
-      ...(opts.model !== undefined && typeof r.model === 'string' ? { model: r.model } : {}),
-      ...(typeof r.effort === 'string' ? { effort: r.effort } : {}),
-      ...(notes.length ? { note: notes.join('') } : {}),
-    };
-  },
   // 停：新协议 /api/family/stop（harness 那边第 3 期 S5c 才加；之前回「停不了」）
   async stop(ctx, sid) {
     if (!available(ctx)) return { ok: false, wasRunning: false, reason: 'dimensio 没开' };
@@ -474,4 +439,17 @@ export const dimensioCollabDriver = {
       return { ok: false, wasRunning: false, reason: (r && r.error) || 'dimensio 没停' };
     } catch (e) { return { ok: false, wasRunning: false, reason: String((e && e.message) || e) }; }
   },
+  // 管会话：settings / configure / actions / pending / read / apiHint（collab-manage.mjs，经 familyCall 'manage'）
+  ...dimensioManageHooks({
+    call: (ctx, op, body, timeoutMs) => call(ctx, op, body, timeoutMs),
+    available,
+    idRe: ID_RE,
+    efforts: DIM_EFFORTS,
+    onGone(ctx, sid) { working.delete(K(ctx.key, sid)); infoCache.delete(K(ctx.key, sid)); },
+    async onReport(ctx, sid) {
+      const s = await dimensioCollabDriver.info(ctx, [sid]);
+      const f = s[sid] || {};
+      return { title: String(f.title || ''), running: f.state === 'working', report: String(f.report || '') };
+    },
+  }),
 };

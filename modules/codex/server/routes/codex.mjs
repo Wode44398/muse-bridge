@@ -10,8 +10,8 @@ import { codexCtxOf, readJsonBody, replyJson } from './common.mjs';
 import { preloadThread } from '../threads/ops.mjs';
 import { prewarmNewThread } from '../agents/codex/spare.mjs';
 import { projectOf as chatProjectOf } from '../agents/codex/chat-entry.mjs';
-import { ownsThread, threadAccount, forgetThread } from '../ownership.mjs';
-import { forgetOwner } from '../agents/codex/adopt.mjs';
+import { ownsThread, threadAccount } from '../ownership.mjs';
+import { deleteCodexThread } from '../threads/delete.mjs';
 import { generatedDir } from '../agents/codex/artifacts.mjs';
 import { quoteCodexThread } from '../session-quote.mjs';
 import { writeSseHeaders } from '@bridge/core/runtime/sse.mjs';
@@ -251,21 +251,9 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
   router.on('POST', '/api/codex/session/delete', async (req, res) => {
     const ctx = codexCtx(req, res); if (!ctx) return;
     let body; try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
-    const id = String(body.id || '');
-    // 先核归属：以前只删 sidecar（不存在也回成功）再按本机账号删线程，成员按 id 就能删掉别人（含桌面版）的线程
-    if (!ownsThread(ctx, id)) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: '没有这个会话' })); return; }
-    // 在跑的会话先停再删：不然台账先清了、那一轮跑完又把 sidecar 写回来，留下一个删不掉也读不了的条目
-    const running = findGenBySession(`codex:${ctx.key}`, id);
-    if (running && !running.done) { res.writeHead(409, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: '这个会话还在跑，先停下再删' })); return; }
-    const route = pool.serverForThread(ctx, { accountId: threadAccount(id) });
-    const ok = codexHist.removeConversation(id, ctx.codexHist);
-    let codexDeleted = false;
-    if (ok) {
-      forgetThread(id);
-      forgetOwner(id);
-      try { if (route?.server) codexDeleted = await route.server.deleteThread(id); } catch {}
-    }
-    res.writeHead(ok ? 200 : 400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok, codexDeleted }));
+    // 归属、在跑、删侧车与线程记录都在 threads/delete.mjs（协作驱动的 delete 操作共用）
+    const r = await deleteCodexThread(ctx, String(body.id || ''));
+    res.writeHead(r.ok ? 200 : r.status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(r.ok ? { ok: true, codexDeleted: r.codexDeleted } : { ok: false, error: r.error }));
   });
 }

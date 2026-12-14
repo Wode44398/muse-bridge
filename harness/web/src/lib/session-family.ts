@@ -159,7 +159,7 @@ export function nestSessions<T extends { id: string }>(rows: T[], fam: FamilySta
 }
 
 // ── 工具行链到的会话 ──────────────────────────────────────────────────────────
-const SESSION_TOOLS = new Set(["StartSession", "SendMessage", "ReadSession", "StopSession", "MarkResolved", "ConfigureSession"]);
+const SESSION_TOOLS = new Set(["StartSession", "SendMessage", "ReadSession", "StopSession", "MarkResolved", "ConfigureSession", "ManageSession"]);
 export function isSessionTool(name: string): boolean {
   return SESSION_TOOLS.has(name);
 }

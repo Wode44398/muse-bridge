@@ -246,6 +246,24 @@ export function isOfficial(provider) {
 /** 转发 CLI 的 anthropic-beta 头：没开「去掉 beta 请求头」，或者就是官方端点（CLI 的 beta 官方全认，剥了反而 400）。 */
 export const keepsBetas = (provider) => !(provider.compat && provider.compat.stripBetas) || isOfficial(provider);
 
+// CLI 在系统提示最前面塞一段计费头「x-anthropic-billing-header: cc_version=…; cch=<请求体哈希>; cc_prompt_id=…;」：
+// cch 每发一次都变（2.1.321 起连非官方地址也带）。只有 Anthropic 官方认它；别家只当成普通文字，
+// 系统提示第一行每次不同 = 前缀缓存从第一个 token 起就对不上（12-14 用户报 ChatGPT 订阅几乎不命中缓存，根因就是它），
+// 订阅通道的 prompt_cache_key 也跟着系统提示每次换。非官方上游一律剥掉。
+const BILLING_RE = /^x-anthropic-billing-header:[^\n]*(?:\n|$)/;
+export function stripBillingHeader(body) {
+  const sys = body && body.system;
+  if (typeof sys === 'string') return BILLING_RE.test(sys) ? { ...body, system: sys.replace(BILLING_RE, '') } : body;
+  if (!Array.isArray(sys) || !sys.some((b) => b && typeof b.text === 'string' && BILLING_RE.test(b.text))) return body;
+  const next = [];
+  for (const b of sys) {
+    if (!b || typeof b.text !== 'string' || !BILLING_RE.test(b.text)) { next.push(b); continue; }
+    const rest = b.text.replace(BILLING_RE, '');
+    if (rest.trim()) next.push({ ...b, text: rest });
+  }
+  return { ...body, system: next };
+}
+
 // —— Anthropic → OpenAI ——
 const textOf = (content) => (typeof content === 'string' ? content
   : Array.isArray(content) ? content.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '');

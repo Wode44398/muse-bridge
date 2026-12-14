@@ -263,7 +263,7 @@ test('工具声明：agent 枚举来自能派给的几家、多了 effort；合�
     hub._clearHubCacheForTest();
     const tools = await hub.listHubTools(ctx, {});
     const sess = tools.find((t) => t.name === 'sessions');
-    assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss', 'configure', 'stop']);
+    assert.deepEqual(sess.inputSchema.properties.action.enum, ['start', 'send', 'list', 'read', 'dismiss', 'configure', 'stop', 'manage']);
     const en = sess.inputSchema.properties.agent.enum;
     assert.equal(en[0], 'claude', 'Claude 排第一（缺省）');
     assert.deepEqual([...en].sort(), ['agy', 'claude', 'codex']);
@@ -315,7 +315,7 @@ test('会话工具开别家会话（假驱动）：立刻拿到 id 的登记父�
     assert.match(textOf(r2), new RegExp(`调用号 ${req2.callId}`));
     assert.match(textOf(r2), /开起来后会出现在 sessions\(action:"list"\) 里/);
     const listed = textOf(await hub.callHubTool(ctx, gen, target, { action: 'list' }));
-    assert.match(listed, /\[child · Codex\] 查依赖/);
+    assert.match(listed, /\[child，Codex\] 查依赖/);
     assert.match(listed, new RegExp(`还在开的[\\s\\S]*Codex「慢慢开」— 调用: ${req2.callId}`));
     assert.match(textOf(await hub.callHubTool(ctx, gen, target, { action: 'read', to: req2.callId })), /还在开/);
     const late = randomUUID();
@@ -328,7 +328,7 @@ test('会话工具开别家会话（假驱动）：立刻拿到 id 的登记父�
     // send：经内核 sendFor 送到假驱动（空闲 → 唤醒），回调用号
     const sent = await hub.callHubTool(ctx, gen, target, { action: 'send', to: late, message: '补充一句' });
     assert.ok(!sent.isError, textOf(sent));
-    assert.match(textOf(sent), /调用: call_[0-9a-f]{8}/);
+    assert.match(textOf(sent), /调用号 call_[0-9a-f]{8}，to 也可以写它/);
     assert.equal(fake.delivered.at(-1).sid, late);
     assert.match(fake.delivered.at(-1).text, /补充一句/);
     assert.ok(gen.familySent?.has(late), '发起方这一轮记下主动发过消息');
@@ -1044,7 +1044,7 @@ test('驱动 configure（真 agy + 假 ACP）：挂着的会话经 set_config_op
   } finally { offTap(); _resetQueuesForTest(); }
 });
 
-test('会话工具 configure_session / stop_session（经内核 configureFor / stopFor）：改自己开的 agy 子会话、认不出的写法照实拒、不是自己开的拒、"default" 回默认；停在跑的与空闲的；免审批卡', async () => {
+test('会话工具 configure_session / stop_session（经内核管会话）：改自己开的 agy 子会话、认不出的写法照实拒、认不出的目标照实拒、"default" 回默认；停在跑的与空闲的；免审批卡', async () => {
   fam._resetFamily();
   hub._clearHubCacheForTest();
   try {
@@ -1059,7 +1059,7 @@ test('会话工具 configure_session / stop_session（经内核 configureFor / s
     // 名字照 agy 报的选项认（大小写、显示名都行）
     const ok = await call({ action: 'configure', to: 'kid', model: 'Gemini 4 Hydrogen', effort: 'XHigh' });
     assert.ok(!ok.isError, textOf(ok));
-    assert.match(textOf(ok), /已把Antigravity 子会话「子任务」改成：模型 gemini-4-hydrogen、推理强度 xhigh。它下一轮开跑时生效/);
+    assert.match(textOf(ok), /已把 Antigravity 子会话「子任务」改成：模型 [^（]*（gemini-4-hydrogen）、推理强度 xhigh。它下一轮开跑时生效/);
     assert.match(textOf(ok), /sessions\(action:"send"\)/);
     assert.equal(testClient.getMountedSnapshot(child.sid).configOptions.find((c) => c.id === 'model').currentValue, 'gemini-4-hydrogen');
 
@@ -1071,24 +1071,25 @@ test('会话工具 configure_session / stop_session（经内核 configureFor / s
     assert.equal(badE.isError, true);
     assert.match(textOf(badE), /不认 effort「max」/);
     // 什么都没给
-    assert.match(textOf(await call({ action: 'configure', to: 'kid' })), /没有要改的/);
+    // 只给 to：列出它能改什么（四家同一份会话信息）
+    assert.match(textOf(await call({ action: 'configure', to: 'kid' })), /能改的设置[^]*permission_mode（权限模式）/);
     // "default" = 回到默认
     const { loadAgySettings } = await import('./settings.mjs');
     const def = await call({ action: 'configure', to: 'kid', effort: 'default' });
     assert.ok(!def.isError, textOf(def));
-    assert.match(textOf(def), new RegExp(`推理强度 ${loadAgySettings(ctx.agyDir).defaultThoughtLevel}`));
+    assert.match(textOf(def), new RegExp(`推理强度 [^（]*（${loadAgySettings(ctx.agyDir).defaultThoughtLevel}）`));
 
-    // 不是自己开的（别人的子会话、没登记的）：拒，说明只能管自己开的
+    // 和发起方没有往来、又没按 <agent>:<id> 点名的（别人的子会话、没登记的）：认不出，照实拒并指路
     const other = randomUUID();
     fam.addLink(ctx, other, { parent: randomUUID(), parentTitle: '别人', title: '别人的', name: 'theirs', kind: 'fresh', agent: 'agy' });
     for (const to of [other, 'theirs', 'nobody']) {
       const r = await call({ action: 'configure', to, model: 'gemini-4-carbon' });
       assert.equal(r.isError, true, to);
-      assert.match(textOf(r), /只能管你自己开的子会话/, to);
+      assert.match(textOf(r), /找不到会话/, to);
       assert.match(textOf(r), /sessions\(action:"list"\)/, '内核文案里的 list_sessions 改成 agy 这边的名字');
       const st = await call({ action: 'stop', to });
       assert.equal(st.isError, true, to);
-      assert.match(textOf(st), /没停下：.*只能管你自己开的子会话/, to);
+      assert.match(textOf(st), /找不到会话/, to);
     }
 
     // stop：空闲 → 不用停；在跑 → 停下这一轮
@@ -1097,7 +1098,7 @@ test('会话工具 configure_session / stop_session（经内核 configureFor / s
     await sleep(80);
     const st = await call({ action: 'stop', to: 'kid' });
     assert.ok(!st.isError, textOf(st));
-    assert.match(textOf(st), /已停下Antigravity 子会话「子任务」这一轮/);
+    assert.match(textOf(st), /已停下 Antigravity 子会话「子任务」这一轮/);
     await slow.done;
     assert.equal(agyCollabDriver.state(ctx, child.sid), 'idle');
 

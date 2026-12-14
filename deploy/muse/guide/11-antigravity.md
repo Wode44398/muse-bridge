@@ -191,7 +191,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 除了它自带的读写文件、跑命令、搜索、子代理、自带生图，bridge 还给它挂了一批工具，每样都能在 **「设置 → Antigravity → Bridge 工具协同」**（Settings → Antigravity → Bridge tools）里单独关掉（下一轮对话生效）。这台 Muse 上：
 
-- **能用**：**「媒体生成」**（Media generation）——要先打开 Media Studio，并且在「设置 → Media Studio」里允许了 Antigravity（见 09-media-studio.md）；**「共享终端」**（Shared terminal）；**「工作区协同」**（Workspace awareness）——看你正在预览的文件和没保存的草稿、把做好的文件弹到你眼前；**「界面协同」**（UI coordination）；**「bridge 手册与操作」**（bridge manual & actions）；**「内嵌图表」**（Inline visuals）——把图表画进对话；**「会话协作」**（Session collaboration）——另开 Claude 子会话干活，要装了 Claude；开出来以后还能改子会话的模型和推理强度、停下它正在跑的这一轮（对话里显示 **「改子会话设置」**（Change session settings）、**「停下子会话」**（Stop session））；**「拉取请求」**——要先在终端里登录 `gh`；**「项目记忆」**（Project memory）、**「插件工具」**（Plugin tools）、**「远程连接器」**（Remote connectors）——这三样只有管理员，远程连接器每次调用都先问你。以前挂上参数里带正则校验的远程连接器（比如 Cloudflare 官方连接器）时，Antigravity 会整轮报错、错误里有 `building toolbox`，一个工具都用不了；v0.20.0 起 Muse Bridge 把工具交给 Antigravity 前先去掉参数里的正则校验、把格式要求写进参数说明，不再报这个错（已知问题 `agy-connector-pattern-toolbox`）。
+- **能用**：**「媒体生成」**（Media generation）——要先打开 Media Studio，并且在「设置 → Media Studio」里允许了 Antigravity（见 09-media-studio.md）；**「共享终端」**（Shared terminal）；**「工作区协同」**（Workspace awareness）——看你正在预览的文件和没保存的草稿、把做好的文件弹到你眼前；**「界面协同」**（UI coordination）；**「bridge 手册与操作」**（bridge manual & actions）；**「内嵌图表」**（Inline visuals）——把图表画进对话；**「会话协作」**（Session collaboration）——另开 Claude 子会话干活，要装了 Claude；开出来以后还能管会话——改模型、推理强度、权限模式，停下这一轮，改名、归档、删除、替它答卡（对话里显示 **「改会话设置」**（Change session settings）、**「停下会话」**（Stop session）、**「删除会话」**（Delete session）这类；放宽权限和删除会先在审批卡上问你，见 02-claude-code.md「会话协作」）；**「拉取请求」**——要先在终端里登录 `gh`；**「项目记忆」**（Project memory）、**「插件工具」**（Plugin tools）、**「远程连接器」**（Remote connectors）——这三样只有管理员，远程连接器每次调用都先问你。以前挂上参数里带正则校验的远程连接器（比如 Cloudflare 官方连接器）时，Antigravity 会整轮报错、错误里有 `building toolbox`，一个工具都用不了；v0.20.0 起 Muse Bridge 把工具交给 Antigravity 前先去掉参数里的正则校验、把格式要求写进参数说明，不再报这个错（已知问题 `agy-connector-pattern-toolbox`）。
 - **用不了**：**「侧边浏览器」**（Side browser）、**「手机文件收发」**（Phone file access）、**「操控我的手机」**（Control my phone）——这几项要的插件在 VM 上用不了、装好时已关掉，**别为了它们去打开**；**「操作我的电脑」**（Control my computers）要先登记电脑（见 07-settings.md「设备」），没登记就没有。
 - 会改东西的操作（在共享终端里敲命令、改设置）照常先弹批准卡；只读的（查手册、画图表）不再每步都问。
 - 扩展中心里的技能和 stdio 连接器也能勾给 Antigravity 用，见 05-customize.md；只对管理员生效。
@@ -250,6 +250,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 | **「常驻进程已暂停自动重启」**（ACP daemon auto-restart paused） | 常驻进程连续异常退出，点「重启进程」；反复出现就报告 |
 | **「当前网络连接已断开」**（You’re currently offline） | 你的设备断网了，恢复后自动同步，也可以点 **「立即重试」**（Retry now） |
 | 一直「等待 Antigravity…」 | 多半是 Google 接口网站的审核卡没批；也可能是额度用满（看仪表） |
+| 报错「Antigravity 上游代理连接失败：…」或「上游 N 秒没有回应…」 | 发往 Google 的请求卡在一条已经断掉的连接上。v0.22.0 起 bridge 等 120 秒（统计用量这类小请求 45 秒）没回应就换一批新连接重发一次，多数时候自己就好了；重发还不通才报这句，Antigravity 会自己再试。经常出现先看出站代理和 Google 接口网站是否放行 |
 | 「不能更改已有会话的工作目录」 | 对话开始后不能换文件夹，新建一个对话 |
 | 每一轮都报错，错误里有 `building toolbox` | 多半是挂了参数里带正则校验的远程连接器（比如 Cloudflare 官方连接器），旧版会因此整个工具箱建不起来。v0.20.0 已修好（已知问题 `agy-connector-pattern-toolbox`）；还在旧版时先更新，更新前可以先在 **「设置 → Antigravity → Bridge 工具协同」**（Settings → Antigravity → Bridge tools）里关掉「远程连接器」，下一轮对话生效 |
 

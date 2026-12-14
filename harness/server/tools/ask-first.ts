@@ -47,7 +47,35 @@ export async function askFirstCard(ctx: ToolContext, space: CollabSpace | null, 
   return { go: pick === "允许", why: pick };
 }
 
-export const ASK_FIRST_DECLINED = (why: string | undefined, what: string): string =>
+/**
+ * 管会话时要用户点头的那一步（放宽权限、不可撤回的删除）：不看协作空间，每次都问。question 是整句问句（bridge 内核拼好的，或
+ * session-manage.ts 按同一口径拼的「dimensio 请求…，是否允许？」），detail 放在「允许」那一项的说明里。没人能答 = 不放行。
+ */
+export async function confirmCard(ctx: ToolContext, question: string, detail?: string): Promise<{ go: boolean; why?: string }> {
+  if (!ctx.askUser) return { go: false, why: "nobody" };
+  const res = await ctx.askUser(
+    [
+      {
+        header: "操作确认",
+        question,
+        multiSelect: false,
+        userOnly: true,
+        options: [
+          { label: "允许", description: detail || "仅允许这一次" },
+          { label: "不允许", description: ASK_SKIP },
+        ],
+      },
+    ],
+    ctx.callId,
+  );
+  if (res.away) return { go: false, why: "away" };
+  if (res.timedOut) return { go: false, why: "timeout" };
+  if (res.cancelled) return { go: false, why: "cancelled" };
+  const pick = res.answers[0]?.selected?.[0] ?? "";
+  return { go: pick === "允许", why: pick };
+}
+
+export const ASK_FIRST_DECLINED =(why: string | undefined, what: string): string =>
   `Not done: this folder is a collaboration space with "ask me first" on, and the user did not allow ${what} (${why || "no answer"}). Do not retry it on your own; tell the user in a sentence what you wanted to do, and carry on with the rest.`;
 
 /**

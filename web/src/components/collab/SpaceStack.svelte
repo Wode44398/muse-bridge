@@ -18,13 +18,14 @@
   import { CARD } from './glass/materials.js';
   import { squirclePath } from './glass/squircle.js';
   import { fanSpring, collapseSpring, MOTION, easeOutCubic } from './glass/motion.js';
+  import { nextFrame } from './glass/frame.js';
   import { t } from '../../lib/i18n.js';
 
   // sp：工作空间 { id, name }；groups：这一叠的项目组（最急的在前，shape.js 的 stackGroups）；fan：展开着；
   // hiddenG：正在变大成详情的那一块（让位给详情卡）；reserve：底下总按两层卡边留位（宽屏几叠并排时，最前那块对得齐）。
-  // onfan(工作空间键, 开没开)、ongrow(G, 按钮)、onmenu(组 id, i)、onspacemenu(工作空间键, i)。
+  // onfan(工作空间键, 开没开)、ongrow(G, 按钮)、onarm(G, 按钮)、onmenu(组 id, i)、onspacemenu(工作空间键, i)。
   let { sp, groups = [], view, now = 0, dark = false, fan = false, hiddenG = '', reserve = false, quiet = false,
-        onfan = null, ongrow = null, onmenu = null, onspacemenu = null } = $props();
+        onfan = null, ongrow = null, onarm = null, onmenu = null, onspacemenu = null } = $props();
 
   const n = $derived(groups.length);
   const fanned = $derived(fan && n > 1);
@@ -45,12 +46,18 @@
     firsts = new Map();
     for (const el of root.querySelectorAll(':scope > .pile > .slot')) { const r = el.getBoundingClientRect(); firsts.set(el.dataset.g, { x: r.left, y: r.top, w: r.width, h: r.height, o: +getComputedStyle(el).opacity }); }
   });
-  let run = null;   // { raf, list }
+  let run = null;   // { stop, list, t0, D, spg, fanned }：stop 取消排着的下一帧（nextFrame，带定时器兜底）
+  // 上一段换位被打断时走到哪、多快（进度与每秒进度）：展开途中点收起（或反过来）时新的一段带着这个速度起步——
+  // 先顺着原来的势头再走一点、慢下来、再往回，不是当场从静止掉头
+  let carry = null;
   // 换位正在演：收起途中后面的块还看得见（滑到前面那块底下才隐去），这一段它们的玻璃照常跟着画
   let shifting = $state(false);
   function stopRun() {
     if (!run) return;
-    cancelAnimationFrame(run.raf);
+    run.stop?.();
+    const p = Math.min(1, (performance.now() - run.t0) / run.D);
+    if (p < 1) { const e = run.spg.ease(p), e2 = run.spg.ease(Math.min(1, p + 0.004)); carry = { e, de: (e2 - e) / (0.004 * run.D / 1000), fanned: run.fanned, at: performance.now() }; }
+    else carry = null;
     for (const a of run.list) { a.el.style.transform = ''; a.el.style.transformOrigin = ''; a.el.style.opacity = ''; }
     if (root) for (const el of root.querySelectorAll(':scope > .pile > .slot')) { el.style.clipPath = ''; el.style.willChange = ''; }
     run = null;
@@ -84,11 +91,15 @@
       list.push({ el, fx, fy, fsx, fsy, ex, ey, es: s1, o0: old.o, back });
     }
     if (!list.length) return;
-    const spg = fanned ? fanSpring() : collapseSpring();
+    // 正好是把上一段反过来（展开 ↔ 收起）：新一段的全程 = 上一段已经走过的那截，初速 = −已有速度 / 已走进度（朝着离开新终点的方向）
+    const c = carry;
+    carry = null;
+    const v0 = c && c.fanned !== fanned && performance.now() - c.at < 50 && c.e > 0.03 ? Math.max(-9, Math.min(9, Math.round((-c.de / c.e) * 2) / 2)) : 0;
+    const spg = fanned ? fanSpring(v0) : collapseSpring(v0);
     drive(true);
-    run = { raf: 0, list };
-    shifting = true;
     const t0 = performance.now(), D = spg.dur;
+    run = { stop: null, list, t0, D, spg, fanned };
+    shifting = true;
     const frame = () => {
       const tt = performance.now() - t0, p = Math.min(1, tt / D), e = spg.ease(p);
       for (const a of list) {
@@ -103,7 +114,7 @@
       }
       if (glassState.native) occlude();
       glassFlush();
-      if (p < 1) run.raf = requestAnimationFrame(frame);
+      if (p < 1) run.stop = nextFrame(frame);
       else { stopRun(); glassFlush(); }
     };
     frame();
@@ -182,7 +193,7 @@
       <div class="slot" class:back={!fanned && i > 0} class:lift={hiddenG === G.id} data-g={G.id} style:--i={i}
         aria-hidden={!fanned && i > 0 ? 'true' : undefined} inert={!fanned && i > 0} in:slotIn out:slotOut>
         <GoalBlock {view} {G} {now} {dark} {quiet} ws={fanned ? '' : sp.name} n={!fanned && i === 0 ? n : 0} act={!fanned && n > 1 ? 'fan' : 'grow'}
-          off={(!fanned && i > 0 && !shifting) || hiddenG === G.id} z={20 - i} onpress={press} {onmenu} />
+          off={(!fanned && i > 0 && !shifting) || hiddenG === G.id} z={20 - i} onpress={press} {onarm} {onmenu} />
       </div>
     {/each}
   </div>

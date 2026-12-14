@@ -67,7 +67,7 @@ bridge 把 Claude、Antigravity（`agy`）、Codex、dimensio 四家此刻在跑
 - 看板：目标、当前阶段、计划、决定、组员的建议，加上自动生成的分工表（谁在做什么、交了没有）。规划者能写计划、阶段、决定、目标（用户定的目标改不了），组员只能提建议，组外的会话和用户一样全都能改。
 - 看组与看板的三个操作：`collab.groups`（这个协作空间里有哪些组、规划者是谁、几人在跑、交了几份）、`collab.board`（读某个组的看板全文，不给组就是自己所在的组）、`collab.board_set`（按上面的权限写看板）。
 - 组 id 形如 `grp_xxxxxxxx`，可以直接当发消息的目标：发给它 = 发给这个组此刻的规划者（只在协作空间里认；规划者换了自动跟着换）。规划者写 `grp_xxxxxxxx:members`（或 `members`）= 发给本组全部直属组员（组播）。dimensio 的会话工具认不出这两种写法，dimensio 用 `collab.groups` 查到规划者的 ref 后用 `chat.send` 发。
-- 层数：规划者算第 1 层，它直接派出的组员是第 2 层；「派活最多 N 层」（默认 3）按这个数算。
+- 层数：规划者算第 1 层，它直接派出的组员是第 2 层；「派活最多 N 层」（默认不限）按这个数算。
 - 建组（`collab.group_new`）、改目标 / 严格模式 / 归档（`collab.group_set`）、接任（`collab.handover`）、各家擅长什么（`collab.agents_set`）：用户在界面里能做的，会话里调这几个也能做。
 - 严格模式（只派活不动手）：开着时规划者不改文件、不跑会改东西的命令，只派活、读结果、写看板。本期只有 Claude 当规划者的组能开；Claude 的项目对话并进来时就是严格模式的组。
 - 擅长表：每家一句「适合派什么活」（`collab.agents` 读），派活时参考、进各家的协作说明；用户可以改，改成空就回默认。
@@ -75,6 +75,30 @@ bridge 把 Claude、Antigravity（`agy`）、Codex、dimensio 四家此刻在跑
 - 主页只列此刻有动静、没归档的组；闲置 7 天的组按归档显示（`collab.groups` 带 `archived: true` 才列）。
 
 接口：`collab.groups`、`collab.board`、`collab.board_set`、`collab.agents`、`collab.group_new`、`collab.group_set`、`collab.handover`、`collab.agents_set`
+
+## 会话管理：改设置、停下、改名、归档、删除、替它答卡（四家通用）
+
+界面上用户能对一个会话做的事，会话里的 agent 和外部调用方也都能做，四家（Claude、Codex、Antigravity、dimensio）同一套：
+
+- 三件会话工具：`configure_session`（改设置）、`stop_session`（停下它正在跑的这一轮）、`manage_session`（看信息与生命周期操作）。各家的叫法：Claude `mcp__sessions__*`；Codex `bridge_sessions.*`；Antigravity 是合并工具 `sessions(action:"configure" / "stop" / "manage")`，`manage` 自己的动作写成 `op`；dimensio `ConfigureSession` / `StopSession` / `ManageSession`。
+- 目标：`list_sessions` 列出的相关会话（父会话、自己开的、兄弟、有过往来的），写 id 或 name，也认 `parent`、调用号 `call_…`、工作组 `grp_…`；账号下任意会话写成 `<agent>:<会话 id>`（会话 id 用 `sessions.list` / `sessions.search` 查）。`send_message` / `read_session` 认同样的写法，`read_session` 带 `messages: N` 读最近 N 条。
+- 先看再改：`configure_session` 只给 `to`（或 `manage_session` 不给 action、bridge 操作 `sessions.manage` 不填 action）列出这个会话现在的状态、每一项能改的设置（现值、可选值、在跑时当场生效还是下一轮生效）、它支持的操作、在等人回答的卡，以及别的操作去哪调。
+- 设置（`model` / `effort` 直接写，其余写进 `settings`，`"default"` = 回默认；有一项写法不对就整个不改，并列出可选值）：
+  - 四家都有：`model`、`effort`；`model` 也可以写 `auto:top` / `auto:hard` / `auto:normal` / `auto:light`，按那一家的调用策略落到具体模型与档位。
+  - 权限模式 `permission_mode`：Claude 手动 / 接受编辑 / 计划 / 自动 / 绕过权限；Codex 询问 / 自动 / 完全访问（管 bridge 发起的轮，用户在 Codex 页发消息时用界面上选的）；Antigravity 计划 / 默认 / 接受编辑 / 自动 / 完全放行；dimensio 自动 / 只读 / 计划 / 完全放行。
+  - Claude 另有 `ultracode`、`speed`、`output_style`；Codex 另有 `speed`、`account`（号池里的号，或 `hub` = 模型中心，只能在它没在跑时换）；dimensio 另有 `access`（工作区 / 完全访问）、`away`（离开模式）。
+  - 生效时机：Claude 在跑时模型 / 档位当场换；Antigravity 的权限模式当场换；其余下一轮生效，结果里写明。
+- 操作（`manage_session` 的 action）：`rename`（title）、`archive` / `unarchive`、`delete`、`compact`（压缩上下文）、`fork`（分叉出新会话，`turns` = 往回几轮）、`rewind`（对话往回退 `turns` 轮，文件不动）、`answer`（替它答在等的卡：`id`，加 `decision`——审批 once / always / deny、计划 accept / reject / revise——或 `answers`；只有一张卡时 id 可省）。各家支持的：
+  - Claude：rename、archive、unarchive、delete、compact、rewind、answer（没有 fork）；
+  - Codex：rename、archive、unarchive、delete、compact、fork、rewind、answer；
+  - Antigravity：rename、archive（隐藏，能恢复）、unarchive、delete（彻底删除）、answer；
+  - dimensio：rename、archive、unarchive、delete、compact、rewind、answer。
+  - 压缩、回退、删除、Codex 的归档只在它空闲时能做；在跑时先 `stop_session`。
+- 要用户点头的两类：把权限类设置往宽里改（`permission_mode`、dimensio 的 `access`）、删除会话（撤不回）。Claude 会话里调弹一张问答卡；Codex、Antigravity 在工具审批层弹卡（不给「始终允许」，只要动到权限类设置就问）；dimensio 弹它自己的确认卡；外部 HTTP 调用方就是用户本人，不另外问。没人答就不做，结果里照实说。
+- Codex 的会话换号：号池里的号之间直接迁；号池和模型中心之间会把对话记录改写成目标那边的提供方再迁过去（去掉推理项与原账号信息），换到模型中心时没给模型就用模型中心里的第一个。
+- 专用操作没覆盖到的（Codex 的评审与目标、排队消息、导出、收藏……）：`sessions.manage` 的 info 末尾写着去哪个路由，用 `api.call` 调。
+
+接口：`sessions.manage`、`chat.configure`、`chat.stop`、`chat.pending`、`chat.answer`
 
 ## 共用记忆
 

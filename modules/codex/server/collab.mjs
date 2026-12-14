@@ -1,10 +1,10 @@
 // Codex 的协作驱动（见核心 src/collab/drivers.mjs）：入口 index.mjs 导出 collab: { codex: { ...codexCollabDriver, ops } }。
 //
-// 读侧（第 2 期）：在跑的轮 = gen 表里 codex:<ctx.key> 的轮。gen 上已有 cwd（项目目录，codex.mjs / adopt.mjs 开轮时挂上）、projectId；
+// 读侧：在跑的轮 = gen 表里 codex:<ctx.key> 的轮。gen 上已有 cwd（项目目录，codex.mjs / adopt.mjs 开轮时挂上）、projectId；
 // 另补：最近一步（agents/codex/stream.mjs 经 collab/step.mjs 记到 gen.collabStep）、型号（gen.collabModel）、
 // 标题（会话侧车 codex-history/<id>.json 的 title，按会话缓存）、等人的卡（sessionQuestions 里本人的、Codex 登记的）。
 //
-// 写侧（第 3 期 S5b）：state / title / report / read / spawn / deliver / stop / normalize / available，caps.steer / stop。
+// 写侧：state / title / report / read / spawn / deliver / stop / normalize / available，caps.steer / stop。
 //   · spawn：项目按 Codex 项目表认 id / 名字 / 路径（没给就开在发起方的目录，没有那个项目就建一个），无头跑第一轮
 //     （runCodexChat，gen.family = req.family）。新线程的 id 要等 thread/start：拿到就 onSession；ackMs 内拿不到回 pending，
 //     之后照样 onSession 补登；一直没拿到（开跑失败）就 onFail。
@@ -13,50 +13,33 @@
 //     内核把条目留在收件箱，这一轮收尾时（familyAgentTurnEnded → scheduleWake）再无头开一轮送进去，等于「排在这一轮之后」。
 //     空闲就无头开一轮（gen.family = opts.family）= woke。
 //   · 轮边界：tools/groups/sessions.mjs 登记的开工 / 收工 / 认出真人发话三个钩子，调内核的 familyAgentTurnStart / familyAgentTurnEnded。
-//   · configure（12-13，父会话的 configure_session 经内核 session-family/control.mjs configureFor 调进来）：见 planConfigure 上面的说明。
+// 管会话（内核 runtime/session-family/manage.mjs 调）：settings / configure / actions / pending / apiHint 的实现在 collab/manage.mjs。
 
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
 import { getLiveGens, findGenBySession } from '@bridge/core/runtime/gen.mjs';
 import { sessionQuestions } from '@bridge/core/runtime/questions.mjs';
-import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { ID_RE as UUID_RE } from '@bridge/core/jsonfile.mjs';
-import { CODEX_MODELS, CODEX_MODEL_DEFAULT, CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
+import { CODEX_MODELS, CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
 import { billingUser, quotaBlock } from '@bridge/core/runtime/quota.mjs';
 import { noteTurnStart } from '@bridge/core/users.mjs';
 import { labelOf } from '@bridge/core/collab/drivers.mjs';
 import { codexGenKey } from './agents/codex/gen.mjs';
 import { listProjects, getProject, createProject, authorizeProjectPath } from './codex-projects.mjs';
 import * as codexHist from './codex-history.mjs';
-import { ownsThread, threadAccount } from './ownership.mjs';
-import { LOCAL_ID } from './pool/accounts.mjs';
+import { ownsThread } from './ownership.mjs';
 import { codexInstalled } from './runtime/binary.mjs';
-import { knownModel, mergedModels, clampTurn, cachedModels } from './models/catalog.mjs';
-import { HUB_ID, resolveHubModel } from './hub/provider.mjs';
+import { knownModel, mergedModels } from './models/catalog.mjs';
+import { resolveHubModel } from './hub/provider.mjs';
 import { deliverToCodex, runHeadless, RELAY_NOTE, sourceOf } from './tools/deliver.mjs';
 import { codexWording } from './tools/wording.mjs';
 import { cardNeedOf } from './approvals/need-meta.mjs';
+import { codexSettings, configureCodex, codexActions, codexPending, CODEX_API_HINT } from './collab/manage.mjs';
 
-const ID_RE = /^[0-9a-fA-F-]{8,}$/;
-const META_TTL_MS = 5 * 60_000;
-const EMPTY_TTL_MS = 15_000;   // 还没有标题的（新会话首轮跑完才落标题）别缓存太久
-const metaCache = new Map();   // `${dir}\0${id}` → { at, title, projectId }
-
-// 会话侧车里的标题与所属项目（侧车连对话正文在一个文件里，可能不小：按会话缓存几分钟）
-function threadMeta(dir, id) {
-  if (!dir || !id || !ID_RE.test(id)) return null;
-  const k = `${dir}\0${id}`;
-  const hit = metaCache.get(k);
-  if (hit && Date.now() - hit.at < (hit.title ? META_TTL_MS : EMPTY_TTL_MS)) return hit;
-  let v = { at: Date.now(), title: '', projectId: null };
-  try {
-    const j = JSON.parse(readFileSync(path.join(dir, id + '.json'), 'utf8'));
-    v = { at: Date.now(), title: typeof j.title === 'string' ? j.title : '', projectId: j.projectId || null };
-  } catch {}
-  metaCache.set(k, v);
-  while (metaCache.size > 300) metaCache.delete(metaCache.keys().next().value);
-  return v;
-}
+// 改线程设置的规划（会话管理与老调用点、测试共用）在 collab/manage.mjs
+export { planConfigure } from './collab/manage.mjs';
+// 标题与项目的侧车缓存在 collab/thread-meta.mjs（工具组也要，放这里会成环）
+import { threadMeta, codexTitleOf, _resetThreadMetaCache } from './collab/thread-meta.mjs';
+export { codexTitleOf };
 
 function needOf(key, sid) {
   if (!sid) return null;
@@ -123,11 +106,6 @@ export function codexLastReply(ctx, sid, max = 6000) {
   return '';
 }
 
-/** 会话标题（侧车里的，缓存）；拿不到 ''。 */
-export function codexTitleOf(ctx, sid) {
-  try { return clip(threadMeta(ctx?.codexHist, sid)?.title || '', 120); } catch { return ''; }
-}
-
 // 成员：无头开的轮同样过额度这道闸（同 /api/chat 与会话操作的 admitRun）。被挡回原因，放行回 ''
 function quotaReason(ctx) {
   try {
@@ -183,65 +161,6 @@ function modelOk(ctx, m) {
   try { return m.includes('/') && !!resolveHubModel(m, ctx); } catch { return false; }
 }
 
-// —— 改线程的运行设置（12-13）——
-// Codex 线程用什么模型 / 档位记在会话侧车（codex-history 的 model / effort = 这个线程往后按它跑的）：每轮收尾写上这一轮实际用的；
-// 前端发话带自己选择器里的值，选择器打开线程时按侧车恢复（GET 会话的 last）；没带的轮（转来的消息无头开的、bridge 操作发的）
-// 沿用侧车（agents/codex.mjs runCodexChat、tools/deliver.mjs）。所以改设置 = 按这个线程所在号的目录夹紧后写进侧车。
-// app-server 没有给正在跑的一轮换模型 / 档位的口（turn/steer 只收 input；turn/start 的 model / effort 是「这一轮及以后」），
-// 在跑时另记到 gen.nextConfig，这一轮收尾写完它自己用的之后再盖上（agents/codex.mjs）→ 一律 applied:'next'。
-// 线程钉在号上：号池的线程换不到模型中心的模型，模型中心的线程也换不回号池（要开新会话）。
-// 开着这个线程的设备：总线 codex.config { sessionId, model, effort }（只带改了的键；前端接上后按它恢复选择器）。
-const hasKey = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined;
-const isHubModel = (ctx, m) => { try { return String(m).includes('/') && !!resolveHubModel(m, ctx); } catch { return false; } };
-function effortsOf(acct, model) {
-  try {
-    const hit = (cachedModels(acct) || []).find((x) => x.model === model || x.id === model);
-    if (hit) return hit.supportedReasoningEfforts.map((e) => e.effort);
-  } catch {}
-  return (CAPABILITIES.codex.models || []).find((m) => m.id === model)?.efforts || [];
-}
-
-/** 算出要写进侧车的 { patch, model, effort, notes } 或 { error }。opts 的 model / effort：undefined = 不改，null = 回默认。 */
-export function planConfigure(ctx, sid, opts = {}) {
-  const o = opts && typeof opts === 'object' ? opts : {};
-  const wantM = hasKey(o, 'model');
-  const wantE = hasKey(o, 'effort');
-  if (!wantM && !wantE) return { error: '没有要改的：给 model 或 effort 至少一项。' };
-  const reqModel = wantM ? (String(o.model ?? '').trim() || null) : undefined;
-  const reqEffort = wantE ? (String(o.effort ?? '').trim() || null) : undefined;
-  const cur = codexHist.readThreadMeta(sid, ctx?.codexHist) || {};
-  const acct = threadAccount(sid) || cur.accountId || LOCAL_ID;
-  const notes = [];
-  let model, effort;
-  if (acct === HUB_ID) {
-    // 模型中心的线程：模型由 hubRoute 按 <服务>/<模型> 认，档位原样交过去（同 runCodexChat）
-    if (reqModel === null) return { error: '这个 Codex 会话走模型中心，没有可回的默认模型：model 写具体的 <服务>/<模型>。什么都没改。' };
-    if (reqModel && !isHubModel(ctx, reqModel)) return { error: `这个 Codex 会话走模型中心，只能换成模型中心里的模型（<服务>/<模型>），「${clip(reqModel, 80)}」不是；要用 Codex 号上的模型就开新会话。什么都没改。` };
-    model = reqModel || cur.model || null;
-    effort = reqEffort !== undefined ? reqEffort : (cur.effort || null);
-  } else {
-    if (reqModel && isHubModel(ctx, reqModel)) return { error: `这个 Codex 会话在 Codex 号上，换不到模型中心的「${clip(reqModel, 80)}」；要用它就开新会话。什么都没改。` };
-    // 同 runCodexChat：没记模型的按默认模型，再按这个号的目录夹紧（目录没拉到按静态表）
-    const baseModel = reqModel !== undefined ? (reqModel || CODEX_MODEL_DEFAULT) : (cur.model || CODEX_MODEL_DEFAULT);
-    const baseEffort = reqEffort !== undefined ? (reqEffort || undefined) : (cur.effort || undefined);
-    const c = clampTurn(acct, { model: baseModel, effort: baseEffort, serviceTier: null });
-    if (reqModel && c.model !== reqModel && !(cachedModels(acct) || []).some((x) => x.id === reqModel && x.model === c.model)) {
-      return { error: `这个 Codex 会话所在的号没有模型「${clip(reqModel, 80)}」（collab.agents 列出能用的）。什么都没改。` };
-    }
-    if (reqEffort && c.effort !== reqEffort) {
-      const list = effortsOf(acct, c.model);
-      return { error: `模型 ${c.model} 没有「${clip(reqEffort, 40)}」这一档${list.length ? `（可选：${list.join(' / ')}）` : ''}。什么都没改。` };
-    }
-    if (reqEffort === undefined && cur.effort && c.effort !== cur.effort) notes.push(`原来的推理强度「${cur.effort}」${c.model} 不认，改回它的默认档 ${c.effort}。`);
-    model = c.model;
-    effort = c.effort || null;
-  }
-  const patch = {};
-  if (wantM) patch.model = model;
-  if (wantE || (effort || null) !== (cur.effort || null)) patch.effort = effort;
-  return { patch, notes };
-}
-
 // 开会话的第一轮：发起端写清来自谁（每轮的协作说明会说「这一轮是派你干活的那个会话开的（…）」）
 function spawnOrigin(req) {
   const p = req?.parent || {};
@@ -255,7 +174,7 @@ function deliverOrigin(src) {
   return { kind: 'session', detail: `来自 ${labelOf(src.agent || 'claude')} 会话${who ? `「${who}」` : ''}`, source: src };
 }
 
-// 转来消息的首条：RELAY_NOTE + 措辞改写。spawn 与 bridge 操作 chat.send 新开会话共用（集成修补 E5）
+// 转来消息的首条：RELAY_NOTE + 措辞改写。spawn 与 bridge 操作 chat.send 新开会话共用
 function relayText(text) { return `${RELAY_NOTE}\n\n${codexWording(String(text || ''))}`; }
 
 export const codexCollabDriver = {
@@ -277,7 +196,7 @@ export const codexCollabDriver = {
     try { return getProject(ctx.codexProjects, pid)?.path || ''; } catch { return ''; }
   },
 
-  // —— 写侧（第 3 期）——
+  // —— 写侧 ——
   caps: { steer: true, stop: true, ownInbox: false, idRe: UUID_RE },
   relayText,
   // 约定 ①：这一家确实有这个线程、而且属于这个身份（ownership.mjs ownsThread：本地有这个线程、台账记的主人是他）
@@ -405,31 +324,15 @@ export const codexCollabDriver = {
     try { g.abort.abort(); return { ok: true, wasRunning: true }; }
     catch (e) { return { ok: false, wasRunning: true, reason: String((e && e.message) || e) }; }
   },
-  // 不发消息改这个线程往后的模型 / 档位（12-13，约定见 src/collab/drivers.mjs）：写进侧车，在跑时另挂 gen.nextConfig（见 planConfigure 上面）
-  async configure(ctx, sid, opts = {}) {
-    try {
-      if (!ctx?.allowCodex) return { ok: false, reason: '这个身份不能用 Codex' };
-      if (!sid || !ownsThread(ctx, sid)) return { ok: false, reason: '找不到这个 Codex 会话（可能已删除）' };
-      const p = planConfigure(ctx, sid, opts);
-      if (p.error) return { ok: false, reason: p.error };
-      if (!codexHist.updateThreadMeta(sid, ctx.codexHist, p.patch)) return { ok: false, reason: '没能记下这个 Codex 会话的设置' };
-      const notes = [...p.notes];
-      const g = genOf(ctx, sid);
-      if (g && !g.done) {
-        // 这一轮收尾时 runCodexChat 会把它实际用的写回侧车：记在 gen 上，写完再盖上
-        g.nextConfig = { ...(g.nextConfig || {}), ...p.patch };
-        notes.push('它正在跑：Codex 不能给跑到一半的一轮换模型 / 推理强度，这一轮按原设置跑完。');
-      }
-      try { busPublish(ctx.key || 'admin', { type: 'codex.config', sessionId: sid, ...p.patch }); } catch {}
-      return {
-        ok: true, applied: 'next',
-        ...(hasKey(p.patch, 'model') ? { model: p.patch.model } : {}), ...(hasKey(p.patch, 'effort') ? { effort: p.patch.effort } : {}),
-        ...(notes.length ? { note: notes.join('') } : {}),
-      };
-    } catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }
-  },
+  // —— 管会话（约定见 src/collab/drivers.mjs；实现在 collab/manage.mjs）——
+  // 设置记在会话侧车，下一轮生效（在跑时另挂 gen.nextConfig）；account = 迁号，只能空闲时改
+  settings: codexSettings,
+  configure: configureCodex,
+  actions: codexActions,
+  pending: codexPending,
+  apiHint: CODEX_API_HINT,
 };
 
-export function _resetCodexCollabCache() { metaCache.clear(); installedMemo = { at: 0, v: false }; }
+export function _resetCodexCollabCache() { _resetThreadMetaCache(); installedMemo = { at: 0, v: false }; }
 /** 测试用：Codex 装没装（null = 复原成真查）。 */
 export function _setCodexInstalledForTest(v) { installedOverride = v == null ? null : !!v; installedMemo = { at: 0, v: false }; }

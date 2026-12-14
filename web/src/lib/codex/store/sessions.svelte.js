@@ -6,6 +6,7 @@ import { mergeHistory } from '../turns.js';
 import { codex, NEW, threadOf, blankThread, sessionMeta } from './state.svelte.js';
 import { restoreFromLast, loadUsage } from './catalog.svelte.js';
 import { prewarm } from './warm.js';
+import { attachIfLive } from './run.svelte.js';   // 互相引用：只在调用时取，加载顺序无碍
 import { noticeSessionSeen } from '../../notices.svelte.js';
 
 const PROJ_KEY = 'bridge-codex-project';
@@ -149,7 +150,8 @@ export async function openThread(id, { fromHistory = false } = {}) {
   await loadThread(id);
 }
 
-export async function loadThread(id) {
+/** follow：读完若这条线程在跑就接上（attach 自己收尾时重读传 false，免得来回）。 */
+export async function loadThread(id, { follow = true } = {}) {
   const th = threadOf(id);
   th.loading = true;
   th.error = '';
@@ -170,6 +172,7 @@ export async function loadThread(id) {
     th.loaded = true;
     restoreFromLast(th.last);
     loadUsage();
+    attachIfLive(id);
   } catch (e) {
     th.error = errText(e, t('无法打开线程'));
   } finally {

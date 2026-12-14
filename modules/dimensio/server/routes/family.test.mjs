@@ -225,7 +225,31 @@ test('12-06 /agent/family/send 只结案：settle 透传给内核——那条调
     assert.ok(F._inbox(admin.key, A).some((i) => i.kind === 'receipt' && i.call === asked.id));
   } finally { F._setDriverForTest('dimensio', null); F._resetFamily(); }
 });
-test('12-13 /agent/family/configure | stop：dimensio 会话管它开的 bridge 这边子会话——只认台账上父会话是它（且记着是 dimensio）的，交给内核 configureFor / stopFor', async () => {
+// 测试里的 agy 驱动：管会话的几样都有（设置带 loosens、删除撤不回、一张在等的卡、读消息）
+function fakeAgy(seen) {
+  return {
+    agent: 'agy', label: 'Antigravity', live: () => [], caps: { steer: true, stop: true },
+    available: () => true, state: () => 'idle', title: () => '', report: () => '', deliver: async () => ({ ok: true, how: 'woke' }),
+    exists: async () => true,
+    normalize: (_c, { model, effort }) => ({ ...(model ? { model } : {}), ...(effort && effort !== 'bogus' ? { effort } : {}) }),
+    settings: () => [
+      { key: 'model', label: '模型', value: 'gemini-x' },
+      { key: 'effort', label: '推理强度', value: 'high' },
+      { key: 'permission_mode', label: '权限模式', value: 'default', choices: [{ id: 'default' }, { id: 'auto' }, { id: 'bypass' }], loosens: ['default', 'auto', 'bypass'], when: 'live' },
+    ],
+    configure: async (_c, sid, patch) => { seen.push(['configure', sid, patch]); return { ok: true, applied: 'live', changed: patch, note: 'N' }; },
+    stop: async (_c, sid) => { seen.push(['stop', sid]); return { ok: true, wasRunning: true }; },
+    actions: {
+      rename: { run: async (_c, sid, a) => { seen.push(['rename', sid, a]); return { ok: true }; } },
+      delete: { irreversible: true, run: async (_c, sid) => { seen.push(['delete', sid]); return { ok: true }; } },
+      answer: { run: async (_c, sid, a) => { seen.push(['answer', sid, a]); return { ok: true, text: '已替它批准这一次。' }; } },
+    },
+    pending: async () => [{ id: 'c1', kind: 'approval', title: 'Bash：ls', answerWith: 'decision' }],
+    read: async (_c, _sid, { limit }) => ({ title: 'agy 子', running: false, messages: [{ role: 'user', text: '问' }, { role: 'assistant', text: '答' }, { role: 'assistant', text: '再答' }].slice(-limit) }),
+  };
+}
+
+test('/agent/family/configure | stop（老 harness 用）：目标按内核 targetOf 认——自己开的子会话、<agent>:<id> 点名的任意会话；认不出的不交给驱动', async () => {
   const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
   const F = await import('@bridge/core/runtime/session-family.mjs');
   const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
@@ -235,15 +259,8 @@ test('12-13 /agent/family/configure | stop：dimensio 会话管它开的 bridge 
   const P = 'dddddddd-0000-4000-8000-0000000000e1';      // dimensio 父会话
   const C = 'cccccccc-0000-4000-8000-0000000000e1';      // Claude 父会话
   const seen = [];
-  const fake = {
-    agent: 'agy', label: 'Antigravity', live: () => [], caps: { steer: true, stop: true },
-    available: () => true, state: () => 'idle', title: () => '', report: () => '', deliver: async () => ({ ok: true, how: 'woke' }),
-    normalize: (_c, { model, effort }) => ({ ...(model ? { model } : {}), ...(effort && effort !== 'bogus' ? { effort } : {}) }),
-    configure: async (_c, sid, opts) => { seen.push(['configure', sid, opts]); return { ok: true, applied: 'live', effort: opts.effort, note: 'N' }; },
-    stop: async (_c, sid) => { seen.push(['stop', sid]); return { ok: true, wasRunning: true }; },
-  };
   F._resetFamily();
-  F._setDriverForTest('agy', fake);
+  F._setDriverForTest('agy', fakeAgy(seen));
   const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
   const post = async (op, body) => { const res = fakeRes(); await handleFamily(op, fakeReq(headers, JSON.stringify(body)), res); assert.equal(res.code, 200, res.body); return JSON.parse(res.body); };
   try {
@@ -255,26 +272,103 @@ test('12-13 /agent/family/configure | stop：dimensio 会话管它开的 bridge 
     assert.deepEqual([r.target, r.agent, r.applied, r.effort, r.title], [G, 'agy', 'live', 'high', 'agy 子']);
     assert.match(r.note, /N/);
     assert.deepEqual(seen.at(-1), ['configure', G, { model: null, effort: 'high' }]);
-    const r2 = await post('configure', { from: P, to: G, effort: 'low' });
+    await post('configure', { from: P, to: G, effort: 'low' });
     assert.deepEqual(seen.at(-1), ['configure', G, { effort: 'low' }], '没带 model：不动模型');
-    assert.equal(r2.ok, true);
     // 那一家不认的写法：内核照实报错，什么都没改
     const bad = await post('configure', { from: P, to: G, effort: 'bogus' });
     assert.equal(bad.ok, false);
     assert.match(bad.error, /不认 effort「bogus」/);
-    // 停
     const st = await post('stop', { from: P, to: G });
     assert.deepEqual([st.ok, st.target, st.wasRunning], [true, G, true]);
     assert.deepEqual(seen.at(-1), ['stop', G]);
-    // 不是它开的：别的 dimensio 会话、Claude 会话开的（同一身份的实例也借不到）——不交给驱动
+    // 不相干的 dimensio 会话写裸 id：认不出，不交给驱动；写成 <agent>:<id> 点名就能管（同一身份本来就能经 bridge 操作管它）
     const n = seen.length;
     const no1 = await post('stop', { from: 'dddddddd-0000-4000-8000-0000000000e2', to: G });
     assert.equal(no1.ok, false);
-    assert.match(no1.error, /只能管它自己开的/);
-    const no2 = await post('configure', { from: C, to: H, effort: 'high' });
-    assert.equal(no2.ok, false);
-    const no3 = await post('configure', { from: P, to: '', effort: 'high' });
-    assert.equal(no3.ok, false);
+    assert.match(no1.error, /找不到会话/);
+    assert.equal((await post('configure', { from: P, to: '', effort: 'high' })).ok, false);
     assert.equal(seen.length, n);
+    const direct = await post('stop', { from: 'dddddddd-0000-4000-8000-0000000000e2', to: 'agy:' + H });
+    assert.deepEqual([direct.ok, direct.target, direct.relation], [true, H, 'other']);
+    assert.deepEqual(seen.at(-1), ['stop', H]);
+  } finally { F._setDriverForTest('agy', null); F._resetFamily(); }
+});
+
+test('/agent/family/manage：info / configure / stop / read / 操作都交给内核，回结构化结果 + 按 dimensio 工具名渲染的 text；放宽与删除先回 confirm，带 confirmed:true 才做', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+  const admin = contextFor({ kind: 'admin' });
+  const G = 'aaaa0000-0000-4000-8000-00000000c3c3';
+  const P = 'dddddddd-0000-4000-8000-0000000000e3';
+  const seen = [];
+  F._resetFamily();
+  F._setDriverForTest('agy', fakeAgy(seen));
+  const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+  const post = async (body) => { const res = fakeRes(); await handleFamily('manage', fakeReq(headers, JSON.stringify({ from: P, to: G, ...body })), res); assert.equal(res.code, 200, res.body); return JSON.parse(res.body); };
+  try {
+    F.addLink(admin, G, { parent: P, title: 'agy 子', name: 'agy-kid3', agent: 'agy', parentAgent: 'dimensio' });
+    const info = await post({ action: 'info' });
+    assert.equal(info.ok, true, JSON.stringify(info));
+    assert.deepEqual(info.settings.map((s) => s.key), ['model', 'effort', 'permission_mode']);
+    assert.deepEqual(info.actions.map((a) => a.name), ['rename', 'delete', 'answer']);
+    assert.match(info.text, /能改的设置（ConfigureSession/);
+    assert.match(info.text, /ManageSession 的 action/);
+    assert.match(info.text, /StopSession/);
+    assert.match(info.text, /c1：approval/);
+    // 缺省 action = info
+    assert.equal((await post({})).settings.length, 3);
+
+    // 放宽：没带 confirmed 回 confirm（问句由内核拼），驱动没被调
+    const n = seen.length;
+    const ask = await post({ action: 'configure', settings: { permission_mode: 'bypass' } });
+    assert.deepEqual([ask.ok, ask.code], [false, 'declined']);
+    assert.match(ask.confirm.question, /^dimensio 请求把 Antigravity 会话「agy 子」的权限模式从「default」放宽到「bypass」，是否允许？$/);
+    assert.equal(seen.length, n);
+    const yes = await post({ action: 'configure', settings: { permission_mode: 'bypass' }, confirmed: true });
+    assert.equal(yes.ok, true, JSON.stringify(yes));
+    assert.deepEqual(seen.at(-1), ['configure', G, { permission_mode: 'bypass' }]);
+    assert.match(yes.text, /^已把Antigravity 会话「agy 子」改成：权限模式 bypass。它正在跑/);
+    // 不放宽的改动不问；不认识的键照实拒
+    assert.equal((await post({ action: 'configure', model: 'gemini-y' })).ok, true);
+    const unk = await post({ action: 'configure', settings: { speed: 'fast' } });
+    assert.equal(unk.ok, false);
+    assert.match(unk.text, /没有这些设置：speed/);
+
+    // 停、读
+    const st = await post({ action: 'stop' });
+    assert.match(st.text, /已停下Antigravity 会话「agy 子」这一轮/);
+    const rd = await post({ action: 'read', args: { limit: 2 } });
+    assert.equal(rd.ok, true);
+    assert.deepEqual(rd.messages, [{ role: 'assistant', text: '答' }, { role: 'assistant', text: '再答' }]);
+    assert.match(rd.text, /最近 2 条消息[\s\S]*\[assistant\]\n再答/);
+
+    // 操作：answer 点名一张卡；不支持的照实说
+    const an = await post({ action: 'answer', args: { id: 'c1', decision: 'once' } });
+    assert.equal(an.text, '已替它批准这一次。');
+    assert.deepEqual(seen.at(-1), ['answer', G, { decision: 'once', id: 'c1' }]);
+    const rn = await post({ action: 'rename', args: { title: '新名字', to: 'evil' } });
+    assert.equal(rn.ok, true);
+    assert.deepEqual(seen.at(-1), ['rename', G, { title: '新名字' }], 'args 里的 to / action 不会顶掉目标');
+    const fk = await post({ action: 'fork' });
+    assert.equal(fk.ok, false);
+    assert.match(fk.text, /不支持「fork」/);
+
+    // 删除：撤不回，先回 confirm；同意后才做，做完内核清掉父子台账
+    const d1 = await post({ action: 'delete' });
+    assert.deepEqual([d1.ok, d1.code], [false, 'declined']);
+    assert.match(d1.confirm.question, /^dimensio 请求删除 ?Antigravity 会话「agy 子」，是否允许？$/);
+    assert.ok(!seen.some((x) => x[0] === 'delete'));
+    const d2 = await post({ action: 'delete', confirmed: true });
+    assert.equal(d2.ok, true);
+    assert.match(d2.text, /已删除/);
+    assert.equal(F.familyLink(admin, G), null);
+
+    // 认不出的目标：不交给驱动
+    const m = seen.length;
+    const none = await post({ from: 'dddddddd-0000-4000-8000-0000000000e4', to: 'nope-nope', action: 'rename', args: { title: 'x' } });
+    assert.equal(none.ok, false);
+    assert.equal(seen.length, m);
+    assert.equal((await post({ to: '' })).ok, false);
   } finally { F._setDriverForTest('agy', null); F._resetFamily(); }
 });

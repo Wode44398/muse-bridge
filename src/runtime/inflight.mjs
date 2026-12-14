@@ -63,7 +63,17 @@ function readJson(file) {
   try { const v = JSON.parse(readFileSync(file, 'utf8')); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
-const persist = () => writeJson(FILE, [..._live.values()]);
+// 这一轮是谁派的（会话协作，turn-ledger 交来的探针）：每次落盘现取——在跑时父会话插进来的消息、调用号也要记上，
+// 重启后自动续跑的那一轮据此照「父会话派的」收尾（restart-resume.mjs）。探针不进台账对象本身，落盘时才求值。
+const _probes = new Map();        // composite(key, sessionId) -> () => family 快照 | null
+function withFamily(id, r) {
+  const p = _probes.get(id);
+  if (!p) return r;
+  let fam = null;
+  try { fam = p(); } catch {}
+  return fam ? { ...r, family: fam } : r;
+}
+const persist = () => writeJson(FILE, [..._live.entries()].map(([id, r]) => withFamily(id, r)));
 const persistInt = () => writeJson(INT_FILE, [..._interrupted.values()]);
 
 // ---- 台账读写 -------------------------------------------------------------------
@@ -75,9 +85,10 @@ function slimReplay(rp) {
   return { headers: rp.headers, url: rp.url || '/api/chat', body };
 }
 
-// rec: { key, sessionId, userText, startedAt, cwd, configDir, agent, dataDir, replay, resume }
+// rec: { key, sessionId, userText, startedAt, cwd, configDir, agent, dataDir, replay, resume, familyProbe }
 //   replay  这一轮的 /api/chat 请求（claude.mjs 的 limitReplay；快照访客 / 预热没有）
 //   resume  这一轮本身是第几次「重启后自动续跑」（人发的 = 0）
+//   familyProbe  可省：() => { from, calls, user? } | null，这一轮是哪些会话派的 / 插过话的（落盘时现取，见 withFamily）
 export function beginInflight(rec) {
   if (!FILE || !rec || !rec.sessionId || !rec.key) return;
   const id = idOf(rec.key, rec.sessionId);
@@ -86,6 +97,7 @@ export function beginInflight(rec) {
   // 时也要保证标记已经清掉。
   if (_interrupted.delete(id)) persistInt();
   if (_live.has(id)) return;
+  if (typeof rec.familyProbe === 'function') _probes.set(id, rec.familyProbe); else _probes.delete(id);
   _live.set(id, {
     key: String(rec.key),
     sessionId: String(rec.sessionId),
@@ -118,7 +130,9 @@ function armBeat() {
 
 export function endInflight(key, sessionId) {
   if (!FILE || !sessionId) return;
-  if (_live.delete(idOf(key, sessionId))) persist();
+  const id = idOf(key, sessionId);
+  _probes.delete(id);
+  if (_live.delete(id)) persist();
 }
 
 // /api/attach 用：这个 caller 的这个会话，上一轮是不是被【进程中途退出】掐掉的
@@ -158,6 +172,7 @@ export function initInflight(root) {
   INT_FILE = path.join(root, 'interrupted-runs.json');
   // 盘上那份台账属于【上一条命】，本进程的在跑集合从零开始。
   _live.clear();
+  _probes.clear();
 
   const since = Date.now() - INT_TTL_MS;
   const saved = readJson(INT_FILE);

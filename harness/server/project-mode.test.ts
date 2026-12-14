@@ -214,7 +214,7 @@ test("讨论串：协调者直接开（不问卡）、继承权限档、按 effo
       return useTool("c3", "StopSession", { to: "fix-login" });
     },
     async function* (turn: Turn) {
-      assert.match(allText(turn), /Stopped the current turn of the thread \\"Fix login\\"/);
+      assert.match(allText(turn), /已停下 dimensio 会话「Fix login」这一轮/);
       await waitFor(() => idle(getSession(threadId)), "讨论串这一轮收尾");
       yield* useTool("c4", "MarkResolved", { to: "fix-login" });
     },

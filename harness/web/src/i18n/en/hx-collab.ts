@@ -31,6 +31,7 @@ export default {
   "读会话回复": "Read a session’s reply",
   "改会话设置": "Change a session’s settings",
   "停下会话": "Stop a session",
+  "管理会话": "Manage a session",
   // 后端下发的工具结果行（server/tools/sessions.ts，ToolRow 里 tr()）
   "已开出子会话「{title}」": "Started the child session “{title}”",
   "已开出 Claude 会话「{title}」": "Started the Claude session “{title}”",

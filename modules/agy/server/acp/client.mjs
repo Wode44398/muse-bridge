@@ -15,7 +15,8 @@ import {
 import { normalizeAgyPath } from '../paths.mjs';
 import { noteAgyProcessStart } from '../proc-epoch.mjs';
 import { purgePendingDeletions } from '../purge-files.mjs';
-import { bridgeToolAutoAllow, isCollabAskTool, isAlwaysAllowOption } from '../mcp/approval.mjs';
+import { bridgeToolAutoAllow, isCollabAskTool, isConsentTool, consentCallOf, isAlwaysAllowOption } from '../mcp/approval.mjs';
+import { noteConsentApproval } from '../mcp/consent-approvals.mjs';
 import {
   convertSessionUpdate,
   extractConfigSummary,
@@ -483,6 +484,7 @@ export class AcpClient {
     if (on) {
       for (const entry of [...this.pendingPermissions.values()]) {
         if (entry.sessionId !== id && entry.rootSessionId !== id) continue;
+        if (entry.consent) continue;   // 要用户点头的卡不替他点
         const allow = pickAllowOption(entry.payload?.options);
         if (allow) this.answerPermission(entry.requestId, { optionId: allow.optionId, auto: true });
       }
@@ -1111,11 +1113,13 @@ export class AcpClient {
       // 协作空间里开着「先问我」（整分支审查 M2）：派活 / 发消息一定上卡——插件说放行、完全放行都不越过（插件放行当作没表态），
       // 并去掉「始终允许」那一类选项。Claude 那边插件放行后工具里还有一道兜底问答卡，agy 没有，所以在这里挡。
       // 这一轮里按开跑时算好的 turn.collabStrict；不在一轮里按这个会话的文件夹现算（拿不到目录 = false，维持原口径）。
-      // 协作空间外、或没开「先问我」：strict 为假，插件放行、自动放行的判断与原来一字不差
+      // 协作空间外、或没开「先问我」：strict 为假，插件放行、自动放行的判断与原来一字不差。
+      // 管会话里要用户点头的（彻底删除、改权限类设置，mcp/approval.mjs isConsentTool）不分空间一律按 strict：这张卡就是用户的同意，
+      // 完全放行替用户点了、或「始终允许」记住了，就等于没问过
       let strict = false;
       try {
-        strict = isCollabAskTool(payload.toolCall)
-          && (inTurn ? turn.collabStrict === true : this.bgHandlers?.collabStrict?.(rootSid) === true);
+        strict = isConsentTool(payload.toolCall) || (isCollabAskTool(payload.toolCall)
+          && (inTurn ? turn.collabStrict === true : this.bgHandlers?.collabStrict?.(rootSid) === true));
       } catch { strict = false; }
       if (strict && Array.isArray(payload.options)) {
         const kept = payload.options.filter((o) => !isAlwaysAllowOption(o));
@@ -1190,6 +1194,8 @@ export class AcpClient {
         createdAt: Date.now(),
         payload,
         onResolved,
+        // 管会话里要用户点头的卡：用户亲手允许时记一笔同意，工具里的确认认它（mcp/consent-approvals.mjs）
+        consent: consentCallOf(payload.toolCall),
         // 超时 = 替用户取消。timeoutMs 为 0 时不设（一直等，同 Claude 的逐次审批）
         timer: timeoutMs > 0 ? setTimeout(() => {
           this.pendingPermissions.delete(key);
@@ -1298,6 +1304,11 @@ export class AcpClient {
       : { outcome: { outcome: 'selected', optionId: String(optionId) } };
 
     this._send({ id: entry.rpcId, result: rpcResult });
+    if (entry.consent && !isCancelled && !auto) {
+      const opt = (entry.payload?.options || []).find((o) => String(o?.optionId) === String(optionId));
+      const allowed = opt ? String(opt.kind || '').startsWith('allow') || /^(allow|approve|proceed|accept|yes)/i.test(String(opt.optionId)) : false;
+      if (allowed) noteConsentApproval(this, entry.rootSessionId || entry.sessionId, entry.consent.tool, entry.consent.args);
+    }
     const turn = this.turns.get(entry.sessionId);
     const resolvedEvt = {
       requestId: key,

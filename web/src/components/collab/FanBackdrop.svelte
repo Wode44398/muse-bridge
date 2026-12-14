@@ -4,6 +4,7 @@
   //（engine 的 fanUnder）。虚化是一张预先虚化好的壁纸画布（引擎画），淡入淡出只动透明度——整屏 backdrop-filter 在手机上每帧都要重算。
   // 垫在通览与 Dock 底下、壁纸与暗角之上：Dock、账户胶囊照常在上面、照常能点。
   import { stage, backdrop, glassState, wake } from './glass/engine.svelte.js';
+  import { nextFrame } from './glass/frame.js';
   import { CARD } from './glass/materials.js';
   import { MOTION } from './glass/motion.js';
   import { calm } from './calm.js';
@@ -12,10 +13,11 @@
   // on：有一叠展开着；blocked：上面盖着别的（详情卡、表单、菜单、分页）——这时 Esc 不收；quiet：不演
   let { on = false, dark = false, blocked = false, quiet = false, onclose = null } = $props();
 
-  let vel = 0, raf = 0;
+  // 下一帧经 nextFrame 排（带定时器兜底）：页面不出帧时弹簧照样走到头，不会停在半路把整屏虚化留在主页上
+  let vel = 0, stop = null;
   $effect(() => {
     const target = on ? 1 : 0;
-    cancelAnimationFrame(raf);
+    stop?.(); stop = null;
     if (quiet || calm()) { stage.fan = target; vel = 0; wake(); return; }
     const k = MOTION.fanK, c = on ? MOTION.fanC : 2 * Math.sqrt(MOTION.fanK);
     let last = performance.now();
@@ -28,10 +30,10 @@
       const rest = Math.abs(x - target) < 0.002 && Math.abs(vel) < 0.02;
       stage.fan = rest ? target : Math.max(0, x);
       wake();
-      if (!rest) raf = requestAnimationFrame(step); else vel = 0;
+      if (!rest) stop = nextFrame(step); else { stop = null; vel = 0; }
     };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    stop = nextFrame(step);
+    return () => { stop?.(); stop = null; };
   });
   $effect(() => () => { stage.fan = 0; });
   $effect(() => {

@@ -12,6 +12,9 @@ export interface AskQuestionSpec {
   question: string;
   multiSelect: boolean;
   options: AskOption[];
+  // 征求用户同意的卡（管会话时放宽权限 / 删除 / 替它选「以后都允许」的确认，tools/ask-first.ts confirmCard）：只有用户本人能在界面上答，
+  // 别的会话经管会话的 answer 替它答不了，也不出现在给 agent 看的待答清单里。不进事件载荷
+  userOnly?: boolean;
 }
 export interface AskResolvedAnswer {
   header: string;

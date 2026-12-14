@@ -25,10 +25,22 @@ test('send_message：to 原样进 sessionRef；调用号按代码显示，别的
   }
 });
 
-test('configure_session（12-13）：只改一样照官方 set_session_* 的说法，几样一起改统称 settings；sessionRef 指向那个会话', () => {
+test('configure_session：只改一样照官方 set_session_* 的说法（settings 里的键也算），几样一起改统称 settings，只给 to = 查看；sessionRef 指向那个会话', () => {
   const one = toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'camera-2', model: 'claude-fable-5-2' }, status: 'done' });
   assert.equal(one.verb, 'Changed session model');
   assert.deepEqual(one.sessionRef, { to: 'camera-2' });
-  assert.equal(toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'x', permission_mode: 'plan' }, status: 'done' }).verb, 'Changed session permission mode');
+  assert.equal(toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'x', settings: { permission_mode: 'plan' } }, status: 'done' }).verb, 'Changed session permission mode');
+  assert.equal(toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'x', settings: { account: 'hub' } }, status: 'done' }).verb, 'Changed session account');
   assert.equal(toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'x', model: 'a', effort: 'max' }, status: 'running' }).runningVerb, 'Changing session settings');
+  assert.equal(toolVerb({ name: 'mcp__sessions__configure_session', input: { to: 'x' }, status: 'done' }).verb, 'Looked up session');
+});
+
+test('manage_session：按 action 选词，缺省是查看；sessionRef 指向那个会话', () => {
+  const v = (input, status = 'done') => toolVerb({ name: 'mcp__sessions__manage_session', input, status });
+  assert.equal(v({ to: 'kid' }).verb, 'Looked up session');
+  assert.equal(v({ to: 'kid', action: 'rename', title: 'x' }).verb, 'Renamed session');
+  assert.equal(v({ to: 'kid', action: 'delete' }, 'running').runningVerb, 'Deleting session');
+  assert.equal(v({ to: 'kid', action: 'answer', decision: 'once' }).verb, 'Answered for session');
+  assert.equal(v({ to: 'kid', action: 'review' }).verb, 'Managed session');
+  assert.deepEqual(v({ to: 'codex:019a' }).sessionRef, { to: 'codex:019a' });
 });

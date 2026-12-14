@@ -149,7 +149,8 @@ export function ensureConversation(id, dir = HIST, meta = {}) {
 
 // 线程级的元数据（不是对话正文）：所属账号、工具形态、分叉来源。只收这几个键，免得调用方把别的东西写进来。
 // 线程级元数据。model / effort / serviceTier / sandbox / approvalPolicy = 上一轮实际用的（续聊、会话操作载线程、前端恢复选择器都看它）
-const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'serviceTier', 'sandbox', 'approvalPolicy'];
+// relayPermission = 会话管理 permission_mode 设的档（ask / auto / full），只管 bridge 发起的轮（agents/codex.mjs），每轮收尾不覆盖
+const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'serviceTier', 'sandbox', 'approvalPolicy', 'relayPermission'];
 function pickThreadMeta(meta = {}) {
   const out = {};
   for (const k of THREAD_META_KEYS) if (meta[k] != null && meta[k] !== '') out[k] = String(meta[k]).slice(0, 200);

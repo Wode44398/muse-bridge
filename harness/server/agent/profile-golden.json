@@ -2,12 +2,12 @@
  "note": "model-profile-golden.test.ts 生成；sha256（网卡地址与临时目录已抹成占位）",
  "items": {
   "*": {
-   "tools.main": "8a0aa620a71948b9ef3b5c53cd011c13f2ed3628951b97623a298a993f8e3e04",
-   "tools.deferred": "c2e78696e8a5c987cf41295a1ce60ebf96a433d0648c71a8c7c7a2055c07e825",
-   "tools.deferredNames": "Workflow,Preview,Browser,ReadPage,Eval,Network,ProjectKnowledge,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal,WidgetGuide,ShowWidget,StartSession,SendMessage,ListSessions,ReadSession,ScheduleWakeup,ConfigureSession,StopSession",
-   "tools.main.lean": "d755365dcd60ea15ae796bd55da08b12d60e23892aa4a70eda4243f93386930a",
-   "tools.deferred.lean": "6c4b587b2abdfdff9319eed605df6de7b99c8fc4034339bc99575479173981a9",
-   "tools.deferred.hardened": "51c1b745b1900449b26e20903ecd75d2b37b342eda01d4397308d317fd867206",
+   "tools.main": "b433f0d5f3b0645f626338dbfcf99e6879191cc676a6b849dc1ed3ffa561ef23",
+   "tools.deferred": "77da0b2b50c179851c0956fb5af0249715e91fbec68a838991dfb58286306078",
+   "tools.deferredNames": "Workflow,Preview,Browser,ReadPage,Eval,Network,ProjectKnowledge,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal,WidgetGuide,ShowWidget,StartSession,SendMessage,ListSessions,ReadSession,ScheduleWakeup,ConfigureSession,StopSession,ManageSession",
+   "tools.main.lean": "b14c1dd793dc72e20107ea1bad6f61d9e8ae3a2c6da29ed8a1ea28ec77fa5ff0",
+   "tools.deferred.lean": "98f12dd9b359b96b4ad739b1db2a48e66b521d67d51579a5f0260e91e0686d73",
+   "tools.deferred.hardened": "a379b927e34171afb2bf120b63180d7fd78e69c0f9865f82cb631199b063aad5",
    "tools.deferredNames.hardened": "Browser,ReadPage,Eval,Network,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal",
    "summary": "9713640f079f7b310d01c37b7754a90a08b8c1b4f4b5d1d76597c0fbbbf322e2"
   },

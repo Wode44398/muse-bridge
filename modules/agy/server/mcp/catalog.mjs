@@ -145,6 +145,8 @@ export function compactAgyTool(tool) {
 // ── 合并 ────────────────────────────────────────────────────────────────────
 // 合成一个工具的几族：对外只剩 name，action 映射回原工具名（同前缀族去 prefix，异名族走 actions 表）。
 // 审批、手动允许、通知与界面文案一律先换回原工具名再判（memberToolName），口径与合并前完全一样。
+// 成员自己也有叫 action 的参数时（manage_session 的 info / rename / delete…），合并工具里的 action 已经用来选成员，
+// 那个参数换个名字露出来（renames：{ 成员: { 合并工具里的名字: 成员的参数名 } }），执行前换回去（expandFamilyCall）。
 // 前端 web/src/lib/agy/logic.js 的 FAMILY_PREFIX / FAMILY_ACTIONS 是同一张表（改这里要一起改）。
 export const AGY_TOOL_FAMILIES = Object.freeze([
   {
@@ -188,9 +190,11 @@ export const AGY_TOOL_FAMILIES = Object.freeze([
       dismiss: 'dismiss_task',
       configure: 'configure_session',
       stop: 'stop_session',
+      manage: 'manage_session',
     }),
-    members: ['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task', 'configure_session', 'stop_session'],
-    description: '开 Claude/Antigravity/Codex/dimensio 会话（仅用户要求另开或并行时用），按 action：start 开会话（agent 默认 Claude；看不到当前对话，title/prompt/background 必填；汇报自动转回勿轮询）；send 发消息（to+message）；list 列会话与项目；read 读回复（to）；dismiss 撤卡（task_id）；configure 换子会话的模型/推理强度（to+model/effort，不必重开）；stop 停下子会话（to）。',
+    members: ['start_session', 'send_message', 'list_sessions', 'read_session', 'dismiss_task', 'configure_session', 'stop_session', 'manage_session'],
+    renames: Object.freeze({ manage_session: Object.freeze({ op: 'action' }) }),
+    description: '开或管 Claude/Antigravity/Codex/dimensio 会话，按 action：start 开会话（仅用户要另开或并行时；看不到本对话，title/prompt/background 必填；汇报自动转回勿轮询）；send 发消息；list 列会话；read 读回复；dismiss 撤卡；configure 改设置（model/effort，权限等写 settings；只给 to 列可改项）；stop 停这一轮；manage 按 op：rename/archive/delete/answer 等。',
   },
 ]);
 const FAMILY_BY_NAME = new Map(AGY_TOOL_FAMILIES.map((f) => [f.name, f]));
@@ -222,7 +226,20 @@ export function expandFamilyCall(name, args = {}) {
   const member = fam.actions
     ? (fam.actions[act] || '')
     : (act && fam.members.includes(fam.prefix + act) ? fam.prefix + act : '');
+  const ren = member && fam.renames ? fam.renames[member] : null;
+  if (ren) {
+    for (const [outer, inner] of Object.entries(ren)) {
+      if (!(outer in rest)) continue;
+      rest[inner] = rest[outer];
+      delete rest[outer];
+    }
+  }
   return { family: fam, member, args: rest };
+}
+
+/** 合并工具里露出来的参数名 → 成员自己的参数名（没改名的原样）。tool_docs 给成员说明补注用。 */
+export function renamedArgsOf(fam, memberName) {
+  return (fam && fam.renames && fam.renames[memberName]) || null;
 }
 
 /** 审批 / 文案用的工具名：合并工具按 action 换回原工具名，action 不认识就原样（按合并名判，偏保守）；其余原样。 */
@@ -247,7 +264,11 @@ export function mergeFamilies(tools) {
     const properties = { action: { type: 'string', enum: familyActions(fam, members) } };
     for (const m of members) {
       const clean = stripSchemaNoise(m.inputSchema);
-      for (const [k, v] of Object.entries(clean?.properties || {})) if (k !== 'action' && !(k in properties)) properties[k] = v;
+      const outerOf = Object.fromEntries(Object.entries(renamedArgsOf(fam, m.name) || {}).map(([outer, inner]) => [inner, outer]));
+      for (const [k0, v] of Object.entries(clean?.properties || {})) {
+        const k = outerOf[k0] || k0;
+        if (k !== 'action' && !(k in properties)) properties[k] = v;
+      }
     }
     const { name: _n, description: _d, inputSchema: _s, annotations: _a, ...extra } = t;   // _group 这类内部字段沿用第一个成员的
     out.push({ ...extra, name: fam.name, description: fam.description, inputSchema: { type: 'object', properties, required: ['action'] }, _members: members });

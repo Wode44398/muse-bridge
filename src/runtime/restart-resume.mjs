@@ -111,6 +111,8 @@ async function fire(k) {
         priority: undefined, worktree: undefined, outputStyle: undefined, limitResume: undefined,
         restartResume: e.attempt,
       },
+      // 被打断的那一轮是别的会话派的（子会话干父会话交代的活）：续跑这一轮接上，收尾时照「父会话派的」汇报、唤醒父会话
+      ...(e.family ? { family: restartFamily(e.family) } : {}),
     });
   } catch (err) { r = { status: 500, detail: String(err && err.message || err) }; }
   if (!r || !r.status) return retry(k, '重放口还没就绪');
@@ -165,6 +167,7 @@ export function initRestartResume(orphans = [], opts = {}) {
       attempt: (Number(rec.resume) || 0) + 1,
       userText: String(rec.userText || '').slice(0, 300),
       dataDir: rec.dataDir || '', cwd: rec.cwd || '', configDir: rec.configDir || null,
+      ...(cleanFamily(rec.family) ? { family: cleanFamily(rec.family) } : {}),
       boots: 0, at: now,
     };
   }
@@ -178,6 +181,20 @@ export function initRestartResume(orphans = [], opts = {}) {
   });
   if (keys.length) console.log(`[restart-resume] ${keys.length} 个被中断的会话将在 ${Math.round(base / 1000)} 秒后自动继续`);
   return keys.length;
+}
+
+// 台账里的「这一轮是谁派的」（turn-ledger 落的 turnFamilyOf：{ from, calls, user? }）：只留会话 id 与调用号字符串
+function cleanFamily(f) {
+  if (!f || typeof f !== 'object') return null;
+  const ids = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x && x.length <= 80).slice(0, 20) : []);
+  const from = ids(f.from), calls = ids(f.calls);
+  if (!from.length && !calls.length) return null;
+  return { from, calls, ...(f.user === true ? { user: true } : {}) };
+}
+// 续跑这一轮挂的 family（经重放挂在假请求的对象属性上，客户端伪造不了）：origin 'restart' 不附收件箱、不清连续计数，
+// from 含父会话 → turnEndedCore 认作「父会话派的」；userTouched = 被打断那一轮真人插过话，汇报照旧带 driver="user"
+function restartFamily(f) {
+  return { origin: { kind: 'restart', from: f.from.slice() }, calls: f.calls.slice(), ...(f.user ? { userTouched: true } : {}) };
 }
 
 function skipReason(rec, now) {

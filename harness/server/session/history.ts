@@ -133,6 +133,22 @@ export function locateRewind(messages: Msg[], target: { ordinal: number; text: s
   return idx;
 }
 
+/**
+ * 「对话往回退 turns 轮」落到 rewindSession 认的目标上：从末尾数第 turns 个不是插话的用户气泡（退到它之前 = 它和之后的都撤掉）。
+ * 插话不算一轮（退到插话之前等于拦腰截断一轮，locateRewind 也不许）。不够那么多轮回 null。
+ */
+export function rewindTargetForTurns(messages: Msg[], turns: number): { ordinal: number; text: string } | null {
+  if (!Number.isInteger(turns) || turns < 1) return null;
+  const bubbles = userBubbles(messages);
+  let left = turns;
+  for (let k = bubbles.length - 1; k >= 0; k--) {
+    const m = messages[bubbles[k]];
+    if (m.origin === "steer") continue;
+    if (--left === 0) return { ordinal: k, text: userText(m) };
+  }
+  return null;
+}
+
 // 那一刻的待办 = 保留下来的这一截里最后一次成功的 TodoWrite
 function todosIn(messages: Msg[]): TodoItem[] {
   const ok = new Set<string>();

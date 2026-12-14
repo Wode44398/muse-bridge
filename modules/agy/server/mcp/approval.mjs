@@ -3,16 +3,19 @@
 // agy 对 MCP 工具一律发 session/request_permission（readOnlyHint 也不认，11-19 探针实测），而 bridge 就是 ACP 客户端、
 // 审批本来就由它答——所以没有对外副作用的那几样直接替用户点允许，不弹卡：
 //   免审批：媒体生成、界面协同、手机文件的只读三样、侧边浏览器、工作区协同、内嵌图表、查 bridge 手册、只读的 bridge 操作、
-//           看电脑（列设备 / 看屏幕 / 设备自己那个浏览器）、会话协作里只看的几样（列会话 / 读汇报 / 撤卡）与只管自己派出去的活的两样
-//           （改自己开的子会话的模型 / 推理强度、停下它这一轮：不是开会话发消息，内核只认这个会话自己开的子会话）、
+//           看电脑（列设备 / 看屏幕 / 设备自己那个浏览器）、会话协作里只看的几样（列会话 / 读汇报 / 撤卡）与管会话里撤得回的
+//           （改模型 / 推理强度、停下这一轮、改名 / 归档 / 替它答卡：和用户在界面上点一样，做错了能改回来）、
 //           手机操控里只看 / 只问 / 只记经验的动作、PR 状态、项目记忆（只碰 bridge 自己的数据目录）、插件声明为只读的工具。
 //   照常审批：共享终端（在用户看着的 shell 里敲命令）、会改东西的 bridge 操作、动手操作电脑、写 / 删手机文件、
 //           开子会话与发消息、会动手机的操控动作、改 PR 绑定 / 设置 / 分支、远程连接器（ext_*）、插件的写工具。
+//   一定上卡（完全放行、插件放行都不越过，也不给「始终允许」）：管会话里要用户点头的——彻底删除会话、改权限类设置（needsConsent）。
+//           这张卡就是用户的同意：工具认作内核要的确认已经给过（内核 runtime/session-family/manage.mjs 的 confirm）。
 // 扩展中心的 stdio 连接器（mcp_<别的服务名>_*）不在这里放行，交给用户。
 
 import { getOp } from '@bridge/core/agent-api/registry.mjs';
 import { isDynamicReadOnly } from './auto-allow.mjs';
-import { memberToolName } from './catalog.mjs';
+import { memberToolName, expandFamilyCall } from './catalog.mjs';
+import { consentNeeded } from '@bridge/core/mcp/session-tools/consent.mjs';
 
 // 操作表由服务端（agent-api/http.mjs）登记；这里不 import ops/index.mjs——它会挂常驻句柄，ACP 客户端的单测进程就退不出了。
 // 操作表还没登记时查不到 → 一律按「要审批」处理（偏保守）。
@@ -36,7 +39,7 @@ const ALWAYS = new Set([
   'browser', 'workspace', 'visualize_read_me', 'visualize_show_widget', 'web_search',
   'manual', 'tool_docs',
   'device_devices', 'device_inspect', 'device_browser',
-  'list_sessions', 'read_session', 'dismiss_task', 'configure_session', 'stop_session',
+  'list_sessions', 'read_session', 'dismiss_task', 'stop_session',
   'pr_status',
   'project_memory_read', 'project_memory_write', 'project_memory_delete',
 ]);
@@ -45,6 +48,28 @@ const PHONE_READ = new Set(['devices', 'screen', 'clipboard_get', 'recall', 'lea
 
 // 会话协作里会派活 / 发消息的两样：「先问我」开着才要卡（协作空间外恒为开，老口径）
 const COLLAB_WRITE = new Set(['start_session', 'send_message']);
+
+// 要用户点头的管会话调用：规则只在核心写一份（mcp/session-tools/consent.mjs，Codex 的审批层同用）
+export { consentNeeded as needsConsent };
+
+// agy 审批请求里的工具 → { tool: 原工具名, args: 原工具的参数 }（合并工具按 action 展开，改过名的参数换回原名）
+function memberCall(toolCall = {}) {
+  const name = bridgeToolOf(toolCall);
+  const x = expandFamilyCall(name, toolCall?.args);
+  if (x) return { tool: x.member || name, args: x.args };
+  return { tool: name, args: toolCall?.args && typeof toolCall.args === 'object' ? toolCall.args : {} };
+}
+
+/** 这张审批卡是不是管会话里要用户点头的那几样（acp/client.mjs 据此一定上卡、不给「始终允许」，agent 也不能替用户答）。 */
+export function isConsentTool(toolCall = {}) {
+  return !!consentCallOf(toolCall);
+}
+
+/** 要用户点头的卡 → { tool: 原工具名, args: 原工具的参数 }（用户答应后按它记一笔同意，见 consent-approvals.mjs）；不是回 null。 */
+export function consentCallOf(toolCall = {}) {
+  const c = memberCall(toolCall);
+  return c.tool && consentNeeded(c.tool, c.args) ? c : null;
+}
 
 /**
  * 会话协作里派活 / 发消息的调用吗：开会话、发消息（合并工具按 action 认），以及经 call 调 chat.send。
@@ -74,6 +99,8 @@ export function bridgeToolAutoAllow(toolCall = {}, { askFirst = true } = {}) {
   if (!tool) return false;
   if (ALWAYS.has(tool)) return true;
   if (COLLAB_WRITE.has(tool)) return askFirst === false;
+  // 管会话：撤得回的免卡，要用户点头的上卡
+  if (tool === 'manage_session' || tool === 'configure_session') return !consentNeeded(tool, memberCall(toolCall).args);
   if (tool === 'call') {
     const name = String(toolCall.args?.op || '');
     // 调试模式记反馈：只往服务端的反馈文件夹里写一份说明（只给主机管理员），每记一条都弹审批的话调试模式没法用

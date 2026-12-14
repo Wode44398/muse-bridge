@@ -799,3 +799,55 @@ test('本机登录换人（桌面版 agy 换号）：默认账号换新邮箱、
     hostMod._resetHostLoginForTest();
   }
 });
+
+test('upstream：推理请求迟迟不回响应头 → 换一池新连接重发一次；重发也卡住回 502 交回 agy，agy 断开不重发', async () => {
+  resetAll();
+  quotaMod._setQuotaFetchForTest(async () => new Response(JSON.stringify({ groups: [] }), { status: 200 }));
+  upstreamMod._setStallMsForTest({ infer: 150, quick: 150 });
+  let calls = 0;
+  let hangAll = false;
+  upstreamMod._setUpstreamFetchForTest((url, init) => {
+    if (!String(url).includes('streamGenerateContent')) return Promise.resolve(new Response('{}', { status: 200 }));
+    calls++;
+    if (hangAll || calls === 1) {
+      // 模拟发进一条已断却没回断开的连接：一直不回，直到被中断
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
+    }
+    return Promise.resolve(new Response('data: {"response":{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}}\n\n', {
+      status: 200, headers: { 'content-type': 'text/event-stream' },
+    }));
+  });
+  const base = await upstreamMod.ensureAgyUpstream();
+  const send = (signal) => fetch(`${base}/v1internal:streamGenerateContent?alt=sse`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer host-dummy' },
+    body: JSON.stringify({ project: 'host-proj', model: 'gemini-4-neon', requestType: 'agent', requestId: 'agent/aaaaaaaa-0000-0000-0000-000000000001/1/r' }),
+    signal,
+  });
+
+  // 第一次卡住 → 重发一次就拿到
+  const ok = await send();
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /"text":"ok"/);
+  assert.equal(calls, 2);
+
+  // 两次都卡住 → 502，正文说明是没回应、不是连接失败
+  calls = 0;
+  hangAll = true;
+  const t0 = Date.now();
+  const bad = await send();
+  assert.equal(bad.status, 502);
+  assert.match((await bad.json()).error.message, /没有回应.*已换新连接重发一次/);
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - t0 < 2000);
+
+  // agy 自己断开：不算卡死、不重发
+  calls = 0;
+  const ctl = new AbortController();
+  const p = send(ctl.signal).catch((e) => e);
+  await new Promise((r) => setTimeout(r, 50));
+  ctl.abort();
+  await p;
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(calls, 1);
+});

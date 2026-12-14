@@ -32,7 +32,7 @@ import { agySearchPolicy } from '@bridge/core/runtime/model-hub/search/index.mjs
 import { getSessionMeta } from '../sessions.mjs';
 import { agyWording, rewordResult } from './wording.mjs';
 import {
-  AGY_DOCS_TOOL, agyTokenEstimate, compactAgyTool, mergeFamilies, familyOf, actionOfMember, familyActions, expandFamilyCall, fitBridgeShare,
+  AGY_DOCS_TOOL, agyTokenEstimate, compactAgyTool, mergeFamilies, familyOf, actionOfMember, familyActions, expandFamilyCall, fitBridgeShare, renamedArgsOf,
 } from './catalog.mjs';
 import { localToolCatalog } from './agy-bridge-tools.mjs';
 import { SESSIONS_GROUP } from './groups/sessions.mjs';
@@ -252,6 +252,13 @@ function schemaLines(schema, indent = '') {
   return lines;
 }
 const docOf = (t) => `${t.description}\n\n## 参数\n${schemaLines(t.inputSchema).join('\n') || '（无）'}`;
+// 成员的参数在合并工具里换了名字（catalog.mjs renames）：这一节开头说清楚，下面的说明照成员原文写的是原名
+function renameNote(fam, member) {
+  const ren = renamedArgsOf(fam, member);
+  if (!ren) return '';
+  return Object.entries(ren).map(([outer, inner]) => `（在 ${fam.name} 里，这一节的参数 ${inner} 写作 ${outer}：action 已经用来选这一节。）`).join('') + '\n\n';
+}
+
 async function toolDocsResult(ctx, settings, cwd, name) {
   const want = String(name || '').trim().replace(/^mcp_bridge_/, '');
   if (cappedNames.has(want)) return { isError: true, content: [{ type: 'text', text: `${want} 这次没列进工具清单：bridge 的工具总量超出了 Antigravity 的工具清单上限，先让出了它，这一轮调不了。` }] };
@@ -265,7 +272,7 @@ async function toolDocsResult(ctx, settings, cwd, name) {
   const fam = familyOf(t.name);
   const text = fam && Array.isArray(t._members)
     ? `# ${t.name}\n\n${agyWording(t.description)}\n\n调用：action 选下面一节的名字，其余参数照那一节写。\n\n`
-      + t._members.map((m) => `## action: "${actionOfMember(fam, m.name)}"\n\n${docOf({ ...m, description: agyWording(m.description || '') })}`).join('\n\n')
+      + t._members.map((m) => `## action: "${actionOfMember(fam, m.name)}"\n\n${renameNote(fam, m.name)}${docOf({ ...m, description: agyWording(m.description || '') })}`).join('\n\n')
     : `# ${t.name}\n\n${docOf(t)}`;
   return { content: [{ type: 'text', text }] };
 }

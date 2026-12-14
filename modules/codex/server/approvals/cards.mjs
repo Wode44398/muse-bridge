@@ -52,7 +52,7 @@ export function unattendedOf(o) {
  * @returns {Promise<{ ans:any, why:''|'abort'|'timeout'|'codex'|'closed' }>}
  *   why 非空 = 没有真人作答（停止 / 超时 / Codex 已了结 / 这一轮已收尾），ans 此时为 null
  */
-export async function presentCard(ctx, o, { qid, sessionId, ev, kind, questions }) {
+export async function presentCard(ctx, o, { qid, sessionId, ev, kind, questions, userOnly = false }) {
   // 已经停了的轮不再发卡（不然卡片闪一下又收掉，待回答点也跟着闪）
   if (o.signal?.aborted) return { ans: null, why: 'abort' };
   const key = ctx?.key || 'admin';
@@ -60,7 +60,8 @@ export async function presentCard(ctx, o, { qid, sessionId, ev, kind, questions 
   try { o.send(ev); } catch {}
   // agent：核心据此给通知标上 Codex（不然横幅署名成 Claude、点开也去错页）
   if (sessionId) {
-    const pending = { qid, kind, ownerKey: key, questions, ts: Date.now(), agent: 'codex' };
+    // userOnly：只能用户本人答的卡（会话工具要的用户同意），agent 的 pending / answer 据此跳过
+    const pending = { qid, kind, ownerKey: key, questions, ts: Date.now(), agent: 'codex', ...(userOnly ? { userOnly: true } : {}) };
     // 协作在跑表的 need.obj / need.tool（前端落地方案 S3）：挂在条目旁边的 WeakMap 上，不改条目（need-meta.mjs）
     noteCardNeed(pending, ev);
     sessionQuestions.set(sessionId, pending);

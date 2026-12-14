@@ -1,12 +1,17 @@
 <script>
-  // 主页通览的一块 = 一个项目组（锁屏通知的样子）：左边是规划者的标志，环按成员数分段；上一行是目标与右上角的时长；
-  // 下一行是这个组眼下最要紧的事（成员待批准 / 待回复 / 失败时写那一条、前面带它的标志，否则写规划者在做什么，见 shape.js 的 frontLineOf）；
-  // 块底：工作空间名（叠在一起时带「n 个目标」）｜一排成员的小标志，各带自己的状态环。成员不各占一行——点这一块变大看（GroupDetail）。
-  // 材质是玻璃（glass/engine.svelte.js；没有 WebGPU 时退回磨砂），上面盖一层墨（暗色主页）；圆角是 Figma 的平滑圆角。
+  // 主页通览的一块 = 一个项目组。样子是一条通知条（2026-12-13 维护者：「做成和 dock 同款形状轮廓和圆角，最接近 apple 官方消息通知条那样」）：
+  // 和主页 Dock 同高（70）、同圆角（30，普通圆弧），里面两行——
+  //   上一行：目标 ｜ 右边是工作空间名（叠在一起时带「n 个目标」）；一叠展开后工作空间名在上方的头里，这里换成时长；
+  //   下一行：这个组眼下最要紧的事（成员待批准 / 待回复 / 失败时写那一条、前面带它的标志，否则写规划者在做什么，见 shape.js 的 frontLineOf）
+  //           ｜ 右边一排成员的小标志，各带自己的状态环。
+  // 左边是规划者的标志，环按成员数分段。成员不各占一行——点这一块变大看（GroupDetail）。
+  // 原来是高 99 的三行方卡片（圆角 22、Figma 平滑圆角），工作空间名与成员的小标志另占块底一行。
+  // 材质是玻璃（glass/engine.svelte.js；没有 WebGPU 时退回磨砂），上面盖一层墨（暗色主页）。
   // 节点上的 .row[data-sid] / .hit / .mk 是动效（FxLayer）与「长成分页、返回时收回」（lib/collab/open.js）认的那几处，
   // 成员的小标志是 .av[data-sid] .mk（分派的飞滴、回报的珠子落在这里）。
   //   act   点了做什么（只用于读屏的说法）：'fan' 展开这一叠 | 'grow' 查看详情
-  //   bare  只画内容、不画底：详情卡变大 / 收回途中垫在里面的那一层（不挂 data-sid，免得和别处重名）
+  //   bare  只画内容、不画底：详情卡变大 / 收回途中垫在里面的那一层（不挂 data-sid，免得和别处重名）。标志不画（详情卡自己的标志
+  //         就在同一个位置，两枚叠着画时转着的弧是两段）；标题跟着 --tt-k 缩放（和详情卡的标题同步，见 GroupDetail）
   //   off   这一块现在看不见（叠在后面、正让位给详情卡）：玻璃不跟着画
   //   z     先后（原生画玻璃时用，见 glass/engine.svelte.js）：一叠里最前那块最大
   import { untrack } from 'svelte';
@@ -24,14 +29,20 @@
   import { t, tc } from '../../lib/i18n.js';
 
   // view / G：视图与这个组（lib/collab/viewCore.js）。ws：块底写的工作空间名（展开后的块不写，给空串）；n：这一叠有几个目标（最前那块才给）。
-  // onpress(G, 按钮)；onmenu(组 id, { x, y, el, via })：长按 / 右键。
-  let { view, G, now = 0, dark = false, ws = '', n = 0, act = 'grow', bare = false, off = false, quiet = false, z = 20, onpress = null, onmenu = null } = $props();
+  // onpress(G, 按钮)；onmenu(组 id, { x, y, el, via })：长按 / 右键；
+  // onarm(G, 按钮)：手指 / 鼠标刚按到这一块上（点了是看详情的才报）——详情卡趁按着的这几十毫秒先挂好、量好，放手那一帧就能动。
+  let { view, G, now = 0, dark = false, ws = '', n = 0, act = 'grow', bare = false, off = false, quiet = false, z = 20, onpress = null, onmenu = null, onarm = null } = $props();
 
   let hit = $state(), hw = $state(0), hh = $state(0);
   const s = $derived(view.sess[G.planner]);
   const segs = $derived(segsOf(view, G));
-  // 块底的小标志最多 6 个；窄屏上块底还要写「工作空间 · n 个目标」时只排 4 个，名字才写得全（hw 在下面量，服务端渲染时是 0）
-  const team = $derived(teamOf(view, G, ws && hw > 0 && hw < 420 ? 4 : 6));
+  // 第二行右边的小标志：宽的排 5 个、窄屏（手机）排 3 个，多出来的写 +n；只多出一个时不写 +1，直接多排一个（占的地方一样）。
+  // hw 在下面量，服务端渲染时是 0（按宽的算）
+  const team = $derived.by(() => {
+    const max = hw > 0 && hw < 420 ? 3 : 5;
+    const t1 = teamOf(view, G, max + 1);
+    return t1.more ? teamOf(view, G, max) : t1;
+  });
   const TAGS = {
     permission: [t('待批准'), 'need'], question: [t('待回复'), 'need'], vacant: [t('待接任'), 'need'], pending: [t('待处理'), 'need'],
     done: [t('已完成'), 'done'], err: [t('失败'), 'err'],
@@ -54,6 +65,10 @@
     return t('{n} 小时', { n: Math.floor(min / 60) });
   }
   const foot = $derived(ws ? (n > 1 ? t('{name} · {n} 个目标', { name: ws, n }) : ws) : '');
+  function down(e) {
+    if (bare || act !== 'grow' || !onarm || e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    onarm(G, hit);
+  }
   const vacant = $derived(s?.need?.kind === 'vacant');
   const stateWord = $derived(!s ? '' : line?.tag ? (line.from ? t('{agent}{state}', { agent: agentName(line.from), state: line.tag }) : line.tag)
     : s.st === 'bg' ? t('等待回报') : s.st === 'seen' ? t('已完成') : s.st === 'idle' ? t('空闲') : t('运行中'));
@@ -86,28 +101,27 @@
     <!-- 不用 disabled：禁用的控件不派发指针与右键事件（长按菜单要用） -->
     <button type="button" class="hit" bind:this={hit} bind:clientWidth={hw} bind:clientHeight={hh} use:glassHit={{ off, clip: 'host', z, ink: 'block', shadow: true }}
       tabindex={bare ? -1 : 0} aria-hidden={bare || undefined} aria-label={label} aria-expanded={act === 'fan' ? false : undefined}
-      onclick={() => { if (!bare) onpress?.(G, hit); }}>
-      <span class="ic"><Mark agent={s.agent} st={s.st} size={38} {segs} {dark} /></span>
+      onpointerdown={down} onclick={() => { if (!bare) onpress?.(G, hit); }}>
+      <span class="ic">{#if !bare}<Mark agent={s.agent} st={s.st} size={38} {segs} {dark} />{/if}</span>
       <span class="bd">
         <span class="l1">
           <span class="tt">{s.title}</span>
-          <span class="tm">{s.t0 ? since(s.t0) : ''}</span>
+          {#if foot}<span class="ws">{foot}</span>{:else}<span class="tm">{s.t0 ? since(s.t0) : ''}</span>{/if}
         </span>
+        <!-- 第二行一直留着（空着也留）：各块一样高，收起 / 展开换位时才是等比缩放，不把玻璃和字压扁 -->
         <span class="l2">
-          {#key lineKey}
-            <span class="l2-in" in:fly={{ y: 8, duration: d(260), delay: d(60), easing: cubicOut }} out:fly={{ y: -7, duration: d(140) }}>
-              {#if line}
-                {#if line.from}<span class="from"><Mark agent={line.from} bare size={22} {dark} /></span>{/if}
-                {#if line.tag}<span class="tag" data-tone={line.tone}>{line.tag}</span>{/if}
-                {#if line.k}{@render glyph(line.k)}{/if}
-                <span class="obj" class:mono={line.mono}>{line.text}</span>
-              {/if}
-            </span>
-          {/key}
-        </span>
-        <!-- 块底这一行一直留着（空着也留）：各块一样高，收起 / 展开换位时才是等比缩放，不把玻璃和字压扁 -->
-        <span class="l3">
-          <span class="ws">{foot}</span>
+          <span class="l2w">
+            {#key lineKey}
+              <span class="l2-in" in:fly={{ y: 8, duration: d(260), delay: d(60), easing: cubicOut }} out:fly={{ y: -7, duration: d(140) }}>
+                {#if line}
+                  {#if line.from}<span class="from"><Mark agent={line.from} bare size={22} {dark} /></span>{/if}
+                  {#if line.tag}<span class="tag" data-tone={line.tone}>{line.tag}</span>{/if}
+                  {#if line.k}{@render glyph(line.k)}{/if}
+                  <span class="obj" class:mono={line.mono}>{line.text}</span>
+                {/if}
+              </span>
+            {/key}
+          </span>
           {#if team.list.length}
             <span class="team" aria-hidden="true">
                 {#each team.list as m (m.id)}<span class="av" data-sid={bare ? undefined : m.id}><Mark agent={m.agent} st={m.st} size={22} {dark} /></span>{/each}
@@ -121,10 +135,11 @@
 {/if}
 
 <style>
-  .nc { position: relative; min-width: 0; border-radius: var(--nc-r, 22px); }
-  /* 块：一整块圆角。玻璃没画上时（没有 WebGPU）是这层磨砂；画上之后底、磨砂、投影都让给玻璃画布与 SqShadow（见下面的全局规则） */
-  .hit { position: relative; isolation: isolate; width: 100%; min-width: 0; display: flex; align-items: flex-start; gap: 12px; padding: 13px 15px 13px 13px;
-         border: 0; border-radius: var(--nc-r, 22px); color: var(--i-label); font: inherit; text-align: left; cursor: pointer;
+  .nc { position: relative; min-width: 0; border-radius: var(--nc-r, 30px); }
+  /* 块：一条通知条，高与圆角同主页 Dock（--nc-h / --nc-r，CollabHome 按 glass/materials.js 的 CARD 设）。标志离左、上、下各 16，
+     两行字整体居中。玻璃没画上时（没有 WebGPU）是这层磨砂；画上之后底、磨砂、投影都让给玻璃画布与 SqShadow（见下面的全局规则） */
+  .hit { position: relative; isolation: isolate; box-sizing: border-box; width: 100%; min-width: 0; height: var(--nc-h, 70px); display: flex; align-items: center; gap: 12px; padding: 0 18px 0 16px;
+         border: 0; border-radius: var(--nc-r, 30px); color: var(--i-label); font: inherit; text-align: left; cursor: pointer;
          background: var(--nc-bg); -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7);
          box-shadow: inset 0 .5px 0 var(--pl-rim), 0 0 0 .5px var(--pl-hair), 0 8px 26px var(--nc-drop);
          -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -159,13 +174,19 @@
   .hit:active::after { opacity: .07; transition-duration: .06s; }
   .bare .hit::before, .bare .hit::after { display: none; }
 
-  .ic { position: relative; flex: none; width: 38px; height: 38px; display: grid; place-items: center; margin-top: 1px; }
+  .ic { position: relative; flex: none; width: 38px; height: 38px; display: grid; place-items: center; }
   .bd { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .l1 { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .tt { flex: 1; min-width: 0; font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 垫在详情卡里的那一层：标题跟着详情卡的标题一起放大（--tt-k，GroupDetail 每帧写），两份字的开头始终叠在同一处、同一个大小；
+     详情那份全显出来之后这份才撤（--tt-o）——两份各半透明地叠着时整行字会暗一下 */
+  .bare .tt { transform: scale(var(--tt-k, 1)); transform-origin: 0 76%; overflow: visible; text-overflow: clip; opacity: var(--tt-o, 1); }
   .tm { flex: none; font-size: 13px; line-height: 20px; color: var(--i-label3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* 第二行：［成员的标志］［标签］［活动图形］对象。标签与环同色 */
-  .l2 { position: relative; display: block; height: 20px; margin-top: 1px; overflow: hidden; }
+  /* 上一行右边：工作空间名（· n 个目标）。最多占一半，目标才写得下 */
+  .ws { flex: 0 1 auto; min-width: 0; max-width: 52%; font-size: 12.5px; line-height: 20px; color: var(--i-label3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 第二行：［成员的标志］［标签］［活动图形］对象 ｜ 成员的小标志一排。标签与环同色 */
+  .l2 { display: flex; align-items: center; gap: 10px; height: 22px; margin-top: 2px; min-width: 0; }
+  .l2w { position: relative; flex: 1; min-width: 0; height: 20px; overflow: hidden; }
   .l2-in { position: absolute; inset: 0; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--nc-body); white-space: nowrap; }
   .from { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-right: -1px; }
   .tag { flex: none; font-weight: 600; font-size: 13px; letter-spacing: .01em; }
@@ -176,9 +197,6 @@
   .ag .f { fill: currentColor; stroke: none; }
   .obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .obj.mono { font-family: var(--cv-mono); font-size: 12.75px; letter-spacing: 0; font-feature-settings: "calt" 0; }
-  /* 块底：工作空间名 ｜ 成员的小标志一排 */
-  .l3 { display: flex; align-items: center; gap: 10px; height: 24px; margin-top: 7px; min-width: 0; }
-  .ws { flex: 1; min-width: 0; font-size: 12.5px; line-height: 16px; color: var(--i-label3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .team { flex: none; display: flex; align-items: center; gap: 3px; }
   .av { display: grid; place-items: center; width: 22px; height: 22px; }
   .more { margin-left: 3px; font-size: 12px; line-height: 16px; color: var(--i-label3); font-variant-numeric: tabular-nums; }

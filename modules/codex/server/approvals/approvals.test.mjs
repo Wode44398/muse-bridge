@@ -461,6 +461,22 @@ test('工具中枢的审批卡：preview.kind:tool；「始终允许」按会话
   _resetToolGrants();
 });
 
+test('用户同意卡（userOnly）：卡面与待回答条目都标上、不给「始终允许」；字段行按给的顺序；用户照常能答', async () => {
+  _resetToolGrants();
+  const t = fakeTurn();
+  const o = { getGen: () => t.gen, send: t.send, signal: t.gen.abort.signal };
+  const fields = [['工具', 'configure_session'], ['settings.permission_mode', 'full'], ['zzz', 'x'.repeat(50)]];
+  const p = askToolCard(ADMIN, o, { namespace: 'bridge_sessions', tool: 'configure_session', args: { zzz: 'x'.repeat(5000), settings: { permission_mode: 'full' } }, title: 't', detail: '工具: configure_session', strict: true, userOnly: true, fields });
+  const card = await cardFor(t.events, 'perm_request');
+  assert.equal(card.userOnly, true);
+  assert.equal(card.canAlways, false);
+  assert.deepEqual(card.preview.fields.slice(0, 2), [['工具', 'configure_session'], ['settings.permission_mode', 'full']]);
+  assert.equal(sessionQuestions.list(TID).find((e) => e.qid === card.qid)?.userOnly, true);
+  answer(card.qid, { decision: 'once' });
+  assert.equal(await p, 'once');
+  _resetToolGrants();
+});
+
 test('home 的特性开关：默认打开默认模式下的 request_user_input', () => {
   assert.deepEqual(homeFeatures(), { default_mode_request_user_input: true });
   assert.deepEqual(homeFeatures({ userInputInDefaultMode: false }), { default_mode_request_user_input: false });

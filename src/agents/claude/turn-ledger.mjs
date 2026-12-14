@@ -9,7 +9,7 @@ import { mirrorSessionNow } from '../../runtime/desktop-mirror.mjs';
 import { transcriptTailCwd, collectDeliverables, deliverRoots, deliverAnywhere } from '../../runtime/deliverables.mjs';
 import { noteRunEnd } from '../../runtime/claude-queue.mjs';
 import { noteTurnSettled as noteLimitTurnSettled } from '../../runtime/limit-resume.mjs';
-import { familyTurnEnded } from '../../runtime/session-family.mjs';
+import { familyTurnEnded, turnFamilyOf } from '../../runtime/session-family.mjs';
 import { claudeCacheTtl, scheduleClaudeIdleCompact } from '../../runtime/claude-cache.mjs';
 import { getClaudeSettings } from '../../runtime/claude-settings.mjs';
 import { releaseLease } from '../../runtime/phone-control.mjs';
@@ -83,6 +83,9 @@ export function announceStart(run) {
     dataDir: ctx.dataDir || '',
     replay: run.limitReplay || null,
     resume: Number(run.limitReplay && run.limitReplay.body && run.limitReplay.body.restartResume) || 0,
+    // 这一轮是哪些会话派的（会话协作）：重启后自动续跑时接上，续跑那一轮照「父会话派的」汇报并唤醒父会话，
+    // 不再被当成「用户在子会话里自己聊的一轮」只留一条不唤醒的安静通报（12-13 相机线那次）。闭包按 run.gen 现取：接力换了 gen 也取新的
+    familyProbe: () => turnFamilyOf(run.gen),
   });
   busPublish(ctx.key, {
     type: 'run.start',

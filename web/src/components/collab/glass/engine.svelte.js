@@ -3,6 +3,7 @@
 //
 //   use:glass={{ radius, under, off, morph, moving }}   把一个元素变成玻璃（画布垫在它的内容底下，元素须是定位元素、自成层叠上下文）
 //     radius   圆角（数或函数，每帧读；缺省 CARD.radius）
+//     smooth   圆角平滑度（缺省 CARD.smooth = 0，同主页 Dock 的普通圆弧；命令面板自己给 0.6）
 //     under    函数 → 玻璃背后先把壁纸怎么处理（{ blur, mix, layers, fills, live }）；不给 = 一叠展开时的薄材质（fanUnder）
 //     off      这一块现在看不见（叠在后面、正让位给详情卡）：不跟着动画画，有空时补
 //     morph    尺寸每帧在变的那一种（详情卡）：用单独的渲染器实例，免得把别的块的中间纹理挤掉
@@ -37,15 +38,18 @@
 //   ③ 每帧按块的准确位置与尺寸画，不许按凑整的尺寸画了再拉伸（背景会被压扁、错开）。
 // 省开销只靠这几样：动的时候按屏幕像素 1:1 画（不超采样）、停住两帧后一帧一块地补超采样；看不见的不跟着画；整张虚化壁纸缓存、各块只裁；
 // 中间纹理按尺寸共用（渲染器的 maxSizes / maxStatic 放大）；动态壁纸下只是壁纸变了的块每帧最多画几块、轮着来；闲着就停。
+// 「虚化壁纸最多每 90ms 重做一次」只在停稳时才算数（fast 为假）：有东西在动的那一段（一叠展开 / 收起、详情卡开合）跟着壁纸每一帧重做——
+// 收起时前一半画面还是虚化壁纸为主，它十来帧一秒，整段动画看着就是卡的（维护者 12-13）。
 // 另两条（2026-12-10 S25 Edge 真机实测后加，画面逐像素不变）：
 //   · 详情卡变形时瓦片钉在固定容量里（padOf），渲染器的中间纹理、背景纹理、上屏画布都不随尺寸重建——原来每帧都是新尺寸，
 //     一次展开新建三百多张纹理、合计七亿像素，GPU 排队到两三百毫秒，展开收回只有十几到三十帧；
 //   · 只透出虚化壁纸的块（详情卡开稳后、一叠完全展开后）跟着虚化缓存的更新重画（wallSig），不再每个壁纸帧都整块重画。
 import { figmaRenderer, loadFigmaGlass, loadImage } from '../../../lib/figmaHomeGlass.svelte.js';
-import { nhCollab, onNhActive } from '../../../lib/nativeHome.svelte.js';
+import { nhCollab, onNhActive, onNhResync } from '../../../lib/nativeHome.svelte.js';
 import { materialOf, CARD, buildScene } from './materials.js';
 import { squirclePath } from './squircle.js';
 import { staticRim } from './rim.js';
+import { nextFrame } from './frame.js';
 
 /** on：玻璃画得出来（有 WebGPU、设备在，而且主页给了壁纸来源；或原生接管）。为假时各处退回 CSS 磨砂（样式里认元素上的 data-glass="1"）。
  *  native：玻璃由原生画（墨层、投影、整屏虚化也是），网页这边的画布、墨层、投影都不画 */
@@ -58,6 +62,12 @@ const sync = () => { glassState.native = isNative(); glassState.on = (isNative()
 /** fan：一叠展开时背后那层薄材质的进度 0..1（Overview 按弹簧推）；covered：详情卡开稳了、把别的块都盖住了 */
 export const stage = $state({ fan: 0, covered: false });
 
+// 这一块的圆角平滑度（见 opts.smooth）
+const smOf = (it) => it.opts.smooth ?? CARD.smooth;
+// 动的时候最多按每 CSS 像素几个画布像素画玻璃（停住再补到原倍率 / 超采样，见 runFrame）。
+// 玻璃里面是磨砂过的背景（frost 4–8），没有比两个设备像素更细的东西；形状的边是 CSS 裁的、边光是另一张画布，都不靠这张图的清晰度。
+// 手机 DPR 3–3.75 时每帧少画一半到七成的像素（拷背景、上传纹理、几道模糊都按这个尺寸算）；DPR ≤ 2 的屏不受影响
+const ANIM_S_MAX = 2;
 const EDGE_BLEED = 3;   // 同 FigmaGlass：高光与内阴影的掩码外扩几像素，免得 CSS 裁出来的弧边渗进暗底色
 let M = 40;             // 渲染器四周要这圈余量采背景（NOTIFICATION_SCENE.margin）
 let RC = null, RM = null, SCENE = null, starting = null;
@@ -211,9 +221,10 @@ function wallNow() {
   const s = Math.max(b.width / iw, b.height / ih), k = c / s;
   return { cv, kx: k, ky: k, ox: b.left + (b.width - iw * s) / 2 - P / k, oy: b.top + (b.height - ih * s) / 2 - P / k };
 }
-// 虚化过的壁纸：静态的按虚化量缓存整张；动态的按 1/4 分辨率现做、最多每 90ms 更新一次（虚化过的东西变得慢，看不出）
+// 虚化过的壁纸：静态的按虚化量缓存整张；动态的按 1/4 分辨率现做，停稳时最多每 90ms 更新一次（虚化过的东西变得慢，看不出），
+// 有东西在动时（fast，见 runFrame）壁纸每换一帧就重做
 const blurs = new Map();
-let canFilter = null, blurN = 0;
+let canFilter = null, blurN = 0, fast = false, fastUntil = 0;
 // 返回值的 gen：这张虚化图的版本（每重做一次加一），wallSig 用它判断只透虚化壁纸的块要不要重画
 function blurredWall(q, W) {
   q = Math.round(q);
@@ -224,7 +235,7 @@ function blurredWall(q, W) {
   const now = performance.now();
   const ds = isLive ? 0.25 : 0.5;
   const cw = Math.max(2, Math.round(W.cv.width * ds)), ch = Math.max(2, Math.round(W.cv.height * ds));
-  if (e && e.cv.width === cw && e.cv.height === ch && (!isLive || e.ver === wallVer || now - e.at < 90)) {
+  if (e && e.cv.width === cw && e.cv.height === ch && (!isLive || e.ver === wallVer || (!fast && now - e.at < 90))) {
     return { cv: e.cv, kx: W.kx * ds, ky: W.ky * ds, ox: W.ox, oy: W.oy, gen: e.gen };
   }
   const cv = e && e.cv.width === cw && e.cv.height === ch ? e.cv : new OffscreenCanvas(cw, ch);
@@ -345,7 +356,7 @@ function paint(it, geo, S, Wl, anim = false) {
   if (it.canvas.width !== cw) it.canvas.width = cw;
   if (it.canvas.height !== ch) it.canvas.height = ch;
   // 画布与盖在上面的 CSS 层（墨层、悬停提亮）按同一条 Figma 平滑圆角路径裁
-  const sm = CARD.smooth;
+  const sm = smOf(it);
   const cs = `${pad.l}|${pad.t}|${TW}|${TH}|${w}|${h}|${r}`;
   if (it.cs !== cs) {
     it.cs = cs;
@@ -387,14 +398,30 @@ const underKey = (u) => (u ? JSON.stringify(u.layers ? u.layers.map((l) => [l.bl
 export function drive(on) { drivers = Math.max(0, drivers + (on ? 1 : -1)); wake(); }
 /** 驱动方推完这一帧的位置后调：当场量、当场画 */
 export function glassFlush() { if (glassState.on) { try { rimAll(); runFrame(); } catch (e) { console.warn('[collabGlass]', e); } } }
-export function wake() { quiet = 0; if (!raf && glassState.on && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop); }
+// 兜底：一叠背后那层薄材质（stage.fan，整屏虚化）不许没人管地留着。它的进度由 FanBackdrop 里的弹簧推，正常收起不到一秒就到 0；
+// 维护者 12-13 截图：一叠早就只剩一块、收起了，整屏虚化还盖着主页，点哪都收不掉——那根弹簧没走完（或者压根没被叫起来），
+// 之后再没有东西会去动它。这里不靠响应式、直接看页面：页面上没有展开着的一叠（.stk.fanned）而进度还大于 0，
+// 过了 1.5 秒（正常收起的三倍）还这样就直接归零。每次叫醒引擎时查一遍（进度是 0 时什么都不做）
+let fanOrphan = 0, fanT = 0;
+function fanGuard() {
+  if (!(stage.fan > 0.002) || typeof document === 'undefined' || document.querySelector('.stk.fanned')) { fanOrphan = 0; return; }
+  const now = performance.now();
+  if (!fanOrphan) { fanOrphan = now; clearTimeout(fanT); fanT = setTimeout(fanGuard, 1600); return; }
+  if (now - fanOrphan < 1500) return;
+  fanOrphan = 0;
+  stage.fan = 0;
+  wake();
+}
+// raf：排着的下一帧（取消函数；0 = 没排）。经 nextFrame 排：页面不出帧时由定时器顶上（见 frame.js）
+export function wake() { quiet = 0; fanGuard(); if (!raf && glassState.on && typeof requestAnimationFrame === 'function') raf = nextFrame(loop); }
 function loop() {
   raf = 0;
   if (!glassState.on) return;
-  if (drivers > 0) { raf = requestAnimationFrame(loop); return; }
+  if (drivers > 0) { raf = nextFrame(loop); return; }
   let more = false;
   try { rimAll(); more = runFrame(); } catch (e) { console.warn('[collabGlass]', e); }
-  if (more) raf = requestAnimationFrame(loop);
+  if (more) raf = nextFrame(loop);
+  else if (isNative()) echoSoon();
 }
 function runFrame() {
   if (isNative()) return runNative();
@@ -406,6 +433,9 @@ function runFrame() {
   const full = dpr <= 2 ? dpr * 2 : dpr;          // 停住时：DPR ≤ 2 做 2× 超采样（同 FigmaGlass）
   // 静态壁纸的映射（窗口大小变了会变）并进硬键；动态壁纸每帧都是新的一张，单独走「只是壁纸变了」那条
   const sig0 = `${ver}|` + (isLive ? 'live' : `${wallVer}|${Wl.kx.toFixed(4)}|${Wl.ox.toFixed(1)},${Wl.oy.toFixed(1)}`);
+  // 有东西在动：有人在逐帧推、一叠背后那层薄材质正在进出、或者上一帧刚有块换了位置 / 背后的样子（多留 150ms，收尾那几帧不掉回去）
+  const t0 = performance.now();
+  fast = drivers > 0 || t0 < fastUntil || (stage.fan > 0.002 && stage.fan < 0.998);
   let np = 0, moving = drivers > 0;
   const later = [], walled = [];
   const doPaint = (it, geo, S, hard, soft, anim = false) => { if (paint(it, geo, S, Wl, anim)) { np++; it.hard = hard; it.soft = soft; it.wall = wallSig(geo.under, Wl); it.low = S < full; } };
@@ -424,13 +454,17 @@ function runFrame() {
     if (stale) {
       moving = true;
       // 第一次、换壁纸、换明暗这种静止时的变化：直接按超采样画；动画里的变化：1:1 画，停住再补
-      const anim = it.shown && (drivers > 0 || soft !== it.soft || !!geo.under?.live || !!(o.moving && o.moving()));
-      doPaint(it, geo, anim ? dpr : full, hard, soft, anim);
+      // 详情卡（morph）挂上来就在变形：第一张也按动画的画法画（1:1、不缓存静态图层）——原来第一张按超采样画，下一帧起又换回 1:1，
+      // 两套尺寸的中间纹理各建一遍（首次点开新建四十来张，那一帧六十多毫秒）
+      const mv = !!(o.moving && o.moving());
+      const anim = (it.shown || (!!o.morph && mv)) && (drivers > 0 || soft !== it.soft || !!geo.under?.live || mv);
+      doPaint(it, geo, anim ? Math.min(dpr, ANIM_S_MAX) : full, hard, soft, anim);
       it.dirty = anim ? 2 : 0; it.ready = false;
       continue;
     }
     if (isLive && it.wall !== wallSig(geo.under, Wl)) { walled.push([it, geo, hard, soft]); continue; }
-    if (it.dirty > 0 && --it.dirty === 0 && it.low) it.ready = true;
+    // 还在变形途中（详情卡按下预备着、还没放手的那一小段：几何没变，但马上要动）不补超采样——补了又要按动画的尺寸重建一遍纹理
+    if (it.dirty > 0 && !(o.moving && o.moving()) && --it.dirty === 0 && it.low) it.ready = true;
     if (it.ready) later.push([it, geo, hard, soft]);
   }
   // 只是壁纸换了一帧的那些：一帧最多画 4 块（有东西在动时 2 块），久没画的先画
@@ -441,13 +475,14 @@ function runFrame() {
   }
   // 排队补画的（看不见的、等着补超采样的）：这一帧别的都没画才画，一帧一块
   if (!moving && !np && later.length) { const [it, geo, hard, soft] = later[0]; doPaint(it, geo, full, hard, soft); it.dirty = 0; it.ready = false; }
-  // 铺底的虚化壁纸：静态的画一次；动态的跟着虚化壁纸的更新走（最多每 90ms 一次）
+  if (moving) fastUntil = t0 + 150;
+  // 铺底的虚化壁纸：静态的画一次；动态的跟着虚化壁纸的更新走（停稳时最多每 90ms 一次，有东西在动时每个壁纸帧）
   for (const d of drops) {
     const blur = typeof d.opts.blur === 'function' ? d.opts.blur() : d.opts.blur ?? CARD.fanBlur;
     if (!d.node.isConnected || !d.node.offsetWidth) continue;
     const now = performance.now();
     const key = isLive ? '' : `${sig0}|${blur}|${window.innerWidth}x${window.innerHeight}`;
-    if (isLive ? (d.wall === wallVer || now - (d.at || 0) < 90) : key === d.key) continue;
+    if (isLive ? (d.wall === wallVer || (!fast && now - (d.at || 0) < 90)) : key === d.key) continue;
     paintDrop(d, blur, Wl);
     d.key = key; d.wall = wallVer; d.at = now;
   }
@@ -462,20 +497,29 @@ function runFrame() {
   return quiet < 30;
 }
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { for (const it of items) it.hard = ''; wake(); } });
+  // 回到前台：各块重画；藏着那段排下的帧可能再也不来（WebView 刚回前台还没开始出帧），撤掉重排；原生那边整包重发一次
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    for (const it of items) it.hard = '';
+    if (raf) { raf(); raf = 0; }
+    nativeLast = '';
+    wake();
+  });
   // 有动静就起：DOM / 样式变了（过渡、换位都会改 style 或 class）、点按、动画开始、窗口变了。循环本身很轻（闲着 30 帧就停）
   // 滚动不改 DOM：通览（手机）与各列（宽屏）滚起来时块在动，同样要跟着画（scroll 不冒泡，捕获阶段接得到）
   for (const ev of ['pointerdown', 'pointerup', 'transitionrun', 'animationstart', 'resize', 'scroll', 'wheel']) addEventListener(ev, () => { if (items.size) wake(); }, { passive: true, capture: true });
 }
 // 只盯通览自己那一层的 DOM 变化（整页都盯太吵：别的分页在流式输出时每帧都在变）
-let mo = null, moRoot = null;
+// 可以同时盯几处：命令面板在主页上呼出时它的几块也是这个引擎画的（palette/tile.js），原来只记一处、后来的顶掉先来的——
+// 面板一开，通览那一层就没人盯了，面板收起后通览里的变化不再叫醒引擎
+let mo = null;
+const moRoots = new Set();
 function watch(node) {
   const root = node.closest('.collab-home') || node.parentElement;
-  if (!root || root === moRoot || typeof MutationObserver === 'undefined') return;
-  mo?.disconnect();
-  moRoot = root;
-  mo = new MutationObserver(() => wake());
+  if (!root || moRoots.has(root) || typeof MutationObserver === 'undefined') return;
+  mo ||= new MutationObserver(() => wake());
   mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class', 'inert'] });
+  moRoots.add(root);
 }
 
 function attach(it) {
@@ -490,7 +534,7 @@ function release() {
   try { unsub?.(); } catch {}
   unsub = null; live = null; img = null; imgPad = null; loadingDef = null; work2d = null;
   blurs.clear();
-  mo?.disconnect(); mo = null; moRoot = null;
+  mo?.disconnect(); mo = null; moRoots.clear();
 }
 /** Svelte action：把这个元素变成一块玻璃 */
 export function glass(node, opts = {}) {
@@ -540,7 +584,7 @@ function rimSync(it) {
   const rr = typeof o.radius === 'function' ? o.radius() : o.radius ?? CARD.radius;
   // 带着缩放（换位、按下）时量到的不是布局位置。布局尺寸是取整过的（真实高度常是小数），差不到半个像素不算缩放
   it.rim.sync({ left: b.left, top: b.top, w, h, scaled: Math.abs(b.width - w) > 0.5 || Math.abs(b.height - h) > 0.5,
-    r: Math.min(rr, w / 2, h / 2), smooth: it.shown ? CARD.smooth : 0, edge: mat().edge, tag: ver });
+    r: Math.min(rr, w / 2, h / 2), smooth: it.shown ? smOf(it) : 0, edge: mat().edge, tag: ver });
 }
 function rimAll() { for (const it of items) if (it.rim) rimSync(it); }
 const rimOf = new WeakMap();
@@ -582,7 +626,7 @@ export function backdrop(node, opts = {}) {
 }
 
 // —— 原生分支（NATIVE_BG）：每帧量一遍、打成一包发给原生（android/.../nh/CollabGL；格式见那边的 parse）——
-let it_seq = 0, nativeLast = '', nativeHidden = false;
+let it_seq = 0, nativeLast = '';
 const r2 = (v) => Math.round(v * 100) / 100;
 // 元素此刻实际的不透明度：自己与祖先的 opacity 连乘（含 WAAPI 动画中的值），visibility:hidden / display:none 算 0。只走到主页根
 function opacityOf(el) {
@@ -653,7 +697,7 @@ function runNative() {
     // 盖在上面的层（墨层已经交给原生，这里是悬停 / 按下的提亮层与内容）照旧按同一条平滑圆角裁：路径只在尺寸变了时重写
     const mode = o.clip ?? 'self';
     const cs = `${w}|${h}|${r}`;
-    if (mode !== false && it.cs !== cs) { it.cs = cs; setClip(it, `path('${squirclePath(0, 0, w, h, r, CARD.smooth)}')`); }
+    if (mode !== false && it.cs !== cs) { it.cs = cs; setClip(it, `path('${squirclePath(0, 0, w, h, r, smOf(it))}')`); }
     const under = typeof o.under === 'function' ? o.under() : o.under || fanUnder();
     const layers = layersOf(under);
     const e = { i: it.id, x: r2(b.left), y: r2(b.top), w: r2(w), h: r2(h), sx: +(b.width / w).toFixed(4), sy: +(b.height / h).toFixed(4), r: r2(r), a: +a.toFixed(3) };
@@ -664,15 +708,16 @@ function runNative() {
     const fills = (under?.fills || []).filter((f) => f.a > 0.003);
     if (fills.length) e.f = fills.flatMap((f) => [f.color === 'w' ? 1 : 0, +f.a.toFixed(4)]);
     if (o.morph) { const cp = typeof o.cap === 'function' ? o.cap() : null; e.m = [Math.ceil(cp?.w || w), Math.ceil(cp?.h || h)]; }
-    list.push({ z: zOf(o, 10), node: n, e });
+    list.push({ z: zOf(o, 10), node: n, e, sm: smOf(it) });
   }
   for (const d of drops) {
     const host = d.node.parentElement;
     if (!host || !host.isConnected || !host.offsetWidth) continue;
     measured++;
-    const a = opacityOf(host);
-    if (a <= 0.001) continue;
     const o = d.opts;
+    // 垫在 Dock 底下的那一层（一叠背后的薄材质）再按进度封顶：进度已经归零而节点还没撤掉时不画
+    const a = Math.min(opacityOf(host), o.plane === 0 ? Math.min(1, stage.fan) : 1);
+    if (a <= 0.001) continue;
     const blur = typeof o.blur === 'function' ? o.blur() : o.blur ?? CARD.fanBlur;
     const f = typeof o.fill === 'function' ? o.fill() : o.fill;
     const e = { b: 1, q: Math.round(blur), a: +a.toFixed(3), p: o.plane ?? 1 };
@@ -680,25 +725,39 @@ function runNative() {
     list.push({ z: zOf(o, 999), node: host, e });
   }
   // 有块却一块都量不到：主页整页藏着（display: none）。不发，原生留着离开前的样子，露面时再补
-  if ((items.size || drops.size) && !measured) { nativeHidden = true; return false; }
-  nativeHidden = false;
+  if ((items.size || drops.size) && !measured) return false;
   list.sort(byPaint);
-  const j = JSON.stringify({ L: light ? 1 : 0, m: matOut(), o: list.map((x) => x.e) });
+  // 平滑度原生那边是整场一个数：有协作卡在画就照它们的（0），只有命令面板时照面板的
+  const sms = list.filter((x) => x.sm != null).map((x) => x.sm);
+  const j = JSON.stringify({ L: light ? 1 : 0, m: { ...matOut(), sm: sms.length ? Math.min(...sms) : CARD.smooth }, o: list.map((x) => x.e) });
   const changed = j !== nativeLast && nhCollab(j);
   if (changed) nativeLast = j;
   quiet = changed || drivers > 0 ? 0 : quiet + 1;
   return quiet < 30;
 }
+// 停稳后补发一次最后那一包（每个不同的收尾画面只补一次）：原生那边万一漏了、错过了最后一包，画面就停在半路
+//（整屏虚化还盖着、块上没有玻璃），而这边以为已经发过、不会再发——补这一次它就能自己回正。内容没变，原生收到不重画玻璃
+let echoT = 0, nativeEcho = '';
+function echoSoon() {
+  clearTimeout(echoT);
+  echoT = setTimeout(() => {
+    if (!isNative() || !nativeLast || nativeLast === nativeEcho || (typeof document !== 'undefined' && document.hidden)) return;
+    if (nhCollab(nativeLast)) nativeEcho = nativeLast;
+  }, 900);
+}
+/** 原生那边画的可能和这边对不上了（主页重新露面、回到前台、原生壁纸重新开始逐帧）：整包重发 */
+export function nativeResync() { if (!isNative()) return; nativeLast = ''; nativeEcho = ''; wake(); }
 // 原生接管 / 交还：交还时它已经清掉了画的东西；再接管时整包重发
-onNhActive(() => { nativeLast = ''; if (isNative()) wake(); });
+onNhActive(() => { nativeLast = ''; nativeEcho = ''; if (isNative()) wake(); });
+onNhResync(nativeResync);
 // 撤掉原生那边画的（换回网页自己画、换了壁纸来源）
 function nativeClear() {
   if (nativeLast === '') return;
   nativeLast = '';
   nhCollab(JSON.stringify({ L: light ? 1 : 0, o: [] }));
 }
-// 主页露面（从分页回来）：藏着那段没发，补一次
-export function nativeShown() { if (isNative() && nativeHidden) wake(); }
+// 主页露面（从分页回来）：藏着那段没发，整包补一次（不管记没记着「藏着时有变化」——那个记号要靠藏着时跑过一帧才立得起来）
+export function nativeShown() { nativeResync(); }
 
 // 自测用（scripts/collab-home-preview、样稿的 tools/perf.mjs 同款）：看每块玻璃画的时候用的几何
-if (typeof globalThis !== 'undefined') globalThis.__collabGlassItems = () => items;
+if (typeof globalThis !== 'undefined') { globalThis.__collabGlassItems = () => items; globalThis.__collabGlassStage = () => stage; }

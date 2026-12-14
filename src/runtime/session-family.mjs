@@ -78,7 +78,7 @@ export {
   lastReport, reportOf, linkedSessions, sessionFileOf, lastActiveOf, sessionTitleOf,
 } from './session-family/status.mjs';
 export {
-  familyTurnStart, rememberReplay, familyPeerTurn, familyTurnEnded, familyAgentTurnEnded, familyAgentTurnStart, familyAgentSettled,
+  familyTurnStart, rememberReplay, familyPeerTurn, familyTurnEnded, familyAgentTurnEnded, familyAgentTurnStart, familyAgentSettled, turnFamilyOf,
 } from './session-family/turn.mjs';
 export {
   wakeSoon, wakeDue, _setWakeTiming, _wakeTimerOf,
@@ -106,7 +106,8 @@ export {
   reparentChildren,
 } from './session-family/reparent.mjs';
 export {
-  configureFor, configureSession, stopFor, ownChild,
-} from './session-family/control.mjs';
+  ACTIONS, driverOf, targetOf, actionsOf, describeSession, configureSession, stopSession, manageSession,
+  describeFor, configureFor, stopFor, manageFor, describeText, configureText, manageText,
+} from './session-family/manage.mjs';
 export { defuseEnvelopes, envelopeNonce } from './session-family/envelopes.mjs';
 export { resolveProject, projectChoices, parentCtxFor } from './session-family/projects.mjs';

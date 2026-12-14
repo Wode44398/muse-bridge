@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { _setBuiltinLimits } from '@bridge/core/collab/spaces.mjs';
-// 12-13 起内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
-_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 
+// 数据根要在任何 bridge 模块加载之前指到临时目录（静态 import 会先执行，数据根就定死在仓库根，测试写进正在跑的 bridge 的数据里）
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'dim-collab-write-'));
 process.env.BRIDGE_DATA_ROOT = tmp;
 process.env.BRIDGE_USERS_ROOT = path.join(tmp, 'users');
 process.env.VAULT_PATH = tmp;
+const { _setBuiltinLimits } = await import('@bridge/core/collab/spaces.mjs');
+// 内置默认全部不限：这里验的是「到上限」那几条路，先换回原来的有限默认值（6 / 8 / 10 / 3）
+_setBuiltinLimits({ maxLive: 6, maxChildren: 8, maxStreak: 10, maxDepth: 3 });
 
 const { dimensioCollabDriver: d, _setFamilyCall, _resetDimensioFamily, onDimensioInstanceUp, _setInstanceOf } = await import('./collab.mjs');
 // familyCall 的 JSON 回复：HTTP 状态码挂在不可枚举的 httpStatus 上（同 routes/harness.mjs）
@@ -205,29 +206,19 @@ test('stop：新协议 /api/family/stop；老 harness 没这个接口时回「�
   assert.equal(r.ok, false);
 });
 
-test('12-13 configure：经 /api/family/configure 改会话配置（null = 回到默认、没给的键不带）；恒回 next，在跑时说一句；认不出照转原因；老 harness 照实说', async () => {
+test('configure：经 /api/family/manage 改设置（patch 原样带过去，null = 回到默认）；harness 回的 applied / changed / note 照转；认不出照转原因', async () => {
   _resetDimensioFamily();
-  stub((op, body) => (op === 'configure' ? { ok: true, applied: 'next', provider: 'openai', model: 'deepseek-v4-pro', effort: 'high', running: false, note: '', collabV: 2 } : { ok: true }));
-  assert.deepEqual(await d.configure(ctx, D, { model: 'deepseek-v4-pro', effort: 'high' }), { ok: true, applied: 'next', model: 'deepseek-v4-pro', effort: 'high' });
-  assert.deepEqual(calls[0], { op: 'configure', body: { sid: D, model: 'deepseek-v4-pro', effort: 'high' }, timeoutMs: 15_000 });
-  // 只改档位：请求体不带 model，结果也不回 model（内核按「模型没动」写）；null = 回到默认，原样带过去
-  stub((op) => (op === 'configure' ? { ok: true, applied: 'next', model: 'deepseek-flash', effort: 'low', running: true, note: 'x 没有「medium」这一档，按最近的 low', collabV: 2 } : { ok: true }));
-  const r = await d.configure(ctx, D, { effort: null });
-  assert.deepEqual(calls[0].body, { sid: D, effort: null });
-  assert.equal(r.ok, true);
-  assert.equal(r.applied, 'next');
-  assert.equal('model' in r, false);
-  assert.equal(r.effort, 'low');
-  assert.match(r.note, /正在跑：这一轮按原来的设置跑完，下一轮起用新的/);
+  stub((op) => (op === 'manage' ? { ok: true, applied: 'live', changed: { permission_mode: 'read-only' }, note: '', collabV: 2 } : { ok: true }));
+  assert.deepEqual(await d.configure(ctx, D, { permission_mode: 'read-only' }), { ok: true, applied: 'live', changed: { permission_mode: 'read-only' } });
+  assert.deepEqual(calls[0], { op: 'manage', body: { sid: D, action: 'configure', args: { patch: { permission_mode: 'read-only' } } }, timeoutMs: 20_000 });
+  stub((op) => (op === 'manage' ? { ok: true, applied: 'next', changed: { model: 'deepseek-flash', effort: 'low' }, note: 'x 没有「medium」这一档，按最近的 low', collabV: 2 } : { ok: true }));
+  const r = await d.configure(ctx, D, { model: null, effort: 'medium' });
+  assert.deepEqual(calls[0].body.args.patch, { model: null, effort: 'medium' });
+  assert.deepEqual([r.ok, r.applied, r.changed.model, r.changed.effort], [true, 'next', 'deepseek-flash', 'low']);
   assert.match(r.note, /没有「medium」这一档/);
   // harness 不认：原因照转、ok:false
-  stub(() => withStatus({ ok: false, error: '这个 dimensio 会话的厂商（openai）没有模型「glm」。什么都没改', collabV: 2 }, 409));
-  assert.deepEqual(await d.configure(ctx, D, { model: 'glm' }), { ok: false, reason: '这个 dimensio 会话的厂商（openai）没有模型「glm」。什么都没改' });
-  // 老 harness：没有这个接口（JSON 404 不带 collabV，或非 JSON 的 404 抛错）
-  stub(() => withStatus({ error: 'no such endpoint' }, 404));
-  assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /还没有改会话设置的接口/);
-  _setFamilyCall(async () => { throw Object.assign(new Error('dimensio 没答（HTTP 404）'), { status: 404 }); });
-  assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /还没有改会话设置的接口/);
+  stub(() => withStatus({ ok: false, code: 'bad_args', error: '这个 dimensio 会话的厂商（openai）没有模型「glm」。什么都没改', collabV: 2 }, 409));
+  assert.deepEqual(await d.configure(ctx, D, { model: 'glm' }), { ok: false, code: 'bad_args', reason: '这个 dimensio 会话的厂商（openai）没有模型「glm」。什么都没改' });
   _setFamilyCall(async () => { throw new Error('连不上'); });
   assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /dimensio 那边没答：连不上/);
   // 没有 dimensio 的身份、id 不对、没有要改的：不发请求
@@ -236,6 +227,75 @@ test('12-13 configure：经 /api/family/configure 改会话配置（null = 回�
   assert.equal((await d.configure(ctx, 'nope', { effort: 'high' })).ok, false);
   assert.equal((await d.configure(ctx, D, {})).ok, false);
   assert.equal(calls.length, 0);
+});
+
+test('configure 碰上老 harness（没有 /api/family/manage）：只改 model / effort 的退回 /api/family/configure（恒回 next，在跑时说一句）；别的键照实说要等更新', async () => {
+  _resetDimensioFamily();
+  const old = (op, body) => (op === 'manage' ? withStatus({ error: 'no such endpoint' }, 404)
+    : op === 'configure' ? { ok: true, applied: 'next', provider: 'openai', model: 'deepseek-flash', effort: 'low', running: true, note: '', collabV: 2, _body: body } : { ok: true });
+  stub(old);
+  const r = await d.configure(ctx, D, { effort: null });
+  assert.deepEqual(calls.map((c) => c.op), ['manage', 'configure']);
+  assert.deepEqual(calls[1].body, { sid: D, effort: null });
+  assert.deepEqual([r.ok, r.applied, r.changed.effort, 'model' in r.changed], [true, 'next', 'low', false]);
+  assert.match(r.note, /正在跑：这一轮按原来的设置跑完，下一轮起用新的/);
+  stub(old);
+  const no = await d.configure(ctx, D, { permission_mode: 'auto' });
+  assert.equal(no.ok, false);
+  assert.match(no.reason, /还没有管会话的接口/);
+  assert.deepEqual(calls.map((c) => c.op), ['manage']);
+  // 抛出带 status 404 的错（更老的、回非 JSON 404 的）：同样退回；老接口也没有就照实说
+  _setFamilyCall(async () => { throw Object.assign(new Error('dimensio 没答（HTTP 404）'), { status: 404 }); });
+  assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /还没有改会话设置的接口/);
+});
+
+test('管会话钩子：settings / actions（rename / archive / unarchive / delete 撤不回 / compact 与 rewind 只在空闲时 / answer）/ pending / read 都经 /api/family/manage；老 harness 设置只报两项', async () => {
+  _resetDimensioFamily();
+  const S = [{ key: 'model', label: '模型', value: 'm' }, { key: 'permission_mode', label: '权限模式', value: 'auto', default: 'auto', choices: [{ id: 'auto' }], loosens: ['read-only', 'plan', 'auto', 'bypass'] }];
+  stub((op, body) => {
+    if (op !== 'manage') return { ok: true };
+    if (body.action === 'settings') return { ok: true, settings: S, collabV: 2 };
+    if (body.action === 'pending') return { ok: true, pending: [{ id: 'p1', kind: 'question', title: 'Q', answerWith: 'answers' }], collabV: 2 };
+    if (body.action === 'read') return { ok: true, title: 'T', running: true, messages: [{ role: 'user', text: 'u' }, { role: 'assistant', text: 'a' }], collabV: 2 };
+    return { ok: true, text: `done ${body.action}`, collabV: 2 };
+  });
+  assert.deepEqual(await d.settings(ctx, D), S, 'default 原样转交给内核');
+  assert.deepEqual(calls.at(-1), { op: 'manage', body: { sid: D, action: 'settings', args: {} }, timeoutMs: 10_000 });
+  assert.deepEqual(Object.keys(d.actions), ['rename', 'archive', 'unarchive', 'delete', 'compact', 'rewind', 'answer']);
+  assert.equal(d.actions.delete.irreversible, true);
+  assert.deepEqual([d.actions.compact.idle, d.actions.rewind.idle, !!d.actions.rename.idle], [true, true, false]);
+  assert.deepEqual(await d.actions.rename.run(ctx, D, { title: '新标题', extra: 1 }), { ok: true, text: 'done rename' });
+  assert.deepEqual(calls.at(-1).body, { sid: D, action: 'rename', args: { title: '新标题' } });
+  await d.actions.rewind.run(ctx, D, { turns: 2 });
+  assert.deepEqual(calls.at(-1).body.args, { turns: 2 });
+  const n0 = calls.length;
+  assert.deepEqual(await d.actions.answer.run(ctx, D, { decision: 'once' }), { ok: false, code: 'bad_args', reason: 'answer 要给 id（卡的 id 在会话信息里）' });
+  assert.equal(calls.length, n0, '没给 id 不发请求');
+  await d.actions.answer.run(ctx, D, { id: 'p1', answers: ['甲'], feedback: 'f', junk: 'x' });
+  assert.deepEqual(calls.at(-1).body.args, { id: 'p1', feedback: 'f', answers: ['甲'] });
+  d.noteState(ctx, D, true);
+  await d.actions.delete.run(ctx, D, {});
+  assert.equal(d.state(ctx, D), 'idle', '删掉了就清掉「在干活」');
+  assert.deepEqual(await d.pending(ctx, D), [{ id: 'p1', kind: 'question', title: 'Q', answerWith: 'answers' }]);
+  assert.deepEqual(await d.read(ctx, D, { limit: 2 }), { title: 'T', running: true, messages: [{ role: 'user', text: 'u' }, { role: 'assistant', text: 'a' }] });
+  assert.deepEqual(calls.at(-1).body, { sid: D, action: 'read', args: { limit: 2 } });
+  assert.match(d.apiHint, /api\.call/);
+  // harness 拒了：原因与码照转
+  stub(() => withStatus({ ok: false, code: 'busy', error: '它正在跑', collabV: 2 }, 409));
+  assert.deepEqual(await d.actions.compact.run(ctx, D, {}), { ok: false, code: 'busy', reason: '它正在跑' });
+  // 会话不在：设置为空；这次没问成：只报 model / effort（内核据此拒掉别的键）
+  stub(() => withStatus({ ok: false, code: 'not_found', error: '不在了', collabV: 2 }, 409));
+  assert.deepEqual(await d.settings(ctx, D), []);
+  _setFamilyCall(async () => { throw new Error('连不上'); });
+  assert.deepEqual((await d.settings(ctx, D)).map((s) => s.key), ['model', 'effort']);
+  assert.deepEqual(await d.pending(ctx, D), []);
+  // 老 harness：设置只报两项；操作照实说；read 退回 info 里的最新回答
+  stub((op) => (op === 'manage' ? withStatus({ error: 'no such endpoint' }, 404) : op === 'info' ? { ok: true, sessions: { [D]: { title: 'TT', state: 'idle', report: '最后的回答' } }, collabV: 2 } : { ok: true }));
+  assert.deepEqual((await d.settings(ctx, D)).map((s) => s.key), ['model', 'effort']);
+  const o = await d.actions.archive.run(ctx, D, {});
+  assert.deepEqual([o.ok, o.code], [false, 'unsupported']);
+  assert.match(o.reason, /还没有管会话的接口/);
+  assert.deepEqual(await d.read(ctx, D, { limit: 5 }), { title: 'TT', running: false, messages: [{ role: 'assistant', text: '最后的回答' }] });
 });
 
 test('协作配置：agents 是能派活的别家（不含 dimensio）、spaces 只列 dimensio 参与的空间，brief 由 collabBrief 渲染；spawn 在空间里才带 cwd', async () => {

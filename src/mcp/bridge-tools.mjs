@@ -85,6 +85,8 @@ export function makeBridgeMcp({ ctx, getGen, instance = '' }) {
             }
             const data = await callOp(opCtx, op, args || {}, {
               via: 'mcp', origin: PUBLIC_ORIGIN || '', identity, sessionId: (g && g.sessionId) || '',
+              // 这次工具调用的 id：要用户点头的操作据此认「审批卡已经批过这一次」（runtime/confirm-card.mjs）
+              toolUseId: String(extra?._meta?.['claudecode/toolUseId'] || '').slice(0, 128),
               ...(instance ? { instance } : {}),
               signal: g && g.abort ? g.abort.signal : null,
             });

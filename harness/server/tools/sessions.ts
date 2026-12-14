@@ -1,6 +1,7 @@
 // 会话协作的四件工具：StartSession / SendMessage / ListSessions / ReadSession（运行时在 ../session-family.ts）。
-// 12-13 另加两件管自己开的子会话：ConfigureSession（换模型 / 推理强度，不停不重开）、StopSession（停下它这一轮；项目对话的协调者另有
-// 一版讲「讨论串」的说明，执行同一个 stopChild）。这两件追加在工具表末尾（registry.ts），不动前面工具清单的前缀。
+// 另有管会话的三件：ConfigureSession（改设置，不停不重开）、StopSession（停下它这一轮；项目对话的协调者另有一版讲「讨论串」的说明）、
+// ManageSession（会话全貌、改名 / 归档 / 删除 / 压缩 / 回退 / 替它答卡），执行在 ../session-manage.ts。它们追加在工具表末尾（registry.ts），
+// 不动前面工具清单的前缀。
 // 语义对齐 bridge 里 Claude 的 mcp__sessions__start_session / send_message / list_sessions / read_session（src/mcp/session-tools.mjs），
 // 档位（偏好 collab.newSessionPolicy）三种：
 //   ask（默认）：user_asked 直接开；offer（用户提了件与手头无关的事）/ own_initiative（自己发现值得单开的后续）弹一张问答卡问用户，
@@ -10,7 +11,7 @@
 // 工具说明按建会话时的档位写（def 是 getter，buildState 取一次定下，之后这个会话的工具表不再变）；执行时现读档位。
 // 不是用户在这里发起的轮（会话间唤醒 / 派生 / 重启续跑 / 目标续跑）：ask / onRequest 档不开新会话（官方 “doesn't start sessions on turns it continues by itself”）；
 // direct 档（12-13）和用户在场的轮一视同仁（规划者被汇报叫醒后照常派活），只是没人能答卡：该退回问卡时照实回一句、不挂卡。
-import type { Tool, ToolContext, ToolRunResult } from "./types.ts";
+import type { PermissionView, Tool, ToolContext, ToolRunResult } from "./types.ts";
 import { fail, ok } from "./types.ts";
 import type { JsonObjectSchema } from "../agent/turn.ts";
 import { prefValue } from "../prefs.ts";
@@ -36,7 +37,8 @@ import {
   type SpawnArgs,
   type SpawnResult,
 } from "../session-family.ts";
-import { askFirstCard, askFirstDetail, ASK_FIRST_DECLINED, ASK_START_PREFIX } from "./ask-first.ts";
+import { askFirstCard, askFirstDetail, ASK_FIRST_DECLINED, ASK_START_PREFIX, confirmCard } from "./ask-first.ts";
+import { manageFrom, OLD_BRIDGE, type Confirm, type ManageOutcome } from "../session-manage.ts";
 import { agentEnum, agentLabel, bridgeAgents, collabConfig, isBridgeSide, spaceOf } from "../collab-config.ts";
 import { isProjectSession, projectState, updateProject } from "../project-mode.ts";
 import { noteListChanged } from "../session.ts";
@@ -359,10 +361,14 @@ export const readSessionTool: Tool = {
   concurrencySafe: true,
   def: {
     name: "ReadSession",
-    description: 'Read the latest reply (up to ~6000 characters) of a related session — to check a result before telling the user it is done. "to" = id or name from ListSessions, or "parent".',
+    description:
+      'Read the latest reply (up to ~6000 characters) of a session — to check a result before telling the user it is done. messages: N reads its last N messages instead (user and assistant text, oldest first). "to" = id or name from ListSessions, "parent", or "<agent>:<session id>" for any session of the account.',
     parameters: {
       type: "object",
-      properties: { to: { type: "string", description: 'Session id or name from ListSessions, or "parent".' } },
+      properties: {
+        to: { type: "string", description: 'Session id or name from ListSessions, "parent", or "<agent>:<session id>".' },
+        messages: { type: "integer", minimum: 1, maximum: 50, description: "Read the last N messages instead of only the latest reply." },
+      },
       required: ["to"],
       additionalProperties: false,
     },
@@ -370,16 +376,33 @@ export const readSessionTool: Tool = {
   async run(args, ctx) {
     const sid = sessionIdOf(ctx);
     if (!sid) return fail("no session", "Only a main conversation has related sessions.");
-    const r = await readReport(sid, String(args.to ?? "").trim());
-    if (!r.ok) return fail("not found", r.reason);
-    const label = familyLink(r.target)?.title || r.target.slice(0, 8);
+    const to = String(args.to ?? "").trim();
+    const n = Number(args.messages);
+    const many = Number.isInteger(n) && n >= 1;
+    // 只要最新回复、目标又在自己的树里 / 有过往来：照原来读（bridge 那边的经 /agent/family/info）
+    const known = !many ? resolveTarget(sid, to) : null;
+    if (known) {
+      const r = await readReport(sid, to);
+      if (!r.ok) return fail("not found", r.reason);
+      const label = familyLink(r.target)?.title || r.target.slice(0, 8);
+      return {
+        ok: true,
+        summary: `read session: ${label}`,
+        outcome: r.text ? `${r.text.length} 字` : "还没有回复",
+        content: [{ t: "text", text: r.text ? `Latest reply of session ${r.target}:\n\n${r.text}` : "That session has no reply yet (it may have just started)." }],
+        meta: { family: { target: r.target } },
+        // 别的会话写的东西（可能读过网页）：按外部内容算，Remember 先存成待确认
+        externalContent: true,
+      };
+    }
+    const r = await manageFrom(sid, { to, action: "read", messages: many ? Math.min(50, n) : 1 }, noConfirm);
+    if (!r.ok) return fail("not found", r.text);
     return {
       ok: true,
-      summary: `read session: ${label}`,
-      outcome: r.text ? `${r.text.length} 字` : "还没有回复",
-      content: [{ t: "text", text: r.text ? `Latest reply of session ${r.target}:\n\n${r.text}` : "That session has no reply yet (it may have just started)." }],
-      meta: { family: { target: r.target } },
-      // 别的会话写的东西（可能读过网页）：按外部内容算，Remember 先存成待确认
+      summary: `read session: ${r.title || to}`,
+      outcome: many ? `最近 ${Math.min(50, n)} 条` : "最新回复",
+      content: [{ t: "text", text: r.text }],
+      ...(r.target ? { meta: { family: { target: r.target } } } : {}),
       externalContent: true,
     };
   },
@@ -451,9 +474,35 @@ const ownThread = (sid: string, to: unknown): { id: string; title: string } | { 
   return { id, title: link.title || id.slice(0, 8) };
 };
 
-// StopSession：普通会话停自己开的子会话（12-13 起有，以前只有协调者能停讨论串）、协调者停讨论串——同一个 stopChild，说明与措辞两版
+// 管会话的三件（StopSession / ConfigureSession / ManageSession）共用 ../session-manage.ts 的 manageFrom：这边的会话（dimensio）在本机执行，
+// bridge 那边的经 /agent/family/manage 交给 bridge 内核（结果文案由那边按同一套写法渲染好带回来）。放宽权限、删除先弹卡问用户。
+// 能管的不只是自己开的：ListSessions 里的、dimensio:<id> 点名的这台 dimensio 上的会话、<agent>:<id> 点名的账号下任意会话。
+const confirmOf = (ctx: ToolContext): Confirm => (question, detail) => confirmCard(ctx, question, detail);
+const noConfirm: Confirm = async () => ({ go: false, why: "nobody" });
+const zhOf = (agent: string | undefined, thread = false) => (thread ? "讨论串" : agent && isBridgeSide(agent) ? `${agentLabel(agent)} 会话` : "会话");
+
+function outcomeResult(r: ManageOutcome, summary: string, outcome: string): ToolRunResult {
+  if (r.declined) return { ...ok(`declined: ${summary}`, r.text), outcome: "用户未同意", meta: { family: { declined: true, ...(r.target ? { target: r.target } : {}) } } };
+  if (!r.ok) return fail(`failed: ${summary}`, r.text);
+  return { ok: true, summary, outcome, content: [{ t: "text", text: r.text }], ...(r.target ? { meta: { family: { target: r.target } } } : {}) };
+}
+
+// bridge 太旧（没有 /agent/family/manage）时退回老接口：只管自己开的子会话
+async function oldStop(sid: string, to: string): Promise<ManageOutcome> {
+  const r = await stopChild(sid, to);
+  if (!r.ok) return { ok: false, text: "没有停：" + r.reason };
+  return { ok: true, target: r.id, agent: r.agent, title: r.title, wasRunning: r.wasRunning, text: r.wasRunning ? `已停下「${r.title}」这一轮。` : `「${r.title}」现在没在跑，不用停。` };
+}
+async function oldConfigure(sid: string, to: string, model: string | null | undefined, effort: string | null | undefined, hasSettings: boolean): Promise<ManageOutcome> {
+  if (hasSettings || (model === undefined && effort === undefined)) return { ok: false, text: "没有做：" + OLD_BRIDGE };
+  const r = await configureChild(sid, to, { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) });
+  if (!r.ok) return { ok: false, text: "没有改：" + r.reason };
+  const now = [r.model !== undefined ? `model ${r.model ?? "默认"}` : "", r.effort !== undefined ? `effort ${r.effort ?? "默认"}` : ""].filter(Boolean).join("、");
+  return { ok: true, target: r.id, agent: r.agent, title: r.title, text: `已把「${r.title}」改成：${now}。${r.applied === "live" ? "它正在跑，这一轮剩下的部分已经按新的跑。" : "它下一轮开跑时生效。"}${r.note ? " " + r.note : ""}` };
+}
+
+// StopSession：普通会话与项目对话的协调者两版说明（协调者讲「讨论串」），执行同一个 manageFrom(stop)
 function stopTool(thread: boolean): Tool {
-  const noun = thread ? "thread" : "session";
   return {
     effect: "read",
     concurrencySafe: false,
@@ -461,38 +510,84 @@ function stopTool(thread: boolean): Tool {
       name: "StopSession",
       description: thread
         ? 'Stop the current turn of one of your threads — it went off track, or the user asked to stop it. What it already changed stays in the folder; SendMessage it later to continue. Its background commands and dev servers stop too. "to" = the thread\'s id or name from ListSessions.'
-        : 'Stop the current turn of a session you started — the user asked to stop it, or it went off track. Like the user pressing stop in that session: its background commands and dev servers stop too. What it already changed stays where it is; SendMessage it later to continue. "to" = its id or name from ListSessions (only sessions you started).',
+        : 'Stop the current turn of a session — the user asked to stop it, or it went off track. Like the user pressing stop in that session: its background commands and dev servers stop too. What it already changed stays where it is; SendMessage it later to continue. "to" = id or name from ListSessions, or "<agent>:<session id>" for any session of the account.',
       parameters: {
         type: "object",
-        properties: { to: { type: "string", description: thread ? "Thread id or name from ListSessions." : "Id or name from ListSessions of a session you started." } },
+        properties: { to: { type: "string", description: thread ? "Thread id or name from ListSessions." : 'Id or name from ListSessions, or "<agent>:<session id>".' } },
         required: ["to"],
         additionalProperties: false,
       },
     },
     async run(args, ctx) {
       const sid = sessionIdOf(ctx);
-      if (!sid) return fail("no session", thread ? "Only the project conversation can stop its threads." : "Only a main conversation can stop the sessions it started.");
-      const r = await stopChild(sid, String(args.to ?? "").trim());
-      if (!r.ok) return fail("not stopped", r.reason);
-      const zh = thread ? "讨论串" : isBridgeSide(r.agent) ? `${agentLabel(r.agent)} 子会话` : "子会话";
-      if (!r.wasRunning) return { ok: true, summary: `not running: ${r.title}`, outcome: "未在运行", content: [{ t: "text", text: `The ${noun} "${r.title}" is not running right now — nothing to stop.` }], meta: { family: { target: r.id } } };
-      return {
-        ok: true,
-        summary: `stopped: ${r.title}`,
-        outcome: `已停下${zh}「${r.title}」`,
-        content: [{ t: "text", text: `Stopped the current turn of the ${noun} "${r.title}". What it changed so far stays ${thread ? "in the folder" : "where it is"}; to have it continue, SendMessage it.` }],
-        meta: { family: { target: r.id } },
-      };
+      if (!sid) return fail("no session", thread ? "Only the project conversation can stop its threads." : "Only a main conversation can stop sessions.");
+      const to = String(args.to ?? "").trim();
+      const r = await manageFrom(sid, { to, action: "stop" }, confirmOf(ctx), () => oldStop(sid, to));
+      const title = r.title || to;
+      if (r.ok && r.wasRunning === false) return { ...outcomeResult(r, `not running: ${title}`, "未在运行") };
+      return outcomeResult(r, `stopped: ${title}`, `已停下${zhOf(r.agent, thread)}「${title}」`);
     },
   };
 }
 export const stopSessionTool: Tool = stopTool(true);
 export const stopChildSessionTool: Tool = stopTool(false);
 
-// ConfigureSession（12-13）：改自己开的子会话的模型 / 推理强度——以前只能在 StartSession 时定，要换得停掉重开。
-// 本机的 dimensio 子会话换在它的会话配置上（同输入框的型号菜单：在跑的这一轮照旧，下一轮起用新的）；bridge 那边的经 bridge 内核
-// configureFor 交给那一家（Claude 子会话在跑时当场换）。普通会话与协调者共用（协调者的工具表原样留下它，见 tools/project.ts KEEP）。
-const CONFIGURE_DESC = `Change the model and/or reasoning effort of a session you started — no restart, no message to it. A dimensio session keeps its current turn on the old settings and uses the new ones from its next turn; a session in bridge may switch inside its current turn (the result says which). The user sees the change on that session's model picker. Give only what changes; "default" puts model / effort back to the default. "to" = its id or name from ListSessions (only sessions you started). Use it instead of stopping and restarting a session just to change its model.`;
+// ConfigureSession：换模型 / 推理强度，以及各家专有的设置（settings：dimensio 的 permission_mode / access / away，Claude 的 speed …）。
+// 只给 to = 列出它能改什么、现在是什么、可选值（同 ManageSession 的 info）。普通会话与协调者共用（协调者的工具表原样留下它，见 tools/project.ts KEEP）。
+const CONFIGURE_DESC = `Change a session's settings — no restart, no message to it. model and effort go directly; anything else goes into settings as {key: value} (e.g. permission_mode, access, away for a dimensio session; other agents list their own). "default" puts a setting back to its default. Call it with only "to" first to see what that session has, the current values and the choices. A dimensio session switches model / effort from its next turn; permission mode and the like apply at once; a session in bridge may switch inside its current turn — the result says which. Loosening a permission setting asks the user first. "to" = id or name from ListSessions, or "<agent>:<session id>" for any session of the account. Use it instead of stopping and restarting a session just to change its model.`;
+
+// 只给 to（看设置）是只读；真改设置按 write 判——只读 / 计划档下不让它改别的会话（也就改不了权限）
+const onlyTo = (args: Record<string, unknown>): boolean =>
+  args.model === undefined && args.effort === undefined && !(args.settings && typeof args.settings === "object" && Object.keys(args.settings as object).length);
+
+export const configureSessionTool: Tool = {
+  effect: "write",
+  concurrencySafe: false,
+  permissionView: (args): PermissionView | null => (onlyTo(args) ? { effect: "read" } : null),
+  def: {
+    name: "ConfigureSession",
+    description: CONFIGURE_DESC,
+    parameters: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: 'Id or name from ListSessions, or "<agent>:<session id>".' },
+        model: {
+          type: "string",
+          description:
+            'New model. A dimensio session: a model id of its provider, or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" when the user\'s dispatch policy covers sessions. Another agent\'s session in bridge: that agent\'s own model id, or auto:<tier>. "default" = back to the default model. Omit to keep it.',
+        },
+        effort: {
+          type: "string",
+          description: `New reasoning effort: off / minimal / low / medium / high / xhigh / max for a dimensio session (moved to the nearest level the model offers); another agent's session: its own effort id. "default" = the model's default. Omit to keep it.`,
+        },
+        settings: { type: "object", description: 'Other settings as {key: value}; keys and choices come from calling with only "to". "default" resets one.' },
+      },
+      required: ["to"],
+      additionalProperties: false,
+    },
+  },
+  async run(args, ctx) {
+    const sid = sessionIdOf(ctx);
+    if (!sid) return fail("no session", "Only a main conversation can change sessions.");
+    const to = String(args.to ?? "").trim();
+    const model = settingArg(args.model, 120);
+    const effort = settingArg(args.effort, 20);
+    const settings = args.settings && typeof args.settings === "object" && !Array.isArray(args.settings) ? (args.settings as Record<string, unknown>) : undefined;
+    const hasSettings = Boolean(settings && Object.keys(settings).length);
+    // 只给 to：看它能改什么
+    if (model === undefined && effort === undefined && !hasSettings) {
+      const r = await manageFrom(sid, { to, action: "info" }, noConfirm);
+      return outcomeResult(r, `settings: ${r.title || to}`, "已读取可改的设置");
+    }
+    const r = await manageFrom(
+      sid,
+      { to, action: "configure", ...(settings ? { settings } : {}), ...(model !== undefined ? { model: model ?? "default" } : {}), ...(effort !== undefined ? { effort: effort ?? "default" } : {}) },
+      confirmOf(ctx),
+      () => oldConfigure(sid, to, model, effort, hasSettings),
+    );
+    return outcomeResult(r, `configured: ${r.title || to}`, `已改${zhOf(r.agent)}「${r.title || to}」的设置`);
+  },
+};
 const DEFAULT_RE = /^\s*default\s*$/i;
 // 没给 = 不动（undefined）；"default" / 空串 = 回到默认（null）；其余原样
 const settingArg = (v: unknown, n: number): string | null | undefined => {
@@ -501,25 +596,36 @@ const settingArg = (v: unknown, n: number): string | null | undefined => {
   return !s || DEFAULT_RE.test(s) ? null : s;
 };
 
-export const configureSessionTool: Tool = {
-  effect: "read",
+// ManageSession：看会话全貌、生命周期操作、替它答卡。工具表里排在最末（registry.ts：只往后追加）
+const MANAGE_DESC = `Look at or act on a session — one you started, your parent or a sibling, or any session of the account. With only "to" (action "info", the default) it shows what the session is doing, its settings (change them with ConfigureSession), the actions it supports and the cards it is waiting on. Actions:
+- rename {title}: change its title.
+- archive / unarchive: move it out of the sidebar list (recoverable) or back.
+- delete: delete it for good — irreversible, the user is asked first.
+- compact: compact its context (only while it is idle).
+- fork {turns?}: start a new session from it (agents that support it); turns = first go back that many turns.
+- rewind {turns}: undo its last N turns of conversation; files stay as they are (only while it is idle).
+- answer {id, decision | answers, feedback?}: answer a question, approval or plan card it is waiting on (id from info is required). Approvals: decision "once" / "always" / "deny"; plans: "accept" / "reject" / "revise"; questions: answers, one entry per question. This stands in for the user — do it when the user asked you to or their wish is clear.
+Some agents add their own actions; info lists them. "to" = id or name from ListSessions, "parent", or "<agent>:<session id>" (e.g. "claude:<id>", "dimensio:<id>"). Stopping a turn is StopSession.`;
+
+// info 只读；其余操作（改名、归档、删除、压缩、回退、替它答卡）按 write 判
+export const manageSessionTool: Tool = {
+  effect: "write",
+  permissionView: (args): PermissionView | null => ((String(args.action ?? "").trim().toLowerCase() || "info") === "info" ? { effect: "read" } : null),
   concurrencySafe: false,
   def: {
-    name: "ConfigureSession",
-    description: CONFIGURE_DESC,
+    name: "ManageSession",
+    description: MANAGE_DESC,
     parameters: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Id or name from ListSessions of a session you started." },
-        model: {
-          type: "string",
-          description:
-            'New model. A dimensio session: a model id of its provider, or "auto:top" / "auto:hard" / "auto:normal" / "auto:light" when the user\'s dispatch policy covers sessions. Another agent\'s session in bridge: that agent\'s own model id, or auto:<tier>. "default" = back to the default model. Omit to keep it.',
-        },
-        effort: {
-          type: "string",
-          description: `New reasoning effort: off / minimal / low / medium / high / xhigh / max for a dimensio session (moved to the nearest level the model offers); another agent's session: its own effort id. "default" = the model's default. Omit to keep it (when only the model changes, the effort follows what the new model accepts).`,
-        },
+        to: { type: "string", description: 'Id or name from ListSessions, "parent", or "<agent>:<session id>".' },
+        action: { type: "string", description: '"info" (default), "rename", "archive", "unarchive", "delete", "compact", "fork", "rewind", "answer", or an action info lists.' },
+        title: { type: "string", description: "rename: the new title." },
+        turns: { type: "integer", minimum: 1, description: "rewind: how many turns to undo; fork: go back this many turns first." },
+        id: { type: "string", description: "answer: the card id from info (required)." },
+        decision: { type: "string", description: 'answer: "once" / "always" / "deny" for an approval, "accept" / "reject" / "revise" for a plan.' },
+        answers: { type: "array", items: { type: "string" }, description: 'answer: for a question card, one entry per question — an option label (several joined with "|" when it allows more than one) or your own answer.' },
+        feedback: { type: "string", description: "answer: optional note sent with a denial or a rejected plan." },
       },
       required: ["to"],
       additionalProperties: false,
@@ -527,30 +633,23 @@ export const configureSessionTool: Tool = {
   },
   async run(args, ctx) {
     const sid = sessionIdOf(ctx);
-    if (!sid) return fail("no session", "Only a main conversation can change the sessions it started.");
-    const model = settingArg(args.model, 120);
-    const effort = settingArg(args.effort, 20);
-    if (model === undefined && effort === undefined) return fail("nothing to change", "Give model and/or effort (\"default\" puts one back to the default).");
-    const r = await configureChild(sid, String(args.to ?? "").trim(), { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) });
-    if (!r.ok) return fail("not changed", `Not changed: ${r.reason}`);
-    const now = [
-      r.model !== undefined ? `model ${r.model ?? "default"}${r.provider ? ` (${r.provider})` : ""}` : "",
-      r.effort !== undefined ? `effort ${r.effort ?? "default"}` : "",
-    ].filter(Boolean).join(", ");
-    const when = r.applied === "live" ? "It is working right now; the rest of this turn already uses the new settings." : "Its next turn uses them (when your message wakes it, or the user talks there); a turn in progress finishes on the old settings.";
-    const who = `${isBridgeSide(r.agent) ? `the ${agentLabel(r.agent)} session` : "the session"} "${r.title}"`;
-    const zh = isBridgeSide(r.agent) ? `${agentLabel(r.agent)} 子会话` : "子会话";
-    return {
-      ok: true,
-      summary: `configured: ${r.title}`,
-      outcome: `已改${zh}「${r.title}」的设置`,
-      content: [{ t: "text", text: `Changed ${who}: ${now || "(unchanged)"}. ${when}${r.note ? ` Note: ${r.note}` : ""}` }],
-      meta: { family: { target: r.id } },
+    if (!sid) return fail("no session", "Only a main conversation can manage sessions.");
+    const to = String(args.to ?? "").trim();
+    const action = String(args.action ?? "").trim().toLowerCase() || "info";
+    const pass: Record<string, unknown> = {};
+    for (const k of ["title", "turns", "id", "decision", "answers", "feedback"]) if (args[k] !== undefined && args[k] !== null) pass[k] = args[k];
+    const r = await manageFrom(sid, { to, action, args: pass }, confirmOf(ctx));
+    const title = r.title || to;
+    if (action === "info") return outcomeResult(r, `session info: ${title}`, "已读取会话信息");
+    const done: Record<string, string> = {
+      rename: "已改名", archive: "已归档", unarchive: "已取消归档", delete: "已删除", compact: "已压缩上下文",
+      fork: "已分叉出新会话", rewind: "已回退对话", answer: "已代为回答",
     };
+    return outcomeResult(r, `${action}: ${title}`, `${done[action] ?? `已执行 ${action}`} · ${zhOf(r.agent)}「${title}」`);
   },
 };
 
-/** 管自己开的子会话的两件（普通会话的工具表末尾，registry.ts）。 */
+/** 管会话的两件（普通会话的工具表，registry.ts 里接在 scheduleWakeup 之后）。ManageSession 另在工具表最末。 */
 export const SESSION_MANAGE_TOOLS: Tool[] = [configureSessionTool, stopChildSessionTool];
 
 export const markResolvedTool: Tool = {

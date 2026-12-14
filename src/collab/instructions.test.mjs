@@ -31,15 +31,17 @@ for (const [agent, label] of [['claude', 'Claude'], ['agy', 'Antigravity'], ['co
 }
 test.after(() => _resetCollabDrivers());
 
-test('TOOLS：四家各有开 / 发 / 列 / 读四个名字；agy 是合并工具的 action 写法，Codex 是 bridge_sessions 命名空间', () => {
+test('TOOLS：四家各有开 / 发 / 列 / 读与管会话三件的名字；agy 是合并工具的 action 写法，Codex 是 bridge_sessions 命名空间', () => {
   assert.deepEqual(Object.keys(TOOLS).sort(), ['agy', 'claude', 'codex', 'dimensio']);
-  for (const t of Object.values(TOOLS)) assert.deepEqual(Object.keys(t).sort(), ['call', 'list', 'read', 'send', 'start']);
+  for (const t of Object.values(TOOLS)) assert.deepEqual(Object.keys(t).sort(), ['call', 'configure', 'list', 'manage', 'read', 'send', 'start', 'stop']);
   // 「调 bridge 操作」的工具（第 4 期）：Claude mcp__bridge__call、agy call、Codex bridge.call、dimensio BridgeCall
   assert.deepEqual(Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, t.call])), { claude: 'mcp__bridge__call', agy: 'call', codex: 'bridge.call', dimensio: 'BridgeCall' });
   assert.equal(TOOLS.claude.start, 'mcp__sessions__start_session');
   assert.equal(TOOLS.agy.start, 'sessions(action:"start")');
   assert.equal(TOOLS.codex.send, 'bridge_sessions.send_message');
   assert.equal(TOOLS.dimensio.start, 'StartSession');
+  assert.equal(TOOLS.agy.manage, 'sessions(action:"manage")');
+  assert.equal(TOOLS.dimensio.manage, 'ManageSession');
 });
 
 test('空间外：说明与每轮附加段都是空串', () => {
@@ -67,7 +69,8 @@ test('空间内：说明用这一家自己的工具名，列出能派给的几�
   assert.match(c, /driver="user"/);
   assert.match(c, /call_…/);
   assert.match(c, /agent:id/);
-  assert.equal(c.split('\n').length, 12, '一段标题 + 七条 + 工作组四条（12-09 加了阶段与组播一条）');
+  assert.equal(c.split('\n').length, 13, '一段标题 + 八条 + 工作组四条');
+  assert.ok(c.includes(TOOLS.claude.configure) && c.includes(TOOLS.claude.manage), '管会话的工具也说到');
   // 工作组段（第 4 期 4.4）：规划者 / 组员 / 跨组，bridge 操作经这一家自己的「调 bridge 操作」工具
   assert.match(c, /- 工作组：这个文件夹里按目标分组。你在这里第一次派活/);
   assert.match(c, /collab\.board_set/);
