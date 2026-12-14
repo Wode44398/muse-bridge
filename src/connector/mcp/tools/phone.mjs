@@ -1,4 +1,4 @@
-// 连接器 · 手机操控：把 Claude 的 25 个 mcp__phoneControl__* 合成一个 phone（action 选动作），省对方的工具清单。
+// 连接器 · 手机操控：把 Claude 的 mcp__phoneControl__* 合成一个 phone（action 选动作），省对方的工具清单。
 // 动作全用核心 mcp/phone-control-tools.mjs 的实现；这里只管连接器特有的三件事：
 //   · 锁定的手机要跨调用留着（每次调用都是新的 HTTP 请求）：按授权缓存那一份工具，闭包里记着这条授权选定的手机；
 //   · 发短信、打电话、confirm（问用户）走 bridge 里的批准卡（approvals.mjs）：卡上写明号码与内容；
@@ -11,15 +11,17 @@ import { buildPhoneControlTools } from '../../../mcp/phone-control-tools.mjs';
 import { askTool } from '../../approvals.mjs';
 import { shadowGen, fail } from '../common.mjs';
 
-export const PHONE_READ_ACTIONS = Object.freeze(['devices', 'screen', 'clipboard_get', 'recall', 'learn', 'wait']);
+export const PHONE_READ_ACTIONS = Object.freeze(['devices', 'screen', 'clipboard_get', 'recall', 'learn', 'wait', 'wait_for']);
 // 自带确认的（确认卡就是它们自己弹的），外层不再批一次
 export const PHONE_SELF_CONFIRM = Object.freeze(['send_sms', 'call', 'confirm']);
 const ACTIONS = Object.freeze([
   'devices', 'screen', 'tap', 'long_press', 'swipe', 'scroll', 'input', 'key', 'wait',
+  'batch', 'wait_for', 'drag', 'pinch', 'element_action',
   'open_app', 'open_url', 'open_settings', 'share', 'clipboard_set', 'clipboard_get', 'notify',
   'compose_sms', 'send_sms', 'dial', 'call', 'vibrate', 'speak', 'confirm', 'recall', 'learn',
 ]);
-const toAction = (s) => String(s || '').replace(/\bphone_(devices|open_app|open_url|open_settings|share|clipboard_set|clipboard_get|notify|compose_sms|send_sms|dial|call|vibrate|speak|confirm|screen|tap|long_press|swipe|scroll|input|key|wait|recall|learn)\b/g, 'action:"$1"');
+// 长名在前，免得 wait 先吃掉 wait_for
+const toAction = (s) => String(s || '').replace(/\bphone_(devices|open_app|open_url|open_settings|share|clipboard_set|clipboard_get|notify|compose_sms|send_sms|dial|call|vibrate|speak|confirm|screen|tap|long_press|swipe|scroll|input|key|wait_for|wait|batch|drag|pinch|element_action|recall|learn)\b/g, 'action:"$1"');
 const reword = (r) => (r && Array.isArray(r.content) ? { ...r, content: r.content.map((c) => (c && c.type === 'text' ? { ...c, text: toAction(c.text) } : c)) } : r);
 
 export const phoneAvailable = (conn) => conn.ctx?.kind === 'admin' && pluginOr('phone-control', PHONE_CONTROL) && (pluginConfig('phone-control')?.tools ?? PHONE_CONTROL) !== false;
@@ -40,7 +42,7 @@ function toolsFor(conn) {
     });
     return v === 'allow';
   };
-  const defs = buildPhoneControlTools(conn.owner, () => shadowGen(holder.conn), undefined, () => 'connector-' + k, { confirm, toUser: false });
+  const defs = buildPhoneControlTools(conn.owner, () => shadowGen(holder.conn), undefined, () => 'connector-' + k, { confirm, toUser: false, agent: 'connector' });
   hit = { holder, byName: new Map(defs.map((d) => [d.name, d])) };
   cache.set(k, hit);
   while (cache.size > 40) cache.delete(cache.keys().next().value);
@@ -52,7 +54,12 @@ const SCHEMA = {
   properties: {
     action: { type: 'string', enum: ACTIONS, description: '动作' },
     device: { type: 'string', description: '哪台手机（devices 列出的句柄）' },
-    observe: { type: 'string', enum: ['both', 'elements', 'screenshot', 'none'], description: '做完带回的画面' },
+    observe: { type: 'string', enum: ['auto', 'both', 'elements', 'screenshot', 'none'], description: '做完带回的画面（缺省 auto：元素读得全时只回清单）' },
+    expect: { type: 'object', properties: { text: { type: 'string' }, gone: { type: 'string' }, package: { type: 'string' }, timeoutMs: { type: 'number' } }, description: '做完等到条件再看画面' },
+    refs: { type: 'array', items: { type: 'number' }, description: 'confirm 涉及的元素编号' },
+    toIndex: { type: 'number' }, scale: { type: 'number' }, holdMs: { type: 'number' }, timeoutMs: { type: 'number' },
+    value: { type: 'number' }, start: { type: 'number' }, end: { type: 'number' },
+    perform: { type: 'string', description: 'element_action 的动作名' }, gone: { type: 'string' }, package: { type: 'string' },
     format: { type: 'string', enum: ['both', 'elements', 'screenshot'], description: 'screen 看什么' },
     by: { type: 'string', description: 'tap 等的定位方式：index / text / coord / focused' },
     index: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' },
@@ -61,7 +68,8 @@ const SCHEMA = {
     direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] }, amount: { type: 'number' }, durationMs: { type: 'number' }, ms: { type: 'number' },
     clear: { type: 'boolean' }, submit: { type: 'string', enum: ['enter', 'search', 'send', 'go', 'done', 'next'] },
     key: { type: 'string', enum: ['back', 'home', 'recents', 'notifications', 'enter'] },
-    task: { type: 'string' }, steps: { type: 'string' }, gotchas: { type: 'string' }, traits: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+    // steps 两个动作共用：learn 是语义步骤（字符串），batch 是步骤数组 [{op, …该动作的参数}]（也收 JSON 字符串）
+    task: { type: 'string' }, steps: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'object' } }], description: 'learn：语义步骤；batch：[{op, …}]' }, gotchas: { type: 'string' }, traits: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
   },
   required: ['action'],
 };
@@ -85,6 +93,9 @@ async function phoneTool(conn, a, extra) {
   holder.signal = extra?.signal || null;
   const def = byName.get('phone_' + a.action);
   if (!def) return fail(`没有动作「${a.action}」。可用：${ACTIONS.join(' / ')}`);
+  if (a.action === 'batch' && typeof a.steps === 'string') {
+    try { a = { ...a, steps: JSON.parse(a.steps) }; } catch { return fail('steps 要是数组（或它的 JSON 字符串），如 [{"op":"tap","index":3},{"op":"key","key":"back"}]'); }
+  }
   const parsed = z.object(def.schema || {}).safeParse(a);
   if (!parsed.success) return fail(`action:"${a.action}" 的参数不对：${parsed.error.issues.map((i) => `${i.path.join('.') || '(根)'} ${i.message}`).join('；')}`);
   return reword(await def.handler(parsed.data, extra));

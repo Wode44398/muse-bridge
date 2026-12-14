@@ -54,7 +54,7 @@ bridge 连接器把这台 bridge 变成一个远程 MCP 服务器：claude.ai �
 - 派活：`delegate`（开会话或在已有会话里接着说，最多等 150 秒）、`delegate_check`（等结果、回答它的提问与审批、停掉）。派出的会话出现在用户的会话列表里。
 - 服务器上的文件与命令（完全访问）：`read_file`、`write_file`、`edit_file`、`list_files`、`search_files`、`run_command`（前台最多等 170 秒，没完就转后台）、`command_status`。`git`、`gh`（参数数组、不经 shell；status / log / diff / show、issue list / view、pr view / checks 这类只读的免批，commit、push、建 issue、`gh api`、`gh auth` 等照常要批）。要来回交互的命令和 TUI 程序用 `terminal`。
 - 用户的电脑（完全访问）：`devices`、`device_inspect`、`device_act`、`device_shell`、`device_files`、`device_browser`、`device_ports`。默认操作哪台：这条授权用 `devices` 的 use 选过的 > 设置里的「默认设备」> 恰好一台在线时用它。
-- 其他（完全访问）：`browser`（bridge 的无头浏览器）、`terminal`（右侧栏的共享终端）、`workspace`（用户界面里的工作区）、`phone`（安卓手机操控，25 个动作合成一件）、插件给 Claude 的工具（如安卓模拟器）。
+- 其他（完全访问）：`browser`（bridge 的无头浏览器）、`terminal`（右侧栏的共享终端）、`workspace`（用户界面里的工作区）、`phone`（安卓手机操控，30 个动作合成一件）、插件给 Claude 的工具（如安卓模拟器）。
 - 媒体：`generate_image`、`generate_video`、`generate_speech`、`generate_music`（Media Studio 开着且对这个身份开放时才有）。
 
 ## 在 bridge 里批准

@@ -6,7 +6,7 @@ import { t, tr } from '../../../lib/i18n.js';
 import { cs } from '../../../lib/claudeSettings.svelte.js';
 import { S as CS, val, setVal, errText } from '../../../lib/claudeSettingsView.js';
 import { branchPrefixError } from '../../../../../src/config/claude-settings.mjs';
-import { ags, loadUsage, loadResets, deleteAccount } from '../../../lib/agentSettings.svelte.js';
+import { ags, loadUsage, loadResets, deleteAccount, pollRouter } from '../../../lib/agentSettings.svelte.js';
 import { MARKS } from '../../../lib/settings/common.js';
 import { createAcctForm, createBypass } from '../../../lib/settings/common.svelte.js';
 
@@ -55,6 +55,7 @@ export function createClaudePool(S) {
   // Claude 页：进页才拉逐号用量（服务端 5 分钟缓存；每号一次 max_tokens:1 探针，别在根页就打）
   const claudeOpen = $derived(S.nav.stack.includes('ag-claude'));
   $effect(() => { if (claudeOpen && ags.poolOk) untrack(() => { loadUsage(); loadResets(); }); });
+  $effect(() => { if (claudeOpen && ags.poolOk) return pollRouter(); });
   const routerOn = $derived(!!ags.router?.settings?.enabled);
   const acctById = (id) => ags.accounts.find((x) => x.id === id) || null;
   // 添加 / 编辑账号（表单页）、删除账号（警告框）：表单状态两套外壳共用（lib/settings/common.svelte.js）

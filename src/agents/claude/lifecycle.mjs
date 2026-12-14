@@ -19,6 +19,7 @@ import { makePrSniffer } from '../../runtime/pr-monitor.mjs';
 import { newGen, MAX_PARALLEL_CHATS, announceStart, recordPrefs, recordPhoneTools, recordOrigin, closeTurn } from './turn-ledger.mjs';
 import { warmRuns } from './warm.mjs';
 import { pluginTap } from './emit.mjs';
+import { phoneSayTap } from '../../runtime/phone-say.mjs';
 import { armBgWatch } from './bg-hold.mjs';
 import { effortKey } from './controls.mjs';
 
@@ -77,7 +78,8 @@ export function stageRun(run) {
   recordOrigin(run);
   // Deliberately NOT aborting on client disconnect: the generation keeps running
   // and buffering so a refreshed page can reattach via /api/attach.
-  run.send = (obj) => { if (!run.userStopped) { genEmit(run.gen, obj); pluginTap(run, obj); } };
+  // phoneSayTap：这一轮动过手机时，模型的话推到那台手机的外壳上（runtime/phone-say.mjs）
+  run.send = (obj) => { if (!run.userStopped) { genEmit(run.gen, obj); pluginTap(run, obj); phoneSayTap(ctx.key, run.gen.sessionId, obj); } };
   // 号名是管理员的数据：只告诉主机 admin，沙箱用户 / 快照访客不发。
   run.showAccounts = !snap && !ctx.sandbox;
   if (routed && run.showAccounts) run.send({ type: 'account_switch', from: routed.fromLabel, to: routed.toLabel, reason: reasonText(routed.reason) });

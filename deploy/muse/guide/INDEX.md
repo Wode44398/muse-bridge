@@ -93,7 +93,7 @@
 | Codex 项目与线程、权限（每次询问 / 工作区内自动 / 完全访问）、审批卡、模型与强度（Light / Extra High）、计划模式、插话 / 稍后发送、生图、产物、定时任务能不能调 Codex、吉祥物用不了、给成员开 Codex（完全信任 + 共享号）、成员命令执行失败（沙盒）、Codex 报错 | 12-codex.md |
 | 模型中心的服务给 Codex 用（「添加到」里点 Codex、「Responses 接口」透传 / 转换） | 10-model-hub.md「给 Codex 用」 |
 | 管理员能不能看我的对话、管理员可见性、访问记录 | 07-settings.md「账户」；06-users-admin.md |
-| Claude 显示没配认证、用量 / 额度、订阅号池（套餐、没有 5 小时限额的号、自动换号、分派方式与「智能分派」） | 02-claude-code.md；号池：06-users-admin.md「Claude 账号」；配令牌：`../MUSE.md` 4.4 |
+| Claude 显示没配认证、用量 / 额度、订阅号池（套餐、没有 5 小时限额的号、自动换号、分派方式与「智能分派」、工作流 / 子 agent 在哪个号上跑——号池行「在跑 N 个任务 · M 个子 agent」与「在跑」列表） | 02-claude-code.md；号池：06-users-admin.md「Claude 账号」；配令牌：`../MUSE.md` 4.4 |
 | dimensio 怎么换模型、加 key、换了 key 不生效、加自定义服务（OpenAI 兼容）、设置里的「模型」「API Key」去哪了、成员怎么加自己的 key、子 agent 调用策略单独一套 / 跟随 Claude、把服务共享给成员、联网搜索、记忆、权限、子 agent、和 Claude 互开子会话、dimensio 的设置在哪 | 03-dimensio.md；加 key：10-model-hub.md 与 `../MUSE.md` 4.5；key 不生效：08-faq.md |
 | dimensio 的记忆（每条是一个文件、标题常驻上下文）、读不读 AGENTS.md / CLAUDE.md、`.claude/` 里的技能 / 斜杠命令 / hooks / 自定义子 agent、后台子 agent、定时唤醒、压缩后丢了上下文、「⚠️ 未验证」不见了 | 03-dimensio.md「记忆」「项目里自带的技能、命令、hooks」「子 agent、工作流、任务」 |
 | 工作空间（文件）新样子：手机推页与右划返回、位置菜单（原「工作空间 / 本地」切换）、按住拖动移动、撤销、多选分享；电脑版工具栏、空格快速查看、隐藏文件 Ctrl+H | 04-files.md「手机上（触屏）」「电脑上（浏览器 + 鼠标）」 |
@@ -113,7 +113,7 @@
 | ChatGPT Plus / Pro 的额度给 Claude、dimensio、Codex 用、共享给成员（额度算在管理员账号上）、用 ChatGPT 账号登录而不是填 API Key、登录后停在 127.0.0.1 页面、「需要重新登录」「没授权套餐额度」、为什么没有 Codex 去向（Codex 可选、没装就没有，要 `set-agents …,codex` 加上） | 10-model-hub.md「ChatGPT 订阅」；Codex：12-codex.md |
 | 查 DeepSeek / OpenRouter 等服务的余额、「刷新余额」「余额用完」 | 10-model-hub.md「改一个服务」 |
 | 模型改备注名（行尾铅笔、调用配置里的「显示名」）、厂商筛选、媒体模型的「调用配置」（补取值、调用配方、预演、试跑）、中转站接口接不通、「允许 AI 配置媒体接口」、让 Claude 帮我接通媒体接口 | 10-model-hub.md「媒体模型的调用配置」；Media Studio 那头：09-media-studio.md |
-| 提示缓存、缓存过期 / 缓存冷了、Claude 用 ChatGPT 订阅等非官方服务时缓存几乎不命中（v0.22.0 修好，见 10-model-hub.md「ChatGPT 订阅」）、用量环上的小点、自动压缩、模型的调用配置（上下文窗口、输出上限、思考档位、temperature）、服务的高级设置（超时、重试、请求头）、删掉手动添加的模型 | 10-model-hub.md；Claude：02-claude-code.md「用量」；dimensio：03-dimensio.md「上下文、压缩、用量」 |
+| 提示缓存、缓存过期 / 缓存冷了、Claude 用 ChatGPT 订阅等非官方服务时缓存几乎不命中（v0.22.0 修好）、经 ChatGPT 订阅通道缓存命中一直是 0（Claude / dimensio / Codex，v0.23.0 修好；都见 10-model-hub.md「ChatGPT 订阅」）、用量环上的小点、自动压缩、模型的调用配置（上下文窗口、输出上限、思考档位、temperature）、服务的高级设置（超时、重试、请求头）、删掉手动添加的模型 | 10-model-hub.md；Claude：02-claude-code.md「用量」；dimensio：03-dimensio.md「上下文、压缩、用量」 |
 | Claude 老是自己配图 / 太费钱、不让 Claude 生成、让 dimensio 生成图片、关掉视频生成、限制视频分辨率、内容安全过滤、生成被「内容安全过滤」拦下 | 09-media-studio.md「谁能生成、能生成什么、内容安全过滤」 |
 | 装、更新、回滚、换域名、自动更新、卸载、服务挂了 | `../MUSE.md`（第 2、5、6、7 节） |
 | 报 bug、提建议、自动上报、网页里的提交反馈、「问 Claude」、让 Claude 诊断上报、反馈会不会公开 | `../MUSE.md` 第 8 节；网页里的表单和 Claude 上报：07-settings.md「提交反馈」 |

@@ -10,7 +10,7 @@ import { Agent } from 'undici';
 import { readSse, sseEvent } from '../responses/sse.mjs';
 import { lineOrder, noteLine } from '../pool.mjs';
 import { accessTokenFor } from './tokens.mjs';
-import { chatToResponses } from './chat-in.mjs';
+import { chatToResponses, cacheKey, safeCacheKey, developerMessage } from './chat-in.mjs';
 import { ChatFromResponses, isContentEvent, isTerminalEvent, failureOf } from './chat-out.mjs';
 import { rememberReasoning, recallReasoning } from './reasoning-cache.mjs';
 import { EP, USAGE_URL, UNSUPPORTED_FIELDS, UNSUPPORTED_TOOLS } from './const.mjs';
@@ -66,9 +66,12 @@ function post(service, token, body, signal) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(new Error('timeout')), (service.timeoutSec || 600) * 1000);
   const sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
+  // 订阅通道只认 session_id 请求头当缓存键（请求体里的 prompt_cache_key 不认，不带头就每次随机一个键、永远不命中），
+  // 值就用请求体里那个键：两边一致，response.prompt_cache_key 回显的也是它。缓存的另一半条件见 chat-in.mjs 文件头
+  const key = safeCacheKey(body.prompt_cache_key);
   return fetch(`${EP.plan}/responses`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'text/event-stream' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'text/event-stream', ...(key ? { session_id: key } : {}) },
     body: JSON.stringify(body), signal: sig,
     ...(service.useProxy === false ? { dispatcher: DIRECT } : {}),
   }).finally(() => clearTimeout(timer));
@@ -204,7 +207,7 @@ async function chatCompletions(service, body, signal) {
   chat.model = model;
   const scope = (line) => `${service.id}/${line.id}`;
   const build = (line, tried) => {
-    const b = chatToResponses(chat, { recall: tried.has('noReplay') ? null : (q) => recallReasoning(scope(line), q) });
+    const b = chatToResponses(chat, { systemIn: 'developer', recall: tried.has('noReplay') ? null : (q) => recallReasoning(scope(line), q) });
     if (tried.has('noWebSearch') && b.tools) b.tools = b.tools.filter((t) => t.type !== 'web_search');
     return b;
   };
@@ -243,14 +246,22 @@ async function chatCompletions(service, body, signal) {
 
 // —— Responses 透传（Codex）——————————————————————————————————————
 
-/** Codex 发来的 Responses 请求 → 订阅通道收的形状。 */
-export function sanitizeResponses(req, { dropTools = [] } = {}) {
+/**
+ * Codex 发来的 Responses 请求 → 订阅通道收的形状。sessionId = 客户端自己的 session_id 请求头（Codex 带，和它的 prompt_cache_key 同值）。
+ * 提示缓存的两条（chat-in.mjs 文件头）：instructions 挪成 input 最前面的 developer 消息；保证有一个 prompt_cache_key（post() 拿它填 session_id 头）。
+ */
+export function sanitizeResponses(req, { dropTools = [], sessionId = '' } = {}) {
   const b = { ...req };
   for (const k of UNSUPPORTED_FIELDS) delete b[k];
   b.store = false;
   b.stream = true;
   if (typeof b.input === 'string') b.input = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: b.input }] }];
   else if (Array.isArray(b.input)) b.input = b.input.map((it) => (it && it.type === 'message' && it.role === 'system' ? { ...it, role: 'developer' } : it));
+  else b.input = [];
+  const ins = typeof b.instructions === 'string' ? b.instructions : '';
+  delete b.instructions;
+  b.prompt_cache_key = safeCacheKey(b.prompt_cache_key) || safeCacheKey(sessionId) || cacheKey(String(b.model || ''), ins, b.input);
+  if (ins.trim()) b.input = [developerMessage(ins), ...b.input];
   if (Array.isArray(b.tools)) {
     b.tools = b.tools.filter((t) => t && !UNSUPPORTED_TOOLS.has(t.type) && !dropTools.includes(t.type));
     if (!b.tools.length) { delete b.tools; delete b.tool_choice; delete b.parallel_tool_calls; }
@@ -258,12 +269,14 @@ export function sanitizeResponses(req, { dropTools = [] } = {}) {
   return b;
 }
 
-async function responsesPassthrough(service, body, signal) {
+async function responsesPassthrough(service, body, signal, headers) {
   let req;
   try { req = JSON.parse(Buffer.from(body || []).toString('utf8') || '{}'); } catch { return errJson(400, '请求体不是 JSON'); }
   if (!req || typeof req !== 'object') return errJson(400, '请求体不是 JSON 对象');
   const wantStream = req.stream !== false;
-  const build = (_line, tried) => sanitizeResponses(req, { dropTools: tried.has('noWebSearch') ? ['web_search', 'web_search_preview'] : [] });
+  const sid = headers && typeof headers === 'object' ? headers['session_id'] : '';
+  const sessionId = typeof sid === 'string' ? sid : Array.isArray(sid) ? String(sid[0] || '') : '';
+  const build = (_line, tried) => sanitizeResponses(req, { dropTools: tried.has('noWebSearch') ? ['web_search', 'web_search_preview'] : [], sessionId });
   const r = await send(service, build, signal);
   if (!r.ok) return r;
   const onFail = coolOnFail(service, r.line);
@@ -303,7 +316,7 @@ async function responsesPassthrough(service, body, signal) {
 
 // —— 入口 ——————————————————————————————————————————————
 
-export async function handleChatgpt({ service, proto, rest, method, body, signal }) {
+export async function handleChatgpt({ service, proto, rest, method, headers, body, signal }) {
   const path = (rest || '/').replace(/\/+$/, '') || '/';
   if (proto === 'openai') {
     if (method === 'GET' && path === '/models') {
@@ -314,7 +327,7 @@ export async function handleChatgpt({ service, proto, rest, method, body, signal
     return errJson(404, `ChatGPT 订阅服务不支持 ${method} ${path}`, 'not_found');
   }
   if (proto === 'responses') {
-    if (method === 'POST' && path === '/responses') return responsesPassthrough(service, body, signal);
+    if (method === 'POST' && path === '/responses') return responsesPassthrough(service, body, signal, headers);
     return errJson(404, `ChatGPT 订阅服务的 Responses 接口只支持 POST /responses（${method} ${path} 不支持）`, 'not_found');
   }
   return errJson(404, 'ChatGPT 订阅服务只提供 OpenAI（Chat Completions）与 Responses 两种接口', 'not_found');

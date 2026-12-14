@@ -8,6 +8,7 @@ import {
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { noticeCodexEnd } from './notices.mjs';
 import { relayOfGen } from '../../tools/relay-text.mjs';
+import { phoneSayTap } from '@bridge/core/runtime/phone-say.mjs';
 
 export function codexGenKey(key = 'admin') { return `codex:${key}`; }
 
@@ -83,7 +84,8 @@ export function openCodexGen(req, res, ctx, { sessionId, projectId, userText, ac
   return {
     key,
     gen,
-    send: (obj) => { genEmit(gen, obj); if (obj?.type === 'session') announce(); },
+    // phoneSayTap：这一轮动过手机时把 Codex 说的话推到那台手机上，轮末放租约（核心 runtime/phone-say.mjs）
+    send: (obj) => { genEmit(gen, obj); if (obj?.type === 'session') announce(); phoneSayTap(ctx?.key || 'admin', gen.sessionId, obj); },
     close: () => {
       clearInterval(hb);
       genFinish(gen);

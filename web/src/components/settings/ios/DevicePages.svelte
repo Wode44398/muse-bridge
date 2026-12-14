@@ -291,12 +291,13 @@
         <span class="r-main"><span class="r-tx">{t('Bridge 输入法')}</span>{#if !phone.imeEnabled}<span class="r-d warn">{t('未开启')}</span>{/if}{@render statusTail(phone.imeEnabled)}</span>
       </button>
     </div>
+    {#if phone.policy}{@render pPhonePolicy(phone.policy)}{/if}
   {/if}
   {#if phone.hasFloatShell}
     {@render ghead(t('悬浮外壳'))}
     <div class="ig">
       <div class="r">
-        <span class="r-main"><span class="r-tx">{t('悬浮外壳 · Agent 模式')}</span><Toggle checked={phone.floatShellOn} onchange={phone.toggleFloatShell} label={t('悬浮外壳')} /></span>
+        <span class="r-main"><span class="r-tx">{t('悬浮外壳')}</span><Toggle checked={phone.floatShellOn} onchange={phone.toggleFloatShell} label={t('悬浮外壳')} /></span>
       </div>
       <div class="r">
         <span class="r-main"><span class="r-tx">{t('挖孔定位诊断')}</span><Toggle checked={phone.cutoutDbgOn} onchange={phone.toggleCutoutDbg} label={t('挖孔定位诊断')} /></span>
@@ -304,6 +305,44 @@
       <button class="r" type="button" onclick={phone.startCutoutCal}>
         <span class="r-main"><span class="r-tx">{t('校准挖孔位置')}</span>{@render chev()}</span>
       </button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet pPhonePolicy(pol)}
+  {@render ghead(t('叫停'))}
+  <div class="ig">
+    <div class="r">
+      <span class="r-main"><span class="r-tx">{t('音量下键叫停')}</span><Toggle checked={pol.estopKey} onchange={() => phone.setEstopKey(!pol.estopKey)} label={t('音量下键叫停')} /></span>
+    </div>
+    {#if pol.estopKey && !pol.keyFilter}
+      <button class="r" type="button" onclick={phone.grantAccessibility}>
+        <span class="r-main"><span class="r-tx">{t('打开无障碍设置')}</span>{@render chev()}</span>
+      </button>
+    {/if}
+  </div>
+  {#if pol.estopKey && !pol.keyFilter}{@render gfoot(t('需要在系统「无障碍」里把 Bridge 关闭再开启一次才生效。'))}{/if}
+
+  {@render ghead(t('可操作的 app'))}
+  <div class="ig">
+    {#each [{ value: 'all', label: t('不限制') }, { value: 'ask', label: t('按应用授权') }] as o (o.value)}
+      <button class="r" type="button" onclick={() => phone.setAppScope(o.value)}>
+        <span class="r-main"><span class="r-tx">{o.label}</span>{#if pol.appScope === o.value}{@render check()}{/if}</span>
+      </button>
+    {/each}
+  </div>
+
+  {#if pol.appScope === 'ask' && pol.allowed.length}
+    {@render ghead(t('始终允许'))}
+    <div class="ig">
+      {#each pol.allowed as a (a.pkg)}
+        <div class="r">
+          <span class="r-main">
+            <span class="r-tx">{a.label || a.pkg}{#if a.label && a.label !== a.pkg}<span class="r-sub">{a.pkg}</span>{/if}</span>
+            <span class="dv-minis"><button type="button" onclick={() => phone.removeAllowedApp(a.pkg)}>{t('移除')}</button></span>
+          </span>
+        </div>
+      {/each}
     </div>
   {/if}
 {/snippet}

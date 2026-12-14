@@ -12,8 +12,9 @@ process.env.BRIDGE_DATA_ROOT = mkdtempSync(path.join(os.tmpdir(), 'bridge-phonec
 const {
   modelFromUA, deviceIdFromReq, parseReady, resolveDevice, listDevices, requestPhoneControl,
   handleControlNext, handleControlResult, handleControlEvent, isControlOnline, abortAll, __resetForTest,
-  releaseLease, __ageForTest,
+  releaseLease, __ageForTest, usesIndex, renumbers, pushPhoneEvent, touchedDevices, ownerSeen,
 } = await import('./phone-control.mjs');
+const { _setReplyDepsForTest } = await import('./phone-reply.mjs');
 
 const FOLD_DALVIK = 'Dalvik/2.1.0 (Linux; U; Android 17; SM-F9760 Build/CP1A.260805.001)';
 const S_DALVIK = 'Dalvik/2.1.0 (Linux; U; Android 16; SM-S9370 Build/BP2A.250605.031)';
@@ -246,5 +247,196 @@ test('同一会话跨轮不被自己锁住：轮次结束放租约后，下一�
   // 没释放（进程崩在中途）也只锁 90 秒，且锁不住自己
   assert.ok(await send('sessA', 'key', { key: 'back', observe: 'none' }));
   await stop();
+  __resetForTest();
+});
+
+// —— 协议第 0、1、4、5 节：api 版本、命令带上是谁、新 op 的租约与编号归属、单向推送、话卡回复 ——
+// 记下每条命令完整内容的假手机；api 走长轮询 query。reply(op,args) 抛错 = 手机回 ok:false。
+function recPhone(devId, { api = 3, reply = () => ({ ok: 1 }), ua = FOLD_DALVIK } = {}) {
+  const cmds = [];
+  let stopped = false;
+  (async () => {
+    while (!stopped) {
+      const res = mkRes();
+      await handleControlNext(mkReq('/api/phone-control/next?wait=200&device=' + devId + (api ? '&api=' + api : ''), ua), res, { identify });
+      while (!res.ended) await new Promise((r) => setTimeout(r, 5));
+      if (res.status !== 200) continue;
+      const cmd = JSON.parse(res.body);
+      cmds.push(cmd);
+      let out;
+      try { out = { ok: true, result: await reply(cmd.op, cmd.args) }; } catch (e) { out = { ok: false, error: e.message }; }
+      await handleControlResult(mkReq('/api/phone-control/result?device=' + devId, ua, {}, { cmdId: cmd.cmdId, ...out }), mkRes(), { identify });
+    }
+  })();
+  return { cmds, stop: async () => { stopped = true; await new Promise((r) => setTimeout(r, 250)); } };
+}
+const sendTo = (devId, owner, op, args = {}, extra = {}) => requestPhoneControl({ genKey: 'admin', deviceId: 'd:' + devId, op, args, timeoutMs: 2000, owner, ...extra });
+
+test('api：长轮询带 api=3 记到设备上并在清单里带出；没带 = 2，换回旧 apk 立刻退回', async () => {
+  __resetForTest();
+  await handleControlNext(mkReq('/api/phone-control/next?device=newapk01&api=3', FOLD_DALVIK), mkRes(), { identify });
+  await handleControlNext(mkReq('/api/phone-control/next?device=oldapk01', S_DALVIK), mkRes(), { identify });
+  const by = Object.fromEntries(listDevices('admin').map((d) => [d.id, d.api]));
+  assert.deepEqual(by, { 'd:newapk01': 3, 'd:oldapk01': 2 });
+  await handleControlNext(mkReq('/api/phone-control/next?device=newapk01', FOLD_DALVIK), mkRes(), { identify });
+  assert.equal(listDevices('admin').find((d) => d.id === 'd:newapk01').api, 2);
+  __resetForTest();
+});
+
+test('_owner / _agent / _label 并进下发的 args；死循环护栏仍按原始 args 算签名', async () => {
+  __resetForTest();
+  const p = recPhone('who00001');
+  await tick(); await tick();
+  const longLabel = '「' + '很长的会话描述'.repeat(10) + '」';
+  await sendTo('who00001', 'sessWHO1', 'tap', { by: 'coord', x: 0.5, y: 0.5, observe: 'none' }, { agent: 'codex', ownerLabel: longLabel });
+  const a = p.cmds[0].args;
+  assert.equal(a._owner, 'sessWHO1');
+  assert.equal(a._agent, 'codex');
+  assert.equal([...a._label].length, 40, '_label 截到 40 字');
+  assert.equal(a.x, 0.5);
+  // 不带 owner 的旧调用方：不带 _owner
+  await sendTo('who00001', undefined, 'key', { key: 'back', observe: 'none' }, { agent: 'claude' });
+  assert.equal(p.cmds[1].args._owner, undefined);
+  assert.equal(p.cmds[1].args._agent, 'claude');
+  // 标签每次不同（轮次描述会变）也算同一个动作：连续第 16 次被拦
+  let blocked = null;
+  for (let i = 0; i < 16 && !blocked; i++) {
+    try { await sendTo('who00001', 'sessWHO1', 'key', { key: 'home', observe: 'none' }, { agent: 'claude', ownerLabel: 'L' + i }); }
+    catch (e) { blocked = e; }
+  }
+  assert.match(String(blocked && blocked.message), /疑似死循环/);
+  await p.stop();
+  __resetForTest();
+});
+
+test('新 op 的编号与画面归属：batch 里有按编号的步骤就算按编号；batch / wait_for 带回画面算刷新编号', () => {
+  assert.equal(usesIndex('batch', { steps: [{ op: 'tap', by: 'coord', x: 1, y: 1 }, { op: 'key', key: 'back' }] }), false);
+  assert.equal(usesIndex('batch', { steps: [{ op: 'key', key: 'back' }, { op: 'tap', by: 'index', index: 3 }] }), true);
+  assert.equal(usesIndex('batch', { steps: [{ op: 'element_action', index: 2, action: 'expand' }] }), true);
+  assert.equal(usesIndex('drag', { by: 'index', from: 1, to: 2 }), true);
+  assert.equal(usesIndex('drag', { by: 'coord', x1: 0, y1: 0, x2: 1, y2: 1 }), false);
+  assert.equal(usesIndex('pinch', { index: 4, scale: 2 }), true);
+  assert.equal(usesIndex('pinch', { scale: 2 }), false);
+  assert.equal(usesIndex('element_action', { index: 0, action: 'click' }), true);
+  assert.equal(usesIndex('wait_for', { text: 'x' }), false);
+  for (const op of ['batch', 'wait_for', 'drag', 'pinch', 'element_action']) {
+    assert.equal(renumbers(op, { observe: 'auto' }), true, op);
+    assert.equal(renumbers(op, { observe: 'none' }), false, op);
+  }
+  assert.equal(renumbers('say', { text: 'x' }), false);
+});
+
+test('新 op 的租约：wait_for 不抢租约也不算死循环；batch 是动作要拿租约；别人的读屏刷过编号时按编号的 batch 被拒', async () => {
+  __resetForTest();
+  const p = recPhone('lease0v3', { reply: (op) => (op === 'screen' ? { sig: 'S' + Math.random(), elements: [] } : { ok: 1 }) });
+  await tick(); await tick();
+  await sendTo('lease0v3', 'sessA', 'tap', { by: 'coord', x: 0.5, y: 0.5, observe: 'none' });
+  // 别的会话在用：wait_for 照样放行（只等画面），batch 被拦
+  assert.ok(await sendTo('lease0v3', 'sessB', 'wait_for', { text: '完成', observe: 'none' }));
+  await assert.rejects(sendTo('lease0v3', 'sessB', 'batch', { steps: [{ op: 'key', key: 'back' }], observe: 'none' }), /正被另一个会话/);
+  // 同一条件反复等不算死循环
+  for (let i = 0; i < 17; i++) await sendTo('lease0v3', 'sessA', 'wait_for', { text: '完成', observe: 'none' });
+  // 编号归属
+  await sendTo('lease0v3', 'sessB', 'screen');
+  await assert.rejects(sendTo('lease0v3', 'sessA', 'batch', { steps: [{ op: 'tap', by: 'index', index: 2 }], observe: 'none' }), /编号已被其他会话的读屏刷新/);
+  assert.ok(await sendTo('lease0v3', 'sessA', 'batch', { steps: [{ op: 'tap', by: 'coord', x: 0.2, y: 0.2 }], observe: 'none' }), '全是坐标的 batch 不看编号');
+  await p.stop();
+  __resetForTest();
+});
+
+test('这一轮动过哪台：拿租约时记下（带 agent 与标签），只读不算；releaseLease 清掉；ownerSeen 认这个账号发出去过的 owner', async () => {
+  __resetForTest();
+  const p = recPhone('touch001');
+  await tick(); await tick();
+  await sendTo('touch001', 'sessT', 'screen');
+  assert.deepEqual(touchedDevices('admin', 'sessT'), [], '只读不算动过');
+  await sendTo('touch001', 'sessT', 'tap', { by: 'coord', x: 0.5, y: 0.5, observe: 'none' }, { agent: 'agy', ownerLabel: '「查快递」（sessT）' });
+  assert.deepEqual(touchedDevices('admin', 'sessT'), [{ deviceId: 'd:touch001', agent: 'agy', label: '「查快递」（sessT）' }]);
+  assert.deepEqual(touchedDevices('other', 'sessT'), [], '按账号分开');
+  assert.equal(ownerSeen('admin', 'sessT'), true);
+  assert.equal(ownerSeen('other', 'sessT'), false);
+  releaseLease('sessT', 'admin');
+  assert.deepEqual(touchedDevices('admin', 'sessT'), []);
+  assert.equal(ownerSeen('admin', 'sessT'), true, '跨轮仍认得（lastUsed）');
+  await p.stop();
+  __resetForTest();
+});
+
+test('单向推送：排在动作后面按序下发、不占租约、不进护栏、带上是谁；旧 apk / 离线 / 手机报错都只回 false 不抛', async () => {
+  __resetForTest();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const p = recPhone('push0001', { reply: async (op) => { if (op === 'tap') await gate; if (op === 'shell') throw new Error('未知操作：shell'); return op === 'say' ? null : { ok: 1 }; } });
+  await tick(); await tick();
+  const tap = sendTo('push0001', 'sessP', 'tap', { by: 'coord', x: 0.5, y: 0.5, observe: 'none' });
+  const said = pushPhoneEvent({ genKey: 'admin', deviceId: 'd:push0001', op: 'say', args: { text: '好的', final: false }, owner: 'sessP', agent: 'claude', label: 'L' });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(p.cmds.map((c) => c.op), ['tap'], 'say 排在 tap 后面，tap 没回之前不发');
+  release();
+  await tap;
+  assert.equal(await said, true);
+  assert.deepEqual(p.cmds.map((c) => c.op), ['tap', 'say']);
+  assert.deepEqual(p.cmds[1].args, { text: '好的', final: false, _owner: 'sessP', _agent: 'claude', _label: 'L' });
+  // 不占租约：另一个会话照常动作
+  releaseLease('sessP', 'admin');
+  await pushPhoneEvent({ genKey: 'admin', deviceId: 'd:push0001', op: 'say', args: { text: 'x', final: true, state: 'done' }, owner: 'sessP' });
+  assert.equal(listDevices('admin')[0].lease, null);
+  assert.ok(await sendTo('push0001', 'sessQ', 'tap', { by: 'coord', x: 0.1, y: 0.1, observe: 'none' }));
+  // 手机报错 → false，不抛
+  assert.equal(await pushPhoneEvent({ genKey: 'admin', deviceId: 'd:push0001', op: 'shell', args: { event: 'release' } }), false);
+  // 不进护栏：推 100 条也不会把动作挡成「操作过于频繁」
+  await Promise.all(Array.from({ length: 100 }, (_, i) => pushPhoneEvent({ genKey: 'admin', deviceId: 'd:push0001', op: 'say', args: { text: 's' + i, final: false } })));
+  assert.ok(await sendTo('push0001', 'sessQ', 'key', { key: 'back', observe: 'none' }));
+  // 离线、没这台
+  assert.equal(await pushPhoneEvent({ genKey: 'admin', deviceId: 'd:ghost0001', op: 'say', args: { text: 'x' } }), false);
+  await p.stop();
+  // 旧 apk：一条都不发
+  const old = recPhone('oldpush1', { api: 0 });
+  await tick(); await tick();
+  assert.equal(await pushPhoneEvent({ genKey: 'admin', deviceId: 'd:oldpush1', op: 'say', args: { text: 'x' } }), false);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(old.cmds.length, 0);
+  await old.stop();
+  __resetForTest();
+});
+
+test('话卡回复：owner 属于这个账号才送进会话（插话 / 起新一轮交给 chat.send）；送不进去回 ok:false 与原因', async () => {
+  __resetForTest();
+  const sent = [];
+  let existsAnswer = false;
+  _setReplyDepsForTest({
+    send: async (ctx, args) => { sent.push({ key: ctx.key, args }); if (args.message === '炸') throw new Error('会话正被电脑上的 Claude 占着'); return { sessionId: args.sessionId, status: 'steered' }; },
+    exists: async () => existsAnswer,
+  });
+  const post = async (body) => {
+    const res = mkRes();
+    await handleControlEvent(mkReq('/api/phone-control/event?device=reply001', FOLD_DALVIK, {}, { type: 'reply', ...body }), res, { identify });
+    return JSON.parse(res.body);
+  };
+  try {
+    // 这个账号的命令带出去过的 owner：直接送
+    const p = recPhone('reply001');
+    await tick(); await tick();
+    await sendTo('reply001', 'sess-reply-0001', 'tap', { by: 'coord', x: 0.5, y: 0.5, observe: 'none' }, { agent: 'codex' });
+    await p.stop();
+    assert.deepEqual(await post({ owner: 'sess-reply-0001', agent: 'codex', text: '  换成明天  ' }), { ok: true, sessionId: 'sess-reply-0001', status: 'steered' });
+    assert.deepEqual(sent[0], { key: 'admin', args: { agent: 'codex', sessionId: 'sess-reply-0001', message: '换成明天', whenBusy: 'steer' } });
+    // Claude 不带 agent 参数（chat.send 缺省就是 Claude）
+    await post({ owner: 'sess-reply-0001', agent: 'claude', text: '好' });
+    assert.equal(sent[1].args.agent, undefined);
+    // 没见过的 owner：问那一家；没有 → 拒，不发
+    const n = sent.length;
+    const no = await post({ owner: 'someone-elses-01', agent: 'claude', text: '好' });
+    assert.equal(no.ok, false);
+    assert.match(no.error, /不存在|不属于/);
+    assert.equal(sent.length, n);
+    existsAnswer = true;
+    assert.equal((await post({ owner: 'someone-elses-01', agent: 'claude', text: '好' })).ok, true, '那一家确认有这个会话就送');
+    // 连接器、空文字、坏 owner、发送失败
+    assert.match((await post({ owner: 'connector-abc', agent: 'connector', text: '好' })).error, /连接器/);
+    assert.match((await post({ owner: 'sess-reply-0001', agent: 'claude', text: '   ' })).error, /空/);
+    assert.match((await post({ owner: '../x', agent: 'claude', text: '好' })).error, /会话标识/);
+    assert.deepEqual(await post({ owner: 'sess-reply-0001', agent: 'claude', text: '炸' }), { ok: false, error: '会话正被电脑上的 Claude 占着' });
+  } finally { _setReplyDepsForTest(null); }
   __resetForTest();
 });

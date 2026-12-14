@@ -169,6 +169,10 @@ export default {
   '最近的分派': 'Recent dispatches',
   '在跑 {n} 个任务': '{n} running',
   '在跑 {n}': '{n} running',
+  '在跑 {n} 个任务 · {m} 个子 agent': '{n} running · {m} subagents',
+  '在跑 {m} 个子 agent': '{m} subagents running',
+  '子 agent {n}：{list}': '{n} subagents: {list}',
+  '等待中': 'Waiting',
   '对话 {id}': 'Conversation {id}',
   '{name}的子 agent': 'Subagent of {name}',
   '任务跑到一半、所在的号快用满或撞墙时，在两步之间把它换到别的号，对话不中断':

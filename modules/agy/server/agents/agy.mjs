@@ -48,6 +48,7 @@ import { makeAgyPermissionPolicy } from '../plugin-permission.mjs';
 import { agyMemoryTurnStart, noteAgyToolWrite } from '../collab-memory.mjs';
 import { resolveContinueTarget, resolveNewTarget, collectExtraDirs, wantsStandalone, turnWorkDir } from './agy/work-dir.mjs';
 import { takeSpareStandaloneDir, awaitPendingSpare } from '../spare.mjs';
+import { phoneSayTap } from '@bridge/core/runtime/phone-say.mjs';
 
 export { extractDeliverablePaths, agyGenKey, buildPromptBlocks };
 
@@ -270,7 +271,8 @@ export async function runAgyChat(req, res, {
 
   setCurrentGen(genKey, gen);
   if (res) genSubscribe(gen, res);
-  const send = (obj) => genEmit(gen, obj);
+  // phoneSayTap：这一轮动过手机时把 agy 说的话推到那台手机上，轮末放租约（核心 runtime/phone-say.mjs）
+  const send = (obj) => { genEmit(gen, obj); phoneSayTap(ctx?.key || 'admin', gen.sessionId, obj); };
   const hb = startMultiHeartbeat(gen.subscribers);
 
   const settings = loadAgySettings(ctx?.agyDir);

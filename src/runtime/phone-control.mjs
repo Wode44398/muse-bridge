@@ -27,6 +27,10 @@
 //     刷的、或别人还有会刷新编号的命令排在前面，就拒绝并要求先 phone_screen——screen 虽豁免租约也点不乱。
 //   · 轮次结束 releaseLease 立即释放；急停清掉那台的租约。不带 owner 的调用保持旧行为。
 //   · 跨轮记住「这个会话上次操作的是哪台」（lastUsed）：接口代发、没有发起设备的轮，多台在线时沿用它。
+//
+// 每条下发的命令把 _owner / _agent / _label 并进 args（手机据此画是哪一家、把「本会话允许」记在谁头上、回复发回哪个会话）；
+// 护栏签名、审计、编号归属仍按调用方给的原始 args 算，不让这三项把同一动作算成不同签名。
+// 拿到租约时记下「这一轮这个会话动过哪台」（touched），模型的话（phone-say.mjs）只推给这些设备；releaseLease 清掉。
 
 import { readBody } from './body.mjs';
 import { contextFor } from './identity.mjs';
@@ -44,6 +48,8 @@ import { notePhoneClient } from './client-origins.mjs';
 const accounts = new Map();
 // genKey \0 owner -> { deviceId, at }：会话跨轮记住上次操作的设备
 const lastUsed = new Map();
+// genKey \0 owner -> Map<deviceId, { agent, label }>：这一轮拿过租约的设备（轮次结束 releaseLease 清）
+const touched = new Map();
 
 const RESULT_MAX_BYTES = 6 * 1024 * 1024;   // result body 上限（观察结果带截图 base64）
 const ONLINE_WINDOW_MS = 40_000;            // 最近一次长轮询在此窗口内 = 在线（长轮询挂 ~25s，留余量）
@@ -52,27 +58,36 @@ const MAX_WAIT_MS = 30_000;                 // 单次长轮询服务端最长挂
 // 护栏（设计文档 §5）：防 Claude 失控猛点 / 陷死循环。按设备计。
 const RATE_MAX = 90, RATE_WINDOW_MS = 60_000;
 const LOOP_MAX = 15;
-const LOOP_EXEMPT = new Set(['screen', 'wait', 'scroll', 'swipe', 'ping', 'status']);
+// wait_for 等的是画面变化，同一条件反复等是正常用法，不算死循环
+const LOOP_EXEMPT = new Set(['screen', 'wait', 'wait_for', 'scroll', 'swipe', 'ping', 'status']);
 
 // 租约：最近一次动作后多久没动静就自动过期（太长会让用户自己开的两个会话互相干等）；只读命令不抢租约。
+// say / shell 是推给外壳的单向事件，不动画面，也不该把别的会话挡在门外。
 const LEASE_TTL_MS = 90_000;
-const LEASE_EXEMPT = new Set(['status', 'ping', 'screen', 'wait']);
+const LEASE_EXEMPT = new Set(['status', 'ping', 'screen', 'wait', 'wait_for', 'say', 'shell']);
 // 跨轮沿用上次那台的有效期：过了就只在报错里提示，不再自动选。
 const LAST_USED_TTL_MS = 60 * 60_000;
 // 会刷新手机端编号表的命令：screen 必刷；动作类带回画面（observe≠none / 旧 PC 的 withScreen）时也刷。
-const OBSERVING_OPS = new Set(['tap', 'long_press', 'swipe', 'scroll', 'input', 'key', 'open_app', 'open_url', 'open_settings', 'share']);
-function renumbers(op, args) {
+const OBSERVING_OPS = new Set([
+  'tap', 'long_press', 'swipe', 'scroll', 'input', 'key', 'open_app', 'open_url', 'open_settings', 'share',
+  'drag', 'pinch', 'element_action', 'wait_for', 'batch',
+]);
+export function renumbers(op, args) {
   if (op === 'screen') return true;
   if (!OBSERVING_OPS.has(op)) return false;
   const a = args || {};
   return a.observe != null ? a.observe !== 'none' : !!a.withScreen;
 }
-// 按编号操作的命令（编号只对最近一次画面有效）
-function usesIndex(op, args) {
+// 按编号操作的命令（编号只对最近一次画面有效）。batch 里按编号的步骤用的是 batch 之前那次观察的编号，所以有一步就算。
+export function usesIndex(op, args) {
   const a = args || {};
   if (op === 'tap' || op === 'long_press') return (a.by || 'index') === 'index';
   if (op === 'input') return a.by === 'index';
   if (op === 'scroll') return a.index != null && Number(a.index) >= 0;
+  if (op === 'drag') return a.by === 'index';
+  if (op === 'pinch') return a.index != null && Number(a.index) >= 0;
+  if (op === 'element_action') return true;
+  if (op === 'batch') return Array.isArray(a.steps) && a.steps.some((s) => s && typeof s === 'object' && s.op !== 'batch' && usesIndex(s.op, s));
   return false;
 }
 const pendingCmds = (d) => [...d.inflight.values(), ...d.queue];
@@ -124,7 +139,7 @@ function dev(genKey, id) {
   if (!d) {
     d = {
       id, name: '', model: id.startsWith('m:') ? id.slice(2) : '', android: '', appCode: 0, legacy: !id.startsWith('d:'),
-      ready: null, readyAt: 0,
+      api: 2, ready: null, readyAt: 0,
       queue: [], waiter: null, inflight: new Map(), lastPoll: 0, recentTs: [], lastSig: null, lastSigCount: 0,
       lease: null, obsOwner: null,
     };
@@ -183,7 +198,7 @@ export function listDevices(genKey, { includeOffline = false } = {}) {
     .sort((x, y) => y.lastPoll - x.lastPoll)
     .map((d) => ({
       id: d.id, handle: deviceHandle(d), label: deviceLabel(d), name: d.name, model: d.model, android: d.android,
-      appCode: d.appCode, legacy: d.legacy, online: isOnline(d), lastPoll: d.lastPoll,
+      appCode: d.appCode, api: d.api || 2, legacy: d.legacy, online: isOnline(d), lastPoll: d.lastPoll,
       ready: d.ready, readyAgoMs: d.readyAt ? now - d.readyAt : null,
       lease: leaseLive(d, d.lease) ? { owner: d.lease.owner, label: d.lease.label, agoMs: now - d.lease.at } : null,
     }));
@@ -262,7 +277,7 @@ function sendNext(d, res) {
   d.inflight.set(cmd.cmdId, cmd);
   try {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ cmdId: cmd.cmdId, op: cmd.op, args: cmd.args }));
+    res.end(JSON.stringify({ cmdId: cmd.cmdId, op: cmd.op, args: cmd.wire || cmd.args }));
   } catch {
     d.inflight.delete(cmd.cmdId);
     d.queue.unshift(cmd);
@@ -278,10 +293,11 @@ function deliver(d) {
 /**
  * 向某账号的某台手机下发一条操控命令，等回传。
  * @param {object} o genKey / deviceId（缺省时按 resolveDevice 规则挑：唯一在线那台，多台则报错）/ op / args / timeoutMs /
- *   owner（发起方会话 id：拿租约、记编号归属；不给 = 旧行为）/ ownerLabel（租约被别人撞上时给对方看的会话描述）
+ *   owner（发起方会话 id：拿租约、记编号归属；不给 = 旧行为）/ ownerLabel（租约被别人撞上时给对方看的会话描述）/
+ *   agent（claude / codex / agy / connector：手机按它画是哪一家）
  * @returns {Promise<any>} 手机回传 result（ok=false → reject 带 error）
  */
-export function requestPhoneControl({ genKey = 'admin', deviceId, op, args = {}, timeoutMs = 15_000, owner, ownerLabel } = {}) {
+export function requestPhoneControl({ genKey = 'admin', deviceId, op, args = {}, timeoutMs = 15_000, owner, ownerLabel, agent } = {}) {
   return new Promise((resolve, reject) => {
     let d;
     if (deviceId) {
@@ -314,8 +330,10 @@ export function requestPhoneControl({ genKey = 'admin', deviceId, op, args = {},
     const blocked = guard(d, op, args);
     if (blocked) { audit(genKey, d.id, op, args, false, blocked); reject(new Error(blocked)); return; }
     if (who) {
-      if (!LEASE_EXEMPT.has(op)) d.lease = { owner: who, label: ownerLabel || (d.lease && d.lease.owner === who ? d.lease.label : ''), at: Date.now() };
-      else if (d.lease && d.lease.owner === who) d.lease.at = Date.now();
+      if (!LEASE_EXEMPT.has(op)) {
+        d.lease = { owner: who, label: ownerLabel || (d.lease && d.lease.owner === who ? d.lease.label : ''), at: Date.now() };
+        noteTouched(genKey, who, d.id, agent, d.lease.label);
+      } else if (d.lease && d.lease.owner === who) d.lease.at = Date.now();
       if (op !== 'status' && op !== 'ping') {
         // 一个会话一条，常驻进程里会越攒越多：攒多了顺手清掉早已过期（只剩提示价值也过了一天）的
         if (lastUsed.size > 500) for (const [k, v] of lastUsed) if (Date.now() - v.at > 24 * 60 * 60_000) lastUsed.delete(k);
@@ -334,7 +352,7 @@ export function requestPhoneControl({ genKey = 'admin', deviceId, op, args = {},
     // 审计以【手机回传的结论】为准：输入等动作回读没对上（verified:false）的单独记下，不再一律记成功。
     const verdict = (r) => (r && typeof r === 'object' && r.verified === false ? { verified: false } : null);
     const cmd = {
-      cmdId, op, args, owner: who,
+      cmdId, op, args, owner: who, wire: withWho(args, who, agent, ownerLabel),
       resolve: (r) => {
         if (done) return;
         done = true; cleanup();
@@ -362,15 +380,79 @@ export function abortAll(genKey, reason = '已中止', deviceId) {
   }
 }
 
-/** 放掉某个会话持有的设备租约（轮次结束时调；genKey 缺省 = 所有账号）。返回放掉了几台。 */
+/** 放掉某个会话持有的设备租约（轮次结束时调；genKey 缺省 = 所有账号）。返回放掉了几台。「这一轮动过哪台」一并清掉。 */
 export function releaseLease(owner, genKey) {
   if (!owner) return 0;
   let n = 0;
   for (const [k, a] of accounts) {
     if (genKey && k !== genKey) continue;
+    touched.delete(usedKey(k, String(owner)));
     for (const d of a.values()) if (d.lease && d.lease.owner === String(owner)) { d.lease = null; n++; }
   }
   return n;
+}
+
+// —— 命令带上「是谁」与「这一轮动过哪台」——
+const LABEL_MAX = 40;
+function withWho(args, who, agent, label) {
+  const extra = {};
+  if (who) extra._owner = who;
+  if (agent) extra._agent = String(agent);
+  const l = String(label || '').trim();
+  if (l) extra._label = [...l].length > LABEL_MAX ? [...l].slice(0, LABEL_MAX).join('') : l;
+  return Object.keys(extra).length ? { ...(args || {}), ...extra } : (args || {});
+}
+function noteTouched(genKey, owner, deviceId, agent, label) {
+  const k = usedKey(genKey, owner);
+  let m = touched.get(k);
+  if (!m) {
+    // 轮次结束本该 releaseLease 清掉；进程里漏清的（崩在中途的轮）攒多了按最老的先丢
+    if (touched.size > 500) touched.delete(touched.keys().next().value);
+    m = new Map(); touched.set(k, m);
+  }
+  const prev = m.get(deviceId);
+  m.set(deviceId, { agent: agent ? String(agent) : (prev && prev.agent) || '', label: label || (prev && prev.label) || '' });
+}
+/** 这个账号的命令带出去过这个 owner（手机回复时据此确认会话属于这个账号）。 */
+export function ownerSeen(genKey, owner) {
+  if (!owner) return false;
+  const k = usedKey(genKey, String(owner));
+  return lastUsed.has(k) || touched.has(k);
+}
+/** 这一轮这个会话拿过租约的设备：[{ deviceId, agent, label }]。 */
+export function touchedDevices(genKey, owner) {
+  const m = owner ? touched.get(usedKey(genKey, String(owner))) : null;
+  return m ? [...m].map(([deviceId, v]) => ({ deviceId, ...v })) : [];
+}
+
+const PUSH_TIMEOUT_MS = 10_000;
+/**
+ * 往某台手机推一条单向事件（say / shell）：走同一条设备队列保证和动作的先后，但不拿租约、不进护栏、不记审计，
+ * 失败（离线、旧 apk、超时、手机回错误）一律吞掉。只推给 api >= 3 的设备（旧 apk 不认识这些 op）。
+ * @returns {Promise<boolean>} 手机确认收下 = true
+ */
+export function pushPhoneEvent({ genKey = 'admin', deviceId, op, args = {}, owner, agent, label } = {}) {
+  const d = accounts.get(genKey)?.get(deviceId);
+  if (!d || !isOnline(d) || (d.api || 2) < 3) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const cmdId = 'pc-' + randomBytes(6).toString('hex');
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(cmd.timer);
+      d.inflight.delete(cmdId);
+      const i = d.queue.indexOf(cmd); if (i >= 0) d.queue.splice(i, 1);
+      resolve(ok);
+    };
+    const cmd = {
+      cmdId, op, args, owner: '', wire: withWho(args, owner ? String(owner) : '', agent, label),
+      resolve: () => finish(true), reject: () => finish(false),
+      timer: setTimeout(() => finish(false), PUSH_TIMEOUT_MS),
+    };
+    d.queue.push(cmd);
+    deliver(d);
+  });
 }
 
 function clampWait(req) {
@@ -390,6 +472,9 @@ function absorbDeviceInfo(d, req) {
   if (s('android', 12)) d.android = s('android', 12);
   const code = parseInt(q.get('code') || '', 10);
   if (Number.isFinite(code) && code > 0) d.appCode = code;
+  // 协议版本：每次长轮询都按这次报的算（换装旧 apk 要立刻退回 2），没带 = 2
+  const api = parseInt(q.get('api') || '', 10);
+  d.api = Number.isFinite(api) && api > 0 ? api : 2;
   const ready = parseReady(q.get('r'));
   if (ready) { d.ready = ready; d.readyAt = Date.now(); }
   if (!d.android) { const m = String(req.headers['user-agent'] || '').match(/Android ([\d.]+)/); if (m) d.android = m[1]; }
@@ -449,7 +534,7 @@ export async function handleControlStatus(req, res, { identify }) {
   res.end(JSON.stringify(controlStatus(contextFor(id).key)));
 }
 
-// POST /api/phone-control/preheat —— 把 Claude「挂载」进悬浮胶囊时调：只把经验库预读进内存，不起 query。
+// POST /api/phone-control/preheat —— 把 Claude「挂载」到手机的悬浮外壳上时调：只把经验库预读进内存，不起 query。
 export async function handleControlPreheat(req, res, { identify }) {
   const id = identify(req);
   if (!id || (id.kind !== 'admin' && id.kind !== 'user')) { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('unauthorized'); return; }
@@ -460,13 +545,23 @@ export async function handleControlPreheat(req, res, { identify }) {
   res.end(JSON.stringify({ ok: true, apps, ...controlStatus(genKey) }));
 }
 
-// POST /api/phone-control/event —— 手机推异步事件（急停 → 中止【这台】在途命令；崩溃上报）。
+// POST /api/phone-control/event —— 手机推异步事件（急停 → 中止【这台】在途命令；崩溃上报；话卡上的回复 → 送进那个会话）。
 export async function handleControlEvent(req, res, { identify }) {
   const id = identify(req);
   if (!id || (id.kind !== 'admin' && id.kind !== 'user')) { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('unauthorized'); return; }
-  const genKey = contextFor(id).key;
+  const ctx = contextFor(id);
+  const genKey = ctx.key;
   const deviceId = deviceIdFromReq(req);
   let body; try { body = JSON.parse(await readBody(req, 128 * 1024)); } catch { body = {}; }
+  if (body && body.type === 'reply') {
+    // 按需载入：回复要经 agent 接口发消息，那一串依赖不该在通道模块加载时就拉进来（也避开循环引用）
+    let out;
+    try { out = await (await import('./phone-reply.mjs')).routePhoneReply(ctx, body); }
+    catch (e) { out = { ok: false, error: String(e?.message || e).slice(0, 200) }; }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(out));
+    return;
+  }
   if (body && (body.type === 'estop' || body.type === 'stop')) {
     // 认不出是哪台（'legacy'）时宁可全停；认得出只停这一台，另一台上正在做的事不受牵连。
     abortAll(genKey, '用户在手机上点了急停（或关闭了操控）', deviceId === 'legacy' ? undefined : deviceId);
@@ -489,6 +584,7 @@ export function __resetForTest() {
   for (const a of accounts.values()) for (const d of a.values()) if (d.waiter) { try { clearTimeout(d.waiter.timer); } catch {} }
   accounts.clear();
   lastUsed.clear();
+  touched.clear();
 }
 // 测试钩子：把某账号的租约与「上次用的设备」往回拨 ms（测过期，不用真等）。
 export function __ageForTest(genKey, ms) {

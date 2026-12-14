@@ -144,7 +144,7 @@ export default {
   'Bridge 输入法': 'Bridge Keyboard',
   '已启用：操控时自动切过去、用完切回': 'Enabled. Switches in automatically during control, then back when done.',
   '未启用：勾选后 Claude 才能在微信等 app 里打字': 'Not enabled. Enable it so Claude can type in apps like WeChat.',
-  '悬浮外壳': 'Floating capsule',
+  '悬浮外壳': 'Floating shell',
   '悬浮外壳 · Agent 模式': 'Floating capsule · Agent mode',
   '已悬浮：单击切状态、下拉输入、上拉退出': 'Floating. Tap to switch state, swipe down to type, swipe up to exit.',
   '纯黑胶囊浮在任意 app 之上；第一次打开会引导授权': 'A black capsule that floats over any app. You’ll be guided through permissions the first time.',

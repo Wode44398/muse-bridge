@@ -19,7 +19,7 @@
   import Toggle from '../../ios27/Toggle.svelte';
   import { ACCESS, MODES, accessLocked, dimReady, extOk as dmExtOk, ds, errOf, exportDiag, feed, hasCap, loadDimensio, mcpLine, memLine, memoryOk, openInDimensio, prefChanged, prefGroupLabel, prefGroups, prefItems, prefLabel, prefOptions, prefValueLabel, removeRule, rulesOf, sessionTitle, setAccess, setFeedDetail, setMode, setPref, skillLine, versionLine } from '../../../lib/dimensioSettings.svelte.js';
   import { S as CS, changed, label as csLabel, options as csOptions, resetVal, setVal, val, valueLabel, visible } from '../../../lib/claudeSettingsView.js';
-  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, savePolicy, setRouter, smartRouting, usageTone, visibleClaudeAccounts, whyText } from '../../../lib/agentSettings.svelte.js';
+  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runRowSub, runRowTitle, runningText, savePolicy, setRouter, smartRouting, usageTone, visibleClaudeAccounts, whyText } from '../../../lib/agentSettings.svelte.js';
   import { cs } from '../../../lib/claudeSettings.svelte.js';
   import { hubSummaryText } from '../../../lib/modelHub.svelte.js';
   import { loadPage, resolvedPage } from '../../../modules/pages.js';
@@ -105,7 +105,7 @@
                 {#if planPill(u?.plan)}<span class="pill">{planPill(u.plan)}</span>{/if}
                 <!-- 冻结的号只标冻结；智能分派下没有「全局在用的号」：标这个号上在跑几个任务 -->
                 {#if isFrozenNow(a)}<FrozenTag acc={a} skin="ios" />
-                {:else if smartRouting()}{#if runningOn(a.id)}<span class="cur">{t('在跑 {n} 个任务', { n: runningOn(a.id) })}</span>{/if}{:else if a.active}<span class="cur">{t('使用中')}</span>{/if}
+                {:else if smartRouting()}{#if runningText(a.id)}<span class="cur">{runningText(a.id)}</span>{/if}{:else if a.active}<span class="cur">{t('使用中')}</span>{/if}
                 {#if ags.resetsOk && resetsLeft(ags.resets[a.id]) > 0}<span class="pill">{t('重置卡 {n}', { n: resetsLeft(ags.resets[a.id]) })}</span>{/if}
               </span>
               <span class="mini">
@@ -155,6 +155,14 @@
         </div>
       {/if}
     </div>
+    {#if pool.routerOn && smartRouting() && ags.router.dispatch?.running?.length}
+      {@render ghead(t('在跑'))}
+      <div class="ig">
+        {#each ags.router.dispatch.running as r (r.sid)}
+          <div class="r"><span class="r-main"><span class="r-tx">{runRowTitle(r)}<span class="r-sub">{runRowSub(r, (rid, fb) => accLabel(pool.acctById(rid)?.label || fb))}</span></span></span></div>
+        {/each}
+      </div>
+    {/if}
     {#if pool.routerOn && ags.router.log?.length}
       {@render ghead(smartRouting() ? t('最近的分派') : t('最近的自动切换'))}
       <div class="ig">
@@ -427,7 +435,7 @@
     <div class="hero">
       <span class="av big" aria-hidden="true">{(accLabel(a.label) || '?').trim().charAt(0).toUpperCase()}</span>
       <div class="hero-name" class:cjk={hasCjk(accLabel(a.label))}>{accLabel(a.label)}</div>
-      <div class="hero-sub">{isFrozenNow(a) ? frozenShort(a) : smartRouting() ? (runningOn(a.id) ? t('在跑 {n} 个任务', { n: runningOn(a.id) }) : t('空闲')) : a.active ? t('当前在用') : t('待用')}{planPill(u?.plan) ? ' · ' + planPill(u.plan) : ''}</div>
+      <div class="hero-sub">{isFrozenNow(a) ? frozenShort(a) : smartRouting() ? (runningText(a.id) || t('空闲')) : a.active ? t('当前在用') : t('待用')}{planPill(u?.plan) ? ' · ' + planPill(u.plan) : ''}</div>
     </div>
     {@render ghead(t('用量'))}
     <div class="ig usage">

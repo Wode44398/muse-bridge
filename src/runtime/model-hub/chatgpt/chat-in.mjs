@@ -1,6 +1,14 @@
-// Chat Completions 请求 → 订阅通道收的 Responses 请求。
-// 规矩（preview-limitations）：store:false、stream:true；input 带全部上下文；system 角色的条目会被拒，开头的系统提示放 instructions，
-// 中途的系统消息改成 developer；max_output_tokens、temperature、top_p 这些字段一律不带。
+// Chat Completions 请求 → 订阅通道收的 Responses 请求（官方 API 的 Pro 推理模式 pro-mode.mjs 也借它翻译）。
+// 规矩（preview-limitations）：store:false、stream:true；input 带全部上下文；system 角色的条目会被拒，中途的系统消息改成 developer；
+// 开头的系统提示：订阅通道放 input 最前面的 developer 消息（systemIn:'developer'，原因见下），官方 API 照旧放 instructions；
+// max_output_tokens、temperature、top_p 这些字段一律不带。
+//
+// 提示缓存（12-14 issue #19–#23，本机直连订阅通道四组对照复测）：要命中必须同时满足两条——
+//   ① 请求头带 session_id（upstream.mjs 的 post() 用 prompt_cache_key 填）：不带的话上游给每个请求随机分一个缓存键，请求体里的
+//      prompt_cache_key 不认；
+//   ② 系统提示不放 instructions：放那里的话只有 input 一字不差才命中，对话多一条就整段 cached_tokens=0；放 input 最前面的 developer
+//      消息里就在可复用的前缀内（工具定义也在）。
+// 两条只改一条照样是 0；两条都改，逐步增长的 agent 对话从第二步起命中 98% 以上。
 import { createHash } from 'node:crypto';
 
 const textOf = (c) => (typeof c === 'string' ? c
@@ -54,17 +62,28 @@ function textFormat(rf) {
 }
 
 /** 同一段对话每轮都给同一个 prompt_cache_key（上游按它把请求送到同一批缓存上）：型号 + 系统提示 + 第一条用户消息。 */
-function cacheKey(model, instructions, input) {
-  const first = input.find((x) => x.type === 'message' && x.role === 'user');
-  const h = createHash('sha256').update(`${model}\n${instructions.slice(0, 8000)}\n${JSON.stringify(first?.content || '').slice(0, 4000)}`).digest('hex');
+export function cacheKey(model, instructions, input) {
+  const first = (Array.isArray(input) ? input : []).find((x) => x && x.type === 'message' && x.role === 'user');
+  const h = createHash('sha256').update(`${model}\n${String(instructions || '').slice(0, 8000)}\n${JSON.stringify(first?.content || '').slice(0, 4000)}`).digest('hex');
   return `bridge-${h.slice(0, 32)}`;
 }
 
+/** 客户端自带的缓存键：它还要原样当 session_id 请求头发出去，只收可见 ASCII、64 个字以内；别的形状换成它的哈希。 */
+export function safeCacheKey(k) {
+  if (typeof k !== 'string' || !k) return '';
+  if (/^[\x21-\x7e]{1,64}$/.test(k)) return k;
+  return `bridge-${createHash('sha256').update(k).digest('hex').slice(0, 32)}`;
+}
+
+/** 系统提示 → input 最前面的 developer 消息（不放 instructions：那里不在可复用的缓存前缀里，见文件头）。 */
+export const developerMessage = (text) => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] });
+
 /**
- * chat = Chat Completions 请求体；recall({ callIds, text }) → 代存的推理条目 | null（不给 = 不回放）。
+ * chat = Chat Completions 请求体；recall({ callIds, text }) → 代存的推理条目 | null（不给 = 不回放）；
+ * systemIn = 开头的系统提示放哪：'instructions'（默认，官方 API）| 'developer'（订阅通道，见文件头）。
  * 返回 Responses 请求体（总是 stream:true、store:false）。
  */
-export function chatToResponses(chat, { recall = null } = {}) {
+export function chatToResponses(chat, { recall = null, systemIn = 'instructions' } = {}) {
   const c = chat && typeof chat === 'object' ? chat : {};
   const instructions = [];
   const input = [];
@@ -100,8 +119,9 @@ export function chatToResponses(chat, { recall = null } = {}) {
   }
   const model = String(c.model || '');
   const ins = instructions.join('\n\n');
-  const out = { model, input, store: false, stream: true, include: ['reasoning.encrypted_content'] };
-  if (ins) out.instructions = ins;
+  const lead = ins && systemIn === 'developer';
+  const out = { model, input: lead ? [developerMessage(ins), ...input] : input, store: false, stream: true, include: ['reasoning.encrypted_content'] };
+  if (ins && !lead) out.instructions = ins;
   const tools = (Array.isArray(c.tools) ? c.tools : []).filter((t) => t && t.type === 'function' && t.function?.name).map((t) => ({
     type: 'function', name: String(t.function.name), description: String(t.function.description || ''),
     parameters: t.function.parameters && typeof t.function.parameters === 'object' ? t.function.parameters : { type: 'object', properties: {} },
@@ -119,6 +139,6 @@ export function chatToResponses(chat, { recall = null } = {}) {
   const fmt = textFormat(c.response_format);
   const verbosity = typeof c.verbosity === 'string' ? c.verbosity : '';
   if (fmt || verbosity) out.text = { ...(fmt ? { format: fmt } : {}), ...(verbosity ? { verbosity } : {}) };
-  out.prompt_cache_key = typeof c.prompt_cache_key === 'string' && c.prompt_cache_key ? c.prompt_cache_key.slice(0, 64) : cacheKey(model, ins, input);
+  out.prompt_cache_key = safeCacheKey(c.prompt_cache_key) || cacheKey(model, ins, input);
   return out;
 }

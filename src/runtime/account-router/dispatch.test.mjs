@@ -120,6 +120,27 @@ test('状态视图：每个号在跑几个任务、最近的分派', () => {
   assert.equal(st.log[0].label, '帮我改个按钮');
 });
 
+test('状态视图：工作流开跑后主线程只在等，会话仍算在跑，子 agent 挂在会话下、各带自己的号', () => {
+  const { d } = setup({ limits: { a: fresh(), b: fresh(), c: fresh() } });
+  d.setLabel('s1', '跑个工作流');
+  const m = d.pick({ sid: 's1', model: 'claude-opus-5-5' });
+  run(d, m);
+  m.task.lastAt = Date.now() - IDLE_GAP - 1000;   // 主线程等结果，不再发请求
+  const subs = [d.pick({ sid: 's1', agent: 'w1', model: 'claude-opus-5-5' }), d.pick({ sid: 's1', agent: 'w2', model: 'claude-haiku-5-5' })];
+  for (const r of subs) d.begin(r.task);
+  const st = d.status();
+  assert.equal(st.running.length, 1);
+  const row = st.running[0];
+  assert.equal(row.label, '跑个工作流');
+  assert.equal(row.idle, true);
+  assert.equal(row.acct, m.acct);
+  assert.deepEqual(row.subs.map((s) => s.agent).sort(), ['w1', 'w2']);
+  for (const s of row.subs) assert.equal(s.acct, subs.find((r) => r.task.agent === s.agent).acct);
+  assert.equal(st.accounts[m.acct].tasks, 0);
+  assert.equal(st.accounts[m.acct].waiting, 1);
+  assert.equal(Object.values(st.accounts).reduce((n, a) => n + a.subs, 0), 2);
+});
+
 test('原号被冻结：段中、没开无缝换号也在下一个请求换走，记成从它换走', () => {
   const all = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
   let frozen = new Set();

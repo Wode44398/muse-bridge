@@ -18,7 +18,7 @@
   import { isFrozenNow } from '../../lib/poolFreeze.svelte.js';
   import { loadPage } from '../../modules/pages.js';
   import { S as CS, changed, label as csLabel, options as csOptions, resetVal, setVal, val, valueLabel, visible } from '../../lib/claudeSettingsView.js';
-  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runningOn, setRouter, smartRouting, usageTone, visibleClaudeAccounts, whyText } from '../../lib/agentSettings.svelte.js';
+  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runRowSub, runRowTitle, runningText, setRouter, smartRouting, usageTone, visibleClaudeAccounts, whyText } from '../../lib/agentSettings.svelte.js';
   import { cs } from '../../lib/claudeSettings.svelte.js';
   import { pluginOn, prefs, savePrefs } from '../../lib/state.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
@@ -97,7 +97,7 @@
                 <!-- 冻结的号：只标冻结（它不接新请求，也就没有「使用中」「在跑」可言） -->
                 {#if frz}<FrozenTag {acc} />
                 <!-- 智能分派下没有「全局在用的号」：标这个号上在跑几个任务 -->
-                {:else if smartRouting()}{#if runningOn(acc.id)}<span class="cur">{t('在跑 {n} 个任务', { n: runningOn(acc.id) })}</span>{/if}{:else if acc.active}<span class="cur">{t('使用中')}</span>{/if}
+                {:else if smartRouting()}{#if runningText(acc.id)}<span class="cur">{runningText(acc.id)}</span>{/if}{:else if acc.active}<span class="cur">{t('使用中')}</span>{/if}
                 <!-- 重置卡：服务端有这项能力才出现；读到有可用的卡就带上张数 -->
                 {#if ags.resetsOk}
                   {@const n = resetsLeft(ags.resets[acc.id])}
@@ -155,6 +155,14 @@
       {/if}
     {/if}
   </DGroup>
+  {#if ags.poolOk && ag.routerOn && smartRouting() && ags.router.dispatch?.running?.length}
+    <!-- 在跑：每个对话的主线程在哪个号，子 agent（含工作流里的每个 agent）按号 × 模型分组计数 -->
+    <DGroup label={t('在跑')}>
+      {#each ags.router.dispatch.running as r (r.sid)}
+        <DRow title={runRowTitle(r)} sub={runRowSub(r, (rid, fb) => accLabel(ag.acctById(rid)?.label || fb))} />
+      {/each}
+    </DGroup>
+  {/if}
   {#if ags.poolOk && ag.routerOn && ags.router.log?.length}
     <DGroup label={smartRouting() ? t('最近的分派') : t('最近的自动切换')}>
       {#each ags.router.log as l, i (l.at + ':' + i)}

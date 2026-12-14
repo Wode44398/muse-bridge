@@ -4,7 +4,7 @@
   import { api } from '../../lib/api.js';
   import { sa, loadAccounts, saToast, saConfirm } from '../../lib/serverAdmin.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
-  import { ags, loadResets, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, visibleClaudeAccounts } from '../../lib/agentSettings.svelte.js';
+  import { ags, loadResets, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, runRowSub, runRowTitle, runningText, visibleClaudeAccounts } from '../../lib/agentSettings.svelte.js';
   import ClaudeResets from '../ClaudeResets.svelte';   // 重置卡面板（与两套设置页共用）
   import { frozenShort, isFrozenNow, thawText } from '../../lib/poolFreeze.svelte.js';
   import { pushBackLayer } from '../../lib/nav.js';
@@ -39,7 +39,8 @@
   const strategy = $derived(rt?.settings?.strategy || (rt?.settings?.returnToPrimary ? 'primary' : 'fill'));
   // 智能分派在生效：各号各跑各的任务，没有「当前号」，行首改标这个号上在跑几个任务
   const smart = $derived(!!rt?.settings?.enabled && strategy === 'smart');
-  const runningOn = (id) => rt?.dispatch?.accounts?.[id]?.tasks || 0;
+  // 徽标里的数 = 在跑的对话 + 子 agent（含工作流里的每个 agent）；分开的数在悬停提示里
+  const runningOn = (id) => { const x = rt?.dispatch?.accounts?.[id]; return x ? (x.tasks || 0) + (x.waiting || 0) + (x.subs || 0) : 0; };
   async function loadRouter() { try { rt = await api.get('/api/admin/claude-accounts/router'); } catch {} }
   $effect(() => { sa.tick; loadRouter(); });
   async function setRouter(patch) {
@@ -142,7 +143,7 @@
         <div class="sa-row acct">
           <span style="width:74px;flex:none">
             {#if isFrozenNow(a)}<span class="sa-badge gray" title={frozenShort(a)}>{t('已冻结')}</span>
-            {:else if smart}{#if runningOn(a.id)}<span class="sa-badge green">{t('在跑 {n}', { n: runningOn(a.id) })}</span>{:else}<span class="sa-badge gray">{t('空闲')}</span>{/if}
+            {:else if smart}{#if runningOn(a.id)}<span class="sa-badge green" title={runningText(a.id, rt.dispatch)}>{t('在跑 {n}', { n: runningOn(a.id) })}</span>{:else}<span class="sa-badge gray">{t('空闲')}</span>{/if}
             {:else if a.active}<span class="sa-badge green">{t('当前')}</span>{:else}<span class="sa-badge gray">{t('待用')}</span>{/if}
           </span>
           <span class="sa-row-tx">
@@ -232,6 +233,14 @@
         </span>
         <button class="sa-sw" class:on={rt.settings.seamless} disabled={rtBusy} onclick={() => setRouter({ seamless: !rt.settings.seamless })} role="switch" aria-checked={!!rt.settings.seamless} aria-label={t('会话中无缝换号')}><span class="sa-sw-knob"></span></button>
       </div>
+      {#if smart && rt.dispatch?.running?.length}
+        <div class="rt-log">
+          <div class="rt-log-h">{t('在跑')}</div>
+          {#each rt.dispatch.running as r (r.sid)}
+            <div class="rt-log-r">{runRowTitle(r)} <small>{runRowSub(r, labelById)}</small></div>
+          {/each}
+        </div>
+      {/if}
       {#if rt.log?.length}
         <div class="rt-log">
           <div class="rt-log-h">{smart ? t('最近的分派') : t('最近的自动切换')}</div>

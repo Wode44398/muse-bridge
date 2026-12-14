@@ -96,7 +96,7 @@ const plan = http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && req.url === '/v1/responses') {
     const b = JSON.parse(body);
-    planHits.push({ tok, body: b });
+    planHits.push({ tok, body: b, sid: req.headers.session_id });
     const how = planBehavior.get(acct)?.(b);
     if (how === 'limit') return j(429, { error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'limit', type: 'usage' } });
     if (how === 'stream-fail') return sse(res, [{ type: 'response.created', response: { id: 'r0' } }, { type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'limit' } } }]);
@@ -234,14 +234,17 @@ test('网关：Chat Completions 翻成订阅通道的 Responses（不支持的�
   assert.deepEqual(js.find((x) => x.usage)?.usage.prompt_tokens_details, { cached_tokens: 100 });
   const b = planHits[0].body;
   assert.equal(planHits[0].tok, 'at-A-1');
-  assert.equal(b.instructions, 'SYS');
+  // 提示缓存：系统提示放 input 最前面的 developer 消息（不放 instructions），session_id 头 = prompt_cache_key
+  assert.ok(!('instructions' in b));
+  assert.deepEqual(b.input[0], { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'SYS' }] });
+  assert.equal(planHits[0].sid, b.prompt_cache_key);
   assert.equal(b.store, false);
   assert.equal(b.stream, true);
   for (const k of ['max_tokens', 'max_output_tokens', 'temperature', 'messages', 'stream_options']) assert.ok(!(k in b), k);
   assert.deepEqual(b.reasoning, { effort: 'high', summary: 'auto' });
   assert.deepEqual(b.include, ['reasoning.encrypted_content']);
   assert.deepEqual(b.tools[0], { type: 'function', name: 'exec', description: 'run', parameters: TOOLS[0].function.parameters, strict: false });
-  assert.deepEqual(b.input[0].content[1], { type: 'input_image', image_url: 'data:image/png;base64,AAAA', detail: 'auto' });
+  assert.deepEqual(b.input[1].content[1], { type: 'input_image', image_url: 'data:image/png;base64,AAAA', detail: 'auto' });
   assert.ok(!b.input.some((x) => x.role === 'system'));
   assert.match(b.prompt_cache_key, /^bridge-[0-9a-f]{32}$/);
 });
@@ -345,6 +348,26 @@ test('Codex 的 Responses 透传：去掉不支持的字段与托管工具、sys
   assert.deepEqual(b.tools.map((t) => t.type), ['function', 'web_search']);
 });
 
+test('Codex 透传的提示缓存：instructions 挪成第一条 developer 消息，session_id 头取请求体的键、没有就取客户端的头', async () => {
+  planHits.length = 0;
+  const input = [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'perm' }] }, { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'u' }] }];
+  let res = await gw(sid, 'responses', '/responses', { model: 'gpt-6.2-sol', stream: true, instructions: 'BASE', prompt_cache_key: 'conv-1', input });
+  assert.equal(res.status, 200);
+  await res.text();
+  let b = planHits[0].body;
+  assert.ok(!('instructions' in b));
+  assert.deepEqual(b.input.map((x) => x.content[0].text), ['BASE', 'perm', 'u']);
+  assert.equal(b.input[0].role, 'developer');
+  assert.equal(b.prompt_cache_key, 'conv-1');
+  assert.equal(planHits[0].sid, 'conv-1');
+  res = await fetch(G.gatewayUrl(sid, 'responses') + '/responses', { method: 'POST', headers: { 'content-type': 'application/json', session_id: 'conv-2' }, body: JSON.stringify({ model: 'gpt-6.2-sol', stream: true, instructions: 'BASE', input }) });
+  assert.equal(res.status, 200);
+  await res.text();
+  b = planHits[1].body;
+  assert.equal(b.prompt_cache_key, 'conv-2');
+  assert.equal(planHits[1].sid, 'conv-2');
+});
+
 test('重新登录必须是原来那个账号；拒绝授权、state 不对都不动凭据', async () => {
   const v = await C.startChatgptLogin({ serviceId: sid, lineId: lineA });
   assert.equal(v.mode, 'relogin');
@@ -409,7 +432,21 @@ test('单元：翻译与错误分类', () => {
   tr.push({ type: 'response.output_text.delta', delta: 'hi' });
   tr.push({ type: 'response.incomplete', response: { incomplete_details: { reason: 'max_output_tokens' } } });
   assert.equal(tr.message().choices[0].finish_reason, 'length');
-  assert.deepEqual(sanitizeResponses({ input: 'x', tools: [{ type: 'mcp' }], tool_choice: 'auto' }), { input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'x' }] }], store: false, stream: true });
+  const sr = sanitizeResponses({ input: 'x', tools: [{ type: 'mcp' }], tool_choice: 'auto' });
+  assert.match(sr.prompt_cache_key, /^bridge-[0-9a-f]{32}$/);
+  delete sr.prompt_cache_key;
+  assert.deepEqual(sr, { input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'x' }] }], store: false, stream: true });
+  // 客户端的缓存键还要当请求头发：非 ASCII / 太长的换成哈希；同一段对话（系统提示 + 第一条用户消息不变）往下走键不变
+  assert.match(chatToResponses({ model: 'm', prompt_cache_key: '会话一', messages: [{ role: 'user', content: 'x' }] }).prompt_cache_key, /^bridge-[0-9a-f]{32}$/);
+  assert.equal(chatToResponses({ model: 'm', prompt_cache_key: 'abc-1', messages: [{ role: 'user', content: 'x' }] }).prompt_cache_key, 'abc-1');
+  const chat = (n) => ({ model: 'm', messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'x' }, ...Array.from({ length: n }, (_, i) => ({ role: 'assistant', content: `a${i}` }))] });
+  const turn = (n) => chatToResponses(chat(n), { systemIn: 'developer' });
+  assert.equal(turn(0).prompt_cache_key, turn(3).prompt_cache_key);
+  assert.deepEqual(turn(3).input[0], { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'S' }] });
+  assert.ok(!('instructions' in turn(3)));
+  // 默认（官方 API 的 Pro 模式借用）照旧放 instructions
+  assert.equal(chatToResponses(chat(1)).instructions, 'S');
+  assert.equal(chatToResponses(chat(1)).input[0].role, 'user');
   assert.equal(classify(403, 'subscription_sharing_user_not_eligible').failover, true);
   assert.equal(classify(400, 'subscription_sharing_unsupported_capability').failover, false);
 });

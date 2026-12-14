@@ -96,6 +96,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 要知道的：
 
 - Claude 经模型中心用 ChatGPT 订阅或别的非 Anthropic 官方的服务时，提示缓存能命中了：以前 Claude Code 每次请求在系统提示最前面带一段每次都变的计费标记，前缀缓存几乎对不上，长对话每条都按全价重读；v0.22.0 起转给这些服务前把它去掉（只有 Anthropic 官方地址照旧带着）。
+- 经 **ChatGPT 订阅**这条通道的提示缓存，从 v0.23.0 起真正能命中：订阅通道还要两个条件——请求头里带会话标识、系统提示放在对话最前面的 developer 消息里（放在 instructions 里时对话一增长就整段失效）——以前缺这两条，Claude、dimensio 和可选的 Codex 经订阅通道用 GPT 模型时缓存命中一直是 0，现在长对话从第二步起 98% 以上命中。上游用真订阅号复测过，Muse 上还没实测。
 - 套餐额度和这个账号在 ChatGPT、Codex 里的用量是同一份；免费账号用不了（登录时报「这个账号不能用套餐额度（需要付费套餐）」）。
 - 登录面板上写着这份额度也能给 Codex 用：Codex 在 Muse Bridge 上是**可选的、默认不装**（见 12-codex.md）。没装时去向只有 Claude 和 dimensio（装了 Antigravity 时多一个 Antigravity），这是正常的，不是改个设置就能打开——要用得让 Muse 跑 `set-agents <现在的名单>,codex` 加上；装了以后「添加到」里就多一个 Codex，勾上后 Codex 页的型号菜单里能选这些模型（见下面「给 Codex 用」）。
 - 这里登录的 ChatGPT 账号和 Codex 号池里的账号是两处各登各的：Codex 页自己的号池在「设置 → Codex → ChatGPT 账号」里用设备码登录（见 12-codex.md「登录」）。同一个账号两边都登，用的是同一份套餐额度；能不能这样用以 OpenAI 的条款为准。

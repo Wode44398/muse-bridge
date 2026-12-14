@@ -12,7 +12,7 @@ import { noteTurnSettled as noteLimitTurnSettled } from '../../runtime/limit-res
 import { familyTurnEnded, turnFamilyOf } from '../../runtime/session-family.mjs';
 import { claudeCacheTtl, scheduleClaudeIdleCompact } from '../../runtime/claude-cache.mjs';
 import { getClaudeSettings } from '../../runtime/claude-settings.mjs';
-import { releaseLease } from '../../runtime/phone-control.mjs';
+import { phoneTurnEnd } from '../../runtime/phone-say.mjs';
 import { recordMessageOrigin } from '../../runtime/client-origins.mjs';
 import { recordChatPrefs, notePhoneTools } from '../../runtime/chat-prefs.mjs';
 import { noticeRunStart, noticeRunEnd } from '../../runtime/notices.mjs';
@@ -164,8 +164,8 @@ export function retireTurn(run) {
   // 这一轮已经有结局（正常收尾 / 报错 / 被 stop）——从落盘台账销账，
   // 不然下次启动会把它误判成「进程死在中途」的孤儿。
   if (run.gen.sessionId) endInflight(ctx.key, run.gen.sessionId);
-  // 手机操控：这一轮占着的手机（设备租约）立即放掉，别的会话不用干等 90 秒（runtime/phone-control.mjs）
-  if (run.gen.sessionId) { try { releaseLease(run.gen.sessionId, ctx.key); } catch {} }
+  // 手机操控：这一轮占着的手机（设备租约）立即放掉，别的会话不用干等 90 秒；被停下时 done 事件被压下，外壳在这里收起（runtime/phone-say.mjs）
+  if (run.gen.sessionId) phoneTurnEnd(ctx.key, run.gen.sessionId);
   // 别的设备据此把呼吸点熄掉、并（若正看着这个会话）在直播流收尾后转回静态跟随。
   // pending：这一轮的卡都作废了，但同会话还可能扣着跨会话消息等你确认（pendingFor 把它算上）——别让 run.end 把那颗点熄了
   if (run.gen.sessionId) busPublish(ctx.key, { type: 'run.end', sessionId: run.gen.sessionId, pending: pendingFor(run.gen.sessionId, ctx.key) });

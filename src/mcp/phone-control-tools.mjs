@@ -12,7 +12,11 @@
 //
 //   · 【会话互斥（11-08）】每条命令带 owner（会话 id，主线程与子 agent 共用）：别的会话正在动这台手机时
 //     动作被通道拒绝并报出对方；编号表被别人的读屏刷过时按编号点也会被拒（runtime/phone-control.mjs）。
+//   · 动作缺省 observe:'auto'（只对报了 api>=3 的手机；旧 apk 仍按 both）：元素读得全时只回清单，截图按需附。
+//   · 手机开着按应用授权时动作会以 APP_AUTH: 报错：先问用户（外壳卡片，外壳没开就在聊天里），允许了原命令重发一次。
 //
+// 实现分在同名目录：format（回包排版）、confirm（确认与按应用授权）、more-actions（批量 / 等条件 / 拖动 / 缩放 / 元素动作）、
+// prompts（工具名单与提示词）。这里编排工具清单。
 // makePhoneControlMcp({genKey, getGen, originDevice, owner}) 把工具绑定到一个 caller（只下发到这个人自己的手机）。
 
 import { z } from 'zod';
@@ -20,69 +24,19 @@ import { randomBytes } from 'node:crypto';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { requestPhoneControl, resolveDevice, listDevices, deviceLabel, deviceHandle } from '../runtime/phone-control.mjs';
 import { getCurrentGen, genEmit } from '../runtime/gen.mjs';
-import { waitForAnswer, sessionQuestions } from '../runtime/questions.mjs';
 import { learnApp, formatPlaybook, linkAppPkg } from '../runtime/phone-playbook.mjs';
+import { obsContent, hasObservation, actionNotes, fmtReadiness } from './phone-control-tools/format.mjs';
+import { confirmDanger, authorizeApp, parseAppAuth, agentName } from './phone-control-tools/confirm.mjs';
+import { moreActionTools, normExpect } from './phone-control-tools/more-actions.mjs';
+
+export { fmtObservation, fmtReadiness, fmtDeviceInfo } from './phone-control-tools/format.mjs';
+export { PHONE_TOOL_NAMES, phoneOperatorAgent, PHONE_CONTROL_NUDGE } from './phone-control-tools/prompts.mjs';
 
 const txt = (s) => ({ content: [{ type: 'text', text: s }] });
 const nrm = (s) => String(s == null ? '' : s).trim().toLowerCase();
 const errText = (e) => txt('手机操控失败：' + String(e?.message ?? e).slice(0, 400));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// —— 画面格式化 ——
-const WIN_TYPE = { 1: '应用', 2: '输入法', 3: '系统', 4: '无障碍浮层', 5: '分屏分隔条', 6: '放大镜' };
-function winDesc(w) {
-  const t = WIN_TYPE[w.type] || w.typeName || '窗口';
-  const who = w.title || w.pkg || '';
-  return t + (who ? ' ' + who : '') + (w.active ? '（活动）' : '') + (w.bounds ? ' @' + w.bounds.join(',') : '');
-}
-// 一行一个元素：[编号] w窗口 「文字」 能力 @左,上,右,下
-function fmtEl(e, showWin) {
-  const label = e.label || e.text || e.desc || '';
-  const flags = [
-    e.editable && '输入框', e.clickable && '可点', e.longClickable && !e.clickable && '可长按',
-    e.scrollable && '可滚', e.checkable && (e.checked ? '已勾选' : '未勾选'), !e.checkable && e.checked && '已勾选',
-    e.selected && '已选中', e.focused && '聚焦', e.password && '密码框',
-  ].filter(Boolean).join('/');
-  const name = label ? '「' + label + '」' : (e.hint ? '（提示「' + e.hint + '」）' : (e.cls || '') + (e.id ? ' #' + e.id : ''));
-  return '[' + e.i + ']' + (showWin && e.w != null ? ' w' + e.w : '') + ' ' + name + (flags ? ' ' + flags : '') + ' @' + (e.bounds || []).join(',');
-}
-/** 观察结果 → 文本（v2 apk 带 windows/ime/changed；旧 apk 只有 elements+package，同样能排）。 */
-export function fmtObservation(r, tag) {
-  const els = Array.isArray(r?.elements) ? r.elements : [];
-  const wins = Array.isArray(r?.windows) ? r.windows : [];
-  const head = [tag, '前台 ' + (r?.package || '?'), '屏幕 ' + (r?.screenW || '?') + '×' + (r?.screenH || '?')].filter(Boolean);
-  if (r?.ime && r.ime.visible) head.push('键盘已弹出' + (r.ime.bounds ? '（占 @' + r.ime.bounds.join(',') + '）' : ''));
-  // changed 只比较元素清单（网页 / 画布 / 视频的内容不在清单里）：带了截图就让模型以截图为准，别把「清单没变」说成「画面没变」
-  if (r?.changed === false) head.push(r.screenshot ? '⚠ 元素清单和动作前一样，可能没生效（网页、画布、视频的内容不在清单里，以截图为准）' : '⚠ 画面和动作前一样，这一下可能没生效（要确认请看截图）');
-  else if (r?.changed === true && r.changedBy === 'pixels') head.push('元素清单没变，但截图内容变了（网页/画布类内容）');
-  if (r?.settle && r.settle.quiet === false) head.push('（画面还在动，可能没加载完）');
-  const lines = [head.join(' · ')];
-  if (wins.length > 1) lines.push('窗口（上层在前）：' + wins.map((w) => 'w' + w.i + ' ' + winDesc(w)).join('；'));
-  if (els.length) {
-    for (const e of els) lines.push(fmtEl(e, wins.length > 1));
-    if (r?.truncated) lines.push('（元素太多，只列了前 ' + els.length + ' 个）');
-  } else if (Array.isArray(r?.elements)) {
-    lines.push('（没读到元素——这个界面不开放无障碍信息，只能看截图按坐标操作）');
-  }
-  if (r?.note) lines.push('注：' + r.note);
-  return lines.join('\n');
-}
-function shotHint(r) {
-  if (r?.som) return '截图上的彩色编号框 = 清单里同编号的元素，点它用 phone_tap by:index。清单里没有的目标（纯图标、自绘区域）看图按四边 0–100 刻度估位置，用 by:coord 传 0~1 比例。';
-  return '截图四边标了 0–100 刻度' + (r?.grid !== false ? '、叠了每 10% 一条的网格' : '') + '：按刻度读出目标位置，用 phone_tap by:coord 传 0~1 比例（x≈45、y≈70 就传 x:0.45 y:0.70）。';
-}
-/** 观察 → MCP content（文本 + 截图图像块）。图像块格式是扁平的 {type:'image',data,mimeType}（SDK MCP 校验要求）。 */
-function obsContent(r, tag, preface) {
-  const content = [{ type: 'text', text: (preface ? preface + '\n' : '') + fmtObservation(r, tag) }];
-  if (r?.screenshot) {
-    content.push({ type: 'text', text: shotHint(r) });
-    content.push({ type: 'image', data: r.screenshot, mimeType: 'image/jpeg' });
-  } else if (r?.shotError) {
-    content.push({ type: 'text', text: '（截图失败：' + r.shotError + '）' });
-  }
-  return { content };
-}
-const hasObservation = (r) => !!r && (Array.isArray(r.elements) || !!r.screenshot);
+const TOO_OLD = '这台手机的 app 版本太旧，请更新';
 
 // 把一张截图(base64)【内嵌到用户的聊天流】——data: URI，不走 /api/vertex/media（离线壳跨源取图会坏）。
 function showShotToUser(resolveGen, b64) {
@@ -96,81 +50,6 @@ function showShotToUser(resolveGen, b64) {
   } catch { return false; }
 }
 
-// —— 工具层硬确认闸 ——
-// 先走那台手机的悬浮胶囊 ✕/√ 卡片；悬浮壳没开/通道异常 → 站内 AskUserQuestion（等用户在任一端作答）。
-const CONFIRM = '确认执行';
-async function confirmDanger({ genKey, deviceId, resolveGen, owner, ownerLabel }, header, question, detail) {
-  if (deviceId) {
-    try {
-      const r = await requestPhoneControl({ genKey, deviceId, op: 'confirm', args: { title: header, question, detail }, timeoutMs: 150_000, owner, ownerLabel });
-      if (r && typeof r.confirmed === 'boolean') return r.confirmed;
-    } catch (e) {
-      // 这台正被别的会话操控：别回退站内确认（用户点了确认也发不出去），直接把占用原因交回模型。
-      if (/正被另一个会话/.test(String(e?.message))) throw e;
-      /* 其余回退站内确认 */
-    }
-  }
-  const gen = resolveGen();
-  if (!gen || gen.done) throw new Error('当前没有活跃的对话流，无法弹出确认——请在对话里发起该操作。');
-  const qid = 'pcq-' + randomBytes(6).toString('hex');
-  const questions = [{
-    question, header, multiSelect: false,
-    options: [
-      { label: CONFIRM, description: detail || '执行这个动作' },
-      { label: '取消', description: '不执行；让 Claude 换个方式或先停下' },
-    ],
-  }];
-  genEmit(gen, { type: 'question', qid, questions });
-  if (gen.sessionId) sessionQuestions.set(gen.sessionId, { qid, kind: 'question', ownerKey: genKey, questions, ts: Date.now() });
-  try {
-    const ans = await waitForAnswer(qid, gen.abort && gen.abort.signal, 300_000, genKey);
-    if (ans && ans.cancelled) return false;
-    const sel = ans && Array.isArray(ans.answers) && ans.answers[0] && Array.isArray(ans.answers[0].selected) ? ans.answers[0].selected : [];
-    return sel.includes(CONFIRM);
-  } catch {
-    return false;
-  } finally {
-    if (gen.sessionId) sessionQuestions.delete(gen.sessionId, qid);   // 只删自己这条：同一会话可能还挂着审批卡
-    try { gen.events = gen.events.filter((e) => !(e && e.type === 'question' && e.qid === qid)); } catch {}
-  }
-}
-
-// —— 就绪自检格式化（status op 的回包；旧 apk 没有 status 就用长轮询上报的就绪位）——
-const yes = (b, ok, bad) => (b === true ? '✓ ' + ok : b === false ? '✗ ' + bad : '? ' + ok + '（未知）');
-export function fmtReadiness(s) {
-  if (!s) return '  （这台手机的 app 版本较旧，不会自报就绪状态——更新 app 后可见）';
-  const parts = [
-    s.a11y === false && s.a11ySetting === true
-      ? '✗ 无障碍开关开着，但服务没在运行（更新 app 后常见 / 被系统停了）：在 设置 › 无障碍 › Bridge 里关掉再打开一次'
-      : yes(s.a11y, '无障碍（读屏/点按）', '无障碍没开：读不了屏也点不了——手机 设置 › 无障碍 › 已安装的应用 › Bridge 打开'),
-    yes(s.screenshot, '截图', '截不了图（需安卓 11+ 且无障碍已开）'),
-    s.imeEnabled === false ? '✗ Bridge 输入法没在系统里启用：微信等 app 只能靠剪贴板粘贴打字——在 bridge 设置 › 手机操控 › Bridge 输入法 里启用'
-      : s.imeEnabled ? '✓ Bridge 输入法已启用' + (s.imeAutoSwitch === false ? '（本机不能自动切换，需手动设为默认）' : '') : '',
-    s.screenOn === false ? '✗ 熄屏中（操作前需亮屏）' : s.locked ? '✗ 锁屏中（需要用户解锁后才能操作）' : (s.screenOn ? '✓ 亮屏已解锁' : ''),
-    s.overlay === false ? '△ 没有悬浮窗权限（胶囊进度/确认卡用不了，会改在聊天里确认）' : '',
-  ].filter(Boolean);
-  const extra = [s.foreground ? '前台 ' + s.foreground : '', s.screenW ? '屏幕 ' + s.screenW + '×' + s.screenH : '', s.appVersion ? 'app v' + s.appVersion : ''].filter(Boolean).join(' · ');
-  const info = fmtDeviceInfo(s);
-  return '  ' + parts.join('\n  ') + (extra ? '\n  ' + extra : '') + (info ? '\n  ' + info : '');
-}
-// 电量 / 存储 / 网络（新 apk 的 status 才有；旧 apk 缺字段就整行不显示）
-const PLUG = { ac: '充电器', usb: 'USB', wireless: '无线充', dock: '底座' };
-const NET = { wifi: 'Wi-Fi', cellular: '移动数据', ethernet: '有线网', vpn: 'VPN', none: '没联网', other: '其他网络' };
-const gb = (n) => { const v = Number(n) / 1e9; return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10); };
-export function fmtDeviceInfo(s) {
-  const out = [];
-  const b = s && s.battery;
-  if (b && Number.isFinite(b.level) && b.level >= 0) {
-    const how = b.full ? '已充满' : b.charging ? '充电中' + (PLUG[b.plugged] ? '·' + PLUG[b.plugged] : '') : '';
-    out.push('电量 ' + b.level + '%' + (how ? '（' + how + '）' : '') + (b.saver ? '（省电模式开着）' : '') + (b.tempC >= 42 ? '（电池 ' + Math.round(b.tempC) + '°C 偏热）' : ''));
-  }
-  const st = s && s.storage;
-  if (st && st.totalBytes > 0 && st.freeBytes >= 0) out.push('存储 剩余 ' + gb(st.freeBytes) + '/' + gb(st.totalBytes) + ' GB');
-  const n = s && s.network;
-  if (n && n.type) out.push('网络 ' + (NET[n.type] || n.type) + (n.vpn && n.type !== 'vpn' ? '（经 VPN）' : '') + (n.type !== 'none' && n.metered ? '（按流量计费）' : '') + (n.type !== 'none' && n.validated === false ? '（连上了但上不了网）' : ''));
-  return out.join(' · ');
-}
-
 // 租约被别的会话撞上时给对方看的一句话：这一轮用户说了什么（去掉注入的标签块）+ 会话 id 前 8 位。
 function turnBrief(gen) {
   let t = gen && gen.userText;
@@ -181,9 +60,12 @@ function turnBrief(gen) {
 // 新 apk 的打开类动作自己会等前台切换（回包带 foreground）：认出来之后就不再先查一次前台（按 设备@app 版本记）。
 const OPEN_WAITS = new Set();
 
-// opts.confirm：替换高危动作的确认闸（别的 agent 没有 Claude 的问答卡，自己弹确认）——async ({ kind, deviceId, header, question, detail, owner, ownerLabel }) → 是否同意；
-//   kind = 'send_sms' | 'call' | 'confirm'。opts.toUser = false：截图不往聊天里发（别的 agent 的前端不认 gen_media 帧）。
-export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { confirm = null, toUser: shotToChat = true } = {}) {
+// opts.confirm：替换高危动作的确认闸（别的 agent 没有 Claude 的问答卡，自己弹确认）——
+//   async ({ kind, deviceId, header, question, detail, refs, owner, ownerLabel, agent }) → 是否同意；
+//   kind = 'send_sms' | 'call' | 'confirm'（按应用授权在聊天里问时也用 'confirm'，deviceId 为 null）。
+// opts.toUser = false：截图不往聊天里发（别的 agent 的前端不认 gen_media 帧）。
+// opts.agent：claude / codex / agy / connector，随每条命令下发（手机画哪一家的标志、按应用授权记在谁头上）。
+export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { confirm = null, toUser: shotToChat = true, agent = 'claude' } = {}) {
   // originDevice 可以是函数：停放的 CLI 跨轮复用，每次调用现取「这条消息发自哪台手机」
   const originOf = typeof originDevice === 'function' ? originDevice : () => originDevice;
   const resolveGen = () => (getGen && getGen()) || getCurrentGen(genKey);
@@ -191,7 +73,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
   const fallbackOwner = 'mcp-' + randomBytes(4).toString('hex');
   const ownerOf = () => { const o = typeof owner === 'function' ? owner() : owner; return o ? String(o) : fallbackOwner; };
   const ownerLabelOf = () => { const b = turnBrief(resolveGen()); const sid = ownerOf().slice(0, 8); return b ? '「' + b + '」（' + sid + '）' : sid; };
-  const who = () => ({ owner: ownerOf(), ownerLabel: ownerLabelOf() });
+  const who = () => ({ owner: ownerOf(), ownerLabel: ownerLabelOf(), agent });
   // 本轮锁定的设备（buildPhoneControlTools 每次 query 重建 = 每轮一份；子 agent 与主线程共用同一 MCP 实例）。
   const st = { deviceId: null };
   const pick = (want) => {
@@ -201,14 +83,35 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     st.deviceId = r.device.id;
     return { d: r.device, switched, via: r.via };
   };
-  const askUser = (kind, deviceId, header, question, detail) => (confirm
-    ? confirm({ kind, deviceId, header, question, detail, ...who() })
-    : confirmDanger({ genKey, deviceId, resolveGen, ...who() }, header, question, detail));
+  const askUser = (kind, deviceId, header, question, detail, refs) => (confirm
+    ? confirm({ kind, deviceId, header, question, detail, refs, ...who() })
+    : confirmDanger({ genKey, deviceId, resolveGen, refs, ...who() }, header, question, detail));
   const tagOf = (d) => '【' + (d.name || d.model || deviceHandle(d)) + '】';
+  const apiOf = (d) => Number(d && d.api) || 2;
+  // observe 没给：报了 api>=3 的手机按 auto（截图按需附），旧 apk 不认 auto，仍按 both
+  const fillObserve = (d, args) => {
+    if (!args || !Object.prototype.hasOwnProperty.call(args, 'observe')) return args;
+    const o = args.observe == null ? (apiOf(d) >= 3 ? 'auto' : 'both') : (args.observe === 'auto' && apiOf(d) < 3 ? 'both' : args.observe);
+    return { ...args, observe: o, withScreen: o !== 'none' };
+  };
+  // 按应用授权：手机以 APP_AUTH: 拒了 → 问用户 → 允许了重发一次（只重发一次：再被拒就照实交回模型）。
+  // 重发时带 _appOk：用户可能是在聊天里点的允许（外壳没开），手机上没有这次放行的记录，靠它记到这个会话头上
+  const sendAuthorized = async (d, op, args, timeoutMs) => {
+    const send = (extra) => requestPhoneControl({ genKey, deviceId: d.id, op, args: extra ? { ...args, ...extra } : args, timeoutMs, ...who() });
+    try { return await send(); } catch (e) {
+      const app = parseAppAuth(e);
+      if (!app) throw e;
+      const ok = await authorizeApp({ genKey, deviceId: d.id, ...who(), askUser: (h, q, det) => askUser('confirm', null, h, q, det) }, app);
+      if (!ok) throw new Error('用户没有允许操作〈' + app.label + '〉');
+      return await send({ _appOk: app.pkg });
+    }
+  };
   // 发给选定设备；返回 {r, d, tag, note}。note 在换台时提醒「编号作废」、沿用上次那台时说明一句。
-  const run = async (op, args, timeoutMs, want) => {
+  // opt.minApi：只有新 apk 认的命令，旧 apk 直接报版本太旧、不下发。
+  const run = async (op, args, timeoutMs, want, opt = {}) => {
     const { d, switched, via } = pick(want);
-    const r = await requestPhoneControl({ genKey, deviceId: d.id, op, args, timeoutMs, ...who() });
+    if (opt.minApi && apiOf(d) < opt.minApi) throw new Error(TOO_OLD);
+    const r = await sendAuthorized(d, op, fillObserve(d, args), timeoutMs);
     const note = switched ? '（已切换到 ' + deviceLabel(d) + '，之前那台的元素编号作废）'
       : via === 'last' ? '（多台在线，沿用本会话上次操作的 ' + deviceLabel(d) + '；不是这台就传 device 换）' : '';
     return { r, d, tag: tagOf(d), note };
@@ -216,7 +119,8 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
   // 打开类动作（open_url / open_settings / share）：旧 apk 发完 intent 立刻看画面，常常还是动作前的界面。
   // 先记下动作前的前台；回包前台没变就隔 700ms 补看一次（最多 4 次），还没变就在结果头部明说「以截图为准」。
   const openAction = async (msg, op, args, a) => {
-    const mode = a.observe || 'both';
+    // 补看画面用的格式：screen 不认 auto
+    const mode = a.observe && a.observe !== 'auto' ? a.observe : 'both';
     let fgBefore = null, d0 = null;
     try { d0 = pick(a.device).d; } catch { /* 交给下面的 run 报错 */ }
     const known = d0 && OPEN_WAITS.has(d0.id + '@' + d0.appCode);
@@ -252,17 +156,22 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     surfaced.add(key);
     out.content.push({ type: 'text', text: '📒 以前记下的这个 app 的经验（参考，坐标可能随机型/布局失效，以当前画面为准；失效就 phone_learn 更新）：\n' + exp });
   };
-  // 动作类的共同参数：observe（默认 both=清单+编号截图）。旧 apk 只认 withScreen（只回清单）。
-  const obsArgs = (a) => { const o = a.observe || 'both'; return { observe: o, withScreen: o !== 'none' }; };
+  // 动作类的共同参数：observe（没给时 run 按设备补 auto / both）、expect（等到条件再观察）。旧 apk 只认 withScreen（只回清单）。
+  const obsArgs = (a) => { const ex = normExpect(a.expect); return { observe: a.observe || null, ...(ex ? { expect: ex } : {}) }; };
   const actionResult = (msg, pack) => {
     const { r, tag, note } = pack;
-    const pre = msg + (note ? ' ' + note : '');
+    const notes = actionNotes(r);
+    const pre = msg + (notes ? '。' + notes : '') + (note ? ' ' + note : '');
     if (hasObservation(r)) { const out = obsContent(r, tag, pre); surfaceExp(out, r.package); return out; }
     return txt(tag + ' ' + pre + (r && r.changed === false ? '（⚠ 元素清单和动作前一样，可能没生效——网页、画布、视频的内容不在清单里，要确认请看截图）' : ''));
   };
 
   const device = z.string().optional().describe('操作哪台手机：phone_devices 列出的句柄或名字。只有一台在线、或本轮已选定时可省略');
-  const observe = z.enum(['both', 'elements', 'screenshot', 'none']).optional().describe('做完后带回的画面：both(默认，清单+编号截图) / elements / screenshot / none(连续快速动作时省流量)');
+  const observe = z.enum(['auto', 'both', 'elements', 'screenshot', 'none']).optional()
+    .describe('做完后带回的画面：auto(默认) = 元素清单必带，元素读得全时只回清单、读不全或画面没变等情况才附截图；要图传 both（清单+编号截图）或调 phone_screen；elements / screenshot 只要其一；none = 连续快速动作时省流量');
+  const expect = z.object({
+    text: z.string().optional(), gone: z.string().optional(), package: z.string().optional(), timeoutMs: z.number().optional(),
+  }).optional().describe('做完后等到条件成立再看画面（不按「界面静下来」判断）：text = 出现这段文字、gone = 这段文字消失、package = 前台包名含它；timeoutMs 缺省 5000、最多 15000。等加载、等跳转时用');
 
   return [
     // ———————————————————————— 设备与就绪自检 ————————————————————————
@@ -286,7 +195,8 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
               : '';
             const head = '「' + d.handle + '」' + d.label + mark + busy;
             if (s && s.error) return head + '\n  ✗ 查询失败：' + s.error;
-            return head + '\n' + fmtReadiness(s || (d.ready ? { ...d.ready } : null));
+            const old = d.api < 3 ? '\n  △ app 版本较旧：批量、等条件、拖动、缩放、元素动作用不了，动作后总是附截图（更新 app 后可用）' : '';
+            return head + '\n' + fmtReadiness(s || (d.ready ? { ...d.ready } : null)) + old;
           }));
           const tail = target.error ? '\n\n' + target.error : '';
           return txt(rows.join('\n\n') + tail);
@@ -298,7 +208,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     {
       name: 'phone_open_app',
       description: '打开一个 app（中文名如 微信/淘宝/设置，或包名 com.tencent.mm；内置常用映射，其余按已安装应用名匹配）。会等它真的到前台、界面稳定后带回画面；到不了前台会如实说明。',
-      schema: { app: z.string().describe('app 中文名或包名'), device, observe },
+      schema: { app: z.string().describe('app 中文名或包名'), device, observe, expect },
       handler: async (a) => {
         try {
           const pack = await run('open_app', { app: a.app, ...obsArgs(a) }, 30_000, a.device);
@@ -326,19 +236,19 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     {
       name: 'phone_open_url',
       description: '用默认浏览器/对应 app 打开网址（http/https，或 geo:、tel: 等 scheme）。',
-      schema: { url: z.string().describe('要打开的 URL'), device, observe },
+      schema: { url: z.string().describe('要打开的 URL'), device, observe, expect },
       handler: async (a) => { try { return await openAction('已打开 ' + a.url, 'open_url', { url: a.url }, a); } catch (e) { return errText(e); } },
     },
     {
       name: 'phone_open_settings',
       description: '打开系统设置的某一页：wifi / bluetooth / battery / location / data / display / sound / app / apps / nfc / hotspot / accessibility / input（输入法）/ storage；留空=设置首页。',
-      schema: { page: z.string().optional().describe('设置子页关键字，留空=首页'), device, observe },
+      schema: { page: z.string().optional().describe('设置子页关键字，留空=首页'), device, observe, expect },
       handler: async (a) => { try { return await openAction('已打开设置' + (a.page ? '：' + a.page : ''), 'open_settings', { page: a.page || '' }, a); } catch (e) { return errText(e); } },
     },
     {
       name: 'phone_share',
       description: '通过系统「分享」把一段文字发出去；target=目标 app（如「微信」）则直达它的分享入口，不填弹系统选择器。只分享文字。',
-      schema: { text: z.string().describe('要分享的文字'), target: z.string().optional().describe('目标 app（中文名或包名）'), device, observe },
+      schema: { text: z.string().describe('要分享的文字'), target: z.string().optional().describe('目标 app（中文名或包名）'), device, observe, expect },
       handler: async (a) => { try { return await openAction('已发起分享' + (a.target ? '到 ' + a.target : '（系统选择器）'), 'share', { text: a.text, target: a.target || '' }, a); } catch (e) { return errText(e); } },
     },
     {
@@ -367,14 +277,14 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     },
     {
       name: 'phone_send_sms',
-      description: '【高危·直接发出短信】调用时会自动弹确认卡片（手机悬浮胶囊或聊天里），用户点确认才发；不必另外确认。用户取消就别硬来，可改用 phone_compose_sms。',
+      description: '【高危·直接发出短信】调用时会自动弹确认卡片（手机的悬浮外壳上，没开就在聊天里），用户点确认才发；不必另外确认。用户取消就别硬来，可改用 phone_compose_sms。',
       schema: { to: z.string(), body: z.string(), device },
       handler: async (a) => {
         try {
           const { d } = pick(a.device);
-          const ok = await askUser('send_sms', d.id, '发送短信', '确认用 ' + deviceLabel(d) + ' 给 ' + a.to + ' 发这条短信吗？', '内容：' + a.body);
+          const ok = await askUser('send_sms', d.id, '发送短信', agentName(agent) + ' 请求用 ' + deviceLabel(d) + ' 给 ' + a.to + ' 发短信，是否允许？', '内容：' + a.body);
           if (!ok) return txt('已取消：用户没有确认发送这条短信。');
-          await requestPhoneControl({ genKey, deviceId: d.id, op: 'send_sms', args: { to: a.to, body: a.body }, ...who() });
+          await sendAuthorized(d, 'send_sms', { to: a.to, body: a.body }, 15_000);
           return txt(tagOf(d) + ' ✓ 已发出短信给 ' + a.to);
         } catch (e) { return errText(e); }
       },
@@ -392,9 +302,9 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
       handler: async (a) => {
         try {
           const { d } = pick(a.device);
-          const ok = await askUser('call', d.id, '拨打电话', '确认用 ' + deviceLabel(d) + ' 拨打 ' + a.number + ' 吗？', '会立即拨出。');
+          const ok = await askUser('call', d.id, '拨打电话', agentName(agent) + ' 请求用 ' + deviceLabel(d) + ' 拨打 ' + a.number + '，是否允许？', '会立即拨出。');
           if (!ok) return txt('已取消：用户没有确认拨打。');
-          await requestPhoneControl({ genKey, deviceId: d.id, op: 'call', args: { number: a.number }, ...who() });
+          await sendAuthorized(d, 'call', { number: a.number }, 15_000);
           return txt(tagOf(d) + ' ✓ 已拨打 ' + a.number);
         } catch (e) { return errText(e); }
       },
@@ -413,13 +323,19 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     },
     {
       name: 'phone_confirm',
-      description: '在执行不可撤回的动作（发消息、下单、删除、改账号/安全设置…）之前向用户确认：优先在那台手机的悬浮胶囊上弹 ✕/√ 卡片，没开悬浮窗就在聊天里弹选择卡。返回用户是否同意。子 agent 用它代替 AskUserQuestion。',
-      schema: { question: z.string().describe('要问用户的话，写清对象和内容，如「确认给 张三 发送“今晚七点见”吗？」'), detail: z.string().optional(), device },
+      description: '在执行不可撤回的动作（发消息、下单、删除、改账号/安全设置…）之前向用户确认：优先在那台手机的外壳上弹「拒绝 / 允许」卡片，外壳没开就在聊天里弹选择卡。返回用户是否同意。refs 填这次确认涉及的元素编号（手机上的卡片会避开不压住它们）。子 agent 用它代替 AskUserQuestion。',
+      schema: {
+        question: z.string().describe('要问用户的话，写清对象和内容，如「给 张三 发送“今晚七点见”，是否允许？」'),
+        detail: z.string().optional(),
+        refs: z.array(z.number()).optional().describe('这次确认涉及的元素编号（最近一次画面里的）'),
+        device,
+      },
       handler: async (a) => {
         try {
           let deviceId = null;
           try { deviceId = pick(a.device).d.id; } catch { /* 没设备在线也能在聊天里问 */ }
-          const ok = await askUser('confirm', deviceId, '确认操作', a.question, a.detail || '');
+          const refs = Array.isArray(a.refs) ? a.refs.filter((n) => Number.isInteger(n) && n >= 0).slice(0, 20) : [];
+          const ok = await askUser('confirm', deviceId, '确认操作', a.question, a.detail || '', refs.length ? refs : undefined);
           return txt(ok ? '用户已确认，可以执行。' : '用户没有确认（拒绝或超时）——不要执行，按用户意思换做法或停下回报。');
         } catch (e) { return errText(e); }
       },
@@ -449,12 +365,12 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     },
     {
       name: 'phone_tap',
-      description: '点一下。by=index（默认，用最近一次画面里的编号，最准；元素已经消失/变了会直接报错，不会点空）/ text（按可见文字找可点元素，有歧义会报错）/ coord（看截图估的 0~1 比例 x,y，读不到元素的界面用这个）。做完带回新画面。',
+      description: '点一下。by=index（默认，用最近一次画面里的编号，最准；元素已经消失/变了会直接报错，不会点空）/ text（按可见文字找可点元素，有歧义会报错）/ coord（看截图估的 0~1 比例 x,y，读不到元素的界面用这个）。做完带回新画面（缺省 observe:auto：元素读得全时只回清单，要图传 observe:"both" 或调 phone_screen）。落点被浮层盖住时手机会改走元素自己的点击，结果里写明。',
       schema: {
         by: z.enum(['index', 'text', 'coord']).optional(),
         index: z.number().optional(), text: z.string().optional(),
         x: z.number().optional().describe('by=coord：0~1 屏幕比例（也接受像素）'), y: z.number().optional(),
-        device, observe,
+        device, observe, expect,
       },
       handler: async (a) => {
         try {
@@ -467,7 +383,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     {
       name: 'phone_long_press',
       description: '长按（弹出粘贴菜单、多选、拖动前的按住等）。by=index / coord（0~1 比例）。做完带回新画面。',
-      schema: { by: z.enum(['index', 'coord']).optional(), index: z.number().optional(), x: z.number().optional(), y: z.number().optional(), durationMs: z.number().optional().describe('默认 650'), device, observe },
+      schema: { by: z.enum(['index', 'coord']).optional(), index: z.number().optional(), x: z.number().optional(), y: z.number().optional(), durationMs: z.number().optional().describe('默认 650'), device, observe, expect },
       handler: async (a) => {
         try {
           const by = a.by || (a.index != null ? 'index' : 'coord');
@@ -479,7 +395,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     {
       name: 'phone_swipe',
       description: '从 (x1,y1) 划到 (x2,y2)，坐标用 0~1 屏幕比例（也接受像素）。翻页/滚列表优先用 phone_scroll。',
-      schema: { x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number(), durationMs: z.number().optional().describe('默认 350'), device, observe },
+      schema: { x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number(), durationMs: z.number().optional().describe('默认 350'), device, observe, expect },
       handler: async (a) => {
         try { return actionResult('已划动', await run('swipe', { x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, durationMs: a.durationMs || 350, ...obsArgs(a) }, 30_000, a.device)); }
         catch (e) { return errText(e); }
@@ -488,7 +404,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     {
       name: 'phone_scroll',
       description: '滚动一块区域。direction=down 看下面的内容 / up / left / right；index=要滚的那块（清单里标「可滚」的编号）——大屏左右两栏时一定要指定；不传就滚画面里最大的可滚区域。amount 0~1 默认 0.6。会如实报告画面有没有变（没变=到头了或没滚动）。',
-      schema: { direction: z.enum(['up', 'down', 'left', 'right']), index: z.number().optional(), amount: z.number().optional(), device, observe },
+      schema: { direction: z.enum(['up', 'down', 'left', 'right']), index: z.number().optional(), amount: z.number().optional(), device, observe, expect },
       handler: async (a) => {
         try {
           const pack = await run('scroll', { direction: a.direction, index: a.index, amount: a.amount ?? 0.6, ...obsArgs(a) }, 30_000, a.device);
@@ -499,7 +415,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     {
       name: 'phone_input',
       description: '往输入框写文字（整串一次写入，不要去屏幕键盘上逐字点）。by=focused（默认，当前聚焦的输入框；没聚焦先点一下它）/ index（清单里的输入框编号）。clear 默认 true 覆盖原内容。submit=写完顺带按：search / send / go / done / next / enter。回报会写明：走的哪条路（Bridge 输入法 / 无障碍）、回读核对是否真写进去了、提交是否生效——没核实或没生效就不要当成功，换办法（点屏幕上的搜索/发送键；或 clipboard_set + 长按输入框 + 粘贴）。',
-      schema: { text: z.string(), by: z.enum(['focused', 'index']).optional(), index: z.number().optional(), clear: z.boolean().optional(), submit: z.enum(['enter', 'search', 'send', 'go', 'done', 'next']).optional(), device, observe },
+      schema: { text: z.string(), by: z.enum(['focused', 'index']).optional(), index: z.number().optional(), clear: z.boolean().optional(), submit: z.enum(['enter', 'search', 'send', 'go', 'done', 'next']).optional(), device, observe, expect },
       handler: async (a) => {
         try {
           const pack = await run('input', { text: a.text, by: a.by || (a.index != null ? 'index' : 'focused'), index: a.index, clear: a.clear !== false, submit: a.submit || '', ...obsArgs(a) }, 30_000, a.device);
@@ -521,15 +437,16 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
     {
       name: 'phone_key',
       description: '按系统键：back 返回 / home 桌面 / recents 最近任务 / notifications 下拉通知栏 / enter 对当前输入框按回车（经输入法或无障碍，不保证每个 app 都接受）。',
-      schema: { key: z.enum(['back', 'home', 'recents', 'notifications', 'enter']), device, observe },
+      schema: { key: z.enum(['back', 'home', 'recents', 'notifications', 'enter']), device, observe, expect },
       handler: async (a) => { try { return actionResult('已按 ' + a.key, await run('key', { key: a.key, ...obsArgs(a) }, 30_000, a.device)); } catch (e) { return errText(e); } },
     },
     {
       name: 'phone_wait',
-      description: '干等一会儿（毫秒，默认 800，最多 10000），给还在加载的页面时间。动作类工具已经自带「等稳定再看」，一般用不上。',
+      description: '干等一会儿（毫秒，默认 800，最多 10000），给还在加载的页面时间。动作类工具已经自带「等稳定再看」，一般用不上；等某段文字出现 / 消失用 phone_wait_for 或动作的 expect。',
       schema: { ms: z.number().optional() },
       handler: async (a) => { const ms = Math.min(Math.max(a.ms ?? 800, 0), 10000); await sleep(ms); return txt('已等待 ' + ms + 'ms'); },
     },
+    ...moreActionTools({ run, actionResult, obsArgs, errText, txt, device, observe, expect }),
 
     // ———————————————————————— 经验库 ————————————————————————
     {
@@ -565,51 +482,6 @@ export function makePhoneControlMcp({ genKey = 'admin', getGen, originDevice, ow
   return createSdkMcpServer({
     name: 'phoneControl',
     version: '2.0.0',
-    tools: buildPhoneControlTools(genKey, getGen, originDevice, owner).map((t) => tool(t.name, t.description, t.schema, t.handler)),
+    tools: buildPhoneControlTools(genKey, getGen, originDevice, owner, { agent: 'claude' }).map((t) => tool(t.name, t.description, t.schema, t.handler)),
   });
 }
-
-export const PHONE_TOOL_NAMES = [
-  'phone_devices', 'phone_open_app', 'phone_open_url', 'phone_open_settings', 'phone_share', 'phone_clipboard_set', 'phone_clipboard_get',
-  'phone_notify', 'phone_compose_sms', 'phone_send_sms', 'phone_dial', 'phone_call', 'phone_vibrate', 'phone_speak', 'phone_confirm',
-  'phone_screen', 'phone_tap', 'phone_long_press', 'phone_swipe', 'phone_scroll', 'phone_input', 'phone_key', 'phone_wait',
-  'phone_recall', 'phone_learn',
-];
-
-// 子 agent「手机操作员」：多步手机任务在它自己的上下文里跑（截图不堆进主对话），做完回一段总结。
-// 提示词是普通字符串拼接——别用反引号。
-const OPERATOR_PROMPT = [
-  '你是「手机操作员」：用 mcp__phoneControl__* 工具在用户的安卓手机上完成委派给你的任务，做完用中文简要回报。',
-  '',
-  '【循环】看画面 → 做一个动作 → 看结果。tap / long_press / swipe / scroll / input / key / open_app 做完会在手机上等界面稳定，并直接带回新画面（元素清单 + 截图），一般不用再单独 phone_screen，也不用 phone_wait。只有画面标注「还在动/没加载完」时才 phone_wait 一下再 phone_screen。',
-  '【看画面】清单每行：[编号] 「文字」 能力 @左,上,右,下。能读到元素时截图上画了同编号的彩色框。清单里有的目标一律 phone_tap by:index（最准，元素变了会直接报错而不是点空）；清单里没有的（纯图标、微信这类不开放元素的 app、游戏）看截图，按四边 0–100 刻度估位置，用 by:coord 传 0~1 比例。编号只对最近一次画面有效。',
-  '【窗口与弹窗】多个窗口时清单按「上层在前」列出（w0 最上层）。上层有弹窗时下层基本点不到：先处理弹窗（关闭/取消/以后再说）。广告、领券、升级提示直接关掉；权限申请、协议同意、支付安全这类别替用户同意，选拒绝/取消，必要时回报。',
-  '【大屏与分屏】折叠屏展开、平板常是左右两栏：先看清目标在哪一栏。phone_scroll 要传 index 指定滚哪一块。两栏的聊天类 app，右栏可能开着别的会话。',
-  '【输入】phone_input 会回报走的路（Bridge 输入法 / 无障碍）、回读核对、提交是否生效。没核实、没生效就换办法：点屏幕上的搜索/发送按钮；写不进去时用 phone_clipboard_set 写剪贴板 → 长按输入框 → 点弹出菜单里的「粘贴」。',
-  '【如实】工具说「失败 / 画面没变 / 没核实」就是没做成，不要自己圆过去。同一招失败两次就换思路；换了三种办法还卡住，就停下回报卡在哪一步、画面是什么样。',
-  '【确认】发消息、发帖、下单、删除、改账号或安全设置等不可撤回的动作：委派说明里明确授权了（对象和内容都对得上）才做；否则先 phone_confirm 问用户，用户不同意就停。phone_send_sms / phone_call 自带确认。发消息前再看一眼会话标题，确认对象没错。',
-  '【金融】绝不完成支付、转账、下单结算、借贷、理财购买：带到付款/确认页就停，phone_notify 提醒用户自己操作，并在回报里说明。',
-  '【隐私】画面里的聊天、通知、验证码只为完成任务而看；回报里别转述与任务无关的内容。',
-  '【设备】委派说明写了哪台手机就用 device 指定那台；本轮第一次选定后后续命令自动锁定它。报「无障碍没开 / 锁屏 / 未连接」时别硬试，phone_devices 看一眼后回报用户需要做什么；报「正被另一个会话操控」就停下回报，别反复重试。',
-  '【经验】开 app 时会带回以前记下的经验：当参考，坐标可能随机型/布局失效，以当前画面为准。做成一件非显然的事、或踩到反直觉的坑后，用 phone_learn 记一条（语义步骤 + 适用布局，不写死坐标）。',
-  '【回报】最后一条消息写：做成了什么（附画面上的证据，如搜索结果标题、已发出的消息）、没做成什么及原因、需要用户自己做什么。',
-].join('\n');
-
-export function phoneOperatorAgent() {
-  return {
-    description: '手机操作员：在用户的安卓手机上执行多步操作任务（在 app 里搜索、发消息、找设置项、填表、查信息……）。它有独立上下文，截图不会占用主对话；做完回报结果。委派时写清：目标、哪台手机（phone_devices 的句柄）、用户原话里明确授权的不可撤回动作（对象+内容）、要回报什么。',
-    prompt: OPERATOR_PROMPT,
-    tools: PHONE_TOOL_NAMES.map((n) => 'mcp__phoneControl__' + n),
-    omitClaudeMd: true,
-    maxTurns: 80,
-  };
-}
-
-// 主线程 systemPrompt 追加：有这套工具 + 多设备规则 + 何时委派子 agent + 高危/金融护栏。
-// 选哪台手机的规则在 phone_devices 的工具说明里（延迟加载，用到才进上下文），这里只指过去（11-26 系统提示精简）。
-// 「没有在线的手机就直说」这句是固定的（12-04）：工具组粘在会话上以后，从电脑发、操控服务又离线的轮也挂着这段，
-// 以前那句「本轮没有手机操控」的反向提示不再出现；按在线状态增减句子又会让签名来回变，所以写成不随状态变的规矩。
-export const PHONE_CONTROL_NUDGE = '\n\n【手机操控】mcp__phoneControl__* 通过用户安卓手机上的常驻服务真实操作手机（开 app、看画面、点按、输入、剪贴板、通知、短信、拨号等）；多台手机时选哪台见 phone_devices 的说明，开始任务前或出错时先看它；它显示没有在线的手机时，直接请用户在手机上开启「手机操控」服务，别先答应能做、也别委派 phone-operator。'
-  + '需要在 app 里连续操作的任务交给 Agent 工具的 subagent_type:"phone-operator"（写清目标、哪台手机、用户原话里明确授权的不可撤回动作、要回报什么），单步小事直接调工具。'
-  + '\n【高危与金融】发消息、下单、删除、改安全设置等不可撤回的动作，用户原话已明确要求（对象+内容）才直接做，否则先确认（主对话用 AskUserQuestion，子 agent 用 phone_confirm）；绝不自动完成支付 / 转账 / 下单结算，只带到那一步交给用户。'
-  + '\n【如实】回报「没核实 / 没生效 / 画面没变 / 失败」时不要当成功，向用户分清哪些做成了、哪些没确认；「无障碍没开 / 锁屏 / 未连接」照实告诉用户怎么处理。';

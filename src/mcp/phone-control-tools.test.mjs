@@ -2,8 +2,14 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { buildPhoneControlTools, fmtObservation, fmtReadiness, fmtDeviceInfo } from './phone-control-tools.mjs';
-import { handleControlNext, handleControlResult, __resetForTest } from '../runtime/phone-control.mjs';
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// 长轮询会记手机名册、命令会写审计：测试用临时数据目录，别写进程序根
+process.env.BRIDGE_DATA_ROOT = mkdtempSync(path.join(os.tmpdir(), 'bridge-phonetools-'));
+const { buildPhoneControlTools, fmtObservation, fmtReadiness, fmtDeviceInfo } = await import('./phone-control-tools.mjs');
+const { handleControlNext, handleControlResult, __resetForTest } = await import('../runtime/phone-control.mjs');
 
 const identify = () => ({ kind: 'admin' });
 function mkReq(url, body) {
@@ -187,4 +193,207 @@ test('两个会话抢同一台：后来的被拦并说出对方是谁，phone_de
   assert.equal(log.filter((x) => x.endsWith(':tap')).length, 0, '被拦的点按不该发到手机');
   stop(); await new Promise((r) => setTimeout(r, 250));
   __resetForTest();
+});
+
+// —— 协议第 2–4、7 节：observe:auto、expect、新工具、按应用授权、清单新字段、就绪清单 ——
+// 带 api 的假手机：记下每条命令；reply 抛错 = 手机回 ok:false
+function v3Phone(devId, reply, { api = 3, name = 'Z Fold7' } = {}) {
+  const cmds = [];
+  let stopped = false;
+  (async () => {
+    while (!stopped) {
+      const res = mkRes();
+      await handleControlNext(mkReq('/api/phone-control/next?wait=200&device=' + devId + '&name=' + encodeURIComponent(name) + (api ? '&api=' + api : '')), res, { identify });
+      while (!res.ended) await new Promise((r) => setTimeout(r, 5));
+      if (res.status !== 200) continue;
+      const cmd = JSON.parse(res.body);
+      cmds.push(cmd);
+      let out;
+      try { out = { ok: true, result: await reply(cmd.op, cmd.args, cmds) }; } catch (e) { out = { ok: false, error: e.message }; }
+      await handleControlResult(mkReq('/api/phone-control/result?device=' + devId, { cmdId: cmd.cmdId, ...out }), mkRes(), { identify });
+    }
+  })();
+  return { cmds, ops: () => cmds.map((c) => c.op), stop: async () => { stopped = true; await new Promise((r) => setTimeout(r, 250)); } };
+}
+const wait30 = () => new Promise((r) => setTimeout(r, 30));
+const elemsObs = (extra = {}) => ({ package: 'com.a', screenW: 1080, screenH: 2400, elements: [{ i: 120, label: '确定', clickable: true, bounds: [0, 0, 10, 10] }], ...extra });
+
+test('observe 缺省：新 apk 发 auto、旧 apk 发 both；显式 auto 遇到旧 apk 也换成 both；expect 原样下发并写出等没等到', async () => {
+  __resetForTest();
+  const n = v3Phone('auto0001', () => ({ ...elemsObs({ shot: 'skipped' }), target: '[120]「确定」', expect: { met: true, waitedMs: 1240 } }));
+  await wait30();
+  const tools = buildPhoneControlTools('admin', null, undefined, 'sessAUTO');
+  const out = textOf(await byName(tools, 'phone_tap').handler({ index: 120, expect: { text: '已完成', timeoutMs: 99_000, junk: 1 } }));
+  const a = n.cmds[0].args;
+  assert.equal(a.observe, 'auto');
+  assert.equal(a.withScreen, true);
+  assert.deepEqual(a.expect, { text: '已完成', timeoutMs: 15_000 }, 'expect 只留认识的字段、超时夹到 15 秒');
+  assert.equal(a._agent, 'claude');
+  assert.match(out, /点了 \[120\]「确定」。预期条件已出现（等了 1\.2 秒）/);
+  assert.match(out, /元素读得全，没附截图；要看图传 observe:'both'/);
+  await n.stop();
+  __resetForTest();
+  const o = v3Phone('auto0002', () => elemsObs(), { api: 0 });
+  await wait30();
+  const t2 = buildPhoneControlTools('admin', null, undefined, 'sessAUTO');
+  await byName(t2, 'phone_key').handler({ key: 'back' });
+  await byName(t2, 'phone_key').handler({ key: 'back', observe: 'auto' });
+  await byName(t2, 'phone_key').handler({ key: 'back', observe: 'none' });
+  assert.deepEqual(o.cmds.map((c) => c.args.observe), ['both', 'both', 'none']);
+  await o.stop();
+  __resetForTest();
+});
+
+test('新工具在旧 apk 上直接报版本太旧，一条命令都不发', async () => {
+  __resetForTest();
+  const o = v3Phone('oldtool1', () => elemsObs(), { api: 0 });
+  await wait30();
+  const tools = buildPhoneControlTools('admin', null, undefined, 'sessOLD');
+  const calls = {
+    phone_batch: { steps: [{ op: 'key', key: 'back' }] }, phone_wait_for: { text: 'x' }, phone_drag: { x1: 0, y1: 0, x2: 1, y2: 1 },
+    phone_pinch: { scale: 2 }, phone_element_action: { index: 1, perform: 'expand' },
+  };
+  for (const [name, args] of Object.entries(calls)) assert.match(textOf(await byName(tools, name).handler(args)), /这台手机的 app 版本太旧，请更新/, name);
+  assert.equal(o.cmds.length, 0);
+  await o.stop();
+  __resetForTest();
+});
+
+test('phone_batch：步骤补齐 by 等缺省值、element_action 认 perform；逐步结果与停在第几步写清楚，最后附画面', async () => {
+  __resetForTest();
+  const n = v3Phone('batch001', (op) => (op === 'batch'
+    ? { steps: [{ op: 'tap', ok: true, target: '[3]「7」', changed: true }, { op: 'tap', ok: true, target: '「+」', changed: false }, { op: 'wait_for', ok: false, met: false, error: '等了 8 秒没出现「=」' }], stoppedAt: 2, ...elemsObs() }
+    : elemsObs()));
+  await wait30();
+  const tools = buildPhoneControlTools('admin', null, undefined, 'sessBATCH');
+  const out = textOf(await byName(tools, 'phone_batch').handler({ steps: [
+    { op: 'tap', index: 3 }, { op: 'tap', text: '+' }, { op: 'wait_for', text: '=' }, { op: 'element_action', index: 9, perform: 'expand', observe: 'both' }, { op: 'input', text: '12' },
+  ] }));
+  const sent = n.cmds[0].args;
+  assert.equal(n.cmds[0].op, 'batch');
+  assert.equal(sent.observe, 'auto');
+  assert.deepEqual(sent.steps, [
+    { op: 'tap', index: 3, by: 'index' },
+    { op: 'tap', text: '+', by: 'text' },
+    { op: 'wait_for', text: '=', timeoutMs: 8000 },
+    { op: 'element_action', index: 9, action: 'expand' },
+    { op: 'input', text: '12', by: 'focused', clear: true, submit: '' },
+  ]);
+  assert.match(out, /批量执行在第 3 步停下（共 5 步），后面的没有执行/);
+  assert.match(out, /1\. ✓ 点按：\[3\]「7」/);
+  assert.match(out, /2\. ✓ 点按：「\+」，清单没变/);
+  assert.match(out, /3\. ✗ 等条件：没等到条件——等了 8 秒没出现「=」/);
+  assert.match(out, /\[120\] 「确定」/);
+  // 不认识的 op / 太多步：不发
+  assert.match(textOf(await byName(tools, 'phone_batch').handler({ steps: [{ op: 'screen' }] })), /不能放进 phone_batch/);
+  assert.match(textOf(await byName(tools, 'phone_batch').handler({ steps: [{ op: 'element_action', index: 1 }] })), /要给 index 和 action/);
+  assert.equal(n.cmds.length, 1);
+  await n.stop();
+  __resetForTest();
+});
+
+test('phone_wait_for / phone_drag / phone_pinch / phone_element_action 下发的参数与结果措辞', async () => {
+  __resetForTest();
+  const n = v3Phone('newops01', (op) => ({
+    wait_for: { met: false, waitedMs: 8000, ...elemsObs() },
+    drag: { target: '[4]「文件夹」', ...elemsObs() },
+    pinch: elemsObs(),
+    element_action: { target: '[5]「音量」', performed: true, ...elemsObs() },
+  }[op] || elemsObs()));
+  await wait30();
+  const tools = buildPhoneControlTools('admin', null, undefined, 'sessOPS');
+  assert.match(textOf(await byName(tools, 'phone_wait_for').handler({ text: '支付成功', timeoutMs: 60_000 })), /⚠ 等了 8 秒没等到出现「支付成功」/);
+  assert.match(textOf(await byName(tools, 'phone_drag').handler({ index: 4, toIndex: 7 })), /拖动了 \[4\]「文件夹」/);
+  assert.match(textOf(await byName(tools, 'phone_pinch').handler({ scale: 0.5 })), /已缩小 ×0\.5/);
+  assert.match(textOf(await byName(tools, 'phone_element_action').handler({ index: 5, perform: 'set_progress', value: 30 })), /对 \[5\]「音量」 执行了 set_progress/);
+  const by = Object.fromEntries(n.cmds.map((c) => [c.op, c.args]));
+  assert.equal(by.wait_for.timeoutMs, 15_000);
+  assert.equal(by.wait_for.text, '支付成功');
+  assert.deepEqual([by.drag.by, by.drag.from, by.drag.to], ['index', 4, 7]);
+  assert.equal(by.pinch.scale, 0.5);
+  assert.deepEqual([by.element_action.index, by.element_action.action, by.element_action.value], [5, 'set_progress', 30]);
+  await n.stop();
+  __resetForTest();
+});
+
+test('按应用授权：APP_AUTH → authorize_app → 允许后原命令重发一次（带 _appOk）；拒绝如实说；外壳没开改在聊天里问', async () => {
+  __resetForTest();
+  let allowed = false, authAnswer = { allow: 'session' };
+  const n = v3Phone('appauth1', (op, args) => {
+    if (op === 'authorize_app') { if (authAnswer instanceof Error) throw authAnswer; if (authAnswer.allow !== 'deny') allowed = true; return authAnswer; }
+    // 手机的规矩：自己记过放行、或这条命令带着 _appOk（用户在聊天里点的允许）才放
+    if (op === 'tap' && !allowed && args._appOk !== 'com.tencent.mm') throw new Error('APP_AUTH:' + JSON.stringify({ pkg: 'com.tencent.mm', label: '微信', sensitive: true }));
+    return { target: '[1]「发送」', ...elemsObs() };
+  });
+  await wait30();
+  const asked = [];
+  const confirm = async (p) => { asked.push(p); return p.kind === 'confirm' && /微信/.test(p.question) && p.deviceId === null; };
+  const tools = buildPhoneControlTools('admin', null, undefined, 'sessAUTH', { confirm, agent: 'agy' });
+  const ok = textOf(await byName(tools, 'phone_tap').handler({ index: 1 }));
+  assert.match(ok, /点了 \[1\]「发送」/);
+  assert.deepEqual(n.ops(), ['tap', 'authorize_app', 'tap']);
+  const auth = n.cmds[1].args;
+  assert.deepEqual([auth.pkg, auth.label, auth._agent], ['com.tencent.mm', '微信', 'agy']);
+  assert.equal(asked.length, 0, '外壳答了就不在聊天里问');
+  // 拒绝
+  allowed = false; authAnswer = { allow: 'deny' };
+  assert.match(textOf(await byName(tools, 'phone_tap').handler({ index: 1 })), /用户没有允许操作〈微信〉/);
+  // 外壳没开（authorize_app 回错误）→ 聊天里问，允许后重发；重发带 _appOk，手机据此放行
+  authAnswer = new Error('外壳没开');
+  const before = n.cmds.length;
+  const t3 = textOf(await byName(tools, 'phone_tap').handler({ index: 1 }));
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].question, /允许操作〈微信〉？/);
+  assert.match(asked[0].detail, /Antigravity 请求操作 微信（com\.tencent\.mm），这是敏感应用，是否允许？/);
+  assert.deepEqual(n.ops().slice(before), ['tap', 'authorize_app', 'tap']);
+  assert.match(t3, /点了 \[1\]「发送」/);
+  assert.equal(n.cmds.at(-1).args._appOk, 'com.tencent.mm');
+  assert.equal(n.cmds[before].args._appOk, undefined, '第一次发不带');
+  await n.stop();
+  __resetForTest();
+});
+
+test('phone_confirm：外壳卡片带 title / yes / no / refs，问话由调用方写；send_sms 的问话用「X 请求…，是否允许？」', async () => {
+  __resetForTest();
+  const n = v3Phone('confirm1', (op) => (op === 'confirm' ? { confirmed: true } : { ok: 1 }));
+  await wait30();
+  const tools = buildPhoneControlTools('admin', null, undefined, 'sessCONF', { agent: 'codex' });
+  assert.match(textOf(await byName(tools, 'phone_confirm').handler({ question: '给 张三 发送“七点见”，是否允许？', refs: [3, 4.5, -1, 9] })), /用户已确认/);
+  const c = n.cmds[0].args;
+  assert.deepEqual([c.title, c.yes, c.no, c.refs, c._agent], ['确认操作', '允许', '拒绝', [3, 9], 'codex']);
+  await byName(tools, 'phone_send_sms').handler({ to: '10086', body: '查话费' });
+  assert.match(n.cmds[1].args.question, /^Codex 请求用 Z Fold7（安卓 17） 给 10086 发短信，是否允许？$/);
+  assert.deepEqual(n.ops(), ['confirm', 'confirm', 'send_sms']);
+  await n.stop();
+  __resetForTest();
+});
+
+test('清单新字段：置灰、状态、数值、行列、可用动作；用户碰过屏幕；落点被盖住改走元素动作', () => {
+  const s = fmtObservation({
+    package: 'com.android.settings', userTouch: { agoMs: 4200 },
+    elements: [
+      { i: 7, label: '提交', clickable: true, enabled: false, bounds: [1, 2, 3, 4] },
+      { i: 8, label: '蓝牙', checkable: true, checked: true, state: '已开启', bounds: [1, 2, 3, 4] },
+      { i: 9, label: '亮度', range: { min: 0, max: 255, cur: 128 }, actions: ['set_progress', 'scroll_forward', '重置', '更多', '多出来的'], bounds: [1, 2, 3, 4] },
+      { i: 10, label: '张三', row: 2, col: 0, bounds: [1, 2, 3, 4] },
+    ],
+  });
+  assert.match(s, /⚠ 用户 4 秒前自己碰过屏幕/);
+  assert.match(s, /\[7\] 「提交」 置灰\/可点/);
+  assert.match(s, /\[8\] 「蓝牙」 已勾选 状态「已开启」/);
+  assert.match(s, /\[9\] 「亮度」 数值 128（0–255） 可用动作 set_progress、scroll_forward、重置、更多 @/);
+  assert.match(s, /\[10\] 「张三」 第3行第1列 @/);
+  assert.doesNotMatch(fmtObservation({ package: 'x', shot: 'few', screenshot: 'AAAA', elements: [] }), /没附截图/, '附了图的原因不解释');
+});
+
+test('就绪清单：悬浮外壳、音量键叫停、按应用授权三行；旧 apk 缺字段不显示', () => {
+  const s = fmtReadiness({ a11y: true, screenshot: true, screenOn: true, shell: false, estopKey: true, keyFilter: false, appScope: 'ask' });
+  assert.match(s, /△ 悬浮外壳没开/);
+  assert.match(s, /音量键叫停开着，但系统还没把按键交给无障碍服务/);
+  assert.match(s, /△ 按应用授权开着/);
+  const ok = fmtReadiness({ a11y: true, shell: true, estopKey: true, keyFilter: true, appScope: 'all' });
+  assert.match(ok, /✓ 悬浮外壳开着/);
+  assert.match(ok, /✓ 音量下键可随时叫停/);
+  assert.match(ok, /✓ 可操作的 app 不限/);
+  assert.doesNotMatch(fmtReadiness({ a11y: true }), /外壳|音量键|按应用授权/);
 });

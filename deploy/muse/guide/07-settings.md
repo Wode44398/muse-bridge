@@ -87,8 +87,8 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 **「设置 → Claude Code → 订阅号池」**：服务器上的 Claude 订阅账号。多个号轮换、多人共用一份订阅是否符合 Anthropic 的使用条款，由用户自行确认。
 
-- 组标题写着「N 个号」，右边是 **「刷新用量」**（Refresh usage）按钮。每个号一行：名字、套餐标签（Pro / Max / Ultra）、**「使用中」**标记（智能分派时改成「在跑 N 个任务」），下面是 5 小时 / 每周 / Fable 三格用量和重置时间；没有 5 小时限额的号那一格写「无限制」。最后一行 **「添加账号」**（Add Account）。
-- **「撞上限额时」**（When you hit a usage limit）：**「额度用尽自动换号」**（Switch accounts when a limit is reached）（号池里至少两个号才用得上），打开后直接在下面三选一分派方式——**「用满再换」**（Fill, then switch）（默认）/ **「回到首选号」**（Prefer first account）/ **「智能分派」**（Smart dispatch），以及 **「会话中无缝换号」**（Switch accounts mid-conversation）。开着时下面列 **「最近的分派」**（Recent dispatches）或 **「最近的自动切换」**（Recent automatic switches）。点下开关立刻拨过去，网络卡住时最多等 15 秒按服务器的实际状态刷新，不会一直灰着。
+- 组标题写着「N 个号」，右边是 **「刷新用量」**（Refresh usage）按钮。每个号一行：名字、套餐标签（Pro / Max / Ultra）、**「使用中」**标记（智能分派时改成「在跑 N 个任务」，有子 agent 时写「在跑 N 个任务 · M 个子 agent」），下面是 5 小时 / 每周 / Fable 三格用量和重置时间；没有 5 小时限额的号那一格写「无限制」。最后一行 **「添加账号」**（Add Account）。
+- **「撞上限额时」**（When you hit a usage limit）：**「额度用尽自动换号」**（Switch accounts when a limit is reached）（号池里至少两个号才用得上），打开后直接在下面三选一分派方式——**「用满再换」**（Fill, then switch）（默认）/ **「回到首选号」**（Prefer first account）/ **「智能分派」**（Smart dispatch），以及 **「会话中无缝换号」**（Switch accounts mid-conversation）。开着时下面列 **「最近的分派」**（Recent dispatches）或 **「最近的自动切换」**（Recent automatic switches）；智能分派时还有一组 **「在跑」**（Running）：每个在跑的对话一行，写着主线程的模型和号、子 agent 落在哪些号上用什么模型（见 06-users-admin.md「Claude 账号」），页面开着时每 10 秒刷新。点下开关立刻拨过去，网络卡住时最多等 15 秒按服务器的实际状态刷新，不会一直灰着。
 - 点一个号进去：头图写着它是「当前在用」还是「待用」、冻结到什么时候；**「用量」**（Usage）三条；**「冻结」**（Freeze）一组（号池里不止一个号才有）；**「切到此号」**（Switch to this account）、**「编辑账号」**（Edit account）（改名字、换令牌、手动标套餐）、**「顺序」**（Order）（上移 / 下移）、**「删除账号」**（Delete Account）。
 - **冻结**：打开 **「冻结这个号」**（Freeze this account），默认一直冻到你手动关掉；下面可以改成冻 1 小时、5 小时、1 天、7 天，到点自动解冻，行里写着「18:30 解冻」这样的时间。冻结期间这个号不接任何新请求，自动换号和智能分派也不会选它（别的号都满了也不会退回到它）；正在它上面跑的任务下一步就换到别的号；冻的正好是在用的号，会当场换到下一个没冻结的号。冻着的号在列表里额度条变灰、名字旁标着冻结。
 - 号池里逐号的「重置卡」在这台 Muse 上没有（公开版不带这项），号的详情页里看不到它是正常的。

@@ -111,6 +111,11 @@ export async function loadUsage(force = false) {
   ags.usageBusy = false;
 }
 export async function loadRouter() { try { ags.router = await api.get('/api/admin/claude-accounts/router'); keep(); } catch {} }
+/** Claude 号池页开着时定时重拉路由状态（「在跑」的对话与子 agent 一直在变）；页面在后台时不拉。返回停止函数，给 $effect 当清理。 */
+export function pollRouter(ms = 10_000) {
+  const id = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') loadRouter(); }, ms);
+  return () => clearInterval(id);
+}
 // —— 重置卡（Anthropic 偶尔发给订阅号的限额重置；官方在 claude.ai 设置 › 用量 › Resets 里用）——
 // 读账号级信息要给这个号做一次「完整登录」（号池里的 setup-token 权限不够）；没登录的号服务端不发请求、回 needLogin。
 export async function loadResets({ force = false, id = '' } = {}) {
@@ -277,8 +282,39 @@ export const routeStrategies = () => [
 export const routerStrategy = () => ags.router?.settings?.strategy || (ags.router?.settings?.returnToPrimary ? 'primary' : 'fill');
 /** 智能分派在生效：号池行不再标「使用中」，改标这个号上在跑几个任务。 */
 export const smartRouting = () => !!ags.router?.settings?.enabled && routerStrategy() === 'smart';
-export const runningOn = (id) => ags.router?.dispatch?.accounts?.[id]?.tasks || 0;
+/** 这个号上在跑几个对话（主线程在发请求，或主线程绑在这个号、正等着自己的子 agent / 工作流）。 */
+export const runningOn = (id) => { const a = ags.router?.dispatch?.accounts?.[id]; return a ? (a.tasks || 0) + (a.waiting || 0) : 0; };
+/** 这个号上在跑几个子 agent（含工作流里的每个 agent）。 */
+export const subsOn = (id) => ags.router?.dispatch?.accounts?.[id]?.subs || 0;
+/** 号池行「在跑」那一格：对话数与子 agent 数；都没有回空串。dispatch = 路由状态里的 dispatch（控制台自己拉一份，不走 ags）。 */
+export function runningText(id, dispatch = ags.router?.dispatch) {
+  const a = dispatch?.accounts?.[id];
+  const n = a ? (a.tasks || 0) + (a.waiting || 0) : 0;
+  const m = a?.subs || 0;
+  if (n && m) return t('在跑 {n} 个任务 · {m} 个子 agent', { n, m });
+  if (n) return t('在跑 {n} 个任务', { n });
+  if (m) return t('在跑 {m} 个子 agent', { m });
+  return '';
+}
 const FAMILY_NAME = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+/** 「在跑」列表一行的标题：哪个对话。 */
+export const runRowTitle = (r) => r.label || t('对话 {id}', { id: String(r.sid || '').slice(0, 8) });
+/**
+ * 「在跑」列表一行的说明：主线程的模型 · 号（只在等子 agent 时标「等待中」），再按号 × 模型数子 agent，例如
+ * 「Opus · bob · 子 agent 5：bob Opus ×3、alice Haiku ×2」。labelOf(id, 兜底名) 由调用方给。
+ */
+export function runRowSub(r, labelOf) {
+  const head = [r.idle ? t('等待中') : FAMILY_NAME[r.family] || '', r.acct ? labelOf(r.acct, '') : ''].filter(Boolean).join(' · ');
+  const subs = Array.isArray(r.subs) ? r.subs : [];
+  if (!subs.length) return head;
+  const groups = new Map();
+  for (const s of subs) {
+    const k = s.acct + '|' + s.family;
+    groups.set(k, { acct: s.acct, family: s.family, n: (groups.get(k)?.n || 0) + 1 });
+  }
+  const parts = [...groups.values()].map((g) => `${labelOf(g.acct, '')} ${FAMILY_NAME[g.family] || ''} ×${g.n}`.replace(/\s+/g, ' '));
+  return [head, t('子 agent {n}：{list}', { n: subs.length, list: parts.join('、') })].filter(Boolean).join(' · ');
+}
 /** 分派记录一行的标题：哪个对话（子 agent 另说一句）；老策略的切换记录回空串，照旧显示「A → B」。 */
 export function routeLogTitle(l) {
   if (!l?.kind) return '';

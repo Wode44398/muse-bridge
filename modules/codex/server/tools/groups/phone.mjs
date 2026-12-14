@@ -33,7 +33,7 @@ function controlTools(ctx, sid) {
   // 默认操作「这条消息发自」的那台手机；没有确认替身 = 走核心那套（手机悬浮窗 ✕/√，不行就在对话里弹 question 卡）
   const defs = buildPhoneControlTools(ctx.key, () => holder.gen,
     () => (fromPhone(holder.gen) ? holder.gen.turnOrigin.id : undefined),
-    () => holder.gen?.sessionId || sid || undefined);
+    () => holder.gen?.sessionId || sid || undefined, { agent: 'codex' });
   hit = { holder, defs };
   cache.set(k, hit);
   while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);

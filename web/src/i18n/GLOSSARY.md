@@ -852,7 +852,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 挖孔 | Camera cutout | Calibrate cutout position | Android DisplayCutout |
 | 校准 | Calibrate | — | Claude |
 | 胶囊 | Capsule | — | Apple shape name |
-| 悬浮外壳 | Floating capsule | — | coined |
+| 悬浮外壳 | Floating shell | — | coined |
 | 横屏 / 竖屏 | Landscape / Portrait | 横竖屏对调: Rotate | iOS |
 | 分屏 | Split view | — | Claude |
 | 格 | Pane | 第 {n} 格：{x}: Pane {n}: {x} | Claude |
@@ -1204,7 +1204,7 @@ Names for the app’s own features. Use them exactly, in sentence case except wh
 | 快速识图 | Fast image mode | Downscaled vision input; says what the user gains |
 | 快速提问 | Quick Ask | Global-shortcut mini window; proper name, title case |
 | Agent 接入 / 密钥 / 项目手册 | Agent access / Key / Project handbook | Settings page that lets other agents call bridge; “key” as in API key |
-| 悬浮外壳 | Floating capsule | Android overlay shaped like a capsule |
+| 悬浮外壳 | Floating shell | Android overlay shown while an agent uses the phone: a light band around the screen, action feedback, and a card with what the agent says |
 | Bridge 输入法 | Bridge Keyboard | Android calls IMEs keyboards; proper name, title case |
 | 本机 Agent | Local Agent | Desktop-control agent on the PC; proper name, title case |
 | 观察 / 操作 | Observe / Control | The Local Agent’s two modes; one verb each |

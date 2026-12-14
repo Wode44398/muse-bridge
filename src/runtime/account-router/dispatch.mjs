@@ -185,13 +185,37 @@ export function createDispatch(deps) {
     const now = Date.now();
     const per = {};
     for (const a of deps.listAccounts()) per[a.id] = { tasks: 0, subs: 0, learned: meter.learned(a.id) };
-    const running = [];
+    // 按会话归拢：主线程在跑，或者它的子 agent 在跑（工作流开跑后主线程只在等结果、不发请求，
+    // 4 分钟后自己就不算「在跑」了——这时会话照样算在跑，主线程那一格记它绑着的号）。
+    const bySid = new Map();
+    const row = (sid) => {
+      let r = bySid.get(sid);
+      if (!r) bySid.set(sid, (r = { sid, label: tasks.labelOf(sid), family: '', acct: '', idle: true, used: 0, est: 0, subs: [] }));
+      return r;
+    };
     for (const t of tasks.all()) {
       if (!t.acct || !tasks.active(t, now) || !per[t.acct]) continue;
-      if (t.agent) per[t.acct].subs++; else if (t.family !== 'haiku') per[t.acct].tasks++;
-      if (!t.agent && t.family !== 'haiku') {
-        running.push({ sid: t.sid, label: tasks.labelOf(t.sid), family: t.family, acct: t.acct, used: +t.burstW.toFixed(3), est: +tasks.estimate(t).toFixed(3) });
+      if (t.agent) {
+        per[t.acct].subs++;
+        row(t.sid).subs.push({ agent: t.agent, family: t.family, acct: t.acct, used: +t.burstW.toFixed(3) });
+      } else if (t.family !== 'haiku') {
+        per[t.acct].tasks++;
+        const r = row(t.sid);
+        // 一个会话同时有两个家族的主线程在跑（刚换模型）时取最近那个
+        if (r.idle || t.lastAt > (r.at || 0)) Object.assign(r, { family: t.family, acct: t.acct, idle: false, at: t.lastAt, used: +t.burstW.toFixed(3), est: +tasks.estimate(t).toFixed(3) });
       }
+    }
+    const running = [];
+    for (const r of bySid.values()) {
+      if (r.idle) {
+        if (!r.subs.length) continue;
+        const a = tasks.mainAcct(r.sid);
+        r.acct = a && per[a] ? a : '';
+        if (r.acct) per[r.acct].waiting = (per[r.acct].waiting || 0) + 1;
+      }
+      r.subs.sort((x, y) => (x.acct < y.acct ? -1 : x.acct > y.acct ? 1 : 0));
+      delete r.at;
+      running.push(r);
     }
     return { accounts: per, running, log: log.slice(0, 15) };
   }

@@ -43,12 +43,32 @@ export function createPhone(S) {
     try { window.dispatchEvent(new Event('cutout-debug')); } catch {}
   }
   function startCutoutCal() { try { window.dispatchEvent(new Event('cutout-calibrate')); } catch {} }
+  // 音量键叫停与按应用授权：旧 apk 没有 getPhonePolicy，policy 留 null，页面整组不画。
+  // 每次改完都从原生重读，界面只反映原生实际存下的值。
+  const hasPolicy = typeof window !== 'undefined' && !!window.AndroidStore?.getPhonePolicy;
+  function readPolicy() {
+    try {
+      const p = JSON.parse(window.AndroidStore.getPhonePolicy() || '{}');
+      return {
+        estopKey: p.estopKey !== false,
+        keyFilter: p.keyFilter !== false,
+        appScope: p.appScope === 'ask' ? 'ask' : 'all',
+        allowed: Array.isArray(p.allowed) ? p.allowed.filter((a) => a && a.pkg) : [],
+      };
+    } catch { return null; }
+  }
+  let policy = $state(hasPolicy ? readPolicy() : null);
+  function setEstopKey(on) { try { window.AndroidStore.setPhoneEstopKey(!!on); } catch {} policy = readPolicy(); }
+  function setAppScope(scope) { if (policy?.appScope === scope) return; try { window.AndroidStore.setPhoneAppScope(scope); } catch {} policy = readPolicy(); }
+  function removeAllowedApp(pkg) { try { window.AndroidStore.removePhoneAllowedApp(pkg); } catch {} policy = readPolicy(); }
   // 从系统设置页返回时刷新各状态（visibilitychange）；授权回来事件即时翻开关。
   // 「关于」页的安装权限（去系统设置里开「安装未知应用」再回来）也在这里重读。
   $effect(() => {
-    if (!hasPhoneCtrl && !hasFloatShell && !hasBatteryApi) return;
+    if (!hasPhoneCtrl && !hasFloatShell && !hasBatteryApi && !hasPolicy) return;
     const refresh = () => {
       accOn = readAcc(); batteryOk = readBattery(); phoneCtrlOn = readPhoneCtrl(); floatShellOn = readFloatShell(); imeEnabled = readImeEnabled(); imeDefault = readImeDefault();
+      // 从无障碍设置关开一次回来后 keyFilter 才会变
+      if (hasPolicy) policy = readPolicy();
       if (S.plat === 'android' && !document.hidden) S.about.appInfo = nativeInfo();
     };
     const onGranted = () => { floatShellOn = true; };
@@ -60,5 +80,6 @@ export function createPhone(S) {
     hasPhoneCtrl, get phoneCtrlOn() { return phoneCtrlOn; }, togglePhoneCtrl, get accOn() { return accOn; }, grantAccessibility,
     get imeEnabled() { return imeEnabled; }, onImeRow, hasBatteryApi, get batteryOk() { return batteryOk; }, grantBattery, openAppDetails,
     hasFloatShell, get floatShellOn() { return floatShellOn; }, toggleFloatShell, get cutoutDbgOn() { return cutoutDbgOn; }, toggleCutoutDbg, startCutoutCal,
+    get policy() { return policy; }, setEstopKey, setAppScope, removeAllowedApp,
   };
 }

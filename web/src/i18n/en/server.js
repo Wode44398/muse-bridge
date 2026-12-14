@@ -616,6 +616,14 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  '号池能看到工作流和子 agent 用的是哪个号':
+    'See which account workflows and subagents run on',
+  '号池用智能分派时，设置里 Claude 号池的每个号除了显示在跑几个对话，还会显示在跑几个子 agent（包括工作流里派出去的每个 agent）；号池下面新增「在跑」列表，按对话列出主线程用的是哪个号、子 agent 分别落在哪些号上、用的什么模型。以前工作流开跑后主线程只在等结果，几分钟后整个对话就从号池上消失了，现在会一直算在跑。设置页开着时每 10 秒自动刷新一次。':
+    'With smart dispatch on, each account in the Claude pool now shows how many subagents are running on it (including every agent a workflow sends out), not just conversations. A new "Running" list under the pool shows, per conversation, which account the main thread uses and which accounts and models its subagents landed on. Previously a conversation running a workflow disappeared from the pool a few minutes in, because the main thread only waits for results; it now stays listed. The page refreshes every 10 seconds while open.',
+  '手机操控换新外壳：灯带、操作反馈、话卡':
+    'Phone control gets a new shell: light band, action feedback, message card',
+  '手机操控换了外壳，并补了几项操作能力。① 外壳：手机被操作时屏幕边亮起一圈朱色灯带，点了哪里、往哪滑、往哪个框里写字都有标记；模型说的话显示成一张卡，卡里可以直接回一句或点停止；卡会自动让开模型接下来要点的地方和键盘。② 操作更快更准：一次能连做多步、能等到某段文字出现再继续；元素清单多了置灰、开关状态、滑块数值，编号不再每屏重排；落点被别的窗口盖住时改走元素自己的点击；新增拖动与双指缩放。③ 按住音量下键约半秒即可叫停；设置 › 手机操控 里新增「音量下键叫停」和「可操作的 app」（不限制 / 按应用授权，缺省不限制）。④ 更新后请在系统「无障碍」里把 Bridge 关闭再开启一次，音量键叫停才生效。':
+    'Phone control has a new shell and several new abilities. (1) The shell: while an agent uses your phone, a vermilion light band runs around the screen, and every tap, swipe, and text entry is marked where it happens. What the agent says shows up as a card, where you can reply or tap Stop. The card moves out of the way of the next tap and the keyboard. (2) Faster and more accurate: several steps can run in one go, and the agent can wait for specific text to appear before continuing. The element list now shows disabled items, switch states, and slider values, and numbers are no longer reassigned on every screen. When another window covers the target, the element\'s own click is used instead. Drag and pinch are new. (3) Hold Volume down for about half a second to stop the agent. Settings > Phone control has two new options: "Stop with Volume down" and "Apps it can use" (No restriction or Ask per app; the default is No restriction). (4) After updating, turn Bridge off and back on in the system Accessibility settings so the Volume down stop takes effect.',
   '图片长按菜单不再一松手就误选':
     'Image long-press menu no longer picks an item on release',
   '① 图片预览里长按弹出菜单后原地松手，菜单会留着等你点，不再误点到手指下面那一项（如「复制路径」）；按住直接滑到某一项再松手照样能选。':
