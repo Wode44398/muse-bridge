@@ -66,12 +66,11 @@
     <span class="msr4 st-ico">error</span>
     <div class="st-body">
       <div class="st-title">{t('当前网络连接已断开')}</div>
-      <div class="st-desc">{t('恢复连接后会自动同步当前对话进度；你也可以手动触发重连检查。')}</div>
     </div>
     <div class="st-acts">
       <button type="button" class="st-btn primary" disabled={busy === 'offline'} onclick={handleRetryOffline}>
         <span class="msr">refresh</span>
-        <span>{busy === 'offline' ? t('重连中…') : t('立即重试')}</span>
+        <span>{busy === 'offline' ? t('正在重新连接…') : t('立即重试')}</span>
       </button>
     </div>
   </div>
@@ -80,12 +79,12 @@
     <span class="msr4 st-ico">terminal</span>
     <div class="st-body">
       <div class="st-title">{t('未检测到 Antigravity CLI')}</div>
-      <div class="st-desc">{t('请在运行 Bridge 的电脑上安装 Google Antigravity CLI（确保 agy 在 PATH 中），安装完成后重新检测即可使用。')}</div>
+      <div class="st-desc">{t('请在运行 Bridge 的电脑上安装 Google Antigravity CLI，并确保 agy 位于 PATH 中，然后重新检测。')}</div>
     </div>
     <div class="st-acts">
       <button type="button" class="st-btn primary" disabled={busy === 'check'} onclick={() => handleCheckStatus(true)}>
         <span class="msr">refresh</span>
-        <span>{busy === 'check' ? t('检测中…') : t('重新检测')}</span>
+        <span>{busy === 'check' ? t('正在检测…') : t('重新检测')}</span>
       </button>
       <button type="button" class="st-btn" onclick={gotoAgySettings}>
         <span class="msr">tune</span>
@@ -101,13 +100,13 @@
       <div class="st-desc">
         {agy.daemon?.lastExitReason
           ? tr(agy.daemon.lastExitReason)
-          : t('Antigravity ACP 连续异常退出已达上限，请检查本机环境或运行日志后手动重启。')}
+          : t('Antigravity ACP 连续异常退出次数已达上限，请检查本机环境或运行日志，然后手动重启。')}
       </div>
     </div>
     <div class="st-acts">
       <button type="button" class="st-btn primary" disabled={busy === 'restart'} onclick={handleRestartDaemon}>
         <span class="msr">replay</span>
-        <span>{busy === 'restart' ? t('重启中…') : t('重启进程')}</span>
+        <span>{busy === 'restart' ? t('正在重启…') : t('重启进程')}</span>
       </button>
       <button type="button" class="st-btn" onclick={gotoAgySettings}>
         <span class="msr">tune</span>
@@ -120,12 +119,12 @@
     <span class="msr4 st-ico">shield</span>
     <div class="st-body">
       <div class="st-title">{t('尚未登录 Antigravity 账号')}</div>
-      <div class="st-desc">{t('请在运行 Bridge 的电脑终端执行一次 agy 完成 Google 浏览器登录授权，完成后点击右侧刷新。')}</div>
+      <div class="st-desc">{t('请在运行 Bridge 的电脑上通过终端执行 agy，在浏览器中完成 Google 登录授权，然后点击「刷新」。')}</div>
     </div>
     <div class="st-acts">
       <button type="button" class="st-btn primary" disabled={busy === 'check'} onclick={() => handleCheckStatus(true)}>
         <span class="msr">refresh</span>
-        <span>{busy === 'check' ? t('刷新中…') : t('我已登录，刷新')}</span>
+        <span>{busy === 'check' ? t('正在刷新…') : t('刷新')}</span>
       </button>
       <button type="button" class="st-btn" onclick={gotoAgySettings}>
         <span class="msr">tune</span>

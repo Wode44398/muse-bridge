@@ -291,25 +291,25 @@ const intOk = (v, lo, hi) => Number.isInteger(Number(v)) && Number(v) >= lo && N
 /** 草稿的毛病（拦保存；服务端同规则再查一遍）→ 人话，没毛病 ''。tierProblem：ThinkingTiers 导出的档位表检查 */
 export function advProblem(d, { toClaude = false, toAgy = false, tierProblem = null } = {}) {
   const has = (v) => v !== '' && v !== null && v !== undefined;
-  if (has(d.ctx) && !intOk(d.ctx, 1024, 4_000_000)) return t('上下文窗口要是 1024–4000000 之间的整数');
-  if (has(d.ctx) && toClaude && Number(d.ctx) < CLAUDE_MIN_CTX) return t('上下文窗口不到 4096，Claude 用不了');
+  if (has(d.ctx) && !intOk(d.ctx, 1024, 4_000_000)) return t('上下文窗口必须为 1024–4000000 之间的整数');
+  if (has(d.ctx) && toClaude && Number(d.ctx) < CLAUDE_MIN_CTX) return t('上下文窗口小于 4096，Claude 无法使用');
   // agy 的翻译复用 Claude 代理的服务规整，门槛一样
-  if (has(d.ctx) && toAgy && Number(d.ctx) < CLAUDE_MIN_CTX) return t('上下文窗口不到 4096，Antigravity 用不了');
-  if (has(d.out) && !intOk(d.out, 256, 1_000_000)) return t('输出上限要是 256–1000000 之间的整数');
-  if (has(d.ctx) && has(d.out) && Number(d.out) > Number(d.ctx)) return t('输出上限不能大于上下文窗口');
+  if (has(d.ctx) && toAgy && Number(d.ctx) < CLAUDE_MIN_CTX) return t('上下文窗口小于 4096，Antigravity 无法使用');
+  if (has(d.out) && !intOk(d.out, 256, 1_000_000)) return t('输出上限必须为 256–1000000 之间的整数');
+  if (has(d.ctx) && has(d.out) && Number(d.out) > Number(d.ctx)) return t('输出上限不得超过上下文窗口');
   if (d.thinkMode === 'custom') {
-    if (d.think.thinking !== 'none' && !(d.think.efforts || []).length) return t('至少要有一个档位（不想发思考参数就选「不思考」）');
+    if (d.think.thinking !== 'none' && !(d.think.efforts || []).length) return t('请至少添加一个档位；如不发送思考参数，请选择「不思考」');
     const tp = tierProblem ? tierProblem(d.think) : '';
     if (tp) return tp;
   }
   const p = d.params || {};
-  if (has(p.maxTokens) && !intOk(p.maxTokens, 1, 1_000_000)) return t('最大输出要是 1–1000000 之间的整数');
-  if (has(p.topK) && !intOk(p.topK, 1, 1000)) return t('top_k 要是 1–1000 之间的整数');
-  if (has(p.thinkingBudget) && !intOk(p.thinkingBudget, 1024, 200_000)) return t('思考预算要是 1024–200000 之间的整数');
+  if (has(p.maxTokens) && !intOk(p.maxTokens, 1, 1_000_000)) return t('最大输出必须为 1–1000000 之间的整数');
+  if (has(p.topK) && !intOk(p.topK, 1, 1000)) return t('top_k 必须为 1–1000 之间的整数');
+  if (has(p.thinkingBudget) && !intOk(p.thinkingBudget, 1024, 200_000)) return t('思考预算必须为 1024–200000 之间的整数');
   const x = String(p.extraBody || '').trim();
   if (x) {
-    try { const o = JSON.parse(x); if (!o || typeof o !== 'object' || Array.isArray(o)) return t('额外请求体要是 JSON 对象（{…}）'); }
-    catch { return t('额外请求体不是合法 JSON'); }
+    try { const o = JSON.parse(x); if (!o || typeof o !== 'object' || Array.isArray(o)) return t('额外请求体必须是 JSON 对象（{…}）'); }
+    catch { return t('额外请求体不是有效的 JSON'); }
   }
   return '';
 }
@@ -352,15 +352,15 @@ export function svcAdvPayload(d) {
 /** 草稿的毛病 → 人话，没毛病 '' */
 export function svcAdvProblem(d) {
   const has = (v) => v !== '' && v !== null && v !== undefined;
-  if (has(d.timeout) && !intOk(d.timeout, 10, 1800)) return t('超时要是 10–1800 秒之间的整数');
-  if (has(d.retries) && !intOk(d.retries, 0, 5)) return t('失败重试要是 0–5 之间的整数');
+  if (has(d.timeout) && !intOk(d.timeout, 10, 1800)) return t('超时必须为 10–1800 秒之间的整数');
+  if (has(d.retries) && !intOk(d.retries, 0, 5)) return t('失败重试次数必须为 0–5 之间的整数');
   const seen = new Set();
   for (const h of d.headers) {
     const name = h.name.trim();
     if (!name && !h.value.trim()) continue;
-    if (!HEADER_NAME.test(name)) return t('请求头名「{name}」不合法', { name: name.slice(0, 40) });
-    if (RESERVED_HEADER.test(name)) return t('请求头「{name}」由 bridge 自己管，不能自定义', { name });
-    if (seen.has(name.toLowerCase())) return t('请求头「{name}」重复了', { name });
+    if (!HEADER_NAME.test(name)) return t('请求头名称「{name}」无效', { name: name.slice(0, 40) });
+    if (RESERVED_HEADER.test(name)) return t('请求头「{name}」由 Bridge 管理，不可自定义', { name });
+    if (seen.has(name.toLowerCase())) return t('请求头「{name}」重复', { name });
     seen.add(name.toLowerCase());
   }
   return '';

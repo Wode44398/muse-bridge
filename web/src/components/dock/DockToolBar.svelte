@@ -83,7 +83,7 @@
   </button>
   {#if onClose}
     <span class="tb-sep" aria-hidden="true"></span>
-    <button class="tb x" aria-label={t('关闭这一格')} title={t('关闭这一格')} onclick={onClose}>{@html dockIcon('close')}</button>
+    <button class="tb x" aria-label={t('关闭窗格')} title={t('关闭窗格')} onclick={onClose}>{@html dockIcon('close')}</button>
   {/if}
   {#if moreOpen}
     <!-- 四个分页共用：尺寸配色不动、进场仍是 tbMenuIn，只补退场（收回「⋮」那一角）、方向键、关后焦点回「⋮」 -->

@@ -168,7 +168,7 @@ test('安装：纯页面直接装；含服务端代码不带 ack 要确认；内
   assert.equal(kernel.get('weather-card'), null);
   await market.installFromMarket(kernel, 'weather-card', '1.0.0', { channel: 'community', ack: true });
   assert.equal(kernel.service('weather-card-impl'), '1.0.0');
-  await assert.rejects(market.installFromMarket(kernel, 'dup-name', '', { channel: 'community', ack: true }), /官方插件的名字/);
+  await assert.rejects(market.installFromMarket(kernel, 'dup-name', '', { channel: 'community', ack: true }), /为官方插件名称，社区插件不可使用/);
   await assert.rejects(market.installFromMarket(kernel, 'visualize', '', { channel: 'community', ack: true }), /社区市场里没有|内置功能/);
 });
 
@@ -211,7 +211,7 @@ test('吊销旧版后不能回退过去；装上没被吊销的新版自动恢�
   // 回收区里是 1.0.0；把它吊销
   publishCommunity(4, cEntries(), [{ id: 'weather-card', versions: ['1.0.0'], reason: '旧版有漏洞' }]);
   await market.marketOverview(kernel, { refresh: true });
-  await assert.rejects(market.rollbackInstalled(kernel, 'weather-card'), /不能回退/);
+  await assert.rejects(market.rollbackInstalled(kernel, 'weather-card'), /无法回退到该版本/);
   // 当前 1.1.0 被吊销、新出 1.2.0
   const e = cEntries();
   e[1].versions.unshift(ver('c', 'weather-card', '1.2.0', z.srv12, { kind: 'server', caps: ['network'] }));

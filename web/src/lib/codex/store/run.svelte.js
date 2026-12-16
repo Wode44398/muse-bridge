@@ -207,7 +207,7 @@ function openTurn(msg, attachments) {
   const isNew = !codex.sessionId;
   const th = threadOf(codex.sessionId);
   if (runs.has(th)) return null;
-  if (isNew && !codex.projectId) { th.error = t('先选一个项目'); return null; }
+  if (isNew && !codex.projectId) { th.error = t('请先选择项目'); return null; }
   th.error = '';
   if (isNew) { th.projectId = codex.projectId; codex._pendingNew = th; prewarmUsed(); }
   const turn = newTurn({ text: msg, attachments, live: true });
@@ -275,7 +275,7 @@ export function sendVoice(clip) {
   (async () => {
     try {
       const blob = await clip.blob;
-      if (!blob) throw new Error(t('没有录到声音'));
+      if (!blob) throw new Error(t('未录制到声音'));
       att.url = URL.createObjectURL(blob);       // 刚发完就能回放，不等上传
       att.size = blob.size;
       const d = await api.uploadBlob(clip.name, blob);
@@ -284,7 +284,7 @@ export function sendVoice(clip) {
       if (!alive()) return;
       r.handle = startChat(o.params([att]), handlersFor(th, r), { scope: 'codex' });
     } catch (e) {
-      if (alive()) onEvent(th, r, { type: 'error', message: errText(e, t('语音没有发出去')), status: e?.status || '' });
+      if (alive()) onEvent(th, r, { type: 'error', message: errText(e, t('语音发送失败')), status: e?.status || '' });
     }
   })();
   return true;
@@ -324,7 +324,7 @@ export async function steer(text) {
   } catch (e) {
     if (row) {
       row.pending = false;
-      row.failed = errText(e, t('没插进去'));
+      row.failed = errText(e, t('插话失败'));
     }
     return false;
   }
@@ -352,7 +352,7 @@ export async function enqueue(text) {
     haptic('tick');
     return true;
   } catch (e) {
-    th.error = errText(e, t('没排上'));
+    th.error = errText(e, t('排队失败'));
     return false;
   }
 }
@@ -394,7 +394,7 @@ export async function answerAsk(th, payload) {
     return '';
   } catch (e) {
     if (e?.status === 404) { if (th.ask?.qid === ask.qid) th.ask = null; return ''; }
-    return errText(e, t('没送出去，再试一次'));
+    return errText(e, t('发送失败，请重试'));
   }
 }
 

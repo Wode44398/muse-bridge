@@ -19,7 +19,7 @@
     subagentStatusLabel,
     mergeSubagentEntries,
   } from '../../lib/agy/subagents.svelte.js';
-  import { t, tr } from '../../lib/i18n.js';
+  import { t, tc, tr } from '../../lib/i18n.js';
 
   const { agentId = '' } = $props();
 
@@ -393,7 +393,6 @@
                   type="button"
                   class="tr-jump-child"
                   onclick={() => pushAgyAgentTranscript(tl.childAgentId)}
-                  title={t('查看该子代理的执行记录')}
                 >
                   <span>{t('查看代理')}</span>
                   <span class="msr" aria-hidden="true">north_east</span>
@@ -404,7 +403,7 @@
               <div class="tr-tool-body sel-text">
                 {#if argsStr}
                   <div class="tr-kv">
-                    <span class="tr-kv-lbl">{t('参数')}</span>
+                    <span class="tr-kv-lbl">{tc('工具调用', '参数')}</span>
                     <pre class="tr-pre">{argsStr}</pre>
                   </div>
                 {/if}
@@ -431,7 +430,7 @@
       <div class="tr-msg">
         <div class="tr-msg-head">
           <span class="msr4" aria-hidden="true">north_east</span>
-          <span class="tr-msg-from trunc">{t('收到来自 {sender} 的消息', { sender: en.senderRole || en.sender || t('系统') })}</span>
+          <span class="tr-msg-from trunc">{t('来自 {sender} 的消息', { sender: en.senderRole || en.sender || t('系统') })}</span>
           {#if longMsg}
             <button type="button" class="tr-msg-toggle" onclick={() => toggleMsg(ei)}>
               {isOpen ? t('收起') : t('展开')}

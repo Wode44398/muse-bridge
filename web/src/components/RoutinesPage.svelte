@@ -101,7 +101,7 @@
   // 状态：列表卡片底行的词 + 详情页徽标（官方 Active / Paused / Completed；bridge 加 运行中 / 等你处理）
   const stateWord = (r) => (r.enabled === false ? t('已暂停') : isDone(r) ? t('已完成') : t('启用中'));
   const liveDot = (r) => (running(r) ? (liveOf(r)?.waiting ? 'wait' : 'run') : r.lastStatus === 'error' && r.enabled !== false ? 'err' : '');
-  const liveDotLabel = (k) => (k === 'wait' ? t('待处理') : k === 'run' ? t('运行中') : t('上次失败'));
+  const liveDotLabel = (k) => (k === 'wait' ? t('待处理') : k === 'run' ? t('运行中') : t('上次运行失败'));
   const cardDesc = (r) => r.description || (String(r.prompt || '').length > 279 ? String(r.prompt).slice(0, 279) + '…' : r.prompt || '');
   const missedAt = (r) => (r.missedAt && r.missedAt > (r.lastRun || 0) ? r.missedAt : 0);
 
@@ -136,7 +136,7 @@
   // 以项目对话运行（运行档位 › 项目，src/runtime/project-mode.mjs）：协调者收到指令后自己派讨论串；权限那一档就是讨论串权限。
   // 要会话工具（插件开着、能跑命令的身份）
   const projOk = $derived(pluginOn('session-tools') && cs.shell !== false);
-  const permText = (m, shape) => (shape === 'project' ? t('项目 · 讨论串用：{mode}', { mode: m ? modeLabel(m) : modeLabel(permDefault) }) : permText0(m));
+  const permText = (m, shape) => (shape === 'project' ? t('项目 · 讨论串：{mode}', { mode: m ? modeLabel(m) : modeLabel(permDefault) }) : permText0(m));
   const permEff = $derived(f.permissionMode || permDefault);
   const asks = (m) => m === 'default' || m === 'acceptEdits';
 
@@ -200,8 +200,8 @@
     try { const n = computeNextRun(schedOut()); return n ? whenText(n) : ''; } catch { return ''; }
   });
   // 保存按钮的禁用原因（官方 submitBlockedReason，按顺序取第一个）
-  const blocked = $derived(!f.name.trim() ? t('填一个名称') : !f.prompt.trim() ? t('写上指令') : cronErr ? t('频率写法不对')
-    : f.sched.type === 'once' && !(f.sched.at > Date.now()) ? t('一次性运行要选一个以后的时间') : '');
+  const blocked = $derived(!f.name.trim() ? t('请输入名称') : !f.prompt.trim() ? t('请输入指令') : cronErr ? t('频率格式无效')
+    : f.sched.type === 'once' && !(f.sched.at > Date.now()) ? t('一次性运行需选择未来的时间') : '');
 
   // ---- 打开 / 关闭 ----
   $effect(() => { if (ui.routinesOpen) untrack(() => { view = 'list'; dlg = false; curId = null; pop = null; mlay = null; opErr = ''; loadRoutines(); }); });
@@ -261,7 +261,7 @@
   }
   async function leaveForm() {
     if (busy) return;
-    if (dirty() && !(await uiConfirm(t('放弃没保存的修改？'), { okLabel: t('放弃'), type: 'warning' }))) return;
+    if (dirty() && !(await uiConfirm(t('放弃未保存的修改？'), { okLabel: t('放弃'), type: 'warning' }))) return;
     pop = null; mlay = null;
     if (dlg) dlg = false; else view = formBack;
   }
@@ -439,7 +439,7 @@
   }
 
   // ---- 动作 ----
-  const offline = () => (hostIsServer() ? t('连不上服务器，请重试') : t('连不上电脑，请重试'));
+  const offline = () => (hostIsServer() ? t('无法连接服务器，请重试') : t('无法连接电脑，请重试'));
   async function toggleEnabled(r) {
     pop = null;
     const next = r.enabled === false;
@@ -452,7 +452,7 @@
       loadRoutines();
     } catch (e) {
       if (i >= 0) rt.items[i] = prev;
-      opErr = e?.body?.error ? tr(e.body.error) : next ? t('没能启用：{reason}', { reason: offline() }) : t('没能暂停：{reason}', { reason: offline() });
+      opErr = e?.body?.error ? tr(e.body.error) : next ? t('启用失败：{reason}', { reason: offline() }) : t('暂停失败：{reason}', { reason: offline() });
     }
   }
   async function runNow(r) {
@@ -467,7 +467,7 @@
   }
   async function del(r) {
     pop = null;
-    if (!(await uiConfirm(t('删除「{name}」？已经跑出来的会话会保留。', { name: r.name }), { okLabel: t('删除'), type: 'warning', danger: true }))) return;
+    if (!(await uiConfirm(t('删除「{name}」？已生成的会话将保留。', { name: r.name }), { okLabel: t('删除'), type: 'warning', danger: true }))) return;
     const prev = rt.items;
     rt.items = rt.items.filter((x) => x.id !== r.id);
     if (curId === r.id) { view = 'list'; curId = null; }
@@ -519,7 +519,7 @@
   <!-- 名称 / 描述 / 指令框（输入栏同款：上面工具条放权限与模型、下面位置条放文件夹与 Worktree）/ 频率 / 运行。
        动作条在 formFoot：整页时常驻在底部，编辑对话框里贴在卡片底。 -->
   <form id="rt-form" class="form" onsubmit={save} novalidate>
-    <p class="hint">{@render infoIc()}<span>{hostIsServer() ? t('定时任务在服务器上运行，服务器在线就会按时跑；你的手机和电脑不用开着。') : t('定时任务在这台电脑上运行，只在它开机联网时跑。')}</span></p>
+    {#if !hostIsServer()}<p class="hint">{@render infoIc()}<span>{t('定时任务在此电脑上运行，仅在其开机并联网时执行。')}</span></p>{/if}
 
     <div class="fld">
       <label class="lbl" for="rt-name">{t('名称')}</label>
@@ -561,21 +561,21 @@
             onclick={(e) => openPop(e, 'folder', { side: 'top', w: 300 })}>{@render folderIc()}<span class="chip-t">{cwdLabel}</span>{@render caret()}</button>
           {#if git?.git && !isDim}
             <button type="button" class="fchip" class:set={!!f.branch} disabled={!f.worktree} aria-haspopup="menu" aria-expanded={pop?.key === 'branch'}
-              title={f.worktree ? '' : t('打开 Worktree 后可以选从哪个分支切')}
+              title={f.worktree ? '' : t('开启 Worktree 后可选择起始分支')}
               onclick={(e) => openPop(e, 'branch', { side: 'top', w: 240 })}>{@render branchIc()}<span class="chip-t mono">{f.branch || t('当前分支')}</span>{@render caret()}</button>
           {/if}
           <span class="sp"></span>
           {#if !isDim}
-            <label class="wt" class:dim={!wtAvail} title={!git ? '' : !git.git ? t('这个文件夹不是 git 仓库') : git.worktreeOk === false ? t('这个文件夹本身就是一个 worktree') : t('每次运行先切一个新分支和工作目录，改动不碰你手上的检出')}>
+            <label class="wt" class:dim={!wtAvail} title={!git ? '' : !git.git ? t('此文件夹不是 Git 仓库') : git.worktreeOk === false ? t('此文件夹本身已是 worktree') : undefined}>
               <span>Worktree</span>{@render sw(f.worktree && wtAvail, () => (f.worktree = !f.worktree), 'Worktree', !wtAvail)}
             </label>
           {/if}
         </div>
       </div>
       {#if isDim}
-        {#if rt.dim.phase === 'down'}<p class="note bad">{t('dimensio 的型号没读出来：{reason}', { reason: rt.dim.why })} <button type="button" class="link" onclick={() => loadDimCatalog({ force: true })}>{t('重试')}</button></p>{/if}
-        {#if dimPermEff === 'plan'}<p class="note">{t('「{mode}」档会停在计划上待批准，会话里显示「待处理」；需要全程自动运行时选「{auto}」。', { mode: dimModeLabel('plan'), auto: dimModeLabel('auto') })}</p>{/if}
-      {:else if asks(permEff)}<p class="note">{t('「{mode}」模式下遇到要你批准的操作会停下来等，会话里亮「待回答」；想全程自己跑完，选「自动」。', { mode: modeLabel(permEff) })}</p>{/if}
+        {#if rt.dim.phase === 'down'}<p class="note bad">{t('无法读取 dimensio 模型列表：{reason}', { reason: rt.dim.why })} <button type="button" class="link" onclick={() => loadDimCatalog({ force: true })}>{t('重试')}</button></p>{/if}
+        {#if dimPermEff === 'plan'}<p class="note">{t('「{mode}」模式下，生成计划后将暂停等待批准，会话显示为「待处理」。如需全程自动运行，请选择「{auto}」。', { mode: dimModeLabel('plan'), auto: dimModeLabel('auto') })}</p>{/if}
+      {:else if asks(permEff)}<p class="note">{t('「{mode}」模式下，遇到需要批准的操作时将暂停等待，会话显示为「待批准」。如需全程自动运行，请选择「自动」。', { mode: modeLabel(permEff) })}</p>{/if}
     </div>
 
     <div class="fld">
@@ -606,25 +606,26 @@
           {/if}
         </div>
       {/if}
+      {#if f.sched.type !== 'manual'}
       <p class="note" class:bad={!!cronErr}>
-        {#if f.sched.type === 'manual'}{t('不按时间自动跑，只在你点「立即运行」时跑。')}
-        {:else if cronErr}{cronErr}
-        {:else if nextPreview}<span class="nx">{t('下次运行：{when}', { when: nextPreview })}</span> · <span class="nw">{t('时间按服务器时区（{tz}）', { tz: tzLabel(rt.tz) })}</span>
-        {:else if f.sched.type === 'once'}{t('选一个以后的时间。')}{/if}
+        {#if cronErr}{cronErr}
+        {:else if nextPreview}<span class="nx">{t('下次运行：{when}', { when: nextPreview })}</span> · <span class="nw">{t('时间以服务器时区（{tz}）为准', { tz: tzLabel(rt.tz) })}</span>
+        {:else if f.sched.type === 'once'}{t('请选择未来的时间。')}{/if}
       </p>
-      {#if f.sched.type === 'cron' && !cronErr}<p class="note">{t('5 段：分 时 日 月 周，只认数字（周日写 0），最多每小时一次。')}</p>{/if}
+      {/if}
+      {#if f.sched.type === 'cron' && !cronErr}<p class="note">{t('共 5 个字段：分 时 日 月 周。仅支持数字（周日为 0），最高频率为每小时一次。')}</p>{/if}
     </div>
 
     <div class="fld">
       <span class="lbl">{t('运行')}</span>
       <div class="rows">
-        <div class="r"><span class="r-k">{t('会话方式')}<span class="r-sub">{f.sessionMode === 'continue' ? t('每次都在同一个会话里接着往下聊，记得上回做过什么') : t('每次开一个干净的新会话')}</span></span>
+        <div class="r"><span class="r-k">{t('会话方式')}</span>
           <div class="seg sm" role="radiogroup" aria-label={t('会话方式')}>
             <button type="button" role="radio" class:on={f.sessionMode === 'new'} aria-checked={f.sessionMode === 'new'} onclick={() => (f.sessionMode = 'new')}>{t('每次新会话')}</button>
-            <button type="button" role="radio" class:on={f.sessionMode === 'continue'} aria-checked={f.sessionMode === 'continue'} onclick={() => (f.sessionMode = 'continue')}>{t('接着上次')}</button>
+            <button type="button" role="radio" class:on={f.sessionMode === 'continue'} aria-checked={f.sessionMode === 'continue'} onclick={() => (f.sessionMode = 'continue')}>{t('继续上次')}</button>
           </div>
         </div>
-        <div class="r"><span class="r-k">{t('跑完通知我')}<span class="r-sub">{t('每次运行结束，在打开着的 bridge 里提醒你结果')}</span></span>{@render sw(f.notify, () => (f.notify = !f.notify), t('跑完通知我'))}</div>
+        <div class="r"><span class="r-k">{t('运行完成时通知')}</span>{@render sw(f.notify, () => (f.notify = !f.notify), t('运行完成时通知'))}</div>
       </div>
     </div>
   </form>
@@ -677,10 +678,10 @@
       </header>
 
       <div class="wrap content">
-        {#if rt.items.length}
+        {#if rt.items.length && !hostIsServer()}
           <div class="banner">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.2v.1" stroke-linecap="round"/></svg>
-            <span>{hostIsServer() ? t('定时任务在服务器上运行，服务器在线就会按时跑；你的手机和电脑不用开着。') : t('定时任务在这台电脑上运行，只在它开机联网时跑。')}</span>
+            <span>{t('定时任务在此电脑上运行，仅在其开机并联网时执行。')}</span>
           </div>
         {/if}
         {#if opErr}<div class="err">{opErr}<button class="x" aria-label={t('关闭')} onclick={() => (opErr = '')}>{@render closeIc()}</button></div>{/if}
@@ -690,27 +691,25 @@
         {:else if rt.err && !rt.items.length}
           <div class="state">
             <svg class="state-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.2v.1" stroke-linecap="round"/></svg>
-            <div class="state-t">{t('定时任务没加载出来')}</div>
-            <div class="state-d">{hostIsServer() ? t('连不上服务器。') : t('连不上电脑。')}</div>
+            <div class="state-t">{t('无法加载定时任务')}</div>
+            <div class="state-d">{hostIsServer() ? t('无法连接服务器。') : t('无法连接电脑。')}</div>
             <button class="btn ghost sm" disabled={rt.loading} onclick={loadRoutines}>{t('重试')}</button>
           </div>
         {:else if !rt.items.length}
           <div class="state">
             <div class="empty-ic">{@render clock('clock huge')}</div>
-            <div class="state-d">{t('还没有定时任务。')}</div>
-            <div class="state-d small">{t('比如每天早上汇总新提交、每小时检查一个目录、每周一出一份周报。')}</div>
-            <div class="empty-acts">
+            <div class="state-d">{t('暂无定时任务。')}</div>            <div class="empty-acts">
               <button class="btn primary" onclick={openNew}>{t('新建任务')}</button>
-              <button class="btn ghost" onclick={createWithClaude}>{t('让 Claude 帮我建')}</button>
+              <button class="btn ghost" onclick={createWithClaude}>{t('使用 Claude 创建')}</button>
             </div>
           </div>
         {:else if !shown.length}
           <div class="state">
             {#if doneHidden && !q.trim() && !filtering}
-              <div class="state-d">{t('有 {n} 个已完成的一次性任务被隐藏了。', { n: doneHidden })}</div>
+              <div class="state-d">{t('已隐藏 {n} 个已完成的一次性任务。', { n: doneHidden })}</div>
               <button class="btn ghost sm" onclick={() => (showDone = true)}>{t('显示已完成')}</button>
             {:else}
-              <div class="state-d">{q.trim() && filtering ? t('没有符合搜索和筛选条件的定时任务。') : q.trim() ? t('没有和「{q}」匹配的定时任务。', { q: q.trim() }) : t('没有符合筛选条件的定时任务。')}</div>
+              <div class="state-d">{q.trim() && filtering ? t('未找到符合搜索与筛选条件的定时任务。') : q.trim() ? t('未找到与「{q}」匹配的定时任务。', { q: q.trim() }) : t('未找到符合筛选条件的定时任务。')}</div>
               <button class="btn ghost sm" onclick={clearFilters}>{t('清除')}</button>
             {/if}
           </div>
@@ -761,12 +760,12 @@
         {#if opErr}<div class="err">{opErr}<button class="x" aria-label={t('关闭')} onclick={() => (opErr = '')}>{@render closeIc()}</button></div>{/if}
         {#if lv?.waiting}
           <div class="banner warn">
-            <span>{t('这次运行停在一处待批准或待回复的操作上。')}</span>
-            <button class="btn ghost sm" onclick={() => openSessionId(lv.sessionId, lv.agent)}>{t('去处理')}</button>
+            <span>{t('本次运行有待批准或待回复的操作。')}</span>
+            <button class="btn ghost sm" onclick={() => openSessionId(lv.sessionId, lv.agent)}>{t('处理')}</button>
           </div>
         {:else if running(cur) && lv?.sessionId}
           <div class="banner">
-            <span class="spin"></span><span>{t('正在运行。')}</span>
+            <span class="spin"></span><span>{t('运行中')}</span>
             <button class="btn ghost sm" onclick={() => openSessionId(lv.sessionId, lv.agent)}>{t('打开会话')}</button>
           </div>
         {/if}
@@ -776,34 +775,34 @@
           <div class="status">
             {#if cur.schedule?.type !== 'manual' && !isDone(cur)}{@render sw(cur.enabled !== false, () => toggleEnabled(cur), cur.enabled === false ? t('启用定时任务') : t('暂停定时任务'))}{/if}
             <span class="badge" class:off={cur.enabled === false}>{#if cur.enabled !== false && !isDone(cur)}<svg class="ok-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="m5.5 8.2 1.7 1.7 3.3-3.6"/></svg>{/if}{isDone(cur) ? t('已运行') : stateWord(cur)}</span>
-            {#if mAt}<span class="fn warn-t">{t('错过了 {when}（服务器当时没在运行）', { when: whenText(mAt) })}</span>
+            {#if mAt}<span class="fn warn-t">{t('已错过 {when} 的运行：服务器当时未运行', { when: whenText(mAt) })}</span>
             {:else if cur.enabled !== false && cur.nextRun}<span class="fn">{cur.schedule?.type === 'once' ? t('运行于：{when}', { when: whenText(cur.nextRun) }) : t('下次运行：{when}', { when: whenText(cur.nextRun) })}</span>{/if}
           </div>
         </div>
         <div class="dgrid">
           <div class="dcol">
             <dl class="kv">
-              <div class="kv-r"><dt>{t('重复')}</dt><dd><span>{schedText(cur.schedule)}</span>{#if cur.schedule?.type !== 'manual'}<span class="kv-sub">{t('时间按服务器时区（{tz}）', { tz: tzLabel(rt.tz) })}</span>{/if}</dd></div>
+              <div class="kv-r"><dt>{t('重复')}</dt><dd><span>{schedText(cur.schedule)}</span>{#if cur.schedule?.type !== 'manual'}<span class="kv-sub">{t('时间以服务器时区（{tz}）为准', { tz: tzLabel(rt.tz) })}</span>{/if}</dd></div>
               {#if dm || rt.engines.length > 1}<div class="kv-r"><dt>{t('引擎')}</dt><dd><span>{dm ? 'dimensio' : vx ? 'Gemini' : 'Claude'}</span></dd></div>{/if}
               {#if dm}
                 <!-- dimensio：型号 · 深度（目录没拉到时只写「dimensio 默认」）；运行档位 -->
                 <div class="kv-r"><dt>{t('模型')}</dt><dd><span>{dimModelOf(cur.provider, cur.model)}{#if rt.dim.phase === 'ready' || cur.effort}{' · ' + dimEffortOf(cur.provider, cur.model, cur.effort)}{/if}</span></dd></div>
-                <div class="kv-r"><dt>{t('权限')}</dt><dd><span>{dimPermText(cur.permissionMode)}</span><span class="kv-sub">{(cur.permissionMode || dimCfg?.permissionMode) === 'plan' ? t('会停在计划上，待批准后继续') : dimModeDesc(cur.permissionMode || dimCfg?.permissionMode || 'auto')}</span></dd></div>
+                <div class="kv-r"><dt>{t('权限')}</dt><dd><span>{dimPermText(cur.permissionMode)}</span><span class="kv-sub">{(cur.permissionMode || dimCfg?.permissionMode) === 'plan' ? t('生成计划后暂停，批准后继续') : dimModeDesc(cur.permissionMode || dimCfg?.permissionMode || 'auto')}</span></dd></div>
               {:else}
                 <div class="kv-r"><dt>{t('模型')}</dt><dd><span>{vx ? engineText(cur) : nameOf(caps.data?.claude?.models, cur.model || defModel)} · {effortText(cur)}{#if cur.fast}{' · Fast'}{/if}</span></dd></div>
               {/if}
               {#if !vx}
-                {#if !dm}<div class="kv-r"><dt>{t('权限')}</dt><dd><span>{permText(cur.permissionMode, cur.shape)}</span><span class="kv-sub">{asks(cur.permissionMode || permDefault) ? t('需要批准的操作会暂停，待批准后继续') : modeDesc(cur.permissionMode || permDefault)}</span></dd></div>{/if}
+                {#if !dm}<div class="kv-r"><dt>{t('权限')}</dt><dd><span>{permText(cur.permissionMode, cur.shape)}</span><span class="kv-sub">{asks(cur.permissionMode || permDefault) ? t('遇到需批准的操作时暂停，批准后继续') : modeDesc(cur.permissionMode || permDefault)}</span></dd></div>{/if}
                 <div class="kv-r"><dt>{t('文件夹')}</dt><dd>
                   <span class="kv-ic" title={cur.cwd || rt.home}>{@render folderIc()}<span class:mono={!!cur.cwd}>{cur.cwd ? folderName(cur.cwd) : t('默认工作空间')}</span></span>
-                  {#if cur.worktree}<span class="kv-sub kv-ic">{@render branchIc()}<span>{cur.branch ? t('每次从 {b} 切 worktree', { b: cur.branch }) : t('每次切新 worktree')}</span></span>{/if}
+                  {#if cur.worktree}<span class="kv-sub kv-ic">{@render branchIc()}<span>{cur.branch ? t('每次从 {b} 创建 worktree', { b: cur.branch }) : t('每次创建新 worktree')}</span></span>{/if}
                 </dd></div>
                 <div class="kv-r"><dt>{t('会话方式')}</dt><dd>
-                  <span>{cur.sessionMode === 'continue' ? t('接着上次的会话') : t('每次新会话')}</span>
-                  {#if cur.sessionMode === 'continue' && cur.threadSessionId}<button class="link kv-sub" onclick={() => openSessionId(cur.threadSessionId, cur.agent)}>{t('打开那个会话')}</button>{/if}
+                  <span>{cur.sessionMode === 'continue' ? t('继续上次会话') : t('每次新会话')}</span>
+                  {#if cur.sessionMode === 'continue' && cur.threadSessionId}<button class="link kv-sub" onclick={() => openSessionId(cur.threadSessionId, cur.agent)}>{t('打开该会话')}</button>{/if}
                 </dd></div>
               {/if}
-              <div class="kv-r"><dt>{t('通知')}</dt><dd><span>{cur.notify ? t('每次跑完通知我') : t('不通知')}</span></dd></div>
+              <div class="kv-r"><dt>{t('通知')}</dt><dd><span>{cur.notify ? t('每次运行完成时通知') : t('不通知')}</span></dd></div>
             </dl>
           </div>
           <div class="dcol">
@@ -817,7 +816,7 @@
             {@render section(t('指令'), instrB)}
             {#snippet histB()}
               {#if !(cur.runs || []).length}
-                <p class="fn empty-runs">{cur.lastRun ? t('上次运行：{when}（更早的记录没有保存）', { when: whenText(cur.lastRun) }) : t('还没有运行过。')}</p>
+                <p class="fn empty-runs">{cur.lastRun ? t('上次运行：{when}（无更早记录）', { when: whenText(cur.lastRun) }) : t('暂无运行记录。')}</p>
               {:else}
                 <div class="hist">
                   {#each cur.runs as run (run.id)}
@@ -886,8 +885,8 @@
     <div class="pop" role="menu" style:left={pop.x + 'px'} style:min-width={pop.w + 'px'} style:max-height={pop.h + 'px'}
       style:top={pop.up ? 'auto' : pop.y + 'px'} style:bottom={pop.up ? pop.y + 'px' : 'auto'} class:up={pop.up}>
       {#if pop.key === 'new'}
-        <button class="mi" onclick={createWithClaude}><span class="mi-t">{t('让 Claude 帮我建')}</span><span class="mi-d">{t('开一个新对话，说说想定时做什么')}</span></button>
-        <button class="mi" onclick={() => pick(openNew)}><span class="mi-t">{t('手动设置')}</span><span class="mi-d">{t('自己填名称、指令和频率')}</span></button>
+        <button class="mi" onclick={createWithClaude}><span class="mi-t">{t('使用 Claude 创建')}</span></button>
+        <button class="mi" onclick={() => pick(openNew)}><span class="mi-t">{t('手动设置')}</span></button>
       {:else if pop.key === 'filter'}
         <div class="mi-h">{t('频率')}</div>
         {#each [['all', t('全部')], ['recurring', t('循环')], ['once', t('一次性')], ['manual', t('仅手动')]] as [id, l]}<button class="mi chk" class:sel={fSched === id} onclick={() => pick(() => (fSched = id))}><span class="mi-t">{l}</span></button>{/each}
@@ -908,7 +907,7 @@
         <button class="mi danger" onclick={() => del(r)}><span class="mi-t">{t('删除')}</span></button>
       {:else if pop.key === 'more' && cur}
         <button class="mi" onclick={() => duplicate(cur)}><span class="mi-t">{t('复制')}</span></button>
-        {#if cur.lastSessionId}<button class="mi" onclick={() => { pop = null; openSessionId(cur.lastSessionId, lastSessionAgent(cur)); }}><span class="mi-t">{t('打开最近一次的会话')}</span></button>{/if}
+        {#if cur.lastSessionId}<button class="mi" onclick={() => { pop = null; openSessionId(cur.lastSessionId, lastSessionAgent(cur)); }}><span class="mi-t">{t('打开最近一次会话')}</span></button>{/if}
       {:else if pop.key === 'folder'}
         {#each folderOpts as o (o.id)}
           <button class="mi chk" class:sel={f.cwd === o.id} onclick={() => pick(() => setCwd(o.id))}><span class="mi-t">{o.label}</span><span class="mi-d mono">{o.desc}</span></button>
@@ -918,14 +917,14 @@
       {:else if pop.key === 'branch' && git}
         <button class="mi chk" class:sel={!f.branch} onclick={() => pick(() => (f.branch = ''))}><span class="mi-t">{t('当前分支')}</span><span class="mi-d mono">{git.branch || 'HEAD'}</span></button>
         {#each git.branches || [] as b}<button class="mi chk" class:sel={f.branch === b} onclick={() => pick(() => (f.branch = b))}><span class="mi-t mono">{b}</span></button>{/each}
-        {#if !(git.branches || []).length}<div class="mi-empty">{t('没有分支')}</div>{/if}
+        {#if !(git.branches || []).length}<div class="mi-empty">{t('暂无分支')}</div>{/if}
       {:else if pop.key === 'perm' && isDim}
         <!-- dimensio 的运行档位（全权只给主机身份，rt.dimModes 由服务端按身份裁好） -->
-        <button class="mi chk" class:sel={!f.permissionMode} onclick={() => pick(() => (f.permissionMode = ''))}><span class="mi-t">{dimPermText('')}</span><span class="mi-d">{t('跟着 设置 › dimensio 里的默认运行档位走')}</span></button>
-        {#each rt.dimModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{dimModeLabel(m)}</span><span class="mi-d">{m === 'plan' ? t('{desc}无人值守时会停在计划上，待批准后继续。', { desc: dimModeDesc(m) }) : dimModeDesc(m)}</span></button>{/each}
+        <button class="mi chk" class:sel={!f.permissionMode} onclick={() => pick(() => (f.permissionMode = ''))}><span class="mi-t">{dimPermText('')}</span></button>
+        {#each rt.dimModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{dimModeLabel(m)}</span><span class="mi-d">{m === 'plan' ? t('{desc}无人值守时，将在生成计划后暂停，批准后继续。', { desc: dimModeDesc(m) }) : dimModeDesc(m)}</span></button>{/each}
       {:else if pop.key === 'dmodel'}
         <!-- dimensio 的厂商与型号（它自己的目录，含自定义服务；只列能用的） -->
-        <button class="mi chk" class:sel={!f.provider} onclick={() => pick(() => pickDimModel(null, null))}><span class="mi-t">{t('设置默认（{mode}）', { mode: dimCfg ? dimModelText(dimCfg.provider, dimCfg.model) : 'dimensio' })}</span><span class="mi-d">{t('跟着 设置 › dimensio 里的默认型号走')}</span></button>
+        <button class="mi chk" class:sel={!f.provider} onclick={() => pick(() => pickDimModel(null, null))}><span class="mi-t">{t('设置默认（{mode}）', { mode: dimCfg ? dimModelText(dimCfg.provider, dimCfg.model) : 'dimensio' })}</span></button>
         {#if rt.dim.phase === 'ready'}
           {#each dimProviders() as p (p.id)}
             <div class="mi-sep"></div>
@@ -938,19 +937,19 @@
           <div class="mi-empty">{rt.dim.why}</div>
           <button class="mi" onclick={() => loadDimCatalog({ force: true })}><span class="mi-t">{t('重试')}</span></button>
         {:else}
-          <div class="mi-empty">{t('正在读取 dimensio 的型号…')}</div>
+          <div class="mi-empty">{t('正在加载 dimensio 模型…')}</div>
         {/if}
       {:else if pop.key === 'deffort'}
         <button class="mi chk" class:sel={!f.effort} onclick={() => pick(() => (f.effort = null))}><span class="mi-t">{t('默认（{name}）', { name: dimEffortOf(f.provider, f.model, null) })}</span></button>
         {#each dimEffortList as e (e.id)}<button class="mi chk" class:sel={f.effort === e.id} onclick={() => pick(() => (f.effort = e.id))}><span class="mi-t">{e.name}</span></button>{/each}
-        {#if !dimEffortList.length}<div class="mi-empty">{dimLoading ? t('正在读取 dimensio 的型号…') : t('这个型号没有可选的思考深度')}</div>{/if}
+        {#if !dimEffortList.length}<div class="mi-empty">{dimLoading ? t('正在加载 dimensio 模型…') : t('此模型无可选的思考深度')}</div>{/if}
       {:else if pop.key === 'perm'}
-        <button class="mi chk" class:sel={!f.permissionMode} onclick={() => pick(() => (f.permissionMode = ''))}><span class="mi-t">{t('设置默认（{mode}）', { mode: modeLabel(permDefault) })}</span><span class="mi-d">{t('跟着 设置 › Claude 里的默认权限模式走')}</span></button>
-        {#each rt.permissionModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{modeLabel(m)}</span><span class="mi-d">{asks(m) ? t('{desc}；无人值守时会暂停，待处理后继续', { desc: modeDesc(m) }) : modeDesc(m)}</span></button>{/each}
+        <button class="mi chk" class:sel={!f.permissionMode} onclick={() => pick(() => (f.permissionMode = ''))}><span class="mi-t">{t('设置默认（{mode}）', { mode: modeLabel(permDefault) })}</span></button>
+        {#each rt.permissionModes as m}<button class="mi chk" class:sel={f.permissionMode === m} onclick={() => pick(() => (f.permissionMode = m))}><span class="mi-t">{modeLabel(m)}</span><span class="mi-d">{asks(m) ? t('{desc}；无人值守时将暂停，待处理后继续', { desc: modeDesc(m) }) : modeDesc(m)}</span></button>{/each}
         {#if projOk}
           <!-- 以项目对话运行：和上面那档同时选（那档就是讨论串权限）；配「接着上次的会话」就是一个长期挂着的项目 -->
           <div class="mi-sep"></div>
-          <button class="mi chk" class:sel={f.shape === 'project'} onclick={() => pick(() => (f.shape = f.shape === 'project' ? '' : 'project'))}><span class="mi-t">{t('以项目对话运行')}</span><span class="mi-d">{t('协调者收到指令后自己开讨论串去做；配「接着上次的会话」就是一个长期挂着的项目')}</span></button>
+          <button class="mi chk" class:sel={f.shape === 'project'} onclick={() => pick(() => (f.shape = f.shape === 'project' ? '' : 'project'))}><span class="mi-t">{t('以项目对话运行')}</span></button>
         {/if}
       {/if}
     </div>
@@ -960,7 +959,7 @@
 {/if}
 
 {#if pickOpen}
-  <ProjectPicker title={t('选择工作文件夹')} hint={t('把文件夹拖进底栏，任务就在它里面运行')} preferPath={f.cwd || rt.home}
+  <ProjectPicker title={t('选择工作文件夹')} preferPath={f.cwd || rt.home}
     onPick={(p) => { setCwd(p); pickOpen = false; }} onClose={() => (pickOpen = false)} />
 {/if}
 
@@ -1029,7 +1028,6 @@
   .state-ic { width: 28px; height: 28px; }
   .state-t { color: var(--text); font-weight: 500; }
   .state-d { max-width: 420px; }
-  .state-d.small { font-size: 13px; margin-top: -6px; }
   .empty-ic { width: 56px; height: 56px; border-radius: 16px; background: var(--st-hover); display: flex; align-items: center; justify-content: center; color: var(--st-text2, var(--serif)); }
   .empty-acts { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
 
@@ -1235,7 +1233,6 @@
   .r { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 16px; min-height: 56px; }
   .r + .r { border-top: 1px solid var(--st-hair, var(--divider)); }
   .r-k { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .r-sub { font-size: 12.5px; line-height: 17px; color: var(--muted); }
   /* 动作条：整页时常驻底部（细线 + 页底色），宽处与表单同宽、按钮靠右；手机两键平分。
      保存不了时按钮不置灰（手机上没有悬停提示），点了在左边说缺什么、焦点跳到那一栏 */
   .fbar { flex: none; border-top: 1px solid var(--st-hair, var(--divider)); background: var(--bg); padding: 10px 16px calc(10px + var(--sab, 0px)); }

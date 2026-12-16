@@ -63,7 +63,7 @@ export function presetKeyFor(width, height) {
 export function resolveViewportSpec(args = {}, cur = {}) {
   const a = args || {};
   const preset = a.preset ? VIEWPORT_PRESETS[String(a.preset)] : null;
-  if (a.preset && !preset) throw new Error(`未知 preset: ${a.preset}（可用 mobile / tablet / desktop）`);
+  if (a.preset && !preset) throw new Error(`未知 preset：${a.preset}，可选值为 mobile、tablet、desktop`);
   const hasSize = Boolean(preset) || a.width != null || a.height != null;
   const hasFlag = ['landscape', 'mobile', 'scheme', 'dpr'].some((k) => a[k] != null);
   if (!hasSize && !hasFlag) return null;
@@ -71,7 +71,7 @@ export function resolveViewportSpec(args = {}, cur = {}) {
   const curEmu = cur.emu || { mobile: false, scheme: 'auto', dpr: 1 };
   let width = preset ? preset.width : (a.width != null ? Math.round(Number(a.width)) : curVp.width);
   let height = preset ? preset.height : (a.height != null ? Math.round(Number(a.height)) : curVp.height);
-  if (!(width > 0 && height > 0)) throw new Error('resize 需要 preset（mobile/tablet/desktop）或正数的 width / height');
+  if (!(width > 0 && height > 0)) throw new Error('resize 需要提供 preset（mobile、tablet、desktop）或正数的 width 与 height');
   width = Math.max(VIEWPORT_MIN, Math.min(VIEWPORT_MAX, width));
   height = Math.max(VIEWPORT_MIN, Math.min(VIEWPORT_MAX, height));
   if (a.landscape != null) {
@@ -85,13 +85,13 @@ export function resolveViewportSpec(args = {}, cur = {}) {
   else if (a.width != null || a.height != null) mobile = Math.min(width, height) <= 768;   // 自定义尺寸按短边判设备
   else mobile = Boolean(curEmu.mobile);
   const scheme = a.scheme != null ? String(a.scheme) : (curEmu.scheme || 'auto');
-  if (!SCHEMES.includes(scheme)) throw new Error('scheme 只能是 light / dark / auto');
+  if (!SCHEMES.includes(scheme)) throw new Error('scheme 仅支持 light、dark、auto');
   // dpr 只在调用方明说时才进规格：以前没给也填当前值（壳里 = 1），setViewport 当成「指定过」，
   // 随便一次 resize 就把「跟随显示器」钉死成 1（10-26 实测）。0 = 撤回指定、回到跟随显示器。
   const spec = { width, height, mobile, scheme, preset: presetKeyFor(width, height) };
   if (a.dpr != null) {
     const dpr = Number(a.dpr);
-    if (!(dpr === 0 || (dpr >= 1 && dpr <= 3))) throw new Error('dpr 只能在 1~3 之间（0 = 跟随显示器）');
+    if (!(dpr === 0 || (dpr >= 1 && dpr <= 3))) throw new Error('dpr 需在 1–3 之间（0 表示跟随显示器）');
     spec.dpr = dpr;
   }
   return spec;

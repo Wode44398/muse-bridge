@@ -113,7 +113,9 @@ export function bootFrame(config, Scene) {
       if (patch.variant && patch.variant !== p.variant) { p.variant = patch.variant; remount = true; }
       if (patch.device && patch.device !== p.device) { p.device = patch.device; remount = true; }
       flushSync();
-      if (remount) { clock.setManual(true); await mountScene(); await clock.settle(SETTLE_MS); }
+      // 重挂在逐帧里做（入场过渡走完、停稳），挂好后和首次加载（api.ready）一样交还真实时间：
+      // 外框切版本 / 设备后回到「空闲」，人直接在舞台里点，动画要照常走（以前停在手动时钟，点了不动，要先按一次演）
+      if (remount) { clock.setManual(true); await mountScene(); await clock.settle(SETTLE_MS); clock.setManual(false); }
       return api.state();
     }),
     reset: () => serial(async () => { await doReset(); return api.state(); }),

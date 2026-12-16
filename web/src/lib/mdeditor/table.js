@@ -48,7 +48,7 @@ export function serializeTable(m) {
 }
 
 export function emptyTableSrc(cols = 2, rows = 1) {
-  return serializeTable({ header: Array.from({ length: cols }, (_, i) => t('列{n}', { n: i + 1 })), aligns: [], body: Array.from({ length: rows }, () => Array(cols).fill('')), cols });
+  return serializeTable({ header: Array.from({ length: cols }, (_, i) => t('列 {n}', { n: i + 1 })), aligns: [], body: Array.from({ length: rows }, () => Array(cols).fill('')), cols });
 }
 
 // ============ widget ============

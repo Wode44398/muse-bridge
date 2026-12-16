@@ -55,17 +55,17 @@ if (devQ?.has('dkit')) {
       mode: devQ.get('dmock') === 'control' ? 'control' : 'observe', active: false, shortcut: 'Ctrl+Alt+Shift+F11',
       options: { scope: devQ.get('dmock') === 'control' ? 'apps' : 'all', pointer: 'foreground', escStop: true }, hooks: null,
       apps: [
-        { key: 'c:\windows\system32\notepad.exe', name: '记事本', path: 'C:\Windows\System32\notepad.exe' },
+        { key: 'c:\windows\system32\notepad.exe', name: '记事本', path: 'C:\Windows\System32\notepad.exe' }, // i18n-ignore
         { key: 'c:\program files\microsoft office\root\office16\excel.exe', name: 'Microsoft Excel', path: 'C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE' },
       ],
     };
     const rc = { allowRemote: true, allowDesktop: false, active: false, connected: true, role: 'client', shortcut: 'Ctrl+Alt+Shift+F12' };
     const sc = {
-      groups: [{ id: 'ask', label: '呼出' }, { id: 'safety', label: '安全' }],
+      groups: [{ id: 'ask', label: '呼出' }, { id: 'safety', label: '安全' }], // i18n-ignore
       items: [
-        { id: 'quick-ask', group: 'ask', label: '快速提问', hint: '在任何地方呼出提问框', accelerator: 'Alt+Space', enabled: true },
-        { id: 'focus-pending', group: 'ask', label: '跳到在等你回答的那一轮', hint: '', accelerator: 'Ctrl+Alt+J', enabled: true },
-        { id: 'stop-local-pc', group: 'safety', label: '本机 Agent 急停', hint: '', accelerator: 'Ctrl+Alt+Shift+F11', enabled: true },
+        { id: 'quick-ask', group: 'ask', label: '快速提问', hint: '在任何地方呼出提问框', accelerator: 'Alt+Space', enabled: true }, // i18n-ignore
+        { id: 'focus-pending', group: 'ask', label: '跳转到待回复的轮次', hint: '', accelerator: 'Ctrl+Alt+J', enabled: true }, // i18n-ignore
+        { id: 'stop-local-pc', group: 'safety', label: '本机 Agent 急停', hint: '', accelerator: 'Ctrl+Alt+Shift+F11', enabled: true }, // i18n-ignore
       ],
       duplicates: [],
     };

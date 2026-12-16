@@ -84,9 +84,9 @@
     <div class="pop-cap">{t('ChatGPT 账号')}</div>
     <div class="pop-sec" style="padding-top:2px">
       {#if admin && routing}
-        <div class="mi tall static">
+        <div class="mi static">
           <Icon name="swap" class="mi-ico" />
-          <span class="lb"><span>{t('智能分派')}</span><span class="desc">{t('每一轮按各号剩余额度自动挑号，这里不用手动切。在 Codex 设置里可以关掉。')}</span></span>
+          <span class="lb"><span>{t('智能分派')}</span></span>
         </div>
       {/if}
       {#if admin}
@@ -98,8 +98,8 @@
               <span class="lb nm">{accLabel(a)}{#if planLabel(a.plan)}<span class="desc">{planLabel(a.plan)}</span>{/if}</span>
               {#if q.h5 != null || q.wk != null}
                 <span class="sub ac-left">
-                  {#if q.h5 != null}<span>{t('5 小时剩 {n}%', { n: q.h5 })}</span>{/if}
-                  {#if q.wk != null}<span>{t('每周剩 {n}%', { n: q.wk })}</span>{/if}
+                  {#if q.h5 != null}<span>{t('5 小时剩余 {n}%', { n: q.h5 })}</span>{/if}
+                  {#if q.wk != null}<span>{t('每周剩余 {n}%', { n: q.wk })}</span>{/if}
                 </span>
               {/if}
             </div>
@@ -120,8 +120,8 @@
                 <span class="sub">{a.pending ? t('登录中') : a.disabled ? t('已停用') : isFrozenNow(a) ? t('已冻结') : t('未登录')}</span>
               {:else if q.h5 != null || q.wk != null}
                 <span class="sub ac-left">
-                  {#if q.h5 != null}<span>{t('5 小时剩 {n}%', { n: q.h5 })}</span>{/if}
-                  {#if q.wk != null}<span>{t('每周剩 {n}%', { n: q.wk })}</span>{/if}
+                  {#if q.h5 != null}<span>{t('5 小时剩余 {n}%', { n: q.h5 })}</span>{/if}
+                  {#if q.wk != null}<span>{t('每周剩余 {n}%', { n: q.wk })}</span>{/if}
                 </span>
               {/if}
               <Icon name="check" class="ck" />
@@ -136,8 +136,8 @@
           <span class="lb nm">{accLabel(cur)}{#if planLabel(cur.plan)}<span class="desc">{planLabel(cur.plan)}</span>{/if}</span>
           {#if q.h5 != null || q.wk != null}
             <span class="sub ac-left">
-              {#if q.h5 != null}<span>{t('5 小时剩 {n}%', { n: q.h5 })}</span>{/if}
-              {#if q.wk != null}<span>{t('每周剩 {n}%', { n: q.wk })}</span>{/if}
+              {#if q.h5 != null}<span>{t('5 小时剩余 {n}%', { n: q.h5 })}</span>{/if}
+              {#if q.wk != null}<span>{t('每周剩余 {n}%', { n: q.wk })}</span>{/if}
             </span>
           {/if}
         </div>
@@ -156,7 +156,7 @@
     {/if}
     <button type="button" class="mi" onclick={home}>
       <Icon name="bridge" class="mi-ico" />
-      <span class="lb">{t('回到 bridge 主页')}</span>
+      <span class="lb">{t('返回 Bridge 主页')}</span>
     </button>
   </div>
 </Popover>

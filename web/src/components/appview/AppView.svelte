@@ -53,7 +53,7 @@
           <span class="av-state-ic" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 8v5m0 3.2v.3M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
-          <p class="av-state-t">{t('应用没能打开')}</p>
+          <p class="av-state-t">{t('应用打开失败')}</p>
           <p class="av-state-d">{view.error}</p>
           <button class="av-retry" type="button" onclick={retry}>{t('重试')}</button>
         </div>
@@ -67,7 +67,7 @@
           <span class="av-state-ic" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="24" height="24"><path d="M4 13.5 6.4 6a2 2 0 0 1 1.9-1.4h7.4A2 2 0 0 1 17.6 6l2.4 7.5M4 13.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4.5M4 13.5h4.2l1.3 2.2h5l1.3-2.2H20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
-          <p class="av-state-t">{t('这个应用暂时没有内容')}</p>
+          <p class="av-state-t">{t('此应用暂无内容')}</p>
         </div>
       {:else}
         {#each tree as block, i (i)}

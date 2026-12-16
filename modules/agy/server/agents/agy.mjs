@@ -228,7 +228,7 @@ export async function runAgyChat(req, res, {
         }
         if (res) {
           res.writeHead(409, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: '该 Antigravity 会话已有任务正在执行，请等待完成或先停止当前任务' }));
+          res.end(JSON.stringify({ error: '该 Antigravity 会话已有任务正在执行，请等待完成或停止当前任务' }));
         }
         return;
       }

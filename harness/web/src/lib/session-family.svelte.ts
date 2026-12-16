@@ -38,7 +38,7 @@ export async function openFamilySession(id: string, agent: FamilyAgent): Promise
     const handled = !window.dispatchEvent(ev);
     if (!handled) {
       const { toast } = await import("./state.svelte.ts");
-      toast(t("请在 bridge 的 {agent} 页打开此会话", { agent: agentName(agent) }));
+      toast(t("请在 Bridge 的 {agent} 分页中打开此会话", { agent: agentName(agent) }));
     }
     return;
   }

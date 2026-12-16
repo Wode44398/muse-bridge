@@ -46,12 +46,12 @@
     <div class="bw-sec">
       <div class="bw-offline">
         {#if logo}<span class="lg" aria-hidden="true">{@html logo}</span>{/if}
-        <span class="tx"><b use:fadeOverflow>{model ? tr(model.label || model.id) : t('没有模型')}</b><span>{t('不支持{tool}', { tool: toolName(tool) })}</span></span>
+        <span class="tx"><b use:fadeOverflow>{model ? tr(model.label || model.id) : t('暂无可用模型')}</b><span>{t('不支持{tool}', { tool: toolName(tool) })}</span></span>
       </div>
     </div>
     {#if who.length}
       <div class="bw-sec">
-        <div class="bw-sec-h"><span>{t('能做的模型')}</span><span class="r mono">{who.length}</span></div>
+        <div class="bw-sec-h"><span>{t('支持的模型')}</span><span class="r mono">{who.length}</span></div>
         <div class="bw-alts">
           {#each who as m (m.key)}
             <button class="bw-alt" type="button" onclick={() => switchTo(m)}>
@@ -83,7 +83,7 @@
       <button class="bw-mchip" type="button" aria-haspopup="dialog" aria-expanded={!!pickAt} title={model ? tr(model.label || model.id) : ''}
         onclick={(e) => { pickAt = pickAt ? null : e.currentTarget; }}>
         {#if logo}<span class="lg" aria-hidden="true">{@html logo}</span>{/if}
-        <span class="nm" use:fadeOverflow>{model ? tr(model.label || model.id) : t('没有模型')}</span>{@html icon('down')}
+        <span class="nm" use:fadeOverflow>{model ? tr(model.label || model.id) : t('暂无可用模型')}</span>{@html icon('down')}
       </button>
     </header>
     <div class="bw-pbody" bind:this={body} use:edgeFade={{ top: 12, bot: 16 }}>{@render content()}</div>

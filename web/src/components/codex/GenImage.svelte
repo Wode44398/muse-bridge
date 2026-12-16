@@ -62,9 +62,9 @@
   }
 
   const failText = $derived(
-    failure?.type === 'usageLimitExceeded' ? t('额度用完了，图没生成出来')
-      : status === 'run' ? t('图没生成完')
-        : t('图片没生成出来'),
+    failure?.type === 'usageLimitExceeded' ? t('图片生成失败：额度已用尽')
+      : status === 'run' ? t('图片生成未完成')
+        : t('图片生成失败'),
   );
 </script>
 

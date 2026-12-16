@@ -81,7 +81,7 @@ export async function loadView(app) {
     if (appViews[key] !== e || e.seq !== seq) return;
     // 还有上一份树就留着（断网时照样能看），只在完全没东西可画时进出错页
     e.error = errText(err) || (err?.status ? t('服务器返回 {code}', { code: err.status }) : t('网络连接失败'));
-    if (e.tree) showToast(t('没能刷新这个应用：{msg}', { msg: e.error }), 'err');
+    if (e.tree) showToast(t('刷新此应用失败：{msg}', { msg: e.error }), 'err');
   } finally {
     if (appViews[key] === e && e.seq === seq) e.loading = false;
   }
@@ -98,7 +98,7 @@ export async function runAction(app, act, extra, { onBack = null, isFront = null
   const e = entry(key);
   if (e.busy) {
     // 动作串行是有意的，但被挡下的那一下要有个交代，不然看着像没点上。连点同一个（它在转圈）、确认框挂着时不提示
-    if (!e.busy.asking && e.busy.sig !== sigOf(a, extra)) showToast(t('上一个操作还没做完，等它做完再点'));
+    if (!e.busy.asking && e.busy.sig !== sigOf(a, extra)) showToast(t('上一个操作尚未完成，请稍后重试'));
     return false;
   }
   // 先占住再问：确认框挂着的时候再点一次，不会叠出第二个框
@@ -123,7 +123,7 @@ export async function runAction(app, act, extra, { onBack = null, isFront = null
     if (r?.nav && (!isFront || isFront())) navTo(app, r.nav, onBack);
     return true;
   } catch (err) {
-    showToast(errText(err) || (err?.status === 413 ? t('应用的状态太大了') : t('插件动作没有执行成功')), 'err');
+    showToast(errText(err) || (err?.status === 413 ? t('应用状态数据过大') : t('插件操作执行失败')), 'err');
     return false;
   } finally {
     if (appViews[key] === e) {

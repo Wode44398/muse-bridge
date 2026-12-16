@@ -133,12 +133,12 @@
     if (!bg) return '';
     if (!bgStalled) return bg.label;
     const d = fmtLeft(bg.stallMs);
-    return bg.kind === 'team' ? t('后台 {d}没有动静', { d }) : t('后台任务 {d}没有新输出', { d });
+    return bg.kind === 'team' ? t('后台 {d}无活动', { d }) : t('后台任务 {d}无新输出', { d });
   });
   const bgSince = $derived.by(() => {
     if (!bg || !bg.since || bgStalled) return '';
     const d = fmtSpan(bgNow - bg.since);
-    return bg.kind === 'team' ? t('已等 {d}', { d }) : t('已跑 {d}', { d });
+    return bg.kind === 'team' ? t('已等待 {d}', { d }) : t('已运行 {d}', { d });
   });
   // 手机上一行放不下时只留时长本身
   const bgSinceShort = $derived(bgSince && bg?.since ? fmtSpan(bgNow - bg.since) : '');

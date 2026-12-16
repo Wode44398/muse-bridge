@@ -1,16 +1,16 @@
 <script module>
-  import { t } from '../../../lib/i18n.js';   // 模块级导入，下面实例脚本里也用它
+  import { t, tc } from '../../../lib/i18n.js';   // 模块级导入，下面实例脚本里也用它
   export const TIER_RE = /^[a-z0-9][a-z0-9_-]{0,23}$/;
   /** 档位表的毛病（编辑器据此拦保存；服务端 normalizeTiers 同规则）：回人话，没毛病回 ''。 */
   export function tierProblem(m) {
     if (!m || m.thinking === 'none') return '';
     const seen = new Set();
     for (const x of m.efforts || []) {
-      if (!TIER_RE.test(x.id || '')) return t('档位 ID「{id}」不合法（小写字母数字与 _ -，最长 24）', { id: x.id || '' });
-      if (seen.has(x.id)) return t('档位「{id}」重复了', { id: x.id });
+      if (!TIER_RE.test(x.id || '')) return t('档位 ID「{id}」无效：仅限小写字母、数字、_ 和 -，最多 24 个字符', { id: x.id || '' });
+      if (seen.has(x.id)) return t('档位「{id}」重复', { id: x.id });
       seen.add(x.id);
     }
-    if (m.thinking === 'effort' && m.effortField && !/^[A-Za-z_][\w-]{0,40}(\.[A-Za-z_][\w-]{0,40}){0,4}$/.test(m.effortField)) return t('写入字段「{f}」不合法（点分路径，如 reasoning_effort）', { f: m.effortField });
+    if (m.thinking === 'effort' && m.effortField && !/^[A-Za-z_][\w-]{0,40}(\.[A-Za-z_][\w-]{0,40}){0,4}$/.test(m.effortField)) return t('写入字段「{f}」无效：需为点分路径，例如 reasoning_effort', { f: m.effortField });
     return '';
   }
 </script>
@@ -38,18 +38,18 @@
   ]);
   const defaultField = $derived(protocol === 'openai' ? 'reasoning_effort' : protocol === 'gemini' ? 'generationConfig.thinkingConfig.thinkingLevel' : 'output_config.effort');
   const modeHint = $derived(
-    model.thinking === 'budget' ? t('Anthropic 式 thinking.budget_tokens：发送值写预算 token 数，留空按「调用参数」里的思考预算基准换算')
-      : model.thinking === 'adaptive' ? t('thinking.type = adaptive：发送值写 output_config.effort（如 high），留空只开自适应')
-        : model.thinking === 'effort' ? t('每档的发送值写进下面的字段（默认 {field}）；值是 JSON 对象且字段留空时，整个并进请求体', { field: defaultField })
-          : t('不发思考参数；自带思考的模型照样会想。输入框里不显示推理强度。'));
+    model.thinking === 'budget' ? t('Anthropic 式 thinking.budget_tokens：发送值填写预算 token 数；留空时按「调用参数」中的思考预算基准换算。')
+      : model.thinking === 'adaptive' ? t('thinking.type = adaptive：发送值写入 output_config.effort（例如 high）；留空时仅启用自适应思考。')
+        : model.thinking === 'effort' ? t('各档的发送值写入下方字段（默认 {field}）；若值为 JSON 对象且字段留空，则整体合并到请求体。', { field: defaultField })
+          : '');
 
   // 一键填入的常见写法（服务端识别不出来、或想换一种写法时用）
   const tier = (id, name, value = null) => ({ id, name, value });
   const PRESETS = [
     { k: 'oai3', label: () => t('OpenAI 三档'), set: { thinking: 'effort', effortField: 'reasoning_effort', efforts: [tier('low', 'Low', 'low'), tier('medium', 'Medium', 'medium'), tier('high', 'High', 'high')] } },
     { k: 'anth5', label: () => t('Anthropic 五档'), set: { thinking: 'adaptive', effortField: '', efforts: ['low', 'medium', 'high', 'xhigh', 'max'].map((x) => tier(x, x === 'xhigh' ? 'Extra' : x[0].toUpperCase() + x.slice(1), x)) } },
-    { k: 'toggle', label: () => t('开 / 关'), set: { thinking: 'effort', effortField: '', efforts: [tier('off', t('关闭'), { thinking: { type: 'disabled' } }), tier('on', t('开启'), { thinking: { type: 'enabled' } })] } },
-    { k: 'enable', label: () => 'enable_thinking', set: { thinking: 'effort', effortField: 'enable_thinking', efforts: [tier('off', t('关闭'), false), tier('on', t('开启'), true)] } },
+    { k: 'toggle', label: () => t('开 / 关'), set: { thinking: 'effort', effortField: '', efforts: [tier('off', tc('开关', '关闭'), { thinking: { type: 'disabled' } }), tier('on', tc('开关', '开启'), { thinking: { type: 'enabled' } })] } },
+    { k: 'enable', label: () => 'enable_thinking', set: { thinking: 'effort', effortField: 'enable_thinking', efforts: [tier('off', tc('开关', '关闭'), false), tier('on', tc('开关', '开启'), true)] } },
     { k: 'gem', label: () => 'Gemini thinkingLevel', set: { thinking: 'effort', effortField: 'generationConfig.thinkingConfig.thinkingLevel', efforts: [tier('low', 'Low', 'LOW'), tier('medium', 'Medium', 'MEDIUM'), tier('high', 'High', 'HIGH')] } },
     { k: 'or', label: () => 'OpenRouter reasoning', set: { thinking: 'effort', effortField: 'reasoning.effort', efforts: [tier('low', 'Low', 'low'), tier('medium', 'Medium', 'medium'), tier('high', 'High', 'high')] } },
   ];
@@ -110,7 +110,7 @@
 <div class="tt">
   <div class="fld"><span class="fl">{t('思考方式')}</span>
     <SSegmented options={MODES} value={model.thinking} onchange={setMode} label={t('思考方式')} />
-    <span class="fh">{modeHint}</span>
+    {#if modeHint}<span class="fh">{modeHint}</span>{/if}
   </div>
 
   {#if model.thinking !== 'none'}
@@ -121,7 +121,7 @@
           <input class="in" maxlength="24" placeholder={t('档名')} bind:value={row.name} aria-label={t('档名')} />
           <input class="in mono" maxlength="24" spellcheck="false" placeholder="high" value={row.id}
             onchange={(e) => { const old = row.id; row.id = e.currentTarget.value.trim().toLowerCase(); if (model.effortDefault === old) model.effortDefault = row.id; touch(); }} aria-label="ID" />
-          <input class="in mono" spellcheck="false" placeholder={model.thinking === 'budget' ? t('留空 = 按基准换算') : model.thinking === 'adaptive' ? t('留空 = 只开自适应') : t('留空 = 不发')}
+          <input class="in mono" spellcheck="false" placeholder={model.thinking === 'budget' ? t('留空则按基准换算') : model.thinking === 'adaptive' ? t('留空则仅启用自适应') : t('留空则不发送')}
             value={fmt(row.value)} onchange={(e) => { row.value = parseVal(e.currentTarget.value); touch(); }} aria-label={t('发送值')} />
           <span class="ops">
             <button type="button" class="ib" disabled={i === 0} aria-label={t('上移')} onclick={() => move(i, -1)}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 9.5 3.5-3.5 3.5 3.5"/></svg></button>
@@ -129,13 +129,13 @@
           </span>
         </div>
       {:else}
-        <div class="empty">{t('还没有档位：输入框里不会显示推理强度。用下面的写法一键填入，或手动添加。')}</div>
+        <div class="empty">{t('暂无档位，输入框中将不显示推理强度。可使用下方预设填入，或手动添加。')}</div>
       {/each}
       <div class="tfoot">
         {#if model.efforts.length < 8}<button type="button" class="btn sm ghost" onclick={addTier}>＋ {t('添加档位')}</button>{/if}
-        <label class="dflt"><span>{t('没选时')}</span>
+        <label class="dflt"><span>{t('默认档位')}</span>
           <select class="in sel" bind:value={model.effortDefault}>
-            <option value="">{t('不发（厂商默认）')}</option>
+            <option value="">{t('不发送（厂商默认）')}</option>
             {#each model.efforts as row, i (i)}{#if row.id}<option value={row.id}>{row.name || row.id}</option>{/if}{/each}
           </select>
         </label>
@@ -143,21 +143,21 @@
       {#if problem}<div class="err">{problem}</div>{/if}
     </div>
 
-    <div class="presets"><span class="pl">{t('一键填入')}</span>
+    <div class="presets"><span class="pl">{t('预设')}</span>
       {#each PRESETS as p (p.k)}<button type="button" class="chip" onclick={() => applyPreset(p)}>{p.label()}</button>{/each}
     </div>
 
     {#if model.thinking === 'effort'}
       <details class="adv" open={!!model.effortField}>
-        <summary>{t('高级：写进字段')}</summary>
-        <label class="fld"><span class="fh">{t('点分路径，如 reasoning_effort、reasoning.effort、output_config.effort；留空按协议默认（{field}）', { field: defaultField })}</span>
+        <summary>{t('高级：写入字段')}</summary>
+        <label class="fld"><span class="fh">{t('点分路径，例如 reasoning_effort、reasoning.effort、output_config.effort；留空时使用协议默认值（{field}）。', { field: defaultField })}</span>
           <input class="in mono" spellcheck="false" placeholder={defaultField} bind:value={model.effortField} oninput={touch} /></label>
       </details>
     {/if}
   {/if}
 
-  <div class="li"><div><div class="lt">{t('不发参数也会思考')}</div><div class="ls">{t('小米、Kimi、GLM-5.3 一类：不剥掉历史里的思考内容，OpenAI 协议会把上一轮思考回传（reasoning_content）')}</div></div>
-    <SToggle checked={!!model.alwaysThinks} onchange={(v) => (model.alwaysThinks = v)} label={t('不发参数也会思考')} /></div>
+  <div class="li"><div><div class="lt">{t('不传思考参数时也会思考')}</div><div class="ls">{t('适用于小米、Kimi、GLM-5.3 等模型：保留历史中的思考内容，OpenAI 协议下将回传上一轮思考（reasoning_content）。')}</div></div>
+    <SToggle checked={!!model.alwaysThinks} onchange={(v) => (model.alwaysThinks = v)} label={t('不传思考参数时也会思考')} /></div>
 </div>
 
 <style>

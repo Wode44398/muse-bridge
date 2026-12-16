@@ -481,7 +481,7 @@
       const r = await api.browserIsolate(sid, on);
       if (browserMount.sid === sid) browserMount.isolated = r.isolated;
     } catch {
-      toast(t("隔离存储没有切换成功"));
+      toast(t("切换隔离存储失败"));
     }
     isoBusy = false;
   }
@@ -510,7 +510,7 @@
     <label class="url">
       <span class="ldot" class:on={live}></span>
       {#if isolated}
-        <span class="isotag" title={t("隔离存储：这个对话的登录态与网站数据不和别的对话共用，关掉浏览器即清空")}>{t("隔离")}</span>
+        <span class="isotag" title={t("隔离存储：此对话的登录状态与网站数据不与其他对话共用，关闭浏览器后清除")}>{t("隔离")}</span>
       {/if}
       <input
         type="text"
@@ -518,8 +518,8 @@
         autocomplete="off"
         autocapitalize="off"
         enterkeyhint="go"
-        placeholder={t("输入地址，回车访问")}
-        aria-label={t("输入地址，回车访问")}
+        placeholder={t("输入网址")}
+        aria-label={t("输入网址")}
         bind:value={urlInput}
         onfocus={() => (editing = true)}
         onblur={() => (editing = false)}
@@ -564,8 +564,8 @@
           href={publicHref}
           target="_blank"
           rel="noopener noreferrer"
-          title={t("公网地址打开（手机/外部浏览器可访问）")}
-          aria-label={t("公网地址打开（手机/外部浏览器可访问）")}
+          title={t("通过公网地址打开，可在手机或外部浏览器访问")}
+          aria-label={t("通过公网地址打开，可在手机或外部浏览器访问")}
         >
           <Icon name="external" size={15} />
         </a>
@@ -581,7 +581,7 @@
     bind:this={stage}
     tabindex="0"
     role="application"
-    aria-label={t("Agent 浏览器画面（可点击、滚动、输入）")}
+    aria-label={t("Agent 浏览器画面，可点击、滚动和输入")}
     onclick={onClick}
     oncontextmenu={onContext}
     onwheel={onWheel}
@@ -596,8 +596,8 @@
       <div class="over">
         <Empty
           icon="globe"
-          title={t("浏览器还没有启动")}
-          text={app.chat.preview ? t("应用正在运行 —— 点右上「预览」直接打开，或在上方输入地址浏览") : t("在上方输入地址开始浏览，或等 agent 使用浏览器时自动出现")}
+          title={t("浏览器尚未启动")}
+          text={app.chat.preview ? t("应用正在运行。点击右上角「预览」打开，或在上方输入网址。") : t("在上方输入网址开始浏览。agent 使用浏览器时，画面将自动显示。")}
         >
           {#if isoAvailable}
             <!-- 画面区会把按键 / 点击转发进远端页面：开关这一行的事件不往上冒（空格切开关不被当成往页面里打字） -->
@@ -605,7 +605,7 @@
             <div class="iso" onkeydown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} onpointerdown={(e) => e.stopPropagation()}>
               <div class="iso-t">
                 <span class="iso-n">{t("隔离存储")}</span>
-                <span class="iso-d">{isolated ? t("这个对话的登录态与网站数据单独存放，关掉浏览器即清空") : t("开启后，这个对话不和别的对话共用登录态与网站数据")}</span>
+                {#if isolated}<span class="iso-d">{t("此对话的登录状态与网站数据单独存储，关闭浏览器后清除。")}</span>{/if}
               </div>
               <Switch checked={isolated} disabled={isoBusy} label={t("隔离存储")} onchange={setIsolated} />
             </div>
@@ -615,7 +615,7 @@
     {:else if !live && !frameW}
       <div class="over">
         <Mark size={20} live />
-        <p>{t("连接直播中…")}</p>
+        <p>{t("正在连接实时画面…")}</p>
       </div>
     {/if}
     <div

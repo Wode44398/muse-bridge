@@ -54,11 +54,11 @@ export async function openApp(appOrKey, { from = null, radius = 30, context = nu
   // 以最新下发的为准（传进来的可能是旧快照）；列表里没有但调用方给了完整的项（还没加载完的冷启动）就先用它
   const app = appByKey(key) || (typeof appOrKey === 'object' && appOrKey?.plugin && appOrKey?.id ? appOrKey : null);
   // 普通提示（同 App.svelte 的撤销守卫）：应用被撤了是告知，不是能「问 Claude」诊断的报错
-  if (!app) { showToast(t('这个应用已经不可用了')); return false; }
+  if (!app) { showToast(t('此应用已不可用')); return false; }
   const kind = app.kind || 'page';
   if (inAndroidApp() && kind === 'page') {
     try { await openPluginStandalone(app.plugin, { which: 'app', app: app.id, title: app.title || '', context }); return true; }
-    catch (e) { showToast(tr(e?.body?.error || e?.message || '') || t('插件页面打不开'), 'err'); return false; }
+    catch (e) { showToast(tr(e?.body?.error || e?.message || '') || t('无法打开插件页面'), 'err'); return false; }
   }
   if (context) appContexts[key] = context;
   await openPage(key, { from, radius });

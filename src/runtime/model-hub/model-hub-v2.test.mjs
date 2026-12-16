@@ -289,9 +289,9 @@ test('识别：Key 无效报 400、列不出不算失败、连不上报 502；St
   await assert.rejects(R.detectHub(draft('k-bad-777')), (e) => e.status === 400 && /Key 无效/.test(e.message) && !e.message.includes('k-bad-777'));
   const empty = await R.detectHub(draft('k-empty'));
   assert.deepEqual(empty.models, []);
-  assert.ok(empty.warnings.some((w) => /列不出模型清单/.test(w)));
+  assert.ok(empty.warnings.some((w) => /无法获取模型列表/.test(w)));
   assert.equal(empty.conn.kind, 'openai');
-  await assert.rejects(R.detectHub({ draft: { baseUrl: `http://127.0.0.1:${closedPort}/v1`, key: 'k-good', useProxy: false } }), (e) => e.status === 502 && /连不上/.test(e.message));
+  await assert.rejects(R.detectHub({ draft: { baseUrl: `http://127.0.0.1:${closedPort}/v1`, key: 'k-good', useProxy: false } }), (e) => e.status === 502 && /无法连接/.test(e.message));
   // Studio 识别报错（原文里带着 Key）：主列表照常、报错进 warnings 且抹掉 Key
   studio.detectFail = true;
   let r;
@@ -324,7 +324,7 @@ test('识别：OpenRouter 再按出图 / 出视频 / 出音频各拉一次补充
   assert.equal(by['google/gemini-2.5-flash-image'].kind, 'image');
   assert.equal(by['google/gemini-2.5-flash-image'].source, 'catalog');
   assert.equal(by['openai/gpt-4o-mini-tts'].kind, 'voice');
-  assert.ok(r.warnings.some((w) => /视频模型目录没拉到/.test(w)));
+  assert.ok(r.warnings.some((w) => /视频模型列表可能不完整，获取目录失败/.test(w)));
   assert.ok(hits.some((h) => h.path === '/or/api/v1/models' && h.search === '?output_modalities=image'));
 });
 
@@ -391,7 +391,7 @@ test('按识别结果建服务：每个模型自己的去向，发布时各 agen
   assert.equal(bare.service.lines[0].hasKey, false);
   R.deleteHubV2(bare.service.id);
   assert.throws(() => R.createHubFromDetect({ baseUrl: UP + '/v1', key: 'x', catalog: [] }), /协议/);
-  assert.throws(() => R.createHubFromDetect({ baseUrl: UP + '/v1', kind: 'openai', key: 'x', catalog: [], assign: [{ id: 'nope', agents: ['claude'] }] }), /目录里没有/);
+  assert.throws(() => R.createHubFromDetect({ baseUrl: UP + '/v1', kind: 'openai', key: 'x', catalog: [], assign: [{ id: 'nope', agents: ['claude'] }] }), /目录中未找到/);
 });
 
 test('提示缓存时长（11-14）：自动值随服务视图下发；手动填的进发布规格、两边都看得到；null 回到自动', () => {
@@ -411,7 +411,7 @@ test('提示缓存时长（11-14）：自动值随服务视图下发；手动填
   assert.equal(v.models.find((m) => m.id === 'gpt-x').cacheTtl, undefined);
   assert.ok(!('cacheTtl' in pubOf(X.id, 'claude').models.find((m) => m.id === 'gpt-x')));
   assert.throws(() => R.setHubModelCache(X.id, 'gpt-x', -1), /0 到 1440/);
-  assert.throws(() => R.setHubModelCache(X.id, 'nope', 5), /没有这个模型/);
+  assert.throws(() => R.setHubModelCache(X.id, 'nope', 5), /此服务中未找到该模型/);
 });
 
 test('备注名（11-23）：改了进服务视图与两边的发布规格；清空 / 填回 id 恢复目录原名；没这个模型 404', () => {
@@ -430,7 +430,7 @@ test('备注名（11-23）：改了进服务视图与两边的发布规格；清
   }
   assert.equal(R.setHubModelLabel(X.id, 'gpt-x', 'x'.repeat(200)).service.models.find((m) => m.id === 'gpt-x').label.length, 80);
   R.setHubModelLabel(X.id, 'gpt-x', '');
-  assert.throws(() => R.setHubModelLabel(X.id, 'nope', 'a'), /没有这个模型/);
+  assert.throws(() => R.setHubModelLabel(X.id, 'nope', 'a'), /此服务中未找到该模型/);
 });
 
 test('高级调用配置（11-15）：能力 / 思考写法 / 调用参数按模型覆盖，进两边的发布规格；兼容项与重试按服务；null 回到自动', () => {
@@ -476,7 +476,7 @@ test('高级调用配置（11-15）：能力 / 思考写法 / 调用参数按模
   const before = JSON.stringify(R.getHubService(X.id).models.find((m) => m.id === 'gpt-x'));
   assert.throws(() => R.setHubModelAdvanced(X.id, 'gpt-x', { params: { temperature: 3 } }), /temperature/);
   assert.throws(() => R.setHubModelAdvanced(X.id, 'gpt-x', { params: { extraBody: '[1]' } }), /JSON 对象/);
-  assert.throws(() => R.setHubModelAdvanced(X.id, 'gpt-x', { over: { maxOutput: 9000, contextWindow: 8000 } }), /不能大于/);
+  assert.throws(() => R.setHubModelAdvanced(X.id, 'gpt-x', { over: { maxOutput: 9000, contextWindow: 8000 } }), /不得超过/);
   assert.throws(() => R.setHubModelAdvanced(X.id, 'gpt-x', { over: { think: { thinking: 'effort', efforts: [{ id: 'A B' }] } } }), /档位 ID/);
   assert.throws(() => R.setHubModelAdvanced(X.id, 'gpt-x', { over: { contextWindow: 2048 } }), /4096/, '给着 Claude 时窗口不能小于 4096');
   assert.equal(JSON.stringify(R.getHubService(X.id).models.find((m) => m.id === 'gpt-x')), before);
@@ -521,25 +521,25 @@ test('手动添加的模型能删：没添加的只删目录项；已添加的�
   assert.ok(!r.service.models.some((m) => m.id === 'manual-del-2'), '去向一起撤掉');
   assert.ok(!R.catalogView(X.id).models.some((m) => m.id === 'manual-del-2'), '不会被当手动项留回目录');
   assert.ok(!pubOf(X.id, 'dimensio')?.models.some((m) => m.id === 'manual-del-2'));
-  assert.throws(() => R.catalogRemoveModel(X.id, 'gpt-x'), /只能删除手动添加/);
-  assert.throws(() => R.catalogRemoveModel(X.id, 'nope-zz'), /没有这个模型/);
+  assert.throws(() => R.catalogRemoveModel(X.id, 'gpt-x'), /仅可删除手动添加/);
+  assert.throws(() => R.catalogRemoveModel(X.id, 'nope-zz'), /目录中未找到该模型/);
 });
 
 test('assign：交叉校验（400 + 人话），一条不对整批不生效', () => {
   const bad = (changes, re) => assert.throws(() => R.assignHubModels(X.id, changes), (e) => e.status === 400 && re.test(e.message));
-  bad([{ id: 'gpt-x', agents: ['studio'] }], /文本模型不能添加到 Media Studio/);
-  bad([{ id: 'bad?id', agents: ['claude'] }], /Claude 不认/);
+  bad([{ id: 'gpt-x', agents: ['studio'] }], /文本模型无法添加到 Media Studio/);
+  bad([{ id: 'bad?id', agents: ['claude'] }], /Claude 不支持的字符/);
   bad([{ id: 'gpt-image-1', agents: ['claude'] }], /图像模型只能添加到 Media Studio/);
-  bad([{ id: 'text-embedding-3-small', agents: ['dimensio'] }], /不能添加/);
-  bad([{ id: 'suno-v4', agents: ['studio'] }], /做不了音乐/);
-  bad([{ id: 'gpt-x', agents: ['gemini'] }], /不认识的去向/);
+  bad([{ id: 'text-embedding-3-small', agents: ['dimensio'] }], /无法添加/);
+  bad([{ id: 'suno-v4', agents: ['studio'] }], /不支持音乐/);
+  bad([{ id: 'gpt-x', agents: ['gemini'] }], /未知去向/);
   // agy 的翻译复用 Claude 代理的服务规整：id 规则同 Claude
-  bad([{ id: 'bad?id', agents: ['agy'] }], /Antigravity 认不了/);
-  bad([{ id: 'gpt-x', agents: 'claude' }], /去向要是数组/);
-  bad([{ id: 'not-in-catalog', agents: ['dimensio'] }], /目录里没有/);
+  bad([{ id: 'bad?id', agents: ['agy'] }], /Antigravity 不支持的字符/);
+  bad([{ id: 'gpt-x', agents: 'claude' }], /去向必须是数组/);
+  bad([{ id: 'not-in-catalog', agents: ['dimensio'] }], /目录中未找到/);
   bad({ id: 'gpt-x' }, /数组/);
   // 原子：前一条合法（移除 deepseek），后一条不合法 → 都不生效
-  bad([{ id: 'deepseek-v4-pro', agents: [] }, { id: 'nope', agents: ['claude'] }], /目录里没有/);
+  bad([{ id: 'deepseek-v4-pro', agents: [] }, { id: 'nope', agents: ['claude'] }], /目录中未找到/);
   assert.ok(R.getHubService(X.id).models.some((m) => m.id === 'deepseek-v4-pro'));
   // 给 dimensio 没问题（Claude 的规则只管 Claude）
   const r = R.assignHubModels(X.id, [{ id: 'bad?id', agents: ['dimensio'] }]);
@@ -548,11 +548,11 @@ test('assign：交叉校验（400 + 人话），一条不对整批不生效', ()
   const g = R.createHubFromDetect({ baseUrl: UP + '/v1beta', kind: 'gemini', key: 'g', catalog: [{ id: 'gemini-4-argon', kind: 'text' }, { id: 'gemini?bad', kind: 'text' }], assign: [] }).service;
   assert.deepEqual(R.assignHubModels(g.id, [{ id: 'gemini-4-argon', agents: ['claude', 'dimensio'] }]).service.agents, ['claude', 'dimensio']);
   assert.deepEqual(pubOf(g.id, 'claude').models.map((m) => m.id), ['gemini-4-argon']);
-  assert.throws(() => R.assignHubModels(g.id, [{ id: 'gemini?bad', agents: ['claude'] }]), (e) => e.status === 400 && /Claude 不认/.test(e.message));
+  assert.throws(() => R.assignHubModels(g.id, [{ id: 'gemini?bad', agents: ['claude'] }]), (e) => e.status === 400 && /Claude 不支持的字符/.test(e.message));
   R.deleteHubV2(g.id);
   // 没有 Studio 桥：媒体去向不可用
   L._setStudioBridgeForTests(null);
-  try { bad([{ id: 'gpt-image-1', agents: ['studio'] }], /没有启用 Media Studio/); }
+  try { bad([{ id: 'gpt-image-1', agents: ['studio'] }], /未启用 Media Studio/); }
   finally { L._setStudioBridgeForTests(fakeBridge); }
   assert.throws(() => R.assignHubModels('h-00000000', []), (e) => e.status === 404);
 });
@@ -585,7 +585,7 @@ test('探测能力：型号表不认识的手动模型加进来就探测，结�
   assert.equal(r.probe.thinks, true);
   assert.equal(r.probe.vision, true);
   assert.deepEqual(r.probe.effortIds, ['low', 'medium', 'high']);
-  assert.ok(r.probe.notes.includes('能看图'));
+  assert.ok(r.probe.notes.includes('支持图片输入'));
   assert.equal(r.model.vision, true);
   assert.deepEqual(r.model.probe.effortIds, ['low', 'medium', 'high']);
   assert.equal(r.model.probe.effortOff, true);
@@ -609,7 +609,7 @@ test('探测能力：型号表不认识的手动模型加进来就探测，结�
   // 型号表认识的不探
   const known = await R.catalogAddAndProbe(X.id, { id: 'glm-5.3', kind: 'text' });
   assert.equal(known.probe, undefined);
-  await assert.rejects(R.probeHubModel(X.id, 'not-in-catalog'), /没有这个模型/);
+  await assert.rejects(R.probeHubModel(X.id, 'not-in-catalog'), /此服务中未找到该模型/);
   R.assignHubModels(X.id, [{ id: 'probe-new-1', agents: [] }]);
   for (const id of ['probe-new-1', 'probe-limit', 'probe-blind', 'nope-model', 'glm-5.3']) R.catalogRemoveModel(X.id, id);
 });
@@ -618,7 +618,7 @@ test('目录：手动加模型 ID；重识别时手动项留着、记 detectedAt
   const m = R.catalogAddModel(X.id, { id: 'my-secret-model', kind: 'text', label: '我的模型' }).model;
   assert.deepEqual([m.id, m.kind, m.label, m.source], ['my-secret-model', 'text', '我的模型', 'manual']);
   assert.throws(() => R.catalogAddModel(X.id, { id: 'x', kind: 'other' }), /种类/);
-  assert.throws(() => R.catalogAddModel(X.id, { id: 'a b', kind: 'text' }), /不合法/);
+  assert.throws(() => R.catalogAddModel(X.id, { id: 'a b', kind: 'text' }), /无效/);
   assert.equal(R.catalogAddModel(X.id, { id: 'my-tts', kind: 'speech' }).model.kind, 'voice');
   const before = R.getHubService(X.id).detectedAt;
   await new Promise((r) => setTimeout(r, 5));
@@ -668,7 +668,7 @@ test('Media Studio：加媒体模型 → 同步托管服务；Key 只在变了�
     r = R.assignHubModels(X.id, [{ id: 'dall-e-3', agents: [] }]);
     r = R.assignHubModels(X.id, [{ id: 'dall-e-3', agents: ['studio'] }]);
   } finally { studio.skip = []; }
-  assert.ok(r.warnings.some((w) => /dall-e-3.*没有添加到 Media Studio/.test(w)));
+  assert.ok(r.warnings.some((w) => /dall-e-3.*未添加到 Media Studio/.test(w)));
   assert.ok(!r.service.models.some((m) => m.id === 'dall-e-3'));
 });
 
@@ -762,7 +762,7 @@ test('老前端的 update（服务级 agents + 型号清单）：翻译成只动
   assert.ok(C.readCatalog(s0.id).models.some((m) => m.id === 'gpt-x'));
   // 不合法：整次 400，名字也没改
   const before = JSON.stringify(R.getHubService(s0.id).models);
-  assert.throws(() => R.updateHubV2(s0.id, { name: '不该改', models: ['bad id'] }), (e) => e.status === 400 && /不合法/.test(e.message));
+  assert.throws(() => R.updateHubV2(s0.id, { name: '不该改', models: ['bad id'] }), (e) => e.status === 400 && /无效/.test(e.message));
   assert.throws(() => R.updateHubV2(s0.id, { name: '不该改', models: [{ id: 'tiny', contextWindow: 2048 }], agents: ['claude'] }),
     (e) => e.status === 400 && /上下文/.test(e.message));
   assert.equal(R.getHubService(s0.id).name, '老编辑器');
@@ -791,7 +791,7 @@ test('agy 去向：勾了才发布给 agy（不进老接口的默认去向）；
 test('Claude 至少要 4096 上下文：明确给 Claude 报 400；默认去向（老接口）静默只给 dimensio', () => {
   const c = C.readCatalog(X.id);
   C.writeCatalog(X.id, { ...c, models: [...c.models, { id: 'tiny-ctx', kind: 'text', contextWindow: 4095, source: 'manual' }] });
-  const ctxErr = (e) => e.status === 400 && /上下文窗口只有 4095/.test(e.message) && /4096/.test(e.message);
+  const ctxErr = (e) => e.status === 400 && /上下文窗口为 4095/.test(e.message) && /4096/.test(e.message);
   assert.throws(() => R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: ['claude', 'dimensio'] }]), ctxErr);
   const s = R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: ['dimensio'] }]).service;
   assert.deepEqual(s.models.find((m) => m.id === 'tiny-ctx').agents, ['dimensio']);
@@ -800,7 +800,7 @@ test('Claude 至少要 4096 上下文：明确给 Claude 报 400；默认去向�
   // 已添加的按它自己记的上下文查
   assert.throws(() => R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: ['claude'] }]), ctxErr);
   // agy 的翻译复用 Claude 的服务规整，门槛一样
-  assert.throws(() => R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: ['agy'] }]), (e) => e.status === 400 && /Antigravity 至少要 4096/.test(e.message));
+  assert.throws(() => R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: ['agy'] }]), (e) => e.status === 400 && /Antigravity 至少需要 4096/.test(e.message));
   R.assignHubModels(X.id, [{ id: 'tiny-ctx', agents: [] }]);
   // 老接口：没带去向的默认两边，Claude 给不了的静默去掉；明确给了 claude 的报 400
   const old = R.createHubService({ name: '小窗口', kind: 'openai', baseUrl: UP + '/v1', useProxy: false, models: [{ id: 'small-a', contextWindow: 2048 }, { id: 'big-b', contextWindow: 8192 }], lines: [{ key: 'k-good' }] });
@@ -946,7 +946,7 @@ test('删服务：发布、Key、目录、Studio 的托管服务一起清；没�
   L._setStudioBridgeForTests(null);
   try {
     const w = R.deleteHubV2(y.id).warnings;
-    assert.ok(w.some((x) => /没有启用 Media Studio/.test(x) && /启用后会自动删掉/.test(x)));
+    assert.ok(w.some((x) => /未启用 Media Studio/.test(x) && /启用后自动删除/.test(x)));
     assert.deepEqual(pendingOnDisk(), [y.id]);
     assert.equal(R.reconcileStudio().removed.length, 0, '还是没有桥：什么都不做');
   } finally { L._setStudioBridgeForTests(fakeBridge); }
@@ -970,7 +970,7 @@ test('对账：删的时候 Studio 报错 → 记进待删、报错抹掉 Key；
   try {
     const r = R.deleteHubV2(z.id);
     noKey(r, '删服务的返回');
-    assert.ok(r.warnings.some((w) => /没删掉.*下次启动或下次改动时会再试/.test(w)));
+    assert.ok(r.warnings.some((w) => /删除 Media Studio 中托管的媒体服务失败，将在下次启动或修改时重试/.test(w)));
     assert.deepEqual(pendingOnDisk(), [z.id]);
     assert.ok(!R.listHubServices().some((s) => s.id === z.id), '这边照样删掉');
     // 对账时还是删不掉：留在待删里；它在 Studio 的托管清单里，但在待删里，不当孤儿取消托管
@@ -1170,7 +1170,7 @@ test('HTTP：只给管理员、坏 JSON、总览（studio 一栏与 kinds）、�
     const { status, j } = await api('GET', '/api/model-hub');
     assert.equal(status, 200);
     assert.deepEqual(j.studio, []);
-    assert.match(j.studioErr, /读不出 Media Studio 的服务列表/);
+    assert.match(j.studioErr, /无法读取 Media Studio 的服务列表/);
     assert.ok(!j.studioErr.includes('providers.json'), '报错原文只进日志');
   } finally { studio.listFail = false; }
   L._setStudioBridgeForTests(null);
@@ -1202,7 +1202,7 @@ test('HTTP：只给管理员、坏 JSON、总览（studio 一栏与 kinds）、�
   assert.deepEqual(as.j.service.agents, ['claude', 'dimensio']);
   const asBad = await api('POST', '/api/model-hub/assign', { id: sid, changes: [{ id: 'gpt-x', agents: ['studio'] }] });
   assert.equal(asBad.status, 400);
-  assert.match(asBad.j.error, /文本模型不能添加到 Media Studio/);
+  assert.match(asBad.j.error, /文本模型无法添加到 Media Studio/);
   const up = await api('POST', '/api/model-hub/update', { id: sid, patch: { name: '改了名' } });
   assert.equal(up.j.service.name, '改了名');
   // 老形状的 create 照常

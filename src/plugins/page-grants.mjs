@@ -93,16 +93,16 @@ export function onGrantRevoked(fn) { revokeHooks.add(fn); return () => revokeHoo
 export function setGrant(c, pluginId, perm, allow) {
   const id = String(pluginId || '');
   const p = String(perm || '');
-  if (!c || (c.kind !== 'admin' && c.kind !== 'user')) throw err(403, '这个身份不能授权插件');
+  if (!c || (c.kind !== 'admin' && c.kind !== 'user')) throw err(403, '当前身份无法为插件授权');
   if (!PAGE_PERMS.includes(p)) throw err(400, `「${p}」不是页面权限（可用：${PAGE_PERMS.join(' / ')}）`);
-  if (!kernel.has(id)) throw err(404, '没有这个插件');
+  if (!kernel.has(id)) throw err(404, '未找到该插件');
   const owner = c.key;
   const all = readAll(id);
   const mine = all[owner] && typeof all[owner] === 'object' ? { ...all[owner] } : {};
   if (allow) {
-    if (!kernel.isActive(id)) throw err(409, '插件没开着');
-    if (!isDeclared(id, p)) throw err(400, `插件没有声明「${p}」权限`);
-    if (!canUsePluginPages(c, id)) throw err(403, '你用不了这个插件的页面');
+    if (!kernel.isActive(id)) throw err(409, '插件未启用');
+    if (!isDeclared(id, p)) throw err(400, `插件未声明「${p}」权限`);
+    if (!canUsePluginPages(c, id)) throw err(403, '你无法使用此插件的页面');
     if (!mine[p]) { mine[p] = new Date().toISOString(); all[owner] = mine; writeAll(id, all); }
   } else if (mine[p]) {
     delete mine[p];
@@ -122,6 +122,6 @@ export function setGrant(c, pluginId, perm, allow) {
  * 根本没声明 → 403 { undeclared, perm }，故意不带 needGrant：这时弹授权框是白弹，使用者点了「允许」授权接口也会因为没声明拒掉。
  */
 export function requireGrant(pluginId, ownerKey, perm) {
-  if (!isDeclared(pluginId, perm)) throw err(403, `插件没有声明「${perm}」权限，用不了这个功能`, { undeclared: true, perm });
-  if (!hasGrant(pluginId, ownerKey, perm)) throw err(403, `要你先同意「${PERMISSIONS[perm] || perm}」`, { needGrant: perm });
+  if (!isDeclared(pluginId, perm)) throw err(403, `插件未声明「${perm}」权限，无法使用此功能`, { undeclared: true, perm });
+  if (!hasGrant(pluginId, ownerKey, perm)) throw err(403, `请先允许「${PERMISSIONS[perm] || perm}」`, { needGrant: perm });
 }

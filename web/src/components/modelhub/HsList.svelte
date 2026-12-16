@@ -206,7 +206,7 @@
         {#if renId === r.id}
           <span class="rin" class:bad={!!renErr} title={renErr || undefined}>
             <input bind:this={renInput} bind:value={renVal} type="text" maxlength="80" autocomplete="off" spellcheck="false" enterkeyhint="done"
-              placeholder={r.orig || t('备注名（留空只显示 ID）')} aria-label={t('{model} 的备注名', { model: r.id })} aria-invalid={renErr ? 'true' : undefined}
+              placeholder={r.orig || t('备注名（留空则显示 ID）')} aria-label={t('{model} 的备注名', { model: r.id })} aria-invalid={renErr ? 'true' : undefined}
               disabled={renBusy} onkeydown={renameKey} oninput={() => { renErr = ''; }} onblur={() => commitRename(false)} />
           </span>
         {:else}
@@ -214,20 +214,20 @@
         {/if}
         <span class="sub">
           {#if !same || renId === r.id}<span class="id" title={r.id}>{r.id}</span>{/if}
-          {#if r.ctx || r.manual || r.proOf}<span class="ctx">{#if r.proOf}<span class="mt pro" title={t('{model} 开 Pro 推理模式（reasoning.mode = pro，经 Responses 接口）：推理更久、用量更大', { model: r.proOf })}>Pro</span>{/if}{#if r.manual}<span class="mt" title={t('手动添加的模型 ID（接口没列出它）')}>{t('手动')}</span>{/if}{#if r.ctx}<span title={t('上下文')}>{r.ctx}</span>{/if}</span>{/if}
+          {#if r.ctx || r.manual || r.proOf}<span class="ctx">{#if r.proOf}<span class="mt pro" title={t('{model} 的 Pro 推理模式：推理时间更长，用量更大', { model: r.proOf })}>Pro</span>{/if}{#if r.manual}<span class="mt" title={t('手动添加的模型 ID，接口未列出')}>{t('手动')}</span>{/if}{#if r.ctx}<span title={t('上下文')}>{r.ctx}</span>{/if}</span>{/if}
           {#if (r.cache && oncache) || (r.adv && onadv) || (r.ren && onrename)}<span class="rb">
-            {#if r.ren && onrename}<button type="button" class="ren" class:hide={renId === r.id} tabindex="-1" title={t('改备注名')} aria-label={t('改备注名')}>{@html svg(G.pen)}</button>{/if}
+            {#if r.ren && onrename}<button type="button" class="ren" class:hide={renId === r.id} tabindex="-1" title={t('修改备注名')} aria-label={t('修改备注名')}>{@html svg(G.pen)}</button>{/if}
             {#if r.cache && oncache}<button type="button" class="cache" class:set={r.cache.set} title={r.cache.title} aria-label={r.cache.title} tabindex="-1">
               <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6 3.4V6l1.7 1.1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>{r.cache.text}</button>{/if}
             {#if r.adv && onadv}<button type="button" class="adv" class:set={r.custom} tabindex="-1"
-              title={r.media ? (r.custom ? t('调用配置：已自定义（补过参数或写了调用配方）') : t('调用配置：补参数、调用配方、预演与试跑'))
-                : r.custom ? t('调用配置：已自定义（上下文、思考写法或调用参数改过）') : t('调用配置：上下文、输出上限、思考写法、温度等')}
+              title={r.media ? (r.custom ? t('调用配置：已自定义') : t('调用配置：参数、调用配方、预演与试运行'))
+                : r.custom ? t('调用配置：已自定义') : t('调用配置：上下文、输出上限、思考写法、温度等')}
               aria-label={r.custom ? t('调用配置（已自定义）') : t('调用配置')}>
               <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h5M9.5 3.5h1M1.5 8.5h1.5M6 8.5h4.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="8" cy="3.5" r="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="4.5" cy="8.5" r="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>{#if r.custom}{t('已自定义')}{/if}</button>{/if}
           </span>{/if}
         </span>
       </span>
-      {#if r.manual && ondel}<button type="button" class="del" tabindex="-1" title={t('删除这个手动添加的模型')} aria-label={t('删除这个手动添加的模型')}>{@html svg(G.trash)}</button>{/if}
+      {#if r.manual && ondel}<button type="button" class="del" tabindex="-1" title={t('删除手动添加的模型')} aria-label={t('删除手动添加的模型')}>{@html svg(G.trash)}</button>{/if}
       {#if !r.can}<span class="na-t" title={r.why || undefined}>{t('暂不支持')}</span>{/if}
       <span class="ags"><AgentStack agents={r.agents} size={16} /></span>
     </div>
@@ -247,9 +247,9 @@
       <span>{t('没有匹配的模型')}</span>
       <button type="button" class="tbtn" onclick={() => onclearfilters?.()}>{t('清除筛选')}</button>
     {:else if manualOk}
-      <span>{t('这一类没有识别到模型，可以在下面手动添加模型 ID')}</span>
+      <span>{t('此类别下未识别到模型，可在下方手动添加模型 ID。')}</span>
     {:else}
-      <span>{t('没有识别到模型')}</span>
+      <span>{t('未识别到模型')}</span>
     {/if}
   </div>
 {/if}

@@ -123,13 +123,13 @@
   function footOf(p) {
     if (revokedOf(p)) return { tag: t('已下架'), tone: 'crit', text: t('社区市场已下架此版本'), err: true };
     if (p.status === 'error') return { tag: t('失败'), tone: 'crit', text: tr(p.error || ''), err: true };
-    if (p.pendingRestart) return { tag: t('待重启'), tone: 'warn', text: p.enabled ? (p.active ? t('重启后生效') : t('重启后启用')) : t('重启后关闭'), warn: true };
+    if (p.pendingRestart) return { tag: t('待重启'), tone: 'warn', text: p.enabled ? (p.active ? t('重启后生效') : t('重启后启用')) : t('重启后停用'), warn: true };
     if (p.status === 'blocked') return { tag: t('缺依赖'), tone: 'warn', text: p.blockedBy.map(nameOf).join('、'), warn: true };
     if (p.problems?.length) return { tag: t('配置无效'), tone: 'warn', text: t('{n} 项已用默认值', { n: p.problems.length }), warn: true };
-    if (p.override?.pending) return { tag: t('待重启'), tone: 'warn', text: p.override.pending.restore ? t('重启后恢复内置版') : t('重启后换用市场版 v{v}', { v: p.override.pending.install }), warn: true };
+    if (p.override?.pending) return { tag: t('待重启'), tone: 'warn', text: p.override.pending.restore ? t('重启后恢复内置版') : t('重启后改用市场版 v{v}', { v: p.override.pending.install }), warn: true };
     const bits = [];
     if (p.source === 'installed' || p.source === 'local') { if (p.version) bits.push('v' + p.version); bits.push(p.market ? marketSource(p) : SOURCE[p.source]); }
-    else bits.push(p.active ? t('已启用') : t('已关闭'));
+    else bits.push(p.active ? t('已启用') : t('已停用'));
     if (p.override?.active) bits.push(t('市场版 v{v}', { v: p.override.version }));
     const mx = mktOf(p.id);
     if (mx?.update) return { tag: t('可更新'), tone: 'upd', text: (p.version ? ['v' + p.version + ' → v' + mx.latest.version, ...bits.slice(1)] : bits.concat('v' + mx.latest.version)).join(' · ') };
@@ -148,7 +148,7 @@
       apply(r);
       const np = r.plugin;
       if (np?.status === 'error') toast(t('「{name}」启用失败：{reason}', { name: pName(np), reason: tr(np.error || '') }), true);
-      else if (np?.pendingRestart) toast(t('已保存，重启 bridge 后生效'));
+      else if (np?.pendingRestart) toast(t('已保存，重启 Bridge 后生效'));
     } catch (e) { toast(errMsg(e), true); }
     finally { busy[p.id] = false; }
   }
@@ -197,7 +197,7 @@
     if (row.id === 'page.files') {
       const ok = await confirm({
         title: t('撤销「{name}」的文件权限？', { name: pName(p) }),
-        desc: t('已经交给页面的文件随之失效：页面里开着的文件读写不了，要再用得重新经你同意。'),
+        desc: t('已提供给页面的文件将随之失效：页面中已打开的文件将无法读写，再次使用需重新授权。'),
         yes: tc('权限', '撤销'), danger: true,
       });
       if (!ok) return;
@@ -341,7 +341,7 @@
   // 打开：手机 App 里交给原生干净页（设置留在底下）；其余关掉设置、在主界面里开全屏分页。
   // 刚开插件时应用登记要等总线推 plugins.ui 重拉才到：还没到就留在设置里提示一句，别先把设置关了
   function launchApp(a) {
-    if (!appByKey(a.key)) { toast(pluginUi.loaded ? t('应用还没准备好，稍等一下再试') : t('应用列表还在加载，稍等一下再试'), true); return; }
+    if (!appByKey(a.key)) { toast(pluginUi.loaded ? t('应用尚未就绪，请稍后重试') : t('应用列表正在加载，请稍后重试'), true); return; }
     if (!inAndroidApp()) ui.settingsOpen = false;
     openApp(a.key);
   }
@@ -358,8 +358,8 @@
   async function uninstall(p) {
     const local = p.source === 'local';
     const ok = await confirm(local
-      ? { title: t('取消登记「{name}」？', { name: pName(p) }), desc: t('停用并从列表里移除；目录里的文件不动，随时可以重新登记。'), yes: t('取消登记'), danger: true }
-      : { title: t('卸载「{name}」？', { name: pName(p) }), desc: t('停用并移走它的程序文件（留在回收区，可找回）；它存的数据（plugin-data）不删。'), yes: t('卸载'), danger: true });
+      ? { title: t('取消登记「{name}」？', { name: pName(p) }), desc: t('插件将停用并从列表中移除。目录中的文件不受影响，可随时重新登记。'), yes: t('取消登记'), danger: true }
+      : { title: t('卸载「{name}」？', { name: pName(p) }), desc: t('插件将停用，程序文件将移至回收区，可恢复。插件数据（plugin-data）将保留。'), yes: t('卸载'), danger: true });
     if (!ok) return;
     // 从市场装的卸掉后，市场里那张卡要回来：插件列表和市场一起换
     try { const r = await api.post('/api/plugins/uninstall', { id: p.id }); selId = null; await applyWithMarket(r); toast(local ? t('已取消登记') : t('已卸载')); }
@@ -415,12 +415,12 @@
     } catch (e) { toast(errMsg(e), true); }
     finally { logBusy = false; }
   }
-  const PROC_STATE = { starting: t('启动中'), running: t('运行中'), backoff: t('等待重启'), stopped: t('已停止'), failed: t('失败'), unhealthy: t('健康检查不过，已不再自动重启') };
+  const PROC_STATE = { starting: t('启动中'), running: t('运行中'), backoff: t('等待重启'), stopped: t('已停止'), failed: t('失败'), unhealthy: t('健康检查未通过，已停止自动重启') };
   const procTone = (st) => (st === 'running' ? 'ok' : st === 'failed' || st === 'unhealthy' ? 'crit' : st === 'stopped' ? '' : 'warn');
   // 子进程健康检查（process 的 health 选项）：ok null = 还没查过（启动后宽限期内）
   const healthTag = (h) => (h.ok === true ? t('健康') : h.ok === false ? t('不健康') : t('待检查'));
   // 定时任务：下次运行（一小时内说「N 分钟后」，再远写本地时间）、上次结果
-  const soon = (ms) => { const d = ms - Date.now(); return d < 60000 ? t('马上') : d < 3600000 ? t('{n} 分钟后', { n: Math.round(d / 60000) }) : when(ms); };
+  const soon = (ms) => { const d = ms - Date.now(); return d < 60000 ? t('1 分钟内') : d < 3600000 ? t('{n} 分钟后', { n: Math.round(d / 60000) }) : when(ms); };
   const schTone = (s) => (!s.enabled ? '' : s.running ? 'warn' : s.lastOk === false ? 'crit' : s.lastOk ? 'ok' : '');
   const usd = (n) => '$' + (Number(n) || 0).toFixed(2);
   async function copyText(s) { toast((await copyToClipboard(s)) ? t('已复制') : s); }
@@ -439,7 +439,7 @@
   let uploading = $state(false);
   async function upload(file) {
     if (!file) return;
-    if (!/\.zip$/i.test(file.name)) { toast(t('插件包是 .zip 文件'), true); return; }
+    if (!/\.zip$/i.test(file.name)) { toast(t('插件包须为 .zip 文件'), true); return; }
     uploading = true;
     try {
       const res = await fetch(apiUrl('/api/plugins/install'), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/zip' }, body: file });
@@ -448,7 +448,7 @@
       apply(r);
       const p = r.plugin;
       if (p?.status === 'error') toast(t('已安装「{name}」，但启用失败：{reason}', { name: pName(p), reason: tr(p.error || '') }), true);
-      else toast(p?.pendingRestart ? t('已更新「{name}」，重启 bridge 后生效', { name: pName(p) }) : t('已安装「{name}」', { name: pName(p) }));
+      else toast(p?.pendingRestart ? t('已更新「{name}」，重启 Bridge 后生效', { name: pName(p) }) : t('已安装「{name}」', { name: pName(p) }));
     } catch (e) { toast(tr(e?.message || String(e)), true); }
     finally { uploading = false; }
   }
@@ -485,7 +485,7 @@
       ghOpen = false; ghRepo = '';
       const p = r.plugin;
       if (p?.status === 'error') toast(t('已安装「{name}」，但启用失败：{reason}', { name: pName(p), reason: tr(p.error || '') }), true);
-      else toast(p?.pendingRestart ? t('已更新「{name}」，重启 bridge 后生效', { name: pName(p) }) : t('已安装「{name}」', { name: pName(p) }));
+      else toast(p?.pendingRestart ? t('已更新「{name}」，重启 Bridge 后生效', { name: pName(p) }) : t('已安装「{name}」', { name: pName(p) }));
     } catch (e) { if (quiet) toast(errMsg(e), true); else ghErr = errMsg(e); }
     finally { ghBusy = false; }
   }
@@ -493,9 +493,9 @@
     busy[p.id + ':upd'] = true;
     try {
       const r = await api.get('/api/plugins/update?id=' + encodeURIComponent(p.id));
-      if (r.pinned) { toast(t('钉在 {ref}，不跟新版', { ref: r.pinned })); return; }
-      if (!r.newer) { toast(t('已经是最新版（v{v}）', { v: r.current || '?' })); return; }
-      const ok = await confirm({ title: t('更新「{name}」到 v{v}？', { name: pName(p), v: r.latest || r.tag }), desc: t('从 {repo} 下载最新 Release 覆盖安装，旧版留在回收区。', { repo: p.github.github }), yes: t('更新') });
+      if (r.pinned) { toast(t('已固定为 {ref}，不随新版本更新', { ref: r.pinned })); return; }
+      if (!r.newer) { toast(t('已是最新版本（v{v}）', { v: r.current || '?' })); return; }
+      const ok = await confirm({ title: t('更新「{name}」到 v{v}？', { name: pName(p), v: r.latest || r.tag }), desc: t('将从 {repo} 下载最新 Release 并覆盖安装，旧版本将保留在回收区。', { repo: p.github.github }), yes: t('更新') });
       if (ok) await installGh(p.github.github, { quiet: true });
     } catch (e) { toast(errMsg(e), true); }
     finally { busy[p.id + ':upd'] = false; }
@@ -574,12 +574,12 @@
       return;
     }
     const title = x.builtin
-      ? (has ? t('把「{name}」换成市场版 v{v}？', { name: mName(x), v }) : t('给「{name}」换上市场版 v{v}？', { name: mName(x), v }))
+      ? (has ? t('将「{name}」替换为市场版 v{v}？', { name: mName(x), v }) : t('「{name}」改用市场版 v{v}？', { name: mName(x), v }))
       : !has ? t('安装「{name}」v{v}？', { name: mName(x), v })
-      : down ? t('把「{name}」降到 v{v}？', { name: mName(x), v }) : t('把「{name}」更新到 v{v}？', { name: mName(x), v });
-    const desc = [ve?.notes ? t('这一版：{notes}', { notes: sentence(tr(ve.notes)) }) : '',
-      x.builtin ? t('市场版会盖住随 bridge 发布的内置实现；它起不来会自动退回内置版，也可以随时「恢复内置版」。') : has ? t('旧版留在回收区，可以随时回退。') : t('插件和 bridge 同进程运行，这是 bridge 官方发布、验过签名的插件。'),
-      ve?.restart ? t('要重启 bridge 才生效。') : ''].filter(Boolean).join(' ');
+      : down ? t('将「{name}」降级到 v{v}？', { name: mName(x), v }) : t('将「{name}」更新到 v{v}？', { name: mName(x), v });
+    const desc = [ve?.notes ? t('此版本：{notes}', { notes: sentence(tr(ve.notes)) }) : '',
+      x.builtin ? t('市场版将替代 Bridge 内置版本；启动失败时将自动恢复内置版，也可随时手动恢复。') : has ? t('旧版本将保留在回收区，可随时回退。') : t('此插件由 Bridge 官方发布并已通过签名验证，将与 Bridge 在同一进程中运行。'),
+      ve?.restart ? t('重启 Bridge 后生效。') : ''].filter(Boolean).join(' ');
     if (!(await confirm({ title, desc, yes: x.builtin || has ? (down ? t('降级') : t('更新')) : t('安装') }))) return;
     await mktPost(x, v, { has });
   }
@@ -600,33 +600,33 @@
       const p = r.plugin;
       if (p?.override?.error) toast(tr(p.override.error), true);
       else if (p?.status === 'error') toast(t('已安装「{name}」，但启用失败：{reason}', { name: mName(x), reason: tr(p.error || '') }), true);
-      else if (p?.pendingRestart || p?.override?.pending) toast(t('已下载 v{v}，重启 bridge 后生效', { v }));
-      else if (x.builtin) toast(t('「{name}」已换上市场版 v{v}', { name: mName(x), v }));
-      else if (has) toast(t('「{name}」已换成 v{v}', { name: mName(x), v }));
+      else if (p?.pendingRestart || p?.override?.pending) toast(t('已下载 v{v}，重启 Bridge 后生效', { v }));
+      else if (x.builtin) toast(t('「{name}」已改用市场版 v{v}', { name: mName(x), v }));
+      else if (has) toast(t('「{name}」已切换到 v{v}', { name: mName(x), v }));
       else toast(t('已安装「{name}」v{v}', { name: mName(x), v }));
     } catch (e) { toast(errMsg(e), true); }
     finally { busy['mk:' + x.id] = false; }
   }
   // 回收区里那一份可能比现在的新（回退过一次又想换回来）：那就叫「换回」
   const rbNewer = (p) => cmpVer(p.rollbackTo, p.override?.version || p.version || '0') > 0;
-  const rbLabel = (p) => (rbNewer(p) ? t('换回 v{v}', { v: p.rollbackTo }) : t('回退到 v{v}', { v: p.rollbackTo }));
+  const rbLabel = (p) => (rbNewer(p) ? t('切换回 v{v}', { v: p.rollbackTo }) : t('回退到 v{v}', { v: p.rollbackTo }));
   async function rollback(p) {
-    if (!(await confirm({ title: rbNewer(p) ? t('「{name}」换回 v{v}？', { name: pName(p), v: p.rollbackTo }) : t('「{name}」回退到 v{v}？', { name: pName(p), v: p.rollbackTo }), desc: t('换回回收区里的上一版；现在这一版也留在回收区，可以再换回来。'), yes: t('回退') }))) return;
+    if (!(await confirm({ title: rbNewer(p) ? t('将「{name}」切换回 v{v}？', { name: pName(p), v: p.rollbackTo }) : t('将「{name}」回退到 v{v}？', { name: pName(p), v: p.rollbackTo }), desc: t('将恢复回收区中的上一版本；当前版本将保留在回收区，可随时切换回来。'), yes: t('回退') }))) return;
     busy[p.id + ':rb'] = true;
     try {
       const r = await api.post('/api/plugins/rollback', { id: p.id });
       await applyWithMarket(r);
-      toast(r.plugin?.pendingRestart || r.plugin?.override?.pending ? t('已换好，重启 bridge 后生效') : t('已换成 v{v}', { v: p.rollbackTo }));
+      toast(r.plugin?.pendingRestart || r.plugin?.override?.pending ? t('已切换，重启 Bridge 后生效') : t('已切换到 v{v}', { v: p.rollbackTo }));
     } catch (e) { toast(errMsg(e), true); }
     finally { busy[p.id + ':rb'] = false; }
   }
   async function restoreBuiltin(p) {
-    if (!(await confirm({ title: t('「{name}」恢复内置版？', { name: pName(p) }), desc: t('市场版移进回收区，换回随 bridge 发布的内置实现；这一版市场版之后不再提示更新。'), yes: t('恢复内置版') }))) return;
+    if (!(await confirm({ title: t('将「{name}」恢复为内置版？', { name: pName(p) }), desc: t('市场版将移至回收区，插件恢复为 Bridge 内置版本；此后不再提示更新到该市场版本。'), yes: t('恢复内置版') }))) return;
     busy[p.id + ':rb'] = true;
     try {
       const r = await api.post('/api/plugins/restore-builtin', { id: p.id });
       await applyWithMarket(r);
-      toast(r.plugin?.pendingRestart || r.plugin?.override?.pending ? t('重启 bridge 后恢复内置版') : t('已恢复内置版'));
+      toast(r.plugin?.pendingRestart || r.plugin?.override?.pending ? t('重启 Bridge 后恢复内置版') : t('已恢复内置版'));
     } catch (e) { toast(errMsg(e), true); }
     finally { busy[p.id + ':rb'] = false; }
   }
@@ -678,7 +678,7 @@
     restarting = true;
     const rt = typeof window !== 'undefined' ? window.BridgeDesktop?.runtime : null;
     try {
-      try { await api.post('/api/admin/service/restart', { mode: 'idle' }); toast(t('将在空闲时重启（没有在跑的对话时）')); return; }
+      try { await api.post('/api/admin/service/restart', { mode: 'idle' }); toast(t('将在无运行中的对话时重启')); return; }
       catch (e) { if (!rt?.restart) throw e; }
       await rt.restart();
     } catch (e) { toast(errMsg(e), true); }
@@ -726,7 +726,7 @@
         <button class="cz-sw" class:on={sel.enabled} role="switch" aria-checked={sel.enabled} disabled={busy[sel.id] || (!!rv && !sel.enabled)} onclick={() => toggle(sel)} aria-label={t('启用 {name}', { name: pName(sel) })}><span></span></button>
       {/if}
     </div>
-    {#if rv}<div class="cz-diag err">{t('已被社区市场下架：{reason}。已自动停用，不能再启用；可以卸载，或在社区市场里装没被下架的版本。', { reason: tr(rv.reason || t('没写原因')).replace(/[。.]$/, '') })}</div>{/if}
+    {#if rv}<div class="cz-diag err">{t('已被社区市场下架：{reason}。插件已自动停用且无法再启用。请卸载，或从社区市场安装其他可用版本。', { reason: tr(rv.reason || t('未注明原因')).replace(/[。.]$/, '') })}</div>{/if}
     {#if sel.description}<p class="cz-lead">{pDesc(sel)}</p>{/if}
     {#if (f.err || f.warn) && !rv}<div class="pp-state" class:err={f.err}>{stateLine(f)}</div>{/if}
     {#if sel.problems?.length}<div class="pp-state">{#each sel.problems as pr}<div>{tr(pr)}</div>{/each}</div>{/if}
@@ -734,7 +734,7 @@
     <!-- 清单体检：不拒装，只提示（插件作者看的，低调些） -->
     {#if sel.lint?.length}
       <div class="pp-state pp-hint">
-        <div class="pp-hint-h">{t('清单体检：{n} 条提示', { n: sel.lint.length })}</div>
+        <div class="pp-hint-h">{t('清单检查：{n} 条提示', { n: sel.lint.length })}</div>
         <ul>{#each sel.lint as l}<li>{tr(l)}</li>{/each}</ul>
       </div>
     {/if}
@@ -743,18 +743,18 @@
       <div class="cz-sec">{t('版本')}</div>
       <div class="cz-list">
         {#if mx?.update}
-          <button class="cz-li act" disabled={busy['mk:' + mx.id]} onclick={() => mktInstall(mx)}><span class="cz-li-tx"><span class="pp-updtx">{busy['mk:' + mx.id] ? t('正在更新…') : mx.builtin && !mx.current ? t('换上市场版 v{v}', { v: mx.latest.version }) : t('更新到 v{v}', { v: mx.latest.version })}</span><small>{mx.latest.notes ? tr(mx.latest.notes) : isCommunity(mx) ? t('社区市场有新版本') : t('插件市场有新版本')}</small></span></button>
+          <button class="cz-li act" disabled={busy['mk:' + mx.id]} onclick={() => mktInstall(mx)}><span class="cz-li-tx"><span class="pp-updtx">{busy['mk:' + mx.id] ? t('正在更新…') : mx.builtin && !mx.current ? t('改用市场版 v{v}', { v: mx.latest.version }) : t('更新到 v{v}', { v: mx.latest.version })}</span>{#if mx.latest.notes}<small>{tr(mx.latest.notes)}</small>{/if}</span></button>
         {/if}
-        {#if mx}<button class="cz-li act" onclick={() => openMk(mx)}><span class="cz-li-tx"><span>{isCommunity(mx) ? t('社区市场里的版本') : t('插件市场里的版本')}</span><small>{t('{n} 个版本 · 可以装指定版本', { n: mx.versions.length })}</small></span></button>{/if}
-        {#if sel.rollbackTo}<button class="cz-li act" disabled={busy[sel.id + ':rb']} onclick={() => rollback(sel)}><span class="cz-li-tx"><span>{rbLabel(sel)}</span><small>{t('换回回收区里的上一版')}</small></span></button>{/if}
-        {#if sel.override && !sel.override.pending?.restore}<button class="cz-li act danger" disabled={busy[sel.id + ':rb']} onclick={() => restoreBuiltin(sel)}><span class="cz-li-tx"><span>{t('恢复内置版')}</span><small>{t('不用市场版，换回随 bridge 发布的内置实现')}</small></span></button>{/if}
+        {#if mx}<button class="cz-li act" onclick={() => openMk(mx)}><span class="cz-li-tx"><span>{isCommunity(mx) ? t('社区市场版本') : t('插件市场版本')}</span><small>{t('{n} 个版本', { n: mx.versions.length })}</small></span></button>{/if}
+        {#if sel.rollbackTo}<button class="cz-li act" disabled={busy[sel.id + ':rb']} onclick={() => rollback(sel)}><span class="cz-li-tx"><span>{rbLabel(sel)}</span></span></button>{/if}
+        {#if sel.override && !sel.override.pending?.restore}<button class="cz-li act danger" disabled={busy[sel.id + ':rb']} onclick={() => restoreBuiltin(sel)}><span class="cz-li-tx"><span>{t('恢复内置版')}</span></span></button>{/if}
       </div>
     {/if}
-    {#if sel.locked && sel.source === 'module'}<p class="cz-note">{t('分页扩展的开关在「功能扩展」的「分页扩展」一节（或设置里的 Agent 页）。')}</p>{/if}
+    {#if sel.locked && sel.source === 'module'}<p class="cz-note">{t('可在「功能扩展 › 分页扩展」或对应 agent 的设置页中开启或关闭此扩展。')}</p>{/if}
 
     <!-- 能力声明（清单 permissions）：展示用，不强制 -->
     {#if sel.permissions?.length}
-      <div class="cz-sec">{t('这个插件会')}</div>
+      <div class="cz-sec">{t('所需权限')}</div>
       <div class="cz-list">
         {#each sel.permissions as pm (pm.id)}
           <div class="cz-kv pp-perm"><b>{tr(pm.label)}</b></div>
@@ -767,11 +767,11 @@
       <div class="cz-sec">{t('已授予的页面权限')}</div>
       <div class="cz-list">
         {#if !grants}
-          <div class="cz-li"><span class="cz-li-tx"><small>{t('载入中…')}</small></span></div>
+          <div class="cz-li"><span class="cz-li-tx"><small>{t('正在加载…')}</small></span></div>
         {:else if grants.failed}
-          <div class="cz-li"><span class="cz-li-tx"><small>{t('授权记录没读出来')}</small></span><button class="cz-btn sm" onclick={() => loadGrants(sel.id)}>{t('重试')}</button></div>
+          <div class="cz-li"><span class="cz-li-tx"><small>{t('授权记录加载失败')}</small></span><button class="cz-btn sm" onclick={() => loadGrants(sel.id)}>{t('重试')}</button></div>
         {:else if !grantRows.length}
-          <div class="cz-li"><span class="cz-li-tx"><small>{t('还没有授予过。应用页面要用到时会先问你。')}</small></span></div>
+          <div class="cz-li"><span class="cz-li-tx"><small>{t('暂无授权。应用页面需要时将先请求你的许可。')}</small></span></div>
         {:else}
           {#each grantRows as g (g.id)}
             <div class="cz-li">
@@ -798,20 +798,20 @@
         {#each runOn ? sel.processes || [] : [] as proc (proc.name)}
           <button class="cz-li act" onclick={() => showLog(sel, proc)}>
             <span class="cz-li-tx"><span><span class="pp-dot {procTone(proc.state)}"></span>{t('子进程')} {proc.name}{#if proc.health}<span class="pp-tag" class:pp-tag-ok={proc.health.ok === true} class:pp-tag-bad={proc.health.ok === false}>{healthTag(proc.health)}</span>{/if}</span>
-              <small>{PROC_STATE[proc.state] || proc.state}{proc.pid ? ' · pid ' + proc.pid : ''}{proc.restarts ? ' · ' + t('重启 {n} 次', { n: proc.restarts }) : ''}{proc.health?.restarts ? ' · ' + t('健康检查不过已重启 {n} 次', { n: proc.health.restarts }) : ''}{proc.lastExit != null && proc.state !== 'running' && proc.state !== 'unhealthy' ? ' · ' + t('上次退出 {code}', { code: proc.lastExit }) : ''} · {t('点开看日志')}</small>
-              {#if proc.health && proc.health.ok === false && proc.health.lastError}<small class="pp-wrap pp-tone-crit">{t('健康检查：{reason}', { reason: tr(proc.health.lastError) })}{proc.health.fails ? ' · ' + t('连续 {n} 次不过', { n: proc.health.fails }) : ''}</small>{/if}</span>
+              <small>{PROC_STATE[proc.state] || proc.state}{proc.pid ? ' · pid ' + proc.pid : ''}{proc.restarts ? ' · ' + t('重启 {n} 次', { n: proc.restarts }) : ''}{proc.health?.restarts ? ' · ' + t('因健康检查未通过已重启 {n} 次', { n: proc.health.restarts }) : ''}{proc.lastExit != null && proc.state !== 'running' && proc.state !== 'unhealthy' ? ' · ' + t('上次退出码 {code}', { code: proc.lastExit }) : ''}</small>
+              {#if proc.health && proc.health.ok === false && proc.health.lastError}<small class="pp-wrap pp-tone-crit">{t('健康检查：{reason}', { reason: tr(proc.health.lastError) })}{proc.health.fails ? ' · ' + t('连续 {n} 次未通过', { n: proc.health.fails }) : ''}</small>{/if}</span>
           </button>
         {/each}
         {#if logOn}
           <button class="cz-li act" disabled={logBusy} onclick={() => showPluginLog(sel)}>
             <span class="cz-li-tx"><span>{t('插件日志')}</span>
-              <small>{sel.hasLogs ? t('插件自己记的日志（ctx.log / warn / error）') : t('还没有记录')} · {t('点开看日志')}</small></span>
+              {#if !sel.hasLogs}<small>{t('暂无记录')}</small>{/if}</span>
           </button>
         {/if}
         {#each runOn ? sel.hooks || [] : [] as h (h.path)}
           <button class="cz-li act" onclick={() => copyText(h.path)}>
-            <span class="cz-li-tx"><span>{t('回调地址')} <span class="pp-mono">{h.methods.join('/')} {h.path}</span></span>
-              <small>{h.verify.map((v) => ({ loopback: t('只收本机直连'), secret: t('共享密钥'), hmac: t('HMAC 签名') }[v] || v)).join(' · ')} · {t('点一下复制')}</small></span>
+            <span class="cz-li-tx"><span>{tc('插件', '回调地址')} <span class="pp-mono">{h.methods.join('/')} {h.path}</span></span>
+              <small>{h.verify.map((v) => ({ loopback: t('仅限本机直连'), secret: t('共享密钥'), hmac: t('HMAC 签名') }[v] || v)).join(' · ')}</small></span>
           </button>
         {/each}
       </div>
@@ -831,9 +831,9 @@
         {#each sel.schedules as s (s.name)}
           <div class="cz-li">
             <span class="cz-li-tx"><span><span class="pp-dot {schTone(s)}"></span>{tr(s.label || s.name)}</span>
-              <small>{tr(s.when || '')}{s.running ? ' · ' + t('正在运行') : !s.enabled ? ' · ' + t('开发实例不跑') : s.next ? ' · ' + t('下次 {at}', { at: soon(s.next) }) : ''}</small>
+              <small>{tr(s.when || '')}{s.running ? ' · ' + t('正在运行') : !s.enabled ? ' · ' + t('开发实例中不运行') : s.next ? ' · ' + t('下次运行 {at}', { at: soon(s.next) }) : ''}</small>
               {#if s.lastRun}
-                <small class="pp-wrap" class:pp-tone-crit={s.lastOk === false}>{t('上次 {at}', { at: relTime(s.lastRun) })}{s.lastOk === true ? ' · ' + t('成功') : s.lastOk === false ? ' · ' + (s.lastError ? t('失败：{reason}', { reason: tr(s.lastError) }) : t('失败')) : ''}</small>
+                <small class="pp-wrap" class:pp-tone-crit={s.lastOk === false}>{t('上次运行 {at}', { at: relTime(s.lastRun) })}{s.lastOk === true ? ' · ' + t('成功') : s.lastOk === false ? ' · ' + (s.lastError ? t('失败：{reason}', { reason: tr(s.lastError) }) : t('失败')) : ''}</small>
               {/if}
             </span>
           </div>
@@ -858,7 +858,7 @@
           {@const aic = appIcon(a)}
           <div class="cz-li">
             <span class="cz-tile sm pp-app-ic" aria-hidden="true">{#if aic.src}<img src={aic.src} alt="" draggable="false" />{:else}{@html aic.svg}{/if}</span>
-            <span class="cz-li-tx"><span>{a.title}</span>{#if !sel.active}<small>{t('插件开着才能打开')}</small>{/if}</span>
+            <span class="cz-li-tx"><span>{a.title}</span>{#if !sel.active}<small>{t('启用插件后可打开')}</small>{/if}</span>
             <button class="cz-btn sm" disabled={!sel.active} onclick={() => launchApp(a)}>{t('打开')}</button>
           </div>
         {/each}
@@ -867,7 +867,7 @@
 
     {#if sel.ui?.panel && sel.active}
       <div class="cz-list pp-gap">
-        <button class="cz-li act" onclick={() => openPanel(sel)}><span class="cz-li-tx"><span>{t('打开「{name}」', { name: pPanelTitle(sel) })}</span><small>{t('插件自己的控制面板')}</small></span></button>
+        <button class="cz-li act" onclick={() => openPanel(sel)}><span class="cz-li-tx"><span>{t('打开「{name}」', { name: pPanelTitle(sel) })}</span></span></button>
         {#if !inAndroidApp()}<button class="cz-li act" onclick={() => standalone(sel, 'panel')}><span class="cz-li-tx"><span>{t('在新窗口打开')}</span></span></button>{/if}
       </div>
     {/if}
@@ -877,7 +877,7 @@
     {#if sel.ui?.settings && sel.active}
       <div class="cz-sec">{t('更多设置')}</div>
       {#if inAndroidApp()}
-        <div class="cz-list"><button class="cz-li act" onclick={() => standalone(sel, 'settings')}><span class="cz-li-tx"><span>{t('打开设置页')}</span><small>{t('插件自带的设置页面')}</small></span></button></div>
+        <div class="cz-list"><button class="cz-li act" onclick={() => standalone(sel, 'settings')}><span class="cz-li-tx"><span>{t('打开设置页')}</span></span></button></div>
       {:else}
         {#key sel.id}<div class="pp-embed"><PluginFrame id={sel.id} page={sel.ui.settings} mode="embed" /></div>{/key}
       {/if}
@@ -889,14 +889,14 @@
       <div class="cz-kv"><span>{t('来源')}</span><b>{sel.market ? marketSource(sel) + ' · v' + sel.market.version : sel.override?.active ? t('内置 · 市场版 v{v}', { v: sel.override.version }) : SOURCE[sel.source] || sel.source}</b></div>
       {#if sel.dir}<div class="cz-kv"><span>{t('目录')}</span><b class="pp-mono">{sel.dir}</b></div>{/if}
       {#if sel.requires?.length}<div class="cz-kv"><span>{t('依赖')}</span><b>{sel.requires.map(nameOf).join('、')}</b></div>{/if}
-      <div class="cz-kv"><span>{t('生效方式')}</span><b>{sel.restart ? t('改开关 / 配置后重启 bridge 生效') : t('改了当场生效')}</b></div>
+      <div class="cz-kv"><span>{t('生效方式')}</span><b>{sel.restart ? t('重启 Bridge 后生效') : t('即时生效')}</b></div>
       {#if sel.homepage}<a class="cz-kv link" href={sel.homepage} target="_blank" rel="noopener"><span>{t('主页')}</span><b>{sel.homepage}</b>{@html ic('link')}</a>{/if}
     </div>
 
     {#if sel.source === 'installed' || sel.source === 'local'}
       <div class="cz-list pp-gap">
         {#if sel.github}<button class="cz-li act" disabled={busy[sel.id + ':upd']} onclick={() => checkUpd(sel)}><span class="cz-li-tx"><span>{t('检查更新')}</span><small>github.com/{sel.github.github}{sel.github.ref ? '@' + sel.github.ref : ''}</small></span></button>{/if}
-        {#if !sel.restart}<button class="cz-li act" disabled={busy[sel.id]} onclick={() => reload(sel)}><span class="cz-li-tx"><span>{t('重新加载')}</span><small>{t('重读清单与代码，改完插件文件后点一下即生效')}</small></span></button>{/if}
+        {#if !sel.restart}<button class="cz-li act" disabled={busy[sel.id]} onclick={() => reload(sel)}><span class="cz-li-tx"><span>{t('重新加载')}</span></span></button>{/if}
         <button class="cz-li act danger" onclick={() => uninstall(sel)}><span class="cz-li-tx"><span>{sel.source === 'local' ? t('取消登记') : t('卸载')}</span></span></button>
       </div>
     {/if}
@@ -916,9 +916,9 @@
     <div class="cz-body">
       <b class="cz-name">{mName(x)}</b>
       <p class="cz-desc">{mDesc(x)}</p>
-      <span class="cz-foot">{#if !x.latest}<i class="pp-tg warn">{t('不可安装')}</i>{tr(x.blocked || t('与这台 bridge 的版本不兼容'))}
+      <span class="cz-foot">{#if !x.latest}<i class="pp-tg warn">{t('不可安装')}</i>{tr(x.blocked || t('与当前 Bridge 版本不兼容'))}
         {:else}{cm ? '@' + (x.publisher || '?') + ' · ' + kindText(x.latest.kind)
-        : 'v' + x.latest.version + (x.author ? ' · ' + x.author : '') + (x.latest.restart ? ' · ' + t('安装后重启生效') : '')}{/if}</span>
+        : 'v' + x.latest.version + (x.author ? ' · ' + x.author : '')}{/if}</span>
     </div>
     {#if cm}<span class="pp-unrev">{t('未经人工审核')}</span>{/if}
     {#if x.latest}
@@ -944,28 +944,27 @@
     </div>
     {#if mkSel.description}<p class="cz-lead">{mDesc(mkSel)}</p>{/if}
     {#if mkSel.blocked}<div class="pp-state">{tr(mkSel.blocked)}</div>{/if}
-    {#if mkSel.builtin}<p class="cz-note">{t('这是内置功能的市场版：装上后盖住随 bridge 发布的内置实现，开关和配置不变；它起不来会自动退回内置版。bridge 升级后内置实现自带修复，这一版会自动失效。')}</p>{/if}
-    {#if mkSel.state === 'taken'}<div class="pp-state">{t('这台服务器上有个同 id 的本机开发目录插件，先取消登记它才能从市场装。')}</div>{/if}
+    {#if mkSel.state === 'taken'}<div class="pp-state">{t('此服务器上已有同 ID 的本机开发目录插件，请先取消登记，再从市场安装。')}</div>{/if}
 
     <div class="pp-actbar">
       {#if mkSel.latest && (mkSel.update || mkSel.state === 'none')}
-        <button class="cz-btn pri" disabled={busy['mk:' + mkSel.id]} onclick={() => mktInstall(mkSel)}>{busy['mk:' + mkSel.id] ? t('正在安装…') : mkSel.state === 'none' ? t('安装 v{v}', { v: mkSel.latest.version }) : mkSel.builtin && !mkSel.current ? t('换上市场版 v{v}', { v: mkSel.latest.version }) : t('更新到 v{v}', { v: mkSel.latest.version })}</button>
+        <button class="cz-btn pri" disabled={busy['mk:' + mkSel.id]} onclick={() => mktInstall(mkSel)}>{busy['mk:' + mkSel.id] ? t('正在安装…') : mkSel.state === 'none' ? t('安装 v{v}', { v: mkSel.latest.version }) : mkSel.builtin && !mkSel.current ? t('改用市场版 v{v}', { v: mkSel.latest.version }) : t('更新到 v{v}', { v: mkSel.latest.version })}</button>
       {/if}
       {#if mkSel.state !== 'none' && mkSel.state !== 'taken'}
-        <button class="cz-btn" onclick={() => openInstalled(mkSel)}>{mkSel.builtin ? t('打开这项功能') : t('打开已装的插件')}</button>
+        <button class="cz-btn" onclick={() => openInstalled(mkSel)}>{mkSel.builtin ? t('打开此功能') : t('打开已安装的插件')}</button>
       {/if}
     </div>
-    {#if mkSel.current}<p class="cz-note">{mkSel.builtin ? (mkSel.state === 'override' ? t('现在用的是市场版 v{v}。', { v: mkSel.current }) : t('装过市场版 v{v}，现在用的是内置版。', { v: mkSel.current })) : t('已装 v{v}。', { v: mkSel.current })}</p>{/if}
+    {#if mkSel.current}<p class="cz-note">{mkSel.builtin ? (mkSel.state === 'override' ? t('当前使用市场版 v{v}。', { v: mkSel.current }) : t('已安装市场版 v{v}，当前使用内置版。', { v: mkSel.current })) : t('已安装 v{v}。', { v: mkSel.current })}</p>{/if}
 
     <div class="cz-sec">{t('版本历史')}</div>
     <div class="cz-list">
       {#each mkSel.versions as v (v.version)}
         <div class="cz-li pp-ver">
           <span class="cz-li-tx"><span>v{v.version}{#if v.version === mkSel.current}<span class="pp-tag">{t('当前')}</span>{/if}{#if v.date}<small class="pp-date">{v.date}</small>{/if}</span>
-            <small>{v.notes ? tr(v.notes) : t('（没写更新说明）')}{v.restart ? ' · ' + t('装完重启生效') : ''} · {kb(v.size)}</small>
+            <small>{v.notes ? tr(v.notes) : t('（无更新说明）')} · {kb(v.size)}</small>
             {#if v.problem}<small class="pp-warn">{tr(v.problem)}</small>{/if}</span>
           {#if !v.problem && v.version !== mkSel.current && mkSel.state !== 'taken'}
-            <button class="cz-btn sm" disabled={busy['mk:' + mkSel.id]} onclick={() => mktInstall(mkSel, v.version)}>{t('装这一版')}</button>
+            <button class="cz-btn sm" disabled={busy['mk:' + mkSel.id]} onclick={() => mktInstall(mkSel, v.version)}>{t('安装此版本')}</button>
           {/if}
         </div>
       {/each}
@@ -986,19 +985,19 @@
   {#if loadErr}
     <div class="cz-empty">{loadErr}</div>
   {:else if !data}
-    <div class="cz-empty">{t('载入中…')}</div>
+    <div class="cz-empty">{t('正在加载…')}</div>
   {:else}
     {#if needRestart}
       <div class="pp-note" data-fk="note:restart" role="status">
         <i class="pp-tg warn">{t('待重启')}</i>
-        <span class="pp-note-tx">{pendingN ? t('{n} 项改动重启 bridge 后生效', { n: pendingN }) : t('改动重启 bridge 后生效')}</span>
+        <span class="pp-note-tx">{pendingN ? t('{n} 项更改将在重启 Bridge 后生效', { n: pendingN }) : t('更改将在重启 Bridge 后生效')}</span>
         <button class="cz-btn sm pri" class:pp-busy={restarting} disabled={restarting} onclick={restart}>{t('立即重启')}</button>
       </div>
     {/if}
 
     {#if mktUpdates.length}
       <div class="pp-upd" data-fk="note:upd" role="status">
-        <div class="pp-upd-h"><b>{t('{n} 个插件可更新', { n: mktUpdates.length })}</b><span>{t('仅提示，不自动安装')}</span></div>
+        <div class="pp-upd-h"><b>{t('{n} 个插件可更新', { n: mktUpdates.length })}</b></div>
         {#each mktUpdates as x (x.channel + ':' + x.id)}
           <div class="pp-upd-row">
             <button class="pp-upd-tx" onclick={() => openMk(x)}>
@@ -1022,9 +1021,9 @@
           </button>
           {#if addOpen}
             <div class="cz-pop pp-addpop" role="menu" transition:popIn>
-              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; fileInput?.click(); }}>{@html ic('upload')}<span class="pp-mi-tx">{t('上传 zip')}<small>{t('插件包，包内含 bridge-plugin.json')}</small></span></button>
-              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; linkOpen = true; linkErr = ''; }}>{@html FOLDER}<span class="pp-mi-tx">{t('登记本机目录')}<small>{t('开发中的插件：修改后「重新加载」即生效')}</small></span></button>
-              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; ghOpen = true; ghErr = ''; }}>{@html ic('link')}<span class="pp-mi-tx">{t('从 GitHub 安装')}<small>{t('owner/repo，安装最新 Release')}</small></span></button>
+              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; fileInput?.click(); }}>{@html ic('upload')}<span class="pp-mi-tx">{t('上传 ZIP')}</span></button>
+              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; linkOpen = true; linkErr = ''; }}>{@html FOLDER}<span class="pp-mi-tx">{t('登记本机目录')}</span></button>
+              <button class="cz-mi" role="menuitem" onclick={() => { addOpen = false; ghOpen = true; ghErr = ''; }}>{@html ic('link')}<span class="pp-mi-tx">{t('从 GitHub 安装')}</span></button>
             </div>
           {/if}
         </span>
@@ -1037,7 +1036,7 @@
         {/if}
         {#if thirdRest.length}<div class="cz-grid">{#each thirdRest as p (p.id)}{@render card(p)}{/each}</div>{/if}
       {:else}
-        <p class="pp-empty" data-fk="empty:inst">{t('暂无已安装的插件。可从下方插件市场安装，或让 Claude 编写一个并登记。')}</p>
+        <p class="pp-empty" data-fk="empty:inst">{t('暂无已安装的插件。可从下方插件市场安装，或由 Claude 编写后登记。')}</p>
       {/if}
     </section>
 
@@ -1052,7 +1051,7 @@
     {#snippet mkGrid()}
       {#if mktBoth}
         <div class="cz-chips pp-mkcats" role="tablist" aria-label={t('分类')} data-fk="mk:cats">
-          {#each [['all', t('全部')], ['app', tc('插件', '应用')], ['other', t('其它')]] as [k, label] (k)}
+          {#each [['all', t('全部')], ['app', tc('插件', '应用')], ['other', t('其他')]] as [k, label] (k)}
             <button class="cz-chip" class:on={mktCat === k} role="tab" aria-selected={mktCat === k} onclick={() => flipList(() => { mktCat = k; })}>{label}</button>
           {/each}
         </div>
@@ -1060,7 +1059,7 @@
       {#if mktShown.length}
         <div class="cz-grid">{#each mktShown as x (x.channel + ':' + x.id)}{@render mkCard(x)}{/each}</div>
       {:else}
-        <p class="pp-empty" data-fk="mk:state">{t('这一类暂无可安装的插件。')}</p>
+        <p class="pp-empty" data-fk="mk:state">{t('此类别暂无可安装的插件。')}</p>
       {/if}
     {/snippet}
     <section class="pp-sec">
@@ -1078,30 +1077,29 @@
         <span class="grow"></span>
         <button class="cz-btn sm pp-chk" class:pp-busy={mktBusy} disabled={mktBusy} title={mktIndexLine} onclick={() => loadMarket(true)}>{@html ic('refresh')}<span>{t('检查更新')}</span></button>
       </div>
-      <p class="ph-sub" data-fk="sub:mkt">{mktTab === 'community' && cmkt ? t('任何 bridge 用户均可投稿，仅经过自动检查、未经人工审核；请只安装信任的作者发布的插件。') : t('bridge 官方发布、签名已验证的插件：不必升级 bridge 即可安装新功能；有更新时仅提示，确认后才安装。')}</p>
       {#if mktTab === 'community' && cmkt}
         {@const cm = cmkt.market || {}}
         {#if cm.off}
-          <p class="pp-empty" data-fk="mk:state">{t('社区插件市场在这台服务器上已关闭（config.json 的 pluginMarket.community）。')}</p>
+          <p class="pp-empty" data-fk="mk:state">{t('此服务器已关闭社区插件市场（config.json 中的 pluginMarket.community）。')}</p>
         {:else if mktErr || cm.error}
-          <div class="cz-diag" data-fk="mk:state">{t('社区插件市场拉取失败：{reason}', { reason: tr(mktErr || cm.error) })}</div>
+          <div class="cz-diag" data-fk="mk:state">{t('社区插件市场加载失败：{reason}', { reason: tr(mktErr || cm.error) })}</div>
         {:else if cm.empty}
-          <p class="pp-empty" data-fk="mk:state">{t('社区插件市场暂无投稿。自己写的插件可在它的详情里「发布到社区」。')}</p>
+          <p class="pp-empty" data-fk="mk:state">{t('社区插件市场暂无投稿。可在自行编写的插件详情中点击「发布到社区」。')}</p>
         {:else if mktNew.length}
           {@render mkGrid()}
         {:else if cm.ok}
           <p class="pp-empty" data-fk="mk:state">{(cmkt.plugins || []).length ? t('社区市场中的插件均已安装。') : t('社区市场暂无插件。')}</p>
         {/if}
       {:else if mkt?.market?.off}
-        <p class="pp-empty" data-fk="mk:state">{t('插件市场在这台服务器上已关闭（config.json 的 pluginMarket）。')}</p>
+        <p class="pp-empty" data-fk="mk:state">{t('此服务器已关闭插件市场（config.json 中的 pluginMarket）。')}</p>
       {:else}
-        {#if mktErr || mkt?.market?.error}<div class="cz-diag" data-fk="mk:err">{t('插件市场拉取失败：{reason}', { reason: tr(mktErr || mkt.market.error) })}</div>{/if}
+        {#if mktErr || mkt?.market?.error}<div class="cz-diag" data-fk="mk:err">{t('插件市场加载失败：{reason}', { reason: tr(mktErr || mkt.market.error) })}</div>{/if}
         {#if mktNew.length}
           {@render mkGrid()}
         {:else if mkt?.market?.ok}
           <p class="pp-empty" data-fk="mk:state">{(mkt.plugins || []).length ? t('官方市场中的插件均已安装。') : t('官方市场暂无插件。')}</p>
         {:else if !mkt && !mktErr}
-          <p class="pp-empty" data-fk="mk:state">{t('载入中…')}</p>
+          <p class="pp-empty" data-fk="mk:state">{t('正在加载…')}</p>
         {/if}
       {/if}
     </section>
@@ -1118,18 +1116,18 @@
       {#if logOf.plugin}
         <h3>{t('「{name}」的日志', { name: pName(logOf.plugin) })}</h3>
         <div class="pp-logbar">
-          <span>{t('只看警告和错误')}</span>
-          <button class="cz-sw" class:on={logOf.level === 'warn'} role="switch" aria-checked={logOf.level === 'warn'} aria-label={t('只看警告和错误')} disabled={logBusy}
+          <span>{t('仅显示警告和错误')}</span>
+          <button class="cz-sw" class:on={logOf.level === 'warn'} role="switch" aria-checked={logOf.level === 'warn'} aria-label={t('仅显示警告和错误')} disabled={logBusy}
             onclick={() => showPluginLog(logOf.plugin, logOf.level === 'warn' ? '' : 'warn')}><span></span></button>
         </div>
-        <pre class="pp-log">{logOf.lines.length ? logOf.lines.join('\n') : logOf.level ? t('（没有警告或错误）') : t('（还没有记录）')}</pre>
+        <pre class="pp-log">{logOf.lines.length ? logOf.lines.join('\n') : logOf.level ? t('（无警告或错误）') : t('（暂无记录）')}</pre>
         <div class="cz-acts">
           <button class="cz-btn" disabled={logBusy} onclick={() => showPluginLog(logOf.plugin, logOf.level)}>{t('刷新')}</button>
           <button class="cz-btn" onclick={() => (logOf = null)}>{t('关闭')}</button>
         </div>
       {:else}
         <h3>{t('子进程 {name} 的日志', { name: logOf.name })}</h3>
-        <pre class="pp-log">{logOf.lines.length ? logOf.lines.join('\n') : t('（还没有输出）')}</pre>
+        <pre class="pp-log">{logOf.lines.length ? logOf.lines.join('\n') : t('（暂无输出）')}</pre>
         <div class="cz-acts"><button class="cz-btn" onclick={() => (logOf = null)}>{t('关闭')}</button></div>
       {/if}
     </div>
@@ -1141,7 +1139,7 @@
     <button class="cz-mask" aria-label={t('关闭')} onclick={() => (ghOpen = false)}></button>
     <div class="cz-modal" role="dialog" aria-modal="true">
       <h3>{t('从 GitHub 安装插件')}</h3>
-      <p class="cz-mdesc">{t('填仓库地址：owner/repo、owner/repo@版本，或仓库网址。没写版本就装最新 Release（没有 Release 就用默认分支）。插件和 bridge 同进程、权限相同，只装你信得过的。')}</p>
+      <p class="cz-mdesc">{t('输入仓库地址：owner/repo、owner/repo@版本或仓库网址。未指定版本时安装最新 Release，无 Release 时使用默认分支。插件与 Bridge 在同一进程中运行、权限相同，请仅安装可信的插件。')}</p>
       <label class="cz-lab" for="pp-gh">{t('仓库')}</label>
       <input id="pp-gh" class="cz-in" bind:value={ghRepo} placeholder="someone/bridge-weather" onkeydown={(e) => { if (e.key === 'Enter') installGh(ghRepo); }} />
       {#if ghErr}<div class="cz-err">{ghErr}</div>{/if}
@@ -1158,9 +1156,9 @@
     <button class="cz-mask" aria-label={t('关闭')} onclick={() => (linkOpen = false)}></button>
     <div class="cz-modal" role="dialog" aria-modal="true">
       <h3>{t('登记本机插件目录')}</h3>
-      <p class="cz-mdesc">{t('填服务器上插件目录的绝对路径（目录里要有 bridge-plugin.json）。代码直接从那里加载，改完点「重新加载」即生效，适合开发自己的插件。')}</p>
+      <p class="cz-mdesc">{t('输入服务器上插件目录的绝对路径，目录中需包含 bridge-plugin.json。代码从该目录加载，修改后点击「重新加载」即可生效，适用于插件开发。')}</p>
       <label class="cz-lab" for="pp-path">{t('目录')}</label>
-      <input id="pp-path" class="cz-in" bind:value={linkPath} placeholder={t('例如 D:\\dev\\my-plugin')} onkeydown={(e) => { if (e.key === 'Enter') link(); }} />
+      <input id="pp-path" class="cz-in" bind:value={linkPath} placeholder={t('例如：D:\\dev\\my-plugin')} onkeydown={(e) => { if (e.key === 'Enter') link(); }} />
       {#if linkErr}<div class="cz-err">{linkErr}</div>{/if}
       <div class="cz-acts">
         <button class="cz-btn" onclick={() => (linkOpen = false)}>{t('取消')}</button>
@@ -1182,7 +1180,6 @@
   .pp-upd { padding: 12px 16px 4px; border-radius: 14px; background: var(--cz-card); box-shadow: inset 0 0 0 1px var(--cz-line2); }
   .pp-upd-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
   .pp-upd-h b { font-size: 15px; }
-  .pp-upd-h span { font-size: 12.5px; color: var(--cz-ink3); }
   .pp-upd-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--cz-line); }
   .pp-upd-h + .pp-upd-row { border-top: 0; }
   .pp-upd-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; color: var(--cz-ink); font-size: 14.5px; }
@@ -1232,7 +1229,6 @@
   .ph { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 0 14px; }
   .ph .grow { flex: 1; }
   .ph .cz-h { margin: 0; white-space: nowrap; }
-  .ph-sub { margin: -6px 2px 14px; font-size: 13px; line-height: 1.6; color: var(--cz-ink3); }
   .pp-subh { margin: 6px 2px 10px; }
   .pp-empty { margin: 0 2px; font-size: 13.5px; line-height: 1.6; color: var(--cz-ink3); }
   .cz-grid + .pp-subh { margin-top: 22px; }
@@ -1254,7 +1250,6 @@
   .pp-addbtn.on .pp-chev { transform: rotate(180deg); }
   .pp-addpop { min-width: 304px; transform-origin: top right; }
   .pp-mi-tx { display: flex; flex-direction: column; padding: 7px 0; line-height: 1.35; }
-  .pp-mi-tx small { font-size: 12px; color: var(--cz-ink3); }
   /* 官方 / 社区：两个等宽的钮，选中的底块滑过去（只动 transform） */
   .pp-seg { position: relative; flex: none; display: inline-flex; padding: 3px; border-radius: 9px; background: var(--cz-field); box-shadow: inset 0 0 0 1px var(--cz-line); }
   .pp-seg button { position: relative; z-index: 1; width: 48px; height: 24px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--cz-ink2); transition: color .16s ease; }

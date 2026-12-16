@@ -117,7 +117,7 @@
 
 {#if choice}
   {#if !cx.loaded && !cx.snap}
-    <p class="gfoot">{t('读取中…')}</p>
+    <p class="gfoot">{t('正在读取…')}</p>
   {:else}
     <div class="ig">
       {#each choice.opts as o (o.value)}
@@ -155,7 +155,7 @@
 
 {:else if pid === 'cx:pet'}
   {#if !pets.loaded}
-    <p class="gfoot">{t('读取中…')}</p>
+    <p class="gfoot">{t('正在读取…')}</p>
   {:else if pets.available.length}
     <div class="ig">
       {#each pets.available as name (name)}
@@ -169,12 +169,12 @@
       {/each}
     </div>
   {:else}
-    <p class="gfoot">{t('这台服务器上没有 Codex 桌面版，取不到吉祥物素材')}</p>
+    <p class="gfoot">{t('此服务器未安装 Codex 桌面版，无法获取吉祥物素材。')}</p>
   {/if}
 
 {:else if pid === 'cx:archived'}
   {#if !cx.archivedLoaded}
-    <p class="gfoot">{t('读取中…')}</p>
+    <p class="gfoot">{t('正在读取…')}</p>
   {:else}
     {#if cx.archived.length}
       <div class="ig">
@@ -196,7 +196,7 @@
       </div>
     {/if}
     {#if cx.errors.archived}<p class="gfoot err">{cx.errors.archived}</p>{/if}
-    {#if !cx.archived.length}<p class="gfoot">{t('没有已归档的对话')}</p>{/if}
+    {#if !cx.archived.length}<p class="gfoot">{t('暂无已归档的对话')}</p>{/if}
   {/if}
 {/if}
 

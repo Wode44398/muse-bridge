@@ -58,7 +58,7 @@
     try { await dpm.dimDispatch.setDispatch({ enabled: v }); }
     catch (e) {
       dpSwKey++;
-      dpRowErr = tr(e?.message || '') || t('没保存上，请重试');   // 状态模块抛的 Error.message 就是给人看的那句话
+      dpRowErr = tr(e?.message || '') || t('保存失败，请重试');   // 状态模块抛的 Error.message 就是给人看的那句话
       clearTimeout(dpErrTimer); dpErrTimer = setTimeout(() => { dpRowErr = ''; }, 4000);
     }
   }
@@ -112,7 +112,7 @@
   {@const tag = 'pref:' + p.key}
   <div class="drow cr" class:dsp={p.type === 'text'} class:hl={fl('dp-' + p.key)}>
     <span class="cr-tx">
-      <span class="cr-t">{prefLabel(p)}{#if prefChanged(p)}<i class="chg" title={t('已改过默认值')}></i>{/if}</span>
+      <span class="cr-t">{prefLabel(p)}{#if prefChanged(p)}<i class="chg" title={t('已修改')}></i>{/if}</span>
       {#if errOf(tag)}<span class="cr-s bad">{errOf(tag)}</span>{/if}
     </span>
     <span class="cr-tr">
@@ -156,12 +156,12 @@
   <!-- 开关关着 / 跑不起来：原因已在头图下，这里不再打 harness -->
 {:else if ds.phase === 'down'}
   <DGroup>
-    <DRow title={t('dimensio 的设置暂时读不到')} sub={ds.why}>
+    <DRow title={t('无法读取 dimensio 设置')} sub={ds.why}>
       {#snippet trailing()}<DButton size="sm" onclick={() => loadDimensio()}>{t('重试')}</DButton>{/snippet}
     </DRow>
   </DGroup>
 {:else if !dimReady()}
-  <p class="note">{t('读取中…')}</p>
+  <p class="note">{t('正在读取…')}</p>
 {:else}
   <!-- 子 agent 调用策略：同 Claude 分区「对话」组里那一行——行按钮（标题 + 状态副标题）的命中区铺满整行、点了进子页；
        开关那一块压在它上面，四周留一圈不响应的边。关着时这一行不置灰：照样能点进去看 -->
@@ -188,7 +188,7 @@
       <span class="cr-tr"><DSegmented options={MODES()} value={cfg.permissionMode} disabled={ds.busy === 'mode'} onchange={setMode} /></span>
     </div>
     <div class="drow cr" class:hl={fl('dm-access')}>
-      <span class="cr-tx"><span class="cr-t">{t('访问范围')}</span>{#if errOf('access')}{@render bad('access')}{:else if accessLocked()}<span class="cr-s">{t('这台服务器把访问范围锁定了，改不了。')}</span>{/if}</span>
+      <span class="cr-tx"><span class="cr-t">{t('访问范围')}</span>{#if errOf('access')}{@render bad('access')}{:else if accessLocked()}<span class="cr-s">{t('此服务器已锁定访问范围。')}</span>{/if}</span>
       <span class="cr-tr">
         {#if accessLocked()}
           <span class="num">{ACCESS().find((m) => m.value === cfg.access)?.label || cfg.access}</span>
@@ -199,9 +199,9 @@
     </div>
   </DGroup>
 
-  {@render rules('allow', t('总是允许'), t('添加规则，如 Bash(npm test:*)'))}
-  {@render rules('ask', t('每次问我'), t('添加规则，如 Bash(git push:*)'))}
-  {@render rules('deny', t('从不允许'), t('添加规则，如 Bash(rm -rf:*)'))}
+  {@render rules('allow', t('总是允许'), t('添加规则，例如：Bash(npm test:*)'))}
+  {@render rules('ask', t('总是询问'), t('添加规则，例如：Bash(git push:*)'))}
+  {@render rules('deny', t('从不允许'), t('添加规则，例如：Bash(rm -rf:*)'))}
 
   <DGroup label={t('工作空间')}>
     <div class="drow cr" class:hl={fl('dm-ws')}>
@@ -257,7 +257,7 @@
 {/if}
 
 {#if picking}
-  <ProjectPicker title={t('选择工作空间')} hint={t('把文件夹拖进底栏，它就是 dimensio 新对话的工作空间')} preferPath={cfg?.workspace || ''}
+  <ProjectPicker title={t('选择工作空间')} preferPath={cfg?.workspace || ''}
     onPick={async (p) => { picking = false; if (p) await setWorkspace(p); }} onClose={() => { picking = false; }} />
 {/if}
 

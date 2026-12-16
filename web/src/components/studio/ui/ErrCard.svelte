@@ -33,13 +33,13 @@
     {#if hasMore}
       <button class="sw-err-more" type="button" aria-expanded={open} onclick={() => (open = !open)}>{open ? t('收起详情') : t('详情')}</button>
       {#if open && b.detail}<small class="sw-err-d sel-text">{b.detail}</small>{/if}
-      {#if open && upstreamId}<small class="sw-err-d sel-text">{t('上游任务号：{id}', { id: upstreamId })}</small>{/if}
+      {#if open && upstreamId}<small class="sw-err-d sel-text">{t('服务商任务 ID：{id}', { id: upstreamId })}</small>{/if}
     {/if}
     {#if resumeErr}<small class="sw-err-d sel-text">{resumeErr}</small>{/if}
     <div class="sw-err-row">
       {#if onresume}<button class="sw-tb pri" type="button" disabled={resuming} onclick={resume}>{t('继续查询')}</button>{/if}
       {#if !b.policy && onretry}<button class="sw-tb" class:pri={!onresume} type="button" onclick={onretry}>{t('重试')}</button>{/if}
-      {#if prompt}<button class="sw-tb" class:pri={!onresume && (b.policy || !onretry)} type="button" onclick={edit}>{t('改提示词')}</button>{/if}
+      {#if prompt}<button class="sw-tb" class:pri={!onresume && (b.policy || !onretry)} type="button" onclick={edit}>{t('修改提示词')}</button>{/if}
     </div>
   </div>
 {:else}
@@ -48,11 +48,11 @@
     <span class="cv-et">
       <span class="cv-eh">{b.head}{#if hasMore}<button class="cv-more" type="button" aria-expanded={open} onclick={() => (open = !open)}>{open ? t('收起') : t('详情')}</button>{/if}</span>
       {#if b.detail && open}<small class="cv-ed sel-text">{b.detail}</small>{/if}
-      {#if upstreamId && open}<small class="cv-ed sel-text">{t('上游任务号：{id}', { id: upstreamId })}</small>{/if}
+      {#if upstreamId && open}<small class="cv-ed sel-text">{t('服务商任务 ID：{id}', { id: upstreamId })}</small>{/if}
       {#if resumeErr}<small class="cv-ed sel-text">{resumeErr}</small>{/if}
     </span>
     {#if onresume}<button class="tbtn" disabled={resuming} onclick={resume}>{t('继续查询')}</button>{/if}
-    {#if b.policy && prompt}<button class="tbtn" onclick={edit}>{t('改提示词')}</button>
+    {#if b.policy && prompt}<button class="tbtn" onclick={edit}>{t('修改提示词')}</button>
     {:else if onretry}<button class="tbtn" onclick={onretry}>{t('重试')}</button>{/if}
   </div>
 {/if}

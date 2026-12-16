@@ -629,15 +629,15 @@ function publishSoon(ctx, sid, extra = {}) {
 
 // —— 合并前的二次确认（官方 rail Merge 的 checking 阶段 + 陈旧原因表）——
 export function staleReason(v, expectHead) {
-  if (v.state === 'merged') return { stale: 'merged', error: '这个拉取请求已经合并了。' };
-  if (v.state === 'closed') return { stale: 'closed', error: '这个拉取请求已关闭。' };
-  if (v.state === 'queued') return { stale: 'queued', error: '这个拉取请求已在合并队列里。' };
-  if (v.isDraft) return { stale: 'draft', error: '草稿拉取请求要先标为可审查才能合并。' };
+  if (v.state === 'merged') return { stale: 'merged', error: '此拉取请求已合并。' };
+  if (v.state === 'closed') return { stale: 'closed', error: '此拉取请求已关闭。' };
+  if (v.state === 'queued') return { stale: 'queued', error: '此拉取请求已在合并队列中。' };
+  if (v.isDraft) return { stale: 'draft', error: '草稿拉取请求需先标记为可审查，才能合并。' };
   if (v.autoMerge) return { stale: 'armed', error: '已设置为就绪后自动合并。' };
-  if (expectHead && v.headSha !== expectHead) return { stale: 'changed', error: '拉取请求有变动，请先看看改了什么再合并。' };
-  if (v.mergeable === 'CONFLICTING' || v.mergeStateStatus === 'DIRTY') return { stale: 'conflict', error: '有合并冲突，先解决再合并。' };
-  if (v.mergeStateStatus === 'BEHIND') return { stale: 'behind', error: v.base ? `此分支落后于 ${v.base}，请先更新再合并。` : '此分支落后于基线分支，请先更新再合并。' };
-  if (v.mergeStateStatus === 'BLOCKED') return { stale: 'blocked', error: 'GitHub 阻止了这次合并，请查看拉取请求还缺什么。' };
+  if (expectHead && v.headSha !== expectHead) return { stale: 'changed', error: '拉取请求已更新，请查看变更后再合并。' };
+  if (v.mergeable === 'CONFLICTING' || v.mergeStateStatus === 'DIRTY') return { stale: 'conflict', error: '存在合并冲突，请解决后再合并。' };
+  if (v.mergeStateStatus === 'BEHIND') return { stale: 'behind', error: v.base ? `此分支落后于 ${v.base}，请更新后再合并。` : '此分支落后于基线分支，请更新后再合并。' };
+  if (v.mergeStateStatus === 'BLOCKED') return { stale: 'blocked', error: 'GitHub 已阻止此次合并，请查看拉取请求尚未满足的条件。' };
   return null;
 }
 
@@ -652,21 +652,21 @@ function pickBinding(ctx, sid, url) {
   if (url) {
     const ref = gh.parsePrUrl(url);
     const b = ref && live.find((x) => prKeyOf(x) === prKeyOf(ref));
-    if (!b) throw err(404, '这个会话没有绑定这个拉取请求');
+    if (!b) throw err(404, '该拉取请求未绑定到当前会话');
     return b;
   }
   const open = live.filter((b) => !TERMINAL.has(b.state));
   if (open.length === 1) return open[0];
-  if (!live.length) throw err(404, '这个会话还没有绑定拉取请求');
+  if (!live.length) throw err(404, '当前会话尚未绑定拉取请求');
   if (live.length === 1) return live[0];
-  throw err(400, '这个会话绑定了多个拉取请求，请指定 url');
+  throw err(400, '当前会话绑定了多个拉取请求，请指定 URL');
 }
 
 // 同步基线分支：base 只能是 PR 的 base、worktree 切出时的分支或仓库默认分支
 async function syncBase(ctx, sid, { base, abort = false, fromTool = false } = {}) {
   const where = sessionWhere(ctx, sid);
-  if (!where) throw err(404, '找不到会话的工作目录');
-  if (!fromTool && liveTurn(ctx, sid)) throw err(409, 'Claude 正在工作，请等本轮结束', { code: 'session_running' });
+  if (!where) throw err(404, '未找到会话的工作目录');
+  if (!fromTool && liveTurn(ctx, sid)) throw err(409, 'Claude 正在运行，请等待本轮结束', { code: 'session_running' });
   const cwd = where.path;
   if (abort) { const r = await gitSyncBase(cwd, { abort: true }); forgetGitInfo(cwd); return r; }
   const gi = await gitInfo(cwd, { fresh: true });
@@ -693,7 +693,7 @@ async function syncBase(ctx, sid, { base, abort = false, fromTool = false } = {}
  * 返回结果对象；失败抛带 status 的 Error（stale 原因在 e.stale）。
  */
 export async function prOp(ctx, sid, op, args = {}, { replay = null, fromTool = false, fromCiTurn = false } = {}) {
-  if (!prCapable(ctx)) throw err(403, '拉取请求功能只对这台电脑的主人开放');
+  if (!prCapable(ctx)) throw err(403, '拉取请求功能仅对服务器所有者开放');
   if (!validSid(sid)) throw err(400, 'bad session');
   rememberCtx(ctx);
   const s0 = slot(ctx, sid, false);
@@ -702,15 +702,15 @@ export async function prOp(ctx, sid, op, args = {}, { replay = null, fromTool = 
   switch (op) {
     case 'bind': {
       const ref = gh.parsePrUrl(args.url);
-      if (!ref) throw err(400, '不是有效的拉取请求链接（形如 https://github.com/owner/repo/pull/123）');
+      if (!ref) throw err(400, '拉取请求链接无效，格式应为 https://github.com/owner/repo/pull/123');
       const where = sessionWhere(ctx, sid);
       const gi = where ? await gitInfo(where.path) : { git: false };
       // 本检出的远程（origin / upstream……）或这个身份已经在跟踪的仓库；两种拒绝各一句固定文案（前端 tr 按模式翻译，别往占位符里塞中文）
-      if (!(await repoTrusted(ctx, where && where.path, ref))) throw err(400, gi.remote ? `这个拉取请求不在本会话仓库（${gi.remote.repo}）里` : '这个会话的仓库没有 GitHub 远程，跟踪不了拉取请求');
+      if (!(await repoTrusted(ctx, where && where.path, ref))) throw err(400, gi.remote ? `该拉取请求不属于当前会话的仓库（${gi.remote.repo}）` : '当前会话的仓库没有 GitHub 远程，无法跟踪拉取请求');
       // GitHub 给的规范链接（仓库改名 / 转移后会变）：只认同一台主机上的 PR 链接，其余照用户给的
       try { const v = await readPr(ref, { fresh: true }); const p = gh.parsePrUrl(v && v.url); if (p && p.host === ref.host) Object.assign(ref, p); } catch (e) { throw err(e.code === 'not_found' ? 404 : 502, e.message, { code: e.code }); }
       const r = bindPr(ctx, sid, ref, { source: fromTool ? 'tool' : 'manual', replay, restore: fromTool ? 'tool' : true });
-      if (r.outcome === 'dismissed') throw err(409, '用户把这个拉取请求从会话里移出过，要由用户在 PR 卡里重新跟踪');
+      if (r.outcome === 'dismissed') throw err(409, '该拉取请求已被用户从会话中移出，需由用户在拉取请求卡片中重新跟踪');
       return { outcome: r.outcome };
     }
     case 'unbind': {
@@ -771,7 +771,7 @@ export async function prOp(ctx, sid, op, args = {}, { replay = null, fromTool = 
       const b = pickBinding(ctx, sid, args.url);
       const v = await readPr(b, { fresh: true });
       if (op === 'ready' ? !v.isDraft : v.isDraft) return { ok: true, unchanged: true };
-      if (TERMINAL.has(v.state)) throw err(409, '拉取请求已经合并或关闭');
+      if (TERMINAL.has(v.state)) throw err(409, '拉取请求已合并或关闭');
       if (op === 'ready') await gh.markReady(v); else await gh.convertToDraft(v);
       invalidate(b);
       publishSoon(ctx, sid);
@@ -789,12 +789,12 @@ export async function prOp(ctx, sid, op, args = {}, { replay = null, fromTool = 
         if (v.autoMerge && v.autoMerge.by === 'github') await gh.disableAutoMerge(v);
         delete s.merge[k];
       } else {
-        if (TERMINAL.has(v.state)) throw err(409, '拉取请求已经合并或关闭');
-        if (v.isDraft) throw err(409, '草稿拉取请求不能自动合并。');
-        if (b.source === 'inherited') throw err(409, '自动合并只能用在这个会话做过的拉取请求上。');
+        if (TERMINAL.has(v.state)) throw err(409, '拉取请求已合并或关闭');
+        if (v.isDraft) throw err(409, '草稿拉取请求无法自动合并。');
+        if (b.source === 'inherited') throw err(409, '自动合并仅适用于由当前会话处理的拉取请求。');
         // Auto-fix 叫醒的那一轮里不许 Claude 自己开：那一轮的输入里有第三方写的 GitHub 评论，开了就可能在没人确认的情况下合进基线
         if (fromTool && fromCiTurn) throw err(403, '自动修复发起的这一轮里不能开启自动合并；需要的话请用户在拉取请求卡上开。');
-        if (methods.length && !methods.includes(method)) throw err(409, '这个仓库不允许这种合并方式');
+        if (methods.length && !methods.includes(method)) throw err(409, '此仓库不允许该合并方式');
         if (v.repoInfo.autoMergeAllowed) {
           try { await gh.enableAutoMerge(v, method); delete s.merge[k]; }
           catch (e) {
@@ -1157,7 +1157,7 @@ async function deliver(ctx, sid, s, text) {
     // 别的 agent：推给它的实例（dimensio：modules/dimensio 的 deliverPrEvent），由它在那个会话里以 harness 片段开一轮
     const fn = agentDeliver.get(agent);
     if (!fn) return { ok: false, reason: `${agent} 没有接上` };
-    try { const r = await fn(ctx, sid.slice(agent.length + 1), text); return r && typeof r === 'object' ? r : { ok: false, reason: '没有回应' }; }
+    try { const r = await fn(ctx, sid.slice(agent.length + 1), text); return r && typeof r === 'object' ? r : { ok: false, reason: '无响应' }; }
     catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
   }
   let r;
@@ -1181,7 +1181,7 @@ async function deliver(ctx, sid, s, text) {
       const txt = (r.res.chunks || []).join('');
       if (/"type":"error"/.test(txt)) {
         const m = txt.match(/"message":"([^"]{1,300})"/);
-        return { ok: false, busy: /"kind":"busy"/.test(txt), reason: m ? m[1] : '没能开跑' };
+        return { ok: false, busy: /"kind":"busy"/.test(txt), reason: m ? m[1] : '启动失败' };
       }
       return { ok: true };   // 秒完（极短的一轮）
     }

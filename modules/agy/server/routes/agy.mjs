@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream';
 import path from 'node:path';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
+import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import { writeSseHeaders } from '@bridge/core/runtime/sse.mjs';
 import {
   getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe,
@@ -80,7 +81,7 @@ async function parseJsonBody(req, res) {
     const raw = await readBody(req);
     parsed = raw ? JSON.parse(raw) : {};
   } catch {
-    sendJson(res, 400, { error: '请求体不是合法 JSON' });
+    sendJson(res, 400, { error: '请求体不是有效的 JSON' });
     return null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -112,7 +113,7 @@ export function registerAgyRoutes(router, { identify }) {
     const ctx = agyCtx(req, res);
     if (!ctx) return null;
     if (ctx.kind !== 'admin') {
-      sendJson(res, 403, { error: '这项设置只有主机管理员能动' });
+      sendJson(res, 403, { error: '仅主机管理员可更改此设置' });
       return null;
     }
     return ctx;
@@ -282,7 +283,7 @@ export function registerAgyRoutes(router, { identify }) {
       if (patch.defaultProjectId) {
         const proj = getProject(ctx.agyProjects, String(patch.defaultProjectId));
         if (!proj) {
-          sendJson(res, 400, { error: '默认项目不存在' });
+          sendJson(res, 400, { error: '未找到默认工作空间' });
           return;
         }
         patch.defaultCwd = proj.path;
@@ -414,7 +415,8 @@ export function registerAgyRoutes(router, { identify }) {
       includeHidden: url.searchParams.get('includeHidden') === '1',
       refresh: url.searchParams.get('refresh') === '1',
     });
-    sendJson(res, 200, result);
+    // 工作组标记（12-15，核心 collab/list-tags.mjs）：协作空间里在组里的会话带 collab，侧栏第一帧就排出工作组块
+    sendJson(res, 200, Array.isArray(result?.sessions) ? { ...result, sessions: tagSessions(ctx, 'agy', result.sessions, (s) => s && s.sessionId) } : result);
   });
 
   const handleGetSession = async (req, res, url, explicitId = '') => {
@@ -612,7 +614,7 @@ export function registerAgyRoutes(router, { identify }) {
     const items = listQueue(key, sid);
     const gen = findGenBySession(key, sid);
     if (item && gen && !gen.done) genEmit(gen, { type: 'queue', sessionId: sid, items });
-    sendJson(res, item ? 200 : 404, item ? { ok: true, item: queueView(item), queue: items } : { ok: false, error: '这条已经发出去或被撤回了', queue: items });
+    sendJson(res, item ? 200 : 404, item ? { ok: true, item: queueView(item), queue: items } : { ok: false, error: '该消息已发送或已撤回', queue: items });
   });
 
   router.on('POST', '/api/agy/queue/send-now', async (req, res) => {
@@ -623,8 +625,8 @@ export function registerAgyRoutes(router, { identify }) {
     if (!sid || !id) { sendJson(res, 400, { error: '缺少 sessionId 或 id' }); return; }
     const key = genKeyOf(ctx);
     const gen = findGenBySession(key, sid);
-    if (!gen || gen.done) { sendJson(res, 409, { ok: false, error: '这一轮已经结束，排着的消息会自动发出' }); return; }
-    if (!listQueue(key, sid).some((x) => x.id === id)) { sendJson(res, 404, { ok: false, error: '这条已经发出去或被撤回了' }); return; }
+    if (!gen || gen.done) { sendJson(res, 409, { ok: false, error: '本轮已结束，排队的消息将自动发送' }); return; }
+    if (!listQueue(key, sid).some((x) => x.id === id)) { sendJson(res, 404, { ok: false, error: '该消息已发送或已撤回' }); return; }
     // 收尾处按这个 id 取下一条（agents/agy.mjs settleQueue），其余的继续排着
     gen.sendQueuedId = id;
     try { gen.abort.abort(); } catch {}

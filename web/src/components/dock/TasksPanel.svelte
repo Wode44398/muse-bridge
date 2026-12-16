@@ -112,7 +112,7 @@
     try { await api.stopTask(session.id, taskId); }
     catch (e) {
       stopping = stopping.filter((k) => k !== taskId);
-      showToast(e?.status === 409 ? t('这一轮已经结束，后台任务也跟着结束了') : t('停止失败，请重试'), 'err');
+      showToast(e?.status === 409 ? t('本轮已结束，后台任务已随之停止') : t('停止失败，请重试'), 'err');
     }
   }
   // 挂起清单里【没有对应工具行】的任务（上一条命遗留、resume 回来的孤儿后台任务）：
@@ -228,13 +228,13 @@
             <span class="tp-hold-title">{hold.count ? HOLD_TITLE[holdKind](hold.count) : t('后台任务已完成')}</span>
             <p class="tp-hold-p">
               {hold.count
-                ? t('回答已写完，任务完成后 Claude 会接着汇报。提前结束等待会一并停止这些任务。')
-                : t('Claude 正在接着汇报…')}
+                ? t('回复已完成，后台任务完成后 Claude 将继续汇报。提前结束等待将同时停止这些任务。')
+                : t('Claude 正在继续汇报…')}
             </p>
             {#if hold.count}
               <div class="tp-hold-foot">
-                <button type="button" class="tp-hold-btn" disabled={releasing} onclick={doRelease}>{releasing ? t('收尾中…') : t('结束等待')}</button>
-                {#if holdLeft > 0}<span class="tp-hold-sub">{t('{n} 分钟后自动收尾', { n: holdLeft })}</span>{/if}
+                <button type="button" class="tp-hold-btn" disabled={releasing} onclick={doRelease}>{releasing ? t('正在完成…') : t('结束等待')}</button>
+                {#if holdLeft > 0}<span class="tp-hold-sub">{t('{n} 分钟后自动结束', { n: holdLeft })}</span>{/if}
               </div>
             {/if}
           </div>

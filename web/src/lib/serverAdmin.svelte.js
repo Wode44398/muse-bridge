@@ -65,7 +65,7 @@ export async function saPing() {
 
 // —— 格式化 ——（与旧控制台口径一致）
 export const fmtNum = (n) => (n || 0).toLocaleString(locale());
-export const fmtAgo = (ms) => { if (!ms) return '—'; const s = Math.round((Date.now() - ms) / 1000); if (s < 60) return t('{n} 秒前', { n: s }); if (s < 3600) return t('{n} 分前', { n: Math.round(s / 60) }); if (s < 86400) return t('{n} 时前', { n: Math.round(s / 3600) }); return t('{n} 天前', { n: Math.round(s / 86400) }); };
+export const fmtAgo = (ms) => { if (!ms) return '—'; const s = Math.round((Date.now() - ms) / 1000); if (s < 60) return t('{n} 秒前', { n: s }); if (s < 3600) return t('{n} 分钟前', { n: Math.round(s / 60) }); if (s < 86400) return t('{n} 小时前', { n: Math.round(s / 3600) }); return t('{n} 天前', { n: Math.round(s / 86400) }); };
 export const fmtDur = (ms) => { const s = Math.round((ms || 0) / 1000); if (s < 60) return s + 's'; const m = Math.floor(s / 60); return m + 'm' + (s % 60) + 's'; };
 export const fmtUptime = (s) => { if (!s) return '—'; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h${m}m` : `${m}m`; };
 

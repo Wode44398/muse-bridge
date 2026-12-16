@@ -131,8 +131,8 @@
   }
   function pickQueue() { menuOpen = false; haptic('light'); onsend?.('queue'); }
 
-  const sendLabel = $derived(busy ? (ctrl ? t('稍后发送') : t('插话发送')) : upload != null ? t('附件上传中') : verifying ? t('正在同步会话状态…') : t('发送'));
-  const sendTitle = $derived(touch ? sendLabel : busy ? t('插话发送 ⏎ · 稍后发送 Ctrl+⏎') : (upload != null || verifying) ? sendLabel : t('发送') + ' ⏎');
+  const sendLabel = $derived(busy ? (ctrl ? t('稍后发送') : t('插话发送')) : upload != null ? t('正在上传附件…') : verifying ? t('正在同步会话状态…') : t('发送'));
+  const sendTitle = $derived(touch ? sendLabel : busy ? t('插话发送（Enter）· 稍后发送（Ctrl+Enter）') : (upload != null || verifying) ? sendLabel : t('发送（Enter）'));
   const stopLabel = $derived(stopping ? t('正在停止…') : t('停止生成'));
 </script>
 
@@ -152,7 +152,7 @@
 
 <div class="csk" bind:this={root} data-m="none" data-touch={touch ? '' : undefined}>
   <span class="csk-slot csk-slot-stop" bind:this={stopSlot}>
-    <button type="button" class="csk-key submit" bind:this={stopEl} data-stage="composer.stop" data-ic="square" aria-label={stopLabel} title={touch || stopping ? stopLabel : stopLabel + ' · Esc'} onclick={() => doStop()}>{@render faces()}</button>
+    <button type="button" class="csk-key submit" bind:this={stopEl} data-stage="composer.stop" data-ic="square" aria-label={stopLabel} title={touch || stopping ? stopLabel : t('停止生成（Esc）')} onclick={() => doStop()}>{@render faces()}</button>
   </span>
   <span class="csk-slot" bind:this={sendSlot}>
     <button type="button" class="csk-key submit" bind:this={sendEl} data-stage="composer.send" data-ic="arrow" aria-label={sendLabel} title={sendTitle} aria-haspopup={busy && has && canSteer ? 'menu' : undefined}
@@ -163,7 +163,6 @@
       <button type="button" role="menuitem" onclick={pickQueue}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.3 3.6h9.4M10 16V6.8M5.6 11.2 10 6.8l4.4 4.4" /></svg>
         <span>{t('稍后发送')}</span>{#if !touch}<span class="kbd">Ctrl+⏎</span>{/if}
-        <small>{t('这一轮结束后再发，不打断它')}</small>
       </button>
     </div>
   {/if}

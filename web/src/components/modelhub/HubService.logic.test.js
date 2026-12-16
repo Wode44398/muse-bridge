@@ -656,7 +656,7 @@ test('手动添加：识别出 0 个视频模型，视频栏照样进得去、�
     assert.deepEqual(api.rows.map((r) => r.id).sort(), ['openai/sora-2', 'veo-3.1-generate']);
     assert.equal(api.counts.text.all, 1);
     // 同一栏里已有的：照旧拦下
-    assert.equal(await api.addManual('veo-3.1-generate'), '已在列表里');
+    assert.equal(await api.addManual('veo-3.1-generate'), '已在列表中');
   } finally { stop(); }
 });
 
@@ -787,7 +787,7 @@ test('ChatGPT 订阅（添加）：登录好了没保存就关掉——确认后
     api.useChatgpt(LOGIN({ status: 'done', account: { email: 'a@x.com', planOk: true }, models: [GPT] }));
     await settle();
     await api.guardedClose();
-    assert.match(asked, /放弃这个服务/);
+    assert.match(asked, /放弃此服务/);
     assert.deepEqual(asks(calls, 'chatgpt/login/cancel').map((c) => c[2]), [{ loginId: 'lg-1' }]);
   } finally { stop(); }
 });
@@ -853,7 +853,7 @@ test('登录面板：重新登录带 serviceId + lineId，done 直接交出去�
     await api.finish(); await settle();
     assert.deepEqual(asks(calls, 'chatgpt/login/finish')[0][2], { loginId: 'lg-1', url: 'http://127.0.0.1:1455/auth/callback?error=access_denied&state=s' });
     assert.equal(api.phase, 'error');
-    assert.equal(api.errText, '你在登录页拒绝了授权');
+    assert.equal(api.errText, '已在登录页拒绝授权');
     // 再来一次：done 直接交出去（带更新后的服务视图）
     HS.post = async (p, b) => { calls.push(['post', p, b]); return { login: LOGIN({ id: 'lg-2', mode: 'relogin' }) }; };
     await api.start(); await settle();

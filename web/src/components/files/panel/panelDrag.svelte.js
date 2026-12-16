@@ -382,8 +382,8 @@ export function createPanelDrag(P) {
   // ───────── 落点：某个文件夹 / 路径上的某一级 / 返回键（上一级）/ 当前目录 / 底下的落点坞 ─────────
   // 落点不认来源是谁，只按作用域判能不能接；文件夹、路径段带 spring——鼠标拎着东西悬停一会儿就自动进去（触屏不做，见 dragdrop）。
   const moveLabel = (name) => (p) => (p?.count > 1
-    ? (name ? t('移 {n} 项到「{name}」', { n: p.count, name }) : t('移 {n} 项到「这里」', { n: p.count }))
-    : (name ? t('移到「{name}」', { name }) : t('移到「这里」')));
+    ? (name ? t('移动 {n} 项到「{name}」', { n: p.count, name }) : t('移动 {n} 项到此处', { n: p.count }))
+    : (name ? t('移动到「{name}」', { name }) : t('移动到此处')));
   const moveZone = ({ key, name, rel, hot = null, spring = null, fx = null }) => ({
     key, effect: 'move', hot, spring, disabled: P.readonly,
     label: moveLabel(name),
@@ -410,7 +410,7 @@ export function createPanelDrag(P) {
     if (!mine && alive && P.top) P.fetchPage(P.top, { quiet: true });   // 别处拎来的：这一页是目标，搬完对一下账
     if (mine && P.selecting) P.exitSelect();
     if (!r.ok) { P.toast(r.error ? t('{n} 项已移到「{name}」，{f} 项失败：{reason}', { n: r.moved, f: r.failed, name: where, reason: tr(r.error) }) : t('{n} 项已移到「{name}」，{f} 项失败', { n: r.moved, f: r.failed, name: where })); return; }
-    const text = r.moved > 1 ? t('已移动 {n} 项到「{name}」', { n: r.moved, name: where }) : t('已把「{file}」移到「{name}」', { file: first, name: where });
+    const text = r.moved > 1 ? t('已移动 {n} 项到「{name}」', { n: r.moved, name: where }) : t('已将「{file}」移到「{name}」', { file: first, name: where });
     // 撤销＝原样搬回去：只对自己拎出去的这一叠给（别处拎来的，回去的路不归这块面板管）
     if (mine) P.offerUndo(text, () => P.undoMoves(p.items.filter((s) => s.movedTo)));
     else P.toast(text);
@@ -516,7 +516,7 @@ export function createPanelDrag(P) {
       const r = await moveSnapInto({ rel, local: false, root, nativeLoc }, destRel);
       if (r.ok) ok++; else fail++;
     }
-    if (fail) P.toast(t('移动失败 {n} 项', { n: fail })); else if (ok) P.toast(ok > 1 ? t('已移动 {n} 项', { n: ok }) : t('已移动'));
+    if (fail) P.toast(t('{n} 项移动失败', { n: fail })); else if (ok) P.toast(ok > 1 ? t('已移动 {n} 项', { n: ok }) : t('已移动'));
     if (P.selecting) P.exitSelect();
     if (alive) await P.load(P.path);
   }

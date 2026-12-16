@@ -105,7 +105,7 @@
           <button class="r" type="button" data-k={'glim:' + k} disabled={gz} onclick={(ev) => openGlobal(ev.currentTarget, k)}>
             <span class="r-main">
               <span class="r-tx">{limitName(k)}{@render sub(C.err['g|lim:' + k], true)}</span>
-              <span class="r-d num">{#if limitChanged(C.global, k, C.builtin, C.range)}<i class="chg" aria-label={t('已改过默认值')}></i>{/if}{limitText(C.defaults[k])}</span>
+              <span class="r-d num">{#if limitChanged(C.global, k, C.builtin, C.range)}<i class="chg" aria-label={t('已修改')}></i>{/if}{limitText(C.defaults[k])}</span>
               {@render chev()}
             </span>
           </button>
@@ -116,11 +116,10 @@
           </button>
         {/if}
       </div>
-      <p class="gfoot">{t('没单独设上限的协作空间和不在协作空间里的会话都按这里。')}</p>
     {/if}
 
     <!-- 各 agent 擅长：一家一行，副标题是此刻生效的那一句（放不下截断）；改过默认的标一个点。点进去单独改 -->
-    <h2 class="ghead">{t('各 agent 擅长')}</h2>
+    <h2 class="ghead">{t('各 agent 专长')}</h2>
     {#if hints === null}
       {@render wait(C.hintsErr, !!C.hintsErr)}
     {:else if hints.length}
@@ -130,7 +129,7 @@
             <span class="ri brand" aria-hidden="true"><AgentMark agent={a.id} dark={S.dark} size={18} /></span>
             <span class="r-main">
               <span class="r-tx">
-                <span class="nm">{agentName(a.id)}{#if a.hintBy === 'user'}<i class="chg" aria-label={t('已改过默认值')}></i>{/if}</span>
+                <span class="nm">{agentName(a.id)}{#if a.hintBy === 'user'}<i class="chg" aria-label={t('已修改')}></i>{/if}</span>
                 <span class="r-sub one">{a.hint || t('未设置')}</span>
               </span>
               {@render chev()}
@@ -138,7 +137,6 @@
           </button>
         {/each}
       </div>
-      <p class="gfoot">{t('写进协作说明，各 agent 派发任务时按这几句决定交给谁。')}</p>
     {/if}
 
     <!-- 协作空间：只列已设的。行上画出参与的几家，开着的设置用短标签标出；进详情改，关闭也在详情里 -->
@@ -174,7 +172,7 @@
         {/each}
       </div>
     {:else}
-      <p class="gfoot">{t('在任一分页侧栏的文件夹上右键或长按，选「设为协作空间」。')}</p>
+      <p class="gfoot">{t('在任一分页侧栏中右键点击或长按文件夹，选择「设为协作空间」。')}</p>
     {/if}
   {/if}
 {/snippet}
@@ -208,7 +206,7 @@
         </button>
       {/if}
     </div>
-    <p class="gfoot" class:err={!!C.err[k]}>{C.err[k] || t('写进协作说明，各 agent 派发任务时按这句决定交给谁。')}</p>
+    {#if C.err[k]}<p class="gfoot err">{C.err[k]}</p>{/if}
   {/if}
 {/snippet}
 
@@ -217,11 +215,11 @@
   <div class="ig">
     <div class="r">
       <span class="r-main">
-        <span class="r-tx">{t('这个文件夹现在不是协作空间')}{#if r}<span class="r-sub dm-path sel-text">{r.path}</span>{/if}</span>
+        <span class="r-tx">{t('此文件夹已不再是协作空间')}{#if r}<span class="r-sub dm-path sel-text">{r.path}</span>{/if}</span>
       </span>
     </div>
   </div>
-  <p class="gfoot">{t('在任一分页侧栏的文件夹上右键或长按，选「设为协作空间」即可重新设置。')}</p>
+  <p class="gfoot">{t('如需重新设置，请在任一分页侧栏中右键点击或长按该文件夹，选择「设为协作空间」。')}</p>
 {/snippet}
 
 <!-- ─────────── 某个协作空间 ─────────── -->
@@ -289,7 +287,7 @@
     </div>
     <div class="r" data-k="debug">
       <span class="r-main">
-        <span class="r-tx">{t('协作调试')}{@render sub(C.err[rk(r.key, 'debug')] || t('会话把协作中遇到的问题记入反馈文件夹'), !!C.err[rk(r.key, 'debug')])}</span>
+        <span class="r-tx">{t('协作调试')}{@render sub(C.err[rk(r.key, 'debug')], true)}</span>
         <Toggle checked={!!(e && e.debug)} disabled={!e || z || !!C.busy[rk(r.key, 'debug')]} onchange={() => setDebug(r, !(e && e.debug))} label={t('协作调试')} />
       </span>
     </div>
@@ -314,13 +312,11 @@
         </button>
       {/if}
     </div>
-    {#if C.hasGlobal}<p class="gfoot">{t('没单独设的项跟随全局上限。')}</p>{/if}
   {/if}
 
   {#if e}
     <h2 class="ghead">{t('记忆目录')}</h2>
     <div class="ig">{@render memRow(r)}</div>
-    <p class="gfoot">{t('协作空间内的各 agent 共用这个目录中的记忆。')}</p>
   {:else if C.loadErr}
     <p class="gfoot err">{C.loadErr}</p>
   {/if}
@@ -370,7 +366,7 @@
       </button>
     {/each}
   </div>
-  <p class="gfoot" class:err={!!C.err[ek]}>{C.err[ek] || t('没单独设上限的协作空间和不在协作空间里的会话都按这里。')}</p>
+  {#if C.err[ek]}<p class="gfoot err">{C.err[ek]}</p>{/if}
 {/snippet}
 
 {#if P.page === 'list'}{@render pList()}
@@ -383,7 +379,7 @@
 
 {#if picking}
   {@const pr = picking}
-  <ProjectPicker title={t('选择记忆目录')} hint={t('把文件夹拖进底栏，设为这个协作空间的记忆目录')}
+  <ProjectPicker title={t('选择记忆目录')}
     preferPath={(pr.entry && pr.entry.memoryDir) || pr.path || ''}
     onPick={(p) => { picking = null; if (p) setMemoryDir(pr, p); }} onClose={() => { picking = null; }} />
 {/if}

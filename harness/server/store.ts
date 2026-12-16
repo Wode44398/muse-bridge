@@ -159,7 +159,7 @@ function readFailure(id: string, e: unknown): LoadResult {
 }
 
 export function unsupportedVersionMessage(version: number): string {
-  return `这个会话由更新版本的 dimensio 写入（记录版本 v${version}，本版本只认到 v${SESSION_RECORD_VERSION}），这里只能只读查看；要继续它，请换回新版本。`;
+  return `该会话由更新版本的 dimensio 写入，记录版本为 v${version}，当前版本最高支持 v${SESSION_RECORD_VERSION}。此处仅可查看，如需继续，请切换回新版本。`;
 }
 
 function readOnlyView(obj: Record<string, unknown>, id: string, version: number): ReadOnlySessionView {
@@ -385,7 +385,7 @@ async function listAllSessionMetas(): Promise<SessionMeta[]> {
   const listed = new Set<string>();
   // M6：隔离下来、又没能恢复的会话在列表里留一条「已损坏」（按隔离文件的修改时间排）。
   const corruptStub = (id: string, what: string, at: number): SessionMeta => ({
-    id, title: `（会话文件已损坏：${what}，没有可恢复的检查点副本）`, createdAt: at, updatedAt: at,
+    id, title: `（会话文件已损坏：${what}，无可恢复的检查点副本）`, createdAt: at, updatedAt: at,
     messageCount: 0, provider: "", model: "", corrupt: true,
   });
   for (const n of names) {
@@ -401,7 +401,7 @@ async function listAllSessionMetas(): Promise<SessionMeta[]> {
     if (r.kind === "unreadable") {
       // Q14：读不了不等于没有——列表里留一条说清楚，而不是悄悄从侧栏消失
       const at = Date.now();
-      metas.push({ id, title: `（会话文件这会儿读不了：${r.code}，稍后再试）`, createdAt: at, updatedAt: at, messageCount: 0, provider: "", model: "" });
+      metas.push({ id, title: `（暂时无法读取会话文件：${r.code}，请稍后重试）`, createdAt: at, updatedAt: at, messageCount: 0, provider: "", model: "" });
       continue;
     }
     if (r.kind === "unsupported-version") {

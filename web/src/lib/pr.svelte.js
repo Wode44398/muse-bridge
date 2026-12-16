@@ -125,9 +125,9 @@ export const prCreate = $state({ mode: storeGet(MODE_KEY) === 'draft' ? 'draft' 
 export function setPrCreateMode(m) { prCreate.mode = m === 'draft' ? 'draft' : 'create'; try { storeSet(MODE_KEY, prCreate.mode); } catch {} }
 
 export const CREATE_BLOCKER = {
-  no_remote: t('先添加 GitHub 远程仓库才能创建拉取请求'),
-  on_base: t('当前在基线分支上，请先切到功能分支'),
-  busy: t('Claude 正在工作，请等本轮结束'),
+  no_remote: t('请先添加 GitHub 远程仓库，再创建拉取请求'),
+  on_base: t('当前位于基线分支，请先切换到功能分支'),
+  busy: t('Claude 正在运行，请等待本轮结束'),
   no_changes: t('没有可用于创建拉取请求的改动'),
 };
 

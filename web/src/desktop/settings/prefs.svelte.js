@@ -55,7 +55,7 @@ export function createDeskClaudePrefs() {
     prefixErr = '';
     const bad = branchPrefixError(v);
     if (bad) { prefixErr = tr(bad); return; }
-    if (!(await setVal('branchPrefix', String(v || '').trim() || null))) { prefixErr = errText() || t('分支前缀没保存上，请重试'); cs.err = ''; }
+    if (!(await setVal('branchPrefix', String(v || '').trim() || null))) { prefixErr = errText() || t('分支前缀保存失败，请重试'); cs.err = ''; }
   }
   return {
     get clErr() { return clErr; }, toggleCs: bypass.setCs, get bypassAsk() { return bypass.bypassAsk; }, set bypassAsk(v) { bypass.bypassAsk = v; },
@@ -70,12 +70,12 @@ export function createDeskShortcuts(D) {
   const scItemsOf = (group) => scState.items.filter((i) => i.group === group);
   // 组脚注：把「被占用 / 撞车 / 配置写坏了」三种失效摊开说，别只留一个不响的键。
   function scSub(item) {
-    // 标签 / 说明 / 失败原因都来自桌面壳主进程（中文），显示处过 tr()
-    if (item.failure) return t('{failure}——换一个组合键', { failure: tr(item.failure) });
-    if (item.duplicate) return t('和另一条撞在同一个键上，只有一条能生效');
-    if (item.invalid) return t('配置里的「{key}」认不出来，已退回默认', { key: item.invalid });
+    // 标签 / 失败原因来自桌面壳主进程（中文），显示处过 tr()；正常状态不再显示功能说明
+    if (item.failure) return t('{failure}，请更换组合键', { failure: tr(item.failure) });
+    if (item.duplicate) return t('与另一个快捷键冲突，仅其中一个生效');
+    if (item.invalid) return t('无法识别配置中的「{key}」，已恢复默认值', { key: item.invalid });
     if (!item.enabled) return t('已关闭');
-    return tr(item.hint);
+    return '';
   }
   async function scRefresh() {
     if (!D.scCtl) return;
@@ -87,8 +87,8 @@ export function createDeskShortcuts(D) {
     try {
       const r = await D.scCtl.set(id, accelerator);
       if (r?.state) scState = r.state;
-      if (r && !r.ok) scError = tr(r.error) || t('改键失败');
-    } catch (e) { scError = tr(e?.message) || t('改键失败'); }
+      if (r && !r.ok) scError = tr(r.error) || t('更改快捷键失败');
+    } catch (e) { scError = tr(e?.message) || t('更改快捷键失败'); }
   }
   async function scReset() {
     if (!D.scCtl) return;
@@ -114,13 +114,13 @@ export function createDeskWallpaper() {
     if (!files.length) return;
     wpErr = '';
     const pair = splitWpFiles(files);   // 单张 = 普通壁纸；原图 + 深度图 = 空间壁纸
-    if (!pair) { wpErr = t('要做空间壁纸，请只选原图和深度图两张，深度图文件名带 depth'); return; }
+    if (!pair) { wpErr = t('创建空间壁纸时，请仅选择原图和深度图，且深度图文件名需包含「depth」。'); return; }
     try {
       const f = await compressImage(pair.image);
       const d = pair.depth && await compressImage(pair.depth);
       const id = await addUpload(f, slot, d);
       pick(slot, id);
-    } catch { wpErr = t('壁纸上传失败，重试'); }
+    } catch { wpErr = t('壁纸上传失败，请重试'); }
   }
   return {
     gridOf, pick, pickDual, get wpErr() { return wpErr; }, get upInputL() { return upInputL; }, set upInputL(v) { upInputL = v; },

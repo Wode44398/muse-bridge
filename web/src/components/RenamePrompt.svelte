@@ -34,7 +34,7 @@
   function confirm() {
     const next = String(value || '').trim();
     if (!next || next === name) { finish(null); return; }
-    if (/[\\/]/.test(next)) { error = t('名称里不能有斜杠'); return; }
+    if (/[\\/]/.test(next)) { error = t('名称不能包含斜杠'); return; }
     finish(next);
   }
 

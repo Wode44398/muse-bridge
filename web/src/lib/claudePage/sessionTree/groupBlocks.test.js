@@ -214,3 +214,19 @@ test('一个空间两个文件夹：块落在侧栏里靠前那个文件夹；�
   assert.equal(rowHas(blk, cur, G), true);
   assert.equal(rowHas(blk, cur, 'grp_ffffffff'), false);
 });
+
+// 维护者 12-15：协作空间里不出现父子会话树——组详情没到（块画不出来）时，在组里的会话也不缩进、不挂别家子会话
+test('协作空间里在组里的会话（grouped）：不缩进、带 solo；父会话在组里的子会话也不缩进；普通项目照旧是树', async () => {
+  const { flatIn, peerHost } = await import('./groupBlocks.js');
+  const rows = [S('p'), S('m', 'p'), S('d', 'p'), S('x'), S('y', 'x')];
+  const grouped = (id) => id === 'p' || id === 'm';
+  const out = nestFamilies(blockRows(plan(SPACE), rows, { grouped }));
+  assert.deepEqual(out.map((s) => [s.id, s.parentId || '', !!s.solo]), [['p', '', true], ['m', '', true], ['d', '', false], ['x', '', false], ['y', 'x', false]],
+    '组里的 p、m 与 p 名下的 d 都平铺；不在组里的 x 一家照旧');
+  assert.deepEqual(out.filter(peerHost).map((s) => s.id), ['d', 'x', 'y'], '在组里的行不挂别家子会话的叶子');
+  // 普通项目（space 为 null）：grouped 不起作用
+  assert.deepEqual(nestFamilies(blockRows(plan(null), rows, { grouped })).map((s) => [s.id, s.parentId || '']), [['p', ''], ['m', 'p'], ['d', 'p'], ['x', ''], ['y', 'x']]);
+  // 没给 grouped：原样（同一个对象）
+  assert.equal(flatIn(rows[1]), rows[1]);
+  assert.equal(flatIn(rows[3], grouped), rows[3]);
+});

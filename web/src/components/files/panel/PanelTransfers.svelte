@@ -29,7 +29,7 @@
             <button type="button" class="xc" aria-label={task.up ? t('取消上传') : t('取消下载')} onclick={() => P.cancelTask(task)}>{@html ln('close', 13, 2.2)}</button>
           {:else if task.dl && task.native && task.status === 'done'}
             <!-- 下好的文件在手机「下载」文件夹里：点「打开」交给系统选 app 打开 -->
-            <button type="button" class="xgo" onclick={() => { if (!openDownload(task.id)) P.toast(t('无法打开这个文件')); }}>{t('打开')}</button>
+            <button type="button" class="xgo" onclick={() => { if (!openDownload(task.id)) P.toast(t('无法打开此文件')); }}>{t('打开')}</button>
           {:else if task.status === 'error' && task.retry}
             <button type="button" class="xgo" onclick={() => (task.up ? retryUpload(task.id) : retryDownload(task.id))}>{t('重试')}</button>
           {/if}

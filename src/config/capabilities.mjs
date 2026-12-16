@@ -138,7 +138,7 @@ export const CAPABILITIES = {
     // 现有四个模型全支持省略，故不做 per-model 门控；将来上不支持省略的模型再加。
     // 比例枚举两家一致：Omni 400 直接报「Supported values: '16:9', '9:16'」，Veo 对
     // 1:1/4:3/21:9 一律「Invalid aspect ratio」（2026-08-29 探针）。
-    aspects: [{ id: 'auto', name: '自动' }, { id: '16:9', name: '16:9 横' }, { id: '9:16', name: '9:16 竖' }],
+    aspects: [{ id: 'auto', name: '自动' }, { id: '16:9', name: '16:9 横屏' }, { id: '9:16', name: '9:16 竖屏' }],
     // 时长档位是两家的并集，真正能选哪几档看 durSupport。
     durations: [
       { id: 3, name: '3 秒' }, { id: 4, name: '4 秒' }, { id: 5, name: '5 秒' }, { id: 6, name: '6 秒' },
@@ -169,10 +169,10 @@ export const CAPABILITIES = {
     // 摆出来是因为素材槽的含义随任务变，选错了要么白给钱要么报错：前端据此决定露哪几个槽、
     // 生成前校验必需素材，后端据此丢弃与任务无关的图（免得 Veo 收到尾帧却按 t2v 跑）。
     tasks: [
-      { id: 't2v', name: '文生视频', hint: '只给文字描述' },
-      { id: 'i2v', name: '图生视频', hint: '从一张首帧图动起来' },
-      { id: 'interp', name: '首尾插值', hint: '给定首帧与尾帧，中间自动补' },
-      { id: 'ref', name: '参考图生成', hint: '带入主体/风格，最多 3 张' },
+      { id: 't2v', name: '文生视频' },
+      { id: 'i2v', name: '图生视频', hint: '由首帧图片生成视频' },
+      { id: 'interp', name: '首尾插值', hint: '根据首帧与尾帧自动生成中间画面' },
+      { id: 'ref', name: '参考图生成', hint: '参考主体或风格，最多 3 张' },
     ],
     taskSupport: {
       'veo-3.1-generate-001': ['t2v', 'i2v', 'interp', 'ref'],
@@ -405,8 +405,12 @@ export const CAPABILITIES = {
     // Vertex won't serve lyria-3 to this project.
     // lyria-3.5（2026-09-04 GA）同走 dev API generateContent：Vertex :predict 404、
     // Vertex Interactions 报 Unsupported model；实测约 40s 出 ~65s 44.1k 立体声 mp3，可带人声。
+    // lyria-4（2026-12-15 GA，只在 Gemini API；Vertex 两个区 countTokens 404）：同一个 generateContent，但不收图、收一段纯器乐音频，
+    // 回的音频 Part 带 thoughtSignature（50 秒的歌约 870KB base64，5 分钟约 5MB）——原样传回去就能接着改（局部重写 / 续写 / 翻唱 / 改歌词 / 分轨）。
+    // 真打：文生 17 s 出 50 s 48k mp3；签名续改 + WAV 28 s；原始 mp3 当参考 25 s，结果同样带签名。每次请求 $0.10（含每一轮编辑）。
     models: [
-      { id: 'lyria-3.5', name: 'Lyria 3.5', desc: '整首歌 · 可带人声与歌词' },
+      { id: 'lyria-4', name: 'Lyria 4', desc: '整首歌 45 秒–5 分钟 · 能接着改' },
+      { id: 'lyria-3.5', name: 'Lyria 3.5', desc: '完整歌曲 · 支持人声与歌词' },
       { id: 'lyria-002', name: 'Lyria 2' },
       { id: 'lyria-3-clip-preview', name: 'Lyria 3' },
       { id: 'lyria-3-pro-preview', name: 'Lyria 3 Pro' },
@@ -421,7 +425,11 @@ export const CAPABILITIES = {
     // lyria-002 一次最多几条（Vertex 模型页 Maximum number of clips per prompt: 4；parameters.sample_count，和 instances[].seed 互斥）
     maxCount: { 'lyria-002': 4 },
     // 能选输出格式的（generationConfig.responseFormat.audio.mimeType = AUDIO_WAV；文档只写了 3.5 能出 WAV，默认 MP3）
-    wavSupport: ['lyria-3.5'],
+    wavSupport: ['lyria-3.5', 'lyria-4'],
+    // 收一段音频的（lyria-4：一次只收一段纯器乐 WAV / MP3，3 秒起、最长约 5 分钟；「改这首」和「参考音频」合计一段）
+    audioMax: { 'lyria-4': 1 },
+    // 能多轮编辑的（音频 Part 带 thoughtSignature 传回去）：卡上出「改这首」素材与编辑方式
+    editable: ['lyria-4'],
     // 收图片当灵感的（文档：3.5 最多 10 张；Clip / Pro 的模型页也写 Text and Image，没接——未证实张数）
     imageMax: { 'lyria-3.5': 10 },
     defaults: { model: 'lyria-002' },
@@ -621,6 +629,8 @@ export const musicNegSupport = (model) => MUSIC_NEG.has(model);
 export const musicMaxCount = (model) => CAPABILITIES.music.maxCount[model] || 1;
 export const musicWavOk = (model) => CAPABILITIES.music.wavSupport.includes(model);
 export const musicImageMax = (model) => CAPABILITIES.music.imageMax[model] || 0;
+export const musicAudioMax = (model) => CAPABILITIES.music.audioMax[model] || 0;
+export const musicEditable = (model) => CAPABILITIES.music.editable.includes(model);
 
 // Codex: model + model-specific effort validation for the ChatGPT picker.
 export const CODEX_MODELS = idSet(CAPABILITIES.codex.models);

@@ -57,7 +57,7 @@
 
 <TaskLine
   {glyph}
-  glyphLabel={stalled ? t("久无动静") : STATUS_LABEL[status]}
+  glyphLabel={stalled ? t("已停滞") : STATUS_LABEL[status]}
   {title}
   {running}
   time={timeText}
@@ -84,7 +84,7 @@
       {#if output}
         <div class="out" class:bad={outputIsError}>{output}</div>
       {:else if running}
-        <div class="note">{t("还没有输出")}</div>
+        <div class="note">{t("暂无输出")}</div>
       {/if}
     </div>
   {/snippet}

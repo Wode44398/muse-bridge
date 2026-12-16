@@ -248,7 +248,7 @@ test('第一个源不通就用第二个；404 与 500 都换', async () => {
 test('嫌慢换源：前面的源太慢就换下一个', async () => {
   await withEnv(async ({ mk, dir, logs }) => {
     assert.equal(await mk().ensure(), path.join(dir, 'bin', 'codex-app-server'));
-    assert.ok(logs.some((m) => m.startsWith('换源：') && /太慢/.test(m)));
+    assert.ok(logs.some((m) => m.startsWith('换源：') && /速度过慢/.test(m)));
   }, { behave: { a: 'trickle', b: 'ok' }, srcs: ['a', 'b'], slowWindowMs: 60, slowRate: 1e9, slowRemainS: 0 });
 });
 
@@ -453,7 +453,7 @@ test('连接超时与下载停住：报人话、换源，不留临时目录', as
     assert.deepEqual(ls(base), []);
   }, { behave: { a: 'nohead' }, connectTimeoutMs: 150 });
   await withEnv(async ({ mk, base }) => {
-    await assert.rejects(mk().ensure(), /停住了/);
+    await assert.rejects(mk().ensure(), /下载停滞/);
     assert.deepEqual(ls(base), []);
   }, { behave: { a: 'hang' }, stallTimeoutMs: 150 });
   await withEnv(async ({ mk, dir, srv }) => {

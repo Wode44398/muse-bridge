@@ -13,21 +13,21 @@ export default {
   // 派出卡卡头右侧「已回报 / 派出」的读屏文案
   '已回报 {done} 项，共 {total} 项': '{done} of {total} reported',
   // 转来卡：卡头右端的按钮、「详情」里的各行
-  '打开来源': 'Open source',
+  '打开来源': 'Open sender',
   '工作组': 'Work group',
-  '附带的文件': 'Attached files',
-  '这一轮结束时，结果自动交回规划者': 'When this turn ends, the result goes back to the planner automatically',
-  '这一轮结束时，结果自动交回来源会话': 'When this turn ends, the result goes back to the source session automatically',
+  '附带文件': 'Attached files',
+  '本轮结束后，结果将自动返回规划者': 'When this turn ends, the result goes back to the planner automatically',
+  '本轮结束后，结果将自动返回来源会话': 'When this turn ends, the result goes back to the source session automatically',
   // 回报卡：用户直接在那条会话里聊的那一轮
-  '用户发起': 'Started by user',
+  '用户发起': 'Started by you',
 
   // —— 协作芯片（CollabChip）与它的卡（CollabPop）——
   // 芯片上的字：不带语境的「协作」在设置里译作 Collaboration，放在芯片上太长
   '芯片::协作': 'Collab',
   '工作组：{goal}，已回报 {done} 项，共 {total} 项': 'Work group: {goal}, {done} of {total} reported',
-  '协作空间 {name}': 'Collab space {name}',
+  '协作空间 {name}': 'Collaboration space {name}',
   '协作空间 {name} 的工作组': 'Work groups in {name}',
-  '这个协作空间里还没有工作组。任意一条会话第一次派活时，它成为规划者，工作组随之成立。': 'No work groups in this space yet. The first session to dispatch work becomes the planner, and a work group forms.',
+  '暂无工作组。任一会话首次分派任务时，将成为新工作组的规划者。': 'No work groups yet. When a session first dispatches work, it becomes the planner of a new work group.',
 
   // —— 文件夹行的标识（SpaceBadge）——
   '与 {names} 共用': 'Shared with {names}',
@@ -47,8 +47,8 @@ export default {
   '取消协作空间「{name}」': 'Remove collaboration space “{name}”',
   '加入协作空间「{name}」': 'Join collaboration space “{name}”',
   '「{folder}」位于协作空间「{name}」内。': '“{folder}” is inside the collaboration space “{name}”. ',
-  '未能设为协作空间': 'Couldn’t make this a collaboration space',
-  '未能设为协作空间（{code}）': 'Couldn’t make this a collaboration space ({code})',
-  '未能取消协作空间': 'Couldn’t remove the collaboration space',
-  '未能取消协作空间（{code}）': 'Couldn’t remove the collaboration space ({code})',
+  '设为协作空间失败': 'Couldn’t make this a collaboration space',
+  '设为协作空间失败（{code}）': 'Couldn’t make this a collaboration space ({code})',
+  '取消协作空间失败': 'Couldn’t remove the collaboration space',
+  '取消协作空间失败（{code}）': 'Couldn’t remove the collaboration space ({code})',
 };

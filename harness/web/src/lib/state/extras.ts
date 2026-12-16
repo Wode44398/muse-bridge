@@ -17,7 +17,7 @@ export function diagnosticsAvailable(): boolean {
 export async function exportDiagnostics(): Promise<void> {
   const id = app.chat.id;
   if (!id) {
-    toast(t("先打开一个对话，再导出它的诊断包"));
+    toast(t("请先打开对话，再导出诊断包"));
     return;
   }
   try {
@@ -83,7 +83,7 @@ export async function rewindFrom(item: UserBubble): Promise<void> {
   const sid = chat.id;
   if (!sid) return;
   if (chat.running) {
-    toast(t("这一轮还在跑，先停下再改写"));
+    toast(t("本轮仍在运行，请停止后再改写"));
     return;
   }
   const ordinal = chat.timeline.filter((it) => it.kind === "user").indexOf(item);
@@ -93,9 +93,9 @@ export async function rewindFrom(item: UserBubble): Promise<void> {
   if (!r.ok) {
     toast(
       r.code === "running"
-        ? t("这一轮还在跑，先停下再改写")
+        ? t("本轮仍在运行，请停止后再改写")
         : r.code === "not_found"
-          ? t("这条消息已经压缩进摘要了，改写不了（可以用检查点回滚）")
+          ? t("此消息已压缩进摘要，无法改写。可使用检查点回滚。")
           : t("改写失败：{reason}", { reason: tr(r.error ?? "") }),
     );
     return;
@@ -110,7 +110,7 @@ export async function rewindFrom(item: UserBubble): Promise<void> {
   const changed = r.changedFiles?.length ?? 0;
   const undo = r.undo;
   toast(
-    changed ? t("已退回到这条消息之前（{n} 个文件没有回退）", { n: changed }) : t("已退回到这条消息之前，原话放回输入框了"),
+    changed ? t("已回退到此消息之前，{n} 个文件未回退", { n: changed }) : t("已回退到此消息之前，原消息已放回输入框"),
     undo ? { label: t("撤销"), run: () => void undoRewindFor(sid, undo, item.text) } : undefined,
   );
 }
@@ -118,7 +118,7 @@ export async function rewindFrom(item: UserBubble): Promise<void> {
 async function undoRewindFor(sid: string, undo: { n: number; length: number }, text: string): Promise<void> {
   const r = await api.undoRewind(sid, undo.n, undo.length);
   if (!r.ok) {
-    toast(r.code === "moved_on" ? t("改写之后又发过消息了，撤销不了（可以用检查点回滚）") : t("撤销失败：{reason}", { reason: tr(r.error ?? "") }));
+    toast(r.code === "moved_on" ? t("改写后已有新消息，无法撤销。可使用检查点回滚。") : t("撤销失败：{reason}", { reason: tr(r.error ?? "") }));
     return;
   }
   evictChat(sid);

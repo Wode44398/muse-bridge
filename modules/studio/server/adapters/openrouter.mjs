@@ -31,7 +31,7 @@ export const openrouterAdapter = {
 
   // GET /key：查 Key 本身（额度、限额），不花钱
   async test(provider, { secret, dispatcher }) {
-    if (!secret.key) throw new AdapterError('还没填 API Key');
+    if (!secret.key) throw new AdapterError('尚未填写 API Key');
     const j = await http(joinUrl(provider.baseUrl, 'key'), { headers: authHeaders(provider, secret.key), timeoutMs: 30_000, dispatcher, label: 'OpenRouter' });
     const d = j?.data || {};
     const left = d.limit_remaining ?? (d.limit != null ? d.limit - (d.usage || 0) : null);
@@ -84,7 +84,7 @@ export const openrouterAdapter = {
 
 // —— 图像（schema 卡）——
 async function runSchemaImage(req, provider, ctx) {
-  if (!ctx.secret?.key) throw new AdapterError('这个 OpenRouter 服务还没填 API Key');
+  if (!ctx.secret?.key) throw new AdapterError('此 OpenRouter 服务尚未配置 API Key');
   const p = req.params || {};
   const body = {
     model: req.model,
@@ -134,7 +134,7 @@ export function videoBody(req) {
 
 async function runVideo(req, provider, ctx) {
   const key = ctx.secret?.key;
-  if (!key) throw new AdapterError('这个 OpenRouter 服务还没填 API Key');
+  if (!key) throw new AdapterError('此 OpenRouter 服务尚未配置 API Key');
   const base = provider.baseUrl;
   const headers = authHeaders(provider, key, { 'X-Title': 'bridge' });
   const timeoutMs = (provider.timeoutSec || 600) * 1000;

@@ -86,7 +86,7 @@
     const activeCount = st?.activeTurns?.length || 0;
     if (activeCount > 0) {
       const ok = await uiConfirm(t('重启 Antigravity 常驻进程？'), {
-        detail: t('当前有 {n} 个对话正在生成中，重启会中断在途回复并重新挂载空闲会话。', { n: activeCount }),
+        detail: t('{n} 个对话正在生成回复。重启将中断这些回复，并重新加载空闲会话。', { n: activeCount }),
         okLabel: t('立即重启'),
         danger: true,
       });
@@ -133,7 +133,7 @@
       {#if lead}{@render lead()}{/if}
       {#if agyHostAdmin()}
         <button class="r" type="button" data-k="pool" onclick={() => push?.('agy:pool', t('Google 账号'))}>
-          <span class="r-main"><span class="r-tx">{t('Google 账号')}</span><span class="r-d">{accounts.length ? t('{n} 个号', { n: accounts.length }) : ''}</span>{@render chev()}</span>
+          <span class="r-main"><span class="r-tx">{t('Google 账号')}</span><span class="r-d">{accounts.length ? t('{n} 个账号', { n: accounts.length }) : ''}</span>{@render chev()}</span>
         </button>
       {/if}
     </div>
@@ -172,7 +172,7 @@
       </button>
       {#if agyHostAdmin()}
         <button class="r" type="button" onclick={() => push?.('agy:g:adv', t('高级'))}>
-          <span class="r-main"><span class="r-tx">{t('高级')}</span><span class="r-d">{t('常驻进程、调试')}</span>{@render chev()}</span>
+          <span class="r-main"><span class="r-tx">{t('高级')}</span>{@render chev()}</span>
         </button>
       {/if}
     </div>
@@ -202,9 +202,9 @@
       <span class="r-main"><span class="r-tx">{t('附加工作目录')}</span>
         <span class="r-d num">{(cfg.additionalDirectories?.length || 0) > 0 ? t('{n} 个', { n: cfg.additionalDirectories.length }) : t('未添加')}</span>{@render chev()}</span>
     </button>
-    <button class="r" type="button" data-k="prompt" onclick={() => push?.('agy:prompt', t('系统提示追加'))}>
+    <button class="r" type="button" data-k="prompt" onclick={() => push?.('agy:prompt', t('追加系统提示词'))}>
       <span class="r-main">
-        <span class="r-tx"><span class="r-lbl">{t('追加提示词（Bridge 协作约定）')}{#if promptChanged}<i class="chg" title={t('已改过默认值')}></i>{/if}</span></span>
+        <span class="r-tx"><span class="r-lbl">{t('追加提示词（Bridge 协作约定）')}{#if promptChanged}<i class="chg" title={t('已修改')}></i>{/if}</span></span>
         <span class="r-d">{promptChanged ? t('已自定义') : t('默认')}</span>{@render chev()}
       </span>
     </button>
@@ -235,11 +235,11 @@
     </div>
     {#if st?.running && st?.startedAt}
       <div class="r">
-        <span class="r-main"><span class="r-tx">{t('启动与运行时长')}</span><span class="r-d num">{fmtStartedTime(st.startedAt)} · {fmtUptime(Math.floor((st.uptimeMs || 0) / 1000))}</span></span>
+        <span class="r-main"><span class="r-tx">{t('启动时间与运行时长')}</span><span class="r-d num">{fmtStartedTime(st.startedAt)} · {fmtUptime(Math.floor((st.uptimeMs || 0) / 1000))}</span></span>
       </div>
     {/if}
     <div class="r">
-      <span class="r-main"><span class="r-tx">{t('在途轮次 / 已挂载会话')}</span><span class="r-d num">{(st?.activeTurns?.length || 0)} / {(st?.mountedSessions?.length || 0)}</span></span>
+      <span class="r-main"><span class="r-tx">{t('运行中轮次与已加载会话')}</span><span class="r-d num">{(st?.activeTurns?.length || 0)} / {(st?.mountedSessions?.length || 0)}</span></span>
     </div>
     {#if st?.logInfo?.path}
       <button class="r" type="button" disabled={!st.logInfo.exists} onclick={openLogFilePreview}>

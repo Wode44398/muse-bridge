@@ -7,7 +7,7 @@
   //   选取：涂抹（圆头粗线）/ 画圈（闭合面），一层同一浓度的墨；第二根手指落下时正在画的那一笔作废。
   //   墨（develop.js）盖在画面上：等结果、显影、退回。显影走完换上新图，等新图解码好才撤墨（不空一帧）。
   import { onMount, untrack, tick } from 'svelte';
-  import { t } from '../../../lib/i18n.js';
+  import { t, tc } from '../../../lib/i18n.js';
   import { fitArea, fitK, placeArt, zoomTarget, tweenZoom, clampPan, oneToOne, toNat, smoothstep, ZMAX, clamp, lerp } from '../../../modules/studio/bench/view.js';
   import { pathD, simplify, strokeOk } from '../../../modules/studio/bench/mask.js';
   import { bw, benchCtl, snapStrokes } from '../../../modules/studio/bench/state.svelte.js';
@@ -342,7 +342,7 @@
           <img class="bw-ly" src={l.src} alt="" draggable="false" use:layerIn={l} use:heal={{ src: l.src }} />
         {/each}
       </div>
-      {#if compareSrc}<div class="bw-cmp"><img src={compareSrc} alt={t('上一版')} draggable="false" /></div>{/if}
+      {#if compareSrc}<div class="bw-cmp"><img src={compareSrc} alt={tc('studio', '上一版')} draggable="false" /></div>{/if}
       {#if inkOn}<canvas class="bw-ink" bind:this={inkCv} aria-hidden="true"></canvas>{/if}
       {#if !inner}
         <svg class="bw-mask" bind:this={maskEl} viewBox="0 0 {nat.w} {nat.h}" preserveAspectRatio="none" aria-hidden="true">

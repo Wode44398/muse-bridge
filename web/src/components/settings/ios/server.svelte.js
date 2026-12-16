@@ -39,7 +39,7 @@ export function createServer(S) {
       folderEdit = null;
       return true;
     } catch (err) {
-      const msg = tr(err?.body?.error || err?.message) || t('没保存上，请重试');
+      const msg = tr(err?.body?.error || err?.message) || t('保存失败，请重试');
       if (e && folderEdit === e) { e.err = msg; e.busy = false; } else vaultErr = msg;
       return false;
     }
@@ -52,7 +52,7 @@ export function createServer(S) {
   async function doRestart() {
     restart = 'busy';
     try { await api.post('/api/admin/service/restart', { mode: 'idle' }); restart = 'queued'; }
-    catch (e) { vaultErr = tr(e?.body?.error || e?.message) || t('没重启成功，请重试'); restart = ''; }
+    catch (e) { vaultErr = tr(e?.body?.error || e?.message) || t('重启失败，请重试'); restart = ''; }
   }
 
   const uptime = $derived(info.srvInfo?.server?.uptimeSec ? fmtUptime(info.srvInfo.server.uptimeSec) : '');
@@ -60,7 +60,7 @@ export function createServer(S) {
   const pubLine = $derived(!info.srvInfo ? '' : !info.srvInfo.publicOrigin ? t('未开启') : info.srvInfo.address?.kind === 'temporary' ? t('临时地址') : t('固定地址'));
   const membersLine = $derived.by(() => {
     const n = S.srvAdmin.ok && sa.users.length ? t('{n} 人', { n: sa.users.length }) : '';
-    const reg = ags.policyOk && ags.multiUser ? (ags.regOpen ? t('凭邀请码') : t('注册已关')) : '';
+    const reg = ags.policyOk && ags.multiUser ? (ags.regOpen ? t('邀请码注册') : t('注册已关闭')) : '';
     return [n, reg].filter(Boolean).join(' · ');
   });
   // 「服务器」这一组出不出现：控制台那道门、额度与注册、扩展、默认文件夹任一样拿得到

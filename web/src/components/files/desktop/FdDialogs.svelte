@@ -7,7 +7,7 @@
   import { AI_NAMES, COMPRESS_FORMATS, COMPRESS_LEVELS, SHARE_TTLS, shareClipboardText } from '../../../lib/files-business.js';
   import { nativeWorkspaceReveal } from '../../../lib/nativeDesktop.js';
   import { liquidPress } from '../../../lib/liquid/press.js';
-  import { t, tr } from '../../../lib/i18n.js';
+  import { t, tc, tr } from '../../../lib/i18n.js';
   import { fmtSize } from '../../../lib/files/common.js';
   import { fileIconHtml, fmtFull, folderIconHtml, joinPath, ln, typeLabel } from './fdLook.js';
   import { boxFlip, fade, pop, popOut } from './fdMotion.js';
@@ -79,17 +79,17 @@
           <div class="fd-ir"><span>{t('大小')}</span><b>{P.infoDlg.isDir ? P.dirInfoLabel(P.infoDlg) : fmtSize(P.infoDlg.size)}</b></div>
           <div class="fd-ir"><span>{t('修改时间')}</span><b>{fmtFull(P.infoDlg.mtime)}</b></div>
           <div class="fd-ir"><span>{t('位置')}</span><b class="fd-sel-text">{P.absOk ? joinPath(P.curLoc.abs, P.infoDlg.dir || '') : P.rootLabel + (P.infoDlg.dir ? ' / ' + P.infoDlg.dir.split('/').join(' / ') : '')}</b></div>
-          {#if P.infoDlg.loading}<div class="fd-ir"><span>{t('Windows 属性')}</span><b>{t('读取中…')}</b></div>{/if}
+          {#if P.infoDlg.loading}<div class="fd-ir"><span>{t('Windows 属性')}</span><b>{t('正在读取…')}</b></div>{/if}
           {#if P.infoDlg.absolutePath}
             <div class="fd-ir"><span>{t('完整路径')}</span><b class="link" title={t('点击复制')} role="button" tabindex="0" onclick={() => P.copyText(P.infoDlg.absolutePath, t('已复制路径'))} onkeydown={(e) => e.key === 'Enter' && P.copyText(P.infoDlg.absolutePath, t('已复制路径'))}>{P.infoDlg.absolutePath}</b></div>
-            <div class="fd-ir"><span>{t('访问')}</span><b>{P.infoDlg.readable ? t('可读') : t('不可读')} · {P.infoDlg.writable ? t('可写') : t('只读')}{P.infoDlg.longPath ? ' · ' + t('长路径') : ''}</b></div>
+            <div class="fd-ir"><span>{t('访问权限')}</span><b>{P.infoDlg.readable ? t('可读') : t('不可读')} · {P.infoDlg.writable ? t('可写') : t('只读')}{P.infoDlg.longPath ? ' · ' + t('长路径') : ''}</b></div>
           {/if}
           {#if P.infoDlg.linkType}<div class="fd-ir"><span>{t('链接')}</span><b class="fd-sel-text">{P.infoDlg.linkType}{P.infoDlg.linkTarget ? ` → ${P.infoDlg.linkTarget}` : ''}</b></div>{/if}
           {#if P.infoDlg.acl}<div class="fd-ir acl"><span>ACL</span><pre>{P.infoDlg.acl}</pre></div>{/if}
           {#if P.infoDlg.inspectError}<div class="fd-ir"><span>{t('Windows 属性')}</span><b class="fd-sel-text">{tr(P.infoDlg.inspectError)}</b></div>{/if}
         </div>
         <div class="fd-dlg-btns">
-          {#if P.nativeFs}<button type="button" class="fd-b" use:liquidPress onclick={() => { nativeWorkspaceReveal(P.infoDlg.rel, P.locationId).catch(() => {}); }}>{t('在资源管理器中显示')}</button>{/if}
+          {#if P.nativeFs}<button type="button" class="fd-b" use:liquidPress onclick={() => { nativeWorkspaceReveal(P.infoDlg.rel, P.locationId).catch(() => {}); }}>{t('在文件资源管理器中显示')}</button>{/if}
           <button type="button" class="fd-b go" use:liquidPress onclick={() => (P.infoDlg = null)}>{t('完成')}</button>
         </div>
       </div>
@@ -145,7 +145,7 @@
   <div class="fd-dlg-mask" onclick={() => { if (!P.zipDlg.busy) P.zipDlg = null; }} role="presentation" transition:fade={{ duration: 160 }}>
     <div class="fd-dlg" onclick={stop} role="presentation" in:pop out:popOut use:boxFlip>
       <div class="fd-dlg-in">
-        <h3>{t('压缩')}</h3>
+        <h3>{tc('explorer', '压缩')}</h3>
         <p class="fd-dlg-sub">{P.zipDlg.sub}</p>
         <div class="fd-zp-lb">{t('存档名称')}</div>
         <div class="fd-zp-name">
@@ -168,7 +168,7 @@
         {#if P.zipDlg.note}<p class="fd-sh-meta" style="margin-top:12px">{P.zipDlg.note}</p>{/if}
         <div class="fd-dlg-btns">
           <button type="button" class="fd-b" use:liquidPress disabled={P.zipDlg.busy} onclick={() => (P.zipDlg = null)}>{t('取消')}</button>
-          <button type="button" class="fd-b go" use:liquidPress disabled={P.zipDlg.busy || !P.zipDlg.name.trim()} onclick={P.runZipDlg}>{P.zipDlg.busy ? t('正在压缩…') : t('压缩')}</button>
+          <button type="button" class="fd-b go" use:liquidPress disabled={P.zipDlg.busy || !P.zipDlg.name.trim()} onclick={P.runZipDlg}>{P.zipDlg.busy ? tc('files', '正在压缩…') : tc('explorer', '压缩')}</button>
         </div>
       </div>
     </div>
@@ -186,55 +186,55 @@
           {#if P.ai.caps.claude}
             <button type="button" class="fd-ai-opt" onclick={() => P.ai.pick('claude')}>
               <span class="fd-ai-ic">{@html glyph('claude')}</span>
-              <span class="fd-ai-lb">Claude<small>{t('当附件向 Claude 提问')}</small></span>
+              <span class="fd-ai-lb">Claude</span>
               <span class="fd-ai-chev">{@html chev}</span>
             </button>
           {/if}
           {#if P.ai.caps.agy}
             <button type="button" class="fd-ai-opt" onclick={() => P.ai.pick('agy')}>
               <span class="fd-ai-ic"><img src="{P.BASE}assets/icons/antigravity.svg" alt="" /></span>
-              <span class="fd-ai-lb">Antigravity<small>{t('当附件向 Antigravity 提问')}</small></span>
+              <span class="fd-ai-lb">Antigravity</span>
               <span class="fd-ai-chev">{@html chev}</span>
             </button>
           {/if}
           {#if P.ai.caps.studio}
             <button type="button" class="fd-ai-opt" onclick={() => (P.ai.view = 'studio')}>
               <span class="fd-ai-ic"><img src="{P.BASE}assets/icons/studio.svg" alt="" /></span>
-              <span class="fd-ai-lb">Media Studio<small>{t('生成图像 / 视频 / 配音 / 音乐')}</small></span>
+              <span class="fd-ai-lb">Media Studio</span>
               <span class="fd-ai-chev">{@html chev}</span>
             </button>
           {/if}
         {:else if P.ai.view === 'studio'}
-          <h3><button type="button" class="fd-ai-back" aria-label={t('返回')} onclick={() => (P.ai.view = 'root')}>{@html ln('back', 16, 1.9)}</button>{t('发到 Media Studio')}</h3>
+          <h3><button type="button" class="fd-ai-back" aria-label={t('返回')} onclick={() => (P.ai.view = 'root')}>{@html ln('back', 16, 1.9)}</button>{t('发送到 Media Studio')}</h3>
           {#if P.ai.caps.video}
             <button type="button" class="fd-ai-opt" onclick={() => (P.ai.caps.mode === 'image' ? (P.ai.view = 'video') : P.ai.pick('video'))}>
               <span class="fd-ai-ic">{@html glyph('video')}</span>
-              <span class="fd-ai-lb">{t('视频')}<small>{P.ai.caps.mode === 'image' ? t('作为首帧 / 尾帧 / 参考图') : t('作为提示词')}</small></span>
+              <span class="fd-ai-lb">{t('视频')}</span>
             </button>
           {/if}
           {#if P.ai.caps.image}
             <button type="button" class="fd-ai-opt" onclick={() => P.ai.pick('image')}>
               <span class="fd-ai-ic">{@html glyph('image')}</span>
-              <span class="fd-ai-lb">{t('图像')}<small>{P.ai.caps.mode === 'image' ? t('作为改图素材') : t('作为提示词')}</small></span>
+              <span class="fd-ai-lb">{t('图像')}</span>
             </button>
           {/if}
           {#if P.ai.caps.audio}
             <button type="button" class="fd-ai-opt" onclick={() => P.ai.pick('audio')}>
               <span class="fd-ai-ic">{@html glyph('audio')}</span>
-              <span class="fd-ai-lb">{t('配音')}<small>{t('作为朗读文本')}</small></span>
+              <span class="fd-ai-lb">{t('配音')}</span>
             </button>
           {/if}
           {#if P.ai.caps.music}
             <button type="button" class="fd-ai-opt" onclick={() => P.ai.pick('music')}>
               <span class="fd-ai-ic">{@html glyph('music')}</span>
-              <span class="fd-ai-lb">{t('音乐')}<small>{t('作为描述')}</small></span>
+              <span class="fd-ai-lb">{t('音乐')}</span>
             </button>
           {/if}
         {:else if P.ai.view === 'video'}
-          <h3><button type="button" class="fd-ai-back" aria-label={t('返回')} onclick={() => (P.ai.view = 'studio')}>{@html ln('back', 16, 1.9)}</button>{t('这张图用作')}</h3>
-          <button type="button" class="fd-ai-opt" onclick={() => P.ai.pickVideoSlot('first')}><span class="fd-ai-ic">{@html glyph('first')}</span><span class="fd-ai-lb">{t('首帧素材')}<small>{t('视频从这张图开始')}</small></span></button>
-          <button type="button" class="fd-ai-opt" onclick={() => P.ai.pickVideoSlot('last')}><span class="fd-ai-ic">{@html glyph('last')}</span><span class="fd-ai-lb">{t('尾帧素材')}<small>{t('视频结束于这张图')}</small></span></button>
-          <button type="button" class="fd-ai-opt" onclick={() => P.ai.pickVideoSlot('ref')}><span class="fd-ai-ic">{@html glyph('ref')}</span><span class="fd-ai-lb">{t('参考图')}<small>{t('带入主体 / 风格')}</small></span></button>
+          <h3><button type="button" class="fd-ai-back" aria-label={t('返回')} onclick={() => (P.ai.view = 'studio')}>{@html ln('back', 16, 1.9)}</button>{t('此图像用作')}</h3>
+          <button type="button" class="fd-ai-opt" onclick={() => P.ai.pickVideoSlot('first')}><span class="fd-ai-ic">{@html glyph('first')}</span><span class="fd-ai-lb">{t('首帧素材')}</span></button>
+          <button type="button" class="fd-ai-opt" onclick={() => P.ai.pickVideoSlot('last')}><span class="fd-ai-ic">{@html glyph('last')}</span><span class="fd-ai-lb">{t('尾帧素材')}</span></button>
+          <button type="button" class="fd-ai-opt" onclick={() => P.ai.pickVideoSlot('ref')}><span class="fd-ai-ic">{@html glyph('ref')}</span><span class="fd-ai-lb">{t('参考图')}</span></button>
         {:else if P.ai.view === 'chat' && P.ai.chat}
           <h3><button type="button" class="fd-ai-back" aria-label={t('返回')} onclick={() => P.ai.chatBack()}>{@html ln('back', 16, 1.9)}</button>{t('发送到 {name} · 选择对话', { name: AI_NAMES[P.ai.chat.target] })}</h3>
           <div class="fd-ai-search">
@@ -243,7 +243,7 @@
           </div>
           <button type="button" class="fd-ai-opt" onclick={() => P.ai.pickChat('new')}>
             <span class="fd-ai-ic">{@html glyph('plus')}</span>
-            <span class="fd-ai-lb">{t('新对话')}<small>{t('开一个新对话，附件挂进输入栏')}</small></span>
+            <span class="fd-ai-lb">{t('新对话')}</span>
           </button>
           <div class="fd-ai-list">
             {#each P.ai.filtered as s (s.id)}
@@ -254,7 +254,7 @@
                 {#if s.mtime}<span class="fd-ai-time">{relTime(s.mtime)}</span>{/if}
               </button>
             {:else}
-              <div class="fd-ai-empty">{P.ai.chat.loading ? t('加载中…') : P.ai.chat.q ? t('没有匹配的对话') : t('还没有历史对话')}</div>
+              <div class="fd-ai-empty">{P.ai.chat.loading ? t('加载中…') : P.ai.chat.q ? t('没有匹配的对话') : t('暂无历史对话')}</div>
             {/each}
           </div>
         {/if}

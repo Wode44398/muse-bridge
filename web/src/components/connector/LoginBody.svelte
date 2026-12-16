@@ -48,26 +48,26 @@
     </span>
   {/if}
 </div>
-{#if !c.verified && !c.manual}<p class="ca-note">{t('名字由客户端自己填写，无法核实。')}</p>{/if}
+{#if !c.verified && !c.manual}<p class="ca-note">{t('名称由客户端自行提供，无法核实。')}</p>{/if}
 
 {#if c.redirectHost}
   <p class="ca-line">{t('授权后返回')} <span class="ca-mono sel-text">{c.redirectHost}</span></p>
 {/if}
 {#if c.bind}
-  <p class="ca-note warn">{t('首次授权：允许后跳回地址固定为 {host}，以后只认这一个。', { host: c.redirectHost || '—' })}</p>
+  <p class="ca-note warn">{t('首次授权：允许后，返回地址将固定为 {host}，此后不接受其他地址。', { host: c.redirectHost || '—' })}</p>
 {/if}
 {#if c.loopbackOnly}
-  <p class="ca-note warn">{t('授权后回到本机上的程序：任何本地程序都能占用这种地址，只在自己刚发起连接时允许。')}</p>
+  <p class="ca-note warn">{t('授权后将返回本机程序。任何本地程序均可占用此类地址，请仅在本人刚发起连接时允许。')}</p>
 {/if}
 
 <div class="ca-perms">
   <div class="ca-perm">
-    <span class="ca-perm-tx"><span class="ca-perm-t">{t('bridge 操作')}</span><span class="ca-perm-d">{t('查手册、读会话、派活给 Claude、记忆与定时任务')}</span></span>
+    <span class="ca-perm-tx"><span class="ca-perm-t">{t('Bridge 操作')}</span><span class="ca-perm-d">{t('查阅手册、读取会话、向 Claude 分派任务、记忆与定时任务')}</span></span>
     <svg class="ca-perm-ck" viewBox="0 0 12 10" width="12" height="10" aria-hidden="true"><path d="M1 5.2 4.4 8.6 11 1.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
   </div>
   {#if wantsFull}
     <div class="ca-perm">
-      <span class="ca-perm-tx"><span class="ca-perm-t">{t('完全访问')}</span><span class="ca-perm-d">{item.fullAllowed ? t('服务器上的文件与命令、你的电脑、手机') : t('这个账号只能授予 bridge 操作')}</span></span>
+      <span class="ca-perm-tx"><span class="ca-perm-t">{t('完全访问')}</span><span class="ca-perm-d">{item.fullAllowed ? t('服务器上的文件与命令、你的电脑、手机') : t('当前账号仅可授予 Bridge 操作')}</span></span>
       {#if item.fullAllowed}
         <button type="button" class="ca-sw" class:on={full} role="switch" aria-checked={full} aria-label={t('完全访问')} onclick={() => (full = !full)}><span></span></button>
       {/if}

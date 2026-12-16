@@ -117,7 +117,7 @@ export function registerDispatchRoutes(router, { identify }) {
   hookPolicyBus();
   const guard = (req, res) => {
     const who = identify(req);
-    if (!who || who.kind === 'none' || who.kind === 'share') { json(res, 401, { error: '没有登录' }); return null; }
+    if (!who || who.kind === 'none' || who.kind === 'share') { json(res, 401, { error: '未登录' }); return null; }
     return contextFor(who);
   };
   // write：快照访客一律 403（同 POST /api/claude/settings）；admin：只有服务器管理员（图谱数据主机级）
@@ -126,7 +126,7 @@ export function registerDispatchRoutes(router, { identify }) {
     const ctx = guard(req, res);
     if (!ctx) return;
     if (write && ctx.snap) return json(res, 403, { error: '快照访客不能修改子 agent 调用策略' });
-    if (admin && !canImportChart(ctx)) return json(res, 403, { error: '只有服务器管理员能管理性价比图数据' });
+    if (admin && !canImportChart(ctx)) return json(res, 403, { error: '仅服务器管理员可管理性价比图数据' });
     let b;
     try {
       const raw = await readBody(req, limit);
@@ -134,7 +134,7 @@ export function registerDispatchRoutes(router, { identify }) {
       if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Error('not an object');
     } catch (e) {
       return e?.message === 'body too large'
-        ? json(res, 413, { error: admin ? '文件太大：性价比图上限 12MB' : `请求内容太大（上限 ${Math.round(limit / KB)} KB）` })
+        ? json(res, 413, { error: admin ? '文件太大：性价比图上限 12MB' : `请求内容过大（上限 ${Math.round(limit / KB)} KB）` })
         : json(res, 400, { error: '请求内容不是合法的 JSON 对象' });
     }
     try { json(res, 200, { ok: true, ...(await fn(ctx, b, policyScope(b.scope))) }); }

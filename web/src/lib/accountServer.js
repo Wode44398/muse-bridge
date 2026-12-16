@@ -13,7 +13,7 @@ export function currentServer() {
     if (p) return { id: p.id, name: p.name, host: hostLabel(p.base) || p.name, color: p.color };
   }
   try {
-    if (LOOPBACK.test(location.hostname)) return { id: '', name: t('这台电脑'), host: location.host, color: '' };
+    if (LOOPBACK.test(location.hostname)) return { id: '', name: t('此电脑'), host: location.host, color: '' };
     return { id: '', name: hostLabel(location.origin), host: location.host, color: '' };
   } catch { return { id: '', name: '', host: '', color: '' }; }
 }

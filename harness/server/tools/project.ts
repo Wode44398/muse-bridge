@@ -41,7 +41,7 @@ function memoryReadTool(): Tool {
         return t === null ? fail("not found", `The project memory has no note "${name}". Call again without name to list the notes.`) : text(`project memory: ${name}`, t || "(this note is empty)");
       }
       const list = memoryList(pid);
-      if (!list.length) return text("project memory: empty", "The project memory is empty so far.", "项目记忆还是空的");
+      if (!list.length) return text("project memory: empty", "The project memory is empty so far.", "暂无项目记忆");
       const idx = memoryRead(pid, MEMORY_INDEX);
       return text(
         "project memory: index",
@@ -103,7 +103,7 @@ function memoryDeleteTool(effect: ToolEffect): Tool {
       const r = await memoryWrite(pid, name, null);
       if (!r.ok) return fail("not deleted", `Not deleted: ${r.error}`);
       noteListChanged("sessions");
-      return text(`project memory: deleted ${name}`, `Deleted "${name}".` + (name !== MEMORY_INDEX ? ` Remove its line from ${MEMORY_INDEX} too.` : ""), `已删掉「${name}」`);
+      return text(`project memory: deleted ${name}`, `Deleted "${name}".` + (name !== MEMORY_INDEX ? ` Remove its line from ${MEMORY_INDEX} too.` : ""), `已删除「${name}」`);
     },
   };
 }

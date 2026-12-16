@@ -104,7 +104,7 @@ test('签票：成员签不了主机专用插件的票、签不了设置页的�
   // 解不出身份（账号库里已经没有这个成员）：签出来也是张废票，直接 403
   const g = await post({ 'x-test': 'ghost' }, { id: 'shared' });
   assert.equal(g.status, 403);
-  assert.match((await g.json()).error, /打不开这个插件的页面/);
+  assert.match((await g.json()).error, /无法打开此插件的页面/);
 });
 
 test('票据：只在本插件自己的 /api/plugin/<id>/ 下认；别的插件、别的路径、过期都不认', async () => {

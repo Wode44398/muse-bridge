@@ -21,12 +21,12 @@
     const ok = roles.filter((r) => roleOk(page, r, model).ok);
     return roles.length === 1 || ok.length === 1 ? ok[0] || roles[0] : '';
   }
-  const audio = $derived(role === 'audio');
+  const audio = $derived(roleAccepts(role) === 'audio');   // 参考音频、改这首
   function reason(st) {
     if (st.reason === 'full') return t('最多 {n} 张', { n: st.max });
-    if (st.reason === 'refMix') return t('已有参考图时不能用首尾帧');
-    if (st.reason === 'frameMix') return t('已有首尾帧时不能用参考图');
-    return t('当前模型不接收');
+    if (st.reason === 'refMix') return t('已添加参考图，无法使用首尾帧');
+    if (st.reason === 'frameMix') return t('已添加首尾帧，无法使用参考图');
+    return t('当前模型不支持');
   }
 
   // 作品格子：能当这个角色的作品（图像角色看图像墙，视频看视频墙，音频看配音 + 音乐墙），再补上素材架里已有的
@@ -39,6 +39,7 @@
     const all = [...(WALLS[want] || []).flatMap((p) => studio.walls?.[p]?.items || []), ...(studio.assets || [])];
     for (const a of all) {
       if (!a?.id || seen.has(a.id) || payloadKind(assetPayload(a)) !== want) continue;
+      if (role === 'song' && a.kind !== 'music') continue;   // 改这首：配音是人声，上游只收纯器乐（或带签名的歌）
       seen.add(a.id); out.push(a);
       if (out.length >= 90) break;
     }
@@ -49,7 +50,7 @@
     if (layout.compact) step = 'works';
     else onworks?.(role);
   }
-  const title = $derived(step === 'works' ? t('选一张当{role}', { role: roleName(role) })
+  const title = $derived(step === 'works' ? t('选择一张作为{role}', { role: roleName(role) })
     : role ? (audio ? t('添加音频') : role === 'video' ? t('添加视频') : t('添加图片')) : t('添加素材'));
 </script>
 
@@ -76,9 +77,9 @@
         {/each}
       </div>
     {:else}
-      <p class="op-none">{loadingWorks ? t('正在加载作品') : t('还没有能用的作品')}</p>
+      <p class="op-none">{loadingWorks ? t('正在加载作品…') : t('暂无可用作品')}</p>
     {/if}
-    <button class="op-back" onclick={() => (step = '')}>{@html icon('back')}{t('换个来源')}</button>
+    <button class="op-back" onclick={() => (step = '')}>{@html icon('back')}{t('其他来源')}</button>
   {:else}
     <div>
       <button class="op" onclick={fromWorks}>
@@ -91,7 +92,7 @@
       </button>
       <button class="op" onclick={() => ondevice?.(role)}>
         <span class="op-ic">{@html icon('device')}</span>
-        <span class="op-tx"><b>{t('这台设备')}</b></span>
+        <span class="op-tx"><b>{t('此设备')}</b></span>
       </button>
     </div>
     {#if okRoles.length > 1}<button class="op-back" onclick={() => (role = '')}>{@html icon('back')}{roleName(role)}</button>{/if}

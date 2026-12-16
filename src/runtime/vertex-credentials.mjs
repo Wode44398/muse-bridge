@@ -39,10 +39,10 @@ export function parseVertexCredentials(text) {
   let j;
   try { j = JSON.parse(String(text || '').replace(/^﻿/, '').trim()); } catch { return { error: '不是有效的 JSON' }; }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { error: '不是有效的 JSON' };
-  if (j.installed || j.web) return { error: '这是 OAuth 客户端 ID 文件，不是凭据：请下载服务账号密钥，或上传 gcloud 生成的 application_default_credentials.json' };
+  if (j.installed || j.web) return { error: '此为 OAuth 客户端 ID 文件，不是凭据。请下载服务账号密钥，或上传 gcloud 生成的 application_default_credentials.json。' };
   const check = KINDS[j.type];
-  if (!check) return { error: '认不出的凭据类型' };
-  if (!check(j)) return { error: '凭据缺少必要字段（文件可能不完整）' };
+  if (!check) return { error: '无法识别的凭据类型' };
+  if (!check(j)) return { error: '凭据缺少必要字段，文件可能不完整' };
   return { creds: j };
 }
 

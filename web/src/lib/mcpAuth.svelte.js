@@ -127,7 +127,7 @@ export async function confirmAuth(sid, server) {
   try {
     const v = await api.post('/api/mcp-oauth/confirm', { flow: f.id });
     absorb(sid, server, v);
-    if (v && v.status === 'waiting') put(sid, server, { error: t('还没连上。请在授权页完成授权后再试。') });
+    if (v && v.status === 'waiting') put(sid, server, { error: t('尚未连接。请在授权页面完成授权后重试。') });
   } catch (e) { put(sid, server, { busy: false, error: errOf(e, t('授权失败')) }); }
 }
 

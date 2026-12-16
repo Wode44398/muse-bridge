@@ -164,9 +164,9 @@ export function registerSettingsRoutes(app: express.Express): void {
   // 编辑器用：一个服务的完整记录（型号能力、协议、鉴权；key 只给尾 4 位）
   app.get("/api/custom-providers/:id", (req, res) => {
     if (!customProvidersAllowed(res)) return;
-    if (isSharedProvider(req.params.id)) return void res.status(403).json({ error: "这是管理员共享的服务，只有管理员能修改" });
+    if (isSharedProvider(req.params.id)) return void res.status(403).json({ error: "此服务由管理员共享，仅管理员可修改" });
     const p = isCustomProviderId(req.params.id) ? getCustomProvider(req.params.id) : undefined;
-    if (!p) return void res.status(404).json({ error: "这个自定义服务不存在（可能已被删除）" });
+    if (!p) return void res.status(404).json({ error: "此自定义模型服务不存在，可能已被删除" });
     res.json(customProviderView(p));
   });
 
@@ -247,7 +247,7 @@ export function registerConfigWriteRoute(app: express.Express, KNOWN_TOOLS: Read
       // P5（X24）：新写进来的权限规则先自查——写法不对、工具名不存在、模式为空的规则永远不会生效
       const problems = ruleProblems(req.body?.permissionRules, KNOWN_TOOLS, getConfig().permissionRules);
       if (problems.length) {
-        res.status(400).json({ error: `权限规则有误：${problems.join("；")}` });
+        res.status(400).json({ error: `权限规则无效：${problems.join("；")}` });
         return;
       }
       const cfg = setConfig(req.body as ConfigPatch);

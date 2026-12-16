@@ -159,7 +159,7 @@
 
 <div class="vmsg sq" class:on={state !== 'rest'} class:failed bind:this={root} role="group" aria-label={t('语音消息 {d}', { d: fmtTime(ms) })}>
   <button type="button" class="vplay" class:playing={state === 'play'} aria-label={state === 'play' ? t('暂停') : t('播放')}
-    title={failed ? t('这条语音的文件不在了') : state === 'play' ? t('暂停') : t('播放')} onclick={toggle}>
+    title={failed ? t('此语音文件已不可用') : state === 'play' ? t('暂停') : t('播放')} onclick={toggle}>
     <svg viewBox="0 0 20 20" aria-hidden="true"><path /></svg>
   </button>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

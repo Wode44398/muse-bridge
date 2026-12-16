@@ -55,7 +55,7 @@
 
 <div class="pal" {id} role="listbox" aria-label={t("斜杠命令")} bind:this={list} in:pop|global={{ from: 0.97 }} out:fade|global={{ duration: 120 }}>
   {#if !items.length}
-    <p class="empty">{t("没有对得上的命令或技能——照普通消息发出")}</p>
+    <p class="empty">{t("没有匹配的命令或技能，将作为普通消息发送。")}</p>
   {/if}
   {#each items as item, i (keyOf(item))}
     <button

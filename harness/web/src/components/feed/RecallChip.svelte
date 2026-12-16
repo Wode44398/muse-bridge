@@ -7,7 +7,6 @@
   import { haptic } from "../../lib/touch.ts";
   import Icon from "../ui/Icon.svelte";
   import MenuItem from "../ui/MenuItem.svelte";
-  import MenuLabel from "../ui/MenuLabel.svelte";
   import MenuSep from "../ui/MenuSep.svelte";
   import Popover from "../ui/Popover.svelte";
   import { usePane } from "../../lib/pane.ts";
@@ -57,7 +56,7 @@
   class="recall"
   class:open
   aria-expanded={open}
-  aria-label={t("这一轮自动召回了 {n} 条记忆与项目知识", { n: items.length })}
+  aria-label={t("本轮自动召回 {n} 条记忆与项目知识", { n: items.length })}
   onclick={toggle}
 >
   <Icon name="memory" size={12} />
@@ -65,8 +64,7 @@
 </button>
 
 {#if open}
-  <Popover anchor={btn} onclose={() => (open = false)} prefer="down" align="end" role="dialog" label={t("这一轮的自动召回")} minWidth={240} maxWidth={340}>
-    <MenuLabel text={t("开跑时自动找来给模型参考的")} aside={t("只露标题")} />
+  <Popover anchor={btn} onclose={() => (open = false)} prefer="down" align="end" role="dialog" label={t("本轮自动召回")} minWidth={240} maxWidth={340}>
     <ul class="rl">
       {#each items as r (r.id)}
         <li class="ri">
@@ -121,7 +119,7 @@
   }
   .rl {
     margin: 0;
-    padding: 0 4px 6px;
+    padding: 6px 4px;
     list-style: none;
     max-height: min(50vh, 360px);
     overflow-y: auto;

@@ -87,7 +87,7 @@
     <button class="r" type="button" onclick={() => patchAgySettings({ defaultProjectId: '' }, 'defaults')}>
       <span class="r-main">
         <span class="r-tx">
-          <span>{t('不指定（新建对话不进文件夹）')}</span>
+          <span>{t('不指定（新对话不归入项目）')}</span>
         </span>
         {#if !cfg.defaultProjectId}{@render check()}{/if}
       </span>
@@ -176,8 +176,7 @@
 
 {#if pickingExtraDir}
   <ProjectPicker
-    title={t('添加附加工作目录')}
-    hint={t('把文件夹拖进底栏，授权给 Antigravity 新会话访问')}
+    title={t('添加附加工作目录')}
     preferPath={cfg.defaultCwd || ''}
     onPick={async (dir) => {
       pickingExtraDir = false;

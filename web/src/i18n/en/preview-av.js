@@ -9,7 +9,7 @@ export default {
   '循环播放': 'Loop',
   '画中画': 'Picture in picture',
   '无法进入画中画': 'Couldn’t enter picture in picture',
-  '正在画中画中播放': 'Playing in picture in picture',
+  '正在以画中画模式播放': 'Playing in picture-in-picture mode',
   '显示已播放时间': 'Show elapsed time',
   '显示剩余时间': 'Show remaining time',
   '显示总时长': 'Show total duration',

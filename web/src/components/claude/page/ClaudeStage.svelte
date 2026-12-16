@@ -85,6 +85,8 @@
   <div class="scroll" bind:this={pc.scrollEl} use:touchGuard onscroll={onScroll} onwheel={onWheel} ontouchstart={onTouchStart} ontouchend={onTouchEnd} ontouchcancel={onTouchEnd}>
     <div class="scroll-fade-strip-top" aria-hidden="true"></div>
     <Thread />
+    <!-- 跟底余量：贴底时下面变矮先由它垫住、再慢慢收回（高度由 lib/claudePage/follow.js 写），平时高 0 -->
+    <div class="follow-slack" aria-hidden="true" bind:this={pc.slackEl}></div>
     <div class="scroll-fade-strip-bottom" aria-hidden="true"></div>
   </div>
   <div class="composer-wrap" data-pet-zone data-pet-host bind:this={pc.composerWrapEl}>

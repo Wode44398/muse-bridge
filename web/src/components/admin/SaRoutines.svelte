@@ -39,13 +39,13 @@
   {#if loading}
     <div class="sa-empty">{t('加载中…')}</div>
   {:else if !list.length}
-    <div class="sa-empty">{t('无定时任务')}</div>
+    <div class="sa-empty">{t('暂无定时任务')}</div>
   {:else}
-    <div class="sa-thead rcols"><span>{t('名称')}</span><span>{t('频率')}</span><span>{t('下次运行')}</span><span>{t('上次')}</span><span>{t('状态')}</span><span>{t('提示词')}</span></div>
+    <div class="sa-thead rcols"><span>{t('名称')}</span><span>{t('频率')}</span><span>{t('下次运行')}</span><span>{t('上次运行')}</span><span>{t('状态')}</span><span>{t('提示词')}</span></div>
     {#each list as r (r.id || r.name)}
       <div class="sa-tr rcols">
         <span class="sa-hrow" style="gap:7px;min-width:0">
-          <b class="sa-trunc">{r.name || t('(未命名)')}</b>
+          <b class="sa-trunc">{r.name || t('未命名')}</b>
           {#if r.enabled === false}<span class="sa-badge gray">{tc('开关', '停用')}</span>{/if}
         </span>
         <span class="sa-mut">{schedText(r.schedule)}</span>
@@ -54,7 +54,7 @@
         <span>
           {#if r.lastStatus === 'running'}<span class="sa-badge amber"><span class="sa-live"></span>{t('运行中')}</span>
           {:else if r.lastStatus === 'ok'}<span class="sa-badge green">{t('成功')}</span>
-          {:else if r.lastStatus === 'error'}<span class="sa-badge red">{t('出错')}</span>
+          {:else if r.lastStatus === 'error'}<span class="sa-badge red">{t('失败')}</span>
           {:else}<span class="sa-badge gray">—</span>{/if}
         </span>
         <!-- hidden：成员没允许管理员看内容（S2-7），只给名字、时间、状态 -->
@@ -64,7 +64,6 @@
     <div style="height:8px"></div>
   {/if}
 </div>
-<div class="sa-foot">{t('调度器只在生产实例跑（30s tick，GMT+8 预设频率）；宕机错过的触发顺延不补跑。编辑路由请到该用户自己的「定时触发」页。')}</div>
 
 <style>
   .rcols { grid-template-columns: minmax(110px, 1fr) 92px 110px 70px 84px minmax(140px, 1.3fr); }

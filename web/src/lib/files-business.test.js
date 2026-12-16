@@ -54,7 +54,7 @@ test('routes a file into the selected chat through adapters', async () => {
     ['load', 'old-session'],
     ['attach', 'notes.md'],
     ['navigate', 'claude'],
-    ['toast', '已加到对话输入，去问它吧'],
+    ['toast', '已添加到输入框'],
   ]);
 });
 

@@ -14,12 +14,12 @@ import { codexGenKey } from '../agents/codex/gen.mjs';
 export async function deleteCodexThread(ctx, sessionId) {
   const id = String(sessionId || '');
   // 先核归属：只删 sidecar 再按本机账号删线程的话，成员按 id 就能删掉别人（含桌面版）的线程
-  if (!ownsThread(ctx, id)) return { ok: false, status: 404, code: 'not_found', error: '没有这个会话' };
+  if (!ownsThread(ctx, id)) return { ok: false, status: 404, code: 'not_found', error: '会话不存在' };
   // 在跑的会话先停再删：不然台账先清了、那一轮跑完又把 sidecar 写回来，留下一个删不掉也读不了的条目
   const running = findGenBySession(codexGenKey(ctx.key), id);
   if (running && !running.done) return { ok: false, status: 409, code: 'busy', error: '这个会话还在跑，先停下再删' };
   const route = pool.serverForThread(ctx, { accountId: threadAccount(id) });
-  if (!codexHist.removeConversation(id, ctx.codexHist)) return { ok: false, status: 400, code: 'failed', error: '没能删掉这个会话的记录' };
+  if (!codexHist.removeConversation(id, ctx.codexHist)) return { ok: false, status: 400, code: 'failed', error: '无法删除该会话的记录' };
   forgetThread(id);
   forgetOwner(id);
   let codexDeleted = false;

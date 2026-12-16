@@ -83,7 +83,7 @@ test('launch：拿到 turn（带 mode / cwd），工具清单只收内置工具�
   assert.equal(seen.owner.kind, 'admin');
   assert.match((await CM.resolveModeTurn(HOST, { shape: 'mode:' + id + '/huge' })).error.message, /超过上限/);
   const boom = await CM.resolveModeTurn(HOST, { shape: 'mode:' + id + '/boom' });
-  assert.equal(boom.error.title, '运行模式没能准备好');
+  assert.equal(boom.error.title, '运行模式准备失败');
   assert.match(boom.error.message, /读不到记忆/);
   // 普通请求、项目对话：不是运行模式
   assert.equal(await CM.resolveModeTurn(HOST, { shape: 'project' }), null);
@@ -182,6 +182,13 @@ test('cleanQueryOptions：自定义提示词、工具清单、只留给的 MCP�
   const none = CM.cleanQueryOptions(base, { systemPrompt: '' });
   assert.deepEqual(none.tools, []);
   assert.equal('allowedTools' in none, false);
+  // 没给命令行工具：关掉 PowerShell 工具开关，环境信息的 Shell 行不再写「Bash tool also available」
+  assert.equal(o.env.CLAUDE_CODE_USE_POWERSHELL_TOOL, '0');
+  assert.equal(none.env.CLAUDE_CODE_USE_POWERSHELL_TOOL, '0');
+  for (const t of ['Bash', 'PowerShell']) {
+    const sh = CM.cleanQueryOptions(base, { systemPrompt: '', tools: [t] });
+    assert.equal('CLAUDE_CODE_USE_POWERSHELL_TOOL' in sh.env, false, t + ' 给了就不动 CLI 的默认');
+  }
 });
 
 test('ctx.chat.run({ clean, fresh })：提示词只有 prompt、工具清单传到执行器、不续写不记会话', async () => {

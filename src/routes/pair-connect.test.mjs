@@ -232,7 +232,7 @@ test('撤销过期后的提示按出示方区分：管理员去控制台吊销�
   const { post } = makeApp();
   const u = await post('/api/pair/connect/revoke', { id: 'gone' }, { 'x-test-id': 'user:fay' });
   assert.equal(u.code, 409);
-  assert.match(u.body.error, /改一次密码/);
+  assert.match(u.body.error, /修改密码/);
   const a = await post('/api/pair/connect/revoke', { id: 'gone' }, { 'x-test-id': 'admin' });
   assert.match(a.body.error, /管理员登录/);
 });

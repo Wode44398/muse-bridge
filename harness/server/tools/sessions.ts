@@ -149,7 +149,7 @@ async function start(ctx: ToolContext, sid: string, a: SpawnArgs): Promise<ToolR
   return {
     ok: true,
     summary: `started session: ${r.title}`,
-    outcome: isBridgeSide(r.agent) ? `已开出 ${agentLabel(r.agent)} 会话「${r.title}」` : `已开出子会话「${r.title}」`,
+    outcome: isBridgeSide(r.agent) ? `已开出 ${agentLabel(r.agent)} 会话「${r.title}」` : `已创建子会话「${r.title}」`,
     content: [{ t: "text", text: startedText(r) }],
     meta: { family: { child: r.id, title: r.title, name: r.name, agent: r.agent } },
     events: [linkEvent(ctx, sid, r)],
@@ -164,15 +164,15 @@ async function askUser(ctx: ToolContext, a: SpawnArgs, initiation: string, tldr:
       initiation === "offer"
         ? {
             header: "新会话",
-            question: `为「${a.title}」新建会话，还是就在这里处理？`,
+            question: `为「${a.title}」新建会话，还是在当前会话中处理？`,
             multiSelect: false,
             options: [
               { label: "新会话", description: "另开一个会话去做，这里接着聊别的" },
-              { label: "在这里做", description: "就在当前会话里做" },
+              { label: "在此处理", description: "在当前会话中处理" },
             ],
           }
         : {
-            header: "建议的任务",
+            header: "建议任务",
             question: `建议另开一个会话做「${a.title}」${tldr ? `：${tldr}` : ""}`,
             multiSelect: false,
             options: [
@@ -201,9 +201,9 @@ async function askFirst(ctx: ToolContext, sid: string, what: string, detail?: st
 // 开会话前过「先问我」（asked = 这一次已经弹过档位的卡、用户点了开：不再问第二遍）
 async function startGated(ctx: ToolContext, sid: string, a: SpawnArgs, asked = false): Promise<ToolRunResult> {
   if (!asked) {
-    // 卡上写明对象（哪一家、标题；同家不带家名），「允许」那一项的说明放任务开头（同 Claude 那边的同一张卡：「新开 Codex 会话「标题」」）
+    // 卡上写明对象（哪一家、标题；同家不带家名），「允许」那一项的说明放任务开头（同 Claude 那边的同一张卡：「新建 Codex 会话「标题」」）
     const fam = isBridgeSide(a.agent) ? ` ${agentLabel(a.agent)} ` : "";
-    const g = await askFirst(ctx, sid, `新开${fam}会话「${a.title}」`, askFirstDetail(a.prompt, ASK_START_PREFIX));
+    const g = await askFirst(ctx, sid, `新建${fam}会话「${a.title}」`, askFirstDetail(a.prompt, ASK_START_PREFIX));
     if (g && !g.go) return { ...ok("not started", ASK_FIRST_DECLINED(g.why, `starting the session "${a.title}"`)), meta: { family: { declined: true, askFirst: true, answer: g.why ?? "" } } };
   }
   return start(ctx, sid, a);
@@ -276,7 +276,7 @@ export const startSessionTool: Tool = {
     if (ans.go) return startGated(ctx, sid, a, true);
     const meta = { family: { declined: true, initiation: a.initiation, answer: ans.why ?? "" } };
     if (a.initiation === "offer") {
-      if (ans.why === "在这里做") return { ...ok("kept here", 'The user chose "Do it here": do this task in this session now.'), meta };
+      if (ans.why === "在此处理") return { ...ok("kept here", 'The user chose "Do it here": do this task in this session now.'), meta };
       return { ...ok("not answered", `The user did not answer the card (${ans.why ?? "no answer"}). Do not start a session and do not start the task either: say in one sentence that it is waiting for their decision, then end your turn. If they later ask for it, call StartSession again with initiation "user_asked".`), meta };
     }
     return { ...ok("not started", `The user did not start it (${ans.why || "no answer"}). Carry on with your current work; do not propose it again.`), meta };
@@ -388,7 +388,7 @@ export const readSessionTool: Tool = {
       return {
         ok: true,
         summary: `read session: ${label}`,
-        outcome: r.text ? `${r.text.length} 字` : "还没有回复",
+        outcome: r.text ? `${r.text.length} 字` : "暂无回复",
         content: [{ t: "text", text: r.text ? `Latest reply of session ${r.target}:\n\n${r.text}` : "That session has no reply yet (it may have just started)." }],
         meta: { family: { target: r.target } },
         // 别的会话写的东西（可能读过网页）：按外部内容算，Remember 先存成待确认
@@ -642,7 +642,7 @@ export const manageSessionTool: Tool = {
     const title = r.title || to;
     if (action === "info") return outcomeResult(r, `session info: ${title}`, "已读取会话信息");
     const done: Record<string, string> = {
-      rename: "已改名", archive: "已归档", unarchive: "已取消归档", delete: "已删除", compact: "已压缩上下文",
+      rename: "已重命名", archive: "已归档", unarchive: "已取消归档", delete: "已删除", compact: "已压缩上下文",
       fork: "已分叉出新会话", rewind: "已回退对话", answer: "已代为回答",
     };
     return outcomeResult(r, `${action}: ${title}`, `${done[action] ?? `已执行 ${action}`} · ${zhOf(r.agent)}「${title}」`);
@@ -680,7 +680,7 @@ export const markResolvedTool: Tool = {
     return {
       ok: true,
       summary: `${value ? "resolved" : "reopened"}: ${t.title}`,
-      outcome: value ? `已把「${t.title}」标为已解决` : `已重新打开「${t.title}」`,
+      outcome: value ? `已将「${t.title}」标记为已解决` : `已重新打开「${t.title}」`,
       content: [{ t: "text", text: value ? `Marked "${t.title}" resolved; the project overview lists it under Resolved.` : `Reopened "${t.title}".` }],
       meta: { family: { target: t.id } },
     };

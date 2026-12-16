@@ -22,59 +22,59 @@ export const STUDIO_KINDS = Object.freeze(['image', 'video', 'speech', 'music'])
 export const STUDIO_KIND_LABEL = Object.freeze({ image: '图像', video: '视频', speech: '配音', music: '音乐' });
 
 export const STUDIO_SETTING_GROUPS = Object.freeze([
-  { id: 'defaults', label: '默认模型', foot: '创作页打开时选中的模型，也是 Claude 的媒体工具没指定模型时用的。成员可以在自己的设置里另选。' },
-  { id: 'storage', label: '存储', foot: '在 Media Studio 里生成的作品自动复制一份进工作空间，侧栏「文件」里直接能看到。' },
-  { id: 'agents', label: '允许的 agent', foot: '只管 agent 自己调用；你在 Media Studio 里手动生成不受影响。' },
-  { id: 'kinds', label: '允许的种类', foot: '对上面开着的 agent 都生效。成员还受「额度与注册」里的媒体开关和每日次数限制。' },
-  { id: 'safety', label: '内容安全过滤', foot: '对 Gemini 图像模型（Nano Banana）生效，跟 Google AI Studio 的安全设置是同一套。被拦下时报错里会写明。Google 对较新的模型默认不过滤。' },
+  { id: 'defaults', label: '默认模型', foot: '打开创作页时默认选中的模型，也用于 Claude 媒体工具未指定模型的情况。成员可在个人设置中另行选择。' },
+  { id: 'storage', label: '存储' },
+  { id: 'agents', label: '允许的 agent', foot: '仅限制 agent 主动调用，在 Media Studio 中手动生成不受影响。' },
+  { id: 'kinds', label: '允许的种类', foot: '对以上已开启的 agent 生效。成员另受「额度与注册」中的媒体开关与每日次数上限约束。' },
+  { id: 'safety', label: '内容安全过滤', foot: '适用于 Gemini 图像模型（Nano Banana），与 Google AI Studio 的安全设置一致。Google 对较新模型默认不过滤。' },
 ]);
 
 const SAFETY_OPTIONS = ['default', 'off', 'high', 'medium', 'low'];
-const SAFETY_LABELS = ['Google 默认', '不过滤', '只拦高风险', '拦中风险及以上', '拦低风险及以上'];
+const SAFETY_LABELS = ['Google 默认', '不过滤', '仅拦截高风险', '拦截中风险及以上', '拦截低风险及以上'];
 
 export const STUDIO_SETTINGS = Object.freeze([
   // —— 默认模型（主机给默认，个人可覆盖）——
   { key: 'defaults', group: 'defaults', type: 'defaults', default: Object.freeze({}), scope: 'both',
-    label: '默认模型', desc: '图像、视频、配音、音乐各选一个；不选就用内置默认' },
+    label: '默认模型' },
 
   // —— 存储 ——
   { key: 'autoSave', group: 'storage', type: 'bool', default: true, scope: 'both',
-    label: '自动存进工作空间', desc: '按「保存位置 / 种类 / 时间-描述」命名' },
+    label: '自动保存到工作空间', desc: '按「保存位置 / 种类 / 时间-描述」命名' },
   { key: 'saveDir', group: 'storage', type: 'text', default: 'Media Studio', scope: 'both', dependsOn: 'autoSave', max: 200,
-    label: '保存位置', desc: '相对你的工作空间根目录；留空就是根目录' },
+    label: '保存位置', desc: '相对于工作空间根目录，留空表示根目录。' },
 
   // —— 允许的 agent（以前叫「让别的 agent 生成媒体」，2026-11-04 从 vertexHost 迁来）——
   { key: 'claudeMedia', group: 'agents', type: 'bool', default: true, scope: 'host',
-    label: 'Claude', desc: '对话和定时任务里多出生成图片、视频、语音、音乐的工具' },
+    label: 'Claude' },
   { key: 'claudeProactive', group: 'agents', type: 'bool', default: true, scope: 'host', dependsOn: 'claudeMedia',
-    label: '需要素材时主动生成', desc: '做网页、文档时不等你开口就配图、配乐；关掉后只在你明确要求时生成' },
+    label: '需要素材时主动生成', desc: '制作网页、文档时自动配图、配乐。关闭后，仅在你明确要求时生成。' },
   { key: 'dimensioMedia', group: 'agents', type: 'bool', default: false, scope: 'host', agent: 'dimensio',
-    label: 'dimensio', desc: '经 bridge 的操作接口生成；图片和语音按权限档审批，视频和音乐每次先问你' },
+    label: 'dimensio', desc: '通过 Bridge 操作接口生成。图片与语音按权限模式审批，视频与音乐每次均需确认。' },
   { key: 'codexMedia', group: 'agents', type: 'bool', default: false, scope: 'host', agent: 'codex',
-    label: 'Codex', desc: '经 bridge 的操作接口生成；视频和音乐每次先问你' },
+    label: 'Codex', desc: '通过 Bridge 操作接口生成。视频与音乐每次均需确认。' },
   { key: 'agyMedia', group: 'agents', type: 'bool', default: true, scope: 'host', agent: 'agy',
-    label: 'Antigravity', desc: '对话里通过 Bridge 工具生成图片、视频、语音、音乐' },
+    label: 'Antigravity' },
   { key: 'apiMedia', group: 'agents', type: 'bool', default: true, scope: 'host',
-    label: '外部 agent', desc: '拿着「Agent 接入」里生成的密钥来调用的 agent 和脚本' },
+    label: '外部 agent', desc: '使用「Agent 接入」中生成的密钥调用的 agent 与脚本' },
 
   // —— 允许的种类（以前叫「agent 能生成什么」；顺序同创作页标签：图像 / 视频 / 配音 / 音乐）——
   { key: 'agentImage', group: 'kinds', type: 'bool', default: true, scope: 'host', label: '图像' },
-  { key: 'agentVideo', group: 'kinds', type: 'bool', default: true, scope: 'host', label: '视频', desc: '1–3 分钟一条，按秒计费，最贵' },
+  { key: 'agentVideo', group: 'kinds', type: 'bool', default: true, scope: 'host', label: '视频', desc: '单条 1–3 分钟，按秒计费，费用最高' },
   { key: 'agentVideoMaxRes', group: 'kinds', type: 'enum', default: '4k', scope: 'host', dependsOn: 'agentVideo',
     options: ['720p', '1080p', '4k'], optionLabels: ['720p', '1080p', '4K'],
-    label: '视频最高分辨率', desc: 'agent 要更高的会降到这一档' },
+    label: '视频最高分辨率' },
   { key: 'agentSpeech', group: 'kinds', type: 'bool', default: true, scope: 'host', label: '配音' },
-  { key: 'agentMusic', group: 'kinds', type: 'bool', default: true, scope: 'host', label: '音乐', desc: '约 1–2 分钟一首，按次计费' },
+  { key: 'agentMusic', group: 'kinds', type: 'bool', default: true, scope: 'host', label: '音乐', desc: '单首约 1–2 分钟，按次计费' },
 
   // —— 内容安全过滤（只发给 vertex / gemini 方言的 generateContent，即 Nano Banana；2026-11-04 从 vertexHost 迁来）——
   { key: 'safetyHarassment', group: 'safety', type: 'enum', default: 'default', scope: 'host', options: SAFETY_OPTIONS, optionLabels: SAFETY_LABELS,
-    label: '骚扰', desc: '辱骂、威胁、霸凌' },
+    label: '骚扰' },
   { key: 'safetyHate', group: 'safety', type: 'enum', default: 'default', scope: 'host', options: SAFETY_OPTIONS, optionLabels: SAFETY_LABELS,
-    label: '仇恨言论', desc: '针对群体的仇视与煽动' },
+    label: '仇恨言论' },
   { key: 'safetySexual', group: 'safety', type: 'enum', default: 'default', scope: 'host', options: SAFETY_OPTIONS, optionLabels: SAFETY_LABELS,
     label: '色情内容' },
   { key: 'safetyDangerous', group: 'safety', type: 'enum', default: 'default', scope: 'host', options: SAFETY_OPTIONS, optionLabels: SAFETY_LABELS,
-    label: '危险内容', desc: '教唆或协助危险、违法行为' },
+    label: '危险内容' },
 ]);
 
 export const STUDIO_SETTING_BY_KEY = Object.freeze(Object.fromEntries(STUDIO_SETTINGS.map((s) => [s.key, s])));

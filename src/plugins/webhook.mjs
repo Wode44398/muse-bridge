@@ -81,7 +81,7 @@ export function makeWebhookService(ctx, sendJson) {
       if (early) { sendJson(res, early[0], { error: early[1] }); return; }
       let body;
       try { body = req.method === 'GET' || req.method === 'HEAD' ? Buffer.alloc(0) : await readRaw(req, max); }
-      catch (e) { sendJson(res, e.status || 400, { error: e.status === 413 ? '请求体太大' : '读请求体失败' }); return; }
+      catch (e) { sendJson(res, e.status || 400, { error: e.status === 413 ? '请求体过大' : '读请求体失败' }); return; }
       if (v.hmac && v.hmac.secret) {
         const bad = verifyRequest(req, { hmac: v.hmac }, body);
         if (bad) { sendJson(res, bad[0], { error: bad[1] }); return; }

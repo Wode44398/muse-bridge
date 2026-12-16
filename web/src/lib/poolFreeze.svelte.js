@@ -1,7 +1,7 @@
 // 号池「冻结」的前端口径（Claude 订阅号池、Antigravity、Codex 三个号池共用）：时长选项、状态文案、走着的钟。
 // 服务端口径见 src/runtime/pool-freeze.mjs：账号视图带 { frozen, frozenAt, frozenUntil }，frozenUntil 0 = 直到手动解冻。
 // 到点解冻是服务端读的时候现算的，前端也按同一个钟现算：界面开着时到点就自己变回没冻结，不用等下一次拉列表。
-import { t, tc } from './i18n.js';
+import { t, tc, locale } from './i18n.js';
 
 /** 冻多久：ms 0 = 直到手动解冻。（「5 小时」「7 天」在别处是额度窗口的叫法，英文另有译法，这里用语境键） */
 export const FREEZE_CHOICES = () => [
@@ -37,12 +37,15 @@ const sameDay = (a, b) => { const x = new Date(a), y = new Date(b); return x.get
 export function thawText(until, now = freezeClock.now) {
   if (!until) return t('直到手动解冻');
   const d = until - now;
-  if (d <= 0) return t('马上解冻');
+  if (d <= 0) return t('即将解冻');
   if (d < 3600_000) return t('{n} 分钟后解冻', { n: Math.max(1, Math.ceil(d / 60000)) });
   if (sameDay(until, now)) return t('{time} 解冻', { time: hhmm(until) });
   if (sameDay(until, now + 86400_000)) return t('明天 {time} 解冻', { time: hhmm(until) });
-  const x = new Date(until);
-  return t('{month}月{day}日 {time} 解冻', { month: x.getMonth() + 1, day: x.getDate(), time: hhmm(until) });
+  // 日期与时刻交给 Intl 按界面语言排（中文「12月10日 09:00」，英文「Dec 10」「3:04 PM」），不手工拼月日
+  const loc = locale(), x = new Date(until);
+  const date = new Intl.DateTimeFormat(loc, { month: loc === 'en-US' ? 'short' : 'long', day: 'numeric' }).format(x);
+  const time = loc === 'en-US' ? new Intl.DateTimeFormat(loc, { hour: 'numeric', minute: '2-digit' }).format(x) : hhmm(until);
+  return t('{date} {time} 解冻', { date, time });
 }
 
 /** 短状态（列表行里用）：「已冻结 · 18:30 解冻」/「已冻结」。 */

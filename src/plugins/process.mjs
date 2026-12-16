@@ -162,7 +162,7 @@ export function makeProcessService(ctx) {
       let ok = false;
       try {
         ok = !!(await Promise.race([Promise.resolve().then(hc.check), new Promise((_, rej) => { const t = setTimeout(() => rej(new Error('检查超时')), hc.timeout); t.unref?.(); })]));
-        if (!ok) health.lastError = '检查没通过';
+        if (!ok) health.lastError = '检查未通过';
       } catch (e) { ok = false; health.lastError = String(e?.message || e).slice(0, 200); }
       finally { checking = false; }
       health.lastCheck = Date.now();

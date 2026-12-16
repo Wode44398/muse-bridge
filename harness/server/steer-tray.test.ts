@@ -98,12 +98,12 @@ test("U2 托盘归约：落地进托盘不进时间线、送达才挪进时间�
   reduceTimeline(m, { e: "steer_queued", text: "算了别动数据库", id: "sb" }, f);
   assert.deepEqual(m.pendingSteers!.map((p) => p.id), ["sa", "sb"]);
   assert.ok(!m.timeline.some((it) => it.kind === "user"), "还没送达的不进时间线");
-  assert.equal(steerDeliveryHint(m.timeline), "等「编排工作流」跑完后送达");
+  assert.equal(steerDeliveryHint(m.timeline), "将在「编排工作流」完成后送达");
 
   reduceTimeline(m, { e: "steer_withdrawn", id: "sb" }, f);
   assert.deepEqual(m.pendingSteers!.map((p) => p.id), ["sa"]);
   reduceTimeline(m, { e: "tool_end", id: "w1", name: "Workflow", ok: true, summary: "done", content: [] }, f);
-  assert.equal(steerDeliveryHint(m.timeline), "下一步送达");
+  assert.equal(steerDeliveryHint(m.timeline), "将在下一步送达");
   reduceTimeline(m, { e: "steer_applied", text: "顺便看看测试", id: "sa" }, f);
   assert.deepEqual(m.pendingSteers, []);
   const bubble = m.timeline.at(-1) as { kind: string; text?: string; steer?: boolean; steerId?: string };

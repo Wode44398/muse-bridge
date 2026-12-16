@@ -24,30 +24,30 @@ export function createUpdate() {
   syncUpdateState();
   function syncUpdateState() {
     const st = updateState();
-    if (st.state === 'ready') { upState = 'installable'; upMsg = t('一键更新'); }
-    else if (st.state === 'downloading') { upState = 'downloading'; progress = (st.pct || 0) / 100; upMsg = t('正在下载'); pollState(); }
+    if (st.state === 'ready') { upState = 'installable'; upMsg = t('立即更新'); }
+    else if (st.state === 'downloading') { upState = 'downloading'; progress = (st.pct || 0) / 100; upMsg = t('正在下载…'); pollState(); }
     // 桌面壳托管着本机服务端、正等对话跑完去装（S1-5；取消 / 立即安装在桌面设置「连接与更新」里）
     else if (st.state === 'waiting-idle') { upState = 'checking'; upMsg = waitingLine(st); pollState(); }
-    else if (st.state === 'handing-off') { upState = 'checking'; upMsg = t('正在拉起安装…'); pollState(); }
+    else if (st.state === 'handing-off') { upState = 'checking'; upMsg = t('正在启动安装程序…'); pollState(); }
   }
   function pollState() {
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
       const st = updateState();
-      if (st.state === 'ready') { progress = 1; upState = 'installable'; upMsg = t('一键更新'); clearInterval(pollTimer); }
+      if (st.state === 'ready') { progress = 1; upState = 'installable'; upMsg = t('立即更新'); clearInterval(pollTimer); }
       else if (st.state === 'downloading') { progress = (st.pct || 0) / 100; }
-      else if (st.state === 'waiting-idle' || st.state === 'handing-off' || st.state === 'installing') { upState = 'checking'; upMsg = st.state === 'waiting-idle' ? waitingLine(st) : t('正在拉起安装…'); }
+      else if (st.state === 'waiting-idle' || st.state === 'handing-off' || st.state === 'installing') { upState = 'checking'; upMsg = st.state === 'waiting-idle' ? waitingLine(st) : t('正在启动安装程序…'); }
       else { upState = 'error'; upMsg = t('下载失败，点击重试'); clearInterval(pollTimer); }
     }, 500);
   }
   function onUpClick() {
     if (upState === 'downloading' || upState === 'checking') return;
     if (upState === 'installable') {
-      upState = 'checking'; upMsg = t('正在拉起安装…');
+      upState = 'checking'; upMsg = t('正在启动安装程序…');
       installPending().then((r) => {
         if (!r) { upState = 'installable'; return; }   // 安卓壳：交给系统安装器，按钮照旧（文案停在「正在拉起安装…」）
         // 桌面壳：用户取消 / 这次没装（壳回到「可以装」）时按钮还原；在等空闲 / 交接中就跟着壳的状态走
-        if (r.cancelled || r.ok === false) { upState = 'installable'; upMsg = t('一键更新'); }
+        if (r.cancelled || r.ok === false) { upState = 'installable'; upMsg = t('立即更新'); }
         else if (r.waiting) { upMsg = waitingLine(r); pollState(); }
         else pollState();
       });
@@ -56,16 +56,16 @@ export function createUpdate() {
     checkUpdate();
   }
   async function checkUpdate() {
-    upState = 'checking'; upMsg = t('检查中…');
+    upState = 'checking'; upMsg = t('正在检查…');
     let checked;
     try { checked = await checkForUpdate(); }
-    catch { upState = 'error'; upMsg = t('连不上服务器'); return; }
+    catch { upState = 'error'; upMsg = t('无法连接服务器'); return; }
     if (!checked?.available) {
       // 说清楚为什么没有可装的（S1-4：App 只认所连这台服务器发的包）
       upState = 'latest';
-      upMsg = checked?.blocked ? (updateInfo.blockedReason === 'package' ? t('包名不同，不能覆盖安装') : t('签名不同，需卸载重装'))
-        : checked?.noBuild ? t('服务器没有可发的版本')
-        : checked?.appNewer ? t('App 比服务器新')
+      upMsg = checked?.blocked ? (updateInfo.blockedReason === 'package' ? t('包名不同，无法覆盖安装') : t('签名不同，需卸载后重新安装'))
+        : checked?.noBuild ? t('服务器暂无可用版本')
+        : checked?.appNewer ? t('App 版本高于服务器')
         : t('已是最新版本');
       return;
     }
@@ -74,23 +74,23 @@ export function createUpdate() {
   async function startDownload(latest) {
     const A = window.AndroidStore;
     if (hasSilentUpdate()) {
-      upState = 'downloading'; progress = 0; upMsg = t('正在下载');
+      upState = 'downloading'; progress = 0; upMsg = t('正在下载…');
       try { await startUpdate(latest); } catch { upState = 'error'; upMsg = t('下载失败'); return; }
       pollState();
     } else if (A && A.startUpdate) {
-      upState = 'downloading'; progress = 0; upMsg = t('正在下载');
+      upState = 'downloading'; progress = 0; upMsg = t('正在下载…');
       try { await startUpdate(latest); } catch { upState = 'error'; upMsg = t('下载失败'); return; }
       clearInterval(pollTimer);
       pollTimer = setInterval(() => {
         let p = -1;
         try { p = A.updateProgress(); } catch {}
-        if (p >= 100) { progress = 1; upState = 'done'; upMsg = t('下载完成，安装中…'); clearInterval(pollTimer); }
+        if (p >= 100) { progress = 1; upState = 'done'; upMsg = t('下载完成，正在安装…'); clearInterval(pollTimer); }
         else if (p === -2) { upState = 'error'; upMsg = t('下载失败'); clearInterval(pollTimer); }
         else if (p >= 0) { progress = p / 100; }
       }, 500);
     } else {
       await startUpdate(latest);
-      upState = 'done'; upMsg = t('已在浏览器下载');
+      upState = 'done'; upMsg = t('已转到浏览器下载');
     }
   }
 
@@ -120,7 +120,7 @@ export function createAbout(S) {
   function toggleAutoUp() { autoUp = !autoUp; setAutoUpdateEnabled(autoUp); }
   const upLatest = $derived(updateInfo.latest);
   const installedCode = $derived(S.plat === 'android' ? (appInfo?.code || 0) : (upLatest?.code || 0));
-  const aboutFoot = $derived(S.plat !== 'android' || hasSilentUpdate() ? '' : t('这个安装包版本较旧，更新会交给浏览器下载，下载完手动安装'));
+  const aboutFoot = $derived(S.plat !== 'android' || hasSilentUpdate() ? '' : t('当前 App 版本较旧，更新将通过浏览器下载，下载完成后需手动安装。'));
   // /api/app/server-info（要登录）：{ app, multiUser, publicOrigin, server:{ uptimeSec, node } }。
   // 没有隧道状态——接口从来不给 tunnel 字段（原单页「连接」页那一行读的是空气），要显示得先让服务端给。
   const srv = createServerInfo();   // srvInfo、复制公网地址：两套外壳共用（lib/settings/common.svelte.js）；后端跑了多久用 fmtUptime
@@ -216,22 +216,22 @@ export function createFeedback() {
     const files = filesFromInput(e);
     for (const raw of files) {
       const isImg = (raw.type || '').startsWith('image/'), isVid = (raw.type || '').startsWith('video/');
-      if (!isImg && !isVid) { fbErr = t('只能加图片或视频'); continue; }
+      if (!isImg && !isVid) { fbErr = t('仅支持添加图片或视频'); continue; }
       const f = isImg ? await compressImage(raw) : raw;
       await uploadAttachment(fbAtts, f, {
         draft: { name: f.name, kind: isImg ? 'image' : 'video', url: isImg ? URL.createObjectURL(f) : null, path: null, pending: true, progress: 0 },
         upload: uploadFb,
         applyResult: (att, result) => { att.path = result.path; att.pending = false; att.progress = 1; },
-        onError: () => { fbErr = t('上传失败（弱网超时，可重试）：{name}', { name: raw.name }); },
+        onError: () => { fbErr = t('{name} 上传失败，请检查网络后重试', { name: raw.name }); },
       });
     }
   }
   function removeFbAtt(a) { removeAttachment(fbAtts, a); }
   async function submitFeedback() {
     if (fbDone) { fbOpen = false; return; }
-    if (fbAtts.some((a) => a.pending)) { fbErr = t('附件还在上传…'); return; }
+    if (fbAtts.some((a) => a.pending)) { fbErr = t('附件仍在上传，请稍候'); return; }
     const text = fbText.trim();
-    if (!text && !fbAtts.length) { fbErr = t('写点什么、或加个图片/视频吧'); return; }
+    if (!text && !fbAtts.length) { fbErr = t('请输入内容或添加图片、视频'); return; }
     fbBusy = true; fbErr = '';
     try {
       const attachments = fbAtts.filter((a) => a.path).map((a) => ({ path: a.path, name: a.name, kind: a.kind }));
@@ -242,7 +242,7 @@ export function createFeedback() {
       fbDone = true; fbText = ''; fbAtts = [];
     } catch (e) {
       const msg = e && (e.body?.error || e.message);
-      fbErr = t('提交失败：{reason}', { reason: msg ? tr(msg) : t('连不上服务器') });
+      fbErr = t('提交失败：{reason}', { reason: msg ? tr(msg) : t('无法连接服务器') });
     }
     finally { fbBusy = false; }
   }

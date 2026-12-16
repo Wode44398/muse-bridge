@@ -151,7 +151,7 @@ async function hydrateSession(id: string): Promise<Session | undefined> {
   if (loaded.kind === "unsupported-version") throw new CodedError(ERROR_CODES.sessionReadOnly, unsupportedVersionMessage(loaded.version), 400);
   // Q14：文件在但这会儿读不了——如实报（503，客户端稍后重试），不冒充「没有这个会话」
   if (loaded.kind === "unreadable") {
-    throw new CodedError(ERROR_CODES.sessionUnreadable, `会话文件这会儿读不了（${loaded.code}），稍后再试`, 503);
+    throw new CodedError(ERROR_CODES.sessionUnreadable, `暂时无法读取会话文件（${loaded.code}），请稍后重试`, 503);
   }
   if (loaded.kind !== "ok") return undefined;
   const rec = loaded.rec;

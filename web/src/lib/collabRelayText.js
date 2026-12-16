@@ -7,7 +7,7 @@ import { stripRelay, plainOfRelay, dropBootNote } from './collab/envelope.js';
 /** 抬头：来自哪一家、哪条会话。认不出是哪一家时回 fallback（各页原有的那句）。 */
 export function relayHeadText(view, fallback = '') {
   if (!view) return fallback;
-  if (view.kind === 'ci') return t('bridge 转来：拉取请求的检查结果');
+  if (view.kind === 'ci') return t('来自 Bridge：拉取请求的检查结果');
   const f = view.from;
   if (!f || !f.agent) return fallback;
   const agent = agentName(f.agent);

@@ -16,18 +16,18 @@ export default {
   "预览验证": "Verify preview",
   "操作浏览器": "Use browser",
   "读取页面": "Read page",
-  "页内执行": "Run JavaScript",
-  "审计请求": "Inspect requests",
+  "执行页面脚本": "Run JavaScript",
+  "查看网络请求": "Inspect network requests",
   "抓取网页": "Fetch page",
   "联网搜索": "Web search",
   "委托子任务": "Delegate task",
   "编排工作流": "Run workflow",
-  "询问确认": "Ask question",
+  "提出问题": "Ask question",
   "写入记忆": "Save memory",
   "检索记忆": "Search memory",
   "载入技能": "Load skill",
   "提交计划": "Submit plan",
-  "记忆审计": "Audit memory",
+  "审计记忆": "Audit memory",
   "汇报目标": "Report on goal",
   "查看连接器": "Inspect connector",
   "调用连接器": "Call connector",
@@ -44,22 +44,22 @@ export default {
   "晚上好": "Good evening",
 
   // ── lib/card-dock.ts：停靠在输入框上方的卡片 ──
-  "发送 = 拒绝这一步，并把这段话告诉它": "Send to deny this step and tell the agent why",
-  "发送 = 用这段话回答上面的问题": "Send to answer the question above with this message",
-  "发送 = 退回计划，附上这段修改意见": "Send to request changes to the plan with this feedback",
-  "要拒绝就写一句为什么（文字只会拒绝、不会批准）": "Type a reason to deny (a reply can’t approve)…",
-  "直接写你的回答，或点上面的选项": "Type your answer, or pick an option above…",
-  "写修改意见就是退回；批准请点卡片上的按钮": "Type feedback to request changes, or approve on the card…",
+  "发送后将拒绝此操作，并将此内容作为原因告知 agent": "Send to deny this step and tell the agent why",
+  "发送后将以此内容回答上方问题": "Send to answer the question above with this message",
+  "发送后将退回计划，并附上此修改意见": "Send to request changes to the plan with this feedback",
+  "输入拒绝原因，或在卡片上批准…": "Type a reason to deny, or approve on the card…",
+  "输入回答，或选择上方选项…": "Type your answer, or pick an option above…",
+  "输入修改意见以退回，或在卡片上批准…": "Type feedback to request changes, or approve on the card…",
   "一项操作待批准": "An action awaiting approval",
   "一个问题待回复": "A question awaiting reply",
   "一份计划待批准": "A plan awaiting approval",
-  "{what}——在输入框上方": "{what}. It’s above the composer.",
-  "{what}——停下输入后出现在输入框上方": "{what}. It’ll appear above the composer when you stop typing.",
-  "{what}——排在上一张之后": "{what}. It’s queued after the previous card.",
+  "{what}，位于输入框上方": "{what}. It’s above the composer.",
+  "{what}，停止输入后将显示在输入框上方": "{what}. It’ll appear above the composer when you stop typing.",
+  "{what}，排在上一张卡片之后": "{what}. It’s queued after the previous card.",
 
   // ── lib/feed-units.ts：折叠行上的用时 ──
   "用时 {d}": "Worked for {d}",
-  "用时 {d}（不含待处理的 {w}）": "Worked for {d} (not counting {w} waiting for you)",
+  "用时 {d}（不含待处理时长 {w}）": "Worked for {d} (not counting {w} waiting for you)",
   // 紧凑用时走语境键：bridge 与 dimensio 的字典在 bridge 里合并成一份，plain「{n} 秒 / {n} 小时」在 bridge 是
   // 整写的 sec / hr（设置里的运行时长、播放器快进），同键会互相覆盖
   "dimensio::{n} 秒": "{n}s",
@@ -91,21 +91,21 @@ export default {
   "一个对话": "A chat",
 
   // ── lib/split.ts：拖会话进正文区时幽灵下方的提示 ──
-  "打开这个对话": "Open this chat",
-  "在左边分屏打开": "Open in split view on the left",
-  "在右边分屏打开": "Open in split view on the right",
-  "在左格打开": "Open in left pane",
-  "在右格打开": "Open in right pane",
-  "换到左格": "Move to left pane",
-  "换到右格": "Move to right pane",
+  "打开此对话": "Open this chat",
+  "在左侧分屏打开": "Open in split view on the left",
+  "在右侧分屏打开": "Open in split view on the right",
+  "在左侧窗格打开": "Open in left pane",
+  "在右侧窗格打开": "Open in right pane",
+  "移至左侧窗格": "Move to left pane",
+  "移至右侧窗格": "Move to right pane",
 
   // ── lib/slash.ts：/ 面板里的内置命令与技能包 ──
-  "开一个新对话（同一个项目）": "New chat in this project",
-  "立即压缩：较早的对话换成摘要，接着在这里聊": "Compact now: summarize earlier messages and keep chatting here",
-  "带摘要开新会话：整段写成摘要带过去，原会话留着": "New session with summary: start fresh with a summary of this one; the original stays",
-  "把这条作为目标：没达成会自动一轮轮接着做": "Set this as a goal: keeps working turn after turn until it’s achieved",
+  "在当前项目中新建对话": "New chat in this project",
+  "立即压缩：将较早的对话替换为摘要，并在当前会话中继续": "Compact now: replace earlier messages with a summary and continue here",
+  "带摘要开新会话：为当前会话生成摘要并带入新会话，原会话保留": "New session with summary: carry a summary of this session into a new one; the original is kept",
+  "将此消息设为目标：自动逐轮继续，直至达成": "Set this as a goal: keeps working turn after turn until it’s achieved",
   "<目标>": "<goal>",
-  "技能包 · {n} 个技能，点包名让它挑": {
+  "技能包 · {n} 个技能，选择后由 agent 自行选用": {
     one: "Bundle · {n} skill · Select it to let the agent choose",
     other: "Bundle · {n} skills · Select it to let the agent choose",
   },
@@ -125,10 +125,10 @@ export default {
   "在{label}上": "on {label}",
 
   // ── 共用的状态词 ──
-  "加载中": "Loading…",
+  "正在加载…": "Loading…",
 
   // ── lib/attach.svelte.ts：粘贴 / 拖入附件 ──
-  "文件过多，只取前 {n} 个": "Too many files. Only the first {n} were added.",
+  "文件过多，仅添加前 {n} 个": "Too many files. Only the first {n} were added.",
   "{n} 个文件上传失败": { one: "Couldn’t upload {n} file", other: "Couldn’t upload {n} files" },
 
   // ── lib/copy-click.ts、lib/markdown.ts：代码块复制钮 ──
@@ -136,15 +136,13 @@ export default {
   "已复制": "Copied",
 
   // ── lib/session-refs.ts：引用会话 ──
-  "不能引用对话自己": "A chat can’t reference itself",
-  "一条消息最多引用 {n} 个对话": {
+  "无法引用当前对话": "Can’t reference the current chat",
+  "每条消息最多引用 {n} 个对话": {
     one: "A message can reference up to {n} chat",
     other: "A message can reference up to {n} chats",
   },
 
-  // ── App.svelte：分栏手柄、抽屉、灯箱 ──
-  "拖拽调整两格的宽度（双击复位）": "Drag to resize panes (double-click to reset)",
-  "拖拽调整左右占比（双击复位）": "Drag to resize (double-click to reset)",
+  // ── App.svelte：分栏手柄、抽屉、灯箱 ──
   "关闭侧栏": "Close sidebar",
   "查看大图": "View image",
   "关闭大图": "Close image",
@@ -153,15 +151,15 @@ export default {
 
   // ── components/shell/Hero.svelte：空态首屏 ──
   "正在连接…": "Connecting…",
-  "连不上服务器，检查连接设置": "Can’t reach the server. Check your connection settings.",
+  "无法连接服务器，请检查连接设置": "Can’t reach the server. Check your connection settings.",
   "App 版本过旧，服务端已不再支持，请更新到最新版": "This app version is no longer supported by the server. Update to the latest version.",
-  "服务端版本较旧，部分功能可能用不了，请更新服务端": "The server is out of date, so some features may not work. Update the server.",
-  "先在设置里填 {name} 的 API Key": "Add your {name} API key in Settings first",
-  "先在模型中心添加 {name} 的服务": "Add a {name} provider in Model Hub first",
+  "服务端版本较旧，部分功能可能无法使用，请更新服务端": "The server is out of date, so some features may not work. Update the server.",
+  "请先在设置中填写 {name} 的 API Key": "Add your {name} API key in Settings first",
+  "请先在模型中心添加 {name} 服务": "Add a {name} provider in Model Hub first",
 
   // ── components/shell/ChatPane.svelte：分屏每一格的读屏名 ──
-  "第 {n} 格：{title}": "Pane {n}: {title}",
-  "第 {n} 格：{title}（当前）": "Pane {n}: {title} (current)",
+  "窗格 {n}：{title}": "Pane {n}: {title}",
+  "窗格 {n}：{title}（当前）": "Pane {n}: {title} (current)",
   "新对话": "New chat",
 
   // ── components/shell/DragLayer.svelte ──
@@ -170,7 +168,6 @@ export default {
   // ── components/shell/ProjectDialog.svelte：新建项目（兜底目录选择器）──
   "导入失败：{reason}": "Couldn’t import: {reason}",
   "新建项目": "New project",
-  "选择一个文件夹作为项目工作空间": "Choose a folder to use as the project workspace",
   "此文件夹内没有子文件夹": "This folder has no subfolders",
   "取消": "Cancel",
   "创建中…": "Creating…",
@@ -178,4 +175,6 @@ export default {
 
   // ── components/ui/Sheet.svelte ──
   "返回": "Back",
+  // —— 服务端下发与运行时拼接的文案 ——
+  "dimensio::离开": "Away",
 };

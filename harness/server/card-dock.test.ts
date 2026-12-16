@@ -49,9 +49,9 @@ test("P10 停靠：一次只停一张（最早的）；停着的那张落定前�
   assert.deepEqual(nextDocked(pending, "p1", 5_000), { id: "a1", wait: 0 }, "停着的落定了：换最早的下一张");
   assert.deepEqual(nextDocked([], "a1", 5_000), { id: null, wait: 0 });
   // 时间线里的占位行
-  assert.match(slotText(pending[0], true, false), /在输入框上方/);
-  assert.match(slotText(pending[1], false, false), /排在上一张之后/);
-  assert.match(slotText(pending[0], false, true), /停下输入后/);
+  assert.match(slotText(pending[0], true, false), /位于输入框上方/);
+  assert.match(slotText(pending[1], false, false), /排在上一张卡片之后/);
+  assert.match(slotText(pending[0], false, true), /停止输入后/);
   assert.equal(isPendingCard(perm("p9", { decided: "deny" }), true), false);
 });
 

@@ -18,34 +18,34 @@ export function serverUpdateView(st, live = updateInfo.serverRestart) {
   const cur = st.current || st.app || '';
   const rs = live || st.restart;
   if (rs && rs.reason === 'update') {
-    if (rs.phase === 'going') return { sub: t('服务器正在更新，一两分钟后自动重连'), action: null, label: '', tone: '', how: '' };
+    if (rs.phase === 'going') return { sub: t('服务器正在更新，将在 1–2 分钟后自动重新连接'), action: null, label: '', tone: '', how: '' };
     const n = Number(rs.live) || 0;
-    return { sub: n ? t('等 {n} 个对话跑完后更新并重启', { n }) : t('等服务器空闲后更新并重启…'), action: null, label: '', tone: '', how: '' };
+    return { sub: n ? t('将在 {n} 个对话完成后更新并重启', { n }) : t('将在服务器空闲后更新并重启'), action: null, label: '', tone: '', how: '' };
   }
   if (st.form === 'desktop') {
     const job = st.job && st.job.via === 'desktop' ? st.job : null;
     // 交给客户端去下了：服务端看不到客户端那头的下载进度，下载失败也只有客户端知道——留着「重试」（客户端正在下 / 正等着装会回 busy，不会下两遍）
     if (job && job.result && job.result.status === 'downloading' && st.newer) {
-      return { sub: t('已交给 {name} 下载 v{v}：下好后等所有对话跑完自动安装，服务端会重启一次', { name: (st.device && st.device.name) || t('桌面客户端'), v: job.version || st.latest }), action: st.oneClick ? 'update' : null, label: t('重试'), tone: '', how: st.oneClick ? '' : tr(st.how || '') };
+      return { sub: t('已交由 {name} 下载 v{v}。下载完成后，将在所有对话结束时自动安装并重启服务端。', { name: (st.device && st.device.name) || t('桌面客户端'), v: job.version || st.latest }), action: st.oneClick ? 'update' : null, label: t('重试'), tone: '', how: st.oneClick ? '' : tr(st.how || '') };
     }
     if (st.newer) {
       return {
-        sub: t('GitHub 上有新版 v{v}（现在是 v{cur}）', { v: st.latest, cur }),
-        action: st.oneClick ? 'update' : null, label: t('一键更新'), tone: '', how: st.oneClick ? '' : tr(st.how || ''),
+        sub: t('GitHub 上有新版本 v{v}（当前为 v{cur}）', { v: st.latest, cur }),
+        action: st.oneClick ? 'update' : null, label: t('立即更新'), tone: '', how: st.oneClick ? '' : tr(st.how || ''),
       };
     }
     if (st.feed && st.feed.ok === false && st.feed.checkedAt) {
-      return { sub: t('v{cur} · 暂时查不到 GitHub 上的新版本（{error}）', { cur, error: tr(st.feed.error || '') }), action: 'check', label: t('重试'), tone: 'warn', how: '' };
+      return { sub: t('v{cur} · 无法从 GitHub 检查更新：{error}', { cur, error: tr(st.feed.error || '') }), action: 'check', label: t('重试'), tone: 'warn', how: '' };
     }
     return { sub: t('v{cur} · 已是最新', { cur }), action: 'check', label: t('检查更新'), tone: '', how: '' };
   }
   if (st.form === 'script') {
     const u = st.script || {};
-    if (u.running) return { sub: t('正在更新：拉代码、装依赖、重建前端…'), action: null, label: '', tone: '', how: '' };
-    if (u.exitCode != null && u.exitCode !== 0) return { sub: t('上次更新失败（退出码 {code}），看服务端控制台的最近日志', { code: u.exitCode }), action: 'script', label: t('检查并更新'), tone: 'warn', how: '' };
-    if (u.result === 'updated') return { sub: t('新代码已就位'), action: null, label: '', tone: '', how: '' };
-    if (u.result === 'unchanged') return { sub: t('已经是最新'), action: 'script', label: t('检查并更新'), tone: '', how: '' };
-    return { sub: t('从 git 仓库拉最新代码、装依赖、重建前端，完成后空闲时重启'), action: 'script', label: t('检查并更新'), tone: '', how: '' };
+    if (u.running) return { sub: t('正在更新：拉取代码、安装依赖、重新构建前端…'), action: null, label: '', tone: '', how: '' };
+    if (u.exitCode != null && u.exitCode !== 0) return { sub: t('上次更新失败（退出码 {code}），请查看服务端控制台的近期日志。', { code: u.exitCode }), action: 'script', label: t('检查并更新'), tone: 'warn', how: '' };
+    if (u.result === 'updated') return { sub: t('新代码已就绪'), action: null, label: '', tone: '', how: '' };
+    if (u.result === 'unchanged') return { sub: t('已是最新版本'), action: 'script', label: t('检查并更新'), tone: '', how: '' };
+    return { sub: cur ? 'v' + cur : '', action: 'script', label: t('检查并更新'), tone: '', how: '' };
   }
   return { sub: cur ? 'v' + cur : '', action: null, label: '', tone: '', how: tr(st.how || '') };
 }
@@ -53,9 +53,9 @@ export function serverUpdateView(st, live = updateInfo.serverRestart) {
 // 点完「一键更新」那一句（服务端回 { via, result | update }；result 是桌面客户端的回答，见 runtime/server-update.mjs）
 function resultNote(r, st) {
   if (!r) return '';
-  if (r.via === 'script') return t('已开始更新，完成后空闲时重启');
+  if (r.via === 'script') return t('已开始更新，完成后将在空闲时重启');
   const res = r.result || {};
-  if (res.status === 'downloading') return t('已开始：{name} 正在下载 v{v}，下好后等所有对话跑完自动安装', { name: (r.device && r.device.name) || t('桌面客户端'), v: r.latest || (st && st.latest) || '' });
+  if (res.status === 'downloading') return t('{name} 已开始下载 v{v}，下载完成后将在所有对话结束时自动安装', { name: (r.device && r.device.name) || t('桌面客户端'), v: r.latest || (st && st.latest) || '' });
   if (res.status === 'latest') return t('已是最新版本');
   return tr(res.reason || '');
 }
@@ -79,7 +79,7 @@ export function createServerUpdate() {
       const r = await api.post('/api/admin/server-update', {});
       s.note = resultNote(r, s.st);
       await load();
-    } catch (e) { s.err = errText(e) || t('更新没能开始'); }
+    } catch (e) { s.err = errText(e) || t('无法开始更新'); }
     finally { s.busy = false; }
   }
   return {

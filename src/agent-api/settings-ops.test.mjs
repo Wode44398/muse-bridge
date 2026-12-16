@@ -43,7 +43,7 @@ const run = (ctx, id, op, args = {}) => callOp(ctx, op, args, env(id));
 const code = async (p) => { try { await p; return 'ok'; } catch (e) { assert.ok(e instanceof OpError, String(e)); return e.code; } };
 const item = (r, k) => r.settings.find((s) => s.key === k);
 
-test('settings.claude：管理员看得到主机级项与「自动继续被中断的对话」，带分组名与可选值', async () => {
+test('settings.claude：管理员看得到主机级项与「自动恢复中断的对话」，带分组名与可选值', async () => {
   const r = await run(admin, adminId, 'settings.claude');
   const ar = item(r, 'autoResumeOnRestart');
   assert.equal(ar.value, true);
@@ -57,7 +57,7 @@ test('settings.claude：管理员看得到主机级项与「自动继续被中�
 
 test('settings.claude_set：改了落盘、回报改动；null 恢复默认；不认识的键与设备项都拒', async () => {
   const r = await run(admin, adminId, 'settings.claude_set', { values: { autoResumeOnRestart: false } });
-  assert.deepEqual(r.changed, [{ key: 'autoResumeOnRestart', label: '自动继续被中断的对话', from: true, to: false }]);
+  assert.deepEqual(r.changed, [{ key: 'autoResumeOnRestart', label: '自动恢复中断的对话', from: true, to: false }]);
   assert.equal(S.getClaudeSettings(admin).autoResumeOnRestart, false);
   assert.equal(item(await run(admin, adminId, 'settings.claude'), 'autoResumeOnRestart').value, false);
   assert.equal((await run(admin, adminId, 'settings.claude_set', { values: { autoResumeOnRestart: false } })).changed.length, 0);

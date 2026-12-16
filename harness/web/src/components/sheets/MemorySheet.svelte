@@ -108,15 +108,11 @@
     if (where.kind === "global") return t("全局记忆");
     if (where.kind === "quick") {
       const b = bucket;
-      return b?.createdAt ? t("快照对话 · {date}", { date: fmtShortDate(new Date(b.createdAt).toISOString()) }) : t("快照对话的记忆");
+      return b?.createdAt ? t("临时对话 · {date}", { date: fmtShortDate(new Date(b.createdAt).toISOString()) }) : t("临时对话记忆");
     }
     return t("「{name}」的记忆", { name: where.name });
   });
-  const subtitle = $derived.by(() => {
-    if (!where) return t("模型跨对话记住的事；只有生效的会进提示");
-    if (where.kind === "global") return t("关于你和这台机器，每个项目都用");
-    return where.ws;
-  });
+  const subtitle = $derived(!where || where.kind === "global" ? undefined : where.ws);
 
   // 退一级：一处 → 总览（有总览时）→ 设置（从设置进来时）；都没有就不给「‹」
   const back = $derived.by<(() => void) | undefined>(() => {
@@ -143,7 +139,7 @@
           value={where?.kind === "global" ? "global" : "project"}
           onchange={switchLegacy}
           options={[
-            { value: "project", label: t("这个项目") },
+            { value: "project", label: t("当前项目") },
             { value: "global", label: t("全局") },
           ]}
         />

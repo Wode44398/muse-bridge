@@ -59,7 +59,7 @@ export class AiSend {
     this.close();
     if (it && tg) this.send(it, tg, undefined, sel);
   }
-  chatTitle = (s) => tr(this.chat?.target === 'claude' ? titleFor(s.id, s.title) : s.title) || t('（无标题）');   // 服务端占位标题（「（进行中…）」「(无标题)」）走 tr
+  chatTitle = (s) => tr(this.chat?.target === 'claude' ? titleFor(s.id, s.title) : s.title) || t('无标题');   // 服务端占位标题（「（进行中…）」「(无标题)」）走 tr
   cur = $derived(
     this.chat?.target === 'claude'
       ? session.id

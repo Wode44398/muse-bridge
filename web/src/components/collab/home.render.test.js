@@ -160,7 +160,7 @@ test('一个项目组一块，同一个工作空间的几块叠成一叠：最�
   assert.equal(st.head, '', '收起时没有头');
   // 最前那块的块底：工作空间名 · n 个目标
   assert.equal(st.blocks[0].foot, 'bridge build · 5 个目标');
-  assert.match(st.blocks[0].label, /^bridge build：5 个目标。最前：.*。展开$/);
+  assert.match(st.blocks[0].label, /^bridge build：5 个目标。首个：.*。展开$/);
   // 外层 .ov 只装一个 .stack，一叠是 section[data-ws]
   assert.match(m.html, /^<div class="ov [^"]*"[^>]*><div class="stack[ "][^>]*><div class="it[ "][^>]*><section\b/);
   assert.equal((m.html.match(/class="stack[ "]/g) || []).length, 1);

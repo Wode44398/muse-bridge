@@ -134,7 +134,7 @@ export function permissionChoice(options, decision) {
   if (['once', 'allow', 'always', 'auto', 'accept'].includes(d)) {
     const always = d === 'always' ? opts.find((o) => o && o.optionId && isAlwaysAllowOption(o)) : null;
     const allow = always || pickAllowOption(opts);
-    return allow ? { optionId: String(allow.optionId), outcome: 'selected' } : { error: '这张审批卡没有「允许」选项' };
+    return allow ? { optionId: String(allow.optionId), outcome: 'selected' } : { error: '此审批卡没有「允许」选项' };
   }
   if (['deny', 'reject'].includes(d)) {
     const no = opts.find((o) => String(o?.kind).startsWith('reject')) || opts.find((o) => /^(deny|reject)/i.test(String(o?.optionId)));

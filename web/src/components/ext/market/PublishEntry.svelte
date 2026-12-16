@@ -25,7 +25,7 @@
 </script>
 
 <div class="cz-list pp-gap">
-  <button class="cz-li act" onclick={onOpen}><span class="cz-li-tx"><span>{t('发布到社区')}</span><small>{t('用你的 GitHub 账号投稿到社区插件市场，自动检查通过后所有 bridge 用户都能装')}</small></span></button>
+  <button class="cz-li act" onclick={onOpen}><span class="cz-li-tx"><span>{t('发布到社区')}</span></span></button>
   {#if has}
     <button class="cz-li act" onclick={onOpen}><span class="cz-li-tx"><span>{t('社区投稿 v{v} · {status}', { v: sub.version || '?', status: SUB_TEXT[sub.status] || sub.status })}</span>{#if sub.number}<small>{t('拉取请求 #{n}', { n: sub.number })}</small>{/if}</span></button>
   {/if}

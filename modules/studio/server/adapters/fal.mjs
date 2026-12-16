@@ -65,7 +65,7 @@ const nanoParams = () => [
   P.enum('outputFormat', '格式', choices(['png', 'jpeg', 'webp']), { group: 'advanced', default: 'png' }),
   P.bool('enableWebSearch', '联网搜索', { default: false, desc: '真实世界的人物、地标、品牌更准' }),
   // 以下 2026-11-15 照 openapi 补（两份 schema 一致）；等于上游默认的不发
-  P.bool('enableImageSearch', '图片搜索', { default: false, desc: '先搜网页图片当参考' }),
+  P.bool('enableImageSearch', '图片搜索', { default: false, desc: '先搜索网页图片作为参考' }),
   P.enum('safetyTolerance', '安全容忍度', choices(['1', '2', '3', '4', '5', '6']), { group: 'advanced', default: '4', desc: '1 最严，6 最宽' }),
   P.enum('thinkingLevel', '思考', [{ value: '', label: '默认' }, ...choices(['minimal', 'high'], { minimal: '少', high: '多' })], { group: 'advanced', default: '' }),
   P.bool('includeThoughts', '思考摘要', { default: false }),
@@ -89,7 +89,7 @@ const durParam = (list, def) => P.enum('durationSeconds', '时长', secChoices(l
 // Kling v3 Pro（文生 / 图生共用，2026-11-15 照 openapi 补）：分镜、镜头类型、安全检查；schema 的默认负面词带出来当占位
 const KLING_NEG = 'blur, distort, and low quality';
 const klingMore = () => [
-  P.enum('shotType', '镜头类型', choices(['customize', 'intelligent'], { customize: '按分镜', intelligent: '智能' }), { group: 'advanced', default: 'customize', desc: '智能 = 模型自己分镜头' }),
+  P.enum('shotType', '镜头类型', choices(['customize', 'intelligent'], { customize: '自定义分镜', intelligent: '智能' }), { group: 'advanced', default: 'customize', desc: '智能 = 模型自己分镜头' }),
   P.json('multiPrompt', '分镜', { array: true, desc: 'JSON 数组，如 [{ "prompt": "", "duration": "5" }]；填了分镜就不发正文（两者只能二选一）' }),
   safetyParam(),
 ];
@@ -117,7 +117,7 @@ export const CARDS = {
       P.num('steps', '推理步数', 1, 50, { step: 1, integer: true, default: 28 }),
       P.num('guidanceScale', '引导强度', 1, 20, { step: 0.5, default: 3.5 }),
       P.enum('outputFormat', '格式', choices(['jpeg', 'png']), { group: 'advanced', default: 'jpeg' }),
-      P.enum('acceleration', '加速', choices(['none', 'regular', 'high'], { none: '不加速', regular: '常规', high: '高' }), { group: 'advanced', default: 'none', desc: '越快画质可能越差' }),
+      P.enum('acceleration', '加速', choices(['none', 'regular', 'high'], { none: '不加速', regular: '常规', high: '高' }), { group: 'advanced', default: 'none', desc: '速度越快，画质可能越低' }),
       safetyParam(),
       P.seed(),
       P.json(),
@@ -132,7 +132,7 @@ export const CARDS = {
     wire: (p, r) => clean({ prompt: r.prompt, ...nanoFields(p) }),
   },
   'fal-ai/nano-banana-2/edit': {
-    kind: 'image', label: 'Nano Banana 2 · 改图', desc: '按参考图改；没有素材时用续改链上的上一张；也收一段视频 / 音频 / PDF 当上下文', async: false,
+    kind: 'image', label: 'Nano Banana 2 · 图像编辑', desc: '按参考图改；没有素材时用续改链上的上一张；也收一段视频 / 音频 / PDF 当上下文', async: false,
     // 文档未写明 image_urls 的张数上限，先按 4 张封顶；video_url / audio_url / pdf_url 各一个（openapi：各 15MB 以内）
     inputs: { text: true, images: { max: 4, roles: ['edit', 'ref'] }, video: { max: 1 }, audio: { max: 1 }, multiTurn: false },
     params: [...nanoParams().slice(0, -1), P.text('pdfUrl', 'PDF', { max: 2000, desc: 'PDF 地址（http(s) 或 data URL），当上下文' }), P.json()],
@@ -148,7 +148,7 @@ export const CARDS = {
     kind: 'video', label: 'Kling v3 Pro · 文生视频', desc: '3–15 秒，可同步生成音频；可写分镜', async: true,
     inputs: { text: true, negative: true, ...negDefault(KLING_NEG) },
     params: [
-      P.enum('aspectRatio', '比例', choices(['16:9', '9:16', '1:1'], { '16:9': '16:9 横', '9:16': '9:16 竖', '1:1': '1:1' }), { default: '16:9' }),
+      P.enum('aspectRatio', '比例', choices(['16:9', '9:16', '1:1'], { '16:9': '16:9 横屏', '9:16': '9:16 竖屏', '1:1': '1:1' }), { default: '16:9' }),
       durParam(range(3, 15), '5'),
       P.bool('generateAudio', '生成音频', { group: 'basic', default: true }),
       P.num('cfgScale', '提示遵循度', 0, 1, { step: 0.05, default: 0.5 }),
@@ -213,7 +213,7 @@ export const CARDS = {
       P.num('modifyPitch', '明暗', -100, 100, { step: 1, integer: true, default: 0, desc: '负 = 低沉，正 = 明亮' }),
       P.num('modifyIntensity', '力度', -100, 100, { step: 1, integer: true, default: 0, desc: '负 = 刚劲，正 = 轻柔' }),
       P.num('modifyTimbre', '质感', -100, 100, { step: 1, integer: true, default: 0, desc: '负 = 浑厚，正 = 清脆' }),
-      P.enum('loudnessNorm', '响度均衡', [{ value: '', label: '默认' }, { value: true, label: '开' }, { value: false, label: '关' }], { group: 'advanced', default: '' }),
+      P.enum('loudnessNorm', '响度均衡', [{ value: '', label: '默认' }, { value: true, label: '开启' }, { value: false, label: '关闭' }], { group: 'advanced', default: '' }),
       P.num('targetLoudness', '目标响度', -70, -10, { step: 0.5, desc: 'LUFS，上游默认 -18' }),
       P.num('targetPeak', '峰值上限', -3, 0, { step: 0.1, desc: 'dB，上游默认 -0.5' }),
       P.num('targetRange', '响度范围', 0, 20, { step: 0.5, desc: 'LU，上游默认 8' }),
@@ -245,11 +245,11 @@ export const CARDS = {
       P.num('stability', '稳定度', 0, 1, { step: 0.05, default: 0.5 }),
       P.num('similarityBoost', '相似度', 0, 1, { step: 0.05, default: 0.75 }),
       P.num('style', '风格强度', 0, 1, { step: 0.05, default: 0 }),
-      P.enum('applyTextNormalization', '文本规范化', choices(['auto', 'on', 'off'], { auto: '自动', on: '开', off: '关' }), { group: 'advanced', default: 'auto' }),
+      P.enum('applyTextNormalization', '文本规范化', choices(['auto', 'on', 'off'], { auto: '自动', on: '开启', off: '关闭' }), { group: 'advanced', default: 'auto' }),
       P.text('languageCode', '语言代码', { max: 8, desc: 'ISO 639-1，如 zh、en；留空按文本自动判断' }),
       // 以下 2026-11-15 照 openapi 补
       P.text('previousText', '前文', { max: 4000, multiline: true, desc: '分段拼接时上一段的文字，衔接更自然' }),
-      P.text('nextText', '后文', { max: 4000, multiline: true, desc: '分段拼接时下一段的文字' }),
+      P.text('nextText', '后文', { max: 4000, multiline: true, desc: '分段拼接时下一段的文本' }),
       P.bool('timestamps', '时间戳', { default: false, desc: '返回逐词时间信息' }),
       safetyParam(),
       P.json(),
@@ -274,7 +274,7 @@ export const CARDS = {
     wire: (p, r) => clean({ prompt: r.prompt, seconds_total: p.durationSeconds, num_inference_steps: p.steps, guidance_scale: p.guidanceScale, seed: p.seed, enable_safety_checker: nd(p.enableSafetyChecker, true) }),
   },
   'fal-ai/lyria2': {
-    kind: 'music', label: 'Lyria 2', desc: '文生音乐；支持负面提示词', async: true,
+    kind: 'music', label: 'Lyria 2', desc: '文本生成音乐，支持负面提示词', async: true,
     inputs: { text: true, negative: true, promptLang: 'en', ...negDefault('low quality') },   // 同一个模型（Lyria 2）只认英文提示词（Vertex 上 11-04 真打；fal 上未真打）
     params: [safetyParam(), P.seed(), P.json()],
     wire: (p, r) => clean({ prompt: r.prompt, negative_prompt: r.negative, seed: p.seed, enable_safety_checker: nd(p.enableSafetyChecker, true) }),
@@ -285,7 +285,7 @@ export const CARDS = {
     params: [
       P.bool('instrumental', '纯音乐（无人声）', { group: 'basic', default: false }),
       P.text('lyrics', '歌词', { max: 3500, group: 'basic', desc: '换行分段，可用 [Verse]、[Chorus] 等段落标签；留空且非纯音乐时自动写词' }),
-      P.bool('lyricsOptimizer', '自动写词', { default: false, desc: '歌词留空时按提示词写一版' }),
+      P.bool('lyricsOptimizer', '自动写词', { default: false, desc: '歌词留空时根据提示词自动生成' }),
       P.enum('format', '格式', choices(['mp3', 'wav']), { group: 'advanced', default: 'mp3' }),
       // 2026-11-15 照 openapi 补：采样率 / 码率（等于上游默认 44100 / 256000 时不发）、安全检查
       P.enum('sampleRate', '采样率', choices([16000, 24000, 32000, 44100]), { group: 'advanced', default: 44100 }),
@@ -762,7 +762,7 @@ export const falAdapter = {
 
   // GET 平台价格接口（文档：必须有效 Key，只读，不建任务）：拿 Key 验明正身，顺带带回一个单价
   async test(provider, ctx) {
-    if (!ctx.secret?.key) throw new AdapterError('还没填 API Key');
+    if (!ctx.secret?.key) throw new AdapterError('尚未填写 API Key');
     const j = await http(`${FAL_API}/models/pricing?endpoint_id=${PRICE_PROBE}`, { headers: authHeaders(provider, ctx.secret.key), timeoutMs: 30_000, dispatcher: ctx.dispatcher, label: 'fal' });
     const price = Array.isArray(j?.prices) ? j.prices[0] : null;
     return { detail: price ? `Key 有效（${PRICE_PROBE} 单价 $${price.unit_price} / ${price.unit}）` : 'Key 有效' };
@@ -777,7 +777,7 @@ export const falAdapter = {
     const okRs = rs.filter((x) => x.status === 'fulfilled');
     if (!okRs.length) {
       const err = rs[0].reason;
-      throw err instanceof AdapterError ? err : new AdapterError(`拉模型列表失败：${(err && err.message) || err}`);
+      throw err instanceof AdapterError ? err : new AdapterError(`获取模型列表失败：${(err && err.message) || err}`);
     }
     const seen = new Set();
     const out = [];
@@ -803,12 +803,12 @@ export const falAdapter = {
 
   async run(req, provider, ctx) {
     const key = ctx.secret?.key;
-    if (!key) throw new AdapterError('这个服务还没填 API Key');
+    if (!key) throw new AdapterError('此服务尚未配置 API Key');
     const model = String(req.model || '');
     if (!MODEL_ID_RE.test(model)) throw new AdapterError(`fal 模型 id 不对：「${model}」（只能含字母、数字和 . _ - /）`);
     const base = provider.baseUrl || FAL_QUEUE;
     // 同步地址 fal.run 会当场跑完并计费、不回请求编号（我们就拿不到结果）：提交前拦下，要用队列地址（契约复核 11-04）
-    try { if (/(^|\.)fal\.run$/i.test(new URL(base).hostname) && !/^queue\./i.test(new URL(base).hostname)) throw new AdapterError('fal 的接口地址要用队列地址 https://queue.fal.run（fal.run 是同步接口，拿不到结果还照样计费）'); }
+    try { if (/(^|\.)fal\.run$/i.test(new URL(base).hostname) && !/^queue\./i.test(new URL(base).hostname)) throw new AdapterError('fal 的接口地址需使用队列地址 https://queue.fal.run。fal.run 为同步接口，无法获取结果但仍会计费。'); }
     catch (e) { if (e instanceof AdapterError) throw e; }
     const headers = authHeaders(provider, key);
     const timeoutMs = (provider.timeoutSec || 600) * 1000;

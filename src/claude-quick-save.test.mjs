@@ -27,7 +27,7 @@ test('saveQuickProject: 桶原地变项目（id/路径沿用）、当前桶位�
     const settings = path.join(q.path, '.claude', 'settings.local.json');
     assert.ok(existsSync(settings), '铸桶时写了 autoMemoryEnabled:false');
 
-    assert.throws(() => saveQuickProject(file, ctx, { expectId: 'stale-id' }), /不在了/);
+    assert.throws(() => saveQuickProject(file, ctx, { expectId: 'stale-id' }), /已不存在/);
 
     const r = saveQuickProject(file, ctx, { expectId: q.id, base: '快照会话' });
     assert.equal(r.project.id, q.id, 'id 沿用：前端会话的 projectId 原样有效');
@@ -46,7 +46,7 @@ test('saveQuickProject: 桶原地变项目（id/路径沿用）、当前桶位�
 
     const r2 = saveQuickProject(file, ctx, { base: 'Saved chat' });
     assert.equal(r2.project.name, 'Saved chat 2');
-    assert.throws(() => saveQuickProject(file, ctx, { expectId: q.id }), /已经存为工作空间/, '同一只桶不能存两次');
+    assert.throws(() => saveQuickProject(file, ctx, { expectId: q.id }), /已保存为工作空间/, '同一只桶不能存两次');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

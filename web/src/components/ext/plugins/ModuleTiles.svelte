@@ -51,7 +51,6 @@
     {@html ic('upload')}<span>{mods.upPct >= 0 ? (mods.upPct < 100 ? t('上传中 {p}%', { p: mods.upPct }) : t('安装中…')) : t('上传离线包')}</span>
   </button>
 </div>
-<p class="ph-sub" data-fk="sub:mods">{t('每个分页扩展是 bridge 里的一个分页，开关即这个分页的总开关，立即生效。安装、卸载在重启 bridge 后生效。')}</p>
 
 <div class="mt-grid">
   {#each mods.list as m (m.id)}
@@ -96,7 +95,6 @@
   .ph { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 0 14px; }
   .ph .grow { flex: 1; }
   .ph .cz-h { margin: 0; white-space: nowrap; }
-  .ph-sub { margin: -6px 2px 14px; font-size: 13px; line-height: 1.6; color: var(--cz-ink3); }
   .mt-up :global(svg) { width: 15px; height: 15px; }
   /* 紧凑卡片：电脑两列、手机一列；和上面的大卡同一种面，矮一截 */
   .mt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }

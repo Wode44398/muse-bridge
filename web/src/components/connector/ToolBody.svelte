@@ -36,7 +36,7 @@
 <div class="ca-acts" class:three={item.windowMin > 0}>
   <button type="button" class="ca-btn" disabled={busy} onclick={() => decide(false)}>{t('拒绝')}</button>
   {#if item.windowMin > 0}
-    <button type="button" class="ca-btn" disabled={busy} onclick={() => decide(true, true)}>{t('{n} 分钟内同类都允许', { n: item.windowMin })}</button>
+    <button type="button" class="ca-btn" disabled={busy} onclick={() => decide(true, true)}>{t('{n} 分钟内允许同类操作', { n: item.windowMin })}</button>
   {/if}
   <button type="button" class="ca-btn primary" disabled={busy} onclick={() => decide(true)}>{t('允许一次')}</button>
 </div>

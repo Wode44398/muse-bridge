@@ -22,11 +22,11 @@
   const LONG = 600;
   let open = $state<Record<string, boolean>>({});
 
-  const REL: Record<string, string> = { parent: t("父会话"), child: t("子会话"), sibling: t("兄弟会话"), linked: t("相关会话") };
-  const STATUS: Record<string, string> = { done: t("这一轮已结束"), failed: t("这一轮失败"), stopped: t("已停止") };
+  const REL: Record<string, string> = { parent: t("父会话"), child: t("子会话"), sibling: t("同级会话"), linked: t("相关会话") };
+  const STATUS: Record<string, string> = { done: t("本轮已结束"), failed: t("本轮失败"), stopped: t("已停止") };
   const rel = (r: string) => REL[r] ?? REL.linked;
   const nameOf = (id: string, title: string, name: string, fallback: string) => title || family.links[id]?.title || name || fallback;
-  const head = (p: Extract<SessionPart, { kind: "message" }>) => (p.brief ? t("{rel}派来的任务", { rel: rel(p.relation) }) : t("来自{rel}", { rel: rel(p.relation) }));
+  const head = (p: Extract<SessionPart, { kind: "message" }>) => (p.brief ? t("{rel}分派的任务", { rel: rel(p.relation) }) : t("来自{rel}", { rel: rel(p.relation) }));
   const go = (id: string, agent: FamilyAgent) => void openFamilySession(id, agent);
   // 任务说明的小标题是服务端按中文拼的（【背景】/【任务】），按原文对照显示
   const LABEL: Record<string, string> = { "背景": t("背景"), "任务": t("任务") }; // i18n-ignore：键与服务端拼的小标题匹配
@@ -57,7 +57,7 @@
       <div class="head">
         <span class="ic" aria-hidden="true"><Icon name={part.brief ? "branch" : "message"} size={15} /></span>
         <span class="kind">{head(part)}</span>
-        <button class="from" disabled={!part.from} title={t("打开这个会话")} onclick={() => go(part.from, part.agent)}>
+        <button class="from" disabled={!part.from} title={t("打开此会话")} onclick={() => go(part.from, part.agent)}>
           {nameOf(part.from, part.title, part.name, t("另一个会话"))}
         </button>
         {@render tag(part.agent)}
@@ -84,7 +84,7 @@
           <div class="note">
             <div class="note-head">
               <span class="dot {n.status}" aria-hidden="true"></span>
-              <button class="from" disabled={!n.from} title={t("打开这个会话")} onclick={() => go(n.from, n.agent)}>
+              <button class="from" disabled={!n.from} title={t("打开此会话")} onclick={() => go(n.from, n.agent)}>
                 {nameOf(n.from, n.title, n.name, n.receipt ? t("另一个会话") : t("子会话"))}
               </button>
               {@render tag(n.agent)}

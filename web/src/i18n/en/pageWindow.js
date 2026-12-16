@@ -5,6 +5,6 @@ export default {
   '切换到独立窗口': 'Switch to window',
   '关闭独立窗口': 'Close window',
   '关闭全部独立窗口（{n}）': { one: 'Close window ({n})', other: 'Close all windows ({n})' },
-  '这个分页已不可用': 'This page is no longer available',
+  '此分页已不可用': 'This page is no longer available',
   '关闭窗口': 'Close window',
 };

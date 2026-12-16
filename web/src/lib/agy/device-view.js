@@ -30,10 +30,10 @@ export function agyDeviceView(list, pick, mine) {
 // t 由调用方传入（组件里的 t 是响应式的；这里写字面量，文案扫描照样认得到）
 export function agyDeviceText(view, t) {
   switch (view?.kind) {
-    case 'none': return t('不连电脑');
-    case 'missing': return t('设备已不在');
-    case 'mine': return t('这台电脑');
+    case 'none': return t('不连接电脑');
+    case 'missing': return t('设备已移除');
+    case 'mine': return t('此电脑');
     case 'named': return view.name || t('电脑');
-    default: return t('选电脑');
+    default: return t('选择电脑');
   }
 }

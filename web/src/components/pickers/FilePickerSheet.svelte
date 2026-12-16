@@ -133,7 +133,7 @@
     const item = { rel, name: it.name, size: Number(it.size) || 0 };
     if (!r.multiple) { memoDir = dir; settleFilePick(r.id, [item]); return; }
     if (picked[rel]) { const { [rel]: _drop, ...rest } = picked; picked = rest; return; }
-    if (count >= FILE_PICK_MAX) { showToast(t('一次最多选 {n} 个文件', { n: FILE_PICK_MAX }), 'err'); return; }
+    if (count >= FILE_PICK_MAX) { showToast(t('最多可选 {n} 个文件', { n: FILE_PICK_MAX }), 'err'); return; }
     picked = { ...picked, [rel]: item };
   }
   function confirm() {
@@ -247,7 +247,7 @@
     {/each}
   </nav>
   {#if r.multiple}
-    <div class="fp-count" aria-live="polite">{count ? t('已选 {n} 个', { n: count }) : t('最多选 {n} 个', { n: FILE_PICK_MAX })}</div>
+    <div class="fp-count" aria-live="polite">{count ? t('已选 {n} 个', { n: count }) : t('最多可选 {n} 个', { n: FILE_PICK_MAX })}</div>
   {/if}
   <div class="fp-list" class:busy={loading && items.length} bind:this={listEl}>
     {#if error}
@@ -258,7 +258,7 @@
     {:else if loading && !items.length}
       <div class="fp-state"><p>{t('加载中…')}</p></div>
     {:else if !visible.length}
-      <div class="fp-state"><p>{crumbs.length ? t('这个文件夹是空的') : t('这里还没有文件')}</p></div>
+      <div class="fp-state"><p>{crumbs.length ? t('此文件夹为空') : t('暂无文件')}</p></div>
     {:else}
       {#each visible as it (it.name)}
         {#if it.isDir}
@@ -271,7 +271,7 @@
           {@const ok = match(it.name)}
           {@const on = !!picked[relOf(it)]}
           <button type="button" class="fp-row" class:on disabled={!ok} aria-pressed={r.multiple ? on : undefined}
-            title={ok ? undefined : t('这个应用不接受这种文件')} onclick={() => rowClick(it)}>
+            title={ok ? undefined : t('此应用不支持该文件类型')} onclick={() => rowClick(it)}>
             <span class="fp-ic">{@html fileIcon(it.name, { size: 32 })}</span>
             <span class="fp-nm">{it.name}</span>
             <span class="fp-size">{fmtBytes(it.size)}</span>
@@ -285,7 +285,7 @@
         {/if}
       {/each}
       {#if truncated}
-        <p class="fp-more">{t('这个文件夹有 {n} 项，只列出了前 {m} 项', { n: total, m: items.length })}</p>
+        <p class="fp-more">{t('共 {n} 项，仅显示前 {m} 项', { n: total, m: items.length })}</p>
       {/if}
     {/if}
   </div>

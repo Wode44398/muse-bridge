@@ -160,7 +160,7 @@ export function collabCalls(ctx, { id, session, agent, limit } = {}) {
 export function collabFamily(ctx, agent) {
   const a = String(agent || '');
   if (!AGENT_RE.test(a)) throw fail(400, '要给 agent（如 agy、codex）');
-  if (!Array.isArray(ctx.agents) || !ctx.agents.includes(a)) throw fail(403, `「${a}」对你没开`);
+  if (!Array.isArray(ctx.agents) || !ctx.agents.includes(a)) throw fail(403, `${a} 未启用，或你的账号没有使用权限`);
   const snap = familySnapshot(ctx);
   const links = [];
   for (const l of snap.links) {
@@ -189,7 +189,7 @@ export function collabFamily(ctx, agent) {
  * 这个账号的其他设备经总线 collab.runs 同步。返回 { ok, changed, seen: { ref: 记下的时刻 } }。
  */
 export function markCollabSeen(ctx, body = {}) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体要是对象');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体必须是 JSON 对象');
   let items;
   if (Array.isArray(body.refs)) items = body.refs.map((x) => (typeof x === 'string' ? { ref: x } : x && typeof x === 'object' ? { ref: x.ref, at: x.at } : { ref: '' }));
   else if (body.ref !== undefined) items = [{ ref: body.ref, at: body.at }];
@@ -226,7 +226,7 @@ const CLEARABLE = new Set(['phase']);   // 空串有意义（= 清掉）的字�
 /** 写看板。by = 'user'（界面 / 外部调用）或 { agent, sid }（会话里调，调用方认出来的）。返回组模块 setBoard 的结果。 */
 // verified = 调用方已经用 verifySessionCaller 核实过会话里来的调用方（以它为规划者建记录时要，审查 A6）；不从请求体里取
 export function collabBoardSet(ctx, body = {}, by = 'user', { verified = false } = {}) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体要是对象');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体必须是 JSON 对象');
   rememberGroupsCtx(ctx);
   const input = { by, ...(verified === true ? { verified: true } : {}) };
   for (const k of BOARD_KEYS) if (body[k] !== undefined && body[k] !== null && (body[k] !== '' || CLEARABLE.has(k))) input[k] = body[k];
@@ -269,7 +269,7 @@ async function projectForGroup(ctx, agent, dir) {
  * 返回 { ok, group: GroupView | null, planner: { agent, sessionId, status } }。
  */
 export async function collabGroupNew(ctx, body = {}, env = null) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体要是对象');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体必须是 JSON 对象');
   rememberGroupsCtx(ctx);
   const input = {
     path: body.path, goal: body.goal, agent: body.agent || 'claude', strict: body.strict === true,
@@ -291,7 +291,7 @@ async function kernelEnv(ctx, env) {
 
 /** 用户改组：{ group, goal?, strict?, archived? } → { ok, group }。 */
 export function collabGroupSet(ctx, body = {}) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体要是对象');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体必须是 JSON 对象');
   rememberGroupsCtx(ctx);
   const patch = {};
   for (const k of ['goal', 'strict', 'archived']) if (body[k] !== undefined && body[k] !== null) patch[k] = body[k];
@@ -302,7 +302,7 @@ export function collabGroupSet(ctx, body = {}) {
 
 /** 接任：{ group, to: '<agent>:<sid>' } → { ok, group, moved, notified }。env 同 collabGroupNew（告诉接任者的那条消息以用户身份发）。 */
 export async function collabHandover(ctx, body = {}, env = null) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体要是对象');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体必须是 JSON 对象');
   rememberGroupsCtx(ctx);
   const r = await handover(ctx, String(body.group || ''), String(body.to || ''), { env: await kernelEnv(ctx, env) });
   noteGroupsChanged(ctx);
@@ -325,7 +325,7 @@ export function collabAgents(ctx) {
 
 /** 改擅长表：{ hints: { <agent>: string | null } }（null / 空串 = 回默认）。变了发总线 collab.agents。返回同 collabAgents，多 changed。 */
 export function collabAgentsSet(ctx, body = {}) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体要是对象');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体必须是 JSON 对象');
   const r = setHints(ctx, body.hints);
   if (r.changed) { try { busPublish(ctx.key, { type: 'collab.agents' }); } catch {} }
   return { ok: true, changed: r.changed, ...collabAgents(ctx) };

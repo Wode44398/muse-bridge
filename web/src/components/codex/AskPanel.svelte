@@ -52,7 +52,7 @@
   const cwd = $derived(pv.cwd ? relPath(pv.cwd, root) : '');
   const rule = $derived(ruleText(ask));
   // 「在 src/ 里运行」：目录用等宽字，句子整句翻译后再从占位处切开
-  const runIn = $derived(t('在 {dir} 里运行').split('{dir}'));
+  const runIn = $derived(t('在 {dir} 中运行').split('{dir}'));
   const files = $derived(
     pv.kind === 'edit' && Array.isArray(pv.files)
       ? pv.files.map((f) => ({ ...f, ...diffStat(f.diff, f.kind || 'update'), view: diffLines(f.diff) }))
@@ -66,13 +66,13 @@
   const title = $derived(
     !isPerm
       ? (tr(q?.header) || t('Codex 的提问'))
-      : pv.kind === 'command' ? t('允许 Codex 运行这条命令吗？')
-        : pv.kind === 'edit' ? t('允许 Codex 修改这些文件吗？')
-          : (tr(ask?.title) || t('允许 Codex 继续吗？')),
+      : pv.kind === 'command' ? t('Codex 请求运行此命令，是否允许？')
+        : pv.kind === 'edit' ? t('Codex 请求修改这些文件，是否允许？')
+          : (tr(ask?.title) || t('Codex 请求继续，是否允许？')),
   );
   const sub = $derived.by(() => {
     if (!isPerm) return questions.length > 1 ? t('第 {i} / {n} 个问题', { i: qi + 1, n: questions.length }) : '';
-    if (pv.kind === 'command' && pv.network) return t('要联网');
+    if (pv.kind === 'command' && pv.network) return t('需要网络访问');
     if (pv.kind === 'edit') return files.length ? t('{n} 个文件', { n: files.length + (pv.more || 0) }) : '';
     if (pv.kind === 'mcp') return [pv.server, pv.tool].filter(Boolean).join(' · ');
     if (pv.kind === 'tool') return [pv.namespace, pv.tool].filter(Boolean).join('.');
@@ -81,15 +81,15 @@
 
   function optLabel(o) {
     if (o.key === 'once') return t('允许一次');
-    if (o.key === 'always') return t('这个对话都允许');
+    if (o.key === 'always') return t('在此对话中始终允许');
     if (o.key === 'rule') return t('按前缀规则允许');
     if (o.key === 'deny') return t('拒绝');
     return tr(o.label);
   }
   function optDesc(o) {
-    if (o.key === 'always') return pv.kind === 'command' ? t('这条线程里同类命令不再问') : t('这条线程里同类操作不再问');
-    if (o.key === 'rule') return t('以后匹配这个前缀的命令都不再问（所有线程）');
-    if (o.key === 'deny') return t('并告诉 Codex 怎么做');
+    if (o.key === 'always') return pv.kind === 'command' ? t('此线程中的同类命令不再询问') : t('此线程中的同类操作不再询问');
+    if (o.key === 'rule') return t('所有线程中匹配此前缀的命令不再询问');
+    if (o.key === 'deny') return t('并告知 Codex 应如何处理');
     return o.desc ? tr(o.desc) : '';
   }
 
@@ -185,7 +185,7 @@
 
   function commitQuestion(sel, idx = -1) {
     const a = questionAnswer(q, sel ?? picked, custom);
-    if (!a) { err = t('选一项，或者自己写一句'); return; }
+    if (!a) { err = t('请选择一个选项或输入回答'); return; }
     const next = [...answers];
     next[qi] = a;
     answers = next;
@@ -237,7 +237,7 @@
     <span class="ask-ico sq"><Icon name={icon} /></span>
     <div class="ask-ttl"><b>{title}</b>{#if sub}<span>{sub}</span>{/if}</div>
     {#if !isPerm}
-      <button type="button" class="tbtn" disabled={busy} onclick={skip}>{t('不回答')}</button>
+      <button type="button" class="tbtn" disabled={busy} onclick={skip}>{t('跳过')}</button>
     {/if}
   </div>
 
@@ -256,7 +256,7 @@
           </div>
         {/if}
       {/each}
-      {#if pv.more}<div class="df-more">{t('还有 {n} 个文件', { n: pv.more })}</div>{/if}
+      {#if pv.more}<div class="df-more">{t('另有 {n} 个文件', { n: pv.more })}</div>{/if}
     </div>
   {:else if isPerm && fields.length}
     <div class="ask-kv sq sel-text">
@@ -305,7 +305,7 @@
       {#if o.key === 'deny' && denying}
         <div class="deny-box" transition:growY={{ dur: 360 }}>
           <div class="sq">
-            <input bind:value={denyText} placeholder={t('告诉 Codex 怎么做（回车发送 · Esc 返回）')} onkeydown={denyKey} aria-label={t('拒绝的理由')} />
+            <input bind:value={denyText} placeholder={t('告知 Codex 应如何处理（Enter 发送 · Esc 返回）')} onkeydown={denyKey} aria-label={t('拒绝原因')} />
             <button type="button" class="tbtn pri" disabled={busy} onclick={sendDeny}>{denyText.trim() ? t('拒绝并发送') : t('拒绝')}</button>
           </div>
         </div>
@@ -319,9 +319,9 @@
         type={q?.isSecret ? 'password' : 'text'}
         autocomplete={q?.isSecret ? 'off' : undefined}
         bind:value={custom}
-        placeholder={opts.length ? t('或者自己写…') : t('写下你的回答…')}
+        placeholder={opts.length ? t('或输入其他回答…') : t('输入回答…')}
         onkeydown={customKey}
-        aria-label={t('自己写的回答')}
+        aria-label={t('自定义回答')}
       />
       {#if multi || custom.trim() || !opts.length}
         <button type="button" class="tbtn pri" disabled={busy || (!custom.trim() && !picked.length)} onclick={() => commitQuestion(multi ? picked : [])}>

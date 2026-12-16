@@ -154,7 +154,7 @@ export class CdpViewMethods {
   // 桌面壳：让壳改这个 target 的逻辑视口。旧壳没有这个接口 → 如实记下来，工具会告诉 agent
   // 「壳需要更新」而不是假装生效。
   async desktopViewport(width, height) {
-    if (!this.activeTargetId) return { ok: false, via: 'shell', error: '没有前台标签' };
+    if (!this.activeTargetId) return { ok: false, via: 'shell', error: '无活动标签页' };
     try {
       const res = await fetch(`${this.desktopBroker}/target/${encodeURIComponent(this.activeTargetId)}/viewport`, {
         method: 'PUT',
@@ -165,15 +165,15 @@ export class CdpViewMethods {
       });
       let payload = null;
       try { payload = await res.json(); } catch { /* 旧壳 404 没有 body */ }
-      if (res.status === 404 && !payload) return { ok: false, via: 'shell', error: '桌面壳版本过旧，不支持改视口（更新 bridge-client 后重开）' };
-      if (!res.ok || !payload?.ok) return { ok: false, via: 'shell', error: payload?.error || `桌面壳 HTTP ${res.status}` };
+      if (res.status === 404 && !payload) return { ok: false, via: 'shell', error: '桌面客户端版本过旧，不支持修改视口。请更新桌面客户端后重新打开。' };
+      if (!res.ok || !payload?.ok) return { ok: false, via: 'shell', error: payload?.error || `桌面客户端 HTTP ${res.status}` };
       if (payload.metrics) {
         this.shellMetrics = true;
         if (!this.dprExplicit && Number(payload.dpr) > 0) this.displayDpr = Number(payload.dpr);
       }
       return { ok: true, via: 'shell', mounted: Boolean(payload.mounted), zoom: payload.zoom, metrics: Boolean(payload.metrics) };
     } catch (e) {
-      return { ok: false, via: 'shell', error: `桌面壳没有应答：${e?.message || e}` };
+      return { ok: false, via: 'shell', error: `桌面客户端无响应：${e?.message || e}` };
     }
   }
 

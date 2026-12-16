@@ -352,8 +352,8 @@ test("问卡：先问我档的 offer 用户选「在这里做」就不开；不�
   const unwatch = watchSession(parent, (ev) => {
     if (ev.e !== "ask") return;
     const qs = ev.questions as { options: { label: string }[] }[];
-    assert.equal(qs[0].options.map((o) => o.label).join("/"), "新会话/在这里做");
-    setImmediate(() => answerAsk(parent, String(ev.id), [{ selected: ["在这里做"] }]));
+    assert.equal(qs[0].options.map((o) => o.label).join("/"), "新会话/在此处理");
+    setImmediate(() => answerAsk(parent, String(ev.id), [{ selected: ["在此处理"] }]));
   });
   t.after(unwatch);
   parentA.next(

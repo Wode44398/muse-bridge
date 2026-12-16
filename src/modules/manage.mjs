@@ -78,7 +78,7 @@ export async function installModuleArchive(zipFile) {
     try { await runTar(['-xf', zipFile, '-C', work]); }
     catch {
       try { await runTar(['--options', 'hdrcharset=UTF-8', '-xf', zipFile, '-C', work]); }
-      catch (e) { throw httpErr(400, '离线包解不开（要 .zip）：' + String(e.stderr || e.message).slice(0, 200)); }
+      catch (e) { throw httpErr(400, '无法解压离线包（需为 .zip 格式）：' + String(e.stderr || e.message).slice(0, 200)); }
     }
     stripLinks(work);
     // 清单在根目录，或在唯一的一级子目录里（右键「压缩」常多包一层）
@@ -91,15 +91,15 @@ export async function installModuleArchive(zipFile) {
     let manifest;
     try { manifest = readJson(path.join(root, MANIFEST_NAME)); } catch (e) { throw httpErr(400, '清单解析失败：' + (e?.message || e)); }
     const id = String(manifest?.id || '');
-    if (!CATALOG_IDS.has(id)) throw httpErr(400, '不认识的功能扩展：' + (id || '（清单里没写 id）'));
+    if (!CATALOG_IDS.has(id)) throw httpErr(400, '未知的功能扩展：' + (id || '（清单里没写 id）'));
     const entry = path.resolve(root, String(manifest.entry || 'server/index.mjs'));
-    if (!entry.startsWith(path.resolve(root) + path.sep) || !existsSync(entry)) throw httpErr(400, '离线包缺入口文件');
+    if (!entry.startsWith(path.resolve(root) + path.sep) || !existsSync(entry)) throw httpErr(400, '离线包缺少入口文件');
     const build = baseBuildId();
     if (build && String(manifest.buildId || '') !== build) {
-      throw httpErr(409, '这个离线包和当前主程序不是同一次打包的（离线包 ' + (manifest.buildId || '未标记') + '，主程序 ' + build + '），请用随这一版安装包一起发的离线包');
+      throw httpErr(409, '此离线包与当前主程序的构建号不一致（离线包 ' + (manifest.buildId || '未标记') + '，主程序 ' + build + '），请使用随本版安装包发布的离线包');
     }
     const st = moduleStatus(id);
-    if (st?.source === 'builtin') throw httpErr(409, '「' + st.label + '」是主程序内置的，随主程序一起更新，不用另装');
+    if (st?.source === 'builtin') throw httpErr(409, '「' + st.label + '」为内置组件，随主程序更新，无需单独安装');
     // 排进 .pending/<id>（覆盖之前排着的；撤掉待卸载标记）
     mkdirSync(PENDING_DIR, { recursive: true });
     const dest = path.join(PENDING_DIR, id);
@@ -114,9 +114,9 @@ export async function installModuleArchive(zipFile) {
 
 // 卸载：排一个待卸载标记（正在用的目录重启时再删）；只是排着还没装上的，直接撤掉。
 export function uninstallModule(id) {
-  if (!CATALOG_IDS.has(id)) throw httpErr(400, '不认识的功能扩展：' + id);
+  if (!CATALOG_IDS.has(id)) throw httpErr(400, '未知的功能扩展：' + id);
   const st = moduleStatus(id);
-  if (st?.source === 'builtin') throw httpErr(409, '「' + st.label + '」是主程序内置的，不能卸载（可以在「Agent」里关掉）');
+  if (st?.source === 'builtin') throw httpErr(409, '「' + st.label + '」为内置组件，无法卸载，可在「Agent」中关闭');
   const next = path.join(PENDING_DIR, id);
   const hadPending = existsSync(next);
   rmSync(next, { recursive: true, force: true });
@@ -126,12 +126,12 @@ export function uninstallModule(id) {
     return { ok: true, id, restartNeeded: true };
   }
   if (hadPending) return { ok: true, id, restartNeeded: false };
-  throw httpErr(404, '这个功能扩展没装');
+  throw httpErr(404, '此功能扩展未安装');
 }
 
 // 撤销还没生效的安装 / 卸载。
 export function cancelPending(id) {
-  if (!CATALOG_IDS.has(id)) throw httpErr(400, '不认识的功能扩展：' + id);
+  if (!CATALOG_IDS.has(id)) throw httpErr(400, '未知的功能扩展：' + id);
   rmSync(path.join(PENDING_DIR, id), { recursive: true, force: true });
   rmSync(path.join(PENDING_DIR, id + '.remove'), { force: true });
   return { ok: true, id };

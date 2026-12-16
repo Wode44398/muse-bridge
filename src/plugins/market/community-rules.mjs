@@ -17,8 +17,8 @@ export const CAP_LABELS = Object.freeze({
   process: '运行外部程序',
   network: '访问网络',
   files: '读写服务器上的文件',
-  env: '读环境变量（可能含密钥）',
-  core: '调用 bridge 内部模块',
+  env: '读取环境变量（可能含密钥）',
+  core: '调用 Bridge 内部模块',
 });
 export const RESERVED_PREFIXES = Object.freeze(['bridge-', 'official-']);
 export const MANIFEST = 'bridge-plugin.json';
@@ -118,11 +118,11 @@ function scanServerFile(file, src, errors, capHits) {
   const lines = src.split(/\r?\n/);
   let longest = 0;
   lines.forEach((l, i) => {
-    if (l.length > 1000 && longest < 3) { longest++; errors.push({ code: 'unreadable', file, line: i + 1, message: `${file} 第 ${i + 1} 行超过 1000 字：服务端代码不许压缩或混淆` }); }
+    if (l.length > 1000 && longest < 3) { longest++; errors.push({ code: 'unreadable', file, line: i + 1, message: `${file} 第 ${i + 1} 行超过 1000 个字符：服务端代码不得压缩或混淆` }); }
   });
-  if (src.length > 5 * 1024 && src.length / Math.max(1, lines.length) > 300) errors.push({ code: 'unreadable', file, message: `${file} 平均每行超过 300 字，像是压缩过的代码：服务端代码要能读` });
+  if (src.length > 5 * 1024 && src.length / Math.max(1, lines.length) > 300) errors.push({ code: 'unreadable', file, message: `${file} 平均每行超过 300 个字符，疑似压缩代码：服务端代码须保持可读` });
   const blob = /[A-Za-z0-9+/=]{2000,}|[0-9a-fA-F]{2000,}/.exec(src);
-  if (blob) errors.push({ code: 'blob', file, line: lineAt(src, blob.index), message: `${file} 第 ${lineAt(src, blob.index)} 行内嵌了一大段编码数据：服务端代码里不许藏数据块` });
+  if (blob) errors.push({ code: 'blob', file, line: lineAt(src, blob.index), message: `${file} 第 ${lineAt(src, blob.index)} 行内嵌大段编码数据：服务端代码不得包含数据块` });
   for (const f of FORBIDDEN) {
     f.re.lastIndex = 0;
     const m = f.re.exec(src);
@@ -134,7 +134,7 @@ function scanServerFile(file, src, errors, capHits) {
     let m;
     while ((m = re.exec(src))) {
       if (!literalArg(src, m.index + m[0].length)) {
-        errors.push({ code: 'dynamic-code', file, line: lineAt(src, m.index), message: `${file} 第 ${lineAt(src, m.index)} 行：${label} 的参数必须是写死的字符串` });
+        errors.push({ code: 'dynamic-code', file, line: lineAt(src, m.index), message: `${file} 第 ${lineAt(src, m.index)} 行：${label} 的参数必须是字符串字面量` });
         break;
       }
     }
@@ -177,7 +177,7 @@ export function checkSubmission({ id, files = [], author = '', ledger = {}, mode
   if (!ID_RE.test(String(id || ''))) { err('id', `插件 id「${String(id || '').slice(0, 60)}」不合法：小写字母开头，只用小写字母、数字、连字符，最长 48 字`); return out(); }
 
   // ── 文件 ──
-  if (!files.length) { err('empty', '没有任何文件'); return out(); }
+  if (!files.length) { err('empty', '未包含任何文件'); return out(); }
   if (files.length > LIMITS.files) err('too-many', `文件太多（${files.length} 个，最多 ${LIMITS.files} 个）`);
   let total = 0;
   const seen = new Map();
@@ -190,9 +190,9 @@ export function checkSubmission({ id, files = [], author = '', ledger = {}, mode
     if (/[\\\u0000-\u001f\u007f]/.test(p) || p.startsWith('/') || /^[a-zA-Z]:/.test(p)) { err('path', `路径里有不允许的字符：${p}`, { file: p }); continue; }
     const segs = p.split('/');
     if (segs.some((s) => !s || s === '.' || s === '..')) { err('path', `路径不规整：${p}`, { file: p }); continue; }
-    if (segs.some((s) => s.startsWith('.'))) { err('path', `不许有点开头的文件或目录：${p}`, { file: p }); continue; }
-    if (segs.includes('node_modules')) { err('path', `不许带 node_modules（依赖要写成纯 JS 放进插件目录）：${p}`, { file: p }); continue; }
-    if (!ALLOWED.has(extOf(p))) { err('ext', `不允许的文件类型：${p}（只收代码、文本、网页、图片、字体）`, { file: p }); continue; }
+    if (segs.some((s) => s.startsWith('.'))) { err('path', `不允许以点开头的文件或文件夹：${p}`, { file: p }); continue; }
+    if (segs.includes('node_modules')) { err('path', `不允许包含 node_modules（依赖需以纯 JS 放入插件目录）：${p}`, { file: p }); continue; }
+    if (!ALLOWED.has(extOf(p))) { err('ext', `不允许的文件类型：${p}（仅支持代码、文本、网页、图片与字体）`, { file: p }); continue; }
     const k = lower(p);
     if (seen.has(k)) err('path', `文件名只差大小写，Windows 上会冲突：${seen.get(k)} 与 ${p}`, { file: p });
     else seen.set(k, p);
@@ -206,15 +206,15 @@ export function checkSubmission({ id, files = [], author = '', ledger = {}, mode
   const pm = parseJson(mf.data);
   if (pm.err || !isObj(pm.v)) { err('manifest', `${MANIFEST} 不是合法的 JSON 对象${pm.err ? '：' + pm.err.slice(0, 120) : ''}`); return out(); }
   const m = pm.v;
-  if (m.id !== id) err('manifest', `清单里的 id「${String(m.id ?? '').slice(0, 60)}」和目录名「${id}」不一致`);
-  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 60) err('manifest', '清单的 name 要写，1–60 字');
-  if (!VER_RE.test(String(m.version || ''))) err('manifest', `清单的 version「${String(m.version ?? '').slice(0, 30)}」要写成 x.y.z`);
+  if (m.id !== id) err('manifest', `清单中的 id「${String(m.id ?? '').slice(0, 60)}」与目录名「${id}」不一致`);
+  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 60) err('manifest', '清单须填写 name，最长 60 字');
+  if (!VER_RE.test(String(m.version || ''))) err('manifest', `清单的 version「${String(m.version ?? '').slice(0, 30)}」须为 x.y.z 格式`);
   if (m.description != null && (typeof m.description !== 'string' || m.description.length > 500)) err('manifest', '清单的 description 最长 500 字');
-  if (!m.description) warnings.push({ code: 'no-description', message: '清单没写 description：市场卡片上会是空的' });
+  if (!m.description) warnings.push({ code: 'no-description', message: '清单未填写 description，市场卡片将显示为空' });
   const eng = isObj(m.engines) ? m.engines : null;
-  if (!eng || !Number.isInteger(eng.pluginApi) || eng.pluginApi < 1) err('manifest', '清单要写 engines.pluginApi（整数，如 3）');
+  if (!eng || !Number.isInteger(eng.pluginApi) || eng.pluginApi < 1) err('manifest', '清单须填写 engines.pluginApi（整数，例如 3）');
   if (eng && eng.bridge != null && !validRange(eng.bridge)) err('manifest', `engines.bridge「${String(eng.bridge).slice(0, 40)}」写法不对（如 ">=8.50"）`);
-  if (m.replaces != null) err('replaces', '社区插件不能接管 bridge 自带的入口（去掉 replaces）');
+  if (m.replaces != null) err('replaces', '社区插件不能接管 Bridge 内置入口，请删除 replaces 字段');
   const permissions = Array.isArray(m.permissions) ? m.permissions.filter((x) => typeof x === 'string').slice(0, 40) : [];
 
   // ── market.json ──
@@ -226,26 +226,26 @@ export function checkSubmission({ id, files = [], author = '', ledger = {}, mode
     if (pk.err || !isObj(pk.v)) err('market', `${MARKET_FILE} 不是合法的 JSON 对象`);
     else {
       market = pk.v;
-      if (market.builtin) err('market', '社区插件不能标 builtin（盖内置功能只有官方市场能做）');
+      if (market.builtin) err('market', '社区插件不能标记为 builtin，仅官方市场插件可替换内置功能');
       const note = isObj(market.notes) ? market.notes[m.version] : null;
-      if (typeof note !== 'string' || !note.trim()) err('market', `${MARKET_FILE} 的 notes 里没有 v${m.version || '?'} 的更新说明`);
+      if (typeof note !== 'string' || !note.trim()) err('market', `${MARKET_FILE} 的 notes 中缺少 v${m.version || '?'} 的更新说明`);
       else if (note.length > 2000) err('market', '更新说明最长 2000 字');
       if (market.nameEn != null && (typeof market.nameEn !== 'string' || market.nameEn.length > 60)) err('market', 'nameEn 最长 60 字');
       if (market.descriptionEn != null && (typeof market.descriptionEn !== 'string' || market.descriptionEn.length > 500)) err('market', 'descriptionEn 最长 500 字');
-      if (!market.nameEn) warnings.push({ code: 'no-en', message: '没写 nameEn：英文界面会显示中文名' });
+      if (!market.nameEn) warnings.push({ code: 'no-en', message: '未填写 nameEn，英文界面将显示中文名称' });
     }
   }
-  if (!byPath.has('README.md')) warnings.push({ code: 'no-readme', message: '没有 README.md：装之前别人看不到用法' });
+  if (!byPath.has('README.md')) warnings.push({ code: 'no-readme', message: '缺少 README.md，其他用户安装前将无法查看用法' });
 
   // ── 种类 ──
   let kind = 'page';
   if (m.entry != null && m.entry !== '') {
     const e = String(m.entry).replace(/^\.\//, '');
     if (!byPath.has(e)) err('entry', `清单的 entry「${String(m.entry).slice(0, 80)}」不在插件里`);
-    else if (!CODE_EXT.has(extOf(e))) err('entry', 'entry 要是 .mjs / .js / .cjs');
+    else if (!CODE_EXT.has(extOf(e))) err('entry', 'entry 须为 .mjs、.js 或 .cjs 文件');
     kind = 'server';
   } else if (byPath.has('index.mjs')) kind = 'server';
-  if (kind === 'page' && !declaresPage(m)) err('entry', '没有服务端代码的插件至少要声明一个页面（ui.apps / ui.panel / ui.settings）');
+  if (kind === 'page' && !declaresPage(m)) err('entry', '不含服务端代码的插件须至少声明一个页面（ui.apps、ui.panel 或 ui.settings）');
 
   // ── 服务端代码扫描 ──
   const capHits = {};
@@ -263,14 +263,14 @@ export function checkSubmission({ id, files = [], author = '', ledger = {}, mode
   const owners = isObj(ledger.owners) ? ledger.owners : {};
   const owner = owners[id];
   const blocked = (Array.isArray(moderation.blockedAuthors) ? moderation.blockedAuthors : []).map(lower);
-  if (!login) err('author', '不知道投稿人是谁（GitHub 账号）');
+  if (!login) err('author', '无法确定投稿人的 GitHub 账号');
   else if (blocked.includes(login)) err('author', `账号 ${author} 已被禁止投稿`);
   if (owner) {
-    if (login && lower(owner) !== login) err('owner', `「${id}」已经属于 ${owner}，只有本人能发新版本`);
+    if (login && lower(owner) !== login) err('owner', `「${id}」归 ${owner} 所有，仅所有者可发布新版本`);
   } else {
     const rsv = new Set([...(reserved || []), ...(Array.isArray(moderation.reservedIds) ? moderation.reservedIds : [])].map(lower));
-    if (rsv.has(id)) err('reserved', `「${id}」是保留名，换一个 id`);
-    else if ((official || []).map(lower).includes(id)) err('reserved', `「${id}」是官方插件的名字，换一个 id`);
+    if (rsv.has(id)) err('reserved', `「${id}」为保留名称，请更换 id`);
+    else if ((official || []).map(lower).includes(id)) err('reserved', `「${id}」为官方插件名称，请更换 id`);
     else if (RESERVED_PREFIXES.some((p) => id.startsWith(p))) err('reserved', `id 不能以 ${RESERVED_PREFIXES.join(' / ')} 开头`);
   }
   const revoked = (Array.isArray(moderation.revoked) ? moderation.revoked : []).find((r) => r && r.id === id && r.versions === '*');
@@ -278,7 +278,7 @@ export function checkSubmission({ id, files = [], author = '', ledger = {}, mode
   const prev = (isObj(ledger.plugins) && isObj(ledger.plugins[id]) && Array.isArray(ledger.plugins[id].versions) ? ledger.plugins[id].versions : [])
     .map((v) => v && v.version).filter((v) => VER_RE.test(String(v || '')));
   const latest = prev.sort((a, b) => compareVersions(b, a))[0];
-  if (latest && VER_RE.test(String(m.version || '')) && !(compareVersions(m.version, latest) > 0)) err('version', `版本号要比已上架的 v${latest} 大`);
+  if (latest && VER_RE.test(String(m.version || '')) && !(compareVersions(m.version, latest) > 0)) err('version', `版本号须高于已上架的 v${latest}`);
 
   return { ok: errors.length === 0, errors, warnings, kind, caps, capsAt: capHits, permissions, manifest: m, market, version: String(m.version || '') };
 }

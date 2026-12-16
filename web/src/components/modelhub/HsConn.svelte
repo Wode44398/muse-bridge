@@ -117,14 +117,14 @@
 
   let busy = $state('');      // 'save' | 'reset:<lineId>'
   let err = $state('');
-  const strategyOpts = $derived([{ value: 'failover', label: t('按顺序') }, { value: 'round-robin', label: t('轮流') }]);
+  const strategyOpts = $derived([{ value: 'failover', label: t('按顺序') }, { value: 'round-robin', label: t('轮询') }]);
   const protoOpts = $derived(['openai', 'anthropic', 'gemini'].map((k) => ({ value: k, label: PROTO_NAME[k] })));
 
   async function save() {
     if (busy || !ed || !svc) return false;
     const name = ed.name.trim();
     const ls = live(ed.lines);
-    err = !name ? t('要有名字') : !urlOk(ed.baseUrl) ? t('接口地址不合法') : !ls.length ? t('至少要留一把 Key') : '';
+    err = !name ? t('名称不能为空') : !urlOk(ed.baseUrl) ? t('接口地址无效') : !ls.length ? t('至少需保留一个 Key') : '';
     if (err) return false;
     // 识别要用的地址 / Key 变没变（存之前算：存完 svc 就换成新的了）。变了的话模型目录还是旧连接的，交给外面处理
     const moved = connMoved(ed, svc);
@@ -189,7 +189,7 @@
         id: svc.id, model: testModel,
         draft: { baseUrl: normUrl(ed.baseUrl), useProxy: ed.useProxy, line: { id: l.id || undefined, baseUrl: l.baseUrl || '', key: l.key.trim() } },
       });
-      l.test = r.result || { ok: false, status: 0, ms: 0, error: t('没有结果') };
+      l.test = r.result || { ok: false, status: 0, ms: 0, error: t('无结果') };
     } catch (e) {
       l.test = { ok: false, status: 0, ms: 0, error: e.message };
     }
@@ -203,7 +203,7 @@
       onsaved?.(r.service || null, [], { quiet: true });
     } catch (e) { err = tr(e.message); } finally { busy = ''; }
   }
-  const testText = (r) => r.busy ? t('测试中…') : r.ok ? t('通了，{ms} 毫秒', { ms: r.ms }) : (r.status ? `HTTP ${r.status} · ` : '') + tr(r.error || '');
+  const testText = (r) => r.busy ? t('正在测试…') : r.ok ? t('连接成功，{ms} 毫秒', { ms: r.ms }) : (r.status ? `HTTP ${r.status} · ` : '') + tr(r.error || '');
   const noteOf = (l) => {
     if (!l.hasKey && !l.key.trim() && local) return l.enabled ? '' : t('已停用');
     return l.id ? lineNote(l, now) : '';
@@ -231,7 +231,7 @@
   <div class="field">
     <input {id} bind:this={keyEl} class="in mono" type={showKey ? 'text' : 'password'} autocomplete="off" spellcheck="false" autocapitalize="off"
       data-1p-ignore data-lpignore="true" value={value} oninput={(e) => onKeyInput(e, set)} onpaste={(e) => onKeyPaste(e, set)}
-      placeholder={local ? t('可不填') : ''} />
+      placeholder={local ? t('选填') : ''} />
     <button type="button" class="eye" aria-pressed={showKey} aria-label={showKey ? t('隐藏') : t('显示')} title={showKey ? t('隐藏') : t('显示')}
       onclick={() => { showKey = !showKey; }}>{@html svg(showKey ? G.eyeOff : G.eye)}</button>
   </div>
@@ -253,14 +253,14 @@
   <form class="first" class:narrow onsubmit={submit} novalidate>
     <div class="feat" class:scroll={narrow} use:edgeFade role="group" aria-label={t('快捷选择')}>
       {#if onchatgpt}
-        <button type="button" class="fc plan" title={t('ChatGPT 订阅：登录账号用套餐额度，不用 API Key')} onclick={() => onchatgpt?.()}>
+        <button type="button" class="fc plan" onclick={() => onchatgpt?.()}>
           <BrandLogo size={24} logo="openai" name="ChatGPT" />
           <span class="fn">{t('ChatGPT 订阅')}</span>
-          <span class="fs">{t('登录即用，不用 Key')}</span>
+          <span class="fs">{t('登录即用，无需 Key')}</span>
         </button>
       {/if}
       {#if onvertex}
-        <button type="button" class="fc plan" title={t('Vertex AI：用 Google 云凭据调 Gemini 与媒体模型，不用 API Key')} onclick={() => onvertex?.()}>
+        <button type="button" class="fc plan" onclick={() => onvertex?.()}>
           <BrandLogo size={24} logo="vertexai-color" name="Vertex AI" />
           <span class="fn">Vertex AI</span>
           <span class="fs">{vertexOn ? t('已接入') : t('Google 云凭据')}</span>
@@ -286,7 +286,7 @@
     {@render msgs()}
     <div class="acts">
       <button type="submit" class="btn primary go" class:busy={detecting} disabled={!canDetect}>
-        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('识别中')}{:else}{t('识别模型')}{/if}
+        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('正在识别…')}{:else}{t('识别模型')}{/if}
       </button>
     </div>
     {#if detecting}
@@ -301,7 +301,7 @@
   <form class="card" class:narrow onsubmit={submit} novalidate>
     <div class="grid2">
       <div class="fld">
-        <label class="fl" for="hs-dname">{t('名字')}</label>
+        <label class="fl" for="hs-dname">{t('名称')}</label>
         <input id="hs-dname" class="in" type="text" autocomplete="off" maxlength="40" bind:value={d.name} oninput={() => { d.nameTouched = true; }}
           placeholder={prov ? tr(prov.name) : hostOf(d.url) || t('未命名服务')} />
       </div>
@@ -323,24 +323,24 @@
     </div>
     <div class="sws">
       <label class="sw">
-        <span class="swl">{t('走出站代理')}</span>
-        <SToggle checked={d.useProxy} label={t('走出站代理')} onchange={(v) => { d.useProxy = v; d.proxyTouched = true; }} />
+        <span class="swl">{t('使用出站代理')}</span>
+        <SToggle checked={d.useProxy} label={t('使用出站代理')} onchange={(v) => { d.useProxy = v; d.proxyTouched = true; }} />
       </label>
     </div>
     {@render msgs()}
     <div class="foot">
       <button type="submit" class="btn" class:primary={stale} class:busy={detecting} disabled={detecting || locked || !urlOk(d.url)}>
-        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('识别中')}{:else}{@html svg(G.refresh)}{t('重新识别')}{/if}
+        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('正在识别…')}{:else}{@html svg(G.refresh)}{t('重新识别')}{/if}
       </button>
       <!-- 「上次识别」宽屏在列表头上就有，这里不重复（窄屏的列表头放不下它） -->
-      {#if stale}<span class="hint">{t('连接改了，先重新识别')}</span>{:else if narrow && when}<span class="hint">{t('上次识别 {when}', { when })}</span>{/if}
+      {#if stale}<span class="hint">{t('连接已更改，请先重新识别')}</span>{:else if narrow && when}<span class="hint">{t('上次识别 {when}', { when })}</span>{/if}
     </div>
   </form>
 {:else if mode === 'service' && ed && svc}
   <div class="card" class:narrow>
     <div class="grid2">
       <div class="fld">
-        <label class="fl" for="hs-sname">{t('名字')}</label>
+        <label class="fl" for="hs-sname">{t('名称')}</label>
         <input id="hs-sname" class="in" type="text" autocomplete="off" maxlength="40" bind:value={ed.name} />
       </div>
       <div class="fld">
@@ -358,39 +358,39 @@
           <span class="fl">{t('API Key')}</span>
           {#if svc.balance}
             <button type="button" class="tbtn sm bref" disabled={balSt?.busy} onclick={() => loadBalance(svc.id, { force: true })}>
-              {@html svg(G.refresh)}{balSt?.busy ? t('查询中…') : t('刷新余额')}
+              {@html svg(G.refresh)}{balSt?.busy ? t('正在查询…') : t('刷新余额')}
             </button>
           {/if}
         </div>
         {#if ed.lines.length >= 2}
-          <div class="strat"><HsSeg label={t('多把 Key 的用法')} options={strategyOpts} value={ed.strategy} onchange={(v) => { ed.strategy = v; }} /></div>
+          <div class="strat"><HsSeg label={t('多 Key 使用策略')} options={strategyOpts} value={ed.strategy} onchange={(v) => { ed.strategy = v; }} /></div>
         {/if}
       </div>
       <div class="lines">
         {#each ed.lines as l, i (l._k)}
           {@const note = noteOf(l)}
           <div class="ln" class:off={!l.enabled}>
-            <input class="lbl" type="text" maxlength="40" autocomplete="off" bind:value={l.label} placeholder={`Key ${i + 1}`} aria-label={t('这把 Key 的标签')} />
+            <input class="lbl" type="text" maxlength="40" autocomplete="off" bind:value={l.label} placeholder={`Key ${i + 1}`} aria-label={t('Key 标签')} />
             {#if l.editing || !l.id}
               <!-- svelte-ignore a11y_autofocus -->
               <input class="in mono kin" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" data-1p-ignore data-lpignore="true"
                 autofocus value={l.key} oninput={(e) => onKeyInput(e, (v) => { l.key = v; l.test = null; })} onpaste={(e) => onKeyPaste(e, (v) => { l.key = v; l.test = null; })}
                 onkeydown={(e) => keyEsc(e, l)} placeholder={l.id ? t('新 Key') : t('粘贴 Key')} aria-label={t('新 Key')} />
             {:else}
-              <span class="tail" class:none={!l.hasKey}>{l.hasKey ? tailText(l.keyTail) : local ? '—' : t('缺 Key')}</span>
+              <span class="tail" class:none={!l.hasKey}>{l.hasKey ? tailText(l.keyTail) : local ? '—' : t('缺少 Key')}</span>
               <button type="button" class="tbtn" onclick={() => replaceKey(l)}>{t('更换')}</button>
             {/if}
             <!-- 窄屏和下面几行用同一种开关（64 宽的墨色开关），一张卡里不混两种 -->
-            <SToggle compact={!narrow} checked={l.enabled} label={t('启用这把 Key')} onchange={(v) => { l.enabled = v; }} />
+            <SToggle compact={!narrow} checked={l.enabled} label={t('启用此 Key')} onchange={(v) => { l.enabled = v; }} />
             <button type="button" class="tbtn" disabled={!testModel || (!l.id && !l.key.trim()) || l.test?.busy}
-              title={testModel ? testModel : t('还没有文本模型')} onclick={() => testLine(l)}>{tc('线路', '测试')}</button>
+              title={testModel ? testModel : t('暂无文本模型')} onclick={() => testLine(l)}>{tc('线路', '测试')}</button>
             <button type="button" class="ib" disabled={ed.lines.length <= 1} aria-label={t('移除')} title={t('移除')} onclick={() => removeLine(l)}>{@html svg(G.trash)}</button>
           </div>
           {#if l.test || note}
             <div class="lres" class:ok={l.test?.ok} class:bad={l.test && !l.test.busy && !l.test.ok} aria-live="polite">
               {#if l.test}{testText(l.test)}{:else}{note}{/if}
               {#if !l.test && cooling(l)}
-                <button type="button" class="tbtn sm" disabled={busy === 'reset:' + l.id} onclick={() => resetLine(l)}>{t('现在就再用')}</button>
+                <button type="button" class="tbtn sm" disabled={busy === 'reset:' + l.id} onclick={() => resetLine(l)}>{t('立即恢复')}</button>
               {/if}
             </div>
           {/if}
@@ -404,7 +404,7 @@
                     <span class="bi" class:low={isLow(it)}>{itemMain(it)}</span>{#if p}<span class="bp">{p}</span>{/if}
                   {/each}
                 {:else if b}{tr(b.error || '')}
-                {:else if balSt.busy}{t('查询余额…')}
+                {:else if balSt.busy}{t('正在查询余额…')}
                 {:else}{balSt.err}{/if}
               </div>
             {/if}
@@ -416,17 +416,17 @@
 
     <div class="sws">
       <label class="sw">
-        <span class="swl">{t('走出站代理')}</span>
-        <SToggle checked={ed.useProxy} label={t('走出站代理')} onchange={(v) => { ed.useProxy = v; }} />
+        <span class="swl">{t('使用出站代理')}</span>
+        <SToggle checked={ed.useProxy} label={t('使用出站代理')} onchange={(v) => { ed.useProxy = v; }} />
       </label>
       <label class="sw">
-        <span class="swl">{t('启用这个服务')}</span>
-        <SToggle checked={ed.enabled} label={t('启用这个服务')} onchange={(v) => { ed.enabled = v; }} />
+        <span class="swl">{t('启用此服务')}</span>
+        <SToggle checked={ed.enabled} label={t('启用此服务')} onchange={(v) => { ed.enabled = v; }} />
       </label>
       {#if cp.canShare}
         <label class="sw">
-          <span class="swl">{t('共享给成员')}</span>
-          <SToggle checked={ed.members} label={t('共享给成员')} onchange={(v) => { ed.members = v; }} />
+          <span class="swl">{t('与成员共享')}</span>
+          <SToggle checked={ed.members} label={t('与成员共享')} onchange={(v) => { ed.members = v; }} />
         </label>
       {/if}
     </div>
@@ -436,10 +436,10 @@
 
     <div class="foot">
       <button type="button" class="btn" class:busy={detecting} disabled={detecting || locked || busy === 'save'} onclick={redetect}>
-        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('识别中')}{:else}{@html svg(G.refresh)}{t('重新识别')}{/if}
+        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('正在识别…')}{:else}{@html svg(G.refresh)}{t('重新识别')}{/if}
       </button>
       {#if onadvanced}
-        <button type="button" class="btn" onclick={() => onadvanced?.()} title={t('兼容项、超时、重试、鉴权方式、自定义请求头')}>{@html svg(G.tune)}{t('高级设置')}</button>
+        <button type="button" class="btn" onclick={() => onadvanced?.()}>{@html svg(G.tune)}{t('高级设置')}</button>
       {/if}
       <!-- 「上次识别」宽屏在列表头上就有，这里不重复；窄屏的列表头放不下它，留在这里 -->
       {#if narrow && when}<span class="hint">{t('上次识别 {when}', { when })}</span>{/if}

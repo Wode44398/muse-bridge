@@ -220,5 +220,5 @@ export async function claudeDeliverText(ctx, sid, text, { ifBusy = 'steer', from
   }
   const r = await startTurn(ctx, sid, { message: String(text || ''), family: family || { origin: { kind: 'inbox', from: froms } }, whole: true });
   if (r.ok) return { ok: true, how: 'woke' };
-  return { ok: false, reason: r.reason || '没能开跑', ...(r.status === 409 ? { busy: true } : {}) };
+  return { ok: false, reason: r.reason || '启动失败', ...(r.status === 409 ? { busy: true } : {}) };
 }

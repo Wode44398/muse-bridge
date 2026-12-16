@@ -9,7 +9,7 @@
 //   · 其余自由 id：只有一个 → high 槽；多个按表里的顺序填空着的 low → medium → high → xhigh → max（不够再用 minimal）；
 //     自由 id 不占 off 槽——放不下的进 dropped（编辑器与服务端校验据此报错，读盘时只能丢掉）；
 //   · 表里没有关闭档、没设默认档、模型也不是「不发参数也会思考」→ 补一个 off 槽 =「默认」：什么都不发（厂商默认）；
-//   · 没有档位：不思考的模型只有 off（不发）；恒思考的只有 high，档名「模型自带思考」（胶囊上照样写出来）。
+//   · 没有档位：不思考的模型只有 off（不发）；恒思考的只有 high，档名「模型始终思考」（胶囊上照样写出来）。
 // 档名和槽位标准名不同才写进 labels（ModelMenu / 胶囊按它显示）。
 
 export type SlotLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -19,7 +19,7 @@ const OFF_IDS = new Set(["off", "none", "disabled"]);
 const ON_IDS = new Set(["on", "enabled"]);
 const STD_NAME: Record<SlotLevel, string> = { off: "off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra", max: "Max" };
 export const DEFAULT_SLOT_LABEL = "默认"; // 「什么都不发、用厂商默认」那一槽的档名（off 槽）
-export const ALWAYS_THINKS_LABEL = "模型自带思考";
+export const ALWAYS_THINKS_LABEL = "模型始终思考";
 
 export interface SlotTier {
   id: string;

@@ -57,10 +57,10 @@
 
   // 两段脚注各是一整句（英文语序不同，不能分段翻）
   const RULES_NOTE = t(
-    "规则匹配命令/路径前缀，是减少误操作的软闸，不是对抗性安全沙箱。保存后对所有会话（包括正开着的）下一次调用就生效，重启也不丢。权限卡上的「本会话都允许」只管当前会话，切了运行档位、访问范围或改了这里的规则就失效，会再问一次。运行档位（自主执行 / 只读 / 先出计划）在输入框旁的档位胶囊，随时可切、对当前会话立刻生效。",
+    "规则按命令或路径前缀匹配，用于减少误操作，并非安全沙箱。保存后，规则从下一次调用起对所有会话生效，包括进行中的会话。权限卡上的「本会话都允许」仅对当前会话有效，切换运行档位、访问范围或修改规则后失效。",
   );
   const ACCESS_NOTE = t(
-    "“仅工作空间”会拦截明显越界的路径与命令，用于防误操作，不提供对抗恶意命令的强隔离。整机（默认）下 agent 可用绝对路径读写工作空间以外的文件（密钥文件始终封锁）。此设定是新会话的默认，重启也记得；单个对话随时可在输入框的档位胶囊里切。",
+    "「仅工作空间」可拦截明显越界的路径与命令，用于防止误操作，但无法隔离恶意命令。「整机可访问」（默认）时，agent 可通过绝对路径读写工作空间以外的文件，密钥文件始终禁止访问。此设置为新会话的默认值，单个对话可随时在输入框旁的档位按钮中切换。",
   );
   const ACCESS = [
     { value: "full", label: t("整机可访问") },
@@ -166,7 +166,7 @@
     } finally {
       probingLan = false;
     }
-    toast(routeNow === "lan" ? t("已切局域网直连") : t("局域网不可达，走隧道"));
+    toast(routeNow === "lan" ? t("已切换到局域网直连") : t("无法连接局域网，已改用隧道"));
   }
 
   // ── 诊断（Q13）─────────────────────────────────────────────────────────────────────
@@ -266,12 +266,12 @@
   });
   const memSubtitle = $derived(
     !memLine
-      ? t("模型跨对话记住的事：看、确认、驳回、清理")
+      ? undefined
       : memLine.active || memLine.waiting
         ? memLine.places > 1
           ? t("{n} 条生效，分布在 {places} 处", { n: memLine.active, places: memLine.places })
           : t("{n} 条生效", { n: memLine.active })
-        : t("还没有记忆"),
+        : t("暂无记忆"),
   );
   // 草稿没存就走开会丢：先说一声（记忆面板是另一张面板，回来时设置按服务端现值重新填）
   const rulesOf = (items: RuleItem[]) => JSON.stringify(texts(items));
@@ -286,7 +286,7 @@
   );
   function goMemory() {
     if (dirty || connChanged) {
-      toast(t("有改动还没保存：先点「保存」，再去看记忆"));
+      toast(t("有未保存的更改，请先点击「保存」，再查看记忆"));
       return;
     }
     haptic("light");
@@ -317,9 +317,9 @@
             {#if vendor.managed}
               <span class="tag">{t("管理员提供")}</span>
             {:else if app.config?.hasKey}
-              <span class="tag">{t("已配 Key")}</span>
+              <span class="tag">{t("已配置 Key")}</span>
             {:else}
-              <span class="tag warn">{t("缺 Key")}</span>
+              <span class="tag warn">{t("缺少 Key")}</span>
             {/if}
           {/snippet}
         </Row>
@@ -327,7 +327,7 @@
 
       <!-- 管理员共享的服务：Key 由管理员管，成员这里不填。宿主的模型中心接管了自带厂商时，Key 在模型中心里配，这里也不填 -->
       {#if !vendor.managed && !(hostBuiltins() && !vendor.custom)}
-        <Section title={t("API Key")} footnote={t("Key 加密存在服务端，重启不丢，不回传浏览器。")}>
+        <Section title={t("API Key")}>
           <TextField
             type="password"
             mono
@@ -349,16 +349,16 @@
       {/if}
 
       <RuleList
-        title={t("每次问我（逐行，如 Bash(git push:*)）")}
+        title={t("每次问我")}
         label={t("添加「每次问我」规则")}
-        placeholder={t("添加规则，如 Bash(git push:*)")}
+        placeholder={t("添加规则，例如：Bash(git push:*)")}
         bind:items={askRules}
         bind:pending={askPending}
       />
       <RuleList
         title={t("从不允许")}
         label={t("添加「从不允许」规则")}
-        placeholder={t("添加规则，如 Bash(rm -rf:*)")}
+        placeholder={t("添加规则，例如：Bash(rm -rf:*)")}
         footnote={RULES_NOTE}
         bind:items={denyRules}
         bind:pending={denyPending}
@@ -397,11 +397,11 @@
                                 void doMkdir(path, go);
                               }}
                             />
-                            <Button size={btn} variant="secondary" disabled={!newName.trim()} onclick={() => doMkdir(path, go)}>{t("建")}</Button>
+                            <Button size={btn} variant="secondary" disabled={!newName.trim()} onclick={() => doMkdir(path, go)}>{t("创建")}</Button>
                             <Button size={btn} variant="ghost" onclick={() => (creating = false)}>{t("取消")}</Button>
                           {:else}
                             <Button size={btn} variant="ghost" icon="folderPlus" disabled={!path} onclick={() => (creating = true)}>{t("新建文件夹")}</Button>
-                            <Button size={btn} variant="accent" disabled={!path} onclick={() => pickHere(path)}>{t("选定此文件夹")}</Button>
+                            <Button size={btn} variant="accent" disabled={!path} onclick={() => pickHere(path)}>{t("选择此文件夹")}</Button>
                           {/if}
                         </div>
                       {/snippet}
@@ -423,7 +423,7 @@
     </div>
   {:else}
     <Group>
-      <Row danger={Boolean(app.connError)} title={app.connError ? t("连不上服务器") : t("正在连接…")} subtitle={app.connError || undefined}>
+      <Row danger={Boolean(app.connError)} title={app.connError ? t("无法连接服务器") : t("正在连接…")} subtitle={app.connError || undefined}>
         {#snippet leading()}
           {#if app.connError}<Icon name="wifiOff" size={20} />{:else}<Mark size={20} live />{/if}
         {/snippet}
@@ -445,10 +445,7 @@
   </Section>
 
   <!-- 对话流里的工作过程：默认精简（连续工具调用收成一行，点开再看）；打开 = 每一步平铺。即点即生效、只存本机 -->
-  <Group
-    title={t("对话")}
-    footnote={t("关着时，连续的工具调用收成一行：在跑说正在做什么，做完说做了哪些，点开再看每一步。打开后每一步都平铺参数、结果和实时输出。")}
-  >
+  <Group title={t("对话")}>
     <Row title={t("显示全部工作过程")}>
       {#snippet trailing()}
         <Switch label={t("显示全部工作过程")} checked={app.feedDetail} onchange={setFeedDetail} />
@@ -457,7 +454,7 @@
   </Group>
 
   <!-- 界面语言：与 bridge 共用 localStorage['bridge-lang']；语言名用本族语写；选中即整页重载 -->
-  <Section title={t("语言")} footnote={t("切换后界面会重新加载")}>
+  <Section title={t("语言")}>
     <Segmented
       full
       label={t("界面语言")}
@@ -471,11 +468,11 @@
   </Section>
 
   {#if showConn}
-    <Section title={tc("名词", "连接")} footnote={t("直连填电脑地址；走 bridge 填隧道地址 + 令牌，在家自动切局域网。")}>
+    <Section title={tc("名词", "连接")}>
       {#snippet aside()}<span class="route">{ROUTE_NAME[routeNow] ?? routeNow}</span>{/snippet}
       <div class="stack">
-        <TextField type="url" mono bind:value={server} label={t("服务器地址")} placeholder={t("http://192.168.1.10:8799 或 bridge 地址")} />
-        <TextField type="password" mono bind:value={token} label={t("访问令牌")} placeholder={t("访问令牌（走 bridge 时填）")} />
+        <TextField type="url" mono bind:value={server} label={t("服务器地址")} placeholder={t("http://192.168.1.10:8799 或 Bridge 地址")} />
+        <TextField type="password" mono bind:value={token} label={t("访问令牌")} placeholder={t("访问令牌（通过 Bridge 连接时填写）")} />
         {#if connMode === "bridge"}
           <div>
             <Button size={btn} variant="secondary" icon="network" loading={probingLan} onclick={reprobe}>
@@ -490,7 +487,7 @@
   {#if diagnosticsAvailable() && app.chat.id}
     <Section
       title={t("诊断")}
-      footnote={t("卡住了、变慢了、报错了，导出这个包发给维护的人：里面是这一轮的事件记录、服务输出、体检结果与版本信息，不含对话正文和任何 key。")}
+      footnote={t("出现无响应、运行缓慢或错误时，可导出诊断包并发送给维护者。诊断包包含本轮的事件记录、服务输出、体检结果与版本信息，不含对话内容与密钥。")}
     >
       <Button variant="secondary" icon="download" loading={exporting} onclick={runExport}>
         {exporting ? t("生成中…") : t("导出当前对话的诊断包")}

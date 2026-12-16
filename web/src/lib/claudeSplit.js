@@ -61,10 +61,10 @@ export function splitDropPlan({ split, paneSide, blank, mainId, paneId, draggedI
 
 export function splitDropLabel(plan, side) {
   switch (plan.kind) {
-    case 'open': return tc('claude', '打开这个对话');
-    case 'split': return plan.side === 'left' ? t('在左边分屏打开') : t('在右边分屏打开');
-    case 'replace': return (side || plan.side) === 'left' ? t('在左格打开') : t('在右格打开');
+    case 'open': return tc('claude', '打开此对话');
+    case 'split': return plan.side === 'left' ? t('在左侧分屏打开') : t('在右侧分屏打开');
+    case 'replace': return (side || plan.side) === 'left' ? t('在左侧窗格打开') : t('在右侧窗格打开');
     case 'swap': return t('左右对调');
-    default: return t('已经开着');
+    default: return t('已打开');
   }
 }

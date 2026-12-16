@@ -33,11 +33,11 @@
     {@render ghead(t('新密钥：{name}', { name: agentKeys.fresh.label }))}
     <div class="ig ak-fresh">
       <div class="r"><span class="r-main"><code class="ak-key">{agentKeys.fresh.key}</code></span></div>
-      <button class="r" type="button" onclick={() => ak.akCopy(agentKeys.fresh.prompt || agentKeys.fresh.key, t('已复制给 agent 的说明'))}><span class="r-main center"><span class="r-tx accent">{t('复制给 agent 的说明')}</span></span></button>
-      <button class="r" type="button" onclick={() => ak.akCopy(agentKeys.fresh.key, t('密钥已复制'))}><span class="r-main center"><span class="r-tx accent">{t('复制密钥')}</span></span></button>
-      <button class="r" type="button" onclick={dismissFresh}><span class="r-main center"><span class="r-tx">{t('我已保存好')}</span></span></button>
+      <button class="r" type="button" onclick={() => ak.akCopy(agentKeys.fresh.prompt || agentKeys.fresh.key, t('已复制 agent 接入说明'))}><span class="r-main center"><span class="r-tx accent">{t('复制 agent 接入说明')}</span></span></button>
+      <button class="r" type="button" onclick={() => ak.akCopy(agentKeys.fresh.key, t('已复制密钥'))}><span class="r-main center"><span class="r-tx accent">{t('复制密钥')}</span></span></button>
+      <button class="r" type="button" onclick={dismissFresh}><span class="r-main center"><span class="r-tx">{t('我已保存')}</span></span></button>
     </div>
-    <p class="gfoot ak-warn">{t('只显示这一次。')}</p>
+    <p class="gfoot ak-warn">{t('仅显示一次。')}</p>
   {/if}
 
   {@render ghead(t('地址'))}
@@ -73,7 +73,7 @@
           <span class="dv-minis">
             {#if ak.akAsk === k.id}
               <button type="button" onclick={() => (ak.akAsk = '')}>{t('取消')}</button>
-              <button type="button" class="red" disabled={agentKeys.busy === 'revoke:' + k.id} onclick={() => ak.akRevoke(k.id)}>{t('确认吊销')}</button>
+              <button type="button" class="red" disabled={agentKeys.busy === 'revoke:' + k.id} onclick={() => ak.akRevoke(k.id)}>{t('吊销')}</button>
             {:else}
               <button type="button" class="red" onclick={() => (ak.akAsk = k.id)}>{t('吊销')}</button>
             {/if}
@@ -88,14 +88,14 @@
       </span>
     </div>
   </div>
-  {@render gfoot(t('密钥等同你的登录。'))}
+  {@render gfoot(t('密钥拥有与你的账号相同的权限。'))}
 {/snippet}
 
 <!-- bridge 连接器：claude.ai、Claude App 等以远程 MCP 连接器接进来。数据面 lib/connector.svelte.js（桌面 ConnectorSection 同源） -->
 {#snippet pConnector()}
   {#if connector.err}<p class="gfoot dv-err">{connector.err}</p>{:else if cn.cnNote}<p class="gfoot">{cn.cnNote}</p>{/if}
 
-  {@render ghead(t('bridge 连接器'))}
+  {@render ghead(t('Bridge 连接器'))}
   <div class="ig">
     <div class="r" data-k="mc-url">
       <span class="r-main">
@@ -121,7 +121,7 @@
       {/if}
     {/if}
   </div>
-  {#if connector.loaded && !connector.grants.length}{@render gfoot(t('在 Claude 的「添加自定义连接器」里填这个地址。'))}{/if}
+  {#if connector.loaded && !connector.grants.length}{@render gfoot(t('在 Claude 的「添加自定义连接器」中填写此地址。'))}{/if}
 
   {#if connector.loaded}{@render pClients()}{/if}
 
@@ -134,11 +134,11 @@
         </button>
       {/each}
     </div>
-    {#if cs.confirm === 'none'}<p class="gfoot cn-warn">{t('工具调用直接执行，发短信、打电话也不再确认。')}</p>{/if}
+    {#if cs.confirm === 'none'}<p class="gfoot cn-warn">{t('工具调用将直接执行，发送短信和拨打电话也不再确认。')}</p>{/if}
 
     {#if cs.confirm !== 'none'}
-      {@render ghead(t('同类免批时长'))}
-      <div class="seg-wrap cn-seg"><Segmented size="small" options={windowChoices()} value={cs.windowMin} onchange={(v) => cn.cnSet({ windowMin: v })} label={t('同类免批时长')} /></div>
+      {@render ghead(t('同类调用免确认时长'))}
+      <div class="seg-wrap cn-seg"><Segmented size="small" options={windowChoices()} value={cs.windowMin} onchange={(v) => cn.cnSet({ windowMin: v })} label={t('同类调用免确认时长')} /></div>
     {/if}
 
     {@render ghead(t('默认设备'))}
@@ -158,7 +158,7 @@
   {@render ghead(t('已授权的客户端'))}
   <div class="ig">
     {#if !connector.grants.length}
-      <div class="r" data-k="mc-grants"><span class="r-main"><span class="r-tx">{connector.loaded ? t('还没有授权的客户端') : t('正在读取…')}</span></span></div>
+      <div class="r" data-k="mc-grants"><span class="r-main"><span class="r-tx">{connector.loaded ? t('暂无已授权的客户端') : t('正在读取…')}</span></span></div>
     {/if}
     {#each connector.grants as g, i (g.id)}
       <div class="r" data-k={i === 0 ? 'mc-grants' : undefined}>
@@ -169,7 +169,7 @@
           <span class="dv-minis">
             {#if cn.cnAsk === g.id}
               <button type="button" onclick={() => (cn.cnAsk = '')}>{t('取消')}</button>
-              <button type="button" class="red" disabled={connector.busy === 'revoke:' + g.id} onclick={() => cn.cnRevoke(g.id)}>{t('确认吊销')}</button>
+              <button type="button" class="red" disabled={connector.busy === 'revoke:' + g.id} onclick={() => cn.cnRevoke(g.id)}>{t('吊销')}</button>
             {:else}
               <button type="button" onclick={() => cn.showAudit(g.id)}>{t('记录')}</button>
               <button type="button" class="red" onclick={() => (cn.cnAsk = g.id)}>{t('吊销')}</button>
@@ -188,9 +188,9 @@
     <div class="ig">
       <div class="r" data-k="mc-audit">
         <span class="r-main">
-          <span class="r-tx">{cn.cnFilterName ? t('只看 {name}', { name: cn.cnFilterName }) : t('全部客户端')}<span class="r-sub">{audit.loading && !audit.loaded ? t('正在读取…') : t('{n} 次调用', { n: audit.calls.length })}</span></span>
+          <span class="r-tx">{cn.cnFilterName ? t('仅显示 {name}', { name: cn.cnFilterName }) : t('全部客户端')}<span class="r-sub">{audit.loading && !audit.loaded ? t('正在读取…') : t('{n} 次调用', { n: audit.calls.length })}</span></span>
           <span class="dv-minis">
-            {#if cn.cnFilterName}<button type="button" onclick={() => cn.showAudit('')}>{t('看全部')}</button>{/if}
+            {#if cn.cnFilterName}<button type="button" onclick={() => cn.showAudit('')}>{t('显示全部')}</button>{/if}
             <button type="button" disabled={audit.loading} onclick={() => cn.showAudit(audit.grant)}>{t('刷新')}</button>
             <button type="button" onclick={cn.closeAudit}>{t('收起')}</button>
           </span>
@@ -199,7 +199,7 @@
       {#if audit.err}
         <div class="r"><span class="r-main"><span class="r-tx"><span class="r-sub err">{audit.err}</span></span></span></div>
       {:else if audit.loaded && !audit.calls.length}
-        <div class="r"><span class="r-main"><span class="r-tx">{t('还没有调用记录')}</span></span></div>
+        <div class="r"><span class="r-main"><span class="r-tx">{t('暂无调用记录')}</span></span></div>
       {:else if audit.calls.length}
         <div class="cn-audit"><AuditList calls={audit.calls} variant="ios" /></div>
       {/if}
@@ -226,9 +226,9 @@
           </span>
         </div>
       {/if}
-      <button class="r" type="button" onclick={dismissFreshClient}><span class="r-main center"><span class="r-tx">{connector.fresh.secret ? t('我已保存好') : t('完成')}</span></span></button>
+      <button class="r" type="button" onclick={dismissFreshClient}><span class="r-main center"><span class="r-tx">{connector.fresh.secret ? t('我已保存') : t('完成')}</span></span></button>
     </div>
-    {@render gfoot(connector.fresh.secret ? t('把编号和密钥填进对方的连接器设置。密钥只显示这一次。') : t('把编号填进对方的「客户端编号」。'))}
+    {#if connector.fresh.secret}{@render gfoot(t('请将客户端编号和密钥填入对方应用的连接器设置。密钥仅显示一次。'))}{/if}
   {/if}
 
   {@render ghead(t('手动登记的客户端'))}
@@ -250,10 +250,10 @@
       </div>
     {/each}
     <div class="r" data-k={connector.clients.length ? undefined : 'mc-clients'}>
-      <span class="r-main"><input class="dv-in" bind:value={cn.cliName} maxlength="60" placeholder={t('客户端名称，如 Muse')} onkeydown={(e) => { if (e.key === 'Enter') cn.cliCreate(); }} /></span>
+      <span class="r-main"><input class="dv-in" bind:value={cn.cliName} maxlength="60" placeholder={t('客户端名称，例如：Muse')} onkeydown={(e) => { if (e.key === 'Enter') cn.cliCreate(); }} /></span>
     </div>
     <div class="r">
-      <span class="r-main"><input class="dv-in" bind:value={cn.cliUri} placeholder={t('跳回地址（可选）')} autocapitalize="off" spellcheck="false" inputmode="url" /></span>
+      <span class="r-main"><input class="dv-in" bind:value={cn.cliUri} placeholder={t('返回地址（可选）')} autocapitalize="off" spellcheck="false" inputmode="url" /></span>
     </div>
     <div class="r">
       <span class="r-main"><span class="r-tx">{t('同时生成客户端密钥')}</span><Toggle checked={cn.cliSecret} onchange={() => (cn.cliSecret = !cn.cliSecret)} label={t('同时生成客户端密钥')} /></span>
@@ -262,7 +262,6 @@
       <span class="r-main center"><span class="r-tx accent">{t('登记客户端')}</span></span>
     </button>
   </div>
-  {@render gfoot(t('给要求填「客户端编号」的客户端用（如 Muse）。跳回地址留空时，第一次授权允许后固定。'))}
 {/snippet}
 
 {#snippet statusTail(ok)}
@@ -272,7 +271,7 @@
 {#snippet pPhone()}
   <div class="ig">
     <div class="r">
-      <span class="r-main"><span class="r-tx">{t('允许 Claude 操控这台手机')}</span><Toggle checked={phone.phoneCtrlOn} onchange={phone.togglePhoneCtrl} label={t('手机操控')} /></span>
+      <span class="r-main"><span class="r-tx">{t('允许 agent 操控此手机')}</span><Toggle checked={phone.phoneCtrlOn} onchange={phone.togglePhoneCtrl} label={t('手机操控')} /></span>
     </div>
   </div>
   {#if phone.phoneCtrlOn}
@@ -284,36 +283,39 @@
       <button class="r" type="button" onclick={phone.grantBattery} aria-label={t('保持后台运行')}>
         <span class="r-main"><span class="r-tx">{t('保持后台运行')}</span>{#if !phone.batteryOk}<span class="r-d warn">{t('未开启')}</span>{/if}{@render statusTail(phone.batteryOk)}</span>
       </button>
-      <button class="r" type="button" onclick={phone.openAppDetails} aria-label={t('自启动与后台')}>
-        <span class="r-main"><span class="r-tx">{t('自启动 / 后台活动')}</span>{@render chev()}</span>
+      <button class="r" type="button" onclick={phone.openAppDetails} aria-label={t('自启动与后台活动')}>
+        <span class="r-main"><span class="r-tx">{t('自启动与后台活动')}</span>{@render chev()}</span>
       </button>
       <button class="r" type="button" onclick={phone.onImeRow} aria-label={t('Bridge 输入法')}>
         <span class="r-main"><span class="r-tx">{t('Bridge 输入法')}</span>{#if !phone.imeEnabled}<span class="r-d warn">{t('未开启')}</span>{/if}{@render statusTail(phone.imeEnabled)}</span>
       </button>
     </div>
-    {#if phone.policy}{@render pPhonePolicy(phone.policy)}{/if}
   {/if}
   {#if phone.hasFloatShell}
     {@render ghead(t('悬浮外壳'))}
     <div class="ig">
-      <div class="r">
-        <span class="r-main"><span class="r-tx">{t('悬浮外壳')}</span><Toggle checked={phone.floatShellOn} onchange={phone.toggleFloatShell} label={t('悬浮外壳')} /></span>
+      <div class="sh-fig" class:on={phone.floatShellOn} aria-hidden="true">
+        <span class="sh-ph">
+          <i class="sh-l a"></i><i class="sh-l b"></i><i class="sh-l c"></i><i class="sh-l d"></i>
+          <span class="sh-ring"></span>
+          <span class="sh-card"><i class="sh-mk"></i><i class="sh-t"></i><i class="sh-t s"></i></span>
+          <span class="sh-tap"></span>
+        </span>
       </div>
       <div class="r">
-        <span class="r-main"><span class="r-tx">{t('挖孔定位诊断')}</span><Toggle checked={phone.cutoutDbgOn} onchange={phone.toggleCutoutDbg} label={t('挖孔定位诊断')} /></span>
+        <span class="r-main"><span class="r-tx">{t('操作时显示')}</span><Toggle checked={phone.floatShellOn} onchange={phone.toggleFloatShell} label={t('悬浮外壳')} /></span>
       </div>
-      <button class="r" type="button" onclick={phone.startCutoutCal}>
-        <span class="r-main"><span class="r-tx">{t('校准挖孔位置')}</span>{@render chev()}</span>
-      </button>
     </div>
+    {@render gfoot(t('agent 操控此手机时，屏幕边缘显示灯带，并在屏幕上显示点按位置与回复；确认与授权也在屏幕上完成。'))}
   {/if}
+  {#if phone.phoneCtrlOn && phone.policy}{@render pPhonePolicy(phone.policy)}{/if}
 {/snippet}
 
 {#snippet pPhonePolicy(pol)}
-  {@render ghead(t('叫停'))}
+  {@render ghead(t('急停'))}
   <div class="ig">
     <div class="r">
-      <span class="r-main"><span class="r-tx">{t('音量下键叫停')}</span><Toggle checked={pol.estopKey} onchange={() => phone.setEstopKey(!pol.estopKey)} label={t('音量下键叫停')} /></span>
+      <span class="r-main"><span class="r-tx">{t('音量下键急停')}</span><Toggle checked={pol.estopKey} onchange={() => phone.setEstopKey(!pol.estopKey)} label={t('音量下键急停')} /></span>
     </div>
     {#if pol.estopKey && !pol.keyFilter}
       <button class="r" type="button" onclick={phone.grantAccessibility}>
@@ -321,9 +323,10 @@
       </button>
     {/if}
   </div>
-  {#if pol.estopKey && !pol.keyFilter}{@render gfoot(t('需要在系统「无障碍」里把 Bridge 关闭再开启一次才生效。'))}{/if}
+  {#if pol.estopKey && !pol.keyFilter}{@render gfoot(t('在系统「无障碍」设置中将 Bridge 关闭并重新开启后生效。'))}
+  {:else}{@render gfoot(t('操作期间按住音量下键约 0.5 秒即可立即停止，之后 20 秒内不接受新操作。'))}{/if}
 
-  {@render ghead(t('可操作的 app'))}
+  {@render ghead(t('可操作的应用'))}
   <div class="ig">
     {#each [{ value: 'all', label: t('不限制') }, { value: 'ask', label: t('按应用授权') }] as o (o.value)}
       <button class="r" type="button" onclick={() => phone.setAppScope(o.value)}>
@@ -331,6 +334,7 @@
       </button>
     {/each}
   </div>
+  {@render gfoot(t('按应用授权：agent 首次操作某个应用前需征得同意；支付、银行与密码类应用需在每个会话中单独授权。'))}
 
   {#if pol.appScope === 'ask' && pol.allowed.length}
     {@render ghead(t('始终允许'))}
@@ -354,7 +358,7 @@
 {#snippet pDevices()}
   {@render dvMsg()}
   {#if thisComputer.supported}
-    {@render ghead(t('这台电脑'))}
+    {@render ghead(t('此电脑'))}
     <div class="ig">
       {#each dev.DV_TIERS as o (o.value)}
         <button class="r" type="button" onclick={() => setThisComputerMode(o.value)}>
@@ -375,18 +379,18 @@
   {@render ghead(t('我的设备'))}
   <div class="ig">
     {#if !devices.list.length}
-      <div class="r"><span class="r-main"><span class="r-tx">{devices.loaded ? t('还没有设备') : t('正在读取…')}</span></span></div>
+      <div class="r"><span class="r-main"><span class="r-tx">{devices.loaded ? t('暂无设备') : t('正在读取…')}</span></span></div>
     {/if}
     {#each devices.list as d (d.id)}
       <button class="r" type="button" onclick={() => dev.openDevice(d)}>
         <span class="r-main">
-          <span class="r-tx"><span class="r-lbl">{d.name}{#if d.id === dev.myDeviceId}<span class="pill">{t('这台')}</span>{/if}</span><span class="r-sub">{deviceStatusLine(d, t)}</span></span>
+          <span class="r-tx"><span class="r-lbl">{d.name}{#if d.id === dev.myDeviceId}<span class="pill">{t('此设备')}</span>{/if}</span><span class="r-sub">{deviceStatusLine(d, t)}</span></span>
           {@render chev()}
         </span>
       </button>
     {/each}
   </div>
-  {#if devices.loaded && !devices.list.length}{@render gfoot(t('在电脑上装 bridge 桌面客户端并用同一个账号登录，它就会出现在这里。'))}{/if}
+  {#if devices.loaded && !devices.list.length}{@render gfoot(t('在电脑上安装 Bridge 桌面客户端并登录同一账号后，设备将显示在此处。'))}{/if}
 
   {@render ghead(t('端口转发'))}
   <div class="ig">
@@ -406,12 +410,12 @@
       </div>
     {/each}
     {#if dev.dvFwdChoices.length}
-      <button class="r" type="button" onclick={dev.openFwdNew}><span class="r-main"><span class="r-tx accent">{t('新的转发…')}</span></span></button>
+      <button class="r" type="button" onclick={dev.openFwdNew}><span class="r-main"><span class="r-tx accent">{t('新建转发…')}</span></span></button>
     {:else}
-      <div class="r"><span class="r-main"><span class="r-tx">{t('没有能转发端口的电脑')}<span class="r-sub">{t('需要新版桌面客户端在线')}</span></span></span></div>
+      <div class="r"><span class="r-main"><span class="r-tx">{t('暂无可转发端口的电脑')}<span class="r-sub">{t('需要新版桌面客户端在线')}</span></span></span></div>
     {/if}
   </div>
-  {@render gfoot(t('把电脑上的本机端口（dev server、本机模型接口）接到服务器：手机上也能打开，Claude 也能用。持有地址的人都能访问，不用了就删掉。'))}
+  {@render gfoot(t('任何持有转发地址的人均可访问对应端口，不再使用时请及时删除。'))}
 
 {/snippet}
 
@@ -423,7 +427,7 @@
       <div class="hero-sub">{deviceStatusLine(d, t)}</div>
     </div>
     {@render dvMsg()}
-    {@render ghead(t('名字'))}
+    {@render ghead(t('名称'))}
     <div class="ig">
       <div class="r">
         <span class="r-main">
@@ -436,8 +440,8 @@
       {#if d.client?.os || d.platform}<div class="r"><span class="r-main"><span class="r-tx">{t('系统')}</span><span class="r-d">{d.client?.os || d.platform}</span></span></div>{/if}
       {#if d.hostname}<div class="r"><span class="r-main"><span class="r-tx">{t('主机名')}</span><span class="r-d">{d.hostname}</span></span></div>{/if}
       {#if d.client?.version}<div class="r"><span class="r-main"><span class="r-tx">{t('客户端版本')}</span><span class="r-d num">{d.client.version}</span></span></div>{/if}
-      <div class="r"><span class="r-main"><span class="r-tx">{t('类型')}</span><span class="r-d">{d.kind === 'legacy' ? t('老客户端') : t('桌面客户端')}</span></span></div>
-      {#if d.sameMachine}<div class="r"><span class="r-main"><span class="r-tx">{t('与服务器是同一台')}</span></span></div>{/if}
+      <div class="r"><span class="r-main"><span class="r-tx">{t('类型')}</span><span class="r-d">{d.kind === 'legacy' ? t('旧版客户端') : t('桌面客户端')}</span></span></div>
+      {#if d.sameMachine}<div class="r"><span class="r-main"><span class="r-tx">{t('与服务器为同一设备')}</span></span></div>{/if}
     </div>
     <div class="ig">
       {#if d.online}
@@ -450,13 +454,13 @@
       {/if}
     </div>
   {:else}
-    {@render gfoot(t('这台设备已不在'))}
+    {@render gfoot(t('此设备已不存在'))}
   {/if}
 {/snippet}
 
 {#snippet pFwdNew()}
   {@render dvMsg()}
-  {@render ghead(t('哪台电脑'))}
+  {@render ghead(t('选择电脑'))}
   <div class="ig">
     {#each dev.dvFwdChoices as o (o.value)}
       <button class="r" type="button" onclick={() => (dev.dvFwdDevice = o.value)}><span class="r-main"><span class="r-tx">{o.label}</span>{#if dev.dvFwdDevice === o.value}{@render check()}{/if}</span></button>
@@ -468,7 +472,7 @@
     <div class="r"><span class="r-main"><input class="dv-in" bind:value={dev.dvFwdLabel} placeholder={t('备注（可选）')} /></span></div>
   </div>
   <div class="ig">
-    <button class="r" type="button" disabled={dev.dvBusy === 'fwd' || !dev.dvFwdPort} onclick={dev.addFwdDv}><span class="r-main center"><span class="r-tx accent">{t('接通')}</span></span></button>
+    <button class="r" type="button" disabled={dev.dvBusy === 'fwd' || !dev.dvFwdPort} onclick={dev.addFwdDv}><span class="r-main center"><span class="r-tx accent">{t('创建转发')}</span></span></button>
   </div>
 {/snippet}
 {#if pid === 'agentapi'}{@render pAgentApi()}
@@ -490,4 +494,42 @@
   .seg-wrap.cn-seg { margin-bottom: 26px; }
   .cn-audit { position: relative; }
   .cn-audit::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--i-sep); }
+  /* 手机操控 › 悬浮外壳：一台小样机，开着时画出灯带、回复卡与落点（同「外观」那两张小样卡的做法）。
+     朱色取外壳自己的「正在发生」色（ShellView 的 COL_RUN），不是哪一家 agent 的颜色。 */
+  .sh-fig { --sh-run: 204, 62, 40; display: flex; justify-content: center; padding: 18px 0 14px; }
+  :global(.ios.dark) .sh-fig { --sh-run: 238, 96, 66; }
+  .sh-fig + .r .r-main::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--i-sep); }
+  .sh-ph { position: relative; width: 66px; height: 132px; border-radius: 15px; background: var(--i-bg); overflow: hidden;
+    box-shadow: inset 0 0 0 1px var(--i-label4); opacity: .72; transition: opacity 320ms var(--ea-fade); }
+  .sh-fig.on .sh-ph { opacity: 1; }
+  .sh-l { position: absolute; left: 9px; height: 4px; border-radius: 2px; background: var(--i-fill3); }
+  .sh-l.a { top: 46px; width: 22px; background: var(--i-fill1); }
+  .sh-l.b { top: 60px; width: 44px; }
+  .sh-l.c { top: 70px; width: 36px; }
+  .sh-l.d { top: 80px; width: 41px; }
+  /* 灯带：贴边的一圈朱色光晕，外加一段沿边走的亮点 */
+  .sh-ring { position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity 420ms var(--ea-fade);
+    box-shadow: inset 0 0 0 1px rgba(var(--sh-run), .5), inset 0 0 7px 1px rgba(var(--sh-run), .42); }
+  .sh-ring::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+    background: conic-gradient(from var(--sh-a), rgba(var(--sh-run), 0) 0 58%, rgba(var(--sh-run), 1) 78%, rgba(var(--sh-run), 0) 92% 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+    animation: sh-walk 6.4s linear infinite; animation-play-state: paused; }
+  .sh-fig.on .sh-ring { opacity: 1; }
+  .sh-fig.on .sh-ring::before { animation-play-state: running; }
+  /* 回复卡：停在状态栏下，标志环 + 两行字 */
+  .sh-card { position: absolute; left: 6px; right: 6px; top: 9px; height: 24px; border-radius: 8px; background: var(--i-card);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .13), inset 0 0 0 .5px var(--i-label4);
+    opacity: 0; transform: translateY(-5px) scale(.94); transition: opacity 260ms var(--ea-fade), transform 380ms cubic-bezier(.2, .95, .25, 1); }
+  .sh-fig.on .sh-card { opacity: 1; transform: none; transition-delay: 90ms; }
+  .sh-mk { position: absolute; left: 6px; top: 7.5px; width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(var(--sh-run), 1); }
+  .sh-t { position: absolute; left: 20px; top: 7px; width: 27px; height: 3.5px; border-radius: 2px; background: var(--i-label3); }
+  .sh-t.s { top: 14px; width: 17px; background: var(--i-label4); }
+  /* 落点 */
+  .sh-tap { position: absolute; left: 39px; top: 92px; width: 15px; height: 15px; border-radius: 50%; background: rgba(var(--sh-run), .16);
+    box-shadow: inset 0 0 0 1.5px rgba(var(--sh-run), .95); opacity: 0; transform: scale(.5); transition: opacity 240ms var(--ea-fade), transform 420ms cubic-bezier(.2, .95, .25, 1); }
+  .sh-tap::after { content: ''; position: absolute; left: 6px; top: 6px; width: 3px; height: 3px; border-radius: 50%; background: rgba(var(--sh-run), 1); }
+  .sh-fig.on .sh-tap { opacity: 1; transform: none; transition-delay: 180ms; }
+  @property --sh-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+  @keyframes sh-walk { to { --sh-a: 360deg; } }
+  @media (prefers-reduced-motion: reduce) { .sh-ring::before { animation: none; } }
 </style>

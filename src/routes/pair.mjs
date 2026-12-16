@@ -162,7 +162,7 @@ export function registerPairRoutes(router, {
     const ip = clientIp(req);
     let mine = 0;
     for (const t of tickets.values()) if (t.ip === ip && !t.finishedAt) mine++;
-    if (tickets.size >= MAX_TICKETS || mine >= PER_IP_PENDING) return json(res, 429, { error: '配对请求过多，请稍后再试' });
+    if (tickets.size >= MAX_TICKETS || mine >= PER_IP_PENDING) return json(res, 429, { error: '配对请求过多，请稍后重试' });
     const body = await parse(req);
     const now = Date.now();
     const t = {
@@ -197,9 +197,9 @@ export function registerPairRoutes(router, {
   router.on('POST', '/api/pair/scan', async (req, res) => {
     const id = approver(req, res); if (!id) return;
     const t = byKey(await parse(req));
-    if (!t) return json(res, 404, { error: '二维码无效或已过期，请在网页上刷新后重扫' });
-    if (t.status === 'expired') return json(res, 410, { error: '二维码已过期，请在网页上刷新后重扫' });
-    if (t.status !== 'pending' && t.status !== 'scanned') return json(res, 409, { error: '这张二维码已经用过了' });
+    if (!t) return json(res, 404, { error: '二维码无效或已过期，请在网页上刷新后重新扫描' });
+    if (t.status === 'expired') return json(res, 410, { error: '二维码已过期，请在网页上刷新后重新扫描' });
+    if (t.status !== 'pending' && t.status !== 'scanned') return json(res, 409, { error: '此二维码已被使用' });
     t.status = 'scanned'; t.scannedAt = Date.now();
     notify(t);
     json(res, 200, { ok: true, device: describeClient(t.ua), label: t.label, ip: t.ip, created: t.created, expiresAt: t.expiresAt, as: id.kind === 'admin' ? null : (id.name || id.user) });
@@ -209,12 +209,12 @@ export function registerPairRoutes(router, {
   router.on('POST', '/api/pair/approve', async (req, res) => {
     const id = approver(req, res); if (!id) return;
     const t = byKey(await parse(req));
-    if (!t || t.status === 'expired') return json(res, 410, { error: '二维码已过期，请在网页上刷新后重扫' });
-    if (t.status !== 'pending' && t.status !== 'scanned') return json(res, 409, { error: '这张二维码已经用过了' });
+    if (!t || t.status === 'expired') return json(res, 410, { error: '二维码已过期，请在网页上刷新后重新扫描' });
+    if (t.status !== 'pending' && t.status !== 'scanned') return json(res, 409, { error: '此二维码已被使用' });
     let cred;
     if (id.kind === 'admin') {
       if (!adminGen) return json(res, 500, { error: '服务端未配置访问令牌' });
-      cred = { kind: 'admin', user: null, token: users.createAdminSession({ gen: adminGen, label: describeClient(t.ua) + '（扫码）', ip: t.ip }) };
+      cred = { kind: 'admin', user: null, token: users.createAdminSession({ gen: adminGen, label: describeClient(t.ua) + '（扫码登录）', ip: t.ip }) };
     } else {
       cred = { kind: 'user', user: id.user, token: users.createSession(id.user) };
     }
@@ -258,7 +258,7 @@ export function registerPairRoutes(router, {
     const admin = id.kind === 'admin' || (isLocalDirect(req) && hostSecretOk(req));
     if (admin) {
       // 本机无鉴权调试实例只听回环：手机本来就连不上，也没有主令牌可以绑
-      if (NO_AUTH || !adminGen) { json(res, 400, { error: '这个实例只允许本机访问，用不着配对' }); return null; }
+      if (NO_AUTH || !adminGen) { json(res, 400, { error: '此实例仅允许本机访问，无需配对' }); return null; }
       let sid = '';
       if (id.kind === 'admin' && adminCredential) {
         try { const c = adminCredential(req); if (c && c.via === 'session' && c.token) sid = users.adminSessionIdOf(c.token); } catch {}
@@ -344,7 +344,7 @@ export function registerPairRoutes(router, {
     const body = await parse(req);
     const ok = connect.revoke(String(body.id || ''), owner, revokeSession);
     // 过了 10 分钟（票已清掉）：告诉他去哪收回——管理员会话在控制台逐个吊销；账号会话改一次密码，别的设备全部下线
-    if (!ok) return json(res, 409, { error: owner.kind === 'admin' ? '这次配对已经撤销不了了：去「管理员登录」或「设备」里单独吊销那台设备' : '这次配对已经撤销不了了：在「设置 › 账户」改一次密码，别的设备上的登录会全部下线' });
+    if (!ok) return json(res, 409, { error: owner.kind === 'admin' ? '本次配对已无法撤销。请在「管理员登录」或「设备」中吊销该设备。' : '本次配对已无法撤销。请在「设置 › 账户」中修改密码，其他设备上的登录将全部失效。' });
     console.log('[pair] connect session revoked by ' + (owner.kind === 'admin' ? 'admin' : owner.user));
     json(res, 200, { ok: true });
   });

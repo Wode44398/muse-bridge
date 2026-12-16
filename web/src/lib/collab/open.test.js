@@ -169,7 +169,7 @@ test('这个分页没对这个身份开放：提示、不换页；认不出是�
   reset();
   S.off.add('chatgpt');
   assert.equal(await O.openAgentSession({ agent: 'codex', sessionId: 'x-9' }), false);
-  assert.deepEqual(S.log, [['toast', '这个分页没有对你开放', 'err']]);
+  assert.deepEqual(S.log, [['toast', '此分页未向你开放', 'err']]);
   assert.equal(S.ui.settingsOpen, true, '设置没被收掉');
   reset();
   assert.equal(await O.openAgentSession({ agent: 'gemini', sessionId: 'g-1' }), false);

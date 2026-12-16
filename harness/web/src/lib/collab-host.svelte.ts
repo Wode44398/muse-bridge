@@ -43,6 +43,13 @@ export interface CollabHost {
   arrangeRows<T>(plan: CollabPlan | null | undefined, rows: T[], idOf?: (r: T) => string): ArrangedRow<T>[];
   /** 这条会话所在的、成块的工作组（视图里的组对象）；不在回 null */
   groupOf(agent: string, sessionId: string): unknown;
+  /**
+   * 把这一页手上的会话列表登记给宿主（回注销函数）：bridge 反代给 dimensio 的会话列表在组里的会话上挂了 collab（组号、角色、组摘要），
+   * 宿主照它垫底排块——组表没到 / 取失败时协作空间里也是块，不退回成父子会话树。get 要响应式地读。可缺（旧宿主）。
+   */
+  seedSource?(agent: string, get: () => unknown[], idOf?: (s: any) => string): () => void;
+  /** 这条会话在不在某个工作组里（不管块画没画出来）：协作空间里在组里的会话不缩进、不挂 bridge 子会话。可缺（旧宿主）。 */
+  inGroup?(agent: string, sessionId: string): boolean;
   /** 一段文字里的信封 → 往来卡的条目：{ items, rest, relayed, ci } */
   relayItems(text: string, opts?: { host?: string; source?: unknown }): { items: RelayItem[]; rest: string; relayed: boolean; ci: boolean };
   /** 派出卡的条目（没有可画的行回 null） */

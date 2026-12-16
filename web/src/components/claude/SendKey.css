@@ -146,4 +146,3 @@
 @media (hover: hover) { .csk-menu button:hover { background: var(--hover); } }
 .csk-menu svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
 .csk-menu .kbd { justify-self: end; font-size: 11.5px; color: var(--muted); }
-.csk-menu small { grid-column: 2 / -1; font-size: 12px; line-height: 17px; color: var(--muted); }

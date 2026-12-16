@@ -285,7 +285,7 @@ export const bashTool: Tool = {
         resolve({
           ok: true,
           summary: `bash: ${command.slice(0, 60)}${command.length > 60 ? "…" : ""} (moved to background as ${id})`,
-          outcome: `跑了 ${secs} 秒还没完，转到后台继续（${id}）`,
+          outcome: `运行 ${secs} 秒仍未完成，已转入后台（${id}）`,
           content: [{
             t: "text",
             text: `$ ${command}\n${renderOut(out) || "(no output yet)"}\n[still running after ${secs}s — ${who} to the background as ${id} ` +
@@ -356,10 +356,10 @@ export const bashTool: Tool = {
         // U8（K36）：工具行第二行只说结果
         const outLines = body.split("\n").filter((l) => l.trim()).length;
         const outcome = timedOut
-          ? `超时（${Math.round(timeout / 1000)} 秒）被停下`
+          ? `超时（${Math.round(timeout / 1000)} 秒），已终止`
           : aborted
             ? "被中止"
-            : `退出码 ${code}${outLines ? ` · ${outLines} 行输出` : " · 没有输出"}`;
+            : `退出码 ${code}${outLines ? ` · ${outLines} 行输出` : " · 无输出"}`;
         resolve({
           ok: !timedOut && !aborted && code === 0,
           summary: `bash: ${command.slice(0, 60)}${command.length > 60 ? "…" : ""} (${status})`,

@@ -61,14 +61,14 @@ test("P11 卡片说人话：每种转问都带一句中文原因（回给模型�
     assert.ok(d.reason && !CJK.test(d.reason), "回给模型的仍是英文");
     return d.why;
   };
-  assert.match(why("Bash", { command: "git push --force origin main" }), /强推/);
-  assert.match(why("Bash", { command: 'rm -rf "$TARGET"/' }), /运行时才知道/);
+  assert.match(why("Bash", { command: "git push --force origin main" }), /强制推送/);
+  assert.match(why("Bash", { command: 'rm -rf "$TARGET"/' }), /运行时才能确定/);
   assert.match(why("Write", { path: path.join(root, "AGENTS.md") }), /控制面文件/);
   assert.match(why("Write", { path: "~/.bashrc" }), /启动文件/);
   const denied = new DeniedTargets();
   denied.record("Write", { path: "src/a.ts" }, null, root);
-  assert.match(why("Write", { path: "src/a.ts" }, undefined, { denied }), /刚拒绝过/);
-  assert.match(why("Bash", { command: "echo hi" }, { allow: [], deny: [], ask: ["Bash(echo:*)"] }), /你设的规则/);
+  assert.match(why("Write", { path: "src/a.ts" }, undefined, { denied }), /本轮已拒绝访问「src\/a\.ts」/);
+  assert.match(why("Bash", { command: "echo hi" }, { allow: [], deny: [], ask: ["Bash(echo:*)"] }), /规则 Bash\(echo:\*\) 要求此类操作先经你确认/);
   assert.match(why("Workflow", { script: "x" }, undefined, { confirm: { reason: "starting a workflow", why: "要启动工作流「x」" } }), /要启动工作流/);
 });
 
@@ -197,7 +197,7 @@ test("P11 Workflow 确认进统一权限闸：没人在场不跑；有人在场�
     await drive(state);
     assert.equal(asked.length, 1);
     assert.equal(asked[0].rule, TOOL_CONFIRM_RULE);
-    assert.match(String(asked[0].why), /要启动工作流「审一遍」/);
+    assert.match(String(asked[0].why), /启动工作流「审一遍」/);
     const preview = asked[0].preview as { kind: string; script: string; phases: string[] };
     assert.equal(preview.kind, "script");
     assert.equal(preview.script, SCRIPT);

@@ -76,19 +76,18 @@
   <div class="pg-hd">
     <div class="t">
       <h2>{t('产物')}</h2>
-      <p>{t('Codex 在最近 {n} 条线程里交出来的图、文件和网页。', { n: RECENT })}</p>
     </div>
     {#if !st.loading}<button class="tbtn" onclick={load}>{t('刷新')}</button>{/if}
   </div>
 
   {#if st.loading && !st.groups.length}
-    <p class="pg-note">{t('正在翻最近的线程…')}</p>
+    <p class="pg-note">{t('正在读取最近的线程…')}</p>
   {:else if !st.groups.length}
-    <div class="pg-list sq"><div class="pg-row"><span class="ic sq"><Icon name="image" /></span><span class="tx"><b>{t('还没有产物')}</b><span>{t('Codex 在线程里生成的图片、写出的文件会收在这里')}</span></span></div></div>
+    <div class="pg-list sq"><div class="pg-row"><span class="ic sq"><Icon name="image" /></span><span class="tx"><b>{t('暂无产物')}</b></span></div></div>
   {:else}
     {#each st.groups as g (g.id)}
       <div class="lib-grp">
-        <button class="pg-cap lib-cap" title={t('打开这条线程')} onclick={() => goThread(g.id)}>{g.title || t('新线程')}</button>
+        <button class="pg-cap lib-cap" title={t('打开线程')} onclick={() => goThread(g.id)}>{g.title || t('新线程')}</button>
         <div class="pg-grid">
           {#each g.items as it, i (it.path)}
             {@const k = kindInfo(it)}
@@ -108,7 +107,7 @@
       </div>
     {/each}
   {/if}
-  {#if st.failed}<p class="pg-note">{t('有 {n} 条线程的记录没读出来，点「刷新」再试一次。', { n: st.failed })}</p>{/if}
+  {#if st.failed}<p class="pg-note">{t('{n} 个线程的记录读取失败，请点击「刷新」重试。', { n: st.failed })}</p>{/if}
 </div>
 
 <style>

@@ -45,12 +45,12 @@
 
   const glyphOf = (v: AgentView): Glyph =>
     v.status === "running" ? (v.stalled || v.suspended ? "stalled" : "running") : v.status === "completed" ? "done" : v.status === "failed" ? "failed" : "stopped";
-  const glyphLabel = (v: AgentView) => (v.status === "running" && (v.stalled || v.suspended) ? t("久无动静") : STATUS_LABEL[v.status]);
+  const glyphLabel = (v: AgentView) => (v.status === "running" && (v.stalled || v.suspended) ? t("已停滞") : STATUS_LABEL[v.status]);
 
   // 叠卡头行右端：还在跑 = 几个在跑；都停了 = 有失败说失败数，否则不说（成功是默认）
   const batchNote = $derived(
     counts.running
-      ? t("{n} 个在跑", { n: counts.running })
+      ? t("{n} 个运行中", { n: counts.running })
       : counts.failed
         ? t("{n} 失败", { n: counts.failed })
         : counts.stopped === counts.total

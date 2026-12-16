@@ -66,21 +66,9 @@ export function agyPoolResetAt(ms, now = Date.now()) {
 
 export function agyRouteStrategies() {
   return [
-    {
-      value: 'smart',
-      label: t('智能分派'),
-      desc: t('按 Gemini 与 Claude/GPT 两组独立额度、并行任务数与重置时间选号，并行对话自动分到不同账号'),
-    },
-    {
-      value: 'fill',
-      label: t('用满再换'),
-      desc: t('所有对话共用当前号，用满才一起换到余量最多的号'),
-    },
-    {
-      value: 'primary',
-      label: t('回到首选号'),
-      desc: t('所有对话共用列表里最靠前的可用号：主号一恢复就切回，备用号只在主号用满时顶上'),
-    },
+    { value: 'smart', label: t('智能分派') },
+    { value: 'fill', label: t('用尽后切换') },
+    { value: 'primary', label: t('回到首选账号') },
   ];
 }
 
@@ -92,25 +80,25 @@ export function agyGroupLabel(group) {
 
 export function agyWhyText(reason) {
   const map = {
-    gemini_5h: () => t('Gemini 5 小时额度已满'),
-    gemini_weekly: () => t('Gemini 每周额度已满'),
-    tp_5h: () => t('Claude / GPT 5 小时额度已满'),
-    tp_weekly: () => t('Claude / GPT 每周额度已满'),
-    'near:gemini_5h': () => t('Gemini 5 小时额度快满了'),
-    'near:gemini_weekly': () => t('Gemini 每周额度快满了'),
-    'near:tp_5h': () => t('Claude / GPT 5 小时额度快满了'),
-    'near:tp_weekly': () => t('Claude / GPT 每周额度快满了'),
+    gemini_5h: () => t('Gemini 5 小时额度已用尽'),
+    gemini_weekly: () => t('Gemini 每周额度已用尽'),
+    tp_5h: () => t('Claude / GPT 5 小时额度已用尽'),
+    tp_weekly: () => t('Claude / GPT 每周额度已用尽'),
+    'near:gemini_5h': () => t('Gemini 5 小时额度即将用尽'),
+    'near:gemini_weekly': () => t('Gemini 每周额度即将用尽'),
+    'near:tp_5h': () => t('Claude / GPT 5 小时额度即将用尽'),
+    'near:tp_weekly': () => t('Claude / GPT 每周额度即将用尽'),
     auth: () => t('Google 授权失效'),
     validation: () => t('账号需要验证'),
     capacity: () => t('模型容量紧张'),
-    primary_back: () => t('首选号额度已恢复'),
-    spread: () => t('和在跑的任务分开，各用各的号'),
-    expiring: () => t('这个号的额度快重置了，先用掉'),
-    room: () => t('这个号剩的额度最多'),
-    fallback: () => t('各号都快满了，挑了最空的'),
-    only: () => t('只有这个号能用'),
-    frozen: () => t('原来的号被冻结了'),
-    limit: () => t('额度已满'),
+    primary_back: () => t('首选账号额度已恢复'),
+    spread: () => t('与运行中的任务分别使用不同账号'),
+    expiring: () => t('此账号的额度即将重置，优先使用'),
+    room: () => t('此账号剩余额度最多'),
+    fallback: () => t('所有账号额度均接近用尽，已选择剩余最多的账号'),
+    only: () => t('仅此账号可用'),
+    frozen: () => t('原账号已被冻结'),
+    limit: () => t('额度已用尽'),
   };
   return (map[reason] || map.limit)();
 }
@@ -130,5 +118,5 @@ export function agyRouteLogSub(entry, labelOf) {
 export function agySwitchToastText(ev) {
   const to = agyAccLabel(ev?.toLabel || ev?.to || '');
   const why = agyWhyText(ev?.reason);
-  return t('已自动切到「{to}」（{why}）', { to, why });
+  return t('已自动切换到「{to}」（{why}）', { to, why });
 }

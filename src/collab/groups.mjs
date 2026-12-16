@@ -28,11 +28,11 @@ import { markGroupsDirty as markDirty } from './groups/push.mjs';
 
 export {
   GROUPS_FILE, GROUP_RE, LIMITS as GROUP_LIMITS, refOf, groupIdFor, records as groupRecords, recordsRaw as groupRecordsRaw, recordById as groupRecordById,
-  flushGroupsNow, onGroupsChange, _resetGroups, _reloadGroups,
+  flushGroupsNow, onGroupsChange, rebaseRecordSpaces, _resetGroups, _reloadGroups,
 } from './groups/store.mjs';
 export {
   listGroups, groupById, groupOfSession, groupRaw, plannerRefOf, topLevelSpace, idForPlanner, markActive, overviewGroups,
-  invalidateGroups, rememberGroupsCtx, displayGoal, clipTitle, TITLE_GOAL_MAX, groupForParent, groupsIndexError, _drainDirs, _setKernelForTest, _resetDerive,
+  invalidateGroups, rememberGroupsCtx, displayGoal, clipTitle, TITLE_GOAL_MAX, groupForParent, groupsIndexError, rebaseGroupDirs, _drainDirs, _setKernelForTest, _resetDerive,
 } from './groups/derive.mjs';
 export { boardOf, setBoard, boardBlock, memberHeader, confirmBoard, discardBoard, groupForSession, verifySessionCaller, CALL_TOOL, BLOCK_MAX, HEADER_MAX, _resetBoardMemo } from './groups/board.mjs';
 export { createGroup, updateGroup, handover, sessionGone } from './groups/lifecycle.mjs';

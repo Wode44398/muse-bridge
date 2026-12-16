@@ -187,7 +187,7 @@ export function setPolicy(patch = {}) {
     for (const f of MEMBER_FEATURES) if (typeof patch.member[f] === 'boolean') next.member[f] = patch.member[f];
   }
   if (patch.timezone != null) {
-    if (!validTz(patch.timezone)) return { error: '不认识的时区：' + patch.timezone };
+    if (!validTz(patch.timezone)) return { error: '无法识别的时区：' + patch.timezone };
     next.timezone = patch.timezone;
   }
   const normed = norm(next);

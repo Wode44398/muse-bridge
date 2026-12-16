@@ -48,7 +48,7 @@ export function createOverview(S) {
     if (restarting) return;
     restarting = true;
     try { await api.post('/api/admin/service/restart', { mode: 'idle' }); }
-    catch (e) { modErr = tr(e?.body?.error || e?.message) || t('没重启成功，请重试'); restarting = false; }
+    catch (e) { modErr = tr(e?.body?.error || e?.message) || t('重启失败，请重试'); restarting = false; }
   }
 
   // —— 成员自己的额度（账户卡那一句、总览与 Claude 页的用量）——
@@ -60,7 +60,7 @@ export function createOverview(S) {
     if (!mine || mine.unlimited) return [];
     const row = (l, used, cap, r) => ({ l, v: String(used || 0), u: cap ? t('/ {n} 轮', { n: cap }) : t('轮'), p: cap ? (100 * (used || 0)) / cap : null, r,
       tone: cap && used >= cap ? 'red' : cap && used >= cap * 0.8 ? 'amber' : '' });
-    return [row(t('今天'), mine.today?.turns, lim.dayTurns, t('0 点换日')), row(t('最近 7 天'), mine.week?.turns, lim.weekTurns, t('管理员设的额度'))];
+    return [row(t('今天'), mine.today?.turns, lim.dayTurns, t('每日 0:00 重置')), row(t('最近 7 天'), mine.week?.turns, lim.weekTurns, t('由管理员设定'))];
   });
 
   // —— 一个分页的一句状态 ——
@@ -73,18 +73,18 @@ export function createOverview(S) {
     const a = agentById(id);
     if (!a) {
       // 成员：拿不到 /api/agents，只知道自己能用哪几个
-      if (id === 'claude' && left != null) return { t: t('今天还剩 {n} 轮', { n: left }), cls: left ? '' : 'need' };
+      if (id === 'claude' && left != null) return { t: t('今日剩余 {n} 轮', { n: left }), cls: left ? '' : 'need' };
       return { t: t('可用'), cls: '' };
     }
-    if (!a.runnable) return { t: t('不可用'), cls: 'off', detail: tr(a.note) || t('这台机器上不可用') };
+    if (!a.runnable) return { t: t('不可用'), cls: 'off', detail: tr(a.note) || t('此服务器上不可用') };
     if (!a.switch) return { t: t('已关闭'), cls: 'off' };
     if (!a.authed) {
-      if (id === 'dimensio') return { t: t('没有模型服务'), cls: 'need', why: 'service' };
-      if (id === 'studio') return { t: t('没接媒体服务'), cls: 'need', why: 'service' };
+      if (id === 'dimensio') return { t: t('未配置模型服务'), cls: 'need', why: 'service' };
+      if (id === 'studio') return { t: t('未配置媒体服务'), cls: 'need', why: 'service' };
       return { t: t('未登录'), cls: 'need', why: 'login' };
     }
     if (id === 'claude' && ags.poolOk && clAccounts.length) {
-      if (clAccounts.length > 1 && smartRouting()) return { t: t('{n} 个号 · 智能分派', { n: clAccounts.length }), cls: '' };
+      if (clAccounts.length > 1 && smartRouting()) return { t: t('{n} 个账号 · 智能分派', { n: clAccounts.length }), cls: '' };
       const u = activeAcct ? ags.usage[activeAcct.id] : null;
       if (u?.seven_day) return { t: t('已登录 · 本周 {p}%', { p: Math.round(u.seven_day.pct) }), cls: '', ring: u.five_hour ? u.five_hour.pct : null };
       return { t: activeAcct ? accLabel(activeAcct.label) : t('已登录'), cls: '' };

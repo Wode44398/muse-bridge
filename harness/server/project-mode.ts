@@ -176,7 +176,7 @@ export function memoryRead(sid: string, name: string): string | null {
 
 /** 写一篇（content 为 null = 删掉）。 */
 export async function memoryWrite(sid: string, name: string, content: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!ID_RE.test(sid)) return { ok: false, error: "没有项目" };
+  if (!ID_RE.test(sid)) return { ok: false, error: "项目不存在" };
   if (!memoryNameOk(name)) return { ok: false, error: "文件名只能用字母、数字、. _ -，以 .md 结尾（例如 decisions.md）" };
   const file = path.join(memoryDir(sid), name);
   if (content === null) {

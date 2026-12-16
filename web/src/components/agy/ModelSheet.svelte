@@ -70,7 +70,7 @@
     else onClose?.();
   }
 
-  const titles = $derived({ model: t('模型'), effort: t('思考深度'), mode: t('运行模式与用量'), device: t('这个对话连哪台电脑') });
+  const titles = $derived({ model: t('模型'), effort: t('思考深度'), mode: t('运行模式与用量'), device: t('此对话使用的电脑') });
   const widths = { model: 280, effort: 168, mode: 260, device: 232 };
 </script>
 
@@ -101,7 +101,7 @@
             <span class="row-name">{item.name}</span>
           </span>
           <!-- 本机模型：此刻的状态（选了没加载的，第一条消息要等它加载）；沿用「这台 / 离线」那种行尾淡字，行仍是单行 -->
-          {#if item.local}<span class="ms-tag">{item.loaded ? t('已加载') : t('用时加载')}</span>{/if}
+          {#if item.local}<span class="ms-tag">{item.loaded ? t('已加载') : t('按需加载')}</span>{/if}
           {#if activeModel === item.id}<span class="msr4 row-chk">check</span>{/if}
         </button>
       {/each}
@@ -159,7 +159,7 @@
         type="button"
         class="agy-menu-row ms-compact ms-env"
         aria-expanded={envOpen}
-        title={t('这个对话连哪台电脑')}
+        title={t('此对话使用的电脑')}
         onclick={() => { haptic('tick'); envOpen = !envOpen; }}
       >
         <span class="msr4 row-ico" aria-hidden="true">desktop_windows</span>
@@ -169,7 +169,7 @@
         <span class="msr ms-env-chev" class:open={envOpen} aria-hidden="true">expand_more</span>
       </button>
       {#if envOpen}
-        <div class="ms-env-list" role="group" aria-label={t('这个对话连哪台电脑')} transition:slide={{ duration: 200 }}>
+        <div class="ms-env-list" role="group" aria-label={t('此对话使用的电脑')} transition:slide={{ duration: 200 }}>
           {@render deviceRows()}
         </div>
       {/if}
@@ -189,13 +189,13 @@
       <span class="row-main">
         <span class="row-name">{d.name}</span>
       </span>
-      {#if d.id === thisDeviceId()}<span class="ms-tag">{t('这台')}</span>{:else if !d.online}<span class="ms-tag">{t('离线')}</span>{/if}
+      {#if d.id === thisDeviceId()}<span class="ms-tag">{t('此设备')}</span>{:else if !d.online}<span class="ms-tag">{t('离线')}</span>{/if}
       {#if devSel === d.id}<span class="msr4 row-chk">check</span>{/if}
     </button>
   {/each}
   <div class="agy-menu-sep"></div>
   <button type="button" class="agy-menu-row ms-compact" class:cur={devSel === 'none'} onclick={() => pickDevice('none')}>
-    <span class="row-main"><span class="row-name">{t('不连电脑')}</span></span>
+    <span class="row-main"><span class="row-name">{t('不连接电脑')}</span></span>
     {#if devSel === 'none'}<span class="msr4 row-chk">check</span>{/if}
   </button>
 {/snippet}

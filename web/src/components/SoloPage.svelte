@@ -297,7 +297,7 @@
     </div>
     <ClaudeDock wide={sideDock} {overlay} toolsClose={IS_PANE ? () => toHost({ t: 'close' }) : null} />
   {:else if state === 'login'}
-    <div class="mid"><p>{SOLO_CARD ? tc('claude', '先在主窗口登录 bridge，再把卡片拖出来。') : tc('claude', '先在主窗口登录 bridge，再把对话拖出来。')}</p></div>
+    <div class="mid"><p>{SOLO_CARD ? tc('claude', '请先在主窗口登录 Bridge，再拖出卡片。') : tc('claude', '请先在主窗口登录 Bridge，再拖出对话。')}</p></div>
   {:else}
     <div class="mid"><p>{t('加载中…')}</p></div>
   {/if}

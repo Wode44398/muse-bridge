@@ -32,8 +32,8 @@ export function fmtResetAt(ms) {
   if (d <= 0) return tc('claude', '已重置');   // 英文单写 Reset 像按钮，额度行用 Has reset
   if (d < 86_400_000) {
     const h = Math.floor(d / 3_600_000), m = Math.floor((d % 3_600_000) / 60_000);
-    if (!h) return t('{m} 分后重置', { m: Math.max(1, m) });
-    return m ? t('{h} 小时 {m} 分后重置', { h, m }) : t('{h} 小时 后重置', { h });
+    if (!h) return t('{m} 分钟后重置', { m: Math.max(1, m) });
+    return m ? t('{h} 小时 {m} 分后重置', { h, m }) : t('{h} 小时后重置', { h });
   }
   const dt = new Date(ms);
   // 英文走 Intl（Resets Wed 2:00 AM）；中文维持「周三 02:00」原样

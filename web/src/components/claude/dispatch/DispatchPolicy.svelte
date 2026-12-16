@@ -225,7 +225,7 @@
       if (sameDraft(draft, sent)) { draft = draftOf(saved); leaving = null; }
       return true;
     } catch (e) {
-      saveErr = failText(e, t('没保存成'));
+      saveErr = failText(e, t('保存失败'));
       return false;
     } finally {
       saving = false;
@@ -241,9 +241,9 @@
     if (saveP) await saveP;   // 改名确认触发的那次保存还在路上：等它落定，再看还有没有没存的
     if (!dirty) return true;
     const name = shownName;
-    if (await uiConfirm(t('要保存对「{name}」的改动吗？', { name }), { okLabel: t('保存'), cancelLabel: t('不保存') })) return save();
+    if (await uiConfirm(t('保存对「{name}」的改动？', { name }), { okLabel: t('保存'), cancelLabel: t('不保存') })) return save();
     const drop = await uiConfirm(t('放弃对「{name}」的改动？', { name }),
-      { detail: t('判定线、档位自定义和备注会回到上次保存的样子。'), okLabel: t('放弃改动'), cancelLabel: t('继续编辑'), danger: true });
+      { detail: t('判定线、档位自定义与备注将恢复为上次保存的状态。'), okLabel: t('放弃改动'), cancelLabel: t('继续编辑'), danger: true });
     if (!drop) return false;
     discard();
     return true;
@@ -252,7 +252,7 @@
   // —— 即点即存的几样 ——
   async function patch(p) {
     try { await setDispatch(p); }
-    catch (e) { showToast(failText(e, t('没改成')), 'err'); }
+    catch (e) { showToast(failText(e, t('更新失败')), 'err'); }
   }
 
   // —— 策略栏 ——
@@ -276,7 +276,7 @@
     const s = viewed;
     if (!s || s.id === activeId) return;
     try { await setDispatch({ activeId: s.id }); showToast(t('「{name}」已生效', { name: strategyLabel(s.name) })); }
-    catch (e) { showToast(failText(e, t('没改成')), 'err'); }
+    catch (e) { showToast(failText(e, t('更新失败')), 'err'); }
   }
   let renameTick = $state(0);   // 新建 / 复制成功后 +1：策略栏等 renameId 那一套成了当前这一套，直接进入改名
   let renameId = $state('');
@@ -308,7 +308,7 @@
       const id = made?.id || (dp.policy?.strategies || []).find((s) => s.name === name && !names.includes(s.name))?.id;
       if (id) { show(id); renameId = id; renameTick++; }
     } catch (e) {
-      showToast(failText(e, t('没建成')), 'err');
+      showToast(failText(e, t('创建失败')), 'err');
     }
   }
   // 改名：确认后写进草稿。此刻没有别的未保存改动 → 直接存（改名本身就是一步完整的操作）；
@@ -324,14 +324,14 @@
     const s = viewed;
     if (!canEditBody || !s || s.id === activeId) return;
     const name = strategyLabel(s.name);
-    const ok = await uiConfirm(t('删除策略「{name}」？', { name }), { detail: t('删除后不能恢复。'), okLabel: t('删除'), danger: true });
+    const ok = await uiConfirm(t('删除策略「{name}」？', { name }), { detail: t('此操作无法撤销。'), okLabel: t('删除'), danger: true });
     if (!ok) return;
     try {
       await deleteStrategy(s.id);
       show(dp.policy?.activeId || '');
       showToast(t('已删除「{name}」', { name }));
     } catch (e) {
-      showToast(failText(e, t('没删掉')), 'err');
+      showToast(failText(e, t('删除失败')), 'err');
     }
   }
 
@@ -340,14 +340,14 @@
   const BASIS = [{ value: 'official', label: t('Claude 订阅') }, { value: 'custom', label: t('自定义 API') }];
   async function pickBasis(v) {
     if (v === dp.basis) return;
-    try { await setBasis(v); } catch (e) { showToast(failText(e, t('读不到这个口径的落点')), 'err'); }
+    try { await setBasis(v); } catch (e) { showToast(failText(e, t('无法读取此口径的落点')), 'err'); }
   }
   // 自定义模型全删了而口径还停在「自定义 API」：分段不出现了，自己退回订阅口径
   $effect(() => { if (!dim && dp.loaded && cp.modelsReady && !hasCustom && dp.basis === 'custom') setBasis('official').catch(() => {}); });
 
   // —— dimensio：跟随 Claude 的策略 / 单独一套（即点即存） ——
   // 从「单独」切到「跟随」之前，当前这一套没保存的改动先有个说法（保存 / 放弃），不然它们在跟随的这段时间里看不见、切回来又冒出来
-  const SOURCE = [{ value: 'own', label: t('dimensio 单独一套') }, { value: 'follow', label: t('跟随 Claude 的策略') }];
+  const SOURCE = [{ value: 'own', label: t('dimensio 独立策略') }, { value: 'follow', label: t('跟随 Claude 的策略') }];
   let sourceBusy = $state(false);
   async function pickSource(v) {
     const want = v === 'follow';
@@ -356,7 +356,7 @@
     try {
       if (want && !(await settleUnsaved())) return;
       await setDispatch({ follow: want });
-    } catch (e) { showToast(failText(e, t('没改成')), 'err'); }
+    } catch (e) { showToast(failText(e, t('更新失败')), 'err'); }
     finally { sourceBusy = false; }
   }
   // Claude 那边生效的那一套叫什么（迁移出来的「默认」跟着界面语言走）
@@ -365,15 +365,15 @@
   const goClaude = () => openSettings('dispatch');
   // 生效范围三枚片的 dimensio 说法
   const DIM_SCOPE = [
-    { key: 'workflow', name: t('工作流'), sub: t('Workflow 工具脚本里的 agent()') },
-    { key: 'subagent', name: t('普通子 agent'), sub: t('对话里用 Agent 工具派出的') },
-    { key: 'session', name: t('发起新会话'), sub: t('StartSession 的模型可以写 auto:<档>') },
+    { key: 'workflow', name: t('工作流') },
+    { key: 'subagent', name: t('普通子 agent') },
+    { key: 'session', name: t('发起新会话') },
   ];
   // 落点算不出来时（harness 没起来等）四档表与图里的那句话
   // 预览在、但四档是空的（这台 dimensio 眼下没有评上分的可用型号）：另一句
   const noPreview = $derived(!dim ? ''
-    : !dp.preview ? tr(dp.previewError || '') || t('dimensio 暂时算不出落点，稍后再来看')
-    : !(dp.preview.tiers || []).length ? t('dimensio 此刻没有评上分的可用模型，四档暂时排不出落点')
+    : !dp.preview ? tr(dp.previewError || '') || t('dimensio 暂时无法确定各档位的模型，请稍后重试')
+    : !(dp.preview.tiers || []).length ? t('dimensio 当前没有已评分的可用模型，暂时无法确定各档位的模型')
     : '');
 
   // —— 浮层登记（外壳据此让出 Esc / 手势） ——
@@ -396,9 +396,9 @@
     const left = leaving;
     if (!left) return;
     // 外壳没有先问就退出了子页：改动还在手里，补问一次（这时已经不在这一页，只剩「保存 / 放弃」两个去向）
-    uiConfirm(t('「{name}」有未保存的改动', { name: left.name }), { detail: t('已经离开这一页。要把刚才的改动保存下来吗？'), okLabel: t('保存'), cancelLabel: t('放弃') })
+    uiConfirm(t('「{name}」有未保存的改动', { name: left.name }), { detail: t('已离开此页面。是否保存刚才的改动？'), okLabel: t('保存'), cancelLabel: t('放弃') })
       .then((ok) => (ok ? saveStrategy(left.payload).then(() => showToast(t('已保存「{name}」', { name: left.name }))) : null))
-      .catch((e) => uiAlert(failText(e, t('没保存成')), { type: 'error' }));
+      .catch((e) => uiAlert(failText(e, t('保存失败')), { type: 'error' }));
   });
   // Ctrl / ⌘ + S：有改动就存
   function onKey(e) {
@@ -413,7 +413,7 @@
     retrying = false;
   }
   // 保存条第二行：改了哪几样
-  const changedText = $derived([diff.name && t('名字'), diff.floors && t('判定线'), diff.overrides && t('档位自定义'), diff.note && t('备注')].filter(Boolean).join(' · '));
+  const changedText = $derived([diff.name && t('名称'), diff.floors && t('判定线'), diff.overrides && t('档位自定义'), diff.note && t('备注')].filter(Boolean).join(' · '));
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -422,7 +422,7 @@
   {#if !dp.loaded}
     {#if dp.err && !dp.loading}
       <div class="dp-card dp-msg" role="alert">
-        <span class="dp-msg-tx">{tr(dp.err) || t('读不到调用策略')}</span>
+        <span class="dp-msg-tx">{tr(dp.err) || t('无法读取调用策略')}</span>
         <button type="button" class="dp-btn" disabled={retrying} onclick={retry}>{t('重试')}</button>
       </div>
     {:else}
@@ -457,17 +457,17 @@
           </div>
           {#if follow}
             <p class="dp-state dp-follow">
-              <span>{claudeName ? t('正在跟随 Claude 的「{name}」：判定线、档位自定义和口述备注都取那一套，落点按 dimensio 此刻能用的模型算。', { name: claudeName })
-                : t('正在跟随 Claude 生效的那一套策略：落点按 dimensio 此刻能用的模型算。')}</span>
-              {#if claudeSide}<button type="button" class="dp-btn ghost dp-follow-go" onclick={goClaude}>{t('去 Claude 里改')}</button>{/if}
+              <span>{claudeName ? t('正在跟随 Claude 的「{name}」：判定线、档位自定义与口述备注均沿用该策略，落点按 dimensio 当前可用的模型计算。', { name: claudeName })
+                : t('正在跟随 Claude 当前生效的策略，落点按 dimensio 当前可用的模型计算。')}</span>
+              {#if claudeSide}<button type="button" class="dp-btn ghost dp-follow-go" onclick={goClaude}>{t('在 Claude 中修改')}</button>{/if}
             </p>
           {/if}
         {/if}
         {#if !enabled}
-          <p class="dp-state">{dim ? t('已关闭：子 agent 沿用本会话的模型与思考深度') : t('已关闭：子 agent 的模型与推理强度完全由 Claude Code 原生决定')}</p>
+          <p class="dp-state">{dim ? t('关闭后，子 agent 沿用本会话的模型与思考深度。') : t('关闭后，子 agent 的模型与推理强度由 Claude Code 自行决定。')}</p>
         {/if}
         {#if !canEdit}
-          <p class="dp-state">{t('当前身份只能查看，不能修改调用策略')}</p>
+          <p class="dp-state">{t('当前身份仅可查看调用策略，无法修改。')}</p>
         {/if}
       </div>
     </section>
@@ -524,7 +524,6 @@
           <section class="dp-sec">
             <div class="dp-label dp-label-row">
               <h3 class="dp-label-t">{t('口述备注')}</h3>
-              <span class="dp-label-side">{t('优先级最高，与上面冲突时以这里为准')}</span>
             </div>
             <NoteCard value={follow ? claudeSide.note : draft.note} disabled={!canEditBody} oninput={(v) => { draft.note = v; }} />
           </section>
@@ -538,7 +537,7 @@
         <span class="dp-prio-i">{t('档位自定义')}</span>
         <svg viewBox="0 0 22 8" aria-hidden="true"><path d="M1 4h19M16.5 1l3.5 3-3.5 3" /></svg>
         <span class="dp-prio-i">{t('口述备注')}</span>
-        <span class="dp-prio-n">{t('靠后的优先')}</span>
+        <span class="dp-prio-n">{t('优先级依次升高')}</span>
       </p>
     </div>
 
@@ -614,8 +613,6 @@
   .desk .dp-label-row { margin-bottom: 6px; }
   .ios .dp-label-row { padding-bottom: 6px; min-height: 32px; }
   .dp-label-t { flex: none; margin: 0; font: inherit; }
-  .dp-label-side { flex: 1; min-width: 0; text-align: right; font-weight: 400; color: var(--dp-ink3); }
-  .ios .dp-label-side { color: var(--dp-ink2); letter-spacing: 0; }
   .dp-basis { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .dp-basis-l { flex: none; font-weight: 400; }
   .dp-basis-seg { display: inline-flex; }

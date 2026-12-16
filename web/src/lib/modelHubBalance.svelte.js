@@ -50,7 +50,7 @@ function partText(p, currency) {
 /** 一项的主文字：「余额 ¥17.47」「Key 限额剩 $66.98 / $100.00」「295,932 积分」。 */
 export function itemMain(it) {
   const v = money(it.amount, it.currency);
-  if (it.kind === 'keyLimit') return it.total != null ? t('Key 限额剩 {v} / {total}', { v, total: money(it.total, it.currency) }) : t('Key 限额剩 {v}', { v });
+  if (it.kind === 'keyLimit') return it.total != null ? t('Key 限额剩余 {v} / {total}', { v, total: money(it.total, it.currency) }) : t('Key 限额剩余 {v}', { v });
   if (it.kind === 'points') return t('{v} 积分', { v });
   return t('余额 {v}', { v });
 }

@@ -176,8 +176,8 @@ test('码里的局域网地址把关：服务端只听本机时标「手机连�
   }
   assert.equal((await checkLanReachable({ ...TICKET(1), via: 'public' }, { fetchImpl: deadFetch })).reachable, true);
   const text = formatTicket(dead, { qr: { ansi: false }, cli: 'sudo bridgectl' });
-  assert.match(text, /服务端只听本机（127\.0\.0\.1）/);
-  assert.match(text, /--lan 重跑/);
+  assert.match(text, /服务端仅监听本机（127\.0\.0\.1）/);
+  assert.match(text, /--lan 重新运行/);
 
   // runPairing 里接上了：服务端回 reachable:true、via:'lan'，本机探不通 → --json 里 reachable:false
   const s = await fakePair((route) => (route === '/api/pair/connect' ? { body: { ...TICKET(1), via: 'lan', origin: 'http://127.0.0.1:1' } } : null));
@@ -200,7 +200,7 @@ test('码里的地址手机连不上：打出票面与改法就退 1，不进等
     assert.equal(code, 1);
     const text = out.join('\n');
     assert.match(text, /配对码：1234 5671/, '票面照样打出来（App 里手填配对码仍可用）');
-    assert.match(text, /手机连不上/);
+    assert.match(text, /手机无法连接/);
     assert.match(text, /先不等了.*sudo bridgectl pair/);
     assert.doesNotMatch(text, /等待手机连接/);
     assert.equal(s.calls.filter((c) => c.route === '/api/pair/connect').length, 1, '不换新码');
@@ -240,10 +240,10 @@ test('终端二维码：带颜色时每行收尾复位、留白是白色；不�
   const t = formatTicket({ ...TICKET(1), reachable: false }, { qr: { ansi: false }, now: TICKET(1).expiresAt - 125_000 });
   assert.match(t, /配对码：1234 5671/);
   assert.match(t, /2 分 5 秒后过期/);
-  assert.match(t, /手机连不上/);
+  assert.match(t, /手机无法连接/);
   const dk = formatTicket({ ...TICKET(1), origin: 'http://127.0.0.1:8787', reachable: false }, { qr: { ansi: false }, docker: true, cli: 'docker compose exec bridge node src/cli.mjs' });
-  assert.match(dk, /容器里看不到宿主机的地址/);
-  assert.match(dk, /docker compose exec bridge node src\/cli\.mjs pair --origin=http:\/\/<这台机器的局域网 IP>:<端口>/);
+  assert.match(dk, /容器内无法获取宿主机地址/);
+  assert.match(dk, /docker compose exec bridge node src\/cli\.mjs pair --origin=http:\/\/<本机局域网 IP>:<端口>/);
   assert.ok(!formatTicket(TICKET(1), { qr: { ansi: false }, docker: true }).includes('注意'), '连得上就不提示');
 });
 

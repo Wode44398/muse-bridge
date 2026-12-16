@@ -289,7 +289,7 @@ function parseOverride(k, v, scope = 'claude') {
   }
   if (v.effort != null && typeof v.effort !== 'string') throw fail(`「${k}」档的推理强度要是字符串（'' = 不指定）`);
   const effort = typeof v.effort === 'string' ? v.effort.trim() : '';
-  if (effort && !TIER_ID_RE.test(effort)) throw fail(`「${k}」档的推理强度「${clip(effort, 30)}」不合规`);
+  if (effort && !TIER_ID_RE.test(effort)) throw fail(`「${k}」档的推理强度「${clip(effort, 30)}」无效`);
   return { model, effort };
 }
 function mergeTiers(cur, patch, what, parse) {
@@ -313,14 +313,14 @@ function checkFloors(floors) {
   }
 }
 function parseName(v) {
-  if (typeof v !== 'string') throw fail('策略名要是字符串');
+  if (typeof v !== 'string') throw fail('策略名称必须为字符串');
   const name = cleanName(v);
-  if (!name) throw fail('策略名不能为空');
+  if (!name) throw fail('策略名称不能为空');
   if (charLen(name) > NAME_MAX) throw fail(`策略名最多 ${NAME_MAX} 个字`);
   return name;
 }
 function parseNote(v) {
-  if (typeof v !== 'string') throw fail('备注要是字符串');
+  if (typeof v !== 'string') throw fail('备注必须为字符串');
   const note = cleanText(v);
   if (charLen(note) > NOTE_MAX) throw fail(`备注最多 ${NOTE_MAX} 字`);
   return note;
@@ -422,7 +422,7 @@ export function deleteStrategy(ctx, id, { scope = 'claude' } = {}) {
     const i = p.strategies.findIndex((x) => x.id === id);
     if (i < 0) throw fail('没有这套策略（可能已经删了）', 404);
     if (p.activeId === id) throw fail('生效中的策略不能删，先切换到别的那套');
-    if (p.strategies.length <= 1) throw fail('至少要留一套策略');
+    if (p.strategies.length <= 1) throw fail('至少需保留一套策略');
     p.strategies.splice(i, 1);
     return true;
   }, sc).policy;

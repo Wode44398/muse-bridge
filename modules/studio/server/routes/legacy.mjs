@@ -65,7 +65,7 @@ async function syncJob(req, res, identify, build, shape) {
   try {
     const job = await started.done;
     const failed = job.state !== 'done' || !job.result.length;
-    const out = failed ? { ok: false, error: shape.fail + String(job.error || job.note || '没有结果').slice(0, 300) } : shape.ok(job, b, ctx);
+    const out = failed ? { ok: false, error: shape.fail + String(job.error || job.note || '无结果').slice(0, 300) } : shape.ok(job, b, ctx);
     if (!stream) return jsonOut(res, 200, out);
     sseWrite(res, failed ? { type: 'error', message: out.error } : { type: 'image', ...out });
   } finally {
@@ -98,7 +98,7 @@ async function sseJob(req, res, identify, build, doneType, failText) {
     const job = await started.done;
     const a = job.state === 'done' && job.result[0];
     if (a) sseWrite(res, { type: doneType, id: a.id, url: a.url, ...(doneType === 'video' ? { mime: 'video/mp4' } : {}) });
-    else sseWrite(res, { type: 'error', message: failText + String(job.error || job.note || '没有结果').slice(0, 300) });
+    else sseWrite(res, { type: 'error', message: failText + String(job.error || job.note || '无结果').slice(0, 300) });
   } finally {
     clearInterval(hb);
     if (!res.writableEnded) res.end();
@@ -188,7 +188,7 @@ export function registerMediaRoutes(router, { identify }) {
     ok: (job, b, ctx) => (/qwen-image/.test(job.key) ? localShape(job, b, ctx) : { ok: true, id: job.result[0].id, url: job.result[0].url }),
   }));
   router.on('POST', '/api/vertex/image-chat', (req, res) => syncJob(req, res, identify, imageBuild(true), {
-    fail: '对话式图像失败：',
+    fail: '对话式图像生成失败：',
     ok: (job, b, ctx) => (/qwen-image/.test(job.key) ? localShape(job, b, ctx) : { ok: true, id: job.result[0].id, url: job.result[0].url, sessionId: b.sessionId }),
   }));
 

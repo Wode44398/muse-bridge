@@ -22,8 +22,8 @@
     { value: 'dimensio', label: 'dimensio' },
   ];
   const modeOpts = $derived([
-    { value: 'live', label: t('真实试搜') },
-    { value: 'dry', label: t('仅预演路由（不发请求）') },
+    { value: 'live', label: t('实际搜索') },
+    { value: 'dry', label: t('仅预演路由') },
   ]);
   const samples = $derived([
     { label: t('中文示例'), q: t('2026 Node.js LTS 最新版本') },
@@ -41,7 +41,7 @@
     try {
       result = await simulateSearch({ query: query.trim(), agent, dryRun, failIds });
     } catch (e) {
-      err = e?.message || t('试搜失败');
+      err = e?.message || t('测试搜索失败');
     } finally {
       running = false;
     }
@@ -64,7 +64,7 @@
         <input class="ss-in" type="text" bind:value={query} placeholder={t('输入搜索词测试路由与结果…')}
           onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); run(); } }} />
         <button type="button" class="ss-go" disabled={running || !query.trim()} onclick={run}>
-          {running ? t('搜索中…') : dryRun ? t('预演') : t('试搜')}
+          {running ? t('搜索中…') : dryRun ? t('预演') : t('测试搜索')}
         </button>
       </div>
       <div class="ss-samples">
@@ -75,7 +75,7 @@
     </div>
 
     <div class="ss-row ss-col">
-      <span class="ss-fl">{t('模拟来源 Agent')}</span>
+      <span class="ss-fl">{t('模拟来源 agent')}</span>
       {#if narrow}
         <Segmented size="small" options={agentOpts} value={agent} onchange={(v) => (agent = v)} />
       {:else}
@@ -94,7 +94,7 @@
 
     {#if enabledSources.length > 1}
       <div class="ss-row ss-col">
-        <span class="ss-fl">{t('故障注入测试（点选要模拟失败的源）')}</span>
+        <span class="ss-fl">{t('模拟失败的搜索源')}</span>
         <div class="ss-chips">
           {#each enabledSources as s (s.id)}
             <button type="button" class="ss-chip" class:fault={failIds.includes(s.id)} aria-pressed={failIds.includes(s.id)}

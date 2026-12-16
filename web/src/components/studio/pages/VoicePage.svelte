@@ -12,4 +12,4 @@
   <AudioWall page="voice" {active} />
 {/snippet}
 
-<CreateFrame page="voice" {active} {wide} title={t('配音')} placeholder={t('要朗读的文字')} sendLabel={t('合成语音')} enterSends={false} tall {canvas} />
+<CreateFrame page="voice" {active} {wide} title={t('配音')} placeholder={t('输入要朗读的文本')} sendLabel={t('合成语音')} enterSends={false} tall {canvas} />

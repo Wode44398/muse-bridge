@@ -19,11 +19,11 @@
 
   const admin = me.kind === 'admin';
   const name = activeProfile()?.name || hostLabel(getServerBase() || location.origin);
-  const title = admin || arrival.via !== 'open' ? t('已连上 {name}', { name }) : t('欢迎，{user}', { user: me.user || '' });
-  const sub = admin ? t('以管理员身份登录。这台服务器上的分页：')
-    : arrival.via === 'open' ? t('以成员身份登录。管理员开放了这几个分页：')
-    : t('以 {user} 的身份登录。管理员开放了这几个分页：', { user: me.user || '' });
-  const STATE = { ready: t('可用'), auth: t('需要登录'), missing: t('还不能用'), off: t('已关闭') };
+  const title = admin || arrival.via !== 'open' ? t('已连接到 {name}', { name }) : t('欢迎，{user}', { user: me.user || '' });
+  const sub = admin ? t('以管理员身份登录。此服务器上的分页：')
+    : arrival.via === 'open' ? t('以成员身份登录。管理员已开放以下分页：')
+    : t('以 {user} 的身份登录。管理员已开放以下分页：', { user: me.user || '' });
+  const STATE = { ready: t('可用'), auth: t('需要登录'), missing: t('不可用'), off: t('已关闭') };
 
   let pages = $state(null);
   loadPages(admin).then((p) => { pages = p; }, () => { pages = []; });
@@ -42,7 +42,7 @@
   <div class="okv" use:enter>
     <SmallMoon play="paint" />
     <h2>{title}</h2>
-    <p>{pages && !pages.length ? t('管理员还没有给你开放分页，可以先去设置看看。') : sub}</p>
+    <p>{pages && !pages.length ? t('管理员尚未向你开放任何分页。') : sub}</p>
     {#if pages?.length}
       <div class="pages" use:rows>
         {#each pages as p (p.key)}

@@ -44,7 +44,7 @@ export const PREF_GROUPS: { id: PrefGroup; label: string; en: string }[] = [
   { id: "memory", label: "记忆", en: "Memory" },
   { id: "dispatch", label: "子 agent 调度", en: "Subagent dispatch" },
   { id: "collab", label: "会话协作", en: "Session collaboration" },
-  { id: "workspace", label: "工作区协同", en: "Workspace awareness" },
+  { id: "workspace", label: "工作区协同", en: "Side panel awareness" },
   { id: "git", label: "Git 与拉取请求", en: "Git and pull requests" },
   { id: "sessions", label: "会话管理", en: "Session management" },
   { id: "notify", label: "通知", en: "Notifications" },

@@ -134,8 +134,8 @@ export function canQuoteInto(list, ref, { selfAgent, selfId = '' } = {}) {
  */
 export async function quoteIntoDraft(ref, { list, selfAgent, selfId = '', make, fill }) {
   if (!ref || !ref.id || !list) return false;
-  if (ref.agent === selfAgent && selfId && ref.id === selfId) { dropToast(t('不能引用当前对话自己')); return false; }
-  if (list.some((a) => sameRef(a, ref, selfAgent))) { dropToast(t('这个对话已经引用过了')); return false; }
+  if (ref.agent === selfAgent && selfId && ref.id === selfId) { dropToast(t('无法引用当前对话')); return false; }
+  if (list.some((a) => sameRef(a, ref, selfAgent))) { dropToast(t('此对话已被引用')); return false; }
   list.push(make(ref));
   const live = list[list.length - 1];
   try {

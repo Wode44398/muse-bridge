@@ -47,7 +47,7 @@ export function voiceErrorMessage(err, t) {
   const name = String(err?.name || '');
   const code = String(err?.code || '');
   if (code === 'UNSUPPORTED') {
-    return t('当前环境不支持麦克风录音（请使用 HTTPS 或客户端）');
+    return t('当前环境不支持麦克风录音，请使用 HTTPS 或客户端');
   }
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
     return t('未获取麦克风权限，请在系统或浏览器设置中允许麦克风访问');
@@ -59,7 +59,7 @@ export function voiceErrorMessage(err, t) {
     return t('麦克风正被其他应用占用，无法开启录音');
   }
   if (!getNativeVoiceBridge() && !globalThis?.navigator?.mediaDevices?.getUserMedia) {
-    return t('当前环境不支持麦克风录音（请使用 HTTPS 或客户端）');
+    return t('当前环境不支持麦克风录音，请使用 HTTPS 或客户端');
   }
   return t('开启录音失败，请检查麦克风后重试');
 }

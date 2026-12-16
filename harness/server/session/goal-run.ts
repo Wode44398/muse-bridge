@@ -63,7 +63,7 @@ export function goalHooks(session: Session): NonNullable<ToolContext["goal"]> {
       const g = session.goal;
       if (!g || g.status !== "active") return { passed: false, status: "no active goal" };
       if (!g.verify) {
-        session.goal = { ...g, achieved: summary ? `达成：${summary}` : "模型声明达成（没有验证命令）" };
+        session.goal = { ...g, achieved: summary ? `达成：${summary}` : "模型声明已达成（无验证命令）" };
         return { passed: true };
       }
       const verdict = await runGoalVerify(g.verify, session.state!.ctx);
@@ -94,7 +94,7 @@ export function scheduleGoalRound(session: Session): void {
     if (session.discarded || session.running || session.goal?.status !== "active") return;
     const run = startRun(session, "", undefined, [], undefined, { goal: true });
     if (!run.started && session.goal) {
-      session.goal = pauseGoal(session.goal, run.retiring ? "服务要重启，目标先暂停" : run.rollingBack ? "正在回滚，目标先暂停" : "没能起下一轮");
+      session.goal = pauseGoal(session.goal, run.retiring ? "服务即将重启，目标已暂停" : run.rollingBack ? "正在回滚，目标已暂停" : "无法开始下一轮");
       noteGoal(session);
     }
   });
@@ -109,7 +109,7 @@ export async function goalAction(sessionId: string, action: GoalAction): Promise
   if (!session) return { ok: false, code: "not_found", error: "unknown session" };
   if (!session.goal) return { ok: false, code: "no_goal", error: "this conversation has no goal" };
   if (action === "clear") session.goal = undefined;
-  else if (action === "pause") session.goal = pauseGoal(session.goal, "你暂停了");
+  else if (action === "pause") session.goal = pauseGoal(session.goal, "已由你暂停");
   else if (session.goal.status === "paused") session.goal = resumeGoal(session.goal);
   noteGoal(session);
   await persistNow(session);

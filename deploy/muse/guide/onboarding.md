@@ -43,9 +43,9 @@
    - 左边侧栏是项目和历史对话（手机上点左上角 **「菜单」**（Menu），或按住左边缘正中那根小把手往右拖）。点一个项目，或点最上面的 **「新对话」**（New session），就在那个文件夹里开新对话；**「新建临时对话」**（New temporary chat）是随手问问用的，30 天没动才清理，想留就在对话的 ⋮ 菜单里点 **「存为工作空间」**（Save as workspace）。找旧对话点 **「搜索」**（Search）。
    - 输入框里右下角、发送按钮左边两个芯片：模型、思考深度；左下角的 ＋ 加附件。
    - 右上角是工作台：终端、审阅，文件和任务在 ⋮ 菜单里（手机上是右上角的 **「工作台」**（Workbench）按钮）。
-   - 输入框上站着的像素小螃蟹是桌宠 Clawd，跟着 Claude 干活演，点他、长按他（电脑上右键）能逗；不想要在 **「设置 → Claude Code → 桌宠 Clawd」**（Settings → Claude Code → Clawd companion）关掉（见 02-claude-code.md「桌宠 Clawd」）。
+   - 输入框上站着的像素小螃蟹是桌面宠物 Clawd，跟着 Claude 干活演，点他、长按他（电脑上右键）能逗；不想要在 **「设置 → Claude Code → 桌面宠物 Clawd」**（Settings → Claude Code → Clawd companion）关掉（见 02-claude-code.md「桌面宠物 Clawd」）。
 5. **让它干点实事**：建议他试一句「在这个文件夹里写一个 hello.html，做一个会动的问候页」，做完点回答里的文件卡片预览。顺便告诉他文件都在 **「工作空间」**（Workspace）里，入口在主页右上的账户卡或侧栏的账户卡菜单。
-6. **知道去哪找设置和求助**：账户卡 → **「设置」**（Settings）。遇到问题直接问你；也可以在设置里点 **「提交反馈」**（Send feedback）写下来（存在服务器上，你能看到），或者跟 Claude 说「是不是出 bug 了」让它先看看（红字报错旁边的 **「问 Claude」**（Ask Claude）也行）。
+6. **知道去哪找设置和求助**：账户卡 → **「设置」**（Settings）。遇到问题直接问你；也可以在设置里点 **「提交反馈」**（Send feedback）写下来（存在服务器上，你能看到），或者跟 Claude 说「是不是出 bug 了」让它先看看（红字报错旁边的 **「询问 Claude」**（Ask Claude）也行）。
 7. 最后提一句：安卓手机可以装 App（第 5 档），有更多想了解的可以选其他档。
 
 ## 第 2 档：Claude Code 深入
@@ -62,7 +62,7 @@
    - **「审阅」**（Review）：git 项目里它改了什么；
    - **「文件」**（Files）：当前项目的文件（在 ⋮ 菜单里）；
    - **「任务」**（Tasks）：子 agent、后台任务的进度（在 ⋮ 菜单里）。
-6. **改坏了怎么办**：你发的消息下面 ↺ **「回滚到这条消息之前」**（Rewind to before this message）→ **「文件+对话」**（Code and conversation）。
+6. **改坏了怎么办**：你发的消息下面 ↺ **「回滚到此消息之前」**（Rewind to before this message）→ **「文件+对话」**（Code and conversation）。
 7. **结果文件**：回答里的文件卡片点开预览、点 Download 下载；文件夹会打成 zip。
 8. 进阶（他有兴趣再讲）：
    - git 项目新对话里勾 worktree，在隔离副本里改；
@@ -96,7 +96,7 @@
 3. **给朋友开账号**：控制台 **「用户」** 页 **「＋ 普通邀请码」**（＋ Standard invite）→ 复制发给朋友，朋友在登录页点 **「注册新账号」**（Create account）填上。提醒：完全信任邀请码给的账号有命令行、等同管理员，只给完全信任的人。
 4. **让朋友用 dimensio**：「用户」页他那一行 **「管理」**（Manage）→ **「能用的 agent」**（Available agents）勾上 dimensio（新账号默认只有 Claude）。装了 Antigravity、Codex 的话也在这里勾，但只能给完全信任档；Codex 还要在「设置 → Codex → ChatGPT 账号」里把号「共享给成员」，额度算在那个号上（12-codex.md「给成员用」）。
 5. **额度**：**「额度与注册」**（Quotas & sign-ups）设默认的每天轮数 / 花费上限（大家共用一份 Claude 订阅）。
-6. **Claude 账号**：**「设置 → Claude Code」** 页的 **「订阅号池」**（Subscription Pool）（或控制台 **「Claude 账号」**（Claude accounts）页）加备用号、令牌过期时在这里换。
+6. **Claude 账号**：**「设置 → Claude Code」** 页的 **「订阅账号池」**（Subscription pool）（或控制台 **「Claude 账号」**（Claude accounts）页）加备用号、令牌过期时在这里换。
 7. **服务控制**：**「服务控制」**（Service）页看运行状态、重启服务、看最近日志。
 8. 提醒隐私：管理员默认只能看到朋友们的会话标题、时间和用量；看正文、代聊代答要对方在「设置 → 账户 → 管理员可见性」里允许，每次都有记录。
 9. 要让别的 agent（包括 Muse 自己）用 HTTP 操作这台服务：**「设置 → Agent 接入」**（Settings → Agent access）生成密钥（`../MUSE.md` 4.8）。
@@ -105,10 +105,10 @@
 
 细节在 01-access.md。
 
-1. **安卓**：手机浏览器打开地址并登录 → 设置根页「插件」分组里的 **「安卓 App」** → **「下载 apk」**（Download the apk）那一行点「下载」→ 安装（允许浏览器安装未知应用）→ 打开 App，首页 **「连接你的 bridge」**（Connect your bridge）两种连法：
+1. **安卓**：手机浏览器打开地址并登录 → 设置根页「插件」分组里的 **「安卓 App」** → **「下载 apk」**（Download the apk）那一行点「下载」→ 安装（允许浏览器安装未知应用）→ 打开 App，首页 **「连接 Bridge」**（Connect to The Bridge）两种连法：
    - 最省事的是 **「扫码连接」**（Scan to connect）：先让他在电脑浏览器里打开 **「设置 → 关于 → 让另一台设备扫码连接」**（Settings → About → Let another device scan to connect）→「显示二维码」，用 App 对准扫，连上后直接以他的身份登录，看到「已连上 …」那一页点 **「开始使用」**（Get started）；
-   - 或者 **「手动填写地址」**（Enter address manually），填地址（Muse 回复的整句话直接粘进去也行）和管理员令牌（填在「8 位配对码（也可填访问令牌）」那一栏）→ **「连接」**（Connect）。
-   - 「二维码在哪」小卡里 Linux 那一行的 `bridgectl pair` 在 Muse 上没有，别让他去找。
+   - 或者 **「手动填写地址」**（Enter address manually），填地址（Muse 回复的整句话直接粘进去也行）和管理员令牌（填在「8 位配对码或访问令牌」那一栏）→ **「连接」**（Connect）。
+   - 「二维码位置」小卡里 Linux 那一行的 `bridgectl pair` 在 Muse 上没有，别让他去找。
 2. **iPhone**：Safari 打开地址 → 分享 → 添加到主屏幕。
 3. **地址变了**：App 学过这台服务器后一般会自动跟过去；没跟上就在 App 里进「设置 › 关于」→「服务器地址」（弹出「更换服务器地址」）粘新地址（你会告诉他新地址）。
 4. **用手机帮电脑登录**：电脑登录页底部点 **「扫码登录」**（Sign in with QR code）；手机上主页右上账户卡里的 **「扫码登录网页版」**（Sign in to the web app with QR code）（或 Claude Code 侧栏账户卡菜单的 **「扫一扫登录网页版」**（Scan to sign in on the web））→ 扫 → **「确认登录」**。

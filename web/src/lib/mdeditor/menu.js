@@ -188,13 +188,13 @@ export function createMenuCtl() {
       items.push({ icon: 'wik', label: t('新增链接'), cmd: 'wikilink' });
       items.push({ icon: 'ext', label: t('新增外部链接'), cmd: 'link' });
     }
-    if (hasSel && selText) items.push({ icon: 'find', label: t('查找 “{q}”', { q: shortSel }), run: findNext });
+    if (hasSel && selText) items.push({ icon: 'find', label: t('查找「{q}」', { q: shortSel }), run: findNext });
     if (items.length) items.push('-');
     if (!ro) {
       items.push({
         icon: 'fmt', label: t('文本格式'), sub: [
           { icon: 'bold', label: t('加粗'), cmd: 'bold', key: `${MOD}+B` },
-          { icon: 'italic', label: t('倾斜'), cmd: 'italic', key: `${MOD}+I` },
+          { icon: 'italic', label: t('斜体'), cmd: 'italic', key: `${MOD}+I` },
           { icon: 'strike', label: t('删除线'), cmd: 'strike' },
           { icon: 'hl', label: t('高亮'), cmd: 'highlight' },
           '-',

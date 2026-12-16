@@ -196,7 +196,7 @@ export function pluginClaudeTurn(turn, runTools = null, { resident = true } = {}
         version: '1.0.0',
         tools: tools.map((spec) => tool(spec.name, spec.description || spec.name, shapeOf(spec.params), async (args) => {
           try { return toResult(await spec.handler(withDefaults(spec.params, args), turn)); }
-          catch (e) { return { content: [{ type: 'text', text: '出错：' + String(e?.message || e) }], isError: true }; }
+          catch (e) { return { content: [{ type: 'text', text: '发生错误：' + String(e?.message || e) }], isError: true }; }
         })),
       });
       for (const spec of tools) if (spec.access === 'read') allowed.push(`mcp__${key}__${spec.name}`);

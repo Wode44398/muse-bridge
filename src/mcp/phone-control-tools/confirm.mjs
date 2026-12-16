@@ -31,7 +31,7 @@ export async function confirmDanger({ genKey, deviceId, resolveGen, owner, owner
   const questions = [{
     question, header, multiSelect: false,
     options: [
-      { label: YES, description: detail || '执行这个动作' },
+      { label: YES, description: detail || '执行此操作' },
       { label: NO, description: '不执行' },
     ],
   }];

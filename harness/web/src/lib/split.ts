@@ -60,13 +60,13 @@ export function splitDropPlan(o: {
 export function splitDropLabel(plan: SplitDrop): string {
   switch (plan.kind) {
     case "open":
-      return t("打开这个对话");
+      return t("打开此对话");
     case "split":
-      return plan.side === 0 ? t("在左边分屏打开") : t("在右边分屏打开");
+      return plan.side === 0 ? t("在左侧分屏打开") : t("在右侧分屏打开");
     case "replace":
-      return plan.side === 0 ? t("在左格打开") : t("在右格打开");
+      return plan.side === 0 ? t("在左侧窗格打开") : t("在右侧窗格打开");
     case "swap":
-      return plan.side === 0 ? t("换到左格") : t("换到右格");
+      return plan.side === 0 ? t("移至左侧窗格") : t("移至右侧窗格");
     default:
       return "";
   }

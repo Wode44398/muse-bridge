@@ -327,7 +327,7 @@ export async function* runAgent(
           errored = true;
           errKind = EMPTY_RESPONSE_KIND;
           errMessage = `${EMPTY_RESPONSE_KIND}: the model returned nothing (no text, no tool calls, no usage) — the stream most likely dropped`;
-          errSummary = "模型什么都没回（多半是连接中途掉了），重发几次也没回来";
+          errSummary = "多次重试后，模型仍未返回任何内容。连接可能已中断。";
           errRetriable = emptyRetries < state.profile.loop.emptyResponseRetries;
           if (errRetriable) emptyRetries++;
         }
@@ -367,7 +367,7 @@ export async function* runAgent(
               : " (still too long after compacting once this turn)";
           }
           // U6：分类器那句是「先压缩再试」——这里已经压过了
-          errSummary = "上下文超出了模型窗口，压缩之后仍然放不下：带摘要开一个新会话接着做";
+          errSummary = "上下文超出模型窗口，压缩后仍无法容纳。请带上摘要新建会话继续。";
         }
         // 单张图超了上限：从报错里读出上限（读不出就按最大那张的一半），把超的图压小改写进转录后重发（每轮一次，不算重试）。
         // 压完还超、或者根本没有可压的图，就照常报错。
@@ -385,7 +385,7 @@ export async function* runAgent(
           }
           // 分类器那句是「会压小后自动重发」——这里已经压过了，连同报错正文开头那句一起换掉
           const said = errSummary;
-          errSummary = "有张图超过了模型的单张上限，压小之后仍然被拒：换一个能收大图的模型，或删掉那张图后再试";
+          errSummary = "图片超过模型的单张大小上限，压缩后仍被拒绝。请更换支持大图的模型，或删除该图片后重试。";
           if (said && errMessage.startsWith(said)) errMessage = errSummary + errMessage.slice(said.length);
           errRetriable = false;
         }
@@ -470,7 +470,7 @@ export async function* runAgent(
     if (streamThrew) {
       const message = `stream failed: ${(streamThrew as Error).message}`;
       closeCutTurn(state, text, `this turn ended on an error: ${message.slice(0, 300)}. ${ranSummary(ran)}`, auditContinuationCandidate);
-      yield failureEvent(message, false, ran, { class: "network", summary: "和模型的连接断了，重试也没接上" });
+      yield failureEvent(message, false, ran, { class: "network", summary: "与模型的连接已断开，重试后仍无法连接" });
       return;
     }
 
@@ -607,7 +607,7 @@ export async function* runAgent(
             return;
           }
           yield failureEvent("agent did not submit the mandatory MemoryAudit checkpoint", false, ran, {
-            summary: "模型几次都没按要求交记忆审计，这一轮没能收尾",
+            summary: "模型多次未按要求提交记忆审计，本轮未能完成",
           });
           return;
         }
@@ -1117,7 +1117,7 @@ export async function* runAgent(
         console.warn(`[loop] stopped after ${redundantAuditTurns} audit-only turns with the audit already completed`);
         // 转录里也如实记一笔（模型下一轮看得到为什么上一轮停了；界面上只显示错误卡）
         state.appendUserBlocks([{ t: "text", text: `[Loop guard] ${REDUNDANT_AUDIT_MESSAGE}.` }], true, { origin: "harness", kind: "loop-guard" });
-        yield failureEvent(REDUNDANT_AUDIT_MESSAGE, false, ran, { summary: "模型反复交审计、不干正事，已经让它停下" });
+        yield failureEvent(REDUNDANT_AUDIT_MESSAGE, false, ran, { summary: "模型反复提交审计而未执行任务，已被停止" });
         return;
       }
     } else {

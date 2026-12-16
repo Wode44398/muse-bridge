@@ -77,12 +77,12 @@
       <button class="rc-pick" type="button" onclick={() => acc.doSwitch(a)} disabled={a.current || !!acc.switching}>
         <span class="av sm" aria-hidden="true">{(a.user || '?').charAt(0).toUpperCase()}</span>
         <span class="r-main"><span class="r-tx">{a.user}<span class="r-sub">{a.kind === 'admin' ? t('管理员') : a.tier === 'pro' ? t('完全信任用户') : t('普通用户')}</span></span>
-          {#if acc.switching === a.key}<span class="r-d">{t('切换中…')}</span>{/if}</span>
+          {#if acc.switching === a.key}<span class="r-d">{t('正在切换…')}</span>{/if}</span>
       </button>
       {#if a.current}
         <span class="rc-x" aria-label={t('当前账号')}>{@render check()}</span>
       {:else}
-        <button class="rc-x" type="button" onclick={() => acc.dropAcct(a)} disabled={!!acc.switching} aria-label={t('从这台设备移除 {name}', { name: a.user })}><Sym name="xmark" weight={500} size={13} /></button>
+        <button class="rc-x" type="button" onclick={() => acc.dropAcct(a)} disabled={!!acc.switching} aria-label={t('从此设备移除 {name}', { name: a.user })}><Sym name="xmark" weight={500} size={13} /></button>
       {/if}
     </div>
   {/each}
@@ -154,7 +154,7 @@
       {/each}
     </div>
   {:else if S.search.q.trim()}
-    <p class="res-empty">{t('没有找到「{q}」', { q: S.search.q.trim() })}</p>
+    <p class="res-empty">{t('未找到「{q}」', { q: S.search.q.trim() })}</p>
   {/if}
 {/snippet}
 
@@ -167,7 +167,7 @@
         {#if me.kind === 'none'}
           <span class="r-tx"><span class="acct-title">{t('登录')}</span></span>
         {:else}
-          <span class="r-tx"><span class="acct-title">{acc.shownName}</span><span class="r-sub">{acc.roleLabel}{ov.left != null ? ' · ' + t('今天还剩 {n} 轮', { n: ov.left }) : ''}</span></span>
+          <span class="r-tx"><span class="acct-title">{acc.shownName}</span><span class="r-sub">{acc.roleLabel}{ov.left != null ? ' · ' + t('今日剩余 {n} 轮', { n: ov.left }) : ''}</span></span>
         {/if}
         {@render chev()}
       </span>
@@ -181,7 +181,7 @@
     <div class="todo" transition:grow>
       <span class="todo-mks">{#each ov.todo.slice(0, 4) as x (x.id)}{#if ag.markSrc(x.id)}<img src={ag.markSrc(x.id)} alt="" draggable="false" />{/if}{/each}</span>
       <span class="todo-t">
-        <b>{ov.todo.length === 1 ? t('{name} 还没配好', { name: ov.todo[0].name }) : t('还有 {n} 个分页没配好', { n: ov.todo.length })}</b>
+        <b>{ov.todo.length === 1 ? t('{name} 尚未完成设置', { name: ov.todo[0].name }) : t('{n} 个分页尚未完成设置', { n: ov.todo.length })}</b>
         <span>{ov.todo.length === 1 ? ov.todo[0].st.t : ov.todo.map((x) => x.name).join(t('、'))}</span>
       </span>
       <button class="pbtn pri" type="button" onclick={() => nav.goFrom(ov.todo[0].pid, null)}>{t('继续设置')}</button>
@@ -262,7 +262,7 @@
     </div>
   {/if}
 
-  {@render ghead(t('这台设备'), true)}
+  {@render ghead(t('此设备'), true)}
   <div class="ig">
     <button class="r" class:on={nav.cur === 'general'} type="button" onclick={() => nav.go('general')}>
       {@render ico('general')}
@@ -270,7 +270,7 @@
     </button>
     <button class="r" class:on={nav.cur === 'appearance'} type="button" onclick={() => nav.go('appearance')}>
       {@render ico('appearance')}
-      <span class="r-main"><span class="r-tx">{t('外观')}</span>{#key S.dark}<span class="r-d" in:swap>{prefs.followSys ? t('自动') : S.dark ? t('深色') : t('明亮')}</span>{/key}{@render chev()}</span>
+      <span class="r-main"><span class="r-tx">{t('外观')}</span>{#key S.dark}<span class="r-d" in:swap>{prefs.followSys ? t('自动') : S.dark ? t('深色') : t('浅色')}</span>{/key}{@render chev()}</span>
     </button>
     <!-- 主页上摆哪些入口、什么顺序（只存这台设备）。单页模式没有主页，不给这一行 -->
     {#if !S.single}
@@ -290,7 +290,7 @@
     {#if dev.phoneRow}
       <button class="r" class:on={nav.cur === 'phone'} type="button" onclick={() => nav.go('phone')}>
         {@render ico('phone')}
-        <span class="r-main"><span class="r-tx">{t('手机操控')}</span><span class="r-d">{phone.phoneCtrlOn ? tc('开关', '打开') : tc('开关', '关闭')}</span>{@render chev()}</span>
+        <span class="r-main"><span class="r-tx">{t('手机操控')}</span><span class="r-d">{phone.phoneCtrlOn ? tc('开关', '开启') : tc('开关', '关闭')}</span>{@render chev()}</span>
       </button>
     {/if}
     {#if dev.devRow}
@@ -365,7 +365,7 @@
     <button class="r" class:on={nav.cur === 'about'} type="button" onclick={() => nav.go('about')}>
       {@render ico('about')}
       <!-- 小点：更新日志里有这台设备没看过的版本（在 r-d 外面：宽屏左列只藏 r-d，点得留着） -->
-      <span class="r-main"><span class="r-tx">{t('关于')}</span>{#if clSeen.newer}<span class="new-dot" aria-label={t('有没看过的更新')} out:badgeOut></span>{/if}<span class="r-d num">{up.verShort}</span>{@render chev()}</span>
+      <span class="r-main"><span class="r-tx">{t('关于')}</span>{#if clSeen.newer}<span class="new-dot" aria-label={t('有未读的更新')} out:badgeOut></span>{/if}<span class="r-d num">{up.verShort}</span>{@render chev()}</span>
     </button>
   </div>
 {/snippet}
@@ -422,7 +422,7 @@
   {#if me.kind === 'admin' && S.srvAdmin.ok}
     {@render ghead(t('服务器'))}
     <div class="dash">
-      <div class="dash-c"><div class="k">{t('活跃 agent')}</div><div class="v"><Num value={S.srv.liveN} /></div><div class="s">{S.srv.liveN ? t('{n} 个会话在跑', { n: S.srv.liveN }) : t('没有在跑的')}</div></div>
+      <div class="dash-c"><div class="k">{t('活跃 agent')}</div><div class="v"><Num value={S.srv.liveN} /></div><div class="s">{S.srv.liveN ? t('{n} 个会话运行中', { n: S.srv.liveN }) : t('暂无运行中的会话')}</div></div>
       <div class="dash-c"><div class="k">{t('成员')}</div><div class="v"><Num value={sa.users.length || 1} /></div><div class="s">&nbsp;</div></div>
       <div class="dash-c"><div class="k">{t('设备在线')}</div><div class="v"><Num value={dev.dvOnline} /></div><div class="s">&nbsp;</div></div>
       <div class="dash-c"><div class="k">{t('运行时长')}</div><div class="v">{S.srv.uptime || '—'}</div><div class="s">{S.srv.info?.server?.node ? 'Node ' + S.srv.info.server.node.replace(/^v/, '') : ''}</div></div>
@@ -468,13 +468,13 @@
     {#if me.kind !== 'none'}
       <!-- 出示配对码（S1-2）：让另一台手机 / 平板扫码连上这台服务器，并以你现在的身份登录。点开才出码 -->
       <button class="r" type="button" onclick={() => { about.connectOpen = !about.connectOpen; }}>
-        <span class="r-main"><span class="r-tx">{t('让另一台设备扫码连接')}</span><span class="r-d accent">{about.connectOpen ? t('收起') : t('显示二维码')}</span></span>
+        <span class="r-main"><span class="r-tx">{t('供其他设备扫码连接')}</span><span class="r-d accent">{about.connectOpen ? t('收起') : t('显示二维码')}</span></span>
       </button>
     {/if}
   </div>
   {#if about.connectOpen && me.kind !== 'none'}
     <div class="ig"><ConnectQr compact via="settings" /></div>
-    {@render gfoot(t('只给你自己的设备扫：扫到的人会以你的身份登录。3 分钟内有效，只能用一次。'))}
+    {@render gfoot(t('仅限本人设备扫描，扫码的设备将以你的身份登录。3 分钟内有效，仅可使用一次。'))}
   {/if}
 
   <!-- 服务器那头（要登录才拿得到）：出门在外用的公网地址、后端跑了多久 -->
@@ -487,7 +487,7 @@
         </button>
         {#if about.srvInfo.address?.kind}
           <div class="r">
-            <span class="r-main"><span class="r-tx">{t('地址类型')}</span><span class="r-d">{about.srvInfo.address.kind === 'temporary' ? t('临时地址（重启会换）') : t('固定地址')}</span></span>
+            <span class="r-main"><span class="r-tx">{t('地址类型')}</span><span class="r-d">{about.srvInfo.address.kind === 'temporary' ? t('临时地址（重启后变更）') : t('固定地址')}</span></span>
           </div>
         {/if}
       {/if}
@@ -536,7 +536,7 @@
         </a>
       {:else}
         <svelte:element this={about.deskDl.page ? 'a' : 'div'} class="r" href={about.deskDl.page || undefined} target={about.deskDl.page ? '_blank' : undefined} rel={about.deskDl.page ? 'noopener noreferrer' : undefined}>
-          <span class="r-main"><span class="r-tx">{t('Windows 桌面客户端')}<span class="r-sub">{about.deskDl.failed ? t('暂时查不到') : t('这台服务器没有可发的版本')}</span></span>{#if about.deskDl.page}<span class="r-d accent">{t('去发布页')}</span>{/if}</span>
+          <span class="r-main"><span class="r-tx">{t('Windows 桌面客户端')}<span class="r-sub">{about.deskDl.failed ? t('暂时无法获取') : t('此服务器暂无可用版本')}</span></span>{#if about.deskDl.page}<span class="r-d accent">{t('前往发布页')}</span>{/if}</span>
         </svelte:element>
       {/if}
       {#if about.upLatest && about.upLatest.available !== false}
@@ -545,7 +545,7 @@
         </a>
       {:else if about.upLatest}
         <svelte:element this={about.upLatest.releasePage ? 'a' : 'div'} class="r" href={about.upLatest.releasePage || undefined} target={about.upLatest.releasePage ? '_blank' : undefined} rel={about.upLatest.releasePage ? 'noopener noreferrer' : undefined}>
-          <span class="r-main"><span class="r-tx">{t('安卓 App')}<span class="r-sub">{t('这台服务器没有可发的版本')}</span></span>{#if about.upLatest.releasePage}<span class="r-d accent">{t('去发布页')}</span>{/if}</span>
+          <span class="r-main"><span class="r-tx">{t('安卓 App')}<span class="r-sub">{t('此服务器暂无可用版本')}</span></span>{#if about.upLatest.releasePage}<span class="r-d accent">{t('前往发布页')}</span>{/if}</span>
         </svelte:element>
       {/if}
     </div>
@@ -574,19 +574,19 @@
       <!-- 服务器没有包：给发布页（服务器配了 / 推得出来才有）；App 只认所连这台服务器发的包，不自己去别处找 -->
       {#if updateInfo.noBuild && about.upLatest?.releasePage}
         <a class="r" href={about.upLatest.releasePage} target="_blank" rel="noopener noreferrer">
-          <span class="r-main"><span class="r-tx">{t('去发布页下载')}</span>{@render chev()}</span>
+          <span class="r-main"><span class="r-tx">{t('前往发布页下载')}</span>{@render chev()}</span>
         </a>
       {/if}
     </div>
     {#if about.aboutFoot}{@render gfoot(about.aboutFoot)}{/if}
     {#if updateInfo.blocked && updateInfo.blockedReason === 'package'}
-      {@render gfoot(t('服务器上的这一版是另一个包名的 App（来自另一个发行渠道，或是自己编译的），装上会是另一个 App，不能用来更新这一个。要换用它，装好新的再卸载这个（本机缓存的聊天会清空，服务器上的数据不受影响）。'))}
+      {@render gfoot(t('服务器上的版本包名与当前 App 不同，安装后将新增一个 App，而不是更新当前 App。如需换用，请安装后卸载当前 App；本机缓存的对话将被清除，服务器上的数据不受影响。'))}
     {:else if updateInfo.blocked}
-      {@render gfoot(t('服务器上的这一版和手机上的 App 签名不同（来自另一个发行渠道，或是自己编译的），不能覆盖安装。要换用它，先卸载手机上的 App 再装（本机缓存的聊天会清空，服务器上的数据不受影响）。'))}
+      {@render gfoot(t('服务器上的版本与当前 App 签名不同，无法覆盖安装。如需换用，请卸载当前 App 后再安装；本机缓存的对话将被清除，服务器上的数据不受影响。'))}
     {/if}
   {:else}
     <div class="ig">
-      <div class="r"><span class="r-main"><span class="r-tx">{t('网页版总是最新的')}</span>{@render statusTail(true)}</span></div>
+      <div class="r"><span class="r-main"><span class="r-tx">{t('网页版始终为最新版本')}</span>{@render statusTail(true)}</span></div>
       {@render logRow()}
     </div>
   {/if}
@@ -611,7 +611,7 @@
     <div class="hero">
       {@render avatar(true)}
       <div class="hero-name" class:cjk={hasCjk(lgTitle)}>{lgTitle}</div>
-      {#if acc.lgMode === 'qr'}<div class="hero-sub">{t('打开手机上的 The Bridge，在设置 › 账户点「扫一扫」')}</div>{/if}
+      {#if acc.lgMode === 'qr'}<div class="hero-sub">{t('在手机上打开 The Bridge，然后在「设置 › 账户」中点击「扫一扫」。')}</div>{/if}
     </div>
 
     {#if acc.lgMode === 'qr'}
@@ -629,7 +629,7 @@
       </div>
     {:else}
       {#if acc.lgMode === 'login' && acc.accts.length}
-        {@render ghead(t('这台设备上的账号'))}
+        {@render ghead(t('此设备上的账号'))}
         <div class="ig">{@render acctRows()}</div>
         {#if acc.acctErr}{@render gfoot(acc.acctErr)}{/if}
       {/if}
@@ -664,7 +664,7 @@
       <div class="ig">
         {#if acc.lgMode === 'login'}
           {#each extAuth.list as p (p.key)}
-            <button class="r" type="button" onclick={() => startExtLogin(p.key)}><span class="r-main"><span class="r-tx">{t('用 {name} 登录', { name: p.label })}</span>{@render chev()}</span></button>
+            <button class="r" type="button" onclick={() => startExtLogin(p.key)}><span class="r-main"><span class="r-tx">{t('使用 {name} 登录', { name: p.label })}</span>{@render chev()}</span></button>
           {/each}
           {#if !acc.canScan}
             <button class="r" type="button" onclick={() => acc.lgSwitch('qr')}><span class="r-main"><span class="r-tx">{t('扫码登录')}</span>{@render chev()}</span></button>
@@ -672,7 +672,7 @@
           {#if me.features?.register !== false}
             <button class="r" type="button" onclick={() => acc.lgSwitch('register')}><span class="r-main"><span class="r-tx">{t('注册新账号')}</span>{@render chev()}</span></button>
           {/if}
-          <button class="r" type="button" onclick={() => acc.lgSwitch('token')}><span class="r-main"><span class="r-tx">{t('用访问令牌登录')}</span>{@render chev()}</span></button>
+          <button class="r" type="button" onclick={() => acc.lgSwitch('token')}><span class="r-main"><span class="r-tx">{t('使用访问令牌登录')}</span>{@render chev()}</span></button>
         {:else}
           <button class="r" type="button" onclick={() => acc.lgSwitch('login')}><span class="r-main center"><span class="r-tx accent">{t('返回登录')}</span></span></button>
         {/if}

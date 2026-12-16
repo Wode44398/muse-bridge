@@ -42,7 +42,7 @@ export async function decidePermission(
       ref.scope = undefined;
       ref.note = undefined;
       ref.cancelled = true;
-      if (!quiet) toast(t("这张卡已经失效了（超时或这一轮已结束），没送达"));
+      if (!quiet) toast(t("此卡片已超时或本轮已结束，回复未送达"));
       if (stopping) forceResync(chat);
       return "gone";
     }
@@ -50,7 +50,7 @@ export async function decidePermission(
     ref.decided = null; // 没送达 → 退回可点，用户可重试
     ref.scope = undefined;
     ref.note = undefined;
-    if (!quiet) toast(t("没送达，请再点一次"));
+    if (!quiet) toast(t("未送达，请重试"));
     if (stopping) forceResync(chat);
     return "failed";
   }
@@ -79,13 +79,13 @@ export async function decidePlan(id: string, approved: boolean, note?: string, q
       ref.decided = null;
       ref.note = undefined;
       ref.cancelled = true;
-      if (!quiet) toast(t("这份计划的审批已经失效了（超时或这一轮已结束），没送达"));
+      if (!quiet) toast(t("计划审批已超时或本轮已结束，回复未送达"));
       return "gone";
     }
   } catch {
     ref.decided = null;
     ref.note = undefined;
-    if (!quiet) toast(t("没送达，请再点一次"));
+    if (!quiet) toast(t("未送达，请重试"));
     return "failed";
   }
   return "ok";
@@ -127,7 +127,7 @@ export async function answerAsk(
       // 这次不一样）留着。按内容比，不按引用比：Svelte 5 的深代理读回来的不是原数组。
       const mine = ref.questions.every((q, i) => JSON.stringify(ref.selected[q.id] ?? []) === JSON.stringify(answers[i]?.selected ?? []));
       if (mine) ref.questions.forEach((q) => (ref.selected[q.id] = []));
-      if (!quiet) toast(t("这个问题已经失效了（超时或这一轮已结束），这次的答案没送到"));
+      if (!quiet) toast(t("此问题已超时或本轮已结束，回答未送达"));
       return "gone";
     }
   } catch (e: any) {

@@ -105,7 +105,7 @@ export async function setSessionOutputStyle(style) {
     return true;
   } catch (e) {
     ostyle.bySession = { ...ostyle.bySession, [sid]: prev };
-    ostyle.err = t('输出风格没改成，请重试');
+    ostyle.err = t('更改输出风格失败，请重试');
     return false;
   } finally { ostyle.busy = false; }
 }

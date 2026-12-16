@@ -382,7 +382,7 @@
                     {#if crumbVer > 0}<span class="sd-crumb-v mono">v{crumbVer}</span>{/if}
                   {:else}
                     <b class="sd-crumb-t brand" class:hid={brandHid} use:brandMeasure>Media Studio</b>
-                    {#if fixture && !benchOn && !brandHid}<span class="sd-fx" title={t('后端还没有 Media Studio 接口，正在用本地样例数据')}>{t('样例数据')}</span>{/if}
+                    {#if fixture && !benchOn && !brandHid}<span class="sd-fx" title={t('服务端尚未提供 Media Studio 接口，当前显示本地样例数据')}>{t('样例数据')}</span>{/if}
                   {/if}
                 </span>
               {/key}

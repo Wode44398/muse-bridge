@@ -232,7 +232,7 @@ async function runOp(req, res, url, { name, caller, origin }) {
     let raw = '';
     try { raw = await readBody(req, 6_000_000); } catch { return sendJson(res, 413, errBody(new OpError('bad_args', '请求体太大（上限 6MB）'))); }
     if (raw.trim()) {
-      try { args = JSON.parse(raw); } catch { return sendJson(res, 400, errBody(new OpError('bad_args', '请求体不是合法 JSON'))); }
+      try { args = JSON.parse(raw); } catch { return sendJson(res, 400, errBody(new OpError('bad_args', '请求体不是有效的 JSON'))); }
     }
   } else {
     for (const [k, v] of url.searchParams) if (k !== 'format') args[k] = v;

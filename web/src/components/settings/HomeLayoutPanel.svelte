@@ -53,7 +53,7 @@
   // 「更多」这句放前面：手机一行窄，插件名长了会把它挤成省略号，而它才是这一行此刻的状态
   function subOf(e) {
     const bits = [];
-    if (inMore.has(e.key)) bits.push(t('在「更多」里'));
+    if (inMore.has(e.key)) bits.push(t('位于「更多」中'));
     if (e.kind === 'app' && e.app?.pluginName) bits.push(e.app.pluginName);
     return bits.join(' · ');
   }
@@ -68,7 +68,7 @@
 {/snippet}
 
 {#if variant === 'desktop'}
-  <DGroup label={t('主页上的入口')}>
+  <DGroup label={t('主页入口')}>
     {#each list as e, i (e.key)}
       <DRow title={e.label} sub={subOf(e)} chip="var(--dsk-panel-strong)">
         {#snippet icon()}<span class="hl-dico" class:dim={!shownOn(e)}>{@render glyph(e)}</span>{/snippet}
@@ -81,7 +81,7 @@
         {/snippet}
       </DRow>
     {:else}
-      <DRow title={t('现在没有能摆上主页的入口')} />
+      <DRow title={t('暂无可添加到主页的入口')} />
     {/each}
   </DGroup>
   <DGroup>
@@ -106,7 +106,7 @@
         </div>
       </div>
     {/if}
-    <p class="ghead">{t('主页上的入口')}</p>
+    <p class="ghead">{t('主页入口')}</p>
     <div class="ig">
       {#each list as e, i (e.key)}
         {@const sub = subOf(e)}
@@ -122,7 +122,7 @@
           </span>
         </div>
       {:else}
-        <div class="r"><span class="r-main"><span class="r-tx r-sub">{t('现在没有能摆上主页的入口')}</span></span></div>
+        <div class="r"><span class="r-main"><span class="r-tx r-sub">{t('暂无可添加到主页的入口')}</span></span></div>
       {/each}
     </div>
     <div class="ig">

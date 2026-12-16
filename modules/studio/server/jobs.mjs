@@ -49,7 +49,7 @@ const MAX_INPUTS = 100;
 const MAX_INPUT_BYTES = 200_000_000;
 const MAX_INPUT_MB = Math.round(MAX_INPUT_BYTES / 1_000_000);
 // mask（蒙版）也是任务素材：收不收看卡上的 inputs.mask（checkInputs）；这里只管认不认这个角色名
-const ROLES = ['edit', 'ref', 'first', 'last', 'audio', 'video', 'mask'];
+const ROLES = ['edit', 'ref', 'first', 'last', 'audio', 'video', 'mask', 'song'];
 const IMAGE_ROLES = new Set(['edit', 'ref', 'first', 'last', 'mask']);
 const FINAL = new Set(['done', 'error', 'canceled']);
 // 继续查询的现场按方言取；没有的方言（fal / replicate / ark…）不记现场，重启照旧中断
@@ -263,7 +263,11 @@ function normalizeOutput(o, kind) {
   }
   let ext = extOf(mime);
   if (!ext) ext = { image: 'png', video: 'mp4', speech: 'mp3', music: 'mp3' }[kind];
-  return { bytes, mime, ext };
+  return { bytes, mime, ext, ...(o.signature ? { signature: String(o.signature) } : {}) };
+}
+// 「改这首」的编辑签名：音频文件旁边的同名 .sig（媒体库作品是 <id>.sig，桌面 MCP 写在产物旁边）；没有回 ''
+export function songSignature(file) {
+  try { return readFileSync(String(file).replace(/\.[^.\\/]+$/, '') + '.sig', 'utf8'); } catch { return ''; }
 }
 // 作品宽高、WAV 波形的解析在 media-probe.mjs（列表补侧车也用）；这里转出口给老调用方
 export { outputDims, svgDims };
@@ -304,7 +308,7 @@ function companionGeminiKey(provider) {
 // 素材条件（$edit / $first / $last / $ref，见 cards/spec.mjs）：选项 only / 参数 when 据此收窄。$edit = 有「改这张图」，或在续改链里且没给参考图
 export function inputFlagsOf(inputs = [], thread = null) {
   const has = (r) => inputs.some((x) => x.role === r);
-  return { $edit: has('edit') || (!!thread && !has('ref')), $first: has('first'), $last: has('last'), $ref: has('ref') };
+  return { $edit: has('edit') || has('song') || (!!thread && !has('ref')), $first: has('first'), $last: has('last'), $ref: has('ref') };
 }
 // 这次要出几件（额度按它计）：卡上的张数参数（format:'count'，或 n / count / num_images 这类键）规范化后的值，没有就是 1
 const COUNT_KEY = /^(n|count|num_images|numImages|num_outputs|number_of_images|numberOfImages|batch_size|sample_count|sampleCount|num_videos)$/;
@@ -330,8 +334,8 @@ export function checkInputs(card, inputs) {
   if (inputs.length > MAX_INPUTS) throw bad(`素材最多 ${MAX_INPUTS} 个`);
   if (inputs.reduce((n, x) => n + x.size, 0) > MAX_INPUT_BYTES) throw bad(`素材加起来太大（上限 ${MAX_INPUT_MB} MB）`);
   // mask（蒙版，Nano Banana 3）不进 images.roles——前端的素材菜单按 roles 列，画蒙版的界面还没有；卡上写 inputs.mask 才收
-  const allowed = new Set([...(card.inputs?.images?.roles || []), ...(card.inputs?.audio ? ['audio'] : []), ...(card.inputs?.video ? ['video'] : []), ...(card.inputs?.mask ? ['mask'] : [])]);
-  for (const x of inputs) if (!allowed.has(x.role)) throw bad(`这个模型不收「${x.role}」素材`);
+  const allowed = new Set([...(card.inputs?.images?.roles || []), ...(card.inputs?.audio ? ['audio'] : []), ...(card.inputs?.video ? ['video'] : []), ...(card.inputs?.mask ? ['mask'] : []), ...(card.inputs?.song ? ['song'] : [])]);
+  for (const x of inputs) if (!allowed.has(x.role)) throw bad(`此模型不支持「${x.role}」素材`);
   // SVG 是矢量文本，上游的改图 / 参考图只收位图
   if (inputs.some((x) => IMAGE_ROLES.has(x.role) && /\.svg$/i.test(x.file))) throw bad('SVG 不能当改图对象或参考图：先导出成 PNG 再用');
   // 参考视频 / 音频（Seedance 这类）：按卡上的 max
@@ -339,6 +343,12 @@ export function checkInputs(card, inputs) {
     const lim = card.inputs?.[r]?.max;
     if (Number.isFinite(lim) && inputs.filter((x) => x.role === r).length > lim) throw bad(`这个模型最多收 ${lim} 个${r === 'video' ? '参考视频' : '参考音频'}`);
   }
+  // 「改这首」（Lyria 4）：一首 WAV / MP3；clipMax = 改这首 + 参考音频合计几段（上游一次只收一段）
+  const songs = inputs.filter((x) => x.role === 'song');
+  if (songs.length > (card.inputs?.song?.max ?? 1)) throw bad('一次只能改一首');
+  if (inputs.some((x) => (x.role === 'song' || (x.role === 'audio' && card.inputs?.clipMax)) && !/\.(wav|mp3)$/i.test(x.file))) throw bad('这个模型只收 WAV 或 MP3 音频');
+  const clipMax = card.inputs?.clipMax;
+  if (Number.isFinite(clipMax) && songs.length + inputs.filter((x) => x.role === 'audio').length > clipMax) throw bad(clipMax === 1 ? '「改这首」和参考音频一次只能给一段' : `音频素材最多 ${clipMax} 段`);
   // 张数：首帧 / 尾帧各一张；改图 / 参考图按卡上的 max（Veo 参考图最多 3、Nano Banana 3、GPT Image 16…）
   const maxImg = card.inputs?.images?.max ?? 0;
   const count = (r) => inputs.filter((x) => x.role === r).length;
@@ -457,7 +467,7 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
     };
     const req = resume ? null : {
       kind: job.kind, model: entry.id, card, prompt: job.prompt, negative: job.negative, params: job.params,
-      inputs: inputs.map((x) => ({ role: x.role, data: readFileSync(x.file), mime: mimeType(x.file, { fallback: 'application/octet-stream' }), name: x.name, asset: x.asset })),
+      inputs: inputs.map((x) => ({ role: x.role, data: readFileSync(x.file), mime: mimeType(x.file, { fallback: 'application/octet-stream' }), name: x.name, asset: x.asset, ...(x.role === 'song' ? { signature: songSignature(x.file) } : {}) })),
       thread: loadThread(ctx, job.thread, opts.turns),
     };
     const adapter = resume ? null : adapterForCard(provider, card);
@@ -503,8 +513,11 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
         // WAV 的波形和时长纯 JS 现算（几毫秒），跟着结果一起出去；别的格式要 ffmpeg，存完再后台补
         ...(o.ext === 'wav' ? (wavPeaks(o.bytes) || {}) : {}),
         ...(a.meta || {}), ...(opts.extraMeta || {}),
+        // Lyria 4 的编辑签名另存 <id>.sig（太大不进侧车），侧车只记 signed——前端据此出「接着改这首」
+        ...(o.signature ? { signed: true } : {}),
       };
       let rec = media.save(id, o.bytes, o.ext, meta, ctx.media);
+      if (o.signature && !media.saveSignature(id, o.signature, ctx.media)) { delete rec.signed; media.updateMeta(id, { signed: false }, ctx.media); }
       if (wantSave) { const ws = autoSave(ctx, rec, settings); if (ws) rec = { ...rec, wsPath: ws }; }
       saved.push(publicAsset(rec));
       backfill(job.owner, ctx.media, rec);
@@ -618,7 +631,7 @@ export async function runDirect({ kind, key, prompt = '', negative = '', params 
     kind, model: entry.id, card, prompt: String(prompt || '').trim(),
     negative: card.negative ? card.negative(negative) : String(negative || ''),
     params: norm,
-    inputs: ins.map((x) => ({ role: x.role, data: readFileSync(x.file), mime: mimeType(x.file, { fallback: 'application/octet-stream' }), name: x.name })),
+    inputs: ins.map((x) => ({ role: x.role, data: readFileSync(x.file), mime: mimeType(x.file, { fallback: 'application/octet-stream' }), name: x.name, ...(x.role === 'song' ? { signature: songSignature(x.file) } : {}) })),
     thread: null,
   };
   const t0 = Date.now();

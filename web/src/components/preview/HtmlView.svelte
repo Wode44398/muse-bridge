@@ -186,7 +186,7 @@
       ]),
     ].filter(Boolean),
     menu: () => [
-      source && srcReady && { label: t('跳到行…'), icon: 'gotoLine', kbd: 'Ctrl+G', onSelect: () => cv?.openGoto() },
+      source && srcReady && { label: t('转到行…'), icon: 'gotoLine', kbd: 'Ctrl+G', onSelect: () => cv?.openGoto() },
       source && { label: t('刷新'), icon: 'refresh', kbd: 'F5', onSelect: reload },
       src && canFull && { label: t('在浏览器中打开'), icon: 'external', onSelect: openExternal },
     ].filter(Boolean),

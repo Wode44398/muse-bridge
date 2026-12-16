@@ -116,7 +116,7 @@ test('服务与扩展槽随插件撤销', async () => {
   await k.setEnabled('p', false);
   assert.equal(k.hasService('greeter'), false);
   assert.equal(k.slot('things').size, 0);
-  assert.throws(() => k.service('greeter'), /没有服务/);
+  assert.throws(() => k.service('greeter'), /未找到服务「greeter」/);
 });
 
 test('同名服务冲突时后来者启用失败', async () => {
@@ -174,7 +174,7 @@ test('核心插件关不掉；定时器随插件清掉', async () => {
   k.register({ id: 'core-ish', locked: true, load: async () => ({ apply() {} }) });
   k.register({ id: 't', load: async () => ({ apply(ctx) { ctx.setInterval(() => ticks++, 5); } }) });
   await k.start();
-  await assert.rejects(() => k.setEnabled('core-ish', false), /不能关/);
+  await assert.rejects(() => k.setEnabled('core-ish', false), /核心功能，无法关闭/);
   await new Promise((r) => setTimeout(r, 30));
   await k.setEnabled('t', false);
   const at = ticks;

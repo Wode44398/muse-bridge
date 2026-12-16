@@ -5,14 +5,14 @@ import { t } from '../i18n.js';
 
 // —— 新对话的批准策略与沙盒（按身份：管理员三档全有；成员只有「按请求 / 不受信任」与「只读 / 工作空间写入」）——
 const APPROVAL = {
-  never: () => ({ label: t('从不请求审批'), desc: t('不弹审批卡，命令与改动直接执行') }),
-  'on-request': () => ({ label: t('按请求'), desc: t('需要越出沙盒或提升权限时先问你') }),
-  untrusted: () => ({ label: t('不受信任'), desc: t('除只读的常见命令外，每条命令都先问你') }),
+  never: () => ({ label: t('从不请求审批'), desc: t('命令与文件更改均无需审批') }),
+  'on-request': () => ({ label: t('按请求'), desc: t('超出沙盒范围或提升权限前请求审批') }),
+  untrusted: () => ({ label: t('不受信任'), desc: t('除常见只读命令外，所有命令执行前均需审批') }),
 };
 const SANDBOX = {
-  'read-only': () => ({ label: t('只读'), desc: t('只能读文件，不能改') }),
-  'workspace-write': () => ({ label: t('工作空间写入'), desc: t('只能改项目文件夹里的文件') }),
-  'danger-full-access': () => ({ label: t('完整访问权限'), desc: t('不进沙盒，能改整台电脑') }),
+  'read-only': () => ({ label: t('只读'), desc: t('仅可读取文件，不可修改') }),
+  'workspace-write': () => ({ label: t('工作空间写入'), desc: t('仅可修改项目文件夹内的文件') }),
+  'danger-full-access': () => ({ label: t('完整访问权限'), desc: t('不使用沙盒，可修改电脑上的任何内容') }),
 };
 
 /** @param {string[]} [allowed] 这一档允许的值（来自 /api/codex/settings 的 choices）；不给 = 全部 */
@@ -28,11 +28,11 @@ export const sandboxLabel = (v) => (SANDBOX[v] ? SANDBOX[v]().label : String(v |
 // —— 新对话的 Codex 行为（空值 = 跟随 Codex 自己的默认）——
 export function webSearchOptions() {
   return [
-    { value: '', label: t('默认'), desc: t('跟随 Codex 的默认设置') },
-    { value: 'live', label: t('实时'), desc: t('每次现查网页，结果最新') },
-    { value: 'cached', label: t('缓存'), desc: t('查 OpenAI 维护的网页缓存，更快') },
-    { value: 'indexed', label: t('索引'), desc: t('只查已建索引的网页') },
-    { value: 'disabled', label: t('禁用'), desc: t('不给 Codex 网页搜索工具') },
+    { value: '', label: t('默认') },
+    { value: 'live', label: t('实时'), desc: t('每次实时检索网页，结果最新') },
+    { value: 'cached', label: t('缓存'), desc: t('检索 OpenAI 维护的网页缓存，速度更快') },
+    { value: 'indexed', label: t('索引'), desc: t('仅检索已建立索引的网页') },
+    { value: 'disabled', label: t('禁用') },
   ];
 }
 export function verbosityOptions() {
@@ -90,13 +90,13 @@ export function planLabel(plan) {
 export function hostStateText(host) {
   return ({
     ready: t('运行中'), starting: t('启动中'), stopped: t('未运行'), stopping: t('正在停止'),
-    backoff: t('启动失败，稍后重试'), error: t('出错'),
+    backoff: t('启动失败，将稍后重试'), error: t('失败'),
   })[host?.state] || '';
 }
 export function flowStateText(state) {
   return ({
     pending: t('等待在浏览器中输入验证码…'), finishing: t('已登录，正在读取账号信息…'), done: t('登录成功'),
-    failed: t('登录失败'), cancelled: t('已取消'), expired: t('验证码已过期'), duplicate: t('这个账号已经在号池里了'),
+    failed: t('登录失败'), cancelled: t('已取消'), expired: t('验证码已过期'), duplicate: t('该账号已在账号池中'),
   })[state] || '';
 }
 
@@ -137,7 +137,7 @@ export function resetText(seconds, now = Date.now()) {
 export function coolingText(cooling, now = Date.now()) {
   const until = Number(cooling?.until) || 0;
   if (until <= now) return '';
-  return until - now < 24 * 3600_000 ? t('撞线冷却到 {time}', { time: hhmm(until) }) : t('撞线冷却中');
+  return until - now < 24 * 3600_000 ? t('已达用量上限，将于 {time} 恢复', { time: hhmm(until) }) : t('已达用量上限');
 }
 
 /** 一个号的额度窗口（展平成一行行，给用量条用）：[{ key, name, usedPercent, resetsAt }] */
@@ -156,8 +156,8 @@ export function usageRows(limits) {
 
 export function routeStrategies() {
   return [
-    { value: 'smart', label: t('智能分派'), desc: t('每个新对话按各号剩余额度与重置时间挑一个') },
-    { value: 'fill', label: t('用满再换'), desc: t('一直用当前的号，撞线了才换下一个') },
-    { value: 'primary', label: t('按顺序优先'), desc: t('总是先用排在前面的号') },
+    { value: 'smart', label: t('智能分派'), desc: t('按各账号剩余额度与重置时间为新对话分配账号') },
+    { value: 'fill', label: t('用尽后切换'), desc: t('持续使用当前账号，达到用量上限后切换到下一个') },
+    { value: 'primary', label: t('按顺序优先'), desc: t('优先使用列表中靠前的账号') },
   ];
 }

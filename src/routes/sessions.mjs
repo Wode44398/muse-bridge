@@ -38,6 +38,7 @@ import { projectState, threadResolved } from '../runtime/project-mode.mjs';
 import { invalidateSessionFiles, listSessionFilesAsync } from '../runtime/session-list.mjs';
 import '../runtime/session-jsonl.mjs';
 import { sendJson } from './static-compress.mjs';
+import { tagSessions } from '../collab/list-tags.mjs';
 import { resolveTitles, resolveTitle, knownUntitled, scheduleTitleWarm } from '../runtime/session-titles.mjs';
 import { archiveView, dropStaleInactive, sessionArchiveFlag } from '../runtime/session-archive-auto.mjs';
 import { scheduleDesktopMirror, setMirrorResolvers } from '../runtime/desktop-mirror.mjs';
@@ -49,6 +50,7 @@ import { hasPeerHold } from '../runtime/session-peers.mjs';
 import { forgetPrSession, prBrief } from '../runtime/pr-monitor.mjs';
 import { VAULT } from '../config/index.mjs';
 import { contextFor } from '../runtime/identity.mjs';
+import { movePath as collabMovePath, healQuickMoves } from '../collab/move.mjs';
 import '../runtime/status.mjs';
 import { planRecordFor } from '../runtime/permissions.mjs';   // 计划卡的结论 / 批准时选的目标模式（历史里的计划卡）
 import '../runtime/tool-images.mjs';   // 工具结果图片张数（状态行缩略图条）
@@ -296,7 +298,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     // 顺手回收临时对话（按设置：默认 30 天没动进回收站、回收站再放 30 天才删；节流、后台跑，不拖慢本次列表）。
     if (view === 'active' && !pageProject) pruneQuickBg(ctx, liveIds);
     // 还躺在临时对话目录里的「存好的工作空间」（10-21 前存的 / 存时有会话在跑）补挪到固定位置（节流、后台）。
-    claudeProjects.scheduleRelocateSavedQuicks(ctx.claudeProjects, ctx, { busy: liveIds, release: (sid) => releaseWarmClaude(ctx.key, sid) });
+    claudeProjects.scheduleRelocateSavedQuicks(ctx.claudeProjects, ctx, { busy: liveIds, release: (sid) => releaseWarmClaude(ctx.key, sid), ...quickMoveHooks(ctx) });
     const newest = liveGens[liveGens.length - 1] || null;
     const active = newest ? (newest.sessionId || null) : null;
     // 侧栏工作点只认真正在生成的轮：done 已发、只剩收尾（effort 定局、上下文用量，1–13s）的 gen 带
@@ -336,12 +338,20 @@ export function registerSessionRoutes(router, { authOk, identify }) {
         origin: routineSessions.has(s.id) ? 'routine' : pluginSessions.has(s.id) ? 'plugin' : (bridgeSessions.has(s.id) ? 'phone' : 'desktop'),
         ...(pluginSessions.has(s.id) ? pluginOriginOf(pluginSessions.get(s.id)) : {}),
       }));
+    // 工作组标记（12-15，collab/list-tags.mjs）：协作空间里在组里的会话带 collab，侧栏拿到列表就能排出工作组块，不再先显示成父子会话树
+    const listed = view === 'active' ? tagSessions(ctx, 'claude', sessions) : sessions;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     // prefsLast：最近一次发送用的 model/effort/fast——前端「新对话」的选择器默认（跨设备）。
-    res.end(JSON.stringify({ sessions, active, actives: [...liveIds], pending: [...sessionQuestions.keysFor(ctx.key)], prefsLast: lastChatPrefs(ctx), library: getLibrary(ctx), ...extra, more }));   // library：收藏 + 自定义标题（按身份落服务端，换设备照样在）
+    res.end(JSON.stringify({ sessions: listed, active, actives: [...liveIds], pending: [...sessionQuestions.keysFor(ctx.key)], prefsLast: lastChatPrefs(ctx), library: getLibrary(ctx), ...extra, more }));   // library：收藏 + 自定义标题（按身份落服务端，换设备照样在）
   });
 
   // —— Claude 项目（路径制，与 codex projects 同构）：列表 / 浏览目录 / 新建 / 重命名 / 删除 ——
+  // 存好的工作空间挪出临时对话目录之后：协作这边按路径记的状态（空间登记、工作组、调用台账、记忆台账、agy 会话目录）跟过去；
+  // 节流补跑那一路另带 reconcile：以前挪过、协作还停在旧桶路径的，在这里补迁（collab/move.mjs healQuickMoves）。
+  const quickMoveHooks = (ctx) => ({
+    onMoved: (from, to) => { collabMovePath(ctx, from, to); },
+    reconcile: (saved) => { healQuickMoves(ctx, saved, (p) => claudeQuick.inQuickRoots(ctx, p)); },
+  });
   const projCtx = (req, res) => {
     const who = identify(req);
     if (who.kind === 'none' || who.kind === 'share') { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('unauthorized'); return null; }
@@ -428,7 +438,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     // 当场挪出快照目录（固定位置，任何回收都不扫那里）；有会话在跑就先原地，会话列表接口稍后补挪。
     try {
       const busy = new Set(getLiveGens(ctx.key).map((g) => g.sessionId).filter(Boolean));
-      const moved = await claudeProjects.relocateSavedQuicks(ctx.claudeProjects, ctx, { busy, release: (sid) => releaseWarmClaude(ctx.key, sid) });
+      const moved = await claudeProjects.relocateSavedQuicks(ctx.claudeProjects, ctx, { busy, release: (sid) => releaseWarmClaude(ctx.key, sid), onMoved: quickMoveHooks(ctx).onMoved });
       const hit = moved.find((m) => m.id === saved.project.id);
       if (hit) saved.project = { ...saved.project, path: hit.path };
     } catch (e) { console.warn('[quick] relocate on save failed:', e?.message || e); }
@@ -548,7 +558,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     let body; try { body = JSON.parse(await readBody(req, 8 * 1024)); } catch { return send(400, { error: 'bad json' }); }
     const sid = String((body && (body.session || body.sessionId)) || '');
     if (!/^[0-9a-fA-F-]{8,80}$/.test(sid)) return send(400, { error: 'bad session' });
-    if (!findGenBySession(ctx.key, sid) && !sessionFileOf(ctx, sid)) return send(404, { error: '这个账号下没有这个会话' });
+    if (!findGenBySession(ctx.key, sid) && !sessionFileOf(ctx, sid)) return send(404, { error: '当前账号下未找到该会话' });
     const pick = {};
     for (const k of ['model', 'effort', 'ultracode', 'speed']) if (body && body[k] !== undefined) pick[k] = body[k];
     try {
@@ -672,22 +682,22 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     const id = String(body.sessionId || '');
     const uuid = String(body.uuid || '');
     const mode = body.mode === 'files' ? 'files' : (body.mode === 'chat' ? 'chat' : 'both');
-    if (!/^[0-9a-fA-F-]{8,}$/.test(id) || !/^[0-9a-fA-F-]{8,}$/.test(uuid)) return json(400, { error: '参数不合法' });
+    if (!/^[0-9a-fA-F-]{8,}$/.test(id) || !/^[0-9a-fA-F-]{8,}$/.test(uuid)) return json(400, { error: '参数无效' });
     const p = claudeProjects.locateSessionPaths(ctx.claudeProjects, ctx, id);
     if (!p) return json(404, { error: '会话不存在' });
     const live = findGenBySession(ctx.key, id);
-    if (live && !live.done) return json(409, { error: '这个会话正在生成中，先「停止」再回滚。' });
+    if (live && !live.done) return json(409, { error: '此会话正在生成回复，请先停止再回滚。' });
     const anchors = findRewindAnchors(p.file, uuid);
-    if (!anchors) return json(400, { error: '找不到这条消息的回滚锚点（会话记录可能已变化，重新打开会话再试）' });
+    if (!anchors) return json(400, { error: '未找到此消息的回滚点，会话记录可能已变更。请重新打开会话后重试。' });
     // 上一轮停放着的 CLI（agents/claude.mjs 的会话常驻）内存里还是回滚前的历史，文件回滚还要另起一个
     // resume 进程——先关掉它（一份 transcript 一个写入者），下一轮按锚点冷起分叉。
     await releaseWarmClaude(ctx.key, id);
     if (mode === 'chat') {
       // 纯对话回滚：只记 pending 锚点（与 both 分支的对话部分同一条路），跳过 rewindFiles。
       // 目标是会话首条消息时锚点为 null——对话没有更早处可回，直说。
-      if (!anchors.convAnchor) return json(409, { error: '这是会话的第一条消息，对话没有更早处可回。' });
+      if (!anchors.convAnchor) return json(409, { error: '此消息为会话的首条消息，无更早的对话可回滚。' });
       setPendingRewind(id, anchors.convAnchor);
-      return json(200, { ok: true, conv: true, files: false, note: '仅回滚了对话，文件未改动。' });
+      return json(200, { ok: true, conv: true, files: false, note: '已回滚对话，文件未改动。' });
     }
     // 文件回滚。检查点缺失是【软失败】：开检查点之前的旧会话轮 / 该消息之后没改过文件，
     // 都会报 "No file checkpoint found"——mode both 时仍可只回滚对话。
@@ -695,20 +705,20 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     try {
       const r = await rewindClaudeFiles({ sessionId: id, cwd: p.project.path, ctx, userUuid: uuid });
       if (r && r.canRewind !== false) files = { ok: true, changed: r.filesChanged || [], note: '' };
-      else files.note = (r && r.error) || '没有可回滚的文件检查点';
+      else files.note = (r && r.error) || '无可回滚的文件检查点';
     } catch (e) { files.note = String((e && e.message) || e); }
     const noCheckpoint = /no file checkpoint|not enabled/i.test(files.note);
     if (!files.ok && !noCheckpoint) return json(500, { error: '文件回滚失败：' + files.note });
     const conv = mode === 'both' && !!anchors.convAnchor;
     if (!files.ok && !conv) {
-      return json(409, { error: '没有可回滚的内容：这条消息之后没有文件改动的检查点（回滚功能上线前的旧轮，或这轮没改过文件）' + (mode === 'both' ? '，而且它是会话的第一条消息，对话没有更早处可回' : '') + '。' });
+      return json(409, { error: mode === 'both' ? '无可回滚的内容：此消息之后无文件检查点，且此消息为会话的首条消息，无更早的对话可回滚。' : '无可回滚的内容：此消息之后无文件检查点。' });
     }
     if (conv) setPendingRewind(id, anchors.convAnchor);
     return json(200, {
       ok: true,
       conv,
       files: { ok: files.ok, changed: files.ok ? files.changed.length : 0 },
-      note: !files.ok ? '这条消息之后没有文件改动的检查点，仅回滚了对话。' : (mode === 'both' && !conv ? '这是会话的第一条消息，对话没有更早处可回，仅回滚了文件。' : ''),
+      note: !files.ok ? '此消息之后无文件检查点，已回滚对话，文件未改动。' : (mode === 'both' && !conv ? '此消息为会话的首条消息，无更早的对话可回滚，已回滚文件。' : ''),
     });
   });
 
@@ -822,10 +832,10 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     try { parsed = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
     const id = String(parsed.id || '');
     const p = /^[0-9a-fA-F-]{36}$/.test(id) ? claudeProjects.locateSessionPaths(ctx.claudeProjects, ctx, id) : null;
-    if (!p) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '找不到这个对话' })); return; }
+    if (!p) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '未找到该对话' })); return; }
     try {
       const msgs = await readSessionMessages(p.file, { cutAfterUuid: pendingRewindAnchor(id) });
-      if (!msgs.length) { res.writeHead(422, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '这个对话还没有内容' })); return; }
+      if (!msgs.length) { res.writeHead(422, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '此对话暂无内容' })); return; }
       const given = trimTitle(String(parsed.title || '').replace(/\s+/g, ' ').trim());
       const title = given || trimTitle(await readSessionTitle(p.file)) || ('会话 ' + id.slice(0, 8));
       const lines = sessionMarkdown(msgs, {
@@ -856,9 +866,9 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     const reply = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
     const agent = String(parsed.agent || '');
     const id = String(parsed.id || '');
-    if (agent !== 'dimensio' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) { reply(400, { error: '找不到这个对话' }); return; }
+    if (agent !== 'dimensio' || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) { reply(400, { error: '未找到该对话' }); return; }
     const turns = cleanRefTurns(parsed.turns);
-    if (!turns.length) { reply(422, { error: '这个对话还没有内容' }); return; }
+    if (!turns.length) { reply(422, { error: '此对话暂无内容' }); return; }
     const title = trimRefTitle(parsed.title) || ('会话 ' + id.slice(0, 8));
     try {
       const body = chatRefMarkdown(turns, { agent, id, title, at: new Date() });

@@ -747,7 +747,7 @@ async function startFamilyTurn(
   extra: { title?: string; retrieval?: string; prelude?: Msg[]; session?: Session } = {},
 ): Promise<WakeResult> {
   const maxLive = maxLiveFor(extra.session?.cfg?.workspace || workspaceOf(sid));
-  if (liveCount() >= maxLive) return { ok: false, code: "live", reason: `同时在跑的会话间任务已到上限（${maxLive} 个），等其中一个停下再试` };
+  if (liveCount() >= maxLive) return { ok: false, code: "live", reason: `运行中的会话间任务已达上限（${maxLive} 个），请在其中一个结束后重试` };
   launching++;
   try {
     let s: Session | undefined = extra.session;
@@ -758,8 +758,8 @@ async function startFamilyTurn(
         return { ok: false, code: "load", reason: (e as Error).message };
       }
     }
-    if (!s) return { ok: false, code: "gone", reason: "这个会话已经不在了" };
-    if (s.running) return { ok: false, code: "busy", reason: "对方正在跑" };
+    if (!s) return { ok: false, code: "gone", reason: "该会话已不存在" };
+    if (s.running) return { ok: false, code: "busy", reason: "目标会话正在运行" };
     let run;
     try {
       run = startRun(s, "", undefined, [], undefined, {
@@ -769,7 +769,7 @@ async function startFamilyTurn(
     } catch (e) {
       return { ok: false, code: "start", reason: (e as Error).message };
     }
-    if (!run.started) return { ok: false, code: run.retiring ? "retiring" : run.rollingBack ? "rollback" : "busy", reason: run.retiring ? "服务正在重启" : run.rollingBack ? "有会话在回滚" : "对方正在跑" };
+    if (!run.started) return { ok: false, code: run.retiring ? "retiring" : run.rollingBack ? "rollback" : "busy", reason: run.retiring ? "服务正在重启" : run.rollingBack ? "有会话在回滚" : "目标会话正在运行" };
     liveRuns.add(s.id);
     return { ok: true };
   } finally {
@@ -959,11 +959,11 @@ export function spawnLimit(parentSid: string, workspace?: string): { code: strin
   const maxLive = capOr(space?.limits?.maxLive, capOr(g?.maxLive, MAX_LIVE));
   // 项目对话：累计讨论串与同时在跑的讨论串各有上限（project-mode.ts），会话间任务的全局上限照样管着
   if (isProjectSession(parentSid)) {
-    if (kids.length + launching >= PROJECT_MAX_THREADS) return { code: "children", reason: `这个项目已经开过 ${PROJECT_MAX_THREADS} 条讨论串，到上限了` };
+    if (kids.length + launching >= PROJECT_MAX_THREADS) return { code: "children", reason: `此项目的讨论串数已达上限（${PROJECT_MAX_THREADS} 条）` };
     const live = kids.filter((c) => stateOf(c.id) === "working").length + launching;
-    if (live >= PROJECT_MAX_LIVE) return { code: "threads", reason: `这个项目同时在跑的讨论串已到上限（${PROJECT_MAX_LIVE} 条），等其中一条停下再开，或者用 SendMessage 交给已有的讨论串` };
-  } else if (kids.length + launching >= maxChildren) return { code: "children", reason: `这个会话已经派生了 ${maxChildren} 个子会话，到上限了` };
-  if (liveCount() >= maxLive) return { code: "live", reason: `同时在跑的会话间任务已到上限（${maxLive} 个），等其中一个停下再试` };
+    if (live >= PROJECT_MAX_LIVE) return { code: "threads", reason: `此项目同时运行的讨论串已达上限（${PROJECT_MAX_LIVE} 条），请在其中一条结束后重试，或用 SendMessage 交给已有的讨论串` };
+  } else if (kids.length + launching >= maxChildren) return { code: "children", reason: `此会话的子会话数已达上限（${maxChildren} 个）` };
+  if (liveCount() >= maxLive) return { code: "live", reason: `运行中的会话间任务已达上限（${maxLive} 个），请在其中一个结束后重试` };
   if (space && !isProjectSession(parentSid)) {
     const maxDepth = capOr(space.limits?.maxDepth, capOr(g?.maxDepth, DEFAULT_MAX_DEPTH));
     if (depthOf(parentSid) + 1 > maxDepth) return { code: "depth", reason: `派活最多 ${maxDepth} 层（这个协作空间的设置），这一层不能再往下开会话：把这件事交回上一层，或者自己做` };
@@ -1113,7 +1113,7 @@ async function spawnLocal(parentSid: string, a: SpawnArgs): Promise<SpawnResult>
     removeLink(child.id);
     unmarkFamilyTitle(child.id);
     dropSession(child.id);
-    return { ok: false, code: r.code ?? "start", reason: r.reason ?? "没能开跑" };
+    return { ok: false, code: r.code ?? "start", reason: r.reason ?? "启动失败" };
   }
   noteListChanged("sessions");
   return { ok: true, id: child.id, name: link.name, title: link.title, agent: "dimensio", ...(project ? { project } : {}) };
@@ -1519,7 +1519,7 @@ export async function inboundSpawn(b: {
       removeLink(child.id);
       unmarkFamilyTitle(child.id);
       dropSession(child.id);
-      return { ok: false, code: r.code ?? "start", reason: r.reason ?? "没能开跑" };
+      return { ok: false, code: r.code ?? "start", reason: r.reason ?? "启动失败" };
     }
     noteListChanged("sessions");
     return { ok: true, id: child.id, name: link.name, title: link.title, agent: "dimensio", ...(project ? { project } : {}), ...(note ? { note } : {}) };

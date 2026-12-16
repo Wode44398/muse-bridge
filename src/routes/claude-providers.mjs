@@ -33,7 +33,7 @@ export function registerClaudeProviderRoutes(router, { identify }) {
     if (who.kind === 'none' || who.kind === 'share') { json(res, 401, { error: 'unauthorized' }); return null; }
     const ctx = contextFor(who);
     const owner = customOwner(ctx);
-    if (!owner) { json(res, 403, { error: '这个身份不能用自定义 API' }); return null; }
+    if (!owner) { json(res, 403, { error: '当前身份无法使用自定义 API' }); return null; }
     return owner;
   };
   const body = async (req, res) => {
@@ -69,7 +69,7 @@ export function registerClaudeProviderRoutes(router, { identify }) {
   const draftOf = async (owner, b, withModels) => {
     const saved = b.id ? getProvider(String(b.id), owner) : null;
     if (!b.draft || typeof b.draft !== 'object') {
-      if (!saved) throw Object.assign(new Error('没有这个模型服务'), { status: 404 });
+      if (!saved) throw Object.assign(new Error('未找到该模型服务'), { status: 404 });
       return saved;
     }
     const d = normalizeProvider({ ...(saved || {}), ...b.draft, ...(withModels ? {} : { models: [] }) }, saved);

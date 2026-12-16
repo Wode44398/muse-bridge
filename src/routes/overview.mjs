@@ -144,8 +144,8 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
         // 也刻意不补 done（done 会把 status 从 error 翻回 done，红旗就没了）。
         // 排上了重启后自动继续（restart-resume.mjs）就换个说法：别让人以为还得自己说「继续」
         genWrite(res, it.resuming
-          ? { type: 'error', kind: 'interrupted', title: '这一轮被中断', hint: '服务已恢复，马上自动继续', message: RESUMING_NOTE }
-          : { type: 'error', kind: 'interrupted', title: '这一轮被中断', hint: '服务进程在执行中途退出了', message: INTERRUPT_NOTE });
+          ? { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务已恢复，即将自动继续', message: RESUMING_NOTE }
+          : { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务进程在执行过程中退出', message: INTERRUPT_NOTE });
         res.end();
         clearInterrupted(ctx.key, want);   // 已经交代过了：持久那份在 transcript 里，不必每次重连都再播
         return;

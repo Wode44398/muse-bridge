@@ -156,7 +156,7 @@ export function memoryRead(ctx, sid, name) {
 }
 /** 写一篇（content 为 null = 删掉）。返回 { ok, error? }。 */
 export function memoryWrite(ctx, sid, name, content) {
-  if (!ctx || !ctx.dataDir || !sid) return { ok: false, error: '没有项目' };
+  if (!ctx || !ctx.dataDir || !sid) return { ok: false, error: '未找到项目' };
   if (!memoryNameOk(name)) return { ok: false, error: '文件名只能用字母、数字、. _ -，以 .md 结尾（例如 decisions.md）' };
   const file = path.join(memDir(ctx, sid), name);
   if (content === null) { try { rmSync(file, { force: true }); } catch {} return { ok: true }; }

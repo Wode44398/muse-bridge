@@ -28,14 +28,14 @@ import { readJson, writeJson } from '../../jsonfile.mjs';
 import { readSecrets, writeSecrets } from '../../extension-secrets.mjs';
 import { provideModelService, MODEL_AGENTS, DEFAULT_MODEL_AGENTS, modelServices, serviceHash, setAutoResponsesUrl } from '../model-services.mjs';
 import { guessModel, routeOf, providerOf, vendorOf, MODALITIES, cacheTtl, cacheTtlNote, normalizeCacheTtl, thinkingTemplate } from '../../model-knowledge/index.mjs';
-import { withProVariants, isOfficialOpenAI, proBaseOf, withOfficialOpenAI, speedTiersOf } from './pro-mode.mjs';
+import { withProVariants, isOfficialOpenAI, proBaseOf, withOfficialOpenAI, speedTiersOf, proProbeCandidates, proGuess } from './pro-mode.mjs';
 import { ensureGateway, gatewayUrl, setServiceResolver, registerUpstream } from './gateway.mjs';
 import { setResponsesModelSpec } from './responses.mjs';
 import { makePoolHandler, lineState, forgetService, clearCooldown, defaultAuthStyle, BAD_KEY_RE, BAD_KEY_MSG } from './pool.mjs';
 import { handleVertex, vertexConfigured, detectVertexChat, VERTEX_KNOWN_MODELS, VERTEX_DEFAULT_MODELS } from './vertex.mjs';
 import {
   setCatalogRoot, setCatalogDecorator, readCatalog, writeCatalog, mergeCatalog, addCatalogModel, removeCatalogModel, removeCatalog, catalogMeta, cleanCatalogModel, CATALOG_MAX,
-  cleanProbe, probeCaps, patchCatalogProbe,
+  cleanProbe, probeCaps, patchCatalogProbe, patchCatalogPro,
   _resetCatalogCacheForTests,
 } from './catalog.mjs';
 import {
@@ -45,7 +45,7 @@ import {
 import { detectModels } from './detect.mjs';
 import { NATIVE_VENDOR_IDS, nativeVendor, nativeVendorOf, nativeEndpoint, hostedForeign } from '../../model-knowledge/dimensio-native.mjs';
 import { cleanOver, cleanParams, cleanCompat, autoCompat, hostCompat, isCustomized, cleanResponsesApi, autoResponsesApi } from './advanced.mjs';
-import { probeLineModel } from './probe.mjs';
+import { probeLineModel, probeProMode } from './probe.mjs';
 import { onPublicCatalogUpdate, ensurePublicKnown } from '../model-public-catalog.mjs';
 import { balanceSupported } from './balance.mjs';
 import { KIND as CHATGPT, PLAN_BASE, USAGE_URL } from './chatgpt/const.mjs';
@@ -82,7 +82,7 @@ const UPDATE_FIELDS = ['name', 'baseUrl', 'enabled', 'strategy', 'useProxy', 'ti
 const STUDIO_FIELDS = ['name', 'baseUrl', 'enabled', 'headers', 'lines', 'authStyle', 'members'];
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
-const notFound = () => Object.assign(new Error('没有这个服务'), { status: 404 });
+const notFound = () => Object.assign(new Error('未找到该服务'), { status: 404 });
 const str = (v, max) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 const newId = (p) => p + randomBytes(4).toString('hex');
 const posInt = (v, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : undefined);
@@ -337,18 +337,18 @@ function normalizeVertex(v, prev) {
  * ctx：文本模型的上下文窗口（没有 = 不查）。
  */
 function agentProblem(id, kind, a, protocol, mediaKinds, ctx) {
-  if (!ALL_AGENTS.includes(a)) return `不认识的去向「${String(a).slice(0, 20)}」`;
+  if (!ALL_AGENTS.includes(a)) return `未知去向「${String(a).slice(0, 20)}」`;
   if (kind === 'text') {
-    if (a === 'studio') return '文本模型不能添加到 Media Studio';
-    if (a === 'claude' && !CLAUDE_ID_RE.test(id)) return `「${short(id)}」里有 Claude 不认的字符（只能是字母、数字和 _ . : / @ + -），不能给 Claude`;
-    if (a === 'claude' && ctx && ctx < CLAUDE_MIN_CTX) return `「${short(id)}」的上下文窗口只有 ${ctx}，Claude 至少要 ${CLAUDE_MIN_CTX}，不能给 Claude`;
+    if (a === 'studio') return '文本模型无法添加到 Media Studio';
+    if (a === 'claude' && !CLAUDE_ID_RE.test(id)) return `「${short(id)}」包含 Claude 不支持的字符（仅可使用字母、数字和 _ . : / @ + -），无法添加到 Claude`;
+    if (a === 'claude' && ctx && ctx < CLAUDE_MIN_CTX) return `「${short(id)}」的上下文窗口为 ${ctx}，Claude 至少需要 ${CLAUDE_MIN_CTX}，无法添加到 Claude`;
     // agy 那边的翻译复用 Claude 代理的服务规整与参数改写（modules/agy/server/byok/），型号 id 与窗口的门槛跟 Claude 一样
-    if (a === 'agy' && !CLAUDE_ID_RE.test(id)) return `「${short(id)}」里有 Antigravity 认不了的字符（只能是字母、数字和 _ . : / @ + -），不能给 Antigravity`;
-    if (a === 'agy' && ctx && ctx < CLAUDE_MIN_CTX) return `「${short(id)}」的上下文窗口只有 ${ctx}，Antigravity 至少要 ${CLAUDE_MIN_CTX}，不能给 Antigravity`;
+    if (a === 'agy' && !CLAUDE_ID_RE.test(id)) return `「${short(id)}」包含 Antigravity 不支持的字符（仅可使用字母、数字和 _ . : / @ + -），无法添加到 Antigravity`;
+    if (a === 'agy' && ctx && ctx < CLAUDE_MIN_CTX) return `「${short(id)}」的上下文窗口为 ${ctx}，Antigravity 至少需要 ${CLAUDE_MIN_CTX}，无法添加到 Antigravity`;
     return '';
   }
   if (a !== 'studio') return `${KIND_NAME[kind]}模型只能添加到 Media Studio`;
-  if (mediaKinds && !mediaKinds().includes(kind)) return `这个服务的媒体接口做不了${KIND_NAME[kind]}，「${short(id)}」不能添加到 Media Studio`;
+  if (mediaKinds && !mediaKinds().includes(kind)) return `该服务的媒体接口不支持${KIND_NAME[kind]}，「${short(id)}」无法添加到 Media Studio`;
   return '';
 }
 // 去向清洗：strict（用户这次明确给的）= 有一个不对就 400；否则（读盘、默认值）不对的静默去掉
@@ -381,11 +381,11 @@ function normalizeModels(v, protocol, { strict = false, dflt = DEFAULT_TEXT_AGEN
   for (const m of Array.isArray(v) ? v : []) {
     const o = m && typeof m === 'object' ? m : {};
     const id = str(typeof m === 'string' ? m : o.id, 200);
-    if (!MODEL_ID_RE.test(id)) { if (strict && id) throw bad(`型号 ID「${id.slice(0, 40)}」不合法（不能有空白）`); continue; }
+    if (!MODEL_ID_RE.test(id)) { if (strict && id) throw bad(`模型 ID「${id.slice(0, 40)}」无效（不能包含空白字符）`); continue; }
     if (seen.has(id)) continue;
     const kind = modelKind(o.kind);
-    if (kind === 'other') { if (strict) throw bad(`「${short(id)}」是向量 / 识别一类的模型，不能添加`); continue; }
-    if (!MODALITIES.includes(kind)) { if (strict) throw bad(`「${short(id)}」的种类不认识`); continue; }
+    if (kind === 'other') { if (strict) throw bad(`「${short(id)}」属于向量或识别类模型，无法添加`); continue; }
+    if (!MODALITIES.includes(kind)) { if (strict) throw bad(`无法识别「${short(id)}」的类型`); continue; }
     const media = kind !== 'text';
     const c = media ? {} : caps(o);
     const explicit = Array.isArray(o.agents);
@@ -441,7 +441,7 @@ function serviceAdv(s, prev, lenient) {
 function normalizeService(input, prev, { lenient = false, strictModels = true, id: presetId = '' } = {}) {
   const s = input && typeof input === 'object' ? input : {};
   const kind = SERVICE_KINDS.includes(s.kind) ? s.kind : prev?.kind || (lenient ? 'openai' : null);
-  if (!kind) throw bad('协议只能是 openai / anthropic / gemini');
+  if (!kind) throw bad('协议仅支持 openai、anthropic、gemini');
   const plan = kind === CHATGPT;
   const name = str(s.name ?? prev?.name, 40);
   if (!name) throw bad('要有名字');
@@ -700,8 +700,8 @@ function finishStudioSync(s, prevModels) {
  * 种类以目录为准（契约：模型信息取自目录）；目录说是 other 而它早已添加（v1 升级来的）的按原种类，不让重识别把它变成「不可添加」。
  */
 function applyAssign(s, changes, catOf, catMedia) {
-  if (!Array.isArray(changes)) throw bad('changes 要是数组');
-  if (changes.length > MAX_TEXT + MAX_MEDIA) throw bad('一次改动的模型太多');
+  if (!Array.isArray(changes)) throw bad('changes 必须是数组');
+  if (changes.length > MAX_TEXT + MAX_MEDIA) throw bad('单次修改的模型数量过多');
   const cur = new Map(s.models.map((m) => [m.id, m]));
   let kinds;
   const mediaKinds = () => {   // 头一次有模型要去 Media Studio 时才查
@@ -714,13 +714,13 @@ function applyAssign(s, changes, catOf, catMedia) {
   };
   for (const c of changes) {
     const id = str(c?.id, 200);
-    if (!MODEL_ID_RE.test(id)) throw bad(id ? `模型 ID「${id.slice(0, 40)}」不合法（不能有空白）` : '要给模型 ID');
-    if (!Array.isArray(c.agents)) throw bad(`「${short(id)}」的去向要是数组`);
+    if (!MODEL_ID_RE.test(id)) throw bad(id ? `模型 ID「${id.slice(0, 40)}」无效（不能包含空白字符）` : '请填写模型 ID');
+    if (!Array.isArray(c.agents)) throw bad(`「${short(id)}」的去向必须是数组`);
     if (!c.agents.length) { cur.delete(id); continue; }
     const old = cur.get(id), cat = catOf(id);
-    if (!old && !cat) throw bad(`目录里没有「${short(id)}」：先识别一次，或者手动添加这个模型 ID`);
+    if (!old && !cat) throw bad(`目录中未找到「${short(id)}」，请先识别模型，或手动添加该模型 ID。`);
     const kind = cat && cat.kind !== 'other' ? cat.kind : old ? old.kind : 'other';
-    if (kind === 'other') throw bad(`「${short(id)}」是向量 / 识别一类的模型，不能添加`);
+    if (kind === 'other') throw bad(`「${short(id)}」属于向量或识别类模型，无法添加`);
     // 上下文窗口：已添加的按它自己记的，新加的按目录（Claude 至少要 4096）
     const ctx = kind === 'text' ? (old ? ctxOf(old) : caps(cat).contextWindow) : undefined;
     const agents = cleanAgents(id, kind, c.agents.map(String), s.kind, { strict: true, mediaKinds, ctx });
@@ -793,7 +793,7 @@ function legacyModels(s, p, cat) {
       const o = typeof m === 'string' ? { id: m } : m && typeof m === 'object' ? m : {};
       const id = str(o.id, 200);
       if (!id || mediaIds.has(id) || given.has(id)) continue;
-      if (!MODEL_ID_RE.test(id)) throw bad(`型号 ID「${id.slice(0, 40)}」不合法（不能有空白）`);
+      if (!MODEL_ID_RE.test(id)) throw bad(`模型 ID「${id.slice(0, 40)}」无效（不能包含空白字符）`);
       given.set(id, o);
     }
   }
@@ -947,6 +947,58 @@ export async function initModelHub() {
   // 插件的 OpenAI 服务点了 codex：自动拿到网关的 Responses 地址（网关起来前登记的这时重算补上）
   setAutoResponsesUrl((plugin, sid) => (plugin === HUB_PLUGIN ? '' : gatewayUrl(pluginGatewayId(plugin, sid), 'responses')));
   publish();
+  startProSupportTimer();
+}
+
+// —— 官方 OpenAI 的 Pro 推理模式：自动探测（2026-12-15）——
+// 目录里 5.6 起的候选型号逐个零花费探一次（probe.mjs 的 probeProMode），结论记在目录条目的 pro 上，派生 <本体>-pro 照它来
+//（pro-mode.mjs 的 proCapable；没探过的按名字猜）。什么时候探：重新识别时全部重探（等探完再回，界面直接看到对的 Pro 行）；
+// 新建服务、手动加型号后在后台探；开机过一会儿与此后每天一次，把没探过的和超过 PRO_STALE 的补探。
+const PRO_STALE = 7 * 86_400_000;
+const PRO_PARALLEL = 4;
+const proRuns = new Map();   // 服务 id → 正在跑的探测（同一个服务不并发探）
+/** 探这个服务（官方 OpenAI、启用中）的候选型号 → { probed, flipped:[型号 id] }。all = 全部重探，否则只探没探过的与过期的。 */
+export function refreshProSupport(sid, { all = false } = {}) {
+  const running = proRuns.get(sid);
+  if (running) return all ? running.then(() => refreshProSupport(sid, { all })) : running;
+  const run = (async () => {
+    const s = load().services.find((x) => x.id === sid);
+    if (!s || !s.enabled || !isOfficialOpenAI(s)) return { probed: 0, flipped: [] };
+    let ctx;
+    try { ctx = lineContext({ id: sid }); } catch { return { probed: 0, flipped: [] }; }
+    if (!ctx.key) return { probed: 0, flipped: [] };
+    const now = Date.now();
+    const ids = proProbeCandidates(readCatalog(sid).models).filter((m) => all || !m.pro || now - m.pro.at > PRO_STALE).map((m) => m.id);
+    const results = [];
+    for (let i = 0; i < ids.length; i += PRO_PARALLEL) {
+      const part = ids.slice(i, i + PRO_PARALLEL);
+      const oks = await Promise.all(part.map((id) => probeProMode(ctx.service, ctx.line, ctx.key, id).catch(() => null)));
+      part.forEach((id, j) => { if (oks[j] !== null) results.push([id, oks[j]]); });
+    }
+    if (!results.length || !load().services.some((x) => x.id === sid)) return { probed: 0, flipped: [] };
+    const flipped = patchCatalogPro(sid, results, { guess: proGuess });
+    if (flipped.length) {
+      console.log(`[model-hub] ${s.name}：Pro 推理模式探测结论有变（${flipped.join('、')}）`);
+      changed();   // 派生的 -pro 型号多了 / 少了：重发规格、刷新界面
+    }
+    return { probed: results.length, flipped };
+  })().catch((e) => { console.error('[model-hub] Pro 推理模式探测失败：', e?.message || e); return { probed: 0, flipped: [] }; })
+    .finally(() => { if (proRuns.get(sid) === run) proRuns.delete(sid); });
+  proRuns.set(sid, run);
+  return run;
+}
+function refreshAllProSupport() {
+  for (const s of load().services) if (s.enabled && isOfficialOpenAI(s)) refreshProSupport(s.id);
+}
+let proTimer = null;
+function startProSupportTimer() {
+  if (proTimer || process.env.NODE_TEST_CONTEXT) return;
+  proTimer = setTimeout(function tick() {
+    refreshAllProSupport();
+    proTimer = setTimeout(tick, 86_400_000);
+    proTimer.unref?.();
+  }, 60_000);
+  proTimer.unref?.();
 }
 
 const tail = (k) => (k ? (k.length > 8 ? '…' + k.slice(-4) : '…') : '');
@@ -1016,7 +1068,7 @@ function autoCache(s, modelId) {
 export function setHubModelCache(id, modelId, value) {
   const s = findService(id);
   const m = s.models.find((x) => x.id === modelId);
-  if (!m) throw Object.assign(new Error('这个服务里没有这个模型'), { status: 404 });
+  if (!m) throw Object.assign(new Error('此服务中未找到该模型'), { status: 404 });
   if (m.kind !== 'text') throw bad('只有文本模型有提示缓存');
   if (value === null || value === undefined) delete m.cacheTtl;
   else {
@@ -1035,7 +1087,7 @@ export function setHubModelCache(id, modelId, value) {
 export function setHubModelLabel(id, modelId, value) {
   const s = findService(id);
   const m = s.models.find((x) => x.id === modelId);
-  if (!m) throw Object.assign(new Error('这个服务里没有这个模型'), { status: 404 });
+  if (!m) throw Object.assign(new Error('此服务中未找到该模型'), { status: 404 });
   let label = str(value, 80);
   if (!label || label === m.id) {
     const entry = readCatalog(s.id).models.find((x) => x.id === m.id);
@@ -1058,8 +1110,8 @@ export function setHubModelLabel(id, modelId, value) {
 export function setHubModelAdvanced(id, modelId, { over, params, cacheTtl } = {}) {
   const s = findService(id);
   const m = s.models.find((x) => x.id === modelId);
-  if (!m) throw Object.assign(new Error('这个服务里没有这个模型'), { status: 404 });
-  if (m.kind !== 'text') throw bad('只有文本模型有高级调用配置');
+  if (!m) throw Object.assign(new Error('此服务中未找到该模型'), { status: 404 });
+  if (m.kind !== 'text') throw bad('仅文本模型支持高级调用配置');
   const next = { ...m };
   if (over !== undefined) {
     const o = over === null ? undefined : cleanOver(over, { strict: true });
@@ -1139,8 +1191,8 @@ export function createHubService(input, { catalogExtra = [], allowEmpty = false 
   if (d.services.length >= MAX_SERVICES) throw bad(`最多 ${MAX_SERVICES} 个服务`);
   const s = normalizeService(input, null);
   // allowEmpty：自动迁移来的服务一个启用的型号都没有（原来全停用着）也照建，停用的进目录，勾一下就能加
-  if (!s.models.length && !allowEmpty) throw bad('至少要有一个型号');
-  if (!s.lines.length) throw bad('至少要有一条线路（Key）');
+  if (!s.models.length && !allowEmpty) throw bad('至少需要 1 个模型');
+  if (!s.lines.length) throw bad('至少需要 1 条线路（Key）');
   setKeys(s.pendingKeys.map(([lid, k]) => [s.id, lid, k]));
   d.services.push(s);
   seedCatalog(s.id, [...s.models, ...(Array.isArray(catalogExtra) ? catalogExtra : [])], 'manual');
@@ -1157,7 +1209,7 @@ export function createHubFromDetect(b) {
   catchUpStudio();
   const d = load();
   if (d.services.length >= MAX_SERVICES) throw bad(`最多 ${MAX_SERVICES} 个服务`);
-  if (!KINDS.includes(b?.kind)) throw bad('协议只能是 openai / anthropic / gemini');
+  if (!KINDS.includes(b?.kind)) throw bad('协议仅支持 openai、anthropic、gemini');
   const baseUrl = normalizeUrl(b.baseUrl, '接口地址');
   const brand = providerOf(baseUrl);
   const key = typeof b.key === 'string' ? b.key.trim().slice(0, 4000) : '';
@@ -1180,6 +1232,7 @@ export function createHubFromDetect(b) {
   d.services.push(s);
   writeCatalog(s.id, { at: now, models: catalog, media });
   save(); publish();
+  if (isOfficialOpenAI(s)) refreshProSupport(s.id, { all: true });   // 后台探 Pro 支持（新建时按名字猜的先顶着）
   const warnings = studioModels(s).length ? finishStudioSync(s, []) : [];
   notify();
   return { service: serviceView(s), warnings };
@@ -1218,7 +1271,7 @@ export function updateHubV2(id, patch) {
   const pick = {};
   for (const k of UPDATE_FIELDS) if (p[k] !== undefined) pick[k] = p[k];
   const s = normalizeService({ ...pick, kind: prev.kind }, prev);   // 协议定了不改（两边会话里记着的模型按协议走）
-  if (!s.lines.length) throw bad(s.kind === CHATGPT ? '至少要留一个 ChatGPT 账号（不要了就删掉整个服务）' : '至少要留一条线路（Key）');
+  if (!s.lines.length) throw bad(s.kind === CHATGPT ? '至少需保留 1 个 ChatGPT 账号；如不再使用，请删除整个服务' : '至少需保留 1 条线路（Key）');
   let cat = null, legacy = null;
   if (Array.isArray(p.models) || Array.isArray(p.agents)) {
     cat = readCatalog(s.id);
@@ -1277,7 +1330,7 @@ export function adoptStudioService(studioId, { into = '' } = {}) {
   catchUpStudio();
   const d = load();
   const pid = String(studioId || '');
-  if (!STUDIO_ID_RE.test(pid)) throw Object.assign(new Error('Media Studio 里没有这个服务'), { status: 404 });
+  if (!STUDIO_ID_RE.test(pid)) throw Object.assign(new Error('Media Studio 中未找到该服务'), { status: 404 });
   if (into) return adoptStudioInto(pid, into);
   if (d.services.length >= MAX_SERVICES) throw bad(`最多 ${MAX_SERVICES} 个服务`);
   const hubRef = newServiceId();
@@ -1487,14 +1540,16 @@ export async function detectHub(b) {
     // 已托管的服务按托管时 Studio 定下的方言问（收编来的「自定义地址 + 某方言」按地址认会认成 OpenAI 兼容，列出的媒体模型就不对了）
     const r = await detectModels({ baseUrl, key, kind: s.kind, lockKind: true, authStyle: s.authStyle, headers: s.headers, useProxy: s.useProxy, mediaDialect: s.studio?.dialect || '' });
     const cur = load().services.find((x) => x.id === s.id);
-    if (!cur) throw Object.assign(new Error('这个服务在识别期间被删掉了'), { status: 404 });
-    const cat = mergeCatalog(cur.id, withNativeModels(r.models, cur.native), { media: r.media || undefined });   // 没有 Studio 桥时 media 为空：留着以前识别到的
+    if (!cur) throw Object.assign(new Error('此服务在识别期间已被删除'), { status: 404 });
+    let cat = mergeCatalog(cur.id, withNativeModels(r.models, cur.native), { media: r.media || undefined });   // 没有 Studio 桥时 media 为空：留着以前识别到的
     cur.detectedAt = Date.now();
     save(); notify();
+    // 官方 OpenAI：候选型号的 Pro 支持全部重探一遍再回（新出的型号有没有 Pro 当场就对）
+    if (isOfficialOpenAI(cur)) { await refreshProSupport(cur.id, { all: true }); cat = readCatalog(cur.id); }
     return { conn: r.conn, models: cat.models, media: r.media, warnings: r.warnings, native: cur.native || '' };
   }
   const dr = body.draft && typeof body.draft === 'object' ? body.draft : null;
-  if (!dr) throw bad('要给服务 id 或草稿');
+  if (!dr) throw bad('需提供服务 ID 或草稿');
   const r = await detectModels({
     baseUrl: dr.baseUrl, key: typeof dr.key === 'string' ? dr.key : '',
     kind: KINDS.includes(dr.kind) ? dr.kind : undefined,
@@ -1510,7 +1565,7 @@ export async function detectHub(b) {
 async function detectChatgpt(s) {
   const models = await serviceCatalog(s);
   const cur = load().services.find((x) => x.id === s.id);
-  if (!cur) throw Object.assign(new Error('这个服务在识别期间被删掉了'), { status: 404 });
+  if (!cur) throw Object.assign(new Error('此服务在识别期间已被删除'), { status: 404 });
   const cat = mergeCatalog(cur.id, models, {});
   cur.detectedAt = Date.now();
   save(); notify();
@@ -1530,6 +1585,7 @@ export function catalogAddModel(id, model) {
   const s = findService(id);
   const m = addCatalogModel(s.id, model, { protocol: protoOf(s) });
   notify();
+  if (m.kind === 'text' && !m.pro && isOfficialOpenAI(s)) refreshProSupport(s.id);   // 手动加的新型号：后台探 Pro 支持
   return { model: m };
 }
 /**
@@ -1565,8 +1621,8 @@ export async function probeHubModel(id, modelId, lineId = '') {
   const s0 = findService(id);
   const inCat = readCatalog(s0.id).models.some((m) => m.id === mid);
   const added = s0.models.find((m) => m.id === mid);
-  if (!inCat && !added) throw Object.assign(new Error('这个服务里没有这个模型'), { status: 404 });
-  if ((added?.kind || readCatalog(s0.id).models.find((m) => m.id === mid)?.kind) !== 'text') throw bad('只有文本模型能探测能力');
+  if (!inCat && !added) throw Object.assign(new Error('此服务中未找到该模型'), { status: 404 });
+  if ((added?.kind || readCatalog(s0.id).models.find((m) => m.id === mid)?.kind) !== 'text') throw bad('仅文本模型支持能力探测');
   if (s0.kind === CHATGPT) throw bad('ChatGPT 订阅服务的模型能力按官方型号表来，不用探测');
   const { service, line, key } = lineContext({ id: s0.id, lineId });
   const result = await probeLineModel(service, line, key, mid);
@@ -1595,7 +1651,7 @@ export function catalogRemoveModel(id, modelId) {
   const c = readCatalog(s.id);
   const entry = c.models.find((m) => m.id === mid);
   const added = s.models.some((m) => m.id === mid);
-  if (entry ? entry.source !== 'manual' : !added) throw bad(entry ? '只能删除手动添加的模型' : '目录里没有这个模型');
+  if (entry ? entry.source !== 'manual' : !added) throw bad(entry ? '仅可删除手动添加的模型' : '目录中未找到该模型');
   let warnings = [];
   if (added) warnings = assignHubModels(s.id, [{ id: mid, agents: [] }]).warnings || [];
   // 撤去向时 assign 会把不在目录里的当手动项留进目录：这里一律删掉
@@ -1648,11 +1704,11 @@ export function lineContext({ id, lineId, draft } = {}) {
   if (saved?.kind === CHATGPT && draft) throw bad('ChatGPT 订阅服务没有地址和 Key 可填');
   if (!draft) {
     const line = saved?.lines.find((l) => l.id === lineId) || saved?.lines.find((l) => l.enabled);
-    if (!saved || !line) throw Object.assign(new Error('没有这条线路'), { status: 404 });
+    if (!saved || !line) throw Object.assign(new Error('未找到该线路'), { status: 404 });
     return { service: saved, line, key: checkedKey(keyOf(saved.id, line.id)) };
   }
   const kind = saved?.kind || (KINDS.includes(draft.kind) ? draft.kind : null);
-  if (!kind) throw bad('协议只能是 openai / anthropic / gemini');
+  if (!kind) throw bad('协议仅支持 openai、anthropic、gemini');
   const dl = draft.line && typeof draft.line === 'object' ? draft.line : {};
   const service = {
     id: saved?.id || 'draft', name: str(draft.name, 40) || '草稿', kind, baseUrl: normalizeUrl(draft.baseUrl ?? saved?.baseUrl, '接口地址'),

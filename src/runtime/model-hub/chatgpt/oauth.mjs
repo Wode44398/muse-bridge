@@ -155,7 +155,7 @@ async function onCallback(a, req, res) {
 /** 用户把浏览器停住的那段地址粘回来（整段 URL 或只是 ?code=… 那一截）。 */
 export async function finishLogin(loginId, pasted) {
   const a = attempts.get(loginId);
-  if (!a) throw err('没有这次登录（可能已过期），请重新开始', 'expired', 404);
+  if (!a) throw err('此次登录不存在或已过期，请重新开始', 'expired', 404);
   const raw = String(pasted || '').trim();
   let params;
   try {
@@ -211,7 +211,7 @@ async function completeInner(a, params) {
   let r;
   try {
     r = await tokenPost({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: a.verifier, redirect_uri: a.redirectUri, resource: RESOURCE });
-  } catch (e) { throw err(`连不上 OpenAI 的登录服务：${String(e?.cause?.code || e?.message || e).slice(0, 120)}（检查出站代理）`, 'network'); }
+  } catch (e) { throw err(`无法连接 OpenAI 的登录服务：${String(e?.cause?.code || e?.message || e).slice(0, 120)}（检查出站代理）`, 'network'); }
   if (!r.ok) {
     const c = oauthCode(r.json);
     throw err(c === 'invalid_grant' ? '授权码已失效，请重新登录' : `换令牌失败：${oauthText(r.json, r.status)}`, 'exchange');
@@ -248,7 +248,7 @@ export async function refreshCred(cred) {
   if (!cred?.refreshToken || !cred?.clientId) throw Object.assign(new Error('没有刷新令牌，请重新登录'), { dead: true });
   let r;
   try { r = await tokenPost({ grant_type: 'refresh_token', client_id: cred.clientId, refresh_token: cred.refreshToken, resource: RESOURCE }); }
-  catch (e) { throw Object.assign(new Error(`连不上 OpenAI 的登录服务：${String(e?.cause?.code || e?.message || e).slice(0, 120)}`), { transient: true }); }
+  catch (e) { throw Object.assign(new Error(`无法连接 OpenAI 的登录服务：${String(e?.cause?.code || e?.message || e).slice(0, 120)}`), { transient: true }); }
   if (!r.ok) {
     const c = oauthCode(r.json);
     if (DEAD_REFRESH.has(c)) throw Object.assign(new Error('登录已失效（刷新令牌过期或被吊销），请重新登录'), { dead: true, code: c });

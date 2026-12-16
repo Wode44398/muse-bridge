@@ -122,32 +122,32 @@ const viaGateway = (e) => {
  */
 export function createErrorText(e, agent = '', { waitedMs = 0 } = {}) {
   const s = statusOf(e), msg = serverMsg(e), name = agentName(agent || 'claude');
-  const unconfirmed = () => t('规划者会话状态未确认，可到 {agent} 分页查看。它在 2 分钟内写入看板时会自动归入这个目标', { agent: name });
+  const unconfirmed = () => t('规划者会话状态未确认，可到 {agent} 分页查看。该会话若在 2 分钟内写入看板，将自动归入此目标。', { agent: name });
   if (e && e.timeout) return unconfirmed();
   if (!s) return waitedMs >= UNCONFIRMED_AFTER_MS ? unconfirmed() : t('无法连接服务器');
   if (viaGateway(e)) return unconfirmed();
   switch (s) {
     case 400:
-      if (/开协作/.test(msg)) return t('这个文件夹未开启协作');   // i18n-ignore 匹配服务端原文
+      if (/开协作/.test(msg)) return t('此文件夹未开启协作');   // i18n-ignore 匹配服务端原文
       if (/goal/.test(msg)) return t('目标需为 1–{n} 字', { n: GOAL_MAX });
       return t('请求无效');
     case 401: return t('登录已失效');
     case 403:
-      if (/参与/.test(msg)) return t('这个协作空间未启用 {agent}', { agent: name });   // i18n-ignore 匹配服务端原文
-      return t('当前账号不能以 {agent} 作为规划者', { agent: name });
+      if (/参与/.test(msg)) return t('此协作空间未启用 {agent}', { agent: name });   // i18n-ignore 匹配服务端原文
+      return t('当前账号无法以 {agent} 作为规划者', { agent: name });
     case 409:
-      if (/已经在建/.test(msg)) return t('这个目标正在创建。可到 {agent} 分页查看', { agent: name });   // i18n-ignore 匹配服务端原文
-      return t('与当前设置冲突，工作组未创建');
+      if (/已经在建/.test(msg)) return t('该目标正在创建。可到 {agent} 分页查看。', { agent: name });   // i18n-ignore 匹配服务端原文
+      return t('创建工作组失败：与当前设置冲突');
     case 429: return t('用量已达上限');
-    case 501: return t('{agent} 不支持从这里新建会话', { agent: name });
+    case 501: return t('{agent} 不支持在此新建会话', { agent: name });
     case 502: return unconfirmed();
     case 503: return t('服务暂不可用');
     default:
       // 开会话那一步结果不确定（等满 90 秒等）：服务端在原文后面接了「工作组还没建」、留着占位等那条会话晚到认领。
       // 明确失败（模型名不对、并发上限……）不带这句、也不留占位：按状态码归普通的失败
       if (s >= 500 && /工作组还没建/.test(msg)) return unconfirmed();   // i18n-ignore 匹配服务端原文
-      if (s >= 500) return t('服务端出错，工作组未创建');
-      return t('操作未完成（{code}）', { code: s });
+      if (s >= 500) return t('创建工作组失败：服务端异常');
+      return t('创建工作组失败（{code}）', { code: s });
   }
 }
 
@@ -161,30 +161,30 @@ export function groupErrorText(e, op = '', agent = '') {
   if (s === 401) return t('登录已失效');
   if (s === 404) return op === 'handover' && /会话/.test(msg) ? t('会话不存在') : t('工作组不存在');   // i18n-ignore 匹配服务端原文
   if (op === 'strict' && s === 409) {
-    if (/项目对话/.test(msg)) return t('项目对话的工作组始终为严格模式');   // i18n-ignore 匹配服务端原文
-    if (/没有规划者/.test(msg)) return t('工作组待接任，暂不能开启严格模式');   // i18n-ignore 匹配服务端原文
-    return t('仅 Claude 规划者支持严格模式');
+    if (/项目对话/.test(msg)) return t('项目对话的工作组始终开启此设置');   // i18n-ignore 匹配服务端原文
+    if (/没有规划者/.test(msg)) return t('工作组待接任，暂无法开启此设置');   // i18n-ignore 匹配服务端原文
+    return t('仅 Claude 规划者支持此设置');
   }
   if (op === 'handover') {
     if (s === 409) {
-      if (/已经是工作组/.test(msg)) return t('这个会话已属于另一个工作组');   // i18n-ignore 匹配服务端原文
+      if (/已经是工作组/.test(msg)) return t('此会话已属于另一个工作组');   // i18n-ignore 匹配服务端原文
       if (/项目对话/.test(msg)) return t('项目对话的工作组不支持接任');   // i18n-ignore 匹配服务端原文
-      if (/严格模式/.test(msg)) return t('严格模式下仅 Claude 可以接任');   // i18n-ignore 匹配服务端原文
-      return t('接任未完成');
+      if (/严格模式/.test(msg)) return t('规划者只分派时仅 Claude 可接任');   // i18n-ignore 匹配服务端原文
+      return t('接任失败');
     }
     if (s === 400) {
-      if (/已经是这个组的规划者/.test(msg)) return t('这个会话已是规划者');   // i18n-ignore 匹配服务端原文
+      if (/已经是这个组的规划者/.test(msg)) return t('此会话已是规划者');   // i18n-ignore 匹配服务端原文
       if (/dimensio/.test(msg)) return t('dimensio 不支持接任');
       if (/同一个协作空间/.test(msg)) return t('接任者需在同一协作空间内');   // i18n-ignore 匹配服务端原文
       return t('请求无效');
     }
-    if (s === 403) return /参与/.test(msg) ? t('这个协作空间未启用 {agent}', { agent: name }) : t('当前账号不能使用 {agent}', { agent: name });   // i18n-ignore 匹配服务端原文
+    if (s === 403) return /参与/.test(msg) ? t('此协作空间未启用 {agent}', { agent: name }) : t('当前账号无法使用 {agent}', { agent: name });   // i18n-ignore 匹配服务端原文
     if (s === 501) return t('当前服务端不支持接任');
     if (s === 503) return t('无法确认会话状态');
-    if (s >= 500) return t('接任未完成');
+    if (s >= 500) return t('接任失败');
   }
   if (s === 400) return op === 'goal' ? t('目标需为 1–{n} 字', { n: GOAL_MAX }) : t('请求无效');
-  if (s === 403) return t('当前账号不能修改这个工作组');
+  if (s === 403) return t('当前账号无法修改此工作组');
   if (s === 409) return t('与工作组当前状态冲突');
   if (s === 503) return t('服务暂不可用');
   if (op === 'load') return t('工作组读取失败');
@@ -203,7 +203,7 @@ export const isVacant = (g) => !g || !g.planner || !!g.planner.vacant || !g.plan
 export function strictState(g) {
   const on = !!(g && g.strict);
   if (!g) return { on, locked: true, why: '' };
-  if (g.kind === 'project') return { on: true, locked: true, why: t('项目对话的工作组始终为严格模式') };
+  if (g.kind === 'project') return { on: true, locked: true, why: t('项目对话的工作组始终开启此设置') };
   if (on) return { on, locked: false, why: '' };
   if (isVacant(g)) return { on, locked: true, why: t('工作组待接任') };
   if (g.planner.agent !== 'claude') return { on, locked: true, why: t('仅 Claude 规划者支持') };

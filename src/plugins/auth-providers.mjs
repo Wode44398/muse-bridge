@@ -91,7 +91,7 @@ export function registerAuthProviderRoutes(router, { userCookie }) {
     if (!u && r.email) u = (users.listUsers?.() || []).map((x) => users.getUser(x.id || x.name)).find((x) => x && String(x.email || '').toLowerCase() === String(r.email).toLowerCase()) || null;
     if (!u) return html(res, 403, '没有对应的账号', `${esc(r.login || r.email || '')} 在这台 bridge 上没有账号。请管理员先给你开账号（外部登录只认已有账号）。`);
     if (u.disabled) return html(res, 403, '账号已停用', '请联系管理员。');
-    if (!FEATURES.multiUser && !users.userGrants(u).service) return html(res, 403, '这台主机只接受访问令牌登录', '');
+    if (!FEATURES.multiUser && !users.userGrants(u).service) return html(res, 403, '此服务器仅支持访问令牌登录', '');
     const tok = users.createSession(u.id || u.name);
     emitBridgeEvent('user.login', { kind: 'user', login: u.name, id: String(u.id || ''), via: 'plugin:' + key });
     res.writeHead(302, { Location: '/', 'Set-Cookie': userCookie(req, tok), 'Cache-Control': 'no-store' });

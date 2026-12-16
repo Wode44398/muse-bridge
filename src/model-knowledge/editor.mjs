@@ -11,12 +11,12 @@ export function tierProblem(m) {
   if (!m || m.thinking === 'none') return null;
   const seen = new Set();
   for (const x of m.efforts || []) {
-    if (!TIER_ID_RE.test(x.id || '')) return { key: '档位 ID「{id}」不合法（小写字母数字与 _ -，最长 24）', params: { id: x.id || '' } };
-    if (seen.has(x.id)) return { key: '档位「{id}」重复了', params: { id: x.id } };
+    if (!TIER_ID_RE.test(x.id || '')) return { key: '档位 ID「{id}」无效：仅限小写字母、数字、_ 和 -，最多 24 个字符', params: { id: x.id || '' } };
+    if (seen.has(x.id)) return { key: '档位「{id}」重复', params: { id: x.id } };
     seen.add(x.id);
   }
   if ((m.efforts || []).length > MAX_TIERS) return { key: '档位最多 {n} 个', params: { n: MAX_TIERS } };
-  if (m.thinking === 'effort' && m.effortField && !FIELD_RE.test(m.effortField)) return { key: '写入字段「{f}」不合法（点分路径，如 reasoning_effort）', params: { f: m.effortField } };
+  if (m.thinking === 'effort' && m.effortField && !FIELD_RE.test(m.effortField)) return { key: '写入字段「{f}」无效：需为点分路径，例如 reasoning_effort', params: { f: m.effortField } };
   return null;
 }
 
@@ -73,7 +73,7 @@ export function fmtTokens(n) {
 
 // 值的来源：api / probe / user 是实打实的；table（内置型号表）/ guess（按名字猜）/ default（兜底）前面加「≈」
 export const APPROX_SOURCES = Object.freeze(['table', 'public', 'guess', 'inherit', 'default']);
-export const SOURCE_TEXT = Object.freeze({ api: '端点返回的', probe: '探测出来的', user: '手动填的', table: '内置型号表里的（未经这个端点证实）', guess: '按型号名猜的', default: '不知道，用的默认值' });
+export const SOURCE_TEXT = Object.freeze({ api: '端点返回', probe: '探测所得', user: '手动填写', table: '内置型号表（未经此端点验证）', guess: '按型号名推测', default: '未知，使用默认值' });
 export const isApprox = (m, k) => APPROX_SOURCES.includes(m && m.source && m.source[k]);
 // 换协议后能按名字重算档位的来源（手动设的、探测或端点元数据给的没法凭名字重算）
 export const AUTO_THINK_SOURCES = Object.freeze(['table', 'public', 'guess', 'inherit', 'default']);
@@ -134,6 +134,6 @@ export function wireModel(m) {
 }
 
 /** 「检测连接」每种结果的措辞键。 */
-export const DETECT_RESULT_TEXT = Object.freeze({ ok: '通了', model: '接口在，模型名不对', auth: '接口在，Key 被拒', missing: '这里没有接口', error: '报错', network: '连不上' });
+export const DETECT_RESULT_TEXT = Object.freeze({ ok: '连接成功', model: '接口存在，模型名无效', auth: '接口存在，Key 被拒绝', missing: '未找到接口', error: '返回错误', network: '无法连接' });
 /** 开关式档位（关闭 / 开启）认得出来：界面按开关的值翻译。 */
 export const isToggleName = (name) => name === '关闭' || name === '开启';

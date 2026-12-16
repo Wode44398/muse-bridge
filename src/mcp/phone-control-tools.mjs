@@ -302,7 +302,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
       handler: async (a) => {
         try {
           const { d } = pick(a.device);
-          const ok = await askUser('call', d.id, '拨打电话', agentName(agent) + ' 请求用 ' + deviceLabel(d) + ' 拨打 ' + a.number + '，是否允许？', '会立即拨出。');
+          const ok = await askUser('call', d.id, '拨打电话', agentName(agent) + ' 请求用 ' + deviceLabel(d) + ' 拨打 ' + a.number + '，是否允许？', '将立即拨出。');
           if (!ok) return txt('已取消：用户没有确认拨打。');
           await sendAuthorized(d, 'call', { number: a.number }, 15_000);
           return txt(tagOf(d) + ' ✓ 已拨打 ' + a.number);

@@ -6,33 +6,33 @@
 // 流光（flux）的参数是更早的一套（state.svelte.js 的 FLUX_*），没并进来。
 //
 // 每一项：key、label、min、max、step、def、unit（x 倍数 / m 米 / mps 米每秒 / pct 百分比 / '' 纯数，决定右边读数怎么写）。
-// 每组：id、label、foot（组脚注，可省）、items。
+// 每组：id、label、items。
 import { t } from '../i18n.js';
 
 export const WP_TUNE = {
   // 月尘（12-04 精修，样稿 Vault/bridge前端设计/moondust-diffusion-tyndall-demo）：颗粒怎么往外散、夜里缝光在液体里的样子
   moondust: [
     { id: 'dust', label: t('颗粒'), items: [
-      { key: 'diffSpd', label: t('扩散快慢'), min: 0, max: 3, step: 0.05, def: 1, unit: 'x' },
-      { key: 'diffLen', label: t('一程走多远'), min: 0, max: 14, step: 0.1, def: 4.2, unit: 'm' },
-      { key: 'diffAxial', label: t('顺带朝镜头'), min: 0, max: 1, step: 0.01, def: 0.2, unit: 'pct' },
-      { key: 'waterFlow', label: t('水面荡开'), min: 0, max: 0.5, step: 0.005, def: 0.16, unit: 'pct' },
+      { key: 'diffSpd', label: t('扩散速度'), min: 0, max: 3, step: 0.05, def: 1, unit: 'x' },
+      { key: 'diffLen', label: t('扩散距离'), min: 0, max: 14, step: 0.1, def: 4.2, unit: 'm' },
+      { key: 'diffAxial', label: t('朝镜头扩散'), min: 0, max: 1, step: 0.01, def: 0.2, unit: 'pct' },
+      { key: 'waterFlow', label: t('水面流动'), min: 0, max: 0.5, step: 0.005, def: 0.16, unit: 'pct' },
       { key: 'swirl', label: t('旋涡强度'), min: 0, max: 0.6, step: 0.005, def: 0.32, unit: '' },
-      { key: 'swirlScale', label: t('旋涡细密'), min: 1, max: 12, step: 0.1, def: 4.6, unit: '' },
-      { key: 'swirlSpd', label: t('旋涡快慢'), min: 0, max: 3, step: 0.05, def: 1.3, unit: 'x' },
+      { key: 'swirlScale', label: t('旋涡密度'), min: 1, max: 12, step: 0.1, def: 4.6, unit: '' },
+      { key: 'swirlSpd', label: t('旋涡速度'), min: 0, max: 3, step: 0.05, def: 1.3, unit: 'x' },
       { key: 'dustLit', label: t('悬尘受光'), min: 0, max: 3, step: 0.05, def: 1, unit: 'x' },
     ] },
-    { id: 'night', label: t('夜里的光'), foot: t('这一组只在深色主题下看得到。'), items: [
-      { key: 'tyn', label: t('光的总量'), min: 0, max: 3, step: 0.02, def: 0.4, unit: 'x' },
+    { id: 'night', label: t('夜间光效'), items: [
+      { key: 'tyn', label: t('光照强度'), min: 0, max: 3, step: 0.02, def: 0.4, unit: 'x' },
       { key: 'halo', label: t('拱圈柔光'), min: 0, max: 3, step: 0.02, def: 1, unit: 'x' },
-      { key: 'core', label: t('拱洞月白'), min: 0, max: 2, step: 0.02, def: 0.3, unit: 'x' },
+      { key: 'core', label: t('拱洞亮度'), min: 0, max: 2, step: 0.02, def: 0.3, unit: 'x' },
       { key: 'beam', label: t('光束'), min: 0, max: 3, step: 0.02, def: 1, unit: 'x' },
       { key: 'beamLen', label: t('光束长度'), min: 1, max: 12, step: 0.1, def: 6, unit: 'm' },
-      { key: 'beamSpread', label: t('光束张开'), min: 0.05, max: 0.8, step: 0.01, def: 0.22, unit: '' },
+      { key: 'beamSpread', label: t('光束张角'), min: 0.05, max: 0.8, step: 0.01, def: 0.22, unit: '' },
       { key: 'mistFlow', label: t('雾纹流速'), min: 0, max: 3, step: 0.05, def: 0.9, unit: 'mps' },
-      { key: 'mistContrast', label: t('雾纹浓淡'), min: 0, max: 1, step: 0.01, def: 0.95, unit: 'pct' },
-      { key: 'mistScale', label: t('雾纹粗细'), min: 1.5, max: 15, step: 0.1, def: 3, unit: 'm' },
-      { key: 'lightChroma', label: t('光的色散'), min: 0, max: 0.012, step: 0.0002, def: 0.004, unit: '' },
+      { key: 'mistContrast', label: t('雾纹对比度'), min: 0, max: 1, step: 0.01, def: 0.95, unit: 'pct' },
+      { key: 'mistScale', label: t('雾纹尺度'), min: 1.5, max: 15, step: 0.1, def: 3, unit: 'm' },
+      { key: 'lightChroma', label: t('光线色散'), min: 0, max: 0.012, step: 0.0002, def: 0.004, unit: '' },
     ] },
   ],
 };

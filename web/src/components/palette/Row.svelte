@@ -48,7 +48,7 @@
 
 <span class="main">
   {#if it.kind === 'ask'}
-    <span class="tt">{t('发给 {agent}', { agent: agentName(m.askAgent) })}</span>
+    <span class="tt">{t('发送给 {agent}', { agent: agentName(m.askAgent) })}</span>
     <span class="l2" use:fadeOverflow>{it.title}</span>
   {:else if it.kind === 'nl'}
     {#if nl?.phase === 'plan'}
@@ -62,9 +62,9 @@
       {/if}
     {:else if nl?.phase === 'fail'}
       <span class="tt dim">{t('未解析为操作')}</span>
-      {#if m.canAsk}<span class="l2">{t('回车发给 {agent}', { agent: agentName(m.askAgent) })}</span>{/if}
+      {#if m.canAsk}<span class="l2">{t('按 Enter 发送给 {agent}', { agent: agentName(m.askAgent) })}</span>{/if}
     {:else}
-      <span class="tt dim">{t('解析中')}</span>
+      <span class="tt dim">{t('正在解析…')}</span>
       <span class="l2" use:fadeOverflow>{it.title}</span>
     {/if}
   {:else}

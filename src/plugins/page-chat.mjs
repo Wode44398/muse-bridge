@@ -39,7 +39,7 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 function ownSession(c, pluginId, sid) {
   const s = String(sid || '');
   const ps = SID_RE.test(s) ? pluginSessions.get(s) : null;
-  if (!ps || ps.plugin !== pluginId || ps.owner !== c.key) throw err(404, '没有这个会话（不是这个插件替你开的）');
+  if (!ps || ps.plugin !== pluginId || ps.owner !== c.key) throw err(404, '未找到该会话（非此插件代你创建）');
   return s;
 }
 
@@ -47,7 +47,7 @@ function ownSession(c, pluginId, sid) {
 function chatRouteError(r) {
   const j = r.json || {};
   const status = [400, 401, 403, 409, 413, 429].includes(r.status) ? r.status : 502;
-  if (j.code === 'held_elsewhere') return err(409, '这个会话正被电脑上的 Claude Desktop / 命令行占着，等那边结束再发');
+  if (j.code === 'held_elsewhere') return err(409, '此会话正被电脑上的 Claude Desktop 或命令行占用，请在其结束后再发送');
   return err(status, routeError(r));
 }
 
@@ -55,12 +55,12 @@ function chatRouteError(r) {
 function startError(r) {
   const e = r.events.find((ev) => ev.type === 'error');
   if (e) {
-    const msg = [e.title, e.message].filter(Boolean).join('：') || '没能开始这一轮';
+    const msg = [e.title, e.message].filter(Boolean).join('：') || '无法开始本轮';
     const status = e.kind === 'quota' || e.kind === 'rate_limit' ? 429 : e.kind === 'busy' ? 409 : 502;
     return err(status, msg, { kind: String(e.kind || 'error') });
   }
-  if (r.timedOut) return err(504, '等了 90 秒还没开始（服务器可能很忙），稍后再看看');
-  return err(502, '没能开始这一轮');
+  if (r.timedOut) return err(504, '等待 90 秒后仍未开始（服务器可能繁忙），请稍后查看');
+  return err(502, '无法开始本轮');
 }
 
 const until = (ev) => ev.type === 'session' || TERMINAL.has(ev.type);
@@ -70,8 +70,8 @@ export async function chatStart(c, identity, pluginId, b, ticketApp = null) {
   requireGrant(pluginId, c.key, 'page.chat');
   const x = isObj(b) ? b : {};
   const prompt = typeof x.prompt === 'string' ? x.prompt : '';
-  if (!prompt.trim()) throw err(400, '要 prompt：发给 Claude 的第一句话');
-  if (prompt.length > PROMPT_MAX) throw err(413, `prompt 太长了（上限 ${PROMPT_MAX} 字）`);
+  if (!prompt.trim()) throw err(400, '缺少 prompt：发送给 Claude 的第一条消息');
+  if (prompt.length > PROMPT_MAX) throw err(413, `prompt 过长（上限 ${PROMPT_MAX} 字）`);
   // 应用：票据上的为准；嵌入模式（宿主代发、没有票据）用请求体里的——宿主只放行本插件的路径，至多冒充本插件的另一个应用
   let app = ticketApp || null;
   if (!app && APP_RE.test(String(x.app || '')) && findApp(c, pluginId, String(x.app))) app = String(x.app);
@@ -99,8 +99,8 @@ export async function chatSend(c, identity, pluginId, b) {
   const x = isObj(b) ? b : {};
   const sid = ownSession(c, pluginId, x.sessionId);
   const text = typeof x.text === 'string' ? x.text : '';
-  if (!text.trim()) throw err(400, '要 text：要发的内容');
-  if (text.length > PROMPT_MAX) throw err(413, `text 太长了（上限 ${PROMPT_MAX} 字）`);
+  if (!text.trim()) throw err(400, '缺少 text：待发送的内容');
+  if (text.length > PROMPT_MAX) throw err(413, `text 过长（上限 ${PROMPT_MAX} 字）`);
   const body = { message: text, agent: 'claude', sessionId: sid };
   // 「正在跑」只认还没回 done 的轮：done 已发、只剩定局收尾（finalizing，1–3s 后才 closeTurn）的 gen 虽然还算 live，
   // 页面那头这一轮已经结束了。把它当在跑就会排进队列，要等收尾完 + 队列的延迟才发出（要多等 2–3s，页面还白看一句
@@ -247,7 +247,7 @@ export async function chatHistory(c, identity, pluginId, sessionId) {
   // 新会话第一轮开起来到 CLI 落第一行转录之间磁盘上还没有文件（同 chatSessions）：轮还在跑就是「还没有记录」，不是「记录没了」，
   // 回空——页面刚 start 完就拉历史时不该看到红字，接着订阅事件流就能等到这一轮
   if (r.status === 404 && getLiveGens(c.key).some((g) => g.sessionId === sid)) return { messages: [] };
-  if (r.status === 404) throw err(404, '这个会话的记录没有了');
+  if (r.status === 404) throw err(404, '此会话的记录已不存在');
   if (r.status !== 200 || !r.json) throw err(502, routeError(r));
   const all = Array.isArray(r.json.messages) ? r.json.messages : [];
   const messages = all

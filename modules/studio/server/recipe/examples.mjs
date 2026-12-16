@@ -3,7 +3,7 @@
 
 export const RECIPE_EXAMPLES = Object.freeze([
   {
-    id: 'async-video', kind: 'video', title: '异步视频：提交 → 轮询 → 结果地址',
+    id: 'async-video', kind: 'video', title: '异步视频：提交、轮询并获取结果地址',
     recipe: {
       submit: {
         method: 'POST', path: '/video/create',
@@ -22,7 +22,7 @@ export const RECIPE_EXAMPLES = Object.freeze([
     },
   },
   {
-    id: 'openai-video', kind: 'video', title: 'OpenAI 式视频：multipart 提交 → 轮询 → 下载内容',
+    id: 'openai-video', kind: 'video', title: 'OpenAI 兼容视频：multipart 提交、轮询并下载内容',
     recipe: {
       submit: {
         method: 'POST', path: '/videos', bodyType: 'multipart',
@@ -41,7 +41,7 @@ export const RECIPE_EXAMPLES = Object.freeze([
     },
   },
   {
-    id: 'sync-image', kind: 'image', title: '同步出图：结果在响应里（base64）',
+    id: 'sync-image', kind: 'image', title: '同步图像：响应中包含 base64 结果',
     recipe: {
       submit: {
         method: 'POST', path: '/images/generations',
@@ -56,7 +56,7 @@ export const RECIPE_EXAMPLES = Object.freeze([
     },
   },
   {
-    id: 'binary-speech', kind: 'speech', title: '配音：响应本身就是音频文件',
+    id: 'binary-speech', kind: 'speech', title: '配音：响应即音频文件',
     recipe: {
       submit: { method: 'POST', path: '/audio/speech', body: { model: '{{model}}', input: '{{prompt}}', voice: '{{params.voice}}', response_format: 'mp3' } },
       result: { binary: true, mime: 'audio/mpeg' },

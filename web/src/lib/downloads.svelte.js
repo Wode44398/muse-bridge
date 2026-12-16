@@ -82,7 +82,7 @@ export function startDownload({ url, name = '', quiet = false } = {}) {
   seen.set(got, 'up');
   meta.set(got, { url, name });
   sync();
-  if (!quiet) toast(name ? t('开始下载 {name}，可在工作空间「传输」里看进度', { name }) : t('开始下载，可在工作空间「传输」里看进度'));
+  if (!quiet) toast(name ? t('正在下载 {name}，可在「工作空间 › 传输」中查看进度', { name }) : t('正在下载，可在「工作空间 › 传输」中查看进度'));
   return got;
 }
 

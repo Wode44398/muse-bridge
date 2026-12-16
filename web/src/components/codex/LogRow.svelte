@@ -57,23 +57,23 @@
     const r = row;
     switch (r.kind) {
       case 'explore':
-        return { ico: 'file', verb: st === 'run' ? t('正在查看') : t('查看了'), obj: exploreText(r.items), roll: true, more: r.items.length > 0 };
+        return { ico: 'file', verb: st === 'run' ? t('正在查看') : t('已查看'), obj: exploreText(r.items), roll: true, more: r.items.length > 0 };
       case 'cmd': {
-        const tag = r.status === 'deny' ? t('你拒绝了') : approvalTag(r.approval);
-        const verb = r.status === 'run' ? t('正在运行') : r.status === 'wait' ? t('待批准') : r.status === 'deny' ? t('没有运行') : t('运行了命令');
+        const tag = r.status === 'deny' ? t('已拒绝') : approvalTag(r.approval);
+        const verb = r.status === 'run' ? t('正在运行') : r.status === 'wait' ? t('待批准') : r.status === 'deny' ? t('未运行命令') : t('已运行命令');
         return { ico: r.status === 'wait' || r.status === 'deny' ? 'shield' : 'term', verb, obj: r.cmd, mono: true, tag, more: r.status !== 'wait' && r.status !== 'deny' };
       }
       case 'edit': {
         const files = r.files || [];
         const one = files.length === 1 ? files[0] : null;
-        const verb = st === 'run' ? t('正在编辑') : st === 'deny' ? t('没有改') : t('编辑了');
-        const tag = st === 'deny' ? t('你拒绝了')
-          : one?.move ? t('改名为 {name}', { name: baseName(one.move) })
-            : one?.type === 'add' ? t('新文件') : one?.type === 'delete' ? t('删掉了') : '';
+        const verb = st === 'run' ? t('正在编辑') : st === 'deny' ? t('未编辑') : t('已编辑');
+        const tag = st === 'deny' ? t('已拒绝')
+          : one?.move ? t('重命名为 {name}', { name: baseName(one.move) })
+            : one?.type === 'add' ? t('新文件') : one?.type === 'delete' ? t('已删除') : '';
         return { ico: 'edit', verb, obj: one ? one.name || baseName(one.path) : t('{n} 个文件', { n: files.length }), mono: !!one, title: one?.path || '', tag, more: files.some((f) => f.diff) };
       }
       case 'web':
-        return { ico: 'globe', verb: st === 'run' ? t('正在搜索网页') : t('搜索了网页'), obj: r.query };
+        return { ico: 'globe', verb: st === 'run' ? t('正在搜索网页') : t('已搜索网页'), obj: r.query };
       case 'tool':
       case 'mcp': {
         const v = toolView(r);
@@ -84,15 +84,15 @@
       case 'agent':
         return { ico: 'codex', verb: agentVerb(r.tool), obj: firstLine(r.prompt, 120), more: !!(r.prompt || r.threads?.length) };
       case 'image':
-        if (r.gen && !r.path) return { ico: 'image', verb: st === 'run' && turn.live ? t('正在生成图片') : t('图片没生成出来') };
-        return { ico: 'image', verb: r.gen ? t('生成了一张图') : t('看了一张图'), obj: baseName(r.path), mono: true, title: r.path, more: !r.gen && !!r.path };
+        if (r.gen && !r.path) return { ico: 'image', verb: st === 'run' && turn.live ? t('正在生成图片') : t('图片生成失败') };
+        return { ico: 'image', verb: r.gen ? t('已生成图片') : t('已查看图片'), obj: baseName(r.path), mono: true, title: r.path, more: !r.gen && !!r.path };
       case 'review':
-        return { ico: 'eye', verb: r.phase === 'exit' ? t('审查完了') : t('开始审查'), obj: firstLine(r.text, 100), more: isMultiline(r.text, 100) };
+        return { ico: 'eye', verb: r.phase === 'exit' ? t('已完成审查') : t('开始审查'), obj: firstLine(r.text, 100), more: isMultiline(r.text, 100) };
       case 'think': {
         // 正在写的那一行：动词扫光，宾语是最新一段的小标题（Codex 的摘要习惯「**标题**」打头）
         const live = turn.live && turn.rows[turn.rows.length - 1] === r && turn.status !== 'write';
         const head = thinkHead(r.text);
-        return { ico: 'eye', verb: live ? t('正在思考') : t('思考了'), obj: head, shimmer: live, more: thinkBody(r.text, head) };
+        return { ico: 'eye', verb: live ? t('正在思考') : t('已完成思考'), obj: head, shimmer: live, more: thinkBody(r.text, head) };
       }
       default:
         return null;
@@ -297,8 +297,8 @@
   {:else}
     <div class="row steer-row" use:enter>
       <div class="steer-in">
-        <div class="msg-steer sq sel-text" class:pending={row.pending} class:failed={!!row.failed} title={row.pending ? t('正在插进去…') : t('跑着的时候插的话，Codex 下一步就会读到')}>{row.text}</div>
-        {#if row.failed}<div class="steer-fail sel-text">{t('没插进去')} · {row.failed}</div>{/if}
+        <div class="msg-steer sq sel-text" class:pending={row.pending} class:failed={!!row.failed} title={row.pending ? t('正在发送…') : undefined}>{row.text}</div>
+        {#if row.failed}<div class="steer-fail sel-text">{t('插话失败')} · {row.failed}</div>{/if}
       </div>
     </div>
   {/if}
@@ -310,7 +310,7 @@
       <div class="note sq">
         <span class="n-ico"><Icon name="model" /></span>
         <div class="n-txt">
-          {#each fillParts(t('{from} 暂不可用，这一轮用了 {to}'), { from: modelName(row.data?.from), to: modelName(row.data?.to) }) as p}{#if p.key}<b>{p.text}</b>{:else}{p.text}{/if}{/each}
+          {#each fillParts(t('{from} 暂不可用，本轮已改用 {to}'), { from: modelName(row.data?.from), to: modelName(row.data?.to) }) as p}{#if p.key}<b>{p.text}</b>{:else}{p.text}{/if}{/each}
         </div>
       </div>
     </div>
@@ -327,7 +327,7 @@
     <div class="row" use:enter>
       <div class="row-line">
         <span class="row-ico"><Icon name="swap" /></span>
-        <span class="row-txt"><span class="v">{row.data?.reason === 'rate-limit' || !row.data?.reason ? t('额度用完，已换到 {to} 接着跑', { to: switchTo }) : row.data?.reason === 'frozen' ? t('原来的号冻结了，已换到 {to} 接着跑', { to: switchTo }) : t('已换到 {to} 接着跑', { to: switchTo })}</span></span>
+        <span class="row-txt"><span class="v">{row.data?.reason === 'rate-limit' || !row.data?.reason ? t('额度已用尽，已切换至 {to} 继续运行', { to: switchTo }) : row.data?.reason === 'frozen' ? t('原账号已被冻结，已切换至 {to} 继续运行', { to: switchTo }) : t('已切换至 {to} 继续运行', { to: switchTo })}</span></span>
       </div>
     </div>
   {:else if row.code === 'answered'}
@@ -335,8 +335,8 @@
       <div class="row-line">
         <span class="row-ico"><Icon name="msg" /></span>
         <span class="row-txt" title={row.data?.question || undefined}>
-          {#if row.data?.cancelled}<span class="v">{t('你没有回答这个问题')}</span>
-          {:else}<span class="v">{t('你答了')}</span> <span class="o">{row.data?.secret ? '••••' : (row.data?.picked || []).join(t('、'))}</span>{/if}
+          {#if row.data?.cancelled}<span class="v">{t('未回答此问题')}</span>
+          {:else}<span class="v">{t('已回答')}</span> <span class="o">{row.data?.secret ? '••••' : (row.data?.picked || []).join(t('、'))}</span>{/if}
         </span>
       </div>
     </div>
@@ -346,7 +346,7 @@
       <div class="row-line" bind:this={lineEl} onclick={() => { if (reviewNote.reason?.length > 60) open = !open; }} onkeydown={onKey} role={reviewNote.reason?.length > 60 ? 'button' : undefined} tabindex={reviewNote.reason?.length > 60 ? 0 : undefined}>
         <span class="row-ico"><Icon name="eye" /></span>
         <span class="row-txt">
-          <span class="v" bind:this={verbEl}>{reviewNote.running ? t('自动审查中') : reviewNote.verdict === 'allow' ? t('自动审查：允许') : reviewNote.verdict === 'deny' ? t('自动审查：拦下') : t('自动审查完了')}</span>
+          <span class="v" bind:this={verbEl}>{reviewNote.running ? t('自动审查中') : reviewNote.verdict === 'allow' ? t('自动审查：已允许') : reviewNote.verdict === 'deny' ? t('自动审查：已拦截') : t('自动审查已完成')}</span>
           {#if reviewNote.reason}<span class="o dim">{reviewNote.reason}</span>{/if}
         </span>
         <span class="row-meta">{#if reviewNote.running}{@render spin()}{/if}</span>
@@ -409,7 +409,7 @@
                 {#if it.type === 'read' && ABS.test(it.path || '')}<button class="fl" title={it.path} onclick={() => openFile(it.path, it.name)}>{it.path}</button>
                 {:else if it.type === 'read'}<span>{it.path || it.name}</span>
                 {:else if it.type === 'list'}<span>{(it.path || '.') + '/'}</span>
-                {:else}<span>{t('搜了')} “{it.query}”{it.path ? ' · ' + it.path : ''}</span>{/if}
+                {:else}<span>{t('已搜索')} “{it.query}”{it.path ? ' · ' + it.path : ''}</span>{/if}
               {/each}
             </div>
           {:else if row.kind === 'cmd'}
@@ -417,7 +417,7 @@
               <div class="term sq" style:--fade-top={fadeTop ? 1 : 0}>
                 <div class="scr sel-text" bind:this={scr} onscroll={onScr}>
                   <div class="ln cmd">$ {row.cmd}</div>
-                  {#if out.cut}<div class="ln dim">{t('（前面还有 {n} 行）', { n: out.cut })}</div>{/if}
+                  {#if out.cut}<div class="ln dim">{t('（已省略前 {n} 行）', { n: out.cut })}</div>{/if}
                   {#each out.lines as ln, i (i)}<div class="ln">{ln}</div>{/each}
                 </div>
                 <div class="term-foot">
@@ -439,7 +439,7 @@
                       <div class="l" class:add={l.s === '+'} class:del={l.s === '-'} class:hunk={l.s === '@'}><span class="n">{l.n ?? ''}</span><span class="s">{l.s === '+' ? '+' : l.s === '-' ? '−' : ''}</span><span class="t">{l.s === '@' ? '⋯' : l.t}</span></div>
                     {/each}
                   </div></div>
-                  {#if dl.more}<div class="dmore">{t('还有 {n} 行没显示', { n: dl.more })}</div>{/if}
+                  {#if dl.more}<div class="dmore">{t('另有 {n} 行未显示', { n: dl.more })}</div>{/if}
                 </div>
               {/each}
             </div>
@@ -447,7 +447,7 @@
             <div class="sub-log">
               {#if row.prompt}<div class="ln plain sel-text">{row.prompt}</div>{/if}
               {#each row.threads || [] as tid}
-                {#if sessionOf(tid)}<button class="lnk sub-open" onclick={() => openThread(tid)}>{t('打开它的线程')} ›</button>{/if}
+                {#if sessionOf(tid)}<button class="lnk sub-open" onclick={() => openThread(tid)}>{t('打开对应线程')} ›</button>{/if}
               {/each}
             </div>
           {:else if row.kind === 'image'}

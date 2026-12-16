@@ -79,7 +79,7 @@
   // 本轮已经结束，代码却没等到定稿（停止 / 断流）：按半成品静态显示
   const cut = $derived(!live && !final && !failed);
   const title = $derived(String(seg.title || '').replace(/_/g, ' ').trim());
-  const loadingMsgs = $derived(Array.isArray(seg.loading) && seg.loading.length ? seg.loading : [t('正在画图表…')]);
+  const loadingMsgs = $derived(Array.isArray(seg.loading) && seg.loading.length ? seg.loading : [t('正在渲染图表…')]);
   const ldText = $derived(loadingMsgs[ldIdx % loadingMsgs.length]);
   const busyDrawing = $derived(!final && !failed && !cut);
   // 回放（已定稿、记得上次高度）：iframe 先按旧高度占位，不显示加载行，画出来时不跳
@@ -291,12 +291,12 @@
       // ClipboardItem 收 Promise：点击的用户激活当场用掉，PNG 晚点到也能写进剪贴板
       const p = requestPng();
       p.catch(() => {});
-      navigator.clipboard.write([new ClipboardItem({ 'image/png': p })]).then(() => flash(t('已复制')), () => flash(t('无法复制图片，请重试。')));
-    } catch { flash(t('无法复制图片，请重试。')); }
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': p })]).then(() => flash(t('已复制')), () => flash(t('复制图片失败，请重试')));
+    } catch { flash(t('复制图片失败，请重试')); }
   }
   function downloadPng() {
     menuOpen = false;
-    requestPng().then((b) => { saveBlob(b, fileStem(seg.title) + '.png'); flash(t('已下载')); }, () => flash(t('无法下载图片，请重试。')));
+    requestPng().then((b) => { saveBlob(b, fileStem(seg.title) + '.png'); flash(t('已下载')); }, () => flash(t('下载图片失败，请重试')));
   }
 
   function onMessage(e) {
@@ -410,26 +410,26 @@
     </div>
   {:else if failed}
     <div class="wf-err sel-text">
-      <span>{t('图表没有画出来')}</span>
+      <span>{t('图表渲染失败')}</span>
       {#if seg.code}<button class="wf-link" onclick={() => (codeOpen = !codeOpen)}>{codeOpen ? t('收起代码') : t('查看代码')}</button>{/if}
     </div>
   {:else}
     {#if !shown && !reserved}
       {#if blank}
         <div class="wf-err sel-text" class:quiet={STATIC} title={scriptErr || null}>
-          <span>{STATIC ? t('这张图表要在电脑上查看') : t('图表没有画出来')}</span>
+          <span>{STATIC ? t('请在电脑上查看此图表') : t('图表渲染失败')}</span>
           {#if seg.code}<button class="wf-link" onclick={() => (codeOpen = !codeOpen)}>{codeOpen ? t('收起代码') : t('查看代码')}</button>{/if}
         </div>
       {:else}
         <div class="wf-load" role="status">
           {#if busyDrawing}<ClaudeLogo anim="shimmer" size={18} /><span class="cl-shine">{ldText}</span>
-          {:else if cut}<span>{t('图表没有画完')}</span>
-          {:else}<ClaudeLogo anim="shimmer" size={18} /><span class="cl-shine">{t('正在画图表…')}</span>{/if}
+          {:else if cut}<span>{t('图表渲染未完成')}</span>
+          {:else}<ClaudeLogo anim="shimmer" size={18} /><span class="cl-shine">{t('正在渲染图表…')}</span>{/if}
         </div>
       {/if}
     {/if}
     {#if hijacked}
-      <div class="wf-blocked" role="status">{t('图表试图跳转到别的网页，已拦截')}</div>
+      <div class="wf-blocked" role="status">{t('图表尝试跳转到其他网页，已拦截')}</div>
     {:else if mounted}
       {#if STATIC}
         <!-- .wf-clip 是样式隔离边界：shadow 里的 :host / !important 够得着宿主（.wf-static），够不着这一层 -->
@@ -457,7 +457,7 @@
     {#if shown}
       <figcaption class="wf-cap">
         {#if busyDrawing}<span class="wf-ttl cl-shine">{ldText}</span>
-        {:else}<span class="wf-ttl" title={seg.title}>{title || t('图表')}</span>{#if cut}<span class="wf-note">{t('图表没有画完')}</span>{/if}{/if}
+        {:else}<span class="wf-ttl" title={seg.title}>{title || t('图表')}</span>{#if cut}<span class="wf-note">{t('图表渲染未完成')}</span>{/if}{/if}
         {#if STATIC}<span class="wf-note">{t('手机上为静态预览')}</span>{/if}
         {#if !busyDrawing && seg.code}
           <span class="wf-acts">
@@ -485,8 +485,8 @@
     {/if}
   {/if}
   {#if askText}
-    <div class="wf-ask" role="group" aria-label={t('图表想替你发送')}>
-      <span class="wf-ask-t sel-text">{t('图表想替你发送：')}<q>{askText}</q></span>
+    <div class="wf-ask" role="group" aria-label={t('图表发送请求')}>
+      <span class="wf-ask-t sel-text">{t('图表请求发送：')}<q>{askText}</q></span>
       <button class="wf-ask-b primary" onclick={confirmAsk}>{t('发送')}</button>
       <button class="wf-ask-b" onclick={() => (askText = '')}>{t('忽略')}</button>
     </div>

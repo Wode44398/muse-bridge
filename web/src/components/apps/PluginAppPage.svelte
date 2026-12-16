@@ -106,13 +106,13 @@
           <AppView {app} onBack={back} />
         {:else if viewLoad === 'failed'}
           <div class="ap-note ap-fail" role="alert">
-            <p>{t('这个应用没能加载')}</p>
+            <p>{t('此应用加载失败')}</p>
             <button class="ap-retry" type="button" onclick={fetchAppView}>{t('重试')}</button>
           </div>
         {/if}
       {:else}
         <!-- 不认识的 kind（更新的服务端给的新形态）：先说清楚，别留一块空白 -->
-        <p class="ap-note">{t('这个应用要更新 bridge 之后才能打开')}</p>
+        <p class="ap-note">{t('需更新 Bridge 后才能打开此应用')}</p>
       {/if}
     {/if}
   </div>

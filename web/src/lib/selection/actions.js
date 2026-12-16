@@ -200,7 +200,7 @@ export async function openPath(skin, path) {
   const name = p.slice(i + 1);
   const dock = await import('../dock.svelte.js');
   const host = skin === 'agy' ? dock.agyHost : skin === 'codex' ? dock.codexHost : dock.claudeHost;
-  if (!host?.state?.ws) { showToast(t('这个对话还没有工作区，打不开文件')); return; }
+  if (!host?.state?.ws) { showToast(t('此对话尚无工作空间，无法打开文件')); return; }
   // ws 显式带上：Claude 的文件卡默认以身份文件根为根，回答里的相对路径是相对这条对话的工作区说的
   host.openFiles({ ws: host.state.ws, rel, open: name });
 }
@@ -221,7 +221,7 @@ export function edCmd(ed, cmd) {
 export async function edPaste(ed) {
   let text = null;
   try { text = await viewOf(ed).navigator.clipboard.readText(); } catch {}
-  if (text == null) { showToast(t('浏览器没让读剪贴板，请按 {k} 粘贴', { k: keyLabel('V') })); return; }
+  if (text == null) { showToast(t('浏览器未允许读取剪贴板，请按 {k} 粘贴', { k: keyLabel('V') })); return; }
   ed.focus({ preventScroll: true });
   try { ed.ownerDocument.execCommand('insertText', false, text); } catch {}
 }

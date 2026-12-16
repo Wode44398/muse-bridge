@@ -50,13 +50,13 @@ export function marketSources() {
 }
 export function editSources({ action, repo, ref } = {}) {
   repo = String(repo || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
-  if (!REPO_RE.test(repo)) throw httpErr(400, '请填 GitHub 仓库：owner/repo');
+  if (!REPO_RE.test(repo)) throw httpErr(400, '请填写 GitHub 仓库，格式为 owner/repo');
   const list = customSources();
   if (action === 'remove') {
     writeJson(SOURCES_FILE, list.filter((x) => x.repo.toLowerCase() !== repo.toLowerCase()), 2);
   } else {
-    if (DEFAULT_MARKETS.some((m) => m.repo.toLowerCase() === repo.toLowerCase()) || list.some((x) => x.repo.toLowerCase() === repo.toLowerCase())) throw httpErr(409, '这个市场已经在列表里了');
-    if (list.length >= 12) throw httpErr(400, '自定义市场最多 12 个');
+    if (DEFAULT_MARKETS.some((m) => m.repo.toLowerCase() === repo.toLowerCase()) || list.some((x) => x.repo.toLowerCase() === repo.toLowerCase())) throw httpErr(409, '此市场已在列表中');
+    if (list.length >= 12) throw httpErr(400, '自定义市场数量已达上限（12 个）');
     list.push({ repo, ...(ref ? { ref: String(ref).slice(0, 80) } : {}) });
     writeJson(SOURCES_FILE, list, 2);
   }
@@ -250,15 +250,15 @@ async function rebuild() {
 const MAX_FILES = 600, MAX_BYTES = 40 * 1024 * 1024;
 function findEntry(kind, key) {
   const cache = readJson(CACHE_FILE, null);
-  if (!cache) throw httpErr(409, '市场索引还没建好，稍后再试');
+  if (!cache) throw httpErr(409, '市场索引尚未就绪，请稍后重试');
   const list = kind === 'skill' ? cache.skills : kind === 'connector' ? cache.connectors : cache.plugins;
   const hit = (list || []).find((x) => x.key === key);
-  if (!hit) throw httpErr(404, '市场里找不到这一项（索引可能已更新，刷新一下）');
+  if (!hit) throw httpErr(404, '市场中未找到此项，索引可能已更新，请刷新后重试');
   return hit;
 }
 function treeOf(repo) {
   const t = readJson(TREES_FILE, {})[repo];
-  if (!t || !Array.isArray(t.files) || !t.files.length) throw httpErr(502, '这个市场的仓库文件列表没拿到（GitHub 限流？），稍后刷新再试');
+  if (!t || !Array.isArray(t.files) || !t.files.length) throw httpErr(502, '无法获取此市场的仓库文件列表，可能是 GitHub 限流，请稍后刷新重试');
   return t;
 }
 // 仓库里某个目录整个拉到 dest（逐文件 raw 下载）
@@ -269,7 +269,7 @@ async function fetchSubtree(repo, dir, dest) {
   if (!files.length) throw httpErr(404, `仓库里没有 ${dir || '根目录'}`);
   if (files.length > MAX_FILES) throw httpErr(413, `文件太多（${files.length} 个），不像是一个技能 / 插件`);
   const total = files.reduce((s, [, n]) => s + n, 0);
-  if (total > MAX_BYTES) throw httpErr(413, '体积超过 40MB 上限');
+  if (total > MAX_BYTES) throw httpErr(413, '大小超过 40 MB 上限');
   const res = await pool(files, 12, async ([p]) => {
     const r = await fetch(rawUrl(repo, t.ref, p), { headers: UA, signal: AbortSignal.timeout(60_000) });
     if (!r.ok) throw new Error(`${r.status} ${p}`);
@@ -292,14 +292,14 @@ async function fetchGitSource(so, work) {
     const r = await fetch(`https://codeload.github.com/${gh[1]}/${gh[2]}/tar.gz/${encodeURIComponent(ref)}`, { headers: UA, signal: AbortSignal.timeout(120_000) });
     if (!r.ok) throw httpErr(502, `下载仓库失败（${r.status}）`);
     const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length > 120 * 1024 * 1024) throw httpErr(413, '仓库太大');
+    if (buf.length > 120 * 1024 * 1024) throw httpErr(413, '仓库过大');
     const tgz = path.join(work, 'src.tgz');
     writeFileSync(tgz, buf);
     const out = path.join(work, 'x');
     mkdirSync(out);
     await execFileAsync(BSDTAR(), ['-xzf', tgz, '-C', out], { windowsHide: true, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 });
     const top = readdirSync(out, { withFileTypes: true }).find((d) => d.isDirectory());
-    if (!top) throw httpErr(502, '仓库压缩包是空的');
+    if (!top) throw httpErr(502, '仓库压缩包为空');
     return path.join(out, top.name);
   }
   if (!/^https:\/\//i.test(so.url || '')) throw httpErr(400, '不支持的插件来源');
@@ -339,7 +339,7 @@ export async function marketInstall({ kind, key, scope } = {}, hooks = {}) {
     const p = findEntry('plugin', key);
     const cache = readJson(CACHE_FILE, {});
     const members = (cache.skills || []).filter((s) => s.market === p.market && s.plugin === p.name);
-    if (!members.length) throw httpErr(404, '这个插件里没有可单独安装的技能');
+    if (!members.length) throw httpErr(404, '此插件不含可单独安装的技能');
     const items = [], skipped = [];
     for (const sk of members) {
       const st = stagingDir();
@@ -358,7 +358,7 @@ export async function marketInstall({ kind, key, scope } = {}, hooks = {}) {
     const mkt = (cache.markets || []).find((m) => m.repo === p.market);
     const mk = JSON.parse(await getText(rawUrl(p.market, mkt?.ref || 'main', '.claude-plugin/marketplace.json')));
     const e = (mk.plugins || []).find((x) => x && x.name === p.name);
-    if (!e) throw httpErr(404, '市场清单里已经没有这个插件了');
+    if (!e) throw httpErr(404, '市场清单中已无此插件');
     const so = sourceOf(e);
     const work = stagingDir();
     try {
@@ -372,7 +372,7 @@ export async function marketInstall({ kind, key, scope } = {}, hooks = {}) {
       } else if (so.kind === 'git') {
         const root = await fetchGitSource(so, work);
         dir = so.path ? path.join(root, ...so.path.split('/')) : root;
-        if (!path.resolve(dir).startsWith(path.resolve(root)) || !existsSync(dir)) throw httpErr(404, '仓库里没有插件所在的子目录');
+        if (!path.resolve(dir).startsWith(path.resolve(root)) || !existsSync(dir)) throw httpErr(404, '仓库中未找到插件所在的子目录');
       } else throw httpErr(400, '不支持的插件来源');
       // 没有 plugin.json 时按市场条目补一份（strict:false 的写法）
       const manifest = { name: e.name, description: e.description || '', ...(e.version ? { version: e.version } : {}), ...(e.author ? { author: e.author } : {}) };

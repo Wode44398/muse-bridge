@@ -48,21 +48,21 @@ export function createSessionActions(pc) {
     pc.older = pc.older.filter((s) => !ids.includes(s.id));
     try {
       const r = await setArchivedIds(ids, true, opts);
-      if (r.skipped.length && r.skipped.length === ids.length) uiAlert(t('正在工作的会话不能归档'));
+      if (r.skipped.length && r.skipped.length === ids.length) uiAlert(t('无法归档运行中的会话'));
     } catch (e) { libFail(t('归档失败，请重试'))(e); }
   }
   // 项目 ⋮「归档全部会话」（官方 Archive all sessions in "{group}"?）：收藏的不动、在工作的跳过；列表随 archive 事件重拉
   async function doArchiveProject(p) {
     closeMenu();
     if (!p) return;
-    const ok = await uiConfirm(t('归档「{name}」里的全部会话？', { name: tr(p.name || '') }), {
-      detail: t('收藏的会话和正在工作的会话不受影响。归档的会话可以在侧栏底部的「已归档」里找回。'), okLabel: t('全部归档'),
+    const ok = await uiConfirm(t('归档「{name}」中的全部会话？', { name: tr(p.name || '') }), {
+      detail: t('已收藏与运行中的会话不受影响。已归档的会话可在侧栏底部的「已归档」中找回。'), okLabel: t('全部归档'),
     });
     if (!ok) return;
     try {
       const r = await archiveProject(p.id);
       pc.dropRows((s) => s.projectId === p.id && !isStarred(s.id) && !s.thinking && !s.pending); delete pc.pager[p.id];
-      if (!r.count && r.skipped.length) uiAlert(t('正在工作的会话不能归档'));
+      if (!r.count && r.skipped.length) uiAlert(t('无法归档运行中的会话'));
     } catch (e) { libFail(t('归档失败，请重试'))(e); }
   }
   async function doUnarchive(id) {

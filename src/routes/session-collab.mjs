@@ -21,9 +21,9 @@ const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'applic
 // 按父会话的 transcript 找回它的工作目录，照提议原样派生。
 export async function startFromCard(ctx, req, id, { useWorktree, client } = {}) {
   const p = getProposal(ctx, id);
-  if (!p) return { ok: false, status: 404, error: '这张卡不在了' };
-  if (p.kind === 'offer') return { ok: false, status: 409, error: '这张卡还没有任务说明：在对话里跟 Claude 说一声「开吧」，它会写好说明再开' };
-  if (!OPEN_STATUSES.has(p.status)) return { ok: false, status: 409, error: '这张卡已经不在等待中了', proposal: publicView(p) };
+  if (!p) return { ok: false, status: 404, error: '此卡片已不存在' };
+  if (p.kind === 'offer') return { ok: false, status: 409, error: '此卡片尚无任务说明。请在对话中要求 Claude 启动该任务，Claude 将先编写说明。' };
+  if (!OPEN_STATUSES.has(p.status)) return { ok: false, status: 409, error: '此卡片已不在等待状态', proposal: publicView(p) };
   const q = String(req.url || '').indexOf('?');
   rememberReplay(ctx, {
     headers: replayHeadersOf(req),
@@ -31,12 +31,12 @@ export async function startFromCard(ctx, req, id, { useWorktree, client } = {}) 
     body: { client: client === 'apk' ? 'apk' : 'web' },
   });
   const pctx = parentCtxFor(ctx, p.parent);
-  if (!pctx) return { ok: false, status: 409, error: '找不到发起这张卡的会话' };
+  if (!pctx) return { ok: false, status: 409, error: '未找到创建此卡片的会话' };
   // 提议开到别的项目：落卡后项目可能被删了 / 改了权限，开之前再认一遍
   let project;
   if (p.project) {
     const rp = resolveProject(ctx, p.project);
-    if (!rp.ok) { const n = updateProposal(ctx, p.id, { status: 'start_failed', reason: '要开到的项目不在了' }); return { ok: false, status: 200, error: '要开到的项目不在了', proposal: publicView(n) }; }
+    if (!rp.ok) { const n = updateProposal(ctx, p.id, { status: 'start_failed', reason: '目标项目已不存在' }); return { ok: false, status: 200, error: '目标项目已不存在', proposal: publicView(n) }; }
     project = rp.project;
   }
   updateProposal(ctx, p.id, { status: 'starting', ...(typeof useWorktree === 'boolean' ? { useWorktree } : {}) });
@@ -95,8 +95,8 @@ export function registerSessionCollabRoutes(router, { identify }) {
     const ctx = collabCtx(req, res); if (!ctx) return;
     const b = await readJsonBody(req, res); if (!b) return;
     const p = getProposal(ctx, String(b.taskId || ''));
-    if (!p) return json(res, 404, { error: '这张卡不在了' });
-    if (!OPEN_STATUSES.has(p.status)) return json(res, 409, { error: '这张卡已经不在等待中了', proposal: publicView(p) });
+    if (!p) return json(res, 404, { error: '此卡片已不存在' });
+    if (!OPEN_STATUSES.has(p.status)) return json(res, 409, { error: '此卡片已不在等待状态', proposal: publicView(p) });
     const n = updateProposal(ctx, p.id, { status: 'dismissed', reason: 'user' });
     json(res, 200, { ok: true, proposal: publicView(n) });
   });

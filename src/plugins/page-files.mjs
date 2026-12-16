@@ -59,8 +59,8 @@ function scopeOf(c, ws) {
   const sink = { code: 0, msg: '', writeHead(code) { this.code = code; }, end(m) { this.msg = String(m || ''); } };
   const scoped = scopeCtx(c, ws, sink);
   if (scoped) return scoped;
-  if (!c.shell && sink.code === 403) throw err(403, '选项目目录里的文件要有命令行权限（Pro 档）');
-  throw err(sink.code || 403, sink.msg && sink.msg !== 'forbidden' ? sink.msg : '这个位置不能选');
+  if (!c.shell && sink.code === 403) throw err(403, '选择项目目录中的文件需要命令行权限（完全信任档）');
+  throw err(sink.code || 403, sink.msg && sink.msg !== 'forbidden' ? sink.msg : '无法选择此位置');
 }
 
 // 按真实位置判受保护目录：根与目标都 realpath 之后再比（根本身是链接时两边一致）。解析不了算受保护，宁可不给。
@@ -70,20 +70,20 @@ function realProtected(root, target, guard) {
 
 // 一项 { rel, ws? } → 绝对路径与文件信息。不合格就抛（带人话）。
 function resolveItem(c, item) {
-  if (!item || typeof item !== 'object') throw err(400, 'items 的每一项要是 { rel, ws? }');
+  if (!item || typeof item !== 'object') throw err(400, 'items 的每一项必须是 { rel, ws? }');
   const rel = String(item.rel ?? '');
   const ws = item.ws ? String(item.ws) : '';
   const scoped = scopeOf(c, ws);
   const root = scoped.cwd;
   const file = rel ? safeJoin(root, rel) : null;
-  if (!file || path.resolve(file) === path.resolve(root)) throw err(403, '这个位置不能选');
+  if (!file || path.resolve(file) === path.resolve(root)) throw err(403, '无法选择此位置');
   let st;
-  try { st = statSync(file); } catch { throw err(404, `文件「${path.basename(file)}」不在了`); }
+  try { st = statSync(file); } catch { throw err(404, `文件「${path.basename(file)}」已不存在`); }
   if (!st.isFile()) throw err(400, `「${path.basename(file)}」不是文件`);
-  if (!isPathInside(file, root, { resolveLinks: true })) throw err(403, `「${path.basename(file)}」链接到了你的空间以外，不能给插件`);
+  if (!isPathInside(file, root, { resolveLinks: true })) throw err(403, `「${path.basename(file)}」链接到你的空间以外，无法提供给插件`);
   // 系统目录与正在上传的临时片不给（成员自己的 .bridge 里是会话 / 配置）。字面路径查一遍，真实位置再查一遍：
   // 空间里一个 junction / 软链指向本空间的 .bridge、.git，字面上看不出来，只有按 realpath 才认得出。
-  if (protectedTarget(root, file, scoped) || realProtected(root, file, scoped)) throw err(403, `「${path.basename(file)}」在受保护的位置，不能给插件`);
+  if (protectedTarget(root, file, scoped) || realProtected(root, file, scoped)) throw err(403, `「${path.basename(file)}」位于受保护的位置，无法提供给插件`);
   return { file, root, name: path.basename(file), size: st.size, guard: { kind: scoped.kind, sandbox: !!scoped.sandbox, shell: !!scoped.shell } };
 }
 
@@ -96,13 +96,13 @@ function resolveItem(c, item) {
  */
 export function signHandles(c, pluginId, items, mode = 'rw', opts = {}) {
   const id = String(pluginId || '');
-  if (!kernel.isActive(id)) throw err(404, '插件没开着');
-  if (!canUsePluginPages(c, id)) throw err(403, '你用不了这个插件的页面');
+  if (!kernel.isActive(id)) throw err(404, '插件未启用');
+  if (!canUsePluginPages(c, id)) throw err(403, '你无法使用此插件的页面');
   const via = opts && opts.via && typeof opts.via === 'object' ? opts.via : null;
   if (!via) requireGrant(id, c.key, 'page.files');
-  else if (!isDeclared(id, 'page.files')) throw err(403, '插件没有声明「page.files」权限，用不了这个功能', { undeclared: true, perm: 'page.files' });
-  if (!Array.isArray(items) || !items.length) throw err(400, '要 items：[{ rel, ws? }]');
-  if (items.length > ITEMS_PER_CALL) throw err(400, `一次最多选 ${ITEMS_PER_CALL} 个文件`);
+  else if (!isDeclared(id, 'page.files')) throw err(403, '插件未声明「page.files」权限，无法使用此功能', { undeclared: true, perm: 'page.files' });
+  if (!Array.isArray(items) || !items.length) throw err(400, '缺少 items：[{ rel, ws? }]');
+  if (items.length > ITEMS_PER_CALL) throw err(400, `最多可选 ${ITEMS_PER_CALL} 个文件`);
   const m = mode === 'r' || c.readOnly ? 'r' : 'rw';
   const resolved = items.map((it) => resolveItem(c, it));
   // 免授权只在扩展名全对得上时成立；对不上就回到普通规则（没授权 → 403 needGrant，前端照常弹授权框）
@@ -133,7 +133,7 @@ export function useHandle(h, pluginId, owner) {
   const rec = typeof h === 'string' ? handles.get(h) : null;
   if (!rec || rec.expires < Date.now() || rec.plugin !== pluginId || rec.owner !== owner || !kernel.isActive(pluginId)) {
     if (rec && rec.expires < Date.now()) handles.delete(h);
-    throw err(404, '文件句柄失效了（过期、插件停用或授权撤销），请重新选择文件');
+    throw err(404, '文件句柄已失效（已过期、插件已停用或授权已撤销），请重新选择文件');
   }
   // 经文件处理器签的（免授权的那一个文件）：用时也不要授权，但声明还得在（插件升级去掉了 page.files 就不认了）
   if (rec.byHandler) {
@@ -146,13 +146,13 @@ export function useHandle(h, pluginId, owner) {
 //（选完之后被换成指向外面、或指向本空间 .bridge / .git 的链接也拦得住）
 function liveTarget(rec) {
   let real, realRoot;
-  try { real = realpathSync(rec.file); } catch { throw err(404, `文件「${rec.name}」不在了`); }
-  try { realRoot = realpathSync(rec.root); } catch { throw err(404, '文件所在的空间不在了'); }
-  if (!isPathInside(real, rec.root, { resolveLinks: true })) throw err(403, `「${rec.name}」现在链接到了空间以外`);
-  if (protectedTarget(realRoot, real, rec.guard)) throw err(403, `「${rec.name}」现在在受保护的位置，插件读写不了`);
+  try { real = realpathSync(rec.file); } catch { throw err(404, `文件「${rec.name}」已不存在`); }
+  try { realRoot = realpathSync(rec.root); } catch { throw err(404, '文件所在的空间已不存在'); }
+  if (!isPathInside(real, rec.root, { resolveLinks: true })) throw err(403, `「${rec.name}」现已链接到空间以外`);
+  if (protectedTarget(realRoot, real, rec.guard)) throw err(403, `「${rec.name}」现位于受保护的位置，插件无法读写`);
   let st;
-  try { st = statSync(real); } catch { throw err(404, `文件「${rec.name}」不在了`); }
-  if (!st.isFile()) throw err(400, `「${rec.name}」不是文件了`);
+  try { st = statSync(real); } catch { throw err(404, `文件「${rec.name}」已不存在`); }
+  if (!st.isFile()) throw err(400, `「${rec.name}」已不是文件`);
   return { real, st };
 }
 
@@ -179,12 +179,12 @@ export function streamHandle(rec, res) {
 
 /** 存回：要 rw；liveTarget 重新核对链接越界与写保护；先写同目录临时文件（.part-*，文件列表里不显示）再改名。 */
 export async function writeHandle(rec, buf) {
-  if (rec.mode !== 'rw') throw err(403, '这个文件是只读打开的，不能存回');
+  if (rec.mode !== 'rw') throw err(403, '此文件以只读方式打开，无法保存');
   const { real } = liveTarget(rec);
   const tmp = path.join(path.dirname(real), '.part-' + crypto.randomBytes(8).toString('hex'));
   try { await writeFile(tmp, buf); } catch (e) {
     await unlink(tmp).catch(() => {});
-    throw err(500, `「${rec.name}」没存进去：${e?.message || e}`);
+    throw err(500, `「${rec.name}」保存失败：${e?.message || e}`);
   }
   for (let i = 0; ; i++) {
     try { await rename(tmp, real); break; } catch (e) {
@@ -192,7 +192,7 @@ export async function writeHandle(rec, buf) {
       const busy = ['EPERM', 'EBUSY', 'EACCES'].includes(e?.code);
       if (i >= 4 || !busy) {
         await unlink(tmp).catch(() => {});
-        throw busy ? err(409, `「${rec.name}」正被别的程序占用，稍后再存`) : err(500, `「${rec.name}」没存进去：${e?.message || e}`);
+        throw busy ? err(409, `「${rec.name}」正被其他程序占用，请稍后再保存`) : err(500, `「${rec.name}」保存失败：${e?.message || e}`);
       }
       await new Promise((r) => setTimeout(r, 50 * (i + 1)));
     }

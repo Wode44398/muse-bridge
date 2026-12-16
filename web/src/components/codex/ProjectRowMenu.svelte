@@ -80,7 +80,7 @@
     if (busy || !ids.length) return;
     const name = target.name, list = [...ids];
     const ok = await uiConfirm(t('归档「{name}」里的全部线程？', { name }), {
-      detail: t('正在运行的线程不受影响。归档的线程可以在 Codex 设置里恢复。'), okLabel: t('全部归档'),
+      detail: t('正在运行的线程不受影响。已归档的线程可在「设置 › Codex」中恢复。'), okLabel: t('全部归档'),
     });
     if (!ok) return;
     busy = 'archive';
@@ -97,14 +97,14 @@
     const id = target.id, name = target.name;
     const ok = await uiConfirm(t('从侧栏移除「{name}」？', { name }), {
       detail: ids.length
-        ? t('文件夹与线程记录都会保留；这个项目里的 {n} 条线程仍列在侧栏、可以继续对话，重新添加这个文件夹后回到项目下。', { n: ids.length })
-        : t('文件夹会保留，之后可以重新添加。'),
+        ? t('文件夹与线程记录将保留，此项目的 {n} 条线程仍显示在侧栏中，可继续对话。重新添加该文件夹后，线程将重新归入此项目。', { n: ids.length })
+        : t('文件夹将保留，之后可重新添加。'),
       okLabel: t('移除'), danger: true,
     });
     if (!ok) return;
     busy = 'remove';
     try { await removeProject(id); closePop('projrow'); }
-    catch (e) { reopen(anchor, data, errText(e, t('未能移除项目'))); }
+    catch (e) { reopen(anchor, data, errText(e, t('移除项目失败'))); }
     finally { busy = ''; }
   }
 

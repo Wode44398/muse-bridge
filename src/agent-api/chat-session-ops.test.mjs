@@ -315,7 +315,7 @@ test('「先问我」兜底：协作空间外 / 没开 askFirst / 发给自己�
     assert.equal(q.questions[0].options[0].description, '发送内容：帮个忙', '「允许」那一项：固定前缀 + 正文开头');
     assert.equal(q.questions[0].question, `Claude 请求向会话「${B.slice(0, 8)}」发送一条消息，是否允许？`, '问句中性、不用口头话');
     assert.deepEqual(q.questions[0].options.map((o) => o.label), ['允许', '不允许'], '选项名不变（判定按它）');
-    assert.equal(q.questions[0].options[1].description, '跳过这一步');
+    assert.equal(q.questions[0].options[1].description, '跳过此步骤');
     assert.ok(sessionQuestions.hasFor(A, ctx.key), '会话列表亮「待回答」');
     pendingQuestions.get(q.qid).settle(sel ? { answers: [{ selected: [sel] }] } : { cancelled: true });
   };
@@ -336,7 +336,7 @@ test('「先问我」兜底：协作空间外 / 没开 askFirst / 发给自己�
     await askFirstForChatSend(ctx, g, { message: '查一下', sessionId: B, agent: 'agy' }, 'tu-4a');
     await askFirstForChatSend(ctx, g, { message: '开个会话', agent: 'codex' }, 'tu-4b');
     const qs = g.events.slice(n0).filter((e) => e.type === 'question').map((e) => e.questions[0].question);
-    assert.deepEqual(qs, [`Claude 请求向 Antigravity 会话「${B.slice(0, 8)}」发送一条消息，是否允许？`, 'Claude 请求新开 Codex 会话并交代任务，是否允许？']);
+    assert.deepEqual(qs, [`Claude 请求向 Antigravity 会话「${B.slice(0, 8)}」发送一条消息，是否允许？`, 'Claude 请求新建 Codex 会话并派发任务，是否允许？']);
   } finally { _setAskWait(null); }
   // 别的工具名的批准不算
   noteToolApproval('tu-5', 'mcp__sessions__send_message', ctx.key);

@@ -104,10 +104,10 @@ function errText(e, fallback) {
 }
 
 function confirmDetail(st) {
-  if (st.agent === 'claude') return t('先在临时目录下载新版并核对 bridge 依赖的接口；通过后，在所有对话结束时停止服务安装（约半分钟），安装后再次核对，未通过自动回退到 {v}。', { v: st.parts?.[0]?.version || st.current || '' });
+  if (st.agent === 'claude') return t('下载新版并校验兼容性；通过后，在所有对话结束时停止服务并安装（约 30 秒），安装后再次校验，未通过时自动回退到 {v}。', { v: st.parts?.[0]?.version || st.current || '' });
   if (st.agent === 'codex') return t('下载并校验官方发行包；空闲的 Codex 进程立即切换到新版，进行中的对话在本轮结束后切换。');
   if (st.agent === 'agy') return t('运行 agy update 安装新版；各 Antigravity 进程空闲时重启到新版，已打开的会话自动重新挂载。');
-  if (st.agent === 'dimensio') return t('dimensio 随 bridge 服务端一起更新：更新服务端，所有对话结束后重启。');
+  if (st.agent === 'dimensio') return t('dimensio 随 Bridge 服务端更新，服务端将在所有对话结束后重启。');
   return '';
 }
 
@@ -124,11 +124,11 @@ const fmtAgo = (at) => {
 /** 程序从哪来（第一行的副标题）。 */
 export function sourceText(st) {
   switch (st?.source) {
-    case 'bridge': return t('由 bridge 安装');
+    case 'bridge': return t('由 Bridge 安装');
     case 'desktop': return t('随 Codex 桌面版');
-    case 'custom': return t('手动指定的程序');
+    case 'custom': return t('自定义路径');
     case 'system': return t('本机安装');
-    case 'server': return t('随 bridge 服务端');
+    case 'server': return t('随 Bridge 服务端');
     default: return '';
   }
 }
@@ -155,7 +155,7 @@ export function latestValue(st) { return st?.latest || '—'; }
 
 /** 「最新版本」那一行的副标题：上次检查的时间，或查不到的原因。 */
 export function latestSub(st, busy = '') {
-  if (busy === 'check') return t('检查中…');
+  if (busy === 'check') return t('正在检查…');
   if (st?.checkError) return tr(st.checkError);
   const bits = [];
   if (st?.newer && st?.behind > 0) bits.push(t('落后 {n} 个版本', { n: st.behind }));
@@ -165,7 +165,7 @@ export function latestSub(st, busy = '') {
   return bits.join(' · ');
 }
 
-const STEP = () => ({ download: t('下载新版'), contract: t('核对接口'), schedule: t('排入空闲安装'), npm: t('安装'), idle: t('等待空闲') });
+const STEP = () => ({ download: t('下载新版'), contract: t('校验兼容性'), schedule: t('安排安装'), npm: t('安装'), idle: t('等待空闲') });
 
 /** 进行中或刚结束的更新：{ title, sub, kind } 或 null。 */
 export function jobLine(st) {
@@ -190,7 +190,7 @@ export function jobLine(st) {
       return { kind: 'bad', title: v ? t('{v} 安装失败', { v }) : t('更新失败'), sub: [step, missing || (j.message ? tr(j.message) : '')].filter(Boolean).join(' · ') };
     }
     case 'cancelled':
-      return { kind: 'none', title: t('已撤回 {v}', { v }), sub: '' };
+      return { kind: 'none', title: t('{v} 更新已撤回', { v }), sub: '' };
     default:
       return null;
   }
@@ -207,10 +207,9 @@ export function canCancel(st, busy = '') {
   return !!(st?.update?.cancel && st?.job?.phase === 'waiting' && !busy);
 }
 
-/** 脚注：为什么不能在这里更新；会自己跟新版的说一句。 */
+/** 脚注：为什么不能在这里更新。 */
 export function footText(st) {
   if (!st) return '';
   if (!st.update?.can && st.update?.how) return tr(st.update.how);
-  if (st.autoUpdate) return t('每 6 小时自动检查，发现新版自动安装。');
   return '';
 }

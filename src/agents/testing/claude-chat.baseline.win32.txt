@@ -269,7 +269,7 @@ state {"admin":{"gens":[{"sessionId":"<sid:A>","done":true,"userText":"崩一下
 log [claude] timing new handed to CLI in <n>ms via cold
 sdk.query cli7 <options:7b07df596839>
 cli7 stdin {"text":"起不来","images":[]}
-sse r1 {"type":"error","kind":"engine","title":"Claude Code 运行组件还没就绪","hint":"服务端会自动下载它；管理员可以在「设置 › Claude」里看进度或重试。","resetsAt":0,"message":"Claude Code 运行组件还没就绪 — 服务端会自动下载它；管理员可以在「设置 › Claude」里看进度或重试。"}
+sse r1 {"type":"error","kind":"engine","title":"Claude Code 运行组件尚未就绪","hint":"服务端将自动下载该组件，管理员可在「设置 › Claude」中查看进度或重试。","resetsAt":0,"message":"Claude Code 运行组件尚未就绪 — 服务端将自动下载该组件，管理员可在「设置 › Claude」中查看进度或重试。"}
 sse r1 <end>
 cli7 q.return
 cli7 q.close
@@ -3148,7 +3148,7 @@ sse r1 <end>
 bus u:u-quota {"type":"run.end","sessionId":"<sid:A>","pending":false}
 bus u:u-quota {"type":"notice","id":"<notice-id>","kind":"done","sub":"","sessionId":"<sid:A>","title":"第一条","body":"第一轮照常。","at":"<ts>"}
 >> chat r2 {"message":"第二条","sessionId":"<sid:A>"}
-sse r2 {"type":"error","kind":"quota","title":"今天的额度用完了","message":"今天已经跑了 1 轮，每天上限 1 轮，明天 0 点恢复。需要更多额度请联系管理员。"}
+sse r2 {"type":"error","kind":"quota","title":"今日额度已用尽","message":"今日已运行 1 轮，单日上限 1 轮，次日 0 点恢复。如需更多额度，请联系管理员。"}
 sse r2 <end>
 >> returned r2
 >> releaseWarm

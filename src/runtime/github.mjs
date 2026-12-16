@@ -170,7 +170,7 @@ export async function graphql(query, variables = {}, { host = 'github.com' } = {
     const e0 = data.errors[0] || {};
     if (e0.type === 'RATE_LIMITED') { blockedUntil = Math.max(blockedUntil, Date.now() + 60_000); throw limitedError(); }
     // 仓库 / PR 不存在（或令牌看不到私有仓库）：GraphQL 回 200 + errors[].type NOT_FOUND，归成 not_found 给人看中文
-    if (e0.type === 'NOT_FOUND') throw new GhError('not_found', '找不到这个拉取请求', { errors: data.errors });
+    if (e0.type === 'NOT_FOUND') throw new GhError('not_found', '未找到该拉取请求', { errors: data.errors });
     throw new GhError('graphql', e0.message || 'GraphQL error', { errors: data.errors, data: data.data });
   }
   return (data && data.data) || {};
@@ -294,7 +294,7 @@ const splitRepo = (repo) => { const [owner, name] = String(repo).split('/'); ret
 export async function fetchPr(ref) {
   const d = await graphql(PR_QUERY, { ...splitRepo(ref.repo), number: Number(ref.number) }, { host: ref.host });
   const v = normalizePr(ref, d.repository);
-  if (!v) throw new GhError('not_found', '找不到这个拉取请求');
+  if (!v) throw new GhError('not_found', '未找到该拉取请求');
   return v;
 }
 

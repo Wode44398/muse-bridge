@@ -105,6 +105,128 @@ export function sharedAgents(space, agents, agent) {
   return [...AGENT_ORDER.filter((a) => set.has(a)), ...[...set].filter((a) => !AGENT_ORDER.includes(a))];
 }
 
+// —— 归档的组（维护者 12-15：「既然都归档了，不应该直接不显示吗」）——
+// 完整列表连归档的一起取（含闲置 7 天按归档算的 archived:'auto'）。归档的组不成块，它在各页里的会话（规划者 + 全部组员）
+// 也不在侧栏出现：原来它们会退回成普通行 / 父子会话树，看着像协作空间坏了。此刻在跑的（active）不藏；搜索时各页照旧不套摆法，搜得到。
+/**
+ * 一份完整列表拆成两份：list = 喂给页内视图的（没归档的，或归档了但此刻在跑的），shelved = 归档的组里全部会话的 '<agent>:<会话 id>'。
+ */
+export function splitArchived(list) {
+  const keep = [], shelved = new Set();
+  for (const g of arr(list)) {
+    if (!g || !g.id) continue;
+    if (!g.archived || g.active === true) { keep.push(g); continue; }
+    for (const p of [g.planner, ...arr(g.members)]) {
+      if (p && p.agent && p.sessionId) shelved.add(`${p.agent}:${p.sessionId}`);
+    }
+  }
+  return { list: keep, shelved };
+}
+
+// —— 会话列表自带的组信息（维护者 12-15：协作空间里不许先显示成父子会话树、再变成工作组块）——
+// 四个分页的会话列表接口在每条会话上带 collab（服务端 src/collab/list-tags.mjs）：
+//   { gid, role, group? }   在一个没归档的组里（group = 组摘要，形状同完整列表里的组、抹掉了「此刻在干活」的几项；
+//                           同一个组在一份响应里只挂在第一条会话上）
+//   { gid, shelved: true }  在归档的组里：侧栏里不出现
+// 侧栏拿到会话的同一份数据就能排出块：组表（总线 / 完整列表）没到、取失败、被清空时，用它垫。
+/**
+ * 各页登记的会话列表 → 垫底用的组信息：
+ *   sources = [{ agent, items, idOf }]：items = 这一页手上的全部会话，idOf(会话) → 会话 id
+ * → { groups: Map<组 id, 组摘要>, sess: Map<'<agent>:<会话 id>', { gid, role }>, shelved: Set<'<agent>:<会话 id>'>, spaces: [工作空间条目] }
+ *   同一个组在几处都有摘要时取最近有动静的那份（lastAt 大的）；spaces 由组摘要里的协作空间推出（形状同总览的 workspaces，
+ *   没有各家项目 id——按路径认文件夹）。
+ */
+export function seedOf(sources) {
+  const groups = new Map(), sess = new Map(), shelved = new Set();
+  for (const src of arr(sources)) {
+    if (!src || !src.agent) continue;
+    const idOf = typeof src.idOf === 'function' ? src.idOf : (s) => s && s.id;
+    for (const s of arr(src.items)) {
+      const c = s && s.collab;
+      if (!c || typeof c !== 'object' || !c.gid) continue;
+      const id = String(idOf(s) ?? '');
+      if (!id) continue;
+      const ref = `${src.agent}:${id}`;
+      if (c.shelved) { shelved.add(ref); continue; }
+      sess.set(ref, { gid: String(c.gid), role: c.role === 'planner' ? 'planner' : 'member' });
+      const g = c.group;
+      if (g && g.id === c.gid) {
+        const had = groups.get(g.id);
+        if (!had || num(g.lastAt) > num(had.lastAt)) groups.set(g.id, g);
+      }
+    }
+  }
+  return { groups, sess, shelved, spaces: seedSpaces([...groups.values()]) };
+}
+
+/** 组摘要里的协作空间 → 工作空间条目（形状同总览的 workspaces：key / path / name / collab.agents；projects 为空）。 */
+export function seedSpaces(groups) {
+  const out = new Map();
+  for (const g of arr(groups)) {
+    const path = String((g && g.space) || '');
+    const key = String((g && g.spaceKey) || '') || pathKey(path);
+    if (!key || !path || out.has(key)) continue;
+    out.set(key, {
+      key, path, name: String(g.spaceName || '') || tailName(path), temp: false,
+      collab: { since: 0, askFirst: false, agents: Array.isArray(g.spaceAgents) ? g.spaceAgents.map(String) : null, memory: null },
+      projects: {},
+    });
+  }
+  return [...out.values()];
+}
+
+/**
+ * 认文件夹用的工作空间表：总览已经到了（ready）就只认总览的（它说不是协作空间的就不是）；还没到时总览那份（冷启动缓存的）
+ * 加上会话列表推出来的协作空间（同键、同路径的不重复）。
+ */
+export function withSeedSpaces(workspaces, spaces, ready = false) {
+  const list = arr(workspaces);
+  if (ready || !arr(spaces).length) return list;
+  const keys = new Set(list.map((w) => w && w.key));
+  const paths = new Set(list.filter((w) => w && w.collab).map((w) => pathKey(w.path)).filter(Boolean));
+  const add = arr(spaces).filter((w) => w && !keys.has(w.key) && !paths.has(pathKey(w.path)));
+  return add.length ? [...list, ...add] : list;
+}
+
+/**
+ * 会话列表里有、页内组表里没有的组（要补进视图的）。
+ *   known  页内组表已有的组 id（mergeGroups 的 list）
+ *   full   完整列表（GET /api/collab/groups，含归档的）真取到过时：它里面全部组的 id；since = 那一份到手的时刻。
+ *          完整列表里有的组以它为准（归档的就是归档）；它里面没有、又不是在它之后才建的组，当作已经没了，不补。
+ *          null = 还没真取到过（只有本机缓存、取失败、接口没了）：会话列表里有的都补。
+ */
+export function seedExtra(seed, { known = null, full = null, since = 0 } = {}) {
+  const out = [];
+  if (!seed || !(seed.groups instanceof Map)) return out;
+  for (const [gid, g] of seed.groups) {
+    if (known && known.has(gid)) continue;
+    if (full && (full.has(gid) || num(g.createdAt) < since - 60_000)) continue;
+    out.push(g);
+  }
+  return out;
+}
+
+/**
+ * 侧栏里要藏起来的会话（'<agent>:<会话 id>'）：完整列表拆出来的归档组 + 会话列表标成归档的，去掉画在块里的组的会话
+ *（同一条会话两份数据说法不一时，以画出来的块为准，不会出现块里有它、侧栏又把它藏掉）。list = 喂给视图的组表。
+ */
+export function shelvedOf(a, b, list) {
+  const A = a instanceof Set ? a : new Set(), B = b instanceof Set ? b : new Set();
+  if (!B.size) return A;
+  const out = new Set([...A, ...B]);
+  for (const g of arr(list)) for (const p of [g && g.planner, ...arr(g && g.members)]) if (p && p.agent && p.sessionId) out.delete(`${p.agent}:${p.sessionId}`);
+  return out;
+}
+
+/** 这条会话在不在某个组里（不管成不成块）：会话列表自带的标记，或视图里它那一行有组。 */
+export function inAnyGroup(view, seed, agent, sessionId) {
+  if (!sessionId) return false;
+  const ref = `${agent}:${sessionId}`;
+  if (seed && ((seed.sess instanceof Map && seed.sess.has(ref)) || (seed.shelved instanceof Set && seed.shelved.has(ref)))) return true;
+  const row = view ? findRow(view, { agent, sessionId }) : null;
+  return !!(row && row.group);
+}
+
 // —— 两份组表 ——
 /**
  * 活动的组（总线）与完整列表（接口）并成页内用的一份。
@@ -146,6 +268,26 @@ export function mergeGroups(active, idle, prev, fresh = null) {
   }
   rest.sort((a, b) => num(b.lastAt) - num(a.lastAt));
   return { list: [...act, ...rest], live, kept };
+}
+
+/**
+ * 存进本机缓存（冷启动 / 重连时先画组块用）的一份组表：组的结构（目标、规划者、成员、已回报、调用结局）照存，
+ * 「此刻在干活」的那几项抹掉——成员的 live 是 working / background、规划者的 wake / waiting、counts.working。
+ * 缓存可能是几小时前的：照存的话，早就结束的会话会先画成在跑、计时从「刚刚」数起，新数据一到再变回去。
+ * 抹掉之后缓存态里没有在跑的行，在跑的等在跑表 / 总览来了再出现（只会从闲置变成运行，不会从运行闪回闲置）。
+ * list = 组表（总线 / 总览 / 完整列表的形状），max = 最多存几个。
+ */
+export function stillGroups(list, max = 100) {
+  return arr(list).filter((g) => g && g.id).slice(0, max).map((g) => ({
+    ...g,
+    ...(g.counts ? { counts: { ...g.counts, working: 0 } } : {}),
+    ...(g.planner ? { planner: { ...g.planner, wake: false, waiting: 0 } } : {}),
+    members: arr(g.members).map((m) => {
+      if (!m || (m.live !== 'working' && m.live !== 'background')) return m;
+      const { live, ...rest } = m;
+      return rest;
+    }),
+  }));
 }
 
 /**
@@ -329,9 +471,19 @@ export function blockPlan(view, gids, { agent = '', ids = [] } = {}) {
  *   本页有会话在组里的，块锚在侧栏里最靠前的那个文件夹里它最靠前的那条会话上；别的文件夹里同组的会话只摘行（hidden）、不再成块；
  *   没有的（只在活动时出现，top），只放进一个文件夹：路径包住组的工作目录且最长的那个，都包不住放第一个。
  */
-export function pagePlan(view, workspaces, { agent = '', folders = [] } = {}) {
+export function pagePlan(view, workspaces, { agent = '', folders = [], shelved = null, current = '' } = {}) {
   const list = arr(folders);
   const plans = list.map((f) => emptyPlan(spaceOfFolder(workspaces, agent, f)));
+  // 归档的组里的会话：协作空间里的文件夹直接摘掉（splitArchived）；这一页当前打开的那条留着，不然点进去侧栏里找不到它
+  if (shelved instanceof Set && shelved.size) {
+    list.forEach((f, i) => {
+      if (!plans[i].space) return;
+      for (const id of arr(f && f.ids)) {
+        const sid = String(id);
+        if (sid !== String(current || '') && shelved.has(`${agent}:${sid}`)) plans[i].hidden.add(sid);
+      }
+    });
+  }
   if (!view) return plans;
   const bySpace = new Map();
   plans.forEach((p, i) => { if (p.space) { if (!bySpace.has(p.space.key)) bySpace.set(p.space.key, []); bySpace.get(p.space.key).push(i); } });

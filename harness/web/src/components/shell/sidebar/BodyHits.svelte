@@ -28,7 +28,7 @@
 </script>
 
 <div class="sec">
-  <span>{t("正文里提到")}</span>
+  <span>{t("正文匹配")}</span>
   {#if bodyBusy && !bodyHits.length}<span class="sec-live"><Mark size={12} live /></span>{/if}
 </div>
 {#each bodyOnly as h (h.id)}
@@ -47,7 +47,7 @@
   </div>
 {:else}
   {#if !bodyBusy}
-    <p class="pempty">{bodyHits.length ? t("正文命中的对话都已经在上面了") : t("正文里也没有")}</p>
+    <p class="pempty">{bodyHits.length ? t("正文匹配的对话均已列于上方") : t("正文中无匹配结果")}</p>
   {/if}
 {/each}
 

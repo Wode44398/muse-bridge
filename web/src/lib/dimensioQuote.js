@@ -40,19 +40,19 @@ const notFound = (e) => e?.status === 404 && !!e.body && typeof e.body === 'obje
 /** (ref) → { title, turns: [{ role, text }] } */
 export async function dimensioQuoteTurns(ref) {
   const id = encodeURIComponent(String(ref?.id || ''));
-  if (!id) throw new Error(t('找不到这个对话'));
+  if (!id) throw new Error(t('未找到该对话'));
   try {
     const r = await api.get(`${HX}/api/sessions/${id}/quote-turns`);
     return { title: String(r?.title || ''), turns: Array.isArray(r?.turns) ? r.turns : [] };
   } catch (e) {
-    if (notFound(e)) throw new Error(t('找不到这个对话'));
+    if (notFound(e)) throw new Error(t('未找到该对话'));
     if (e?.status !== 404) throw e;
   }
   try {
     const rec = await api.get(`${HX}/api/sessions/${id}`);
     return { title: String(rec?.title || ''), turns: turnsOf(rec?.messages) };
   } catch (e) {
-    if (e?.status === 404) throw new Error(t('找不到这个对话'));
+    if (e?.status === 404) throw new Error(t('未找到该对话'));
     throw e;
   }
 }

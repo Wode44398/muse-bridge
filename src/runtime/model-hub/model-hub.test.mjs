@@ -61,7 +61,7 @@ test('注册表：建服务、Key 进密文不进 services.json、视图只给�
   assert.equal(R._hubKeyForTests(s.id, s.lines[0].id), 'k-a');
   assert.throws(() => R.createHubService(svcInput({ lines: [] })), /线路/);
   assert.throws(() => R.createHubService(svcInput({ baseUrl: 'ftp://x' })), /地址/);
-  assert.throws(() => R.createHubService(svcInput({ models: [] })), /型号/);
+  assert.throws(() => R.createHubService(svcInput({ models: [] })), /至少需要 1 个模型/);
 });
 
 test('发布：两个 agent 都拿到指向网关的服务；型号能力 = 用户填的 > 知识层', () => {

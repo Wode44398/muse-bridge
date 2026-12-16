@@ -59,7 +59,7 @@ export function createQuickChats(pc) {
     try {
       const r = await api.newQuickChat();
       const p = r && r.project;
-      if (!p || !p.id) throw new Error(t('服务器没有返回新的临时对话'));
+      if (!p || !p.id) throw new Error(t('服务器未返回新的临时对话'));
       // 旧的当前桶摘掉 current 标记、留在列表里；新桶补在末尾（[0] 仍是默认工作空间）
       pc.projects = [...pc.projects.filter((x) => x.id !== p.id).map((x) => (x.quick && x.current ? { ...x, current: false } : x)), { ...p, current: true }];
       pc.cacheProjects(pc.projects);
@@ -85,9 +85,9 @@ export function createQuickChats(pc) {
     if (!pid || quickBusy) return;
     quickBusy = true;
     try {
-      const r = await api.saveQuickChat(pid, t('存下的对话'), label);
+      const r = await api.saveQuickChat(pid, t('已保存的对话'), label);
       const p = r && r.project;
-      if (!p || !p.id) throw new Error(t('服务器未返回存好的工作空间'));
+      if (!p || !p.id) throw new Error(t('服务器未返回已保存的工作空间'));
       const q = r.quick && r.quick.id ? { ...r.quick, current: true } : null;
       const rest = pc.projects.filter((x) => x.id !== p.id && (!q || x.id !== q.id)).map((x) => (q && x.quick && x.current ? { ...x, current: false } : x));
       pc.projects = [...rest, p, ...(q ? [q] : [])];   // [0] 仍是默认工作空间

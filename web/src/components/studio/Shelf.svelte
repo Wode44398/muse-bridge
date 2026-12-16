@@ -266,8 +266,8 @@
 
   {#if pick && wide}
     <div class="sd-pickbar sd-shelf-x" role="status">
-      <span use:fadeOverflow>{t('选一张当{role}', { role: roleName(pick.role) })}</span>
-      <button class="sd-ib" aria-label={t('取消挑选')} onclick={endPick}>{@html icon('close')}</button>
+      <span use:fadeOverflow>{t('选择一张作为{role}', { role: roleName(pick.role) })}</span>
+      <button class="sd-ib" aria-label={t('取消选择')} onclick={endPick}>{@html icon('close')}</button>
     </div>
   {/if}
 
@@ -275,7 +275,7 @@
     {#if searching && wide}
       <label class="sd-shelf-q sd-shelf-x">
         {@html icon('search')}
-        <input bind:this={qEl} bind:value={studio.q} oninput={onQ} placeholder={t('搜提示词')}
+        <input bind:this={qEl} bind:value={studio.q} oninput={onQ} placeholder={t('搜索提示词')}
           onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); } }} />
         <button class="sd-ib" aria-label={t('关闭搜索')} onclick={closeSearch}>{@html icon('close')}</button>
       </label>
@@ -286,8 +286,8 @@
           {#if studio.assetsLoading}<Measure tone="live" />
           {:else if wide}
             {#if studio.assetsErr}<p>{studio.assetsErr}</p><button class="sd-shelf-retry" onclick={() => loadAssets(true)}>{t('重试')}</button>
-            {:else if studio.q}<p>{t('没有结果')}</p>
-            {:else}<p>{t('还没有作品')}</p>{/if}
+            {:else if studio.q}<p>{t('无结果')}</p>
+            {:else}<p>{t('暂无作品')}</p>{/if}
           {/if}
         </div>
       {/if}

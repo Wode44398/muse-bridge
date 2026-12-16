@@ -113,7 +113,7 @@ test('改设置：键与取值按设置表校验（整个不改）；收紧直�
   assert.equal(r.ok, true);
   assert.equal(askedAgain, false);
   assert.deepEqual(d.st.calls.at(-1)[2], { permission_mode: 'ask', away: true, effort: null });
-  assert.match(F.configureText(r, 'Fake 子会话「外家线」', { send: 'send_message' }), /^已把Fake 子会话「外家线」改成：权限模式 询问（ask）、离开模式 开、推理强度 默认。它下一轮开跑时生效（被你的 send_message 唤醒、或用户在那里发话时）。$/);
+  assert.match(F.configureText(r, 'Fake 子会话「外家线」', { send: 'send_message' }), /^已把Fake 子会话「外家线」改成：权限模式 询问（ask）、离开模式 开启、推理强度 默认。它下一轮开跑时生效（被你的 send_message 唤醒、或用户在那里发话时）。$/);
   // 没给 confirm（例如调用方没法问人）：放宽一律不做
   r = await F.configureSession(ctx, 'fakeag', KID, { settings: { permission_mode: 'full' } });
   assert.equal(r.code, 'declined');

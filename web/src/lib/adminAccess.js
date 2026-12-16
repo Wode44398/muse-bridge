@@ -16,23 +16,23 @@ export const saveAdminAccess = (patch) => api.post('/api/me/admin-access', patch
 export function accessItems() {
   return [
     { key: 'view', title: t('允许查看对话内容'), sub: t('Claude 与 Gemini 的对话正文、生成的媒体、定时任务的提示词和结果') },
-    { key: 'assist', title: t('允许代聊与代答'), sub: t('管理员可以在你的空间里代你发消息、替你回答提问和审批；代发的消息开头标着「【管理员代发】」。接着聊你自己的会话，还要你允许查看对话内容') },
-    { key: 'device', title: t('允许查看我的电脑'), sub: t('管理员可以对你登记的电脑截屏、读取系统信息或派发操作') },
+    { key: 'assist', title: t('允许代发消息与回答'), sub: t('管理员可在你的空间中代为发送消息、回答提问和处理审批，代发的消息以「【管理员代发】」开头。继续你本人的会话，还需开启「允许查看对话内容」。') },
+    { key: 'device', title: t('允许查看你的电脑'), sub: t('管理员可对你登记的电脑截屏、读取系统信息或执行操作。') },
   ];
 }
 
 /** 设置页顶部的公示文字。 */
-export const accessDisclosure = () => t('服主（管理员）默认只能看到你的会话标题、时间和用量。下面三项由你决定；管理员每次查看或代你操作，都会记在最下面。服主管理着这台服务器，技术上仍能读到服务器上的文件——这里约束的是控制台的默认行为。');
+export const accessDisclosure = () => t('默认情况下，服务器管理员仅能查看你的会话标题、时间与用量。以上三项由你决定，管理员的每次查看或代为操作都会记录在下方。管理员仍可在技术上读取服务器中的文件，此处设置仅约束控制台的默认行为。');
 
 // 访问记录的动作名（服务端也带了中文 label；这里按 action 再翻一次，界面切英文时用）
 const ACTION = () => ({
-  view_session: t('查看了你的一段 Claude 对话'),
-  view_media: t('查看了你生成的媒体'),
-  view_gemini: t('查看了你的一段 Gemini 对话'),
-  view_routines: t('查看了你的定时任务内容'),
-  chat: t('以管理员身份在你的空间里代发了一条消息'),
-  answer: t('替你回答了一个提问或审批'),
-  device: t('查看或操作了你的电脑'),
+  view_session: t('已查看你的 Claude 对话'),
+  view_media: t('已查看你生成的媒体'),
+  view_gemini: t('已查看你的 Gemini 对话'),
+  view_routines: t('已查看你的定时任务内容'),
+  chat: t('已在你的空间中代发消息'),
+  answer: t('已代为回答提问或处理审批'),
+  device: t('已查看或操作你的电脑'),
 });
 export function logLine(e) {
   const label = ACTION()[e.action] || e.label || e.action;
@@ -44,7 +44,7 @@ export function logLine(e) {
 /** 管理员刚做了什么（总线 admin.access 的 entry）→ 一句给成员看的提示。 */
 export function adminAccessNotice(entry) {
   if (!entry || !entry.action) return '';
-  return t('管理员刚刚{what}。可在设置 › 账户 › 管理员的访问记录里查看。', { what: ACTION()[entry.action] || entry.label || entry.action });
+  return t('管理员{what}。可在「设置 › 账户」中查看访问记录。', { what: ACTION()[entry.action] || entry.label || entry.action });
 }
 
 // 管理员每次查看 / 代操作，服务端经总线推 admin.access（只推给被看的那个成员）：当场弹一句提示——成员界面上的可见提示，

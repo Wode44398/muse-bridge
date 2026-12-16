@@ -29,7 +29,7 @@
     if (testing) return;
     const u = url.trim().replace(/\/+$/, "");
     if (!/^https?:\/\/.+/.test(u)) {
-      error = t("填完整地址，如 http://192.168.1.10:8799 或 bridge 隧道 https://…");
+      error = t("请输入完整地址，例如：http://192.168.1.10:8799 或 Bridge 隧道地址 https://…");
       return;
     }
     testing = true;
@@ -41,7 +41,7 @@
         // bridge 通道
         const r = await probe(`${u}/api/harness/api/info`, { Authorization: `Bearer ${tok}` });
         if (!r.ok) {
-          error = r.status === 401 ? t("令牌不对（bridge 401）") : r.status === 403 ? t("该账号无 harness 权限") : t("bridge 连不通（{status}）", { status: r.status });
+          error = r.status === 401 ? t("令牌无效（Bridge 401）") : r.status === 403 ? t("该账号无 dimensio 访问权限") : t("无法连接 Bridge（{status}）", { status: r.status });
           testing = false;
           return;
         }
@@ -52,8 +52,8 @@
         const r = await probe(`${u}/api/info`);
         if (!r.ok) {
           // 也许填的是 bridge 地址但没给令牌
-          if (r.status === 401) error = t("这像是 bridge 地址——请在下面填访问令牌");
-          else error = r.status === 0 ? t("连不上（网络不通）") : t("连不上（HTTP {status}）", { status: r.status });
+          if (r.status === 401) error = t("该地址可能是 Bridge 地址，请在下方填写访问令牌");
+          else error = r.status === 0 ? t("无法连接：网络不可达") : t("无法连接（HTTP {status}）", { status: r.status });
           testing = false;
           return;
         }
@@ -64,7 +64,7 @@
       haptic("medium");
       await boot();
     } catch (e: any) {
-      error = e?.name === "TimeoutError" ? t("连不上：超时") : t("连不上：{reason}", { reason: tr(String(e?.message ?? e)) });
+      error = e?.name === "TimeoutError" ? t("连接超时") : t("无法连接：{reason}", { reason: tr(String(e?.message ?? e)) });
     }
     testing = false;
   }
@@ -84,7 +84,7 @@
         mono
         bind:value={url}
         label={t("服务器地址")}
-        placeholder={t("http://192.168.1.10:8799 或 bridge 地址")}
+        placeholder={t("http://192.168.1.10:8799 或 Bridge 地址")}
         enterkeyhint="next"
         onkeydown={(e) => {
           if (!enterKey(e)) return;
@@ -99,7 +99,7 @@
         bind:value={token}
         bind:el={tokenEl}
         label={t("访问令牌")}
-        placeholder={t("访问令牌（走 bridge 时填）")}
+        placeholder={t("访问令牌（通过 Bridge 连接时填写）")}
         enterkeyhint="go"
         onkeydown={(e) => {
           if (!enterKey(e)) return;
@@ -114,9 +114,9 @@
     {/if}
 
     <div class="go" in:rise|global={{ y: 10, delay: 300 }}>
-      <Button variant="primary" size="lg" full loading={testing} onclick={connect}>{testing ? t("连接中…") : t("连接")}</Button>
+      <Button variant="primary" size="lg" full loading={testing} onclick={connect}>{testing ? t("正在连接…") : t("连接")}</Button>
     </div>
-    <p class="tip" in:rise|global={{ y: 10, delay: 360 }}>{t("直连填电脑地址；走 bridge（出门可用）填隧道地址 + 令牌，在家会自动切局域网。")}</p>
+    <p class="tip" in:rise|global={{ y: 10, delay: 360 }}>{t("直连时填写电脑地址；经 Bridge 连接时填写隧道地址与令牌，外网可用，在同一局域网内自动切换为局域网直连。")}</p>
   </div>
 </div>
 

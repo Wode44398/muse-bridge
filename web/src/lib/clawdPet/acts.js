@@ -7,7 +7,7 @@ import { rnd, irnd, clamp, range } from './util.js';
 
 export const ACTS = {};
 export const GROUPS = [
-  ['hello', () => t('打招呼')], ['mood', () => t('心情')], ['work', () => t('干活')], ['play', () => t('玩耍')],
+  ['hello', () => t('打招呼')], ['mood', () => t('心情')], ['work', () => t('工作')], ['play', () => t('玩耍')],
   ['rest', () => t('休息')], ['out', () => t('户外')], ['go', () => t('出行')],
 ];
 function def(id, label, group, thumb, run, extra) { ACTS[id] = Object.assign({ id, label, group, thumb, run }, extra || {}); }
@@ -46,12 +46,12 @@ def('wave', () => t('挥手'), 'hello', ['Waving', 7], function* (p, o = {}) {
 });
 def('look', () => t('张望'), 'hello', ['Looking', 9], once('Looking', { from: 6, to: 38 }));
 def('lookAround', () => t('左顾右盼'), 'hello', ['LookingAround', 9], cyc('LookingAround', { loop: [6, 15], exits: [15], outro: [26, 26], dur: [1600, 2500] }));
-def('point', () => t('指给你看'), 'hello', ['Pointing', 20], cyc('Pointing', { intro: [6, 18], loop: [19, 32], exits: [32], outro: [17, 15], quit: [15, 15], dur: [2300, 3500] }));
+def('point', () => t('指向'), 'hello', ['Pointing', 20], cyc('Pointing', { intro: [6, 18], loop: [19, 32], exits: [32], outro: [17, 15], quit: [15, 15], dur: [2300, 3500] }));
 def('heart', () => t('比心'), 'hello', ['Heart', 7], once('Heart', { sfx: { 6: 'pickup' } }));
 def('rose', () => t('送玫瑰'), 'hello', ['Rose', 15], once('Rose'), { side: 22 });
 /* ---- 心情 ---- */
 def('excited', () => t('兴奋'), 'mood', ['Excited', 5], cyc('Excited', { intro: [3, 4], loop: [5, 6], exits: [6], outro: [21, 22], dur: [1200, 1800] }));
-def('hop', () => t('跳一下'), 'mood', ['Jumping', 7], once('Jumping', { sfx: { 5: 'jump', 13: 'land' } }));
+def('hop', () => t('跳跃'), 'mood', ['Jumping', 7], once('Jumping', { sfx: { 5: 'jump', 13: 'land' } }));
 def('happyHop', () => t('开心跳'), 'mood', ['JumpingHappy', 8], once('JumpingHappy', { sfx: { 5: 'jump', 13: 'land' } }));
 def('confetti', () => t('撒彩带'), 'mood', ['Confetti', 7], once('Confetti', { sfx: { 6: 'confetti' } }));
 def('confettiHappy', () => t('开心撒彩带'), 'mood', ['ConfettiHappy', 12], once('ConfettiHappy', { sfx: { 6: 'confetti' } }));
@@ -137,7 +137,7 @@ def('rainbow', () => t('彩虹'), 'out', ['Rainbow', 30], once('Rainbow'));
 def('kite', () => t('放风筝'), 'out', ['Kite', 30], once('Kite'), { side: 25 });
 def('pool', () => t('泳池浮圈'), 'out', ['Pool', 0], costume('Pool', { loop: true, exits: [43], dur: [5000, 9000] }));
 /* ---- 出行 ---- */
-def('stroll', () => t('走两步'), 'go', ['Walking', 6], function* (p) { const x = p.pet._strollTarget(); if (x != null) yield* p.walk(x); else yield* ACTS.sway.run(p); });
+def('stroll', () => t('散步'), 'go', ['Walking', 6], function* (p) { const x = p.pet._strollTarget(); if (x != null) yield* p.walk(x); else yield* ACTS.sway.run(p); });
 def('crab', () => t('横着走'), 'go', ['CrabWalking', 6], function* (p) {
   const pet = p.pet, x = pet._strollTarget(), dir = x != null && x < pet.pos.x ? -1 : 1, n = x == null ? 16 : clamp(Math.round(Math.abs(x - pet.pos.x) / pet.u), 1, 40);
   let f = 4;

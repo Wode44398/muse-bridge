@@ -133,6 +133,24 @@ function lookupDir(ctx, agent, sid, sync) {
 function memberDir(ctx, m) {
   try { return (m && m.sid ? lookupDir(ctx, m.agent || 'claude', m.sid, false).dir : '') || ''; } catch { return ''; }
 }
+/**
+ * 工作目录整体挪了（collab/move.mjs）：这个账号记下的锚点目录交给 map(dir) → 新路径 | null（null = 不动），再作废索引。
+ * 这些目录平时「正常不会变」、没有过期机制（见 dirMemo 那段），挪目录时不改就会一直用旧值到重启。返回改了几条。
+ */
+export function rebaseGroupDirs(key, map) {
+  let n = 0;
+  try {
+    const m = dirMemo.get(key);
+    if (m && typeof map === 'function') {
+      for (const e of m.values()) {
+        const next = e.dir ? map(e.dir) : null;
+        if (next && next !== e.dir) { e.dir = next; n++; }
+      }
+    }
+  } catch {}
+  invalidateGroups(key);
+  return n;
+}
 /** 测试用：等旁路补算全部做完。 */
 export async function _drainDirs() {
   for (let i = 0; i < 1000 && deferred.size; i++) await new Promise((r) => setTimeout(r, 0));

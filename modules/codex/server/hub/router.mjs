@@ -64,7 +64,7 @@ async function handleResponses(req, res) {
     });
   } catch (e) {
     if (ac.signal.aborted) return;
-    return fail(res, 502, '模型中心连不上：' + String(e?.message || e));
+    return fail(res, 502, '无法连接模型中心：' + String(e?.message || e));
   }
   const out = { 'Content-Type': up.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-cache' };
   res.writeHead(up.status, out);

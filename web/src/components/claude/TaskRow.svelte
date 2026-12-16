@@ -81,7 +81,7 @@
     <!-- 单条停止（官方 Background tasks 卡右上角的 ⏹）：只有还在跑、且这一轮的控制通道还活着
          （父组件给了 onStop）才摆。停不成功由父组件出提示，不在这里吞。 -->
     {#if running && onStop}
-      <button type="button" class="tk-stop" aria-label={t('停止：{title}', { title })} title={t('停止这个任务')} onclick={onStop}>
+      <button type="button" class="tk-stop" aria-label={t('停止：{title}', { title })} title={t('停止此任务')} onclick={onStop}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7.5" y="7.5" width="9" height="9" rx="1.6"/></svg>
       </button>
     {/if}
@@ -96,7 +96,7 @@
       <span class="tk-row">
         {#if modelText || effortText}<span class="tk-model" title={modelTitle}>{#if modelText}<span class="t7">{modelText}</span>{/if}{#if modelText && effortText}<span class="tk-sep" aria-hidden="true">&nbsp;·&nbsp;</span>{/if}{#if effortText}<span class="tk-eff">{effortText}</span>{/if}</span>{/if}
         {#if tokens}<span><b class:t7={running}>{fmtCompact(tokens)}</b> tokens</span>{/if}
-        {#if rateV}<span class="tk-rate" title={t('平均输出速度（含首字前等待）')}><TokRate value={rateV} tone={running ? 'live' : 'plain'} /></span>{/if}
+        {#if rateV}<span class="tk-rate" title={t('平均输出速度（含首个 token 等待时间）')}><TokRate value={rateV} tone={running ? 'live' : 'plain'} /></span>{/if}
         {#if toolUses}<span><b class:t7={running}>{toolUses}</b> {toolUses === 1 ? 'tool use' : 'tool uses'}</span>{/if}
         {#if lastTool}<span class="trunc">{lastTool}</span>{/if}
         {#if kind === 'agent' && onTranscript}<button type="button" class="tk-link" aria-label={`View transcript for ${title}`} onclick={onTranscript}>View transcript</button>{/if}

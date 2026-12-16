@@ -6,7 +6,7 @@
   import DButton from '../kit/DButton.svelte';
   import DGroup from '../kit/DGroup.svelte';
   import { canCancel, canUpdate, currentSub, footText, harnessOf, jobLine, latestSub, latestValue, statusKind } from '../../lib/harnessVersion.svelte.js';
-  import { t } from '../../lib/i18n.js';
+  import { t, tc } from '../../lib/i18n.js';
 
   let { agent, highlight = false } = $props();
   const h = harnessOf(agent);
@@ -37,7 +37,7 @@
         <HarnessGlyph kind={statusKind(st, h.busy)} />
         <span class="hv-v">{latestValue(st)}</span>
         {#if canUpdate(st, h.busy)}<DButton size="sm" variant="primary" onclick={() => h.update()}>{t('更新到 {v}', { v: st.latest })}</DButton>{/if}
-        <DButton size="sm" disabled={!!h.busy} onclick={() => h.check()}>{h.busy === 'check' ? t('检查中…') : t('检查更新')}</DButton>
+        <DButton size="sm" disabled={!!h.busy} onclick={() => h.check()}>{h.busy === 'check' ? t('正在检查…') : t('检查更新')}</DButton>
       </span>
     </div>
     {#if job}
@@ -47,7 +47,7 @@
           {#if job.sub}<span class="cr-s" class:bad={job.kind === 'bad'}>{job.sub}</span>{/if}
         </span>
         <span class="cr-tr">
-          {#if canCancel(st, h.busy)}<DButton size="sm" onclick={() => h.cancel()}>{t('撤回')}</DButton>
+          {#if canCancel(st, h.busy)}<DButton size="sm" onclick={() => h.cancel()}>{tc('settings', '撤回')}</DButton>
           {:else}<HarnessGlyph kind={job.kind} />{/if}
         </span>
       </div>

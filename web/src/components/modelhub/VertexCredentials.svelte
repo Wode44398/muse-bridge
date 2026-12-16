@@ -47,8 +47,8 @@
     pickErr = '';
     let j;
     try { j = JSON.parse(String(text || '').replace(/^﻿/, '').trim()); } catch { pickErr = t('不是有效的 JSON'); return; }
-    if (j && (j.installed || j.web)) { pickErr = t('这是 OAuth 客户端 ID 文件，不是凭据：请下载服务账号密钥，或上传 gcloud 生成的 application_default_credentials.json'); return; }
-    if (!j || !j.type) { pickErr = t('认不出的凭据类型'); return; }
+    if (j && (j.installed || j.web)) { pickErr = t('此为 OAuth 客户端 ID 文件，不是凭据。请下载服务账号密钥，或上传 gcloud 生成的 application_default_credentials.json。'); return; }
+    if (!j || !j.type) { pickErr = t('无法识别的凭据类型'); return; }
     pending = { text, name, kind: j.type, account: j.client_email || '', projectHint: j.project_id || j.quota_project_id || '' };
     // 项目没填、或还是旧凭据带出来的那个：换成新凭据带的（换了个项目的服务账号时跟着走）
     if (pending.projectHint && !st?.locked?.project && (!project.trim() || project.trim() === (st?.creds?.projectHint || ''))) project = pending.projectHint;
@@ -57,7 +57,7 @@
   }
   async function readFile(f) {
     if (!f) return;
-    if (f.size > 200_000) { pickErr = t('文件太大，不像凭据 JSON'); return; }
+    if (f.size > 200_000) { pickErr = t('文件过大，不是有效的凭据 JSON'); return; }
     inspect(await f.text(), f.name);
   }
   function onDrop(e) {
@@ -80,7 +80,7 @@
     if (st.source === 'env') return 'GOOGLE_APPLICATION_CREDENTIALS';
     if (st.source === 'env-missing') return t('环境变量指向的文件不存在：{path}', { path: st.envFile });
     if (st.source === 'gcloud') return t('gcloud 登录');
-    return t('还没有凭据');
+    return t('暂无凭据');
   });
   const ready = $derived(!!st && st.source !== 'none' && st.source !== 'env-missing' && !!st.project);
   const dirty = $derived(!!st && (!!pending || clearKey || !!apiKey.trim()
@@ -112,7 +112,7 @@
     busy = '';
   }
   async function remove() {
-    if (busy || !(await uiConfirm(t('移除上传的凭据？之后 Vertex AI 会改用服务器上的其它凭据（如果有）。')))) return;
+    if (busy || !(await uiConfirm(t('移除上传的凭据？移除后，Vertex AI 将改用服务器上的其他凭据（如有）。')))) return;
     busy = 'remove'; err = ''; test = null;
     try { adopt(await api.post('/api/vertex/credentials', { credentials: null })); onchange(); }
     catch (e) { err = tr(e?.body?.error || e?.message) || t('失败'); }
@@ -147,7 +147,7 @@
             <button type="button" class="vxc-x" onclick={() => (pending = null)} aria-label={t('取消')}>×</button>
           </div>
         {:else if paste}
-          <textarea class="vxc-ta" rows="5" spellcheck="false" bind:value={pasteText} placeholder={t('把凭据 JSON 的全部内容粘贴到这里')}></textarea>
+          <textarea class="vxc-ta" rows="5" spellcheck="false" bind:value={pasteText} placeholder={t('粘贴凭据 JSON 的完整内容')}></textarea>
           <div class="vxc-row">
             <button type="button" class="vxc-btn" onclick={() => inspect(pasteText)} disabled={!pasteText.trim()}>{t('使用')}</button>
             <button type="button" class="vxc-btn ghost" onclick={() => { paste = false; pasteText = ''; pickErr = ''; }}>{t('取消')}</button>
@@ -165,14 +165,14 @@
 
       <label class="vxc-f">
         <span>{t('项目 ID')}</span>
-        <input type="text" bind:value={project} disabled={st.locked?.project} placeholder={t('如 my-project-123')} autocomplete="off" spellcheck="false" />
+        <input type="text" bind:value={project} disabled={st.locked?.project} placeholder={t('例如：my-project-123')} autocomplete="off" spellcheck="false" />
       </label>
       {#if st.locked?.project}<p class="vxc-n">{t('由服务器环境变量指定')}</p>{/if}
 
       <label class="vxc-f">
         <span>{t('Gemini API Key（可选）')}</span>
         <input type="password" bind:value={apiKey} disabled={st.locked?.apiKey || clearKey} autocomplete="off" spellcheck="false"
-               placeholder={st.apiKey?.set ? t('已设置 · 末尾 {tail}', { tail: st.apiKey.tail }) : t('部分模型与 2K/4K 图像要用')} />
+               placeholder={st.apiKey?.set ? t('已设置 · 尾号 {tail}', { tail: st.apiKey.tail }) : t('部分模型与 2K/4K 图像需要')} />
       </label>
       {#if st.locked?.apiKey}<p class="vxc-n">{t('由服务器环境变量指定')}</p>
       {:else if st.apiKey?.set}
@@ -203,7 +203,7 @@
         <div class="vxc-res">
           {#if test.vertex}
             <p class:ok={test.vertex.ok} class:err={!test.vertex.ok}>
-              {test.vertex.ok ? t('✓ Vertex 已连通 · {s} 秒', { s: secs(test.vertex.ms) }) : t('✗ Vertex：{reason}', { reason: tr(test.vertex.error) })}
+              {test.vertex.ok ? t('✓ Vertex 已连接 · {s} 秒', { s: secs(test.vertex.ms) }) : t('✗ Vertex：{reason}', { reason: tr(test.vertex.error) })}
             </p>
             {#if !test.vertex.ok && test.vertex.detail}<p class="vxc-det">{test.vertex.detail}</p>{/if}
           {/if}

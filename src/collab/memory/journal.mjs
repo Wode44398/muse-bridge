@@ -877,6 +877,16 @@ export function syncWatches(ctx) {
   } catch {}
 }
 
+/** 这个目录的监听状态整个撤掉（目录挪走了，collab/move.mjs 挪台账之前调）。撤了回 true。 */
+export function forgetDir(ctx, dir) {
+  try {
+    const st = states.get(idOf(ctx, path.resolve(dir)));
+    if (!st) return false;
+    stopState(st);
+    return true;
+  } catch { return false; }
+}
+
 function stopState(st) {
   states.delete(st.id);
   clearTimeout(st.timer);

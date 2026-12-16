@@ -85,7 +85,8 @@ export function putDraft(map, sid, text, atts, now = Date.now()) {
 
 // —— 会话列表缓存 ——
 // familyTitle：被派活开出来的会话的派活标题——有它的行，流里的 title 事件不去覆盖标题（store.svelte.js），缓存回放时也得带着
-const ROW_KEYS = ['sessionId', 'cwd', 'projectId', 'projectName', 'title', 'customTitle', 'familyTitle', 'updatedAt', 'updatedMs', 'hidden'];
+// collab：服务端挂的工作组标记（核心 collab/list-tags.mjs）——冷启动拿缓存先画侧栏时，协作空间里的组员第一帧就收进块（lib/collab/pages.svelte.js 的 seedSource）
+const ROW_KEYS = ['sessionId', 'cwd', 'projectId', 'projectName', 'title', 'customTitle', 'familyTitle', 'updatedAt', 'updatedMs', 'hidden', 'collab'];
 export function saveSessionsCache(rows, storage = ls()) {
   if (!storage) return;
   try {

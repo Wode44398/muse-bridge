@@ -641,7 +641,7 @@ export class AcpClient {
 
   async ensureStarted() {
     if (this.stoppedAfterCrashes) {
-      throw new Error('Antigravity 常驻进程连续异常退出已停止，请手动重启');
+      throw new Error('Antigravity 常驻进程连续异常退出，已停止运行，请手动重启');
     }
     if (this.ready && this.proc) return this.initInfo;
     if (this.starting) return this.starting;
@@ -1815,7 +1815,7 @@ export class AcpClient {
     const id = String(sessionId || '');
     if (!id) throw new Error('缺少 sessionId');
     if (this.turns.has(id)) {
-      throw Object.assign(new Error('该会话正在生成中，请直接挂载实时流'), { status: 409 });
+      throw Object.assign(new Error('该会话正在生成回复，请连接实时输出'), { status: 409 });
     }
     // 打开历史也算一次挂载：工具清单变了先在这里换进程（空闲时当场重启，下面的 ensureStarted 接着等它就绪）
     this.noteTooling(toolingSig);
@@ -1844,11 +1844,11 @@ export class AcpClient {
   async _loadWithReplayUnlocked(id, { cwd, fallbackCwd = '', forceCwd = false, mcpServers, systemPromptAppend, additionalDirectories, desiredConfig } = {}) {
     {
       if (this.turns.has(id)) {
-        throw Object.assign(new Error('该会话正在生成中，请直接挂载实时流'), { status: 409 });
+        throw Object.assign(new Error('该会话正在生成回复，请连接实时输出'), { status: 409 });
       }
       await this.ensureStarted();
       if (this.turns.has(id)) {
-        throw Object.assign(new Error('该会话正在生成中，请直接挂载实时流'), { status: 409 });
+        throw Object.assign(new Error('该会话正在生成回复，请连接实时输出'), { status: 409 });
       }
 
       const prevKnown = this.knownSessions.get(id);
@@ -1893,7 +1893,7 @@ export class AcpClient {
         } catch {}
         this.mountedSessions.delete(id);
         if (this.turns.has(id)) {
-          throw Object.assign(new Error('该会话正在生成中，请直接挂载实时流'), { status: 409 });
+          throw Object.assign(new Error('该会话正在生成回复，请连接实时输出'), { status: 409 });
         }
       }
 

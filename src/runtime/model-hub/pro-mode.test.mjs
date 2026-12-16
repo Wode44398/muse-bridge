@@ -1,13 +1,19 @@
 // 官方 OpenAI 的 Pro 推理模式：型号规则、目录派生、网关改道（假上游池，不联网）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { proCapable, proBaseOf, withProVariants, isOfficialOpenAI, withOfficialOpenAI, speedTiersOf, splitSpeed } from './pro-mode.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { proCapable, proBaseOf, withProVariants, isOfficialOpenAI, withOfficialOpenAI, speedTiersOf, splitSpeed, proVariantOf, proProbeCandidates, proGuess } from './pro-mode.mjs';
+import { setCatalogRoot, setCatalogDecorator, writeCatalog, readCatalog, mergeCatalog, patchCatalogPro } from './catalog.mjs';
+import { probeProMode } from './probe.mjs';
 
 test('能开 Pro 的型号：5.6 起带系列名的，快照与已是 -pro 的不算', () => {
   for (const id of ['gpt-6.2-astra', 'gpt-6.2-astra-healthcare', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-7-astra', 'gpt-10.1-sol']) assert.equal(proCapable(id), true, id);
   for (const id of ['gpt-5.5', 'gpt-5.4-pro', 'gpt-5', 'chat-latest', 'gpt-6.2-astra-2026-11-17', 'gpt-6.2-astra-pro', 'gpt-4o', 'o3', 'gpt-image-2',
     'gpt-6.3-astra', 'gpt-6.3-astra-healthcare']) assert.equal(proCapable(id), false, id);
-  assert.equal(proBaseOf('gpt-6.3-astra-pro'), '');   // 6.3 Astra 官方不支持 Pro：不派生、网关也不改写
+  assert.equal(proBaseOf('gpt-6.3-astra-pro'), 'gpt-6.3-astra', 'proBaseOf 只看名字形状；支不支持看探测 / proGuess');
+  assert.equal(proGuess('gpt-6.3-astra'), false, '没探过时 6.3 Astra 按已知结论猜不支持');
   assert.equal(proBaseOf('gpt-6.2-astra-pro'), 'gpt-6.2-astra');
   assert.equal(proBaseOf('gpt-6.2-astra-healthcare-pro'), 'gpt-6.2-astra-healthcare');
   assert.equal(proBaseOf('gpt-5.5-pro'), '', '5.5 的 -pro 是上游真型号（只走 Responses），不是派生的');
@@ -186,4 +192,68 @@ test('速度档：网关去掉后缀带上 service_tier；Ultrafast 的 Chat 翻
   assert.equal(calls[4].json.service_tier, 'priority', 'Codex 自己带的 priority 原样过');
   await h(req(RELAY, '/chat/completions', { model: 'gpt-6.2-astra@fast', messages: [] }));
   assert.equal(calls[5].json.model, 'gpt-6.2-astra@fast', '中转站上不认后缀');
+});
+
+// —— 自动探测（2026-12-15）——
+test('探测结论压过名字规则：探出支持就派生、探出不支持就不派生', () => {
+  assert.equal(proCapable('gpt-6.3-astra', { pro: { at: 1, ok: true } }), true, '官方以后给 6.3 开了 Pro');
+  assert.equal(proCapable('gpt-6.2-astra', { pro: { at: 1, ok: false } }), false);
+  assert.equal(proCapable('gpt-5.5', { pro: { at: 1, ok: true } }), false, '名字形状不对的不派生（5.5 的 -pro 是上游真型号）');
+  const src = [
+    { id: 'gpt-6.3-astra', kind: 'text', source: 'api', pro: { at: 1, ok: true } },
+    { id: 'gpt-6.2-sol', kind: 'text', source: 'api', pro: { at: 1, ok: false } },
+    { id: 'gpt-6.2-astra', kind: 'text', source: 'api' },
+  ];
+  assert.deepEqual(withProVariants(src).map((m) => m.id), ['gpt-6.3-astra', 'gpt-6.3-astra-pro', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.2-astra-pro']);
+  assert.deepEqual(proProbeCandidates([...withProVariants(src), { id: 'gpt-5.5', kind: 'text' }, { id: 'gpt-image-2', kind: 'image' }, { id: 'gpt-6.2-astra-2026-11-17', kind: 'text' }]).map((m) => m.id),
+    ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'], '派生的、快照、5.5、非文本不探');
+});
+
+test('探测请求与结论判读：param 区分支持 / 不支持，别的错误不下结论', async () => {
+  const real = globalThis.fetch;
+  const sent = [];
+  const reply = { 'gpt-6.3-astra': [400, 'reasoning.mode'], 'gpt-6.2-astra': [400, 'reasoning.effort'], 'gpt-6-luna': [200, ''], 'gpt-9-x': [404, ''], 'gpt-6.2-sol': [400, 'model'],
+    'gpt-6.1-terra': [429, '', 'credit_balance_exhausted'], 'gpt-6-sol': [429, '', 'rate_limit_exceeded'] };
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body);
+    sent.push({ url: String(url), b });
+    const [status, param, code = 'unsupported_value'] = reply[b.model];
+    return new Response(JSON.stringify(status === 200 ? { id: 'r' } : { error: { message: 'x', param: param || null, code } }), { status });
+  };
+  try {
+    const svc = { kind: 'openai', baseUrl: 'https://api.openai.com/v1', authStyle: 'bearer', headers: [] };
+    const line = { id: 'l1', baseUrl: '', enabled: true };
+    const got = {};
+    for (const id of Object.keys(reply)) got[id] = await probeProMode(svc, line, 'sk-test', id);
+    assert.deepEqual(got, { 'gpt-6.3-astra': false, 'gpt-6.2-astra': true, 'gpt-6-luna': true, 'gpt-9-x': null, 'gpt-6.2-sol': null,
+      'gpt-6.1-terra': true, 'gpt-6-sol': null }, '余额不足 = 参数校验已过；普通限流不下结论');
+    assert.match(sent[0].url, /\/responses$/);
+    assert.deepEqual(sent[0].b.reasoning, { mode: 'pro', effort: 'none' });
+    assert.equal(sent[0].b.max_output_tokens, 16);
+  } finally { globalThis.fetch = real; }
+});
+
+test('目录：探测结论落盘、重识别沿用、派生与网关照结论走', async () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'pro-probe-'));
+  setCatalogRoot(() => tmp);
+  setCatalogDecorator((_sid, models) => withProVariants(models));
+  try {
+    const sid = 'h-0000beef';
+    writeCatalog(sid, { models: [{ id: 'gpt-6.3-astra', kind: 'text' }, { id: 'gpt-6.2-astra', kind: 'text' }, { id: 'gpt-6.2-sol', kind: 'text' }] });
+    assert.deepEqual(readCatalog(sid).models.map((m) => m.id), ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-astra-pro', 'gpt-6.2-sol', 'gpt-6.2-sol-pro'], '没探过：按名字猜');
+    const flipped = patchCatalogPro(sid, [['gpt-6.3-astra', true], ['gpt-6.2-astra', true], ['gpt-6.2-sol', false], ['nope', true]], { at: 5, guess: proGuess });
+    assert.deepEqual(flipped, ['gpt-6.3-astra', 'gpt-6.2-sol'], '和原来认定的不同的才算变了');
+    assert.deepEqual(readCatalog(sid).models.map((m) => m.id), ['gpt-6.3-astra', 'gpt-6.3-astra-pro', 'gpt-6.2-astra', 'gpt-6.2-astra-pro', 'gpt-6.2-sol']);
+    mergeCatalog(sid, [{ id: 'gpt-6.3-astra', kind: 'text' }, { id: 'gpt-6.2-sol', kind: 'text' }, { id: 'gpt-7-astra', kind: 'text' }]);
+    const after = readCatalog(sid).models;
+    assert.deepEqual(after.find((m) => m.id === 'gpt-6.3-astra').pro, { at: 5, ok: true }, '重识别沿用旧结论');
+    assert.equal(after.find((m) => m.id === 'gpt-7-astra').pro, undefined);
+    const svc = { id: sid };
+    assert.equal(proVariantOf(svc, 'gpt-6.3-astra-pro'), 'gpt-6.3-astra', '探出支持：网关改写');
+    assert.equal(proVariantOf(svc, 'gpt-6.2-sol-pro'), '', '探出不支持：不改写，原样交给上游');
+    assert.equal(proVariantOf(svc, 'gpt-6.3-astra'), '');
+  } finally {
+    setCatalogDecorator(null); setCatalogRoot(() => '');
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

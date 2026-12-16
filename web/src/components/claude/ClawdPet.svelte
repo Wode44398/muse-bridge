@@ -63,7 +63,7 @@
     Promise.all([import('../../lib/clawdPet/engine.js'), import('../../visuals/modules/clawd-sprites.js')]).then(([E, S]) => {
       if (dead) return;
       p = new E.ClawdPet({
-        layer, scope, sprites: S.CLAWD_SPRITES, label: t('Clawd。点一下打招呼，长按或右键打开节目单，也可以把他拎走'),
+        layer, scope, sprites: S.CLAWD_SPRITES, label: t('Clawd：点击打招呼，长按或右键打开菜单，拖动可调整位置'),
         quiet: prefs.clawd.quiet, home: prefs.clawd.home, reduced: mq.matches,
         onMenu: () => { menuAt = p.bodyRect(); p.setMenuOpen(true); },
         onHome: (id) => { prefs.clawd.home = id; savePrefs(); },
@@ -108,11 +108,11 @@
       if (scene === 'blocked') {
         // 工具审批卡、安全栅门那张卡就停在他脚下，不用再说一遍；提问和计划的卡在对话里：
         // 你把对话翻上去、看不到它的时候，他头顶挂一句话，点了带回去
-        const say = why === 'perm' || why === 'paused' || inView ? '' : why === 'plan' ? t('等你批准') : t('等你回答');
-        p.setScene('blocked', say ? { say, go: t('去看看'), onTap: () => onReveal?.() } : null);
+        const say = why === 'perm' || why === 'paused' || inView ? '' : why === 'plan' ? t('计划待批准') : t('待回复');
+        p.setScene('blocked', say ? { say, go: t('查看'), onTap: () => onReveal?.() } : null);
       } else {
         p.setScene(scene);
-        if (scene === 'limit' && shown !== 'limit') p.say(t('额度用完了，{time} 恢复', { time: when(until) }), { ms: 5000 });
+        if (scene === 'limit' && shown !== 'limit') p.say(t('额度已用尽，将于 {time} 恢复', { time: when(until) }), { ms: 5000 });
       }
       shown = scene;
     });

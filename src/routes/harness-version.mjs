@@ -4,6 +4,7 @@
 //   POST /api/harness/<agent>/update   → 开始更新（多半是后台任务：取包、等空闲），回 { ok, status }
 //   POST /api/harness/<agent>/cancel   → 撤回还在等空闲的更新
 // agent：claude | codex | agy | dimensio；对应扩展没装 → 404。
+// /api/harness/* 其余路径是 dimensio 的反代；它靠 HARNESS_VERSION_PATH_RE（runtime/harness-version/common.mjs）放过这几条，加接口要同步改那条正则。
 import { harnessAvailable, harnessCancel, harnessCheck, harnessStatus, harnessUpdate, HARNESS_AGENTS } from '../runtime/harness-version/index.mjs';
 import { appendAudit } from '../runtime/audit-log.mjs';
 
@@ -19,7 +20,7 @@ export function registerHarnessVersionRoutes(router, { identify }) {
   const agentOf = (req, res, suffix = '') => {
     const m = new RegExp(`^/api/harness/([a-z]+)${suffix}$`).exec(new URL(req.url, 'http://x').pathname);
     const agent = m && m[1];
-    if (!agent || !HARNESS_AGENTS.includes(agent) || !harnessAvailable(agent)) { json(res, 404, { ok: false, error: '没有这个运行组件' }); return null; }
+    if (!agent || !HARNESS_AGENTS.includes(agent) || !harnessAvailable(agent)) { json(res, 404, { ok: false, error: '未找到该运行组件' }); return null; }
     return agent;
   };
   for (const agent of HARNESS_AGENTS) {

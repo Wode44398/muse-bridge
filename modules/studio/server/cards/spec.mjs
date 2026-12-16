@@ -216,7 +216,7 @@ export function genericCard(dialect, kind, { async = kind === 'video' || kind ==
     if (has.has('background')) params.push(P.enum('background', '背景', BG_OPTS.map((o) => ({ ...o })), { group: 'advanced', default: '' }));
   }
   if (kind === 'video') {
-    params.push(P.enum('aspectRatio', '比例', opts([{ value: 'auto', label: '自动' }, { value: '16:9', label: '16:9 横' }, { value: '9:16', label: '9:16 竖' }]), { default: 'auto' }));
+    params.push(P.enum('aspectRatio', '比例', opts([{ value: 'auto', label: '自动' }, { value: '16:9', label: '16:9 横屏' }, { value: '9:16', label: '9:16 竖屏' }]), { default: 'auto' }));
     params.push(P.num('durationSeconds', '时长（秒）', 1, 60, { group: 'basic', step: 1, integer: true }));
     if (has.has('resolution')) params.push(P.enum('resolution', '分辨率', [{ ...DEF }, ...opts(['480p', '720p', '1080p'])], { default: '', format: 'resolution' }));
   }

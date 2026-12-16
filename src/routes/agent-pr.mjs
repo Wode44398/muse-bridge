@@ -58,7 +58,7 @@ export function registerAgentPrRoutes(router) {
       // 成员实例：没有 PR 功能（同 Claude）；只读的两样照常回「不可用」，别的拒
       if (op === 'view' || op === 'status') return json(res, 200, { ok: true, result: op === 'status' ? statusPayload({ available: false }) : undefined, view: { available: false, reason: 'host_only' } });
       if (op === 'human' || op === 'forget' || op === 'reported') return json(res, 200, { ok: true, result: null });
-      return json(res, 403, { error: '拉取请求功能只对这台电脑的主人开放', code: 'host_only' });
+      return json(res, 403, { error: '拉取请求功能仅对服务器所有者开放', code: 'host_only' });
     }
     noteAgentSession(ctx, sid, { cwd: typeof b.cwd === 'string' ? b.cwd : '', prefs: b.prefs });
     try {

@@ -171,7 +171,7 @@ export function setBoard(ctx, input = {}) {
     r.board.updatedAt = now;
     r.board.updatedBy = byRef;
   }, create);
-  if (!next) throw fail(500, '看板没能保存');
+  if (!next) throw fail(500, '看板保存失败');
   const full = boardOf(ctx, id);
   return { ok: true, group: id, created, board: full ? full.board : next.board };
 }
@@ -202,7 +202,7 @@ export async function verifySessionCaller(ctx, by, { timeoutMs = 5000 } = {}) {
 // —— 规划者的看板摘要块 ——
 
 const STATE_TXT = {
-  working: '在跑', background: '本体停了、后台还在跑',
+  working: '运行中', background: '本体停了、后台还在跑',
 };
 // 一个组员此刻算哪一档。forced = 这一包里正带着它的汇报（{ status }）：不管在跑表、调用记录此刻更新到没有，
 // 一律按汇报的结局算（汇报在成员那一轮收尾的钩子里送出，那时调用还没结案、驱动的在跑表也常常还没摘掉它）
@@ -219,7 +219,7 @@ function memberState(m, forced) {
   return 'none';
 }
 const STATE_LINE = {
-  working: STATE_TXT.working, background: STATE_TXT.background, gone: '会话已经不在了', reported: '已回报', failed: '出错', stopped: '被停下',
+  working: STATE_TXT.working, background: STATE_TXT.background, gone: '会话已经不在了', reported: '已回报', failed: '失败', stopped: '被停下',
   held: '被连续自动续的上限扣着，等用户在那边发话', pending: '还没回报', none: '没有调用记录',
 };
 function memberLine(m, state) {

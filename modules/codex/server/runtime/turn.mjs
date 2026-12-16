@@ -544,7 +544,7 @@ export class CodexAppServer extends AppServerClient {
         if (turn.turnId) {
           this._requestRaw('turn/interrupt', { threadId: foundId, turnId: turn.turnId }, 10_000).catch(() => {});
         }
-        turn.finish('timed_out', 'Codex 超时（' + Math.round(timeoutMs / 1000) + 's）');
+        turn.finish('timed_out', 'Codex 超时（' + Math.round(timeoutMs / 1000) + ' 秒）');
       }, timeoutMs);
       turn.killTimer.unref?.();
     }

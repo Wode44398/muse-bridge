@@ -15,14 +15,14 @@ export const COLLAB_PREFS: CollabPref[] = [
     label: "dimensio 发起新会话",
     desc: "你提了与当前任务无关的事、或 dimensio 发现值得另开一个会话的活时怎么办",
     options: [
-      { value: "ask", label: "先问我" },
-      { value: "direct", label: "直接开始" },
-      { value: "onRequest", label: "只在我要求时" },
+      { value: "ask", label: "先询问" },
+      { value: "direct", label: "立即开始" },
+      { value: "onRequest", label: "仅在明确要求时" },
     ],
     en: {
       label: "When dimensio starts new sessions",
       desc: "What happens when you bring up something unrelated to the current task, or dimensio spots work worth its own session",
-      options: { ask: "Ask me", direct: "Start right away", onRequest: "Only when I ask" },
+      options: { ask: "Ask first", direct: "Start right away", onRequest: "Only on request" },
     },
   },
   // 对标 bridge Claude 的 crossSessionInbound：不在这里长出来的那一方——bridge 里的 Claude 会话——发来的消息与派来的任务。
@@ -32,10 +32,10 @@ export const COLLAB_PREFS: CollabPref[] = [
     type: "enum",
     default: "accept",
     group: "collab",
-    label: "其它会话发来的消息",
+    label: "其他会话发来的消息",
     desc: "bridge 里的 Claude 会话发给 dimensio 会话的消息、派来的任务（dimensio 自己的父子会话之间不受影响）",
     options: [
-      { value: "accept", label: "直接接收" },
+      { value: "accept", label: "立即接收" },
       { value: "hold", label: "先存着，等我在那个会话里发话时一起带上" },
       { value: "refuse", label: "拒收" },
     ],
@@ -53,7 +53,7 @@ export const COLLAB_PREFS: CollabPref[] = [
     min: 1,
     max: 20,
     group: "collab",
-    label: "会话之间连续自动续的上限",
+    label: "会话间自动续跑轮次上限",
     desc: "会话之间连续互相唤醒达到这个轮数、其间没有用户发话时先暂停；积压的消息在你下次于该会话发话时一并送达",
     en: {
       label: "Limit on automatic back-and-forth between sessions",

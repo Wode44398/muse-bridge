@@ -72,10 +72,10 @@ export function dropCreds(sid, lids = null) {
 /** 给界面看的账号状态（不带令牌）。 */
 export function accountView(line, cred) {
   const base = { lineId: line.id, label: line.label, enabled: line.enabled !== false };
-  if (!cred) return { ...base, email: '', status: 'missing', statusText: '这个账号的登录凭据不见了，请重新登录', expiresAt: 0, refreshedAt: 0 };
+  if (!cred) return { ...base, email: '', status: 'missing', statusText: '此账号的登录凭据缺失，请重新登录', expiresAt: 0, refreshedAt: 0 };
   const status = cred.needsLogin ? 'relogin' : cred.planOk === false ? 'no_plan' : 'ok';
   const statusText = status === 'relogin' ? cred.needsLoginWhy || '登录已失效，请重新登录'
-    : status === 'no_plan' ? '这个账号没有授权使用 ChatGPT 套餐额度，请重新登录并同意'
+    : status === 'no_plan' ? '此账号未授权使用 ChatGPT 套餐额度，请重新登录并授权'
       : '';
   return { ...base, email: cred.email || '', status, statusText, expiresAt: cred.expiresAt || 0, refreshedAt: cred.refreshedAt || cred.savedAt || 0 };
 }

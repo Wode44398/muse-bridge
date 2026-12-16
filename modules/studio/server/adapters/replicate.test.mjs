@@ -271,7 +271,7 @@ test('素材：卡上写死字段名（flux-2-pro → input_images 数组）；�
   });
   await withFetch(ok, async (calls) => {
     // 文本卡（flux-schnell）给了改图素材：报错，不许悄悄丢掉
-    await assert.rejects(replicateAdapter.run(imgReq({ inputs: [{ role: 'edit', data: PNG, mime: 'image/png' }] }), provider(), ctx), /不收「改图」素材/);
+    await assert.rejects(replicateAdapter.run(imgReq({ inputs: [{ role: 'edit', data: PNG, mime: 'image/png' }] }), provider(), ctx), /不支持「改图」素材/);
     assert.equal(calls.length, 0);
     // 文本卡 + 续改链：续改链的图只给能改图的卡，这里按普通文生图走
     await replicateAdapter.run(imgReq({ inputs: [], thread: { turns: [{ userText: '上一句', data: PNG, mime: 'image/png' }] } }), provider(), ctx);
@@ -322,11 +322,11 @@ test('test()：只调 GET /account（零成本，不生成）；401 / 403 → �
   });
   for (const status of [401, 403]) {
     await withFetch(() => json({ detail: 'Invalid token.' }, status), async () => {
-      await assert.rejects(replicateAdapter.test(provider(), { secret: { key: 'bad' } }), (e) => e.status === status && /API Key 无效/.test(e.message));
+      await assert.rejects(replicateAdapter.test(provider(), { secret: { key: 'bad' } }), (e) => e.status === status && /Key 可能无效/.test(e.message));
     });
   }
   await withFetch(() => { throw new Error('不该发请求'); }, async (calls) => {
-    await assert.rejects(replicateAdapter.test(provider(), { secret: {} }), /还没填 API Key/);
+    await assert.rejects(replicateAdapter.test(provider(), { secret: {} }), /尚未(?:配置|填写) API Key/);
     assert.equal(calls.length, 0);
   });
 });

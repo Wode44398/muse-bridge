@@ -281,7 +281,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     // 动开机自启是改那台机器的常驻配置。重启类动作会自己回来，照常放行——经快速隧道临时地址连着的除外（svcSelfCut）。
     if (SELF_CUT_ACTIONS.has(body.action) && !localAdmin(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: '远程管理不能执行会切断自己连接的操作（停止服务 / 停止隧道 / 安装或移除开机自启），请在这台电脑上操作' }));
+      res.end(JSON.stringify({ error: '远程管理无法执行会中断自身连接的操作（停止服务、停止隧道、安装或移除开机自启），请在服务器本机上操作' }));
       return;
     }
     if ((body.action === 'restart-server' || body.action === 'restart-both') && svcSelfCut(req, res)) return;
@@ -306,7 +306,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
   };
   const paReply = (res, r) => {
     const pa = publicAccess();
-    const st = pa ? pa.status() : { mode: 'off', status: 'stopped', url: '', lastProbe: { ...NO_PROBE }, cloudflared: { available: false, version: '', path: '', downloading: false }, log: [], hint: '服务端还没准备好，稍后再试。', available: false };
+    const st = pa ? pa.status() : { mode: 'off', status: 'stopped', url: '', lastProbe: { ...NO_PROBE }, cloudflared: { available: false, version: '', path: '', downloading: false }, log: [], hint: '服务端尚未就绪，请稍后重试。', available: false };
     res.writeHead(r && r.error ? 400 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(r && r.error ? { ...st, error: r.error } : st));
   };
@@ -320,14 +320,14 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     const cut = paSelfCut(req, b);
     if (cut) { res.writeHead(409, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: cut })); return; }
     const pa = publicAccess();
-    paReply(res, pa ? await pa.apply(b) : { error: '服务端还没准备好，稍后再试' });
+    paReply(res, pa ? await pa.apply(b) : { error: '服务端尚未就绪，请稍后重试' });
   });
   router.on('POST', '/api/admin/public-access/restart', async (req, res) => {
     if (!gate(req, res)) return;
     const cut = paSelfCut(req, {}, true);
     if (cut) { res.writeHead(409, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: cut })); return; }
     const pa = publicAccess();
-    paReply(res, pa ? await pa.restart() : { error: '服务端还没准备好，稍后再试' });
+    paReply(res, pa ? await pa.restart() : { error: '服务端尚未就绪，请稍后重试' });
   });
 
   // ---- Multi-user management（同上面的闸：remoteAdmin 关时只在本机，开着时管理员远程可用）。
@@ -348,7 +348,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
   router.on('POST', '/api/admin/invite', async (req, res) => {
     if (!gate(req, res)) return;
     // 多用户关着（features.multiUser=false）没有注册入口，发邀请码没有意义。
-    if (!FEATURES.multiUser) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '这台主机没开多用户，不能注册；要给程序用的账号请直接「新建服务账号」' })); return; }
+    if (!FEATURES.multiUser) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '此服务器未启用多用户，无法注册；如需供程序使用的账号，请使用「新建服务账号」' })); return; }
     let b = {}; try { b = JSON.parse(await readBody(req)); } catch {}
     const tier = users.normTier(b && b.tier); // 'pro' = 完全信任（有命令行，等同管理员）| 'user' = 普通（没有命令行）
     // 场景二默认只发普通档：完全信任的码要 ack:true（管理员看过「等同管理员」的说明并确认）。
@@ -507,7 +507,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
       try { const st = statSync(f); mtime = st.mtimeMs; size = st.size; } catch {}
       return { id: d.name.slice(0, -6), file: f, mtime, size };
     }).sort((a, b) => b.mtime - a.mtime).slice(0, 40);
-    const sessions = await Promise.all(files.map(async (f) => ({ id: f.id, mtime: f.mtime, size: f.size, title: trimTitle(await readSessionTitle(f.file)) || '(无标题)' })));
+    const sessions = await Promise.all(files.map(async (f) => ({ id: f.id, mtime: f.mtime, size: f.size, title: trimTitle(await readSessionTitle(f.file)) || '无标题' })));
     audit(req, 'user/view', { target: userKey(name), meta: { what: 'sessions' } });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ user: name, sessions }));
@@ -641,12 +641,12 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     // actor = 主机身份、scope = 被代的这个人（开源路线 C1）：数据照旧落他的目录、记他的账，「是谁发的」留在 ctx.actor。
     const ctx = contextFor({ ...who, actor: HOST_OWNER });
     const raw = String(b.message || '').trim();
-    if (!raw) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '消息是空的' })); return; }
+    if (!raw) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '消息内容为空' })); return; }
     const message = PROXY_PREFIX + raw;
     const sessionId = b.sessionId ? String(b.sessionId) : undefined;
     // 代聊也守这个人的 agent 名单：代他用一个他本来用不了的 agent，会话就落进他目录里了。
     if (!ctx.allowClaude) {
-      res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '该用户没有这个 agent 的权限，或它未启用' })); return;
+      res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '该用户无权使用此 agent，或该 agent 未启用' })); return;
     }
     // 接着代聊一段已有的对话：回复带着那段对话的上下文流回控制台，等于读了它——还要成员允许「查看」。
     // 例外是从头到尾都是管理员代发的会话（管理员自己代聊开的，成员没在里面说过话）：只开「协助」也能接着聊。

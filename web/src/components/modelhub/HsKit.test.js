@@ -222,10 +222,10 @@ test('advProblem：范围、Claude 的 4096、输出不大于窗口、档位、�
   assert.match(advProblem({ ...d, ctx: 2048 }, { toClaude: true }), /4096/);
   assert.equal(advProblem({ ...d, ctx: 2048 }, { toClaude: false }), '');
   assert.match(advProblem({ ...d, ctx: 2048 }, { toAgy: true }), /Antigravity/);
-  assert.match(advProblem({ ...d, ctx: 8000, out: 9000 }), /不能大于/);
+  assert.match(advProblem({ ...d, ctx: 8000, out: 9000 }), /不得超过/);
   assert.match(advProblem({ ...d, params: { ...d.params, extraBody: '[1]' } }), /JSON 对象/);
-  assert.match(advProblem({ ...d, params: { ...d.params, extraBody: '{' } }), /合法 JSON/);
-  assert.match(advProblem({ ...d, thinkMode: 'custom', think: { ...d.think, thinking: 'effort', efforts: [] } }), /至少要有一个档位/);
+  assert.match(advProblem({ ...d, params: { ...d.params, extraBody: '{' } }), /不是有效的 JSON/);
+  assert.match(advProblem({ ...d, thinkMode: 'custom', think: { ...d.think, thinking: 'effort', efforts: [] } }), /请至少添加一个档位/);
   assert.equal(advProblem({ ...d, thinkMode: 'custom', think: { ...d.think, thinking: 'effort', efforts: [{ id: 'x' }] } }, { tierProblem: () => '坏档位' }), '坏档位');
 });
 
@@ -240,8 +240,8 @@ test('svcAdv：兼容项三态、超时留空 = 600、重试留空 = 自动；�
   assert.equal(svcAdvPayload(d).retries, 3);
   assert.equal(svcAdvPayload(d).timeoutSec, 120);
   assert.equal(svcAdvProblem(d), '');
-  assert.match(svcAdvProblem({ ...d, headers: [{ name: 'Authorization', value: 'x' }] }), /bridge 自己管/);
-  assert.match(svcAdvProblem({ ...d, headers: [{ name: 'bad name', value: 'x' }] }), /不合法/);
+  assert.match(svcAdvProblem({ ...d, headers: [{ name: 'Authorization', value: 'x' }] }), /由 Bridge 管理，不可自定义/);
+  assert.match(svcAdvProblem({ ...d, headers: [{ name: 'bad name', value: 'x' }] }), /请求头名称「bad name」无效/);
   assert.match(svcAdvProblem({ ...d, headers: [{ name: 'X-A', value: '' }, { name: 'x-a', value: '' }] }), /重复/);
   assert.match(svcAdvProblem({ ...d, retries: 9 }), /0–5/);
   assert.equal(svcAdvProblem({ ...d, headers: [{ name: ' ', value: '' }] }), '', '空行不算');

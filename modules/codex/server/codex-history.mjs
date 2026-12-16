@@ -73,7 +73,7 @@ export function listConversations(dir = HIST) {
       const st = statSync(f);
       out.push({
         id: j.id || n.slice(0, -5),
-        title: j.title || '(无标题)',
+        title: j.title || '无标题',
         mtime: st.mtimeMs,
         projectId: j.projectId || null,
         projectName: j.projectName || '',

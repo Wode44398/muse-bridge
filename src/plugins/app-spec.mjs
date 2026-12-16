@@ -49,7 +49,7 @@ const relPath = (v) => (typeof v === 'string' ? v.trim().replace(/\\/g, '/') : '
 
 // 图标路径：格式对、不越界；有 dir 时文件要在、≤ 200 KB。不合格回原因，合格回 null。
 function iconProblem(p, dir) {
-  if (!ICON_PATH_RE.test(p) || p.includes('..')) return `图标「${p}」要是插件 web/ 下的 svg / png / webp`;
+  if (!ICON_PATH_RE.test(p) || p.includes('..')) return `图标「${p}」必须是插件 web/ 目录下的 SVG、PNG 或 WebP 文件`;
   if (!dir) return null;
   let st = null;
   try { st = statSync(path.join(dir, ...p.split('/'))); } catch {}
@@ -62,7 +62,7 @@ function normIcon(raw, dir, warn, label) {
   if (raw == null || raw === '') return FALLBACK_ICON;
   if (typeof raw === 'string' && !raw.includes('/')) {
     if (ICON_NAME_RE.test(raw)) return { name: raw };
-    warn.push(`${label}的图标名「${raw}」不对（内置图标名只用小写字母、数字、连字符），用了默认图标`);
+    warn.push(`${label}的图标名「${raw}」无效（内置图标名仅可包含小写字母、数字和连字符），已改用默认图标`);
     return FALLBACK_ICON;
   }
   if (raw && typeof raw === 'object' && !Array.isArray(raw) && raw.light == null && raw.dark == null && typeof raw.name === 'string') {
@@ -70,27 +70,27 @@ function normIcon(raw, dir, warn, label) {
   }
   // 路径：字符串 = 深浅共用；{ light, dark } 只给一个也两边共用
   const pair = typeof raw === 'string' ? { light: raw, dark: raw } : raw && typeof raw === 'object' && !Array.isArray(raw) ? { light: raw.light, dark: raw.dark } : null;
-  if (!pair) { warn.push(`${label}的图标写法不认识，用了默认图标`); return FALLBACK_ICON; }
+  if (!pair) { warn.push(`${label}的图标格式无法识别，已改用默认图标`); return FALLBACK_ICON; }
   let light = relPath(pair.light);
   let dark = relPath(pair.dark);
-  if (!light && !dark) { warn.push(`${label}的图标没给路径，用了默认图标`); return FALLBACK_ICON; }
+  if (!light && !dark) { warn.push(`${label}的图标未提供路径，已改用默认图标`); return FALLBACK_ICON; }
   if (!light) light = dark;
   if (!dark) dark = light;
   const why = iconProblem(light, dir) || (dark !== light ? iconProblem(dark, dir) : null);
-  if (why) { warn.push(`${label}的${why}，用了默认图标`); return FALLBACK_ICON; }
+  if (why) { warn.push(`${label}的${why}，已改用默认图标`); return FALLBACK_ICON; }
   return { light, dark };
 }
 
 export function normApp(raw, { dir = null, allowView = false } = {}) {
   const warn = [];
   const bad = (fatal) => ({ app: null, fatal, warn });
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return bad('应用声明要是一个对象');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return bad('应用声明必须是对象');
   const id = typeof raw.id === 'string' ? raw.id : '';
-  if (!APP_ID_RE.test(id)) return bad(`应用 id「${raw.id ?? ''}」不对（小写字母开头，只用小写字母、数字、连字符，≤32 字）`);
+  if (!APP_ID_RE.test(id)) return bad(`应用 id「${raw.id ?? ''}」无效（需以小写字母开头，仅含小写字母、数字和连字符，最多 32 个字符）`);
   const label = `应用「${id}」`;
   const title = oneLine(raw.title);
   if (!title || chars(title) > TITLE_MAX) return bad(`${label}的标题要 1～${TITLE_MAX} 字`);
-  if (isReservedTitle(title)) return bad(`${label}的标题「${title}」和 bridge 自带的入口重名，换一个`);
+  if (isReservedTitle(title)) return bad(`${label}的标题「${title}」与 Bridge 内置入口重名，请更换标题`);
   // 声明式（view）：只有 ctx.ui.app 能登记；page 与 view 只给一个
   const isView = raw.view != null;
   if (isView) {
@@ -115,7 +115,7 @@ export function normApp(raw, { dir = null, allowView = false } = {}) {
   const page = isView ? '' : relPath(raw.page);
   if (!isView && (!PAGE_RE.test(page) || page.includes('..'))) return bad(`${label}的 page 要是插件 web/ 下的页面（如 web/app.html）${allowView ? '，或者给 view 函数做声明式应用' : ''}`);
   let titleEn = oneLine(raw.titleEn);
-  if (titleEn && isReservedTitle(titleEn)) { warn.push(`${label}的英文标题「${titleEn}」和 bridge 自带的入口重名，英文界面改用中文标题`); titleEn = ''; }
+  if (titleEn && isReservedTitle(titleEn)) { warn.push(`${label}的英文标题「${titleEn}」与 Bridge 内置入口重名，英文界面已改用中文标题`); titleEn = ''; }
   if (chars(titleEn) > TITLE_EN_MAX) titleEn = [...titleEn].slice(0, TITLE_EN_MAX).join('');
   if (raw.who != null && raw.who !== 'host' && raw.who !== 'members') warn.push(`${label}的 who 只能是 host / members，按 host 处理`);
   const order = Number(raw.order);
@@ -143,9 +143,9 @@ export function normApps(list, { dir = null, lint = null } = {}) {
   for (const raw of list) {
     const r = normApp(raw, { dir });
     for (const w of r.warn) note(w);
-    if (!r.app) { note(r.fatal + '，这个应用没登记'); continue; }
-    if (seen.has(r.app.id)) { note(`应用 id「${r.app.id}」重复，后面那个没登记`); continue; }
-    if (out.length >= MAX_APPS) { note(`一个插件最多 ${MAX_APPS} 个应用，「${r.app.id}」没登记`); continue; }
+    if (!r.app) { note(r.fatal + '，该应用未注册'); continue; }
+    if (seen.has(r.app.id)) { note(`应用 id「${r.app.id}」重复，后一个未注册`); continue; }
+    if (out.length >= MAX_APPS) { note(`每个插件最多 ${MAX_APPS} 个应用，「${r.app.id}」未注册`); continue; }
     seen.add(r.app.id);
     out.push(r.app);
   }

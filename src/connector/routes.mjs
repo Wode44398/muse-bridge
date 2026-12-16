@@ -57,7 +57,7 @@ export function registerConnectorRoutes(router, { identify }) {
 
   router.on('POST', '/api/connector/settings', async (req, res) => {
     const ctx = requireCtx(identify, req, res); if (!ctx) return;
-    if (ctx.kind !== 'admin') return json(res, 403, { error: '只有服务器主机能改连接器设置' });
+    if (ctx.kind !== 'admin') return json(res, 403, { error: '仅服务器主机可修改连接器设置' });
     const b = await body(req);
     if (!b) return json(res, 400, { error: 'bad json' });
     try {
@@ -72,7 +72,7 @@ export function registerConnectorRoutes(router, { identify }) {
     const b = await body(req);
     const id = String(b?.id || '');
     const g = getGrant(id);
-    if (!g || (ctx.kind !== 'admin' && g.owner !== ctx.key)) return json(res, 404, { error: '没有这条授权' });
+    if (!g || (ctx.kind !== 'admin' && g.owner !== ctx.key)) return json(res, 404, { error: '未找到该授权' });
     revokeGrant(id);
     closeWindowsOf(id);
     busPublish(ctx.key, { type: 'connector.grants' });
@@ -86,9 +86,9 @@ export function registerConnectorRoutes(router, { identify }) {
     const b = await body(req);
     if (!b) return json(res, 400, { error: 'bad json' });
     const name = String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-    if (!name) return json(res, 400, { error: '给客户端起个名字' });
+    if (!name) return json(res, 400, { error: '请输入客户端名称' });
     const uri = String(b.redirectUri || '').trim();
-    if (uri && !redirectUriAllowed(uri)) return json(res, 400, { error: '跳回地址不被接受：要 https、本机回环的 http，或应用的私有协议，且不带 #' });
+    if (uri && !redirectUriAllowed(uri)) return json(res, 400, { error: '返回地址无效：需为 https、本机回环 http 或应用自定义协议，且不含 #' });
     try {
       const r = createManualClient({ owner: ctx.key, name, redirectUris: uri ? [uri] : [], secret: b.secret === true });
       busPublish(ctx.key, { type: 'connector.grants' });
@@ -100,7 +100,7 @@ export function registerConnectorRoutes(router, { identify }) {
     const ctx = requireCtx(identify, req, res); if (!ctx) return;
     const b = await body(req);
     const r = deleteManualClient(String(b?.id || ''), ctx.kind === 'admin' ? '' : ctx.key);
-    if (!r) return json(res, 404, { error: '没有这个客户端' });
+    if (!r) return json(res, 404, { error: '未找到该客户端' });
     for (const gid of r.grants) closeWindowsOf(gid);
     busPublish(ctx.key, { type: 'connector.grants' });
     if (r.owner !== ctx.key) busPublish(r.owner, { type: 'connector.grants' });

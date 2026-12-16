@@ -108,7 +108,7 @@
       <span class="msr4 al-ic" aria-hidden="true">warning</span>
       <div class="al-body">
         <div class="al-head">
-          <span class="al-title">{t('协作已停滞 · 暂无成员在工作')}</span>
+          <span class="al-title">{t('协作已停滞 · 无活跃成员')}</span>
           <button type="button" class="al-link num" onclick={() => onJumpSeq(vm.stall.seq)}>
             @{vm.stall.agent} #{vm.stall.seq}
           </button>
@@ -127,11 +127,11 @@
             <div class="al-head">
               <span class="al-title">
                 {#if item.kind === 'quota'}
-                  {t('@{name} 额度已耗尽', { name: item.member })}
+                  {t('@{name} 额度已用尽', { name: item.member })}
                 {:else if item.kind === 'stuck'}
                   {t('@{name} 长时间无进展', { name: item.member })}
                 {:else}
-                  {t('@{name} 执行出错', { name: item.member })}
+                  {t('@{name} 执行失败', { name: item.member })}
                 {/if}
               </span>
               {#if item.conversationId && item.member !== vm.leadName}
@@ -214,7 +214,7 @@
           </svg>
         {/if}
         <span class="sw-prog-lbl num">
-          {t('已完成 {done} / {total} 项任务', { done: vm.totals.done, total: vm.totals.total })}
+          {t('已完成 {done} / {n} 项任务', { done: vm.totals.done, n: vm.totals.total })}
         </span>
         <span class="sw-prog-chips num">
           {#if vm.totals.running > 0}
@@ -324,7 +324,7 @@
             min="0"
             max="100"
             bind:value={compareSplit}
-            aria-label={t('拖动对比前后画面')}
+            aria-label={t('前后画面对比')}
           />
         {/if}
         <span class="sw-reel-badge num">
@@ -366,7 +366,7 @@
       <div class="sw-threads">
         {#each vm.threads as th (th.id)}
           {@const open = isThreadExpanded(th)}
-          {@const groupTitle = th.isFallbackGroup ? (th.hasOtherThreads ? t('其它任务') : t('任务列表')) : th.title}
+          {@const groupTitle = th.isFallbackGroup ? (th.hasOtherThreads ? t('其他任务') : t('任务列表')) : th.title}
           <section class="sw-card sw-th">
             <button type="button" class="sw-th-head" aria-expanded={open} onclick={() => toggleThread(th)}>
               <span class="sw-ti {th.state}" aria-hidden="true"></span>

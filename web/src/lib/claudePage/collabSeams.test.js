@@ -23,13 +23,17 @@ function inOrder(text, parts, msg) {
 
 test('侧栏：块只来自协作空间的摆法；项目行的标识、外观让位都在 sp（协作空间）之后', () => {
   const blocks = read('lib', 'claudePage', 'sessionTree', 'groupBlocks.js');
-  assert.match(blocks, /export function blockRows\(plan, rows, \{ keep = \(\) => true, gidOf = null \} = \{\}\) \{\n  const list = rows \|\| \[\];\n  if \(!plan \|\| !plan\.space\) return list\.filter\(keep\);/,
+  assert.match(blocks, /export function blockRows\(plan, rows, \{ keep = \(\) => true, gidOf = null, grouped = null \} = \{\}\) \{\n  const list = rows \|\| \[\];\n  if \(!plan \|\| !plan\.space\) return list\.filter\(keep\);/,
     '不是协作空间：只按 keep 摘行，原样返回');
   const tree = read('lib', 'claudePage', 'sessionTree.svelte.js');
-  assert.match(tree, /const plans = \$derived\(planPage\('claude', foldersOf\(pc\.realProjects, projectAll\)\)\);/, '这一页全部项目一次问');
+  assert.match(tree, /const plans = \$derived\(planPage\('claude', foldersOf\(pc\.realProjects, projectAll\), \{ current: pc\.curId \|\| '' \}\)\);/, '这一页全部项目一次问');
   assert.match(tree, /\[p\.id, \(plans\[i\] && plans\[i\]\.space\) \|\| null\]/, '项目的协作空间取 planPage 给的 space');
-  assert.match(tree, /const groupedAll = \$derived\(groupedRows\(pc\.realProjects, projectAll, plans, \{ keep: [^\n]*, gidOf \}\)\);/);
-  assert.match(blocks, /map\.set\(p\.id, nestFamilies\(blockRows\(plans && plans\[i\], all\.get\(p\.id\), \{ keep, gidOf \}\)\)\)/);
+  assert.match(tree, /const groupedAll = \$derived\(groupedRows\(pc\.realProjects, projectAll, plans, \{ keep: [^\n]*, gidOf, grouped: inGrp \}\)\);/);
+  assert.match(blocks, /map\.set\(p\.id, nestFamilies\(blockRows\(plans && plans\[i\], all\.get\(p\.id\), \{ keep, gidOf, grouped \}\)\)\)/);
+  // 协作空间里不出现父子会话树（维护者 12-15）：在组里的会话不缩进、不挂别家子会话；会话列表自带的组信息登记给数据层（组件脚本里直接登记）
+  assert.match(tree, /const inGrp = \(id\) => anySpace && inGroup\('claude', id\);/);
+  assert.match(tree, /const offSeed = IS_CSNAP \? null : seedSource\('claude', \(\) => pc\.sessions\);/);
+  assert.match(tree, /const peerKidsAfter = \(rows\) => placePeerKids\(rows\.every\(peerHost\) \? rows : rows\.filter\(peerHost\), peerKids, famFolded\);/);
   assert.equal(count(tree, 'usePages()'), 1);
 
   const side = read('components', 'claude', 'page', 'ClaudeSidebar.svelte');
@@ -79,7 +83,7 @@ test('提议态：offer 卡、提议卡、进行中、结束四个画法的文�
   // 组头
   inOrder(ssc, [
     "t('{n} 条讨论串', { n: cards.length }) : t('{n} 个建议任务', { n: cards.length })",
-    "(inProject ? t('开一条讨论串来做？') : t('单独开一个会话来做？'))",
+    "(inProject ? t('在新讨论串中处理？') : t('新建会话处理此任务？'))",
     ": inProject ? t('讨论串') : t('新会话'));",
   ], '组头的三种说法');
   // 先后：工具行（前）→ 派出卡 → 提议卡 → 工具行（后）
@@ -90,14 +94,14 @@ test('提议态：offer 卡、提议卡、进行中、结束四个画法的文�
     '<div class="ssc-head">', '<span class="ssc-h">{head}</span>', "t('全部开始')",
     '{#each shown as p (p.id)}', '<div class="ssc-row" data-state={p.status}>',
     "{#if p.status === 'pending' || (p.status === 'start_failed' && p.kind === 'own')}",
-    "t('未命名任务')", "t('没能开始')", "t('忽略建议「{title}」', { title: p.title })",
-    "{#if p.kind === 'offer'}", "t('不再询问')", "t('总是新建会话')", "t('总是在这里做')", "t('设置')",
-    "t('在这里做')}<kbd>esc</kbd>", "t('新会话')}<kbd>{isMac ? '⌘' : 'ctrl'}↵</kbd>",
-    "t('选项')", "t('在独立工作树里做')", "p.status === 'start_failed' ? t('重试') : t('开始')",
+    "t('未命名任务')", "t('启动失败')", "t('忽略建议「{title}」', { title: p.title })",
+    "{#if p.kind === 'offer'}", "t('不再询问')", "t('始终新建会话')", "t('始终在此处理')", "t('设置')",
+    "t('在此处理')}<kbd>esc</kbd>", "t('新会话')}<kbd>{isMac ? '⌘' : 'ctrl'}↵</kbd>",
+    "t('选项')", "t('使用独立 worktree')", "p.status === 'start_failed' ? t('重试') : t('开始')",
     "{:else if p.status === 'accepted' || p.status === 'starting'}",
-    "p.status === 'accepted' ? t('正在写任务说明…') : t('正在开始…')",
-    '{:else}', '<div class="ssc-line ended">', "t('没能开始')", "t('已过期')", "t('已忽略')",
-    '{#if cards.length > 6}', "t('再显示 {n} 个', { n: cards.length - 5 })",
+    "p.status === 'accepted' ? t('正在撰写任务说明…') : t('正在启动…')",
+    '{:else}', '<div class="ssc-line ended">', "t('启动失败')", "t('已过期')", "t('已忽略')",
+    '{#if cards.length > 6}', "t('显示更多（{n}）', { n: cards.length - 5 })",
   ], '提议卡');
   // offer 的快捷键与「全部开始」照旧
   assert.match(ssc, /answerOffer\(p, esc \? 'here' : 'new_session'\);/);
@@ -134,8 +138,8 @@ test('没有协作空间的页面不白读页内视图：取「这条会话在�
   assert.equal(tree.split("groupOf('claude'").length - 1, 1, '侧栏里只有这一处问组');
   // 共用层：这个身份一个协作空间都没有时 groupOf 直接回 null，不读视图；摆侧栏的 planPage 同理
   const pages = read('lib', 'collab', 'pages.svelte.js');
-  assert.match(pages, /export function groupOf\(agent, sessionId\) \{[\s\S]{0,260}if \(!collabOn\(\) \|\| !arr\(hub\.workspaces\)\.some\(\(w\) => w && w\.collab\)\) return null;\n\s*const hit = groupOfSession\(view, agent, sessionId\);/);
-  assert.match(pages, /if \(!list\.some\(\(f\) => spaceOfFolder\(ws, agent, f\)\)\) return list\.map\(emptyPlan\);\n\s*return pagePlan\(view, ws, \{ agent, folders: list \}\);/);
+  assert.match(pages, /export function groupOf\(agent, sessionId\) \{[\s\S]{0,300}if \(!canDraw\(seed\) \|\| !wsNow\(seed\)\.some\(\(w\) => w && w\.collab\)\) return null;\n\s*const hit = groupOfSession\(cur\(\)\.view, agent, sessionId\);/);
+  assert.match(pages, /if \(!list\.some\(\(f\) => spaceOfFolder\(ws, agent, f\)\)\) return list\.map\(emptyPlan\);\n\s*const c = cur\(\);\n\s*return pagePlan\(c\.view, ws, \{ agent, folders: list, shelved: c\.shelved, current \}\);/);
 });
 
 test('不是本页发起的那一轮开出的 Claude 子会话也并得进派出卡：总线 family 事件里 Claude ⇄ Claude 的链接也记下来', () => {

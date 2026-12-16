@@ -243,7 +243,7 @@ test('ctx.status / action / configOptions / store', async () => {
   await refreshStatuses([id]);
   assert.equal(panelView(id).panelStatus.items[0].value, '1');
   assert.deepEqual(await optionsFor(id, 'groups.$key', {}), [{ value: '1', label: '一群' }]);
-  await assert.rejects(runAction(id, 'nope', {}), /没有这个动作/);
+  await assert.rejects(runAction(id, 'nope', {}), /未找到该操作/);
   api.store.set('k', { a: 1 });
   assert.deepEqual(api.store.get('k'), { a: 1 });
   await kernel.setEnabled(id, false);   // 停用时写盘

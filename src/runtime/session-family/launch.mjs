@@ -54,8 +54,8 @@ export function applySpawnEffort(body, effort) {
 // 会话间消息的正文已按 MAX_MSG 封顶，但派子会话的任务说明 / 背景没有上限（Claude 的 start_session 那边也不限），首条多长就送多长。
 export async function startTurn(ctx, sid, { message, body, family, isNew = false, maxLen = MAX_MSG, maxLive = globalCaps(ctx).maxLive, identity = null, whole = false }) {
   const rp = replayFor(ctx, identity);
-  if (!rp) return { ok: false, code: 'identity', reason: '找不到可用的登录身份（服务刚重启、还没有人发过消息）' };
-  if (liveFamilyTurns(ctx.key, ctx) >= maxLive) return { ok: false, code: 'live', reason: `同时在跑的会话间任务已到上限（${maxLive} 个），等其中一个停下再试` };
+  if (!rp) return { ok: false, code: 'identity', reason: '未找到可用的登录身份：服务已重启，且尚无用户发送消息' };
+  if (liveFamilyTurns(ctx.key, ctx) >= maxLive) return { ok: false, code: 'live', reason: `运行中的会话间任务已达上限（${maxLive} 个），请在其中一个结束后重试` };
   bump(launching, ctx.key, 1);   // 占位：检查与真正开跑之间隔着几个 await
   try { return await launchTurn(ctx, sid, rp, { message, body, family, isNew, maxLen: whole ? Infinity : maxLen }); }
   finally { bump(launching, ctx.key, -1); }
@@ -81,11 +81,11 @@ async function launchTurn(ctx, sid, rp, { message, body, family, isNew, maxLen =
     if (r.res && r.res.writableEnded) {
       const txt = (r.res.chunks || []).join('');
       const m = txt.match(/"message":"([^"]{1,300})"/) || txt.match(/"title":"([^"]{1,120})"/);
-      if (/"type":"error"/.test(txt)) return { ok: false, reason: m ? m[1] : '没能开跑' };
+      if (/"type":"error"/.test(txt)) return { ok: false, reason: m ? m[1] : '启动失败' };
       if (findGenBySession(ctx.key, sid)) return { ok: true };   // 秒完（极短的一轮）
-      return { ok: false, reason: '没能开跑' };
+      return { ok: false, reason: '启动失败' };
     }
     await new Promise((res) => setTimeout(res, 120));
   }
-  return { ok: false, reason: '等了 20 秒还没开跑' };
+  return { ok: false, reason: '20 秒内未能启动' };
 }

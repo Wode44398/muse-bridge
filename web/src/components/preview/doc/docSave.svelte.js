@@ -40,7 +40,7 @@ export function createDocSave(P) {
     // 编码：一律写 UTF-8。原文带 UTF-8 BOM 的补回 BOM（指纹仍按去掉 BOM 的算，同服务端）；
     // 非 UTF-8 的必须先经 save() 里用户确认转码（确认后这里记成 UTF-8）——兜底：没确认的不写，免得静默改了编码
     const enc = P.ENCS.get(P.draftKeyOf(c));
-    if (enc && !isUtf8(enc.encoding)) throw new Error(t('需要先确认转成 UTF-8'));
+    if (enc && !isUtf8(enc.encoding)) throw new Error(t('请先确认转换为 UTF-8'));
     const out = enc?.bom ? '\uFEFF' + text : text;
     if (st.origin === 'cloud' && st.nativeLocation) {
       if (guard && c.url) {
@@ -75,7 +75,7 @@ export function createDocSave(P) {
       if (quiet || asking) return;
       const text = P.content;
       asking = true;
-      return uiConfirm(t('这个文件是 {enc} 编码，保存后会转成 UTF-8（其他只认 {enc} 的程序可能读成乱码）。', { enc: encLabel(enc.encoding) }), { okLabel: t('转成 UTF-8 并保存') })
+      return uiConfirm(t('此文件使用 {enc} 编码，保存后将转换为 UTF-8。仅支持 {enc} 的程序可能显示乱码。', { enc: encLabel(enc.encoding) }), { okLabel: t('转换为 UTF-8 并保存') })
         .then((ok) => {
           if (!ok || !alive || P.draftKeyOf(topItem()) !== key) return;
           const e = { encoding: 'utf-8', bom: false, eol: enc.eol };
@@ -143,7 +143,7 @@ export function createDocSave(P) {
       if (next != null) {
         P.original = theirs;
         P.applyText(next);
-        P.showToast(t('已合并别处对这篇的修改'));
+        P.showToast(t('已合并其他位置对此文档的修改'));
         resave(true);
         return;
       }
@@ -198,7 +198,7 @@ export function createDocSave(P) {
     if (asking) return;   // 已经在问了（连点返回 / 连按返回键）：不排第二个同样的确认
     asking = true;
     const at = P.cur;
-    uiConfirm(t('有未保存的修改，确定离开？（草稿会临时保留）'), { okLabel: t('离开') })
+    uiConfirm(t('有未保存的修改，确定要离开吗？草稿将暂时保留。'), { okLabel: t('离开') })
       .then((ok) => { if (ok && !gone && P.cur === at) go(); })
       .finally(() => { asking = false; });
   }

@@ -188,14 +188,14 @@ export function spawnedForTool(toolUseId) {
 // 反方向（dimensio 里点了 Claude 会话）由 HarnessPage 接 dimensio:open-session 事件。
 export async function openDimensioSession(id) {
   if (!id || IS_CSNAP) return;
-  if (!screenOn('harness')) { showToast(t('这个分页没有对你开放')); return; }
+  if (!screenOn('harness')) { showToast(t('此分页未向你开放')); return; }
   ui.hxOpenSession = id;
   const { goto } = await import('./pageMorph.js');
   await goto('harness');
 }
 export async function openClaudeSession(id) {
   if (!id || IS_CSNAP) return;
-  if (!screenOn('claude')) { showToast(t('这个分页没有对你开放')); return; }
+  if (!screenOn('claude')) { showToast(t('此分页未向你开放')); return; }
   const { goto } = await import('./pageMorph.js');
   await goto('claude');
   const { openSession } = await import('./chat.svelte.js');
@@ -239,9 +239,8 @@ export function usePeerFamily() {
   return () => { if (done) return; done = true; peerUsers = Math.max(0, peerUsers - 1); if (!peerUsers) clearTimeout(peerTimer); };
 }
 
-// 会话信息面板：同一棵树里的会话（来自 /api/claude/session-rail 的 family）
-export const STATE_LABEL = { working: '正在干活', idle: '空闲' };
-export const REL_LABEL = { parent: '父会话', child: '子会话', sibling: '兄弟会话', linked: '相关会话' };
+// 会话信息面板：同一棵树里的会话（来自 /api/claude/session-rail 的 family）。值是字典键，显示处 t(REL_LABEL[x]) 再翻
+export const REL_LABEL = { parent: '父会话', child: '子会话', sibling: '兄弟会话', linked: '相关会话' }; // i18n-ignore
 
 // —— 「Claude 发起新会话」的卡 ——
 // live：哪些会话此刻在跑（总线 hello.runs / run.start / run.end）——「已开始」卡判子会话在不在干活。

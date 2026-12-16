@@ -142,6 +142,6 @@ test('重命名只改显示名：不动路径、不改排序时间，未登记�
   assert.equal(rB.name, '第二个');
   assert.equal(listProjects(renFile).filter((p) => p.path === rB.path).length, 1);
 
-  assert.throws(() => renameProject(renFile, adminCtx, { name: 'x' }), /缺少项目 id 或路径/);
+  assert.throws(() => renameProject(renFile, adminCtx, { name: 'x' }), /缺少工作空间 ID 或路径/);
   assert.throws(() => renameProject(renFile, adminCtx, { id: 'nope', name: 'x' }), /项目不存在/);
 });

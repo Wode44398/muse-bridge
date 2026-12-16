@@ -44,9 +44,9 @@ export const agyHarness = {
   async status() {
     const { source, loc } = sourceOf();
     const current = await currentVersion();
-    const how = source === 'custom' ? '用的是 AGY_BIN 指定的程序，在这里不更新'
+    const how = source === 'custom' ? '使用 AGY_BIN 指定的程序，不支持在此更新'
       : source === 'bridge-bundled' ? 'Antigravity 扩展包自带的程序，随扩展包更新'
-      : source === 'missing' ? '这台电脑上没装 Antigravity CLI' : '';
+      : source === 'missing' ? '本机未安装 Antigravity CLI' : '';
     return {
       current,
       latest: lastCheck?.latest || null,
@@ -63,15 +63,15 @@ export const agyHarness = {
       const r = await fetch(UPDATER, { headers: { 'user-agent': 'claude-bridge' }, signal: AbortSignal.timeout(15_000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const m = /Stable\s+Version:\s*v?(\d+\.\d+\.\d+)/i.exec(await r.text());
-      if (!m) throw new Error('更新服务的页面里读不出版本号');
+      if (!m) throw new Error('无法从更新服务读取版本号');
       lastCheck = { at: Date.now(), latest: m[1], error: null };
     } catch (e) {
-      lastCheck = { ...(lastCheck || {}), at: Date.now(), error: `查不到 Antigravity CLI 的最新版本（${e?.message || e}）` };
+      lastCheck = { ...(lastCheck || {}), at: Date.now(), error: `无法获取 Antigravity CLI 最新版本：${e?.message || e}` };
     }
   },
   async update() {
     const { source } = sourceOf();
-    if (source !== 'system') return { error: '这份 Antigravity CLI 不能在这里更新', status: 400 };
+    if (source !== 'system') return { error: '无法在此更新当前 Antigravity CLI', status: 400 };
     if (job?.phase === 'installing' || jobNow()?.phase === 'waiting') return { ok: true };
     const from = await currentVersion();
     job = { phase: 'installing', version: lastCheck?.latest || '', from, at: Date.now() };

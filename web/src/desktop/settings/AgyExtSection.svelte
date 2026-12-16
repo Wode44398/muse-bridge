@@ -63,7 +63,7 @@
 
   async function askRemoveMcp(item) {
     const ok = await uiConfirm(t('删除 MCP 服务器「{name}」？', { name: item.name }), {
-      detail: t('将从本机 Antigravity 的 MCP 配置中移除该服务，新开启的会话不再挂载它。'),
+      detail: t('将从本机 Antigravity 的 MCP 配置中移除该服务器，新会话将不再加载它。'),
       okLabel: t('删除'),
       danger: true,
     });
@@ -132,7 +132,7 @@
     <div class="drow cr">
       <span class="cr-tx">
         <span class="cr-t">{t('手机文件收发')}</span>
-        {#if !phonePluginEnabled}<span class="cr-s">{t('需先在「扩展 › 功能扩展」中开启「手机文件」插件后才会挂载')}</span>{/if}
+        {#if !phonePluginEnabled}<span class="cr-s">{t('需先在「扩展 › 功能扩展」中启用「手机文件」插件')}</span>{/if}
       </span>
       <span class="cr-tr">
         <DSwitch
@@ -148,7 +148,7 @@
       <div class="drow cr">
         <span class="cr-tx">
           <span class="cr-t">{row.title}</span>
-          {#if !avail}<span class="cr-s">{t('需先在「扩展 › 功能扩展」中开启对应插件')}</span>{/if}
+          {#if !avail}<span class="cr-s">{t('需先在「扩展 › 功能扩展」中启用对应插件')}</span>{/if}
         </span>
         <span class="cr-tr">
           <DSwitch
@@ -179,12 +179,12 @@
   {#if agyPrefs.mcp.parseError}
     <div class="drow cr dsp">
       <span class="cr-tx">
-        <span class="cr-t">{t('未能结构化解析 CLI 输出，以下为原始返回内容')}</span>
+        <span class="cr-t">{t('无法解析 CLI 输出，以下为原始内容')}</span>
       </span>
       <pre class="raw-box sel-text">{agyPrefs.mcp.rawOutput}</pre>
     </div>
   {:else if agyPrefs.mcp.items.length === 0}
-    <DRow title={agyPrefs.mcp.loading ? t('读取中…') : t('尚未配置 MCP 服务器')} />
+    <DRow title={agyPrefs.mcp.loading ? t('正在读取…') : t('尚未配置 MCP 服务器')} />
   {:else}
     {#each agyPrefs.mcp.items as item (item.name)}
       <div class="drow cr">
@@ -259,7 +259,7 @@
           size="sm"
           variant="primary"
           disabled={!mcpName.trim() || !mcpCmd.trim() || agyPrefs.busy === 'mcp:add'}
-        >{agyPrefs.busy === 'mcp:add' ? t('添加中…') : t('保存添加')}</DButton>
+        >{agyPrefs.busy === 'mcp:add' ? t('正在添加…') : t('添加服务器')}</DButton>
       </div>
     </form>
   {/if}
@@ -281,12 +281,12 @@
   {#if agyPrefs.plugins.parseError}
     <div class="drow cr dsp">
       <span class="cr-tx">
-        <span class="cr-t">{t('未能结构化解析插件列表，以下为原始返回内容')}</span>
+        <span class="cr-t">{t('无法解析插件列表，以下为原始内容')}</span>
       </span>
       <pre class="raw-box sel-text">{agyPrefs.plugins.rawOutput}</pre>
     </div>
   {:else if agyPrefs.plugins.items.length === 0}
-    <DRow title={agyPrefs.plugins.loading ? t('读取中…') : t('尚未安装任何插件')} />
+    <DRow title={agyPrefs.plugins.loading ? t('正在读取…') : t('尚未安装任何插件')} />
   {:else}
     {#each agyPrefs.plugins.items as plg (plg.name)}
       <div class="drow cr">
@@ -319,7 +319,7 @@
 
   <form class="drow cr" onsubmit={submitInstallPlugin}>
     <span class="cr-tx">
-      <DField bind:value={pluginTarget} placeholder={t('输入插件目录路径或名称（如 plugin@marketplace）')} width="100%" />
+      <DField bind:value={pluginTarget} placeholder={t('插件目录路径或名称（例如：plugin@marketplace）')} width="100%" />
       {#if agyPrefs.errors.plugins}<span class="cr-s bad">{agyPrefs.errors.plugins}</span>{/if}
     </span>
     <span class="cr-tr">

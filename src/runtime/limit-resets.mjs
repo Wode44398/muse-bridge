@@ -38,7 +38,7 @@ function impl() {
 
 export function resetsAvailable() { return !!impl(); }
 
-const NONE = { error: '这个版本不支持重置卡' };
+const NONE = { error: '当前版本不支持重置卡' };
 
 export async function resetsOverview({ force = false, only = '' } = {}) {
   const p = impl();

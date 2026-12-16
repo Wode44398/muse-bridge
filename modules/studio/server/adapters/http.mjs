@@ -36,14 +36,14 @@ export const joinUrl = (base, p) => String(base || '').replace(/\/+$/, '') + '/'
 // 上游报错里常见的几种 → 一句人话；原文留在 detail
 export function explainHttp(status, text) {
   const low = String(text || '').toLowerCase();
-  if (status === 401 || /invalid api key|incorrect api key|unauthorized|invalid_api_key|authentication/.test(low)) return 'API Key 无效或没权限';
-  if (status === 402 || /insufficient|balance|credit|quota exceeded|payment/.test(low)) return '余额不足或额度用完了';
-  if (status === 403) return '没有权限（Key 没开通这个模型或接口）';
-  if (status === 404) return '接口或模型不存在（检查地址和模型 id）';
-  if (status === 413) return '请求太大（参考素材太多或太大）';
+  if (status === 401 || /invalid api key|incorrect api key|unauthorized|invalid_api_key|authentication/.test(low)) return 'API Key 无效或权限不足';
+  if (status === 402 || /insufficient|balance|credit|quota exceeded|payment/.test(low)) return '余额不足或额度已用尽';
+  if (status === 403) return '此 Key 无权访问该模型或接口';
+  if (status === 404) return '接口或模型不存在，请检查接口地址与模型 ID';
+  if (status === 413) return '请求过大，请减少参考素材的数量或大小';
   if (status === 422 || status === 400) return '';   // 参数错：原文最有用
-  if (status === 429) return '被限流了，稍后再试';
-  if (status >= 500) return '服务方出错了，稍后再试';
+  if (status === 429) return '请求受到限流，请稍后重试';
+  if (status >= 500) return '服务方异常，请稍后重试';
   return '';
 }
 
@@ -64,7 +64,7 @@ function upstreamMessage(j, text) {
  */
 export async function http(url, { method = 'GET', headers = {}, body, timeoutMs = 120_000, signal, dispatcher, raw = false, label = '' } = {}) {
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(new AdapterError(`${label || '请求'}超过 ${Math.round(timeoutMs / 1000)} 秒没有回应`, { code: 'timeout' })), timeoutMs);
+  const timer = setTimeout(() => ac.abort(new AdapterError(`${label || '请求'}超过 ${Math.round(timeoutMs / 1000)} 秒未响应`, { code: 'timeout' })), timeoutMs);
   const onAbort = () => ac.abort(signal.reason || new AdapterError('已取消', { code: 'aborted' }));
   if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -83,8 +83,8 @@ export async function http(url, { method = 'GET', headers = {}, body, timeoutMs 
     } catch (e) {
       if (ac.signal.aborted) { if (rec) rec.error = '已取消 / 超时'; throw ac.signal.reason instanceof Error ? ac.signal.reason : new AdapterError('已取消', { code: 'aborted' }); }
       const why = String(e?.cause?.code || e?.cause?.message || e?.message || e);
-      if (rec) rec.error = `连不上：${why}`;
-      throw new AdapterError(`连不上服务（${why}）`, { code: 'network', detail: why });
+      if (rec) rec.error = `无法连接：${why}`;
+      throw new AdapterError(`无法连接服务：${why}`, { code: 'network', detail: why });
     }
     if (raw) {
       if (!res.ok) { const t = await res.text().catch(() => ''); if (rec) traceResponse(sink, rec, res, t); throw httpError(res.status, t, label); }
@@ -110,7 +110,7 @@ function httpError(status, text, label, j) {
   if (parsed === undefined) { try { parsed = JSON.parse(text); } catch { parsed = null; } }
   if (!parsed && looksHtml(text)) {
     const hint = explainHttp(status, '') || '请求失败';
-    return new AdapterError(`${label ? label + ' ' : ''}${status}：${hint}（对方回的是网页，不是接口——检查接口地址）`, { status, detail: '' });
+    return new AdapterError(`${label ? label + ' ' : ''}${status}：${hint}（服务器返回了网页而非接口响应，请检查接口地址）`, { status, detail: '' });
   }
   const up = upstreamMessage(parsed, text);
   const hint = explainHttp(status, up);

@@ -53,6 +53,10 @@
   // （绝对路径零拷贝拖原文件；历史里只剩链接的图走壳的下载通道）。网页/手机端 action 不挂任何东西。
 
   const hasText = (m) => m.segments.some((s) => s.kind === 'text' && s.md.trim());
+  // 思考原文按空行切段（段内换行照 pre-wrap 显示）。段尾空白先去掉：空行还没打完时它不算进末段，
+  // 后面的字接着到时字序号只往后长——claudeFade 靠「已显形的前缀不变」续接淡入。
+  const escHtml = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const thinkParas = (text) => text.replace(/^\s+/, '').split(/\n{2,}/).map((x) => x.replace(/\s+$/, '')).filter(Boolean).map((x) => '<p>' + escHtml(x) + '</p>');
   // 运行标记三套（设置 → 思考动画）：默认新版 Claude Code 活动标记（ClaudeWorkingMark，按 markActivity
   // 演思考/搜索/读/跑命令/写/写文档/等人）；「新版聊天页」= ClaudeSpriteMark（spritePhase：星形→节点→等人方块）；
   // 选「经典」则沿用下面这套 claude.ai 星标五态。收轮后都回静态星标。
@@ -73,35 +77,35 @@
   // 整句带数量（英文要单复数、语序也不同）：种类 → 「{n} 个X运行中」整句模板。
   const HOLD_TEXT = {
     shell: (n) => t('{n} 个后台命令运行中', { n }),
-    agent: (n) => t('{n} 个子 agent运行中', { n }),
+    agent: (n) => t('{n} 个子 agent 运行中', { n }),
     workflow: (n) => t('{n} 个工作流运行中', { n }),
     monitor: (n) => t('{n} 个监视任务运行中', { n }),
     task: (n) => t('{n} 个后台任务运行中', { n }),
   };
   // 状态行第三段「正在干啥」（chat 内核 computeHint 给出 {k,…}）——措辞照官方 /code 页 working line。
-  const THINK_TEXT = [() => t('思考中…'), () => t('仍在思考…'), () => t('深入思考中…'), () => t('还在深入思考…'), () => t('快想好了…')];
-  const RETRY_KIND = { rate_limit: () => t('触发限流'), overloaded: () => t('服务过载'), server_error: () => t('服务端出错') };
+  const THINK_TEXT = [() => t('思考中…'), () => t('仍在思考…'), () => t('深入思考中…'), () => t('仍在深入思考…'), () => t('即将完成思考…')];
+  const RETRY_KIND = { rate_limit: () => t('触发限流'), overloaded: () => t('服务过载'), server_error: () => t('服务端异常') };
   function hintText(h) {
     switch (h.k) {
       case 'think': return (THINK_TEXT[h.n] || THINK_TEXT[0])();
       case 'thought': return t('已思考 {n} 秒', { n: h.n });
-      case 'sending': return t('发送中…');
-      case 'starting': return t('启动会话中…');
-      case 'preparing': return t('准备中…');
+      case 'sending': return t('正在发送…');
+      case 'starting': return t('正在启动会话…');
+      case 'preparing': return t('正在准备…');
       case 'model': return t('等待 Claude…');
-      case 'tools': return t('运行工具中…');
-      case 'compact': return t('压缩会话中…');
+      case 'tools': return t('正在运行工具…');
+      case 'compact': return t('正在压缩会话…');
       case 'ask': return t('需要你的输入');   // 官方 /code 页 Needs your input（Zj）：提问、审批卡、计划卡都算
       case 'retry': {
-        const why = RETRY_KIND[h.kind] ? RETRY_KIND[h.kind]() : t('接口出错');
-        return why + ' · ' + t('重试中（{a}/{m}）', { a: h.attempt, m: h.max });
+        const why = RETRY_KIND[h.kind] ? RETRY_KIND[h.kind]() : t('接口异常');
+        return why + ' · ' + t('正在重试（{a}/{m}）', { a: h.attempt, m: h.max });
       }
     }
     return '';
   }
 
   function bgHoldText(h) {
-    if (!h || !h.count) return t('后台任务收尾中');
+    if (!h || !h.count) return t('正在完成后台任务…');
     const kinds = new Set((h.tasks || []).map((tk) => taskNoun(tk.taskType)));
     const fmt = kinds.size === 1 ? (HOLD_TEXT[[...kinds][0]] || HOLD_TEXT.task) : HOLD_TEXT.task;
     return fmt(h.count);
@@ -154,7 +158,7 @@
   }
 
   // 媒体卡的进度 / 失败整句（种类词嵌在句中，英文语序不同，按种类各给一句）
-  const mediaIng = (k, elapsed) => (k === 'image' ? t('生成图片中{elapsed}…', { elapsed }) : k === 'video' ? t('生成视频中{elapsed}…', { elapsed }) : k === 'music' ? t('生成音乐中{elapsed}…', { elapsed }) : t('生成语音中{elapsed}…', { elapsed }));
+  const mediaIng = (k, elapsed) => (k === 'image' ? t('正在生成图片…{elapsed}', { elapsed }) : k === 'video' ? t('正在生成视频…{elapsed}', { elapsed }) : k === 'music' ? t('正在生成音乐…{elapsed}', { elapsed }) : t('正在生成语音…{elapsed}', { elapsed }));
   const mediaErr = (k, error) => (k === 'image' ? t('图片生成失败：{error}', { error }) : k === 'video' ? t('视频生成失败：{error}', { error }) : k === 'music' ? t('音乐生成失败：{error}', { error }) : t('语音生成失败：{error}', { error }));
 
   function toggleOpt(it, label) {
@@ -437,11 +441,11 @@
                   </button>
                 {:else if a.device}
                   <!-- 引用电脑上的文件夹（没上传，Claude 经设备工具按需读）：文件夹图标 + 名字 + 在哪台电脑上 -->
-                  <div class="u-att u-file" title={t('没有上传，Claude 通过这台电脑按需读取；需要电脑开着客户端')}>
+                  <div class="u-att u-file" title={t('未上传。Claude 将从此电脑按需读取，需保持客户端运行。')}>
                     <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2c0-1.5 1.2-2.7 2.7-2.7h3.4l2 2.3h6.2c1.5 0 2.7 1.2 2.7 2.7v8.3c0 1.5-1.2 2.7-2.7 2.7H6.2c-1.5 0-2.7-1.2-2.7-2.7z"/></svg></span>
                     <span class="u-chat-col">
                       <span class="u-file-name">{a.name}</span>
-                      <span class="u-chat-sub">{t('在「{device}」上', { device: a.device.name || t('这台电脑') })}</span>
+                      <span class="u-chat-sub">{t('位于「{device}」', { device: a.device.name || t('此电脑') })}</span>
                     </span>
                   </div>
                 {:else if a.kind === 'folder'}
@@ -475,21 +479,21 @@
           {#if (m.uuid || msgActs('user').length) && !IS_CSNAP}
             <div class="u-acts">
               {#if msgActs('user').length && (!m.__rw || !m.uuid)}
-                <button class="act rw-ico" aria-label={t('插件动作')} aria-haspopup="menu" title={t('插件动作')} onclick={(e) => openMsgMenu(e, 'user', stripBootNote(m.text || ''))}>
+                <button class="act rw-ico" aria-label={t('插件操作')} aria-haspopup="menu" title={t('插件操作')} onclick={(e) => openMsgMenu(e, 'user', stripBootNote(m.text || ''))}>
                   <svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18.5" cy="12" r="1" fill="currentColor"/></svg>
                 </button>
               {/if}
               {#if m.uuid && m.__rw === 'confirm'}
-                <span class="rw-ask">{t('回滚到这条消息之前：')}</span>
-                <button class="rw-btn primary" onclick={() => doRewind(m, 'both')}>{tc('claude', '文件+对话')}</button>
+                <span class="rw-ask">{t('回滚到此消息之前：')}</span>
+                <button class="rw-btn primary" onclick={() => doRewind(m, 'both')}>{tc('claude', '文件与对话')}</button>
                 <button class="rw-btn" onclick={() => doRewind(m, 'files')}>{tc('claude', '仅文件')}</button>
                 <button class="rw-btn" onclick={() => (m.__rw = null)}>{t('取消')}</button>
               {:else if m.uuid && m.__rw === 'busy'}
-                <span class="rw-note">{t('回滚中…')}</span>
+                <span class="rw-note">{t('正在回滚…')}</span>
               {:else if m.uuid && (m.__rw === 'done' || m.__rw === 'err')}
                 <span class="rw-note sel-text" class:err={m.__rw === 'err'}>{m.__rwMsg}</span>
               {:else if m.uuid}
-                <button class="act rw-ico" aria-label={t('回滚到这条消息之前')} disabled={session.busy} onclick={() => (m.__rw = 'confirm')}>
+                <button class="act rw-ico" aria-label={t('回滚到此消息之前')} disabled={session.busy} onclick={() => (m.__rw = 'confirm')}>
                   <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
                 </button>
               {/if}
@@ -501,10 +505,11 @@
       <div class="turn-assistant" use:skipWhen={skippable}>
         {#if m.thinking.trim()}
           <button class="think {m.thinkingOpen ? 'open' : ''}" aria-expanded={!!m.thinkingOpen} onclick={() => { armToggle(); m.thinkingOpen = !m.thinkingOpen; }}>
-            <span class="lbl">{m.status === 'streaming' ? 'Thinking' : tc('claude', '想法')}</span><span class="chev ic" aria-hidden="true">{glyph('CaretRight')}</span>
+            <span class="lbl">{m.status === 'streaming' ? 'Thinking' : tc('claude', '思考过程')}</span><span class="chev ic" aria-hidden="true">{glyph('CaretRight')}</span>
           </button>
-          <!-- 按高度展开 / 收起：只在点了以后播（armToggle），下标复用换了消息、流式追加都一帧到位 -->
-          {#if m.thinkingOpen}<div class="think-body sel-text" in:unfold out:fold>{m.thinking}</div>{/if}
+          <!-- 按高度展开 / 收起：只在点了以后播（armToggle），下标复用换了消息、流式追加都一帧到位。
+               流式期间和正文同一套逐字淡入（claudeFade）；按空行分段，只有还在长的末段每帧重排。 -->
+          {#if m.thinkingOpen}<div class="think-body sel-text" in:unfold out:fold use:claudeFade={{ key: m, live: m.status === 'streaming' }}>{#each thinkParas(m.thinking) as para}{@html para}{/each}</div>{/if}
         {/if}
 
         {#each m.segments as seg}
@@ -549,7 +554,7 @@
               {:else if steerVirtual}
                 <!-- Claude 读到之前这条是「虚」的：可撤回到输入栏（↑ / 工作中 Esc 同效），
                      也可「立即打断」——不等这一步做完，停掉当前这一步、把这条当下一轮发出（Shift+Esc 同效） -->
-                <span class="steer-tag">{t('插话 · 等 Claude 做完这一步就读')}{#if seg.retractable}<button class="steer-undo" disabled={!!seg.retracting} onclick={() => forceSteer(seg.uuid)} title={t('不等这一步做完：停下当前这一步，马上发出这条（Shift+Esc）')}>{seg.retracting === 'force' ? t('打断中…') : t('立即打断')}</button><button class="steer-undo" disabled={!!seg.retracting} onclick={() => retractSteer(seg.uuid)} title={t('撤回到输入栏（↑ 或 Esc）')}>{seg.retracting === 'retract' ? t('撤回中…') : t('撤回')}</button>{/if}</span>
+                <span class="steer-tag">{t('插话 · Claude 将在当前步骤完成后读取')}{#if seg.retractable}<button class="steer-undo" disabled={!!seg.retracting} onclick={() => forceSteer(seg.uuid)} title={t('停止当前步骤并立即发送（Shift+Esc）')}>{seg.retracting === 'force' ? t('正在中断…') : t('立即中断')}</button><button class="steer-undo" disabled={!!seg.retracting} onclick={() => retractSteer(seg.uuid)} title={t('撤回到输入框（↑ 或 Esc）')}>{seg.retracting === 'retract' ? t('正在撤回…') : t('撤回')}</button>{/if}</span>
               {/if}
             </div>
           {:else if seg.kind === 'media'}
@@ -669,7 +674,7 @@
             </button>
             {#if msgActs('assistant').length}
               <!-- 插件的消息动作（ctx.ui.messageAction）：点开一个小菜单 -->
-              <button class="act" aria-label={t('插件动作')} aria-haspopup="menu" title={t('插件动作')} onclick={(e) => openMsgMenu(e, 'assistant', msgText(m))}>
+              <button class="act" aria-label={t('插件操作')} aria-haspopup="menu" title={t('插件操作')} onclick={(e) => openMsgMenu(e, 'assistant', msgText(m))}>
                 <svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18.5" cy="12" r="1" fill="currentColor"/></svg>
               </button>
             {/if}
@@ -683,7 +688,7 @@
               <!-- 缓冲态（unconfirmed）：最后一轮的结局还没经服务端确认（切会话 / 回前台后，摆的是缓存或
                    transcript）——不摆完成态（复制/重试、静态星标），免得「其实在跑却显示已结束」。
                    延迟淡入（局域网下几百毫秒就确认完，不闪）；离线时直说连不上、状态未知。 -->
-              <span class="meta syncing"><span class="hint shimmer">{ui.offline ? t('连不上服务器，这一轮的状态暂时未知') : t('正在同步状态…')}</span></span>
+              <span class="meta syncing"><span class="hint shimmer">{ui.offline ? t('无法连接服务器，本轮状态未知') : t('正在同步状态…')}</span></span>
             {/if}
             {#if m.status === 'streaming'}
               <!-- 官方 desktop 同款状态语法：时长 · tokens · 状态文字。悬停（等后台任务）拼第三段
@@ -691,7 +696,7 @@
                    面板看逐条详情（命令行/耗时/输出）。 -->
               <!-- 运行速度（设置里开，lib/tokRate.js）：tokens 后面一段「86 tok/s」——正在出字时数字提亮、
                    跑工具 / 等请求时整段退淡（还是上一条消息的速度）；悬停看本轮平均 -->
-              <span class="meta">{chat.reconnecting ? t('重连中…') : fmtElapsed(stageElapsed(m, stageNow)) + ' · ' + fmtTokens(m.tokens) + ' tokens'}{#if prefs.tokRate && m.rate && m.rate.tps > 0 && !chat.reconnecting}{' · '}<TokRate value={m.rate.tps} tone={m.rate.live ? 'live' : 'idle'} title={m.rate.avg > 0 ? t('输出速度 · 本轮平均 {n} tok/s', { n: fmtTps(m.rate.avg) }) : t('输出速度')} />{/if}{#if m.hint && !chat.reconnecting}{' · '}<span class="hint" class:shimmer={m.hint.k !== 'thought'}>{hintText(m.hint)}</span>{/if}</span>
+              <span class="meta">{chat.reconnecting ? t('正在重新连接…') : fmtElapsed(stageElapsed(m, stageNow)) + ' · ' + fmtTokens(m.tokens) + ' tokens'}{#if prefs.tokRate && m.rate && m.rate.tps > 0 && !chat.reconnecting}{' · '}<TokRate value={m.rate.tps} tone={m.rate.live ? 'live' : 'idle'} title={m.rate.avg > 0 ? t('输出速度 · 本轮平均 {n} tok/s', { n: fmtTps(m.rate.avg) }) : t('输出速度')} />{/if}{#if m.hint && !chat.reconnecting}{' · '}<span class="hint" class:shimmer={m.hint.k !== 'thought'}>{hintText(m.hint)}</span>{/if}</span>
               {#if m.bgHold && !chat.reconnecting}
                 <!-- 官方 /code 页同款：菊花右侧一颗蓝色任务芯片（「1 running task」），点开任务面板 -->
                 <button class="bgchip" title={t('查看后台任务详情')} onclick={() => openDock('tasks')}>{bgHoldText(m.bgHold)}</button>
@@ -807,6 +812,9 @@
     font-size: 14px; font-weight: 570; font-feature-settings: "liga" 0; transition: transform 200ms cubic-bezier(.165,.84,.44,1); }
   .think.open .chev { transform: rotate(90deg); }
   .think-body { margin: 0 0 14px 2px; padding: 8px 0 8px 14px; border-left: 2px solid var(--divider); color: var(--muted); font-size: 14px; line-height: 1.7; font-style: italic; white-space: pre-wrap; }
+  /* 段间距 = 原来一个空行的高度 */
+  .think-body :global(p) { margin: 0; }
+  .think-body :global(p + p) { margin-top: 1.7em; }
 
   /* 工具行 / 分组 / Agent 卡 / Workflow 卡的样式全在 claude/ToolGroup.svelte 及其子组件里 */
 
@@ -924,7 +932,7 @@
   /* 流式吐字（lib/claudeFade.js）：先排版后显形。还没轮到的字与盒子（单元格 / 列表项 / 代码卡…）挂 .c-wait
      隐形占位；淡入中的字由引擎逐帧直接写 inline opacity（0→1、0.4s 线性，对齐官网时长），这里不需要动画。
      「减弱动态效果」在引擎里判，直接实体显示。 */
-  .answer :global(.c-wait) { opacity: 0; }
+  .answer :global(.c-wait), .think-body :global(.c-wait) { opacity: 0; }
 
   .err-box { background: #2a1c14; border: 1px solid #5c3522; color: var(--err, #d98a6a); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
   /* 亮色：深棕底压在白纸面上很突兀，换同色相的浅底深字 */

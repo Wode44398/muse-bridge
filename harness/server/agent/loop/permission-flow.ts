@@ -28,7 +28,7 @@ export async function askOutsideRead(
     subject: dirs.join("; "),
     rule: OUTSIDE_READ_RULE,
     sessionRules: dirs.map((d) => `ReadOnly(${d})`),
-    why: `要读工作区外的${dirs.length > 1 ? ` ${dirs.length} 个目录` : "目录"}「${dirs.join("」「")}」（只读，不会写）`,
+    why: `请求以只读方式访问工作区外的${dirs.length > 1 ? ` ${dirs.length} 个目录` : "目录"}「${dirs.join("」「")}」`,
     preview: approvalPreview(call.name, call.args) ?? { kind: "text" as const, text: `${call.name} ${JSON.stringify(call.args).slice(0, 400)}` },
   };
   const verdict = await state.ctx.requestPermission!(req);

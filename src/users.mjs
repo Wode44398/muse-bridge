@@ -166,7 +166,7 @@ export function normTier(t) { return t === 'user' ? 'user' : 'pro'; }
 // 完全信任要管理员明确确认过（trustAck = 确认时间）。没确认过的（老账号、旧版界面发的 Pro）控制台标「待确认」，
 // 管理员逐个「确认保留」或「降为普通」；不自动降级。
 export const trustPending = (rec) => !!rec && normTier(rec.tier) === TIER_FULL && !rec.trustAck;
-export const FULL_TRUST_NEEDS_ACK = '完全信任等同管理员：有命令行，能读到服务器上所有人的数据和全部凭据。确认后再给';
+export const FULL_TRUST_NEEDS_ACK = '「完全信任」等同于管理员权限，可使用命令行，并可读取服务器上所有用户的数据与全部凭据。请确认后再授予。';
 
 // ---- password (scrypt, async) ----
 async function hashPw(pw) {
@@ -212,14 +212,14 @@ export const accountIdOf = (ref) => accountId(getUser(ref));
 // opts.trustAck：建完全信任账号时管理员已确认过（时间戳）；没有就标「待确认」。
 export async function createUser(name, pw, tier, { trustAck = 0 } = {}) {
   const n = normName(name);
-  if (!validName(n)) return { error: '用户名只能是 2-32 位的字母/数字/下划线/连字符' };
+  if (!validName(n)) return { error: '用户名须为 2–32 位字母、数字、下划线或连字符' };
   if (String(pw || '').length < 8) return { error: '密码至少 8 位' };
   const { salt, hash } = await hashPw(pw);
   const u = readJson(USERS, {});   // hash 之后再读，缩短读-写窗口
   const taken = nameTaken(u, n);
   if (taken) return { error: taken };
   const id = newAccountId(n, u);
-  if (!id) return { error: '分配账号 id 失败，请重试' };
+  if (!id) return { error: '分配账号 ID 失败，请重试' };
   const t = normTier(tier);
   // 新账号把默认名单与快照权限写成显式值：以后改默认不会悄悄改到已有的人头上。
   u[n] = { id, name: n, salt, hash, created: Date.now(), disabled: false, tier: t, agents: [...USER_DEFAULT_AGENTS], snapshot: false, ...(t === TIER_FULL && trustAck ? { trustAck: Number(trustAck) || Date.now() } : {}) };
@@ -244,7 +244,7 @@ export function setTier(ref, tier, { ack = false } = {}) {
 export function ackTrust(ref) {
   const u = readJson(USERS, {}); const k = locate(u, ref);
   if (!k) return { error: '用户不存在' };
-  if (normTier(u[k].tier) !== TIER_FULL) return { error: '这个账号不是完全信任档' };
+  if (normTier(u[k].tier) !== TIER_FULL) return { error: '该账号不属于「完全信任」档位' };
   u[k].tier = TIER_FULL;          // 缺 tier 的老账号顺手写成显式值
   u[k].trustAck = Date.now();
   writeJson(USERS, u);
@@ -254,7 +254,7 @@ export function ackTrust(ref) {
 // 改登录名：id、目录、会话、用量、设备都不动（它们认的是 id），只有登录用的名字变。
 export function renameUser(ref, newName) {
   const n = normName(newName);
-  if (!validName(n)) return { error: '用户名只能是 2-32 位的字母/数字/下划线/连字符' };
+  if (!validName(n)) return { error: '用户名须为 2–32 位字母、数字、下划线或连字符' };
   const u = readJson(USERS, {}); const k = locate(u, ref);
   if (!k) return { error: '用户不存在' };
   if (k === n) return { ok: true, id: accountId(u[k]), name: n };
@@ -298,7 +298,7 @@ export async function checkLogin(ref, pw) {
   if (rec.disabled) {
     // 禁用账号也付一次同等验证成本——否则"存在但被禁用"的用户名能靠响应时延枚举出来。
     try { await verifyPw(pw, rec); } catch {}
-    return { error: '账号已被禁用，请联系管理员' };
+    return { error: '账号已停用，请联系管理员' };
   }
   if (!(await verifyPw(pw, rec))) return { error: '用户名或密码错误' };
   return { ok: true, name: rec.name, id: accountId(rec) };
@@ -380,8 +380,8 @@ export function revertInvite(code) {
 export function revokeInvite(code) {
   const inv = readJson(INVITES, {});
   const c = String(code || '');
-  if (!Object.hasOwn(inv, c)) return { error: '没有这个邀请码' };
-  if (inv[c].used) return { error: '这个邀请码已经用过了' };
+  if (!Object.hasOwn(inv, c)) return { error: '未找到该邀请码' };
+  if (inv[c].used) return { error: '该邀请码已被使用' };
   delete inv[c];
   writeJson(INVITES, inv);
   return { ok: true };

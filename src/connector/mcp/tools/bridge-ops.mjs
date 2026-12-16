@@ -57,7 +57,7 @@ export function withLocalTimes(v, depth = 0) {
 export function bridgeOpsTools() {
   return [
     {
-      name: 'bridge_manual', group: 'bridge', scope: 'bridge', title: '查 bridge 手册',
+      name: 'bridge_manual', group: 'bridge', scope: 'bridge', title: '查阅 Bridge 手册',
       description: '查 bridge（用户正在用的这个 app 本身）的项目手册：界面在哪、功能怎么用、有没有某功能、各操作的参数。不带参数 = 目录；topic = 整章（如 claude、workspace、settings、routines、connector、api）；q = 关键词检索，返回最相关的几个小节。'
         + '查某个操作的参数：q=<操作名>（如 q=routines.create）。用户问「这个 app 怎么 / 在哪 / 能不能……」先查这里；手册里没有的功能就当没有，别编。',
       inputSchema: { type: 'object', properties: { topic: { type: 'string', maxLength: 40 }, q: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 10 } }, additionalProperties: false },

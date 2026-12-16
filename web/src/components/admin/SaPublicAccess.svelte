@@ -12,9 +12,9 @@
   const port = $derived(pa?.port || sa.overview?.phonePort || 8787);
   const MODES = [
     ['off', tc('public-access', '关闭')],
-    ['quick', t('临时地址（试用，重启会换）')],
+    ['quick', t('临时地址')],
     ['token', t('Cloudflare 隧道')],
-    ['manual', t('自己的域名')],
+    ['manual', t('自有域名')],
   ];
   let pick = $state('');            // 正在改成的方式（'' = 就是当前方式）
   const sel = $derived(pick || pa?.mode || 'off');
@@ -47,7 +47,7 @@
   const savedUrl = $derived(pa?.configuredUrl || '');
   $effect(() => { const u = savedUrl; untrack(() => { urlIn = u; }); });
 
-  const BADGE = { running: ['green', t('已连通')], starting: ['amber', t('启动中')], error: ['red', t('有问题')], stopped: ['gray', t('未开启')] };
+  const BADGE = { running: ['green', t('已连通')], starting: ['amber', t('启动中')], error: ['red', t('异常')], stopped: ['gray', t('未开启')] };
   // 隧道归外部托管（维护者的本机脚本、系统服务、cloudflared 的 Windows 服务）而这里是 off：机器其实正经外部隧道对外服务，
   // 别显示灰色「未开启」和「只能在局域网打开」，徽标中性、说明见上面的提示
   const extManaged = $derived(!!pa?.managedBy && pa?.mode === 'off');
@@ -58,13 +58,13 @@
     const body = { mode: k };
     if (k === 'token') { if (tokenIn.trim()) body.token = tokenIn.trim(); body.url = urlIn.trim(); }
     if (k === 'manual') body.url = urlIn.trim();
-    if (k === 'token' && !body.token && !pa?.hasToken) { saToast(t('先粘贴隧道令牌'), true); return; }
-    if (k === 'manual' && !body.url) { saToast(t('先填对外地址'), true); return; }
+    if (k === 'token' && !body.token && !pa?.hasToken) { saToast(t('请先粘贴隧道令牌'), true); return; }
+    if (k === 'manual' && !body.url) { saToast(t('请先填写对外地址'), true); return; }
     const cur = pa?.mode || 'off';
     if (k === 'off' && cur !== 'off') {
-      if (!(await saConfirm(t('关闭公网访问？'), t('关掉后只能在这台机器上或同一局域网里打开；正经这个地址连着的手机、网页会断开。'), { yes: tc('public-access-confirm', '关闭'), danger: true }))) return;
+      if (!(await saConfirm(t('关闭公网访问？'), t('关闭后，仅可在此服务器上或同一局域网内访问；通过此地址连接的手机与网页将断开。'), { yes: tc('public-access-confirm', '关闭'), danger: true }))) return;
     } else if (k !== cur && tunnelMode(cur) && pa?.url) {
-      if (!(await saConfirm(t('换一种公网访问方式？'), t('现在的地址 {url} 会停用，手机 App 里的服务器地址要跟着改。', { url: pa.url }), { yes: t('切换') }))) return;
+      if (!(await saConfirm(t('切换公网访问方式？'), t('当前地址 {url} 将停用，需同步修改手机 App 中的服务器地址。', { url: pa.url }), { yes: t('切换') }))) return;
     }
     busy = true;
     try {
@@ -76,37 +76,37 @@
   }
 
   async function restart() {
-    if (pa?.mode === 'quick' && !(await saConfirm(t('重启临时地址？'), t('快速隧道一重启就换一个新地址，大约要等 20 秒：新地址连上后先推给在线的手机 App，它们会自动换过去，然后才停用旧地址；网页和分享出去的链接要手动改成新地址。'), { yes: t('重启') }))) return;
+    if (pa?.mode === 'quick' && !(await saConfirm(t('重启临时地址？'), t('重启后将生成新地址，约需 20 秒。新地址将自动推送至在线的手机 App，之后旧地址停用；网页与已分享的链接需手动更新。'), { yes: t('重启') }))) return;
     // 重启走先接后拆：接口要等新隧道连上（临时地址再多留 15 秒给在线设备换地址）才回，所以先说一声在干什么，换完再报结果
     const mode = pa?.mode;
     busy = true;
-    saToast(mode === 'manual' ? t('正在重新检查…') : mode === 'quick' ? t('正在换新地址，大约要等 20 秒…') : t('正在重启隧道…'));
+    saToast(mode === 'manual' ? t('正在重新检查…') : mode === 'quick' ? t('正在切换到新地址，约需 20 秒…') : t('正在重启隧道…'));
     try {
       await restartPublicAccess();
-      if (mode === 'quick') saToast(t('已换成新地址'));
-      else if (mode === 'token') saToast(t('隧道已重启'));
+      if (mode === 'quick') saToast(t('已切换到新地址'));
+      else if (mode === 'token') saToast(t('已重启隧道'));
     }
     catch (e) { saToast(tr(e?.message) || t('重启失败'), true); }
     busy = false;
   }
 
-  function copy(text) { copyToClipboard(text).then((ok) => saToast(ok ? t('地址已复制') : t('复制失败'), !ok)); }
+  function copy(text) { copyToClipboard(text).then((ok) => saToast(ok ? t('已复制地址') : t('复制失败'), !ok)); }
 
   // lastProbe 恒是对象，at === 0 = 还没探过（关着、刚起的宽限期里、刚切模式）
-  const probeLine = $derived(!pa?.lastProbe?.at ? (pa?.url ? t('还没检查') : '—')
-    : pa.lastProbe.ok ? t('能打开 · {ms} ms · {ago}', { ms: pa.lastProbe.ms, ago: fmtAgo(pa.lastProbe.at) })
-    : t('打不开：{error} · {ago}', { error: tr(pa.lastProbe.error) || '?', ago: fmtAgo(pa.lastProbe.at) }));
+  const probeLine = $derived(!pa?.lastProbe?.at ? (pa?.url ? t('尚未检查') : '—')
+    : pa.lastProbe.ok ? t('可访问 · {ms} ms · {ago}', { ms: pa.lastProbe.ms, ago: fmtAgo(pa.lastProbe.at) })
+    : t('无法访问：{error} · {ago}', { error: tr(pa.lastProbe.error) || '?', ago: fmtAgo(pa.lastProbe.at) }));
   const cfLine = $derived(!pa ? '' : pa.cloudflared?.downloading ? t('正在下载 {pct}%', { pct: pa.cloudflared.progress || 0 })
     : pa.cloudflared?.available ? 'cloudflared ' + (pa.cloudflared.version || '')
-    : t('还没装（开启隧道时自动下载 {v}）', { v: pa.cloudflared?.pinned || '' }));
+    : t('未安装（开启隧道时将自动下载 {v}）', { v: pa.cloudflared?.pinned || '' }));
 
   const DESC = $derived({
     off: pa?.managedBy
-      ? t('这里不另开隧道：这台机器的外网访问由{label}负责，它的状态在这里看不到、也不由这里管。', { label: tr(pa.managedBy.label) })
-      : t('只能在这台机器上，或同一局域网里用 http://局域网地址:{port} 打开。', { port }),
-    quick: t('不用注册，马上得到一个 https://….trycloudflare.com 地址，只适合试用：服务端或隧道每次重启都会换地址（连过的手机 App 会自动跟过去，网页和分享链接要手动改），Cloudflare 也不保证它的可用性。长期使用请换成自己的域名。'),
-    token: t('用你托管在 Cloudflare 的域名，地址固定。在 Cloudflare 控制台 Zero Trust → Networks → Tunnels 新建一条隧道，把令牌粘到下面；再给这条隧道加一个 Public Hostname，服务填 http://localhost:{port}。', { port }),
-    manual: t('你已经用 Nginx、Caddy 之类把域名转到这台机器的 {port} 端口（要支持长连接）。这里只记下对外地址，用来生成分享链接和扫码登录，并定时检查能不能打开。', { port }),
+      ? t('此服务器的外网访问由{label}管理，此处不开启隧道，也不显示或管理其状态。', { label: tr(pa.managedBy.label) })
+      : '',
+    quick: t('无需注册即可获得 https://….trycloudflare.com 地址，仅适合试用：服务端或隧道每次重启都会更换地址，已连接的手机 App 将自动更新，网页与分享链接需手动修改；Cloudflare 不保证其可用性。长期使用请改用自有域名。'),
+    token: t('使用托管在 Cloudflare 的域名，地址固定。在 Cloudflare 控制台 Zero Trust → Networks → Tunnels 中新建隧道，将令牌粘贴到下方；再为该隧道添加 Public Hostname，服务填写 http://localhost:{port}。', { port }),
+    manual: t('适用于已通过 Nginx、Caddy 等反向代理将域名转发到此服务器 {port} 端口的情况（需支持长连接）。此处仅记录对外地址，用于生成分享链接和扫码登录，并定期检查可访问性。', { port }),
   });
   const actLabel = $derived(sel === 'off' ? t('关闭公网访问') : sel === 'quick' ? t('开启临时地址') : sel === 'token' ? t('保存并连接') : t('保存'));
   const showAct = $derived(sel !== (pa?.mode || 'off') || sel === 'token' || sel === 'manual');
@@ -123,7 +123,7 @@
   </div>
 
   {#if !pa}
-    <div class="sa-empty">{t('读取中…')}</div>
+    <div class="sa-empty">{t('正在读取…')}</div>
   {:else}
     <div class="hint">{tr(pa.hint)}</div>
 
@@ -137,7 +137,7 @@
       {/if}
       {#if pa.mode !== 'off'}
         <div class="sa-row">
-          <span class="sa-row-tx">{t('从外网检查')}<small>{probeLine}</small></span>
+          <span class="sa-row-tx">{t('外网连通性')}<small>{probeLine}</small></span>
         </div>
       {/if}
       {#if tunnelMode(sel) || tunnelMode(pa.mode)}
@@ -156,13 +156,13 @@
             </button>
           {/each}
         </div>
-        <p class="desc">{DESC[sel]}</p>
+        {#if DESC[sel]}<p class="desc">{DESC[sel]}</p>{/if}
 
         {#if editing && sel === 'token'}
           <label class="sa-lab" for="pa-token">{t('隧道令牌')}</label>
           <input id="pa-token" class="sa-in sa-mono tok" type="password" autocomplete="off" spellcheck="false" bind:value={tokenIn}
-            placeholder={pa.hasToken ? t('已保存（要换才重新粘贴）') : t('eyJ 开头的一长串；整条安装命令粘进来也行')} />
-          <label class="sa-lab" for="pa-url">{t('对外地址（可不填，连上后自动识别）')}</label>
+            placeholder={pa.hasToken ? t('已保存，如需更换请重新粘贴') : t('以 eyJ 开头的令牌，也可粘贴完整安装命令')} />
+          <label class="sa-lab" for="pa-url">{t('对外地址（可选，连接后自动识别）')}</label>
           <input id="pa-url" class="sa-in sa-mono" type="url" autocomplete="off" spellcheck="false" bind:value={urlIn} placeholder="https://bridge.example.com" />
         {:else if editing && sel === 'manual'}
           <label class="sa-lab" for="pa-url2">{t('对外地址')}</label>

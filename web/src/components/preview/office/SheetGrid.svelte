@@ -398,9 +398,9 @@
     if (!sh) return;
     const r1 = Math.min(sel.r1, sh.nRows - 1), c1 = Math.min(sel.c1, sh.nCols - 1);
     const n = Math.max(0, r1 - sel.r0 + 1) * Math.max(0, c1 - sel.c0 + 1);
-    if (n > 2_000_000) { viewer.toast(t('选区太大，无法复制'), { kind: 'err' }); return; }
+    if (n > 2_000_000) { viewer.toast(t('选区过大，无法复制'), { kind: 'err' }); return; }
     const text = n ? selectionTsv(sh, sel) : '';
-    if (!text.replace(/[\t\n]/g, '')) { viewer.toast(t('选中的单元格是空的')); return; }
+    if (!text.replace(/[\t\n]/g, '')) { viewer.toast(t('所选单元格为空')); return; }
     const ok = await copyText(text);
     viewer.toast(ok ? t('已复制 {n} 个单元格', { n }) : t('复制失败'), { kind: ok ? 'ok' : 'err' });
   }

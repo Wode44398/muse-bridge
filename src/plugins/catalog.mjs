@@ -33,7 +33,7 @@ export const BUILTIN_PLUGINS = [
   // ── 网络与访问（Host 接管类排在 CORS 之前：order 负数） ─────────────────
   {
     id: 'preview-host', name: '公网预览', category: 'network',
-    description: '把 pv-<令牌>.<域名> 的请求转给本机开发服务器或设备上的端口：Claude 做网页时能给出一个手机上也能打开的预览地址。',
+    description: '将 pv-<令牌>.<域名> 的请求转发到本机开发服务器或设备端口，使 Claude 制作网页时可提供手机可访问的预览地址。',
     load: async () => {
       const { registerPreviewHostRoutes, attachPreviewHostUpgrade } = await import('../routes/preview-host.mjs');
       return {
@@ -46,7 +46,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'public-access', name: '公网访问', category: 'network', restart: true,
-    description: '内置托管 cloudflared 隧道，给服务器一个公网地址（控制台「服务控制 → 公网访问」里选模式）。',
+    description: '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「控制台 › 服务控制 › 公网访问」中选择模式。',
     load: async () => {
       const { initPublicAccess } = await import('../runtime/public-access.mjs');
       const { onPublicAccessEvent } = await import('../runtime/address-events.mjs');
@@ -72,21 +72,21 @@ export const BUILTIN_PLUGINS = [
 
   // ── 对接 ──────────────────────────────────────────────────────────────
   {
-    id: 'agent-api', name: '给 agent 的接口', category: 'integration',
-    description: '/agent 接口与项目手册：外部 agent 用密钥调用 bridge；bridge 里的 Claude 也靠它查手册、操作 bridge（bridge 工具）。',
+    id: 'agent-api', name: 'Agent 接口', category: 'integration',
+    description: '/agent 接口与项目手册。外部 agent 可使用密钥调用 Bridge；Bridge 中的 Claude 也通过它查阅手册并操作 Bridge（bridge 工具）。',
     load: async () => {
       const { registerAgentApiRoutes } = await import('../agent-api/http.mjs');
       return { apply(ctx) { registerAgentApiRoutes(ctx.router, { identify: auth(ctx).identify, adminGen: auth(ctx).adminGen }); } };
     },
   },
   {
-    id: 'connector', name: 'bridge 连接器', category: 'integration',
+    id: 'connector', name: 'Bridge 连接器', category: 'integration',
     description: '让别的 agent（claude.ai 与 Claude 手机 App 的自定义连接器、ChatGPT、Cursor……）以远程 MCP 连接器接进 bridge：OAuth 授权，按授权给 bridge 操作或完全访问，会改东西的工具先在 bridge 里批准。',
     load: async () => {
       const { mountConnector } = await import('../connector/index.mjs');
       return {
         apply(ctx) {
-          ctx.agentGroup('connector', 'bridge 连接器', '远程 MCP 连接器的状态、授权与调用记录');
+          ctx.agentGroup('connector', 'Bridge 连接器', '远程 MCP 连接器的状态、授权与调用记录');
           // CORS 中间件排在核心那一道之前：核心的会把 /mcp 的预检直接回 204、不带跨域头
           mountConnector({ router: ctx.router, earlyRouter: ctx.routerAt(-50), auth: auth(ctx), multiUser: () => !!runtime(ctx).multiUser, agentOp: (spec) => ctx.agentOp(spec) });
         },
@@ -95,7 +95,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'feedback', name: '反馈', category: 'integration',
-    description: '设置里的「反馈」：写进本机反馈库；管理员开了推送、提交人也勾了时转给开发者。',
+    description: '设置中的「反馈」：保存到本机反馈库；管理员开启推送且提交者同意时，同时转发给开发者。',
     load: async () => {
       const { registerFeedbackRoutes } = await import('../routes/feedback.mjs');
       const { feedbackUpstream } = await import('../runtime/feedback-upstream.mjs');
@@ -116,7 +116,7 @@ export const BUILTIN_PLUGINS = [
   // ── 自动化 ─────────────────────────────────────────────────────────────
   {
     id: 'routines', name: '定时任务', category: 'automation',
-    description: '按时间表自动跑 Claude / Gemini 任务（含 agent 接口的 routines.* 操作）。',
+    description: '按时间表自动运行 Claude / Gemini 任务（含 agent 接口的 routines.* 操作）。',
     load: async () => {
       const { registerRoutineRoutes } = await import('../routes/routines.mjs');
       const { startRoutineScheduler } = await import('../runtime/routines-runner.mjs');
@@ -135,7 +135,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'auto-archive', name: '自动归档', category: 'automation',
-    description: '每小时把不活跃的会话归档（设置「归档不活跃的会话」）。',
+    description: '每小时归档不活跃的会话（见设置「归档不活跃的会话」）。',
     load: async () => {
       const { startClaudeAutoArchive } = await import('../routes/claude-archive.mjs');
       const { stopAutoArchive } = await import('../runtime/session-archive-auto.mjs');
@@ -174,7 +174,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'keep-awake', name: '保持唤醒', category: 'system', restart: true,
-    description: 'Claude 干活时不让这台电脑睡眠（设置 › Claude › 这台电脑）。',
+    description: 'Claude 工作时阻止此电脑进入睡眠（设置 › Claude › 此电脑）。',
     available: () => DEPLOY.keepAwake !== 'none',
     load: async () => {
       const { initKeepAwake, _setKeepAwakeDriver } = await import('../runtime/keep-awake.mjs');
@@ -195,7 +195,7 @@ export const BUILTIN_PLUGINS = [
   // ── 分享 ───────────────────────────────────────────────────────────────
   {
     id: 'share', name: '分享链接', category: 'sharing',
-    description: '把文件 / 文件夹生成公开的只读链接（/s/、/w/），可设密码与有效期。',
+    description: '为文件或文件夹生成公开只读链接（/s/、/w/），可设置密码与有效期。',
     load: async () => {
       const { registerShareRoutes } = await import('../routes/share.mjs');
       const { registerShareSpaceRoutes } = await import('../routes/share-space.mjs');
@@ -209,7 +209,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'chat-snapshot', name: '快照对话', category: 'sharing',
-    description: '把一段会话做成别人能接着聊的快照链接（/c/）；访客只拿到这一段对话和只读工具。',
+    description: '为会话生成可供他人继续对话的快照链接（/c/）；访客仅可访问该段对话与只读工具。',
     load: async () => {
       const { registerChatSnapshotRoutes } = await import('../routes/chat-snapshot.mjs');
       return { apply(ctx) { registerChatSnapshotRoutes(ctx.router, { identify: auth(ctx).identify }); } };
@@ -219,7 +219,7 @@ export const BUILTIN_PLUGINS = [
   // ── 外观 ───────────────────────────────────────────────────────────────
   {
     id: 'wallpapers', name: '自定义壁纸', category: 'appearance',
-    description: '上传自己的壁纸（可带深度图做空间壁纸），存在工作空间的「壁纸」文件夹。',
+    description: '上传自定义壁纸（可附深度图生成空间壁纸），保存在工作空间的「壁纸」文件夹。',
     load: async () => {
       const { registerWallpaperRoutes } = await import('../routes/wallpapers.mjs');
       return { apply(ctx) { registerWallpaperRoutes(ctx.router, { identify: auth(ctx).identify }); } };
@@ -229,7 +229,7 @@ export const BUILTIN_PLUGINS = [
   // ── 设备与手机 ──────────────────────────────────────────────────────────
   {
     id: 'devices', name: '设备', category: 'devices', restart: true,
-    description: '把装了桌面客户端的电脑登记成设备：Claude 能看屏幕、操作桌面、跑命令、传文件、驱动它的浏览器。',
+    description: '将安装了桌面客户端的电脑注册为设备，Claude 可查看屏幕、操作桌面、执行命令、传输文件并控制其浏览器。',
     defaultEnabled: () => config.devices !== false,
     load: async () => {
       const { registerDeviceRoutes } = await import('../routes/devices.mjs');
@@ -248,10 +248,9 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'phone-control', name: '手机操控', category: 'devices',
-    description: 'Claude 经手机上的常驻服务操作安卓手机：开 app、看画面、点按、输入（手机 App 里也要打开「手机操控」）。',
+    description: 'Claude 通过手机上的常驻服务操作安卓手机：打开应用、查看屏幕、点按与输入。需同时在手机 App 中开启「手机操控」。',
     config: {
-      tools: { type: 'boolean', label: '给 Claude 手机操控工具', default: PHONE_CONTROL,
-        desc: '关掉时手机仍能连上（命令通道在），只是 Claude 不再拿到 mcp__phoneControl__* 工具。' },
+      tools: { type: 'boolean', label: '向 Claude 提供手机操控工具', default: PHONE_CONTROL },
     },
     load: async () => {
       const { registerPhoneControlRoutes } = await import('../routes/phone-control.mjs');
@@ -260,7 +259,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'phone-files', name: '手机文件', category: 'devices',
-    description: '从手机 App 发起的对话里，Claude 可以查看 / 读写 / 拉取这台手机上的文件（mcp__phone__* 工具）。',
+    description: '在手机 App 发起的对话中，Claude 可浏览、读写和拉取该手机上的文件（mcp__phone__* 工具）。',
     defaultEnabled: () => PHONE_FS,
     load: gateOnly,
   },
@@ -268,7 +267,7 @@ export const BUILTIN_PLUGINS = [
   // ── Claude 的工具 ──────────────────────────────────────────────────────
   {
     id: 'browser', name: '内置浏览器', category: 'agent-tools',
-    description: 'Claude 页右侧的「浏览器」面板与 Claude 的 browser 工具：按工作空间隔离的无头浏览器，你能看着它操作。',
+    description: 'Claude 页右侧的「浏览器」面板与 Claude 的 browser 工具：按工作空间隔离的无头浏览器，操作过程实时可见。',
     load: async () => {
       const { registerClaudeDockRoutes } = await import('../routes/claude-dock.mjs');
       const { registerAgentBrowserRoutes } = await import('../routes/agent-runtime.mjs');
@@ -298,21 +297,21 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'workspace-tools', name: '工作区协同', category: 'agent-tools',
-    description: 'Claude 的 workspace 工具：知道你此刻打开的是哪个文件（含未保存草稿），做完能把成果直接弹到你眼前。',
+    description: 'Claude 的 workspace 工具：可获取你当前打开的文件（含未保存的草稿），并在完成后向你展示结果。',
     load: gateOnly,
   },
   {
     id: 'session-tools', name: '会话协作', category: 'agent-tools',
-    description: 'Claude 的 sessions 工具：另开子会话并行干活、和别的会话互发消息、自动收到子会话的汇报。',
+    description: 'Claude 的 sessions 工具：创建子会话并行处理任务、与其他会话互发消息，并自动接收子会话的汇报。',
     load: gateOnly,
   },
   {
     id: 'visualize', name: '内嵌图表', category: 'agent-tools',
-    description: 'Claude 的 visualize 工具：在对话里直接画图表、流程图、可交互的小部件。',
+    description: 'Claude 的 visualize 工具：在对话中绘制图表、流程图与交互式小组件。',
     load: gateOnly,
   },
   {
-    id: 'edge', name: '主机的 Edge', category: 'agent-tools',
+    id: 'edge', name: '主机 Edge', category: 'agent-tools',
     description: '官方 Claude in Chrome 扩展（经账号云中继，只有显式打开 claudeInChrome 才有）。操作用户自己的浏览器现在统一走 Web Bridge：设备浏览器工具带 browser 参数。',
     available: () => CLAUDE_IN_CHROME,
     load: gateOnly,

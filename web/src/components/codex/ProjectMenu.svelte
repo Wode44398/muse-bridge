@@ -57,7 +57,7 @@
   {#if searchable}
     <div class="pop-search">
       <Icon name="search" />
-      <input bind:this={searchEl} bind:value={q} onkeydown={onKey} placeholder={t('找项目')} aria-label={t('找项目')} spellcheck="false" autocomplete="off" />
+      <input bind:this={searchEl} bind:value={q} onkeydown={onKey} placeholder={t('搜索项目')} aria-label={t('搜索项目')} spellcheck="false" autocomplete="off" />
     </div>
   {/if}
   <div class="pop-sec pj-list">
@@ -69,7 +69,7 @@
         <Icon name="check" class="ck" />
       </button>
     {:else}
-      <div class="pj-empty">{projects.length ? t('没有匹配的项目') : t('还没有项目')}</div>
+      <div class="pj-empty">{projects.length ? t('没有匹配的项目') : t('暂无项目')}</div>
     {/each}
   </div>
   {#if onAdd}

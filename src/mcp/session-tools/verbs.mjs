@@ -30,7 +30,7 @@ import { callsOf, callById, CALL_RE } from '../../collab/calls.mjs';
 
 const out = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 const STATE_TXT = { working: '正在干活', idle: '空闲' };
-const RUN_STATE_TXT = { running: '在跑', 'needs-you': '在等用户', background: '本体停了、后台还在跑' };
+const RUN_STATE_TXT = { running: '运行中', 'needs-you': '在等用户', background: '本体停了、后台还在跑' };
 const AGENT_REF_RE = /^[a-z][a-z0-9-]{1,15}:[A-Za-z0-9_-]{8,100}$/;
 const READ_MAX = 6000;
 

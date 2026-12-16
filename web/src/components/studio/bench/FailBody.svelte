@@ -35,7 +35,7 @@
   <dl class="bw-kv">
     <dt>{t('原因')}</dt><dd class="why">{b.head}</dd>
     {#if model}<dt>{t('模型')}</dt><dd>{model}</dd>{/if}
-    {#if job?.upstreamId}<dt>{t('上游任务号')}</dt><dd class="mono sel-text">{job.upstreamId}</dd>{/if}
+    {#if job?.upstreamId}<dt>{t('服务商任务 ID')}</dt><dd class="mono sel-text">{job.upstreamId}</dd>{/if}
   </dl>
   {#if b.detail}
     <button class="bw-more" type="button" aria-expanded={open} onclick={() => (open = !open)}>{open ? t('收起详情') : t('详情')}</button>

@@ -28,7 +28,7 @@
   import ToolThumbs from './ToolThumbs.svelte';
   import { toolShots } from '../../lib/toolImages.js';
   import { session } from '../../lib/state.svelte.js';
-  import { t as tr } from '../../lib/i18n.js';
+  import { t as tr, tc } from '../../lib/i18n.js';
   import { foldable, armToggle } from '../../lib/transitions.js';
 
   // seg：tools 段；m：所属消息（契约保留，判活以 live 为准）；live：本轮仍在流式；
@@ -116,7 +116,7 @@
   });
   // 演出台快进的工作流：在跑那段按倍数加上（lib/stage.js；平时是 0）
   const secs = $derived(running && t0 ? Math.max(0, Math.floor((now - t0 + stageToolsBoost(tools, now)) / 1000)) : 0);
-  const fmtSecs = (n) => (n < 60 ? tr('{n}秒', { n }) : tr('{m}分{s}秒', { m: Math.floor(n / 60), s: n % 60 }));
+  const fmtSecs = (n) => (n < 60 ? tc('时长', '{n} 秒', { n }) : tr('{m} 分 {s} 秒', { m: Math.floor(n / 60), s: n % 60 }));
   const hasTrail = $derived(shots.length > 0 || agents > 0 || secs >= 2);
 </script>
 

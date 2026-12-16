@@ -89,7 +89,7 @@ export function hubOverview() {
     }
   } catch (e) {
     console.error('[model-hub] Media Studio 的服务读不出来：', e?.message || e);
-    studio = []; studioErr = '读不出 Media Studio 的服务列表，详情见服务器日志';
+    studio = []; studioErr = '无法读取 Media Studio 的服务列表，详情请查看服务器日志';
   }
   const doneClaude = migratedOf('claude');
   return {

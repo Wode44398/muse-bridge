@@ -49,7 +49,7 @@
       send(turn.user.text, { attachments: turn.user.attachments || [] });
     } catch (e) {
       busy = '';
-      opErr = errText(e, t('没换成，再试一次'));
+      opErr = errText(e, t('切换失败，请重试'));
     }
   }
 
@@ -102,26 +102,26 @@
     {#if limit}
       <span class="n-ico"><Icon name="pause" /></span>
       <div class="n-txt sel-text">
-        <b>{limit.reason === 'hub' ? t('模型中心的额度用完了') : t('这个号额度用完了')}</b>{#if fmtUntil(limit.until)}{t('，{time} 恢复', { time: fmtUntil(limit.until) })}{/if}
+        <b>{limit.reason === 'hub' ? t('模型中心额度已用尽') : t('此账号额度已用尽')}</b>{#if fmtUntil(limit.until)}{t('，将于 {time} 恢复', { time: fmtUntil(limit.until) })}{/if}
         <div class="n-sub">
           {#if opErr}{opErr}
-          {:else if limit.reason === 'migrate-failed' && limit.error}{t('自动换号没成功：{msg}', { msg: tr(limit.error) })}
-          {:else if limit.accountId && limit.accountId !== 'hub'}{accName(limit.accountId)}{#if isAdmin() && !target} · {t('号池里没有能换的号')}{/if}{/if}
+          {:else if limit.reason === 'migrate-failed' && limit.error}{t('自动切换账号失败：{msg}', { msg: tr(limit.error) })}
+          {:else if limit.accountId && limit.accountId !== 'hub'}{accName(limit.accountId)}{#if isAdmin() && !target} · {t('账号池中无可用账号')}{/if}{/if}
         </div>
       </div>
       <div class="n-act">
         {#if isAdmin() && target}
-          <button class="tbtn pri" onclick={switchAndGo} disabled={!!busy || running} title={t('换到 {name} 接着跑这一句', { name: accLabel(target) })}>
-            {#if busy === 'switch'}<svg class="spin" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.2" /></svg>{/if}<span class:ghost={busy === 'switch'}>{t('换号继续')}</span>
+          <button class="tbtn pri" onclick={switchAndGo} disabled={!!busy || running} title={t('切换到 {name} 并重新发送此消息', { name: accLabel(target) })}>
+            {#if busy === 'switch'}<svg class="spin" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.2" /></svg>{/if}<span class:ghost={busy === 'switch'}>{t('切换账号继续')}</span>
           </button>
         {/if}
         {#if canRetry}<button class="tbtn" onclick={retry}>{t('重试')}</button>{/if}
       </div>
     {:else}
-      {@const msg = tr(err.message || '') || t('这一轮未完成')}
+      {@const msg = tr(err.message || '') || t('本轮未完成')}
       <span class="n-ico"><Icon name="warn" /></span>
       <div class="n-txt sel-text">
-        <b>{t('这一轮失败')}</b>
+        <b>{t('本轮失败')}</b>
         <div class="n-sub">{firstLine(msg)}</div>
         {#if isMultiline(msg)}<div class="raw">{msg}</div>{/if}
       </div>
@@ -151,7 +151,7 @@
       </button>
     {/each}
     {#if files.length > MAX_FILES}
-      <button class="cf more" onclick={review}><span class="p">{t('还有 {n} 个文件', { n: files.length - MAX_FILES })}</span></button>
+      <button class="cf more" onclick={review}><span class="p">{t('另有 {n} 个文件', { n: files.length - MAX_FILES })}</span></button>
     {/if}
   </div>
 {/if}

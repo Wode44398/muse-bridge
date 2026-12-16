@@ -52,7 +52,7 @@
   import CollabChip from './collab/inpage/CollabChip.svelte';
   import CollabPop from './collab/inpage/CollabPop.svelte';
   import HostRelayCards from './collab/inpage/HostRelayCards.svelte';
-  import { usePages, spaceOf as collabSpaceOf, planPage, arrangeRows, groupOf as collabGroupOf } from '../lib/collab/pages.svelte.js';
+  import { usePages, spaceOf as collabSpaceOf, planPage, arrangeRows, groupOf as collabGroupOf, seedSource, inGroup } from '../lib/collab/pages.svelte.js';
   import { useCalls, callsOf } from '../lib/collab/calls.svelte.js';
   import { relayItems, outItem, reportsForTurns, sentItem } from '../lib/collab/relayCore.js';
   import { spaceSwitch, runSpaceSwitch } from '../lib/collab/spaceSwitch.svelte.js';
@@ -113,6 +113,7 @@
   setCollabHost({
     SideGroups, SpaceBadge, CollabChip, CollabPop, AwayTag, RelayCards: HostRelayCards,
     use: usePages, spaceOf: collabSpaceOf, planPage, arrangeRows, groupOf: collabGroupOf,
+    seedSource, inGroup,   // 会话列表自带的组信息（反代给 dimensio 的会话列表挂了 collab）与「在不在组里」：协作空间里第一帧就是块、不退回成树
     relayItems, outItem, reportsForTurns, sentItem, useCalls, callsOf,
     spaceSwitch, runSpaceSwitch,   // 项目菜单里的「设为 / 取消协作空间」
     // 侧栏块里别家的行：只当拖源（拖进任何一家的输入栏 = 引用那段对话）。鼠标走 HTML5（别的窗口也接得到）、手指走全局拖放。
@@ -348,7 +349,7 @@
     const target = hxApp.config?.workspace || '';
     if (ws && normPath(ws) === normPath(target)) {
       hxAttach(rels);
-      dropToast(t('已挂进 dimensio 的输入栏'));
+      dropToast(t('已添加到 dimensio 输入框'));
       return;
     }
     dropToast(t('正在准备…'));
@@ -367,7 +368,7 @@
         ok++;
       } catch {}
     }
-    dropToast(ok ? t('已挂进 dimensio 的输入栏') : (skipDir ? t('跨工作空间只能投文件，文件夹请先放进这个项目') : t('准备失败')));
+    dropToast(ok ? t('已添加到 dimensio 输入框') : (skipDir ? t('跨工作空间仅支持发送文件，请先将文件夹移入此项目') : t('准备失败')));
   }
 
   // 5b) 任何一家的会话拖进来 = 引用那段对话（维护者 12-13，载荷与整理见 lib/sessionRef.svelte.js）：
@@ -387,7 +388,7 @@
     }
     const key = ref.agent + ':' + ref.id;
     const dup = (chat.attachments || []).some((p) => { const r = parseChatRefName(p); return r && r.agent === ref.agent && r.id === ref.id; });
-    if (dup || quoting.has(key)) { dropToast(t('这个对话已经引用过了')); return; }
+    if (dup || quoting.has(key)) { dropToast(t('此对话已被引用')); return; }
     quoting.add(key);
     const pend = { id: -(++pendSeq), chat: hxChatKey(chat), name: ref.title || t('引用对话'), kind: 'file', done: 0, total: 1 };
     hxAttachUp.items = [...hxAttachUp.items, pend];
@@ -412,7 +413,7 @@
 
   const dimensioDrop = {
     key: 'chat:dimensio', effect: 'send',
-    label: (p) => (sessionRefOf(p) ? t('引用对话') : p?.count > 1 ? t('把 {n} 项挂进这个对话', { n: p.count }) : t('挂进这个对话')),
+    label: (p) => (sessionRefOf(p) ? t('引用到此对话') : p?.count > 1 ? t('将 {n} 项添加到此对话', { n: p.count }) : t('添加到此对话')),
     accept: (p) => (p?.type === WS_FILE && !!p.rels?.length) || !!sessionRefOf(p),
     drop: (p) => {
       const ref = sessionRefOf(p);

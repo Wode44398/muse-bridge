@@ -50,7 +50,7 @@
   <svg class="chev" viewBox="0 0 8 14" width="7" height="12" aria-hidden="true"><path d="M1.2 1.2 6.6 7l-5.4 5.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
 {/snippet}
 
-<section class="ivc" class:done class:compact={done && !fresh} aria-label={t('一键导入 Vertex')}>
+<section class="ivc" class:done class:compact={done && !fresh} aria-label={t('从 Vertex 导入')}>
   <div class="ivc-hd">
     {#if !(done && !fresh)}<div class="flow" aria-hidden="true">
       <span class="ft">{@html logo('google')}</span>
@@ -58,7 +58,7 @@
       <span class="ft studio">{#if studioMark}<img src={studioMark} alt="" draggable="false" />{/if}</span>
     </div>{/if}
     <div class="ivc-tt">
-      <h3>{t('一键导入 Vertex')}</h3>
+      <h3>{t('从 Vertex 导入')}</h3>
       {#if done && at}<p class="src"><span class="num">{fmt(at)}</span></p>{/if}
     </div>
     {#if done && !fresh}
@@ -102,7 +102,7 @@
         <button type="button" class="btn" onclick={() => (sp.importResult = null)}>{t('完成')}</button>
       {:else}
         <button type="button" class="btn primary" disabled={sp.importing || !anyAvail} onclick={run}>
-          {#if sp.importing}<span class="spin"></span>{t('正在导入…')}{:else}{t('一键导入')}{/if}
+          {#if sp.importing}<span class="spin"></span>{t('正在导入…')}{:else}{t('导入')}{/if}
         </button>
       {/if}
     </div>

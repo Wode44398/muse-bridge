@@ -104,7 +104,7 @@
   }
   function jsonBlur(spec, text) {
     const e = jsonError(text, !!spec.array);
-    jsonErr[spec.key] = e === 'syntax' ? t('不是合法的 JSON') : e === 'object' ? t('要写成一个对象：{ "键": 值 }') : e === 'array' ? t('要写成一个列表：[ … ]') : '';
+    jsonErr[spec.key] = e === 'syntax' ? t('JSON 格式无效') : e === 'object' ? t('需为对象格式：{ "键": 值 }') : e === 'array' ? t('需为列表格式：[ … ]') : '';
   }
   function dice(spec) { setParam(page, spec.key, Math.floor(Math.random() * 2147483647)); }
   const set = (spec) => (v) => setParam(page, spec.key, v);
@@ -132,7 +132,7 @@
   };
 
   // —— 几选一的选项（给 Segmented）——
-  const segOpts = (opts) => opts.map((o) => ({ value: o.value, label: optLabel(o), hint: o.hint ? tr(String(o.hint)) : '', rejected: !!o.rejected, title: o.rejected ? t('这个服务上次拒收了它') : null }));
+  const segOpts = (opts) => opts.map((o) => ({ value: o.value, label: optLabel(o), hint: o.hint ? tr(String(o.hint)) : '', rejected: !!o.rejected, title: o.rejected ? t('此选项上次被该服务商拒绝') : null }));
   // 比例格：每格上面一个按比例缩放的小框；「自动 / 默认 / 原图」是虚线方框（原图知道多大就画它的形状）
   const AUTO_GLYPH = '<span class="pl-auto"></span>';
   const cellOf = (o, glyphRatio) => ({ value: o.value, label: isRatio(o.value) ? String(o.value) : optLabel(o), glyph: (glyphRatio && aspectBox(glyphRatio, 16)) || AUTO_GLYPH, rejected: !!o.rejected, title: o.hint ? optLabel(o) + ' ' + tr(String(o.hint)) : null });
@@ -258,9 +258,9 @@
       {@render pills(spec, optsOf(spec), v, set(spec))}
     {:else if kind === 'stepper'}
       <span class="pl-c pl-step">
-        <button class="sd-ib" aria-label={t('减一')} disabled={unset(v) || Number(v) <= spec.min} onclick={() => bump(spec, -1)}>{@html icon('minus')}</button>
+        <button class="sd-ib" aria-label={t('减少')} disabled={unset(v) || Number(v) <= spec.min} onclick={() => bump(spec, -1)}>{@html icon('minus')}</button>
         <input class="pl-in mono" inputmode="numeric" value={numText(spec, v)} placeholder={t('默认')} aria-label={labelOf(spec)} onchange={(e) => commitNum(spec, e.currentTarget)} onkeydown={numKey} />
-        <button class="sd-ib" aria-label={t('加一')} disabled={Number(v) >= spec.max} onclick={() => bump(spec, 1)}>{@html icon('plus')}</button>
+        <button class="sd-ib" aria-label={t('增加')} disabled={Number(v) >= spec.max} onclick={() => bump(spec, 1)}>{@html icon('plus')}</button>
       </span>
     {:else if kind === 'size'}
       {@const custom = isCustomSize(v)}
@@ -298,12 +298,12 @@
       {@const vt = o ? optLabel(o) : String(v ?? '')}
       <span class="pl-c">{@render selbtn(spec, vt, (formatOf(spec) === 'size' || formatOf(spec) === 'resolution') && /\d/.test(vt))}</span>
     {:else if kind === 'voice'}
-      <span class="pl-c"><button class="pl-sel" onclick={() => onvoice?.(spec)}><span class="pl-sel-tx">{v || t('选音色')}</span>{@html icon('chevR')}</button></span>
+      <span class="pl-c"><button class="pl-sel" onclick={() => onvoice?.(spec)}><span class="pl-sel-tx">{v || t('选择音色')}</span>{@html icon('chevR')}</button></span>
     {:else if kind === 'seed'}
       <span class="pl-c pl-seed">
         <input class="pl-in mono" type="number" step="1" placeholder={t('随机')} value={v === -1 ? '' : v} aria-label={labelOf(spec)}
           oninput={(e) => { const n = num(e.currentTarget.value); setParam(page, spec.key, n == null ? -1 : Math.trunc(n)); }} />
-        <button class="sd-ib pl-dice" aria-label={t('换一个种子')} title={t('换一个种子')} onclick={() => dice(spec)}>{@html icon('dice')}</button>
+        <button class="sd-ib pl-dice" aria-label={t('更换种子')} title={t('更换种子')} onclick={() => dice(spec)}>{@html icon('dice')}</button>
       </span>
     {:else if kind === 'number'}
       <span class="pl-c pl-numin">
@@ -354,21 +354,21 @@
     <div class="pl-model" title={model?.id || ''}>
       {#if logo}<span class="pl-logo">{@html logo}</span>{/if}
       <span class="pl-mtx">
-        <b><span>{model ? tr(model.label || model.id) : t('没有模型')}</span></b>
+        <b><span>{model ? tr(model.label || model.id) : t('暂无可用模型')}</span></b>
         {#if model?.provider?.name}<small>{tr(model.provider.name)}{#if srcText}<i aria-hidden="true">·</i>{srcText}{/if}</small>{/if}
       </span>
     </div>
   {/if}
 
   {#if !groups.length && !negative && !only}
-    <p class="pl-none">{t('没有可调参数')}</p>
+    <p class="pl-none">{t('无可调参数')}</p>
   {:else if groups.length || negative}
     <div class="pl-panel">
       {#each groups as g (g.id)}
         {#if g.id === 'advanced' && foldable}
           <button class="pl-gh fold" aria-expanded={advShown} onclick={() => setAdvOpen(!advShown)}>
             <span>{t('更多')}</span><span class="mono pl-gn">{advSpecs.length + (negative ? 1 : 0)}</span>
-            {#if !advShown && advChangedN}<span class="pl-gch">{t('已改 {n}', { n: advChangedN })}</span>{/if}
+            {#if !advShown && advChangedN}<span class="pl-gch">{t('已修改 {n} 项', { n: advChangedN })}</span>{/if}
             <span class="pl-gchev" class:open={advShown}>{@html icon('down')}</span>
           </button>
         {/if}

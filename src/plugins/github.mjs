@@ -53,13 +53,13 @@ async function gfetch(url, { accept = '*/*', signal } = {}) {
     try { await res.body?.cancel(); } catch {}
     cur = new URL(loc, cur).href;
   }
-  throw new PluginError(502, '重定向太多次');
+  throw new PluginError(502, '重定向次数过多');
 }
 
 async function apiJson(path) {
   const res = await gfetch(API() + path, { accept: 'application/vnd.github+json', signal: AbortSignal.timeout(20_000) });
   if (res.status === 404) return null;
-  if (res.status === 403 || res.status === 429) throw new PluginError(429, 'GitHub 限流了（未登录每小时 60 次），过一会儿再试');
+  if (res.status === 403 || res.status === 429) throw new PluginError(429, 'GitHub 请求受限（未登录时每小时 60 次），请稍后重试');
   if (!res.ok) throw new PluginError(502, 'GitHub 回了 HTTP ' + res.status);
   return res.json();
 }
@@ -117,7 +117,7 @@ export function sourceOf(kernel, id) {
 export async function checkUpdate(kernel, id) {
   const p = kernel.get(id);
   const src = sourceOf(kernel, id);
-  if (!p || !src) throw new PluginError(400, '这个插件不是从 GitHub 装的');
+  if (!p || !src) throw new PluginError(400, '此插件并非从 GitHub 安装');
   const [owner, repo] = src.github.split('/');
   if (src.ref) return { current: p.version, latest: null, tag: '', newer: false, pinned: src.ref };
   const pkg = await resolvePackage({ owner, repo, ref: '' });

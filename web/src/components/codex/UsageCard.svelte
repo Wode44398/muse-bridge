@@ -5,7 +5,7 @@
   //   额度：  这条线程所属号的 5 小时 / 每周窗口（剩多少、何时重置）+ 在用的号 +「换号」（管理员）。
   // 读不到额度就直说，不弹提示条。
   import { untrack } from 'svelte';
-  import { t } from '../../lib/i18n.js';
+  import { t, tc, isEn } from '../../lib/i18n.js';
   import { codex, current, loadUsage, isAdmin } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop, openPop } from '../../lib/codex/ui.svelte.js';
   import { anim, EASE, roll, reduced } from '../../lib/codex/motion.js';
@@ -105,7 +105,7 @@
       <b>{t('上下文')}</b>
       <span class="sub">
         {#if ctx && ctx.total}
-          {t('已用 {used} · 共 {total}', { used: fmtTok(ctx.used), total: fmtTok(ctx.total) })}{#if freed} · {t('刚腾出 {n}', { n: fmtTok(freed) })}{/if}
+          {t('已用 {used} · 共 {total}', { used: fmtTok(ctx.used), total: fmtTok(ctx.total) })}{#if freed} · {t('已释放 {n}', { n: fmtTok(freed) })}{/if}
         {:else if ctx}
           {t('已用 {used}', { used: fmtTok(ctx.used) })}
         {/if}
@@ -118,9 +118,7 @@
         <i class="ghost" bind:this={ghostEl}></i>
       </div>
       {#if phase === 'err'}
-        <p class="up-note err">{compaction.error || t('压缩没成功，稍后再试')}</p>
-      {:else}
-        <p class="up-note">{t('快满时 Codex 会自动压缩。也可以现在就压：前面的对话整理成一段摘要，腾出窗口，这条线程接着用。')}</p>
+        <p class="up-note err">{compaction.error || t('压缩失败，请稍后重试')}</p>
       {/if}
       {#if thread.id}
         <button
@@ -135,7 +133,7 @@
         >
           {#if phase === 'busy'}
             <svg class="spin" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.2" /></svg>
-            <span class="lbl">{t('正在压缩')}</span>
+            <span class="lbl">{t('正在压缩上下文…')}</span>
           {:else if phase === 'ok'}
             <Icon name="check" class="ic" />
             <span class="lbl">{t('已压缩')}</span>
@@ -146,7 +144,7 @@
         </button>
       {/if}
     {:else}
-      <p class="up-note none">{thread.id ? t('这条线程还没报过上下文用量，跑完一轮就有了。') : t('新线程还没开始，发出第一句话后这里会显示用了多少。')}</p>
+      <p class="up-note none">{thread.id ? t('暂无上下文用量数据，完成一轮对话后显示。') : t('发送第一条消息后显示上下文用量。')}</p>
     {/if}
   </div>
 
@@ -156,22 +154,23 @@
     <div class="up-acct">
       <b>{t('额度')}</b>
       <span>{acctText}</span>
-      {#if canSwitch}<button type="button" class="lnk" onclick={switchAcct}>{t('换号')}</button>{/if}
+      {#if canSwitch}<button type="button" class="lnk" onclick={switchAcct}>{t('切换账号')}</button>{/if}
     </div>
     {#if !usage}
       <p class="up-note none">{t('正在读取额度…')}</p>
     {:else if !usage.available || !rows.length}
-      <p class="up-note none">{t('暂时读不到这个号的额度。')}{#if usage.reason === 'not-running'}{t('这个号的 Codex 还没启动，跑过一轮后再看。')}{/if}</p>
+      <p class="up-note none">{t('暂时无法获取此账号的额度。')}{#if usage.reason === 'not-running'}{t('该账号的 Codex 尚未启动，完成一轮对话后可查看。')}{/if}</p>
     {:else}
       {#each rows as r, i (r.key)}
         <div class="up-row">
           <span class="k">{r.label}</span>
           <span class="mini"><i style="--w:{r.left}%" use:grow={120 + i * 60}></i></span>
-          <span class="v">{t('剩')} <span class="roll" use:rollNum={String(r.left)}></span>%</span>
+          <!-- 语序随语言：中文「剩余 80%」，英文「80% left」 -->
+          <span class="v">{#if isEn()}<span class="roll" use:rollNum={String(r.left)}></span>% {tc('用量后缀', '剩余')}{:else}{t('剩余')} <span class="roll" use:rollNum={String(r.left)}></span>%{/if}</span>
           {#if r.reset}<span class="t">{r.reset}</span>{/if}
         </div>
       {/each}
-      {#if usage.stale}<p class="up-stale">{t('这是上次读到的数，可能不是最新。')}</p>{/if}
+      {#if usage.stale}<p class="up-stale">{t('以上为上次获取的数据，可能不是最新。')}</p>{/if}
     {/if}
   </div>
 </Popover>

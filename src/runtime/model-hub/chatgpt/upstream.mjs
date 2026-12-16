@@ -127,7 +127,7 @@ async function send(service, build, signal) {
     try { token = await accessTokenFor(service.id, line.id); }
     catch (e) {
       const transient = e?.code === 'transient';
-      fail({ status: transient ? 503 : 401, cool: transient ? 20_000 : 30 * MIN, why: transient ? '刷新令牌失败' : '要重新登录', failover: true, message: String(e?.message || e) });
+      fail({ status: transient ? 503 : 401, cool: transient ? 20_000 : 30 * MIN, why: transient ? '刷新令牌失败' : '需要重新登录', failover: true, message: String(e?.message || e) });
       continue;
     }
     const tried = new Set();
@@ -137,14 +137,14 @@ async function send(service, build, signal) {
       catch (e) {
         if (signal?.aborted) throw e;
         res = null;
-        fail({ status: 0, cool: 20_000, why: '连不上', failover: true, message: `连不上 ChatGPT 的接口：${String(e?.cause?.code || e?.message || e).slice(0, 120)}（检查出站代理）` });
+        fail({ status: 0, cool: 20_000, why: '无法连接', failover: true, message: `无法连接 ChatGPT 接口：${String(e?.cause?.code || e?.message || e).slice(0, 120)}（检查出站代理）` });
         break;
       }
       if (res.status === 401 && !tried.has('refresh')) {
         tried.add('refresh');
         await res.body?.cancel?.().catch(() => {});
         try { token = await accessTokenFor(service.id, line.id, { force: true }); continue; }
-        catch (e) { res = null; fail({ status: 401, cool: 30 * MIN, why: '要重新登录', failover: true, message: String(e?.message || e) }); break; }
+        catch (e) { res = null; fail({ status: 401, cool: 30 * MIN, why: '需要重新登录', failover: true, message: String(e?.message || e) }); break; }
       }
       if (res.ok) break;
       err = await errorBody(res);

@@ -143,7 +143,6 @@
       <span class="msr4 row-ico">chat_bubble</span>
       <span class="row-main">
         <span class="row-name">{t('对话')}</span>
-        <span class="row-desc">{t('不属于任何文件夹，单独一个空目录')}</span>
       </span>
       {#if agy.standalone}<span class="msr4 row-chk">check</span>{/if}
     </button>
@@ -204,7 +203,7 @@
     {/if}
 
     {#if recent.length > 0}
-      <div class="agy-menu-label">{t('最近用过')}</div>
+      <div class="agy-menu-label">{t('最近')}</div>
       {#each recent as dir (dir.path)}
         {@const sel = !agy.projectId && samePath(agy.cwd, dir.path)}
         {@const target = ctxMenu?.key === `rec:${dir.path}`}
@@ -262,7 +261,7 @@
 {:else}
   <AgyPopover width={460} title={t('已隐藏的对话')} {onClose}>
     {#if agy.hiddenSessions.length === 0}
-      <div class="ps-empty">{t('没有已隐藏的对话')}</div>
+      <div class="ps-empty">{t('暂无已隐藏的对话')}</div>
     {:else}
       {#each agy.hiddenSessions as hs (hs.sessionId)}
         <div class="ps-hidden-row">

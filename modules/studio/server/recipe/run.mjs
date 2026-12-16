@@ -119,7 +119,7 @@ export async function runRecipe(recipe, req, provider, ctx) {
   if (binary) {
     const bytes = Buffer.from(await submitted.arrayBuffer());
     const type = (submitted.headers.get('content-type') || '').split(';')[0].trim();
-    if (!bytes.length) throw new AdapterError('服务回了空文件');
+    if (!bytes.length) throw new AdapterError('服务返回了空文件');
     if (/json|text\/html/.test(type)) throw new AdapterError(`服务回的不是文件（${type}）：${bytes.toString('utf8').slice(0, 300)}`);
     return { assets: [{ bytes, mime: type && !/octet-stream/.test(type) ? type : recipe.result.mime || FALLBACK_MIME[req.kind] }] };
   }
@@ -130,7 +130,7 @@ export async function runRecipe(recipe, req, provider, ctx) {
 
 /** 继续查询：按 resume.mjs 存的现场只轮询 + 取结果，不重新提交。Key 用服务配置里现在的。 */
 export async function resumeRecipe(state, provider, ctx) {
-  if (!state || state.via !== 'recipe' || !state.recipe?.poll || state.submit === undefined) throw new AdapterError('任务记录里没有继续查询需要的信息');
+  if (!state || state.via !== 'recipe' || !state.recipe?.poll || state.submit === undefined) throw new AdapterError('任务记录缺少继续查询所需的信息');
   const tctx = { prompt: '', negative: '', model: state.model, kind: state.kind, params: state.params || {}, inputs: [], submit: state.submit };
   return finishRecipe(state.recipe, tctx, state.kind, provider, ctx, ctx.secret?.key || '');
 }
@@ -192,7 +192,7 @@ async function finishRecipe(recipe, tctx, kind, provider, ctx, key) {
       assets.push({ bytes: Buffer.from(m ? m[2] : x, 'base64'), mime: (m && m[1]) || fallbackMime });
     }
   }
-  if (!assets.length || assets.some((a) => !a.bytes?.length)) throw new AdapterError('服务没有返回结果文件');
+  if (!assets.length || assets.some((a) => !a.bytes?.length)) throw new AdapterError('服务未返回结果文件');
   return { assets };
 }
 
@@ -201,7 +201,7 @@ export const recipeAdapter = {
   kinds: ['image', 'video', 'speech', 'music'],
   run: (req, provider, ctx) => {
     const recipe = req.card?.recipe;
-    if (!recipe) throw new AdapterError('这个模型没有配方');
+    if (!recipe) throw new AdapterError('此模型未配置配方');
     return runRecipe(recipe, req, provider, ctx);
   },
   resume: resumeRecipe,

@@ -218,7 +218,7 @@ export function specFromProperty(key, v, { kind, required = false } = {}) {
 
 // —— 嵌套对象与数组（2026-11-15）——
 const isPrimitive = (s) => !!s && ((Array.isArray(s.enum) && s.enum.length > 0) || ['string', 'number', 'integer', 'boolean'].includes(typeOf(s)));
-const TRI_BOOL = [{ value: '', label: '默认' }, { value: true, label: '开' }, { value: false, label: '关' }];
+const TRI_BOOL = [{ value: '', label: '默认' }, { value: true, label: '开启' }, { value: false, label: '关闭' }];
 const orderedProps = (v) => {
   const props = v.properties || {};
   const order = Array.isArray(v['x-fal-order-properties']) ? v['x-fal-order-properties'] : null;
@@ -566,7 +566,7 @@ const TRI = (on, off) => [{ value: '', label: '默认' }, { value: true, label: 
 const VIDEO_PASS = [
   { re: /^google\/veo-/, slug: 'google-vertex', nest: 'parameters', negative: 'negativePrompt', keys: {
     personGeneration: () => P.enum('personGeneration', '人物生成', [{ value: '', label: '默认' }, { value: 'allow_adult', label: '仅成人' }, { value: 'allow_all', label: '允许（含儿童）' }, { value: 'dont_allow', label: '不生成人物' }], { group: 'advanced', default: '' }),
-    enhancePrompt: () => P.enum('enhancePrompt', '提示词增强', TRI('开', '关'), { group: 'advanced', default: '' }),
+    enhancePrompt: () => P.enum('enhancePrompt', '提示词增强', TRI('开启', '关闭'), { group: 'advanced', default: '' }),
     conditioningScale: () => P.num('conditioningScale', '参考约束强度', undefined, undefined, { step: 0.05, desc: '参考图对画面的约束强度' }),
   } },
   { re: /^bytedance\/seedance-/, slug: 'seed', keys: {
@@ -597,7 +597,7 @@ export function fromOpenRouterVideo(m) {
   // 默认值跟上游一致（上游不传时按端点能力，支持音频的默认开）；但带音频更贵的（Veo、Kling…）保持默认关，免得悄悄多花钱
   const skus = Object.keys(m?.pricing_skus || {});
   const audioFixed = skus.length > 0 && skus.every((k) => /with_audio/.test(k) && !/without/.test(k));
-  if (m?.generate_audio === true && !audioFixed) params.push(P.bool('generate_audio', '生成音频', { group: 'basic', default: !audioCostsMore(m.pricing_skus), ...(audioCostsMore(m.pricing_skus) ? { desc: '带音频更贵' } : {}) }));
+  if (m?.generate_audio === true && !audioFixed) params.push(P.bool('generate_audio', '生成音频', { group: 'basic', default: !audioCostsMore(m.pricing_skus), ...(audioCostsMore(m.pricing_skus) ? { desc: '生成音频费用更高' } : {}) }));
   if (m?.upscale_factor && Number.isFinite(m.upscale_factor.min) && Number.isFinite(m.upscale_factor.max)) {
     params.push(P.num('upscale_factor', '放大倍数', m.upscale_factor.min, m.upscale_factor.max, { step: 0.5, default: m.upscale_factor.min }));
   }

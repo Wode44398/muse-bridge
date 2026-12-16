@@ -159,7 +159,7 @@ export function browserIsolated(ws) {
 }
 // 开 / 关隔离存储。模式变了就关掉这个会话现有的浏览器（标签随之关闭），下次打开按新模式起。返回 { isolated, restarted }。
 export function setBrowserIsolated(ws, on) {
-  if (!refSession(ws)) throw Object.assign(new Error('还没有对话，先发一条消息再开隔离存储'), { status: 400 });
+  if (!refSession(ws)) throw Object.assign(new Error('暂无对话，请先发送一条消息，再开启隔离存储'), { status: 400 });
   const key = keyOf(ws);
   const set = isoSet();
   const want = Boolean(on);

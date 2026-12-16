@@ -133,9 +133,9 @@
 <section class="po" aria-label={t("项目概览")}>
   <h4>{t("讨论串")}{#if total}<span class="n">{total}</span>{/if}</h4>
   {#if !view}
-    {#if err}<p class="err">{err}</p>{:else}<p class="note hx-shimmer">{t("正在读项目概览…")}</p>{/if}
+    {#if err}<p class="err">{err}</p>{:else}<p class="note hx-shimmer">{t("正在加载项目概览…")}</p>{/if}
   {:else if !total}
-    <p class="note">{t("还没有讨论串：在这里说要做什么，协调者会把要动手的活开成讨论串，它们出现在这里和侧栏里。")}</p>
+    <p class="note">{t("暂无讨论串。在此对话中描述任务后，协调者将为需要执行的工作创建讨论串，并显示在此处与侧栏中。")}</p>
   {:else}
     {#each grouped as g (g.key)}
       <div class="grp">
@@ -143,7 +143,7 @@
         {#each g.rows as th (th.id)}
           <div class="th" transition:collapse>
             <span class="dot" class:live={g.key === "working"} class:wait={g.key === "waiting"} aria-hidden="true"></span>
-            <button class="tt" title={t("打开这条讨论串")} onclick={() => open(th)}>
+            <button class="tt" onclick={() => open(th)}>
               <span class="name">{th.title || th.name}</span>
               {#if th.report}<span class="rep">{th.report}</span>{/if}
             </button>
@@ -161,7 +161,7 @@
         {/each}
       </div>
     {/each}
-    <p class="note">{t("同时最多 {live} 条在跑，一个项目最多 {all} 条。", { live: view.limits.maxLive, all: view.limits.maxThreads })}</p>
+    <p class="note">{t("最多同时运行 {live} 条讨论串，每个项目最多 {all} 条。", { live: view.limits.maxLive, all: view.limits.maxThreads })}</p>
   {/if}
   {#if view && err}<p class="err">{err}</p>{/if}
 </section>
@@ -170,16 +170,15 @@
   <section class="po">
     <h4>{t("项目说明")}</h4>
     {#if editing}
-      <TextArea bind:value={draft} rows={4} maxRows={12} autofocus label={t("项目说明")} placeholder={t("协调者和每条讨论串都要遵守的：目标、约定、哪些不许碰……")} />
+      <TextArea bind:value={draft} rows={4} maxRows={12} autofocus label={t("项目说明")} placeholder={t("协调者与所有讨论串需遵守的内容，例如：目标、约定、禁止修改的范围…")} />
       <div class="ed">
         <span class="cnt" class:over={draft.length > max}>{draft.length} / {max}</span>
         <Button size="sm" variant="ghost" disabled={saving} onclick={() => (editing = false)}>{t("取消")}</Button>
         <Button size="sm" variant="secondary" loading={saving} disabled={saving || draft.length > max} onclick={save}>{t("保存")}</Button>
       </div>
-      <p class="note">{t("改了从下一轮开始生效，正在跑的这一轮不受影响。")}</p>
     {:else}
       <button class="instr" class:empty={!view.instructions} title={t("编辑项目说明")} onclick={edit}>
-        {view.instructions || t("还没有项目说明。点这里写下协调者和讨论串都要遵守的约定。")}
+        {view.instructions || t("暂无项目说明。点击添加协调者与讨论串需遵守的约定。")}
       </button>
     {/if}
   </section>
@@ -187,7 +186,7 @@
   <section class="po">
     <h4>{t("项目记忆")}{#if view.memory.length}<span class="n">{view.memory.length}</span>{/if}</h4>
     {#if !view.memory.length}
-      <p class="note">{t("还是空的。你说「记住…」或定下长期有效的决定时，协调者和讨论串会记进来。")}</p>
+      <p class="note">{t("暂无项目记忆。当你要求「记住…」或做出长期有效的决定时，协调者与讨论串将其记录在此。")}</p>
     {:else}
       {#each view.memory as f (f.name)}
         <button class="mem" aria-expanded={memOpen === f.name} onclick={() => toggleMemory(f.name)}>{f.name}</button>

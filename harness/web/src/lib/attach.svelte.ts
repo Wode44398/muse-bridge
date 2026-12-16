@@ -123,7 +123,7 @@ export async function dropEntries(dt: DataTransfer): Promise<AttachEntry[]> {
     if (r.entry) await walk(r.entry, "");
     else if (r.file) push(r.file, r.file.name);
   }
-  if (truncated) toast(t("文件过多，只取前 {n} 个", { n: MAX_DROP }));
+  if (truncated) toast(t("文件过多，仅添加前 {n} 个", { n: MAX_DROP }));
   return out;
 }
 

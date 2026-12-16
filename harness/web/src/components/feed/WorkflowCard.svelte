@@ -49,7 +49,7 @@
     <span class="title" class:hx-shimmer={running} class:dim={!running}>{title}</span>
     <span class="meta">
       <!-- 工作流对象还没到 = 等确认卡 / worker 起步中（官方 Starting workflow） -->
-      <span>{wf || !running ? t("工作流") : t("正在启动工作流")}</span>
+      <span>{wf || !running ? t("工作流") : t("正在启动工作流…")}</span>
       {#if !running && status !== "completed"}<span class:bad={status === "failed"}>{STATUS_LABEL[status]}</span>{/if}
       {#if total}<span><b>{total}</b> {t("个 agent", { n: total })}</span>{/if}
       {#if running && wf?.currentPhase}<span class="ph">{wf.currentPhase}</span>{/if}

@@ -24,11 +24,11 @@
     empty,
     blocks = null,
     group = null,
-  }: { rows: SessionMeta[]; row: Snippet<[SessionMeta]>; empty?: Snippet; blocks?: (RowBlocks & { gidOf: (agent: string, id: string) => string | null }) | null; group?: Snippet<[string]> | null } = $props();
+  }: { rows: SessionMeta[]; row: Snippet<[SessionMeta]>; empty?: Snippet; blocks?: (RowBlocks & { gidOf: (agent: string, id: string) => string | null; grouped?: (agent: string, id: string) => boolean }) | null; group?: Snippet<[string]> | null } = $props();
 
   const nested = $derived(
     blocks && group && collabHost.h
-      ? familyBlockRows(rows, family, blocks, blocks.gidOf)
+      ? familyBlockRows(rows, family, blocks, blocks.gidOf, blocks.grouped)
       : nestSessions(rows, family),
   );
 </script>
@@ -42,7 +42,7 @@
       {@render row(n.s)}
     {:else}
       {@const name = agentName(n.foreign.agent)}
-      <button class="foreign" title={t("在 bridge 的 {agent} 页打开", { agent: name })} onclick={() => void openFamilySession(n.foreign.id, n.foreign.agent)}>
+      <button class="foreign" title={t("在 Bridge 的 {agent} 分页中打开", { agent: name })} onclick={() => void openFamilySession(n.foreign.id, n.foreign.agent)}>
         <span class="fv"><Icon name="branch" size={12} /></span>
         <span class="ft" use:fadeOverflow>{n.foreign.title || t("{agent} 会话", { agent: name })}</span>
         <span class="fm">{#if n.foreign.working}<Mark size={14} live />{:else}<AgentMark agent={n.foreign.agent} size={11} />{name}{/if}</span>

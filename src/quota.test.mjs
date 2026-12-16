@@ -28,9 +28,9 @@ test('默认不限；设了每天轮数，开跑即记、到数就拦，文案�
   assert.equal(quotaBlock('dora'), null);
   users.noteTurnStart('dora');
   const b = quotaBlock('dora');
-  assert.equal(b.title, '今天的额度用完了');
+  assert.equal(b.title, '今日额度已用尽');
   assert.match(b.message, /2 轮/);
-  assert.match(b.message, /明天 0 点/);
+  assert.match(b.message, /次日 0 点/);
   assert.equal(quotaBlock('eve'), null, '额度按人算');
 });
 
@@ -68,7 +68,7 @@ test('最近 7 天滚动：6 天前的还算、8 天前的不算', (t) => {
   t.mock.timers.setTime(now);
   assert.equal(quotaState('eve').week.turns, 1);
   users.noteTurnStart('eve'); users.noteTurnStart('eve');
-  assert.equal(quotaBlock('eve').title, '这 7 天的额度用完了');
+  assert.equal(quotaBlock('eve').title, '近 7 日额度已用尽');
 });
 
 test('换日看策略时区（默认北京时间）', () => {

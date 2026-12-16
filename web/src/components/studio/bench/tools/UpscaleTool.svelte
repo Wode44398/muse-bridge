@@ -30,12 +30,11 @@
 {#if !compact}
   <div class="bw-sec">
     <dl class="bw-kv">
-      <dt>{t('输入')}</dt><dd>{t('只收图，不带文字和比例')}</dd>
-      <dt>{t('现在')}</dt><dd class="mono">{w && h ? `${w}×${h}` : '—'}</dd>
+      <dt>{t('当前')}</dt><dd class="mono">{w && h ? `${w}×${h}` : '—'}</dd>
       <dt>{t('放大后')}</dt><dd class="mono">{after ? `≈ ${after.w}×${after.h}` : '—'}</dd>
     </dl>
   </div>
 {/if}
 <div class="bw-foot">
-  <RunButton {busy} disabled={!editSrc || !bw.tier} icon="upscale" label={bw.tier ? t('放大到 {tier}', { tier: bw.tier }) : t('已是最大一档')} onrun={run} />
+  <RunButton {busy} disabled={!editSrc || !bw.tier} icon="upscale" label={bw.tier ? t('放大到 {tier}', { tier: bw.tier }) : t('已是最大尺寸')} onrun={run} />
 </div>

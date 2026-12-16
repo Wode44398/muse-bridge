@@ -78,7 +78,7 @@ export async function computeStatus(pluginId, { timeoutMs = 1500 } = {}) {
   const fn = statusFns.get(pluginId);
   if (!fn) { statusCache.delete(pluginId); return null; }
   try {
-    const v = await Promise.race([Promise.resolve().then(fn), new Promise((r) => setTimeout(() => r(statusCache.get(pluginId) || { tone: 'idle', text: '状态还在算…' }), timeoutMs).unref?.())]);
+    const v = await Promise.race([Promise.resolve().then(fn), new Promise((r) => setTimeout(() => r(statusCache.get(pluginId) || { tone: 'idle', text: '状态计算中…' }), timeoutMs).unref?.())]);
     const s = normStatus(v);
     statusCache.set(pluginId, s);
     return s;
@@ -110,7 +110,7 @@ export async function refreshStatuses(ids) {
 
 export async function runAction(pluginId, actionId, who, args = {}) {
   const a = actions.get(pluginId)?.get(actionId);
-  if (!a) { const e = new Error('没有这个动作'); e.status = 404; throw e; }
+  if (!a) { const e = new Error('未找到该操作'); e.status = 404; throw e; }
   const r = await a.handler(who, args || {});
   computeStatus(pluginId).then((s) => pushStatus(pluginId, s)).catch(() => {});
   if (r == null) return { ok: true };

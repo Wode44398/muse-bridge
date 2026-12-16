@@ -225,3 +225,13 @@ test('侧列设置：新键照读；只有旧键时搬宽度分段参数坞，�
   assert.equal(parseSide('{bad', null).pinned, false);
   assert.equal(parseSide(JSON.stringify({ width: 9999 }), null).width, 400);
 });
+
+test('Lyria 4「改这首」：只认 inputs.song；和参考音频共用一段（放进来是替换，不是满了）', () => {
+  const l4 = { inputs: { text: true, song: { max: 1 }, audio: { max: 1 }, clipMax: 1 } };
+  const l35 = { inputs: { text: true, images: { max: 10, roles: ['ref'] } } };
+  assert.deepEqual(roleState(l35, 'song', []), { ok: false, reason: 'model' });
+  assert.deepEqual(roleState(l4, 'song', []), { ok: true, replace: false });
+  assert.deepEqual(roleState(l4, 'song', [{ role: 'audio' }]), { ok: true, replace: true });
+  assert.deepEqual(roleState(l4, 'audio', [{ role: 'song' }]), { ok: true, replace: true });
+  assert.deepEqual(roleState(l4, 'ref', []), { ok: false, reason: 'model' }, 'Lyria 4 不收图');
+});

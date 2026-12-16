@@ -79,7 +79,7 @@
   }
 </script>
 
-<div class="dock" role={docked ? "region" : undefined} aria-label={docked ? t("待处理的卡片") : undefined}>
+<div class="dock" role={docked ? "region" : undefined} aria-label={docked ? t("待处理卡片") : undefined}>
   {#each shown as card (card.id)}
     <div class="slot" in:rise|global={{ y: 12 }} out:sink|global={{ y: 10, out: 200 }} onoutrostart={leave} onintrostart={stay}>
       <CardGuard>
@@ -91,7 +91,7 @@
           <PlanCard item={card} />
         {/if}
       </CardGuard>
-      {#if more > 0}<p class="more">{t("还有 {n} 张在排队，处理完这张就轮到下一张", { n: more })}</p>{/if}
+      {#if more > 0}<p class="more">{t("另有 {n} 张卡片待处理", { n: more })}</p>{/if}
     </div>
   {/each}
 </div>

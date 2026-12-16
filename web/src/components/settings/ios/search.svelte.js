@@ -32,13 +32,13 @@ export function buildIndex(S) {
       const root = ['ag-claude'];
       if (agentPresent('claude')) add(t('启用 {name}', { name: 'Claude Code' }), root, { path: P, k: 'enable' });
       if (ags.poolOk) {
-        add(t('订阅号池'), [...root, 'cl-pool'], { path: P, kw: t('账号 令牌 token 换号 号池') });
-        add(t('额度用尽自动换号'), [...root, 'cl-pool'], { path: [...P, t('订阅号池')], k: 'router', kw: t('换号 路由 分派') });
+        add(t('订阅账号池'), [...root, 'cl-pool'], { path: P, kw: t('账号 令牌 token 换号 号池 切换账号 账号池') });
+        add(t('额度用尽时自动切换账号'), [...root, 'cl-pool'], { path: [...P, t('订阅账号池')], k: 'router', kw: t('换号 路由 分派') });
       }
       for (const k of ['permissionMode', 'replyLanguage', 'outputStyle', 'promptSuggestions', 'inlineVisualizations']) cl(k, root, P);
       add(t('思考动画'), root, { path: P, k: 'thinkmark' });
-      add(t('运行速度'), root, { path: P, k: 'tokrate', kw: t('tok/s token 速度 吞吐 每秒 生成速度 speed throughput') });
-      add(t('桌宠 Clawd'), root, { path: P, k: 'clawd', kw: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') });
+      add(t('输出速度'), root, { path: P, k: 'tokrate', kw: t('tok/s token 速度 吞吐 每秒 生成速度 speed throughput') });
+      add(t('桌面宠物 Clawd'), root, { path: P, k: 'clawd', kw: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') });
       const chat = [...root, 'cl-chat'], cp = [...P, t('对话与工作流')];
       add(t('对话与工作流'), chat, { path: P });
       for (const k of ['enableWorkflows', 'switchModelsOnFlag', 'planClearContext', 'questionTimeout', 'cacheExpiry', 'compactFrac']) cl(k, chat, cp);
@@ -57,7 +57,7 @@ export function buildIndex(S) {
       const adv = [...root, 'cl-adv'], ap = [...P, t('高级')];
       add(t('高级'), adv, { path: P });
       for (const k of ['allowBypass', 'allowAutoMode', 'allowMemberAutoMode', 'autoContinueOnLimit', 'autoResumeOnRestart', 'keepAwake', 'keepAwakeOnBattery', 'debugMode']) cl(k, adv, ap);
-      if (cs.shell) add(t('用工作树'), adv, { path: ap, k: 'worktree', kw: 'worktree' });
+      if (cs.shell) add(t('使用 worktree'), adv, { path: ap, k: 'worktree', kw: 'worktree' });
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'codex' && tile.st.why !== 'install') {
       const root = ['ag-codex'];
@@ -66,10 +66,10 @@ export function buildIndex(S) {
         for (const [l, k] of items) add(l, [...root, pid], { path: [...P, title], k, titles: { [pid]: title } });
       };
       for (const [l, k] of [[t('批准策略'), 'approval'], [t('沙盒设置'), 'sandbox'], [t('网页搜索'), 'websearch'], [t('推理摘要'), 'summary'], [t('完成提示音'), 'sound']]) add(l, root, { path: P, k });
-      if (me.kind === 'admin') sub('cx:pool', t('ChatGPT 账号'), [[t('额度用尽自动换号'), 'router']], t('账号 登录 换号'));
-      sub('cx:g:defaults', t('新对话默认'), [[t('输出详细程度'), 'verbosity'], [t('允许网络访问'), 'network'], [t('自定义指令'), 'instructions']]);
-      sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('吐字震动'), 'haptics']]);
-      if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('目标'), 'goals'], [t('空闲多久停掉进程'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
+      if (me.kind === 'admin') sub('cx:pool', t('ChatGPT 账号'), [[t('额度用尽时自动切换账号'), 'router']], t('账号 登录 换号 切换账号'));
+      sub('cx:g:defaults', t('新对话默认设置'), [[t('输出详细程度'), 'verbosity'], [t('允许网络访问'), 'network'], [t('自定义指令'), 'instructions']]);
+      sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics']]);
+      if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('目标'), 'goals'], [t('进程空闲超时'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'agy' && tile.st.why !== 'install') {
       const root = ['ag-agy'];
@@ -78,15 +78,15 @@ export function buildIndex(S) {
         add(title, [...root, pid], { path: P, titles: { [pid]: title }, kw });
         for (const [l, k] of items) add(l, [...root, pid], { path: [...P, title], k, titles: { [pid]: title } });
       };
-      if (me.kind === 'admin') sub('agy:pool', t('Google 账号'), [[t('额度用尽自动换号'), 'router']], t('账号 号池 换号'));
-      sub('agy:g:tools', t('扩展与工具'), [[t('Bridge 工具协同'), 'bridge-tools'], [t('MCP 服务器'), 'mcp'], [t('CLI 插件'), 'plugins'], [t('附加工作目录'), 'dirs'], [t('系统提示追加'), 'prompt']], 'MCP');
+      if (me.kind === 'admin') sub('agy:pool', t('Google 账号'), [[t('额度用尽时自动切换账号'), 'router']], t('账号 号池 换号 账号池 切换账号'));
+      sub('agy:g:tools', t('扩展与工具'), [[t('Bridge 工具协同'), 'bridge-tools'], [t('MCP 服务器'), 'mcp'], [t('CLI 插件'), 'plugins'], [t('附加工作目录'), 'dirs'], [t('追加系统提示词'), 'prompt']], 'MCP');
       sub('agy:g:sessions', t('会话管理'), [[t('已隐藏的会话'), 'hidden']]);
       if (me.kind === 'admin') sub('agy:g:adv', t('高级'), [[t('常驻进程'), 'daemon'], [t('调试模式'), 'debug']], t('重启 日志'));
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'dimensio' && tile.st.why !== 'install') {
       const root = ['ag-dimensio'];
       for (const [l, k] of [[t('默认运行档位'), 'mode'], [t('访问范围'), 'access'], [t('显示全部工作过程'), 'feed']]) add(l, root, { path: P, k });
-      add(t('权限规则'), [...root, 'dm:rules'], { path: P, kw: t('总是允许 每次问我 从不允许') });
+      add(t('权限规则'), [...root, 'dm:rules'], { path: P, kw: t('总是允许 总是询问 从不允许') });
       add(t('子 agent 调用策略'), root, { path: P, k: 'dispatch' });
       add(t('工作空间'), root, { path: P, k: 'workspace' });
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
@@ -100,7 +100,7 @@ export function buildIndex(S) {
   if (S.dev.hasDevices && pluginOn('connector')) {
     const P = [t('Agent 接入')];
     add(t('连接器地址'), ['agentapi'], { path: P, k: 'mc-url', kw: t('bridge 连接器 MCP claude.ai 自定义连接器 connector') });
-    if (me.kind === 'admin') add(t('连接器确认方式'), ['agentapi'], { path: P, k: 'mc-confirm', kw: t('批准 免批 完全访问 默认设备 approval') });
+    if (me.kind === 'admin') add(t('连接器确认方式'), ['agentapi'], { path: P, k: 'mc-confirm', kw: t('批准 免批 免确认 完全访问 默认设备 approval') });
     add(t('已授权的客户端'), ['agentapi'], { path: P, k: 'mc-grants', kw: t('授权 吊销 OAuth grants revoke') });
     add(t('手动登记的客户端'), ['agentapi'], { path: P, k: 'mc-clients', kw: t('登记 客户端编号 client_id Muse 密钥 client secret') });
     add(t('连接器调用记录'), ['agentapi'], { path: P, k: 'mc-audit', kw: t('调用 记录 日志 审计 audit log') });
@@ -109,12 +109,12 @@ export function buildIndex(S) {
   collabTouchIndex(add);
 
   // —— 这台设备 ——
-  const dv = [t('这台设备')];
+  const dv = [t('此设备')];
   add(t('通用'), ['general'], { path: dv });
   add(t('语言'), ['general', 'language'], { path: [...dv, t('通用')], kw: 'language english 中文' });   // i18n-ignore 搜索用的同义词
   add(t('通知'), ['general', 'notify'], { path: [...dv, t('通用')], kw: t('提示音 振动 横幅') });
-  add(t('原图加载'), ['general'], { path: [...dv, t('通用')], k: 'fullres' });
-  add(t('外观'), ['appearance'], { path: dv, kw: t('深色 明亮 主题 dark') });
+  add(t('加载原图'), ['general'], { path: [...dv, t('通用')], k: 'fullres' });
+  add(t('外观'), ['appearance'], { path: dv, kw: t('深色 明亮 浅色 主题 dark') });
   if (!S.single) add(t('主页'), ['home'], { path: dv, kw: t('入口 排序') });
   if (!S.single && pluginOn('wallpapers')) add(t('壁纸'), ['appearance'], { path: [...dv, t('外观')], kw: t('背景 空间 景深 上传 相册 流体 参数 月尘 颗粒 光束') });
   if (me.kind !== 'none') add(t('页面权限'), ['page-grants'], { path: dv });
@@ -128,7 +128,7 @@ export function buildIndex(S) {
     if (S.srv.membersShown) add(t('成员与额度'), ['srv-members'], { path: sv, kw: t('用户 成员 邀请码 注册 额度') });
     if (ags.policyOk && ags.multiUser) {
       const mp = [...sv, t('成员与额度')];
-      add(t('凭邀请码注册'), ['srv-members'], { path: mp, k: 'register', kw: t('邀请码 注册') });
+      add(t('邀请码注册'), ['srv-members'], { path: mp, k: 'register', kw: t('邀请码 注册') });
       for (const f of S.pol.POLICY_FIELDS) add(f.label(), ['srv-members'], { path: mp, k: 'quota:' + f.k, kw: t('额度 限额 quota') });
     }
     if (S.srv.vault) add(t('默认文件夹'), ['srv-folder'], { path: sv, kw: t('工作空间 vault 目录 文件夹 路径') });

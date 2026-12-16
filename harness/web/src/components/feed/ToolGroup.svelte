@@ -163,7 +163,7 @@
       {#snippet node()}<ToolNode {tone} />{/snippet}
       {#snippet head()}
         <!-- U8（X43）：组只收只读探索（看文件、搜代码、查网页），动作单独成行 -->
-        <span class="label" class:hx-shimmer={live}>{live ? t("查看中 · 第 {n} 处", { n: tools.length }) : t("查看了 {n} 处", { n: tools.length })}</span>
+        <span class="label" class:hx-shimmer={live}>{live ? t("正在查看 · 第 {n} 处", { n: tools.length }) : t("已查看 {n} 处", { n: tools.length })}</span>
         <span class="icons" aria-hidden="true">
           {#each icons as ic (ic)}<span class="gi"><Icon name={ic} size={13} /></span>{/each}
         </span>

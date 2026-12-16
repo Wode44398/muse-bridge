@@ -269,7 +269,7 @@ export function createFeedbackUpstream({
   /** 管理员开关：写 config.json feedbackUpstream（保全其余字段）；关掉时连待发队列一起清掉。没配中继地址时打开会被拒（400） */
   function setPush(on) {
     if (on && !relay()) {
-      const e = new Error('这台服务器没配反馈中继地址，开不了');
+      const e = new Error('此服务器未配置反馈中继地址，无法开启');
       e.status = 400;
       throw e;
     }

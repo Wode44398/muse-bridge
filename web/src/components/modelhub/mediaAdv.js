@@ -78,18 +78,18 @@ export function mediaPayload(d, params = []) {
 /** 草稿的毛病 → 人话；没毛病 ''。 */
 export function mediaProblem(d, params = []) {
   const ex = parseObj(d.extra);
-  if (ex.error) return ex.error === 'type' ? t('额外请求体要是 JSON 对象（{…}）') : t('额外请求体不是合法的 JSON：{msg}', { msg: ex.message });
+  if (ex.error) return ex.error === 'type' ? t('额外请求体必须是 JSON 对象（{…}）') : t('额外请求体不是有效的 JSON：{msg}', { msg: ex.message });
   if (d.recipeOn) {
-    if (!String(d.recipe || '').trim()) return t('配方是空的：从示例开始，或者关掉「调用配方」');
+    if (!String(d.recipe || '').trim()) return t('配方为空。请从示例开始，或改用「按服务方言」。');
     const r = parseObj(d.recipe);
-    if (r.error) return r.error === 'type' ? t('配方要是 JSON 对象（{…}）') : t('配方不是合法的 JSON：{msg}', { msg: r.message });
+    if (r.error) return r.error === 'type' ? t('配方必须是 JSON 对象（{…}）') : t('配方不是有效的 JSON：{msg}', { msg: r.message });
   }
   for (const s of params) {
     const v = String(d.defaults?.[s.key] ?? '').trim();
     if (!v) continue;
-    if ((s.type === 'number' || s.type === 'seed') && !Number.isFinite(Number(v))) return t('「{name}」的默认值要是数字', { name: s.label || s.key });
+    if ((s.type === 'number' || s.type === 'seed') && !Number.isFinite(Number(v))) return t('「{name}」的默认值必须是数字', { name: s.label || s.key });
     if (s.type === 'number' && ((s.min !== undefined && Number(v) < s.min) || (s.max !== undefined && Number(v) > s.max))) {
-      return t('「{name}」的默认值要在 {min}–{max} 之间', { name: s.label || s.key, min: s.min ?? '', max: s.max ?? '' });
+      return t('「{name}」的默认值必须在 {min}–{max} 之间', { name: s.label || s.key, min: s.min ?? '', max: s.max ?? '' });
     }
   }
   return '';

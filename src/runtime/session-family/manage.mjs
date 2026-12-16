@@ -163,7 +163,7 @@ function patchOf(req) {
 }
 const choiceLabel = (s, v) => {
   if (v === null || v === undefined || v === '') return '默认';
-  if (typeof v === 'boolean') return v ? '开' : '关';
+  if (typeof v === 'boolean') return v ? '开启' : '关闭';
   const c = Array.isArray(s?.choices) ? s.choices.find((x) => x.id === v) : null;
   return c && c.label && c.label !== v ? `${c.label}（${v}）` : String(v);
 };
@@ -387,7 +387,7 @@ export function describeText(info, refs = {}) {
   const cfg = refs.configure || 'configure_session';
   const mng = refs.manage || 'manage_session';
   const arg = refs.manageArg || 'action';   // 合并工具里（Antigravity 的 sessions）manage 自己的 action 叫 op
-  const rel = { child: '你开的子会话', parent: '你的父会话', sibling: '兄弟会话', linked: '有过往来的会话', other: '和你没有往来的会话' }[info.relation] || '';
+  const rel = { child: '你开的子会话', parent: '你的父会话', sibling: '同级会话', linked: '有过往来的会话', other: '和你没有往来的会话' }[info.relation] || '';
   const lines = [`${info.label} 会话「${info.title}」（id: ${info.id}${rel ? `，${rel}` : ''}），${STATE_TXT[info.state] || info.state}。`];
   if (info.settings.length) lines.push(`能改的设置（${cfg}：model / effort 直接写，其余写进 settings，"default" = 回默认）：`, ...info.settings.map(settingLine));
   else lines.push('这一家没有能从这里改的设置。');

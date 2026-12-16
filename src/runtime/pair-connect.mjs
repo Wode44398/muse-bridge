@@ -207,19 +207,19 @@ export function createConnectStore({ now = () => Date.now(), audit = (e) => { pa
    */
   function mint(owner, { ip = '', ua = '', via = '' } = {}) {
     prune();
-    if (!owner || (owner.kind !== 'admin' && !(owner.kind === 'user' && owner.user))) return { error: '只有登录的账号能出配对码', status: 401 };
+    if (!owner || (owner.kind !== 'admin' && !(owner.kind === 'user' && owner.user))) return { error: '仅已登录账号可生成配对码', status: 401 };
     const key = ownerKeyOf(owner);
     const n = now();
     const recent = (mints.get(key) || []).filter((x) => n - x < MINT_RULE.window);
-    if (recent.length >= MINT_RULE.max) return { error: '配对码领得太频繁，请稍后再试', status: 429 };
+    if (recent.length >= MINT_RULE.max) return { error: '配对码生成过于频繁，请稍后重试', status: 429 };
     let live = 0;
     for (const t of tickets.values()) if (t.status === 'pending') live++;
-    if (live >= MAX_LIVE) return { error: '配对请求过多，请稍后再试', status: 429 };
+    if (live >= MAX_LIVE) return { error: '配对请求过多，请稍后重试', status: 429 };
     // 同一个出示方手里的码多了：作废最旧的（页面反复打开、多个窗口同时开着都不该卡住）
     const mine = [...tickets.values()].filter((t) => t.ownerKey === key && t.status === 'pending').sort((a, b) => a.created - b.created);
     while (mine.length >= PER_OWNER_LIVE) finish(mine.shift(), 'cancelled');
     const code = newCode();
-    if (!code) return { error: '配对请求过多，请稍后再试', status: 429 };
+    if (!code) return { error: '配对请求过多，请稍后重试', status: 429 };
     const t = {
       id: rid(9), secret: rid(18), code,
       owner: { ...owner }, ownerKey: key,
@@ -263,30 +263,30 @@ export function createConnectStore({ now = () => Date.now(), audit = (e) => { pa
   function redeem(cred = {}, { ip = '', device = '', validate = () => true, issue } = {}) {
     prune();
     const n = now();
-    if (ipLocked(ip, n)) return { error: '尝试次数过多，请 15 分钟后再试', status: 429 };
+    if (ipLocked(ip, n)) return { error: '尝试次数过多，请 15 分钟后重试', status: 429 };
     const viaCode = !cred.id && cred.code != null;
     let t = null;
     if (viaCode) {
-      if (codeLockUntil > n) return { error: '数字配对码暂时停用（失败太多），请改用扫码，或 10 分钟后再试', status: 429 };
+      if (codeLockUntil > n) return { error: '失败次数过多，数字配对码已暂停使用。请改用扫码，或 10 分钟后重试。', status: 429 };
       const c = normCode(cred.code);
       const id = c ? byCode.get(c) : '';
       t = id ? tickets.get(id) : null;
-      if (!t) { noteFail(ip, { code: true, why: 'bad-code' }); return { error: '配对码不对或已过期，请看电脑上显示的最新配对码', status: 404 }; }
+      if (!t) { noteFail(ip, { code: true, why: 'bad-code' }); return { error: '配对码错误或已过期，请查看电脑上显示的最新配对码', status: 404 }; }
     } else {
       t = tickets.get(String(cred.id || ''));
-      if (!t || !safeEq(t.secret, String(cred.secret || ''))) { noteFail(ip, { why: 'bad-qr' }); return { error: '配对二维码无效，请在电脑上刷新后重扫', status: 404 }; }
+      if (!t || !safeEq(t.secret, String(cred.secret || ''))) { noteFail(ip, { why: 'bad-qr' }); return { error: '配对二维码无效，请在电脑上刷新后重新扫描', status: 404 }; }
     }
     expireCheck(t, n);
     if (t.status === 'expired') return { error: '配对码已过期，请在电脑上刷新后重试', status: 410 };
-    if (t.status !== 'pending') return { error: '这个配对码已经用过或被作废了，请在电脑上刷新后重试', status: 410 };
+    if (t.status !== 'pending') return { error: '该配对码已使用或已作废，请在电脑上刷新后重试', status: 410 };
     if (!validate(t.owner)) {
       finish(t, 'cancelled');
       audit({ ev: 'fail', ip, via: viaCode ? 'code' : 'qr', why: 'owner-invalid', by: who(t.owner) });
-      return { error: '出示这个配对码的登录已失效，请在电脑上重新登录后再出码', status: 410 };
+      return { error: '生成该配对码的登录已失效，请在电脑上重新登录后生成新的配对码', status: 410 };
     }
     let out;
-    try { out = issue(t.owner, { device, ip }); } catch (e) { return { error: '发放登录失败：' + (e?.message || e), status: 500 }; }
-    if (!out || !out.token) return { error: '发放登录失败', status: 500 };
+    try { out = issue(t.owner, { device, ip }); } catch (e) { return { error: '登录凭据签发失败：' + (e?.message || e), status: 500 }; }
+    if (!out || !out.token) return { error: '登录凭据签发失败', status: 500 };
     t.redeemed = { at: n, ip, device, kind: out.kind, user: out.user || null };
     t.sessionRef = out.sessionRef || null;
     finish(t, 'redeemed');

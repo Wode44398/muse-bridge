@@ -52,7 +52,7 @@ test('访问记录：新的在前、带人话标签、封顶', () => {
   acc.logAccess('u:' + ninaId, { action: 'device', what: 'MOONLIGHT', detail: 'desktop' });
   const log = acc.accessLog('nina');
   assert.equal(log[0].action, 'device');
-  assert.equal(log[0].label, '查看或操作了你的电脑');
+  assert.equal(log[0].label, '已查看或操作你的电脑');
   assert.equal(log[1].what, 'abc');
   for (let i = 0; i < 260; i++) acc.logAccess('nina', { action: 'view_media', what: 'k' + i });
   assert.equal(acc.accessLog('nina', 1000).length, 200);
@@ -191,7 +191,7 @@ test('控制台代聊：接着聊成员说过话的会话还要「查看」；�
     const cont = await call(admin, 'POST', '/api/admin/user/chat', { body: { name: 'nina', message: '复述一遍上面的内容', sessionId: mineSid } });
     assert.equal(cont.status, 403, '只开「协助」：接着聊他说过话的会话被拒');
     assert.equal(cont.body.need, 'view');
-    assert.match(cont.body.error, /接着聊他的会话/);
+    assert.match(cont.body.error, /继续其会话/);
     const before = acc.accessLog('nina', 1)[0];
     const own = await call(admin, 'POST', '/api/admin/user/chat', { body: { name: 'nina', message: '继续', sessionId: proxySid } });
     assert.equal(own.status, 200, '管理员自己代发开的会话：过了授权');

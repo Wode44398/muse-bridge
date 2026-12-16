@@ -33,36 +33,28 @@
   let fwdPort = $state('');
   let fwdLabel = $state('');
 
-  const TIERS = [{ value: 'off', label: tc('开关', '关') }, { value: 'observe', label: t('只看') }, { value: 'control', label: t('操作') }];
+  const TIERS = [{ value: 'off', label: tc('开关', '关闭') }, { value: 'observe', label: t('仅查看') }, { value: 'control', label: t('操作') }];
   const thisSub = $derived.by(() => {
     const d = thisComputer.device;
     if (thisComputer.active) return t('进行中 · {action}', { action: tr(thisComputer.lastAction || thisComputer.source || '') });
-    if (thisComputer.mode === 'off') return t('已关闭：服务器上看这台电脑是离线');
-    if (d && d.connected) return thisComputer.mode === 'control' ? t('已连上服务器 · Claude 可以操作这台电脑') : t('已连上服务器 · Claude 只能看，动手前先问你');
-    if (d && d.error) return t('没连上：{err}', { err: d.error });
+    if (thisComputer.mode === 'off') return t('已关闭 · 此电脑在服务器上显示为离线');
+    if (d && d.connected) return thisComputer.mode === 'control' ? t('已连接服务器 · Claude 可操作此电脑') : t('已连接服务器 · Claude 仅可查看，操作前需经你确认');
+    if (d && d.error) return t('连接失败：{err}', { err: d.error });
     return t('正在连接服务器…');
   });
   const thisFoot = $derived(thisComputer.shortcut
-    ? t('被操作时屏幕上方有提示条，随时可急停或按 {shortcut}。档位由这台电脑自己把关，服务器改不了。', { shortcut: thisComputer.shortcut })
-    : t('被操作时屏幕上方有提示条，随时可急停。档位由这台电脑自己把关，服务器改不了。'));
+    ? t('被操作时，屏幕顶部将显示提示条，可随时急停或按 {shortcut} 停止。权限档位由此电脑设定，服务器无法更改。', { shortcut: thisComputer.shortcut })
+    : t('被操作时，屏幕顶部将显示提示条，可随时急停。权限档位由此电脑设定，服务器无法更改。'));
 
   // 「操作」档下的可选项。默认都是不收紧的那一档
   const SCOPES = [{ value: 'all', label: t('不限制') }, { value: 'apps', label: t('按应用授权') }];
-  const POINTERS = [{ value: 'foreground', label: t('真鼠标') }, { value: 'background', label: t('后台') }];
-  const scopeSub = $derived(thisComputer.scope === 'apps'
-    ? t('首次操作某个程序前，在这台电脑上询问')
-    : t('「操作」档下可以操作这台电脑上的任何程序'));
-  const pointerSub = $derived(thisComputer.pointer === 'background'
-    ? t('不移动鼠标、不切换窗口，操作期间可以照常使用电脑；个别控件不响应这种方式')
-    : t('移动真实鼠标完成点击，兼容性最好；操作期间鼠标被占用'));
-  const escSub = $derived(!thisComputer.escStop ? ''
-    : thisComputer.hooks === false ? t('这台电脑上未能启用，可能被安全软件拦截')
-      : t('agent 操作时按键盘上的 Esc，当前操作立即停止'));
+  const POINTERS = [{ value: 'foreground', label: t('真实鼠标') }, { value: 'background', label: t('后台') }];
+  const escSub = $derived(thisComputer.escStop && thisComputer.hooks === false ? t('无法在此电脑上启用，可能已被安全软件拦截') : '');
 
   const fwdChoices = $derived(devices.list.filter((d) => !d.revoked && (d.client?.caps || []).includes('http')).map((d) => ({ value: d.id, label: d.name })));
   $effect(() => { if (!fwdDevice && fwdChoices.length) fwdDevice = (fwdChoices.find((o) => o.value === me) || fwdChoices[0]).value; });
 
-  const meta = (d) => [deviceStatusLine(d, t), d.client?.version ? 'v' + d.client.version : '', d.sameMachine ? t('与服务器是同一台') : '']
+  const meta = (d) => [deviceStatusLine(d, t), d.client?.version ? 'v' + d.client.version : '', d.sameMachine ? t('与服务器为同一设备') : '']
     .filter(Boolean).join(' · ');
 
   async function run(key, fn, okNote = '') {
@@ -74,19 +66,19 @@
     openId = openId === d.id ? '' : d.id;
     nameDraft = d.name;
   }
-  const saveName = (d) => run('name:' + d.id, () => renameDevice(d.id, nameDraft.trim()), t('已改名'));
-  const stop = (d) => run('stop:' + d.id, () => stopDevice(d.id), t('已断开，客户端会自动重连'));
-  const revoke = (d) => run('revoke:' + d.id, () => revokeDevice(d.id), t('已吊销：那台电脑要重新登录才能再连上'));
+  const saveName = (d) => run('name:' + d.id, () => renameDevice(d.id, nameDraft.trim()), t('已重命名'));
+  const stop = (d) => run('stop:' + d.id, () => stopDevice(d.id), t('已断开，客户端将自动重新连接'));
+  const revoke = (d) => run('revoke:' + d.id, () => revokeDevice(d.id), t('已吊销，该电脑需重新登录才能连接'));
   const remove = (d) => run('delete:' + d.id, async () => { await deleteDevice(d.id); openId = ''; }, t('已删除'));
 
   const addFwd = () => run('fwd', async () => {
     const port = Number(fwdPort);
-    if (!fwdDevice) throw new Error(t('先选一台电脑'));
-    if (!(port >= 1 && port <= 65535)) throw new Error(t('端口要在 1-65535 之间'));
+    if (!fwdDevice) throw new Error(t('请先选择电脑'));
+    if (!(port >= 1 && port <= 65535)) throw new Error(t('端口需在 1–65535 之间'));
     await addForward(fwdDevice, port, fwdLabel.trim());
     fwdPort = ''; fwdLabel = '';
-  }, t('已接通'));
-  const delFwd = (f) => run('fwd:' + f.token, () => dropForward(f.token), t('已删除，地址立即失效'));
+  }, t('已创建转发'));
+  const delFwd = (f) => run('fwd:' + f.token, () => dropForward(f.token), t('已删除，该地址已失效'));
   async function copy(text) {
     if (await copyToClipboard(text)) { note = t('已复制'); err = ''; } else err = t('复制失败');
   }
@@ -96,15 +88,15 @@
 {#if err}<p class="dv-msg err sel-text">{err}</p>{:else if note}<p class="dv-msg">{note}</p>{/if}
 
 {#if thisComputer.supported}
-  <DGroup label={t('这台电脑')} foot={thisFoot}>
-    <DRow title={t('Claude 能用这台电脑吗')} sub={thisSub} highlight={fl('dv-tier')}>
+  <DGroup label={t('此电脑')} foot={thisFoot}>
+    <DRow title={t('Claude 访问此电脑')} sub={thisSub} highlight={fl('dv-tier')}>
       {#snippet trailing()}<DSegmented options={TIERS} value={thisComputer.mode} onchange={setThisComputerMode} />{/snippet}
     </DRow>
     {#if thisComputer.active}
       <DRow title={t('立即停止本轮操作')} danger chevron={false} onclick={stopThisComputer} />
     {/if}
     {#if thisComputer.canOptions && thisComputer.mode === 'control'}
-      <DRow title={t('可操作的程序')} sub={scopeSub} highlight={fl('dv-scope')}>
+      <DRow title={t('可操作的程序')} highlight={fl('dv-scope')}>
         {#snippet trailing()}<DSegmented options={SCOPES} value={thisComputer.scope} onchange={(v) => setThisComputerOptions({ scope: v })} />{/snippet}
       </DRow>
       {#if thisComputer.scope === 'apps'}
@@ -116,7 +108,7 @@
       {/if}
     {/if}
     {#if thisComputer.canOptions && thisComputer.mode !== 'off'}
-      <DRow title={t('鼠标操作的默认方式')} sub={pointerSub} highlight={fl('dv-pointer')}>
+      <DRow title={t('默认鼠标操作方式')} highlight={fl('dv-pointer')}>
         {#snippet trailing()}<DSegmented options={POINTERS} value={thisComputer.pointer} onchange={(v) => setThisComputerOptions({ pointer: v })} />{/snippet}
       </DRow>
       <DRow title={t('按 Esc 停止')} sub={escSub} highlight={fl('dv-esc')}>
@@ -128,7 +120,7 @@
         sub={thisComputer.browsers.length
           ? t('已连接：{names}', { names: thisComputer.browsers.join('、') })
           : ''}>
-        {#snippet trailing()}<DButton size="sm" onclick={installBrowserExtension}>{thisComputer.browsers.length ? t('再装一个浏览器…') : t('装到浏览器…')}</DButton>{/snippet}
+        {#snippet trailing()}<DButton size="sm" onclick={installBrowserExtension}>{thisComputer.browsers.length ? t('安装到其他浏览器…') : t('安装到浏览器…')}</DButton>{/snippet}
       </DRow>
     {/if}
   </DGroup>
@@ -138,12 +130,12 @@
   {#if !devices.loaded}
     <DRow title={t('正在读取…')} />
   {:else if !devices.list.length}
-    <DRow title={t('还没有设备')} />
+    <DRow title={t('暂无设备')} />
   {:else}
     {#each devices.list as d (d.id)}
-      <DRow title={d.name + (d.id === me ? ' · ' + t('这台') : '')} sub={meta(d)} highlight={fl('dv-' + d.id)} onclick={() => toggle(d)} />
+      <DRow title={d.name + (d.id === me ? ' · ' + t('此设备') : '')} sub={meta(d)} highlight={fl('dv-' + d.id)} onclick={() => toggle(d)} />
       {#if openId === d.id}
-        <DRow title={t('名字')}>
+        <DRow title={t('名称')}>
           {#snippet trailing()}
             <span class="dv-inline">
               <DField bind:value={nameDraft} width="180px" />
@@ -170,7 +162,7 @@
 
 <DGroup label={t('端口转发')} foot={forwards.previewDomain
   ? ''
-  : t('把电脑上的本机端口（dev server、本机模型接口）接到服务器：手机上也能打开，Claude 也能用。持有地址的人都能访问，不用了就删掉。网页应用要配预览域名（pvPublicDomain）才能完整显示。')}>
+  : t('将电脑上的本机端口转发到服务器，供手机访问和 Claude 使用。任何持有地址的人均可访问，不再使用时请删除。网页应用需配置预览域名（pvPublicDomain）才能完整显示。')}>
   {#each forwards.list as f (f.token)}
     <DRow title={(f.label ? f.label + ' · ' : '') + t('端口 {port}', { port: f.port })} sub={(f.deviceName ? f.deviceName + ' · ' : '') + forwardShareUrl(f)} subSelectable>
       {#snippet trailing()}
@@ -183,18 +175,18 @@
     </DRow>
   {/each}
   {#if fwdChoices.length}
-    <DRow title={t('新的转发')} highlight={fl('dv-forward')}>
+    <DRow title={t('新建转发')} highlight={fl('dv-forward')}>
       {#snippet trailing()}
         <span class="dv-inline">
           <DSelect options={fwdChoices} bind:value={fwdDevice} width="150px" />
           <DField bind:value={fwdPort} placeholder={t('端口')} width="76px" />
           <DField bind:value={fwdLabel} placeholder={t('备注（可选）')} width="120px" />
-          <DButton size="sm" variant="primary" disabled={busy === 'fwd' || !fwdPort} onclick={addFwd}>{t('接通')}</DButton>
+          <DButton size="sm" variant="primary" disabled={busy === 'fwd' || !fwdPort} onclick={addFwd}>{t('创建转发')}</DButton>
         </span>
       {/snippet}
     </DRow>
   {:else}
-    <DRow title={t('没有能转发端口的电脑')} sub={t('需要新版桌面客户端在线')} />
+    <DRow title={t('暂无可转发端口的电脑')} sub={t('需要新版桌面客户端在线')} />
   {/if}
 </DGroup>
 

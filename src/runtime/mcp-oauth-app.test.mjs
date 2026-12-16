@@ -111,7 +111,7 @@ test('换令牌：密钥不对 / 用户拒绝 → 人话', async () => {
   try {
     const d = await discoverAuth(m.url);
     const { authUrl, verifier } = buildAuthRequest(d, APP);
-    await assert.rejects(exchangeCode(d, { ...APP, clientSecret: 'nope' }, verifier, await follow(authUrl)), /客户端 ID 或密钥不对/);
+    await assert.rejects(exchangeCode(d, { ...APP, clientSecret: 'nope' }, verifier, await follow(authUrl)), /客户端 ID 或密钥无效/);
     await assert.rejects(exchangeCode(d, APP, verifier, APP.redirectUri + '?error=access_denied&state=s'), /拒绝/);
   } finally { m.close(); }
   assert.match(humanTokenError('redirect_uri_mismatch'), /回调地址/);
@@ -143,10 +143,10 @@ test('外部流程：换令牌失败 → error，带原因', async () => {
   let settled = null;
   startExternalFlow({
     key: 'k', sid: 'ext:x', server: 'zoom', authUrl: 'https://zoom.us/a', state: 'T'.repeat(32), redirectUri: APP.redirectUri,
-    exchange: async () => { throw new Error('客户端 ID 或密钥不对'); }, verify: async () => null, onSettled: (x) => { settled = x; },
+    exchange: async () => { throw new Error('客户端 ID 或密钥无效'); }, verify: async () => null, onSettled: (x) => { settled = x; },
   });
   const r = await submitMcpCallback(flowByState('T'.repeat(32)), APP.redirectUri + '?code=c&state=' + 'T'.repeat(32));
   assert.equal(r.ok, false);
   assert.equal(settled.status, 'error');
-  assert.match(settled.error, /密钥不对/);
+  assert.match(settled.error, /密钥无效/);
 });

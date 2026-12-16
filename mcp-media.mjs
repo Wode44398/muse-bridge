@@ -65,6 +65,8 @@ const desktopAdapter = {
     const dims = kind === 'image' ? imageDims(o.bytes) : null;
     const tag = kind === 'speech' ? 'audio' : kind;
     const file = writeOut(o.bytes, o.ext, outputPath, tag);
+    // Lyria 4 的编辑签名写在产物旁边（同名 .sig）：下次把这个文件当 song 素材传回来就能接着改这首
+    if (o.signature) writeFileSync(file.replace(/\.[^.\\/]+$/, '') + '.sig', o.signature);
     const more = r.outputs.slice(1).map((x, i) => {
       const alt = outputPath && path.isAbsolute(outputPath) ? outputPath.replace(/(\.[^.\\/]+)?$/, '-' + (i + 2) + '.' + x.ext) : null;
       return { id: id + '-' + (i + 2), file: writeOut(x.bytes, x.ext, alt, tag) };

@@ -1,7 +1,7 @@
 <script lang="ts">
   // 上下文面板里的运行设置（维护者 11-07：这些设置全部离开输入框，聚到右上角的上下文面板里）。最上面是对话形态
   //（新对话发第一条之前可选「项目」：这条对话当协调者、干活的是它开的讨论串，server/project-mode.ts；建起来之后不变，
-  //  项目对话里只留一句说明），然后三段：
+  //  项目对话里不再出这一段，只把下一段标题换成「讨论串运行档位」），然后三段：
   //  · 工作档位：自主 / 只读 / 计划 / 全权（全权只给管理员——租户实例 accessLocked 时不列），下面两个开关：
   //    目标模式（这条消息当目标；运行中、正在回应卡片时没有）、离开模式（会话建立后才有）
   //  · 工作权限：整机 / 仅工作空间（整机是默认，维护者 09-26）；本会话放行的工作区外只读目录列在下面、可收回。
@@ -44,10 +44,10 @@
 
   // ── 工作档位 ─────────────────────────────────────────────────────────────────────────────
   const NOTE: Record<RunPermissionMode, string> = {
-    auto: t("直接执行。规则可把个别高危调用改成每次问我。"),
-    "read-only": t("只放行读取类工具，写文件与执行命令一律拒绝。"),
-    plan: t("只读研究 → 提交计划 → 你批准后当场转自主并开工。"),
-    bypass: t("所有工具调用直接执行、不弹卡，整机可读写，连密钥守卫都关掉。谨慎使用。"),
+    auto: t("直接执行。可通过规则将个别高风险调用设为「总是询问」。"),
+    "read-only": t("仅允许读取类工具，写入文件与执行命令均被拒绝。"),
+    plan: t("先以只读方式调研并提交计划，经你批准后切换为自主执行并开始工作。"),
+    bypass: t("所有工具调用直接执行，不请求批准；可读写整台电脑，包括密钥文件。请谨慎使用。"),
   };
   const current = $derived(permissionMode(pane.chat));
 
@@ -88,11 +88,12 @@
   const away = $derived(awayMode(pane.chat));
 
   // ── 工作权限 ─────────────────────────────────────────────────────────────────────────────
-  const SCOPES: { value: AccessMode; label: string; icon: "monitor" | "folder"; note: string }[] = [
-    { value: "full", icon: "monitor", label: t("整机可访问"), note: t("可用绝对路径读写工作空间以外的文件（密钥文件始终封锁）。") },
-    { value: "workspace", icon: "folder", label: t("仅工作空间"), note: t("路径一越界就拦下，防误操作。") },
+  const SCOPES: { value: AccessMode; label: string; icon: "monitor" | "folder"; note?: string }[] = [
+    { value: "full", icon: "monitor", label: t("整机可访问"), note: t("可通过绝对路径读写工作空间以外的文件，密钥文件始终禁止访问。") },
+    { value: "workspace", icon: "folder", label: t("仅工作空间") },
   ];
   const scope = $derived(accessMode(pane.chat));
+  const scopeNote = $derived(SCOPES.find((s) => s.value === scope)?.note);
   const hasScope = $derived(app.config?.access !== undefined && !app.config?.accessLocked && current !== "bypass");
   // P13：本会话在权限卡上放行的工作区外只读目录（仅工作空间时才有意义）
   const roots = $derived(readRoots(pane.chat));
@@ -112,7 +113,7 @@
   const cur = $derived(effectiveDevice(sid));
   const selected = $derived(sid ? (dev.links[sid] ?? "") : dev.draft);
   const devText = $derived(
-    cur.kind === "none" ? t("不连电脑") : cur.kind === "missing" ? t("设备已不在") : cur.device ? cur.device.name || t("电脑") : t("选电脑"),
+    cur.kind === "none" ? t("不连接电脑") : cur.kind === "missing" ? t("设备已移除") : cur.device ? cur.device.name || t("电脑") : t("选择电脑"),
   );
   const devTone = $derived(
     cur.kind === "linked" || (cur.kind === "auto" && cur.device) ? ((cur as { device: DeviceRow }).device.online ? "on" : "off") : "idle",
@@ -142,46 +143,32 @@
   }
   const tierText = (d: DeviceRow) => {
     const tier = d.client?.tier ?? "";
-    if (!d.online) return d.lastOnlineAt ? t("离线") : t("还没连上过");
+    if (!d.online) return d.lastOnlineAt ? t("离线") : t("从未连接");
     if (tier === "control") return t("在线 · 可操作");
-    if (tier === "observe") return t("在线 · 只看，动手前问你");
-    if (tier === "off") return t("在线 · 已关闭 agent 操作");
-    if (tier === "workspace") return t("在线 · 老客户端");
+    if (tier === "observe") return t("在线 · 仅查看，操作前需确认");
+    if (tier === "off") return t("在线 · agent 操作已关闭");
+    if (tier === "workspace") return t("在线 · 客户端版本过旧");
     return t("在线");
   };
 </script>
 
 <div class="rs">
-  {#if shapeOk}
+  {#if shapeOk && !pane.chat.id}
     <section>
-      <h4>{t("对话形态")}</h4>
-      {#if !pane.chat.id}
-        <Segmented full size="sm" options={SHAPES} value={shapeVal} onchange={pickShape} label={t("对话形态")} />
-        <p class="note">
-          {isProject
-            ? t("这条对话当协调者：只看、只派活，干活的是它开出来的讨论串，你能点开讨论串直接聊。形态在发第一条消息时定下，之后不变。")
-            : t("dimensio 在这条对话里自己动手。选「项目」就改成协调者 + 讨论串。")}
-        </p>
-      {:else}
-        <p class="note">{t("项目对话：这条对话是协调者，只看、只派活；下面的工作档位给它开出来的讨论串。")}</p>
-      {/if}
+      <h4>{t("对话类型")}</h4>
+      <Segmented full size="sm" options={SHAPES} value={shapeVal} onchange={pickShape} label={t("对话类型")} />
     </section>
   {/if}
 
   <section>
-    <h4>{isProject ? t("讨论串的工作档位") : t("工作档位")}</h4>
-    <Segmented full size="sm" options={modeOpts} value={current} onchange={pickMode} label={t("工作档位")} />
+    <h4>{isProject ? t("讨论串运行档位") : t("运行档位")}</h4>
+    <Segmented full size="sm" options={modeOpts} value={current} onchange={pickMode} label={t("运行档位")} />
     <p class="note" class:warn={current === "bypass"}>{NOTE[current]}</p>
     {#if goal.ok}
       <div class="line">
         <span class="lic"><Icon name="target" size={17} /></span>
         <span class="ltx">
           <span class="lt">{t("目标模式")}</span>
-          <span class="ls">
-            {goal.on
-              ? t("开着：这条消息就是目标，没达成会自动一轮轮接着做；输入框上方可以给验证命令、定轮数。")
-              : t("这条消息当作目标：没达成就自动一轮轮接着做（可以给一条验证命令，过了才算达成）。")}
-          </span>
         </span>
         <Switch checked={goal.on} onchange={setGoal} label={t("目标模式")} />
       </div>
@@ -191,13 +178,9 @@
         <span class="lic"><Icon name="eyeOff" size={17} /></span>
         <span class="ltx">
           <span class="lt">{t("离开模式")}</span>
-          <span class="ls">
-            {away
-              ? app.config?.awayDecision === "approve"
-                ? t("开着：提问按合理默认继续并写明假设，要批准的调用直接放行，计划直接批准开工。发新消息自动关。")
-                : t("开启时：提问按合理默认继续并写明假设，需要批准的调用直接拒绝，计划保留待审。发送新消息后自动关闭。")
-              : t("出门前打开：这一轮不会卡在没人点的卡片上。")}
-          </span>
+          {#if away && app.config?.awayDecision === "approve"}
+            <span class="ls">{t("开启时，提问将按合理默认值继续并注明假设，需要批准的调用将被允许，计划将自动批准并开始执行。发送新消息后自动关闭。")}</span>
+          {/if}
         </span>
         <Switch checked={away} onchange={(v) => void setAwayMode(v)} label={t("离开模式")} />
       </div>
@@ -206,17 +189,17 @@
 
   {#if hasScope}
     <section>
-      <h4>{t("工作权限")}</h4>
-      <Segmented full size="sm" options={SCOPES.map(({ value, label, icon }) => ({ value, label, icon }))} value={scope} onchange={pickScope} label={t("工作权限")} />
-      <p class="note">{SCOPES.find((s) => s.value === scope)?.note}</p>
+      <h4>{t("访问范围")}</h4>
+      <Segmented full size="sm" options={SCOPES.map(({ value, label, icon }) => ({ value, label, icon }))} value={scope} onchange={pickScope} label={t("访问范围")} />
+      {#if scopeNote}<p class="note">{scopeNote}</p>{/if}
       {#if scope === "workspace" && roots.length}
         <!-- P13（X18）：越界读时在权限卡上点「本会话都允许」记下的目录；× 收回 -->
         <div class="roots" transition:collapse>
-          <p class="roots-t">{t("本会话还能读这些工作区外的目录（只读）")}</p>
+          <p class="roots-t">{t("本会话可只读访问以下工作空间以外的文件夹")}</p>
           {#each roots as d (d)}
             <div class="root" transition:collapse>
               <span class="path" title={d}>{d}</span>
-              <IconButton icon="close" size={28} iconSize={13} label={t("不再允许读这个目录")} title={t("不再允许读")} onclick={() => dropRoot(d)} />
+              <IconButton icon="close" size={28} iconSize={13} label={t("撤销此文件夹的读取权限")} title={t("撤销读取权限")} onclick={() => dropRoot(d)} />
             </div>
           {/each}
         </div>
@@ -227,7 +210,7 @@
   {#if showDevices}
     <section>
       <h4>{t("运行环境")}</h4>
-      <button class="line click" aria-expanded={devOpen} title={t("这个会话连着你哪台电脑：dimensio 经它看屏幕、在你允许时操作")} onclick={toggleDevices}>
+      <button class="line click" aria-expanded={devOpen} onclick={toggleDevices}>
         <span class="lic dev">
           <Icon name="laptop" size={17} />
           {#if devTone !== "idle"}<span class="dot" class:on={devTone === "on"}></span>{/if}
@@ -239,26 +222,22 @@
         <span class="chev" class:open={devOpen}><Icon name="chevronD" size={16} /></span>
       </button>
       {#if devOpen}
-        <div class="devs" transition:collapse role="group" aria-label={t("这个会话连哪台电脑")}>
-          <MenuItem icon="sparkles" label={t("自动")} description={t("只有一台在线时就用它")} checked={selected === ""} onclick={() => chooseDevice("")} />
+        <div class="devs" transition:collapse role="group" aria-label={t("此会话使用的电脑")}>
+          <MenuItem icon="sparkles" label={t("自动")} checked={selected === ""} onclick={() => chooseDevice("")} />
           {#each dev.list as d (d.id)}
             <MenuItem
               icon={d.sameMachine ? "monitor" : "laptop"}
-              label={d.sameMachine ? t("{name}（就是服务器）", { name: d.name }) : d.name}
+              label={d.sameMachine ? t("{name}（服务器本机）", { name: d.name }) : d.name}
               description={tierText(d)}
               checked={selected === d.id}
               onclick={() => chooseDevice(d.id)}
             />
           {/each}
-          <MenuItem icon="xCircle" label={t("不连电脑")} description={t("这个会话不操作任何电脑")} checked={selected === "none"} onclick={() => chooseDevice("none")} />
+          <MenuItem icon="xCircle" label={t("不连接电脑")} checked={selected === "none"} onclick={() => chooseDevice("none")} />
           {#if devErr}<p class="err">{devErr}</p>{/if}
         </div>
       {/if}
     </section>
-  {/if}
-
-  {#if pane.chat.running}
-    <p class="live">{t("运行中也算数：下一步工具调用就按新档位 / 范围判定。")}</p>
   {/if}
 </div>
 
@@ -409,11 +388,5 @@
       position: absolute;
       inset: -6px;
     }
-  }
-  .live {
-    margin: 0;
-    font-size: var(--fs-xs);
-    line-height: var(--lh-ui);
-    color: var(--text3);
   }
 </style>

@@ -74,7 +74,7 @@
     <div class="dl m">
       <span class="gut" aria-hidden="true"><span class="n"></span><span class="n"></span></span>
       <span class="sg" aria-hidden="true"></span>
-      <span class="tx">{t("…（diff 过长，已截断）")}</span>
+      <span class="tx">{t("diff 过长，已截断")}</span>
     </div>
   {/if}
 </div>

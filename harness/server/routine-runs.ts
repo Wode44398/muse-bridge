@@ -66,7 +66,7 @@ export type StartResult = { ok: true; id: string; runId: string } | { ok: false;
 
 /** 起一轮定时任务。 */
 export async function startRoutine(b: StartArgs): Promise<StartResult> {
-  if (retiring()) return { ok: false, code: "retiring", error: "dimensio 正在重启，这次没有运行" };
+  if (retiring()) return { ok: false, code: "retiring", error: "dimensio 正在重启，本次未运行" };
   const prompt = String(b.prompt ?? "").trim();
   if (!prompt) return { ok: false, code: "bad", error: "指令不能为空" };
   const cfg = b.config ?? {};
@@ -81,8 +81,8 @@ export async function startRoutine(b: StartArgs): Promise<StartResult> {
     } catch (e) {
       return { ok: false, code: "load", error: (e as Error).message };
     }
-    if (!session) return { ok: false, code: "gone", error: "接着用的那个会话已经不在了" };
-    if (session.running) return { ok: false, code: "busy", error: "接着用的那个会话正在进行中" };
+    if (!session) return { ok: false, code: "gone", error: "要继续的会话已不存在" };
+    if (session.running) return { ok: false, code: "busy", error: "要继续的会话正在运行" };
     const provider = pick("provider"), model = pick("model"), thinking = pick("thinking");
     if (provider || model || thinking) {
       const r = setSessionModel(session, { ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) });
@@ -127,10 +127,10 @@ export async function startRoutine(b: StartArgs): Promise<StartResult> {
   if (!run.started) {
     if (fresh) dropSession(session.id);
     return run.retiring
-      ? { ok: false, code: "retiring", error: "dimensio 正在重启，这次没有运行" }
+      ? { ok: false, code: "retiring", error: "dimensio 正在重启，本次未运行" }
       : run.rollingBack
-        ? { ok: false, code: "rollback", error: "这个会话正在回滚，这次没有运行" }
-        : { ok: false, code: "busy", error: "接着用的那个会话正在进行中" };
+        ? { ok: false, code: "rollback", error: "该会话正在回滚，本次未运行" }
+        : { ok: false, code: "busy", error: "要继续的会话正在运行" };
   }
   const runId = session.runId!;
   track(session, runId, run.done);
@@ -225,7 +225,7 @@ export async function routineStatus(sid: string, runId: string, waitMs = 0): Pro
   } catch (e) {
     return { ok: false, code: "load", error: (e as Error).message };
   }
-  if (!s) return { ok: false, code: "gone", error: "这个会话已经不在了" };
+  if (!s) return { ok: false, code: "gone", error: "该会话已不存在" };
   if (s.running && wait) await changeOrTimeout(sid, wait, s.runPromise ?? undefined);
   if (s.running) return { ok: true, running: true, waiting: Boolean(waitingOf(s)) };
   return { ok: true, running: false, outcome: "unknown", text: (await lastReport(sid, TEXT_MAX)).slice(0, TEXT_MAX), endedAt: Date.now() };

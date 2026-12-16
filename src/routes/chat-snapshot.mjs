@@ -128,9 +128,9 @@ function serveSnapApp(req, res, url) {
     if (rec.closed) return page('Snapshot shut down', 'Claude determined this snapshot was being misused and shut it down.<br>' + (rec.closedReason ? 'Reason: ' + (rec.closedReason === '恶意使用' ? 'Malicious use' : rec.closedReason) : ''));
     if (isIdleExpired(rec)) return page('Snapshot expired', 'No new messages for over 1 hour, so this chat snapshot was deleted automatically.' + again);
   }
-  if (!rec) return page('快照不存在', '这个对话快照不存在或已销毁。<br>在群里 @机器人 发送 /chat 可以新开一个。');
+  if (!rec) return page('快照不存在', '此对话快照不存在或已销毁。<br>如需新建，请在群内 @机器人 并发送 /chat。');
   if (rec.closed) return page('快照已被关停', 'Claude 判定该快照被恶意使用，已将其关停。<br>' + (rec.closedReason ? '原因：' + rec.closedReason : ''));
-  if (isIdleExpired(rec)) return page('快照已过期', '超过 1 小时没有新消息，这个对话快照已自动销毁。<br>在群里 @机器人 发送 /chat 可以新开一个。');
+  if (isIdleExpired(rec)) return page('快照已过期', '此对话快照超过 1 小时无新消息，已自动销毁。<br>如需新建，请在群内 @机器人 并发送 /chat。');
   try {
     let html = readFileSync(path.join(PUBLIC_DIR, 'app', 'index.html'), 'utf8');
     const tag = `<script>window.__CAPS__=${JSON.stringify(CAPABILITIES)};</script>`;
@@ -147,14 +147,14 @@ export function registerChatSnapshotRoutes(router, { identify }) {
     if (!ctx) return;
     // 快照是公开链接、用主机额度跑 Claude：管理员随意，注册用户要有「可铸快照」权限（控制台按人开关；
     // 老账号保留、新注册默认没有——QQ 机器人的服务账号靠它开 /chat）。Claude 关了也不许铸。
-    if (!ctx.canSnapshot) return bad(res, 403, '这个账号没有铸聊天快照的权限');
+    if (!ctx.canSnapshot) return bad(res, 403, '此账号无权创建聊天快照');
     if (!ctx.allowClaude) return bad(res, 403, 'Claude 未启用');
     let body = {}; try { body = JSON.parse(await readBody(req) || '{}'); } catch { return bad(res, 400, 'bad json'); }
     // 按铸造者计（开源路线 S2-6）：一个人铸满了不影响别人。
     const activeCount = Object.values(store).filter((r) => r.owner === ctx.key && !r.closed && !isIdleExpired(r)).length;
-    if (activeCount >= MAX_ACTIVE) return bad(res, 429, `同时最多 ${MAX_ACTIVE} 个活跃快照，稍后再试`);
+    if (activeCount >= MAX_ACTIVE) return bad(res, 429, `活跃快照已达上限（${MAX_ACTIVE} 个），请稍后重试`);
     const token = crypto.randomBytes(16).toString('base64url');   // ~128bit
-    try { mkdirSync(bucketDir(token), { recursive: true }); } catch { return bad(res, 500, '建桶失败'); }
+    try { mkdirSync(bucketDir(token), { recursive: true }); } catch { return bad(res, 500, '创建快照存储失败'); }
     const now = Date.now();
     store[token] = {
       owner: ctx.key,

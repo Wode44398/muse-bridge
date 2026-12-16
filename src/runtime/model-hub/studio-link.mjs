@@ -10,7 +10,7 @@ import { getModule } from '../../modules/registry.mjs';
 import { scrubKey } from './pool.mjs';
 
 export const MEDIA_KINDS = Object.freeze(['image', 'video', 'voice', 'music']);
-export const NO_STUDIO = '这台服务器没有启用 Media Studio';
+export const NO_STUDIO = '此服务器未启用 Media Studio';
 export const toStudioKind = (k) => (k === 'voice' ? 'speech' : k);
 export const fromStudioKind = (k) => (k === 'speech' ? 'voice' : k);
 
@@ -85,7 +85,7 @@ export function syncStudio(s, keyOf) {
   if (!media.length && !s.studio) return { ok: true, studio: null, skipped: [], warnings: [] };
   const bridge = studioBridge();
   // 没有桥：调用方记 studioDirty，等 Studio 回来（下次带着它启动）时照当时的样子补推
-  if (!bridge) return { ok: false, studio: s.studio || null, skipped: [], warnings: [`${NO_STUDIO}，媒体部分的改动等它启用后会自动补上`] };
+  if (!bridge) return { ok: false, studio: s.studio || null, skipped: [], warnings: [`${NO_STUDIO}，媒体部分的改动将在启用后自动同步`] };
   const { key, baseUrl } = mediaLine(s, keyOf);
   const input = {
     hubRef: s.id, name: s.name, baseUrl, authStyle: s.authStyle, headers: s.headers || [],
@@ -106,7 +106,7 @@ export function syncStudio(s, keyOf) {
     ok: true,
     studio: r && r.id ? { id: String(r.id), dialect: String(r.dialect || s.studio?.dialect || '') } : s.studio || null,
     skipped: skipped.map((x) => String(x.id)),
-    warnings: skipped.map((x) => `「${x.id}」没有添加到 Media Studio：${scrubKey(x.reason || '不支持', key)}`),
+    warnings: skipped.map((x) => `「${x.id}」未添加到 Media Studio：${scrubKey(x.reason || '不支持', key)}`),
   };
 }
 
@@ -117,10 +117,10 @@ export function syncStudio(s, keyOf) {
 export function removeStudio(s, key = '') {
   keySigs.delete(s.id);
   const bridge = studioBridge();
-  if (!bridge) return { done: !s.studio, warnings: s.studio ? [`${NO_STUDIO}：它那边托管的媒体服务等它启用后会自动删掉`] : [] };
+  if (!bridge) return { done: !s.studio, warnings: s.studio ? [`${NO_STUDIO}，其中托管的媒体服务将在启用后自动删除`] : [] };
   try { bridge.remove(s.id); return { done: true, warnings: [] }; }
   catch (e) {
-    return { done: false, warnings: [`Media Studio 里托管的媒体服务没删掉：${scrubKey(e?.message || e, key).slice(0, 200)}，下次启动或下次改动时会再试`] };
+    return { done: false, warnings: [`删除 Media Studio 中托管的媒体服务失败，将在下次启动或修改时重试：${scrubKey(e?.message || e, key).slice(0, 200)}`] };
   }
 }
 

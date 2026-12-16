@@ -22,18 +22,18 @@ export async function fetchBytes(url, { max, timeoutMs, sameOrigin }) {
     catch (e) { throw new PluginError(502, '连不上插件市场：' + String(e?.cause?.code || e?.message || e).slice(0, 120)); }
     const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
     if (loc) { try { await res.body?.cancel(); } catch {} cur = new URL(loc, cur).href; continue; }
-    if (res.status === 404) throw new PluginError(404, '插件市场上没有这个文件（404）');
+    if (res.status === 404) throw new PluginError(404, '插件市场中未找到该文件（404）');
     if (!res.ok) throw new PluginError(502, '插件市场回了 HTTP ' + res.status);
     const len = Number(res.headers.get('content-length') || 0);
-    if (len > max) throw new PluginError(413, '文件比预期大，没下');
+    if (len > max) throw new PluginError(413, '文件大小超出预期，已取消下载');
     const chunks = [];
     let size = 0;
     for await (const c of res.body) {
       size += c.length;
-      if (size > max) throw new PluginError(413, '文件比预期大，没下');
+      if (size > max) throw new PluginError(413, '文件大小超出预期，已取消下载');
       chunks.push(c);
     }
     return Buffer.concat(chunks);
   }
-  throw new PluginError(502, '重定向太多次');
+  throw new PluginError(502, '重定向次数过多');
 }

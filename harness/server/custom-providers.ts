@@ -160,8 +160,8 @@ function normalizeTiers(list: unknown, strict: boolean): Tier[] {
   for (const t of list.slice(0, MK.MAX_TIERS)) {
     try {
       const id = String((t as Tier)?.id ?? "").trim().toLowerCase();
-      if (!MK.TIER_ID_RE.test(id)) throw bad(`档位 ID「${id.slice(0, 30)}」不合法（小写字母数字与 _ -，最长 24）`);
-      if (seen.has(id)) throw bad(`档位「${id}」重复了`);
+      if (!MK.TIER_ID_RE.test(id)) throw bad(`档位 ID「${id.slice(0, 30)}」无效：仅限小写字母、数字、_ 和 -，最多 24 个字符`);
+      if (seen.has(id)) throw bad(`档位「${id}」重复`);
       seen.add(id);
       out.push({ id, name: str((t as Tier).name, 24) || id, value: tierValue((t as Tier).value, `档位「${id}」`) });
     } catch (e) {
@@ -175,7 +175,7 @@ function normalizeField(v: unknown, strict: boolean): string {
   const s = String(v ?? "").trim();
   if (!s) return "";
   if (FIELD_RE.test(s) && !s.split(".").some((k) => k === "__proto__" || k === "constructor" || k === "prototype")) return s;
-  if (strict) throw bad(`写入字段「${s.slice(0, 60)}」不合法（点分路径，如 reasoning_effort）`);
+  if (strict) throw bad(`写入字段「${s.slice(0, 60)}」无效：需为点分路径，例如 reasoning_effort`);
   return "";
 }
 
@@ -221,7 +221,7 @@ function normalizeModel(raw: unknown, i: number, protocol: CustomProtocol, stric
   const m = raw as Partial<CustomModel> | null;
   const id = typeof m?.id === "string" ? m.id.trim() : "";
   if (!MODEL_ID_RE.test(id)) {
-    if (strict) throw bad(`第 ${i + 1} 个模型的 ID 不合法（不能有空白，最长 200）`);
+    if (strict) throw bad(`第 ${i + 1} 个模型的 ID 无效：不能包含空白字符，最长 200 个字符`);
     return null;
   }
   // 没给的字段（只带 id 的、或老版前端少传的）按知识层补，来源跟着补出来的那一层走
@@ -266,7 +266,7 @@ function normalizeModel(raw: unknown, i: number, protocol: CustomProtocol, stric
   // dimensio 只有七级思考档：放不进槽的档位以前静默丢掉（菜单里选不到、也永远发不出去）——用户提交的照实拒
   if (strict && thinking !== "none") {
     const lost = slotView({ thinking, efforts, effortDefault, alwaysThinks }).dropped;
-    if (lost.length) throw bad(`「${id}」的思考档位放不下：dimensio 只有 7 级思考档（关闭档以外最多 6 档），${lost.join("、")} 进不去。删掉几档，或把档位 ID 改成 off / minimal / low / medium / high / xhigh / max`);
+    if (lost.length) throw bad(`「${id}」的思考档位超出上限：dimensio 最多支持 7 级思考档（除关闭外最多 6 级），${lost.join("、")} 无法使用。请删除部分档位，或将档位 ID 改为 off / minimal / low / medium / high / xhigh / max。`);
   }
   return {
     id,
@@ -315,7 +315,7 @@ function normalizeHeaders(list: unknown, strict: boolean): { name: string; value
     const name = String((h as { name?: unknown })?.name ?? "").trim();
     if (!name) continue;
     if (!HEADER_RE.test(name) || RESERVED_HEADERS.has(name.toLowerCase())) {
-      if (strict) throw bad(RESERVED_HEADERS.has(name.toLowerCase()) ? `请求头「${name}」由 dimensio 自己管，不能自定义` : `请求头名「${name.slice(0, 40)}」不合法`);
+      if (strict) throw bad(RESERVED_HEADERS.has(name.toLowerCase()) ? `请求头「${name}」由 dimensio 管理，无法自定义` : `请求头名「${name.slice(0, 40)}」不合法`);
       continue;
     }
     out.push({ name, value: String((h as { value?: unknown })?.value ?? "").replace(/[\r\n]+/g, " ").slice(0, 2000) });
@@ -606,7 +606,7 @@ export function isSharedProvider(id: string): boolean {
 const ownProvider = (id: string) => ownProviders().find((p) => p.id === id);
 const managedByAdmin = (id = "") => {
   const pl = id ? customProviderPlugin(id) : undefined;
-  const msg = pl ? `这个服务由 bridge 插件「${pl.name}」提供，到 bridge 的「设置 › 功能扩展」里改` : "这是管理员共享的服务，只有管理员能修改";
+  const msg = pl ? `此服务由 bridge 插件「${pl.name}」提供，请在 bridge 的「设置 › 功能扩展」中修改` : "此服务由管理员共享，仅管理员可修改";
   return Object.assign(new Error(msg), { status: 403 });
 };
 
@@ -739,12 +739,12 @@ export function normalizeBaseUrl(raw: unknown): string {
     throw bad("接口地址格式不对");
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") throw bad("接口地址只支持 http / https");
-  if (u.username || u.password) throw bad("接口地址里别带账号密码，API key 单独填");
+  if (u.username || u.password) throw bad("接口地址中请勿包含用户名和密码，API Key 请单独填写");
   u.hash = "";
   u.search = "";
   let out = u.toString().replace(/\/+$/, "");
   out = out.replace(/\/chat\/completions$/i, "").replace(/\/messages$/i, "").replace(/\/models$/i, "");
-  if (out.length > 300) throw bad("接口地址太长");
+  if (out.length > 300) throw bad("接口地址过长");
   return out;
 }
 
@@ -815,7 +815,7 @@ async function send(url: string, init: RequestInit, timeoutMs = 20_000): Promise
     return { status: res.status, text, url, ms: Date.now() - t0 };
   } catch (e) {
     const err = e as Error & { cause?: { code?: string } };
-    const error = ctl.signal.aborted ? `连接超时（${Math.round(timeoutMs / 1000)} 秒没有响应）` : `连不上：${err.cause?.code ?? err.message}`;
+    const error = ctl.signal.aborted ? `连接超时（${Math.round(timeoutMs / 1000)} 秒无响应）` : `无法连接：${err.cause?.code ?? err.message}`;
     return { status: 0, text: "", url, ms: Date.now() - t0, error };
   } finally {
     clearTimeout(timer);
@@ -831,11 +831,11 @@ export function humanError(c: Conn, r: Fetched, model = ""): string {
     const hint = MK.endpointHint(c.protocol, c.baseUrl);
     return `接口地址不对：POST ${r.url} 返回 ${r.status}，这里不是 ${MK.protocolName(c.protocol)} 接口。${hint}${fix}改地址，或点「检测连接」一键识别。`;
   }
-  if (r.status === 404) return `找不到这个模型（404）：${v.msg}`;
-  if (r.status === 401 || r.status === 403) return `这把 API Key 被拒绝了（${r.status}）${v.msg ? "：" + v.msg : ""}。${fix}检查 Key 和鉴权方式。`;
-  if (MK.looksNoAudio(r.status, r.text)) return `「${model}」（或这个服务）不收音频：${v.msg}`;
-  if (MK.looksNotChat(r.status, r.text)) return `「${model}」不是对话模型（语音识别 / 合成、向量这类）：${v.msg}`;
-  if (!v.json) return `上游返回 ${r.status}（不是 JSON，POST ${r.url}）：${v.msg || "空"}`;
+  if (r.status === 404) return `未找到该模型（404）：${v.msg}`;
+  if (r.status === 401 || r.status === 403) return `API Key 被拒绝（${r.status}）${v.msg ? "：" + v.msg : ""}。请在「模型服务 › ${c.name}」中检查 Key 与鉴权方式。`;
+  if (MK.looksNoAudio(r.status, r.text)) return `「${model}」（或此服务）不支持音频输入：${v.msg}`;
+  if (MK.looksNotChat(r.status, r.text)) return `「${model}」不是对话模型（例如语音识别、语音合成或向量模型）：${v.msg}`;
+  if (!v.json) return `上游返回 ${r.status}（非 JSON，POST ${r.url}）：${v.msg || "空"}`;
   return `HTTP ${r.status}：${v.msg}`;
 }
 
@@ -852,10 +852,10 @@ export async function fetchModels(c: Conn, key: string): Promise<{ models: Custo
     try {
       j = JSON.parse(r.text);
     } catch {
-      return { ok: false as const, r: { ...r, error: "接口没有返回 JSON——地址是不是少了 /v1？" } };
+      return { ok: false as const, r: { ...r, error: "接口未返回 JSON，请检查地址是否缺少 /v1" } };
     }
     const list = MK.parseModelList(j);
-    return list ? { ok: true as const, list, url } : { ok: false as const, r: { ...r, error: "模型列表格式认不出" } };
+    return list ? { ok: true as const, list, url } : { ok: false as const, r: { ...r, error: "无法识别模型列表格式" } };
   };
   let got = await tryAt(primary, requestHeaders(c, key));
   // 只有 Anthropic 协议退到备选地址：OpenAI / Gemini 协议的 /models 在别处找到了，聊天照样打到这个地址上 404——不如照实说，让「检测连接」去建议地址
@@ -872,9 +872,9 @@ export async function fetchModels(c: Conn, key: string): Promise<{ models: Custo
   }
   if (!got.ok) {
     const r = got.r;
-    if (r.status === 401 || r.status === 403) throw Object.assign(bad(`API key 被拒绝（HTTP ${r.status}）`), { auth: true });
+    if (r.status === 401 || r.status === 403) throw Object.assign(bad(`API Key 被拒绝（HTTP ${r.status}）`), { auth: true });
     if (r.error) throw bad(r.error);
-    throw bad(`模型列表取不到（HTTP ${r.status}）`);
+    throw bad(`无法获取模型列表（HTTP ${r.status}）`);
   }
   const seen = new Set<string>();
   const out: CustomModel[] = [];
@@ -884,7 +884,7 @@ export async function fetchModels(c: Conn, key: string): Promise<{ models: Custo
     seen.add(id);
     out.push(guessCustomModel(id, c.protocol, x, MK.labelOf(x, id)));
   }
-  if (!out.length) throw bad("接口没列出任何模型");
+  if (!out.length) throw bad("接口未返回任何模型");
   return { models: out.slice(0, MAX_CANDIDATES), total: out.length, url: got.url };
 }
 
@@ -1006,7 +1006,7 @@ export async function detectConnection(c: Conn, key: string, models: CustomModel
 // ── 探测一个型号的能力（真打几次，花费很小：都是一两句话的请求） ─────────────────
 export async function probeCustomModel(c: Conn, raw: unknown, key: string) {
   const m = normalizeModel(raw, 0, c.protocol, false);
-  if (!m) throw bad("模型 ID 不合法");
+  if (!m) throw bad("模型 ID 无效");
   const plain = { ...m, thinking: "none" as const, efforts: [] };
   const out: Record<string, any> = { model: m.id, notes: [] as string[] };
   const say = (s: string) => out.notes.push(s);
@@ -1020,10 +1020,10 @@ export async function probeCustomModel(c: Conn, raw: unknown, key: string) {
   if (text.ok) {
     out.kind = "chat";
     out.thinksByDefault = text.thinking;
-    say(text.thinking ? "不发思考参数也会思考" : "不发思考参数时不思考");
+    say(text.thinking ? "未传思考参数时默认思考" : "未传思考参数时不思考");
   } else if (MK.looksNotChat(text.status, text.text)) {
     out.kind = "other";
-    say("普通对话被拒：" + MK.vendorText(text.text).msg.slice(0, 120));
+    say("普通对话请求被拒绝：" + MK.vendorText(text.text).msg.slice(0, 120));
   } else {
     out.error = humanError(c, text, m.id);
     return out;
@@ -1035,13 +1035,13 @@ export async function probeCustomModel(c: Conn, raw: unknown, key: string) {
       out.maxOutput = n;
       say(`输出上限 ${n}`);
     }
-  } else say("输出上限没读出来（端点没校验）");
+  } else say("无法读取输出上限（端点未校验）");
   if (vision.ok) {
     out.vision = /红|red/i.test(vision.reply);
-    say(out.vision ? "能看图" : `看图答错了（${vision.reply.slice(0, 20)}）`);
+    say(out.vision ? "支持图片输入" : `图片识别错误（${vision.reply.slice(0, 20)}）`);
   } else if (vision.status === 400) {
     out.vision = false;
-    say("不收图片");
+    say("不支持图片输入");
   }
   if (out.kind === "other") return out;
   // 档位：逐个试（会真改请求的那些），400 = 端点不认这一档的值
@@ -1125,17 +1125,17 @@ async function resolveModels(c: Conn, key: string, manual: string, keep: CustomM
     if (models.length > MAX_MODELS) {
       // 对话模型优先留下；不再静默截断——告诉用户去编辑里挑
       models = [...models.filter((m) => m.kind === "chat"), ...models.filter((m) => m.kind !== "chat")].slice(0, MAX_MODELS);
-      warning = `接口列出了 ${total} 个模型，只收了 ${MAX_MODELS} 个（对话模型优先）；在「编辑」里可以重新挑`;
+      warning = `接口返回 ${total} 个模型，已添加其中 ${MAX_MODELS} 个（优先对话模型），可在「编辑」中重新选择`;
     }
     return { models, warning };
   }
   if (manual && !err?.auth) return { models: [guessCustomModel(manual, c.protocol)], warning: err?.message };
-  let msg = err?.message ?? "连不上这个接口";
+  let msg = err?.message ?? "无法连接此接口";
   // 型号列表取不到（多半是地址少了 /v1、或贴成了别的协议的地址）：顺手检测一次连接，同协议换个地址能通就直说（老表单只能改地址）
   if (!err?.auth && /HTTP 40[45]|JSON/.test(msg)) {
     try {
       const d = await detectConnection(c, key);
-      if (d.suggest && d.suggest.protocol === c.protocol) msg = `${msg}；检测到 ${d.suggest.baseUrl} 能通，改用这个地址再试`;
+      if (d.suggest && d.suggest.protocol === c.protocol) msg = `${msg}；检测到 ${d.suggest.baseUrl} 可连通，请改用此地址后重试`;
     } catch {
       /* 检测不了就照原话 */
     }
@@ -1152,19 +1152,19 @@ async function resolveModels(c: Conn, key: string, manual: string, keep: CustomM
 async function verifyKey(c: Conn, key: string, model: CustomModel | undefined): Promise<void> {
   if (!key || c.authStyle === "none" || !model) return;
   const r = await callOnce(c, { ...model, thinking: "none", efforts: [] }, key, { parts: [{ text: "hi" }], maxTokens: 1, timeoutMs: 15_000 });
-  if (r.status === 401 || r.status === 403) throw bad(`API key 被拒绝（HTTP ${r.status}）`);
+  if (r.status === 401 || r.status === 403) throw bad(`API Key 被拒绝（HTTP ${r.status}）`);
 }
 
 function strictModels(list: unknown, protocol: CustomProtocol): CustomModel[] {
   if (!Array.isArray(list)) return [];
   // 不再静默截断：多了就照实拒，让用户自己挑（编辑器那边勾多了也不让加）
-  if (list.length > MAX_MODELS) throw bad(`型号最多 ${MAX_MODELS} 个（这次提交了 ${list.length} 个），先删掉一些再保存`);
+  if (list.length > MAX_MODELS) throw bad(`模型数量上限为 ${MAX_MODELS} 个（本次提交 ${list.length} 个），请删除部分模型后再保存`);
   const out: CustomModel[] = [];
   const seen = new Set<string>();
   for (const [i, m] of list.entries()) {
     const one = normalizeModel(m, i, protocol, true);
     if (!one) continue;
-    if (seen.has(one.id)) throw bad(`模型「${one.id}」重复了`);
+    if (seen.has(one.id)) throw bad(`模型「${one.id}」重复`);
     seen.add(one.id);
     out.push(one);
   }
@@ -1178,7 +1178,7 @@ export async function addCustomProvider(input: CustomProviderInput): Promise<{ p
   await assertPublicEndpoint(baseUrl); // 成员实例：不填型号清单、鉴权选「不需要」时一次请求都不发，这里先拦
   const fields = connFields(input as Record<string, unknown>, null, true);
   const apiKey = str(input.apiKey, 4000);
-  if (!apiKey && fields.authStyle !== "none") throw bad("请填写 API key");
+  if (!apiKey && fields.authStyle !== "none") throw bad("请填写 API Key");
   const name = str(input.name, 40) || hostOf(baseUrl);
   const conn: Conn = { name, baseUrl, ...fields };
   let models: CustomModel[];
@@ -1200,7 +1200,7 @@ export async function addCustomProvider(input: CustomProviderInput): Promise<{ p
       await writeKeys();
     } catch (e) {
       keys.delete(id);
-      throw bad(`API key 没能加密保存：${(e as Error).message}`);
+      throw bad(`API Key 加密保存失败：${(e as Error).message}`);
     }
   }
   writeMeta([...ownProviders(), provider]);
@@ -1210,13 +1210,13 @@ export async function addCustomProvider(input: CustomProviderInput): Promise<{ p
 export async function updateCustomProvider(id: string, input: CustomProviderInput): Promise<{ provider: CustomProvider; warning?: string }> {
   if (isSharedProvider(id)) throw managedByAdmin(id);
   const cur = ownProvider(id);
-  if (!cur) throw bad("这个自定义服务不存在（可能已被删除）");
+  if (!cur) throw bad("此自定义模型服务不存在，可能已被删除");
   const baseUrl = input.baseUrl === undefined ? cur.baseUrl : normalizeBaseUrl(input.baseUrl);
   await assertPublicEndpoint(baseUrl);
   const fields = connFields(input as Record<string, unknown>, cur, true);
   const newKey = str(input.apiKey, 4000);
   const apiKey = newKey || keys.get(id) || "";
-  if (!apiKey && fields.authStyle !== "none") throw bad("请填写 API key");
+  if (!apiKey && fields.authStyle !== "none") throw bad("请填写 API Key");
   const name = input.name === undefined ? cur.name : str(input.name, 40) || hostOf(baseUrl);
   const conn: Conn = { id, name, baseUrl, ...fields };
   const manual = str(input.model, 200);
@@ -1229,7 +1229,7 @@ export async function updateCustomProvider(id: string, input: CustomProviderInpu
   } else if (connChanged) ({ models, warning } = await resolveModels(conn, apiKey, manual, cur.models));
   else if (manual && !models.some((m) => m.id === manual)) {
     // 老表单只补一个手填的型号：加在最前面，挑好的型号表原样留着
-    if (models.length >= MAX_MODELS) throw bad(`型号最多 ${MAX_MODELS} 个，先在「编辑」里删掉一些`);
+    if (models.length >= MAX_MODELS) throw bad(`模型数量已达上限（${MAX_MODELS} 个），请先在「编辑」中删除部分模型`);
     models = [guessCustomModel(manual, fields.protocol), ...models];
   }
   // 只换 Key（旧版 apk 的编辑表单只传名字、地址、Key）：型号表不动——v2 编辑器里挑好的、手动加的型号不能被 /models 整表冲掉；
@@ -1246,7 +1246,7 @@ export async function updateCustomProvider(id: string, input: CustomProviderInpu
     } catch (e) {
       if (prev) keys.set(id, prev);
       else keys.delete(id);
-      throw bad(`API key 没能加密保存：${(e as Error).message}`);
+      throw bad(`API Key 加密保存失败：${(e as Error).message}`);
     }
   }
   writeMeta(ownProviders().map((p) => (p.id === id ? next : p)));
@@ -1255,7 +1255,7 @@ export async function updateCustomProvider(id: string, input: CustomProviderInpu
 
 export async function removeCustomProvider(id: string): Promise<void> {
   if (isSharedProvider(id)) throw managedByAdmin(id);
-  if (!ownProvider(id)) throw bad("这个自定义服务不存在（可能已被删除）");
+  if (!ownProvider(id)) throw bad("此自定义模型服务不存在，可能已被删除");
   writeMeta(ownProviders().filter((p) => p.id !== id));
   if (keys.delete(id)) await writeKeys().catch((e) => console.warn(`[custom-providers] 删除后重写 key 失败：${(e as Error).message}`));
 }

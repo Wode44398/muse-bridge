@@ -163,7 +163,7 @@
   const unanswered = $derived(item.answered && item.questions.every((qq) => (item.selected[qq.id] ?? []).length === 0));
   const resolved = $derived(item.answered && !unanswered);
   const where = $derived(resolved ? decidedElsewhere(item.by) : "");
-  const title = $derived(interactive ? t("需要你确认") : resolved ? t("已回答") : item.expired ? t("超时未答") : t("未回答"));
+  const title = $derived(interactive ? t("待回复") : resolved ? t("已回答") : item.expired ? t("超时未答") : t("未回答"));
 
   const coarse = matchMedia("(pointer: coarse)").matches;
   const big: "md" | "lg" = coarse ? "lg" : "md";
@@ -200,7 +200,7 @@
   icon="question"
   {title}
   {where}
-  sub={interactive && item.deadlineAt ? t("{time} 前没人答，agent 就按合理假设继续", { time: clockOf(item.deadlineAt) }) : ""}
+  sub={interactive && item.deadlineAt ? t("若 {time} 前未回复，agent 将按合理假设继续", { time: clockOf(item.deadlineAt) }) : ""}
   live={interactive}
   deadlineAt={interactive ? item.deadlineAt : undefined}
   windowMs={cardWindowMs("ask", permissionMode(pane.chat) === "plan")}
@@ -248,7 +248,7 @@
                   class="markbtn"
                   role={qq.multiSelect ? "checkbox" : "radio"}
                   aria-checked="true"
-                  aria-label={t("其他（点一下收起）")}
+                  aria-label={t("取消选择「其他」")}
                   onclick={() => toggleOther(qq)}
                 >
                   <span class="mark" class:multi={qq.multiSelect}>
@@ -259,7 +259,7 @@
                   <TextField
                     size="sm"
                     bind:value={customText[qq.id]}
-                    placeholder={t("输入你的回答，回车提交")}
+                    placeholder={t("输入回答，按 Enter 提交")}
                     autofocus={focusFor === qq.id}
                     enterkeyhint="send"
                     onkeydown={(e) => onOtherKey(e, qq)}
@@ -302,7 +302,7 @@
     {/each}
     {#if unanswered}
       <p class="skipped">
-        {item.expired ? t("超时没人答，agent 已按合理假设继续，并会在答复里写明假设。") : t("此问题未作答，agent 已按自身判断继续。")}
+        {item.expired ? t("超时未回答，agent 已按合理假设继续，并将在答复中说明所作假设。") : t("此问题未作答，agent 已按自身判断继续。")}
       </p>
     {/if}
   {/if}

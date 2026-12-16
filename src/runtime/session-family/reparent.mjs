@@ -24,10 +24,10 @@ const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x 
  * 接任者那家收件箱在自己那边（dimensio）本期不支持（harness 收不到不是它自己开的子会话的汇报），直接拒。
  */
 export function reparentChildren(ctx, fromSid, to, { ids, except, moveInbox = true, orphans } = {}) {
-  if (!enabled(ctx) || !fromSid) return { ok: false, reason: '原父会话不对' };
+  if (!enabled(ctx) || !fromSid) return { ok: false, reason: '原父会话无效' };
   const toAgent = linkAgent(to && to.agent);
   const toSid = String((to && to.sid) || '');
-  if (!toSid || !idReOf(toAgent).test(toSid) || toSid === fromSid) return { ok: false, reason: '接任者会话 id 不对' };
+  if (!toSid || !idReOf(toAgent).test(toSid) || toSid === fromSid) return { ok: false, reason: '接任者会话 ID 无效' };
   if (ownInboxOf(toAgent)) return { ok: false, reason: '接任者那一家的收件箱在它自己那边，本期不支持接任' };
   const toTitle = String((to && to.title) || '').slice(0, 120);
   const d = load(ctx);

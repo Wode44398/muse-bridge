@@ -7,6 +7,7 @@
   // 开合由页面管（open / ontoggle），卡也由页面挂——它不能放在会横向滚动、会裁切的芯片行里，见 CollabPop 的说明。
   // 这条会话所在的文件夹不是协作空间（space 为 null）、协作功能没开时不产生任何节点。
   // 尺寸与底色照各页自己那一排芯片给（--co-chip-*，见 pageTokens.css）；放在会裁切的一排里时它自己不缩（flex: none）。
+  // 协作的小图形也可以由页面给（icon 片段，用那一排芯片自己的图标体系画，比如 Claude 页给 Anthropicons 的 U+E106）；不给就画 Glyph 的 team。
   import { onMount } from 'svelte';
   import Mark from '../Mark.svelte';
   import Glyph from './Glyph.svelte';
@@ -16,7 +17,8 @@
 
   // agent：本页是哪一家；sessionId：输入框所在的这条会话（新对话还没有 id 就传 ''）；space：这条会话所在的协作空间（spaceOf 的结果）。
   // open：卡开着没有；ontoggle(要变成的状态)：点了芯片。el（可绑定）：芯片的按钮元素，交给 CollabPop 当锚点。
-  let { agent = '', sessionId = '', space = null, open = false, dark = false, ontoggle = null, el = $bindable(null), source = pageSource } = $props();
+  // icon：可选的片段，画协作的小图形（只画、不带读屏文字）。
+  let { agent = '', sessionId = '', space = null, open = false, dark = false, ontoggle = null, el = $bindable(null), source = pageSource, icon = null } = $props();
 
   onMount(() => source.use?.());
   const st = $derived(space && source.on ? source.chipOf(agent, sessionId, space) : null);
@@ -39,7 +41,7 @@
     {#if st.mode === 'group'}
       <Mark ringOnly segs={st.segs} size={14} />{#if far}<span class="far">{far}</span>{/if}<span class="num">{st.done}/{st.total}</span>
     {:else}
-      <Glyph k="link" size={14} /><span>{tc('芯片', '协作')}</span>
+      {#if icon}{@render icon()}{:else}<Glyph k="team" size={14} />{/if}<span>{tc('芯片', '协作')}</span>
       {#if st.need}<span class="ct need"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.3" /></svg>{st.need}</span>{/if}
       {#if st.run}<span class="ct"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.3" pathLength="100" stroke-dasharray="30 70" /></svg>{st.run}</span>{/if}
     {/if}

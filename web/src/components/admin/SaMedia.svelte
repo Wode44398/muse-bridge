@@ -31,11 +31,11 @@
   }
   const murl = (id) => userMediaUrl(user, id);
 
-  const NO_PROMPT = '(无提示词)';   // i18n-ignore 服务端列表对没有提示词的记录给的占位（比对用，不显示）
+  const NO_PROMPT = ['（无提示词）', '(无提示词)'];   // i18n-ignore 服务端列表对没有提示词的记录给的占位（比对用，不显示；新旧服务端都认）
   const viewKind = (k) => (k === 'image' ? 'image' : k === 'video' ? 'video' : 'audio');
   function descOf(m) {
     const k = viewKind(m.kind || kind);
-    const prompt = m.title && m.title !== NO_PROMPT ? tr(m.title) : '';
+    const prompt = m.title && !NO_PROMPT.includes(m.title) ? tr(m.title) : '';
     // 自己的媒体走媒体库通道（有 1280 衍生图、缓存键）；别的用户的只能经管理员通道取原件
     if (user === 'admin') return { origin: 'vertex', id: m.id, kind: k, prompt, ext: m.ext || '' };
     return { origin: 'url', key: 'sa:' + user + ':' + m.id, url: murl(m.id), kind: k, prompt, name: vertexFileName({ prompt, ext: m.ext, kind: k }) };
@@ -69,7 +69,7 @@
 {:else if denied}
   <div class="sa-empty">{denied}</div>
 {:else if !list.length}
-  <div class="sa-empty">{user === 'admin' ? t('我 还没有{media}', { media: KINDS[kindIdx][2] }) : t('{user} 还没有{media}', { user, media: KINDS[kindIdx][2] })}</div>
+  <div class="sa-empty">{user === 'admin' ? t('暂无{media}', { media: KINDS[kindIdx][2] }) : t('{user} 暂无{media}', { user, media: KINDS[kindIdx][2] })}</div>
 {:else if kind === 'image'}
   <div class="sa-media-grid">
     {#each list as m, i (m.id)}

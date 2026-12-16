@@ -28,7 +28,7 @@
 {#if compact}
   <RailRow bare onclick={toggle} expanded={open} chev="right" {open}>
     {#snippet head()}
-      <span class="bt">{open ? t("收起处理过程") : t("处理过程 · {n} 次工具", { n: tools })}</span>
+      <span class="bt">{open ? t("收起处理过程") : t("处理过程 · {n} 次工具调用", { n: tools })}</span>
       {#if run}<span class="time">{foldTiming(run)}</span>{/if}
     {/snippet}
   </RailRow>
@@ -38,7 +38,7 @@
     <span class="nchev" class:open><Icon name="chevronR" size={13} stroke={2} /></span>
   {/snippet}
   {#snippet head()}
-    <span class="t">{open ? t("收起处理过程") : t("处理过程 · {n} 次工具", { n: tools })}</span>
+    <span class="t">{open ? t("收起处理过程") : t("处理过程 · {n} 次工具调用", { n: tools })}</span>
     {#if run}<span class="time">{foldTiming(run)}</span>{/if}
   {/snippet}
 </RailRow>

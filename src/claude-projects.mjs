@@ -148,9 +148,9 @@ export function saveQuickProject(file, ctx, { id, expectId, base, label } = {}) 
   const cur = all.find((p) => p.id === want) || null;
   ensureDefaultProject(file, ctx);
   const store = readStore(file);
-  if (store.projects.some((p) => p.id === want)) throw Object.assign(new Error('这个临时对话已经存为工作空间了'), { status: 409 });
-  if (!cur) throw Object.assign(new Error('这个临时对话已经不在了，请刷新后再试'), { status: 409 });
-  if (store.projects.some((p) => samePath(p.path, cur.path))) throw Object.assign(new Error('这个临时对话已经存为工作空间了'), { status: 409 });
+  if (store.projects.some((p) => p.id === want)) throw Object.assign(new Error('此临时对话已保存为工作空间'), { status: 409 });
+  if (!cur) throw Object.assign(new Error('此临时对话已不存在，请刷新后重试'), { status: 409 });
+  if (store.projects.some((p) => samePath(p.path, cur.path))) throw Object.assign(new Error('此临时对话已保存为工作空间'), { status: 409 });
   if (store.projects.length >= MAX_PROJECTS) throw Object.assign(new Error('项目数量已达上限'), { status: 400 });
   const clean = (s, n) => String(s || '').replace(/\s+/g, ' ').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
   let name = clean(label, 80);
@@ -172,11 +172,17 @@ export function saveQuickProject(file, ctx, { id, expectId, base, label } = {}) 
 // 固定位置并改写 path（id、label 都不变，前端会话的 projectId 原样有效）。存的当下（/quick/save）跑一次；
 // 10-21 之前存的、或当时有会话在跑没挪成的，由会话列表接口节流补跑。返回挪成的 [{id, path}]。
 //   新目录名见 savedDirName。
+//   别的模块按路径记的状态（协作空间、工作组、调用台账……）不在这里改，由调用方经两个钩子接上（routes/sessions.mjs 接的是 collab/move.mjs）：
+//   opts.onMoved(from, to)  挪成一只、项目表改好之后调（出错只记日志，不影响挪目录本身）；
+//   opts.reconcile(saved)   这一遍跑完调一次，saved = 项目表里已经挪出临时对话地盘的「存好的工作空间」[{ id, path }]——
+//                           给「挪过了、别处还停在旧路径」的补迁用（钩子上线之前挪的、上次没迁成的）。
 export async function relocateSavedQuicks(file, ctx, opts = {}) {
+  const { onMoved, reconcile, ...moveOpts } = opts;
   const done = [];
   for (const p of readStore(file).projects) {
     if (samePath(p.path, ctx.cwd) || !inQuickRoots(ctx, p.path)) continue;
-    const to = await relocateSavedQuick(ctx, p.path, { ...opts, name: savedDirName(p.label, p.id) });
+    const from = p.path;
+    const to = await relocateSavedQuick(ctx, from, { ...moveOpts, name: savedDirName(p.label, p.id) });
     if (!to) continue;
     const store = readStore(file);   // 挪目录期间表可能被别的请求改过：重读再写
     const cur = store.projects.find((x) => x.id === p.id);
@@ -184,6 +190,15 @@ export async function relocateSavedQuicks(file, ctx, opts = {}) {
     cur.path = to;
     writeJson(file, store, 2);
     done.push({ id: p.id, path: to });
+    if (typeof onMoved === 'function') {
+      try { await onMoved(from, to); } catch (e) { console.warn('[quick] 挪完目录的后续处理出错：', e?.message || e); }
+    }
+  }
+  if (typeof reconcile === 'function') {
+    const saved = readStore(file).projects
+      .filter((p) => p.fromQuick && !samePath(p.path, ctx.cwd) && !inQuickRoots(ctx, p.path))
+      .map((p) => ({ id: p.id, path: p.path }));
+    try { if (saved.length) await reconcile(saved); } catch (e) { console.warn('[quick] 存好的工作空间补迁出错：', e?.message || e); }
   }
   return done;
 }

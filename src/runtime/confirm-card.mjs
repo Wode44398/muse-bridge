@@ -8,7 +8,7 @@ import { sessionQuestions, waitForAnswer, pendingFor } from './questions.mjs';
 import { takeToolApproval } from './tool-approvals.mjs';
 
 export const ALLOW = '允许';
-export const SKIP = '跳过这一步';
+export const SKIP = '跳过此步骤';
 let WAIT_MS = 300_000;
 /** 测试用：换掉等待时长（null = 复原 5 分钟）。 */
 export function _setConfirmWait(ms) { WAIT_MS = ms == null ? 300_000 : ms; }

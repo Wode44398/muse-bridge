@@ -80,12 +80,12 @@
 
   function sub(p) {
     if (p.active) {
-      if (ui.offline) return t('使用中 · 连不上');
+      if (ui.offline) return t('使用中 · 无法连接');
       return ui.connMode === 'lan' ? t('使用中 · 局域网直连') : t('使用中');
     }
     const ms = lat[p.id];
-    if (ms == null) return t('检测中…');
-    if (ms < 0) return t('暂时连不上');
+    if (ms == null) return t('正在检测…');
+    if (ms < 0) return t('暂时无法连接');
     return t('{ms} 毫秒', { ms });
   }
   const health = (p) => {
@@ -149,12 +149,11 @@
           <span class="orb plus"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
           <span class="txt">
             <span class="nm">{t('添加服务器')}</span>
-            <span class="meta">{t('扫码或填地址，连上另一台 bridge')}</span>
           </span>
         </button>
       {/if}
     </div>
-    <p class="ss-foot">{editing ? t('改名只在这台手机上生效；删掉的服务器会在那边退出登录。') : t('每台服务器的登录和本地缓存各自保存，切换不用重新登录。')}</p>
+    <p class="ss-foot">{editing ? t('重命名仅在此设备生效；删除服务器后，将在该服务器上退出登录。') : ''}</p>
   </div>
 </div>
 

@@ -69,7 +69,7 @@
 </script>
 
 {#if peer}
-  <button class="dtile" class:jumps bind:this={btn} type="button" aria-label={jumps ? t('到 {name} 的这个文件夹', { name: peer === 'agy' ? 'Antigravity' : 'Claude' }) : (tip.title || t('共用的文件夹'))}
+  <button class="dtile" class:jumps bind:this={btn} type="button" aria-label={jumps ? t('在 {name} 中打开此文件夹', { name: peer === 'agy' ? 'Antigravity' : 'Claude' }) : (tip.title || t('共用文件夹'))}
     onpointerdown={down} onpointerup={up} onpointercancel={up} oncontextmenu={(e) => { if (lastType !== 'mouse') e.preventDefault(); }}
     onpointerenter={enter} onpointerleave={leave} onclick={tap}
     onfocus={(e) => { if (e.currentTarget.matches(':focus-visible')) show(); }} onblur={hide}>

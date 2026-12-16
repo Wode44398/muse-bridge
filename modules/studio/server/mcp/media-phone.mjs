@@ -85,7 +85,7 @@ function baseResultText(kind, info) {
   }
   if (kind === 'video') return '已生成视频并展示给用户（' + info.model + ' · ' + info.resolution + ' · ' + info.aspectRatio + ' · ' + info.durationSeconds + 's）。绝对文件路径：' + info.file;
   if (kind === 'audio') return '已生成语音并展示给用户。绝对文件路径：' + info.file;
-  if (kind === 'music') return '已生成音乐并展示给用户。绝对文件路径：' + info.file;
+  if (kind === 'music') return '已生成音乐并展示给用户。' + (info.id && info.signed ? '作品 id ' + info.id + '（接着改这首：inputs 给 { role: "song", asset: 这个 id }）。' : '') + '绝对文件路径：' + info.file;
   return '已生成。绝对文件路径：' + info.file;
 }
 
@@ -113,13 +113,13 @@ export function makeAdapter({ ctx, genKey, getGen }) {
       signal?.addEventListener('abort', onAbort, { once: true });
       let job;
       try { job = await done; } finally { signal?.removeEventListener('abort', onAbort); }
-      if (job.state !== 'done' || !job.result.length) throw Object.assign(new Error(job.error || job.note || '没有结果'), { warnings });
+      if (job.state !== 'done' || !job.result.length) throw Object.assign(new Error(job.error || job.note || '无结果'), { warnings });
       const fileOf = (aid) => vertexMedia.mediaPath(aid, vertexMedia.get(aid, ctx.media)?.ext || 'bin', ctx.media);
       const a = job.result[0];
       const rec = vertexMedia.get(a.id, ctx.media);
       // 图片带回实际像素（存作品时量的）与真正下发的参数（卡规范化之后）：回执报实际值、查是不是没拿到要的档位
       return {
-        id: a.id, file: fileOf(a.id), model: rec?.model, width: rec?.width, height: rec?.height, params: rec?.params, warnings,
+        id: a.id, file: fileOf(a.id), model: rec?.model, width: rec?.width, height: rec?.height, params: rec?.params, warnings, signed: !!rec?.signed,
         ...(job.result.length > 1 ? { more: job.result.slice(1).map((x) => ({ id: x.id, file: fileOf(x.id) })) } : {}),
       };
     },

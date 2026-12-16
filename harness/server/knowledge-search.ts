@@ -337,7 +337,7 @@ function lexicalScore(document: KnowledgeDocument, query: string, qt: Terms, idf
   const scope = document.scope.map(normalize);
   let score = 0;
   const reasons: string[] = [];
-  if (!q) return { score: 1, reasons: ["无查询词，按当前性与类型列出"] };
+  if (!q) return { score: 1, reasons: ["无查询词，按状态与类型列出"] };
   if (title === q) {
     score += 35;
     reasons.push("标题精确匹配");

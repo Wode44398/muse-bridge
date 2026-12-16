@@ -64,9 +64,9 @@
     {#if !codex.booted && !hasProjects}
       <div class="wait h1" bind:this={h1El} aria-hidden="true">&nbsp;</div>
     {:else if !hasProjects}
-      <h1 bind:this={h1El}><button class="proj-pick" onclick={() => onAddProject?.()}>{t('先添加一个项目')}</button></h1>
+      <h1 bind:this={h1El}><button class="proj-pick" onclick={() => onAddProject?.()}>{t('添加项目')}</button></h1>
     {:else}
-      <h1 bind:this={h1El}>{parts[0]}<button class="proj-pick" aria-haspopup="menu" aria-expanded={cxPop.id === 'proj'} aria-label={t('换项目：{name}', { name: project?.name || '' })} onclick={pick}><span class="roll" use:rolled={project?.name || t('选一个项目')}></span></button>{parts[1] ?? ''}</h1>
+      <h1 bind:this={h1El}>{parts[0]}<button class="proj-pick" aria-haspopup="menu" aria-expanded={cxPop.id === 'proj'} aria-label={t('更改项目：{name}', { name: project?.name || '' })} onclick={pick}><span class="roll" use:rolled={project?.name || t('选择一个项目')}></span></button>{parts[1] ?? ''}</h1>
     {/if}
   </div>
 </section>

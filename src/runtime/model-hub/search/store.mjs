@@ -115,8 +115,8 @@ function normalizeUrl(raw, optional = false) {
   const s = str(raw, 500);
   if (!s) { if (optional) return ''; throw bad('接口地址不能为空'); }
   let u;
-  try { u = new URL(s); } catch { throw bad('接口地址格式不对'); }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('接口地址只支持 http / https');
+  try { u = new URL(s); } catch { throw bad('接口地址格式无效'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('接口地址仅支持 http 或 https');
   return s.replace(/\/+$/, '');
 }
 
@@ -528,7 +528,7 @@ export function resolveSourceExecution(sourceId) {
   }
 
   return {
-    source: src, view, vertex: false, keys: [{ id: 'none', label: '免 Key', key: '', baseUrl: '' }],
+    source: src, view, vertex: false, keys: [{ id: 'none', label: '无需 Key', key: '', baseUrl: '' }],
     baseUrl: src.baseUrl || preset?.baseUrl || '',
     hubBaseUrl: '',
     useProxy: src.useProxy,

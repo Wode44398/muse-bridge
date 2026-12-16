@@ -155,7 +155,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
       const live = findGenBySession(ctx.key, sid);
       if (live && !live.done && typeof live.steer === 'function') {
         const r = removeItem(ctx.key, sid, itemId);
-        if (!r.raw) return reply(404, { error: '这条排队消息已经不在了', items: r.items });
+        if (!r.raw) return reply(404, { error: '该排队消息已不存在', items: r.items });
         const uuid = live.steer({ message: r.raw.text, attachments: r.raw.attachments, origin: chatOrigin(ctx, { headers: r.raw.headers, body: r.raw.body, url: r.raw.url }), client: steerClient(r.raw.headers, r.raw.body, r.raw.url) });
         // 用户在队列里点「立即发送」= 真人在这一轮中途插话：记下，派活方收到的汇报带 driver="user"（session-family 的 turnEndedCore）
         if (uuid) { live.userTouched = true; return reply(200, { items: r.items, steered: true, uuid }); }
@@ -180,9 +180,9 @@ export function registerChatRoutes(router, { authOk, identify }) {
     const uuid = String(b.uuid || '');
     if (!/^[0-9a-fA-F-]{8,}$/.test(sid) || !/^[0-9a-fA-F-]{8,}$/.test(uuid)) return reply(400, { error: 'bad request' });
     const live = findGenBySession(ctx.key, sid);
-    if (!live || typeof live.unsteer !== 'function') return reply(409, { ok: false, reason: 'read', error: 'Claude 已经读到这条了' });
+    if (!live || typeof live.unsteer !== 'function') return reply(409, { ok: false, reason: 'read', error: 'Claude 已读取此消息' });
     const r = await live.unsteer(uuid);
-    if (!r.ok) return reply(409, { ok: false, reason: r.reason, error: r.reason === 'unknown' ? '这条插话撤不回了' : 'Claude 已经读到这条了' });
+    if (!r.ok) return reply(409, { ok: false, reason: r.reason, error: r.reason === 'unknown' ? '此插话已无法撤回' : 'Claude 已读取此消息' });
     return reply(200, r);
   });
 
@@ -463,7 +463,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
           return reply(e?.status || 400, { error: e?.message || '排队失败' });
         }
       }
-      return reply(409, { code: 'not_running', error: '这一轮已经结束' });
+      return reply(409, { code: 'not_running', error: '本轮已结束' });
     }
     // 单写者：这个会话正开在 Desktop / 终端 CLI 里（进程活着）就不 resume，免得 jsonl 分叉、
     // 这一轮在对方下一轮之后从历史里消失（external-holder.mjs）。

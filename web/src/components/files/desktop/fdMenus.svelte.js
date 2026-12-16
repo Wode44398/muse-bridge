@@ -148,10 +148,10 @@ export function createFdMenus(P) {
     if (P.pcOk) out.push({ cap: t('服务器') });
     for (const loc of P.srvSide) out.push({ label: P.locName(loc), iconHtml: locIconHtml(loc, 16), checked: P.locOn(loc), act: () => P.selectLocation(loc.id) });
     if (P.pcOk) {
-      out.push({ sep: true }, { cap: t('这台电脑') });
+      out.push({ sep: true }, { cap: t('此电脑') });
       for (const loc of P.pcSide) out.push({ label: P.locName(loc), iconHtml: locIconHtml(loc, 16), checked: P.locOn(loc), act: () => P.selectLocation(loc.id) });
     }
-    if (P.nativeAny) out.push({ sep: true }, { label: P.pcOk ? t('添加这台电脑上的文件夹…') : t('添加位置…'), icon: 'plus', act: P.addLocation });
+    if (P.nativeAny) out.push({ sep: true }, { label: P.pcOk ? t('添加此电脑上的文件夹…') : t('添加位置…'), icon: 'plus', act: P.addLocation });
     return out;
   }
   const moreEntries = () => P.crumbHidden.map((c) => ({ label: c.label, iconHtml: folderIconHtml(c.label, 16), act: () => P.gotoCrumb(c) }));

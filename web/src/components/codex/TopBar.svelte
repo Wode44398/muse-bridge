@@ -90,7 +90,7 @@
     renaming = false;
     if (!commit || !v || v === title) return;
     renameThread(id, v).catch((e) => {
-      renameErr = errText(e, t('改名没成功'));
+      renameErr = errText(e, t('重命名失败'));
       setTimeout(() => { renameErr = ''; }, 4000);
     });
   }
@@ -138,7 +138,7 @@
     <span class="top-sub">{sub}</span>
   {/if}
   <div class="top-grow"></div>
-  <button class="chip diffchip" class:on={!home && (diff.a > 0 || diff.d > 0)} title={t('查看改动')} aria-label={t('查看改动')} onclick={() => { closePop(); openCodexDock('review'); }}>
+  <button class="chip diffchip" class:on={!home && (diff.a > 0 || diff.d > 0)} title={t('查看更改')} aria-label={t('查看更改')} onclick={() => { closePop(); openCodexDock('review'); }}>
     <Icon name="branch" /><span class="a roll" use:rolled={'+' + diff.a}></span><span class="d roll" use:rolled={'−' + diff.d}></span>
   </button>
   <button class="ibtn top-new" title={t('新线程')} aria-label={t('新线程')} onclick={fresh}><Icon name="compose" /></button>

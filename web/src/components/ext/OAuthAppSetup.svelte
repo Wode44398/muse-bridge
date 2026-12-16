@@ -36,43 +36,43 @@
   // 每个平台的注册步骤：{ text, link? }。文案里的 {p} 是平台名
   const GUIDES = {
     google: [
-      { text: t('打开 Google Cloud 控制台，新建一个项目（或选一个现有的）。'), link: 'https://console.cloud.google.com/projectcreate' },
-      { text: t('启用两个 API：Gmail API 和 Gmail MCP API（打开链接，确认项目后点「启用」）。用 Drive、Calendar 等其它 Google 连接器时，换成对应的 API 和 MCP API。'), link: 'https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,gmailmcp.googleapis.com' },
-      { text: t('进入「Google Auth Platform」：「品牌塑造」填应用名称和支持邮箱；「目标对象」选「外部」，并在「测试用户」里加上每个要连接的 Google 账号（项目属于 Google Workspace 组织时可以选「内部」，就不用加测试用户）。'), link: 'https://console.cloud.google.com/auth/overview' },
-      { text: t('在「数据访问」里点「添加或移除范围」，把下面列出的全部权限范围粘贴到「手动添加范围」，加入后保存。'), link: 'https://console.cloud.google.com/auth/scopes' },
-      { text: t('在「客户端」里创建 OAuth 客户端：应用类型选「Web 应用」，勾选「Use this client for an AI-powered agent」，「已获授权的重定向 URI」填下面的回调地址。'), link: 'https://console.cloud.google.com/auth/clients/create' },
-      { text: t('把生成的客户端 ID 和客户端密钥填到下面，保存后点「连接」。') },
+      { text: t('打开 Google Cloud 控制台，新建项目或选择现有项目。'), link: 'https://console.cloud.google.com/projectcreate' },
+      { text: t('启用 Gmail API 与 Gmail MCP API：打开链接，确认项目后点击「启用」。使用 Drive、Calendar 等其他 Google 连接器时，请启用对应的 API 与 MCP API。'), link: 'https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,gmailmcp.googleapis.com' },
+      { text: t('进入「Google Auth Platform」：在「品牌塑造」中填写应用名称与支持邮箱；在「目标对象」中选择「外部」，并在「测试用户」中添加每个需要连接的 Google 账号。项目属于 Google Workspace 组织时，可选择「内部」，无需添加测试用户。'), link: 'https://console.cloud.google.com/auth/overview' },
+      { text: t('在「数据访问」中点击「添加或移除范围」，将下方列出的全部权限范围粘贴到「手动添加范围」，添加后保存。'), link: 'https://console.cloud.google.com/auth/scopes' },
+      { text: t('在「客户端」中创建 OAuth 客户端：应用类型选择「Web 应用」，勾选「Use this client for an AI-powered agent」，并在「已获授权的重定向 URI」中填写下方的回调地址。'), link: 'https://console.cloud.google.com/auth/clients/create' },
+      { text: t('将生成的客户端 ID 与客户端密钥填写到下方，保存后点击「连接」。') },
     ],
     zoom: [
-      { text: t('用 Zoom 账号登录 App Marketplace，选「Develop › Build App」，应用类型选「General App」。账号要是所有者、管理员，或有「Zoom for developers」角色。'), link: 'https://marketplace.zoom.us/develop/create' },
-      { text: t('「Basic Information」里管理方式选「User-managed」（每个人授权自己的 Zoom 账号）。') },
-      { text: t('在「OAuth Information」里，把下面的回调地址同时填进「OAuth Redirect URL」和「OAuth Allow List」。') },
-      { text: t('在「Scopes」里点「Add Scopes」，按下面的清单逐项勾选，并给每项填一句用途说明。') },
-      { text: t('在「App Credentials」里复制 Client ID 和 Client Secret（用 Development 那一组即可），填到下面，保存后点「连接」。') },
+      { text: t('使用 Zoom 账号登录 App Marketplace，选择「Develop › Build App」，应用类型选择「General App」。账号需为所有者、管理员，或具有「Zoom for developers」角色。'), link: 'https://marketplace.zoom.us/develop/create' },
+      { text: t('在「Basic Information」中将管理方式设为「User-managed」，由每位用户授权本人的 Zoom 账号。') },
+      { text: t('在「OAuth Information」中，将下方的回调地址同时填写到「OAuth Redirect URL」与「OAuth Allow List」。') },
+      { text: t('在「Scopes」中点击「Add Scopes」，按下方清单逐项勾选，并为每项填写用途说明。') },
+      { text: t('在「App Credentials」中复制 Development 组的 Client ID 与 Client Secret，填写到下方，保存后点击「连接」。') },
     ],
   };
   const NOTES = {
-    google: t('Gmail 等 Google 的 MCP 服务还在预览期，Google 文档要求先加入 Google Workspace 开发者预览计划（约两天审核）。测试模式下最多 100 个测试用户，登录 7 天后失效，要回来重新连接；授权时提示「Google 尚未验证此应用」，点「继续」即可。'),
-    zoom: t('应用不用发布到 Marketplace，但没发布的应用只有你这个 Zoom 账号下的成员能授权；Zoom 还要求连接 MCP 的账号有管理员或开发者权限。'),
+    google: t('Gmail 等 Google MCP 服务尚处于预览阶段，按 Google 文档要求，需先加入 Google Workspace 开发者预览计划（审核约 2 天）。测试模式下最多支持 100 个测试用户，登录 7 天后失效，需重新连接；授权时若提示「Google 尚未验证此应用」，点击「继续」。'),
+    zoom: t('应用无需发布到 Marketplace，但未发布的应用仅限你的 Zoom 账号下的成员授权；Zoom 还要求连接 MCP 的账号具有管理员或开发者权限。'),
   };
   // 回调地址：Google 只认 https 域名（localhost 例外，不认裸 IP）；其它平台也建议 https
   const ruWarn = $derived.by(() => {
     let u;
     try { u = new URL(redirectUri.trim()); } catch { return redirectUri.trim() ? t('回调地址不是完整的网址') : ''; }
     const ip = /^[\d.]+$|^\[/.test(u.hostname), local = u.hostname === 'localhost';
-    if (info?.provider === 'google' && (ip || (u.protocol !== 'https:' && !local))) return t('Google 只接受 https 域名的回调地址（localhost 例外，不能用 IP）。请改成你从外网访问 bridge 的域名，例如 https://你的域名/api/mcp-oauth/callback');
-    if (u.protocol !== 'https:' && !local) return t('建议用 https 域名的回调地址，很多平台不接受 http 或 IP');
+    if (info?.provider === 'google' && (ip || (u.protocol !== 'https:' && !local))) return t('Google 仅接受 https 域名的回调地址（localhost 除外，不支持 IP）。请改为从外网访问 Bridge 时使用的域名，例如：https://你的域名/api/mcp-oauth/callback');
+    if (u.protocol !== 'https:' && !local) return t('建议使用 https 域名的回调地址，许多平台不接受 http 或 IP 地址。');
     return '';
   });
   const steps = $derived(info ? GUIDES[info.provider] || [
-    { text: t('到 {p} 的开发者后台注册一个 OAuth 应用，客户端类型选「Web 应用」或「服务端应用」。', { p: P }) },
-    { text: t('回调（重定向）地址填下面这个，权限（scope）加上下面列出的全部。') },
-    { text: t('把客户端 ID 和客户端密钥填到下面，保存后点「连接」。') },
+    { text: t('在 {p} 的开发者后台注册 OAuth 应用，客户端类型选择「Web 应用」或「服务端应用」。', { p: P }) },
+    { text: t('将回调（重定向）地址设为下方地址，并添加下方列出的全部权限范围（scope）。') },
+    { text: t('将客户端 ID 与客户端密钥填写到下方，保存后点击「连接」。') },
   ] : []);
 
   async function copy(s, what) {
     const ok = await copyText(s);
-    onToast?.(ok ? t('已复制{what}', { what }) : t('复制失败，请手动选中复制'), !ok);
+    onToast?.(ok ? t('已复制{what}', { what }) : t('复制失败，请手动选择并复制'), !ok);
   }
 
   async function save() {
@@ -92,7 +92,7 @@
 
   async function remove() {
     if (busy) return;
-    const yes = await onConfirm?.({ title: t('删除这个 OAuth 应用？'), desc: t('用它的连接器之后要重新配置才能连接；已经连上的暂时不受影响。'), yes: t('删除'), danger: true });
+    const yes = await onConfirm?.({ title: t('删除此 OAuth 应用？'), desc: t('使用此应用的连接器需重新配置后才能连接；已连接的连接器暂不受影响。'), yes: t('删除'), danger: true });
     if (!yes) return;
     busy = true; err = '';
     try { await api.post('/api/mcp-oauth/app/remove', { connector: id }); await load(); onSaved?.(); }
@@ -109,8 +109,8 @@
     {#if info.app}<span class="oa-chip ok">{t('已配置')}</span>{:else}<span class="oa-chip">{t('未配置')}</span>{/if}
   </div>
   <p class="oa-lead">
-    {t('{p} 不支持自动注册客户端，需要服主在 {p} 后台注册一个 OAuth 应用，把客户端 ID 和密钥填在这里。全服配一次就行，每个人连接时登录的仍是自己的账号。', { p: P })}
-    {#if info.shared?.length}{t('同一个应用也给 {names} 用。', { names: info.shared.join(t('、')) })}{/if}
+    {t('{p} 不支持自动注册客户端，需由服务器管理员在 {p} 后台注册 OAuth 应用，并在此填写客户端 ID 与密钥。只需全局配置一次，每位用户连接时仍使用本人账号登录。', { p: P })}
+    {#if info.shared?.length}{t('此应用同时供 {names} 使用。', { names: info.shared.join(t('、')) })}{/if}
   </p>
 
   <div class="oa-card">
@@ -133,7 +133,7 @@
       <button class="cz-btn" onclick={() => copy(redirectUri, t('回调地址'))}>{t('复制')}</button>
     </div>
     {#if ruWarn}<div class="cz-diag oa-warn">{ruWarn}</div>{/if}
-    <p class="oa-hint">{t('按你现在访问 bridge 的地址生成。以后换了域名，要回平台后台同步改，并在这里重新保存。')}</p>
+    <p class="oa-hint">{t('根据当前访问 Bridge 的地址生成。更换域名后，需在平台后台同步修改，并在此重新保存。')}</p>
 
     {#if info.scopes?.length}
       <div class="cz-lab oa-labrow">{t('权限范围（{n} 项）', { n: info.scopes.length })}<span class="cz-grow"></span>
@@ -146,7 +146,7 @@
     <input id="oa-id-{id}" class="cz-in mono" bind:value={clientId} spellcheck="false" autocomplete="off" />
     <label class="cz-lab" for="oa-sec-{id}">{t('客户端密钥')}</label>
     <input id="oa-sec-{id}" class="cz-in mono" type="password" bind:value={clientSecret} autocomplete="new-password"
-      placeholder={info.app?.hasSecret ? t('已保存，不改就留空') : ''} />
+      placeholder={info.app?.hasSecret ? t('已保存，留空则保持不变') : ''} />
 
     {#if err}<div class="cz-err">{err}</div>{/if}
     <div class="oa-acts">

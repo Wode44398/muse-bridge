@@ -3,7 +3,8 @@
 export default {
   '模型中心': 'Model Hub',
   '在模型中心打开 {name}': 'Open {name} in Model Hub',
-  '这个服务由模型中心管理，请到 设置 › 模型中心 里改': 'This provider is managed by Model Hub. Change it in Settings › Model Hub.',
+  '这个服务由模型中心管理，请到 设置 › 模型中心 里改': 'This provider is managed by Model Hub. Change it in Settings → Model Hub.',
+  '此服务由模型中心管理，请在「设置 › 模型中心」中修改': 'This provider is managed by Model Hub. Change it in Settings → Model Hub.',
   // 模型中心接管后 Studio 设置页「媒体服务」组里留下的那行（Google 云凭据、媒体服务沿用 studio-settings.js 的英文）
   '添加 Vertex / 本机服务…': 'Add Vertex / local provider…',
   // 一键导入跳过已收编服务时的原因（服务端 migrate.mjs 原样回的中文）

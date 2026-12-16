@@ -10,7 +10,7 @@ test('抬头：来自哪一家、哪条会话；没有标题只写哪一家；�
   assert.equal(relayHeadText({ kind: 'report', from: { agent: 'agy', title: '' } }, '原来那句'), '来自 Antigravity');
   assert.equal(relayHeadText({ kind: 'message', from: null }, '原来那句'), '原来那句');
   assert.equal(relayHeadText(null, '原来那句'), '原来那句');
-  assert.equal(relayHeadText({ kind: 'ci', from: null }, '原来那句'), 'bridge 转来：拉取请求的检查结果');
+  assert.equal(relayHeadText({ kind: 'ci', from: null }, '原来那句'), '来自 Bridge：拉取请求的检查结果');
   assert.equal(relayTagText({ kind: 'receipt' }), '对方已处理');
   assert.equal(relayTagText({ kind: 'report' }), '已回报');
   assert.equal(relayTagText({ kind: 'message' }), '');
@@ -32,7 +32,7 @@ test('抬头拆成「来自 {agent}」与「·「{title}」」两段（窄屏分
     { lead: '来自 Claude', title: '·「界面联调工作目标」', full: '来自 Claude ·「界面联调工作目标」' });
   assert.deepEqual(relayHeadParts({ kind: 'report', from: { agent: 'codex', title: '' } }, '原来那句'), { lead: '来自 Codex', title: '', full: '来自 Codex' });
   assert.deepEqual(relayHeadParts({ kind: 'message', from: null }, '原来那句'), { lead: '原来那句', title: '', full: '原来那句' });
-  assert.equal(relayHeadParts({ kind: 'ci', from: null }, 'x').lead, 'bridge 转来：拉取请求的检查结果');
+  assert.equal(relayHeadParts({ kind: 'ci', from: null }, 'x').lead, '来自 Bridge：拉取请求的检查结果');
   // 行首「谁开的」：父会话标题（链接里的 parentTitle）有就写全
   assert.equal(originText({ agent: 'claude', sessionId: 'c', title: '界面联调' }, '界面联调'), '来自 Claude ·「界面联调」');
 });

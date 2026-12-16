@@ -532,9 +532,9 @@ test('冻结：激活号被冻就换走、最后一个不许冻、路由（含�
   const view = accountsMod.listAccounts().find((a) => a.id === a1);
   assert.equal(view.frozen, true);
   assert.ok(view.frozenUntil > Date.now());
-  assert.equal(accountsMod.setActive(a1).error, '这个号冻结着，先解冻再切过去');
-  assert.equal(accountsMod.setFreeze(a2, { frozen: true }).error, '至少要留一个没冻结的号');
-  assert.equal(accountsMod.deleteAccount(a2).error, '删掉它以后号池里只剩冻结的号了，先解冻一个');
+  assert.equal(accountsMod.setActive(a1).error, '该账号已冻结，请先解冻，再切换');
+  assert.equal(accountsMod.setFreeze(a2, { frozen: true }).error, '至少保留一个未冻结的账号');
+  assert.equal(accountsMod.deleteAccount(a2).error, '删除后账号池中将只剩已冻结的账号，请先解冻一个账号');
   assert.equal(accountsMod.highestTierAccountId(), a2, '拉模型目录也不借冻结的高档号');
 
   // 段中、没开无缝换号：照样换走，记一条从冻结号换走的分派

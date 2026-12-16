@@ -57,7 +57,7 @@ export function registerPaletteRoutes(router, { identify }) {
     if (!c) return;
     let body = {};
     try { const raw = await readBody(req, 1_000_000); body = raw.trim() ? JSON.parse(raw) : {}; }
-    catch { return json(res, 400, errBody(new OpError('bad_args', '请求体不是合法 JSON'))); }
+    catch { return json(res, 400, errBody(new OpError('bad_args', '请求体不是有效的 JSON'))); }
     const name = String(body.op || '');
     const op = getOp(name);
     if (!op) return json(res, 404, errBody(new OpError('not_found', `没有操作「${name}」`)));

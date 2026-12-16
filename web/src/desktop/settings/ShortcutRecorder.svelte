@@ -68,7 +68,7 @@
   class:on={recording}
   onclick={() => { recording = !recording; }}
   onblur={() => { recording = false; }}
-  title={recording ? t('直接按下组合键；Esc 取消，Backspace 关掉') : t('点击改键')}
+  title={recording ? t('按下组合键 · Esc 取消 · Backspace 停用') : t('更改快捷键')}
 >
   {#if recording}
     <span class="tip">{t('按下组合键…')}</span>

@@ -15,17 +15,19 @@ export default {
   '工作台': 'Workbench',
   '背景': 'Background',
   '出错了': 'Something went wrong',
+  '发生错误': 'Something went wrong',
   '需要登录': 'Sign-in required',
   '连接中断，请重试': 'Connection lost. Try again.',
-  '重连中…': 'Reconnecting…',
+  '正在重新连接…': 'Reconnecting…',
   '思考中…': 'Thinking…',
   '读取中…': 'Loading…',
+  '正在读取…': 'Loading…',
   '处理中…': 'Working…',
 
   // —— App 根：离线条、分页被关 ——
-  '这个分页已被管理员关闭': 'Turned off by your admin',
-  '离线 · 连不上电脑；可浏览本地缓存，恢复网络后自动重连': 'Offline: can’t reach your computer. Showing cached content. Reconnects automatically.',
-  '离线 · 连不上服务器；可浏览本地缓存，恢复网络后自动重连': 'Offline: can’t reach the server. Showing cached content. Reconnects automatically.',
+  '此分页已被管理员关闭': 'Turned off by your admin',
+  '离线 · 无法连接电脑。可浏览本地缓存，网络恢复后将自动重新连接。': 'Offline · Can’t reach the computer. You can browse cached content. Reconnects automatically once restored.',
+  '离线 · 无法连接服务器。可浏览本地缓存，网络恢复后将自动重新连接。': 'Offline · Can’t reach the server. You can browse cached content. Reconnects automatically once restored.',
   '服务控制台': 'Admin console',
 
   // —— 占位分页 ——
@@ -49,25 +51,25 @@ export default {
   '账户菜单': 'Account menu',
   '关于与更新': 'About & updates',
   '新版本': 'New version',
-  '扫一扫登录网页版': 'Scan to sign in on the web',
+  '扫码登录网页版': 'Sign in to the web app with QR code',
 
   // —— 品牌标题 ——
   '切换壁纸主题': 'Switch wallpaper theme',
   '点击切换壁纸 / 玻璃方案': 'Switch wallpaper / glass style',
 
   // —— 手机主页：文件拖到入口上 ——
-  '把 {n} 项发给 {name}': { one: 'Send {n} item to {name}', other: 'Send {n} items to {name}' },
-  '发给 {name}': 'Send to {name}',
+  '将 {n} 项发送给 {name}': { one: 'Send {n} item to {name}', other: 'Send {n} items to {name}' },
+  '发送给 {name}': 'Send to {name}',
 
   // —— 桌面主页 Dock ——
-  '设置 · Ctrl+K 搜索': 'Settings · Search (Ctrl+K)',
+  '设置 · 搜索（Ctrl+K）': 'Settings · Search (Ctrl+K)',
 
   // —— Ctrl+K 命令面板（keys = 英文搜索关键词）——
   '打开 Claude Code': 'Open Claude Code',
   '打开 Codex': 'Open Codex',
   '打开 dimensio': 'Open dimensio',
   '打开 Vertex': 'Open Vertex',
-  '打开工作空间': 'Open Workspace',
+  '打开工作空间': 'Open workspace',
   'gemini 图片 视频 音乐': 'gemini image video music',
   '文件 files workspace': 'files workspace folders',
   '设置 · 通用': 'Settings · General',
@@ -81,20 +83,19 @@ export default {
   '继续 · {title}': 'Continue · {title}',
   'claude 会话 继续': 'claude session continue resume',
   '搜索 agent、最近会话、设置…': 'Search agents, recent sessions, settings…',
-  '没有匹配项': 'No matches',
+  '无匹配结果': 'No matches',
 
   // —— Quick Ask ——
   '快速提问': 'Quick Ask',
-  '正在用 {tool}': 'Using {tool}',
-  '正在用 工具': 'Using a tool',
-  '它问了你一个问题，去主窗回答': 'Claude asked you a question. Answer it in the main window.',
+  '正在使用 {tool}': 'Using {tool}',
+  '正在使用工具': 'Using a tool',
+  '有待回复的问题，请到主窗口回答': 'A question is awaiting your reply. Answer it in the main window.',
   '问点什么…  Enter 发送 · Esc 收起': 'Ask anything · Enter to send · Esc to dismiss',
-  '停止这一轮': 'Stop this turn',
+  '停止本轮': 'Stop this turn',
   '发送（Enter）': 'Send (Enter)',
-  '去主窗回答 →': 'Answer in main window →',
-  '在主窗打开 →': 'Open in main window →',
-  'claude::新话题': 'New session',
-  'Esc 收起，这一轮继续在后台跑': 'Esc to dismiss. The turn keeps running.',
+  '在主窗口中回答 →': 'Answer in main window →',
+  '在主窗口中打开 →': 'Open in main window →',
+  'claude::新建会话': 'New session',
 
   // —— 下载 / 写入反馈（toast）——
   '下载失败：{reason}': 'Couldn’t download: {reason}',

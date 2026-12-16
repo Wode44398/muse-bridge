@@ -76,7 +76,7 @@ export function createChannel({ name, dir, settings, normalize, emptyOn404 = fal
         const sigText = (await fetchBytes(st.index + '.sig', { max: 4096, timeoutMs: 20_000, sameOrigin })).toString('utf8');
         verifyIndexSignature(raw, sigText, st.keys);
         let parsed;
-        try { parsed = JSON.parse(raw.toString('utf8')); } catch { throw new PluginError(502, '索引不是合法 JSON'); }
+        try { parsed = JSON.parse(raw.toString('utf8')); } catch { throw new PluginError(502, '市场索引不是合法的 JSON'); }
         const index = normalize(parsed);
         const seen = Number(urlState(readState(), st.index).maxSeq || 0);
         if (index.seq < seen) throw new PluginError(502, `拉到的索引比上次见过的旧（第 ${index.seq} 版，见过第 ${seen} 版），没采用`);

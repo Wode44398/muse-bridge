@@ -9,6 +9,9 @@
 //   members = 本页在这个块里的会话 id（锚点 + 同组被摘掉的），当前打开的会话在块里时分页靠它把块补出来。
 //   占位行没有 parentId：块不缩进；也不当任何行的父行——锚点名下不属于这个组的子会话（官方 Desktop 借来的血缘）照常平铺。
 // 归组（nestFamilies）因此要认得占位行：famIds 是「能当父行的 id」，占位行不在里面。
+// 协作空间里不出现父子会话树（维护者 12-15）：协作空间的项目里，在工作组里的会话（grouped，以会话列表自带的组信息为准，
+// 组详情没到也认得出）不缩进挂在父会话下、名下也不挂别家子会话的叶子（solo）；父会话在组里的子会话也不缩进——
+// 组里的父子关系由块来画，块画不出来时（组详情暂缺、规划者空缺）宁可平铺也不退回成树。普通项目照旧。
 import { arrangeRows } from '../../collab/pagesCore.js';
 
 /** 这一行是不是块的占位行。 */
@@ -34,17 +37,29 @@ export function foldersOf(projects, rowsOf) {
  *   gidOf  (会话 id) → 它所在的组 id（算 members 用；不给就只有锚点）
  * → 行的数组：普通行是原来的会话对象，块是占位行（见文件头）。
  */
-export function blockRows(plan, rows, { keep = () => true, gidOf = null } = {}) {
+export function blockRows(plan, rows, { keep = () => true, gidOf = null, grouped = null } = {}) {
   const list = rows || [];
   if (!plan || !plan.space) return list.filter(keep);
   const hidden = plan.hidden instanceof Set ? [...plan.hidden] : [];
   const out = [];
   for (const it of arrangeRows(plan, list)) {
-    if (it.kind === 'row') { if (keep(it.row)) out.push(it.row); continue; }
+    if (it.kind === 'row') { if (keep(it.row)) out.push(flatIn(it.row, grouped)); continue; }
     const members = it.row ? [it.row.id, ...(gidOf ? hidden.filter((id) => gidOf(id) === it.gid) : [])] : [];
     out.push({ id: it.key, block: it.gid, members });
   }
   return out;
+}
+
+/**
+ * 协作空间里的一条普通行：它在组里（grouped(id) 为真）→ 不缩进、带 solo（不挂别家子会话的叶子）；它的父会话在组里 → 不缩进。
+ * 其余原样（同一个对象）。grouped 不给就原样。
+ */
+export function flatIn(s, grouped = null) {
+  if (!s || typeof grouped !== 'function') return s;
+  const mine = grouped(s.id);
+  if (!mine && !(s.parentId && grouped(s.parentId))) return s;
+  const { parentId, ...rest } = s;
+  return mine ? { ...rest, solo: true } : rest;
 }
 
 /**
@@ -91,11 +106,14 @@ export function projectRows(projects, listed, skip = () => false) {
 }
 
 /** 每个项目照摆法排、再归一家子（还没按折叠摘）：plans[i] 对 projects[i]（planPage 的结果；没开协作时每项都是空的）。 */
-export function groupedRows(projects, all, plans, { keep = () => true, gidOf = null } = {}) {
+export function groupedRows(projects, all, plans, { keep = () => true, gidOf = null, grouped = null } = {}) {
   const map = new Map();
-  (projects || []).forEach((p, i) => map.set(p.id, nestFamilies(blockRows(plans && plans[i], all.get(p.id), { keep, gidOf }))));
+  (projects || []).forEach((p, i) => map.set(p.id, nestFamilies(blockRows(plans && plans[i], all.get(p.id), { keep, gidOf, grouped }))));
   return map;
 }
+
+/** 能挂别家子会话叶子的行：块的占位行与协作空间里在组里的会话（solo）不挂。 */
+export const peerHost = (s) => !!s && !s.block && !s.solo;
 
 /** 几段列表里挂在根下缩进的那些行（根是块的占位行时不算）。 */
 export function childIdsOf(lists) {

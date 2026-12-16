@@ -57,13 +57,13 @@
     if (last && st && st.firing) return t('限额已重置，正在继续会话…');
     if (armed && st.fireAt) return t('将于 {when} 自动继续', { when: when(st.fireAt) });
     const r = lim.resetsAt || 0;
-    if (r && r <= now) return t('限额已重置，可以继续了。');
-    if (!r) return kind === 'model' ? t('换个模型继续，或等 {model} 限额重置。', { model }) : t('等限额重置后再试。');
+    if (r && r <= now) return t('限额已重置，可继续使用。');
+    if (!r) return kind === 'model' ? t('请切换模型继续，或等待 {model} 限额重置。', { model }) : t('请在限额重置后重试。');
     const w = when(r);
-    if (kind === 'session') return t('5 小时限额将于 {when} 重置，届时再试。', { when: w });
-    if (kind === 'weekly') return t('每周限额将于 {when} 重置，届时再试。', { when: w });
-    if (kind === 'model') return t('换个模型继续，或等到 {when} {model} 限额重置。', { when: w, model });
-    return t('用量限额将于 {when} 重置，届时再试。', { when: w });
+    if (kind === 'session') return t('5 小时限额将于 {when} 重置，届时请重试。', { when: w });
+    if (kind === 'weekly') return t('每周限额将于 {when} 重置，届时请重试。', { when: w });
+    if (kind === 'model') return t('请切换模型继续，或等待 {model} 限额于 {when} 重置。', { when: w, model });
+    return t('用量限额将于 {when} 重置，届时请重试。', { when: w });
   });
 
   const details = $derived(String(lim.text || '').trim());

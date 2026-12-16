@@ -152,6 +152,6 @@ export function xferDetail(tk) {
   if (tk.status === 'cancelled') return tk.total > 0 ? fmtSize(tk.total) : '';
   if (tk.note === 'queued') return t('排队中…');
   const amount = tk.total > 0 ? fmtSize(tk.sent) + ' / ' + fmtSize(tk.total) : fmtSize(tk.sent);
-  if (tk.note === 'retry') return amount + ' · ' + t('网络不稳，重连中…');
+  if (tk.note === 'retry') return amount + ' · ' + t('网络不稳定，正在重新连接…');
   return amount + (tk.bps > 0 ? ' · ' + fmtSize(tk.bps) + '/s' : '');
 }

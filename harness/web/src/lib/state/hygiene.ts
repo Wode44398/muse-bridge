@@ -60,17 +60,17 @@ export async function compactNow(): Promise<boolean> {
   const sid = app.chat.id;
   if (!sid) return false;
   if (app.chat.running) {
-    toast(t("这一轮跑完再压缩"));
+    toast(t("请在本轮完成后再压缩"));
     return false;
   }
   const r = await api.compactSessionNow(sid);
   if (!r.ok) {
-    toast(r.code === "empty" ? t("对话还短，没什么可压的") : r.code === "running" ? t("这一轮跑完再压缩") : t("压缩没成：{reason}", { reason: tr(r.error ?? "") }));
+    toast(r.code === "empty" ? t("对话内容过短，无需压缩") : r.code === "running" ? t("请在本轮完成后再压缩") : t("压缩对话失败：{reason}", { reason: tr(r.error ?? "") }));
     return false;
   }
   evictChat(sid);
   await openSession(sid);
-  toast(t("压缩好了：上下文约 {a} → {b} token", { a: kTok(r.before), b: kTok(r.after) }));
+  toast(t("已压缩，上下文约从 {a} 减至 {b} token", { a: kTok(r.before), b: kTok(r.after) }));
   return true;
 }
 
@@ -78,17 +78,17 @@ export async function handoffWithSummary(): Promise<boolean> {
   const sid = app.chat.id;
   if (!sid) return false;
   if (app.chat.running) {
-    toast(t("这一轮跑完再开新会话"));
+    toast(t("请在本轮完成后再开启新会话"));
     return false;
   }
   const r = await api.handoffWithSummary(sid);
   if (!r.ok || !r.sessionId) {
-    toast(r.code === "empty" ? t("对话里还没有内容") : t("没开成：{reason}", { reason: tr(r.error ?? "") }));
+    toast(r.code === "empty" ? t("对话暂无内容") : t("开启新会话失败：{reason}", { reason: tr(r.error ?? "") }));
     return false;
   }
   await openSession(r.sessionId);
   if (app.features.sessions) void refreshSessions();
-  toast(t("已带着摘要开了新会话，原会话还在列表里"));
+  toast(t("已基于摘要开启新会话，原会话仍保留在列表中"));
   return true;
 }
 
@@ -100,7 +100,7 @@ export async function handoffPlan(item: PlanItem): Promise<void> {
   haptic("medium");
   const r = await api.handoffPlan(sid, item.id);
   if (!r.ok || !r.sessionId) {
-    toast(r.code === "not_found" ? t("这份计划已经不等审批了（超时或这一轮已结束）") : t("没转成：{reason}", { reason: tr(r.error ?? "") }));
+    toast(r.code === "not_found" ? t("计划审批已超时或本轮已结束") : t("在新会话中实施失败：{reason}", { reason: tr(r.error ?? "") }));
     return;
   }
   item.decided = "handoff";

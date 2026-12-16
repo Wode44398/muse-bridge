@@ -2,7 +2,7 @@
   // 画幅（方案 §13.1）：改图时换比例（整张重出）。点一格比例，画布上画框先按新比例长出来、原图留在正中（预览）；
   // 主键「扩成 16:9」按当前这一版发任务，带一句默认提示词（可改）。
   import { untrack } from 'svelte';
-  import { t } from '../../../../lib/i18n.js';
+  import { t, tc } from '../../../../lib/i18n.js';
   import { bw, defaultPrompt } from '../../../../modules/studio/bench/state.svelte.js';
   import { ratioLabel } from '../../../../modules/studio/bench/versions.js';
   import { aspectBox, icon } from '../../../../modules/studio/icons.js';
@@ -47,12 +47,12 @@
 {#if !compact}
   <div class="bw-sec">
     <dl class="bw-kv">
-      <dt>{t('现在')}</dt><dd class="mono">{ver?.asset?.w && ver?.asset?.h ? `${ver.asset.w}×${ver.asset.h}` : '—'}</dd>
+      <dt>{t('当前')}</dt><dd class="mono">{ver?.asset?.w && ver?.asset?.h ? `${ver.asset.w}×${ver.asset.h}` : '—'}</dd>
       <dt>{t('新画幅')}</dt><dd class="mono">{bw.ratio || '—'}</dd>
-      <dt>{t('做法')}</dt><dd>{t('整张重出，主体位置会变')}</dd>
+      <dt>{tc('vertex', '做法')}</dt><dd>{t('整张重新生成，主体位置可能改变')}</dd>
     </dl>
   </div>
 {/if}
 <div class="bw-foot">
-  <RunButton {busy} disabled={!editSrc || !bw.ratio} icon="reframe" label={bw.ratio ? t('扩成 {r}', { r: bw.ratio }) : t('选一个画幅')} onrun={run} />
+  <RunButton {busy} disabled={!editSrc || !bw.ratio} icon="reframe" label={bw.ratio ? t('扩展为 {r}', { r: bw.ratio }) : t('选择画幅')} onrun={run} />
 </div>

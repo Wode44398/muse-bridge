@@ -31,7 +31,7 @@ export function registerProjectListRoutes(app: express.Express): void {
       }
       if (mode === "existing") {
         const p = String(req.body?.path ?? "");
-        if (isQuickPath(p)) throw new Error("快照桶不能作为项目导入");
+        if (isQuickPath(p)) throw new Error("快照工作空间无法作为项目导入");
         assertInTenant(path.resolve(p.trim() || "."), "项目文件夹");
         res.json(await importProject(p));
         return;
@@ -72,7 +72,7 @@ export function registerProjectListRoutes(app: express.Express): void {
     try {
       const p = String(req.body?.path ?? "");
       if (isQuickPath(p)) {
-        res.status(400).json({ error: "快照对话不能改名" });
+        res.status(400).json({ error: "临时对话无法重命名" });
         return;
       }
       res.json(await renameProject(p, String(req.body?.name ?? "")));
@@ -87,7 +87,7 @@ export function registerProjectListRoutes(app: express.Express): void {
     try {
       // 快照对话常驻置顶、不可隐藏，也绝不能被登记进项目注册表。
       if (isQuickPath(String(req.body?.path ?? ""))) {
-        res.status(400).json({ error: "快照对话不参与置顶/隐藏" });
+        res.status(400).json({ error: "临时对话不支持置顶或隐藏" });
         return;
       }
       const patch: { pinned?: boolean; hidden?: boolean } = {};

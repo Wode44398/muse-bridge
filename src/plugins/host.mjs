@@ -130,7 +130,7 @@ function installMixins() {
       async body(req, maxBytes = 1_000_000) {
         const raw = await readBody(req, maxBytes);
         if (!raw) return {};
-        try { return JSON.parse(raw); } catch { throw new Error('请求体不是合法 JSON'); }
+        try { return JSON.parse(raw); } catch { throw new Error('请求体不是有效的 JSON'); }
       },
       // 要求登录（主机或成员）；失败已回 401，返回 null。插件页面带的票据也认（身份 = 开面板的人）
       user: (req, res) => {
@@ -359,7 +359,7 @@ export async function bootPlugins({ register }) {
   // 社区市场下架了已装的插件：已经停用，告诉主机为什么（界面提示 + 手机通知栏），功能扩展页跟着刷新
   setRevokeNotifier((hit) => {
     const text = hit.map((h) => `社区插件「${h.name}」v${h.version} 已被下架并停用${h.reason ? '：' + h.reason : ''}`).join('；');
-    try { notePush(HOST_OWNER, { sessionId: null, message: text, title: '社区插件被下架', level: 'warn' }); } catch {}
+    try { notePush(HOST_OWNER, { sessionId: null, message: text, title: '社区插件已下架', level: 'warn' }); } catch {}
     try { busPublish(HOST_OWNER, { type: 'ui.cmd', id: randomUUID(), at: Date.now(), op: 'toast', text }); } catch {}
     try { busPublishAll({ type: 'plugins.changed' }); } catch {}
   });

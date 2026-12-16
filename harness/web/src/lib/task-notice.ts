@@ -11,6 +11,6 @@ export function taskNoticeText(text: string): string {
   const ends = [...text.matchAll(/Background job (\S+) finished: ([^\n]+)/g)].map((m) => `${m[1]} (${m[2].trim()})`);
   if (ends.length) return t("后台任务已完成：{list}", { list: ends.join(sep) });
   const watched = [...new Set([...text.matchAll(/Background job (\S+) \(still running\) printed/g)].map((m) => m[1]))];
-  if (watched.length) return t("后台任务输出了在盯的内容：{list}", { list: watched.join(sep) });
+  if (watched.length) return t("后台任务输出了匹配监视条件的内容：{list}", { list: watched.join(sep) });
   return t("后台任务通知");
 }

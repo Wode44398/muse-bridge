@@ -2,12 +2,12 @@
 export default {
   // 时长与状态（lib/poolFreeze.svelte.js）
   '冻结时长::1 小时': '1 hr',
-  '冻结时长::5 小时': '5 hrs',
+  '冻结时长::5 小时': '5 hr',
   '冻结时长::1 天': '1 day',
   '冻结时长::7 天': '7 days',
   '冻结时长::手动解冻': 'Manual',
   '直到手动解冻': 'Until you unfreeze it',
-  '马上解冻': 'Unfreezing now',
+  '即将解冻': 'Unfreezing now',
   '{n} 分钟后解冻': { one: 'Unfreezes in {n} min', other: 'Unfreezes in {n} min' },
   '{time} 解冻': 'Unfreezes at {time}',
   '明天 {time} 解冻': 'Unfreezes tomorrow at {time}',
@@ -18,14 +18,14 @@ export default {
   '解冻': 'Unfreeze',
 
   // 桌面：行尾雪花钮与小卡（desktop/settings/PoolFreeze.svelte）
-  '冻结这个号': 'Freeze this account',
+  '冻结此账号': 'Freeze this account',
   '冻结设置': 'Freeze settings',
   '冻结「{name}」': 'Freeze “{name}”',
-  '「{name}」冻结着': '“{name}” is frozen',
+  '「{name}」已冻结': '“{name}” is frozen',
   '不接新请求，自动换号也不会选它；正在它上面跑的任务下一步换到别的号。': 'It takes no new requests and auto-switching skips it; tasks running on it move to another account at their next step.',
-  '冻多久': 'Freeze for',
-  '改成冻多久': 'Change to',
-  '改时长': 'Change',
+  '冻结时长': 'Freeze duration',
+  '更改冻结时长': 'Change duration',
+  '更改时长': 'Change',
   '立即解冻': 'Unfreeze now',
 
   // 手机：账号页的「冻结」一组（components/settings/ios/FreezeGroup.svelte）
@@ -40,13 +40,25 @@ export default {
 
   // 换号理由与提示
   '原来的号被冻结了': 'The previous account was frozen',
-  '原来的号冻结了，已换到 {to} 接着跑': 'The previous account was frozen; switched to {to} and kept going',
+  '原账号已被冻结': 'The previous account was frozen',
+  '原账号已被冻结，已切换至 {to} 继续运行': 'The previous account was frozen. Switched to {to} to continue.',
 
   // 服务端报错（显示处 tr()）
   '至少要留一个没冻结的号': 'Keep at least one account unfrozen',
-  '这个号冻结着，先解冻再切过去': 'This account is frozen. Unfreeze it before switching to it',
-  '删掉它以后号池里只剩冻结的号了，先解冻一个': 'Deleting it would leave only frozen accounts. Unfreeze one first',
+  '至少保留一个未冻结的账号': 'Keep at least one account unfrozen',
+  '这个号冻结着，先解冻再切过去': 'This account is frozen. Unfreeze it before switching to it.',
+  '该账号已冻结，请先解冻，再切换': 'This account is frozen. Unfreeze it before switching to it.',
+  '删掉它以后号池里只剩冻结的号了，先解冻一个': 'Deleting it would leave only frozen accounts in the pool. Unfreeze one first.',
+  '删除后账号池中将只剩已冻结的账号，请先解冻一个账号': 'Deleting it would leave only frozen accounts in the pool. Unfreeze one first.',
   'Codex 账号「{name}」冻结着': 'Codex account “{name}” is frozen',
+  'Codex 账号「{name}」已冻结': 'Codex account “{name}” is frozen',
   '这个会话所在的 Codex 账号「{name}」冻结了，号池里暂时没有能接手的号': 'This chat’s Codex account “{name}” is frozen, and no other account can take over right now',
-  '号池里暂时没有可用的 Codex 账号（都在冷却、停用、冻结或未登录）': 'No Codex account is available right now (all cooling down, disabled, frozen, or signed out)',
+  '该会话所用的 Codex 账号「{name}」已冻结，账号池中暂无可接替的账号': 'This chat’s Codex account “{name}” is frozen, and no other account can take over right now',
+  '号池里暂时没有可用的 Codex 账号（都在冷却、停用、冻结或未登录）': 'No Codex account is available. All accounts are cooling down, disabled, frozen, or signed out.',
+  '账号池中暂无可用的 Codex 账号，所有账号均处于冷却、停用、冻结或未登录状态': 'No Codex account is available. All accounts are cooling down, disabled, frozen, or signed out.',
+  // —— 服务端下发与运行时拼接的文案 ——
+  '{date} {time} 解冻': 'Unfreezes {date} at {time}',
+  '此 Codex 账号未共享给你': 'This Codex account isn’t shared with you',
+  '该会话所属的 Codex 账号已被移除，可迁移到其他账号继续': 'This chat’s Codex account was removed. Move the chat to another account to continue.',
+  'Codex 账号「{name}」尚未完成登录': 'Sign-in for Codex account “{name}” isn’t finished yet',
 };

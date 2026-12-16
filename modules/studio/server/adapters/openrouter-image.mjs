@@ -109,7 +109,7 @@ export function openRouterImageBody({ model, prompt, refs = [], aspectRatio, ima
 
 export async function generateOpenRouterImage(o) {
   const { refs = [], signal, apiKey, baseUrl = 'https://openrouter.ai/api/v1', headers = {}, timeoutMs = 300_000, dispatcher } = o;
-  if (!apiKey) throw new Error('这个 OpenRouter 服务还没填 API Key');
+  if (!apiKey) throw new Error('此 OpenRouter 服务尚未配置 API Key');
   const body = openRouterImageBody(o);
   if (refs.length) body.input_references = refs.slice(-16).map((r) => ({ type: 'image_url', image_url: { url: `data:${r.mimeType || 'image/png'};base64,${r.data}` } }));
 

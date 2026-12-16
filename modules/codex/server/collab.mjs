@@ -285,7 +285,7 @@ export const codexCollabDriver = {
         if (gotId) return;
         // 这一轮收尾了还没拿到线程 id：开跑失败（原因在这一轮的 error 事件里；拿不到 gen = 没占到槽）
         const err = gen && Array.isArray(gen.events) ? [...gen.events].reverse().find((e) => e && e.type === 'error') : null;
-        failOnce(err ? String(err.message || 'Codex 没能开跑') : 'Codex 没能开跑（同时进行的 Codex 任务可能已达上限）');
+        failOnce(err ? String(err.message || 'Codex 启动失败') : 'Codex 启动失败（并发 Codex 任务可能已达上限）');
       }, (e) => {
         if (gotId) return;
         const code = e?.code === 'quota' || e?.status === 429 ? 'quota' : 'start';

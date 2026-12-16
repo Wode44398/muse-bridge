@@ -59,7 +59,7 @@
   // 自定义模型的上下文徽章：内置型号表 / 按名字猜 / 兜底默认的值前面加「≈」（同模型服务编辑器），别让 200K 兜底看着像实测值
   const ctxBadge = (m) => { const k = kfmt(m.contextWindow); return k && ['table', 'public', 'guess', 'inherit', 'default'].includes(m.ctxSource) ? '≈' + k : k; };
   // 本机模型（插件标了 local）：小字后面拼一句此刻的状态——已在显卡上写「已加载」，没加载写「用时加载」（选了以后第一条消息要等它加载）
-  const localState = (m) => (!m.local ? '' : m.loaded ? t('已加载') : t('用时加载'));
+  const localState = (m) => (!m.local ? '' : m.loaded ? t('已加载') : t('按需加载'));
   const withState = (sub, m) => [sub, localState(m)].filter(Boolean).join(' · ');
   // 自定义模型按服务分组（只列显示在模型列表里的服务）；★ 默认模型排本组第一
   const groups = $derived.by(() => {

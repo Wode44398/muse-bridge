@@ -230,7 +230,7 @@ export async function streamFolderZip(req, res, dir, { name = '' } = {}) {
   const tar = BSDTAR();
   if (!tar) {
     res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('打包工具不可用（没找到 tar.exe）');
+    res.end('打包工具不可用：未找到 tar.exe');
     return;
   }
   mkdirSync(ZIP_CACHE, { recursive: true });

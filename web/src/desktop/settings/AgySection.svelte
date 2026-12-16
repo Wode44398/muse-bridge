@@ -56,7 +56,7 @@
   );
 
   const projectOptions = $derived([
-    { value: '', label: t('不指定（新建对话不进文件夹）') },
+    { value: '', label: t('不指定（新对话不归入项目）') },
     ...agyPrefs.projects.map((p) => ({ value: p.id, label: `${p.name}（${p.path}）` })),
   ]);
 
@@ -83,7 +83,7 @@
     const activeCount = st?.activeTurns?.length || 0;
     if (activeCount > 0) {
       const ok = await uiConfirm(t('重启 Antigravity 常驻进程？'), {
-        detail: t('当前有 {n} 个对话正在生成中，重启会中断在途回复并重新挂载空闲会话。', { n: activeCount }),
+        detail: t('{n} 个对话正在生成回复。重启将中断这些回复，并重新加载空闲会话。', { n: activeCount }),
         okLabel: t('立即重启'),
         danger: true,
       });
@@ -119,7 +119,7 @@
 {#if !enabled}
   <!-- 分页未启用或当前机器未装 CLI 时原因已在顶部说明 -->
 {:else if agyPrefs.loading && !agyPrefs.loaded}
-  <p class="note">{t('读取中…')}</p>
+  <p class="note">{t('正在读取…')}</p>
 {:else}
   <!-- 1. 订阅号池与智能换号（只给主机管理员） -->
   {#if agyHostAdmin()}
@@ -127,7 +127,7 @@
   {/if}
 
   <!-- 2. 新对话默认值 -->
-  <DGroup label={t('新对话默认')}>
+  <DGroup label={t('新对话默认设置')}>
     <div class="drow cr" class:hl={fl('ag-def-mode')}>
       <span class="cr-tx">
         <span class="cr-t">{t('默认运行模式')}</span>
@@ -189,12 +189,12 @@
   </DGroup>
 
   <!-- 4. 系统提示追加 -->
-  <DGroup label={t('系统提示追加')}>
+  <DGroup label={t('追加系统提示词')}>
     <div class="drow cr dsp" class:hl={fl('ag-prompt')}>
       <span class="cr-tx">
         <span class="cr-t">
           {t('追加提示词（Bridge 协作约定）')}
-          {#if promptChanged}<i class="chg" title={t('已改过默认值')}></i>{/if}
+          {#if promptChanged}<i class="chg" title={t('已修改')}></i>{/if}
         </span>
         {#if agyPrefs.errors.prompt}<span class="cr-s bad">{agyPrefs.errors.prompt}</span>{/if}
       </span>
@@ -263,7 +263,7 @@
         </span>
         {#if (st?.running && st?.startedAt) || st?.lastExitReason}<span class="cr-s">
           {#if st?.running && st?.startedAt}
-            {t('启动于 {at} · 已运行 {up} · 活跃轮次 {live} / 挂载会话 {mounted}', {
+            {t('启动于 {at} · 已运行 {up} · 运行中轮次 {live} · 已加载会话 {mounted}', {
               at: fmtStartedTime(st.startedAt),
               up: fmtUptime(Math.floor((st.uptimeMs || 0) / 1000)),
               live: st.activeTurns?.length || 0,
@@ -277,7 +277,7 @@
       </span>
       <span class="cr-tr">
         <DButton size="sm" disabled={agyPrefs.busy === 'restart'} onclick={askRestart}>
-          {agyPrefs.busy === 'restart' ? t('重启中…') : t('重启进程')}
+          {agyPrefs.busy === 'restart' ? t('正在重启…') : t('重启进程')}
         </DButton>
       </span>
     </div>
@@ -306,7 +306,7 @@
     <div class="drow cr" class:hl={fl('ag-hidden')}>
       <span class="cr-tx">
         <span class="cr-t">{t('已隐藏的会话')}</span>
-        <span class="cr-s">{t('当前共隐藏 {n} 条对话记录', { n: agyPrefs.hiddenCount })}</span>
+        <span class="cr-s">{t('已隐藏 {n} 条对话记录', { n: agyPrefs.hiddenCount })}</span>
         {#if agyPrefs.errors.sessions}<span class="cr-s bad">{agyPrefs.errors.sessions}</span>{/if}
       </span>
       <span class="cr-tr">
@@ -342,7 +342,6 @@
 {#if pickingExtraDir}
   <ProjectPicker
     title={t('添加附加工作目录')}
-    hint={t('把文件夹拖进底栏，授权给 Antigravity 新会话访问')}
     preferPath={cfg.defaultCwd || ''}
     onPick={async (p) => { pickingExtraDir = false; if (p) await addAgyExtraDir(p); }}
     onClose={() => { pickingExtraDir = false; }}

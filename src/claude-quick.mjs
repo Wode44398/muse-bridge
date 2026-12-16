@@ -292,7 +292,7 @@ function liveBucket(ctx, id) {
 export function keepQuick(ctx, id, { now = Date.now(), retention } = {}) {
   if (!quickAllowed(ctx)) throw err('该身份不支持临时对话', 403);
   const dir = liveBucket(ctx, id);
-  if (!dir) throw err('这个临时对话已经不在了，请刷新后再试', 404);
+  if (!dir) throw err('此临时对话已不存在，请刷新后重试', 404);
   const t = new Date(now);
   utimesSync(dir, t, t);
   return { id: String(id), expiresAt: quickRetention(retention).mode === 'ttl' ? now + QUICK_TTL_DAYS * DAY : null };
@@ -588,11 +588,11 @@ export async function listRecycledQuick(ctx, { trashMs = QUICK_TRASH_DAYS * DAY 
 export function restoreQuick(ctx, id, { now = Date.now() } = {}) {
   if (!quickAllowed(ctx)) throw err('该身份不支持临时对话', 403);
   const sid = String(id || '');
-  if (!BUCKET_ID.test(sid)) throw err('参数不对', 400);
+  if (!BUCKET_ID.test(sid)) throw err('参数无效', 400);
   const from = path.join(trashRoot(ctx), sid);
   const to = path.join(bucketRoot(ctx), sid);
-  if (!existsSync(from)) throw err('回收站里已经没有这个临时对话了', 404);
-  if (existsSync(to)) throw err('这个临时对话已经在列表里了', 409);
+  if (!existsSync(from)) throw err('回收站中已无此临时对话', 404);
+  if (existsSync(to)) throw err('此临时对话已在列表中', 409);
   renameSync(from, to);
   const t = new Date(now);
   try { utimesSync(to, t, t); } catch {}

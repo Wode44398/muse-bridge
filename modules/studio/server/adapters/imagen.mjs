@@ -46,7 +46,7 @@ function pickClient({ model, imageSize, project, location, credentials, devKey, 
 // 没出图：被安全过滤拦下的说清原因，否则照旧
 function noImageMessage(res) {
   const why = res?.promptFeedback?.blockReason || res?.candidates?.[0]?.finishReason;
-  return safetyBlockNote(why) || 'Nano Banana 未返回图片（可能被安全策略拦截或只回了文字）';
+  return safetyBlockNote(why) || 'Nano Banana 未返回图片，可能已被安全策略拦截或仅返回了文本';
 }
 
 /**

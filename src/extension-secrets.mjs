@@ -47,10 +47,10 @@ const keyCache = new Map();   // 扩展根 → { raw（密钥文件原文）, ke
 function readKey(extRoot) {
   const file = path.join(extRoot, KEY_FILE);
   let rec;
-  try { rec = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error(`${KEY_FILE} 读不出来`); }
+  try { rec = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error(`无法读取 ${KEY_FILE}`); }
   if (rec?.scheme === 'dpapi' && typeof rec.blob === 'string') return Buffer.from(dpapi('Unprotect', rec.blob), 'base64');
   if (rec?.scheme === 'file' && typeof rec.key === 'string') return Buffer.from(rec.key, 'base64');
-  throw new Error(`${KEY_FILE} 格式不认识`);
+  throw new Error(`${KEY_FILE} 格式无法识别`);
 }
 
 function createKey(extRoot) {
@@ -100,18 +100,18 @@ export function readSecrets(extRoot) {
   if (!existsSync(file)) return {};
   const st = statSync(file);
   const key = dataKey(extRoot, false);
-  if (!key) throw new Error(`密文还在，但数据密钥 ${KEY_FILE} 不见了`);
+  if (!key) throw new Error(`密文仍在，但数据密钥 ${KEY_FILE} 已丢失`);
   if (cache && cache.extRoot === extRoot && cache.mtimeMs === st.mtimeMs && cache.size === st.size && cache.key === key) return cache.map;
   let rec;
-  try { rec = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error(`${SECRETS_FILE} 读不出来`); }
-  if (rec?.alg !== 'aes-256-gcm') throw new Error(`${SECRETS_FILE} 格式不认识`);
+  try { rec = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error(`无法读取 ${SECRETS_FILE}`); }
+  if (rec?.alg !== 'aes-256-gcm') throw new Error(`${SECRETS_FILE} 格式无法识别`);
   let map;
   try {
     const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(rec.iv, 'base64'));
     d.setAuthTag(Buffer.from(rec.tag, 'base64'));
     map = JSON.parse(Buffer.concat([d.update(Buffer.from(rec.data, 'base64')), d.final()]).toString('utf8'));
   } catch {
-    throw new Error(`${SECRETS_FILE} 解不开（数据密钥对不上）`);
+    throw new Error(`无法解密 ${SECRETS_FILE}：数据密钥不匹配`);
   }
   if (!map || typeof map !== 'object') map = {};
   cache = { extRoot, mtimeMs: st.mtimeMs, size: st.size, key, map };

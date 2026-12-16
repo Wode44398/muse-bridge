@@ -46,7 +46,7 @@ test('解析：认服务账号与 gcloud 用户 ADC，拒 OAuth 客户端文件�
     ]));`);
   assert.equal(r[0], 'service_account');
   assert.equal(r[1], 'authorized_user');
-  assert.match(r[2], /^E:这是 OAuth 客户端 ID 文件/);
+  assert.match(r[2], /^E:此为 OAuth 客户端 ID 文件/);
   assert.match(r[3], /^E:凭据缺少必要字段/);
   assert.match(r[4], /^E:不是有效的 JSON/);
   assert.deepEqual(r[5], { kind: 'authorized_user', account: '', projectHint: 'q' });

@@ -27,7 +27,7 @@
   async function connect() {
     if (busy || done) return;
     const origin = normalizeServerAddress(addr);
-    if (!origin) return fail(t('请填入电脑上 bridge 的地址'), 'addr');
+    if (!origin) return fail(t('请输入电脑上 Bridge 的地址'), 'addr');
     const c = cred.trim();
     if (c && looksLikeDigits(c) && !looksLikeCode(c)) return fail(connectErrorText({ code: 'digits' }), 'cred');
     busy = true; err = ''; errAt = '';
@@ -36,7 +36,7 @@
       else if (c) applyConnect(await loginWithToken(origin, c));
       else {
         const s = await probeServer(origin);
-        if (s !== 'ok') return fail(s === 'unreachable' ? t('连不上这个地址，确认电脑 server 开着、地址没填错') : t('连接异常（HTTP {status}），检查地址', { status: s.slice(5) }), 'addr');
+        if (s !== 'ok') return fail(s === 'unreachable' ? t('无法连接该地址，请确认电脑上的服务端正在运行且地址正确') : t('连接异常（HTTP {status}），请检查地址', { status: s.slice(5) }), 'addr');
         setServerBase(origin);
       }
     } catch (e) {
@@ -55,14 +55,14 @@
   {#if canBack}<button class="back" type="button" onclick={onback} aria-label={t('返回')}>{@html icon('back', 22)}</button>{/if}
   <div class="top">
     <h2>{t('连接服务器')}</h2>
-    <p class="lead">{t('地址和配对码都在电脑上的二维码旁边。不填配对码也能先连上，进去再登录。')}</p>
+    <p class="lead">{t('地址和配对码显示在电脑端二维码旁。也可不填配对码，连接后再登录。')}</p>
     <div class="form">
-      <input class="ob-fld mono" class:err={errAt === 'addr'} bind:this={addrEl} bind:value={addr} placeholder={t('服务器地址，如 192.168.1.5:8787')}
+      <input class="ob-fld mono" class:err={errAt === 'addr'} bind:this={addrEl} bind:value={addr} placeholder={t('服务器地址，例如：192.168.1.5:8787')}
         aria-invalid={errAt === 'addr'} aria-describedby={errAt === 'addr' ? 'sc-err' : undefined}
         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url" enterkeyhint="next"
         oninput={() => clearErr('addr')} onkeydown={(e) => { if (e.key === 'Enter') credEl?.focus(); }} />
       {#if errAt === 'addr'}{#key err}<p class="why" id="sc-err" role="alert" use:lineIn>{err}</p>{/key}{/if}
-      <input class="ob-fld mono" class:err={errAt === 'cred'} bind:this={credEl} bind:value={cred} placeholder={t('8 位配对码（也可填访问令牌）')}
+      <input class="ob-fld mono" class:err={errAt === 'cred'} bind:this={credEl} bind:value={cred} placeholder={t('8 位配对码或访问令牌')}
         aria-invalid={errAt === 'cred'} aria-describedby={errAt === 'cred' ? 'sc-err' : undefined}
         autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"
         oninput={() => clearErr('cred')} onkeydown={(e) => { if (e.key === 'Enter') connect(); }} />

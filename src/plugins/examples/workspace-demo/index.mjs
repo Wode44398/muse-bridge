@@ -63,7 +63,7 @@ export function apply(ctx) {
         const runs = [...live.values()].filter((r) => sameDir(r.cwd, f.path));
         const busy = [...new Set([...runs.map((r) => r.agent), ...demoBusy()])];
         const run = runs[0] || (busy.length ? { agent: busy[0], since: demoSince, text: busy[0] === 'claude' ? '正在出 apk 验脚注窄屏' : '正在整理共用记忆' } : null);
-        const memText = mem?.exists ? `记忆 ${mem.files} 篇` : '还没有记忆';
+        const memText = mem?.exists ? `记忆 ${mem.files} 篇` : '暂无记忆';
         const mine = [...recent.entries()].filter(([, s]) => sameDir(s.cwd, f.path));
         return {
           path: f.path,

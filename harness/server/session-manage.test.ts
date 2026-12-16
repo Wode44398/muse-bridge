@@ -276,7 +276,7 @@ test("工具（这边的会话）：ConfigureSession 只给 to 列设置、放�
   assert.equal(mi.outcome, "已读取会话信息");
   const rn = await manageSessionTool.run({ to: kn, action: "rename", title: "改过的名字" }, toolCtx(P));
   assert.equal(rn.ok, true, text(rn));
-  assert.equal(rn.outcome, "已改名 · 会话「Kid task」");
+  assert.equal(rn.outcome, "已重命名 · 会话「Kid task」");
   assert.equal(kid.title, "改过的名字");
   const unsup = await manageSessionTool.run({ to: kn, action: "fork" }, toolCtx(P));
   assert.equal(unsup.ok, false);

@@ -43,7 +43,7 @@ const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 const int = (v, lo, hi, what) => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
-  if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${what}要是 ${lo}–${hi} 之间的整数`);
+  if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${what}必须为 ${lo}–${hi} 之间的整数`);
   return n;
 };
 const oneOf = (v, list, dflt) => (list.includes(v) ? v : dflt);
@@ -64,10 +64,10 @@ export function normalizeBaseUrl(v, { required = true } = {}) {
   const s = String(v || '').trim().replace(/\/+$/, '');
   if (!s) { if (required) throw bad('接口地址不能为空'); return ''; }
   let u;
-  try { u = new URL(s); } catch { throw bad('接口地址不是合法网址'); }
+  try { u = new URL(s); } catch { throw bad('接口地址无效'); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('接口地址只支持 http / https');
-  if (u.username || u.password) throw bad('接口地址里别带账号密码，API Key 单独填');
-  if (u.search || u.hash) throw bad('接口地址里别带 ? 参数或 #');
+  if (u.username || u.password) throw bad('接口地址中请勿包含用户名和密码，API Key 请单独填写');
+  if (u.search || u.hash) throw bad('接口地址中请勿包含 ? 参数或 #');
   return s;
 }
 
@@ -99,7 +99,7 @@ function normalizeObj(v, what) {
 
 function normalizeModel(x, i, dialect, preset) {
   const id = String(x?.id ?? '').trim();
-  if (!MODEL_ID_RE.test(id)) throw bad(`第 ${i + 1} 个模型的 ID 不合法（字母数字与 . _ - / : @ +，最长 200）`);
+  if (!MODEL_ID_RE.test(id)) throw bad(`第 ${i + 1} 个模型的 ID 无效（仅可包含字母、数字及 . _ - / : @ +，最长 200 个字符）`);
   const kind = oneOf(x.kind, KINDS, '');
   if (!kind) throw bad(`模型「${id}」要选种类（图像 / 视频 / 配音 / 音乐）`);
   if (!hostKinds(dialect, preset).includes(kind)) throw bad(`这个方言不能做「${kind}」（模型「${id}」）`);
@@ -269,7 +269,7 @@ function takeSecrets(input) {
   const out = {};
   if (typeof input?.apiKey === 'string') {
     const key = input.apiKey.trim();
-    if (key.length > 4000) throw bad('API Key 太长');
+    if (key.length > 4000) throw bad('API Key 过长');
     out.key = key;
   }
   if (typeof input?.serviceAccount === 'string') {

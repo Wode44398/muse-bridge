@@ -40,7 +40,7 @@ test('规则校验：倍数、边长、宽高比、总像素；exact:false 不�
   assert.equal(sizeProblems(FLEX_RULE, { width: 4096, height: 1024 })[0].code, 'max');
   assert.ok(sizeProblems(FLEX_RULE, { width: 3840, height: 1024 }).some((p) => p.code === 'aspect'), '3.75:1 超出 3:1');
   assert.ok(sizeProblems(FLEX_RULE, { width: 512, height: 512 }).some((p) => p.code === 'pixels'), '低于 655360 像素');
-  assert.equal(sizeError(FLEX_RULE, { width: 2000, height: 1000 }), '宽和高都要是 16 的倍数');
+  assert.equal(sizeError(FLEX_RULE, { width: 2000, height: 1000 }), '宽和高须为 16 的倍数');
   assert.deepEqual(sizeProblems({ ...FLEX_RULE, exact: false }, { width: 2000, height: 1000 }), []);
 });
 

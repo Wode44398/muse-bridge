@@ -253,7 +253,7 @@ export async function handle(method, path, body = {}) {
       const results = {};
       for (const p of list) {
         const missing = p.dialect === 'vertex' ? (p.google?.credMode === 'json' && !p.serviceAccount) : (p.authStyle !== 'none' && !p.apiKey);
-        if (missing) S.syncs[p.id] = { at: now, ok: false, error: '还没填 API Key', added: [], gone: [] };
+        if (missing) S.syncs[p.id] = { at: now, ok: false, error: '尚未填写 API Key', added: [], gone: [] };
         else {
           const added = [];
           if (p.dialect === 'openrouter' && !p.models.some((m) => m.id === 'bytedance/seedream-5')) {

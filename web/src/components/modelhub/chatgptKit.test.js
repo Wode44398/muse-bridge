@@ -24,12 +24,12 @@ test('loginPhase：服务端的状态 + 过期时间 → 界面阶段', () => {
 });
 
 test('loginErrText：认得的 errorCode 说人话，别的用服务端原文', () => {
-  assert.equal(loginErrText({ errorCode: 'denied' }), '你在登录页拒绝了授权');
-  assert.equal(loginErrText({ errorCode: 'no_plan' }), '这个账号没开通套餐额度授权');
-  assert.equal(loginErrText({ errorCode: 'not_eligible' }), '这个账号不能用套餐额度（需要付费套餐）');
+  assert.equal(loginErrText({ errorCode: 'denied' }), '已在登录页拒绝授权');
+  assert.equal(loginErrText({ errorCode: 'no_plan' }), '该账号未授权使用套餐额度');
+  assert.equal(loginErrText({ errorCode: 'not_eligible' }), '该账号无法使用套餐额度，需要付费套餐');
   assert.equal(loginErrText({ errorCode: 'expired' }), '登录已过期');
   assert.equal(loginErrText({ errorCode: 'state', error: '回调地址的 state 对不上' }), '回调地址的 state 对不上');
-  assert.equal(loginErrText({ errorCode: 'network' }), '登录没有完成', '什么都没给也有一句');
+  assert.equal(loginErrText({ errorCode: 'network' }), '登录未完成', '什么都没给也有一句');
 });
 
 test('pasteProblem：只挡明显粘错的', () => {
@@ -59,7 +59,7 @@ const svcOf = (accounts, lines) => ({
 test('账号摘要：一个 = 邮箱；多个 =「邮箱 等 N 个账号」；没有账号也有一句', () => {
   assert.equal(accountsText(svcOf([acc()])), 'a@x.com');
   assert.equal(accountsText(svcOf([acc(), acc({ lineId: 'l2', email: 'b@x.com', label: 'b@x.com' })])), 'a@x.com 等 2 个账号');
-  assert.equal(accountsText(svcOf([])), '还没有账号');
+  assert.equal(accountsText(svcOf([])), '暂无账号');
   // 总览旧、没带 chatgpt 段：退回线路标签
   assert.equal(accountsText({ kind: 'chatgpt', lines: [{ id: 'l1', label: 'c@x.com', enabled: true }] }), 'c@x.com');
   assert.equal(isCg(svcOf([])), true);
@@ -69,12 +69,12 @@ test('账号摘要：一个 = 邮箱；多个 =「邮箱 等 N 个账号」；�
 
 test('首页提醒：要重新登录的优先；停用的账号不算；单账号不说个数', () => {
   assert.deepEqual(accountTags(svcOf([acc()])), []);
-  assert.deepEqual(accountTags(svcOf([acc({ status: 'relogin' })])).map((x) => x.text), ['要重新登录']);
-  assert.deepEqual(accountTags(svcOf([acc({ status: 'missing' })])).map((x) => x.text), ['要重新登录'], '凭据丢了也是重新登录');
-  assert.deepEqual(accountTags(svcOf([acc({ status: 'no_plan' })])).map((x) => x.text), ['没授权套餐额度']);
+  assert.deepEqual(accountTags(svcOf([acc({ status: 'relogin' })])).map((x) => x.text), ['需要重新登录']);
+  assert.deepEqual(accountTags(svcOf([acc({ status: 'missing' })])).map((x) => x.text), ['需要重新登录'], '凭据丢了也是重新登录');
+  assert.deepEqual(accountTags(svcOf([acc({ status: 'no_plan' })])).map((x) => x.text), ['未授权套餐额度']);
   const two = svcOf([acc({ status: 'no_plan' }), acc({ lineId: 'l2', status: 'relogin' }), acc({ lineId: 'l3', status: 'relogin', enabled: false })]);
-  assert.deepEqual(accountTags(two), [{ text: '1 个账号要重新登录', tone: 'warn' }]);
-  assert.deepEqual(accountTags(svcOf([acc({ status: 'no_plan' }), acc({ lineId: 'l2' })])).map((x) => x.text), ['1 个账号没授权套餐额度']);
+  assert.deepEqual(accountTags(two), [{ text: '1 个账号需要重新登录', tone: 'warn' }]);
+  assert.deepEqual(accountTags(svcOf([acc({ status: 'no_plan' }), acc({ lineId: 'l2' })])).map((x) => x.text), ['1 个账号未授权套餐额度']);
 });
 
 test('账号行：状态文字与显示名', () => {
@@ -82,8 +82,8 @@ test('账号行：状态文字与显示名', () => {
   assert.equal(accountNote(acc({ enabled: false, status: 'relogin' })), '已停用', '停用的不催登录');
   assert.equal(accountNote(acc({ status: 'relogin', statusText: '令牌被吊销了，要重新登录' })), '令牌被吊销了，要重新登录', '后端的人话优先');
   assert.equal(accountNote(acc({ status: 'relogin' })), '需要重新登录');
-  assert.equal(accountNote(acc({ status: 'missing' })), '凭据丢失，需要重新登录');
-  assert.equal(accountNote(acc({ status: 'no_plan' })), '没授权套餐额度');
+  assert.equal(accountNote(acc({ status: 'missing' })), '凭据缺失，需要重新登录');
+  assert.equal(accountNote(acc({ status: 'no_plan' })), '未授权套餐额度');
   assert.equal(accountNeed(acc({ status: 'no_plan' })), 'plan');
   assert.equal(accountName(acc()), 'a@x.com');
   assert.equal(accountName(acc({ label: '工作号' })), '工作号 · a@x.com');

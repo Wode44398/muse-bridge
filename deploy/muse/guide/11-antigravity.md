@@ -24,14 +24,14 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 有两种登录办法（在 Muse 上都还没实测过）：
 
 - **在终端里本机登录**（下面 1–6 步）：登录的号在号池里显示为「本机」。
-- **在设置的号池里「添加 Google 账号」**（见下面「设置里的「订阅号池」」）：不用开终端，在弹窗里完成。从 v0.17.0 起，服务器上没有本机登录时，Antigravity 会自动借号池里这样加的号登录，预期加完不用重启就能对话（以前这样加的号对话里用不上，Issue #10）。这个修复在 Muse VM 上还没实测过，不通就退回终端本机登录。
+- **在设置的号池里「添加 Google 账号」**（见下面「设置里的「订阅账号池」」）：不用开终端，在弹窗里完成。从 v0.17.0 起，服务器上没有本机登录时，Antigravity 会自动借号池里这样加的号登录，预期加完不用重启就能对话（以前这样加的号对话里用不上，Issue #10）。这个修复在 Muse VM 上还没实测过，不通就退回终端本机登录。
 
-1. 用管理员身份打开一个终端。最顺手的是在 Antigravity 页右上角点 **「侧边工作区」**（Side workspace），再打开 **「终端」**（Terminal）卡片；Claude Code 页工作台里的「终端」也一样（见 02-claude-code.md「工作台」），同一个文件夹里是同一个终端。
+1. 用管理员身份打开一个终端。最顺手的是在 Antigravity 页右上角点 **「侧边工作区」**（Side panel），再打开 **「终端」**（Terminal）卡片；Claude Code 页工作台里的「终端」也一样（见 02-claude-code.md「工作台」），同一个文件夹里是同一个终端。
 2. 在终端里输入 `~/.local/bin/agy` 回车。（服务账号的 PATH 里不一定有 `agy`，所以写全路径。）
 3. CLI 会打出一个 Google 授权网址。用户在**自己的浏览器**里打开它（终端里的网址：电脑上按住 Ctrl 点，手机上点一下选「用系统浏览器打开」或「复制链接」），登录 Google 并同意。
 4. 页面上会给出一个授权码，把它复制、贴回终端回车。**大约 30 秒内要贴**，超时就重新跑一次第 2 步。
 5. 登录完，CLI 可能接着进入它自己的对话界面——不需要在终端里用它，按 Ctrl+C 退出即可。
-6. 回到 Antigravity 页，点横幅 **「尚未登录 Antigravity 账号」**（Not signed in to Antigravity）右边的 **「我已登录，刷新」**（Signed in, refresh）。
+6. 回到 Antigravity 页，点横幅 **「尚未登录 Antigravity 账号」**（Not signed in to Antigravity）右边的 **「刷新」**（Refresh）。
 
 可能遇到的现象，照实告诉用户：
 
@@ -41,9 +41,9 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 - 凭据存在服务账号的家目录 `/home/hatch/bridge-srv/home/.gemini/`，只在这台 VM 上。
 - 横幅上的 **「账号设置」**（Account settings）打开「设置 → Antigravity」。
 
-### 设置里的「订阅号池」
+### 设置里的「订阅账号池」
 
-**「设置 → Antigravity」**（Settings → Antigravity）顶上「启用」开关下面的 **「Google 账号」**（Google accounts）一行点进去，是 **「订阅号池」**（Subscription Pool），只有管理员看得到。这是管理员管理这台服务器上 Antigravity 所用 Google 账号的地方：列着账号和用量，终端里登录的那个显示为「本机」；终端里没登录时不显示「本机」这一行，账号数量、排序和换号也不算它，登录后自动出现。
+**「设置 → Antigravity」**（Settings → Antigravity）顶上「启用」开关下面的 **「Google 账号」**（Google accounts）一行点进去，是 **「订阅账号池」**（Subscription pool），只有管理员看得到。这是管理员管理这台服务器上 Antigravity 所用 Google 账号的地方：列着账号和用量，终端里登录的那个显示为「本机」；终端里没登录时不显示「本机」这一行，账号数量、排序和换号也不算它，登录后自动出现。
 
 - **「添加 Google 账号」**（Add Google account）：Muse Bridge 不内置 Google OAuth 客户端，所以这里走的是「本机 agy 托管」方式——由这台服务器上已装好的 `agy` 在一个单独的目录里完成登录，不碰终端里登录的那个「本机」账号。点了之后：
   1. 弹窗里给出授权链接（**「复制授权链接」**（Copy authorization link），没打开就点 **「重新打开授权页」**（Reopen authorization page）），用户在**自己的浏览器**里打开、登录 Google 并同意。要加别的号，在登录页切换账号或用无痕窗口打开。
@@ -53,15 +53,15 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 - 这个方式要先装好 `agy`（没选 Antigravity 的服务器没有这一页）；**在 Muse 上还没实测过**。点了没给出授权链接、贴完授权码报错、或者加进去的号一直读不到用量时，照实告诉用户，先跑 `known-issues`，必要时按 `../MUSE.md` 第 8 节报告。终端里登录的「本机」账号不受影响，照常可用。
 - 这种方式下没有「手动填写 Refresh Token」那一项（它只在部署方自己配了 Google OAuth 客户端时才出现）。
 - 一个人用几个 Google 账号、怎么切换使用，要遵守 Google 的使用条款；不要向用户推荐用多个账号来绕开额度。
-- **冻结**：号池里两个以上账号时，可以把某个号暂时冻上——冻结期间它不接新请求，自动换号也不会选它（别的号都满了也不会退回到它）；正在它上面跑的任务下一步就换到别的号，冻的正好是在用的号会当场换到下一个没冻结的。手机上点进那个号，有「冻结」一组，打开 **「冻结这个号」**（Freeze this account）后选冻 1 小时、5 小时、1 天、7 天或一直到手动解冻；电脑上点号池里那个号行尾的雪花。冻结的号额度条变灰，名字旁标着什么时候解冻，到点自动解冻。号池里至少要留一个没冻结的号。
+- **冻结**：号池里两个以上账号时，可以把某个号暂时冻上——冻结期间它不接新请求，自动换号也不会选它（别的号都满了也不会退回到它）；正在它上面跑的任务下一步就换到别的号，冻的正好是在用的号会当场换到下一个没冻结的。手机上点进那个号，有「冻结」一组，打开 **「冻结此账号」**（Freeze this account）后选冻 1 小时、5 小时、1 天、7 天或一直到手动解冻；电脑上点号池里那个号行尾的雪花。冻结的号额度条变灰，名字旁标着什么时候解冻，到点自动解冻。号池里至少要留一个没冻结的号。
 
 ## 页面布局
 
-- **左侧栏**：左上角是「Antigravity」字样，从主页进来时字样左边是 bridge 的月桥标——点它 **「回到 bridge 主页」**（Back to bridge home）（鼠标放上去拱会轻轻浮起）；右端是 **「收起侧栏」**（Collapse sidebar）。下面一行是一块浮起的 **「新建对话」**（New chat）按钮，右边一枚放大镜是 **「搜索对话」**（Search chats）——点它时「新建对话」那一块就地长成搜索框，按 Esc 清空并收回。然后是会话列表——不属于任何文件夹的对话单独成 **「对话」**（Chat）组，放在最上面、最近的在上（默认只露最近几条）；收藏过的在 **「收藏」**（Star）组，其余按工作文件夹分组、组内按时间排，每组先显示最近 8 条，组头悬停有 **「在此文件夹新建对话」**（New chat in this folder）。最底下是 **「设置」**（Settings）——打开「设置 → Antigravity」；藏过对话时还有 **「已隐藏」**（Hidden）。列表往下滚之后，顶上出现一条细线、列表上沿慢慢化掉。
+- **左侧栏**：左上角是「Antigravity」字样，从主页进来时字样左边是 bridge 的月桥标——点它 **「返回 Bridge 主页」**（Back to Bridge home）（鼠标放上去拱会轻轻浮起）；右端是 **「收起侧栏」**（Collapse sidebar）。下面一行是一块浮起的 **「新建对话」**（New chat）按钮，右边一枚放大镜是 **「搜索对话」**（Search chats）——点它时「新建对话」那一块就地长成搜索框，按 Esc 清空并收回。然后是会话列表——不属于任何文件夹的对话单独成 **「对话」**（Chat）组，放在最上面、最近的在上（默认只露最近几条）；收藏过的在 **「收藏」**（Star）组，其余按工作文件夹分组、组内按时间排，每组先显示最近 8 条，组头悬停有 **「在此文件夹新建对话」**（New chat in this folder）。最底下是 **「设置」**（Settings）——打开「设置 → Antigravity」；藏过对话时还有 **「已隐藏」**（Hidden）。列表往下滚之后，顶上出现一条细线、列表上沿慢慢化掉。
 - **快捷键**（电脑上，和官方 Antigravity 同一套）：Ctrl ⇧ O（Mac 上 ⌘ ⇧ O；Windows 桌面客户端里是 Ctrl N）新建对话——鼠标放在「新建对话」上时右边会写出来；Ctrl B 收起或展开侧栏。Ctrl K 现在打开的是全站的命令面板（能搜四家的会话，见 01-access.md「命令面板」）；只在 Antigravity 侧栏里搜，点放大镜 **「搜索对话」**。
 - 这一页停着不动时很省电脑：输入框的流光环、协作头像外圈的进度弧交给显卡转，欢迎页的标志每秒最多重画 60 次，高刷新率屏幕上处理器占用大约减半。
 - **中间**：对话和输入框。新对话页中间是 Antigravity 图标，点一下切换明暗（全站一起变）。
-- **右侧工作区**：右上角 **「侧边工作区」**（Side workspace）按钮打开，见下面「右侧工作区」。
+- **右侧工作区**：右上角 **「侧边工作区」**（Side panel）按钮打开，见下面「右侧工作区」。
 - 手机上侧栏是抽屉，工作区是整屏页（左上角回对话、右边切卡片）。
 - 侧栏里的对话行：在跑的前面有呼吸的小点；在等你批准或回答的前面是黄色圆点；这一轮说完了、后台还有任务在跑的前面是一个空心环（见「它在干活的时候」）。别的设备上开的对话也会实时出现在这里。
 
@@ -81,7 +81,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
   - 侧栏的「新建对话」：设置里没指定「默认项目工作空间」时，建的是一个不进任何文件夹的**对话**——服务器给它单独一个空目录，它出现在侧栏最上面的「对话」组里；指定了就进那个文件夹。
   - 顶栏右上角的「新建对话」（以及新建快捷键）：在哪个文件夹的会话里点，就开那个文件夹的新对话；当前是不进文件夹的对话时，新开的也是对话。
   - 文件夹组头上的「在此文件夹新建对话」照旧进那个文件夹。
-- **工作文件夹**：发第一条消息之前，点页面左上角侧栏按钮旁边的文件夹按钮（悬停提示 **「选择这次对话的工作空间文件夹」**（Choose the working folder for this chat）），在 **「工作空间文件夹」**（Working folder）里选：最上面的 **「对话」**（Chat）——不属于任何文件夹、单独一个空目录；**「工作空间根目录（默认）」**（Workspace root (default)）；**「最近用过」**（Recent）里的；或 **「选择其他文件夹…」**（Choose a different folder…）。**对话开始后就不能换文件夹了**，要换就新建一个对话。
+- **工作文件夹**：发第一条消息之前，点页面左上角侧栏按钮旁边的文件夹按钮（悬停提示 **「选择当前对话的工作空间文件夹」**（Choose the working folder for this chat）），在 **「工作空间文件夹」**（Working folder）里选：最上面的 **「对话」**（Chat）——不属于任何文件夹、单独一个空目录；**「工作空间根目录（默认）」**（Workspace root (default)）；**「最近用过」**（Recent）里的；或 **「选择其他文件夹…」**（Choose a different folder…）。**对话开始后就不能换文件夹了**，要换就新建一个对话。
 - 新对话里一开始打字，服务器就在后台先把会话建好，发出第一句直接开始生成；点开历史对话时也会在后台先挂好，接着聊不用等启动。
 - 在官方 Antigravity 客户端里发起、没选项目的对话，在这里接着聊时落在它自己的目录，标题也照原样显示。
 - 进 Antigravity 页时停在新对话页，不会自动跳进上次的对话；要看哪个从侧栏点开。
@@ -90,8 +90,8 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 - **搜索对话**：先按标题、文件夹过滤；下面另有 **「对话内容」**（In conversation）一段，搜对话正文（第一次搜时会先建索引，稍等一下）。
 - 对话行的 ⋯ 菜单：**「收藏」**（Star）/ **「取消收藏」**（Unstar）、**「重命名」**（Rename）、**「隐藏对话」**（Hide chat）、**「删除」**（Delete）。
-  - 「隐藏对话」可以找回：侧栏最底下的「已隐藏」里逐条 **「恢复」**（Restore）或 **「全部恢复」**（Restore all）。
-  - 「删除」是**彻底删除、不能恢复**：点一下变成 **「确认删除」**（Confirm delete），再点才删；正在跑的会先停下。
+  - 「隐藏对话」可以找回：侧栏最底下的「已隐藏」里逐条 **「恢复」**（Restore）或 **「全部恢复」**（Unhide all）。
+  - 「删除」是**彻底删除、不能恢复**：点一下变成 **「确认删除」**（Tap again to delete），再点才删；正在跑的会先停下。
 - 改名、隐藏、收藏在各设备间同步。
 - 打开历史对话不再现起进程：没挂着的旧对话直接读服务器上的本地记录，点开就能看全部内容，真正接着发消息时才启动 Antigravity；最近的对话会在后台预取并缓存在浏览器里，再点开几乎不用等。
 
@@ -157,7 +157,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 - 回复下面一行运行状态：左边的 Antigravity 小图标随它在做的事变形（思考、写回复、读文件、改文件、跑命令、等你批准），右边写用时、tokens 和它正在做什么；做完换成这一轮的用时和 tokens。
 - 连着的读文件、跑命令、思考收成一行汇总（比如「执行 2 条命令，读取 3 个文件」），点开看每一步的详情和返回内容。
 - **插话**：它干活时照样能发消息，发送键这时叫 **「插话」**（Send now）——它做完手头这一步就会看到这条。
-- **稍后发送**：输入框上方那行提示右边的 **「稍后发送」**（Queue for later），或按 Ctrl+Enter：这一轮结束后再发。排着的消息列在 **「排队的消息」**（Queued messages）里，每条可以 **「立即发送（停下手头这一步）」**（Send now (interrupts the current step)）或 **「撤回到输入框」**（Move back to the input）。按停止时，排着的会回到输入框里让你改。
+- **稍后发送**：输入框上方那行提示右边的 **「稍后发送」**（Queue for later），或按 Ctrl+Enter：这一轮结束后再发。排着的消息列在 **「排队中的消息」**（Queued messages）里，每条可以 **「立即发送（中断当前步骤）」**（Send now (interrupts the current step)）或 **「移回输入框」**（Move back to composer）。按停止时，排着的会回到输入框里让你改。
 - 关掉页面、切到别的对话，它在服务器上接着做；回来打开会接上。别的设备上正看着的对话开跑了，也会自动接上；一个对话在别的设备上聊过之后，这台设备开着的同一个对话会自己补上新消息。
 - **这一轮说完了、后台还在跑**：它把命令转到后台、排了定时任务或派出子代理后，回复下面那行写着「后台任务在跑 · 已跑多久 · 在跑什么」（或「等子代理回报」「等定时唤醒」），标志停在等待的样子，点一下打开「代理」卡片；15 分钟没有新输出时字变黄提醒。任务结束或定时到点后它会自己接着干，不用追问。服务更新重启时会等它的后台任务跑完，不会中途打断（VM 被平台重启时仍会断）。
 - **后台提醒**：它跑完了、出错了、等你批准或等你回答时，会按对话来通知（标题如「Antigravity 需要你批准」），点通知回到那个对话。开关和 Claude 共用 **「设置 → 通用 → 通知」**（Settings → General → Notifications），见 07-settings.md「通知」。
@@ -173,7 +173,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 ## 右侧工作区
 
-右上角 **「侧边工作区」**（Side workspace）打开。顶上一排开关，一个开关管一张卡片，可以同时开几张。摆法、拖法和其它分页的工作区一样（详细见 04-files.md）：按住卡片标题往左右边拖是占一整列、往顶上底下拖是占一整行，拖到另一张卡边上是并排或叠放、落在正中是互换；卡片之间的缝左右上下都能拖，双击等分。卡片右上角的 **「放大」**（Maximize）铺满整块，再点一次 **「还原」**（Restore）——折叠屏展开、竖屏平板上也是铺满整块。这台 VM 上有这几张：
+右上角 **「侧边工作区」**（Side panel）打开。顶上一排开关，一个开关管一张卡片，可以同时开几张。摆法、拖法和其它分页的工作区一样（详细见 04-files.md）：按住卡片标题往左右边拖是占一整列、往顶上底下拖是占一整行，拖到另一张卡边上是并排或叠放、落在正中是互换；卡片之间的缝左右上下都能拖，双击等分。卡片右上角的 **「放大」**（Maximize）铺满整块，再点一次 **「还原」**（Restore）——折叠屏展开、竖屏平板上也是铺满整块。这台 VM 上有这几张：
 
 | 卡片 | 做什么 |
 |---|---|
@@ -191,7 +191,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 除了它自带的读写文件、跑命令、搜索、子代理、自带生图，bridge 还给它挂了一批工具，每样都能在 **「设置 → Antigravity → Bridge 工具协同」**（Settings → Antigravity → Bridge tools）里单独关掉（下一轮对话生效）。这台 Muse 上：
 
-- **能用**：**「媒体生成」**（Media generation）——要先打开 Media Studio，并且在「设置 → Media Studio」里允许了 Antigravity（见 09-media-studio.md）；**「共享终端」**（Shared terminal）；**「工作区协同」**（Workspace awareness）——看你正在预览的文件和没保存的草稿、把做好的文件弹到你眼前；**「界面协同」**（UI coordination）；**「bridge 手册与操作」**（bridge manual & actions）；**「内嵌图表」**（Inline visuals）——把图表画进对话；**「会话协作」**（Session collaboration）——另开 Claude 子会话干活，要装了 Claude；开出来以后还能管会话——改模型、推理强度、权限模式，停下这一轮，改名、归档、删除、替它答卡（对话里显示 **「改会话设置」**（Change session settings）、**「停下会话」**（Stop session）、**「删除会话」**（Delete session）这类；放宽权限和删除会先在审批卡上问你，见 02-claude-code.md「会话协作」）；**「拉取请求」**——要先在终端里登录 `gh`；**「项目记忆」**（Project memory）、**「插件工具」**（Plugin tools）、**「远程连接器」**（Remote connectors）——这三样只有管理员，远程连接器每次调用都先问你。以前挂上参数里带正则校验的远程连接器（比如 Cloudflare 官方连接器）时，Antigravity 会整轮报错、错误里有 `building toolbox`，一个工具都用不了；v0.20.0 起 Muse Bridge 把工具交给 Antigravity 前先去掉参数里的正则校验、把格式要求写进参数说明，不再报这个错（已知问题 `agy-connector-pattern-toolbox`）。
+- **能用**：**「媒体生成」**（Media generation）——要先打开 Media Studio，并且在「设置 → Media Studio」里允许了 Antigravity（见 09-media-studio.md）；**「共享终端」**（Shared terminal）；**「工作区协同」**（Side panel awareness）——看你正在预览的文件和没保存的草稿、把做好的文件弹到你眼前；**「界面协同」**（UI coordination）；**「Bridge 手册与操作」**（Bridge manual and actions）；**「内嵌图表」**（Inline visuals）——把图表画进对话；**「会话协作」**（Session collaboration）——另开 Claude 子会话干活，要装了 Claude；开出来以后还能管会话——改模型、推理强度、权限模式，停下这一轮，改名、归档、删除、替它答卡（对话里显示 **「修改会话设置」**（Change session settings）、**「停止会话」**（Stop session）、**「删除会话」**（Delete session）这类；放宽权限和删除会先在审批卡上问你，见 02-claude-code.md「会话协作」）；**「拉取请求」**——要先在终端里登录 `gh`；**「项目记忆」**（Project memory）、**「插件工具」**（Plugin tools）、**「远程连接器」**（Remote connectors）——这三样只有管理员，远程连接器每次调用都先问你。以前挂上参数里带正则校验的远程连接器（比如 Cloudflare 官方连接器）时，Antigravity 会整轮报错、错误里有 `building toolbox`，一个工具都用不了；v0.20.0 起 Muse Bridge 把工具交给 Antigravity 前先去掉参数里的正则校验、把格式要求写进参数说明，不再报这个错（已知问题 `agy-connector-pattern-toolbox`）。
 - **用不了**：**「侧边浏览器」**（Side browser）、**「手机文件收发」**（Phone file access）、**「操控我的手机」**（Control my phone）——这几项要的插件在 VM 上用不了、装好时已关掉，**别为了它们去打开**；**「操作我的电脑」**（Control my computers）要先登记电脑（见 07-settings.md「设备」），没登记就没有。
 - 会改东西的操作（在共享终端里敲命令、改设置）照常先弹批准卡；只读的（查手册、画图表）不再每步都问。
 - 扩展中心里的技能和 stdio 连接器也能勾给 Antigravity 用，见 05-customize.md；只对管理员生效。
@@ -205,14 +205,14 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 | 位置 | 里面有什么 |
 |---|---|
 | 顶上 | 在用的那个号本周的 Gemini、Claude / GPT 用量；「启用 Antigravity」开关——只有管理员能改，CLI 没装好时写着不可用 |
-| **「Google 账号」**（Google accounts）——只有管理员 | 点进去是 **「订阅号池」**（Subscription Pool）：每个 Google 账号一行，带 Gemini、Claude / GPT 的 5 小时和每周用量；**「添加 Google 账号」**（Add Google account）——由本机 `agy` 托管登录，Muse 上还没实测；从 v0.17.0 起没有本机登录时，对话会自动借这样加的号登录（以前用不上，Issue #10），见上面「设置里的「订阅号池」」。点进一个账号：用量、「冻结」一组、**「切到此号」**（Switch to this account）、**「编辑账号」**（Edit account）、顺序、删除账号或「退出本机登录」。号池下面的 **「撞上限额时」**（When you hit a usage limit）一组是号池里有两个以上账号时的切换方式，最后是 **「最近的分派」**（Recent dispatches）/ **「最近的自动切换」**（Recent automatic switches）记录 |
-| **「常用」**（Common） | **「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）——默认 **「不指定（新建对话不进文件夹）」**（None (new chats are not in a folder)），也可以选一个项目，只管侧栏「新建对话」建出来的对话；**「界面主题」**（Theme）：跟随 Bridge（默认）/ Azure（深色）/ Daylight（浅色）——只管 Antigravity 页；**「对话字号」**（Chat font size）：小 / 标准 / 大。**没有「默认模型」「默认思考档位」**：新对话沿用上次在输入框里选的 |
+| **「Google 账号」**（Google accounts）——只有管理员 | 点进去是 **「订阅账号池」**（Subscription pool）：每个 Google 账号一行，带 Gemini、Claude / GPT 的 5 小时和每周用量；**「添加 Google 账号」**（Add Google account）——由本机 `agy` 托管登录，Muse 上还没实测；从 v0.17.0 起没有本机登录时，对话会自动借这样加的号登录（以前用不上，Issue #10），见上面「设置里的「订阅账号池」」。点进一个账号：用量、「冻结」一组、**「设为当前」**（Switch to this account）、**「编辑账号」**（Edit account）、顺序、删除账号或「退出本机登录」。号池下面的 **「撞上限额时」**（When you hit a usage limit）一组是号池里有两个以上账号时的切换方式，最后是 **「最近的分派」**（Recent dispatches）/ **「最近的自动切换」**（Recent automatic switches）记录 |
+| **「常用」**（Common） | **「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）——默认 **「不指定（新对话不归入项目）」**（None (new chats aren’t added to a project)），也可以选一个项目，只管侧栏「新建对话」建出来的对话；**「界面主题」**（Theme）：跟随 Bridge（默认）/ Azure（深色）/ Daylight（浅色）——只管 Antigravity 页；**「对话字号」**（Chat font size）：小 / 标准 / 大。**没有「默认模型」「默认思考档位」**：新对话沿用上次在输入框里选的 |
 | **「更多」** › **「扩展与工具」**（Extensions & tools） | **「Bridge 工具协同」**（Bridge tools）——总开关 **「允许 Antigravity 使用 Bridge 工具」**（Allow Antigravity to use Bridge tools）和逐类开关（见上一节）；**「MCP 服务器」**（MCP servers）、**「CLI 插件」**（CLI plugins）——只有管理员，管的是 CLI 自己的配置，加的 MCP 服务器要上网的话，先让 Muse 跑 `allow-sites <它的地址>`。同一页下面是 **「权限与附加工作目录」**（Permissions & additional directories）：**「附加工作目录」**（Additional working directories）——主文件夹之外，允许它读取和交付文件的文件夹，新对话生效；**「追加提示词（Bridge 协作约定）」**（Appended instructions (Bridge conventions)）——每个新对话开头带上的说明，自带一份默认的，改过会标出来 |
-| **「更多」** › **「会话管理」**（Session management） | **「已隐藏的会话」**（Hidden chats）有几条，**「全部恢复」**（Restore all） |
-| **「更多」** › **「高级」**（Advanced）——只有管理员 | **「运行状态」**（Status）：**「常驻进程」**（ACP daemon）在不在跑、启动时间、在跑的轮数；**「运行日志文件」**（Daemon log file）→ **「打开日志」**（View log）；**「重启常驻进程」**（Restart ACP daemon）——有对话在跑时会先确认，会打断它们。CLI 的版本和更新挪到了最底下的「运行组件」。下面是 **「调试」**（Debug）：**「调试模式」**（Debug mode），默认关，让 Antigravity 把用 bridge 工具时遇到的问题记成反馈，是给开发者改进用的，平时不用开 |
+| **「更多」** › **「会话管理」**（Session management） | **「已隐藏的会话」**（Hidden sessions）有几条，**「全部恢复」**（Unhide all） |
+| **「更多」** › **「高级」**（Advanced）——只有管理员 | **「运行状态」**（Status）：**「常驻进程」**（Background process）在不在跑、启动时间、在跑的轮数；**「运行日志文件」**（Log file）→ **「打开日志」**（View log）；**「重启常驻进程」**（Restart background process）——有对话在跑时会先确认，会打断它们。CLI 的版本和更新挪到了最底下的「运行组件」。下面是 **「调试」**（Debug）：**「调试模式」**（Debug mode），默认关，让 Antigravity 把用 bridge 工具时遇到的问题记成反馈，是给开发者改进用的，平时不用开 |
 | 最底下 **「运行组件」**（Runtime）——只有管理员 | 在用的 Antigravity CLI：版本、来源（Muse 上是 **「本机安装」**（Installed on this computer））和程序位置；**「最新版本」**（Latest version）——官方最新稳定版、落后几个版本、上次检查时间；有新版时「更新到 x」：确认后跑 `agy update` 装新版，各 Antigravity 进程等空闲时重启到新版，已打开的会话自动重新挂上；**「检查更新」**（Check for updates）。以前「高级」里的「CLI 版本」「检查 CLI 更新」并进了这一组。查版本访问的是 `antigravity-cli-auto-updater-974169037036.us-central1.run.app`，更新下载走的也是安装时放行的那几个站点；这一组在 Muse 上还没实测 |
 
-- 常驻进程连着异常退出几次后会停下不再自动重启，页面上出 **「常驻进程已暂停自动重启」**（ACP daemon auto-restart paused）的横幅，点 **「重启进程」**（Restart daemon）或 **「设置与日志」**（Settings & log）。反复这样就照实报告。
+- 常驻进程连着异常退出几次后会停下不再自动重启，页面上出 **「常驻进程已暂停自动重启」**（Background process auto-restart paused）的横幅，点 **「重启进程」**（Restart process）或 **「设置与日志」**（Settings & logs）。反复这样就照实报告。
 - Windows 桌面客户端的设置里也有 Antigravity 一个分区，内容一样，只是按分组平铺在一页里。
 
 ## 给成员用
@@ -247,7 +247,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 |---|---|
 | **「未检测到 Antigravity CLI」**（Antigravity CLI not found） | CLI 没装上。请 Muse 确认安装那几个网站放行了，再跑一次 `set-agents …,agy`；装好后点 **「重新检测」**（Check again） |
 | **「尚未登录 Antigravity 账号」**（Not signed in to Antigravity） | 还没登录 Google，按上面「登录」做（终端本机登录，或号池里「添加 Google 账号」）；登录后还在就先发一条消息试试。号池里明明有号还一直显示它：先确认 Muse Bridge 是 v0.17.0 或更新，是的话照实报告 |
-| **「常驻进程已暂停自动重启」**（ACP daemon auto-restart paused） | 常驻进程连续异常退出，点「重启进程」；反复出现就报告 |
+| **「常驻进程已暂停自动重启」**（Background process auto-restart paused） | 常驻进程连续异常退出，点「重启进程」；反复出现就报告 |
 | **「当前网络连接已断开」**（You’re currently offline） | 你的设备断网了，恢复后自动同步，也可以点 **「立即重试」**（Retry now） |
 | 一直「等待 Antigravity…」 | 多半是 Google 接口网站的审核卡没批；也可能是额度用满（看仪表） |
 | 报错「Antigravity 上游代理连接失败：…」或「上游 N 秒没有回应…」 | 发往 Google 的请求卡在一条已经断掉的连接上。v0.22.0 起 bridge 等 120 秒（统计用量这类小请求 45 秒）没回应就换一批新连接重发一次，多数时候自己就好了；重发还不通才报这句，Antigravity 会自己再试。经常出现先看出站代理和 Google 接口网站是否放行 |

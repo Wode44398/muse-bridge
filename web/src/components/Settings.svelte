@@ -158,7 +158,7 @@
   const TITLES = {
     root: () => t('设置'), general: () => t('通用'), notify: () => t('通知'), 'notify-tone': () => t('提示音'), 'notify-vibe': () => t('振动方式'), language: () => t('语言'), thinkmark: () => t('思考动画'), appearance: () => t('外观'),
     home: () => t('主页'), 'page-grants': () => t('页面权限'), wallpaper: () => t('壁纸'), flux: () => t('流体壁纸'), agentapi: () => t('Agent 接入'), 'model-hub': () => t('模型中心'),
-    phone: () => t('手机操控'), devices: () => t('设备'), 'fwd-new': () => t('新的转发'), about: () => t('关于'), changelog: () => t('更新日志'),
+    phone: () => t('手机操控'), devices: () => t('设备'), 'fwd-new': () => t('新建转发'), about: () => t('关于'), changelog: () => t('更新日志'),
     account: () => (me.kind === 'none' ? t('登录') : t('账户')), policy: () => t('额度与注册'), extensions: () => t('扩展'),
     studio: () => 'Media Studio', 'cl-dispatch': () => t('子 agent 调用策略'), 'dm-dispatch': () => t('子 agent 调用策略'),
     overview: () => t('总览'), 'srv-members': () => t('成员与额度'), 'srv-folder': () => t('默认文件夹'),
@@ -537,7 +537,7 @@
   {:else if pid.startsWith('plg-')}
     {@const pp = pluginPanels.list.find((x) => 'plg-' + x.id === pid)}
     {#if pp}<div class="plg-host">{#key pp.id}<PluginFrame id={pp.id} page={pp.page} mode="panel" onBack={pop} />{/key}</div>
-    {:else}<p class="plg-gone">{t('这个插件面板不在了（插件被关掉或卸载了）')}</p>{/if}
+    {:else}<p class="plg-gone">{t('此插件面板不可用：插件已停用或卸载。')}</p>{/if}
   {:else if pid === 'studio' || pid.startsWith('st:') || pid.startsWith('agy:') || pid.startsWith('cx:') || pid === 'ag-claude' || DISPATCH_PAGES.includes(pid) || pid.startsWith('ag-') || pid.startsWith('dm:')
     || pid.startsWith('dp:') || pid.startsWith('acct:') || CL_CHOICE[pid] || CL_GROUP[pid]}<AgentPages {pid} />
   {/if}
@@ -601,7 +601,7 @@
           {#await Promise.all([import('./claude/dispatch/DispatchPolicy.svelte'), import('../lib/dispatchPolicy.svelte.js')]) then [m, st]}
             <m.default shell="ios" store={dpPage === 'dm-dispatch' ? st.dimDispatch : st.claudeDispatch} onModal={(v) => { S.dp.dpModal = !!v; }} />
           {:catch}
-            <p class="gfoot">{t('调用策略没加载出来：关掉设置再打开试试。')}</p>
+            <p class="gfoot">{t('无法加载调用策略，请关闭设置后重新打开。')}</p>
           {/await}
         </div>
       {/key}

@@ -69,7 +69,7 @@
   const rateV = $derived(flowTps(rate, running));
   const spark = $derived(rateV > 0 ? sparkValues(rate, running) : []);
   const rateTip = $derived(!rate ? '' : running
-    ? t('全部 agent 合计输出速度（最近 12 秒）· 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' })
+    ? t('全部 agent 合计输出速度（近 12 秒）· 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' })
     : t('全部 agent 合计输出速度 · 全程平均 · 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' }));
   const reason = $derived(task && (status === 'failed' || status === 'stopped')
     ? (reasonFromSummary(task.summary, task.description) || task.error || '') : '');
@@ -104,7 +104,7 @@
       {#if !running && timeText}<span class="rd-dur num">{timeText}</span>{/if}
       <!-- 单条停止（同 TaskRow 的 ⏹）：给了 onStop 才摆；停不成功由父组件出提示 -->
       {#if onStop}
-        <button type="button" class="rd-stop" aria-label={t('停止：{title}', { title })} title={t('停止这个任务')} onclick={onStop}>
+        <button type="button" class="rd-stop" aria-label={t('停止：{title}', { title })} title={t('停止此任务')} onclick={onStop}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7.5" y="7.5" width="9" height="9" rx="1.6"/></svg>
         </button>
       {/if}
@@ -167,7 +167,7 @@
                   <span class="ag-h"><span class="ag-st"></span>Agent</span>
                   <span class="ag-h ag-model-h">Model</span>
                   <span class="ag-h">Tokens</span>
-                  {#if showRate}<span class="ag-h" title={t('这个 agent 的平均输出速度（含首字前等待）')}>tok/s</span>{/if}
+                  {#if showRate}<span class="ag-h" title={t('此 agent 的平均输出速度（含首个 token 等待时间）')}>tok/s</span>{/if}
                   <span class="ag-h r">Time</span>
                   {#each ph.agents as a (a.index)}
                     {@const st = agentState(a, dotOpts())}

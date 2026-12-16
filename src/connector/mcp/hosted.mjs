@@ -45,11 +45,11 @@ function deviceRisk(tool, a) {
     const what = a.action === 'type' ? `输入「${oneLine(a.text, 80)}」` : a.action === 'key' ? `按键 ${a.keys || a.key || ''}` : a.action === 'launch' ? `打开 ${a.target || a.app || a.path || ''}` : a.action === 'batch' ? `连续 ${Array.isArray(a.actions) ? a.actions.length : ''} 步操作` : `${a.action}${a.window ? ' · ' + a.window : ''}${a.x != null ? ` (${a.x},${a.y})` : ''}${a.text ? ' · ' + oneLine(a.text, 60) : ''}`;
     return { title: '操作电脑桌面' + on, summary: what, key: 'device_act' };
   }
-  if (tool === 'shell') return { title: '在电脑上跑命令' + on, summary: oneLine(a.command, 400), key: 'device_shell' };
+  if (tool === 'shell') return { title: '在电脑上执行命令' + on, summary: oneLine(a.command, 400), key: 'device_shell' };
   if (tool === 'files') {
     if (READ_FILES.has(a.action) && !isSensitiveRemotePath(a.path)) return null;
-    if (READ_FILES.has(a.action)) return { title: '读电脑上的敏感文件' + on, summary: `${a.action} ${a.path}`, key: 'device_files_sensitive' };
-    return { title: '改电脑上的文件' + on, summary: `${a.action} ${a.path || a.from || ''}${a.to ? ' → ' + a.to : ''}`, key: 'device_files' };
+    if (READ_FILES.has(a.action)) return { title: '读取电脑上的敏感文件' + on, summary: `${a.action} ${a.path}`, key: 'device_files_sensitive' };
+    return { title: '修改电脑上的文件' + on, summary: `${a.action} ${a.path || a.from || ''}${a.to ? ' → ' + a.to : ''}`, key: 'device_files' };
   }
   if (tool === 'ports') {
     if (a.action === 'list') return null;
@@ -58,7 +58,7 @@ function deviceRisk(tool, a) {
   if (tool === 'browser') {
     if (READ_BROWSER.has(a.action)) return null;
     if (a.action === 'batch' && Array.isArray(a.actions) && a.actions.every((s) => READ_BROWSER.has(s?.action))) return null;
-    return { title: '用电脑上已登录的浏览器' + on, summary: `${a.action}${a.url ? ' ' + a.url : ''}${a.text ? ' · ' + oneLine(a.text, 80) : ''}${a.js ? ' · ' + oneLine(a.js, 120) : ''}`, key: 'device_browser' };
+    return { title: '使用电脑上已登录的浏览器' + on, summary: `${a.action}${a.url ? ' ' + a.url : ''}${a.text ? ' · ' + oneLine(a.text, 80) : ''}${a.js ? ' · ' + oneLine(a.js, 120) : ''}`, key: 'device_browser' };
   }
   return { title: tool, summary: briefArgs(a), key: 'device_' + tool };
 }
@@ -118,7 +118,7 @@ export const HOSTED_GROUPS = Object.freeze([
     servers: (conn) => { const m = moduleClaudeMcp(conn.ctx, { getGen: () => shadowGen(conn) }); return m.media ? { media: m.media } : {}; },
     nameOf: (server, tool) => tool,
     // 视频又慢又贵：批一下；图像、语音、音乐不批
-    risk: (tool, a) => (tool === 'generate_video' ? { title: '生成视频（较贵）', summary: oneLine(a.prompt, 300), key: 'generate_video' } : null),
+    risk: (tool, a) => (tool === 'generate_video' ? { title: '生成视频（费用较高）', summary: oneLine(a.prompt, 300), key: 'generate_video' } : null),
     readOnly: (tool) => /^(list_|media_models|get_)/.test(tool),
   },
   {

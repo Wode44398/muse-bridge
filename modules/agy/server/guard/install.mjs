@@ -30,9 +30,12 @@ export function installGuard({ configDir, api, token, nodePath = process.execPat
   let command;
   if (platform === 'win32') {
     writeFileSync(path.join(configDir, 'guard.cmd'), `@echo off\r\n"${nodePath}" "%~dp0guard-hook.cjs"\r\n`, 'utf8');
-    // 带上 .\：环境里设了 NoDefaultCurrentDirectoryInExePath 时 cmd 不在当前目录里找可执行文件，
-    // 光写文件名会报「不是内部或外部命令」——钩子失败，注册用户的每一次工具调用都被拒（实测）
-    command = '.\\guard.cmd';
+    // 必须是带双引号的绝对路径：
+    // · 光写文件名：环境里设了 NoDefaultCurrentDirectoryInExePath 时 cmd 不在当前目录里找，报「不是内部或外部命令」；
+    // · 写 .\guard.cmd：agy 先按 shell 规则拆命令，没引号的反斜杠被当转义吃掉，实际跑的是 `.guard.cmd`
+    //   （1.5.18、1.5.30 都这样；旧版钩子失败 = 拒绝，成员工具全挂；1.5.30 起钩子失败 = 放行，守卫形同虚设）。
+    // 双引号里的反斜杠 agy 原样保留，cmd /c 也认（12-14 两版实测都能拦）。
+    command = `"${path.resolve(configDir, 'guard.cmd')}"`;
   } else {
     writeFileSync(path.join(configDir, 'guard.sh'), `#!/bin/sh\nexec "${nodePath}" "$(dirname "$0")/guard-hook.cjs"\n`, { encoding: 'utf8', mode: 0o700 });
     command = './guard.sh';

@@ -13,7 +13,7 @@ const MAX_PATH = 300;
 export function parsePath(p) {
   const s = String(p ?? '').trim();
   if (!s.startsWith('$')) throw new Error(`取值路径要以 $ 开头（例如 $.data[0].url）：${s.slice(0, 60)}`);
-  if (s.length > MAX_PATH) throw new Error('取值路径太长');
+  if (s.length > MAX_PATH) throw new Error('取值路径过长');
   const segs = [];
   let rest = s.slice(1);
   while (rest) {

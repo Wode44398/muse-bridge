@@ -1,7 +1,7 @@
 // 英文界面文案 · 统一查看器外框与控件套件（components/preview/kit、MediaViewer 外框；键 = 中文原文，见 lib/i18n.js）
 export default {
   // —— 外框 ——
-  '第 {i} / {n} 个：{name}': 'Item {i} of {n}: {name}',
+  '第 {i} 个，共 {n} 个：{name}': 'Item {i} of {n}: {name}',
   '暂不支持预览此类型': 'Preview isn’t available for this file type',
 
   // —— 溢出菜单通用项 ——

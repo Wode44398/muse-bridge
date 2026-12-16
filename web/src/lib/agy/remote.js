@@ -64,7 +64,7 @@ export async function sendAgyQueuedNow(id) {
   try {
     await api.post('/api/agy/queue/send-now', { sessionId: sid, id });
   } catch (err) {
-    showToast(tr(err?.body?.error || err?.message) || t('没能立即发送'), 'err');
+    showToast(tr(err?.body?.error || err?.message) || t('立即发送失败'), 'err');
   }
 }
 
@@ -89,6 +89,6 @@ export async function setAgyDevice(v) {
     if (agy.sessionId === sid) agy.deviceLink = r?.link || '';
   } catch (err) {
     if (agy.sessionId === sid) agy.deviceLink = prev;
-    showToast(tr(err?.body?.error || err?.message) || t('没能切换电脑'), 'err');
+    showToast(tr(err?.body?.error || err?.message) || t('切换电脑失败'), 'err');
   }
 }

@@ -66,7 +66,7 @@
     {/each}
   </div>
 {:else}
-  <div class="ls av-card none">{block.empty || t('还没有内容')}</div>
+  <div class="ls av-card none">{block.empty || t('暂无内容')}</div>
 {/if}
 
 <style>

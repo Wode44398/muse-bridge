@@ -45,8 +45,8 @@ test('splitDropPlan: split — replace / swap / none by which pane sits on that 
 });
 
 test('labels and width gates', () => {
-  assert.equal(splitDropLabel({ kind: 'split', side: 'left' }), '在左边分屏打开');
-  assert.equal(splitDropLabel({ kind: 'replace', target: 'pane', side: 'right' }), '在右格打开');
+  assert.equal(splitDropLabel({ kind: 'split', side: 'left' }), '在左侧分屏打开');
+  assert.equal(splitDropLabel({ kind: 'replace', target: 'pane', side: 'right' }), '在右侧窗格打开');
   assert.equal(splitDropLabel({ kind: 'swap' }), '左右对调');
   assert.equal(canSplitWidth(759), false);
   assert.equal(canSplitWidth(760), true);

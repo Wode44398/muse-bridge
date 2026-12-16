@@ -6,8 +6,8 @@ import { t } from '../../lib/i18n.js';
 
 /** 空态展示句（四个创作页各一句；不配说明句，维护者 2026-11-06：只写标签和状态） */
 export const emptyLine = (page) => ({
-  image: t('画点什么'),
-  video: t('拍点什么'),
-  voice: t('读点什么'),
-  music: t('写首曲子'),
+  image: t('生成图像'),
+  video: t('生成视频'),
+  voice: t('合成语音'),
+  music: t('生成音乐'),
 }[page] || '');

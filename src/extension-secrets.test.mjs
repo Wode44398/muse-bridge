@@ -96,7 +96,7 @@ test('G10: a skill whose SKILL.md is gone and credentials that cannot be decrypt
   writeFileSync(path.join(extRoot, 'connector-secrets.key'), JSON.stringify({ v: 1, scheme: 'file', key: Buffer.alloc(32, 7).toString('base64') }));
   const msgs = ext.extensionDiagnostics().map((d) => `${d.level}:${d.msg}`).join('\n');
   assert.match(msgs, /warn:技能「gone」的 SKILL\.md 不在了/);
-  assert.match(msgs, /error:连接器凭据解不开/);
+  assert.match(msgs, /error:无法解密连接器凭据/);
   assert.match(msgs, /github/);
   assert.equal(ext.claudeExtensionOptions().mcpServers.github.env, undefined, '解不开就不带凭据注入，不拖垮整轮');
 });

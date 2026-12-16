@@ -130,7 +130,7 @@ const DESC = {
     generate_image: 'Generate an image with Google Nano Banana (Vertex AI). Returns the absolute path to the saved file so you can use it as an asset (Read it, copy into a project, reference in HTML). Pass outputPath (absolute) to control where it lands. Defaults: model Nano Banana Flash (gemini-3.1-flash-image) — fast, cheap, up to 4K, supports image search; aspectRatio auto (model picks the ratio); imageSize 2K; thinking minimal. Google Search grounding AND image search are both ON by default (Flash supports both). Pass useSearch:false / useImageSearch:false to disable for purely abstract/artistic images; thinking (minimal/high) is Flash/Lite/2.1-only. Nano Banana 2.1 (gemini-nano-banana-2.1) has better quality and text rendering plus ultra-wide ratios 4:1/1:4/8:1/1:8; its 2K/4K runs on the prepaid Gemini API key and returns JPEG. GPT Image 2.6 Sunburst (gpt-image-2.6-sunburst, newest) and 2.5 Sunburst (gpt-image-2.5-sunburst, cheaper), OpenAI via OpenRouter, are precise on layout, text and instruction-following, 1K/2K/4K, no thinking/search. Prompting: describe subject + style + composition + lighting; pass aspectRatio or leave auto.',
     generate_video: 'Generate a short video with Google Veo or Gemini Omni. SLOW (~1-3 min) and EXPENSIVE — use deliberately. Default model veo-3.1-fast (720p/1080p/4k). Alternatively pass model:"gemini-omni-1.1-flash" — Google\'s new conversational video model with native audio/dialogue always on, a cheap 360p preview tier, min duration 3s. Pass `resolution` for HD/4K, else it defaults to 720p. Returns the absolute path to the saved .mp4. Prompting: describe scene + camera movement + lighting + motion (Omni: also describe the sound you want). Pass outputPath (absolute) to control where it lands.',
     generate_speech: 'Text-to-speech with Gemini TTS (Vertex AI). Returns the absolute path to the saved .wav. Voices include Kore (steady), Puck (upbeat), Zephyr (bright), Charon (deep), Fenrir, Aoede, Leda, Orus, Enceladus (breathy), Algieba. You can embed emotion tags inline in the text like [laughs], [whispers], [sighs].',
-    generate_music: 'Generate a music clip or song with Google Lyria. SLOW (~1-2 min). Returns the absolute path to the saved audio. Prompting: describe genre + instruments + mood + tempo (bpm); English works best, e.g. "calm lo-fi hip hop, mellow piano, vinyl crackle, 80 bpm". Default lyria-002 (~30s WAV); lyria-3.5 makes a full ~1 min+ song and can sing (put lyrics with [Verse]/[Chorus] tags in the prompt); lyria-3-pro-preview can do up to 3 min (lyria-3* need the Gemini key).',
+    generate_music: 'Generate a music clip or song with Google Lyria. SLOW (~1-2 min). Returns the absolute path to the saved audio. Prompting: describe genre + instruments + mood + tempo (bpm); English works best, e.g. "calm lo-fi hip hop, mellow piano, vinyl crackle, 80 bpm". Default lyria-002 (~30s WAV); lyria-3.5 makes a full ~1 min+ song and can sing (put lyrics with [Verse]/[Chorus] tags in the prompt); lyria-3-pro-preview can do up to 3 min; lyria-4 makes 45 s–5 min 48 kHz songs and can EDIT a song across turns (lyria-3* / lyria-4 need the Gemini key).',
   },
 };
 
@@ -140,13 +140,13 @@ const MORE = {
     generate_image: ' 改图 / 参考图：inputs 给素材（role edit = 改这张，ref = 参考主体或风格；path 写文件路径——工作空间、上传目录里的文件，或之前生成的作品回执里那个路径），接着改上一张用 continueFrom:作品 id（回执里有）。模型卡上的其它参数（张数、种子、画质、格式、透明背景等）放 params，不要的东西放 negative；用非默认模型、传素材或高级参数前，先用 list_media_models 查它收哪些素材和参数，别凭空猜键名。',
     generate_video: ' 首帧 / 尾帧 / 参考图：inputs 给素材（role first / last / ref，path 写法同生图）。卡上的其它参数（生成音频、种子、条数、提示词增强等）放 params、负面词放 negative，键名与取值先用 list_media_models 查。',
     generate_speech: ' 换配音模型传 model（服务键，list_media_models 查可用的模型与音色）；双人对白、语气等卡上的其它参数放 params。',
-    generate_music: ' 换模型传 model；卡上的其它参数放 params、不要的元素放 negative，部分模型收参考音频（inputs role audio）——先用 list_media_models 查。',
+    generate_music: ' 换模型传 model；卡上的其它参数放 params、不要的元素放 negative，部分模型收参考音频（inputs role audio）——先用 list_media_models 查。Lyria 4（lyria-4，整首 45 秒–5 分钟、每次 $0.10）能接着改一首歌：inputs 给 { role: "song", asset: 上次回执里的作品 id }，描述写怎么改；params.edit 选 inpaint（配 from / to 秒数）/ extend / prepend / cover / lyrics / stem（配 stemOp、stem）。参考音频 audio 只收纯器乐，和 song 一次只能给一段。',
   },
   desktop: {
     generate_image: ' To edit or use reference images pass inputs ([{ role: "edit" | "ref", path: <absolute path> }]). Other model-card params (count, seed, quality, format, transparent background…) go in params, unwanted content in negative. Before using a non-default model, inputs or advanced params, call list_media_models to see what that model accepts — do not guess param keys.',
     generate_video: ' First / last frame or reference images: inputs [{ role: "first" | "last" | "ref", path: <absolute path> }]. Other params (generate audio, seed, count, prompt enhancement…) go in params, unwanted content in negative; check keys with list_media_models.',
     generate_speech: ' Pass model (a service key from list_media_models) to use another TTS model; other card params (two-speaker dialogue, style…) go in params.',
-    generate_music: ' Pass model to switch models; other card params go in params, unwanted elements in negative; some models take a reference audio (inputs role "audio"). Check with list_media_models.',
+    generate_music: ' Pass model to switch models; other card params go in params, unwanted elements in negative; some models take a reference audio (inputs role "audio"). Check with list_media_models. lyria-4 can keep editing a song: pass inputs [{ role: "song", path: <the audio file it returned> }] (its edit signature is the .sig file saved next to it) and describe the change; params.edit = inpaint (with from/to seconds) | extend | prepend | cover | lyrics | stem (with stemOp, stem). A reference "audio" must be purely instrumental; song and audio are one clip per call.',
   },
 };
 // 选尺寸选模型的做法与出图后的自检清单（12-04 从系统提示里那段 MEDIA_NUDGE 搬来）：只在要出图时有用，放这里比每轮常驻合适。
@@ -238,11 +238,11 @@ const SCHEMA_SWAP = {
 const swapIn = (text, from, to) => text.replace(from, () => to);
 
 // 卡上参数 / 负面词 / 素材 / 续改（两种版本都有；素材的写法按版本不同：手机版收工作空间路径与作品 id，桌面版收绝对路径）
-const ROLES = ['edit', 'ref', 'mask', 'first', 'last', 'audio', 'video'];
+const ROLES = ['edit', 'ref', 'mask', 'first', 'last', 'audio', 'video', 'song'];
 const PARAMS_FIELD = z.record(z.string(), z.any()).optional().describe('模型卡上的其它参数，键名照 list_media_models 查到的写（如 { "count": 2, "seed": 7, "quality": "high" }）；原样交给 Studio 按卡规范化（越界的夹紧、不认识的丢掉，回执会列出没生效的），和上面同名的字段同时给时以这里为准。卡上没有的上游参数写进 params.extra（JSON 对象，原样并入请求体；合并顺序：卡上映射出的字段 < 服务级额外参数 < extra，后者覆盖前者；卡上没有 extra 键的模型（Google 系内置卡）不收）。');
 const NEGATIVE_FIELD = z.string().optional().describe('负面提示词（不要出现什么），只在模型卡收 negative 时生效。');
 const inputsField = (flavor) => z.array(z.object({
-  role: z.enum(ROLES).describe('edit = 改这张图；ref = 参考图（主体 / 风格）；mask = 蒙版（黑白 PNG，与改图同尺寸，白色 = 要改的地方，选区外像素不动；要配正好一张 edit，只有卡上写了收蒙版的模型才收，如 Nano Banana 3）；first / last = 视频首帧 / 尾帧；audio / video = 参考音频 / 视频'),
+  role: z.enum(ROLES).describe('edit = 改这张图；ref = 参考图（主体 / 风格）；mask = 蒙版（黑白 PNG，与改图同尺寸，白色 = 要改的地方，选区外像素不动；要配正好一张 edit，只有卡上写了收蒙版的模型才收，如 Nano Banana 3）；first / last = 视频首帧 / 尾帧；audio / video = 参考音频 / 视频；song = 改这首（Lyria 4：上次生成的歌接着改，或一段纯器乐 WAV/MP3 直接改编）'),
   path: z.string().optional().describe(flavor === 'desktop'
     ? 'absolute file path'
     : '文件路径：工作空间里的（相对或绝对）、上传目录里的，或之前生成的作品回执里那个绝对路径'),

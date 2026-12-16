@@ -24,12 +24,12 @@
   <span class="ic"><Icon name="alert" size={16} stroke={1.8} /></span>
   <div class="body">
     <p class="msg sel-text" role="alert">{tr(item.text)}</p>
-    {#if item.ran}<p class="ran">{t("这一轮已经执行过 {n} 次工具——接着做之前，先核对它们的结果", { n: item.ran })}</p>{/if}
+    {#if item.ran}<p class="ran">{t("本轮已执行 {n} 次工具调用，继续前请先核对其结果。", { n: item.ran })}</p>{/if}
     {#if item.detail}
       <div class="rawsec">
         <button class="rawbtn" aria-expanded={rawOpen} onclick={() => (rawOpen = !rawOpen)}>
           <span class="rchev" class:open={rawOpen}><Icon name="chevronR" size={12} stroke={2} /></span>
-          {t("原始报错")}
+          {t("错误详情")}
         </button>
         {#if rawOpen}
           <div class="rawwrap" transition:collapse>
@@ -40,7 +40,7 @@
     {/if}
     {#if canGo || canDiag}
       <div class="acts">
-        {#if canGo}<Button variant="secondary" size="sm" onclick={() => void send(t("继续"))}>{t("接着做")}</Button>{/if}
+        {#if canGo}<Button variant="secondary" size="sm" onclick={() => void send(t("继续"))}>{t("继续")}</Button>{/if}
         {#if canDiag}<Button variant="ghost" size="sm" icon="download" onclick={() => void exportDiagnostics()}>{t("导出诊断包")}</Button>{/if}
       </div>
     {/if}

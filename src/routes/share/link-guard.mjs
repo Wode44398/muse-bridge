@@ -39,12 +39,12 @@ export function resolveShareFile(root, rel, { sysDir = '' } = {}) {
   let target;
   try { target = real(abs); } catch { return { status: 404, error: 'not found' }; }
   const realRoot = realOr(root);
-  if (!withinRoot(fold(realRoot), fold(target))) return { status: 403, error: '路径越界（经链接指到了工作区外面）' };
+  if (!withinRoot(fold(realRoot), fold(target))) return { status: 403, error: '路径经链接指向工作空间以外的位置' };
   const dataRoot = fold(realOr(ROOT));
   if (fold(path.dirname(target)) === dataRoot || withinRoot(path.join(dataRoot, 'secrets'), fold(target))) {
-    return { status: 403, error: 'bridge 自己的数据文件不能公开分享' };
+    return { status: 403, error: 'Bridge 数据文件不可公开分享' };
   }
-  if (sysDir && sysBlocked(sysDir, realRoot, target)) return { status: 403, error: '系统目录 .bridge 里的文件不能公开分享' };
+  if (sysDir && sysBlocked(sysDir, realRoot, target)) return { status: 403, error: '系统目录 .bridge 中的文件不可公开分享' };
   let st;
   try { st = statSync(target); } catch { return { status: 404, error: 'not found' }; }
   return { abs, real: target, st };

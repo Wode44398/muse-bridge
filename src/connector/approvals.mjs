@@ -82,7 +82,7 @@ export function askLogin({ owner, client, scopes, fullAllowed }) {
   };
   items.set(it.id, it);
   publish(owner);
-  notice(owner, 'bridge 连接器', `${it.client.host || it.client.name || '一个客户端'}请求连接你的 bridge，在 bridge 里输入授权页上的 6 位数字确认`);
+  notice(owner, 'Bridge 连接器', `${it.client.host || it.client.name || '一个客户端'}请求连接你的 bridge，在 bridge 里输入授权页上的 6 位数字确认`);
   return { item: it, code };
 }
 
@@ -118,7 +118,7 @@ export function askTool({ owner, grantId, client, tool, key, title, summary, det
     timer.unref?.();
     if (signal) { if (signal.aborted) { settle(it, 'cancelled'); return; } signal.addEventListener('abort', onAbort, { once: true }); }
     publish(owner);
-    notice(owner, it.client || 'bridge 连接器', `${it.title}：${it.summary}`.slice(0, 200));
+    notice(owner, it.client || 'Bridge 连接器', `${it.title}：${it.summary}`.slice(0, 200));
   });
 }
 
@@ -132,15 +132,15 @@ export function askTool({ owner, grantId, client, tool, key, title, summary, det
 export function decide(owner, id, { allow = false, code = '', full = false, window = false } = {}) {
   sweep();
   const it = items.get(String(id || ''));
-  if (!it || it.owner !== owner) return { ok: false, status: 404, error: '没有这条请求，或已经处理过' };
-  if (it.status !== 'pending') return { ok: false, status: 409, error: it.status === 'expired' ? '这条请求已过期' : '这条请求已经处理过' };
+  if (!it || it.owner !== owner) return { ok: false, status: 404, error: '未找到该请求，或该请求已处理' };
+  if (it.status !== 'pending') return { ok: false, status: 409, error: it.status === 'expired' ? '该请求已过期' : '该请求已处理' };
   if (!allow) { settle(it, 'denied', { at: now() }); return { ok: true, item: publicItem(it) }; }
   if (it.kind === 'login') {
     if (String(code || '').trim() !== it.code) {
       it.tries = (it.tries || 0) + 1;
-      if (it.tries >= MAX_CODE_TRIES) { settle(it, 'denied', { at: now(), why: 'code' }); return { ok: false, status: 403, error: '数字输错太多次，这次连接请求已作废：回授权页重新开始' }; }
+      if (it.tries >= MAX_CODE_TRIES) { settle(it, 'denied', { at: now(), why: 'code' }); return { ok: false, status: 403, error: '输入错误次数过多，本次连接请求已失效。请返回授权页重新开始。' }; }
       publish(owner);
-      return { ok: false, status: 403, error: `数字不对（还能试 ${MAX_CODE_TRIES - it.tries} 次）：输入授权页上显示的 6 位数字` };
+      return { ok: false, status: 403, error: `数字错误，还可尝试 ${MAX_CODE_TRIES - it.tries} 次。请输入授权页上显示的 6 位数字。` };
     }
     settle(it, 'allowed', { at: now(), full: !!full && it.fullAllowed && it.scopes.includes('full') });
     return { ok: true, item: publicItem(it) };

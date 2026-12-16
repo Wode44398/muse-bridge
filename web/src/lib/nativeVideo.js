@@ -234,8 +234,8 @@ function doAct(d, s) {
     reply(ok ? { ok: true } : { error: act === 'share' ? t('分享失败') : t('打开失败') });
   } else if (act === 'reveal') {
     const ok = !!rel && localReveal(rel);
-    if (!ok) toast(t('打不开文件管理器'), 'err');
-    reply(ok ? { ok: true } : { error: t('打不开文件管理器') });
+    if (!ok) toast(t('无法打开文件管理器'), 'err');
+    reply(ok ? { ok: true } : { error: t('无法打开文件管理器') });
   } else reply({ error: t('暂不支持') });
 }
 

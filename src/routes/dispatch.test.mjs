@@ -59,7 +59,7 @@ test('鉴权：没登录 / 分享身份一律 401', async () => {
   for (const id of [{ kind: 'none' }, { kind: 'share', user: null }]) {
     for (const r of [await GET(id, '/api/claude/dispatch'), await GET(id, '/api/claude/dispatch/chart/points'), await POST(id, '/api/claude/dispatch/update', { patch: { enabled: false } }), await POST(id, '/api/claude/dispatch/preview')]) {
       assert.equal(r.status, 401);
-      assert.equal(r.json.error, '没有登录');
+      assert.equal(r.json.error, '未登录');
     }
   }
 });
@@ -119,7 +119,7 @@ test('没有命令行的成员只读；有命令行的成员能改自己的；�
     for (const url of ['/api/claude/dispatch/chart/import', '/api/claude/dispatch/chart/fetch', '/api/claude/dispatch/chart/clear']) {
       const r = await POST(id, url, { html: chartHtml() });
       assert.equal(r.status, 403, url);
-      assert.match(r.json.error, /只有服务器管理员/);
+      assert.match(r.json.error, /仅服务器管理员/);
     }
   }
 });

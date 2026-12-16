@@ -6,33 +6,33 @@ import { ags } from '../agentSettings.svelte.js';
 
 // —— Agent 页：头图下的状态、没认证时的指引 ——
 export const AG_AUTH_HINT = {
-  claude: () => t('在下面「订阅号池」里添加账号。'),
-  codex: () => t('在下面「Codex 账号」里登录一个 ChatGPT 账号。'),
-  agy: () => t('在运行 Bridge 的电脑上执行一次 agy 完成登录。'),
-  dimensio: () => t('在下面「API Key」里给一家厂商填 Key，或接一个自定义模型服务。'),
+  claude: () => t('请在下方「订阅账号池」中添加账号。'),
+  codex: () => t('请在下方「Codex 账号」中登录 ChatGPT 账号。'),
+  agy: () => t('请在运行 Bridge 的电脑上执行 agy 命令完成登录。'),
+  dimensio: () => t('请在下方「API Key」中填写厂商的 API Key，或添加自定义模型服务。'),
 };
 export function agStatus(a) {
   if (!a || a.local) return '';
-  if (!a.runnable) return tr(a.note) || t('这台机器上不可用');
+  if (!a.runnable) return tr(a.note) || t('此服务器上不可用');
   if (!a.switch) return tc('开关', '关闭');
-  if (!a.authed) return t('还没配认证');
+  if (!a.authed) return t('尚未配置认证');
   return a.multiUser ? t('可用') : t('可用 · 仅管理员');
 }
 // 头图下面只在不正常时写一句状态（不可用 / 已关闭），正常开着不写口号（2026-11-06 维护者：设置页小字太多）
 export function studioStatus(a) {
   if (!a) return '';
-  if (!a.runnable) return tr(a.note) || t('这台机器上不可用');
+  if (!a.runnable) return tr(a.note) || t('此服务器上不可用');
   if (!a.switch) return tc('开关', '关闭');
   return '';
 }
 
 // —— 额度与注册（多用户形态）：quota 整体替换，改一项带上其余 ——
 export const POLICY_FIELDS = [
-  { k: 'dayTurns', label: () => t('每天最多几轮'), unit: () => tc('admin', '轮') },
-  { k: 'weekTurns', label: () => t('最近 7 天最多几轮'), unit: () => tc('admin', '轮') },
-  { k: 'dayCostUsd', label: () => t('每天最多花多少'), unit: () => t('美元') },
-  { k: 'weekCostUsd', label: () => t('最近 7 天最多花多少'), unit: () => t('美元') },
-  { k: 'maxUserTurns', label: () => t('全服同时最多几轮（注册用户合计）'), unit: () => tc('admin', '轮') },
+  { k: 'dayTurns', label: () => t('单日轮次上限'), unit: () => tc('admin', '轮') },
+  { k: 'weekTurns', label: () => t('近 7 日轮次上限'), unit: () => tc('admin', '轮') },
+  { k: 'dayCostUsd', label: () => t('单日费用上限'), unit: () => t('美元') },
+  { k: 'weekCostUsd', label: () => t('近 7 日费用上限'), unit: () => t('美元') },
+  { k: 'maxUserTurns', label: () => t('注册用户总并发上限'), unit: () => tc('admin', '轮') },
 ];
 export const policyVal = (k) => (k === 'maxUserTurns' ? ags.policy?.maxUserTurns : ags.policy?.quota?.[k]) || 0;
 

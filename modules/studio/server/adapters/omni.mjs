@@ -101,7 +101,7 @@ export async function generate({
     throw new Error('Omni 生成失败：status=' + (out && out.status) + ' ' + JSON.stringify((out && out.errors) || '').slice(0, 200));
   }
   const vid = findVideo(out);
-  if (!vid) throw new Error('Omni 未返回视频（可能被安全策略拦截或只回了文本）');
+  if (!vid) throw new Error('Omni 未返回视频，可能已被安全策略拦截或仅返回了文本');
   const mime = vid.mime_type || vid.mimeType || 'video/mp4';
   if (vid.data) return { bytes: Buffer.from(vid.data, 'base64'), mime };
   // uri delivery（片子太大不内联）：dev API 带 key 头下载；Vertex 带 OAuth 令牌（https 直链照取；gs:// 换成 GCS JSON API 的下载地址）
@@ -112,6 +112,6 @@ export async function generate({
     const url = gs ? `https://storage.googleapis.com/storage/v1/b/${gs[1]}/o/${encodeURIComponent(gs[2])}?alt=media` : vid.uri;
     r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok } });
   } else r = await fetch(geminiFileUrl(vid.uri), { headers: { 'x-goog-api-key': apiKey } });
-  if (!r.ok) throw new Error('Omni 视频下载失败 HTTP ' + r.status);
+  if (!r.ok) throw new Error('Omni 视频下载失败：HTTP ' + r.status);
   return { bytes: Buffer.from(await r.arrayBuffer()), mime };
 }

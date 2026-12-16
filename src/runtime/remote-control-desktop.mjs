@@ -148,7 +148,7 @@ function startHost() {
       for (const [, pend] of h.pending) pend.fail(new Error('桌面控制宿主已退出（' + code + '）'));
       h.pending.clear();
       if (host === h) host = null;
-      if (!settled) { settled = true; reject(new Error('桌面控制宿主启动失败（退出码 ' + code + '）；确认在交互式桌面会话中运行。')); }
+      if (!settled) { settled = true; reject(new Error('桌面控制宿主启动失败（退出码 ' + code + '），请确认其运行于交互式桌面会话中。')); }
     });
     startupTimer = setTimeout(() => { if (!settled) { settled = true; try { child.kill(); } catch {} reject(new Error('桌面控制宿主启动超时')); } }, 30_000);
   });

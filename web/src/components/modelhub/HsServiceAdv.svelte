@@ -41,15 +41,15 @@
   // 每项：对谁生效、在什么协议下才有意义
   const COMPAT = $derived([
     { k: 'slimBody', name: t('精简请求'), code: '', who: ['claude'], only: '',
-      hint: t('去掉官方专属的字段（上下文管理、服务端工具、output_config 等）；第三方端点建议开着') },
-    { k: 'stripThinkingHistory', name: t('去掉历史思考块'), code: 'thinking', who: ['claude'], only: '',
-      hint: t('发给上游前删掉历史轮里的思考内容；换过模型、上游不认别家的思考块时打开') },
+      hint: t('移除官方 API 专属字段，例如上下文管理、服务端工具、output_config；建议对第三方端点开启') },
+    { k: 'stripThinkingHistory', name: t('移除历史思考块'), code: 'thinking', who: ['claude'], only: '',
+      hint: t('发送至上游前移除历史轮次中的思考内容；切换过模型且上游不接受其他服务商的思考块时开启') },
     { k: 'replayReasoning', name: t('回传推理内容'), code: 'reasoning_content', who: ['claude', 'dimensio'], only: 'openai',
-      hint: t('工具续轮把上一轮的思考原文带回去；DeepSeek、Kimi 一类思考模式下不带就 400') },
+      hint: t('在工具调用的后续请求中回传上一轮的思考原文；DeepSeek、Kimi 等模型在思考模式下缺少此内容时将返回 400') },
     { k: 'promptCaching', name: t('提示缓存'), code: 'cache_control', who: ['claude', 'dimensio'], only: 'anthropic',
-      hint: t('给请求打缓存标记，重复的前缀按缓存价计费、首字更快；不认这个字段的第三方开了可能 400') },
-    { k: 'stripBetas', name: t('去掉 beta 请求头'), code: 'anthropic-beta', who: ['claude'], only: 'anthropic',
-      hint: t('第三方多半不认官方的 beta 功能，带着会 400；连同只在 beta 下才有的字段一起去掉') },
+      hint: t('为请求添加缓存标记，重复前缀按缓存价格计费，首字响应更快；不支持该字段的第三方服务开启后可能返回 400') },
+    { k: 'stripBetas', name: t('移除 beta 请求头'), code: 'anthropic-beta', who: ['claude'], only: 'anthropic',
+      hint: t('多数第三方服务不支持官方 beta 功能，携带时将返回 400；同时移除仅在 beta 下可用的字段') },
   ]);
   // 协议用不上、也没改过的收起来；改过的照常显示（好改回来）
   const idle = (c) => !!c.only && c.only !== proto && draft.compat[c.k] === 'auto';
@@ -68,12 +68,12 @@
   const respName = (v) => (v === 'native' ? t('透传') : t('转换'));
   const respOpts = $derived([
     { value: 'auto', label: t('自动') },
-    { value: 'native', label: t('透传'), disabled: !respNative, title: respNative ? '' : t('只有 OpenAI 协议的服务能透传') },
+    { value: 'native', label: t('透传'), disabled: !respNative, title: respNative ? '' : t('仅 OpenAI 协议的服务支持透传') },
     { value: 'translate', label: t('转换') },
   ]);
   const AUTH = $derived([
     { value: 'bearer', label: 'Bearer' }, { value: 'x-api-key', label: 'x-api-key' },
-    { value: 'goog', label: 'x-goog-api-key' }, { value: 'none', label: t('不鉴权') },
+    { value: 'goog', label: 'x-goog-api-key' }, { value: 'none', label: t('无鉴权') },
   ]);
   const whoText = (list) => list.map((a) => AGENT_NAME[a] || a).join(' · ');
   // agy 的外接模型走 Claude 代理那一套改写与重试（modules/agy/server/byok/）：Claude 认的项它也认
@@ -98,7 +98,7 @@
   }
   async function onclose() {
     if (!dirty || saving) return !saving;
-    return uiConfirm(t('有改动没保存，确定放弃？'), { danger: true, okLabel: t('放弃') });
+    return uiConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
   }
   const num = (s) => { const x = String(s ?? '').trim(); if (!x) return ''; const n = Number(x); return Number.isFinite(n) ? Math.round(n) : x; };
 </script>
@@ -127,33 +127,30 @@
 {/snippet}
 
 <HsSheet bind:this={sheet} title={t('{name} 的高级设置', { name: svc.name })} sub={`${svc.host || ''} · ${PROTO_NAME[proto] || proto}`} {narrow} {onclose} {onclosed} {foot} width={680}>
-  <p class="lead">{t('对这个服务的所有模型生效。单个模型的上下文、思考写法和调用参数，在模型行的「调用配置」里改。')}</p>
-
   <section class="grp">
-    <h4 class="gt">{t('兼容')}</h4>
+    <h4 class="gt">{t('兼容性')}</h4>
     <div class="card">
       {#each compatShown as c (c.k)}
         {@const off = !!c.only && c.only !== proto}
         {#snippet seg()}<div class="segw"><HsSeg label={c.name} options={TRI} value={draft.compat[c.k]} onchange={(v) => (draft.compat[c.k] = v)} /></div>{/snippet}
-        {@render row(c.name, c.code, off ? t('只对 {p} 协议有意义，这个服务用不上', { p: PROTO_NAME[c.only] }) : c.hint, withAgy(c.who), seg,
-          draft.compat[c.k] === 'auto' ? t('自动时：{v}', { v: autoText(c.k, withAgy(c.who)) }) : '', off)}
+        {@render row(c.name, c.code, off ? t('仅适用于 {p} 协议', { p: PROTO_NAME[c.only] }) : c.hint, withAgy(c.who), seg,
+          draft.compat[c.k] === 'auto' ? t('自动：{v}', { v: autoText(c.k, withAgy(c.who)) }) : '', off)}
       {/each}
       {#if fieldShown}
         {#snippet fsel()}<select class="sel mono" bind:value={draft.field} aria-label={t('输出上限字段')}>
           {#each fieldOpts as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
         </select>{/snippet}
-        {@render row(t('输出上限字段'), '', proto !== 'openai' ? t('只对 {p} 协议有意义，这个服务用不上', { p: PROTO_NAME.openai }) : t('OpenAI 自家的推理模型只认 max_completion_tokens'),
+        {@render row(t('输出上限字段'), '', proto !== 'openai' ? t('仅适用于 {p} 协议', { p: PROTO_NAME.openai }) : t('OpenAI 官方推理模型仅支持 max_completion_tokens'),
           withAgy(['claude', 'dimensio']), fsel, '', proto !== 'openai')}
       {/if}
       {#if 'responses' in draft && hub.codexHub}
         {#snippet rseg()}<div class="segw"><HsSeg label={t('Responses 接口')} options={respOpts} value={draft.responses} onchange={(v) => (draft.responses = v)} /></div>{/snippet}
         {@render row(t('Responses 接口'), '/responses',
-          respNative ? t('透传：上游自己有 Responses 接口（OpenAI、OpenRouter）；转换：bridge 把 Codex 的请求转成 Chat Completions 再把结果转回来') : t('这个服务不是 OpenAI 协议，bridge 把 Codex 的请求转成它的接口再转回来'),
-          ['codex'], rseg, draft.responses === 'auto' ? t('自动时：{v}', { v: respName(respNative ? svc?.responsesAuto : 'translate') }) : '')}
+          '', ['codex'], rseg, draft.responses === 'auto' ? t('自动：{v}', { v: respName(respNative ? svc?.responsesAuto : 'translate') }) : '')}
       {/if}
       {#if idleN > 0}
         <button type="button" class="more" aria-expanded={showIdle} onclick={() => (showIdle = !showIdle)}>
-          <span>{showIdle ? t('收起用不上的 {n} 项', { n: idleN }) : t('另有 {n} 项只对 {p} 协议有意义，这个服务用不上', { n: idleN, p: idleProtos })}</span>
+          <span>{showIdle ? t('收起 {n} 个不适用项', { n: idleN }) : t('另有 {n} 项仅适用于 {p} 协议', { n: idleN, p: idleProtos })}</span>
           <span class="chev" class:up={showIdle} aria-hidden="true">{@html svg(G.chev, 1.8)}</span>
         </button>
       {/if}
@@ -164,24 +161,24 @@
     <h4 class="gt">{t('请求')}</h4>
     <div class="card">
       {#snippet tmo()}<div class="numf"><input type="number" min="10" max="1800" placeholder="600" value={draft.timeout} oninput={(e) => (draft.timeout = num(e.currentTarget.value))} aria-label={t('超时')} /><span class="unit">{t('秒')}</span></div>{/snippet}
-      {@render row(t('超时'), '', t('一次请求最多等多久（含流式输出的全程）；本机慢模型可以调长'), withAgy(['claude', 'dimensio']), tmo, draft.timeout === '' ? t('默认 600 秒') : '')}
+      {@render row(t('超时'), '', '', withAgy(['claude', 'dimensio']), tmo, draft.timeout === '' ? t('默认 600 秒') : '')}
       {#snippet rtr()}<div class="numf"><input type="number" min="0" max="5" placeholder="1" value={draft.retries} oninput={(e) => (draft.retries = num(e.currentTarget.value))} aria-label={t('失败重试')} /><span class="unit">{t('次')}</span></div>{/snippet}
-      {@render row(t('失败重试'), '', t('连不上、5xx、限流时 Claude 的代理原样重发几次；多把 Key 的服务另外会自动换下一把'), withAgy(['claude']), rtr, draft.retries === '' ? t('自动时：{v}', { v: 1 }) : '')}
+      {@render row(t('失败重试'), '', '', withAgy(['claude']), rtr, draft.retries === '' ? t('自动：{v}', { v: 1 }) : '')}
       {#snippet ath()}<select class="sel" bind:value={draft.authStyle} aria-label={t('鉴权方式')}>
         {#each AUTH as a (a.value)}<option value={a.value}>{a.label}</option>{/each}
       </select>{/snippet}
-      {@render row(t('鉴权方式'), '', t('Key 放在哪个请求头里发给上游'), withAgy(['claude', 'dimensio']), ath)}
+      {@render row(t('鉴权方式'), '', '', withAgy(['claude', 'dimensio']), ath)}
     </div>
   </section>
 
   <section class="grp">
     <h4 class="gt">{t('自定义请求头')}</h4>
     <div class="card hcard">
-      <p class="hint hlead">{t('每个请求都带上；鉴权头、Host 这类由 bridge 自己管，不能自定义')}</p>
+      <p class="hint hlead">{t('随每个请求发送。鉴权头、Host 等由 Bridge 管理，不可自定义。')}</p>
       {#each draft.headers as h, i (i)}
         <div class="hr">
           <input class="in mono" placeholder="X-Header" spellcheck="false" autocomplete="off" bind:value={h.name} aria-label={t('请求头名')} />
-          <input class="in mono" placeholder={t('值')} spellcheck="false" autocomplete="off" bind:value={h.value} aria-label={t('请求头的值')} />
+          <input class="in mono" placeholder={t('值')} spellcheck="false" autocomplete="off" bind:value={h.value} aria-label={t('请求头值')} />
           <button type="button" class="ib" aria-label={t('移除')} title={t('移除')} onclick={() => removeHeader(i)}>{@html svg(G.trash)}</button>
         </div>
       {/each}
@@ -192,8 +189,8 @@
 </HsSheet>
 
 <style>
-  .lead { margin: 14px 2px 0; font-size: 13px; line-height: 1.6; color: var(--st-muted); }
   .grp { margin-top: 22px; }
+  .grp:first-child { margin-top: 14px; }
   .gt { margin: 0 0 8px 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--st-muted); }
   .card { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--st-line); padding: 0 18px; }
   :global(.narrow) .card { background: var(--st-surface); box-shadow: none; border-radius: 16px; padding: 0 16px; }

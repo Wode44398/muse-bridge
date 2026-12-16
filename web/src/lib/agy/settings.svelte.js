@@ -137,14 +137,11 @@ export function settingsModeCatalog() {
   return extractModeOptions(cfgOpts, liveModes, fb.modes);
 }
 
-// 调试模式（服务端只认主机管理员，见 modules/agy/server/debug-mode.mjs）：设置页也只给管理员看，桌面与手机共用一句说明
+// 调试模式（服务端只认主机管理员，见 modules/agy/server/debug-mode.mjs）：设置页也只给管理员看
 export const agyDebugVisible = () => me.kind === 'admin';
 // 账号登录、agy 的全局 MCP 服务与插件、进程重启与 CLI 升级都是主机上那个 agy 的事：只有主机管理员能动，
 // 注册成员（用自己单独的 agy 进程）看不到这几块
 export const agyHostAdmin = () => me.kind === 'admin';
-export function agyDebugDesc() {
-  return t('让 Antigravity 批判性地使用 harness：工具报错先查是不是工具的锅，遇到冗余设计、缺的功能、不得不绕的路都记成反馈，存进服务端根目录的 harness-feedback 文件夹。用来改进 harness，开着时任务本身排第二；改动在常驻进程空闲时自动重启一次后生效');
-}
 
 export function agyThemeOptions() {
   return [
@@ -180,8 +177,8 @@ export function authMethodLabel(methodId = '') {
 
 export function daemonStateText(st) {
   if (!st) return t('未连接');
-  if (st.stoppedAfterCrashes) return t('连续异常退出（已封顶停止）');
+  if (st.stoppedAfterCrashes) return t('连续异常退出，已停止');
   if (st.running) return t('运行中');
   if (st.state === 'starting') return t('正在启动…');
-  return t('空闲待命');
+  return t('空闲');
 }

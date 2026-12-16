@@ -16,7 +16,7 @@ const DOCS = collabWs(KEY.docs, 'docs', { collab: { agents: ['claude', 'dimensio
 const TMP = ws(KEY.tmp, '临时对话', { temp: true, collab: { since: 0 } });
 const err = (status, body) => Object.assign(new Error('HTTP ' + status), { status, body });
 const COLLOQUIAL = /了|在跑|等你|搞|一下/;
-const UNC = (a) => `规划者会话状态未确认，可到 ${a} 分页查看。它在 2 分钟内写入看板时会自动归入这个目标`;
+const UNC = (a) => `规划者会话状态未确认，可到 ${a} 分页查看。该会话若在 2 分钟内写入看板，将自动归入此目标。`;
 
 test('目标：归一与校验', () => {
   assert.equal(normGoal('  把登录页\n\n  的报错  修好 '), '把登录页 的报错 修好');
@@ -86,26 +86,26 @@ test('提交状态机：合格才提交；等待中不接编辑与重复提交�
 test('新建目标失败的文案：按状态码与原文归类，写中性的话', () => {
   const cases = [
     [new TypeError('Failed to fetch'), 'claude', '无法连接服务器'],
-    [err(403, { error: '这个协作空间没让 Antigravity 参与' }), 'agy', '这个协作空间未启用 Antigravity'],
-    [err(403, { error: '「agy」对你没开' }), 'agy', '当前账号不能以 Antigravity 作为规划者'],
-    [err(409, { error: 'x' }), 'codex', '与当前设置冲突，工作组未创建'],
-    [err(501, { error: 'dimensio 还不能从这里直接开新会话' }), 'dimensio', 'dimensio 不支持从这里新建会话'],
+    [err(403, { error: '这个协作空间没让 Antigravity 参与' }), 'agy', '此协作空间未启用 Antigravity'],
+    [err(403, { error: '「agy」对你没开' }), 'agy', '当前账号无法以 Antigravity 作为规划者'],
+    [err(409, { error: 'x' }), 'codex', '创建工作组失败：与当前设置冲突'],
+    [err(501, { error: 'dimensio 还不能从这里直接开新会话' }), 'dimensio', 'dimensio 不支持在此新建会话'],
     [err(502, { error: 'Codex 没回会话 id，工作组还没建（状态：未知）：如果那个 Codex 会话其实开出来了…' }), 'codex', UNC('Codex')],
     [err(502, '<html>Bad gateway</html>'), 'claude', UNC('Claude')],
     [err(524, ''), 'agy', UNC('Antigravity')],
     [err(500, { error: '等了 90 秒还没开始（服务端可能很忙），稍后用 overview 看看（工作组还没建：如果那个…）' }), 'claude', UNC('Claude')],
     [err(504, { error: '超时（工作组还没建：…）' }), 'claude', UNC('Claude')],
-    [err(409, { error: '这个目标刚才已经在建了（工作组 grp_1），规划者会话可能晚一点才开出来…' }), 'codex', '这个目标正在创建。可到 Codex 分页查看'],
-    [err(409, { error: 'Codex 的严格模式还没做' }), 'codex', '与当前设置冲突，工作组未创建'],
-    [err(500, { error: '工作组没能保存' }), 'claude', '服务端出错，工作组未创建'],
-    [err(400, { error: '这个文件夹还没开协作：先把它设成协作空间' }), 'claude', '这个文件夹未开启协作'],
+    [err(409, { error: '这个目标刚才已经在建了（工作组 grp_1），规划者会话可能晚一点才开出来…' }), 'codex', '该目标正在创建。可到 Codex 分页查看。'],
+    [err(409, { error: 'Codex 的严格模式还没做' }), 'codex', '创建工作组失败：与当前设置冲突'],
+    [err(500, { error: '工作组没能保存' }), 'claude', '创建工作组失败：服务端异常'],
+    [err(400, { error: '这个文件夹还没开协作：先把它设成协作空间' }), 'claude', '此文件夹未开启协作'],
     [err(400, { error: 'goal 要 1–200 字' }), 'claude', '目标需为 1–200 字'],
     [err(429, { error: 'x' }), 'claude', '用量已达上限'],
-    [err(418, null), 'claude', '操作未完成（418）'],
+    [err(418, null), 'claude', '创建工作组失败（418）'],
     // 开规划者会话明确失败（服务端不再附「工作组还没建」、不锁目标）：原始的 4xx / 5xx，归普通的失败，不归「状态未确认」
     [err(400, { error: '模型名不对：claude-nope' }), 'claude', '请求无效'],
-    [err(500, { error: '同时运行的会话已达上限' }), 'codex', '服务端出错，工作组未创建'],
-    [err(504, { error: '等了 90 秒还没开始（服务端可能很忙）' }), 'claude', '服务端出错，工作组未创建'],
+    [err(500, { error: '同时运行的会话已达上限' }), 'codex', '创建工作组失败：服务端异常'],
+    [err(504, { error: '等了 90 秒还没开始（服务端可能很忙）' }), 'claude', '创建工作组失败：服务端异常'],
   ];
   for (const [e, agent, want] of cases) {
     const got = createErrorText(e, agent);
@@ -116,21 +116,21 @@ test('新建目标失败的文案：按状态码与原文归类，写中性的�
 
 test('工作组详情失败的文案：严格模式、接任、读取', () => {
   const cases = [
-    [err(409, { error: 'Codex 的严格模式还没做（本期只有 Claude 规划者能开）' }), 'strict', '', '仅 Claude 规划者支持严格模式'],
-    [err(409, { error: '项目对话的组恒为严格模式（协调者只派活），关不掉' }), 'strict', '', '项目对话的工作组始终为严格模式'],
-    [err(409, { error: '这个组眼下没有规划者：先指定接任者' }), 'strict', '', '工作组待接任，暂不能开启严格模式'],
-    [err(409, { error: 'agy:x 已经是工作组 grp_1 的组员：不能同时管这个组' }), 'handover', 'agy', '这个会话已属于另一个工作组'],
+    [err(409, { error: 'Codex 的严格模式还没做（本期只有 Claude 规划者能开）' }), 'strict', '', '仅 Claude 规划者支持此设置'],
+    [err(409, { error: '项目对话的组恒为严格模式（协调者只派活），关不掉' }), 'strict', '', '项目对话的工作组始终开启此设置'],
+    [err(409, { error: '这个组眼下没有规划者：先指定接任者' }), 'strict', '', '工作组待接任，暂无法开启此设置'],
+    [err(409, { error: 'agy:x 已经是工作组 grp_1 的组员：不能同时管这个组' }), 'handover', 'agy', '此会话已属于另一个工作组'],
     [err(409, { error: '项目对话的组不能接任：…' }), 'handover', 'claude', '项目对话的工作组不支持接任'],
-    [err(409, { error: '这个组开着严格模式，而 Codex 的严格模式还没做' }), 'handover', 'codex', '严格模式下仅 Claude 可以接任'],
-    [err(409, { error: '没能接任：内核没答应' }), 'handover', 'claude', '接任未完成'],
-    [err(400, { error: '它已经是这个组的规划者了' }), 'handover', 'claude', '这个会话已是规划者'],
+    [err(409, { error: '这个组开着严格模式，而 Codex 的严格模式还没做' }), 'handover', 'codex', '规划者只分派时仅 Claude 可接任'],
+    [err(409, { error: '没能接任：内核没答应' }), 'handover', 'claude', '接任失败'],
+    [err(400, { error: '它已经是这个组的规划者了' }), 'handover', 'claude', '此会话已是规划者'],
     [err(400, { error: '接任者要是同一个协作空间里的会话' }), 'handover', 'claude', '接任者需在同一协作空间内'],
-    [err(403, { error: '这个协作空间没让 Codex 参与' }), 'handover', 'codex', '这个协作空间未启用 Codex'],
+    [err(403, { error: '这个协作空间没让 Codex 参与' }), 'handover', 'codex', '此协作空间未启用 Codex'],
     [err(404, { error: '没有这个会话（或者它不是你的）' }), 'handover', 'claude', '会话不存在'],
     [err(404, { error: '没有工作组 grp_1' }), 'goal', '', '工作组不存在'],
     [err(503, { error: '确认不了那个会话还在不在，稍后再试' }), 'handover', 'claude', '无法确认会话状态'],
     [err(501, { error: '内核还没有改挂父子的口' }), 'handover', 'claude', '当前服务端不支持接任'],
-    [err(500, { error: '接任没完成：组记录没能保存' }), 'handover', 'claude', '接任未完成'],
+    [err(500, { error: '接任没完成：组记录没能保存' }), 'handover', 'claude', '接任失败'],
     [err(400, { error: 'goal 最多 200 字' }), 'goal', '', '目标需为 1–200 字'],
     [err(500, { error: '工作组没能保存' }), 'archive', '', '保存失败'],
     [err(500, null), 'load', '', '工作组读取失败'],
@@ -155,7 +155,7 @@ test('严格模式能不能动：只有 Claude 规划者能开；开着的总能
   assert.equal(strictState(vac).locked, true);
   assert.equal(strictState(vac).why, '工作组待接任');
   const proj = { ...g, kind: 'project', strict: true };
-  assert.deepEqual(strictState(proj), { on: true, locked: true, why: '项目对话的工作组始终为严格模式' });
+  assert.deepEqual(strictState(proj), { on: true, locked: true, why: '项目对话的工作组始终开启此设置' });
   assert.equal(canHandover(proj), false);
   assert.equal(canHandover(g), true);
 });

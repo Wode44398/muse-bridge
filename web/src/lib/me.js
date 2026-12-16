@@ -31,8 +31,8 @@ export function quotaRows(u) {
   // 按次计的（开源路线 S2-6）：设了上限才显示一行「今天 3 / 20」
   const f = u.features || {};
   for (const [k, key, label, off] of [
-    ['media', 'dayMedia', t('今天的图片、语音、音乐'), f.media === false],
-    ['video', 'dayVideo', t('今天的视频'), f.video === false],
+    ['media', 'dayMedia', t('今日图片、语音与音乐'), f.media === false],
+    ['video', 'dayVideo', t('今日视频'), f.video === false],
   ]) {
     if (off) { rows.push({ label, value: t('未开放'), hot: false }); continue; }
     if (!l[key]) continue;
@@ -57,13 +57,13 @@ export function quotaMeters(u) {
     if (i === 0) return { ...row, ratio: ratioOf(u.today, 'dayTurns', 'dayCostUsd') };
     if (i === 1) return { ...row, ratio: ratioOf(u.week, 'weekTurns', 'weekCostUsd') };
     if (row.value === t('未开放')) return { ...row, ratio: null, off: true };
-    const k = row.label === t('今天的视频') ? ['video', 'dayVideo'] : ['media', 'dayMedia'];
+    const k = row.label === t('今日视频') ? ['video', 'dayVideo'] : ['media', 'dayMedia'];
     return { ...row, ratio: l[k[1]] ? ((u.today && u.today[k[0]]) || 0) / l[k[1]] : null };
   });
 }
 
 /** 花费是怎么算的（订阅号池下不是真花出去的钱）：界面在额度旁边带这一句。 */
-export const costNote = () => t('花费按 API 价估算：大家共用订阅号池时，它反映用了多少，不是真花出去的钱。');
+export const costNote = () => t('费用按 API 价格估算；共用订阅账号池时仅反映用量，不代表实际支出。');
 
 /** 这个人有没有被设上限（没有的话界面上只说「不限」就行）。 */
 export const hasLimits = (u) => !!u && !u.unlimited && (Object.keys(u.limits || {}).length > 0 || Object.values(u.features || {}).some((v) => v === false));

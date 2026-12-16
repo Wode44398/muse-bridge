@@ -275,8 +275,8 @@ export function peerHoldsOf(key, sid) { return (holds.get(K(key, sid))?.items ||
 // base = 收回的闸（peerInbound 的值；null = 清掉 bridge 写的、回到 spawn 时的值 / CLI 默认）
 export async function resolvePeerHold(key, sid, action, base = 'hold') {
   const e = holds.get(K(key, sid));
-  if (!e || !e.items.length) return { ok: false, reason: '没有待确认的消息了' };
-  if (!e.gate) return { ok: false, reason: '这个会话的进程已经不在了，消息已作废' };
+  if (!e || !e.items.length) return { ok: false, reason: '暂无待确认的消息' };
+  if (!e.gate) return { ok: false, reason: '该会话的进程已退出，消息已作废' };
   try {
     await e.gate(action === 'accept' ? 'accept' : 'refuse');   // 放行 / 整批丢弃（CLI 立刻按新闸重判扣着的消息）
     await e.gate(base);                                         // 再收回原来的闸

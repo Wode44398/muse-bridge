@@ -45,9 +45,9 @@ test('agyUsageTone 与重置时间格式化', () => {
 
 test('路由理由、分派日志与切号 Toast 文案', () => {
   assert.equal(agyRouteStrategies().map((s) => s.value).join(','), 'smart,fill,primary');
-  assert.equal(agyWhyText('gemini_5h'), 'Gemini 5 小时额度已满');
-  assert.equal(agyWhyText('near:tp_weekly'), 'Claude / GPT 每周额度快满了');
-  assert.equal(agyWhyText('primary_back'), '首选号额度已恢复');
+  assert.equal(agyWhyText('gemini_5h'), 'Gemini 5 小时额度已用尽');
+  assert.equal(agyWhyText('near:tp_weekly'), 'Claude / GPT 每周额度即将用尽');
+  assert.equal(agyWhyText('primary_back'), '首选账号额度已恢复');
 
   const logEntry = {
     kind: 'move',
@@ -61,8 +61,8 @@ test('路由理由、分派日志与切号 Toast 文案', () => {
     reason: 'tp_5h',
   };
   assert.equal(agyRouteLogTitle(logEntry), '重构代理层');
-  assert.equal(agyRouteLogSub(logEntry, (_id, fb) => fb), 'Claude / GPT · 主号 → 备号 · Claude / GPT 5 小时额度已满');
-  assert.equal(agySwitchToastText({ toLabel: '备号', reason: 'tp_5h' }), '已自动切到「备号」（Claude / GPT 5 小时额度已满）');
+  assert.equal(agyRouteLogSub(logEntry, (_id, fb) => fb), 'Claude / GPT · 主号 → 备号 · Claude / GPT 5 小时额度已用尽');
+  assert.equal(agySwitchToastText({ toLabel: '备号', reason: 'tp_5h' }), '已自动切换到「备号」（Claude / GPT 5 小时额度已用尽）');
 });
 
 test('visibleAgyAccounts：本机未登录时隐藏空的默认本机号，未知或已有真实额度桶时保留', () => {

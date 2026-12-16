@@ -21,7 +21,7 @@ export async function refreshSessions() {
     codex.host = p?.host || codex.host;
     codex.listError = '';
   } catch (e) {
-    codex.listError = errText(e, t('无法读取线程列表'));
+    codex.listError = errText(e, t('无法读取对话列表'));
   }
   settleProject();
 }
@@ -210,7 +210,7 @@ export async function loadThread(id, { follow = true } = {}) {
     loadUsage();
     attachIfLive(id);
   } catch (e) {
-    th.error = errText(e, t('无法打开线程'));
+    th.error = errText(e, t('无法打开对话'));
   } finally {
     th.loading = false;
   }

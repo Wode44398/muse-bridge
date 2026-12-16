@@ -33,8 +33,8 @@
   const dim = S.scope !== 'claude';
   const modelName = S.modelName;
 
-  // 模型菜单里能选的：候选里有的（按规范写法对）
-  const candModels = $derived(new Set(candidates.map((c) => c.model)));
+  // 模型菜单里能选的：候选里有的 + 配了但没评分的（按规范写法对）。没评分的不参与图谱选型，但手动指定照样生效（12-15）
+  const candModels = $derived(new Set([...candidates, ...unrated].map((c) => c.model)));
   const modelFilter = (m) => candModels.has(toCanonical(m.id, primary));
   // 点开拉条面板能选的档：面板按模型菜单里的 id 取档位表，认不出 id（别名对不上现在的主列表）就没得选
   const effortList = (pid) => (pid ? effortTable(pid) : []);
@@ -55,22 +55,23 @@
     const notes = [];
     if (follow && x.overrideSkipped) {
       notes.push(x.override
-        ? t('Claude 那边指定的 {model} 在 dimensio 里用不了，先按图谱走', { model: (overrideName || modelName)(x.override.model) })
-        : t('Claude 那边指定的模型在 dimensio 里用不了，先按图谱走'));
+        ? t('Claude 策略指定的 {model} 在 dimensio 中不可用，暂按图谱选择', { model: (overrideName || modelName)(x.override.model) })
+        : t('Claude 策略指定的模型在 dimensio 中不可用，暂按图谱选择'));
     } else if (x.overrideSkipped && x.override) {
       const name = modelName(x.override.model);
       notes.push(!dim && isCustom(x.override.model) && !allowTP
-        ? t('已关闭「调用非 Claude 模型」，指定的 {model} 暂不生效，先按图谱走', { model: name })
-        : t('指定的 {model} 现在不在可选的模型里，先按图谱走', { model: name }));
+        ? t('「调用非 Claude 模型」已关闭，指定的 {model} 不生效，暂按图谱选择', { model: name })
+        : t('指定的 {model} 当前不可选，暂按图谱选择', { model: name }));
     }
-    if (x.short && x.source !== 'override') notes.push(t('没有模型够得着这条线，取了智力分最高的'));
-    if (x.pick.est) notes.push(t('这个推理强度没有评分，智力分和成本按相近的档估'));
+    if (x.short && x.source !== 'override') notes.push(t('没有模型达到本档判定线，已选用智力分最高的模型'));
+    if (x.pick.unrated) notes.push(t('此模型暂无评分，智力分与成本未知'));
+    else if (x.pick.est) notes.push(t('此推理强度暂无评分，智力分与成本按相近强度估算'));
     if (x.agentTool && !pending) {
       notes.push(t('普通子 agent：{model} · {effort}', {
         model: x.agentTool.label || modelName(x.agentTool.model), effort: effortLabel(x.agentTool.model, x.agentTool.effort, S),
       }));
     }
-    const basis = BASIS[x.pick.basis] || '';
+    const basis = x.pick.unrated ? '' : BASIS[x.pick.basis] || '';
     const ii = fmtScore(x.pick.ii), cost = fmtCost(x.pick.cost);
     return {
       ...x, meta, pid, model, effort, notes, ii, cost,
@@ -161,7 +162,7 @@
 
 <div class="dp-card tt" class:desk={shell !== 'ios'} class:ios={shell === 'ios'}>
   {#if !rows.length}
-    <p class="tt-empty">{emptyText || t('还没有性价比数据，四档暂时排不出落点')}</p>
+    <p class="tt-empty">{emptyText || t('暂无性价比数据，无法确定四档落点')}</p>
   {:else}
     <div class="tt-head" aria-hidden="true">
       <span>{t('档位')}</span>
@@ -175,7 +176,6 @@
           <span class="tt-sw" style:background={r.meta.color} aria-hidden="true"></span>
           <span class="tt-tx">
             <span class="tt-name">{r.meta.title}</span>
-            <span class="tt-use">{r.meta.use}</span>
           </span>
         </span>
 
@@ -205,7 +205,7 @@
 
         <span class="tt-src">
           {#if r.hasOverride}
-            <span class="tt-from on" class:skip={r.overrideSkipped} title={r.overrideSkipped ? t('自定义（未生效）') : undefined}>{t('自定义')}</span>
+            <span class="tt-from on" class:skip={r.overrideSkipped} title={r.overrideSkipped ? t('自定义未生效') : undefined}>{t('自定义')}</span>
             {#if canEdit}
               <button type="button" class="tt-back" aria-label={t('{tier}档回到图谱', { tier: r.meta.title })} title={t('回到图谱')} onclick={() => onoverride?.(r.key, null)}>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 6.4h6.1a3.2 3.2 0 0 1 0 6.4H6.6M3.2 6.4l2.7-2.7M3.2 6.4l2.7 2.7" /></svg>
@@ -225,7 +225,7 @@
   {/if}
 </div>
 {#if unrated.length}
-  <p class="tt-foot" title={unrated.map((u) => u.label || modelName(u.model)).join(' · ')}>{t('{n} 个已配置的模型没有评分，不参与选型', { n: unrated.length })}</p>
+  <p class="tt-foot" title={unrated.map((u) => u.label || modelName(u.model)).join(' · ')}>{t('{n} 个已配置的模型暂无评分，不参与自动选型，可手动指定。', { n: unrated.length })}</p>
 {/if}
 
 {#if dimMenu}
@@ -256,7 +256,6 @@
   .ios .tt-sw { margin-top: 6px; }
   .tt-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .tt-name { font-size: var(--dp-fs); line-height: 1.35; font-weight: 500; }
-  .tt-use { font-size: var(--dp-fs-s); line-height: 1.4; color: var(--dp-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .tt-chips { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .tt-hm { flex: 0 0 176px; padding-left: 10px; box-sizing: border-box; }
@@ -317,7 +316,6 @@
     .tt-chips { grid-area: chips; padding-left: 20px; flex-wrap: wrap; }
     .tt-src { grid-area: src; justify-content: flex-end; align-self: start; min-height: var(--dp-h); }
     .tt-notes { grid-area: notes; }
-    .tt-use { white-space: normal; }
     .tt-chip.model { flex: 0 0 auto; max-width: 100%; }
     .tt-chip.effort { flex: none; max-width: 100%; }
     .tt-chip.ro { padding-left: 0; }

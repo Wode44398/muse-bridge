@@ -158,7 +158,7 @@ test('没有平台包：从下载源拿、校验、落位数据根；换源有�
   assert.equal(st.state, 'ready', JSON.stringify(st));
   assert.equal(st.source, 'download');
   assert.equal(st.version, '9.9.1');
-  assert.deepEqual(st.attempts.map((a) => [a.host.endsWith(String(reg.address().port)), a.error && a.error.replace(/（.*）$/, '')]), [[true, '下载源上没有 Claude Code 运行组件 claude-agent-sdk-win32-x64@9.9.9'], [true, null]]);
+  assert.deepEqual(st.attempts.map((a) => [a.host.endsWith(String(reg.address().port)), a.error && a.error.replace(/（.*）$/, '')]), [[true, '下载源中未找到 Claude Code 运行组件 claude-agent-sdk-win32-x64@9.9.9'], [true, null]]);
   const p = cli.options().pathToClaudeCodeExecutable;
   assert.ok(p.startsWith(path.join(dataRoot, '.bin', 'claude-code', '9.9.1-win32-x64')));
   assert.ok(readFileSync(p).equals(bin));
@@ -183,14 +183,14 @@ test('校验不过：丢掉半截文件、报人话；发消息抛 CLAUDE_CLI_NO
   await cli.ensure({ force: true });
   const st = cli.status();
   assert.equal(st.state, 'failed');
-  assert.equal(st.error, '下载的文件校验不通过（可能不完整或被改动过），已丢弃');
+  assert.equal(st.error, '下载的文件校验失败，可能不完整或已被修改，已丢弃');
   const dir = path.join(dataRoot, '.bin', 'claude-code', '9.9.1-win32-x64');
   assert.deepEqual(existsSync(dir) ? readdirSync(dir) : [], []);
   let err;
   try { cli.options(); } catch (e) { err = e; }
   assert.equal(err.code, 'CLAUDE_CLI_NOT_READY');
-  assert.equal(err.title, 'Claude Code 运行组件还没就绪');
-  assert.equal(err.hint, '下载的文件校验不通过（可能不完整或被改动过），已丢弃。管理员可以在「设置 › Claude」里重试，或在运行 bridge 服务端的电脑上安装 Claude Code。');
+  assert.equal(err.title, 'Claude Code 运行组件尚未就绪');
+  assert.equal(err.hint, '下载的文件校验失败，可能不完整或已被修改，已丢弃。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务端的电脑上安装 Claude Code。');
 });
 
 test('下载停住：超时换源 / 报「下载停住了」；下载中的状态带进度', async () => {
@@ -205,9 +205,9 @@ test('下载停住：超时换源 / 报「下载停住了」；下载中的状�
   assert.equal(mid.state, 'downloading');
   // 这个假源不给 Content-Length（分块传输）→ 进度退回按解开的字节算
   assert.ok(mid.progress.done > 0 && mid.progress.total === bin.length && mid.progress.packed === false);
-  assert.match(notReadyError(mid).hint, /^已下载 \d+%（\d+ \/ 0 MB），完成后再发一次即可。$/);
+  assert.match(notReadyError(mid).hint, /^已下载 \d+%（\d+ \/ 0 MB），完成后请重新发送。$/);
   await job;
-  assert.match(cli.status().error, /^下载停住了：60 秒没有收到新数据（127\.0\.0\.1:\d+）$/);
+  assert.match(cli.status().error, /^下载停滞：60 秒未收到新数据（127\.0\.0\.1:\d+）$/);
 });
 
 test('下载不成：退而用本机任意版本（标明不一致）；关了自动下载又什么都没有 → missing', async () => {
@@ -220,14 +220,14 @@ test('下载不成：退而用本机任意版本（标明不一致）；关了�
   assert.equal(st.state, 'ready');
   assert.equal(st.source, 'local-mismatch');
   assert.equal(st.version, '9.0.5');
-  assert.match(st.error, /^下载源上没有/);
+  assert.match(st.error, /^下载源中未找到/);
   assert.deepEqual(cli.options(), { pathToClaudeCodeExecutable: local });
 
   const off = createClaudeCli(base(path.join(root, 'd5'), sdk, { env: { BRIDGE_CLAUDE_CLI_DOWNLOAD: '0' }, fetch: () => { throw new Error('不该联网'); } }));
   await off.init();
   assert.equal(off.status().state, 'missing');
   assert.equal(off.status().download, false);
-  assert.throws(() => off.options(), (e) => e.hint === '需要 Claude Code 9.9.1：管理员可以在运行 bridge 服务端的电脑上安装它，或在服务端 config.json 里用 claudeCliPath 指定位置。');
+  assert.throws(() => off.options(), (e) => e.hint === '需要 Claude Code 9.9.1：管理员可在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。');
 });
 
 test('显式指定（claudeCliPath）优先；本机已装的同版本排在下载之前', async () => {
@@ -278,7 +278,7 @@ test('按速度换源：进度按压缩包算；太慢就换下一个；后面�
   await job;
   let st = a.status();
   assert.deepEqual([st.state, st.source], ['ready', 'download'], JSON.stringify(st));
-  assert.deepEqual(st.attempts.map(norm), ['下载太慢（约 N KB/s，H），已换下一个下载源', null]);
+  assert.deepEqual(st.attempts.map(norm), ['下载速度过慢（约 N KB/s，H），已切换到下一个下载源', null]);
   assert.equal(hits.slowA, 1);
 
   // ② 两个慢源、最后一个不通：回到两个慢源里较快的那个（这回不嫌慢，下完为止）
@@ -287,8 +287,8 @@ test('按速度换源：进度按压缩包算；太慢就换下一个；后面�
   st = b.status();
   assert.deepEqual([st.state, st.source], ['ready', 'download'], JSON.stringify(st));
   assert.deepEqual(st.attempts.map(norm), [
-    '下载太慢（约 N KB/s，H），已换下一个下载源', '下载太慢（约 N KB/s，H），已换下一个下载源',
-    '下载源上没有 Claude Code 运行组件 claude-agent-sdk-win32-x64@9.9.9（H）', null,
+    '下载速度过慢（约 N KB/s，H），已切换到下一个下载源', '下载速度过慢（约 N KB/s，H），已切换到下一个下载源',
+    '下载源中未找到 Claude Code 运行组件 claude-agent-sdk-win32-x64@9.9.9（H）', null,
   ]);
   assert.deepEqual([hits.slowC, hits.slowD], [1, 2]);
   assert.ok(readFileSync(b.options().pathToClaudeCodeExecutable).equals(bin));
@@ -297,7 +297,7 @@ test('按速度换源：进度按压缩包算；太慢就换下一个；后面�
 test('错误卡片：classifyError 认 CLAUDE_CLI_NOT_READY 与 SDK 自己的「找不到二进制」', async () => {
   const { classifyError } = await import('./status.mjs');
   const e = notReadyError({ state: 'downloading', progress: { done: 50 * 1048576, total: 200 * 1048576 } });
-  assert.deepEqual(classifyError(e), { kind: 'engine', title: 'Claude Code 运行组件还在下载', hint: '已下载 25%（50 / 200 MB），完成后再发一次即可。' });
+  assert.deepEqual(classifyError(e), { kind: 'engine', title: 'Claude Code 运行组件正在下载', hint: '已下载 25%（50 / 200 MB），完成后请重新发送。' });
   const sdkErr = new Error('Native CLI binary for win32-x64 not found. Reinstall @anthropic-ai/claude-agent-sdk without --omit=optional, or set options.pathToClaudeCodeExecutable.');
   assert.equal(classifyError(sdkErr).kind, 'engine');
 });

@@ -54,7 +54,7 @@ export function handoffToClaude(text, { send = false } = {}) {
 }
 
 async function run(body, send) {
-  if (!screenOn('claude')) { showToast(t('这个分页没有对你开放'), 'err'); return; }
+  if (!screenOn('claude')) { showToast(t('此分页未向你开放'), 'err'); return; }
   // 没登录：去 Claude 页也只是一张登录卡，直接把登录卡拉出来（同 pluginApps.openApp 的口径）
   if (me.kind === 'none') { ui.loginOpen = true; return; }
   await gotoScreen('claude');

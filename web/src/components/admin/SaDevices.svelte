@@ -44,8 +44,8 @@
     const id = String(o).replace(/^u:/, '');
     return sa.users.find((u) => (u.id || u.name) === id)?.name || id;
   };
-  const KIND = { desktop: t('桌面客户端'), legacy: t('老客户端') };
-  const TIER = { control: t('可操作'), observe: t('只看'), off: tc('开关', '关') };
+  const KIND = { desktop: t('桌面客户端'), legacy: t('旧版客户端') };
+  const TIER = { control: t('可操作'), observe: t('仅查看'), off: tc('开关', '关闭') };
 
   // 版本比较：2026.09.19.1039 逐段按数字
   function cmpVer(a, b) {
@@ -57,7 +57,7 @@
     const v = d.client?.version;
     if (!v) return { cls: 'gray', tx: t('版本未上报') };
     if (!release) return { cls: 'gray', tx: 'v' + v };
-    return cmpVer(v, release.version) >= 0 ? { cls: 'green', tx: t('v{v} · 最新', { v }) } : { cls: 'amber', tx: t('v{v} · 落后', { v }) };
+    return cmpVer(v, release.version) >= 0 ? { cls: 'green', tx: t('v{v} · 最新', { v }) } : { cls: 'amber', tx: t('v{v} · 可更新', { v }) };
   }
   const canSee = (d) => d.online && ((d.client?.caps || []).includes('desktop') || d.client?.tier === 'control' || d.client?.tier === 'observe');
 
@@ -80,27 +80,27 @@
   const act = (id, action, extra = {}) => api.post('/api/devices/action', { id, action, ...extra });
   async function doRename() {
     const { id, name } = renameOf || {};
-    if (!name?.trim()) { saToast(t('名字不能为空'), true); return; }
-    try { await act(id, 'rename', { name: name.trim() }); renameOf = null; saToast(t('已改名')); loadDevs(); }
+    if (!name?.trim()) { saToast(t('名称不能为空'), true); return; }
+    try { await act(id, 'rename', { name: name.trim() }); renameOf = null; saToast(t('已重命名')); loadDevs(); }
     catch (e) { saToast(err(e), true); }
   }
   async function revoke(d) {
-    if (!(await saConfirm(t('吊销「{name}」？', { name: d.name }), t('它的设备令牌立即作废，设备通道当场断开；要再连只能在那台电脑的桌面客户端上重新登录。'), { yes: t('吊销'), danger: true }))) return;
+    if (!(await saConfirm(t('吊销「{name}」？', { name: d.name }), t('其设备令牌将立即失效，设备通道随即断开。如需重新连接，只能在该电脑的桌面客户端上重新登录。'), { yes: t('吊销'), danger: true }))) return;
     try { await act(d.id, 'revoke'); saToast(t('已吊销 {name}', { name: d.name })); loadDevs(); }
     catch (e) { saToast(err(e), true); }
   }
   async function remove(d) {
-    if (!(await saConfirm(t('删除「{name}」的记录？', { name: d.name }), t('只删设备表里这一行（它早已被吊销），连带删掉它的端口转发；审计日志保留。'), { yes: t('删除'), danger: true }))) return;
+    if (!(await saConfirm(t('删除「{name}」的记录？', { name: d.name }), t('仅从设备列表中删除此条已吊销的记录及其端口转发，审计日志将保留。'), { yes: t('删除'), danger: true }))) return;
     try { await act(d.id, 'delete'); if (openId === d.id) openId = ''; saToast(t('已删除')); loadDevs(); }
     catch (e) { saToast(err(e), true); }
   }
   async function kick(d) {
-    try { await act(d.id, 'kick'); saToast(t('已断开，客户端会自动重连')); setTimeout(loadDevs, 1200); }
+    try { await act(d.id, 'kick'); saToast(t('已断开，客户端将自动重新连接')); setTimeout(loadDevs, 1200); }
     catch (e) { saToast(err(e), true); }
   }
   async function probe(d, what) {
     // S1-5：托管着本机服务端的那台会等所有对话跑完再装、装完自动回来；它用临时地址时客户端直接拒绝（地址一变远程就连不回来）
-    if (what === 'update' && !(await saConfirm(t('远程更新「{name}」？', { name: d.name }), t('客户端会下载 v{version} 并静默安装，装完自动重新上线（控制通道断开约一两分钟）。如果这台电脑托管着服务端，会等所有对话跑完再装；它用的是临时地址时会拒绝远程更新。', { version: release?.version }), { yes: t('开始更新') }))) return;
+    if (what === 'update' && !(await saConfirm(t('远程更新「{name}」？', { name: d.name }), t('客户端将下载 v{version} 并静默安装，完成后自动重新上线，控制通道将断开约 1–2 分钟。如果该电脑托管服务端，将在所有对话完成后再安装；使用临时地址时不支持远程更新。', { version: release?.version }), { yes: t('开始更新') }))) return;
     patchDetail(d.id, { busy: what });
     try {
       const r = await api.post('/api/devices/probe', { id: d.id, what });
@@ -109,7 +109,7 @@
       if (what === 'update') {
         const u = r.result || {};
         saToast(u.status === 'latest' ? t('已是最新（v{v}）', { v: u.current })
-          : u.status === 'downloading' ? (u.idle ? t('已下达：v{from} → v{to}，下载完等对话都跑完再装，装完服务端自动回来', { from: u.current, to: u.latest }) : t('已下达：v{from} → v{to}，客户端下载完会自动重启', { from: u.current, to: u.latest }))
+          : u.status === 'downloading' ? (u.idle ? t('已发送更新：v{from} 升级至 v{to}。下载后将等待所有对话完成再安装，服务端随后自动恢复。', { from: u.current, to: u.latest }) : t('已发送更新：v{from} 升级至 v{to}。下载完成后客户端将自动重启。', { from: u.current, to: u.latest }))
           : tr(u.reason || u.status || ''), u.status === 'refused');
       }
     } catch (e) { saToast(err(e), true); }
@@ -137,11 +137,11 @@
   const nameOf = (id) => devices.find((d) => d.id === id)?.name || id || '';
   const EV = {
     attach: t('设备通道上线'), detach: t('设备通道下线'), op: t('操作'), term_open: t('打开终端'),
-    forward_create: t('建端口转发'), forward_remove: t('删端口转发'), register: t('登记设备'),
-    pair_mint: t('生成配对码'), pair_ok: t('配对成功'), pair_reject: t('配对码错误'), pair_locked: t('配对被锁（尝试过多）'),
+    forward_create: t('创建端口转发'), forward_remove: t('删除端口转发'), register: t('登记设备'),
+    pair_mint: t('生成配对码'), pair_ok: t('配对成功'), pair_reject: t('配对码错误'), pair_locked: t('配对已锁定（尝试次数过多）'),
     client_update_check: tc('admin', '检查更新'), client_update_download: tc('admin', '下载更新包'),
     control_unauth: t('主机密钥无效'), unauthorized: t('未授权访问'), host_secret_rotate: t('轮换主机密钥'),
-    device_rename: t('改名'), device_revoke: t('吊销'), device_delete: t('删除设备'), device_kick: t('断开通道'), device_stop: t('急停'),
+    device_rename: t('重命名'), device_revoke: t('吊销'), device_delete: t('删除设备'), device_kick: t('断开通道'), device_stop: t('急停'),
   };
   function evDetail(e) {
     switch (e.ev) {
@@ -172,14 +172,14 @@
     importBusy = true;
     try {
       const r = await api.post('/api/devices/import-relay', { path: importPath.trim() });
-      saToast(t('已并入 {a} 台，跳过 {b} 台（已存在或缺令牌哈希）', { a: r.added, b: r.skipped }));
+      saToast(t('已并入 {a} 台，跳过 {b} 台（已存在或缺少令牌哈希）', { a: r.added, b: r.skipped }));
       importPath = '';
       loadDevs();
     } catch (e) { saToast(err(e), true); }
     importBusy = false;
   }
   async function rotateSecret() {
-    if (!(await saConfirm(t('轮换主机密钥？'), t('生成新的 remotePcSecret，旧的立即失效。设备不受影响（它们用各自的设备令牌）；同机工具 rc.mjs 下次调用自动读新的，Codex / dimensio 要重启后才拿到新密钥。'), { yes: t('轮换') }))) return;
+    if (!(await saConfirm(t('轮换主机密钥？'), t('生成新的 remotePcSecret，旧密钥立即失效。设备使用各自的设备令牌，不受影响；同机工具 rc.mjs 下次调用时自动读取新密钥，Codex 与 dimensio 需重启后生效。'), { yes: t('轮换') }))) return;
     try { const r = await api.post('/api/devices/rotate-host-secret', {}); saToast(t('已轮换 · {time}', { time: new Date(r.rotatedAt).toLocaleTimeString(loc()) })); }
     catch (e) { saToast(err(e), true); }
   }
@@ -193,33 +193,33 @@
   <div class="sa-card"><div class="sa-empty">{t('正在读取设备…')}</div></div>
 {:else if R.error}
   <div class="sa-card">
-    <div class="sa-card-h"><span class="sa-dot bad"></span>{t('读不到设备表')}</div>
+    <div class="sa-card-h"><span class="sa-dot bad"></span>{t('无法读取设备列表')}</div>
     <div class="sa-rows"><div class="sa-row"><span class="sa-row-tx">{tr(R.error)}</span></div></div>
     <div style="height:10px"></div>
   </div>
 {:else}
   {#if R.enabled === false}
-    <div class="sa-err" style="margin-bottom:12px">{t('这台 bridge 关闭了设备通道（config.json devices=false）：设备连不上，Claude 也拿不到设备工具。')}</div>
+    <div class="sa-err" style="margin-bottom:12px">{t('此服务器已关闭设备通道（config.json 中 devices=false）：设备无法连接，Claude 也无法使用设备工具。')}</div>
   {/if}
   <!-- 概况 -->
   <div class="stats">
     <div class="sa-card sa-stat"><div class="k">{t('设备')}</div><div class="v">{active.length}</div><div class="x">{t('{n} 台在线', { n: onlineN })}{revoked.length ? ' · ' + t('{n} 台已吊销', { n: revoked.length }) : ''}</div></div>
-    <div class="sa-card sa-stat"><div class="k">{t('客户端最新版')}</div><div class="v sm sa-trunc">{release ? release.version : t('未发布')}</div><div class="x">{release ? mb(release.size) + ' · ' + (release.mirrors?.length ? t('有 OSS 镜像') : t('仅本服务器下载')) : t('发版目录里没有 latest.json（config.clientDist，默认数据根下 client-dist）')}</div></div>
-    <div class="sa-card sa-stat"><div class="k">{t('服务器地址')}</div><div class="v sm sa-trunc">{R.origin || '—'}</div><div class="x">{t('设备都连这里')}</div></div>
+    <div class="sa-card sa-stat"><div class="k">{t('客户端最新版本')}</div><div class="v sm sa-trunc">{release ? release.version : t('未发布')}</div><div class="x">{release ? mb(release.size) + ' · ' + (release.mirrors?.length ? t('已配置 OSS 镜像') : t('仅本服务器下载')) : t('发布目录中未找到 latest.json。目录由 config.clientDist 指定，默认为数据根目录下的 client-dist。')}</div></div>
+    <div class="sa-card sa-stat"><div class="k">{t('服务器地址')}</div><div class="v sm sa-trunc">{R.origin || '—'}</div></div>
   </div>
 
   <div class="sa-card">
     <div class="sa-card-h">{t('迁移与安全')}</div>
     <div class="sa-rows">
       <div class="sa-row">
-        <span class="sa-row-tx">{t('并入老中继的设备')}<small>{t('老中继的 devices.json（client\\host\\devices.json）里配对过的被控端原样并进来，令牌照用、不用重配')}</small></span>
+        <span class="sa-row-tx">{t('导入旧中继的设备')}<small>{t('从旧中继的 devices.json（client\\host\\devices.json）导入已配对的设备。令牌保持有效，无需重新配对。')}</small></span>
       </div>
       <div class="sa-row">
-        <input class="sa-in slim" style="max-width:none;flex:1" bind:value={importPath} placeholder={t('devices.json 的完整路径（服务器上）')} onkeydown={(e) => e.key === 'Enter' && importRelay()} />
-        <button class="sa-btn sm pri" onclick={importRelay} disabled={importBusy || !importPath.trim()}>{importBusy ? t('处理中…') : t('并入')}</button>
+        <input class="sa-in slim" style="max-width:none;flex:1" bind:value={importPath} placeholder={t('服务器上 devices.json 的完整路径')} onkeydown={(e) => e.key === 'Enter' && importRelay()} />
+        <button class="sa-btn sm pri" onclick={importRelay} disabled={importBusy || !importPath.trim()}>{importBusy ? t('处理中…') : t('导入')}</button>
       </div>
       <div class="sa-row">
-        <span class="sa-row-tx">{t('主机密钥')}<small>{t('同机工具（rc.mjs、Codex、dimensio）操作设备时出示的密钥，存在 config.json 的 remotePcSecret；怀疑外泄就轮换')}</small></span>
+        <span class="sa-row-tx">{t('主机密钥')}<small>{t('服务器上的工具（rc.mjs、Codex、dimensio）操作设备时使用的密钥，保存在 config.json 的 remotePcSecret 中。如怀疑泄露，请轮换。')}</small></span>
         <button class="sa-btn sm" onclick={rotateSecret}>{t('轮换')}</button>
       </div>
     </div>
@@ -235,7 +235,7 @@
       {/if}
     </div>
     {#if !shown.length}
-      <div class="sa-empty">{t('还没有设备——在电脑上装桌面客户端并登录')}</div>
+      <div class="sa-empty">{t('暂无设备。请在电脑上安装桌面客户端并登录。')}</div>
     {:else}
       <div class="dlist">
         {#each shown as d (d.id)}
@@ -260,7 +260,7 @@
                 {#if d.revoked}{t('已吊销')}
                 {:else if d.online}{t('{ago}上线', { ago: ago(d.since) })}
                 {:else if d.lastOnlineAt}{t('最后在线 {ago}', { ago: ago(d.lastOfflineAt || d.lastOnlineAt) })}
-                {:else}{t('从未连上')}{/if}
+                {:else}{t('从未连接')}{/if}
               </span>
               <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
             </button>
@@ -268,11 +268,11 @@
             {#if openId === d.id}
               <div class="dev-body">
                 <div class="kv">
-                  <span>{t('主人')}</span><b>{ownerName(d.owner)}</b>
-                  <span>{t('登记于')}</span><b>{d.createdAt ? new Date(d.createdAt).toLocaleString(loc()) : '—'}</b>
+                  <span>{t('所有者')}</span><b>{ownerName(d.owner)}</b>
+                  <span>{t('登记时间')}</span><b>{d.createdAt ? new Date(d.createdAt).toLocaleString(loc()) : '—'}</b>
                   <span>{t('最后请求')}</span><b>{d.lastSeenAt ? t('{time}（{ago}）', { time: new Date(d.lastSeenAt).toLocaleString(loc()), ago: ago(d.lastSeenAt) }) : t('从未')}</b>
                   <span>{t('设备通道')}</span><b>{d.online ? t('在线（{ago}接入）', { ago: ago(d.since) }) : d.lastOfflineAt ? t('离线（{ago}断开）', { ago: ago(d.lastOfflineAt) }) : d.lastOnlineAt ? t('离线') : t('从未接入')}{d.inflight ? ' · ' + t('{n} 个操作进行中', { n: d.inflight }) : ''}</b>
-                  <span>{t('客户端')}</span><b>{d.client?.version ? 'v' + d.client.version : t('未上报')}{release && d.client?.version && cmpVer(d.client.version, release.version) < 0 ? t(' → 可更新到 v{v}', { v: release.version }) : ''}</b>
+                  <span>{t('客户端')}</span><b>{d.client?.version ? 'v' + d.client.version : t('未上报')}{release && d.client?.version && cmpVer(d.client.version, release.version) < 0 ? t('· 可更新至 v{v}', { v: release.version }) : ''}</b>
                   {#if d.client?.os}<span>{t('系统')}</span><b>{d.client.os}{d.client.user ? ' · ' + t('用户 {user}', { user: d.client.user }) : ''}</b>{/if}
                   {#if d.client?.caps?.length}<span>{t('能力')}</span><b class="sa-mono">{d.client.caps.join(' · ')}</b>{/if}
                   {#if d.lastOp}<span>{t('最近操作')}</span><b>{d.lastOp} · {ago(d.lastOpAt)}</b>{/if}
@@ -280,16 +280,16 @@
 
                 {#if !d.revoked}
                   <div class="acts-row">
-                    <button class="sa-btn sm" onclick={() => probe(d, 'sysinfo')} disabled={!d.online || !!dt.busy}>{dt.busy === 'sysinfo' ? t('读取中…') : t('系统信息')}</button>
-                    <button class="sa-btn sm" onclick={() => probe(d, 'screenshot')} disabled={!canSee(d) || !!dt.busy} title={canSee(d) ? '' : t('设备离线，或对方把档位设成了关闭')}>{dt.busy === 'screenshot' ? t('截屏中…') : t('查看屏幕')}</button>
-                    <button class="sa-btn sm pri" onclick={() => probe(d, 'update')} disabled={!d.online || !d.client?.update || !release || !!dt.busy || (d.client?.version && cmpVer(d.client.version, release.version) >= 0)} title={d.client?.update ? '' : t('这台不支持远程更新（客户端太老）')}>{dt.busy === 'update' ? t('下达中…') : t('远程更新')}</button>
+                    <button class="sa-btn sm" onclick={() => probe(d, 'sysinfo')} disabled={!d.online || !!dt.busy}>{dt.busy === 'sysinfo' ? t('正在读取…') : t('系统信息')}</button>
+                    <button class="sa-btn sm" onclick={() => probe(d, 'screenshot')} disabled={!canSee(d) || !!dt.busy} title={canSee(d) ? '' : t('设备离线，或档位已设为「关闭」')}>{dt.busy === 'screenshot' ? t('正在截屏…') : t('查看屏幕')}</button>
+                    <button class="sa-btn sm pri" onclick={() => probe(d, 'update')} disabled={!d.online || !d.client?.update || !release || !!dt.busy || (d.client?.version && cmpVer(d.client.version, release.version) >= 0)} title={d.client?.update ? '' : t('客户端版本过低，不支持远程更新')}>{dt.busy === 'update' ? t('正在发送…') : t('远程更新')}</button>
                     <button class="sa-btn sm ghost" onclick={() => kick(d)} disabled={!d.online}>{t('断开通道')}</button>
                     <span class="sa-sp"></span>
-                    <button class="sa-btn sm" onclick={() => { renameOf = { id: d.id, name: d.name }; }}>{t('改名')}</button>
+                    <button class="sa-btn sm" onclick={() => { renameOf = { id: d.id, name: d.name }; }}>{t('重命名')}</button>
                     <button class="sa-btn sm dgr" onclick={() => revoke(d)}>{t('吊销')}</button>
                   </div>
                   {#if !d.online}
-                    <div class="hint">{t('设备通道离线：桌面客户端没在运行，或那台电脑把档位设成了「关闭」。')}</div>
+                    <div class="hint">{t('设备通道离线：桌面客户端未运行，或该电脑的档位已设为「关闭」。')}</div>
                   {/if}
                 {:else}
                   <div class="acts-row"><span class="sa-sp"></span><button class="sa-btn sm dgr" onclick={() => remove(d)}>{t('删除记录')}</button></div>
@@ -299,16 +299,16 @@
                   {@const s = dt.sysinfo}
                   <div class="kv sys">
                     <span>{t('主机名')}</span><b>{s.hostname}{s.user ? ' · ' + s.user : ''}</b>
-                    <span>{t('系统')}</span><b>{s.os || s.platform} {s.arch}{s.cpus ? ' · ' + t('{n} 核', { n: s.cpus }) : ''}{s.memTotal ? ' · ' + t('内存 {free} / {total} GB 空闲', { free: (s.memFree / 1073741824).toFixed(1), total: (s.memTotal / 1073741824).toFixed(1) }) : ''}</b>
-                    {#if s.uptimeSec}<span>{t('开机')}</span><b>{t('{n} 小时', { n: Math.round(s.uptimeSec / 3600) })}</b>{/if}
+                    <span>{t('系统')}</span><b>{s.os || s.platform} {s.arch}{s.cpus ? ' · ' + t('{n} 核', { n: s.cpus }) : ''}{s.memTotal ? ' · ' + t('内存空闲 {free} / {total} GB', { free: (s.memFree / 1073741824).toFixed(1), total: (s.memTotal / 1073741824).toFixed(1) }) : ''}</b>
+                    {#if s.uptimeSec}<span>{t('运行时长')}</span><b>{t('{n} 小时', { n: Math.round(s.uptimeSec / 3600) })}</b>{/if}
                     {#if s.home}<span>{t('主目录')}</span><b class="sa-mono">{s.home}</b>{/if}
-                    {#if s.terminals != null}<span>{t('终端')}</span><b>{t('{n} 个开着', { n: s.terminals })}</b>{/if}
+                    {#if s.terminals != null}<span>{t('终端')}</span><b>{t('{n} 个已打开', { n: s.terminals })}</b>{/if}
                   </div>
                 {/if}
                 {#if dt.shot}
                   <button class="shot" onclick={() => patchDetail(d.id, { shot: null })} title={t('点击收起')}>
                     <img alt={t('远程屏幕')} src={'data:' + (dt.shot.mimeType || 'image/jpeg') + ';base64,' + dt.shot.image} />
-                    <span class="sa-mono sa-dim">{dt.shot.fw || dt.shot.w}×{dt.shot.fh || dt.shot.h} · {t('点击收起')}</span>
+                    <span class="sa-mono sa-dim">{dt.shot.fw || dt.shot.w}×{dt.shot.fh || dt.shot.h}</span>
                   </button>
                 {/if}
 
@@ -320,7 +320,7 @@
                     {/each}
                   </div>
                 {:else}
-                  <div class="sa-dim" style="font-size:12.5px;padding:4px 0 2px">{dt.audit ? t('没有记录') : t('读取中…')}</div>
+                  <div class="sa-dim" style="font-size:12.5px;padding:4px 0 2px">{dt.audit ? t('暂无记录') : t('正在读取…')}</div>
                 {/if}
               </div>
             {/if}
@@ -335,7 +335,7 @@
   <div class="sa-card" style="margin-top:12px">
     <div class="sa-card-h">{t('设备记录')}<span class="sa-sp"></span>
       <div class="sa-chips">
-        {#each [['ops', t('操作')], ['conn', t('上下线')], ['security', t('安全')], ['update', t('更新')], ['', t('全部')]] as [k, l] (k)}
+        {#each [['ops', t('操作')], ['conn', t('在线状态')], ['security', t('安全')], ['update', t('更新')], ['', t('全部')]] as [k, l] (k)}
           <button class="sa-chip-btn" class:on={auditKind === k} onclick={() => { auditKind = k; }}>{l}</button>
         {/each}
       </div>
@@ -352,7 +352,7 @@
         {/each}
       </div>
     {:else}
-      <div class="sa-empty small">{t('没有记录')}</div>
+      <div class="sa-empty small">{t('暂无记录')}</div>
     {/if}
     <div style="height:8px"></div>
   </div>
@@ -361,7 +361,7 @@
 {#if renameOf}
   <button class="sa-mask" aria-label={t('取消')} onclick={() => { renameOf = null; }}></button>
   <div class="sa-modal">
-    <h3>{t('设备改名')}</h3>
+    <h3>{t('重命名设备')}</h3>
     <input class="sa-in" bind:value={renameOf.name} maxlength="60" onkeydown={(e) => e.key === 'Enter' && doRename()} />
     <div class="acts">
       <button class="sa-btn" onclick={() => { renameOf = null; }}>{t('取消')}</button>

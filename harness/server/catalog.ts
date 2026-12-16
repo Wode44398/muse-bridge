@@ -133,7 +133,7 @@ export const CATALOG: ProviderSpec[] = [
       // 三条 API 约束适配器都要守（见 providers/anthropic.ts）：不能关思考、不能强制 tool_choice（本适配器从不发）、
       // 前缀检查对所有账号强制——改过历史 / system / tools 后回放旧思考块会 400，适配器用 drop_block 兜底。
       // 需要 30 天数据保留（ZDR 组织直接 400）。
-      { id: "claude-fable-5-2", label: "Fable 5.2", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, fast: true, note: "最强 · 长程 agent" },
+      { id: "claude-fable-5-2", label: "Fable 5.2", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, fast: true, note: "最强 · 长时 agent 任务" },
       // R1（#1）：ctx / maxOut 取自官方模型页（platform.claude.com/docs/en/models/*，2026-09-23 核对）：
       // 5 个 Opus/Sonnet 都是 1M 上下文、同步 Messages API 最多 128K 输出；Haiku 4.5 是 200K / 64K。
       // 以前适配器不读目录，一律 200k / 8192——Opus 5.5 一轮最多写 8192 token 就被截断。
@@ -150,7 +150,7 @@ export const CATALOG: ProviderSpec[] = [
       { id: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "均衡 · 新一代 Sonnet" },
       // fast 已弃用、2026-11-30 移除（之后带 speed 直接报错）：不再标 fast
       { id: "claude-opus-4-8", label: "Opus 4.8", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "旗舰 · 自适应思考" },
-      { id: "claude-opus-4-7", label: "Opus 4.7", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "长程 agent · 高清视觉" },
+      { id: "claude-opus-4-7", label: "Opus 4.7", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "长时 agent 任务 · 高分辨率视觉" },
       { id: "claude-sonnet-4-6", label: "Sonnet 4.6", efforts: ["low", "medium", "high", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "均衡" },
       // Haiku 5.5（2026-10-07）：$0.10/$0.50（prompt 超 10 万 token 起 $0.50/$2.50），1M 上下文（裸 id）、128k 输出，
       // adaptive thinking 不可关（适配器走 adaptive 分支，「关」档落成 effort low）；effort 五档、API 默认 medium。
@@ -167,9 +167,9 @@ export const CATALOG: ProviderSpec[] = [
       // maxOut 实测自 api.deepseek.com：两个型号的服务端硬上限都是 393216
       // （393217 即报 "valid range of max_tokens is [1, 393216]"）。session.ts
       // 的 budget 天花板仍会把实际请求夹到 65536——这里只记录真实能力。
-      { id: "deepseek-flash", label: "V4.1 Flash", efforts: ["off", "low", "high", "max"], image: true, ctx: 1_000_000, maxOut: 393_216, note: "V4.1 · 原生视觉 · 1M ctx" },
+      { id: "deepseek-flash", label: "V4.1 Flash", efforts: ["off", "low", "high", "max"], image: true, ctx: 1_000_000, maxOut: 393_216, note: "V4.1 · 原生视觉 · 1M 上下文" },
       // V4 Pro 是现役型号（官方型号页单独计价；/models 报 low / high / max 三档，2026-11-13 实测 low 档真的变短）
-      { id: "deepseek-v4-pro", label: "V4 Pro", efforts: ["off", "low", "high", "max"], image: false, ctx: 1_000_000, maxOut: 393_216, note: "V4 Pro · 纯文本 · 1M ctx" },
+      { id: "deepseek-v4-pro", label: "V4 Pro", efforts: ["off", "low", "high", "max"], image: false, ctx: 1_000_000, maxOut: 393_216, note: "V4 Pro · 纯文本 · 1M 上下文" },
     ],
   },
   {
@@ -183,16 +183,16 @@ export const CATALOG: ProviderSpec[] = [
       // 以前的默认 high 是 thinking_budget 32k 的成本闸，xhigh 不封顶，换档不能悄悄放大账单。
       // Qwen4 Max（2026-11-17 起能调，/models 还没列出）：reasoning_effort 五档 + enable_thinking 关；看图实测可以（视频没测，先不报）；
       // 输入上限 991808（超长输入的报文），输出上限端点不校验，先按 3.8 的 131072
-      { id: "qwen4-max", label: "Qwen4 Max", efforts: ["off", "low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", image: true, ctx: 1_000_000, maxOut: 131_072, note: "Qwen4 旗舰 · 看图 · 1M ctx" },
-      { id: "qwen3.8-max", label: "Qwen3.8 Max", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "medium", image: true, video: true, ctx: 1_000_000, maxOut: 131_072, note: "旗舰 2.4T · 图/视频 · 1M ctx" },
-      { id: "qwen3.8-flash", label: "Qwen3.8 Flash", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "medium", image: true, video: true, ctx: 1_000_000, maxOut: 131_072, note: "多模态快模 · 1M ctx" },
+      { id: "qwen4-max", label: "Qwen4 Max", efforts: ["off", "low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", image: true, ctx: 1_000_000, maxOut: 131_072, note: "Qwen4 旗舰 · 图片 · 1M 上下文" },
+      { id: "qwen3.8-max", label: "Qwen3.8 Max", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "medium", image: true, video: true, ctx: 1_000_000, maxOut: 131_072, note: "旗舰 2.4T · 图片 / 视频 · 1M 上下文" },
+      { id: "qwen3.8-flash", label: "Qwen3.8 Flash", efforts: ["off", "low", "medium", "xhigh"], defaultEffort: "medium", image: true, video: true, ctx: 1_000_000, maxOut: 131_072, note: "快速多模态 · 1M 上下文" },
       // R1：3.7 三个型号取自百炼官方模型页（help.aliyun.com/zh/model-studio/qwen3-7-*，2026-09-23）：
       // 上下文 1000000，最大输出 131072（思考 / 非思考同）。以前没声明，按扁平默认 128k / 16k 算。
       // 真请求核对（09-23）：三个型号对 max_tokens=1e8 都回「Range of max_tokens should be [1, 131072]」。
       { id: "qwen3.7-max", label: "Qwen3.7 Max", efforts: ["off", "low", "medium", "high"], image: false, ctx: 1_000_000, maxOut: 131_072, note: "旗舰" },
       { id: "qwen3.7-plus", label: "Qwen3.7 Plus", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_000_000, maxOut: 131_072, note: "均衡 · 多模态" },
       // 3.7 Flash 能看图（2026-12-02 百炼真打认出红图，官方目录也写图 + 视频；视频没测，先不开）。
-      { id: "qwen3.7-flash", label: "Qwen3.7 Flash", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_000_000, maxOut: 131_072, note: "轻量快" },
+      { id: "qwen3.7-flash", label: "Qwen3.7 Flash", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_000_000, maxOut: 131_072, note: "轻量 · 快速" },
     ],
   },
   {
@@ -208,12 +208,12 @@ export const CATALOG: ProviderSpec[] = [
       // 三档 low/high/max 与服务端一致（默认 max）。1M ctx / 128K max out。
       // image/video 取自官方模型页，未能实测（这把 key 调不通，见上）——按「猜错要
       // 吃 400、猜没有只退化成抽帧」的老规矩，video 一律不敢标 true。
-      { id: "glm-5.3", label: "GLM-5.3", efforts: ["low", "high", "max"], image: false, ctx: 1_000_000, maxOut: 131_072, note: "旗舰 · 恒思考 · 1M ctx" },
-      { id: "glm-5.3-flash", label: "GLM-5.3 Flash", efforts: ["low", "high", "max"], image: true, ctx: 1_000_000, maxOut: 131_072, note: "多模态 · 1/40 价 · 1M ctx" },
+      { id: "glm-5.3", label: "GLM-5.3", efforts: ["low", "high", "max"], image: false, ctx: 1_000_000, maxOut: 131_072, note: "旗舰 · 始终思考 · 1M 上下文" },
+      { id: "glm-5.3-flash", label: "GLM-5.3 Flash", efforts: ["low", "high", "max"], image: true, ctx: 1_000_000, maxOut: 131_072, note: "多模态 · 1/40 价格 · 1M 上下文" },
       // R1：5.2 / 5 取自智谱官方模型页（docs.bigmodel.cn/cn/guide/models/text/*，2026-09-23）：
       // GLM-5.2 1M / 128K 输出，GLM-5 200K / 128K 输出。真请求核对（09-23）：GLM-5.2 对 max_tokens=1e8
       // 回「限制数值范围[1,131072]」；GLM-5 这把 key 回 1113（资源包不含，同 5.3），没法实测，按文档。
-      { id: "glm-5.2", label: "GLM-5.2", efforts: ["off", "high", "max"], image: false, ctx: 1_000_000, maxOut: 131_072, note: "Coding/长程 · 1M ctx" },
+      { id: "glm-5.2", label: "GLM-5.2", efforts: ["off", "high", "max"], image: false, ctx: 1_000_000, maxOut: 131_072, note: "编码 / 长时任务 · 1M 上下文" },
       { id: "glm-5", label: "GLM-5", efforts: ["off", "high"], image: false, ctx: 200_000, maxOut: 131_072, note: "旗舰" },
     ],
   },
@@ -226,12 +226,12 @@ export const CATALOG: ProviderSpec[] = [
       // 全系恒思考（无 off 档）。effort 阶梯/ctx/video 逐条以 /models 实测为准
       // （2026-09-11）：K2.8 Preview 顶着老 id kimi-for-coding 上线，长出三档并扩到 1M。
       // （2026-11-07）：K3.1 Pro 上架订阅端点，1M、三档默认 high；highspeed 版按 2 倍用量计费。
-      { id: "k3.1-pro", label: "K3.1 Pro", efforts: ["low", "high", "max"], image: true, video: true, ctx: 1_048_576, maxOut: 65_536, note: "旗舰 · 1M ctx · 恒思考" },
+      { id: "k3.1-pro", label: "K3.1 Pro", efforts: ["low", "high", "max"], image: true, video: true, ctx: 1_048_576, maxOut: 65_536, note: "旗舰 · 1M 上下文 · 始终思考" },
       { id: "k3.1-pro-highspeed", label: "K3.1 Pro Highspeed", efforts: ["low", "high", "max"], image: true, video: true, ctx: 1_048_576, maxOut: 65_536, note: "极速 · 2 倍用量" },
-      { id: "k3", label: "K3", efforts: ["low", "high", "max"], image: true, video: true, ctx: 1_048_576, maxOut: 65_536, note: "旗舰 · 1M ctx · 恒思考" },
-      { id: "k3-256k", label: "K3 256k", efforts: ["low", "high", "max"], image: true, video: false, ctx: 262_144, maxOut: 65_536, note: "旗舰 · 256k · 不吃视频" },
-      { id: "kimi-for-coding", label: "K2.8 Preview", efforts: ["low", "high", "max"], image: true, video: true, ctx: 1_048_576, maxOut: 65_536, note: "编码特化 · 1M ctx · 预览" },
-      { id: "kimi-for-coding-highspeed", label: "K2.7 Highspeed", efforts: ["high"], image: true, video: true, ctx: 262_144, maxOut: 65_536, note: "极速 ≈180 tok/s" },
+      { id: "k3", label: "K3", efforts: ["low", "high", "max"], image: true, video: true, ctx: 1_048_576, maxOut: 65_536, note: "旗舰 · 1M 上下文 · 始终思考" },
+      { id: "k3-256k", label: "K3 256k", efforts: ["low", "high", "max"], image: true, video: false, ctx: 262_144, maxOut: 65_536, note: "旗舰 · 256k 上下文 · 不支持视频" },
+      { id: "kimi-for-coding", label: "K2.8 Preview", efforts: ["low", "high", "max"], image: true, video: true, ctx: 1_048_576, maxOut: 65_536, note: "编码优化 · 1M 上下文 · 预览版" },
+      { id: "kimi-for-coding-highspeed", label: "K2.7 Highspeed", efforts: ["high"], image: true, video: true, ctx: 262_144, maxOut: 65_536, note: "极速 · 约 180 tok/s" },
     ],
   },
   {
@@ -250,9 +250,9 @@ export const CATALOG: ProviderSpec[] = [
     // 只留最近 2 张全对，3 张在后段仍错。所以只让最近 2 张工具图入模，更早的退成一句文字（要看就重读）。
     media: { maxImages: 2, keepRecent: 2 },
     models: [
-      { id: "mimo-v2.6-pro", label: "MiMo V2.6 Pro", efforts: ["off", "high"], effortLabels: { off: "关闭", high: "开启" }, image: true, video: true, ctx: 1_000_000, maxOut: 131_072, audio: true, note: "旗舰 · 图/视频/音频 · 1M ctx" },
-      { id: "mimo-v2.6-pro-ultraspeed", label: "MiMo V2.6 Pro UltraSpeed", efforts: ["off", "high"], effortLabels: { off: "关闭", high: "开启" }, image: true, video: true, audio: true, ctx: 1_000_000, maxOut: 131_072, note: "极速 · 需单独 API 权限 · 10× 单价" },
-      { id: "mimo-v2.6-flash", label: "MiMo V2.6 Flash", efforts: ["off", "high"], effortLabels: { off: "关闭", high: "开启" }, image: true, video: true, ctx: 1_000_000, maxOut: 131_072, audio: true, note: "高效 · 图/视频/音频 · 1M ctx" },
+      { id: "mimo-v2.6-pro", label: "MiMo V2.6 Pro", efforts: ["off", "high"], effortLabels: { off: "关闭", high: "开启" }, image: true, video: true, ctx: 1_000_000, maxOut: 131_072, audio: true, note: "旗舰 · 图片 / 视频 / 音频 · 1M 上下文" },
+      { id: "mimo-v2.6-pro-ultraspeed", label: "MiMo V2.6 Pro UltraSpeed", efforts: ["off", "high"], effortLabels: { off: "关闭", high: "开启" }, image: true, video: true, audio: true, ctx: 1_000_000, maxOut: 131_072, note: "极速 · 需单独 API 权限 · 10 倍价格" },
+      { id: "mimo-v2.6-flash", label: "MiMo V2.6 Flash", efforts: ["off", "high"], effortLabels: { off: "关闭", high: "开启" }, image: true, video: true, ctx: 1_000_000, maxOut: 131_072, audio: true, note: "高效 · 图片 / 视频 / 音频 · 1M 上下文" },
     ],
   },
   {
@@ -275,9 +275,9 @@ export const CATALOG: ProviderSpec[] = [
       { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 · 第四代" },
       { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high", "xhigh"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "第四代" },
       { id: "gemini-4-argon", label: "Gemini 4 Argon", efforts: ["low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 32_768, note: "旗舰 · 第四代" },
-      { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", efforts: ["minimal", "low", "medium", "high"], defaultEffort: "medium", image: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 Flash · 1M ctx" },
+      { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", efforts: ["minimal", "low", "medium", "high"], defaultEffort: "medium", image: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 Flash · 1M 上下文" },
       { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro", efforts: ["low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "旗舰 Pro" },
-      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "稳定 · 可关思考" },
+      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["off", "low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "稳定 · 可关闭思考" },
     ],
   },
 ];

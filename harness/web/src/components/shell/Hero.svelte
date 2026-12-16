@@ -48,17 +48,17 @@
     {#if app.connError}
       <button class="note err" in:rise={{ y: 6, delay: 260 }} onclick={openSettings}>
         <Icon name="wifiOff" size={15} />
-        <span>{t("连不上服务器，检查连接设置")}</span>
+        <span>{t("无法连接服务器，请检查连接设置")}</span>
         <Icon name="chevronR" size={14} />
       </button>
     {:else if app.compat?.clientTooOld}
       <p class="note err" role="alert" in:rise={{ y: 6, delay: 260 }}><Icon name="alert" size={15} /><span>{t("App 版本过旧，服务端已不再支持，请更新到最新版")}</span></p>
     {:else if app.compat?.serverTooOld}
-      <p class="note" role="status" in:rise={{ y: 6, delay: 260 }}><Icon name="info" size={15} /><span>{t("服务端版本较旧，部分功能可能用不了，请更新服务端")}</span></p>
+      <p class="note" role="status" in:rise={{ y: 6, delay: 260 }}><Icon name="info" size={15} /><span>{t("服务端版本较旧，部分功能可能无法使用，请更新服务端")}</span></p>
     {:else if app.config && !hasKey}
       <button class="note" in:rise={{ y: 6, delay: 260 }} onclick={fixKey}>
         <Icon name="key" size={15} />
-        <span>{viaHub ? t("先在模型中心添加 {name} 的服务", { name: vendor?.name ?? "" }) : t("先在设置里填 {name} 的 API Key", { name: vendor?.name ?? "" })}</span>
+        <span>{viaHub ? t("请先在模型中心添加 {name} 服务", { name: vendor?.name ?? "" }) : t("请先在设置中填写 {name} 的 API Key", { name: vendor?.name ?? "" })}</span>
         <Icon name="chevronR" size={14} />
       </button>
     {/if}

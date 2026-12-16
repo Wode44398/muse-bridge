@@ -41,9 +41,9 @@
     {/each}
   </DGroup>
   {#if err}<p class="err">{err}</p>{/if}
-  <DGroup label={t('管理员的访问记录')}>
+  <DGroup label={t('管理员访问记录')}>
     {#if !st.log?.length}
-      <DRow title={t('还没有记录')} />
+      <DRow title={t('暂无记录')} />
     {:else}
       {#each st.log.slice(0, 20) as e, i (e.at + e.action + i)}
         <DRow title={logLine(e)} sub={when(e.at)} />

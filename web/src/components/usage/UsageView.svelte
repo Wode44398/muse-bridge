@@ -138,7 +138,7 @@
     void width;
     untrack(() => {
       calRoot = calendar(calHost, {
-        daily: ds.daily, today: T, dateOf: ds.dateOf, d0: range[0], d1: range[1], quiet: ds.first < 0, label: t('每天的用量，可拖选范围'),
+        daily: ds.daily, today: T, dateOf: ds.dateOf, d0: range[0], d1: range[1], quiet: ds.first < 0, label: t('每日用量，拖动以选择范围'),
         onRange, onTip: tip, tip: (d) => mk('div', '', [tipHead(dayTitle(d), compact(ds.daily[d]))]),
       });
     });
@@ -161,7 +161,7 @@
         return (n - 1 - i) % every === 0 ? monthDay(ds.dateOf(Math.max(q.d0, day))) : '';
       };
       timeline(holder, {
-        bins: q.bins, series: L, pick: (b) => b[key], focus: f, height: nar ? 180 : 210, grow: mode === 'grow', xlabel, onTip: tip, label: t('用量随时间的变化'),
+        bins: q.bins, series: L, pick: (b) => b[key], focus: f, height: nar ? 180 : 210, grow: mode === 'grow', xlabel, onTip: tip, label: t('用量趋势'),
         tip: (i) => {
           const b = q.bins[i], box = mk('div', '', [tipHead(binTitle(b), compact(b.all))]);
           for (const s of [...L].reverse()) { const v = b[key][s.key]; if (v > 0) box.appendChild(tipRow(s.color, compact(v), s.name, pct(v / b.all))); }
@@ -190,7 +190,7 @@
       const nm = (side, key) => (side === 'left' ? left : right).find((x) => x.key === key);
       const colorOf = (k) => (d === 'agent' ? nm('left', k.s) : nm('right', k.t)).color;
       alluvial(flowHost, {
-        left, right, links, colorSide: d === 'agent' ? 'left' : 'right', focus: f, narrow: nar, heads: [t('Agent'), t('模型')], label: t('各 Agent 的用量流向各模型'),
+        left, right, links, colorSide: d === 'agent' ? 'left' : 'right', focus: f, narrow: nar, heads: [t('Agent'), t('模型')], label: t('各 agent 在各模型上的用量分布'),
         height: Math.max(nar ? 250 : 230, Math.max(left.length, right.length) * 27 + 40), onTip: tip, onPick: pickFocus,
         tipNode: (node, side) => {
           const box = mk('div', '', [tipHead(node.name, compact(node.v))]);
@@ -210,7 +210,7 @@
     void width;
     untrack(() => {
       const W = weekRowLabels();
-      heat(heatHost, { values: q.heat, label: t('一周里各个小时的用量'), onTip: tip, tip: (r, c, v) => mk('div', '', [tipHead(W[r] + ' ' + hh(c) + '–' + hh(c + 1), compact(v))]) });
+      heat(heatHost, { values: q.heat, label: t('一周各时段用量'), onTip: tip, tip: (r, c, v) => mk('div', '', [tipHead(W[r] + ' ' + hh(c) + '–' + hh(c + 1), compact(v))]) });
     });
   });
 
@@ -222,9 +222,9 @@
       [compact(q.tot.out), '', t('输出')],
       [compact(q.tot.req), '', t('请求')],
       [full(q.tot.ses), '', t('会话')],
-      q.days === 1 ? [String(hours), t(' / 24 时'), t('活跃')] : [String(q.active), t(' / {n} 天', { n: q.days }), t('活跃')],
-      q.days === 1 ? [compact(q.topHour.v), '', t('最高一小时')] : [compact(q.tot.all / q.days), '', t('日均')],
-      [pct(q.tot.cr / Math.max(1, q.tot.in + q.tot.cr + q.tot.cw)), '', t('缓存命中')],
+      q.days === 1 ? [String(hours), t('/ 24 小时'), t('活跃')] : [String(q.active), t(' / {n} 天', { n: q.days }), t('活跃')],
+      q.days === 1 ? [compact(q.topHour.v), '', t('最高单小时')] : [compact(q.tot.all / q.days), '', t('日均')],
+      [pct(q.tot.cr / Math.max(1, q.tot.in + q.tot.cr + q.tot.cw)), '', t('缓存命中率')],
     ];
   });
   const rangeName = $derived(preset === '1d' ? t('今天') : preset === 'all' ? t('全部') : preset ? t('近 {n}', { n: presetLabel(preset) }) : t('{n} 天', { n: q?.days || 0 }));
@@ -234,9 +234,9 @@
     if (!q || !(q.tot.all > 0)) return [];
     const r = [];
     if (q.days > 1 && q.topDay.d >= 0) r.push([t('最高单日'), compact(q.topDay.v), monthDay(ds.dateOf(q.topDay.d))]);
-    else r.push([t('最高一小时'), compact(q.topHour.v), hh(q.topHour.h)]);
+    else r.push([t('最高单小时'), compact(q.topHour.v), hh(q.topHour.h)]);
     r.push([t('高峰时段'), hh(q.peak.h) + ' – ' + hh(q.peak.h + 2), '']);
-    if (q.days > 1) r.push([t('最长连续'), t('{n} 天', { n: q.streak }), '']);
+    if (q.days > 1) r.push([t('最长连续活跃'), t('{n} 天', { n: q.streak }), '']);
     r.push([t('每次请求平均输出'), compact(q.tot.out / Math.max(1, q.tot.req)), '']);
     return r;
   });
@@ -304,7 +304,7 @@
   {#if !ds}
     <div class="u-empty">
       {#if usage.error}
-        <b>{t('读不到用量')}</b><span>{usage.error}</span>
+        <b>{t('无法获取用量')}</b><span>{usage.error}</span>
         <button class="u-btn u-sec" type="button" onclick={() => loadUsage({ force: true })}>{t('重试')}</button>
       {:else}
         <span class="u-spin" aria-hidden="true"></span><span>{t('正在统计…')}</span>
@@ -322,7 +322,7 @@
     <div class="u-calw" bind:this={calHost}></div>
 
     {#if ds.first < 0}
-      <div class="u-empty"><b>{t('暂无用量记录')}</b><span>{t('发出第一条消息后开始统计')}</span></div>
+      <div class="u-empty"><b>{t('暂无用量记录')}</b><span>{t('发送第一条消息后开始统计。')}</span></div>
     {:else if q}
       <div class="u-sum">
         <div class="u-hero">
@@ -342,7 +342,7 @@
         </div>
       </div>
 
-      <div class="u-split">{@render seg([['agent', t('按 Agent')], ['model', t('按模型')]], dim, pickDim, t('切分方式'))}</div>
+      <div class="u-split">{@render seg([['agent', t('按 agent')], ['model', t('按模型')]], dim, pickDim, t('分组方式'))}</div>
       {#if list.length}
         <div class="u-sb" role="img" aria-label={list.map((s) => s.name + ' ' + pct(q[dimKey][s.key].all / q.tot.all)).join(', ')}>
           {#each list as s (s.key)}

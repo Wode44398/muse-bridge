@@ -60,7 +60,7 @@ export class PageModel {
   segs = $derived(this.path ? this.path.split('/').filter(Boolean) : []);
   title = $derived.by(() => {
     const P = this.#P;
-    if (this.kind === 'pchome') return t('这台电脑');
+    if (this.kind === 'pchome') return t('此电脑');
     return this.segs.length ? P.segLabel(this.segs[this.segs.length - 1], this.segs.length - 1) : P.rootLabel;
   });
   // 本地位置主页（已授权文件夹的列表）/ 未授权引导：不是「一个文件夹的内容」
@@ -235,7 +235,7 @@ export function createPanelPages(P) {
       if (!P.desktopNative && !P.isLocal) lastCloudLoadFailed = true;
       await settleSkel(pg);
       const why = e?.name === 'AbortError' ? t('加载超时')
-        : tr(e.body?.error || '') || (e.status === 404 ? t('这个文件夹不存在（可能已被移走或删除）') : e.status === 403 ? t('没有权限打开这个文件夹') : '') || tr(e.message || '');
+        : tr(e.body?.error || '') || (e.status === 404 ? t('此文件夹不存在，可能已被移动或删除。') : e.status === 403 ? t('无权限打开此文件夹') : '') || tr(e.message || '');
       pg.loadErr = why || t('加载失败');
       pg.loading = false;
       if (!quiet && pg === top) P.toast(e?.name === 'AbortError' ? why : t('加载失败：{reason}', { reason: why }));

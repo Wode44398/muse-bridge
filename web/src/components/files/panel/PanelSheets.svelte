@@ -37,7 +37,7 @@
         <div class="pv-other">
           <div class="big">{@html fileIcon(P.preview.name, { size: 96 })}</div>
           <p>{t('该类型暂不支持内嵌预览')}</p>
-          {#if !P.isLocal && !P.desktopExtra && kindOf(P.preview.name) === 'zip' && !P.readonly}<button class="k-btn prom" disabled={P.extracting} onclick={() => { const n = P.preview.name; P.preview = null; P.doExtract({ name: n }); }}>{P.extracting ? t('解压中…') : t('解压到当前文件夹')}</button>{/if}
+          {#if !P.isLocal && !P.desktopExtra && kindOf(P.preview.name) === 'zip' && !P.readonly}<button class="k-btn prom" disabled={P.extracting} onclick={() => { const n = P.preview.name; P.preview = null; P.doExtract({ name: n }); }}>{P.extracting ? t('正在解压…') : t('解压到当前文件夹')}</button>{/if}
           {#if P.desktopNative}<button class="k-btn prom" onclick={() => { const it = { name: P.preview.name, rel: P.preview.rel }; P.preview = null; P.doDesktopOpen(it); }}>{t('用默认应用打开')}</button>{/if}
           {#if !P.isLocal}<button class="k-btn" onclick={() => P.download(P.preview.rel)}>{P.desktopNative ? t('另存为…') : t('下载文件')}</button>{/if}
         </div>
@@ -73,7 +73,7 @@
           <button class="k-card k-url" onclick={P.copyShare}>{P.shareDlg.result.url}</button>
           <p class="k-foot">
             {t('{time} 过期', { time: P.fmtExpire(P.shareDlg.result.expiresAt) })}
-            {#if P.shareDlg.result.pw}<br />{t('访问密码')} <b class="sel-text">{P.shareDlg.result.pw}</b>{t('（复制时一并带上）')}{/if}
+            {#if P.shareDlg.result.pw}<br />{t('访问密码')} <b class="sel-text">{P.shareDlg.result.pw}</b>{/if}
           </p>
           <div class="pk-foot">
             <button class="k-btn prom wide" onclick={P.copyShare}>{t('复制链接')}</button>
@@ -86,7 +86,7 @@
   <!-- 压缩选项：名称 + 格式 + 级别。压缩期间可直接关掉，服务端照常压完 -->
   {#if P.zipDlg}
     <div class="ov" out:leave onoutrostart={() => P.ovLeave(1)} onoutroend={() => P.ovLeave(-1)}>
-      <Sheet title={t('压缩')} closeLabel={P.zipDlg.busy ? t('后台继续') : t('取消')} confirmLabel={P.zipDlg.busy ? t('正在压缩…') : t('压缩')}
+      <Sheet title={tc('files', '压缩')} closeLabel={P.zipDlg.busy ? t('后台继续') : t('取消')} confirmLabel={P.zipDlg.busy ? tc('files', '正在压缩…') : tc('files', '压缩')}
         confirmDisabled={P.zipDlg.busy || !P.zipDlg.name.trim()} onclose={P.closeZipDlg} onconfirm={P.runZipDlg}>
         <p class="k-cap">{#if P.zipDlg.isDir}<span class="k-cap-ic">{@html folderIcon({ size: 18 })}</span>{/if}{P.zipDlg.sub}</p>
         <h4 class="k-head">{t('存档名称')}</h4>
@@ -100,7 +100,7 @@
         <h4 class="k-head zp-gap">{t('压缩级别')}</h4>
         <Segmented options={COMPRESS_LEVELS.map((x) => ({ value: x.value, label: tr(x.lb) }))}
           value={P.zipDlg.level} disabled={P.zipDlg.busy} onchange={(v) => (P.zipDlg.level = v)} label={t('压缩级别')} />
-        <p class="k-foot">{P.zipDlg.note || t('存档放在同一个文件夹里，重名自动编号')}</p>
+        {#if P.zipDlg.note}<p class="k-foot">{P.zipDlg.note}</p>{/if}
       </Sheet>
     </div>
   {/if}
@@ -109,7 +109,7 @@
   {#snippet aiOpt(onclick, bg, icon, img, label, sub, chev)}
     <button class="k-row k-btnrow" {onclick}>
       <span class="k-tile" class:dark={!!bg} style:background={bg || null}>{#if img}<img src={img} alt="" />{:else}{@html icon}{/if}</span>
-      <span class="k-tx">{label}<small>{sub}</small></span>
+      <span class="k-tx">{label}{#if sub}<small>{sub}</small>{/if}</span>
       {#if chev}<Sym name="chevron.right" weight={600} size={15} class="k-chev" />{/if}
     </button>
   {/snippet}
@@ -118,35 +118,35 @@
       <Sheet closeLabel={t('取消')} backLabel={t('返回')}
         title={P.ai.view === 'root' ? (P.ai.more.length ? t('发送 {n} 项给', { n: P.ai.more.length + 1 }) : t('发送「{name}」给', { name: P.ai.item.name }))
           : P.ai.view === 'studio' ? t('发送「{name}」到 Media Studio', { name: P.ai.item.name })
-          : P.ai.view === 'video' ? t('视频 · 这张图用作')
+          : P.ai.view === 'video' ? t('视频 · 将此图片用作')
           : t('发送到 {name} · 选择对话', { name: AI_NAMES[P.ai.chat?.target] || '' })}
         onback={P.ai.view === 'root' ? null : P.ai.view === 'chat' ? P.ai.chatBack : P.ai.view === 'video' ? () => (P.ai.view = 'studio') : () => (P.ai.view = 'root')}
         onclose={() => { P.ai.item = null; P.ai.view = 'root'; }}>
         {#if P.ai.view === 'root'}
           <div class="k-card">
-            {#if P.ai.caps.claude}{@render aiOpt(() => P.ai.pick('claude'), '#1d1b18', AI_IC.claude, '', 'Claude', t('当附件向 Claude 提问'), true)}{/if}
-            {#if P.ai.caps.agy}{@render aiOpt(() => P.ai.pick('agy'), '#101829', '', P.BASE + 'assets/icons/antigravity.svg', 'Antigravity', t('当附件向 Antigravity 提问'), true)}{/if}
-            {#if P.ai.caps.studio && !P.ai.more.length}{@render aiOpt(() => (P.ai.view = 'studio'), STUDIO_TILE, '', P.BASE + 'assets/icons/studio-light.svg', 'Media Studio', t('生成图像 / 视频 / 配音 / 音乐'), true)}{/if}
+            {#if P.ai.caps.claude}{@render aiOpt(() => P.ai.pick('claude'), '#1d1b18', AI_IC.claude, '', 'Claude', '', true)}{/if}
+            {#if P.ai.caps.agy}{@render aiOpt(() => P.ai.pick('agy'), '#101829', '', P.BASE + 'assets/icons/antigravity.svg', 'Antigravity', '', true)}{/if}
+            {#if P.ai.caps.studio && !P.ai.more.length}{@render aiOpt(() => (P.ai.view = 'studio'), STUDIO_TILE, '', P.BASE + 'assets/icons/studio-light.svg', 'Media Studio', '', true)}{/if}
           </div>
         {:else if P.ai.view === 'studio'}
           {#if P.ai.caps.video || P.ai.caps.image || P.ai.caps.audio || P.ai.caps.music}
             <div class="k-card">
-              {#if P.ai.caps.video}{@render aiOpt(() => (P.ai.caps.mode === 'image' ? (P.ai.view = 'video') : P.ai.pick('video')), '', AI_IC.video, '', t('视频'), P.ai.caps.mode === 'image' ? t('选首帧 / 尾帧 / 参考图') : t('作为提示词'), P.ai.caps.mode === 'image')}{/if}
-              {#if P.ai.caps.image}{@render aiOpt(() => P.ai.pick('image'), '', AI_IC.image, '', t('图像'), P.ai.caps.mode === 'image' ? t('作为改图素材') : t('作为提示词'), false)}{/if}
-              {#if P.ai.caps.audio}{@render aiOpt(() => P.ai.pick('audio'), '', AI_IC.audio, '', t('配音'), t('作为朗读文本'), false)}{/if}
-              {#if P.ai.caps.music}{@render aiOpt(() => P.ai.pick('music'), '', AI_IC.music, '', t('音乐'), t('作为描述'), false)}{/if}
+              {#if P.ai.caps.video}{@render aiOpt(() => (P.ai.caps.mode === 'image' ? (P.ai.view = 'video') : P.ai.pick('video')), '', AI_IC.video, '', t('视频'), P.ai.caps.mode === 'image' ? '' : t('作为提示词'), P.ai.caps.mode === 'image')}{/if}
+              {#if P.ai.caps.image}{@render aiOpt(() => P.ai.pick('image'), '', AI_IC.image, '', t('图像'), P.ai.caps.mode === 'image' ? '' : t('作为提示词'), false)}{/if}
+              {#if P.ai.caps.audio}{@render aiOpt(() => P.ai.pick('audio'), '', AI_IC.audio, '', t('配音'), '', false)}{/if}
+              {#if P.ai.caps.music}{@render aiOpt(() => P.ai.pick('music'), '', AI_IC.music, '', t('音乐'), '', false)}{/if}
             </div>
           {/if}
         {:else if P.ai.view === 'video'}
           <div class="k-card">
-            {@render aiOpt(() => P.ai.pickVideoSlot('first'), '', AI_IC.first, '', t('首帧素材'), t('视频从这张图开始'), false)}
-            {@render aiOpt(() => P.ai.pickVideoSlot('last'), '', AI_IC.last, '', t('尾帧素材'), t('视频结束于这张图'), false)}
-            {@render aiOpt(() => P.ai.pickVideoSlot('ref'), '', AI_IC.ref, '', t('参考图'), t('带入主体 / 风格'), false)}
+            {@render aiOpt(() => P.ai.pickVideoSlot('first'), '', AI_IC.first, '', t('首帧素材'), '', false)}
+            {@render aiOpt(() => P.ai.pickVideoSlot('last'), '', AI_IC.last, '', t('尾帧素材'), '', false)}
+            {@render aiOpt(() => P.ai.pickVideoSlot('ref'), '', AI_IC.ref, '', t('参考图'), '', false)}
           </div>
         {:else if P.ai.view === 'chat' && P.ai.chat}
           <label class="k-search">{@html ln('search', 18)}<input type="search" placeholder={t('搜索对话')} bind:value={P.ai.chat.q} /></label>
           <div class="k-card">
-            {@render aiOpt(() => P.ai.pickChat('new'), '', AI_IC.plus, '', t('新对话'), t('开一个新对话，附件挂进输入栏'), false)}
+            {@render aiOpt(() => P.ai.pickChat('new'), '', AI_IC.plus, '', t('新对话'), '', false)}
           </div>
           <div class="k-card">
             {#each P.ai.filtered as s (s.id)}
@@ -157,7 +157,7 @@
                 {#if s.mtime}<span class="k-val">{relTime(s.mtime)}</span>{/if}
               </button>
             {:else}
-              <div class="k-row k-empty">{P.ai.chat.loading ? t('加载中…') : P.ai.chat.q ? t('没有匹配的对话') : t('还没有历史对话')}</div>
+              <div class="k-row k-empty">{P.ai.chat.loading ? t('加载中…') : P.ai.chat.q ? t('没有匹配的对话') : t('暂无历史对话')}</div>
             {/each}
           </div>
         {/if}
@@ -172,7 +172,7 @@
         closeLabel={t('取消')} confirmLabel={P.pickerBtnLabel} confirmDisabled={P.isLocal && P.multiRoot && !P.picker.path}
         onclose={() => (P.picker = null)} onconfirm={P.pickerConfirm}>
         <div class="pk-crumb">
-          <button class:cur={!P.picker.path} onclick={() => P.pickerLoad('')}>{P.isLocal ? t('这台手机') : (P.picker.rootLabel || t('工作空间'))}</button>
+          <button class:cur={!P.picker.path} onclick={() => P.pickerLoad('')}>{P.isLocal ? t('此手机') : (P.picker.rootLabel || t('工作空间'))}</button>
           {#each P.picker.path.split('/').filter(Boolean) as s, i}<span class="pk-sep">{@html ln('chev', 12, 2)}</span><button class:cur={i === P.picker.path.split('/').filter(Boolean).length - 1} onclick={() => P.pickerCrumb(i)}>{P.segLabel(s, i)}</button>{/each}
         </div>
         {#if P.showCloudLocs && !P.isLocal && !P.picker.path}
@@ -184,7 +184,7 @@
           </div>
         {/if}
         {#if P.picker.loading}<div class="pk-empty">{t('加载中…')}</div>
-        {:else if !P.picker.items.length}<div class="pk-empty">{t('这里没有子文件夹')}<br /><small>{P.isLocal && P.multiRoot && !P.picker.path ? t('还没有已授权的本地位置') : t('可直接放到当前位置')}</small></div>
+        {:else if !P.picker.items.length}<div class="pk-empty">{t('暂无子文件夹')}{#if P.isLocal && P.multiRoot && !P.picker.path}<br /><small>{t('暂无已授权的本地位置')}</small>{/if}</div>
         {:else}
           <div class="k-card">
             {#each P.picker.items as f (f.name)}
@@ -228,7 +228,7 @@
   <!-- 选择器：直达路径 -->
   {#if P.gotoDlg}
     <div class="ov" out:leave onoutrostart={() => P.ovLeave(1)} onoutroend={() => P.ovLeave(-1)}>
-      <Sheet title={t('直达路径')} closeLabel={t('取消')} confirmLabel={P.gotoDlg.busy ? t('跳转中…') : t('前往')}
+      <Sheet title={t('前往路径')} closeLabel={t('取消')} confirmLabel={P.gotoDlg.busy ? t('跳转中…') : t('前往')}
         confirmDisabled={P.gotoDlg.busy || !P.gotoDlg.value.trim()}
         onclose={() => { if (!P.gotoDlg?.busy) P.gotoDlg = null; }} onconfirm={P.runGotoDlg}>
         <h4 class="k-head">{t('完整路径或当前位置内的子路径')}</h4>
@@ -236,8 +236,7 @@
           <TextField bind:value={P.gotoDlg.value} placeholder={P.gotoDlg.placeholder || ''} disabled={P.gotoDlg.busy}
             onkeydown={(e) => e.key === 'Enter' && P.runGotoDlg()} autocapitalize="off" autocorrect="off" spellcheck="false" />
         </div>
-        {#if P.gotoDlg.err}<p class="k-foot k-err">{P.gotoDlg.err}</p>
-        {:else}<p class="k-foot">{t('仅可前往当前账号已授权的位置内的文件夹')}</p>{/if}
+        {#if P.gotoDlg.err}<p class="k-foot k-err">{P.gotoDlg.err}</p>{/if}
         <div class="pk-foot">
           <button class="k-btn prom wide" disabled={P.gotoDlg.busy || !P.gotoDlg.value.trim()} onclick={P.runGotoDlg}>
             {P.gotoDlg.busy ? t('跳转中…') : t('前往')}
@@ -260,10 +259,10 @@
           <div class="k-row"><span class="k-tx">{t('大小')}</span><span class="k-val">{P.infoItem.isDir ? t('文件夹') : fmtSize(P.infoItem.size)}</span></div>
           <div class="k-row"><span class="k-tx">{t('修改时间')}</span><span class="k-val">{fmtFull(P.infoItem.mtime)}</span></div>
           <div class="k-row top"><span class="k-tx">{t('位置')}</span><span class="k-val wrap selectable">{P.infoLocation}</span></div>
-          {#if P.infoItem.loading}<div class="k-row"><span class="k-tx">{t('Windows 属性')}</span><span class="k-val">{t('读取中…')}</span></div>{/if}
+          {#if P.infoItem.loading}<div class="k-row"><span class="k-tx">{t('Windows 属性')}</span><span class="k-val">{t('正在读取…')}</span></div>{/if}
           {#if P.infoItem.absolutePath}<div class="k-row top"><span class="k-tx">{t('完整路径')}</span><span class="k-val wrap selectable">{P.infoItem.absolutePath}</span></div>{/if}
           {#if P.infoItem.linkType}<div class="k-row top"><span class="k-tx">{t('链接')}</span><span class="k-val wrap selectable">{P.infoItem.linkType}{P.infoItem.linkTarget ? ` → ${P.infoItem.linkTarget}` : ''}</span></div>{/if}
-          {#if P.infoItem.absolutePath}<div class="k-row"><span class="k-tx">{t('访问')}</span><span class="k-val">{P.infoItem.readable ? t('可读') : t('不可读')} · {P.infoItem.writable ? t('可写') : t('只读')}{P.infoItem.longPath ? ' · ' + t('长路径') : ''}</span></div>{/if}
+          {#if P.infoItem.absolutePath}<div class="k-row"><span class="k-tx">{t('访问权限')}</span><span class="k-val">{P.infoItem.readable ? t('可读') : t('不可读')} · {P.infoItem.writable ? t('可写') : t('只读')}{P.infoItem.longPath ? ' · ' + t('长路径') : ''}</span></div>{/if}
           {#if P.infoItem.inspectError}<div class="k-row top"><span class="k-tx">{t('Windows 属性')}</span><span class="k-val wrap">{P.infoItem.inspectError}</span></div>{/if}
         </div>
         {#if P.infoItem.acl}<h4 class="k-head">ACL</h4><pre class="k-acl">{P.infoItem.acl}</pre>{/if}

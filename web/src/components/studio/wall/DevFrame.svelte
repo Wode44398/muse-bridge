@@ -25,8 +25,8 @@
   // 本机图像模型被「本机模型」插件接管时，真开始出图前多两段：排队等显卡、加载模型（job.detail 由 local 方言的进度给，只在 running 时有）
   const stage = $derived.by(() => {
     const d = phase === 'run' ? job?.detail : null;
-    if (d?.phase === 'queued') return t('排队等显卡');
-    if (d?.phase === 'loading') return Number.isFinite(d.pct) ? t('加载模型 {pct}%', { pct: d.pct }) : t('加载模型');
+    if (d?.phase === 'queued') return t('排队等待 GPU');
+    if (d?.phase === 'loading') return Number.isFinite(d.pct) ? t('正在加载模型 {pct}%', { pct: d.pct }) : t('正在加载模型…');
     return '';
   });
   const rx = $derived(compact ? 9.5 : 11.5);

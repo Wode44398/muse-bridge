@@ -48,7 +48,7 @@ export function cleanName(raw) {
  * 返回 { ok, name, avatar } 或 { error }。
  */
 export function setProfile(key, patch = {}) {
-  if (!key) return { error: '没有登录' };
+  if (!key) return { error: '未登录' };
   const map = { ...all() };
   const cur = { ...(map[key] || {}) };
   if (Object.hasOwn(patch, 'name')) {
@@ -60,8 +60,8 @@ export function setProfile(key, patch = {}) {
     if (a == null || a === '') delete cur.avatar;
     else {
       const s = String(a);
-      if (s.length > AVATAR_MAX) return { error: '头像图片太大' };
-      if (!AVATAR_RE.test(s)) return { error: '头像格式不对' };
+      if (s.length > AVATAR_MAX) return { error: '头像图片过大' };
+      if (!AVATAR_RE.test(s)) return { error: '头像格式无效' };
       cur.avatar = s;
     }
   }

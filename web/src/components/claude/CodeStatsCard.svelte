@@ -150,7 +150,7 @@
     { label: t('Token 总数'), value: fd(ranged.total) },
     { label: t('活跃天数'), value: String(ranged.activeDays) },
     { label: t('高峰时段'), value: peakHour },
-    { label: t('收藏的模型'), value: favModel, small: true },
+    { label: t('最常用模型'), value: favModel, small: true },
   ] : []);
 
   // 官方 CW：截至本周六的 26 周，每列一周（周日在上）；颜色按当天消息数 / 最大值分四档
@@ -296,8 +296,8 @@
         </div>
         {#if book}
           <span class="fun">{book.times >= 2
-            ? t('您使用的 token 数约为《{book}》的 {times} 倍。', { book: book.name, times: book.times })
-            : t('您使用的 token 数与《{book}》相当。', { book: book.name })}</span>
+            ? t('你使用的 token 数约为《{book}》的 {times} 倍。', { book: book.name, times: book.times })
+            : t('你使用的 token 数与《{book}》相当。', { book: book.name })}</span>
         {/if}
       </div>
     {:else}
@@ -333,7 +333,7 @@
             </div>
           {/each}
           {#if !ranged.modelTotals.length}
-            <span class="none">{t('这段时间没有模型用量')}</span>
+            <span class="none">{t('此时间范围内暂无模型用量')}</span>
           {/if}
           {#if ranged.modelTotals.length > MODEL_ROWS}
             <button type="button" class="more" aria-expanded={showAll} onclick={() => { showAll = !showAll; }}>

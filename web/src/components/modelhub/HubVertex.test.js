@@ -73,9 +73,9 @@ test('凭据卡嵌在面板里；没配好时卡下面一句提示，配好了�
 
 test('共享给成员：只有 canShare 时出现，开关状态取自 vertex.members', () => {
   const v = { enabled: true, configured: true, agents: ['dimensio'], models: ['gemini-4-carbon'], known: KNOWN };
-  assert.ok(!html(v).includes('共享给成员'));
-  assert.match(html({ ...v, members: true }, { canShare: true }), /<span class="tog-l">共享给成员<\/span>\s*<i class="stg" data-on="true" data-label="共享给成员"><\/i>/);
-  assert.match(html(v, { canShare: true }), /data-on="false" data-label="共享给成员"/);
+  assert.ok(!html(v).includes('与成员共享'));
+  assert.match(html({ ...v, members: true }, { canShare: true }), /<span class="tog-l">与成员共享<\/span>\s*<i class="stg" data-on="true" data-label="与成员共享"><\/i>/);
+  assert.match(html(v, { canShare: true }), /data-on="false" data-label="与成员共享"/);
 });
 
 test('「提供给」：勾选框 + agent 图标（纯装饰）+ 名字；勾上的带 on', () => {

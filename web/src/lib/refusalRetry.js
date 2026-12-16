@@ -24,12 +24,12 @@ import { dropToast } from './dragdrop.svelte.js';
 import { api } from './api.js';
 import { t } from './i18n.js';
 
-const FAIL = () => t('回不到那条消息，请用消息上的回滚按钮');
-const DRAFT = () => t('先发送或清空输入框里的草稿，再点「编辑并重试」');
+const FAIL = () => t('无法回到该消息，请使用消息上的「回滚」按钮');
+const DRAFT = () => t('请先发送或清空输入框中的草稿，再点击「Edit prompt and retry」');
 
 export async function retryRefused(notice) {
   if (!notice) return false;
-  if (session.busy) { dropToast(t('这一轮还在生成，等它结束再重试')); return false; }
+  if (session.busy) { dropToast(t('本轮仍在生成，请在结束后重试')); return false; }
   // 官方：composer 有草稿 ⇒ 拒绝并提示先发送 / 清空（"Send or clear your draft first…"）
   if (composerHasDraft()) { dropToast(DRAFT()); return false; }
   // 被拒请求对应的用户消息 uuid = transcript 里的 uuid（气泡在 user uuid 事件 / 历史重建时挂上）

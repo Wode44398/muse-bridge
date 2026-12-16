@@ -35,7 +35,7 @@ const STUDIO_PAGES = new Set(['image', 'video', 'voice', 'music']);
 const SETTINGS_SECS = new Set(['general', 'notify', 'appearance', 'language', 'account', 'about', 'connection', 'devices', 'claude', 'agents',
   'agy', 'ag-agy', 'feedback', 'phone', 'shortcuts', 'wallpaper', 'agentapi', 'agent-api', 'extensions', 'policy', 'home', 'page-grants']);
 
-const notOpen = () => { showToast(t('这个分页没有对你开放'), 'err'); return false; };
+const notOpen = () => { showToast(t('此分页未向你开放'), 'err'); return false; };
 
 async function gotoScreen(screen) {
   const { goto } = await import('./pageMorph.js');

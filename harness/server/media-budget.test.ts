@@ -208,5 +208,5 @@ test("单张上限：压完还被拒就照常报错（每轮只压一次，不�
   const { events } = await drive(state, adapter);
   assert.equal(adapter.callCount, 2);
   const err = events.find((e) => e.e === "error") as { message: string } | undefined;
-  assert.match(err?.message ?? "", /压小之后仍然被拒/);
+  assert.match(err?.message ?? "", /压缩后仍被拒绝/);
 });

@@ -222,13 +222,27 @@ function overrideCell(list, ov) {
   return nearestEffortCell(list.filter((c) => c.model === ov.model), ov.effort);
 }
 
+// 档位自定义指定的是「配了但库里没评分」的模型（如刚上架的 GPT-6.3）：照用户写的落一格，智力分 / 成本未知（null，标 unrated）。
+// 手动指定不该被图谱有没有收录卡住（12-15 维护者：「手动选中里面没有」）。档位写了而这个模型的档位表里没有 → 不写（用它的默认）。
+function unratedCell(unrated, ov) {
+  const m = (unrated || []).find((x) => modelOf(x) === ov.model);
+  if (!m) return null;
+  const effs = Array.isArray(m.efforts) ? m.efforts : [];
+  const effort = ov.effort && effs.includes(ov.effort) ? ov.effort : '';
+  return {
+    write: m.name, model: modelOf(m), label: m.label, effort, ii: null, cost: m.local ? 0 : null, basis: m.local ? 'local' : 'api',
+    channel: 'api', provider: m.provider, creator: '', slug: '', ctx: m.contextWindow || 0, vision: !!m.vision, est: false, unrated: true,
+  };
+}
+
 /**
  * 一组候选 → 四档 [{ ...TIER, floor, floorDefault, pick, alt, source:'chart'|'override', short, overrideSkipped }]；候选为空 → []。
  *   floors     { top?, hard?, normal?, light? }：这一档的判定线（null / 不给 = 默认线）
- *   overrides  { <档>: { model, effort } | null }：手动指定，压过图谱（模型不在候选里 → 忽略，overrideSkipped:true）
+ *   overrides  { <档>: { model, effort } | null }：手动指定，压过图谱（模型不在候选里也不在 unrated 里 → 忽略，overrideSkipped:true）
+ *   unrated    配了但没评分的模型（candidates() 的 unrated）：手动指定它们照样生效，那一格 ii / cost 为 null、标 unrated
  * pick 永不为 null；short = 没有候选够得着判定线，取了最强的。
  */
-export function ladderOf(list, { floors, overrides } = {}) {
+export function ladderOf(list, { floors, overrides, unrated } = {}) {
   if (!list || !list.length) return [];
   const def = defaultFloors(list);
   return TIERS.map((t) => {
@@ -242,7 +256,7 @@ export function ladderOf(list, { floors, overrides } = {}) {
     let source = 'chart', overrideSkipped = false;
     const ov = overrides && overrides[t.key];
     if (ov && typeof ov.model === 'string' && ov.model) {
-      const hit = overrideCell(list, ov);
+      const hit = overrideCell(list, ov) || unratedCell(unrated, ov);
       if (hit) { pick = hit; source = 'override'; short = false; } else overrideSkipped = true;
     }
     // 备选：首选走订阅时给一个不占订阅额度的；否则换一个模型（首选服务报错 / 限额、或要交叉验证时用）
@@ -271,7 +285,7 @@ export function buildLadder(opts = {}, R = loadRatings()) {
   const { list, unrated } = candidates(opts, R);
   const st = opts.strategy || null;
   const floors = st && st.floors, overrides = st && st.overrides;
-  const tiers = ladderOf(list, { floors, overrides });
+  const tiers = ladderOf(list, { floors, overrides, unrated });
   if (!tiers.length) return null;
   const agentTool = opts.official ? ladderOf(list.filter((c) => c.channel === 'sub'), { floors, overrides: aliasOverrides(overrides) }) : [];
   const used = new Set(tiers.flatMap((t) => [t.pick, t.alt].filter(Boolean).map((c) => c.write)));
@@ -338,7 +352,7 @@ export function ladderPreview(ctx, { basis = 'official', strategy, allowThirdPar
   const L = buildLadder(opts, R);
   const pickView = (c) => ({
     model: c.model, label: c.label, effort: c.effort, ii: c.ii, cost: c.cost, basis: c.basis, provider: c.provider,
-    ...(c.vkey ? { vkey: c.vkey } : {}), ...(c.est ? { est: true } : {}),
+    ...(c.vkey ? { vkey: c.vkey } : {}), ...(c.est ? { est: true } : {}), ...(c.unrated ? { unrated: true } : {}),
   });
   const tiers = L ? L.tiers.map((t) => {
     const a = official ? L.agentTool.find((x) => x.key === t.key) : null;
@@ -364,7 +378,7 @@ export function ladderPreview(ctx, { basis = 'official', strategy, allowThirdPar
 // 阶梯一格的对外样子：系统提示里一格写的全部信息（写法、档位、显示名、智力 / 成本、上下文与看图限制、「比这档略弱」）都在这里
 const cellView = (c) => ({
   write: c.write, model: c.model, label: c.label, effort: c.effort || '', ii: c.ii, cost: c.cost, basis: c.basis, provider: c.provider,
-  ...(c.vkey ? { vkey: c.vkey } : {}), ...(c.est ? { est: true } : {}),
+  ...(c.vkey ? { vkey: c.vkey } : {}), ...(c.est ? { est: true } : {}), ...(c.unrated ? { unrated: true } : {}),
   ...(c.channel !== 'sub' ? { ctx: c.ctx || 0, vision: !!c.vision } : {}), ...(c.weaker ? { weaker: true } : {}),
 });
 /**

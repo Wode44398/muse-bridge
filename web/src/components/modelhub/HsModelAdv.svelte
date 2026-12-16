@@ -51,17 +51,17 @@
   const MODE_NAME = $derived({ none: t('不思考'), budget: t('预算'), adaptive: t('自适应'), effort: t('档位') });
   // 自动的思考写法：一行摘要（方式 · 档位 · 没选时 · 写入字段）
   const autoThink = $derived.by(() => {
-    if (!auto.thinking || auto.thinking === 'none') return t('不发思考参数（型号表里没有它的思考写法）');
+    if (!auto.thinking || auto.thinking === 'none') return t('不发送思考参数：型号表中未收录此模型的思考写法');
     const tiers = (auto.efforts || []).map((x) => x.name || x.id).join(' / ');
     const parts = [MODE_NAME[auto.thinking] || auto.thinking, tiers];
-    if (auto.effortDefault) parts.push(t('没选时 {v}', { v: auto.effortDefault }));
+    if (auto.effortDefault) parts.push(t('默认 {v}', { v: auto.effortDefault }));
     if (auto.effortField) parts.push(auto.effortField);
-    if (auto.alwaysThinks) parts.push(t('不发参数也会思考'));
+    if (auto.alwaysThinks) parts.push(t('不传思考参数时也会思考'));
     return parts.filter(Boolean).join(' · ');
   });
   const cacheAuto = $derived(model?.cacheAuto?.minutes ?? null);
   const cacheOpts = $derived([
-    { v: 'auto', label: t('自动') + (cacheAuto ? ' · ' + fmtCacheMin(cacheAuto) : ' · ' + t('不知道')) },
+    { v: 'auto', label: t('自动') + (cacheAuto ? ' · ' + fmtCacheMin(cacheAuto) : ' · ' + t('未知')) },
     ...CACHE_STEPS.map((m) => ({ v: String(m), label: fmtCacheMin(m) })),
     { v: '0', label: t('不缓存（不提示）') },
   ]);
@@ -110,7 +110,7 @@
   }
   async function onclose() {
     if (!dirty || saving) return !saving;
-    return uiConfirm(t('有改动没保存，确定放弃？'), { danger: true, okLabel: t('放弃') });
+    return uiConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
   }
 </script>
 
@@ -129,16 +129,12 @@
 <HsSheet bind:this={sheet} title={t('{model} 的调用配置', { model: model.label || model.id })} sub={model.label && model.label !== model.id ? model.id : ''}
   {narrow} {onclose} {onclosed} {foot} width={680}>
   {#if !agents.length}
-    <p class="note">{t('这个模型还没添加给任何 agent，改了也要添加之后才生效。')}</p>
-  {:else if dimNative}
-    <p class="note">{model?.hostedForeign
-      ? t('dimensio 直连这家，这个别家型号的思考写法也按这里的发。')
-      : t('dimensio 用自带适配直连这家：思考写法按它自己的适配，只对 Claude 生效；其余两边都生效。')}</p>
+    <p class="note">{t('此模型尚未添加到任何 agent，更改将在添加后生效。')}</p>
   {/if}
 
   <section class="sec">
     <div class="row first">
-      <div class="lab"><div class="nm">{t('显示名')}</div><div class="hint">{t('模型菜单里显示的名字（备注名）；留空显示识别到的原名，没有原名就显示 ID')}</div></div>
+      <div class="lab"><div class="nm">{t('显示名')}</div></div>
       <div class="ctl"><div class="numf txt"><input type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder={model.id}
         bind:value={name} aria-label={t('显示名')} /></div></div>
     </div>
@@ -146,29 +142,28 @@
 
   <section class="sec">
     <div class="sh"><h4>{t('能力')}</h4>{@render who(both)}<span class="spx"></span>
-      <button type="button" class="lnk sm" class:busy={probing} disabled={probing || saving} onclick={probe}
-        title={t('真打几次一两句话的请求，读出输出上限、能否看图和思考档位（上下文窗口探不出）')}>{probing ? t('探测中…') : t('探测能力')}</button></div>
+      <button type="button" class="lnk sm" class:busy={probing} disabled={probing || saving} onclick={probe}>{probing ? t('探测中…') : t('探测能力')}</button></div>
     {#if probeNotes.length}
       <p class="pnote">{probeNotes.join(' · ')}</p>
     {:else if probedAt}
-      <p class="pnote">{t('自动值里含探测结果（{d}）', { d: new Date(probedAt).toLocaleDateString() })}</p>
+      <p class="pnote">{t('自动值包含 {d} 的探测结果', { d: new Date(probedAt).toLocaleDateString() })}</p>
     {/if}
     <div class="row">
-      <div class="lab"><div class="nm">{t('上下文窗口')}</div><div class="hint">{t('输入加输出最多多少 token；超过了 agent 会先压缩上下文')}{#if toClaude && toAgy}{' ' + t('（给 Claude、Antigravity 的至少 4096）')}{:else if toClaude}{' ' + t('（给 Claude 的至少 4096）')}{:else if toAgy}{' ' + t('（给 Antigravity 的至少 4096）')}{/if}</div></div>
+      <div class="lab"><div class="nm">{t('上下文窗口')}</div></div>
       <div class="ctl"><div class="numf"><input type="number" min="1024" step="1024" placeholder={t('自动 · {v}', { v: fmtCtx(auto.contextWindow) || '?' })}
         value={draft.ctx} oninput={(e) => (draft.ctx = num(e.currentTarget.value))} aria-label={t('上下文窗口')} /><span class="unit">tokens</span></div></div>
     </div>
     <div class="row">
-      <div class="lab"><div class="nm">{t('输出上限')}</div><div class="hint">{t('型号单次回复最多能生成多少 token；请求要的更多也会夹到这里')}</div></div>
+      <div class="lab"><div class="nm">{t('输出上限')}</div></div>
       <div class="ctl"><div class="numf"><input type="number" min="256" step="1024" placeholder={t('自动 · {v}', { v: fmtCtx(auto.maxOutput) || '?' })}
         value={draft.out} oninput={(e) => (draft.out = num(e.currentTarget.value))} aria-label={t('输出上限')} /><span class="unit">tokens</span></div></div>
     </div>
     <div class="row">
-      <div class="lab"><div class="nm">{t('识图')}</div><div class="hint">{t('不支持时，发给它的图片换成一句文字说明')}</div></div>
+      <div class="lab"><div class="nm">{t('识图')}</div></div>
       <div class="ctl"><HsSeg label={t('识图')} options={visionOpts} value={draft.vision} onchange={(v) => (draft.vision = v)} /></div>
     </div>
     <div class="row">
-      <div class="lab"><div class="nm">{t('提示缓存')}</div><div class="hint">{model.cacheAuto?.note ? tr(model.cacheAuto.note) : t('缓存多久变冷：缓存过期提示、过期前自动压缩都按它')}</div></div>
+      <div class="lab"><div class="nm">{t('提示缓存')}</div>{#if model.cacheAuto?.note}<div class="hint">{tr(model.cacheAuto.note)}</div>{/if}</div>
       <div class="ctl"><select class="sel" value={draft.cache} onchange={(e) => (draft.cache = e.currentTarget.value)} aria-label={t('提示缓存')}>
         {#each cacheOpts as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
       </select></div>
@@ -179,7 +174,7 @@
     <div class="sh"><h4>{t('思考写法')}</h4>{@render who(thinkWho)}</div>
     <div class="row">
       <div class="lab"><div class="nm">{t('思考方式与档位')}</div>
-        <div class="hint">{draft.thinkMode === 'auto' ? autoThink : t('输入框里的推理强度就列这些档位；每档发什么由你定')}</div></div>
+        {#if draft.thinkMode === 'auto'}<div class="hint">{autoThink}</div>{/if}</div>
       <div class="ctl"><HsSeg label={t('思考写法')} options={thinkOpts} value={draft.thinkMode} onchange={(v) => (draft.thinkMode = v)} /></div>
     </div>
     {#if draft.thinkMode === 'custom'}
@@ -189,7 +184,6 @@
 
   <section class="sec">
     <div class="sh"><h4>{t('调用参数')}</h4>{@render who(both)}</div>
-    <p class="hint top">{t('留空 = 跟随默认（agent 自己的请求怎么发就怎么发）。思考策略与思考预算只对 Claude 生效。')}</p>
     <ParamsEditor bind:params={draft.params} {protocol} thinkingKind={thinkKind} />
   </section>
   {#if narrow && (err || problem)}<p class="berr" role="alert">{err || problem}</p>{/if}
@@ -207,7 +201,6 @@
   .row + .row { border-top: 1px solid var(--st-hair); }
   .nm { font-size: 14px; color: var(--text); }
   .hint { margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--st-muted); }
-  .hint.top { margin: 2px 0 2px; }
   .ctl { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
   .numf { display: flex; align-items: center; height: 34px; width: 200px; border-radius: 9px; background: var(--st-field); box-shadow: inset 0 0 0 1px var(--st-line); overflow: hidden; }
   .numf:focus-within { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 55%, transparent); }
@@ -222,7 +215,7 @@
   .sel:focus { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 55%, transparent); }
   .tiers { padding: 4px 0 6px; }
   .berr { margin: 12px 0 0; font-size: 13px; color: var(--pm-red); }
-  /* 复用的 ParamsEditor 第一行没有上边线：这里接在说明下面，补一道 */
+  /* 复用的 ParamsEditor 第一行没有上边线：这里接在分组标题下面，补一道 */
   .sec :global(.pe .row:first-child) { border-top: 1px solid var(--st-hair); padding-top: 14px; }
 
   .spx { flex: 1; }

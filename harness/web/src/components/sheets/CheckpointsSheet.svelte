@@ -164,7 +164,7 @@
       <Button size={btn} variant="ghost" icon="reload" onclick={loadList}>{t("重试")}</Button>
     </div>
   {:else if !cps.length}
-    <Empty icon="history" title={t("这个会话还没有检查点")} compact />
+    <Empty icon="history" title={t("此会话暂无检查点")} compact />
   {:else}
     <ol class="tl">
       {#each cps as cp, i (cp.n)}
@@ -176,12 +176,12 @@
             <span class="main">
               <span class="label">
                 {#if sp}<span class="tag">{tr(sp.tag)}</span>{/if}
-                {#if cp.kind === "files"}<span class="tag">{t("轮内快照 · 只回文件")}</span>{/if}
+                {#if cp.kind === "files"}<span class="tag">{t("轮内快照 · 仅文件")}</span>{/if}
                 <span class="lt">{labelOf(cp, sp)}</span>
               </span>
               <span class="when">
                 <span>{fmtTime(cp.at)}</span><span class="n">#{cp.n}</span>
-                {#if previewing === cp.n}<span class="hx-shimmer">{t("加载改动预览…")}</span>{/if}
+                {#if previewing === cp.n}<span class="hx-shimmer">{t("正在加载改动…")}</span>{/if}
               </span>
             </span>
             <span class="chev" aria-hidden="true">
@@ -197,7 +197,7 @@
                   {#if diffError}
                     <p class="line err">{diffError}</p>
                   {:else if summary?.empty}
-                    <p class="line">{t("这之后没有改过文件")}</p>
+                    <p class="line">{t("此检查点之后无文件改动")}</p>
                   {:else if summary && summary.files.length}
                     <div class="sum">
                       <span>{t("{n} 个文件", { n: summary.files.length })}</span>
@@ -234,27 +234,27 @@
 
                   {#if external}
                     <div class="ext" role="alert" in:rise={{ y: 4 }}>
-                      <p class="ext-head"><Icon name="shield" size={16} /><span>{t("有 {n} 个文件不是这个对话改的", { n: external.length })}</span></p>
-                      <p class="ext-why">{t("手改的、别的对话改的都算。回滚会把它们一起还原，这些改动会被覆盖；回滚前的现场仍会先存成检查点，覆盖了也能再回滚回来。")}</p>
+                      <p class="ext-head"><Icon name="shield" size={16} /><span>{t("{n} 个文件在此对话之外被修改", { n: external.length })}</span></p>
+                      <p class="ext-why">{t("包括手动修改和其他对话的修改。回滚将同时还原这些文件并覆盖其改动；回滚前的状态将先保存为检查点，可再次回滚恢复。")}</p>
                       <ul class="ext-list">
                         {#each external.slice(0, EXTERNAL_SHOWN) as p}
                           <li><bdi>{p}</bdi></li>
                         {/each}
                       </ul>
                       {#if external.length > EXTERNAL_SHOWN}
-                        <p class="ext-more">{t("…还有 {n} 个", { n: external.length - EXTERNAL_SHOWN })}</p>
+                        <p class="ext-more">{t("另有 {n} 个", { n: external.length - EXTERNAL_SHOWN })}</p>
                       {/if}
                       <div class="ext-acts">
-                        <Button variant="ghost" disabled={rolling} onclick={() => (external = null)}>{t("先不回滚")}</Button>
+                        <Button variant="ghost" disabled={rolling} onclick={() => (external = null)}>{t("取消")}</Button>
                         <Button variant="danger" icon="undo" loading={rolling} onclick={() => doRollback(true)}>
-                          {rolling ? t("回滚中…") : t("仍然回滚（覆盖这些外部改动）")}
+                          {rolling ? t("正在回滚…") : t("仍然回滚")}
                         </Button>
                       </div>
                     </div>
                   {:else}
                     <div class="go">
                       <Button variant="primary" icon="undo" full loading={rolling} onclick={() => doRollback()}>
-                        {rolling ? t("回滚中…") : cp.kind === "files" ? t("把文件回滚到这里（对话不动）") : t("回滚到这里")}
+                        {rolling ? t("正在回滚…") : cp.kind === "files" ? t("仅回滚文件") : t("回滚到这里")}
                       </Button>
                     </div>
                   {/if}
@@ -265,9 +265,6 @@
         </li>
       {/each}
     </ol>
-    <p class="foot">
-      {t("回到发出这条消息之前的状态——工作空间文件与对话一起还原，之后仍可再「前滚」回来。「轮内快照」是 agent 删文件、丢弃 git 改动之前自动拍的，回到那里只还原文件、对话不动。对话之外改过的文件会先列出来，确认了才覆盖。")}
-    </p>
   {/if}
 </Sheet>
 
@@ -625,12 +622,6 @@
     margin-top: 12px;
   }
 
-  .foot {
-    margin: 14px 4px 0;
-    font-size: var(--fs-sm);
-    line-height: 1.6;
-    color: var(--text3);
-  }
   @media (prefers-reduced-motion: reduce) {
     .chev,
     .chev-s {

@@ -74,6 +74,7 @@ put('web/src/lib/api.js', 'export const api = { get: async () => ({}), post: asy
 put('web/src/lib/dialogs.js', 'export const uiConfirm = async () => false; export const uiAlert = async () => {};');
 // t() 照填占位；tr() 加个记号，看得出运行时文案确实走了 tr
 put('web/src/lib/i18n.js', `export const t = (s, p) => s.replace(/\\{(\\w+)\\}/g, (m, k) => (p && k in p ? p[k] : m));
+export const tc = (ctx, s, p) => t(s, p);
 export const tr = (s) => 'tr:' + s;`);
 put('src/model-knowledge/brands.mjs', 'export const providerOf = () => null; export const providerInfo = () => null; export const vendorInfo = () => null;');
 
@@ -89,7 +90,7 @@ const setHub = (o) => Object.assign(H.hub, EMPTY, o);
 // 去掉 svelte 的注释锚点与作用域类名，断言好写
 const html = (shell = 'desk') => render(Home, { props: { shell } }).body
   .replace(/<!--.*?-->/g, '').replace(/ svelte-[a-z0-9]+/g, '');
-const OLD = '服务器版本较旧，添加服务与改模型要先更新服务器';
+const OLD = '服务器版本较旧，请更新后再添加服务或修改模型';
 const names = (h) => [...h.matchAll(/<span class="hh-name">([^<]*)<\/span>/g)].map((m) => m[1]);
 const rowOf = (h, name) => {
   const rows = h.split('<div class="hh-row').slice(1).map((s) => '<div class="hh-row' + s);
@@ -250,14 +251,14 @@ test('ChatGPT 订阅：副行写账号邮箱、不报缺 Key；多个账号写�
   let row = rowOf(html(), 'ChatGPT');
   assert.match(row, /<span class="hh-host">a@x\.com · <\/span>文本 3<\/span>/);
   assert.ok(!row.includes('api.openai.com'));
-  assert.ok(!row.includes('缺 Key'));
+  assert.ok(!row.includes('缺少 Key'));
   assert.match(row, /data-logo="openai"/);
   setHub({ services: [cg([acc(), acc({ lineId: 'l2', email: 'b@x.com', label: 'b@x.com', status: 'relogin' })])] });
   row = rowOf(html(), 'ChatGPT');
   assert.match(row, /a@x\.com 等 2 个账号/);
-  assert.match(row, /hh-tag hh-tin warn">1 个账号要重新登录</);
+  assert.match(row, /hh-tag hh-tin warn">1 个账号需要重新登录</);
   setHub({ services: [cg([acc({ status: 'missing' })])] });
-  assert.match(rowOf(html(), 'ChatGPT'), /hh-tag hh-tin warn">要重新登录</);
+  assert.match(rowOf(html(), 'ChatGPT'), /hh-tag hh-tin warn">需要重新登录</);
 });
 
 test('余额：查到了写在副行的域名后面；用完了多一个提醒；查不到的不写', () => {
@@ -268,9 +269,9 @@ test('余额：查到了写在副行的域名后面；用完了多一个提醒�
   try {
     const h = html();
     assert.match(rowOf(h, 'OpenRouter'), /<span class="hh-host">openrouter\.ai · <\/span>余额 \$5\.37 · 文本 5 · 图像 2<\/span>/);
-    assert.ok(!rowOf(h, 'OpenRouter').includes('余额用完'));
+    assert.ok(!rowOf(h, 'OpenRouter').includes('余额已用尽'));
     assert.match(rowOf(h, 'DeepSeek'), /余额 ¥0\.00/);
-    assert.ok(rowOf(h, 'DeepSeek').includes('余额用完'));
+    assert.ok(rowOf(h, 'DeepSeek').includes('余额已用尽'));
     assert.match(rowOf(h, '查不到'), /<span class="hh-host">x\.com · <\/span>文本 5 · 图像 2<\/span>/);
   } finally { for (const k of Object.keys(B.bal)) delete B.bal[k]; }
 });

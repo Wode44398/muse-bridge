@@ -32,6 +32,6 @@ test('起点 / 名字提示 / 前缀：从基线分支切（不是当前 HEAD）
   assert.equal(b.base, 'feature');
   assert.equal(git(b.root, 'log', '-1', '--format=%s'), 'two');
 
-  await assert.rejects(createSessionWorktree(file, project, { startPoint: 'no-such-branch' }), /找不到/);
-  await assert.rejects(createSessionWorktree(file, project, { startPoint: '--help' }), /找不到/);
+  await assert.rejects(createSessionWorktree(file, project, { startPoint: 'no-such-branch' }), /未找到起点/);
+  await assert.rejects(createSessionWorktree(file, project, { startPoint: '--help' }), /未找到起点/);
 });

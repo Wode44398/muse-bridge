@@ -102,7 +102,7 @@
     askedTo = true;
     const c = untrack(() => cands.find((x) => x.ref === to));
     if (c && !c.blocked) queueMicrotask(() => ask(c));
-    else untrack(() => { err = { at: 'handover', text: c ? t('严格模式下仅 Claude 可以接任') : t('这个会话不能接任') }; });
+    else untrack(() => { err = { at: 'handover', text: c ? t('规划者只分派时仅 Claude 可接任') : t('此会话无法接任') }; });
   });
 
   // 系统返回：只在主页看得见时挂这一层（表单开着时从通知横幅进了别的分页，第一下返回不能被看不见的表单吃掉）
@@ -145,7 +145,7 @@
   async function ask(c) {
     if (busy || !c || c.blocked) return;
     const ok = await uiConfirm(t('由 {agent}「{title}」接任规划者？', { agent: agentName(c.agent), title: c.title || '' }), {
-      detail: t('组员将改挂到新的规划者下。'), okLabel: t('接任'),
+      detail: t('组员将转由新的规划者管理。'), okLabel: t('接任'),
     });
     if (!ok) return;
     busy = 'handover'; err = null;
@@ -202,7 +202,7 @@
               {@render mark(c.agent)}
               <span class="r-main">
                 <span class="r-tx"><span class="gp-one">{c.title || agentName(c.agent)}</span>
-                  {#if c.blocked}<span class="r-sub">{t('严格模式下仅 Claude 可以接任')}</span>{:else if c.member}<span class="r-sub">{t('组员')}</span>{/if}</span>
+                  {#if c.blocked}<span class="r-sub">{t('规划者只分派时仅 Claude 可接任')}</span>{:else if c.member}<span class="r-sub">{t('组员')}</span>{/if}</span>
                 <span class="r-d">{agentName(c.agent)}</span>
               </span>
             </button>

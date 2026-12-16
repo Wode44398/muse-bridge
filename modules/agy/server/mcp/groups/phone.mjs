@@ -73,7 +73,7 @@ async function confirmForAgy(ctx, holder, { kind, deviceId, header, question, de
 const s = z.string().optional();
 const n = z.number().optional();
 const SCHEMA = {
-  action: z.enum(ACTIONS).describe('动作'),
+  action: z.enum(ACTIONS).describe('操作'),
   device: s.describe('哪台手机（devices 列出的句柄）'),
   observe: z.enum(['auto', 'both', 'elements', 'screenshot', 'none']).optional(),
   expect: z.object({ text: s, gone: s, package: s, timeoutMs: n }).optional(),

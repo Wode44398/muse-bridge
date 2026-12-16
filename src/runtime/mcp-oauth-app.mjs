@@ -173,12 +173,12 @@ export function buildAuthRequest(d, app) {
 // 平台回的错误 → 服主知道去后台改哪一项
 export function humanTokenError(code, desc = '') {
   const c = String(code || ''), d = String(desc || '');
-  if (c === 'access_denied') return '你在授权页拒绝了授权';
-  if (c === 'invalid_client' || /client_id|client secret|client_secret/i.test(d)) return '客户端 ID 或密钥不对：回平台后台核对，再到这个连接器的「OAuth 应用」里重新填';
-  if (c === 'redirect_uri_mismatch' || /redirect/i.test(d)) return '回调地址和平台后台登记的不一致：把「OAuth 应用」里的回调地址原样登记到后台';
-  if (c === 'invalid_scope' || /scope/i.test(d)) return '平台后台没给这个应用开全权限（scope）：照「OAuth 应用」里的清单在后台补上';
-  if (c === 'unauthorized_client') return '这个应用不允许这种授权方式：检查后台的应用类型（Google 选「Web 应用」，Zoom 选用户级 OAuth）';
-  if (c === 'invalid_grant') return '授权码已失效（超时或已用过），请重新连接';
+  if (c === 'access_denied') return '已在授权页拒绝授权';
+  if (c === 'invalid_client' || /client_id|client secret|client_secret/i.test(d)) return '客户端 ID 或密钥无效。请在平台后台核对后，在该连接器的「OAuth 应用」中重新填写。';
+  if (c === 'redirect_uri_mismatch' || /redirect/i.test(d)) return '回调地址与平台后台登记的不一致。请将「OAuth 应用」中的回调地址原样登记到后台。';
+  if (c === 'invalid_scope' || /scope/i.test(d)) return '该应用在平台后台缺少部分权限（scope）。请按「OAuth 应用」中的清单在后台补全。';
+  if (c === 'unauthorized_client') return '该应用不允许使用此授权方式。请检查后台的应用类型：Google 选择「Web 应用」，Zoom 选择用户级 OAuth。';
+  if (c === 'invalid_grant') return '授权码已过期或已使用，请重新连接';
   return '授权失败：' + (d || c || '平台没有返回原因').slice(0, 200);
 }
 
@@ -188,7 +188,7 @@ export async function exchangeCode(d, app, verifier, callbackUrl) {
   const err = cb.searchParams.get('error');
   if (err) throw new Error(humanTokenError(err, cb.searchParams.get('error_description')));
   const code = cb.searchParams.get('code');
-  if (!code) throw new Error('回调地址里没有授权码');
+  if (!code) throw new Error('回调地址中缺少授权码');
   const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: app.redirectUri, code_verifier: verifier, resource: d.resource });
   const headers = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
   // 与 MCP SDK 同一取法：平台列了 client_secret_basic（或没列，RFC 默认）就走 Basic，否则放进表单

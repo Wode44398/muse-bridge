@@ -303,7 +303,7 @@ const post = (p, body) => new Promise((resolve) => {
   let status = 0, out = '';
   routes['POST ' + p](req, { headersSent: false, writableEnded: false, writeHead(s) { status = s; this.headersSent = true; }, setHeader() {}, write(c) { out += c; return true }, end(c) { if (c) out += c; this.writableEnded = true; resolve({ status, j: JSON.parse(out || '{}') }); }, on() {}, once() {} }, new URL(p, 'http://x'));
 });
-const MANAGED_MSG = '这个服务由模型中心管理，请到 设置 › 模型中心 里改';
+const MANAGED_MSG = '此服务由模型中心管理，请在「设置 › 模型中心」中修改';
 
 test('接口：托管服务的 update / delete / 指名 sync 回 400「由模型中心管理」；不给 id 的 sync 跳过它；create / update 带的托管字段丢掉', async () => {
   const id = H.list().find((x) => x.hubRef === REF.e).id;

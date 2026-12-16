@@ -56,7 +56,7 @@ export function createPolicy() {
   // 额度与注册（多用户形态）：数字项点开一个警告框改；quota 整体替换，改一项带上其余三项
   let numEdit = $state(null);    // null | { k, label, value, tz?, busy }
   function openNum(f) { ags.err = ''; const v = policyVal(f.k); numEdit = { k: f.k, label: f.label(), value: v ? String(v) : '', busy: false }; }
-  function openTz() { ags.err = ''; numEdit = { k: 'timezone', label: t('「每天」按哪个时区换日'), value: ags.policy?.timezone || 'Asia/Shanghai', tz: true, busy: false }; }
+  function openTz() { ags.err = ''; numEdit = { k: 'timezone', label: t('每日重置时区'), value: ags.policy?.timezone || 'Asia/Shanghai', tz: true, busy: false }; }
   async function saveNum() {
     const e = numEdit;
     if (!e || e.busy) return;

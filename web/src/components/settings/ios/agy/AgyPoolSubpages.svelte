@@ -168,7 +168,7 @@
     if (isAdd) {
       if (!formToken.trim()) {
         busy = false;
-        formErr = t('请先填写 Refresh Token，或点击上方通过 Google 浏览器授权');
+        formErr = t('请填写 Refresh Token，或使用上方的 Google 账号授权');
         return;
       }
       const res = await addAgyAccountManual({ label: formLabel, refreshToken: formToken, plan: formPlan });
@@ -193,8 +193,8 @@
   async function askDelete(acc) {
     const ok = await uiConfirm(t('删除账号「{name}」？', { name: accLabel(acc.label) }), {
       detail: acc.source === 'local'
-        ? t('仅从号池列表中移除该条目，不会退出本机系统里的 agy 登录。')
-        : t('将移除该账号在 Bridge 号池中保存的授权令牌，不会影响本机其他应用。'),
+        ? t('仅从账号池中移除该账号，不会退出本机 agy 登录。')
+        : t('将移除该账号在 Bridge 账号池中保存的授权令牌，不影响本机其他应用。'),
       okLabel: t('删除'),
       danger: true,
     });
@@ -209,7 +209,7 @@
 
   async function askLogoutLocal() {
     const ok = await uiConfirm(t('退出当前 Antigravity 账号？'), {
-      detail: t('登出后需在服务器终端运行 agy 重新完成账号登录，进行中的对话将无法继续。'),
+      detail: t('退出后需在服务器终端运行 agy 重新登录。进行中的对话将中断。'),
       okLabel: t('退出登录'),
       danger: true,
     });
@@ -227,7 +227,7 @@
     <div class="u-top">
       <span class="u-l">{name}</span>
       <span class="u-v" class:hot={b && agyUsageTone(b) === 'red'}>
-        {b ? t('{pct}% 已用', { pct: Math.round(b.usedPct) }) : '—'}
+        {b ? t('已用 {pct}%', { pct: Math.round(b.usedPct) }) : '—'}
       </span>
     </div>
     <span class="bar-u">
@@ -257,8 +257,8 @@
     <div class="hero-name">{accLabel(account.label)}</div>
     <div class="hero-sub">
       {isFrozenNow(account) ? frozenShort(account) : smartRouting()
-        ? (runningOn(account.id) ? t('在跑 {n} 个任务', { n: runningOn(account.id) }) : t('空闲'))
-        : account.active ? t('当前在用') : t('待用')}{planTag ? ' · ' + planTag : ''}{account.source === 'local' ? ' · ' + t('本机') : ''}
+        ? (runningOn(account.id) ? t('{n} 个任务运行中', { n: runningOn(account.id) }) : t('空闲'))
+        : account.active ? t('使用中') : t('备用')}{planTag ? ' · ' + planTag : ''}{account.source === 'local' ? ' · ' + t('本机') : ''}
     </div>
     {#if account.email || u?.email}
       <div class="hero-sub">{account.email || u.email}</div>
@@ -294,7 +294,7 @@
   <div class="ig">
     {#if !account.active && !smartRouting() && !isFrozenNow(account)}
       <button class="r" type="button" onclick={() => activateAgyAccount(account)}>
-        <span class="r-main"><span class="r-tx accent">{t('切到此号')}</span></span>
+        <span class="r-main"><span class="r-tx accent">{t('设为当前')}</span></span>
       </button>
     {/if}
     <button class="r" type="button" onclick={() => push?.('agy:acct-edit:' + account.id, t('编辑账号'))}>
@@ -339,7 +339,7 @@
         <input
           class="dv-in"
           bind:value={formLabel}
-          placeholder={t('备注名（留空自动取邮箱前缀）')}
+          placeholder={t('备注名（留空则使用邮箱前缀）')}
         />
       </span>
     </div>
@@ -366,7 +366,7 @@
         <button class="r" type="button" disabled={busy} onclick={beginGoogleOAuth}>
           <span class="r-main center">
             <span class="r-tx accent">
-              {isAdd ? t('使用 Google 账号授权登录') : t('重新授权 Google 账号')}
+              {isAdd ? t('使用 Google 账号登录') : t('重新授权 Google 账号')}
             </span>
           </span>
         </button>
@@ -378,8 +378,8 @@
               {oauthMode === 'cli' ? t('等待粘贴 Google 授权码…') : t('等待浏览器完成 Google 授权…')}
               <span class="r-sub">
                 {oauthMode === 'cli'
-                  ? t('请在浏览器中完成授权（添加其他号可在页面切号或用无痕窗口打开），复制页面给出的授权码或链接贴到下方完成入池。')
-                  : t('在手机上授权后，页面会跳转到 localhost，请复制地址栏里的完整链接贴到下方完成入池。')}
+                  ? t('请在浏览器中完成授权，并将页面显示的授权码或链接粘贴到下方。如需添加其他账号，请在授权页切换账号或使用无痕窗口。')
+                  : t('在手机上完成授权后，页面将跳转到 localhost。请复制地址栏中的完整链接并粘贴到下方。')}
               </span>
             </span>
           </span>
@@ -432,7 +432,7 @@
         </div>
         {#if isAdd}
           <button class="r" type="button" disabled={!formToken.trim() || busy} onclick={submitManualOrEdit}>
-            <span class="r-main center"><span class="r-tx accent">{busy ? t('验证中…') : t('验证并添加')}</span></span>
+            <span class="r-main center"><span class="r-tx accent">{busy ? t('正在验证…') : t('验证并添加')}</span></span>
           </button>
         {/if}
       {/if}

@@ -11,7 +11,7 @@
   import { claudeDefaultModel, claudeEffortFallback } from '../../lib/caps.js';
   import { dock, toggleDockView, openDockFiles, ensureDockMeta } from '../../lib/dock.svelte.js';
   import { chat, send, queueSend, mcpState, openSession } from '../../lib/chat.svelte.js';
-  import { REL_LABEL, openFamilySession } from '../../lib/sessionFamily.svelte.js';
+  import { openFamilySession } from '../../lib/sessionFamily.svelte.js';
   import { agentName } from '../../lib/collab/agents.js';
   import { isProjectView } from '../../lib/permissions.svelte.js';
   import { proj, loadProject, saveProject, resolveThread, stopThread, readMemory, writeMemory } from '../../lib/projectMode.svelte.js';
@@ -26,7 +26,7 @@
   import { openPreview } from '../../lib/preview.svelte.js';
   import { api } from '../../lib/api.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
-  import { t, tr } from '../../lib/i18n.js';
+  import { t, tc, tr } from '../../lib/i18n.js';
   import { menuPop } from '../../lib/menuMotion.js';
   import { pushBackLayer } from '../../lib/nav.js';
 
@@ -128,7 +128,7 @@
   // —— 连接器 ——
   const servers = $derived((mcpState.bySession[sid]?.servers) || railData.mcp?.servers || []);
   const needFix = $derived(servers.filter((s) => s.status === 'failed' || s.status === 'needs-auth'));
-  const STATUS_TXT = { failed: '重新连接', 'needs-auth': '需要登录', pending: '连接中…', disabled: '已停用', connected: '已连接' };
+  const STATUS_TXT = { failed: t('连接失败'), 'needs-auth': t('需要登录'), pending: t('正在连接…'), disabled: t('已停用'), connected: t('已连接') };
   const connSummary = $derived(needFix.length ? t('{n} 项待重新连接', { n: needFix.length }) : t('{n} 个已连接', { n: servers.length }));
   const connList = $derived([...needFix, ...servers.filter((s) => !needFix.includes(s))].slice(0, 3));
 
@@ -144,11 +144,11 @@
   const famWaiting = $derived(famProject ? famRows.filter((r) => r.waiting).length : 0);
   const famSummary = $derived(famProject
     ? (famWaiting ? t('{n} 条待处理', { n: famWaiting }) : famWorking ? t('{n} 条进行中', { n: famWorking }) : t('{n} 条', { n: famRows.length }))
-    : famWorking ? t('{n} 个在干活', { n: famWorking }) : t('{n} 个', { n: famRows.length }));
+    : famWorking ? t('{n} 个运行中', { n: famWorking }) : t('{n} 个', { n: famRows.length }));
   // 讨论串绑定的 PR 开着：bridge 代管着自动合并 = 合并中，否则 = 待评审（草稿 PR 不算，照常按在跑 / 空闲）
   const prOpen = (r) => !!r.pr && r.pr.state === 'open';
   const threadState = (r) => (r.waiting ? 'wait' : r.state === 'working' ? 'work' : r.resolved ? 'done' : prOpen(r) ? (r.pr.landing ? 'land' : 'review') : 'idle');
-  const THREAD_LABEL = { review: '待评审', wait: '待处理', work: '进行中', land: '合并中', idle: '空闲', done: '已解决' };
+  const THREAD_LABEL = { review: t('待评审'), wait: t('待处理'), work: t('进行中'), land: t('合并中'), idle: t('空闲'), done: t('已解决') };
 
   // —— 项目概览（项目对话：讨论串按状态分组 + 暂停 / 恢复 + 项目说明 + 项目记忆，lib/projectMode.svelte.js）——
   // 官方六组同序：待评审 / 等你 / 进行中 / 合并中 / 空闲 / 已解决（已解决默认收起；PR 状态用台账里记的，不现读 GitHub）
@@ -164,10 +164,10 @@
   $effect(() => { sid; showDone = false; });
   const projSummary = $derived(pv?.paused ? t('已暂停')
     : famWaiting ? t('{n} 条待处理', { n: famWaiting })
-    : t('在跑 {n}/{max}', { n: famWorking, max: pv?.limits?.maxLive || 4 }));
+    : t('运行中 {n}/{max}', { n: famWorking, max: pv?.limits?.maxLive || 4 }));
   // 用量按讨论串拆分（服务端读 transcript 里 CLI 记的累计花费，按 API 价折算）
   const usd = (n) => (n >= 10 ? '$' + n.toFixed(1) : '$' + (n || 0).toFixed(2));
-  const costTitle = $derived(fam && fam.cost ? t('这个项目累计约 {total}（按 API 价折算）：协调者 {coord}，讨论串 {threads}', { total: usd(fam.cost.coordinator + fam.cost.threads), coord: usd(fam.cost.coordinator), threads: usd(fam.cost.threads) }) : '');
+  const costTitle = $derived(fam && fam.cost ? t('本项目累计费用约 {total}（按 API 价格折算）：协调者 {coord}，讨论串 {threads}', { total: usd(fam.cost.coordinator + fam.cost.threads), coord: usd(fam.cost.coordinator), threads: usd(fam.cost.threads) }) : '');
   let pausing = $state(false);
   async function togglePause() {
     if (!pv || pausing) return;
@@ -185,7 +185,7 @@
   const coordEffort = $derived(isCustomModel(coordModel) ? (effectiveEffort(coordModel, settings.effort) || defaultEffortFor(coordModel) || '') : (settings.effort || claudeEffortFallback(caps.data, coordModel)));
   const coordText = $derived(modelNameOf(coordModel) + ' · ' + effortNameOf(coordModel, coordEffort));
   // 讨论串：不再定死（12-04）——调用策略的「发起新会话」范围开着就由协调者按难度写 auto:<档>，否则协调者自己按难度挑、不给就跟它一样
-  const threadText = $derived(pv?.thread?.auto ? t('按子 agent 调用策略分档') : t('协调者按每件活的难易安排'));
+  const threadText = $derived(pv?.thread?.auto ? t('按子 agent 调用策略分档') : t('由协调者按任务难度分配'));
   $effect(() => { if (projView && isCustomModel(coordModel) && !cp.modelsReady) ensureCustomModels(); });
 
   // 项目说明：点「编辑」原地改（官方上限 16000 字）
@@ -239,7 +239,7 @@
 
   // —— 更改 ——
   const hasChanges = $derived(review.add > 0 || review.del > 0);
-  const COMMIT_MSG = '把工作区的改动提交，写一条合适的提交说明。';
+  const COMMIT_MSG = '把工作区的改动提交，写一条合适的提交说明。';   // i18n-ignore 发给 Claude 的提示词
   function commitChanges() {
     if (!hasChanges || !sid) return;
     // 官方「Commit changes」= 以用户身份给 Claude 发一条消息让它自己提交；工作中就排进队列
@@ -286,7 +286,7 @@
       <textarea class="p-ta" rows="8" bind:value={memDraft}></textarea>
       <div class="p-acts"><span class="rr-grow"></span><button class="rbtn" onclick={() => { memEdit = false; if (memOpen === '+') memOpen = ''; }}>{t('取消')}</button><button class="rbtn pri" disabled={memBusy || (memOpen === '+' && !memName.trim())} onclick={saveMem}>{t('保存')}</button></div>
     {:else}
-      <div class="p-text">{memText || t('（这篇是空的）')}</div>
+      <div class="p-text">{memText || t('此笔记为空')}</div>
       <div class="p-acts"><span class="rr-grow"></span>
         <button class="rbtn" class:danger={memDelArm} disabled={memBusy} onclick={() => (memDelArm ? deleteMem() : (memDelArm = true))}>{memDelArm ? t('确认删除') : t('删除')}</button>
         <button class="rbtn" onclick={editMem}>{t('编辑')}</button>
@@ -308,7 +308,7 @@
           </div>
           {#if !isFolded('environment')}
             <div class="rc-body">
-              <div class="rr">{@render ic('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M2 20h20"/>')}<span class="rr-txt">{t('这台电脑')}</span></div>
+              <div class="rr">{@render ic('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M2 20h20"/>')}<span class="rr-txt">{t('此电脑')}</span></div>
               {#if folder}
                 <button class="rr click" title={path} onclick={() => openDockFiles({})}>
                   {@render ic('<path d="M3.5 7.2c0-1.5 1.2-2.7 2.7-2.7h3.4l2 2.3h6.2c1.5 0 2.7 1.2 2.7 2.7v8.3c0 1.5-1.2 2.7-2.7 2.7H6.2c-1.5 0-2.7-1.2-2.7-2.7z"/>')}
@@ -330,23 +330,23 @@
           <div class="rc-head">
             <button class="rc-title" onclick={(e) => head(e, 'family')}>{t('讨论串')}{@render caret('family')}</button>
             <span class="rc-sum" class:warn={!!pv?.paused} title={costTitle}>{projSummary}</span>
-            {#if pv}<button class="rbtn" disabled={pausing} title={pv.paused ? t('恢复后协调者接着派活，攒着的汇报一起送到') : t('停下项目对话和所有在跑的讨论串，恢复前不开新的')} onclick={togglePause}>{pv.paused ? t('恢复') : t('暂停')}</button>{/if}
+            {#if pv}<button class="rbtn" disabled={pausing} onclick={togglePause}>{pv.paused ? tc('claude', '恢复') : t('暂停')}</button>{/if}
           </div>
           {#if !isFolded('family')}
             <div class="rc-body">
-              {#if !threads.length}<div class="rr"><span class="rr-dim small">{t('还没有讨论串：在下面跟协调者说要做什么')}</span></div>{/if}
+              {#if !threads.length}<div class="rr"><span class="rr-dim small">{t('暂无讨论串。请在输入框中向协调者描述任务。')}</span></div>{/if}
               {#each grouped as grp (grp.g)}
                 {#if grp.g === 'done'}
                   <button class="rr click grp" aria-expanded={showDone} onclick={() => (showDone = !showDone)}><span class="rr-dim small">{t('已解决')} · {grp.rows.length}</span><svg class="rc-caret" class:open={showDone} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
                 {:else}
-                  <div class="rr grp"><span class="rr-dim small">{t(THREAD_LABEL[grp.g])} · {grp.rows.length}</span></div>
+                  <div class="rr grp"><span class="rr-dim small">{THREAD_LABEL[grp.g]} · {grp.rows.length}</span></div>
                 {/if}
                 {#if grp.g !== 'done' || showDone}
                   {#each grp.rows as r (r.id)}
                     <div class="rr th">
-                      <button class="th-open" title={(r.report || r.title || '') + (r.cost ? '\n' + t('约 {cost}（按 API 价折算）', { cost: usd(r.cost) }) : '')} onclick={() => openRow(r)}>
+                      <button class="th-open" title={(r.report || r.title || '') + (r.cost ? '\n' + t('约 {cost}（按 API 价格折算）', { cost: usd(r.cost) }) : '')} onclick={() => openRow(r)}>
                         <span class="th-dot {grp.g}" aria-hidden="true"></span>
-                        <span class="rr-txt">{r.title || r.name || t('（无标题）')}</span>
+                        <span class="rr-txt">{r.title || r.name || t('无标题')}</span>
                       </button>
                       {#if r.pr && r.pr.url}<a class="th-pr" href={r.pr.url} target="_blank" rel="noopener noreferrer" title={t('在 GitHub 上打开拉取请求')}>#{r.pr.number}</a>{/if}
                       <span class="th-acts">
@@ -375,7 +375,7 @@
           </div>
           {#if !isFolded('pmodel')}
             <div class="rc-body">
-              <div class="rr"><span class="rr-txt">{t('协调者')}</span><span class="rr-grow"></span><span class="rr-st p-val" title={t('在输入框里换')}>{coordText}</span></div>
+              <div class="rr"><span class="rr-txt">{t('协调者')}</span><span class="rr-grow"></span><span class="rr-st p-val">{coordText}</span></div>
               <div class="rr"><span class="rr-txt">{t('讨论串')}</span><span class="rr-grow"></span><span class="rr-st p-val">{threadText}</span></div>
             </div>
           {/if}
@@ -391,12 +391,12 @@
           {#if !isFolded('pinstr')}
             <div class="rc-body">
               {#if instrEdit}
-                <textarea class="p-ta" rows="7" maxlength={pv?.limits?.instructionsMax || 16000} bind:value={instrDraft} placeholder={t('比如：所有改动都要带单测；不要动 legacy 目录')}></textarea>
+                <textarea class="p-ta" rows="7" maxlength={pv?.limits?.instructionsMax || 16000} bind:value={instrDraft} placeholder={t('例如：所有改动都需附带单元测试；不要修改 legacy 目录')}></textarea>
                 <div class="p-acts"><span class="rr-dim small">{instrDraft.length} / {pv?.limits?.instructionsMax || 16000}</span><span class="rr-grow"></span><button class="rbtn" onclick={() => (instrEdit = false)}>{t('取消')}</button><button class="rbtn pri" disabled={instrBusy} onclick={saveInstr}>{t('保存')}</button></div>
               {:else if pv && pv.instructions}
                 <div class="p-text clamp">{pv.instructions}</div>
               {:else}
-                <div class="rr"><span class="rr-dim small">{t('写下这个项目里协调者和每条讨论串都要遵守的规矩')}</span></div>
+                <div class="rr"><span class="rr-dim small">{t('本项目中协调者与所有讨论串需遵守的规则')}</span></div>
               {/if}
             </div>
           {/if}
@@ -411,7 +411,7 @@
           </div>
           {#if !isFolded('pmem')}
             <div class="rc-body">
-              {#if !(pv?.memory?.length) && memOpen !== '+'}<div class="rr"><span class="rr-dim small">{t('协调者会把需求、决定和你的偏好记在这里')}</span></div>{/if}
+              {#if !(pv?.memory?.length) && memOpen !== '+'}<div class="rr"><span class="rr-dim small">{t('协调者将在此记录需求、决策与你的偏好。')}</span></div>{/if}
               {#each pv?.memory || [] as f (f.name)}
                 <button class="rr click" aria-expanded={memOpen === f.name} onclick={() => openMem(f.name)}>
                   {@render ic('<path d="M6.5 3.5h7.5l4 4v13h-11.5z"/><path d="M14 3.5v4h4"/>')}
@@ -436,15 +436,15 @@
                 <!-- 跨 agent：别家的会话（r.agent）在行尾标出是哪一家，点了进那一家分页的那条会话 -->
                 <button class="rr click fam" title={r.report || r.title} onclick={() => openRow(r)}>
                   {@render ic(r.relation === 'parent' ? '<path d="M12 19V7"/><path d="M7 11l5-5 5 5"/>' : r.relation === 'child' ? '<path d="M6 5v7a3 3 0 0 0 3 3h9"/><path d="M14 11l4 4-4 4"/>' : '<path d="M6 5v14M18 5v14M6 12h12"/>')}
-                  <span class="rr-txt">{r.title || r.name || t('（无标题）')}</span>
+                  <span class="rr-txt">{r.title || r.name || t('无标题')}</span>
                   <span class="rr-grow"></span>
                   {#if famProject && r.relation === 'child'}
                     {@const st = threadState(r)}
                     <span class="th-dot {st}" aria-hidden="true"></span>
-                    <span class="rr-st" class:wait={st === 'wait'}>{t(THREAD_LABEL[st])}{#if foreignRow(r)} · {agentName(r.agent)}{/if}</span>
+                    <span class="rr-st" class:wait={st === 'wait'}>{THREAD_LABEL[st]}{#if foreignRow(r)} · {agentName(r.agent)}{/if}</span>
                   {:else}
                     {#if r.state === 'working'}<span class="fam-dot" aria-hidden="true"></span>{/if}
-                    <span class="rr-st">{t(REL_LABEL[r.relation] || REL_LABEL.linked)}{#if foreignRow(r)} · {agentName(r.agent)}{/if}</span>
+                    <span class="rr-st">{r.relation === 'parent' ? t('父会话') : r.relation === 'child' ? t('子会话') : r.relation === 'sibling' ? t('兄弟会话') : tc('claude', '相关会话')}{#if foreignRow(r)} · {agentName(r.agent)}{/if}</span>
                   {/if}
                 </button>
               {/each}
@@ -471,11 +471,11 @@
                 <div class="rr"><span class="rr-txt">{fmtCompact(ctx.used)} / {fmtCompact(ctx.max)}</span><span class="rr-grow"></span><span class="rr-dim">{ctxPct}%</span></div>
                 <div class="ctx-track"><span class="bar-fill {ctxTone}" style="width:{Math.max(2, ctxPct || 0)}%"></span></div>
                 <div class="rr">
-                  <span class="rr-dim small">{session.busy ? t('本轮结束后可压缩') : t('压缩会话可腾出上下文空间')}</span><span class="rr-grow"></span>
-                  <button class="rbtn" disabled={session.busy || compacting || ui.offline} onclick={() => send('/compact', [])}>{compacting ? t('压缩中…') : t('压缩')}</button>
+                  {#if session.busy}<span class="rr-dim small">{t('本轮结束后可压缩')}</span>{/if}<span class="rr-grow"></span>
+                  <button class="rbtn" disabled={session.busy || compacting || ui.offline} onclick={() => send('/compact', [])}>{compacting ? tc('claude', '正在压缩…') : t('压缩')}</button>
                 </div>
               {:else}
-                <div class="rr"><span class="rr-dim">{session.busy ? t('等第一次模型回复后显示上下文用量') : t('这个会话还没有上下文用量数据，发一条消息后就有')}</span></div>
+                <div class="rr"><span class="rr-dim">{session.busy ? t('首次模型回复后显示上下文用量。') : t('暂无上下文用量数据，发送消息后显示。')}</span></div>
               {/if}
             </div>
           {/if}
@@ -498,7 +498,7 @@
                   {#if s.status === 'needs-auth' && !IS_CSNAP && !authFlow(sid, s.name)}
                     <button class="rr-auth" title={t('需要登录')} onclick={() => startAuth(sid, s.name)}>{t('授权')}</button>
                   {:else}
-                    <span class="rr-st" class:warn={s.status === 'failed' || s.status === 'needs-auth'}>{t(STATUS_TXT[s.status] || s.status)}</span>
+                    <span class="rr-st" class:warn={s.status === 'failed' || s.status === 'needs-auth'}>{STATUS_TXT[s.status] || tr(s.status)}</span>
                   {/if}
                 </div>
                 <McpAuthFlow {sid} server={s.name} />
@@ -543,12 +543,12 @@
           {#if !isFolded('changes')}
             <div class="rc-body">
               <div class="rr">
-                <button class="diffbtn" title={t('打开改动')} onclick={() => toggleDockView('review')}>
+                <button class="diffbtn" title={t('查看更改')} onclick={() => toggleDockView('review')}>
                   {@render ic('<rect x="4" y="4" width="16" height="16" rx="3.6"/><path d="M12 7.9v4.2M9.9 10h4.2M9.9 15.6h4.2"/>')}
                   <span class="add">+{num(review.add)}</span><span class="del">−{num(review.del)}</span>
                 </button>
                 <span class="rr-grow"></span>
-                <button class="rbtn" disabled={!hasChanges} title={hasChanges ? t('让 Claude 提交这些改动') : t('没有可提交的改动')} onclick={commitChanges}>{t('提交更改')}</button>
+                <button class="rbtn" disabled={!hasChanges} title={hasChanges ? undefined : t('暂无可提交的更改')} onclick={commitChanges}>{t('提交更改')}</button>
               </div>
             </div>
           {/if}

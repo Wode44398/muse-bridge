@@ -30,7 +30,7 @@ function needSid(kit, v) {
 }
 
 function notDeleted(ctx, kit, sid) {
-  if (isSessionDeleted(ctx?.agyDir, sid)) throw new kit.OpError('not_found', '这个对话已经删除');
+  if (isSessionDeleted(ctx?.agyDir, sid)) throw new kit.OpError('not_found', '该对话已删除');
 }
 
 // project：Antigravity 的项目 id，或一个文件夹绝对路径
@@ -253,8 +253,8 @@ async function send(ctx, args, env, kit) {
   r.res.detach();
   const got = (sessEv && sessEv.sessionId) || sid;
   if (!got) {
-    if (errEv) throw new kit.OpError(errEv.kind === 'quota' ? 'quota' : 'failed', [errEv.title, errEv.message].filter(Boolean).join('：') || '没能开始');
-    throw new kit.OpError('failed', r.timedOut ? '等了 90 秒还没开始（Antigravity 可能还在启动），稍后用 overview 看看' : '没能开始这一轮');
+    if (errEv) throw new kit.OpError(errEv.kind === 'quota' ? 'quota' : 'failed', [errEv.title, errEv.message].filter(Boolean).join('：') || '启动失败');
+    throw new kit.OpError('failed', r.timedOut ? '90 秒内未开始（Antigravity 可能仍在启动），请稍后用 overview 查看' : '无法开始本轮');
   }
   return (await waitAgyTurn(ctx, got, args.wait || 0, env.signal)) || { sessionId: got, status: 'running', next: 'chat.wait（agent:"agy"）等结果' };
 }

@@ -365,6 +365,19 @@ test('钩子脚本：照 bridge 的结论输出；bridge 不应答、回错、�
   assert.equal(seen[0].body.payload.toolCall.name, 'read_file');
 
   mode = 'deny';
+  if (win) {
+    // 照 agy 的拆法验钩子命令本身：必须是带双引号的绝对路径（.\guard.cmd 的反斜杠会被 agy 当转义吃掉，变成 .guard.cmd），
+    // 并且在别的工作目录下经 cmd /c 也能起来、拿到 bridge 的结论
+    assert.match(command, /^"[A-Za-z]:\\.+\\guard\.cmd"$/);
+    const viaCmd = await new Promise((resolve) => {
+      const p = spawn('cmd.exe', ['/d', '/s', '/c', `"${command}"`], { cwd: os.tmpdir(), windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      let out = ''; p.stdout.on('data', (d) => { out += d; });
+      p.on('close', (code) => resolve({ code, out }));
+      p.stdin.end(JSON.stringify(payload));
+    });
+    assert.equal(viaCmd.code, 0);
+    assert.equal(JSON.parse(viaCmd.out).decision, 'deny', '经 cmd /c 跑钩子命令也要连到 bridge');
+  }
   const no = await runHook(configDir, payload);
   assert.equal(no.code, 0);
   assert.deepEqual(JSON.parse(no.out), { decision: 'deny', reason: '不行' });

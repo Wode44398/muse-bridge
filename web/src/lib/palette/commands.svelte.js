@@ -49,23 +49,23 @@ function local(m) {
   if (routineAgents().length) {
     L.push({ id: 'routine.create', group: t('定时任务'), label: t('新建定时任务'), icon: 'clock',
       params: [
-        { id: 'when', label: t('时间'), free: true, hint: t('例如 每天 09:00'), options: () => WHEN_PRESETS.map((x) => ({ id: x, label: schedText(parseSchedule(x)) })) },
-        { id: 'agent', label: t('由谁执行'), options: routineAgents },
-        { id: 'prompt', label: t('内容'), free: true, hint: t('到点后发给它的话') },
+        { id: 'when', label: t('时间'), free: true, hint: t('例如：每天 9:00'), options: () => WHEN_PRESETS.map((x) => ({ id: x, label: schedText(parseSchedule(x)) })) },
+        { id: 'agent', label: t('执行 agent'), options: routineAgents },
+        { id: 'prompt', label: t('内容'), free: true, hint: t('触发时发送的消息') },
       ],
       run: async (mm, a) => {
         const schedule = parseSchedule(a.when);
-        if (!schedule) throw new Error(t('没认出这个时间'));
+        if (!schedule) throw new Error(t('无法识别该时间'));
         const r = await api.createRoutine({ name: String(a.prompt).slice(0, 40), prompt: a.prompt, schedule, enabled: true, agent: a.agent });
         mm.reloadRoutines();
         const id = r?.routine?.id;
-        return { receipt: { text: t('已建定时任务 · {when}', { when: schedText(schedule) }), undo: id ? async () => { await api.deleteRoutine(id); mm.reloadRoutines(); } : null } };
+        return { receipt: { text: t('已创建定时任务 · {when}', { when: schedText(schedule) }), undo: id ? async () => { await api.deleteRoutine(id); mm.reloadRoutines(); } : null } };
       } });
     L.push({ id: 'routine.open', group: t('定时任务'), label: t('打开定时任务'), icon: 'clock', leaves: true,
       run: async () => { if (screenOn('claude')) await gotoScreen('claude'); ui.routinesOpen = true; return { leave: true }; } });
   }
-  L.push({ id: 'theme.toggle', group: t('外观'), label: t('切换明暗'), icon: 'halfmoon',
-    run: () => { toggleTheme(); return { receipt: { text: t('明暗 · {v}', { v: ui.theme === 'dark' ? t('深色') : t('浅色') }), undo: () => toggleTheme() } }; } });
+  L.push({ id: 'theme.toggle', group: t('外观'), label: t('切换浅色 / 深色'), icon: 'halfmoon',
+    run: () => { toggleTheme(); return { receipt: { text: t('外观 · {v}', { v: ui.theme === 'dark' ? t('深色') : t('浅色') }), undo: () => toggleTheme() } }; } });
   L.push({ id: 'usage.show', group: t('账户'), label: t('查看用量'), icon: 'gauge', preview: 'usage', leaves: true,
     run: () => { openSettings('account'); return { leave: true }; } });
   L.push({ id: 'update.check', group: t('连接与更新'), label: t('检查更新'), icon: 'refresh', leaves: true,

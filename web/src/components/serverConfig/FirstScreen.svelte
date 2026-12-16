@@ -37,14 +37,14 @@
 <div class="pf">
   <div class="top">
     <SmallMoon play="pen" />
-    <h2>{t('连接你的 bridge')}</h2>
-    <p class="lead">{t('在电脑上的 bridge 里出示配对二维码，用这台手机扫一下。')}</p>
+    <h2>{t('连接 Bridge')}</h2>
+    <p class="lead">{t('在电脑上的 Bridge 中出示配对二维码，然后用此手机扫描。')}</p>
     <div class="where">
-      <button class="ob-lnk" type="button" bind:this={whereBtn} aria-expanded={whereOpen} onclick={toggleWhere}>{t('二维码在哪')}</button>
+      <button class="ob-lnk" type="button" bind:this={whereBtn} aria-expanded={whereOpen} onclick={toggleWhere}>{t('二维码位置')}</button>
       {#if whereOpen}
-        <div class="card" bind:this={whereCard} role="dialog" aria-label={t('二维码在哪')}>
-          <div class="row"><b>{t('桌面客户端')}</b><span>{t('设置 › 连接与更新 › 手机扫码连接；本机服务端的托盘「访问信息」')}</span></div>
-          <div class="row"><b>{t('网页版')}</b><span>{t('设置 › 关于 › 让另一台设备扫码连接')}</span></div>
+        <div class="card" bind:this={whereCard} role="dialog" aria-label={t('二维码位置')}>
+          <div class="row"><b>{t('桌面客户端')}</b><span>{t('设置 › 连接与更新 › 手机扫码连接，或本机服务端托盘菜单中的「访问信息」')}</span></div>
+          <div class="row"><b>{t('网页版')}</b><span>{t('设置 › 关于 › 供其他设备扫码连接')}</span></div>
           <div class="row"><b>{t('Linux 服务器')}</b><span>{t('在服务器终端运行')} <code>bridgectl pair</code></span></div>
         </div>
       {/if}
@@ -53,8 +53,8 @@
 
   <div class="acts">
     {#if saved.length}
-      <div class="saved" role="group" aria-label={t('切回已保存的服务器')}>
-        <span class="sl">{t('切回')}</span>
+      <div class="saved" role="group" aria-label={t('切换到已保存的服务器')}>
+        <span class="sl">{t('切换到')}</span>
         {#each saved as p (p.id)}
           <button class="srv" type="button" onclick={() => pickSaved(p)} disabled={!!switching} aria-busy={switching === p.id || undefined}>
             <span class="orb" aria-hidden="true">{monogram(p.name)}</span><span class="nm">{p.name}</span>

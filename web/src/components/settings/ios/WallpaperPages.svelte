@@ -48,7 +48,7 @@
     {#each DUAL_IDS as id (id)}
       {@const use = wpDualSlots(id)}
       <button class="wp-card wp-dual" type="button" class:sel={use === 'both'} onclick={() => wpc.pickDual(id)}
-        aria-label={t('{name}，明暗两个主题都用它', { name: wpDef(id).name })}>
+        aria-label={t('{name}，用于明亮和深色主题', { name: wpDef(id).name })}>
         <span class="wp-thumb">
           {#each ['light', 'dark'] as sys (sys)}
             <span class="wp-half" style={bgStyle(id, sys)}>
@@ -67,7 +67,7 @@
     <div class="ig">
       {#if wpDualActive()}
         <div class="r">
-          <span class="r-main"><span class="r-tx">{t('跟着时间变化')}</span><Toggle checked={prefs.wpClock} onchange={() => setWpClock(!prefs.wpClock)} label={t('跟着时间变化')} /></span>
+          <span class="r-main"><span class="r-tx">{t('随时间变化')}</span><Toggle checked={prefs.wpClock} onchange={() => setWpClock(!prefs.wpClock)} label={t('随时间变化')} /></span>
         </div>
       {/if}
       {#each tunedIds() as id (id)}

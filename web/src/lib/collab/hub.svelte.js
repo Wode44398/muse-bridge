@@ -21,7 +21,9 @@
 //   · 这一段的头一份总览只落定、不发动效（quiet），只有这一段里发起的请求能把它放开；
 //   · 这一段的总览连着失败（隔 3 秒重试三次都不行）：不干等，先拿推送自带的 runs / recent / groups / wsInfo 画
 //     （工作空间表用上一份的或冷启动记下的协作空间名字），其中头一份同样只落定；之后推送每来一次、离上次失败够久了就再试一次总览
-//     （间隔 15 秒起逐次加倍、封顶 5 分钟，不起定时器），接口恢复后自己补上。
+//     （间隔 15 秒起逐次加倍、封顶 5 分钟，不起定时器），接口恢复后自己补上；页面回到前台、网络恢复时也直接再试一次。
+//   · 这一段的总览还没到时先画本机缓存（上次的组表，见 LK_G）：hello 一到就按缓存的组表派生一份（只落定），推送来了照样
+//     接着派生；总览或组表推送到了以新的为准，缓存里有、新数据里没有的组当场消失。
 import { tick, untrack } from 'svelte';
 import { busOn, busHello } from '../bus.js';
 import { ui, me } from '../state.svelte.js';
@@ -30,10 +32,15 @@ import { recall, remember, forget } from '../lastKnown.js';
 import { watching, onSessionSeen } from '../notices.svelte.js';
 import { getOverview, postSeen, isGone } from './api.js';
 import { deriveView, diffFx, seenRefsFor, findRow, holdNewRefs, EMPTY_VIEW } from './viewCore.js';
+import { stillGroups } from './pagesCore.js';
 import { installCollabDebug } from './debug.js';
 
 export const MIN_COLLAB_V = 3;
-const LK = 'collab.spaces';          // 首帧：只记协作空间的名字（在跑的行不缓存——会把已经结束的画成在跑）
+const LK = 'collab.spaces';          // 首帧：只记协作空间的名字、参与名单与各家项目 id（在跑的行不缓存——会把已经结束的画成在跑）
+const LK_G = 'collab.groups';        // 首帧：活动的工作组（抹掉「此刻在干活」的几项，见 pagesCore.stillGroups）与能用的几家
+/** 页内视图的完整组表（含不活动的）的缓存键：pages.svelte.js 记，这里在功能没了时一并作废。 */
+export const LK_GROUPS_ALL = 'collab.groups.all';
+const CACHE_MAX_AGE = 3 * 86_400_000;   // 组表缓存超过这么久不再拿来先画（早就归档的组别冒出来）
 const OVERVIEW_GAP_MS = 1000;        // 两次拉总览之间至少隔这么久
 const SEEN_HOME_MS = 260;            // 回到主页后多久标已读（样稿的节奏：回到主页、看见蓝色熄掉、这一行离开）
 const SEEN_FALLBACK_MS = 10_000;     // 一直没回主页也发（别的设备要同步）
@@ -45,7 +52,22 @@ const SEEN_RETRIES = 3;              // 一条已读发不出去：隔 10 秒再
 
 // 冷启动先画出浮在壁纸上的协作空间名字：上次记下的（lastKnown 按服务器 + 账号分库，换了人读不到）
 const cached = (() => { try { const v = recall(LK); return Array.isArray(v) ? v.filter((x) => x && x.key) : []; } catch { return []; } })();
-const seedWorkspaces = () => cached.map((x) => ({ key: x.key, path: x.path || '', name: x.name || '', temp: false, collab: { since: 0, askFirst: false, agents: null, memory: null }, projects: {} }));
+const seedWorkspaces = () => cached.map((x) => ({
+  key: x.key, path: x.path || '', name: x.name || '', temp: false,
+  collab: { since: 0, askFirst: false, agents: Array.isArray(x.agents) ? x.agents.map(String) : null, memory: null },
+  projects: x.projects && typeof x.projects === 'object' && !Array.isArray(x.projects) ? x.projects : {},
+}));
+// 只存认文件夹要用的那几样（项目 id / ids）
+const slimProjects = (p) => Object.fromEntries(Object.entries(p && typeof p === 'object' ? p : {}).filter(([, v]) => v).map(([k, v]) => [k, { id: v.id ?? null, ids: Array.isArray(v.ids) ? v.ids.slice(0, 20) : [] }]));
+// 上次记下的组表（同 LK 按服务器 + 账号分库）：hello 之后、总览回来之前先拿它画组块。真数据到了就丢掉
+let cachedG = (() => {
+  try {
+    const v = recall(LK_G);
+    if (!v || !Array.isArray(v.groups) || !(Date.now() - (Number(v.at) || 0) < CACHE_MAX_AGE)) return null;
+    return { agents: Array.isArray(v.agents) ? v.agents : [], groups: stillGroups(v.groups) };
+  } catch { return null; }
+})();
+function forgetCache() { try { forget(LK); forget(LK_G); forget(LK_GROUPS_ALL); } catch {} }
 
 /**
  * v：服务端的协作版本（hello 的 collabV；0 = 没有这套接口，整块功能不出现）；ready：拿到过总览。
@@ -79,9 +101,17 @@ let view = $state.raw(deriveView({ workspaces: raw.workspaces, now: Date.now(), 
 export function collabView() { return view; }
 /** 这套功能对当前身份开着（服务端有接口、没被 401 / 403 / 404 挡回来）。通览挂不挂、设置里出不出这一节都看它。 */
 export function collabOn() { return hub.v >= MIN_COLLAB_V; }
+/**
+ * 服务端明确说过这个身份没有这套功能（hello 不带够版本号，或总览回 401 / 403 / 404）。和 collabOn() 为假不同：
+ * 冷启动时总线还没连上、hello 还没到，collabOn() 也是假的——页内的数据层那时照会话列表自带的组信息先排块（pages.svelte.js）。
+ */
+export function collabDenied() { return gone || oldServer; }
+/** 派生视图时界面上要出现的那几句（走 i18n）：页内的数据层在总线数据还没到时自己派生，用同一份。 */
+export function collabWords() { return WORDS; }
 
 let inited = false;
 let gone = false;            // 接口回过 401 / 403 / 404：这个身份没有这套功能，不再去问
+let oldServer = false;       // 这一段的 hello 说没有这套接口（collabV < 3）
 let frozen = false;          // 调试口冻结：真事件与重拉都不进来，只认注入的
 let quiet = true;            // 这一段的头一份只落定、不发动效（首份、重连后的第一份）
 let epoch = 0;               // 段号：每次 hello、换身份、关掉都加一
@@ -93,6 +123,7 @@ let nextTryAt = 0;           // 连败之后最早什么时候再试（推送来
 let held = new Map();        // 「新行等一等」：ref → 放行时刻
 let holdTimer = 0, wakeTimer = 0, clockTimer = 0;
 let groupsAt = 0;            // 最近一次从推送拿到工作组的时刻（总览回来得比它晚才用总览里的那份）
+let early = false;           // 总览还没来、已经先拿缓存的组表画了（之后推送来了也照样派生，都只落定）
 const asked = new Set();     // 已经为它重拉过总览的工作空间键
 // 本机标过已读、服务端还没在推送里确认的：ref → { at /* 结局时刻 */, ok /* 请求已成功，等推送确认 */, tries /* 连着失败几次 */, dead /* 服务端明确不收 */ }
 const localSeen = new Map();
@@ -171,8 +202,9 @@ function derive({ silent = false } = {}) {
   // 到点要再派生一次。已经过了点的不再挂定时器（这一次已经按此刻派生过了）：派生出了停在过去的 wakeAt 也不会变成空转
   wakeTimer = next.wakeAt > now ? setTimeout(() => derive(), Math.max(16, next.wakeAt - Date.now())) : 0;
   for (const sp of next.spaces) if (sp.live) recency[sp.id] = now;
-  // 不认识的工作空间键：先按 cwd 的末段起了名，同时重拉一次总览（每个键只拉一次）
-  for (const key of next.unknownWs) if (!asked.has(key)) { asked.add(key); refreshOverview('ws'); }
+  // 不认识的工作空间键：先按 cwd 的末段起了名，同时重拉一次总览（每个键只拉一次）。
+  // 先画缓存的那一小段不算（这一段的总览本来就在路上，等它回来再认）
+  if (hub.ready || degraded) for (const key of next.unknownWs) if (!asked.has(key)) { asked.add(key); refreshOverview('ws'); }
   syncClock();
   queueWatched();
   if (!silent && !quiet && fxFns.size && homeShown()) {
@@ -216,6 +248,7 @@ function turnOff() {
   hub.v = 0; hub.ready = false; hub.agents = []; hub.workspaces = []; hub.runs = []; hub.recent = []; hub.groups = [];
   hub.runsRev = 0; hub.groupsRev = 0;
   raw.workspaces = []; raw.runs = []; raw.recent = []; raw.groups = []; raw.wsInfo.clear();
+  cachedG = null; early = false;
   held.clear(); armHold(); asked.clear(); localSeen.clear(); pending.clear(); sending.clear();
   clearTimeout(homeTimer); clearTimeout(fallbackTimer); homeTimer = 0; fallbackTimer = 0;
   newEpoch();
@@ -239,12 +272,38 @@ function applyOverview(r, startedAt) {
   raw.wsInfo.clear();
   held.clear(); armHold();
   hub.ready = true;
+  early = false; cachedG = null;
   hub.now = Date.now();
   const silent = quiet;
   quiet = false;
   derive({ silent });
   // 首帧用：只记协作空间的名字与「最近有动静的时刻」
-  try { remember(LK, raw.workspaces.filter((w) => w.collab).map((w) => ({ key: w.key, name: w.name, path: w.path, at: recency[w.key] || 0 })).slice(0, 40)); } catch {}
+  try {
+    remember(LK, raw.workspaces.filter((w) => w.collab).map((w) => ({
+      key: w.key, name: w.name, path: w.path, at: recency[w.key] || 0,
+      agents: Array.isArray(w.collab.agents) ? w.collab.agents : null, projects: slimProjects(w.projects),
+    })).slice(0, 40));
+  } catch {}
+  saveGroups();
+}
+// 记下这一份组表（首帧先画组块用）。总览、组表推送到了才记；调试口冻结时不记（注入的假数据）
+function saveGroups() {
+  if (frozen) return;
+  try { remember(LK_G, { at: Date.now(), agents: hub.agents, groups: stillGroups(raw.groups) }); } catch {}
+}
+// 新数据（组表推送）到了：缓存那份不再用
+function realGroups() { cachedG = null; saveGroups(); }
+
+// hello 到了、这一段的总览还没来：有缓存的组表就先拿它画（只落定、不发动效，也不起「新行等一等」）
+function showCache() {
+  if (hub.ready || degraded) return;
+  if (!early) {
+    if (!cachedG) return;
+    raw.groups = cachedG.groups; hub.groups = raw.groups;
+    if (!hub.agents.length) hub.agents = cachedG.agents;
+    early = true;
+  }
+  derive({ silent: true });
 }
 
 // 推送到了：能画就画。拿到过总览的照常；这一段的总览一直没来（连败）就拿推送自带的先画——其中头一份只落定、不发动效
@@ -256,6 +315,7 @@ function paint() {
     return;
   }
   if (hub.ready || degraded) derive();
+  else if (early) derive({ silent: true });
 }
 
 // 这一段的一次总览失败了（不是 401 / 403 / 404）
@@ -295,7 +355,7 @@ export function refreshOverview(why = '') {
     return true;
   }, (e) => {
     if (my !== epoch) return false;
-    if (isGone(e)) { gone = true; turnOff(); try { forget(LK); } catch {} }
+    if (isGone(e)) { gone = true; turnOff(); forgetCache(); }
     else if (hub.v) overviewFailed(my);
     return false;
   }).finally(() => {
@@ -311,11 +371,12 @@ function onHello(ev) {
   const v = Number(ev.collabV) || 0;
   if (v < MIN_COLLAB_V) {
     // 老服务端：整块功能不出现（连冷启动先画的名字也收掉）
+    oldServer = true;
     if (hub.v || view !== EMPTY_VIEW) turnOff();
-    try { forget(LK); } catch {}
+    forgetCache();
     return;
   }
-  gone = false;
+  gone = false; oldServer = false;
   hub.v = v;
   // 每次连上都是新的一段：版本号从头比（服务器可能重启过、也可能换了一台），第一份总览只落定不发动效；
   // 上一段没拿到总览的连败计数不带过来
@@ -323,6 +384,9 @@ function onHello(ev) {
   hub.runsRev = 0; hub.groupsRev = 0; groupsAt = 0;
   asked.clear();
   refreshOverview('hello');
+  // 先画缓存放到微任务里：同一个 hello 的其余订阅者（页内的数据层要在它之后才认「这一段的头一份数据」）先跑完
+  const my = epoch;
+  queueMicrotask(() => { if (my === epoch && !frozen) showCache(); });
   // 上一段里标过、服务端还没确认的已读（当时没发出去）：连上了，重新排队
   if (requeueSeen()) armSeen();
 }
@@ -339,7 +403,7 @@ function onRuns(ev) {
   if (Array.isArray(ev.groups)) {
     // 服务端同一拍带上了工作组（和 collab.groups 同一套版本号）：整份换，不用等
     const grev = Number(ev.groupsRev) || 0;
-    if (!grev || grev >= hub.groupsRev) { if (grev) hub.groupsRev = grev; raw.groups = ev.groups; hub.groups = raw.groups; groupsAt = Date.now(); }
+    if (!grev || grev >= hub.groupsRev) { if (grev) hub.groupsRev = grev; raw.groups = ev.groups; hub.groups = raw.groups; groupsAt = Date.now(); realGroups(); }
     held.clear();
   } else if (hub.ready || (degraded && !quiet)) {
     held = holdNewRefs(held, { runs: raw.runs, groups: raw.groups, workspaces: raw.workspaces, prev: view, now: Date.now() });
@@ -355,6 +419,7 @@ function onGroups(ev) {
   if (rev && rev < hub.groupsRev) return;
   if (rev) hub.groupsRev = rev;
   raw.groups = arr(ev.groups); hub.groups = raw.groups; groupsAt = Date.now();
+  realGroups();
   if (typeof ev.allRev === 'number') groupsAllRev = ev.allRev;
   held.clear(); armHold();   // 工作组那份到了：扣着的新行该归组的归组，不归的当散会话
   paint();
@@ -585,10 +650,14 @@ export function initCollab() {
       });
     });
   });
+  // 这一段的总览还没拿到（快速重试用尽后只靠推送触发再试）：页面回到前台、网络恢复时直接再试一次
+  const retryUnsynced = (why) => { if (hub.v && !synced && !gone && !frozen && !inflight) refreshOverview(why); };
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && homeShown() && view.count) hub.now = Date.now();
     syncClock();
+    if (!document.hidden) retryUnsynced('visible');
   });
+  if (typeof window.addEventListener === 'function') window.addEventListener('online', () => retryUnsynced('online'));
   // 调试口（localStorage['bridge-collab-debug']='1' 才装到 window 上）：端到端里注入不好造的状态
   installCollabDebug(collabDebugApi());
 }

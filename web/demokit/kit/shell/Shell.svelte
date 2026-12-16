@@ -46,7 +46,11 @@
     const top = 62, bottom = (vw - M - right < 900 ? 112 : 74) + (compare ? 22 : 0);
     return { x: M, y: top, w: Math.max(200, vw - M - right), h: Math.max(160, vh - top - bottom) };
   });
+  // 样稿只配了电脑 / 平板档（没有 phone）：窄屏上把第一档整块等比缩小放进来，不按手机宽度重排——
+  // 电脑版页面硬排进 393 宽没有意义（12-15 工作空间窗口按钮样稿）。配了 phone 的照旧铺满、换窄屏版
+  const deskOnly = $derived(!devices.some((d) => d.id === 'phone'));
   const fit = $derived.by(() => {
+    if (narrow && deskOnly) return { w: dev.w, h: dev.h, s: Math.max(0.1, Math.min(1, area.w / dev.w, area.h / dev.h)), round: 0 };
     if (narrow) return { w: area.w, h: area.h, s: 1, round: 0 };
     const n = shown.length, gap = 28;
     const s = Math.min(1, (area.w - gap * (n - 1)) / (n * dev.w), area.h / dev.h);
@@ -59,7 +63,7 @@
   const keyOf = (v) => (compare ? v.id : 'single');
   const callAll = (method, ...args) => Promise.all(live().map((a) => a.call(method, ...args).catch((e) => { console.error(e); return null; })));
   function flagsFor(v) {
-    return { variant: v.id, theme: prefs.theme, device: narrow ? 'phone' : dev.id, params: $state.snapshot(prefs.params) };
+    return { variant: v.id, theme: prefs.theme, device: narrow && !deskOnly ? 'phone' : dev.id, params: $state.snapshot(prefs.params) };
   }
 
   // —— 播放状态 ——
@@ -279,7 +283,8 @@
   .tp { position: absolute; bottom: 14px; transform: translateX(-50%); max-width: calc(100vw - 28px); }
   .side { position: absolute; top: 12px; right: 14px; bottom: 12px; width: 336px; display: flex; flex-direction: column; }
   .side > :global(.panel) { flex: 1; }
-  .side.over { z-index: 3; }
+  /* 浮层（窄于 1280）从右上那排按钮下面开始：盖住它就连自己的开关都点不到，打开了关不掉（12-15 在 1081 宽踩到） */
+  .side.over { z-index: 3; top: 62px; }
 
   .dockbar { position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; z-index: 4; }
   .more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 4px; border-radius: 999px; background: var(--k-cap);

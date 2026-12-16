@@ -22,11 +22,11 @@
   <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.renameFor = null)} transition:scrimFade></button>
   <div class="pmodal rnmodal" role="dialog" aria-modal="true" out:menuLeave>
     {#if pc.renameFor.kind === 'saveQuick'}
-      <div class="pm-head"><span class="ic pm-ic">&#xe0c9;</span>{t('存为工作空间')}</div>
-      <input class="rn-input" bind:value={pc.renameFor.name} onkeydown={renameKey} use:renameFocus placeholder={tc('claude', '给工作空间取个名字')} maxlength="80" />
+      <div class="pm-head"><span class="ic pm-ic">&#xe0c9;</span>{t('保存为工作空间')}</div>
+      <input class="rn-input" bind:value={pc.renameFor.name} onkeydown={renameKey} use:renameFocus placeholder={tc('claude', '工作空间名称')} maxlength="80" />
     {:else if pc.renameFor.kind === 'project'}
       <div class="pm-head"><span class="ic pm-ic">&#xe064;</span>{tc('claude', '重命名工作空间')}</div>
-      <input class="rn-input" bind:value={pc.renameFor.name} onkeydown={renameKey} use:renameFocus placeholder={tc('claude', '留空恢复为文件夹名')} maxlength="80" />
+      <input class="rn-input" bind:value={pc.renameFor.name} onkeydown={renameKey} use:renameFocus placeholder={tc('claude', '留空则使用文件夹名称')} maxlength="80" />
     {:else}
       <div class="pm-head"><span class="ic pm-ic">&#xe064;</span>{tc('claude', '重命名对话')}</div>
       <input class="rn-input" bind:value={pc.renameFor.name} onkeydown={renameKey} use:renameFocus placeholder={tc('claude', '对话名称')} maxlength="120" />
@@ -44,8 +44,8 @@
   <div class="pmodal archmodal" role="dialog" aria-modal="true" out:menuLeave>
     <div class="pm-head"><span class="ic pm-ic">&#xe008;</span>{t('归档会话？')}</div>
     <p class="am-body">
-      {pc.archAsk.title ? t('「{title}」有 {n} 个子会话。只归档此会话的话，它们会移到顶层。', { title: tr(pc.archAsk.title), n: pc.archAsk.kids.length }) : t('此会话有 {n} 个子会话。只归档此会话的话，它们会移到顶层。', { n: pc.archAsk.kids.length })}
-      {#if pc.archAsk.working}{t('其中 {n} 个仍在工作，全部归档时会跳过它们。', { n: pc.archAsk.working })}{/if}
+      {pc.archAsk.title ? t('「{title}」包含 {n} 个子会话。仅归档此会话时，子会话将移至顶层。', { title: tr(pc.archAsk.title), n: pc.archAsk.kids.length }) : t('此会话包含 {n} 个子会话。仅归档此会话时，子会话将移至顶层。', { n: pc.archAsk.kids.length })}
+      {#if pc.archAsk.working}{t('其中 {n} 个运行中，全部归档时将跳过。', { n: pc.archAsk.working })}{/if}
     </p>
     <div class="pm-actions am-actions">
       <button class="pm-cancel" onclick={() => (pc.archAsk = null)}>{t('取消')}</button>
@@ -61,21 +61,18 @@
   <button class="pm-bd" aria-label={t('关闭')} onclick={() => (pc.binOpen = false)} transition:scrimFade></button>
   <div class="pmodal binmodal" role="dialog" aria-modal="true" aria-label={t('临时对话回收站')} out:menuLeave>
     <div class="pm-head"><span class="ic pm-ic">&#xe101;</span>{t('临时对话回收站')}</div>
-    <p class="am-body">{pc.quickPol.mode === 'never' ? t('临时对话已设为不自动清理；以前清理掉的还在这里，到时会永久删除。恢复后对话和产物原样接上。')
-      : pc.quickPol.mode === 'count' ? t('临时对话超过 {n} 条时，最久没动的会移到这里，再过 {m} 天永久删除。恢复后对话和产物原样接上。', { n: pc.quickPol.max, m: pc.quickPol.trashDays })
-      : t('超过 {n} 天没动的临时对话会移到这里，再过 {m} 天永久删除。恢复后对话和产物原样接上。', { n: pc.quickPol.ttlDays, m: pc.quickPol.trashDays })}</p>
     <div class="bin-list">
       {#each pc.binItems as it (it.id)}
         {@const left = daysLeft(it.purgeAt)}
         <div class="d-row bin-row">
           <span class="d-two">
-            <span class="d-title">{tr(it.sessionId ? titleFor(it.sessionId, it.title) : it.title) || t('（无标题）')}</span>
-            <span class="d-sub">{t('{when}移入', { when: relTime(it.recycledAt) })}{#if left != null}{' · '}{t('{n} 天后永久删除', { n: left })}{/if}{#if it.sessions > 1}{' · '}{t('{n} 段对话', { n: it.sessions })}{/if}{#if it.items}{' · '}{t('有 {n} 个文件', { n: it.items })}{/if}</span>
+            <span class="d-title">{tr(it.sessionId ? titleFor(it.sessionId, it.title) : it.title) || t('无标题')}</span>
+            <span class="d-sub">{t('{when}移入', { when: relTime(it.recycledAt) })}{#if left != null}{' · '}{t('{n} 天后永久删除', { n: left })}{/if}{#if it.sessions > 1}{' · '}{t('{n} 段对话', { n: it.sessions })}{/if}{#if it.items}{' · '}{t('{n} 个文件', { n: it.items })}{/if}</span>
           </span>
           <button class="pm-cancel bin-restore" disabled={pc.binBusy} onclick={() => restoreBin(it)}>{t('恢复')}</button>
         </div>
       {/each}
-      {#if !pc.binItems.length}<div class="d-empty">{pc.binLoading ? t('加载中…') : t('回收站是空的。')}</div>{/if}
+      {#if !pc.binItems.length}<div class="d-empty">{pc.binLoading ? t('加载中…') : t('回收站为空')}</div>{/if}
     </div>
     <div class="pm-actions"><button class="pm-cancel" onclick={() => (pc.binOpen = false)}>{t('关闭')}</button></div>
   </div>

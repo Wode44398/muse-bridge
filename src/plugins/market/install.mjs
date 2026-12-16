@@ -17,7 +17,7 @@ async function download(m, v) {
   const buf = await fetchBytes(v.url, { max: v.size, timeoutMs: 5 * 60_000, sameOrigin: originOf(m.url) });
   if (buf.length !== v.size) throw new PluginError(502, `下载的包大小不对（${buf.length} ≠ ${v.size}），没装`);
   const sha = crypto.createHash('sha256').update(buf).digest('hex');
-  if (sha !== v.sha256) throw new PluginError(502, '下载的包校验不对（sha256 不符），没装');
+  if (sha !== v.sha256) throw new PluginError(502, '安装包校验失败（sha256 不匹配），已取消安装');
   return buf;
 }
 
@@ -38,7 +38,7 @@ async function installOfficial(kernel, id, version) {
   if (!e.builtin) {
     const p = kernel.get(id);
     if (p && p.source !== 'installed') throw new PluginError(409, `id「${id}」已被${takenBy(p)}占用`);
-    if (p && sourceRec(kernel, id)?.market === 'community') throw new PluginError(409, `id「${id}」已被社区插件占用，先卸载它`);
+    if (p && sourceRec(kernel, id)?.market === 'community') throw new PluginError(409, `id「${id}」已被社区插件占用，请先卸载该插件`);
   }
   const buf = await download(m, v);
   const p = await installFromArchive(kernel, buf, { expect: { id, version: v.version }, builtin: e.builtin });
@@ -52,16 +52,16 @@ async function installOfficial(kernel, id, version) {
 
 // 社区插件装之前要用户确认的风险（428 带回去，界面照这个画确认框）
 export class NeedAck extends PluginError {
-  constructor(info) { super(428, '这是社区插件，含服务端代码、没有人工审核：要先确认风险'); this.needAck = info; }
+  constructor(info) { super(428, '此社区插件包含服务端代码且未经人工审核，请先确认风险'); this.needAck = info; }
 }
 
 async function installCommunity(kernel, id, version, ack) {
   const m = await community.getIndex({});
   const e = m.index.plugins.find((x) => x.id === id);
-  if (!e) throw new PluginError(404, '社区市场里没有「' + id + '」');
-  if (isBuiltinId(id)) throw new PluginError(409, `「${id}」是内置功能的名字，社区插件不能用`);
+  if (!e) throw new PluginError(404, '社区市场中未找到「' + id + '」');
+  if (isBuiltinId(id)) throw new PluginError(409, `「${id}」为内置功能名称，社区插件不可使用`);
   const off = official.cached();
-  if (off && off.index.plugins.some((x) => x.id === id)) throw new PluginError(409, `「${id}」是官方插件的名字，社区插件不能用`);
+  if (off && off.index.plugins.some((x) => x.id === id)) throw new PluginError(409, `「${id}」为官方插件名称，社区插件不可使用`);
   if (version && revokedReason(m.index, id, version) !== null) throw new PluginError(409, `「${e.name}」v${version} 已被下架：${revokedReason(m.index, id, version) || '没写原因'}`);
   const usable = e.versions.filter((x) => revokedReason(m.index, id, x.version) === null);
   const v = pickVersion(e, version, usable);
@@ -97,7 +97,7 @@ export async function rollbackInstalled(kernel, id) {
   if (ch === community) {
     const to = rollbackTarget(kernel, id)?.version;
     const idx = community.cached()?.index;
-    if (to && idx && revokedReason(idx, id, to) !== null) throw new PluginError(409, `回收区里的 v${to} 已被社区市场下架，不能回退过去`);
+    if (to && idx && revokedReason(idx, id, to) !== null) throw new PluginError(409, `回收区中的 v${to} 已从社区市场下架，无法回退到该版本`);
   }
   const before = kernel.get(id);
   const from = before?.extra?.override?.version || before?.version || '';

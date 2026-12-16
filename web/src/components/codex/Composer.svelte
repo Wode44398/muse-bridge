@@ -129,9 +129,9 @@
 
   const placeholder = $derived.by(() => {
     const k = placeholderKind({ home: !inThread, plan: codex.plan, busy, touch: touch || narrow });
-    if (k === 'busy') return t('插话，或 {key} 稍后发送', { key: modKey });
+    if (k === 'busy') return t('插话，或按 {key} 稍后发送', { key: modKey });
     if (k === 'busyTouch') return t('插话，或长按发送键稍后发送');
-    if (k === 'plan') return t('说说要做什么——Codex 先出计划，你点头再动手');
+    if (k === 'plan') return t('描述任务，Codex 将先制定计划，经你批准后执行');
     if (k === 'thread') return t('要求后续更改');
     return t('随心输入');
   });
@@ -220,21 +220,21 @@
 
   /* ---------------- 斜杠命令 ---------------- */
   const SLASH_TEXT = $derived({
-    '/review': [t('审查改动'), t('让 Codex 审查还没提交的改动')],
-    '/compact': [t('压缩上下文'), t('把前面的对话整理成摘要，腾出窗口')],
-    '/plan': [t('计划模式'), touch ? t('先出计划再动手') : t('先出计划再动手（Shift+Tab）')],
-    '/model': [t('换模型'), t('打开模型与强度')],
-    '/status': [t('上下文与额度'), t('上下文用了多少、5 小时 / 每周额度、在用哪个号')],
-    '/fork': [t('从这里分叉'), t('把这条线程复制一份，另起一条接着聊')],
-    '/new': [t('新线程'), t('在当前项目开一条新的')],
+    '/review': [t('审查改动'), t('由 Codex 审查未提交的改动')],
+    '/compact': [t('压缩上下文'), t('将此前的对话汇总为摘要，释放上下文空间')],
+    '/plan': [t('计划模式'), touch ? t('制定计划后再执行更改') : t('制定计划后再执行更改（Shift+Tab）')],
+    '/model': [t('切换模型'), t('选择模型与推理强度')],
+    '/status': [t('上下文与额度'), t('上下文用量、5 小时与每周额度、当前账号')],
+    '/fork': [t('从此处分叉'), t('复制此线程，并在新线程中继续')],
+    '/new': [t('新线程'), t('在当前项目中新建线程')],
   });
   const bang = $derived(isAdmin() && /^!/.test(text) ? bangCommand(text) ?? '' : null);
   const slashItems = $derived.by(() => {
     if (bang !== null) {
       return [{
         cmd: '!', bang: true, disabled: !inThread || !bang,
-        name: t('在项目里运行这条命令'),
-        desc: !inThread ? t('先发一句话开出线程，才能在它的环境里跑命令') : bang || t('输入要跑的命令，回车运行'),
+        name: t('在项目中运行命令'),
+        desc: !inThread ? t('发送消息创建线程后，才可在其环境中运行命令') : bang || '',
       }];
     }
     const names = Object.fromEntries(Object.entries(SLASH_TEXT).map(([k, v]) => [k, v[0]]));
@@ -275,7 +275,7 @@
       case '/new': newThread(); break;
       case '/compact': runOp(t('正在压缩上下文'), () => compactThread(id)); break;
       case '/fork': runOp(t('正在分叉'), () => forkThread(id)); break;
-      case '/review': runOp(t('正在审查还没提交的改动'), () => codexApi.op('review', id, { target: { type: 'uncommittedChanges' } })); break;
+      case '/review': runOp(t('正在审查未提交的更改'), () => codexApi.op('review', id, { target: { type: 'uncommittedChanges' } })); break;
     }
   }
 
@@ -339,13 +339,13 @@
     // 太短（刚按满就松了）：不发，在键上方说一声
     if (recorder.ms < MIN_MS) {
       voiceCancel();
-      sendKey?.nudge(t('录音太短'));
+      sendKey?.nudge(t('录音时间过短'));
       return;
     }
     const isNew = !codex.sessionId;
     if (isNew && !codex.projectId) {
       voiceCancel();
-      localErr = t('先选一个项目');
+      localErr = t('请先选择项目');
       if (projChip) { if (codex.projects.length) openPop('proj', projChip); else onAddProject?.(); }
       return;
     }
@@ -421,7 +421,7 @@
     if (!body && !atts.length) return;
     const isNew = !codex.sessionId;
     if (isNew && !codex.projectId) {
-      localErr = t('先选一个项目');
+      localErr = t('请先选择项目');
       if (projChip) { if (codex.projects.length) openPop('proj', projChip); else onAddProject?.(); }
       return;
     }
@@ -681,7 +681,7 @@
             data-sel-composer
             rows="1"
             {placeholder}
-            aria-label={t('给 Codex 的消息')}
+            aria-label={t('发送给 Codex 的消息')}
             enterkeyhint={touch ? 'enter' : 'send'}
             onkeydown={onKey}
             onpaste={onPaste}

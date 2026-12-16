@@ -2,7 +2,7 @@
 // 候选怎么生成与排序在 view.js，每类条目能做什么在 actions.js，数据从同目录的几个来源拿；这里只管把它们串起来。
 import { untrack } from 'svelte';
 import { ui, me, screenOn } from '../state.svelte.js';
-import { t, tr } from '../i18n.js';
+import { t, tc, tr } from '../i18n.js';
 import { agentName, agentOfScreen, screenOf } from '../collab/agents.js';
 import { collabOn } from '../collab/hub.svelte.js';
 import { schedText, whenText } from '../routineText.js';
@@ -65,27 +65,27 @@ export class PaletteModel {
   // 文案（view.js 与 nl.js 是纯函数，名字从这里给）
   L = {
     group: {
-      get ctx() { return t('带入'); }, get todo() { return t('待处理'); }, get run() { return t('运行中'); }, get next() { return t('即将触发'); }, get recent() { return t('最近'); },
-      get top() { return t('最佳匹配'); }, get ses() { return t('会话'); }, get sesAll() { return t('全部会话'); }, get title() { return t('标题'); }, get body() { return t('对话内容'); },
-      get arch() { return t('已归档'); }, get cmd() { return t('命令'); }, get set() { return t('设置'); }, get file() { return t('文件'); }, get fileRecent() { return t('最近的文件'); },
-      get page() { return t('分页'); }, get rt() { return t('定时任务'); }, get help() { return t('手册'); }, get ask() { return t('交给 agent'); }, get nl() { return t('解析为操作'); },
+      get ctx() { return t('上下文'); }, get todo() { return t('待处理'); }, get run() { return t('运行中'); }, get next() { return t('即将触发'); }, get recent() { return t('最近'); },
+      get top() { return t('最佳匹配'); }, get ses() { return t('会话'); }, get sesAll() { return t('全部会话'); }, get title() { return tc('claude', '标题'); }, get body() { return t('对话内容'); },
+      get arch() { return t('已归档'); }, get cmd() { return t('命令'); }, get set() { return t('设置'); }, get file() { return t('文件'); }, get fileRecent() { return t('最近文件'); },
+      get page() { return t('分页'); }, get rt() { return t('定时任务'); }, get help() { return t('手册'); }, get ask() { return t('转交 agent'); }, get nl() { return t('解析为操作'); },
     },
     more: (n) => t('再显示 {n} 条', { n }),
-    agentSessions: (a) => t('{agent} 的会话', { agent: agentName(a) }),
+    agentSessions: (a) => t('{agent} 会话列表', { agent: agentName(a) }),
     routineSub: (r) => (r.nextRun ? whenText(r.nextRun) : schedText(r.schedule)),
-    get none() { return t('没有匹配项'); },
+    get none() { return t('无匹配结果'); },
     get searching() { return t('搜索中…'); },
-    idleHint: { get file() { return t('输入文件名，在工作空间里找'); }, get help() { return t('输入关键词，在手册里找'); }, get ses() { return t('还没有会话'); } },
+    idleHint: { get file() { return t('输入文件名以搜索工作空间'); }, get help() { return t('输入关键词以搜索手册'); }, get ses() { return t('暂无会话'); } },
   };
   // 一句话解析出来的计划里用的名字
   NL = {
     name: { get stopAll() { return t('停止全部运行中的会话'); }, get routine() { return t('新建定时任务'); }, get find() { return t('查找会话'); }, get open() { return t('打开会话'); },
       get split() { return t('分屏打开'); }, get window() { return t('在新窗口打开'); }, get archive() { return t('归档'); }, get stop() { return t('停止'); }, get setting() { return t('修改设置'); } },
-    arg: { get count() { return t('数量'); }, get when() { return t('时间'); }, get agent() { return t('由谁执行'); }, get prompt() { return t('内容'); }, get keyword() { return t('关键词'); }, get time() { return t('时间'); }, get session() { return t('会话'); } },
-    when: { get today() { return t('今天'); }, get yesterday() { return t('昨天'); }, get daybefore() { return t('前天'); }, get lastweek() { return t('近两周'); } },
-    none: { get running() { return t('当前没有运行中的会话'); }, get session() { return t('没有符合的会话'); } },
+    arg: { get count() { return t('数量'); }, get when() { return t('时间'); }, get agent() { return t('执行 agent'); }, get prompt() { return t('内容'); }, get keyword() { return t('关键词'); }, get time() { return t('时间'); }, get session() { return t('会话'); } },
+    when: { get today() { return t('今天'); }, get yesterday() { return t('昨天'); }, get daybefore() { return t('前天'); }, get lastweek() { return t('近 2 周'); } },
+    none: { get running() { return t('暂无运行中的会话'); }, get session() { return t('无匹配的会话'); } },
     agent: (a) => agentName(a),
-    more: (n) => t('（共 {n} 条，取最近的）', { n }),
+    more: (n) => t('（共 {n} 条，已选最近一条）', { n }),
     get sep() { return t('、'); }, get on() { return t('开启'); }, get off() { return t('关闭'); },
   };
 
@@ -107,8 +107,8 @@ export class PaletteModel {
     const c = this.ctx;
     if (!c) return [];
     const mk = (id, title, icon) => ({ key: 'ctx:' + id, kind: 'ctx', act: id, title, icon, seg: [{ t: title, on: false }] });
-    if (c.kind === 'text') return [...(screenOn('claude') ? [mk('ask', t('用这段话问 Claude'), 'send')] : []), mk('find', t('在全部会话里搜这段话'), 'search')];
-    return [...(screenOn('claude') ? [mk('read', t('让 Claude 读这个链接'), 'send')] : []), mk('browse', t('在浏览器打开'), 'globe')];
+    if (c.kind === 'text') return [...(screenOn('claude') ? [mk('ask', t('用此内容询问 Claude'), 'send')] : []), mk('find', t('在全部会话中搜索此内容'), 'search')];
+    return [...(screenOn('claude') ? [mk('read', t('由 Claude 读取此链接'), 'send')] : []), mk('browse', t('在浏览器中打开'), 'globe')];
   }
 
   // ———————————————— 执行 ————————————————
@@ -125,7 +125,7 @@ export class PaletteModel {
     this.busy = true;
     let out = null;
     try { out = await fn(); }
-    catch (e) { out = { receipt: { text: tr(String(e?.message || e)) || t('没有成功'), err: true } }; }
+    catch (e) { out = { receipt: { text: tr(String(e?.message || e)) || t('操作失败'), err: true } }; }
     this.busy = false;
     if (!out) { this.#clampHi(); return; }
     if (out.flow) return this.startFlow(out.flow);
@@ -166,7 +166,7 @@ export class PaletteModel {
     const r = await api.createRoutine({ name: clip(prompt, 40), prompt, schedule, enabled: true, agent });
     this.reloadRoutines();
     const id = r?.routine?.id;
-    return { receipt: { text: t('已建定时任务 · {when}', { when: schedText(schedule) }), undo: id ? async () => { await api.deleteRoutine(id); this.reloadRoutines(); } : null } };
+    return { receipt: { text: t('已创建定时任务 · {when}', { when: schedText(schedule) }), undo: id ? async () => { await api.deleteRoutine(id); this.reloadRoutines(); } : null } };
   }
   reloadRoutines() { if (routinesOn()) loadRoutines(); }
   reloadSessions() { loadSessions({ force: true }); }
@@ -179,7 +179,7 @@ export class PaletteModel {
     if (!msg) return null;
     if (!collabOn() || this.sys) {
       // 没有总览（老服务端）看不到它跑没跑起来；系统级小窗里则直接进主窗口的对话
-      if (agent !== 'claude') throw new Error(t('这里只能发给 Claude'));
+      if (agent !== 'claude') throw new Error(t('此处仅支持发送给 Claude'));
       this.close();
       if (this.relay) this.relay({ kind: 'handoff', text: msg, send: true }); else handoffToClaude(msg, { send: true });
       return { leave: true };
@@ -188,7 +188,7 @@ export class PaletteModel {
     this.clearInput();
     this.reloadSoon();
     const sid = d?.sessionId || '';
-    return { receipt: { text: t('已发给 {agent} · 新对话', { agent: agentName(agent) }), open: sid ? { agent, sessionId: sid } : null } };
+    return { receipt: { text: t('已发送给 {agent} · 新对话', { agent: agentName(agent) }), open: sid ? { agent, sessionId: sid } : null } };
   }
   ctxAct(act) {
     const c = this.ctx;

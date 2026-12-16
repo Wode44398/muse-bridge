@@ -7,10 +7,10 @@ import { apiUrl } from '../../../lib/server.js';
 import { t, tr } from '../../../lib/i18n.js';
 
 export const MODULE_DESC = {
-  studio: t('Media Studio 分页：图像 / 视频 / 配音 / 音乐，接自己的服务与 Key；以及 Claude 的媒体工具'),
-  codex: t('Codex 分页（本机常驻 Codex，含 Codex 程序）'),
-  agy: t('Antigravity 分页（Google 官方 CLI 常驻 ACP 接入，含多模型对话与侧边工作区）'),
-  dimensio: t('dimensio 分页（独立的多模型 agent 底座）'),
+  studio: t('Media Studio 分页：使用自有服务与 API Key 生成图像、视频、配音与音乐，并提供 Claude 媒体工具'),
+  codex: t('Codex 分页：含 Codex 程序'),
+  agy: t('Antigravity 分页：基于 Google 官方 CLI，支持多模型对话与工作区'),
+  dimensio: t('dimensio 分页：独立的多模型 agent 框架'),
 };
 
 const errMsg = (e) => tr((e?.body && typeof e.body === 'object' ? e.body.error : typeof e?.body === 'string' ? e.body : '') || e?.message || String(e));
@@ -20,22 +20,22 @@ export const pct = (j) => (j.total ? Math.min(100, Math.floor((j.received / j.to
 export function jobText(j) {
   if (j.phase === 'download') return j.total ? t('下载中 {p}%', { p: pct(j) }) : t('下载中…');
   if (j.phase === 'install') return t('安装中…');
-  return t('准备中…');
+  return t('正在准备…');
 }
 // 不能从 GitHub 装的理由（服务端回 code，按 code 出译文；不认识的 code 原样显示服务端那句）
 export function whyText(r) {
   switch (r.code) {
-    case 'source': return t('源码部署：分页扩展随主程序代码一起更新，无需另装');
-    case 'feed-off': return t('更新源已关闭，不从 GitHub 拉取；可上传离线包');
-    case 'feed-custom': return t('更新源不是 GitHub 发布仓库；可上传离线包');
-    case 'not-found': return t('GitHub 上没有这一版的公开发版（私有版无法匿名下载），请上传离线包');
+    case 'source': return t('源码部署：分页扩展随主程序一同更新，无需单独安装');
+    case 'feed-off': return t('更新源已关闭，请上传离线包');
+    case 'feed-custom': return t('更新源不是 GitHub 发布仓库，请上传离线包');
+    case 'not-found': return t('GitHub 上未找到此版本的公开发布，请上传离线包');
     case 'offline': return t('无法连接 GitHub，请稍后重试，或上传离线包');
-    case 'mismatch': return t('GitHub 上这一版的发版与本机不是同一次打包，请上传离线包');
-    case 'bad-manifest': return t('GitHub 上这一版的发版清单无法解析，请上传离线包');
-    case 'absent': return t('这一版的发版里没有这个扩展');
-    case 'untrusted': return t('发版清单里没有 GitHub 的下载地址');
-    case 'not-offered': return t('这一版不提供这个扩展');
-    case 'remove': return t('已排队卸载，撤销后才能安装');
+    case 'mismatch': return t('GitHub 上此版本的发布与本机并非同一次构建，请上传离线包');
+    case 'bad-manifest': return t('GitHub 上此版本的发布清单无法解析，请上传离线包');
+    case 'absent': return t('此版本的发布中不含该扩展');
+    case 'untrusted': return t('发布清单中缺少 GitHub 下载地址');
+    case 'not-offered': return t('当前发行版不提供该扩展');
+    case 'remove': return t('已排队等待卸载，请撤销后再安装。');
     default: return tr(r.reason || '');
   }
 }
@@ -109,7 +109,7 @@ export class Modules {
     catch (e) { this.toast(errMsg(e), true); }
   }
   async uninstall(m) {
-    const ok = await this.confirm({ title: t('卸载「{name}」？', { name: m.label }), desc: t('重启 bridge 后删除它的程序文件；它的会话记录与数据保留，重新安装后恢复。'), yes: t('卸载'), danger: true });
+    const ok = await this.confirm({ title: t('卸载「{name}」？', { name: m.label }), desc: t('重启 Bridge 后将删除其程序文件。会话记录与数据将保留，重新安装后恢复。'), yes: t('卸载'), danger: true });
     if (!ok) return;
     try { const r = await api.post('/api/modules/uninstall', { id: m.id }); this.mutate(() => { this.data = r.overview || this.data; }); }
     catch (e) { this.toast(errMsg(e), true); }
@@ -127,7 +127,7 @@ export class Modules {
   /** 上传离线包：XHR（要上行进度：Codex 包好几百 MB）→ 排进待生效 */
   upload(file) {
     if (!file) return;
-    if (!/\.zip$/i.test(file.name)) { this.toast(t('离线包是 .zip 文件'), true); return; }
+    if (!/\.zip$/i.test(file.name)) { this.toast(t('离线包须为 .zip 文件'), true); return; }
     this.upPct = 0;
     const xhr = new XMLHttpRequest();
     xhr.open('POST', apiUrl('/api/modules/upload?name=' + encodeURIComponent(file.name)));

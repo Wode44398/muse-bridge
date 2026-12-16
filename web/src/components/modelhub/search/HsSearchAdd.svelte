@@ -113,7 +113,7 @@
   {#if !picked}
     {#if hubSearch.hubCandidates.length}
       <div class="sa-sec">
-        <div class="sa-sh">{t('复用已有模型中心服务（免重复填 Key）')}</div>
+        <div class="sa-sh">{t('复用模型中心服务')}</div>
         <div class="sa-list">
           {#each hubSearch.hubCandidates as cand (cand.hubRef)}
             <button type="button" class="sa-hub-row" disabled={busy} onclick={() => importHubCandidate(cand)}>
@@ -122,7 +122,7 @@
                 <span class="sa-hn">{cand.name}</span>
                 <span class="sa-hs">{tr(cand.note || '')}</span>
               </span>
-              {#if cand.tpKeyWarn}<span class="sa-tag warn">{t('需按量 Key')}</span>{:else}<span class="sa-tag">{t('一键启用')}</span>{/if}
+              {#if cand.tpKeyWarn}<span class="sa-tag warn">{t('需按量计费 Key')}</span>{:else}<span class="sa-tag">{t('启用')}</span>{/if}
             </button>
           {/each}
         </div>
@@ -137,7 +137,7 @@
             <span class="sa-ico" aria-hidden="true">{@html searchKindIcon(pr.kind)}</span>
             <span class="sa-pn">{pr.name}</span>
             <span class="sa-pd">{tr(pr.note || '')}</span>
-            <span class="sa-ptag">{pr.needsKey ? t('需 API Key') : t('免 Key')}</span>
+            <span class="sa-ptag">{pr.needsKey ? t('需 API Key') : t('无需 Key')}</span>
           </button>
         {/each}
       </div>
@@ -179,13 +179,12 @@
 
       <div class="sa-row">
         <div class="sa-col-tx">
-          <span class="sa-lbl">{t('走 bridge 出站代理')}</span>
-          <span class="sa-hint">{t('海外搜索服务建议开启')}</span>
+          <span class="sa-lbl">{t('使用 Bridge 出站代理')}</span>
         </div>
         {#if narrow}
-          <Toggle checked={useProxy} label={t('走 bridge 出站代理')} onchange={() => (useProxy = !useProxy)} />
+          <Toggle checked={useProxy} label={t('使用 Bridge 出站代理')} onchange={() => (useProxy = !useProxy)} />
         {:else}
-          <SToggle checked={useProxy} label={t('走 bridge 出站代理')} onchange={(v) => (useProxy = v)} />
+          <SToggle checked={useProxy} label={t('使用 Bridge 出站代理')} onchange={(v) => (useProxy = v)} />
         {/if}
       </div>
     </div>
@@ -195,7 +194,7 @@
     {#if !narrow}
       <div class="sa-foot">
         <button type="button" class="sa-btn" onclick={stepBack}>{t('返回')}</button>
-        <button type="button" class="sa-btn primary" disabled={busy} onclick={submitDedicated}>{busy ? t('添加中…') : t('添加搜索源')}</button>
+        <button type="button" class="sa-btn primary" disabled={busy} onclick={submitDedicated}>{busy ? t('正在添加…') : t('添加搜索源')}</button>
       </div>
     {/if}
   {/if}
@@ -247,7 +246,6 @@
   .sa-col-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .sa-fl { font-size: 12.5px; font-weight: 500; color: var(--st-text2, var(--i-label2)); }
   .sa-lbl { font-size: 14px; font-weight: 500; }
-  .sa-hint { font-size: 12px; color: var(--st-muted, var(--i-label2)); }
   .sa-in { width: 100%; height: 38px; padding: 0 11px; box-sizing: border-box; border-radius: 9px;
     border: 1px solid var(--st-line, var(--i-label4)); background: var(--st-surface, var(--i-field));
     color: var(--text, var(--i-label)); font: inherit; font-size: 13.5px; outline: none; }

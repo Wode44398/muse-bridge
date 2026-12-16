@@ -54,7 +54,7 @@
     }));
   // 选的是自动、被模型挡下按退路跑：那一行说「先按接受编辑跑、换回会恢复」，没选自动的只说为什么用不了
   const autoWanted = $derived(chosenMode() === 'auto');
-  const blockedText = $derived(autoWanted ? t('第三方模型用不了，先按「接受编辑」跑；换回 Claude 模型自动恢复') : t('第三方模型用不了：安全检查只在 Claude 官方模型上运行'));
+  const blockedText = $derived(autoWanted ? t('第三方模型不支持此模式，暂按「接受编辑」运行；切换回 Claude 模型后自动恢复') : t('第三方模型不支持此模式：安全检查仅在 Claude 官方模型上运行'));
   const enabledRows = $derived(rows.filter((r) => r.enabled));
   const cur = $derived(currentMode() || clampModeLocal(cs.values.permissionMode));
   const view = $derived(modeView());
@@ -87,7 +87,6 @@
   function close() { onclose?.(); }
   // 每次打开：键盘高亮落在当前档上
   $effect(() => { if (open) untrack(() => { active = Math.max(0, navRows.findIndex((r) => r.mode === cur)); }); });
-  const note = $derived(proj ? (session.id ? t('讨论串开出来时用这一档，只改这个项目') : t('讨论串开出来时用上面这一档')) : session.id ? t('只改这个会话') : t('记成这个文件夹的默认'));
   function pick(r) {
     if (r.runMode) { close(); setDraftMode(modeShape === r.runMode.shape ? null : r.runMode.shape); return; }
     if (!r.project) { choose(r.mode); return; }
@@ -178,35 +177,35 @@
         <!-- 项目对话：形态定死了，顶上一行只是说明；下面五档 = 这个项目的讨论串权限 -->
         <div class="mi pj static" aria-disabled="true">
           {@render projIcon('ico')}
-          <span class="txt"><span class="nm">{t('项目对话')}</span><span class="ds">{t('只规划和派活，讨论串去做')}</span></span>
+          <span class="txt"><span class="nm">{t('项目对话')}</span></span>
           <svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
         </div>
         <!-- 项目概览（会话信息面板：讨论串分组、项目说明、项目记忆、暂停）。手机上没有工作台工具栏，从这里打开 -->
         <button type="button" class="mi" role="menuitem" onclick={() => { close(); toggleRail(true); }}>
           <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M10 3v10"/></svg>
-          <span class="txt"><span class="nm">{t('项目概览')}</span><span class="ds">{t('讨论串、项目说明、项目记忆、暂停')}</span></span>
+          <span class="txt"><span class="nm">{t('项目概览')}</span></span>
         </button>
-        <div class="mh sep"><span>{t('讨论串权限')}</span><span class="mn" title={note}>{note}</span></div>
+        <div class="mh sep"><span>{t('讨论串权限')}</span></div>
       {:else if modeShape && session.id}
         <!-- 用运行模式开的对话：形态定死了，顶上一行只是说明；下面五档 = 这个会话的权限模式 -->
         <div class="mi pj static" aria-disabled="true" class:gone={!curRun.available}>
           {@render modeIcon(curRun.icon, 'ico')}
-          <span class="txt"><span class="nm">{ml(curRun)}</span><span class="ds">{curRun.available ? md(curRun) : t('插件没开，这条对话发不了消息')}</span></span>
+          <span class="txt"><span class="nm">{ml(curRun)}</span><span class="ds">{curRun.available ? md(curRun) : t('插件未启用，此对话无法发送消息')}</span></span>
           <svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
         </div>
-        <div class="mh sep"><span>{t('权限模式')}</span><span class="mn" title={note}>{note}</span></div>
+        <div class="mh sep"><span>{t('权限模式')}</span></div>
       {:else}
-        <div class="mh"><span>{proj ? t('讨论串权限') : t('权限模式')}</span><span class="mn" title={note}>{note}</span></div>
+        <div class="mh"><span>{proj ? t('讨论串权限') : t('权限模式')}</span></div>
       {/if}
       {#each rows as r (r.mode)}
         {@const n = navRows.indexOf(r) + 1}
         <button type="button" class="mi" data-m={r.mode} class:on={r.mode === cur} class:act={n > 0 && navRows[active] === r} class:warn={r.mode === 'bypassPermissions'} class:blk={r.blocked}
           role="menuitemradio" aria-checked={r.mode === cur} disabled={!r.enabled}
-          title={r.enabled ? '' : r.blocked ? blockedText : t('在设置里开启')} onclick={() => r.enabled && choose(r.mode)}>
+          title={r.enabled ? '' : r.blocked ? blockedText : t('在设置中开启')} onclick={() => r.enabled && choose(r.mode)}>
           <svg class="ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d={ICON[r.mode]} /></svg>
           <span class="txt">
             <span class="nm">{modeLabel(r.mode)}{#if r.mode === defMode && r.enabled}<span class="badge">{t('默认')}</span>{/if}</span>
-            <span class="ds">{r.blocked ? blockedText : !r.enabled ? t('在设置里开启') : r.mode === 'bypassPermissions' && pending ? t('Claude 这一轮结束后开启') : modeDesc(r.mode)}</span>
+            <span class="ds">{r.blocked ? blockedText : !r.enabled ? t('在设置中开启') : r.mode === 'bypassPermissions' && pending ? t('Claude 完成本轮后开启') : modeDesc(r.mode)}</span>
           </span>
           {#if r.mode === cur}
             <svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
@@ -220,7 +219,7 @@
         <button type="button" class="mi pj" class:on={proj} class:act={n > 0 && navRows[active]?.project} role={session.id ? 'menuitem' : 'menuitemcheckbox'} aria-checked={session.id ? undefined : proj}
           disabled={!!session.id && session.busy} onclick={() => pick({ project: true })}>
           {@render projIcon('ico')}
-          <span class="txt"><span class="nm">{session.id ? t('转成项目') : t('项目')}</span><span class="ds">{!session.id ? t('只规划和派活，讨论串去做') : session.busy ? t('等这一轮结束再转') : t('以这段对话为背景另开一个项目对话')}</span></span>
+          <span class="txt"><span class="nm">{session.id ? t('转换为项目') : t('项目')}</span>{#if session.id && session.busy}<span class="ds">{t('本轮结束后可转换')}</span>{/if}</span>
           {#if proj}<svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
           {:else if n > 0 && n < 10}<span class="num">{n}</span>{/if}
         </button>
@@ -261,21 +260,21 @@
     <div class="cf" role="alertdialog" aria-modal="true" aria-labelledby="pmp-cf-t">
       {#if confirm.kind === 'auto'}
         <div class="cf-t" id="pmp-cf-t">{t('启用自动模式？')}</div>
-        <div class="cf-b">{t('Claude 会自行判断哪些操作可以不经询问直接执行。较长的任务可以不被打断地运行，并有额外的提示注入防护。')}</div>
-        <div class="cf-f">{t('以后不会再问。自动模式的审核请求会计入用量。')}</div>
+        <div class="cf-b">{t('Claude 将自行判断哪些操作无需询问即可执行。较长的任务可不间断运行，并有额外的提示注入防护。')}</div>
+        <div class="cf-f">{t('此后不再询问。自动模式的审核请求将计入用量。')}</div>
       {:else if confirm.kind === 'manual'}
-        <div class="cf-t" id="pmp-cf-t">{t('切回手动？')}</div>
-        <div class="cf-b">{t('Claude 每一步操作前都会先请你批准。自动模式会替你审核每一步，并拦下有风险的操作。')}</div>
+        <div class="cf-t" id="pmp-cf-t">{t('切换回手动？')}</div>
+        <div class="cf-b">{t('Claude 执行每一步操作前都将请求你批准。自动模式代你审核每一步，并拦截有风险的操作。')}</div>
         <label class="cf-ck"><input type="checkbox" bind:checked={noAskTick} />{t('不再询问')}</label>
       {:else}
-        <div class="cf-t" id="pmp-cf-t">{t('要绕过所有权限吗？')}</div>
-        <div class="cf-b">{t('Claude 会不经询问地读取、编辑和执行文件，包括可能具有破坏性的命令。仅应在隔离或一次性的环境中使用。')}</div>
+        <div class="cf-t" id="pmp-cf-t">{t('绕过所有权限？')}</div>
+        <div class="cf-b">{t('Claude 将不经询问地读取、编辑和执行文件，包括可能具有破坏性的命令。仅应在隔离或一次性的环境中使用。')}</div>
         {#if confirm.folder}<div class="cf-path">{confirm.folder}</div>{/if}
-        <div class="cf-f">{confirm.folder ? t('这个工作区以后不会再问。') : ''}</div>
+        <div class="cf-f">{confirm.folder ? t('此后在该文件夹中不再询问。') : ''}</div>
       {/if}
       <div class="cf-acts">
         <button type="button" class="cf-btn" bind:this={cancelBtn} onclick={() => (confirm = null)}>{t('取消')}</button>
-        <button type="button" class="cf-btn primary" class:warn={confirm.kind === 'bypass'} onclick={confirmOk}>{confirm.kind === 'auto' ? t('启用自动模式') : confirm.kind === 'manual' ? t('切回手动') : t('绕过权限')}</button>
+        <button type="button" class="cf-btn primary" class:warn={confirm.kind === 'bypass'} onclick={confirmOk}>{confirm.kind === 'auto' ? t('启用自动模式') : confirm.kind === 'manual' ? t('切换回手动') : t('绕过权限')}</button>
       </div>
     </div>
   </div>
@@ -295,7 +294,6 @@
   .menu.down { bottom: auto; top: calc(100% + 8px); }
   @keyframes pmpPop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
   .mh { display: flex; align-items: baseline; gap: 12px; padding: 4px 16px 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .mn { flex: 1; min-width: 0; text-align: right; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
   /* 一档一行：图标（环上那档的颜色）· 名称 · 说明（放不下就截断）· 勾 / 数字键 */
   .mi { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 16px; text-align: left; color: var(--text); }
   .mi .ico { color: var(--muted); }

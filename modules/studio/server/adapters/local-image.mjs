@@ -145,7 +145,7 @@ async function start() {
 }
 async function stop() {
   const current = await localImageStatus();
-  if (generationBusy || current.state === 'busy') throw new Error('正在生成图片，请完成后再停止或修改部署参数');
+  if (generationBusy || current.state === 'busy') throw new Error('正在生成图片，请等待生成完成后再停止或修改部署参数');
   if (current.state === 'off') return current;
   // Use the authenticated worker's shutdown endpoint; never kill arbitrary Python processes.
   await request('/shutdown', {});
@@ -165,7 +165,7 @@ export function controlLocalImage(action, value) {
     if (action !== 'settings') throw new Error('Unknown local image action');
     const next = normalizeSettings(value);
     const current = await localImageStatus();
-    if (generationBusy || current.state === 'busy') throw new Error('正在生成图片，请完成后再停止或修改部署参数');
+    if (generationBusy || current.state === 'busy') throw new Error('正在生成图片，请等待生成完成后再停止或修改部署参数');
     const restart = current.state !== 'off';
     if (restart) await stop();
     atomicSettings(next);
@@ -190,7 +190,7 @@ export function imageDimensions(aspect = 'auto', size = '2K', source, custom) {
   return validateDimensions(width, height);
 }
 export function validateDimensions(width, height) {
-  if (![width, height].every(v => Number.isInteger(v) && v >= 256 && v <= 6144 && v % 32 === 0) || width * height > 17_000_000) throw new Error('宽高须为 256–6144 间的 32 倍数，总像素不能超过 1700 万');
+  if (![width, height].every(v => Number.isInteger(v) && v >= 256 && v <= 6144 && v % 32 === 0) || width * height > 17_000_000) throw new Error('宽高须为 256–6144 之间 32 的倍数，总像素不超过 1700 万');
   return { width, height };
 }
 export function generationSettings({ steps = 40, seed = -1, cfg = 1, negativePrompt = '', count = 1, useKvCache = true, referenceResolution = 1024, sigmas = null, transparent = false } = {}) {
@@ -201,7 +201,7 @@ export function generationSettings({ steps = 40, seed = -1, cfg = 1, negativePro
   return { steps, seed, cfg, negativePrompt, count, useKvCache, referenceResolution, sigmas, transparent };
 }
 export async function generateLocalImage({ prompt, image, images, aspectRatio = 'auto', imageSize = '2K', width, height, onProgress, ...parameters }) {
-  if (generationBusy) throw new Error('本机图像模型正在处理另一张图片，请稍后再试');
+  if (generationBusy) throw new Error('本机图像模型正在处理其他图片，请稍后重试');
   generationBusy = true;
   let timer;
   try {
@@ -210,7 +210,7 @@ export async function generateLocalImage({ prompt, image, images, aspectRatio = 
     const to = target();
     if (!to.managedBy) {
       const status = await localImageStatus();
-      if (status.state !== 'ready') throw new Error(status.error || '本机图像模型没在运行。装上「本机模型」插件后会按需自动加载');
+      if (status.state !== 'ready') throw new Error(status.error || '本机图像模型未运行。安装「本机模型」插件后将按需自动加载。');
     }
     const references = images ?? (image ? [image] : []);
     if (!Array.isArray(references) || references.length > 10 || references.some(v => !Buffer.isBuffer(v)) || references.reduce((n, v) => n + v.length, 0) > 100_000_000) throw new Error('Invalid reference images or internal reference size budget exceeded');

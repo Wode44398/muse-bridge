@@ -20,7 +20,7 @@ export function makeScrubber({ paths = [], words = [] } = {}) {
     { why: '私有域名', re: /\b(?:[a-z0-9-]+\.)*(?:example\.ai|workers\.dev|trycloudflare\.com|ngrok(?:-free)?\.app)\b/gi, to: 'example.com' },
     { why: 'IP 地址', re: /\b(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b/g, to: '203.0.113.10' },
   );
-  for (const w of words) if (w.from) rules.push({ why: w.why || '名字', re: new RegExp(esc(w.from), 'gi'), to: w.to });
+  for (const w of words) if (w.from) rules.push({ why: w.why || '名称', re: new RegExp(esc(w.from), 'gi'), to: w.to });
 
   const stats = rules.map((r) => ({ why: r.why, pattern: r.re.source, to: r.to, count: 0, examples: [] }));
 

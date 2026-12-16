@@ -142,8 +142,8 @@
             {#if dt.goal}<dt>{t('工作组')}</dt><dd>{dt.goal}</dd>{/if}
             {#if dt.planner}<dt>{t('规划者')}</dt><dd class="pl"><Mark agent={dt.planner.agent} size={14} {dark} bare />{agentName(dt.planner.agent)}</dd>{/if}
             {#if dt.background}<dt>{t('背景')}</dt><dd class:md={!!md} class:plain={!md}>{@render body(dt.background, false)}</dd>{/if}
-            {#if dt.files.length}<dt>{t('附带的文件')}</dt><dd class="fl">{#each dt.files as f (f.path || f.name)}<span title={f.path || undefined}>{f.name}</span>{/each}</dd>{/if}
-            {#if dt.report}<dt>{t('回报')}</dt><dd>{dt.report === 'planner' ? t('这一轮结束时，结果自动交回规划者') : t('这一轮结束时，结果自动交回来源会话')}</dd>{/if}
+            {#if dt.files.length}<dt>{t('附带文件')}</dt><dd class="fl">{#each dt.files as f (f.path || f.name)}<span title={f.path || undefined}>{f.name}</span>{/each}</dd>{/if}
+            {#if dt.report}<dt>{t('回报')}</dt><dd>{dt.report === 'planner' ? t('本轮结束后，结果将自动返回规划者') : t('本轮结束后，结果将自动返回来源会话')}</dd>{/if}
           </dl>
         {/if}
       </div>

@@ -126,7 +126,7 @@
           <!-- 读屏只播一次「启动中」；秒数每秒在变，不进播报区 -->
           <div class="gs-wait">
             <span class="gs-spin" aria-hidden="true"></span>
-            <span class="gs-wait-tx" role="status">{t('规划者会话启动中')}</span>
+            <span class="gs-wait-tx" role="status">{t('正在启动规划者会话…')}</span>
             <span class="gs-wait-n" aria-hidden="true">{t('{n} 秒', { n: elapsed })}</span>
           </div>
         {:else if f.error}
@@ -145,7 +145,7 @@
         {/if}
         {#if space && !choices.length}
           <!-- 没有可选的规划者（如这个空间只放行了 dimensio）：「开始」灰着，说明出口在哪 -->
-          <p class="gs-note">{t('这个协作空间没有可作为规划者的 agent，可在「设置 › 协作」中调整参与的 agent')}</p>
+          <p class="gs-note">{t('此协作空间暂无可担任规划者的 agent。请在「设置 › 协作」中调整参与的 agent。')}</p>
         {:else if choices.length > 1}
           <div class="gs-l" id="gs-pl">{t('规划者')}</div>
           <Segmented options={choices} value={planner} disabled={busy} size="small" label={t('规划者')}

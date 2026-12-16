@@ -20,10 +20,10 @@
   const secs = $derived(seg.startedAt ? Math.max(0, Math.floor((now - seg.startedAt) / 1000)) : 0);
   const label = $derived.by(() => {
     const elapsed = secs >= 2 ? ` · ${secs}s` : '';
-    if (seg.mediaKind === 'video') return t('生成视频中{elapsed}…', { elapsed });
-    if (seg.mediaKind === 'music') return t('生成音乐中{elapsed}…', { elapsed });
-    if (seg.mediaKind === 'speech') return t('生成语音中{elapsed}…', { elapsed });
-    return t('生成图片中{elapsed}…', { elapsed });
+    if (seg.mediaKind === 'video') return t('正在生成视频…{elapsed}', { elapsed });
+    if (seg.mediaKind === 'music') return t('正在生成音乐…{elapsed}', { elapsed });
+    if (seg.mediaKind === 'speech') return t('正在生成语音…{elapsed}', { elapsed });
+    return t('正在生成图片…{elapsed}', { elapsed });
   });
 
   // 能出预览图的（图片 / 视频）排一排，其余（音频）用类型卡另起一排——和交付物同一套摆法

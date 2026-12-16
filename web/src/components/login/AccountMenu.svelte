@@ -41,7 +41,7 @@
       if (p) return { name: p.name, color: p.color, others: listProfiles().filter((x) => !x.pending && !x.active).length };
     }
     try {
-      if (LOOPBACK.test(location.hostname)) return { name: t('这台电脑'), others: 0 };
+      if (LOOPBACK.test(location.hostname)) return { name: t('此电脑'), others: 0 };
       return { name: hostLabel(location.origin), others: 0 };
     } catch { return { name: '', others: 0 }; }
   }

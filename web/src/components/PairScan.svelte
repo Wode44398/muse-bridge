@@ -102,10 +102,10 @@
 
   function camErr(e) {
     const n = e?.name || '';
-    if (n === 'NotAllowedError' || n === 'SecurityError') return t('相机权限被拒绝。请在系统设置里允许 The Bridge 使用相机，或从相册选择二维码截图。');
-    if (n === 'NotFoundError' || n === 'OverconstrainedError') return t('没有找到可用的相机。');
-    if (n === 'NotReadableError') return t('相机被其它应用占用，请关闭后重试。');
-    return t('打不开相机：{reason}', { reason: e?.message || n || t('未知错误') });
+    if (n === 'NotAllowedError' || n === 'SecurityError') return t('相机权限已被拒绝。请在系统设置中允许 The Bridge 使用相机，或从相册选择二维码截图。');
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return t('未找到可用的相机。');
+    if (n === 'NotReadableError') return t('相机正被其他应用使用，请关闭该应用后重试。');
+    return t('无法打开相机：{reason}', { reason: e?.message || n || t('未知错误') });
   }
 
   // 开一路流：要 2560×1440（旧版 1280×720 竖屏铺满时实际只剩几百像素宽，糊）；顺带要 zoom 能力。
@@ -146,8 +146,8 @@
   async function startCam() {
     phase = 'camera'; err = ''; hint = ''; lock = false; live = false; still = '';
     if (natCam) { startNative(); return; }
-    if (!secure) { phase = 'error'; err = t('当前页面不是安全上下文（https），浏览器不允许打开相机。可从相册选择二维码截图。'); return; }
-    if (!navigator.mediaDevices?.getUserMedia) { phase = 'error'; err = t('此设备不支持网页相机。可从相册选择二维码截图。'); return; }
+    if (!secure) { phase = 'error'; err = t('当前页面未使用 HTTPS，浏览器禁止访问相机。可从相册选择二维码截图。'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { phase = 'error'; err = t('此设备的浏览器不支持访问相机。可从相册选择二维码截图。'); return; }
     let s;
     try { s = await openStream(mainDev || ''); } catch (e) { phase = 'error'; err = camErr(e); return; }
     if (!videoEl) { s.getTracks().forEach((trk) => trk.stop()); return; }
@@ -211,7 +211,7 @@
     } else if (ev.type === 'error') {
       stopNative();
       phase = 'error';
-      err = ev.code === 'denied' ? camErr({ name: 'NotAllowedError' }) : ev.code === 'busy' ? camErr({ name: 'NotReadableError' }) : t('打不开相机，请重试，或从相册选择二维码截图。');
+      err = ev.code === 'denied' ? camErr({ name: 'NotAllowedError' }) : ev.code === 'busy' ? camErr({ name: 'NotReadableError' }) : t('无法打开相机。请重试，或从相册选择二维码截图。');
     }
   }
   $effect(() => { if (nativeOn && frameEl && live) sendRoi(); });
@@ -508,14 +508,14 @@
     e.currentTarget.value = '';
     if (!f) return;
     let bmp = null;
-    try { bmp = await createImageBitmap(f); } catch { hint = t('读不出这张图片'); return; }
+    try { bmp = await createImageBitmap(f); } catch { hint = t('无法读取此图片'); return; }
     await ensureDecoder();
     let text = '';
     try { text = await decodeFrom(bmp, { x: 0, y: 0, w: bmp.width, h: bmp.height }, 1200); } catch {}
     const hit = !!text && route(text, () => freeze(bmp, bmp.width, bmp.height));
     try { bmp.close?.(); } catch {}
     if (hit) return;
-    hint = text ? badHint(text) : t('图片里没有识别到二维码'); haptic('error'); setTimeout(() => { hint = ''; }, 2200);
+    hint = text ? badHint(text) : t('未在图片中识别到二维码'); haptic('error'); setTimeout(() => { hint = ''; }, 2200);
   }
 
   // 扫到的文字分流：配对码 → 连接这台手机；登录码 → 替网页登录（要已登录）。认得返回 true（先 snap 定格再停相机）。
@@ -537,8 +537,8 @@
   }
   function badHint(text) {
     // 没登录时扫到的是网页登录码：那是给已登录的手机替网页登录用的
-    if (parsePairPayload(text)) return t('这是网页的登录二维码：先连上服务器并登录，再扫它');
-    return connectMode ? t('这不是 The Bridge 的配对二维码') : t('这不是 The Bridge 的登录二维码');
+    if (parsePairPayload(text)) return t('此二维码用于网页登录，请先连接服务器并登录，再扫描');
+    return connectMode ? t('此二维码不是 The Bridge 配对二维码') : t('此二维码不是 The Bridge 登录二维码');
   }
 
   // —— 配对码：这台手机连上那台服务器 ——
@@ -593,14 +593,14 @@
       haptic('tick');
     } catch (e) {
       phase = 'error';
-      err = tr(e?.body?.error) || (e?.status === 401 ? t('请先在手机上登录，再扫码') : t('二维码无效或已过期，请在网页上刷新后重扫'));
+      err = tr(e?.body?.error) || (e?.status === 401 ? t('请先在手机上登录，再扫码') : t('二维码无效或已过期，请在网页上刷新后重新扫描'));
     }
   }
   async function approve() {
     if (!ticket || phase !== 'confirm') return;
     phase = 'approving';
     try { await api.post('/api/pair/approve', ticket); phase = 'done'; haptic('done'); setTimeout(close, 1500); }
-    catch (e) { phase = 'error'; err = tr(e?.body?.error) || t('确认失败，请重扫'); }
+    catch (e) { phase = 'error'; err = tr(e?.body?.error) || t('确认失败，请重新扫描'); }
   }
   async function reject() {
     const tk = ticket; ticket = null;
@@ -657,7 +657,7 @@
       {#if torchOn}
         <button class="torch-on" type="button" aria-label={t('关闭手电筒')} aria-pressed="true" onclick={toggleTorch}>{@html TORCH}</button>
       {:else}
-        <GlassButton round aria={t('打开手电筒')} onclick={toggleTorch}><span class="tg">{@html TORCH}</span></GlassButton>
+        <GlassButton round aria={t('开启手电筒')} onclick={toggleTorch}><span class="tg">{@html TORCH}</span></GlassButton>
       {/if}
     {:else}
       <span class="sp" aria-hidden="true"></span>
@@ -689,16 +689,16 @@
         <span class="glyph">{@html svg('phone')}</span>
         {#if landingMode}
           <!-- 手机浏览器经系统相机 / 链接打开 ?connect=：同一台服务器，换的是这个浏览器的登录 -->
-          <h3>{t('用配对码登录')}</h3>
-          <p class="sub">{loggedIn ? t('这个浏览器将改为以出示二维码的那个账号登录；现在的登录（{ident}）会被退出。', { ident }) : t('这个浏览器将以出示二维码的那个账号登录。')}</p>
+          <h3>{t('使用配对码登录')}</h3>
+          <p class="sub">{loggedIn ? t('此浏览器将改为以出示二维码的账号登录；当前账号（{ident}）将退出登录。', { ident }) : t('此浏览器将以出示二维码的账号登录。')}</p>
         {:else}
-          <h3>{t('连接这台手机')}</h3>
-          <p class="sub">{loggedIn ? t('这台手机将连到下面这台服务器，并以出示二维码的那个账号登录；现在的登录会被替换。') : t('这台手机将连到下面这台服务器，并以出示二维码的那个账号登录。')}</p>
+          <h3>{t('连接此手机')}</h3>
+          <p class="sub">{loggedIn ? t('此手机将连接到下方服务器，并以出示二维码的账号登录；当前登录将被替换。') : t('此手机将连接到下方服务器，并以出示二维码的账号登录。')}</p>
         {/if}
         <div class="rows">
           <div class="row"><span>{t('服务器')}</span><b>{connHost}</b></div>
         </div>
-        <p class="foot">{landingMode ? t('只有你刚用这台设备扫了自己电脑上的二维码时才点「连接」；别人发来的链接请点「取消」。') : t('只扫你自己电脑上显示的二维码。')}</p>
+        <p class="foot">{landingMode ? t('仅在你刚用此设备扫描本人电脑上的二维码时点击「连接」；如果是他人发来的链接，请点击「取消」。') : t('请仅扫描本人电脑上显示的二维码。')}</p>
         <div class="btns">
           <button class="btn default" type="button" onclick={doConnect}>{t('连接')}</button>
           <button class="btn" type="button" onclick={close}>{t('取消')}</button>
@@ -710,25 +710,25 @@
       {:else if phase === 'connected'}
         <span class="glyph ok">{@html svg('ok', 1.8)}</span>
         <h3>{t('已连接')}</h3>
-        <p class="sub">{connAs?.kind === 'admin' ? t('以管理员身份登录了 {host}。', { host: connHost }) : t('以 {user} 的身份登录了 {host}。', { user: connAs?.user || '', host: connHost })}</p>
+        <p class="sub">{connAs?.kind === 'admin' ? t('已以管理员身份登录 {host}。', { host: connHost }) : t('已以 {user} 的身份登录 {host}。', { user: connAs?.user || '', host: connHost })}</p>
       {:else if phase === 'confirm' || phase === 'approving'}
         <span class="glyph">{@html svg('web')}</span>
         <h3>{t('登录网页版')}</h3>
-        <p class="sub">{t('确认后，那台设备将以「{ident}」的身份登录 The Bridge。', { ident })}</p>
+        <p class="sub">{t('确认后，该设备将以「{ident}」的身份登录 Bridge。', { ident })}</p>
         <div class="rows">
           <div class="row"><span>{t('设备')}</span><b>{tr(info?.device) || t('未知设备')}</b></div>
           {#if info?.ip}<div class="row"><span>{t('来源')}</span><b>{info.ip}</b></div>{/if}
           {#if info?.created}<div class="row"><span>{t('时间')}</span><b>{fmtTime(info.created)}</b></div>{/if}
         </div>
-        <p class="foot">{t('若这不是你正在操作的设备，请点「取消」。')}</p>
+        <p class="foot">{t('如果这不是你正在使用的设备，请点击「取消」。')}</p>
         <div class="btns">
-          <button class="btn default" type="button" onclick={approve} disabled={phase === 'approving'}>{phase === 'approving' ? t('确认中…') : t('确认登录')}</button>
+          <button class="btn default" type="button" onclick={approve} disabled={phase === 'approving'}>{phase === 'approving' ? t('正在确认…') : t('确认登录')}</button>
           <button class="btn" type="button" onclick={reject} disabled={phase === 'approving'}>{t('取消')}</button>
         </div>
       {:else if phase === 'done'}
         <span class="glyph ok">{@html svg('ok', 1.8)}</span>
         <h3>{t('已登录')}</h3>
-        <p class="sub">{t('网页端已经登录成功，可以去电脑上继续了。')}</p>
+        <p class="sub">{t('网页端已登录，可在电脑上继续操作。')}</p>
         <div class="btns"><button class="btn" type="button" onclick={close}>{t('完成')}</button></div>
       {:else}
         <span class="glyph bad">{@html svg('bad', 1.8)}</span>

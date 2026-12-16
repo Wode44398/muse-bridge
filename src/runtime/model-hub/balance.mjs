@@ -13,7 +13,7 @@ const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch 
 const endsWith = (host, d) => host === d || host.endsWith('.' + d);
 
 // 上游的业务错误（HTTP 200 但 code 不对）也当失败：消息原样带回去，先抹 Key
-const upstreamErr = (msg) => Object.assign(new Error(String(msg || '上游没给出余额')), { upstream: true });
+const upstreamErr = (msg) => Object.assign(new Error(String(msg || '上游未返回余额')), { upstream: true });
 
 /**
  * 每家一个：read(get, host) → items。get(url) 返回解析好的 JSON（非 2xx 直接抛）。
@@ -110,12 +110,12 @@ export function balanceSupported(service) { return !!adapterFor(service, null); 
 
 async function readLine(service, line, key) {
   const hit = adapterFor(service, line);
-  if (!hit) return { ok: false, error: '这家服务商没有能用 API Key 查余额的接口' };
-  if (!key) return { ok: false, error: '这把 Key 是空的' };
+  if (!hit) return { ok: false, error: '该服务商未提供可通过 API Key 查询余额的接口' };
+  if (!key) return { ok: false, error: 'Key 为空' };
   const get = async (url) => {
     let r;
     try { r = await directFetch(url, { headers: { authorization: 'Bearer ' + key, accept: 'application/json' }, useProxy: service.useProxy !== false, timeoutMs: REQ_MS }); }
-    catch (e) { throw upstreamErr(e?.name === 'TimeoutError' ? '超时' : isBadHeader(e) ? BAD_HEADER_MSG : '连不上：' + netText(e, key, 120)); }
+    catch (e) { throw upstreamErr(e?.name === 'TimeoutError' ? '超时' : isBadHeader(e) ? BAD_HEADER_MSG : '无法连接：' + netText(e, key, 120)); }
     const text = await r.text().catch(() => '');
     if (!r.ok) {
       let msg = '';
@@ -124,7 +124,7 @@ async function readLine(service, line, key) {
       const why = r.status === 401 || r.status === 403 ? 'Key 无效或没有查余额的权限' : '查询失败';
       throw upstreamErr(`${why}（HTTP ${r.status}）${msg ? '：' + scrubKey(msg, key).slice(0, 160) : ''}`);
     }
-    try { return JSON.parse(text); } catch { throw upstreamErr('返回的不是 JSON'); }
+    try { return JSON.parse(text); } catch { throw upstreamErr('返回内容不是 JSON'); }
   };
   try { return { ok: true, items: await hit.a.read(get, hit.host) }; }
   catch (e) { return { ok: false, error: scrubKey(String(e?.message || e), key).slice(0, 240) }; }

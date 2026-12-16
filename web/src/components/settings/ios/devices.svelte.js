@@ -37,12 +37,12 @@ export function createDevices(S) {
   const dvFwdChoices = $derived(devices.list.filter((d) => !d.revoked && (d.client?.caps || []).includes('http')).map((d) => ({ value: d.id, label: d.name })));
   const DV_TIERS = [
     { value: 'off', label: tc('开关', '关闭') },
-    { value: 'observe', label: t('只看') },
+    { value: 'observe', label: t('仅查看') },
     { value: 'control', label: t('操作') },
   ];
   const dvThisFoot = $derived.by(() => {
     const d = thisComputer.device;
-    return thisComputer.mode === 'off' ? '' : d && d.connected ? t('已连上服务器。') : d && d.error ? t('没连上：{err}', { err: d.error }) : t('正在连接服务器…');
+    return thisComputer.mode === 'off' ? '' : d && d.connected ? t('已连接到服务器') : d && d.error ? t('连接失败：{err}', { err: d.error }) : t('正在连接服务器…');
   });
   async function dvRun(key, fn, okNote = '') {
     dvBusy = key; dvErr = ''; dvNote = '';
@@ -60,18 +60,18 @@ export function createDevices(S) {
   async function copyDv(text) {
     if (await copyToClipboard(text)) { dvNote = t('已复制'); dvErr = ''; } else dvErr = t('复制失败');
   }
-  const renameDv = (d) => dvRun('name', () => renameDevice(d.id, dvName.trim()), t('已改名'));
-  const stopDv = (d) => dvRun('stop', () => stopDevice(d.id), t('已断开，客户端会自动重连'));
-  const revokeDv = (d) => dvRun('revoke', () => revokeDevice(d.id), t('已吊销：那台电脑要重新登录才能再连上'));
+  const renameDv = (d) => dvRun('name', () => renameDevice(d.id, dvName.trim()), t('已重命名'));
+  const stopDv = (d) => dvRun('stop', () => stopDevice(d.id), t('已断开，客户端将自动重新连接'));
+  const revokeDv = (d) => dvRun('revoke', () => revokeDevice(d.id), t('已吊销，该电脑需重新登录才能连接'));
   async function deleteDv(d) { if (await dvRun('delete', () => deleteDevice(d.id), t('已删除'))) S.nav.pop(); }
-  const dropFwdDv = (f) => dvRun('fwd:' + f.token, () => dropForward(f.token), t('已删除，地址立即失效'));
+  const dropFwdDv = (f) => dvRun('fwd:' + f.token, () => dropForward(f.token), t('已删除，该地址已失效'));
   async function addFwdDv() {
     const ok = await dvRun('fwd', async () => {
       const port = Number(dvFwdPort);
-      if (!dvFwdDevice) throw new Error(t('先选一台电脑'));
-      if (!(port >= 1 && port <= 65535)) throw new Error(t('端口要在 1-65535 之间'));
+      if (!dvFwdDevice) throw new Error(t('请先选择电脑'));
+      if (!(port >= 1 && port <= 65535)) throw new Error(t('端口需在 1–65535 之间'));
       await addForward(dvFwdDevice, port, dvFwdLabel.trim());
-    }, t('已接通'));
+    }, t('已创建转发'));
     if (ok) S.nav.pop();
   }
   return {
@@ -97,9 +97,9 @@ export function createAgentKeys(S) {
   function akFlash(text) { akNote = text; clearTimeout(akNoteTimer); akNoteTimer = setTimeout(() => { akNote = ''; }, 1800); }
   async function akCopy(text, okText = t('已复制')) { akFlash((await copyText(text)) ? okText : t('复制失败')); }
   async function akCreate() { if (akLabel.trim() && !agentKeys.busy && await createAgentKey(akLabel)) akLabel = ''; }
-  async function akRevoke(id) { akAsk = ''; if (await revokeAgentKey(id)) akFlash(t('已吊销，用这把密钥的 agent 立刻失去访问')); }
+  async function akRevoke(id) { akAsk = ''; if (await revokeAgentKey(id)) akFlash(t('已吊销，使用此密钥的 agent 已无法访问')); }
   const akMeta = (k) => [
-    k.seen ? t('最近使用 {when}', { when: relTime(k.seen) }) : t('还没用过'),
+    k.seen ? t('最近使用 {when}', { when: relTime(k.seen) }) : t('从未使用'),
     k.expiresAt ? t('{date} 到期', { date: fmtKeyDay(k.expiresAt) }) : '',
   ].filter(Boolean).join(' · ');
   return {
@@ -117,7 +117,7 @@ export function createConnector(S) {
   let cnNoteTimer = 0;
   function cnFlash(text) { cnNote = text; clearTimeout(cnNoteTimer); cnNoteTimer = setTimeout(() => { cnNote = ''; }, 1800); }
   async function cnCopy(text) { cnFlash((await copyText(text)) ? t('已复制') : t('复制失败')); }
-  async function cnRevoke(id) { cnAsk = ''; if (await revokeConnectorGrant(id)) cnFlash(t('已吊销，那个客户端立刻失去访问')); }
+  async function cnRevoke(id) { cnAsk = ''; if (await revokeConnectorGrant(id)) cnFlash(t('已吊销，该客户端已无法访问')); }
   const cnSet = (patch) => setConnectorSettings(patch);
   // 手动登记客户端：名字、跳回地址（可选）、要不要密钥；cliAsk = 正在确认删除的那个
   let cliName = $state(''), cliUri = $state(''), cliSecret = $state(false), cliAsk = $state('');
@@ -125,7 +125,7 @@ export function createConnector(S) {
     if (!cliName.trim() || connector.busy === 'client') return;
     if (await createConnectorClient({ name: cliName, redirectUri: cliUri, secret: cliSecret })) { cliName = ''; cliUri = ''; cliSecret = false; }
   }
-  async function cliDelete(id) { cliAsk = ''; if (await deleteConnectorClient(id)) cnFlash(t('已删除，它名下的授权一并失效')); }
+  async function cliDelete(id) { cliAsk = ''; if (await deleteConnectorClient(id)) cnFlash(t('已删除，该客户端的授权已一并失效')); }
   const cnFilterName = $derived.by(() => {
     const g = audit.grant && connector.grants.find((x) => x.id === audit.grant);
     return g ? grantTitle(g) : '';

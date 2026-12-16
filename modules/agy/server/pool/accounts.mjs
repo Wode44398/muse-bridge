@@ -251,7 +251,7 @@ export function highestTierAccountId() {
 
 export function setActive(id) {
   const target = String(id || '').trim();
-  if (!accounts.some((a) => a.id === target)) return { error: '无此账号' };
+  if (!accounts.some((a) => a.id === target)) return { error: '未找到该账号' };
   if (isFrozen(accounts.find((a) => a.id === target))) return { error: FREEZE_ERR.frozenActive };
   activeId = target;
   persist();
@@ -261,7 +261,7 @@ export function setActive(id) {
 // 冻结 / 解冻。forMs：冻多久（0 = 直到手动解冻）。冻的是激活号就换到第一个没冻结的号（回 switchedTo）；最后一个没冻结的号不许冻。
 export function setFreeze(id, { frozen, forMs = 0 } = {}) {
   const a = accounts.find((x) => x.id === id);
-  if (!a) return { error: '无此账号' };
+  if (!a) return { error: '未找到该账号' };
   if (!frozen) {
     delete a.freeze;
     persist();
@@ -342,7 +342,7 @@ export function addAccount({
 
 export function updateAccount(id, { label, source, refreshToken, email, project, tierId, tierName, plan } = {}) {
   const a = accounts.find((x) => x.id === id);
-  if (!a) return { error: '无此账号' };
+  if (!a) return { error: '未找到该账号' };
   if (typeof label === 'string' && label.trim()) a.label = label.trim().slice(0, 60);
   if (source === 'slot') {
     a.source = 'slot';
@@ -401,7 +401,7 @@ export function resetAccountIdentity(id, { email = '' } = {}) {
 
 export function moveAccount(id, delta) {
   const i = accounts.findIndex((a) => a.id === id);
-  if (i < 0) return { error: '无此账号' };
+  if (i < 0) return { error: '未找到该账号' };
   const j = i + (delta < 0 ? -1 : 1);
   if (!delta || j < 0 || j >= accounts.length) return { ok: true };
   [accounts[i], accounts[j]] = [accounts[j], accounts[i]];
@@ -411,7 +411,7 @@ export function moveAccount(id, delta) {
 
 export function deleteAccount(id) {
   const i = accounts.findIndex((a) => a.id === id);
-  if (i < 0) return { error: '无此账号' };
+  if (i < 0) return { error: '未找到该账号' };
   if (accounts.length <= 1) return { error: '至少保留一个账号' };
   if (!accounts.some((a, j) => j !== i && !isFrozen(a))) return { error: FREEZE_ERR.deleteLeavesFrozen };
   const wasActive = activeId === id;

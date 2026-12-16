@@ -19,7 +19,7 @@
 <div class="pw">
   {#if app}
     <div class="pw-app">
-      <p>{t('插件页面在独立页面里打开')}</p>
+      <p>{t('插件页面需在独立页面中打开')}</p>
       <button type="button" onclick={() => openWorkbenchStandalone(w, context)}>{t('打开「{name}」', { name: w.title })}</button>
     </div>
   {:else}

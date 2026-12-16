@@ -51,18 +51,18 @@ export function readPluginDir(dir) {
   let m;
   try { m = readJsonFile(file); } catch (e) { throw new PluginError(400, `${MANIFEST} 不是合法 JSON：${e.message}`); }
   if (!m || typeof m !== 'object') throw new PluginError(400, `${MANIFEST} 应为对象`);
-  if (!ID_RE.test(m.id || '')) throw new PluginError(400, 'id 不合法（小写字母开头，只用小写字母、数字、连字符，≤48 字）');
+  if (!ID_RE.test(m.id || '')) throw new PluginError(400, 'id 无效（需以小写字母开头，仅含小写字母、数字和连字符，最多 48 个字符）');
   const explicit = m.entry != null && m.entry !== '';
   const entry = String(m.entry || 'index.mjs');
   let entryPath = path.resolve(dir, entry);
   if (!entryPath.startsWith(path.resolve(dir) + path.sep)) throw new PluginError(400, 'entry 越出插件目录');
   if (!existsSync(entryPath)) {
     // 清单明确写了 entry 却没这个文件：多半是写错了名字，照旧报错
-    if (explicit) throw new PluginError(400, '缺入口文件 ' + entry);
+    if (explicit) throw new PluginError(400, '缺少入口文件 ' + entry);
     // 纯页面插件（只有网页、没有服务端代码）：没写 entry 也没有 index.mjs，但总得有个页面，否则装上什么也没有
     const ui = normUi(m);
     if (!ui.apps.length && !ui.panel && !ui.settings) {
-      throw new PluginError(400, '这个插件既没有入口文件也没有页面（缺入口文件 index.mjs；只有页面的插件要在清单 ui 里声明 apps / panel / settings）');
+      throw new PluginError(400, '此插件既无入口文件也无页面。缺少入口文件 index.mjs；仅含页面的插件需在清单的 ui 中声明 apps / panel / settings。');
     }
     entryPath = null;
   }
@@ -110,26 +110,26 @@ const KNOWN_KEYS = new Set(['$schema', 'id', 'name', 'version', 'description', '
 const WIDGETS = new Set(['textarea', 'password', 'slider', 'chips', 'segmented', 'checks']);
 // 能力声明的词表（展示用，不强制）：清单 permissions 里写这些名字，安装后详情页按人话列出来
 export const PERMISSIONS = Object.freeze({
-  chat: '以你授权的账号跑 Claude',
-  sandbox: '在插件自己的隔离工作区里跑 Claude（用服务器的 Claude 额度）',
-  'claude.tools': '给 Claude 加工具 / 提示词',
-  files: '读写账号或沙箱工作区里的文件',
+  chat: '以你授权的账号运行 Claude',
+  sandbox: '在插件专属的隔离工作空间中运行 Claude（使用服务器的 Claude 额度）',
+  'claude.tools': '为 Claude 添加工具与提示词',
+  files: '读写账号或沙箱工作空间中的文件',
   share: '生成公开链接（只读工作空间 / 快照对话页）',
-  process: '在服务器上拉起外部程序',
-  webhook: '接收外部推送（开一个回调地址）',
+  process: '在服务器上启动外部程序',
+  webhook: '接收外部推送（开放回调地址）',
   network: '访问外部网络服务',
-  notify: '给你发通知（界面提示 + 手机通知栏）',
+  notify: '向你发送通知（界面提示与手机通知栏）',
   schedule: '按时间表在后台运行',
-  routes: '加自己的接口',
-  models: '给 Claude / dimensio 提供模型服务（出现在它们的模型列表里）',
-  events: '订阅 bridge 的事件（对话开始 / 结束、工具调用、登录……）',
-  'claude.control': '拦截与改写 Claude 的每一步（钩子、审批策略、发出的消息、每轮参数）',
+  routes: '添加自定义接口',
+  models: '为 Claude 与 dimensio 提供模型服务（显示在其模型列表中）',
+  events: '订阅 Bridge 事件（对话开始与结束、工具调用、登录等）',
+  'claude.control': '拦截并改写 Claude 的每一步（钩子、审批策略、发出的消息、每轮参数）',
   // ui 也管主页应用：详情页得让用户知道装了它主页会多出图标、点开是插件自己的全屏页面
-  ui: '往 bridge 的界面里加卡片、菜单项、命令、工作台标签和主页应用（图标 + 全屏页面）',
+  ui: '向 Bridge 界面添加卡片、菜单项、命令、工作台标签页与主页应用（图标与全屏页面）',
   auth: '提供外部登录方式',
-  'claude.memory': '查看 Claude 记忆目录的位置与篇数（不读内容）',
-  ops: '以你的身份查看 bridge 里的会话、项目等（只读）',
-  'claude.projects': '把文件夹加成你的 Claude 项目（只加不删）',
+  'claude.memory': '查看 Claude 记忆目录的位置与篇数（不读取内容）',
+  ops: '以你的身份查看 Bridge 中的会话、项目等（只读）',
+  'claude.projects': '将文件夹添加为你的 Claude 项目（仅添加，不删除）',
   // 页面权限。声明了也不等于能用——第一次用要使用者本人在 bridge 画的授权框里同意（plugins/page-grants.mjs）
   'page.chat': '在应用页面里以你的身份和 Claude 对话',
   'page.files': '读写你在选择器里选中的文件',
@@ -163,7 +163,7 @@ function widgetProblems(schema, prefix = '') {
   for (const [k, s] of Object.entries(schema && typeof schema === 'object' ? schema : {})) {
     if (!s || typeof s !== 'object') continue;
     const name = prefix + k;
-    if (s.widget != null && !WIDGETS.has(s.widget)) out.push(`配置「${name}」的 widget「${s.widget}」不认识（可用：${[...WIDGETS].join(' / ')}）`);
+    if (s.widget != null && !WIDGETS.has(s.widget)) out.push(`配置「${name}」的 widget「${s.widget}」无法识别（可用：${[...WIDGETS].join(' / ')}）`);
     if (s.fields) out.push(...widgetProblems(s.fields, name + '.'));
     if (s.items && s.items.fields) out.push(...widgetProblems(s.items.fields, name + '[].'));
     if (s.value && typeof s.value === 'object') out.push(...(s.value.type ? widgetProblems({ $value: s.value }, name + '.') : widgetProblems(s.value, name + '.')));
@@ -174,7 +174,7 @@ function widgetProblems(schema, prefix = '') {
 // 返回 { lint: [人话], permissions: [{ id, label }] | null, internal: [模块], i18n: { en? } }
 export function inspectManifest(m, dir, source) {
   const lint = [];
-  for (const k of Object.keys(m)) if (!KNOWN_KEYS.has(k)) lint.push(`清单里有不认识的字段「${k}」（拼错了？）`);
+  for (const k of Object.keys(m)) if (!KNOWN_KEYS.has(k)) lint.push(`清单中有无法识别的字段「${k}」，请检查拼写`);
   lint.push(...widgetProblems(m.config));
   let permissions = null;
   if (m.permissions != null) {
@@ -182,15 +182,15 @@ export function inspectManifest(m, dir, source) {
     else {
       permissions = [];
       for (const p of m.permissions) {
-        if (typeof p !== 'string' || !PERMISSIONS[p]) { lint.push(`permissions 里的「${p}」不认识（可用：${Object.keys(PERMISSIONS).join(' / ')}）`); continue; }
+        if (typeof p !== 'string' || !PERMISSIONS[p]) { lint.push(`permissions 中的「${p}」无法识别（可用：${Object.keys(PERMISSIONS).join(' / ')}）`); continue; }
         permissions.push({ id: p, label: PERMISSIONS[p] });
       }
     }
   }
   const api = m.engines && m.engines.pluginApi != null ? Number(m.engines.pluginApi) : null;
-  if (api == null) lint.push('清单没写 engines.pluginApi，按接口 v2 对待（新插件写 3）');
+  if (api == null) lint.push('清单未声明 engines.pluginApi，按接口 v2 处理（新插件请填写 3）');
   const internal = source === 'installed' || source === 'local' ? scanInternalImports(dir) : [];
-  if (internal.length) lint.push(`用了 bridge 的内部接口（@bridge/core/${internal.slice(0, 3).join('、@bridge/core/')}${internal.length > 3 ? ' 等 ' + internal.length + ' 个' : ''}），bridge 升级后可能失效——尽量改用 ctx 上的公共接口`);
+  if (internal.length) lint.push(`依赖 Bridge 内部接口（@bridge/core/${internal.slice(0, 3).join('、@bridge/core/')}${internal.length > 3 ? ' 等 ' + internal.length + ' 个' : ''}），Bridge 升级后可能失效，建议改用 ctx 提供的公共接口`);
   const i18n = {};
   try {
     const f = path.join(dir, 'locales', 'en.json');
@@ -199,7 +199,7 @@ export function inspectManifest(m, dir, source) {
       if (j && typeof j === 'object' && !Array.isArray(j)) i18n.en = j;
       else lint.push('locales/en.json 应为对象');
     }
-  } catch (e) { lint.push('locales/en.json 读不了：' + (e?.message || e)); }
+  } catch (e) { lint.push('无法读取 locales/en.json：' + (e?.message || e)); }
   return { lint, permissions, internal, i18n };
 }
 
@@ -368,7 +368,7 @@ export function rollbackTarget(kernel, id) {
 
 export async function rollbackPlugin(kernel, id) {
   const p = kernel.get(id);
-  if (!p) throw new PluginError(404, '没有插件「' + id + '」');
+  if (!p) throw new PluginError(404, '未找到插件「' + id + '」');
   const builtin = p.source === 'builtin';
   if (!builtin && p.source !== 'installed') throw new PluginError(400, '只有装的插件和市场版内置功能能回退');
   const prev = trashCandidates(id, builtin)[0];
@@ -477,7 +477,7 @@ const moveToTrash = (dir, id) => {
 // opts（插件市场用，market.mjs）：expect { id, version } 包里的清单必须对得上；builtin:true = 盖内置功能的市场版。
 // 内置功能的 id 只有 builtin:true 才能占（上传 zip / GitHub 装同名包照旧拒绝）。
 export async function installFromArchive(kernel, buf, opts = {}) {
-  if (!buf || !buf.length) throw new PluginError(400, '没收到文件');
+  if (!buf || !buf.length) throw new PluginError(400, '未收到文件');
   const work = path.join(STAGING, crypto.randomBytes(6).toString('hex'));
   mkdirSync(work, { recursive: true });
   const tmp = path.join(STAGING, path.basename(work) + '.zip');
@@ -487,7 +487,7 @@ export async function installFromArchive(kernel, buf, opts = {}) {
     catch { await runTar(['--options', 'hdrcharset=UTF-8', '-xf', tmp, '-C', work]); }
   } catch (e) {
     rmSync(work, { recursive: true, force: true });
-    throw new PluginError(400, '压缩包解不开（要 .zip）：' + String(e.stderr || e.message).slice(0, 200));
+    throw new PluginError(400, '无法解压压缩包（需为 .zip 格式）：' + String(e.stderr || e.message).slice(0, 200));
   } finally { rmSync(tmp, { force: true }); }
   try {
     sanitizeTree(work);
@@ -528,10 +528,10 @@ async function placePlugin(kernel, srcDir, id) {
 
 export async function uninstallPlugin(kernel, id) {
   const p = kernel.get(id);
-  if (!p) throw new PluginError(404, '没有插件「' + id + '」');
+  if (!p) throw new PluginError(404, '未找到插件「' + id + '」');
   if (p.source === 'local') return unlinkLocal(kernel, id);
   if (p.source === 'builtin' && existsSync(path.join(OVERRIDES_DIR, id))) { await restoreBuiltin(kernel, id); return { id, restored: true }; }
-  if (p.source !== 'installed') throw new PluginError(400, '内置功能只能关，不能卸载');
+  if (p.source !== 'installed') throw new PluginError(400, '内置功能仅可停用，无法卸载');
   await kernel.unregister(id);
   const dir = path.join(INSTALLED_PLUGINS_DIR, id);
   if (existsSync(dir)) moveToTrash(dir, id);
@@ -560,8 +560,8 @@ export async function unlinkLocal(kernel, id) {
 // 重新加载：清单可能也改了（名字、配置 schema），一起重读。
 export async function reloadPlugin(kernel, id) {
   const p = kernel.get(id);
-  if (!p) throw new PluginError(404, '没有插件「' + id + '」');
-  if (p.source !== 'installed' && p.source !== 'local') throw new PluginError(400, '内置功能随程序更新，不需要重新加载');
+  if (!p) throw new PluginError(404, '未找到插件「' + id + '」');
+  if (p.source !== 'installed' && p.source !== 'local') throw new PluginError(400, '内置功能随 Bridge 更新，无需重新加载');
   const e = entryOf(p.dir, p.source);
   if (e.id !== id) throw new PluginError(400, `清单里的 id 改成了「${e.id}」——请先卸载再按新 id 装`);
   kernel.update(id, e);

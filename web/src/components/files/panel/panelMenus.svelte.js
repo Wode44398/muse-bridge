@@ -27,13 +27,13 @@ export function createPanelMenus(P) {
     if (P.convAbs) srv.push({ label: t('对话文件夹'), detail: P.convName, icon: locIconOf('session'), onclick: P.goConv });
     if (P.pcAvail) {
       for (const loc of P.desktopLocations) dev.push({ label: tr(loc.name), icon: locIconOf(loc.id === 'primary' ? 'pc' : 'drive'), checked: P.pcLocal && !P.pcHome && loc.id === P.desktopLocationId, onclick: () => P.goPcLoc(loc.id) });
-      dev.push({ label: P.desktopLocations.length ? t('管理位置…') : t('这台电脑'), icon: locIconOf('pc'), checked: P.pcLocal && P.pcHome, onclick: () => P.pickWs('local', { home: true }) });
+      dev.push({ label: P.desktopLocations.length ? t('管理位置…') : t('此电脑'), icon: locIconOf('pc'), checked: P.pcLocal && P.pcHome, onclick: () => P.pickWs('local', { home: true }) });
     } else if (P.localAvail && !P.guest && !P.readonly && !P.wsPick) {
       const at = P.isLocal ? P.stack[1]?.path ?? '' : null;
       if (P.multiRoot) for (const r of P.roots) dev.push({ label: r.name, icon: r.mode === 'all' ? locIconOf('phone') : G.folder, checked: at === r.id, onclick: () => P.goLocal(r.id) });
-      dev.push({ label: P.multiRoot && P.roots.length ? t('管理位置…') : t('这台手机'), icon: locIconOf('phone'), checked: P.isLocal && (!P.multiRoot || !P.roots.length || at === ''), onclick: () => P.pickWs('local', { home: true }) });
+      dev.push({ label: P.multiRoot && P.roots.length ? t('管理位置…') : t('此手机'), icon: locIconOf('phone'), checked: P.isLocal && (!P.multiRoot || !P.roots.length || at === ''), onclick: () => P.pickWs('local', { home: true }) });
     }
-    return { srv, dev, devTitle: P.pcAvail ? t('这台电脑') : t('这台手机') };
+    return { srv, dev, devTitle: P.pcAvail ? t('此电脑') : t('此手机') };
   });
   // 位置胶囊点开有没有东西可换：只有一条且无最近选定时，胶囊不带展开箭头
   const hasRecents = $derived(P.wsPick && (P.pickerRecents?.length || 0) > 0);
@@ -73,7 +73,7 @@ export function createPanelMenus(P) {
     { label: t('新建文件夹'), icon: G.folderAdd, onclick: () => P.newFolder() },
     { label: t('新建 Markdown 文件'), icon: G.fileAdd, onclick: () => P.newMarkdown() },
     { sep: true },
-    { label: P.desktopNative ? t('导入文件…') : t('上传文件'), icon: G.upload, onclick: P.pickUpload },
+    { label: P.desktopNative ? t('导入文件…') : t('上传文件…'), icon: G.upload, onclick: P.pickUpload },
     ...(P.desktopNative ? [{ label: t('导入文件夹…'), icon: G.folderAdd, onclick: P.pickDirectoryImport }] : []),
     ...(P.desktopNative && !P.pcLocal ? [{ label: t('添加电脑位置…'), icon: G.pcAdd, onclick: P.addDesktopLocation }] : []),
   ] });
@@ -84,16 +84,16 @@ export function createPanelMenus(P) {
     if (pg?.gridOn) {
       L.push({ head: tc('files', '显示') });
       for (const [k, label] of [['list', t('列表')], ['grid', t('图标')], ['large', t('大图标')]]) L.push({ label, icon: G[k], checked: pg.viewMode === k, onclick: () => P.setView(k) });
-      L.push({ head: t('排序（再点一次反过来）') });
+      L.push({ head: t('排序方式') });
       for (const [k, label] of [['name', t('名称')], ['mtime', t('修改日期')], ['size', t('大小')], ['type', t('种类')]]) {
         const on = P.sortPref.key === k;
         L.push({ label, checked: on, icon: on ? G[P.sortPref.dir === 1 ? 'sortUp' : 'sortDown'] : '', detail: on ? (P.sortPref.dir === 1 ? t('升序') : t('降序')) : '', onclick: () => P.setSort(k) });
       }
     }
     const tail = [];
-    if (pg?.hidSwitch) tail.push({ label: P.showHidden ? t('收起隐藏项') : t('显示隐藏项'), icon: P.showHidden ? G.eyeOff : G.eye, detail: t('{n} 项', { n: pg.hidTotal }), onclick: P.toggleHidden });
+    if (pg?.hidSwitch) tail.push({ label: P.showHidden ? t('不显示隐藏项') : t('显示隐藏项'), icon: P.showHidden ? G.eyeOff : G.eye, detail: t('{n} 项', { n: pg.hidTotal }), onclick: P.toggleHidden });
     if (P.canSelect && pg && (pg.showFolders.length || pg.showFiles.length)) tail.push({ label: tc('files', '选择'), icon: G.select, onclick: () => P.enterSelect() });
-    if (P.wsPick) tail.push({ label: t('直达路径…'), icon: G.goto, onclick: () => P.openGotoDlg?.() });
+    if (P.wsPick) tail.push({ label: t('前往路径…'), icon: G.goto, onclick: () => P.openGotoDlg?.() });
     if (tail.length && L.length) L.push({ sep: true });
     L.push(...tail);
     // 图标只在「显示」和带方向的那一行上有：别的行留着那一列对齐
@@ -110,17 +110,17 @@ export function createPanelMenus(P) {
     const canLink = writable && !P.guest && !P.wsPick && !P.isLocal && !P.desktopExtra && pluginOn('share');
     const canMove = (!P.isLocal || P.localOps.move) && writable, canCopy = (!P.isLocal || P.localOps.copy) && writable;
     const canDel = (!P.isLocal || P.localOps.del) && writable;
-    const del = canDel ? [{ sep: true }, { label: P.trashing ? (multi ? t('把 {n} 项移到回收站', { n: list.length }) : t('移到回收站')) : (multi ? t('删除 {n} 项', { n: list.length }) : t('删除')), icon: G.trash, danger: true, onclick: act('delete') }] : [];
+    const del = canDel ? [{ sep: true }, { label: P.trashing ? (multi ? t('移动 {n} 项到回收站', { n: list.length }) : t('移到回收站')) : (multi ? t('删除 {n} 项', { n: list.length }) : t('删除')), icon: G.trash, danger: true, onclick: act('delete') }] : [];
     if (multi) {
       // 系统分享（app 里）：本地文件一次带多项要新 apk；云端走一条链接带多项
       const sys = !P.wsPick && P.isLocal && P.canShare && hasShareMany() && list.every((x) => !x.isDir);
       const quick = [];
-      if (canAi) quick.push({ label: t('发给 AI'), icon: ln('sendAi', 22), onclick: act('ai') });
+      if (canAi) quick.push({ label: t('发送给 AI'), icon: ln('sendAi', 22), onclick: act('ai') });
       if (sys || canLink) quick.push({ label: t('分享'), icon: ln('share', 22), onclick: act(sys ? 'share' : 'sharelink') });
       if (canMove) quick.push({ label: t('移动到'), icon: ln('move', 22), onclick: act('move') });
       if (canCopy) quick.push({ label: t('复制到'), icon: ln('copy', 22), onclick: act('copy') });
       const items = [];
-      if (P.canZip) items.push({ label: t('压缩成一个存档…'), icon: G.zip, onclick: act('compress') });
+      if (P.canZip) items.push({ label: t('压缩为一个存档…'), icon: G.zip, onclick: act('compress') });
       return { cap: t('已选 {n} 项', { n: list.length }), quick, items: [...items, ...del] };
     }
     if (P.wsPick) {
@@ -129,8 +129,8 @@ export function createPanelMenus(P) {
         ? { label: P.ctaVerb || t('选为工作空间'), detail: it.name, icon: ln('folderCheck', 20, 1.9), onclick: act('pick') }
         : null;
       const quick = [
-        writable && { label: t('改名'), icon: ln('rename', 22), onclick: act('rename') },
-        canDup && { label: t('副本'), icon: ln('duplicate', 22), onclick: act('duplicate') },
+        writable && { label: t('重命名'), icon: ln('rename', 22), onclick: act('rename') },
+        canDup && { label: t('创建副本'), icon: ln('duplicate', 22), onclick: act('duplicate') },
         canCopy && { label: t('复制'), icon: ln('copy', 22), onclick: act('copy') },
         canMove && { label: t('移动'), icon: ln('move', 22), onclick: act('move') },
       ].filter(Boolean);
@@ -149,9 +149,9 @@ export function createPanelMenus(P) {
     const canDl = !it.isDir && !P.isLocal;
     // 快捷格最多四个，按用得多的排；放不下的落到列表里
     const cand = [
-      canAi && { k: 'ai', label: t('发给 AI'), ic: 'sendAi' },
+      canAi && { k: 'ai', label: t('发送给 AI'), ic: 'sendAi' },
       (sysShare || canLink) && { k: sysShare ? 'share' : 'sharelink', label: t('分享'), ic: 'share' },
-      canRename && { k: 'rename', label: t('改名'), ic: 'rename' },
+      canRename && { k: 'rename', label: t('重命名'), ic: 'rename' },
       P.canSelect && { k: 'select', label: tc('files', '选择'), ic: 'select' },
       canDl && { k: 'download', label: P.desktopNative ? t('另存为') : t('下载'), ic: 'download' },
       { k: 'info', label: t('简介'), ic: 'info' },
@@ -178,8 +178,8 @@ export function createPanelMenus(P) {
     const act = (k) => () => P.itemAct(k, list), one = list.length === 1, L = [];
     if (!P.wsPick && (!P.isLocal || P.localOps.copy) && !P.readonly) L.push({ label: t('复制到…'), icon: G.copy, onclick: act('copy') });
     if (P.wsPick && one && !P.isLocal && !P.desktopNative && !P.readonly) L.push({ label: t('创建副本'), icon: G.duplicate, onclick: act('duplicate') });
-    if (P.canZip) L.push({ label: one ? t('压缩…') : t('压缩成一个存档…'), icon: G.zip, onclick: act('compress') });
-    if (one && (!P.isLocal || P.localOps.rename) && !P.readonly) L.push({ label: t('改名'), icon: G.rename, onclick: act('rename') });
+    if (P.canZip) L.push({ label: one ? t('压缩…') : t('压缩为一个存档…'), icon: G.zip, onclick: act('compress') });
+    if (one && (!P.isLocal || P.localOps.rename) && !P.readonly) L.push({ label: t('重命名'), icon: G.rename, onclick: act('rename') });
     if (P.wsPick && one && P.absOk) L.push({ label: t('复制路径'), icon: G.link, onclick: act('copyPath') });
     if (one) L.push({ label: t('显示简介'), icon: G.info, onclick: act('info') });
     return { items: L };

@@ -178,13 +178,13 @@ const TEXT_EXT = new Set([
 
 export function readWorkspaceFile(root, rel, { maxBytes = 64 * 1024 } = {}) {
   const file = safeJoin(root, rel);
-  if (!file) return { error: '路径越界,拒绝' };
+  if (!file) return { error: '路径超出工作空间范围' };
   let stat;
   try { stat = statSync(file); } catch { return { error: '文件不存在' }; }
-  if (stat.isDirectory()) return { error: '这是一个文件夹,不是文件' };
+  if (stat.isDirectory()) return { error: '该路径是文件夹，不是文件' };
   const ext = path.extname(file).slice(1).toLowerCase();
-  if (!TEXT_EXT.has(ext)) return { error: '不是文本/代码文件,读不了(图片、视频、压缩包等请在工作空间里打开)' };
-  if (stat.size > maxBytes) return { error: `文件太大(${Math.round(stat.size / 1024)}KB,上限 ${Math.round(maxBytes / 1024)}KB),请在工作空间里打开` };
+  if (!TEXT_EXT.has(ext)) return { error: '不是文本或代码文件，无法读取。图片、视频、压缩包等请在工作空间中打开。' };
+  if (stat.size > maxBytes) return { error: `文件过大（${Math.round(stat.size / 1024)} KB，上限 ${Math.round(maxBytes / 1024)} KB），请在工作空间中打开` };
   try {
     return {
       content: readFileSync(file, 'utf8'),
@@ -204,12 +204,12 @@ export function writeWorkspaceFile(root, rel, content, { maxBytes = 1_000_000 } 
   if (!name) return { error: '文件名无效' };
   if (!/\.[a-z0-9]{1,8}$/i.test(name)) name += '.md';
   const dir = safeJoin(root, segments.join('/'));
-  if (!dir) return { error: '路径越界，拒绝' };
+  if (!dir) return { error: '路径超出工作空间范围' };
   let target = path.join(dir, name);
-  if (!safeJoin(root, path.relative(path.resolve(root), target))) return { error: '路径越界，拒绝' };
-  if (protectedTarget(root, target)) return { error: '不能写进 bridge 的系统目录' };
+  if (!safeJoin(root, path.relative(path.resolve(root), target))) return { error: '路径超出工作空间范围' };
+  if (protectedTarget(root, target)) return { error: '无法写入 Bridge 系统目录' };
   const text = String(content ?? '');
-  if (Buffer.byteLength(text, 'utf8') > maxBytes) return { error: `内容太大（上限 ${Math.round(maxBytes / 1024)}KB）` };
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) return { error: `内容过大（上限 ${Math.round(maxBytes / 1024)} KB）` };
   try {
     mkdirSync(dir, { recursive: true });
     target = uniquePath(target);
@@ -226,18 +226,18 @@ export function writeWorkspaceFile(root, rel, content, { maxBytes = 1_000_000 } 
 
 export function moveWorkspaceFile(root, srcRel, destRel) {
   const hasDotDot = (value) => String(value || '').split(/[\\/]+/).some((segment) => segment === '..');
-  if (hasDotDot(srcRel) || hasDotDot(destRel)) return { error: '路径不能含 ..（只能在工作空间内移动）' };
+  if (hasDotDot(srcRel) || hasDotDot(destRel)) return { error: '路径不能包含 ..，仅可在工作空间内移动' };
   const src = safeJoin(root, srcRel);
   const dst = safeJoin(root, destRel);
   if (!src || !dst || src === path.resolve(root) || dst === path.resolve(root)
-    || protectedTarget(root, src) || protectedTarget(root, dst)) return { error: '路径越界或涉及 bridge 系统目录，拒绝' };
+    || protectedTarget(root, src) || protectedTarget(root, dst)) return { error: '路径超出工作空间范围或涉及 Bridge 系统目录' };
   if (!existsSync(src)) return { error: '源路径不存在' };
   const srcResolved = path.resolve(src);
   const dstResolved = path.resolve(dst);
   const where = relPosition(srcResolved, dstResolved);
   if (where === 'same') return { error: '目标与源相同' };
-  if (where === 'inside') return { error: '不能移动到自身内部' };
-  if (existsSync(dst)) return { error: '目标已存在（换个名字或先删掉它）' };
+  if (where === 'inside') return { error: '无法移动到自身内部' };
+  if (existsSync(dst)) return { error: '目标已存在，请更换名称或先将其删除' };
   try { mkdirSync(path.dirname(dst), { recursive: true }); } catch {}
   try {
     renameSync(src, dst);
@@ -275,14 +275,14 @@ export async function handleList(req, res, url, identify) {
     let stat;
     try { stat = await statAsync(dir); } catch (error) {
       if (!rel) return okJson(res, { path: '', items: [], truncated: false });
-      if (DENIED.has(error?.code)) return okJson(res, { error: '没有权限打开这个文件夹' }, 403);
+      if (DENIED.has(error?.code)) return okJson(res, { error: '无权限打开此文件夹' }, 403);
       return bad(res, 404, 'not found');
     }
     if (!stat.isDirectory()) return bad(res, 400, 'not a directory');
     let entries;
     try { entries = await readdirAsync(dir, { withFileTypes: true }); } catch (error) {
       // 整机浏览时这很常见（系统保护目录、别的账户的主目录）：给一句人话，前端空态直接显示它
-      if (DENIED.has(error?.code)) return okJson(res, { error: '没有权限打开这个文件夹' }, 403);
+      if (DENIED.has(error?.code)) return okJson(res, { error: '无权限打开此文件夹' }, 403);
       return bad(res, 500, 'read error');
     }
     const here = path.relative(path.resolve(ctx.cwd), dir).split(path.sep).join('/');
@@ -536,15 +536,15 @@ export async function handleDelete(req, res, identify) {
 }
 
 async function trashTargets(ctx, body, res, req = null) {
-  if (ctx.kind !== 'admin') return okJson(res, { error: '只有管理员能把文件移到电脑的回收站' }, 403);
+  if (ctx.kind !== 'admin') return okJson(res, { error: '仅管理员可将文件移到电脑的回收站' }, 403);
   const rels = (Array.isArray(body.paths) ? body.paths : [body.path]).map((rel) => String(rel || ''));
-  if (!rels.length || rels.length > 500) return okJson(res, { error: '要删除的项数不对' }, 400);
+  if (!rels.length || rels.length > 500) return okJson(res, { error: '待删除的项目数量无效' }, 400);
   const targets = [];
   for (const rel of rels) {
     const target = safeJoin(ctx.cwd, rel);
     // 位置根自己不许删（盘根送回收站没有意义，还会被当成「把整个盘清空」）
     if (!rel || !target || target === path.resolve(ctx.cwd) || protectedTarget(ctx.cwd, target, ctx)) {
-      return okJson(res, { error: '不能删除这一项' }, 403);
+      return okJson(res, { error: '无法删除此项' }, 403);
     }
     targets.push(target);
   }
@@ -600,7 +600,7 @@ export function resolveTransfer(ctx, srcRel, destRel, srcCtx = ctx, opts = {}) {
   // src 与 destDir 都已确认存在，realpath 一定解得开。
   if (relPosition(srcResolved, destResolved) !== 'outside'
     || isPathInside(destResolved, srcResolved)) {
-    return { err: '不能移动/复制到自身或其子目录', code: 400 };
+    return { err: '无法移动或复制到自身或其子文件夹', code: 400 };
   }
   if (!opts.allowSameDir && path.dirname(srcResolved) === destResolved) return { err: '已在该目录', code: 400 };
   // 最终落点也过一遍（原来只判目标文件夹）：名字是源的名字，源那一侧已经判过，这里兜住「源在别处不受保护、落到这里成了
@@ -722,7 +722,7 @@ export async function handleToUpload(req, res, identify) {
   if (stat.isDirectory()) return okJson(res, { path: src, name, isDir: true });
   if (body.copy === false) return okJson(res, { path: src, name });
   // 与直接上传同一上限（routes/upload.mjs MAX_UPLOAD；原先这里是 60MB，比直接上传还严）。拷贝是异步流式的，大文件不占内存。
-  if (stat.size > 2_000_000_000) return bad(res, 413, '文件太大（附件上限 2GB）');
+  if (stat.size > 2_000_000_000) return bad(res, 413, '文件过大（附件上限 2 GB）');
   try { mkdirSync(ctx.uploads, { recursive: true }); } catch {}
   const dest = path.join(ctx.uploads, `${Date.now()}-${name}`);
   try { await cpAsync(src, dest); } catch { return bad(res, 500, 'copy error'); }

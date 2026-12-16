@@ -33,7 +33,7 @@
   import { uiConfirm, uiAlert } from '../../lib/dialogs.js';
   import { DUR, EASE, reduced, stagger, animate, bezier } from '../../lib/motion.js';
   import { providerOf, providerInfo, vendorInfo } from '../../../../src/model-knowledge/brands.mjs';
-  import { t, tr } from '../../lib/i18n.js';
+  import { t, tc, tr } from '../../lib/i18n.js';
 
   let { shell = 'desk' } = $props();
   const desk = $derived(shell !== 'ios');
@@ -43,7 +43,7 @@
   let now = $state(Date.now());     // 冷却是按时间过去的：每 30 秒重算一次「N 条线路冷却中」
   let hubTab = $state('models');    // 'models' | 'search'（模型服务 | 搜索资源）
   const HUB_TABS = $derived([
-    { value: 'models', label: t('模型服务') },
+    { value: 'models', label: tc('model-hub', '模型服务') },
     { value: 'search', label: t('搜索资源') },
   ]);
   let kind = $state('all');
@@ -118,8 +118,8 @@
   const PLAN = { pro: 'Pro', max5x: 'Max', max20x: 'Ultra', ultra: 'Ultra', max: 'Max' };
   function acctSub(a) {
     const u = ags.usage[a.id];
-    if (!u) return a.hasToken ? '…' + (a.tokenTail || '') : t('用本机登录态');
-    if (u.error && !u.five_hour && !u.seven_day) return t('读不到用量');
+    if (!u) return a.hasToken ? '…' + (a.tokenTail || '') : t('使用本机登录信息');
+    if (u.error && !u.five_hour && !u.seven_day) return t('无法获取用量');
     return [u.no_five_hour ? '' : `${t('5 小时')} ${pct(u.five_hour)}`, `${t('每周')} ${pct(u.seven_day)}`, u.fable ? `Fable ${pct(u.fable)}` : ''].filter(Boolean).join(' · ');
   }
 
@@ -140,14 +140,14 @@
       else {
         if (lines.length && !lines.some((l) => l.enabled)) tags.push(tag(cg ? t('账号已全部停用') : t('线路已全部停用'), 'warn'));
         else if (cg) tags.push(...accountTags(s));
-        else if (s.authStyle !== 'none' && !lines.some((l) => l.enabled && l.hasKey)) tags.push(tag(t('缺 Key'), 'warn'));
+        else if (s.authStyle !== 'none' && !lines.some((l) => l.enabled && l.hasKey)) tags.push(tag(t('缺少 Key'), 'warn'));
         const cool = coolingCount(s, now);
         if (cool) tags.push(tag(cg ? t('{n} 个账号冷却中', { n: cool }) : t('{n} 条线路冷却中', { n: cool }), 'warn'));
         if (!models.length) tags.push(tag(t('未添加模型')));
-        else if (!(s.agents || []).length) tags.push(tag(t('没给任何 agent')));
+        else if (!(s.agents || []).length) tags.push(tag(t('未添加到任何 agent')));
       }
       const bb = s.balance && s.enabled ? balanceBrief(s.id) : null;
-      if (bb?.low) tags.push(tag(t('余额用完'), 'warn'));
+      if (bb?.low) tags.push(tag(t('余额已用尽'), 'warn'));
       return {
         key: 'svc:' + s.id, from: 'service', id: s.id, name,
         logo: s.brand?.logo || (cg ? 'openai' : logoByUrl(s.baseUrl)), host: cg ? accountsText(s) : s.host || hostOf(s.baseUrl),
@@ -183,15 +183,15 @@
     const full = fullClaude(p.id);
     const tags = [];
     if (!p.enabled) tags.push(tag(t('已停用')));
-    else if (!p.hasKey && full?.authStyle !== 'none') tags.push(tag(t('缺 Key'), 'warn'));
+    else if (!p.hasKey && full?.authStyle !== 'none') tags.push(tag(t('缺少 Key'), 'warn'));
     if (!p.shown) tags.push(tag(t('已隐藏')));
-    if (p.shared && cp.canShare) tags.push(tag(t('已共享给成员'), 'on'));
+    if (p.shared && cp.canShare) tags.push(tag(t('已与成员共享'), 'on'));
     // 服务端启动时会把它们自动并进模型中心；还列在这里的是那次没并成的：点它就交给模型中心（不再有 Claude 自己的编辑器）
-    tags.push(tag(t('待交给模型中心'), 'warn'));
+    tags.push(tag(t('未接入模型中心'), 'warn'));
     const r = {
       key: 'claude:' + p.id, from: 'claude', id: p.id, name: p.name,
       logo: logoByUrl(p.host) || logoByKey(p.preset), host: p.host, counts: p.kinds || { text: p.models || 0 }, agents: ['claude'], tags,
-      toggle: null, aria: t('把 {name} 交给模型中心', { name: p.name }), adopt: 'claude', off: !p.enabled,
+      toggle: null, aria: t('将 {name} 交由模型中心管理', { name: p.name }), adopt: 'claude', off: !p.enabled,
     };
     r.open = () => adopt(r);
     return r;
@@ -203,8 +203,8 @@
     const r = {
       key: 'dim:' + p.id, from: 'dimensio', id: p.id, name: p.name, proto: p.protocol || '',
       logo: logoByUrl(p.host), host: p.host, counts: p.kinds || { text: p.models || 0 }, agents: ['dimensio'],
-      tags: p.shared ? [tag(t('已共享给成员'), 'on')] : [], toggle: null,
-      aria: t('把 {name} 交给模型中心', { name: p.name }),
+      tags: p.shared ? [tag(t('已与成员共享'), 'on')] : [], toggle: null,
+      aria: t('将 {name} 交由模型中心管理', { name: p.name }),
       adopt: 'dimensio', off: false,
     };
     r.open = () => adopt(r);
@@ -221,9 +221,9 @@
     const counts = { image: k.image || 0, video: k.video || 0, voice: k.voice ?? k.speech ?? 0, music: k.music || 0 };
     const tags = [];
     if (!s.enabled) tags.push(tag(t('已停用')));
-    else if (!s.hasKey && s.dialect !== 'vertex' && s.dialect !== 'local') tags.push(tag(t('缺 Key'), 'warn'));
+    else if (!s.hasKey && s.dialect !== 'vertex' && s.dialect !== 'local') tags.push(tag(t('缺少 Key'), 'warn'));
     if (s.enabled && !s.models) tags.push(tag(t('未添加模型')));
-    if (s.shared) tags.push(tag(t('已共享给成员'), 'on'));
+    if (s.shared) tags.push(tag(t('已与成员共享'), 'on'));
     if (isBuiltin(s)) {
       return {
         key: 'studio:' + s.id, from: 'studio', id: s.id, name: s.name,
@@ -231,11 +231,11 @@
         open: () => openHubSheet({ type: 'studio', initial: { view: 'edit', id: s.id } }), aria: t('编辑 {name}', { name: s.name }), adopt: null, off: !s.enabled,
       };
     }
-    tags.push(tag(t('待交给模型中心'), 'warn'));
+    tags.push(tag(t('未接入模型中心'), 'warn'));
     const r = {
       key: 'studio:' + s.id, from: 'studio', id: s.id, name: s.name,
       logo: logoByUrl(s.host) || logoByKey(s.preset) || logoByKey(s.dialect), host: s.host, counts, agents: ['studio'], tags, toggle: null,
-      aria: t('把 {name} 交给模型中心', { name: s.name }), adopt: 'studio', off: !s.enabled,
+      aria: t('将 {name} 交由模型中心管理', { name: s.name }), adopt: 'studio', off: !s.enabled,
     };
     r.open = () => adopt(r);
     return r;
@@ -246,7 +246,7 @@
     for (const m of b.models || []) if (m.enabled !== false && m.kind) counts[m.kind] = (counts[m.kind] || 0) + 1;
     const tags = [];
     if (!b.enabled) tags.push(tag(t('已停用')));
-    if (b.shared && cp.canShare) tags.push(tag(t('已共享给成员'), 'on'));
+    if (b.shared && cp.canShare) tags.push(tag(t('已与成员共享'), 'on'));
     // 被「本机模型」插件接管（12-04 第二轮）：加载与启动参数归插件，点开的面板里有去插件的那一行
     if (b.managedBy) tags.push(tag(t('插件管理')));
     return {
@@ -301,7 +301,7 @@
   const vendorRows = $derived(mode === 'admin' && dimReady() ? keyVendors().map((v) => ({
     key: 'vendor:' + v.id, id: v.id, name: v.name, logo: logoOfDimVendor(v.id),
     // 没填 Key 的厂商是常态（只用其中一两家），只有当前默认那家缺 Key 才标成警示色
-    sub: v.hasKey ? t('已配 Key') : t('未填 Key'), subWarn: !v.hasKey && v.current, agents: [],
+    sub: v.hasKey ? t('已配置 Key') : t('未配置 Key'), subWarn: !v.hasKey && v.current, agents: [],
     tags: v.current ? [tag(t('默认'), 'on')] : [], toggle: null,
     open: canSetKey(v.id) ? () => openHubSheet({ type: 'dkey', vendor: { id: v.id, name: v.name, hasKey: v.hasKey } }) : null,
     aria: t('{name} 的 API Key', { name: v.name }), adopt: null, off: false,
@@ -311,7 +311,7 @@
   const ownRows = $derived(mode === 'member' ? cp.providers.map((p) => {
     const tags = [];
     if (!p.enabled) tags.push(tag(t('已停用')));
-    else if (!p.hasKey && p.authStyle !== 'none') tags.push(tag(t('缺 Key'), 'warn'));
+    else if (!p.hasKey && p.authStyle !== 'none') tags.push(tag(t('缺少 Key'), 'warn'));
     if (p.showInPicker === false) tags.push(tag(t('已隐藏')));
     return {
       key: 'own:' + p.id, from: 'claude', id: p.id, name: p.name,
@@ -325,8 +325,8 @@
     agents: ['claude'], tags: [tag(t('管理员共享'))], toggle: null, open: null, aria: '', adopt: null, off: !p.enabled,
   })) : []);
   const dimLink = $derived(mode === 'member' && dimReady() ? {
-    key: 'dimlink', name: t('dimensio 的模型服务'), logo: '', sub: customSummary(), agents: ['dimensio'], tags: [], toggle: null,
-    open: () => openInDimensio('vendors'), aria: t('打开 dimensio 的模型服务'), adopt: null, off: false,
+    key: 'dimlink', name: t('dimensio 模型服务'), logo: '', sub: customSummary(), agents: ['dimensio'], tags: [], toggle: null,
+    open: () => openInDimensio('vendors'), aria: t('打开 dimensio 模型服务'), adopt: null, off: false,
   } : null);
   const atMax = $derived(mode === 'member' && cp.member && cp.maxProviders > 0 && cp.providers.length >= cp.maxProviders);
 
@@ -336,8 +336,7 @@
     + '<path d="M8 5.5c-1.6 0-2 .9-2 2.2v1.9c0 1.2-.6 2-1.8 2.4 1.2.4 1.8 1.2 1.8 2.4v1.9c0 1.3.4 2.2 2 2.2M16 5.5c1.6 0 2 .9 2 2.2v1.9c0 1.2.6 2 1.8 2.4-1.2.4-1.8 1.2-1.8 2.4v1.9c0 1.3-.4 2.2-2 2.2"/>'
     + '<path d="M12 8.6c.3 1.6 1 2.3 2.6 2.6-1.6.3-2.3 1-2.6 2.6-.3-1.6-1-2.3-2.6-2.6 1.6-.3 2.3-1 2.6-2.6z"/></svg>';
   const prefRows = $derived(mode === 'admin' && hub.prefs && !legacy && fk !== 'text' ? [{
-    key: 'pref:agentMediaConfig', name: t('允许 AI 配置媒体接口'), icon: AI_ICON, wrap: true,
-    sub: t('AI 能给媒体模型补参数、写调用配方并试跑，自己接通不标准的中转站接口；写入和试跑花钱前都会先问你'),
+    key: 'pref:agentMediaConfig', name: t('允许 AI 配置媒体接口'), icon: AI_ICON, sub: '',
     agents: [], tags: [], open: null, aria: '', adopt: null, off: false,
     toggle: { on: !!hub.prefs.agentMediaConfig, label: t('允许 AI 配置媒体接口'), fn: (v) => setHubPrefs({ agentMediaConfig: v }) },
   }] : []);
@@ -348,7 +347,7 @@
   // —— 操作 ——
   // 连着老服务端：它没有识别、目录、按模型分去向这些接口，服务浮层开了也是一屏报错——顶上常驻这一句，点到要进浮层的地方也弹这一句
   const legacy = $derived(mode === 'admin' && hubLegacy());
-  const oldServerText = () => t('服务器版本较旧，添加服务与改模型要先更新服务器');
+  const oldServerText = () => t('服务器版本较旧，请更新后再添加服务或修改模型');
   // 模型中心服务的浮层（添加 / 详情）：sheet 是 { add: true } 或 { id }
   function openService(sheet) {
     if (hubLegacy()) { uiAlert(oldServerText()); return; }
@@ -367,7 +366,7 @@
       await r.toggle.fn(v);
       loadHubSearch(true);
     }
-    catch (e) { uiAlert(e?.message || t('没改成'), { type: 'error' }); }
+    catch (e) { uiAlert(e?.message || t('更新失败'), { type: 'error' }); }
     finally { delete pend[r.key]; }
   }
   // 桌面开关是自己翻面的（DSwitch 点了先改自己再回调）：提交中在捕获阶段截住点击，免得它翻过去又被弹回
@@ -388,17 +387,17 @@
     const name = r.name;
     const reach = adoptReach(r.adopt, r.proto);
     const head = reach === 'both'
-      ? { message: t('把「{name}」改为两边共用？', { name }), okLabel: t('改为共用') }
-      : { message: t('把「{name}」交给模型中心管理？', { name }), okLabel: t('交给模型中心') };
+      ? { message: t('将「{name}」改为 Claude 与 dimensio 共用？', { name }), okLabel: t('改为共用') }
+      : { message: t('将「{name}」交由模型中心管理？', { name }), okLabel: t('交由模型中心管理') };
     const detail = reach === 'studio'
-      ? t('地址、Key 和现有的媒体模型不变，之后还能把它的文本模型加到 Claude 和 dimensio。')
+      ? t('地址、Key 与现有媒体模型保持不变，之后可将其文本模型添加到 Claude 和 dimensio。')
       : r.adopt === 'claude'
         ? (reach === 'both'
-          ? t('地址、型号和 Key 会照抄成一个共用服务，dimensio 里也能选；原来那份从 Claude 的模型菜单里隐藏（用着它的老会话照常能跑）。')
-          : t('地址、型号和 Key 会照抄成一个模型中心服务；原来那份从 Claude 的模型菜单里隐藏（用着它的老会话照常能跑）。'))
+          ? t('将按原地址、型号与 Key 创建一个共用服务，dimensio 中也可选用。原服务将从 Claude 的模型菜单中隐藏，正在使用它的会话不受影响。')
+          : t('将按原地址、型号与 Key 创建一个模型中心服务。原服务将从 Claude 的模型菜单中隐藏，正在使用它的会话不受影响。'))
         : (reach === 'both'
-          ? t('地址、型号和 Key 会照抄成一个共用服务，Claude 里也能选；原来那份会从 dimensio 里删掉，正用着它的对话要重新选一次模型。')
-          : t('地址、型号和 Key 会照抄成一个模型中心服务，模型照旧只给 dimensio（Gemini 接口给不了 Claude）；原来那份会从 dimensio 里删掉，正用着它的对话要重新选一次模型。'));
+          ? t('将按原地址、型号与 Key 创建一个共用服务，Claude 中也可选用。原服务将从 dimensio 中删除，正在使用它的对话需重新选择模型。')
+          : t('将按原地址、型号与 Key 创建一个模型中心服务；由于 Claude 不支持 Gemini 接口，模型仍仅供 dimensio 使用。原服务将从 dimensio 中删除，正在使用它的对话需重新选择模型。'));
     return { ...head, detail };
   }
 
@@ -420,8 +419,8 @@
         // 原来那份经 dimensio 自己的接口删（它的注册表在 harness 进程里）；删不掉不算失败，模型中心的那份已经建好
         try { await api.post('/api/harness/api/custom-providers/' + encodeURIComponent(r.id) + '/delete', {}); }
         catch {
-          await uiAlert(t('模型中心服务已经建好，但 dimensio 里原来那份没删掉'),
-            { type: 'warning', detail: t('请到 dimensio 的「模型服务」里手动删一下，免得出现两张一样的卡。') });
+          await uiAlert(t('模型中心服务已创建，但 dimensio 中的原服务删除失败'),
+            { type: 'warning', detail: t('请在 dimensio 的「模型服务」中手动删除，以免出现重复的服务。') });
         }
         ds.rev++;
         loadDimensio({ quiet: true });
@@ -430,7 +429,7 @@
       // 搬好了直接打开它的详情（每个模型给了谁当场看得见）；连着老服务端时 openHubSheet 不开服务浮层，留在首页
       if (res?.service?.id) openHubSheet({ type: 'service', id: res.service.id });
     } catch (e) {
-      uiAlert(e?.message || t('没改成'), { type: 'error' });
+      uiAlert(e?.message || t('更新失败'), { type: 'error' });
     } finally {
       delete busy[r.key];
     }
@@ -658,7 +657,7 @@
         {@render empty()}
       {:else}
         <div class="hh-top">
-          <div class="hh-strip" bind:this={strip} role="radiogroup" aria-label={t('按种类筛选')} tabindex="-1"
+          <div class="hh-strip" bind:this={strip} role="radiogroup" aria-label={t('按类型筛选')} tabindex="-1"
             style:--fl={fl + 'px'} style:--fr={fr + 'px'} onscroll={edges} onkeydown={onKey}>
             <span class="hh-thumb" class:ready={tw > 0} class:anim={tOn} style:transform={`translateX(${tx}px)`} style:width={tw + 'px'} aria-hidden="true"></span>
             {#each FILTERS as k (k)}
@@ -677,7 +676,7 @@
                 <div class="hh-row" class:ro={!r.open} class:off={r.off} use:enter={i} transition:fx>{@render inner(r)}</div>
               {/each}
               {#if !shown.length}
-                <div class="hh-none" in:noneIn>{t('没有这一类的服务')}</div>
+                <div class="hh-none" in:noneIn>{t('暂无此类服务')}</div>
               {/if}
             </div>
           </div>
@@ -737,7 +736,7 @@
 
       {#if sharedRows.length}
         <section class="hh-grp" transition:fx>
-          <h3 class="hh-glabel">{t('管理员共享给你的服务')}</h3>
+          <h3 class="hh-glabel">{t('管理员共享的服务')}</h3>
           <div class="hh-card">
             {#each sharedRows as r, i (r.key)}
               <div class="hh-row ro" class:off={r.off} use:enter={ownRows.length + i} transition:fx>{@render inner(r)}</div>
@@ -762,7 +761,7 @@
     <div class="hh-grp">
       <div class="hh-card">
         <div class="hh-msg" role="alert">
-          <span class="hh-note-tx">{loadErr || t('读不到模型服务')}</span>
+          <span class="hh-note-tx">{loadErr || t('无法加载模型服务')}</span>
           <button type="button" class="hh-go" disabled={retrying} onclick={retry}>{t('重试')}</button>
         </div>
       </div>

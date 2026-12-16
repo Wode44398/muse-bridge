@@ -46,14 +46,17 @@ export async function publisherToken() {
   const s = stored();
   if (s) {
     try { return { token: s.token, login: await whoami(s.token), via: s.via || 'token' }; }
-    catch (e) { if (e instanceof GithubError && e.status === 401) throw new PluginError(401, '保存的 GitHub 登录已失效，重新登录一下'); throw new PluginError(502, e.message); }
+    catch (e) { if (e instanceof GithubError && e.status === 401) throw new PluginError(401, '保存的 GitHub 登录已失效，请重新登录'); throw new PluginError(502, e.message); }
   }
   const t = await ghFallback();
   if (t) {
     try { return { token: t, login: await whoami(t), via: 'gh' }; }
     catch (e) { throw new PluginError(e instanceof GithubError && e.status === 401 ? 401 : 502, e.message); }
   }
-  throw new PluginError(401, '还没登录 GitHub：发布到社区要用你自己的 GitHub 账号');
+  // 只是还没登录：界面上「未登录」本身就够了，accountView 不再附这段说明；提交、Agent API 等调用方仍拿到报错原文
+  const err = new PluginError(401, '尚未登录 GitHub，发布到社区需使用你自己的 GitHub 账号');
+  err.notSignedIn = true;
+  throw err;
 }
 
 // 给界面看：现在用哪个账号、能用哪些登录方式
@@ -63,7 +66,7 @@ export async function accountView() {
     const a = await publisherToken();
     return { ok: true, login: a.login, via: a.via, deviceLogin, canLogout: a.via !== 'gh' };
   } catch (e) {
-    return { ok: false, error: String(e?.message || e), deviceLogin };
+    return { ok: false, ...(e?.notSignedIn ? {} : { error: String(e?.message || e) }), deviceLogin };
   }
 }
 
@@ -72,9 +75,9 @@ let pending = null;   // { deviceCode, interval, expiresAt, clientId }
 
 export async function startDeviceLogin() {
   const clientId = communitySettings().githubClientId;
-  if (!clientId) throw new PluginError(400, '这台 bridge 没配 GitHub 登录应用：用这台电脑的 gh 登录，或粘贴一个令牌');
+  if (!clientId) throw new PluginError(400, '此服务器未配置 GitHub 登录应用，请在此电脑上使用 gh 登录，或粘贴令牌');
   const r = await oauthPost('/login/device/code', { client_id: clientId, scope: 'public_repo' });
-  if (!r.device_code || !r.user_code) throw new PluginError(502, 'GitHub 没给登录码');
+  if (!r.device_code || !r.user_code) throw new PluginError(502, 'GitHub 未返回登录码');
   pending = { deviceCode: r.device_code, interval: Math.max(5, Number(r.interval) || 5), expiresAt: Date.now() + (Number(r.expires_in) || 900) * 1000, clientId };
   return { userCode: r.user_code, verificationUri: r.verification_uri || webBase() + '/login/device', expiresIn: Number(r.expires_in) || 900, interval: pending.interval };
 }
@@ -98,9 +101,9 @@ export async function pollDeviceLogin() {
 
 export async function saveToken(token) {
   const t = String(token || '').trim();
-  if (!/^[A-Za-z0-9_]{20,255}$/.test(t)) throw new PluginError(400, '令牌格式不对');
+  if (!/^[A-Za-z0-9_]{20,255}$/.test(t)) throw new PluginError(400, '令牌格式无效');
   let login;
-  try { login = await whoami(t); } catch (e) { throw new PluginError(e instanceof GithubError && e.status === 401 ? 400 : 502, e instanceof GithubError && e.status === 401 ? 'GitHub 不认这个令牌' : e.message); }
+  try { login = await whoami(t); } catch (e) { throw new PluginError(e instanceof GithubError && e.status === 401 ? 400 : 502, e instanceof GithubError && e.status === 401 ? 'GitHub 未接受此令牌' : e.message); }
   store({ token: t, via: 'token', login, at: Date.now() });
   return { login };
 }

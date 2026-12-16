@@ -17,10 +17,10 @@ export interface Builtin {
 }
 
 export const BUILTINS: readonly Builtin[] = [
-  { id: "new", name: "new", description: t("开一个新对话（同一个项目）"), idleOnly: false },
-  { id: "compact", name: "compact", description: t("立即压缩：较早的对话换成摘要，接着在这里聊"), idleOnly: true },
-  { id: "handoff", name: "handoff", description: t("带摘要开新会话：整段写成摘要带过去，原会话留着"), idleOnly: true },
-  { id: "goal", name: "goal", description: t("把这条作为目标：没达成会自动一轮轮接着做"), argHint: t("<目标>"), idleOnly: true },
+  { id: "new", name: "new", description: t("在当前项目中新建对话"), idleOnly: false },
+  { id: "compact", name: "compact", description: t("立即压缩：将较早的对话替换为摘要，并在当前会话中继续"), idleOnly: true },
+  { id: "handoff", name: "handoff", description: t("带摘要开新会话：为当前会话生成摘要并带入新会话，原会话保留"), idleOnly: true },
+  { id: "goal", name: "goal", description: t("将此消息设为目标：自动逐轮继续，直至达成"), argHint: t("<目标>"), idleOnly: true },
 ];
 
 // 与 api.ts 的 CommandList 同形（这里不引 api.ts，保持纯函数、服务端测试能直接加载）
@@ -86,7 +86,7 @@ export function paletteItems(
   }
   for (const p of packages) {
     const score = matchScore(q, p.name, []);
-    if (score) scored.push({ item: { kind: "pkg", name: p.name, description: t("技能包 · {n} 个技能，点包名让它挑", { n: p.count }), count: p.count }, score, at: at++ });
+    if (score) scored.push({ item: { kind: "pkg", name: p.name, description: t("技能包 · {n} 个技能，选择后由 agent 自行选用", { n: p.count }), count: p.count }, score, at: at++ });
   }
   for (const s of skills) {
     const score = matchScore(q, s.name, [s.pkg ? `${s.pkg}/${s.name}` : "", s.pkg ?? "", s.description]);

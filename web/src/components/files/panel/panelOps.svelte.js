@@ -4,7 +4,7 @@
 // 撤销只给真能撤的：移动＝原样搬回去、改名＝改回去。删除没有恢复通道（身份工作空间是永久删除，电脑位置进的是电脑的回收站、
 // 应用里还原不了），所以删除前照旧先问一句，删完不给撤销。
 import { uiConfirm } from '../../../lib/dialogs.js';
-import { isEn, t, tr } from '../../../lib/i18n.js';
+import { isEn, t, tc, tr } from '../../../lib/i18n.js';
 import { api, authHeaders, getToken } from '../../../lib/api.js';
 import { apiUrl, isOffline } from '../../../lib/server.js';
 import { cancelDownload, hasNativeDownload, startDownload } from '../../../lib/downloads.svelte.js';
@@ -28,7 +28,7 @@ export function createPanelOps(P) {
   async function doExtract(item) {
     if (extracting) return;
     extracting = true;
-    P.toast(t('解压中…'));
+    P.toast(t('正在解压…'));
     try { const r = await api.extractFile(P.itemRel(item), P.cloudRoot); P.toast(t('已解压到「{name}」', { name: r.name })); if (!P.desktopNative) notifyCrossWindowFs({ rel: P.path, ws: P.cloudRoot, source: 'user' }); await P.load(P.path); }
     catch (e) { P.toast(t('解压失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); }
     finally { extracting = false; }
@@ -107,7 +107,7 @@ export function createPanelOps(P) {
   function shareSys(list) {
     if (list.length === 1) { doShare(list[0]); return; }
     if (list.some((x) => x.isDir)) { P.toast(t('暂不支持分享文件夹')); return; }
-    if (!P.canShare || !hasShareMany()) { P.toast(t('一次分享多个文件需要更新 app')); return; }
+    if (!P.canShare || !hasShareMany()) { P.toast(t('同时分享多个文件需要更新 App')); return; }
     const items = list.map((x) => { const r = P.itemRel(x); return P.isLocal ? { url: '', rel: r, name: x.name, isLocal: true } : { url: fileUrl(r), rel: r, name: x.name, isLocal: false }; });
     if (!shareFiles(items)) P.toast(t('分享失败'));
     else if (P.selecting) P.exitSelect();
@@ -124,7 +124,7 @@ export function createPanelOps(P) {
     const way = shareWay(list);
     if (way === 'sys') shareSys(list);
     else if (way === 'link') shareLink(list);
-    else P.toast(P.isLocal && list.length > 1 ? t('一次分享多个文件需要更新 app') : t('这些项目没有可用的分享方式'));
+    else P.toast(P.isLocal && list.length > 1 ? t('同时分享多个文件需要更新 App') : t('无法分享所选项目'));
   }
   // 发给 AI：第一份决定能发给谁（图片当素材、文本当提示词），其余的跟着挂进同一个对话
   function sendAi(list) {
@@ -199,7 +199,7 @@ export function createPanelOps(P) {
     if (P.isLocal) { const r = localRename(rel(old), name); if (r.error) return fail(r.error); }
     else if (P.desktopNative) { try { await nativeWorkspaceRename(P.itemRel(item), name, P.desktopLocationId); } catch (e) { return fail(e.message); } }
     else { try { await api.renameFile(rel(old), name, P.cloudRoot); notifyCrossWindowFs({ rel: rel(old), ws: P.cloudRoot, source: 'user' }); } catch (e) { return fail(e.body?.error); } }
-    if (o.undo) P.offerUndo(t('已改名为「{name}」', { name }), async () => { const cur = P.items.find((x) => x.name === name); if (cur) await renameTo(cur, old); });
+    if (o.undo) P.offerUndo(t('已重命名为「{name}」', { name }), async () => { const cur = P.items.find((x) => x.name === name); if (cur) await renameTo(cur, old); });
     return true;
   }
   // 走掉的那几份先自己缩着淡掉，再从列表里摘（其余的补位）
@@ -221,10 +221,10 @@ export function createPanelOps(P) {
   const trashing = $derived(P.desktopNative || (P.atPcLoc && !P.isLocal));
   async function doDelete(item) {
     // 中文与原先逐字相同（动词 +「名」？+ 文件夹附注）；英文按整句各出一条。
-    const ask = trashing ? t('移到回收站「{name}」？', { name: item.name })
-      : item.isDir ? t('删除「{name}」？（含其中全部内容）', { name: item.name })
+    const ask = trashing ? t('将「{name}」移到回收站？', { name: item.name })
+      : item.isDir ? t('删除「{name}」及其中全部内容？', { name: item.name })
       : t('删除「{name}」？', { name: item.name });
-    const detail = P.atPcLoc && !P.isLocal ? winAbs(P.cloudRoot, P.itemRel(item)) + '\n' + t('可以在电脑的回收站里还原。') : '';
+    const detail = P.atPcLoc && !P.isLocal ? winAbs(P.cloudRoot, P.itemRel(item)) + '\n' + t('可在电脑的回收站中还原。') : '';
     // 确认钮：英文复述动词（§1.6）；中文不传，仍是默认「确定」。danger：确认钮红色、默认焦点给「取消」
     const okLabel = isEn() ? (trashing ? t('移到回收站') : t('删除')) : undefined;
     if (!(await uiConfirm(ask, { detail, okLabel, danger: true }))) return false;
@@ -247,9 +247,9 @@ export function createPanelOps(P) {
   }
   async function deleteMany(list) {
     const names = list.map((x) => x.name);
-    const ask = trashing ? t('把选中的 {n} 项移到回收站？', { n: names.length }) : t('删除选中的 {n} 项？', { n: names.length });
+    const ask = trashing ? t('将所选的 {n} 项移到回收站？', { n: names.length }) : t('删除选中的 {n} 项？', { n: names.length });
     const okLabel = isEn() ? (trashing ? t('移到回收站') : t('删除')) : undefined;   // 同上：只英文复述动词
-    if (!names.length || !(await uiConfirm(ask, { detail: P.atPcLoc && !P.isLocal ? t('可以在电脑的回收站里还原。') : '', okLabel, danger: true }))) return;
+    if (!names.length || !(await uiConfirm(ask, { detail: P.atPcLoc && !P.isLocal ? t('可在电脑的回收站中还原。') : '', okLabel, danger: true }))) return;
     if (P.selecting) P.exitSelect();
     await vanish(list);   // 乐观移除（即时）
     let fail = 0, why = '';
@@ -260,8 +260,8 @@ export function createPanelOps(P) {
         const bad = (r?.results || []).filter((x) => !x.ok);
         fail = bad.length; why = bad[0]?.error || '';
       } catch (e) { fail = names.length; why = e.body?.error || e.message || ''; }
-      if (fail) { await P.load(P.path); P.toast(why ? t('{n} 项没能移到回收站：{reason}', { n: fail, reason: tr(why) }) : t('{n} 项没能移到回收站', { n: fail })); }
-      else P.toast(t('已把 {n} 项移到回收站', { n: names.length }));
+      if (fail) { await P.load(P.path); P.toast(why ? t('{n} 项移到回收站失败：{reason}', { n: fail, reason: tr(why) }) : t('{n} 项移到回收站失败', { n: fail })); }
+      else P.toast(t('已将 {n} 项移到回收站', { n: names.length }));
       if (fail < names.length) notifyCrossWindowFs({ rel: P.path, ws: P.cloudRoot, source: 'user' });
       return;
     }
@@ -318,14 +318,14 @@ export function createPanelOps(P) {
     const list = Array.isArray(itemOrList) ? itemOrList : [itemOrList], item = list[0];
     const rels = list.map((x) => P.itemRel(x));
     if (zipWizard) {
-      if (wizardOpen) { P.toast(t('系统压缩窗口已经开着')); return; }
+      if (wizardOpen) { P.toast(t('系统压缩窗口已打开')); return; }
       wizardOpen = true;
       P.toast(t('正在打开系统压缩窗口…'));
       let r;
       try { r = await nativeCompressWizard(P.desktopNative ? { rels, locationId: P.desktopLocationId } : { root: P.cloudRoot, rels }); }
       catch (e) { r = { ok: false, error: e?.message }; }
       finally { wizardOpen = false; }
-      if (r?.busy) { P.toast(t('系统压缩窗口已经开着')); return; }
+      if (r?.busy) { P.toast(t('系统压缩窗口已打开')); return; }
       if (r?.ok) {
         if (r.archive) { P.toast(t('已压缩为「{name}」', { name: r.archive.split(/[\\/]/).pop() })); await P.load(P.path); }
         return;
@@ -344,14 +344,14 @@ export function createPanelOps(P) {
   async function runZipDlg() {
     const d = P.zipDlg;
     if (!d || d.busy || !d.name.trim()) return;
-    d.busy = true; d.note = t('正在压缩…');
+    d.busy = true; d.note = tc('files', '正在压缩…');
     const gone = { aborted: false };
     d.gone = gone;
     const dir = P.path;
     try {
       const r = await runCompress(api, d.rels, { format: d.format, level: d.level, name: d.name.trim() }, P.desktopNative ? '' : P.cloudRoot, {
         signal: gone,
-        onTick: (st) => { if (P.zipDlg === d) d.note = st.bytes ? t('正在压缩… 已写入 {size}', { size: fmtSize(st.bytes) }) : t('正在压缩…'); },
+        onTick: (st) => { if (P.zipDlg === d) d.note = st.bytes ? t('正在压缩… 已写入 {size}', { size: fmtSize(st.bytes) }) : tc('files', '正在压缩…'); },
       });
       if (r.state === 'detached') return;   // 中途关了 sheet：服务端照常压完，存档稍后出现在原文件夹
       if (P.zipDlg === d) P.zipDlg = null;
@@ -365,7 +365,7 @@ export function createPanelOps(P) {
   function closeZipDlg() {
     const d = P.zipDlg;
     if (!d) return;
-    if (d.busy && d.gone) { d.gone.aborted = true; P.toast(t('压缩在后台继续，完成后出现在原文件夹')); }
+    if (d.busy && d.gone) { d.gone.aborted = true; P.toast(t('压缩将在后台继续，完成后存档将保存在原文件夹。')); }
     P.zipDlg = null;
   }
 
@@ -407,7 +407,7 @@ export function createPanelOps(P) {
     if (P.isLocal) {
       if (P.multiRoot && !dest) { P.toast(t('请先进入一个位置')); return; }   // 位置列表页不能当目标
       picker = null;
-      P.toast(mode === 'move' ? t('移动中…') : t('复制中…'));
+      P.toast(mode === 'move' ? t('正在移动…') : t('正在复制…'));
       await new Promise((r) => setTimeout(r, 30));   // 让 toast 先上屏——原生 move/copy 是同步桥调用会阻塞 JS
       let okN = 0, err = '';
       for (const n of names) {
@@ -423,7 +423,7 @@ export function createPanelOps(P) {
     picker = null;
     // 目标在另一个电脑位置：源按当前根、目标按它的根，服务端一次搬完（跨盘时自动拷贝+删源）
     const cross = !P.desktopNative && (destRoot ?? P.cloudRoot) !== P.cloudRoot;
-    if (cross) P.toast(mode === 'move' ? t('移动中…') : t('复制中…'));
+    if (cross) P.toast(mode === 'move' ? t('正在移动…') : t('正在复制…'));
     if (P.selecting) P.exitSelect();
     // 搬走的那几份先在原位淡掉（就在眼前这一页里的才有得淡）
     if (mode === 'move' && srcDir === P.path) await vanish(names.map((n) => P.items.find((x) => x.name === n)).filter(Boolean), 'move');
@@ -445,7 +445,7 @@ export function createPanelOps(P) {
     await P.load(P.path);
     if (!okN) { P.toast(tr(err) || t('操作失败')); return; }
     if (mode !== 'move') { P.toast(t('已复制 {n} 项', { n: okN })); return; }
-    const text = okN > 1 ? t('已移动 {n} 项到「{name}」', { n: okN, name: destLabel }) : t('已把「{file}」移到「{name}」', { file: names[0], name: destLabel });
+    const text = okN > 1 ? t('已移动 {n} 项到「{name}」', { n: okN, name: destLabel }) : t('已将「{file}」移到「{name}」', { file: names[0], name: destLabel });
     if (okN === names.length) P.offerUndo(text, () => undoMoves(moves)); else P.toast(text);
   }
   // 撤销一次移动：每一份原样搬回它原来的文件夹（搬成了多少算多少，搬不回去的说一声）
@@ -460,7 +460,7 @@ export function createPanelOps(P) {
         else { await api.moveFile(b.path, b.dest, b.ws, b.fromWs); notifyCrossWindowFs({ rel: b.dest, ws: b.ws || '', source: 'user' }); }
       } catch { fail++; }
     }
-    if (fail) P.toast(t('{n} 项没能放回去', { n: fail }));
+    if (fail) P.toast(t('{n} 项移回原位置失败', { n: fail }));
     if (P.top) await P.fetchPage(P.top, { quiet: true });
   }
   const pickerDestName = $derived.by(() => {
@@ -564,7 +564,7 @@ export function createPanelOps(P) {
         try { tk.ctrl.abort(); } catch {}
         P.tasks = P.tasks.filter((x) => x.id !== id);
         nativeDownload(r);
-        P.toast(t('文件较大，已交给浏览器下载'));
+        P.toast(t('文件较大，已改由浏览器下载'));
         return;
       }
       const reader = res.body.getReader();

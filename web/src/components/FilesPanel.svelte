@@ -314,7 +314,7 @@
   // —— 页栈 ——
   const pages = createPanelPages(P);
   const pcHome = $derived(pcLocal && pages.top?.kind === 'pchome');
-  const rootLabel = $derived(readonly ? t('分享空间') : isLocal ? (multiRoot ? t('这台手机') : localRootName())
+  const rootLabel = $derived(readonly ? t('分享空间') : isLocal ? (multiRoot ? t('此手机') : localRootName())
     : (tr(desktopLocation?.name) || (fenced ? tr(rootName) : '') || (atPcLoc ? locLabel(cloudLoc) : '') || t('工作空间')));   // rootName 出自服务端：显示点兜 tr()
   // 路径首段（本地多根时是根 id）翻译成显示名；其余段原样
   const segLabel = (s, i) => (isLocal && multiRoot && i === 0 ? (rootMap[s] || s) : s);
@@ -347,7 +347,7 @@
     const raw = String(abs || '').trim();
     if (!raw) return false;
     const hit = resolveStart(cloudLocs, raw);
-    if (!hit) { toast(t('「{path}」不在可访问的位置里', { path: raw })); return false; }
+    if (!hit) { toast(t('「{path}」不在可访问的位置中', { path: raw })); return false; }
     const root = hit.loc.id === 'ws' ? '' : hit.loc.path;
     try {
       await api.files(hit.rel, root);
@@ -367,7 +367,7 @@
     if (!d || d.busy) return;
     const name = d.name.trim();
     if (!name) return;
-    if (/[\\/]/.test(name) || name === '.' || name === '..') { d.err = t('文件夹名不能包含斜杠或点路径'); return; }
+    if (/[\\/]/.test(name) || name === '.' || name === '..') { d.err = t('文件夹名称不能包含斜杠，也不能为「.」或「..」'); return; }
     d.busy = true; d.err = '';
     const dir = P.path;
     try {
@@ -384,7 +384,7 @@
   }
   function openGotoDlg() {
     addOpen = false;
-    gotoDlg = { value: absOk ? curAbs : P.path, placeholder: absOk ? (curAbs || 'E:\\Projects') : t('例如 docs/api'), busy: false, err: '' };
+    gotoDlg = { value: absOk ? curAbs : P.path, placeholder: absOk ? (curAbs || 'E:\\Projects') : t('例如：docs/api'), busy: false, err: '' };
   }
   async function runGotoDlg() {
     const d = gotoDlg;
@@ -402,7 +402,7 @@
       targetRel = hit.rel;
     } else {
       const cleaned = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-      if (cleaned.split('/').some((s) => s === '..')) { d.busy = false; d.err = t('路径不能包含 ..'); return; }
+      if (cleaned.split('/').some((s) => s === '..')) { d.busy = false; d.err = t('路径不能包含「..」'); return; }
       targetRel = cleaned;
     }
     const root = targetLoc && targetLoc.id !== 'ws' ? targetLoc.path : '';
@@ -805,7 +805,7 @@
   // —— 搜索 ——
   let qTimer = 0;
   function beginSearch() {
-    if (pages.top?.isHome) { searchEl?.blur(); toast(t('先进入一个位置再搜索')); return; }   // 搜索是在某个位置里按名字找
+    if (pages.top?.isHome) { searchEl?.blur(); toast(t('请先打开一个位置，再搜索')); return; }   // 搜索是在某个位置里按名字找
     if (addOpen) addOpen = false;
     if (searching) return;
     searching = true;
@@ -1097,11 +1097,11 @@
   // 选择器底部融球「添加」菜单项
   const wsPickAddItems = $derived(wsPick ? [
     { label: t('新建文件夹'), icon: ln('folderAdd', 20), emph: true, onclick: () => P.newFolder() },
-    { label: t('新建并选为工作空间…'), detail: t('创建后直接确认'), icon: ln('folderCheck', 20), onclick: openCreatePickDlg },
+    { label: t('新建并选为工作空间…'), icon: ln('folderCheck', 20), onclick: openCreatePickDlg },
     { label: t('新建 Markdown 文件'), icon: ln('fileAdd', 20), onclick: () => P.newMarkdown() },
     { sep: true },
-    { label: t('直达路径…'), icon: ln('goto', 20), onclick: openGotoDlg },
-    { label: t('上传文件'), icon: ln('upload', 20), onclick: () => P.pickUpload() },
+    { label: t('前往路径…'), icon: ln('goto', 20), onclick: openGotoDlg },
+    { label: t('上传文件…'), icon: ln('upload', 20), onclick: () => P.pickUpload() },
   ] : []);
   function togglePickAdd() {
     if (menu) closeItemMenu();
@@ -1141,7 +1141,7 @@
     }
     return [
       { k: 'share', label: t('分享'), ic: 'share', on: any && !!P.shareWay(list), run: () => P.shareAuto(list) },
-      { k: 'ai', label: t('发给 AI'), ic: 'sendAi', on: any && canAi && !(isLocal && list.some((x) => x.isDir)), run: () => P.sendAi(list) },
+      { k: 'ai', label: t('发送给 AI'), ic: 'sendAi', on: any && canAi && !(isLocal && list.some((x) => x.isDir)), run: () => P.sendAi(list) },
       { k: 'move', label: t('移动'), ic: 'move', on: any && (!isLocal || localOps.move), run: () => P.itemAct('move', list) },
       { k: 'delete', label: t('删除'), ic: 'trash', danger: true, on: any && (!isLocal || localOps.del), run: () => P.itemAct('delete', list) },
       { k: 'more', label: t('更多'), ic: 'more', on: any, run: (e) => openBtnMenu(e.currentTarget, 'actmore', list) },
@@ -1163,7 +1163,7 @@
     }
     return [
       canMkdir && { k: 'newdir', label: t('新建文件夹'), ic: 'folderAdd' },
-      canAi && { k: 'ai', label: t('发给 AI'), ic: 'sendAi' },
+      canAi && { k: 'ai', label: t('发送给 AI'), ic: 'sendAi' },
       !guest && { k: 'share', label: t('分享'), ic: 'share' },
     ].filter(Boolean);
   });
@@ -1270,7 +1270,7 @@
         </nav>
       </div>
       <div class="tb-sel" aria-hidden={selecting ? undefined : 'true'}>
-        <button type="button" class="txtbtn wg wg-cap" use:glassBtn tabindex={selecting ? 0 : -1} onclick={selectAll}>{allSelected ? t('全不选') : t('全选')}</button>
+        <button type="button" class="txtbtn wg wg-cap" use:glassBtn tabindex={selecting ? 0 : -1} onclick={selectAll}>{allSelected ? t('取消全选') : t('全选')}</button>
         <div class="selttl">{selPre}<span class="cnt" use:roll={selected.size}></span>{selPost}</div>
         <button type="button" class="txtbtn wg wg-cap strong" use:glassBtn tabindex={selecting ? 0 : -1} onclick={exitSelect}>{t('完成')}</button>
       </div>
@@ -1311,7 +1311,7 @@
         {/if}
       </div>
       <div class="tb-sel" aria-hidden={selecting ? undefined : 'true'}>
-        <button type="button" class="txtbtn wg wg-cap" use:glassBtn tabindex={selecting ? 0 : -1} onclick={selectAll}>{allSelected ? t('全不选') : t('全选')}</button>
+        <button type="button" class="txtbtn wg wg-cap" use:glassBtn tabindex={selecting ? 0 : -1} onclick={selectAll}>{allSelected ? t('取消全选') : t('全选')}</button>
         <div class="selttl">{selPre}<span class="cnt" use:roll={selected.size}></span>{selPost}</div>
         <button type="button" class="txtbtn wg wg-cap strong" use:glassBtn tabindex={selecting ? 0 : -1} onclick={exitSelect}>{t('完成')}</button>
       </div>

@@ -288,6 +288,29 @@ export function markSessionGone(ctx, sid) {
   } catch { return 0; }
 }
 
+/**
+ * 工作目录整体挪了（collab/move.mjs movePath）：每条调用记下的 ws 交给 map(ws) → 新路径 | null（null = 不动）。
+ * 只改 ws，不发总线（调用本身没变；工作组的索引由 movePath 统一作废）。返回改了几条。
+ */
+export function rebaseCallDirs(ctx, map) {
+  if (typeof map !== 'function') return 0;
+  try {
+    const st = storeOf(ctx);
+    if (!st) return 0;
+    let n = 0;
+    for (const c of st.calls) {
+      if (!c.ws) continue;
+      const next = map(c.ws);
+      if (next && next !== c.ws) { c.ws = next; n++; }
+    }
+    if (n) persistSoon(st);
+    return n;
+  } catch (e) {
+    console.warn('[collab] 改调用台账里的目录出错：', e?.message || e);
+    return 0;
+  }
+}
+
 /** 测试用：清掉内存（不删文件）。 */
 export function _resetCalls() { stores.clear(); dirty.clear(); collecting.clear(); flushQueued = false; if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } }
 /** 测试用：模拟重启——先把待写的落盘，再清内存。 */

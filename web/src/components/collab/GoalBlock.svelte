@@ -73,7 +73,7 @@
   const stateWord = $derived(!s ? '' : line?.tag ? (line.from ? t('{agent}{state}', { agent: agentName(line.from), state: line.tag }) : line.tag)
     : s.st === 'bg' ? t('等待回报') : s.st === 'seen' ? t('已完成') : s.st === 'idle' ? t('空闲') : t('运行中'));
   const label = $derived(!s ? '' : act === 'fan'
-    ? t('{name}：{n} 个目标。最前：{title}，{state}。展开', { name: ws, n, title: s.title, state: stateWord })
+    ? t('{name}：{n} 个目标。首个：{title}，{state}。展开', { name: ws, n, title: s.title, state: stateWord })
     : t('{title}，{state}。查看详情', { title: s.title, state: stateWord }));
   const d = (ms) => (quiet || calm() ? 1 : ms);
   // 只画内容的那一层（bare）不挂玻璃：它垫在详情卡里，底是详情卡自己的玻璃

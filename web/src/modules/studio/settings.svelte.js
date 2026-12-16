@@ -227,10 +227,10 @@ export function logoFor(p) {
 
 // —— 一键导入 Vertex：四项来源 ——
 export const IMPORT_ITEMS = Object.freeze([
-  { id: 'google', name: () => t('Google 云凭据'), what: () => t('Vertex AI：Nano Banana 图像、Veo 视频、Gemini 配音、Lyria 音乐') },
-  { id: 'gemini', name: () => t('Gemini API Key'), what: () => t('Nano Banana 2K / 4K、Omni 视频、Lyria 3 音乐') },
-  { id: 'openrouter', name: () => t('OpenRouter Key'), what: () => t('GPT Image 2.5 等 OpenRouter 上的图像模型') },
-  { id: 'local', name: () => t('本机图像模型'), what: () => t('这台电脑上部署的 Qwen 图像模型') },
+  { id: 'google', name: () => t('Google 云凭据') },
+  { id: 'gemini', name: () => t('Gemini API Key') },
+  { id: 'openrouter', name: () => t('OpenRouter Key') },
+  { id: 'local', name: () => t('本机图像模型') },
 ]);
 const STATUS = {
   created: () => t('已导入'), updated: () => t('已更新'), missing: () => t('未配置'), error: () => t('失败'), skipped: () => t('跳过'),

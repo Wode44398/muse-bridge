@@ -283,7 +283,7 @@ export async function fetchAccountQuota(accountId, { force = false, maxAgeMs = S
           }
           if (fb?.error) {
             const fbMsg = fb.error === 'unavailable'
-              ? '进程尚未启动，发一条消息后自动读取额度'
+              ? '进程尚未启动，发送消息后将自动读取额度'
               : fb.error;
             return formatEntry(acct, { ...(cached || {}), error: fbMsg, stale: !!cached?.buckets?.length });
           }
@@ -292,7 +292,7 @@ export async function fetchAccountQuota(accountId, { force = false, maxAgeMs = S
           storeReal(acct.id, { buckets: res.buckets, at: Date.now(), error: null });
           return formatEntry(getAccountInternal(acct.id) || acct, byAccount[acct.id]);
         }
-        const errMsg = res.error === 'unavailable' ? '尚未获取到本机登录态，发一条消息或启动进程后自动读取' : res.error;
+        const errMsg = res.error === 'unavailable' ? '尚未获取本机登录状态，发送消息或启动进程后将自动读取' : res.error;
         if (!cached?.buckets?.length) {
           byAccount[acct.id] = { buckets: [], at: Date.now(), error: errMsg };
         }

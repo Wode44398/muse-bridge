@@ -53,18 +53,18 @@ const baseOf = (provider) => String(provider.baseUrl || '').trim() || DEFAULT_BA
 // base_resp.status_code → [HTTP 状态（决定会不会重试：提交前的 429 / 5xx 可重试）, 人话]。
 // 码表以官方页为准（视频、T2A、音乐、文件页合并）；没列的码按「服务方拒绝了这次请求」透出原话。
 const CODE_MSG = {
-  1000: [500, '服务方出错了，稍后再试'],
+  1000: [500, '服务方异常，请稍后重试'],
   1001: [504, '服务方处理超时，稍后再试'],
   1002: [429, '被限流了（每分钟请求数），稍后再试'],
-  1004: [401, 'API Key 无效或没权限'],
-  2049: [401, 'API Key 无效或没权限'],
+  1004: [401, 'API Key 无效或权限不足'],
+  2049: [401, 'API Key 无效或权限不足'],
   1008: [402, '余额不足'],
   1013: [500, '服务方内部出错了，稍后再试'],
   1026: [422, '内容含敏感信息，请修改后再试'],
   1027: [422, '生成的内容被判为敏感，没有出结果'],
   1039: [429, '被限流了（每分钟 token 数），稍后再试'],
   1042: [422, '文字里非法或不可见字符超过 10%'],
-  2013: [400, '参数不对'],
+  2013: [400, '参数无效'],
 };
 
 /** HTTP 200 里 base_resp.status_code ≠ 0 一律抛错（带映射后的状态；服务方原话留在括号里）。 */
@@ -211,7 +211,7 @@ async function runVideo(req, provider, ctx, c) {
 async function runSpeech(req, provider, c) {
   const p = req.params || {};
   const text = String(req.prompt || '');
-  if (!text.trim()) throw new AdapterError('要朗读的文字是空的', { status: 400 });
+  if (!text.trim()) throw new AdapterError('朗读文本为空', { status: 400 });
   if (text.length >= T2A_MAX_CHARS) throw new AdapterError('文字太长（文档上限 1 万字符）', { status: 400 });
   const format = p.format || 'mp3';
   const weights = Array.isArray(p.timbreWeights) && p.timbreWeights.length ? p.timbreWeights : null;
@@ -312,12 +312,12 @@ export const minimaxAdapter = {
   // 音色查询（只读、不生成）：没 Key / 401 / 403 / 业务码 1004、2049 都是「Key 无效」
   async test(provider, ctx) {
     const key = ctx.secret?.key;
-    if (!key) throw new AdapterError('还没填 API Key');
+    if (!key) throw new AdapterError('尚未填写 API Key');
     let j;
     try {
       j = await http(joinUrl(baseOf(provider), 'get_voice'), { method: 'POST', headers: authHeaders(provider, key), body: { voice_type: 'system' }, timeoutMs: 30_000, signal: ctx.signal, dispatcher: ctx.dispatcher, label: 'MiniMax' });
     } catch (e) {
-      if (e.status === 401 || e.status === 403) throw new AdapterError('API Key 无效或没权限', { status: e.status });
+      if (e.status === 401 || e.status === 403) throw new AdapterError('API Key 无效或权限不足', { status: e.status });
       throw e;
     }
     checkBase(j, 'MiniMax');
@@ -348,7 +348,7 @@ export const minimaxAdapter = {
 
   async run(req, provider, ctx) {
     const key = ctx.secret?.key;
-    if (!key) throw new AdapterError('这个服务还没填 API Key');
+    if (!key) throw new AdapterError('此服务尚未配置 API Key');
     const c = clientOf(provider, key, ctx);
     if (req.kind === 'video') return runVideo(req, provider, ctx, c);
     if (req.kind === 'speech') return runSpeech(req, provider, c);
@@ -398,7 +398,7 @@ function videoCard(model, { label, desc, resolutions, defaultRes, last = false, 
       P.enum('resolution', '分辨率', resolutions, { default: defaultRes }),
       // 1080P 只出 6 秒（文档）：10 秒只在 512P / 768P 时成立
       P.enum('durationSeconds', '时长', opts([{ value: 6, label: '6 秒' }, { value: 10, label: '10 秒', note: '1080P 不支持 10 秒', only: { resolution: ['512P', '768P'] } }]), { default: 6 }),
-      P.bool('promptOptimizer', '提示词优化', { default: true, desc: '关掉后提示词原样使用' }),
+      P.bool('promptOptimizer', '提示词优化', { default: true, desc: '关闭后，提示词将按原文使用。' }),
       // 首尾帧接口页没有这个字段：有尾帧时不发
       P.bool('fastPretreatment', '快速预处理', { default: false, desc: '缩短提示词优化的耗时', ...(last ? { when: { $last: false } } : {}) }),
       P.json(),
@@ -471,7 +471,7 @@ function musicCard(model, { label, desc }) {
     params: [
       P.bool('instrumental', '纯音乐', { group: 'basic', default: false }),
       P.text('lyrics', '歌词', { group: 'basic', max: LYRICS_MAX, multiline: true, when: { instrumental: false }, desc: '用 [Verse]、[Chorus] 等段落标签分段' }),
-      P.bool('lyricsOptimizer', '自动写词', { group: 'basic', default: true, when: { instrumental: false }, desc: '歌词留空时按提示词写词' }),
+      P.bool('lyricsOptimizer', '自动写词', { group: 'basic', default: true, when: { instrumental: false }, desc: '歌词留空时根据提示词生成歌词。' }),
       P.enum('format', '格式', opts(['mp3', 'wav', 'pcm'].map((v) => ({ value: v, label: v.toUpperCase() }))), { group: 'advanced', default: 'mp3' }),
       P.enum('sampleRate', '采样率', hz([16000, 24000, 32000, 44100]), { group: 'advanced', default: 44100 }),
       P.enum('bitrate', '比特率', kbps([32000, 64000, 128000, 256000]), { group: 'advanced', default: 256000, when: { format: 'mp3' } }),

@@ -18,7 +18,7 @@ export function registerAgySubagentRoutes(router, { agyCtx, parseJsonBody, sendJ
     const ctx = agyCtx(req, res); if (!ctx) return;
     const sid = String(url.searchParams.get('session') || '').trim();
     if (!ID_RE.test(sid)) { sendJson(res, 400, { error: '无效的会话 id' }); return; }
-    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '这个对话已经删除' }); return; }
+    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '该对话已删除' }); return; }
 
     const client = acpFor(ctx, sid);
     const tree = readSubagentTree(client.dataDir, sid);
@@ -35,7 +35,7 @@ export function registerAgySubagentRoutes(router, { agyCtx, parseJsonBody, sendJ
     const ctx = agyCtx(req, res); if (!ctx) return;
     const sid = String(url.searchParams.get('session') || '').trim();
     if (!ID_RE.test(sid)) { sendJson(res, 400, { error: '无效的会话 id' }); return; }
-    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '这个对话已经删除' }); return; }
+    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '该对话已删除' }); return; }
 
     const client = acpFor(ctx, sid);
     const snap = readSwarmSnapshot(client.dataDir, sid);
@@ -62,7 +62,7 @@ export function registerAgySubagentRoutes(router, { agyCtx, parseJsonBody, sendJ
       sendJson(res, 400, { error: '无效的会话或子代理 id' });
       return;
     }
-    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '这个对话已经删除' }); return; }
+    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '该对话已删除' }); return; }
 
     const client = acpFor(ctx, sid);
     const from = Number(url.searchParams.get('from') || 0);
@@ -85,7 +85,7 @@ export function registerAgySubagentRoutes(router, { agyCtx, parseJsonBody, sendJ
     const body = await parseJsonBody(req, res); if (!body) return;
     const sid = String(body.sessionId || body.session || '').trim();
     if (!ID_RE.test(sid)) { sendJson(res, 400, { error: '无效的会话 id' }); return; }
-    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '这个对话已经删除' }); return; }
+    if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '该对话已删除' }); return; }
 
     const client = acpFor(ctx, sid);
     try {

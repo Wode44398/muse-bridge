@@ -156,17 +156,23 @@ export const advancedSpecs = (specs, values) => (specs || []).filter((s) => s.gr
 /** 这个模型接得了某个角色的素材吗；返回 { ok, reason } 里的 reason 是给界面的原因键（界面再翻译） */
 export function roleState(model, role, current = []) {
   const ins = model?.inputs || {};
+  // 「改这首」（Lyria 4 inputs.song）：单槽；clipMax = 1 时和参考音频共用这一段，放进来就是替换
+  if (role === 'song') {
+    if (!ins.song) return { ok: false, reason: 'model' };
+    return { ok: true, replace: current.some((x) => x.role === 'song' || (ins.clipMax === 1 && x.role === 'audio')) };
+  }
   // 音频 / 视频参考（§9.3 inputs.audio / inputs.video：Seedance 这类收视频、音频参考）
   if (role === 'audio' || role === 'video') {
     const box = ins[role];
     if (!box) return { ok: false, reason: 'model' };
+    if (role === 'audio' && ins.clipMax === 1) return { ok: true, replace: current.some((x) => x.role === 'audio' || x.role === 'song') };
     const max = box.max ?? 1;
     if (current.filter((x) => x.role === role).length >= max) return { ok: false, reason: 'full', max };
     return { ok: true };
   }
   const im = ins.images;
   if (!im || !(im.roles || []).includes(role)) return { ok: false, reason: 'model' };
-  const imgs = current.filter((x) => x.role !== 'audio' && x.role !== 'video');
+  const imgs = current.filter((x) => x.role !== 'audio' && x.role !== 'video' && x.role !== 'song');
   // 首尾帧与参考图互斥（Veo 的三种任务）：有其一就不能放另一类
   const frames = imgs.some((x) => x.role === 'first' || x.role === 'last');
   const refs = imgs.some((x) => x.role === 'ref');
@@ -207,5 +213,5 @@ export function textFitsLangs(text, langs) {
 export function imageRoles(model) { return model?.inputs?.images?.roles || []; }
 /** 这个模型收的全部素材角色（图片角色 + 参考视频 + 参考音频），＋ 菜单与素材条用 */
 export function inputRoles(model) {
-  return [...imageRoles(model), ...(model?.inputs?.video ? ['video'] : []), ...(model?.inputs?.audio ? ['audio'] : [])];
+  return [...imageRoles(model), ...(model?.inputs?.song ? ['song'] : []), ...(model?.inputs?.video ? ['video'] : []), ...(model?.inputs?.audio ? ['audio'] : [])];
 }

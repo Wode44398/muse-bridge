@@ -88,7 +88,7 @@ test('上限：项目对话累计讨论串放宽到 30（普通会话 8），每
   writeFileSync(path.join(dir, 'claude-project-mode.json'), JSON.stringify({ day: new Date().toLocaleDateString('sv-SE'), n: 100 }));
   const lim = spawnLimit(ctx, P);
   assert.equal(lim && lim.code, 'children');
-  assert.match(lim.reason, /今天新开的讨论串已到上限/);
+  assert.match(lim.reason, /今日新建讨论串已达上限/);
 });
 
 test('每日计数：按本地日期累加，隔天从零算', () => {

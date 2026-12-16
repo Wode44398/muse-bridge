@@ -103,7 +103,7 @@
       <header class="ca-hd">
         <span class="ca-eyebrow">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.2 9.8 9.8 6.2M7 4.6l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.3M9 11.4l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
-          {t('bridge 连接器')}
+          {t('Bridge 连接器')}
         </span>
         {#if live.length > 1}<span class="ca-count" aria-label={t('第 {i} 条，共 {n} 条', { i: 1, n: live.length })}>1 / {live.length}</span>{/if}
         <span class="ca-sp"></span>

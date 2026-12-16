@@ -52,7 +52,7 @@ test('状态栏：跑完不展示步骤汇总，仅保留真实 token、用时�
 
   const failed = createEmptyAssistantTurn();
   applyAgyStreamEvent(failed, { type: 'error', message: 'boom' });
-  assert.equal(computeDid(failed), '出错了');
+  assert.equal(computeDid(failed), '发生错误');
 });
 
 test('状态栏：中途接上的轮次按服务端起点计时；老历史没有用时', () => {
@@ -91,7 +91,7 @@ test('后台等待：转入后台的命令写标题与已跑时长，15 分钟�
   };
   const bg = computeBgWait(tree, now);
   assert.equal(bg.kind, 'task');
-  assert.equal(bg.label, '后台任务在跑');
+  assert.equal(bg.label, '后台任务运行中');
   assert.equal(bg.detail, 'Run OptiX optcheck');
   assert.equal(bg.since, now - 250_000);
   assert.equal(bg.stallMs, 0);
@@ -115,7 +115,7 @@ test('后台等待：子代理优先于后台命令，定时任务排最后', ()
   };
   const a = computeBgWait(team, now);
   assert.equal(a.kind, 'team');
-  assert.equal(a.detail, '2 个在干活');
+  assert.equal(a.detail, '2 个运行中');
   assert.equal(a.since, now - 3_600_000);
 
   const timer = { hasActive: true, counts: {}, parentTasks: [{ status: 'running', kind: 'timer', schedule: '10m', at: now - 4 * 60_000 }] };

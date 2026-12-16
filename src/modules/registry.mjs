@@ -239,7 +239,7 @@ function readManifest(dir, id) {
   const entry = String(m.entry || 'server/index.mjs');
   const entryPath = path.resolve(dir, entry);
   if (!entryPath.startsWith(path.resolve(dir) + path.sep)) return { error: '清单 entry 越出扩展目录' };
-  if (!existsSync(entryPath)) return { error: '缺入口文件 ' + entry };
+  if (!existsSync(entryPath)) return { error: '缺少入口文件 ' + entry };
   return { manifest: m, entryPath };
 }
 
@@ -255,7 +255,7 @@ function discover() {
       if (!r) continue;
       const build = baseBuildId();
       if (source === 'installed' && build && r.manifest && String(r.manifest.buildId || '') !== build) {
-        r.error = '与当前主程序版本不匹配（需要同一次打包的离线包）';
+        r.error = '与当前主程序版本不匹配，请使用同一次打包的离线包。';
       }
       out[cat.id] = {
         id: cat.id, source, dir,

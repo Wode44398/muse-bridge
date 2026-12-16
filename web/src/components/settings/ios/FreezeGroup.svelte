@@ -34,8 +34,8 @@
   <div class="r">
     <span class="r-main">
       <span class="tile" class:on={frozen} aria-hidden="true"><Snowflake size={17} stroke={1.8} play={frozen && fresh} /></span>
-      <span class="r-tx">{t('冻结这个号')}{#if frozen}<span class="r-sub num">{thawText(acc.frozenUntil)}</span>{/if}</span>
-      <Toggle checked={frozen} disabled={busy} onchange={toggle} label={t('冻结这个号')} />
+      <span class="r-tx">{t('冻结此账号')}{#if frozen}<span class="r-sub num">{thawText(acc.frozenUntil)}</span>{/if}</span>
+      <Toggle checked={frozen} disabled={busy} onchange={toggle} label={t('冻结此账号')} />
     </span>
   </div>
   {#if frozen}

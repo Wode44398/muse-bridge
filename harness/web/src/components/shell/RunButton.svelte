@@ -44,9 +44,9 @@
   const ctxTitle = $derived(
     ctxPct > 0
       ? ctxCold
-        ? t("上下文 {used} / {limit}（{pct}%），缓存大概已经冷了", { used: k(used), limit: k(limit), pct: Math.round(ctxPct) })
+        ? t("上下文 {used} / {limit}（{pct}%），提示缓存可能已过期", { used: k(used), limit: k(limit), pct: Math.round(ctxPct) })
         : t("上下文 {used} / {limit}（{pct}%）", { used: k(used), limit: k(limit), pct: Math.round(ctxPct) })
-      : t("运行设置：工作档位、工作权限与运行环境"),
+      : t("运行设置：运行档位、访问范围与运行环境"),
   );
   const aria = $derived(
     (ctxPct > 0 ? t("上下文用量 {pct}%", { pct: Math.round(ctxPct) }) + " · " : "") +

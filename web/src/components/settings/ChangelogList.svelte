@@ -32,7 +32,7 @@
     }
     return document.scrollingElement;
   };
-  const errText = (e) => (e?.status === 401 ? t('登录之后才能看更新日志') : t('没拿到更新日志（{e}）', { e: tr(e?.body?.error || e?.message || String(e)) }));
+  const errText = (e) => (e?.status === 401 ? t('登录后可查看更新日志') : t('无法获取更新日志：{e}', { e: tr(e?.body?.error || e?.message || String(e)) }));
   // 列表底离视口底不到 900px 就接着取下一页。每取完一页按当下的几何重新量：观察器的回调是异步的，刚画完那一刻它还没更新，
   // 照它上一次的结论会一口气连取好几页
   const NEAR = 900;
@@ -203,13 +203,13 @@
     {:else if !loaded}
       {#if loading}<p class="cl-note">{t('正在读取…')}</p>{/if}
     {:else if query && !items.length}
-      <p class="cl-note">{t('没有找到「{q}」', { q: query })}</p>
+      <p class="cl-note">{t('未找到「{q}」', { q: query })}</p>
     {:else}
-      {#if query}<h3 class="cl-head cl-count">{t('找到 {n} 版', { n: total })}</h3>{/if}
+      {#if query}<h3 class="cl-head cl-count">{t('找到 {n} 个版本', { n: total })}</h3>{/if}
       {#each sections as s (s.key)}
-        {#if s.seen}<div class="cl-seen" use:drawIn><i></i><span>{t('上次看到这里')}</span><i></i></div>{/if}
+        {#if s.seen}<div class="cl-seen" use:drawIn><i></i><span>{t('上次查看位置')}</span><i></i></div>{/if}
         <section class="cl-day" data-month={s.month}>
-          {#if s.head}<h3 class="cl-head"><span>{dayLabel(s.date)}</span><span class="cl-dn">{t('{n} 版', { n: days[s.date] || s.items.length })}</span></h3>{/if}
+          {#if s.head}<h3 class="cl-head"><span>{dayLabel(s.date)}</span><span class="cl-dn">{t('{n} 个版本', { n: days[s.date] || s.items.length })}</span></h3>{/if}
           <div class="cl-card">
             {#each s.items as e (e.code)}
               {@const title = tr(e.title)}
@@ -236,7 +236,7 @@
         </section>
       {/each}
       {#if err}<p class="cl-note err">{err}<button type="button" class="cl-retry" onclick={more}>{t('重试')}</button></p>{/if}
-      {#if !query && items.length >= total && oldest}<p class="cl-end">{t('最早的一版：{name} · {date}', { name: oldest.name, date: fullDate(oldest.date) })}</p>{/if}
+      {#if !query && items.length >= total && oldest}<p class="cl-end">{t('最早版本：{name} · {date}', { name: oldest.name, date: fullDate(oldest.date) })}</p>{/if}
     {/if}
     <div class="cl-sent" bind:this={sentinel}></div>
   </div>

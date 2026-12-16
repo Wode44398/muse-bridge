@@ -33,6 +33,7 @@
   import PluginHomeCards from '../../components/PluginHomeCards.svelte';
   import CollabHome from '../../components/collab/CollabHome.svelte';   // 协作通览（没有协作空间、也没有会话在跑时不产生任何节点）
   import { initPageWindowsWatch, pageWindowCount } from '../../lib/windowPage.svelte.js';
+  import DockSysIcon from './DockSysIcon.svelte';   // Dock 右端「工作空间」「设置」两枚线稿（12-14 重画，样稿 dock-system-icons-demo）
 
   initPageWindowsWatch();
 
@@ -389,18 +390,14 @@
               onpointerenter={() => (hov = DOCK.length + 1)} onclick={(ev) => openEntry('files', ev)}
               oncontextmenu={(ev) => onDockCtx(ev, { key: 'files', kind: 'builtin', label: t('工作空间') }, { noHide: true })}
               aria-label={t('工作空间')}>
-        <!-- 两层：带页签的后片半透 + 前片实白；前片上沿垫一道细暗边（前片上移 .9 的影）把两层分开 -->
-        <svg class="dico dsvg" viewBox="0 0 44 44"><defs><linearGradient id="dkFolderG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e6eaf1"/></linearGradient></defs>
-          <path d="M5 12a3 3 0 0 1 3-3h7.2c.9 0 1.75.4 2.33 1.1l1.35 1.6c.57.7 1.43 1.1 2.33 1.1H36a3 3 0 0 1 3 3V32a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z" fill="#fff" fill-opacity=".62"/>
-          <path d="M5 18.4a2.6 2.6 0 0 1 2.6-2.6h28.8a2.6 2.6 0 0 1 2.6 2.6V32a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z" transform="translate(0 -.9)" fill="#000" fill-opacity=".14"/>
-          <path d="M5 18.4a2.6 2.6 0 0 1 2.6-2.6h28.8a2.6 2.6 0 0 1 2.6 2.6V32a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z" fill="url(#dkFolderG)"/></svg>
+        <!-- 纸夹线稿：前片实、后片虚、中间露一道纸边；悬停时前片张开（同工作空间页文件夹的拖放落点那一下） -->
+        <span class="dico dsys" class:ink={lightIcons} aria-hidden="true"><DockSysIcon kind="files" on={hov === DOCK.length + 1} /></span>
         {#if pageWindowCount('files') > 0}<span class="drun" class:dark={lightIcons} aria-hidden="true"></span>{/if}
       </button>
-      <button class="ditem" style:--s={scaleOf(DOCK.length + 2)} use:tooltip={t('设置 · Ctrl+K 搜索')}
+      <button class="ditem" style:--s={scaleOf(DOCK.length + 2)} use:tooltip={t('设置 · 搜索（Ctrl+K）')}
               onpointerenter={() => (hov = DOCK.length + 2)} onclick={() => openEntry('settings')} aria-label={t('设置')}>
-        <!-- 8 齿梯形齿 + 齿顶/齿根解析圆角 + 中心孔（几何由 scripts/dock-gear.mjs 解析求切点生成，改齿形去那里调参重算，别手抠） -->
-        <svg class="dico dsvg" viewBox="0 0 44 44"><defs><linearGradient id="dkGearG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e6eaf1"/></linearGradient></defs>
-          <path fill-rule="evenodd" fill="url(#dkGearG)" d="M17.7 9.52A1.2 1.2 0 0 0 18.49 8.62L19.09 5.66A1.5 1.5 0 0 1 20.43 4.47A17.6 17.6 0 0 1 23.57 4.47A1.5 1.5 0 0 1 24.91 5.66L25.51 8.62A1.2 1.2 0 0 0 26.3 9.52A13.2 13.2 0 0 1 27.79 10.14A1.2 1.2 0 0 0 28.98 10.06L31.5 8.39A1.5 1.5 0 0 1 33.29 8.49A17.6 17.6 0 0 1 35.51 10.71A1.5 1.5 0 0 1 35.61 12.5L33.94 15.02A1.2 1.2 0 0 0 33.86 16.21A13.2 13.2 0 0 1 34.48 17.7A1.2 1.2 0 0 0 35.38 18.49L38.34 19.09A1.5 1.5 0 0 1 39.53 20.43A17.6 17.6 0 0 1 39.53 23.57A1.5 1.5 0 0 1 38.34 24.91L35.38 25.51A1.2 1.2 0 0 0 34.48 26.3A13.2 13.2 0 0 1 33.86 27.79A1.2 1.2 0 0 0 33.94 28.98L35.61 31.5A1.5 1.5 0 0 1 35.51 33.29A17.6 17.6 0 0 1 33.29 35.51A1.5 1.5 0 0 1 31.5 35.61L28.98 33.94A1.2 1.2 0 0 0 27.79 33.86A13.2 13.2 0 0 1 26.3 34.48A1.2 1.2 0 0 0 25.51 35.38L24.91 38.34A1.5 1.5 0 0 1 23.57 39.53A17.6 17.6 0 0 1 20.43 39.53A1.5 1.5 0 0 1 19.09 38.34L18.49 35.38A1.2 1.2 0 0 0 17.7 34.48A13.2 13.2 0 0 1 16.21 33.86A1.2 1.2 0 0 0 15.02 33.94L12.5 35.61A1.5 1.5 0 0 1 10.71 35.51A17.6 17.6 0 0 1 8.49 33.29A1.5 1.5 0 0 1 8.39 31.5L10.06 28.98A1.2 1.2 0 0 0 10.14 27.79A13.2 13.2 0 0 1 9.52 26.3A1.2 1.2 0 0 0 8.62 25.51L5.66 24.91A1.5 1.5 0 0 1 4.47 23.57A17.6 17.6 0 0 1 4.47 20.43A1.5 1.5 0 0 1 5.66 19.09L8.62 18.49A1.2 1.2 0 0 0 9.52 17.7A13.2 13.2 0 0 1 10.14 16.21A1.2 1.2 0 0 0 10.06 15.02L8.39 12.5A1.5 1.5 0 0 1 8.49 10.71A17.6 17.6 0 0 1 10.71 8.49A1.5 1.5 0 0 1 12.5 8.39L15.02 10.06A1.2 1.2 0 0 0 16.21 10.14A13.2 13.2 0 0 1 17.7 9.52ZM27.4 22A5.4 5.4 0 1 0 16.6 22A5.4 5.4 0 1 0 27.4 22Z"/></svg>
+        <!-- 两根推子：上面那根实、下面那根虚（像上面那根的倒影错开半拍）；悬停时两颗钮换边 -->
+        <span class="dico dsys" class:ink={lightIcons} aria-hidden="true"><DockSysIcon kind="faders" on={hov === DOCK.length + 2} /></span>
       </button>
     {/snippet}
     {#if !gpuDead && (glMode || ((spatialOn || curWp.dyn) && portOn))}
@@ -461,7 +458,9 @@
   .ditem:active { transform: scale(calc(var(--s, 1) * .9)); }
   .dico { width: 42px; height: 42px; object-fit: contain; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, .38)); }
   .dico.handoff { visibility: hidden; }
-  .dsvg { width: 40px; height: 40px; }
+  /* 右端两枚系统入口（DockSysIcon）：线稿叠在这个框里，颜色同 dimensio / Studio 的两份素材（暗色主页象牙、亮色主页墨） */
+  .dsys { position: relative; display: block; color: #F3EEE4; }
+  .dsys.ink { color: #171614; }
   /* 线稿图标（插件内置图标名 /「更多」点阵）：浅玻璃小方块 + 白色线稿，圆角 12 与转场起点一致 */
   .dglyph { display: grid; place-items: center; border-radius: 12px; color: #fff; box-sizing: border-box;
             background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28); }

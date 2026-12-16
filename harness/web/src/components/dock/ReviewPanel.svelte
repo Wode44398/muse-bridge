@@ -12,9 +12,9 @@
       if (!r.ok) {
         toast(
           r.code === "running"
-            ? t("有对话正在跑，停下后再找回")
+            ? t("有对话正在运行，请停止后再找回")
             : r.code === "external"
-              ? t("撤销之后这些文件又被改过，没有找回——要覆盖就到「回滚到检查点」里确认")
+              ? t("撤销后这些文件又被修改，未能找回。如需覆盖，请在「回滚到检查点」中确认。")
               : t("找回失败：{error}", { error: tr(String(r.error)) }),
         );
         return;
@@ -180,17 +180,17 @@
     try {
       const r = await api.restoreFiles(sid, [f.path], Boolean(f.external));
       if (!r.ok) {
-        if (r.code === "external") toast(t("这个文件刚在对话之外被改过——列表已刷新，看过再决定"));
-        else if (r.code === "stale") toast(t("列表过期了，已刷新"));
-        else toast(r.code === "running" ? t("有对话正在跑，停下后才能撤销") : t("撤销失败：{error}", { error: tr(String(r.error)) }));
+        if (r.code === "external") toast(t("此文件已在对话之外被修改，列表已刷新。请检查后再操作。"));
+        else if (r.code === "stale") toast(t("列表已过期并已刷新"));
+        else toast(r.code === "running" ? t("有对话正在运行，请停止后再撤销") : t("撤销失败：{error}", { error: tr(String(r.error)) }));
         if (r.code === "external" || r.code === "stale") await refresh();
         return;
       }
       const n = r.undo?.n;
       toast(
         f.st === "A"
-          ? t("已删掉这个对话新建的 {name}", { name: baseName(f.path) })
-          : t("已把 {name} 退回会话开始之前", { name: baseName(f.path) }),
+          ? t("已删除此对话新建的 {name}", { name: baseName(f.path) })
+          : t("已将 {name} 还原到会话开始前的状态", { name: baseName(f.path) }),
         n
           ? {
               label: t("找回"),
@@ -227,7 +227,7 @@
     A: tc("diff", "新增"),
     D: tc("diff", "删除"),
     M: tc("diff", "修改"),
-    R: tc("diff", "改名"),
+    R: tc("diff", "重命名"),
     C: tc("diff", "复制"),
     U: tc("diff", "未跟踪"),
   };
@@ -239,9 +239,9 @@
   {:else if o.err}
     <div class="dstate">{tr(o.err)}</div>
   {:else if o.bin}
-    <div class="dstate">{t("二进制文件，略")}</div>
+    <div class="dstate">{t("二进制文件，无法显示 diff")}</div>
   {:else if !o.text}
-    <div class="dstate">{t("（无差异内容）")}</div>
+    <div class="dstate">{t("无差异内容")}</div>
   {:else}
     <DiffView text={o.text} truncated={!!o.truncated} />
   {/if}
@@ -264,7 +264,7 @@
       <span class="path" title={f.from ? `${f.from} → ${f.path}` : f.path}
         >{#if f.from}<span class="from">{f.from}{" → "}</span>{/if}{f.path}</span
       >
-      {#if f.external}<span class="ext" title={t("这个对话改完之后，又在对话之外被改过")}>{t("外部也改过")}</span>{/if}
+      {#if f.external}<span class="ext">{t("外部已修改")}</span>{/if}
       {#if f.bin}
         <span class="bin">{t("二进制")}</span>
       {:else}
@@ -282,21 +282,21 @@
                   <!-- 中文 =「外部改过的提醒」+「问句」连写；英文语序不同（问句在前），所以四种组合各是一整句 -->
                   {f.st === "A"
                     ? f.external
-                      ? t("它在对话之外也被改过，那些改动会一起丢掉。删掉这个对话新建的文件？")
-                      : t("删掉这个对话新建的文件？")
+                      ? t("删除此对话新建的文件？该文件在对话之外也有修改，这些修改将一并丢失。")
+                      : t("删除此对话新建的文件？")
                     : f.external
-                      ? t("它在对话之外也被改过，那些改动会一起丢掉。退回这个会话开始之前的样子？")
-                      : t("退回这个会话开始之前的样子？")}
+                      ? t("撤销此文件在本会话中的更改？该文件在对话之外也有修改，这些修改将一并丢失。")
+                      : t("撤销此文件在本会话中的更改？")}
                 </span>
                 <Button size="sm" variant="ghost" disabled={undoing !== null} onclick={() => (confirming = null)}>{t("取消")}</Button>
                 <Button size="sm" variant="danger" loading={undoing === f.path} disabled={undoing !== null} onclick={() => undo(f)}>
-                  {undoing === f.path ? tc("diff", "撤销中…") : tc("diff", "确认撤销")}
+                  {#if f.st === "A"}{undoing === f.path ? t("正在删除…") : t("删除")}{:else}{undoing === f.path ? tc("diff", "正在撤销…") : tc("diff", "撤销")}{/if}
                 </Button>
               {:else}
                 <Button size="sm" variant="secondary" icon="undo" disabled={busy || undoing !== null} onclick={() => ask(f.path)}>
-                  {f.st === "A" ? t("撤销（删掉新建的）") : t("撤销这个文件的改动")}
+                  {f.st === "A" ? t("撤销（删除新文件）") : t("撤销此文件的更改")}
                 </Button>
-                {#if busy}<span class="hint">{t("有对话在跑，停下后才能撤销")}</span>{/if}
+                {#if busy}<span class="hint">{t("有对话正在运行，请停止后再撤销")}</span>{/if}
               {/if}
             </div>
           {/if}
@@ -317,7 +317,7 @@
         value={scope}
         options={[
           { value: "session", label: t("本会话") },
-          { value: "git", label: t("项目 git") },
+          { value: "git", label: t("项目 Git") },
         ]}
         onchange={pick}
       />
@@ -325,16 +325,16 @@
     <div class="sum">
       {#if scope === "session"}
         {#if have && sdata?.available}
-          <span class="base" title={t("这个会话第一条消息之前（{time}）", { time: fmtSince(sdata.since) })}>{t("会话开始前")}</span>
+          <span class="base" title={t("此会话首条消息之前（{time}）", { time: fmtSince(sdata.since) })}>{t("会话开始前")}</span>
           <span class="to">→</span>
-          <span class="to">{tc("diff", "工作区")}</span>
+          <span class="to">{tc("diff", "工作树")}</span>
           <span class="tot"><em class="add">+{sdata.total.add}</em><em class="del">−{sdata.total.del}</em></span>
         {/if}
       {:else if data?.git}
         <span class="bic"><Icon name="branch" size={14} /></span>
         <span class="base" title={data.branch ?? ""}>{data.base}</span>
         <span class="to">→</span>
-        <span class="to">{tc("diff", "工作区")}</span>
+        <span class="to">{tc("diff", "工作树")}</span>
         <span class="tot"><em class="add">+{data.total?.add ?? 0}</em><em class="del">−{data.total?.del ?? 0}</em></span>
       {/if}
     </div>
@@ -357,20 +357,20 @@
     {:else if scope === "session"}
       {#if !sdata?.available}
         <div class="empty">
-          <Empty icon="undo" title={t("这个对话没有检查点（没开，或已被清理——只保留最近 30 个对话的），看不了它改了什么")}>
-            <Button size="sm" variant="secondary" onclick={() => pick("git")}>{t("看项目 git")}</Button>
+          <Empty icon="undo" title={t("此对话没有检查点，无法查看更改。检查点可能未开启或已清理，仅最近 30 个对话保留检查点。")}>
+            <Button size="sm" variant="secondary" onclick={() => pick("git")}>{t("查看项目 Git")}</Button>
           </Empty>
         </div>
       {:else if !sdata.files.length}
         <div class="empty">
           <Empty
-            title={t("这个对话没有留下改动")}
-            text={sdata.others ? t("另有 {n} 个文件是对话之外改的，切到「项目 git」看", { n: sdata.others }) : undefined}
+            title={t("此对话未产生更改")}
+            text={sdata.others ? t("另有 {n} 个文件在对话之外被修改，请切换到「项目 Git」查看", { n: sdata.others }) : undefined}
           />
         </div>
       {:else}
         {#if sdata.truncated}<p class="note warn">{t("变更过多，列表已截断")}</p>{/if}
-        {#if sdata.others}<p class="note">{t("另有 {n} 个文件是对话之外改的，不在这里列", { n: sdata.others })}</p>{/if}
+        {#if sdata.others}<p class="note">{t("另有 {n} 个文件在对话之外被修改，未在此列出", { n: sdata.others })}</p>{/if}
         <div class="list">
           {#each sdata.files as f (f.path)}{@render fileRow(f, true)}{/each}
         </div>
@@ -379,14 +379,14 @@
       <div class="empty">
         {#if sessionOk}
           <Empty icon="branch" title={t("当前工作空间不是 Git 仓库")}>
-            <Button size="sm" variant="secondary" onclick={() => pick("session")}>{t("看这个对话改了什么")}</Button>
+            <Button size="sm" variant="secondary" onclick={() => pick("session")}>{t("查看此对话的更改")}</Button>
           </Empty>
         {:else}
           <Empty icon="branch" title={t("当前工作空间不是 Git 仓库")} />
         {/if}
       </div>
     {:else if !data.files?.length}
-      <div class="empty"><Empty title={t("工作树很干净，没有改动")} /></div>
+      <div class="empty"><Empty title={t("工作树无更改")} /></div>
     {:else}
       {#if data.truncated}<p class="note warn">{t("变更过多，列表已截断")}</p>{/if}
       <div class="list">

@@ -11,8 +11,7 @@ export default {
   '对方已处理': 'Handled by recipient',
   '已回报': 'Reported',
   // —— Antigravity 的派活工具行：开的不是 Claude 的会话时（lib/agy/logic.js）——
-  '另开 {agent} 会话': 'Start a {agent} session',
-  '在 {agent} 分页另开一个会话在后台处理，回报自动转回这里': 'Starts a session on the {agent} page that works in the background; its report comes back here',
+  '新建 {agent} 会话': 'New {agent} session',
+  '将在 {agent} 分页新建会话并在后台处理，完成后自动向当前会话汇报。': 'Starts a session on the {agent} page that works in the background and reports back to this session',
   // —— Antigravity 设置 › Bridge 工具 › 会话协作（lib/agy/hub-tool-rows.js）——
-  '另开 Claude、Antigravity、Codex 或 dimensio 的会话并行处理，回报自动转回当前会话，由 Antigravity 继续': 'Starts Claude, Antigravity, Codex or dimensio sessions to work in parallel; their reports come back to this conversation and Antigravity carries on',
 };

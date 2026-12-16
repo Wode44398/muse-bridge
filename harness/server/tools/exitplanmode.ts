@@ -69,7 +69,7 @@ function planResult(decision: PlanDecision): ToolRunResult {
     return {
       ok: false,
       summary: "plan waiting for the user",
-      outcome: "离开模式：计划保留待审",
+      outcome: "离开模式：计划待批准",
       content: [{ t: "text", text: "The user is away (away mode is on) and could not review the plan. Stay in plan mode: end this run by presenting the plan as your final answer; they will approve it when they are back." }],
     };
   }
@@ -78,7 +78,7 @@ function planResult(decision: PlanDecision): ToolRunResult {
     return {
       ok: false,
       summary: "plan waiting for the user",
-      outcome: "超时没人审，计划保持未批准",
+      outcome: "审批超时，计划未批准",
       content: [{
         t: "text",
         text: `Nobody reviewed the plan within ${decision.timeoutMin ?? "the allowed"} minutes. Stay in plan mode: end this run by presenting the plan as your final answer; the user can approve it when they are back.`,
@@ -90,20 +90,20 @@ function planResult(decision: PlanDecision): ToolRunResult {
     return {
       ok: false,
       summary: "plan not decided",
-      outcome: "没等到决定，这一轮先结束了",
+      outcome: "未收到决定，本轮已结束",
       content: [{ t: "text", text: "The run ended before the user decided on the plan (this is not a rejection). You are still in plan mode; present the plan again when the conversation resumes." }],
     };
   }
   if (decision.handoff) {
     // C8（X42）：计划交给了一个新会话（干净的上下文、自主档）去实施——这边不动手、不再改计划，一句话收尾
-    return withOutcome("转到新会话实施", ok(
+    return withOutcome("已转到新会话实施", ok(
       "plan handed to a new session",
       "The user is carrying this plan out in a NEW session with a fresh context (it has already been handed over there). " +
         "Do NOT implement it here and do not revise it. End this run now with one short sentence saying the plan moved to a new session.",
     ));
   }
   if (decision.approved) {
-    return withOutcome("已批准，接着执行", ok(
+    return withOutcome("已批准，继续执行", ok(
       "plan approved",
       "The user APPROVED your plan and this session is now in normal execution mode. " +
         "Carry the plan out now, in this same run, starting with the first step. " +
@@ -113,7 +113,7 @@ function planResult(decision: PlanDecision): ToolRunResult {
   return {
     ok: false,
     summary: "plan sent back",
-    outcome: "被退回修改",
+    outcome: "已退回修改",
     content: [
       {
         t: "text",

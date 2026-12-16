@@ -572,7 +572,7 @@ export function indentList(view, opts) {
   // 不在列表里、上面也没有可挂靠的列表项的段落/标题/引用：吞掉 Tab 不做事（行首 \t 会变缩进代码块）
   if (!items.length && !conts.length && !plain.length) {
     if (code) return indentMore(view);
-    if (stuck) opts?.flash?.(t('首项没有可挂靠的上一项'));
+    if (stuck) opts?.flash?.(t('首项无法缩进'));
     return true;
   }
   const useTab = state.facet(indentUnit).includes('\t');
@@ -638,7 +638,7 @@ export function indentList(view, opts) {
     moved.set(line.number, to);
   }
   if (changes.length) dispatchIndent(view, changes, 'input.indent');
-  else if (stuck) opts?.flash?.(t('首项没有可挂靠的上一项'));
+  else if (stuck) opts?.flash?.(t('首项无法缩进'));
   return true;
 }
 

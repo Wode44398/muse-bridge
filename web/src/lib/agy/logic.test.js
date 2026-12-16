@@ -600,7 +600,7 @@ test('modelDisplayName 与 Bridge MCP 工具分类：统一展示友好名且不
 
   // bridge 自己的名字（mcp_bridge_*）走细分文案并带 bridge 标记（审批卡据此不露工具代号）；别的写法仍走通用那一支
   const uiMeta = classifyToolKind({ name: 'mcp_bridge_ui_view', args: {} });
-  assert.equal(uiMeta.verb, '查看你的界面');
+  assert.equal(uiMeta.verb, '查看当前界面');
   assert.equal(uiMeta.bridge, 'ui_view');
   assert.equal(uiMeta.category, 'other');
   assert.equal(classifyToolKind({ name: 'bridge:ui_view', args: {} }).verb, '界面协同');
@@ -618,7 +618,7 @@ test('bridge 工具的审批文案：看得清要动什么、落在哪（终端�
   assert.equal(restart.verb, '重启共享终端');
   assert.ok(restart.detail && restart.note);
   assert.equal(restart.group, '重启共享终端');
-  assert.equal(k('terminal', { action: 'read' }).detail, '读取终端里的内容');
+  assert.equal(k('terminal', { action: 'read' }).detail, '读取终端内容');
   assert.equal(k('terminal', { action: 'read' }).group, '查看共享终端');
   assert.equal(k('terminal', { action: 'run', command: 'npm test' }).detail, 'npm test');
   // 操作电脑：输入了什么、启动了什么、批量几步
@@ -646,19 +646,19 @@ test('bridge 工具的审批文案：看得清要动什么、落在哪（终端�
   assert.equal(k('phone_list', {}).summary, '');
   // 合并工具（服务端 catalog.mjs）：文案照 action 对应的原工具来
   assert.equal(k('phone_files', { action: 'delete', path: '@r1/a.mp4' }).verb, '删除手机文件');
-  assert.match(k('phone_files', { action: 'delete', path: '@r1/a.mp4' }).note, /不能撤回/);
+  assert.match(k('phone_files', { action: 'delete', path: '@r1/a.mp4' }).note, /无法撤销/);
   assert.equal(k('pr', { action: 'set_auto_merge', enabled: true }).verb, '开启自动合并');
   assert.equal(k('pr', { action: 'status' }).verb, '查看拉取请求');
   assert.equal(k('project_memory', { action: 'write', name: 'a.md' }).verb, '写入项目记忆');
   assert.equal(k('media', { action: 'image', prompt: '江南' }).verb, '生成图片');
-  assert.equal(k('media', { action: 'models', kind: 'video' }).verb, '查媒体模型');
-  assert.equal(k('ui', { action: 'open', page: 'settings' }).verb, '带你去');
-  assert.equal(k('sessions', { action: 'start', title: '跑评测' }).verb, '另开 Claude 会话');
+  assert.equal(k('media', { action: 'models', kind: 'video' }).verb, '查询媒体模型');
+  assert.equal(k('ui', { action: 'open', page: 'settings' }).verb, '跳转到');
+  assert.equal(k('sessions', { action: 'start', title: '跑评测' }).verb, '新建 Claude 会话');
   // 派给别家：按入参 agent 写（缺省 Claude，文案同原来）
-  assert.equal(k('sessions', { action: 'start', agent: 'codex', title: '跑评测' }).verb, '另开 Codex 会话');
-  assert.equal(k('sessions', { action: 'start', agent: 'agy', title: '跑评测' }).verb, '另开 Antigravity 会话');
+  assert.equal(k('sessions', { action: 'start', agent: 'codex', title: '跑评测' }).verb, '新建 Codex 会话');
+  assert.equal(k('sessions', { action: 'start', agent: 'agy', title: '跑评测' }).verb, '新建 Antigravity 会话');
   assert.match(k('sessions', { action: 'start', agent: 'dimensio', title: 'x' }).note, /dimensio 分页/);
-  assert.equal(k('sessions', { action: 'start', agent: 'gemini', title: 'x' }).verb, '另开 Claude 会话', '认不出的当 Claude');
+  assert.equal(k('sessions', { action: 'start', agent: 'gemini', title: 'x' }).verb, '新建 Claude 会话', '认不出的当 Claude');
   assert.equal(k('sessions', { action: 'read', to: 'sub' }).verb, '读取会话汇报');
   // bridge 操作：审批卡那一行带参数
   assert.match(k('call', { op: 'routines.create', args: { name: '晨报' } }).detail, /routines\.create .*晨报/);
@@ -817,7 +817,7 @@ test('bridge 工具识别只认工具名：命令里带 mcp_bridge_* 字样不�
   const cmd = classifyToolKind({ name: 'run_command', kind: 'execute', title: 'echo mcp_bridge_browser', args: { CommandLine: 'echo mcp_bridge_browser' } });
   assert.equal(cmd.category, 'execute');
   assert.notEqual(cmd.verb, '操作浏览器');
-  assert.equal(classifyToolKind({ name: 'mcp_bridge_media_models', args: { kind: 'image' } }).verb, '查媒体模型');
+  assert.equal(classifyToolKind({ name: 'mcp_bridge_media_models', args: { kind: 'image' } }).verb, '查询媒体模型');
 });
 
 test('步骤汇总里 bridge 工具各归各类：操作浏览器不算网络检索，查手册 / 读绘图规范不算读取文件', async () => {
@@ -832,7 +832,7 @@ test('步骤汇总里 bridge 工具各归各类：操作浏览器不算网络检
     tool('6', 'mcp_bridge_terminal', { action: 'read' }),
     tool('7', 'read_file', { Path: 'C:/x/a.txt' }, { kind: 'read' }),
   ]);
-  assert.deepEqual(s.pieces.map((p) => p.text), ['操作浏览器 2 次', '查 bridge 手册', '读取绘图规范', '执行 1 条命令', '查看共享终端', '读取 1 个文件']);
+  assert.deepEqual(s.pieces.map((p) => p.text), ['操作浏览器 2 次', '查阅 Bridge 手册', '读取绘图规范', '已执行 1 条命令', '查看共享终端', '已读取 1 个文件']);
 });
 
 test('agy 多代理与后台任务原生工具分类：invoke_subagent / send_message / swarm / run_workflow / schedule', () => {
@@ -841,7 +841,7 @@ test('agy 多代理与后台任务原生工具分类：invoke_subagent / send_me
     args: { TypeName: 'self', Role: 'Codebase Researcher', Prompt: '检查 modules/agy 路由' },
   });
   assert.equal(sub.icon, 'smart_toy');
-  assert.equal(sub.verb, '派出子代理');
+  assert.equal(sub.verb, '启动子代理');
   assert.match(sub.summary, /Codebase Researcher/);
 
   const img = classifyToolKind({
@@ -852,7 +852,7 @@ test('agy 多代理与后台任务原生工具分类：invoke_subagent / send_me
   assert.equal(img.verb, '生成图片');
 
   assert.equal(classifyToolKind({ name: 'define_subagent', args: { Name: 'reviewer' } }).verb, '定义子代理');
-  assert.equal(classifyToolKind({ name: 'send_message', args: { Recipient: 'c-1', Message: '继续下一步' } }).verb, '给子代理发消息');
+  assert.equal(classifyToolKind({ name: 'send_message', args: { Recipient: 'c-1', Message: '继续下一步' } }).verb, '向子代理发送消息');
   assert.equal(classifyToolKind({ name: 'manage_subagents', args: { Action: 'list' } }).verb, '查看子代理状态');
   assert.equal(classifyToolKind({ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: ['c-1'] } }).verb, '停止子代理');
   assert.equal(classifyToolKind({ name: 'run_workflow', args: { Description: '并行审计' } }).verb, '运行工作流');

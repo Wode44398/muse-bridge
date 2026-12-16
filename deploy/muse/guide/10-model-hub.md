@@ -1,12 +1,12 @@
 # 模型中心：模型从哪来、给谁用
 
-**「设置 → 模型中心」**（Settings → Model Hub）是统一配置模型服务的地方（例外：Claude 订阅令牌在 **「设置 → Claude Code → 订阅号池」**；搜索用的 key 在本页顶部切到「搜索资源」里配，见下面「搜索资源」）：一个模型服务（接口地址 + API Key）只在这里加一次，再按模型决定给 Claude、dimensio 还是 Media Studio 用（装了 Antigravity、Codex 时还能给它们）。以前分散在三处的配置——设置 › Claude 里的「自定义 API」、dimensio 自己加的模型服务和它那几家厂商的 Key、Media Studio 的媒体服务——都并到了这里（老配置怎么过来的见最后一节）。
+**「设置 → 模型中心」**（Settings → Model Hub）是统一配置模型服务的地方（例外：Claude 订阅令牌在 **「设置 → Claude Code → 订阅账号池」**；搜索用的 key 在本页顶部切到「搜索资源」里配，见下面「搜索资源」）：一个模型服务（接口地址 + API Key）只在这里加一次，再按模型决定给 Claude、dimensio 还是 Media Studio 用（装了 Antigravity、Codex 时还能给它们）。以前分散在三处的配置——设置 › Claude 里的「自定义 API」、dimensio 自己加的模型服务和它那几家厂商的 Key、Media Studio 的媒体服务——都并到了这里（老配置怎么过来的见最后一节）。
 
-Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claude Code」的订阅号池里管，这一页只是把它们列出来。ChatGPT 的付费套餐（Plus / Pro 等）则可以在这里登录，当成一个服务用，见下面「ChatGPT 订阅」。
+Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claude Code」的订阅账号池里管，这一页只是把它们列出来。ChatGPT 的付费套餐（Plus / Pro 等）则可以在这里登录，当成一个服务用，见下面「ChatGPT 订阅」。
 
 ## 在哪、谁能看到
 
-- 设置首页 **「模型与接入」**（Models & access）一组里，「Agent 接入」上面的 **「模型中心」**（Model Hub）一行；各分页的设置页里也有去模型中心的入口（比如 dimensio 的「用的模型服务」）。Windows 桌面客户端里是设置左栏的同名分区，和 Claude、dimensio 并排。
+- 设置首页 **「模型与接入」**（Models & access）一组里，「Agent 接入」上面的 **「模型中心」**（Model Hub）一行；各分页的设置页里也有去模型中心的入口（比如 dimensio 的「模型服务」）。Windows 桌面客户端里是设置左栏的同名分区，和 Claude、dimensio 并排。
 - **管理员**看到的是整台服务器的总览，能添加、修改、删除服务。
 - **注册账号（成员）**点进去只有自己的那一份——**「我的服务」**（My providers），见下面「成员看到的」。成员不能用 Claude 时没有这一行。
 - 别处的入口都通到这里：dimensio 的「模型服务」面板里点「＋」直接打开这里的添加页，点卡片上的铅笔打开它在这里的那个服务；「设置 → dimensio」里也有一行 **「模型中心」**。
@@ -22,8 +22,8 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
    - **模型中心的服务**：品牌标、名字，下面一行是域名和各类模型的数量（如「文本 12 · 图像 3」）；行尾的小图标表示它的模型给了谁（Claude / dimensio / Media Studio），再往右是启停开关。点这一行打开它的详情。
    - **Vertex AI** 一行：Google 云上的 Gemini，见下面「Vertex AI」。没配凭据时标着 **「未配置」**（Not set up），没有开关。
    - **插件提供的模型**：标着「插件」和插件名，只读——地址和账号在那个插件自己的面板里管。
-   - 标着 **「待交给模型中心」**（Not in Model Hub yet）的行：升级时没能自动并进来的老配置，点它按提示交给模型中心即可（见最后一节）。
-3. **「Claude 订阅账号」**（Claude subscription accounts）一组：订阅号池里的每个号，写着 5 小时和每周各用了多少、套餐，正在用的那个标着「使用中」。点一行跳到「设置 → Claude Code」去管（加号、排序、自动换号都在那里，见 06-users-admin.md「Claude 账号」）。
+   - 标着 **「未接入模型中心」**（Not in Model Hub yet）的行：升级时没能自动并进来的老配置，点它按提示交给模型中心即可（见最后一节）。
+3. **「Claude 订阅账号」**（Claude subscription accounts）一组：订阅账号池里的每个号，写着 5 小时和每周各用了多少、套餐，正在用的那个标着「使用中」。点一行跳到「设置 → Claude Code」去管（加号、排序、自动换号都在那里，见 06-users-admin.md「Claude 账号」）。
 4. **「AI 接入」**（AI access）一组，只有一行 **「允许 AI 配置媒体接口」**（Let AI configure media APIs），默认开（v0.21.0 以前默认关；以前关着的，升级后都按新的默认变成开，想关就在这里再关一次）。开着时 Claude、dimensio 这类 agent 可以替你给媒体模型补参数、写调用配方并试跑，把接口不标准的中转站接通（见下面「媒体模型的调用配置」）；写入配置和花钱的试跑之前都会先问你。不想让 agent 碰媒体接口的配置就在这里关掉；关着时 agent 会告诉你它被关了，要它打开得先跟你说一声（agent 现在能以你的身份调设置里的开关，界面上你能改的它也能改）。
 
 筛选选了图像、视频这类媒体时，订阅账号这一组会收起（它们都是文本模型）；筛选选「文本」时「AI 接入」收起（它只管媒体）。
@@ -37,7 +37,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 | **「线路已全部停用」**（All routes disabled） | 里面的 Key 全被单独关掉了 |
 | 「N 条线路冷却中」 | 有 Key 刚撞了限额 / 余额不足 / 被拒，暂时跳过（见「多把 Key」） |
 | **「未添加模型」**（No models added） | 服务建了，但一个模型都没勾 |
-| **「没给任何 agent」**（Not given to any agent） | 勾了模型但没选去向 |
+| **「未添加到任何 agent」**（Not added to any agent） | 勾了模型但没选去向 |
 | **「已共享给成员」**（Shared with members） | 成员也能用（见「共享给成员」） |
 
 ## 添加一个服务
@@ -65,7 +65,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 - **手动添加的陌生模型会自动探测**：手填一个型号表里还没有的模型 ID 后，服务器会用一两句话的小请求试一下（花这家服务一点点费用），测出它会不会自己思考、能不能看图、输出上限和支持哪几档推理强度，自动填好；已添加的模型也能在「调用配置」里点 **「探测能力」**（Probe capabilities）重测一次。上下文窗口测不出来，需要时在调用配置里自己填。能力前面带「≈」的是猜的，探测一次就核实了。
 - 认得的型号自动配好：比如千问服务里手动添加 `qwen4-max`，上下文窗口、看图和推理强度档位（关闭、低到最高五档）自动配好，Claude 和 dimensio 都能直接用。
 - OpenAI 的 GPT-6.2 全系（Astra、Astra Pro、Sol、Sol Pro）也认得：在 OpenRouter 等服务里勾上，上下文窗口、输出上限、看图和推理强度（低到最高五档）自动配好。这几个型号必须思考，所以没有「关闭」档。
-- 接 OpenAI 官方 API 时，支持 Pro 推理模式的型号（GPT-5.6 起、GPT-6 全系）会多出一个带 `-pro` 的型号（比如 `gpt-6.2-astra-pro`），行上标 Pro：推理更久、用量更大，和普通型号一样勾给各家 agent。接 OpenAI 官方 API 的型号在各分页的型号菜单里还能选速度档（Fast，部分型号还有 Ultrafast），消耗更多用量。
+- 接 OpenAI 官方 API 时，支持 Pro 推理模式的型号（GPT-5.6 起、GPT-6 全系）会多出一个带 `-pro` 的型号（比如 `gpt-6.2-astra-pro`），行上标 Pro：推理更久、用量更大，和普通型号一样勾给各家 agent。哪些型号支持 Pro 现在是实测出来的：识别模型时，GPT-5.6 起的候选型号逐个向 OpenAI 试探一次（不生成内容、不花钱，账户没余额也能判断），确实不支持的就不出 `-pro`；新建服务、手动加型号后在后台探，之后每天补探没探过或超过 7 天的。没探过的仍按型号名推测。接 OpenAI 官方 API 的型号在各分页的型号菜单里还能选速度档（Fast，部分型号还有 Ultrafast），消耗更多用量。
 
 手动添加的模型 ID 行上标着 **「手动」**（Manual），行尾有删除按钮，不要了直接删。某一类模型一个都没识别出来时（比如接口没列出视频模型），那一栏也能点进去手动添加；被错分到「文本」里的视频模型，在视频栏里填同一个 ID 就改过来了。
 
@@ -91,7 +91,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 1. **「添加服务」** → **「ChatGPT 订阅」**，点 **Continue with ChatGPT**（官方规定的按钮文字，中文界面也是这句英文）。浏览器新开 OpenAI 的登录页；没弹出来就点 **「重新打开登录页」**（Open the sign-in page again）。登录页大约 10 分钟内有效。
 2. 在登录页登录并同意授权。**在 Muse 上**，登录完浏览器会停在一个打不开的 `http://127.0.0.1:…/auth/callback?…` 页面——这是正常的（那个地址指向服务器自己，用户的浏览器打不开）。把**地址栏整段**复制，贴回 Muse Bridge 登录面板里写着「登录后浏览器停在打不开的 127.0.0.1 页面？把地址栏整段复制到这里」的框，点 **「完成登录」**（Finish signing in）。这段地址只贴进这个框，别发在聊天里。
 3. 登录成功后列出这个账号能用的模型，和普通服务一样勾选、点亮去向（Claude、dimensio，装了 Antigravity、Codex 时还有它们）、**「保存」**。
-4. 服务详情里是 **「ChatGPT 账号」**（ChatGPT account）一栏：每个账号一行，写着邮箱，带启停开关、**「重新登录」**（Sign in again）和移除；**「添加 ChatGPT 账号」**（Add ChatGPT account）再挂一个。两个以上时有 **「多个账号的用法」**（Account rotation）：「按顺序」或「轮流」——一个账号额度用完会自动换下一个。挂的应当是用户自己的账号，怎么用要遵守 OpenAI 的使用条款；不要向用户推荐用多个账号来绕开额度。**「管理用量」**（Manage usage）打开 ChatGPT 设置里的「用量」页，可以在那边看用了多少，或给第三方应用单独设上限。
+4. 服务详情里是 **「ChatGPT 账号」**（ChatGPT account）一栏：每个账号一行，写着邮箱，带启停开关、**「重新登录」**（Sign in again）和移除；**「添加 ChatGPT 账号」**（Add ChatGPT account）再挂一个。两个以上时有 **「多账号使用策略」**（Account rotation）：「按顺序」或「轮流」——一个账号额度用完会自动换下一个。挂的应当是用户自己的账号，怎么用要遵守 OpenAI 的使用条款；不要向用户推荐用多个账号来绕开额度。**「管理用量」**（Manage usage）打开 ChatGPT 设置里的「用量」页，可以在那边看用了多少，或给第三方应用单独设上限。
 
 要知道的：
 
@@ -111,7 +111,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 给 Media Studio 用的图像、视频、配音、音乐模型，点行尾的 **「调用配置」**（Call settings）打开一个弹层，只对这一个模型生效，模型中心同步模型清单时也不会冲掉。改过的按钮上写「已自定义」。
 
 - **补参数**：弹层列着这个模型能调的参数。可以给某个参数 **「补取值」**（Add value）——比如给 gpt-image 补上 SVG 格式——或改它的默认值（选 **「不传」**（Not sent）就是不发、按服务方自己的默认来）。下面还能写一段额外请求体（JSON，原样并进每次请求）。
-- **「调用方式」**（How to call）：默认 **「按服务方言」**（Provider dialect），用 Muse Bridge 自带的适配；中转站的接口不标准、接不通时改用 **「调用配方」**（Call recipe）——用一段 JSON 写清怎么提交、怎么轮询、结果在哪，不用等适配。可以 **「从示例开始」**（Start from an example）（异步视频、OpenAI 式视频、同步出图、配音几种）。地址和 Key 仍用这个服务的。
+- **「调用方式」**（Call method）：默认 **「按服务方言」**（Provider dialect），用 Muse Bridge 自带的适配；中转站的接口不标准、接不通时改用 **「调用配方」**（Call recipe）——用一段 JSON 写清怎么提交、怎么轮询、结果在哪，不用等适配。可以 **「从示例开始」**（Start from an example）（异步视频、OpenAI 式视频、同步出图、配音几种）。地址和 Key 仍用这个服务的。
 - **「预演与试跑」**（Preview and trial）：都用当前草稿，不用先保存。**「预演」**（Preview）只把要发的请求拼出来给你看，不花钱；**「试跑」**（Run trial）真发一次（按这个模型的价格计费，视频按秒计），逐步记下原始请求和响应，出的作品照常存进 Media Studio。要素材（参考图、首帧）的模型请到 Media Studio 里试。
 - **「清除配置」**（Clear settings）：补的参数、额外请求体和调用配方一起删掉，恢复按服务方言调用。
 - **让 Claude 来配**：总览页「AI 接入」里的「允许 AI 配置媒体接口」开着（默认开）时，直接跟 Claude 说「帮我把某某中转站的视频模型接通」之类。它会去读那家的接口文档、写配方、试跑；写入配置和每次花钱的试跑之前都会先问你。**在 Muse 上**，它去读的文档网站、试跑访问的接口网站，第一次都可能弹审核卡，要用户批（选项见 `../MUSE.md` 2.0）。
@@ -123,7 +123,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 - **Media Studio**：对应创作页的模型菜单里。
 - **Antigravity 页**（装了 Antigravity 时）：模型菜单最后多出这家服务的一组，带服务的标（见下一节）。
 - **Codex 页**（装了 Codex 时）：「模型与强度」菜单里的「模型中心」一组（见「给 Codex 用」）。
-- 停用服务（总览页的开关，或详情里的 **「启用这个服务」**（Enable this provider））后，它的模型在这几处都选不到；正在用它的对话会报这个服务已停用，换个模型再发。
+- 停用服务（总览页的开关，或详情里的 **「启用此服务」**（Enable this provider））后，它的模型在这几处都选不到；正在用它的对话会报这个服务已停用，换个模型再发。
 
 ### 给 Antigravity 用（装了 Antigravity 时）
 
@@ -160,10 +160,10 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 
 - **「名字」**、**「接口地址」**（Base URL）。改了地址保存后会自动重新识别；只换 Key 的话页面会提示建议重新识别。接口类型建好后不能改，要换就删掉重加。
 - **「API Key」** 一栏列着每一把 Key：标签（自己起名）、尾号、单独的启停开关、**「更换」**（Replace）、**「测试」**（Test）、移除。**「添加 Key」**（Add key）再挂一把。界面上只显示 Key 的末几位。
-- **余额**：DeepSeek、OpenRouter、硅基流动、Kimi 开放平台、Vercel AI Gateway、Poe 这几家能用 API Key 查余额，每把 Key 下面一行写着「余额 …」和明细（充值、赠送、已用等；OpenRouter 写这把 Key 的「Key 限额剩 …」），**「刷新余额」**（Refresh balance）重查；总览页的服务行上也写着余额，用完了标 **「余额用完」**（Out of credit）。别的服务商没有能用 Key 查余额的接口，不显示。查余额访问的就是这个服务已经在用的接口网站，不新增要放行的站点。
-- 有两把以上时出现 **「多把 Key 的用法」**（Key rotation）：**「按顺序」**（In order）总是先用第一把，它不行了才用下一把；**「轮流」**（Round robin）几把轮着用。
+- **余额**：DeepSeek、OpenRouter、硅基流动、Kimi 开放平台、Vercel AI Gateway、Poe 这几家能用 API Key 查余额，每把 Key 下面一行写着「余额 …」和明细（充值、赠送、已用等；OpenRouter 写这把 Key 的「Key 限额剩 …」），**「刷新余额」**（Refresh balance）重查；总览页的服务行上也写着余额，用完了标 **「余额已用尽」**（Out of credit）。别的服务商没有能用 Key 查余额的接口，不显示。查余额访问的就是这个服务已经在用的接口网站，不新增要放行的站点。
+- 有两把以上时出现 **「多 Key 使用策略」**（Key rotation）：**「按顺序」**（In order）总是先用第一把，它不行了才用下一把；**「轮流」**（Round robin）几把轮着用。
 - **「测试」** 用这把 Key 真发一次很小的请求，通了显示「通了，N 毫秒」，不通写原因。要先添加过至少一个文本模型才能测。
-- **「走出站代理」**（Use outbound proxy）、**「启用这个服务」**（Enable this provider）、**「共享给成员」**（Share with members）——最后这个只在多人模式下才有——三个开关。
+- **「走出站代理」**（Use outbound proxy）、**「启用此服务」**（Enable this provider）、**「共享给成员」**（Share with members）——最后这个只在多人模式下才有——三个开关。
 - 改完点 **「保存连接」**（Save connection）；**「重新识别」**（Detect again）重拉一遍模型清单（新出的模型这样才看得到）。
 - **「高级设置」**（Advanced settings）：兼容项（提示缓存、精简请求等，默认自动）、**「超时」**（Timeout）、**「失败重试」**（Retries）、**「鉴权方式」**（Authentication）和 **「自定义请求头」**（Custom headers）。一般不用动，接某些中转站报格式错误时再来调；**「兼容项全部恢复自动」**（Reset compatibility to auto）改回默认。这里对这个服务的所有模型生效（单个模型的上下文、思考写法和调用参数在模型行的「调用配置」里改）；每项下面写着它用于哪些 agent、选「自动」时实际是开是关；只对别的接口协议有意义、这个服务用不上的几项默认收起。
 - **「删除服务」**（Delete provider）：确认后，它已经添加到各处的模型一并移除，不能撤销；正在用它的对话要换模型。
@@ -172,7 +172,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 
 请求发出去后，上游回「Key 无效 / 被拒绝」（401、403）、「余额不足」（402）、「限额」（429）或者连不上时，这把 Key 进入冷却，同一个请求自动换下一把重发；都不行才把最后的报错交回对话里。冷却时长大致是：限额约 1 分钟（上游给了重试时间就按它的），Key 无效或被拒约 30 分钟，余额不足约 6 小时。
 
-- 冷却中的 Key 在连接面板里写着原因和大约多久后再试；充了值、换了额度不想等，点旁边的 **「现在就再用」**（Use now）。
+- 冷却中的 Key 在连接面板里写着原因和大约多久后再试；充了值、换了额度不想等，点旁边的 **「立即恢复」**（Resume now）。
 - 冷却状态只记在内存里，服务重启就清零。Claude 和 dimensio 共用同一份状态。
 - 回答已经开始往回流之后不会再换 Key；流到一半断了，由对话自己重试。
 
@@ -180,7 +180,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 
 多人模式下，管理员在服务的连接面板里打开 **「共享给成员」**（Share with members），总览页这一行标上 **「已共享给成员」**（Shared with members）。
 
-- 成员的 Claude 模型菜单「More models」里出现这个服务的模型；他的模型中心页底下多一组 **「管理员共享给你的服务」**（Providers shared with you by the admin），每行标着 **「管理员共享」**（Shared by admin），只读。成员的 dimensio 里也能选到勾给了 dimensio 的那些模型。
+- 成员的 Claude 模型菜单「More models」里出现这个服务的模型；他的模型中心页底下多一组 **「管理员共享的服务」**（Providers shared with you by the admin），每行标着 **「管理员共享」**（Shared by admin），只读。成员的 dimensio 里也能选到勾给了 dimensio 的那些模型。
 - 用的是**管理员的 Key**，钱记在管理员在那家服务的账户上；同时计入这个成员在本站的额度（按轮数算，第三方模型的金额算不准，花费记 0）。
 - 成员看不到接口地址和 Key，改不了、删不了、测不了。
 - 关掉共享或停用服务后，成员那边立刻消失，正在用它的对话要换个模型再发。
@@ -190,7 +190,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 成员没有总览，他的「模型中心」页是：
 
 - **「我的服务」**（My providers）：他自己给 **Claude Code 页**接的模型服务，用自己的 Key、花自己的钱，不占本站额度；最多 10 个，只能填公网地址。**「添加服务」**（Add provider）先出一页预设（DeepSeek、Kimi、OpenRouter 等，只是填好地址和协议），或选 **「从头配置」**（Start from scratch）；编辑器里填 **「接口地址」**（Base URL）、**「接口协议」**（API protocol）和 Key，点 **「从服务拉取」** 拿模型列表或 **「手动添加」**，**「检测连接」**（Check connection）能试出地址和协议对不对。成员的编辑器和管理员的不是同一个，没有「识别模型」和分栏。
-- **「管理员共享给你的服务」**：见上一节。
+- **「管理员共享的服务」**：见上一节。
 - 开了 dimensio 的话还有一行 **「dimensio 的模型服务」**（dimensio model providers），点了跳到 dimensio 里他自己那一份。
 
 管理员和每个成员的服务互相看不到。
@@ -209,7 +209,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
   - 同一次也会查 Vertex 上的图像、视频、配音、音乐模型（开着 Media Studio 时），新出的放进下面「媒体模型」，默认关着。
   - 查完按钮下面写一句结论（「新发现 N 个对话模型」「没有新模型」，或出错的原因），之后显示上次检测的时间。
   - 在 Muse 上它访问的是 Google 的 `us-central1-aiplatform.googleapis.com` 和对话所在区域的接口，用默认区域时都在 `allow-sites` 放行的那几个站点里；一直不出结果、报连不上时，先看 Muse 里有没有没批的审核卡。
-- **「媒体模型」**（Media models）——开着 Media Studio 时才有：Vertex 上的图像、视频、配音、音乐模型在这里逐个开关，打开的出现在 Media Studio 里。还没有这一组时，点 **「加上 Vertex 的媒体模型」**（Add Vertex media models）。
+- **「媒体模型」**（Media models）——开着 Media Studio 时才有：Vertex 上的图像、视频、配音、音乐模型在这里逐个开关，打开的出现在 Media Studio 里。还没有这一组时，点 **「添加 Vertex 媒体模型」**（Add Vertex media models）。
 - 改完点底部 **「保存」**（Save）。加好后 Claude Code 页在「More models」的 Vertex 一组里选。
 
 ## 搜索资源：agent 联网搜索走哪家（只有管理员）
@@ -226,7 +226,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 4. **「预算与抓取」**（Budget & fetching）：
    - **「单次返回与超时预算」**（Results & timeout budget）：一次最多几条（默认 6）、每条摘要截到多少字（默认 600）、整次搜索最多等多久（默认 25 秒），并估算每次搜索大约占多少上下文。
    - **「查询结果缓存」**（Result cache）：同一个搜索词在有效期内直接用上次的结果——关闭 / 5 分钟 / 15 分钟（默认）/ 1 小时。
-   - **「网页正文抓取」**（Page content fetching）：**「仅用搜索摘要」**（Snippets only）——默认；**「摘要过短时补抓」**（Fetch short snippets）——摘要不到 80 字时，服务器去打开结果里的网页（每次最多 2 个）补一段正文；**「交由侧边浏览器」**（Use side browser）——只给摘要，要深读时由浏览器打开。
+   - **「网页正文抓取」**（Page content fetching）：**「仅用搜索摘要」**（Snippets only）——默认；**「摘要过短时抓取正文」**（Fetch as needed）——摘要不到 80 字时，服务器去打开结果里的网页（每次最多 2 个）补一段正文；**「交由侧边浏览器」**（Use side browser）——只给摘要，要深读时由浏览器打开。
    - **「共享给成员」**（Share with members）：默认关。关着时成员的会话不走这里，用各家自己的搜索；打开后成员也用这一池搜索源，花的是管理员这些 Key 的钱。
 
 **每家 agent 怎么接管**（点「各 Agent 搜索接管」里的一行改；底下 **「当前生效路径」**（Active execution path）画出一次搜索会经过哪几步）：
@@ -234,22 +234,22 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 | agent | 默认 | 意思 |
 |---|---|---|
 | Claude Code | **「仅非原生模型」**（Non-native models only）+ **「代理接管原生 WebSearch」**（Proxy intercepts native WebSearch） | 官方的 Claude（订阅号、Anthropic 官方 Key）照用 Anthropic 自带的搜索；模型中心里别家的模型发出的搜索由服务器拦下、走这一池。也可以改成「外置 MCP 工具并禁用原生」 |
-| Codex | 仅非原生模型 + **「外置动态工具（关内置 web_search）」**（Dynamic tool (disable built-in web_search)） | ChatGPT 账号照用 Codex 自带的搜索；用模型中心的型号时，关掉内置搜索、换成 bridge 给的搜索工具 |
-| Antigravity | 仅非原生模型 + **「保留原生 search_web + 补中文 MCP」**（Keep native search_web + add MCP tool） | 保留它自带的搜索，另外给它一个走这一池的搜索工具，中文检索时可以用。另两档：「PreToolUse 强拦截改走统一搜索」（拦下自带搜索、要它改用这一池）、「仅用自带 search_web」 |
-| dimensio | **「启用模型中心统一搜索接管」**（Enable Model Hub unified search）开 + **「同厂商原生搜索优先，失败进主链」**（Provider-native first, fallback to chain） | 当前模型的厂商在这一池里有搜索源时先用它（比如用智谱模型时先用智谱的搜索），失败再按主链顺序；关掉接管就退回 dimensio 自带的搜索 |
+| Codex | 仅非原生模型 + **「使用动态工具，禁用内置 web_search」**（Use dynamic tool, disable built-in web_search） | ChatGPT 账号照用 Codex 自带的搜索；用模型中心的型号时，关掉内置搜索、换成 bridge 给的搜索工具 |
+| Antigravity | 仅非原生模型 + **「保留原生 search_web，补充中文 MCP」**（Keep native search_web, add MCP for Chinese search） | 保留它自带的搜索，另外给它一个走这一池的搜索工具，中文检索时可以用。另两档：「PreToolUse 拦截并改用统一搜索」（拦下自带搜索、要它改用这一池）、「仅使用自带 search_web」 |
+| dimensio | **「模型中心统一搜索」**（Model Hub unified search）开 + **「优先使用同厂商原生搜索，失败时回退到主链」**（Provider-native first, then fall back to chain） | 当前模型的厂商在这一池里有搜索源时先用它（比如用智谱模型时先用智谱的搜索），失败再按主链顺序；关掉接管就退回 dimensio 自带的搜索 |
 
 前三家的 **「生效范围」**（Scope）可以选「仅非原生模型」「所有模型」或「关闭」（关闭就沿用这家自己的默认）；另有 **「优先使用上游自带搜索」**（Prefer upstream native search）——默认开，上游模型自己会搜时（比如 Gemini 的 Google 搜索）先用上游的；和 **「首选搜索源」**（Preferred search source）——**「跟随全局主链」**（Follow global chain），或钉住某一家先用。
 
 **加一个搜索源**：「添加搜索源」分两组——
 
-- **「复用已有模型中心服务（免重复填 Key）」**（Reuse Model Hub services (no duplicate keys)）：模型中心里自带搜索、还没列进来的服务，点 **「一键启用」**（Enable）。
+- **「复用模型中心服务」**（Reuse Model Hub services）：模型中心里自带搜索、还没列进来的服务，点 **「启用」**（Enable）。
 - **「专用搜索 API」**（Dedicated search APIs）：Tavily、博查、Exa、Brave Search、Serper、SearXNG、DuckDuckGo、自定义接口（任何返回 JSON 结果列表的搜索服务）。要 Key 的填 Key；SearXNG 是自托管的，默认地址指向本机 `127.0.0.1:8888`，要换成你自己那台 SearXNG 的公网地址。
 
-**改一个搜索源**（点那一行）：**「凭据来源」**（Credential source）——**「复用模型中心 Key」**（Reuse Model Hub key）或 **「单独配置专用 Key」**（Use dedicated key），专用的可以挂几把，一把被拒或限流时换下一把；**「走 bridge 出站代理」**（Use bridge outbound proxy）；**「语言偏好」**（Language preference）——中英通用 / 中文优先 / 英文优先 / 仅中文 / 仅英文；**「搜索模式 / 型号」**（Search mode / model）；**「立即测试」**（Test now）用已保存的配置真发一次探测查询；**「移除此搜索源」**（Remove search source）只从搜索资源里拿掉，不动模型中心里的服务和 Key。
+**改一个搜索源**（点那一行）：**「凭据来源」**（Credential source）——**「复用模型中心 Key」**（Reuse Model Hub key）或 **「使用专用 Key」**（Use dedicated key），专用的可以挂几把，一把被拒或限流时换下一把；**「使用 Bridge 出站代理」**（Use Bridge outbound proxy）；**「语言偏好」**（Language preference）——中英通用 / 中文优先 / 英文优先 / 仅中文 / 仅英文；**「搜索模式 / 型号」**（Search mode / model）；**「立即测试」**（Test now）用已保存的配置真发一次探测查询；**「移除此搜索源」**（Remove search source）只从搜索资源里拿掉，不动模型中心里的服务和 Key。
 
-行上可能出现的标记：**「模型中心已停用」**（Disabled in Hub）/ **「原服务已删除」**（Hub service deleted）——复用的那个服务停了或删了，这一源暂时不参与；**「需专用 Key」**（Dedicated key needed）——小米 MiMo 的 Token Plan Key（`tp-` 开头）用不了联网搜索，点 **「切为专用 Key」**（Use dedicated key）填一把按量付费的 Key（对话照旧走 Token Plan）；**「连接异常」**（Connection error）——最近一次没连通，看行上写的原因。
+行上可能出现的标记：**「模型中心已停用」**（Disabled in Hub）/ **「原服务已删除」**（Hub service deleted）——复用的那个服务停了或删了，这一源暂时不参与；**「需专用 Key」**（Dedicated key needed）——小米 MiMo 的 Token Plan Key（`tp-` 开头）用不了联网搜索，点 **「改用专用 Key」**（Use dedicated key）填一把按量付费的 Key（对话照旧走 Token Plan）；**「连接异常」**（Connection error）——最近一次没连通，看行上写的原因。
 
-**试搜**：输入一个搜索词，选 **「真实试搜」**（Live search）或 **「仅预演路由（不发请求）」**（Dry-run routing only），可以选 **「模拟来源 Agent」**（Simulate Agent），也可以点选几个源假装它们失败，看回退对不对；下面列出 **「路由轨迹」**（Routing trace）和结果。真实试搜、测速都会真的调用搜索服务。
+**试搜**：输入一个搜索词，选 **「实际搜索」**（Live search）或 **「仅预演路由」**（Dry-run routing only），可以选 **「模拟来源 agent」**（Simulated agent），也可以点选几个源假装它们失败，看回退对不对；下面列出 **「路由轨迹」**（Routing trace）和结果。实际搜索、测速都会真的调用搜索服务。
 
 **花钱**：专用搜索 API 按各家的价格计费；复用模型厂商的搜索（Gemini、Vertex 的 Google 搜索，OpenAI 网页搜索等）花的是那家服务的钱；DuckDuckGo 免费。
 
@@ -262,10 +262,10 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 - **key 由用户自己在网页的模型中心里填**，key 不经过聊天。`bootstrap.sh set-api-key` 在模型中心接管之后（升级或新装后第一次启动就接管了）对管理员的 dimensio 不再生效，命令输出会照实说；它仍会先访问一次这家的接口网站、把审核卡弹出来，所以放行这一步 Muse 用 `allow-sites <接口地址>` 就行（`../MUSE.md` 4.5）。用户已经把 key 发在聊天里的话，提醒他删掉那条消息。
 - 成员自己的服务（「我的服务」）一律经出站代理，编辑器里没有代理开关；成员加之前同样要先请管理员让 Muse 放行那个网站。
 - **搜索资源也要先放行**：每个搜索源的接口网站第一次被访问时都会弹审核卡。DuckDuckGo（`html.duckduckgo.com`）`allow-sites` 总会带上；加了专用搜索源（Tavily、博查、Exa 等）或启用了新的复用源之后，让 Muse 跑一次 `allow-sites`（不带参数会把「搜索资源」里启用着的搜索源地址算进去），或者直接 `allow-sites <接口地址>`，用户批了再点「立即测试」。没批时这一源会一直等到超时，然后换下一家。
-- **搜索源的「走 bridge 出站代理」要打开**：国内的几家（博查、智谱、小米 MiMo、Kimi、阿里云百炼、DeepSeek）以及 SearXNG、自定义接口，这个开关默认是关的（在国内直连更快）；这台 VM 不能直连外网，关着就连不出去（已知问题 `search-sources-direct-by-default`）。打开后请求改经平台的出站代理，没放行的网站照样会弹审核卡，并没有绕开审核。添加后点进去把它打开；第一次打开时自动列出来的复用源也逐个看一眼。
-- **「摘要过短时补抓」在 Muse 上的后果**：它会去打开搜索结果里的任意网页，这些网站事先不知道是哪些、没法提前放行——每遇到一个新网站就会在 Muse 里弹一张审核卡；没人批时这次补抓大约 4 秒后放弃，只用摘要。不想频繁弹卡就保持默认的「仅用搜索摘要」，选哪个由用户决定。「交由侧边浏览器」在这台 VM 上和「仅用搜索摘要」效果一样（没有侧边浏览器）。
+- **搜索源的「使用 Bridge 出站代理」要打开**：国内的几家（博查、智谱、小米 MiMo、Kimi、阿里云百炼、DeepSeek）以及 SearXNG、自定义接口，这个开关默认是关的（在国内直连更快）；这台 VM 不能直连外网，关着就连不出去（已知问题 `search-sources-direct-by-default`）。打开后请求改经平台的出站代理，没放行的网站照样会弹审核卡，并没有绕开审核。添加后点进去把它打开；第一次打开时自动列出来的复用源也逐个看一眼。
+- **「摘要过短时抓取正文」在 Muse 上的后果**：它会去打开搜索结果里的任意网页，这些网站事先不知道是哪些、没法提前放行——每遇到一个新网站就会在 Muse 里弹一张审核卡；没人批时这次补抓大约 4 秒后放弃，只用摘要。不想频繁弹卡就保持默认的「仅用搜索摘要」，选哪个由用户决定。「交由侧边浏览器」在这台 VM 上和「仅用搜索摘要」效果一样（没有侧边浏览器）。
 - **SearXNG 的默认地址在 VM 上没有**：`127.0.0.1:8888` 指的是这台 VM 自己，上面没装 SearXNG；要用就填用户自己那台的公网地址（同样先放行）。
-- **dimensio 的 MiMo 搜索 key**：dimensio 的统一接管开着时（默认），它的搜索走「搜索资源」，`set-api-key` 配的 `MIMO_SEARCH_API_KEY` 只在关掉 dimensio 接管、退回它自带的搜索时才用得上；想用 MiMo 搜索，在「搜索资源」里小米 MiMo 那一行「切为专用 Key」填按量 Key 即可。
+- **dimensio 的 MiMo 搜索 key**：dimensio 的统一接管开着时（默认），它的搜索走「搜索资源」，`set-api-key` 配的 `MIMO_SEARCH_API_KEY` 只在关掉 dimensio 接管、退回它自带的搜索时才用得上；想用 MiMo 搜索，在「搜索资源」里小米 MiMo 那一行「改用专用 Key」填按量 Key 即可。
 
 ## 从旧版本升级上来
 
@@ -280,6 +280,6 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 - **成员自己的服务不动**，还在他自己的「我的服务」里。
 - 改动前留了备份：数据目录 `model-hub/` 下的 `services.pre-native.bak.json`、`services.pre-unify.bak.json`。
 
-个别没并成的（比如 Key 存储当时读不出来）下次启动会再试；期间它在总览页标着 **「待交给模型中心」**（Not in Model Hub yet），点它会问一句 **「改为共用」**（Make shared）或 **「交给模型中心」**（Hand over to Model Hub），确认后照抄成模型中心的服务并打开它。从 dimensio 交过来的那种，原来那份会从 dimensio 里删掉，正用着它的对话要重新选一次模型。
+个别没并成的（比如 Key 存储当时读不出来）下次启动会再试；期间它在总览页标着 **「未接入模型中心」**（Not in Model Hub yet），点它会问一句 **「改为共用」**（Make shared）或 **「交由模型中心管理」**（Move to Model Hub），确认后照抄成模型中心的服务并打开它。从 dimensio 交过来的那种，原来那份会从 dimensio 里删掉，正用着它的对话要重新选一次模型。
 
 升级后发现某个模型不见了：先到模型中心看那个服务是不是停用、缺 Key，或模型没勾给对应的 agent；都对还是没有，按 `../MUSE.md` 第 8 节判断要不要报告。

@@ -365,9 +365,9 @@ export const FLUX_SLIDERS = [
   { key: 'linelength', label: t('拖尾'), min: 0, max: 6, step: 0.1 },
   { key: 'brightness', label: t('亮度'), min: 0.2, max: 2.5, step: 0.05 },
   { key: 'glow', label: t('光晕'), min: 0, max: 1, step: 0.05 },
-  { key: 'speed', label: t('浪速'), min: 0, max: 3, step: 0.05, group: 1 },
-  { key: 'flowscale', label: t('浪长'), min: 0.4, max: 2.5, step: 0.05, group: 1 },
-  { key: 'turbulence', label: t('碎浪'), min: 0, max: 1, step: 0.05, group: 1 },
+  { key: 'speed', label: t('波浪速度'), min: 0, max: 3, step: 0.05, group: 1 },
+  { key: 'flowscale', label: t('波长'), min: 0.4, max: 2.5, step: 0.05, group: 1 },
+  { key: 'turbulence', label: t('湍流'), min: 0, max: 1, step: 0.05, group: 1 },
   { key: 'maxfps', label: t('帧率上限'), min: 15, max: 60, group: 1 },
 ];
 function loadFlux() {

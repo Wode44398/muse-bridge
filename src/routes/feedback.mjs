@@ -61,7 +61,7 @@ export function registerFeedbackRoutes(router, { identify, upstream = feedbackUp
 
   router.on('POST', '/api/feedback/upstream', async (req, res) => {
     const id = who(req, res); if (!id) return;
-    if (id.kind !== 'admin') { sendJson(res, 403, { ok: false, error: '只有管理员能改这里' }); return; }
+    if (id.kind !== 'admin') { sendJson(res, 403, { ok: false, error: '仅管理员可修改此设置' }); return; }
     let parsed; try { parsed = JSON.parse(await readBody(req, 10_000)); } catch { parsed = {}; }
     if (typeof parsed.enabled !== 'boolean') { sendJson(res, 400, { ok: false, error: 'enabled 必须是 true / false' }); return; }
     try { sendJson(res, 200, { ok: true, admin: true, ...upstream.setPush(parsed.enabled) }); }

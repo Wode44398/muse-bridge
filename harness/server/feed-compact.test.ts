@@ -60,12 +60,12 @@ test("汇总句：按类目首次出现的顺序；文件按路径去重；搜�
     tool("9", "Mystery"),
   ]);
   assert.deepEqual(s, [
-    { text: "读取了 2 个文件", bad: false },
-    { text: "执行了 1 条命令", bad: true },
-    { text: "搜索了代码", bad: false },
-    { text: "编辑了 1 个文件", bad: false },
-    { text: "调用了连接器", bad: false },
-    { text: "用了 1 个工具", bad: false },
+    { text: "已读取 2 个文件", bad: false },
+    { text: "已执行 1 条命令", bad: true },
+    { text: "已搜索代码", bad: false },
+    { text: "已编辑 1 个文件", bad: false },
+    { text: "已调用连接器", bad: false },
+    { text: "已使用 1 个工具", bad: false },
   ]);
 });
 
@@ -126,12 +126,12 @@ test("组内：同一文件紧挨着的读 / 写 / 改并成一个 run；换文�
 
 test("单条工具行：进行时 / 完成时 / 失败句三态；文件只露文件名（整条路径给悬停）；命令与搜索式等宽；表外工具退回原动词", () => {
   const r = toolLine("Read", { path: "src/lib/a.ts" }, "读取文件");
-  assert.deepEqual(r, { running: "正在读取", done: "读取了", failed: "未能读取", meta: "a.ts", mono: true, full: "src/lib/a.ts" });
+  assert.deepEqual(r, { running: "正在读取", done: "已读取", failed: "未能读取", meta: "a.ts", mono: true, full: "src/lib/a.ts" });
   const b = toolLine("Bash", { command: "npm test" }, "执行命令");
   assert.equal(b.meta, "npm test");
   assert.equal(b.mono, true);
   assert.equal(b.full, undefined);
-  assert.equal(toolLine("Bash", { poll: "job-3" }, "执行命令").done, "查看了后台命令");
+  assert.equal(toolLine("Bash", { poll: "job-3" }, "执行命令").done, "已查看后台命令");
   assert.equal(toolLine("WebSearch", { query: "svelte" }, "联网搜索").mono, false);
   assert.equal(toolLine("Grep", { pattern: "refreshSession", path: "src" }, "搜索内容").meta, "refreshSession", "搜索说搜什么，不说搜哪儿");
   const m = toolLine("mcp__github__list", {}, "github · list");
@@ -145,15 +145,15 @@ test("单条工具行：进行时 / 完成时 / 失败句三态；文件只露�
 
 test("汇总句：只碰了一个文件、又读又改 → 并成一句「读取并编辑了 a.ts」；碰了两个文件就分开说", () => {
   assert.deepEqual(groupSummary([tool("1", "Read", { path: "src/a.ts" }), tool("2", "Edit", { path: "src/a.ts" }, "fail"), tool("3", "Bash")]), [
-    { text: "读取并编辑了 a.ts", bad: true },
-    { text: "执行了 1 条命令", bad: false },
+    { text: "已读取并编辑 a.ts", bad: true },
+    { text: "已执行 1 条命令", bad: false },
   ]);
   assert.deepEqual(groupSummary([tool("1", "Read", { path: "a.ts" }), tool("2", "Edit", { path: "a.ts" }), tool("3", "Write", { path: "a.ts" })]), [
-    { text: "读取、编辑并写入了 a.ts", bad: false },
+    { text: "已读取、编辑并写入 a.ts", bad: false },
   ]);
   assert.deepEqual(groupSummary([tool("1", "Read", { path: "a.ts" }), tool("2", "Edit", { path: "b.ts" })]), [
-    { text: "读取了 1 个文件", bad: false },
-    { text: "编辑了 1 个文件", bad: false },
+    { text: "已读取 1 个文件", bad: false },
+    { text: "已编辑 1 个文件", bad: false },
   ]);
 });
 
@@ -162,8 +162,8 @@ test("思考的文案：在想时按已想时长分档（15 / 30 / 45 / 60 秒�
   assert.equal(thinkingLabel(14_999), "思考中…");
   assert.equal(thinkingLabel(15_000), "仍在思考…");
   assert.equal(thinkingLabel(30_000), "深入思考中…");
-  assert.equal(thinkingLabel(45_000), "还在深入思考…");
-  assert.equal(thinkingLabel(60_000), "快想好了…");
+  assert.equal(thinkingLabel(45_000), "仍在深入思考…");
+  assert.equal(thinkingLabel(60_000), "即将完成思考…");
   assert.equal(thoughtLabel(undefined), "思考过程");
   assert.equal(thoughtLabel(400), "思考过程");
   assert.equal(thoughtLabel(7_400), "已思考 7 秒");

@@ -158,7 +158,7 @@ test('401 / 403 / 404：入口没了，上一次留下的报错一并清掉；�
   // 网关替服务器答的一整页 HTML：不把标签亮给用户
   globalThis.__hubApi.get = async () => { throw httpErr(502, '<html><body>Bad gateway</body></html>'); };
   await H.loadHub(true);
-  assert.equal(hub.err, '服务器没有正常响应（HTTP 502）');
+  assert.equal(hub.err, '服务器响应异常（HTTP 502）');
 
   await load(V2);
   assert.equal(hub.err, '');

@@ -48,7 +48,7 @@ async function queryLatest(current) {
     try {
       const m = await getJson(`${reg}/${PKG}/latest`);
       const sdk = String(m?.version || '');
-      if (!isVersion(sdk)) throw new Error('版本号格式不对');
+      if (!isVersion(sdk)) throw new Error('版本号格式无效');
       const cli = String(m?.claudeCodeVersion || '');
       let behind = null;
       if (isVersion(current)) {
@@ -60,7 +60,7 @@ async function queryLatest(current) {
       return { sdk, cli: isVersion(cli) ? cli : '', behind };
     } catch (e) { lastErr = e; }
   }
-  throw new Error(`查不到 Agent SDK 的最新版本（${lastErr?.message || '没有可用的 npm 源'}）`);
+  throw new Error(`无法获取 Agent SDK 的最新版本：${lastErr?.message || '没有可用的 npm 源'}`);
 }
 
 // 能不能在这里换：维护者主机那种部署才行（见文件头）。能 → null；不能 → 原因。
@@ -76,9 +76,9 @@ export function claudeUpdateBlocked() {
 }
 
 const HOW = {
-  release: 'Claude 运行组件随 bridge 版本一起更新',
-  instance: '这是测试实例，只有正式服务能在这里更新',
-  other: 'Claude 运行组件随 bridge 版本一起更新',
+  release: 'Claude 运行组件随 Bridge 一同更新',
+  instance: '当前为测试实例，仅正式服务可执行更新',
+  other: 'Claude 运行组件随 Bridge 一同更新',
 };
 
 function run(cmd, args, { cwd, timeoutMs = 10 * 60_000, shell = false } = {}) {
@@ -104,7 +104,7 @@ async function stageAndSchedule(version, from) {
     staging.step = 'download';
     const pack = await run('npm', ['pack', `${PKG}@${version}`, `${BIN_PKG}@${version}`, '--pack-destination', '.', '--silent'], { cwd: tmp, shell: true, timeoutMs: 15 * 60_000 });
     const tgz = (name) => path.join(tmp, `${name.replace('@', '').replace('/', '-')}-${version}.tgz`);
-    if (pack.code !== 0 || !existsSync(tgz(PKG)) || !existsSync(tgz(BIN_PKG))) throw Object.assign(new Error(`取不到 Agent SDK ${version}：${tail(pack.out)}`), { step: 'download' });
+    if (pack.code !== 0 || !existsSync(tgz(PKG)) || !existsSync(tgz(BIN_PKG))) throw Object.assign(new Error(`下载 Agent SDK ${version} 失败：${tail(pack.out)}`), { step: 'download' });
     staging.step = 'contract';
     for (const name of [PKG, BIN_PKG]) {
       const dir = path.join(tmp, 'root', 'node_modules', ...name.split('/'));
@@ -118,7 +118,7 @@ async function stageAndSchedule(version, from) {
     try { rep = JSON.parse(last); } catch {}
     if (chk.code !== 0 || !rep) {
       const missing = (rep?.rows || []).filter((r) => r.level !== 'warn').map((r) => String(r.item));
-      throw Object.assign(new Error(missing.length ? '新版缺了 bridge 依赖的接口' : `契约检查没跑完：${tail(chk.out)}`), { step: 'contract', missing });
+      throw Object.assign(new Error(missing.length ? '新版本缺少 Bridge 依赖的接口' : `兼容性校验未完成：${tail(chk.out)}`), { step: 'contract', missing });
     }
     staging.step = 'schedule';
     const tag = 'sdk' + version.replace(/\D/g, '');
@@ -126,7 +126,7 @@ async function stageAndSchedule(version, from) {
     const sch = await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(PROGRAM_ROOT, 'scripts', 'idle-restart.ps1'),
       '-Schedule', '-Tag', tag, '-SdkVersion', version, '-Root', PROGRAM_ROOT], { timeoutMs: 60_000 });
     if (sch.code !== 0 || !/scheduled/i.test(sch.out)) {
-      writeResult({ phase: 'failed', version, from, at: Date.now(), message: `没排上空闲安装：${tail(sch.out)}`, step: 'schedule' });
+      writeResult({ phase: 'failed', version, from, at: Date.now(), message: `安排空闲时安装失败：${tail(sch.out)}`, step: 'schedule' });
       return;
     }
     console.log(`[harness] Claude Agent SDK ${version} 过了契约检查，排进空闲安装（${tag}）`);
@@ -197,7 +197,7 @@ export const claudeHarness = {
     if (r && (r.phase === 'waiting' || r.phase === 'installing')) return { ok: true };
     if (!lastCheck?.sdk || !sdk) await this.check();
     const version = lastCheck?.sdk;
-    if (!version) return { error: lastCheck?.error || '查不到最新版本', status: 502 };
+    if (!version) return { error: lastCheck?.error || '无法获取最新版本', status: 502 };
     if (cmpVersion(version, sdk.version) <= 0) return { error: '已是最新版本', status: 409 };
     staging = { version, at: Date.now(), step: 'download' };
     stageFail = null;
@@ -207,7 +207,7 @@ export const claudeHarness = {
   // 还在等空闲时可以撤回：停掉并删掉那条计划任务
   async cancel() {
     const r = readResult(RESULT_FILE);
-    if (!r || r.phase !== 'waiting' || !/^BridgeRestartsdk\d+$/.test(String(r.task || ''))) return { error: '没有在等待的更新', status: 409 };
+    if (!r || r.phase !== 'waiting' || !/^BridgeRestartsdk\d+$/.test(String(r.task || ''))) return { error: '暂无待安装的更新', status: 409 };
     await run('schtasks', ['/end', '/tn', r.task], { timeoutMs: 20_000 });
     await run('schtasks', ['/delete', '/tn', r.task, '/f'], { timeoutMs: 20_000 });
     writeResult({ ...r, phase: 'cancelled', at: Date.now() });

@@ -37,7 +37,7 @@ export async function switchVendor(provider: string) {
       const r = await api.setSessionModel(chat.id, { provider });
       if (chat.cfg) chat.cfg = { ...chat.cfg, provider: r.provider ?? provider, model: r.model, thinking: r.thinking };
       app.vendorMenu = false;
-      if (r.pending) toast(t("这一轮跑完后生效，下一条消息起用新的设置"));
+      if (r.pending) toast(t("本轮完成后生效，下一条消息起使用新设置"));
     } catch (e: any) {
       toast(t("切换失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
       return;
@@ -62,16 +62,14 @@ export async function switchVendor(provider: string) {
 function sessionProviderAvailable(): boolean {
   return Boolean(app.compat?.caps?.includes("session-provider"));
 }
-// 换厂商入口下面那行说明（型号菜单与模型服务浮层共用）。三种情形：
-//  · 还没发过消息的新对话：什么都不会丢，这条新对话就从选的那家开始（以前这里落到「切换后开启新对话」，读着像要丢东西）；
-//  · 已有的对话 + 服务端支持会话内换家：就在这条对话里换，聊过的接着用；
-//  · 已有的对话 + 老服务端：照旧切家＝开新对话。
+// 换厂商入口下面那行说明（型号菜单与模型服务浮层共用），返回空串时不出这一行。三种情形：
+//  · 还没发过消息的新对话：不出说明（新对话本来就用所选服务；以前这里落到「切换后开启新对话」，读着像要丢东西）；
+//  · 已有的对话 + 服务端支持会话内换家：就在这条对话里换，不出说明（运行中换时服务端回 pending，另有提示条）；
+//  · 已有的对话 + 老服务端：照旧切家＝开新对话，要说一声。
 export function vendorSwitchNote(chat: Chat): string {
-  if (!chat.id && !chat.running) return t("这条新对话就从它开始");
-  if (chat.id && chat.cfg && sessionProviderAvailable()) {
-    return chat.running ? t("这一轮跑完后换，对话接着用") : t("在当前对话里换，聊过的内容接着用");
-  }
-  return chat.running ? t("当前任务转入后台继续跑；切换后开启新对话") : t("切换后开启新对话，历史会话保留各自的服务归属");
+  if (!chat.id && !chat.running) return "";
+  if (chat.id && chat.cfg && sessionProviderAvailable()) return "";
+  return chat.running ? t("当前任务将在后台继续运行，切换后开启新对话") : t("切换后开启新对话，历史会话仍使用原服务");
 }
 
 // 型号 / 思考深度：先在本机上屏（菜单里的勾、思考深度的选中块当场挪过去），再写全局配置——以前要等服务端往返，
@@ -79,10 +77,10 @@ export function vendorSwitchNote(chat: Chat): string {
 // 与运行档位同一套语义：已经开跑的会话跑的是它自己的快照配置，只写全局等于没换（菜单勾着新型号、回答的还是旧的）——
 // 所以先点名当前会话（服务端能力位 "session-model"），再写全局作新对话的默认。
 export async function setModel(model: string) {
-  await patchConfigOptimistic({ model }, (reason) => t("换型号没成功：{reason}", { reason }));
+  await patchConfigOptimistic({ model }, (reason) => t("切换模型失败：{reason}", { reason }));
 }
 export async function setEffort(thinking: string) {
-  await patchConfigOptimistic({ thinking }, (reason) => t("换思考深度没成功：{reason}", { reason }));
+  await patchConfigOptimistic({ thinking }, (reason) => t("切换思考深度失败：{reason}", { reason }));
 }
 // 速度档（Standard / Fast / Ultrafast）：全局粘性设置，记的是「想要的档」（服务端每次请求现读、按型号能选的档往下就近，
 // 跑着的会话下一次请求就生效），不进会话快照，所以只写全局配置。老服务端只认布尔 fast：读的时候 speedWant 兼容
@@ -93,7 +91,7 @@ export async function setSpeed(speed: SpeedTier) {
     await patchGlobalConfig({ speed });
   } catch (e: any) {
     if (app.config?.speed === speed && prev) app.config = { ...app.config, speed: prev.speed };
-    toast(t("切换速度没成功：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("切换速度失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
   }
 }
 // 全局配置里「想要的档」（老服务端只有 fast: true）
@@ -127,7 +125,7 @@ async function patchConfigOptimistic(patch: Record<string, string>, failed: (rea
     try {
       const r = await api.setSessionModel(chat.id, patch);
       if (chat.cfg) chat.cfg = { ...chat.cfg, model: r.model, thinking: r.thinking };
-      if (r.pending) toast(t("这一轮跑完后生效，下一条消息起用新的设置"));
+      if (r.pending) toast(t("本轮完成后生效，下一条消息起使用新设置"));
     } catch (e: any) {
       if (chat.cfg) chat.cfg = { ...chat.cfg, model: prevChat.model, thinking: prevChat.thinking };
       revertGlobal();
@@ -204,7 +202,7 @@ export async function dropReadRoot(dir: string): Promise<void> {
     chat.readRoots = r.roots;
     if (chat.cfg) chat.cfg = { ...chat.cfg, readRoots: r.roots };
   } catch (e: any) {
-    toast(t("没删成：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("移除失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
   }
 }
 
@@ -221,7 +219,7 @@ export async function setAccessMode(access: AccessMode) {
     } catch (e: any) {
       if (chat.cfg) chat.cfg = { ...chat.cfg, access: prevChat };
       if (app.config) app.config = { ...app.config, access: prevGlobal };
-      toast(e?.status === 404 ? t("切换访问范围需要重启 harness 服务后可用") : t("切换访问范围失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
+      toast(e?.status === 404 ? t("需重启 dimensio 服务后才能切换访问范围") : t("切换访问范围失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
       return;
     }
   }
@@ -246,7 +244,7 @@ export async function setAwayMode(on: boolean) {
     await api.setSessionAway(chat.id, on);
   } catch (e: any) {
     chat.away = prev;
-    toast(e?.status === 404 ? t("离开模式需要重启 harness 服务后可用") : t("切换离开模式失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(e?.status === 404 ? t("需重启 dimensio 服务后才能使用离开模式") : t("切换离开模式失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
   }
 }
 

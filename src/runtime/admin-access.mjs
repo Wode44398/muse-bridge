@@ -43,20 +43,20 @@ export function proxyOnlyConversation(messages) {
 
 // 给人看的动作名（成员设置里的访问记录、拒绝时的报错都用它）
 export const ACTION_LABEL = Object.freeze({
-  view_session: '查看了你的一段 Claude 对话',
-  view_media: '查看了你生成的媒体',
-  view_gemini: '查看了你的一段 Gemini 对话',
-  view_routines: '查看了你的定时任务内容',
-  chat: '以管理员身份在你的空间里代发了一条消息',
-  answer: '替你回答了一个提问或审批',
-  device: '查看或操作了你的电脑',
+  view_session: '已查看你的 Claude 对话',
+  view_media: '已查看你生成的媒体',
+  view_gemini: '已查看你的 Gemini 对话',
+  view_routines: '已查看你的定时任务内容',
+  chat: '已在你的空间中代发消息',
+  answer: '已代为回答提问或处理审批',
+  device: '已查看或操作你的电脑',
 });
 const KIND_DENIED = Object.freeze({
-  view: '这个成员没有允许管理员查看对话内容（成员在自己的「设置 › 账户 › 管理员可见性」里打开后才能看）。',
-  assist: '这个成员没有允许管理员代聊或代答（成员在自己的「设置 › 账户 › 管理员可见性」里打开后才能用）。',
-  device: '这个成员没有允许管理员查看他的电脑（成员在自己的「设置 › 账户 › 管理员可见性」里打开后才能截屏或派操作）。',
+  view: '该成员未允许管理员查看对话内容。成员可在「设置 › 账户 › 管理员可见性」中开启。',
+  assist: '该成员未允许管理员代为发送消息或回复。成员可在「设置 › 账户 › 管理员可见性」中开启。',
+  device: '该成员未允许管理员查看或操作其电脑。成员可在「设置 › 账户 › 管理员可见性」中开启。',
   // 只开了「协助」、要接着聊他自己说过话的会话（routes/admin.mjs 代聊）
-  continue: '这个成员没有允许管理员查看对话内容，接着聊他的会话会读到里面的内容。可以接着聊你代发开的会话，或开新会话。',
+  continue: '该成员未允许管理员查看对话内容，继续其会话将读取其中内容。可继续由你代为发起的会话，或新建会话。',
 });
 export const deniedMessage = (kind) => KIND_DENIED[kind] || '这个成员没有允许这项操作。';
 

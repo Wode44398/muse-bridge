@@ -57,7 +57,7 @@
   function statusWord(st) {
     if (st === 'running') return t('运行中');
     if (st === 'waiting') return t('等待子代理');
-    if (st === 'error') return t('出错');
+    if (st === 'error') return t('失败');
     if (st === 'killed') return t('已停止');
     return t('已完成');
   }
@@ -65,7 +65,7 @@
   const summary = $derived(
     c.total === 0
       ? t('等待子代理启动')
-      : t('共 {total} 个代理：{done} 已完成，{active} 活跃，{error} 出错', {
+      : t('共 {total} 个代理：已完成 {done}，活跃 {active}，失败 {error}', {
         total: c.total,
         done: c.done || 0,
         active: (c.running || 0) + (c.waiting || 0),
@@ -98,7 +98,7 @@
       <span class="cell {st}" data-cell={st} title={cellTitle(st, idx)} style={st === 'running' || st === 'waiting' ? pulseStyle(idx) : ''}></span>
     {/each}
     {#if anticipate}
-      <span class="cell ghost" data-cell="ghost" title={t('可能会派出更多子代理')}></span>
+      <span class="cell ghost" data-cell="ghost" title={t('可能启动更多子代理')}></span>
     {/if}
   </span>
 {:else}
@@ -108,7 +108,7 @@
         <span class="cell {st}" data-cell={st} title={cellTitle(st, idx)} style={st === 'running' || st === 'waiting' ? pulseStyle(idx) : ''}></span>
       {/each}
       {#if anticipate}
-        <span class="cell ghost" data-cell="ghost" title={t('可能会派出更多子代理')}></span>
+        <span class="cell ghost" data-cell="ghost" title={t('可能启动更多子代理')}></span>
       {/if}
     </span>
   </span>

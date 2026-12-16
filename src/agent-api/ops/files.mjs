@@ -128,7 +128,7 @@ defineOp({
   handler: async (ctx, args) => {
     const root = rootOf(ctx, args.ws);
     const start = safeJoin(root, norm(args.path));
-    if (!start) throw new OpError('forbidden', '路径越界');
+    if (!start) throw new OpError('forbidden', '路径超出允许范围');
     const r = await searchWorkspace(start, args.q, { maxResults: args.limit });
     const prefix = norm(args.path);
     return {
@@ -177,12 +177,12 @@ defineOp({
 });
 
 defineOp({
-  name: 'files.rename', title: '改名',
+  name: 'files.rename', title: '重命名',
   access: 'write',
   params: { path: { type: 'string', required: true }, name: { type: 'string', required: true, max: 255, desc: '新名字（只是名字，不含路径）' }, ws: WS },
   handler: async (ctx, args, env) => {
     const r = await internalRequest(env.identity, 'POST', '/api/files/rename', withWs(args, { path: norm(args.path), name: args.name }), actorOpts(ctx, env));
-    if (r.status !== 200) fail(r, '改名');
+    if (r.status !== 200) fail(r, '重命名');
     const [dir] = splitPath(args.path);
     return { from: norm(args.path), to: (dir ? dir + '/' : '') + (r.json?.name || args.name) };
   },

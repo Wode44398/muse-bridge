@@ -45,12 +45,12 @@ export function seatTurn(run, res) {
   if (!slot.ok) {
     const full = slot.reason === 'global';
     genWrite(res, full && ctx.snap
-      ? { type: 'error', kind: 'busy', title: '快照通道繁忙', message: '现在同时进行的快照对话太多，稍等片刻再发送。' }
+      ? { type: 'error', kind: 'busy', title: '快照通道繁忙', message: '当前进行中的快照对话过多，请稍后再发送。' }
       : full
-        ? { type: 'error', kind: 'busy', title: '服务器正忙', message: '现在大家同时在跑的对话已经到上限（' + userCap + ' 个），稍等片刻再发送这条消息。' }
+        ? { type: 'error', kind: 'busy', title: '服务器正忙', message: '全局并发对话已达上限（' + userCap + ' 个），请稍后重新发送此消息。' }
         : slot.reason === 'session'
-          ? { type: 'error', kind: 'busy', title: '会话正在启动', message: '这个会话已有一轮刚刚开始，请稍后再试。' }
-          : { type: 'error', kind: 'busy', title: '并行对话已满', message: '同时最多 ' + perKeyCap + ' 个对话在跑。等一个完成，或到带呼吸点的对话里按「停止」，再重发这条消息。' });
+          ? { type: 'error', kind: 'busy', title: '会话正在启动', message: '该会话刚开始新一轮，请稍后重试。' }
+          : { type: 'error', kind: 'busy', title: '并发对话已达上限', message: '并发对话已达上限（' + perKeyCap + ' 个）。请等待其中一个完成，或在运行中的对话里点击「停止」，然后重新发送此消息。' });
     res.end();
     return false;
   }

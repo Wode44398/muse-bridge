@@ -46,14 +46,14 @@ export const TONES = [
   { id: 'pop', label: () => t('嘀嘀') },
 ];
 export const VIBES = [
-  { id: 'short', label: () => t('短振一下') },
-  { id: 'double', label: () => t('振两下') },
-  { id: 'long', label: () => t('长振') },
+  { id: 'short', label: () => t('短振动') },
+  { id: 'double', label: () => t('双振动') },
+  { id: 'long', label: () => t('长振动') },
 ];
 const VIBE_MS = { short: [160], double: [110, 90, 110], long: [420] };
 
 export function toneLabel() {
-  if (np.tone === 'custom') return np.toneName || t('手机里的提示音');
+  if (np.tone === 'custom') return np.toneName || t('手机提示音');
   const x = TONES.find((v) => v.id === np.tone);
   return x ? x.label() : t('系统通知声音');
 }
@@ -183,13 +183,13 @@ export function noticeView(n) {
   const routine = n.sub === 'routine';
   const who = AGENT_LABEL[n.agent] || 'Claude';
   const title = routine ? t('定时任务「{name}」', { name: n.title || '' }) : (n.title || who);
-  const label = n.kind === 'question' ? (n.sub === 'offer' ? t('提议新开会话') : t('待回复'))
+  const label = n.kind === 'question' ? (n.sub === 'offer' ? t('建议新建会话') : t('待回复'))
     : n.kind === 'permission' ? (n.sub === 'plan' ? t('计划待批准') : t('待批准'))
     : n.kind === 'done' ? t('已完成')
     : n.kind === 'error' ? t('失败')
     : t('提醒');
   const fallback = n.kind === 'question' ? t('有一个问题待回复') : n.kind === 'permission' ? t('有一项操作待批准')
-    : n.kind === 'done' ? t('回复已生成') : n.kind === 'error' ? t('这一轮未完成') : '';
+    : n.kind === 'done' ? t('回复已生成') : n.kind === 'error' ? t('本轮未完成') : '';
   // 关了内容详情：会话名也藏起来（会话名就是第一句话，一样可能是隐私）
   if (!np.preview) return { title: who, label, body: t('你有一条新消息') };
   return { title, label, body: tr(n.body || '') || fallback };
@@ -319,7 +319,7 @@ export async function requestBrowserPerm() {
 
 // 发一条测试通知：横幅（或系统通知）+ 铃声震动都按当前设置走
 export function testNotice() {
-  const n = { id: 'test-' + Date.now().toString(36), kind: 'done', sub: 'test', sessionId: null, title: t('测试会话'), body: t('这是一条测试通知：横幅、声音和震动都按当前设置来。') };
+  const n = { id: 'test-' + Date.now().toString(36), kind: 'done', sub: 'test', sessionId: null, title: t('测试会话'), body: t('这是一条测试通知。横幅、声音与振动均遵循当前设置。') };
   const a = A();
   if (nativeNotices()) {
     try { a.postSessionNotice(JSON.stringify({ ...n, test: true })); } catch {}

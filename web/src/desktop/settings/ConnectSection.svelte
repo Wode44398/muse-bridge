@@ -23,7 +23,7 @@
 <DGroup label={t('服务器')}>
   <div class="addr-line" class:hl-line={D.fl('addr')}>
     <DField bind:value={conn.addr.addrInput} placeholder={getServerBase() || t('同源（当前页面地址）')} width="100%" />
-    <DButton variant="primary" disabled={conn.addr.addrBusy} onclick={conn.addr.connectAddr}>{conn.addr.addrBusy ? t('连接中…') : t('连接')}</DButton>
+    <DButton variant="primary" disabled={conn.addr.addrBusy} onclick={conn.addr.connectAddr}>{conn.addr.addrBusy ? t('正在连接…') : t('连接')}</DButton>
   </div>
   {#if conn.addr.addrErr}<p class="err sel-text">{conn.addr.addrErr}</p>{/if}
   <DRow title={t('当前线路')} highlight={D.fl('route')}>
@@ -45,7 +45,7 @@
   {/if}
   {#if D.spCtl}
     <!-- 这一行不走 bridge：服务停着也能在这里把它拉起来、看日志 -->
-    <DRow title={t('bridge 服务')} onclick={() => D.spCtl.open()} highlight={D.fl('srvproc')}>
+    <DRow title={t('Bridge 服务')} onclick={() => D.spCtl.open()} highlight={D.fl('srvproc')}>
       {#snippet trailing()}<span class="state"><i class="dot" class:ok={conn.spState?.health === 'up'} class:warn={conn.spState?.health === 'unresponsive'} class:bad={conn.spState && conn.spState.health !== 'up' && conn.spState.health !== 'unresponsive'}></i>{conn.spLine}</span>{/snippet}
     </DRow>
     {#if conn.spPrefs?.managed && typeof conn.spPrefs.confirmQuit === 'boolean'}
@@ -77,7 +77,7 @@
     </DRow>
     {#if conn.srvInfo.address?.kind}
       <DRow title={t('地址类型')}>
-        {#snippet trailing()}<span class="state">{conn.srvInfo.address.kind === 'temporary' ? t('临时地址（重启会换）') : t('固定地址')}</span>{/snippet}
+        {#snippet trailing()}<span class="state">{conn.srvInfo.address.kind === 'temporary' ? t('临时地址（重启后变更）') : t('固定地址')}</span>{/snippet}
       </DRow>
     {/if}
   </DGroup>
@@ -131,7 +131,7 @@
       {#if conn.upState === 'downloading'}<span class="num">{Math.round(conn.progress * 100)}%</span><span class="ring" style:--p="{Math.round(conn.progress * 360)}deg"></span>
       {:else if conn.upState === 'checking'}<span class="spin"></span><span>{conn.upMsg}</span>
       {:else if conn.upState === 'installable'}<DButton size="sm" variant="primary" onclick={conn.onUpdate}>{conn.upMsg}</DButton>
-      {:else if conn.upState === 'waiting'}<span>{conn.upMsg}</span><DButton size="sm" onclick={conn.onCancelWait}>{tc('update', '取消等待')}</DButton><DButton size="sm" variant="danger" onclick={() => conn.installNow('now')}>{t('立即安装（会中断）')}</DButton>
+      {:else if conn.upState === 'waiting'}<span>{conn.upMsg}</span><DButton size="sm" onclick={conn.onCancelWait}>{tc('update', '取消等待')}</DButton><DButton size="sm" variant="danger" onclick={() => conn.installNow('now')}>{t('立即安装（将中断）')}</DButton>
       {:else if conn.upState === 'error'}<DButton size="sm" variant="danger" onclick={conn.onUpdate}>{conn.upMsg}</DButton>
       {:else if conn.upState === 'latest' || conn.upState === 'done'}<span>{conn.upMsg}</span>
       {:else}<DButton size="sm" onclick={conn.onUpdate}>{t('检查更新')}</DButton>{/if}

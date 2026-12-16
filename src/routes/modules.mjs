@@ -75,12 +75,12 @@ export function registerModuleAdminRoutes(router, { identify }) {
   router.on('POST', '/api/modules/upload', async (req, res, url) => {
     if (!gate(req, res)) return;
     const name = String(url.searchParams.get('name') || '');
-    if (name && !/\.zip$/i.test(name)) return json(res, 400, { ok: false, error: '离线包是 .zip 文件' });
+    if (name && !/\.zip$/i.test(name)) return json(res, 400, { ok: false, error: '离线包须为 .zip 文件' });
     mkdirSync(STAGING_DIR, { recursive: true });
     const tmp = path.join(STAGING_DIR, 'up-' + crypto.randomBytes(5).toString('hex') + '.zip');
     try {
       const size = await receiveToFile(req, tmp, MAX_PACKAGE);
-      if (!size) throw Object.assign(new Error('没收到文件'), { status: 400 });
+      if (!size) throw Object.assign(new Error('未收到文件'), { status: 400 });
       const r = await installModuleArchive(tmp);
       json(res, 200, { ...r, overview: modulesOverviewNow() });
     } catch (e) {

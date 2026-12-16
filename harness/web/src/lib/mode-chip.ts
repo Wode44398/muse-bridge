@@ -3,7 +3,7 @@
 // 默认（自主执行 · 整机 · 没离开 · 这条不是目标）只写「自主」、不亮；有人拉了闸（只读 / 计划、仅工作空间、本会话放行了
 // 工作区外的目录、离开、这条是目标）才写出来并亮墨色。手机上胶囊只剩图标：这条是目标时图标换成靶心。
 import type { IconName } from "./icons.ts";
-import { t } from "./i18n.ts";
+import { t, tc } from "./i18n.ts";
 
 export type RunMode = "auto" | "read-only" | "plan" | "bypass";
 
@@ -27,7 +27,7 @@ export function modeChip(i: ModeChipInput): { text: string; alt: boolean; icon: 
     MODE_LABEL[i.mode],
     fenced ? t("仅工作空间") : "",
     roots ? t("+{n} 目录", { n: roots }) : "",
-    i.away ? t("离开") : "",
+    i.away ? tc("dimensio", "离开") : "",
     i.goal ? t("目标") : "",
   ].filter(Boolean);
   return {

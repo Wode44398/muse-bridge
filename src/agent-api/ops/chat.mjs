@@ -86,7 +86,7 @@ export function turnResult(ctx, sid, g) {
       ...(bgHold && !g.done ? { background: true, note: '回答已出，但还有后台任务在跑；之后可能再出一轮' } : {}),
     };
   }
-  if (err) return { sessionId: sid, status: 'error', error: [err.title, err.message].filter(Boolean).join('：') || '出错了', ...(err.kind ? { errorKind: err.kind } : {}) };
+  if (err) return { sessionId: sid, status: 'error', error: [err.title, err.message].filter(Boolean).join('：') || '发生错误', ...(err.kind ? { errorKind: err.kind } : {}) };
   if (interrupted || g.done) return { sessionId: sid, status: 'stopped', partial: partialText(evs) };
   const pending = pendingOf(ctx, sid);
   if (pending.length) return { sessionId: sid, status: 'needs_input', pending, partial: partialText(evs), next: '用 chat.answer 回答，再 chat.wait 等结果' };
@@ -386,8 +386,8 @@ async function afterStart(ctx, env, r, args, onSid = null) {
   r.res.detach();   // 不再挂在这一轮上：之后的进度从 gen 缓冲里读（关掉订阅不会停掉这一轮）
   const sid = (sessEv && sessEv.sessionId) || args.sessionId;
   if (!sid) {
-    if (errEv) throw new OpError(errEv.kind === 'quota' ? 'quota' : 'failed', [errEv.title, errEv.message].filter(Boolean).join('：') || '没能开始');
-    throw new OpError('failed', r.timedOut ? '等了 90 秒还没开始（服务端可能很忙），稍后用 overview 看看' : '没能开始这一轮');
+    if (errEv) throw new OpError(errEv.kind === 'quota' ? 'quota' : 'failed', [errEv.title, errEv.message].filter(Boolean).join('：') || '启动失败');
+    throw new OpError('failed', r.timedOut ? '90 秒内未开始（服务端可能繁忙），请稍后用 overview 查看' : '无法开始本轮');
   }
   if (onSid) { try { onSid(sid); } catch {} }
   const res = await waitTurn(ctx, sid, args.wait, env.signal);
@@ -398,7 +398,7 @@ defineOp({
   name: 'chat.wait', title: '等一个会话的结果',
   desc: '等这个会话当前这一轮：完成（done，带 reply）、出错（error）、被停（stopped）、要人回答（needs_input，带 pending）或到点（running，带目前的 partial），先到先回。'
     + '会话没在跑时返回最后一条回答（status=idle）；上一轮被 bridge 服务中途退出（崩溃、重启）打断时 status=interrupted——'
-    + '排上了「自动继续被中断的对话」（autoResume=true）就在 timeout 内等它自动开跑再接着等，没排上的要接着做就 chat.send 发一句「继续」。'
+    + '排上了「自动恢复中断的对话」（autoResume=true）就在 timeout 内等它自动开跑再接着等，没排上的要接着做就 chat.send 发一句「继续」。'
     + 'agent:"agy" 等 Antigravity 的对话（语义相同，没有 interrupted）。',
   slow: true, need: ['agent:claude'], needFor: needAgent,
   params: {
@@ -434,7 +434,7 @@ async function mustExist(ctx, agent, sid) {
   if (!d || typeof d.exists !== 'function') return;
   let had;
   try { had = await Promise.race([Promise.resolve(d.exists(ctx, sid)), sleep(5000).then(() => undefined)]); } catch { had = undefined; }
-  if (had === false) throw new OpError('not_found', agent === 'claude' ? '这个账号下没有这个会话' : `${labelOf(agent)} 那边没有这个会话`, { hint: '会话 id 来自 sessions.list / chat.send 的返回；agent 填对那一家' });
+  if (had === false) throw new OpError('not_found', agent === 'claude' ? '当前账号下未找到该会话' : `${labelOf(agent)} 中未找到该会话`, { hint: '会话 id 来自 sessions.list / chat.send 的返回；agent 填对那一家' });
 }
 // 放宽权限、不可撤回的操作要用户点头：外部调用方（HTTP / agent 密钥）就是用户本人；Claude 会话里调弹问答卡（审批卡批过这一次就不再问）；
 // 别家会话里调让它改用自己的会话工具（它们在工具中枢的审批层问用户）

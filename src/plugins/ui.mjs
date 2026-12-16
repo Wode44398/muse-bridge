@@ -412,7 +412,7 @@ function viewSpec(c, plugin, id) {
   return spec;
 }
 
-// 算一棵树：view 5 秒封顶；出错 / 超时 → 只有一块 empty 的树（「应用出错了」+ 原因），写插件日志，不抛给前端
+// 算一棵树：view 5 秒封顶；出错 / 超时 → 只有一块 empty 的树（「应用出错」+ 原因），写插件日志，不抛给前端
 async function renderView(owner, spec, c, state) {
   const opts = { plugin: owner, actions: Object.keys(spec.actions || {}), perms: (planOf(owner) || []).map((p) => (typeof p === 'string' ? p : p?.id)) };
   try {
@@ -421,7 +421,7 @@ async function renderView(owner, spec, c, state) {
   } catch (e) {
     const why = e?.timeout ? `界面计算超过 ${secs(APP_LIMITS.viewMs)}没回` : String(e?.message || e).slice(0, 200);
     kernel.contextOf(owner)?.warn(`应用「${spec.id}」的 view 出错：${why}`);
-    return [{ type: 'empty', title: '应用出错了', desc: why }];
+    return [{ type: 'empty', title: '应用出错', desc: why }];
   }
 }
 

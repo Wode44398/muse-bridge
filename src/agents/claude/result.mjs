@@ -236,13 +236,13 @@ export function reportTurnError(run, msg, { apiStatus, errored, hasText, limitKi
       if (anc) setPendingRewind(sid, anc);
     } else if (autoRetry) retry = 'continue';
     const why = reasonText(failover.reason);
-    const title = run.showAccounts ? `账号「${failover.fromLabel}」${why}，已自动切到「${failover.toLabel}」` : '额度已满，已自动切换到号池里的另一个账号';
-    const hint = retry === 'resend' ? '正在用新账号重发这条消息…' : retry === 'continue' ? '正在用新账号接着做…' : '重试这条消息，或发「继续」接着做。';
+    const title = run.showAccounts ? `账号「${failover.fromLabel}」${why}，已自动切换到「${failover.toLabel}」` : '额度已用尽，已自动切换到账号池中的其他账号';
+    const hint = retry === 'resend' ? '正在使用新账号重新发送此消息…' : retry === 'continue' ? '正在使用新账号继续…' : '请重试此消息，或发送「继续」以恢复执行。';
     console.log(`[claude] ${limitKind} on ${failover.fromLabel} → ${failover.toLabel}${retry ? ' (client ' + retry + ')' : ''}`);
     // 前端收到错误卡会立刻重发同一会话：让它等这个 CLI 退干净再冷起（同硬停止的 stopping 闸），
     // 一份 transcript 不许两个写入者。
     run.gen.stopping = run.procExited;
-    run.send({ type: 'error', kind: 'rate_limit', title, hint, resetsAt: 0, autoRetry: retry || undefined, message: title + ' — ' + hint });
+    run.send({ type: 'error', kind: 'rate_limit', title, hint, resetsAt: 0, autoRetry: retry || undefined, message: title + '。' + hint });
   } else if (lim) {
     // 撞限额且没有别的号可换（号池路由关着 / 全员用尽）：官方 /code 页同款限额卡（Session limit reached /
     // Weekly limit reached）。CLI 那句英文原话不再当回答渲染——以前它要么顶替正文（零产出时），要么

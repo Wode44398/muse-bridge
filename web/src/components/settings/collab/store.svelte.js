@@ -49,7 +49,7 @@ export const rk = (key, part) => key + '|' + part;
 export function limitName(k) {
   if (k === 'maxLive') return t('同时运行的会话');
   if (k === 'maxChildren') return t('单个会话可派出的会话');
-  if (k === 'maxStreak') return t('连续自动续轮');
+  if (k === 'maxStreak') return t('连续自动轮次');
   if (k === 'maxDepth') return t('派发层数');
   return String(k || '');
 }
@@ -71,18 +71,18 @@ export function memorySourceName(src) {
 export function errMsg(e, { load = false } = {}) {
   switch (errorKind(e)) {
     case 'outside': return t('所选文件夹不在你的工作空间内');
-    case 'system': return t('不能使用系统目录');
-    case 'data': return t('不能使用数据目录');
-    case 'root': return t('不能使用磁盘根目录');
-    case 'network': return t('不能使用网络路径');
-    case 'self': return t('不能使用协作空间本身或其上级目录');
-    case 'broad': return t('不能使用主目录、整个工作空间或其上级目录');
+    case 'system': return t('不可使用系统目录');
+    case 'data': return t('不可使用数据目录');
+    case 'root': return t('不可使用磁盘根目录');
+    case 'network': return t('不可使用网络路径');
+    case 'self': return t('不可使用协作空间本身或其上级目录');
+    case 'broad': return t('不可使用主目录、整个工作空间或其上级目录');
     case 'missing': return t('文件夹不存在');
     case 'notdir': return t('所选项目不是文件夹');
     case 'range': return t('超出可选范围');
     case 'long': return t('最多 {n} 字', { n: HINT_MAX });
     case 'full': return t('协作空间数量已达上限');
-    case 'denied': return t('没有修改权限');
+    case 'denied': return t('无修改权限');
     case 'offline': return t('网络连接失败');
     default: {
       const code = Number(e && e.status) || 0;
@@ -352,7 +352,7 @@ export function collabTouchIndex(add) {
   add(t('协作'), [PID_LIST], { kw: t('协作空间 跨 agent 派发 共用记忆 collaboration') });
   for (const k of LIMIT_KEYS) add(limitName(k), [PID_LIST], { path: [...P, t('全局上限')], k: 'glim:' + k, kw: t('全局上限') + ' ' + t('不限') });
   // 「各 agent 擅长」：一家一行，命中时列表页那一行亮两下
-  for (const id of hintIds()) add(agentName(id), [PID_LIST], { path: [...P, t('各 agent 擅长')], k: 'hint:' + id, kw: t('擅长 分工 适合的任务') });
+  for (const id of hintIds()) add(agentName(id), [PID_LIST], { path: [...P, t('各 agent 专长')], k: 'hint:' + id, kw: t('擅长 专长 分工 适合的任务') });
   for (const r of spaceRows(hub.workspaces, null).on) {
     const st = [PID_LIST, pidSpace(r.key)], sp = [...P, r.name];
     add(r.name, st, { path: P, kw: t('协作空间') + ' ' + r.path });
@@ -369,7 +369,7 @@ export function collabDeskIndex() {
   const out = [
     { sec: 'collab', id: 'collab', label: t('协作空间'), keys: t('协作 跨 agent 派发 共用记忆 collaboration') },
     ...LIMIT_KEYS.map((k) => ({ sec: 'collab', id: 'collab-glim:' + k, label: t('全局上限') + ' · ' + limitName(k), keys: t('上限') + ' ' + t('不限') })),
-    ...hintIds().map((id) => ({ sec: 'collab', id: 'collab-hint:' + id, label: t('各 agent 擅长') + ' · ' + agentName(id), keys: t('擅长 分工 适合的任务') })),
+    ...hintIds().map((id) => ({ sec: 'collab', id: 'collab-hint:' + id, label: t('各 agent 专长') + ' · ' + agentName(id), keys: t('擅长 专长 分工 适合的任务') })),
   ];
   for (const r of spaceRows(hub.workspaces, null).on) {
     const sub = 'sp:' + r.key, at = (s) => r.name + ' · ' + s;

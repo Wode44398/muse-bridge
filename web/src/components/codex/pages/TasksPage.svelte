@@ -3,7 +3,7 @@
   // 工作文件夹落在某个 Codex 项目里的排在前面（同一个仓库），其余放在「其它」。开关是真的：乐观切换、失败回滚并就地写原因。
   // 定时任务的执行者目前只有 Claude 和 dimensio（服务端 routines 没有 codex 引擎），这里如实写出来，不假装能让 Codex 跑。
   import { onMount } from 'svelte';
-  import { t, tr } from '../../../lib/i18n.js';
+  import { t, tc, tr } from '../../../lib/i18n.js';
   import { api } from '../../../lib/api.js';
   import { ui, pluginOn, screenOn, hostIsServer } from '../../../lib/state.svelte.js';
   import { goto } from '../../../lib/pageMorph.js';
@@ -22,7 +22,7 @@
   const canOpenAll = $derived(on && screenOn('claude') && !isPageWindow());
   const split = $derived(splitRoutines(rt.items, codex.projects));
   const groups = $derived(split.inProject.length
-    ? [{ cap: t('在 Codex 项目里'), rows: split.inProject }, ...(split.other.length ? [{ cap: t('其它'), rows: split.other }] : [])]
+    ? [{ cap: t('Codex 项目'), rows: split.inProject }, ...(split.other.length ? [{ cap: t('其他'), rows: split.other }] : [])]
     : split.other.length ? [{ cap: '', rows: split.other }] : []);
 
   const done = (r) => r.schedule?.type === 'once' && !r.nextRun && r.lastRun;
@@ -54,8 +54,8 @@
     } catch (e) {
       const j = rt.items.findIndex((x) => x.id === r.id);
       if (j >= 0) rt.items[j] = prev;
-      const why = e?.body?.error ? tr(e.body.error) : hostIsServer() ? t('连不上服务器，请重试') : t('连不上电脑，请重试');
-      err = next ? t('没能启用「{name}」：{why}', { name: r.name, why }) : t('没能暂停「{name}」：{why}', { name: r.name, why });
+      const why = e?.body?.error ? tr(e.body.error) : hostIsServer() ? t('无法连接服务器，请重试') : t('无法连接电脑，请重试');
+      err = next ? t('启用「{name}」失败：{why}', { name: r.name, why }) : t('暂停「{name}」失败：{why}', { name: r.name, why });
     } finally {
       const s = new Set(busy); s.delete(r.id); busy = s;
     }
@@ -76,19 +76,18 @@
   <div class="pg-hd">
     <div class="t">
       <h2>{t('定时任务')}</h2>
-      <p>{t('到点自动开一个会话去做，跑完通知你。和 bridge 的定时任务是同一套。')}</p>
     </div>
     {#if canOpenAll}<button class="tbtn pri" onclick={openAll}>{t('打开定时任务')}</button>{/if}
   </div>
 
   {#if !on}
-    <p class="pg-note">{t('这台服务器关掉了定时任务功能。')}</p>
+    <p class="pg-note">{t('此服务器已停用定时任务。')}</p>
   {:else if rt.err && !rt.loaded}
-    <div class="pg-list sq"><div class="pg-row"><span class="ic sq"><Icon name="warn" /></span><span class="tx"><b>{t('定时任务没读出来')}</b><span>{hostIsServer() ? t('连不上服务器，请重试') : t('连不上电脑，请重试')}</span></span><button class="tbtn" onclick={() => loadRoutines()}>{t('重试')}</button></div></div>
+    <div class="pg-list sq"><div class="pg-row"><span class="ic sq"><Icon name="warn" /></span><span class="tx"><b>{t('定时任务读取失败')}</b><span>{hostIsServer() ? tc('codex', '无法连接服务器，请重试') : tc('codex', '无法连接电脑，请重试')}</span></span><button class="tbtn" onclick={() => loadRoutines()}>{t('重试')}</button></div></div>
   {:else if !rt.loaded}
     <p class="pg-note">{t('正在读取…')}</p>
   {:else if !groups.length}
-    <div class="pg-list sq"><div class="pg-row"><span class="ic sq"><Icon name="clock" /></span><span class="tx"><b>{t('还没有定时任务')}</b><span>{t('在定时任务页里新建一个，到点就会自动跑')}</span></span></div></div>
+    <div class="pg-list sq"><div class="pg-row"><span class="ic sq"><Icon name="clock" /></span><span class="tx"><b>{t('暂无定时任务')}</b><span>{t('可在「定时任务」页面新建。')}</span></span></div></div>
   {:else}
     {#each groups as g (g.cap)}
       {#if g.cap}<div class="pg-cap">{g.cap}</div>{/if}
@@ -108,7 +107,7 @@
     {/each}
   {/if}
   {#if err}<p class="pg-err" role="alert"><Icon name="warn" />{err}</p>{/if}
-  {#if on}<p class="pg-note">{t('执行者目前是 Claude 或 dimensio；Codex 还不能被定时任务调起。')}</p>{/if}
+  {#if on}<p class="pg-note">{t('定时任务目前由 Claude 或 dimensio 执行，暂不支持 Codex。')}</p>{/if}
 </div>
 
 <style>

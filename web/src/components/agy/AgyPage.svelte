@@ -328,8 +328,8 @@
                 type="button"
                 class="tb-icon-btn"
                 onclick={() => closePage('agy')}
-                title={t('回到 bridge 主页')}
-                aria-label={t('回到 bridge 主页')}
+                title={t('返回 Bridge 主页')}
+                aria-label={t('返回 Bridge 主页')}
               >
                 <AgyBridgeMark />
               </button>
@@ -362,7 +362,7 @@
                 class="tb-folder-btn pick"
                 class:on={agy.projectSheetOpen}
                 onclick={openFolderPicker}
-                title={agy.standalone ? t('不进任何文件夹；点开可换成文件夹') : (agy.cwd || agy.defaultCwd || t('选择这次对话的工作空间文件夹'))}
+                title={agy.standalone ? undefined : (agy.cwd || agy.defaultCwd || t('选择当前对话的工作空间文件夹'))}
               >
                 <span class="msr">{agy.standalone ? 'chat_bubble' : 'folder'}</span>
                 <span class="tb-folder">{pickLabel}</span>
@@ -466,7 +466,6 @@
   {#if agy.pickerOpen}
     <ProjectPicker
       title={t('选择工作空间文件夹')}
-      hint={t('把文件夹拖进底栏，作为 Antigravity 会话的工作目录')}
       preferPath={agy.cwd || ''}
       onPick={createAgyProjectAt}
       onClose={() => { agy.pickerOpen = false; }}

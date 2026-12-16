@@ -276,7 +276,7 @@ test('direct：子会话数到上限 → 不落卡、照实告诉模型（点卡
   for (let i = 0; i < F._limits.MAX_CHILDREN; i++) F.addLink(ctx, `cccccccc-0000-4000-8000-00000000000${i}`, { parent: PARENT, title: 'c' + i });
   const own = await call(srv, 'start_session', { initiation: 'own_initiative', title: '后续', prompt: 'p', background: BG }, 'toolu_kids1');
   assert.equal(own.isError, true);
-  assert.match(text(own), /开不了新会话：这个会话已经派生了 8 个子会话/);
+  assert.match(text(own), /开不了新会话：此会话的子会话数已达上限（8 个）/);
   const offer = await call(srv, 'start_session', { initiation: 'offer', title: '新任务' }, 'toolu_kids2');
   assert.match(text(offer), /开不了新会话/);
   assert.equal(recordsOf('toolu_kids1').length + recordsOf('toolu_kids2').length, 0);
@@ -893,7 +893,7 @@ test('list_sessions 多两段（有往来的会话、协作空间里这个工作
   // 协作空间里：列出同一工作空间在跑的（写成 agent:id，带它在干什么）；agent:id 能读、能发
   space(true);
   ls = text(await call(srv, 'list_sessions', {}));
-  assert.match(ls, new RegExp(`这个工作空间里在跑的（to 写成 agent:id）：\\n- Antigravity「读网页」— agy:${RUN}，在跑，在做：打开 example\\.com`));
+  assert.match(ls, new RegExp(`这个工作空间里在跑的（to 写成 agent:id）：\\n- Antigravity「读网页」— agy:${RUN}，运行中，在做：打开 example\\.com`));
   assert.match(text(await call(srv, 'read_session', { to: `agy:${RUN}` })), new RegExp(`Antigravity 的回复：${RUN}`));
   const sent = text(await call(srv, 'send_message', { to: `agy:${RUN}`, message: '你那边读到第几节了？' }));
   assert.match(sent, /^对方原本空闲，已唤醒它开一轮来处理。（调用号 call_[0-9a-f]{8}，to 也可以写它）对方这一轮处理完你会收到一条回执/);
@@ -955,9 +955,9 @@ test('「先问我」兜底：审批卡没批过时工具自己弹问答卡，�
   // 同意 → 开
   let p = call(srv, 'start_session', { initiation: 'user_asked', title: '跑测试', prompt: 'p', background: BG }, 'toolu_q1');
   const q = await answerQ('允许');
-  assert.equal(q.questions[0].question, 'Claude 请求新开会话「跑测试」，是否允许？', '同家：不带家名；措辞中性');
-  assert.equal(q.questions[0].options[0].description, '交代内容：p', '「允许」那一项：固定前缀 + 正文开头（四家一个样）');
-  assert.deepEqual(q.questions[0].options.map((o) => [o.label, o.description]), [['允许', '交代内容：p'], ['不允许', '跳过这一步']], '选项名不变（判定按它）');
+  assert.equal(q.questions[0].question, 'Claude 请求新建会话「跑测试」，是否允许？', '同家：不带家名；措辞中性');
+  assert.equal(q.questions[0].options[0].description, '任务说明：p', '「允许」那一项：固定前缀 + 正文开头（四家一个样）');
+  assert.deepEqual(q.questions[0].options.map((o) => [o.label, o.description]), [['允许', '任务说明：p'], ['不允许', '跳过此步骤']], '选项名不变（判定按它）');
   assert.match(text(await p), /已开出子会话/);
   assert.equal(replays.length, 1);
   // 不同意 → 不开
@@ -1003,8 +1003,8 @@ test('派发确认卡（别家）：问句带那一家的名字、措辞中性�
   for (let i = 0; i < 100 && !ev('question').length; i++) await new Promise((r) => setTimeout(r, 5));
   const q = ev('question').at(-1);
   assert.equal(q.questions[0].header, '派发确认');
-  assert.equal(q.questions[0].question, 'Claude 请求新开 Antigravity 会话「核对更新日志」，是否允许？');
-  assert.deepEqual(q.questions[0].options.map((o) => [o.label, o.description]), [['允许', '交代内容：看下 CHANGELOG'], ['不允许', '跳过这一步']]);
+  assert.equal(q.questions[0].question, 'Claude 请求新建 Antigravity 会话「核对更新日志」，是否允许？');
+  assert.deepEqual(q.questions[0].options.map((o) => [o.label, o.description]), [['允许', '任务说明：看下 CHANGELOG'], ['不允许', '跳过此步骤']]);
   pendingQuestions.get(q.qid).settle({ answers: [{ selected: ['不允许'] }] });
   const no = await p;
   assert.equal(no.isError, true);

@@ -76,13 +76,13 @@ export const moveQueued = (id, to) => queueOp('move', { id, to });
 export const clearQueued = () => queueOp('clear');
 export async function promoteQueued(id) {
   const r = await queueOp('promote', { id });
-  if (r && r.sent === false) queueState.error = tt('现在没法立即发送，它会在 Claude 处理完后发出');
+  if (r && r.sent === false) queueState.error = tt('无法立即发送，消息将在 Claude 完成本轮后发出');
   return r;
 }
 // 放回输入框编辑（排队栏 ✎ / 菜单 / 输入框空着按 ↑ / 工作中按 Esc）：从队列取出，文字经外部预填桥
 // 灌进当前输入栏，附件回暂存区。输入框里已有草稿就不动（官方同款：先发送或清空）。
 export async function editQueued(id) {
-  if (composerHasDraft()) { queueState.error = tt('输入框里已有草稿，先发送或清空再编辑排队消息'); return false; }
+  if (composerHasDraft()) { queueState.error = tt('输入框中已有草稿，请先发送或清空，再编辑排队消息'); return false; }
   const r = await queueOp('take', { id });
   const it = r && r.item;
   if (!it) return false;
@@ -155,9 +155,9 @@ export async function takeSteer(uuid, how = 'retract') {
   finally { retracting.delete(uuid); if (seg) seg.retracting = false; }
   if (!r || !r.ok) {
     if (seg && r && r.reason) seg.read = true;   // CLI 抢先读到了 / 服务端已不认这条：气泡转实，不再给撤回
-    queueState.error = r && r.reason === 'read' ? tt('Claude 已经读到这条了')
-      : r && r.reason ? (how === 'force' ? tt('这条插话已经不能打断重发了') : tt('这条插话撤不回了'))
-        : (how === 'force' ? tt('打断没成功，请重试') : tt('撤回没成功，请重试'));
+    queueState.error = r && r.reason === 'read' ? tt('Claude 已读取此消息')
+      : r && r.reason ? (how === 'force' ? tt('此插话已无法打断重发') : tt('此插话已无法撤回'))
+        : (how === 'force' ? tt('打断失败，请重试') : tt('撤回失败，请重试'));
     return null;
   }
   return r;
@@ -165,7 +165,7 @@ export async function takeSteer(uuid, how = 'retract') {
 export async function retractSteer(uuid) {
   const sid = session.id;
   if (!sid || !uuid || retracting.has(uuid)) return false;
-  if (composerHasDraft()) { queueState.error = tt('输入框里已有草稿，先发送或清空再撤回插话'); return false; }
+  if (composerHasDraft()) { queueState.error = tt('输入框中已有草稿，请先发送或清空，再撤回插话'); return false; }
   const r = await takeSteer(uuid, 'retract');
   if (!r) return false;
   if (session.id === sid) {

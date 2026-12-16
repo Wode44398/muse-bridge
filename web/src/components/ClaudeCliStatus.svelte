@@ -40,9 +40,9 @@
   const head = $derived(!st ? ''
     : st.state === 'downloading' ? t('正在下载 · {pct}%', { pct })
     : st.state === 'verifying' ? t('正在校验…')
-    : st.state === 'failed' ? t('没装好')
-    : st.state === 'missing' ? t('没找到')
-    : mismatch ? t('在用本机的 {have}', { have: st.version || '?' }) : '');
+    : st.state === 'failed' ? t('安装失败')
+    : st.state === 'missing' ? t('未检测到')
+    : mismatch ? t('正在使用本机的 {have}', { have: st.version || '?' }) : '');
   const canRetry = $derived(!!st && st.download && !st.progress && st.state !== 'verifying' && (st.state === 'failed' || mismatch));
 </script>
 
@@ -57,13 +57,13 @@
       <p class="ccs-n">{t('{done} / {total} MB · 来自 {host}', { done: MB(st.progress.done), total: MB(st.progress.total), host: st.progress.host || '' })}</p>
       <!-- 下载量（压缩包）与解开后的大小分开说：progress.packed = 进度按压缩包算（服务端拿到了 Content-Length） -->
       {#if !mismatch}
-        {#if st.progress.packed}<p class="ccs-n">{t('首次使用要从官方源下载约 {mb} MB（解开后约 {full} MB），只需一次；下载完就能对话。', { mb: MB(st.progress.total), full: MB(st.size) })}</p>
-        {:else}<p class="ccs-n">{t('首次使用要从官方源下载运行组件（解开后约 {full} MB），只需一次；下载完就能对话。', { full: MB(st.size || st.progress.total) })}</p>{/if}
+        {#if st.progress.packed}<p class="ccs-n">{t('首次使用需从官方源下载约 {mb} MB（解压后约 {full} MB），仅需下载一次。', { mb: MB(st.progress.total), full: MB(st.size) })}</p>
+        {:else}<p class="ccs-n">{t('首次使用需从官方源下载运行组件（解压后约 {full} MB），仅需下载一次。', { full: MB(st.size || st.progress.total) })}</p>{/if}
       {/if}
     {/if}
-    {#if mismatch}<p class="ccs-n">{t('需要 {want}，正在用本机的 {have}，个别功能可能不正常。', { want: st.want || '?', have: st.version || '?' })}</p>{/if}
+    {#if mismatch}<p class="ccs-n">{t('需要 {want}，当前使用本机的 {have}，部分功能可能无法正常使用。', { want: st.want || '?', have: st.version || '?' })}</p>{/if}
     {#if st.error}<p class="ccs-n" class:err={bad}>{tr(st.error)}</p>{/if}
-    {#if st.state === 'missing'}<p class="ccs-n">{t('没找到 Claude Code {want}：在运行 bridge 服务端的电脑上安装它，或在服务端 config.json 里用 claudeCliPath 指定位置。', { want: st.want || '' })}</p>{/if}
+    {#if st.state === 'missing'}<p class="ccs-n">{t('未找到 Claude Code {want}。请在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。', { want: st.want || '' })}</p>{/if}
     {#if canRetry}<button type="button" class="ccs-btn" onclick={retry} disabled={busy}>{busy ? t('正在重试…') : t('重试')}</button>{/if}
   </div>
 {/if}

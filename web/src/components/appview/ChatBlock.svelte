@@ -56,7 +56,7 @@
 
   const desk = $derived(ctx?.variant === 'desktop');
   const started = $derived(!!chat.sid || chat.messages.length > 0);
-  const placeholder = $derived(block?.placeholder || (started ? t('接着说…') : t('问 Claude…')));
+  const placeholder = $derived(block?.placeholder || (started ? t('回复…') : t('向 Claude 提问…')));
   const canSend = $derived(!!draft.trim() && !chat.starting && !chat.needGrant);
 
   async function send() {
@@ -125,17 +125,17 @@
   function toolLine(m) {
     const tl = m.tools;
     if (!tl || !tl.n) return '';
-    if (tl.active && m.streaming) return t('正在用 {name}', { name: tl.active });
-    const s = t('用了 {n} 次工具', { n: tl.n });
-    return tl.err ? s + ' · ' + t('{n} 次出错', { n: tl.err }) : s;
+    if (tl.active && m.streaming) return t('正在使用 {name}', { name: tl.active });
+    const s = t('{n} 次工具调用', { n: tl.n });
+    return tl.err ? s + ' · ' + t('{n} 次失败', { n: tl.err }) : s;
   }
 
   const status = $derived(
     chat.needGrant ? '' :
-    chat.loading ? t('加载中') :
+    chat.loading ? t('正在加载…') :
     chat.approval ? t('待批准') :
-    chat.running ? t('正在回复') :
-    chat.sid && !chat.connected && !chat.error ? t('正在连接') : '',
+    chat.running ? t('正在回复…') :
+    chat.sid && !chat.connected && !chat.error ? t('正在连接…') : '',
   );
 </script>
 
@@ -161,7 +161,7 @@
 
 {#snippet grantRow()}
   <div class="cb-grant" role="status">
-    <span>{t('这个应用想和 Claude 对话，要你先允许')}</span>
+    <span>{t('此应用请求与 Claude 对话')}</span>
     <button type="button" class="cb-link strong" onclick={() => chat.grant()}>{t('允许')}</button>
   </div>
 {/snippet}
@@ -181,7 +181,7 @@
         </span>
         {#if chat.sid}
           <button type="button" class="cb-link" onclick={() => chat.openInClaude()}>
-            {t('在 Claude 里打开')}
+            {t('在 Claude 中打开')}
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5h6.5V10M12.5 3.5 4 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         {/if}
@@ -189,9 +189,9 @@
 
       <div class="cb-list" bind:this={listEl} {onscroll} role="log" aria-live="off">
         {#if chat.loading && !chat.messages.length}
-          <p class="cb-hint"><span class="av-spin" aria-hidden="true"></span>{t('加载中')}</p>
+          <p class="cb-hint"><span class="av-spin" aria-hidden="true"></span>{t('正在加载…')}</p>
         {:else if !chat.messages.length && !chat.needGrant && !chat.error}
-          <p class="cb-hint">{t('还没有消息')}</p>
+          <p class="cb-hint">{t('暂无消息')}</p>
         {/if}
         {#each chat.messages as m (m.key)}
           {#if m.role === 'user'}
@@ -203,7 +203,7 @@
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div class="cb-md" onclick={onMdClick}>{@html m.streaming ? renderStreamingMarkdown(m.text) : renderMarkdown(m.text)}</div>
               {:else if m.streaming && !tl}
-                <p class="cb-think" aria-label={t('正在想')}><i></i><i></i><i></i></p>
+                <p class="cb-think" aria-label={t('正在思考')}><i></i><i></i><i></i></p>
               {/if}
               {#if tl}<p class="cb-tool" class:live={m.streaming && m.tools?.active}>{tl}</p>{/if}
               {#if m.error}<p class="cb-merr">{m.error}</p>{/if}
@@ -219,7 +219,7 @@
             <b>{chat.approval.kind === 'question' ? t('Claude · 待回复') : t('Claude · 待批准')}</b>
             {#if chat.approval.title}<small>{chat.approval.title}</small>{/if}
           </div>
-          <button type="button" class="cb-btn go" onclick={() => chat.openInClaude()}>{t('去处理')}</button>
+          <button type="button" class="cb-btn go" onclick={() => chat.openInClaude()}>{t('处理')}</button>
         </div>
       {/if}
       {#if chat.needGrant}{@render grantRow()}{/if}

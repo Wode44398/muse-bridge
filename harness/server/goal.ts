@@ -99,19 +99,19 @@ export function afterRound(g: GoalState, outcome: RoundOutcome, usedTools: boole
   if (g.status !== "active") return { goal: g, next: "stop" };
   const pause = (reason: string) => ({ goal: { ...g, status: "paused" as const, reason, blocked: undefined, updatedAt: now }, next: "stop" as const });
   if (g.achieved) return { goal: { ...g, status: "done", reason: g.achieved, updatedAt: now }, next: "stop" };
-  if (outcome.kind === "aborted") return pause(outcome.by === "user" ? "你按了停止" : "服务重启打断了这一轮");
-  if (outcome.kind === "error") return pause(`这一轮出错：${outcome.summary}`);
-  if (g.blocked) return pause(`需要你：${g.blocked}`);
+  if (outcome.kind === "aborted") return pause(outcome.by === "user" ? "已手动停止" : "本轮因服务重启而中断");
+  if (outcome.kind === "error") return pause(`本轮失败：${outcome.summary}`);
+  if (g.blocked) return pause(`待处理：${g.blocked}`);
   const idleRounds = usedTools ? 0 : g.idleRounds + 1;
-  if (idleRounds >= GOAL_IDLE_LIMIT) return pause(`连续 ${GOAL_IDLE_LIMIT} 轮没有动手`);
-  if (g.round - g.roundBase >= g.maxRounds) return pause(`轮数用完（${g.maxRounds} 轮）`);
-  if (now - g.budgetFrom >= g.maxMinutes * 60_000) return pause(`时长用完（${g.maxMinutes} 分钟）`);
+  if (idleRounds >= GOAL_IDLE_LIMIT) return pause(`连续 ${GOAL_IDLE_LIMIT} 轮无操作`);
+  if (g.round - g.roundBase >= g.maxRounds) return pause(`已达轮次上限（${g.maxRounds} 轮）`);
+  if (now - g.budgetFrom >= g.maxMinutes * 60_000) return pause(`已达时长上限（${g.maxMinutes} 分钟）`);
   return { goal: { ...g, idleRounds, updatedAt: now }, next: "continue" };
 }
 
 // 服务重启后从盘上读回：进行中的一律暂停（冷恢复不自动续）
 export function coldGoal(g: GoalState): GoalState {
-  return g.status === "active" ? { ...g, status: "paused", reason: "服务重启了，目标先暂停——点「继续」接着做", blocked: undefined, achieved: undefined } : g;
+  return g.status === "active" ? { ...g, status: "paused", reason: "服务已重启，目标已暂停。点击「继续」以恢复。", blocked: undefined, achieved: undefined } : g;
 }
 
 // 用户点「继续」：再给一份同样的预算（轮数从现在算、时长重新计时）

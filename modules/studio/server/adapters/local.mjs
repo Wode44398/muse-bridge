@@ -18,8 +18,8 @@ export const localAdapter = {
       if (s.state === 'starting') return { detail: s.phase === 'queued' ? `排队等显卡（由「${who}」插件管理）` : `正在加载模型（由「${who}」插件管理）` };
       return { detail: `由「${who}」插件管理，生成时自动加载` };
     }
-    if (!s.installed) throw new AdapterError('本机还没装模型。装上「本机模型」插件后可以在插件里安装');
-    if (s.state !== 'ready') return { detail: s.state === 'off' ? '已安装，还没启动' : `状态：${s.state}` };
+    if (!s.installed) throw new AdapterError('本机尚未安装模型。请先安装「本机模型」插件，再在插件中安装模型。');
+    if (s.state !== 'ready') return { detail: s.state === 'off' ? '已安装，未启动' : `状态：${s.state}` };
     return { detail: '模型就绪' };
   },
 
@@ -30,7 +30,7 @@ export const localAdapter = {
     const opts = generationSettings({ ...p, negativePrompt: req.negative || '' });
     let images = req.inputs.filter((x) => x.role === 'edit' || x.role === 'ref').map((x) => x.data);
     if (!images.length && req.thread?.turns?.length) images = [req.thread.turns[req.thread.turns.length - 1].data];
-    if (images.reduce((n, b) => n + b.length, 0) > 100_000_000) throw new AdapterError('参考图超过内部大小预算');
+    if (images.reduce((n, b) => n + b.length, 0) > 100_000_000) throw new AdapterError('参考图总大小超出上限');
     const results = await generateLocalImage({
       prompt: req.prompt, images, aspectRatio: p.aspectRatio || 'auto', imageSize: p.imageSize || '2K', width: p.width, height: p.height, ...opts,
       onProgress: (s) => ctx.progress({

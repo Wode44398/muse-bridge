@@ -99,9 +99,9 @@
   <DGroup label={t('已归档的对话')}>
     <div class:hl-line={fl('cx-archived')}>
       {#if !cx.archivedLoaded}
-        <div class="drow cr"><span class="cr-tx"><span class="cr-s">{t('读取中…')}</span></span></div>
+        <div class="drow cr"><span class="cr-tx"><span class="cr-s">{t('正在读取…')}</span></span></div>
       {:else if !cx.archived.length}
-        <div class="drow cr"><span class="cr-tx"><span class="cr-s">{t('没有已归档的对话')}</span></span></div>
+        <div class="drow cr"><span class="cr-tx"><span class="cr-s">{t('暂无已归档的对话')}</span></span></div>
       {:else}
         {#each archivedShown as s (s.id)}
           {@const busy = cx.busy === 'archived:' + s.id}
@@ -132,7 +132,6 @@
     <div class="drow cr" class:hl={fl('cx-pet')}>
       <span class="cr-tx">
         <span class="cr-t">{t('吉祥物')}</span>
-        <span class="cr-s">{t('站在输入栏上，跟着 Codex 干活演；右键或长按他有节目单')}</span>
       </span>
       <span class="cr-tr">
         <DSwitch checked={codexPrefs.pet && !noPets} disabled={noPets || !pets.loaded} onchange={(v) => setCodexPref('pet', v)} />
@@ -162,7 +161,7 @@
     </div>
     <div class="drow cr" class:hl={fl('cx-haptics')}>
       <span class="cr-tx">
-        <span class="cr-t">{t('吐字震动')}</span>
+        <span class="cr-t">{t('输出时触感反馈')}</span>
       </span>
       <span class="cr-tr">
         <DSwitch checked={codexPrefs.haptics} onchange={(v) => setCodexPref('haptics', v)} />
@@ -174,13 +173,13 @@
 {#if !enabled}
   <!-- Codex 关着 / 这台机器跑不起来：原因在头图下 -->
 {:else if cx.loading && !cx.loaded}
-  <p class="note">{t('读取中…')}</p>
+  <p class="note">{t('正在读取…')}</p>
 {:else if cx.admin}
   <!-- 1–2. 号池与撞上限额时 -->
   <CodexPoolSection {fl} />
 
   <!-- 3. 新对话默认（照官方「配置」页） -->
-  <DGroup label={t('新对话默认')}>
+  <DGroup label={t('新对话默认设置')}>
     <div class="drow cr" class:hl={fl('cx-approval')}>
       <span class="cr-tx">
         <span class="cr-t">{t('批准策略')}</span>
@@ -232,7 +231,7 @@
 
   <!-- 4. 成员的默认档（多用户版才有成员） -->
   {#if ags.multiUser}
-    <DGroup label={t('成员的默认档')}>
+    <DGroup label={t('成员默认设置')}>
       <div class="drow cr" class:hl={fl('cx-member')}>
         <span class="cr-tx">
           <span class="cr-t">{t('批准策略')}</span>
@@ -250,7 +249,7 @@
         </span>
       </div>
       <div class="drow cr" class:hl={fl('cx-maxruns')}>
-        <span class="cr-tx"><span class="cr-t">{t('同时能跑几轮')}</span></span>
+        <span class="cr-tx"><span class="cr-t">{t('并发轮次上限')}</span></span>
         <span class="cr-tr">
           <DSelect options={maxRunsOptions()} value={cx.settings?.memberMaxRuns} onchange={(v) => saveSettings('member', { memberMaxRuns: v })} width="120px" />
         </span>
@@ -260,7 +259,7 @@
   {/if}
 
   <!-- 5. 实验性质功能 -->
-  <DGroup label={t('实验性质功能')}>
+  <DGroup label={t('实验功能')}>
     <div class="drow cr" class:hl={fl('cx-ask')}>
       <span class="cr-tx">
         <span class="cr-t">{t('请求用户输入')}</span>
@@ -315,7 +314,7 @@
   <DGroup label={tc('settings', '运行')}>
     <div class="drow cr" class:hl={fl('cx-idle')}>
       <span class="cr-tx">
-        <span class="cr-t">{t('空闲多久停掉进程')}</span>
+        <span class="cr-t">{t('进程空闲超时')}</span>
       </span>
       <span class="cr-tr">
         <DSelect options={idleOptions()} value={cx.settings?.idleStopMinutes} onchange={(v) => saveSettings('run', { idleStopMinutes: v })} width="120px" />
@@ -337,7 +336,7 @@
   </DGroup>
 {:else}
   <!-- 成员：自己的默认档（只读）与已归档的对话 -->
-  <DGroup label={t('你的默认档')}>
+  <DGroup label={t('你的默认设置')}>
     <DRow title={t('批准策略')} highlight={fl('cx-approval')}>
       {#snippet trailing()}<span class="num">{approvalLabel(cx.effective?.approvalPolicy)}</span>{/snippet}
     </DRow>
@@ -345,7 +344,7 @@
       {#snippet trailing()}<span class="num">{sandboxLabel(cx.effective?.sandbox)}</span>{/snippet}
     </DRow>
     {#if cx.effective?.maxRuns}
-      <DRow title={t('同时能跑')} highlight={fl('cx-maxruns')}>
+      <DRow title={t('并发轮次上限')} highlight={fl('cx-maxruns')}>
         {#snippet trailing()}<span class="num">{t('{n} 轮', { n: cx.effective.maxRuns })}</span>{/snippet}
       </DRow>
     {/if}

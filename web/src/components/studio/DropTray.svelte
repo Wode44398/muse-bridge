@@ -18,8 +18,8 @@
   const LABEL_TEXT = { image: t('作为提示词'), video: t('作为提示词'), voice: t('朗读文本'), music: t('作为提示词') };
   const nameOf = (role) => (role === 'text' ? LABEL_TEXT[page] : roleName(role));
   const REASON = {
-    kind: () => t('放不了这类素材'),
-    model: () => t('当前模型不接收'),
+    kind: () => t('不支持该类素材'),
+    model: () => t('当前模型不支持'),
     full: (s) => t('最多 {n} 张', { n: s.max }),
     refMix: () => t('已有参考图'),
     frameMix: () => t('已有首尾帧'),
@@ -32,12 +32,12 @@
   // 视频页的参考视频 / 参考音频槽只在当前模型收它们时才摆（Seedance 这类）；别的模型不占位置
   const slots = $derived(SLOTS[page].filter((r) => !(OPTIONAL_SLOTS[page] || []).includes(r) || !!model?.inputs?.[r]).map((role) => ({ role, st: (model, stateOf(role)) })));
   const allOff = $derived(live && slots.every((s) => !s.st.ok));
-  const offText = $derived(slots.every((s) => s.st.reason === 'kind') ? t('这一页用不上这类素材') : t('当前模型不接收这类素材'));
+  const offText = $derived(slots.every((s) => s.st.reason === 'kind') ? t('此页面不支持该类素材') : t('当前模型不支持该类素材'));
 
   function slot(node, role) {
     const opts = (r) => ({
       key: 'studio-slot:' + page + ':' + r, effect: 'send',
-      label: () => t('松开用作{role}', { role: nameOf(r) }),
+      label: () => t('松开以用作{role}', { role: nameOf(r) }),
       accept: (p) => !!slotDropFor(page, p, r),
       drop: (p) => slotDropFor(page, p, r)?.(),
     });
@@ -48,7 +48,7 @@
 </script>
 
 {#if live}
-  <div class="dt" class:off={allOff} role="group" aria-label={t('把素材放到哪里')}>
+  <div class="dt" class:off={allOff} role="group" aria-label={t('素材放置位置')}>
     {#if allOff}
       <div class="dt-off">{offText}</div>
     {:else}

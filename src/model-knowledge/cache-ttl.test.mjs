@@ -50,7 +50,7 @@ test('本机 / 局域网的推理服务不提示（网关的 127.0.0.1 要换成
 test('毫秒版与说明', () => {
   assert.equal(cacheTtlMs('claude-opus-5-5', { host: 'api.anthropic.com' }), 300_000);
   assert.equal(cacheTtlMs('glm-5.3', { host: 'open.bigmodel.cn' }), 0);
-  assert.equal(cacheTtlNote('glm-5.3', { host: 'open.bigmodel.cn' }), '官方未公布缓存时长');
+  assert.equal(cacheTtlNote('glm-5.3', { host: 'open.bigmodel.cn' }), '');
   assert.equal(cacheTtlNote('gpt-6-astra', { host: 'api.openai.com', user: 3 }), '');
   for (const [k, v] of Object.entries(CACHE_VENDORS)) assert.ok(v.src.startsWith('https://'), `${k} 要有出处`);
 });

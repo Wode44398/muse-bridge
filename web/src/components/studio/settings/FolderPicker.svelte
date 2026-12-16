@@ -31,7 +31,7 @@
       if (my !== seq) return;
       // 起点（还没建出来的默认文件夹）读不到：退到它的上一层
       if (path && my === 1) { const up = path.split('/').slice(0, -1).join('/'); seq = 0; load(up); return; }
-      items = []; err = tr(e?.body?.error || e?.message) || t('读不到这个文件夹');
+      items = []; err = tr(e?.body?.error || e?.message) || t('无法读取此文件夹');
     }
     loading = false;
   }
@@ -40,7 +40,7 @@
   async function mkdir() {
     const name = (mk?.name || '').trim();
     if (!name || mk.busy) return;
-    if (/[\\/:*?"<>|]/.test(name)) { mk.err = t('名字里不能有 \\ / : * ? " < > |'); return; }
+    if (/[\\/:*?"<>|]/.test(name)) { mk.err = t('名称不能包含 \\ / : * ? " < > |'); return; }
     mk.busy = true; mk.err = '';
     try { await api.mkdir(path, name); mk = null; await load(path ? path + '/' + name : name); }
     catch (e) { mk.err = tr(e?.body?.error || e?.message) || t('新建失败'); mk.busy = false; }
@@ -82,14 +82,14 @@
       {#if mk}
         <div class="mk">
           <!-- svelte-ignore a11y_autofocus -->
-          <input class="in" placeholder={t('新文件夹的名字')} bind:value={mk.name} autofocus onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) mkdir(); }} />
+          <input class="in" placeholder={t('新文件夹名称')} bind:value={mk.name} autofocus onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) mkdir(); }} />
           <button type="button" class="btn sm primary" disabled={!mk.name.trim() || mk.busy} onclick={mkdir}>{t('新建')}</button>
           <button type="button" class="btn sm ghost" onclick={() => (mk = null)}>{t('取消')}</button>
           {#if mk.err}<p class="mkerr">{mk.err}</p>{/if}
         </div>
       {/if}
       {#if loading}
-        <div class="msg">{t('载入中…')}</div>
+        <div class="msg">{t('正在加载…')}</div>
       {:else if err}
         <div class="msg err">{err}</div>
       {:else}
@@ -101,16 +101,16 @@
               <svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>
             </button>
           {:else}
-            <div class="msg">{t('这里没有子文件夹')}</div>
+            <div class="msg">{t('暂无子文件夹')}</div>
           {/each}
         </div>
       {/if}
     </div>
 
     <footer class="foot">
-      <span class="here"><span class="hl">{t('存到')}</span><span class="hp">{path || t('工作空间根目录')}</span></span>
+      <span class="here"><span class="hl">{t('保存到')}</span><span class="hp">{path || t('工作空间根目录')}</span></span>
       <button type="button" class="btn ghost" onclick={() => onClose?.()}>{t('取消')}</button>
-      <button type="button" class="btn primary" disabled={loading || !!err} onclick={() => onPick?.(path)}>{t('选这里')}</button>
+      <button type="button" class="btn primary" disabled={loading || !!err} onclick={() => onPick?.(path)}>{t('选择此文件夹')}</button>
     </footer>
   </div>
 </div>

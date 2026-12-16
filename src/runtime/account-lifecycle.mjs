@@ -236,7 +236,7 @@ async function retry(fn, tries = 6) {
 
 async function handleData(id, mode, meta) {
   const dir = accountDir(id);
-  if (!dir) return { mode: 'kept', error: '账号目录不在用户根下，没有动它' };
+  if (!dir) return { mode: 'kept', error: '账号目录不在用户根目录下，已保留' };
   if (!existsSync(dir)) return { mode: mode === 'archive' ? 'archived' : 'purged', empty: true };
   if (mode === 'archive') {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -244,13 +244,13 @@ async function handleData(id, mode, meta) {
     try { mkdirSync(ARCHIVE_DIR, { recursive: true }); } catch {}
     // 同一个盘上改名是一次元数据操作，很快，留着同步版
     const r = await retry(() => renameSync(dir, dest));
-    if (!r.ok) return { mode: 'kept', error: '归档失败（目录被占用？）：' + r.error };
+    if (!r.ok) return { mode: 'kept', error: '归档失败，目录可能被占用：' + r.error };
     try { writeFileSync(path.join(dest, 'account.json'), JSON.stringify(meta, null, 2)); } catch {}
     return { mode: 'archived', archive: dest };
   }
   // 异步删：一个成员目录几万个文件，同步 rmSync 会把事件循环卡上好几秒（实测 3.3 万个小文件 8.3 秒），所有人的对话一起停住
   const r = await retry(() => rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }), 3);
-  if (!r.ok || existsSync(dir)) return { mode: 'partial', error: '没删干净（文件被占用？），剩下的在 ' + dir + (r.ok ? '' : '：' + r.error) };
+  if (!r.ok || existsSync(dir)) return { mode: 'partial', error: '部分文件删除失败，可能被占用，剩余文件位于 ' + dir + (r.ok ? '' : '：' + r.error) };
   return { mode: 'purged' };
 }
 

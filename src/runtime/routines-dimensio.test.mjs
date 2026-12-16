@@ -104,7 +104,7 @@ test('接着上次的会话：第一次记下会话，之后续它（不再给�
   assert.equal(second.body.config.workspace, undefined, '续会话时工作区由会话自己定');
   script.start.push({ ok: false, code: 'busy', error: '接着用的那个会话正在进行中' });
   await runRoutine(ctx, r.id, 'schedule');
-  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).preview], ['skipped', '接着用的那个会话正在进行中，这次没有打断它。']);
+  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).preview], ['skipped', '上次的会话正在运行，为避免中断，已跳过本次运行。']);
   script.start.push({ ok: false, code: 'gone', error: '接着用的那个会话已经不在了' }, { ok: true, id: D2, runId: 'run-x' });
   await runRoutine(ctx, r.id, 'schedule');
   const starts = calls.filter((c) => c.op === 'routine').slice(-2);
@@ -118,18 +118,18 @@ test('失败处理：开不了（设置不认 / 连不上）记 error；结局 e
   script.start.push({ ok: false, code: 'config', error: 'unknown provider: nope' });
   await runRoutine(ctx, r.id, 'manual');
   assert.equal(lastRun(r.id).status, 'error');
-  assert.match(lastRun(r.id).preview, /^dimensio 不认这条任务的设置：unknown provider: nope/);
+  assert.match(lastRun(r.id).preview, /^dimensio 不接受该任务的设置：unknown provider: nope/);
   assert.equal(recentNotices(ctx.key).at(-1).kind, 'error', '失败也通知（同 Claude）');
 
   script.start.push(new Error('dimensio 没起来'));
   await runRoutine(ctx, r.id, 'manual');
-  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).preview], ['error', 'dimensio 没能开跑：dimensio 没起来']);
+  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).preview], ['error', 'dimensio 无法开始运行：dimensio 没起来']);
 
   const cases = [
     [{ outcome: 'error', text: 'provider 429' }, 'error', 'provider 429'],
     [{ outcome: 'aborted', by: 'user', text: '' }, 'stopped', '已停止'],
-    [{ outcome: 'aborted', by: 'restart', text: '' }, 'stopped', /dimensio 重启，这次运行被中断/],
-    [{ outcome: 'unknown', text: 'x' }, 'stopped', /结局没记下/],
+    [{ outcome: 'aborted', by: 'restart', text: '' }, 'stopped', /dimensio 重启，本次运行已中断/],
+    [{ outcome: 'unknown', text: 'x' }, 'stopped', /未记录本次运行结果/],
   ];
   for (const [res, status, preview] of cases) {
     script.status.push({ ok: true, running: false, endedAt: Date.now(), ...res });
@@ -139,7 +139,7 @@ test('失败处理：开不了（设置不认 / 连不上）记 error；结局 e
   }
   script.status.push({ ok: false, code: 'gone', error: '这个会话已经不在了' });
   await runRoutine(ctx, r.id, 'manual');
-  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).preview], ['error', 'dimensio 里的这个会话已经不在了。']);
+  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).preview], ['error', '该会话在 dimensio 中已不存在。']);
 });
 
 test('等结局时问不到（dimensio 在重启）：隔一会儿接着问，问到了照常收尾', async () => {
@@ -154,7 +154,7 @@ test('这个身份没有 dimensio：不调 dimensio，记一条说明', async ()
   const r = mk();
   await runRoutine({ ...ctx, allowDimensio: false }, r.id, 'manual');
   assert.equal(calls.length, 0);
-  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).agent, lastRun(r.id).preview], ['error', 'dimensio', 'dimensio 未启用或没有权限，这次没有运行。']);
+  assert.deepEqual([lastRun(r.id).status, lastRun(r.id).agent, lastRun(r.id).preview], ['error', 'dimensio', 'dimensio 未启用或无权限，本次未运行。']);
   assert.equal(dimensioRoutineOk({ ...ctx, allowDimensio: false }), false);
   assert.equal(dimensioRoutineOk(ctx), true);
 });
@@ -192,7 +192,7 @@ test('路由字段：dimensio 只查形状、型号跟着厂商走；运行档�
   assert.deepEqual(dimModesFor(admin), ['auto', 'read-only', 'plan', 'bypass']);
   assert.deepEqual(dimModesFor(member), ['auto', 'read-only', 'plan']);
   assert.equal(codeFields(admin, { permissionMode: 'bypass' }, 'dimensio').permissionMode, 'bypass');
-  assert.throws(() => codeFields(member, { permissionMode: 'bypass' }, 'dimensio'), /你的账号不能选这个运行档位/);
+  assert.throws(() => codeFields(member, { permissionMode: 'bypass' }, 'dimensio'), /你的账号无法使用此运行档位/);
   assert.throws(() => codeFields(admin, { permissionMode: 'acceptEdits' }, 'dimensio'), /运行档位/, 'Claude 的模式不是 dimensio 的档位');
   const out = codeFields(admin, { worktree: true, branch: 'main', fast: true, shape: 'project', sessionMode: 'continue', notify: true }, 'dimensio');
   assert.deepEqual(out, { sessionMode: 'continue', notify: true });
@@ -223,7 +223,7 @@ test('路由：测试环境没装 dimensio 扩展 → 身份上 allowDimensio �
   assert.equal(g.body.engines.includes('dimensio'), false);
   assert.deepEqual(g.body.dimModes, []);
   const d = await call(exact['POST /api/routines'], 'POST', '/api/routines', { prompt: 'x', schedule: SCHED, agent: 'dimensio' });
-  assert.deepEqual([d.status, d.body.error], [403, 'dimensio 未启用，或你的账号没有使用权限']);
+  assert.deepEqual([d.status, d.body.error], [403, 'dimensio 未启用，或你的账号无使用权限']);
   const v = await call(exact['POST /api/routines'], 'POST', '/api/routines', { prompt: 'x', schedule: SCHED, agent: 'vertex' });
   assert.equal(v.status, 410);
 });

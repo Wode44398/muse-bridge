@@ -320,7 +320,7 @@ test('send / stop / history / events：只认本插件替本人开的会话，�
     assert.equal((await call('GET', chat(PID, 'history?session=' + encodeURIComponent(sid)), { as: 'member' })).status, 404, 'history ' + sid);
     const ev = await call('GET', chat(PID, 'events?session=' + encodeURIComponent(sid)), { as: 'member' });
     assert.equal(ev.status, 404, 'events ' + sid);
-    assert.match(ev.json.error, /不是这个插件替你开的/);
+    assert.match(ev.json.error, /非此插件代你创建/);
   }
   // 别的插件拿这个会话 id 也不行；主机拿成员的也不行
   assert.equal((await grant('member', OTHER)).status, 200);

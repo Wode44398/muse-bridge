@@ -34,7 +34,7 @@ const WS_MAX = 1024;
 // 等插件 UI 清单（冷启动刚登录时可能还在路上）最多这么久，同 agentUi 的 openAppTarget
 const UI_WAIT_MS = 3000;
 
-const notOpen = () => { showToast(t('这个分页没有对你开放'), 'err'); return false; };
+const notOpen = () => { showToast(t('此分页未向你开放'), 'err'); return false; };
 
 /** 页面给的相对路径：只认文件根下的相对路径——不许 ..、不许控制字符、不许盘符 / UNC / 绝对路径。回规整后的 rel 或 null。 */
 export function cleanRel(rel) {
@@ -83,7 +83,7 @@ async function toSession(session, comeBack) {
   if (!SESSION_RE.test(id)) return false;
   if (!screenOn('claude')) return notOpen();
   // 先查再跳：不存在的 id 交给 Claude 页会静默变成一个空白新对话，看着像跳成功了
-  if (!(await sessionExists(id))) { showToast(t('找不到这个会话'), 'err'); return false; }
+  if (!(await sessionExists(id))) { showToast(t('未找到该会话'), 'err'); return false; }
   if (comeBack) await noteReturn('claude');
   await gotoScreen('claude');
   const { openSession } = await import('./chat.svelte.js');
@@ -116,7 +116,7 @@ async function toSettings(plugin) {
   const { openPluginDetail, canOpenPluginDetail } = await import('./extensionsNav.svelte.js');
   if (!canOpenPluginDetail()) {
     // 成员的扩展面板里没有插件管理：说清楚找谁，别默默没反应
-    showToast(t('插件详情只有这台服务器的管理员能打开'));
+    showToast(t('仅此服务器的管理员可查看插件详情'));
     return false;
   }
   ui.routinesOpen = false; ui.loginOpen = false;

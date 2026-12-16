@@ -55,11 +55,11 @@ async function reconnect(h, tick, v = 4) { h.emit({ type: 'hello', collabV: v })
 let rev = 100;
 const push = (h, working, groups, extra = {}) => h.emit({ type: 'collab.runs', rev: ++rev, runs: runsOf(working), recent: [], groups, groupsRev: rev, wsInfo: [], ...extra });
 
-test('没人在用时视图是空的、不取列表；有页面在用才派生；都注销了又回到空的', async (t) => {
+test('没人在用时不取列表；问视图时当场按手上的数据派生（第一帧不等订阅）；都注销了视图留着、不再跟着推送重算', async (t) => {
   const { h, tick, P } = await start(t, { groups: [trio()] });
   await connect(h);
   assert.equal(P.pagesOn(), true);
-  assert.deepEqual([Object.keys(P.pageView().groups), groupGets(h)], [[], 0], '数据层连着，但没有页面在用');
+  assert.deepEqual([Object.keys(P.pageView().groups), groupGets(h)], [[G1], 0], '没有页面在用：不取列表，但问的时候照 hub 手上的数据当场派生（冷启动第一帧）');
   const off1 = P.usePages(), off2 = P.usePages();
   assert.deepEqual(Object.keys(P.pageView().groups), [G1], '开始用的那一下就按 hub 手上的数据派生');
   tick(0); await h.settle();
@@ -67,10 +67,11 @@ test('没人在用时视图是空的、不取列表；有页面在用才派生�
   off1(); off1();
   assert.deepEqual(Object.keys(P.pageView().groups), [G1], '还有一处在用（同一个注销函数多调无妨）');
   off2();
-  assert.deepEqual([Object.keys(P.pageView().groups), P.pageView().count], [[], 0]);
+  assert.deepEqual(Object.keys(P.pageView().groups), [G1], '都注销了：视图留着（页面再挂上时第一帧就是它，不先退回成树）');
+  const before = P.pageView();
   push(h, [true, false, false], [trio([true, false, false])]);
   tick(5000); await h.settle();
-  assert.deepEqual([Object.keys(P.pageView().groups), groupGets(h)], [[], 1], '没人用了：推送来了也不派生、不重取');
+  assert.deepEqual([P.pageView() === before, groupGets(h)], [true, 1], '没人用了：推送来了也不派生、不重取');
   // 再用：从 hub 最近给的那份数据接着画
   P.usePages();
   assert.equal(P.pageView().sess[ref('agy', 'm2')].st, 'seen');
@@ -601,4 +602,90 @@ test('回放台的页内剧本整场走一遍（collab-qa/pages.mjs 的 pagePlay
   ]);
   assert.equal(P.pageView().groups[GID].vacant, false);
   assert.deepEqual([P.groupOf('codex', memberSid('codex')).id, P.groupOf('claude', PLANNER).id], [GID, GID]);
+});
+
+// —— 协作空间里不许出现父子会话树（维护者 12-15）：会话列表自带组信息，任何失败分支都照它排块 ——
+// 会话列表里的一条（服务端 src/collab/list-tags.mjs 挂的 collab）：规划者 p1 带组摘要，组员 c1 只带组号
+const G2 = 'grp_000000c2';
+const BB_PATH = 'D:\Notes\bridge build';
+const BB_FOLDER = { id: 'proj_bb', path: BB_PATH };
+function teamGroup(o = {}) {
+  const g = group(G2, KEY.bb, { agent: 'claude', id: 'p1' }, [member('claude', 'c1', { title: '子任务', reported: true, call: { state: 'done', endedAt: min(3), result: '' } })], { goal: '侧栏第一帧就是块', createdAt: min(30), lastAt: min(3), ...o });
+  return { ...g, space: BB_PATH, spaceKey: KEY.bb, spaceName: 'bridge build', spaceAgents: null };
+}
+const tagged = (g = teamGroup()) => [
+  { id: sid('x1'), title: '普通会话' },
+  { id: sid('p1'), title: '规划者', collab: { gid: g.id, role: 'planner', group: g } },
+  { id: sid('c1'), title: '组员', parentId: sid('p1'), collab: { gid: g.id, role: 'member' } },
+  { id: sid('z1'), title: '归档组里的会话', collab: { gid: 'grp_000000d3', shelved: true } },
+];
+const shapeOf = (P, ids = tagged().map((s) => s.id)) => {
+  const plan = P.planOf('claude', BB_FOLDER, ids);
+  return { space: plan.space && plan.space.key, rows: P.arrangeRows(plan, ids.map((id) => ({ id }))).map((it) => (it.kind === 'group' ? 'G:' + it.gid : it.key)) };
+};
+const WANT = { space: KEY.bb, rows: [sid('x1'), 'G:' + G2] };
+
+test('总线还没连上（冷启动、hello 没到）：照会话列表自带的组信息排块，第一帧就是块；在组里的会话认得出来', async (t) => {
+  const { h, P } = await start(t, { groups: [] });
+  let list = tagged();
+  P.seedSource('claude', () => list);
+  assert.deepEqual([P.pagesOn(), shapeOf(P)], [true, WANT], '组员收进块、归档组的会话藏起来、普通会话照旧');
+  assert.deepEqual([P.inGroup('claude', sid('c1')), P.inGroup('claude', sid('p1')), P.inGroup('claude', sid('x1'))], [true, true, false]);
+  assert.equal(P.groupOf('claude', sid('c1')).goal, '侧栏第一帧就是块');
+  // 列表换了一份（组员离组）：跟着变
+  list = tagged().filter((s) => s.id !== sid('c1'));
+  assert.deepEqual(shapeOf(P, list.map((s) => s.id)).rows, [sid('x1'), 'G:' + G2]);
+  assert.equal(groupGets(h), 0, '没人用：不取完整列表');
+});
+
+for (const code of [500, 404]) test(`完整列表取失败（${code}）：块原地留着，不退回成树`, async (t) => {
+  {
+    const { h, tick, P } = await start(t, { overview: overview({ rev: 10, agents: AGENTS, workspaces: [BB, MR], runs: [], groups: [] }), groups: [] });
+    P.seedSource('claude', () => tagged());
+    h.api.ctl.failGroups = code;
+    P.usePages();
+    assert.deepEqual(shapeOf(P), WANT, `${code}：连上之前`);
+    await connect(h);
+    tick(0); await h.settle();
+    for (let i = 0; i < 4; i++) { tick(5000); await h.settle(); }
+    assert.ok(groupGets(h) >= 1);
+    assert.deepEqual(shapeOf(P), WANT, `${code}：取失败之后`);
+  }
+});
+
+test('完整列表真取到了：以它为准——它里面有的组用它的（更全），没有的老组不再拿会话列表补；它之后才建的组照补', async (t) => {
+  const { h, tick, P } = await start(t, { overview: overview({ rev: 10, agents: AGENTS, workspaces: [BB, MR], runs: [], groups: [] }), groups: [] });
+  let list = tagged();
+  P.seedSource('claude', () => list);
+  P.usePages();
+  await connect(h);
+  tick(0); await h.settle();
+  assert.equal(groupGets(h), 1);
+  assert.deepEqual(shapeOf(P).rows, [sid('x1'), sid('p1'), sid('c1')], '完整列表（此刻）里没有这个组：当它已经没了');
+  // 列表之后才建的组：会话列表先到，照补
+  list = tagged(teamGroup({ createdAt: Date.now() + 1000 }));
+  assert.deepEqual(shapeOf(P), WANT);
+  // 完整列表也有了：用它的那份（目标改了）
+  h.api.ctl.groups = [{ ...teamGroup({ goal: '完整列表里的目标' }), active: false }];
+  P.refreshPageGroups();
+  tick(600); await h.settle();
+  assert.equal(P.groupOf('claude', sid('p1')).goal, '完整列表里的目标');
+  assert.deepEqual(shapeOf(P), WANT);
+});
+
+test('很久没人用再回来（过了 10 分钟）：上一份完整列表照样先垫着，块不散；之后照常重取', async (t) => {
+  const { h, tick, P } = await start(t, { groups: [done()] });
+  await connect(h);
+  const off = P.usePages();
+  tick(0); await h.settle();
+  assert.deepEqual(Object.keys(P.pageView().groups), [G1]);
+  off();
+  push(h, [false, false, false], []);
+  tick(11 * 60_000); await h.settle();
+  const n = groupGets(h);
+  P.usePages();
+  assert.deepEqual(Object.keys(P.pageView().groups), [G1], '回来的那一下：组还在');
+  assert.ok(P.planOf('claude', BB_FOLDER, [sid('p1')]).anchors.has(sid('p1')));
+  tick(1000); await h.settle();
+  assert.equal(groupGets(h), n + 1, '照常重取一次');
 });

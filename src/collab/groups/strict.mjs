@@ -135,7 +135,7 @@ export function strictVerdict(agent, tool, input = {}, { opAccess = defaultOpAcc
     if (ALLOW_OPS.has(op)) return { allow: true };
     let acc = '';
     try { acc = String(opAccess(op) || ''); } catch { acc = ''; }
-    return acc === 'read' ? { allow: true } : { allow: false, reason: `bridge 操作 ${op || '（没写）'} 会改东西` };
+    return acc === 'read' ? { allow: true } : { allow: false, reason: `Bridge 操作 ${op || '（未指定）'} 为写操作，严格模式下不允许执行` };
   }
   return { allow: false, reason: `${name || '这个工具'} 是动手的工具` };
 }

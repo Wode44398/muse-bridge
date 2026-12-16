@@ -364,7 +364,7 @@
 
   const status = $derived(failMsg ? 'fail' : exited ? 'exit' : offline ? 'off' : connecting ? 'wait' : 'live');
   const statusText = $derived(
-    status === 'fail' ? failMsg : status === 'exit' ? t('终端会话已结束') : status === 'off' ? t('离线') : status === 'wait' ? t('连接中…') : t('已连接'));
+    status === 'fail' ? failMsg : status === 'exit' ? t('终端会话已结束') : status === 'off' ? t('离线') : status === 'wait' ? t('正在连接…') : t('已连接'));
 
   // —— 字号（电脑 / 触屏各记一份）——
   const FONT_MIN = 9, FONT_MAX = 24, FONT_DEF = 12.5;
@@ -606,7 +606,7 @@
   }
   async function copySel() {
     const s = term?.getSelection() || '';
-    if (!s) { showToast(t('先选中要复制的文字')); return; }
+    if (!s) { showToast(t('请先选择要复制的文字')); return; }
     if (await copyText(s)) { term.clearSelection(); showToast(t('已复制')); }
     else showToast(t('复制失败'), 'err');
     focusTermIfDesk();
@@ -624,8 +624,8 @@
       if (direct) setDirect(false);
       await tick();
       inputEl?.focus();
-      showToast(t('读不到剪贴板：在输入行里长按，选「粘贴」'));
-    } else showToast(t('读不到剪贴板，请按 Ctrl+V 粘贴'));
+      showToast(t('无法读取剪贴板，请在输入行中长按并选择「粘贴」'));
+    } else showToast(t('无法读取剪贴板，请按 Ctrl+V 粘贴'));
   }
   function clearScreen() {
     term?.clear();
@@ -657,7 +657,7 @@
   });
   async function copyPicked() {
     const s = window.getSelection?.()?.toString() || '';
-    if (!s) { showToast(t('先长按选中文字')); return; }
+    if (!s) { showToast(t('请先长按选择文字')); return; }
     if (await copyText(s)) { showToast(t('已复制')); window.getSelection()?.removeAllRanges(); }
     else showToast(t('复制失败'), 'err');
   }
@@ -821,7 +821,7 @@
     let dead = false;
     const el = holder;
     (async () => {
-      try { await ensureXterm(); } catch { failMsg = t('终端组件加载失败'); connecting = false; return; }
+      try { await ensureXterm(); } catch { failMsg = t('终端加载失败'); connecting = false; return; }
       if (dead) return;
       term = new Terminal({
         fontSize: untrack(() => fontSize),
@@ -941,13 +941,13 @@
 
   // 触屏菜单
   const tgtItems = $derived([
-    { label: t('服务器'), symbol: 'server.rack', detail: t('工作空间，agent 的命令也在这里跑'), checked: !target, onclick: () => pick('') },
+    { label: t('服务器'), symbol: 'server.rack', checked: !target, onclick: () => pick('') },
     ...termDevices.map((d) => ({ label: d.name, symbol: 'desktopcomputer', detail: t('我的电脑'), checked: target === d.id, onclick: () => pick(d.id) })),
     ...(dev && !termDevices.some((d) => d.id === dev.id) ? [{ label: dev.name, symbol: 'desktopcomputer', detail: t('离线'), checked: true, disabled: true }] : []),
   ]);
   const histItems = $derived(hist.length
     ? [...hist].reverse().slice(0, 12).map((s) => ({ label: s.length > 60 ? s.slice(0, 58) + '…' : s, onclick: () => useHist(s) }))
-    : [{ label: t('还没有发过命令'), disabled: true }]);
+    : [{ label: t('暂无历史命令'), disabled: true }]);
 
   function onKeyWin(e) {
     if (e.key !== 'Escape') return;
@@ -973,7 +973,7 @@
     {#if lock && selText == null}
       <!-- 尺寸被 agent 占用：整体缩放显示中，点一下按面板大小适配回来 -->
       <button class="tm-lockpill" onpointerdown={keepFocus} onclick={releaseLock}
-        title={t('Claude 把终端调成了 {cols}×{rows} 方便它读屏；点这里改回按面板大小显示', { cols: lock.cols, rows: lock.rows })}>
+        title={t('Claude 已将终端设为 {cols}×{rows} 以便读取屏幕。点击恢复为按面板大小显示。', { cols: lock.cols, rows: lock.rows })}>
         <span class="dim">{lock.cols}×{lock.rows}</span><span>{t('适配面板')}</span>
       </button>
     {/if}
@@ -986,14 +986,13 @@
     {#if selText != null}
       <div class="tm-sel" data-sheet-nodrag>
         <div class="tm-sel-bar">
-          <span class="tm-sel-hint">{t('长按文字选择')}</span>
           <button onclick={copyPicked}>{t('复制所选')}</button>
           <button onclick={copyAll}>{t('复制全部')}</button>
           <button class="pri" onclick={() => (selText = null)}>{t('完成')}</button>
         </div>
         <div class="tm-sel-scroll" bind:this={selScroll}>
           {#if selText}<pre class="tm-sel-text sel-text" bind:this={selPre}>{selText}</pre>
-          {:else}<div class="tm-sel-empty">{t('终端里还没有内容')}</div>{/if}
+          {:else}<div class="tm-sel-empty">{t('终端暂无内容')}</div>{/if}
         </div>
       </div>
     {/if}
@@ -1004,12 +1003,12 @@
           <div class="tm-msg">{failMsg}</div>
           {#if target}<button class="tm-restart" onclick={() => connect()}>{t('重试')}</button>{/if}
         {:else if offline}
-          <div class="tm-wait"><span class="spin"></span>{t('「{name}」离线了，重新连上后自动接回', { name: dev?.name || '' })}</div>
+          <div class="tm-wait"><span class="spin"></span>{t('「{name}」已离线，重新连接后将自动恢复', { name: dev?.name || '' })}</div>
         {:else if exited}
           <div>{t('终端会话已结束')}</div>
           <button class="tm-restart" onclick={restart}>{t('重启终端')}</button>
         {:else}
-          <div class="tm-wait"><span class="spin"></span>{target ? t('正在连接「{name}」上的终端…', { name: dev?.name || '' }) : t('连接终端…')}</div>
+          <div class="tm-wait"><span class="spin"></span>{target ? t('正在连接「{name}」上的终端…', { name: dev?.name || '' }) : t('正在连接终端…')}</div>
         {/if}
       </div>
     {/if}
@@ -1019,7 +1018,7 @@
   <div class="tm-tools">
     <div class="tm-target">
       <button class="tm-tgt" class:on={menuOpen} class:static={!canPick} bind:this={tgtBtn} aria-haspopup={canPick ? 'menu' : undefined} aria-expanded={canPick ? menuOpen : undefined}
-        title={canPick ? t('终端开在哪台机器上') : statusText} onpointerdown={keepFocus} onclick={() => { if (canPick) menuOpen = !menuOpen; }}>
+        title={canPick ? t('终端运行位置') : statusText} onpointerdown={keepFocus} onclick={() => { if (canPick) menuOpen = !menuOpen; }}>
         <span class="tm-dot {status}" title={statusText}></span>
         <span class="lbl">{dev ? dev.name : t('服务器')}</span>
         {#if canPick}<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5 6 4.5l3 3"/></svg>{/if}
@@ -1027,7 +1026,7 @@
       {#if menuOpen && !coarse}
         <div class="tm-menu" role="menu">
           <button role="menuitemradio" aria-checked={!target} onclick={() => pick('')}>
-            <span class="lbl">{t('服务器')}</span><small>{t('工作空间，agent 的命令也在这里跑')}</small>
+            <span class="lbl">{t('服务器')}</span>
           </button>
           {#each termDevices as d (d.id)}
             <button role="menuitemradio" aria-checked={target === d.id} onclick={() => pick(d.id)}>
@@ -1100,17 +1099,17 @@
     {/if}
 
     <div class="tm-compose">
-      <button class="tm-cb tm-kbd" class:on={direct} aria-pressed={direct} aria-label={direct ? t('切回输入行') : t('直接键盘：按键直接发给终端')}
-        title={direct ? t('切回输入行') : t('直接键盘：按键直接发给终端')} onmousedown={(e) => e.preventDefault()} onpointerdown={keepFocus} onclick={() => setDirect(!direct)}>
+      <button class="tm-cb tm-kbd" class:on={direct} aria-pressed={direct} aria-label={direct ? t('返回输入行') : t('直接键盘：按键直接发送到终端')}
+        title={direct ? t('返回输入行') : t('直接键盘：按键直接发送到终端')} onmousedown={(e) => e.preventDefault()} onpointerdown={keepFocus} onclick={() => setDirect(!direct)}>
         {@html IC.keyboard}
       </button>
       {#if direct}
         <button class="tm-direct" onmousedown={(e) => e.preventDefault()} onclick={() => term?.focus()}>
-          <span class="t1">{t('直接键盘')}</span><span class="t2">{t('按键直接发给终端，适合 vim、Claude Code 这类全屏程序；点这里弹出键盘')}</span>
+          <span class="t1">{t('直接键盘')}</span>
         </button>
       {:else}
         <textarea class="tm-line" bind:this={inputEl} rows="1" value={line}
-          placeholder={t('输入命令，回车执行')} aria-label={t('输入命令')}
+          placeholder={t('输入命令，按 Enter 执行')} aria-label={t('输入命令')}
           enterkeyhint="send" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"
           onkeydown={onLineKey} oninput={onLineInput} oncompositionend={onCompEnd}
           onfocus={() => { typing = true; histOpen = false; }} onblur={onLineBlur}></textarea>
@@ -1125,7 +1124,7 @@
       {/if}
     </div>
 
-    <MorphMenu open={menuOpen && canPick} anchor={tgtBtn} width={260} title={t('终端开在哪台机器上')} items={tgtItems} onclose={() => (menuOpen = false)} />
+    <MorphMenu open={menuOpen && canPick} anchor={tgtBtn} width={260} title={t('终端运行位置')} items={tgtItems} onclose={() => (menuOpen = false)} />
     <MorphMenu open={!!linkPop} point={linkPop?.pt || null} width={260} title={linkPop?.url || ''} items={linkItems} onclose={() => (linkPop = null)} />
     <MorphMenu open={histOpen} anchor={histBtn} width={280} title={t('最近的命令')} items={histItems} onclose={() => (histOpen = false)} />
     <MorphMenu open={moreOpen} anchor={moreBtn} width={230} items={moreItems} onclose={() => (moreOpen = false)} />
@@ -1177,7 +1176,7 @@
   /* —— 选择文本（触屏）—— */
   .tm-sel { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--bg); animation: tmFade .14s ease; }
   .tm-sel-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--divider); }
-  .tm-sel-hint { flex: 1; min-width: 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tm-sel-bar button:first-child { margin-left: auto; }
   .tm-sel-bar button { flex: none; height: 32px; padding: 0 11px; border-radius: 9px; background: var(--hover); color: var(--serif); font-size: 13px; }
   .tm-sel-bar button:active { background: var(--hover-strong); }
   .tm-sel-bar button.pri { background: var(--text); color: var(--bg); font-weight: 600; }
@@ -1287,7 +1286,6 @@
   .tm-direct { flex: 1; min-width: 0; min-height: 40px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
     padding: 5px 12px; border-radius: 12px; background: var(--hover); text-align: left; }
   .tm-direct .t1 { font-size: 13px; color: var(--text); font-weight: 600; }
-  .tm-direct .t2 { font-size: 11.5px; color: var(--muted); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
   .spin { width: 14px; height: 14px; flex: none; border: 2px solid var(--divider); border-top-color: var(--coral); border-radius: 50%; animation: tmspin .8s linear infinite; }
   @keyframes tmspin { to { transform: rotate(360deg); } }

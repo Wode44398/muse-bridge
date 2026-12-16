@@ -29,7 +29,7 @@
     running
       ? t("运行中")
       : job.state === "timeout"
-        ? t("超时被停")
+        ? t("超时终止")
         : job.state === "killed"
           ? t("已停止")
           : job.exitCode === 0
@@ -91,7 +91,7 @@
 
 {#snippet stopBtn()}
   <button class="stop" class:armed disabled={stopping} use:press={{ scale: 0.95 }} onclick={stop}>
-    {stopping ? t("停止中…") : armed ? tc("dimensio", "确认停止") : t("停止")}
+    {stopping ? t("正在停止…") : armed ? tc("dimensio", "确认停止") : t("停止")}
   </button>
 {/snippet}
 

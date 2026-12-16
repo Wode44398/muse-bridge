@@ -595,7 +595,7 @@ export function setConfig(patch: ConfigPatch): RuntimeConfig {
   const { apiKey, ...given } = patch;
   const rest = legacyPatch(given);
   if (typeof apiKey === "string" && apiKey.trim() && isSharedProvider(rest.provider ?? config.provider)) {
-    throw new Error("这是管理员共享的服务，只有管理员能修改");
+    throw new Error("此服务由管理员共享，仅管理员可修改");
   }
   if (typeof apiKey === "string" && apiKey.trim() && !isCustomProviderId(rest.provider ?? config.provider) && hostManagesBuiltins()) {
     throw new Error("这家厂商的 Key 在模型中心里管理：到「设置 › 模型中心」添加或修改它的服务");

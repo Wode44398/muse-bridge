@@ -145,7 +145,7 @@
   }
 
   function del() {
-    if (isActive) { showToast(t('生效中的策略不能删除，先把别的策略设为生效')); return; }
+    if (isActive) { showToast(t('无法删除生效中的策略，请先将其他策略设为生效')); return; }
     ondelete?.();
   }
 </script>
@@ -163,12 +163,12 @@
             <span class="sb-grow">
               <span class="sb-ghost" aria-hidden="true">{nameIn || ' '}</span>
               <input class="sb-in" bind:this={inputEl} bind:value={nameIn} maxlength={NAME_MAX} autocomplete="off" spellcheck="false" enterkeyhint="done"
-                aria-label={t('策略名字')} onkeydown={inKey} onblur={() => commit()} />
+                aria-label={t('策略名称')} onkeydown={inKey} onblur={() => commit()} />
             </span>
           </span>
         {:else}
           <button type="button" class="sb-chip" class:sel role="tab" aria-selected={sel} tabindex={sel ? 0 : -1} data-id={s.id}
-            title={sel && canEdit ? t('双击改名') : undefined}
+            title={sel && canEdit ? t('双击重命名') : undefined}
             onclick={() => { if (!sel) onview?.(s.id); }} ondblclick={() => { if (sel) startRename(); }}>
             <span class="sb-name">{strategyLabel(sel ? name : s.name)}</span>
             {#if s.id === activeId}<span class="sb-live">{t('生效中')}</span>{/if}
@@ -193,7 +193,7 @@
       <button type="button" class="dp-btn ghost" aria-disabled={full || busy} title={full ? t('最多 {n} 套策略', { n: STRATEGY_MAX }) : undefined}
         onclick={copy}>{t('复制')}</button>
       <button type="button" class="dp-btn ghost danger" aria-disabled={isActive}
-        title={isActive ? t('生效中的策略不能删除，先把别的策略设为生效') : undefined} onclick={del}>{t('删除')}</button>
+        title={isActive ? t('无法删除生效中的策略，请先将其他策略设为生效') : undefined} onclick={del}>{t('删除')}</button>
     </div>
   {/if}
 </div>

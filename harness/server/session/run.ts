@@ -164,7 +164,7 @@ export function startRun(
     const head = session.state.messages[session.state.messages.length - 1];
     head.origin = "harness";
     head.kind = RESUME_KIND;
-    checkpointLabel = "（服务重启后自动续跑）";
+    checkpointLabel = "（服务重启后自动恢复）";
     retrievalText = "";
   } else if (opts.goal && session.goal) {
     // O7：目标续跑的下一轮——首条是 harness 片段（kind goal-continue），不重提原话

@@ -74,7 +74,7 @@
             </tr>
           {/if}
         {:else}
-          <tr class="none"><td colspan={Math.max(1, columns.length)}>{block.empty || t('还没有数据')}</td></tr>
+          <tr class="none"><td colspan={Math.max(1, columns.length)}>{block.empty || t('暂无数据')}</td></tr>
         {/each}
       </tbody>
     </table>

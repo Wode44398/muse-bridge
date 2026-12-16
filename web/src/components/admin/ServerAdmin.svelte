@@ -16,7 +16,7 @@
   import { pushBackLayer } from '../../lib/nav.js';
   import { SI, agentMark } from '../../lib/settingsIcons.js';
   import { t, tc, tr } from '../../lib/i18n.js';
-  import { sa, loadOverview, loadLimits, loadActive, loadUsers, loadAccounts, loadDevs, loadPublicAccess, watchPublicAccess, pageVisible, liveGens, supervisedBy, saToastState, saConfirmState, saConfirmSettle } from '../../lib/serverAdmin.svelte.js';
+  import { sa, loadOverview, loadLimits, loadActive, loadUsers, loadAccounts, loadDevs, loadPublicAccess, watchPublicAccess, pageVisible, liveGens, saToastState, saConfirmState, saConfirmSettle } from '../../lib/serverAdmin.svelte.js';
   import { visibleClaudeAccounts } from '../../lib/agentSettings.svelte.js';
   import GlassButton from '../ios27/GlassButton.svelte';
   import SaOverview from './SaOverview.svelte';
@@ -113,13 +113,12 @@
 
   // 各页远程管理时都能进；会把自己关在门外的按钮（停服务 / 停隧道 / 开机自启）在「服务控制」页里按 sa.remote 藏掉，
   // 服务端那头也会拒（routes/admin.mjs 的 R2）。
-  const hasShell = typeof window !== 'undefined' && !!window.BridgeDesktop;
   const LABEL = $derived({
     overview: t('总览'),
     active: t('活跃进程'),
     users: sa.multiUser ? tc('admin', '用户') : tc('admin', '服务账号'),
     policy: t('额度与注册'),
-    sessions: t('会话 / 续聊'),
+    sessions: t('用户会话'),
     routines: t('定时任务'),
     media: t('媒体'),
     accounts: tc('admin', 'Claude 账号'),
@@ -156,13 +155,8 @@
     overview: host.name || '',
     active: t('{n} 个运行中', { n: liveGens(sa.gens).length }),
     users: t('{n} 个账号', { n: sa.users.length }),
-    policy: t('注册开关 · 默认额度 · 全服并发'),
-    sessions: t('预览任意用户的对话，可代发续聊'),
-    routines: t('各用户的定时触发一览'),
-    media: t('各用户的生成媒体库'),
     accounts: activeAcct ? t('当前：{label}', { label: tr(activeAcct.label) }) : '',
-    devices: sa.devs?.error ? t('读不到设备表') : sa.devs ? t('{a} 台设备 · {b} 台在线', { a: devList.length, b: devOnline }) : '',
-    control: sa.scriptAvailable ? t('进程 · 隧道 · 开机自启') : hasShell ? t('由桌面壳托管运行时') : sa.supervisor ? t('{by} · 资源 · 日志', { by: supervisedBy(sa.supervisor) }) : t('资源 · 日志'),
+    devices: sa.devs?.error ? t('无法读取设备列表') : sa.devs ? t('{a} 台设备 · {b} 台在线', { a: devList.length, b: devOnline }) : '',
   }[sa.page] || '');
 </script>
 
@@ -204,10 +198,10 @@
                 <b class="sa-trunc">{host.name || '…'}</b>
                 {#if addr}<small class="sa-mono sa-trunc">{addr}</small>{/if}
               </span>
-              {#if sa.ok}<span class="sa-badge green">{t('在线')}</span>{:else}<span class="sa-badge red">{t('连不上')}</span>{/if}
+              {#if sa.ok}<span class="sa-badge green">{t('在线')}</span>{:else}<span class="sa-badge red">{t('无法连接')}</span>{/if}
             </div>
             <div class="host-stats">
-              <button type="button" class="hs" onclick={() => push('active')}><b>{liveN}</b><small>{t('活跃 Agent')}</small></button>
+              <button type="button" class="hs" onclick={() => push('active')}><b>{liveN}</b><small>{t('活跃 agent')}</small></button>
               <button type="button" class="hs" onclick={() => push('users')}><b>{sa.users.length}</b><small>{tc('admin', '用户')}</small></button>
               <button type="button" class="hs" onclick={() => push('devices')}><b>{devOnline}</b><small>{t('设备在线')}</small></button>
             </div>

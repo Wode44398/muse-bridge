@@ -102,7 +102,7 @@ export function scheduleResync(chat: Chat, gen: number, delay: number) {
   chat.reconnecting = true;
   // 连试几次都没成 → 说人话，别让用户对着一个永远的「重连中」猜是不是死了。
   // 任务在服务端照跑，网络一通就自动补回来。
-  if (chat.running) chat.activity = chat.resyncAttempt >= 3 ? t("重连中（网络不畅）") : t("重连中");
+  if (chat.running) chat.activity = chat.resyncAttempt >= 3 ? t("网络不稳定，正在重新连接…") : t("正在重新连接…");
   clearTimeout(chat.resyncTimer);
   chat.resyncTimer = window.setTimeout(() => {
     chat.resyncTimer = 0; // 归零，否则「有没有排着下一次」永远读成有（排障时会被骗）

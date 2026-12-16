@@ -86,13 +86,13 @@
     if (vm.stall) return t('已停滞');
     if (vm.hasActive) return t('协作中');
     if (vm.finished) return t('已完成');
-    if (vm.systemAttention.length > 0) return t('部分出错');
+    if (vm.systemAttention.length > 0) return t('部分失败');
     return t('待命中');
   });
 </script>
 
 {#if vm}
-  <section class="sw-panel" aria-label={t('多代理协作面板')}>
+  <section class="sw-panel" aria-label={t('多 agent 协作面板')}>
     <header class="sw-head">
       <div class="sw-head-top">
         <span class="sw-title trunc" class:agy-shine={vm.hasActive} title={vm.title || t('多代理协作')}>

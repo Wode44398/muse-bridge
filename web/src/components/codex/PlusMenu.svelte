@@ -48,9 +48,9 @@
     <button type="button" class="mi" role="menuitem" onclick={pickFiles}>
       <Icon name="clip" class="mi-ico" /><span class="lb">{t('添加文件')}</span>
     </button>
-    <button type="button" class="mi tall" role="menuitemcheckbox" aria-checked={codex.plan} onclick={togglePlan}>
+    <button type="button" class="mi" role="menuitemcheckbox" aria-checked={codex.plan} onclick={togglePlan}>
       <Icon name="plan" class="mi-ico" />
-      <span class="lb"><span>{t('计划模式')}</span><span class="desc">{touch ? t('先出计划，你点头再动手') : t('先出计划，你点头再动手 · Shift+Tab')}</span></span>
+      <span class="lb">{t('计划模式')}</span>
       <span class="sw" aria-hidden="true" data-on={codex.plan ? 'true' : 'false'}></span>
     </button>
     <button type="button" class="mi" role="menuitem" onclick={slash}>

@@ -235,7 +235,6 @@ button.cz-li:hover, .cz-li.row:hover { background: var(--cz-hover); }
 .cz-loading { display: flex; align-items: center; gap: 10px; margin: 0 2px 16px; font-size: 14px; color: var(--cz-ink2); }
 .cz-blank { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 56px 20px; border-radius: 16px; text-align: center; box-shadow: inset 0 0 0 1px var(--cz-line2); }
 .cz-blank b { margin-top: 8px; font-size: 18px; font-weight: 600; }
-.cz-blank p { margin: 0 0 10px; color: var(--cz-ink2); font-size: 14.5px; }
 .cz-blank-acts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .cz-diag { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.55; color: var(--cz-warn); background: color-mix(in srgb, var(--cz-warn) 12%, transparent); overflow-wrap: anywhere; }
 .cz-diag.err { color: var(--cz-crit); background: color-mix(in srgb, var(--cz-crit) 12%, transparent); }

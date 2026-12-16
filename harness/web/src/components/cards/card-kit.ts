@@ -27,7 +27,7 @@ export function fmtLeft(ms: number): string {
 export function leftLabel(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const m = Math.floor(s / 60);
-  return m ? t("还剩 {m} 分 {s} 秒", { m, s: s % 60 }) : t("还剩 {s} 秒", { s });
+  return m ? t("剩余 {m} 分 {s} 秒", { m, s: s % 60 }) : t("剩余 {s} 秒", { s });
 }
 
 // Q12：卡片乐观落定就离开停靠区；POST 没送达会退回可点、重新停进来（组件重新挂载）。以前问答卡选了一半的

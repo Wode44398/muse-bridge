@@ -146,16 +146,16 @@ export async function createSessionWorktree(projectsFile, project, opts = {}) {
   const { prefix, baseRef = 'head' } = opts;
   const dir = project.path;
   const top = await git(dir, ['rev-parse', '--show-toplevel']);
-  if (!top.ok) throw fail('这个工作空间不是 git 仓库，无法创建 worktree');
+  if (!top.ok) throw fail('此工作空间不是 git 仓库，无法创建 worktree');
   const toplevel = path.resolve(top.out.trim());
   const common = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common.ok) throw fail('读取 git 仓库信息失败：' + common.err);
   const commonDir = path.resolve(common.out.trim());
   const head = await git(dir, ['rev-parse', '--verify', '-q', 'HEAD']);
   const start = opts.startPoint ? String(opts.startPoint) : null;
-  if (start && (start.startsWith('-') || !(await git(dir, ['rev-parse', '--verify', '-q', start + '^{commit}'])).ok)) throw fail(`起点「${start}」在这个仓库里找不到`);
+  if (start && (start.startsWith('-') || !(await git(dir, ['rev-parse', '--verify', '-q', start + '^{commit}'])).ok)) throw fail(`在此仓库中未找到起点「${start}」`);
   const fresh = !start && baseRef === 'fresh' ? await freshStart(dir) : null;
-  if (!start && !fresh && (!head.ok || !head.out.trim())) throw fail('仓库还没有任何提交，无法从当前分支创建 worktree');
+  if (!start && !fresh && (!head.ok || !head.out.trim())) throw fail('仓库尚无任何提交，无法从当前分支创建 worktree');
   const base = start || (fresh ? fresh.base : (((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim()) || head.out.trim().slice(0, 7)));
   const pre = prefix === '' ? '' : branchPrefix(prefix);
   const branchOf = (n) => (pre ? pre + '/' + n : n);
@@ -170,7 +170,7 @@ export async function createSessionWorktree(projectsFile, project, opts = {}) {
     if ((await git(dir, ['rev-parse', '--verify', '-q', 'refs/heads/' + branchOf(n)])).ok) continue;
     name = n; break;
   }
-  if (!name) throw fail('生成 worktree 名字失败，请重试', 500);
+  if (!name) throw fail('生成 worktree 名称失败，请重试', 500);
   const root = path.join(parent, name);
   const branch = branchOf(name);
   mkdirSync(parent, { recursive: true });

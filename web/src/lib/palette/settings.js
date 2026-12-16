@@ -27,7 +27,7 @@ const choice = (ctl, o) => ({ ctl, text() { const v = this.get(); return (this.o
 function local() {
   const L = [];
   const app = { sec: t('外观'), secId: 'appearance' };
-  L.push(choice('seg', { ...app, id: 'theme', label: t('明暗'),
+  L.push(choice('seg', { ...app, id: 'theme', label: t('外观模式'),
     options: [['light', t('浅色')], ['dark', t('深色')]], get: () => ui.theme, set: (v) => pickTheme(v) }));
   L.push(toggle({ ...app, id: 'followSys', label: t('跟随系统明暗'),
     get: () => !!prefs.followSys, set: (v) => { prefs.followSys = !!v; if (v) prefs.wpClock = false; savePrefs(); if (v) applyFollowSys(); } }));
@@ -35,14 +35,14 @@ function local() {
   const ids = [...new Set([...DUAL_IDS, ...(slot === 'light' ? LIGHT_IDS : DARK_IDS), ...wp.uploads.map((u) => u.id)])].filter((id) => WPLIB[id] || wp.uploads.some((u) => u.id === id));
   if (ids.length > 1) L.push(choice('pick', { ...app, id: 'wallpaper', label: t('壁纸'),
     options: ids.map((id) => [id, wpDef(id, slot).name || id]), get: () => curWpId(), set: (v) => setWp(homeSys(), v) }));
-  if (wpDualActive()) L.push(toggle({ ...app, id: 'wpClock', label: t('跟着时间变化'), get: () => !!prefs.wpClock, set: (v) => setWpClock(!!v) }));
+  if (wpDualActive()) L.push(toggle({ ...app, id: 'wpClock', label: t('随时间变化'), get: () => !!prefs.wpClock, set: (v) => setWpClock(!!v) }));
   L.push(toggle({ ...app, id: 'noEnterAnim', label: t('禁用系统转场动画'), ...pref('noEnterAnim') }));
 
   const gen = { sec: t('通用'), secId: 'general' };
-  L.push(choice('seg', { ...gen, id: 'lang', label: t('语言'), note: t('切换后重新载入'),
+  L.push(choice('seg', { ...gen, id: 'lang', label: t('语言'),
     options: [['zh', '简体中文'], ['en', 'English']], get: () => lang(), set: (v) => setLang(v) }));   // i18n-ignore 语言名本身不翻
-  L.push(toggle({ ...gen, id: 'fullResMedia', label: t('原图加载'), ...pref('fullResMedia') }));
-  L.push(toggle({ ...gen, id: 'sysSelect', label: t('使用系统的文字选择'), ...pref('sysSelect') }));
+  L.push(toggle({ ...gen, id: 'fullResMedia', label: t('加载原图'), ...pref('fullResMedia') }));
+  L.push(toggle({ ...gen, id: 'sysSelect', label: t('使用系统文本选择'), ...pref('sysSelect') }));
 
   const nt = { sec: t('通知'), secId: 'general' };
   L.push(toggle({ ...nt, id: 'notify', label: t('接收通知'), get: () => !!np.on, set: (v) => setNoticePref('on', !!v) }));
@@ -59,8 +59,8 @@ function claude() {
   const base = { sec: 'Claude Code', secId: 'ag-claude' };
   L.push(choice('pick', { ...base, id: 'claudeMark', label: t('思考动画'),
     options: MARKS.map((m) => [m.value, m.label()]), get: () => prefs.claudeMark, set: (v) => { prefs.claudeMark = v; savePrefs(); } }));
-  L.push(toggle({ ...base, id: 'tokRate', label: t('运行速度'), ...pref('tokRate') }));
-  L.push(toggle({ ...base, id: 'clawd', label: t('桌宠 Clawd'), get: () => prefs.clawd?.on !== false, set: (v) => { prefs.clawd = { ...prefs.clawd, on: !!v }; savePrefs(); } }));
+  L.push(toggle({ ...base, id: 'tokRate', label: t('输出速度'), ...pref('tokRate') }));
+  L.push(toggle({ ...base, id: 'clawd', label: t('桌面宠物 Clawd'), get: () => prefs.clawd?.on !== false, set: (v) => { prefs.clawd = { ...prefs.clawd, on: !!v }; savePrefs(); } }));
   if (!cs.ok) return L;
   const groupName = new Map(CLAUDE_SETTING_GROUPS.map((g) => [g.id, g.label]));
   for (const s of CLAUDE_SETTINGS) {

@@ -193,6 +193,10 @@ function rawCatalog() {
               { key: 'seed', label: '种子', type: 'seed', group: 'advanced' },
             ] }),
           ] },
+          // Lyria 4：照服务端模型卡（cards/google.mjs musicCard）导出——「改这首」素材与编辑方式
+          { provider: gm, models: [
+            m(gm, 'lyria-4', 'Lyria 4', 'music', { async: true, desc: "整首歌 45 秒–5 分钟 · 能接着改", inputs: {"text": true, "negative": false, "song": {"max": 1}, "audio": {"max": 1}, "clipMax": 1}, params: [{"key": "edit", "label": "编辑方式", "type": "enum", "group": "basic", "options": [{"value": "", "label": "按描述改"}, {"value": "inpaint", "label": "局部重写"}, {"value": "extend", "label": "续写结尾"}, {"value": "prepend", "label": "加前奏"}, {"value": "cover", "label": "翻唱换风格"}, {"value": "lyrics", "label": "改歌词"}, {"value": "stem", "label": "分轨"}], "default": "", "when": {"$edit": true}, "desc": "描述里写要怎么改；选了方式会替你补上对应的指令。每改一轮都按一次生成计费"}, {"key": "from", "label": "从", "type": "number", "group": "basic", "min": 0, "max": 307, "step": 1, "integer": true, "unit": "s", "when": {"$edit": true, "edit": ["inpaint", "lyrics"]}, "desc": "从第几秒（不填 = 按描述里写的段落）"}, {"key": "to", "label": "到", "type": "number", "group": "basic", "min": 0, "max": 307, "step": 1, "integer": true, "unit": "s", "when": {"$edit": true, "edit": ["inpaint", "lyrics"]}, "desc": "到第几秒"}, {"key": "stemOp", "label": "怎么动", "type": "enum", "group": "basic", "options": [{"value": "remove", "label": "去掉"}, {"value": "isolate", "label": "只留"}, {"value": "add", "label": "加上"}, {"value": "swap", "label": "换掉"}], "default": "remove", "when": {"$edit": true, "edit": "stem"}, "desc": "一次只动一轨；「换掉」在描述里写换成什么"}, {"key": "stem", "label": "哪一轨", "type": "enum", "group": "basic", "options": [{"value": "vocals", "label": "人声"}, {"value": "drums", "label": "鼓"}, {"value": "bass", "label": "贝斯"}, {"value": "guitar", "label": "吉他"}, {"value": "piano", "label": "钢琴"}, {"value": "synth", "label": "合成器"}, {"value": "strings", "label": "弦乐"}, {"value": "brass", "label": "铜管"}], "default": "vocals", "when": {"$edit": true, "edit": "stem"}}, {"key": "outputFormat", "label": "格式", "type": "enum", "group": "advanced", "options": [{"value": "", "label": "MP3"}, {"value": "wav", "label": "WAV"}], "default": ""}] }),
+          ] },
         ],
       },
     },
@@ -215,6 +219,7 @@ export function createFixture() {
     const mime = extra.mime || (kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : 'audio/wav');
     const a = { id, kind, mime, prompt, provider: extra.provider || 'vertex', model: extra.model || 'gemini-3.1-flash-image', params: extra.params || {}, parents: extra.parents || [], w, h, createdAt: now - ago, thread: extra.thread };
     if (extra.jobId) a.jobId = extra.jobId;
+    if (extra.signed) a.signed = true;
     const look = extra.look || prompt;
     a.url = kind === 'image' ? svgImage(look, w, h, { transparent: extra.transparent }) : kind === 'video' ? '' : wavUrl(extra.duration || 3, hash(prompt));
     a.thumb = kind === 'video' || kind === 'image' ? svgImage(look, 320, Math.round(320 * h / w), { transparent: extra.transparent }) : '';
@@ -226,6 +231,7 @@ export function createFixture() {
   const base = mk('image', '黄昏的海边灯塔，胶片质感', 86400e3 * 1.2, { thread: t1 });
   const edit = mk('image', '加一只停在栏杆上的海鸥', 86400e3 * 1.1, { thread: t1, parents: [base.id] });
   mk('music', '温暖的钢琴与弦乐，慢板', 86400e3 * 0.6, { model: 'lyria-002', duration: 6 });
+  mk('music', '安静的独奏钢琴，C 大调，慢板', 86400e3 * 0.4, { model: 'lyria-4', provider: 'gemini', duration: 8, signed: true, mime: 'audio/mpeg' });
   mk('video', '镜头缓慢推近灯塔，海浪拍岸', 3600e3 * 5, { model: 'veo-3.1-lite', parents: [edit.id], w: 1280, h: 720 });
   mk('audio', '欢迎来到 Media Studio。', 3600e3 * 2, { model: 'gemini-2.5-flash-tts', duration: 2 });
   mk('image', '一碗冒着热气的拉面，俯拍', 1800e3, { thread: uid() });
@@ -268,7 +274,7 @@ export function createFixture() {
         const kind = ASSET_KIND[job.kind];
         const { model } = { model: job.key.split('/').slice(1).join('/') };
         const provider = job.key.split('/')[0];
-        const common = { model, provider, parents: job.parent ? [job.parent] : [], jobId: job.id, params: job.params || {}, duration: job.kind === 'music' ? 6 : 2 };
+        const common = { model, provider, parents: job.parent ? [job.parent] : [], jobId: job.id, params: job.params || {}, duration: job.kind === 'music' ? 6 : 2, signed: model === 'lyria-4' };
         if (kind !== 'image') {
           const a = mk(kind, job.prompt || '（无提示词）', 0, common);
           job.state = 'done'; job.progress = 1; job.result = [a]; job.finishedAt = Date.now();

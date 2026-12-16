@@ -93,7 +93,7 @@ async function doSync(owner, pid, { sources = SOURCES, fetchSchema = fetchModelS
   const managed = isManaged(p);
   const prev = getSyncState(owner, pid) || {};
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(new Error('巡检超时')), SYNC_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(new Error('检查超时')), SYNC_TIMEOUT_MS);
   timer.unref?.();
   const ctx = {
     secret: providerSecret(p), dispatcher: isMemberOwner(owner) ? publicDispatcher() : undefined, signal: ac.signal,

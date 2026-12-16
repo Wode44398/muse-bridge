@@ -31,7 +31,7 @@ function projectOf(req: Request, res: Response): string | null {
     return null;
   }
   if (!isProjectSession(id)) {
-    res.status(404).json({ error: "这不是项目对话" });
+    res.status(404).json({ error: "该对话不属于项目" });
     return null;
   }
   return id;
@@ -100,7 +100,7 @@ export function registerProjectRoutes(app: Express): void {
     if (!id) return;
     const tid = String(req.body?.thread ?? "");
     if (!ID_RE.test(tid) || !childrenOf(id).some((c) => c.id === tid)) {
-      res.status(404).json({ error: "这条讨论串不在这个项目里" });
+      res.status(404).json({ error: "该讨论串不属于此项目" });
       return;
     }
     const st = updateProject(id, { resolve: { id: tid, value: req.body?.resolved === true } });
@@ -118,7 +118,7 @@ export function registerProjectRoutes(app: Express): void {
     }
     const content = memoryRead(id, name);
     if (content === null) {
-      res.status(404).json({ error: "没有这一篇" });
+      res.status(404).json({ error: "未找到该文档" });
       return;
     }
     res.json({ name, content });

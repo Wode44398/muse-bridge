@@ -54,6 +54,8 @@ export function publicAsset(rec) {
     ...(rec.jobId ? { jobId: rec.jobId } : {}),
     ...(rec.negativePrompt ? { negative: rec.negativePrompt } : {}),
     ...(rec.source ? { source: rec.source } : {}),
+    // Lyria 4 的作品带编辑签名（<id>.sig）：前端据此出「接着改这首」
+    ...(rec.signed ? { signed: true } : {}),
   };
 }
 
@@ -135,7 +137,7 @@ export function autoSave(ctx, rec, settings) {
 /** 手动另存：POST /api/studio/assets/<id>/save { dir?, name? }。 */
 export function saveAsset(ctx, id, { dir, name } = {}, settings = {}) {
   const rec = ID_RE.test(String(id)) ? media.get(id, ctx.media) : null;
-  if (!rec) throw Object.assign(new Error('没有这个作品'), { status: 404 });
+  if (!rec) throw Object.assign(new Error('未找到该作品'), { status: 404 });
   const wsPath = copyToWorkspace(ctx, rec, { dir: dir || undefined, name, saveDir: settings.saveDir ?? 'Media Studio' });
   const next = media.updateMeta(id, { wsPath }, ctx.media);
   return { wsPath, asset: publicAsset(next) };
@@ -149,7 +151,7 @@ export function deleteAsset(ctx, id, { withFile = false } = {}) {
     const abs = safeJoin(ctx.cwd, rec.wsPath);
     try { if (abs && !protectedTarget(ctx.cwd, abs, ctx) && existsSync(abs) && statSync(abs).isFile()) rmSync(abs); } catch {}
   }
-  // 记录在但删不掉（文件被占用等）不能回 false——路由会把它说成「没有这个作品」，前端又会当已删
+  // 记录在但删不掉（文件被占用等）不能回 false——路由会把它说成「未找到该作品」，前端又会当已删
   if (!media.remove(id, ctx.media)) throw Object.assign(new Error('作品文件删不掉（可能被占用），请稍后重试'), { status: 500 });
   return true;
 }

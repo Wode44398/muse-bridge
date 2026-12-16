@@ -133,7 +133,7 @@ export function buildState(
   migrateLegacyLocal(cfg);
   const apiKey = resolveKey(cfg.provider);
   if (!apiKey && isCustomProviderId(cfg.provider) && !getCustomProvider(cfg.provider)) {
-    throw new CodedError(ERROR_CODES.providerKeyMissing, "这个对话用的自定义模型服务已经删掉了——在「模型服务」里换一家，开新对话接着做。", 400);
+    throw new CodedError(ERROR_CODES.providerKeyMissing, "此对话使用的自定义模型服务已被删除。请在「模型服务」中选择其他服务，并新建对话继续。", 400);
   }
   if (!apiKey) {
     throw new CodedError(

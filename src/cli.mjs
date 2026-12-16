@@ -137,7 +137,7 @@ async function cmdAccess() {
   const L = [];
   L.push('The Bridge · 访问信息');
   L.push('  部署形态  ' + describeDeploy({ ...d, audience: multi ? 'shared' : 'self' }));
-  L.push('  服务端    ' + (st.up ? '在跑（端口 ' + PORT + '）' : '没在跑（http://127.0.0.1:' + PORT + ' 连不上）'));
+  L.push('  服务端    ' + (st.up ? '运行中（端口 ' + PORT + '）' : '未运行（无法连接 http://127.0.0.1:' + PORT + '）'));
   urls.forEach((u, i) => L.push('  ' + (i === 0 ? '地址' : '    ') + '      ' + u.url + '（' + u.note + '）'));
   if (st.up && d.profile !== 'docker' && !urls.some((u) => u.kind === 'lan')) {
     L.push('            只听本机：手机在同一个 Wi-Fi 也连不上。对外开「设置 › 服务端 › 服务控制 › 公网访问」，或让它听局域网（BRIDGE_HOST=0.0.0.0）');

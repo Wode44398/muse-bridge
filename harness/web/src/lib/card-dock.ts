@@ -58,11 +58,11 @@ export function replyTarget(draftTarget: string | null | undefined, docked: stri
 export function replyHint(card: CardItem): string {
   switch (card.kind) {
     case "permission":
-      return t("发送 = 拒绝这一步，并把这段话告诉它");
+      return t("发送后将拒绝此操作，并将此内容作为原因告知 agent");
     case "ask":
-      return t("发送 = 用这段话回答上面的问题");
+      return t("发送后将以此内容回答上方问题");
     case "plan":
-      return t("发送 = 退回计划，附上这段修改意见");
+      return t("发送后将退回计划，并附上此修改意见");
   }
 }
 
@@ -70,18 +70,18 @@ export function replyHint(card: CardItem): string {
 export function replyPlaceholder(card: CardItem): string {
   switch (card.kind) {
     case "permission":
-      return t("要拒绝就写一句为什么（文字只会拒绝、不会批准）");
+      return t("输入拒绝原因，或在卡片上批准…");
     case "ask":
-      return t("直接写你的回答，或点上面的选项");
+      return t("输入回答，或选择上方选项…");
     case "plan":
-      return t("写修改意见就是退回；批准请点卡片上的按钮");
+      return t("输入修改意见以退回，或在卡片上批准…");
   }
 }
 
 // 时间线里交互态卡片的占位行
 export function slotText(card: CardItem, docked: boolean, typing: boolean): string {
   const what = card.kind === "permission" ? t("一项操作待批准") : card.kind === "ask" ? t("一个问题待回复") : t("一份计划待批准");
-  if (docked) return t("{what}——在输入框上方", { what });
-  if (typing) return t("{what}——停下输入后出现在输入框上方", { what });
-  return t("{what}——排在上一张之后", { what });
+  if (docked) return t("{what}，位于输入框上方", { what });
+  if (typing) return t("{what}，停止输入后将显示在输入框上方", { what });
+  return t("{what}，排在上一张卡片之后", { what });
 }

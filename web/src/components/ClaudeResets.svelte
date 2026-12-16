@@ -50,7 +50,7 @@
     busy = ''; confirmId = '';
     if (r.error) { err = r.error; return; }
     const names = (r.cleared || []).length ? grantClears({ clears: r.cleared }) : grantClears(g);
-    done = t('已重置：{what} 的用量已清零。', { what: names.join(' · ') });
+    done = t('已清零 {what} 的用量', { what: names.join(' · ') });
   }
   async function logout() {
     if (busy) return;
@@ -66,29 +66,29 @@
     return name && typeof v === 'number' ? name + ' ' + v + '%' : '';
   }).filter(Boolean).join(' · ');
   // 脚注：登录身份 + 已用完的张数（拼成一句，模板里的空白会被吃掉）
-  const who = $derived([view?.login?.source === 'local' ? t('用的是本机登录态') : view?.login?.email ? t('已登录 {email}', { email: view.login.email }) : t('已登录'),
-    spent > 0 ? t('另有 {n} 张已用完或过期', { n: spent }) : ''].filter(Boolean).join(' · '));
-  const whyNot = (g) => (g.requiresLimit && !view?.atLimit ? t('撞到限额后才能用') : view?.cooldownUntil > Date.now() ? t('刚用过一张，冷却中') : t('现在用不了'));
+  const who = $derived([view?.login?.source === 'local' ? t('使用本机登录状态') : view?.login?.email ? t('已登录 {email}', { email: view.login.email }) : t('已登录'),
+    spent > 0 ? t('另有 {n} 张已用尽或过期', { n: spent }) : ''].filter(Boolean).join(' · '));
+  const whyNot = (g) => (g.requiresLimit && !view?.atLimit ? t('达到用量上限后可用') : view?.cooldownUntil > Date.now() ? t('刚使用过重置卡，冷却中') : t('暂不可用'));
 </script>
 
 <div class="rc {skin}">
   {#if !view}
-    <p class="rc-note">{ags.resetsBusy ? t('读取中…') : t('还没读到重置卡信息。')}</p>
+    <p class="rc-note">{ags.resetsBusy ? t('正在读取…') : t('尚未获取重置卡信息。')}</p>
   {:else if view.needLogin}
-    <p class="rc-note">{t('查看和使用重置卡，要先用这个订阅的 Claude 账号登录一次。号池里的令牌只能跑对话，读不了账号信息。')}</p>
+    <p class="rc-note">{t('查看和使用重置卡前，需使用此订阅对应的 Claude 账号登录一次。账号池中的 token 仅用于对话，无法读取账号信息。')}</p>
     {#if view.error && !flow}<p class="rc-err">{view.error}</p>{/if}
     {#if !flow}
       <div class="rc-acts"><button class="rc-btn primary" type="button" disabled={busy === 'login'} onclick={startLogin}>{t('登录此账号')}</button></div>
     {:else}
       <form class="rc-login" onsubmit={finishLogin}>
-        <p class="rc-step"><b>1</b><span>{t('在刚打开的页面里，用「{name}」对应的 Claude 账号登录并授权。', { name: accLabel(account.label) })}
+        <p class="rc-step"><b>1</b><span>{t('在打开的页面中，使用「{name}」对应的 Claude 账号登录并授权。', { name: accLabel(account.label) })}
           <button class="rc-link" type="button" onclick={() => openAuthPage(flow.url)}>{t('重新打开登录页')}</button></span></p>
-        <p class="rc-step"><b>2</b><span>{t('把页面上显示的授权码粘贴到下面。')}</span></p>
+        <p class="rc-step"><b>2</b><span>{t('将页面上显示的授权码粘贴到下方。')}</span></p>
         <input class="rc-in" bind:value={flow.code} placeholder={t('授权码')} autocomplete="off" autocapitalize="off" spellcheck="false" />
         {#if err}<p class="rc-err">{err}</p>{/if}
         <div class="rc-acts">
           <button class="rc-btn" type="button" onclick={() => { flow = null; err = ''; }}>{t('取消')}</button>
-          <button class="rc-btn primary" type="submit" disabled={flow.busy || !flow.code.trim()}>{flow.busy ? t('登录中…') : t('完成登录')}</button>
+          <button class="rc-btn primary" type="submit" disabled={flow.busy || !flow.code.trim()}>{flow.busy ? t('正在登录…') : t('完成登录')}</button>
         </div>
       </form>
     {/if}
@@ -100,13 +100,13 @@
           {#if g.left > 1}<span class="rc-n">× {g.left}</span>{/if}
           <span class="rc-exp">{grantExpiry(g)}</span>
         </div>
-        <p class="rc-meta">{t('清零 {what} 的用量', { what: grantClears(g).join(' · ') })}{#if usedNow(g)}<span class="rc-used">{t('现在已用 {used}', { used: usedNow(g) })}</span>{/if}</p>
+        <p class="rc-meta">{t('清零 {what} 的用量', { what: grantClears(g).join(' · ') })}{#if usedNow(g)}<span class="rc-used">{t('当前已用 {used}', { used: usedNow(g) })}</span>{/if}</p>
         {#if g.label}<p class="rc-src">{g.label}</p>{/if}
         {#if confirmId === g.id}
-          <p class="rc-ask">{view.atLimit ? t('现在使用这张卡？用掉后不能撤回。') : t('这个号现在还没撞到限额。仍然现在使用？用掉后不能撤回。')}</p>
+          <p class="rc-ask">{view.atLimit ? t('立即使用此重置卡？此操作无法撤销。') : t('此账号尚未达到用量上限。仍要立即使用？此操作无法撤销。')}</p>
           <div class="rc-acts">
             <button class="rc-btn" type="button" disabled={busy === 'use'} onclick={() => { confirmId = ''; }}>{t('取消')}</button>
-            <button class="rc-btn primary" type="button" disabled={busy === 'use'} onclick={() => useCard(g)}>{busy === 'use' ? t('重置中…') : t('确认使用')}</button>
+            <button class="rc-btn primary" type="button" disabled={busy === 'use'} onclick={() => useCard(g)}>{busy === 'use' ? t('正在重置…') : t('使用')}</button>
           </div>
         {:else}
           <div class="rc-acts">
@@ -116,13 +116,13 @@
         {/if}
       </div>
     {:else}
-      <p class="rc-note">{view.eligible === false && !view.error ? t('这个号的套餐现在没有重置卡。') : t('这个号现在没有可用的重置卡。')}</p>
+      <p class="rc-note">{view.eligible === false && !view.error ? t('此账号的套餐暂不提供重置卡。') : t('此账号暂无可用的重置卡。')}</p>
     {/each}
     {#if done}<p class="rc-ok">{done}</p>{/if}
     {#if view.error}<p class="rc-err">{view.error}</p>{/if}
     <div class="rc-foot">
       <span class="rc-who">{who}</span>
-      <button class="rc-link" type="button" disabled={!!busy} onclick={refresh}>{busy === 'refresh' ? t('刷新中…') : t('刷新')}</button>
+      <button class="rc-link" type="button" disabled={!!busy} onclick={refresh}>{busy === 'refresh' ? t('正在刷新…') : t('刷新')}</button>
       {#if view.login?.source !== 'local'}<button class="rc-link" type="button" disabled={!!busy} onclick={logout}>{t('移除登录')}</button>{/if}
     </div>
   {/if}

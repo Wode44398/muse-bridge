@@ -94,21 +94,21 @@
 
 <span class="pf" class:frozen class:open>
   <button bind:this={btnEl} type="button" class="trg" aria-haspopup="dialog" aria-expanded={open}
-    title={frozen ? t('冻结设置') : t('冻结这个号')} aria-label={frozen ? t('冻结设置') : t('冻结这个号')} onclick={show}>
+    title={frozen ? t('冻结设置') : t('冻结此账号')} aria-label={frozen ? t('冻结设置') : t('冻结此账号')} onclick={show}>
     <Snowflake size={17} stroke={1.65} />
   </button>
   {#if open}
-    <div class="card" bind:this={cardEl} style={pos} role="dialog" aria-label={frozen ? t('冻结设置') : t('冻结这个号')}
+    <div class="card" bind:this={cardEl} style={pos} role="dialog" aria-label={frozen ? t('冻结设置') : t('冻结此账号')}
       use:menuNav={{ onClose: close, trigger: () => btnEl }} transition:menuPop={{ at: () => btnEl, align: 'end' }}>
       <div class="hd" class:one={!frozen}>
         <span class="ic" class:on={frozen}><Snowflake size={16} stroke={1.7} play={!frozen} /></span>
         <span class="tt">
-          <b>{frozen ? t('「{name}」冻结着', { name: label }) : t('冻结「{name}」', { name: label })}</b>
+          <b>{frozen ? t('「{name}」已冻结', { name: label }) : t('冻结「{name}」', { name: label })}</b>
           {#if frozen}<span>{thawText(acc.frozenUntil)}</span>{/if}
         </span>
       </div>
-      <div class="lbl">{frozen ? t('改成冻多久') : t('冻多久')}</div>
-      <div class="chips" role="radiogroup" aria-label={t('冻多久')}>
+      <div class="lbl">{frozen ? t('更改冻结时长') : t('冻结时长')}</div>
+      <div class="chips" role="radiogroup" aria-label={t('冻结时长')}>
         <i class="thumb" class:on={thumb.on} class:slide style:transform="translateX({thumb.x}px)" style:width="{thumb.w}px" aria-hidden="true"></i>
         {#each FREEZE_CHOICES() as c, i (c.ms)}
           <button bind:this={chips[i]} type="button" role="radio" aria-checked={pick === c.ms} class:on={pick === c.ms}
@@ -118,7 +118,7 @@
       <div class="ft">
         <span class="prev">{frozen && pick === chosen ? t('当前') + ' · ' + thawText(acc.frozenUntil) : previewThaw(pick)}</span>
         {#if frozen}
-          {#if pick !== chosen}<DButton size="sm" disabled={busy} onclick={apply}>{t('改时长')}</DButton>{/if}
+          {#if pick !== chosen}<DButton size="sm" disabled={busy} onclick={apply}>{t('更改时长')}</DButton>{/if}
           <DButton size="sm" variant="primary" disabled={busy} onclick={thaw}>{t('立即解冻')}</DButton>
         {:else}
           <DButton size="sm" variant="primary" disabled={busy} onclick={apply}>{t('冻结')}</DButton>

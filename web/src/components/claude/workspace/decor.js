@@ -36,7 +36,7 @@ const MAX_LINES = 5;
 export function tipOf(item) {
   const card = item?.card || null;
   const peer = peerOf(item);
-  const title = tr(card?.title || '') || (peer ? t('和 {agent} 共用这个文件夹', { agent: agentName(peer) }) : tr(item?.note || ''));
+  const title = tr(card?.title || '') || (peer ? t('与 {agent} 共用此文件夹', { agent: agentName(peer) }) : tr(item?.note || ''));
   const lines = [];
   for (const sec of card?.sections || []) {
     for (const r of (sec.rows || []).slice(0, 2)) {
@@ -51,7 +51,7 @@ export function tipOf(item) {
     const n = (g.items || []).length;
     if (!n) continue;
     const live = g.items.filter((x) => x.live).length;
-    lines.push({ text: live ? t('{agent} 在这里有 {n} 个对话，{m} 个在跑', { agent: agentName(g.agent), n, m: live }) : t('{agent} 在这里有 {n} 个对话', { agent: agentName(g.agent), n }), since: 0 });
+    lines.push({ text: live ? t('{agent} 在此有 {n} 个对话，{m} 个运行中', { agent: agentName(g.agent), n, m: live }) : t('{agent} 在此有 {n} 个对话', { agent: agentName(g.agent), n }), since: 0 });
   }
   if (card?.foot?.text) lines.push({ text: tr(card.foot.text), since: 0 });
   return { title, lines: lines.slice(0, MAX_LINES) };

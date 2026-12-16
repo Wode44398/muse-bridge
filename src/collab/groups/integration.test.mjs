@@ -427,7 +427,7 @@ test('12 规划者正在跑、汇报插进当前这一轮：这一包的摘要�
   const b = boardOfMsg(steered[0]);
   assert.match(b, /分工（交了 1 \/ 派了 2）/);
   assert.match(b, /Codex「审契约」— 已回报/);
-  assert.match(b, /Codex「补词条」— 在跑/);
+  assert.match(b, /Codex「补词条」— 运行中/);
   assert.equal(codex.sessions.get(m.id).st, 'working', '插入那一刻它在跑表里还是 working');
   } finally { undo(); }
 });

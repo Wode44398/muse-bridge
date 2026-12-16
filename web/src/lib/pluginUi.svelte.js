@@ -136,7 +136,7 @@ export const uiIcon = (name) => pluginIcon(name || 'plugin');
 /** 手机 App 里打开工作台标签：签票后交给原生另起的干净页面（App 的 JS 桥对所有帧可见，绝不内嵌第三方 iframe）。 */
 export async function openWorkbenchStandalone(w, context) {
   try { await openPluginStandalone(w.plugin, { which: 'workbench', page: w.page, title: w.title, context }); }
-  catch (e) { showToast(tr(e?.body?.error || e?.message || '') || t('插件页面打不开'), 'err'); }
+  catch (e) { showToast(tr(e?.body?.error || e?.message || '') || t('无法打开插件页面'), 'err'); }
 }
 
 // ── 「/」命令 ─────────────────────────────────────────────────────────────
@@ -188,10 +188,10 @@ export async function openFileWithHandler(h, src) {
     const r = await api.post('/api/plugins/handles', { plugin: h.plugin, items: [{ rel: String(src?.rel || ''), ws: String(src?.ws || '') }], mode: 'rw', via: { fileHandler: h.id } });
     file = Array.isArray(r?.files) ? r.files[0] || null : null;
   } catch (e) {
-    showToast(tr((e?.body && typeof e.body === 'object' ? e.body.error : typeof e?.body === 'string' ? e.body : '') || '') || t('没能把文件交给「{name}」', { name }), 'err');
+    showToast(tr((e?.body && typeof e.body === 'object' ? e.body.error : typeof e?.body === 'string' ? e.body : '') || '') || t('无法将文件发送给「{name}」', { name }), 'err');
     return false;
   }
-  if (!file?.handle) { showToast(t('没能把文件交给「{name}」', { name }), 'err'); return false; }
+  if (!file?.handle) { showToast(t('无法将文件发送给「{name}」', { name }), 'err'); return false; }
   // 动态引：pluginApps 静态引了本模块，这里再静态引回去就成环
   const { openApp } = await import('./pluginApps.svelte.js');
   return openApp(h.app, { context: { file } });
@@ -209,7 +209,7 @@ export async function runPluginUi(item, kind, args = {}, { handoff = false } = {
     await applyRunResult(item, r || {}, handoff);
     return r || {};
   } catch (e) {
-    showToast(tr((e?.body && typeof e.body === 'object' ? e.body.error : e?.body) || '') || t('插件动作没有执行成功'), 'err');
+    showToast(tr((e?.body && typeof e.body === 'object' ? e.body.error : e?.body) || '') || t('插件操作执行失败'), 'err');
     return null;
   }
 }
@@ -228,7 +228,7 @@ async function applyRunResult(item, r, handoff = false) {
 export async function openPluginPanel(plugin, title = '') {
   if (inAndroidApp()) {
     try { await openPluginStandalone(plugin, { title }); }
-    catch (e) { showToast(tr(e?.body?.error || e?.message || '') || t('插件页面打不开'), 'err'); }
+    catch (e) { showToast(tr(e?.body?.error || e?.message || '') || t('无法打开插件页面'), 'err'); }
     return;
   }
   openSettings('plg-' + plugin);
@@ -258,15 +258,15 @@ export async function openHomeCard(card) {
     const list = await api.get('/api/plugin/' + encodeURIComponent(card.plugin) + '/_bridge/actions');
     const a = arr(list?.actions).find((x) => x.id === o.action);
     if (a && (a.confirm || a.danger)) {
-      const ok = await uiConfirm(t('要执行「{label}」吗？', { label: a.label || o.action }), { detail: String(a.confirm || a.desc || ''), okLabel: String(a.label || t('确定')), type: a.danger ? 'warning' : 'question' });
+      const ok = await uiConfirm(t('执行「{label}」？', { label: a.label || o.action }), { detail: String(a.confirm || a.desc || ''), okLabel: String(a.label || t('确定')), type: a.danger ? 'warning' : 'question' });
       if (!ok) return;
     }
   } catch {}
   try {
     const r = await api.post('/api/plugins/action', { id: card.plugin, action: o.action });
-    showToast(typeof r?.message === 'string' && r.message ? r.message : t('已执行'));
+    showToast(typeof r?.message === 'string' && r.message ? r.message : t('操作已执行'));
   } catch (e) {
-    showToast(tr((e?.body && typeof e.body === 'object' ? e.body.error : e?.body) || '') || t('插件动作没有执行成功'), 'err');
+    showToast(tr((e?.body && typeof e.body === 'object' ? e.body.error : e?.body) || '') || t('插件操作执行失败'), 'err');
   }
   loadPluginUi();   // 卡片上的数字多半跟着变
 }

@@ -6,7 +6,9 @@
 //     内置工具、MCP、技能、Claude Code 插件、子 agent；CLI 自己往上下文里塞的 CLAUDE.md、自动记忆、附件提醒也关掉。
 //     系统提示词整段由插件的 launch(turn) 给，内置工具按它给的清单（缺省一个都没有）。
 //   · 去不掉的（抓包实测）：订阅鉴权要的计费块与一行身份声明、一段环境信息
-//    （工作目录、平台、模型、日期）、一段账号邮箱提醒，合计约 570 token。bare 模式（CLAUDE_CODE_SIMPLE）订阅号登不上，不能用。
+//    （工作目录、平台、Shell、系统版本、「下载的文件当不可信数据」一段、模型、日期，以 system 角色消息发出）、
+//     一段账号邮箱提醒，合计约 570 token。bare 模式（CLAUDE_CODE_SIMPLE）订阅号登不上，不能用。
+//     Shell 一行能削掉「Bash tool also available」那半句（见 SHELL_TOOLS），整行去不掉。
 //   · 留着的：沙箱围栏、停进程闸这些核心钩子（不占上下文）、各插件的审批策略、权限模式与审批卡；
 //     模式所属插件自己的钩子照常生效，它自己的常驻工具要 launch 回 ownTools:true 才挂。别的插件的提示段、工具、
 //     消息改写、每轮参数一概不进来。
@@ -32,6 +34,13 @@ export const CLEAN_ENV = Object.freeze({
   // SendMessage 往里塞一条 <cross-session-message>，净室的上下文就不干净了
   CLAUDE_CODE_HARBOR_KITE: '0',
 });
+
+// 环境信息里的 Shell 一行（CLI 2.1.321 抓包）：Windows 上 PowerShell 工具开着（GrowthBook 默认开）时写成
+// 「PowerShell (primary); Bash tool also available for POSIX scripts — each takes its own syntax.」，
+// 不管这一轮实际给没给工具——空白对话里模型就照着它说「我有 shell」。工具清单里没有命令行工具时把这个开关关掉，
+// 这行退成「Shell: bash」（整行和那段「下载的文件放空目录、Python 用 -I」都是 CLI 写死的，env 关不掉；
+// 只有 CLAUDE_CODE_SIMPLE 能关，而它不读 OAuth、订阅号登不上）。
+const SHELL_TOOLS = ['Bash', 'PowerShell'];
 
 const PROMPT_MAX = 600_000;    // 系统提示词上限（字）：够放一整套记忆库 + 设定集，再大就该拆
 const TOOL_NAME = /^[A-Z][A-Za-z]{1,40}$/;   // 内置工具名（Read / Grep / WebSearch / AskUserQuestion …）；MCP 工具不在这里给
@@ -137,6 +146,7 @@ export function cleanQueryOptions(opts, clean, { mcpServers = {}, allowedTools =
   delete out.agents;                   // 子 agent 定义
   if (allowedTools.length) out.allowedTools = [...allowedTools]; else delete out.allowedTools;
   out.env = { ...(opts.env || {}), ...CLEAN_ENV };
+  if (!out.tools.some((t) => SHELL_TOOLS.includes(t))) out.env.CLAUDE_CODE_USE_POWERSHELL_TOOL = '0';
   // 入站闸再关一道（flag 层压过用户设置）；原来的 settings 是 JSON 字面量，合进去
   let settings = {};
   try { settings = opts.settings ? JSON.parse(opts.settings) : {}; } catch {}
@@ -165,11 +175,11 @@ export async function resolveModeTurn(ctx, { sessionId, shape, family, message, 
   const e = modeFor(ctx, s);
   if (!e) {
     const plugin = MODE_SHAPE.exec(s)[1];
-    return { error: { title: '运行模式不可用', message: `这条对话用的是插件「${plugin}」的运行模式，这个插件现在没开（或你的账号用不了它）。到 设置 › 扩展 › 功能扩展 里打开它再发，或者开一个新对话。` } };
+    return { error: { title: '运行模式不可用', message: `此对话使用插件「${plugin}」的运行模式，该插件未启用或当前账号无权使用。请在「设置 › 扩展 › 功能扩展」中启用后重新发送，或新建对话。` } };
   }
   try {
     return { clean: await launchClean(e, { kind: 'chat', ctx, snap: null, message: message || '', sessionId: sessionId || null, source }) };
   } catch (err) {
-    return { error: { title: '运行模式没能准备好', message: String(err?.message || err).slice(0, 600) } };
+    return { error: { title: '运行模式准备失败', message: String(err?.message || err).slice(0, 600) } };
   }
 }

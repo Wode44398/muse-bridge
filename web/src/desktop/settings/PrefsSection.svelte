@@ -44,7 +44,7 @@
         {#snippet trailing()}<DSwitch checked={gen.autoStart.enabled} onchange={gen.onAutoStart} />{/snippet}
       </DRow>
     {/if}
-    <DRow title={t('原图加载')} highlight={D.fl('fullres')}>
+    <DRow title={t('加载原图')} highlight={D.fl('fullres')}>
       {#snippet trailing()}<DSwitch checked={prefs.fullResMedia} onchange={gen.onFullRes} />{/snippet}
     </DRow>
   </DGroup>
@@ -52,7 +52,7 @@
 {:else if D.sec === 'appearance'}
 
   <div class="themes" class:hl-line={D.fl('theme')} role="radiogroup" aria-label={t('外观')}>
-    {#each [['light', t('明亮')], ['dark', t('深色')], ['auto', t('跟随系统')]] as [v, name] (v)}
+    {#each [['light', t('浅色')], ['dark', t('深色')], ['auto', t('跟随系统')]] as [v, name] (v)}
       <button class="tp" class:on={gen.themeNow === v} role="radio" aria-checked={gen.themeNow === v} onclick={() => gen.pickTheme(v)}>
         <span class="tp-art {v}" aria-hidden="true">
           {#each v === 'auto' ? ['light', 'dark'] : [v] as half (half)}
@@ -78,7 +78,7 @@
         {#each DUAL_IDS as id (id)}
           {@const use = wpDualSlots(id)}
           <div class="wpc" class:sel={use === 'both'}>
-            <button class="wpbg wpdual" onclick={() => wpd.pickDual(id)} aria-label={t('{name}，明暗两个主题都用它', { name: wpDef(id).name })} title={wpDef(id).name}>
+            <button class="wpbg wpdual" onclick={() => wpd.pickDual(id)} aria-label={t('{name}，用于明亮和深色主题', { name: wpDef(id).name })} title={wpDef(id).name}>
               {#each ['light', 'dark'] as sys (sys)}<span class="wphalf" class:on={use === 'both' || use === sys} style={bgStyle(id, sys)}></span>{/each}
             </button>
           </div>
@@ -90,7 +90,7 @@
     {#if wpDualActive() || tunedIds().length}
       <DGroup>
         {#if wpDualActive()}
-          <DRow title={t('跟着时间变化')} highlight={D.fl('wp-clock')}>
+          <DRow title={t('随时间变化')} highlight={D.fl('wp-clock')}>
             {#snippet trailing()}<DSwitch checked={prefs.wpClock} onchange={setWpClock} />{/snippet}
           </DRow>
         {/if}
@@ -175,11 +175,11 @@
 
   {#if ags.policy}
     <DGroup>
-      <DRow title={t('凭邀请码注册')} highlight={D.fl('policy')}>
+      <DRow title={t('邀请码注册')} highlight={D.fl('policy')}>
         {#snippet trailing()}<DSwitch checked={ags.policy.register} onchange={(v) => savePolicy({ register: v })} />{/snippet}
       </DRow>
     </DGroup>
-    <DGroup label={t('注册用户的默认额度')}>
+    <DGroup label={t('注册用户默认额度')}>
       {#each ag.POLICY_FIELDS as f (f.k)}
         <DRow title={f.label()}>
           {#snippet trailing()}
@@ -187,7 +187,7 @@
           {/snippet}
         </DRow>
       {/each}
-      <DRow title={t('「每天」按哪个时区换日')}>
+      <DRow title={t('每日重置时区')}>
         {#snippet trailing()}<DField value={ags.policy.timezone || 'Asia/Shanghai'} width="170px" onchange={(v) => ag.savePolicyField('timezone', v)} />{/snippet}
       </DRow>
     </DGroup>
@@ -209,7 +209,7 @@
     </DGroup>
   {/each}
   <DGroup>
-    {#if sc.scError}<DRow title={t('改键没成功')} sub={sc.scError} danger />{/if}
+    {#if sc.scError}<DRow title={t('更改快捷键失败')} sub={sc.scError} danger />{/if}
     <DRow title={t('全部恢复默认')}>
       {#snippet trailing()}<DButton size="sm" onclick={sc.scReset}>{t('恢复默认')}</DButton>{/snippet}
     </DRow>

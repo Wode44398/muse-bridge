@@ -101,8 +101,8 @@
           <b>{t('未找到相关文件')}</b>
         {:else}
           {@html folderIconHtml('', 72, { empty: true })}
-          <b>{P.mode === 'recent' ? t('还没有最近文件') : t('这个文件夹是空的')}</b>
-          {#if P.inBrowse && P.canDropImport}<span>{t('把文件拖进窗口即可导入')}</span>{/if}
+          <b>{P.mode === 'recent' ? t('暂无最近文件') : t('此文件夹为空')}</b>
+          {#if P.inBrowse && P.canDropImport}<span>{t('拖入文件以导入')}</span>{/if}
         {/if}
       </div>
     {/if}

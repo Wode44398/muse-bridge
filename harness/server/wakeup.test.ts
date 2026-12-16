@@ -298,6 +298,6 @@ test("界面：定时唤醒在时间线上是一行提示（reason；晚了会�
   const { wakeupNoticeText } = await import("../web/src/lib/wakeup-notice.ts");
   const w = { id: "wk-1a2b3c", owner: "o", createdAt: Date.now() - 600_000, dueAt: Date.now(), reason: "等 CI", prompt: "看 CI" };
   assert.equal(wakeupNoticeText(wakeupText(w)), "定时唤醒：等 CI");
-  assert.equal(wakeupNoticeText(wakeupText({ ...w, dueAt: Date.now() - 30 * 60_000 })), "定时唤醒（晚了一会儿）：等 CI");
+  assert.equal(wakeupNoticeText(wakeupText({ ...w, dueAt: Date.now() - 30 * 60_000 })), "定时唤醒（延迟触发）：等 CI");
   assert.equal(wakeupNoticeText(wakeupText({ ...w, reason: "" })), "定时唤醒");
 });

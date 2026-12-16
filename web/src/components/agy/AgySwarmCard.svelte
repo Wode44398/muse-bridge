@@ -90,7 +90,7 @@
     if (vm?.stall) return t('已停滞');
     if (liveSnap.hasActive) return t('协作中');
     if (vm?.finished) return t('已完成');
-    if (hasErr) return t('部分出错');
+    if (hasErr) return t('部分失败');
     return t('待命中');
   });
 
@@ -126,7 +126,7 @@
     if (vm?.needsUser && vm.coordAsk) return { tone: 'warn', text: vm.coordAsk };
     if (hasErr && liveSnap?.systemAttention?.length) {
       const first = liveSnap.systemAttention[0];
-      return { tone: 'err', text: `@${first.member}: ${first.detail || (first.kind === 'quota' ? t('额度不足') : t('执行出错'))}` };
+      return { tone: 'err', text: `@${first.member}: ${first.detail || (first.kind === 'quota' ? t('额度不足') : t('运行失败'))}` };
     }
     const busyWorker = workers.find((m) => !m.killed && m.status === 'working' && m.activity);
     if (busyWorker) return { tone: 'live', text: `@${busyWorker.name}: ${busyWorker.activity}` };

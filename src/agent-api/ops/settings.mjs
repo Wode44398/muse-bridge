@@ -9,7 +9,7 @@ import { internalRequest, routeError } from '../internal.mjs';
 import { CLAUDE_SETTINGS, CLAUDE_SETTING_GROUPS, CLAUDE_SETTING_BY_KEY, BUILTIN_OUTPUT_STYLES } from '../../config/claude-settings.mjs';
 import { CAPABILITIES } from '../../config/capabilities.mjs';
 
-defineGroup('settings', 'Claude 设置', '设置 › Claude 里存在服务端、随账号同步的开关与默认值（如「自动继续被中断的对话」「限额重置后自动继续」）。');
+defineGroup('settings', 'Claude 设置', '设置 › Claude 里存在服务端、随账号同步的开关与默认值（如「自动恢复中断的对话」「限额重置后自动继续」）。');
 
 const GROUP_LABEL = Object.fromEntries(CLAUDE_SETTING_GROUPS.map((g) => [g.id, g.label]));
 // 设置页上没有入口、只能经接口改的项（值照样随账号同步）
@@ -59,8 +59,8 @@ defineOp({
     'value（当前值）、default、options（可选值 value 与界面文字 label）、dependsOn（主项关着时这项在界面上不显示）、',
     'scope=host（主机级：对整台服务器生效，只有服务器主机看得到改得了）、confirm（打开前设置页会先确认，改它要带 confirm=true）、noUi（设置页上没有入口，只能经接口改）。',
     '只列这个身份看得到、这台服务端做得到的项；「通知」三项和「思考动画」「用工作树」只存在各台设备上，不在这里。',
-    '用户问「某个开关开着没 / 默认是什么」就看它；常用项：autoResumeOnRestart（服务意外重启时自动继续被中断的对话）、autoContinueOnLimit（限额重置后自动继续）、',
-    'permissionMode（新会话默认权限模式）、questionTimeout（Claude 提问无人回答时）、replyLanguage、autoArchiveDays、quickRetention（临时对话按时间清理 / 只留最近 N 条 / 从不清理）。',
+    '用户问「某个开关开着没 / 默认是什么」就看它；常用项：autoResumeOnRestart（服务意外重启时自动恢复中断的对话）、autoContinueOnLimit（限额重置后自动继续）、',
+    'permissionMode（新会话默认权限模式）、questionTimeout（Claude 提问无人回答时）、replyLanguage、autoArchiveDays、quickRetention（临时对话按时间清理 / 仅保留最近 N 条 / 从不清理）。',
   ].join(''),
   need: ['agent:claude'],
   handler: async (ctx, args, env) => {
@@ -120,7 +120,7 @@ defineOp({
       efforts: (c.efforts || []).map((e) => ({ id: e.id, name: e.name })),
     };
     const r = await internalRequest(env.identity, 'GET', '/api/claude/providers');
-    if (r.status === 403 || r.status === 401) return { builtin, custom: [], services: [], note: '这个身份不能用自定义 API' };
+    if (r.status === 403 || r.status === 401) return { builtin, custom: [], services: [], note: '当前身份无法使用自定义 API' };
     if (r.status !== 200 || !r.json) throw new OpError('failed', routeError(r));
     const services = (r.json.providers || []).map((p) => ({
       id: p.id, name: p.name || '', ...(p.preset ? { preset: p.preset } : {}), enabled: p.enabled !== false, hasKey: !!p.hasKey,

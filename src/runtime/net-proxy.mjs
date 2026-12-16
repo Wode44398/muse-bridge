@@ -316,13 +316,13 @@ export function outboundHint(err) {
   const msg = String((err && (err.message || err)) || '');
   if (!/Request not allowed|403/.test(msg)) return '';
   if (state.proxy) {
-    return '（出站正走代理 ' + state.proxy + '，但仍被网关拒绝——多半是代理节点所在地区不被支持，换个节点试试）';
+    return '（当前经代理 ' + state.proxy + ' 出站，但仍被网关拒绝，可能是代理节点所在地区不受支持，请更换节点）';
   }
   // verified=false 的直连 ≠ 「TUN 兜底中」，而是「压根没验证出可用出口」——别再让人
   // 以为直连是正常状态（2026-08-24：实测 TUN 断开时直连 googleapis 100% 失败）。
   return state.verified
-    ? '（当前是直连出站且已验证可出海，但仍被网关拒绝——多半是出口 IP 所在地区不被支持）'
-    : '（当前没有已验证的出口：本地代理端口探不到、直连也打不通探针。请开启 Clash 的 TUN 模式或让混合端口可用，bridge 会在 1 分钟内自动接上）';
+    ? '（当前为直连出站且已验证可访问外网，但仍被网关拒绝，可能是出口 IP 所在地区不受支持）'
+    : '（当前没有已验证的出站线路：未检测到本地代理端口，直连也无法连通探测地址。请开启 Clash 的 TUN 模式或启用混合端口，Bridge 将在 1 分钟内自动连接）';
 }
 
 // 立刻重新探测一次（切了 Clash 想马上生效时用）。

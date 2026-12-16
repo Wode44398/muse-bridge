@@ -76,15 +76,15 @@ export function agySessionMarkdown(turns = [], { id = '', title = '', at = new D
 export async function quoteAgySession(ctx, { id = '', title = '', cwd = '' } = {}, { loadDetail = loadAgySessionDetail } = {}) {
   const sid = String(id || '').trim();
   if (!sid || sid.length > 80 || !/^[A-Za-z0-9_.:-]+$/.test(sid)) {
-    throw Object.assign(new Error('找不到这个对话'), { status: 404 });
+    throw Object.assign(new Error('未找到该对话'), { status: 404 });
   }
   if (isSessionDeleted(ctx.agyDir, sid)) {
-    throw Object.assign(new Error('找不到这个对话'), { status: 404 });
+    throw Object.assign(new Error('未找到该对话'), { status: 404 });
   }
   const detail = await loadDetail(ctx, sid, { cwd: String(cwd || '').trim() });
   const turns = extractAgyTurns(detail?.messages);
   if (!turns.length) {
-    throw Object.assign(new Error('这个对话还没有内容'), { status: 422 });
+    throw Object.assign(new Error('此对话暂无内容'), { status: 422 });
   }
   const given = trimTitle(title);
   const finalTitle = given || trimTitle(detail?.customTitle || detail?.title) || ('会话 ' + sid.slice(0, 8));

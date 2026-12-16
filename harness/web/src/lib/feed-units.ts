@@ -162,7 +162,7 @@ export function feedUnits(tl: Item[], running: boolean, openFolds: Record<string
 export function foldTiming(run: RunTiming | undefined): string {
   if (!run) return "";
   const work = Math.max(0, run.durationMs - run.waitedMs);
-  if (run.waitedMs >= 1000) return t("用时 {d}（不含待处理的 {w}）", { d: dur(work), w: dur(run.waitedMs) });
+  if (run.waitedMs >= 1000) return t("用时 {d}（不含待处理时长 {w}）", { d: dur(work), w: dur(run.waitedMs) });
   return t("用时 {d}", { d: dur(work) });
 }
 

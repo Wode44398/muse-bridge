@@ -249,7 +249,7 @@
     <section class="pv" aria-label={t('提示词')}>
       <div class="pv-head">
         <span class="pv-label">{t('提示词')}</span>
-        {#if promptIsPreview}<span class="pv-tag" title={t('排队中的 agent 只有前 400 字预览，启动后自动载入全文')}>{t('预览')}</span>{/if}
+        {#if promptIsPreview}<span class="pv-tag">{t('预览')}</span>{/if}
         <span class="pv-len num">{t('{n} 字', { n: prompt.length })}</span>
         <button type="button" class="pv-btn" onclick={copyPrompt} aria-label={copied ? t('已复制') : t('复制提示词')} title={copied ? t('已复制') : t('复制提示词')}>
           <span class="gi" aria-hidden="true">{glyph(copied ? 'Check' : 'Copy')}</span>
@@ -287,7 +287,7 @@
     <!-- 官方 DH：有 prompt 却没正文/结果 → "No result — task {failed|stopped|ended}"；什么都没有（含转录 404）→ 空态 "No activity yet" -->
     <div class="tr-note">{(fx && fx.state === 'none') || !prompt ? 'No activity yet' : noResultText}</div>
   {/if}
-  <p class="tr-status num">{#if syncing}<span class="tr-sync" title={t('实时同步中（只在这个视图开着时）')}></span>{/if}{agentLine}</p>
+  <p class="tr-status num">{#if syncing}<span class="tr-sync" title={t('实时同步中')}></span>{/if}{agentLine}</p>
 </div>
 
 <style>
@@ -299,7 +299,7 @@
   .pv { display: flex; flex-direction: column; gap: 6px; background: var(--userbubble); border-radius: 14px; padding: 8px 12px 10px; }
   .pv-head { display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: 12.5px; line-height: 16px; color: var(--muted); }
   .pv-label { color: var(--serif); font-weight: 500; }
-  .pv-tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--divider); cursor: help; }
+  .pv-tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--divider); }
   .pv-len { margin-left: auto; }
   .pv-btn { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
   @media (hover: hover) { .pv-btn:hover { background: var(--hover); color: var(--text); } }

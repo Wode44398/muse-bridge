@@ -41,7 +41,7 @@
 <aside class="fd-side">
   <div class="fd-side-in" bind:this={inEl}>
     <i class="fd-sr-bg" bind:this={bgEl}></i>
-    {#if P.homeAbs || P.canRecent}<div class="fd-sh">{tc('explorer', '通用')}</div>{/if}
+    {#if P.homeAbs || P.canRecent}<div class="fd-sh">{tc('explorer', '快速访问')}</div>{/if}
     {#if P.homeAbs}
       <button type="button" class="fd-sr" class:cur={P.atHome} data-side="home" title={t('本会话的工作目录：{path}', { path: P.homeAbs })} onclick={P.goHomeDir} oncontextmenu={stopCtx}>
         <span class="fd-sr-ic">{@html locIconHtml({ id: 'session' }, 18)}</span><span class="fd-sr-nm">{P.homeLabel}</span>
@@ -56,7 +56,7 @@
     <div class="fd-sh">{P.pcOk ? t('服务器') : tc('explorer', '位置')}</div>
     {#each P.srvSide as loc (loc.id)}{@render locRow(loc)}{/each}
     {#if P.pcOk}
-      <div class="fd-sh">{t('这台电脑')}</div>
+      <div class="fd-sh">{t('此电脑')}</div>
       {#each P.pcSide as loc (loc.id)}{@render locRow(loc)}{/each}
     {/if}
     {#if P.picker && P.pickerRecents?.length}

@@ -20,20 +20,20 @@ const err = (status, message, code) => Object.assign(new Error(message), { statu
 
 const REASON_TEXT = {
   'none-shared': '管理员还没有共享 Codex 账号',
-  'none-available': '号池里暂时没有可用的 Codex 账号（都在冷却、停用、冻结或未登录）',
+  'none-available': '账号池中暂无可用的 Codex 账号，所有账号均处于冷却、停用、冻结或未登录状态',
 };
 
 /** 账号的 CODEX_HOME（兼容旧调用：传 id）。 */
 export function homeOfId(id) { return homeOf(accounts.getAccount(id) || id); }
 
 function checkReach(ctx, a, { existing }) {
-  if (!a) throw err(409, existing ? '这个会话所属的 Codex 账号已被移除，可以迁到别的号继续' : 'Codex 账号不存在', 'account-gone');
-  if (ctx?.kind !== 'admin' && !a.shared) throw err(403, '这个 Codex 账号没有共享给你', 'not-shared');
+  if (!a) throw err(409, existing ? '该会话所属的 Codex 账号已被移除，可迁移到其他账号继续' : 'Codex 账号不存在', 'account-gone');
+  if (ctx?.kind !== 'admin' && !a.shared) throw err(403, '此 Codex 账号未共享给你', 'not-shared');
   if (a.disabled) throw err(409, `Codex 账号「${a.label || a.id}」已停用`, 'account-disabled');
-  if (a.pending) throw err(409, `Codex 账号「${a.label || a.id}」还没登录完成`, 'account-pending');
+  if (a.pending) throw err(409, `Codex 账号「${a.label || a.id}」尚未完成登录`, 'account-pending');
   // 已有会话钉在冻结的号上：发消息那条路（codex.mjs）会先把它迁走；走到这里说明没号可迁，或者是排队 / 压缩这类不迁的操作
   if (isFrozen(a)) {
-    throw err(409, existing ? `这个会话所在的 Codex 账号「${a.label || a.id}」冻结了，号池里暂时没有能接手的号` : `Codex 账号「${a.label || a.id}」冻结着`, 'account-frozen');
+    throw err(409, existing ? `该会话所用的 Codex 账号「${a.label || a.id}」已冻结，账号池中暂无可接替的账号` : `Codex 账号「${a.label || a.id}」已冻结`, 'account-frozen');
   }
 }
 

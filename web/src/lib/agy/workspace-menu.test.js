@@ -16,7 +16,7 @@ test('已保存项目组：包含置顶/取消置顶、隐藏全部对话、移�
   });
 
   assert.deepEqual(items.map((x) => (x.sep ? '---' : x.id)), ['unpin', 'rename', '---', 'hide-all', 'delete']);
-  assert.equal(items[3].label, '隐藏全部对话 (2)');
+  assert.equal(items[3].label, '隐藏全部对话（2）');
   items[0].onclick();
   items[3].onclick();
   items[4].onclick();

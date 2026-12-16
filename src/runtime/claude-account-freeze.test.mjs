@@ -38,11 +38,11 @@ test('冻结激活号：当场换走；冻结的号切不过去；最后一个�
   assert.equal(r.ok, true);
   assert.equal(r.switchedTo, 'a2');
   assert.equal(acc.activeAccountId(), 'a2');
-  assert.equal(acc.setActive('a1').error, '这个号冻结着，先解冻再切过去');
+  assert.equal(acc.setActive('a1').error, '该账号已冻结，请先解冻，再切换');
   assert.deepEqual(acc.routableAccounts().map((a) => a.id), ['a2', 'a3']);
   assert.equal(acc.setFreeze('a3', { frozen: true }).ok, true);
-  assert.equal(acc.setFreeze('a2', { frozen: true }).error, '至少要留一个没冻结的号');
-  assert.equal(acc.deleteAccount('a2').error, '删掉它以后号池里只剩冻结的号了，先解冻一个');
+  assert.equal(acc.setFreeze('a2', { frozen: true }).error, '至少保留一个未冻结的账号');
+  assert.equal(acc.deleteAccount('a2').error, '删除后账号池中将只剩已冻结的账号，请先解冻一个账号');
   const saved = JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8'));
   assert.equal(saved.claudeAccounts.find((a) => a.id === 'a3').freeze.until, 0, '直到手动解冻 = until 0');
   acc.setFreeze('a3', { frozen: false });

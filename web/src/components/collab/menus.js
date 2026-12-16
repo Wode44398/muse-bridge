@@ -166,8 +166,8 @@ function spaceErrorText(e, on) {
   const s = Number(e && e.status) || 0;
   if (!s) return t('无法连接服务器');
   if (s === 401) return t('登录已失效');
-  if (s === 403) return t('当前账号不能修改协作设置');
-  return on ? t('协作未开启') : t('协作未关闭');
+  if (s === 403) return t('当前账号无权修改协作设置');
+  return on ? t('开启协作失败') : t('关闭协作失败');
 }
 
 /**

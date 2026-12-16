@@ -25,9 +25,9 @@ export function loginView(a) {
 
 function attachTo(a) {
   const sid = a.serviceId;
-  if (hubServiceKind(sid) !== KIND) throw bad('这个 ChatGPT 订阅服务已经被删掉了', 404);
+  if (hubServiceKind(sid) !== KIND) throw bad('该 ChatGPT 订阅服务已删除', 404);
   if (a.mode === 'relogin') {
-    if (!getHubService(sid)?.lines.some((l) => l.id === a.lineId)) throw bad('这个账号已经从服务里删掉了', 404);
+    if (!getHubService(sid)?.lines.some((l) => l.id === a.lineId)) throw bad('该账号已从服务中移除', 404);
     putCred(sid, a.lineId, a.cred);
     a.service = touchHubLine(sid, a.lineId);
     return;
@@ -41,9 +41,9 @@ function attachTo(a) {
 export async function startChatgptLogin({ serviceId = '', lineId = '' } = {}) {
   let mode = 'new', saved = null;
   if (serviceId) {
-    if (hubServiceKind(serviceId) !== KIND) throw bad('没有这个 ChatGPT 订阅服务', 404);
+    if (hubServiceKind(serviceId) !== KIND) throw bad('未找到该 ChatGPT 订阅服务', 404);
     if (lineId) {
-      if (!getHubService(serviceId)?.lines.some((l) => l.id === lineId)) throw bad('这个服务里没有这个账号', 404);
+      if (!getHubService(serviceId)?.lines.some((l) => l.id === lineId)) throw bad('该服务中未找到此账号', 404);
       mode = 'relogin';
       saved = getCred(serviceId, lineId);
     } else mode = 'add';
@@ -59,7 +59,7 @@ export async function startChatgptLogin({ serviceId = '', lineId = '' } = {}) {
 
 const need = (loginId) => {
   const a = getLogin(String(loginId || ''));
-  if (!a) throw bad('没有这次登录（可能已过期），请重新开始', 404);
+  if (!a) throw bad('此次登录不存在或已过期，请重新开始', 404);
   return a;
 };
 export function chatgptLoginStatus(loginId) { return loginView(need(loginId)); }
@@ -69,8 +69,8 @@ export function cancelChatgptLogin(loginId) { cancelLogin(String(loginId || ''))
 /** 登录成功（new）之后按勾好的模型建服务 → { service, warnings }。 */
 export function createFromLogin({ loginId, name, assign, defaultModel }) {
   const a = need(loginId);
-  if (a.mode !== 'new') throw bad('这次登录是给已有服务加账号的，不能用来新建服务');
-  if (a.status !== 'done' || !a.cred) throw bad(a.status === 'error' ? a.error || '这次登录失败了' : '还没登录完成');
+  if (a.mode !== 'new') throw bad('此次登录用于向已有服务添加账号，无法用于新建服务');
+  if (a.status !== 'done' || !a.cred) throw bad(a.status === 'error' ? a.error || '登录失败' : '尚未完成登录');
   const r = createHubChatgpt({
     name, label: a.cred.email, catalog: a.models || [], assign, defaultModel,
     attach: (sid, lid) => putCred(sid, lid, a.cred),

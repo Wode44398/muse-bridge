@@ -6,7 +6,7 @@
   //   悬停 / 聚焦看标题，点一粒直接打开那一条；点行头进这一处。
   import { haptic } from "../../lib/touch.ts";
   import { rise } from "../../lib/motion.ts";
-  import { t } from "../../lib/i18n.ts";
+  import { t, tc } from "../../lib/i18n.ts";
   import type { MemoryBucket, MemoryOverview, MemoryOverviewItem } from "../../lib/api.ts";
   import Group from "../ui/Group.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -40,30 +40,30 @@
   );
   const todoShown = $derived(showAllTodo ? todo : todo.slice(0, TODO_CAP));
 
-  // 全局层、快照桶的名字是服务端给的中文（「全局」「快照对话」），按类别取本地文案；项目名是文件夹名，原样
+  // 全局层、快照桶的名字是服务端给的中文（「全局」「临时对话」），按类别取本地文案；项目名是文件夹名，原样
   const nameOf = (b: MemoryBucket) =>
     b.kind === "global"
       ? t("全局")
       : b.kind === "quick"
         ? b.createdAt
-          ? t("快照对话 · {date}", { date: fmtShortDate(new Date(b.createdAt).toISOString()) })
-          : t("快照对话")
+          ? t("临时对话 · {date}", { date: fmtShortDate(new Date(b.createdAt).toISOString()) })
+          : t("临时对话")
         : b.name;
   // 「最近 …」：英文里「多久以前」嵌在句中（Updated today），按档位各取一整句
   function lastText(iso: string): string {
     const a = agoOf(iso);
     if (!a) return "";
-    if (a.k === "today") return t("最近 今天");
-    if (a.k === "yesterday") return t("最近 昨天");
-    if (a.k === "days") return t("最近 {n} 天前", { n: a.n });
-    if (a.k === "weeks") return t("最近 {n} 周前", { n: a.n });
-    if (a.k === "months") return t("最近 {n} 个月前", { n: a.n });
-    return t("最近 {date}", { date: a.date });
+    if (a.k === "today") return t("今天更新");
+    if (a.k === "yesterday") return t("昨天更新");
+    if (a.k === "days") return t("{n} 天前更新", { n: a.n });
+    if (a.k === "weeks") return t("{n} 周前更新", { n: a.n });
+    if (a.k === "months") return t("{n} 个月前更新", { n: a.n });
+    return t("更新于 {date}", { date: a.date });
   }
   function metaOf(b: MemoryBucket): string {
-    const parts = [t("{n} 条", { n: b.items.length })];
-    if (b.kind === "global") parts.push(t("进提示 {used} / {budget} 字", { used: fmtCount(b.promptChars), budget: fmtCount(overview.budget) }));
-    else if (b.promptChars) parts.push(t("进提示 {n} 字", { n: fmtCount(b.promptChars) }));
+    const parts = [tc("dimensio", "{n} 条", { n: b.items.length })];
+    if (b.kind === "global") parts.push(t("提示用量 {used} / {budget} 字", { used: fmtCount(b.promptChars), budget: fmtCount(overview.budget) }));
+    else if (b.promptChars) parts.push(t("提示用量 {n} 字", { n: fmtCount(b.promptChars) }));
     const uses = b.items.reduce((n, m) => n + (m.uses ?? 0), 0);
     if (uses) parts.push(t("召回 {n} 次", { n: uses }));
     const last = latestOf(b.items, b.history);
@@ -73,7 +73,7 @@
 
   // 待处理一行的出处：哪一处 · 为什么在这（被隔离说清楚、待确认说谁写的）· 日期
   function todoSub(b: MemoryBucket, m: MemoryOverviewItem): string {
-    const why = laneOf(m) === "held" ? issuesOf(m)[0] || t("写着生效却没进提示") : originText(m);
+    const why = laneOf(m) === "held" ? issuesOf(m)[0] || t("标为生效但未加入提示") : originText(m);
     return [nameOf(b), why, m.updated ? fmtShortDate(m.updated) : ""].filter(Boolean).join(" · ");
   }
 
@@ -115,13 +115,13 @@
       {/each}
       {#if todo.length > TODO_CAP}
         <button class="more" onclick={() => (showAllTodo = !showAllTodo)}>
-          {showAllTodo ? t("收起") : t("再看 {n} 条", { n: todo.length - TODO_CAP })}
+          {showAllTodo ? t("收起") : t("显示其余 {n} 条", { n: todo.length - TODO_CAP })}
         </button>
       {/if}
     </Group>
   {/if}
 
-  <Group title={t("各处的记忆")}>
+  <Group title={t("记忆分布")}>
     {#each overview.buckets as b, i (b.ws)}
       <div class="bk" in:rise|global={{ y: 6, delay: Math.min(i, 10) * 30 }}>
         <button class="bh" onclick={() => onopen(b)}>
@@ -130,7 +130,7 @@
             {#if b.current}<span class="tag">{t("当前")}</span>{/if}
             {#if b.hidden}<span class="tag">{t("已隐藏")}</span>{/if}
           </span>
-          <span class="bm">{#if b.kind === "global" && !b.items.length}{t("还没有：模型记下的关于你的事会先放在这里")}{:else}{metaOf(b)}{/if}</span>
+          <span class="bm">{#if b.kind === "global" && !b.items.length}{t("暂无记忆。模型记录的关于你的信息将保存在此处。")}{:else}{metaOf(b)}{/if}</span>
           <span class="chev" aria-hidden="true"><Icon name="chevronR" size={16} /></span>
         </button>
         {#if b.items.length}
@@ -155,13 +155,9 @@
     {/each}
   </Group>
 
-  <p class="foot">
-    {#if overview.emptyProjects}
-      {t("另有 {n} 个项目还没有记忆。每个项目的记忆各自隔离、只进自己的对话；全局层每个项目都用。一粒就是一条记忆：点它直接打开，点行头看这一处的全部。", { n: overview.emptyProjects })}
-    {:else}
-      {t("每个项目的记忆各自隔离、只进自己的对话；全局层每个项目都用。一粒就是一条记忆：点它直接打开，点行头看这一处的全部。")}
-    {/if}
-  </p>
+  {#if overview.emptyProjects}
+    <p class="foot">{t("另有 {n} 个项目暂无记忆。", { n: overview.emptyProjects })}</p>
+  {/if}
 
   {#if tip}
     <div class="tip" style="left:{tip.x}px;top:{tip.y}px" role="tooltip">

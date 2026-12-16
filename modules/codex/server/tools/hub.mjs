@@ -170,7 +170,7 @@ export function toToolResponse(result) {
     else items.push({ type: 'inputText', text: JSON.stringify(c).slice(0, 4000) });
   }
   if (!items.some((x) => x.type === 'inputText') && r.structuredContent) items.push({ type: 'inputText', text: JSON.stringify(r.structuredContent).slice(0, MAX_TEXT) });
-  if (!items.length) items.push({ type: 'inputText', text: r.isError ? '（工具出错，没有说明）' : '（完成，没有输出）' });
+  if (!items.length) items.push({ type: 'inputText', text: r.isError ? '（工具出错，无详细信息）' : '（完成，没有输出）' });
   return { contentItems: items, success: !r.isError };
 }
 

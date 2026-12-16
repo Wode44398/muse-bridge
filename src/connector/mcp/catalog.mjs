@@ -25,19 +25,19 @@ const APPROVE_DECISIONS = new Set(['once', 'always', 'auto', 'accept']);
 // 连接器自带工具的「要不要批」
 const sensitive = (c, p) => { try { return isSensitivePath(resolvePath(c, p)); } catch { return false; } };
 const NATIVE_RISK = {
-  read_file: (c, a) => (sensitive(c, a.path) ? { title: '读凭据一类的敏感文件', summary: String(a.path), key: 'read_sensitive' } : null),
-  write_file: (c, a) => ({ title: '在服务器上写文件', summary: `${a.overwrite ? '覆盖' : '新建'} ${a.path}（${Buffer.byteLength(String(a.content || ''), 'utf8')} 字节）`, detail: String(a.content || '').slice(0, 1500), key: 'write_file' }),
-  edit_file: (c, a) => ({ title: '在服务器上改文件', summary: `${a.path}${a.replace_all ? '（全部替换）' : ''}`, detail: `- ${String(a.old_string || '').slice(0, 700)}\n+ ${String(a.new_string || '').slice(0, 700)}`, key: 'edit_file' }),
-  run_command: (c, a) => ({ title: '在服务器上跑命令', summary: oneLine(a.command, 500), detail: `${a.shell || (process.platform === 'win32' ? 'powershell' : 'bash')} · ${a.cwd || c.ctx.cwd}${a.background ? ' · 后台' : ''}`, key: 'run_command' }),
+  read_file: (c, a) => (sensitive(c, a.path) ? { title: '读取凭据等敏感文件', summary: String(a.path), key: 'read_sensitive' } : null),
+  write_file: (c, a) => ({ title: '在服务器上写入文件', summary: `${a.overwrite ? '覆盖' : '新建'} ${a.path}（${Buffer.byteLength(String(a.content || ''), 'utf8')} 字节）`, detail: String(a.content || '').slice(0, 1500), key: 'write_file' }),
+  edit_file: (c, a) => ({ title: '在服务器上修改文件', summary: `${a.path}${a.replace_all ? '（全部替换）' : ''}`, detail: `- ${String(a.old_string || '').slice(0, 700)}\n+ ${String(a.new_string || '').slice(0, 700)}`, key: 'edit_file' }),
+  run_command: (c, a) => ({ title: '在服务器上执行命令', summary: oneLine(a.command, 500), detail: `${a.shell || (process.platform === 'win32' ? 'powershell' : 'bash')} · ${a.cwd || c.ctx.cwd}${a.background ? ' · 后台' : ''}`, key: 'run_command' }),
   bridge_call: (c, a) => {
     if (c.scope !== 'full' && fullOnlyOp(String(a.op || ''))) return null;   // 本档不给的操作执行时直接拒，不必先弹一张注定作废的卡
     const fileOp = /^files\./.test(String(a.op || '')) && a.args && ['path', 'from', 'to', 'dir'].some((k) => a.args[k] && sensitive(c, a.args[k]));
     if (opAccess(a.op) === 'read' && !fileOp) return null;
-    return { title: fileOp ? `bridge 操作 ${a.op}（敏感文件）` : `bridge 操作 ${a.op}`, summary: briefArgs(a.args, 400), key: 'bridge_call:' + a.op };
+    return { title: fileOp ? `Bridge 操作 ${a.op}（敏感文件）` : `Bridge 操作 ${a.op}`, summary: briefArgs(a.args, 400), key: 'bridge_call:' + a.op };
   },
-  delegate: (c, a) => ({ title: '派活给 bridge 里的 Claude', summary: delegateSummary(a), key: 'delegate' }),
+  delegate: (c, a) => ({ title: '将任务委派给 Bridge 中的 Claude', summary: delegateSummary(a), key: 'delegate' }),
   delegate_check: (c, a) => (a.answer && typeof a.answer === 'object' && APPROVE_DECISIONS.has(String(a.answer.decision || ''))
-    ? { title: '替你批准 bridge 里 Claude 的一步', summary: `会话 ${String(a.session || '').slice(0, 8)} · ${a.answer.decision}`, key: 'delegate_answer' } : null),
+    ? { title: '代你批准 Bridge 中 Claude 的一步操作', summary: `会话 ${String(a.session || '').slice(0, 8)} · ${a.answer.decision}`, key: 'delegate_answer' } : null),
   phone: (c, a) => (PHONE_READ_ACTIONS.includes(a.action) || PHONE_SELF_CONFIRM.includes(a.action) ? null
     : { title: '操作手机', summary: `${a.action}${a.app ? ' ' + a.app : ''}${a.url ? ' ' + a.url : ''}${a.text ? ' · ' + oneLine(a.text, 80) : ''}${a.index != null ? ' #' + a.index : ''}`, key: 'phone' }),
 };

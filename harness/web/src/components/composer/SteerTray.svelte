@@ -36,12 +36,11 @@
         <p class="bubble">{s.text}</p>
         {#if actions}
           <div class="acts">
-            <Button size="sm" variant="ghost" disabled={Boolean(busy)} title={t("撤回，放回输入框改")} onclick={() => act(s, "withdraw")}>{t("撤回")}</Button>
+            <Button size="sm" variant="ghost" disabled={Boolean(busy)} onclick={() => act(s, "withdraw")}>{t("撤回")}</Button>
             <Button
               size="sm"
               variant="outline"
               disabled={Boolean(busy)}
-              title={t("停下这一轮，按这句重新开始（后台的 dev server 与命令留着）")}
               onclick={() => act(s, "interrupt")}>{t("立即中断并发送")}</Button
             >
           </div>

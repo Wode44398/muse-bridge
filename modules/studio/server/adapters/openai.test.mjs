@@ -64,8 +64,8 @@ test('listModels：按 id 猜种类，猜不出的不列', async () => {
 
 test('没填 Key / 地址：直接给人话，不发请求；不支持的种类也直接拒', async () => {
   await withFetch(() => { throw new Error('不应发请求'); }, async (calls) => {
-    await assert.rejects(openaiAdapter.run(IMG_REQ(), PROVIDER(), CTX({ secret: {} })), /还没填 API Key/);
-    await assert.rejects(openaiAdapter.run(IMG_REQ(), PROVIDER({ baseUrl: '' }), CTX()), /还没填接口地址/);
+    await assert.rejects(openaiAdapter.run(IMG_REQ(), PROVIDER(), CTX({ secret: {} })), /尚未配置 API Key/);
+    await assert.rejects(openaiAdapter.run(IMG_REQ(), PROVIDER({ baseUrl: '' }), CTX()), /尚未填写接口地址/);
     await assert.rejects(openaiAdapter.run({ ...IMG_REQ(), kind: 'music' }, PROVIDER(), CTX()), /不做 music/);
     assert.equal(calls.length, 0);
   });
@@ -173,7 +173,7 @@ test('错误映射：401 说 API Key 无效；400 原话透出；429 说限流�
     [401, { error: { message: 'Incorrect API key provided' } }, /API Key 无效/],
     [400, { error: { message: "Invalid value: 'huge'." } }, /Invalid value: 'huge'/],
     [429, { error: { message: 'slow down' } }, /限流/],
-    [500, { error: { message: 'boom' } }, /服务方出错/],
+    [500, { error: { message: 'boom' } }, /服务方异常/],
   ];
   for (const [status, body, re] of cases) {
     await withFetch(() => jsonRes(body, status), async () => {

@@ -119,7 +119,7 @@
   const glyph = $derived<Glyph>(
     suspended || stalled ? "stalled" : running ? "running" : status === "completed" ? "done" : status === "failed" ? "failed" : "stopped",
   );
-  const statusWord = $derived(suspended ? t("限流挂起") : stalled ? t("久无动静") : STATUS_LABEL[status]);
+  const statusWord = $derived(suspended ? t("限流挂起") : stalled ? t("已停滞") : STATUS_LABEL[status]);
   const calls = $derived(run.toolCalls ?? d?.toolCalls ?? steps.length);
   const turns = $derived(run.turns || Number(d?.turns ?? 0));
   const stats = $derived([
@@ -130,10 +130,10 @@
   ]);
   // 没做完的原因（服务端的 stopReason：回合预算用尽 / 被限流到截止 / provider 出错 / 没交结构化结果）——只在失败时补一句人话
   const STOP_WORD: Record<string, string> = {
-    budget_exhausted: t("回合用尽，没做完"),
-    rate_limited: t("一直被限流，没等到恢复"),
-    provider_error: t("模型服务出错"),
-    no_result: t("没交出结构化结果"),
+    budget_exhausted: t("已达回合上限，未完成"),
+    rate_limited: t("持续限流，等待恢复超时"),
+    provider_error: t("模型服务异常"),
+    no_result: t("未返回结构化结果"),
   };
   const stopNote = $derived(status === "failed" && run.stopReason ? (STOP_WORD[run.stopReason] ?? "") : "");
 
@@ -278,7 +278,7 @@
 
   {#if running && text}
     <section class="sec">
-      <div class="sh"><span class="sh-t">{t("正在写")}</span></div>
+      <div class="sh"><span class="sh-t">{t("正在输出")}</span></div>
       <div class="md answer" use:copyDelegate>{@html renderMarkdown(text)}</div>
     </section>
   {/if}
@@ -286,9 +286,9 @@
   {#if edited.length}
     <section class="sec">
       <div class="sh">
-        <span class="sh-t">{t("改动的文件")}</span>
+        <span class="sh-t">{t("更改的文件")}</span>
         <span class="sh-n">{edited.length}</span>
-        <span class="sh-a"><button class="link" onclick={() => setDockTool("review")}>{t("去审阅")}</button></span>
+        <span class="sh-a"><button class="link" onclick={() => setDockTool("review")}>{t("前往审阅")}</button></span>
       </div>
       <ul class="files">
         {#each edited as p (p)}
@@ -325,7 +325,7 @@
   {#if running}
     <!-- 过程展开着时，最后一行那一步自己在呼吸，不再重复一遍；收着 / 还没动手时才摆这一行 -->
     {#if !liveStep}
-      <div class="live"><Mark size={14} live /><span class="lv hx-shimmer">{t("启动中…")}</span></div>
+      <div class="live"><Mark size={14} live /><span class="lv hx-shimmer">{t("正在启动…")}</span></div>
     {:else if !stepsOpen}
       <div class="live">
         <Mark size={14} live />
@@ -338,10 +338,10 @@
   {:else if !steps.length && !text && !resultText && !error}
     <div class="note">
       {needFetch && detail.state === "none"
-        ? t("这次运行没有留下明细（旧版本的运行，或日志已清理）")
+        ? t("此次运行无明细记录。可能来自旧版本，或日志已清理。")
         : needFetch && detail.state === "error"
           ? t("读取转录失败")
-          : t("还没有活动")}
+          : t("暂无活动")}
     </div>
   {/if}
 </div>

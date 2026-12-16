@@ -60,7 +60,7 @@ const PIXEL_SIZE = {
 const RATIO = { auto: 'adaptive' };
 
 const VIDEO_ASPECTS = [
-  { value: 'adaptive', label: '自适应' }, { value: '16:9', label: '16:9 横' }, { value: '9:16', label: '9:16 竖' },
+  { value: 'adaptive', label: '自适应' }, { value: '16:9', label: '16:9 横屏' }, { value: '9:16', label: '9:16 竖屏' },
   { value: '1:1', label: '1:1' }, { value: '4:3', label: '4:3' }, { value: '3:4', label: '3:4' }, { value: '21:9', label: '21:9 超宽' },
 ];
 const resOpts = (list) => opts(list.map((r) => ({ value: r, label: r === '4k' ? '4K' : r })));
@@ -80,7 +80,7 @@ const BG_55 = [{ value: 'auto', label: '自动' }, ...BG_50];
 function seedreamCard(label, { pro = false, v55 = false, desc }) {
   const params = [
     P.size('size', '尺寸', [{ value: 'original', label: '原图', only: { $edit: true } }, ...opts([{ value: '1K', label: '1K' }, { value: '1.5K', label: '1.5K' }, { value: '2K', label: '2K' }])],
-      { default: '2K', editDefault: 'original', custom: SEEDREAM5_RULE, encode: 'x', desc: '档位时比例写进提示词；要定比例就用自定义宽高' }),
+      { default: '2K', editDefault: 'original', custom: SEEDREAM5_RULE, encode: 'x', desc: '选择档位时，比例需写入提示词；如需固定比例，请使用自定义宽高' }),
     P.enum('outputFormat', '输出格式', opts([{ value: 'jpeg', label: 'JPEG' }, { value: 'png', label: 'PNG' }]), { group: 'advanced', default: v55 ? 'png' : 'jpeg' }),
     P.enum('background', '背景', v55 ? BG_55 : BG_50, { group: 'advanced', default: v55 ? 'auto' : 'opaque' }),
     P.bool('watermark', '水印', { default: true, desc: '右下角「AI 生成」' }),
@@ -153,7 +153,7 @@ function seedance1Card() {
     P.seed({ min: -1, max: 2147483647, desc: '-1 = 随机' }),
     P.bool('watermark', '水印', { default: false }),
     P.bool('returnLastFrame', '返回尾帧', { desc: '多出一张无水印尾帧图，可接着做下一段' }),
-    P.enum('serviceTier', '服务档', opts([{ value: 'default', label: '在线' }, { value: 'flex', label: '离线', hint: '半价' }]), { group: 'advanced', default: 'default', desc: '离线排队更久' }),
+    P.enum('serviceTier', '服务档', opts([{ value: 'default', label: '在线' }, { value: 'flex', label: '离线', hint: '半价' }]), { group: 'advanced', default: 'default', desc: '离线模式排队时间更长' }),
     P.json(),
   ];
   return {
@@ -194,7 +194,7 @@ registerDialectCards('ark', CARDS);
 
 const keyOf = (ctx) => {
   const key = ctx?.secret?.key;
-  if (!key) throw new AdapterError('这个服务还没填 API Key');
+  if (!key) throw new AdapterError('此服务尚未配置 API Key');
   return key;
 };
 const base = (provider) => provider.baseUrl || BASE;
@@ -251,7 +251,7 @@ async function runImage(req, provider, ctx) {
     } else continue;
     assets.push({ bytes, mime, meta: { model: j.model, size: d.size } });
   }
-  if (!assets.length) throw new AdapterError(`${LABEL}没有返回图片${why ? '：' + why : ''}`, { detail: why });
+  if (!assets.length) throw new AdapterError(`${LABEL}未返回图片${why ? '：' + why : ''}`, { detail: why });
   return { assets };
 }
 
@@ -397,9 +397,9 @@ export const arkAdapter = {
       await http(joinUrl(base(provider), 'contents/generations/tasks?page_num=1&page_size=1'), {
         headers: authHeaders(provider, key), timeoutMs: 30_000, signal: ctx.signal, dispatcher: ctx.dispatcher, label: LABEL,
       });
-      return { detail: 'Key 有效（查询任务列表通过）' };
+      return { detail: 'Key 有效' };
     } catch (e) {
-      if (e.status === 401 || e.status === 403) throw new AdapterError(`API Key 无效或没有权限（${LABEL} ${e.status}）`, { status: e.status, detail: e.detail });
+      if (e.status === 401 || e.status === 403) throw new AdapterError(`API Key 无效或权限不足（${LABEL} ${e.status}）`, { status: e.status, detail: e.detail });
       if (e.status !== 404 && e.status !== 405) throw e;
     }
     try {
@@ -408,12 +408,12 @@ export const arkAdapter = {
         timeoutMs: 30_000, signal: ctx.signal, dispatcher: ctx.dispatcher, label: LABEL,
       });
     } catch (e) {
-      if (e.status === 400 || e.status === 422) return { detail: 'Key 有效（服务端在参数校验阶段就拒了探测请求，没有生成内容）' };
-      if (e.status === 401 || e.status === 403) throw new AdapterError(`API Key 无效或没有权限（${LABEL} ${e.status}）`, { status: e.status, detail: e.detail });
+      if (e.status === 400 || e.status === 422) return { detail: 'Key 有效。检测请求未生成任何内容。' };
+      if (e.status === 401 || e.status === 403) throw new AdapterError(`API Key 无效或权限不足（${LABEL} ${e.status}）`, { status: e.status, detail: e.detail });
       throw e;
     }
     // 走到这里说明保险丝没拦住，服务方收下了请求（这次可能已计费）
-    return { detail: 'Key 有效（注意：探测请求被服务方收下了，这次可能已计费一次）' };
+    return { detail: 'Key 有效。检测请求已被服务方受理，可能产生一次计费。' };
   },
 
   // 文档未写明模型列表的 HTTP 接口，按没有处理，返回 []；设置页把 CARDS 当内置清单用

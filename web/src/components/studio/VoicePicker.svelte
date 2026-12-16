@@ -15,7 +15,7 @@
   onMount(async () => {
     if (cache.has(modelKey)) { voices = cache.get(modelKey); return; }
     try { const r = await studioApi.voices(modelKey); voices = r?.voices || []; cache.set(modelKey, voices); }
-    catch { voices = []; err = t('拉不到这个模型的音色列表'); }
+    catch { voices = []; err = t('无法获取此模型的音色列表'); }
   });
 </script>
 
@@ -34,8 +34,8 @@
   {:else}
     <div class="op-empty">
       {#if err}<p>{err}</p>{/if}
-      <input class="pl-in mono" bind:value={custom} placeholder={t('音色 id')} aria-label={t('音色 id')} />
-      <button class="op-go" disabled={!custom.trim()} onclick={() => { onpick?.(custom.trim()); onclose?.(); }}>{t('用这个音色')}</button>
+      <input class="pl-in mono" bind:value={custom} placeholder={t('音色 ID')} aria-label={t('音色 ID')} />
+      <button class="op-go" disabled={!custom.trim()} onclick={() => { onpick?.(custom.trim()); onclose?.(); }}>{t('使用此音色')}</button>
     </div>
   {/if}
 </Layer>

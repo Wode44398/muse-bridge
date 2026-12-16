@@ -140,15 +140,15 @@
       const r = await api.post('/api/plugins/config', { id: plugin.id, config: out, ...(confirmGrant ? { confirmGrant: true } : {}) });
       dirty = false;
       onSaved(r);
-      toast(r.plugin?.pendingRestart ? t('已保存，重启 bridge 后生效') : r.plugin?.status === 'error' ? t('已保存，但启用失败：{reason}', { reason: tr(r.plugin.error || '') }) : t('已保存'), r.plugin?.status === 'error');
+      toast(r.plugin?.pendingRestart ? t('已保存，重启 Bridge 后生效') : r.plugin?.status === 'error' ? t('已保存，但启用失败：{reason}', { reason: tr(r.plugin.error || '') }) : t('已保存'), r.plugin?.status === 'error');
     } catch (e) {
       const need = e?.status === 409 && e.body && e.body.needConfirm;
       if (need) {
         saving = false;
         const names = need.accounts.map((a) => a.host ? t('服务器主机') : a.name).join('、');
         const ok = await confirm({
-          title: t('授权「{name}」以「{who}」的身份跑 Claude？', { name: plText(plugin, 'name', plugin.name), who: names }),
-          desc: t('这个账号有命令行、权限大：插件可以替它发起对话，Claude 会在它的工作区里读写文件、执行命令。只授权你信任的插件。'),
+          title: t('授权「{name}」以「{who}」的身份运行 Claude？', { name: plText(plugin, 'name', plugin.name), who: names }),
+          desc: t('此账号可使用命令行且权限较高：插件可代其发起对话，Claude 将在其工作区中读写文件、执行命令。请仅授权你信任的插件。'),
           yes: t('授权'), danger: true,
         });
         if (ok) return save(true);
@@ -171,7 +171,7 @@
     </div>
   {:else if list}
     <select class="cz-in" value={v ?? ''} onchange={(e) => { const x = e.currentTarget.value; onset(s.type === 'integer' || s.type === 'number' ? (x === '' ? '' : Number(x)) : x); }}>
-      {#if !s.required || v === '' || v == null}<option value="">{s.type === 'user' ? t('未选') : t('默认')}</option>{/if}
+      {#if !s.required || v === '' || v == null}<option value="">{s.type === 'user' ? t('未选择') : t('默认')}</option>{/if}
       {#if v !== '' && v != null && !list.some((o) => o.value === v)}<option value={v}>{v}</option>{/if}
       {#each list as o (o.value)}<option value={o.value}>{tr(o.label)}{o.desc ? ' · ' + tr(o.desc) : ''}</option>{/each}
     </select>
@@ -188,7 +188,7 @@
     {@const secretSet = s.secret && v === MASK}
     <input class="cz-in" type={s.secret || s.widget === 'password' ? 'password' : 'text'} value={v} maxlength={s.max} autocomplete="off"
       onfocus={(e) => { if (secretSet) e.currentTarget.value = ''; }}
-      oninput={(e) => onset(e.currentTarget.value)} placeholder={secretSet ? t('已设置（不改就留空）') : (s.placeholder ? tr(s.placeholder) : '')} />
+      oninput={(e) => onset(e.currentTarget.value)} placeholder={secretSet ? t('已设置，留空则保持不变') : (s.placeholder ? tr(s.placeholder) : '')} />
   {/if}
 {/snippet}
 
@@ -222,7 +222,7 @@
             <span>{tr(o.label)}{#if o.desc}<small> · {tr(o.desc)}</small>{/if}</span>
           </label>
         {:else}
-          <small class="pf-none">{t('还没有可选项')}</small>
+          <small class="pf-none">{t('暂无可选项')}</small>
         {/each}
       </div>
     {:else if s.type === 'array' && s.items}
@@ -237,7 +237,7 @@
                 {@render leaf(s.items, it, (x) => set(k, items.map((y, j) => (j === i ? x : y))), k + '[]')}
               {/if}
             </div>
-            <button class="pf-x" aria-label={t('删掉这一项')} onclick={() => set(k, items.filter((_, j) => j !== i))}>{@html ic('x')}</button>
+            <button class="pf-x" aria-label={t('移除此项')} onclick={() => set(k, items.filter((_, j) => j !== i))}>{@html ic('x')}</button>
           </div>
         {/each}
         {#if s.max == null || items.length < s.max}
@@ -258,14 +258,14 @@
                 {@render leaf(s.value, m[key], (x) => set(k, { ...m, [key]: x }), k + '.$value')}
               {/if}
             </div>
-            <button class="pf-x" aria-label={t('删掉这一行')} onclick={() => { const n = { ...m }; delete n[key]; set(k, n); }}>{@html ic('x')}</button>
+            <button class="pf-x" aria-label={t('移除此行')} onclick={() => { const n = { ...m }; delete n[key]; set(k, n); }}>{@html ic('x')}</button>
           </div>
         {/each}
         {#if s.max == null || Object.keys(m).length < s.max}
           <div class="pf-newkey">
             {#if keyOpts && keyOpts.length}
               <select class="cz-in" value={newKey[k] || ''} onchange={(e) => (newKey[k] = e.currentTarget.value)}>
-                <option value="">{tr(s.key?.label || t('选一个'))}</option>
+                <option value="">{tr(s.key?.label || t('请选择'))}</option>
                 {#each keyOpts.filter((o) => !(String(o.value) in m)) as o (o.value)}<option value={o.value}>{tr(o.label)} · {o.value}</option>{/each}
               </select>
             {:else}
@@ -285,7 +285,7 @@
       {@render leaf(s, draft[k], (x) => set(k, x), k)}
     {/if}
     {#if s.type === 'user' && s.grant === 'chat' && draft[k]}
-      <small class="pf-grant">{t('已授权：插件可以用这个账号的身份发起 Claude 对话（无人值守、在它自己的工作区里）。')}</small>
+      <small class="pf-grant">{t('已授权：插件可使用此账号的身份，在其工作区中无人值守地发起 Claude 对话。')}</small>
     {/if}
   </div>
 {/snippet}

@@ -52,7 +52,7 @@ export async function quoteCodexThread(ctx, { id = '', title = '' } = {}) {
   const conv = codexHist.loadConversation(sid, ctx.codexHist, { home: null });
   if (!conv) throw Object.assign(new Error('找不到这条线程'), { status: 404 });
   const turns = extractCodexTurns(conv.messages);
-  if (!turns.length) throw Object.assign(new Error('这条线程还没有内容'), { status: 422 });
+  if (!turns.length) throw Object.assign(new Error('此线程暂无内容'), { status: 422 });
   const finalTitle = trimTitle(title) || trimTitle(conv.title) || ('线程 ' + sid.slice(0, 8));
   mkdirSync(ctx.uploads, { recursive: true });
   const { file, name: safeTitle } = chatRefFileName({ agent: 'codex', id: sid, title: finalTitle });

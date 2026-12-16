@@ -50,12 +50,81 @@
     if (ui.screen === 'home') bg = dark ? '#0a0a0a' : '#f8f8f6';   // 主页底是壁纸，跟 --bg 无关
     setOverlayColors({ color: '#00000000', symbolColor: dark ? '#ffffff' : '#1f1f1e', bg });
   });
+
+  // 滚动条免拖洞：滚动容器顶到窗口最上沿时，它的滚动条上端落在拖拽带里，按住滑块会直接拖走窗口
+  // （拖拽区在系统层命中，渲染进程连 mousedown 都收不到）。滚动条没法单独挂 app-region，
+  // 所以在顶带里叠一块与滚动条同宽的 no-drag 条。按需发现：指针接近顶带时（拖拽带里本身收不到
+  // mousemove，但手总是从下面移上来的）沿命中元素往上找「有经典竖滚动条且上沿伸进顶带」的容器登记，
+  // 之后每次处理都重测已登记的，已卸载 / 不再有滚动条 / 不再伸进顶带的就丢掉。
+  let holes = $state([]);          // [{ x, y, w, hgt }]
+  const tracked = new Set();       // 登记过的滚动容器
+  let raf = 0, lastTarget = null;
+
+  function sbRect(el, band) {
+    if (!el.isConnected) return null;
+    const gap = el.offsetWidth - el.clientWidth - el.clientLeft;   // 竖滚动条 + 右边框
+    if (gap <= 1) return null;
+    const r = el.getBoundingClientRect();
+    if (r.top >= band || r.bottom <= 0 || r.width <= 0) return null;
+    const cs = getComputedStyle(el);
+    const sbw = gap - (parseFloat(cs.borderRightWidth) || 0);
+    if (sbw <= 1) return null;
+    const top = Math.max(0, r.top + el.clientTop);
+    const bottom = Math.min(band, r.bottom);
+    if (bottom <= top) return null;
+    // 只认右侧滚动条（RTL / 左侧滚动条本项目不用）
+    const x = r.right - (parseFloat(cs.borderRightWidth) || 0) - sbw;
+    return { x: Math.round(x), y: Math.round(top), w: Math.ceil(sbw), hgt: Math.ceil(bottom - top) };
+  }
+
+  function refresh() {
+    raf = 0;
+    const band = h;
+    if (!band) { if (holes.length) holes = []; return; }
+    for (let el = lastTarget; el && el !== document.documentElement; el = el.parentElement) {
+      if (!tracked.has(el) && el.offsetWidth - el.clientWidth - el.clientLeft > 1) tracked.add(el);
+    }
+    lastTarget = null;
+    const next = [];
+    for (const el of tracked) {
+      const s = sbRect(el, band);
+      if (s) next.push(s); else tracked.delete(el);
+    }
+    const same = next.length === holes.length &&
+      next.every((s, i) => s.x === holes[i].x && s.y === holes[i].y && s.w === holes[i].w && s.hgt === holes[i].hgt);
+    if (!same) holes = next;
+  }
+
+  function schedule() { if (!raf) raf = requestAnimationFrame(refresh); }
+
+  function onMove(e) {
+    // 只在接近顶带时做事：远处移动零开销
+    if (!active || e.clientY > h + 160) return;
+    lastTarget = e.target instanceof Element ? e.target : null;
+    schedule();
+  }
+
+  $effect(() => {
+    if (!active) return;
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('resize', schedule);
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0; tracked.clear(); holes = [];
+    };
+  });
 </script>
 
 <svelte:window onkeydown={onAppKey} />
 
 {#if active}
   <div class="drag" style:height="{h}px" aria-hidden="true"></div>
+  <!-- 必须排在 .drag 之后：Chromium 按文档顺序合成拖拽区，后来的 no-drag 才能从拖拽区里挖掉 -->
+  {#each holes as s}
+    <div class="sb-hole" style:left="{s.x}px" style:top="{s.y}px" style:width="{s.w}px" style:height="{s.hgt}px" aria-hidden="true"></div>
+  {/each}
 {/if}
 
 <style>
@@ -65,6 +134,11 @@
   .drag {
     position: fixed; top: 0; left: 0; right: 0; z-index: -1;
     -webkit-app-region: drag;
+  }
+  /* 同 .drag：可命中才进拖拽区计算，垫在最底层不截点击 */
+  .sb-hole {
+    position: fixed; z-index: -1;
+    -webkit-app-region: no-drag;
   }
   /* 顶带内既有交互元素的免拖洞（属性门控：data-wco 只在 WCO 壳里出现，
      手机/网页永不匹配，规则零成本）。 */

@@ -42,9 +42,9 @@ export const hubSearch = $state({
 });
 
 function humanErr(err) {
-  if (err && !err.status && !err.body && (err.name === 'TypeError' || err.name === 'AbortError')) return t('连不上服务器');
+  if (err && !err.status && !err.body && (err.name === 'TypeError' || err.name === 'AbortError')) return t('无法连接服务器');
   if (err && err.status === 403 && !(err.body && err.body.error)) return t('没有权限');
-  if (err && typeof err.body === 'string' && /^\s*</.test(err.body)) return t('服务器没有正常响应（HTTP {s}）', { s: err.status });
+  if (err && typeof err.body === 'string' && /^\s*</.test(err.body)) return t('服务器响应异常（HTTP {s}）', { s: err.status });
   return (err && err.body && (err.body.error || (typeof err.body === 'string' ? err.body : ''))) || (err && err.message) || String(err);
 }
 
@@ -147,7 +147,7 @@ export function cacheLabel(min) {
 }
 
 export function fetchModeLabel(mode) {
-  if (mode === 'short') return t('摘要过短时补抓');
+  if (mode === 'short') return t('摘要过短时抓取正文');
   if (mode === 'browser') return t('交由侧边浏览器');
   return t('仅用搜索摘要');
 }
@@ -164,7 +164,7 @@ export function healthTag(src) {
   if (src.health === 'hub_off') return { text: t('模型中心已停用'), tone: 'warn' };
   if (src.health === 'hub_missing') return { text: t('原服务已删除'), tone: 'warn' };
   if (src.health === 'tp_key') return { text: t('需专用 Key'), tone: 'warn' };
-  if (src.health === 'no_key') return { text: t('缺 Key'), tone: 'warn' };
+  if (src.health === 'no_key') return { text: t('缺少 Key'), tone: 'warn' };
   if (src.health === 'cooldown') return { text: t('冷却中'), tone: 'warn' };
   if (src.health === 'error') return { text: t('连接异常'), tone: 'warn' };
   return { text: t('就绪'), tone: 'on' };
@@ -207,14 +207,14 @@ export function agentSummary(agentKey, cfg, sources) {
   const pinned = cfg.route && cfg.route !== 'global' ? (sources || []).find((s) => s.id === cfg.route) : null;
   const routeTxt = pinned ? t('优先 {name}', { name: pinned.name }) : t('全局主链');
   if (agentKey === 'dimensio') {
-    if (!cfg.enabled) return t('已关闭统一接管 · 沿用内置后端');
+    if (!cfg.enabled) return t('统一接管已关闭 · 使用内置后端');
     const m = cfg.mode === 'chain_only' ? t('按全局主链顺序') : t('同厂商原生优先');
     return `${m} · ${routeTxt}`;
   }
-  if (cfg.scope === 'off') return t('已关闭接管 · 沿用客户端默认');
+  if (cfg.scope === 'off') return t('接管已关闭 · 使用客户端默认搜索');
   let modeTxt = '';
-  if (agentKey === 'claude') modeTxt = cfg.mode === 'mcp' ? t('外置 MCP + 关原生') : t('代理接管原生 WebSearch');
-  else if (agentKey === 'codex') modeTxt = cfg.mode === 'proxy_loop' ? t('代理内循环伪装原生') : t('动态工具 + 关内置搜索');
-  else if (agentKey === 'agy') modeTxt = cfg.mode === 'hook' ? t('强拦截改走统一搜索') : cfg.mode === 'native_only' ? t('仅用自带搜索') : t('自带搜索 + 补中文 MCP');
+  if (agentKey === 'claude') modeTxt = cfg.mode === 'mcp' ? t('MCP 工具 · 禁用原生搜索') : t('代理接管原生 WebSearch');
+  else if (agentKey === 'codex') modeTxt = cfg.mode === 'proxy_loop' ? t('代理内模拟原生搜索') : t('动态工具 · 禁用内置搜索');
+  else if (agentKey === 'agy') modeTxt = cfg.mode === 'hook' ? t('拦截并改用统一搜索') : cfg.mode === 'native_only' ? t('仅使用自带搜索') : t('自带搜索 · 补充中文 MCP');
   return `${modeTxt} · ${routeTxt}`;
 }

@@ -59,8 +59,8 @@ export function lineOrder(service, now = Date.now()) {
 export const scrubKey = (s, key) => { const t = String(s ?? ''); return key && key.length >= 4 ? t.split(key).join('…') : t; };
 /** Key 只能是一行可见的 Latin-1 字符：换行 / 空白 / 控制字符进了请求头 undici 直接拒，非 Latin-1 的 fetch 也发不出去。 */
 export const BAD_KEY_RE = /[\s\u0000-\u001f\u007f]|[^\u0000-ÿ]/;
-export const BAD_KEY_MSG = 'Key 里有换行、空白或非法字符，请重新粘贴';
-export const BAD_HEADER_MSG = 'Key 或请求头里有换行等非法字符，请重新填写';
+export const BAD_KEY_MSG = 'Key 包含换行、空白或非法字符，请重新粘贴';
+export const BAD_HEADER_MSG = 'Key 或请求头包含换行等非法字符，请重新填写';
 /**
  * fetch 因请求头不合法抛的 TypeError：换行 / 控制字符是「Headers.append: "<整段值>" is an invalid header value.」（原文含整段请求头值，不能回显）；
  * 非 Latin-1（比如自定义请求头的值里有中文）是「Cannot convert argument to a ByteString …」。
@@ -93,7 +93,7 @@ export function makePoolHandler(keyOf) {
   return async function handlePool({ service, proto, rest, search, method, headers, body, signal }) {
     if (proto !== service.kind) throw Object.assign(new Error(`这个服务是 ${service.kind} 协议的`), { status: 404 });
     const order = lineOrder(service);
-    if (!order.length) throw Object.assign(new Error(`「${service.name}」没有启用的线路：到「模型中心」里加一条 Key`), { status: 503 });
+    if (!order.length) throw Object.assign(new Error(`「${service.name}」没有已启用的线路，请在「模型中心」中添加 Key`), { status: 503 });
     const fwd = {};
     for (const k of FORWARD) if (headers[k]) fwd[k] = headers[k];
     for (const h of service.headers || []) fwd[h.name.toLowerCase()] = h.value;
@@ -120,7 +120,7 @@ export function makePoolHandler(keyOf) {
         signal?.removeEventListener('abort', onAbort);
         if (signal?.aborted) throw e;
         s.fail += 1; s.lastStatus = 0; s.lastError = netText(e, key, 160);
-        s.coolUntil = Date.now() + 20_000; s.coolWhy = isBadHeader(e) ? 'Key 不合法' : '连不上';
+        s.coolUntil = Date.now() + 20_000; s.coolWhy = isBadHeader(e) ? 'Key 不合法' : '无法连接';
         lastErr = e; lastKey = key;
         continue;
       }
@@ -148,7 +148,7 @@ export function makePoolHandler(keyOf) {
       last = res; lastErr = null;
     }
     if (last) return last;
-    throw Object.assign(new Error(`「${service.name}」的线路都连不上：${netText(lastErr, lastKey, 160)}`), { status: 502 });
+    throw Object.assign(new Error(`「${service.name}」的所有线路均无法连接：${netText(lastErr, lastKey, 160)}`), { status: 502 });
   };
 }
 

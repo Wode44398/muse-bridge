@@ -89,9 +89,9 @@
       </button>
     {/if}
   </div>
-  <p class="note">
-    {vendorSwitchNote(app.chat)}
-  </p>
+  {#if vendorSwitchNote(app.chat)}
+    <p class="note">{vendorSwitchNote(app.chat)}</p>
+  {/if}
   {#if hubLink}
     <p class="hub"><button type="button" class="hublink" onclick={openHub}>{t("在模型中心管理全部模型服务")}</button></p>
   {/if}
@@ -126,7 +126,7 @@
     <!-- 铅笔：模型中心提供的卡、dimensio 早年自己加的服务都跳模型中心去改；别的插件给的、管理员共享的只能用 -->
     {#if hubLink && view && (Boolean(view.hub) || (view.custom && !view.managed))}
       <span class="edit">
-        <IconButton icon="edit" label={t("在模型中心里改「{name}」", { name: title })} size={30} iconSize={15} onclick={() => editCard(view)} />
+        <IconButton icon="edit" label={t("在模型中心编辑「{name}」", { name: title })} size={30} iconSize={15} onclick={() => editCard(view)} />
       </span>
     {/if}
   </div>

@@ -69,7 +69,7 @@ export async function harnessCheck(agent) {
 /** 开始更新。回 { ok, status } 或 { error, status:HTTP 码 }。 */
 export async function harnessUpdate(agent) {
   const p = providerOf(agent);
-  if (!p) return { error: '没有这个运行组件', status: 404 };
+  if (!p) return { error: '未找到该运行组件', status: 404 };
   let r;
   try { r = await p.update(); } catch (e) { r = { error: String(e?.message || e), status: 500 }; }
   if (r?.error) return r;
@@ -78,7 +78,7 @@ export async function harnessUpdate(agent) {
 
 export async function harnessCancel(agent) {
   const p = providerOf(agent);
-  if (!p || typeof p.cancel !== 'function') return { error: '不能撤回', status: 400 };
+  if (!p || typeof p.cancel !== 'function') return { error: '无法撤回', status: 400 };
   let r;
   try { r = await p.cancel(); } catch (e) { r = { error: String(e?.message || e), status: 500 }; }
   if (r?.error) return r;

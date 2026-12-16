@@ -213,7 +213,7 @@
             <div class="sf-bar" role="slider" tabindex="0" aria-label={t('进度')} aria-valuemin="0" aria-valuemax={Math.round(vDur)} aria-valuenow={Math.round(vCur)}
               onpointerdown={vSeek} style="--p:{vDur ? (vCur / vDur) * 100 : 0}%"><i></i></div>
             <span class="mono sf-vtime">{mmss(vCur)} / {mmss(vDur)}</span>
-            <button class="sf-vb" type="button" aria-label={vMuted ? t('打开声音') : t('静音')} onclick={() => (vMuted = !vMuted)}>{@html glyph(vMuted ? 'mute' : 'volume')}</button>
+            <button class="sf-vb" type="button" aria-label={vMuted ? t('取消静音') : t('静音')} onclick={() => (vMuted = !vMuted)}>{@html glyph(vMuted ? 'mute' : 'volume')}</button>
             <button class="sf-vb" type="button" aria-label={t('全屏')} onclick={vFull}>{@html glyph('expand')}</button>
           </div>
         </div>
@@ -223,10 +223,10 @@
             onclick={() => (promptOpen = !promptOpen)} onkeydown={(e) => { if (e.key === 'Enter') promptOpen = !promptOpen; }}>{shown.prompt}</div>{/if}
           <div class="sf-meta mono">{#each bits as b, i (i)}<span>{b}</span>{/each}</div>
           <div class="sf-acts">
-            <button class="sf-b" type="button" onclick={redo}>{@html icon('reuse')}<span>{t('重画')}</span></button>
+            <button class="sf-b" type="button" onclick={redo}>{@html icon('reuse')}<span>{t('重新生成')}</span></button>
             <button class="sf-b" type="button" onclick={download}>{@html icon('download')}<span>{t('下载')}</span></button>
             {#if conts.length}
-              <button class="sf-b" type="button" aria-haspopup="menu" onclick={(e) => onmenu?.({ asset: shown, anchor: e.currentTarget, only: 'continue', align: 'start' })}>{@html icon('next')}<span>{t('接着做')}</span></button>
+              <button class="sf-b" type="button" aria-haspopup="menu" onclick={(e) => onmenu?.({ asset: shown, anchor: e.currentTarget, only: 'continue', align: 'start' })}>{@html icon('next')}<span>{t('继续')}</span></button>
             {/if}
             <button class="sf-b icon" type="button" aria-label={t('更多')} title={t('更多')} aria-haspopup="menu" onclick={(e) => onmenu?.({ asset: shown, anchor: e.currentTarget, align: 'start' })}>{@html icon('more')}</button>
           </div>

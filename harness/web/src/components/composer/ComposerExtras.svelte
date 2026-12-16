@@ -23,7 +23,7 @@
       size={32}
       iconSize={17}
       label={t("稍后发送")}
-      title={coarse ? t("稍后发送：等这一轮结束后再发") : mac ? t("稍后发送：等这一轮结束后再发（⌘+回车）") : t("稍后发送：等这一轮结束后再发（Ctrl+回车）")}
+      title={coarse ? t("稍后发送：本轮结束后发送") : mac ? t("稍后发送：本轮结束后发送（⌘+Enter）") : t("稍后发送：本轮结束后发送（Ctrl+Enter）")}
       onclick={() => void laterFromDraft(pane.chat)}
     />
   </span>
@@ -31,7 +31,7 @@
   <button
     class="key"
     in:fade={{ duration: 140 }}
-    title={t("把建议填进输入框")}
+    title={t("将建议填入输入框")}
     aria-label={t("填入建议：{text}", { text: sug })}
     onclick={() => {
       fillSuggestion(pane.chat);

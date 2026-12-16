@@ -78,7 +78,7 @@ export function makeCodexPrMcp({ ctx, getGen }) {
       }, async (a) => run(async (sid, gen) => {
         if (a.auto_fix && !autoFixActive(base, keyOf(sid)).length) {
           if (ciTurn(gen)) return out('自动修复叫醒的这一轮里不能开自动修复：请用户自己在对话里说要开。', true);
-          const ok = await confirmByUser(base, gen, 'Codex 请求为这个会话开启「自动修复拉取请求」，是否允许？', 'CI 失败、合并冲突或有新评审意见时，bridge 会叫醒这个会话去修，并推送到拉取请求的分支');
+          const ok = await confirmByUser(base, gen, 'Codex 请求为此会话开启「自动修复拉取请求」，是否允许？', 'CI 失败、出现合并冲突或收到新的评审意见时，Bridge 将唤醒此会话进行修复，并推送到拉取请求的分支。');
           if (!ok) return out('用户没有同意（拒绝或没回应），自动修复保持关闭。用户没再提就别再问。', true);
         }
         await prOp(base, keyOf(sid), 'monitor', { autoFix: !!a.auto_fix }, { fromTool: true });
@@ -93,7 +93,7 @@ export function makeCodexPrMcp({ ctx, getGen }) {
         if (a.enabled && !fromCiTurn) {
           const p = statusPayload(await prView(base, keyOf(sid)));
           const num = prNumberOf(a.url) || (p.pr ? String(p.pr.number) : '');
-          const ok = await confirmByUser(base, gen, num ? `Codex 请求为拉取请求 #${num} 开启「就绪后自动合并」，是否允许？` : 'Codex 请求为这个会话的拉取请求开启「就绪后自动合并」，是否允许？', '必需的检查和评审通过后直接合进基线分支，不再逐次确认');
+          const ok = await confirmByUser(base, gen, num ? `Codex 请求为拉取请求 #${num} 开启「就绪后自动合并」，是否允许？` : 'Codex 请求为此会话的拉取请求开启「就绪后自动合并」，是否允许？', '必需的检查与评审通过后将自动合并到基线分支，无需逐次确认。');
           if (!ok) return out('用户没有同意（拒绝或没回应），自动合并保持关闭。用户没再提就别再问。', true);
         }
         const r = await prOp(base, keyOf(sid), 'autoMerge', { url: a.url, enabled: a.enabled, method: a.merge_method }, { fromTool: true, fromCiTurn });

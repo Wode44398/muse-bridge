@@ -31,14 +31,14 @@ export async function resolveContinueTarget(ctx, sessionId, { parsed = {}, setti
   let projectId = '';
   if (savedMeta?.projectId) {
     if (parsed.agyProjectId && String(parsed.agyProjectId) !== savedMeta.projectId) {
-      return fail(400, '不能把已有会话切换到另一个项目');
+      return fail(400, '无法将已有会话移至其他项目');
     }
     projectId = savedMeta.projectId;
   }
   const verifiedCwd = savedMeta?.cwd || await resolveVerifiedSessionCwd(ctx, sessionId) || officialScratchDir(ctx, sessionId);
   if (verifiedCwd) {
     if (parsed.cwd && foldAgyPath(parsed.cwd) !== foldAgyPath(verifiedCwd)) {
-      return fail(400, '不能更改已有会话的工作目录');
+      return fail(400, '无法更改已有会话的工作目录');
     }
     try { return { projectId, workDir: authorizeProjectPath(ctx, verifiedCwd) }; }
     catch (err) { return fail(err?.status || 400, err?.message || '工作目录不可用'); }

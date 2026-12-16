@@ -40,24 +40,24 @@
     restarting = true;
     const t0 = Date.now();
     const tick = async () => {
-      try { await api.get('/api/admin/ping'); if (Date.now() - t0 > 3000) { restarting = false; saToast(t('服务已重启')); sa.tick++; return; } } catch {}
-      if (Date.now() - t0 > 120_000) { restarting = false; saToast(t('服务还没回来，去服务器上看看日志'), true); return; }
+      try { await api.get('/api/admin/ping'); if (Date.now() - t0 > 3000) { restarting = false; saToast(t('已重启服务')); sa.tick++; return; } } catch {}
+      if (Date.now() - t0 > 120_000) { restarting = false; saToast(t('服务未恢复，请检查服务器日志'), true); return; }
       setTimeout(tick, 2000);
     };
     setTimeout(tick, 2500);
   }
   // 快速隧道（临时地址）跟着服务端一起重启、地址必变：确认框里说清楚（经这个临时地址远程连着的，服务端直接回 409）
-  const withQuickNote = (s) => (sa.publicAccess?.mode === 'quick' ? s + ' ' + t('现在用的是临时地址：服务端重启后会换一个新地址，手机 App 和分享出去的链接要跟着改。') : s);
+  const withQuickNote = (s) => (sa.publicAccess?.mode === 'quick' ? s + ' ' + t('当前使用临时地址，服务端重启后将更换新地址，需同步更新手机 App 与已分享的链接。') : s);
   async function restart(mode) {
     if (mode === 'now') {
       const n = info?.liveTurns || 0;
-      if (!(await saConfirm(t('立即重启服务？'), withQuickNote(n ? t('现在有 {n} 轮对话在跑，会被打断（记录会保留，可以接着问）。所有人会断开几秒，页面自动重连。', { n }) : t('现在没有在跑的对话。所有人会断开几秒，页面自动重连。')), { yes: t('立即重启'), danger: !!n }))) return;
+      if (!(await saConfirm(t('立即重启服务？'), withQuickNote(n ? t('{n} 轮对话正在运行，将被中断；对话记录将保留，之后可继续。所有用户将断开数秒，页面将自动重新连接。', { n }) : t('当前没有运行中的对话。所有用户将断开数秒，页面将自动重新连接。')), { yes: t('立即重启'), danger: !!n }))) return;
     }
     try {
       const r = await api.post('/api/admin/service/restart', { mode });
       if (r?.error) throw new Error(r.error);
       if (mode === 'cancel') { saToast(t('已取消等待重启')); load(); return; }
-      if (r.restart?.pending) { saToast(t('会在 {n} 轮对话跑完后重启', { n: r.live || '' })); load(); return; }
+      if (r.restart?.pending) { saToast(t('将在 {n} 轮对话完成后重启', { n: r.live || '' })); load(); return; }
       saToast(t('正在重启…'));
       waitBack();
     } catch (e) { saToast(tr(e?.body?.error || e?.message) || t('重启失败'), true); }
@@ -70,9 +70,9 @@
     if (v.action === 'check') { srvUpd.act('check'); return; }
     const n = info?.liveTurns || 0;
     const body = v.action === 'update'
-      ? t('交给服务端所在电脑上的桌面客户端下载新版；下好后等所有对话跑完自动安装，服务端会重启一次。')
-      : t('在服务器上拉最新代码、装依赖、重建前端（几分钟）；有新代码的话，等所有人的对话都跑完再自动重启。进度在下面的「最近日志」里。');
-    const live = n ? ' ' + t('现在有 {n} 轮对话在跑，不会被打断。', { n }) : '';
+      ? t('由服务端所在电脑上的桌面客户端下载新版本，下载完成后将在所有对话结束时自动安装，服务端将重启一次。')
+      : t('在服务器上拉取最新代码、安装依赖并重新构建前端，约需数分钟；如有新代码，将在所有对话结束后自动重启。进度见下方「最近日志」。');
+    const live = n ? ' ' + t('{n} 轮对话正在运行，不会被中断。', { n }) : '';
     if (!(await saConfirm(v.action === 'update' ? t('更新服务端？') : t('更新到最新代码？'), withQuickNote(body + live), { yes: t('开始更新') }))) return;
     await srvUpd.act(v.action);
     if (srvUpd.err) saToast(srvUpd.err, true);
@@ -90,15 +90,15 @@
     <div class="sa-card-h">{t('运行状态')}</div>
     <div class="stats">
       <div class="st"><b>{fmtUptime(info.uptimeSec)}</b><small>{t('已运行 · PID {pid}', { pid: info.pid })}</small></div>
-      <div class="st"><b>{info.liveTurns}</b><small>{info.liveKeys ? t('在跑的对话 · {n} 人', { n: info.liveKeys }) : t('在跑的对话')}</small></div>
+      <div class="st"><b>{info.liveTurns}</b><small>{info.liveKeys ? t('运行中的对话 · {n} 人', { n: info.liveKeys }) : t('运行中的对话')}</small></div>
       <div class="st"><b>{mb(info.rss)}</b><small>{t('本进程内存 · Node {v}', { v: String(info.node).replace(/^v/, '') })}</small></div>
-      <div class="st"><b>{pct(info.memTotal - info.memFree, info.memTotal)}%</b><small>{t('机器内存 {used} / {total}', { used: gb(info.memTotal - info.memFree), total: gb(info.memTotal) })}</small></div>
+      <div class="st"><b>{pct(info.memTotal - info.memFree, info.memTotal)}%</b><small>{t('系统内存 {used} / {total}', { used: gb(info.memTotal - info.memFree), total: gb(info.memTotal) })}</small></div>
       <div class="st"><b>{info.loadavg?.[0]?.toFixed(2) ?? '—'}</b><small>{t('负载（1 分钟）· {n} 核', { n: info.cpus })}</small></div>
       {#if info.disk}<div class="st"><b>{gb(info.disk.free)}</b><small>{t('数据盘剩余 / {total}', { total: gb(info.disk.total) })}</small></div>{/if}
       <div class="st"><b>{info.harnessInstances}</b><small>{t('dimensio 实例')}</small></div>
       {#if info.deploy}
         <!-- 部署形态（src/config/deploy-profile.mjs，S1-7）：给谁用、监听地址、Claude in Chrome、保持唤醒的默认值按它定 -->
-        <div class="st" title={t('给谁用、监听地址、Claude in Chrome、保持唤醒的默认值按部署形态定；显式设置优先')}>
+        <div class="st">
           <b>{tr(info.deploy.label)}</b><small>{t('部署形态 · 监听 {host}', { host: info.deploy.listenHost })}</small>
         </div>
       {/if}
@@ -106,11 +106,11 @@
         <!-- 手机 App 从哪来（src/runtime/apk-source.mjs）：本机出包 → 发布页缓存 → OSS 镜像 → 公开发布页 → 都没有 -->
         <div class="st" title={tr(info.apk.mirror?.error || info.apk.release?.error || info.apk.release?.prefetchError) || ''}>
           <b>{info.apk.local ? info.apk.local.code : info.apk.mirror?.usable ? info.apk.mirror.latest.code : info.apk.release?.usable ? info.apk.release.code : '—'}</b>
-          <small>{info.apk.local ? (info.apk.local.source === 'cache' ? t('手机 App 安装包 · 发布页缓存') : t('手机 App 安装包 · 本机出包'))
+          <small>{info.apk.local ? (info.apk.local.source === 'cache' ? t('手机 App 安装包 · 发布页缓存') : t('手机 App 安装包 · 本机构建'))
             : info.apk.mirror?.usable ? t('手机 App 安装包 · OSS 镜像')
             : info.apk.release?.usable ? t('手机 App 安装包 · 公开发布页')
-            : info.apk.mirror?.configured ? (info.apk.mirror.latest ? t('镜像里的包比服务端新，先不发') : t('镜像清单拉取失败'))
-            : t('手机 App 安装包 · 这台服务器没有可发的版本')}</small>
+            : info.apk.mirror?.configured ? (info.apk.mirror.latest ? t('镜像中的安装包版本高于服务端，暂不分发') : t('获取镜像清单失败'))
+            : t('手机 App 安装包 · 此服务器无可用版本')}</small>
         </div>
       {/if}
     </div>
@@ -140,11 +140,11 @@
         <div class="sa-row">
           <span class="sa-row-tx">
             <span>{t('重启服务')}</span>
-            <small>{restarting ? t('正在重启，等它回来…')
-              : info.restart?.pending && info.restart?.reason === 'update' ? t('等空闲中：还有 {n} 轮在跑，跑完就更新并重启（最多等 30 分钟）', { n: info.liveTurns })
-              : info.restart?.pending ? t('等空闲中：还有 {n} 轮在跑，跑完就重启（最多等 30 分钟）', { n: info.liveTurns })
-              : info.supervisor ? t('{by}：进程退出后自动拉起，所有人断开几秒', { by: supervisedBy(info.supervisor) })
-              : t('没检测到守护进程（systemd / Docker / pm2），重启后不会自己起来——请在服务器上操作')}</small>
+            <small>{restarting ? t('正在重启，等待服务恢复…')
+              : info.restart?.pending && info.restart?.reason === 'update' ? t('等待空闲：{n} 轮仍在运行，完成后将更新并重启（最长等待 30 分钟）', { n: info.liveTurns })
+              : info.restart?.pending ? t('等待空闲：{n} 轮仍在运行，完成后将重启（最长等待 30 分钟）', { n: info.liveTurns })
+              : info.supervisor ? t('{by}：进程退出后将自动启动，所有用户将断开数秒', { by: supervisedBy(info.supervisor) })
+              : t('未检测到守护进程（systemd / Docker / pm2），重启后服务不会自动恢复，请在服务器上操作')}</small>
           </span>
           {#if info.supervisor && !restarting}
             {#if info.restart?.pending}
@@ -169,8 +169,8 @@
     </div>
     {#if logsOpen}
       <div class="logs sel-text">
-        {#if !logs}<div class="sa-dim">{t('读取中…')}</div>
-        {:else if !logs.length}<div class="sa-dim">{t('这次启动以来还没有日志')}</div>
+        {#if !logs}<div class="sa-dim">{t('正在读取…')}</div>
+        {:else if !logs.length}<div class="sa-dim">{t('本次启动以来暂无日志')}</div>
         {:else}
           {#each logs as l, i (i)}<div class="ln {levelCls(l.level)}"><span class="tm">{hhmmss(l.t)}</span>{l.text}</div>{/each}
         {/if}
@@ -178,7 +178,7 @@
     {/if}
     <div style="height:8px"></div>
   </div>
-  <div class="sa-foot">{t('日志只留本次启动以来最近几百行（内存里，重启即清）；完整日志在服务器上：systemd 用 journalctl -u bridge，Docker 用 docker compose logs。')}</div>
+  <div class="sa-foot">{t('仅保留本次启动以来最近数百行日志，重启后清空。完整日志位于服务器：systemd 使用 journalctl -u bridge，Docker 使用 docker compose logs。')}</div>
 {/if}
 
 <style>

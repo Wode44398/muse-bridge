@@ -46,16 +46,16 @@
   {#if !running}
     <span class="txt">{settled}</span>
   {:else if view.suspended}
-    <span class="txt">{t("限流挂起，稍后接着跑")}</span>
+    <span class="txt">{t("限流挂起，稍后将自动继续")}</span>
   {:else if shown}
     {#key shown.id}
       <span class="step" in:rise={{ y: 4 }}>
-        <span class="verb">{view.stalled ? t("久无动静") : t("第 {n} 步 · {x}", { n: view.calls, x: toolMeta(shown.name).verb })}</span>
+        <span class="verb">{view.stalled ? t("已停滞") : t("第 {n} 步 · {x}", { n: view.calls, x: toolMeta(shown.name).verb })}</span>
         {#if shown.arg}<span class="arg">{shown.arg}</span>{/if}
       </span>
     {/key}
   {:else}
-    <span class="txt">{view.stalled ? t("久无动静") : t("启动中…")}</span>
+    <span class="txt">{view.stalled ? t("已停滞") : t("正在启动…")}</span>
   {/if}
 </span>
 

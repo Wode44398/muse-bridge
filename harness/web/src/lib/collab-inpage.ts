@@ -32,12 +32,16 @@ export type BlockRow<T> = NestedRow<T> | { key: string; depth: 0; gid: string; s
  *     bridge 的（不在 dimensio 的会话列表里）紧跟在那个块后面（块不在这个项目里的，排在项目末尾）；
  *   · bridge 那三家的子会话已经画进这一页的块里的，不再补那一行；
  *   · top 里的组排在最前。
+ * grouped(agent, 会话 id) = 这条会话在不在某个工作组里（不管块画没画出来，宿主的 inGroup：以会话列表自带的组信息为准）。
+ * 协作空间里不出现父子会话树（维护者 12-15）：在组里的会话、父会话在组里的会话都不缩进；在组里的会话名下、父会话在组里的
+ * bridge 子会话都不补叶子行——组里的父子关系由块来画，块画不出来时（组详情暂缺、规划者空缺）宁可平铺也不退回成树。
  */
 export function familyBlockRows<T extends { id: string }>(
   rows: T[],
   fam: FamilyState,
   blocks: RowBlocks | null,
   gidOf: (agent: string, id: string) => string | null = () => null,
+  grouped: (agent: string, id: string) => boolean = () => false,
 ): BlockRow<T>[] {
   if (!blocks) return nestSessions(rows, fam);
   const links: FamilyState["links"] = {};
@@ -47,13 +51,14 @@ export function familyBlockRows<T extends { id: string }>(
     if (blocks.anchors.has(id)) continue;
     if (isBridgeAgent(l.agent)) {
       if (gidOf(l.agent, id)) continue;
+      if (grouped(l.agent, id) || grouped("dimensio", l.parent)) continue;
       const under = blocks.anchors.get(l.parent) ?? (blocks.hidden.has(l.parent) ? (gidOf("dimensio", l.parent) ?? "") : null);
       if (under !== null) {
         const row: ForeignRow = { key: `${l.agent}:${id}`, depth: 0, foreign: { id, agent: l.agent, title: l.title, working: working.has(id) } };
         (flat.get(under) ?? flat.set(under, []).get(under)!).push({ at: l.at ?? 0, row });
         continue;
       }
-    } else if (blocks.anchors.has(l.parent)) continue;
+    } else if (blocks.anchors.has(l.parent) || grouped("dimensio", id) || grouped("dimensio", l.parent)) continue;
     links[id] = l;
   }
   const after = (gid: string) => (flat.get(gid) ?? []).sort((a, b) => a.at - b.at).map((x) => x.row);

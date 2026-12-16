@@ -156,12 +156,12 @@
     // 加不进任何去向的行：没有勾选框、调淡、行尾「暂不支持」（悬停看原因）；已添加的总能勾（好取消）
     let why = '';
     if (!agents.length) {
-      if (!KINDS.includes(k)) why = t('向量 / 识别一类的模型不能添加');
+      if (!KINDS.includes(k)) why = t('不支持添加向量或识别类模型');
       else if (k !== 'text') {
-        if (!studioOn) why = t('这台服务器没装 Media Studio');
-        else if (!media || !(media.kinds || []).includes(k)) why = t('Media Studio 接不了这个服务的{kind}模型', { kind: tr(KIND_NAME[k]) });
+        if (!studioOn) why = t('此服务器未安装 Media Studio');
+        else if (!media || !(media.kinds || []).includes(k)) why = t('Media Studio 不支持此服务的{kind}模型', { kind: tr(KIND_NAME[k]) });
       } else if (!dimOn && (noGemini || block) && !(agyOn && !block)) {
-        why = [noGemini ? t('Gemini 接口不支持') : blockText(block), t('dimensio 未开启')].join(t('、'));
+        why = [noGemini ? t('Gemini 接口不支持') : blockText(block), t('dimensio 未启用')].join(t('、'));
       }
     }
     // 搜索按关键字包含：id、显示名、模型厂（原名 + 当前语言的名字 + 键）
@@ -182,8 +182,8 @@
     return { id, label, orig, kind: k, tab, vKey, vName, vLogo, agents, ctx, block, can: !why, why, hay, cache, adv, custom, media: madv, manual, proOf, ren };
   }
   const blockText = (b, a = 'claude') => (a === 'agy'
-    ? (b === 'ctx' ? t('上下文窗口不到 4096，Antigravity 用不了') : t('模型 ID 不合 Antigravity 的格式'))
-    : (b === 'ctx' ? t('上下文窗口不到 4096，Claude 用不了') : t('模型 ID 不合 Claude 格式')));
+    ? (b === 'ctx' ? t('上下文窗口小于 4096，Antigravity 无法使用') : t('模型 ID 不符合 Antigravity 格式'))
+    : (b === 'ctx' ? t('上下文窗口小于 4096，Claude 无法使用') : t('模型 ID 不符合 Claude 格式')));
 
   // —— 提示缓存时长（缓存冷了的提示、过期前自动压缩都按它；设置里各自选「不提示 / 只提示 / 自动压缩」）——
   // 显示：用户填了 → 那个数（0 =「不缓存」）；自动 → 自动值（不知道 =「缓存 ?」，说明里写为什么）
@@ -195,7 +195,7 @@
     const why = auto.note ? tr(auto.note) : '';
     const title = user !== null
       ? t('提示缓存：{v}（手动设置）', { v: eff ? fmtCacheMin(eff) : t('不缓存') })
-      : t('提示缓存：{v}（自动）', { v: auto.minutes ? fmtCacheMin(auto.minutes) : t('不知道') }) + (why ? ' · ' + why : '');
+      : t('提示缓存：{v}（自动）', { v: auto.minutes ? fmtCacheMin(auto.minutes) : t('未知') }) + (why ? ' · ' + why : '');
     return { user, auto: auto.minutes ?? null, text, title, set: user !== null };
   }
   let cacheMenu = $state(null);   // { at: { rect }, id, title, items }
@@ -208,7 +208,7 @@
       at: { rect }, id,
       title: t('{model} 的提示缓存', { model: r.label || r.id }),
       items: [
-        { label: t('自动'), sub: c.auto ? fmtCacheMin(c.auto) : t('不知道'), checked: !c.set, onclick: pick(null) },
+        { label: t('自动'), sub: c.auto ? fmtCacheMin(c.auto) : t('未知'), checked: !c.set, onclick: pick(null) },
         ...CACHE_STEPS.map((m) => ({ label: fmtCacheMin(m), checked: c.set && c.user === m, onclick: pick(m) })),
         { label: t('不缓存（不提示）'), checked: c.set && c.user === 0, onclick: pick(0) },
       ],
@@ -274,7 +274,7 @@
     const names = r.agents.map((a) => AGENT_NAME[a] || a).join(t('、'));
     const ok = await uiConfirm(t('删除手动添加的「{model}」？', { model: r.label || r.id }), {
       danger: true, okLabel: t('删除'),
-      detail: r.agents.length ? t('它已经添加给 {list}，会一并撤掉。', { list: names }) : '',
+      detail: r.agents.length ? t('该模型已添加到 {list}，将一并移除。', { list: names }) : '',
     });
     if (!ok || g !== gen) return;
     try {
@@ -361,12 +361,12 @@
   }
   // 去向整体用不了的原因（与勾了哪些行无关）
   const destOff = $derived({
-    claude: noGemini ? t('Gemini 协议的服务不能给 Claude') : '',
-    dimensio: dimOn ? '' : t('dimensio 未开启'),
-    codex: codexGeminiOk ? '' : t('Gemini 协议的服务只有接的是 Google 官方接口才能给 Codex'),
+    claude: noGemini ? t('Claude 不支持 Gemini 协议的服务') : '',
+    dimensio: dimOn ? '' : t('dimensio 未启用'),
+    codex: codexGeminiOk ? '' : t('Gemini 协议的服务仅在接入 Google 官方接口时可用于 Codex'),
     agy: '',
-    studio: !studioOn ? t('这台服务器没装 Media Studio')
-      : !media || !(media.kinds || []).includes(kind) ? t('Media Studio 接不了这个服务的{kind}模型', { kind: tr(KIND_NAME[kind]) }) : '',
+    studio: !studioOn ? t('此服务器未安装 Media Studio')
+      : !media || !(media.kinds || []).includes(kind) ? t('Media Studio 不支持此服务的{kind}模型', { kind: tr(KIND_NAME[kind]) }) : '',
   });
   // 这一行加不进这个去向的原因（'' = 能加）：去向整体用不了，或 Claude / Antigravity 不收这个模型（ID 不合 / 上下文窗口太小）
   const blockOf = (a, r) => destOff[a] || ((a === 'claude' || a === 'agy') && r.block ? blockText(r.block, a) : '');
@@ -391,15 +391,13 @@
   const barUp = $derived(selRows.length > 0);
   // 操作条上的一行状态（去向片的 title 触屏上看不到，原因得写出来）：连接改了 → 哪个去向会跳过几行 → 哪个片点不亮
   const barNote = $derived.by(() => {
-    if (stale) return t('连接改了，先重新识别');
+    if (stale) return t('连接已更改，请先重新识别');
     for (const id of destIds) {
       const s = plan.skipped[id];
       if (s) return t('其中 {n} 个不添加到 {name}：{why}', { n: s.n, name: AGENT_NAME[id], why: s.why });
     }
     const why = dests.find((x) => x.disabled)?.title;
     if (why) return why;
-    // 这家是 dimensio 自带专门适配的厂商：勾给 dimensio 时说一句它走的是哪条路（和别的服务不一样：不经线路池）
-    if (native && kind === 'text' && dests.some((x) => x.id === 'dimensio' && x.on)) return t('dimensio 对这家厂商有专门适配：添加给它的模型直连官方接口，用第一条可用的 Key');
     return '';
   });
 
@@ -420,7 +418,7 @@
   const manualOk = $derived(manualKinds.includes(kind) && !cgDraft);
   // 媒体栏点不进去（没识别到、也不能手动加）的原因：和行上「暂不支持」同一套说法
   const kindWhy = $derived(Object.fromEntries(KINDS.filter((k) => k !== 'text').map((k) => [k,
-    !studioOn ? t('这台服务器没装 Media Studio') : t('Media Studio 接不了这个服务的{kind}模型', { kind: tr(KIND_NAME[k]) })])));
+    !studioOn ? t('此服务器未安装 Media Studio') : t('Media Studio 不支持此服务的{kind}模型', { kind: tr(KIND_NAME[k]) })])));
   const canConn = $derived(phase === 'models' && !(sid && !svc));
   // 连接面板（齿轮、顶栏摘要）：ChatGPT 订阅的草稿没有——账号就是刚登录的那个，名字等建成服务后在账号面板里改
   const connPanel = $derived(canConn && !cgDraft);
@@ -438,7 +436,7 @@
     if (svc) {
       const ls = svc.lines || [];
       const one = ls.find((l) => l.enabled && l.hasKey) || ls[0];
-      const tail = ls.length > 1 ? t('{n} 把 Key', { n: ls.length }) : one?.hasKey ? tailText(one.keyTail) : '';
+      const tail = ls.length > 1 ? t('{n} 个 Key', { n: ls.length }) : one?.hasKey ? tailText(one.keyTail) : '';
       return [svc.host || hostOf(svc.baseUrl), t('{p} 接口', { p: PROTO_NAME[svc.kind] || svc.kind }), tail].filter(Boolean).join(' · ');
     }
     if (!sid && phase === 'models') {
@@ -516,7 +514,7 @@
     cat = Array.isArray(login.models) ? login.models : [];
     det = { conn: { kind: 'chatgpt' }, media: null, native: '', url: normUrl(d.url), key: d.key.trim(), proto: d.proto };
     catAt = Date.now(); catReady = true;
-    notes = cat.length ? [] : [t('这个账号没有能用的模型')];
+    notes = cat.length ? [] : [t('此账号暂无可用模型')];
     prune();
     kindSet = false;
     if (bodyEl) bodyEl.scrollTop = 0;
@@ -540,7 +538,7 @@
   async function detectDraft() {
     if (detecting || saving) return;
     if (!canDetectDraft) {
-      detErr = !urlOk(d.url) ? t('接口地址不合法') : t('要填 API Key');
+      detErr = !urlOk(d.url) ? t('接口地址无效') : t('请填写 API Key');
       return;
     }
     const g = gen, seq = ++detSeq, s0 = sigNow();
@@ -648,11 +646,11 @@
   // 手动添加模型 ID：已有服务写进服务端目录（catalog/add）；草稿只加在本地，保存时随目录一起建
   async function addManual(raw) {
     const id = String(raw || '').trim();
-    if (!id) return t('要填模型 ID');
-    if (/\s/.test(id)) return t('模型 ID 不能有空白');
+    if (!id) return t('请填写模型 ID');
+    if (/\s/.test(id)) return t('模型 ID 不可包含空白字符');
     const hit = rowsAll.find((r) => r.id === id);
     // 在别的栏里、还没添加给谁：多半是识别分错了类（视频模型被当成文本），按眼前这一栏改过来（服务端以用户给的种类为准）
-    if (hit && (hit.tab === kind || hit.agents.length)) return hit.tab === kind ? t('已在列表里') : t('已在「{kind}」里', { kind: tr(KIND_NAME[hit.tab]) });
+    if (hit && (hit.tab === kind || hit.agents.length)) return hit.tab === kind ? t('已在列表中') : t('已在「{kind}」中', { kind: tr(KIND_NAME[hit.tab]) });
     const g = gen, k = kind;
     let m;
     if (sid) {
@@ -661,7 +659,7 @@
         const r = await hubAsk('catalog/add', { id: sid, model: { id, kind: k } });
         m = r.model;
         if (r.probe && g === gen) showToast(t('已探测能力：{notes}', { notes: (r.probe.notes || []).map((n) => tr(n)).join(' · ') }), 'ok');
-        else if (r.probeError && g === gen) showToast(t('已添加，探测能力没成：{e}', { e: tr(r.probeError) }), 'warn');
+        else if (r.probeError && g === gen) showToast(t('已添加，但能力探测失败：{e}', { e: tr(r.probeError) }), 'warn');
       } catch (e) {
         return g === gen ? tr(e.message) : '';
       }
@@ -670,7 +668,7 @@
     } else {
       m = { id, kind: k, vendor: vendorOf(id) || '', source: 'manual' };
     }
-    if (!m || !m.id) return t('没有结果');
+    if (!m || !m.id) return t('无结果');
     cat = [...cat.filter((x) => x && x.id !== m.id), m];
     // 加进来的顺手勾上：多半就是马上要添加它
     const r = rowsAll.find((x) => x.id === m.id);
@@ -752,7 +750,7 @@
     let ok = false;
     try {
       // 问句是标题、后果是下面的小字（对话框的两级）
-      ok = await uiConfirm(t('删除「{name}」？', { name }), { detail: t('已经添加到各处的模型会一并移除。'), danger: true, okLabel: t('删除') });
+      ok = await uiConfirm(t('删除「{name}」？', { name }), { detail: t('已添加到各处的模型将一并移除。'), danger: true, okLabel: t('删除') });
     } finally {
       if (g === gen) asking = false;
     }
@@ -777,8 +775,8 @@
   async function guardedClose() {
     if (closing || asking) return;
     let ask = '';
-    if (!sid && det && !saving) ask = t('还没有添加任何模型，放弃这个服务？');
-    else if (sid && connDirty) ask = t('有改动没保存，确定放弃？');
+    if (!sid && det && !saving) ask = t('尚未添加模型，放弃此服务？');
+    else if (sid && connDirty) ask = t('放弃未保存的更改？');
     if (ask) {
       const g = gen;
       asking = true;
@@ -1010,7 +1008,7 @@
       {#if sid && !svc}
         <div class="msg" role={missing || hub.err ? 'alert' : 'status'}>
           {#if missing}
-            <span>{t('没有这个模型服务')}</span>
+            <span>{t('未找到该模型服务')}</span>
             <button type="button" class="btn" onclick={leave}>{t('关闭')}</button>
           {:else if checked && !hub.loading && hub.err}
             <span class="bad">{tr(hub.err)}</span>
@@ -1050,7 +1048,7 @@
         <div class="models" in:fly={{ y: reduced() ? 0 : 12, duration: reduced() ? DUR.micro : DUR.base, delay: reduced() ? 0 : 40, easing: decel }}>
           {#if notes.length || connMoved}
             <div class="notes" role="status">
-              {#if connMoved}<p>{t('连接改了，建议重新识别')}</p>{/if}
+              {#if connMoved}<p>{t('连接设置已更改，建议重新识别')}</p>{/if}
               {#each notes as n, i (i)}<p>{n}</p>{/each}
             </div>
           {/if}

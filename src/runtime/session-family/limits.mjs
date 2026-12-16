@@ -68,8 +68,8 @@ export function spawnLimit(ctx, parentSid, { agent = 'claude', parentAgent = 'cl
     const r = spawnLimitPlain(ctx, parentSid, L.maxLive);
     if (r) return r;
   } else {
-    if (kids.length + launchingKids >= L.maxChildren) return { code: 'children', reason: `这个会话已经派生了 ${L.maxChildren} 个子会话，到上限了` };
-    if (liveFamilyTurns(ctx.key, ctx) >= L.maxLive) return { code: 'live', reason: `同时在跑的会话间任务已到上限（${L.maxLive} 个），等其中一个停下再试` };
+    if (kids.length + launchingKids >= L.maxChildren) return { code: 'children', reason: `此会话的子会话数已达上限（${L.maxChildren} 个）` };
+    if (liveFamilyTurns(ctx.key, ctx) >= L.maxLive) return { code: 'live', reason: `运行中的会话间任务已达上限（${L.maxLive} 个），请在其中一个结束后重试` };
   }
   const depth = Math.max(depthOf(ctx, parentSid), depthIn(parentDepth));   // parentDepth = 对方（harness）报来的发起会话层数
   if (L.maxDepth && depth + 1 > L.maxDepth) return { code: 'depth', reason: `派活最多 ${L.maxDepth} 层，你已经在第 ${depth} 层了，不能再往下派：这件事自己做，或者在汇报里写清楚、交回上一层去安排` };
@@ -82,14 +82,14 @@ function spawnLimitPlain(ctx, parentSid, maxLiveAll = globalCaps(ctx).maxLive) {
   // 项目对话：累计讨论串、同时在跑的讨论串、每天新开三道上限（runtime/project-mode.mjs，后两项在设置里）
   if (isProjectSession(ctx, parentSid)) {
     if (isPaused(ctx, parentSid)) return { code: 'children', reason: '这个项目已暂停，用户恢复之前不开新讨论串' };
-    if (kids.length + launchingKids >= PROJECT_MAX_THREADS) return { code: 'children', reason: `这个项目已经开了 ${PROJECT_MAX_THREADS} 条讨论串，到上限了；开一个新的项目对话接着做` };
-    if (dailyThreadsLeft(ctx) <= 0) return { code: 'children', reason: `今天新开的讨论串已到上限（${projectSettings(ctx).daily} 条，设置 › Claude › 项目对话里可以调）` };
+    if (kids.length + launchingKids >= PROJECT_MAX_THREADS) return { code: 'children', reason: `此项目的讨论串已达上限（${PROJECT_MAX_THREADS} 条），请新建项目对话继续` };
+    if (dailyThreadsLeft(ctx) <= 0) return { code: 'children', reason: `今日新建讨论串已达上限（${projectSettings(ctx).daily} 条），可在「设置 › Claude › 项目对话」中调整` };
     const { maxLive } = projectSettings(ctx);
-    if (kids.filter((c) => stateOf(ctx, c.id) === 'working').length + launchingKids >= maxLive) return { code: 'live', reason: `这个项目同时在跑的讨论串已到上限（${maxLive} 条），等其中一条停下再开` };
+    if (kids.filter((c) => stateOf(ctx, c.id) === 'working').length + launchingKids >= maxLive) return { code: 'live', reason: `此项目运行中的讨论串已达上限（${maxLive} 条），请在其中一条结束后重试` };
   } else {
     const maxChildren = globalCaps(ctx).maxChildren;
-    if (kids.length + launchingKids >= maxChildren) return { code: 'children', reason: `这个会话已经派生了 ${maxChildren} 个子会话，到上限了` };
+    if (kids.length + launchingKids >= maxChildren) return { code: 'children', reason: `此会话的子会话数已达上限（${maxChildren} 个）` };
   }
-  if (liveFamilyTurns(ctx.key, ctx) >= maxLiveAll) return { code: 'live', reason: `同时在跑的会话间任务已到上限（${maxLiveAll} 个），等其中一个停下再试` };
+  if (liveFamilyTurns(ctx.key, ctx) >= maxLiveAll) return { code: 'live', reason: `运行中的会话间任务已达上限（${maxLiveAll} 个），请在其中一个结束后重试` };
   return null;
 }

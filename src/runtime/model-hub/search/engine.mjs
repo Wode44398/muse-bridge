@@ -56,7 +56,7 @@ export function planSearchChain({ lang = 'zh', route = 'global', preferredKind =
     if (!s.enabled) { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: '已停用' }); continue; }
     if (s.health === 'hub_off') { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: '模型中心已停用原服务' }); continue; }
     if (s.health === 'hub_missing') { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: '原服务已删除' }); continue; }
-    if (s.health === 'no_key') { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: s.healthNote || '缺 Key' }); continue; }
+    if (s.health === 'no_key') { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: s.healthNote || '缺少 Key' }); continue; }
     if (s.health === 'tp_key') { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: 'Token Plan Key 不支持搜索' }); continue; }
     if (lang === 'zh' && s.lang === 'enOnly') { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: '仅限英文查询' }); continue; }
     if (lang === 'en' && s.lang === 'zhOnly') { skipped.push({ id: s.id, name: s.name, kind: s.kind, reason: '仅限中文查询' }); continue; }

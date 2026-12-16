@@ -178,7 +178,7 @@ export function applyEvent(m, ev) {
     case 'offer':
       m.offerQid = ev.qid || null; noteCollabEvent(ev);
       // 设置 › Claude › 通知 › 提问：「新会话 / 在这里做」也是在等你选——没在看时弹系统通知，按 qid 去重（重连重放不重复弹）
-      notifyKind('question', { body: tt('为“{title}”新建会话，还是就在这里处理？', { title: ev.title || tt('这项任务') }), watching: ui.screen === 'claude' && !document.hidden, tag: ev.qid });
+      notifyKind('question', { body: tt('为「{title}」新建会话，还是在当前会话中处理？', { title: ev.title || tt('此任务') }), watching: ui.screen === 'claude' && !document.hidden, tag: ev.qid });
       break;
     case 'offer_answer': if (m.offerQid === ev.qid) m.offerQid = null; noteCollabEvent(ev); break;
     case 'proposal': noteCollabEvent(ev); break;
@@ -283,7 +283,7 @@ export function applyEvent(m, ev) {
     case 'snap_closed': if (_onSnapClosed) { try { _onSnapClosed(ev.reason || ''); } catch {} } break;
     case 'error':
       m.status = 'error';
-      m.error = ev.message || ev.title || tt('出错了');
+      m.error = ev.message || ev.title || tt('发生错误');
       // 撞限额：官方同款限额卡（LimitCard）按 limit 排版；5 小时限额另带自动续跑状态
       if (ev.limit) m.limit = ev.limit;
       if ('resume' in ev) noteLimitResume(ev.sessionId || session.id, ev.resume || null);
@@ -292,7 +292,7 @@ export function applyEvent(m, ev) {
       break;
     // 号池智能路由开跑前换了号（只发给主机 admin）：轻提示一下，只在发起这轮的那台设备上弹。
     case 'account_switch':
-      if (m.__sentHere && ev.to) showToast(tt('已自动切到「{to}」（{reason}）', { to: ev.to, reason: tr(ev.reason || '') }));
+      if (m.__sentHere && ev.to) showToast(tt('已自动切换到「{to}」（{reason}）', { to: ev.to, reason: tr(ev.reason || '') }));
       break;
     case 'interrupted': settleTurn(m, 'stopped'); break;
     // —— 后台任务生命周期：挂在对应工具行（toolUseId）的 task 上；Agent/Task/Workflow/Bash 的

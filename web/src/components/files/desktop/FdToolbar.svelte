@@ -130,7 +130,7 @@
       {#if tier < 3}
         <button type="button" class="fd-btn" use:liquidPress={lp} use:tip={t('排序')} onclick={(e) => P.openDrop('sort', e.currentTarget, P.sortEntries())}>{@html ln('sort', 18)}</button>
       {/if}
-      <button type="button" class="fd-btn" use:liquidPress={lp} use:tip={t('新建 / 导入')} onclick={(e) => P.openDrop('add', e.currentTarget, P.addEntries(tier >= 3))}>{@html ln('plus', 18)}</button>
+      <button type="button" class="fd-btn" use:liquidPress={lp} use:tip={t('新建或导入')} onclick={(e) => P.openDrop('add', e.currentTarget, P.addEntries(tier >= 3))}>{@html ln('plus', 18)}</button>
     </div>
     {#if P.peekFits}
       <button type="button" class="fd-btn wg wg-32 wg-o" class:on={P.peekShown} data-flip="peek" aria-pressed={P.peekShown} use:lqPiece={'o'} use:liquidPress={lp} use:fdGlass use:tip={{ label: t('预览窗格'), kbd: 'Alt+P' }} onclick={P.togglePeek}>{@html ln('panelRight', 18)}</button>

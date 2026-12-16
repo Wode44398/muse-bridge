@@ -275,7 +275,7 @@ export const claudeDriver = {
       const id = randomUUID();
       try { req.onSession?.(id); } catch {}
       const r = await claudeStartFor(ctx, id, { text: req.text, cwd: req.cwd, project: req.project, model: req.model, effort: req.effort, family: req.family });
-      if (!r || !r.ok) return { ok: false, code: r?.code === 'project' ? 'project' : 'start', reason: r?.reason || '没能开跑' };
+      if (!r || !r.ok) return { ok: false, code: r?.code === 'project' ? 'project' : 'start', reason: r?.reason || '启动失败' };
       return { ok: true, id, title: req.title || '' };
     } catch (e) { return { ok: false, code: 'start', reason: String((e && e.message) || e) }; }
   },

@@ -100,7 +100,7 @@
     try {
       if (save && next && next !== title) await renameThread(session.id, next);
     } catch (e) {
-      dropToast(errText(e, t('改名没成功')));
+      dropToast(errText(e, t('重命名失败')));
     } finally { committing = false; }
   }
   function editKey(e) {

@@ -83,7 +83,7 @@
   const rateV = $derived(flowTps(rate, running));
   const spark = $derived(rateV > 0 ? sparkValues(rate, running) : []);
   const rateTip = $derived(!rate ? '' : running
-    ? t('全部 agent 合计输出速度（最近 12 秒）· 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' })
+    ? t('全部 agent 合计输出速度（近 12 秒）· 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' })
     : t('全部 agent 合计输出速度 · 全程平均 · 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' }));
   const STATUS_WORD = { completed: 'Completed', failed: 'Failed', stopped: 'Stopped' };
   const statusWord = $derived(running ? '' : (STATUS_WORD[status] || ''));

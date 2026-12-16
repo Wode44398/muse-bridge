@@ -82,16 +82,16 @@
   // 素材能力
   const roles = $derived(inputRoles(model));
   const canAttach = $derived(roles.length > 0);
-  const bad = $derived(draft.inputs.filter((x) => !roles.includes(x.role) || (x.role !== 'audio' && x.role !== 'video' && !imageRoles(model).includes(x.role))));
+  const bad = $derived(draft.inputs.filter((x) => !roles.includes(x.role) || (x.role !== 'audio' && x.role !== 'video' && x.role !== 'song' && !imageRoles(model).includes(x.role))));
   const pending = $derived(draft.inputs.some((x) => x.pending));
   // 提示词语言（模型卡 inputs.promptLang）：Lyria 2 只认英文，中文必然 400——在这里拦下
   let curText = $state('');
   const langs = $derived(promptLangs(model));
   const langBad = $derived(!!langs && hasText && !textFitsLangs(curText, langs));
-  const langHint = $derived(!langBad ? '' : langs.length === 1 && langs[0] === 'en' ? t('这个模型只认英文提示词') : t('这个模型只认这些语言的提示词：{langs}', { langs: langs.join(' / ') }));
+  const langHint = $derived(!langBad ? '' : langs.length === 1 && langs[0] === 'en' ? t('此模型仅支持英文提示词') : t('此模型仅支持以下语言的提示词：{langs}', { langs: langs.join(' / ') }));
   // 必填素材（卡上 inputs.images.required：只做图生视频的模型要先给首帧）：没给就不让发，底下写一句
   const needRole = $derived((model?.inputs?.images?.required || []).find((r) => !draft.inputs.some((x) => x.role === r)) || '');
-  const hint = $derived(err || (bad.length ? t('当前模型不接收{role}', { role: roleName(bad[0].role) }) : '') || langHint || (needRole ? t('这个模型要先给{role}', { role: roleName(needRole) }) : '') || (pending ? t('素材还在上传') : '') || studio.notice);
+  const hint = $derived(err || (bad.length ? t('当前模型不支持{role}', { role: roleName(bad[0].role) }) : '') || langHint || (needRole ? t('使用此模型需先添加{role}', { role: roleName(needRole) }) : '') || (pending ? t('正在上传素材…') : '') || studio.notice);
   const warn = $derived(!!err || !!bad.length || langBad);
   // 发送键：空着（要正文却没写）时不在；写了但发不了是淡的；发送中原地转
   const wants = $derived(hasText || !needText(draft));
@@ -321,7 +321,7 @@
   // —— 拖放：指针拖拽松在输入栏本体＝默认角色；HTML5（电脑版工作空间 / 系统文件）——
   function dockZone(node) {
     const opts = () => ({
-      key: 'studio-dock:' + page, effect: 'send', label: () => t('挂进输入框'),
+      key: 'studio-dock:' + page, effect: 'send', label: () => t('添加到输入框'),
       accept: (p) => active && !!slotDropFor(page, p, null),
       drop: (p) => slotDropFor(page, p, null)?.(),
     });
@@ -341,7 +341,7 @@
     if (desc) {
       const p = { type: 'ws-desc', ...desc };
       const go = slotDropFor(page, p, role);
-      if (go) await go(); else err = t('这一页用不上这类素材');
+      if (go) await go(); else err = t('此页面不支持该类素材');
       return;
     }
     for (const file of [...(e.dataTransfer?.files || [])]) {
@@ -377,7 +377,7 @@
         <button class="t-model" disabled={!model} aria-haspopup="dialog" aria-expanded={!!modelOpen}
           title={model ? tr(model.label || model.id) + (model.provider?.name ? ' · ' + tr(model.provider.name) : '') : ''} onclick={(e) => { modelOpen = modelOpen ? null : e.currentTarget; }}>
           {#if logo}<span class="t-lg" aria-hidden="true">{@html logo}</span>{/if}
-          <span class="t-nm">{model ? tr(model.label || model.id) : t('没有模型')}</span>
+          <span class="t-nm">{model ? tr(model.label || model.id) : t('暂无可用模型')}</span>
           <span class="t-chev" aria-hidden="true">{@html icon('down')}</span>
         </button>
         <span class="t-sp"></span>
@@ -394,11 +394,11 @@
         {#if hasParams}
           <button class="t-all" class:on={docked} aria-label={t('全部参数')} title={t('全部参数')} aria-haspopup={layout.expanded ? null : 'dialog'}
             aria-expanded={layout.expanded ? docked : !!allOpen} onclick={openAll}>
-            {@html icon('sliders')}{#if hiddenChanged && !docked}<span class="t-n" aria-label={t('已改 {n}', { n: hiddenChanged })}>{hiddenChanged}</span>{/if}
+            {@html icon('sliders')}{#if hiddenChanged && !docked}<span class="t-n" aria-label={t('已修改 {n} 项', { n: hiddenChanged })}>{hiddenChanged}</span>{/if}
           </button>
         {/if}
       </div>
-      <Composer bind:field bind:hasText send={sendState} {placeholder} sendLabel={pending ? t('素材还在上传') : sendLabel} {enterSends} {tall}
+      <Composer bind:field bind:hasText send={sendState} {placeholder} sendLabel={pending ? t('正在上传素材…') : sendLabel} {enterSends} {tall}
         onsend={gen} onhalt={() => bench.halt?.()} ontext={(s) => (curText = s)}>
         {#snippet atts()}
           {#if showAtts}
@@ -406,29 +406,29 @@
             <div class="cp-atts" data-hscroll>
               {#if focusImg}
                 {#key focusImg.id}
-                  <div class="cp-item" title={t('接着改：{p}', { p: focusImg.prompt || '' })} in:pop={{ from: 0.8 }}>
+                  <div class="cp-item" title={t('继续编辑：{p}', { p: focusImg.prompt || '' })} in:pop={{ from: 0.8 }}>
                     <div class="cp-att focus">
                       <Img src={mediaSrc(focusImg, 'thumb')} alt="" />
-                      <button class="cp-x" aria-label={t('不接着改，另起一张')} onclick={() => closeFocus()}>{@html icon('close')}</button>
+                      <button class="cp-x" aria-label={t('停止编辑，新建图片')} onclick={() => closeFocus()}>{@html icon('close')}</button>
                     </div>
-                    <span class="cp-cap">{t('接着改')}</span>
+                    <span class="cp-cap">{t('继续编辑')}</span>
                   </div>
                 {/key}
               {/if}
               {#if draft.parent && !draft.inputs.some((x) => x.fromAsset === draft.parent.id)}
-                <div class="cp-item" title={t('接着做：来自「{p}」', { p: draft.parent.prompt })}>
+                <div class="cp-item" title={t('基于「{p}」继续生成', { p: draft.parent.prompt })}>
                   <div class="cp-att lineage">
                     {#if draft.parent.thumb}<Img src={draft.parent.thumb} alt="" />{:else}<span class="cp-att-ic">{@html icon(draft.parent.kind === 'music' ? 'music' : 'voice')}</span>{/if}
                     <span class="cp-link" aria-hidden="true">{@html icon('link')}</span>
-                    <button class="cp-x" aria-label={t('不记血缘')} onclick={() => clearParent(page)}>{@html icon('close')}</button>
+                    <button class="cp-x" aria-label={t('取消关联来源')} onclick={() => clearParent(page)}>{@html icon('close')}</button>
                   </div>
-                  <span class="cp-cap">{t('接着做')}</span>
+                  <span class="cp-cap">{t('继续')}</span>
                 </div>
               {/if}
               {#each draft.inputs as x (x.id)}
                 <div class="cp-item" class:bad={bad.includes(x)} title={x.name ? roleName(x.role) + ' · ' + x.name : roleName(x.role)}>
                   <div class="cp-att" class:pending={x.pending} class:bad={bad.includes(x)} data-input={x.id} use:attIn={x}>
-                    {#if (x.kind === 'image' || x.kind === 'video') && x.url}<Img src={x.url} alt={x.name} />{:else}<span class="cp-att-ic">{@html icon(x.kind === 'video' ? 'video' : 'audio')}</span>{/if}
+                    {#if (x.kind === 'image' || x.kind === 'video') && x.url}<Img src={x.url} alt={x.name} />{:else}<span class="cp-att-ic">{@html icon(x.role === 'song' ? 'music' : x.kind === 'video' ? 'video' : 'audio')}</span>{/if}
                     {#if x.fromAsset}<span class="cp-link" aria-hidden="true">{@html icon('link')}</span>{/if}
                     <!-- 上传中：素材淡下去、底边一条走动的朱线 -->
                     {#if x.pending}<span class="cp-up" aria-hidden="true"><Measure tone="live" /></span>{/if}
@@ -451,7 +451,7 @@
           {#if maskChip}
             <span class="cp-mask" title={t('蒙版：{n} 笔', { n: maskChip.n })} in:pop={{ from: 0.8 }}>
               <span class="th" aria-hidden="true">{@html maskChip.thumb}</span><span class="k">{t('蒙版')}</span>
-              <button class="x" type="button" aria-label={t('清掉蒙版')} onclick={() => bench.clearMask?.()}>{@html icon('close')}</button>
+              <button class="x" type="button" aria-label={t('清除蒙版')} onclick={() => bench.clearMask?.()}>{@html icon('close')}</button>
             </span>
           {/if}
         {/snippet}

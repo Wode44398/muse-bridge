@@ -150,7 +150,7 @@ export function createDocRead(P) {
         const st0 = sc.scrollTop;   // 图片/公式晚到撑高了上文：过一会儿再对一次（用户已经动手就不管）
         setTimeout(() => { if (sc.isConnected && Math.abs(sc.scrollTop - st0) <= 2) findHeadEl(j.head)?.scrollIntoView({ block: 'start' }); }, 250);
       });
-    } else if (P.editor && !P.editor.scrollToHeading(j.head, { select: false })) P.showToast(t('找不到标题「{name}」', { name: j.head }));
+    } else if (P.editor && !P.editor.scrollToHeading(j.head, { select: false })) P.showToast(t('未找到标题「{name}」', { name: j.head }));
     return true;
   }
   // 标题匹配：先比原文（忽略大小写、首尾空白），再比 slug 口径（空白/下划线/连字符算同一个 -、去标点）——
@@ -169,7 +169,7 @@ export function createDocRead(P) {
   function scrollToHeading(txt, { instant = false } = {}) {
     const h = findHeadEl(txt);
     if (h) { h.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'start' }); return true; }
-    P.showToast(t('找不到标题「{name}」', { name: txt }));
+    P.showToast(t('未找到标题「{name}」', { name: txt }));
     return false;
   }
   async function resolveWiki(name, head = '') {
@@ -182,7 +182,7 @@ export function createDocRead(P) {
         // [[本篇#标题]]：就地跳，不再把同一篇压一层栈重载
         if (head && hit.path === P.cur.saveTarget?.rel) {
           if (P.mode === 'preview') scrollToHeading(head);
-          else if (!P.editor?.scrollToHeading(head)) P.showToast(t('找不到标题「{name}」', { name: head }));
+          else if (!P.editor?.scrollToHeading(head)) P.showToast(t('未找到标题「{name}」', { name: head }));
           return;
         }
         return openNote(hit.path, head);
@@ -193,7 +193,7 @@ export function createDocRead(P) {
     if (P.cur.saveTarget?.origin === 'local') return resolveLocalWiki(name, head);
     // 产物 md 没有全库索引：[[名字]] 按同目录的「名字.md」开
     if (!P.cur.saveTarget && artifactRef(P.cur)) return openRelNote(MD_EXT_RE.test(name) ? name : name + '.md', head);
-    P.showToast(P.links ? t('未找到笔记「{name}」', { name }) : t('链接索引加载中…'));
+    P.showToast(P.links ? t('未找到笔记「{name}」', { name }) : t('正在加载链接索引…'));
   }
   function resolveLocalWiki(name, head = '') {
     const dir = P.dirOf(P.cur.saveTarget.rel);
@@ -311,7 +311,7 @@ export function createDocRead(P) {
   function toggleTask(cb, was) {
     const all = [...mdEl.querySelectorAll('input.task-cb')], idx = all.indexOf(cb);
     const marks = taskMarks(P.content), m = marks[idx];
-    if (idx < 0 || marks.length !== all.length || !m || m.on !== was) { P.showToast(t('这一项没法在阅读态勾选，请到编辑态修改')); return; }
+    if (idx < 0 || marks.length !== all.length || !m || m.on !== was) { P.showToast(t('此项无法在「阅读」模式下勾选，请切换到「编辑」模式')); return; }
     P.content = P.content.slice(0, m.pos) + (m.on ? ' ' : 'x') + P.content.slice(m.pos + 1);
     P.save(true);
   }
@@ -375,13 +375,13 @@ export function createDocRead(P) {
     if (P.cur.saveTarget) { openNote(P.joinRel(P.dirOf(P.cur.saveTarget.rel), p), head); return; }
     const d = siblingDesc(P.cur, p);
     if (d) pushDoc(d, head);
-    else P.showToast(t('无法打开这个链接'));
+    else P.showToast(t('无法打开此链接'));
   }
   // 文本类（代码 / 日志 / CSV…）压进本查看器的栈（返回回到这篇）；其余（图 / PDF / 音视频 / 网页…）
   // 在统一查看器里压一层打开（openAttachDesc），返回落回这篇笔记的原位置
   function openRelFile(p) {
     const d = relDescOf(p);
-    if (!d) { P.showToast(t('无法打开这个链接')); return; }
+    if (!d) { P.showToast(t('无法打开此链接')); return; }
     const k = kindOf(d.name);
     if (k === 'text' || k === 'markdown' || /\.(csv|tsv)$/i.test(d.name)) pushDoc(d);
     else P.openAttachDesc(d);

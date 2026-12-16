@@ -167,7 +167,7 @@ export function pinProject(file, ctx, { id = '', path: targetPath = '', pinned =
   const pid = String(id || '').trim();
   const rawPath = String(targetPath || '').trim();
   if (!pid && !rawPath) {
-    throw Object.assign(new Error('缺少项目 id 或路径'), { status: 400 });
+    throw Object.assign(new Error('缺少工作空间 ID 或路径'), { status: 400 });
   }
   const store = readStore(file);
   const targetKey = rawPath ? normFold(rawPath) : '';
@@ -209,7 +209,7 @@ export function renameProject(file, ctx, { id = '', path: targetPath = '', name 
   const pid = String(id || '').trim();
   const rawPath = String(targetPath || '').trim();
   if (!pid && !rawPath) {
-    throw Object.assign(new Error('缺少项目 id 或路径'), { status: 400 });
+    throw Object.assign(new Error('缺少工作空间 ID 或路径'), { status: 400 });
   }
   let store = readStore(file);
   const targetKey = rawPath ? normFold(rawPath) : '';
@@ -234,7 +234,7 @@ export function deleteProject(file, _ctx, { id = '', path: targetPath = '' } = {
   const pid = String(id || '').trim();
   const rawPath = String(targetPath || '').trim();
   if (!pid && !rawPath) {
-    throw Object.assign(new Error('缺少项目 id 或路径'), { status: 400 });
+    throw Object.assign(new Error('缺少工作空间 ID 或路径'), { status: 400 });
   }
   const store = readStore(file);
   const targetKey = rawPath ? normFold(rawPath) : '';

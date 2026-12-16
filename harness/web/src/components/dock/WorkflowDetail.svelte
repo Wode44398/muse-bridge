@@ -83,7 +83,7 @@
 
 <TaskLine
   {glyph}
-  glyphLabel={stalled ? t("久无动静") : STATUS_LABEL[status]}
+  glyphLabel={stalled ? t("已停滞") : STATUS_LABEL[status]}
   {title}
   {running}
   time={timeText}
@@ -159,7 +159,7 @@
                 {#if po}
                   <div class="ph-more" in:collapse out:collapse>
                     {#if !p.agents.length}
-                      <p class="ag-empty">{running ? t("这个阶段还没有 agent 启动") : t("这个阶段没有运行 agent")}</p>
+                      <p class="ag-empty">{running ? t("此阶段尚无 agent 启动") : t("此阶段未运行 agent")}</p>
                     {:else}
                       <div class="grid" role="table" aria-label={p.title || t("未分组")}>
                         <div class="gr head" role="row">

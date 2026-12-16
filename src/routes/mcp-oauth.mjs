@@ -72,7 +72,7 @@ function settled(key, ctx = null) {
 }
 
 // —— 自备 OAuth 应用 ——
-const NEEDS_APP = '这个连接器的授权服务器不支持动态注册客户端，要先给它配置 OAuth 应用（设置 › 扩展 › 连接器 › 这个连接器），配置要服主来做';
+const NEEDS_APP = '此连接器的授权服务器不支持动态客户端注册，需由服务器管理员先在「设置 › 扩展 › 连接器」中为其配置 OAuth 应用。';
 const DCR_ERR = /动态注册|dynamic client registration/i;
 
 // 授权服务器不开放动态注册 → 走自备应用：{ d, app, appError }。null = 照旧交给 CLI（不要 OAuth、支持动态注册、探不到）
@@ -113,7 +113,7 @@ async function annotateApps(statuses, list) {
 
 function page(res, code, ok, text, sub, lang) {
   const zh = lang !== 'en';
-  const title = ok ? (zh ? '授权成功' : 'Connected') : (zh ? '授权没有完成' : 'Authorization failed');
+  const title = ok ? (zh ? '授权成功' : 'Connected') : (zh ? '授权未完成' : 'Authorization incomplete');
   const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   res.writeHead(code, {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
@@ -140,7 +140,7 @@ export function registerMcpOAuthRoutes(router, { identify }) {
       if (ctx.kind !== 'admin') { json(res, 403, { error: '扩展管理仅对管理员开放' }); return; }
       const c = connectorForAuth(b.connector);
       if (!c) { json(res, 404, { error: '连接器不存在' }); return; }
-      if (c.config.type === 'stdio') { json(res, 400, { error: '本地连接器不需要授权' }); return; }
+      if (c.config.type === 'stdio') { json(res, 400, { error: '本地连接器无需授权' }); return; }
       const r = await appRoute(c.config);
       if (r) {
         if (!r.app) { json(res, 409, { error: r.appError || NEEDS_APP, code: 'needs_app' }); return; }
@@ -191,7 +191,7 @@ export function registerMcpOAuthRoutes(router, { identify }) {
     const ctx = requireCtx(identify, req, res); if (!ctx) return;
     const b = await body(req, res); if (!b) return;
     const f = flowFor(ctx.key, b.flow);
-    if (!f) { json(res, 404, { error: '这次授权已经结束或过期，请重新点「授权」' }); return; }
+    if (!f) { json(res, 404, { error: '本次授权已结束或已过期，请重新点击「授权」' }); return; }
     const r = await submitMcpCallback(f, b.url);
     if (!r.ok) { json(res, r.status || 400, { error: r.error, flow: flowView(f) }); return; }
     json(res, 200, r.flow);
@@ -253,7 +253,7 @@ export function registerMcpOAuthRoutes(router, { identify }) {
     if (ctx.kind !== 'admin') { json(res, 403, { error: '扩展管理仅对管理员开放' }); return; }
     const c = connectorForAuth(url.searchParams.get('connector'));
     if (!c) { json(res, 404, { error: '连接器不存在' }); return; }
-    if (c.config.type === 'stdio') { json(res, 400, { error: '本地连接器不需要授权' }); return; }
+    if (c.config.type === 'stdio') { json(res, 400, { error: '本地连接器无需授权' }); return; }
     let d;
     try { d = await discoverAuth(c.config.url, { force: url.searchParams.get('refresh') === '1' }); }
     catch (e) { json(res, 502, { error: String((e && e.message) || e) }); return; }
@@ -279,7 +279,7 @@ export function registerMcpOAuthRoutes(router, { identify }) {
     if (!c || c.config.type === 'stdio') { json(res, 404, { error: '连接器不存在' }); return; }
     let d;
     try { d = await discoverAuth(c.config.url); } catch (e) { json(res, 502, { error: String((e && e.message) || e) }); return; }
-    if (!d.oauth) { json(res, 400, { error: '这个连接器不用 OAuth 登录' }); return; }
+    if (!d.oauth) { json(res, 400, { error: '此连接器不使用 OAuth 登录' }); return; }
     try {
       const app = saveApp(d.issuer, { clientId: b.clientId, clientSecret: b.clientSecret, redirectUri: b.redirectUri });
       forgetConnectorStatus(ctx.key);

@@ -45,12 +45,12 @@ async function upstreamJson(token, file) {
 function pluginDir(kernel, id) {
   const p = kernel.get(id);
   if (!p) throw new PluginError(404, '没有插件「' + id + '」');
-  if (p.source !== 'installed' && p.source !== 'local') throw new PluginError(409, '只有自己装的或本机开发目录里的插件能发布到社区');
+  if (p.source !== 'installed' && p.source !== 'local') throw new PluginError(409, '仅自行安装或本机开发目录中的插件可发布到社区');
   const src = kernel.readState().sources?.[id];
-  if (src?.market === 'official') throw new PluginError(409, '这是官方市场的插件，不用再发布');
+  if (src?.market === 'official') throw new PluginError(409, '此插件来自官方市场，无需发布');
   // 社区里装来的那份归属是原作者的；作者发新版请从自己的开发目录或自己上传的包发
   if (src?.market === 'community') throw new PluginError(409, '这是从社区市场装来的插件：发新版请用你自己的开发目录');
-  if (!p.dir || !existsSync(p.dir)) throw new PluginError(404, '找不到插件目录');
+  if (!p.dir || !existsSync(p.dir)) throw new PluginError(404, '未找到插件目录');
   return p;
 }
 
@@ -73,8 +73,8 @@ export async function precheck(kernel, id, { notes = '', nameEn = '', descriptio
       ]);
       ledger = ledger || {}; moderation = moderation || {};
       upstream = true;
-    } catch (e) { warnings.push({ code: 'no-ledger', message: '没拿到市场仓库的台账（' + String(e?.message || e).slice(0, 80) + '）：插件名归属与版本号要等提交后由自动检查判断' }); }
-  } else warnings.push({ code: 'no-login', message: '还没登录 GitHub：插件名归属与版本号要等提交后由自动检查判断' });
+    } catch (e) { warnings.push({ code: 'no-ledger', message: '无法获取市场仓库的台账（' + String(e?.message || e).slice(0, 80) + '），插件名归属与版本号将在提交后由自动检查确认' }); }
+  } else warnings.push({ code: 'no-login', message: '尚未登录 GitHub，插件名归属与版本号将在提交后由自动检查确认' });
   const manifestVersion = (() => { try { return JSON.parse(readFileSync(path.join(p.dir, 'bridge-plugin.json'), 'utf8').replace(/^﻿/, '')).version || ''; } catch { return ''; } })();
   const market = composeMarket({ upstream: upMarket, local: readLocalMarket(p.dir), version: manifestVersion, notes, nameEn, descriptionEn });
   const officialIds = (official.cached()?.index.plugins || []).map((e) => e.id);
@@ -95,7 +95,7 @@ async function waitForRepo(token, full) {
     catch (e) { if (!(e instanceof GithubError) || (e.status !== 404 && e.status !== 409)) throw e; }
     await new Promise((r) => setTimeout(r, 1500));
   }
-  throw new PluginError(504, 'GitHub 上的 fork 一直没准备好，过一会儿再试');
+  throw new PluginError(504, 'GitHub 上的 fork 尚未就绪，请稍后重试');
 }
 
 // 上游 community/<id>/ 下现有的文件（删掉这一版不再有的）
@@ -128,8 +128,8 @@ function prBody({ name, id, version, kind, capLabels, notes, login }) {
 
 export async function publishToCommunity(kernel, id, { notes = '', nameEn = '', descriptionEn = '' } = {}) {
   const pre = await precheck(kernel, id, { notes, nameEn, descriptionEn });
-  if (!pre.acct) throw new PluginError(401, '还没登录 GitHub：发布到社区要用你自己的 GitHub 账号');
-  if (!pre.report.ok) { const e = new PluginError(400, '预检没通过：' + pre.report.errors.map((x) => x.message).slice(0, 3).join('；')); e.report = pre.report; throw e; }
+  if (!pre.acct) throw new PluginError(401, '尚未登录 GitHub，发布到社区需使用你自己的 GitHub 账号');
+  if (!pre.report.ok) { const e = new PluginError(400, '预检未通过：' + pre.report.errors.map((x) => x.message).slice(0, 3).join('；')); e.report = pre.report; throw e; }
   const { token, login } = pre.acct;
   const version = pre.report.version;
   const [upOwner] = COMMUNITY_REPO.split('/');

@@ -28,7 +28,7 @@
     <button class="pl-hd" onclick={toggle} aria-expanded={open}>
       <Icon name="plan" class="mi-ico" />
       <b>{t('计划')}</b>
-      {#if allDone}<span class="pp">{t('{n} 步都完成了', { n: steps.length })}</span>{:else}<span class="pp roll" use:rolled={stepText}></span>{/if}
+      {#if allDone}<span class="pp">{t('{n} 步全部完成', { n: steps.length })}</span>{:else}<span class="pp roll" use:rolled={stepText}></span>{/if}
       <span class="segs" aria-hidden="true">{#each steps as s, i}<i class:on={/^complete/i.test(s.status)} class:cur={i === cur && live}></i>{/each}</span>
       <span class="grow"></span>
       <Icon name="chev" class="pl-chev" />

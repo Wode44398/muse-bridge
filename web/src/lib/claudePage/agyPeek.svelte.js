@@ -138,7 +138,7 @@ export async function sendAgyPeek(rawText) {
       const res = await api.post('/api/chat', { agent: 'agy', message: text, sessionId: sid, client: 'web', steer: true });
       if (my !== seq) return true;
       agyPeek.turns.push({ role: 'user', text, mine: true });
-      if (res?.queued) showToast(t('这一轮正在收尾，这句排在后面，收尾后发出'));
+      if (res?.queued) showToast(t('本轮即将完成，消息已排队，将在完成后发出'));
       else if (res?.started && !handle) attach(my);
       return true;
     }
@@ -152,14 +152,14 @@ export async function sendAgyPeek(rawText) {
         if (my !== seq) return;
         handle = null;
         agyPeek.live = false;
-        showToast(errText(e) || t('没能送达，再发一次试试'), 'err');
+        showToast(errText(e) || t('消息送达失败，请重试'), 'err');
         reloadSoon(0);
       },
       onEnded: () => { if (my === seq) { handle = null; agyPeek.live = false; reloadSoon(0); } },
     }, { scope: 'agy' });
     return true;
   } catch (e) {
-    if (my === seq) showToast(errText(e) || t('没能送达，再发一次试试'), 'err');
+    if (my === seq) showToast(errText(e) || t('消息送达失败，请重试'), 'err');
     return false;
   } finally {
     if (my === seq) agyPeek.sending = false;

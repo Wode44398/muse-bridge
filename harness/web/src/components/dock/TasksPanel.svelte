@@ -164,7 +164,7 @@
   <div class="scroll list" class:away={!!av} bind:this={listEl}>
     {#if !nRunning && !nFinished}
       <div class="empty">
-        <Empty icon="tasks" title={tasks.length || jobList.length ? t("已完成的任务都清除了") : t("子 agent、工作流与后台命令的进度会显示在这里")} />
+        <Empty icon="tasks" title={tasks.length || jobList.length ? t("已完成的任务已全部清除") : t("子 agent、工作流与后台命令的进度将显示在此处")} />
       </div>
     {:else}
       {#if nRunning}

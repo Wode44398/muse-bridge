@@ -128,10 +128,10 @@ export function normalizeBaseUrl(v) {
   const s = String(v || '').trim().replace(/\/+$/, '');
   if (!s) throw bad('接口地址不能为空');
   let u;
-  try { u = new URL(s); } catch { throw bad('接口地址不是合法网址'); }
+  try { u = new URL(s); } catch { throw bad('接口地址无效'); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('接口地址只支持 http / https');
-  if (u.username || u.password) throw bad('接口地址里别带账号密码，API Key 单独填');
-  if (u.search || u.hash) throw bad('接口地址里别带 ? 参数或 #');
+  if (u.username || u.password) throw bad('接口地址中请勿包含用户名和密码，API Key 请单独填写');
+  if (u.search || u.hash) throw bad('接口地址中请勿包含 ? 参数或 #');
   return s;
 }
 
@@ -141,7 +141,7 @@ export function parseExtraBody(text) {
   if (!s) return { text: '', obj: null };
   if (s.length > 8000) throw bad('额外请求体太长（上限 8000 字符）');
   let o;
-  try { o = JSON.parse(s); } catch (e) { throw bad('额外请求体不是合法 JSON：' + ((e && e.message) || '')); }
+  try { o = JSON.parse(s); } catch (e) { throw bad('额外请求体不是有效的 JSON：' + ((e && e.message) || '')); }
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw bad('额外请求体要是 JSON 对象（{…}）');
   return { text: s, obj: o };
 }
@@ -195,8 +195,8 @@ export function normalizeTiers(list) {
   const seen = new Set();
   for (const t of list.slice(0, MAX_TIERS)) {
     const id = String(t?.id ?? '').trim().toLowerCase();
-    if (!TIER_ID_RE.test(id)) throw bad(`档位 ID「${id.slice(0, 30)}」不合法（小写字母数字与 _ -，最长 24）`);
-    if (seen.has(id)) throw bad(`档位「${id}」重复了`);
+    if (!TIER_ID_RE.test(id)) throw bad(`档位 ID「${id.slice(0, 30)}」无效：仅限小写字母、数字、_ 和 -，最多 24 个字符`);
+    if (seen.has(id)) throw bad(`档位「${id}」重复`);
     seen.add(id);
     out.push({ id, name: str(t.name, 24) || id, value: tierValue(t.value, `档位「${id}」`) });
   }
@@ -205,7 +205,7 @@ export function normalizeTiers(list) {
 function normalizeField(v) {
   const s = String(v ?? '').trim();
   if (!s) return '';
-  if (!FIELD_RE.test(s) || s.split('.').some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) throw bad(`写入字段「${s.slice(0, 60)}」不合法（点分路径，如 reasoning_effort、output_config.effort）`);
+  if (!FIELD_RE.test(s) || s.split('.').some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) throw bad(`写入字段「${s.slice(0, 60)}」无效：需为点分路径，例如 reasoning_effort、output_config.effort`);
   return s;
 }
 function normalizeSource(s) {
@@ -248,7 +248,7 @@ function migrateLegacy(m, id, protocol) {
 
 function normalizeModel(m, i, protocol) {
   const id = String(m?.id ?? '').trim();
-  if (!MODEL_ID_RE.test(id)) throw bad(`第 ${i + 1} 个模型的 ID 不合法（字母数字与 . _ - / : @ +，最长 200）`);
+  if (!MODEL_ID_RE.test(id)) throw bad(`第 ${i + 1} 个模型的 ID 无效（仅可包含字母、数字及 . _ - / : @ +，最长 200 个字符）`);
   const kindGiven = oneOf(m.kind, MODEL_KINDS, '');
   const kind = kindGiven || guessKind(id);
   let caps;
@@ -306,7 +306,7 @@ export function normalizeProvider(input, prev = null) {
   const protocol = oneOf(p.protocol, PROTOCOLS, 'anthropic');
   const models = (Array.isArray(p.models) ? p.models : []).slice(0, 300).map((m, i) => normalizeModel(m, i, protocol));
   const ids = new Set();
-  for (const m of models) { if (ids.has(m.id)) throw bad(`模型「${m.id}」重复了`); ids.add(m.id); }
+  for (const m of models) { if (ids.has(m.id)) throw bad(`模型「${m.id}」重复`); ids.add(m.id); }
   // 默认模型（测试连接默认用它、排在本服务分组第一位）只认启用的对话模型——老配置里落在 asr 上的就地改正
   const chatIds = models.filter((m) => m.enabled && m.kind === 'chat').map((m) => m.id);
   const pickChat = (v) => (v && chatIds.includes(v) ? v : '');
@@ -524,7 +524,7 @@ export function createProvider(input, owner, opts = {}) {
   while (!id || taken.has(id)) id = 'p-' + randomBytes(4).toString('hex');
   const p = { ...normalizeProvider({ ...input, id, ...(isMemberOwner(owner) ? { shared: false } : {}) }), owner };
   const key = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
-  if (key.length > 4000) throw bad('API Key 太长');
+  if (key.length > 4000) throw bad('API Key 过长');
   if (key) setKey(id, key, owner);
   d.providers.push(p);
   save(owner); changed(owner);
@@ -535,12 +535,12 @@ export function updateProvider(id, patch, owner) {
   owner = ownerOf(owner);
   const d = load(owner);
   const i = d.providers.findIndex((p) => p.id === id);
-  if (i < 0) throw Object.assign(new Error('没有这个模型服务'), { status: 404 });
+  if (i < 0) throw Object.assign(new Error('未找到该模型服务'), { status: 404 });
   const next = { ...normalizeProvider({ ...patch, id, ...(isMemberOwner(owner) ? { shared: false } : {}) }, d.providers[i]), owner };
   // apiKey：字符串 = 换新；空串 = 清掉；不传 = 不动
   if (typeof patch?.apiKey === 'string') {
     const key = patch.apiKey.trim();
-    if (key.length > 4000) throw bad('API Key 太长');
+    if (key.length > 4000) throw bad('API Key 过长');
     setKey(id, key, owner);
   }
   d.providers[i] = next;

@@ -271,8 +271,8 @@ export function fmtWhen(ms) {
 export const grantTitle = (g) => g.clientHost || g.clientName || g.clientId || '—';
 /** 授权档：关了「允许完全访问」时，主机看到的完全访问授权注明现在按 bridge 操作算 */
 export function scopeLabel(g) {
-  if (g.scope !== 'full') return t('bridge 操作');
-  if (connector.canManage && connector.settings.allowFull === false) return t('完全访问（现按 bridge 操作）');
+  if (g.scope !== 'full') return t('Bridge 操作');
+  if (connector.canManage && connector.settings.allowFull === false) return t('完全访问（当前仅限 Bridge 操作）');
   return t('完全访问');
 }
 /** 主机看别人的授权时注明是哪个账号的 */
@@ -280,25 +280,25 @@ export const ownerLabel = (g) => (connector.canManage && g.owner && g.owner !== 
 /** 授权行的副标题：档位 · 最近使用 · （主机看别人的）账号 */
 export const grantMeta = (g) => [
   scopeLabel(g),
-  g.lastUsedAt ? t('最近使用 {when}', { when: relTime(g.lastUsedAt) }) : t('还没用过'),
+  g.lastUsedAt ? t('最近使用 {when}', { when: relTime(g.lastUsedAt) }) : t('从未使用'),
   ownerLabel(g),
 ].filter(Boolean).join(' · ');
 /** 手动登记客户端的副标题：跳回地址（还没固定的写明）· 密钥 · 授权数 */
 export function clientMeta(c) {
   const host = (() => { const u = c.redirectUris?.[0]; if (!u) return ''; try { const x = new URL(u); return x.host || x.protocol; } catch { return u; } })();
   return [
-    host ? t('跳回 {host}', { host }) : t('首次授权时固定跳回地址'),
-    c.hasSecret ? t('带密钥') : '',
-    c.grants ? t('{n} 条授权', { n: c.grants }) : t('尚无授权'),
+    host ? t('返回至 {host}', { host }) : t('首次授权时固定返回地址'),
+    c.hasSecret ? t('含密钥') : '',
+    c.grants ? t('{n} 条授权', { n: c.grants }) : t('暂无授权'),
     ownerLabel(c),
   ].filter(Boolean).join(' · ');
 }
-export const windowLabel = (w) => t('{key} 免批至 {time}', { key: w.key, time: fmtClock(w.until) });
+export const windowLabel = (w) => t('{key} 免确认至 {time}', { key: w.key, time: fmtClock(w.until) });
 
-export const RESULT_LABEL = () => ({ ok: t('完成'), error: t('出错'), denied: t('已拒绝'), expired: t('超时'), cancelled: t('已取消') });
+export const RESULT_LABEL = () => ({ ok: t('完成'), error: t('失败'), denied: t('已拒绝'), expired: t('超时'), cancelled: t('已取消') });
 export const confirmChoices = () => [
-  { value: 'bridge', label: t('在 bridge 里批准') },
-  { value: 'client', label: t('只在客户端确认') },
+  { value: 'bridge', label: t('在 Bridge 中批准') },
+  { value: 'client', label: t('仅在客户端确认') },
   { value: 'none', label: t('完全放行') },
 ];
 export const windowChoices = () => (connector.choices.windowMin || [0, 10, 30, 120]).map((n) => ({ value: n, label: n ? t('{n} 分钟', { n }) : t('不提供') }));
@@ -311,6 +311,6 @@ export function deviceChoices() {
     out.push({ value: d.id, label: `${d.name || d.id} · ${bits.join(' · ')}`, name: d.name || d.id, online: !!d.online });
   }
   const cur = connector.settings.defaultDevice;
-  if (cur && !out.some((o) => o.value === cur)) out.push({ value: cur, label: t('已不在的设备') });
+  if (cur && !out.some((o) => o.value === cur)) out.push({ value: cur, label: t('已移除的设备') });
   return out;
 }

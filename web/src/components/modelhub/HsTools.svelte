@@ -60,7 +60,7 @@
   <span class="sp"></span>
   {#if when}<span class="when">{t('上次识别 {when}', { when })}</span>{/if}
   <button type="button" class="tbtn" class:hot={nudge && !detecting} disabled={detecting || !canDetect} onclick={() => ondetect?.()}>
-    {#if detecting}<span class="spin" aria-hidden="true"></span>{t('识别中')}{:else}{t('重新识别')}{/if}
+    {#if detecting}<span class="spin" aria-hidden="true"></span>{t('正在识别…')}{:else}{t('重新识别')}{/if}
   </button>
 </div>
 

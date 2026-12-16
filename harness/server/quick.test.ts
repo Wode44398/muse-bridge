@@ -183,7 +183,7 @@ test("存为工作空间：桶原地登记成项目、不再算快照，快照�
 
   const a = quickProject()!;
   // 前端手里的快照已经过期（别的设备换过）→ 拒绝，不把另一只桶存走
-  assert.throws(() => currentQuickForSave(path.join(root, "buckets", "stale")), /换过/);
+  assert.throws(() => currentQuickForSave(path.join(root, "buckets", "stale")), /快照已更新/);
 
   const cur = currentQuickForSave(a.path);
   assert.equal(cur.seq, 1);

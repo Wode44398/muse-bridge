@@ -134,7 +134,7 @@ export function scheduleAutoRetry(m, mode) {
       revokeMessageBlobUrls([m]);   // 只清助手气泡；用户附件对象随重发的新气泡沿用，不能吊销
       reallySend(text, atts);
     } else {
-      reallySend(tt('刚才的账号额度用尽，已自动换号。请从中断的地方继续。'), []);
+      reallySend(tt('上一个账号的额度已用尽，已自动切换账号。请从中断的地方继续。'), []);
     }
     const nu = chat.messages[chat.messages.length - 2];
     if (nu && nu.role === 'user') nu.__autoRetries = n;
@@ -176,7 +176,7 @@ function finishTurn(m) {
     m.__notified = true;
     const errored = m.status === 'error';
     const ft = m.segments && m.segments.find((s) => s.kind === 'text' && s.md.trim());
-    agentEnd('Claude', errored ? tt('出错：{error}', { error: tr(m.error || '') }) : (ft ? ft.md : ''), { error: errored, watching: ui.screen === 'claude' && !document.hidden });
+    agentEnd('Claude', errored ? tt('发生错误：{error}', { error: tr(m.error || '') }) : (ft ? ft.md : ''), { error: errored, watching: ui.screen === 'claude' && !document.hidden });
   }
   rememberSession(session.id);
   dropPendingNew(pendingNew.mine);   // 这一轮收了（含没拿到 id 就报错的）：占位不留
@@ -211,7 +211,7 @@ function errText(e) {
   if (e && e.status === 401) return tt('需要登录');
   const msg = (e && e.message) || String(e || '');
   if (/reconnect|network|fetch/i.test(msg)) return tt('连接中断，请重试');
-  return msg || tt('出错了');
+  return msg || tt('发生错误');
 }
 
 // attach 帧说的那一轮，是不是屏上这条流式气泡所属的那一轮？
@@ -539,7 +539,7 @@ function noteFailing() {
     const m = cur();
     if (m && m.role === 'assistant' && m.status === 'streaming') {
       m.status = 'error';
-      m.error = tt('连接超时；任务可能仍在后台运行，网络恢复后会自动补全');
+      m.error = tt('连接超时。任务可能仍在后台运行，网络恢复后将自动加载剩余内容。');
     }
     settleView(session.id);
     return;
@@ -785,7 +785,7 @@ export function send(text, attachments) {
     chat.messages.push({ role: 'user', text: t, attachments: sentAttachments(atts) });
     const me = newAssistant();
     me.status = 'error';
-    me.error = hostIsServer() ? tt('离线：连不上服务器，无法发送（恢复网络后会自动重连，届时重试即可）') : tt('离线：连不上电脑，无法发送（恢复网络后会自动重连，届时重试即可）');
+    me.error = hostIsServer() ? tt('离线：无法连接服务器，消息未发送。网络恢复后将自动重新连接，届时请重试。') : tt('离线：无法连接电脑，消息未发送。网络恢复后将自动重新连接，届时请重试。');
     if (attachments === undefined) compose.attachments = [];   // 与正常发送一致：消费掉 composer 暂存
     return;
   }
@@ -940,7 +940,7 @@ async function openChatStream(params, m) {
     if (res.status === 409) {
       let msg = '';
       try { msg = (await res.json())?.error || ''; } catch {}
-      m.status = 'error'; m.error = msg || tt('这个会话正在别处打开，请先关掉再续聊');
+      m.status = 'error'; m.error = msg || tt('此会话已在其他位置打开，请先关闭后再继续对话');
       finishTurn(m);
       return;
     }
@@ -1194,7 +1194,7 @@ export function onBusEvent(ev) {
       return;
     case 'restart_resume':
       // 服务意外重启后自动继续（src/runtime/restart-resume.mjs）发出了：新一轮的 run.start 会把直播挂上，这里只交代一声为什么
-      if (ev.fired && ev.sessionId && ev.sessionId === session.id) showToast(tt('服务刚才意外重启，正在继续会话'));
+      if (ev.fired && ev.sessionId && ev.sessionId === session.id) showToast(tt('服务意外重启，正在继续会话'));
       return;
   }
 }
@@ -1242,16 +1242,16 @@ function sendWhenIdle(t, atts) {
       if (t && !composerHasDraft()) prefillComposer(t);   // 用户这几秒里又写了新草稿就不冲掉它
       for (const a of atts) if (!compose.attachments.some((x) => x.path === a.path)) compose.attachments.push(a);
     }
-    queueState.error = msg || tt('插话没发出去，请重试');
+    queueState.error = msg || tt('插话发送失败，请重试');
     showToast(queueState.error);
   };
   const tick = async () => {
-    if (session.id !== sid) { giveBack(tt('会话已切换，这条插话没发出去')); return; }
+    if (session.id !== sid) { giveBack(tt('会话已切换，该插话未发送')); return; }
     if (!session.busy || bgHoldNow()) { send(t, atts); return; }
     if (++tries <= 20) { setTimeout(tick, 300); return; }
     let r;
     try { r = await postChatJSON(steerParams(t, atts, 'next')); } catch { r = { status: 0 }; }
-    if (session.id !== sid) { if (!(r.status === 200 && r.body?.steered)) giveBack(tt('会话已切换，这条插话没发出去')); return; }
+    if (session.id !== sid) { if (!(r.status === 200 && r.body?.steered)) giveBack(tt('会话已切换，该插话未发送')); return; }
     if (r.status === 200 && r.body?.steered) { steerWhileWaiting(sid); return; }
     if (r.status === 409 && r.body?.code === 'not_running') {
       if (!session.busy || bgHoldNow()) send(t, atts);
@@ -1275,7 +1275,7 @@ export async function steer(text, attachments) {
   if (r.status === 200 && r.body?.steered) { steerWhileWaiting(session.id); return true; }   // 卡在审批上：提示批完才读到
   if (r.status === 409 && r.body?.code === 'not_running') { sendWhenIdle(t, atts); return true; }
   if (attachments === undefined) compose.attachments = atts;   // 没发出去：附件放回输入框
-  queueState.error = r.body?.error || tt('插话没发出去，请重试');
+  queueState.error = r.body?.error || tt('插话发送失败，请重试');
   return false;
 }
 
@@ -1296,7 +1296,7 @@ export async function forceSteer(uuid) {
     // 抽回期间切走了会话：这条已经不在原会话那一轮里，原样放回输入栏，不往别的会话里发
     if (t && !composerHasDraft()) prefillComposer(t);
     for (const a of atts) if (!compose.attachments.some((x) => x.path === a.path)) compose.attachments.push(a);
-    queueState.error = tt('会话已切换，这条插话没发出去');
+    queueState.error = tt('会话已切换，该插话未发送');
     return false;
   }
   if (!t && !atts.length) return false;

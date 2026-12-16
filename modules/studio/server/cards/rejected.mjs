@@ -44,7 +44,7 @@ export function detectRejected(card, sent = {}, err) {
 }
 
 /** 写进任务报错的头一行（前端 errBrief 认这个开头，后面跟上游原话当详情） */
-export const rejectedLine = (r) => `这个服务不收「${r.label}：${r.optionLabel}」`;
+export const rejectedLine = (r) => `此服务不支持「${r.label}：${r.optionLabel}」`;
 
 /** 目录用：把拒收过的选项标上 rejected（rej = { <参数键>: [取值…] }） */
 export function markRejected(params, rej) {

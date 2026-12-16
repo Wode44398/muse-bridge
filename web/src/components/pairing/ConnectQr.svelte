@@ -54,7 +54,7 @@
       <span class="ov ok"><svg viewBox="0 0 48 48" width="40" height="40"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15 24l6 6 12-12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     {:else if st.status !== 'pending'}
       <button class="ov tap" onclick={() => ctl.refresh()}>
-        <b>{st.status === 'error' ? t('出错了') : st.status === 'revoked' ? t('已撤销') : t('二维码已过期')}</b>
+        <b>{st.status === 'error' ? t('发生错误') : st.status === 'revoked' ? t('已撤销') : t('二维码已过期')}</b>
         <small>{t('点击刷新')}</small>
       </button>
     {/if}
@@ -65,19 +65,19 @@
       <div class="title">{t('已连接：{device}', { device: tr(st.info?.device) || t('未知设备') })}</div>
       <div class="sub">{asText}{st.info?.ip ? ' · ' + st.info.ip : ''}</div>
       <div class="acts">
-        <button class="btn" onclick={() => ctl.refresh()}>{t('再连一台')}</button>
-        {#if canRevoke}<button class="btn danger" onclick={revoke} disabled={busy}>{t('不是你？撤销')}</button>{/if}
+        <button class="btn" onclick={() => ctl.refresh()}>{t('连接其他设备')}</button>
+        {#if canRevoke}<button class="btn danger" onclick={revoke} disabled={busy}>{t('撤销连接')}</button>{/if}
       </div>
       {#if st.info?.revocable && !canRevoke}
-        <div class="hint">{tk?.as?.kind === 'admin' ? t('要收回那台设备的登录：去控制台「管理员登录」或「设备」里单独吊销。') : t('要收回那台设备的登录：在「设置 › 账户」改一次密码，别的设备上的登录会全部下线。')}</div>
+        <div class="hint">{tk?.as?.kind === 'admin' ? t('如需撤销该设备的登录，请在控制台的「管理员登录」或「设备」中吊销。') : t('如需撤销该设备的登录，请在「设置 › 账户」中修改密码。修改后，其他设备将全部退出登录。')}</div>
       {/if}
       {#if st.error}<div class="err">{st.error}</div>{/if}
     {:else if st.status === 'revoked'}
-      <div class="title">{t('已撤销这次连接')}</div>
-      <div class="sub">{t('那台设备刚拿到的登录已经作废。')}</div>
-      <div class="acts"><button class="btn" onclick={() => ctl.refresh()}>{t('重新出码')}</button></div>
+      <div class="title">{t('已撤销此连接')}</div>
+      <div class="sub">{t('该设备的登录已失效。')}</div>
+      <div class="acts"><button class="btn" onclick={() => ctl.refresh()}>{t('重新生成')}</button></div>
     {:else if st.status === 'error'}
-      <div class="title">{t('没出成二维码')}</div>
+      <div class="title">{t('生成二维码失败')}</div>
       <div class="sub err">{st.error}</div>
       <div class="acts"><button class="btn" onclick={() => ctl.refresh()}>{t('重试')}</button></div>
     {:else}
@@ -85,16 +85,16 @@
       <!-- 只在码还能用时显示数字：过期 / 作废了还亮着，会有人照抄去输，白白记一次失败 -->
       <div class="code sel-text">{tk && st.status === 'pending' ? tk.codeText : '···· ····'}</div>
       <div class="sub">
-        {#if st.status === 'pending'}{t('{t} 后换新码', { t: leftText })} · {asText}{:else if st.status === 'expired'}{t('二维码已过期')}{:else}&nbsp;{/if}
+        {#if st.status === 'pending'}{t('{t} 后刷新', { t: leftText })} · {asText}{:else if st.status === 'expired'}{t('二维码已过期')}{:else}&nbsp;{/if}
       </div>
       {#if tk && !tk.reachable}
-        <div class="warn">{t('这台服务器只允许本机访问，手机连不上：先打开公网访问，或允许局域网连接，再出码。')}</div>
+        <div class="warn">{t('此服务器仅允许本机访问，手机无法连接。请开启公网访问或允许局域网连接后，再生成二维码。')}</div>
       {:else if host}
-        <div class="sub">{t('手机会连到 {host}', { host })}</div>
+        <div class="sub">{t('手机将连接到 {host}', { host })}</div>
       {/if}
       {#if !compact}
-        <div class="hint">{t('用手机上的 The Bridge App 扫码（首屏「扫码连接」）；没装 App 用相机扫，也能直接打开网页版。没有相机就在 App 里填地址和配对码。')}</div>
-        <div class="hint">{t('只给你自己的设备扫：扫到的人会以你的身份登录。')}</div>
+        <div class="hint">{t('在手机 The Bridge App 首屏点击「扫码连接」扫描。未安装 App 时，用相机扫码可打开网页版；也可在 App 中输入地址和配对码。')}</div>
+        <div class="hint">{t('请仅使用本人设备扫码，扫码者将以你的身份登录。')}</div>
       {/if}
     {/if}
   </div>

@@ -94,7 +94,7 @@ export function icon(name, sz) {
   return `<svg viewBox="0 0 24 24"${s} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 /** 角色 → 图标名（素材角标、落点槽、添加素材层） */
-export const ROLE_ICON = { edit: 'edit', ref: 'ref', first: 'first', last: 'last', audio: 'audio', video: 'video', text: 'text' };
+export const ROLE_ICON = { edit: 'edit', ref: 'ref', first: 'first', last: 'last', audio: 'audio', video: 'video', text: 'text', song: 'music' };
 
 /* ——— 画布空态线稿（120×80 视口、1.25 描边、圆头）———
    四幅同一母题：同一个画框（71×49、圆角 6，居中），框里放这种媒介自己的东西；坐标都落在半像素上，线宽一致。

@@ -59,7 +59,7 @@
     if (a) return { text: a.label };
     if (!ss.loaded || !cat.loaded) return { text: '', pend: true };
     if (pick) return { text: t('已停用'), warn: true };
-    return { text: t('没有可用模型'), dim: true };
+    return { text: t('暂无可用模型'), dim: true };
   }
   const pickTitle = (k) => t('默认{kind}模型', { kind: kindName(k) });
   const isSel = (k, provider, model) => { const p = defaultOf(k); return !!p && p.provider === provider && p.model === model; };
@@ -73,7 +73,7 @@
 {#snippet logo(p)}
   {#if logoOf(p)}<span class="lg">{@html logoOf(p)}</span>{:else}<span class="lg mono" style:--h={hue(p.name)}>{firstChar(p.name)}</span>{/if}
 {/snippet}
-{#snippet chgDot(key)}{#if changedOf(key)}<span class="chg" aria-label={t('已改过')}></span>{/if}{/snippet}
+{#snippet chgDot(key)}{#if changedOf(key)}<span class="chg" aria-label={t('已修改')}></span>{/if}{/snippet}
 
 {#if page === 'studio'}
   {#if sp.vertexImport && !viaHub}
@@ -105,7 +105,7 @@
           {@render logo(p)}
           <span class="r-main" class:dim={p.enabled === false}>
             <span class="r-tx"><span class="r-lbl">{tr(p.name)}{#if hasNewModels(p)}<span class="nw" title={t('有新模型')}>{t('新')}</span>{/if}</span></span>
-            {#if p.enabled === false}<span class="r-d">{t('已关闭')}</span>{:else if lacksCredential(p)}<span class="r-d warn">{t('缺 Key')}</span>{:else if syncFailed(p)}<span class="r-d bad">{tc('巡检', '检查失败')}</span>{/if}
+            {#if p.enabled === false}<span class="r-d">{t('已关闭')}</span>{:else if lacksCredential(p)}<span class="r-d warn">{t('缺少 Key')}</span>{:else if syncFailed(p)}<span class="r-d bad">{tc('巡检', '检查失败')}</span>{/if}
             {@render chev()}
           </span>
         </button>
@@ -123,7 +123,7 @@
   {#if sp.err}<p class="gfoot err">{sp.err}</p>{/if}
 
   {#if sp.shared.length}
-    <h4 class="ghead">{t('管理员共享给你的服务')}</h4>
+    <h4 class="ghead">{t('管理员共享的服务')}</h4>
     <div class="ig">
       {#each sp.shared as p (p.id)}
         <div class="r">
@@ -207,7 +207,7 @@
   {#if !ss.canEditHost}
     <div class="ig">
       <button class="r" type="button" disabled={ss.busy === 'defaults'} onclick={() => choose(kindOf, null)}>
-        <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('跟随管理员的默认')}</span></span>{#if !defaultMine(kindOf)}{@render check()}{/if}</span>
+        <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('跟随管理员默认设置')}</span></span>{#if !defaultMine(kindOf)}{@render check()}{/if}</span>
       </button>
     </div>
   {:else if groups.length}
@@ -230,7 +230,7 @@
       {/each}
     </div>
   {:else}
-    <p class="gfoot">{cat.loaded ? t('没有可用模型') : t('载入中…')}</p>
+    <p class="gfoot">{cat.loaded ? t('暂无可用模型') : t('正在加载…')}</p>
   {/each}
   {#if ss.err}<p class="gfoot err">{ss.err}</p>{/if}
 

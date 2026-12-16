@@ -59,7 +59,7 @@ export async function switchServer(id = null) {
   if (id && (!tgt || tgt.active)) return;
   busy = true;
   const glass = ui.glassMode === 'A' ? 'A' : 'B';
-  const toName = tgt ? tgt.name : t('新的服务器');
+  const toName = tgt ? tgt.name : t('新服务器');
   const toColor = tgt ? tgt.color : '#8e8e93';
   const alive = tgt ? probe(tgt) : Promise.resolve(true);
   const t0 = Date.now();
@@ -104,7 +104,7 @@ export async function switchServer(id = null) {
   if (ok === false && el) {
     const note = el.querySelector('.sw-note');
     if (note) {
-      note.textContent = t('暂时连不上，进去后会自动重连');
+      note.textContent = t('暂时无法连接，进入后将自动重新连接');
       note.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE.fade });
       await sleep(700);
     }

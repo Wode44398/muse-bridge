@@ -141,7 +141,7 @@
     <input
       type="search"
       bind:value={search}
-      placeholder={t('搜索成员、模型或工作区…')}
+      placeholder={t('搜索成员、模型或工作目录…')}
       aria-label={t('搜索成员')}
       autocomplete="off"
     />
@@ -197,7 +197,7 @@
   {/if}
 
   {#if !coord && !activeList.length && !waitingList.length && !observerList.length && !killedList.length}
-    <p class="sw-mempty">{t('没有匹配的成员')}</p>
+    <p class="sw-mempty">{t('无匹配的成员')}</p>
   {/if}
 </div>
 

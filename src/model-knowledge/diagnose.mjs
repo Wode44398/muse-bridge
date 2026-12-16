@@ -116,10 +116,10 @@ export function endpointHint(protocol, baseUrl) {
   // 只有实测过的站（小米：…/v1 只有 OpenAI 兼容接口）说得肯定；new-api / one-api 一类中转在 …/v1/messages 上本来就有 Anthropic 接口
   if (protocol === 'anthropic' && /\/v1$/.test(b)) {
     return protocolMismatch(protocol, b)?.sure
-      ? '这个站的 …/v1 只有 OpenAI 兼容接口：把协议改成 OpenAI，或改用同站的 …/anthropic 地址。'
-      : '有的服务 …/v1 下只有 OpenAI 兼容接口：可以把协议改成 OpenAI，或试试同站的 …/anthropic 地址。';
+      ? '该服务的 …/v1 仅提供 OpenAI 兼容接口。请将协议改为 OpenAI，或改用同一服务的 …/anthropic 地址。'
+      : '部分服务的 …/v1 仅提供 OpenAI 兼容接口。可将协议改为 OpenAI，或尝试同一服务的 …/anthropic 地址。';
   }
-  if (protocol === 'openai' && !/\/v\d+[a-z]*(?:\/openai)?$/.test(b)) return '很多 OpenAI 兼容地址要带 /v1。';
+  if (protocol === 'openai' && !/\/v\d+[a-z]*(?:\/openai)?$/.test(b)) return '许多 OpenAI 兼容地址需以 /v1 结尾。';
   return '';
 }
 

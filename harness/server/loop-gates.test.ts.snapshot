@@ -10,7 +10,7 @@ exports[`F9-1 验证门禁：编辑后想直接收尾 → 撤回并追问 → �
   + assistant: call Edit#e1 {"path":"a.ts"}
   + user: result #e1 ok "edited"
 ← text "改好了"
-← turn_discard 1 (答复先撤回：改了代码，但还没有通过的验证，正在让它补跑检查)
+← turn_discard 1 (答复已撤回：代码已修改但尚未通过验证，正在要求 agent 补充运行检查)
 ← turn_start 2
 → model #3
   + assistant(internal): text "改好了"
@@ -40,19 +40,19 @@ exports[`F9-2 验证门禁追问用尽（V2）：三次追问都不验证 → �
   + assistant: call Edit#e1 {"path":"a.ts"}
   + user: result #e1 ok "edited"
 ← text "好了 1"
-← turn_discard 1 (答复先撤回：改了代码，但还没有通过的验证，正在让它补跑检查)
+← turn_discard 1 (答复已撤回：代码已修改但尚未通过验证，正在要求 agent 补充运行检查)
 ← turn_start 2
 → model #3
   + assistant(internal): text "好了 1"
   + user(internal): text "[Automated check] You have edited files without sufficient passing verification evidence. Do not declare the task done y…"
 ← text "好了 2"
-← turn_discard 2 (答复先撤回：改了代码，但还没有通过的验证，正在让它补跑检查)
+← turn_discard 2 (答复已撤回：代码已修改但尚未通过验证，正在要求 agent 补充运行检查)
 ← turn_start 3
 → model #4
   + assistant(internal): text "好了 2"
   + user(internal): text "[Automated check] You have edited files without sufficient passing verification evidence. Do not declare the task done y…"
 ← text "好了 3"
-← turn_discard 3 (答复先撤回：改了代码，但还没有通过的验证，正在让它补跑检查)
+← turn_discard 3 (答复已撤回：代码已修改但尚未通过验证，正在要求 agent 补充运行检查)
 ← turn_start 4
 → model #5
   + assistant(internal): text "好了 3"

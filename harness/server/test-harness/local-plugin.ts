@@ -7,7 +7,7 @@ import path from "node:path";
 export const LOCAL_PLUGIN_ID = "custom-10ca1e00";
 
 const qwenEfforts = [
-  { id: "off", name: "关", value: { chat_template_kwargs: { enable_thinking: false } } },
+  { id: "off", name: "关闭", value: { chat_template_kwargs: { enable_thinking: false } } },
   { id: "low", name: "low", value: { chat_template_kwargs: { reasoning_effort: "low" } } },
   { id: "medium", name: "medium", value: { chat_template_kwargs: { reasoning_effort: "medium" } } },
   { id: "xhigh", name: "xhigh", value: { chat_template_kwargs: { reasoning_effort: "xhigh" } } },

@@ -193,17 +193,17 @@ function humanError(e, { host, dir, expect, platform } = {}) {
   const kind = e instanceof DlError ? e.kind : '';
   const code = e && (e.code || e.cause?.code);
   if (kind === 'connect-timeout' || (e && (e.name === 'TimeoutError'))) return `连接下载源超时（${host}）`;
-  if (kind === 'stall') return `下载停住了：${Math.round(STALL_TIMEOUT / 1000)} 秒没有收到新数据（${host}）`;
-  if (kind === 'slow') return `下载太慢（约 ${Math.round((e.rate || 0) / 1024)} KB/s，${host}），已换下一个下载源`;
-  if (kind === 'not-found') return `下载源上没有 Claude Code 运行组件 ${e.name_ || ''}（${host}）`.replace(/  +/g, ' ');
-  if (kind === 'http') return `下载源回了 HTTP ${e.status}（${host}）`;
-  if (kind === 'checksum') return '下载的文件校验不通过（可能不完整或被改动过），已丢弃';
-  if (kind === 'missing-entry') return '下载的包里没有 Claude Code 可执行文件';
-  if (kind === 'no-platform') return `这个平台（${platform}）没有官方的 Claude Code 运行组件`;
-  if (code === 'ENOSPC') return `磁盘空间不够：Claude Code 运行组件需要约 ${MB(expect?.size) || 270} MB`;
+  if (kind === 'stall') return `下载停滞：${Math.round(STALL_TIMEOUT / 1000)} 秒未收到新数据（${host}）`;
+  if (kind === 'slow') return `下载速度过慢（约 ${Math.round((e.rate || 0) / 1024)} KB/s，${host}），已切换到下一个下载源`;
+  if (kind === 'not-found') return `下载源中未找到 Claude Code 运行组件 ${e.name_ || ''}（${host}）`.replace(/  +/g, ' ');
+  if (kind === 'http') return `下载源返回 HTTP ${e.status}（${host}）`;
+  if (kind === 'checksum') return '下载的文件校验失败，可能不完整或已被修改，已丢弃';
+  if (kind === 'missing-entry') return '下载的包中缺少 Claude Code 可执行文件';
+  if (kind === 'no-platform') return `当前平台（${platform}）无官方 Claude Code 运行组件`;
+  if (code === 'ENOSPC') return `磁盘空间不足：Claude Code 运行组件需要约 ${MB(expect?.size) || 270} MB`;
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return `没有权限写入 ${dir}`;
-  if (code && /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|CERT_|UNABLE_TO|SELF_SIGNED)/.test(code)) return `连不上下载源（${host}）`;
-  if (e && /fetch failed|network|socket/i.test(String(e.message || ''))) return `连不上下载源（${host}）`;
+  if (code && /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|CERT_|UNABLE_TO|SELF_SIGNED)/.test(code)) return `无法连接下载源（${host}）`;
+  if (e && /fetch failed|network|socket/i.test(String(e.message || ''))) return `无法连接下载源（${host}）`;
   return `下载失败：${String((e && e.message) || e || '').slice(0, 200)}`;
 }
 
@@ -422,7 +422,7 @@ export function createClaudeCli(opts = {}) {
 
   async function obtain() {
     const sdk = getSdk();
-    if (!sdk) { lastErr = '找不到 Agent SDK（@anthropic-ai/claude-agent-sdk）：在程序目录运行 npm ci'; return; }
+    if (!sdk) { lastErr = '未找到 Agent SDK（@anthropic-ai/claude-agent-sdk），请在程序目录中运行 npm ci'; return; }
     const key = downloadKey(sdk);
     const expect = sdk.manifest?.platforms?.[key];
     const dir = dataDir(sdk, key);
@@ -553,18 +553,18 @@ export function notReadyError(st) {
   let title, hint;
   if (st.state === 'downloading' && st.progress) {
     const pct = st.progress.total ? Math.floor((st.progress.done / st.progress.total) * 100) : 0;
-    title = 'Claude Code 运行组件还在下载';
-    hint = `已下载 ${pct}%（${MB(st.progress.done)} / ${MB(st.progress.total)} MB），完成后再发一次即可。`;
+    title = 'Claude Code 运行组件正在下载';
+    hint = `已下载 ${pct}%（${MB(st.progress.done)} / ${MB(st.progress.total)} MB），完成后请重新发送。`;
   } else if (st.state === 'verifying' || st.state === 'downloading') {
     title = 'Claude Code 运行组件正在准备';
-    hint = '稍等几秒再发一次。';
+    hint = '请稍后重新发送。';
   } else if (st.error) {
     // 错误卡片发给任何人、任何一端：只有管理员看得到设置里的状态块，装 / 指定也只能在跑服务端的那台电脑上做
-    title = 'Claude Code 运行组件还没就绪';
-    hint = `${st.error}。管理员可以在「设置 › Claude」里重试，或在运行 bridge 服务端的电脑上安装 Claude Code。`;
+    title = 'Claude Code 运行组件尚未就绪';
+    hint = `${st.error}。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务端的电脑上安装 Claude Code。`;
   } else {
-    title = 'Claude Code 运行组件还没就绪';
-    hint = `需要 Claude Code ${st.want || ''}：管理员可以在运行 bridge 服务端的电脑上安装它，或在服务端 config.json 里用 claudeCliPath 指定位置。`.replace('Claude Code ：', 'Claude Code：');
+    title = 'Claude Code 运行组件尚未就绪';
+    hint = `需要 Claude Code ${st.want || ''}：管理员可在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。`.replace('Claude Code ：', 'Claude Code：');
   }
   const e = new Error(title + ' — ' + hint);
   e.code = 'CLAUDE_CLI_NOT_READY';

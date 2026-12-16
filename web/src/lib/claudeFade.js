@@ -17,6 +17,8 @@
 //    积压最多 1s；收轮后剩余部分 0.35s 内吐完。单位是 DOM 里的可见字，URL、表格分隔行、围栏这些
 //    不显示的 markdown 语法不占播放时间。
 // 3) 每个字从显形那一刻起 0.4s 线性淡入（对齐官网时长），于是写头是一道连续的渐变、而不是一批批跳。
+//    出字极快时（每秒几百上千字）0.4s 的渐变会拉成五六行半透明的一大片，写头糊成一团：按当前显形速度
+//    把单字时长缩到渐变只跨约 WAVE 个字（不短于 DUR_MIN）。平常速度下算出来都长于 0.4s，行为不变。
 // 4) 盒子（表格单元格、列表项、代码卡、引用条、分隔线、图片、行内代码底色、公式）随它包住的第一个字
 //    一起淡入；没轮到之前同样隐形——不会出现「格子 / 圆点 / 代码底色先到、字后到」。
 //
@@ -46,6 +48,9 @@ const WAIT = 'c-wait';       // 隐形（CSS: opacity 0）
 const BOX = 'c-bx';          // 被托管透明度的盒子
 
 const DUR = 400;             // 字的淡入时长（官网 0.4s）
+const DUR_MIN = 200;         // 出字极快时最短缩到这么长
+const WAVE = 140;            // 出字极快时：同时处在淡入中的字大约这么多
+const RATE_TAU = 0.3;        // 显形速度估计的平滑时间常数（s），免得单字时长一段一段跳
 const BOX_DUR = 280;         // 盒子的淡入时长
 const INIT_MAX = 400;        // 挂载 / 换段时已有可见字超过这么多 → 直接实体（切回正在跑的会话、重连重放）
 const SNAP = 1600;           // 积压超过这么多（后台切回、重放补发）→ 跳到只剩 SNAP_KEEP 个字待吐
@@ -60,7 +65,7 @@ const MERGE_MS = 28;         // 同一时间片内显形的字并成一段（少
 
 const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const fadeOp = (age) => (age >= DUR ? 1 : age <= 0 ? 0 : age / DUR);
+const fadeOp = (age, d = DUR) => (age >= d ? 1 : age <= 0 ? 0 : age / d);
 const boxOp = (age) => { const x = age >= BOX_DUR ? 1 : age <= 0 ? 0 : age / BOX_DUR; return 1 - (1 - x) * (1 - x); };
 
 const BOX_TAGS = new Set(['LI', 'TH', 'TD', 'HR', 'IMG', 'INPUT', 'BLOCKQUOTE', 'KBD', 'MARK']);
@@ -122,6 +127,9 @@ export function claudeFade(node, opts = {}) {
   const opOf = fx && fx.ease
     ? (age) => (age >= dur ? 1 : age <= 0 ? 0 : fx.ease(age / dur))
     : fadeOp;
+  let rate = 0;                         // 当前显形速度（可见字 / 秒），平滑过
+  // 这一刻开始显形的字该淡入多久：换了质感（fx）的照它的固定时长；Claude 这套按速度缩（见文件头第 3 条）。
+  const durNow = () => (fx ? dur : rate > 0 ? Math.max(DUR_MIN, Math.min(DUR, (WAVE / rate) * 1000)) : DUR);
   const blur0 = (fx && fx.blur) || 0;
   const blurOf = (age) => {
     if (!blur0 || age >= dur) return 0;
@@ -129,7 +137,7 @@ export function claudeFade(node, opts = {}) {
     return blur0 * (fx.blurEase ? fx.blurEase(p) : 1 - p);
   };
   let Rf = 0, shown = 0, solid = 0;     // 显形边界（浮点 / 整数）；solid 之前全实体
-  let marks = [];                       // 淡入中的段 [{a,b,t}]（可见字序号区间 + 显形时刻）
+  let marks = [];                       // 淡入中的段 [{a,b,t,d}]（可见字序号区间 + 显形时刻 + 淡入时长）
   let plan = [], planBase = 0;          // 待播段 [{a,b,t0,t1}]：可见字 [a,b) 在 t0..t1 内匀速显形；planBase = 已播完的边界
   let gaps = [], lastArr = 0, lastT = 0, lastTotal = 0;
   let raf = 0, touched = new Set();
@@ -230,7 +238,7 @@ export function claudeFade(node, opts = {}) {
     if (total > lastTotal) {
       if (total - Rf > SNAP) {                           // 积压过多：大半直接一起淡入，只留一小截逐字
         const to = total - SNAP_KEEP;
-        marks.push({ a: shown, b: to, t: ms });
+        marks.push({ a: shown, b: to, t: ms, d: dur });
         Rf = shown = planBase = to; plan = [];
         arrive(t, to, total);
       } else arrive(t, lastTotal, total);
@@ -243,16 +251,21 @@ export function claudeFade(node, opts = {}) {
     lastTotal = total;
     if (!live) squeeze(t, t + DRAIN);
     const goal = Math.min(total, target(t));
+    const p0 = plan[0];
+    if (p0 && p0.t1 > p0.t0 && t > p0.t0) {
+      const r = (p0.b - p0.a) / (p0.t1 - p0.t0);
+      rate = rate > 0 ? rate + (r - rate) * (1 - Math.exp(-dt / RATE_TAU)) : r;
+    }
     if (goal > Rf) Rf = goal - Rf < 0.5 ? goal : Rf + (goal - Rf) * (1 - Math.exp(-dt / TAU_S));
     if (!plan.length && Rf < total) Rf = total;          // 计划播完了（低通的尾巴）：收齐
     const R = Math.floor(Rf + 1e-6);
     if (R > shown) {
       const last = marks[marks.length - 1];
       if (last && last.b === shown && ms - last.t < MERGE_MS) last.b = R;
-      else marks.push({ a: shown, b: R, t: ms });
+      else marks.push({ a: shown, b: R, t: ms, d: durNow() });
       shown = R;
     }
-    while (marks.length && ms - marks[0].t >= dur) { solid = marks[0].b; marks.shift(); }
+    while (marks.length && ms - marks[0].t >= marks[0].d) { solid = marks[0].b; marks.shift(); }
     if (!marks.length) solid = shown;
   }
 
@@ -305,7 +318,7 @@ export function claudeFade(node, opts = {}) {
     const cuts = [];
     for (const m of marks) {
       const x = Math.max(i0, m.a), y = Math.min(i1, m.b);
-      if (y > x) cuts.push({ x, y, op: opOf(t - m.t), bl: blurOf(t - m.t) });
+      if (y > x) cuts.push({ x, y, op: opOf(t - m.t, m.d), bl: blurOf(t - m.t) });
     }
     if (shown < i1) cuts.push({ x: Math.max(i0, shown), y: i1, wait: true });
     if (!cuts.length) return;
@@ -364,7 +377,7 @@ export function claudeFade(node, opts = {}) {
     const anim = total <= INIT_MAX;
     Rf = shown = solid = anim ? 0 : total;
     lastTotal = Rf;                                      // 从 0 起算时首批内容也算一次「到达」
-    plan = []; planBase = Rf; gaps = []; lastArr = 0; lastT = now() / 1000;
+    plan = []; planBase = Rf; gaps = []; lastArr = 0; lastT = now() / 1000; rate = 0;
     mode = 'live';
     mo.observe(node, { childList: true, subtree: true, characterData: true });
     run();                                               // 同步隐藏首批内容：action 在绘制前执行
@@ -381,7 +394,7 @@ export function claudeFade(node, opts = {}) {
       if (live === was) return;
       if (live && mode === 'static') {                   // 同一段又活了（续跑）：从当前全长接着吐
         if (reduceMotion() || !mo) return;
-        mode = 'live'; lastT = now() / 1000; plan = []; planBase = Rf; gaps = []; lastArr = 0;
+        mode = 'live'; lastT = now() / 1000; plan = []; planBase = Rf; gaps = []; lastArr = 0; rate = 0;
         mo.observe(node, { childList: true, subtree: true, characterData: true });
       }
       run();                                             // live→false：剩余部分按 DRAIN 吐完再转静态

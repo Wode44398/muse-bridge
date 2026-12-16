@@ -60,7 +60,7 @@
       {@const Away = collabHost.h.AwayTag}
       <Away agent="dimensio" sessionId={s.id} dark={collabDark()} onopen={(id: string) => rows.pick(id)} />
     {/if}
-    <button class="srow-x" class:armed={rows.armed === s.id} tabindex="-1" data-no-drag aria-label={rows.armed === s.id ? t("确认删除会话") : t("删除会话")} onclick={(e) => rows.arm(s.id, e)}>
+    <button class="srow-x" class:armed={rows.armed === s.id} tabindex="-1" data-no-drag aria-label={rows.armed === s.id ? t("再次点击以删除会话") : t("删除会话")} onclick={(e) => rows.arm(s.id, e)}>
       {#if rows.armed === s.id}<span>{t("删除")}</span>{:else}<Icon name="trash" size={14} />{/if}
     </button>
   </div>

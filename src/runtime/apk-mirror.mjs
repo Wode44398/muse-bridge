@@ -32,7 +32,7 @@ export async function refreshApkMirror() {
     const r = await fetch(MANIFEST, { signal: AbortSignal.timeout(15_000), cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const m = normManifest(await r.json());
-    if (!m) throw new Error('清单缺字段或格式不对');
+    if (!m) throw new Error('清单缺少字段或格式无效');
     cached = m;
     lastErr = '';
   } catch (e) { lastErr = String(e?.message || e); }

@@ -74,16 +74,16 @@
   $effect(() => { if (agyPeek.open) { stick = true; } });
 </script>
 
-<aside class="apk" class:on={agyPeek.open} class:phone aria-hidden={!agyPeek.open} aria-label={t('Antigravity 的对话')}>
+<aside class="apk" class:on={agyPeek.open} class:phone aria-hidden={!agyPeek.open} aria-label={t('Antigravity 对话')}>
   {#if shown}
     <div class="apk-in">
       <header class="apk-h">
         <AgentTile agent="agy" size={20} mark={agyPeek.live ? 'writing' : 'static'} />
         <span class="apk-tx">
-          <b>{tr(agyPeek.title) || t('（无标题）')}</b>
-          <span>{folder ? t('Antigravity 的对话 · {folder}', { folder }) : t('Antigravity 的对话')}</span>
+          <b>{tr(agyPeek.title) || t('无标题')}</b>
+          <span>{folder ? t('Antigravity 对话 · {folder}', { folder }) : t('Antigravity 对话')}</span>
         </span>
-        <button type="button" class="apk-open" onclick={openInAgy}>{t('在 Antigravity 打开')}</button>
+        <button type="button" class="apk-open" onclick={openInAgy}>{t('在 Antigravity 中打开')}</button>
         <button type="button" class="apk-x" aria-label={t('关闭')} onclick={closeAgyPeek}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>
         </button>
@@ -95,12 +95,12 @@
         {:else if agyPeek.error}
           <div class="apk-note err">{agyPeek.error}</div>
         {:else if !items.length && !agyPeek.live}
-          <div class="apk-note">{t('这个对话还没有内容。')}</div>
+          <div class="apk-note">{t('此对话暂无内容。')}</div>
         {/if}
         {#each items as it (it.key)}
           {#if it.kind === 'user'}
             <div class="apk-u" class:mine={it.mine}>
-              {#if it.mine}<span class="who">{t('你 · 从 Claude 页发')}</span>{/if}
+              {#if it.mine}<span class="who">{t('你 · 发自 Claude 分页')}</span>{/if}
               <span class="ub">{it.text}</span>
             </div>
           {:else if it.kind === 'text'}
@@ -114,15 +114,15 @@
         {/each}
         {#if agyPeek.live}
           <div class="apk-s run" role="status"><span class="dot" aria-hidden="true"></span><span class="sl">{step.kind === 'tool' && step.label
-            ? t('Antigravity 在跑：{step}', { step: tr(step.label) })
-            : step.kind === 'write' ? t('Antigravity 在跑：在写回复') : t('Antigravity 在跑：在想')}</span></div>
+            ? t('Antigravity 运行中：{step}', { step: tr(step.label) })
+            : step.kind === 'write' ? t('Antigravity 运行中：正在撰写回复') : t('Antigravity 运行中：正在思考')}</span></div>
         {/if}
       </div>
 
       <div class="apk-c">
         <div class="apk-box">
-          <textarea bind:this={ta} bind:value={draft} rows="1" placeholder={t('发给这个 Antigravity 对话…')} oninput={grow} onkeydown={key}
-            aria-label={t('发给这个 Antigravity 对话…')}></textarea>
+          <textarea bind:this={ta} bind:value={draft} rows="1" placeholder={t('发送到此 Antigravity 对话…')} oninput={grow} onkeydown={key}
+            aria-label={t('发送到此 Antigravity 对话…')}></textarea>
           <button type="button" class="apk-send" class:on={!!draft.trim()} disabled={!draft.trim() || agyPeek.sending} aria-label={t('发送')} onclick={send}>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M3.8 7.6 8 3.4l4.2 4.2"/></svg>
           </button>

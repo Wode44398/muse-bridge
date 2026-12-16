@@ -54,16 +54,16 @@
 
   const statusLine = $derived.by(() => {
     if (!it.enabled) return { tone: 'mute', text: t('已停用') };
-    if (!remote) return { tone: 'mute', text: t('本地连接器 · 在对话里启动') };
+    if (!remote) return { tone: 'mute', text: t('本地连接器 · 在对话中启动') };
     if (flow?.status === 'starting') return { tone: 'busy', text: t('正在准备授权…') };
     if (flow?.status === 'waiting') return { tone: 'warn', text: t('等待你在授权页完成登录') };
     if (appMissing && status !== 'connected') return { tone: 'warn', text: t('需要配置 OAuth 应用') };
     if (!st) return loading ? { tone: 'busy', text: t('正在检测…') } : { tone: 'mute', text: t('状态未知') };
     if (status === 'connected') return { tone: 'ok', text: tools.length ? t('已连接 · {n} 个工具', { n: tools.length }) : t('已连接') };
     if (status === 'needs-auth') return { tone: 'warn', text: t('需要登录') };
-    if (status === 'failed' && st.offline) return { tone: 'mute', text: t('本机服务未运行 · 启动后自动连上') };
+    if (status === 'failed' && st.offline) return { tone: 'mute', text: t('本机服务未运行 · 启动后将自动连接') };
     if (status === 'failed') return { tone: 'crit', text: t('连接失败') };
-    if (status === 'pending') return { tone: 'busy', text: t('连接中…') };
+    if (status === 'pending') return { tone: 'busy', text: t('正在连接…') };
     return { tone: 'mute', text: t('状态未知') };
   });
 </script>
@@ -79,7 +79,7 @@
   <div class="cd-acts">
     {#if remote && it.enabled}
       {#if authing}
-        <button class="cz-btn" disabled><span class="cz-spin"></span>{t('连接中…')}</button>
+        <button class="cz-btn" disabled><span class="cz-spin"></span>{t('正在连接…')}</button>
       {:else if appMissing && status !== 'connected'}
         <button class="cz-btn pri" onclick={toApp}>{t('配置 OAuth 应用')}</button>
       {:else if status === 'connected' && st?.oauth}
@@ -105,15 +105,15 @@
 {#if flow?.status === 'waiting'}
   <div class="cd-auth">
     {#if flow.scheme === 'localhost'}
-      <p>{t('已在新标签页打开授权页。这个服务只接受本机回调：授权后跳转的页面会打不开，把那个页面地址栏里的完整地址（http://localhost 开头、带 code=）粘到这里。')}</p>
+      <p>{t('已在新标签页打开授权页。此服务仅接受本机回调，授权后跳转的页面将无法打开。请将该页面地址栏中的完整地址（以 http://localhost 开头、含 code=）粘贴到此处。')}</p>
       <div class="cz-inrow">
         <input class="cz-in mono" placeholder="http://localhost:…/callback?code=…" bind:value={pasted} onkeydown={(e) => { if (e.key === 'Enter' && pasted.trim()) onSubmitUrl(pasted); }} />
         <button class="cz-btn pri" disabled={!pasted.trim() || flow.busy} onclick={() => onSubmitUrl(pasted)}>{t('提交')}</button>
       </div>
     {:else if flow.scheme === 'web'}
-      <p>{t('已在新标签页打开授权页。在那边授权完，回来点「我已完成」。')}</p>
+      <p>{t('已在新标签页打开授权页。完成授权后，返回此处点击「我已完成」。')}</p>
     {:else}
-      <p>{t('已在新标签页打开授权页。登录并同意后会自动回到这里。')}</p>
+      <p>{t('已在新标签页打开授权页。登录并授权后将自动返回此处。')}</p>
     {/if}
     <div class="cd-auth-acts">
       {#if flow.authUrl}<button class="cz-btn sm" onclick={onReopen}>{@html ic('link')}{t('打开授权页')}</button>{/if}
@@ -137,7 +137,6 @@
 
 {#if remote}
   <div class="cz-sec">{t('工具权限')}</div>
-  <p class="cd-hint">{t('选择 Claude 什么时候可以用这些工具。「需要批准」照会话的权限模式处理；改动从下一条消息起生效。')}</p>
   {#if status === 'connected' && groups.length}
     <div class="cz-list cd-tools">
       {#each groups as g (g.k)}
@@ -176,11 +175,11 @@
       {/each}
     </div>
   {:else if status === 'connected'}
-    <div class="cz-empty">{t('这个连接器没有提供工具。')}</div>
+    <div class="cz-empty">{t('此连接器未提供工具。')}</div>
   {:else if loading && !st}
     <div class="cz-empty"><span class="cz-spin"></span> {t('正在读取工具清单…')}</div>
   {:else}
-    <div class="cz-empty">{status === 'needs-auth' || authing ? t('连接后这里会列出它提供的工具。') : t('连上以后这里会列出它提供的工具。')}</div>
+    <div class="cz-empty">{status === 'needs-auth' || authing ? t('连接后将在此处列出其提供的工具。') : t('连接成功后将在此处列出其提供的工具。')}</div>
   {/if}
 {/if}
 
@@ -204,7 +203,6 @@
   .cd-auth p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.6; color: var(--cz-ink2); }
   .cd-auth .cz-inrow { margin-bottom: 10px; }
   .cd-auth-acts { display: flex; align-items: center; gap: 8px; }
-  .cd-hint { margin: -4px 2px 12px; font-size: 13px; color: var(--cz-ink3); line-height: 1.55; }
   .cd-tools { overflow: visible; }
   .cd-gh { position: relative; display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 6px 12px 6px 10px; }
   .cd-gh:not(:first-child) { border-top: 1px solid var(--cz-line); }

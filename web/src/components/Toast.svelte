@@ -21,7 +21,7 @@
 
 {#if shown.text}
   <div class="toast" class:err={shown.kind === 'err'} class:leaving role="status" aria-live="polite"><span>{tr(shown.text)}</span>{#if shown.action && !leaving}<button
-      type="button" class="ask" onclick={runToastAction}>{t('问 Claude')}</button>{/if}</div>
+      type="button" class="ask" onclick={runToastAction}>{t('询问 Claude')}</button>{/if}</div>
 {/if}
 
 <style>

@@ -78,8 +78,8 @@
 
   async function askResetCredit() {
     if (!acc) return;
-    const ok = await confirmModal(t('给「{name}」用一张重置卡？', { name: accLabel(acc) }), {
-      detail: t('这个号的额度会立刻重置，用掉的卡不能撤回。'),
+    const ok = await confirmModal(t('对「{name}」使用重置卡？', { name: accLabel(acc) }), {
+      detail: t('该账号的额度将立即重置。重置卡使用后无法撤回。'),
       okLabel: t('使用'),
       danger: true,
     });
@@ -89,7 +89,7 @@
   async function askDelete() {
     if (!acc) return;
     const ok = await confirmModal(t('删除账号「{name}」？', { name: accLabel(acc) }), {
-      detail: t('会登出这个号，并删掉它在这台服务器上的 Codex 目录。'),
+      detail: t('该账号将退出登录，其在此服务器上的 Codex 目录将被删除。'),
       okLabel: t('删除'),
       danger: true,
     });
@@ -123,7 +123,7 @@
         type="button"
         onclick={() => loadCodexPool({ usage: true, force: true })}
         disabled={cx.usageBusy}
-        aria-label={cx.usageBusy ? t('刷新中…') : t('刷新用量')}
+        aria-label={cx.usageBusy ? t('正在刷新…') : t('刷新用量')}
       >{@html svgOf('refresh', 1.8)}</button>
     </div>
     {#if rows.length}
@@ -134,7 +134,7 @@
           <div class="u">
             <div class="u-top">
               <span class="u-l">{r.name}</span>
-              <span class="u-v num" class:hot={tone === 'red'}>{t('{pct}% 已用', { pct: pct(r.usedPercent) })}</span>
+              <span class="u-v num" class:hot={tone === 'red'}>{t('已用 {pct}%', { pct: pct(r.usedPercent) })}</span>
             </div>
             <span class="bar-u"><i style:width="{Math.min(100, pct(r.usedPercent))}%" class:hot={tone === 'red'} class:warm={tone === 'amber'}></i></span>
             {#if rs || tone === 'red'}<span class="u-r">{tone === 'red' ? t('已达上限') + (rs ? ' · ' : '') : ''}{rs}</span>{/if}
@@ -143,11 +143,11 @@
       </div>
     {/if}
     {#if acc.limits?.reason === 'not-running'}
-      <p class="gfoot">{t('进程没在跑，用过一次才有额度数据')}</p>
+      <p class="gfoot">{t('进程未运行。使用一次后将显示额度数据。')}</p>
     {:else if acc.limits?.stale}
-      <p class="gfoot">{t('显示的是上次读到的额度')}</p>
+      <p class="gfoot">{t('当前显示上次获取的额度')}</p>
     {:else if !rows.length}
-      <p class="gfoot">{cx.usageBusy ? t('读取用量…') : t('暂无额度数据')}</p>
+      <p class="gfoot">{cx.usageBusy ? t('正在读取用量…') : t('暂无额度数据')}</p>
     {/if}
   {/if}
 
@@ -191,8 +191,8 @@
     {#if ags.multiUser}
       <div class="r">
         <span class="r-main">
-          <span class="r-tx">{t('共享给成员')}</span>
-          <Toggle checked={!!acc.shared} disabled={busyAcct} onchange={() => updateAccount(acc.id, { shared: !acc.shared })} label={t('共享给成员')} />
+          <span class="r-tx">{t('与成员共享')}</span>
+          <Toggle checked={!!acc.shared} disabled={busyAcct} onchange={() => updateAccount(acc.id, { shared: !acc.shared })} label={t('与成员共享')} />
         </span>
       </div>
     {/if}
@@ -208,7 +208,7 @@
   <div class="ig">
     {#if !routerOn() && !isActive && !acc.disabled && acc.loggedIn && !isFrozenNow(acc)}
       <button class="r" type="button" disabled={busyAcct} onclick={() => activateAccount(acc.id)}>
-        <span class="r-main"><span class="r-tx accent">{t('切到此号')}</span></span>
+        <span class="r-main"><span class="r-tx accent">{t('设为当前')}</span></span>
       </button>
     {/if}
     {#if acc.kind === 'chatgpt'}
@@ -221,7 +221,7 @@
     </button>
     {#if acc.resetCredits > 0}
       <button class="r" type="button" disabled={busyAcct} onclick={askResetCredit}>
-        <span class="r-main"><span class="r-tx">{t('使用重置卡（剩 {n} 张）', { n: acc.resetCredits })}</span></span>
+        <span class="r-main"><span class="r-tx">{t('使用重置卡（剩余 {n} 张）', { n: acc.resetCredits })}</span></span>
       </button>
     {/if}
     {#if accounts.length > 1}
@@ -263,7 +263,7 @@
   </div>
 
 {:else if cx.usageBusy || cx.poolLoading || (cx.loading && !cx.loaded)}
-  <p class="gfoot">{t('读取中…')}</p>
+  <p class="gfoot">{t('正在读取…')}</p>
 {:else}
   <p class="gfoot">{t('账号不存在')}</p>
 {/if}

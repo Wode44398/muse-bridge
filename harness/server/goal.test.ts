@@ -63,12 +63,12 @@ test("O7 判定：续跑 / 达成 / 要人 / 出错 / 被停 / 没动手 / 预�
   const g = { ...newGoal("做完它", { maxRounds: 3, maxMinutes: 10 }, 1000), round: 1 };
   assert.equal(afterRound(g, { kind: "done" }, true, 2000).next, "continue");
   assert.equal(afterRound({ ...g, achieved: "达成：npm test 通过" }, { kind: "done" }, true, 2000).goal.status, "done");
-  assert.match(afterRound({ ...g, blocked: "要数据库密码" }, { kind: "done" }, true, 2000).goal.reason!, /需要你：要数据库密码/);
-  assert.match(afterRound(g, { kind: "error", summary: "欠费" }, true, 2000).goal.reason!, /这一轮出错：欠费/);
-  assert.equal(afterRound(g, { kind: "aborted", by: "user" }, true, 2000).goal.reason, "你按了停止");
+  assert.match(afterRound({ ...g, blocked: "要数据库密码" }, { kind: "done" }, true, 2000).goal.reason!, /待处理：要数据库密码/);
+  assert.match(afterRound(g, { kind: "error", summary: "欠费" }, true, 2000).goal.reason!, /本轮失败：欠费/);
+  assert.equal(afterRound(g, { kind: "aborted", by: "user" }, true, 2000).goal.reason, "已手动停止");
   assert.equal(afterRound({ ...g, idleRounds: GOAL_IDLE_LIMIT - 1 }, { kind: "done" }, false, 2000).goal.status, "paused");
-  assert.match(afterRound({ ...g, round: 3 }, { kind: "done" }, true, 2000).goal.reason!, /轮数用完（3 轮）/);
-  assert.match(afterRound(g, { kind: "done" }, true, 1000 + 10 * 60_000).goal.reason!, /时长用完/);
+  assert.match(afterRound({ ...g, round: 3 }, { kind: "done" }, true, 2000).goal.reason!, /已达轮次上限（3 轮）/);
+  assert.match(afterRound(g, { kind: "done" }, true, 1000 + 10 * 60_000).goal.reason!, /已达时长上限/);
   assert.equal(coldGoal(g).status, "paused", "服务重启后不自动续");
   const resumed = resumeGoal({ ...g, status: "paused", round: 3, reason: "轮数用完（3 轮）" }, 5000);
   assert.equal(resumed.status, "active");
@@ -120,7 +120,7 @@ test("O7 熔断：连续 3 轮没动手就暂停；要人（blocked）暂停并�
   start(s1, "做点什么");
   const g1 = await settle(s1);
   assert.equal(g1.status, "paused");
-  assert.equal(g1.reason, `连续 ${GOAL_IDLE_LIMIT} 轮没有动手`);
+  assert.equal(g1.reason, `连续 ${GOAL_IDLE_LIMIT} 轮无操作`);
   assert.equal(g1.round, GOAL_IDLE_LIMIT);
 
   const blocked = scripted(t).next(calls(call("b1", "UpdateGoal", { status: "blocked", reason: "要生产库的只读账号" })), say("需要账号")).always(say("多余"));
@@ -128,7 +128,7 @@ test("O7 熔断：连续 3 轮没动手就暂停；要人（blocked）暂停并�
   start(s2, "查生产数据");
   const g2 = await settle(s2);
   assert.equal(g2.status, "paused");
-  assert.equal(g2.reason, "需要你：要生产库的只读账号");
+  assert.equal(g2.reason, "待处理：要生产库的只读账号");
   assert.equal(blocked.callCount, 2, "暂停之后没再续");
 });
 
@@ -153,7 +153,7 @@ test("O7 按停止 → 暂停；「继续」再给一份预算、立刻起下一
   stopSession(session.id);
   const g = await settle(session);
   assert.equal(g.status, "paused");
-  assert.equal(g.reason, "你按了停止");
+  assert.equal(g.reason, "已手动停止");
   release();
 
   const resumed = await goalAction(session.id, "resume");

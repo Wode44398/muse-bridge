@@ -43,7 +43,7 @@ function readBody(req) {
     let n = 0;
     req.on('data', (c) => {
       n += c.length;
-      if (n > MAX_BODY) { reject(Object.assign(new Error('请求体太大'), { status: 413 })); req.destroy(); return; }
+      if (n > MAX_BODY) { reject(Object.assign(new Error('请求体过大'), { status: 413 })); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));

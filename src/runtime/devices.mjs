@@ -17,6 +17,7 @@ import { dispatch, isDeviceOnline, deviceRuntime } from './device-control.mjs';
 import { deviceAudit } from './device-audit.mjs';
 import { ownerAllows, logAccess, deniedMessage } from './admin-access.mjs';
 import { isLocalDirect } from './host-secret.mjs';
+import { noteBrowserUse } from './web-bridge-reconcile.mjs';
 
 /** 设备通道总开关：config.json devices=false 关掉（默认开）。 */
 // 插件「设备」（plugins/catalog.mjs）：开关原是 config.json 的 devices，现在由插件管（默认值仍取 config.devices）。
@@ -167,7 +168,7 @@ export async function deviceDispatch(ctx, deviceId, op, args = {}, { timeoutMs =
   const d = deviceById(String(deviceId || ''));
   if (!d || d.revoked) throw new Error('设备不存在或已被吊销');
   const admin = ctx && ctx.kind === 'admin';
-  if (d.owner !== (ctx && ctx.key) && !(admin && (anyOwner || by === 'admin' || by === 'rc'))) throw new Error('这台设备不属于你');
+  if (d.owner !== (ctx && ctx.key) && !(admin && (anyOwner || by === 'admin' || by === 'rc'))) throw new Error('该设备不属于你');
   // 管理员对成员的电脑（截屏 / 系统信息 / 派操作）：要那个成员在自己设置里允许过（开源路线 S2-7，runtime/admin-access.mjs）。
   // 例外：控制台「远程更新」（client.update）只是让 bridge 客户端自己升级、不看也不碰他电脑上的东西，不用他允许——照样在他那边记一笔。
   const crossOwner = admin && d.owner !== ctx.key;
@@ -183,6 +184,10 @@ export async function deviceDispatch(ctx, deviceId, op, args = {}, { timeoutMs =
   try {
     const r = await dispatch(d.id, op, args, { timeoutMs, onChunk, signal, meta });
     deviceAudit({ ev: 'op', device: d.id, op, by, ...(session ? { session } : {}), ms: Date.now() - t0, ok: true });
+    // 有 agent 用了这台电脑上用户自己的浏览器：顺手约一次对账，把已结束会话留下的标签组收掉（web-bridge-reconcile.mjs）
+    if (op === 'browser' && !crossOwner && args?.action !== 'browsers' && !/^\s*(builtin|built-in|internal|bridge|内置|内置浏览器)?\s*$/i.test(String(args?.browser ?? ''))) {
+      noteBrowserUse(ctx, d.id, (o, a, ms) => deviceDispatch(ctx, d.id, o, a, { timeoutMs: ms, by: 'bridge', audit: false }));
+    }
     return r;
   } catch (e) {
     deviceAudit({ ev: 'op', device: d.id, op, by, ...(session ? { session } : {}), ms: Date.now() - t0, ok: false, err: String(e?.message || e).slice(0, 120) });

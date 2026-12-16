@@ -41,9 +41,9 @@
     <div class="srev-banner">
       <div class="srev-title">
         <span class="msr4">edit_note</span>
-        <span>{t('本会话改过的文件')}</span>
+        <span>{t('本会话修改的文件')}</span>
       </div>
-      <div class="srev-note">{t('当前目录不是 Git 仓库，已汇总本轮对话内的文件变更')}</div>
+      <div class="srev-note">{t('当前目录不是 Git 仓库，已汇总本会话中的文件变更。')}</div>
     </div>
 
     {#if sessionChanges.files.length === 0}

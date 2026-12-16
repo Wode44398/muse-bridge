@@ -138,7 +138,7 @@ test('快满（≥98%）的号在请求发出前就让位给更空的号', async
   assert.equal(r.status, 200);
   assert.deepEqual(seen.map((s) => s.token), ['tokB']);
   assert.equal(router.routerStatus().log[0].reason, 'near:five_hour');
-  assert.equal(router.reasonText('near:five_hour'), '5 小时额度快满了');
+  assert.equal(router.reasonText('near:five_hour'), '5 小时额度接近上限');
 });
 
 test('当前号只是快满、别的号也快满：不来回倒（每倒一次要重建提示缓存）', async () => {

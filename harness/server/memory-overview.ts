@@ -160,7 +160,7 @@ export function buildMemoryOverview(opts: {
       quick.push(bucketFor(dir, {
         kind: "quick",
         ws: path.resolve(dir),
-        name: "快照对话",
+        name: "临时对话",
         createdAt,
         ...(fold(dir) === currentQuick ? { current: true } : {}),
       }));

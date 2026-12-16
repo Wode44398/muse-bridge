@@ -9,9 +9,9 @@
   import Icon from './Icon.svelte';
 
   const MODES = [
-    { k: 'ask', icon: 'shield', name: () => t('每次询问'), desc: () => t('只读；改文件、跑命令之前都先问你') },
-    { k: 'auto', icon: 'shield', name: () => t('工作区内自动'), desc: () => t('在项目里随便改、随便跑；联网或越出项目才问') },
-    { k: 'full', icon: 'shield-warn', name: () => t('完全访问'), desc: () => t('不再询问，也不限网络') },
+    { k: 'ask', icon: 'shield', name: () => t('每次询问'), desc: () => t('只读；修改文件或执行命令前需确认') },
+    { k: 'auto', icon: 'shield', name: () => t('工作区内自动'), desc: () => t('可在项目内自由修改文件和执行命令；联网或访问项目外内容前需确认') },
+    { k: 'full', icon: 'shield-warn', name: () => t('完全访问'), desc: () => t('无需确认，不限制网络访问') },
   ];
 
   const allowed = $derived(allowedPerms());

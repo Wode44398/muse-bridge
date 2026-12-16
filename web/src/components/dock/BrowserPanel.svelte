@@ -399,7 +399,7 @@
         releaseNative();
         dead = true; frameW = 0; frameH = 0; agentPtr = null; url = ''; urlInput = ''; tabs = [];
         noteBrowserMount(sid, false); hostOf(dockState)?.onBrowserTabs?.([], false);
-        urlHint = isolated ? t('已切到隔离存储，原来的标签已关闭；重新输入网址打开') : t('已切回共享登录态，原来的标签已关闭；重新输入网址打开');
+        urlHint = isolated ? t('已切换到隔离存储，原有标签已关闭。请重新输入网址。') : t('已切换回共享登录状态，原有标签已关闭。请重新输入网址。');
         setTimeout(() => (urlHint = ''), 3200);
       }
     } catch (e) {
@@ -708,7 +708,7 @@
         <span class="dot"></span>
         <span class="urltext sel-text">{url || 'about:blank'}</span>
       </div>
-      <span class="ro-tag">{t('只读直播')}</span>
+      <span class="ro-tag">{t('只读实时画面')}</span>
     </div>
   {:else}
   <div class="navwrap">
@@ -763,27 +763,27 @@
           {/each}
         </div>
         <div class="vm-row">
-          <input class="vp-in" type="number" min="200" max="4000" inputmode="numeric" bind:value={customW} aria-label={t('视口宽')} onkeydown={(e) => { if (e.key === 'Enter') { applyCustom(); menuOpen = false; } }} />
+          <input class="vp-in" type="number" min="200" max="4000" inputmode="numeric" bind:value={customW} aria-label={t('视口宽度')} onkeydown={(e) => { if (e.key === 'Enter') { applyCustom(); menuOpen = false; } }} />
           <span class="vp-x">×</span>
-          <input class="vp-in" type="number" min="200" max="4000" inputmode="numeric" bind:value={customH} aria-label={t('视口高')} onkeydown={(e) => { if (e.key === 'Enter') { applyCustom(); menuOpen = false; } }} />
+          <input class="vp-in" type="number" min="200" max="4000" inputmode="numeric" bind:value={customH} aria-label={t('视口高度')} onkeydown={(e) => { if (e.key === 'Enter') { applyCustom(); menuOpen = false; } }} />
           <button class="vp-go" onclick={() => { applyCustom(); menuOpen = false; }}>{t('应用')}</button>
         </div>
         <div class="vm-row chips">
-          <button class="chip" onclick={rotate} title={t('横竖屏对调')}>
+          <button class="chip" onclick={rotate} title={t('切换横竖屏')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg>
             {landscape ? t('竖屏') : t('横屏')}
           </button>
-          <button class="chip" class:on={emu.mobile} onclick={toggleTouch} title={t('触屏仿真：touch 事件 + 移动端 UA')}>
+          <button class="chip" class:on={emu.mobile} onclick={toggleTouch}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V4.5a1.5 1.5 0 0 1 3 0V11M12 10.5a1.5 1.5 0 0 1 3 0V12M15 11.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-1.2a6 6 0 0 1-4.8-2.4L3.6 16a1.5 1.5 0 0 1 2.3-1.9L9 17V11"/></svg>
             {t('触屏')}
           </button>
-          <button class="chip" class:on={emu.scheme !== 'auto'} onclick={cycleScheme} title={t('prefers-color-scheme：跟随 → 深色 → 浅色')}>
+          <button class="chip" class:on={emu.scheme !== 'auto'} onclick={cycleScheme}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></svg>
             {schemeLabel}
           </button>
         </div>
         <div class="vm-meta" class:warn={measuredOff}>
-          {#if measured}{measuredOff ? t('实测 {w}×{h} · DPR {dpr} · 触点 {touch} · 与期望不符', { w: measured.w, h: measured.h, dpr: measured.dpr, touch: measured.touch }) : t('实测 {w}×{h} · DPR {dpr} · 触点 {touch}', { w: measured.w, h: measured.h, dpr: measured.dpr, touch: measured.touch })}{:else}{t('尚未实测')}{/if}
+          {#if measured}{measuredOff ? t('实测 {w}×{h} · DPR {dpr} · 触点 {touch} · 尺寸与设定不符', { w: measured.w, h: measured.h, dpr: measured.dpr, touch: measured.touch }) : t('实测 {w}×{h} · DPR {dpr} · 触点 {touch}', { w: measured.w, h: measured.h, dpr: measured.dpr, touch: measured.touch })}{:else}{t('尚未实测')}{/if}
         </div>
         <div class="vm-sep"></div>
         {#if narrowNav}
@@ -797,9 +797,9 @@
           {/if}
         {/if}
         {#if sid}
-          <button class="vm-item" role="menuitemcheckbox" aria-checked={isolated} disabled={isoBusy} title={t('cookie 与网站存储不和别的对话共享，关掉浏览器即清空；切换会关闭当前标签')}
+          <button class="vm-item" role="menuitemcheckbox" aria-checked={isolated} disabled={isoBusy} title={t('Cookie 与网站数据不与其他对话共享，关闭浏览器后清除；切换将关闭当前标签。')}
             onclick={() => { menuOpen = false; toggleIsolated(); }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.8v5.2c0 4.4-2.9 7.9-7 9-4.1-1.1-7-4.6-7-9V6.3z"/>{#if isolated}<path d="M8.8 12.2l2.2 2.2 4.2-4.4"/>{/if}</svg>{isolated ? t('隔离存储：已开') : t('隔离存储')}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.8v5.2c0 4.4-2.9 7.9-7 9-4.1-1.1-7-4.6-7-9V6.3z"/>{#if isolated}<path d="M8.8 12.2l2.2 2.2 4.2-4.4"/>{/if}</svg>{isolated ? t('隔离存储：开启') : t('隔离存储')}
           </button>
         {/if}
         <button class="vm-item crit" onclick={() => { menuOpen = false; powerOff(); }}>
@@ -816,13 +816,13 @@
     {#if dead}
       <div class="bw-empty">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5M12 3.5C9.6 5.8 8.4 8.6 8.4 12s1.2 6.2 3.6 8.5"/></svg>
-        <div class="bw-t1">{readonly ? t('浏览器还没打开') : t('开始浏览')}</div>
-        <div class="bw-t2">{connecting ? t('连接中…') : readonly ? t('Claude 打开网页时，画面会实时出现在这里') : t('在上方输入网址；agent 使用浏览器时，画面也会出现在这里')}</div>
+        <div class="bw-t1">{readonly ? t('浏览器未打开') : t('开始浏览')}</div>
+        <div class="bw-t2">{connecting ? t('正在连接…') : readonly ? t('Claude 打开网页后，画面将在此实时显示。') : t('在上方输入网址。agent 使用浏览器时，画面也将在此显示。')}</div>
         {#if sid && !readonly}
           <!-- 打开之前就能选：这个对话要不要和别的对话分开 cookie / 存储 -->
           <button class="bw-iso" class:on={isolated} disabled={isoBusy} aria-pressed={isolated}
-            title={t('cookie 与网站存储不和别的对话共享，关掉浏览器即清空')} onclick={toggleIsolated}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.8v5.2c0 4.4-2.9 7.9-7 9-4.1-1.1-7-4.6-7-9V6.3z"/>{#if isolated}<path d="M8.8 12.2l2.2 2.2 4.2-4.4"/>{/if}</svg>{isolated ? t('隔离存储：已开') : t('隔离存储：关')}
+            onclick={toggleIsolated}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 2.8v5.2c0 4.4-2.9 7.9-7 9-4.1-1.1-7-4.6-7-9V6.3z"/>{#if isolated}<path d="M8.8 12.2l2.2 2.2 4.2-4.4"/>{/if}</svg>{isolated ? t('隔离存储：开启') : t('隔离存储：关闭')}
           </button>
         {/if}
       </div>
@@ -841,7 +841,7 @@
         {/key}
         {#if imeOn}
           <button class="ime-chip" onpointerdown={(e) => e.preventDefault()} onclick={closeIme}>
-            <span class="ime-t">{imeField ? t('正在输入：{field}', { field: imeField }) : t('键盘已连到页面')}</span><span class="ime-x">{t('收起')}</span>
+            <span class="ime-t">{imeField ? t('正在输入：{field}', { field: imeField }) : t('键盘已连接到页面')}</span><span class="ime-x">{t('收起')}</span>
           </button>
         {/if}
       </div>

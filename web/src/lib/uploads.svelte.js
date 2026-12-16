@@ -304,8 +304,8 @@ function reasonText(e) {
   const msg = (b && typeof b === 'object' ? b.error : typeof b === 'string' ? b : '') || '';
   if (s === 401 || s === 403) return msg === 'forbidden' || !msg ? t('没有权限') : tr(msg);
   if (s === 404) return t('目标文件夹不存在');
-  if (s === 413) return t('文件太大');
-  if (e?.message === 'stalled') return t('网络卡住了');
+  if (s === 413) return t('文件过大');
+  if (e?.message === 'stalled') return t('网络无响应');
   if (e?.retry) return t('网络中断');
   return tr(msg) || e?.message || '';
 }
@@ -363,7 +363,7 @@ const N_STATUS = { queued: 'up', running: 'up', done: 'done', error: 'error', ca
 function nativeReason(e) {
   if (/^HTTP 40[13]$/.test(e)) return t('没有权限');
   if (e === 'HTTP 404') return t('目标文件夹不存在');
-  if (e === 'HTTP 413') return t('文件太大');
+  if (e === 'HTTP 413') return t('文件过大');
   return tr(e);
 }
 

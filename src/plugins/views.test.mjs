@@ -207,7 +207,7 @@ test('积木：图片地址只认插件 web/ 下的图片；chat 要 page.chat�
     assert.equal(img(bad), undefined, bad);
   }
   assert.deepEqual(normalizeBlocks([{ type: 'chat', height: 10 }], { plugin: 'p', perms: ['ui'] }), [
-    { type: 'empty', title: '对话积木用不了', desc: '插件要在清单 permissions 里声明 page.chat 才能放对话积木' },
+    { type: 'empty', title: '无法使用对话积木', desc: '插件需在清单 permissions 中声明 page.chat 才能使用对话积木' },
   ]);
   assert.deepEqual(normalizeBlocks([{ type: 'chat', height: 10, session: ' s1 ', onSession: 'bind' }], { plugin: 'p', perms: ['page.chat'], actions: ['bind'] }), [
     { type: 'chat', session: 's1', onSession: 'bind', height: 240 },
@@ -298,15 +298,15 @@ test('viewApp：初始 state、按身份可见、动作名过滤、state 上限�
   assert.equal(o.tree[0].text, 'string false', '第一次 view 看到的初始 state 与之后随请求回来的同形状');
 });
 
-test('viewApp：view 出错 / 超时画「应用出错了」并写插件日志', async () => {
+test('viewApp：view 出错 / 超时画「应用出错」并写插件日志', async () => {
   const c = await viewApp(HOST, { plugin: APP, id: 'crash' });
-  assert.deepEqual(c.tree, [{ type: 'empty', title: '应用出错了', desc: 'view 炸了' }]);
+  assert.deepEqual(c.tree, [{ type: 'empty', title: '应用出错', desc: 'view 炸了' }]);
   assert.ok(pluginLogs(APP).some((l) => /应用「crash」的 view 出错：view 炸了/.test(l.text)));
   const old = APP_LIMITS.viewMs;
   APP_LIMITS.viewMs = 80;
   try {
     const h = await viewApp(HOST, { plugin: APP, id: 'hang' });
-    assert.equal(h.tree[0].title, '应用出错了');
+    assert.equal(h.tree[0].title, '应用出错');
     assert.match(h.tree[0].desc, /秒没回/);
     assert.ok(pluginLogs(APP).some((l) => /应用「hang」的 view 出错/.test(l.text)));
   } finally { APP_LIMITS.viewMs = old; }

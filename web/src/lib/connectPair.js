@@ -130,12 +130,12 @@ function logoutPrevious() {
 /** 给人看的失败原因。 */
 export function connectErrorText(e) {
   switch (e?.code) {
-    case 'unreachable': return t('连不上二维码里的地址：手机和电脑在同一个 Wi-Fi 吗？电脑上的 bridge 开着吗？');
-    case 'mismatch': return t('这个地址上的不是出码的那台服务器（局域网里可能有别的 bridge），没有把配对码发过去');
-    case 'expired': return tr(e.msg) || t('配对码已过期或已用过，请在电脑上刷新后重试');
-    case 'rate': return tr(e.msg) || t('尝试次数过多，请稍后再试');
-    case 'address': return t('请填入电脑上 bridge 的地址');
-    case 'token': return t('访问令牌不对。要填配对码的话，配对码是电脑上二维码旁边的 8 位数字');
+    case 'unreachable': return t('无法连接二维码中的地址。请确认手机与电脑已连接到同一 Wi-Fi，且电脑上的 Bridge 正在运行。');
+    case 'mismatch': return t('该地址上的服务器与生成配对码的服务器不一致，配对码未发送。局域网中可能有其他 Bridge 服务器。');
+    case 'expired': return tr(e.msg) || t('配对码已过期或已使用，请在电脑上刷新后重试');
+    case 'rate': return tr(e.msg) || t('尝试次数过多，请稍后重试');
+    case 'address': return t('请输入电脑上 Bridge 的地址');
+    case 'token': return t('访问令牌无效。如需使用配对码，请输入电脑上二维码旁的 8 位数字。');
     case 'digits': return t('配对码是 8 位数字，请对照电脑上显示的配对码重新输入');
     default: return tr(e?.code ? e.msg : e?.message) || t('连接失败，请重试');
   }
@@ -166,7 +166,7 @@ export function startConnectPresenter(onUpdate, { maxRounds = 6, via = '' } = {}
     try { tk = await api.post('/api/pair/connect', { origin: pageOrigin(), via }); }
     catch (e) {
       if (dead()) return;
-      emit({ status: 'error', error: tr(e?.body?.error) || (e?.status === 429 ? t('请求过多，请稍后再试') : e?.status === 404 ? t('服务端版本太旧，不支持扫码配对') : t('二维码生成失败，点击重试')) });
+      emit({ status: 'error', error: tr(e?.body?.error) || (e?.status === 429 ? t('请求过多，请稍后重试') : e?.status === 404 ? t('服务端版本过旧，不支持扫码配对') : t('二维码生成失败，点击重试')) });
       return;
     }
     if (dead()) { cancelQuiet(tk.id); return; }
@@ -180,7 +180,7 @@ export function startConnectPresenter(onUpdate, { maxRounds = 6, via = '' } = {}
         if (dead()) return;
         if (e?.status === 404) v = { status: 'expired' };
         else {
-          if (++fails > 6) { emit({ status: 'error', error: t('连不上服务器，点击重试') }); return; }
+          if (++fails > 6) { emit({ status: 'error', error: t('无法连接服务器，点击重试') }); return; }
           await sleep(1500 * fails);
           continue;
         }

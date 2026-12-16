@@ -93,7 +93,7 @@ function stash(r) {
 }
 
 function nudgeLogin() {
-  showToast(t('登录后接着处理插件页面的请求'));
+  showToast(t('登录后将继续处理插件页面的请求'));
   ui.loginOpen = true;
 }
 
@@ -244,7 +244,7 @@ async function run(type, info, plugin, signal, chan) {
     // 同 GET host-request 的退避：这一步拿不到就整单按取消收场，人得回插件页重点一次
     const g = await retrying(() => grantsOf(plugin));
     if (!g.declared.some((d) => d?.id === 'page.files')) {
-      showToast(t('插件「{name}」没有声明文件权限，选不了文件', { name: who.pluginName }), 'err');
+      showToast(t('插件「{name}」未声明文件权限，无法选择文件', { name: who.pluginName }), 'err');
       return { cancelled: true, failed: true };
     }
     if (!(await ensureGrant(who, 'page.files', g, signal))) return { cancelled: true };
@@ -309,7 +309,7 @@ async function handle(r) {
     } finally {
       if (timer) clearTimeout(timer);
     }
-    if (late) { failed = true; result = DENY[type] || { cancelled: true }; showToast(t('插件页面的这个请求等太久，已经作废了；回到插件页面再点一次'), 'err'); }
+    if (late) { failed = true; result = DENY[type] || { cancelled: true }; showToast(t('插件页面的请求已超时失效，请返回插件页面重试'), 'err'); }
   }
   await finish(r, base, type, result, failed, late);
 }

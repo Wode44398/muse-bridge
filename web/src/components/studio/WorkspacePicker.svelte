@@ -71,6 +71,6 @@
         {/each}
       </div>
     {/if}
-    {#if !folders.length && !hits.length}<div class="op-empty">{kind === 'audio' ? t('这个文件夹里没有音频') : kind === 'video' ? t('这个文件夹里没有视频') : t('这个文件夹里没有图片')}</div>{/if}
+    {#if !folders.length && !hits.length}<div class="op-empty">{kind === 'audio' ? t('此文件夹中没有音频') : kind === 'video' ? t('此文件夹中没有视频') : t('此文件夹中没有图片')}</div>{/if}
   {/if}
 </Layer>

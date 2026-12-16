@@ -6,6 +6,6 @@ export const WAKEUP_KIND = "wakeup";
 export function wakeupNoticeText(text: string): string {
   const reason = /^\[Scheduled wakeup\][^\n]*?Reason: ([^\n]+)/.exec(text)?.[1]?.trim() ?? "";
   const late = /It fired (\d+ \w+) late/.test(text);
-  if (reason) return late ? t("定时唤醒（晚了一会儿）：{reason}", { reason }) : t("定时唤醒：{reason}", { reason });
-  return late ? t("定时唤醒（晚了一会儿）") : t("定时唤醒");
+  if (reason) return late ? t("定时唤醒（延迟触发）：{reason}", { reason }) : t("定时唤醒：{reason}", { reason });
+  return late ? t("定时唤醒（延迟触发）") : t("定时唤醒");
 }

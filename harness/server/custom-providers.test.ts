@@ -133,13 +133,13 @@ test("地址规范化：尾斜杠、/chat/completions、/messages、缺协议都
   assert.equal(normalizeBaseUrl("api.example.com/v1"), "https://api.example.com/v1");
   assert.throws(() => normalizeBaseUrl(""), /接口地址/);
   assert.throws(() => normalizeBaseUrl("ftp://x.com"), /http/);
-  assert.throws(() => normalizeBaseUrl("https://u:p@x.com/v1"), /账号密码/);
+  assert.throws(() => normalizeBaseUrl("https://u:p@x.com/v1"), /用户名和密码/);
 });
 
 test("key 被拒：不保存，也不提示手填模型", async () => {
   await assert.rejects(
     () => addCustomProvider({ name: "坏的", baseUrl: base, apiKey: "sk-FAKE-wrong" }),
-    (e: Error & { needsModel?: boolean }) => /API key 被拒绝/.test(e.message) && !e.needsModel,
+    (e: Error & { needsModel?: boolean }) => /API Key 被拒绝/.test(e.message) && !e.needsModel,
   );
   assert.equal(listCustomProviders().length, 0);
 });
@@ -377,7 +377,7 @@ test("识别：拉型号附能力猜测、不再截到 200；检测连接推荐�
 });
 
 test("公开 /models 的端点（OpenRouter 一类）：key 填错不能「保存成功」；超过 300 个型号不静默截断", async () => {
-  await assert.rejects(() => addCustomProvider({ baseUrl: `${origin}/pub/v1`, apiKey: "sk-FAKE-wrong" }), /API key 被拒绝（HTTP 401）/);
+  await assert.rejects(() => addCustomProvider({ baseUrl: `${origin}/pub/v1`, apiKey: "sk-FAKE-wrong" }), /API Key 被拒绝（HTTP 401）/);
   const { provider, warning } = await addCustomProvider({ baseUrl: `${origin}/pub/v1`, apiKey: GOOD_KEY });
   try {
     assert.equal(provider.models.length, 300);
@@ -461,7 +461,7 @@ test("旧版表单只换 Key：编辑器里挑好的型号表不被 /models 整�
     assert.equal(r.provider.defaultModel, "my-alias");
     assert.equal(customProviderKey(provider.id), GOOD_KEY);
     // 新 Key 被拒照旧不保存
-    await assert.rejects(() => updateCustomProvider(provider.id, { name: "挑过的", baseUrl: base, apiKey: "sk-FAKE-wrong" }), /API key 被拒绝（HTTP 401）/);
+    await assert.rejects(() => updateCustomProvider(provider.id, { name: "挑过的", baseUrl: base, apiKey: "sk-FAKE-wrong" }), /API Key 被拒绝（HTTP 401）/);
     assert.equal(customProviderKey(provider.id), GOOD_KEY);
     // 老表单手填一个型号：加在最前，原来的留着
     const m = await updateCustomProvider(provider.id, { name: "挑过的", baseUrl: base, model: "hand-typed" });
@@ -474,17 +474,17 @@ test("旧版表单只换 Key：编辑器里挑好的型号表不被 /models 整�
 
 test("不再静默截断 / 丢档：超过 300 个型号照实拒；放不进七级思考档的档位照实拒", async () => {
   const many = Array.from({ length: 301 }, (_, i) => ({ id: `m-${i}` }));
-  await assert.rejects(() => addCustomProvider({ baseUrl: base, apiKey: GOOD_KEY, models: many }), /型号最多 300 个（这次提交了 301 个）/);
+  await assert.rejects(() => addCustomProvider({ baseUrl: base, apiKey: GOOD_KEY, models: many }), /模型数量上限为 300 个（本次提交 301 个）/);
   const eight = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"].map((id) => ({ id, value: id }));
   await assert.rejects(
     () => addCustomProvider({ baseUrl: base, apiKey: GOOD_KEY, models: [{ id: "my-chat-7b", thinking: "effort", effortField: "reasoning_effort", efforts: eight }] }),
-    /「my-chat-7b」的思考档位放不下.*ultra/,
+    /「my-chat-7b」的思考档位超出上限.*ultra/,
   );
   // 七个自由命名的档：关闭档以外只有 6 个槽
   const seven = Array.from({ length: 7 }, (_, i) => ({ id: `t${i + 1}`, value: `v${i + 1}` }));
   await assert.rejects(
     () => addCustomProvider({ baseUrl: base, apiKey: GOOD_KEY, models: [{ id: "my-chat-7b", thinking: "effort", effortField: "reasoning_effort", efforts: seven }] }),
-    /放不下.*t7/,
+    /超出上限.*t7/,
   );
   assert.deepEqual(slotView({ thinking: "effort", efforts: seven.slice(0, 6) }).dropped, []);
 });
@@ -508,7 +508,7 @@ test("胶囊「模型自带思考」按这一档真发不发东西判断，不�
     assert.deepEqual(spec("qwen-vl-max").autoThinkAt, ["off"]);
     assert.deepEqual(spec("think-only").efforts, ["high"]);
     assert.deepEqual(spec("think-only").autoThinkAt, ["high"]);
-    assert.equal(spec("think-only").effortLabels?.high, "模型自带思考");
+    assert.equal(spec("think-only").effortLabels?.high, "模型始终思考");
   } finally {
     await removeCustomProvider(provider.id);
   }
@@ -533,7 +533,7 @@ test("报错说人话：自定义服务的 404（地址 / 协议不对）、语�
   const a = classifyHttpError(404, "<html>openresty</html>", undefined, ctx);
   assert.equal(a.class, "endpoint");
   assert.equal(a.retriable, false);
-  assert.match(a.summary, /接口地址或协议不对.*OpenAI Chat Completions.*模型服务 › 小米/);
+  assert.match(a.summary, /接口地址或协议有误.*OpenAI Chat Completions.*模型服务 › 小米/);
   const b = classifyHttpError(400, JSON.stringify({ error: { message: "ASR request requires a user message with input_audio content" } }), undefined, ctx);
   assert.equal(b.class, "not_chat");
   const c = classifyHttpError(401, JSON.stringify({ error: { message: "invalid key" } }), undefined, ctx);
@@ -543,13 +543,13 @@ test("报错说人话：自定义服务的 404（地址 / 协议不对）、语�
   const pro = { ...ctx, model: "mimo-v2.6-pro" };
   const d = classifyHttpError(400, JSON.stringify({ error: { message: "input_audio is not supported" } }), undefined, pro);
   assert.equal(d.class, "bad_request");
-  assert.match(d.summary, /不收音频/);
+  assert.match(d.summary, /不支持音频输入/);
   // 国内中转对下架型号回 JSON 404「模型 xxx 不存在」：是型号不对，不是地址不对
   const e = classifyHttpError(404, JSON.stringify({ error: { message: "模型 mimo-v2.6-pro 不存在" } }), undefined, pro);
   assert.equal(e.class, "bad_request");
-  assert.match(e.summary, /找不到型号/);
+  assert.match(e.summary, /未找到型号/);
   const f = classifyHttpError(404, JSON.stringify({ error: { message: "mimo-v2.6-pro does not exist" } }), undefined, pro);
-  assert.match(f.summary, /找不到型号/, "原文里提到型号 ID 也算在说型号");
+  assert.match(f.summary, /未找到型号/, "原文里提到型号 ID 也算在说型号");
   // 内置厂商不受影响
   assert.equal(classifyHttpError(404, "<html>x</html>").class, "bad_request");
 });

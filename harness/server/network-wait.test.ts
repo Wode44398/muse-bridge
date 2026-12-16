@@ -120,7 +120,7 @@ test("本机模型路由连不上（插件没开）：立刻明说，不进 30 �
   const events = await run(adapter);
   const end = lastOf(events);
   assert.equal(end?.e, "error");
-  assert.match(end.e === "error" ? end.message : "", /本机模型路由连不上：插件可能没开/);
+  assert.match(end.e === "error" ? end.message : "", /无法连接本机模型路由，插件可能未启用/);
   assert.equal(adapter.calls, 1, "连不上只试一次");
   assert.ok(!events.some((e) => e.e === "context" && e.waiting), "不进任何等待");
   assert.ok(Date.now() - t0 < 5000);
@@ -140,7 +140,7 @@ test("本机模型 503 等到 180 秒上限：如实说还没加载好", async (
   const adapter = adapterOf("custom-0000beef", () => "503", { local: true });
   const end = lastOf(await run(adapter));
   assert.equal(end?.e, "error");
-  assert.match(end.e === "error" ? end.message : "", /本机模型 \d+ 秒还没加载好/);
+  assert.match(end.e === "error" ? end.message : "", /本机模型 \d+ 秒后仍未加载完成/);
 });
 
 test("不是本机型号的 127.0.0.1 服务连不上：照旧按断网等", async () => {

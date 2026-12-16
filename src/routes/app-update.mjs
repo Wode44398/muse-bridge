@@ -105,7 +105,7 @@ function noApkPage(req, res) {
     + '<h1>' + (en ? 'This server has no app build to hand out' : '这台服务器没有可发的 App 版本') + '</h1>'
     + '<p>' + (en ? 'The phone app is served by your bridge server itself. This one doesn’t have a build for its version yet.'
       : '手机 App 由你的 bridge 服务器自己发，这台服务器上还没有和它版本对应的安装包。') + '</p>'
-    + (rel ? '<p><a href="' + esc(rel) + '" rel="noopener noreferrer">' + (en ? 'Download it from the release page' : '去发布页下载') + '</a></p>' : '')
+    + (rel ? '<p><a href="' + esc(rel) + '" rel="noopener noreferrer">' + (en ? 'Download from the release page' : '前往发布页下载') + '</a></p>' : '')
     + '</html>';
   res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(body);

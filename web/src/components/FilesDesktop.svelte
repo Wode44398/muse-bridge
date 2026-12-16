@@ -473,7 +473,7 @@
     if (!hit && onSrv && homeAbs && foldAbs(abs) === foldAbs(homeAbs)) hit = { loc: sessionLocFor(homeAbs), rel: '' };
     if (!hit && onSrv && float && me.kind === 'admin') hit = { loc: floatLocFor(abs), rel: '' };
     if (!hit) {
-      toast(nativeOk || kind === 'native' ? t('「{path}」不在已添加的位置里，可在左侧「添加位置…」里授权', { path: abs }) : t('「{path}」不在可访问的位置里', { path: abs }));
+      toast(nativeOk || kind === 'native' ? t('「{path}」不在已添加的位置中，可通过左侧「添加位置…」授权访问', { path: abs }) : t('「{path}」不在可访问的位置中', { path: abs }));
       return false;
     }
     await P.navTo({ locationId: hit.loc.id, mode: 'browse', path: hit.rel });
@@ -732,7 +732,7 @@
     if (!d || d.busy) return;
     const name = d.name.trim();
     if (!name) return;
-    if (/[\\/]/.test(name) || name === '.' || name === '..') { d.err = t('文件夹名不能包含斜杠或点路径'); return; }
+    if (/[\\/]/.test(name) || name === '.' || name === '..') { d.err = t('文件夹名称不能包含斜杠，也不能为「.」或「..」'); return; }
     d.busy = true; d.err = '';
     const dir = path;
     try {
@@ -848,7 +848,7 @@
     if (m?.w > 0 && m?.h > 0) return `${m.w} × ${m.h}`;
     return fmtSize(it.size);
   }
-  const statusNote = $derived(searching && searchTruncated ? t('结果超过 200 条，已截断') : !searching && mode === 'browse' && truncated ? t('目录超过 2000 项，仅显示前 2000') : '');
+  const statusNote = $derived(searching && searchTruncated ? t('结果超过 200 条，仅显示前 200 条') : !searching && mode === 'browse' && truncated ? t('文件夹内超过 2000 项，仅显示前 2000 项') : '');
 
   // —— 提示与撤销条（落在主区正中、状态栏上方；真发生了一件事、还能反悔时才带「撤销」）——
   let note = $state({ text: '', undo: null });

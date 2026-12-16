@@ -3,134 +3,138 @@
 // 档位译名：普通 = Standard（沿用），完全信任 = Full trust（2026-10-22 起取代 Pro）。
 export default {
   // —— 给别人用 / 隔离等级（SaAccess.svelte）——
-  '给别人用': 'Sharing',
-  '开放给其他人使用（多用户）': 'Let other people use this server (multi-user)',
-  '开放给其他人使用？': 'Let other people use this server?',
-  '打开后可以发邀请码、让别人注册账号。每人有自己的目录和对话，但这台服务端只有「逻辑隔离」：普通档（没有命令行）的人彼此看不到；完全信任档的人能读到服务器上所有人的数据和全部凭据，等同管理员。邀请码默认只发普通档。重启服务端后生效。':
-    'You’ll be able to create invite codes so others can sign up. Each person gets their own folder and chats, but this server only has logical isolation: Standard users (no shell) can’t see each other, while Full trust users can read everyone’s data and every credential on the server, the same as an admin. Invites are Standard by default. Takes effect after the server restarts.',
-  '打开多用户': 'Turn on',
-  '只给自己用？': 'Keep this server to yourself?',
-  '关掉后普通账号都登不上了（服务账号除外），已有账号和数据都保留，以后再打开就恢复。重启服务端后生效。':
-    'Regular accounts won’t be able to sign in (service accounts still can). Existing accounts and data are kept, and everything comes back if you turn this on again. Takes effect after the server restarts.',
-  '关掉': 'Turn off',
+  '共享': 'Sharing',
+  '多用户模式': 'Multi-user mode',
+  '启用多用户模式？': 'Enable multi-user mode?',
+  '启用后，可发放邀请码供其他用户注册，每位用户拥有独立的目录与对话。此服务器仅支持逻辑隔离：普通档用户（无命令行）之间互不可见；完全信任档用户可读取服务器上所有用户的数据与全部凭据，等同管理员。邀请码默认为普通档。重启服务端后生效。':
+    'Once enabled, you can create invite codes so others can sign up. Each user gets their own folder and chats. This server only provides logical isolation: Standard users (no shell) can’t see each other, while Full trust users can read every user’s data and all credentials on the server, the same as an admin. Invite codes are Standard by default. Takes effect after the server restarts.',
+  '启用': 'Enable',
+  '停用多用户模式？': 'Disable multi-user mode?',
+  '停用后，除服务账号外，其他用户将无法登录；已有账号与数据将保留，重新启用后即可恢复。重启服务端后生效。':
+    'Other users won’t be able to sign in, but service accounts still can. Existing accounts and data are kept and come back when you enable it again. Takes effect after the server restarts.',
   '已保存，重启服务端后生效': 'Saved. Takes effect after the server restarts.',
-  '已打开，重启服务端后生效': 'Turned on. Takes effect after the server restarts.',
-  '已关闭，重启服务端后生效': 'Turned off. Takes effect after the server restarts.',
-  '开着：可以发邀请码、让别人注册；每人有自己的目录和对话': 'On: you can create invite codes for others to sign up. Each person gets their own folder and chats.',
-  '关着：只有你（访问令牌 / 扫码）和服务账号能登录': 'Off: only you (access token / QR code) and service accounts can sign in.',
-  '重启服务端': 'Restart the server',
-  '等没有在跑的对话时自动重启（最多等 30 分钟）': 'Restarts automatically once no chats are running (waits up to 30 minutes).',
-  '这台服务端没有守护进程托管：请在托盘里重启本机服务端，或在服务器上手动重启': 'No supervisor manages this server. Restart the local server from the tray, or restart it manually on the server.',
+  '已启用，重启服务端后生效': 'Enabled. Takes effect after the server restarts.',
+  '已停用，重启服务端后生效': 'Disabled. Takes effect after the server restarts.',
+  '重启服务端': 'Restart the server',
+  '此服务器未由守护进程托管，请在托盘中重启本机服务端，或在服务器上手动重启。': 'No supervisor manages this server. Restart the local server from the tray, or restart it manually on the server.',
   '空闲时重启': 'Restart when idle',
   '隔离等级：{level}': 'Isolation level: {level}',
   '逻辑隔离': 'Logical isolation',
   '进程隔离': 'Process isolation',
-  '容器隔离': 'Container isolation',
-  '普通档：没有命令行，Claude 只能在他自己的目录里读写，看不到别人的对话和文件——可以放心发。':
-    'Standard: no shell. Claude can only read and write in that person’s own folder and can’t see anyone else’s chats or files. Safe to hand out.',
-  '完全信任档：有命令行、终端和浏览器，跑在服务端同一个系统账户下，能读到服务器上所有人的对话、文件和全部凭据（号池令牌、各家 API Key），等同管理员——只给你完全信任的人。':
-    'Full trust: shell, terminal, and browser, all running under the server’s own system account. They can read everyone’s chats, files, and every credential on the server (pool tokens, API keys), the same as an admin. Give it only to people you fully trust.',
-  '原生 Windows 只能做到逻辑隔离；进程隔离、容器隔离（Linux）还没接入，接入后完全信任档才会被关进沙箱。':
+  '容器隔离': 'Container isolation',
+  '完全信任档：可使用命令行、终端与浏览器，与服务端运行于同一系统账户，可读取服务器上所有用户的对话、文件与全部凭据（账号池令牌、各服务商 API Key），等同管理员。仅授予你完全信任的人。':
+    'Full trust: shell, terminal, and browser, running under the same system account as the server. These users can read every user’s chats, files, and all credentials on the server (account pool tokens and API keys), the same as an admin. Grant it only to people you fully trust.',
+  '原生 Windows 仅支持逻辑隔离；进程隔离与容器隔离（Linux）尚未支持，支持后完全信任档将在沙箱中运行。':
     'Native Windows can only provide logical isolation. Process and container isolation (Linux) aren’t available yet; until they are, Full trust isn’t sandboxed.',
-  '进程隔离、容器隔离还没接入：现在的 Docker 镜像里所有成员也是同一个系统用户，只把成员和宿主隔开了。':
+  '进程隔离与容器隔离尚未支持：当前 Docker 镜像中所有成员使用同一系统用户，仅与宿主机隔离。':
     'Process and container isolation aren’t available yet. In the current Docker image every member runs as the same system user, so members are isolated from the host but not from each other.',
-  '进程隔离、容器隔离还没接入：所有成员和服务端跑在同一个系统账户下，彼此之间只有逻辑隔离。':
+  '进程隔离与容器隔离尚未支持：所有成员与服务端运行于同一系统账户，彼此之间仅有逻辑隔离。':
     'Process and container isolation aren’t available yet. Every member runs under the same system account as the server, so they’re only logically isolated from each other.',
   // 升级前发的、还没用的完全信任（Pro）码
-  '升级前发的完全信任邀请码': 'Older Full trust invite codes',
-  '还有 {n} 张升级前发的完全信任邀请码没用': '{n} older Full trust invite codes haven’t been used',
-  '这些码不会过期，发的时候也没经过「等同管理员」的确认：谁拿到都能注册出有命令行、能读到所有人数据和凭据的账号。不再需要就作废。':
+  '旧版完全信任邀请码': 'Older Full trust invite codes',
+  '{n} 个旧版完全信任邀请码尚未使用': { one: '{n} older Full trust invite code hasn’t been used', other: '{n} older Full trust invite codes haven’t been used' },
+  '这些邀请码不会过期，发放时也未经过「等同管理员」的确认：任何持有者都可注册拥有命令行、可读取所有用户数据与凭据的账号。如不再需要，请作废。':
     'These codes never expire and were created without confirming that Full trust is the same as admin. Anyone who has one can sign up for an account with shell access that can read everyone’s data and credentials. Revoke them if you no longer need them.',
   '全部作废': 'Revoke all',
-  '作废这些老的完全信任邀请码？': 'Revoke these older Full trust invite codes?',
-  '作废后这 {n} 张码就不能再注册了；已经用它们注册的账号不受影响。要给人发码，重新生成（新码 7 天内有效、默认普通档）。':
-    'These {n} codes will no longer work for sign-up. Accounts already created with them aren’t affected. To invite someone, create a new code (new codes are valid for 7 days and Standard by default).',
-  '有 {n} 张没作废成功': '{n} codes couldn’t be revoked',
+  '作废旧版完全信任邀请码？': 'Revoke older Full trust invite codes?',
+  '作废后，这 {n} 个邀请码将无法再用于注册；已用其注册的账号不受影响。如需邀请他人，请重新生成（新邀请码 7 日内有效，默认为普通档）。':
+    { one: '{n} code will stop working for sign-up. Accounts already created with it aren’t affected. To invite someone, create a new code (valid for 7 days, Standard by default).', other: '{n} codes will stop working for sign-up. Accounts already created with them aren’t affected. To invite someone, create a new code (valid for 7 days, Standard by default).' },
+  '{n} 个邀请码作废失败': { one: 'Couldn’t revoke {n} code', other: 'Couldn’t revoke {n} codes' },
   '待确认的完全信任账号': 'Full trust accounts to review',
-  '这些账号是改名「完全信任」之前开的（Pro 档或没写档位），不会自动降级。逐个确认保留，或在「管理」里降为普通。':
+  '这些账号创建于档位更名为「完全信任」之前（Pro 档或未设置档位），不会自动降级。请逐个确认保留，或在「管理」中降为普通档。':
     'These accounts were created before the tier was renamed Full trust (Pro, or no tier set). They won’t be downgraded automatically. Confirm each one, or downgrade it to Standard under “Manage”.',
   '全部确认保留完全信任？': 'Keep Full trust for all of them?',
-  '{names} 会继续有命令行，能读到服务器上所有人的数据和全部凭据。只确认你完全信任的人；不确定的，在下面他的「管理」里降为普通。':
+  '{names} 将继续拥有命令行权限，可读取服务器上所有用户的数据与全部凭据。请仅确认你完全信任的人；如有疑虑，请在下方对应用户的「管理」中降为普通档。':
     '{names} will keep shell access and can read everyone’s data and every credential on the server. Only confirm people you fully trust; for anyone you’re unsure about, downgrade them to Standard under “Manage” below.',
   '全部确认': 'Confirm all',
   '已确认': 'Confirmed',
   // 「额度与注册」页（SaPolicy.svelte）多用户关着时，指向「用户」页的开关
-  '这台主机没开多用户，注册始终关闭；要给别人用，在「用户」页最上面打开「给别人用」':
-    'Multi-user mode is off on this host, so sign-ups are always closed. To let other people use it, turn on Sharing at the top of the Users page.',
+  '此服务器未启用多用户模式，注册始终关闭；如需开放，请在「用户」页顶部启用「多用户模式」。':
+    'Multi-user mode is off on this server, so sign-ups are always closed. To open sign-ups, enable “Multi-user mode” at the top of the Users page.',
 
   // —— 用户（SaUsers.svelte）——
   '普通': 'Standard',
   '完全信任': 'Full trust',
   '完全信任用户': 'Full trust user',   // 设置页「账户」里自己的身份（Settings.svelte / SettingsDesktop.svelte）
-  '待确认': 'Review',
-  '在改名为「完全信任」之前开通，待确认': 'Granted before the Full trust rename. Awaiting confirmation.',
-  '账号 id：{id}': 'Account ID: {id}',
+  '待确认': 'Pending',
+  '账号 ID：{id}': 'Account ID: {id}',
   '＋ 完全信任邀请码': '＋ Full trust invite',
-  '完全信任档有命令行、终端和浏览器，跑在服务端同一个系统账户下：能读到服务器上所有人的对话、文件和全部凭据（号池令牌、各家 API Key），等同管理员。只给你完全信任的人。':
-    'Full trust includes a shell, terminal, and browser that run under the server’s own system account. They can read everyone’s chats, files, and every credential on the server (pool tokens, API keys), the same as an admin. Give it only to people you fully trust.',
-  '我了解，给完全信任': 'I understand, grant Full trust',
-  '发完全信任邀请码？': 'Create a Full trust invite?',
-  '建一个完全信任账号？': 'Create a Full trust account?',
-  '把 {name} 升为完全信任？': 'Upgrade “{name}” to Full trust?',
-  '{name} 已升为完全信任': '“{name}” now has Full trust',
-  '{name} 已降为普通': '“{name}” is now Standard',
-  '把 {name} 降为普通？': 'Downgrade “{name}” to Standard?',
-  '马上收回命令行：他正在跑的对话会中止，侧栏终端和浏览器关掉。账号、对话和文件都保留，以后可以再升回来。':
+  '完全信任档可使用命令行、终端和浏览器，这些工具与服务端运行于同一系统账户，可读取服务器上所有用户的对话、文件以及全部凭据（包括账号池令牌与 API Key），权限等同管理员。请仅授予你完全信任的人。':
+    'Full trust includes a shell, terminal, and browser that run under the server’s system account. They can read every user’s chats and files and every credential on the server, including pool tokens and API keys, the same as an admin. Grant it only to people you fully trust.',
+  '授予完全信任': 'Grant Full trust',
+  '生成完全信任邀请码？': 'Create a Full trust invite?',
+  '新建完全信任账号？': 'Create a Full trust account?',
+  '将 {name} 升级为完全信任？': 'Upgrade “{name}” to Full trust?',
+  '已将 {name} 升级为完全信任': 'Upgraded “{name}” to Full trust',
+  '已将 {name} 降级为普通': 'Downgraded “{name}” to Standard',
+  '将 {name} 降级为普通？': 'Downgrade “{name}” to Standard?',
+  '命令行权限将立即收回：该用户运行中的对话将中止，侧栏终端和浏览器将关闭。账号、对话和文件均保留，之后可再次升级。':
     'Shell access is removed right away: their running chats will stop, and their side-panel terminal and browser will close. Their account, chats, and files are kept, and you can upgrade them again later.',
-  '降为普通': 'Downgrade',
-  '确认 {name} 保留完全信任？': 'Keep Full trust for “{name}”?',
-  '确认保留完全信任': 'Keep Full trust',
-  '升为完全信任（给命令行）': 'Upgrade to Full trust (shell access)',
+  '降级': 'Downgrade',
+  '保留 {name} 的完全信任？': 'Keep Full trust for “{name}”?',
+  '保留完全信任': 'Keep Full trust',
+  '升级为完全信任（开放命令行）': 'Upgrade to Full trust (shell access)',
   '完全信任（有命令行）': 'Full trust (shell access)',
   '完全信任（有命令行）单次邀请码，注册时填入：': 'Single-use Full trust invite code (shell access). Enter it when signing up:',
   '停用 {name}？': 'Disable “{name}”?',
-  '他会立刻被登出、在跑的对话会中止、他登记的电脑断开，他发出去的聊天快照链接也会关掉；数据都保留，重新启用后登录和电脑都恢复。':
+  '该用户将立即退出登录，运行中的对话将中止，已登记的电脑将断开连接，已分享的聊天快照链接将关闭。数据均保留，重新启用后可恢复登录与电脑连接。':
     'They’ll be signed out right away, their running chats will stop, their registered computers will disconnect, and any chat snapshot links they shared will be closed. Their data is kept, and they can sign in and use their computers again once you enable the account.',
   '停用': 'Disable',
-  '改登录名': 'Change username…',
-  '改 {name} 的登录名': 'Change the username for “{name}”',
-  '只改登录用的名字：他的对话、文件、设备、用量都跟着账号走，不受影响。他下次登录要用新名字。':
-    'Only the sign-in name changes. Their chats, files, devices, and usage stay with the account. They’ll need the new name the next time they sign in.',
+  '修改登录名': 'Change username…',
+  '修改 {name} 的登录名': 'Change the username for “{name}”',
+  '仅修改登录名，该用户的对话、文件、设备与用量不受影响。下次登录时需使用新登录名。':
+    'Only the username changes. This user’s chats, files, devices, and usage aren’t affected. They’ll need to use the new username the next time they sign in.',
   '新登录名（字母 / 数字 / _ -）': 'New username (letters, numbers, _ -)',
   '新登录名不能为空': 'Enter a new username',
   '改名': 'Rename',
-  '已改名为 {name}': 'Renamed to “{name}”',
-  '他会立刻被登出；在跑的对话中止，他登记的电脑、端口转发、铸的聊天快照、用过的邀请记录和用量一并删除。这个账号 id 以后不再使用：同名的人重新注册，拿不到他的任何东西。':
-    'They’ll be signed out right away and their running chats will stop. Their registered computers, port forwards, chat snapshots, used invite records, and usage are deleted too. This account ID is never reused, so someone who signs up later with the same name gets none of it.',
-  '连对话、文件、媒体一起删（不可恢复）': 'Also delete their chats, files, and media (can’t be undone)',
-  '数据归档：整个目录挪进用户根下的 _archive 文件夹，只有你能找回': 'Archive their data: move the whole folder into _archive in the users folder, where only you can get it back',
+  '重命名': 'Rename',
+  '已将登录名修改为 {name}': 'Username changed to “{name}”',
+  '该用户将立即退出登录，运行中的对话将中止；其登记的电脑、端口转发、聊天快照、已用邀请记录与用量将一并删除。该账号 ID 不再复用，同名用户重新注册无法获取其任何数据。':
+    'This user will be signed out immediately and their running chats will stop. Their registered computers, port forwards, chat snapshots, used invite records, and usage will also be deleted. This account ID is never reused, so someone who signs up later with the same name can’t access any of its data.',
+  '同时删除对话、文件与媒体（不可恢复）': 'Also delete their chats, files, and media (can’t be undone)',
+  '归档数据：将该用户的整个目录移至 _archive 文件夹，仅管理员可访问': 'Archive data: move this user’s whole folder to _archive, accessible only to admins',
   '删除并归档': 'Delete and archive',
   '已删除 {name}，数据已归档': 'Deleted “{name}” and archived their data',
-  '已删除 {name}，但数据没处理完：{reason}': 'Deleted “{name}”, but their data wasn’t fully handled: {reason}',
-  '已删除 {name}；他还有页面开着，断开后数据自动归档': 'Deleted “{name}”. They still have a page open; their data will be archived once it disconnects.',
-  '已删除 {name}；他还有页面开着，断开后数据自动删除': 'Deleted “{name}”. They still have a page open; their data will be deleted once it disconnects.',
+  '已删除 {name}，但数据处理未完成：{reason}': 'Deleted “{name}”, but their data wasn’t fully handled: {reason}',
+  '已删除 {name}。该用户仍有页面处于打开状态，断开连接后数据将自动归档。': 'Deleted “{name}”. They still have a page open; their data will be archived once it disconnects.',
+  '已删除 {name}。该用户仍有页面处于打开状态，断开连接后数据将自动删除。': 'Deleted “{name}”. They still have a page open; their data will be deleted once it disconnects.',
   '作废': 'Revoke',
   '已作废': 'Revoked',
   '已过期': 'Expired',
   '{date} 到期': 'Expires {date}',
   '{date} 前有效': 'Valid until {date}',
-  '老邀请码，不会过期': 'Older invite code with no expiry',
-  '老码·不过期·等同管理员': 'Old code · no expiry · admin-level',
-  '升级前发的完全信任码：不过期，用它注册立刻就有命令行、等同管理员。不再需要就作废。':
-    'A Full trust code created before the upgrade. It never expires, and signing up with it gives shell access right away, the same as an admin. Revoke it if you no longer need it.',
-  '邀请码 7 天内有效，没用的可以作废；完全信任的码要你确认后才发，默认只发普通档。删掉的账号 id 不再复用：同名的人重新注册拿不到旧人的任何东西。':
-    'Invite codes are valid for 7 days, and you can revoke unused ones. Full trust codes are only created after you confirm; invites are Standard by default. Deleted account IDs are never reused, so someone who signs up with the same name gets nothing from the old account.',
+  '旧版邀请码，永不过期': 'Older invite code with no expiry',
+  '旧版 · 永久有效 · 等同管理员': 'Legacy · Never expires · Admin-level',
+  '升级前生成的完全信任邀请码，永不过期；用其注册的账号将立即获得命令行权限，等同管理员。如不再需要，请作废。':
+    'A Full trust code created before the upgrade. It never expires, and signing up with it gives shell access right away, the same as an admin. Revoke it if you no longer need it.',
 
   // —— 服务端报错（users.mjs / routes/admin-accounts.mjs / runtime/account-lifecycle.mjs / routes/auth.mjs）——
   '完全信任等同管理员：有命令行，能读到服务器上所有人的数据和全部凭据。确认后再给':
-    'Full trust is the same as admin: shell access, plus every user’s data and every credential on the server. Confirm before granting it.',
+    'Full trust is equivalent to admin access: shell access, plus every user’s data and every credential on the server. Confirm before granting it.',
+  '「完全信任」等同于管理员权限，可使用命令行，并可读取服务器上所有用户的数据与全部凭据。请确认后再授予。': 'Full trust is equivalent to admin access: shell access, plus every user’s data and every credential on the server. Confirm before granting it.',
   '该用户名已被占用': 'That username is unavailable',
   '分配账号 id 失败，请重试': 'Couldn’t assign an account ID. Try again.',
+  '分配账号 ID 失败，请重试': 'Couldn’t assign an account ID. Try again.',
   '这个账号不是完全信任档': 'This account doesn’t have Full trust',
+  '该账号不属于「完全信任」档位': 'This account doesn’t have Full trust',
   '没有这个邀请码': 'Invite code not found',
+  '未找到该邀请码': 'Invite code not found',
   '这个邀请码已经用过了': 'This invite code has already been used',
+  '该邀请码已被使用': 'This invite code has already been used',
   '邀请码无效、已过期或已被使用': 'The invite code is invalid, expired, or already used',
   '缺少 multiUser（true / false）': 'multiUser is missing (true / false)',
-  '「给别人用」由部署方管理，这里改不了：{hint}': 'Sharing with others is managed by the deployment and can’t be changed here: {hint}',
+  '「给别人用」由部署方管理，这里改不了：{hint}': 'Multi-user settings are managed by the deployment and can’t be changed here: {hint}',
+  '多用户设置由部署方管理，此处无法修改：{hint}': 'Multi-user settings are managed by the deployment and can’t be changed here: {hint}',
   '读不了 config.json，没有改：{reason}': 'Couldn’t read config.json, so nothing was changed: {reason}',
+  '无法读取 config.json，未作任何更改：{reason}': 'Couldn’t read config.json, so nothing was changed: {reason}',
   '写 config.json 失败：{reason}': 'Couldn’t write config.json: {reason}',
-  '账号目录不在用户根下，没有动它': 'The account folder isn’t inside the users folder, so it was left alone',
-  '归档失败（目录被占用？）：{reason}': 'Couldn’t archive the folder (is it in use?): {reason}',
-  '没删干净（文件被占用？），剩下的在 {path}': 'Some files couldn’t be deleted (in use?). What’s left is in {path}',
+  '写入 config.json 失败：{reason}': 'Couldn’t write config.json: {reason}',
+  '账号目录不在用户根下，没有动它': 'The account folder isn’t inside the users folder and was kept',
+  '账号目录不在用户根目录下，已保留': 'The account folder isn’t inside the users folder and was kept',
+  '归档失败（目录被占用？）：{reason}': 'Couldn’t archive the folder (it may be in use): {reason}',
+  '归档失败，目录可能被占用：{reason}': 'Couldn’t archive the folder (it may be in use): {reason}',
+  '没删干净（文件被占用？），剩下的在 {path}': 'Some files couldn’t be deleted (they may be in use) and remain in {path}',
+  '部分文件删除失败，可能被占用，剩余文件位于 {path}': 'Some files couldn’t be deleted (they may be in use) and remain in {path}',
   '这台电脑已被吊销：重新登录后才能再登记': 'This computer was revoked. Sign in again to register it.',
+  '此电脑已被吊销，请重新登录后再登记': 'This computer was revoked. Sign in again to register it.',
 };

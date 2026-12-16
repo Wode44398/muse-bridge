@@ -145,7 +145,7 @@ function showFile(chat: Chat, ws: string, rel: string): void {
   if (!mounted || chat !== app.chat) return;
   // 独立运行没有查看器：给一个点了才开的入口（弹窗必须出自用户的点按）
   const name = rel.split("/").pop() || rel;
-  toast(t("agent 想给你看 {name}", { name }), {
+  toast(t("agent 请求展示「{name}」", { name }), {
     label: t("打开"),
     // guard: window-open ok — 独立 8799 没有宿主查看器时的兜底，出自用户点按
     run: () => void window.open(api.dockFileUrl({ ws }, rel), "_blank", "noopener,noreferrer"),

@@ -9,7 +9,7 @@
 // 内存里按文件缓存；同一个账号同一个目录只有一份。
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { readJson, writeJson } from '../../jsonfile.mjs';
 import { pathKey } from '../paths.mjs';
 
@@ -155,6 +155,31 @@ export function entriesAfter(st, seq = 0) {
   const out = [];
   for (let i = st.log.length - 1; i >= 0 && st.log[i].seq > seq; i--) out.unshift(st.log[i]);
   return out;
+}
+
+/**
+ * 记忆目录整体挪了（collab/move.mjs）：台账跟过去——<dirKey(from)>.json 改成 <dirKey(to)>.json、里面的 dir 改成新目录，
+ * 历史、清单、序号原样。新目录已经有台账（盘上或内存里）就不动它、旧的也留着。调用方先停掉旧目录的监听状态（journal.forgetDir），
+ * 否则它手里的旧台账对象之后还会落回旧文件。返回挪了没有。
+ */
+export function moveLedger(ctx, fromDir, toDir) {
+  const a = ledgerFile(ctx, fromDir), b = ledgerFile(ctx, toDir);
+  if (!a || !b || a === b) return false;
+  try {
+    if (dirty.has(a)) flushLedgersNow();
+    stores.delete(a);
+    dirty.delete(a);
+    if (stores.has(b) || existsSync(b) || !existsSync(a)) return false;
+    const raw = readJson(a, null);
+    if (!raw || raw.v !== 1) return false;
+    writeJson(b, { ...raw, dir: path.resolve(toDir) });
+    if (!existsSync(b)) return false;
+    rmSync(a, { force: true });
+    return true;
+  } catch (e) {
+    console.warn('[collab] 挪记忆台账出错：', e?.message || e);
+    return false;
+  }
 }
 
 export function _resetLedgers() { stores.clear(); dirty.clear(); if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } }

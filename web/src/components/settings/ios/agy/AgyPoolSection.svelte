@@ -46,14 +46,14 @@
 
 <!-- 1. 订阅号池 -->
 <div class="ghead-row">
-  <h2 class="ghead">{t('订阅号池')}</h2>
+  <h2 class="ghead">{t('订阅账号池')}</h2>
   <button
     class="gh-ico"
     class:busy={agyPool.usageBusy}
     type="button"
     onclick={() => loadAgyPoolUsage(true)}
     disabled={agyPool.usageBusy}
-    aria-label={agyPool.usageBusy ? t('刷新中…') : t('刷新用量')}
+    aria-label={agyPool.usageBusy ? t('正在刷新…') : t('刷新用量')}
   >{@html svgOf('refresh', 1.8)}</button>
 </div>
 
@@ -74,7 +74,7 @@
             {#if isFrozenNow(acc)}
               <FrozenTag {acc} skin="ios" />
             {:else if smartRouting()}
-              {#if runningOn(acc.id)}<span class="cur">{t('在跑 {n} 个任务', { n: runningOn(acc.id) })}</span>{/if}
+              {#if runningOn(acc.id)}<span class="cur">{t('{n} 个任务运行中', { n: runningOn(acc.id) })}</span>{/if}
             {:else if acc.active}
               <span class="cur">{t('使用中')}</span>
             {/if}
@@ -84,7 +84,7 @@
           {/if}
           <span class="mini agy-mini">
             {#if !u && !pend}
-              <span class="mini-na">{(acc.source === 'slot' ? t('本机 agy 托管登录') : acc.hasToken ? '…' + (acc.tokenTail || '') : t('沿用本机 agy 登录态'))}</span>
+              <span class="mini-na">{(acc.source === 'slot' ? t('本机 agy 托管登录') : acc.hasToken ? '…' + (acc.tokenTail || '') : t('使用本机 agy 登录'))}</span>
             {:else if u?.error && !hasAnyBucket}
               <span class="mini-na" class:err={acc.source !== 'local'}>{tr(u.error)}</span>
             {:else}
@@ -117,23 +117,23 @@
 {#if agyPool.err}<p class="gfoot err">{agyPool.err}</p>{/if}
 <!-- 只在还没有任何登录时给一句怎么授权；号池还不知道时（第一次用、快照也没有）不画，别先画「去授权」再撤 -->
 {#if (agyPool.loaded || agyPool.snap) && !accounts.length}
-  <p class="gfoot">{t('可直接点击「添加 Google 账号」在线授权入池，或在电脑终端执行一次 agy 完成本机登录。')}</p>
+  <p class="gfoot">{t('点击「添加 Google 账号」进行授权，或在服务器终端运行 agy 完成登录。')}</p>
 {/if}
 
 <!-- 2. 撞上限额时 -->
-<h2 class="ghead">{t('撞上限额时')}</h2>
+<h2 class="ghead">{t('达到用量上限时')}</h2>
 <div class="ig">
   <div class="r">
     <span class="r-main">
       <span class="r-tx">
-        {t('额度用尽自动换号')}
-        {#if accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}
+        {t('额度用尽时自动切换账号')}
+        {#if accounts.length < 2}<span class="r-sub">{t('至少需要 2 个账号')}</span>{/if}
       </span>
       <Toggle
         checked={routerEnabled()}
         disabled={!agyPool.router || agyPool.routerBusy}
         onchange={() => setAgyRouter({ enabled: !routerEnabled() })}
-        label={t('额度用尽自动换号')}
+        label={t('额度用尽时自动切换账号')}
       />
     </span>
   </div>
@@ -154,12 +154,12 @@
     {/each}
     <div class="r ind">
       <span class="r-main">
-        <span class="r-tx">{t('会话中无缝换号')}</span>
+        <span class="r-tx">{t('会话中无缝切换账号')}</span>
         <Toggle
           checked={!!agyPool.router?.settings?.seamless}
           disabled={agyPool.routerBusy}
           onchange={() => setAgyRouter({ seamless: !agyPool.router?.settings?.seamless })}
-          label={t('会话中无缝换号')}
+          label={t('会话中无缝切换账号')}
         />
       </span>
     </div>
@@ -168,7 +168,7 @@
 
 {#if routerEnabled() && agyPool.router?.log?.length}
   <div class="grp" transition:grow>
-  <h2 class="ghead">{smartRouting() ? t('最近的分派') : t('最近的自动切换')}</h2>
+  <h2 class="ghead">{smartRouting() ? t('最近分派') : t('最近自动切换')}</h2>
   <div class="ig">
     {#each agyPool.router.log as item, idx (item.at + ':' + idx)}
       {#if item.kind}

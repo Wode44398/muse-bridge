@@ -25,9 +25,9 @@ export async function loadCommands(): Promise<void> {
 // 内置命令此刻为什么用不了（面板上灰掉、发送时提示）；能用返回 undefined
 export function builtinBlocked(b: Builtin): string | undefined {
   const chat = app.chat;
-  if (b.idleOnly && chat.running) return t("这一轮跑完再用");
-  if ((b.id === "compact" || b.id === "handoff") && (!hygieneAvailable() || !chat.id)) return chat.id ? t("服务端还不支持") : t("还没有对话");
-  if (b.id === "goal" && !goalAvailable()) return t("服务端还不支持");
+  if (b.idleOnly && chat.running) return t("本轮完成后可用");
+  if ((b.id === "compact" || b.id === "handoff") && (!hygieneAvailable() || !chat.id)) return chat.id ? t("服务端尚未支持") : t("暂无对话");
+  if (b.id === "goal" && !goalAvailable()) return t("服务端尚未支持");
   return undefined;
 }
 // 执行内置命令。返回 true = 处理掉了（输入框清空）；false = 没执行（话留在输入框里）
@@ -73,7 +73,7 @@ export async function goalControl(action: "pause" | "resume" | "clear"): Promise
   try {
     const r = await api.goalAction(chat.id, action);
     if (app.chat === chat) chat.goal = r.goal ?? null;
-    if (action === "resume" && r.goal?.status === "active") toast(t("接着做了"));
+    if (action === "resume" && r.goal?.status === "active") toast(t("已继续"));
   } catch (e: any) {
     toast(t("操作失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
   }

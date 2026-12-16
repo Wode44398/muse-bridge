@@ -64,25 +64,25 @@ const catOf = (name: string): Cat => CATEGORY[name] ?? (name.startsWith("mcp__")
 
 function catText(cat: Cat, n: number): string {
   switch (cat) {
-    case "read": return t("读取了 {n} 个文件", { n });
-    case "write": return t("写入了 {n} 个文件", { n });
-    case "edit": return t("编辑了 {n} 个文件", { n });
-    case "bash": return t("执行了 {n} 条命令", { n });
-    case "grep": return t("搜索了代码");
-    case "glob": return t("查找了文件");
-    case "web": return t("查阅了网页");
-    case "browser": return t("操作了浏览器");
-    case "agent": return t("委托了 {n} 个子任务", { n });
-    case "workflow": return t("编排了 {n} 个工作流", { n });
-    case "todo": return t("更新了计划");
-    case "recall": return t("检索了记忆");
-    case "remember": return t("写入了记忆");
-    case "skill": return t("载入了技能");
-    case "mcp": return t("调用了连接器");
-    case "ask": return t("向你确认了问题");
-    case "plan": return t("提交了计划");
-    case "goal": return t("汇报了目标");
-    default: return t("用了 {n} 个工具", { n });
+    case "read": return t("已读取 {n} 个文件", { n });
+    case "write": return t("已写入 {n} 个文件", { n });
+    case "edit": return t("已编辑 {n} 个文件", { n });
+    case "bash": return t("已执行 {n} 条命令", { n });
+    case "grep": return t("已搜索代码");
+    case "glob": return t("已查找文件");
+    case "web": return t("已查阅网页");
+    case "browser": return t("已操作浏览器");
+    case "agent": return t("已委托 {n} 个子任务", { n });
+    case "workflow": return t("已编排 {n} 个工作流", { n });
+    case "todo": return t("已更新计划");
+    case "recall": return t("已检索记忆");
+    case "remember": return t("已写入记忆");
+    case "skill": return t("已加载技能");
+    case "mcp": return t("已调用连接器");
+    case "ask": return t("已向你确认问题");
+    case "plan": return t("已提交计划");
+    case "goal": return t("已汇报目标");
+    default: return t("已使用 {n} 个工具", { n });
   }
 }
 
@@ -93,8 +93,8 @@ function fileVerb(cat: Cat): string {
 }
 function fileVerbs(cats: Cat[], name: string): string {
   const v = cats.map(fileVerb);
-  if (v.length === 2) return t("{a}并{b}了 {name}", { a: v[0], b: v[1], name });
-  return t("{a}、{b}并{c}了 {name}", { a: v[0], b: v[1], c: v[2], name });
+  if (v.length === 2) return t("已{a}并{b} {name}", { a: v[0], b: v[1], name });
+  return t("已{a}、{b}并{c} {name}", { a: v[0], b: v[1], c: v[2], name });
 }
 
 export interface SummaryPiece {
@@ -157,47 +157,47 @@ export interface ToolLine {
 
 type Verbs = () => [string, string, string];
 const VERBS: Record<string, Verbs> = {
-  Bash: () => [t("正在执行"), t("执行了"), t("未能执行")],
-  Read: () => [t("正在读取"), t("读取了"), t("未能读取")],
-  Write: () => [t("正在写入"), t("写入了"), t("未能写入")],
-  Edit: () => [t("正在编辑"), t("编辑了"), t("未能编辑")],
-  Glob: () => [t("正在查找文件"), t("查找了文件"), t("未能查找文件")],
-  Grep: () => [t("正在搜索"), t("搜索了"), t("未能搜索")],
-  WebFetch: () => [t("正在抓取"), t("抓取了"), t("未能抓取")],
-  WebSearch: () => [t("正在搜索网页"), t("搜索了网页"), t("未能搜索网页")],
-  TodoWrite: () => [t("正在更新计划"), t("更新了计划"), t("未能更新计划")],
-  Preview: () => [t("正在预览"), t("预览了"), t("未能预览")],
-  Browser: () => [t("正在操作浏览器"), t("操作了浏览器"), t("未能操作浏览器")],
-  ReadPage: () => [t("正在读取页面"), t("读取了页面"), t("未能读取页面")],
-  Eval: () => [t("正在页内执行"), t("在页内执行了"), t("未能在页内执行")],
-  Network: () => [t("正在审计请求"), t("审计了请求"), t("未能审计请求")],
-  Agent: () => [t("正在运行子 agent"), t("运行了子 agent"), t("子 agent 未完成")],
-  Workflow: () => [t("正在运行工作流"), t("运行了工作流"), t("工作流未完成")],
-  AskUserQuestion: () => [t("正在提问"), t("提了问题"), t("未能提问")],
-  Remember: () => [t("正在写入记忆"), t("写入了记忆"), t("未能写入记忆")],
-  Recall: () => [t("正在检索记忆"), t("检索了记忆"), t("未能检索记忆")],
-  ProjectKnowledge: () => [t("正在检索项目知识"), t("检索了项目知识"), t("未能检索项目知识")],
-  Skill: () => [t("正在载入技能"), t("载入了技能"), t("未能载入技能")],
-  ExitPlanMode: () => [t("正在提交计划"), t("提交了计划"), t("未能提交计划")],
-  MemoryAudit: () => [t("正在审计记忆"), t("审计了记忆"), t("未能审计记忆")],
-  UpdateGoal: () => [t("正在汇报目标"), t("汇报了目标"), t("未能汇报目标")],
-  McpDescribe: () => [t("正在查看连接器"), t("查看了连接器"), t("未能查看连接器")],
-  McpCall: () => [t("正在调用连接器"), t("调用了连接器"), t("未能调用连接器")],
-  McpResources: () => [t("正在读取连接器资源"), t("读取了连接器资源"), t("未能读取连接器资源")],
-  ScheduleWakeup: () => [t("正在安排稍后再来"), t("安排了稍后再来"), t("未能安排稍后再来")],
-  StartSession: () => [t("正在开新会话"), t("开了新会话"), t("未能开新会话")],
-  SendMessage: () => [t("正在给会话发消息"), t("给会话发了消息"), t("未能给会话发消息")],
-  ListSessions: () => [t("正在查看相关会话"), t("查看了相关会话"), t("未能查看相关会话")],
-  ReadSession: () => [t("正在读会话回复"), t("读了会话回复"), t("未能读会话回复")],
-  StopSession: () => [t("正在停下讨论串"), t("停下了讨论串"), t("未能停下讨论串")],
-  ManageSession: () => [t("正在管理会话"), t("管理了会话"), t("未能管理会话")],
-  MarkResolved: () => [t("正在标记已解决"), t("标记了已解决"), t("未能标记已解决")],
-  ProjectMemoryRead: () => [t("正在读项目记忆"), t("读了项目记忆"), t("未能读项目记忆")],
-  ProjectMemoryWrite: () => [t("正在写项目记忆"), t("写了项目记忆"), t("未能写项目记忆")],
-  ProjectMemoryDelete: () => [t("正在删项目记忆"), t("删了项目记忆"), t("未能删项目记忆")],
+  Bash: () => [t("正在执行"), t("已执行"), t("未能执行")],
+  Read: () => [t("正在读取"), t("已读取"), t("未能读取")],
+  Write: () => [t("正在写入"), t("已写入"), t("未能写入")],
+  Edit: () => [t("正在编辑"), t("已编辑"), t("未能编辑")],
+  Glob: () => [t("正在查找文件"), t("已查找文件"), t("未能查找文件")],
+  Grep: () => [t("正在搜索"), t("已搜索"), t("未能搜索")],
+  WebFetch: () => [t("正在抓取"), t("已抓取"), t("未能抓取")],
+  WebSearch: () => [t("正在搜索网页"), t("已搜索网页"), t("未能搜索网页")],
+  TodoWrite: () => [t("正在更新计划"), t("已更新计划"), t("未能更新计划")],
+  Preview: () => [t("正在预览"), t("已预览"), t("未能预览")],
+  Browser: () => [t("正在操作浏览器"), t("已操作浏览器"), t("未能操作浏览器")],
+  ReadPage: () => [t("正在读取页面"), t("已读取页面"), t("未能读取页面")],
+  Eval: () => [t("正在页内执行"), t("已在页内执行"), t("未能在页内执行")],
+  Network: () => [t("正在审计请求"), t("已审计请求"), t("未能审计请求")],
+  Agent: () => [t("正在运行子 agent"), t("已运行子 agent"), t("子 agent 未完成")],
+  Workflow: () => [t("正在运行工作流"), t("已运行工作流"), t("工作流未完成")],
+  AskUserQuestion: () => [t("正在提问"), t("提出了问题"), t("未能提问")],
+  Remember: () => [t("正在写入记忆"), t("已写入记忆"), t("未能写入记忆")],
+  Recall: () => [t("正在检索记忆"), t("已检索记忆"), t("未能检索记忆")],
+  ProjectKnowledge: () => [t("正在检索项目知识"), t("已检索项目知识"), t("未能检索项目知识")],
+  Skill: () => [t("正在加载技能"), t("已加载技能"), t("未能加载技能")],
+  ExitPlanMode: () => [t("正在提交计划"), t("已提交计划"), t("未能提交计划")],
+  MemoryAudit: () => [t("正在审计记忆"), t("已审计记忆"), t("未能审计记忆")],
+  UpdateGoal: () => [t("正在汇报目标"), t("已汇报目标"), t("未能汇报目标")],
+  McpDescribe: () => [t("正在查看连接器"), t("已查看连接器"), t("未能查看连接器")],
+  McpCall: () => [t("正在调用连接器"), t("已调用连接器"), t("未能调用连接器")],
+  McpResources: () => [t("正在读取连接器资源"), t("已读取连接器资源"), t("未能读取连接器资源")],
+  ScheduleWakeup: () => [t("正在设置定时唤醒"), t("设置了定时唤醒"), t("未能设置定时唤醒")],
+  StartSession: () => [t("正在新建会话"), t("新建了会话"), t("未能新建会话")],
+  SendMessage: () => [t("正在向会话发送消息"), t("向会话发送了消息"), t("未能向会话发送消息")],
+  ListSessions: () => [t("正在查看相关会话"), t("已查看相关会话"), t("未能查看相关会话")],
+  ReadSession: () => [t("正在读取会话回复"), t("已读取会话回复"), t("未能读取会话回复")],
+  StopSession: () => [t("正在停止讨论串"), t("停止了讨论串"), t("未能停止讨论串")],
+  ManageSession: () => [t("正在管理会话"), t("已管理会话"), t("未能管理会话")],
+  MarkResolved: () => [t("正在标记已解决"), t("已标记为已解决"), t("未能标记已解决")],
+  ProjectMemoryRead: () => [t("正在读取项目记忆"), t("已读取项目记忆"), t("未能读取项目记忆")],
+  ProjectMemoryWrite: () => [t("正在写入项目记忆"), t("已写入项目记忆"), t("未能写入项目记忆")],
+  ProjectMemoryDelete: () => [t("正在删除项目记忆"), t("已删除项目记忆"), t("未能删除项目记忆")],
 };
 // Bash 的另两种用法：查看 / 停掉后台命令
-const BASH_POLL: Verbs = () => [t("正在查看后台命令"), t("查看了后台命令"), t("未能查看后台命令")];
+const BASH_POLL: Verbs = () => [t("正在查看后台命令"), t("已查看后台命令"), t("未能查看后台命令")];
 const BASH_KILL: Verbs = () => [t("正在停止后台命令"), t("停止了后台命令"), t("未能停止后台命令")];
 
 const FILE_TOOLS = new Set(["Read", "Write", "Edit"]);
@@ -281,8 +281,8 @@ export function toolParams(args: any): ToolParam[] {
 // ── 思考的文案（对齐官方 /code 页：想的时候按已想时长分档，15 / 30 / 45 / 60 秒；想完写「已思考 N 秒」）──
 export function thinkingLabel(ms: number): string {
   const s = Math.floor(Math.max(0, ms) / 1000);
-  if (s >= 60) return t("快想好了…");
-  if (s >= 45) return t("还在深入思考…");
+  if (s >= 60) return t("即将完成思考…");
+  if (s >= 45) return t("仍在深入思考…");
   if (s >= 30) return t("深入思考中…");
   if (s >= 15) return t("仍在思考…");
   return t("思考中…");

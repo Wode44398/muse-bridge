@@ -79,14 +79,18 @@ async function rollbackQuiesced(sessionId: string, n: number, opts: { force?: bo
   }
 }
 
-export const PRE_ROLLBACK_LABEL = "回滚前现场（要撤销回滚，就回滚到这里）";
+export const PRE_ROLLBACK_LABEL = "回滚前现场（回滚到此处可撤销本次回滚）";
+// 旧版标签（之前存盘的检查点仍带着它们）：比对时新旧都认
+const OLD_PRE_ROLLBACK_LABEL = "回滚前现场（要撤销回滚，就回滚到这里）";
+const OLD_PRE_REWIND_LABEL = "改写前现场（要撤销改写，就回滚到这里）";
+const OLD_PRE_RESTORE_LABEL = "撤销文件前现场（要找回，就回滚到这里）";
 
 // ── U9（X41、K23、D7）：「从这里改写」——只回退对话，工作区文件不动 ─────────────────────────────
 // 用户在某条自己发的消息上点「从这里改写」：对话退回到这条消息之前（之后的全部删掉），原话由界面放回输入框，改完重发；
 // 文件一概不动（要连文件一起回去，用检查点回滚）。改写前先把整个现场拍成检查点——改写可撤销（撤销 = 把那份对话原样换回来），
 // 检查点面板里也看得到「改写前现场」。退回去之后文件和那一刻不一样了：从开跑检查点量出改过哪些文件，附一条 harness 说明
 // 告诉模型（读过再用，别凭记忆）。只拦这个会话自己在跑；别的会话照跑（文件没人动）。
-export const PRE_REWIND_LABEL = "改写前现场（要撤销改写，就回滚到这里）";
+export const PRE_REWIND_LABEL = "改写前现场（回滚到此处可撤销改写）";
 export const REWIND_KIND = "rewind";
 const REWIND_FILES_SHOWN = 20;
 
@@ -210,7 +214,7 @@ export function rewindSession(sessionId: string, target: { ordinal: number; text
       const pre = await takeCheckpoint(current, ws, PRE_REWIND_LABEL);
       if (!pre) return { ok: false, code: "unavailable", error: "could not snapshot the conversation first, so nothing was rewound (it would not be undoable)" };
       const kept = current.messages.slice(0, cut);
-      const turn = await turnCheckpointFor(sessionId, kept, [PRE_ROLLBACK_LABEL, PRE_REWIND_LABEL, PRE_RESTORE_LABEL]);
+      const turn = await turnCheckpointFor(sessionId, kept, [PRE_ROLLBACK_LABEL, PRE_REWIND_LABEL, PRE_RESTORE_LABEL, OLD_PRE_ROLLBACK_LABEL, OLD_PRE_REWIND_LABEL, OLD_PRE_RESTORE_LABEL]);
       const changed = turn ? await changedPathsSinceCheckpoint(sessionId, turn.n, ws) : null;
       const messages = changed && !changed.length ? kept : [...kept, rewindNote(changed)];
       const next: PersistedSession = { ...current, messages, todos: todosIn(kept), updatedAt: Date.now() };
@@ -230,7 +234,7 @@ export function rewindSession(sessionId: string, target: { ordinal: number; text
 // agent 脚下改文件两边都坏），做的时候全局静默；现在的内容不是这个对话留下的（它改完之后又被人动过）要人确认（force）；
 // 撤销前先拍「撤销前现场」检查点——撤销本身也找得回来（回滚到那张）；撤销自己的改动记在这个对话名下，找回时不会被当成
 // 外部改动拦下。转录末尾附一条 harness 说明（kind restore）：模型下一轮知道这些文件已经不是它最后写的样子。
-export const PRE_RESTORE_LABEL = "撤销文件前现场（要找回，就回滚到这里）";
+export const PRE_RESTORE_LABEL = "撤销文件前现场（回滚到此处可找回文件）";
 export const RESTORE_KIND = "restore";
 const RESTORE_FILES_SHOWN = 20;
 const REVIEW_FILES_CAP = 800;
@@ -358,7 +362,7 @@ export function undoRewind(sessionId: string, n: number, expectLength: number): 
         return { ok: false, code: "moved_on", error: "the conversation has moved on since the rewrite, so it can no longer be undone here (roll back from the checkpoints instead)" };
       }
       const { meta, rec } = await checkpointRecord(sessionId, n);
-      if (meta.label !== PRE_REWIND_LABEL) return { ok: false, code: "not_found", error: `checkpoint ${n} is not a pre-rewrite snapshot` };
+      if (meta.label !== PRE_REWIND_LABEL && meta.label !== OLD_PRE_REWIND_LABEL) return { ok: false, code: "not_found", error: `checkpoint ${n} is not a pre-rewrite snapshot` };
       dropSession(sessionId);
       await saveSession({ ...rec, updatedAt: Date.now() });
       return { ok: true };

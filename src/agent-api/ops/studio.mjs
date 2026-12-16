@@ -331,7 +331,7 @@ defineOp({
       else if (r.status === 404) throw new OpError('failed', '任务记录不见了（服务可能重启了）');
     }
     if (job.state !== 'done') {
-      throw new OpError('failed', job.state === 'canceled' ? '任务已取消' + (job.note ? '（' + job.note + '）' : '') : '生成失败：' + (job.error || job.note || '没有结果'), { data: { job: jobView(env, job) } });
+      throw new OpError('failed', job.state === 'canceled' ? '任务已取消' + (job.note ? '（' + job.note + '）' : '') : '生成失败：' + (job.error || job.note || '无结果'), { data: { job: jobView(env, job) } });
     }
     return { job: jobView(env, job), results: (job.result || []).map((a) => ({ ...deliver(ctx, env, a.id, a.kind, args.saveTo), ...(a.thread ? { thread: a.thread } : {}) })) };
   },
@@ -365,7 +365,7 @@ defineOp({
     name: { type: 'string', max: 200 },
   },
   handler: async (ctx, args, env) => {
-    const r = await post(env, '/api/studio/assets/' + idArg(args.id, '作品') + '/save', { dir: args.dir, name: args.name }, '存进工作空间');
+    const r = await post(env, '/api/studio/assets/' + idArg(args.id, '作品') + '/save', { dir: args.dir, name: args.name }, '保存到工作空间');
     return { wsPath: r.wsPath, asset: assetView(env, r.asset) };
   },
 });

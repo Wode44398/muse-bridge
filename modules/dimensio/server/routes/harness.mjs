@@ -21,6 +21,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { existsSync, mkdirSync } from 'node:fs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
+import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import { PV_PUBLIC_DOMAIN, PORT as BRIDGE_PORT, ROOT, NATIVE_ROOT, SYSTEM_DIR, VAULT, config, userRoot } from '@bridge/core/config/index.mjs';
 import { PROGRAM_ROOT } from '@bridge/core/runtime/paths.mjs';
 import { DESKTOP_HOST_FILE } from '@bridge/core/runtime/desktop-host.mjs';
@@ -35,6 +36,7 @@ import { harnessDataEnv, readEnvFile, harnessEnvFile, harnessItemPath, planHarne
 import { harnessDir } from '../harness-dir.mjs';
 import { CORE_REGISTER_URL } from '@bridge/core/modules/core-resolve.mjs';
 import { agentEnabled } from '@bridge/core/runtime/agent-status.mjs';
+import { HARNESS_VERSION_PATH_RE } from '@bridge/core/runtime/harness-version/common.mjs';
 import { accountEvents } from '@bridge/core/runtime/account-lifecycle.mjs';
 import { dropDimensioRuns } from '../runtime/collab-live.mjs';   // 协作在跑表的缓存：子进程退出就清掉这个账号的
 
@@ -225,6 +227,46 @@ class HarnessInstance {
       done();
     });
     // Client hang-up → tear down the upstream (aborts an in-flight run).
+    res.on('close', () => { if (!res.writableFinished) upstream.destroy(); done(); });
+    req.pipe(upstream);
+  }
+
+  // 同 proxy，但整段收下 JSON 回复、交 transform 改过再回（只给小的列表接口用：会话列表挂工作组标记，见 registerHarnessRoutes）。
+  // 不是 200、不是 JSON、带压缩、超过上限、解析失败、transform 抛错：原样回，和直通一样。
+  proxyJson(req, res, url, transform, max = 8 * 1024 * 1024) {
+    const { path: upstreamPath, headers } = upstreamRequest(req.headers, url, this.token);
+    this.active++;
+    this.lastUsed = Date.now();
+    let settled = false;
+    const done = () => { if (settled) return; settled = true; this.active = Math.max(0, this.active - 1); this.lastUsed = Date.now(); };
+    const upstream = http.request(
+      { host: HARNESS_HOST, port: this.port, path: upstreamPath, method: req.method, headers },
+      (ures) => {
+        const h = { ...ures.headers };
+        const plain = (ures.statusCode || 0) === 200 && String(h['content-type'] || '').includes('application/json') && !h['content-encoding'];
+        if (!plain) { res.writeHead(ures.statusCode || 502, h); ures.pipe(res); return; }
+        const chunks = [];
+        let size = 0, over = false;
+        ures.on('data', (c) => { if (over) return; size += c.length; if (size > max) { over = true; return; } chunks.push(c); });
+        ures.on('end', () => {
+          let body = Buffer.concat(chunks);
+          if (!over) {
+            try { body = Buffer.from(JSON.stringify(transform(JSON.parse(body.toString('utf8')))), 'utf8'); } catch (e) { console.warn('[dimensio] 会话列表挂工作组标记出错：', e?.message || e); }
+          }
+          if (over) { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'harness reply too large' })); return; }
+          delete h['content-length']; delete h['transfer-encoding'];
+          h['content-length'] = String(body.length);
+          res.writeHead(200, h);
+          res.end(body);
+        });
+        ures.on('error', () => { try { if (!res.headersSent) res.writeHead(502); res.end(); } catch {} });
+      },
+    );
+    upstream.on('error', (e) => {
+      if (!res.headersSent) { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'harness unreachable: ' + e.message })); }
+      else try { res.end(); } catch {}
+      done();
+    });
     res.on('close', () => { if (!res.writableFinished) upstream.destroy(); done(); });
     req.pipe(upstream);
   }
@@ -504,7 +546,7 @@ export async function deliverPrEvent(ctx, sessionId, text) {
   if (ctx.kind === 'user' && !ctx.allowDimensio) return { ok: false, reason: '这个账号没有 dimensio 的使用权限' };
   const inst = await instanceFor(ctx);
   if (!inst || (inst === admin && !adminDataSettled)) return { ok: false, busy: true, reason: 'dimensio 实例暂时起不来' };   // 满了 / 在搬数据：当忙，下次扫描再来
-  if (!(await inst.ensure())) return { ok: false, reason: 'harness 启动失败' };
+  if (!(await inst.ensure())) return { ok: false, reason: 'dimensio 服务启动失败' };
   inst.lastUsed = Date.now();
   const secret = deviceEnv(ctx.kind === 'user' ? ctx.user : null).BRIDGE_PLUGIN_SECRET;
   const r = await inst.request('POST', '/api/pr/event', { sessionId, text }, { headers: { 'x-bridge-event-secret': secret }, timeout: 15_000 });
@@ -561,8 +603,8 @@ export async function familyCall(ctx, op, body, timeoutMs = 30_000) {
   if (!FAMILY_OPS.has(op)) throw new Error('unknown family op: ' + op);
   if (!agentEnabled('dimensio') || !ctx || !ctx.allowDimensio) throw new Error('dimensio 没开，或这个账号没有 dimensio');
   const inst = await instanceFor(ctx);
-  if (!inst) throw new Error(`同时在用 dimensio 的人太多了（上限 ${TENANT_MAX}），稍后再试`);
-  if (inst === admin && !adminDataSettled) throw new Error('dimensio 正在把旧数据复制到新的数据目录，稍后再试');
+  if (!inst) throw new Error(`dimensio 当前使用人数已达上限（${TENANT_MAX}），请稍后重试`);
+  if (inst === admin && !adminDataSettled) throw new Error('dimensio 正在将旧数据复制到新的数据目录，请稍后重试');
   if (!(await inst.ensure())) throw new Error('dimensio 没起来');
   inst.lastUsed = Date.now();
   const r = await inst.request('POST', '/api/family/' + op, body ?? {}, { timeoutMs, headers: { [FAMILY_CALL_HEADER]: '1' } });
@@ -582,8 +624,8 @@ async function readyInstance(ctx) {
   if (!ctx || ctx.snap || (ctx.kind !== 'admin' && ctx.kind !== 'user')) throw new Error('这个身份用不了 dimensio');
   if (ctx.kind === 'user' && !ctx.allowDimensio) throw new Error('这个账号没有 dimensio 的使用权限');
   const inst = await instanceFor(ctx);
-  if (!inst) throw new Error(`同时在用 dimensio 的人太多了（上限 ${TENANT_MAX}），稍后再试`);
-  if (inst === admin && !adminDataSettled) throw new Error('dimensio 正在把旧数据复制到新的数据目录，稍后再试');
+  if (!inst) throw new Error(`dimensio 当前使用人数已达上限（${TENANT_MAX}），请稍后重试`);
+  if (inst === admin && !adminDataSettled) throw new Error('dimensio 正在将旧数据复制到新的数据目录，请稍后重试');
   if (!(await inst.ensure())) throw new Error('dimensio 没起来');
   inst.lastUsed = Date.now();
   return inst;
@@ -615,6 +657,7 @@ export function dispatchChanged(ctx) {
 export function registerHarnessRoutes(router, { identify }) {
   router.use(async (req, res, url) => {
     if (url.pathname !== PREFIX && !url.pathname.startsWith(PREFIX + '/')) return; // not ours
+    if (HARNESS_VERSION_PATH_RE.test(url.pathname)) return;        // 设置 › 运行组件的接口，核心自己接（见 harness-version/common.mjs）
     // dimensio 这个 agent 关着（设置「Agent」页）：一律 403，不拉起 harness 进程。
     if (!agentEnabled('dimensio')) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -626,23 +669,29 @@ export function registerHarnessRoutes(router, { identify }) {
     if (!ctx) return false;
     if (!ctx.allowDimensio) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'dimensio 未启用，或你的账号没有使用权限' }));
+      res.end(JSON.stringify({ error: 'dimensio 未启用，或你的账号无使用权限' }));
       return false;
     }
     const inst = await instanceFor(ctx);
     if (!inst) {
       res.writeHead(503, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: `同时在用 dimensio 的人太多了（上限 ${TENANT_MAX}），请稍后再试` }));
+      res.end(JSON.stringify({ error: `dimensio 当前使用人数已达上限（${TENANT_MAX}），请稍后重试` }));
       return false;
     }
     // S2：旧数据还在往数据目录里复制（只有换到新数据目录后的第一次，会话多时要一阵子）。直接说明，别让请求无声挂着。
     if (inst === admin && !adminDataSettled) {
       res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '5' });
-      res.end(JSON.stringify({ error: 'dimensio 正在把旧数据复制到新的数据目录（只有这一次），请稍候再试' }));
+      res.end(JSON.stringify({ error: 'dimensio 正在将旧数据复制到新的数据目录，请稍后重试' }));
       return false;
     }
     const up = await inst.ensure();
-    if (!up) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'harness 启动失败' })); return false; }
+    if (!up) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'dimensio 服务启动失败' })); return false; }
+    // 会话列表（12-15）：协作空间里在工作组里的会话挂上 collab（核心 collab/list-tags.mjs），bridge 里的 dimensio 页拿到列表
+    // 就能排出工作组块，不先显示成父子会话树。只认活跃列表（不带 archived）的 GET；别的请求照旧直通
+    if (req.method === 'GET' && url.pathname === PREFIX + '/api/sessions' && !url.searchParams.get('archived')) {
+      inst.proxyJson(req, res, url, (list) => (Array.isArray(list) ? tagSessions(ctx, 'dimensio', list) : list));
+      return false;
+    }
     inst.proxy(req, res, url);
     return false; // handled — stop dispatch
   });

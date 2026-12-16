@@ -61,5 +61,5 @@ export async function deliverToAgy(ctx, sessionId, text, { ifBusy = 'busy', from
   }).catch((err) => console.error('[agy] 转来的消息开跑失败：', err?.message || err));
   // runAgyChat 在第一个 await 之前就登记好了这一轮
   const g = findGenBySession(genKey, sid);
-  return g && !g.done && g !== live ? { ok: true, how: 'woke' } : { ok: false, reason: '没能开跑' };
+  return g && !g.done && g !== live ? { ok: true, how: 'woke' } : { ok: false, reason: '启动失败' };
 }

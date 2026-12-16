@@ -91,5 +91,5 @@ export async function fetchBytes(video, project, location, credentials) {
     fs.unlink(dest).catch(() => {});
     return buf;
   }
-  throw new Error('Veo 返回里既没有 videoBytes 也没有 uri');
+  throw new Error('Veo 的响应中缺少 videoBytes 与 uri');
 }

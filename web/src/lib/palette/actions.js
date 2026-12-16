@@ -4,7 +4,7 @@
 import { ui, screenOn } from '../state.svelte.js';
 import { api } from '../api.js';
 import { layout } from '../layout.svelte.js';
-import { t, tr } from '../i18n.js';
+import { t, tc, tr } from '../i18n.js';
 import { agentName, AGENT_ORDER, screenOf } from '../collab/agents.js';
 import { openAgentSession } from '../collab/open.js';
 import { renameSession } from '../library.svelte.js';
@@ -71,7 +71,7 @@ function sessionActions(m, s) {
   else if (canSplit(s)) out.push(A('split', t('分屏打开'), 'split', { keys: 'Ctrl ↵' }));
   if (s.st === 'need' && s.need?.kind === 'approve' && canSplit(s)) out.push(A('split', t('分屏打开'), 'split'));
   if (canWindowSession(s)) out.push(A('window', t('在新窗口打开'), 'window'));
-  if (s.st !== 'need') out.push(A('say', t('发一句话…'), 'bubble'));
+  if (s.st !== 'need') out.push(A('say', t('发送消息…'), 'bubble'));
   if (s.st === 'run') out.push(A('stop', t('停止'), 'stop'));
   if (canRename(s)) out.push(A('rename', t('重命名…'), 'pencil'));
   out.push(s.archived ? A('unarchive', t('取消归档'), 'box') : A('archive', t('归档'), 'box'));
@@ -90,7 +90,7 @@ export async function sessionAct(m, s, act) {
       if (!taken) await openAgentSession({ agent: s.agent, sessionId: s.id });
       return { leave: true };
     }
-    case 'window': { m.close(); const ok = await openChatWindow(s); return ok ? { leave: true } : { receipt: { text: t('没能打开新窗口'), err: true } }; }
+    case 'window': { m.close(); const ok = await openChatWindow(s); return ok ? { leave: true } : { receipt: { text: t('无法打开新窗口'), err: true } }; }
     case 'approve': case 'reject': {
       const p = await pendingApproval(s);
       if (!p) return sessionAct(m, s, 'open');   // 这一项不是面板里批得了的（计划、提问）：进会话处理
@@ -106,9 +106,9 @@ export async function sessionAct(m, s, act) {
       return { receipt: { text: on ? t('已归档 · {title}', { title: s.title }) : t('已取消归档 · {title}', { title: s.title }), undo: async () => { await setArchived(s, !on); m.reloadSessions(); } } };
     }
     case 'say': return { flow: {
-      id: 'session.say', label: t('发一句话'), icon: 'bubble', target: s.title,
-      params: [{ id: 'text', label: t('内容'), free: true, hint: t('直接发给这条会话，不用打开它') }],
-      run: async (mm, a) => { await runOp('chat.send', { ...ag(s), sessionId: s.id, message: a.text }); mm.reloadSoon(); return { receipt: { text: t('已发给 {title}', { title: s.title }) } }; },
+      id: 'session.say', label: t('发送消息'), icon: 'bubble', target: s.title,
+      params: [{ id: 'text', label: t('内容'), free: true }],
+      run: async (mm, a) => { await runOp('chat.send', { ...ag(s), sessionId: s.id, message: a.text }); mm.reloadSoon(); return { receipt: { text: t('已发送到 {title}', { title: s.title }) } }; },
     } };
     case 'rename': return { flow: {
       id: 'session.rename', label: t('重命名'), icon: 'pencil', target: s.title,
@@ -129,7 +129,7 @@ async function fileAct(m, f, act) {
   switch (act) {
     case 'preview': m.close(); await handleWsx({ op: 'preview', id, at: Date.now(), rel, ws: '' }); return { leave: true };
     case 'reveal': m.close(); if (ui.screen !== 'files') { await gotoScreen('files'); await new Promise((r) => setTimeout(r, 120)); } await handleWsx({ op: 'goto', id, at: Date.now(), rel: dir, ws: '' }); return { leave: true };
-    case 'attach': { const to = attachTarget(); const ok = await attachDescriptorToAgent({ rels: [rel] }, to); return { receipt: ok ? { text: t('已挂进 {agent} 的输入栏 · {name}', { agent: agentName(to), name: rel.split('/').pop() }) } : { text: t('没能挂上这个文件'), err: true } }; }
+    case 'attach': { const to = attachTarget(); const ok = await attachDescriptorToAgent({ rels: [rel] }, to); return { receipt: ok ? { text: t('已添加到 {agent} 输入框 · {name}', { agent: agentName(to), name: rel.split('/').pop() }) } : { text: t('添加文件失败'), err: true } }; }
     case 'copy': await writeText(rel); return { receipt: { text: t('已复制路径') } };
   }
   return null;
@@ -139,28 +139,28 @@ async function fileAct(m, f, act) {
 export function actionsOf(m, it) {
   switch (it.kind) {
     case 'session': return sessionActions(m, it.ref);
-    case 'file': return [A('preview', t('预览'), 'eye', { keys: '↵' }), ...(screenOn('claude') || screenOn('agy') ? [A('attach', t('挂进 {agent} 的输入栏', { agent: agentName(attachTarget()) }), 'clip', { keys: 'Ctrl ↵' })] : []), A('reveal', t('在工作空间定位'), 'folder'), A('copy', t('复制路径'), 'copy')];
+    case 'file': return [A('preview', t('预览'), 'eye', { keys: '↵' }), ...(screenOn('claude') || screenOn('agy') ? [A('attach', t('添加到 {agent} 输入框', { agent: agentName(attachTarget()) }), 'clip', { keys: 'Ctrl ↵' })] : []), A('reveal', t('在工作空间定位'), 'folder'), A('copy', t('复制路径'), 'copy')];
     case 'setting': {
       const d = it.ref;
-      if (d.ctl === 'toggle') return [A('toggle', d.get() ? t('关闭') : t('开启'), 'switch', { keys: '↵' }), A('goto', t('打开所在的设置页'), 'open')];
+      if (d.ctl === 'toggle') return [A('toggle', d.get() ? t('关闭') : t('开启'), 'switch', { keys: '↵' }), A('goto', t('打开对应设置页'), 'open')];
       if (d.ctl === 'go') return [A('goto', t('打开'), 'open', { keys: '↵' })];
       // 两三个值的：回车换到下一个；多个值的：回车进下一步选
-      if (d.ctl === 'seg') { const i = d.options.findIndex((o) => o[0] === d.get()), nx = d.options[(i + 1) % d.options.length]; return [A('set:' + nx[0], t('切换为 {v}', { v: nx[1] }), 'switch', { keys: '↵' }), A('goto', t('打开所在的设置页'), 'open')]; }
-      return [A('choose', t('选择…'), 'right', { keys: '↵' }), A('goto', t('打开所在的设置页'), 'open')];
+      if (d.ctl === 'seg') { const i = d.options.findIndex((o) => o[0] === d.get()), nx = d.options[(i + 1) % d.options.length]; return [A('set:' + nx[0], t('切换为 {v}', { v: nx[1] }), 'switch', { keys: '↵' }), A('goto', t('打开对应设置页'), 'open')]; }
+      return [A('choose', t('选择…'), 'right', { keys: '↵' }), A('goto', t('打开对应设置页'), 'open')];
     }
     case 'cmd': return [A('run', it.ref.params?.length ? t('继续') : t('执行'), it.ref.danger ? 'warn' : 'play', { keys: '↵', danger: !!it.ref.danger && !it.ref.params?.length })];
     case 'page': return [A('open', t('打开'), 'open', { keys: '↵' }), ...(canWindow(it.ref) ? [A('window', t('在新窗口打开'), 'window', { keys: 'Ctrl ↵' })] : [])];
-    case 'routine': return [A('fire', t('立即运行'), 'play', { keys: '↵' }), A('pause', it.ref.enabled ? t('暂停') : t('恢复'), 'pause'), A('manage', t('打开定时任务'), 'open')];
-    case 'manual': return [A('ask', t('交给 Claude 解释'), 'send', { keys: '↵' }), A('copy', t('复制'), 'copy')];
+    case 'routine': return [A('fire', t('立即运行'), 'play', { keys: '↵' }), A('pause', it.ref.enabled ? t('暂停') : tc('claude', '恢复'), 'pause'), A('manage', t('打开定时任务'), 'open')];
+    case 'manual': return [A('ask', t('由 Claude 解释'), 'send', { keys: '↵' }), A('copy', t('复制'), 'copy')];
     case 'ask': return [
-      A('send', t('发给 {agent} · 新对话', { agent: agentName(m.askAgent) }), 'send', { keys: '↵' }),
+      A('send', t('发送给 {agent} · 新对话', { agent: agentName(m.askAgent) }), 'send', { keys: '↵' }),
       // 有「细看」那一块时换 agent 在那里点（或按 Tab）；没有时列在动作里
-      ...(m.narrow ? m.askAgents.filter((a) => a !== m.askAgent).map((a) => A('send:' + a, t('发给 {agent}', { agent: agentName(a) }), 'agent', { agent: a })) : []),
+      ...(m.narrow ? m.askAgents.filter((a) => a !== m.askAgent).map((a) => A('send:' + a, t('发送给 {agent}', { agent: agentName(a) }), 'agent', { agent: a })) : []),
     ];
     case 'nl': {
       const n = m.nl;
-      if (n?.phase === 'plan' && !n.plan.empty) return [A('exec', t('执行'), n.plan.danger ? 'warn' : 'play', { keys: '↵', danger: !!n.plan.danger }), ...(m.canAsk ? [A('ask', t('改为发给 {agent}', { agent: agentName(m.askAgent) }), 'send')] : [])];
-      return m.canAsk ? [A('ask', t('发给 {agent} · 新对话', { agent: agentName(m.askAgent) }), 'send', { keys: '↵' })] : [];
+      if (n?.phase === 'plan' && !n.plan.empty) return [A('exec', t('执行'), n.plan.danger ? 'warn' : 'play', { keys: '↵', danger: !!n.plan.danger }), ...(m.canAsk ? [A('ask', t('改为发送给 {agent}', { agent: agentName(m.askAgent) }), 'send')] : [])];
+      return m.canAsk ? [A('ask', t('发送给 {agent} · 新对话', { agent: agentName(m.askAgent) }), 'send', { keys: '↵' })] : [];
     }
     case 'ctx': return [A('do', it.title, it.icon, { keys: '↵' })];
     case 'opt': return [A('pick', t('选择'), 'check', { keys: '↵', danger: !!it.ref.danger })];

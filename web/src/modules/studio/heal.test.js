@@ -108,12 +108,12 @@ test('音频自愈：加载器停住不报错（stalled 后一直没数据）按
 test('出错卡片：上游原话压成一句中文，原话进详情；被拦下的标 policy（按钮换「改提示词」）', async () => {
   const { errBrief } = await import('./errors.js');
   const p = errBrief('上游返回 400：The prompt could not be submitted. Your prompt may violate our usage guidelines (request id 7f3c). 请换个说法再试。');
-  assert.equal(p.head, '提示词或素材被拦下');
+  assert.equal(p.head, '提示词或素材未通过内容审核');
   assert.equal(p.policy, true);
   assert.match(p.detail, /usage guidelines/);
-  assert.equal(errBrief('上游返回 429：Resource has been exhausted (e.g. check quota).').head, '额度用完或请求太频繁');
+  assert.equal(errBrief('上游返回 429：Resource has been exhausted (e.g. check quota).').head, '额度已用尽或请求过于频繁');
   assert.equal(errBrief('Vertex 503: Service Unavailable').head, '服务暂时不可用');
-  assert.equal(errBrief('HTTP 401 Unauthorized').head, 'Key 无效或没有权限');
+  assert.equal(errBrief('HTTP 401 Unauthorized').head, 'Key 无效或权限不足');
   // 本来就是一句短中文：原样，不出详情
   assert.deepEqual(errBrief('服务重启，任务中断'), { head: '服务重启，任务中断', detail: '', policy: false });
   assert.equal(errBrief('').head, '生成失败');

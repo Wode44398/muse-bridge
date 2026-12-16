@@ -52,8 +52,8 @@ export function createDeskAccount(D) {
         if (me.kind !== 'none') await parkCurrent();
         refreshAccts(); lgReset(); mode = 'login';
         lgUser = e.user || '';
-        lgErr = e.user ? t('{name} 的登录已失效，请重新输入密码。', { name: e.user }) : t('这个账号的登录已失效，请重新登录。');
-      } else acctErr = t('连不上服务器，稍后再试');
+        lgErr = e.user ? t('{name} 的登录已失效，请重新输入密码。', { name: e.user }) : t('此账号的登录已失效，请重新登录。');
+      } else acctErr = t('无法连接服务器，请稍后重试');
     }
   }
   async function addSignIn() { if (switching) return; await parkCurrent(); lgReset(); mode = 'login'; refreshAccts(); }

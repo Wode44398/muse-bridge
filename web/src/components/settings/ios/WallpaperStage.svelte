@@ -55,8 +55,8 @@
     {#if wpHasDepth(wp[wpc.stage])}
       <div class="stage-panel" style:--img={`url("${stagePanelGlass}")`}>
         <div class="sp-row">
-          <span class="sp-tx">{t('空间壁纸')}<small>{t('随视角产生景深 · 电脑指针 / 手机重力跟随')}</small></span>
-          <Toggle checked={spatialActive(wpc.stage, wp[wpc.stage])} onchange={wpc.onSpatialToggle} label={t('空间壁纸开关')} />
+          <span class="sp-tx">{t('空间壁纸')}</span>
+          <Toggle checked={spatialActive(wpc.stage, wp[wpc.stage])} onchange={wpc.onSpatialToggle} label={t('空间壁纸')} />
         </div>
         {#if spatialActive(wpc.stage, wp[wpc.stage])}
           <div class="sp-amp">

@@ -24,7 +24,8 @@ import { familyAgentTurnStart, familyAgentTurnEnded } from '@bridge/core/runtime
 // familyAgentSettled 是内核后加的出口：按命名空间取、可选调用，内核还没有它时不报错
 import * as sessionFamily from '@bridge/core/runtime/session-family.mjs';
 import { AGY_LABEL, agyGenKey, pendingOf, runView, publishAgySessions } from './presence.mjs';
-import { getSessionMeta, readSessionMetaMap, loadAgySessionDetail, noteSessionMeta, sessionTitleOf } from './sessions.mjs';
+import { getSessionMeta, readSessionMetaMap, loadAgySessionDetail, noteSessionMeta, sessionTitleOf, rebaseSessionDirs } from './sessions.mjs';
+import { within as pathWithin } from '@bridge/core/collab/paths.mjs';
 import { listProjects, authorizeProjectPath } from './projects.mjs';
 import { foldAgyPath } from './paths.mjs';
 import { collabMonitors, backgroundWorking } from './subagent-monitor.mjs';
@@ -53,6 +54,13 @@ function metaOf(ctx, sid, scope) {
     }
     return getSessionMeta(ctx?.agyDir, sid);
   } catch { return null; }
+}
+
+// p 在 from 里面（含本身）→ 平移到 to 下面的同一位置；不在 → null（同核心 collab/move.mjs 的 rebasePath，这里不反向引用它）
+function rebasePath(p, from, to) {
+  if (typeof p !== 'string' || !p || !pathWithin(p, from)) return null;
+  const rest = path.relative(path.resolve(from), path.resolve(p));
+  return rest ? path.join(path.resolve(to), rest) : path.resolve(to);
 }
 
 // 眼下排在最前的那张审批卡（同 presence.mjs pendingOf 的取法）
@@ -120,6 +128,11 @@ export const agyCollabDriver = {
     const g = findGenBySession(agyGenKey(ctx?.key || 'admin'), sid);
     return g?.cwd || metaOf(ctx, sid, scope)?.cwd || '';
   },
+  // 工作目录整体挪了（核心 collab/move.mjs）：侧车表里落在 from 里面的会话目录平移到 to 下面（不动更新时刻）
+  pathMoved(ctx, from, to) {
+    if (!ctx?.agyDir) return 0;
+    return rebaseSessionDirs(ctx.agyDir, (d) => rebasePath(d, from, to));
+  },
   // 写侧见下面 agyCollabWrite（文件末尾并进来：它用到的常量在后面才定义）
 };
 
@@ -128,7 +141,7 @@ export const agyCollabDriver = {
 const ACK_MS = 20_000;          // spawn 等会话 id 的缺省时限（内核会传 ackMs）
 const READ_MS = 15_000;         // report 回落 / read 读会话历史最多等这么久（历史一般读盘，毫秒级；回落到 session/load 时要几秒）
 const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
-const within = (p, ms) => Promise.race([Promise.resolve(p), sleep(ms).then(() => { throw new Error('读会话历史超时'); })]);
+const within = (p, ms) => Promise.race([Promise.resolve(p), sleep(ms).then(() => { throw new Error('读取会话历史超时'); })]);
 
 const titleOf = (ctx, sid) => sessionTitleOf(sid ? getSessionMeta(ctx?.agyDir, sid) : null).slice(0, 120);
 

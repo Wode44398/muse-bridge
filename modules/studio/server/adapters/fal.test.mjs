@@ -253,7 +253,7 @@ test('listModels：六个媒体类目各查一次（active、limit=50）；train
     assert.equal(calls[0].headers.Authorization, 'Key k');
   });
   await withFetch(() => json({ detail: 'boom' }, 500), async () => {
-    await assert.rejects(falAdapter.listModels(provider(), ctxOf().ctx), (e) => e instanceof AdapterError && /服务方出错了/.test(e.message));
+    await assert.rejects(falAdapter.listModels(provider(), ctxOf().ctx), (e) => e instanceof AdapterError && /服务方异常/.test(e.message));
   });
 });
 

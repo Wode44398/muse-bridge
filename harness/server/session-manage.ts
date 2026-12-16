@@ -135,7 +135,7 @@ export function patchOf(req: { settings?: unknown; model?: unknown; effort?: unk
 
 const choiceLabel = (s: Setting | undefined, v: unknown): string => {
   if (v === null || v === undefined || v === "") return "默认";
-  if (typeof v === "boolean") return v ? "开" : "关";
+  if (typeof v === "boolean") return v ? "开启" : "关闭";
   const c = s?.choices?.find((x) => x.id === v);
   return c?.label && c.label !== v ? `${c.label}（${String(v)}）` : String(v);
 };
@@ -347,7 +347,7 @@ export const LOCAL_ACTIONS: Record<string, LocalAction> = {
     desc: "改标题（title；不能为空）",
     async run(sid, args) {
       const r = await renameSession(sid, args.title);
-      if (!r.ok || !r.title) return { ok: false, code: "bad_args", reason: r.error === "标题不能为空" ? "title 不能为空：dimensio 不支持回到自动标题。" : r.error ?? "没改成" };
+      if (!r.ok || !r.title) return { ok: false, code: "bad_args", reason: r.error === "标题不能为空" ? "title 不能为空：dimensio 不支持回到自动标题。" : r.error ?? "更新失败" };
       emitGlobal({ e: "session_title", id: sid, title: r.title, at: Date.now() });
       noteListChanged("sessions");
       return { ok: true, text: `已改名为「${r.title}」。` };
@@ -486,7 +486,7 @@ const DECLINED = (why: string | undefined) => `没有做：这一步要用户在
 // 结果文案（同 bridge 内核 manage.mjs 的 describeText / configureText / manageText，工具名用 dimensio 的）
 const STATE_TXT: Record<string, string> = { working: "正在跑", idle: "空闲" };
 const WHEN_TXT: Record<string, string> = { live: "在跑时当场生效", next: "下一轮生效", idle: "只在空闲时能改" };
-const REL_TXT: Record<string, string> = { self: "就是当前会话", child: "你开的子会话", parent: "你的父会话", sibling: "兄弟会话", linked: "有过往来的会话", other: "和你没有往来的会话" };
+const REL_TXT: Record<string, string> = { self: "就是当前会话", child: "你开的子会话", parent: "你的父会话", sibling: "同级会话", linked: "有过往来的会话", other: "和你没有往来的会话" };
 function settingLine(s: Setting): string {
   const cur = s.value === undefined ? "（现在的值读不到）" : `现在：${choiceLabel(s, s.value)}`;
   const choices = s.choices?.length

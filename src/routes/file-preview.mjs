@@ -386,7 +386,7 @@ async function convertOffice(src, outPdf) {
       child.on('close', (code) => finish(code === 0 ? null : new Error(`soffice exit ${code} ${errorOutput.slice(0, 160)}`)));
     });
     const produced = path.join(tmp, path.basename(src, path.extname(src)) + '.pdf');
-    if (!existsSync(produced)) throw new Error('未产出 PDF');
+    if (!existsSync(produced)) throw new Error('未生成 PDF');
     renameSync(produced, outPdf);
   } finally {
     rmQuiet(tmp);

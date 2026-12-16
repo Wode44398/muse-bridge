@@ -58,7 +58,7 @@ export async function claudeConfigureAll(ctx, sid, patch = {}) {
   if (Object.keys(tune).length) {
     const { claudeConfigure } = await import('../runtime/session-config.mjs');
     const r = await claudeConfigure(ctx, sid, tune);
-    if (!r || !r.ok) return { ok: false, code: (r && r.code) || 'bad_args', reason: (r && r.reason) || '没改成' };
+    if (!r || !r.ok) return { ok: false, code: (r && r.code) || 'bad_args', reason: (r && r.reason) || '更新失败' };
     for (const k of Object.keys(tune)) changed[k] = r[k] !== undefined ? r[k] : tune[k];
     if (r.applied === 'live') live = true;
     if (r.note) notes.push(r.note);
@@ -145,7 +145,7 @@ export const claudeActions = {
     run: async (ctx, sid) => {
       const { startTurn } = await import('../runtime/session-family/launch.mjs');
       const r = await startTurn(ctx, sid, { message: '/compact', family: { origin: { kind: 'idle-compact', from: [] }, noPreempt: true }, whole: true });
-      return r && r.ok ? { ok: true, text: '已开始压缩上下文，压完它照常空闲。' } : { ok: false, reason: (r && r.reason) || '没能开始' };
+      return r && r.ok ? { ok: true, text: '已开始压缩上下文，压完它照常空闲。' } : { ok: false, reason: (r && r.reason) || '启动失败' };
     },
   },
   rewind: {

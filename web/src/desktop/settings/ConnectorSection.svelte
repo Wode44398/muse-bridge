@@ -11,7 +11,7 @@
   import DSelect from '../kit/DSelect.svelte';
   import DField from '../kit/DField.svelte';
   import AuditList from '../../components/connector/AuditList.svelte';
-  import { t } from '../../lib/i18n.js';
+  import { t, tc } from '../../lib/i18n.js';
   import { copyText } from '../../lib/agentKeys.svelte.js';
   import {
     connector, audit, watchConnector, setConnectorSettings, revokeConnectorGrant, loadAudit, closeAudit,
@@ -30,7 +30,7 @@
   async function copy(text) { flash((await copyText(text)) ? t('已复制') : t('复制失败')); }
   async function revoke(id) {
     askId = '';
-    if (await revokeConnectorGrant(id)) flash(t('已吊销，那个客户端立刻失去访问'));
+    if (await revokeConnectorGrant(id)) flash(t('已吊销，该客户端已无法访问'));
   }
   const set = (patch) => setConnectorSettings(patch);
   const s = $derived(connector.settings);
@@ -48,13 +48,13 @@
     if (!cliName.trim() || connector.busy === 'client') return;
     if (await createConnectorClient({ name: cliName, redirectUri: cliUri, secret: cliSecret })) { cliName = ''; cliUri = ''; cliSecret = false; }
   }
-  async function cliDelete(id) { cliAsk = ''; if (await deleteConnectorClient(id)) flash(t('已删除，它名下的授权一并失效')); }
+  async function cliDelete(id) { cliAsk = ''; if (await deleteConnectorClient(id)) flash(t('已删除，该客户端的授权已一并失效')); }
 </script>
 
 {#if !connector.missing}
   {#if connector.err}<p class="cn-msg err sel-text">{connector.err}</p>{:else if note}<p class="cn-msg">{note}</p>{/if}
 
-  <DGroup label={t('bridge 连接器')} foot={connector.loaded && !connector.grants.length ? t('在 Claude 的「添加自定义连接器」里填这个地址。') : ''}>
+  <DGroup label={t('Bridge 连接器')} foot={connector.loaded && !connector.grants.length ? t('在 Claude 的「添加自定义连接器」中填写此地址。') : ''}>
     <DRow title={t('连接地址')} sub={connector.url || (connector.loaded ? '—' : t('正在读取…'))} subSelectable highlight={fl('mc-url')}>
       {#snippet trailing()}
         {#if connector.url}<DButton size="sm" variant="ghost" onclick={() => copy(connector.url)}>{t('复制')}</DButton>{/if}
@@ -88,14 +88,14 @@
         <div class="cn-kv"><span>{t('客户端密钥')}</span><code class="cn-key sel-text">{connector.fresh.secret}</code><DButton size="sm" onclick={() => copy(connector.fresh.secret)}>{t('复制')}</DButton></div>
       {/if}
       <div class="cn-fresh-f">
-        <p>{connector.fresh.secret ? t('把编号和密钥填进对方的连接器设置。密钥只显示这一次。') : t('把编号填进对方的「客户端编号」。')}</p>
-        <DButton size="sm" variant="ghost" onclick={dismissFreshClient}>{connector.fresh.secret ? t('我已保存好') : t('完成')}</DButton>
+        {#if connector.fresh.secret}<p>{t('请将客户端编号和密钥填入对方应用的连接器设置。密钥仅显示一次。')}</p>{/if}
+        <DButton size="sm" variant="ghost" onclick={dismissFreshClient}>{connector.fresh.secret ? t('我已保存') : t('完成')}</DButton>
       </div>
     </section>
   {/if}
 
   {#if connector.loaded}
-    <DGroup label={t('手动登记的客户端')} foot={t('给要求填「客户端编号」的客户端用（如 Muse）。跳回地址留空时，第一次授权允许后固定。')}>
+    <DGroup label={t('手动登记的客户端')}>
       {#each connector.clients as c (c.id)}
         <DRow title={c.name || c.id} sub={clientMeta(c)} highlight={fl('mc-clients')}>
           {#snippet trailing()}
@@ -112,9 +112,9 @@
         </DRow>
       {/each}
       <DRow title={t('名称')} highlight={!connector.clients.length && fl('mc-clients')}>
-        {#snippet trailing()}<DField bind:value={cliName} placeholder={t('客户端名称，如 Muse')} width="260px" />{/snippet}
+        {#snippet trailing()}<DField bind:value={cliName} placeholder={t('客户端名称，例如：Muse')} width="260px" />{/snippet}
       </DRow>
-      <DRow title={t('跳回地址')} sub={t('可选')}>
+      <DRow title={t('返回地址')} sub={t('可选')}>
         {#snippet trailing()}<DField bind:value={cliUri} placeholder="https://…" width="260px" />{/snippet}
       </DRow>
       <DRow title={t('同时生成客户端密钥')}>
@@ -129,14 +129,14 @@
   {/if}
 
   {#if connector.loaded && connector.canManage}
-    <DGroup label={t('批准')} foot={s.confirm === 'none' ? t('工具调用直接执行，发短信、打电话也不再确认。') : ''}>
+    <DGroup label={tc('settings', '批准')} foot={s.confirm === 'none' ? t('工具调用将直接执行，发送短信和拨打电话也不再确认。') : ''}>
       <DRow title={t('确认方式')} highlight={fl('mc-confirm')}>
         {#snippet trailing()}
           <DSegmented options={confirmOpts} value={s.confirm} onchange={(v) => set({ confirm: v })} />
         {/snippet}
       </DRow>
       {#if s.confirm !== 'none'}
-        <DRow title={t('同类免批时长')}>
+        <DRow title={t('同类调用免确认时长')}>
           {#snippet trailing()}
             <DSelect options={windowChoices()} value={s.windowMin} width="120px" onchange={(v) => set({ windowMin: v })} />
           {/snippet}
@@ -154,7 +154,7 @@
     {#if !connector.loaded}
       <DRow title={t('正在读取…')} />
     {:else if !connector.grants.length}
-      <DRow title={t('还没有授权的客户端')} highlight={fl('mc-grants')} />
+      <DRow title={t('暂无已授权的客户端')} highlight={fl('mc-grants')} />
     {:else}
       {#each connector.grants as g (g.id)}
         <div class="drow cn-grant" class:hl={fl('mc-grants')}>
@@ -168,7 +168,7 @@
           <span class="cn-acts">
             {#if askId === g.id}
               <DButton size="sm" variant="ghost" onclick={() => (askId = '')}>{t('取消')}</DButton>
-              <DButton size="sm" variant="danger" disabled={connector.busy === 'revoke:' + g.id} onclick={() => revoke(g.id)}>{t('确认吊销')}</DButton>
+              <DButton size="sm" variant="danger" disabled={connector.busy === 'revoke:' + g.id} onclick={() => revoke(g.id)}>{t('吊销')}</DButton>
             {:else}
               <DButton size="sm" variant="ghost" onclick={() => showAudit(g.id)}>{t('记录')}</DButton>
               <DButton size="sm" variant="danger" onclick={() => (askId = g.id)}>{t('吊销')}</DButton>
@@ -183,10 +183,10 @@
     {#if !audit.open}
       <DRow title={t('查看调用记录')} chevron={false} onclick={() => showAudit('')} highlight={fl('mc-audit')} />
     {:else}
-      <DRow title={filterName ? t('只看 {name}', { name: filterName }) : t('全部客户端')} sub={audit.err ? '' : audit.loading && !audit.loaded ? t('正在读取…') : t('{n} 次调用', { n: audit.calls.length })} highlight={fl('mc-audit')}>
+      <DRow title={filterName ? t('仅显示 {name}', { name: filterName }) : t('全部客户端')} sub={audit.err ? '' : audit.loading && !audit.loaded ? t('正在读取…') : t('{n} 次调用', { n: audit.calls.length })} highlight={fl('mc-audit')}>
         {#snippet trailing()}
           <span class="cn-acts">
-            {#if filterName}<DButton size="sm" variant="ghost" onclick={() => showAudit('')}>{t('看全部')}</DButton>{/if}
+            {#if filterName}<DButton size="sm" variant="ghost" onclick={() => showAudit('')}>{t('显示全部')}</DButton>{/if}
             <DButton size="sm" variant="ghost" disabled={audit.loading} onclick={() => loadAudit()}>{t('刷新')}</DButton>
             <DButton size="sm" variant="ghost" onclick={closeAudit}>{t('收起')}</DButton>
           </span>
@@ -195,7 +195,7 @@
       {#if audit.err}
         <DRow title={audit.err} danger />
       {:else if audit.loaded && !audit.calls.length}
-        <DRow title={t('还没有调用记录')} />
+        <DRow title={t('暂无调用记录')} />
       {:else if audit.calls.length}
         <div class="drow cn-audit"><AuditList calls={audit.calls} variant="desk" /></div>
       {/if}
@@ -239,6 +239,6 @@
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12.5px; line-height: 18px;
     word-break: break-all; user-select: text;
   }
-  .cn-fresh-f { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .cn-fresh-f { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; }
   .cn-fresh-f p { flex: 1; margin: 0; font-size: 12px; line-height: 17px; color: var(--dsk-ink-2); }
 </style>

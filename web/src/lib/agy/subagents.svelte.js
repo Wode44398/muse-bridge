@@ -264,7 +264,7 @@ export function subagentStatusLabel(status) {
     case 'running': return t('运行中');
     case 'waiting': return t('等待子代理');
     case 'done': return t('已完成');
-    case 'error': return t('出错');
+    case 'error': return t('失败');
     case 'killed': return t('已停止');
     default: return t('已完成');
   }
@@ -276,7 +276,7 @@ export function subagentKindLabel(kind) {
     case 'teamwork': return t('多代理团队');
     case 'workflow': return tc('agy', '工作流');
     case 'research': return t('调研代理');
-    case 'image': return t('生图代理');
+    case 'image': return t('图片生成代理');
     default: return t('子代理');
   }
 }

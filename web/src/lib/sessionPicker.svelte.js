@@ -62,7 +62,7 @@ const ensure = selfMounter(() => import('../components/pickers/SessionPickerShee
 function failAll() {
   const ids = sessionPickState.queue.map((r) => r.id);
   for (const id of ids) settleSessionPick(id, null);
-  if (ids.length) showToast(t('会话选择器没能打开，请刷新页面后再试'), 'err');
+  if (ids.length) showToast(t('无法打开会话选择器，请刷新页面后重试'), 'err');
 }
 function kick() {
   if (sessionPickHost.ready) return;

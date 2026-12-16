@@ -237,8 +237,8 @@ export const readTool: Tool = {
       outcome: !allLines.length || !slice.length
         ? "空文件"
         : slice.length >= allLines.length
-          ? `读了全部 ${allLines.length} 行`
-          : `读了第 ${offset}–${shownEnd} 行（共 ${allLines.length} 行）`,
+          ? `已读取全部 ${allLines.length} 行`
+          : `已读取第 ${offset}–${shownEnd} 行（共 ${allLines.length} 行）`,
       content: [{ t: "text", text: body }],
     };
   },

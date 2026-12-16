@@ -87,7 +87,6 @@
     {/if}
   {:else if view === 'ostyle'}
     <button class="am-back" data-mm-stay onclick={() => (view = 'main')}>{t('‹ 返回')}</button>
-    <p class="am-note">{t('只改这个会话，下一条消息起生效')}</p>
     <button class="am-row" role="menuitemradio" aria-checked={curOStyle == null} disabled={ostyle.busy} onclick={() => pickOStyle(null)}>
       <svg class="am-ic" viewBox="0 0 20 20" fill="currentColor"><path d={menuIcon('feather')} /></svg>
       <span class="am-name">{t('跟随默认（{name}）', { name: outputStyleLabel(defOStyle) })}</span>

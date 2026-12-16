@@ -141,7 +141,7 @@
     const s = dream?.state.last;
     if (s && !s.error && !s.aborted) {
       const changed = s.promoted.length + s.rewritten.length + s.merged.length + s.retired.length + s.created.length;
-      toast(changed ? t("整理完了：复核 {n} 条，有 {m} 处改动", { n: s.reviewed, m: changed }) : t("整理完了：复核 {n} 条，没有要改的", { n: s.reviewed }));
+      toast(changed ? t("整理完成：已复核 {n} 条，改动 {m} 处", { n: s.reviewed, m: changed }) : t("整理完成：已复核 {n} 条，无需改动", { n: s.reviewed }));
     }
     await onchanged();
   }
@@ -152,7 +152,7 @@
     const r = await startMemoryDream(bucket.ws).catch((e) => ({ ok: false, busy: false, error: String(e?.message ?? e) }));
     if (!r.ok) {
       dreaming = false;
-      toast(r.busy ? t("已经有一次整理在跑，稍后再试") : t("没能开始整理：{reason}", { reason: tr(r.error ?? "") }));
+      toast(r.busy ? t("已有整理正在进行，请稍后重试") : t("无法开始整理：{reason}", { reason: tr(r.error ?? "") }));
       return;
     }
     await follow();
@@ -163,24 +163,24 @@
     if (!dream) return "";
     if (dreaming || dream.running) return t("正在对照原对话整理记忆…");
     const s = dream.state.last;
-    if (!s) return dream.enabled ? t("还没整理过：空闲时会自动把没复核的记忆拿回原对话核对一遍。") : t("空闲时自动整理已在设置里关掉，可以手动整理。");
+    if (!s) return dream.enabled ? t("尚未整理，将在空闲时自动进行。") : t("空闲时自动整理已在设置中关闭，可手动整理。");
     const when = fmtShortDate(s.at);
     if (s.error) {
-      const why = /no API key/.test(s.error) ? t("这个项目最近一次对话用的模型没有 Key") : /no session/.test(s.error) ? t("这个项目还没有对话，不知道用哪个模型") : tr(s.error);
-      return t("上次整理（{when}）没做成：{why}", { when, why });
+      const why = /no API key/.test(s.error) ? t("此项目最近一次对话所用的模型未配置 Key") : /no session/.test(s.error) ? t("此项目暂无对话，无法确定所用模型") : tr(s.error);
+      return t("上次整理（{when}）失败：{why}", { when, why });
     }
-    if (s.aborted) return t("上次整理（{when}）被新对话打断，下次空闲接着做。", { when });
+    if (s.aborted) return t("上次整理（{when}）因新对话中断，将在下次空闲时继续。", { when });
     const parts = [
-      s.promoted.length ? t("{n} 条转为生效", { n: s.promoted.length }) : "",
+      s.promoted.length ? t("转为生效 {n}", { n: s.promoted.length }) : "",
       s.rewritten.length ? t("改写 {n}", { n: s.rewritten.length }) : "",
       s.merged.length ? t("合并 {n}", { n: s.merged.length }) : "",
       s.retired.length ? t("退场 {n}", { n: s.retired.length }) : "",
-      s.created.length ? t("新记 {n}", { n: s.created.length }) : "",
-      s.unparsed ? t("{n} 批没读懂模型的回答、下次再看", { n: s.unparsed }) : "",
+      s.created.length ? t("新增 {n}", { n: s.created.length }) : "",
+      s.unparsed ? t("{n} 批模型回答无法解析，将在下次重试", { n: s.unparsed }) : "",
     ].filter(Boolean);
     return parts.length
-      ? t("上次整理 {when}，复核 {n} 条：{parts}", { when, n: s.reviewed, parts: parts.join(t("、")) })
-      : t("上次整理 {when}，复核 {n} 条，没有要改的", { when, n: s.reviewed });
+      ? t("上次整理于 {when}，已复核 {n} 条：{parts}", { when, n: s.reviewed, parts: parts.join(t("、")) })
+      : t("上次整理于 {when}，已复核 {n} 条，无需改动", { when, n: s.reviewed });
   });
 
   async function confirmAll(): Promise<void> {
@@ -194,7 +194,7 @@
       else left++;
     }
     confirming = false;
-    toast(left ? t("确认了 {n} 条；{m} 条还不能生效，点开它看差什么", { n: done, m: left }) : t("确认了 {n} 条，之后的对话会用上它们", { n: done }));
+    toast(left ? t("已确认 {n} 条；{m} 条暂无法生效，展开可查看原因", { n: done, m: left }) : t("已确认 {n} 条，将用于后续对话", { n: done }));
     await onchanged();
   }
 
@@ -219,10 +219,8 @@
 <div class="bucket" bind:this={root}>
   {#if !bucket.items.length}
     <Empty
-      title={isGlobal ? t("还没有全局记忆") : t("还没有记忆")}
-      text={isGlobal
-        ? t("模型在任何项目里记下的「你是谁、这台机器怎么用」会先放在这里，确认后才进入每个项目的对话。")
-        : t("对话里模型觉得以后用得上、又没法从代码里看出来的事（决定、原因、偏好、踩过的坑），会记在这里。")}
+      title={isGlobal ? t("暂无全局记忆") : t("暂无记忆")}
+      text={isGlobal ? undefined : t("对话中今后可能用到、且无法从代码中得知的信息将记录在此处，例如决策、原因、偏好与已知问题。")}
     />
   {:else}
     <MemoryStats {counts} picked={lane} onpick={(l) => { lane = l; closeRow(); }} />
@@ -232,9 +230,9 @@
         <span class="dline">
           {#if dreaming || dream.running}<Mark size={14} live />{/if}
           <span class:hx-shimmer={dreaming || dream.running}>{dreamLine}</span>
-          {#if dream.backlog > 0 && !dreaming && !dream.running}<span class="left">{t("还有 {n} 条没复核", { n: dream.backlog })}</span>{/if}
+          {#if dream.backlog > 0 && !dreaming && !dream.running}<span class="left">{t("{n} 条未复核", { n: dream.backlog })}</span>{/if}
         </span>
-        <Button size="sm" variant="ghost" icon="sparkles" disabled={dreaming || dream.running} onclick={dreamNow}>{t("现在整理")}</Button>
+        <Button size="sm" variant="ghost" icon="sparkles" disabled={dreaming || dream.running} onclick={dreamNow}>{t("立即整理")}</Button>
       </div>
       {#if ready.length}
         <div class="ready" in:rise={{ y: 4 }}>
@@ -245,23 +243,21 @@
     {/if}
 
     <!-- 进提示的字数只有总览数据里有（budget > 0 即是）；旧服务端上不写这一段，免得报个假的 0 -->
-    {#if budget > 0}
+    {#if budget > 0 && (isGlobal || counts.active)}
     <div class="print">
       {#if isGlobal}
         <div class="meter">
-          <span class="lbl">{t("生效的全局记忆进每个对话的提示")}</span>
+          <span class="lbl">{t("全局记忆提示用量")}</span>
           <span class="val"><b>{fmtCount(used)}</b> / {t("{n} 字", { n: fmtCount(budget) })}</span>
         </div>
         <Measure value={fill} tone={fill >= 0.85 ? "warn" : "accent"} label={t("全局记忆占用的提示字数")} />
-      {:else if counts.active}
+      {:else}
         <!-- 两个数加粗：整句一键（英文语序不同），{@html} 插进去的只有数字 -->
         <p>
           {@html bucket.kind === "quick"
-            ? t("生效的 <b>{n}</b> 条以索引行进这只快照桶每个新对话的提示，共 <b>{chars}</b> 字；全文要用时再召回。", { n: counts.active, chars: fmtCount(bucket.promptChars) })
-            : t("生效的 <b>{n}</b> 条以索引行进这个项目每个新对话的提示，共 <b>{chars}</b> 字；全文要用时再召回。", { n: counts.active, chars: fmtCount(bucket.promptChars) })}
+            ? t("生效的 <b>{n}</b> 条记忆以索引形式加入此处新对话的提示，共 <b>{chars}</b> 字；需要时再召回全文。", { n: counts.active, chars: fmtCount(bucket.promptChars) })
+            : t("生效的 <b>{n}</b> 条记忆以索引形式加入此项目新对话的提示，共 <b>{chars}</b> 字；需要时再召回全文。", { n: counts.active, chars: fmtCount(bucket.promptChars) })}
         </p>
-      {:else}
-        <p>{bucket.kind === "quick" ? t("还没有生效的记忆：这只快照桶的新对话提示里没有它们。") : t("还没有生效的记忆：这个项目的新对话提示里没有它们。")}</p>
       {/if}
     </div>
     {/if}
@@ -300,7 +296,7 @@
                   {/if}
                   {#if m.uses}
                     <span class="sep" aria-hidden="true">·</span>
-                    <span title={t("最近一次 {date}", { date: fmtDate(m.lastUsed) })}>{t("召回 {n} 次", { n: m.uses })}</span>
+                    <span title={t("上次召回 {date}", { date: fmtDate(m.lastUsed) })}>{t("召回 {n} 次", { n: m.uses })}</span>
                   {/if}
                   {#if warns}<span class="warns">⚠ {warns}</span>{/if}
                   {#if m.updated}<span class="date">{fmtDate(m.updated)}</span>{/if}
@@ -333,20 +329,6 @@
       </Group>
     {/each}
   {/if}
-
-  <p class="foot">
-    {#if isGlobal}
-      {t("全局记忆只收「你是谁、这台机器怎么用」这类每个项目都适用的事实，生效的进所有项目的对话提示，所以合计有长度上限。模型存的一律先放在「待确认」，你确认了才生效。")}
-    {:else}
-      {t("只有「生效」的记忆会进新对话的提示；模型自己存的先放在「待确认」，你确认了才生效。「被隔离」的写着生效，但过期了、挂靠的文件不在了或和同主题的冲突，修好或重新确认才回来。驳回的条目模型不会再用，也存不回来；删除和改写前的旧版留在记忆目录的 .history 里。")}
-    {/if}
-    {#if bucket.items.some((m) => m.uses)}
-      {t("「召回」是这条记忆的全文被拉进对话的次数（开跑时自动找来的，或模型点名读的）。")}
-    {/if}
-    {#if dreamOn}
-      {t("空闲时 dimensio 会把没复核的记忆拿回写它的原对话核对：合并重复、改正或退掉错的；只有在原对话里找到你亲口说的那句话才让它生效，其余标上「对照原对话」的意见，留给你确认。")}
-    {/if}
-  </p>
 </div>
 
 <style>
@@ -585,12 +567,6 @@
     margin: 0;
     padding: 14px;
     font-size: var(--fs-md);
-    color: var(--text3);
-  }
-  .foot {
-    margin: 4px 4px 0;
-    font-size: var(--fs-sm);
-    line-height: 1.6;
     color: var(--text3);
   }
 

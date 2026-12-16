@@ -687,7 +687,7 @@ export function registerPermissionRoutes(router, { identify }) {
     let b; try { b = JSON.parse(await readBody(req, 16 * 1024)); } catch { return json(res, 400, { error: 'bad json' }); }
     const mode = String(b && b.mode || '');
     if (!validMode(mode) || mode === 'dontAsk') return json(res, 400, { error: 'bad mode' });
-    if (!permissionModesFor(ctx).includes(mode)) return json(res, 403, { error: '这个权限模式在这里不可用', code: 'not_available' });
+    if (!permissionModesFor(ctx).includes(mode)) return json(res, 403, { error: '此权限模式在当前环境不可用', code: 'not_available' });
     const sessionId = b.sessionId ? String(b.sessionId) : null;
     if (sessionId && !ID_RE.test(sessionId)) return json(res, 400, { error: 'bad session' });
     const projectId = b.projectId ? String(b.projectId) : null;

@@ -44,3 +44,20 @@ test('不是 /api/harness 前缀的请求不归它管', async () => {
   assert.equal(r.handled, false);
   assert.equal(r.code, 0);
 });
+
+// 12-15：设置 › 各分页 › 运行组件的接口（src/routes/harness-version.mjs）也挂在 /api/harness/<agent> 下，
+// 被这里截走转给 dimensio 进程就回「Cannot POST /claude/check」。这几条必须放过，交给核心路由。
+test('运行组件接口 /api/harness/<agent>(/check|update|cancel) 不归反代管', async () => {
+  const hit = route();
+  for (const a of ['claude', 'codex', 'agy', 'dimensio']) {
+    for (const [p, m] of [[`/api/harness/${a}`, 'GET'], [`/api/harness/${a}/check`, 'POST'], [`/api/harness/${a}/update`, 'POST'], [`/api/harness/${a}/cancel`, 'POST']]) {
+      const r = await hit(p, m);
+      assert.equal(r.handled, false, p);
+      assert.equal(r.code, 0, p);
+    }
+  }
+  // 名字只是像的路径照旧归 dimensio（没登录 → 401）
+  for (const p of ['/api/harness/claude/other', '/api/harness/claudex/check', '/api/harness/api/info']) {
+    assert.equal((await hit(p)).code, 401, p);
+  }
+});

@@ -25,7 +25,7 @@
 <footer class="fd-status" class:has-sel={P.selected.size > 0}>
   <span>{totalTx[0]}</span><span use:roll={loadingNow ? '…' : total}></span><span>{totalTx[1]}</span>
   {#if P.hidSwitch}
-    <button type="button" class="fd-st-hid" use:tip={{ label: P.showHidden ? t('收起隐藏项') : t('显示隐藏项'), kbd: 'Ctrl+H' }} onclick={P.toggleHidden}>{P.showHidden ? t('收起隐藏项') : t('{n} 个隐藏项', { n: P.hidTotal })}</button>
+    <button type="button" class="fd-st-hid" use:tip={{ label: P.showHidden ? t('不显示隐藏项') : t('显示隐藏项'), kbd: 'Ctrl+H' }} onclick={P.toggleHidden}>{P.showHidden ? t('不显示隐藏项') : t('{n} 个隐藏项', { n: P.hidTotal })}</button>
   {/if}
   {#if P.statusNote}<span class="fd-st-note">{P.statusNote}</span>{/if}
   <span class="fd-st-sel"><span>{selTx[0]}</span><span use:roll={lastSel}></span><span>{selTx[1]}</span>{#if P.selSize > 0}<span class="fd-st-size">· {fmtSize(P.selSize)}</span>{/if}</span>

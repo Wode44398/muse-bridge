@@ -125,9 +125,9 @@ async function fetchManifest(url, fetchImpl) {
   const res = await doFetch(url, { signal: AbortSignal.timeout(20_000), redirect: 'follow', cache: 'no-store', headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const text = await res.text();
-  if (text.length > 512 * 1024) throw new Error('清单太大');
+  if (text.length > 512 * 1024) throw new Error('清单文件过大');
   const m = sanitizeManifest(JSON.parse(text.replace(/^﻿/, '')));
-  if (!m) throw new Error('清单格式不对（缺 version / sha256 / https 镜像）');
+  if (!m) throw new Error('清单格式无效：缺少 version、sha256 或 https 镜像');
   return m;
 }
 

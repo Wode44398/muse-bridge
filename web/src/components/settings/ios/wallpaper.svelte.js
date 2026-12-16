@@ -49,14 +49,14 @@ export function createWallpaper(S) {
     const s = slot || stage || homeSys;
     wpErr = '';
     const pair = splitWpFiles(files);                     // 单张 = 普通壁纸；原图 + 深度图 = 空间壁纸
-    if (!pair) { wpErr = t('要做空间壁纸，请只选原图和深度图两张，深度图文件名带 depth'); return; }
+    if (!pair) { wpErr = t('创建空间壁纸时，请仅选择原图和深度图，且深度图文件名需包含「depth」。'); return; }
     try {
       const f = await compressImage(pair.image);          // 降采样到 ≤1600 再传，省工作空间体积
       const d = pair.depth && await compressImage(pair.depth);
       const id = await addUpload(f, s, d);                // POST 到工作空间「壁纸」文件夹
       setWp(s, id);
       if (!stage) setHomeMode(s === 'light' ? 'B' : 'A');
-    } catch { wpErr = t('壁纸上传失败，重试'); }
+    } catch { wpErr = t('壁纸上传失败，请重试'); }
   }
 
   // —— 上传壁纸管理（长按/右键 → 删除菜单）——

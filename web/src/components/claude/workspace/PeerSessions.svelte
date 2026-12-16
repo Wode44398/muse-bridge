@@ -24,9 +24,9 @@
   <div class="ps-sec" role="presentation"><span>{agentName(g.agent)}</span><span class="ps-ct">{g.items.length}</span></div>
   {#each g.items as s (s.id)}
     <button class="ps-row" class:cur={agyPeek.open && agyPeek.sid === s.id} type="button" title={t('查看对话')} onclick={() => open(g, s)}>
-      <span class="ps-t">{tr(s.title) || t('（无标题）')}</span>
+      <span class="ps-t">{tr(s.title) || t('无标题')}</span>
       {#if s.live}
-        <span class="ps-m live"><AgentTile agent={g.agent} size={12} mark="writing" bare />{t('在跑')}</span>
+        <span class="ps-m live"><AgentTile agent={g.agent} size={12} mark="writing" bare />{t('运行中')}</span>
       {:else if s.meta}
         <span class="ps-m">{tr(s.meta)}</span>
       {/if}

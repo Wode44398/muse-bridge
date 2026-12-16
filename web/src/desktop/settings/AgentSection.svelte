@@ -36,12 +36,12 @@
   // 权限模式下拉只列这个身份此刻能选的（绕过 / 自动受「安全」组的开关管）
   const csSelectOpts = (key) => csOptions(key).filter((o) => !o.disabled).map((o) => ({ value: o.value, label: o.label }));
 </script>
-<!-- Claude 设置的一行（注册表驱动）：标题旁「已改过默认值」小点、本机项「这台设备」胶囊、改过时「恢复默认」、
+<!-- Claude 设置的一行（注册表驱动）：标题旁「已改过默认值」小点、本机项「仅此设备」胶囊、改过时「恢复默认」、
      依赖项缩进；控件按类型出（开关 / 分段 / 下拉 / 压缩点只读值）。沿用 .drow 类，分组卡的发丝线照画 -->
 {#snippet crow(key, id)}
   {#if visible(key)}
     <div class="drow cr" class:ind={!!CS[key].dependsOn} class:hl={D.fl(id)}>
-      <span class="cr-tx"><span class="cr-t">{csLabel(key)}{#if changed(key)}<i class="chg" title={t('已改过默认值')}></i>{/if}{#if CS[key].scope === 'device'}<span class="pill">{t('这台设备')}</span>{/if}</span></span>
+      <span class="cr-tx"><span class="cr-t">{csLabel(key)}{#if changed(key)}<i class="chg" title={t('已修改')}></i>{/if}{#if CS[key].scope === 'device'}<span class="pill">{t('仅此设备')}</span>{/if}</span></span>
       <span class="cr-tr">
         {#if changed(key)}<button class="cr-reset" aria-label={t('将「{label}」恢复默认', { label: csLabel(key) })} onclick={() => resetVal(key)}>{t('恢复默认')}</button>{/if}
         {#if CS[key].type === 'bool'}
@@ -79,8 +79,8 @@
   <ClaudeCliStatus />
   {#if ags.poolOk}
     <div class="ghd">
-      <h3>{t('订阅号池')}</h3>
-      <button class="ico-btn" class:busy={ags.usageBusy} onclick={() => loadUsage(true)} disabled={ags.usageBusy} title={ags.usageBusy ? t('刷新中…') : t('刷新用量')}>{@html svgOf('refresh', 1.8)}</button>
+      <h3>{t('订阅账号池')}</h3>
+      <button class="ico-btn" class:busy={ags.usageBusy} onclick={() => loadUsage(true)} disabled={ags.usageBusy} title={ags.usageBusy ? t('正在刷新…') : t('刷新用量')}>{@html svgOf('refresh', 1.8)}</button>
     </div>
     <!-- 脚注只留「号池里的令牌没生效」这类状态（apiKeyNote） -->
     <DGroup foot={apiKeyNote()}>
@@ -105,7 +105,7 @@
                 {/if}
               </div>
               <div class="mini">
-                {#if !u}<span class="mna">{ags.usageBusy ? t('读取用量…') : (acc.hasToken ? '…' + (acc.tokenTail || '') : t('用本机登录态（~/.claude）'))}</span>
+                {#if !u}<span class="mna">{ags.usageBusy ? t('正在读取用量…') : (acc.hasToken ? '…' + (acc.tokenTail || '') : t('使用本机登录凭证（~/.claude）'))}</span>
                 {:else if u.error && !u.five_hour && !u.seven_day}<span class="mna bad">{tr(u.error)}</span>
                 {:else}
                   {@render meter(t('5 小时'), u.five_hour, !!u.no_five_hour)}
@@ -116,7 +116,7 @@
             </div>
             <div class="pacts">
               {#if frz}<DButton size="sm" onclick={() => setAccountFreeze(acc, false)}>{t('解冻')}</DButton>
-              {:else if !acc.active && !smartRouting()}<DButton size="sm" onclick={() => activateAccount(acc)}>{t('切到此号')}</DButton>{/if}
+              {:else if !acc.active && !smartRouting()}<DButton size="sm" onclick={() => activateAccount(acc)}>{t('设为当前')}</DButton>{/if}
               {#if clAccounts.length > 1}<PoolFreeze {acc} name={accLabel(acc.label)} onfreeze={(ms) => setAccountFreeze(acc, true, ms)} onthaw={() => setAccountFreeze(acc, false)} />{/if}
               <span class="tools">
                 {#if clAccounts.length > 1}
@@ -137,10 +137,10 @@
   {/if}
 
   <!-- 撞上限额时：按身份的续跑默认 + 号池智能路由（管理员）；依赖项缩进紧跟主项 -->
-  <DGroup label={t('撞上限额时')}>
+  <DGroup label={t('达到用量上限时')}>
     {@render crow('autoContinueOnLimit', 'climit')}
     {#if ags.poolOk}
-      <DRow title={t('额度用尽自动换号')} sub={clAccounts.length < 2 ? t('号池里至少要有两个账号才用得上') : ''} highlight={D.fl('router')}>
+      <DRow title={t('额度用尽时自动切换账号')} sub={clAccounts.length < 2 ? t('至少需要 2 个账号') : ''} highlight={D.fl('router')}>
         {#snippet trailing()}<DSwitch checked={ag.routerOn} disabled={!ags.router || ags.routerBusy} onchange={(v) => setRouter({ enabled: v })} />{/snippet}
       </DRow>
       {#if ag.routerOn}
@@ -149,7 +149,7 @@
           <span class="cr-tr"><DSelect options={routeStrategies().map((o) => ({ value: o.value, label: o.label }))} value={routerStrategy()} onchange={(v) => setRouter({ strategy: v })} width="160px" /></span>
         </div>
         <div class="drow cr ind">
-          <span class="cr-tx"><span class="cr-t">{t('会话中无缝换号')}</span></span>
+          <span class="cr-tx"><span class="cr-t">{t('会话中无缝切换账号')}</span></span>
           <span class="cr-tr"><DSwitch checked={!!ags.router.settings.seamless} disabled={ags.routerBusy} onchange={(v) => setRouter({ seamless: v })} /></span>
         </div>
       {/if}
@@ -157,14 +157,14 @@
   </DGroup>
   {#if ags.poolOk && ag.routerOn && smartRouting() && ags.router.dispatch?.running?.length}
     <!-- 在跑：每个对话的主线程在哪个号，子 agent（含工作流里的每个 agent）按号 × 模型分组计数 -->
-    <DGroup label={t('在跑')}>
+    <DGroup label={t('运行中')}>
       {#each ags.router.dispatch.running as r (r.sid)}
         <DRow title={runRowTitle(r)} sub={runRowSub(r, (rid, fb) => accLabel(ag.acctById(rid)?.label || fb))} />
       {/each}
     </DGroup>
   {/if}
   {#if ags.poolOk && ag.routerOn && ags.router.log?.length}
-    <DGroup label={smartRouting() ? t('最近的分派') : t('最近的自动切换')}>
+    <DGroup label={smartRouting() ? t('最近分派') : t('最近自动切换')}>
       {#each ags.router.log as l, i (l.at + ':' + i)}
         <!-- 智能分派的记录带 kind：标题是哪个对话，说明是模型 · 去了哪个号 · 理由；老策略的记录照旧「A → B」 -->
         {#if l.kind}
@@ -191,7 +191,7 @@
     {@render crow('outputStyle', 'cdef-style')}
     {#if cs.shell}
       <div class="drow cr">
-        <span class="cr-tx"><span class="cr-t">{t('用工作树')}<span class="pill">{t('这台设备')}</span></span></span>
+        <span class="cr-tx"><span class="cr-t">{t('使用 worktree')}<span class="pill">{t('仅此设备')}</span></span></span>
         <span class="cr-tr"><DSwitch checked={prefs.worktree} onchange={(v) => { prefs.worktree = v; savePrefs(); }} /></span>
       </div>
     {/if}
@@ -226,17 +226,17 @@
     {@render crow('cacheExpiry', 'ccache')}
     {@render crow('compactFrac', 'ccompact')}
     <div class="drow cr" class:hl={D.fl('thinkmark')}>
-      <span class="cr-tx"><span class="cr-t">{t('思考动画')}<span class="pill">{t('这台设备')}</span></span></span>
+      <span class="cr-tx"><span class="cr-t">{t('思考动画')}<span class="pill">{t('仅此设备')}</span></span></span>
       <span class="cr-tr">
         <DSelect options={gen.markOpts} value={prefs.claudeMark} onchange={gen.onClaudeMark} width="170px" />
       </span>
     </div>
     <div class="drow cr" class:hl={D.fl('tokrate')}>
-      <span class="cr-tx"><span class="cr-t">{t('运行速度')}<span class="pill">{t('这台设备')}</span></span><span class="cr-s">{t('状态行、子 agent 与工作流面板显示每秒输出 token 数（tok/s）')}</span></span>
+      <span class="cr-tx"><span class="cr-t">{t('输出速度')}<span class="pill">{t('仅此设备')}</span></span></span>
       <span class="cr-tr"><DSwitch checked={prefs.tokRate} onchange={(v) => { prefs.tokRate = v; savePrefs(); }} /></span>
     </div>
     <div class="drow cr" class:hl={D.fl('clawd')}>
-      <span class="cr-tx"><span class="cr-t">{t('桌宠 Clawd')}<span class="pill">{t('这台设备')}</span></span></span>
+      <span class="cr-tx"><span class="cr-t">{t('桌面宠物 Clawd')}<span class="pill">{t('仅此设备')}</span></span></span>
       <span class="cr-tr"><DSwitch checked={prefs.clawd.on} onchange={(v) => { prefs.clawd.on = v; savePrefs(); }} /></span>
     </div>
   </DGroup>
@@ -260,7 +260,7 @@
   {#if cs.shell}
     <DGroup label={t('Git 与拉取请求')}>
       <div class="drow cr" class:hl={D.fl('cbranch')}>
-        <span class="cr-tx"><span class="cr-t">{csLabel('branchPrefix')}{#if changed('branchPrefix')}<i class="chg" title={t('已改过默认值')}></i>{/if}</span>{#if clp.prefixErr}<span class="cr-s bad">{clp.prefixErr}</span>{/if}</span>
+        <span class="cr-tx"><span class="cr-t">{csLabel('branchPrefix')}{#if changed('branchPrefix')}<i class="chg" title={t('已修改')}></i>{/if}</span>{#if clp.prefixErr}<span class="cr-s bad">{clp.prefixErr}</span>{/if}</span>
         <span class="cr-tr">
           {#if changed('branchPrefix')}<button class="cr-reset" onclick={() => { clp.prefixErr = ''; resetVal('branchPrefix'); }}>{t('恢复默认')}</button>{/if}
           {#key cs.values.branchPrefix}<DField value={changed('branchPrefix') ? val('branchPrefix') : ''} placeholder="claude" width="220px" onchange={clp.savePrefix} />{/key}
@@ -279,7 +279,7 @@
     {@render crow('followDesktopArchive', 'cdesk')}
   </DGroup>
 
-  <DGroup label={t('通知')} foot={gen.notifyOn ? '' : t('通知总开关在「通用」里关着')}>
+  <DGroup label={t('通知')} foot={gen.notifyOn ? '' : t('「通用」中的通知总开关已关闭。')}>
     {@render crow('notifyPermission', 'cn-perm')}
     {@render crow('notifyQuestion', 'cn-q')}
     {@render crow('notifyTaskComplete', 'cn-done')}
@@ -289,7 +289,7 @@
   {#if cs.admin}
     <!-- 这一组眼下只有保持唤醒两项：服务端说这台机器做不到（非 Windows）时整组不出 -->
     {#if visible('keepAwake')}
-      <DGroup label={t('这台电脑')}>
+      <DGroup label={t('此电脑')}>
         {@render crow('keepAwake', 'cawake')}
         {@render crow('keepAwakeOnBattery', 'cawake')}
       </DGroup>
@@ -329,7 +329,7 @@
   {#await loadPage.agyDeskSettings() then m}
     <m.default fl={D.fl} enabled={Boolean(a.switch && a.runnable)} />
   {:catch}
-    <p class="note">{t('Antigravity 设置没加载出来：这台服务器可能没装 Antigravity 扩展。')}</p>
+    <p class="note">{t('无法加载 Antigravity 设置。此服务器可能未安装 Antigravity 扩展。')}</p>
   {/await}
 {/if}
 
@@ -338,11 +338,11 @@
   {#await loadPage.codexDeskSettings() then m}
     <m.default fl={D.fl} enabled={!a || Boolean(a.switch && a.runnable)} openExt={D.openExtType} />
   {:catch}
-    <p class="note">{t('Codex 设置没加载出来：这台服务器可能没装 Codex 扩展。')}</p>
+    <p class="note">{t('无法加载 Codex 设置。此服务器可能未安装 Codex 扩展。')}</p>
   {/await}
 {/if}
 
-{#if !a && id !== 'claude' && id !== 'dimensio' && id !== 'codex'}<p class="note">{t('只有管理员能改这里')}</p>{/if}
+{#if !a && id !== 'claude' && id !== 'dimensio' && id !== 'codex'}<p class="note">{t('仅管理员可修改此设置')}</p>{/if}
 
 <!-- 运行组件：在用的版本、官方最新版、检查更新与更新（四家同一个组件，只给主机管理员）。{#key} 让切分区时换成那一家的 -->
 {#if a && a.runnable && ['claude', 'codex', 'agy', 'dimensio'].includes(id)}

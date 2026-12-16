@@ -57,7 +57,7 @@
   const second = $derived(acts.find((a) => a.keys === 'Ctrl ↵') || null);
   // 这一行回车是「就地回答」：发给 agent 的那一行、解析不出操作的一句话
   const answers = (it) => !it || it.kind === 'ask' || (it.kind === 'nl' && m.nl?.phase !== 'plan');
-  const placeholder = $derived(m.flow ? (m.param?.hint || m.param?.label || '') : t('问点什么，或搜索会话、命令、设置'));
+  const placeholder = $derived(m.flow ? (m.param?.hint || m.param?.label || '') : t('提问，或搜索会话、命令与设置'));
   const mutate = (fn) => fn();
   let resEl = $state(null);
 
@@ -91,17 +91,17 @@
       case 'session': break;
       case 'text': answer.md += ev.text || ''; note = ''; break;
       case 'thinking': if (!answer.md) note = t('思考中…'); break;
-      case 'tool': note = ev.name ? t('正在用 {tool}', { tool: ev.name }) : t('正在用 工具'); break;
+      case 'tool': note = ev.name ? t('正在使用 {tool}', { tool: ev.name }) : t('正在使用工具'); break;
       case 'question':
       case 'offer':   // 「新会话还是在这里做」的卡（sessions MCP，调用阻塞等答）同理
         // 选择题在这条窄浮窗里答不好（选项可能很长）——交给主窗，这里只把路指出来。
         waitingAnswer = true;
-        note = t('它问了你一个问题，去主窗回答');
+        note = t('有待回复的问题，请到主窗口回答');
         break;
       // 逐次工具审批 / 计划审批（lib/permissions.svelte.js）：同样去主窗处理；别处批完了就收起提示
       case 'perm_request': case 'plan_request': waitingAnswer = true; note = t('有待批准的操作，请到主窗口处理'); break;
       case 'perm_answer': case 'plan_answer': waitingAnswer = false; note = ''; break;
-      case 'error': status = 'error'; errorText = ev.message || ev.title || t('出错了'); note = ''; break;
+      case 'error': status = 'error'; errorText = ev.message || ev.title || t('发生错误'); note = ''; break;
       case 'done':
         if (!answer.md && ev.result) answer.md += ev.result;
         status = 'done';
@@ -127,7 +127,7 @@
         errorText = e?.status === 401 ? t('需要登录') : (e?.message || t('连接中断，请重试'));
       },
       onClose: () => { if (status === 'running') status = 'done'; },
-      onReconnecting: () => { note = t('重连中…'); },
+      onReconnecting: () => { note = t('正在重新连接…'); },
     });
   }
 
@@ -226,7 +226,7 @@
       spellcheck="false"
     ></textarea>
     {#if status === 'running'}
-      <button class="act" onclick={stopTurn} title={t('停止这一轮')}>{t('停止')}</button>
+      <button class="act" onclick={stopTurn} title={t('停止本轮')}>{t('停止')}</button>
     {:else}
       <button class="act" onclick={submit} disabled={!input.trim()} title={t('发送（Enter）')}>{t('发送')}</button>
     {/if}
@@ -257,7 +257,7 @@
       <span class="spacer"></span>
       {#if listing && m.cur}
         {#if second}<span class="hint"><kbd>Ctrl ↵</kbd>{second.label}</span>{/if}
-        <span class="hint"><kbd>↵</kbd>{answers(m.cur) && !m.flow ? t('就地回答') : acts[0]?.label || ''}</span>
+        <span class="hint"><kbd>↵</kbd>{answers(m.cur) && !m.flow ? t('在此回答') : acts[0]?.label || ''}</span>
       {/if}
     </div>
   {:else if hasBody}
@@ -272,13 +272,11 @@
     </div>
     <div class="foot">
       <button class="link" class:hot={waitingAnswer} onclick={escalate}>
-        {waitingAnswer ? t('去主窗回答 →') : t('在主窗打开 →')}
+        {waitingAnswer ? t('在主窗口中回答 →') : t('在主窗口中打开 →')}
       </button>
       {#if sessionId}
-        <button class="link" onclick={() => reset(false)}>{tc('claude', '新话题')}</button>
+        <button class="link" onclick={() => reset(false)}>{tc('claude', '新建会话')}</button>
       {/if}
-      <span class="spacer"></span>
-      <span class="hint">{t('Esc 收起，这一轮继续在后台跑')}</span>
     </div>
   {/if}
 </div>

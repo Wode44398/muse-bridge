@@ -41,7 +41,7 @@ export function toUiMessages(raw, sid) {
     const segments = (Array.isArray(msg.segments) && msg.segments.length ? msg.segments : [{ kind: 'text', md: msg.text || '' }]).map(normSeg);
     // 服务端重建时能标出「这一轮是错误」（如 CLI 认证失败的合成回答）→ 与直播 error 事件落成同一张错误卡
     const failed = msg.status === 'error';
-    const out = { role: 'assistant', segments, thinking: '', thinkingOpen: false, status: failed ? 'error' : 'done', error: failed ? (msg.error || tt('出错了')) : null, tokens: 0, thinkingTokens: 0, startedAt: msg.ts || 0, elapsed: 0, question: null };
+    const out = { role: 'assistant', segments, thinking: '', thinkingOpen: false, status: failed ? 'error' : 'done', error: failed ? (msg.error || tt('发生错误')) : null, tokens: 0, thinkingTokens: 0, startedAt: msg.ts || 0, elapsed: 0, question: null };
     // 助手产物附件（服务端从 transcript 重提取）→ 与直播 done 同款卡片
     const atts = toDeliverAtts(msg.attachments, sid);
     if (atts.length) out.attachments = atts;

@@ -79,7 +79,7 @@
     menuOpen = false;
     const u = compareUrl(view);
     if (u) openGitHub(u);
-    if (view && view.git && !view.git.pushed) showToast(t('这个分支还没推送到 GitHub，推送后再试'), 'err');
+    if (view && view.git && !view.git.pushed) showToast(t('此分支尚未推送到 GitHub，请推送后重试'), 'err');
   }
 
   // —— 跟踪已有的拉取请求 ——
@@ -90,7 +90,7 @@
     trackBusy = true; trackErr = '';
     const r = await prAction(sid, 'bind', { url: u });
     trackBusy = false;
-    if (r.ok) { tracking = false; trackUrl = ''; } else trackErr = fail(r, t('无法跟踪这个拉取请求'));
+    if (r.ok) { tracking = false; trackUrl = ''; } else trackErr = fail(r, t('无法跟踪此拉取请求'));
   }
 
   // —— 合并：先重读二次确认，再确认，再合 ——
@@ -123,13 +123,13 @@
     if (okMsg) showToast(okMsg);
     return r;
   }
-  const markReady = (pr) => simple(pr, 'ready', {}, '', t('无法标为可审查，请重试或到 GitHub 上操作'));
-  const toDraft = (pr) => simple(pr, 'draft', {}, '', t('无法转为草稿，请重试或到 GitHub 上操作'));
+  const markReady = (pr) => simple(pr, 'ready', {}, '', t('无法标为可审查，请重试或在 GitHub 上操作'));
+  const toDraft = (pr) => simple(pr, 'draft', {}, '', t('无法转为草稿，请重试或在 GitHub 上操作'));
   async function rerun(pr) {
-    const r = await simple(pr, 'rerun', {}, '', t('无法重跑检查'));
+    const r = await simple(pr, 'rerun', {}, '', t('无法重新运行检查'));
     if (!r) return;
     const x = r.result || {};
-    showToast(x.rerun ? t('已重跑 {n} 个工作流', { n: x.rerun }) : t('没有能从这里重跑的检查'), x.rerun ? 'ok' : 'err');
+    showToast(x.rerun ? t('已重新运行 {n} 个工作流', { n: x.rerun }) : t('暂无可在此重新运行的检查'), x.rerun ? 'ok' : 'err');
   }
   async function unbind(pr) {
     const r = await simple(pr, 'unbind', {}, '', t('操作失败，请重试'));
@@ -153,7 +153,7 @@
     const w = [];
     if (c.failing) w.push(t('{n} 项检查失败', { n: c.failing }));
     if (c.pending) w.push(t('{n} 项检查仍在运行', { n: c.pending }));
-    if (pr.reviewDecision === 'REVIEW_REQUIRED') w.push(t('还没有通过评审'));
+    if (pr.reviewDecision === 'REVIEW_REQUIRED') w.push(t('尚未通过评审'));
     else if (pr.reviewDecision === 'CHANGES_REQUESTED') w.push(t('评审要求修改'));
     return w.join(' · ');
   }
@@ -166,24 +166,24 @@
     s.phase = '';
     if (!r.ok) { setFail(s, r, t('合并基线分支失败')); return; }
     const x = r.result || {};
-    if (x.kind === 'merged') showToast(t('已把 {base} 合并进来，记得推送', { base: x.base }));
+    if (x.kind === 'merged') showToast(t('已将 {base} 合并到当前分支，尚未推送', { base: x.base }));
     else if (x.kind === 'up_to_date') showToast(t('已是最新'));
     else if (x.kind === 'conflicts') {
       // 冲突交给会话处理：以用户身份发一句（工作中就排进队列）；包在 <sync-conflict> 里，转录里折叠成一行（PrMsgCard）
       const msg = syncConflictPrompt(x);
       if (session.busy) queueSend(msg, []); else send(msg, []);
-      showToast(t('有 {n} 个文件冲突，已交给 Claude 处理', { n: x.total }));
+      showToast(t('{n} 个文件存在冲突，已交由 Claude 处理', { n: x.total }));
     } else { s.error = syncReason(x); s.errDetail = x.kind === 'failed' ? x.error || '' : ''; }   // git 的原话（英文）只进悬停提示
   }
   function syncReason(x) {
     const R = {
-      uncommitted_changes: t('工作区有未提交的改动，先提交或暂存再同步'),
-      operation_in_progress: t('有一次合并或变基还没做完'),
+      uncommitted_changes: t('工作树有未提交的改动，请先提交或暂存，再同步'),
+      operation_in_progress: t('有尚未完成的合并或变基'),
       detached_head: t('当前不在任何分支上'),
-      base_not_allowed: t('只能同步拉取请求的基线分支或仓库默认分支'),
-      no_base: t('不知道基线分支是哪个'),
-      origin_unavailable: t('没有 origin 远程'),
-      session_running: t('Claude 正在工作，请等本轮结束'),
+      base_not_allowed: t('仅可同步拉取请求的基线分支或仓库默认分支'),
+      no_base: t('无法确定基线分支'),
+      origin_unavailable: t('未找到 origin 远程仓库'),
+      session_running: t('Claude 正在运行，请等待本轮结束'),
     };
     return R[x.reason] || t('合并基线分支失败');
   }
@@ -202,7 +202,7 @@
 
   const CI_TXT = { failed: t('检查失败'), passed: t('检查通过'), pending: t('检查运行中'), skipped: t('检查已跳过'), none: t('尚未上报任何检查'), unavailable: t('检查状态不可用') };
   const METHOD_TXT = { squash: t('压缩合并'), merge: t('合并提交'), rebase: t('变基合并') };
-  const PAUSE_TXT = { streak: t('连续自动处理了好几次，已暂停'), daily: t('今天自动处理的次数已到上限') };
+  const PAUSE_TXT = { streak: t('连续多次自动修复，已暂停'), daily: t('已达今日自动修复次数上限') };
   const BUCKET_ORDER = { fail: 0, cancel: 1, pending: 2, pass: 3, skipping: 4 };
   const sortedChecks = (pr) => [...(pr.checkList || [])].sort((a, b) => (BUCKET_ORDER[a.bucket] ?? 9) - (BUCKET_ORDER[b.bucket] ?? 9));
   const canMerge = (pr) => pr.state === 'open' && !pr.isDraft && !(pr.autoMerge && pr.autoMerge.enabled);
@@ -224,7 +224,7 @@
     <div class="rc-head">
       <button class="rc-title" onclick={(e) => toggleFold('pr', e.altKey)}>{t('拉取请求')}{@render caret()}</button>
       <span class="rc-sum" class:hide={!isFolded('pr')}>
-        {#if main}<span class="pill {prTone(main)}">#{main.number}</span>{stateLabel(main.state)}{:else if ghBad}{t('不可用')}{:else}{t('还没有')}{/if}
+        {#if main}<span class="pill {prTone(main)}">#{main.number}</span>{stateLabel(main.state)}{:else if ghBad}{t('不可用')}{:else}{t('暂无')}{/if}
       </span>
     </div>
     {#if !isFolded('pr')}
@@ -292,24 +292,24 @@
                       {#each pr.methods as m (m)}<button role="radio" aria-checked={s.method === m} class:on={s.method === m} onclick={() => (st(pr.url).method = m)}>{METHOD_TXT[m]}</button>{/each}
                     </div>
                   {/if}
-                  <div class="cbtns"><button class="rbtn" onclick={() => (st(pr.url).phase = '')}>{t('取消')}</button><button class="rbtn primary" onclick={() => mergeGo(pr)}>{t('确认合并')}</button></div>
+                  <div class="cbtns"><button class="rbtn" onclick={() => (st(pr.url).phase = '')}>{t('取消')}</button><button class="rbtn primary" onclick={() => mergeGo(pr)}>{t('合并')}</button></div>
                 </div>
               {:else if s.phase === 'sync'}
                 <div class="confirm">
-                  <div class="ct">{t('把 origin/{base} 合并进 {branch}？', { base: pr.base, branch: pr.head })}</div>
-                  <div class="cd">{t('在这台电脑上 fetch 并合并，不会推送；有冲突就交给 Claude 解决。')}</div>
+                  <div class="ct">{t('将 origin/{base} 合并到 {branch}？', { base: pr.base, branch: pr.head })}</div>
+                  <div class="cd">{t('将在此电脑上获取并合并，不会推送。如有冲突，将交由 Claude 解决。')}</div>
                   <div class="cbtns"><button class="rbtn" onclick={() => (st(pr.url).phase = '')}>{t('取消')}</button><button class="rbtn primary" onclick={() => syncGo(pr)}>{t('同步')}</button></div>
                 </div>
               {:else if s.phase === 'unbind'}
                 <div class="confirm">
-                  <div class="ct">{t('从这个会话移出 #{n}？', { n: pr.number })}</div>
-                  <div class="cd">{t('它的检查和评审不再出现在这里，自动修复和自动归档也不再管它。之后可以重新跟踪。')}</div>
+                  <div class="ct">{t('从此会话移出 #{n}？', { n: pr.number })}</div>
+                  <div class="cd">{t('移出后，此会话将不再显示其检查与评审，也不再自动修复或归档。之后可重新跟踪。')}</div>
                   <div class="cbtns"><button class="rbtn" onclick={() => (st(pr.url).phase = '')}>{t('取消')}</button><button class="rbtn primary" onclick={() => unbind(pr)}>{t('移出')}</button></div>
                 </div>
               {:else if s.phase === 'automerge'}
                 <div class="confirm">
                   <div class="ct">{t('就绪后自动合并 #{n}？', { n: pr.number })}</div>
-                  <div class="cd">{pr.autoMergeAllowed ? t('必需的检查和评审都通过后，GitHub 会立即合并。') : t('这个仓库没开 GitHub 自动合并：检查通过后由 bridge 代为合并，需要这台电脑在线。')}</div>
+                  <div class="cd">{pr.autoMergeAllowed ? t('所有必需的检查与评审通过后，GitHub 将立即合并。') : t('此仓库未启用 GitHub 自动合并。检查通过后由 Bridge 代为合并，需保持此电脑在线。')}</div>
                   {#if (pr.methods || []).length > 1}
                     <div class="seg" role="radiogroup">
                       {#each pr.methods as m (m)}<button role="radio" aria-checked={s.method === m} class:on={s.method === m} onclick={() => (st(pr.url).method = m)}>{METHOD_TXT[m]}</button>{/each}
@@ -320,13 +320,13 @@
               {:else}
                 <div class="acts">
                   {#if s.phase === 'checking'}<span class="rr-dim small">{t('正在检查拉取请求…')}</span>
-                  {:else if s.phase === 'merging'}<span class="rr-dim small">{t('合并中…')}</span>
+                  {:else if s.phase === 'merging'}<span class="rr-dim small">{t('正在合并…')}</span>
                   {:else if s.phase === 'syncing'}<span class="rr-dim small">{t('正在同步基线分支…')}</span>
                   {:else}
                     {#if pr.isDraft}<button class="rbtn" disabled={s.phase === 'busy'} onclick={() => markReady(pr)}>{t('标为可审查')}</button>{/if}
                     {#if canMerge(pr)}<button class="rbtn" disabled={s.phase === 'busy'} onclick={() => mergeStart(pr)}>{t('合并')}</button>{/if}
-                    {#if pr.checks && pr.checks.failing}<button class="rbtn" disabled={s.phase === 'busy'} onclick={() => rerun(pr)}>{t('重跑失败的检查')}</button>{/if}
-                    {#if pr.base && view.git && view.git.branch === pr.head}<button class="rbtn" disabled={s.phase === 'busy' || session.busy} title={session.busy ? t('Claude 正在工作，请等本轮结束') : ''} onclick={() => (st(pr.url).phase = 'sync')}>{t('同步基线')}</button>{/if}
+                    {#if pr.checks && pr.checks.failing}<button class="rbtn" disabled={s.phase === 'busy'} onclick={() => rerun(pr)}>{t('重新运行失败的检查')}</button>{/if}
+                    {#if pr.base && view.git && view.git.branch === pr.head}<button class="rbtn" disabled={s.phase === 'busy' || session.busy} title={session.busy ? t('Claude 正在运行，请等待本轮结束') : ''} onclick={() => (st(pr.url).phase = 'sync')}>{t('同步基线')}</button>{/if}
                     <!-- 次要操作成组靠右：放不下时整组换到下一行，不把两颗拆开 -->
                     <span class="lnks">
                       {#if !pr.isDraft}<button class="lnk" disabled={s.phase === 'busy'} onclick={() => toDraft(pr)}>{t('转为草稿')}</button>{/if}
@@ -338,7 +338,7 @@
               {#if s.error}<div class="rr"><span class="rr-dim small err" title={s.errDetail || null}>{s.error}</span></div>{/if}
 
               {#if !pr.isDraft && (!pr.inherited || (pr.autoMerge && pr.autoMerge.enabled))}
-                {@render sw(!!(pr.autoMerge && pr.autoMerge.enabled), t('就绪后自动合并'), () => (pr.autoMerge && pr.autoMerge.enabled ? setAutoMerge(pr, false) : openAutoMerge(pr)), pr.autoMerge && pr.autoMerge.by === 'bridge' ? (pr.autoMerge.error ? t('上次代合并失败') : t('由 bridge 代为合并')) : '')}
+                {@render sw(!!(pr.autoMerge && pr.autoMerge.enabled), t('就绪后自动合并'), () => (pr.autoMerge && pr.autoMerge.enabled ? setAutoMerge(pr, false) : openAutoMerge(pr)), pr.autoMerge && pr.autoMerge.by === 'bridge' ? (pr.autoMerge.error ? t('上次代为合并失败') : t('由 Bridge 代为合并')) : '')}
               {/if}
             {:else if s.error}
               <div class="rr"><span class="rr-dim small err" title={s.errDetail || null}>{s.error}</span></div>

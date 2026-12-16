@@ -30,7 +30,7 @@ export const updateGoalTool: Tool = {
     if (!goal) return fail("no goal", "There is no active goal in this conversation — just answer normally.");
     const status = String(args.status ?? "");
     if (status === "blocked") {
-      const reason = String(args.reason ?? args.summary ?? "").trim() || "（没说原因）";
+      const reason = String(args.reason ?? args.summary ?? "").trim() || "（未说明原因）";
       goal.block(reason.slice(0, 300));
       return {
         ...ok("goal blocked", "Noted: the goal pauses after this round and waits for the user. Tell them concisely what you need."),
@@ -59,7 +59,7 @@ export const updateGoalTool: Tool = {
           (verdict.output ? `\nOutput (tail):\n${verdict.output}` : "") +
           '\nFix what it reports, then call UpdateGoal(status:"done") again.',
       ),
-      outcome: `验证没过：${verdict.verify}（${verdict.status ?? "失败"}）`,
+      outcome: `验证未通过：${verdict.verify}（${verdict.status ?? "失败"}）`,
       ...extra,
     };
   },

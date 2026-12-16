@@ -113,7 +113,7 @@ export function parseGeminiModels(list) {
 }
 
 async function discoverGemini(p, ctx) {
-  if (!ctx.secret?.key) throw new AdapterError('还没填 API Key');
+  if (!ctx.secret?.key) throw new AdapterError('尚未填写 API Key');
   const base = p.baseUrl || 'https://generativelanguage.googleapis.com';
   const all = [];
   let page = '';

@@ -78,7 +78,7 @@ test("追问用尽：交付最后一版答复并附「未验证」尾注，不�
   assert.ok(!r.events.some((e) => e.e === "error"));
   const discards = r.events.filter((e) => e.e === "turn_discard") as { reason?: string }[];
   assert.equal(discards.length, 3, "追问三次");
-  assert.ok(discards.every((d) => /还没有通过的验证/.test(d.reason ?? "")), "每次撤回都说明原因");
+  assert.ok(discards.every((d) => /尚未通过验证/.test(d.reason ?? "")), "每次撤回都说明原因");
   assert.equal(r.visibleTexts.length, 1, "最后一版答复看得见");
   assert.match(r.visibleTexts[0], /^总结 v4/);
   assert.match(r.visibleTexts[0], /⚠️ 未验证：这一轮改了 1 个文件，但没有通过的验证证据（门禁追问 3 次后放行）/);

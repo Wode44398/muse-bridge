@@ -43,7 +43,7 @@
       <div class="us-bar {usageLevel(ctxPct)}"><span style:width="{Math.max(ctxPct, 1.5)}%"></span></div>
       <div class="us-sub">{fmtTokens(agy.contextUsage.used)} / {fmtTokens(agy.contextUsage.size)} tokens</div>
     {:else}
-      <div class="us-sub">{t('发一条消息后显示')}</div>
+      <div class="us-sub">{t('发送消息后显示')}</div>
     {/if}
   </div>
 
@@ -75,7 +75,7 @@
           {/each}
         {/each}
       {:else if agy.quota?.error}
-        <div class="us-sub">{t('额度暂时取不到')}</div>
+        <div class="us-sub">{t('暂时无法获取额度')}</div>
       {:else if Array.isArray(agy.quota?.buckets) && agy.quota.buckets.length > 0}
         <div class="us-sub">{t('当前账号暂无该模型额度')}</div>
       {:else}

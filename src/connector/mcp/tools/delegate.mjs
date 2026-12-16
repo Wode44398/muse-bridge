@@ -57,7 +57,7 @@ async function checkTool(conn, a, extra) {
 export function delegateTools() {
   return [
     {
-      name: 'delegate', group: 'delegate', scope: 'bridge', title: '派活给 bridge 里的 Claude',
+      name: 'delegate', group: 'delegate', scope: 'bridge', title: '将任务委派给 Bridge 中的 Claude',
       description: '把一件事交给 bridge 里的 Claude 去做（它在服务器上有完整的本地工具、子 agent、Workflow，按用户在 bridge 里的设置干活，能连续跑很久）。'
         + '不带 session = 开新会话（project 选项目，可选 worktree:true 先切 git worktree）；带 session = 在那个会话里接着说（它正在跑时默认排队，when_busy:"steer" 插进当前这一轮）。'
         + `最多等 wait_sec 秒（默认 60，上限 ${MAX_WAIT}）：做完就带回复返回，没做完先回会话 id，再用 delegate_check 等。task 要写全——它看不到你这边的对话。会话会出现在用户的 bridge 会话列表里。`,

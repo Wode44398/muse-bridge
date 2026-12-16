@@ -1,7 +1,6 @@
 <script lang="ts">
   // O7（K64）：目标模式的选项（输入框里、文本上方）——验证命令由 harness 自己跑，过了才算达成；最多跑几轮。
   // 选项挂在会话的 goalDraft 上（切会话不串），发出去就收起；被拒收时 send() 会还回来。
-  import Icon from "../ui/Icon.svelte";
   import TextField from "../ui/TextField.svelte";
   import { usePane } from "../../lib/pane.ts";
   import { t } from "../../lib/i18n.ts";
@@ -23,10 +22,9 @@
   <!-- 「最多 N 轮」整句一个键（按轮数取单复数），输入框插在 {n} 处 -->
   {@const roundsParts = t("最多 {n} 轮", { count: d.maxRounds }).split("{n}")}
   <div class="goal">
-    <p class="hint"><Icon name="target" size={14} /><span>{t("目标模式：没达成会自动一轮轮接着做")}</span></p>
     <div class="fields">
       <div class="verify">
-        <TextField size="sm" mono label={t("验证命令")} placeholder={t("验证命令（可选，如 npm test）")} bind:value={d.verify} />
+        <TextField size="sm" mono label={t("验证命令")} placeholder={t("可选，例如：npm test")} bind:value={d.verify} />
       </div>
       <label class="rounds">
         <span>{roundsParts[0].trim()}</span>
@@ -40,15 +38,6 @@
 <style>
   .goal {
     padding: 4px 4px 10px;
-  }
-  .hint {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0 0 8px;
-    font-size: var(--fs-sm);
-    line-height: var(--lh-ui);
-    color: var(--accent);
   }
   .fields {
     display: flex;

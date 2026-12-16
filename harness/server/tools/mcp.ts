@@ -217,7 +217,7 @@ function confirmCall(server: { name: string }, tool: string, args: unknown): Pre
   return {
     confirm: {
       reason: `MCP tool ${tool} of connector "${server.name}" is not marked read-only`,
-      why: `连接器「${server.name}」的工具「${tool}」没有声明只读，可能会改动外部的数据或替你发出东西`,
+      why: `连接器「${server.name}」的工具「${tool}」未声明为只读，可能修改外部数据或代你发送内容`,
     },
     preview: argsPreview(server, tool, args),
   };

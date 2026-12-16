@@ -142,7 +142,7 @@ export function buildBoardModel(graph, books = null, opts = {}) {
         // 一类很多时按原来所在的版再分小节，免得一版几百张卡看不出头绪
         const groups = new Map();
         for (const n of mine) { const k = mine.length > 40 ? n.sheet : ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n.id); }
-        out.push({ id: 's:type:' + ty, title: ty ? typeLabel(ty) : t('未标类型'), eyebrow: '', hue: null, ref: null, kind: 'notes', trays: [...groups].map(([k, ids]) => ({ id: 't:type:' + ty + ':' + k, title: k, ids })) });
+        out.push({ id: 's:type:' + ty, title: ty ? typeLabel(ty) : t('未标注类型'), eyebrow: '', hue: null, ref: null, kind: 'notes', trays: [...groups].map(([k, ids]) => ({ id: 't:type:' + ty + ':' + k, title: k, ids })) });
       }
       return { sheets: [...bookSheet(), ...out] };
     }

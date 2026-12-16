@@ -50,7 +50,7 @@ export async function reloadMeta() {
     app.compat = c;
     app.connError = "";
     // 不兼容就明说一次（Hero 上常驻一条；在会话里的人靠这条提示）
-    const note = c.clientTooOld ? t("App 版本过旧，服务端已不再支持，请更新到最新版") : c.serverTooOld ? t("服务端版本较旧，部分功能可能用不了，请更新服务端") : "";
+    const note = c.clientTooOld ? t("App 版本过旧，服务端已不再支持，请更新到最新版") : c.serverTooOld ? t("服务端版本较旧，部分功能可能无法使用，请更新服务端") : "";
     if (note && note !== compatNoted) toast(note);
     compatNoted = note;
   } catch (e: any) {

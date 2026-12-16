@@ -30,8 +30,8 @@ export interface HeadlessResult {
 }
 
 export const HEADLESS_NOTE = "headless run: no human is attached to answer this";
-// P10（D9）：落定卡片时自报的「设备」——别的设备上看到的是「在无头调用上拒绝了」
-export const HEADLESS_BY = { id: "headless-client", label: "无头调用" };
+// P10（D9）：落定卡片时自报的「设备」——别的设备上看到的是「在无头客户端上拒绝了」
+export const HEADLESS_BY = { id: "headless-client", label: "无头客户端" };
 export const HEADLESS_ANSWER = "No human is attached to this run — decide yourself and say what you assumed.";
 export const HEADLESS_PLAN_NOTE =
   "No human is attached to approve a plan here. End this run by presenting the plan as your final answer.";

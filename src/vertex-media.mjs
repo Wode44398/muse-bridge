@@ -58,7 +58,7 @@ export function list(kind, dir = MEDIA) {
       const k = rec.kind || 'video';
       if (kind && k !== kind) continue;
       const st = statSync(path.join(dir, n));
-      out.push({ id: rec.id, title: rec.prompt || '(无提示词)', model: rec.model || '', kind: k, ext: rec.ext || 'mp4', mtime: st.mtimeMs });
+      out.push({ id: rec.id, title: rec.prompt || '（无提示词）', model: rec.model || '', kind: k, ext: rec.ext || 'mp4', mtime: st.mtimeMs });
     } catch {}
   }
   return out.sort((a, b) => b.mtime - a.mtime);
@@ -91,13 +91,24 @@ export function updateMeta(id, patch, dir = MEDIA) {
   return next;
 }
 
+// 编辑签名（Lyria 4 音频 Part 的 thoughtSignature，下一轮「改这首」原样传回）：50 秒的歌约 0.9MB、5 分钟约 5MB，
+// 不进侧车（作品列表每次要读全部侧车），单独存 <id>.sig，侧车只记 signed:true。
+export function saveSignature(id, sig, dir = MEDIA) {
+  if (!ID_RE.test(id) || !sig) return false;
+  try { writeFileSync(path.join(dir, id + '.sig'), String(sig)); return true; } catch { return false; }
+}
+export function loadSignature(id, dir = MEDIA) {
+  if (!ID_RE.test(String(id || ''))) return '';
+  try { return readFileSync(path.join(dir, id + '.sig'), 'utf8'); } catch { return ''; }
+}
+
 export function remove(id, dir = MEDIA) {
   if (!ID_RE.test(id)) return false;
   const rec = get(id, dir);
   try {
     if (rec) rmSync(mediaPath(id, rec.ext || 'mp4', dir), { force: true });
     rmSync(metaFile(id, dir), { force: true });
-    for (const s of ['.thumb.webp', '.prev.webp']) rmSync(path.join(dir, id + s), { force: true });  // 衍生缩略图一并清
+    for (const s of ['.thumb.webp', '.prev.webp', '.sig']) rmSync(path.join(dir, id + s), { force: true });  // 衍生缩略图、编辑签名一并清
     return true;
   } catch { return false; }
 }
@@ -124,7 +135,7 @@ export function listImageChats(dir = MEDIA) {
     const key = rec.sessionId || rec.id;
     const created = rec.created || st.mtimeMs;
     let g = groups.get(key);
-    if (!g) { g = { id: key, coverId: rec.id, coverAt: created, title: rec.prompt || '(无提示词)', titleAt: created, count: 0, mtime: st.mtimeMs }; groups.set(key, g); }
+    if (!g) { g = { id: key, coverId: rec.id, coverAt: created, title: rec.prompt || '（无提示词）', titleAt: created, count: 0, mtime: st.mtimeMs }; groups.set(key, g); }
     g.count++;
     if (st.mtimeMs > g.mtime) g.mtime = st.mtimeMs;
     if (created >= g.coverAt) { g.coverAt = created; g.coverId = rec.id; }                       // 封面=最新

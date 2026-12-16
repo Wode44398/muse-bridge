@@ -66,7 +66,7 @@
 {#snippet chev()}<svg class="dpr-chev" viewBox="0 0 6 10" width="6" height="10" aria-hidden="true"><path d="M1 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>{/snippet}
 {#snippet subhd(title)}
   <div class="subhd">
-    <button class="sub-back" onclick={() => D.subUp()} title={t('返回 (Esc)')}>
+    <button class="sub-back" onclick={() => D.subUp()} title={t('返回（Esc）')}>
       <svg viewBox="0 0 10 16" width="7" height="12" aria-hidden="true"><path d="M8.5 1 2 8l6.5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>{t('协作')}</span>
     </button>
@@ -81,12 +81,12 @@
   {:else}
     {#if gKeys.length}
       {@const gz = globalBusy()}
-      <DGroup label={t('全局上限')} foot={t('没单独设上限的协作空间和不在协作空间里的会话都按这里。')}>
+      <DGroup label={t('全局上限')}>
         {#each gKeys as k (k)}
           {@const ek = 'g|lim:' + k}
           <div class="drow cr" class:hl={fl('collab-glim:' + k)}>
             <span class="cr-tx">
-              <span class="cr-t">{limitName(k)}{#if limitChanged(C.global, k, C.builtin, C.range)}<i class="chg" title={t('已改过默认值')}></i>{/if}</span>
+              <span class="cr-t">{limitName(k)}{#if limitChanged(C.global, k, C.builtin, C.range)}<i class="chg" title={t('已修改')}></i>{/if}</span>
               {#if C.err[ek]}<span class="cr-s bad">{C.err[ek]}</span>{/if}
             </span>
             <span class="cr-tr">{#key C.reset[ek] || 0}<DSelect options={globalSelect(k)} value={C.defaults[k]} disabled={gz}
@@ -104,14 +104,14 @@
 
     <!-- 各 agent 擅长：一家一行（标志 + 名字，副标题是此刻生效的那一句、放不下截断；改过默认的标一个点），点进去单独改 -->
     {#if hints === null}
-      <DGroup label={t('各 agent 擅长')}><DRow title={C.hintsErr || t('加载中…')} /></DGroup>
+      <DGroup label={t('各 agent 专长')}><DRow title={C.hintsErr || t('加载中…')} /></DGroup>
     {:else if hints.length}
-      <DGroup label={t('各 agent 擅长')} foot={t('写进协作说明，各 agent 派发任务时按这几句决定交给谁。')}>
+      <DGroup label={t('各 agent 专长')}>
         {#each hints as a (a.id)}
           <button class="drow cr navr" class:hl={fl('collab-hint:' + a.id)} onclick={() => D.navigate('collab#hint:' + a.id)}>
             <span class="nico" aria-hidden="true"><AgentMark agent={a.id} dark={D.dark} size={15} /></span>
             <span class="cr-tx">
-              <span class="cr-t">{agentName(a.id)}{#if a.hintBy === 'user'}<i class="chg" title={t('已改过默认值')}></i>{/if}</span>
+              <span class="cr-t">{agentName(a.id)}{#if a.hintBy === 'user'}<i class="chg" title={t('已修改')}></i>{/if}</span>
               <span class="cr-s one">{a.hint || t('未设置')}</span>
             </span>
             {@render chev()}
@@ -151,7 +151,7 @@
       <!-- 还没有协作空间：只留组名和一句去哪里设（不画空卡） -->
       <section class="grp">
         <h3 class="glabel">{t('协作空间')}</h3>
-        <p class="efoot">{t('在任一分页侧栏的文件夹上右键或长按，选「设为协作空间」。')}</p>
+        <p class="efoot">{t('在任一分页侧栏中右键点击或长按文件夹，选择「设为协作空间」。')}</p>
       </section>
     {/if}
   {/if}
@@ -170,7 +170,7 @@
     {@const k = 'hint:' + a.id}
     {@const draft = draftOf(a)}
     {@render subhd(agentName(a.id))}
-    <DGroup label={t('适合的任务')} foot={C.err[k] ? '' : t('写进协作说明，各 agent 派发任务时按这句决定交给谁。')}>
+    <DGroup label={t('适合的任务')}>
       <div class="drow cr hint">
         <textarea rows="4" maxlength={HINT_MAX} value={draft} aria-label={agentName(a.id)} disabled={!!C.busy[k]}
           oninput={(ev) => { edits[a.id] = ev.currentTarget.value; }}
@@ -190,10 +190,10 @@
 <!-- ─────────── 直达了一个已经不是协作空间的文件夹（首页卡、搜索结果、旧链接） ─────────── -->
 {#snippet pGone(r, key)}
   {@render subhd(r ? r.name : baseName(key))}
-  <DGroup foot={t('在任一分页侧栏的文件夹上右键或长按，选「设为协作空间」即可重新设置。')}>
+  <DGroup foot={t('如需重新设置，请在任一分页侧栏中右键点击或长按该文件夹，选择「设为协作空间」。')}>
     <div class="drow cr">
       <span class="cr-tx">
-        <span class="cr-t">{t('这个文件夹现在不是协作空间')}</span>
+        <span class="cr-t">{t('此文件夹已不再是协作空间')}</span>
         {#if r}<span class="cr-s path sel-text">{r.path}</span>{/if}
       </span>
     </div>
@@ -213,7 +213,7 @@
     <div class="drow cr"><span class="cr-tx"><span class="cr-t">{t('文件夹')}</span><span class="cr-s path sel-text">{r.path}</span></span></div>
     <!-- 主页上只显示有工作组在活动的协作空间：新建目标从这里开（表单在主页上，见 components/collab/goalRequest.svelte.js） -->
     <div class="drow cr">
-      <span class="cr-tx"><span class="cr-t">{t('新建目标')}</span><span class="cr-s">{t('在主页打开新建目标的表单')}</span></span>
+      <span class="cr-tx"><span class="cr-t">{t('新建目标')}</span></span>
       <span class="cr-tr"><DButton size="sm" disabled={z || !collabOn()} onclick={() => requestGoal(r.key)}>{t('新建')}</DButton></span>
     </div>
   </DGroup>
@@ -238,13 +238,13 @@
       <span class="cr-tr">{#key C.reset[rk(r.key, 'ask')] || 0}<DSwitch checked={!!(e && e.askFirst)} disabled={!e || z || !!C.busy[rk(r.key, 'ask')]} onchange={(v) => setAskFirst(r, v)} />{/key}</span>
     </div>
     <div class="drow cr" class:hl={fl('collab-debug:' + r.key)}>
-      <span class="cr-tx"><span class="cr-t">{t('协作调试')}</span><span class="cr-s" class:bad={!!C.err[rk(r.key, 'debug')]}>{C.err[rk(r.key, 'debug')] || t('会话把协作中遇到的问题记入反馈文件夹')}</span></span>
+      <span class="cr-tx"><span class="cr-t">{t('协作调试')}</span>{#if C.err[rk(r.key, 'debug')]}<span class="cr-s bad">{C.err[rk(r.key, 'debug')]}</span>{/if}</span>
       <span class="cr-tr">{#key C.reset[rk(r.key, 'debug')] || 0}<DSwitch checked={!!(e && e.debug)} disabled={!e || z || !!C.busy[rk(r.key, 'debug')]} onchange={(v) => setDebug(r, v)} />{/key}</span>
     </div>
   </DGroup>
 
   {#if e && keys.length}
-    <DGroup label={t('上限')} foot={C.hasGlobal ? t('没单独设的项跟随全局上限。') : ''}>
+    <DGroup label={t('上限')}>
       {#each keys as k (k)}
         {@const ek = rk(r.key, 'lim:' + k)}
         <div class="drow cr" class:hl={fl('collab-lim:' + k + ':' + r.key)}>
@@ -268,7 +268,7 @@
   {#if e}
     {@const mv = memoryView(e, memOf(r.path))}
     {@const me = C.err[rk(r.key, 'mem')]}
-    <DGroup label={t('记忆目录')} foot={t('协作空间内的各 agent 共用这个目录中的记忆。')}>
+    <DGroup label={t('记忆目录')}>
       <div class="drow cr" class:hl={fl('collab-mem:' + r.key)}>
         <span class="cr-tx">
           {#if mv.state === 'ok' || (mv.state === 'boundary' && mv.dir)}<span class="cr-t mono sel-text">{mv.dir}</span>
@@ -304,7 +304,7 @@
 
 {#if picking}
   {@const pr = picking}
-  <ProjectPicker title={t('选择记忆目录')} hint={t('把文件夹拖进底栏，设为这个协作空间的记忆目录')}
+  <ProjectPicker title={t('选择记忆目录')}
     preferPath={(pr.entry && pr.entry.memoryDir) || pr.path || ''}
     onPick={(p) => { picking = null; if (p) setMemoryDir(pr, p); }} onClose={() => { picking = null; }} />
 {/if}

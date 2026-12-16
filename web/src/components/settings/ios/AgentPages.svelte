@@ -77,12 +77,12 @@
 {#snippet installTodo(id, name)}
   {@const m = S.ov.modById(id)}
   {#if m?.pending?.action === 'install'}
-    {@render todo(t('装好了，重启服务端后就能用'), '', S.srvAdmin.ok ? (S.ov.restarting ? t('重启中…') : t('重启')) : '', () => (S.ov.restartAsk = true), S.ov.restarting, S.ov.modErr)}
+    {@render todo(t('已安装，重启服务端后生效'), '', S.srvAdmin.ok ? (S.ov.restarting ? t('正在重启…') : t('重启')) : '', () => (S.ov.restartAsk = true), S.ov.restarting, S.ov.modErr)}
   {:else if m?.remote?.action}
-    {@render todo(t('还没装 {name} 扩展', { name }), m.remote.size ? (m.remote.size / 1048576).toFixed(0) + ' MB' : '',
+    {@render todo(t('未安装 {name} 扩展', { name }), m.remote.size ? (m.remote.size / 1048576).toFixed(0) + ' MB' : '',
       S.ov.modBusy === id ? t('安装中…') : t('安装'), () => S.ov.installModule(id), !!S.ov.modBusy, S.ov.modErr)}
   {:else}
-    {@render todo(t('还没装 {name} 扩展', { name }), t('这台服务器不能在线安装，去「扩展 › 功能扩展」上传离线包'), S.ext.ok ? t('去扩展') : '', () => openPagesSection(nav.openExtType))}
+    {@render todo(t('未安装 {name} 扩展', { name }), t('此服务器无法在线安装，请在「扩展 › 功能扩展」中上传离线包'), S.ext.ok ? t('前往扩展') : '', () => openPagesSection(nav.openExtType))}
   {/if}
 {/snippet}
 
@@ -92,8 +92,8 @@
   {#if ags.poolOk}
     {@const accounts = visibleClaudeAccounts()}
     <div class="ghead-row">
-      {@render ghead(accounts.length ? t('{n} 个号', { n: accounts.length }) : t('订阅号池'))}
-      <button class="gh-ico" class:busy={ags.usageBusy} type="button" onclick={() => loadUsage(true)} disabled={ags.usageBusy} aria-label={ags.usageBusy ? t('刷新中…') : t('刷新用量')}>{@html svgOf('refresh', 1.8)}</button>
+      {@render ghead(accounts.length ? t('{n} 个账号', { n: accounts.length }) : t('订阅账号池'))}
+      <button class="gh-ico" class:busy={ags.usageBusy} type="button" onclick={() => loadUsage(true)} disabled={ags.usageBusy} aria-label={ags.usageBusy ? t('正在刷新…') : t('刷新用量')}>{@html svgOf('refresh', 1.8)}</button>
     </div>
     <div class="ig">
       {#each accounts as a (a.id)}
@@ -114,7 +114,7 @@
                   {#each [t('5 小时'), t('每周'), 'Fable'] as name (name)}
                     <span class="mini-m pend" aria-hidden="true"><span class="mini-h">{name}<b>—</b></span><span class="mini-bar"><i style:width="0%"></i></span><span class="mini-r">&nbsp;</span></span>
                   {/each}
-                {:else if !u}<span class="mini-na">{a.hasToken ? '…' + (a.tokenTail || '') : t('用本机登录态（~/.claude）')}</span>
+                {:else if !u}<span class="mini-na">{a.hasToken ? '…' + (a.tokenTail || '') : t('使用本机登录凭证（~/.claude）')}</span>
                 {:else if u.error && !u.five_hour && !u.seven_day}<span class="mini-na err">{tr(u.error)}</span>
                 {:else}
                   {#each [['five_hour', t('5 小时')], ['seven_day', t('每周')], ['fable', 'Fable']] as [k, name] (k)}
@@ -136,11 +136,11 @@
     {#if apiKeyNote()}{@render gfoot(apiKeyNote())}{/if}
     {@render agErr()}
 
-    {@render ghead(t('撞上限额时'))}
+    {@render ghead(t('达到用量上限时'))}
     <div class="ig">
       <div class="r" data-k="router">
-        <span class="r-main"><span class="r-tx">{t('额度用尽自动换号')}{#if accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}</span>
-          <Toggle checked={pool.routerOn} disabled={!ags.router || ags.routerBusy} onchange={() => setRouter({ enabled: !pool.routerOn })} label={t('额度用尽自动换号')} /></span>
+        <span class="r-main"><span class="r-tx">{t('额度用尽时自动切换账号')}{#if accounts.length < 2}<span class="r-sub">{t('至少需要 2 个账号')}</span>{/if}</span>
+          <Toggle checked={pool.routerOn} disabled={!ags.router || ags.routerBusy} onchange={() => setRouter({ enabled: !pool.routerOn })} label={t('额度用尽时自动切换账号')} /></span>
       </div>
       {#if pool.routerOn}
         <!-- 分派方式：三选一，行内打勾（同系统设置里的单选组） -->
@@ -150,13 +150,13 @@
           </button>
         {/each}
         <div class="r ind" data-k="seamless">
-          <span class="r-main"><span class="r-tx">{t('会话中无缝换号')}</span>
-            <Toggle checked={!!ags.router.settings.seamless} disabled={ags.routerBusy} onchange={() => setRouter({ seamless: !ags.router.settings.seamless })} label={t('会话中无缝换号')} /></span>
+          <span class="r-main"><span class="r-tx">{t('会话中无缝切换账号')}</span>
+            <Toggle checked={!!ags.router.settings.seamless} disabled={ags.routerBusy} onchange={() => setRouter({ seamless: !ags.router.settings.seamless })} label={t('会话中无缝切换账号')} /></span>
         </div>
       {/if}
     </div>
     {#if pool.routerOn && smartRouting() && ags.router.dispatch?.running?.length}
-      {@render ghead(t('在跑'))}
+      {@render ghead(t('运行中'))}
       <div class="ig">
         {#each ags.router.dispatch.running as r (r.sid)}
           <div class="r"><span class="r-main"><span class="r-tx">{runRowTitle(r)}<span class="r-sub">{runRowSub(r, (rid, fb) => accLabel(pool.acctById(rid)?.label || fb))}</span></span></span></div>
@@ -164,7 +164,7 @@
       </div>
     {/if}
     {#if pool.routerOn && ags.router.log?.length}
-      {@render ghead(smartRouting() ? t('最近的分派') : t('最近的自动切换'))}
+      {@render ghead(smartRouting() ? t('最近分派') : t('最近自动切换'))}
       <div class="ig">
         {#each ags.router.log as l, i (l.at + ':' + i)}
           {#if l.kind}
@@ -182,7 +182,7 @@
 
 {#snippet meter(name, b, na, free = false)}
   <div class="u">
-    <div class="u-top"><span class="u-l">{name}</span><span class="u-v" class:hot={b && usageTone(b) === 'red'}>{b ? t('{pct}% 已用', { pct: b.pct }) : free ? t('无限制') : '—'}</span></div>
+    <div class="u-top"><span class="u-l">{name}</span><span class="u-v" class:hot={b && usageTone(b) === 'red'}>{b ? t('已用 {pct}%', { pct: b.pct }) : free ? t('无限制') : '—'}</span></div>
     <span class="bar-u">{#if b}<i style:width="{Math.min(100, b.pct)}%" class:hot={usageTone(b) === 'red'} class:warm={usageTone(b) === 'amber'}></i>{/if}</span>
     {#if b}<span class="u-r">{b.status === 'rejected' ? t('已达上限') + ' · ' : ''}{poolResetIn(b.resetsAt)}</span>{:else if na}<span class="u-r">{na}</span>{/if}
   </div>
@@ -193,8 +193,8 @@
   {@render hero('claude', 'Claude Code')}
   <ClaudeCliStatus />
   {#if st.why === 'login'}
-    {#if ags.poolOk}{@render todo(t('登录以后就能用'), t('粘一份 Claude 订阅令牌，或 Anthropic API Key'), t('登录'), pool.openAddAcct)}
-    {:else}{@render todo(t('还没登录'), AG_AUTH_HINT.claude(), '', null)}{/if}
+    {#if ags.poolOk}{@render todo(t('登录后即可使用'), t('粘贴 Claude 订阅令牌或 Anthropic API Key'), t('登录'), pool.openAddAcct)}
+    {:else}{@render todo(t('未登录'), AG_AUTH_HINT.claude(), '', null)}{/if}
   {/if}
   <Meters items={S.ov.claudeMeters} />
   {#if agentById('claude') || ags.poolOk}
@@ -203,7 +203,7 @@
       {#if ags.poolOk}
         {@const clAccounts = visibleClaudeAccounts()}
         <button class="r" type="button" data-k="pool" onclick={() => nav.push('cl-pool')}>
-          <span class="r-main"><span class="r-tx">{t('订阅号池')}</span><span class="r-d">{smartRouting() && clAccounts.length > 1 ? t('智能分派') : clAccounts.length ? t('{n} 个号', { n: clAccounts.length }) : ''}</span>{@render chev()}</span>
+          <span class="r-main"><span class="r-tx">{t('订阅账号池')}</span><span class="r-d">{smartRouting() && clAccounts.length > 1 ? t('智能分派') : clAccounts.length ? t('{n} 个账号', { n: clAccounts.length }) : ''}</span>{@render chev()}</span>
         </button>
       {/if}
     </div>
@@ -221,12 +221,12 @@
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('思考动画')}{@render devPill()}</span></span><span class="r-d">{cl.markLabel}</span>{@render chev()}</span>
     </button>
     <div class="r" data-k="tokrate">
-      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('运行速度')}{@render devPill()}</span><span class="r-sub">{t('状态行、子 agent 与工作流面板显示每秒输出 token 数（tok/s）')}</span></span>
-        <Toggle checked={prefs.tokRate} onchange={() => { prefs.tokRate = !prefs.tokRate; savePrefs(); }} label={t('运行速度')} /></span>
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('输出速度')}{@render devPill()}</span></span>
+        <Toggle checked={prefs.tokRate} onchange={() => { prefs.tokRate = !prefs.tokRate; savePrefs(); }} label={t('输出速度')} /></span>
     </div>
     <div class="r" data-k="clawd">
-      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('桌宠 Clawd')}{@render devPill()}</span></span>
-        <Toggle checked={prefs.clawd.on} onchange={() => { prefs.clawd.on = !prefs.clawd.on; savePrefs(); }} label={t('桌宠 Clawd')} /></span>
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('桌面宠物 Clawd')}{@render devPill()}</span></span>
+        <Toggle checked={prefs.clawd.on} onchange={() => { prefs.clawd.on = !prefs.clawd.on; savePrefs(); }} label={t('桌面宠物 Clawd')} /></span>
     </div>
   </div>
 
@@ -247,7 +247,7 @@
       <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('通知')}{@render devPill()}</span></span><span class="r-d">{gen.notifyOn ? '' : tc('开关', '关闭')}</span>{@render chev()}</span>
     </button>
     <button class="r" type="button" onclick={() => nav.push('cl-adv')}>
-      <span class="r-main"><span class="r-tx">{t('高级')}</span><span class="r-d">{cs.admin ? t('安全、续跑、调试') : t('续跑')}</span>{@render chev()}</span>
+      <span class="r-main"><span class="r-tx">{t('高级')}</span>{@render chev()}</span>
     </button>
   </div>
   {#if cl.clErr}<p class="gfoot err">{cl.clErr}</p>{/if}
@@ -255,8 +255,8 @@
 {/snippet}
 
 <!-- Claude 设置的行零件：标签旁「已改过默认值」小点、本机项「这台设备」胶囊、开关行、推入行（行尾当前值） -->
-{#snippet cDot(key)}{#if !key || changed(key)}<span class="chg" role="img" aria-label={t('已改过默认值')} title={t('已改过默认值')}></span>{/if}{/snippet}
-{#snippet devPill()}<span class="pill dev">{t('这台设备')}</span>{/snippet}
+{#snippet cDot(key)}{#if !key || changed(key)}<span class="chg" role="img" aria-label={t('已修改')} title={t('已修改')}></span>{/if}{/snippet}
+{#snippet devPill()}<span class="pill dev">{t('仅此设备')}</span>{/snippet}
 {#snippet cToggle(key)}
   {#if visible(key)}
     <div class="r" class:ind={!!CS[key].dependsOn} data-k={key}>
@@ -365,7 +365,7 @@
       {@render cToggle('notifyTaskComplete')}
       {@render cToggle('notifyError')}
     </div>
-    {#if !gen.notifyOn}{@render gfoot(t('通知总开关在「通用」里关着'))}{/if}
+    {#if !gen.notifyOn}{@render gfoot(t('「通用」中的通知总开关已关闭。'))}{/if}
   {:else if pid === 'cl-adv'}
     {#if cs.admin}
       <!-- 安全：绕过权限打开前走确认框 -->
@@ -378,19 +378,19 @@
     {/if}
     {#if visible('autoContinueOnLimit') || visible('autoResumeOnRestart')}
       <!-- 续跑：撞上限额后、服务意外重启后（上一条命没跑完的轮，服务恢复后自动接着做，src/runtime/restart-resume.mjs） -->
-      {@render ghead(t('续跑'))}
+      {@render ghead(t('自动恢复'))}
       <div class="ig">
         {@render cToggle('autoContinueOnLimit')}
         {@render cToggle('autoResumeOnRestart')}
       </div>
     {/if}
     {#if cs.shell || (cs.admin && visible('keepAwake'))}
-      {@render ghead(t('这台电脑'))}
+      {@render ghead(t('此电脑'))}
       <div class="ig">
         {#if cs.shell}
           <div class="r" data-k="worktree">
-            <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('用工作树')}{@render devPill()}</span></span>
-              <Toggle checked={prefs.worktree} onchange={() => { prefs.worktree = !prefs.worktree; savePrefs(); }} label={t('用工作树')} /></span>
+            <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('使用 worktree')}{@render devPill()}</span></span>
+              <Toggle checked={prefs.worktree} onchange={() => { prefs.worktree = !prefs.worktree; savePrefs(); }} label={t('使用 worktree')} /></span>
           </div>
         {/if}
         <!-- 保持唤醒两项：服务端说这台机器做不到（非 Windows）时不出 -->
@@ -435,14 +435,14 @@
     <div class="hero">
       <span class="av big" aria-hidden="true">{(accLabel(a.label) || '?').trim().charAt(0).toUpperCase()}</span>
       <div class="hero-name" class:cjk={hasCjk(accLabel(a.label))}>{accLabel(a.label)}</div>
-      <div class="hero-sub">{isFrozenNow(a) ? frozenShort(a) : smartRouting() ? (runningText(a.id) || t('空闲')) : a.active ? t('当前在用') : t('待用')}{planPill(u?.plan) ? ' · ' + planPill(u.plan) : ''}</div>
+      <div class="hero-sub">{isFrozenNow(a) ? frozenShort(a) : smartRouting() ? (runningText(a.id) || t('空闲')) : a.active ? t('使用中') : t('备用')}{planPill(u?.plan) ? ' · ' + planPill(u.plan) : ''}</div>
     </div>
     {@render ghead(t('用量'))}
     <div class="ig usage">
       {#if u?.error && !u.five_hour && !u.seven_day}
         <span class="u-r err">{tr(u.error)}</span>
       {:else}
-        {@render meter(t('5 小时'), u?.five_hour, u?.no_five_hour ? t('这个号没有 5 小时限额') : '', !!u?.no_five_hour)}
+        {@render meter(t('5 小时'), u?.five_hour, u?.no_five_hour ? t('此账号无 5 小时限额') : '', !!u?.no_five_hour)}
         {@render meter(t('每周'), u?.seven_day, '')}
         {@render meter('Fable', u?.fable, u?.plan === 'pro' ? t('Pro 无此额度') : '')}
       {/if}
@@ -458,7 +458,7 @@
     {/if}
     <div class="ig">
       {#if !a.active && !smartRouting() && !isFrozenNow(a)}
-        <button class="r" type="button" onclick={() => activateAccount(a)}><span class="r-main"><span class="r-tx accent">{t('切到此号')}</span></span></button>
+        <button class="r" type="button" onclick={() => activateAccount(a)}><span class="r-main"><span class="r-tx accent">{t('设为当前')}</span></span></button>
       {/if}
       <button class="r" type="button" onclick={() => pool.openEditAcct(a)}><span class="r-main"><span class="r-tx">{t('编辑账号')}</span>{@render chev()}</span></button>
       {#if accounts.length > 1 && idx >= 0}
@@ -502,13 +502,13 @@
   {@render hero('dimensio', 'dimensio')}
   {#if st.why === 'install'}{@render installTodo('dimensio', 'dimensio')}
   {:else}
-    {#if st.why === 'service'}{@render todo(t('给它一个模型服务'), t('在模型中心加 DeepSeek、Kimi 或别家的 Key'), S.hub.on ? t('去加') : '', () => nav.push('model-hub'))}{/if}
+    {#if st.why === 'service'}{@render todo(t('配置模型服务'), t('在模型中心添加 DeepSeek、Kimi 等服务商的 API Key'), S.hub.on ? t('添加') : '', () => nav.push('model-hub'))}{/if}
     {#if agentById('dimensio') || S.hub.on}
       <div class="ig">
         {@render enableRow('dimensio')}
         {#if S.hub.on}
           <button class="r" type="button" onclick={() => nav.push('model-hub')}>
-            <span class="r-main"><span class="r-tx">{t('用的模型服务')}</span>{#if hubSummaryText()}<span class="r-d">{hubSummaryText()}</span>{/if}{@render chev()}</span>
+            <span class="r-main"><span class="r-tx">{t('模型服务')}</span>{#if hubSummaryText()}<span class="r-d">{hubSummaryText()}</span>{/if}{@render chev()}</span>
           </button>
         {/if}
       </div>
@@ -517,13 +517,13 @@
     {#if !dm.dimEnabled}
       <!-- 开关关着 / 跑不起来：原因已在头图下 -->
     {:else if ds.phase === 'down'}
-      {@render ghead(t('dimensio 的设置暂时读不到'))}
+      {@render ghead(t('无法读取 dimensio 设置'))}
       <div class="ig">
         <div class="r"><span class="r-main"><span class="r-tx">{ds.why}</span></span></div>
         <button class="r" type="button" onclick={() => loadDimensio()}><span class="r-main center"><span class="r-tx accent">{t('重试')}</span></span></button>
       </div>
     {:else if !dimReady()}
-      {@render gfoot(t('读取中…'))}
+      {@render gfoot(t('正在读取…'))}
     {:else}
       <!-- 有上次的快照时进页就是这一支、不播；只有第一次用（先是「读取中…」）整页到了才原地淡入 -->
       <div class="dm-body" in:swap>
@@ -533,7 +533,7 @@
           <span class="r-main"><span class="r-tx">{t('默认运行档位')}</span><span class="r-d">{MODES().find((m) => m.value === ds.config.permissionMode)?.label || ds.config.permissionMode}</span>{@render chev()}</span>
         </button>
         {#if accessLocked()}
-          <div class="r" data-k="access"><span class="r-main"><span class="r-tx">{t('访问范围')}<span class="r-sub">{t('这台服务器把访问范围锁定了，改不了。')}</span></span><span class="r-d">{ACCESS().find((m) => m.value === ds.config.access)?.label || ds.config.access}</span></span></div>
+          <div class="r" data-k="access"><span class="r-main"><span class="r-tx">{t('访问范围')}<span class="r-sub">{t('此服务器已锁定访问范围。')}</span></span><span class="r-d">{ACCESS().find((m) => m.value === ds.config.access)?.label || ds.config.access}</span></span></div>
         {:else}
           <button class="r" type="button" data-k="access" onclick={(e) => choose(e.currentTarget, t('访问范围'), ACCESS(), ds.config.access, setAccess, 'dm:access')}>
             <span class="r-main"><span class="r-tx">{t('访问范围')}</span><span class="r-d">{ACCESS().find((m) => m.value === ds.config.access)?.label || ds.config.access}</span>{@render chev()}</span>
@@ -603,7 +603,7 @@
 {/snippet}
 {#snippet pDmSub(sub)}
   {#if !dimReady()}
-    {@render gfoot(ds.phase === 'down' ? ds.why : t('读取中…'))}
+    {@render gfoot(ds.phase === 'down' ? ds.why : t('正在读取…'))}
   {:else if sub === 'mode'}{@render dmChoice(MODES(), ds.config.permissionMode, setMode, 'mode')}
   {:else if sub === 'access'}{@render dmChoice(ACCESS(), ds.config.access, setAccess, 'access')}
   {:else if sub === 'allow' || sub === 'ask' || sub === 'deny'}
@@ -617,13 +617,13 @@
     {/if}
     {@render ghead(t('添加规则'))}
     <div class="ig">
-      <div class="r"><span class="r-main"><input class="dv-in" bind:value={dm.dmRule} placeholder={sub === 'allow' ? t('添加规则，如 Bash(npm test:*)') : sub === 'ask' ? t('添加规则，如 Bash(git push:*)') : t('添加规则，如 Bash(rm -rf:*)')}
+      <div class="r"><span class="r-main"><input class="dv-in" bind:value={dm.dmRule} placeholder={sub === 'allow' ? t('添加规则，例如：Bash(npm test:*)') : sub === 'ask' ? t('添加规则，例如：Bash(git push:*)') : t('添加规则，例如：Bash(rm -rf:*)')}
         autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) dm.addDmRule(sub); }} /></span></div>
       <button class="r" type="button" disabled={!dm.dmRule.trim() || ds.busy === 'rules:' + sub} onclick={() => dm.addDmRule(sub)}><span class="r-main center"><span class="r-tx accent">{t('添加')}</span></span></button>
     </div>
     {@render dmErr('rules:' + sub)}
-    {#if sub === 'allow'}{@render gfoot(t('命中的调用不再弹卡：高危复核、撤不回操作的确认和「每次问我」都放行；「从不允许」与只读 / 先出计划档照样优先。'))}{/if}
-    {@render gfoot(t('规则匹配命令或路径的前缀，是防误操作的软闸，不是安全沙箱。保存后所有会话下一次调用就按新规则判，重启也不丢。'))}
+    {#if sub === 'allow'}{@render gfoot(t('匹配的调用不再请求确认，包括高风险复核、不可撤销操作的确认与「总是询问」规则；「从不允许」规则与「只读」「先出计划」档位仍优先。'))}{/if}
+    {@render gfoot(t('规则按命令或路径前缀匹配，用于防止误操作，并非安全沙箱。保存后，所有会话将从下一次调用起应用新规则，重启后仍保留。'))}
   {:else if sub === 'diag'}
     <div class="ig">
       {#each ds.sessions as x (x.id)}
@@ -648,10 +648,10 @@
 <!-- dimensio「更多」里的子页：权限规则 / 记忆 / 连接器与技能 / 偏好注册表的各组 / 高级（诊断与版本） -->
 {#snippet pDmMore(sub)}
   {#if !dimReady()}
-    {@render gfoot(ds.phase === 'down' ? ds.why : t('读取中…'))}
+    {@render gfoot(ds.phase === 'down' ? ds.why : t('正在读取…'))}
   {:else if sub === 'rules'}
     <div class="ig">
-      {#each [['allow', t('总是允许')], ['ask', t('每次问我')], ['deny', t('从不允许')]] as [k, l] (k)}
+      {#each [['allow', t('总是允许')], ['ask', t('总是询问')], ['deny', t('从不允许')]] as [k, l] (k)}
         <button class="r" type="button" data-k={'rules:' + k} onclick={() => { dm.dmRule = ''; nav.push('dm:' + k); }}>
           <span class="r-main"><span class="r-tx">{l}</span><span class="r-d num">{rulesOf(k).length || ''}</span>{@render chev()}</span>
         </button>
@@ -660,7 +660,7 @@
   {:else if sub === 'memory'}
     <div class="ig">
       <button class="r" type="button" onclick={() => openInDimensio('memory')}>
-        <span class="r-main"><span class="r-tx">{t('记忆管理')}<span class="r-sub">{memLine()}</span></span>{#if ds.mem?.waiting}<span class="pill">{t('{n} 条待处理', { n: ds.mem.waiting })}</span>{/if}{@render chev()}</span>
+        <span class="r-main"><span class="r-tx">{t('记忆管理')}{#if memLine()}<span class="r-sub">{memLine()}</span>{/if}</span>{#if ds.mem?.waiting}<span class="pill">{t('{n} 条待处理', { n: ds.mem.waiting })}</span>{/if}{@render chev()}</span>
       </button>
       {#each prefItems('memory') as p (p.key)}{@render dmPrefRow(p)}{/each}
     </div>
@@ -705,11 +705,11 @@
   {#if st.why === 'install'}{@render installTodo(id, name)}
   {:else if st.why === 'restart'}{@render installTodo(id, name)}
   {:else}
-    {#if st.why === 'login' && id === 'codex' && me.kind === 'admin'}{@render todo(t('用 ChatGPT 登录'), '', t('登录'), () => S.codex.cxPush('cx:add', t('添加 ChatGPT 账号')))}{/if}
-    {#if st.why === 'login' && id === 'agy' && me.kind === 'admin'}{@render todo(t('用 Google 账号登录'), '', t('登录'), () => agy.agyPush('agy:acct-add', t('添加 Google 账号')))}{/if}
+    {#if st.why === 'login' && id === 'codex' && me.kind === 'admin'}{@render todo(t('使用 ChatGPT 登录'), '', t('登录'), () => S.codex.cxPush('cx:add', t('添加 ChatGPT 账号')))}{/if}
+    {#if st.why === 'login' && id === 'agy' && me.kind === 'admin'}{@render todo(t('使用 Google 账号登录'), '', t('登录'), () => agy.agyPush('agy:acct-add', t('添加 Google 账号')))}{/if}
     {#if id === 'agy' && agentById('agy')}{@render pAgy('ag-agy')}
     {:else if id === 'codex'}{@render pCodex('ag-codex')}
-    {:else if !agentById(id)}{@render gfoot(t('只有管理员能改这里'))}
+    {:else if !agentById(id)}{@render gfoot(t('仅管理员可修改此设置'))}
     {:else}<div class="ig">{@render enableRow(id)}</div>{@render agErr()}{/if}
   {/if}
 {/snippet}
@@ -730,7 +730,7 @@
   {:else}
     {#await loadPage.codexIosSettings()}{#if pageId === 'ag-codex' && agentById('codex')}<div class="ig">{@render enableRow('codex')}</div>{/if}{:then m}{@render codexBody(m, pageId)}
     {:catch}
-      {@render gfoot(t('Codex 设置没加载出来：这台服务器可能没装 Codex 扩展。'))}
+      {@render gfoot(t('无法加载 Codex 设置。此服务器可能未安装 Codex 扩展。'))}
     {/await}
   {/if}
 {/snippet}
@@ -746,7 +746,7 @@
   {:else}
     {#await loadPage.agyIosSettings()}{#if pageId === 'ag-agy'}<div class="ig">{@render enableRow('agy')}</div>{/if}{:then m}{@render agyBody(m, pageId)}
     {:catch}
-      {@render gfoot(t('Antigravity 设置没加载出来：这台服务器可能没装 Antigravity 扩展。'))}
+      {@render gfoot(t('无法加载 Antigravity 设置。此服务器可能未安装 Antigravity 扩展。'))}
     {/await}
   {/if}
 {/snippet}
@@ -758,7 +758,7 @@
   {#if pid === 'studio'}
     {@render hero('studio', 'Media Studio')}
     {#if sst.why === 'install' || sst.why === 'restart'}{@render installTodo('studio', 'Media Studio')}
-    {:else if sst.why === 'service'}{@render todo(t('接一个媒体服务'), t('Gemini API Key 或 Google 云（Vertex）都行'), S.hub.on ? t('去接') : '', () => nav.push('model-hub'))}{/if}
+    {:else if sst.why === 'service'}{@render todo(t('配置媒体服务'), t('支持 Gemini API Key 或 Google Cloud（Vertex AI）'), S.hub.on ? t('连接') : '', () => nav.push('model-hub'))}{/if}
     {#if agentById('studio')}
       <div class="ig">{@render enableRow('studio')}</div>
       {@render agErr()}
@@ -770,7 +770,7 @@
   {:else}
     {#await loadPage.studioSettings() then m}{@render studioBody(m, pid)}
     {:catch}
-      {@render gfoot(t('Media Studio 的设置没加载出来：这台服务器可能没装 Media Studio 扩展。'))}
+      {@render gfoot(t('无法加载 Media Studio 设置。此服务器可能未安装 Media Studio 扩展。'))}
     {/await}
   {/if}
 {/snippet}
@@ -793,7 +793,7 @@
     <HubHome shell="ios" />
   {:else}
     {#await loadHubHome()}{:catch}
-      {@render gfoot(t('模型中心没加载出来：关掉设置再打开试试。'))}
+      {@render gfoot(t('无法加载模型中心。请关闭设置后重新打开。'))}
     {/await}
   {/if}
 {/snippet}

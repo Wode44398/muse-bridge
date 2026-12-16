@@ -47,14 +47,14 @@
     const tid = id;
     busy = 'fork'; err = '';
     try { await forkThread(tid); closePop('thread'); }
-    catch (e) { err = errText(e, t('分叉没成功')); }
+    catch (e) { err = errText(e, t('分叉失败')); }
     finally { busy = ''; }
   }
 
   async function copyId() {
     const tid = id;
     if (await copyText(tid)) { copied = true; later(700, () => closePop('thread')); }
-    else err = t('没能写进剪贴板：{id}', { id: tid });
+    else err = t('无法复制到剪贴板：{id}', { id: tid });
   }
 
   async function resume() {
@@ -65,7 +65,7 @@
     busy = '';
     if (typed) { closePop('thread'); return; }
     if (await copyText(cmd)) { resumeNote = t('已复制命令'); later(900, () => closePop('thread')); }
-    else err = t('终端没接上，命令是：{cmd}', { cmd });
+    else err = t('终端未连接，请手动运行：{cmd}', { cmd });
   }
 
   async function archive() {
@@ -73,7 +73,7 @@
     const tid = id;
     busy = 'archive'; err = '';
     try { await archiveThread(tid); closePop('thread'); }
-    catch (e) { err = errText(e, t('归档没成功')); }
+    catch (e) { err = errText(e, t('归档失败')); }
     finally { busy = ''; }
   }
 
@@ -81,17 +81,17 @@
     if (busy) return;
     const tid = id;
     const lead = leadOf(tid);
-    if (lead === 'think' || lead === 'exec' || lead === 'ask' || lead === 'write') { err = t('这条线程还在跑，停下来再删'); return; }
+    if (lead === 'think' || lead === 'exec' || lead === 'ask' || lead === 'write') { err = t('此线程正在运行，请停止后再删除'); return; }
     const anchor = cxPop.anchor, data = cxPop.data;
     const name = title || sessionMeta(tid)?.title || '';
     const ok = await uiConfirm(t('删除「{name}」？', { name }), {
-      detail: t('这条线程的记录会从服务器上删掉，不能恢复。'), okLabel: t('删除'), type: 'warning', danger: true,
+      detail: t('此线程的记录将从服务器删除。此操作无法撤销。'), okLabel: t('删除'), type: 'warning', danger: true,
     });
     if (!ok) return;
     busy = 'delete';
     try { await deleteThread(tid); closePop('thread'); }
     catch (e) {
-      err = errText(e, t('删除没成功'));
+      err = errText(e, t('删除失败'));
       // 确认框那一下已经把菜单收了：带着原因重新打开
       if (anchor?.isConnected) { keep = true; openPop('thread', anchor, data); }
     } finally { busy = ''; }
@@ -104,14 +104,14 @@
       <Icon name="edit" class="mi-ico" /><span class="lb">{t('重命名')}</span>
     </button>
     <button class="mi" role="menuitem" disabled={!!busy && busy !== 'fork'} aria-busy={busy === 'fork'} onclick={fork}>
-      <Icon name="branch" class="mi-ico" /><span class="lb">{busy === 'fork' ? t('正在分叉…') : t('从这里分叉')}</span><span class="sub mono">/fork</span>
+      <Icon name="branch" class="mi-ico" /><span class="lb">{busy === 'fork' ? t('正在分叉…') : t('从此处分叉')}</span><span class="sub mono">/fork</span>
     </button>
     <button class="mi" role="menuitem" onclick={copyId}>
       <Icon name="copy" class="mi-ico" /><span class="lb">{copied ? t('已复制') : t('复制线程 ID')}</span>
       {#if copied}<Icon name="check" class="done-ck" />{/if}
     </button>
     <button class="mi" role="menuitem" disabled={!!busy && busy !== 'resume'} aria-busy={busy === 'resume'} onclick={resume}>
-      <Icon name="term" class="mi-ico" /><span class="lb">{resumeNote || (busy === 'resume' ? t('正在打开终端…') : t('在终端里接着跑'))}</span>
+      <Icon name="term" class="mi-ico" /><span class="lb">{resumeNote || (busy === 'resume' ? t('正在打开终端…') : t('在终端中继续'))}</span>
       {#if resumeNote}<Icon name="check" class="done-ck" />{:else}<span class="sub mono">codex resume</span>{/if}
     </button>
   </div>

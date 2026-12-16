@@ -87,7 +87,7 @@ function load(ctx) {
       if (!n) continue;
       // 进程内存里的等待（offer 卡的阻塞调用、正在派生）随上一个进程一起没了：落到能解释的终态
       if (n.kind === 'offer' && (n.status === 'pending' || n.status === 'accepted')) { n.status = 'unanswered'; n.qid = ''; }
-      if (n.status === 'starting') { n.status = 'start_failed'; n.reason = n.reason || '服务重启，没开起来'; }
+      if (n.status === 'starting') { n.status = 'start_failed'; n.reason = n.reason || '服务重启，会话未能启动'; }
       proposals[id] = n;
     }
   }

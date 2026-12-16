@@ -10,8 +10,8 @@
 
   let { active = false, sideOpen = false, wide = false } = $props();
 
-  const placeholder = $derived(studio.focus?.page === 'image' ? (bench.mask ? t('描述选区要改成什么') : t('接着改整张图'))
-    : studio.drafts.image.inputs.some((x) => x.role === 'edit') ? t('怎么改这张图') : t('描述画面'));
+  const placeholder = $derived(studio.focus?.page === 'image' ? (bench.mask ? t('描述如何修改选区') : t('继续修改整张图像'))
+    : studio.drafts.image.inputs.some((x) => x.role === 'edit') ? t('修改说明') : t('描述画面'));
 </script>
 
 {#snippet canvas()}

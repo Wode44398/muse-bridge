@@ -59,13 +59,13 @@ const KB = 1024;
 function sendError(res, e) {
   const status = Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 500;
   if (status === 500) console.error('[model-hub] 请求处理失败：', e?.stack || e?.message || e);
-  json(res, status, { error: status === 500 ? `模型中心出错了：${String(e?.message || e).slice(0, 200)}` : String(e?.message || e) });
+  json(res, status, { error: status === 500 ? `模型中心异常：${String(e?.message || e).slice(0, 200)}` : String(e?.message || e) });
 }
 
 export function registerModelHubRoutes(router, { identify }) {
   const guard = (req, res) => {
     const who = identify(req);
-    if (who.kind !== 'admin') { json(res, who.kind === 'none' ? 401 : 403, { error: '只有服务器管理员能管理模型中心' }); return false; }
+    if (who.kind !== 'admin') { json(res, who.kind === 'none' ? 401 : 403, { error: '仅服务器管理员可管理模型中心' }); return false; }
     return true;
   };
   // limit：多数请求很小；create 带着整份识别目录（OpenRouter 一次几百个模型），给到 2 MB
@@ -78,7 +78,7 @@ export function registerModelHubRoutes(router, { identify }) {
       if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Error('not an object');
     } catch (e) {
       return e?.message === 'body too large'
-        ? json(res, 413, { error: `请求内容太大（上限 ${Math.round(limit / KB)} KB）` })
+        ? json(res, 413, { error: `请求内容过大（上限 ${Math.round(limit / KB)} KB）` })
         : json(res, 400, { error: '请求内容不是合法的 JSON 对象' });
     }
     try { json(res, 200, { ok: true, ...(await fn(b)) }); }
@@ -94,7 +94,7 @@ export function registerModelHubRoutes(router, { identify }) {
     if (!guard(req, res)) return;
     try {
       const sid = String(url?.searchParams.get('id') || '');
-      if (!sid) throw fail('要给服务 id');
+      if (!sid) throw fail('缺少服务 ID');
       json(res, 200, { ok: true, ...catalogView(sid) });
     } catch (e) { sendError(res, e); }
   });
@@ -133,7 +133,7 @@ export function registerModelHubRoutes(router, { identify }) {
   });
   post('/api/model-hub/line/reset', (b) => {
     const service = resetHubLine(id(b), String(b.lineId || ''));
-    if (!service) throw fail('没有这个服务', 404);
+    if (!service) throw fail('未找到该服务', 404);
     return { service };
   });
   post('/api/model-hub/models', async (b) => {
@@ -143,21 +143,21 @@ export function registerModelHubRoutes(router, { identify }) {
   post('/api/model-hub/test', async (b) => {
     const { service, line, key } = lineContext(b);
     const model = String(b.model || '').trim();
-    if (!model) throw fail('要选一个型号来测');
+    if (!model) throw fail('请选择要测试的模型');
     return { result: await testLine(service, line, key, model) };
   });
   post('/api/model-hub/balance', (b) => {
     const svc = getHubService(id(b));
-    if (!svc) throw fail('没有这个服务', 404);
-    if (!svc.balance) throw fail('这家服务商没有能用 API Key 查余额的接口');
+    if (!svc) throw fail('未找到该服务', 404);
+    if (!svc.balance) throw fail('该服务商未提供可通过 API Key 查询余额的接口');
     const entries = svc.lines.filter((l) => l.hasKey).map((l) => lineContext({ id: svc.id, lineId: l.id }));
     return readServiceBalance(entries, { force: b.force === true });
   });
   post('/api/model-hub/adopt', (b) => {
     if (b.from === 'studio') {
       const x = (studioList() || []).find((p) => p && p.id === id(b));
-      if (!x) throw fail('Media Studio 里没有这个服务', 404);
-      if (x.managed) throw fail('这个媒体服务已经由模型中心管理');
+      if (!x) throw fail('Media Studio 中未找到该服务', 404);
+      if (x.managed) throw fail('此媒体服务已由模型中心管理');
       const r = adoptStudioProvider(x);
       return { service: r.service, warnings: r.warnings };
     }
@@ -165,7 +165,7 @@ export function registerModelHubRoutes(router, { identify }) {
       // dimensio 的自定义服务：地址、协议、型号、Key 照抄成共用服务。原来那份由前端随后经 dimensio 自己的接口删掉
       //（它的注册表在 harness 进程内存里，这里不碰它的文件）。
       const p = exportDimensioProvider(id(b));
-      if (!p) throw fail('没有这个模型服务', 404);
+      if (!p) throw fail('未找到该模型服务', 404);
       if (!p.key && p.authStyle !== 'none') throw fail('这个服务的 Key 读不出来，没法照抄；请在 dimensio 里重新填一次 Key 再试');
       const r = adoptTextService({ ...p, models: p.models.map(({ agents: _a, ...m }) => ({ ...m, kind: 'text' })), members: p.shared === true });
       markMigrated('dimensio', id(b), r.service.id);
@@ -183,7 +183,7 @@ export function registerModelHubRoutes(router, { identify }) {
   // 加上 Vertex / 本机图像模型的媒体服务（Studio 的一键导入，幂等）；顺带导进来的「地址 + Key」服务（Gemini、OpenRouter 的 Key）当场并进模型中心
   post('/api/model-hub/builtin/import', async () => {
     const studio = getModule('studio');
-    if (typeof studio?.importVertex !== 'function') throw fail('这台服务器没有启用 Media Studio');
+    if (typeof studio?.importVertex !== 'function') throw fail('此服务器未启用 Media Studio');
     const r = await studio.importVertex();
     try { migrateLegacyConfigs(); } catch (e) { console.error('[model-hub] 导入后并进模型中心失败：', e?.message || e); }
     const items = (r?.items || []).map((x) => ({ id: x.id, ok: !!x.ok, status: x.status, ...(x.reason ? { reason: String(x.reason).slice(0, 200) } : {}) }));

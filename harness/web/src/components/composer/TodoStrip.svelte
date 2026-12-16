@@ -22,7 +22,7 @@
     <span class="lbl">{t("计划")} <span class="num">{done}/{todos.length}</span></span>
     {#if !open && cur}
       <span class="sep" aria-hidden="true">·</span>
-      <span class="cur" class:hx-shimmer={live}>{t("正在做：{task}", { task: cur.content })}</span>
+      <span class="cur" class:hx-shimmer={live}>{t("正在进行：{task}", { task: cur.content })}</span>
     {:else}
       <span class="sp"></span>
     {/if}

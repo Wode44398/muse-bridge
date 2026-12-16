@@ -3,7 +3,7 @@
   import { closeAgyDock } from '../../lib/dock.svelte.js';
   import { agy, scrollToAgyCard } from '../../lib/agy/store.svelte.js';
   import { buildActivityTimeline, formatActivityDuration } from '../../lib/agy/workspace-logic.js';
-  import { t, tr } from '../../lib/i18n.js';
+  import { t, tc, tr } from '../../lib/i18n.js';
 
   const { wide = true } = $props();
 
@@ -13,8 +13,8 @@
 
   const filterOptions = $derived([
     { id: 'all', label: t('全部'), count: timeline.counts.total },
-    { id: 'edit', label: t('修改'), count: timeline.counts.edit },
-    { id: 'execute', label: t('命令'), count: timeline.counts.execute },
+    { id: 'edit', label: tc('agy', '修改'), count: timeline.counts.edit },
+    { id: 'execute', label: tc('agy', '命令'), count: timeline.counts.execute },
     { id: 'read', label: t('读取'), count: timeline.counts.read },
     ...(timeline.counts.permission > 0
       ? [{ id: 'permission', label: t('审批'), count: timeline.counts.permission }]

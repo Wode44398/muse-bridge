@@ -77,10 +77,10 @@ export async function admitTurn(plan, req, res) {
     const took = await prev.handoff({ res, message, attachments, pin: pIn, source, model, effortOpts, chatPrefs, origin, client: turnClient, family, permMode: turnPerm.mode, permPolicy, limitReplay, auto: !!limitResume });
     if (took === 'policy' || took === 'mode' || took === 'model' || took === 'busy') {
       genWrite(res, { type: 'error', kind: 'busy', title: '会话正在后台工作', message: took === 'policy'
-        ? '这个会话在等后台任务做完。这条消息和它不是同一种发起方式（管理台代聊 / 本人发话），没有插进去，也没有打断它。等它做完再发，或先到该会话点「停止」。'
-        : took === 'model' ? '这个会话在等后台任务做完。切换到 / 切换出自定义 API 的模型要重开会话进程，所以这条消息没有插进去，也没有打断它。等它做完再发，或先到该会话点「停止」。'
-        : took === 'mode' ? '这个会话在等后台任务做完，没能切到你选的更严格的权限模式，所以这条消息没有插进去，也没有打断它。等它做完再发，或先到该会话点「停止」。'
-          : '这个会话正在接收另一条消息，这条没有插进去。稍后再发。' });
+        ? '该会话正在等待后台任务完成。此消息与当前轮的发起方式不同（管理台代聊 / 本人发送），未插入，也未中断当前轮。请在任务完成后再发送，或先在该会话中点击「停止」。'
+        : took === 'model' ? '该会话正在等待后台任务完成。切换到或切换出自定义 API 模型需要重启会话进程，因此此消息未插入，也未中断当前轮。请在任务完成后再发送，或先在该会话中点击「停止」。'
+        : took === 'mode' ? '该会话正在等待后台任务完成，无法切换到所选的更严格权限模式，因此此消息未插入，也未中断当前轮。请在任务完成后再发送，或先在该会话中点击「停止」。'
+          : '该会话正在接收另一条消息，此消息未插入。请稍后重新发送。' });
       res.end();
       return true;
     }
@@ -89,7 +89,7 @@ export async function admitTurn(plan, req, res) {
   // 服务端自动发起的轮（Auto-fix 唤醒，pr-monitor.mjs 的 family.noPreempt；重启后自动继续，restart-resume.mjs）
   // 绝不顶掉同会话正在跑的轮：回 busy，发起方下次再来。
   if (prev && !prev.done && ((family && family.noPreempt) || restartResume > 0)) {
-    genWrite(res, { type: 'error', kind: 'busy', title: '会话正在工作', message: '这个会话有一轮正在跑，自动发起的消息没有插进去。' });
+    genWrite(res, { type: 'error', kind: 'busy', title: '会话正在工作', message: '该会话有一轮正在运行，自动发起的消息未插入。' });
     res.end();
     return true;
   }
@@ -106,7 +106,7 @@ export async function admitTurn(plan, req, res) {
     if (!stopped) {
       // Never start a second SDK writer for the same transcript. A wedged old
       // turn is inconvenient; overlapping JSONL writers permanently corrupt it.
-      genWrite(res, { type: 'error', kind: 'busy', title: '上一轮仍在停止', message: '上一轮尚未安全退出，没有启动新的同会话请求。稍等片刻再重试，或先到该会话点「停止」。' });
+      genWrite(res, { type: 'error', kind: 'busy', title: '上一轮仍在停止', message: '上一轮尚未安全退出，未启动新的请求。请稍后重试，或先在该会话中点击「停止」。' });
       res.end();
       return true;
     }

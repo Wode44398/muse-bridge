@@ -134,7 +134,7 @@ function detectError(e, host, key) {
   // 先抹后截：截断后的半截 Key 按整串匹配不上，就抹不掉了
   const why = scrub(String((e && e.message) || e || ''), key).slice(0, 300);
   if (isAuthError(e)) return Object.assign(new Error(`Media Studio 识别媒体模型时 ${host || '服务'} 拒绝了这个 API Key：${why}`), { status: 400, code: 'auth' });
-  if (e?.code === 'timeout' || e?.name === 'TimeoutError') return Object.assign(new Error(`Media Studio 识别媒体模型时 ${host || '服务'} 超过 ${DETECT_MS / 1000} 秒没有回应`), { status: 504, code: 'timeout' });
+  if (e?.code === 'timeout' || e?.name === 'TimeoutError') return Object.assign(new Error(`Media Studio 识别媒体模型时 ${host || '服务'} 超过 ${DETECT_MS / 1000} 秒未响应`), { status: 504, code: 'timeout' });
   return Object.assign(new Error(`Media Studio 识别媒体模型时连不上 ${host || '服务'}：${why}`), { status: 502, code: 'network' });
 }
 

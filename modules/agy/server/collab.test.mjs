@@ -98,3 +98,21 @@ test('前端第二批 S2：在跑表与驱动 title() 的标题次序——用�
     assert.equal(agyCollabDriver.title(ctx, 'ft-1'), '我改的名字');
   } finally { clearCurrentGenIfMatches(agyGenKey(key), g); }
 });
+
+test('pathMoved：工作目录整体挪了，侧车表里落在里面的会话目录与附加目录平移、更新时刻不动；别处与删掉的墓碑不碰', async () => {
+  const { readSessionMetaMap, markSessionDeleted } = await import('./sessions.mjs');
+  const ctx = { kind: 'user', key: 'u:agymv', allowAgy: true, agents: ['agy'], agyDir: path.join(tmp, 'agy-move') };
+  const from = path.join(tmp, 'quick', 'bucket'), to = path.join(tmp, 'saved', 'three-js');
+  noteSessionMeta(ctx.agyDir, 'agy-m1', { cwd: from, additionalDirectories: [path.join(from, 'lab'), path.join(tmp, 'other')], updatedAt: '2026-12-10T00:00:00.000Z' });
+  noteSessionMeta(ctx.agyDir, 'agy-m2', { cwd: path.join(tmp, 'other'), updatedAt: '2026-12-10T00:00:00.000Z' });
+  noteSessionMeta(ctx.agyDir, 'agy-m3', { cwd: from });
+  markSessionDeleted(ctx.agyDir, 'agy-m3');
+  assert.equal(agyCollabDriver.pathMoved(ctx, from, to), 1);
+  const m = readSessionMetaMap(ctx.agyDir);
+  assert.equal(path.resolve(m['agy-m1'].cwd), path.resolve(to));
+  assert.deepEqual(m['agy-m1'].additionalDirectories.map((d) => path.resolve(d)), [path.join(to, 'lab'), path.join(tmp, 'other')].map((d) => path.resolve(d)));
+  assert.equal(m['agy-m1'].updatedAt, '2026-12-10T00:00:00.000Z');
+  assert.equal(path.resolve(m['agy-m2'].cwd), path.resolve(path.join(tmp, 'other')));
+  assert.equal(agyCollabDriver.pathMoved(ctx, from, to), 0, '幂等');
+  assert.equal(agyCollabDriver.pathMoved({ ...ctx, agyDir: '' }, from, to), 0);
+});

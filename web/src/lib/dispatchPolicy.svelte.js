@@ -33,10 +33,10 @@ export const CHART_MAX_BYTES = 12 * 1024 * 1024;
 // —— 四档 ——
 // color 是 CSS 变量：子页根（或 PlanChart 自己兜底）给出色值，见下面的 TIER_COLORS。short 是窄屏手柄 / 档名签上的一个字。
 export const TIER_META = [
-  { key: 'top', title: t('最难'), short: tc('档位简称', '最'), use: t('最难的裁决、最终验证'), color: 'var(--dp-t-top)' },
-  { key: 'hard', title: t('难'), short: tc('档位简称', '难'), use: t('设计取舍、难排查的问题'), color: 'var(--dp-t-hard)' },
-  { key: 'normal', title: t('常规'), short: tc('档位简称', '常'), use: t('常规实现、一般审查'), color: 'var(--dp-t-normal)' },
-  { key: 'light', title: t('机械'), short: tc('档位简称', '机'), use: t('检索、读文件、机械改动、格式整理'), color: 'var(--dp-t-light)' },
+  { key: 'top', title: t('最难'), short: tc('档位简称', '最'), color: 'var(--dp-t-top)' },
+  { key: 'hard', title: t('难'), short: tc('档位简称', '难'), color: 'var(--dp-t-hard)' },
+  { key: 'normal', title: t('常规'), short: tc('档位简称', '常'), color: 'var(--dp-t-normal)' },
+  { key: 'light', title: t('机械'), short: tc('档位简称', '机'), color: 'var(--dp-t-light)' },
 ];
 export const tierMeta = (key) => TIER_META.find((m) => m.key === key) || null;
 
@@ -213,7 +213,7 @@ export function createDispatchStore(scope = 'claude') {
    */
   async function setDispatch(patch) {
     if (!confirmed) await loadDispatch();
-    if (!confirmed) throw new Error(dp.err || t('策略还没有读出来'));
+    if (!confirmed) throw new Error(dp.err || t('策略尚未加载'));
     const mine = { ...patch };
     pending.push(mine);
     showPolicy();
@@ -303,7 +303,7 @@ export function createDispatchStore(scope = 'claude') {
     // 读到了——自己这次，或者这期间别的哪次读取（读取只有口径和发出时一样才算数；中途换出去又换回来的，由后来那次负责）
     if (r.ok || pulled !== mark) { basisFail = null; return; }
     swapBasis(prev);
-    basisFail = { basis, err: r.err || t('读不到这个口径的落点'), at: Date.now() };
+    basisFail = { basis, err: r.err || t('无法读取此口径的落点'), at: Date.now() };
     loadDispatch({ force: true });             // 等的这段时间里写接口带回来的预览因为口径对不上都没收：按原口径补一次（读不出来也无妨）
     throw new Error(basisFail.err);
   }
@@ -336,7 +336,7 @@ export function createDispatchStore(scope = 'claude') {
   }
 
   async function chartOp(kind, run) {
-    if (dp.chartBusy) throw new Error(t('上一个图谱操作还没结束'));
+    if (dp.chartBusy) throw new Error(t('上一个图谱操作尚未完成'));
     dp.chartBusy = kind;
     const stamp = ++seq;
     try {
@@ -346,13 +346,13 @@ export function createDispatchStore(scope = 'claude') {
       settle(r, stamp, { needPreview: true });
       return (r && r.chart) || null;
     } catch (e) {
-      throw new Error(e && e.status === 413 ? t('文件超过 12MB，导入不了') : msg(e));
+      throw new Error(e && e.status === 413 ? t('文件超过 12 MB，无法导入') : msg(e));
     } finally { dp.chartBusy = ''; }
   }
   /** 导入一份「订阅 plan 性价比图」HTML（File）→ 新的图谱信息。只读成文本交给服务端解析，页面里的脚本不会被执行。 */
   function importChartFile(file) {
-    if (!file || typeof file.text !== 'function') return Promise.reject(new Error(t('没有选中文件')));
-    if (file.size > CHART_MAX_BYTES) return Promise.reject(new Error(t('文件超过 12MB，导入不了')));
+    if (!file || typeof file.text !== 'function') return Promise.reject(new Error(t('未选择文件')));
+    if (file.size > CHART_MAX_BYTES) return Promise.reject(new Error(t('文件超过 12 MB，无法导入')));
     return chartOp('import', async () => api.post('/api/claude/dispatch/chart/import', withScope({ html: await file.text(), name: file.name || '' })));
   }
   /** 从线上拉最新的图谱覆盖现有。 */

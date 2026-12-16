@@ -4,16 +4,16 @@
 export default {
   // —— 画布：首屏 / 出错 / 空 ——
   '正在打开…': 'Opening…',
-  '应用没能打开': 'The app couldn’t open',
-  '这个应用暂时没有内容': 'This app has nothing to show yet',
-  '没能刷新这个应用：{msg}': 'Couldn’t refresh this app: {msg}',
-  '应用的状态太大了': 'The app’s state is too large',
-  '上一个操作还没做完，等它做完再点': 'The previous action is still running — try again when it’s done',
+  '应用打开失败': 'Couldn’t open the app',
+  '此应用暂无内容': 'This app has no content yet',
+  '刷新此应用失败：{msg}': 'Couldn’t refresh this app: {msg}',
+  '应用状态数据过大': 'The app’s state is too large',
+  '上一个操作尚未完成，请稍后重试': 'The previous action is still in progress. Try again when it’s done.',
   // —— 积木的空状态（插件没给 empty 文案时） ——
-  '还没有内容': 'Nothing here yet',
-  '还没有数据': 'No data yet',
+  '暂无内容': 'No content yet',
+  '暂无数据': 'No data',
   // —— 应用页：界面代码没拉下来 ——
-  '这个应用没能加载': 'This app couldn’t load',
+  '此应用加载失败': 'Couldn’t load this app',
   // —— 应用页 ⋯ 菜单 ——
   '页面权限': 'Page permissions',
 };

@@ -324,6 +324,39 @@ export function setSpaceMemory(ctx, spacePath, { memoryDir = '', memorySource = 
   return { changed: true, space };
 }
 
+/**
+ * 工作目录整体挪了（collab/move.mjs movePath）：登记里的条目逐条交给 map(space) → 改好的条目 | null（null = 不动）。
+ * 只认 map 改 path / memoryDir / memorySource，别的字段原样留着；挪过去的地方已经登记过协作空间的，留那条、丢掉挪来的这条。
+ * 不做路径授权（目录是服务端自己挪的）。返回 { changed, moved: [{ from, to }] }。写盘失败照样抛。
+ */
+export function rebaseSpaces(ctx, map) {
+  const file = spacesFile(ctx);
+  if (!file || typeof map !== 'function') return { changed: false, moved: [] };
+  const spaces = readSpaces(ctx);
+  const moved = [];
+  const next = spaces.map((s) => {
+    const m = map(copyOne(s));
+    if (!m || (m.path === s.path && m.memoryDir === s.memoryDir && m.memorySource === s.memorySource)) return { s, moved: false };
+    const space = { ...s, path: String(m.path || s.path), memoryDir: typeof m.memoryDir === 'string' ? m.memoryDir : s.memoryDir,
+      memorySource: MEMORY_SOURCES.includes(m.memorySource) || m.memorySource === '' ? m.memorySource : s.memorySource };
+    if (!samePath(space.path, s.path)) moved.push({ from: s.path, to: space.path });
+    return { s: space, moved: !samePath(space.path, s.path), touched: true };
+  });
+  if (!next.some((x) => x.touched)) return { changed: false, moved: [] };
+  // 同一个目录只留一条：没挪的那条（本来就登记在那里的）优先，挪来的撞上了就丢掉
+  const stay = new Set(next.filter((x) => !x.moved).map((x) => pathKey(x.s.path)));
+  const taken = new Set();
+  const out = [];
+  for (const x of next) {
+    const k = pathKey(x.s.path);
+    if (x.moved && (stay.has(k) || taken.has(k))) continue;
+    taken.add(k);
+    out.push(x.s);
+  }
+  writeStore(file, out);
+  return { changed: true, moved };
+}
+
 // —— 第 3 期：一个目录归哪个协作空间、照什么规矩 ——
 
 // cwd 对空间目录的贴合度，只认 3（同目录，含 worktree 里的同一处）和 2（在它下面）；

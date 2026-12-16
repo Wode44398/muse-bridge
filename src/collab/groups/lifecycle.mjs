@@ -22,7 +22,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const REF_RE = /^([a-z][a-z0-9-]{1,15}):([A-Za-z0-9_-]{8,100})$/;
 const EXISTS_MS = 5000;
 // 内核 reparentChildren 的失败原因里属于「参数不对」的（其余如「接任者那一家的收件箱在它自己那边」按 409）
-const BAD_ARGS = new Set(['原父会话不对', '接任者会话 id 不对']);
+const BAD_ARGS = new Set(['原父会话无效', '接任者会话 ID 无效']);
 
 // —— 缺省依赖（都可由调用方注入；测试注入假的）——
 async function defaultCallOp(ctx, name, args, env) {
@@ -74,7 +74,7 @@ export async function createGroup(ctx, input = {}, deps = {}) {
   const sp = spaceFor(ctx, path);
   if (!sp) throw fail(400, '这个文件夹还没开协作：先把它设成协作空间');
   const d = getDriver(agent);
-  if (!d || !driverAvailable(ctx, d)) throw fail(403, `「${agent}」对你没开`);
+  if (!d || !driverAvailable(ctx, d)) throw fail(403, `${agent} 未启用，或你的账号没有使用权限`);
   if (!collabPolicy(ctx, path, agent).on) throw fail(403, `这个协作空间没让 ${labelOf(agent)} 参与`);
   if (strict && agent !== 'claude') throw fail(409, `${labelOf(agent)} 的严格模式还没做（本期只有 Claude 规划者能开）`);
   // 重复点击：同一个目标还在开就等同一个结果；上一次没拿到会话 id、还在等那条会话晚到认领的，回「正在创建」（pending.mjs）
@@ -138,7 +138,7 @@ async function openPlanner(ctx, { id, sp, goal, agent, strict, input, deps }) {
   const planner = { agent, sid };
   const rec = recordById(ctx, id) || upsertRecord(ctx, id, null, { space: sp.path, planner, roots: [planner], goal, goalBy: 'user', strict });
   dropPending(id);
-  if (!rec) throw fail(500, '工作组没能保存');
+  if (!rec) throw fail(500, '工作组保存失败');
   // 那条会话抢先认领时记录里的规划者就是它；以记录为准（一般就是这次开出来的这条）
   const who = rec.planner && rec.planner.sid ? rec.planner : planner;
   return { ok: true, group: groupById(ctx, id), planner: { agent: who.agent, sessionId: who.sid, status: (res && res.status) || '' } };
@@ -170,7 +170,7 @@ export function updateGroup(ctx, id, patch = {}) {
     if (has('strict') && p.strict !== r.strict) { pushHistory(r, 'user', 'strict', String(r.strict)); r.strict = p.strict; }
     if (has('archived') && p.archived !== r.archived) { pushHistory(r, 'user', 'archived', String(r.archived)); r.archived = p.archived; r.archivedAt = p.archived ? Date.now() : 0; }
   }, create);
-  if (!next) throw fail(500, '工作组没能保存');
+  if (!next) throw fail(500, '工作组保存失败');
   return groupById(ctx, id);
 }
 
@@ -231,7 +231,7 @@ export async function handover(ctx, id, to, deps = {}) {
   const [, agent, sid] = m;
   const G = groupRaw(ctx, id, { sync: true });
   if (!G) throw fail(404, `没有工作组 ${id}`);
-  if (G.planner && G.planner.agent === agent && G.planner.sid === sid) throw fail(400, '它已经是这个组的规划者了');
+  if (G.planner && G.planner.agent === agent && G.planner.sid === sid) throw fail(400, '该会话已是本组的规划者');
   // 接任者已经属于别的组（那个组的规划者或组员）：不接（审查 A3：否则它记成这个组的规划者，父链接却还在别的组里）。
   // 本组组员、不在任何组里的会话照旧
   const elsewhere = groupOfSession(ctx, agent, sid, { sync: true });
@@ -241,14 +241,14 @@ export async function handover(ctx, id, to, deps = {}) {
   const strict = !!(G.rec && G.rec.strict);
   if (strict && agent !== 'claude') throw fail(409, `这个组开着严格模式，而 ${labelOf(agent)} 的严格模式还没做：先关掉严格模式再交给它`);
   const d = getDriver(agent);
-  if (!d || !driverAvailable(ctx, d)) throw fail(403, `「${agent}」对你没开`);
+  if (!d || !driverAvailable(ctx, d)) throw fail(403, `${agent} 未启用，或你的账号没有使用权限`);
   const sp = spaceFor(ctx, G.space);
   if (!sp || (Array.isArray(sp.agents) && !sp.agents.includes(agent))) throw fail(403, `这个协作空间没让 ${labelOf(agent)} 参与`);
   const K = kernelOf();
   let dir = '';
   try { dir = String(K.dirOf(ctx, agent, sid) || ''); } catch { dir = ''; }
   const theirs = dir ? spaceFor(ctx, dir) : null;
-  if (!theirs || !samePath(theirs.path, sp.path)) throw fail(400, '接任者要是同一个协作空间里的会话');
+  if (!theirs || !samePath(theirs.path, sp.path)) throw fail(400, '接任者必须是同一协作空间中的会话');
   const ex = deps.exists || ((c, a, s) => (typeof d.exists === 'function' ? d.exists(c, s) : undefined));
   let yes;
   try { yes = await withTimeout(ex(ctx, agent, sid), EXISTS_MS); } catch { throw fail(503, '确认不了那个会话还在不在，稍后再试'); }

@@ -11,7 +11,7 @@ export default {
   'exif::参数': 'Exposure',
   '缩小（已是最小）': 'Zoom out (already at minimum)',
   '放大（已是最大）': 'Zoom in (already at maximum)',
-  '缩放 {pct}%：点按在适应窗口与 100% 间切换': 'Zoom {pct}%: click to toggle Fit / 100%',
+  '缩放 {pct}%：点击在适应窗口与 100% 之间切换': 'Zoom {pct}%: click to switch between Fit and 100%',
   '缩放比例': 'Zoom level',
-  '原图过大，已显示高清预览': 'Original too large — showing high-res preview',
+  '原图过大，已显示高清预览': 'Original is too large. Showing a high-res preview.',
 };

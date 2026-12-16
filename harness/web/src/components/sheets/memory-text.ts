@@ -7,8 +7,8 @@ import type { Glyph, Lane, MemoryHistoryWhy } from "./memory-viz.ts";
 
 export const TYPE_LABEL: Record<MemoryMeta["type"], string> = { user: t("偏好"), feedback: t("做法"), project: t("项目"), reference: t("参考") };
 export const CONF_LABEL: Record<MemoryMeta["confidence"], string> = {
-  user_confirmed: t("你确认过"),
-  verified: t("验证过"),
+  user_confirmed: t("你已确认"),
+  verified: t("已验证"),
   observed: t("观察到"),
   inferred: t("推测"),
 };
@@ -21,15 +21,15 @@ export const STATUS_LABEL: Record<MemoryMeta["status"], string> = {
 };
 
 // 四类（统计卡 / 分组标题 / 空组提示），归类口径见 memory-viz.ts 的 laneOf
-export const LANE_TEXT: Record<Lane, { label: string; hint: string; empty: string }> = {
-  proposed: { label: t("待确认"), hint: t("确认后生效"), empty: t("没有待确认的记忆") },
-  held: { label: t("被隔离"), hint: t("写着生效，却没进提示"), empty: t("没有被隔离的记忆") },
-  active: { label: t("生效"), hint: t("进每个新对话的提示"), empty: t("还没有生效的记忆") },
-  retired: { label: t("已退场"), hint: t("失效、被替代、驳回"), empty: t("没有退场的记忆") },
+export const LANE_TEXT: Record<Lane, { label: string; empty: string }> = {
+  proposed: { label: t("待确认"), empty: t("暂无待确认的记忆") },
+  held: { label: t("已隔离"), empty: t("暂无已隔离的记忆") },
+  active: { label: t("生效"), empty: t("暂无生效的记忆") },
+  retired: { label: t("已退场"), empty: t("暂无已退场的记忆") },
 };
 export const GLYPH_TEXT: Record<Glyph, string> = {
   proposed: t("待确认"),
-  held: t("被隔离"),
+  held: t("已隔离"),
   active: t("生效中"),
   stale: t("已失效"),
   superseded: t("已被替代"),
@@ -50,18 +50,18 @@ const ISSUE_TEXT: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^missing-why$/, () => t("缺「Why:」")],
   [/^missing-how-to-apply$/, () => t("缺「How to apply:」")],
   [/^expired$/, () => t("已过期")],
-  [/^missing-anchor:(.+)$/, (m) => t("挂靠的文件不在了：{path}", { path: m[1] })],
-  [/^invalid-anchor:(.+)$/, (m) => t("挂靠路径不合法：{path}", { path: m[1] })],
-  [/^active-topic-conflict:(.+)$/, (m) => t("同一主题有多条生效：{ids}", { ids: m[1] })],
+  [/^missing-anchor:(.+)$/, (m) => t("挂靠文件不存在：{path}", { path: m[1] })],
+  [/^invalid-anchor:(.+)$/, (m) => t("挂靠路径无效：{path}", { path: m[1] })],
+  [/^active-topic-conflict:(.+)$/, (m) => t("同一主题存在多条生效记忆：{ids}", { ids: m[1] })],
   [/^sensitive-content$/, () => t("疑似含密钥（正文已隐藏）")],
   [/^missing-evidence$/, () => t("缺证据")],
   [/^missing-verification-time$/, () => t("缺验证时间")],
-  [/^active-but-inferred$/, () => t("只是推测却标了生效")],
+  [/^active-but-inferred$/, () => t("仅为推测，却标记为生效")],
   [/^legacy-schema$/, () => t("旧格式")],
   [/^missing-topic$/, () => t("缺主题")],
   [/^missing-description$/, () => t("缺说明")],
-  [/^injection-pattern$/, () => t("疑似提示注入：模型那边只看得到标题，全文只有你能看")],
-  [/^external-session$/, () => t("写它的会话读过外部内容（网页、搜索、浏览器），你确认后才生效")],
+  [/^injection-pattern$/, () => t("疑似提示注入：模型仅可见标题，全文仅你可见")],
+  [/^external-session$/, () => t("写入该记忆的会话读取过网页等外部内容，需你确认后生效")],
 ];
 export function issueText(issue: string): string {
   for (const [re, say] of ISSUE_TEXT) {
@@ -81,18 +81,18 @@ export function fmtDate(iso?: string): string {
 
 export const originText = (m: MemoryMeta): string =>
   m.origin === "user"
-    ? t("你写的")
+    ? t("由你写入")
     : m.origin === "model"
-      ? m.attended === false ? t("模型写的（没人在场）") : t("模型写的")
+      ? m.attended === false ? t("由模型写入（无人值守）") : t("由模型写入")
       : m.origin === "dream"
-        ? m.status === "active" ? t("整理时依你的原话生效") : m.declaredStatus === "stale" ? t("整理时退场") : t("整理时改过")
+        ? m.status === "active" ? t("整理时依据你的原话生效") : m.declaredStatus === "stale" ? t("整理时退场") : t("整理时已修改")
         : "";
 
 // 离线整理的复核意见：只在「这一版看过」时算数（reviewedAt ≥ updated）
 export type ReviewVerdict = NonNullable<MemoryMeta["reviewVerdict"]>;
 export const REVIEW_TEXT: Record<ReviewVerdict, string> = {
   supported: t("对照原对话：成立"),
-  unclear: t("对照原对话：说不清"),
+  unclear: t("对照原对话：无法判断"),
   contradicted: t("对照原对话：不成立"),
 };
 export function reviewOf(m: MemoryMeta): { verdict: ReviewVerdict; note: string; at: string } | null {
@@ -104,12 +104,12 @@ export const confirmable = (m: MemoryMeta): boolean => m.declaredStatus === "pro
 
 // 复核意见里服务端附的固定说明（memory-dream.ts，英文）→ 人话；模型写的那句理由原样留着（提示词要它用你说话的语言）
 const WHY_NOT: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
-  [/^quote not found in what the user typed$/, () => t("原对话里找不到你说过这句话")],
-  [/^no quote$/, () => t("没摘出你的原话")],
-  [/^this workspace's prompt budget is full$/, () => t("这个项目进提示的记忆已满")],
+  [/^quote not found in what the user typed$/, () => t("原对话中未找到引用的原话")],
+  [/^no quote$/, () => t("未摘录你的原话")],
+  [/^this workspace's prompt budget is full$/, () => t("此项目加入提示的记忆已达上限")],
   [/^another active note covers topic \S+ \((.+)\)$/, (m) => t("同一主题已有生效的「{ids}」", { ids: m[1] })],
-  [/^session \S+ was not among the conversations shown$/, () => t("引的不是这条记忆的原对话")],
-  [/^only preferences and working rules take effect on your words$/, () => t("凭原话直接生效的只有偏好与做法，项目和环境的事实留给你确认")],
+  [/^session \S+ was not among the conversations shown$/, () => t("引用的对话不是此记忆的原对话")],
+  [/^only preferences and working rules take effect on your words$/, () => t("仅偏好与做法可依据原话直接生效，项目与环境相关的事实需由你确认")],
 ];
 const whyNot = (s: string): string => {
   for (const [re, say] of WHY_NOT) {
@@ -120,18 +120,18 @@ const whyNot = (s: string): string => {
 };
 export function reviewNoteText(note: string): string {
   let m = note.match(/^(.*) \(left as is: confirmed by the user — the dream only comments on it\)$/s);
-  if (m) return t("{reason}（你确认过的，整理只提意见、不改它）", { reason: m[1] });
+  if (m) return t("{reason}（已由你确认，整理仅提供意见，不作修改）", { reason: m[1] });
   m = note.match(/^(.*) \(left in place: its source conversation is only a guess\)$/s);
-  if (m) return t("{reason}（没退掉它：这条的原对话是按写入时间猜的，不算数）", { reason: m[1] });
+  if (m) return t("{reason}（未退场：原对话仅按写入时间推测，不作为依据）", { reason: m[1] });
   m = note.match(/^(.*) \(not promoted: (.+)\)$/s);
-  if (m) return t("{reason}（没让它生效：{why}）", { reason: m[1], why: whyNot(m[2]) });
+  if (m) return t("{reason}（未生效：{why}）", { reason: m[1], why: whyNot(m[2]) });
   m = note.match(/^(.*) \(absorbed ([a-z0-9-, ]+)\)$/s);
-  if (m) return t("{reason}（把 {ids} 并了进来）", { reason: m[1], ids: m[2] });
+  if (m) return t("{reason}（已合并 {ids}）", { reason: m[1], ids: m[2] });
   m = note.match(/^merged into ([a-z0-9-]+): (.*)$/s);
-  if (m) return t("并进了「{id}」：{reason}", { id: m[1], reason: m[2] });
+  if (m) return t("已合并到「{id}」：{reason}", { id: m[1], reason: m[2] });
   m = note.match(/^seen in (\d+) sessions(?: \(not promoted: (.+)\))?$/);
-  if (m) return m[2] ? t("在 {n} 个对话里都出现过（没让它生效：{why}）", { n: m[1], why: whyNot(m[2]) }) : t("在 {n} 个对话里都出现过", { n: m[1] });
-  if (note === "the dream gave no decision for this note") return t("整理时模型没给这条结论");
+  if (m) return m[2] ? t("已在 {n} 个对话中出现（未生效：{why}）", { n: m[1], why: whyNot(m[2]) }) : t("已在 {n} 个对话中出现", { n: m[1] });
+  if (note === "the dream gave no decision for this note") return t("整理时模型未对此记忆给出结论");
   return note;
 }
 
@@ -180,13 +180,13 @@ export const groupOf = (m: MemoryMeta): MemoryGroup =>
 
 // 服务端的校验原文是英文：常见的几条说成人话，认不出的原样给
 const PROBLEM_TEXT: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
-  [/must include a Why: section/, () => t("要有一段「Why:」——为什么是这样")],
-  [/must include a How to apply: section/, () => t("要有一段「How to apply:」——以后遇到时怎么做")],
-  [/cannot already be expired/, () => t("已经过了到期时间——去掉或改掉到期时间")],
-  [/anchor does not exist: (.+)$/, (m) => t("它挂靠的文件已经不在了：{path}", { path: m[1] })],
-  [/credential or private key/, () => t("内容里疑似有密钥——只记在哪、别记值")],
-  [/needs a one-sentence description/, () => t("要有一句话的说明")],
-  [/needs a title/, () => t("要有标题")],
+  [/must include a Why: section/, () => t("需包含「Why:」段落，说明原因")],
+  [/must include a How to apply: section/, () => t("需包含「How to apply:」段落，说明今后的做法")],
+  [/cannot already be expired/, () => t("已过期，请移除或修改到期时间")],
+  [/anchor does not exist: (.+)$/, (m) => t("挂靠文件已不存在：{path}", { path: m[1] })],
+  [/credential or private key/, () => t("内容中疑似包含密钥，请仅记录存放位置，不要记录密钥值")],
+  [/needs a one-sentence description/, () => t("需填写一句话说明")],
+  [/needs a title/, () => t("需填写标题")],
   [/needs content/, () => t("正文不能为空")],
 ];
 export function explain(error: string): string[] {

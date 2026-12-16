@@ -56,7 +56,7 @@
         {#if a.current}<span class="cur-on">{t('当前')}</span>
         {:else}
           <span class="hov"><DButton size="sm" variant="ghost" disabled={!!acc.switching} onclick={() => acc.dropAcct(a)}>{t('移除')}</DButton></span>
-          <DButton size="sm" variant="secondary" disabled={!!acc.switching} onclick={() => acc.doSwitch(a)}>{acc.switching === a.key ? t('切换中…') : t('切换')}</DButton>
+          <DButton size="sm" variant="secondary" disabled={!!acc.switching} onclick={() => acc.doSwitch(a)}>{acc.switching === a.key ? t('正在切换…') : t('切换')}</DButton>
         {/if}
       </span>
     </div>
@@ -91,7 +91,7 @@
         </div>
         {#if P.nameForm}
           <form class="drow nform" use:nameField onsubmit={P.saveName}>
-            <span class="txt"><span class="t">{t('名字')}</span>{#if P.nameForm.err}<span class="s bad">{P.nameForm.err}</span>{/if}</span>
+            <span class="txt"><span class="t">{t('名称')}</span>{#if P.nameForm.err}<span class="s bad">{P.nameForm.err}</span>{/if}</span>
             <span class="trl">
               <DField bind:value={P.nameForm.value} placeholder={me.user || 'Admin'} width="200px" />
               <DButton size="sm" variant="ghost" onclick={P.cancelName}>{t('取消')}</DButton>
@@ -99,7 +99,7 @@
             </span>
           </form>
         {:else}
-          <DRow title={t('名字')} onclick={P.editName}>
+          <DRow title={t('名称')} onclick={P.editName}>
             {#snippet trailing()}<span class="qv">{name}</span>{/snippet}
           </DRow>
         {/if}
@@ -110,7 +110,7 @@
               {#if acc.pwForm.err}<p class="err">{acc.pwForm.err}</p>{/if}
               <DField bind:value={acc.pwForm.old} placeholder={t('原密码')} type="password" width="100%" />
               <DField bind:value={acc.pwForm.next} placeholder={t('新密码（至少 8 位）')} type="password" width="100%" />
-              <DField bind:value={acc.pwForm.again} placeholder={t('再输一次新密码')} type="password" width="100%" />
+              <DField bind:value={acc.pwForm.again} placeholder={t('确认新密码')} type="password" width="100%" />
               <div class="lacts">
                 <span class="sp"></span>
                 <DButton variant="ghost" onclick={() => { acc.pwForm = null; }}>{t('取消')}</DButton>
@@ -118,7 +118,7 @@
               </div>
             </form>
           {:else}
-            <DRow title={t('修改密码')} sub={acc.pwOk ? t('已修改，其他设备需用新密码重新登录') : ''} onclick={() => { acc.pwOk = false; acc.pwForm = { old: '', next: '', again: '', busy: false, err: '' }; }} />
+            <DRow title={t('修改密码')} sub={acc.pwOk ? t('已修改，其他设备需使用新密码重新登录') : ''} onclick={() => { acc.pwOk = false; acc.pwForm = { old: '', next: '', again: '', busy: false, err: '' }; }} />
           {/if}
         {/if}
       </DGroup>
@@ -165,10 +165,10 @@
   <div class="hero">
     {@render ava('xl')}
     <h2>{acc.mode === 'qr' ? t('扫码登录') : acc.mode === 'register' ? t('注册新账号') : acc.mode === 'token' ? t('管理员令牌') : t('登录 The Bridge')}</h2>
-    {#if acc.mode === 'qr'}<p>{t('打开手机上的 The Bridge，在设置 › 账户点「扫一扫」')}</p>{/if}
+    {#if acc.mode === 'qr'}<p>{t('在手机上打开 The Bridge，然后在「设置 › 账户」中点击「扫一扫」。')}</p>{/if}
   </div>
   {#if acc.mode === 'login' && acc.accts.length}
-    <DGroup label={t('这台设备上的账号')} foot={acc.acctErr}>{@render acctRows()}</DGroup>
+    <DGroup label={t('此设备上的账号')} foot={acc.acctErr}>{@render acctRows()}</DGroup>
   {/if}
   <div class="lwrap">
     {#if acc.mode === 'qr'}
@@ -199,7 +199,7 @@
       {#if acc.mode === 'login' && extAuth.list.length}
         <div class="extl">
           {#each extAuth.list as p (p.key)}
-            <button class="extb" onclick={() => startExtLogin(p.key)}>{#if p.icon}<img src={p.icon} alt="" />{/if}<span>{t('用 {name} 登录', { name: p.label })}</span></button>
+            <button class="extb" onclick={() => startExtLogin(p.key)}>{#if p.icon}<img src={p.icon} alt="" />{/if}<span>{t('使用 {name} 登录', { name: p.label })}</span></button>
           {/each}
         </div>
       {/if}
@@ -207,7 +207,7 @@
         {#if acc.mode === 'login'}
           <button onclick={() => { acc.mode = 'qr'; acc.lgErr = ''; }}>{t('扫码登录')}</button>
           {#if me.features?.register !== false}<button onclick={() => { acc.mode = 'register'; acc.lgErr = ''; }}>{t('注册新账号')}</button>{/if}
-          <button onclick={() => { acc.mode = 'token'; acc.lgErr = ''; }}>{t('用访问令牌登录')}</button>
+          <button onclick={() => { acc.mode = 'token'; acc.lgErr = ''; }}>{t('使用访问令牌登录')}</button>
         {:else}
           <button onclick={() => { acc.mode = 'login'; acc.lgErr = ''; }}>{t('返回登录')}</button>
         {/if}

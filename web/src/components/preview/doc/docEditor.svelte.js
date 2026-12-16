@@ -51,7 +51,7 @@ export function createDocEditor(P) {
 
   function openRelHref(href) {
     const [p, h] = P.splitHref(href);
-    if (!p) { if (h && !editor?.scrollToHeading(h)) P.showToast(t('找不到标题「{name}」', { name: h })); return; }   // [x](#标题)：本文内跳
+    if (!p) { if (h && !editor?.scrollToHeading(h)) P.showToast(t('未找到标题「{name}」', { name: h })); return; }   // [x](#标题)：本文内跳
     if (/^(https?:|mailto:|tel:)/i.test(p)) { openExt(p); return; }
     if (MD_EXT_RE.test(p)) { P.openRelNote(p, h); return; }
     P.openRelFile(p);
@@ -82,7 +82,7 @@ export function createDocEditor(P) {
         onSave: () => P.save(),
         onNavigate: (name, head) => {
           if (name) P.resolveWiki(name, head);
-          else if (head && !editor?.scrollToHeading(head)) P.showToast(t('找不到标题「{name}」', { name: head }));
+          else if (head && !editor?.scrollToHeading(head)) P.showToast(t('未找到标题「{name}」', { name: head }));
         },
         openLink: (url) => openExt(url),
         openRel: openRelHref,
@@ -159,7 +159,7 @@ export function createDocEditor(P) {
     // 额外授权位置（桌面壳 loc-*）存不了附件（saveAttachment 必然抛错）：当场说清楚，别先切到编辑态再报失败
     const st = P.cur.saveTarget;
     if (st?.origin === 'cloud' && nativeLocLocalOnly(st.nativeLocation)) {
-      P.showToast(t('插入失败：{reason}', { reason: t('这个位置暂不支持插入附件') }));
+      P.showToast(t('插入失败：{reason}', { reason: t('此位置暂不支持插入附件') }));
       return;
     }
     P.setMdMode('live');

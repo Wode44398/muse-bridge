@@ -29,7 +29,7 @@
   setContext('ios27', { get dark() { return dark; }, ink: true });
 
   const NAME = { all: () => t('全部'), cmd: () => t('命令'), ses: () => t('会话'), file: () => t('文件'), set: () => t('设置'), help: () => t('手册') };
-  const PH = { all: () => t('搜索，或直接输入一句话'), cmd: () => t('搜索命令'), ses: () => t('搜索会话的标题与内容'), file: () => t('搜索工作空间里的文件'), set: () => t('搜索设置项'), help: () => t('搜索手册') };
+  const PH = { all: () => t('搜索或输入请求'), cmd: () => t('搜索命令'), ses: () => t('搜索会话的标题与内容'), file: () => t('搜索工作空间中的文件'), set: () => t('搜索设置项'), help: () => t('搜索手册') };
   const LEGEND = SCOPES.filter((s) => s.ch);
   let vw = $state(typeof window !== 'undefined' ? window.innerWidth : 1081), vh = $state(typeof window !== 'undefined' ? window.innerHeight : 704);
   const wide = $derived(!phone && !m.sys && vw >= 920);
@@ -37,7 +37,7 @@
   const placeholder = $derived(m.flow ? m.param.label + (m.param.hint ? ' · ' + m.param.hint : '') : PH[m.scope]());
   const layout = $derived.by(() => { let i = 0; return m.view.groups.map((g) => ({ ...g, rows: g.items.map((it) => ({ it, i: i++ })) })); });
   const primary = $derived(m.actions[0]);
-  const tabHint = $derived(m.cur?.kind === 'ask' || (m.cur?.kind === 'nl' && primary?.id === 'ask') ? (m.askAgents.length > 1 ? t('换 agent') : '') : m.actions.length > 1 && wide ? tc('palette', '动作') : '');
+  const tabHint = $derived(m.cur?.kind === 'ask' || (m.cur?.kind === 'nl' && primary?.id === 'ask') ? (m.askAgents.length > 1 ? t('切换 agent') : '') : m.actions.length > 1 && wide ? tc('palette', '操作') : '');
   const scopeCh = $derived(SCOPES.find((s) => s.id === m.scope)?.ch || '');
 
   // 版面的几个数（4 的倍数）：顶边 13%，输入条 60，块距 10，结果高度跟窗口走
@@ -404,7 +404,7 @@
                     <div class="ctxc">
                       <Pi name={g.ctx.kind === 'text' ? 'quote' : 'link'} size={16} />
                       <span class="ctxt" class:mono={g.ctx.kind !== 'text'}>{g.ctx.kind === 'text' ? g.ctx.text : g.ctx.url}</span>
-                      <button type="button" class="ctxx" tabindex="-1" aria-label={t('不带入')} onclick={(e) => { e.stopPropagation(); mutate(() => { m.ctx = null; m.hi = 0; }); }}><Pi name="x" size={13} /></button>
+                      <button type="button" class="ctxx" tabindex="-1" aria-label={t('移除')} onclick={(e) => { e.stopPropagation(); mutate(() => { m.ctx = null; m.hi = 0; }); }}><Pi name="x" size={13} /></button>
                     </div>
                   {/if}
                   {#each g.rows as { it, i } (it.key)}

@@ -117,12 +117,12 @@
   // 过关返回 true；不过关时有请求号的回 409 / 429（back / open 是单向消息，直接丢）
   function frontGate(m) {
     if (!foreground()) {
-      if (m.id != null) reply(m.id, null, t('页面不在前台'), null, { status: 409 });
+      if (m.id != null) reply(m.id, null, t('页面未处于前台'), null, { status: 409 });
       return false;
     }
     if (m.type === 'nav' || m.type === 'composer') {
       const now = Date.now();
-      if (now - navAt < NAV_GAP) { reply(m.id, null, t('请求太频繁，稍后再试'), null, { status: 429 }); return false; }
+      if (now - navAt < NAV_GAP) { reply(m.id, null, t('请求过于频繁，请稍后重试'), null, { status: 429 }); return false; }
       navAt = now;
     }
     return true;
@@ -195,7 +195,7 @@
   // 每个框带一个 signal：页面换代（刷新 / 跳页）或宿主卸载时 abort，框按取消收掉（lib/grantDialog、filePicker、sessionPicker
   // 的 { signal }，确认框见 confirmBox）——不然孤儿框留在屏幕上，答完了结果没人收，新页面的请求还得等它关掉才不回 409。
   async function modalOp(m, g, fn) {
-    if (modal) return reply(m.id, null, t('上一个选择框、授权框或确认框还没关'), null, { status: 409 });
+    if (modal) return reply(m.id, null, t('另一个选择框、授权框或确认框尚未关闭'), null, { status: 409 });
     const mine = { ac: new AbortController() };
     modal = mine;
     try { await fn(mine.ac.signal); }
@@ -227,7 +227,7 @@
     const ok = await ensureGrant('page.files', signal);
     if (ok === null) {
       // 页面已经换代 / 宿主卸载了就不提示：发起的那个页面已经不在了
-      if (live(g)) showToast(t('插件「{name}」没有声明文件权限，选不了文件', { name: shownName() }), 'err');
+      if (live(g)) showToast(t('插件「{name}」未声明文件权限，无法选择文件', { name: shownName() }), 'err');
       return replyIf(g, m.id, null);
     }
     if (!ok || !live(g)) return replyIf(g, m.id, null);
@@ -241,7 +241,7 @@
       replyIf(g, m.id, Array.isArray(r?.files) && r.files.length ? r.files : null);
     } catch (e) {
       // 文件不合格、授权刚被撤：告诉人一声，页面那头按取消收场
-      if (live(g)) showToast(t('选中的文件没能交给插件：{msg}', { msg: errText(e) }), 'err');
+      if (live(g)) showToast(t('向插件传递所选文件失败：{msg}', { msg: errText(e) }), 'err');
       replyIf(g, m.id, null);
     }
   }
@@ -278,10 +278,10 @@
   async function chatSub(m, g) {
     const sub = String(m.sub ?? '');
     const sid = String(m.session ?? '');
-    if (!SUB_RE.test(sub) || !SID_RE.test(sid)) return reply(m.id, null, t('请求不合法'), null, { status: 400 });
+    if (!SUB_RE.test(sub) || !SID_RE.test(sid)) return reply(m.id, null, t('请求无效'), null, { status: 400 });
     const old = subs.get(sub);
     if (old) { subs.delete(sub); old.abort(); }
-    if (subs.size >= SUB_MAX) return reply(m.id, null, t('同一个页面最多同时订阅 {n} 个对话', { n: SUB_MAX }), null, { status: 429 });
+    if (subs.size >= SUB_MAX) return reply(m.id, null, t('单个页面最多同时订阅 {n} 个对话', { n: SUB_MAX }), null, { status: 429 });
     const ac = new AbortController();
     subs.set(sub, ac);
     // SDK 又来订阅这个会话：断线时留着的「正看着」兜底计时从头算（重连失败也还在重试，空档没完）
@@ -379,14 +379,14 @@
     const rel = cleanPath(m.path);
     const method = String(m.method || 'GET').toUpperCase();
     const target = rel == null ? null : pluginUrl(rel);
-    if (!target || !METHODS.has(method)) return reply(m.id, null, t('请求不合法'), null, { status: 400 });
+    if (!target || !METHODS.has(method)) return reply(m.id, null, t('请求无效'), null, { status: 400 });
     // 按解码后的路由判：'_bridge/chat/%65vents' 到了会解码的反代后面也是事件流
     const { route } = target;
     // 事件流经这里会被 arrayBuffer() 攒着不回、连接一直挂着：订阅只走 chat.sub
-    if (route === '_bridge/chat/events') return reply(m.id, null, t('对话事件请用 bridge.chat.on 订阅'), null, { status: 400 });
+    if (route === '_bridge/chat/events') return reply(m.id, null, t('请使用 bridge.chat.on 订阅对话事件'), null, { status: 400 });
     const body = m.body;
     const max = route === '_bridge/files/write' ? MAX_FILE_WRITE : MAX_BODY;
-    if (body && (body.byteLength || body.size || body.length || 0) > max) return reply(m.id, null, t('请求体太大'), null, { status: 413 });
+    if (body && (body.byteLength || body.size || body.length || 0) > max) return reply(m.id, null, t('请求体过大'), null, { status: 413 });
     const headers = {};
     for (const [k, val] of Object.entries(m.headers || {})) if (PASS_HEADERS.test(k) && !HELD_HEADERS.test(k)) headers[k] = String(val);
     try {
@@ -407,7 +407,7 @@
   async function doDownload(m, g) {
     const rel = cleanPath(m.path);
     const target = rel == null ? null : pluginUrl(rel);
-    if (!target) return reply(m.id, null, t('请求不合法'), null, { status: 400 });
+    if (!target) return reply(m.id, null, t('请求无效'), null, { status: 400 });
     const name = String(m.name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || 'download';
     try {
       if (startDownload({ url: target.url, name })) return replyIf(g, m.id, { ok: true, native: true });
@@ -537,7 +537,7 @@
 
 <div class="pf" class:panel={mode === 'panel'} style:height={mode === 'embed' ? Math.max(minHeight, height) + 'px' : null}>
   {#if failed}
-    <p class="pf-err">{t('插件页面没加载出来')}</p>
+    <p class="pf-err">{t('插件页面加载失败')}</p>
   {/if}
   <!-- 不给 allow-same-origin：页面是不透明源 -->
   <iframe

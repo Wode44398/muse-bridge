@@ -50,6 +50,7 @@
   import { createSideApps } from '../lib/claudePage/sideApps.svelte.js';
   import { createSidePull } from '../lib/claudePage/sidePull.svelte.js';
   import { sameDir } from '../lib/pluginUi/workspace.svelte.js';
+  import { createFollower } from '../lib/claudePage/follow.js';
 
   // 页面上下文：外壳与各区段工厂、子组件经它互相取用（getter / setter 直通各自的局部状态，响应式不丢）。
   // 各区段工厂按原来在本文件里的位置依次调用——$effect 的创建顺序因此与拆分前一致。
@@ -59,6 +60,7 @@
     get quoteLabel() { return quoteLabel; },
     get sessionDrop() { return sessionDrop; },
     get scrollEl() { return scrollEl; }, set scrollEl(v) { scrollEl = v; },
+    get slackEl() { return slackEl; }, set slackEl(v) { slackEl = v; },
     get composerWrapEl() { return composerWrapEl; }, set composerWrapEl(v) { composerWrapEl = v; },
     get composerInnerEl() { return composerInnerEl; }, set composerInnerEl(v) { composerInnerEl = v; },
     get wide() { return wide; },
@@ -98,8 +100,8 @@
   // 同一块正文列也接【侧栏拖过来的会话】（手指长按拿起，见 sessHoldDown）＝引用那段对话（lib/chatQuote.js）。
   // 会话可以是任何一家的：工作组块里别家的行拿起来也是一条会话载荷（chatRefOf 认四家与各页旧的自家类型）。
   // 一个节点只挂得下一个落点，所以两种载荷在这里合成一个：按载荷类型分派 label/accept/drop。
-  const fileDrop = agentDropZone('claude', { label: tc('claude', '挂进这个对话'), disabled: IS_CSNAP });
-  const quoteLabel = () => (session.id ? tc('claude', '引用到这个对话') : tc('claude', '引用到新对话'));
+  const fileDrop = agentDropZone('claude', { label: tc('claude', '添加到此对话'), disabled: IS_CSNAP });
+  const quoteLabel = () => (session.id ? tc('claude', '引用到此对话') : tc('claude', '引用到新对话'));
   const claudeDrop = {
     ...fileDrop,
     label: (p) => (chatRefOf(p)
@@ -143,8 +145,8 @@
     return {
       ...agentDropZone('claude', { key: 'chat:claude:' + s.id, disabled: IS_CSNAP }),
       label: (p) => (chatRefOf(p)
-        ? (tt ? t('引用到「{title}」', { title: tr(tt) }) : tc('claude', '引用到这个对话'))
-        : (tt ? t('发给「{title}」', { title: tr(tt) }) : tc('claude', '发给「这个对话」'))),
+        ? (tt ? t('引用到「{title}」', { title: tr(tt) }) : tc('claude', '引用到此对话'))
+        : (tt ? t('发送到「{title}」', { title: tr(tt) }) : tc('claude', '发送到此对话'))),
       accept: (p) => (chatRefOf(p) ? canQuoteRef(chatRefOf(p), s.id) : p?.type === WS_FILE && !!p.materials),
       drop: async (p) => {
         if (s.id !== session.id) { closeDrawer(); session.projectId = s.projectId || null; await openSession(s.id); }
@@ -155,6 +157,7 @@
   };
 
   let scrollEl = $state();
+  let slackEl = $state();           // 对话列后面的余量垫片（跟底时吸收底部变矮，见 lib/claudePage/follow.js）
   let composerWrapEl = $state();
   let composerInnerEl = $state();   // 输入卡片本体（.composer-inner），量卡片上沿用
 
@@ -173,7 +176,6 @@
     // 用户已经往上滚开就绝不动视口；手指按着时滚动归手指（同跟底循环的规矩）
     if (!scrollEl || !untrack(() => atBottom) || touching) return;
     toBottom();
-    lastTop = scrollEl.scrollTop;   // 同步基准：免得 onScroll / stepFollow 把这次程序滚动当成用户在挪
   }
   // 当场跟一次，下一帧再补一次。当场：观察器的回调在这一帧画出来之前跑，输入区上方的横条按高度一帧帧长出来时，
   // 正文和它是同一帧一起让的；等下一帧再跟，正文会一路落后一帧（慢放看得出一顿一顿）。补一次：这一帧里晚到的排版。
@@ -196,6 +198,7 @@
     const ro = new ResizeObserver(() => {
       const h = th.offsetHeight, grew = lastThreadH >= 0 && h > lastThreadH;
       lastThreadH = h;
+      follower.settle();   // 正在写的那一段之上变高变矮、底下变矮：绘制之前当场补回，看得见的内容不跳
       if (grew && performance.now() - threadActAt > 700) followBottom();   // 人不在底部 / 手指按着时它自己不动
     });
     ro.observe(th);
@@ -388,48 +391,37 @@
     if (!scrollEl.clientHeight) { pendingBottom = true; return; }   // 还在 display:none 里
     scrollEl.scrollTop = scrollEl.scrollHeight;
     pendingBottom = false;
+    follower.sync();   // 位置是这里直接定的：跟底从这里静止起步，锚点重新取
   }
   // —— 流式增长时平滑跟底 ——
-  // 正文是逐字淡入的（lib/claudeFade.js），视口却每批「咔」地跳一行很出戏：内容增长（不是新消息）时
-  // 改成每帧把视口往底部缓动（τ≈90ms，一行高的增长约 0.2s 滑到位；落差特别大直接到底）。
+  // 怎么跟（锚定补偿、底部余量、带速度的弹簧）在 lib/claudePage/follow.js；这里只管「什么时候跟、什么时候放手」。
   // 用户一往上滚（scrollTop 变小、且不是内容变短被夹的）立刻放手；跟底途中自己造成的滚动事件
   // 不重算 atBottom——大段内容一次到达时落差可能瞬间超过 120px，重算会把跟底误判成「用户离开了底部」。
-  // 手机「上滑被吸回底部」的两个根因（11-18）：① 这个循环每帧改写 lastTop，手指上拖的位移先被 rAF
-  // 读到、拽回一截、再记成「上一位置」，onScroll 永远看不出用户在往上滚，atBottom 一直为真、每帧和手指
-  // 抢；② 高 DPR 下 scrollTop 是小数、scrollHeight 取整，最大位置可能永远差 1px 以上够不到底，
-  // += 被夹住毫无进展，循环在会话早已结束后仍空转——于是「有时候」一上滑就被吸住。
-  // 对策：手指按着时不跟底；每帧先查有没有被别人往上挪过（有就放手）；写了没进展就停。
-  let followRaf = 0, followT = 0, lastTop = 0, touching = false;
+  // 手机「上滑被吸回底部」的两个根因：① 跟底循环每帧改写「上一位置」，手指上拖的位移先被 rAF
+  // 读到、拽回一截、再记成「上一位置」，onScroll 永远看不出用户在往上滚；② 高 DPR 下 scrollTop 是小数、
+  // scrollHeight 取整，最大位置可能永远差 1px 够不到底，循环空转。对策：手指按着时不跟底；每帧先查有没有被
+  // 别人往上挪过（有就放手）；到了目标就停。
+  let touching = false;
   const calmScroll = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function stopFollow() { if (followRaf) { cancelAnimationFrame(followRaf); followRaf = 0; } }
-  function followBottom() {
-    if (followRaf || !scrollEl || touching) return;
-    followT = performance.now();
-    lastTop = scrollEl.scrollTop;
-    followRaf = requestAnimationFrame(stepFollow);
-  }
-  function stepFollow(now) {
-    followRaf = 0;
-    const el = scrollEl;
-    if (!el || !atBottom || touching || !el.clientHeight) return;
-    const top = el.scrollTop;
-    const gap = el.scrollHeight - el.clientHeight - top;
-    if (top < lastTop - 0.5 && gap > 2) { atBottom = false; lastTop = top; return; }   // 用户（滚轮/拖条/惯性）往上挪了
-    if (gap <= 1) return;
-    const dt = Math.min(64, Math.max(1, now - followT));
-    followT = now;
-    let d = gap > 1600 || calmScroll() ? gap : gap * (1 - Math.exp(-dt / 90));
-    if (d < 1) d = Math.min(gap, 1);
-    el.scrollTop = top + d;
-    lastTop = el.scrollTop;
-    if (lastTop <= top + 0.1) return;                   // 被夹住没进展 = 已经是能到的最底，别空转
-    followRaf = requestAnimationFrame(stepFollow);
-  }
-  // 手指按住期间滚动归手指：停掉跟底，松手后若仍在底部再接着跟（惯性上甩由 onScroll / stepFollow 识别放手）。
+  const follower = createFollower({
+    el: () => scrollEl,
+    thread: () => scrollEl?.querySelector('.thread'),
+    slack: () => slackEl,
+    can: () => atBottom && !touching,
+    release: () => { atBottom = false; },
+    reduced: calmScroll,
+    actAt: () => threadActAt,
+  });
+  // 跟底期间关掉浏览器原生的滚动锚定：它拿视口顶上第一个元素当锚，和 follow.js 的补偿叠加会补两遍；
+  // 不跟底（人在上面读）时交还给它。
+  $effect(() => { const el = scrollEl; if (el) el.style.overflowAnchor = atBottom ? 'none' : ''; });
+  function stopFollow() { follower.stop(); }
+  function followBottom() { if (scrollEl && !touching) follower.kick(); }
+  // 手指按住期间滚动归手指：停掉跟底，松手后若仍在底部再接着跟（惯性上甩由 onScroll / 跟底循环识别放手）。
   function onTouchStart() { touching = true; stopFollow(); }
   function onTouchEnd() {
     touching = false;
-    if (scrollEl) lastTop = scrollEl.scrollTop;
+    if (scrollEl) follower.lastTop = scrollEl.scrollTop;
     if (atBottom) followBottom();
   }
   // 电脑滚轮（11-20「往上滚都滚不动、底部像磁铁」）：Chromium 平滑滚动的起步与收尾每帧只挪一两像素，
@@ -441,17 +433,18 @@
     if (e.deltaY >= 0 || !scrollEl || scrollEl.scrollTop <= 0) return;
     atBottom = false;
     stopFollow();
-    lastTop = scrollEl.scrollTop;
+    follower.lastTop = scrollEl.scrollTop;
   }
   function onScroll() {
     if (!scrollEl) return;
     const top = scrollEl.scrollTop, gap = scrollEl.scrollHeight - scrollEl.clientHeight - top;
+    const lastTop = follower.lastTop;
     if (top < lastTop - 0.5 && gap > 2) {               // 用户往上滚：立刻放手
       atBottom = false;
       stopFollow();
     } else if (gap <= 2) atBottom = true;               // 真到底了（含新消息落底、内容变短被夹到底）
-    else if (top > lastTop + 0.5 && !followRaf && gap < 120) atBottom = true;   // 用户往下滚回底部附近
-    lastTop = top;
+    else if (top > lastTop + 0.5 && !follower.running && gap < 120) atBottom = true;   // 用户往下滚回底部附近
+    follower.lastTop = top;
   }
   $effect(() => {
     const arr = chat.messages;
@@ -464,7 +457,7 @@
     const newMsg = n > lastCount || swapped; lastCount = n;
     // 新消息落地那一帧布局还可能再动一下（Thread 给上一轮加 skip、图片/字体补量）；
     // 只滚一次会按半成品高度落底。补第二帧，与下面「露出后补两帧」同理。
-    if (scrollEl && newMsg) requestAnimationFrame(() => { toBottom(); requestAnimationFrame(toBottom); });
+    if (scrollEl && newMsg) { follower.sync(true); requestAnimationFrame(() => { toBottom(); requestAnimationFrame(toBottom); }); }
     else if (scrollEl && atBottom) followBottom();     // 同一条消息在长：缓动跟底
   });
   // 分页露出（首次进 claude / 转场揭幕）→ 把隐藏期欠下的那脚滚底补上。只补欠账，
@@ -791,7 +784,7 @@
 
 {#if pc.splitOn}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="split-grip" role="separator" aria-orientation="vertical" aria-label={t('拖动调整两格宽度（双击恢复一半一半）')}
+  <div class="split-grip" role="separator" aria-orientation="vertical" aria-label={t('拖动调整窗格宽度（双击均分）')}
     onpointerdown={pc.splitGripDown} ondblclick={pc.splitGripReset}><span></span></div>
   <div class="pane frame" class:focused={pc.paneFocus} style={pc.paneStyle(pc.split.side)}>
     <iframe class="bridge-pane" bind:this={pc.paneFrame} src={pc.paneSrc} title={tc('claude', '分屏：另一个对话')}

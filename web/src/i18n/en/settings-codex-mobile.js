@@ -3,12 +3,11 @@
 export default {
   // —— 号池 ——
   '进程': 'Process',
-  '进程出错': 'Process error',
-  '显示的是上次读到的额度': 'Showing the last known usage limits',
+  '进程异常': 'Process error',
+  '当前显示上次获取的额度': 'Showing the last known usage limits',
   // —— 加号：设备码登录 ——
-  '用 ChatGPT 账号登录': 'Sign in with ChatGPT',
-  '复制验证码': 'Copy code',
-  '点按复制': 'Tap to copy',
+  '使用 ChatGPT 账号登录': 'Sign in with ChatGPT',
+  '复制验证码': 'Copy code',
   '打开验证页': 'Open verification page',
   // —— 实验性质功能 / 沙盒 ——
   '目标开着时，没人看着 Codex 也会按目标接着跑，持续消耗额度。': 'With Goal on, Codex keeps working toward the goal even when no one is watching, using up usage limits.',

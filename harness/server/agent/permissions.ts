@@ -249,7 +249,7 @@ export const IRREVERSIBLE_RULE = "内置·不可恢复操作";
 // P11（ZCode C2）：工具自己要求启动前确认（Workflow）——以前在工具的 run() 里另弹一张卡，现在进统一权限闸
 export const TOOL_CONFIRM_RULE = "内置·启动前确认";
 // P6：本 run 里拒绝过同一个目标，换了工具又来——卡片上这样标
-export const REPEAT_DENIAL_RULE = "刚拒绝过同一目标";
+export const REPEAT_DENIAL_RULE = "本轮已拒绝同一目标";
 
 // ── P6：资源（X17：拒绝与路径规则绑定到资源，不绑定到工具名）─────────────────────
 // 同一个文件在不同调用里写法不同：src/a.ts、./src/a.ts、C:\ws\src\a.ts、/c/ws/src/a.ts、~/x。
@@ -482,7 +482,7 @@ function controlPlaneDecision(toolName: string, args: Record<string, unknown>, v
       reason: `${control[0].label} is a control-plane file (instructions that reach future sessions, the runtime config or session records), so every write needs the user's approval`,
       rule: CONTROL_PLANE_RULE,
       noSession: true,
-      why: `要改控制面文件（${control[0].label}）：写进去的指令会带进之后的会话，或改掉运行配置 / 会话记录`,
+      why: `请求修改控制面文件（${control[0].label}）：写入的指令将带入后续会话，也可能更改运行配置或会话记录`,
     };
   }
   return null;
@@ -494,7 +494,7 @@ function hookSettingsAsk(label: string): Decision {
     reason: `${label} is part of the hooks setup (commands that run on this machine), so every write needs the user's approval`,
     rule: CONTROL_PLANE_RULE,
     noSession: true,
-    why: `要改 hooks 相关文件（${label}）：hooks 配置、hook 脚本或信任记录，改了会影响本机自动执行的命令`,
+    why: `请求修改 hooks 相关文件（${label}）：包括 hooks 配置、hook 脚本或信任记录，修改后将影响本机自动执行的命令`,
   };
 }
 
@@ -535,7 +535,7 @@ function irreversibleTarget(toolName: string, args: Record<string, unknown>, vie
     if (hit) {
       return {
         en: `${hit} is a shell startup file: what goes in it runs in every new shell on this machine`,
-        zh: `改 shell 启动文件（${hit}）：写进去的东西之后每开一个终端都会执行`,
+        zh: `修改 shell 启动文件（${hit}）：写入的内容将在每次打开新终端时执行`,
       };
     }
   }
@@ -602,7 +602,7 @@ export function decide(
       reason: `the user already declined ${repeat} earlier in this run`,
       rule: REPEAT_DENIAL_RULE,
       source: "repeat-denial",
-      why: `这一轮你刚拒绝过「${repeat}」，它换了个办法又要碰它`,
+      why: `本轮已拒绝访问「${repeat}」，agent 正尝试以其他方式访问`,
     };
   }
 
@@ -635,7 +635,7 @@ export function decide(
   }
 
   const askRule = anyMatch(rules.ask, toolName, subject, view);
-  if (askRule) return { effect: "ask", reason: `rule ${askRule} requires approval`, rule: askRule, source: "ask-rule", why: `你设的规则 ${askRule} 要求这类操作先问你` };
+  if (askRule) return { effect: "ask", reason: `rule ${askRule} requires approval`, rule: askRule, source: "ask-rule", why: `规则 ${askRule} 要求此类操作先经你确认` };
   const askPath = pathRuleHit(rules.ask, writes, ctx.root);
   if (askPath) {
     return {
@@ -643,7 +643,7 @@ export function decide(
       reason: `rule ${askPath.rule} requires approval (this command writes ${askPath.target})`,
       rule: askPath.rule,
       source: "ask-path",
-      why: `这条命令要写 ${askPath.target}，你设的规则 ${askPath.rule} 要求先问你`,
+      why: `此命令将写入 ${askPath.target}，规则 ${askPath.rule} 要求先经你确认`,
     };
   }
   // 拆不全的命令说不准写了哪里：有路径规则管着的时候，交给人看
@@ -654,7 +654,7 @@ export function decide(
       reason: `the command could not be fully analyzed, so it may write to paths that rule ${pathRule} covers`,
       rule: pathRule,
       source: "partial-path",
-      why: `这条命令没法完全解析，可能会写到规则 ${pathRule} 管着的路径`,
+      why: `此命令无法完整解析，可能写入规则 ${pathRule} 所管控的路径`,
     };
   }
 
@@ -723,13 +723,13 @@ export function ruleProblems(
 
 export function ruleProblem(rule: string, knownTools: ReadonlySet<string>): string | null {
   const parsed = parseRule(rule);
-  if (!parsed) return `「${rule}」不是「工具名」或「工具名(模式)」的写法`;
-  if (!knownTools.has(parsed.tool.toLowerCase())) return `「${rule}」里的工具 ${parsed.tool} 不存在`;
+  if (!parsed) return `「${rule}」格式无效，应为「工具名」或「工具名(模式)」`;
+  if (!knownTools.has(parsed.tool.toLowerCase())) return `「${rule}」中的工具 ${parsed.tool} 不存在`;
   const p = parsed.pattern;
   if (p === undefined) return null;
-  if (!p || p === "=" || /^\s*:\*$/.test(p)) return `「${rule}」的模式是空的——要管这个工具的每一次调用，直接写 ${parsed.tool}`;
+  if (!p || p === "=" || /^\s*:\*$/.test(p)) return `「${rule}」的模式为空，如需匹配该工具的全部调用，请改为 ${parsed.tool}`;
   // 正例自测：规则必须命中它自己描述的最小例子（前缀本身；glob 把 * ? 换成字母）
   const sample = p.startsWith("=") ? p.slice(1) : p.replace(/:\*$/, "").replace(/[*?]/g, "x");
-  if (!patternMatches(p, sample)) return `「${rule}」连「${sample}」都匹配不上`;
+  if (!patternMatches(p, sample)) return `「${rule}」无法匹配其自身示例「${sample}」`;
   return null;
 }

@@ -27,34 +27,34 @@ function harnessNotice(kind: string | undefined, text: string): string | null {
     const m = /^\[Skill( package| again)?: ([^\]\n]+)\]/.exec(text);
     return m ? tl.skillLoadedText(m[2], m[1] === " package") : t("已载入技能");
   }
-  if (kind === "compaction-summary") return t("更早的对话已压缩成摘要");
+  if (kind === "compaction-summary") return t("较早的对话已压缩为摘要");
   // U9：从这里改写之后给模型的说明——界面上只说一句
-  if (kind === "rewind") return t("对话退回到这里 · 工作区文件没有回退");
+  if (kind === "rewind") return t("对话已回退至此 · 文件未回退");
   // O7：目标续跑——第一轮的说明、之后每一轮的首条
   if (kind === "goal-start") {
     const m = /at most (\d+) rounds/.exec(text);
-    return m ? t("开始目标 · 最多 {n} 轮：没达成就一轮轮接着做", { n: m[1] }) : t("开始目标：没达成就一轮轮接着做");
+    return m ? t("目标已开始 · 最多 {n} 轮 · 未达成时自动继续", { n: m[1] }) : t("目标已开始 · 未达成时自动继续");
   }
   if (kind === "goal-continue") {
     const m = /^\[Goal\] Round (\d+)\/(\d+)/.exec(text);
-    return m ? t("目标 · 第 {x}/{y} 轮", { x: m[1], y: m[2] }) : t("目标 · 接着做");
+    return m ? t("目标 · 第 {x}/{y} 轮", { x: m[1], y: m[2] }) : t("目标 · 自动继续");
   }
   // U10：审阅面板里撤销了这个对话对几个文件的改动
   if (kind === "restore") {
     const m = /changes to (\d+) file/.exec(text);
-    return m ? t("在审阅面板撤销了 {n} 个文件的改动", { n: m[1] }) : t("在审阅面板撤销了文件改动");
+    return m ? t("已在审阅面板撤销 {n} 个文件的改动", { n: m[1] }) : t("已在审阅面板撤销文件改动");
   }
   // C8：带摘要开新会话——新会话开头那条接续摘要
-  if (kind === "handoff-summary") return t("接续自上一个会话（开头是它的摘要）");
+  if (kind === "handoff-summary") return t("接续自上一个会话，开头为其摘要");
   // M13：服务重启 / 进程死掉之后自动续跑
-  if (kind === "resume") return t("服务重启后自动接着做");
-  if (kind === "resume-stopped") return t("连着几次被重启切断，没有再自动续跑——说「继续」接着做");
+  if (kind === "resume") return t("服务重启后已自动继续");
+  if (kind === "resume-stopped") return t("因连续多次重启中断，未自动继续。发送「继续」可恢复执行。");
   // 拉取请求自动修复：bridge 发来的 CI 失败 / 合并冲突 / 新评审意见（server/pr.ts）——一行提示
   if (kind === "ci-event") return ciEventNotice(text);
   // 定时任务（server/routine-runs.ts）：bridge 的定时任务到点自动发起的这一轮——指令是上面那条用户消息，这里一行提示
   if (kind === "routine") {
     const m = /^\[Scheduled task\] "([^"\n]*)"/.exec(text);
-    return m && m[1] && m[1] !== "untitled" ? t("定时任务「{name}」到点自动运行 · 无人值守", { name: m[1] }) : t("定时任务到点自动运行 · 无人值守");
+    return m && m[1] && m[1] !== "untitled" ? t("定时任务「{name}」按计划运行 · 无人值守", { name: m[1] }) : t("定时任务按计划运行 · 无人值守");
   }
   // 后台任务通知（server/job-notify.ts）：后台命令跑完 / 盯着的输出出现了——一行提示
   if (kind === TASK_NOTIFICATION_KIND) return taskNoticeText(text);

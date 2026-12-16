@@ -383,7 +383,6 @@
 .fd-root .fd-pk-acts button:hover { background: var(--fill2); }
 .fd-root .fd-pk-acts button.pri { background: var(--accent); color: var(--on-accent); }
 .fd-root .fd-pk-acts button.pri:hover { opacity: .88; }
-.fd-root .fd-pk-empty { margin: auto 0; text-align: center; font-size: 12.5px; color: var(--tx3); }
 
 /* ───────── 菜单（内容；底是 ios27/MorphMenu 的实时玻璃）───────── */
 .fd-root .mm.fd-mm .mm-barrier { background: none !important; }
@@ -469,7 +468,6 @@ html[lang='en'] .fd-root .fd-ir > span { flex-basis: 112px; }
 .fd-root .fd-ai-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; flex: none; overflow: hidden; background: var(--fill); color: var(--tx); }
 .fd-root .fd-ai-ic img { width: 100%; height: 100%; object-fit: cover; }
 .fd-root .fd-ai-lb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; font-weight: 500; }
-.fd-root .fd-ai-lb small { font-size: 11.5px; font-weight: 400; color: var(--tx2); }
 .fd-root .fd-ai-chev { color: var(--tx3); }
 .fd-root .fd-ai-search { display: flex; align-items: center; gap: 7px; margin: 2px 0 8px; height: 34px; padding: 0 11px; border-radius: 10px; background: var(--fill); color: var(--tx3); }
 .fd-root .fd-ai-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 13px; color: var(--tx); user-select: text; -webkit-user-select: text; }

@@ -237,13 +237,13 @@ export const bridgeCallTool: Tool = {
         // session-family 经 session → tools/registry 又引回本文件：用到时再动态取，免得谁先加载本文件时成环出错
         try { space = spaceOf(ctx.sandbox?.root) ?? (await import("../session-family.ts")).sessionSpace(ctx.ownerId); } catch { space = null; }
         // 卡上写明对象（同核心 chat.send 那张卡）：带 sessionId 的是「向 <哪一家> 会话「<id 前 8 位>」发送一条消息」，不带的是
-        //「新开 <哪一家> 会话并交代任务」（agent 缺省 Claude）；「允许」那一项的说明：发消息「发送内容：」、开会话「交代内容：」加 message 的开头
+        //「新建 <哪一家> 会话并派发任务」（agent 缺省 Claude）；「允许」那一项的说明：发消息「发送内容：」、开会话「任务说明：」加 message 的开头
         const a = opArgs(args);
         const agent = typeof a.agent === "string" && a.agent ? a.agent : "claude";
         // 同家（发给 dimensio 会话）不带家名，同核心
         const fam = agent === "dimensio" ? "" : ` ${agentLabel(agent)} `;
         const sid = typeof a.sessionId === "string" ? a.sessionId.trim() : "";
-        const what = sid ? `向${fam}会话「${sid.slice(0, 8)}」发送一条消息` : `新开${fam}会话并交代任务`;
+        const what = sid ? `向${fam}会话「${sid.slice(0, 8)}」发送一条消息` : `新建${fam}会话并派发任务`;
         const g = await askFirstCard(ctx, space, what, askFirstDetail(a.message, sid ? ASK_SEND_PREFIX : ASK_START_PREFIX));
         if (g && !g.go) return { ...ok("not sent", ASK_FIRST_DECLINED(g.why, "sending this message (chat.send)")), meta: { family: { declined: true, askFirst: true, answer: g.why ?? "" } } };
       }

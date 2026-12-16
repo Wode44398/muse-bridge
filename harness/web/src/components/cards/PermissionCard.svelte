@@ -50,8 +50,8 @@
             ? t("已允许一次")
             : item.cancelled
               ? item.cancelReason === "timeout"
-                ? t("超时没人批，已按拒绝处理")
-                : t("没等到裁决，这一轮已结束")
+                ? t("审批超时，已拒绝")
+                : t("本轮已结束，未作裁决")
               : interactive
                 ? t("待批准")
                 : t("未裁决"),
@@ -93,18 +93,18 @@
 
 {#snippet actions()}
   {#if item.noSession}
-    <p class="hint">{item.why ? t("每次都要你点头，不能「本会话都允许」") : t("这是控制面文件（指令 / 运行配置 / 会话记录），每次改都要你点头，不能「本会话都允许」")}</p>
+    <p class="hint">{item.why ? t("每次均需批准，不支持「本会话都允许」。") : t("此为控制面文件（指令、运行配置或会话记录），每次修改均需批准，不支持「本会话都允许」。")}</p>
   {/if}
   {#if showRemember}
     <div class="remember">
       <div class="rm-head">
-        <span>{t("「本会话都允许」会记下")}</span>
+        <span>{t("「本会话都允许」将保存以下规则")}</span>
         {#if hasPrefix}
           <Segmented
             size="sm"
-            label={t("记下的规则")}
+            label={t("保存的规则")}
             options={[
-              { value: "exact", label: t("这一条") },
+              { value: "exact", label: t("精确匹配") },
               { value: "prefix", label: t("按前缀") },
             ]}
             value={scope}
@@ -129,8 +129,7 @@
       <Button
         variant={stopArmed ? "danger-solid" : "danger"}
         size={small}
-        title={stopArmed ? t("再点一次：拒绝这一步，并停下这一轮") : t("拒绝这一步，并停下这一轮")}
-        onclick={denyStop}>{stopArmed ? t("再点一次停止") : t("拒绝并停止")}</Button
+        onclick={denyStop}>{stopArmed ? t("再次点击以停止") : t("拒绝并停止")}</Button
       >
     </span>
     <span class="grp yes">
@@ -147,7 +146,7 @@
   icon="shield"
   title={label}
   {where}
-  sub={interactive && item.deadlineAt ? t("{time} 前没人批，就按拒绝处理", { time: clockOf(item.deadlineAt) }) : ""}
+  sub={interactive && item.deadlineAt ? t("若 {time} 前未批准，将自动拒绝", { time: clockOf(item.deadlineAt) }) : ""}
   live={interactive}
   deadlineAt={interactive ? item.deadlineAt : undefined}
   windowMs={cardWindowMs("permission", false)}

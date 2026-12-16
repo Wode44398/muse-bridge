@@ -100,13 +100,13 @@
   let waveAcc = 0;
   let recorder = createVoiceRecorder({
     onAutoStop: () => {
-      showToast(t('已达单条语音 5 分钟上限，自动发送'));
+      showToast(t('已达单条语音 5 分钟上限，已自动发送'));
       clusterRef?.commitVoiceNow?.();
     },
   });
 
   const fallbackCommands = $derived([
-    { name: 'plan', description: t('先制定分步实施方案再执行') },
+    { name: 'plan', description: t('制定分步实施方案后再执行') },
     { name: 'compact', description: t('压缩当前对话上下文窗口') },
     { name: 'goal', description: t('围绕目标持续推进长任务直至完成') },
     { name: 'boost', description: t('深度多视角分析与严格验证') },
@@ -345,7 +345,7 @@
   function handleVoiceCancel({ reason } = {}) {
     recorder.cancel();
     if (reason === 'short') {
-      showToast(t('按住时间太短，请继续按住说完再松手'));
+      showToast(t('按住时间过短，请说完后再松开'));
     }
   }
 
@@ -354,7 +354,7 @@
     try {
       const captured = await recorder.stop();
       if (!captured) {
-        showToast(t('未录到有效声音，请重试'), 'err');
+        showToast(t('未检测到声音，请重试'), 'err');
         return { ok: false };
       }
       return await sendAgyVoice(captured);
@@ -589,13 +589,13 @@
     for (const f of files) uploadAgyFile(f);
   }
 
-  const baseDrop = agentDropZone('agy', { label: t('挂进这个对话') });
+  const baseDrop = agentDropZone('agy', { label: t('添加到此对话') });
   const composerDropZone = {
     key: 'agy-composer',
     effect: 'copy',
     // 任何一家的会话（本页旧的 agy-session 与跨家的 bridge-session）拖进来 = 引用那段对话
     label: (p) => {
-      if (agyRefOfPayload(p)) return t('引用到这个对话');
+      if (agyRefOfPayload(p)) return t('引用到此对话');
       if (isAgyProjRef(p)) return t('引用文件夹「{name}」', { name: p.name });
       return typeof baseDrop.label === 'function' ? baseDrop.label(p) : baseDrop.label;
     },
@@ -621,23 +621,23 @@
       ? { agent: sessionDrag.agent, id: sessionDrag.id }
       : agySideDrag.kind === 'session' && agySideDrag.id ? { agent: 'agy', id: agySideDrag.id } : null;
     if (mref) {
-      if (mref.agent === 'agy' && mref.id === agy.sessionId) return { kind: 'session', ok: false, hint: t('当前就在这段对话里') };
-      if (!canQuoteRefAgy(mref, agy.sessionId)) return { kind: 'session', ok: false, hint: t('这个对话已经引用过了') };
-      return { kind: 'session', ok: true, hint: t('放到输入框＝引用这段对话') };
+      if (mref.agent === 'agy' && mref.id === agy.sessionId) return { kind: 'session', ok: false, hint: t('已在当前对话中') };
+      if (!canQuoteRefAgy(mref, agy.sessionId)) return { kind: 'session', ok: false, hint: t('此对话已被引用') };
+      return { kind: 'session', ok: true, hint: t('拖到输入框以引用此对话') };
     }
     if (agySideDrag.kind === 'project' && agySideDrag.path) {
-      if (!canRefAgyFolder(agySideDrag.path)) return { kind: 'project', ok: false, hint: t('这个文件夹已经引用过了') };
-      return { kind: 'project', ok: true, hint: t('放到输入框＝引用这个文件夹') };
+      if (!canRefAgyFolder(agySideDrag.path)) return { kind: 'project', ok: false, hint: t('此文件夹已被引用') };
+      return { kind: 'project', ok: true, hint: t('拖到输入框以引用此文件夹') };
     }
     const tref = agyRefOfPayload(touchSidePayload);
     if (tref) {
       return canQuoteRefAgy(tref, agy.sessionId)
-        ? { kind: 'session', ok: true, hint: t('放到输入框＝引用这段对话') }
+        ? { kind: 'session', ok: true, hint: t('拖到输入框以引用此对话') }
         : null;
     }
     if (isAgyProjRef(touchSidePayload)) {
       return canRefAgyFolder(touchSidePayload.path)
-        ? { kind: 'project', ok: true, hint: t('放到输入框＝引用这个文件夹') }
+        ? { kind: 'project', ok: true, hint: t('拖到输入框以引用此文件夹') }
         : null;
     }
     return null;
@@ -730,7 +730,7 @@
 
     {#if agy.queue.length > 0 && !centered}
       <!-- 排着队的消息：这一轮收尾后依次发出。每行可以立即发送（停下手头这一步）或撤回到输入框 -->
-      <div class="agy-queue" role="list" aria-label={t('排队的消息')}>
+      <div class="agy-queue" role="list" aria-label={t('排队中的消息')}>
         {#each agy.queue as q (q.id)}
           <div class="agy-q-row" role="listitem">
             <span class="msr q-ico" aria-hidden="true">schedule</span>
@@ -738,10 +738,10 @@
             {#if q.text && q.atts?.length}
               <span class="q-att"><span class="msr" aria-hidden="true">attach_file</span>{q.atts.length}</span>
             {/if}
-            <button type="button" class="q-btn" onclick={() => sendAgyQueuedNow(q.id)} title={t('立即发送（停下手头这一步）')} aria-label={t('立即发送（停下手头这一步）')}>
+            <button type="button" class="q-btn" onclick={() => sendAgyQueuedNow(q.id)} title={t('立即发送（中断当前步骤）')} aria-label={t('立即发送（中断当前步骤）')}>
               <span class="msr" aria-hidden="true">arrow_upward</span>
             </button>
-            <button type="button" class="q-btn" onclick={() => removeAgyQueued(q.id)} title={t('撤回到输入框')} aria-label={t('撤回到输入框')}>
+            <button type="button" class="q-btn" onclick={() => removeAgyQueued(q.id)} title={t('移回输入框')} aria-label={t('移回输入框')}>
               <span class="msr" aria-hidden="true">close</span>
             </button>
           </div>
@@ -752,8 +752,8 @@
     {#if steerHint && !centered}
       <!-- 它还在干活：说明这条会怎么送达，要等这一轮结束再发就点右边 -->
       <div class="agy-steer-hint">
-        <span class="sh-txt">{t('它做完手头这一步就会看到这条')}</span>
-        <button type="button" class="sh-btn" disabled={!canSend} onclick={() => sendAgyLater()} title={t('这一轮结束后再发（Ctrl+Enter）')}>{t('稍后发送')}</button>
+        <span class="sh-txt">{t('当前步骤完成后，Antigravity 将读取此消息')}</span>
+        <button type="button" class="sh-btn" disabled={!canSend} onclick={() => sendAgyLater()} title={t('本轮结束后发送（Ctrl+Enter）')}>{t('稍后发送')}</button>
       </div>
     {/if}
 
@@ -808,7 +808,7 @@
           data-sel-composer
           rows="1"
           value={agy.draftText}
-          placeholder={centered ? t('让 Antigravity 做点什么…') : t('继续对话，键入 / 使用命令')}
+          placeholder={centered ? t('描述要 Antigravity 完成的任务…') : t('继续对话，键入 / 使用命令')}
           onfocus={() => { focused = true; }}
           onblur={() => { focused = false; }}
           oninput={onInput}
@@ -828,7 +828,7 @@
                 <path d="M13.2 4L9.2 8l4 4" opacity="0.45" />
               </svg>
             </span>
-            <span>{voiceCancelArmed ? t('松手取消') : t('左滑取消')}</span>
+            <span>{voiceCancelArmed ? t('松开取消') : t('左滑取消')}</span>
           </span>
         </div>
       </div>
@@ -909,7 +909,7 @@
             </div>
           </div>
           <span class="bar-voice-sub" aria-hidden={!voiceRecording}>
-            {voiceCancelArmed ? t('松手取消，不会发送') : t('松开发送 · Gemini 原生音频')}
+            {voiceCancelArmed ? t('松开取消，不发送') : t('松开发送 · Gemini 原生音频')}
           </span>
         </div>
 

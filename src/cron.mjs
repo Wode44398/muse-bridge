@@ -19,7 +19,7 @@ function parseField(src, f) {
   for (const part of src.split(',')) {
     const m = part.match(/^(\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/);
     if (!m) {
-      if (/[a-z]/i.test(part)) fail('只能用数字（例如周一写 1），不支持英文缩写');
+      if (/[a-z]/i.test(part)) fail('仅支持数字，例如周一填写 1；不支持英文缩写');
       fail(`「${f.name}」段写法不对：${part}`);
     }
     const step = m[4] != null ? Number(m[4]) : 1;
@@ -28,7 +28,7 @@ function parseField(src, f) {
     if (m[1] === '*') { a = f.lo; b = f.hi; if (step === 1) star = true; }
     else {
       a = Number(m[2]); b = m[3] != null ? Number(m[3]) : (m[4] != null ? f.hi : a);
-      if (f.name === '周' && (a === 7 || b === 7)) fail('周日请写 0（这里不支持 7）');
+      if (f.name === '周' && (a === 7 || b === 7)) fail('周日请填写 0，不支持 7');
       if (a < f.lo || b > f.hi || a > b) fail(`「${f.name}」段超出范围（${f.lo}–${f.hi}）：${part}`);
     }
     for (let v = a; v <= b; v += step) out.add(v);
@@ -39,9 +39,9 @@ function parseField(src, f) {
 /** 解析并校验。返回 { minute, hour, dom, month, dow }（各为 { values, star }）；不合法抛 400。 */
 export function parseCron(expr) {
   const parts = String(expr || '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length !== 5) fail('cron 要写 5 段：分 时 日 月 周（例如 0 9 * * 1-5）');
+  if (parts.length !== 5) fail('cron 表达式需包含 5 段：分 时 日 月 周，例如 0 9 * * 1-5');
   const [minute, hour, dom, month, dow] = parts.map((p, i) => parseField(p, FIELDS[i]));
-  if (minute.values.length !== 1) fail('最多每小时运行一次：分钟段只能写一个数字');
+  if (minute.values.length !== 1) fail('最多每小时运行一次，分钟段仅可填写一个数字');
   return { minute, hour, dom, month, dow };
 }
 

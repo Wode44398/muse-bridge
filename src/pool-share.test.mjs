@@ -80,12 +80,12 @@ test('每人定时任务上限：成员按策略；管理员不限；0 = 不限'
 test('媒体：成员没开放就拦；开放后按每天次数限；视频单独算；管理员放行不记', () => {
   policy.setPolicy({ member: { media: false, video: false }, quota: { dayMedia: 2, dayVideo: 1 } });
   const mona = ctxOf('mona');
-  assert.match(quota.admitUsage(mona, 'media').title, /没有开放/);
+  assert.match(quota.admitUsage(mona, 'media').title, /未开放/);
   policy.setPolicy({ member: { media: true, video: true } });
   assert.equal(quota.admitUsage(mona, 'media'), null);
   assert.equal(quota.admitUsage(mona, 'media'), null);
   const b = quota.admitUsage(mona, 'media');
-  assert.equal(b.title, '今天的额度用完了');
+  assert.equal(b.title, '今日额度已用尽');
   assert.match(b.message, /2 次图片、语音和音乐/);
   assert.equal(quota.admitUsage(mona, 'video'), null);
   assert.match(quota.admitUsage(mona, 'video').message, /1 条视频/);
@@ -101,12 +101,12 @@ test('媒体按张数计：一次要 n 张就记 n 次；剩的不够这次用�
   assert.equal(quota.admitUsage(nina, 'media', 3), null);
   assert.equal(quota.quotaState('nina').today.media, 3);
   const b = quota.admitUsage(nina, 'media', 3);
-  assert.equal(b.title, '今天的额度不够这次用');
-  assert.match(b.message, /这次要用 3 次，今天还剩 2 次/);
+  assert.equal(b.title, '今日剩余额度不足');
+  assert.match(b.message, /本次需要 3 次，今日剩余 2 次/);
   assert.equal(quota.quotaState('nina').today.media, 3, '拦下的不记');
   assert.equal(quota.admitUsage(nina, 'media', 2), null);
-  assert.equal(quota.admitUsage(nina, 'media').title, '今天的额度用完了', '不给 n 照旧按 1 次');
-  assert.equal(quota.admitUsage(nina, 'media', 0).title, '今天的额度用完了', '坏的 n 当 1');
+  assert.equal(quota.admitUsage(nina, 'media').title, '今日额度已用尽', '不给 n 照旧按 1 次');
+  assert.equal(quota.admitUsage(nina, 'media', 0).title, '今日额度已用尽', '坏的 n 当 1');
 });
 
 test('服务账号不吃默认额度，单独设了才算；已下线的 dayAssist 老键读时忽略、不再拦', () => {

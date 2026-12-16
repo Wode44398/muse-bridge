@@ -546,7 +546,6 @@
             class="seam"
             role="separator"
             aria-orientation="vertical"
-            title={t("拖拽调整两格的宽度（双击复位）")}
             onpointerdown={seamDown}
             ondblclick={seamReset}
           ></div>
@@ -577,7 +576,6 @@
         class:off={dockMaxed}
         role="separator"
         aria-orientation="vertical"
-        title={t("拖拽调整左右占比（双击复位）")}
         onpointerdown={splitDown}
         ondblclick={splitReset}
       ></div>
@@ -585,7 +583,7 @@
         {#if dockView}
           <HostedDock view={dockView} docked {spanOk} bind:span={dockSpan} />
         {:else}
-          <p class="no-dock">{t("工作区由 bridge 宿主提供；独立运行模式没有工作区")}</p>
+          <p class="no-dock">{t("工作区由 Bridge 提供，dimensio 独立运行时不可用。")}</p>
         {/if}
       </div>
     {/if}

@@ -299,7 +299,7 @@ export class AppChat {
       case 'done': return this.finishTurn({ ok: ev.ok, interrupted: !!ev.interrupted, result: ev.result });
       case 'error': {
         const m = this.curMsg();
-        const msg = tr(String(ev.message || '')) || t('这一轮失败');
+        const msg = tr(String(ev.message || '')) || t('本轮失败');
         if (m) m.error = msg; else this.error = msg;
         return this.finishTurn({ errored: true });
       }
@@ -359,7 +359,7 @@ export class AppChat {
       if (interrupted) m.stopped = true;
       // 只有结果没有正文（极少：工具跑完直接收尾）时拿结果当回复
       if (!m.text && typeof result === 'string' && result && ok !== false) m.text = result;
-      if (ok === false && !interrupted && !errored && !m.error && !m.text) m.error = t('这一轮没有完成');
+      if (ok === false && !interrupted && !errored && !m.error && !m.text) m.error = t('本轮未完成');
     }
     if (this.cur) this.cur.done = true;
     this.running = false;
@@ -378,7 +378,7 @@ export class AppChat {
       return false;
     }
     const declared = Array.isArray(g?.declared) && g.declared.some((p) => p && p.id === 'page.chat');
-    if (!declared) { this.error = t('这个插件没有声明对话权限（page.chat），用不了对话'); return false; }
+    if (!declared) { this.error = t('此插件未声明对话权限（page.chat），无法使用对话'); return false; }
     if (g?.granted && typeof g.granted['page.chat'] === 'string') return true;
     return this.askGrant(ctx);
   }
@@ -416,7 +416,7 @@ export class AppChat {
         if (gen !== this.gen) return false;
         const i = this.messages.findIndex((m) => m.key === pend.key);
         if (i >= 0) this.messages.splice(i, 1);
-        this.error = errText(e) || t('没能发出去');
+        this.error = errText(e) || t('发送失败');
         return false;
       }
     } finally {
@@ -438,12 +438,12 @@ export class AppChat {
       if (gen !== this.gen) return false;
       this.messages = [];
       this.running = false;
-      this.error = errText(e) || t('没能开始对话');
+      this.error = errText(e) || t('无法开始对话');
       return false;
     }
     if (gen !== this.gen) return false;
     const sid = typeof r?.sessionId === 'string' && SID_RE.test(r.sessionId) ? r.sessionId : '';
-    if (!sid) { this.messages = []; this.running = false; this.error = t('没能开始对话'); return false; }
+    if (!sid) { this.messages = []; this.running = false; this.error = t('无法开始对话'); return false; }
     const on = this.getBlock()?.onSession;
     localSids.set(this.sidKey(), sid);
     this.open(sid, pend);
@@ -480,7 +480,7 @@ export class AppChat {
       return await api.post(this.base() + op, body);
     } catch (e) {
       if (needsGrant(e) && (await this.askGrant())) return api.post(this.base() + op, body);
-      if (undeclared(e)) throw Object.assign(new Error('undeclared'), { body: { error: t('这个插件没有声明对话权限（page.chat），用不了对话') } });
+      if (undeclared(e)) throw Object.assign(new Error('undeclared'), { body: { error: t('此插件未声明对话权限（page.chat），无法使用对话') } });
       throw e;
     }
   }
@@ -489,7 +489,7 @@ export class AppChat {
     if (!this.sid || this.stopping) return;
     this.stopping = true;
     try { await this.post('chat/stop', { sessionId: this.sid }); }
-    catch (e) { this.error = errText(e) || t('没能停下'); this.stopping = false; }
+    catch (e) { this.error = errText(e) || t('停止失败'); this.stopping = false; }
     // 成功就等流里的 done（interrupted）把 running 收掉；流断着的话 5 秒后自己复位，别让按钮一直转
     setTimeout(() => { this.stopping = false; }, 5000);
   }

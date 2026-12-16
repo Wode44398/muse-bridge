@@ -2,7 +2,7 @@
 // 术语照《全agent协作-前端落地方案》第 6 节的表与第 10 节第 6 条；同键在别的字典里出现时英文必须一致。
 export default {
   // —— 行的第二行：这一轮还没用过工具、或工具活动静了 8 秒之后的中性状态词（不带图形）——
-  '思考中': 'Thinking',
+  '思考中': 'Thinking…',
   '生成回复': 'Generating reply',
   // —— 行的第二行：本体已停、后台任务仍在运行 / 规划者等待回报 ——
   '{n} 项后台任务': { one: '{n} background task', other: '{n} background tasks' },
@@ -11,4 +11,6 @@ export default {
   '来自其他会话的消息': 'Message from another session',
   // —— 打开某家的会话：那一家的数据层没取下来（lib/collab/open.js）——
   '打开失败': 'Couldn’t open',
+  // —— 服务端下发与运行时拼接的文案 ——
+  '快照访客无法使用协作': 'Snapshot visitors can’t use collaboration',
 };

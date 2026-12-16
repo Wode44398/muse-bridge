@@ -137,7 +137,7 @@
       p = cp.providers.find((x) => x.id === id);
     }
     if (p) { edit(p, false); return; }
-    const why = cp.err || t('这个模型服务已被删除');
+    const why = cp.err || t('此模型服务已被删除');
     closeHubSheet();
     uiAlert(why, { type: 'error' });
   }
@@ -158,7 +158,7 @@
     if (!dirty) return true;
     if (asking) return false;
     asking = true;
-    try { return await uiConfirm(t('有改动没保存，确定放弃？')); }
+    try { return await uiConfirm(t('放弃未保存的更改？')); }
     finally { asking = false; }
   }
   // 返回键 / Esc / 点遮罩 / 左上角返回：有上一级先回上一级
@@ -260,7 +260,7 @@
     loadPage.studioProviders().then((m) => { StudioComp = m.default; }).catch(() => {
       if (hubUi.sheet?.type !== 'studio') return;
       closeHubSheet();
-      uiAlert(t('这台服务器没装 Media Studio'), { type: 'error' });
+      uiAlert(t('此服务器未安装 Media Studio'), { type: 'error' });
     });
   });
   const studioKey = $derived(hubUi.sheet?.type === 'studio' ? JSON.stringify(hubUi.sheet.initial || null) : '');
@@ -314,7 +314,7 @@
           <!-- HubVertex 打开时取一次快照：等总览里有了 Vertex 才挂它 -->
           <div class="edwrap"><HubVertex onClose={closeHubSheet} bind:dirtyOut={dirty} /></div>
         {:else}
-          {@render msg(vxLoading ? '' : hub.err || t('读不到 Vertex 的设置'), reloadVertex)}
+          {@render msg(vxLoading ? '' : hub.err || t('无法加载 Vertex 设置'), reloadVertex)}
         {/if}
 
       {:else if s.type === 'builtin'}
@@ -322,7 +322,7 @@
         {#if b}
           {#key s.id}<div class="edwrap"><HubBuiltin builtin={b} onClose={closeHubSheet} bind:dirtyOut={dirty} /></div>{/key}
         {:else}
-          {@render msg(hub.loading ? '' : hub.err || t('这个媒体服务已经不在了'), () => loadHub(true))}
+          {@render msg(hub.loading ? '' : hub.err || t('此媒体服务已不存在'), () => loadHub(true))}
         {/if}
 
       {:else if s.type === 'claude'}
@@ -351,7 +351,7 @@
             </div>
           </div>
         {:else}
-          {@render msg(cLoading || view === 'wait' ? '' : cp.err || t('读不到模型服务'), reloadClaude)}
+          {@render msg(cLoading || view === 'wait' ? '' : cp.err || t('无法加载模型服务'), reloadClaude)}
         {/if}
 
       {:else if s.type === 'dkey'}

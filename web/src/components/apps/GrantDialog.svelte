@@ -265,9 +265,9 @@
     if (role === 'allow') allowGrant(r.id); else denyGrant(r.id);
   }
 
-  const headline = (r) => t('「{app}」想要{what}', { app: bidiIsolate(r.appTitle), what: permText(r.perm) });
+  const headline = (r) => t('「{app}」请求{what}', { app: bidiIsolate(r.appTitle), what: permText(r.perm) });
   const fromLine = (r) => t('来自插件「{plugin}」', { plugin: bidiIsolate(r.pluginName) });
-  const revokeLine = () => t('随时可以在 设置 › 页面权限 里撤销。');
+  const revokeLine = () => t('可随时在「设置 › 页面权限」中撤销。');
 
   // 玻璃外观的按钮：[允许, 不允许]（Alert 并排时 row-reverse，「不允许」在左）
   function glassActions(r) {

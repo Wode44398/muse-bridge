@@ -121,7 +121,7 @@
         <div class="ch-legend" role="group" aria-label={t('图例')}>
           {#each names as n (n.si)}
             <button type="button" class="ch-key" class:off={hidden.has(n.si)} aria-pressed={!hidden.has(n.si)} aria-label={t('图例：{name}', { name: n.name })}
-              title={hidden.has(n.si) ? t('显示这一组') : t('藏起这一组')} onclick={() => toggle(n.si)}>
+              title={hidden.has(n.si) ? t('显示此系列') : t('隐藏此系列')} onclick={() => toggle(n.si)}>
               <i style:background={seriesColor(n.si)}></i><span>{n.name}</span>
             </button>
           {/each}
@@ -176,7 +176,7 @@
       </svg>
 
       {#if chart.empty}
-        <div class="ch-empty">{t('没有数据')}</div>
+        <div class="ch-empty">{t('暂无数据')}</div>
       {/if}
 
       {#if slot}

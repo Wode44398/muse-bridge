@@ -122,5 +122,5 @@ export async function generate({ model, text, voiceName, style, speakers, langua
     const d = part.inlineData;
     if (d && d.data) return toPlayable(d);
   }
-  throw new Error('TTS 未返回音频（可能被安全策略拦截）');
+  throw new Error('TTS 未返回音频，可能已被安全策略拦截');
 }

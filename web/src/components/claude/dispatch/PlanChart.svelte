@@ -432,7 +432,7 @@
       x: p.x, y: p.y, slot: vendorSlot(vk), kind: shapeKind(vk, vendor), hollow: src === 'api', free: false,
       title: eff ? family + ' · ' + claudeDispatch.effortName('', eff) : String(family || ''),
       sub: [vendor && vendor.name ? tr(vendor.name) : '', src === 'api' ? '' : tr(String(plan || ''))].filter(Boolean).join(' · '),
-      ii: Number(score), cost: Number(cost), basis: src === 'api' ? t('API 价') : t('这个 plan 的价'), est: false, tiers: [], lent: [], hint: false,
+      ii: Number(score), cost: Number(cost), basis: src === 'api' ? t('API 价') : t('该 plan 价格'), est: false, tiers: [], lent: [], hint: false,
     };
   });
   let tipEl = $state();
@@ -512,7 +512,7 @@
   const dotLabel = (d) => (d.free
     ? (d.c.basis === 'local'
       ? t('{name}，智力分 {ii}，本机，不计费', { name: pointName(d.c), ii: fmtScore(d.ii) })
-      : t('{name}，智力分 {ii}，没有价格数据', { name: pointName(d.c), ii: fmtScore(d.ii) }))
+      : t('{name}，智力分 {ii}，无价格数据', { name: pointName(d.c), ii: fmtScore(d.ii) }))
     : t('{name}，智力分 {ii}，每任务成本 {cost}，{basis}', { name: pointName(d.c), ii: fmtScore(d.ii), cost: fmtCost(d.cost), basis: basisName(d.c.basis) }));
 
   // —— 拖判定线 ——
@@ -626,14 +626,14 @@
   <div class="pc-in">
     {#if empty}
       <div class="pc-empty" style:height="{H}px">
-        <p class="e1">{t('还没有性价比数据')}</p>
-        <p class="e2">{emptyHint || t('导入「订阅 plan 性价比图」之后，这里会画出能派的模型和四条判定线。')}</p>
+        <p class="e1">{t('暂无性价比数据')}</p>
+        <p class="e2">{emptyHint || t('导入「订阅 plan 性价比图」后，此处将显示可调用的模型与四条判定线。')}</p>
       </div>
     {:else if W > 0}
       <!-- 点的悬浮 / 点按在整张图上按「离得最近」找，不靠每个点自己收事件；键盘走点自己的焦点 -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <svg class="pc-svg" bind:this={svgEl} width="100%" height={H} viewBox="0 0 {W} {H}" role="group"
-        aria-label={t('性价比图：横轴是每任务成本，纵轴是智力指数，四条横线是四档的判定线')}
+        aria-label={t('性价比图：横轴为每任务成本，纵轴为智力指数，四条横线为四档判定线')}
         onpointerdown={(e) => { lastType = e.pointerType; }} onpointermove={onMove} onpointerleave={onLeave} onclick={onClick}>
         <defs><clipPath id="{uid}-clip"><rect x={box.l} y={box.t} width={box.w} height={box.h} /></clipPath></defs>
 
@@ -778,15 +778,13 @@
           {#if tip.sub}<div class="tt-s">{tip.sub}</div>{/if}
           <dl>
             <div><dt>{t('智力分')}</dt><dd>{fmtScore(tip.ii)}</dd></div>
-            <div><dt>{t('每任务成本')}</dt><dd class:soft={tip.free}>{tip.local ? t('本机，不计费') : tip.free ? t('没有价格数据') : fmtCost(tip.cost)}</dd></div>
+            <div><dt>{t('每任务成本')}</dt><dd class:soft={tip.free}>{tip.local ? t('本机，不计费') : tip.free ? t('无价格数据') : fmtCost(tip.cost)}</dd></div>
             {#if tip.basis && !tip.free}<div><dt>{t('计费口径')}</dt><dd class="soft">{tip.basis}</dd></div>{/if}
           </dl>
-          {#if tip.tiers.length}<div class="tt-n">{t('现在是 {tiers} 档的落点', { tiers: tip.tiers.join(' / ') })}</div>{/if}
-          {#each tip.lent as x (x.tier)}<div class="tt-n">{t('「{tier}」指定的 {name} 没有实测分数，借用这个点的分数与成本', x)}</div>{/each}
-          {#if tip.est}<div class="tt-n">{t('这一档没有实测分数，按相邻档位估的')}</div>{/if}
-          {#if tip.local}<div class="tt-n">{t('本机模型不计费，贴着左边画，横向位置不代表成本')}</div>
-          {:else if tip.free}<div class="tt-n">{t('图谱里没有它的价格，贴着左边画，横向位置不代表成本')}</div>{/if}
-          {#if tip.hint}<div class="tt-n">{t('再点一下这个点，把它指定给某一档')}</div>{/if}
+          {#if tip.tiers.length}<div class="tt-n">{t('当前为 {tiers} 档的落点', { tiers: tip.tiers.join(' / ') })}</div>{/if}
+          {#each tip.lent as x (x.tier)}<div class="tt-n">{t('「{tier}」指定的 {name} 无实测分数，借用此点的分数与成本', x)}</div>{/each}
+          {#if tip.est}<div class="tt-n">{t('此档无实测分数，按相邻档位估算')}</div>{/if}
+          {#if tip.hint}<div class="tt-n">{t('再次点击此点，可将其指定给某一档')}</div>{/if}
         </div>
       {/if}
 
@@ -798,7 +796,7 @@
         <span class="pc-lgi sep"><svg width="11" height="11" viewBox="0 0 12 12"><circle class="k-sub" cx="6" cy="6" r="4.2" /></svg>{t('订阅 / plan 价')}</span>
         <span class="pc-lgi"><svg width="11" height="11" viewBox="0 0 12 12"><circle class="k-api" cx="6" cy="6" r="3.6" /></svg>{t('API 价')}</span>
         <span class="pc-lgi"><svg width="16" height="11" viewBox="0 0 16 12"><polyline class="k-front" points="1,10 6,10 6,5 11,5 11,2 15,2" /></svg>{t('性价比前沿')}</span>
-        {#if all.paths.length}<span class="pc-lgi"><svg width="11" height="11" viewBox="0 0 12 12"><circle class="k-all" cx="6" cy="6" r="3" /></svg>{t('图谱里的全部点')}</span>{/if}
+        {#if all.paths.length}<span class="pc-lgi"><svg width="11" height="11" viewBox="0 0 12 12"><circle class="k-all" cx="6" cy="6" r="3" /></svg>{t('图谱中的全部点')}</span>{/if}
       </div>
     {:else}
       <div style:height="{H}px"></div>

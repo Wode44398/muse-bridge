@@ -72,7 +72,7 @@
   const inProject = $derived(projectSession(session.id));
   const hk = $derived(headKind(cards));
   const head = $derived(hk === 'count' ? (inProject ? t('{n} 条讨论串', { n: cards.length }) : t('{n} 个建议任务', { n: cards.length }))
-    : hk === 'ask' ? (inProject ? t('开一条讨论串来做？') : t('单独开一个会话来做？'))
+    : hk === 'ask' ? (inProject ? t('在新讨论串中处理？') : t('新建会话处理此任务？'))
     : inProject ? t('讨论串') : t('新会话'));
 
   // >6 张只露前 5 张（官方）
@@ -131,8 +131,8 @@
 
   // 位置 · 一句话理由（官方 data-start-where + tldr；offer 是用户原话）
   function whereOf(p) {
-    if (p.context === 'fork') return t('接着这段对话');
-    if (p.useWorktree === true) return t('独立工作树');
+    if (p.context === 'fork') return t('延续当前对话');
+    if (p.useWorktree === true) return t('独立 worktree');
     if (p.useWorktree === false) return t('当前目录');
     return '';
   }
@@ -223,7 +223,7 @@
                   <span class="ssc-title">{p.title || t('未命名任务')}</span>
                 {/if}
                 {#if subOf(p)}<span class="ssc-sub">{subOf(p)}</span>{/if}
-                {#if p.status === 'start_failed'}<span class="ssc-err" title={tr(p.reason || '')}>{t('没能开始')}{#if p.reason}：{tr(p.reason)}{/if}</span>
+                {#if p.status === 'start_failed'}<span class="ssc-err" title={tr(p.reason || '')}>{t('启动失败')}{#if p.reason}：{tr(p.reason)}{/if}</span>
                 {:else if p.error}<span class="ssc-err">{tr(p.error)}</span>{/if}
               </div>
               {#if p.kind === 'own' && !IS_CSNAP}
@@ -244,8 +244,8 @@
                     </button>
                     {#if pop && pop.kind === 'mute' && pop.id === p.id}
                       <div class="ssc-pop menu" role="menu">
-                        <button type="button" role="menuitem" onclick={() => mute(p, 'always_new')}>{t('总是新建会话')}</button>
-                        <button type="button" role="menuitem" onclick={() => mute(p, 'always_here')}>{t('总是在这里做')}</button>
+                        <button type="button" role="menuitem" onclick={() => mute(p, 'always_new')}>{t('始终新建会话')}</button>
+                        <button type="button" role="menuitem" onclick={() => mute(p, 'always_here')}>{t('始终在此处理')}</button>
                         {#if canOpenSettingsFromChat}
                           <div class="sep" role="separator"></div>
                           <button type="button" role="menuitem" onclick={() => mute(p, 'settings')}>{t('设置')}</button>
@@ -253,7 +253,7 @@
                       </div>
                     {/if}
                   </div>
-                  <button type="button" class="ghost" disabled={p.busy} onclick={() => answerOffer(p, 'here')}>{t('在这里做')}<kbd>esc</kbd></button>
+                  <button type="button" class="ghost" disabled={p.busy} onclick={() => answerOffer(p, 'here')}>{t('在此处理')}<kbd>esc</kbd></button>
                   <button type="button" class="primary" disabled={p.busy} onclick={() => answerOffer(p, 'new_session')}>{t('新会话')}<kbd>{isMac ? '⌘' : 'ctrl'}↵</kbd></button>
                 {:else}
                   <div class="lead">
@@ -263,7 +263,7 @@
                         <div class="ssc-pop opts" role="dialog" aria-label={t('选项')}>
                           <label class="opt">
                             <input type="checkbox" checked={typeof wtPick[p.id] === 'boolean' ? wtPick[p.id] : p.useWorktree === true} onchange={(ev) => (wtPick[p.id] = ev.currentTarget.checked)} />
-                            <span>{t('在独立工作树里做')}</span>
+                            <span>{t('使用独立 worktree')}</span>
                           </label>
                         </div>
                       {/if}
@@ -278,13 +278,13 @@
             <div class="ssc-line">
               {#if foreign(p)}<span class="ssc-ag"><AgentTile agent={p.agent} size={16} clawd /><b class="ssc-who">{agentName(p.agent)}</b></span>{/if}
               <span class="ssc-title cl-shine">{p.title || t('未命名任务')}</span>
-              <span class="ssc-st">{p.status === 'accepted' ? t('正在写任务说明…') : t('正在开始…')}</span>
+              <span class="ssc-st">{p.status === 'accepted' ? t('正在撰写任务说明…') : t('正在启动…')}</span>
             </div>
           {:else}
             <!-- 结束：已忽略 / 已过期 / 没能开始（offer 的） -->
             <div class="ssc-line ended">
               <span class="ssc-title">{p.title || t('未命名任务')}</span>
-              {#if p.status === 'start_failed'}<span class="ssc-st err" title={tr(p.reason || '')}>{t('没能开始')}</span>
+              {#if p.status === 'start_failed'}<span class="ssc-st err" title={tr(p.reason || '')}>{t('启动失败')}</span>
               {:else if p.status === 'expired'}<span class="ssc-st">{t('已过期')}</span>
               {:else}<span class="ssc-st">{t('已忽略')}</span>{/if}
             </div>
@@ -293,7 +293,7 @@
       {/each}
       {#if cards.length > 6}
         <button type="button" class="ssc-more" onclick={() => (more = !more)}>
-          {more ? t('收起') : t('再显示 {n} 个', { n: cards.length - 5 })}<span class="gi car" aria-hidden="true">{glyph(more ? 'CaretDown' : 'CaretRight')}</span>
+          {more ? t('收起') : t('显示更多（{n}）', { n: cards.length - 5 })}<span class="gi car" aria-hidden="true">{glyph(more ? 'CaretDown' : 'CaretRight')}</span>
         </button>
       {/if}
     </div>

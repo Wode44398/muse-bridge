@@ -56,7 +56,7 @@ test("Q14 读不了的会话如实报：不再冒充「没有」——store 回 
   await assert.rejects(getOrLoadSession(id), (e: unknown) => e instanceof CodedError && e.code === "session_unreadable" && e.status === 503);
   const listed = (await listSessions()).find((m) => m.id === id);
   assert.ok(listed, "侧栏里留一条，不悄悄消失");
-  assert.match(listed!.title, /读不了/);
+  assert.match(listed!.title, /暂时无法读取会话文件：EISDIR/);
 });
 
 test("Q14 检查点索引坏了：先原样挪开留证，再从空索引起步——不再被下一次拍摄悄悄覆盖", async () => {

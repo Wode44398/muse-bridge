@@ -278,7 +278,7 @@
       {#if notesOn && hasNotes}
         <section class="pd-notes" aria-label={t('演讲者备注')}>
           <h3 class="pd-notes-t">{t('备注')}</h3>
-          <p class="pd-notes-x" class:empty={!notes}>{notes || t('这一页没有备注')}</p>
+          <p class="pd-notes-x" class:empty={!notes}>{notes || t('此页无备注')}</p>
         </section>
       {/if}
     </div>

@@ -104,10 +104,10 @@ export function createFdView(P) {
     a.trash = async (it, vctx) => {
       const f = srcOf(it);
       if (!f) return;
-      const ask = P.nativeFs ? t('移到回收站「{name}」？', { name: f.name }) : t('删除「{name}」？', { name: f.name });
+      const ask = P.nativeFs ? t('将「{name}」移到回收站？', { name: f.name }) : t('删除「{name}」？', { name: f.name });
       const okLabel = isEn() ? (P.nativeFs ? t('移到回收站') : t('删除')) : undefined;
       const ret = document.activeElement;
-      const ok = await uiConfirm(ask, { detail: P.nativeFs ? '' : t('云端工作空间的删除不可撤销。'), okLabel, danger: true });
+      const ok = await uiConfirm(ask, { detail: P.nativeFs ? '' : t('云端工作空间中的删除操作无法撤销。'), okLabel, danger: true });
       refocusAfterDialog(ret);
       if (!ok) return;
       try { await P.fsRemove(f.rel); } catch (e) { sayIn(vctx, t('删除失败：{reason}', { reason: tr(e.message || '') })); return; }
@@ -154,7 +154,7 @@ export function createFdView(P) {
     // 可执行文件不因双击直接运行（右键仍可显式「用默认应用打开」）；其余类型交系统关联。
     if (EXEC_EXTS.includes(ext)) {
       if (!P.nativeFs) { doDownload(it); return; }
-      doReveal(it); P.toast(t('可执行文件已在资源管理器中定位（右键可选择打开）')); return;
+      doReveal(it); P.toast(t('已在文件资源管理器中显示该可执行文件。右键单击即可打开。')); return;
     }
     if (!P.nativeFs) { doDownload(it); return; }   // 云端没有「交给系统关联程序」这回事，落到下载
     doOpen(it);

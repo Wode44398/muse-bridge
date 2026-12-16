@@ -28,7 +28,7 @@ export const foldPath = (p) => { const r = path.resolve(String(p || '')); return
 export async function cutChildWorktree(ctx, parentSid, { fork, parentWt, hint }) {
   const proj = claudeProjects.locateSessionProject(ctx.claudeProjects, idc(ctx), parentSid);
   // reason 给模型（告诉它怎么改参数），userReason 给卡片（用户看得懂的话）
-  if (!proj || proj.quick) return { ok: false, code: 'worktree', reason: '这个会话不在 git 仓库里，开不了独立 worktree；不带 use_worktree 让它共用这个目录', userReason: '这个会话不在 git 仓库里，没法单独开工作树' };
+  if (!proj || proj.quick) return { ok: false, code: 'worktree', reason: '这个会话不在 git 仓库里，开不了独立 worktree；不带 use_worktree 让它共用这个目录', userReason: '此会话不在 git 仓库中，无法创建独立 worktree' };
   let startPoint;
   if (!fork && parentWt) {
     const rec = listWorktrees(ctx.claudeProjects).find((w) => foldPath(w.cwd) === foldPath(ctx.cwd));
@@ -37,7 +37,7 @@ export async function cutChildWorktree(ctx, parentSid, { fork, parentWt, hint })
   let wt;
   try {
     wt = await createSessionWorktree(ctx.claudeProjects, { id: proj.id, path: ctx.cwd }, { hint, startPoint, prefix: claudeSetting(ctx, 'branchPrefix') });
-  } catch (e) { return { ok: false, code: 'worktree', reason: '开 worktree 失败：' + ((e && e.message) || e) }; }
+  } catch (e) { return { ok: false, code: 'worktree', reason: '创建 worktree 失败：' + ((e && e.message) || e) }; }
   let missing = 0;
   if (startPoint) {
     const r = await git(ctx.cwd, ['rev-list', '--count', startPoint + '..HEAD']);

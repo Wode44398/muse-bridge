@@ -239,7 +239,7 @@ export const grepTool: Tool = {
       ok: true,
       summary: `grep /${args.pattern}/ [${mode}] → ${label}${truncated && moreExist ? " (truncated)" : ""}`,
       // U8（K36）
-      outcome: matchCount ? `${matchCount} 处匹配（${fileCount} 个文件）${truncated && moreExist ? " · 只列了一部分" : ""}` : "没有匹配",
+      outcome: matchCount ? `${matchCount} 处匹配（${fileCount} 个文件）${truncated && moreExist ? " · 只列了一部分" : ""}` : "无匹配结果",
       content: [{ t: "text", text: body }],
     };
   },

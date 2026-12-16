@@ -22,7 +22,7 @@
 //   label/desc 中文原文（前端过 t() 出英文，英文在 web/src/i18n/en/*）；desc 只在允许每行一句说明的外壳里用
 //   optionLabels  enum 各值的中文显示名（与 options 同序）；optionDescs 选择页里每项的一行说明
 export const CLAUDE_SETTING_GROUPS = Object.freeze([
-  { id: 'limits', label: '撞上限额时' },
+  { id: 'limits', label: '达到用量上限时' },
   { id: 'restart', label: '服务意外重启时' },
   { id: 'defaults', label: '新会话默认' },
   { id: 'chat', label: '对话' },
@@ -31,7 +31,7 @@ export const CLAUDE_SETTING_GROUPS = Object.freeze([
   { id: 'git', label: 'Git 与拉取请求' },
   { id: 'sessions', label: '会话管理' },
   { id: 'notify', label: '通知' },
-  { id: 'host', label: '这台电脑' },
+  { id: 'host', label: '此电脑' },
   { id: 'safety', label: '安全' },
   { id: 'debug', label: '调试' },
 ]);
@@ -47,112 +47,112 @@ export const BRANCH_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 export const BRANCH_PREFIX_RESERVED = /^(main|master|staging|warm|prod-.*|release.*)$/i;
 
 export const CLAUDE_SETTINGS = Object.freeze([
-  // —— 撞上限额时（号池 / 智能路由仍由 agentSettings 管，这里只放按身份的那一项）——
+  // —— 达到用量上限时（号池 / 智能路由仍由 agentSettings 管，这里只放按身份的那一项）——
   { key: 'autoContinueOnLimit', group: 'limits', scope: 'user', type: 'bool', default: true,
-    label: '限额重置后自动继续', desc: '撞上 5 小时限额时，等额度恢复后自动接着跑完这一轮' },
+    label: '限额重置后自动继续', desc: '达到 5 小时用量上限后，在额度恢复时自动继续本轮。' },
 
   // —— 服务意外重启时（runtime/restart-resume.mjs：启动时按 inflight 台账认出上一条命没跑完的轮，替用户发一句「继续」）——
   { key: 'autoResumeOnRestart', group: 'restart', scope: 'user', type: 'bool', default: true,
-    label: '自动继续被中断的对话', desc: 'bridge 服务中途崩溃、被结束或电脑重启，打断了正在跑的对话时，服务恢复后自动让 Claude 从中断的地方接着做' },
+    label: '自动恢复中断的对话', desc: 'Bridge 服务崩溃、被终止或电脑重启导致对话中断时，在服务恢复后自动从中断处继续。' },
 
   // —— 新会话默认（会话里可以单独改，改的只是那个会话）——
   { key: 'permissionMode', group: 'defaults', scope: 'user', type: 'enum', options: PERMISSION_MODES, default: 'auto',
-    label: '权限模式', desc: 'Claude 改文件、跑命令前要不要先问你。对新会话生效；在某个文件夹的新会话里手动选过模式的，那个文件夹沿用你上次选的。每个会话可以在输入框里另选',
+    label: '权限模式', desc: 'Claude 修改文件或执行命令前是否需要确认。仅对新会话生效。',
     optionLabels: ['手动', '接受编辑', '计划', '自动', '绕过权限'],
-    optionDescs: ['改动前总是先问', '自动接受所有文件改动', '改动前先出计划', '由 Claude 判断要不要问你', '所有操作都不问'] },
+    optionDescs: ['修改前始终确认', '自动接受所有文件改动', '修改前先制定计划', '由 Claude 判断是否需要确认', '所有操作均无需确认'] },
   { key: 'outputStyle', group: 'defaults', scope: 'user', type: 'enum', options: 'dynamic', default: 'default',
-    label: '输出风格', desc: '回复的组织方式。对新会话生效；单个会话可以在会话菜单里另选',
+    label: '输出风格', desc: 'Claude 组织回复的方式。仅对新会话生效。',
     optionLabels: ['默认', '主动', '简洁', '讲解', '学习'],
-    optionDescs: ['', '直接动手、少打断、先做后想', '回复简短，先说结果，不铺垫不复述', '边做边讲实现取舍和代码库里的套路', '停下来让你亲手写一小段代码练习'] },
+    optionDescs: ['', '立即执行，减少打断，优先行动而非规划', '回复简洁，先给出结果，省略铺垫与复述', '执行时讲解实现取舍与代码库中的常见模式', '适时暂停，由你亲自编写小段代码进行练习'] },
   // 冷启动落点（D10 b「管理员可选」；前端 ClaudePage 按 landingFor() 读，缺省 auto）
   { key: 'newChatLanding', group: 'defaults', scope: 'user', type: 'enum', options: ['auto', 'temp', 'workspace'], default: 'auto',
-    label: '新对话落点', desc: '打开 Claude 页、没有可以接着看的对话时，空白对话落在哪',
+    label: '新对话位置', desc: '进入 Claude 页面且没有可继续的对话时，空白对话的打开位置。',
     optionLabels: ['自动', '临时对话', '工作空间'],
-    optionDescs: ['管理员落临时对话，其他成员落自己的工作空间', '不归任何项目、不带记忆，30 天没动会清理', '默认工作空间，和平常的对话一样一直留着'] },
+    optionDescs: ['管理员使用临时对话，其他成员使用各自的工作空间', '不属于任何项目，不使用记忆，30 天无活动后将被清理', '默认工作空间，与普通对话一样长期保留'] },
 
   // —— 对话 ——
   { key: 'promptSuggestions', group: 'chat', scope: 'user', type: 'bool', default: true,
-    label: '输入建议', desc: '每次回复完猜你接下来想说的话，输入框空着时以灰字显示；每条建议多一次模型请求' },
+    label: '输入建议', desc: '每次回复后预测你接下来可能输入的内容，在输入框为空时以灰色文字显示。每条建议额外产生一次模型请求。' },
   { key: 'inlineVisualizations', group: 'chat', scope: 'user', type: 'bool', default: true,
-    label: '对话内交互图表', desc: '让 Claude 直接在对话里画图表、示意图和小工具' },
+    label: '对话内交互图表' },
   { key: 'enableWorkflows', group: 'chat', scope: 'user', type: 'bool', default: true, shell: true,
-    label: '动态工作流', desc: '复杂任务让 Claude 并行调度多个 agent。工作流会很快用掉额度' },
+    label: '动态工作流', desc: '处理复杂任务时，Claude 可并行调度多个 agent。工作流将快速消耗额度。' },
   // 原「子 agent 调度偏好」（subagentDispatch）已并入「子 agent 调用策略」（runtime/dispatch-policy.mjs，旧值迁成默认那套的口述备注），
   // 不再是设置项；老客户端写这个键按未知键处理
   { key: 'switchModelsOnFlag', group: 'chat', scope: 'user', type: 'bool', default: false,
-    label: '消息被拦时自动换模型', desc: '关着时会话暂停，由你选「编辑提示词」还是「换模型继续」' },
+    label: '消息被拦截时自动切换模型', desc: '关闭时，会话将暂停，由你选择编辑提示词后重试，或切换模型继续。' },
   { key: 'planClearContext', group: 'chat', scope: 'user', type: 'bool', default: false,
-    label: '批准计划时可清空上下文', desc: '计划审批卡多一个「清空上下文后执行」选项' },
+    label: '批准计划时可清空上下文' },
   { key: 'questionTimeout', group: 'chat', scope: 'user', type: 'enum', options: ['never', '5m', '10m', '30m'], default: '10m',
-    label: 'Claude 提问无人回答时', optionLabels: ['一直等', '5 分钟后继续', '10 分钟后继续', '30 分钟后继续'] },
+    label: 'Claude 提问无人回答时', optionLabels: ['持续等待', '5 分钟后继续', '10 分钟后继续', '30 分钟后继续'] },
   { key: 'replyLanguage', group: 'chat', scope: 'user', type: 'enum', options: ['auto', 'zh', 'en'], default: 'auto',
     label: '回复语言', optionLabels: ['跟随对话', '简体中文', 'English'] },
   { key: 'compactFrac', group: 'chat', scope: 'user', type: 'frac', default: null,
-    label: '自动压缩点', desc: '上下文用到多少时自动压缩；在用量弹层的计量条上拖动设置' },
+    label: '自动压缩点', desc: '上下文使用量达到该比例时自动压缩。可在用量面板的计量条上拖动设置。' },
   // 11-14：缓存多久过期按模型算（订阅号 1 小时；自定义服务按厂商，模型中心里可改），见 runtime/claude-cache.mjs
   { key: 'cacheExpiry', group: 'chat', scope: 'user', type: 'enum', options: ['off', 'hint', 'compact'], default: 'hint',
-    label: '提示缓存快过期时', optionLabels: ['不提示', '只提示', '自动压缩'],
-    desc: '缓存多久过期按模型算：订阅号 1 小时，自定义服务看模型中心',
-    optionDescs: ['', '对话空闲过了缓存寿命，用量环右上角亮一颗小点：下一条会按全价重读', '长对话在缓存过期前先压缩一次，回来接着聊只重写压完的那段'] },
+    label: '提示缓存即将过期时', optionLabels: ['不提示', '仅提示', '自动压缩'],
+    desc: '缓存有效期因模型而异：订阅账号为 1 小时，自定义服务请在模型中心查看。',
+    optionDescs: ['', '对话空闲超过缓存有效期后，用量环右上角显示圆点，下一条消息将按全价重新读取上下文。', '长对话在缓存过期前自动压缩，继续对话时仅重写压缩后的内容。'] },
 
   // —— 会话协作（维护者 10-20：Claude 发起新会话做成三档可选）——
   { key: 'newSessionPolicy', group: 'collab', scope: 'user', type: 'enum', options: ['ask', 'direct', 'onRequest'], default: 'ask', shell: true,
-    label: 'Claude 发起新会话', desc: '你提了与当前任务无关的事、或 Claude 发现值得另开一个会话的活时怎么办',
-    optionLabels: ['先问我', '直接开始', '只在我要求时'],
-    optionDescs: ['弹卡问你「新会话 / 在这里做」，Claude 自己想到的任务出提议卡', '不弹卡，Claude 判断该开就直接开，留一张可停止的卡', 'Claude 不主动提议，只有你明说才开'] },
+    label: 'Claude 发起新会话', desc: '你提出与当前任务无关的请求，或 Claude 发现适合另开会话的任务时的处理方式。',
+    optionLabels: ['先询问', '立即开始', '仅在明确要求时'],
+    optionDescs: ['弹出卡片，由你选择「新会话」或「在此处理」；Claude 主动发现的任务以提议卡显示。', '不弹出选择卡片，由 Claude 判断后自动开启新会话，并显示可停止的卡片。', ''] },
   // 'default' = 不下发，交给 CLI 自己的判定（会问你的模式下直接接收；绕过权限时、对方权限模式不一致或没说明时扣留）。
   // 显式 accept 会压掉 CLI 的这两层保护，所以不能当默认（10-21 安全审查）。
   { key: 'crossSessionInbound', group: 'collab', scope: 'user', type: 'enum', options: ['default', 'accept', 'hold', 'refuse'], default: 'default', admin: true,
-    label: '其它会话发来的消息', desc: '同一台机器上别的 Claude 会话（官方 Claude Desktop、终端或这里的其它会话）发给这里的消息',
-    optionLabels: ['跟随 Claude 默认', '直接接收', '暂存待确认', '拒收'],
-    optionDescs: ['在会询问的权限模式下直接接收；绕过权限时，或对方的权限模式与这里不一致时，暂存待确认', '一律直接接收，对方的话会马上开一轮', '一律暂存，确认接收后才投递', '一律拒收'] },
+    label: '其他会话发来的消息', desc: '来自同一电脑上其他 Claude 会话的消息，包括 Claude Desktop、终端与 Bridge 中的其他会话。',
+    optionLabels: ['跟随 Claude 默认', '立即接收', '暂存待确认', '拒收'],
+    optionDescs: ['在需要确认的权限模式下立即接收；处于绕过权限模式或对方权限模式与当前不一致时，暂存待确认。', '一律立即接收，对方消息将随即开始新一轮。', '', ''] },
 
   // —— 项目对话（运行档位 › 项目：协调者只派活，讨论串去做，runtime/project-mode.mjs）——
   { key: 'projectAskFirst', group: 'project', scope: 'user', type: 'bool', default: false, shell: true,
-    label: '开讨论串前先问我', desc: '关闭时由协调者自行决定并直接开始；开启后每条讨论串开始前先弹出确认卡' },
+    label: '开始讨论串前确认' },
   { key: 'projectMaxLive', group: 'project', scope: 'user', type: 'int', options: [1, 2, 3, 4, 6, 8], default: 4, shell: true,
-    label: '同时在跑的讨论串', desc: '一个项目里最多几条讨论串同时干活，多出来的要等前面的停下',
+    label: '讨论串并发上限', desc: '单个项目中可同时运行的讨论串数量上限，超出的讨论串将排队等待。',
     optionLabels: ['1 条', '2 条', '3 条', '4 条', '6 条', '8 条'] },
   { key: 'projectDailyThreads', group: 'project', scope: 'user', type: 'int', options: [20, 50, 100, 200], default: 100, shell: true,
-    label: '每天最多新开讨论串', desc: '所有项目合计，防止协调者失控派活',
+    label: '单日新建讨论串上限', desc: '按所有项目合计，防止协调者无限制地创建讨论串。',
     optionLabels: ['20 条', '50 条', '100 条', '200 条'] },
   // 原「讨论串模型」「讨论串推理强度」（projectThreadModel / projectThreadEffort）12-04 删掉：讨论串的模型、档位由协调者按活的难易
   // 逐条定——子 agent 调用策略的「发起新会话」范围开着就写 auto:<档>，没开就自己挑（runtime/project-mode.mjs projectNudge）。存档里的旧值留在盘上不读
 
   // —— Git 与拉取请求 ——
   { key: 'branchPrefix', group: 'git', scope: 'user', type: 'string', default: 'claude', shell: true,
-    label: '分支前缀', desc: '新会话工作树分支名的前缀，如 claude/<名字>' },
+    label: '分支前缀', desc: '新会话 worktree 分支名的前缀，例如 claude/<名字>' },
   { key: 'worktreeBaseRef', group: 'git', scope: 'user', type: 'enum', options: ['head', 'fresh'], default: 'head', shell: true,
-    label: '工作树起点', optionLabels: ['当前分支', '远端默认分支'] },
+    label: 'Worktree 起点', optionLabels: ['当前分支', '远端默认分支'] },
   { key: 'autoFixPullRequests', group: 'git', scope: 'user', type: 'bool', default: false, shell: true,
-    label: '自动修复拉取请求', desc: '会话建的拉取请求 CI 失败、出现冲突或有评审意见时，自动叫醒那个会话去处理' },
+    label: '自动修复拉取请求', desc: '会话创建的拉取请求出现 CI 失败、冲突或评审意见时，自动唤醒该会话进行处理。' },
   { key: 'autoArchiveOnPrClose', group: 'git', scope: 'user', type: 'bool', default: false, shell: true,
     label: '拉取请求合并或关闭后自动归档' },
   { key: 'attribution', group: 'git', scope: 'user', type: 'enum', options: ['default', 'none'], default: 'default', shell: true,
-    label: '提交与拉取请求署名', optionLabels: ['带 Claude 署名', '不署名'] },
+    label: '提交与拉取请求署名', optionLabels: ['添加 Claude 署名', '不署名'] },
 
   // —— 会话管理 ——
   { key: 'autoArchiveDays', group: 'sessions', scope: 'user', type: 'int', options: [0, 1, 2, 7, 14, 30], default: 0,
-    label: '归档不活跃的会话', desc: '运行中或有后台任务的会话不会被归档',
+    label: '归档不活跃的会话', desc: '运行中或有后台任务的会话不会被归档。',
     optionLabels: ['从不', '1 天', '2 天', '7 天', '14 天', '30 天'] },
   // 临时对话清理（claude-quick.mjs 的 quickRetention）：按时间 / 只留最近 N 条 / 不清理。清理的都先进回收站，回收站照旧放 30 天
   { key: 'quickRetention', group: 'sessions', scope: 'user', type: 'enum', options: ['ttl30', 'max10', 'max20', 'max50', 'max100', 'never'], default: 'ttl30',
-    label: '清理临时对话', desc: '不归任何项目的临时对话怎么清理。清理的先进回收站，30 天内可以恢复；存为工作空间的不受影响',
-    optionLabels: ['30 天没动的', '只留最近 10 条', '只留最近 20 条', '只留最近 50 条', '只留最近 100 条', '从不清理'],
-    optionDescs: ['最后一次活动超过 30 天的移进回收站', '超出的按最久没动的先移进回收站', '超出的按最久没动的先移进回收站', '超出的按最久没动的先移进回收站', '超出的按最久没动的先移进回收站', '一直留着，直到你自己删除或存为工作空间'] },
+    label: '清理临时对话', desc: '清理后的临时对话将移入回收站，30 天内可恢复；已存为工作空间的对话不受影响。',
+    optionLabels: ['30 天无活动', '仅保留最近 10 条', '仅保留最近 20 条', '仅保留最近 50 条', '仅保留最近 100 条', '从不清理'],
+    optionDescs: ['超过 30 天无活动的对话将移入回收站', '超出数量时，按最久未活动的顺序移入回收站', '超出数量时，按最久未活动的顺序移入回收站', '超出数量时，按最久未活动的顺序移入回收站', '超出数量时，按最久未活动的顺序移入回收站', ''] },
   { key: 'followDesktopArchive', group: 'sessions', scope: 'user', type: 'bool', default: true, admin: true,
-    label: '跟随 Claude Desktop 的归档', desc: '在官方桌面端归档过的会话，这里也算已归档' },
+    label: '跟随 Claude Desktop 的归档' },
 
   // —— 通知（这台设备）——
   { key: 'notifyPermission', group: 'notify', scope: 'device', type: 'bool', default: true, label: '权限请求' },
   { key: 'notifyQuestion', group: 'notify', scope: 'device', type: 'bool', default: true, label: '提问' },
   { key: 'notifyTaskComplete', group: 'notify', scope: 'device', type: 'bool', default: true, label: '任务完成' },
   // 会话出错（额度用完、模型报错、进程中途退出…）：2026-11-07 随会话消息通知加
-  { key: 'notifyError', group: 'notify', scope: 'device', type: 'bool', default: true, label: '任务出错' },
+  { key: 'notifyError', group: 'notify', scope: 'device', type: 'bool', default: true, label: '任务失败' },
 
-  // —— 这台电脑（主机级，管理员）——
+  // —— 此电脑（主机级，管理员）——
   { key: 'keepAwake', group: 'host', scope: 'host', type: 'bool', default: true, admin: true,
-    label: 'Claude 工作时保持唤醒', desc: '有会话在跑时不让电脑进入睡眠；屏幕照常关闭' },
+    label: 'Claude 工作时保持唤醒', desc: '会话运行期间阻止电脑进入睡眠，屏幕仍会正常关闭。' },
   { key: 'keepAwakeOnBattery', group: 'host', scope: 'host', type: 'bool', default: true, admin: true, dependsOn: 'keepAwake',
     label: '使用电池时也保持唤醒' },
 
@@ -164,10 +164,10 @@ export const CLAUDE_SETTINGS = Object.freeze([
   // 注册用户（沙箱身份）也能选自动：路径围栏照旧是硬闸，命令行多一道官方安全检查（auto-mode-rules.mjs 给它写明成员的边界）。
   // 绕过权限不给注册用户——命令行筛查只是字符串匹配，没人看着就只剩这一层（2026-12-08 维护者拍板只开自动）。
   { key: 'allowMemberAutoMode', group: 'safety', scope: 'host', type: 'bool', default: false, admin: true, dependsOn: 'allowAutoMode',
-    label: '允许注册用户使用自动模式', desc: '注册用户的 Claude 也能选「自动」，由官方安全检查判断每一步；仍只能在自己的文件夹里操作。绕过权限只有管理员能用' },
+    label: '允许注册用户使用自动模式', desc: '开启后，每一步操作由官方安全检查审核，注册用户的操作范围仍限于各自的文件夹。绕过权限仍仅限管理员使用。' },
   // —— 调试（改进 harness 用）：开着时系统提示要求 Claude 批判性使用工具，把 harness 的毛病记进服务端根目录 harness-feedback/（agent-api/ops/feedback.mjs feedback.harness）——
   { key: 'debugMode', group: 'debug', scope: 'user', type: 'bool', default: false, admin: true,
-    label: '调试模式', desc: '让 Claude 批判性地使用 harness：工具报错先查是不是工具的锅，遇到冗余设计、缺的功能、不得不绕的路都记成反馈，存进服务端根目录的 harness-feedback 文件夹。用来改进 harness，开着时任务本身排第二' },
+    label: '调试模式', desc: '开启后，Claude 将批判性地使用 harness，把工具缺陷、冗余设计与缺失功能记录为反馈，保存到服务端根目录的 harness-feedback 文件夹。开启期间，任务本身的优先级降低。' },
 ]);
 
 export const CLAUDE_SETTING_BY_KEY = Object.freeze(Object.fromEntries(CLAUDE_SETTINGS.map((s) => [s.key, s])));
@@ -211,8 +211,8 @@ export function claudeSettingVisible(key, view = {}) {
 export function branchPrefixError(v) {
   const s = String(v ?? '').trim();
   if (!s) return null;   // 空 = 恢复默认
-  if (!BRANCH_PREFIX_RE.test(s)) return '用 1–40 个字母、数字或 . _ -，以字母或数字开头';
-  if (BRANCH_PREFIX_RESERVED.test(s)) return '这个前缀留给受保护分支';
+  if (!BRANCH_PREFIX_RE.test(s)) return '需为 1–40 个字母、数字或 . _ -，且以字母或数字开头';
+  if (BRANCH_PREFIX_RESERVED.test(s)) return '此前缀为受保护分支保留';
   return null;
 }
 

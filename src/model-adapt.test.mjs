@@ -281,7 +281,7 @@ test('聚合站的下架报错只念型号名（OpenRouter：No endpoints found 
   const p = { name: 'OpenRouter', protocol: 'openai', baseUrl: 'http://127.0.0.1:5/secretkey/h-1/openai', plugin: { id: 'model-hub', name: '模型中心' } };
   const body = JSON.stringify({ error: { message: 'No endpoints found for baidu/ernie-5.5-flash-preview.', code: 404 } });
   const e = upstreamError(p, p.baseUrl + '/chat/completions', 404, body, 'baidu/ernie-5.5-flash-preview');
-  assert.match(e.message, /找不到这个模型/);
+  assert.match(e.message, /未找到该模型/);
   // 真是地址不对（404 页）时：模型中心的服务不带网关地址，指到模型中心
   const e2 = upstreamError(p, p.baseUrl + '/chat/completions', 404, '<html>not found</html>', 'x/y');
   assert.equal(e2.message.includes('secretkey'), false);

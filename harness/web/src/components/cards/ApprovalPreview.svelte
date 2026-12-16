@@ -13,14 +13,14 @@
   const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`);
   const summary = $derived(
     preview.kind === "command"
-      ? t("要执行的命令")
+      ? t("请求执行的命令")
       : preview.kind === "diff"
-        ? t("改 {path}", { path: preview.path })
+        ? t("修改 {path}", { path: preview.path })
         : preview.kind === "write"
-          ? t("写 {path}（{n} 行 · {size}）", { path: preview.path, n: preview.lines, size: kb(preview.bytes) })
+          ? t("写入 {path}（{n} 行 · {size}）", { path: preview.path, n: preview.lines, size: kb(preview.bytes) })
           : preview.kind === "script"
             ? t("工作流「{name}」", { name: preview.name })
-            : t("要执行的内容"),
+            : t("请求执行的内容"),
   );
   // 收起时，命令本身在摘要后面露一截（不点开也知道是哪条）
   const peek = $derived(preview.kind === "command" ? (preview.command.trim().split("\n")[0] ?? "") : "");
@@ -37,9 +37,9 @@
     {#if preview.background}<div class="meta">{t("后台运行")}</div>{/if}
   {:else if preview.kind === "diff"}
     <div class="meta"><span class="mono">{preview.path}</span>{#if preview.replaceAll}<span> · {t("全部替换")}</span>{/if}</div>
-    <div class="lbl">{t("改前")}</div>
+    <div class="lbl">{t("修改前")}</div>
     <pre class="code diff del">{#each lines(preview.old) as l, i (i)}<span class="ln">{l || " "}</span>{/each}</pre>
-    <div class="lbl">{t("改后")}</div>
+    <div class="lbl">{t("修改后")}</div>
     <pre class="code diff add">{#each lines(preview.new) as l, i (i)}<span class="ln">{l || " "}</span>{/each}</pre>
   {:else if preview.kind === "write"}
     <div class="meta"><span class="mono">{preview.path}</span> · {t("{n} 行", { n: preview.lines })} · {kb(preview.bytes)}</div>
@@ -59,7 +59,7 @@
   {:else}
     <pre class="code">{(preview as { text?: string }).text ?? ""}</pre>
   {/if}
-  {#if preview.truncated}<div class="cut">{t("太长，只摆了开头")}</div>{/if}
+  {#if preview.truncated}<div class="cut">{t("内容过长，仅显示开头")}</div>{/if}
 {/snippet}
 
 {#if open}

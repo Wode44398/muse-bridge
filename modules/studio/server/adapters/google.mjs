@@ -20,11 +20,11 @@ export function vertexTarget(provider, secret) {
   const g = provider.google || {};
   let credentials;
   if (g.credMode === 'json') {
-    if (!secret.sa) throw new AdapterError('这个 Vertex 服务还没上传服务账号 JSON');
-    try { credentials = JSON.parse(secret.sa); } catch { throw new AdapterError('服务账号 JSON 坏了，重新上传一份'); }
+    if (!secret.sa) throw new AdapterError('此 Vertex 服务尚未上传服务账号 JSON');
+    try { credentials = JSON.parse(secret.sa); } catch { throw new AdapterError('服务账号 JSON 无效，请重新上传'); }
   }
   const project = g.project || (credentials ? credentials.project_id : VERTEX_PROJECT) || '';
-  if (!project) throw new AdapterError('这个 Vertex 服务还没填 Google 项目 ID');
+  if (!project) throw new AdapterError('此 Vertex 服务尚未填写 Google 项目 ID');
   return { project, location: g.location || VERTEX_LOCATION || 'global', mediaLocation: g.mediaLocation || VERTEX_MEDIA_LOCATION || 'us-central1', credentials };
 }
 
@@ -108,7 +108,7 @@ export function googleAdapter(dialect) {
     // 测试连接：不花钱。vertex = 取令牌 + countTokens（同一条鉴权 + 项目 + 权限链路，不生成）；gemini = 列一页模型。
     async test(provider, { secret }) {
       if (dev) {
-        if (!secret.key) throw new AdapterError('还没填 API Key');
+        if (!secret.key) throw new AdapterError('尚未填写 API Key');
         await geminiGenAI(secret.key).models.list({ config: { pageSize: 1 } });
         return { detail: 'Gemini API Key 有效' };
       }
@@ -116,7 +116,7 @@ export function googleAdapter(dialect) {
       await vertexAccessToken(t.credentials);
       try { await vertexPing({ project: t.project, location: t.location, credentials: t.credentials }); }
       catch (e) {
-        if (e && e.modelMissing) throw new AdapterError('鉴权通过了，但测试用的几个模型在这个项目 / 区域都调不通：可能已被 Google 下线，或项目还没有这些模型的访问权；换个区域试试，或更新 bridge');
+        if (e && e.modelMissing) throw new AdapterError('鉴权成功，但测试模型在此项目或区域中均无法调用，可能已被 Google 下线，或项目无访问权限。请切换区域或更新 Bridge。');
         throw e;
       }
       return { detail: `项目 ${t.project} · ${t.location} / ${t.mediaLocation}` };
@@ -138,7 +138,7 @@ export function googleAdapter(dialect) {
           if (!kind) continue;
           seen.add(id); out.push({ id, label: m.displayName || id, kind });
         }
-      } catch (e) { throw new AdapterError('拉模型列表失败：' + ((e && e.message) || e)); }
+      } catch (e) { throw new AdapterError('获取模型列表失败：' + ((e && e.message) || e)); }
       return out;
     },
 
@@ -150,7 +150,7 @@ export function googleAdapter(dialect) {
       const model = req.model;   // 手填的未知 Google 模型按种类走同一条路（参数只认通用卡给的）
       const t = dev ? null : vertexTarget(provider, secret);
       const apiKey = dev ? secret.key : '';
-      if (dev && !apiKey) throw new AdapterError('这个 Gemini API 服务还没填 API Key');
+      if (dev && !apiKey) throw new AdapterError('此 Gemini API 服务尚未配置 API Key');
       const p = req.params || {};
 
       if (kind === 'image') {
@@ -211,7 +211,7 @@ export function googleAdapter(dialect) {
           project: t.project, location: t.mediaLocation, credentials: t.credentials,
           onProgress, onSubmit: () => ctx.submitted(), signal,
         });
-        if (!vids.length) throw new AdapterError('Veo 没有返回视频');
+        if (!vids.length) throw new AdapterError('Veo 未返回视频');
         // 多条（count > 1）：每条都是一件作品
         const assets = [];
         for (const v of vids) assets.push({ bytes: await veo.fetchBytes(v, t.project, t.mediaLocation, t.credentials), mime: 'video/mp4', meta: { task } });
@@ -238,14 +238,21 @@ export function googleAdapter(dialect) {
       if (kind === 'music') {
         const music = await import('./music.mjs');
         const images = req.inputs.filter((x) => x.role === 'ref').map((x) => ({ data: b64(x.data), mimeType: x.mime }));
+        // Lyria 4：「改这首」（带上一轮的签名）或「参考音频」，上游一次只收一段
+        const clip = (x) => (x ? { bytes: x.data, mime: x.mime, name: x.name, signature: x.signature || '' } : null);
+        const song = clip(req.inputs.find((x) => x.role === 'song'));
+        const audioRef = song ? null : clip(req.inputs.find((x) => x.role === 'audio'));
+        const editable = !!req.card?.inputs?.song;
         // lyria-002 走媒体区 :predict；lyria-3 系在 Vertex 上走主区（global）generateContent（12-10：us-central1 404）
         const r = await music.generate({
           model, prompt: req.prompt, negativePrompt: req.negative || '', seed: p.seed, count: p.count, outputFormat: p.outputFormat, images,
+          song, audioRef, editable, edit: song ? { edit: p.edit, from: p.from, to: p.to, stemOp: p.stemOp, stem: p.stem } : null,
           project: t?.project, location: t?.mediaLocation, apiKey, credentials: t?.credentials,
           vertex: t ? { project: t.project, location: t.location, credentials: t.credentials } : undefined, signal,
         });
-        // 多条（lyria-002 的 count）每条一件作品；lyria-3 回复里的歌词 / 结构说明进作品侧车（lyrics）
-        return { assets: r.clips.map((c) => ({ bytes: c.bytes, mime: c.mime, ...(r.lyrics ? { meta: { lyrics: r.lyrics } } : {}) })) };
+        // 多条（lyria-002 的 count）每条一件作品；lyria-3 回复里的歌词 / 结构说明进作品侧车（lyrics）；
+        // lyria-4 的签名太大（50 秒约 0.9MB、5 分钟约 5MB）不进侧车，jobs 另存成 <id>.sig（signature 字段）
+        return { assets: r.clips.map((c) => ({ bytes: c.bytes, mime: c.mime, ...(c.signature ? { signature: c.signature } : {}), ...(r.lyrics ? { meta: { lyrics: r.lyrics } } : {}) })) };
       }
       throw new AdapterError('这个方言做不了「' + kind + '」');
     },

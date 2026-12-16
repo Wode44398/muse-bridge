@@ -18,7 +18,7 @@ export function registerAdminAccessRoutes(router, { identify }) {
 
   router.on('POST', '/api/me/admin-access', async (req, res) => {
     const id = identify(req);
-    if (id.kind === 'admin') return J(res, 400, { error: '管理员没有这项设置' });
+    if (id.kind === 'admin') return J(res, 400, { error: '管理员账号无此设置' });
     if (id.kind !== 'user') return J(res, 401, { error: 'unauthorized' });
     let b = {}; try { b = JSON.parse(await readBody(req)) || {}; } catch {}
     const r = setConsents(id.user, { view: b.view, assist: b.assist, device: b.device });

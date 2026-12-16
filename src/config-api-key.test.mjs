@@ -88,7 +88,7 @@ test('认证失败的提示跟着 key 的状态走：在用 key 时不再让人�
   const pool = { claudeAccounts: [{ id: 'a', label: 'A', token: 'sk-ant-oat01-A' }], claudeActiveAccount: 'a' };
   const desk = run({ anthropicApiKey: 'sk-ant-api03-WIZ', ...pool }, { env: { ANTHROPIC_API_KEY: 'sk-ant-api03-WIZ', BRIDGE_SUPERVISED: 'desktop' }, body: auth });
   assert.equal(desk.title, 'API Key 无效');
-  assert.match(desk.hint, /托盘「本机服务端 › 重新配置…」/);
+  assert.match(desk.hint, /托盘菜单「本机服务端 › 重新配置…」/);
   const env = run(pool, { env: { ANTHROPIC_API_KEY: 'sk-ant-api03-ENV' }, body: auth });
   assert.equal(env.title, 'API Key 无效');
   assert.match(env.hint, /ANTHROPIC_API_KEY/);
@@ -97,13 +97,13 @@ test('认证失败的提示跟着 key 的状态走：在用 key 时不再让人�
   assert.match(cfg.hint, /anthropicApiKey/);
   const unused = run({ anthropicApiKey: 'sk-ant-api03-CFG', ...pool }, { body: auth });
   assert.equal(unused.title, '登录已失效');
-  assert.match(unused.hint, /anthropicApiKey 没在用/);
+  assert.match(unused.hint, /anthropicApiKey 当前未使用/);
   // 只有号池令牌：原来的说法一字不动
   const tok = run(pool, { body: auth });
   assert.equal(tok.title, '登录已失效');
-  assert.match(tok.hint, /^令牌过期或被撤销：.*npm run set-auth/);
+  assert.match(tok.hint, /^令牌已过期或已被撤销。.*npm run set-auth/);
   const deskTok = run(pool, { env: { BRIDGE_SUPERVISED: 'desktop' }, body: auth });
-  assert.match(deskTok.hint, /^令牌过期或被撤销：.*托盘「本机服务端 › 重新配置…」里重填。$/);
+  assert.match(deskTok.hint, /^令牌已过期或已被撤销。.*托盘菜单「本机服务端 › 重新配置…」中重新填写。$/);
 });
 
 test('只经环境变量给的 OAuth 令牌：播种进号池能用，但不写进 config.json；下次启动从环境变量补回', () => {

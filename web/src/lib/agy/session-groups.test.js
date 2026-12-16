@@ -137,7 +137,7 @@ const readSrc = (...p) => readFileSync(join(srcRoot, ...p), 'utf8').replace(/\r\
 test('侧栏：标识只在 space 有值时挂、块只在摆法给出 group 时挂；摆法一页问一次、先摆再截；协作空间上不画旧插件外观', () => {
   const sb = readSrc('components', 'agy', 'Sidebar.svelte');
   // 一页一次问全部文件夹（约定 ①），搜索时不摆块
-  assert.match(sb, /planPage\('agy', collabFolders\(grouped\.byProject\)\), \{ blocks: !hasQuery \}\)/);
+  assert.match(sb, /planPage\('agy', collabFolders\(grouped\.byProject\), \{ current: agy\.sessionId \|\| '' \}\), \{ blocks: !hasQuery \}\)/);
   assert.equal((sb.match(/planPage\(/g) || []).length, 1);
   assert.doesNotMatch(sb, /planOf\(/, '一个空间可能对上几个文件夹，不用 planOf');
   assert.match(sb, /onMount\(\(\) => usePages\(\)\)/);

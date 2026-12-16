@@ -363,31 +363,31 @@ export function routerStatus() {
 
 // 切换理由 → 人话（错误卡 / 日志用）。
 export function reasonText(reason) {
-  if (String(reason || '').startsWith('near:')) return reasonText(reason.slice(5)).replace(/已满$/, '快满了');
-  if (reason === 'five_hour') return '5 小时额度已满';
-  if (reason === 'seven_day') return '本周额度已满';
-  if (reason === 'seven_day_opus') return 'Opus 周额度已满';
-  if (reason === 'seven_day_sonnet') return 'Sonnet 周额度已满';
-  if (reason === 'seven_day_overage_included') return 'Fable 周额度已满';
+  if (String(reason || '').startsWith('near:')) return reasonText(reason.slice(5)).replace(/已达上限$/, '接近上限');
+  if (reason === 'five_hour') return '5 小时额度已达上限';
+  if (reason === 'seven_day') return '本周额度已达上限';
+  if (reason === 'seven_day_opus') return 'Opus 周额度已达上限';
+  if (reason === 'seven_day_sonnet') return 'Sonnet 周额度已达上限';
+  if (reason === 'seven_day_overage_included') return 'Fable 周额度已达上限';
   if (reason === 'auth') return 'token 失效';
-  if (reason === 'primary_back') return '首选号额度已恢复';
+  if (reason === 'primary_back') return '首选账号额度已恢复';
   if (reason === 'no_fable') return '该号没有 Fable 额度';
-  if (reason === 'frozen') return '原来的号被冻结了';
-  return SMART_REASON[reason] || '额度已满';
+  if (reason === 'frozen') return '原账号已被冻结';
+  return SMART_REASON[reason] || '额度已用尽';
 }
 
 // 智能分派的落位理由（placement.reasonFor）。
 const SMART_REASON = {
-  fit_only: '只有这个号剩的额度装得下这段任务',
-  refit: '原来的号剩的额度不够跑完这一段，开跑前先换',
-  room: '这个号剩的额度最多',
-  fable_room: '这个号的 Fable 额度剩得最多',
-  keep_fable: '放在这个号上不占 Fable 额度，留给 Fable 任务',
-  keep_opus: '放在这个号上不占 Opus 额度',
-  keep_sonnet: '放在这个号上不占 Sonnet 额度',
-  expiring: '这个号的额度快重置了，先用掉',
-  spread: '和在跑的任务分开，各用各的号',
-  with_parent: '跟主任务在同一个号上',
-  fallback: '各号都快满了，挑了最空的',
-  only: '只有这个号能用',
+  fit_only: '仅此账号的剩余额度足以完成本段任务',
+  refit: '原账号剩余额度不足以完成本段任务，已在开始前切换',
+  room: '此账号剩余额度最多',
+  fable_room: '此账号的 Fable 剩余额度最多',
+  keep_fable: '使用此账号不占用 Fable 额度，为 Fable 任务保留余量',
+  keep_opus: '使用此账号不占用 Opus 额度',
+  keep_sonnet: '使用此账号不占用 Sonnet 额度',
+  expiring: '此账号的额度即将重置，优先使用',
+  spread: '与运行中的任务分别使用不同账号',
+  with_parent: '与主任务使用同一账号',
+  fallback: '所有账号额度均接近用尽，已选择剩余最多的账号',
+  only: '仅此账号可用',
 };

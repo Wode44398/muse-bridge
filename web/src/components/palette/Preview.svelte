@@ -71,13 +71,13 @@
       <span class="pt">
         <span class="t1">
           {#if res}{res.title}
-          {:else if it.kind === 'ask'}{t('发给 {agent}', { agent: agentName(m.askAgent) })}
-          {:else if it.kind === 'nl'}{m.nl?.phase === 'plan' ? t('解析为操作') : m.nl?.phase === 'fail' ? t('未解析为操作') : t('解析中')}
+          {:else if it.kind === 'ask'}{t('发送给 {agent}', { agent: agentName(m.askAgent) })}
+          {:else if it.kind === 'nl'}{m.nl?.phase === 'plan' ? t('解析为操作') : m.nl?.phase === 'fail' ? t('未解析为操作') : t('正在解析…')}
           {:else if it.kind === 'opt' && flow}{flow.cmd.label}
           {:else}{it.title}{/if}
         </span>
         <span class="t2">
-          {#if res}{t('返回的内容')}
+          {#if res}{t('返回结果')}
           {:else if s}{[agentName(s.agent), s.project, s.archived ? t('已归档') : ''].filter(Boolean).join(' · ')}
           {:else if f}{it.sub || t('工作空间')}
           {:else if d}{t('设置')} · {d.sec}
@@ -86,9 +86,9 @@
           {:else if it.kind === 'page'}{t('分页')}
           {:else if it.kind === 'manual'}{t('手册')}
           {:else if it.kind === 'ask'}{t('新对话')}
-          {:else if it.kind === 'nl'}{t('执行前先确认')}
+          {:else if it.kind === 'nl'}{t('执行前需确认')}
           {:else if it.kind === 'opt' && flow}{#if flow.cmd.params.length > 1}{t('第 {i} / {n} 步', { i: flow.step + 1, n: flow.cmd.params.length })}{:else if flow.cmd.setting}{t('设置')} · {flow.cmd.setting.sec}{:else}{flow.cmd.params[0].label}{/if}
-          {:else if it.kind === 'ctx'}{t('带入的内容')}{/if}
+          {:else if it.kind === 'ctx'}{t('带入内容')}{/if}
         </span>
       </span>
     </header>
@@ -147,14 +147,14 @@
           <ul class="mini">{#each st.recent as x}<li><span>{x.title}</span><em>{relTime(x.mtime)}</em></li>{/each}</ul>
         {:else if it.kind === 'routine'}
           <div class="kv"><span>{t('周期')}</span><b>{schedText(it.ref.schedule)}</b></div>
-          {#if it.ref.nextRun}<div class="kv"><span>{t('下一次')}</span><b>{whenText(it.ref.nextRun)}</b></div>{/if}
+          {#if it.ref.nextRun}<div class="kv"><span>{t('下次运行')}</span><b>{whenText(it.ref.nextRun)}</b></div>{/if}
           <div class="kv"><span>{t('状态')}</span><b>{it.ref.enabled ? t('启用') : t('已暂停')}</b></div>
         {:else if it.kind === 'manual'}
           <div class="man sel-text">{@html md}</div>
         {:else if it.kind === 'ask' || (it.kind === 'nl' && m.nl?.phase !== 'plan')}
           <p class="turn u">{it.title}</p>
           {#if m.askAgents.length > 1}
-            <div class="agents" role="radiogroup" aria-label={t('由谁执行')}>
+            <div class="agents" role="radiogroup" aria-label={t('执行 agent')}>
               {#each m.askAgents as a}
                 <button type="button" class="ag" class:on={m.askAgent === a} role="radio" aria-checked={m.askAgent === a} aria-label={agentName(a)} title={agentName(a)} tabindex="-1" onclick={() => (m.askAgent = a)}>
                   <Mark agent={a} bare size={22} {dark} />
@@ -194,7 +194,7 @@
     {/if}
 
     {#if m.actions.length && it.kind !== 'more' && it.kind !== 'opt' && !res}
-      <div class="acts" bind:this={actsEl} role="listbox" aria-label={tc('palette', '动作')}>
+      <div class="acts" bind:this={actsEl} role="listbox" aria-label={tc('palette', '操作')}>
         <span class="apad" bind:this={apadEl}></span>
         {#each m.actions as a, i (a.id)}
           <button type="button" class="act" class:danger={a.danger} data-a={i} role="option" aria-selected={m.col === 'act' && m.actHi === i} tabindex="-1"

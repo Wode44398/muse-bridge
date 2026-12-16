@@ -485,7 +485,7 @@
   });
 
   // 读屏：画廊翻页时播报「第 i / n 个：文件名」
-  const announce = $derived(active && cur && many ? t('第 {i} / {n} 个：{name}', { i: preview.index + 1, n: count, name: cur.name }) : '');
+  const announce = $derived(active && cur && many ? t('第 {i} 个，共 {n} 个：{name}', { i: preview.index + 1, n: count, name: cur.name }) : '');
 </script>
 
 <svelte:window onkeydown={onKey} />

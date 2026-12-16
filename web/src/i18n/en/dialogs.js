@@ -9,5 +9,5 @@ export default {
   '重复 {n} 次': 'Repeated {n} times',
   // —— 调用点的确认钮（GLOSSARY §1.6：确认钮重复动作本身，不写 OK） ——
   '离开': 'Leave',
-  '关掉': 'Turn off',
+  '停用': 'Disable',
 };

@@ -26,7 +26,7 @@ export function capModels(models, defaultModel) {
   const sorted = [...models].sort((a, b) => Number(b.id === defaultModel) - Number(a.id === defaultModel));
   return {
     models: sorted.slice(0, TEXT_CAP), rest: sorted.slice(TEXT_CAP),
-    warnings: [`这个服务有 ${models.length} 个模型，先添加了前 ${TEXT_CAP} 个；其余的在模型列表里，勾上就能加`],
+    warnings: [`此服务共有 ${models.length} 个模型，已添加前 ${TEXT_CAP} 个。其余模型可在模型列表中勾选添加。`],
   };
 }
 
@@ -55,7 +55,7 @@ export function adoptTextService(src, { auto = false, tag = '' } = {}) {
       console.error(`[model-hub] 「${src.name}」并不进已有的服务，改为另建：`, e?.message || e);
     }
   }
-  if (!src.models.length && !auto) throw fail('这个服务里没有启用的对话模型');
+  if (!src.models.length && !auto) throw fail('此服务中没有已启用的对话模型');
   const cap = capModels(src.models, src.defaultModel);
   const service = createHubService({
     name: auto && tag ? freeName(src.name, tag) : src.name, kind: src.protocol, baseUrl: src.baseUrl, authStyle: src.authStyle, headers: src.headers,
@@ -86,7 +86,7 @@ function claudeSource(id) {
 /** 收编 Claude 的一个自定义服务（手动 POST /adopt 与自动迁移共用）→ { service, warnings, merged }。原服务从模型菜单里藏起来。 */
 export function adoptClaudeProvider(id, { auto = false } = {}) {
   const got = claudeSource(id);
-  if (!got) throw fail('没有这个模型服务', 404);
+  if (!got) throw fail('未找到该模型服务', 404);
   const r = adoptTextService(got.src, { auto, tag: 'Claude' });
   updateProvider(got.p.id, { showInPicker: false }, HOST_OWNER);
   markMigrated('claude', got.p.id, r.service.id);

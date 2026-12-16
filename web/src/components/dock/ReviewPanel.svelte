@@ -68,7 +68,7 @@
     return out;
   }
 
-  const stLabel = { A: tc('diff', '新增'), D: tc('diff', '删除'), R: tc('diff', '改名'), U: tc('diff', '未跟踪'), C: tc('diff', '复制') };
+  const stLabel = { A: tc('diff', '新增'), D: tc('diff', '删除'), R: tc('diff', '重命名'), U: tc('diff', '未跟踪'), C: tc('diff', '复制') };
 </script>
 
 <div class="rv">
@@ -77,7 +77,7 @@
   {:else if err}
     <div class="rv-empty sel-text">{err}<button class="rv-retry" onclick={refresh}>{t('重试')}</button></div>
   {:else if !data || !data.git}
-    <div class="rv-empty">{t('该工作空间不是 git 仓库')}</div>
+    <div class="rv-empty">{t('该工作空间不是 Git 仓库')}</div>
   {:else}
     <div class="rv-head">
       <span class="rv-branch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="8" r="2.6"/><path d="M6 8.6v6.8M18 10.6c0 4-5 3.4-8 5"/></svg>{data.base}</span>
@@ -86,9 +86,9 @@
       <button class="rv-refresh" aria-label={t('刷新')} onclick={refresh}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v5h-5"/></svg></button>
     </div>
     {#if !data.files.length}
-      <div class="rv-empty">{t('工作树很干净，没有改动')}</div>
+      <div class="rv-empty">{t('工作树无更改')}</div>
     {:else}
-      <div class="rv-hint">{t('大文件默认折叠，点击文件展开 diff。共 {n} 个文件', { n: data.files.length })} <em class="add">+{data.total.add}</em> <em class="del">−{data.total.del}</em>{#if data.truncated}{t('（已截断）')}{/if}</div>
+      <div class="rv-hint">{t('共 {n} 个文件', { n: data.files.length })} <em class="add">+{data.total.add}</em> <em class="del">−{data.total.del}</em>{#if data.truncated}{t('（已截断）')}{/if}</div>
       <div class="rv-list">
         {#each data.files as f (f.path)}
           <div class="rv-file">
@@ -105,15 +105,15 @@
                 {:else if open[f.path].err}
                   <div class="rv-dload sel-text">{open[f.path].err}</div>
                 {:else if open[f.path].bin}
-                  <div class="rv-dload">{t('二进制文件，无法展示 diff')}</div>
+                  <div class="rv-dload">{t('二进制文件，无法显示 diff')}</div>
                 {:else if !open[f.path].text}
-                  <div class="rv-dload">{t('（无差异内容）')}</div>
+                  <div class="rv-dload">{t('无差异内容')}</div>
                 {:else}
                   <div class="rv-code sel-text">
                     {#each diffLines(open[f.path].text) as ln}
                       <div class="dl {ln.cls}">{ln.l || ' '}</div>
                     {/each}
-                    {#if open[f.path].truncated}<div class="dl meta">{t('…（diff 过长，已截断）')}</div>{/if}
+                    {#if open[f.path].truncated}<div class="dl meta">{t('diff 过长，已截断')}</div>{/if}
                   </div>
                 {/if}
               </div>

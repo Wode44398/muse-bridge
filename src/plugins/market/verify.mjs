@@ -12,7 +12,7 @@ const CAPS = new Set(['process', 'network', 'files', 'env', 'core']);
 
 export function verifyIndexSignature(bytes, sigText, keys) {
   let sig;
-  try { sig = JSON.parse(String(sigText)); } catch { throw new PluginError(502, '索引的签名文件坏了'); }
+  try { sig = JSON.parse(String(sigText)); } catch { throw new PluginError(502, '市场索引的签名文件已损坏'); }
   const key = keys.find((k) => k.id === sig?.keyId);
   if (!key) throw new PluginError(502, `索引用的签名钥匙「${String(sig?.keyId || '').slice(0, 40)}」这台 bridge 不认识（可能要先升级 bridge）`);
   let ok = false;
@@ -20,7 +20,7 @@ export function verifyIndexSignature(bytes, sigText, keys) {
     const pub = crypto.createPublicKey({ key: Buffer.from(key.spki, 'base64'), format: 'der', type: 'spki' });
     ok = crypto.verify(null, bytes, pub, Buffer.from(String(sig.sig || ''), 'base64'));
   } catch { ok = false; }
-  if (!ok) throw new PluginError(502, '索引签名对不上，没采用');
+  if (!ok) throw new PluginError(502, '市场索引签名不匹配，已拒绝使用');
 }
 
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
@@ -47,7 +47,7 @@ const baseEntry = (p, versions) => ({
 });
 
 function head(o, market) {
-  if (!o || typeof o !== 'object' || o.format !== 1 || !Array.isArray(o.plugins) || !Number.isInteger(o.seq)) throw new PluginError(502, '索引格式不认识（format 不是 1）');
+  if (!o || typeof o !== 'object' || o.format !== 1 || !Array.isArray(o.plugins) || !Number.isInteger(o.seq)) throw new PluginError(502, '无法识别的市场索引格式（format 不为 1）');
   if (market && o.market !== market) throw new PluginError(502, `这不是${market === 'community' ? '社区' : ''}市场的索引`);
 }
 

@@ -30,10 +30,10 @@
   }
   async function revoke(id) {
     askId = '';
-    if (await revokeAgentKey(id)) flash(t('已吊销，用这把密钥的 agent 立刻失去访问'));
+    if (await revokeAgentKey(id)) flash(t('已吊销，使用此密钥的 agent 已无法访问'));
   }
   const keyMeta = (k) => [
-    k.seen ? t('最近使用 {when}', { when: relTime(k.seen) }) : t('还没用过'),
+    k.seen ? t('最近使用 {when}', { when: relTime(k.seen) }) : t('从未使用'),
     k.expiresAt ? t('{date} 到期', { date: fmtKeyDay(k.expiresAt) }) : '',
   ].filter(Boolean).join(' · ');
 </script>
@@ -45,12 +45,12 @@
     <div class="ak-fresh-h">{t('新密钥：{name}', { name: agentKeys.fresh.label })}</div>
     <code class="ak-key sel-text">{agentKeys.fresh.key}</code>
     <div class="ak-row">
-      <DButton size="sm" variant="primary" onclick={() => copy(agentKeys.fresh.prompt || agentKeys.fresh.key, t('已复制给 agent 的说明'))}>{t('复制给 agent 的说明')}</DButton>
-      <DButton size="sm" onclick={() => copy(agentKeys.fresh.key, t('密钥已复制'))}>{t('复制密钥')}</DButton>
+      <DButton size="sm" variant="primary" onclick={() => copy(agentKeys.fresh.prompt || agentKeys.fresh.key, t('已复制 agent 接入说明'))}>{t('复制 agent 接入说明')}</DButton>
+      <DButton size="sm" onclick={() => copy(agentKeys.fresh.key, t('已复制密钥'))}>{t('复制密钥')}</DButton>
       <span class="ak-sp"></span>
-      <DButton size="sm" variant="ghost" onclick={dismissFresh}>{t('我已保存好')}</DButton>
+      <DButton size="sm" variant="ghost" onclick={dismissFresh}>{t('我已保存')}</DButton>
     </div>
-    <p class="ak-warn">{t('只显示这一次。')}</p>
+    <p class="ak-warn">{t('仅显示一次。')}</p>
   </section>
 {/if}
 
@@ -72,7 +72,7 @@
   </DRow>
 </DGroup>
 
-<DGroup label={t('密钥')} foot={t('密钥等同你的登录。')}>
+<DGroup label={t('密钥')} foot={t('密钥拥有与你的账号相同的权限。')}>
   {#if !agentKeys.loaded}
     <DRow title={t('正在读取…')} />
   {:else}
@@ -82,7 +82,7 @@
           <span class="ak-inline">
             {#if askId === k.id}
               <DButton size="sm" variant="ghost" onclick={() => (askId = '')}>{t('取消')}</DButton>
-              <DButton size="sm" variant="danger" disabled={agentKeys.busy === 'revoke:' + k.id} onclick={() => revoke(k.id)}>{t('确认吊销')}</DButton>
+              <DButton size="sm" variant="danger" disabled={agentKeys.busy === 'revoke:' + k.id} onclick={() => revoke(k.id)}>{t('吊销')}</DButton>
             {:else}
               <DButton size="sm" variant="danger" onclick={() => (askId = k.id)}>{t('吊销')}</DButton>
             {/if}
@@ -94,7 +94,7 @@
   <DRow title={t('新密钥')} highlight={fl('ak-new')}>
     {#snippet trailing()}
       <span class="ak-inline">
-        <DField bind:value={label} placeholder={t('例如「家里的 Codex」')} width="200px" />
+        <DField bind:value={label} placeholder={t('例如：家里的 Codex')} width="200px" />
         <DButton size="sm" variant="primary" disabled={!label.trim() || agentKeys.busy === 'create'} onclick={create}>{t('生成')}</DButton>
       </span>
     {/snippet}

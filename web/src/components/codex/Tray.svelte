@@ -69,11 +69,11 @@
       type="button"
       class="tchip"
       id="tcProj"
-      title={inThread ? t('在工作区打开项目文件') : t('换项目')}
+      title={inThread ? t('在工作区打开项目文件') : t('切换项目')}
       aria-expanded={cxPop.id === 'proj' ? 'true' : undefined}
       onclick={onProj}
     ><Icon name="folder" /><span class="t roll" use:rolled={projName}></span></button>
-    <span class="tchip ro" id="tcEnv" title={host ? t('在 {host} 上本地运行', { host }) : t('在这台电脑上本地运行')}>
+    <span class="tchip ro" id="tcEnv" title={host ? t('在 {host} 上本地运行', { host }) : t('在此电脑上本地运行')}>
       <Icon name="laptop" /><span class="t">{t('本地')}{#if host}<span class="dim">{' · ' + host}</span>{/if}</span>
     </span>
     {#if space}
@@ -100,7 +100,7 @@
       class="tchip ring-btn"
       class:hot
       id="usage"
-      title={hot ? t('上下文已用 {p}%，快满了——点开可以压缩', { p: pct }) : t('上下文已用 {p}%', { p: pct })}
+      title={hot ? t('上下文已用 {p}%，即将用尽，点击可压缩', { p: pct }) : t('上下文已用 {p}%', { p: pct })}
       aria-label={t('上下文与额度')}
       aria-expanded={cxPop.id === 'usage' ? 'true' : undefined}
       onclick={onRing}

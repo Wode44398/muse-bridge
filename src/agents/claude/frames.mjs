@@ -322,7 +322,7 @@ function onStreamEvent(run, msg) {
     run.send({ type: 'text', text: t });
     recordStep(run.gen, 'write', null, run.plan?.ctx?.key);   // 同类只在换类时记
   } else if (ev?.type === 'content_block_delta' && ev.delta?.type === 'thinking_delta') {
-    // Claude's extended-thinking stream — the "想法" view (phone hides it by default).
+    // Claude's extended-thinking stream — the "思考过程" view (phone hides it by default).
     const t = ev.delta.thinking || '';
     run.ledger.addThink(t.length);
     run.send({ type: 'thinking', text: t });

@@ -34,7 +34,7 @@
 
   const phase = $derived(loginPhase(login, now));
   const left = $derived(login ? minutesLeft(login.expiresAt, now) : 0);
-  const errText = $derived(phase === 'expired' ? t('登录已过期，重新开始一次') : phase === 'error' ? loginErrText(login) : '');
+  const errText = $derived(phase === 'expired' ? t('登录已过期，请重新开始') : phase === 'error' ? loginErrText(login) : '');
   const account = $derived(login?.account?.email || '');
 
   // —— 打开登录页 ——
@@ -71,7 +71,7 @@
       const r = await hubPost('chatgpt/login/start', { ...(serviceId ? { serviceId } : {}), ...(lineId ? { lineId } : {}) });
       const l = r && r.login;
       if (g !== gen || dead) { closeWin(win); cancelQuiet(l?.id); return; }
-      if (!l || !l.id) throw new Error(t('没有结果'));
+      if (!l || !l.id) throw new Error(t('无结果'));
       now = Date.now();
       absorb(l);
       if (l.status === 'pending') openAuth(l.authUrl, win); else closeWin(win);
@@ -163,11 +163,10 @@
         <div class="hero">
           <BrandLogo size={44} logo="openai" name="ChatGPT" />
           <h3 class="ht">{t('ChatGPT 订阅')}</h3>
-          <p class="lead">{t('登录 ChatGPT 账号，用它的套餐额度给 Claude、dimensio、Codex 调模型，不用 API Key。')}</p>
-          <p class="sub">{t('套餐额度与 ChatGPT、Codex 共用；需要 Plus / Pro 等付费套餐。')}</p>
+          <p class="sub">{t('套餐额度与 ChatGPT、Codex 共享。需要 Plus、Pro 等付费套餐。')}</p>
         </div>
-      {:else}
-        <p class="sub">{mode === 'relogin' && email ? t('用 {email} 重新登录一次，额度就能接着用。', { email }) : t('再登录一个 ChatGPT 账号：一个账号额度用完时自动换下一个。')}</p>
+      {:else if mode === 'relogin' && email}
+        <p class="sub">{t('使用 {email} 重新登录后即可继续使用额度。', { email })}</p>
       {/if}
       <div class="acts" class:center={!compact}>
         {@render siwc()}
@@ -182,17 +181,17 @@
     <div class="step wait" in:fade={{ duration: DUR.quick }} aria-live="polite">
       <div class="wh">
         <span class="spin" aria-hidden="true"></span>
-        <span class="wt">{phase === 'exchanging' ? t('正在完成登录…') : t('在打开的页面里登录并同意')}</span>
+        <span class="wt">{phase === 'exchanging' ? t('正在完成登录…') : t('请在新打开的页面中登录并授权')}</span>
         {#if phase === 'pending' && left}<span class="hint">{t('{n} 分钟内有效', { n: left })}</span>{/if}
       </div>
-      {#if mode === 'relogin' && email && phase === 'pending'}<p class="sub">{t('请用 {email} 登录。', { email })}</p>{/if}
+      {#if mode === 'relogin' && email && phase === 'pending'}<p class="sub">{t('请使用 {email} 登录。', { email })}</p>{/if}
       {#if phase === 'pending'}
         <div class="acts">
           <button type="button" class="btn" onclick={() => openAuth(login?.authUrl)}>{@html svg(G.out)}{t('重新打开登录页')}</button>
           <button type="button" class="btn" onclick={cancel}>{t('取消')}</button>
         </div>
         <form class="paste" onsubmit={(e) => { e.preventDefault(); finish(); }} novalidate>
-          <label class="fl" for="cg-paste-{mode}">{t('登录后浏览器停在打不开的 127.0.0.1 页面？把地址栏整段复制到这里')}</label>
+          <label class="fl" for="cg-paste-{mode}">{t('登录后若浏览器停留在无法打开的 127.0.0.1 页面，请将其完整地址粘贴到此处')}</label>
           <div class="pr">
             <input id="cg-paste-{mode}" class="in mono" type="url" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="off"
               bind:value={paste} oninput={() => { pasteErr = ''; }} placeholder="http://127.0.0.1:…/auth/callback?code=…" />
@@ -220,7 +219,7 @@
         <span class="ok" aria-hidden="true">{@html svg(G.check, 2)}</span>
         <h3 class="ht">{account || t('已登录')}</h3>
         <p class="lead">
-          {t('你正在使用 ChatGPT 套餐额度')} · <a href={USAGE_URL} target="_blank" rel="noopener noreferrer">{t('在 ChatGPT 设置里管理用量')}</a>
+          {t('你正在使用 ChatGPT 套餐额度')} · <a href={USAGE_URL} target="_blank" rel="noopener noreferrer">{t('在 ChatGPT 设置中管理用量')}</a>
         </p>
       </div>
       <div class="acts center">

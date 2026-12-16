@@ -25,11 +25,11 @@ export function registerMeRoutes(router, { identify, getCookie, bearerToken }) {
 
   router.on('POST', '/api/me/password', async (req, res) => {
     const id = identify(req);
-    if (id.kind === 'admin') return J(res, 400, { error: '管理员用访问令牌登录，没有密码可改' });
+    if (id.kind === 'admin') return J(res, 400, { error: '管理员使用访问令牌登录，无密码可修改' });
     if (id.kind !== 'user') return J(res, 401, { error: 'unauthorized' });
     const name = users.normName(id.user);
     const w = wrong.get(name);
-    if (w && w.until > Date.now()) return J(res, 429, { error: '原密码错太多次，10 分钟后再试' });
+    if (w && w.until > Date.now()) return J(res, 429, { error: '原密码错误次数过多，请 10 分钟后重试' });
     let b = {}; try { b = JSON.parse(await readBody(req)) || {}; } catch {}
     const pw = String(b.password || '');
     if (pw.length < 8) return J(res, 400, { error: '新密码至少 8 位' });
@@ -40,7 +40,7 @@ export function registerMeRoutes(router, { identify, getCookie, bearerToken }) {
       r.n++;
       if (r.n >= 5) { r.until = Date.now() + LOCK_MS; r.n = 0; }
       wrong.set(name, r);
-      return J(res, 400, { error: '原密码不对' });
+      return J(res, 400, { error: '原密码错误' });
     }
     wrong.delete(name);
     const s = await users.setPassword(name, pw);
@@ -53,7 +53,7 @@ export function registerMeRoutes(router, { identify, getCookie, bearerToken }) {
   router.on('POST', '/api/me/profile', async (req, res) => {
     const id = identify(req);
     if (id.kind !== 'admin' && id.kind !== 'user') return J(res, 401, { error: 'unauthorized' });
-    let b = {}; try { b = JSON.parse(await readBody(req, AVATAR_MAX + 4096)) || {}; } catch { return J(res, 400, { error: '请求格式不对' }); }
+    let b = {}; try { b = JSON.parse(await readBody(req, AVATAR_MAX + 4096)) || {}; } catch { return J(res, 400, { error: '请求格式无效' }); }
     const patch = {};
     if (Object.hasOwn(b, 'name')) patch.name = b.name;
     if (Object.hasOwn(b, 'avatar')) patch.avatar = b.avatar;

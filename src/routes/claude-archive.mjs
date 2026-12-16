@@ -60,7 +60,7 @@ export function registerClaudeArchiveRoutes(router, { identify }) {
       if (!ids.length) return json(res, 200, { ok: true, archive: null, skipped: [], count: 0 });
     } else {
       ids = (Array.isArray(body?.ids) ? body.ids : [body?.id]).map((x) => String(x || '')).filter((x) => ID_RE.test(x)).slice(0, 500);
-      if (!ids.length) return json(res, 400, { error: '没有要归档的会话' });
+      if (!ids.length) return json(res, 400, { error: '未指定要归档的会话' });
       // 取消归档只对眼下确实算已归档的写记录（unarchived 不会被随便灌大）
       ids = ids.filter((id) => (on ? mine.has(id) : (mine.has(id) || quick.has(id)) && !!view(id, mine.get(id)?.mtime, mine.get(id)?.size)));
     }

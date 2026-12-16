@@ -177,7 +177,7 @@
         {#if agy.reconnecting}
           <div class="agy-reconn-bar">
             <span class="agy-load-spin small"></span>
-            <span>{t('连接已断开，正在重连恢复当前进度…')}</span>
+            <span>{t('连接已断开，正在重新连接…')}</span>
           </div>
         {/if}
 

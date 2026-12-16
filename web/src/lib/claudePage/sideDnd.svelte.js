@@ -13,6 +13,7 @@ import { soloUrl } from '../solo.js';
 import { CHAT_REF, canQuoteRef, quoteRef } from '../chatQuote.js';
 import { setSessionDT, endSessionDT, peekSessionDT, readSessionDT, sessionDrag, foreignFingerLift } from '../sessionRef.svelte.js';
 import { IS_CSNAP } from '../csnap.js';
+import { createReorderScroll } from '../sideReorderScroll.js';
 import { t, tc, tr } from '../i18n.js';
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
@@ -69,7 +70,7 @@ export function createSideDnd(pc) {
   }
   function onSessDragStart(e, s) {
     if (!mouseDnd) { e.preventDefault(); return; }
-    const rec = { kind: 'session', id: s.id, title: tr(titleFor(s.id, s.title)) || t('（无标题）'), projectId: s.projectId || null };
+    const rec = { kind: 'session', id: s.id, title: tr(titleFor(s.id, s.title)) || t('无标题'), projectId: s.projectId || null };
     startSide(e, rec);
     // 再放一份四家通用的会话载荷（lib/sessionRef.svelte.js）：拖进别的窗口里别家的输入栏也认得是「引用这段对话」。
     // 放在 startSide 之后：它已把 effectAllowed 定成 copyMove（分屏是 move、引用是 copy），setSessionDT 只在没定过时才设
@@ -78,6 +79,7 @@ export function createSideDnd(pc) {
   function onProjDragStart(e, p) {
     if (!mouseDnd) { e.preventDefault(); return; }
     projList = e.currentTarget?.closest?.('.d-projs') || null;
+    keepScroll.begin(e.currentTarget, e);
     startSide(e, { kind: 'project', id: p.id, path: p.path || '', title: tr(p.name) });
   }
   // 会话拖到侧栏【另一条会话】上松手＝切到那条并引用拖着的这段（手指那套见 sessionDrop）。
@@ -172,15 +174,15 @@ export function createSideDnd(pc) {
         let bg = '';
         try { bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); } catch {}
         Promise.resolve(bd.window.openChat({ url, key: rec.id, title: rec.title, x, y, width, height, bg }))
-          .catch(() => dropToast(t('没能打开新窗口')));
+          .catch(() => dropToast(t('无法打开新窗口')));
       } else {
-        dropToast(tc('claude', '桌面客户端更新后才能把对话拖成独立窗口'));
+        dropToast(tc('claude', '无法将对话拖出为独立窗口，请更新桌面客户端。'));
       }
       return;
     }
     let w = null;
     try { w = window.open(url, 'bridge-chat-' + rec.id, `popup=yes,width=${width},height=${height},left=${x},top=${y}`); } catch {}
-    if (!w) dropToast(t('浏览器拦下了新窗口——允许本站弹出窗口后再拖一次'));
+    if (!w) dropToast(t('浏览器已拦截新窗口。请允许此网站弹出窗口后重新拖动。'));
     else { try { w.focus(); } catch {} }
   }
 
@@ -208,7 +210,7 @@ export function createSideDnd(pc) {
       if (Array.isArray(r?.order)) { pc.projOrder = r.order; pc.cacheOrder(r.order); }
     } catch (e) {
       pc.projOrder = prev; pc.cacheOrder(prev);
-      uiAlert(t('项目顺序没保存上，请重试'), { type: 'error', detail: tr(e?.body?.error || e?.message || '') });
+      uiAlert(t('项目顺序保存失败，请重试'), { type: 'error', detail: tr(e?.body?.error || e?.message || '') });
     } finally { pc.orderPending--; }
   }
   function onProjDragOver(e) {
@@ -272,6 +274,7 @@ export function createSideDnd(pc) {
     const at = insIndexAt(e.currentTarget, e.clientY);
     insAt = -1;
     dropDone = true;
+    if (keepScroll.tremble(e)) return;   // 手一抖拖起来又原地松手：不改顺序
     reorderProject(rec.id, at);
   }
   // 手指：长按项目行拿起（全站同一套门槛与手感），整张项目列表是一个落点，插入位跟着手指的纵坐标走。
@@ -286,7 +289,7 @@ export function createSideDnd(pc) {
         ghost: { name: tr(p.name), isDir: true },
         onStay: (pt) => pc.openMenu({ clientX: pt.clientX, clientY: pt.clientY }, 'project', p.id),
       });
-      if (ok) touchProj = p.id;
+      if (ok) { keepScroll.begin(f.el); touchProj = p.id; }
     });
   }
   const projHoldMove = (e) => hold.track(e);
@@ -304,7 +307,7 @@ export function createSideDnd(pc) {
     if (e.pointerType === 'mouse' || IS_CSNAP) return;
     const row = e.currentTarget;
     sessHold.arm(e, (f) => {
-      const title = tr(titleFor(s.id, s.title)) || t('（无标题）');
+      const title = tr(titleFor(s.id, s.title)) || t('无标题');
       const ok = beginDrag({ type: CHAT_REF, id: s.id, name: title }, {
         x: f.x, y: f.y, pointerId: f.pointerId, pointerType: f.pointerType, sourceEl: f.el,
         ghost: { name: title, iconHtml: CHAT_GHOST_IC },
@@ -326,7 +329,7 @@ export function createSideDnd(pc) {
   const listAt = (x, y) => { try { return document.elementFromPoint(x, y)?.closest('.d-projs') || null; } catch { return null; } };
   const projListZone = {
     key: 'claude-proj-order',
-    label: t('放在这里'),
+    label: t('拖放到此处'),
     effect: 'move',
     accept: (pl) => pl?.type === 'claude-project',
     // 用松手点（第二个参数）而不是 drag.x/y：落地动画开播时 drag.x/y 已被改成落点中心
@@ -344,6 +347,10 @@ export function createSideDnd(pc) {
   const touchIns = $derived(touchProj && drag.overKey === 'claude-proj-order' && scrollTick >= 0 ? insIndexAt(listAt(drag.x, drag.y), drag.y) : -1);
   // 手指拎起项目后真挪了才收起会话行：长按现在也是开菜单的手势，原地按住时整列一收一放会闪一下
   const projDragging = $derived(sideDrag?.kind === 'project' || (!!touchProj && drag.moved));
+  // 会话行收起后列表变短，滚动位置会被钳到头、松手展开也回不去：按被拖的那一块保住它，手抖松手不改顺序
+  // （lib/sideReorderScroll.js；三个侧栏同一套）
+  const keepScroll = createReorderScroll(() => pc.realProjects.map((p) => p.id).join('|'));
+  $effect.pre(() => keepScroll.sync(projDragging));
   const insShown = $derived(touchProj ? touchIns : insAt);
   // 手指那两样是「先不露面」的拖拽（dragdrop 的 lazy）：真挪开之前原地长按只是要菜单，行不变淡
   const liftedId = $derived(sideDrag?.id || (drag.moved ? touchProj || touchSess : null) || null);

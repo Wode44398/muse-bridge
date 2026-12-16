@@ -150,7 +150,7 @@ export const workflowTool: Tool = {
     return {
       confirm: {
         reason: `starting workflow "${meta.name}" fans out sub-agents, so the user confirms it first`,
-        why: `要启动工作流「${meta.name}」：按下面的脚本派出多个子 agent 干活`,
+        why: `启动工作流「${meta.name}」：按以下脚本派发多个子 agent 执行任务`,
       },
       preview: {
         kind: "script",

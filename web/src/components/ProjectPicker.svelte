@@ -62,7 +62,7 @@
     api.projectLocations().then((r) => {
       if (dead) return;
       const list = (r?.locations || []).filter((l) => l && l.id && l.path);
-      if (!list.length) { loadErr = t('没有可用的位置'); loaded = true; return; }
+      if (!list.length) { loadErr = t('暂无可用位置'); loaded = true; return; }
       locations = list;
       loaded = true;
     }).catch((e) => {

@@ -17,34 +17,34 @@ import { bareModelId } from './knowledge.mjs';
 
 export const CACHE_TTL_MAX = 1440;   // 分钟（OpenAI 的延长保留最长 24 小时）
 
-// 厂商 → { min：分钟（null = 文档没写 / 不会很快过期 → 不提示），note：给界面的一句说明（措辞键），src：出处，
+// 厂商 → { min：分钟（null = 文档没写 / 不会很快过期 → 不提示），src：出处，
 // models：同一家里按型号另算的（先匹配先用）}。2026-11-14 逐家查现行官方文档；只给范围的取下限，没写的不编。
 // 我们自己不发延长参数（OpenAI 的 prompt_cache_options / prompt_cache_retention、Kimi 的 prompt_cache_options），所以都按默认档。
 export const CACHE_VENDORS = Object.freeze({
   // 「By default, the cache has a 5-minute lifetime. The cache is refreshed for no additional cost each time the cached content is used.」
   // 发 ttl:"1h" 时是 1 小时（requestMinutes）。Bedrock / Vertex / OpenRouter 上同样，且不带 cache_control 就不缓存
-  anthropic: { min: 5, note: '默认 5 分钟，命中续期', src: 'https://platform.claude.com/docs/en/build-with-claude/prompt-caching' },
+  anthropic: { min: 5, src: 'https://platform.claude.com/docs/en/build-with-claude/prompt-caching' },
   // GPT-5.6 起默认至少 30 分钟（读取后再续 30 分钟）；更早的型号「typically 5 to 10 minutes of inactivity」，取下限
   openai: {
-    min: 5, note: '空闲约 5～10 分钟清除', src: 'https://developers.openai.com/api/docs/guides/prompt-caching',
-    models: [{ re: /^(?:gpt-5[.-](?:[6-9]|\d{2,})|gpt-(?:[6-9]|\d{2,})(?:$|[.-]))/, min: 30, note: '默认至少 30 分钟，命中续期' }],
+    min: 5, src: 'https://developers.openai.com/api/docs/guides/prompt-caching',
+    models: [{ re: /^(?:gpt-5[.-](?:[6-9]|\d{2,})|gpt-(?:[6-9]|\d{2,})(?:$|[.-]))/, min: 30 }],
   },
   // 隐式缓存官方没给时长（Vertex 只写了 24 小时上限、多数更早淘汰）；OpenRouter 文档写平均 3～5 分钟，按 5 分钟估
-  google: { min: 5, note: '隐式缓存时长未公布，按平均约 5 分钟估', src: 'https://openrouter.ai/docs/guides/best-practices/prompt-caching' },
+  google: { min: 5, src: 'https://openrouter.ai/docs/guides/best-practices/prompt-caching' },
   // 「usually within a few hours to a few days」：取「几小时」的下限，按 2 小时
-  deepseek: { min: 120, note: '硬盘缓存，通常几小时到几天才清除', src: 'https://api-docs.deepseek.com/guides/kv_cache' },
+  deepseek: { min: 120, src: 'https://api-docs.deepseek.com/guides/kv_cache' },
   // 「不传 prompt_cache_options 时，系统默认使用 5m TTL」「缓存在有效期内被命中会自动按原 TTL 免费续期」
-  moonshot: { min: 5, note: '默认 5 分钟，命中续期', src: 'https://platform.kimi.com/docs/guide/use-context-caching-feature-of-kimi-api' },
-  zhipu: { min: null, note: '官方未公布缓存时长', src: 'https://docs.bigmodel.cn/cn/guide/capabilities/cache' },
-  qwen: { min: null, note: '官方未公布隐式缓存时长', src: 'https://help.aliyun.com/zh/model-studio/context-cache' },
-  alibaba: { min: null, note: '官方未公布隐式缓存时长', src: 'https://help.aliyun.com/zh/model-studio/context-cache' },
-  bytedance: { min: null, note: '官方未公布隐式缓存时长', src: 'https://docs.volcengine.com/docs/ark/context-cache?lang=zh' },
-  minimax: { min: null, note: '官方未公布缓存时长', src: 'https://platform.minimaxi.com/docs/api-reference/text-prompt-caching' },
-  xiaomi: { min: null, note: '官方未公布缓存时长', src: 'https://mimo.mi.com/llms-full.txt' },
-  xai: { min: null, note: '官方未公布缓存时长', src: 'https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices' },
-  mistral: { min: null, note: '官方未公布缓存时长', src: 'https://docs.mistral.ai/studio-api/conversations/advanced/prompt-caching' },
-  tencent: { min: null, note: '官方未公布缓存时长', src: 'https://cloud.tencent.com/document/product/1823/135874' },
-  baidu: { min: null, note: '官方未公布缓存时长', src: 'https://cloud.baidu.com/doc/qianfan-docs/s/Lmhuc7c2o' },
+  moonshot: { min: 5, src: 'https://platform.kimi.com/docs/guide/use-context-caching-feature-of-kimi-api' },
+  zhipu: { min: null, src: 'https://docs.bigmodel.cn/cn/guide/capabilities/cache' },
+  qwen: { min: null, src: 'https://help.aliyun.com/zh/model-studio/context-cache' },
+  alibaba: { min: null, src: 'https://help.aliyun.com/zh/model-studio/context-cache' },
+  bytedance: { min: null, src: 'https://docs.volcengine.com/docs/ark/context-cache?lang=zh' },
+  minimax: { min: null, src: 'https://platform.minimaxi.com/docs/api-reference/text-prompt-caching' },
+  xiaomi: { min: null, src: 'https://mimo.mi.com/llms-full.txt' },
+  xai: { min: null, src: 'https://docs.x.ai/developers/advanced-api-usage/prompt-caching/best-practices' },
+  mistral: { min: null, src: 'https://docs.mistral.ai/studio-api/conversations/advanced/prompt-caching' },
+  tencent: { min: null, src: 'https://cloud.tencent.com/document/product/1823/135874' },
+  baidu: { min: null, src: 'https://cloud.baidu.com/doc/qianfan-docs/s/Lmhuc7c2o' },
 });
 
 // 官方直连的服务商（brands.mjs providerOf 的键）→ 厂商。不在表里的服务商（聚合站、中转、云托管）按型号认厂商。
@@ -107,17 +107,9 @@ function vendorMinutes(vendor, id) {
   return hit ? hit.min : v.min;
 }
 
-/** 界面用的一句说明（措辞键）：这个模型的缓存时长从哪来。认不出厂商回 ''。 */
-export function cacheTtlNote(id, opts = {}) {
-  const r = cacheTtl(id, opts);
-  if (r.source === 'user') return '';
-  if (r.source === 'request') return '这次请求要了 1 小时缓存';
-  if (r.source === 'local') return '本机模型，缓存不会按时过期';
-  const v = CACHE_VENDORS[r.vendor];
-  if (!v) return '认不出厂商，不知道缓存多久过期';
-  const bare = bareModelId(id);
-  const hit = (v.models || []).find((m) => m.re.test(bare));
-  return (hit && hit.note) || v.note;
+/** 界面上不显示缓存时长的来源说明（属于默认行为说明，按 ZH-STYLE §7 不配小字），恒回 ''；保留导出是为了调用方兼容。 */
+export function cacheTtlNote() {
+  return '';
 }
 
 /** 毫秒版（null → 0，「没有缓存 / 不知道」）。 */

@@ -196,7 +196,7 @@ export function apply(ctx, cfg) {
     return { tone: 'ok', text: 'QQ 在线', items };
   });
 
-  ctx.action({ id: 'probe', label: '检查连接', handler: async () => { await probe(); await refreshGroups(); return online ? `在线，${groupCache.length} 个群` : '连不上：' + lastErr; } });
+  ctx.action({ id: 'probe', label: '检查连接', handler: async () => { await probe(); await refreshGroups(); return online ? `在线，${groupCache.length} 个群` : '无法连接：' + lastErr; } });
 
   const groupOptions = async () => (await refreshGroups()).map((g) => ({ value: String(g.group_id), label: g.group_name || String(g.group_id), desc: g.member_count ? g.member_count + ' 人' : '' }));
   ctx.configOptions('allowGroups', groupOptions);

@@ -28,7 +28,7 @@
 
 <div class="shot">
   <button class="img" onclick={(e) => openChatMedia(pane.chat, item, e.currentTarget.querySelector("img"), src)} use:press={{ scale: 0.995 }}>
-    <img {src} alt={t("页面截图 {url}", { url: item.url })} loading="lazy" onerror={onError} />
+    <img {src} alt={t("页面截图：{url}", { url: item.url })} loading="lazy" onerror={onError} />
   </button>
   <div class="meta">
     <span class="url"><Icon name="camera" size={13} /><span class="u">{item.url}</span></span>

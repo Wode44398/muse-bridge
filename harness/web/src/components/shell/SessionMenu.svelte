@@ -75,7 +75,6 @@
       <MenuItem
         icon="archive"
         label={archived ? t("取消归档") : t("归档")}
-        description={archived ? t("放回项目列表") : t("不在列表里显示，可在侧栏底部「已归档」里找回")}
         onclick={archive}
       />
     {/if}

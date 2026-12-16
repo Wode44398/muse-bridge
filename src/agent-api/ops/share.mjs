@@ -71,7 +71,7 @@ defineOp({
   params: { token: { type: 'string', required: true, max: 64 } },
   handler: async (ctx, args, env) => {
     const r = await internalRequest(env.identity, 'POST', '/api/share/revoke', { token: String(args.token).trim() });
-    if (r.status === 404) throw new OpError('not_found', '没有这条链接（已过期、已撤销，或不是你发的）');
+    if (r.status === 404) throw new OpError('not_found', '未找到该链接（已过期、已撤销，或并非由你创建）');
     if (r.status !== 200 || !r.json?.ok) throw new OpError('failed', '撤销：' + routeError(r));
     return { token: r.json.token, kind: r.json.kind, revoked: true };
   },

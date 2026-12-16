@@ -103,7 +103,7 @@ export async function runRoutine(ctx, id, trigger = 'manual') {
   const r = routines.get(ctx.dataDir, id);
   if (!r) return;
   if (routineRunning.has(id)) {
-    routines.startRun(ctx.dataDir, id, { trigger, status: 'skipped', preview: '上一次运行还没结束，这次跳过。', endedAt: Date.now() });
+    routines.startRun(ctx.dataDir, id, { trigger, status: 'skipped', preview: '上次运行尚未结束，已跳过本次运行。', endedAt: Date.now() });
     return;
   }
   if (r.agent === 'vertex') {   // 残留的 Gemini 引擎任务（立即运行也拦下）
@@ -112,7 +112,7 @@ export async function runRoutine(ctx, id, trigger = 'manual') {
   }
   const dim = r.agent === 'dimensio';
   if (!routineAllowed(ctx, r)) {
-    const why = dim ? 'dimensio 未启用或没有权限，这次没有运行。' : 'Claude 未启用或没有权限，这次没有运行。';
+    const why = dim ? 'dimensio 未启用或无权限，本次未运行。' : 'Claude 未启用或无权限，本次未运行。';
     routines.startRun(ctx.dataDir, id, { trigger, status: 'error', preview: why, endedAt: Date.now(), ...(dim ? { agent: 'dimensio' } : {}) });
     return;
   }
@@ -122,7 +122,7 @@ export async function runRoutine(ctx, id, trigger = 'manual') {
   if (billTo) {
     const block = quotaBlock(billTo);
     if (block) {
-      routines.startRun(ctx.dataDir, id, { trigger, status: 'error', preview: block.title + '：' + block.message + '这次没有运行。', endedAt: Date.now() });
+      routines.startRun(ctx.dataDir, id, { trigger, status: 'error', preview: block.title + '：' + block.message + '本次未运行。', endedAt: Date.now() });
       return;
     }
   }
@@ -208,7 +208,7 @@ async function runClaudeRoutine(ctx, r, onSession) {
     rr = await replayChat({ headers: { [REPLAY_AS_HEADER]: ctx.key, 'user-agent': 'bridge-routine' }, url: '/api/chat', body, family });
   } catch (e) { return { sessionId: cont, text: String((e && e.message) || e), isError: true }; }
   if (!rr || !rr.status || rr.status >= 400) {
-    let reason = `没能开跑（状态 ${rr && rr.status || '未知'}）`;
+    let reason = `启动失败（状态 ${rr && rr.status || '未知'}）`;
     try { const j = JSON.parse((rr && rr.detail) || '{}'); if (j.error) reason = j.error; } catch {}
     return { sessionId: cont, text: reason, isError: true };
   }
@@ -222,8 +222,8 @@ async function runClaudeRoutine(ctx, r, onSession) {
     const m = txt.match(/"message":"([^"]{1,300})"/) || txt.match(/"title":"([^"]{1,120})"/);
     const busy = /"kind":"busy"/.test(txt);
     // 「接着上次的会话」撞上那个会话正在跑（你正在用它）：不顶掉，这次跳过
-    if (busy && cont && findGenBySession(ctx.key, cont)) return { sessionId: cont, text: '接着用的那个会话正在进行中，这次没有打断它。', skipped: true };
-    return { sessionId: cont, text: m ? m[1] : '没能开跑', isError: true };
+    if (busy && cont && findGenBySession(ctx.key, cont)) return { sessionId: cont, text: '上次的会话正在运行，为避免中断，已跳过本次运行。', skipped: true };
+    return { sessionId: cont, text: m ? m[1] : '启动失败', isError: true };
   }
   const ev = gen.events || [];
   const last = (t) => { for (let i = ev.length - 1; i >= 0; i--) if (ev[i] && ev[i].type === t) return ev[i]; return null; };
@@ -256,12 +256,12 @@ async function runDimensioRoutine(ctx, r, onSession, onWaiting) {
       cont = null;
       st = await start(null, r.cwd ? { ...config, workspace: r.cwd } : config);
     }
-  } catch (e) { return { sessionId: cont, text: 'dimensio 没能开跑：' + ((e && e.message) || e), isError: true }; }
+  } catch (e) { return { sessionId: cont, text: 'dimensio 无法开始运行：' + ((e && e.message) || e), isError: true }; }
   if (!st || st.ok !== true || !st.id || !st.runId) {
     // 「接着上次的会话」撞上那个会话正在跑（你正在用它）：不顶掉，这次跳过（同 Claude）
-    if (st && st.code === 'busy' && cont) return { sessionId: cont, text: '接着用的那个会话正在进行中，这次没有打断它。', skipped: true };
+    if (st && st.code === 'busy' && cont) return { sessionId: cont, text: '上次的会话正在运行，为避免中断，已跳过本次运行。', skipped: true };
     const why = (st && st.error) || 'dimensio 没开成';
-    return { sessionId: cont, text: st && st.code === 'config' ? `dimensio 不认这条任务的设置：${why}。请编辑任务重新选型号 / 档位 / 文件夹。` : why, isError: true };
+    return { sessionId: cont, text: st && st.code === 'config' ? `dimensio 不接受该任务的设置：${why}。请编辑任务，重新选择模型、档位或文件夹。` : why, isError: true };
   }
   const sid = String(st.id), runId = String(st.runId);
   onSession(sid);
@@ -278,14 +278,14 @@ async function runDimensioRoutine(ctx, r, onSession, onWaiting) {
       const text = String(s.text || '');
       if (s.outcome === 'done') return { sessionId: sid, text };
       if (s.outcome === 'aborted') {
-        return { sessionId: sid, stopped: true, text: s.by === 'restart' ? 'dimensio 重启，这次运行被中断；重启后它会自动接着做，点进会话看。' : (text || '已停止') };
+        return { sessionId: sid, stopped: true, text: s.by === 'restart' ? 'dimensio 重启，本次运行已中断。重启后将自动继续，请打开会话查看。' : (text || '已停止') };
       }
-      if (s.outcome === 'unknown') return { sessionId: sid, stopped: true, text: 'dimensio 中途重启过，这次运行的结局没记下；会话可能已由重启续跑做完，点进去看。' };
-      return { sessionId: sid, text: text || 'dimensio 这一轮出错了', isError: true };
+      if (s.outcome === 'unknown') return { sessionId: sid, stopped: true, text: 'dimensio 曾在运行中重启，未记录本次运行结果。会话可能已在自动恢复后完成，请打开会话查看。' };
+      return { sessionId: sid, text: text || 'dimensio 本轮运行失败', isError: true };
     }
-    if (s && s.ok === false && s.code === 'gone') return { sessionId: sid, text: 'dimensio 里的这个会话已经不在了。', isError: true };
+    if (s && s.ok === false && s.code === 'gone') return { sessionId: sid, text: '该会话在 dimensio 中已不存在。', isError: true };
     if (s && s.ok === false) lastErr = s.error || lastErr;
-    if (++misses >= DIM_MISS_MAX) return { sessionId: sid, text: `一直问不到 dimensio 这次运行的结果（${lastErr || '没有回应'}），不再等了；点进会话看它跑到哪了。`, isError: true };
+    if (++misses >= DIM_MISS_MAX) return { sessionId: sid, text: `无法获取 dimensio 本次运行的结果（${lastErr || '无响应'}），已停止等待。请打开会话查看进度。`, isError: true };
     await new Promise((res) => setTimeout(res, dimRetryMs));
   }
 }
@@ -312,9 +312,9 @@ export function reconcileRoutines() {
         routines.update(ctx.dataDir, r.id, { nextRun: routines.computeNextRun(r.schedule, now), missedAt: r.nextRun });
       }
       for (const run of (r.runs || []).filter((x) => x.status === 'running')) {
-        routines.patchRun(ctx.dataDir, r.id, run.id, { status: 'stopped', endedAt: now, preview: run.preview || '服务重启，这次运行被中断。' });
+        routines.patchRun(ctx.dataDir, r.id, run.id, { status: 'stopped', endedAt: now, preview: run.preview || '服务重启，本次运行已中断。' });
       }
-      if (r.lastStatus === 'running' && !(r.runs || []).length) routines.update(ctx.dataDir, r.id, { lastStatus: 'error', lastPreview: '服务重启，这次运行被中断。' });
+      if (r.lastStatus === 'running' && !(r.runs || []).length) routines.update(ctx.dataDir, r.id, { lastStatus: 'error', lastPreview: '服务重启，本次运行已中断。' });
     }
   }
 }

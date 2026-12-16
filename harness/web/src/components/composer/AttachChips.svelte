@@ -154,14 +154,14 @@
       {#if u.url}
         <span class="hit">
           {#if u.kind === "video"}<video src={`${u.url}#t=0.1`} muted playsinline preload="metadata"></video>{:else}<img src={u.url} alt="" draggable="false" />{/if}
-          <span class="spin" aria-label={t("上传中…")}></span>
+          <span class="spin" aria-label={t("正在上传…")}></span>
         </span>
       {:else}
         <span class="hit row">
           <span class="ico"><span class="spin small"></span></span>
           <span class="col">
             <span class="name">{u.name}</span>
-            <span class="sub">{u.kind === "folder" ? t("上传中 {done}/{total}", { done: u.done, total: u.total }) : t("上传中…")}</span>
+            <span class="sub">{u.kind === "folder" ? t("正在上传… {done}/{total}", { done: u.done, total: u.total }) : t("正在上传…")}</span>
           </span>
         </span>
       {/if}

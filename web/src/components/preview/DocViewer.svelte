@@ -175,7 +175,7 @@
   const folder = $derived((cur.saveTarget?.rel || '').split('/').slice(0, -1).join(' / '));
   const status = $derived(
     !isText || loading ? null
-      : conflict ? { kind: 'warn', text: t('与别处的修改冲突') }
+      : conflict ? { kind: 'warn', text: t('与其他位置的修改冲突') }
       : P.saving ? { kind: 'busy', text: t('正在保存…') }
       : dirty && editable ? { kind: 'dirty', text: t('未保存') }
       : justSaved ? { kind: 'ok', text: t('已保存') }
@@ -391,7 +391,7 @@
 
   // 手动换编码重新解码（VS Code「通过编码重新打开」）：有没存的修改先不让换（换了就丢）
   async function reopenAs(encName) {
-    if (dirty) { showToast(t('有未保存的修改，先保存再换编码')); return; }
+    if (dirty) { showToast(t('存在未保存的修改，请保存后再更改编码')); return; }
     const c = cur, dk = draftKeyOf(c);
     let bytes = rawFor === dk ? rawBytes : null;
     if (!bytes) {
@@ -485,7 +485,7 @@
       if (m == null) { conflict = { key, theirs: text }; clearTimeout(P.saveT); return; }
       original = text;
       applyText(m);
-      showToast(t('已合并别处对这篇的修改'));
+      showToast(t('已合并其他位置对此文档的修改'));
       P.resave(true);
     } catch { /* 跟盘失败无害，下次事件再试 */ }
   }
@@ -556,11 +556,11 @@
       if (editable) out.push({ id: 'edit', label: mode === 'edit' ? t('完成编辑') : t('编辑'), icon: 'edit', onSelect: toggleEdit });
       if (showTable) {
         out.push({ id: 'find', label: t('筛选行…'), icon: 'search', kbd: 'Ctrl+F', onSelect: () => tv?.openFind() });
-        out.push({ id: 'goto', label: t('跳到行…'), icon: 'gotoLine', kbd: 'Ctrl+G', onSelect: () => tv?.openGoto() });
+        out.push({ id: 'goto', label: t('转到行…'), icon: 'gotoLine', kbd: 'Ctrl+G', onSelect: () => tv?.openGoto() });
         out.push({ id: 'raw', label: t('查看原文'), icon: 'code', onSelect: () => (tableRaw = true) });
       } else {
         out.push({ id: 'find', label: t('查找…'), icon: 'search', kbd: 'Ctrl+F', onSelect: () => cv?.openFind() });
-        out.push({ id: 'goto', label: t('跳到行…'), icon: 'gotoLine', kbd: 'Ctrl+G', onSelect: () => cv?.openGoto() });
+        out.push({ id: 'goto', label: t('转到行…'), icon: 'gotoLine', kbd: 'Ctrl+G', onSelect: () => cv?.openGoto() });
         out.push({ id: 'wrap', label: t('自动换行'), icon: 'wrap', kbd: 'Alt+Z', checked: wrap, keepOpen: true, onSelect: () => (wrap = !wrap) });
         out.push({ id: 'fs', label: t('字号'), icon: 'textSize', submenu: { title: t('字号'), items: () => [
           { id: 'fsUp', label: tc('字号', '放大'), icon: 'zoomIn', kbd: 'Ctrl+=', keepOpen: true, onSelect: () => cv?.zoom(1) },
@@ -595,7 +595,7 @@
   // 恢复 / 合并了草稿：常驻一条提示，直到保存或换篇（原 .doc-restored）
   $effect(() => {
     if (!restored || stale || conflict) return;
-    const h = viewer.toast(restored === 'merged' ? t('已把未保存的草稿与别处的新修改合并') : t('已恢复未保存草稿'), { ms: 0 });
+    const h = viewer.toast(restored === 'merged' ? t('已将未保存的草稿与其他位置的最新修改合并') : t('已恢复未保存草稿'), { ms: 0 });
     return () => h.close();
   });
 
@@ -651,16 +651,16 @@
   {#if conflict}
     <div class="doc-notice warn" role="alert">
       <svg class="doc-notice-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8.5v4.5M12 16.5h.01"/><circle cx="12" cy="12" r="9"/></svg>
-      <span class="doc-notice-t">{t('这篇在别处被修改了，和你没保存的改动冲突')}</span>
+      <span class="doc-notice-t">{t('此笔记已在其他位置被修改，与未保存的修改冲突')}</span>
       <span class="doc-notice-acts">
-        <button class="pri" onclick={P.keepMine}>{t('保留我的')}</button>
-        <button onclick={P.takeTheirs}>{t('用最新版')}</button>
+        <button class="pri" onclick={P.keepMine}>{t('保留我的版本')}</button>
+        <button onclick={P.takeTheirs}>{t('使用最新版本')}</button>
       </span>
     </div>
   {:else if stale}
     <div class="doc-notice" role="alert">
       <svg class="doc-notice-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v5M12 7.5h.01"/><circle cx="12" cy="12" r="9"/></svg>
-      <span class="doc-notice-t">{t('这篇在别处被修改过，未保存的草稿没有自动恢复')}</span>
+      <span class="doc-notice-t">{t('此笔记已在其他位置被修改，草稿未自动恢复')}</span>
       <span class="doc-notice-acts">
         <button class="pri" onclick={useStale}>{t('恢复草稿')}</button>
         <button onclick={dropStale}>{t('丢弃')}</button>

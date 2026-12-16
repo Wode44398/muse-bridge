@@ -128,12 +128,12 @@
       {#if item.refs?.length || chatAtts.length}
         <div class="atts">
           {#each item.refs ?? [] as r (r.id)}
-            <button class="att ref" title={t("引用的对话：{title}（点开）", { title: tr(r.title) })} onclick={(e) => openRef(e, r.id)}>
+            <button class="att ref" title={t("打开引用的对话：{title}", { title: tr(r.title) })} onclick={(e) => openRef(e, r.id)}>
               <Icon name="message" size={13} /><span class="an">{tr(r.title) || t("（空会话）")}</span>
             </button>
           {/each}
           {#each chatAtts as r (r.path)}
-            <button class="att ref" title={t("引用的 {agent} 对话：{title}（点开）", { agent: agentName(r.agent), title: r.title })} onclick={(e) => openChatRef(e, r)}>
+            <button class="att ref" title={t("打开引用的 {agent} 对话：{title}", { agent: agentName(r.agent), title: r.title })} onclick={(e) => openChatRef(e, r)}>
               <Icon name="message" size={13} /><span class="an">{r.title || t("（空会话）")}</span>
             </button>
           {/each}
@@ -152,7 +152,7 @@
           <button
             class="act"
             aria-label={t("从这里改写")}
-            title={t("从这里改写：对话退回到这条消息之前，原话放回输入框，文件不动")}
+            title={t("从这里改写：对话回退到此消息之前，消息内容放回输入框，文件保持不变")}
             onclick={onrewind}
             use:press={{ scale: 0.9 }}
           >

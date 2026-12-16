@@ -32,7 +32,7 @@
   <section class="rc">
     <div class="rc-head">
       <button class="rc-title" onclick={(e) => toggleFold('suggested', e.altKey)}>
-        {t('建议的任务')}<svg class="rc-caret" class:open={!folded} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+        {t('建议任务')}<svg class="rc-caret" class:open={!folded} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       {#if folded}<span class="rc-sum">{t('{n} 个', { n: rows.length })}</span>
       {:else if rows.length >= 2}<button class="rbtn push" disabled={busyAll} onclick={startAll}>{t('全部开始')}</button>{/if}
@@ -43,7 +43,7 @@
           <div class="rr" title={hint(p)}>
             <span class="rr-txt">{p.title || t('未命名任务')}</span>
             <span class="rr-grow"></span>
-            {#if p.status === 'start_failed'}<span class="rr-st warn">{t('没能开始')}</span>{/if}
+            {#if p.status === 'start_failed'}<span class="rr-st warn">{t('启动失败')}</span>{/if}
             <button class="rbtn ghost" disabled={p.busy} aria-label={t('忽略建议「{title}」', { title: p.title })} onclick={() => dismissProposal(p.id)}>{t('忽略')}</button>
             <button class="rbtn" disabled={p.busy || busyAll} onclick={() => startProposals([p.id])}>{p.status === 'start_failed' ? t('重试') : t('开始')}</button>
           </div>

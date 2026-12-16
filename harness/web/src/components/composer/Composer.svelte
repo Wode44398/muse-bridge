@@ -142,12 +142,12 @@
     suggestion ? suggestion : dockedCard && !hasText
       ? replyPlaceholder(dockedCard)
       : goalOn
-        ? t("写下要达成的目标——没达成会自动一轮轮接着做")
+        ? t("描述目标，未达成时将自动继续下一轮")
         : pane.chat.running
-          ? t("运行中——可以插话纠偏，它会在下一步读到")
+          ? t("运行中，可输入插话，agent 将在下一步读取")
           : app.config
-            ? t("描述要做的事")
-            : t("连接中…"),
+            ? t("描述任务")
+            : t("正在连接…"),
   );
 
   // ── 底行胶囊的内容 ───────────────────────────────────────────────────────────────────────
@@ -168,13 +168,13 @@
   );
   const thinkingShown = $derived(thinking !== "off" || alwaysOn);
   const thinkingLabel = $derived(
-    alwaysOn ? t("模型自带思考") : effLabel === "开启" /* i18n-ignore */ ? t("思考") : effLabel && effLabel !== "默认" /* i18n-ignore */ ? tr(effLabel) : thinking,
+    alwaysOn ? t("模型始终思考") : effLabel === "开启" /* i18n-ignore */ ? t("思考") : effLabel && effLabel !== "默认" /* i18n-ignore */ ? tr(effLabel) : thinking,
   );
   // 速度档是全局设置（记「想要的档」、不进会话快照），胶囊上画这个型号上生效的档（往下就近）：Standard 不画，
   // Fast 一枚闪电、Ultrafast 两枚（样稿 speed-tier-demo 的 DimStage .mspd）。只画图形，档名进 aria-label
   const speedShown = $derived<string>(effectiveTier(speedWant(app.config), modelSpeeds(shownCfg?.provider, shownCfg?.model)));
   const modelAria = $derived(
-    (thinkingShown ? t("模型：{model}，思考：{effort}", { model: modelLabel, effort: thinkingLabel }) : t("模型：{model}", { model: modelLabel })) +
+    (thinkingShown ? t("模型：{model}，思考深度：{effort}", { model: modelLabel, effort: thinkingLabel }) : t("模型：{model}", { model: modelLabel })) +
       (speedShown !== "standard" ? ` · ${TIER_NAME[speedShown]}` : ""),
   );
   const vid = $derived(shownCfg?.provider ?? "anthropic");
@@ -443,13 +443,13 @@
     if (p.kind === "project") return app.features.files && Boolean(p.path);
     return false;
   };
-  const refDropLabel = (p: DragPayload) => (p.kind === "project" ? t("引用文件夹「{name}」", { name: p.title }) : t("引用这个对话"));
+  const refDropLabel = (p: DragPayload) => (p.kind === "project" ? t("引用文件夹「{name}」", { name: p.title }) : t("引用此对话"));
   function onRefDrop(p: DragPayload) {
     if (p.kind === "project" && p.path) {
       const folderPath = normFolderPath(p.path);
       const key = foldFolderPath(folderPath);
       if (pane.chat.attachments.some((x) => foldFolderPath(x) === key)) {
-        toast(t("这个文件夹已经引用过了"));
+        toast(t("此文件夹已被引用"));
         return;
       }
       pane.chat.attachments = [...pane.chat.attachments, folderPath];
@@ -604,7 +604,7 @@
               kind={sendKind}
               disabled={!canSend || cooling}
               label={target ? t("回应卡片") : pane.chat.running ? t("插话") : t("发送")}
-              title={target ? replyHint(target) : pane.chat.running ? t("插话：它会在下一步读到这条") : undefined}
+              title={target ? replyHint(target) : pane.chat.running ? t("插话：agent 将在下一步读取") : undefined}
               onclick={submit}
             />
           </div>

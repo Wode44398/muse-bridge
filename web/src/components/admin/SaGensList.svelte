@@ -20,7 +20,7 @@
 </script>
 
 {#if !live.length}
-  <div class="sa-empty">{t('当前没有正在运行的 Agent 对话')}</div>
+  <div class="sa-empty">{t('暂无运行中的 agent 对话')}</div>
 {:else}
   <div class="glist">
     {#each live as g (g.key + (g.sessionId || ''))}

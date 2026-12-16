@@ -211,7 +211,7 @@
   });
 </script>
 
-<div class="agy-voice-bubble" class:sent={fresh} class:playing title={t('原生语音消息')}>
+<div class="agy-voice-bubble" class:sent={fresh} class:playing>
   <button
     type="button"
     class="vb-play"

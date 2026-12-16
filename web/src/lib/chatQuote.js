@@ -37,7 +37,7 @@ export function refClaudeFolder({ path: dirPath, name = '' } = {}) {
   const key = normFolderKey(dirPath);
   if (!key) return false;
   if (compose.attachments.some((a) => a.path && normFolderKey(a.path) === key)) {
-    dropToast(t('这个文件夹已经引用过了'));
+    dropToast(t('此文件夹已被引用'));
     return false;
   }
   const label = name || String(dirPath).split(/[\\/]/).filter(Boolean).pop() || 'folder';
@@ -65,7 +65,7 @@ export function quoteRef(ref, selfId = session.id) {
     list: compose.attachments,
     selfAgent: 'claude',
     selfId: selfId || '',
-    make: (r) => ({ path: null, name: r.title || t('（无标题）'), kind: 'chat', quoteId: r.id, quoteAgent: r.agent, url: null, count: null, pending: true }),
+    make: (r) => ({ path: null, name: r.title || t('无标题'), kind: 'chat', quoteId: r.id, quoteAgent: r.agent, url: null, count: null, pending: true }),
     fill: (live, r) => {
       live.path = r.path;
       live.name = r.name || live.name;

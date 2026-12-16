@@ -106,10 +106,10 @@
     return () => { ctl.stop(); if (pairCtl === ctl) pairCtl = null; pair = { status: 'idle', svg: '', error: '' }; };
   });
   const pairMsg = $derived(pair.status === 'rejected' ? t('已在手机上取消')
-    : pair.status === 'error' ? (tr(pair.error) || t('出错了'))
+    : pair.status === 'error' ? (tr(pair.error) || t('发生错误'))
     : pair.status === 'expired' ? t('二维码已过期') : '');
 
-  const title = $derived(mode === 'token' ? t('用访问令牌登录') : mode === 'qr' ? t('扫码登录')
+  const title = $derived(mode === 'token' ? t('使用访问令牌登录') : mode === 'qr' ? t('扫码登录')
     : mode === 'register' && !firstMeet ? t('注册') : firstMeet ? t('欢迎') : t('欢迎回来'));
   const showSeg = $derived(firstMeet && canReg && (mode === 'login' || mode === 'register'));
   const onEnter = (e, fn) => { if (e.key === 'Enter') fn(); };
@@ -128,7 +128,7 @@
   <div class="col" use:rise>
     <div class="moonw"><SmallMoon play={firstMeet ? 'pen' : 'refl'} /></div>
     {#key title}<h2 use:lineIn>{title}</h2>{/key}
-    <p class="sub">{where}{#if showSeg}{' · '}{t('这台服务器开放注册')}{/if}</p>
+    <p class="sub">{where}</p>
 
     {#if showSeg}
       <div class="segw">
@@ -143,7 +143,7 @@
             {#if recent && !firstMeet}
               <button class="recent" type="button" onclick={useRecent}>
                 <span class="av" aria-hidden="true">{recent.charAt(0).toUpperCase()}</span>
-                <span class="rt"><b>{recent}</b><span>{t('上次在这台设备上登录')}</span></span>
+                <span class="rt"><b>{recent}</b><span>{t('上次在此设备上登录')}</span></span>
               </button>
             {/if}
             <input class="ob-fld" class:err={errAt === 'pw'} bind:this={userEl} bind:value={username} placeholder={tc('settings', '账号')}
@@ -151,24 +151,24 @@
             <input class="ob-fld" class:err={errAt === 'pw'} bind:this={pwEl} bind:value={password} type="password" placeholder={t('密码')}
               autocomplete="current-password" enterkeyhint="go" aria-invalid={errAt === 'pw'} onkeydown={(e) => onEnter(e, doLogin)} />
           {:else if mode === 'register'}
-            <p class="note">{t('服主默认只看得到你的会话标题、时间和用量；看内容要你在设置里允许。')}</p>
+            <p class="note">{t('管理员默认仅可查看你的会话标题、时间和用量。查看会话内容需要你在设置中授权。')}</p>
             <input class="ob-fld" bind:value={invite} placeholder={t('邀请码')} autocomplete="off" autocapitalize="off" spellcheck="false" />
             <input class="ob-fld" bind:value={username} placeholder={t('账号（2–32 位字母/数字/_/-）')} autocomplete="off" autocapitalize="off" spellcheck="false" />
             <input class="ob-fld" bind:value={password} type="password" placeholder={t('密码（至少 8 位）')} autocomplete="new-password" />
             <input class="ob-fld" class:err={errAt === 'reg'} bind:value={password2} type="password" placeholder={t('确认密码')} autocomplete="new-password"
               enterkeyhint="go" onkeydown={(e) => onEnter(e, doRegister)} />
           {:else if mode === 'token'}
-            <p class="note">{t('令牌在服务器那台电脑的托盘「访问信息」里。')}</p>
+            <p class="note">{t('令牌可在服务器所在电脑的系统托盘菜单「访问信息」中查看。')}</p>
             <input class="ob-fld mono" class:err={errAt === 'tok'} bind:value={tok} placeholder={t('访问令牌')}
               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" onkeydown={(e) => onEnter(e, doToken)} />
           {:else}
-            <p class="note">{t('打开手机上的 The Bridge，在账户卡点「扫一扫」')}</p>
+            <p class="note">{t('在手机上打开 The Bridge，点击账户卡片中的「扫码登录网页版」。')}</p>
             <div class="qrwrap">
               <div class="qrbox" class:dim={pair.status !== 'pending'}>{#if pair.svg}{@html pair.svg}{/if}</div>
               {#if pair.status === 'scanned'}
                 <div class="qrov" in:fade={{ duration: 160 }}><b>{t('已扫描')}</b><small>{t('请在手机上确认')}</small></div>
               {:else if pair.status === 'approved'}
-                <div class="qrov"><span class="spin"></span><b>{t('登录中…')}</b></div>
+                <div class="qrov"><span class="spin"></span><b>{t('正在登录…')}</b></div>
               {:else if pair.status === 'loading' || pair.status === 'idle'}
                 <div class="qrov"><span class="spin"></span></div>
               {:else if pair.status !== 'pending'}
@@ -184,7 +184,7 @@
           {/if}
           {#if mode === 'login' && extAuth.list.length}
             {#each extAuth.list as p (p.key)}
-              <Btn kind="soft" size="lg" block onclick={() => startExtLogin(p.key)}>{#if p.icon}<img class="ext-ic" src={p.icon} alt="" />{/if}{t('用 {name} 登录', { name: p.label })}</Btn>
+              <Btn kind="soft" size="lg" block onclick={() => startExtLogin(p.key)}>{#if p.icon}<img class="ext-ic" src={p.icon} alt="" />{/if}{t('使用 {name} 登录', { name: p.label })}</Btn>
             {/each}
           {/if}
         </div>
@@ -196,7 +196,7 @@
         {#if canScan}<button class="ob-lnk" type="button" onclick={scanConnect}>{t('扫码连接')}</button>
         {:else}<button class="ob-lnk" type="button" onclick={() => setMode('qr')}>{t('扫码登录')}</button>{/if}
         <span class="dot" aria-hidden="true">·</span>
-        <button class="ob-lnk" type="button" onclick={() => setMode('token')}>{t('用访问令牌登录')}</button>
+        <button class="ob-lnk" type="button" onclick={() => setMode('token')}>{t('使用访问令牌登录')}</button>
         {#if !firstMeet && canReg}
           <span class="dot" aria-hidden="true">·</span>
           <button class="ob-lnk" type="button" onclick={() => setMode('register')}>{t('注册新账号')}</button>
@@ -204,7 +204,7 @@
       {:else if mode === 'register' && showSeg}
         <!-- 第一次见面：注册和登录之间靠上面的分段切 -->
       {:else}
-        <button class="ob-lnk" type="button" onclick={() => setMode('login')}>{t('用账号密码登录')}</button>
+        <button class="ob-lnk" type="button" onclick={() => setMode('login')}>{t('使用账号密码登录')}</button>
         {#if mode === 'token' && canScan}
           <span class="dot" aria-hidden="true">·</span>
           <button class="ob-lnk" type="button" onclick={scanConnect}>{t('扫码连接')}</button>

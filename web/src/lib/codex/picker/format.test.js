@@ -30,7 +30,7 @@ test('重置时间：一天内写相对，再远写星期几', () => {
   const now = new Date(2026, 10, 25, 10, 0, 0).getTime();   // 周三
   const sec = (ms) => Math.floor(ms / 1000);
   assert.equal(resetText(sec(now + 130 * 60e3), now), '2 小时 10 分后重置');
-  assert.equal(resetText(sec(now + 35 * 60e3), now), '35 分后重置');
+  assert.equal(resetText(sec(now + 35 * 60e3), now), '35 分钟后重置');
   assert.equal(resetText(sec(now + 3 * 3600e3), now), '3 小时后重置');
   assert.equal(resetText(sec(new Date(2026, 10, 26, 9, 0).getTime() + 86400e3), now), '周五 09:00 重置');
   assert.equal(resetText(0, now), '');

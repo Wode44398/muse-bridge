@@ -272,19 +272,19 @@ export function createSplitPanes(pc) {
   };
   function quoteIdleLabel() {
     const rec = liveRec();
-    if (rec?.kind === 'project') return tc('claude', '放到输入框＝引用这个文件夹');
-    return tc('claude', '放到输入框＝引用这段对话');
+    if (rec?.kind === 'project') return tc('claude', '拖到输入框以引用此文件夹');
+    return tc('claude', '拖到输入框以引用此对话');
   }
   function quoteLabelFor(target) {
     const rec = liveRec();
     if (rec?.kind === 'project') {
-      if (!quoteOk(target)) return t('这个文件夹已经引用过了');
+      if (!quoteOk(target)) return t('此文件夹已被引用');
       return t('引用文件夹「{name}」', { name: rec.title || '' });
     }
     const ref = refOfRec(rec);
-    if (ref?.agent === 'claude' && ref.id && ref.id === quoteTargetId(target)) return tc('claude', '不能引用对话自己');
-    if (!quoteOk(target)) return t('这个对话已经引用过了');
-    return target === 'main' ? pc.quoteLabel() : tc('claude', '引用到这个对话');
+    if (ref?.agent === 'claude' && ref.id && ref.id === quoteTargetId(target)) return tc('claude', '对话无法引用自身');
+    if (!quoteOk(target)) return t('此对话已被引用');
+    return target === 'main' ? pc.quoteLabel() : tc('claude', '引用到此对话');
   }
   // rec：项目 / 本页侧栏的会话（kind:'session'）/ 任何一家的会话引用（{ agent, id, title }，kind 可有可无）
   function quoteInto(target, rec) {

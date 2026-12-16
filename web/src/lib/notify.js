@@ -83,8 +83,8 @@ export function agentEnd(label, body, opts = {}) {
   if (!document.hidden) return;                               // 前台但在别的页：举旗足够
   if (serverNotified(label)) return;                          // 由服务端会话消息通知接手；其余 agent 走本机 JS 通知
   if (!kindOn(opts.error ? 'error' : 'done')) return;
-  const title = opts.error ? t('{label} · 出错', { label: label || 'Claude' }) : t('{label} · 完成', { label: label || 'Claude' });
-  const text = clip(body) || (opts.error ? t('出错了') : t('回复已生成'));
+  const title = opts.error ? t('{label} · 失败', { label: label || 'Claude' }) : t('{label} · 已完成', { label: label || 'Claude' });
+  const text = clip(body) || (opts.error ? t('发生错误') : t('回复已生成'));
   if (a && a.agentDone) { try { a.agentDone(title, text); return; } catch {} }
   if (a && a.showNotification) { try { a.showNotification(title, text); return; } catch {} }
   try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body: text }); } catch {}
@@ -103,7 +103,7 @@ export function notifyKind(kind, { title = '', body = '', watching = false, tag 
     shownTags.add(k);
     if (shownTags.size > 200) shownTags.delete(shownTags.values().next().value);
   }
-  const head = title || (kind === 'permission' ? t('Claude · 待批准') : kind === 'question' ? t('Claude · 待回复') : t('{label} · 完成', { label: 'Claude' }));
+  const head = title || (kind === 'permission' ? t('Claude · 待批准') : kind === 'question' ? t('Claude · 待回复') : t('{label} · 已完成', { label: 'Claude' }));
   const text = clip(body) || (kind === 'permission' ? t('有一项操作待批准') : kind === 'question' ? t('有一个问题待回复') : t('回复已生成'));
   const a = A();
   if (a && a.showNotification) { try { a.showNotification(head, text); return true; } catch {} }

@@ -62,7 +62,7 @@ import { registerModelConfigRoutes } from './model-config.mjs';
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
 const ID_RE = /^[0-9a-f-]{36}$/;
 // 托管服务（方案 §3.8）的连接、Key、模型清单都归模型中心：在 Studio 这边改了，下次模型中心同步又会被盖掉
-const MANAGED_MSG = '这个服务由模型中心管理，请到 设置 › 模型中心 里改';
+const MANAGED_MSG = '此服务由模型中心管理，请在「设置 › 模型中心」中修改';
 const managedError = () => Object.assign(new Error(MANAGED_MSG), { status: 400 });
 // 托管标记只有桥接对象（hub-bridge.mjs）能写：前端 / 外部请求带来的一律丢掉
 const withoutHubFields = (o) => { if (!o || typeof o !== 'object' || Array.isArray(o)) return {}; const { managedBy, hubRef, ...rest } = o; return rest; };
@@ -74,7 +74,7 @@ export function registerStudioApi(router, { identify }) {
     if (!who || who.kind === 'none' || who.kind === 'share') { json(res, 401, { error: 'unauthorized' }); return null; }
     const ctx = contextFor(who);
     const owner = studioOwner(ctx);
-    if (!owner) { json(res, 403, { error: 'Media Studio 没对你开放（管理员没开，或没给你勾）' }); return null; }
+    if (!owner) { json(res, 403, { error: 'Media Studio 未向你开放。管理员尚未启用或未授予你访问权限。' }); return null; }
     return { ctx, owner };
   };
   const body = async (req, res, max = 512 * 1024) => {
@@ -193,7 +193,7 @@ export function registerStudioApi(router, { identify }) {
 
   router.on('POST', '/api/studio/providers/import-vertex', async (req, res) => {
     const g = guard(req, res); if (!g) return;
-    if (g.owner !== HOST_OWNER) return json(res, 403, { error: '只有主机管理员能导入 Vertex' });
+    if (g.owner !== HOST_OWNER) return json(res, 403, { error: '仅服务器管理员可导入 Vertex' });
     run(res, () => importVertex());
   });
 
@@ -216,7 +216,7 @@ export function registerStudioApi(router, { identify }) {
         const p = getProvider(String(b.id), g.owner);
         if (!p) throw Object.assign(new Error('没有这个媒体服务'), { status: 404 });
         if (isManaged(p)) throw managedError();
-        if (!discoverable(p)) throw Object.assign(new Error('这种服务没有模型列表接口，不能自动发现'), { status: 400 });
+        if (!discoverable(p)) throw Object.assign(new Error('此类服务不提供模型列表接口，无法自动发现模型'), { status: 400 });
         await syncProvider(g.owner, p.id, { reason: 'manual' });
         results[p.id] = syncView(g.owner, p.id);
       } else {
@@ -278,7 +278,7 @@ export function registerStudioApi(router, { identify }) {
     const id = url.pathname.slice('/api/studio/jobs/'.length);
     if (!ID_RE.test(id)) return json(res, 404, { error: 'not found' });
     const job = getJob(g.owner, id);
-    if (!job) return json(res, 404, { error: '没有这个任务' });
+    if (!job) return json(res, 404, { error: '未找到该任务' });
     json(res, 200, { ok: true, job });
   });
   router.prefix('POST', '/api/studio/jobs/', async (req, res, url) => {
@@ -288,12 +288,12 @@ export function registerStudioApi(router, { identify }) {
     if (m[2] === 'resume') {
       return run(res, () => {
         const job = resumeJob(g.ctx, m[1]);
-        if (!job) throw Object.assign(new Error('没有这个任务'), { status: 404 });
+        if (!job) throw Object.assign(new Error('未找到该任务'), { status: 404 });
         return { job };
       });
     }
     const job = cancelJob(g.owner, m[1]);
-    if (!job) return json(res, 404, { error: '没有这个任务' });
+    if (!job) return json(res, 404, { error: '未找到该任务' });
     json(res, 200, { ok: true, job });
   });
 
@@ -309,12 +309,12 @@ export function registerStudioApi(router, { identify }) {
     if (pk) {
       // 只在这个人自己的媒体目录里找（g.ctx.media 按身份分份），别人的作品 id 在这里就是 404
       const r = await ensurePeaks(g.ctx.media, pk[1]).catch(() => null);
-      if (!r) return assetExists(g.ctx, pk[1]) ? json(res, 400, { error: '只有配音和音乐有波形' }) : json(res, 404, { error: '没有这个作品' });
+      if (!r) return assetExists(g.ctx, pk[1]) ? json(res, 400, { error: '仅配音和音乐支持波形' }) : json(res, 404, { error: '未找到该作品' });
       return json(res, 200, { ok: !!r.peaks, peaks: r.peaks || null, duration: r.duration || null });
     }
     const id = url.pathname.slice('/api/studio/assets/'.length);
     const asset = ID_RE.test(id) ? getAsset(g.ctx, id) : null;
-    if (!asset) return json(res, 404, { error: '没有这个作品' });
+    if (!asset) return json(res, 404, { error: '未找到该作品' });
     json(res, 200, { ok: true, asset });
   });
   router.prefix('POST', '/api/studio/assets/', async (req, res, url) => {
@@ -324,7 +324,7 @@ export function registerStudioApi(router, { identify }) {
     const b = await body(req, res, 16 * 1024); if (!b) return;
     run(res, () => {
       if (m[2] === 'save') return saveAsset(g.ctx, m[1], { dir: typeof b.dir === 'string' ? b.dir : undefined, name: typeof b.name === 'string' ? b.name : undefined }, effectiveStudioSettings(g.owner));
-      if (!deleteAsset(g.ctx, m[1], { withFile: b.withFile === true })) throw Object.assign(new Error('没有这个作品'), { status: 404 });
+      if (!deleteAsset(g.ctx, m[1], { withFile: b.withFile === true })) throw Object.assign(new Error('未找到该作品'), { status: 404 });
       forgetResult(g.owner, m[1]);
       busPublish(g.owner, { type: 'studio.asset.deleted', id: m[1] });   // 同一个人开着的其它设备也拿掉它
       return {};
@@ -344,7 +344,7 @@ export function registerStudioApi(router, { identify }) {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res, 32 * 1024); if (!b) return;
     const scope = b.scope === 'host' ? 'host' : 'mine';
-    if (scope === 'host' && g.owner !== HOST_OWNER) return json(res, 403, { error: '主机级设置只有管理员能改' });
+    if (scope === 'host' && g.owner !== HOST_OWNER) return json(res, 403, { error: '仅管理员可修改服务器级设置' });
     // 默认模型：服务要真的存在（主机级 = 主机的服务；个人 = 自己的 + 管理员共享的），模型要在这个服务里、种类对得上。
     // 存进去后服务被删 / 停用的，目录照常回落到别的默认（catalog defaultFor），这里只挡写入时就不存在的
     const d = b.values && typeof b.values === 'object' ? b.values.defaults : null;
@@ -352,7 +352,7 @@ export function registerStudioApi(router, { identify }) {
       for (const [kind, x] of Object.entries(d)) {
         if (!x || typeof x !== 'object') continue;
         const p = findProvider(String(x.provider || ''), scope === 'host' ? HOST_OWNER : g.owner);
-        if (!p) return json(res, 400, { error: `默认模型里的服务不存在：${String(x.provider || '').slice(0, 40)}` });
+        if (!p) return json(res, 400, { error: `未找到默认模型所用的服务：${String(x.provider || '').slice(0, 40)}` });
         if (!p.models.some((m) => m.id === x.model && m.kind === kind)) return json(res, 400, { error: `服务「${p.name}」里没有这个${{ image: '图像', video: '视频', speech: '配音', music: '音乐' }[kind] || ''}模型：${String(x.model || '').slice(0, 80)}` });
       }
     }

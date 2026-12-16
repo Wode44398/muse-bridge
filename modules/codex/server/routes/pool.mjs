@@ -40,7 +40,7 @@ export function registerCodexPoolRoutes(router, { identify }) {
   router.on('GET', '/api/codex/pool/login/status', (req, res, url) => {
     const ctx = adminCtx(req, res); if (!ctx) return;
     const flow = loginStatus(String(url.searchParams.get('flowId') || ''));
-    if (!flow) { replyJson(res, 404, { error: '没有这个登录流程' }); return; }
+    if (!flow) { replyJson(res, 404, { error: '登录流程不存在' }); return; }
     replyJson(res, 200, { flow });
   });
 
@@ -109,7 +109,7 @@ export function registerCodexPoolRoutes(router, { identify }) {
     const id = String(body.id || '');
     if (!accounts.getAccount(id)) { replyJson(res, 404, { error: '账号不存在' }); return; }
     const server = hostOf(id);
-    if (server && (server.turns.size || server.serverRequests.size)) { replyJson(res, 409, { error: '这个账号还有任务在跑' }); return; }
+    if (server && (server.turns.size || server.serverRequests.size)) { replyJson(res, 409, { error: '该账号仍有任务在运行' }); return; }
     try {
       if (server) { await server.stop({ graceful: true }); server.resetBackoff(); }
       clearCooldown(id);

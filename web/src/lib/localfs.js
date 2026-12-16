@@ -79,15 +79,15 @@ export function hasLocalWrite() { const s = S(); return !!(s && typeof s.localWr
 // 写文本到本地工作空间根下（助手 save_file·phone_local 用）。返回 {ok,name} 或 {error}。
 export function localWrite(rel, content) {
   const s = S();
-  if (!s || typeof s.localWrite !== 'function') return { error: t('此设备不支持写入手机本地（需在新版 app 内）') };
-  if (typeof s.hasLocalRoot === 'function' && !s.hasLocalRoot()) return { error: t('尚未授权本地工作空间文件夹——请在工作空间「本地」tab 选一个手机文件夹') };
+  if (!s || typeof s.localWrite !== 'function') return { error: t('无法写入手机本地存储，请使用最新版 App') };
+  if (typeof s.hasLocalRoot === 'function' && !s.hasLocalRoot()) return { error: t('尚未授权本地文件夹，请在工作空间的「本地」选项卡中选择手机文件夹') };
   try { const r = JSON.parse(s.localWrite(rel, String(content ?? ''), false)) || {}; return r.ok ? { ok: true, name: r.name } : { error: r.error || t('写入失败') }; }
   catch (e) { return { error: String(e?.message ?? e) }; }
 }
 // 二进制写（md 编辑器插图等）：b64 不带 data: 前缀。目标目录必须已存在、同名会被覆盖——调用方自己避让。
 export function localWriteB64(rel, b64) {
   const s = S();
-  if (!s || typeof s.localWrite !== 'function') return { error: t('此设备不支持写入手机本地（需在新版 app 内）') };
+  if (!s || typeof s.localWrite !== 'function') return { error: t('无法写入手机本地存储，请使用最新版 App') };
   try { const r = JSON.parse(s.localWrite(rel, String(b64 || ''), true)) || {}; return r.ok ? { ok: true, name: r.name } : { error: r.error || t('写入失败') }; }
   catch (e) { return { error: String(e?.message ?? e) }; }
 }

@@ -85,7 +85,7 @@ export function loadCodexSettings() {
         forget('codex');
         Object.assign(cx, { admin: false, effective: null, settings: null, choices: null, cli: null, pool: null, archived: [], archivedLoaded: false });
       }
-      setErr('settings', e, t('读不到 Codex 设置'));
+      setErr('settings', e, t('无法读取 Codex 设置'));
     }
     finally { cx.loading = false; cx.loaded = true; cx.snap = false; }
   });
@@ -105,7 +105,7 @@ export async function saveCodexSettings(patch, area = 'settings') {
     for (const [who, v] of Object.entries(patch.approval)) next.approval[who] = { ...(before.approval?.[who] || {}), ...v };
   }
   cx.settings = next;
-  const r = await run('settings:' + area, area, () => api.post('/api/codex/settings', patch), t('没存上'));
+  const r = await run('settings:' + area, area, () => api.post('/api/codex/settings', patch), t('保存失败'));
   if (!r) { cx.settings = before; return false; }
   applySettingsView(r);
   keep();
@@ -148,7 +148,7 @@ async function readPool(usage, force) {
   try {
     mergePool(await api.get(usage ? '/api/codex/pool/usage' + (force ? '?force=1' : '') : '/api/codex/pool'));
     setErr('pool', null);
-  } catch (e) { setErr('pool', e, t('读不到 Codex 号池')); }
+  } catch (e) { setErr('pool', e, t('无法读取 Codex 账号池')); }
   finally { cx.usageBusy = false; cx.poolLoading = false; }
 }
 
@@ -166,7 +166,7 @@ async function poolOp(key, area, path, body, fallback) {
   return r;
 }
 export const activateAccount = (id) => poolOp('acct:' + id + ':active', 'acct:' + id, '/api/codex/pool/active', { id }, t('切换失败'));
-export const updateAccount = (id, patch) => poolOp('acct:' + id + ':update', 'acct:' + id, '/api/codex/pool/update', { id, ...patch }, t('没存上'));
+export const updateAccount = (id, patch) => poolOp('acct:' + id + ':update', 'acct:' + id, '/api/codex/pool/update', { id, ...patch }, t('保存失败'));
 /** 冻结 / 解冻（服务端 pool/accounts.mjs setFreeze）：forMs 0 = 直到手动解冻。回 { ok } 或 { error }，错误由调用方就地显示。 */
 export async function setCodexFreeze(id, frozen, forMs = 0) {
   try {
@@ -188,19 +188,19 @@ export function moveAccount(id, delta) {
   if (vj === vi) return null;
   const j = list.findIndex((a) => a.id === vis[vj].id);
   if (j < 0) return null;
-  return poolOp('acct:' + id + ':move', 'acct:' + id, '/api/codex/pool/move', { id, index: j }, t('没移动成功'));
+  return poolOp('acct:' + id + ':move', 'acct:' + id, '/api/codex/pool/move', { id, index: j }, t('移动失败'));
 }
 /** 用掉一张重置卡（不可撤回：调用方先确认）。 */
 export async function useResetCredit(id) {
   const key = (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(36).slice(2));
-  const r = await run('acct:' + id + ':reset', 'acct:' + id, () => api.post('/api/codex/pool/reset-credit', { id, confirm: true, idempotencyKey: key }), t('没用上重置卡'));
+  const r = await run('acct:' + id + ':reset', 'acct:' + id, () => api.post('/api/codex/pool/reset-credit', { id, confirm: true, idempotencyKey: key }), t('使用重置卡失败'));
   if (r) await loadCodexPool({ usage: true, force: true });
   return r;
 }
 export async function setRouter(patch) {
   const before = cx.pool?.router ? { ...cx.pool.router } : null;
   if (cx.pool?.router) cx.pool = { ...cx.pool, router: { ...cx.pool.router, ...patch } };
-  const r = await run('router', 'router', () => api.post('/api/codex/pool/router', patch), t('没存上'));
+  const r = await run('router', 'router', () => api.post('/api/codex/pool/router', patch), t('保存失败'));
   if (!r) { if (before) cx.pool = { ...cx.pool, router: before }; return false; }
   if (r.router) cx.pool = { ...cx.pool, router: r.router };
   return true;
@@ -210,7 +210,7 @@ export async function setRouter(patch) {
 
 /** 发起设备码登录（accountId 给了 = 重新登录那个号）。返回流程 { flowId, verificationUrl, userCode, expiresAt, state }，失败返回 null。 */
 export async function startDeviceLogin({ accountId = null, label = '' } = {}) {
-  const r = await run('login', 'login', () => api.post('/api/codex/pool/login/start', { accountId: accountId || undefined, label: String(label || '').trim() || undefined }), t('没能发起登录'));
+  const r = await run('login', 'login', () => api.post('/api/codex/pool/login/start', { accountId: accountId || undefined, label: String(label || '').trim() || undefined }), t('发起登录失败'));
   const flow = r?.flow || null;
   if (flow) cx.flows = { ...cx.flows, [flow.flowId]: flow };
   return flow;
@@ -233,7 +233,7 @@ export async function cancelDeviceLogin(flowId) {
 }
 /** API 密钥号：服务端先拿密钥去 OpenAI 校验再登记。 */
 export async function addApiKeyAccount({ apiKey, label = '' }) {
-  const r = await run('apikey', 'login', () => api.post('/api/codex/pool/apikey', { apiKey: String(apiKey || '').trim(), label: String(label || '').trim() }), t('没加上'));
+  const r = await run('apikey', 'login', () => api.post('/api/codex/pool/apikey', { apiKey: String(apiKey || '').trim(), label: String(label || '').trim() }), t('添加失败'));
   if (r) await loadCodexPool({ usage: false });
   return !!r;
 }
@@ -250,12 +250,12 @@ export function loadArchived() {
         .map(({ id, title, mtime, projectName }) => ({ id, title, mtime, projectName }));
       setErr('archived', null);
       keep();
-    } catch (e) { setErr('archived', e, t('读不到已归档的对话')); }
+    } catch (e) { setErr('archived', e, t('无法读取已归档的对话')); }
     finally { cx.archivedLoaded = true; }
   });
 }
 export async function unarchiveSession(id) {
-  const r = await run('archived:' + id, 'archived', () => api.post('/api/codex/thread/unarchive', { session: id }), t('没恢复成功'));
+  const r = await run('archived:' + id, 'archived', () => api.post('/api/codex/thread/unarchive', { session: id }), t('恢复失败'));
   if (r) { cx.archived = cx.archived.filter((s) => s.id !== id); keep(); }
   return !!r;
 }

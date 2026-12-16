@@ -76,7 +76,7 @@
   const dark = $derived(agyIsDark());
   // 拉取请求的检查结果那一行（不是往来）：抬头照原来——relayHeadParts 认出 ci 给「bridge 转来：拉取请求的检查结果」；
   // 认不出时的回退同原来（这一行只剩 ci 会走到，回退在这里只是兜底）
-  const relayFallback = () => t('bridge 转来的消息');
+  const relayFallback = () => t('Bridge 转发的消息');
 
   let copied = $state(false);
   let copyTimer = null;
@@ -415,7 +415,7 @@
     {#if waitingAgents > 0}
       <button type="button" class="agy-wait-row agy-wait-btn" onclick={() => openAgyAgentsPanel()}>
         <span class="agy-pulse-dot"></span>
-        <span>{t('后台子代理还在跑，回报到了会接着说…')}</span>
+        <span>{t('后台子代理仍在运行，返回结果后将继续回复…')}</span>
         <span class="msr agy-wait-chev" aria-hidden="true">expand_more</span>
       </button>
     {/if}
@@ -466,7 +466,7 @@
     {#if msg.status === 'error'}
       <div class="agy-err-banner" class:agy-rise={isLast}>
         <span class="msr4">error</span>
-        <span class="err-txt sel-text">{tr(msg.error) || t('请求执行失败')}</span>
+        <span class="err-txt sel-text">{tr(msg.error) || t('请求失败')}</span>
         {#if onRetry}
           <button type="button" class="agy-err-retry" onclick={onRetry}>
             <span>{t('重试')}</span>

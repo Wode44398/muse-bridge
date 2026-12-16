@@ -225,7 +225,7 @@ test('侧栏：项目行的标识只在 g.space 有值时挂；块只在摆法�
   assert.match(side, /<span class="proj-branch">\{g\.branch\}<\/span><\/span>\s*\{\/if\}\s*(?:<!--[^]*?-->\s*)*\{#if g\.space && !editing\}<SpaceBadge agent="codex" space=\{g\.space\} counts=\{!open\} expanded=\{open\} ontoggle=\{\(\) => toggle\(g\.key\)\} \{dark\} \/>\{\/if\}\s*\{#if g\.known && !editing && !projDragging\}/, '分支之后、新线程键之前；收起时才计数，点标志 = 展开 / 收起');
   assert.equal((side.match(/<SideGroups\b/g) || []).length, 1);
   assert.match(side, /\{#each g\.items as it \(it\.key\)\}\s*\{#if it\.kind === 'group'\}\s*<div class="th-blk"><SideGroups agent="codex" gids=\{\[it\.gid\]\}/);
-  assert.match(side, /const plans = \$derived\(planPage\('codex', sideFolders\(base\)\)\);/, '一页一次问全');
+  assert.match(side, /const plans = \$derived\(planPage\('codex', sideFolders\(base\), \{ current: codex\.view === 'threads' \? codex\.sessionId : '' \}\)\);/, '一页一次问全');
   assert.match(side, /arrangeSide\(base, plans, arrangeRows, \{ searching: !!q \}\)/, '先套摆法；搜索时块不参加');
   assert.match(side, /onMount\(\(\) => usePages\(\)\);/);
 });

@@ -14,7 +14,7 @@ const err = (message, status = 400, detail = '') => Object.assign(new Error(mess
 test('上游带引号点了取值：记到那个参数上', () => {
   const r = detectRejected(card, { quality: 'auto', outputFormat: 'svg', count: 1 }, err("某中转 400：Invalid value: 'svg'. Supported values are: 'png', 'jpeg', and 'webp'."));
   assert.deepEqual(r, { key: 'outputFormat', value: 'svg', label: '格式', optionLabel: 'SVG' });
-  assert.equal(rejectedLine(r), '这个服务不收「格式：SVG」');
+  assert.equal(rejectedLine(r), '此服务不支持「格式：SVG」');
 });
 
 test('只点了字段名（output_format）也认；状态码写在报错文字里也认', () => {

@@ -41,7 +41,6 @@
     return { destroy() { clearTimeout(tm); } };
   }
   const rowSub = (pg, f) => [f.parent ? f.parent : '', fmtTime(f.mtime), f.isDir ? '' : fmtSize(f.size), P.durOf(f, pg), f.linkType ? (f.linkType === 'external-link' ? t('外部链接（只读）') : t('链接')) : ''].filter(Boolean).join(' · ');
-  const emptyHint = () => (P.readonly || P.isLocal ? '' : t('点右下角的加号新建或上传'));
 </script>
 
 {#snippet icon(pg, it, size, grid)}
@@ -113,7 +112,7 @@
 {/snippet}
 
 {#snippet hidToggle(pg)}
-  {#if pg.hidSwitch}<button type="button" class="hid" data-own onclick={P.toggleHidden}>{P.showHidden ? t('收起隐藏项') : t('显示隐藏项')}<small>{pg.hidTotal}</small></button>{/if}
+  {#if pg.hidSwitch}<button type="button" class="hid" data-own onclick={P.toggleHidden}>{P.showHidden ? t('不显示隐藏项') : t('显示隐藏项')}<small>{pg.hidTotal}</small></button>{/if}
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -145,21 +144,20 @@
                 <div class="rin"><div class="ic">{@html ln('folderAdd', 26, 1.5)}</div><div class="rtx"><div class="nm">{t('添加文件夹')}</div></div></div>
               </div>
             </div>
-            <p class="loc-note">{t('这些是这台电脑上你授权 The Bridge 访问的文件夹：在本机直接浏览、预览，文件不经过服务器。可随时增删。')}</p>
           {:else if pg.intro}
             <!-- 本地工作空间未授权：引导用系统选择器选一个手机文件夹 -->
             <div class="intro">
               {@html locIconOf('phone', 56)}
               <h3>{t('本地工作空间')}</h3>
               {#if P.localAvail}
-                <p>{t('选择手机里的一个文件夹设为本地工作空间，')}<br />{t('在这里浏览预览它的文件。')}</p>
+                <p>{t('选择手机上的文件夹作为本地工作空间。')}</p>
                 <button type="button" class="bigbtn" data-own disabled={P.localPicking} onclick={P.doPickLocal}>{P.localPicking ? t('请在系统选择器中选择…') : t('选择手机文件夹')}</button>
                 {#if canAllFiles()}
-                  <button type="button" class="bigbtn alt" data-own disabled={P.localPicking} onclick={P.doPickAll}>{t('授权整个手机存储')}</button>
-                  <p class="hint">{t('「整个手机」一次授权后可访问全部用户文件（除各 App 私有数据区，那是系统保护的）。需在系统设置里打开「所有文件访问」开关。')}</p>
+                  <button type="button" class="bigbtn alt" data-own disabled={P.localPicking} onclick={P.doPickAll}>{t('授权访问整机存储')}</button>
+                  <p class="hint">{t('授权整机存储后可访问全部用户文件，各 App 的私有数据除外。需在系统设置中开启「所有文件访问权限」。')}</p>
                 {/if}
               {:else}
-                <p>{t('本地工作空间用于浏览手机本地文件，')}<br />{t('需要在手机 App 内使用。')}</p>
+                <p>{t('仅可在手机 App 中使用。')}</p>
               {/if}
             </div>
           {:else if pg.safHome}
@@ -182,7 +180,6 @@
                 <div class="rin"><div class="ic">{@html ln('folderAdd', 26, 1.5)}</div><div class="rtx"><div class="nm">{t('添加文件夹')}</div></div></div>
               </div>
             </div>
-            <p class="loc-note">{t('这些是你授权 The Bridge 访问的手机文件夹，可随时增删。Claude 的手机文件工具也在这些位置内活动。')}</p>
           {:else}
             {#if P.desktopNative && !P.pcLocal && !pg.path && !pg.q && P.desktopLocations.length}
               <div class="sec"><h2>{tc('files', '位置')}</h2></div>
@@ -198,7 +195,7 @@
             {/if}
             {#if pg.listMeta.truncated && !pg.q && !P.isLocal && !P.desktopNative && pg.items.length}
               <!-- 上千项的目录服务端一批给 1500 项（文件夹在前、按名字排），滚到底接着要下一批：放在顶上明说，想直接找的引到搜索上 -->
-              <div class="note">{t('这里一共 {total} 项，已列出 {shown} 项，往下滑会接着加载；想直接找某一项可以', { total: pg.listMeta.total, shown: pg.items.length })}<button type="button" data-own onclick={P.openSearch}>{t('按名字搜索')}</button>{t('。')}</div>
+              <div class="note">{t('共 {total} 项，已加载 {shown} 项。如需查找，可', { total: pg.listMeta.total, shown: pg.items.length })}<button type="button" data-own onclick={P.openSearch}>{t('按名称搜索')}</button>{t('。')}</div>
             {/if}
 
             {#if pg.skel}
@@ -211,7 +208,7 @@
                   {#each all as f (pg.keyOf(f))}{@render row(pg, f)}{/each}
                 </div>
               {:else if pg.isEmpty}
-                <div class="empty" data-fk="#none"><div class="e-ic">{@html ln('search', 44, 1.3)}</div><b>{t('没有找到')}</b><p>{t('在「{name}」里没有名字带「{q}」的东西', { name: pg.title, q: P.query.trim() })}</p></div>
+                <div class="empty" data-fk="#none"><div class="e-ic">{@html ln('search', 44, 1.3)}</div><b>{t('无结果')}</b><p>{t('「{name}」中没有名称包含「{q}」的项', { name: pg.title, q: P.query.trim() })}</p></div>
               {/if}
             {:else}
               {#if pg.recents.length}
@@ -273,18 +270,18 @@
               {#if pg.listMeta.truncated && !P.isLocal && !P.desktopNative && pg.items.length}
                 <!-- 大目录的下一批：滚近底部会自己要（panelPages 的 nearEnd）；这一行是在途提示，没要到时点它重试 -->
                 <button type="button" class="more-row" data-own data-fk="#more" disabled={pg.more} onclick={() => P.loadMore(pg)}>
-                  {#if pg.more}{t('正在加载后面的项目…')}
-                  {:else if pg.moreErr}{t('没加载出来（{reason}），点这里再试', { reason: pg.moreErr })}
-                  {:else}{t('还有 {n} 项，加载更多', { n: Math.max(0, pg.listMeta.total - pg.items.length) })}{/if}
+                  {#if pg.more}{t('正在加载更多…')}
+                  {:else if pg.moreErr}{t('加载失败：{reason}，点击重试', { reason: pg.moreErr })}
+                  {:else}{t('剩余 {n} 项，加载更多', { n: Math.max(0, pg.listMeta.total - pg.items.length) })}{/if}
                 </button>
               {/if}
               {#if pg.isEmpty && !(isTop && P.pendingUps.length)}
                 <!-- 打不开（没权限 / 不存在 / 断网）与「真的是空的」分开说：整机浏览时前者很常见 -->
                 {#if pg.loadErr}
                   <div class="empty" data-fk="#err"><div class="e-ic">{@html ln(/权限|permission/i.test(pg.loadErr) ? 'lock' : 'warn', 44, 1.3)}</div><b>{pg.loadErr}</b>
-                    <button type="button" class="hid" data-own style="margin-top:10px" onclick={() => P.fetchPage(pg)}>{t('再试一次')}</button></div>
+                    <button type="button" class="hid" data-own style="margin-top:10px" onclick={() => P.fetchPage(pg)}>{t('重试')}</button></div>
                 {:else if pg.loaded}
-                  <div class="empty" data-fk="#empty" use:foldLater><div class="e-ic">{@html folderIcon({ size: 76, empty: true })}</div><b>{t('这里还没有东西')}</b>{#if emptyHint()}<p>{emptyHint()}</p>{/if}</div>
+                  <div class="empty" data-fk="#empty" use:foldLater><div class="e-ic">{@html folderIcon({ size: 76, empty: true })}</div><b>{t('此文件夹为空')}</b></div>
                 {/if}
               {/if}
             {/if}

@@ -157,7 +157,7 @@ export async function pickModel(page, m) {
       studio.resolved = { ...studio.resolved, [m.key]: full };
     } catch {
       if (studio.resolving === m.key) studio.resolving = '';
-      studio.notice = t('{model} 暂时取不到参数', { model: tr(m.label || m.id) });
+      studio.notice = t('暂时无法获取 {model} 的参数', { model: tr(m.label || m.id) });
       return false;
     }
     if (studio.resolving !== m.key) return false;   // 期间又选了别的
@@ -204,7 +204,7 @@ export function setModel(page, key) {
  *  这次没给参考图（同服务端 applyEditDefaults：续改拿链上最后一张当改图对象） */
 export function editingNow(page) {
   const d = studio.drafts[page];
-  if (d.inputs.some((x) => x.role === 'edit')) return true;
+  if (d.inputs.some((x) => x.role === 'edit' || x.role === 'song')) return true;
   if (page !== 'image' || d.inputs.some((x) => x.role === 'ref')) return false;
   const v = studio.views.image;
   return !!v.thread || v.turns.some((x) => x.assets?.length);
@@ -246,8 +246,10 @@ export function addInput(page, input) {
     const a = studio.assets.find((x) => x.id === input.asset);
     if (a?.w > 0 && a?.h > 0) input = { ...input, w: a.w, h: a.h };
   }
-  const single = input.role === 'first' || input.role === 'last' || input.role === 'edit';
+  const single = input.role === 'first' || input.role === 'last' || input.role === 'edit' || input.role === 'song';
   if (single) d.inputs = d.inputs.filter((x) => x.role !== input.role);
+  // 一次只收一段音频的模型（Lyria 4：「改这首」和参考音频合计一段）：新放进来的顶掉原来那段
+  if ((input.role === 'song' || input.role === 'audio') && currentModel(page)?.inputs?.clipMax === 1) d.inputs = d.inputs.filter((x) => x.role !== 'song' && x.role !== 'audio');
   d.inputs.push({ id: 'in' + ++seq, pending: false, ...input });
   return d.inputs[d.inputs.length - 1];   // 返回代理过的那一份（Svelte5：别改原字面量）
 }
@@ -282,16 +284,16 @@ function ensureRole(page, role) {
   const m = modelForRole(page, role);
   if (m && cur && m.key !== cur.key) {
     setModel(page, m.key);
-    studio.notice = t('已换到 {model}：它支持{role}', { model: tr(m.label), role: roleName(role) });
+    studio.notice = t('已切换到 {model}，该模型支持{role}', { model: tr(m.label), role: roleName(role) });
   }
   return m;
 }
 export function roleName(role) {
-  return { edit: t('改这张图'), ref: t('参考图'), first: t('首帧'), last: t('尾帧'), audio: t('参考音频'), video: t('参考视频') }[role] || role;
+  return { edit: t('待编辑图像'), ref: t('参考图'), first: t('首帧'), last: t('尾帧'), audio: t('参考音频'), video: t('参考视频'), song: t('改这首') }[role] || role;
 }
 /** 素材块下方的角色小字：中文就是角色名，英文换成短词（「edit this image」放不进素材块宽度） */
 export function roleTag(role) {
-  return { edit: tc('角标', '改这张图'), ref: tc('角标', '参考图'), first: tc('角标', '首帧'), last: tc('角标', '尾帧'), audio: tc('角标', '参考音频'), video: tc('角标', '参考视频') }[role] || roleName(role);
+  return { edit: tc('角标', '待编辑'), ref: tc('角标', '参考图'), first: tc('角标', '首帧'), last: tc('角标', '尾帧'), audio: tc('角标', '参考音频'), video: tc('角标', '参考视频'), song: tc('角标', '改这首') }[role] || roleName(role);
 }
 
 // —— 任务 ——
@@ -387,9 +389,9 @@ function adoptActive() {
 /** 生成：组请求体（§3.3）→ POST → 镜像任务；返回 { ok, error } */
 export async function submit(page, text) {
   const model = currentModel(page);
-  if (!model) return { ok: false, error: t('没有可用的模型，先到设置里接一个服务') };
+  if (!model) return { ok: false, error: t('暂无可用模型，请先在设置中连接服务') };
   const d = studio.drafts[page];
-  if (d.inputs.some((x) => x.pending)) return { ok: false, error: t('素材还在上传') };
+  if (d.inputs.some((x) => x.pending)) return { ok: false, error: t('正在上传素材…') };
   // 从墙上发 = 另起一张；焦点里发 = 续改这条链（链 id、血缘都从 views.image 接）
   if (page === 'image' && studio.focus?.page !== 'image') newImageThread();
   const values = valuesOf(page, model);
@@ -454,7 +456,7 @@ export async function submit(page, text) {
 export async function benchRun(tool, opts = {}) {
   const page = 'image';
   const model = currentModel(page);
-  if (!model) return { ok: false, error: t('没有可用的模型，先到设置里接一个服务') };
+  if (!model) return { ok: false, error: t('暂无可用模型，请先在设置中连接服务') };
   const asset = opts.asset || (studio.focus?.page === page ? studio.focus.asset : null);
   if (!asset?.id) return { ok: false, error: t('生成失败') };
   const d = studio.drafts[page];
@@ -508,10 +510,10 @@ export async function cancelJob(id) {
 /** 失败的任务按原样再发一次。上游受理过的（有上游任务号）再发就是再生成、再计费一次，先确认 */
 export async function retryJob(job) {
   if (job.upstreamId || job.resumable) {
-    const ok = await uiConfirm(t('重新提交这个任务？'), {
+    const ok = await uiConfirm(t('重新提交此任务？'), {
       detail: job.resumable
-        ? t('上游已受理过这个任务，重新提交会再生成一次并再次计费。只取上次的结果请用「继续查询」。')
-        : t('上游已受理过这个任务，重新提交会再生成一次并再次计费。'),
+        ? t('服务商已受理此任务，重新提交将重新生成并再次计费。如仅需获取上次结果，请使用「继续查询」。')
+        : t('服务商已受理此任务，重新提交将重新生成并再次计费。'),
       okLabel: t('重新提交'),
     });
     if (!ok) return false;
@@ -673,7 +675,7 @@ export async function deleteAsset(id) {
     goneAssets.delete(id);
     studio.assets = prev;
     for (const p of PAGES) studio.walls[p].items = prevWalls[p];
-    return { ok: false, error: e?.status ? tr(e.message || '') : t('连不上服务器，请重试') };
+    return { ok: false, error: e?.status ? tr(e.message || '') : tc('vertex', '无法连接服务器，请重试') };
   }
 }
 export async function saveAsset(id, dir) {
@@ -756,7 +758,7 @@ export async function rerun(a) {
   const page = pageOf(a?.kind);
   if (!page) return { ok: false, error: t('生成失败') };
   const m = matchModel(modelsOf(page), a);
-  if (!m) { reuseParams(a); return { ok: false, reused: true, error: t('原来的模型不在了，参数已放回输入框') }; }
+  if (!m) { reuseParams(a); return { ok: false, reused: true, error: t('原模型已不可用，参数已填回输入框') }; }
   const src = a.jobId ? studio.jobs.find((x) => x.id === a.jobId) : null;
   const body = { kind: catKind(page), key: m.key, prompt: String(a.prompt || ''), params: { ...(src?.params || a.params || {}) }, inputs: Array.isArray(src?.inputs) ? src.inputs : [] };
   const neg = src?.negative || a.negative;
@@ -773,7 +775,7 @@ export async function rerun(a) {
 }
 
 // —— 接着做（§5.1 表）——
-// action: edit | ref | first | last | music | voice | audio
+// action: edit | ref | first | last | music | voice | audio | song
 export function continueWith(a, action) {
   const kind = a?.kind;
   const thumb = mediaSrc(a, kind === 'image' || kind === 'video' ? 'thumb' : undefined);
@@ -815,6 +817,14 @@ export function continueWith(a, action) {
     studio.drafts.video.parent = parent;
     return 'video';
   }
+  if (action === 'song') {
+    // 接着改这首（Lyria 4）：带签名的作品原样接着改；换到能改歌的模型，原来那段音频素材让位
+    studio.page = 'music';
+    ensureRole('music', 'song');
+    addInput('music', { role: 'song', asset: a.id, url: '', name: a.prompt || '', kind: 'audio', fromAsset: a.id });
+    studio.drafts.music.parent = parent;
+    return 'music';
+  }
   if (action === 'audio') {
     const page = studio.page === 'music' || studio.page === 'voice' ? studio.page : 'voice';
     studio.page = page;
@@ -830,18 +840,20 @@ export function continueActions(a) {
   const out = [];
   const any = (page, role) => modelsOf(page).some((m) => roleState(m, role, []).ok);
   if (a?.kind === 'image') {
-    if (any('image', 'edit')) out.push({ id: 'edit', label: t('继续改这张图'), page: 'image' });
+    if (any('image', 'edit')) out.push({ id: 'edit', label: t('继续编辑此图像'), page: 'image' });
     if (any('image', 'ref')) out.push({ id: 'ref', label: t('用作参考图'), page: 'image' });
     if (any('video', 'first')) out.push({ id: 'first', label: t('用作视频首帧'), page: 'video' });
     if (any('video', 'last')) out.push({ id: 'last', label: t('用作视频尾帧'), page: 'video' });
     if (any('video', 'ref')) out.push({ id: 'vref', label: t('用作视频参考图'), page: 'video' });
   } else if (a?.kind === 'video') {
-    if (any('video', 'video')) out.push({ id: 'vvideo', label: t('用作视频参考'), page: 'video' });
-    if (modelsOf('music').length) out.push({ id: 'music', label: t('给它配乐'), page: 'music' });
-    if (modelsOf('voice').length) out.push({ id: 'voice', label: t('给它配音'), page: 'voice' });
+    if (any('video', 'video')) out.push({ id: 'vvideo', label: t('用作参考视频'), page: 'video' });
+    if (modelsOf('music').length) out.push({ id: 'music', label: t('为视频配乐'), page: 'music' });
+    if (modelsOf('voice').length) out.push({ id: 'voice', label: t('为视频配音'), page: 'voice' });
   } else if (a?.kind === 'audio' || a?.kind === 'music') {
+    // 带编辑签名的（Lyria 4 出的）能原样接着改、带人声也行；别的音乐只能当纯器乐改编，配音（人声）上游会拒，不给
+    if (a.kind === 'music' && any('music', 'song')) out.push({ id: 'song', label: a.signed ? t('接着改这首') : t('改编这首'), page: 'music' });
     if (any('voice', 'audio') || any('music', 'audio')) out.push({ id: 'audio', label: t('用作参考音频'), page: 'voice' });
-    if (any('video', 'audio')) out.push({ id: 'vaudio', label: t('用作视频的参考音频'), page: 'video' });
+    if (any('video', 'audio')) out.push({ id: 'vaudio', label: t('用作视频参考音频'), page: 'video' });
   }
   return out;
 }

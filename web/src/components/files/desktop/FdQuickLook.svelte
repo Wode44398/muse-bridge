@@ -45,12 +45,12 @@
               {#if it.isDir}{@html folderIconHtml(it.name, 112, { repo: !!P.metaOf(it)?.repo, empty: P.metaOf(it)?.n === 0 })}{:else}{@html fileIconHtml(it.name, 112)}{/if}
               <b>{it.name}</b>
               <span>{facts}</span>
-              <span>{t('{time} 修改', { time: fmtTime(it.mtime) })}</span>
+              <span>{t('修改于 {time}', { time: fmtTime(it.mtime) })}</span>
             {/if}
           </div>
         {/key}
       </div>
-      <div class="fd-ql-foot"><span><kbd>←</kbd><kbd>→</kbd>{t('换一个')}</span><span><kbd>{t('空格')}</kbd>{t('收回去')}</span><span><kbd>Enter</kbd>{t('打开')}</span></div>
+      <div class="fd-ql-foot"><span><kbd>←</kbd><kbd>→</kbd>{t('切换文件')}</span><span><kbd>{t('空格')}</kbd>{t('关闭')}</span><span><kbd>Enter</kbd>{t('打开')}</span></div>
     </div>
   </div>
 {/if}

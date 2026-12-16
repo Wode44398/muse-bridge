@@ -57,7 +57,7 @@
               <span class="v"><VendorLogo skin={s.provider} size={12} mono /></span>
               <span class="tt">{titleOf(s)}</span>
             </button>
-            <button class="un" onclick={(e) => restore(s, e)} title={t("取消归档，放回项目列表")}>{t("取消归档")}</button>
+            <button class="un" onclick={(e) => restore(s, e)}>{t("取消归档")}</button>
           </div>
         {:else}
           <p class="empty">{sm.archivedLoading ? t("加载中…") : t("没有匹配的已归档对话")}</p>

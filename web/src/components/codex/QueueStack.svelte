@@ -35,7 +35,7 @@
     if (!next || next === q.text) return;
     const was = q.text;
     q.text = next;
-    try { await updateQueued(q.id, next); } catch (e) { q.text = was; onerror?.(errText(e, t('没改成'))); }
+    try { await updateQueued(q.id, next); } catch (e) { q.text = was; onerror?.(errText(e, t('更新失败'))); }
   }
   function editKey(e, q) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); commitEdit(q); }
@@ -48,7 +48,7 @@
 
   async function del(q) {
     leaving.set(q.id, 'right');
-    try { await removeQueued(q.id); } catch (e) { onerror?.(errText(e, t('没删掉'))); }
+    try { await removeQueued(q.id); } catch (e) { onerror?.(errText(e, t('删除失败'))); }
   }
   async function steerNow(q) {
     leaving.set(q.id, 'steer');
@@ -56,7 +56,7 @@
     try {
       await removeQueued(q.id);
       await steer(q.text);
-    } catch (e) { onerror?.(errText(e, t('没插进去'))); }
+    } catch (e) { onerror?.(errText(e, t('插话失败'))); }
   }
 
   /* ---------------- 拖动排序 ---------------- */
@@ -109,7 +109,7 @@
         const ids = queue.map((q) => q.id);
         const [x] = ids.splice(d.from, 1);
         ids.splice(d.to, 0, x);
-        reorderQueue(ids).catch((err) => onerror?.(errText(err, t('没排上'))));
+        reorderQueue(ids).catch((err) => onerror?.(errText(err, t('排队失败'))));
       }
       requestAnimationFrame(() => d.els.forEach((c) => { c.style.transition = ''; }));
     };
@@ -136,7 +136,6 @@
       <span
         class="qn"
         class:grip={queue.length > 1}
-        title={queue.length > 1 ? t('按住拖动，调整先后') : undefined}
         onpointerdown={(e) => onGripDown(e, i)}
         onpointermove={onGripMove}
         onpointerup={onGripUp}
@@ -150,13 +149,13 @@
           use:focusOnMount
           onkeydown={(e) => editKey(e, q)}
           onblur={() => commitEdit(q)}
-          aria-label={t('改这条稍后发送的消息')}
+          aria-label={t('编辑待发送消息')}
         />
       {:else}
-        <button type="button" class="qt" title={t('点一下改')} onclick={() => startEdit(q)}>{q.text}</button>
+        <button type="button" class="qt" onclick={() => startEdit(q)}>{q.text}</button>
       {/if}
       {#if busy}
-        <button type="button" class="tbtn" title={t('不等这一轮跑完，现在就插进去')} onclick={() => steerNow(q)}>{t('现在插话')}</button>
+        <button type="button" class="tbtn" onclick={() => steerNow(q)}>{t('立即插话')}</button>
       {/if}
       <button type="button" class="ibtn sm" title={t('删除')} aria-label={t('删除')} onclick={() => del(q)}><Icon name="x" /></button>
     </div>

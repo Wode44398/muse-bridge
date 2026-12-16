@@ -60,21 +60,21 @@ async function handleMint(req, res, identify) {
     catch (e) { return bad(res, e?.status || 403, e?.message || 'forbidden'); }
   }
   const ttl = ttlSecondsOf(body);
-  if (ttl == null) return bad(res, 400, '有效期要是秒数');
+  if (ttl == null) return bad(res, 400, '有效期必须为秒数');
   const root = path.resolve(ctx.cwd);
   // 按身份的 dataDir 护 .bridge，不按 ws 换过的根（见 link-guard.mjs ③）
   const sysDir = ctx.sandbox && ctx.dataDir ? path.resolve(ctx.dataDir) : '';
   const hit = resolveShareFile(root, body.path, { sysDir });
   if (hit.error) return bad(res, hit.status, hit.error);
-  if (hit.st.isDirectory()) return bad(res, 400, '只能分享文件，不能分享文件夹');
-  if (hit.st.size > MAX_SHARE) return bad(res, 413, '文件太大（分享上限 2GB）');
+  if (hit.st.isDirectory()) return bad(res, 400, '仅可分享文件，不支持文件夹');
+  if (hit.st.size > MAX_SHARE) return bad(res, 413, '文件过大（分享上限 2 GB）');
   // 可选分享密码：存 scrypt 哈希 + 解锁凭证，取件时凭 ?k=<unlock> 或 HTTP Basic 放行（见 share-gate.mjs）。
   const pw = typeof body.password === 'string' ? body.password.trim() : '';
   if (pw.length > 64) return bad(res, 400, '密码过长（上限 64 字符）');
   let maxDownloads = 0;
   if (body.maxDownloads != null) {
     maxDownloads = Number(body.maxDownloads);
-    if (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > MAX_DOWNLOADS) return bad(res, 400, `取件次数要是 1~${MAX_DOWNLOADS} 的整数`);
+    if (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > MAX_DOWNLOADS) return bad(res, 400, `取件次数必须为 1–${MAX_DOWNLOADS} 的整数`);
   }
   const rel = path.relative(root, hit.abs).split(path.sep).join('/');
   const now = Date.now();
@@ -107,7 +107,7 @@ async function handleUnlock(req, res) {
   // Only real locked shares get a token bucket. Random public input must not be
   // able to grow the attempts table without bound.
   if (!liveFile && !liveSpace) return bad(res, 403, '密码不正确');
-  if (!allowAttempt(token)) return bad(res, 429, '尝试太频繁，请稍后再试');
+  if (!allowAttempt(token)) return bad(res, 429, '尝试过于频繁，请稍后重试');
   let k = null;
   if (liveFile) {
     k = await checkPw(rec, password) ? rec.unlock : null;
@@ -167,7 +167,7 @@ async function handleServe(req, res, url) {
   }
   if (gate === 'limited') {
     res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '600', 'Cache-Control': 'no-store' });
-    res.end('尝试太频繁，请稍后再试');
+    res.end('尝试过于频繁，请稍后重试');
     return;
   }
   if (gate === 'denied') {
@@ -238,12 +238,12 @@ async function handleRevoke(req, res, identify) {
   const admin = can(ctx, 'server.manage');
   const rec = links.get(token);
   if (rec) {
-    if (!admin && rec.owner !== ctx.key) return bad(res, 404, '没有这条链接');
+    if (!admin && rec.owner !== ctx.key) return bad(res, 404, '未找到该链接');
     links.remove(token);
     return okJson(res, { ok: true, kind: 'file', token });
   }
   const r = await revokeShareSpace(token, admin ? null : ctx.key);
-  if (!r) return bad(res, 404, '没有这条链接');
+  if (!r) return bad(res, 404, '未找到该链接');
   okJson(res, { ok: true, kind: 'space', token });
 }
 

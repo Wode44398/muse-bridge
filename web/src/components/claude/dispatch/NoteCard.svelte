@@ -27,7 +27,7 @@
 
 <div class="dp-card nc">
   <textarea class="nc-in" class:native bind:this={el} rows="4" maxlength={NOTE_MAX} {value} readonly={disabled} spellcheck="false"
-    aria-label={t('口述备注')} placeholder={disabled ? '' : t('例如：验证和最终裁决一律用最强的；读文件、检索这类机械活用最便宜的。')}
+    aria-label={t('口述备注')} placeholder={disabled ? '' : t('例如：验证与最终裁决使用最强的模型；读取文件、检索等机械任务使用最便宜的模型。')}
     oninput={(e) => oninput?.(e.currentTarget.value)}></textarea>
   <span class="nc-count" class:near={NOTE_MAX - used <= 100} aria-hidden="true">{used} / {NOTE_MAX}</span>
 </div>

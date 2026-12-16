@@ -21,7 +21,7 @@ const ZH = {
   returnTo: '授权后返回',
   loopbackNote: '回到这台设备上的本地程序。这类地址任何本地程序都能占用：只有确认是你自己刚刚在本机发起的才继续。',
   grants: '授予的权限',
-  scopeBridge: 'bridge 操作',
+  scopeBridge: 'Bridge 操作',
   scopeBridgeSub: '查项目手册与会话、发消息、派活给 bridge 里的 Claude、定时任务、记忆、生成媒体',
   scopeFull: '完全访问',
   scopeFullSub: '服务器上的文件与命令、你的电脑（屏幕、桌面、已登录的浏览器）、手机、共享终端。默认先在 bridge 里批准再执行。',

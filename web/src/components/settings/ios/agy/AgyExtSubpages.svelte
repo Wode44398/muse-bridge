@@ -56,7 +56,7 @@
 
   async function askRemoveMcp(item) {
     const ok = await uiConfirm(t('删除 MCP 服务器「{name}」？', { name: item.name }), {
-      detail: t('将从本机 Antigravity 的 MCP 配置中移除该服务，新开启的会话不再挂载它。'),
+      detail: t('将从本机 Antigravity 的 MCP 配置中移除该服务器，新会话将不再加载它。'),
       okLabel: t('删除'),
       danger: true,
     });
@@ -124,7 +124,7 @@
         <span class="r-main">
           <span class="r-tx">
             <span>{t('手机文件收发')}</span>
-            {#if !phonePluginEnabled}<span class="r-sub">{t('需先在「扩展 › 功能扩展」中开启「手机文件」插件')}</span>{/if}
+            {#if !phonePluginEnabled}<span class="r-sub">{t('需先在「扩展 › 功能扩展」中启用「手机文件」插件')}</span>{/if}
           </span>
           <Toggle
             checked={phonePluginEnabled && bt.phoneFiles !== false}
@@ -140,7 +140,7 @@
           <span class="r-main">
             <span class="r-tx">
               <span>{row.title}</span>
-              {#if !avail}<span class="r-sub">{t('需先在「扩展 › 功能扩展」中开启对应插件')}</span>{/if}
+              {#if !avail}<span class="r-sub">{t('需先在「扩展 › 功能扩展」中启用对应插件')}</span>{/if}
             </span>
             <Toggle
               checked={avail && bt[row.key] !== false}
@@ -170,14 +170,14 @@
 
   {#if agyPrefs.mcp.parseError}
     <div class="ig raw-card">
-      <div class="raw-note">{t('未能结构化解析 CLI 输出，以下为原始返回内容')}</div>
+      <div class="raw-note">{t('无法解析 CLI 输出，以下为原始内容')}</div>
       <pre class="raw-pre">{agyPrefs.mcp.rawOutput}</pre>
     </div>
   {:else if agyPrefs.mcp.items.length === 0}
     <div class="ig">
       <div class="r">
         <span class="r-main">
-          <span class="r-tx dim-tx">{agyPrefs.mcp.loading ? t('读取中…') : t('尚未配置 MCP 服务器')}</span>
+          <span class="r-tx dim-tx">{agyPrefs.mcp.loading ? t('正在读取…') : t('尚未配置 MCP 服务器')}</span>
         </span>
       </div>
     </div>
@@ -226,14 +226,14 @@
 
 {:else if pid === 'agy:mcp-add'}
   <form onsubmit={submitAddMcp}>
-    <h2 class="ghead">{t('基本连接参数')}</h2>
+    <h2 class="ghead">{t('连接参数')}</h2>
     <div class="ig">
       <div class="r">
         <span class="r-main">
           <input
             class="dv-in"
             bind:value={mcpName}
-            placeholder={t('名称（如 filesystem）')}
+            placeholder={t('名称（例如：filesystem）')}
             autocapitalize="off"
             autocorrect="off"
             spellcheck="false"
@@ -245,7 +245,7 @@
           <input
             class="dv-in"
             bind:value={mcpCmd}
-            placeholder={t('命令或 HTTP 地址（如 npx）')}
+            placeholder={t('命令或 HTTP 地址（例如：npx）')}
             autocapitalize="off"
             autocorrect="off"
             spellcheck="false"
@@ -257,7 +257,7 @@
           <input
             class="dv-in"
             bind:value={mcpArgs}
-            placeholder={t('参数（如 -y @modelcontextprotocol/server-filesystem E:\\work）')}
+            placeholder={t('参数（例如：-y @modelcontextprotocol/server-filesystem E:\\work）')}
             autocapitalize="off"
             autocorrect="off"
             spellcheck="false"
@@ -288,7 +288,7 @@
         disabled={!mcpName.trim() || !mcpCmd.trim() || agyPrefs.busy === 'mcp:add'}
       >
         <span class="r-main center">
-          <span class="r-tx accent">{agyPrefs.busy === 'mcp:add' ? t('添加中…') : t('保存添加')}</span>
+          <span class="r-tx accent">{agyPrefs.busy === 'mcp:add' ? t('正在添加…') : t('添加服务器')}</span>
         </span>
       </button>
     </div>
@@ -309,14 +309,14 @@
 
   {#if agyPrefs.plugins.parseError}
     <div class="ig raw-card">
-      <div class="raw-note">{t('未能结构化解析插件列表，以下为原始返回内容')}</div>
+      <div class="raw-note">{t('无法解析插件列表，以下为原始内容')}</div>
       <pre class="raw-pre">{agyPrefs.plugins.rawOutput}</pre>
     </div>
   {:else if agyPrefs.plugins.items.length === 0}
     <div class="ig">
       <div class="r">
         <span class="r-main">
-          <span class="r-tx dim-tx">{agyPrefs.plugins.loading ? t('读取中…') : t('尚未安装任何插件')}</span>
+          <span class="r-tx dim-tx">{agyPrefs.plugins.loading ? t('正在读取…') : t('尚未安装任何插件')}</span>
         </span>
       </div>
     </div>
@@ -355,7 +355,7 @@
     </div>
   {/if}
 
-  <h2 class="ghead">{t('从名称 / 地址安装')}</h2>
+  <h2 class="ghead">{t('从名称或路径安装')}</h2>
   <form onsubmit={submitInstallPlugin}>
     <div class="ig">
       <div class="r">
@@ -363,7 +363,7 @@
           <input
             class="dv-in"
             bind:value={pluginTarget}
-            placeholder={t('输入插件目录路径或名称（如 plugin@marketplace）')}
+            placeholder={t('插件目录路径或名称（例如：plugin@marketplace）')}
             autocapitalize="off"
             autocorrect="off"
             spellcheck="false"

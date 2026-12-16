@@ -31,7 +31,7 @@
   }
 </script>
 
-<Sheet title={t("新建项目")} subtitle={t("选择一个文件夹作为项目工作空间")} {onclose} size="md">
+<Sheet title={t("新建项目")} {onclose} size="md">
   <Group>
     <DirBrowser {start} bind:path bind:loading emptyText={t("此文件夹内没有子文件夹")} listHeight="min(330px, 42vh)" fixed />
   </Group>

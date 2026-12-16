@@ -44,7 +44,7 @@ export function freezeRequest(body) {
 
 // 各号池冻结接口回的报错（前端 tr() 翻译，键在 web/src/i18n/en/pool-freeze.js）。
 export const FREEZE_ERR = Object.freeze({
-  lastOne: '至少要留一个没冻结的号',
-  frozenActive: '这个号冻结着，先解冻再切过去',
-  deleteLeavesFrozen: '删掉它以后号池里只剩冻结的号了，先解冻一个',
+  lastOne: '至少保留一个未冻结的账号',
+  frozenActive: '该账号已冻结，请先解冻，再切换',
+  deleteLeavesFrozen: '删除后账号池中将只剩已冻结的账号，请先解冻一个账号',
 });

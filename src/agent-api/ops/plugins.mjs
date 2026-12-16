@@ -27,7 +27,7 @@ const wrap = async (fn) => {
     throw new OpError(status === 404 ? 'not_found' : status === 409 ? 'conflict' : 'bad_args', String(e?.message || e));
   }
 };
-const must = (id) => { if (!kernel.has(id)) throw new OpError('not_found', '没有插件「' + id + '」', { hint: '先 plugins.list 看有哪些' }); };
+const must = (id) => { if (!kernel.has(id)) throw new OpError('not_found', '未找到插件「' + id + '」', { hint: '先 plugins.list 看有哪些' }); };
 
 defineOp({
   name: 'plugins.list', title: '列出插件',
@@ -83,7 +83,7 @@ defineOp({
   },
   handler: (ctx, args) => wrap(async () => {
     must(args.id);
-    if (!kernel.isActive(args.id)) throw new OpError('conflict', '插件没开着');
+    if (!kernel.isActive(args.id)) throw new OpError('conflict', '插件未启用');
     try { return await runAction(args.id, args.action, ctx, args.args || {}); }
     catch (e) { throw new OpError(e.status === 404 ? 'not_found' : 'failed', String(e?.message || e)); }
   }),

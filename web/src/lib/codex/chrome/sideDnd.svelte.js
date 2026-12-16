@@ -65,7 +65,7 @@ export function canRefCxFolder(path) {
 /** 把项目的文件夹引进当前输入栏：一张「文件夹」附件（路径已经在服务器上，不用上传）。 */
 export function refCxFolder({ path, name = '' } = {}) {
   if (!dirKey(path)) return false;
-  if (!canRefCxFolder(path)) { dropToast(t('这个文件夹已经引用过了')); return false; }
+  if (!canRefCxFolder(path)) { dropToast(t('此文件夹已被引用')); return false; }
   const label = name || String(path).split(/[\\/]/).filter(Boolean).pop() || '';
   addAttachments([{ path, name: label, kind: 'folder' }]);
   focusComposer();
@@ -94,7 +94,7 @@ export async function quoteRef(ref) {
     selfAgent: 'codex',
     selfId: codex.sessionId || '',
     make: (r) => ({
-      id: 'q' + (++seq).toString(36) + Date.now().toString(36).slice(-4), name: r.title || t('（无标题）'), size: 0, mime: 'text/markdown',
+      id: 'q' + (++seq).toString(36) + Date.now().toString(36).slice(-4), name: r.title || t('无标题'), size: 0, mime: 'text/markdown',
       kind: 'chat', quoteId: r.id, quoteAgent: r.agent, count: null, path: '', progress: 0.5, error: '', thumb: '',
     }),
     fill: (live, r) => {

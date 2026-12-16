@@ -139,13 +139,13 @@ test('清单 ui.apps：合法的规范化；撞保留名 / page 不合法 / id �
   assert.equal('titleEn' in apps[7], false, '英文标题撞保留名：不带');
   assert.equal(apps[7].who, 'host');
   const has = (re) => lint.some((l) => re.test(l));
-  assert.ok(has(/图标文件 web\/nope\.svg 不存在，用了默认图标/));
+  assert.ok(has(/图标文件 web\/nope\.svg 不存在，已改用默认图标/));
   assert.ok(has(/图标文件 web\/big\.png 超过 200 KB/));
-  assert.ok(has(/「web\/a\.gif」要是插件 web\/ 下的 svg \/ png \/ webp/));
-  assert.ok(has(/标题「Claude」和 bridge 自带的入口重名.*没登记/));
-  assert.ok(has(/标题「home」和 bridge 自带的入口重名/), '保留名不分大小写、去掉首尾空白');
-  assert.equal(lint.filter((l) => /page 要是插件 web\/ 下的页面.*没登记/.test(l)).length, 3);
-  assert.ok(has(/应用 id「Bad」不对/));
+  assert.ok(has(/「web\/a\.gif」必须是插件 web\/ 目录下的 SVG、PNG 或 WebP 文件/));
+  assert.ok(has(/标题「Claude」与 Bridge 内置入口重名.*未注册/));
+  assert.ok(has(/标题「home」与 Bridge 内置入口重名/), '保留名不分大小写、去掉首尾空白');
+  assert.equal(lint.filter((l) => /page 要是插件 web\/ 下的页面.*未注册/.test(l)).length, 3);
+  assert.ok(has(/应用 id「Bad」无效/));
   assert.ok(has(/应用「long」的标题要 1～20 字/));
   assert.ok(has(/应用 id「ok」重复/));
   assert.ok(has(/英文标题「Settings」/));
@@ -156,7 +156,7 @@ test('清单 ui.apps：合法的规范化；撞保留名 / page 不合法 / id �
   const many = [];
   const nine = normUi({ id: 'n', ui: { apps: Array.from({ length: 9 }, (_, i) => ({ id: 'a' + i, title: '应用' + i, page: 'web/a.html' })) } }, null, many).apps;
   assert.deepEqual(nine.map((a) => a.id), ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']);
-  assert.match(many.join('\n'), /最多 8 个应用，「a8」没登记/);
+  assert.match(many.join('\n'), /最多 8 个应用，「a8」未注册/);
   // 不是列表；没给 dir 不查图标文件（readPluginDir 判「有没有页面」时就是这样）
   const l2 = [];
   assert.deepEqual(normUi({ id: 'n', ui: { apps: { id: 'x' } } }, null, l2).apps, []);
@@ -179,10 +179,10 @@ test('纯页面插件：没有 index.mjs 也能登记启用（体检里写着图
   assert.deepEqual(findApp(MEMBER, 'page-only', 'main'), { plugin: 'page-only', id: 'main', kind: 'page', page: 'web/app.html', title: '主应用', who: 'members' });
 
   const empty = makeDir('empty', { id: 'empty', engines: { pluginApi: 3 }, ui: { apps: [{ id: 'x', title: 'Claude', page: 'web/x.html' }] } });
-  assert.throws(() => readPluginDir(empty), /既没有入口文件也没有页面/, '应用全被丢掉也算没有页面');
-  await assert.rejects(linkLocal(kernel, empty), /既没有入口文件也没有页面/);
+  assert.throws(() => readPluginDir(empty), /既无入口文件也无页面/, '应用全被丢掉也算没有页面');
+  await assert.rejects(linkLocal(kernel, empty), /既无入口文件也无页面/);
   const named = makeDir('named-entry', { id: 'named-entry', entry: 'main.mjs', ui: { apps: [{ id: 'x', title: 'X', page: 'web/x.html' }] } });
-  assert.throws(() => readPluginDir(named), /缺入口文件 main\.mjs/);
+  assert.throws(() => readPluginDir(named), /缺少入口文件 main\.mjs/);
   assert.equal(kernel.has('empty') || kernel.has('named-entry'), false);
 
   // 自带的示例 hello-app：登记上来没有应用相关的体检提示，英文界面用 locales/en.json 的标题
@@ -288,7 +288,7 @@ test('签票 which:\'app\'：看得到的应用签得出（票里带应用 id）
 
   const deny = await post({ 'x-test': 'member' }, { id: DEMO, which: 'app', app: 'board' });
   assert.equal(deny.status, 403);
-  assert.match((await deny.json()).error, /打不开这个应用/);
+  assert.match((await deny.json()).error, /无法打开此应用/);
   assert.equal((await post({ 'x-test': 'admin' }, { id: DEMO, which: 'app', app: 'nope' })).status, 403);
   assert.equal((await post({ 'x-test': 'admin' }, { id: 'nope', which: 'app', app: 'board' })).status, 403);
   assert.equal((await post({ 'x-test': 'admin' }, { id: DEMO, which: 'app' })).status, 403);
@@ -296,7 +296,7 @@ test('签票 which:\'app\'：看得到的应用签得出（票里带应用 id）
   assert.equal((await post({ 'x-test': 'ghost' }, { id: DEMO, which: 'app', app: 'stale' })).status, 403);
   const gp = await post({ 'x-test': 'ghost' }, { id: 'page-only' });
   assert.equal(gp.status, 403);
-  assert.match((await gp.json()).error, /打不开这个插件的页面/);
+  assert.match((await gp.json()).error, /无法打开此插件的页面/);
   assert.equal((await post({}, { id: DEMO, which: 'app', app: 'stale' })).status, 401);
   // 真成员签面板票：照旧能签，票里不带应用
   const panel = await post({ 'x-test': 'member' }, { id: 'page-only' });

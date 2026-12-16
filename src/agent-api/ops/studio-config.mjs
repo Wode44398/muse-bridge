@@ -137,7 +137,7 @@ defineOp({
     const why = agentMediaDeny(callerOf(ctx), kind || '');
     if (why) throw new OpError('forbidden', why);
     const { saveTo, wait = true, model, ...rest } = args;
-    let { job } = await post(env, '/api/studio/model-trial', { ...rest, key, dry: false }, '试跑');
+    let { job } = await post(env, '/api/studio/model-trial', { ...rest, key, dry: false }, '试运行');
     const read = async () => {
       const r = await internalRequest(env.identity, 'GET', '/api/studio/model-trial?job=' + encodeURIComponent(job.id));
       if (r.status === 404) throw new OpError('failed', '试跑记录不见了（服务可能重启了）');

@@ -4,7 +4,7 @@
   import { onDestroy } from 'svelte';
   import HarnessGlyph from '../../HarnessGlyph.svelte';
   import { canCancel, canUpdate, currentSub, footText, harnessOf, jobLine, latestSub, latestValue, statusKind } from '../../../lib/harnessVersion.svelte.js';
-  import { t } from '../../../lib/i18n.js';
+  import { t, tc } from '../../../lib/i18n.js';
 
   let { agent } = $props();
   const h = harnessOf(agent);
@@ -32,7 +32,7 @@
       <div class="r">
         <span class="r-main">
           <span class="r-tx"><span>{job.title}</span>{#if job.sub}<span class="r-sub" class:err={job.kind === 'bad'}>{job.sub}</span>{/if}</span>
-          {#if canCancel(st, h.busy)}<button class="hv-x" type="button" onclick={() => h.cancel()}>{t('撤回')}</button>
+          {#if canCancel(st, h.busy)}<button class="hv-x" type="button" onclick={() => h.cancel()}>{tc('settings', '撤回')}</button>
           {:else}<HarnessGlyph kind={job.kind} />{/if}
         </span>
       </div>
@@ -43,7 +43,7 @@
       </button>
     {/if}
     <button class="r" type="button" disabled={!!h.busy} onclick={() => h.check()}>
-      <span class="r-main center"><span class="r-tx accent">{h.busy === 'check' ? t('检查中…') : t('检查更新')}</span></span>
+      <span class="r-main center"><span class="r-tx accent">{h.busy === 'check' ? t('正在检查…') : t('检查更新')}</span></span>
     </button>
   </div>
   {#if h.err}<p class="gfoot err">{h.err}</p>{/if}

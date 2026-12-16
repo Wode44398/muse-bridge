@@ -36,7 +36,7 @@
   const flat = $derived(view.flatMap((g) => g.shown));
 
   // 本机模型（插件标了 local）：此刻的状态——已在显卡上写「已加载」，没加载写「用时加载」（选了以后第一条消息要等它加载）
-  const localState = (m) => (!m.local ? '' : m.loaded ? t('已加载') : t('用时加载'));
+  const localState = (m) => (!m.local ? '' : m.loaded ? t('已加载') : t('按需加载'));
 
   // 每次打开：清搜索、清键盘高亮，选中的那行滚进视野；桌面上光标直接进搜索框。
   // 顺带重拉一次目录：本机模型加载 / 卸载只翻 loaded，总线 codex.models 只在号池目录变时才推（拉失败留着上一份）
@@ -114,7 +114,7 @@
     return {};
   }
 
-  const tagOf = (g) => (g.shared ? t('管理员共享') : g.hub ? t('模型中心') : poolAccounts.length > 1 ? t('号池 {n} 个号', { n: poolAccounts.length }) : '');
+  const tagOf = (g) => (g.shared ? t('管理员共享') : g.hub ? t('模型中心') : poolAccounts.length > 1 ? t('账号池 · {n} 个账号', { n: poolAccounts.length }) : '');
   const groupName = (g) => (g.key === 'pool' ? t('ChatGPT 账号') : g.name);
 </script>
 
@@ -133,8 +133,8 @@
             bind:this={searchEl}
             value={q}
             oninput={onSearch}
-            placeholder={t('搜索型号或服务')}
-            aria-label={t('搜索型号或服务')}
+            placeholder={t('搜索模型或服务')}
+            aria-label={t('搜索模型或服务')}
             spellcheck="false"
             autocomplete="off"
           />
@@ -181,7 +181,7 @@
             </button>
           {/if}
         {:else}
-          <div class="pk-empty">{groups.length ? t('没有匹配的模型') : t('还没拿到模型目录')}</div>
+          <div class="pk-empty">{groups.length ? t('没有匹配的模型') : t('尚未获取模型目录')}</div>
         {/each}
       </div>
       {#if isAdmin() && canOpenSettingsFromChat}

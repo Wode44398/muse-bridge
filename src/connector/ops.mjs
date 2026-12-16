@@ -31,7 +31,7 @@ export function connectorOps() {
       params: { id: { type: 'string', required: true, desc: 'connector.status 里授权的 id' } },
       handler: async (ctx, args) => {
         const g = getGrant(args.id);
-        if (!g || (ctx.kind !== 'admin' && g.owner !== ctx.key)) return { revoked: false, reason: '没有这条授权' };
+        if (!g || (ctx.kind !== 'admin' && g.owner !== ctx.key)) return { revoked: false, reason: '未找到该授权' };
         revokeGrant(args.id);
         closeWindowsOf(args.id);
         busPublish(ctx.key, { type: 'connector.grants' });

@@ -44,21 +44,21 @@ export function vaultState() {
 
 // 只改 vaultPath 这一个键，其余原样；读不出来就拒绝（绝不拿空对象覆盖整份配置）。临时档 + 改名，防写一半。
 export function writeVaultPath(p) {
-  if (process.env.VAULT_PATH) return { error: '默认文件夹由环境变量 VAULT_PATH 指定，这里改不了' };
+  if (process.env.VAULT_PATH) return { error: '默认文件夹由环境变量 VAULT_PATH 指定，此处无法修改' };
   const raw0 = String(p || '').trim().replace(/^["']|["']$/g, '');
-  if (!raw0) return { error: '请填一个文件夹路径' };
-  if (!path.isAbsolute(raw0)) return { error: '要填完整路径（从盘符或 / 开始）' };
+  if (!raw0) return { error: '请输入文件夹路径' };
+  if (!path.isAbsolute(raw0)) return { error: '请输入完整路径（以盘符或 / 开头）' };
   const abs = path.resolve(raw0);
-  if (!existsSync(abs)) return { error: '这个文件夹不存在：' + abs };
-  if (!isDir(abs)) return { error: '这不是一个文件夹：' + abs };
+  if (!existsSync(abs)) return { error: '文件夹不存在：' + abs };
+  if (!isDir(abs)) return { error: '该路径不是文件夹：' + abs };
   let raw;
-  try { raw = readConfigRaw(); } catch (e) { return { error: '读不了 config.json，没有改：' + (e?.message || e) }; }
+  try { raw = readConfigRaw(); } catch (e) { return { error: '无法读取 config.json，未作任何更改：' + (e?.message || e) }; }
   raw.vaultPath = abs;
   try {
     const tmp = CONFIG_PATH + '.tmp';
     writeFileSync(tmp, JSON.stringify(raw, null, 2), { mode: 0o600 });
     renameSync(tmp, CONFIG_PATH);
-  } catch (e) { return { error: '写 config.json 失败：' + (e?.message || e) }; }
+  } catch (e) { return { error: '写入 config.json 失败：' + (e?.message || e) }; }
   return { ok: true, ...vaultState() };
 }
 
@@ -70,7 +70,7 @@ export function registerVaultAdminRoutes(router, { gate, audit }) {
   router.on('POST', '/api/admin/vault', async (req, res) => {
     if (!gate(req, res)) return;
     let b = {};
-    try { b = JSON.parse(await readBody(req)) || {}; } catch { J(res, 400, { error: '请求格式不对' }); return; }
+    try { b = JSON.parse(await readBody(req)) || {}; } catch { J(res, 400, { error: '请求格式无效' }); return; }
     const r = writeVaultPath(b.path);
     if (!r.error) audit?.(req, 'vault', { meta: { path: r.saved } });
     J(res, r.error ? 400 : 200, r);

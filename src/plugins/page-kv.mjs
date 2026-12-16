@@ -70,7 +70,7 @@ function serial(file, fn) {
 
 const checkKey = (key) => {
   const k = String(key ?? '');
-  if (!KV_KEY_RE.test(k)) throw err(400, 'key 不对：1～128 个字符，只用字母、数字和 . _ : -');
+  if (!KV_KEY_RE.test(k)) throw err(400, 'key 无效：需为 1–128 个字符，仅含字母、数字和 . _ : -');
   return k;
 };
 
@@ -87,12 +87,12 @@ export async function kvList(pluginId, ownerKey) {
 // value 为 null 即删除。单值（JSON 序列化后）≤ 256KB，整份 ≤ 10MB，超了 413。
 export async function kvSet(pluginId, ownerKey, key, value) {
   const k = checkKey(key);
-  if (value === undefined) throw err(400, '要 value（删除请传 null）');
+  if (value === undefined) throw err(400, '缺少 value（删除时传 null）');
   let json = null;
   if (value !== null) {
-    try { json = JSON.stringify(value); } catch { throw err(400, 'value 要能存成 JSON'); }
-    if (json === undefined) throw err(400, 'value 要能存成 JSON');
-    if (Buffer.byteLength(json) > KV_VALUE_MAX) throw err(413, `这个值太大了（单个值上限 ${KV_VALUE_MAX / 1024}KB）`);
+    try { json = JSON.stringify(value); } catch { throw err(400, 'value 必须可序列化为 JSON'); }
+    if (json === undefined) throw err(400, 'value 必须可序列化为 JSON');
+    if (Buffer.byteLength(json) > KV_VALUE_MAX) throw err(413, `值过大（单个值上限 ${KV_VALUE_MAX / 1024} KB）`);
   }
   const file = kvFile(pluginId, ownerKey);
   return serial(file, async () => {
@@ -104,7 +104,7 @@ export async function kvSet(pluginId, ownerKey, key, value) {
       m.set(k, JSON.parse(json));
     }
     const out = JSON.stringify(Object.fromEntries(m));
-    if (value !== null && Buffer.byteLength(out) > KV_TOTAL_MAX) throw err(413, `存的东西太多了（每个插件每人上限 ${KV_TOTAL_MAX / 1024 / 1024}MB），先删掉一些`);
+    if (value !== null && Buffer.byteLength(out) > KV_TOTAL_MAX) throw err(413, `存储空间已达上限（每个插件每人 ${KV_TOTAL_MAX / 1024 / 1024} MB），请先删除部分数据`);
     await writeAtomic(file, out);
   });
 }

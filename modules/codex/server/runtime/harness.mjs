@@ -44,7 +44,7 @@ export const codexHarness = {
       checkError: st.updateError || null,
       source: sourceOf(file),
       path: file,
-      update: can ? { can: true } : { can: false, how: st.supported ? '这台服务器关了自动下载 Codex（codexCliDownload）' : '这个平台没有 Codex 的官方发行包' },
+      update: can ? { can: true } : { can: false, how: st.supported ? '此服务器已关闭 Codex 自动下载（codexCliDownload）' : '此平台无 Codex 官方发行包' },
       autoUpdate: st.autoUpdate ? { every: '6h' } : null,
       job: jobOf(),
     };
@@ -54,7 +54,7 @@ export const codexHarness = {
   },
   async update() {
     const st = cli.codexCliStatus();
-    if (!st.supported || !st.enabled) return { error: '这台服务器不能下载 Codex', status: 400 };
+    if (!st.supported || !st.enabled) return { error: '此服务器无法下载 Codex', status: 400 };
     if (codexUpdateProgress().installing) return { ok: true };
     last = null;
     checkCodexUpdate({ manual: true })

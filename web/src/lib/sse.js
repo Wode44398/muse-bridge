@@ -36,7 +36,7 @@ function reconnectTimeout(opts) {
 }
 
 function reconnectTimeoutError() {
-  return Object.assign(new Error(t('连接超时；任务可能仍在后台运行，请稍后重新打开会话查看结果')), { code: 'RECONNECT_TIMEOUT' });
+  return Object.assign(new Error(t('连接超时。任务可能仍在后台运行，请稍后重新打开会话查看结果。')), { code: 'RECONNECT_TIMEOUT' });
 }
 
 // Abort-aware delay: stop() must release a reconnect loop immediately instead of

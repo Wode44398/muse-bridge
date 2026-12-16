@@ -222,6 +222,33 @@ export function chooseMemoryDir(ctx, space) {
 }
 
 /**
+ * 协作空间的目录从 from 整体挪到 to 之后（collab/move.mjs），钉住的记忆目录该指到哪：
+ *   · 在 from 里面（<空间>/memory、用户钉在空间里的）→ 跟着平移；
+ *   · 在 Claude 的会话目录（<配置目录>/projects/<目录键>…）里、目录键是 from 的（或以它开头的子目录键）、而且旧目录已经不在了
+ *    （挪目录的一方把会话目录一起改了名，临时对话存为工作空间就是这样：claude-quick-relocate.mjs）→ 换成 to 的目录键；
+ *   · 别的（钉在外面的、旧插件的、Claude 显式设置的绝对路径）不动。
+ * 返回新目录（不变就是原值）。同步、不抛。
+ */
+export function movedMemoryDir(ctx, memoryDir, from, to) {
+  try {
+    const dir = String(memoryDir || '');
+    if (!dir || !pathKey(from) || !pathKey(to)) return dir;
+    if (within(dir, from)) {
+      const rest = path.relative(path.resolve(from), path.resolve(dir));
+      return rest ? path.join(path.resolve(to), rest) : path.resolve(to);
+    }
+    const base = projectsBase(ctx?.configDir || null);
+    if (!within(dir, base) || existsSync(dir)) return dir;
+    const parts = path.relative(path.resolve(base), path.resolve(dir)).split(/[\\/]+/);
+    const oldKey = projectKey(path.resolve(from).normalize('NFC')), newKey = projectKey(path.resolve(to).normalize('NFC'));
+    const seg = parts[0] || '';
+    const low = seg.toLowerCase(), ok = oldKey.toLowerCase();
+    if (low !== ok && !low.startsWith(ok + '-')) return dir;
+    return path.join(path.resolve(base), newKey + seg.slice(oldKey.length), ...parts.slice(1));
+  } catch { return String(memoryDir || ''); }
+}
+
+/**
  * 还没钉住的空间：挑一个写回空间条目。已经钉住（memorySource 非空）的原样返回。同步、绝不抛。
  * 真写回了、而且不是 opts.quiet（service.setCollabSpace 那一路自己会发）：发一次总线 collab.space，
  * 让 dimensio 驱动等及时把带 memory 的配置推出去（旧插件导入的、这个版本之前开的空间都是在旁路才钉住的）。

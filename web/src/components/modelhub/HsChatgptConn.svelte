@@ -59,20 +59,20 @@
     if (n || !cooling(a)) return n;
     const st = stateOf(a.lineId);
     const m = Math.max(1, Math.round((st.coolUntil - now) / 60000));
-    return t('{why}，约 {m} 分钟后再试', { why: st.coolWhy ? tr(st.coolWhy) : t('冷却中'), m });
+    return t('{why}，约 {m} 分钟后重试', { why: st.coolWhy ? tr(st.coolWhy) : t('冷却中'), m });
   }
 
   let busy = $state('');      // 'save' | 'line:<lineId>' | 'reset:<lineId>'
   let err = $state('');
   let loginFor = $state('');  // 展开着登录面板的：lineId（重新登录）| '+'（添加账号）| ''
-  const strategyOpts = $derived([{ value: 'failover', label: t('按顺序') }, { value: 'round-robin', label: t('轮流') }]);
+  const strategyOpts = $derived([{ value: 'failover', label: t('按顺序') }, { value: 'round-robin', label: t('轮询') }]);
   const usage = $derived(usageUrlOf(svc));
   const when = $derived(catAt ? ago(catAt, now) : '');
 
   async function save() {
     if (busy || !ed || !svc) return false;
     const name = ed.name.trim();
-    err = name ? '' : t('要有名字');
+    err = name ? '' : t('名称不能为空');
     if (err) return false;
     busy = 'save';
     try {
@@ -112,7 +112,7 @@
   async function removeAccount(a) {
     if (busy || accounts.length <= 1) return;
     const ok = await uiConfirm(t('移除账号「{name}」？', { name: a.email || a.label || t('ChatGPT 账号') }), {
-      danger: true, okLabel: t('移除'), detail: t('这个账号的登录凭据会一并作废，之后要用得重新登录。'),
+      danger: true, okLabel: t('移除'), detail: t('该账号的登录凭据将一并失效，再次使用需重新登录。'),
     });
     if (!ok) return;
     if (await patchLines({ remove: a.lineId }, a.lineId)) {
@@ -151,7 +151,7 @@
 {#if ed && svc}
   <div class="card" class:narrow>
     <div class="fld">
-      <label class="fl" for="hs-cgname">{t('名字')}</label>
+      <label class="fl" for="hs-cgname">{t('名称')}</label>
       <input id="hs-cgname" class="in" type="text" autocomplete="off" maxlength="40" bind:value={ed.name} />
     </div>
 
@@ -159,7 +159,7 @@
       <div class="kh">
         <span class="fl">{t('ChatGPT 账号')}</span>
         {#if accounts.length >= 2}
-          <div class="strat"><HsSeg label={t('多个账号的用法')} options={strategyOpts} value={ed.strategy} onchange={(v) => { ed.strategy = v; }} /></div>
+          <div class="strat"><HsSeg label={t('多账号使用策略')} options={strategyOpts} value={ed.strategy} onchange={(v) => { ed.strategy = v; }} /></div>
         {/if}
       </div>
       <div class="lines">
@@ -173,12 +173,12 @@
               {#if note}<span class="st" class:warn={!!need && !off}>{note}</span>{/if}
             </span>
             {#if cooling(a) && !need}
-              <button type="button" class="tbtn" disabled={busy === 'reset:' + a.lineId} onclick={() => resetLine(a)}>{t('现在就再用')}</button>
+              <button type="button" class="tbtn" disabled={busy === 'reset:' + a.lineId} onclick={() => resetLine(a)}>{t('立即恢复')}</button>
             {/if}
             <button type="button" class="tbtn" class:strong={!!need && !off} aria-expanded={loginFor === a.lineId} onclick={() => openLogin(a.lineId)}>{t('重新登录')}</button>
-            <SToggle compact={!narrow} checked={!off} disabled={busy.startsWith('line:')} label={t('启用这个账号')} onchange={(v) => toggleAccount(a, v)} />
+            <SToggle compact={!narrow} checked={!off} disabled={busy.startsWith('line:')} label={t('启用此账号')} onchange={(v) => toggleAccount(a, v)} />
             <button type="button" class="ib" disabled={accounts.length <= 1 || !!busy} aria-label={t('移除')}
-              title={accounts.length <= 1 ? t('至少要留一个账号；不用了就删除服务') : t('移除')} onclick={() => removeAccount(a)}>{@html svg(G.trash)}</button>
+              title={accounts.length <= 1 ? t('至少需保留一个账号。如需移除，请删除此服务。') : t('移除')} onclick={() => removeAccount(a)}>{@html svg(G.trash)}</button>
           </div>
           {#if loginFor === a.lineId}
             <div class="relog" transition:fade={{ duration: DUR.quick }}>
@@ -187,7 +187,7 @@
             </div>
           {/if}
         {:else}
-          <div class="ln empty"><span class="st">{t('还没有账号')}</span></div>
+          <div class="ln empty"><span class="st">{t('暂无账号')}</span></div>
         {/each}
       </div>
       {#if loginFor === '+'}
@@ -203,17 +203,17 @@
 
     <div class="sws">
       <label class="sw">
-        <span class="swl">{t('走出站代理')}</span>
-        <SToggle checked={ed.useProxy} label={t('走出站代理')} onchange={(v) => { ed.useProxy = v; }} />
+        <span class="swl">{t('使用出站代理')}</span>
+        <SToggle checked={ed.useProxy} label={t('使用出站代理')} onchange={(v) => { ed.useProxy = v; }} />
       </label>
       <label class="sw">
-        <span class="swl">{t('启用这个服务')}</span>
-        <SToggle checked={ed.enabled} label={t('启用这个服务')} onchange={(v) => { ed.enabled = v; }} />
+        <span class="swl">{t('启用此服务')}</span>
+        <SToggle checked={ed.enabled} label={t('启用此服务')} onchange={(v) => { ed.enabled = v; }} />
       </label>
       {#if cp.canShare}
         <label class="sw">
-          <span class="swl">{t('共享给成员')}</span>
-          <SToggle checked={ed.members} label={t('共享给成员')} onchange={(v) => { ed.members = v; }} />
+          <span class="swl">{t('与成员共享')}</span>
+          <SToggle checked={ed.members} label={t('与成员共享')} onchange={(v) => { ed.members = v; }} />
         </label>
       {/if}
     </div>
@@ -223,7 +223,7 @@
 
     <div class="foot">
       <button type="button" class="btn" class:busy={detecting} disabled={detecting || locked || busy === 'save'} onclick={redetect}>
-        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('识别中')}{:else}{@html svg(G.refresh)}{t('重新识别')}{/if}
+        {#if detecting}<span class="spin" aria-hidden="true"></span>{t('正在识别…')}{:else}{@html svg(G.refresh)}{t('重新识别')}{/if}
       </button>
       {#if narrow && when}<span class="hint">{t('上次识别 {when}', { when })}</span>{/if}
       <span class="spx"></span>

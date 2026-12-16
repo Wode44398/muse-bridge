@@ -139,7 +139,7 @@ export function destructiveLabel(args: Record<string, unknown>): string {
   return `执行 ${line.length > 40 ? line.slice(0, 40) + "…" : line} 之前`;
 }
 
-export const RETRACT_REASON = "答复先撤回：改了代码，但还没有通过的验证，正在让它补跑检查";
+export const RETRACT_REASON = "答复已撤回：代码已修改但尚未通过验证，正在要求 agent 补充运行检查";
 // 撤回的那版答复模型自己的上下文里还在，它会以为用户看过了，收尾只写一句「验证通过」——用户那边正文就没了
 // （2026-10-05 本机 Qwen 分析 Strata：六千字分析被撤回，最后只剩「分析已完成。补充验证结果：……」）。追问里明说。
 export const RETRACTED_NOTICE =

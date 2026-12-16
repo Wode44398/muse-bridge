@@ -129,10 +129,10 @@ export async function stopDevice(id) { await api.post('/api/devices/action', { i
 export function deviceStatusLine(d, tr = (s) => s) {
   if (!d) return '';
   if (d.revoked) return tr('已吊销');
-  if (!d.online) return d.lastOnlineAt ? tr('离线') : tr('还没连上过');
+  if (!d.online) return d.lastOnlineAt ? tr('离线') : tr('从未连接');
   const tier = d.client?.tier;
   if (tier === 'control') return tr('在线 · 可操作');
-  if (tier === 'observe') return tr('在线 · 只看，动手前问你');
+  if (tier === 'observe') return tr('在线 · 仅查看，操作前需确认');
   return tr('在线');
 }
 

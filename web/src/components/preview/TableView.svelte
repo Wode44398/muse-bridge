@@ -7,7 +7,7 @@
   //   <TableView bind:this={tv} text name delim? maxRows? />
   //   tv.handleKey(e) → true＝处理了；tv.openFind() / tv.openGoto() / tv.copySelection()
   //   text 是整篇原文（已解码的字符串）；delim 不给就按扩展名 + 内容猜（, \t ; |）
-  import { t } from '../../lib/i18n.js';
+  import { t, tc } from '../../lib/i18n.js';
   import { pointer } from '../../lib/layout.svelte.js';
   import { detectDelim, parseDelimited, colWidths, toTsv } from '../../lib/codeview/delimited.js';
   import { useViewer } from './kit/context.js';
@@ -219,10 +219,10 @@
         {#if bar === 'find'}
           <input bind:this={qEl} class="tv-q" type="text" placeholder={t('筛选行')} aria-label={t('筛选行')} enterkeyhint="search" spellcheck="false" autocapitalize="off" autocomplete="off"
             bind:value={q} oninput={onQ} onkeydown={onBarKey} />
-          {#if qd}<span class="tv-count" aria-live="polite">{t('{n} 行', { n: nRows.toLocaleString() })}</span>{/if}
+          {#if qd}<span class="tv-count" aria-live="polite">{tc('files', '{n} 行', { n: nRows.toLocaleString() })}</span>{/if}
         {:else}
           <input bind:this={glEl} class="tv-q" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" aria-label={t('跳转')}
-            placeholder={t('跳到行（1–{n}）', { n: body.length.toLocaleString() })} bind:value={gl} onkeydown={onBarKey} />
+            placeholder={t('转到行（1–{n}）', { n: body.length.toLocaleString() })} bind:value={gl} onkeydown={onBarKey} />
         {/if}
       </label>
       {#if bar === 'goto'}<button class="tv-btn tv-go" onclick={goRow}>{t('跳转')}</button>{/if}
@@ -257,7 +257,7 @@
       </div>
     </div>
     {#if !nRows}
-      <div class="tv-empty">{qd ? t('没有匹配的行') : t('没有数据行')}</div>
+      <div class="tv-empty">{qd ? t('无匹配的行') : t('无数据行')}</div>
     {/if}
   </div>
 
@@ -267,7 +267,7 @@
       <span class="tv-val" title={curVal}>{curVal}</span>
       <button class="tv-btn tv-copy" use:tip={{ label: t('复制'), kbd: 'Ctrl+C' }} onclick={copySelection}><VIcon name="copy" /></button>
     {:else}
-      <span class="tv-val tv-hint">{touch ? t('点格子查看完整内容') : t('点格子查看完整内容，Shift 扩选，Ctrl+C 复制')}</span>
+      <span class="tv-val" aria-hidden="true"></span>
     {/if}
     <span class="tv-dim">{t('{r} 行 × {c} 列', { r: body.length.toLocaleString(), c: ncol.toLocaleString() })}{parsed.truncated ? ' · ' + t('仅显示前 {n} 行', { n: maxRows.toLocaleString() }) : ''}</span>
   </div>
@@ -304,7 +304,6 @@
     box-shadow: inset 0 .5px 0 rgba(var(--md-ink), .14); }
   .tv-ref { flex: none; font-weight: 600; color: var(--md-fg-2); font-variant-numeric: tabular-nums; }
   .tv-val { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--md-fg); user-select: text; }
-  .tv-hint { color: var(--md-fg-4); }
   .tv-dim { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 
   .tv-bar { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 10px; box-shadow: inset 0 -.5px 0 rgba(var(--md-ink), .14);

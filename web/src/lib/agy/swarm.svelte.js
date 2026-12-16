@@ -81,9 +81,9 @@ export function swarmStatusLabel(status) {
     case 'waiting': return t('待命');
     case 'waiting_on': return t('等待回复');
     case 'needs_you': return t('待回复');
-    case 'stuck': return t('可能卡住');
+    case 'stuck': return t('可能停滞');
     case 'quota': return t('额度不足');
-    case 'error': return t('出错');
+    case 'error': return t('失败');
     case 'killed': return t('已移除');
     case 'done': return t('已完成');
     default: return t('待命');

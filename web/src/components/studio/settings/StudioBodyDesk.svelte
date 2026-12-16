@@ -48,7 +48,7 @@
     const auto = resolvePick(k, cat.kinds?.[k]?.defaults);
     const head = ss.canEditHost
       ? { value: '', label: auto ? t('自动（{model}）', { model: auto.label }) : t('自动') }
-      : { value: '', label: t('跟随管理员的默认') };
+      : { value: '', label: t('跟随管理员默认设置') };
     const groups = catalogGroups(k);
     const many = groups.length > 1;
     const opts = [head];
@@ -97,7 +97,7 @@
         <button class="drow prow" class:hl={fl('st-providers') && p === sp.providers[0]} onclick={() => openMgr({ view: 'edit', id: p.id })}>
           {@render plogo(p)}
           <span class="txt" class:dim={p.enabled === false}><span class="tt">{tr(p.name)}{#if hasNewModels(p)}<span class="nw" title={t('有新模型')}>{t('新')}</span>{/if}</span></span>
-          {#if p.enabled === false}<span class="tag">{t('已关闭')}</span>{:else if lacksCredential(p)}<span class="tag warn">{t('缺 Key')}</span>{:else if syncFailed(p)}<span class="tag bad">{tc('巡检', '检查失败')}</span>{/if}
+          {#if p.enabled === false}<span class="tag">{t('已关闭')}</span>{:else if lacksCredential(p)}<span class="tag warn">{t('缺少 Key')}</span>{:else if syncFailed(p)}<span class="tag bad">{tc('巡检', '检查失败')}</span>{/if}
           <svg class="chev" viewBox="0 0 6 10" width="6" height="10" aria-hidden="true"><path d="M1 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       {/each}
@@ -107,7 +107,7 @@
   {/if}
 
   {#if sp.shared.length}
-    <DGroup label={t('管理员共享给你的服务')}>
+    <DGroup label={t('管理员共享的服务')}>
       {#each sp.shared as p (p.id)}
         <div class="drow prow ro">{@render plogo(p)}<span class="txt" class:dim={p.enabled === false}><span class="tt">{tr(p.name)}</span></span></div>
       {/each}
@@ -122,7 +122,7 @@
         <span class="txt"><span class="tt">{kindName(k)}{#if defaultMine(k)}<span class="pill">{t('我的')}</span>{/if}</span></span>
         {#if catalogGroups(k).length}
           <DSelect options={defOptions(k)} value={defValue(k)} disabled={ss.busy === 'defaults'} onchange={(v) => onDef(k, v)} width="min(300px, 34vw)" />
-        {:else}<span class="ts">{cat.loaded ? t('没有可用模型') : t('载入中…')}</span>{/if}
+        {:else}<span class="ts">{cat.loaded ? t('暂无可用模型') : t('正在加载…')}</span>{/if}
       </div>
     {/each}
   </DGroup>

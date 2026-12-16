@@ -15,7 +15,7 @@ export function createDeskFeedback(D) {
     const files = filesFromInput(e);
     for (const raw of files) {
       const isImg = (raw.type || '').startsWith('image/'), isVid = (raw.type || '').startsWith('video/');
-      if (!isImg && !isVid) { fbErr = t('只能加图片或视频'); continue; }
+      if (!isImg && !isVid) { fbErr = t('仅支持添加图片或视频'); continue; }
       const f = isImg ? await compressImage(raw) : raw;
       await uploadAttachment(fbAtts, f, {
         draft: { name: f.name, kind: isImg ? 'image' : 'video', path: null, pending: true },
@@ -25,9 +25,9 @@ export function createDeskFeedback(D) {
     }
   }
   async function submitFeedback() {
-    if (fbAtts.some((a) => a.pending)) { fbErr = t('附件还在上传…'); return; }
+    if (fbAtts.some((a) => a.pending)) { fbErr = t('附件仍在上传，请稍候'); return; }
     const text = fbText.trim();
-    if (!text && !fbAtts.length) { fbErr = t('写点什么、或加个图片/视频吧'); return; }
+    if (!text && !fbAtts.length) { fbErr = t('请输入内容或添加图片、视频'); return; }
     fbBusy = true; fbErr = '';
     try {
       const attachments = fbAtts.filter((a) => a.path).map((a) => ({ path: a.path, name: a.name, kind: a.kind }));
@@ -35,7 +35,7 @@ export function createDeskFeedback(D) {
       const r = await api.post('/api/feedback', { text, screen: 'settings-desktop', attachments, shareWithDeveloper: up.fbUp?.mode === 'push' && fbConsent === true });
       if (r && r.ok === false) throw new Error(r.error || 'fail');
       fbDone = true; fbText = ''; fbAtts = []; fbConsent = false;   // 同意只对这一条：下一条重新问
-    } catch (e) { fbErr = t('提交失败：{reason}', { reason: tr(e?.body?.error || e?.message) || t('连不上服务器') }); }
+    } catch (e) { fbErr = t('提交失败：{reason}', { reason: tr(e?.body?.error || e?.message) || t('无法连接服务器') }); }
     finally { fbBusy = false; }
   }
   // 反馈去向（/api/feedback/upstream）：默认只留在这台服务器上。管理员在这里主动打开「把用户反馈同时发给 bridge 开发者」

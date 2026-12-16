@@ -45,7 +45,7 @@
   function lines(s, sign) {
     const arr = String(s || '').split('\n');
     const out = arr.slice(0, MAX_LINES).map((l) => ({ sign, text: l }));
-    if (arr.length > MAX_LINES) out.push({ sign: '…', text: t('还有 {n} 行', { n: arr.length - MAX_LINES }) });
+    if (arr.length > MAX_LINES) out.push({ sign: '…', text: t('另有 {n} 行', { n: arr.length - MAX_LINES }) });
     return out;
   }
   const diff = $derived.by(() => {
@@ -54,7 +54,7 @@
     if (p.kind === 'edit') return (p.edits || []).map((e) => [...(e.old ? lines(e.old, '−') : []), ...lines(e.new, '+')]);
     return [];
   });
-  const scopeText = (it) => (it.kind === 'mode' ? t('切到{mode}', { mode: modeLabel(it.mode) })
+  const scopeText = (it) => (it.kind === 'mode' ? t('切换到{mode}', { mode: modeLabel(it.mode) })
     : it.kind === 'dirs' ? t('访问 {dir}', { dir: (it.dirs || []).join('、') })
       : it.content ? `${it.tool}(${it.content})` : t('{tool} 的所有调用', { tool: it.tool }));
 
@@ -107,10 +107,10 @@
       <span class="pm-title sel-text">
         {tc('perm', '允许 Claude')}<b>{parts.action}</b>{#if parts.meta}<span class="pm-meta" title={parts.meta}>{parts.meta}</span>{/if}{tc('perm', '？')}
       </span>
-      {#if list.length > 1}<span class="pm-q" title={t('还有 {n} 个请求在排队', { n: list.length - 1 })}>+{list.length - 1}</span>{/if}
+      {#if list.length > 1}<span class="pm-q" title={t('另有 {n} 个请求待处理', { n: list.length - 1 })}>+{list.length - 1}</span>{/if}
     </div>
 
-    {#if card.planMode}<div class="pm-note">{t('Claude 处于计划模式，这一步只能由你批准。')}</div>{/if}
+    {#if card.planMode}<div class="pm-note">{t('Claude 处于计划模式，此操作需由你批准。')}</div>{/if}
     {#if card.agentId}<div class="pm-desc">{t('子 agent 发起的请求')}</div>{/if}
     {#if descLine}<div class="pm-desc sel-text">{descLine}</div>{/if}
     {#if why.lead || why.detail}
@@ -119,9 +119,9 @@
 
     {#if p.kind === 'command' && p.command}
       <pre class="pm-code sel-text" bind:this={codeEl} onscroll={gated ? checkRead : undefined}><span class="pm-ps">{card.tool === 'PowerShell' ? '>' : '$'}</span> {p.command}</pre>
-      {#if p.background}<div class="pm-desc">{t('会在后台一直运行。')}</div>{/if}
+      {#if p.background}<div class="pm-desc">{t('将在后台持续运行。')}</div>{/if}
       {#if p.unsandboxed}<div class="pm-desc warn">{t('在 Claude 的沙箱之外运行。')}</div>{/if}
-      {#if allowBlocked}<div class="pm-desc">{t('把整条命令滚动看完才能允许。')}</div>{/if}
+      {#if allowBlocked}<div class="pm-desc">{t('请滚动查看完整命令后再允许。')}</div>{/if}
     {:else if (p.kind === 'write' || p.kind === 'edit') && p.path}
       <div class="pm-path sel-text" title={p.path}>{p.path}</div>
       {#each diff as block, bi (bi)}
@@ -129,7 +129,7 @@
           {#each block as ln, li (li)}<div class="dl" class:add={ln.sign === '+'} class:del={ln.sign === '−'}><span class="sg">{ln.sign}</span><span class="tx">{ln.text || ' '}</span></div>{/each}
         </div>
       {/each}
-      {#if p.more}<div class="pm-desc">{t('这个文件里还有 {n} 处改动', { n: p.more })}</div>{/if}
+      {#if p.more}<div class="pm-desc">{t('此文件中另有 {n} 处改动', { n: p.more })}</div>{/if}
     {:else if p.kind === 'fetch'}
       <div class="pm-path sel-text" title={p.url}>{p.url}</div>
       {#if p.prompt}<div class="pm-desc sel-text">{p.prompt}</div>{/if}
@@ -152,7 +152,7 @@
 
     {#if card.canAlways && card.always && card.always.items.length}
       <div class="pm-scope">
-        {card.always.persistent ? t('「始终允许」会写进这个项目的设置，涵盖：') : t('「本会话都允许」在本会话内有效，涵盖：')}
+        {card.always.persistent ? t('「始终允许」将保存到此项目的设置中，涵盖：') : t('「本会话都允许」在本会话内有效，涵盖：')}
         {#each card.always.items as it, i (i)}<code>{scopeText(it)}</code>{/each}
       </div>
     {/if}
@@ -185,8 +185,8 @@
     {#if autoAsk}
       <div class="pm-cf" role="group" aria-label={t('启用自动模式？')}>
         <div class="pm-cf-t">{t('启用自动模式？')}</div>
-        <div class="pm-cf-b">{t('Claude 会自行判断哪些操作可以不经询问直接执行。较长的任务可以不被打断地运行，并有额外的提示注入防护。')}</div>
-        <div class="pm-cf-f">{t('以后不会再问。自动模式的审核请求会计入用量。')}</div>
+        <div class="pm-cf-b">{t('Claude 将自行判断哪些操作无需询问即可执行。较长的任务可不间断运行，并有额外的提示注入防护。')}</div>
+        <div class="pm-cf-f">{t('此后不再询问。自动模式的审核请求将计入用量。')}</div>
         <div class="pm-acts">
           <span class="pm-grow"></span>
           <button type="button" class="pm-btn" disabled={busy} onclick={() => (autoAsk = false)}>{t('取消')}</button>

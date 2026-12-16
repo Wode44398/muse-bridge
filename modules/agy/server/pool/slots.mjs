@@ -157,7 +157,7 @@ function cleanupFlowResources(flow, { removeTmpDir = true } = {}) {
 
 export async function startSlotLoginFlow({ label = '', accountId = '', plan = '' } = {}) {
   if (!spawnOverride && !agyInstalled()) {
-    throw new Error('未检测到本机 Antigravity CLI（agy），请先安装 agy 后再添加账号。');
+    throw new Error('未检测到本机 Antigravity CLI（agy），请先安装 agy，再添加账号。');
   }
 
   for (const [fid, f] of activeFlows.entries()) {

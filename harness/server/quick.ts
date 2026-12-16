@@ -25,7 +25,7 @@ import type { SessionMeta } from "./store.ts";
 // quick.json 与 projects.json/runtime-config.json 同住 harness 根，均可用环境
 // 变量改道（测试 / 并行 worktree）。
 
-export const QUICK_NAME = "快照对话";
+export const QUICK_NAME = "临时对话";
 
 export interface QuickProject extends Project {
   quick: true;
@@ -166,7 +166,7 @@ export function newQuickProject(): QuickProject {
 export function currentQuickForSave(expectPath?: string): { path: string; seq: number } {
   const bucket = currentBucket();
   if (expectPath?.trim() && fold(path.resolve(expectPath)) !== fold(bucket.path)) {
-    throw Object.assign(new Error("快照已经换过了，请刷新后再试"), { status: 409 });
+    throw Object.assign(new Error("快照已更新，请刷新后重试"), { status: 409 });
   }
   return { path: bucket.path, seq: readPointer().seq + 1 };
 }

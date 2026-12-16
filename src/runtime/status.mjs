@@ -409,7 +409,7 @@ export function classifyError(raw, kind) {
   const k = kind || '';
   // SDK 自己找不到二进制（绕过了 claude-cli.mjs 的路径）：同一类问题，指到设置页看进度 / 重试
   if (/native cli binary .*not found/.test(s)) {
-    return { kind: 'engine', title: 'Claude Code 运行组件还没就绪', hint: '服务端会自动下载它；管理员可以在「设置 › Claude」里看进度或重试。' };
+    return { kind: 'engine', title: 'Claude Code 运行组件尚未就绪', hint: '服务端将自动下载该组件，管理员可在「设置 › Claude」中查看进度或重试。' };
   }
   if (k === 'rate_limit' || /rate.?limit|usage limit|too many requests|\b429\b/.test(s)) {
     const rej = lastRejection || {};
@@ -419,7 +419,7 @@ export function classifyError(raw, kind) {
   // "Failed to authenticate…" —— 长得像账号被封，其实是出站没走代理。必须排在 auth
   // 分支【之前】，否则会把人引去白查 token（2026-07-21 踩过）。
   if (/request not allowed/.test(s) || (/\b403\b/.test(s) && !/api key/.test(s))) {
-    return { kind: 'network', title: '出海请求被网关拒绝（不是账号问题）', hint: '这是出口 IP 被拒，不是 token 失效。' + outboundHint('403 Request not allowed') };
+    return { kind: 'network', title: '出站请求被网关拒绝', hint: '出口 IP 被拒绝，并非 token 失效。' + outboundHint('403 Request not allowed') };
   }
   if (k === 'authentication_failed' || /not logged in|unauthorized|\b401\b|oauth|invalid api key|authentication failed/.test(s)) {
     // 服务端从没配过认证（新装的服务器最常见）和配过但失效，是两种处理办法。
@@ -430,39 +430,39 @@ export function classifyError(raw, kind) {
     // 桌面客户端托管的本机服务端（壳设 BRIDGE_SUPERVISED=desktop）：没有 Docker / 命令行那一套，指到托盘里的重新配置。
     if (String(process.env.BRIDGE_SUPERVISED || '').trim() === 'desktop') {
       if (keyMode === 'desktop' || keyMode === 'env' || keyMode === 'config') {
-        return { kind: 'auth', title: 'API Key 无效', hint: 'API Key 无效或已被撤销：在托盘「本机服务端 › 重新配置…」里换一个 key，或改选订阅令牌。' };
+        return { kind: 'auth', title: 'API Key 无效', hint: 'API Key 无效或已被撤销。请在托盘菜单「本机服务端 › 重新配置…」中更换 API Key，或改用订阅令牌。' };
       }
       return configured
-        ? { kind: 'auth', title: '登录已失效', hint: '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」里更新这个号的令牌，即时生效；也可以在托盘「本机服务端 › 重新配置…」里重填。' }
-        : { kind: 'auth', title: '服务端还没配置 Claude 认证', hint: '二选一：claude setup-token 生成的订阅令牌，或 Anthropic API key。在托盘「本机服务端 › 重新配置…」里填写；订阅令牌也可以直接加到「设置 › Claude › 订阅号池」里，即时生效。' };
+        ? { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」中更新该账号的令牌，更新后立即生效；也可在托盘菜单「本机服务端 › 重新配置…」中重新填写。' }
+        : { kind: 'auth', title: '服务端尚未配置 Claude 认证', hint: '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key，在托盘菜单「本机服务端 › 重新配置…」中填写。订阅令牌也可添加到「设置 › Claude › 订阅账号池」，添加后立即生效。' };
     }
     if (keyMode === 'env') {
-      return { kind: 'auth', title: 'API Key 无效', hint: 'API Key 无效或已被撤销：换一个有效的 ANTHROPIC_API_KEY（Docker 改 .env 后 docker compose up -d，直接部署改服务的环境变量）后重启服务。设着它的时候，号池里的订阅令牌不会生效。' };
+      return { kind: 'auth', title: 'API Key 无效', hint: 'API Key 无效或已被撤销。请更换为有效的 ANTHROPIC_API_KEY 后重启服务：Docker 部署需修改 .env 并运行 docker compose up -d，直接部署需修改服务的环境变量。设置该变量时，账号池中的订阅令牌不会生效。' };
     }
     if (keyMode === 'config') {
-      return { kind: 'auth', title: 'API Key 无效', hint: 'config.json 里的 anthropicApiKey 无效或已被撤销：换一个 key 后重启服务；或者把订阅令牌加到「设置 › Claude › 订阅号池」里，加上就改用订阅号，即时生效。' };
+      return { kind: 'auth', title: 'API Key 无效', hint: 'config.json 中的 anthropicApiKey 无效或已被撤销。请更换后重启服务，或将订阅令牌添加到「设置 › Claude › 订阅账号池」，添加后立即改用订阅账号。' };
     }
     if (configured && keyMode === 'config-unused') {
-      return { kind: 'auth', title: '登录已失效', hint: '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里更新这个号的令牌，即时生效。config.json 里的 anthropicApiKey 没在用：号池里有订阅令牌时优先用订阅号；要改用 API Key，把它设成环境变量 ANTHROPIC_API_KEY（Docker 写进 .env）后重启服务。' };
+      return { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」中更新该账号的令牌，更新后立即生效。config.json 中的 anthropicApiKey 当前未使用：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY（Docker 部署写入 .env）后重启服务。' };
     }
     return configured
-      ? { kind: 'auth', title: '登录已失效', hint: '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里更新这个号的令牌，即时生效；也可以运行 npm run set-auth -- <新令牌> 后重启服务。' }
-      : { kind: 'auth', title: '服务端还没配置 Claude 认证', hint: '二选一：claude setup-token 生成的订阅令牌，或 Anthropic API key（ANTHROPIC_API_KEY）。订阅令牌直接加到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里，即时生效；也可以 Docker 写进 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后 docker compose up -d，直接部署用 npm run set-auth -- <令牌> 后重启服务。' };
+      ? { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」中更新该账号的令牌，更新后立即生效；也可运行 npm run set-auth -- <新令牌> 后重启服务。' }
+      : { kind: 'auth', title: '服务端尚未配置 Claude 认证', hint: '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key（ANTHROPIC_API_KEY）。订阅令牌可添加到「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」，添加后立即生效。也可在 Docker 部署中将令牌写入 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后运行 docker compose up -d；直接部署时运行 npm run set-auth -- <令牌> 后重启服务。' };
   }
   if (k === 'billing_error' || /billing|payment|insufficient|out of credit/.test(s)) {
-    return { kind: 'billing', title: '账户额度 / 计费异常', hint: '检查 Claude 订阅或额度状态。' };
+    return { kind: 'billing', title: '账户额度或计费异常', hint: '请检查 Claude 订阅与额度状态。' };
   }
   if (k === 'server_error' || /overloaded|internal server|service unavailable|\b50\d\b|\b529\b/.test(s)) {
-    return { kind: 'server', title: 'Claude 服务器暂时不可用', hint: '通常是临时过载，过一会儿再发一次。' };
+    return { kind: 'server', title: 'Claude 服务器暂时不可用', hint: '通常为临时过载，请稍后重新发送。' };
   }
   if (/econnrefused|enotfound|etimedout|econnreset|fetch failed|network|socket hang|getaddrinfo|dns|timeout/.test(s)) {
-    return { kind: 'network', title: '连不上 Claude 服务器', hint: '检查家里 PC 的网络 / 隧道，或当前所在地区能否访问 api.anthropic.com。' };
+    return { kind: 'network', title: '无法连接 Claude 服务器', hint: '请检查服务端所在电脑的网络与隧道，以及当前地区是否可以访问 api.anthropic.com。' };
   }
   if (k === 'model_not_found' || /model.*not.*found|unknown model|does not exist/.test(s)) {
-    return { kind: 'model', title: '所选模型不可用', hint: '在右上角换一个模型再试。' };
+    return { kind: 'model', title: '所选模型不可用', hint: '请在右上角选择其他模型后重试。' };
   }
   if (k === 'max_output_tokens' || /max_tokens|max output/.test(s)) {
-    return { kind: 'maxout', title: '回答达到长度上限', hint: '让我「继续」即可接着输出。' };
+    return { kind: 'maxout', title: '回复已达到长度上限', hint: '发送「继续」可继续输出。' };
   }
-  return { kind: 'unknown', title: '出错了', hint: String(raw == null ? '' : (raw.message || raw)) };
+  return { kind: 'unknown', title: '发生错误', hint: String(raw == null ? '' : (raw.message || raw)) };
 }

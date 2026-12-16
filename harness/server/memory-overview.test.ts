@@ -66,7 +66,7 @@ test("K11 总览：全局层 + 有记忆的项目 + 旧快照桶，没有记忆�
     currentQuick: curQuick,
   });
 
-  assert.deepEqual(ov.buckets.map((b) => [b.kind, b.name]), [["global", "全局"], ["project", "带记忆的项目"], ["quick", "快照对话"]]);
+  assert.deepEqual(ov.buckets.map((b) => [b.kind, b.name]), [["global", "全局"], ["project", "带记忆的项目"], ["quick", "临时对话"]]);
   assert.equal(ov.emptyProjects, 1, "没有记忆的项目只计个数");
   assert.equal(fs.existsSync(memoryDir(empty)), false, "查看不建目录");
   assert.equal(fs.existsSync(memoryDir(curQuick)), false, "当前快照桶没有记忆：不列、也不建目录");

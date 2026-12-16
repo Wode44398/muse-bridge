@@ -33,7 +33,7 @@ export async function api(token, method, path, body) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (e) {
-    throw new GithubError(0, '连不上 GitHub：' + String(e?.cause?.code || e?.message || e).slice(0, 120));
+    throw new GithubError(0, '无法连接 GitHub：' + String(e?.cause?.code || e?.message || e).slice(0, 120));
   }
   const text = await res.text().catch(() => '');
   let data = null;
@@ -53,7 +53,7 @@ export async function oauthPost(path, form) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (e) {
-    throw new GithubError(0, '连不上 GitHub：' + String(e?.cause?.code || e?.message || e).slice(0, 120));
+    throw new GithubError(0, '无法连接 GitHub：' + String(e?.cause?.code || e?.message || e).slice(0, 120));
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) throw new GithubError(res.status, 'GitHub 登录接口回了 ' + res.status);

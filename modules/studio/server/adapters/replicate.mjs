@@ -54,7 +54,7 @@ const GEMINI_VOICES = ['Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'A
   'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'];
 
 const baseOf = (provider) => {
-  if (!provider.baseUrl) throw new AdapterError('还没填接口地址');
+  if (!provider.baseUrl) throw new AdapterError('尚未填写接口地址');
   return provider.baseUrl;
 };
 
@@ -178,7 +178,7 @@ function buildInput(req, card) {
     }
     // 参考视频 / 音频（schema 卡，§9.3 inputs.video / audio）走 wire.video / wire.audio
     const spec = x.role === 'video' ? wire.video : x.role === 'audio' ? wire.audio : wire.images?.[x.role];
-    if (!spec) throw new AdapterError(`这个模型不收「${ROLE_NAME[x.role] || x.role}」素材`, { status: 400 });
+    if (!spec) throw new AdapterError(`此模型不支持「${ROLE_NAME[x.role] || x.role}」素材`, { status: 400 });
     if (spec.list) (body[spec.field] ||= []).push(uri);
     else body[spec.field] = uri;
   }
@@ -191,15 +191,15 @@ export const replicateAdapter = {
 
   // GET /account：账户信息，零成本，不生成任何东西。401 / 403 → Key 无效
   async test(provider, { secret, dispatcher }) {
-    if (!secret?.key) throw new AdapterError('还没填 API Key');
+    if (!secret?.key) throw new AdapterError('尚未填写 API Key');
     let j;
     try {
       j = await http(joinUrl(baseOf(provider), 'account'), { headers: authHeaders(provider, secret.key), timeoutMs: 30_000, dispatcher, label: 'Replicate' });
     } catch (e) {
-      if (e.status === 401 || e.status === 403) throw new AdapterError('API Key 无效或没权限（Replicate 拒绝了这个 Key）', { status: e.status, detail: e.detail });
+      if (e.status === 401 || e.status === 403) throw new AdapterError('Replicate 拒绝了此 API Key，Key 可能无效或权限不足', { status: e.status, detail: e.detail });
       throw e;
     }
-    return { detail: `已连上 Replicate，账号 ${j?.username || '（没返回用户名）'}` };
+    return { detail: `已连接 Replicate，账号：${j?.username || '（未返回用户名）'}` };
   },
 
   // 官方集合（图像 / 视频 / 配音 / 音乐）→ 模型列表，kind 按集合定，同一个模型只列一次
@@ -251,7 +251,7 @@ export const replicateAdapter = {
 
   async run(req, provider, ctx) {
     const key = ctx.secret?.key;
-    if (!key) throw new AdapterError('这个服务还没填 API Key');
+    if (!key) throw new AdapterError('此服务尚未配置 API Key');
     const base = baseOf(provider);
     const m = parseModel(req.model);
     const card = req.card || dialectCards('replicate', m.base) || genericCard('replicate', req.kind);
@@ -344,7 +344,7 @@ export const replicateAdapter = {
 
     // 3. 下载结果：输出文件 1 小时后删除，所以马上取
     const urls = mediaUrls(done.output, req.kind);
-    if (!urls.length) throw new AdapterError('服务方返回的结果里没有媒体地址');
+    if (!urls.length) throw new AdapterError('服务方返回的结果中缺少媒体地址');
     const meta = {
       predictionId: pred.id,
       ...(body.seed !== undefined ? { seed: body.seed } : {}),
@@ -390,7 +390,7 @@ function minimaxSpeechParams() {
     P.bool('english_normalization', '英文数字朗读优化', { default: false }),
     // 以下 2026-11-15 照 schema 补；默认不传（上游默认单声道、不出字幕）
     P.enum('channel', '声道', [{ value: '', label: '默认' }, { value: 'mono', label: '单声道' }, { value: 'stereo', label: '立体声' }], { default: '' }),
-    P.bool('subtitle_enable', '字幕', { desc: '另外返回带句子时间戳的字幕文件' }),
+    P.bool('subtitle_enable', '字幕', { desc: '同时返回带句子时间戳的字幕文件' }),
     P.json(),
   ];
 }
@@ -461,7 +461,7 @@ export const CARDS = {
       P.enum('safety_filter_level', '安全过滤', [
         { value: 'block_low_and_above', label: '最严' },
         { value: 'block_medium_and_above', label: '中等' },
-        { value: 'block_only_high', label: '只拦高风险' },
+        { value: 'block_only_high', label: '仅拦截高风险' },
       ], { default: 'block_only_high' }),
       P.json(),
     ],
@@ -472,7 +472,7 @@ export const CARDS = {
     wire: { images: { edit: { field: 'image_input', list: true }, ref: { field: 'image_input', list: true } } },
     params: [
       P.enum('aspect_ratio', '比例', opts(['match_input_image', '1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9']), { group: 'basic', default: 'match_input_image' }),
-      P.enum('resolution', '分辨率', opts(['1K', '2K', '4K']), { group: 'basic', default: '1K', desc: '分辨率越高越慢' }),
+      P.enum('resolution', '分辨率', opts(['1K', '2K', '4K']), { group: 'basic', default: '1K', desc: '分辨率越高，生成越慢' }),
       P.enum('output_format', '格式', opts(['jpg', 'png']), { default: 'jpg' }),
       P.bool('google_search', '联网搜索', { default: false, desc: '用实时信息生图（天气、比分、近期事件）' }),
       P.bool('image_search', '图片搜索', { default: false, desc: '先搜网页图片当视觉参考（含联网搜索）' }),

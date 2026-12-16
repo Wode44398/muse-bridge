@@ -68,7 +68,7 @@ export const globTool: Tool = {
     return {
       ok: true,
       summary: `glob ${args.pattern} → ${hits.length} files`,
-      outcome: hits.length ? `找到 ${hits.length} 个文件${truncated ? "（只列了前这些）" : ""}` : "没有匹配的文件", // U8（K36）
+      outcome: hits.length ? `找到 ${hits.length} 个文件${truncated ? "（只列了前这些）" : ""}` : "无匹配文件", // U8（K36）
       content: [{ t: "text", text: body }],
     };
   },

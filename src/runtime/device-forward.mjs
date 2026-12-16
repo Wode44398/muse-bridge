@@ -80,9 +80,9 @@ export function listForwards(ctx, { all = false } = {}) {
 export function createForward(ctx, deviceId, port, label = '') {
   const d = deviceById(String(deviceId || ''));
   if (!d || d.revoked) return { error: '设备不存在或已被吊销' };
-  if (d.owner !== ctx.key) return { error: '这台设备不属于你' };
+  if (d.owner !== ctx.key) return { error: '该设备不属于你' };
   const p = Math.floor(Number(port));
-  if (!(p >= 1 && p <= 65535)) return { error: '端口要在 1-65535 之间' };
+  if (!(p >= 1 && p <= 65535)) return { error: '端口需在 1–65535 之间' };
   const list = load();
   const hit = list.find((f) => f.owner === ctx.key && f.deviceId === d.id && f.port === p);
   if (hit) return { forward: publicForward(hit), existed: true };
@@ -96,8 +96,8 @@ export function createForward(ctx, deviceId, port, label = '') {
 export function removeForward(ctx, token) {
   const list = load();
   const f = list.find((x) => x.token === token);
-  if (!f) return { error: '没有这条转发' };
-  if (f.owner !== ctx.key && ctx.kind !== 'admin') return { error: '这条转发不属于你' };
+  if (!f) return { error: '未找到该端口转发' };
+  if (f.owner !== ctx.key && ctx.kind !== 'admin') return { error: '该端口转发不属于你' };
   save(list.filter((x) => x !== f));
   deviceAudit({ ev: 'forward_remove', device: f.deviceId, port: f.port, by: ctx.key });
   return { ok: true };

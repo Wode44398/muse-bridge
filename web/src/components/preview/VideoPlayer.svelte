@@ -937,7 +937,7 @@
       {/if}
 
       {#if P.pipOn && !errored}
-        <div class="vp-pipnote"><VIcon name="pip" size={28} /><span>{t('正在画中画中播放')}</span></div>
+        <div class="vp-pipnote"><VIcon name="pip" size={28} /><span>{t('正在以画中画模式播放')}</span></div>
       {/if}
 
       <!-- 长按 2x 标签 -->

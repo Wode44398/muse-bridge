@@ -133,14 +133,11 @@
     onclose();
   }
 
-  // 整句一个键，里面的路径 {path} 仍渲染成等宽的 .path（按占位拆开）
-  const noteParts = t("存进这个对话自己的附件目录（{path}，不进你的项目仓库、随对话删除回收，保留目录结构）；PNG/JPEG/WebP 会原生发送给多模态主模型，其他资源由 agent 按需 Read。").split("{path}");
-
   const fmtSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(0)} KB` : `${n} B`);
 </script>
 
 {#snippet addFooter()}
-  <Button variant="primary" disabled={!selected.length} onclick={addSelected}>{selected.length ? t("添加 ({n})", { n: selected.length }) : t("添加")}</Button>
+  <Button variant="primary" disabled={!selected.length} onclick={addSelected}>{selected.length ? t("添加（{n}）", { n: selected.length }) : t("添加")}</Button>
 {/snippet}
 
 <Sheet title={t("添加文件")} {onclose} footer={tab === "browse" ? addFooter : undefined}>
@@ -156,11 +153,11 @@
       </button>
       <button class="pick" disabled={uploading} onclick={() => fileInput?.click()}>
         <span class="pic"><Icon name="file" size={22} stroke={1.5} /></span>
-        <span>{t("选文件")}</span>
+        <span>{t("选择文件")}</span>
       </button>
       <button class="pick" disabled={uploading} onclick={() => folderInput?.click()}>
         <span class="pic"><Icon name="folder" size={22} stroke={1.5} /></span>
-        <span>{t("选文件夹")}</span>
+        <span>{t("选择文件夹")}</span>
       </button>
     </div>
 
@@ -168,7 +165,7 @@
       <div class="progwrap" transition:collapse>
         <div class="prog" role="status">
           <span class="ptext">
-            {uploading ? t("上传中") : t("完成")}
+            {uploading ? t("正在上传…") : t("完成")}
             <span class="num">{uploading ? progress.done : progress.done - failed.length}/{progress.total}</span>
           </span>
           <span class="pbar">
@@ -180,9 +177,6 @@
     {#if failed.length}
       <p class="fails">{t("失败：{names}", { names: failed.join(isEn() ? ", " : "、") })}</p>
     {/if}
-    <p class="note">
-      {noteParts[0]}<span class="path">.dimensio/uploads/</span>{noteParts[1]}
-    </p>
     <input bind:this={photoInput} type="file" multiple hidden accept="image/*,video/*" onchange={(e) => picked(e, false)} />
     <input bind:this={fileInput} type="file" multiple hidden onchange={(e) => picked(e, false)} />
     <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={(e) => picked(e, true)} />
@@ -219,9 +213,9 @@
             </button>
           </div>
         {:else}
-          <Empty compact icon="folder" title={t("空目录")} />
+          <Empty compact icon="folder" title={t("此文件夹为空")} />
         {/each}
-        {#if truncated}<p class="note trunc">{t("（列表过长已截断）")}</p>{/if}
+        {#if truncated}<p class="note trunc">{t("列表过长，已截断")}</p>{/if}
       </div>
     {/if}
   {/if}
@@ -302,9 +296,6 @@
     font-size: var(--fs-sm);
     line-height: 1.6;
     color: var(--text3);
-  }
-  .path {
-    font-family: var(--font-mono);
   }
 
   /* 从工作空间挑 */

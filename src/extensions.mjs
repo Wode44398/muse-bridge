@@ -90,7 +90,7 @@ function readStore() {
       if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('不是 JSON 对象');
       data = o;
     } catch (e) {
-      registryError = `registry.json 解析失败（${String(e?.message || e).slice(0, 120)}）`;
+      registryError = `registry.json 解析失败：${String(e?.message || e).slice(0, 120)}`;
     }
   }
   const store = { items: (Array.isArray(data.items) ? data.items : []).filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string' && x.type) };
@@ -104,7 +104,7 @@ function readStore() {
 
 function readStoreForWrite() {
   const store = readStore();
-  if (registryError) throw httpErr(409, `${registryError}。为了不把它覆盖掉，扩展中心暂停写入——修好或挪走 extensions/registry.json 后再试`);
+  if (registryError) throw httpErr(409, `${registryError}。为避免覆盖该文件，扩展中心已暂停写入。请修复或移走 extensions/registry.json 后重试。`);
   return store;
 }
 
@@ -291,7 +291,7 @@ export async function extractArchive(buf, destDir) {
       await runTar(['--options', 'hdrcharset=UTF-8', '-xf', tmpFile, '-C', destDir]);
     }
   } catch (e) {
-    throw httpErr(400, '压缩包无法解开（支持 .zip / .skill）：' + String(e.stderr || e.message).slice(0, 200));
+    throw httpErr(400, '无法解压压缩包（支持 .zip 与 .skill）：' + String(e.stderr || e.message).slice(0, 200));
   } finally {
     rmSync(tmpFile, { force: true });
   }
@@ -383,10 +383,10 @@ export function installSkillFromDir(srcDir, { replaceId, pkg, source, scope } = 
     const subs = readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory());
     const hit = subs.find((e) => existsSync(path.join(base, e.name, 'SKILL.md')));
     if (hit) base = path.join(base, hit.name);
-    else throw httpErr(400, '包里找不到 SKILL.md（需在根目录或一级子目录）');
+    else throw httpErr(400, '包中未找到 SKILL.md，该文件需位于根目录或一级子目录');
   }
   const fm = parseFrontmatter(readFileSync(path.join(base, 'SKILL.md'), 'utf8'));
-  if (!fm || !fm.name || !fm.description) throw httpErr(400, 'SKILL.md 缺少 YAML frontmatter 的 name / description');
+  if (!fm || !fm.name || !fm.description) throw httpErr(400, 'SKILL.md 的 YAML frontmatter 缺少 name 或 description');
   fm.name = stripCc(fm.name).trim().slice(0, 80);
   fm.description = stripCc(fm.description).trim().slice(0, 1600);
 
@@ -454,7 +454,7 @@ export function installPluginFromDir(srcDir, { replaceId, pkg, source, manifest,
     else if (manifest && manifest.name) {
       mkdirSync(path.join(base, '.claude-plugin'), { recursive: true });
       writeFileSync(path.join(base, '.claude-plugin', 'plugin.json'), JSON.stringify(manifest, null, 2));
-    } else throw httpErr(400, '包里找不到 .claude-plugin/plugin.json（不是有效的 Claude Code 插件）');
+    } else throw httpErr(400, '包中未找到 .claude-plugin/plugin.json，该包不是有效的 Claude Code 插件');
   }
   let meta;
   try { meta = JSON.parse(readFileSync(path.join(base, '.claude-plugin', 'plugin.json'), 'utf8')); }
@@ -517,7 +517,7 @@ export function saveConnector(input = {}) {
   const loadSecrets = () => {
     if (secrets) return secrets;
     try { secrets = { ...readSecrets(EXT_ROOT) }; }
-    catch (e) { throw httpErr(500, `连接器凭据的加密存储打不开（${String(e?.message || e)}），这次没保存`); }
+    catch (e) { throw httpErr(500, `无法打开连接器凭据的加密存储（${String(e?.message || e)}），本次未保存`); }
     return secrets;
   };
   const oldCreds = old ? connectorCreds(old, needsSecrets([old]) ? loadSecrets() : {}) : { env: {}, headers: {} };
@@ -566,7 +566,7 @@ export function saveConnector(input = {}) {
   // 先存凭据（存不进去就整个不保存，绝不退回明文），再写注册表
   const storeCreds = () => {
     try { writeSecrets(EXT_ROOT, secrets); }
-    catch (e) { throw httpErr(500, `连接器凭据加密保存失败（${String(e?.message || e)}），这次没保存`); }
+    catch (e) { throw httpErr(500, `连接器凭据加密保存失败（${String(e?.message || e)}），本次未保存`); }
   };
   if (hasValues(creds)) {
     loadSecrets()[item.id] = creds;
@@ -661,7 +661,7 @@ export function bulkByPkg(pkg, input = {}) {
   const store = readStoreForWrite();
   const inPkg = (x) => x.pkg === name && extScope(x) === sc;
   const members = store.items.filter(inPkg);
-  if (!name || !members.length) throw httpErr(404, '没有找到该包里的扩展');
+  if (!name || !members.length) throw httpErr(404, '未找到该包中的扩展');
   const action = input.action;
   if (action === 'enable' || action === 'disable') {
     const v = action === 'enable';
@@ -717,7 +717,7 @@ export function readExtensionFile(id, rel) {
   const dir = item && extensionDir(item);
   if (!dir) throw httpErr(404, '扩展不存在');
   const abs = path.resolve(dir, String(rel || ''));
-  if (abs !== dir && !abs.startsWith(dir + path.sep)) throw httpErr(400, '路径越界');
+  if (abs !== dir && !abs.startsWith(dir + path.sep)) throw httpErr(400, '路径超出允许范围');
   if (!existsSync(abs) || !statSync(abs).isFile()) throw httpErr(404, '文件不存在');
   if (statSync(abs).size > 2 * 1024 * 1024) throw httpErr(400, '文件过大，不支持预览');
   return readFileSync(abs, 'utf8');
@@ -921,9 +921,9 @@ export function extensionDiagnostics() {
   const out = [];
   const store = readStore();
   if (registryError) {
-    out.push({ level: 'error', msg: `${registryError}：列表暂时显示为空，扩展中心暂停写入（不会覆盖它）；修好或挪走 extensions/registry.json 后恢复` });
+    out.push({ level: 'error', msg: `${registryError}。列表暂时显示为空，扩展中心已暂停写入以免覆盖该文件。修复或移走 extensions/registry.json 后即可恢复。` });
   }
-  if (migrateError) out.push({ level: 'warn', msg: `有连接器的凭据还是明文存的，挪进加密存储没成功：${migrateError}` });
+  if (migrateError) out.push({ level: 'warn', msg: `部分连接器凭据仍以明文存储，迁移到加密存储失败：${migrateError}` });
   const withKeys = store.items.filter((x) => needsSecrets([x]));
   if (withKeys.length) {
     let secrets = null;
@@ -932,7 +932,7 @@ export function extensionDiagnostics() {
     } catch (e) {
       out.push({
         level: 'error',
-        msg: `连接器凭据解不开（${String(e?.message || e)}）——换了 Windows 账户或机器时会这样；这些连接器眼下不带凭据，请重新填写它们的环境变量 / 请求头：${withKeys.map((x) => x.name).join('、')}`,
+        msg: `无法解密连接器凭据（${String(e?.message || e)}）。更换 Windows 账户或电脑后会出现此情况；这些连接器目前没有凭据，请重新填写其环境变量或请求头：${withKeys.map((x) => x.name).join('、')}`,
       });
     }
     if (secrets) {
@@ -942,7 +942,7 @@ export function extensionDiagnostics() {
           ...(x.connector.envKeys || []).filter((k) => !(k in (s.env || {}))),
           ...(x.connector.headerKeys || []).filter((k) => !(k in (s.headers || {}))),
         ];
-        if (lost.length) out.push({ level: 'warn', id: x.id, msg: `连接器「${x.name}」的 ${lost.join('、')} 在加密存储里找不到，请重新填写` });
+        if (lost.length) out.push({ level: 'warn', id: x.id, msg: `加密存储中未找到连接器「${x.name}」的 ${lost.join('、')}，请重新填写` });
       }
     }
   }

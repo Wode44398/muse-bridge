@@ -36,12 +36,12 @@
     <Icon name="clock" size={13} />
     {#if items.length > 1}
       <button class="sum" onclick={() => (open = !open)} aria-expanded={open}>
-        <span>{t("{n} 条排队，这一轮结束后合并发出", { n: items.length })}</span>
+        <span>{t("{n} 条消息排队中，本轮结束后合并发送", { n: items.length })}</span>
         <span class="chev" class:open><Icon name="chevronD" size={12} /></span>
       </button>
       <Button size="sm" variant="ghost" disabled={Boolean(busy)} onclick={() => act(null, "clear")}>{t("全部清除")}</Button>
     {:else}
-      <span>{t("这一轮结束后发出")}</span>
+      <span>{t("本轮结束后发送")}</span>
     {/if}
   </div>
   {#if !expanded && items[0]}
@@ -54,9 +54,9 @@
           <div class="rowin" class:busy={busy === item.id}>
             <p class="bubble">{item.text}</p>
             <div class="acts">
-              <Button size="sm" variant="ghost" disabled={Boolean(busy)} title={t("移除这条")} onclick={() => act(item, "remove")}>{t("移除")}</Button>
-              <Button size="sm" variant="ghost" disabled={Boolean(busy)} title={t("拿回输入框改")} onclick={() => act(item, "edit")}>{t("编辑")}</Button>
-              <Button size="sm" variant="outline" disabled={Boolean(busy)} title={t("现在就作为插话发出，它会在下一步读到")} onclick={() => act(item, "promote")}
+              <Button size="sm" variant="ghost" disabled={Boolean(busy)} onclick={() => act(item, "remove")}>{t("移除")}</Button>
+              <Button size="sm" variant="ghost" disabled={Boolean(busy)} onclick={() => act(item, "edit")}>{t("编辑")}</Button>
+              <Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => act(item, "promote")}
                 >{t("立即发送")}</Button
               >
             </div>

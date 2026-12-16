@@ -178,7 +178,7 @@ async function handleMint(req, res, identify) {
     seen.add(p); list.push({ path: p, name: nm });
     if (list.length >= MAX_ITEMS) break;
   }
-  if (!list.length) return bad(res, 400, '没有可分享的文件');
+  if (!list.length) return bad(res, 400, '无可分享的文件');
 
   // 逐个校验 + 量大小（越界/不存在跳过）。超限时把实际值说清楚，别让用户对着裸 413 猜。
   const gb = (n) => (n / 1073741824).toFixed(2) + ' GB';
@@ -188,18 +188,18 @@ async function handleMint(req, res, identify) {
     const abs = safeJoin(ctx.cwd, it.path);
     if (!abs || abs === path.resolve(ctx.cwd)) continue;         // 不允许把整个沙箱根当一项分享
     let st; try { st = statSync(abs); } catch { continue; }
-    if (coversDataRoot(abs)) return bad(res, 403, `「${path.basename(abs)}」里有 bridge 自己的数据目录（含登录令牌等机密），不能公开分享，请挑选里面的内容分享`);
+    if (coversDataRoot(abs)) return bad(res, 403, `「${path.basename(abs)}」包含 Bridge 数据目录（存有登录令牌等敏感信息），无法公开分享。请选择其中的内容分享。`);
     let m;
     try { m = measure(abs, MAX_TOTAL - total); }
     catch (e) {
-      if (e.code === 'items') return bad(res, 413, `「${path.basename(abs)}」里的文件太多（超过 ${MAX_WALK} 项），不适合整夹分享，请挑选里面的内容分享`);
-      return bad(res, 413, `分享内容过大（超过上限 ${gb(MAX_TOTAL)}），请减少或挑小一点的内容`);
+      if (e.code === 'items') return bad(res, 413, `「${path.basename(abs)}」中的文件超过 ${MAX_WALK} 项，无法分享整个文件夹。请选择其中的内容分享。`);
+      return bad(res, 413, `分享内容超过 ${gb(MAX_TOTAL)} 上限，请减少或选择较小的内容`);
     }
     total += m.bytes;
     const forced = it.name ? it.name.replace(/[\\/]+/g, '_').replace(/^\.+/, '').slice(0, 120) : '';
     srcs.push({ abs, name: forced || path.basename(abs), isDir: st.isDirectory() });
   }
-  if (!srcs.length) return bad(res, 404, '标出的文件都找不到');
+  if (!srcs.length) return bad(res, 404, '未找到所选文件');
 
   const token = crypto.randomBytes(16).toString('base64url');   // ~128bit
   const dir = path.join(SPACES_DIR, token);
@@ -219,7 +219,7 @@ async function handleMint(req, res, identify) {
     try { await cp(s.abs, path.join(dir, name), { recursive: true, filter: (src) => src === s.abs || !skipped(src) }); count++; }
     catch { /* 单项拷贝失败跳过，不整体失败 */ }
   }
-  if (!count) { try { rmSync(dir, { recursive: true, force: true }); } catch {}; return bad(res, 500, '拷贝失败'); }
+  if (!count) { try { rmSync(dir, { recursive: true, force: true }); } catch {}; return bad(res, 500, '复制失败'); }
 
   const ttlH = Number.isFinite(body.ttlHours) ? Math.max(1, Math.min(MAX_TTL_H, Math.round(body.ttlHours))) : DEFAULT_TTL_H;
   const now = Date.now();

@@ -50,21 +50,21 @@ const errText = (e) => String((e && e.message) || e || '授权失败').slice(0, 
 // Muse（Meta 的 agent 虚拟机）出口代理对它自己托管的几家（Figma、Stripe、Zapier……）拦令牌端点，回
 // 502 {"error":"refresh_rejected","detail":"token refresh not allowed through egress proxy"}：在虚拟机里换不了、也刷新不了令牌，
 // 重试没用。这是平台策略，别想办法绕；可走的是 Muse 自己的连接器，或平台的 API Key 型自定义连接器。
-export const EGRESS_BLOCKED_MSG = '这台服务器所在的平台（Muse）不允许在这里登录这个服务：它的出口代理拦下了换取登录令牌的请求（refresh_rejected），重试也没用。可以改用 Muse 设置 › 连接器 里平台自带的这个连接器，或在 Muse 里用 API Key 型自定义连接器接入';
+export const EGRESS_BLOCKED_MSG = '此服务器所在平台（Muse）的出口代理拦截了登录令牌请求（refresh_rejected），重试无效。请改用「Muse 设置 › 连接器」中平台自带的该连接器，或在 Muse 中添加 API Key 类型的自定义连接器。';
 export const isEgressBlocked = (s) => /refresh_rejected|not allowed through egress proxy/i.test(String(s || ''));
 export const humanMcpError = (s) => isEgressBlocked(s) ? EGRESS_BLOCKED_MSG
   : /dynamic client registration/i.test(String(s || ''))
-    ? '这个连接器的授权服务器不支持动态注册客户端（Gmail、Zoom 等官方连接器都是这样），要先给它配置 OAuth 应用才能连接'
+    ? '该连接器的授权服务器不支持动态客户端注册，需先为其配置 OAuth 应用才能连接。'
     : s;
 const authErrText = (e) => humanMcpError(errText(e));
 
 // 回调地址形状检查（交给 CLI 之前先挡掉明显不对的，免得把一次性的流程白白耗掉）。
 export function checkCallbackUrl(raw, state) {
   let u;
-  try { u = new URL(String(raw || '').trim()); } catch { return { ok: false, error: '不是完整的网址' }; }
-  if (!/^https?:$/.test(u.protocol)) return { ok: false, error: '不是完整的网址' };
-  if (!u.searchParams.has('code') && !u.searchParams.has('error')) return { ok: false, error: '地址里没有授权码（code），请粘贴授权后地址栏里的完整地址' };
-  if (state && u.searchParams.get('state') !== state) return { ok: false, error: '这个地址属于另一次授权，请用本次打开的授权页跳回来的地址' };
+  try { u = new URL(String(raw || '').trim()); } catch { return { ok: false, error: '网址不完整' }; }
+  if (!/^https?:$/.test(u.protocol)) return { ok: false, error: '网址不完整' };
+  if (!u.searchParams.has('code') && !u.searchParams.has('error')) return { ok: false, error: '地址中缺少授权码（code），请粘贴授权完成后地址栏中的完整地址' };
+  if (state && u.searchParams.get('state') !== state) return { ok: false, error: '该地址属于另一次授权，请使用本次授权页返回的地址' };
   return { ok: true, url: u.href };
 }
 
@@ -131,7 +131,7 @@ export async function startMcpAuth(o) {
   for (const f of flows.values()) if (!f.ended && f.key === key && f.server === server) finish(f, 'cancelled');
   let q = liveQueryFor(key, sid), release = null, owned = false;
   if (!q) {
-    if (!o.spawn) throw Object.assign(new Error('会话没有在运行'), { status: 409 });
+    if (!o.spawn) throw Object.assign(new Error('会话未在运行'), { status: 409 });
     const s = await o.spawn();
     q = s.q; release = s.release; owned = true;
   }
@@ -142,7 +142,7 @@ export async function startMcpAuth(o) {
     createdAt: Date.now(), expiresAt: Date.now() + ttl, onSettled: o.onSettled, ended: false,
   };
   flows.set(f.id, f);
-  f.timer = setTimeout(() => finish(f, 'expired', { error: '授权超时，请重新点「授权」' }), ttl);
+  f.timer = setTimeout(() => finish(f, 'expired', { error: '授权超时，请重新点击「授权」' }), ttl);
   if (f.timer.unref) f.timer.unref();
   let r;
   try {
@@ -218,15 +218,15 @@ export function startExternalFlow(o) {
   };
   flows.set(f.id, f);
   byState.set(f.state, f.id);
-  f.timer = setTimeout(() => finish(f, 'expired', { error: '授权超时，请重新点「授权」' }), ttl);
+  f.timer = setTimeout(() => finish(f, 'expired', { error: '授权超时，请重新点击「授权」' }), ttl);
   if (f.timer.unref) f.timer.unref();
   return view(f);
 }
 
 /** 交回回调地址（回调路由按 state 找到的，或用户粘贴的）。一次性：交过就不能再交。 */
 export async function submitMcpCallback(f, rawUrl) {
-  if (!f || f.ended) return { ok: false, error: '这次授权已经结束或过期，请重新点「授权」', status: 410 };
-  if (!f.callbackExpected) return { ok: false, error: '这个连接器不需要回调地址', status: 400 };
+  if (!f || f.ended) return { ok: false, error: '本次授权已结束或已过期，请重新点击「授权」', status: 410 };
+  if (!f.callbackExpected) return { ok: false, error: '该连接器不需要回调地址', status: 400 };
   if (f.submitting) return { ok: false, error: '正在完成授权，请稍候', status: 409 };
   const c = checkCallbackUrl(rawUrl, f.state);
   if (!c.ok) return { ok: false, error: c.error, status: 400 };

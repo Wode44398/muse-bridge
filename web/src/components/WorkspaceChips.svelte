@@ -63,6 +63,9 @@
   const openOwn = (id) => { if (id) openSession(id); };
 </script>
 
+<!-- 协作芯片的小图形用这一排自己的字形（Anthropicons U+E106，一前一后两个人），与文件夹、分支同尺寸同字重 -->
+{#snippet collabIcon()}<span class="ic" aria-hidden="true">&#xe106;</span>{/snippet}
+
 {#if show}
   <div class="wchips" class:co={!!space} data-pet-shelf="chips" data-pet-pref="2" data-pet-inset="0">
     <DeviceChip />
@@ -71,18 +74,18 @@
       <span class="lbl">{folder}</span>
       <SharedFolderTag {ws} />
     </button>
-    {#if space}<CollabChip agent="claude" sessionId={session.id || ''} {space} open={popOpen} {dark} bind:el={chipEl} ontoggle={(v) => (popOpen = v)} />{/if}
+    {#if space}<CollabChip agent="claude" sessionId={session.id || ''} {space} open={popOpen} {dark} bind:el={chipEl} ontoggle={(v) => (popOpen = v)} icon={collabIcon} />{/if}
 
     {#if branch}
       <div class="split">
-        <button class="half" title={t('分支 · 点开审阅变更')} onclick={() => openDock('review')}>
+        <button class="half" title={t('分支 · 审阅变更')} onclick={() => openDock('review')}>
           <span class="ic" aria-hidden="true">&#xe078;</span>
           <span class="lbl">{branch}</span>
         </button>
 
         {#if canToggle}
           <span class="divi" aria-hidden="true"></span>
-          <button class="half wt" role="checkbox" aria-checked={prefs.worktree} title={t('在仓库的隔离副本里工作')} onclick={toggleWorktree}>
+          <button class="half wt" role="checkbox" aria-checked={prefs.worktree} title={t('在仓库的隔离副本中工作')} onclick={toggleWorktree}>
             <span class="cb">
               <span class="box" class:off={!prefs.worktree}>
                 {#if prefs.worktree}
@@ -96,7 +99,7 @@
           </button>
         {:else if isWorktree}
           <span class="divi" aria-hidden="true"></span>
-          <span class="half wt ro" title={t('此工作空间是 git worktree，不是主检出')}>
+          <span class="half wt ro" title={t('此工作空间为 git worktree，而非主检出')}>
             <span class="cb">
               <span class="box">
                 <svg width="6" height="5" viewBox="0 0 5.875 5.375" fill="none" aria-hidden="true">
@@ -183,7 +186,7 @@
   }
   .split:hover .divi, .split:focus-within .divi { opacity: 0; }
 
-  /* 图标 = 已内置的 Anthropicons 字形：U+E072 Folder / U+E078 GitBranch。
+  /* 图标 = 已内置的 Anthropicons 字形：U+E072 Folder / U+E078 GitBranch / U+E106 Users（协作芯片）。
      liga 关掉直接吃 PUA 码位；轴位取官方芯片实测的 opsz16 / wght533。 */
   .ic {
     flex: none; width: 16px; height: 16px; font-size: 16px; line-height: 1;

@@ -55,7 +55,7 @@
   const doReuse = act((a) => { closeFocus(); reuseParams(a); });
   const doSave = act(async (a) => {
     const r = await saveAsset(a.id, studio.saveDir);
-    if (r && r.ok !== false) showToast(t('已存进工作空间')); else showToast(r?.error || t('保存失败'), 'err');
+    if (r && r.ok !== false) showToast(t('已保存到工作空间')); else showToast(r?.error || t('保存失败'), 'err');
   });
   const doReveal = act((a) => {
     const p = String(a.wsPath || ''), i = p.lastIndexOf('/');
@@ -66,7 +66,7 @@
     saveSide();
   });
   const doDelete = act(async (a) => {
-    if (!(await uiConfirm(t('删除这件作品？'), { detail: t('工作空间里已经存下的文件不受影响。'), okLabel: t('删除'), type: 'warning', danger: true }))) return;
+    if (!(await uiConfirm(t('删除此作品？'), { detail: t('已保存到工作空间的文件不受影响。'), okLabel: t('删除'), type: 'warning', danger: true }))) return;
     const r = await deleteAsset(a.id);
     if (!r.ok) showToast(r.error ? t('删除失败：{reason}', { reason: r.error }) : t('删除失败'), 'err');
   });
@@ -79,7 +79,7 @@
     <button class="bw-ib z" type="button" aria-label={t('缩小')} title={t('缩小')} disabled={!bw.zoomed} onclick={() => benchCtl.zoomBy?.(1 / 1.5)}>{@html icon('minus')}</button>
     <button class="bw-zv mono" type="button" aria-label={t('在适应和 100% 之间切换')} title={t('在适应和 100% 之间切换')}
       onclick={() => (compact ? benchCtl.zoomFit?.() : benchCtl.zoomToggle?.())}>{bw.pct}%</button>
-    <button class="bw-ib z" type="button" aria-label={t('放大')} title={t('放大')} disabled={bw.pct >= 800} onclick={() => benchCtl.zoomBy?.(1.5)}>{@html icon('plus')}</button>
+    <button class="bw-ib z" type="button" aria-label={tc('zoom', '放大')} title={tc('zoom', '放大')} disabled={bw.pct >= 800} onclick={() => benchCtl.zoomBy?.(1.5)}>{@html icon('plus')}</button>
     <span class="vr" aria-hidden="true"></span>
   </div>
   <button class="bw-ib" type="button" aria-label={t('导出')} title={t('导出')} aria-haspopup="menu" aria-expanded={!!exp} disabled={!asset}
@@ -97,14 +97,14 @@
       <button class="wm-i bw-mi" role="menuitem" onclick={() => { exp = null; save(asset, base + '.svg'); }}>{@html icon('vector')}<span class="grow">{t('SVG 分层')}<small class="mono">image/svg+xml</small></span>{@html icon('download')}</button>
     {/if}
     <div class="wm-sep"></div>
-    <button class="wm-i" role="menuitem" onclick={viewer}>{@html icon('open')}{t('在查看器里打开')}</button>
+    <button class="wm-i" role="menuitem" onclick={viewer}>{@html icon('open')}{t('在查看器中打开')}</button>
   </Layer>
 {/if}
 {#if more && asset}
   <Layer title={String(asset.prompt || t('（无提示词）')).replace(/\s+/g, ' ')} anchor={more} trigger={more} width={256} align="end" role="menu" onclose={() => (more = null)}>
-    <button class="wm-i" role="menuitem" onclick={doRerun}>{@html icon('reuse')}{t('重画')}</button>
+    <button class="wm-i" role="menuitem" onclick={doRerun}>{@html icon('reuse')}{t('重新生成')}</button>
     {#if conts.length}
-      <div class="wm-sec">{t('接着做')}</div>
+      <div class="wm-sec">{t('继续')}</div>
       {#each conts as c (c.id)}<button class="wm-i" role="menuitem" onclick={doContinue(c.id)}>{@html icon(contIcon(c.id))}{c.label}</button>{/each}
     {/if}
     <div class="wm-sep"></div>
@@ -112,7 +112,7 @@
     {#if asset.wsPath}
       <button class="wm-i" role="menuitem" onclick={doReveal}>{@html icon('reveal')}{t('在文件中显示')}</button>
     {:else}
-      <button class="wm-i" role="menuitem" onclick={doSave}>{@html icon('save')}{t('存进工作空间')}</button>
+      <button class="wm-i" role="menuitem" onclick={doSave}>{@html icon('save')}{t('保存到工作空间')}</button>
     {/if}
     <div class="wm-sep"></div>
     <button class="wm-i danger" role="menuitem" onclick={doDelete}>{@html icon('trash')}{t('删除')}</button>

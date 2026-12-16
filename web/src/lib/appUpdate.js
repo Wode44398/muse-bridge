@@ -201,7 +201,7 @@ function pushReadyNotice(latest = {}) {
   try {
     A()?.showNotification?.(
       t('The Bridge · 新版本已就绪'),
-      t('v{version} 已下载完成 —— 点开 → 设置 → 关于，一键安装', { version: latest.name || code }),
+      t('v{version} 已下载完成。点击打开，然后在「设置 › 关于」中安装。', { version: latest.name || code }),
     );
     localStorage.setItem(NOTIFIED_KEY, String(code));
   } catch { /* 没给通知权限 / 旧壳没这个接口：静默跳过 */ }
@@ -273,7 +273,7 @@ export async function cancelPendingInstall() {
 /** 等空闲装更新时那一行怎么说（st = 壳的更新状态 { live } 或 installPending 的回包）。 */
 export function waitingLine(st) {
   const n = Number(st && st.live) || 0;
-  return n ? t('等 {n} 个对话跑完后自动安装', { n }) : t('等服务器空闲后自动安装…');
+  return n ? t('将在 {n} 个对话完成后自动安装', { n }) : t('将在服务器空闲后自动安装');
 }
 
 export async function appVersionLine() {
@@ -311,7 +311,7 @@ export function onServerRestartEvent(ev) {
     const key = (ev.reason || '') + ':' + (ev.since || '');
     if (restartToastKey !== key) {
       restartToastKey = key;
-      restartToast(upd ? t('服务器有 {n} 个对话在跑，跑完后会自动更新并重启，期间照常用', { n }) : t('服务器有 {n} 个对话在跑，跑完后会自动重启，期间照常用', { n }));
+      restartToast(upd ? t('服务器有 {n} 个对话正在运行，完成后将自动更新并重启，期间可正常使用', { n }) : t('服务器有 {n} 个对话正在运行，完成后将自动重启，期间可正常使用', { n }));
     }
     return;
   }
@@ -319,7 +319,7 @@ export function onServerRestartEvent(ev) {
     updateInfo.serverRestart = { phase: 'going', reason: ev.reason || 'restart', version: ev.version || '', live: 0, at: Date.now() };
     goingFrom = { current: String(ev.current || ''), reason: ev.reason || 'restart', at: Date.now() };
     restartToastKey = '';
-    restartToast(upd ? t('服务器正在更新，一两分钟后自动重连') : t('服务器正在重启，几秒后自动重连'));
+    restartToast(upd ? t('服务器正在更新，将在 1–2 分钟后自动重新连接') : t('服务器正在重启，稍后将自动重新连接'));
     watchComeback();
     return;
   }
@@ -327,8 +327,8 @@ export function onServerRestartEvent(ev) {
     updateInfo.serverRestart = null;
     if (restartToastKey) {
       restartToast(ev.phase === 'expired'
-        ? (upd ? t('等了 30 分钟一直有对话在跑，服务器这次没有更新') : t('等了 30 分钟一直有对话在跑，服务器这次没有重启'))
-        : (upd ? t('服务器取消了这次更新') : t('服务器取消了这次重启')));
+        ? (upd ? t('等待 30 分钟后仍有对话正在运行，本次未执行更新') : t('等待 30 分钟后仍有对话正在运行，本次未执行重启'))
+        : (upd ? t('服务器已取消本次更新') : t('服务器已取消本次重启')));
     }
     restartToastKey = '';
   }
@@ -380,9 +380,9 @@ async function onComeback(sure = false) {
   updateInfo.serverRestart = null;
   const now = v.server && v.server.name ? String(v.server.name) : '';
   if (now && from.current && now !== from.current) {
-    restartToast(isOffline() ? t('服务器已更新到 v{v}', { v: now }) : t('服务器已更新到 v{v}，刷新页面就能用上新版', { v: now }));
+    restartToast(isOffline() ? t('服务器已更新到 v{v}', { v: now }) : t('服务器已更新到 v{v}，刷新页面即可使用新版本', { v: now }));
     if (platform() === 'android') autoCheckUpdate();
-  } else restartToast(t('服务器已经回来了'));
+  } else restartToast(t('服务器已恢复'));
 }
 
 // server-info 里的 restart（与总线 server.restart 同一口径，S1-5）：等待期间才打开 App、或推送那一刻总线断着的设备，

@@ -78,16 +78,16 @@ export function createFdDirSizes(P) {
   function dirInfoLabel(it) {
     const d = dirSizeOf(it);
     if (it.linkType || !canDirSize || d?.error) return t('文件夹');
-    if (!d) return t('计算中…');
+    if (!d) return t('正在计算…');
     const size = (d.partial && d.done ? '≥ ' : '') + fmtSize(d.size), n = (d.files || 0).toLocaleString(locale());
-    return d.done ? t('{size}（{n} 个文件）', { size, n }) : t('{size}（{n} 个文件，统计中…）', { size, n });
+    return d.done ? t('{size}（{n} 个文件）', { size, n }) : t('{size}（{n} 个文件，正在统计…）', { size, n });
   }
   function dirSizeTitle(it) {
     const d = dirSizeOf(it);
     if (!d || d.error) return undefined;
     const n = (d.files || 0).toLocaleString(locale());
-    if (!d.done) return t('{n} 个文件（统计中…）', { n });
-    return d.partial ? t('{n} 个文件（项目过多，只统计了一部分）', { n }) : t('{n} 个文件', { n });
+    if (!d.done) return t('{n} 个文件（正在统计…）', { n });
+    return d.partial ? t('{n} 个文件（项目过多，仅统计部分）', { n }) : t('{n} 个文件', { n });
   }
 
 

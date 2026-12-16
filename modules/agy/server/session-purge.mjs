@@ -82,7 +82,7 @@ export function rejectDeletedChat(handler) {
   return (req, res, opts = {}) => {
     if (opts.sessionId && isSessionDeleted(opts.ctx?.agyDir, opts.sessionId)) {
       res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: '这个对话已经删除' }));
+      res.end(JSON.stringify({ error: '该对话已删除' }));
       return;
     }
     return handler(req, res, opts);

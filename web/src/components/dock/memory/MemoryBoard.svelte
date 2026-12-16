@@ -394,11 +394,7 @@
     if (c.id) open(c.id, board?.has(c.id));
     else onopenfile?.(c.open);
   }
-  const ctxFoot = $derived(
-    ctxAgent === 'claude' ? (books?.notes?.claude === 'sandbox' ? t('当前身份的 Claude 会话不读 CLAUDE.md。') : t('用户全局 → 从上级目录到项目，每层 CLAUDE.md、.claude/CLAUDE.md、规则、CLAUDE.local.md → 记忆总索引（前 200 行、25 KB 以内）。工作目录里的 AGENTS.md 不读。'))
-      : ctxAgent === 'codex' ? t('当前账号目录里的 AGENTS.md → 从 git 根到工作目录逐层的 AGENTS.md（每层一份，合计 32 KB 以内）。')
-        : ctxAgent === 'agy' ? t('~/.gemini 里的 GEMINI.md、AGENTS.md → 从仓库根到工作目录逐层的 GEMINI.md、AGENTS.md 与常驻规则（单份 24 KB 以内；先后依据官方文档，未逐行核实）。')
-          : t('从 git 根到工作目录逐层的 AGENTS.md 与 CLAUDE.md → GUIDE.md（先全局、后项目）。'));
+  const ctxFoot = $derived(ctxAgent === 'claude' && books?.notes?.claude === 'sandbox' ? t('当前身份的 Claude 会话不加载 CLAUDE.md。') : '');
 
   // —— 最近改动：点一下飞到那张卡 ——
   const rec = $derived.by(() => {
@@ -506,13 +502,13 @@
     reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.2 4.8v4.4h-4.4"/></svg>',
   };
   const MODES = [
-    { m: 'index', label: () => t('按索引'), sub: () => t('照总索引的小节分版'), icon: glyph.aIndex },
-    { m: 'time', label: () => t('按时间'), sub: () => t('最近改动的排在前面'), icon: glyph.aTime },
-    { m: 'type', label: () => t('按类型'), sub: () => t('反馈、项目、参考各成一版'), icon: glyph.aType },
+    { m: 'index', label: () => t('按索引'), icon: glyph.aIndex },
+    { m: 'time', label: () => t('按时间'), icon: glyph.aTime },
+    { m: 'type', label: () => t('按类型'), icon: glyph.aType },
   ];
   const KEYS = () => (coarse
-    ? [[t('单指拖'), t('平移，松手带惯性')], [t('双指捏'), t('缩放')], [t('双击空白'), t('全景 ↔ 这一版')], [t('点卡片'), t('远景推近、看得清就打开')], [t('长按卡片'), t('先看钩子')]]
-    : [[t('滚轮'), t('以指针为锚缩放')], [t('拖动'), t('平移')], [t('双击空白'), t('全景 ↔ 这一版')], ['← ↑ → ↓', t('在卡片间移动')], ['Enter', t('打开')], ['[  ]', t('上一版 / 下一版')], ['/', t('搜索')], ['0', t('全景')], ['Esc', t('返回')]]);
+    ? [[t('单指拖动'), t('平移，松开后惯性滑动')], [t('双指捏合'), t('缩放')], [tc('touch', '双击空白处'), t('在全景与当前版之间切换')], [t('点击卡片'), t('远景时放大，可辨认时打开')], [t('长按卡片'), t('预览摘要')]]
+    : [[t('滚轮'), t('以指针为中心缩放')], [t('拖动'), t('平移')], [t('双击空白处'), t('在全景与当前版之间切换')], ['← ↑ → ↓', t('在卡片间移动')], ['Enter', t('打开')], ['[  ]', t('上一版 / 下一版')], ['/', t('搜索')], ['0', t('全景')], ['Esc', t('返回')]]);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -543,7 +539,7 @@
     {#if !status}
       <div class="cap cap-r" style="--n:{ctxAgents.length ? 4 : 3}">
         <button class="ib s" aria-label={tc('claude', '搜索记忆')} title={tc('claude', '搜索记忆') + '   /'} onclick={() => openSearch()}>{@html glyph.search}</button>
-        <input class="q" bind:this={qEl} bind:value={q} type="search" enterkeyhint="search" placeholder={searchBody ? t('搜索标题、钩子、正文') : t('搜索标题与钩子')}
+        <input class="q" bind:this={qEl} bind:value={q} type="search" enterkeyhint="search" placeholder={searchBody ? t('搜索标题、摘要与正文') : t('搜索标题与摘要')}
           aria-label={tc('claude', '搜索记忆')} autocomplete="off" spellcheck="false" onkeydown={onQKey} tabindex={searching ? 0 : -1} />
         <span class="qn">{res && res.active ? res.list.length : ''}</span>
         <button class="ib x" aria-label={t('关闭搜索')} title={t('关闭搜索') + '   Esc'} onclick={closeSearch}>{@html glyph.close}</button>
@@ -562,7 +558,7 @@
         </button>
       {/if}
 
-      <div class="cap zoom" role="group" aria-label={t('翻版与缩放')}>
+      <div class="cap zoom" role="group" aria-label={t('版面切换与缩放')}>
         <button class="ib" aria-label={t('上一版')} title={t('上一版') + '   ['} onclick={() => board?.hop(-1)}>{@html glyph.prev}</button>
         <button class="ib" aria-label={t('下一版')} title={t('下一版') + '   ]'} onclick={() => board?.hop(1)}>{@html glyph.next}</button>
         <i class="div"></i>
@@ -581,16 +577,16 @@
         <div class="pop-h">{t('排列')}</div>
         {#each MODES as o (o.m)}
           <button class="mi" role="menuitemradio" aria-checked={o.m === mode} onclick={() => { setMode(o.m); setTimeout(closePop, 200); }}>
-            <span class="ic">{@html o.icon}</span><span class="tx"><b>{o.label()}</b><i>{o.sub()}</i></span><span class="ck">{@html glyph.check}</span>
+            <span class="ic">{@html o.icon}</span><span class="tx"><b>{o.label()}</b></span><span class="ck">{@html glyph.check}</span>
           </button>
         {/each}
       </div>
     {/if}
     {#if pop === 'ctx' || popClosing === 'ctx'}
       <div class="pop pop-ctx" class:leaving={popClosing === 'ctx' && pop !== 'ctx'} role="dialog" aria-label={t('常驻上下文')}>
-        <div class="ctx-h"><b>{t('常驻上下文')}</b><span>{t('每次会话开头自动载入')}</span></div>
+        <div class="ctx-h"><b>{t('常驻上下文')}</b></div>
         {#if ctxAgents.length > 1}
-          <div class="seg" role="radiogroup" aria-label={t('哪一家')} bind:this={ctxSeg}>
+          <div class="seg" role="radiogroup" aria-label={t('选择 agent')} bind:this={ctxSeg}>
             {#each ctxAgents as a (a)}
               <button role="radio" aria-checked={a === ctxAgent} title={agentName(a)} onclick={() => { ctxAgent = a; }}>{@html whoMark({ who: 'agent', agent: a, sure: true })}<span>{agentName(a)}</span></button>
             {/each}
@@ -603,14 +599,14 @@
           {#each chain as c, i (c.name + i)}
             <button class="ctx-row" style="--i:{i}" onpointerenter={() => { ctxHover = i; }} onpointerleave={() => { ctxHover = -1; }} onclick={() => ctxOpen(c)}>
               <span class="no">{i + 1}</span>
-              <span class="tx"><b>{c.name}</b><i>{c.what}{c.lines ? ' · ' + t('{n} 行', { n: c.lines }) : ''}{c.cut ? ' · ' + t('截断') : ''}</i></span>
+              <span class="tx"><b>{c.name}</b><i>{c.what}{c.lines ? ' · ' + t('{n} 行', { n: c.lines }) : ''}{c.cut ? ' · ' + t('已截断') : ''}</i></span>
               <span class="tk">{fmtTok(c.tok)}</span>
             </button>
           {:else}
-            <div class="res-empty">{t('这个目录里没有 {name} 会自动读的说明文件', { name: agentName(ctxAgent) })}</div>
+            <div class="res-empty">{t('此目录中没有 {name} 自动加载的说明文件', { name: agentName(ctxAgent) })}</div>
           {/each}
         </div>
-        <div class="ctx-foot">{ctxFoot}</div>
+        {#if ctxFoot}<div class="ctx-foot">{ctxFoot}</div>{/if}
       </div>
     {/if}
     {#if pop === 'more' || popClosing === 'more'}
@@ -620,7 +616,7 @@
         {/if}
         <button class="mi" role="menuitem" onclick={() => { closePop(); board?.fitAll(); }}><span class="ic">{@html glyph.fit}</span><span class="tx"><b>{t('全景')}</b></span><kbd>0</kbd></button>
         {#if stats.dead || stats.loose}
-          <button class="mi" role="menuitem" onclick={() => { closePop(); openSearch(stats.dead ? 'dead' : 'loose'); }}><span class="ic">{@html glyph.warn}</span><span class="tx"><b>{tc('claude', '检查死链与未索引')}</b><i>{t('死链 {d} 篇 · 未索引 {l} 篇', { d: stats.dead, l: stats.loose })}</i></span></button>
+          <button class="mi" role="menuitem" onclick={() => { closePop(); openSearch(stats.dead ? 'dead' : 'loose'); }}><span class="ic">{@html glyph.warn}</span><span class="tx"><b>{tc('claude', '检查失效链接与未索引记忆')}</b><i>{t('失效链接 {d} 篇 · 未索引 {l} 篇', { d: stats.dead, l: stats.loose })}</i></span></button>
         {/if}
         {#if onrefresh}<button class="mi" role="menuitem" onclick={() => { closePop(); onrefresh(); }}><span class="ic">{@html glyph.reload}</span><span class="tx"><b>{t('刷新')}</b></span></button>{/if}
         {#if dir}
@@ -645,7 +641,7 @@
           {/if}
           {#if stats.dead || stats.loose}
             <i class="gap"></i>
-            {#if stats.dead}<button class="chip" class:on={filt.issue === 'dead'} onclick={() => chip('is', 'dead')}>{tc('claude', '死链 {n}', { n: stats.dead })}</button>{/if}
+            {#if stats.dead}<button class="chip" class:on={filt.issue === 'dead'} onclick={() => chip('is', 'dead')}>{tc('claude', '失效链接 {n}', { n: stats.dead })}</button>{/if}
             {#if stats.loose}<button class="chip" class:on={filt.issue === 'loose'} onclick={() => chip('is', 'loose')}>{tc('claude', '未索引 {n}', { n: stats.loose })}</button>{/if}
           {/if}
         </div>
@@ -663,9 +659,9 @@
               <span class="side"><span>{relTime(n.mtime)}</span>{@html whoMark(n.who)}</span>
             </button>
           {:else}
-            <div class="res-empty">{tc('claude', '没有找到相关的记忆')}</div>
+            <div class="res-empty">{tc('claude', '未找到相关记忆')}</div>
           {/each}
-          {#if res.active && res.list.length > res.shown.length}<div class="res-h">{t('还有 {n} 篇，继续输入缩小范围', { n: res.list.length - res.shown.length })}</div>{/if}
+          {#if res.active && res.list.length > res.shown.length}<div class="res-h">{t('另有 {n} 篇，输入更多关键词以缩小范围', { n: res.list.length - res.shown.length })}</div>{/if}
         </div>
       </div>
     {/if}
@@ -684,7 +680,7 @@
         </div>
         {#if peek.touch}
           <div class="acts">
-            {#if peekRel}<button onclick={() => { const id = peek.id; hidePeek(); board.setCurrent(id); if (board.lod === 'far') board.flyToCard(id); }}>{t('看关联')}</button>{/if}
+            {#if peekRel}<button onclick={() => { const id = peek.id; hidePeek(); board.setCurrent(id); if (board.lod === 'far') board.flyToCard(id); }}>{t('查看关联')}</button>{/if}
             <button class="pri" onclick={() => open(peek.id, true)}>{t('打开')}</button>
           </div>
         {/if}

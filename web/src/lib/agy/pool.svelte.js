@@ -125,7 +125,7 @@ export function loadAgyPool({ usage = true, forceUsage = false } = {}) {
         agyPool.router = null;
       }
       if (!agyPool.loaded) agyPool.ok = false;
-      setErr(e, t('读取号池状态失败'));
+      setErr(e, t('读取账号池状态失败'));
     } finally {
       agyPool.loading = false;
     }
@@ -257,7 +257,7 @@ export async function setAgyRouter(patch) {
     clearErr();
     return true;
   } catch (e) {
-    setErr(e, t('保存换号设置失败'));
+    setErr(e, t('保存账号切换设置失败'));
     return false;
   } finally {
     agyPool.routerBusy = false;

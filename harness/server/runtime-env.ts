@@ -50,8 +50,8 @@ export const ENV_REGISTRY: readonly EnvVar[] = [
   { name: "DIMENSIO_CONFIG_FILE", area: "路径", description: "运行配置文件（上次选的厂商、型号、档位、规则）", default: "<数据目录>/runtime-config.json" },
   { name: "PROJECTS_FILE", area: "路径", description: "项目注册表（侧栏项目）", default: "<数据目录>/projects.json" },
   { name: "PROJECTS_ROOT", area: "路径", description: "新建项目的默认父目录", default: "~/Dimensio Projects" },
-  { name: "DIMENSIO_QUICK_FILE", area: "路径", description: "快照对话的当前桶指针", default: "<数据目录>/quick.json" },
-  { name: "DIMENSIO_QUICK_ROOT", area: "路径", description: "快照对话一次性桶的根目录", default: "~/.dimensio/quick" },
+  { name: "DIMENSIO_QUICK_FILE", area: "路径", description: "临时对话的当前桶指针", default: "<数据目录>/quick.json" },
+  { name: "DIMENSIO_QUICK_ROOT", area: "路径", description: "临时对话一次性桶的根目录", default: "~/.dimensio/quick" },
   { name: "DIMENSIO_CUSTOM_PROVIDERS_DIR", area: "路径", description: "自定义模型服务（地址、备注与加密的 API key）", default: "<数据目录>/custom-providers" },
   { name: "DIMENSIO_SKILL_REGISTRIES", area: "路径", description: "技能清单列表（按 PATH 分隔符）：给了就只认这几份、同名前面的优先，不再读扩展注册表；bridge 拉起成员实例时给（他自己添加的 + 全服的技能）" },
   { name: "DIMENSIO_SHARED_PROVIDERS_DIR", area: "路径", description: "管理员那份自定义服务目录（只读）：成员实例据此用管理员标了「共享给成员」的服务；bridge 拉起成员实例时给" },
@@ -89,15 +89,15 @@ export const ENV_REGISTRY: readonly EnvVar[] = [
   { name: "GEMINI_BASE_URL", area: "厂商", description: "Gemini 接口地址", default: "目录里的地址" },
 
   // ── 知识与记忆 ──
-  { name: "KNOWLEDGE_AUTO_SEMANTIC", area: "知识与记忆", description: "每轮自动召回是否带语义检索；0 = 只用关键词", default: "开" },
+  { name: "KNOWLEDGE_AUTO_SEMANTIC", area: "知识与记忆", description: "每轮自动召回是否带语义检索；0 = 只用关键词", default: "开启" },
   { name: "KNOWLEDGE_EMBEDDING_API_KEY", area: "知识与记忆", description: "语义检索的 embedding key；没有就用通义 key", secret: true },
   { name: "KNOWLEDGE_EMBEDDING_BASE_URL", area: "知识与记忆", description: "embedding 接口地址；配了自己的 embedding key 时默认 DashScope 兼容地址，借用通义 key 时跟着通义那家服务的地址", default: "DashScope 兼容地址" },
   { name: "KNOWLEDGE_EMBEDDING_MODEL", area: "知识与记忆", description: "embedding 型号", default: "text-embedding-v4" },
   { name: "KNOWLEDGE_EMBEDDING_DIMENSIONS", area: "知识与记忆", description: "embedding 维度", default: "256" },
   { name: "DIMENSIO_EXTERNAL_MEMORY", area: "知识与记忆", description: "K8 外部记忆库只读挂载：`<库目录>` 或 `<库目录>=><工作区>|<工作区>`，分号分隔；默认不挂" },
-  { name: "DIMENSIO_MEMORY_EXTRACT", area: "知识与记忆", description: "瘦身 P0-1：run 之后的记忆沉淀；0 = 关（测试默认关，要测时设 1）", default: "开" },
+  { name: "DIMENSIO_MEMORY_EXTRACT", area: "知识与记忆", description: "瘦身 P0-1：run 之后的记忆沉淀；0 = 关（测试默认关，要测时设 1）", default: "开启" },
   { name: "DIMENSIO_MEMORY_EXTRACT_TIMEOUT_MS", area: "超时与重试", description: "记忆沉淀那次旁路请求的时限（每次尝试）", default: "120000" },
-  { name: "DIMENSIO_MEMORY_DREAM", area: "知识与记忆", description: "空闲时的离线记忆整理（memory-dream.ts）；0 = 整个关（测试默认关）。设置里的「空闲时整理记忆」只关自动那部分", default: "开" },
+  { name: "DIMENSIO_MEMORY_DREAM", area: "知识与记忆", description: "空闲时的离线记忆整理（memory-dream.ts）；0 = 整个关（测试默认关）。设置里的「空闲时整理记忆」只关自动那部分", default: "开启" },
   {
     name: "DIMENSIO_GLOBAL_MEMORY_SCOPE",
     area: "知识与记忆",
@@ -162,7 +162,7 @@ export const ENV_REGISTRY: readonly EnvVar[] = [
   { name: "PV_PUBLIC_DOMAIN", area: "沙箱与子进程", description: "Preview 服务的公网域名后缀（有就给预览生成公网地址）" },
 
   // ── 检查点 ──
-  { name: "CHECKPOINTS", area: "检查点", description: "off = 不拍影子 git 检查点", default: "开" },
+  { name: "CHECKPOINTS", area: "检查点", description: "off = 不拍影子 git 检查点", default: "开启" },
   { name: "CHECKPOINT_MAX_FILE_MB", area: "检查点", description: "检查点收录的单文件大小上限（MB）" },
   { name: "CHECKPOINT_MAX_SESSIONS", area: "检查点", description: "保留检查点的会话数上限" },
   {

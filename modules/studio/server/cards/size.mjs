@@ -52,9 +52,9 @@ export function sizeError(rule, s) {
   switch (p.code) {
     case 'min': return `${SIDE[p.side]}不能小于 ${p.n}`;
     case 'max': return `${SIDE[p.side]}不能大于 ${p.n}`;
-    case 'multiple': return `宽和高都要是 ${p.n} 的倍数`;
-    case 'aspect': return `宽高比要在 ${ratioText(p.min)} 到 ${ratioText(p.max)} 之间`;
-    default: return `总像素要在 ${p.min ?? 0} 到 ${p.max ?? '∞'} 之间`;
+    case 'multiple': return `宽和高须为 ${p.n} 的倍数`;
+    case 'aspect': return `宽高比须介于 ${ratioText(p.min)} 与 ${ratioText(p.max)} 之间`;
+    default: return `总像素须介于 ${p.min ?? 0} 与 ${p.max ?? '∞'} 之间`;
   }
 }
 

@@ -74,16 +74,16 @@ export function updateAvailability(platform = process.platform) {
   if (hint) return hint;
   // 桌面客户端托管的本机服务端（壳设 BRIDGE_SUPERVISED=desktop）：程序随客户端安装包一起换，不在这里拉代码。
   // 控制台可能是从手机远程打开的：说清是「那台电脑上的桌面客户端」，路径同桌面设置（SettingsDesktop）的「连接与更新」页。
-  if (supervisor() === 'desktop') return '由桌面客户端托管：在那台电脑的桌面客户端里「设置 › 连接与更新 › 软件更新」更新（服务端随客户端安装包一起换）';
+  if (supervisor() === 'desktop') return '由桌面客户端托管：请在服务器所在电脑的桌面客户端中，通过「设置 › 连接与更新 › 软件更新」更新（服务端随客户端安装包一同更新）';
   if (platform === 'win32') {
-    if (supervisor() !== 'windows') return '没有被 Windows 启动器托管（老的计划任务部署走 git + admin.ps1，不在这里更新）；要在控制台更新，用 scripts/server/install-windows.ps1 装成计划任务';
-    if (!existsSync(path.join(PROGRAM_ROOT, '.git'))) return '不是 git 部署（找不到 .git）';
+    if (supervisor() !== 'windows') return '未由 Windows 启动器托管（旧版计划任务部署通过 git 与 admin.ps1 更新，不在此处更新）。如需在控制台更新，请使用 scripts/server/install-windows.ps1 安装为计划任务。';
+    if (!existsSync(path.join(PROGRAM_ROOT, '.git'))) return '非 git 部署（未找到 .git）';
     if (!existsSync(UPDATE_PS1)) return '缺少 scripts/server/update.ps1';
     return '';
   }
-  if (supervisor() === 'docker') return 'Docker 部署：在服务器上 git pull && docker compose up -d --build';
-  if (!supervisor()) return '没有守护进程托管，更新后没法自动重启';
-  if (!existsSync(path.join(PROGRAM_ROOT, '.git'))) return '不是 git 部署（找不到 .git）';
+  if (supervisor() === 'docker') return 'Docker 部署：请在服务器上执行 git pull && docker compose up -d --build';
+  if (!supervisor()) return '未由守护进程托管，更新后无法自动重启';
+  if (!existsSync(path.join(PROGRAM_ROOT, '.git'))) return '非 git 部署（未找到 .git）';
   if (!existsSync(UPDATE_SH)) return '缺少 scripts/server/update.sh';
   return '';
 }
@@ -92,7 +92,7 @@ export function updateState() { return { ...update, blocked: updateAvailability(
 export function startUpdate({ drain = null } = {}) {
   const why = updateAvailability();
   if (why) return { error: why };
-  if (update.running) return { error: '已经在更新了' };
+  if (update.running) return { error: '更新已在进行中' };
   Object.assign(update, { running: true, startedAt: Date.now(), finishedAt: 0, exitCode: null, result: '', head: '' });
   const [cmd, args] = updateCommand();
   console.log('[update] 控制台发起更新：' + (process.platform === 'win32' ? 'scripts/server/update.ps1 -NoRestart' : 'scripts/server/update.sh --no-restart'));
@@ -202,7 +202,7 @@ export function requestRestart(mode, { drain = null, exit = (c) => process.exit(
     clearIdle('cancelled');
     return { ok: true, restart: restartState() };
   }
-  if (!supervisor()) return { error: '没有守护进程托管（systemd / Docker / pm2），重启后不会自己起来——请在服务器上手动重启。' };
+  if (!supervisor()) return { error: '未由守护进程（systemd、Docker 或 pm2）托管，无法自动重启，请在服务器上手动重启。' };
   if (going) return { ok: true, restart: restartState() };
   // 已经挂着一个「空闲时重启」又来一个更新请求：按更新说（更新本来就要重启）；反过来不降级
   if (!idleTimer || cleanReason(reason) === 'update') { pendingReason = cleanReason(reason); pendingVersion = cleanVersion(version); }

@@ -358,7 +358,7 @@ test('芯片的卡：这个协作空间的工作组（不带展开 / 收起的�
   t.mock.timers.tick(700); await h.settle();
   const empty = html(CollabPop, { agent: 'codex', sessionId: sid('x3'), space, source: src });
   assert.deepEqual([rowsOf(empty).length, text(/<p class="empty[\s\S]*?<\/p>/.exec(empty)[0])],
-    [0, '这个协作空间里还没有工作组。任意一条会话第一次派活时，它成为规划者，工作组随之成立。']);
+    [0, '暂无工作组。任一会话首次分派任务时，将成为新工作组的规划者。']);
 });
 
 test('派出卡：每项一行、状态是活的，卡头是「派出 · n 项」与进度；访客看到的行不可点', async (t) => {

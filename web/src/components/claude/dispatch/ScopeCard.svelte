@@ -1,17 +1,17 @@
 <script>
-  // 生效范围：三枚勾选片（工作流 / Ultracode、普通子 agent、发起新会话），每枚一行小字说它管的是什么；即点即存。
+  // 生效范围：三枚勾选片（工作流 / Ultracode、普通子 agent、发起新会话）；即点即存。
   // 宽处三枚并排，窄处（手机）竖着排。层次靠底色：勾上的那枚是卡片底、墨字、实心勾选框，没勾的退到页面底色上只剩一圈线。
   import { DUR, EASE, reduced } from '../../../lib/motion.js';
   import { t } from '../../../lib/i18n.js';
 
   // scope: { workflow, subagent, session }；onchange(key, on)
-  // items：三枚片各叫什么（不给 = Claude 的说法；dimensio 那份调用策略传它自己的：Workflow 工具、Agent 工具、StartSession）
+  // items：三枚片各叫什么（不给 = Claude 的说法；dimensio 那份调用策略传它自己的）
   let { scope = {}, enabled = true, disabled = false, items = null, onchange } = $props();
 
   const CLAUDE_ITEMS = [
-    { key: 'workflow', name: t('工作流 / Ultracode'), sub: t('工作流脚本里派出的 agent') },
-    { key: 'subagent', name: t('普通子 agent'), sub: t('对话里用 Agent 工具派出的') },
-    { key: 'session', name: t('发起新会话'), sub: t('新会话的模型可以按档位选') },
+    { key: 'workflow', name: t('工作流 / Ultracode') },
+    { key: 'subagent', name: t('普通子 agent') },
+    { key: 'session', name: t('发起新会话') },
   ];
   const ITEMS = $derived(items || CLAUDE_ITEMS);
   const noneOn = $derived(enabled && !ITEMS.some((x) => scope?.[x.key]));
@@ -31,13 +31,12 @@
       <span class="sc-cb" class:on aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.6 6.2 4.9 8.4 9.4 3.6" /></svg></span>
       <span class="sc-tx">
         <span class="sc-name">{it.name}</span>
-        <span class="sc-sub">{it.sub}</span>
       </span>
     </button>
   {/each}
 </div>
 {#if noneOn}
-  <p class="sc-note">{t('三个范围都没勾：策略开着，但不会用在任何地方')}</p>
+  <p class="sc-note">{t('未选择任何范围，策略已开启但不会生效。')}</p>
 {/if}
 
 <style>
@@ -68,7 +67,6 @@
 
   .sc-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .sc-name { font-size: var(--dp-fs); line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
-  .sc-sub { font-size: var(--dp-fs-s); line-height: 1.4; color: var(--dp-sub); overflow-wrap: anywhere; }
   .sc-note { margin: 0; padding: 8px 12px 0; font-size: var(--dp-fs-s); line-height: 1.5; color: var(--dp-warn); }
 
   @media (prefers-reduced-motion: reduce) {

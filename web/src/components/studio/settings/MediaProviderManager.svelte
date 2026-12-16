@@ -72,7 +72,7 @@
       if (editorDirty) {
         if (asking) return;
         asking = true;
-        const ok = await uiConfirm(t('有改动没保存，确定放弃？')).finally(() => { asking = false; });
+        const ok = await uiConfirm(t('放弃未保存的更改？')).finally(() => { asking = false; });
         if (!ok) return;
       }
       editing = null; editorDirty = false;
@@ -88,7 +88,7 @@
     if (view === 'edit' && editorDirty) {
       if (asking) return;
       asking = true;
-      const ok = await uiConfirm(t('有改动没保存，确定放弃？')).finally(() => { asking = false; });
+      const ok = await uiConfirm(t('放弃未保存的更改？')).finally(() => { asking = false; });
       if (!ok) return;
     }
     editing = null; editorDirty = false;
@@ -159,7 +159,7 @@
     {#if view === 'list' && narrow}
       <div class="scroll">
         {#if sp.err}<div class="note warn">{sp.err}</div>{/if}
-        {#if sp.providers.length}<div class="ghead">{t('{p} 个服务 · {m} 个模型', { p: sum.p, m: sum.m })}</div>{/if}
+        {#if sp.providers.length}<div class="ghead">{t('{n} 个服务', { n: sum.p }) + ' · ' + t('{n} 个模型', { n: sum.m })}</div>{/if}
         <div class="ig">
           {#each sp.providers as p (p.id)}
             <div class="row" class:dis={p.enabled === false}>
@@ -170,7 +170,7 @@
                 <div class="n2">
                   {@render kinds(providerKinds(p))}
                   {#if p.managed}<span class="flag hub">{t('模型中心')}</span>{/if}
-                  {#if lacksCredential(p)}<span class="flag warn">{t('缺 Key')}</span>{/if}
+                  {#if lacksCredential(p)}<span class="flag warn">{t('缺少 Key')}</span>{/if}
                   {#if !p.managed && syncFailed(p)}<span class="flag bad">{tc('巡检', '检查失败')}</span>{/if}
                   {#if p.shared && sp.canShare}<span class="flag">{t('已共享')}</span>{/if}
                 </div>
@@ -185,7 +185,7 @@
           </button>
         </div>
         {#if sp.shared.length}
-          <div class="ghead">{t('管理员共享给你的服务')}</div>
+          <div class="ghead">{t('管理员共享的服务')}</div>
           <div class="ig">
             {#each sp.shared as p (p.id)}
               <div class="row ro" class:dis={p.enabled === false}>
@@ -225,7 +225,7 @@
     {:else if view === 'list'}
       <div class="scroll">
         <div class="intro">
-          <div class="intro-tx">{#if sp.providers.length}<span class="meta">{t('{p} 个服务 · {m} 个模型', { p: sum.p, m: sum.m })}</span>{/if}</div>
+          <div class="intro-tx">{#if sp.providers.length}<span class="meta">{t('{n} 个服务', { n: sum.p }) + ' · ' + t('{n} 个模型', { n: sum.m })}</span>{/if}</div>
           <button type="button" class="btn primary" onclick={() => (view = 'presets')}>＋ {t('添加服务')}</button>
         </div>
         {#if sp.err}<div class="note warn">{sp.err}</div>{/if}
@@ -241,13 +241,13 @@
                     <div class="n2">{subOf(p)}</div>
                   </div>
                   <!-- 托管服务的启停、Key、模型都在模型中心改；这里只留去那边的箭头，免得两头开关打架 -->
-                  {#if p.managed}<span class="c-go">{@render chev()}</span>{:else}<div class="c-sw" title={t('启用：关掉后它的模型不再出现在 Media Studio 里')}><SToggle checked={p.enabled !== false} disabled={!!toggling[p.id]} onchange={(v) => toggleEnabled(p, v)} label={t('启用 {name}', { name: tr(p.name) })} /></div>{/if}
+                  {#if p.managed}<span class="c-go">{@render chev()}</span>{:else}<div class="c-sw"><SToggle checked={p.enabled !== false} disabled={!!toggling[p.id]} onchange={(v) => toggleEnabled(p, v)} label={t('启用 {name}', { name: tr(p.name) })} /></div>{/if}
                 </div>
                 <!-- 卡上只留模型数和要处理的状态；方言、种类、导入来源、共享这些在编辑器里（复核 11-06：每张卡六七个胶囊太像模板） -->
                 <div class="c-tags">
                   <span class="tag">{t('{n} 个模型', { n: modelCount(p) })}</span>
-                  {#if p.managed}<span class="tag hub" title={t('这个服务由模型中心管理，请到 设置 › 模型中心 里改')}>{t('模型中心')}</span>{/if}
-                  {#if lacksCredential(p)}<span class="tag warn">{t('缺 Key')}</span>{/if}
+                  {#if p.managed}<span class="tag hub" title={t('此服务由模型中心管理，请在「设置 › 模型中心」中修改')}>{t('模型中心')}</span>{/if}
+                  {#if lacksCredential(p)}<span class="tag warn">{t('缺少 Key')}</span>{/if}
                   {#if !p.managed && syncFailed(p)}<span class="tag bad">{tc('巡检', '检查失败')}</span>{/if}
                 </div>
               </div>
@@ -256,12 +256,12 @@
         {:else if !sp.shared.length}
           <div class="empty">
             <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="13" width="46" height="38" rx="9"/><circle cx="22" cy="40" r="3.2"/><circle cx="32" cy="27" r="3.2"/><circle cx="42" cy="36" r="3.2"/><path d="M24.4 37.6 29.6 29.6M34.6 28.9l5 5"/></svg>
-            <div class="e1">{t('还没有接入任何媒体服务')}</div>
+            <div class="e1">{t('暂无媒体服务')}</div>
             <button type="button" class="btn primary" onclick={() => (view = 'presets')}>＋ {t('添加服务')}</button>
           </div>
         {/if}
         {#if sp.shared.length}
-          <div class="meta">{t('管理员共享给你的服务')}</div>
+          <div class="meta">{t('管理员共享的服务')}</div>
           <div class="grid shared">
             {#each sp.shared as p (p.id)}
               <div class="card ro" class:dis={p.enabled === false}>

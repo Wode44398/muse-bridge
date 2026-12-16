@@ -26,7 +26,7 @@ export function createFdOps(P) {
     // 英文按 GLOSSARY §1.6 让确认钮复述动词（Delete）；中文不传 okLabel，仍是原来的「确定」
     if (!P.nativeFs) {
       const ret = document.activeElement;
-      const ok = await uiConfirm(t('删除选中的 {n} 项？', { n: list.length }), { detail: t('云端工作空间的删除不可撤销。'), okLabel: isEn() ? t('删除') : undefined, danger: true });
+      const ok = await uiConfirm(t('删除选中的 {n} 项？', { n: list.length }), { detail: t('云端工作空间中的删除操作无法撤销。'), okLabel: isEn() ? t('删除') : undefined, danger: true });
       P.refocusAfterDialog(ret);
       if (!ok) return;
     }
@@ -34,13 +34,13 @@ export function createFdOps(P) {
     const ord = P.rows.map((r) => r.rel), at = list.map((r) => ord.indexOf(r)).filter((i) => i >= 0);
     const gone = new Set(list);
     const next = at.length ? ord.slice(Math.max(...at) + 1).find((r) => !gone.has(r)) ?? ord.slice(0, Math.min(...at)).reverse().find((r) => !gone.has(r)) ?? '' : '';
-    P.busyLabel = P.nativeFs ? t('移到回收站…') : t('删除中…');
+    P.busyLabel = P.nativeFs ? t('正在移到回收站…') : t('正在删除…');
     let fail = 0;
     for (const rel of list) { try { await P.fsRemove(rel); } catch { fail++; } }
     P.busyLabel = '';
     P.sizesTouched(list);
     P.clearSel();
-    P.toast(fail ? t('{n} 项删除失败', { n: fail }) : (P.nativeFs ? t('已把 {n} 项移到回收站', { n: list.length }) : t('已删除 {n} 项', { n: list.length })));
+    P.toast(fail ? t('{n} 项删除失败', { n: fail }) : (P.nativeFs ? t('已将 {n} 项移到回收站', { n: list.length }) : t('已删除 {n} 项', { n: list.length })));
     await P.refresh();
     if (next && P.rowOf(next)) { if (P.kb) P.single(next); else { P.anchorRel = next; P.focusAt = next; } }
     // 删掉的行连同焦点一起没了：焦点留在列表上，方向键 / 快捷键接着能用（内嵌态靠焦点判作用域）
@@ -135,7 +135,7 @@ export function createFdOps(P) {
     const fail = (msg) => {
       if (P.clipboard?.id !== id) return;
       const reason = msg ? tr(msg) : t('未知错误');
-      P.toast(cut ? t('已剪切 {n} 项，但没能写进系统剪贴板：{reason}', { n, reason }) : t('已复制 {n} 项，但没能写进系统剪贴板：{reason}', { n, reason }));
+      P.toast(cut ? t('已剪切 {n} 项，但写入系统剪贴板失败：{reason}', { n, reason }) : t('已复制 {n} 项，但写入系统剪贴板失败：{reason}', { n, reason }));
     };
     nativeClipboardWriteFiles(payload).then((r) => {
       if (r?.ok) { if (P.clipboard?.id === id) P.clipboard.sys = true; }
@@ -151,7 +151,7 @@ export function createFdOps(P) {
     // 先看系统剪贴板：资源管理器里复制/剪切的文件、别的面板或别的位置复制的文件都从这里进来。
     // 剪贴板仍是本面板刚写的那份、且内部清单能直接处理（同位置）时，主进程只回报 ours，交给下面。
     if (P.nativeFs && hasNativeFileClipboard()) {
-      P.busyLabel = t('粘贴中…');
+      P.busyLabel = t('正在粘贴…');
       let r;
       try { r = await nativeClipboardPasteWorkspace({ rel: P.path, locationId: P.locationId, skipOurs: P.canPaste }); }
       catch (e) { r = { handled: false, reason: 'error', error: e?.message }; }
@@ -166,7 +166,7 @@ export function createFdOps(P) {
       if (r?.reason === 'empty') {
         // 内部清单同步进过系统剪贴板、如今那里已经没有文件：被别处的复制顶掉了，或剪切已在资源管理器里粘走。
         if (P.clipboard?.sys) P.clipboard = null;
-        if (!P.canPaste) { P.toast(t('剪贴板里没有文件')); return; }
+        if (!P.canPaste) { P.toast(t('剪贴板中没有文件')); return; }
       }
     }
     if (!P.canPaste) return;
@@ -183,11 +183,11 @@ export function createFdOps(P) {
     const same = sameFs(src, dest);
     const list = (rels || []).filter((rel) => copy || !same || P.parentOf(rel) !== destRel);   // 原地移动＝无操作
     if (!list.length) return;
-    P.busyLabel = copy ? t('复制中…') : t('移动中…');
+    P.busyLabel = copy ? t('正在复制…') : t('正在移动…');
     let err = '';
     const done = [];
     for (const rel of list) {
-      if (same && (destRel === rel || String(destRel).startsWith(rel + '/'))) { err = t('不能把文件夹放进它自身'); continue; }
+      if (same && (destRel === rel || String(destRel).startsWith(rel + '/'))) { err = t('无法将文件夹放入其自身'); continue; }
       try {
         const r = await (copy ? copyVia : moveVia)(src, rel, dest, destRel);
         done.push({ from: rel, to: (destRel ? destRel + '/' : '') + (r?.name || rel.split('/').pop()) });
@@ -213,7 +213,7 @@ export function createFdOps(P) {
         if (got !== want) { try { await renameVia(src, (back ? back + '/' : '') + got, want); } catch {} }
       } catch { fail++; }
     }
-    P.toast(fail ? t('{n} 项没能放回原处', { n: fail }) : tc('explorer', '已撤销'));
+    P.toast(fail ? t('{n} 项移回原处失败', { n: fail }) : tc('explorer', '已撤销'));
     if (isHere(src)) P.sizesTouched([], done.map((d) => P.parentOf(d.from)));
     await P.refresh();
   }
@@ -222,7 +222,7 @@ export function createFdOps(P) {
   async function doExtract(it) {
     if (extracting) return;
     extracting = true;
-    P.toast(t('解压中…'));
+    P.toast(t('正在解压…'));
     try { const r = await api.extractFile(it.rel, P.srvRoot); P.toast(t('已解压到「{name}」', { name: r.name })); if (!P.nativeFs) notifyCrossWindowFs({ rel: P.path, ws: P.wsRoot, source: 'user' }); await P.refresh(); }
     catch (e) { P.toast(t('解压失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); }
     finally { extracting = false; }
@@ -239,14 +239,14 @@ export function createFdOps(P) {
     const rels = [...P.selected];
     if (!rels.length) return;
     if (wizardOk) {
-      if (wizardOpen) { P.toast(t('系统压缩窗口已经开着')); return; }
+      if (wizardOpen) { P.toast(t('系统压缩窗口已打开')); return; }
       wizardOpen = true;
       P.toast(t('正在打开系统压缩窗口…'));
       let r;
       try { r = await nativeCompressWizard(P.nativeFs ? { rels, locationId: P.locationId } : { root: P.wsRoot, rels }); }
       catch (e) { r = { ok: false, error: e?.message }; }
       finally { wizardOpen = false; }
-      if (r?.busy) { P.toast(t('系统压缩窗口已经开着')); return; }
+      if (r?.busy) { P.toast(t('系统压缩窗口已打开')); return; }
       if (r?.ok) {
         if (!r.archive) return;   // 用户点了取消
         const name = baseName(r.archive);
@@ -272,11 +272,11 @@ export function createFdOps(P) {
   async function runZipDlg() {
     const d = P.zipDlg;
     if (!d || d.busy || !d.name.trim()) return;
-    d.busy = true; d.note = t('正在压缩…');
+    d.busy = true; d.note = tc('files', '正在压缩…');
     const dir = P.path;
     try {
       const r = await runCompress(api, d.rels, { format: d.format, level: d.level, name: d.name.trim() }, P.srvRoot, {
-        onTick: (st) => { if (P.zipDlg === d) d.note = st.bytes ? t('正在压缩… 已写入 {size}', { size: fmtSize(st.bytes) }) : t('正在压缩…'); },
+        onTick: (st) => { if (P.zipDlg === d) d.note = st.bytes ? t('正在压缩… 已写入 {size}', { size: fmtSize(st.bytes) }) : tc('files', '正在压缩…'); },
       });
       if (P.zipDlg === d) P.zipDlg = null;
       P.toast(t('已压缩为「{name}」', { name: r.name }));
@@ -319,12 +319,12 @@ export function createFdOps(P) {
     for (const f of list) {
       const rel = (f.webkitRelativePath || '').split('/').slice(0, -1).join('/');
       const dir = [destDir, rel].filter(Boolean).join('/');
-      P.busyLabel = t('上传 {name}…', { name: f.name });
+      P.busyLabel = t('正在上传 {name}…', { name: f.name });
       try {
         await sendFile(f, {
           dir, ws: root, mk: !!rel,
           onProgress: (sent, total) => {
-            P.busyLabel = t('上传 {name}…', { name: f.name }) + (total > 0 ? ' ' + Math.floor((sent / total) * 100) + '%' : '');
+            P.busyLabel = t('正在上传 {name}…', { name: f.name }) + (total > 0 ? ' ' + Math.floor((sent / total) * 100) + '%' : '');
             if (!rel && total > 0) setP(relOf(f), sent / total);
           },
         });

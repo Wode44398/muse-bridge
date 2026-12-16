@@ -83,7 +83,7 @@
     const tone = usageTone(r.usedPercent);
     return { l: r.name, v: String(Math.max(0, Math.round(Number(r.usedPercent) || 0))), u: '%', p: Number(r.usedPercent) || 0, r: resetText(r.resetsAt), tone: tone === 'red' || tone === 'amber' ? tone : '' };
   }));
-  const poolLine = $derived(accounts.length ? t('{n} 个号', { n: accounts.length }) : '');
+  const poolLine = $derived(accounts.length ? t('{n} 个账号', { n: accounts.length }) : '');
 </script>
 
 {#snippet chev()}<Sym name="chevron.right" weight={600} size={13} class="chev" />{/snippet}
@@ -105,7 +105,7 @@
   <div class="r" data-k="sound">
     <span class="r-main">
       <span class="r-tx">
-        <span class="r-lbl">{t('完成提示音')}<span class="pill dev">{t('这台设备')}</span></span>
+        <span class="r-lbl">{t('完成提示音')}<span class="pill dev">{t('仅此设备')}</span></span>
       </span>
       <span class="dv-minis"><button type="button" onclick={() => chime({ force: true })}>{t('试听')}</button></span>
       <Toggle checked={codexPrefs.sound} onchange={() => setCodexPref('sound', !codexPrefs.sound)} label={t('完成提示音')} />
@@ -118,8 +118,7 @@
     <div class="r" data-k="pet">
       <span class="r-main" class:dim={noPets}>
         <span class="r-tx">
-          <span>{t('吉祥物')}</span>
-          <span class="r-sub">{t('站在输入栏上，跟着 Codex 干活演；长按他有节目单')}</span>
+          <span>{t('吉祥物')}</span>
         </span>
         <Toggle
           checked={codexPrefs.pet && !noPets}
@@ -135,9 +134,9 @@
     <div class="r" data-k="haptics">
       <span class="r-main">
         <span class="r-tx">
-          <span>{t('吐字震动')}</span>
+          <span>{t('输出时触感反馈')}</span>
         </span>
-        <Toggle checked={codexPrefs.haptics} onchange={() => setCodexPref('haptics', !codexPrefs.haptics)} label={t('吐字震动')} />
+        <Toggle checked={codexPrefs.haptics} onchange={() => setCodexPref('haptics', !codexPrefs.haptics)} label={t('输出时触感反馈')} />
       </span>
     </div>
   </div>
@@ -184,17 +183,17 @@
     <!-- 更多 -->
     <h2 class="ghead">{t('更多')}</h2>
     <div class="ig">
-      {@render pushRow('cx:g:defaults', t('新对话默认'), optionLabel(verbosityOptions(), bh.verbosity ?? ''))}
-      {#if ags.multiUser}{@render pushRow('cx:g:member', t('成员的默认档'), approvalLabel(memberPol.approvalPolicy))}{/if}
+      {@render pushRow('cx:g:defaults', t('新对话默认设置'), optionLabel(verbosityOptions(), bh.verbosity ?? ''))}
+      {#if ags.multiUser}{@render pushRow('cx:g:member', t('成员默认设置'), approvalLabel(memberPol.approvalPolicy))}{/if}
       {@render pushRow('cx:g:look', t('外观'), codexPrefs.pet && !noPets ? petLabel(codexPrefs.petName) : '')}
-      {@render pushRow('cx:g:adv', t('高级'), t('实验功能、进程'))}
+      {@render pushRow('cx:g:adv', t('高级'), '')}
     </div>
     </div>
   {:else if cx.effective}
     <div in:swap>
     <!-- 成员视图：只读的有效档 + 外观 + 自己的已归档对话 -->
     <Meters items={meters} />
-    <h2 class="ghead">{t('你的默认档')}</h2>
+    <h2 class="ghead">{t('你的默认设置')}</h2>
     <div class="ig">
       <div class="r">
         <span class="r-main"><span class="r-tx">{t('批准策略')}</span><span class="r-d">{approvalLabel(cx.effective.approvalPolicy)}</span></span>
@@ -204,7 +203,7 @@
       </div>
       {#if cx.effective.maxRuns}
         <div class="r">
-          <span class="r-main"><span class="r-tx">{t('同时能跑')}</span><span class="r-d num">{t('{n} 轮', { n: cx.effective.maxRuns })}</span></span>
+          <span class="r-main"><span class="r-tx">{t('并发轮次上限')}</span><span class="r-d num">{t('{n} 轮', { n: cx.effective.maxRuns })}</span></span>
         </div>
       {/if}
     </div>
@@ -239,13 +238,13 @@
   <div class="ig">
     {@render pushRow('cx:member-approval', t('批准策略'), approvalLabel(memberPol.approvalPolicy))}
     {@render pushRow('cx:member-sandbox', t('沙盒设置'), sandboxLabel(memberPol.sandbox))}
-    {@render pushRow('cx:maxruns', t('同时能跑几轮'), optionLabel(maxRunsOptions(), cx.settings?.memberMaxRuns ?? 1), 'maxruns')}
+    {@render pushRow('cx:maxruns', t('并发轮次上限'), optionLabel(maxRunsOptions(), cx.settings?.memberMaxRuns ?? 1), 'maxruns')}
   </div>
   {@render err(cx.errors.approval)}
 {:else if pid === 'cx:g:look'}
   {@render appearanceGroup()}
 {:else if pid === 'cx:g:adv'}
-  <h2 class="ghead">{t('实验性质功能')}</h2>
+  <h2 class="ghead">{t('实验功能')}</h2>
   <div class="ig">
     <div class="r" data-k="askuser">
       <span class="r-main">
@@ -265,7 +264,7 @@
 
   <h2 class="ghead">{tc('settings', '运行')}</h2>
   <div class="ig">
-    {@render pushRow('cx:idle', t('空闲多久停掉进程'), optionLabel(idleOptions(), cx.settings?.idleStopMinutes ?? 60), 'idle')}
+    {@render pushRow('cx:idle', t('进程空闲超时'), optionLabel(idleOptions(), cx.settings?.idleStopMinutes ?? 60), 'idle')}
   </div>
 
   {@render archivedGroup()}

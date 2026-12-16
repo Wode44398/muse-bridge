@@ -11,8 +11,8 @@
   let { onplay = null, onhide = null } = $props();
 
   const LABEL = {
-    stroll: '散步', look: '张望', stretch: '伸懒腰', hop: '蹦跶', tinker: '敲两行',
-    ponder: '想事情', spin: '转圈', dance: '跳舞', nap: '打盹',
+    stroll: t('散步'), look: t('张望'), stretch: t('伸懒腰'), hop: t('蹦跶'), tinker: t('敲两行'),
+    ponder: t('想事情'), spin: t('转圈'), dance: t('跳舞'), nap: t('打盹'),
   };
   // 角色名是官方的专有名，不翻译
   const NAMES = { codex: 'Codex', dewey: 'Dewey', fireball: 'Fireball', hoots: 'Hoots', 'null-signal': 'Null Signal', bsod: 'BSOD', rocky: 'Rocky', seedy: 'Seedy', stacky: 'Stacky' };
@@ -41,17 +41,17 @@
   function hide() { closePop('pet'); onhide?.(); }
 </script>
 
-<Popover id="pet" side="top" align="end" width={248} label={t('吉祥物节目单')}>
-  <div class="pop-cap">{t('节目')}</div>
+<Popover id="pet" side="top" align="end" width={248} label={t('吉祥物菜单')}>
+  <div class="pop-cap">{t('动作')}</div>
   <div class="pop-sec pm-grid">
     {#each HOBBIES as h (h)}
-      <button class="mi" role="menuitem" onclick={() => play(h)}><span class="lb">{t(LABEL[h])}</span></button>
+      <button class="mi" role="menuitem" onclick={() => play(h)}><span class="lb">{LABEL[h]}</span></button>
     {/each}
   </div>
   {#if available.length > 1}
     <div class="pop-sep"></div>
-    <div class="pop-cap">{t('换个角色')}</div>
-    <div class="pop-sec pm-pets" role="radiogroup" aria-label={t('换个角色')}>
+    <div class="pop-cap">{t('切换角色')}</div>
+    <div class="pop-sec pm-pets" role="radiogroup" aria-label={t('切换角色')}>
       {#each available as name (name)}
         <button
           class="pm-pet"
@@ -67,11 +67,11 @@
   <div class="pop-sep"></div>
   <div class="pop-sec">
     <button class="mi" role="menuitemcheckbox" aria-checked={codexPrefs.petQuiet} onclick={() => setCodexPref('petQuiet', !codexPrefs.petQuiet)}>
-      <span class="lb">{t('安静一点')}<span class="desc">{t('闲着不演节目、不打盹')}</span></span>
+      <span class="lb">{t('安静模式')}</span>
       <span class="sw" aria-hidden="true" data-on={codexPrefs.petQuiet ? 'true' : 'false'}></span>
     </button>
     <button class="mi" role="menuitem" onclick={hide}>
-      <span class="lb">{t('收起吉祥物')}<span class="desc">{t('在 设置 › Codex 里可以再打开')}</span></span>
+      <span class="lb">{t('隐藏吉祥物')}</span>
     </button>
   </div>
 </Popover>
@@ -85,5 +85,4 @@
   .pm-pet[aria-checked='true'] { background: var(--fill4); }
   .pm-pet i { width: 28px; height: 30.3px; border-radius: 6px; background: var(--fill2) 0 0 / 800% 1100% no-repeat; }
   .pm-pet i[style*='url'] { background-color: transparent; }
-  .mi[role='menuitemcheckbox'] .lb, .mi[role='menuitem'] .lb:has(.desc) { padding: 7px 0; }
 </style>

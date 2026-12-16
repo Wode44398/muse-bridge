@@ -85,13 +85,13 @@ function archiveBaseName(name) {
 // dropGit：解完把树里的 .git 全删掉（没有命令行的身份；不传按保守默认删）。
 export async function extractArchive(root, rel, { dropGit = true } = {}) {
   const file = safeJoin(root, rel);
-  if (!file) return { error: '路径越界，拒绝' };
-  if (protectedTarget(root, file)) return { error: '不能操作 bridge 的系统目录' };
+  if (!file) return { error: '路径超出工作空间范围' };
+  if (protectedTarget(root, file)) return { error: '无法操作 Bridge 系统目录' };
   let stat;
   try { stat = statSync(file); } catch { return { error: '文件不存在' }; }
-  if (stat.isDirectory()) return { error: '这是文件夹，不是压缩包' };
+  if (stat.isDirectory()) return { error: '该项是文件夹，不是压缩包' };
   const ext = path.extname(file).slice(1).toLowerCase();
-  if (!ARCHIVE_EXT.has(ext)) return { error: '不是支持的压缩包格式（支持 rar/zip/7z/tar/gz 等）' };
+  if (!ARCHIVE_EXT.has(ext)) return { error: '不支持此压缩包格式，支持的格式包括 rar、zip、7z、tar、gz 等' };
   const dest = uniquePath(path.join(path.dirname(file), archiveBaseName(path.basename(file))));
   // 解到的文件夹也过一遍（第 5 期复核三）：压缩包叫 .bridge..zip 时文件夹名是 .bridge.——Node 建出来是一个真叫 .bridge. 的目录，
   // 但解压工具经 Win32 接口写，会去掉尾部的点、解进真的 .bridge 里
@@ -117,14 +117,14 @@ export async function extractArchive(root, rel, { dropGit = true } = {}) {
         ? [sevenzCandidate, tarCandidate, tarUtf8Candidate]
         : [tarCandidate, tarUtf8Candidate, sevenzCandidate]
   ).filter(Boolean);
-  if (!chain.length) return { error: '电脑上没有可用的解压工具（装 WinRAR 或 7-Zip）' };
+  if (!chain.length) return { error: '电脑上无可用的解压工具，请安装 WinRAR 或 7-Zip' };
 
   let lastError = '';
   for (const [executable, args] of chain) {
     try { mkdirSync(dest, { recursive: true }); } catch {}
     try {
       await runTool(executable, args);
-      if (!readdirSync(dest).length) throw new Error('解出的目录是空的');
+      if (!readdirSync(dest).length) throw new Error('解压后的文件夹为空');
       stripLinks(dest);
       if (dropGit) stripGitDirs(dest);
       return {
@@ -137,7 +137,7 @@ export async function extractArchive(root, rel, { dropGit = true } = {}) {
       try { rmSync(dest, { recursive: true, force: true }); } catch {}
     }
   }
-  return { error: `解压失败（${lastError.slice(0, 200)}）——若压缩包有密码暂不支持` };
+  return { error: `解压失败：${lastError.slice(0, 200)}。暂不支持带密码的压缩包。` };
 }
 
 export async function handleExtract(req, res, identify) {
@@ -218,19 +218,19 @@ export function startCompress(root, rels, { format = 'zip', level = 'normal', na
   const spec = COMPRESS_FORMATS[format];
   if (!spec) return { error: '不支持的压缩格式', code: 400 };
   const executable = spec.tool();
-  if (!executable) return { error: format === 'rar' ? '电脑上没有装 WinRAR，不能压成 rar' : '电脑上没有可用的压缩工具', code: 500 };
+  if (!executable) return { error: format === 'rar' ? '电脑上未安装 WinRAR，无法压缩为 RAR' : '电脑上无可用的压缩工具', code: 500 };
   if (!COMPRESS_LEVELS.includes(level)) level = 'normal';
   const list = [...new Set((Array.isArray(rels) ? rels : [rels]).map((rel) => String(rel || '')))];
-  if (!list.length || list.length > 500) return { error: '要压缩的项数不对', code: 400 };
+  if (!list.length || list.length > 500) return { error: '待压缩的项目数量无效', code: 400 };
   const targets = [];
   for (const rel of list) {
     const target = rel ? safeJoin(root, rel) : null;
-    if (!target || target === path.resolve(root) || protectedTarget(root, target, ctx)) return { error: '不能压缩这一项', code: 403 };
+    if (!target || target === path.resolve(root) || protectedTarget(root, target, ctx)) return { error: '无法压缩此项', code: 403 };
     if (!existsSync(target)) return { error: '文件不存在', code: 404 };
     targets.push(target);
   }
   const dir = path.dirname(targets[0]);
-  if (targets.some((target) => path.dirname(target) !== dir)) return { error: '只能压缩同一个文件夹里的项', code: 400 };
+  if (targets.some((target) => path.dirname(target) !== dir)) return { error: '仅可压缩同一文件夹中的项目', code: 400 };
   let base = String(name || '').trim();
   if (base.toLowerCase().endsWith(spec.ext)) base = base.slice(0, -spec.ext.length);
   // 缺省名：单个文件去扩展名、单个文件夹用原名（「v1.2」别被当成扩展名切掉）、多项用所在文件夹名
@@ -240,7 +240,7 @@ export function startCompress(root, rels, { format = 'zip', level = 'normal', na
   }
   base = sanitizeName(base);
   const dest = uniqueArchive(dir, base, spec.ext);
-  if (!withinRoot(root, dest) || protectedTarget(root, dest, ctx)) return { error: '不能写到这里', code: 403 };
+  if (!withinRoot(root, dest) || protectedTarget(root, dest, ctx)) return { error: '无法写入此位置', code: 403 };
   const id = randomBytes(9).toString('base64url');
   // 临时名带上真扩展名：bsdtar 按 --format 写、不看后缀，Rar.exe 则会给没有 .rar 的名字自己补一个
   const tmp = path.join(dir, `.bridge-zip-${id}${spec.ext}`);

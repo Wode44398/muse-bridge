@@ -343,7 +343,7 @@ test('文件句柄：junction 指到根外拒绝；选完之后被换成链接�
   try {
     const x = await sign('admin', OPEN, [{ rel: 'link/secret.txt' }]);
     assert.equal(x.status, 403, JSON.stringify(x.json));
-    assert.match(x.json.error, /链接到了你的空间以外/);
+    assert.match(x.json.error, /链接到你的空间以外，无法提供给插件/);
   } finally { unjunction(link); }
 
   // 先选一个正常文件，再把它所在的目录换成指到外面的 junction（外面放一个同名文件）

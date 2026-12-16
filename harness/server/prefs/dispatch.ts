@@ -11,7 +11,7 @@ export const DISPATCH_PREFS: PrefSpec[] = [
     type: "bool",
     default: true,
     group: "dispatch",
-    label: "按难度选型阶梯",
+    label: "按难度分档选择模型",
     desc:
       "派子 agent 时，按模型性价比数据把这台 dimensio 此刻能用的模型排成「最难 / 难 / 常规 / 机械」四档首选与备选，写进系统提示；" +
       "Agent 工具与工作流脚本可以直接写 auto:top / auto:hard / auto:normal / auto:light。关掉后只保留下面的调度偏好。" +
@@ -23,7 +23,7 @@ export const DISPATCH_PREFS: PrefSpec[] = [
     default: "",
     group: "dispatch",
     label: "子 agent 调度偏好",
-    desc: "写给 agent 的话，例如「简单检索用 MiMo V2.6 Flash，审查一律用 Opus」。拼进系统提示，与默认分档冲突时以这里为准。由 bridge 拉起时以 bridge 设置里「子 agent 调用策略」的口述备注为准。",
+    desc: "写给 agent 的调度说明，例如「简单检索使用 MiMo V2.6 Flash，审查统一使用 Opus」。将加入系统提示，与默认分档冲突时以此为准。由 Bridge 启动时，以 Bridge 设置中「子 agent 调用策略」的备注为准。",
     maxLen: 2000,
   },
   {
@@ -32,6 +32,5 @@ export const DISPATCH_PREFS: PrefSpec[] = [
     default: true,
     group: "chat",
     label: "对话内交互图表",
-    desc: "允许 agent 在对话里直接画 SVG 图表、流程图和可交互的小部件。关掉后新对话不再提供这个工具。",
   },
 ];

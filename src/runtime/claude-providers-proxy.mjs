@@ -197,14 +197,14 @@ export async function upstreamFetch(provider, url, init, signal) {
     } catch (e) {
       clearTimeout(timer);
       if (signal && signal.aborted) throw Object.assign(new Error('aborted'), { aborted: true });
-      lastErr = ac.signal.aborted ? Object.assign(new Error(`等了 ${provider.timeoutSec || 600} 秒没有响应`), { status: 504 }) : e;
+      lastErr = ac.signal.aborted ? Object.assign(new Error(`${provider.timeoutSec || 600} 秒内无响应`), { status: 504 }) : e;
       if (i < tries - 1) { await sleep(800 * 2 ** i); continue; }
     } finally {
       if (signal) signal.removeEventListener('abort', onAbort);
     }
   }
   const msg = (lastErr && lastErr.cause && lastErr.cause.code) || (lastErr && lastErr.message) || String(lastErr);
-  throw Object.assign(new Error('连不上模型服务：' + msg), { status: lastErr && lastErr.status || 502 });
+  throw Object.assign(new Error('无法连接模型服务：' + msg), { status: lastErr && lastErr.status || 502 });
 }
 
 function sendJson(res, status, obj) {
@@ -230,9 +230,9 @@ export function lentMessage(provider, message) {
   let m = String(message || '');
   m = m.replace(/(?:POST\s+)?https?:\/\/[^\s，。；、）)」"']+/g, '…');
   m = scrubHost(provider, m);
-  m = m.replace(/[^。]*「检测连接」[^。]*。?/g, '').replace(/去「设置 › Claude › 模型服务 › [^」]*」[^。]*。?/g, '');
+  m = m.replace(/[^。]*「检测连接」[^。]*。?/g, '').replace(/请在「设置 › 模型中心 › [^」]*」中[^。]*。?/g, '');
   m = m.trim().replace(/[。，；\s]+$/, '');
-  return `${m || '服务出错了'}。这是管理员共享的服务，地址和 Key 由管理员维护，请联系管理员。`;
+  return `${m || '服务异常'}。此服务由管理员共享并维护，请联系管理员。`;
 }
 
 /**
@@ -249,19 +249,19 @@ export function upstreamError(provider, url, status, text, model = '') {
   // 模型中心发布的服务：地址是本机网关（带随机键），既不是用户填的、也不该出现在报错里，改不了的地方也别指过去
   const hub = !!provider.plugin;
   const where = hub ? '上游' : `POST ${url}`;
-  const fix = hub ? `去「设置 › 模型中心 › ${provider.name}」` : `去「设置 › Claude › 模型服务 › ${provider.name}」`;
+  const fix = `请在「设置 › 模型中心 › ${provider.name}」中`;
   // 余额不足（含披着 429 的）：改成 400，CLI 不再按限流反复重试，错误卡上也说得清
-  if (looksBilling(status, text)) return { status: 400, type: 'invalid_request_error', message: `这把 API Key 余额不足或额度用完了（${status}）${v.msg ? '：' + v.msg : ''}。到服务商那边充值后再试。` };
+  if (looksBilling(status, text)) return { status: 400, type: 'invalid_request_error', message: `API Key 余额不足或额度已用尽（${status}）${v.msg ? '：' + v.msg : ''}。请到服务商处充值后重试。` };
   if (status === 404 && !(v.json && mentionsModel(v.msg, model))) {
     const kind = protocolName(provider.protocol);
     const hint = endpointHint(provider.protocol, provider.baseUrl);
-    return { status: 400, type: 'invalid_request_error', message: `接口地址不对：${where} 返回 404，这里不是 ${kind} 接口。${hint}${fix}改地址，或点「检测连接」一键识别。` };
+    return { status: 400, type: 'invalid_request_error', message: `接口地址错误：${where} 返回 404，此地址不是 ${kind} 接口。${hint}${fix}修改地址，或点击「检测连接」自动识别。` };
   }
-  if (status === 404) return { status: 400, type: 'invalid_request_error', message: `找不到这个模型（404）：${v.msg}` };
-  if (status === 401 || status === 403) return { status: 400, type: 'invalid_request_error', message: `这把 API Key 被拒绝了（${status}）${v.msg ? '：' + v.msg : ''}。${fix}检查 Key 和鉴权方式。` };
+  if (status === 404) return { status: 400, type: 'invalid_request_error', message: `未找到该模型（404）：${v.msg}` };
+  if (status === 401 || status === 403) return { status: 400, type: 'invalid_request_error', message: `API Key 被拒绝（${status}）${v.msg ? '：' + v.msg : ''}。${fix}检查 Key 与鉴权方式。` };
   if (!v.json) {
     const keep = status >= 500 || status === 429;
-    return { status: keep ? status : 400, type: status === 429 ? 'rate_limit_error' : status >= 500 ? 'api_error' : 'invalid_request_error', message: `上游返回 ${status}（不是 JSON，${where}）：${v.msg || '空'}` };
+    return { status: keep ? status : 400, type: status === 429 ? 'rate_limit_error' : status >= 500 ? 'api_error' : 'invalid_request_error', message: `上游返回 ${status}（非 JSON，${where}）：${v.msg || '空'}` };
   }
   return null;
 }
@@ -300,8 +300,8 @@ async function handle(req, res) {
   const resolved = resolveCustomModel(customModelId(pid, mainId), owner);
   // 成员也能用管理员共享的服务（findProvider）：拿到的是管理员那份对象，下面按它的 owner 取 Key、记日志
   let provider = resolved ? resolved.provider : findProvider(pid, owner);
-  if (!provider) { sendJson(res, 400, apiError('这个模型服务已被删除', 'invalid_request_error')); return; }
-  if (!resolved) { sendJson(res, 400, apiError(`模型「${mainId}」不存在或已停用（在「设置 › Claude › 模型服务 › ${provider.name}」里）`, 'invalid_request_error')); return; }
+  if (!provider) { sendJson(res, 400, apiError('此模型服务已被删除', 'invalid_request_error')); return; }
+  if (!resolved) { sendJson(res, 400, apiError(`模型「${mainId}」不存在或已停用，请在「设置 › 模型中心 › ${provider.name}」中检查`, 'invalid_request_error')); return; }
   let model = resolved.model;
 
   const chunks = [];
@@ -323,7 +323,7 @@ async function handle(req, res) {
   // 工作流 agent({ model:'auto:hard' })：按性价比阶梯换成这一档首选的模型与档位（model-ratings.mjs），再走下面的跨服务选路
   if (isAutoModel(body.model)) {
     const t = resolveAuto(body.model, owner, { official: false });
-    if (!t) { sendJson(res, 400, apiError(`「${body.model}」这一档没有可用的模型（设置 › Claude › 模型服务里启用的模型都没有评分）`, 'invalid_request_error')); return; }
+    if (!t) { sendJson(res, 400, apiError(`「${body.model}」这一档没有可用的模型（「设置 › 模型中心」中启用的模型均无评分）`, 'invalid_request_error')); return; }
     body = applyAutoTarget(body, t);
   }
   // 子 agent 选模型 / 选档（transform 的 pickTarget）：写了别的服务里的模型名就整个换成那个服务（Key、协议、地址、日志跟着走）
@@ -535,7 +535,7 @@ async function handle(req, res) {
 
 async function start() {
   const srv = http.createServer((req, res) => {
-    handle(req, res).catch((e) => { console.error('[claude-providers] request failed:', (e && e.message) || e); sendJson(res, 502, apiError('bridge 自定义 API 代理出错')); });
+    handle(req, res).catch((e) => { console.error('[claude-providers] request failed:', (e && e.message) || e); sendJson(res, 502, apiError('Bridge 自定义 API 代理异常')); });
   });
   srv.requestTimeout = 0;
   srv.keepAliveTimeout = 65_000;
@@ -607,9 +607,9 @@ async function getModelsAt(p, url, headers) {
   const up = await upstreamFetch(p, url, { method: 'GET', headers });
   const text = await up.text().catch(() => '');
   if (!up.ok) return { ok: false, status: up.status, text };
-  let j; try { j = JSON.parse(text); } catch { return { ok: false, status: up.status, text: '模型列表不是 JSON' }; }
+  let j; try { j = JSON.parse(text); } catch { return { ok: false, status: up.status, text: '模型列表不是有效的 JSON' }; }
   const list = parseModelList(j);
-  return list ? { ok: true, list, url } : { ok: false, status: up.status, text: '模型列表格式认不出' };
+  return list ? { ok: true, list, url } : { ok: false, status: up.status, text: '无法识别模型列表格式' };
 }
 
 /**
@@ -691,10 +691,10 @@ const thoughtOf = (msg) => ((msg && msg.content) || []).some((b) => b && (b.type
  */
 export async function testProvider({ id, owner, draft, model: modelId } = {}) {
   const provider = draft || getProvider(id, owner);
-  if (!provider) throw Object.assign(new Error('没有这个模型服务'), { status: 404 });
+  if (!provider) throw Object.assign(new Error('未找到该模型服务'), { status: 404 });
   const chat = provider.models.filter((m) => m.kind !== 'other');
   const model = provider.models.find((m) => m.id === (modelId || provider.defaultModel)) || chat[0] || provider.models[0];
-  if (!model) throw Object.assign(new Error('先添加至少一个模型'), { status: 400 });
+  if (!model) throw Object.assign(new Error('请先添加至少一个模型'), { status: 400 });
   const key = keyOf(provider);
   const pid = provider.id || '';
   const t0 = Date.now();
@@ -773,18 +773,18 @@ export async function probeModel(draft, model) {
   if (text.ok) {
     out.kind = 'chat';
     out.thinksByDefault = thoughtOf(text.msg);
-    say(out.thinksByDefault ? '不发思考参数也会思考' : '不发思考参数时不思考');
+    say(out.thinksByDefault ? '未传思考参数时默认思考' : '未传思考参数时不思考');
   } else {
     const v = vendorText(text.text).msg;
-    if (looksNotChat(text.status, text.text)) { out.kind = 'other'; say('普通对话被拒：' + v.slice(0, 120)); }
+    if (looksNotChat(text.status, text.text)) { out.kind = 'other'; say('普通对话请求被拒绝：' + v.slice(0, 120)); }
     else { out.error = upstreamError(draft, text.url || '', text.status, text.text)?.message || `HTTP ${text.status}：${v.slice(0, 200)}`; return out; }
   }
   // 输出上限：报错里读出范围（不扣费）；没报错说明上限 ≥ 请求值，读不出
   if (!limit.ok) { const n = parseLimit(limit.text); if (n) { out.maxOutput = n; say(`输出上限 ${n}`); } }
-  else say('输出上限没读出来（端点没校验）');
+  else say('无法读取输出上限（端点未校验）');
   // 视觉
-  if (vision.ok) { const r = replyOf(vision.msg); out.vision = /红|red/i.test(r); say(out.vision ? '能看图' : `看图答错了（${r.slice(0, 20)}）`); }
-  else if (vision.status === 400) { out.vision = false; say('不收图片'); }
+  if (vision.ok) { const r = replyOf(vision.msg); out.vision = /红|red/i.test(r); say(out.vision ? '支持图片输入' : `图片识别错误（${r.slice(0, 20)}）`); }
+  else if (vision.status === 400) { out.vision = false; say('不支持图片输入'); }
   if (out.kind === 'other') return out;
   // 档位：逐个试，400 = 端点不认这一档的值
   const tiers = (m.efforts || []).filter((t) => t.value !== null && t.value !== undefined).slice(0, 8);

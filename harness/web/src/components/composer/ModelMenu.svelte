@@ -100,7 +100,7 @@
   // 本机模型（插件标了 local）：此刻的状态——已在显卡上写「已加载」，没加载写「用时加载」（选了以后第一条消息要等它加载）；不知道就不写
   function localState(m: any): string {
     if (!m.local || typeof m.loaded !== "boolean") return "";
-    return m.loaded ? t("已加载") : t("用时加载");
+    return m.loaded ? t("已加载") : t("按需加载");
   }
   function capsLine(m: any): string | undefined {
     const st = localState(m);
@@ -109,7 +109,7 @@
     const parts: string[] = [];
     if (m.ctx) parts.push(fmtTokens(m.ctx));
     if (m.image) parts.push(t("视觉"));
-    if (m.alwaysThinks || (Array.isArray(m.efforts) && m.efforts.some((e: string) => e !== "off"))) parts.push(t("会思考"));
+    if (m.alwaysThinks || (Array.isArray(m.efforts) && m.efforts.some((e: string) => e !== "off"))) parts.push(t("思考"));
     if (st) parts.push(st);
     return parts.length ? parts.join(" · ") : undefined;
   }
@@ -320,7 +320,7 @@
           {/if}
         {:else}
           <div class="hd vhd">
-            <button type="button" class="back" onclick={() => go("models")} aria-label={t("回到型号")} title={t("回到型号")}>
+            <button type="button" class="back" onclick={() => go("models")} aria-label={t("返回模型列表")} title={t("返回模型列表")}>
               <Icon name="chevronL" size={16} stroke={2} />
             </button>
             <span class="hd-t2">{t("模型服务")}</span>
@@ -357,7 +357,7 @@
               </button>
             {/if}
           </div>
-          <p class="vnote">{vendorSwitchNote(pane.chat)}</p>
+          {#if vendorSwitchNote(pane.chat)}<p class="vnote">{vendorSwitchNote(pane.chat)}</p>{/if}
           {#if hubLink}
             <button type="button" class="hublink" onclick={openHub}>{t("在模型中心管理全部模型服务")}</button>
           {/if}

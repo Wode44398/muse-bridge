@@ -88,7 +88,7 @@
   };
   function subOf(p, d) {
     const at = grantedAt(p, d);
-    if (!at) return t('没有允许');
+    if (!at) return t('未允许');
     return at > 1 ? t('{when}允许', { when: relTime(at) }) : t('已允许');
   }
   const fullTime = (p, d) => {
@@ -103,7 +103,7 @@
     if (busy) return;
     if (d.id === 'page.files') {
       const ok = await uiConfirm(t('撤销「{name}」的文件权限？', { name: p.name }), {
-        detail: t('已经交给页面的文件随之失效：页面里开着的文件读写不了，要再用得重新经你同意。'),
+        detail: t('已提供给页面的文件将随之失效：页面中已打开的文件将无法读写，再次使用需重新授权。'),
         okLabel: tc('权限', '撤销'), danger: true,
       });
       if (!ok) return;
@@ -116,20 +116,20 @@
       if (cur) { const g = { ...cur.granted }; delete g[d.id]; cur.granted = g; }
       load();
     } catch (e) {
-      showToast(t('没能撤销：{msg}', { msg: errText(e) }), 'err');
+      showToast(t('撤销失败：{msg}', { msg: errText(e) }), 'err');
     } finally {
       busy = '';
     }
   }
 
-  const EMPTY = t('没有要过页面权限的插件');
+  const EMPTY = t('暂无请求过页面权限的插件');
 </script>
 
 {#if variant === 'desktop'}
   {#if list === null}
     <DGroup label={t('页面权限')}>
       {#if err}
-        <DRow title={t('没能读到页面权限')} sub={err}>
+        <DRow title={t('无法读取页面权限')} sub={err}>
           {#snippet trailing()}<DButton size="sm" onclick={load}>{t('重试')}</DButton>{/snippet}
         </DRow>
       {:else}
@@ -161,7 +161,7 @@
     {#if list === null}
       <div class="ig">
         {#if err}
-          <div class="r"><span class="r-main"><span class="r-tx"><span class="r-nm">{t('没能读到页面权限')}</span><span class="r-sub">{err}</span></span></span></div>
+          <div class="r"><span class="r-main"><span class="r-tx"><span class="r-nm">{t('无法读取页面权限')}</span><span class="r-sub">{err}</span></span></span></div>
           <button class="r" type="button" onclick={load}><span class="r-main center"><span class="r-tx accent">{t('重试')}</span></span></button>
         {:else}
           <div class="r"><span class="r-main"><span class="r-tx r-sub">{t('加载中…')}</span></span></div>

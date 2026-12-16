@@ -32,7 +32,7 @@ export function createDocAttach(P) {
       if (!r.ok) throw new Error(r.error);
       finalName = r.name || finalName;
     } else {
-      if (nativeLocLocalOnly(st.nativeLocation)) throw new Error(t('这个位置暂不支持插入附件'));
+      if (nativeLocLocalOnly(st.nativeLocation)) throw new Error(t('此位置暂不支持插入附件'));
       folder = P.joinRel(dir, ATTACH_DIR);
       const id = 'up' + Math.random().toString(36).slice(2, 12), CHUNK = 1024 * 1024;
       const ws = st.ws ? '&ws=' + encodeURIComponent(st.ws) : '';

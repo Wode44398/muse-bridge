@@ -100,7 +100,7 @@
         <!-- 待回答（提问 / 审批卡）压过「在跑」：等人的那一轮本来就还在跑，不压过去这个点永远亮不出来（官方 Needs your input） -->
         <!-- 共用项目块里状态挪到行尾（行首那一格留给「谁开的」小方块），在跑的画官方星芒 -->
         {#if (s.thinking || s.pending) && !deco}<span class="d-dot {s.pending ? 'ask' : 'work'}"></span>{/if}
-        {#if by && by !== 'claude'}<span class="d-by" title={t('{agent} 开的会话', { agent: agentName(by) || collabAgentName(by) })}><AgentTile agent={by} size={15} /></span>{/if}
+        {#if by && by !== 'claude'}<span class="d-by" title={t('由 {agent} 发起的会话', { agent: agentName(by) || collabAgentName(by) })}><AgentTile agent={by} size={15} /></span>{/if}
         <!-- 项目对话：标题前一枚项目字形（协调者带两条讨论串）；讨论串在等你时行尾一个红点 -->
         {#if s.shape === 'project'}<svg class="d-pj" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-label={t('项目对话')}><circle cx="8" cy="3.9" r="1.85"/><circle cx="3.9" cy="12.1" r="1.85"/><circle cx="12.1" cy="12.1" r="1.85"/><path d="M7 5.5 4.9 10.4M9 5.5l2.1 4.9"/></svg>
         {:else if typeof s.shape === 'string' && s.shape.startsWith('mode:')}
@@ -108,19 +108,19 @@
           {@const rm = runModeInfo(s.shape)}
           <svg class="d-pj" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-label={isEn() && rm.labelEn ? rm.labelEn : rm.label}><path d={rm.icon || 'M4.5 2.5h4.8l2.7 2.7v8.3H4.5zM9.3 2.5v2.7H12'} /></svg>
         {/if}
-        <span class="d-title" use:marquee><span class="d-scroll">{tr(titleFor(s.id, s.title)) || t('（无标题）')}</span></span>
+        <span class="d-title" use:marquee><span class="d-scroll">{tr(titleFor(s.id, s.title)) || t('无标题')}</span></span>
         {#if s.app}
           {@const appTag = appTagOf(s)}
-          {#if appTag}<span class="d-apptag" title={t('由插件应用「{app}」开的对话', { app: appTag })}>{appTag}</span>{/if}
+          {#if appTag}<span class="d-apptag" title={t('由插件应用「{app}」发起的对话', { app: appTag })}>{appTag}</span>{/if}
         {/if}
         {#if pc.projectWaiting.has(s.id)}<span class="d-pwait" title={t('有讨论串待处理')} aria-label={t('有讨论串待处理')}></span>{/if}
         <!-- 临时对话快到清理时：行尾一枚「剩 n 天」——话写全，别让人读成「n 天前」（触屏没有悬停提示；悬停时让位给 ⋮） -->
         {#if isQuickSession(s)}
           {@const qd = quickWarnDays(s.projectId)}
-          {#if qd != null}<span class="d-exp" title={t('{n} 天后清理', { n: qd })}>{qd ? t('剩 {n} 天', { n: qd }) : t('今天清理')}</span>{/if}
+          {#if qd != null}<span class="d-exp" title={t('{n} 天后清理', { n: qd })}>{qd ? t('剩余 {n} 天', { n: qd }) : t('今日清理')}</span>{/if}
         {/if}
         {#if deco && s.pending}<span class="d-dot ask d-end"></span>
-        {:else if deco && s.thinking}<span class="d-spark" aria-label={t('正在工作')}><ClaudeSpark size={15} think /></span>{/if}
+        {:else if deco && s.thinking}<span class="d-spark" aria-label={t('正在处理')}><ClaudeSpark size={15} think /></span>{/if}
       </button>
       <!-- 属于别处的工作组（别的协作空间派到这里来的成员）：行尾一枚组环 + 组所在的工作空间，点开看整组（维护者 12-10） -->
       <AwayTag agent="claude" sessionId={s.id} {dark} onopen={openFromBlock} />
@@ -141,7 +141,7 @@
        行首那一家的连接器方块，在跑时缩进带里一个点（主页通览同一份在跑表）；点了进那一家分页的那条会话。没有 ⋮、不能拖 -->
   {#snippet peerRow(k, indent)}
     {@const name = collabAgentName(k.agent)}
-    {@const title = tr(k.title) || k.name || t('（无标题）')}
+    {@const title = tr(k.title) || k.name || t('无标题')}
     {@const busy = hub.runs.some((r) => r && r.agent === k.agent && r.sessionId === k.id)}
     <div class="d-row d-peer child" class:indent>
       <button class="d-recent" title={name + ' · ' + title} aria-label={name + ' · ' + title} disabled={IS_CSNAP} onclick={() => { closeDrawer(); openAgentSession({ agent: k.agent, sessionId: k.id }); }}>
@@ -170,7 +170,7 @@
     <div class="d-row" class:cur={p.key === pendingNew.mine && !session.id} class:indent>
       <button class="d-recent" onclick={closeDrawer}>
         <span class="d-dot work"></span>
-        <span class="d-title" use:fadeOverflow><span class="d-scroll">{p.title || t('（无标题）')}</span></span>
+        <span class="d-title" use:fadeOverflow><span class="d-scroll">{p.title || t('无标题')}</span></span>
       </button>
     </div>
   {/snippet}
@@ -181,7 +181,7 @@
     <div class="d-row arch" class:cur={s.id === pc.curId} class:menu-on={pc.menuFor?.kind === 'archived' && pc.menuFor.id === s.id} oncontextmenu={(e) => rowCtx(e, 'archived', s.id)}>
       <button class="d-recent" data-stage="sidebar.row" data-stage-key={s.id} onclick={() => openArchived(s)}>
         <span class="d-two">
-          <span class="d-title" use:fadeOverflow>{tr(titleFor(s.id, s.title)) || t('（无标题）')}</span>
+          <span class="d-title" use:fadeOverflow>{tr(titleFor(s.id, s.title)) || t('无标题')}</span>
           <span class="d-sub">{#if projName(s.projectId)}{projName(s.projectId)}{' · '}{/if}{relTime(s.archivedAt || s.mtime)}</span>
         </span>
       </button>
@@ -297,7 +297,7 @@
     </div>
     <div class="d-list">
       {#each arch.rows as s (s.id)}{@render archRow(s)}{/each}
-      {#if !arch.rows.length}<div class="d-empty">{arch.loading ? t('加载中…') : t('还没有归档的会话。')}</div>{/if}
+      {#if !arch.rows.length}<div class="d-empty">{arch.loading ? t('加载中…') : t('暂无已归档的会话')}</div>{/if}
       {#if arch.more}
         <button class="d-pager flat" disabled={arch.loading} onclick={() => loadArchived(true)}>{arch.loading ? t('加载中…') : t('显示更多')}</button>
       {/if}
@@ -326,8 +326,8 @@
         {@const od = quickWarnDays(o.id)}
         <div class="d-row" class:cur={pc.quickBlank && session.projectId === o.id}>
           <button class="d-recent" onclick={() => openOrphan(o.id)}>
-            <span class="d-title" use:fadeOverflow>{t('{n} 个文件，还没有对话', { n: o.items || 0 })}</span>
-            {#if od != null}<span class="d-exp" title={t('{n} 天后清理', { n: od })}>{od ? t('剩 {n} 天', { n: od }) : t('今天清理')}</span>{/if}
+            <span class="d-title" use:fadeOverflow>{t('{n} 个文件，暂无对话', { n: o.items || 0 })}</span>
+            {#if od != null}<span class="d-exp" title={t('{n} 天后清理', { n: od })}>{od ? t('剩余 {n} 天', { n: od }) : t('今日清理')}</span>{/if}
           </button>
         </div>
       {/each}
@@ -382,7 +382,7 @@
         {@const mq = menuSession()}
         {#if isQuickSession(mq)}
           <!-- 临时对话：收藏 / 归档对它没意义（不进收藏区、不归档），换成「存为工作空间」；快到清理时多一项「继续保留」 -->
-          <button role="menuitem" disabled={pc.quickBusy} onclick={() => saveQuick(mq.projectId, mq)}><span class="ic mi">&#xe0c9;</span>{t('存为工作空间')}</button>
+          <button role="menuitem" disabled={pc.quickBusy} onclick={() => saveQuick(mq.projectId, mq)}><span class="ic mi">&#xe0c9;</span>{t('保存为工作空间')}</button>
           {#if quickWarnDays(mq.projectId) != null}
             <button role="menuitem" disabled={pc.quickBusy} onclick={() => keepQuick(mq.projectId)}><span class="ic mi">&#xe03b;</span>{t('继续保留')}</button>
           {/if}
@@ -393,7 +393,7 @@
         {#if !isQuickSession(mq)}
           <!-- 归档（官方 remove 组）：在工作 / 在等回答的会话不能归档（官方同款） -->
           {@const ms = menuSession()}
-          <button role="menuitem" disabled={!!(ms && (ms.thinking || ms.pending))} title={ms && (ms.thinking || ms.pending) ? t('正在工作的会话不能归档') : undefined}
+          <button role="menuitem" disabled={!!(ms && (ms.thinking || ms.pending))} title={ms && (ms.thinking || ms.pending) ? t('无法归档运行中的会话') : undefined}
             onclick={() => doArchive(ms)}><span class="ic mi">&#xe008;</span>{t('归档')}</button>
         {/if}
         {#if !IS_CSNAP && pluginUi.sessionActions.length}

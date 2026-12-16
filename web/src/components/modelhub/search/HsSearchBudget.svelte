@@ -31,7 +31,7 @@
       showToast(t('已保存'));
       onClose?.();
     } catch (e) {
-      err = e?.message || t('没保存上');
+      err = e?.message || t('保存失败');
     } finally {
       saving = false;
     }
@@ -44,37 +44,37 @@
   <div class="sb-card">
     <div class="sb-row">
       <div class="sb-head">
-        <span class="sb-lbl">{t('单次最多返回条数')}</span>
+        <span class="sb-lbl">{t('单次返回结果上限')}</span>
         <span class="sb-val">{t('{n} 条', { n: maxResults })}</span>
       </div>
       {#if narrow}
-        <Slider value={resFrac} steps={13} label={t('单次最多返回条数')} oninput={setResFrac} onchange={setResFrac} />
+        <Slider value={resFrac} steps={13} label={t('单次返回结果上限')} oninput={setResFrac} onchange={setResFrac} />
       {:else}
-        <input class="sb-range" type="range" min="3" max="15" step="1" bind:value={maxResults} aria-label={t('单次最多返回条数')} />
+        <input class="sb-range" type="range" min="3" max="15" step="1" bind:value={maxResults} aria-label={t('单次返回结果上限')} />
       {/if}
     </div>
 
     <div class="sb-row">
       <div class="sb-head">
-        <span class="sb-lbl">{t('单条摘要截断字符')}</span>
+        <span class="sb-lbl">{t('单条摘要字数上限')}</span>
         <span class="sb-val">{t('{n} 字', { n: maxChars })}</span>
       </div>
       {#if narrow}
-        <Slider value={charFrac} steps={11} label={t('单条摘要截断字符')} oninput={setCharFrac} onchange={setCharFrac} />
+        <Slider value={charFrac} steps={11} label={t('单条摘要字数上限')} oninput={setCharFrac} onchange={setCharFrac} />
       {:else}
-        <input class="sb-range" type="range" min="200" max="1200" step="100" bind:value={maxChars} aria-label={t('单条摘要截断字符')} />
+        <input class="sb-range" type="range" min="200" max="1200" step="100" bind:value={maxChars} aria-label={t('单条摘要字数上限')} />
       {/if}
     </div>
 
     <div class="sb-row">
       <div class="sb-head">
-        <span class="sb-lbl">{t('整次搜索总超时')}</span>
+        <span class="sb-lbl">{t('搜索总超时')}</span>
         <span class="sb-val">{t('{s} 秒', { s: timeoutSec })}</span>
       </div>
       {#if narrow}
-        <Slider value={timeFrac} steps={12} label={t('整次搜索总超时')} oninput={setTimeFrac} onchange={setTimeFrac} />
+        <Slider value={timeFrac} steps={12} label={t('搜索总超时')} oninput={setTimeFrac} onchange={setTimeFrac} />
       {:else}
-        <input class="sb-range" type="range" min="5" max="60" step="5" bind:value={timeoutSec} aria-label={t('整次搜索总超时')} />
+        <input class="sb-range" type="range" min="5" max="60" step="5" bind:value={timeoutSec} aria-label={t('搜索总超时')} />
       {/if}
     </div>
   </div>

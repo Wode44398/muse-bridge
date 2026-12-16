@@ -253,7 +253,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
   }
   function getService(name) {
     const s = services.get(name);
-    if (!s) throw new Error('没有服务「' + name + '」（提供它的插件没启用？）');
+    if (!s) throw new Error('未找到服务「' + name + '」（提供该服务的插件可能未启用）');
     return s.value;
   }
   function slot(name) {
@@ -489,8 +489,8 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
     setEnabled(id, on) {
       return serial(async () => {
         const rec = records.get(id);
-        if (!rec) throw new Error('没有插件「' + id + '」');
-        if (rec.locked && !on) throw new Error('「' + rec.name + '」是核心功能，不能关');
+        if (!rec) throw new Error('未找到插件「' + id + '」');
+        if (rec.locked && !on) throw new Error('「' + rec.name + '」是核心功能，无法关闭');
         writeState((s) => { s.plugins[id] = { ...(s.plugins[id] || {}), enabled: !!on }; });
         await reconcile();
         return summary(rec);
@@ -501,7 +501,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
     setConfig(id, next) {
       return serial(async () => {
         const rec = records.get(id);
-        if (!rec) throw new Error('没有插件「' + id + '」');
+        if (!rec) throw new Error('未找到插件「' + id + '」');
         if (!rec.def && !rec.schemaFromManifest) {
           try { rec.def = normalizeDef(await rec.load(rec.rev)); if (rec.def.config) rec.schema = normalizeSchema(rec.def.config); }
           catch (e) { throw new Error('插件加载失败，改不了配置：' + (e?.message || e)); }
@@ -521,7 +521,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
     reload(id, newLoad) {
       return serial(async () => {
         const rec = records.get(id);
-        if (!rec) throw new Error('没有插件「' + id + '」');
+        if (!rec) throw new Error('未找到插件「' + id + '」');
         if (rec.restart) throw new Error('「' + rec.name + '」要重启服务才能重新加载');
         if (typeof newLoad === 'function') rec.load = newLoad;
         rec.rev += 1;

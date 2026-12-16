@@ -92,7 +92,7 @@ export function hintSource(ctx, agent) {
  */
 export function setHints(ctx, patch = {}) {
   const file = fileOf(ctx);
-  if (!file) throw fail(403, '这个身份没有数据目录');
+  if (!file) throw fail(403, '此身份没有数据目录');
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw fail(400, 'hints 要是对象：{ <agent id>: 一句话 | null }');
   const next = { ...readFile(file) };
   let changed = false;

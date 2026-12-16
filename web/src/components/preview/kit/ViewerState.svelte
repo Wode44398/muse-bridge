@@ -34,7 +34,7 @@
   data-tone={tone || null} role={kind === 'loading' ? 'status' : 'alert'} aria-live="polite">
   {#if kind === 'loading'}
     {#if late}
-      <span class="vw-spin" style:--s="{size}px" aria-label={t('加载中')}></span>
+      <span class="vw-spin" style:--s="{size}px" aria-label={t('正在加载…')}></span>
       {#if label}<p class="vw-state-d">{label}</p>{/if}
     {/if}
   {:else}

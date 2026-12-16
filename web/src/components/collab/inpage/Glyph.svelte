@@ -3,7 +3,7 @@
   //   活动类型：shell 运行命令 / edit 编辑 / read 读取 / search 检索 / view 查看媒体 / plan 规划 / wait 等待
   //            ——这七种的路径与 ../Row.svelte 里行的第二行画的是同一组（inpage.render.test.js 核对两处逐字一致）
   //   往来方向：out 派出 / in 转来 / back 回报
-  //   另有：link 协作（两个相连的节点）、check 对勾、chev 向右的箭头、folder 文件夹（工作空间：外派成员住在哪 / 组在哪）
+  //   另有：team 协作（一前一后两个人，照 Anthropicons U+E106 的比例画进 14 格；12-15 换掉原来像哑铃的「两点一线」）、check 对勾、chev 向右的箭头、folder 文件夹（工作空间：外派成员住在哪 / 组在哪）
   // 认不出的 k 画成空的（占位不变）。只画，不带读屏文字（aria-hidden），说明由外层给。
   let { k = '', size = 14 } = $props();
 </script>
@@ -19,7 +19,7 @@
   {:else if k === 'out'}<circle class="f" cx="3.6" cy="10.4" r="1.5" /><path d="M6 8 11 3M7.4 3H11v3.6" />
   {:else if k === 'in'}<circle class="f" cx="3.6" cy="10.4" r="1.5" /><path d="M11 3 6.4 7.6M6.4 4.4v3.2h3.2" />
   {:else if k === 'back'}<path d="M11.2 3.2v3.3a2.4 2.4 0 0 1-2.4 2.4H3.4M5.9 6.3 3.3 8.9l2.6 2.6" />
-  {:else if k === 'link'}<circle cx="3.9" cy="7" r="1.9" /><circle cx="10.1" cy="7" r="1.9" /><path d="M5.8 7h2.4" />
+  {:else if k === 'team'}<circle cx="3.9" cy="6" r="1.45" /><circle cx="9.3" cy="4.5" r="1.9" /><path d="M1.6 11.7v-.3a2 2 0 0 1 2-2h1.3M6.4 11.7v-.9a2.4 2.4 0 0 1 2.4-2.4h1a2.4 2.4 0 0 1 2.4 2.4v.9" />
   {:else if k === 'check'}<path d="M3 7.5 5.8 10.2 11 4.2" />
   {:else if k === 'chev'}<path d="M5.2 3.6 8.6 7 5.2 10.4" />
   {:else if k === 'folder'}<path d="M2.2 4.1c0-.6.4-1 1-1h2.4l1.1 1.2h4.1c.6 0 1 .4 1 1v4.6c0 .6-.4 1-1 1H3.2c-.6 0-1-.4-1-1Z" />

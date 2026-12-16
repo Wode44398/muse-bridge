@@ -126,7 +126,7 @@ const DISMISS_DESC_ON_REQUEST = `Withdraw a session card left from earlier (its 
 const STOP_DESC ='Stop one of your threads mid-turn — it went off track, or the user asked to stop it. What it already changed stays in its worktree; send_message it later to continue. "to" = the thread\'s id or name from list_sessions.';
 const RESOLVE_DESC = 'Mark one of your threads resolved (its work is done and needs no follow-up), or reopen it with resolved:false. Resolved threads move to the Resolved group of the project overview. "to" = the thread\'s id or name from list_sessions.';
 const PR_STATUS_DESC = 'Read the pull request bound to one of your threads: number, url, state, branches, CI check counts and failing check names, review decision, mergeability. Served from bridge\'s cache — call it when you need the status; don\'t poll. "to" = the thread\'s id or name from list_sessions.';
-const PR_STATE_TXT = { open: '开着', draft: '草稿', queued: '排队合并', merged: '已合并', closed: '已关闭' };
+const PR_STATE_TXT = { open: '已打开', draft: '草稿', queued: '排队合并', merged: '已合并', closed: '已关闭' };
 
 // —— 提示词（appendText 里那一段，三档各一版）——
 // 11-26 系统提示精简：三档的细则（initiation 各值怎么用、名额、卡片）都在 start_session 的工具说明里（它不延迟加载，每轮都在），
@@ -281,8 +281,8 @@ export function collabAskHit(ctx, name, input, opts = {}) {
 // 卡上的问句与选项说明只给用户看（卡片帧、在跑表的 need.text、通知横幅），措辞中性、不用口头话（同 dimensio 的 harness/server/tools/ask-first.ts）；
 // 选项名「允许」「不允许」是判定依据，别改。
 export const ASK_SEND_PREFIX = '发送内容：';
-export const ASK_START_PREFIX = '交代内容：';
-export const ASK_SKIP = '跳过这一步';
+export const ASK_START_PREFIX = '任务说明：';
+export const ASK_SKIP = '跳过此步骤';
 function confirmCollab(ctx, gen, name, toolUseId, question, detail) {
   return confirmInSession(ctx, gen, { question, detail, toolUseId, toolName: name });
 }
@@ -313,7 +313,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
     if (await confirmCollab(ctx, gen, name, toolUseId, question, shown)) return null;
     return out(refused, true);
   }
-  const startQuestion = (a) => `Claude 请求新开${isForeign(a.agent) ? ` ${labelOf(a.agent)} ` : ''}会话「${a.title}」，是否允许？`;
+  const startQuestion = (a) => `Claude 请求新建${isForeign(a.agent) ? ` ${labelOf(a.agent)} ` : ''}会话「${a.title}」，是否允许？`;
   const ASK_START_NO = '没有开：这个文件夹的协作空间开着「先问我」，用户没有同意（或没人回答）。在回复里用一句话说明想开什么、为什么，等用户决定。';
   const modes = runModesFor(ctx);       // 插件登记的运行模式：有可选的才多一个 mode 参数
   // mode 参数 → 形态（'mode:<插件>/<模式>'）：认模式 id（「blank」）、完整形态或菜单名；认不出 / 撞名 → { err }
@@ -508,7 +508,7 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
       useWorktree: typeof a.use_worktree === 'boolean' ? a.use_worktree : null, model: a.model, effort: a.effort, name: a.name, project: projOf(a), ...extrasOf(a),
     });
     // 官方 zh 文案（通知 / 待答提示用；卡片本身由前端按 offer 帧画）
-    const question = `为“${a.title}”新建会话，还是就在这里处理？`;
+    const question = `为「${a.title}」新建会话，还是在当前会话中处理？`;
     genEmit(gen, { type: 'offer', qid, taskId: p.id, title: p.title, toolUseId, sessionId: sid, asked, at: Date.now() });
     // 待回答台账一个会话可挂多条（questions.mjs SessionPending）：带 qid / kind / ownerKey，只给本人看、只删自己这条
     sessionQuestions.set(sid, { qid, kind: 'offer', ownerKey: ctx.key, questions: [{ header: '新会话', question }], ts: Date.now() });

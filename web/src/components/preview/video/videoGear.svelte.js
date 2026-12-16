@@ -18,8 +18,8 @@ export function createVideoGear(P) {
       { id: 'rate', label: t('播放速度'), icon: 'speed', detail: P.rateLabel(P.baseRate), submenu: { title: t('播放速度'), items: rateItems } },
       P.item.streamUrl && { id: 'quality', label: t('画质'), icon: 'quality', detail: P.qualityNow === 'smooth' ? t('流畅') : t('原画'),
         submenu: { title: t('画质'), items: () => [
-          { label: t('原画'), note: t('完整分辨率与码率'), checked: P.qualityNow === 'orig', onSelect: () => P.setQuality('orig') },
-          { label: t('流畅'), note: t('转码 ≤1080p · 更抗弱网省流量'), checked: P.qualityNow === 'smooth', onSelect: () => P.setQuality('smooth') },
+          { label: t('原画'), checked: P.qualityNow === 'orig', onSelect: () => P.setQuality('orig') },
+          { label: t('流畅'), checked: P.qualityNow === 'smooth', onSelect: () => P.setQuality('smooth') },
         ] } },
       P.subTracks.length > 0 && { id: 'subs', label: t('字幕'), icon: 'subtitles', detail: P.subIdx >= 0 ? P.subName(P.subIdx) : t('关'),
         submenu: { title: t('字幕'), items: () => [

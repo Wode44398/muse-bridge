@@ -17,7 +17,7 @@ function shape(st) {
     latest: st.latest || null,
     newer: !!st.newer,
     checkedAt,
-    checkError: st.feed && st.feed.ok === false ? String(st.feed.error || '查不到最新版本') : null,
+    checkError: st.feed && st.feed.ok === false ? String(st.feed.error || '无法获取最新版本') : null,
     source: 'server',
     update: st.oneClick ? { can: true, restart: true } : { can: false, how: st.how || '' },
     job,

@@ -108,11 +108,11 @@ export function openModelHub(start = null, opts = null) {
 const msg = (e) => (e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e);
 // 网络层抛出来的原始错误（断网、跨域、超时）没有 status，消息是浏览器的英文——换成人话
 function human(e) {
-  if (e && !e.status && !e.body && (e.name === 'TypeError' || e.name === 'AbortError')) return t('连不上服务器');
+  if (e && !e.status && !e.body && (e.name === 'TypeError' || e.name === 'AbortError')) return t('无法连接服务器');
   // 403 而服务端没给原因（反代拦下的、老服务端）：别把「Forbidden」原样亮给用户
   if (e && e.status === 403 && !(e.body && e.body.error)) return t('没有权限');
   // 网关（隧道 / 反代）替服务器答的 5xx 是一整页 HTML，截 200 字亮出来只会是一串标签
-  if (e && typeof e.body === 'string' && /^\s*</.test(e.body)) return t('服务器没有正常响应（HTTP {s}）', { s: e.status });
+  if (e && typeof e.body === 'string' && /^\s*</.test(e.body)) return t('服务器响应异常（HTTP {s}）', { s: e.status });
   return msg(e);
 }
 
@@ -228,12 +228,12 @@ export function hubSummaryText() {
 /** 线路现在的状态文字：'' = 正常。 */
 export function lineNote(l, now = Date.now()) {
   if (!l.enabled) return t('已停用');
-  if (!l.hasKey) return t('缺 Key');
+  if (!l.hasKey) return t('缺少 Key');
   const st = l.state || {};
   if (st.coolUntil > now) {
     const m = Math.max(1, Math.round((st.coolUntil - now) / 60000));
     // coolWhy 是服务端写的中文短语（Key 无效 / 限额 / 连不上…），属于运行时文案：走 tr()，静态检查不收它
-    return t('{why}，约 {m} 分钟后再试', { why: st.coolWhy ? tr(st.coolWhy) : t('冷却中'), m });
+    return t('{why}，约 {m} 分钟后重试', { why: st.coolWhy ? tr(st.coolWhy) : t('冷却中'), m });
   }
   return '';
 }

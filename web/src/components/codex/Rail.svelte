@@ -76,7 +76,7 @@
 
 <nav class="cx-rail" bind:this={navEl} aria-label={t('Codex 导航')}>
   <span class="rl-sel" bind:this={selEl}></span>
-  <button class="rl-btn rl-home" bind:this={homeEl} title={t('回到 bridge 主页')} aria-label={t('回到 bridge 主页')} onclick={goHome} onpointerenter={bmarkHover}>
+  <button class="rl-btn rl-home" bind:this={homeEl} title={t('返回 Bridge 主页')} aria-label={t('返回 Bridge 主页')} onclick={goHome} onpointerenter={bmarkHover}>
     <svg class="bmark" viewBox="18 18 72 72" fill="none" stroke="currentColor" aria-hidden="true"><path class="arch" d="M35 55A19 19 0 0 1 73 55" stroke-width="7.4"/><path class="line" d="M23 55H85" stroke-width="3.4" stroke-linecap="round"/><path class="refl" d="M72.65 58.63A19 19 0 0 1 35.35 58.63" stroke-width="3.6" stroke-linecap="round" stroke-opacity=".42"/></svg>
   </button>
   <span class="rl-sep"></span>

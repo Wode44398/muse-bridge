@@ -66,7 +66,7 @@ export function options(key) {
       return {
         value: v, label: t(s.optionLabels[i]), desc: s.optionDescs && s.optionDescs[i] ? t(s.optionDescs[i]) : '',
         disabled: off,
-        note: off && (v === 'bypassPermissions' || v === 'auto') ? t('先在「安全」里允许') : '',
+        note: off && (v === 'bypassPermissions' || v === 'auto') ? t('请先在「安全」中允许') : '',
       };
     });
   }
@@ -94,8 +94,8 @@ export function valueLabel(key) {
 export function errText(err = cs.err) {
   if (!err) return '';
   const s = String(err);
-  if (/^(admin only|not available|forbidden)/i.test(s) || /HTTP 403/.test(s)) return t('这一项你改不了');
-  if (/Failed to fetch|NetworkError|HTTP 50\d/i.test(s)) return t('设置没保存上，检查连接后再试');
-  if (/^(unknown setting|expected |not an allowed|bad |mode not available)/i.test(s)) return t('这个版本的服务端还不认这一项，先更新服务端');
-  return tr(s) || t('设置没保存上，请重试');
+  if (/^(admin only|not available|forbidden)/i.test(s) || /HTTP 403/.test(s)) return t('你无权修改此设置');
+  if (/Failed to fetch|NetworkError|HTTP 50\d/i.test(s)) return t('设置保存失败，请检查网络连接后重试');
+  if (/^(unknown setting|expected |not an allowed|bad |mode not available)/i.test(s)) return t('当前服务端版本不支持此设置，请先更新服务端');
+  return tr(s) || t('设置保存失败，请重试');
 }

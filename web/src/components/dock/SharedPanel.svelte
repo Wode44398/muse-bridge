@@ -24,7 +24,7 @@
 {#if isPluginView(view)}
   <!-- 插件的工作区卡片（ctx.ui.workbench）：各分页同一张卡；不包 {#key ws}，换工作目录只把新上下文推给页面 -->
   {@const w = workbenchByKey(view)}
-  {#if w}<PluginWorkbench {w} {host} />{:else}<div class="wb-wait">{t('这个插件页面不在了（插件被关掉或卸载了）')}</div>{/if}
+  {#if w}<PluginWorkbench {w} {host} />{:else}<div class="wb-wait">{t('此插件页面已不可用，插件可能已停用或卸载。')}</div>{/if}
 {:else if view === 'memory'}
   <!-- 记忆按工作目录找记忆库，不用等 meta；没有自己记忆库的宿主（Antigravity、Codex）传自己的 id，卡里只看共用记忆 -->
   {#key st.ws}<MemoryPanel ws={st.ws} agent={host.memoryAgent || host.id} {theme} worktree={!!st.meta?.worktree} />{/key}
@@ -39,11 +39,11 @@
       </div>
     {/key}
   {:else if st.meta?.gone}
-    <div class="wb-wait">{t('该工作空间的文件夹已不存在（可能被移动或删除）')}</div>
+    <div class="wb-wait">{t('该工作空间的文件夹已不存在，可能已被移动或删除。')}</div>
   {:else if st.meta && (st.meta.rel == null || st.meta.shell === false)}
-    <div class="wb-wait">{t('该工作空间在云端文件区之外，无法在侧栏打开工作空间页')}</div>
+    <div class="wb-wait">{t('该工作空间位于云端文件区之外，无法在侧栏中打开。')}</div>
   {:else}
-    <div class="wb-wait">{t('工作空间加载中…')}</div>
+    <div class="wb-wait">{t('正在加载工作空间…')}</div>
   {/if}
 {:else}
   {#key st.ws}

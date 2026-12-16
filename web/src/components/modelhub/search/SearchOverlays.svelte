@@ -71,7 +71,7 @@
     if (sheet.type === 'search-add') return addTitle || t('添加搜索源');
     if (sheet.type === 'search-agent') return t('{name} 搜索接管', { name: AGENT_TITLE[sheet.agent] || sheet.agent });
     if (sheet.type === 'search-budget') return t('单次返回与超时预算');
-    if (sheet.type === 'search-sim') return t('试搜与路由测试');
+    if (sheet.type === 'search-sim') return t('搜索与路由测试');
     return '';
   });
 

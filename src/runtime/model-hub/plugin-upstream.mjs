@@ -50,8 +50,8 @@ export async function handlePluginUpstream({ service, proto, rest, search, metho
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    if (timedOut) throw Object.assign(new Error(`「${service.name || service.id}」等了 ${sec} 秒没有响应`), { status: 504 });
-    throw Object.assign(new Error(`「${service.name || service.id}」连不上：${String(e?.cause?.code || e?.cause?.message || e?.message || e).slice(0, 160)}`), { status: 502 });
+    if (timedOut) throw Object.assign(new Error(`「${service.name || service.id}」在 ${sec} 秒内无响应`), { status: 504 });
+    throw Object.assign(new Error(`无法连接「${service.name || service.id}」：${String(e?.cause?.code || e?.cause?.message || e?.message || e).slice(0, 160)}`), { status: 502 });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);

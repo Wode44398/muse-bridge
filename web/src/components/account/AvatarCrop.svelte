@@ -95,7 +95,7 @@
         <img src={url} alt="" draggable="false" style:width="{nat.w * scale}px" style:height="{nat.h * scale}px" style:transform="translate({x}px, {y}px)" />
       {/if}
       <span class="mask" aria-hidden="true"></span>
-      {#if bad}<p class="msg">{t('这张图片打不开')}</p>{:else if !ready}<span class="spin" aria-hidden="true"></span>{/if}
+      {#if bad}<p class="msg">{t('无法打开此图片')}</p>{:else if !ready}<span class="spin" aria-hidden="true"></span>{/if}
     </div>
     <div class="zoom">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.4 10.4l3 3M5 7h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>

@@ -36,12 +36,12 @@
   </div>
   <div class="ig">
     <div class="r">
-      <span class="r-main"><span class="r-tx">{t('原图加载')}</span><Toggle checked={prefs.fullResMedia} onchange={gen.toggleFullRes} label={t('原图加载')} /></span>
+      <span class="r-main"><span class="r-tx">{t('加载原图')}</span><Toggle checked={prefs.fullResMedia} onchange={gen.toggleFullRes} label={t('加载原图')} /></span>
     </div>
   </div>
   <div class="ig">
     <div class="r">
-      <span class="r-main"><span class="r-tx">{t('使用系统的文字选择')}</span><Toggle checked={prefs.sysSelect} onchange={gen.toggleSysSelect} label={t('使用系统的文字选择')} /></span>
+      <span class="r-main"><span class="r-tx">{t('使用系统文本选择')}</span><Toggle checked={prefs.sysSelect} onchange={gen.toggleSysSelect} label={t('使用系统文本选择')} /></span>
     </div>
   </div>
   <!-- 安卓：后台运行不受省电限制（任务通知栏靠它在后台活着；原单页设置「通用」里的那一行） -->
@@ -62,7 +62,7 @@
     </div>
   </div>
   {#if np.on}
-    {@render ghead(t('提醒哪些事'))}
+    {@render ghead(t('提醒内容'))}
     <div class="ig">
       {#each gen.NOTICE_KINDS as k (k.k)}
         <div class="r">
@@ -102,7 +102,7 @@
     {#if nativeNotices()}
       <div class="ig">
         <div class="r">
-          <span class="r-main"><span class="r-tx">{t('后台保持接收')}</span><Toggle checked={np.keepAlive} onchange={() => setNoticePref('keepAlive', !np.keepAlive)} label={t('后台保持接收')} /></span>
+          <span class="r-main"><span class="r-tx">{t('后台接收通知')}</span><Toggle checked={np.keepAlive} onchange={() => setNoticePref('keepAlive', !np.keepAlive)} label={t('后台接收通知')} /></span>
         </div>
         {#if phone.hasBatteryApi}
           <button class="r" type="button" onclick={() => { if (!phone.batteryOk) phone.grantBattery(); }} aria-label={t('后台运行')}>
@@ -121,11 +121,11 @@
           <span class="r-main"><span class="r-tx">{t('允许浏览器通知')}</span><span class="r-d warn">{browserPerm.v === 'denied' ? t('已被拒绝') : t('未开启')}</span>{@render chev()}</span>
         </button>
       </div>
-      {#if browserPerm.v === 'denied'}{@render gfoot(t('浏览器拒绝了通知：在地址栏左边的网站设置里改回「允许」。'))}{/if}
+      {#if browserPerm.v === 'denied'}{@render gfoot(t('浏览器已阻止通知。请在地址栏左侧的网站设置中改为「允许」。'))}{/if}
     {/if}
     <div class="ig">
       <button class="r" type="button" onclick={testNotice}>
-        <span class="r-main"><span class="r-tx">{t('发一条测试通知')}</span></span>
+        <span class="r-main"><span class="r-tx">{t('发送测试通知')}</span></span>
       </button>
     </div>
   {/if}
@@ -139,7 +139,7 @@
     </button>
     {#if canPickPhoneTone()}
       <button class="r" type="button" onclick={pickPhoneTone}>
-        <span class="r-main"><span class="r-tx">{t('手机里的提示音')}</span><span class="r-d">{np.tone === 'custom' ? (np.toneName || '') : ''}</span>{#if np.tone === 'custom'}{@render check()}{:else}{@render chev()}{/if}</span>
+        <span class="r-main"><span class="r-tx">{t('手机提示音')}</span><span class="r-d">{np.tone === 'custom' ? (np.toneName || '') : ''}</span>{#if np.tone === 'custom'}{@render check()}{:else}{@render chev()}{/if}</span>
       </button>
     {/if}
   </div>
@@ -179,7 +179,7 @@
       {@const on = !prefs.followSys && ui.theme === th}
       <button class="tp" class:on type="button" role="radio" aria-checked={on} onclick={() => gen.pickTheme(th)}>
         <span class="tp-art {th}" class:wpon={wpOn} style={wpOn ? bgStyle(wp[th], th) : ''} aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="tp-name">{th === 'light' ? t('明亮') : t('深色')}</span>
+        <span class="tp-name">{th === 'light' ? t('浅色') : t('深色')}</span>
         <span class="tp-dot" aria-hidden="true"></span>
       </button>
     {/each}

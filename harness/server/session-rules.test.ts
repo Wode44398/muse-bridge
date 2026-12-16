@@ -132,7 +132,7 @@ test("P5 (X24): rules written into the global config are checked first — a rul
   const problems = ruleProblems({ deny: ["Bassh(rm:*)", "Bash(git push"], ask: ["Bash()", "Bash(:*)"] }, known);
   assert.equal(problems.length, 4, problems.join("\n"));
   assert.match(problems[0], /Bassh 不存在/);
-  assert.match(problems[1], /写法/);
+  assert.match(problems[1], /格式无效/);
   // 已经在配置里的规则不拦（设置页不编辑 allow，旧规则挡住保存就改不动了）
   const keep: PermissionRules = { allow: ["Bassh(x)"], deny: [], ask: [] };
   assert.deepEqual(ruleProblems({ allow: ["Bassh(x)"], deny: ["Bash(rm -rf:*)"] }, known, keep), []);

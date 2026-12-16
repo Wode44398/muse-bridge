@@ -532,8 +532,8 @@ test("「先问我」：工作区所在空间开着 askFirst → StartSession / 
   await send(dim, "start a session for this");
   // 卡上写明对象（问句与选项说明逐字对齐 bridge 核心那张卡，主干 0a878a8c）；「允许」那一项的说明是正文开头 200 字（空白压成一个空格）
   assert.equal(asked.length, 3);
-  assert.equal(asked[0], "dimensio 请求新开会话「Gated」，是否允许？", "同家不带家名");
-  assert.equal(details[0], "交代内容：Do it now.");
+  assert.equal(asked[0], "dimensio 请求新建会话「Gated」，是否允许？", "同家不带家名");
+  assert.equal(details[0], "任务说明：Do it now.");
   assert.equal(asked[1], "dimensio 请求向会话「nobody」发送一条消息，是否允许？");
   assert.equal(details[1], "发送内容：hi");
   assert.equal(asked[2], "dimensio 请求向 Antigravity 会话「Ask agy」发送一条消息，是否允许？");
@@ -631,8 +631,8 @@ test("「先问我」三个入口同一口径：BridgeCall chat.send 每次都�
     await bridgeCallTool.run({ op: "chat.send", args: { message: "hello" } }, ctx);
     await bridgeCallTool.run({ op: "chat.send", args: { agent: "dimensio", sessionId: "d2d2d2d2-0000-4000-8000-000000000002", message: "yo" } }, ctx);
     assert.deepEqual(asked, [
-      "dimensio 请求新开 Codex 会话并交代任务，是否允许？ || 交代内容：build the page",
-      "dimensio 请求新开 Claude 会话并交代任务，是否允许？ || 交代内容：hello",
+      "dimensio 请求新建 Codex 会话并派发任务，是否允许？ || 任务说明：build the page",
+      "dimensio 请求新建 Claude 会话并派发任务，是否允许？ || 任务说明：hello",
       "dimensio 请求向会话「d2d2d2d2」发送一条消息，是否允许？ || 发送内容：yo",
     ]);
   }

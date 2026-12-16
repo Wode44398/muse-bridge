@@ -233,7 +233,7 @@ export function createCodexCli(opts = {}) {
         attempts.push({ host, error: null });
         cleanupOld(finalDir);
         const bin = installedIn(dataRoot);
-        if (!bin) throw new DlError('layout', { detail: '装好后校验记录对不上' });
+        if (!bin) throw new DlError('layout', { detail: '安装后校验记录不一致' });
         log(`已下载并校验 Codex ${release.version}（${host}）→ ${bin}`);
         return bin;
       } catch (e) {
@@ -404,7 +404,7 @@ export function createCodexCli(opts = {}) {
   async function checkLatest() {
     if (!target) return null;
     const latest = await latestVersion();
-    lastCheck = { at: Date.now(), latest, error: latest ? null : '查不到最新版本号' };
+    lastCheck = { at: Date.now(), latest, error: latest ? null : '无法获取最新版本号' };
     return latest;
   }
 
@@ -420,12 +420,12 @@ export function createCodexCli(opts = {}) {
       let latest = null;
       try {
         latest = await latestVersion();
-        lastCheck = { at: Date.now(), latest, error: latest ? null : '查不到最新版本号' };
+        lastCheck = { at: Date.now(), latest, error: latest ? null : '无法获取最新版本号' };
         if (!latest) return null;
         const floor = cmpVersion(above, release.version) > 0 ? above : release.version;
         if (cmpVersion(latest, floor) <= 0) return null;
         const next = await releaseFor(latest);
-        if (!next) throw new Error(`取不到 Codex ${latest} 的校验信息`);
+        if (!next) throw new Error(`无法获取 Codex ${latest} 的校验信息`);
         // 另起一个按新版发行信息的下载器去装：装好之前 installed() 仍指向旧的那份，不会有一段「没装」的空窗
         const file = await createCodexCli({ ...opts, release: next, keepVersions: true }).ensure();
         if (!file) return null;

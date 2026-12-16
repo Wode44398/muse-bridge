@@ -32,16 +32,16 @@ export function catalogFromModels(json) {
 export async function listPlanModels(token) {
   let r;
   try { r = await fetch(`${EP.plan}/models`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, signal: AbortSignal.timeout(30_000) }); }
-  catch (e) { throw Object.assign(new Error(`连不上 ChatGPT 的接口：${String(e?.cause?.code || e?.message || e).slice(0, 120)}（检查出站代理）`), { status: 502, code: 'network' }); }
+  catch (e) { throw Object.assign(new Error(`无法连接 ChatGPT 的接口：${String(e?.cause?.code || e?.message || e).slice(0, 120)}（检查出站代理）`), { status: 502, code: 'network' }); }
   let j = null;
   try { j = await r.json(); } catch {}
   if (!r.ok) {
     const code = String(j?.error?.code || '');
     const c = classify(r.status, code, j?.error?.message || j?.detail || '');
-    throw Object.assign(new Error(`拉模型列表失败：${c.message}`), { status: r.status >= 500 ? 502 : r.status, code: code === 'subscription_sharing_user_not_eligible' ? 'not_eligible' : 'exchange' });
+    throw Object.assign(new Error(`获取模型列表失败：${c.message}`), { status: r.status >= 500 ? 502 : r.status, code: code === 'subscription_sharing_user_not_eligible' ? 'not_eligible' : 'exchange' });
   }
   const models = catalogFromModels(j);
-  if (!models.length) throw Object.assign(new Error('这个账号没有能用的模型'), { status: 502, code: 'not_eligible' });
+  if (!models.length) throw Object.assign(new Error('此账号暂无可用模型'), { status: 502, code: 'not_eligible' });
   return models;
 }
 

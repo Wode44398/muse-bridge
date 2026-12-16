@@ -33,14 +33,14 @@
 
   // 第三项 = 英文确认钮：中文统一「执行」，英文按规范重复动词（Stop / Remove）
   const DANGER = {
-    'stop-server': [t('停止主服务？'), t('手机/网页会立刻断连，可回本页「启动」重新拉起。'), t('停止')],
-    'stop-tunnel': [t('停止隧道？'), t('外网将无法访问（同 WiFi 局域网仍可），可回本页「启动」重新拉起。'), t('停止')],
-    'remove': [t('移除开机自启？'), t('之后重启电脑不会自动拉起 bridge 与隧道。'), t('移除')],
+    'stop-server': [t('停止主服务？'), t('手机与网页端将立即断开连接。如需恢复，请在本页点击「启动」。'), t('停止')],
+    'stop-tunnel': [t('停止隧道？'), t('将无法从外网访问，同一局域网内的设备仍可连接。如需恢复，请在本页点击「启动」。'), t('停止')],
+    'remove': [t('移除开机自启？'), t('移除后，电脑重启时将不再自动启动 Bridge 与隧道。'), t('移除')],
   };
   async function svcAction(action) {
     const d = DANGER[action];
     if (d && !(await saConfirm(d[0], d[1], { yes: isEn() ? d[2] : t('执行'), danger: true }))) return;
-    saToast(t('执行 {action} …', { action }));
+    saToast(t('正在执行 {action}…', { action }));
     try {
       const r = await api.post('/api/admin/action', { action });
       saToast(r?.error ? t('失败：{error}', { error: tr(r.error) }) : t('完成：{action}', { action }), !!r?.error);
@@ -50,7 +50,7 @@
 
   async function restartShellRuntime() {
     if (!dsk?.runtime) return;
-    if (!(await saConfirm(t('重启本机服务？'), t('桌面壳会重新拉起 bridge 运行时，进行中的对话会中断，几秒内自动恢复。'), { yes: t('重启') }))) return;
+    if (!(await saConfirm(t('重启本机服务？'), t('桌面应用将重新启动 Bridge 运行时。进行中的对话将中断，并在数秒内自动恢复。'), { yes: t('重启') }))) return;
     saToast(t('正在重启本机服务…'));
     try { await dsk.runtime.restart(); } catch (e) { saToast(t('重启失败：{error}', { error: tr(e?.message || e) }), true); }
     setTimeout(loadOverview, 1500); setTimeout(loadOverview, 4500);
@@ -58,7 +58,7 @@
 
   function copy(text, msg = t('已复制')) { copyToClipboard(text).then((ok) => saToast(ok ? msg : t('复制失败'), !ok)); }
 
-  const rtBadge = $derived(rt?.state === 'ready' ? ['green', t('就绪')] : rt?.state === 'error' ? ['red', t('出错')] : rt?.state ? ['amber', rt.state] : ['gray', '—']);
+  const rtBadge = $derived(rt?.state === 'ready' ? ['green', t('就绪')] : rt?.state === 'error' ? ['red', t('失败')] : rt?.state ? ['amber', rt.state] : ['gray', '—']);
 </script>
 
 {#snippet badge(o)}
@@ -100,11 +100,11 @@
           {/if}
         </div>
         <div class="sa-row">
-          <span class="sa-row-tx">{t('两者')}</span>
+          <span class="sa-row-tx">{t('服务与隧道')}</span>
           {#if !svcErr}<button class="sa-btn sm pri" onclick={() => svcAction('restart-both')}>{t('全部重启')}</button>{/if}
         </div>
       </div>
-      <div class="sa-foot" style="padding-bottom:14px">{#if svcErr}<span title={svc.stderr || svc.error}>{t('查不到进程状态（admin.ps1 出错），稍后自动重试。')}</span> {/if}{t('重启服务只换 node 进程、不动隧道（地址不变）；重启隧道会换 trycloudflare 地址（固定域名不受影响）。')}{#if remote} {t('远程管理时不能停止服务或隧道（停了就连不回来了），要停请在这台电脑上操作。')}{/if}</div>
+      <div class="sa-foot" style="padding-bottom:14px">{#if svcErr}<span title={svc.stderr || svc.error}>{t('无法获取进程状态：admin.ps1 执行失败。稍后将自动重试。')}</span> {/if}{t('重启服务不影响隧道，地址保持不变；重启隧道将更换 trycloudflare 地址，固定域名不受影响。')}{#if remote} {t('远程管理时无法停止服务或隧道，以免断开后无法重新连接。如需停止，请在服务器本机上操作。')}{/if}</div>
     </div>
 
     <div class="sa-card">
@@ -113,11 +113,11 @@
         <div class="sa-row">
           <span class="sa-row-tx">{tc('admin', '计划任务')}</span>
           {#if !svcErr}<span class="sa-dim" style="font-size:12.5px">server:{auto.server ? '✓' : '✗'} · tunnel:{auto.tunnel ? '✓' : '✗'}</span>{/if}
-          {#if svcErr}<span class="sa-badge gray">{t('状态未知')}</span>{:else if auto.server && auto.tunnel}<span class="sa-badge green">{t('已装')}</span>{:else}<span class="sa-badge gray">{t('未装')}</span>{/if}
+          {#if svcErr}<span class="sa-badge gray">{t('状态未知')}</span>{:else if auto.server && auto.tunnel}<span class="sa-badge green">{t('已安装')}</span>{:else}<span class="sa-badge gray">{t('未安装')}</span>{/if}
         </div>
         {#if remote}
           <div class="sa-row">
-            <span class="sa-row-tx"><small>{t('开机自启要在这台电脑上装或移除，远程管理时不能改。')}</small></span>
+            <span class="sa-row-tx"><small>{t('远程管理时无法修改「开机自启」，请在服务器本机上操作。')}</small></span>
           </div>
         {:else}
           <div class="sa-row">
@@ -133,15 +133,15 @@
 
   {#if dsk?.runtime}
     <div class="sa-card">
-      <div class="sa-card-h">{t('桌面壳运行时')}</div>
+      <div class="sa-card-h">{t('桌面应用运行时')}</div>
       <div class="sa-rows">
         <div class="sa-row">
-          <span class="sa-row-tx">{t('本机 bridge 服务')}<small>{tr(rt?.message) || t('由桌面应用守护运行')}</small></span>
+          <span class="sa-row-tx">{t('本机 Bridge 服务')}{#if rt?.message}<small>{tr(rt.message)}</small>{/if}</span>
           <span class="sa-badge {rtBadge[0]}">{rtBadge[1]}</span>
           <button class="sa-btn sm" onclick={restartShellRuntime}>{t('重启服务')}</button>
         </div>
+        <div style="height:10px"></div>
       </div>
-      <div class="sa-foot" style="padding-bottom:14px">{hasScript ? t('附着形态下服务生命周期归计划任务托管，壳只探活连接；此按钮等价于重新拉起。') : t('打包服务端的 bridge 由桌面应用托管：退出应用即停止，开机随应用自启。')}</div>
     </div>
   {/if}
 

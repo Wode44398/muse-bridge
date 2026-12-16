@@ -69,10 +69,10 @@
       loadAccounts();
     } catch (e) { saToast(tr(e?.message) || t('失败'), true); }
   }
-  const BLOCK_WHY = { five_hour: () => t('5 小时额度已满'), seven_day: () => t('本周额度已满'), seven_day_opus: () => t('Opus 周额度已满'), seven_day_sonnet: () => t('Sonnet 周额度已满'), seven_day_overage_included: () => t('Fable 周额度已满'), auth: () => t('token 失效'), primary_back: () => t('首选号额度已恢复'),
+  const BLOCK_WHY = { five_hour: () => t('5 小时额度已达上限'), seven_day: () => t('本周额度已达上限'), seven_day_opus: () => t('Opus 周额度已达上限'), seven_day_sonnet: () => t('Sonnet 周额度已达上限'), seven_day_overage_included: () => t('Fable 周额度已达上限'), auth: () => t('token 失效'), primary_back: () => t('首选账号额度已恢复'),
     // 会话中无缝换号：还没真用满、提前让位（account-router 的 near:<桶>）
-    'near:five_hour': () => t('5 小时额度快满了'), 'near:seven_day': () => t('本周额度快满了'), 'near:seven_day_opus': () => t('Opus 周额度快满了'), 'near:seven_day_sonnet': () => t('Sonnet 周额度快满了'), 'near:seven_day_overage_included': () => t('Fable 周额度快满了') };
-  const whyText = (k) => (BLOCK_WHY[k] || (() => t('额度已满')))();
+    'near:five_hour': () => t('5 小时额度接近上限'), 'near:seven_day': () => t('本周额度接近上限'), 'near:seven_day_opus': () => t('Opus 周额度接近上限'), 'near:seven_day_sonnet': () => t('Sonnet 周额度接近上限'), 'near:seven_day_overage_included': () => t('Fable 周额度接近上限') };
+  const whyText = (k) => (BLOCK_WHY[k] || (() => t('额度已用尽')))();
   const hhmm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const labelById = (id, fallback) => { const a = sa.accounts.find((x) => x.id === id); return accLabel(a ? a.label : fallback); };
 
@@ -119,7 +119,7 @@
     busy = false;
   }
   async function del(a) {
-    if (!(await saConfirm(t('删除账号 {name}？', { name: accLabel(a.label) }), t('只从切换列表移除；若删的是当前账号，会自动切到另一个。'), { yes: t('删除'), danger: true }))) return;
+    if (!(await saConfirm(t('删除账号「{name}」？', { name: accLabel(a.label) }), t('仅从切换列表中移除；如删除的是当前账号，将自动切换到其他账号。'), { yes: t('删除'), danger: true }))) return;
     try { const r = await api.post('/api/admin/claude-account/delete', { id: a.id }); if (r?.error) throw new Error(r.error); saToast(t('已删除')); loadAccounts(); }
     catch (e) { saToast(tr(e?.message) || t('失败'), true); }
   }
@@ -130,11 +130,11 @@
 <div class="sa-card">
   <div class="sa-card-h">{t('Claude 订阅账号')}
     <span class="sa-sp"></span>
-    <button class="sa-btn sm" onclick={() => loadUsage(true)} disabled={usageBusy}>{usageBusy ? t('刷新中…') : t('刷新用量')}</button>
+    <button class="sa-btn sm" onclick={() => loadUsage(true)} disabled={usageBusy}>{usageBusy ? t('正在刷新…') : t('刷新用量')}</button>
     <button class="sa-btn sm pri" onclick={openAdd}>{t('＋ 添加账号')}</button>
   </div>
   {#if !accounts.length}
-    <div class="sa-empty">{t('还没有账号')}</div>
+    <div class="sa-empty">{t('暂无账号')}</div>
   {:else}
     <div class="sa-rows">
       {#each accounts as a, ai (a.id)}
@@ -143,14 +143,14 @@
         <div class="sa-row acct">
           <span style="width:74px;flex:none">
             {#if isFrozenNow(a)}<span class="sa-badge gray" title={frozenShort(a)}>{t('已冻结')}</span>
-            {:else if smart}{#if runningOn(a.id)}<span class="sa-badge green" title={runningText(a.id, rt.dispatch)}>{t('在跑 {n}', { n: runningOn(a.id) })}</span>{:else}<span class="sa-badge gray">{t('空闲')}</span>{/if}
-            {:else if a.active}<span class="sa-badge green">{t('当前')}</span>{:else}<span class="sa-badge gray">{t('待用')}</span>{/if}
+            {:else if smart}{#if runningOn(a.id)}<span class="sa-badge green" title={runningText(a.id, rt.dispatch)}>{t('运行中 {n}', { n: runningOn(a.id) })}</span>{:else}<span class="sa-badge gray">{t('空闲')}</span>{/if}
+            {:else if a.active}<span class="sa-badge green">{t('当前')}</span>{:else}<span class="sa-badge gray">{t('备用')}</span>{/if}
           </span>
           <span class="sa-row-tx">
             <span style="font-weight:650">{accLabel(a.label)}
               {#if u?.plan === 'ultra'}<span class="sa-badge purple plan">Ultra</span>{:else if u?.plan === 'max5x'}<span class="sa-badge purple plan">Max</span>{:else if u?.plan === 'max'}<span class="sa-badge purple plan">Max</span>{:else if u?.plan === 'pro'}<span class="sa-badge blue plan">Pro</span>{/if}
             </span>
-            <small class="sa-mono">{a.hasToken ? '…' + (a.tokenTail || '') : t('用本机登录态（~/.claude）')}{#if isFrozenNow(a)} · {thawText(a.frozenUntil)}{/if}</small>
+            <small class="sa-mono">{a.hasToken ? '…' + (a.tokenTail || '') : t('使用本机登录凭证（~/.claude）')}{#if isFrozenNow(a)} · {thawText(a.frozenUntil)}{/if}</small>
           </span>
           {#if rt?.settings?.enabled && accounts.length > 1}
             <span class="ord">
@@ -158,7 +158,7 @@
               <button class="sa-btn sm" disabled={ai === accounts.length - 1} onclick={() => move(a, 1)} aria-label={t('下移')}>↓</button>
             </span>
           {/if}
-          {#if !a.active && !smart && !isFrozenNow(a)}<button class="sa-btn sm pri" onclick={() => activate(a)}>{t('切到此号')}</button>{/if}
+          {#if !a.active && !smart && !isFrozenNow(a)}<button class="sa-btn sm pri" onclick={() => activate(a)}>{t('设为当前')}</button>{/if}
           {#if accounts.length > 1}<button class="sa-btn sm" onclick={() => setFreeze(a, !isFrozenNow(a))}>{isFrozenNow(a) ? t('解冻') : t('冻结')}</button>{/if}
           {#if ags.resetsOk}
             {@const n = resetsLeft(ags.resets[a.id])}
@@ -171,7 +171,7 @@
         </div>
         <div class="meters">
           {#if !u}
-            <span class="m-note">{usageBusy ? t('读取用量…') : '—'}</span>
+            <span class="m-note">{usageBusy ? t('正在读取用量…') : '—'}</span>
           {:else if u.error && !u.five_hour && !u.seven_day}
             <span class="m-note err">{tr(u.error)}</span>
           {:else}
@@ -183,7 +183,7 @@
                   {#if b}<b class={tone(b)}>{b.pct}%</b>{:else}<span class="m-na">{free ? t('无限制') : '—'}</span>{/if}
                 </div>
                 <div class="m-bar"><i class={b ? tone(b) : ''} style="width:{b ? Math.min(100, b.pct) : 0}%"></i></div>
-                <small>{b ? (b.status === 'rejected' ? t('已达上限') + ' · ' : '') + resetIn(b.resetsAt) : (k === 'fable' && u.plan === 'pro' ? t('Pro 无此额度') : free ? t('这个号没有 5 小时限额') : '')}</small>
+                <small>{b ? (b.status === 'rejected' ? t('已达上限') + ' · ' : '') + resetIn(b.resetsAt) : (k === 'fable' && u.plan === 'pro' ? t('Pro 无此额度') : free ? t('此账号无 5 小时限额') : '')}</small>
               </div>
             {/each}
           {/if}
@@ -196,29 +196,23 @@
 </div>
 <!-- 服务端标 source:'last-use' 时，用量是各号上次使用时的，说一句免得以为是实时的（同两套设置页） -->
 {#if Object.values(usage || {}).some((u) => u?.source === 'last-use')}
-  <div class="sa-foot" style="line-height:1.7">{t('闲置的号显示它上次使用时的额度；还没用过的号要用过一次才有数据。')}</div>
+  <div class="sa-foot" style="line-height:1.7">{t('闲置账号显示其上次使用时的额度；未使用过的账号需使用一次后才有数据。')}</div>
 {/if}
-<div class="sa-foot" style="line-height:1.7">
-  {@render richLine(t('切换**即时全局生效**：admin 对话、用户沙箱、定时路由的下一次生成都会用新账号的额度（正在跑的那一轮不受影响）。'))}<br />
-  {@render richLine(t('两个账号**共享会话**（都落 ~/.claude）——一条对话可以在切号后无缝续聊，适合把两个订阅当额度池：一号限流了切另一号接着聊。'))}<br />
-  {@render richLine(t('添加账号的 token：在**对应账号**登录状态下运行 `claude setup-token`，把返回的长期 token 粘进来；留空 token = 用本机 ~/.claude 已登录凭证。'))}
-</div>
 
 <div class="sa-card" style="margin-top:14px">
   <div class="sa-card-h">{t('智能路由')}</div>
   <div class="sa-rows">
     <div class="sa-row">
       <span class="sa-row-tx">
-        <span>{t('额度用尽自动换号')}</span>
-        <small>{accounts.length < 2 ? t('号池里至少要有两个账号才用得上') : rt?.settings?.enabled ? t('当前号某项额度用满（或 token 失效）时，自动换到号池里还有余量的账号') : t('已关闭：额度用满时照旧报错，由你手动切号')}</small>
+        <span>{t('额度用尽时自动切换账号')}</span>
+        {#if accounts.length < 2}<small>{t('至少需要 2 个账号')}</small>{/if}
       </span>
-      <button class="sa-sw" class:on={rt?.settings?.enabled} disabled={!rt || rtBusy} onclick={() => setRouter({ enabled: !rt.settings.enabled })} role="switch" aria-checked={!!rt?.settings?.enabled} aria-label={t('额度用尽自动换号')}><span class="sa-sw-knob"></span></button>
+      <button class="sa-sw" class:on={rt?.settings?.enabled} disabled={!rt || rtBusy} onclick={() => setRouter({ enabled: !rt.settings.enabled })} role="switch" aria-checked={!!rt?.settings?.enabled} aria-label={t('额度用尽时自动切换账号')}><span class="sa-sw-knob"></span></button>
     </div>
     {#if rt?.settings?.enabled}
       <div class="sa-row">
         <span class="sa-row-tx">
           <span>{t('分派方式')}</span>
-          <small>{routeStrategies().find((o) => o.value === strategy)?.desc}</small>
         </span>
         <span class="sa-chips">
           {#each routeStrategies() as o (o.value)}
@@ -228,14 +222,13 @@
       </div>
       <div class="sa-row">
         <span class="sa-row-tx">
-          <span>{t('会话中无缝换号')}</span>
-          <small>{!rt.settings.seamless ? t('已关闭：撞墙后这一轮先停下，再换号重发或接着做') : smart ? t('任务跑到一半、所在的号快用满（98%）或撞墙时，在两步之间把这个任务换到别的号接着跑，对话不中断、不用重发；别的任务不受影响') : t('模型请求经本机代理逐个选号：当前号快用满（98%）或撞墙时，在两步之间换到下一个号接着跑，对话不中断、不用重发')}</small>
+          <span>{t('会话中无缝切换账号')}</span>
         </span>
-        <button class="sa-sw" class:on={rt.settings.seamless} disabled={rtBusy} onclick={() => setRouter({ seamless: !rt.settings.seamless })} role="switch" aria-checked={!!rt.settings.seamless} aria-label={t('会话中无缝换号')}><span class="sa-sw-knob"></span></button>
+        <button class="sa-sw" class:on={rt.settings.seamless} disabled={rtBusy} onclick={() => setRouter({ seamless: !rt.settings.seamless })} role="switch" aria-checked={!!rt.settings.seamless} aria-label={t('会话中无缝切换账号')}><span class="sa-sw-knob"></span></button>
       </div>
       {#if smart && rt.dispatch?.running?.length}
         <div class="rt-log">
-          <div class="rt-log-h">{t('在跑')}</div>
+          <div class="rt-log-h">{t('运行中')}</div>
           {#each rt.dispatch.running as r (r.sid)}
             <div class="rt-log-r">{runRowTitle(r)} <small>{runRowSub(r, labelById)}</small></div>
           {/each}
@@ -243,7 +236,7 @@
       {/if}
       {#if rt.log?.length}
         <div class="rt-log">
-          <div class="rt-log-h">{smart ? t('最近的分派') : t('最近的自动切换')}</div>
+          <div class="rt-log-h">{smart ? t('最近分派') : t('最近自动切换')}</div>
           {#each rt.log as l, i (l.at + ':' + i)}
             {#if l.kind}
               <div class="rt-log-r"><span class="sa-mono">{hhmm(l.at)}</span> {routeLogTitle(l)} <small>{routeLogSub(l, labelById)}</small></div>
@@ -256,24 +249,19 @@
     {/if}
   </div>
 </div>
-<div class="sa-foot" style="line-height:1.7">
-  {@render richLine(t('开跑前先看当前号：已知用满就**现探**其余各号此刻的余量，换到能用的号再开跑；跑到一半撞墙，则给该号记冷却到重置时刻并立刻换号——新版 App 会**自动用新号重发**这条消息（已经干了一半的就让它接着做），不用你动手。'))}<br />
-  {@render richLine(t('额度按本轮模型判断：Opus 用满不影响 Fable 余量的判断，反之亦然；Pro 号没有 Fable 额度，Fable 对话不会切到 Pro 号。列表顺序就是「回到首选号」的优先级，用 ↑↓ 调整。'))}<br />
-  {@render richLine(t('**智能分派**：每个对话（以及它的子 agent）各用一个号，开跑前按这一段预计要用多少挑**装得下的号**，一段活不拆到两个号上跑；并行的对话分到不同的号。Opus 任务优先放到 Fable 已用完（或没有 Fable）的号上，把共用额度留给 Fable 任务；Fable 任务放到 Fable 剩得最多的号上；快重置的额度先用掉。'))}
-</div>
 
 {#if editModal}
   <button class="sa-mask" aria-label={t('关闭')} onclick={() => (editModal = null)}></button>
   <div class="sa-modal">
     <h3>{editModal.isNew ? t('添加 Claude 账号') : t('编辑账号')}</h3>
     {#if editModal.isNew}
-      <p>{@render richLine(t('在目标账号下运行 `claude setup-token` 拿到长期 token 后粘贴到这里。'))}</p>
+      <p>{@render richLine(t('在目标账号登录状态下运行 `claude setup-token`，将返回的长期 token 粘贴到此处。'))}</p>
     {/if}
     <div class="sa-lab">{t('名称')}</div>
-    <input class="sa-in" placeholder={t('如：主号 / 备用号')} bind:value={editModal.label} />
+    <input class="sa-in" placeholder={t('例如：主账号')} bind:value={editModal.label} />
     <div class="sa-lab">Token</div>
     <input class="sa-in sa-mono" style="font-size:12.5px"
-      placeholder={editModal.isNew ? 'sk-ant-oat…' : (editModal.hasToken ? t('留空＝不改，当前 …{tail}', { tail: editModal.tokenTail || '' }) : t('留空＝用本机登录态'))}
+      placeholder={editModal.isNew ? 'sk-ant-oat…' : (editModal.hasToken ? t('留空则保持不变（当前 …{tail}）', { tail: editModal.tokenTail || '' }) : t('留空则使用本机登录凭证'))}
       bind:value={editModal.token} />
     <div class="acts">
       <button class="sa-btn" onclick={() => (editModal = null)}>{t('取消')}</button>

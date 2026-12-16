@@ -10,7 +10,7 @@ const errText = async (r, key) => {
   try { const j = JSON.parse(t); const m = j?.error?.message ?? j?.error ?? j?.message ?? j?.detail; if (m) return scrubKey(typeof m === 'string' ? m : JSON.stringify(m), key).slice(0, 240); } catch {}
   return scrubKey(t.replace(/\s+/g, ' '), key).slice(0, 240);
 };
-const netErr = (e, key) => (e?.name === 'TimeoutError' ? '超时' : isBadHeader(e) ? BAD_HEADER_MSG : '连不上：' + netText(e, key, 120));
+const netErr = (e, key) => (e?.name === 'TimeoutError' ? '超时' : isBadHeader(e) ? BAD_HEADER_MSG : '无法连接：' + netText(e, key, 120));
 
 /** 拉这条线路上的模型列表 → [id]。 */
 export async function fetchLineModels(service, line, key) {
@@ -19,11 +19,11 @@ export async function fetchLineModels(service, line, key) {
   let r;
   try { r = await lineFetch(service, line, key, rest, { search: service.kind === 'gemini' ? '?pageSize=1000' : '' }); }
   catch (e) { throw Object.assign(new Error(netErr(e, key)), { status: isBadHeader(e) ? 400 : 502 }); }
-  if (!r.ok) throw Object.assign(new Error(`拉不到模型列表（HTTP ${r.status}）：${await errText(r, key)}`), { status: 502 });
+  if (!r.ok) throw Object.assign(new Error(`获取模型列表失败（HTTP ${r.status}）：${await errText(r, key)}`), { status: 502 });
   const j = await r.json().catch(() => null);
   const arr = Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : [];
   const ids = arr.map((m) => String(m?.id ?? m?.name ?? '').replace(/^models\//, '')).filter(Boolean);
-  if (!ids.length) throw Object.assign(new Error('这个端点没有列出任何模型：手动填型号 ID'), { status: 502 });
+  if (!ids.length) throw Object.assign(new Error('此端点未返回任何模型，请手动填写模型 ID'), { status: 502 });
   return [...new Set(ids)].slice(0, 500);
 }
 
@@ -114,20 +114,20 @@ export async function probeLineModel(service, line, key, model) {
   const note = (k, params = {}) => out.notes.push(k.replace(/\{(\w+)\}/g, (m, x) => (x in params ? String(params[x]) : m)));
   const msgOf = (x) => (vendorText(x.text).msg || x.text).replace(/\s+/g, ' ').slice(0, 200);
   if (!plain.ok) {
-    if (looksNotChat(plain.status, plain.text)) { out.kind = 'other'; note('普通对话被拒：{e}', { e: msgOf(plain).slice(0, 120) }); return out; }
+    if (looksNotChat(plain.status, plain.text)) { out.kind = 'other'; note('普通对话请求被拒绝：{e}', { e: msgOf(plain).slice(0, 120) }); return out; }
     out.error = plain.status ? `HTTP ${plain.status}：${msgOf(plain)}` : plain.text;
     return out;
   }
   out.kind = 'text';
   out.thinks = readReply(service.kind, plain.json).thought;
-  note(out.thinks ? '不发思考参数也会思考' : '不发思考参数时不思考');
-  if (!limit.ok) { const n = parseLimit(limit.text); if (n) { out.maxOutput = n; note('输出上限 {n}', { n }); } else note('输出上限没读出来'); }
-  else note('输出上限没读出来（端点没校验）');
+  note(out.thinks ? '未传思考参数时默认思考' : '未传思考参数时不思考');
+  if (!limit.ok) { const n = parseLimit(limit.text); if (n) { out.maxOutput = n; note('输出上限 {n}', { n }); } else note('无法读取输出上限'); }
+  else note('无法读取输出上限（端点未校验）');
   if (vision.ok) {
     const r = readReply(service.kind, vision.json).text;
     out.vision = /红|red/i.test(r);
-    note(out.vision ? '能看图' : '看图答错了（{r}）', out.vision ? undefined : { r: r.slice(0, 20) });
-  } else if (vision.status === 400) { out.vision = false; note('不收图片'); }
+    note(out.vision ? '支持图片输入' : '图片识别错误（{r}）', out.vision ? undefined : { r: r.slice(0, 20) });
+  } else if (vision.status === 400) { out.vision = false; note('不支持图片输入'); }
   if (effort && !effort.ok) {
     const ids = parseEffortList(effort.text);
     if (ids) {
@@ -138,4 +138,28 @@ export async function probeLineModel(service, line, key, model) {
     }
   }
   return out;
+}
+
+// —— 官方 OpenAI：这个型号能不能开 Pro 推理模式（2026-12-15，零花费，写法见 pro-mode.mjs 文件头）——
+// Responses 发 reasoning: { mode: 'pro', effort: 'none' }、max_output_tokens 16：
+//   400 且 param = reasoning.mode → 不支持（这条校验排在档位前面）；400 且 param = reasoning.effort → 支持（必须思考的型号不收 none）；
+//   200 → 支持（能关思考的型号，最多花 16 个输出 token）；
+//   429 余额不足（insufficient_quota / credit_balance_exhausted）→ 支持：型号层的参数校验排在扣费检查前面（12-15 实测：没余额的号上
+//   6.3 Astra、5.5 照样回 reasoning.mode 的 400，Luna、Terra 才走到余额不足），能走到余额这一步说明 Pro 参数已经过了；
+//   别的（型号不存在、Key 不对、普通限流、连不上）→ null，不下结论。
+export async function probeProMode(service, line, key, model) {
+  const body = { model, input: 'hi', max_output_tokens: 16, store: false, reasoning: { mode: 'pro', effort: 'none' } };
+  let r;
+  try { r = await lineFetch(service, line, key, '/responses', { method: 'POST', body, timeoutMs: 45_000 }); }
+  catch { return null; }
+  if (r.ok) { await r.body?.cancel?.().catch(() => {}); return true; }
+  const text = await r.text().catch(() => '');
+  let e = null;
+  try { e = JSON.parse(text)?.error; } catch {}
+  if (r.status === 429) return e?.type === 'insufficient_quota' || e?.code === 'credit_balance_exhausted' || e?.code === 'insufficient_quota' ? true : null;
+  if (r.status !== 400) return null;
+  const param = String(e?.param || '');
+  if (param === 'reasoning.mode') return false;
+  if (param === 'reasoning.effort') return true;
+  return null;
 }

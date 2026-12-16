@@ -16,16 +16,16 @@
       <span class="af-msg">{t('正在打开授权页…')}</span>
     {:else if f.status === 'waiting'}
       {#if f.scheme === 'localhost'}
-        <span class="af-msg">{t('这个服务只接受本机回调：授权后浏览器会打不开页面，把地址栏里的完整地址粘到这里。')}</span>
+        <span class="af-msg">{t('此服务仅接受本机回调。授权后浏览器将无法打开页面，请将地址栏中的完整地址粘贴到此处。')}</span>
         <div class="af-row">
           <input type="url" placeholder="http://localhost:…/callback?code=…" bind:value={pasted} disabled={f.busy}
             onkeydown={(e) => { if (e.key === 'Enter' && pasted.trim()) submitAuthUrl(sid, server, pasted); }} />
           <button class="af-btn" disabled={f.busy || !pasted.trim()} onclick={() => submitAuthUrl(sid, server, pasted)}>{t('提交')}</button>
         </div>
       {:else if f.scheme === 'web'}
-        <span class="af-msg">{t('在打开的页面里完成授权，然后回到这里。')}</span>
+        <span class="af-msg">{t('请在打开的页面中完成授权，然后返回此处。')}</span>
       {:else}
-        <span class="af-msg">{t('在打开的页面里完成授权，完成后会自动连接。')}</span>
+        <span class="af-msg">{t('请在打开的页面中完成授权，完成后将自动连接。')}</span>
       {/if}
       <div class="af-acts">
         {#if f.scheme === 'web'}<button class="af-btn" disabled={f.busy} onclick={() => confirmAuth(sid, server)}>{t('我已完成')}</button>{/if}
@@ -35,7 +35,7 @@
     {:else if f.status === 'done'}
       <span class="af-msg ok">{t('已连接')}</span>
     {:else}
-      <span class="af-msg err">{f.error ? tr(f.error) : t('授权没有完成')}</span>
+      <span class="af-msg err">{f.error ? tr(f.error) : t('授权未完成')}</span>
       <div class="af-acts">
         <button class="af-lnk" onclick={() => startAuth(sid, server)}>{t('重试')}</button>
         <button class="af-lnk" onclick={() => cancelAuth(sid, server)}>{t('关闭')}</button>

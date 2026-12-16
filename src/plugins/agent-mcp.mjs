@@ -47,7 +47,7 @@ function buildServer(turn) {
       annotations: { readOnlyHint: spec.access === 'read', destructiveHint: spec.access === 'danger' },
     }, async (args) => {
       try { return toResult(await spec.handler(withDefaults(spec.params, args), turn)); }
-      catch (e) { return { content: [{ type: 'text', text: '出错：' + String(e?.message || e) }], isError: true }; }
+      catch (e) { return { content: [{ type: 'text', text: '发生错误：' + String(e?.message || e) }], isError: true }; }
     });
   }
   return server;

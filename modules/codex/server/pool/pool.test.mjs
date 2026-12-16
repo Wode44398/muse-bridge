@@ -140,7 +140,7 @@ test('冻结：选号关着也不用它、当前号被冻就顺延、留一个�
   assert.deepEqual(eligible(ADMIN).map((a) => a.id).includes('cx-a'), false);
   assert.notEqual(nextAccount(ADMIN, 'cx-b'), 'cx-a', '撞线换号不换到冻结的号');
   accounts.updateAccount('local', { disabled: true });
-  assert.equal(accounts.setFreeze('cx-b', { frozen: true }).error, '至少要留一个没冻结的号');
+  assert.equal(accounts.setFreeze('cx-b', { frozen: true }).error, '至少保留一个未冻结的账号');
   // 过期的冻结记录读回来当没冻结
   const a = accounts.getAccount('cx-a');
   accounts.upsertAccount({ ...a, freeze: { at: Date.now() - 7200_000, until: Date.now() - 1000 } });

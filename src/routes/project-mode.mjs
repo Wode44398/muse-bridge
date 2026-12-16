@@ -132,7 +132,7 @@ export function registerProjectModeRoutes(router, { identify }) {
   const projectSid = (ctx, res, v) => {
     const sid = String(v || '');
     if (!ID_RE.test(sid)) { json(res, 400, { error: 'bad session' }); return null; }
-    if (!isProjectSession(ctx, sid)) { json(res, 404, { error: '这不是项目对话' }); return null; }
+    if (!isProjectSession(ctx, sid)) { json(res, 404, { error: '此对话不是项目对话' }); return null; }
     return sid;
   };
   const changed = (ctx, sid, extra = {}) => busPublish(ctx.key, { type: 'project', sessionId: sid, at: Date.now(), ...extra });
@@ -167,7 +167,7 @@ export function registerProjectModeRoutes(router, { identify }) {
     const b = await bodyOf(req, res); if (!b) return;
     const sid = projectSid(ctx, res, b.session); if (!sid) return;
     const tid = String(b.thread || '');
-    if (!LOOSE_SID_RE.test(tid) || familyLink(ctx, tid)?.parent !== sid || !threadIdOk(ctx, tid)) return json(res, 404, { error: '这条讨论串不在这个项目里' });
+    if (!LOOSE_SID_RE.test(tid) || familyLink(ctx, tid)?.parent !== sid || !threadIdOk(ctx, tid)) return json(res, 404, { error: '该讨论串不属于此项目' });
     const st = updateProject(ctx, sid, { resolve: { id: tid, value: b.resolved === true } });
     changed(ctx, sid, { thread: tid });
     json(res, 200, { ok: true, resolved: st.resolved[tid] === true });
@@ -179,7 +179,7 @@ export function registerProjectModeRoutes(router, { identify }) {
     const name = String(url.searchParams.get('name') || '');
     if (!memoryNameOk(name)) return json(res, 400, { error: 'bad name' });
     const content = memoryRead(ctx, sid, name);
-    if (content === null) return json(res, 404, { error: '没有这一篇' });
+    if (content === null) return json(res, 404, { error: '未找到该篇记忆' });
     json(res, 200, { name, content });
   });
 

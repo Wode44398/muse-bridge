@@ -146,14 +146,14 @@ test('buildId 不符：GitHub 上这一版的清单不是同一次打包 → 不
   assert.equal(src.code, 'mismatch');
   const v = (await modulesOverviewRemote()).modules.find((m) => m.id === 'studio');
   assert.equal(v.remote.action, null);
-  assert.match(v.remote.reason, /不是同一次打包/);
+  assert.match(v.remote.reason, /并非同一次构建/);
   await assert.rejects(installFromRelease('studio'), (e) => e.status === 409 && e.code === 'mismatch');
 });
 
 test('buildId 不符：清单对得上但包里的打包号不对 → installModuleArchive 拒成 409', async () => {
   publish(manifest({ modules: { studio: { file: 'bridge-module-studio.zip', size: otherBuild.size, sha256: otherBuild.sha256, version: VERSION, mirrors: [origin.A + REL + '/bridge-module-studio.zip'] } } }),
     { 'bridge-module-studio.zip': otherBuild.buf });
-  await assert.rejects(installFromRelease('studio'), (e) => e.status === 409 && /不是同一次打包/.test(e.message));
+  await assert.rejects(installFromRelease('studio'), (e) => e.status === 409 && /构建号不一致/.test(e.message));
   assert.equal(existsSync(pendingManifest()), false);
 });
 
@@ -193,7 +193,7 @@ test('不出按钮的理由：没公开发布（404）、连不上 GitHub、发�
   _setTestHooks({ origins: [origin.A, origin.B, 'http://127.0.0.1:1'], manifestUrl: () => 'http://127.0.0.1:1/latest.json' });
   src = await releaseSource({ refresh: true });
   assert.equal(src.code, 'offline');
-  assert.match(src.reason, /连不上 GitHub/);
+  assert.match(src.reason, /无法连接 GitHub/);
 
   hooks();
   publish(manifest({ modules: {} }));

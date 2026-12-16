@@ -79,7 +79,7 @@
   let sideOpen = $state(false);
   let sideTab = $state('thumbs');
   const sideOverlay = $derived(fine && rootW > 0 && rootW < 760);
-  const sideLabels = word ? { thumbs: t('页面'), outline: t('标题') } : null;
+  const sideLabels = word ? { thumbs: t('页面'), outline: tc('md', '标题') } : null;
   const sideTitle = slides ? t('幻灯片') : word ? t('导航') : t('侧栏');
   function toggleSide() {
     sideOpen = !sideOpen;
@@ -274,7 +274,7 @@
       const tool = s(info.Creator) || s(info.Producer);
       if (tool) rows.push({ label: t('生成工具'), value: tool });
       if (s(info.PDFFormatVersion)) rows.push({ label: t('PDF 版本'), value: s(info.PDFFormatVersion) });
-      if (info.IsAcroFormPresent) rows.push({ label: t('表单'), value: t('含表单（只读显示）') });
+      if (info.IsAcroFormPresent) rows.push({ label: t('表单'), value: t('包含表单（只读）') });
       infoRows = rows;
     } catch {}
     try {
@@ -533,7 +533,7 @@
         textless = chars === 0;
       } catch { textless = false; }
     }
-    if (textless && fOpen && fQuery && !fTotal) fHint = t('没有可搜索的文字（可能是扫描件）');
+    if (textless && fOpen && fQuery && !fTotal) fHint = t('无可搜索文字，可能为扫描件');
   }
 
   // —— 放映 / 打印 ——
@@ -686,10 +686,10 @@
     errKind === 'password' ? t('此文档受密码保护')
       : errKind === 'corrupt' ? t('文件已损坏或不是有效的 PDF')
       : errKind === 'missing' ? t('文件不存在或已被移动')
-      : errKind === 'network' ? t('网络中断，PDF 没有下载完')
+      : errKind === 'network' ? t('网络中断，PDF 下载未完成')
       : t('PDF 加载失败'),
   );
-  const loadLabel = $derived(progress > 0.02 && progress < 1 ? t('正在载入 {p}%', { p: Math.round(progress * 100) }) : '');
+  const loadLabel = $derived(progress > 0.02 && progress < 1 ? t('正在加载 {p}%', { p: Math.round(progress * 100) }) : '');
   const prevIcon = slides ? 'prev' : 'up';
   const nextIcon = slides ? 'next' : 'down';
   function onOutlineGo(it) {

@@ -66,7 +66,7 @@ async function trustedFetch(url, { signal, accept = '*/*' } = {}) {
     try { await res.body?.cancel(); } catch {}
     cur = new URL(loc, cur).href;
   }
-  throw httpErr(502, '重定向太多次', 'redirects');
+  throw httpErr(502, '重定向次数过多', 'redirects');
 }
 
 // 清单里的离线包条目：只留认得的扩展、有 sha256 的；镜像当场过白名单，过不了的只记主机名（界面上当理由）。
@@ -114,22 +114,22 @@ async function fetchGithubSource(repo, build, version) {
     res = await trustedFetch(manifestUrl(repo, version), { signal: AbortSignal.timeout(MANIFEST_TIMEOUT), accept: 'application/json' });
   } catch (e) {
     if (e?.code === 'untrusted' || e?.code === 'redirects') return { ok: false, code: 'untrusted', reason: String(e.message) };
-    return { ok: false, code: 'offline', reason: '连不上 GitHub（' + String(e?.cause?.code || e?.message || e).slice(0, 120) + '），稍后重试，或手动上传离线包' };
+    return { ok: false, code: 'offline', reason: '无法连接 GitHub（' + String(e?.cause?.code || e?.message || e).slice(0, 120) + '），请稍后重试，或上传离线包' };
   }
   if (res.status === 404) {
-    return { ok: false, code: 'not-found', reason: 'GitHub 上找不到 v' + version + ' 的公开发版（私有版或没公开发布的版本匿名下不了），请手动上传随安装包发的离线包' };
+    return { ok: false, code: 'not-found', reason: 'GitHub 上未找到 v' + version + ' 的公开发布（私有版或未公开发布的版本无法匿名下载），请上传随安装包提供的离线包' };
   }
-  if (!res.ok) return { ok: false, code: 'offline', reason: 'GitHub 回 HTTP ' + res.status + '，稍后重试，或手动上传离线包' };
+  if (!res.ok) return { ok: false, code: 'offline', reason: 'GitHub 返回 HTTP ' + res.status + '，请稍后重试，或上传离线包' };
   let m;
   try {
     const text = await res.text();
-    if (text.length > 512 * 1024) throw new Error('清单太大');
+    if (text.length > 512 * 1024) throw new Error('清单文件过大');
     m = JSON.parse(text.replace(/^﻿/, ''));
   } catch (e) {
-    return { ok: false, code: 'bad-manifest', reason: 'GitHub 上 v' + version + ' 的发版清单读不懂（' + String(e?.message || e).slice(0, 80) + '）' };
+    return { ok: false, code: 'bad-manifest', reason: 'GitHub 上 v' + version + ' 的发布清单无法解析（' + String(e?.message || e).slice(0, 80) + '）' };
   }
   if (String(m?.buildId || '') !== build) {
-    return { ok: false, code: 'mismatch', reason: 'GitHub 上 v' + version + ' 的发版和本机主程序不是同一次打包（发版 ' + (m?.buildId || '未标记') + '，本机 ' + build + '），请手动上传随安装包发的离线包' };
+    return { ok: false, code: 'mismatch', reason: 'GitHub 上 v' + version + ' 的发布与本机主程序并非同一次构建（发布 ' + (m?.buildId || '未标记') + '，本机 ' + build + '），请上传随安装包提供的离线包' };
   }
   return { ok: true, from: 'github', buildId: build, version, repo, modules: pickModules(m.modules, version) };
 }
@@ -144,7 +144,7 @@ function quickSource() {
   const r = releaseRepo();
   if (r.off) return { ok: false, code: 'feed-off', reason: '更新源已关闭（clientUpdateFeed），不从 GitHub 拉；可以手动上传离线包' };
   if (!r.repo) return { ok: false, code: 'feed-custom', reason: '更新源不是 GitHub 发布仓库，找不到这一版的离线包；可以手动上传' };
-  if (!version) return { ok: false, code: 'source', reason: '主程序打包号里没有版本号（' + build + '），没法按版本找发版' };
+  if (!version) return { ok: false, code: 'source', reason: '主程序构建号中没有版本号（' + build + '），无法按版本查找发布' };
   return { pending: true, key: r.repo + '@' + build, repo: r.repo, build, version };
 }
 
@@ -176,15 +176,15 @@ function cachedSource() {
 // —— 每个扩展能不能从 GitHub 装 ——
 // { action: 'install'|'update'|null, version, size, from, reason, code, checking, upToDate }——不能装时 reason 是人话、code 给界面换译文
 function remoteInfo(st, pending, src) {
-  if (st.source === 'builtin') return { action: null, reason: '主程序内置，随主程序一起更新', code: 'builtin' };
-  if (!moduleOffered(st.id)) return { action: null, reason: '这一版不提供「' + st.label + '」', code: 'not-offered' };
+  if (st.source === 'builtin') return { action: null, reason: '内置组件，随主程序更新', code: 'builtin' };
+  if (!moduleOffered(st.id)) return { action: null, reason: '此版本不提供「' + st.label + '」', code: 'not-offered' };
   if (!src) return { action: null, checking: true, reason: '' };
   if (!src.ok) return { action: null, reason: src.reason, code: src.code };
   const meta = src.modules[st.id];
-  if (!meta) return { action: null, reason: '这一版的发版里没有「' + st.label + '」', code: 'absent' };
+  if (!meta) return { action: null, reason: '此版本的发布中没有「' + st.label + '」', code: 'absent' };
   const base = { version: meta.version, size: meta.size, from: src.from };
   if (!meta.mirrors.length && src.from !== 'local') return { ...base, action: null, reason: noMirrorReason(meta), code: 'untrusted' };
-  if (pending?.action === 'remove') return { ...base, action: null, reason: '已排队卸载，先撤销再装', code: 'remove' };
+  if (pending?.action === 'remove') return { ...base, action: null, reason: '已排队等待卸载，请撤销后再安装。', code: 'remove' };
   if (pending?.action === 'install' && pending.version === meta.version) return { ...base, action: null, reason: '' };
   if (st.installed && !st.error && st.version === meta.version) return { ...base, action: null, upToDate: true, reason: '' };
   return { ...base, action: st.installed ? 'update' : 'install', reason: '' };
@@ -298,7 +298,7 @@ function publish(j, force = false) {
  * 同一个扩展正在装时返回同一个 Promise。成功回 { ok, id, version, from, restartNeeded }；不能装时抛带 status / code 的错误。
  */
 export function installFromRelease(id) {
-  if (!CATALOG_BY_ID[id]) return Promise.reject(httpErr(400, '不认识的功能扩展：' + (id || '（没给 id）'), 'unknown'));
+  if (!CATALOG_BY_ID[id]) return Promise.reject(httpErr(400, '未知的功能扩展：' + (id || '（没给 id）'), 'unknown'));
   const cur = jobs.get(id);
   if (cur && cur.promise) return cur.promise;
   const j = { id, phase: 'prepare', received: 0, total: 0, version: '', from: '', error: '', at: Date.now(), promise: null };
@@ -319,12 +319,12 @@ export function installFromRelease(id) {
 async function runJob(j) {
   const st = moduleStatus(j.id);
   if (!baseBuildId()) throw httpErr(409, SOURCE_REASON, 'source');
-  if (st.source === 'builtin') throw httpErr(409, '「' + st.label + '」是主程序内置的，随主程序一起更新，不用另装', 'builtin');
-  if (!moduleOffered(j.id)) throw httpErr(409, '这一版不提供「' + st.label + '」', 'not-offered');
+  if (st.source === 'builtin') throw httpErr(409, '「' + st.label + '」为内置组件，随主程序更新，无需单独安装', 'builtin');
+  if (!moduleOffered(j.id)) throw httpErr(409, '此版本不提供「' + st.label + '」', 'not-offered');
   const src = await releaseSource({ refresh: !!(rel.result && !rel.result.ok) });
   if (!src.ok) throw httpErr(src.code === 'offline' ? 503 : 409, src.reason, src.code);
   const meta = src.modules[j.id];
-  if (!meta) throw httpErr(409, '这一版的发版里没有「' + st.label + '」', 'absent');
+  if (!meta) throw httpErr(409, '此版本的发布中没有「' + st.label + '」', 'absent');
   Object.assign(j, { version: meta.version, total: meta.size, from: src.from });
 
   mkdirSync(STAGING_DIR, { recursive: true });

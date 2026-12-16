@@ -81,8 +81,8 @@ export function createAccount(S) {
         refreshAccts(); recents = recentUsers();
         lgReset();
         if (e.user) pickRecent(e.user);
-        lgErr = e.user ? t('{name} 的登录已失效，请重新输入密码。', { name: e.user }) : t('这个账号的登录已失效，请重新登录。');
-      } else acctErr = t('连不上服务器，稍后再试');
+        lgErr = e.user ? t('{name} 的登录已失效，请重新输入密码。', { name: e.user }) : t('此账号的登录已失效，请重新登录。');
+      } else acctErr = t('无法连接服务器，请稍后重试');
     }
   }
   async function addSignIn() {

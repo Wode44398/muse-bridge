@@ -2,7 +2,9 @@
 
 This file is **binding** for everyone who writes English UI strings for The Bridge (bridge `web/src`
 and dimensio `harness/web/src`). Code mechanics (`t()` / `tc()` / `tr()`, dictionary files, the
-checker) are in `GUIDE.md` next to this file — read that first; nothing here repeats it.
+checker) are in `GUIDE.md` next to this file — read that first; nothing here repeats it. How the
+Chinese source text itself is written (formal register, word choice, which hints to keep) is in
+`ZH-STYLE.md`.
 
 How to use this file:
 
@@ -231,7 +233,7 @@ When over budget: drop articles, use the short variant listed in §4 (“Full ac
 
 - Translate the **intent**; drop wordplay that has no English equivalent. Don’t transliterate.
 - Chinese mechanical metaphors → the English product term: 挂进输入栏 → “Add to composer”;
-  铸快照 → “Create snapshot”; 总闸 → “Master switch”; 收尾 → “Finishing up”; 召唤 → “Hand off to”.
+  创建聊天快照 → “Create chat snapshots”; 总闸 → “Master switch”; 收尾 → “Finishing up”; 召唤 → “Hand off to”.
 - Humour/greetings: 夜深了 → “Up late?”; 早上好/中午好/下午好/晚上好 → Good morning / Good afternoon /
   Good afternoon / Good evening. Personalized: “Good evening, {name}”.
 - Emoji and symbols in the Chinese (⛔ ⏳ ✓ →) are kept as-is and in the same position.
@@ -338,7 +340,7 @@ Plain key = the Default column. Other columns are `tc('<id>', '中文')` variant
 | 回收站 | Recycle Bin | — | — | — | Recycle Bin (both; it is the PC’s real Recycle Bin) |
 | 属性 | Properties | — | — | — | files: Get Info (menu) / Info (pane); explorer: Properties |
 | 类型 / 种类 | Type | — | — | — | Type (both) |
-| 在资源管理器中显示 / 定位 | Show in File Explorer | — | — | — | files: Reveal |
+| 在文件资源管理器中显示 / 定位 | Show in File Explorer | — | — | — | files: Reveal |
 | 压缩 | Compact (context) | Compact | Compact | — | Compress |
 | 跟随系统 | System | System | System | — | settings (iOS shell): Automatic |
 | 额度 | Usage limit | Usage limit | Usage limit | — | admin: Quota |
@@ -389,14 +391,14 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 编辑消息 | Edit message | — | — |
 | 编辑并重试 | Edit and retry | — | — |
 | 从这里改写 / 改写 | Edit from here | 改写失败: Couldn’t edit | coined from Claude “Rewind to here” |
-| 撤回 | Unsend | — | iMessage/Instagram |
+| 撤回 | Unsend | settings 撤回更新: Withdraw | iMessage/Instagram |
 | 送达 / 没送达 | Delivered / Not delivered | — | Claude |
 | 排队 / 已排队 | Queued | — | Claude: “Queued” |
 | 待送达的插话 | Queued messages | — | Claude: “Queued messages” |
 | 插话 | Steer | claude: Queue; status: Steering | OpenAI: 正在引导→Steering |
 | 立即中断并发送 | Send now | long: Interrupt and send | Claude: “Send now” |
 | 附件 | Attachment | plural: Attachments | Claude, OpenAI |
-| 当附件提问 | Ask about this | 当附件向 Claude 提问: Ask Claude about this | coined |
+| 作为附件提问 | Ask about this | 作为附件向 Claude 提问: Ask Claude about this | coined |
 | 引用对话 | Reference chat | — | coined; ChatGPT “Reference chat history” |
 | 续聊 | Continue chat | — | — |
 | 继续 / 接着做 | Continue | paused thing: Resume | OpenAI: 继续→Continue / Resume |
@@ -474,7 +476,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 中文 | English | Context variants | Evidence / notes |
 |---|---|---|---|
 | 运行档位 / 档位 | Mode | full label: Permission mode; admin: Tier | Claude “Permission mode” |
-| 档位胶囊 | Mode picker | — | — |
+| 档位按钮 | Mode picker | — | — |
 | 默认 | Default | — | Claude mode label |
 | 接受编辑 / 自动接受编辑 | Accept edits | — | Claude |
 | 计划模式 | Plan mode | mode option 先出计划: Plan first | Claude, OpenAI |
@@ -538,7 +540,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | token | token | plural: tokens | — |
 | 入 / 出 | In / Out | full: Input / Output | Claude |
 | 回滚 / 回滚到这里 | Rewind / Rewind to here | 回滚中: Rewinding…; 已回滚: Rewound | Claude |
-| 前滚 | Redo rewind | — | Claude |
+| 前滚 | Redo rewind | no such button in the UI; in sentences write “undo the rewind” | Claude |
 | 检查点 | Checkpoint | — | Claude CLI |
 | 轮内快照 | Mid-turn snapshot | — | coined |
 | 文件+对话 / 仅文件 | Files and conversation / Files only | claude: Code and conversation / Code only | Claude “Restore code and conversation” |
@@ -553,10 +555,10 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 生效 / 生效中 | Active | extension column: Enabled for | Claude CLI “Goal active” |
 | 驳回 / 撤销驳回 | Reject / Undo reject | 已驳回: Rejected | Claude |
 | 已失效 / 已被替代 / 已退场 | Stale / Superseded / Retired | — | Claude |
-| 被隔离 | Quarantined | — | coined |
+| 已隔离 | Quarantined | — | coined |
 | 挂靠文件 | Linked file | — | coined |
-| 你确认过 / 验证过 / 观察到 / 推测 | Confirmed by you / Verified / Observed / Inferred | — | coined (evidence levels) |
-| 偏好 / 做法 / 参考 | Preference / Practice / Reference | — | coined (memory kinds) |
+| 你已确认 / 已验证 / 观察到 / 推测 | Confirmed by you / Verified / Observed / Inferred | — | coined (evidence levels) |
+| 偏好 / 做法 / 参考 | Preference / Practice / Reference | vertex 做法: Method | coined (memory kinds) |
 | 主题 / 标题 / 一句话说明 / 正文 / 证据 | Topic / Title / Description / Body / Evidence | 正文 in md: Normal text | memory fields |
 | 适用范围 / 记忆范围 | Scope | — | Claude |
 | 到期时间 | Expires | 去掉到期时间: Remove expiration | Claude |
@@ -597,7 +599,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 |---|---|---|---|
 | agent / Agent | agent (mid-sentence), Agent (label start) | {n} 个 agent: {n} agents | Claude |
 | Agent 开关 | Agents | subtitle: Turn agents on or off · Sign-in status | iOS toggle list |
-| 能用的 agent | Available agents | — | — |
+| 可用 agent | Available agents | — | — |
 | 子 agent / 子代理 | Subagent | plural: Subagents | Claude, OpenAI |
 | 主对话 | Main agent | — | Claude |
 | 工作流 | Workflow | — | Claude |
@@ -629,7 +631,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 自定义服务 | Custom provider | — | coined |
 | OpenAI 兼容接口 | OpenAI-compatible API | — | — |
 | 接口地址 | Base URL | — | Claude “API base URL” |
-| API Key / Key | API key | 已配 Key: Key set | Claude (lowercase key) |
+| API Key / Key | API key | 已配置 Key: Key set | Claude (lowercase key) |
 | 思考强度 / 强度 | Effort | chatgpt: Thinking effort; codex: Reasoning effort; vertex: Thinking level | Claude, OpenAI, Gemini |
 | 推理强度 | Reasoning effort | — | OpenAI |
 | 思考深度 / 思考等级 / 思考档 | Effort | vertex: Thinking level | — |
@@ -689,7 +691,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 简介 / 显示简介 | Info / Get Info | — | iOS Files |
 | 打开方式 | Open with… | error: Couldn’t open with app | OpenAI, Windows |
 | 用默认应用打开 | Open with default app | short: Open | — |
-| 在资源管理器中显示 | Show in File Explorer | tight: Show in Explorer; files: Reveal | OpenAI |
+| 在文件资源管理器中显示 | Show in File Explorer | tight: Show in Explorer; files: Reveal | OpenAI |
 | 定位 | Reveal | Reveal in file tree | Claude |
 | 完整路径 / 复制路径 | Full path / Copy path | toast: Path copied | Claude, OpenAI |
 | 名称 | Name | — | Windows column |
@@ -779,7 +781,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 快照 | Snapshot | — | OpenAI “snapshot of this chat” |
 | 快照对话（旧称） | ~~Snapshot chat~~ → Temporary chat | — | renamed 2026-10-22 (S1-6): “snapshot” stays for /chat links and mid-turn checkpoints |
 | 临时对话 | Temporary chat | section: Temporary chats; New temporary chat; Temporary chat recycle bin | ChatGPT “Temporary chat” |
-| 铸快照 | Create chat snapshots | Allowed to create snapshots | coined |
+| 创建聊天快照 | Create chat snapshots | Allowed to create snapshots | coined |
 | 新建快照（旧称） | ~~New snapshot~~ → New temporary chat | — | renamed 2026-10-22 (S1-6) |
 | 关停 | Shut down | — | — |
 | 销毁 | Delete | Deleted automatically after 1 hour with no new messages | user-facing “delete” |
@@ -855,7 +857,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 悬浮外壳 | Floating shell | — | coined |
 | 横屏 / 竖屏 | Landscape / Portrait | 横竖屏对调: Rotate | iOS |
 | 分屏 | Split view | — | Claude |
-| 格 | Pane | 第 {n} 格：{x}: Pane {n}: {x} | Claude |
+| 格 | Pane | 窗格 {n}：{x}: Pane {n}: {x} | Claude |
 | 主窗 | Main window | — | macOS/Windows |
 | 独立窗口 | Separate window | action: Open in new window | OpenAI “separate windows”, 在新窗口中打开→Open in new window |
 | 侧栏 / 边栏 | Sidebar | Open / Close / Collapse / Expand sidebar; 收起侧栏 / 展开侧栏: Collapse sidebar / Expand sidebar; Claude page top-bar menu button: tc('claude', '收起侧栏') Close sidebar | Claude |
@@ -921,7 +923,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 额度正常 / 接近上限 / 已达上限 | Within limit / Approaching limit / Limit reached | — | Claude |
 | % 已用 / % 剩余 | {pct}% used / {pct}% left | — | Claude, OpenAI |
 | 暂无额度数据 | Usage unavailable | — | Claude |
-| Claude 账号 | Claude account | 切到此号: Switch to this account | — |
+| Claude 账号 | Claude account | 设为当前: Switch to this account | — |
 | 通知 | Notifications | 任务通知: Task notifications | OpenAI |
 | 快捷键 | Keyboard shortcuts | singular: Shortcut | Claude |
 | 热键 | Hotkey | — | OpenAI |
@@ -932,7 +934,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 检查更新 | Check for updates | desktop menu item: Check for updates… (sentence case, §1.2, even though Claude’s native menu is title case) | Claude |
 | 有新版本 | Update available | — | Claude |
 | 已是最新版本 | You’re up to date | — | Apple |
-| 一键更新 | Update now | — | — |
+| 立即更新 | Update now | — | — |
 | 重启以更新 | Relaunch to update | Relaunch now | Claude |
 | 版本 / 当前版本 | Version / Current version | — | OpenAI |
 | 版本历史 / 新版本说明 | Version history / What’s new | — | OpenAI, Claude |
@@ -1070,15 +1072,15 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 快速提问 | Quick Ask | — | coined |
 | 扩展 / 扩展中心 | Extensions | subtitle: Skills · Connectors · Plugins | Claude |
 | 技能 | Skills | Upload skill (see §4.6) | Claude, OpenAI |
-| 技能包 / 包 / 整包 | Bundle | Uninstall bundle; Enable bundle | Claude (.mcpb bundles) |
+| 技能包 / 包 / 整包 | Bundle | 卸载整包: Uninstall bundle; Enable bundle | Claude (.mcpb bundles) |
 | 连接器 | Connectors | Add connector; Edit connector | Claude |
 | 插件 | Plugins | chatgpt: 应用 → Apps | OpenAI, Claude |
-| 生效 Agent | Enabled for | — | — |
+| 生效 agent | Enabled for | — | — |
 | 已安装 | Installed | — | OpenAI |
 | 卸载 | Uninstall | Uninstall “{name}”? | OpenAI, Claude |
 | 内置 | Built-in | — | Claude |
 | 环境变量 / 请求头 / 服务地址 / 启动命令 | Environment variables / Request headers / Server URL / Command | — | Claude |
-| 本地命令 (stdio) / 远程 HTTP / 远程 SSE | Local command (stdio) / Remote HTTP (Streamable HTTP) / Remote SSE | — | Claude |
+| 本地命令（stdio） / 远程 HTTP / 远程 SSE | Local command (stdio) / Remote HTTP (Streamable HTTP) / Remote SSE | — | Claude |
 | 传输（MCP） | Transport | — | MCP spec |
 
 ### 4.18 Generic actions and states
@@ -1098,7 +1100,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 加载中… / 载入中… / 读取中… / 正在加载… | Loading… | reading one named file: Reading {name}… | OpenAI 正在加载…→Loading… |
 | 加载失败 / 读取失败 | Couldn’t load | with reason: Couldn’t load: {reason}; with remedy: Couldn’t load. Try again. | §1.5 |
 | 操作失败 | Something went wrong | with reason: Something went wrong: {reason} | §1.5 unknown failure |
-| 恢复 | Restore | window: Restore; hidden item: Unhide | Windows |
+| 恢复 | Restore | window: Restore; hidden item: Unhide; claude 暂停后恢复: Resume | Windows |
 | 回到底部 | Scroll to bottom | — | Claude, OpenAI 滚动到底部→Scroll to bottom |
 | 状态 / 来源 / 备注 / 说明 | Status / Source / Note / Description | — | OpenAI 状态→Status, 来源→Source |
 | 未设置 / 未分组 | Not set / Ungrouped | — | — |
@@ -1149,7 +1151,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 收起 / 展开（面板） | Collapse / Expand | — | Claude |
 | 收起 / 展开（文字、列表） | Show less / Show more | — | OpenAI |
 | 隐藏 / 已隐藏 / 恢复显示 | Hide / Hidden / Unhide | — | OpenAI |
-| 勾选 | Select | 部分成员已勾: Some selected | Claude |
+| 勾选 | Select | 部分扩展已启用: Some extensions enabled | Claude |
 | 已选 / 已选择 | {n} selected | bare: Selected | Claude |
 | 全选 / 多选 | Select all / Select | — | OpenAI, iOS |
 | 切换 | Switch | tooltip toggles: Toggle | OpenAI |
@@ -1197,7 +1199,7 @@ Names for the app’s own features. Use them exactly, in sentence case except wh
 | 在新会话中实施 | Implement in new session | Plan-card option; mirrors Claude CLI’s clean-context approval |
 | 轮内快照 | Mid-turn snapshot | Checkpoint taken inside a turn |
 | 全局记忆 / 项目记忆 | Global memory / Project memory | Parallels Claude “Global instructions” / “Project knowledge” |
-| 被隔离 | Quarantined | Memory held out of the prompt for safety |
+| 已隔离 | Quarantined | Memory held out of the prompt for safety |
 | 控制面文件 | Control file | Instructions/run config/session log that always need approval |
 | 软闸 | Safeguard | Rules that prevent mistakes; explicitly not a sandbox |
 | 安全栅门 | Safety fallback | Automatic model switch when a safety gate trips |
@@ -1222,9 +1224,9 @@ Names for the app’s own features. Use them exactly, in sentence case except wh
 | 空间壁纸 | Spatial wallpaper | Depth-parallax wallpaper; echoes iOS “Spatial Scene” |
 | 流体壁纸 | Fluid wallpaper | The WASM fluid simulation wallpaper |
 | 明亮系统 / 深色系统 | Light set / Dark set | Wallpaper families bound to appearance |
-| 你确认过 / 验证过 / 观察到 / 推测 | Confirmed by you / Verified / Observed / Inferred | Memory evidence levels, strongest first |
+| 你已确认 / 已验证 / 观察到 / 推测 | Confirmed by you / Verified / Observed / Inferred | Memory evidence levels, strongest first |
 | Codex 登录态镜像 | Codex sign-in sharing | Copies Codex credentials to clients |
-| 铸快照 | Create chat snapshots | Permission to mint public /chat snapshots |
+| 创建聊天快照 | Create chat snapshots | Permission to mint public /chat snapshots |
 
 ---
 

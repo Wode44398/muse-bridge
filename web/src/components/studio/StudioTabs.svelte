@@ -154,7 +154,7 @@
   function tabDrop(node, p) {
     const opts = (pp) => ({
       key: 'studio-seg:' + pp, effect: 'send',
-      label: () => t('切到{page}', { page: labels[pp] }),
+      label: () => t('切换到{page}', { page: labels[pp] }),
       accept: (pl) => !!slotDropFor(pp, pl, null),
       spring: () => onchange?.(pp),
       drop: (pl) => { onchange?.(pp); return slotDropFor(pp, pl, null)?.(); },

@@ -219,7 +219,7 @@
     if (!ui.booted || s === 'home' || s === 'files') return;
     if (screenOn(s)) { if (lockedPage && pageUnavailable) pageUnavailable = false; return; }
     untrack(() => {
-      showToast(t('这个分页已被管理员关闭'), 'err');
+      showToast(t('此分页已被管理员关闭'), 'err');
       if (lockedPage) { pageUnavailable = true; return; }
       ui.screen = rootScreen();
     });
@@ -273,7 +273,7 @@
       appRecent = appRecent.filter((k) => keep.includes(k));
       if (!here) { if (lockedPage && isAppKey(s) && pageUnavailable) pageUnavailable = false; return; }
       // 普通提示，不用 'err'：这是告知（插件停用 / 应用撤了），没有能拿去「问 Claude」诊断的报错
-      showToast(t('这个应用已经不可用了'));
+      showToast(t('此应用已不可用'));
       if (lockedPage) { pageUnavailable = true; return; }
       ui.screen = rootScreen();
     });
@@ -604,7 +604,7 @@
 
 {#if lockedPage && pageUnavailable}
   <div class="page-gone" role="status">
-    <p>{t('这个分页已不可用')}</p>
+    <p>{t('此分页已不可用')}</p>
     <button type="button" onclick={() => window.close()}>{t('关闭窗口')}</button>
   </div>
 {/if}
@@ -617,16 +617,16 @@
     <!-- 原因见 lib/server.js offlineWhy()：断网 / 临时地址换了（Cloudflare 回 530）/ 电脑那头没应答 / 说不清。
          -manual：这台设备回家连 Wi-Fi 也不会自己找回来（网页、桌面页、没有局域网候选的 App），只能去电脑上看新地址。
          offSrv：服务端跑在服务器上（/api/auth 的 hosting，lib/deployFlags.js serverHosted），「电脑」换成「服务器」、不说睡眠和客户端 -->
-    {#if ui.offlineWhy === 'network'}{t('离线 · 这台设备没有网络；可浏览本地缓存，联网后自动重连')}
-    {:else if updateInfo.serverRestart?.phase === 'going'}{updateInfo.serverRestart.reason === 'update' ? t('服务器正在更新，一两分钟后自动重连') : t('服务器正在重启，几秒后自动重连')}
-    {:else if ui.offlineWhy === 'address'}{offSrv ? t('连不上 · 服务器的临时地址可能已经变了：回家连上同一个 Wi-Fi 会自动更新，或到服务器上查看新地址') : t('连不上 · 服务器的临时地址可能已经变了：回家连上同一个 Wi-Fi 会自动更新，或在电脑上查看新地址')}
-    {:else if ui.offlineWhy === 'address-manual'}{offSrv ? t('连不上 · 服务器的临时地址可能已经变了：到服务器上查看新地址，用新地址重新打开，或在设置里填新地址') : t('连不上 · 服务器的临时地址可能已经变了：到电脑上查看新地址，用新地址重新打开，或在设置里填新地址')}
-    {:else if ui.offlineWhy === 'computer' && offlineAt}{offSrv ? t('离线 · 服务器从 {time} 起没有应答：可能在重启、关机或出了故障；恢复后自动重连', { time: hhmm(offlineAt) }) : t('离线 · 电脑从 {time} 起没有应答：可能睡眠、关机或退出了客户端；恢复后自动重连', { time: hhmm(offlineAt) })}
-    {:else if ui.offlineWhy === 'computer'}{offSrv ? t('离线 · 服务器那头没应答：可能在重启、关机或出了故障；恢复后自动重连') : t('离线 · 电脑那头没应答：可能睡眠、关机或退出了客户端；恢复后自动重连')}
-    {:else if ui.offlineWhy === 'unreachable-temp'}{offSrv ? t('离线 · 连不上服务器：网络不通，或服务器的临时地址变了；可浏览本地缓存，恢复后自动重连') : t('离线 · 连不上电脑：网络不通，或服务器的临时地址变了；可浏览本地缓存，恢复后自动重连')}
-    {:else if ui.offlineWhy === 'unreachable-temp-manual'}{offSrv ? t('离线 · 连不上服务器：网络不通，或服务器的临时地址变了（变了要到服务器上查看新地址）；可浏览本地缓存') : t('离线 · 连不上电脑：网络不通，或服务器的临时地址变了（变了要到电脑上查看新地址）；可浏览本地缓存')}
-    {:else if offlineAt}{offSrv ? t('离线 · {time} 起连不上服务器：可能在重启、关机或出了故障，也可能是网络不通；可浏览本地缓存，恢复后自动重连', { time: hhmm(offlineAt) }) : t('离线 · {time} 起连不上电脑：可能睡眠、关机或退出了客户端，也可能是网络不通；可浏览本地缓存，恢复后自动重连', { time: hhmm(offlineAt) })}
-    {:else}{offSrv ? t('离线 · 连不上服务器；可浏览本地缓存，恢复网络后自动重连') : t('离线 · 连不上电脑；可浏览本地缓存，恢复网络后自动重连')}{/if}
+    {#if ui.offlineWhy === 'network'}{t('离线 · 此设备未联网。可浏览本地缓存，联网后将自动重新连接。')}
+    {:else if updateInfo.serverRestart?.phase === 'going'}{updateInfo.serverRestart.reason === 'update' ? t('服务器正在更新，将在 1–2 分钟后自动重新连接') : t('服务器正在重启，稍后将自动重新连接')}
+    {:else if ui.offlineWhy === 'address'}{offSrv ? t('无法连接 · 服务器临时地址可能已变更。连接到与服务器相同的 Wi-Fi 后将自动更新，或在服务器上查看新地址。') : t('无法连接 · 服务器临时地址可能已变更。连接到与电脑相同的 Wi-Fi 后将自动更新，或在电脑上查看新地址。')}
+    {:else if ui.offlineWhy === 'address-manual'}{offSrv ? t('无法连接 · 服务器临时地址可能已变更。请在服务器上查看新地址，然后用新地址重新打开，或在设置中填写。') : t('无法连接 · 服务器临时地址可能已变更。请在电脑上查看新地址，然后用新地址重新打开，或在设置中填写。')}
+    {:else if ui.offlineWhy === 'computer' && offlineAt}{offSrv ? t('离线 · 服务器自 {time} 起无响应，可能正在重启、已关机或发生故障。恢复后将自动重新连接。', { time: hhmm(offlineAt) }) : t('离线 · 电脑自 {time} 起无响应，可能已睡眠、关机或退出客户端。恢复后将自动重新连接。', { time: hhmm(offlineAt) })}
+    {:else if ui.offlineWhy === 'computer'}{offSrv ? t('离线 · 服务器无响应，可能正在重启、已关机或发生故障。恢复后将自动重新连接。') : t('离线 · 电脑无响应，可能已睡眠、关机或退出客户端。恢复后将自动重新连接。')}
+    {:else if ui.offlineWhy === 'unreachable-temp'}{offSrv ? t('离线 · 无法连接服务器：网络中断或服务器临时地址已变更。可浏览本地缓存，恢复后将自动重新连接。') : t('离线 · 无法连接电脑：网络中断或服务器临时地址已变更。可浏览本地缓存，恢复后将自动重新连接。')}
+    {:else if ui.offlineWhy === 'unreachable-temp-manual'}{offSrv ? t('离线 · 无法连接服务器：网络中断或服务器临时地址已变更。如地址已变更，请在服务器上查看新地址。可浏览本地缓存。') : t('离线 · 无法连接电脑：网络中断或服务器临时地址已变更。如地址已变更，请在电脑上查看新地址。可浏览本地缓存。')}
+    {:else if offlineAt}{offSrv ? t('离线 · 自 {time} 起无法连接服务器：服务器可能正在重启、已关机或发生故障，也可能是网络中断。可浏览本地缓存，恢复后将自动重新连接。', { time: hhmm(offlineAt) }) : t('离线 · 自 {time} 起无法连接电脑：电脑可能已睡眠、关机或退出客户端，也可能是网络中断。可浏览本地缓存，恢复后将自动重新连接。', { time: hhmm(offlineAt) })}
+    {:else}{offSrv ? t('离线 · 无法连接服务器。可浏览本地缓存，网络恢复后将自动重新连接。') : t('离线 · 无法连接电脑。可浏览本地缓存，网络恢复后将自动重新连接。')}{/if}
     {#if srvProcCtl}
       <button class="ob-btn" onclick={() => srvProcCtl.open()}>{t('服务控制台')}</button>
     {/if}

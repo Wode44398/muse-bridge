@@ -61,7 +61,7 @@
   <div class="um-sep" role="separator"></div>
   <button class="um-i" role="menuitem" onclick={() => pick(() => { if (isPageWindow() && canOpenPageInWindow()) openPageInWindow('files', { title: t('工作空间') }); else goFrom('files', () => { ui.screen = 'files'; }); })}><span class="ic" aria-hidden="true">&#xe072;</span><span class="um-l">{t('工作空间')}</span></button>
   {#if canScan && me.kind !== 'none'}
-    <button class="um-i" role="menuitem" onclick={() => pick(() => { ui.pairScan = { mode: 'scan' }; })}><span class="ic svg" aria-hidden="true">{@html SCAN}</span><span class="um-l">{t('扫一扫登录网页版')}</span></button>
+    <button class="um-i" role="menuitem" onclick={() => pick(() => { ui.pairScan = { mode: 'scan' }; })}><span class="ic svg" aria-hidden="true">{@html SCAN}</span><span class="um-l">{t('扫码登录网页版')}</span></button>
   {/if}
   {#if apps.length}
     <div class="um-sep" role="separator"></div>

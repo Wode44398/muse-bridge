@@ -6,8 +6,8 @@ const CAP = {
   process: t('运行外部程序'),
   network: t('访问网络'),
   files: t('读写服务器上的文件'),
-  env: t('读环境变量（可能含密钥）'),
-  core: t('调用 bridge 内部模块'),
+  env: t('读取环境变量（可能含密钥）'),
+  core: t('调用 Bridge 内部模块'),
 };
 export const capText = (c) => CAP[c] || tr(String(c));
 export const joinList = (xs) => xs.join(isEn() ? ', ' : '、');
@@ -36,13 +36,13 @@ const sentence = (s) => { const x = String(s || '').trim(); return /[。.!！?�
 export function communityConfirm({ name, v, publisher, kind, caps = [], notes = '', restart = false, has = false, down = false }) {
   const server = kind === 'server';
   const title = !has ? t('安装社区插件「{name}」v{v}？', { name, v })
-    : down ? t('把「{name}」降到 v{v}？', { name, v }) : t('把「{name}」更新到 v{v}？', { name, v });
+    : down ? t('将「{name}」降级到 v{v}？', { name, v }) : t('将「{name}」更新到 v{v}？', { name, v });
   const who = publisher ? t('作者 @{login}。', { login: publisher }) : '';
   const risk = server
-    ? [capsText(caps) ? t('含服务端代码，检测到的能力：{caps}。', { caps: capsText(caps) }) : t('含服务端代码，没检测到特别的能力。'),
-      t('没有人工审核；它会以 bridge 的全部权限在这台服务器上运行，能读写服务器上的文件、用你的账号。只装你信得过的作者的插件。')]
-    : [t('社区插件没有人工审核。它只在沙箱页面里运行，用到对话或文件时还会单独问你。')];
-  const desc = [who, ...risk, notes ? t('这一版：{notes}', { notes: sentence(tr(notes)) }) : '', has ? t('旧版留在回收区，可以随时回退。') : '', restart ? t('要重启 bridge 才生效。') : '']
+    ? [capsText(caps) ? t('含服务端代码，检测到的能力：{caps}。', { caps: capsText(caps) }) : t('含服务端代码，未检测到特殊能力。'),
+      t('此插件未经人工审核，将以 Bridge 的全部权限在此服务器上运行，可读写服务器文件并使用你的账号。请仅安装可信作者发布的插件。')]
+    : [t('社区插件未经人工审核。此插件仅在沙箱页面中运行，使用对话或文件前将单独请求授权。')];
+  const desc = [who, ...risk, notes ? t('此版本：{notes}', { notes: sentence(tr(notes)) }) : '', has ? t('旧版本将保留在回收区，可随时回退。') : '', restart ? t('重启 Bridge 后生效。') : '']
     .filter(Boolean).join(' ');
   const yes = server
     ? (!has ? t('我了解风险，安装') : down ? t('我了解风险，降级') : t('我了解风险，更新'))
@@ -57,10 +57,10 @@ export const ackConfirm = (a, { has = false, down = false } = {}) =>
 // 投稿状态（GET /api/plugins/community/submission）
 export const SUB_TEXT = {
   checking: t('检查中'),
-  failed: t('没通过'),
-  merged: t('已合并，等上架'),
+  failed: t('未通过'),
+  merged: t('已合并，待上架'),
   live: t('已上架'),
   closed: t('拉取请求已关闭'),
-  unknown: t('暂时查不到状态'),
+  unknown: t('无法获取状态'),
 };
 export const subDone = (s) => s === 'live' || s === 'failed' || s === 'closed';

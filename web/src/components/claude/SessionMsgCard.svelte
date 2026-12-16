@@ -54,7 +54,7 @@
     <div class="smc-head">
       <span class="smc-ic">{@render linkIc()}</span>
       <span class="smc-kind">{t('转自原会话')}</span>
-      <button class="smc-from" disabled={IS_CSNAP || !part.from} title={t('打开这个会话')} onclick={() => openOwn(part.from)}>{fromTitle}</button>
+      <button class="smc-from" disabled={IS_CSNAP || !part.from} title={t('打开此会话')} onclick={() => openOwn(part.from)}>{fromTitle}</button>
     </div>
     <div class="smc-body sel-text" class:clamp={long && !open}>
       {#if sections}

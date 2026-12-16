@@ -102,7 +102,7 @@ test('没接管：老路照旧——打本机 PORT 的 /health、Key 读 runtime
     assert.doesNotMatch(e.message, /本机部署/);
     return true;
   });
-  await assert.rejects(() => localAdapter.test(), /本机还没装模型/);
+  await assert.rejects(() => localAdapter.test(), /本机尚未安装模型/);
 });
 
 test('接管：status 打插件地址（带路径前缀）、带插件 Key 与 x-bridge-agent: studio；unloaded 当可用，installed 恒真、带 managedBy', async () => {

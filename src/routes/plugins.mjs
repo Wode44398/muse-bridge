@@ -115,7 +115,7 @@ export function builtinOptions(source, spec = {}) {
   if (source === 'claude.models') return CAPABILITIES.claude.models.map((m) => ({ value: m.id, label: m.name }));
   if (source === 'claude.efforts') return CAPABILITIES.claude.efforts.map((e) => ({ value: e.id, label: e.name }));
   if (source === 'users' || source === 'users:user' || source === 'users:service') {
-    const tierName = { user: '普通档', pro: 'Pro 档' };
+    const tierName = { user: '普通档', pro: '完全信任档' };
     const list = listUsers()
       .filter((u) => !u.disabled)
       .filter((u) => source !== 'users:user' || u.tier === 'user')
@@ -172,12 +172,12 @@ export function registerPluginRoutes(router, { identify }) {
   const admin = (req, res) => {
     const ctx = requireCtx(identify, req, res);
     if (!ctx) return null;
-    if (!can(ctx, 'server.manage')) { json(res, 403, { error: '只有服务器主机能管理插件' }); return null; }
+    if (!can(ctx, 'server.manage')) { json(res, 403, { error: '仅服务器主机可管理插件' }); return null; }
     return ctx;
   };
   const body = async (req) => {
     const raw = await readBody(req, 1_000_000);
-    try { return raw ? JSON.parse(raw) : {}; } catch { throw new PluginError(400, '请求体不是合法 JSON'); }
+    try { return raw ? JSON.parse(raw) : {}; } catch { throw new PluginError(400, '请求体不是有效的 JSON'); }
   };
 
   router.on('GET', '/api/plugins', async (req, res) => {
@@ -191,7 +191,7 @@ export function registerPluginRoutes(router, { identify }) {
     if (!who) return;
     try {
       const b = await body(req);
-      if (!kernel.isActive(String(b.id || ''))) throw new PluginError(404, '插件没开着');
+      if (!kernel.isActive(String(b.id || ''))) throw new PluginError(404, '插件未启用');
       const r = await runAction(String(b.id), String(b.action || ''), who, b.args);
       json(res, 200, { ...r, plugin: pluginView(kernel.get(String(b.id))) });
     } catch (e) { json(res, e.status || 400, { error: String(e?.message || e) }); }
@@ -221,14 +221,14 @@ export function registerPluginRoutes(router, { identify }) {
     const id = url.searchParams.get('id') || '';
     // name=plugin：插件自己的日志（ctx.log / warn / error；插件关着也能看最近的）
     if ((url.searchParams.get('name') || '') === 'plugin') {
-      if (!kernel.has(id)) { json(res, 404, { error: '没有这个插件' }); return; }
+      if (!kernel.has(id)) { json(res, 404, { error: '未找到该插件' }); return; }
       const lines = pluginLogs(id, { lines: Number(url.searchParams.get('lines')) || 200, level: url.searchParams.get('level') || '' });
       json(res, 200, { name: 'plugin', entries: lines, lines: lines.map((l) => `${new Date(l.t).toLocaleString('zh-CN', { hour12: false })} ${l.level === 'info' ? '' : l.level.toUpperCase() + ' '}${l.text}`) });
       return;
     }
     const c = kernel.contextOf(id);
     const h = c && c.process ? c.process.get(url.searchParams.get('name') || '') : null;
-    if (!h) { json(res, 404, { error: '没有这个子进程' }); return; }
+    if (!h) { json(res, 404, { error: '未找到该子进程' }); return; }
     json(res, 200, { lines: h.tail(Number(url.searchParams.get('lines')) || 200), ...h.info() });
   });
 
@@ -252,7 +252,7 @@ export function registerPluginRoutes(router, { identify }) {
       if (!kernel.has(String(b.id || ''))) throw new PluginError(404, '没有插件「' + b.id + '」');
       // 新授权了主机本人 / pro 档账号：要用户在设置页再点一次确认
       const risky = b.confirmGrant ? [] : riskyGrants(String(b.id), b.config || {});
-      if (risky.length) { json(res, 409, { error: '要确认授权', needConfirm: { accounts: risky } }); return; }
+      if (risky.length) { json(res, 409, { error: '需要确认授权', needConfirm: { accounts: risky } }); return; }
       const p = await kernel.setConfig(String(b.id), b.config || {});
       changed();
       json(res, 200, { plugin: pluginView(p), ...pluginsOverview() });
@@ -386,7 +386,7 @@ export function registerPluginRoutes(router, { identify }) {
       json(res, 200, await uiMod.viewApp(c, { plugin: String(b.plugin || ''), id: String(b.id || ''), state: b.state }));
     } catch (e) {
       const status = e?.status || (e?.message === 'body too large' ? 413 : 400);
-      json(res, status, { error: status === 413 && e?.message === 'body too large' ? '请求体太大了' : String(e?.message || e) });
+      json(res, status, { error: status === 413 && e?.message === 'body too large' ? '请求体过大' : String(e?.message || e) });
     }
   });
 
@@ -402,24 +402,24 @@ export function registerPluginRoutes(router, { identify }) {
       if (b.which === 'app') {
         const id = String(b.id || '');
         const hit = ident && kernel.isActive(id) ? findApp(c, id, String(b.app || '')) : null;
-        if (!hit || hit.kind !== 'page') throw new PluginError(403, '打不开这个应用');
+        if (!hit || hit.kind !== 'page') throw new PluginError(403, '无法打开此应用');
         json(res, 200, { ...mintTicket(id, ident, { app: hit.id }), page: '/plugins/' + id + '/' + hit.page });
         return;
       }
-      if (!ident) throw new PluginError(403, '打不开这个插件的页面');
+      if (!ident) throw new PluginError(403, '无法打开此插件的页面');
       if (b.which === 'workbench') {
         const id = String(b.id || '');
         const want = String(b.page || '').replace(/^\/+/, '');
         const hit = (await uiView(c)).workbench.find((w) => w.plugin === id && w.page === want);
-        if (!hit || !kernel.isActive(id)) throw new PluginError(403, '打不开这个插件的页面');
+        if (!hit || !kernel.isActive(id)) throw new PluginError(403, '无法打开此插件的页面');
         json(res, 200, { ...mintTicket(id, ident), page: '/plugins/' + id + '/' + hit.page });
         return;
       }
       const p = kernel.get(String(b.id || ''));
-      if (!pageAllowed(c, p)) throw new PluginError(403, '打不开这个插件的页面');
+      if (!pageAllowed(c, p)) throw new PluginError(403, '无法打开此插件的页面');
       const ui = p.extra.ui;
       const page = b.which === 'settings' && ui.settings ? ui.settings : (ui.panel?.page || ui.settings);
-      if (b.which === 'settings' && !can(c, 'server.manage')) throw new PluginError(403, '只有服务器主机能改插件设置');
+      if (b.which === 'settings' && !can(c, 'server.manage')) throw new PluginError(403, '仅服务器主机可修改插件设置');
       json(res, 200, { ...mintTicket(p.id, ident), page: '/plugins/' + p.id + '/' + page });
     } catch (e) { fail(res, e); }
   });
@@ -459,7 +459,7 @@ export function registerPluginRoutes(router, { identify }) {
     const m = /^\/api\/plugin\/([a-z][a-z0-9-]{0,47})\/_bridge\/([a-z][a-z0-9-]{0,31})(?:\/([a-z][a-z0-9-]{0,31}))?$/.exec(url.pathname);
     if (!m) { json(res, 404, { error: 'not found' }); return; }
     const [, id, op, sub = ''] = m;
-    if (!kernel.isActive(id)) { json(res, 404, { error: '插件没开着' }); return; }
+    if (!kernel.isActive(id)) { json(res, 404, { error: '插件未启用' }); return; }
     const tok = ticketOf(req);
     let who;
     let ident = null;   // 内部请求（/api/chat 等）用的身份；票据路径在这里现解析，cookie 路径到 pageOp 里再按需拼
@@ -470,7 +470,7 @@ export function registerPluginRoutes(router, { identify }) {
       if (!info) { json(res, 401, { error: 'plugin ticket expired' }); return; }
       // contextFor 把认不出的身份兜底成主机——票上只该是主机或成员，别的一律不认
       const k = info.identity && info.identity.kind;
-      if (k !== 'admin' && k !== 'user') { json(res, 403, { error: '这个身份用不了插件页面' }); return; }
+      if (k !== 'admin' && k !== 'user') { json(res, 403, { error: '当前身份无法使用插件页面' }); return; }
       // 票上是签票那一刻的身份快照，最长能续 12 小时：每次都按账号库现状重解析一遍。账号停用 / 删了就拿不到，
       // 当场作废这张票（cookie 那头此刻已经失效，这里不能还认）；档位、agent 勾选改过的也以现在的为准。
       ident = identityOfContext(contextFor(info.identity));
@@ -481,10 +481,10 @@ export function registerPluginRoutes(router, { identify }) {
       who = requireCtx(identify, req, res);
       if (!who) return;
     }
-    if (who.kind !== 'admin' && who.kind !== 'user') { json(res, 403, { error: '这个身份用不了插件页面' }); return; }
+    if (who.kind !== 'admin' && who.kind !== 'user') { json(res, 403, { error: '当前身份无法使用插件页面' }); return; }
     if (PAGE_OPS.has(op)) { await pageOp(req, res, url, who, ident, id, op, sub, ticketApp); return; }
     if (!HOST_OPS.has(op) || sub) { json(res, 404, { error: 'not found' }); return; }
-    if (!can(who, 'server.manage')) { json(res, 403, { error: '只有服务器主机能改插件设置' }); return; }
+    if (!can(who, 'server.manage')) { json(res, 403, { error: '仅服务器主机可修改插件设置' }); return; }
     try {
       if (op === 'config' && req.method === 'GET') {
         const p = kernel.get(id);
@@ -496,7 +496,7 @@ export function registerPluginRoutes(router, { identify }) {
         if (!patch) throw new PluginError(400, '要 patch：{ 字段: 新值 }');
         const next = { ...(kernel.readState().plugins[id]?.config || {}), ...patch };
         const risky = b.confirmGrant ? [] : riskyGrants(id, next);
-        if (risky.length) { json(res, 409, { error: '要确认授权', needConfirm: { accounts: risky } }); return; }
+        if (risky.length) { json(res, 409, { error: '需要确认授权', needConfirm: { accounts: risky } }); return; }
         const p = await kernel.setConfig(id, next);
         changed();
         json(res, 200, { config: p.config, problems: p.problems });
@@ -526,7 +526,7 @@ export function registerPluginRoutes(router, { identify }) {
     if (res.headersSent) { try { res.end(); } catch {} return; }
     const status = e?.status || (e?.message === 'body too large' ? 413 : 400);
     json(res, status, {
-      error: status === 413 && e?.message === 'body too large' ? '请求体太大了' : String(e?.message || e),
+      error: status === 413 && e?.message === 'body too large' ? '请求体过大' : String(e?.message || e),
       ...(e?.needGrant ? { needGrant: e.needGrant } : {}), ...(e?.undeclared ? { undeclared: true, ...(e.perm ? { perm: e.perm } : {}) } : {}),
     });
   };
@@ -534,13 +534,13 @@ export function registerPluginRoutes(router, { identify }) {
   // 页面宿主能力。who = 已判过「能用这个插件页面」的身份；ident = 票据路径已按账号库现解析的身份
   //（cookie 路径为 null）；ticketApp = 票据上的应用 id（嵌入模式为 null）。
   async function pageOp(req, res, url, who, ident, id, op, sub, ticketApp) {
-    if (!canUsePluginPages(who, id)) { json(res, 403, { error: '你用不了这个插件的页面' }); return; }
+    if (!canUsePluginPages(who, id)) { json(res, 403, { error: '你无法使用此插件的页面' }); return; }
     const M = req.method;
     const q = (k) => url.searchParams.get(k) || '';
     // 内部请求（/api/chat 等）要的身份：票据路径用上面现解析的；cookie 路径（登录态刚验过）从账号库现拼
     const identity = () => {
       const i = ident || identityOfContext(who);
-      if (!i) throw new PluginError(403, '认不出你的身份（账号可能已停用），重新登录再试');
+      if (!i) throw new PluginError(403, '无法识别你的身份，账号可能已停用。请重新登录后重试。');
       return i;
     };
     const nope = () => json(res, 404, { error: 'not found' });
@@ -550,7 +550,7 @@ export function registerPluginRoutes(router, { identify }) {
         const b = await body(req);
         const name = String(b.name || '');
         if (!hasSocket(id, name)) { json(res, 404, { error: '插件没有这个实时通道：' + name }); return; }
-        if (socketWho(id, name) !== 'members' && !can(who, 'server.manage')) { json(res, 403, { error: '这个实时通道只给服务器主机' }); return; }
+        if (socketWho(id, name) !== 'members' && !can(who, 'server.manage')) { json(res, 403, { error: '此实时通道仅限服务器主机使用' }); return; }
         json(res, 200, mintSocketTicket(id, name, who, b.query));
         return;
       }
@@ -572,7 +572,7 @@ export function registerPluginRoutes(router, { identify }) {
         else if (sub === 'read') streamHandle(rec, res);
         else {
           // 先判能不能写再收字节（别白收 50MB）；只读的身份（档位降了）签过的 rw 句柄也不让写
-          if (rec.mode !== 'rw' || who.readOnly) throw new PluginError(403, '这个文件是只读打开的，不能存回');
+          if (rec.mode !== 'rw' || who.readOnly) throw new PluginError(403, '此文件以只读方式打开，无法保存');
           json(res, 200, await writeHandle(rec, await readRaw(req, WRITE_MAX)));
         }
       } else if (op === 'chat') {
@@ -607,7 +607,7 @@ export function registerPluginRoutes(router, { identify }) {
   const member = (req, res) => {
     const c = requireCtx(identify, req, res);
     if (!c) return null;
-    if (c.kind !== 'admin' && c.kind !== 'user') { json(res, 403, { error: '这个身份用不了插件页面' }); return null; }
+    if (c.kind !== 'admin' && c.kind !== 'user') { json(res, 403, { error: '当前身份无法使用插件页面' }); return null; }
     return c;
   };
   // 纵深防御：「允许」「签文件句柄」「中转请求」只认 bridge 自己界面发的请求——web/src/lib/api.js 的 req()
@@ -627,7 +627,7 @@ export function registerPluginRoutes(router, { identify }) {
     // 不带 plugin：设置 › 页面权限 的总览（这个身份能管的每个插件一行）
     if (!url.searchParams.has('plugin')) { json(res, 200, grantsList(c)); return; }
     const id = url.searchParams.get('plugin') || '';
-    if (!kernel.has(id)) { json(res, 404, { error: '没有这个插件' }); return; }
+    if (!kernel.has(id)) { json(res, 404, { error: '未找到该插件' }); return; }
     json(res, 200, grantsView(id, c.key));
   });
   router.on('POST', '/api/plugins/grants', async (req, res) => {

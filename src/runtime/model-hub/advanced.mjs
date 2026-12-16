@@ -28,14 +28,14 @@ function intIn(v, lo, hi, what, strict) {
   if (v === undefined || v === null || v === '') return undefined;
   const n = Number(v);
   if (Number.isInteger(n) && n >= lo && n <= hi) return n;
-  if (strict) throw bad(`${what}要是 ${lo}–${hi} 之间的整数`);
+  if (strict) throw bad(`${what}必须为 ${lo}–${hi} 之间的整数`);
   return undefined;
 }
 function numIn(v, lo, hi, what, strict) {
   if (v === undefined || v === null || v === '') return undefined;
   const n = Number(v);
   if (Number.isFinite(n) && n >= lo && n <= hi) return Math.round(n * 1000) / 1000;
-  if (strict) throw bad(`${what}要在 ${lo}–${hi} 之间`);
+  if (strict) throw bad(`${what}必须在 ${lo}–${hi} 之间`);
   return undefined;
 }
 const boolOr = (v) => (typeof v === 'boolean' ? v : undefined);
@@ -48,18 +48,18 @@ function tierValue(v, where, strict) {
   if (isObj(v)) {
     const s = JSON.stringify(v);
     if (s.length <= 2000) return JSON.parse(s);
-    if (strict) throw bad(`${where}的发送值太长（上限 2000 字符）`);
+    if (strict) throw bad(`${where}的发送值过长，上限为 2000 个字符`);
     return null;
   }
-  if (strict) throw bad(`${where}的发送值要是文字、数字、true / false 或 JSON 对象`);
+  if (strict) throw bad(`${where}的发送值必须为文本、数字、true、false 或 JSON 对象`);
   return null;
 }
 function cleanTiers(list, strict) {
   const out = [], seen = new Set();
   for (const t of Array.isArray(list) ? list : []) {
     const id = String(t?.id ?? '').trim().toLowerCase();
-    if (!TIER_ID_RE.test(id)) { if (strict) throw bad(`档位 ID「${id.slice(0, 30)}」不合法（小写字母数字与 _ -，最长 24）`); continue; }
-    if (seen.has(id)) { if (strict) throw bad(`档位「${id}」重复了`); continue; }
+    if (!TIER_ID_RE.test(id)) { if (strict) throw bad(`档位 ID「${id.slice(0, 30)}」无效：仅限小写字母、数字、_ 和 -，最多 24 个字符`); continue; }
+    if (seen.has(id)) { if (strict) throw bad(`档位「${id}」重复`); continue; }
     if (out.length >= MAX_TIERS) { if (strict) throw bad(`档位最多 ${MAX_TIERS} 个`); break; }
     seen.add(id);
     const name = String(t?.name ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 24) || id;
@@ -71,18 +71,18 @@ function cleanField(v, strict) {
   const s = String(v ?? '').trim();
   if (!s) return '';
   if (FIELD_RE.test(s) && !s.split('.').some((k) => BAD_KEYS.has(k))) return s;
-  if (strict) throw bad(`写入字段「${s.slice(0, 60)}」不合法（点分路径，如 reasoning_effort、output_config.effort）`);
+  if (strict) throw bad(`写入字段「${s.slice(0, 60)}」无效：需为点分路径，例如 reasoning_effort、output_config.effort`);
   return '';
 }
 
 /** 思考写法的整块覆盖 → { thinking, efforts, effortField, effortDefault } 或 undefined（= 按知识层）。 */
 export function cleanThink(v, { strict = false } = {}) {
   if (!isObj(v)) return undefined;
-  if (!THINK_KINDS.includes(v.thinking)) { if (strict) throw bad('思考方式只能是 不思考 / 预算 / 自适应 / 档位'); return undefined; }
+  if (!THINK_KINDS.includes(v.thinking)) { if (strict) throw bad('思考方式仅支持「不思考」「预算」「自适应」「档位」'); return undefined; }
   const thinking = v.thinking;
   if (thinking === 'none') return { thinking, efforts: [], effortField: '', effortDefault: '' };
   const efforts = cleanTiers(v.efforts, strict);
-  if (!efforts.length) { if (strict) throw bad('至少要有一个档位（不想发思考参数就选「不思考」）'); return undefined; }
+  if (!efforts.length) { if (strict) throw bad('请至少添加一个档位；如不发送思考参数，请选择「不思考」'); return undefined; }
   const effortField = thinking === 'effort' ? cleanField(v.effortField, strict) : '';
   const effortDefault = efforts.some((t) => t.id === v.effortDefault) ? v.effortDefault : '';
   return { thinking, efforts, effortField, effortDefault };
@@ -96,7 +96,7 @@ export function cleanOver(v, { strict = false } = {}) {
   const max = intIn(v.maxOutput, OUT_MIN, OUT_MAX, '输出上限', strict);
   if (ctx !== undefined) out.contextWindow = ctx;
   if (max !== undefined) out.maxOutput = max;
-  if (ctx !== undefined && max !== undefined && max > ctx) { if (strict) throw bad('输出上限不能大于上下文窗口'); delete out.maxOutput; }
+  if (ctx !== undefined && max !== undefined && max > ctx) { if (strict) throw bad('输出上限不得超过上下文窗口'); delete out.maxOutput; }
   const vision = boolOr(v.vision), always = boolOr(v.alwaysThinks);
   if (vision !== undefined) out.vision = vision;
   if (always !== undefined) out.alwaysThinks = always;
@@ -110,10 +110,10 @@ export function cleanExtraBody(v, { strict = false } = {}) {
   const s = String(v ?? '').trim();
   if (!s) return '';
   const fail = (msg) => { if (strict) throw bad(msg); return ''; };
-  if (s.length > 8000) return fail('额外请求体太长（上限 8000 字符）');
+  if (s.length > 8000) return fail('额外请求体过长，上限为 8000 个字符');
   let o;
-  try { o = JSON.parse(s); } catch (e) { return fail('额外请求体不是合法 JSON：' + ((e && e.message) || '')); }
-  if (!isObj(o)) return fail('额外请求体要是 JSON 对象（{…}）');
+  try { o = JSON.parse(s); } catch (e) { return fail('额外请求体不是有效的 JSON：' + ((e && e.message) || '')); }
+  if (!isObj(o)) return fail('额外请求体必须是 JSON 对象（{…}）');
   return s;
 }
 
@@ -127,10 +127,10 @@ export function cleanParams(v, { strict = false } = {}) {
   set('topP', numIn(v.topP, 0, 1, 'top_p ', strict));
   set('topK', intIn(v.topK, 1, 1000, 'top_k ', strict));
   if (PARAM_THINK.includes(v.thinking)) out.thinking = v.thinking;
-  else if (strict && v.thinking != null && v.thinking !== 'auto' && v.thinking !== '') throw bad('思考策略只能是 跟随输入框 / 始终开 / 始终关');
+  else if (strict && v.thinking != null && v.thinking !== 'auto' && v.thinking !== '') throw bad('思考策略仅支持「跟随输入框」「始终开启」「始终关闭」');
   set('thinkingBudget', intIn(v.thinkingBudget, 1024, 200_000, '思考预算', strict));
   const stop = Array.isArray(v.stop) ? [...new Set(v.stop.map((x) => String(x ?? '').slice(0, 64)).filter(Boolean))] : [];
-  if (strict && stop.length > 8) throw bad('停止序列最多 8 个');
+  if (strict && stop.length > 8) throw bad('停止序列不能超过 8 个');
   if (stop.length) out.stop = stop.slice(0, 8);
   const extra = cleanExtraBody(v.extraBody, { strict });
   if (extra) out.extraBody = extra;
@@ -143,7 +143,7 @@ export function cleanCompat(v, { strict = false } = {}) {
   const out = {};
   for (const k of COMPAT_BOOLS) { const b = boolOr(v[k]); if (b !== undefined) out[k] = b; }
   if (MAX_TOKENS_FIELDS.includes(v.maxTokensField)) out.maxTokensField = v.maxTokensField;
-  else if (strict && v.maxTokensField != null && v.maxTokensField !== '') throw bad('输出上限字段只能是 max_tokens / max_completion_tokens');
+  else if (strict && v.maxTokensField != null && v.maxTokensField !== '') throw bad('输出上限字段仅支持 max_tokens 或 max_completion_tokens');
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -178,7 +178,7 @@ export const RESPONSES_MODES = Object.freeze(['native', 'translate']);
 export function cleanResponsesApi(v, { strict = false } = {}) {
   if (RESPONSES_MODES.includes(v)) return v;
   if (v == null || v === '' || v === 'auto') return undefined;
-  if (strict) throw bad('Responses 接口只能是 auto / native / translate');
+  if (strict) throw bad('Responses 接口仅支持 auto、native、translate');
   return undefined;
 }
 

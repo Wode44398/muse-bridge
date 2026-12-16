@@ -145,7 +145,7 @@
         catch (e) {
           // 子目录没了（深链过期、手改了 hash）：回根；其余错误（断网）原地提示不跳。
           if (e?.status === 401 || (!initial && e?.status !== 404)) throw e;
-          if (!initial) toast(t('这个文件夹已不存在'));
+          if (!initial) toast(t('此文件夹已不存在'));
           history.replaceState(history.state, '', location.pathname + location.search);
           next = ''; got = topItems;
         }
@@ -176,7 +176,7 @@
   function open(it) {
     if (it.isDir) { openDir(it); return; }
     if (!viewOf(it)) {
-      if (NO_VIEW_EXT.has(fkExt(it.name))) toast(t('这种文件无法在线预览，已开始下载'));
+      if (NO_VIEW_EXT.has(fkExt(it.name))) toast(t('此类文件不支持在线预览，已开始下载'));
       download(it); return;
     }
     const { seq, index } = buildSequence(files, it, { same: (a, b) => a.name === b.name });
@@ -192,7 +192,7 @@
     document.body.appendChild(a); a.click(); a.remove();
   }
   async function download(it) {
-    if (it.size > TRACK_MAX) { nativeDownload(it); toast(t('已交给浏览器下载')); return; }
+    if (it.size > TRACK_MAX) { nativeDownload(it); toast(t('已转由浏览器下载')); return; }
     const id = 'd' + Date.now() + (uid++);
     tasks = [...tasks, { id, name: it.name, total: it.size || 0, sent: 0, status: 'run', ctrl: new AbortController() }];
     // Svelte5 深代理：必须改数组里的代理元素，改裸字面量 UI 不动（同 FilesPanel.downloadTracked）。
@@ -331,13 +331,13 @@
       <section class="state card">
         <div class="badge muted">{@html '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17H7A5 5 0 0 1 7 7"/><path d="M15 7h2a5 5 0 0 1 4 8"/><path d="M8 12h4"/><path d="m3 3 18 18"/></svg>'}</div>
         <h1>{t('链接已失效')}</h1>
-        <p>{t('这个分享不存在或已经过期。')}<br />{t('如需继续访问，请联系分享者重新分享。')}</p>
+        <p>{t('此分享不存在或已过期。')}<br />{t('如需继续访问，请联系分享者重新分享。')}</p>
       </section>
     {:else if phase === 'error'}
       <section class="state card">
         <div class="badge ficon">{@html fileIcon('', { size: 44 })}</div>
         <h1>{t('加载失败')}</h1>
-        <p>{t('网络好像不太顺畅，稍后再试一次。')}</p>
+        <p>{t('网络连接异常，请稍后重试。')}</p>
         <button class="btn" onclick={boot}>{t('重新加载')}</button>
       </section>
     {:else}
@@ -395,7 +395,7 @@
       {:else if !items.length}
         <div class="empty card" class:dim={listing}>
           <div class="badge ficon">{@html folderIcon({ size: 48, empty: true })}</div>
-          <p>{t('这个文件夹是空的')}</p>
+          <p>{t('此文件夹为空')}</p>
         </div>
       {:else if view === 'grid'}
         <div class="grid" class:dim={listing}>
@@ -439,9 +439,9 @@
         </div>
       {/if}
 
-      <footer class="foot">
-        {#if meta?.expiresAt}{t('链接有效期至 {time}，到期后内容自动删除', { time: fmtFull(meta.expiresAt) })}{:else}{t('只读分享，到期后内容自动删除')}{/if}
-      </footer>
+      {#if meta?.expiresAt}
+        <footer class="foot">{t('链接有效期至 {time}，到期后内容将自动删除。', { time: fmtFull(meta.expiresAt) })}</footer>
+      {/if}
     {/if}
   </div>
 </div>

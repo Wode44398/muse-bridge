@@ -59,13 +59,13 @@ function codeFields(ctx, body, agent) {
   if ('worktree' in body && !dim) out.worktree = body.worktree === true;
   if ('branch' in body && !dim) {
     const b = typeof body.branch === 'string' ? body.branch.trim() : '';
-    if (b && (b.startsWith('-') || /[\s~^:?*[\\]/.test(b))) throw Object.assign(new Error('分支名不合法'), { status: 400 });
+    if (b && (b.startsWith('-') || /[\s~^:?*[\\]/.test(b))) throw Object.assign(new Error('分支名称无效'), { status: 400 });
     out.branch = b || null;
   }
   if ('permissionMode' in body) {
     const m = body.permissionMode ? String(body.permissionMode) : '';
-    if (m && dim && !dimModesFor(ctx).includes(m)) throw Object.assign(new Error('你的账号不能选这个运行档位'), { status: 400 });
-    if (m && !dim && !permissionModesFor(ctx).includes(m)) throw Object.assign(new Error('你的账号不能选这个权限模式'), { status: 400 });
+    if (m && dim && !dimModesFor(ctx).includes(m)) throw Object.assign(new Error('你的账号无法使用此运行档位'), { status: 400 });
+    if (m && !dim && !permissionModesFor(ctx).includes(m)) throw Object.assign(new Error('你的账号无法使用此权限模式'), { status: 400 });
     out.permissionMode = m || null;
   }
   if ('fast' in body && !dim) out.fast = body.fast === true;
@@ -97,14 +97,14 @@ function rejectUltracode(body, res) {
 
 // 定时任务选的引擎对这个身份开着吗——全局开关 ∩ 按人授权，与聊天同口径（dimensio 另要扩展装着）。老客户端选 Gemini 引擎：410。
 function rejectAgent(ctx, agent, res) {
-  if (agent === 'vertex') { json(res, 410, { ok: false, error: 'Gemini 对话已下线，定时任务只能用 Claude 或 dimensio 跑' }); return true; }
+  if (agent === 'vertex') { json(res, 410, { ok: false, error: 'Gemini 对话已下线，定时任务仅支持 Claude 或 dimensio' }); return true; }
   if (agent === 'dimensio') {
     if (dimensioRoutineOk(ctx)) return false;
-    json(res, 403, { ok: false, error: 'dimensio 未启用，或你的账号没有使用权限' });
+    json(res, 403, { ok: false, error: 'dimensio 未启用，或你的账号无使用权限' });
     return true;
   }
   if (ctx.allowClaude) return false;
-  json(res, 403, { ok: false, error: 'Claude 未启用，或你的账号没有使用权限' });
+  json(res, 403, { ok: false, error: 'Claude 未启用，或你的账号无使用权限' });
   return true;
 }
 
@@ -114,14 +114,14 @@ function rejectRoutineCap(ctx, res, exceptId = '') {
   if (!Number.isFinite(cap)) return false;
   const on = routines.list(ctx.dataDir).filter((r) => r.enabled && r.id !== exceptId).length;
   if (on < cap) return false;
-  json(res, 400, { ok: false, error: `每人最多 ${cap} 条启用中的定时任务。先停用或删掉一条再加。` });
+  json(res, 400, { ok: false, error: `启用中的定时任务已达单人上限（${cap} 条），请先停用或删除一条。` });
   return true;
 }
 
 // 频率：严格校验（cron 写错、一次性没给时间当场报）。一次性的时间已经过了也拒——存进去也永远不会跑。
 function checkSchedule(s) {
   const n = routines.normSchedule(s, { strict: true });
-  if (n.type === 'once' && n.at <= Date.now()) throw Object.assign(new Error('一次性运行的时间已经过了，请选一个以后的时间'), { status: 400 });
+  if (n.type === 'once' && n.at <= Date.now()) throw Object.assign(new Error('所选运行时间已过，请选择未来的时间'), { status: 400 });
   return n;
 }
 

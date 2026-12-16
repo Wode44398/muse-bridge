@@ -12,6 +12,8 @@
 //                                                  run.need = { kind, text, obj?, tool? }：卡在等人（obj = 待批的命令或路径原文，≤120 字）
 //   projects(ctx) → [{ id, name, path, temp? }] | Promise
 //   sessionCwd?(ctx, sid) → string                 同步
+//   pathMoved?(ctx, from, to) → number             同步：一个工作目录整体从 from 挪到了 to（临时对话存为工作空间等，collab/move.mjs 调）；
+//                                                  这一家自己按路径记的会话目录（在 from 里面的）跟着改，回改了几条。不改会话的更新时刻
 //   recent?(ctx, scope?) → [{ sessionId, at, outcome: 'done' | 'error', title?, cwd?, text? }]
 //                                                  同步、只读内存：没走会话消息通知（runtime/notices.mjs）的那家补「最近结局」；记下一条后
 //                                                  发一个 WATCHED 里的总线事件或调 collab/step.mjs 的 pokeCollab(ctx.key) 让在跑表重算

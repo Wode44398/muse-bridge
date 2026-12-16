@@ -35,6 +35,7 @@ export default {
   variants: [{ id: 'new', label: '新版' }, { id: 'old', label: '现状' }],   // 第一个是默认；两个以上可并排对照
   themes: ['dark', 'light'],            // false = 不出明暗切换
   devices: ['desktop', 'phone'],        // 预设 desktop 1081×704、phone 393×852、tablet 820×1180；也可写 { id, label, w, h }
+                                        // 不写 phone 的（只有电脑版的页面）：手机上打开时把第一档整块等比缩小显示，不按手机宽度重排
   scenarios: [                          // 动作：外框的「演一遍」、逐帧、时间轴，和检测，都按动作来；第一个是默认选中的
     { id: 'open', label: '展开', run: (s, kit) => s.open(), duration: 560 },
     { id: 'close', label: '收起', setup: (s) => s.open(), run: (s) => s.close(), duration: 460 },

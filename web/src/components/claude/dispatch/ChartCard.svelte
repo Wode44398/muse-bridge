@@ -42,7 +42,7 @@
     const pts = dp.points || await loadAllPoints();
     if (!pts) {
       showAll = false;
-      showToast(canImport ? t('导入性价比图之后才有全图可看') : t('管理员导入性价比图之后才有全图可看'));
+      showToast(canImport ? t('导入性价比图后可查看全图') : t('管理员导入性价比图后可查看全图'));
     }
   }
   // 图谱被清掉 / 换了，全图的点没了：开关跟着关
@@ -65,14 +65,14 @@
     err = '';
     const bad = chartFileProblem(file);
     if (bad) {
-      err = bad === 'size' ? t('文件超过 12MB，导入不了') : bad === 'empty' ? t('这个文件是空的') : t('要的是「订阅 plan 性价比图」那个 HTML 文件');
+      err = bad === 'size' ? t('文件超过 12 MB，无法导入') : bad === 'empty' ? t('文件为空') : t('请选择「订阅 plan 性价比图」HTML 文件');
       return;
     }
     try {
       const c = await importChartFile(file);
       const date = String(c?.generated || '').slice(0, 10);
       showToast(date ? t('已导入 {date} 的性价比数据', { date }) : t('已导入性价比数据'));
-    } catch (e) { err = failText(e, t('没导入成')); }
+    } catch (e) { err = failText(e, t('导入失败')); }
   }
   function onFile(e) {
     const f = e.currentTarget.files?.[0];
@@ -85,14 +85,14 @@
       const c = await fetchChartOnline();
       const date = String(c?.generated || '').slice(0, 10);
       showToast(date ? t('已更新到 {date} 的性价比数据', { date }) : t('已更新性价比数据'));
-    } catch (e) { err = failText(e, t('没获取到')); }
+    } catch (e) { err = failText(e, t('获取失败')); }
   }
   async function doClear() {
-    const ok = await uiConfirm(t('恢复随版本内置的性价比数据？'), { detail: t('导入的那份会被清掉，四档落点按内置的数据重排。'), okLabel: t('恢复内置') });
+    const ok = await uiConfirm(t('恢复随版本内置的性价比数据？'), { detail: t('导入的数据将被清除，四档落点将按内置数据重新计算。'), okLabel: t('恢复内置') });
     if (!ok) return;
     err = '';
     try { await clearChart(); showToast(t('已恢复内置的性价比数据')); }
-    catch (e) { err = failText(e, t('没恢复成')); }
+    catch (e) { err = failText(e, t('恢复失败')); }
   }
 
   // —— 拖放 ——
@@ -157,7 +157,7 @@
   <div class="cc-chart" class:busy={!!busy} bind:this={chartEl}>
     {#if busy}<span class="cc-prog" role="progressbar" aria-label={busy === 'fetch' ? t('正在获取…') : busy === 'import' ? t('正在导入…') : t('正在恢复…')}></span>{/if}
     <PlanChart {candidates} {tiers} allPoints={showAll ? dp.points : null} showAll={showAll && !!dp.points} editable={canEdit}
-      emptyHint={emptyHint || (canImport ? '' : t('管理员导入「订阅 plan 性价比图」之后，这里会画出能派的模型和四条判定线。'))} store={S}
+      emptyHint={emptyHint || (canImport ? '' : t('管理员导入「订阅 plan 性价比图」后，此处将显示可调用的模型与四条判定线。'))} store={S}
       {onfloor} {onreset} onpick={canEdit ? pickPoint : null} />
   </div>
 
@@ -182,7 +182,7 @@
   </div>
 
   {#if over}
-    <div class="cc-drop" aria-hidden="true"><span>{busy ? t('上一个操作还没结束') : t('松手导入性价比图')}</span></div>
+    <div class="cc-drop" aria-hidden="true"><span>{busy ? t('上一项操作尚未完成') : t('松开以导入性价比图')}</span></div>
   {/if}
 </div>
 

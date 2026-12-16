@@ -10,7 +10,7 @@
 //
 // 动作的 args：积木里写的 args 之外，bridge 自动并入——标签页 { tab }、列表行 { id }、表单 { values }、开关 { value }。
 
-const CATS = ['餐饮', '交通', '购物', '其它'];
+const CATS = ['餐饮', '交通', '购物', '其他'];
 const DAY = 24 * 3600 * 1000;
 const dayKey = (t) => new Date(t).toISOString().slice(0, 10);
 const money = (n) => (Math.round(n * 100) / 100).toFixed(2);
@@ -18,7 +18,8 @@ const money = (n) => (Math.round(n * 100) / 100).toFixed(2);
 export function apply(ctx) {
   // 每个使用者一份：主机的身份上下文没有 user，记作 host
   const keyOf = (who) => 'entries:' + (who.user || 'host');
-  const load = (who) => ctx.store.get(keyOf(who), []);
+  // 旧版本把「其他」类别存成「其它」：读出时统一成新写法
+  const load = (who) => ctx.store.get(keyOf(who), []).map((e) => (e.cat === '其它' ? { ...e, cat: '其他' } : e));
   const save = (who, list) => { ctx.store.set(keyOf(who), list.slice(-500)); };
 
   ctx.ui.app({
@@ -48,7 +49,7 @@ export function apply(ctx) {
         const v = args.values || {};
         const amount = Number(v.amount);
         if (!Number.isFinite(amount) || amount <= 0) return '金额要是正数';
-        const cat = CATS.includes(v.cat) ? v.cat : '其它';
+        const cat = CATS.includes(v.cat) ? v.cat : '其他';
         const note = String(v.note || '').trim().slice(0, 60);
         save(who, [...load(who), { id: Date.now().toString(36), t: Date.now(), amount, cat, note }]);
         // 记完跳回概览：回新 state 就行
@@ -56,7 +57,7 @@ export function apply(ctx) {
       },
       remove: (who, { args }) => {
         save(who, load(who).filter((e) => e.id !== args.id));
-        return '删掉了';
+        return '已删除';
       },
       clear: (who, { state }) => {
         save(who, []);
@@ -75,7 +76,7 @@ export function apply(ctx) {
     const days = Array.from({ length: 7 }, (_, i) => dayKey(now - (6 - i) * DAY));
     const points = days.map((d) => [d.slice(5), Math.round(list.filter((e) => dayKey(e.t) === d).reduce((s, e) => s + e.amount, 0) * 100) / 100]);
     if (!list.length) {
-      return [{ type: 'empty', title: '还没记过账', desc: '切到「记一笔」写下第一笔', icon: 'plus' }];
+      return [{ type: 'empty', title: '还没记过账', desc: '切换到「记一笔」写下第一笔', icon: 'plus' }];
     }
     return [
       { type: 'stat', items: [
@@ -92,7 +93,7 @@ export function apply(ctx) {
 
   function entryList(list) {
     return {
-      type: 'list', empty: '还没有记录',
+      type: 'list', empty: '暂无记录',
       items: list.slice().reverse().slice(0, 100).map((e) => ({
         id: e.id,
         title: e.cat + '  ' + money(e.amount),
@@ -110,7 +111,7 @@ export function apply(ctx) {
           fields: {
             amount: { type: 'number', label: '金额', min: 0, placeholder: '0.00', required: true },
             cat: { type: 'string', label: '类别', enum: CATS, widget: 'segmented' },
-            note: { type: 'string', label: '备注', placeholder: '可不填' },
+            note: { type: 'string', label: '备注', placeholder: '选填' },
           },
           value: { cat: '餐饮' },
           submit: { label: '记上', action: 'add' },

@@ -138,7 +138,7 @@
 
   const meta = $derived(
     att?.pending
-      ? (look.isChat ? t('正在整理对话…') : t('上传中…'))
+      ? (look.isChat ? t('正在整理对话…') : t('正在上传…'))
       : look.isChat
         ? (att?.count ? t('引用对话 · {n} 条消息', { n: att.count }) : t('引用对话'))
         : (att?.note || attMeta(look, { folderWord: t('文件夹'), fileWord: t('文件') }))

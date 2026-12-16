@@ -71,7 +71,7 @@ export function startPairLogin(onUpdate) {
         catch (e) {
           if (dead()) return;
           if (e?.status === 404 || e?.status === 410) { emit({ status: 'expired' }); return; }
-          if (++fails > 6) { emit({ status: 'error', error: t('连不上服务器，点击重试') }); return; }
+          if (++fails > 6) { emit({ status: 'error', error: t('无法连接服务器，点击重试') }); return; }
           await sleep(1500 * fails);
           continue;
         }
@@ -98,7 +98,7 @@ export function startPairLogin(onUpdate) {
       }
     } catch (e) {
       if (dead()) return;
-      emit({ status: 'error', error: e?.body?.error || (e?.status === 429 ? t('请求过多，请稍后再试') : t('二维码生成失败，点击重试')) });
+      emit({ status: 'error', error: e?.body?.error || (e?.status === 429 ? t('请求过多，请稍后重试') : t('二维码生成失败，点击重试')) });
     }
   }
   // 首次 run 推到微任务：调用方多半在 $effect 里起我们，同步回调会让 effect 把回调里碰到的

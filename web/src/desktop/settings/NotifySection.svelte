@@ -76,12 +76,12 @@
       {/if}
     {/if}
     {#if !shell && browserPerm.v !== 'unsupported' && browserPerm.v !== 'granted'}
-      <DRow title={t('允许浏览器通知')} sub={browserPerm.v === 'denied' ? t('浏览器拒绝了通知：在地址栏左边的网站设置里改回「允许」。') : ''}>
+      <DRow title={t('允许浏览器通知')} sub={browserPerm.v === 'denied' ? t('浏览器已阻止通知。请在地址栏左侧的网站设置中改为「允许」。') : ''}>
         {#snippet trailing()}<DButton size="sm" disabled={browserPerm.v === 'denied'} onclick={requestBrowserPerm}>{t('允许')}</DButton>{/snippet}
       </DRow>
     {/if}
     <DRow title={t('测试通知')}>
-      {#snippet trailing()}<DButton size="sm" onclick={testNotice}>{t('发一条')}</DButton>{/snippet}
+      {#snippet trailing()}<DButton size="sm" onclick={testNotice}>{t('发送')}</DButton>{/snippet}
     </DRow>
   </DGroup>
 {/if}

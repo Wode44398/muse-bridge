@@ -55,7 +55,7 @@ export function registerModelHubSearchRoutes(router, { guard, post, json, sendEr
       const raw = await readBody(req, 128 * KB);
       b = raw.trim() ? JSON.parse(raw) : {};
     } catch {
-      json(res, 400, { ok: false, error: '请求体不是合法 JSON' }); return;
+      json(res, 400, { ok: false, error: '请求体不是有效的 JSON' }); return;
     }
     const callerKind = caller.ctx?.kind || 'admin';
     const pol = dimensioSearchPolicy({ callerKind });

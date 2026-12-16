@@ -46,10 +46,10 @@ function cleanPayload(pluginId, type, p) {
   const x = p && typeof p === 'object' && !Array.isArray(p) ? p : {};
   if (type === 'nav') {
     const to = String(x.to || '');
-    if (!NAV_TO.includes(to)) throw err(400, `nav 的 to 只能是 ${NAV_TO.join(' / ')}`);
+    if (!NAV_TO.includes(to)) throw err(400, `nav 的 to 必须是 ${NAV_TO.join(' / ')} 之一`);
     const out = { to };
     if (to === 'session') {
-      if (!SID_RE.test(String(x.session || ''))) throw err(400, 'nav 到会话要 session（会话 id）');
+      if (!SID_RE.test(String(x.session || ''))) throw err(400, '导航到会话需要 session（会话 id）');
       out.session = String(x.session);
     }
     if (to === 'file') {
@@ -57,7 +57,7 @@ function cleanPayload(pluginId, type, p) {
       if (x.ws) out.ws = str(x.ws, 2000);
     }
     if (to === 'app') {
-      if (!APP_REF_RE.test(String(x.app || ''))) throw err(400, "nav 到应用要 app（应用 id，或 '<插件>:<应用 id>'）");
+      if (!APP_REF_RE.test(String(x.app || ''))) throw err(400, "导航到应用需要 app（应用 id，或 '<插件>:<应用 id>'）");
       out.app = String(x.app);
     }
     return out;
@@ -65,7 +65,7 @@ function cleanPayload(pluginId, type, p) {
   if (type === 'composer') return { text: str(x.text, 20000) };
   if (type === 'grant') {
     const perm = String(x.perm || '');
-    if (!PAGE_PERMS.includes(perm) || !isDeclared(pluginId, perm)) throw err(400, `插件没有声明「${perm}」这个页面权限`);
+    if (!PAGE_PERMS.includes(perm) || !isDeclared(pluginId, perm)) throw err(400, `插件未声明页面权限「${perm}」`);
     return { perm };
   }
   if (type === 'pick.file') return { multiple: x.multiple === true, accept: str(x.accept, 200) };
@@ -75,12 +75,12 @@ function cleanPayload(pluginId, type, p) {
 /** 页面登记一个宿主请求。c = 使用者身份上下文；app = 票据里的应用 id（嵌入模式为请求体里的，可空）。 */
 export function createHostRequest(c, pluginId, app, type, payload) {
   const t = String(type || '');
-  if (!HOST_TYPES.includes(t)) throw err(400, `type 只能是 ${HOST_TYPES.join(' / ')}`);
+  if (!HOST_TYPES.includes(t)) throw err(400, `type 仅支持 ${HOST_TYPES.join(' / ')}`);
   const clean = cleanPayload(pluginId, t, payload);
   prune();
   let open = 0;
   for (const r of requests.values()) if (!r.done && r.plugin === pluginId && r.ownerKey === c.key) open++;
-  if (open >= HOST_OPEN_MAX) throw err(429, `挂着没处理的宿主请求太多了（最多 ${HOST_OPEN_MAX} 个），先处理完前面的`);
+  if (open >= HOST_OPEN_MAX) throw err(429, `待处理的宿主请求过多（上限 ${HOST_OPEN_MAX} 个），请先处理之前的请求`);
   const id = crypto.randomBytes(24).toString('base64url');
   const now = Date.now();
   requests.set(id, { req: id, plugin: pluginId, ownerKey: c.key, app: app || null, type: t, payload: clean, created: now, expires: now + HOST_TTL_MS, done: false, result: null });
@@ -102,7 +102,7 @@ function own(id, ownerKey, pluginId) {
  */
 export function waitHostRequest(id, pluginId, ownerKey, { ms = HOST_WAIT_MS, signal } = {}) {
   const r = own(id, ownerKey, pluginId);
-  if (!r) return Promise.reject(err(404, '没有这个宿主请求（不是你的，或已过期）'));
+  if (!r) return Promise.reject(err(404, '未找到该宿主请求（不属于你或已过期）'));
   if (r.done) return Promise.resolve({ done: true, result: r.result });
   return new Promise((resolve) => {
     let t = null;
@@ -126,8 +126,8 @@ export function waitHostRequest(id, pluginId, ownerKey, { ms = HOST_WAIT_MS, sig
 /** 主界面读一个请求（ownerKey 必须对得上）。 */
 export function hostRequestView(id, c) {
   const r = own(id, c?.key, null);
-  if (!r) throw err(404, '没有这个请求（不是你的，或已过期）');
-  if (r.done) throw err(409, '这个请求已经处理过了');
+  if (!r) throw err(404, '未找到该请求（不属于你或已过期）');
+  if (r.done) throw err(409, '此请求已处理');
   const p = kernel.get(r.plugin);
   const app = r.app ? findApp(c, r.plugin, r.app) : null;
   return { req: r.req, plugin: r.plugin, pluginName: p?.name || r.plugin, app: r.app, appTitle: app?.title || null, type: r.type, payload: r.payload };
@@ -136,8 +136,8 @@ export function hostRequestView(id, c) {
 /** 主界面处理完：按类型把结果整理好记下，唤醒等着的页面。 */
 export function completeHostRequest(id, c, result) {
   const r = own(id, c?.key, null);
-  if (!r) throw err(404, '没有这个请求（不是你的，或已过期）');
-  if (r.done) throw err(409, '这个请求已经处理过了');
+  if (!r) throw err(404, '未找到该请求（不属于你或已过期）');
+  if (r.done) throw err(409, '此请求已处理');
   const x = result && typeof result === 'object' && !Array.isArray(result) ? result : {};
   const settle = (value) => { r.done = true; r.result = value; wake(id); };
   if (r.type === 'nav' || r.type === 'composer') {

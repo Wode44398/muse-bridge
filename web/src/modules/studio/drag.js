@@ -23,10 +23,11 @@ export const SLOTS = {
   image: ['edit', 'ref', 'text'],
   video: ['first', 'last', 'ref', 'video', 'audio', 'text'],
   voice: ['text', 'audio'],
-  music: ['text', 'audio'],
+  music: ['text', 'song', 'audio'],
 };
-export const OPTIONAL_SLOTS = { video: ['video', 'audio'] };
-const ROLE_ACCEPTS = { edit: 'image', ref: 'image', first: 'image', last: 'image', audio: 'audio', video: 'video', text: 'text' };
+// 音乐页的「改这首」槽只在当前模型能接着改歌时才摆（Lyria 4，inputs.song）
+export const OPTIONAL_SLOTS = { video: ['video', 'audio'], music: ['song'] };
+const ROLE_ACCEPTS = { edit: 'image', ref: 'image', first: 'image', last: 'image', audio: 'audio', video: 'video', text: 'text', song: 'audio' };
 /** 角色收的素材类别（image / video / audio / text） */
 export const roleAccepts = (role) => ROLE_ACCEPTS[role] || 'image';
 
@@ -65,7 +66,8 @@ export function defaultRole(page, payload) {
   const order = {
     image: ['edit', 'ref'],
     video: [...(studio.drafts.video.inputs.some((x) => x.role === 'first') ? ['last', 'ref', 'first'] : ['first', 'ref', 'last']), 'video', 'audio'],
-    voice: ['audio'], music: ['audio'],
+    // 音乐页：带编辑签名的作品（Lyria 4 出的）默认当「改这首」，别的音频默认当参考
+    voice: ['audio'], music: payload.type === STUDIO_ASSET && payload.asset?.signed ? ['song', 'audio'] : ['audio', 'song'],
   }[page] || [];
   if (pk === 'text') return 'text';
   return order.find((r) => slotState(page, r, payload).ok) || null;
@@ -125,7 +127,7 @@ export async function dropInto(page, role, payload) {
     live.upload = uploadRel(m.path); live.url = m.url || live.url; live.pending = false;
     return true;
   }
-  dropToast(t('这个位置的文件要先放进工作空间'));
+  dropToast(t('此位置的文件需先添加到工作空间'));
   return false;
 }
 
@@ -135,7 +137,7 @@ export async function dropOsFile(page, role, file) {
   const kind = roleAccepts(role);
   // 上传本身走 uploadBlob 分段流式（服务端封顶 2GB），真正的上限是生成时服务端的「一次任务素材合计 200MB」
   // （modules/studio/server/jobs.mjs MAX_INPUT_BYTES：素材整份读进内存发给模型）。单个就超的当场说清，别传完才失败。
-  if (file.size > 200_000_000) { dropToast(t('文件超过 200MB（一次生成的素材合计上限）')); return false; }
+  if (file.size > 200_000_000) { dropToast(t('文件超过单次生成的素材总大小上限 200 MB')); return false; }
   const live = addInput(page, { role, url: kind === 'image' ? URL.createObjectURL(file) : '', name: file.name, kind, pending: true });
   // 图片宽高（尺寸「原图」显示实际像素用）：本地解码，不等上传
   if (kind === 'image' && live.url) {

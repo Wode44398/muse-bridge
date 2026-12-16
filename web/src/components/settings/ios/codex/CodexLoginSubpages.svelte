@@ -136,7 +136,7 @@
       <div class="ig cx-code-card">
         <button class="cx-code" type="button" onclick={() => copy('code', flow.userCode)} aria-label={t('复制验证码')}>
           <span class="cx-code-tx">{flow.userCode}</span>
-          <span class="cx-code-hint">{copied === 'code' ? t('已复制') : t('点按复制')}</span>
+          {#if copied === 'code'}<span class="cx-code-hint">{t('已复制')}</span>{/if}
         </button>
       </div>
     {/if}
@@ -182,7 +182,7 @@
 {#if flowId}
   {@render flowView()}
   {#if cx.errors.login}<p class="gfoot err">{cx.errors.login}</p>{/if}
-  <p class="gfoot">{t('先在 ChatGPT 网页「设置 › 安全」里打开设备码登录')}</p>
+  <p class="gfoot">{t('请先在 ChatGPT 网页版「设置 › 安全」中开启设备码登录。')}</p>
 
 {:else if reloginId}
   <!-- 正在发起，或发起失败 -->
@@ -196,28 +196,28 @@
     {/if}
   </div>
   {#if cx.errors.login}<p class="gfoot err">{cx.errors.login}</p>{/if}
-  <p class="gfoot">{t('先在 ChatGPT 网页「设置 › 安全」里打开设备码登录')}</p>
+  <p class="gfoot">{t('请先在 ChatGPT 网页版「设置 › 安全」中开启设备码登录。')}</p>
 
 {:else if isAdd}
   <h2 class="ghead">{t('ChatGPT 账号')}</h2>
   <div class="ig">
     <div class="r">
       <span class="r-main">
-        <input class="dv-in" bind:value={label} maxlength="40" placeholder={t('备注名（可不填）')} />
+        <input class="dv-in" bind:value={label} maxlength="40" placeholder={t('备注名（可选）')} />
       </span>
     </div>
     <button class="r" type="button" disabled={starting} onclick={begin}>
-      <span class="r-main center"><span class="r-tx accent">{starting ? t('正在发起…') : t('用 ChatGPT 账号登录')}</span></span>
+      <span class="r-main center"><span class="r-tx accent">{starting ? t('正在发起…') : t('使用 ChatGPT 账号登录')}</span></span>
     </button>
   </div>
   {#if cx.errors.login && errAt === 'device'}<p class="gfoot err">{cx.errors.login}</p>{/if}
-  <p class="gfoot">{t('先在 ChatGPT 网页「设置 › 安全」里打开设备码登录')}</p>
+  <p class="gfoot">{t('请先在 ChatGPT 网页版「设置 › 安全」中开启设备码登录。')}</p>
 
   <h2 class="ghead">{t('改用 API 密钥')}</h2>
   <div class="ig">
     <div class="r">
       <span class="r-main">
-        <input class="dv-in" bind:value={keyLabel} maxlength="40" placeholder={t('备注名（可不填）')} />
+        <input class="dv-in" bind:value={keyLabel} maxlength="40" placeholder={t('备注名（可选）')} />
       </span>
     </div>
     <div class="r">
@@ -234,7 +234,7 @@
       </span>
     </div>
     <button class="r" type="button" disabled={!apiKey.trim() || cx.busy === 'apikey'} onclick={addKey}>
-      <span class="r-main center"><span class="r-tx accent">{cx.busy === 'apikey' ? t('验证中…') : t('添加')}</span></span>
+      <span class="r-main center"><span class="r-tx accent">{cx.busy === 'apikey' ? t('正在验证…') : t('添加')}</span></span>
     </button>
   </div>
   {#if cx.errors.login && errAt === 'key'}<p class="gfoot err">{cx.errors.login}</p>{/if}

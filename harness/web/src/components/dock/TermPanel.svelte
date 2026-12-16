@@ -260,7 +260,7 @@
       class:wait={connecting && !failMsg}
       class:warn={exited}
       class:bad={!!failMsg}
-      title={failMsg || (exited ? t("终端已退出") : connecting ? t("连接终端…") : undefined)}
+      title={failMsg || (exited ? t("终端已退出") : connecting ? t("正在连接终端…") : undefined)}
     ></span>
     <span class="sp"></span>
     <IconButton icon="reload" label={t("重启终端")} size={coarse ? 40 : 30} iconSize={16} onclick={restart} />
@@ -281,7 +281,7 @@
     {:else if connecting && !greeted}
       <div class="veil">
         <Mark size={18} live />
-        <p>{t("连接终端…")}</p>
+        <p>{t("正在连接终端…")}</p>
       </div>
     {/if}
   </div>

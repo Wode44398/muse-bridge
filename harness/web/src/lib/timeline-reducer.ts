@@ -30,9 +30,9 @@ export function steerDeliveryHint(timeline: readonly Item[]): string {
   for (let i = timeline.length - 1; i >= 0; i--) {
     const it = timeline[i] as { kind?: string; status?: string; name?: string; steer?: boolean };
     if (it.kind === "user" && !it.steer) break; // 到这一轮的用户消息为止
-    if (it.kind === "tool" && it.status === "running" && it.name) return t("等「{tool}」跑完后送达", { tool: tr(toolMeta(it.name).verb) });
+    if (it.kind === "tool" && it.status === "running" && it.name) return t("将在「{tool}」完成后送达", { tool: tr(toolMeta(it.name).verb) });
   }
-  return t("下一步送达");
+  return t("将在下一步送达");
 }
 
 // E3：用户 /技能名 点了技能的那一行提示（直播的 skill_loaded 与重开会话时的 slash-skill 消息共用这一句）
@@ -71,15 +71,15 @@ export function failureItem(ev: any): Extract<Item, { kind: "error" }> {
 }
 
 const RETRY_WHY: Record<string, string> = {
-  rate_limit: t("被限流"),
+  rate_limit: t("触发限流"),
   upstream_busy: t("上游繁忙"),
   timeout: t("上游超时"),
-  server: t("服务端出错"),
-  network: t("连接断了"),
+  server: t("服务端异常"),
+  network: t("连接中断"),
 };
 // U6：「被限流，12 秒后第 2 次重试」
 export function retryActivity(cls: unknown, inMs: number, attempt: number): string {
-  const why = (typeof cls === "string" && RETRY_WHY[cls]) || t("出错");
+  const why = (typeof cls === "string" && RETRY_WHY[cls]) || t("失败");
   return t("{why}，{sec} 秒后第 {attempt} 次重试", { why, sec: Math.max(1, Math.round(inMs / 1000)), attempt });
 }
 
@@ -153,7 +153,7 @@ export function elapsedLabel(ms: number): string {
 
 // U3：活动行的几种说法（服务端事件 → 此刻在干什么）
 export const ACTIVITY_WAITING_MODEL = t("等待模型回复");
-export const ACTIVITY_COMPACTING = t("整理上下文");
+export const ACTIVITY_COMPACTING = t("正在压缩上下文…");
 const charsLabel = (n: number) =>
   n >= 10_000 ? t("{n}k 字", { n: (n / 1000).toFixed(0) }) : n >= 1_000 ? t("{n}k 字", { n: (n / 1000).toFixed(1) }) : t("{n} 字", { n });
 export function toolDraftActivity(name: string, chars: number): string {
@@ -188,7 +188,7 @@ export function pushItem(m: TimelineModel, item: Item): any {
 export function waitedLabel(ms: number): string {
   const s = Math.round(ms / 1000);
   if (s < 1) return t("刚开始");
-  return s < 60 ? t("已等 {s} 秒", { s }) : t("已等 {m} 分 {s} 秒", { m: Math.floor(s / 60), s: s % 60 });
+  return s < 60 ? t("已等待 {s} 秒", { s }) : t("已等待 {m} 分 {s} 秒", { m: Math.floor(s / 60), s: s % 60 });
 }
 
 // 从时间线上删掉的条目，其 id→条目 索引也要一并松手。否则重试/门禁撤回后
@@ -783,10 +783,10 @@ export function reduceTimeline(m: TimelineModel, ev: any, fx: TimelineEffects) {
     case "notice":
       if (ev.code === "fast_fallback") {
         const minutes = Math.max(1, Math.round((Number(ev.cooldownMs) || 0) / 60_000));
-        pushItem(m, { kind: "notice", text: t("Fast mode 被限流，已改用普通速度，{minutes} 分钟内不再尝试", { minutes }) });
+        pushItem(m, { kind: "notice", text: t("Fast mode 触发限流，已切换为普通速度，{minutes} 分钟内不再尝试", { minutes }) });
       } else if (ev.code === "checkpoint_touched") {
         // 会话层：工作区太大，检查点从这一轮起只备份编辑工具改过的文件
-        pushItem(m, { kind: "notice", text: t("项目较大，检查点只备份编辑工具改过的文件，命令行做的改动无法回滚") });
+        pushItem(m, { kind: "notice", text: t("项目较大：检查点仅备份通过编辑工具修改的文件，命令行所做的更改无法回滚") });
       }
       break;
     // N45：这一轮开跑时自动召回了哪些——挂到本轮那条用户消息下（从后往前第一条不是插话的用户气泡；镜像端的底座也含这一条）
@@ -814,7 +814,7 @@ export function reduceTimeline(m: TimelineModel, ev: any, fx: TimelineEffects) {
       });
       if (texts.length && fx.foreground) {
         fx.refill(texts.join("\n"));
-        fx.toast(t("这一轮已结束，刚才的插话没送出，已放回输入框"));
+        fx.toast(t("本轮已结束，插话未送达，已放回输入框"));
       }
       break;
     }
@@ -864,7 +864,7 @@ export function reduceTimeline(m: TimelineModel, ev: any, fx: TimelineEffects) {
       settleCursors(m, fx);
       resetStreamTurn(m);
       // U6（hermes N41）：中断不是失败——灰色的一行「已停止」；失败 = 一句人话 + 原始报错折起来 + 已经执行过几次工具
-      if (ev.message === "aborted") pushItem(m, { kind: "notice", text: ev.stopped === "restart" ? t("服务重启打断了这一轮") : t("已停止") });
+      if (ev.message === "aborted") pushItem(m, { kind: "notice", text: ev.stopped === "restart" ? t("本轮因服务重启而中断") : t("已停止") });
       else pushItem(m, failureItem(ev));
       break;
     case "done": {

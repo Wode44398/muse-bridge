@@ -431,7 +431,7 @@ const config = {
     let j = null; try { j = await r.json(); } catch {}
     if (r.status === 409 && j && j.needConfirm) {
       const names = (j.needConfirm.accounts || []).map((a) => a.name).join('、');
-      if (!(await bridge.confirm({ title: '授权「' + names + '」？', desc: '插件将能以这个账号的身份跑 Claude（它有命令行，权限大）。', yes: '授权', danger: true }))) throw new Error('没有授权');
+      if (!(await bridge.confirm({ title: '授权「' + names + '」？', desc: '插件将能以这个账号的身份跑 Claude（它有命令行，权限大）。', yes: '授权', danger: true }))) throw new Error(isEnglish() ? 'Not authorized' : '未授权');
       return config.set(patch, { confirmGrant: true });
     }
     if (!r.ok) throw new Error((j && j.error) || 'HTTP ' + r.status);
@@ -550,7 +550,7 @@ function form(el, opts = {}) {
             lab.append(c, h('span', '', o.label + (o.desc ? ' · ' + o.desc : '')));
             box.append(lab);
           }
-          if (!all.length) box.append(h('div', 'bp-muted', en() ? 'No options yet' : '还没有可选项'));
+          if (!all.length) box.append(h('div', 'bp-muted', en() ? 'No options yet' : '暂无可选项'));
         });
         return box;
       }

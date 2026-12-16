@@ -7,7 +7,7 @@ export const CONTEXT_PREFS: PrefSpec[] = [
     type: "bool",
     default: true,
     group: "chat",
-    label: "后台任务跑完自动接着做",
+    label: "后台任务完成后自动继续",
     desc: "dimensio 放到后台的命令跑完（或输出里出现它盯着的内容）而这一轮已经结束时，自动开一轮把结果交给它；你在界面上停掉的不算",
     en: {
       label: "Continue when a background task finishes",
@@ -15,23 +15,23 @@ export const CONTEXT_PREFS: PrefSpec[] = [
     },
   },
   {
-    // 11-14 起取代原来的开关 idleCompact（老设置读进来：明确开着的记成「自动压缩」、关着的「只提示」，见 prefs.ts load）
+    // 11-14 起取代原来的开关 idleCompact（老设置读进来：明确开着的记成「自动压缩」、关着的「仅提示」，见 prefs.ts load）
     key: "cacheExpiry",
     type: "enum",
     // 默认只提示：5 分钟缓存的模型上自动压缩会在用户停下来不到 4 分钟时就动手，得用户自己选
     default: "hint",
     group: "context",
-    label: "提示缓存快过期时",
+    label: "提示缓存即将过期时",
     desc: "缓存多久过期按模型算，可在模型中心里改。只提示：过期后在输入框上方提醒；自动压缩：长对话在过期前先压缩一次",
     options: [
       { value: "off", label: "不提示" },
-      { value: "hint", label: "只提示" },
+      { value: "hint", label: "仅提示" },
       { value: "compact", label: "自动压缩" },
     ],
     en: {
       label: "When the prompt cache is about to expire",
       desc: "Cache lifetime depends on the model and can be changed in the Model hub. Notify only: a note appears above the composer once it expires. Compact automatically: long conversations are compacted just before it expires.",
-      options: { off: "Don't notify", hint: "Notify only", compact: "Compact automatically" },
+      options: { off: "Don’t notify", hint: "Notify only", compact: "Compact automatically" },
     },
   },
   {

@@ -3,7 +3,7 @@
   // 小球就是「Codex 现在在这儿」。判断（球什么样、写什么、最后一条思考归谁）在 lib/codex/thread/front.js。
   //
   // 小球（.ball data-s）：思考时呼吸 think、跑命令压成闪烁的 `_` exec、等你时停住 wait。
-  // 字：正在思考 / 正在工作 / 待批准 / 待回复（中性术语）；最后一条是还在写的思考摘要时，写它的小标题（扫着光）；
+  // 字：正在思考 / 正在处理 / 待批准 / 待回复（中性术语）；最后一条是还在写的思考摘要时，写它的小标题（扫着光）；
   //     等批准的那条命令就在正上方、自己写着时不写字，只留停住的球和计时。换字时宽度从旧的弹到新的，后面的计时跟着平移、不跳。
   // 进场：首页发第一句时由标志本体变过来（chrome/hero.js 落地后叫 land）；在线程里接着发时原地弹出来；
   //       打开一条正在跑的线程时直接摆好。
@@ -32,7 +32,7 @@
   const lab = $derived(frontLabel(turn, ask));
   const label = $derived(
     lab.key === 'none' ? '' : lab.key === 'perm' ? t('待批准') : lab.key === 'ask' ? t('待回复') : lab.key === 'head' ? lab.head
-      : lab.key === 'work' ? t('正在工作') : t('正在思考'),
+      : lab.key === 'work' ? t('正在处理') : t('正在思考'),
   );
   const shimmer = $derived(lab.key !== 'perm' && lab.key !== 'ask');
 

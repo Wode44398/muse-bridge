@@ -116,8 +116,8 @@
   // from 非空 = 安全栅门换来的；为空 = 服务端夹紧后的实况（快照禁 Fable 之类），别把「安全栅门」扣上去
   const modelTitle = $derived(modelMismatch
     ? (sessionModel.from
-      ? t('本会话已切换到 {model}（安全栅门自动回退）；已选 {selected}，下一轮起生效', { model: nameOf(modelList, sessionModel.id), selected: modelName })
-      : t('本会话实际使用 {model}；已选 {selected}，下一轮起生效', { model: nameOf(modelList, sessionModel.id), selected: modelName }))
+      ? t('本会话已因安全回退切换到 {model}。所选 {selected} 将于下一轮生效。', { model: nameOf(modelList, sessionModel.id), selected: modelName })
+      : t('本会话当前使用 {model}。所选 {selected} 将于下一轮生效。', { model: nameOf(modelList, sessionModel.id), selected: modelName }))
     : '');
   // effort 芯片显示【实际生效】档位（SDK 0.3.257：Stop hook 回报本轮真正发给 API 的档，经组织
   // 上限 / 模型不支持降档之后）——但用户刚改过选择（effortAt 更新）就先显示选择，等下一轮
@@ -142,7 +142,7 @@
   const ultraMismatch = $derived(ultraApplied !== null && ultraApplied !== ultraChosen);
   const effortMismatch = $derived(levelMismatch || ultraMismatch);
   const effortTitle = $derived(levelMismatch ? t('已选 {selected}，本会话实际生效 {active}', { selected: nameOf(effortList, effortChosen), active: effortName })
-    : ultraMismatch ? (ultraChosen ? t('已勾选 Ultracode，但上一轮没有生效（动态工作流没开，或模型不支持）') : t('上一轮开着 Ultracode，已取消勾选，下一轮起生效'))
+    : ultraMismatch ? (ultraChosen ? t('已选择 Ultracode，但上一轮未生效：动态工作流未开启，或模型不支持') : t('上一轮已开启 Ultracode，取消选择将于下一轮生效'))
     : ultraOn ? effortName + ' · Ultracode' : '');
   // 速度档（12-12，样稿 speed-tier-demo 的 ClaudeStage）：芯片后面画当前模型上实际生效的档（闪电 / 双闪电；Standard 不画）。
   // 想要的档在 settings.speed，型号没有这一档就往下就近，没有速度档就不画（服务端按同一判定发）
@@ -571,7 +571,7 @@
   {#if dragOver}
     <div class="drop-veil">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-      <span>{t('拖到此处添加附件 · 文件夹会整个挂载')}</span>
+      <span>{t('拖放到此处以添加附件 · 支持整个文件夹')}</span>
     </div>
   {/if}
   {#if compose.attachments.length}
@@ -604,7 +604,7 @@
               <span class="att-name">{a.name}</span>
               {#if a.device}
                 <!-- 引用电脑上的文件夹（没上传）：Claude 经设备工具按需读；还留着原始文件时可改为上传一份副本 -->
-                <span class="att-sub" title={t('没有上传，Claude 通过这台电脑按需读取；需要电脑开着客户端')}>{t('在「{device}」上 · 按需读取', { device: a.device.name || thisDeviceName() || t('这台电脑') })}{#if refSources.has(a.path)}{' · '}<button class="att-link" onclick={() => refToUpload(a)}>{t('改为上传')}</button>{/if}</span>
+                <span class="att-sub" title={t('未上传。Claude 将从此电脑按需读取，需保持客户端运行。')}>{t('位于「{device}」 · 按需读取', { device: a.device.name || thisDeviceName() || t('此电脑') })}{#if refSources.has(a.path)}{' · '}<button class="att-link" onclick={() => refToUpload(a)}>{t('改为上传')}</button>{/if}</span>
               {:else}
                 <span class="att-sub">{a.pending ? t('上传中 {pct}%', { pct: Math.round((a.prog || 0) * 100) }) : a.count == null ? t('本机引用 · 按需读取') : t('{n} 个文件 · 按需读取{note}', { n: a.count, note: a.note ? ' · ' + a.note : '' })}</span>
               {/if}
@@ -626,7 +626,7 @@
     <div class="field" class:sugg={showSugg} bind:this={field} data-stage="composer.input" data-sel-composer contenteditable="true" data-ph={showSugg ? suggestion : placeholder} role="textbox" tabindex="0" aria-multiline="true" onkeydown={onKey} oninput={onInput} onpaste={onPaste} onfocus={prewarmNewChat} onblur={() => setTimeout(() => (slashQ = null), 120)}></div>
     {#if showSugg}
       <!-- mousedown 不抢焦点：桌面上点键帽等同按 Tab；手机没有 Tab 键，这是唯一入口 -->
-      <button class="sg-key" type="button" tabindex="-1" title={t('填入建议（Tab）· Esc 收起')} aria-label={t('填入建议：{text}', { text: suggestion })} onmousedown={(e) => e.preventDefault()} onclick={acceptSuggestion}>{touchUI ? t('填入') : 'Tab'}</button>
+      <button class="sg-key" type="button" tabindex="-1" title={t('填入建议（Tab）· 收起（Esc）')} aria-label={t('填入建议：{text}', { text: suggestion })} onmousedown={(e) => e.preventDefault()} onclick={acceptSuggestion}>{touchUI ? t('填入') : 'Tab'}</button>
     {/if}
   </div>
 

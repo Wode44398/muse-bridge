@@ -69,14 +69,14 @@ export function gptImageCard(id, sp = null, ep = null) {
     ...[f.compression, f.frameCount, f.frameDurationMs].filter(Boolean),
     ...(bgs.length > 1 ? [P.enum('background', '背景', bgs.map((v) => (v === 'transparent' ? BG_TRANSPARENT : { value: v, label: BG_LABEL[v] || v })), { group: 'advanced', default: bgs.includes('auto') ? 'auto' : bgs[0] })] : []),
     ...(pass.includes('moderation') ? [P.enum('moderation', '审核', MODERATION_OPTS, { group: 'advanced', default: 'auto', desc: '宽松 = 放宽内容过滤' })] : []),
-    ...(pass.includes('complexity') ? [P.enum('complexity', '规划强度', COMPLEXITY_OPTS, { group: 'advanced', default: '', desc: '复杂画面先规划构图；不选按高' })] : []),
+    ...(pass.includes('complexity') ? [P.enum('complexity', '规划强度', COMPLEXITY_OPTS, { group: 'advanced', default: '', desc: '复杂画面先规划构图；未选择时按「高」处理' })] : []),
     P.json(),
   ];
   const rest = params.filter((s) => s.key !== 'size' && s.key !== 'quality');
   const has = (raw, k) => raw[k] !== undefined && raw[k] !== null && raw[k] !== '';
   return {
     id: `openrouter:${id}`, kind: 'image', async: false, label: meta.label,
-    desc: meta.desc || '构图、文字与指令遵循精细；没有多轮上下文，续改拿上一张当参考',
+    desc: meta.desc || '构图、文字与指令遵循精确；不支持多轮上下文，继续修改时以上一张图为参考',
     inputs: { text: true, images: { max: 16, roles: ['edit', 'ref'] }, multiTurn: false },
     params,
     legacyKeys: ['aspectRatio', 'imageSize'],   // 旧写法照收（见 normalize），生成工具报「未生效参数」时别算它们
@@ -99,7 +99,7 @@ const LOCAL_ASPECTS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'
 function localCard(id) {
   return {
     id: `local:${id}`, kind: 'image', async: true, label: 'Qwen Image 2.1 · 本机',
-    desc: '本机 GPU 推理，不花钱；装上「本机模型」插件后按需自动加载',
+    desc: '在本机 GPU 上推理，不产生费用；安装「本机模型」插件后按需自动加载',
     inputs: { text: true, images: { max: 10, roles: ['edit', 'ref'] }, multiTurn: false },
     params: [
       P.enum('aspectRatio', '比例', LOCAL_ASPECTS.map((v) => ({ value: v, label: v === 'auto' ? '自动' : v })), { default: 'auto' }),

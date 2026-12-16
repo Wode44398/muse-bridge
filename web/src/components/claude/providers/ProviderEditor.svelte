@@ -14,7 +14,7 @@
   import ThinkingTiers, { tierProblem } from './ThinkingTiers.svelte';
   import { cp, createProvider, updateProvider, deleteProvider, fetchRemoteModels, guessModels, testProvider, detectProvider, probeModel, providerLog } from '../../../lib/claudeProviders.svelte.js';
   import { proxyToggleShown } from '../../../lib/deployFlags.js';
-  import { t, tr } from '../../../lib/i18n.js';   // tr：服务端下发的人话（报错、探测结论）按整句模式翻译
+  import { t, tc, tr } from '../../../lib/i18n.js';   // tr：服务端下发的人话（报错、探测结论）按整句模式翻译
   import { protocolMismatch } from '../../../../../src/model-knowledge/knowledge.mjs';   // 与 dimensio 编辑器同一份规则
 
   let { source, onClose, onSaved, onDeleted, dirtyOut = $bindable(false) } = $props();
@@ -58,10 +58,10 @@
   $effect(() => { dirtyOut = changed; });
 
   const SECTIONS = [
-    { k: 'conn', label: () => t('连接'), icon: '<path d="M7 10a3 3 0 0 0 4.2.3l2.5-2.5a3 3 0 0 0-4.2-4.2l-1 1"/><path d="M11 8a3 3 0 0 0-4.2-.3L4.3 10.2a3 3 0 0 0 4.2 4.2l1-1"/>' },
+    { k: 'conn', label: () => tc('名词', '连接'), icon: '<path d="M7 10a3 3 0 0 0 4.2.3l2.5-2.5a3 3 0 0 0-4.2-4.2l-1 1"/><path d="M11 8a3 3 0 0 0-4.2-.3L4.3 10.2a3 3 0 0 0 4.2 4.2l1-1"/>' },
     { k: 'models', label: () => t('模型'), icon: '<rect x="3.5" y="3.5" width="5" height="5" rx="1.2"/><rect x="11.5" y="3.5" width="5" height="5" rx="1.2"/><rect x="3.5" y="11.5" width="5" height="5" rx="1.2"/><rect x="11.5" y="11.5" width="5" height="5" rx="1.2"/>' },
     { k: 'params', label: () => t('调用参数'), icon: '<path d="M4 6h8M15 6h1M4 14h2M9 14h7"/><circle cx="13.5" cy="6" r="1.8"/><circle cx="7.5" cy="14" r="1.8"/>' },
-    { k: 'compat', label: () => t('兼容'), icon: '<path d="M10 3.5 4 6v4.2c0 3.2 2.5 5.6 6 6.3 3.5-.7 6-3.1 6-6.3V6z"/><path d="m7.5 10 1.8 1.8 3.4-3.6"/>' },
+    { k: 'compat', label: () => t('兼容性'), icon: '<path d="M10 3.5 4 6v4.2c0 3.2 2.5 5.6 6 6.3 3.5-.7 6-3.1 6-6.3V6z"/><path d="m7.5 10 1.8 1.8 3.4-3.6"/>' },
     { k: 'test', label: () => t('测试与日志'), icon: '<path d="M4 10.5 8 14l8-8.5"/>' },
   ];
   let section = $state('conn');
@@ -118,7 +118,7 @@
   }
   const PROTO_OPTS = [{ value: 'anthropic', label: 'Anthropic Messages' }, { value: 'openai', label: 'OpenAI Chat' }, { value: 'gemini', label: 'Gemini' }];
   const PROTO_SHORT = { anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Gemini' };
-  const AUTH_OPTS = [{ value: 'x-api-key', label: 'x-api-key' }, { value: 'bearer', label: 'Bearer' }, { value: 'goog', label: 'x-goog-api-key' }, { value: 'none', label: () => t('不需要') }];
+  const AUTH_OPTS = [{ value: 'x-api-key', label: 'x-api-key' }, { value: 'bearer', label: 'Bearer' }, { value: 'goog', label: 'x-goog-api-key' }, { value: 'none', label: () => t('无') }];
   // 只关心连接的草稿（拉模型 / 检测连接 / 探测用）：带上编辑中的 Key
   const connDraft = (withModels = false) => ({
     protocol: draft.protocol, baseUrl: draft.baseUrl, authStyle: draft.authStyle, headers: $state.snapshot(draft.headers), compat: $state.snapshot(draft.compat), name: draft.name,
@@ -145,7 +145,7 @@
     if (s.authStyle) draft.authStyle = s.authStyle;
     detect = null;
   }
-  const RESULT_TEXT = { ok: () => t('通了'), model: () => t('接口在，模型名不对'), auth: () => t('接口在，Key 被拒'), missing: () => t('这里没有接口'), error: () => t('报错'), network: () => t('连不上') };
+  const RESULT_TEXT = { ok: () => t('连接成功'), model: () => t('接口存在，模型名无效'), auth: () => t('接口存在，Key 被拒绝'), missing: () => t('未找到接口'), error: () => t('返回错误'), network: () => t('无法连接') };
 
   // —— 模型 ——
   let expanded = $state({});
@@ -158,7 +158,7 @@
   let candQ = $state('');
   const kfmt = (n) => (!n ? '—' : n >= 1_000_000 ? (n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n));
   // 值的来源：api / probe / user 是实打实的；table（内置型号表）/ guess（按名字猜）/ default（兜底）前面加「≈」
-  const SRC_TEXT = { api: () => t('端点返回的'), probe: () => t('探测出来的'), user: () => t('手动填的'), table: () => t('内置型号表里的（未经这个端点证实）'), guess: () => t('按型号名猜的'), default: () => t('不知道，用的默认值') };
+  const SRC_TEXT = { api: () => t('端点返回'), probe: () => t('探测所得'), user: () => t('手动填写'), table: () => t('内置型号表（未经此端点验证）'), guess: () => t('按型号名推测'), default: () => t('未知，使用默认值') };
   const approx = (m, k) => ['table', 'public', 'guess', 'inherit', 'default'].includes(m.source?.[k]);
   const srcTitle = (m, k) => (m.source?.[k] ? SRC_TEXT[m.source[k]]?.() || '' : '');
   const markUser = (m, k) => { m.source = { ...(m.source || {}), [k]: 'user' }; };
@@ -192,8 +192,8 @@
       // 对话模型默认勾上；语音识别 / 合成、向量这类不勾
       picked = Object.fromEntries(candidates.filter((m) => m.kind !== 'other').map((m) => [m.id, true]));
       candQ = '';
-      if (!list.length) fetchErr = t('这个端点没有返回任何模型，手动添加吧');
-      else if (!candidates.length) { fetchErr = t('端点上的模型都已经添加过了'); candidates = null; }
+      if (!list.length) fetchErr = t('此端点未返回任何模型，请手动添加');
+      else if (!candidates.length) { fetchErr = t('已添加此端点的全部模型'); candidates = null; }
     } catch (e) { fetchErr = e.message || String(e); }
     fetching = false;
   }
@@ -271,8 +271,8 @@
   let savedFlash = $state(false);
   let confirmDel = $state(false);
   const extraBad = (s) => { const x = String(s || '').trim(); if (!x) return false; try { const o = JSON.parse(x); return !o || typeof o !== 'object' || Array.isArray(o); } catch { return true; } };
-  const invalid = $derived(!draft.baseUrl.trim() ? t('先填接口地址')
-    : extraBad(draft.params.extraBody) || draft.models.some((m) => extraBad(m.params.extraBody)) ? t('额外请求体不是合法 JSON 对象')
+  const invalid = $derived(!draft.baseUrl.trim() ? t('请先填写接口地址')
+    : extraBad(draft.params.extraBody) || draft.models.some((m) => extraBad(m.params.extraBody)) ? t('额外请求体不是有效的 JSON 对象')
       : draft.models.map((m) => tierProblem(m)).find(Boolean) || '');
   // 发给服务端的模型：有思考方式却一档都没有（删光了、探测把档全拿掉了）= 什么都不发，按「不思考」存——
   // 服务端把「有方式没档位」当老版 apk 的编辑器，会按老规则补档位
@@ -334,7 +334,7 @@
   }
   const hhmmss = (ms) => { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':'); };
   const secs = (ms) => (ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms');
-  const footMsg = $derived(tr(err) || invalid || (savedFlash ? t('已保存') : autoTest && !autoTest.ok ? t('已保存，但测试默认模型失败：{e}', { e: tr(String(autoTest.error || '')).slice(0, 120) }) : dirty && !isNew ? t('有改动没保存') : ''));
+  const footMsg = $derived(tr(err) || invalid || (savedFlash ? t('已保存') : autoTest && !autoTest.ok ? t('已保存，但默认模型测试失败：{e}', { e: tr(String(autoTest.error || '')).slice(0, 120) }) : dirty && !isNew ? t('有未保存的更改') : ''));
   const footErr = $derived(!!(err || invalid) || !!(autoTest && !autoTest.ok && !savedFlash));
 </script>
 
@@ -345,7 +345,7 @@
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{@html s.icon}</svg>
         <span>{s.label()}</span>
         {#if s.k === 'models' && draft.models.length}<span class="cnt">{draft.models.length}</span>{/if}
-        {#if s.k === 'conn' && mismatchFix}<span class="warn-dot" title={t('地址和协议可能对不上')}></span>{/if}
+        {#if s.k === 'conn' && mismatchFix}<span class="warn-dot" title={t('接口地址与协议可能不匹配')}></span>{/if}
       </button>
     {/each}
   </nav>
@@ -353,60 +353,56 @@
   <div class="body" bind:this={scroller}>
     {#if section === 'conn'}
       <section>
-        <h3>{t('连接')}</h3>
+        <h3>{tc('名词', '连接')}</h3>
         <div class="f2">
-          <label class="fld"><span class="fl">{t('名称')}</span><input class="in" maxlength="40" placeholder={t('比如 DeepSeek')} bind:value={draft.name} /></label>
-          <label class="fld"><span class="fl">{t('备注')}</span><input class="in" maxlength="80" placeholder={t('可不填')} bind:value={draft.note} /></label>
+          <label class="fld"><span class="fl">{t('名称')}</span><input class="in" maxlength="40" placeholder={t('例如：DeepSeek')} bind:value={draft.name} /></label>
+          <label class="fld"><span class="fl">{t('备注')}</span><input class="in" maxlength="80" placeholder={t('选填')} bind:value={draft.note} /></label>
         </div>
         <div class="fld"><span class="fl">{t('接口协议')}</span>
           <SSegmented options={PROTO_OPTS} value={draft.protocol} onchange={setProtocol} label={t('接口协议')} />
-          <span class="fh">{draft.protocol === 'openai' ? t('OpenAI 兼容端点：bridge 把 Claude Code 的请求整体翻译过去（含工具调用与流式）')
-            : draft.protocol === 'gemini' ? t('Google Gemini 原生接口（generateContent）：bridge 整体翻译过去，含工具调用、流式、思考摘要与思维签名')
-              : t('兼容 Anthropic Messages 的端点：请求原样转发，只改写参数')}</span>
         </div>
         {#if retierNote}
-          <div class="note warn">{t('换了协议：{names} 的推理强度档位是按原协议写的（手动设的或探测出来的），不会自动换。建议展开这些模型点「探测能力」，或在档位里用「一键填入」重设。', { names: retierNote })}
+          <div class="note warn">{t('协议已更改：{names} 的推理强度档位按原协议设置，不会自动更新。请展开这些模型并点击「探测能力」，或在档位中使用预设重新设置。', { names: retierNote })}
             <div class="nbtns"><button type="button" class="btn sm ghost" onclick={() => (retierNote = '')}>{t('知道了')}</button></div></div>
         {/if}
         <label class="fld"><span class="fl">{t('接口地址')}</span>
           <input class="in mono" spellcheck="false" placeholder={draft.protocol === 'openai' ? 'https://api.example.com/v1' : draft.protocol === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta' : 'https://api.example.com/anthropic'} bind:value={draft.baseUrl} />
-          {#if endpoint}<span class="fh">{t('实际请求')} <code>{endpoint}</code></span>{/if}
+          {#if endpoint}<span class="fh">{t('实际请求地址')} <code>{endpoint}</code></span>{/if}
         </label>
         {#if mismatch && !mismatchFix}
           <!-- 中转的 …/v1 + Anthropic：new-api / one-api 一类在 …/v1/messages 上本来就有 Anthropic 接口——只提示，不断言、不给一键改 -->
-          <div class="note">{t('有的服务 …/v1 下只有 OpenAI 兼容接口（按 Anthropic 协议请求会 404）；中转站的 …/v1 多半两种都有。不确定就点「检测连接」。')}</div>
+          <div class="note">{t('部分服务的 …/v1 仅提供 OpenAI 兼容接口（按 Anthropic 协议请求将返回 404）；中转服务的 …/v1 通常两种均支持。如不确定，请点击「检测连接」。')}</div>
         {:else if mismatch}
           <div class="note warn">
-            <div>{mismatch.to === 'gemini' ? t('Google 的这个地址是 Gemini 原生接口，按 OpenAI 协议请求会 404：改用 Gemini 协议，或把地址改成 …/v1beta/openai。')
-              : mismatch.to === 'openai' && draft.protocol === 'gemini' ? t('以 /openai 结尾的是 Google 的 OpenAI 兼容入口，按 Gemini 协议请求会 404。')
-              : mismatch.to === 'anthropic' ? t('以 /anthropic 结尾的多半是 Anthropic 兼容地址，按 OpenAI 协议请求会 404。')
-              : mismatch.sure ? t('这个站的 …/v1 只有 OpenAI 兼容接口，按 Anthropic 协议请求会 404（发消息时报「模型有问题」）。')
-              : t('检测连接实测这个地址按 Anthropic 协议请求返回 404：改用 OpenAI 协议，或改用同站的 …/anthropic 地址。')}</div>
+            <div>{mismatch.to === 'gemini' ? t('此 Google 地址为 Gemini 原生接口，按 OpenAI 协议请求将返回 404。请改用 Gemini 协议，或将地址改为 …/v1beta/openai。')
+              : mismatch.to === 'openai' && draft.protocol === 'gemini' ? t('以 /openai 结尾的地址为 Google 的 OpenAI 兼容接口，按 Gemini 协议请求将返回 404。')
+              : mismatch.to === 'anthropic' ? t('以 /anthropic 结尾的地址通常为 Anthropic 兼容接口，按 OpenAI 协议请求将返回 404。')
+              : mismatch.sure ? t('此服务的 …/v1 仅提供 OpenAI 兼容接口，按 Anthropic 协议请求将返回 404（发送消息时提示模型错误）。')
+              : t('「检测连接」显示此地址按 Anthropic 协议请求返回 404。请改用 OpenAI 协议，或改用同一服务的 …/anthropic 地址。')}</div>
             <div class="nbtns">
               <button type="button" class="btn sm" onclick={() => setProtocol(mismatch.to)}>{mismatch.to === 'openai' ? t('改用 OpenAI 协议') : mismatch.to === 'gemini' ? t('改用 Gemini 协议') : t('改用 Anthropic 协议')}</button>
-              {#if mismatch.alt !== cleanBase}<button type="button" class="btn sm" onclick={() => (draft.baseUrl = mismatch.alt)}>{t('改成 {url}', { url: mismatch.alt.replace(/^https?:\/\//, '') })}</button>{/if}
+              {#if mismatch.alt !== cleanBase}<button type="button" class="btn sm" onclick={() => (draft.baseUrl = mismatch.alt)}>{t('改为 {url}', { url: mismatch.alt.replace(/^https?:\/\//, '') })}</button>{/if}
             </div>
           </div>
         {/if}
         <div class="detect">
           <button type="button" class="btn sm" disabled={detecting || !cleanBase} onclick={runDetect}>{#if detecting}<span class="spin"></span>{/if}{t('检测连接')}</button>
-          <span class="fh">{t('用这把 Key 在这个地址和同站的兄弟地址上，每种协议各真打一次，看哪个组合能通')}</span>
         </div>
         {#if detect}
           {#if detect.error}<div class="note warn">{tr(detect.error)}</div>
           {:else}
             <div class="dres">
-              {#if detect.ok}<div class="dline ok">{t('当前配置能通')}{#if detect.model}<span class="muted"> · {detect.model}</span>{/if}</div>
+              {#if detect.ok}<div class="dline ok">{t('当前配置可用')}{#if detect.model}<span class="muted"> · {detect.model}</span>{/if}</div>
               {:else if detect.suggest}
-                <div class="dline">{t('当前配置不通；建议改成')} <b>{PROTO_SHORT[detect.suggest.protocol] || detect.suggest.protocol}</b> · <code>{detect.suggest.baseUrl}</code>
-                  <button type="button" class="btn sm primary" onclick={() => applySuggest(detect.suggest)}>{t('一键应用')}</button></div>
-              {:else}<div class="dline bad">{t('没有找到能通的组合：检查地址、Key 和网络')}</div>{/if}
-              <details><summary>{t('每个组合的结果')}</summary>
+                <div class="dline">{t('当前配置不可用，建议改为')} <b>{PROTO_SHORT[detect.suggest.protocol] || detect.suggest.protocol}</b> · <code>{detect.suggest.baseUrl}</code>
+                  <button type="button" class="btn sm primary" onclick={() => applySuggest(detect.suggest)}>{t('应用')}</button></div>
+              {:else}<div class="dline bad">{t('未找到可用的组合，请检查地址、Key 和网络')}</div>{/if}
+              <details><summary>{t('各组合检测结果')}</summary>
                 {#each detect.results as r, i (i)}
                   <div class="drow"><span class="st" class:ok={r.result === 'ok'} class:bad={r.result === 'missing' || r.result === 'network'}>{RESULT_TEXT[r.result]?.() || r.result}</span>
                     <span class="mono">{PROTO_SHORT[r.protocol] || r.protocol} · {r.url}</span>
                     <!-- 只给能用的组合（同服务端 usable 口径：通了 / 接口在只是模型名或 Key 的问题），当前这组不用给 -->
-                    {#if (r.result === 'ok' || r.result === 'model' || r.result === 'auth') && !(r.protocol === draft.protocol && r.baseUrl === cleanBase)}<button type="button" class="btn sm ghost" onclick={() => applySuggest(r)}>{t('用这个')}</button>{/if}
+                    {#if (r.result === 'ok' || r.result === 'model' || r.result === 'auth') && !(r.protocol === draft.protocol && r.baseUrl === cleanBase)}<button type="button" class="btn sm ghost" onclick={() => applySuggest(r)}>{t('使用')}</button>{/if}
                     {#if r.message && r.result !== 'ok'}<span class="lerr" title={r.message}>{r.message}</span>{/if}</div>
                 {/each}
               </details>
@@ -421,23 +417,22 @@
           {:else if keyMode === 'clear'}
             <div class="keyrow"><span class="keybox muted">{t('保存后清除 Key')}</span><button type="button" class="btn sm ghost" onclick={() => (keyMode = 'keep')}>{t('撤销')}</button></div>
           {:else}
-            <div class="keyrow"><div class="in pw"><input class="mono" type={showKey ? 'text' : 'password'} autocomplete="off" spellcheck="false" placeholder={draft.authStyle === 'none' ? t('这个服务不需要 Key') : 'sk-…'}
+            <div class="keyrow"><div class="in pw"><input class="mono" type={showKey ? 'text' : 'password'} autocomplete="off" spellcheck="false" placeholder={draft.authStyle === 'none' ? t('此服务无需 Key') : 'sk-…'}
               value={keyInput} oninput={(e) => { keyInput = e.currentTarget.value; keyMode = 'set'; }} />
               <button type="button" class="eye" aria-label={showKey ? t('隐藏') : t('显示')} onclick={() => (showKey = !showKey)}>
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">{#if showKey}<path d="M3 3l14 14M8.5 8.6a2 2 0 0 0 2.9 2.8M6.2 6.3C4.6 7.3 3.4 8.6 2.8 10c1.3 3 4 5 7.2 5 1.4 0 2.7-.4 3.8-1.1M9 5.1c.3 0 .7-.1 1-.1 3.2 0 5.9 2 7.2 5-.4.9-.9 1.7-1.6 2.4"/>{:else}<path d="M2.8 10C4.1 7 6.8 5 10 5s5.9 2 7.2 5c-1.3 3-4 5-7.2 5s-5.9-2-7.2-5z"/><circle cx="10" cy="10" r="2.2"/>{/if}</svg>
               </button></div>
               {#if draft.hasKey}<button type="button" class="btn sm ghost" onclick={() => { keyMode = 'keep'; keyInput = ''; }}>{t('撤销')}</button>{/if}
             </div>
-            <span class="fh">{t('加密存在这台电脑上（DPAPI），只在转发请求时使用，不会发给手机或网页')}</span>
           {/if}
         </div>
         <div class="fld"><span class="fl">{t('鉴权方式')}</span><SSegmented options={AUTH_OPTS.map((o) => ({ ...o, label: typeof o.label === 'function' ? o.label() : o.label }))} value={draft.authStyle} onchange={(v) => (draft.authStyle = v)} label={t('鉴权方式')} /></div>
         <div class="list">
-          <div class="li"><div><div class="lt">{t('显示在模型列表')}</div><div class="ls">{t('关掉后这个服务的模型不出现在输入框的模型菜单里；正在用它的会话照常能跑（要硬停用请关「启用」）')}</div></div>
-            <SToggle checked={draft.showInPicker} onchange={(v) => (draft.showInPicker = v)} label={t('显示在模型列表')} /></div>
+          <div class="li"><div><div class="lt">{t('在模型菜单中显示')}</div></div>
+            <SToggle checked={draft.showInPicker} onchange={(v) => (draft.showInPicker = v)} label={t('在模型菜单中显示')} /></div>
           {#if cp.canShare}
-            <div class="li"><div><div class="lt">{t('共享给成员')}</div><div class="ls">{t('这台服务器上的成员也能在模型菜单里选用这个服务，用量记在这把 Key 上、计入他们的额度；他们看不到地址和 Key，也改不了')}</div></div>
-              <SToggle checked={draft.shared} onchange={(v) => (draft.shared = v)} label={t('共享给成员')} /></div>
+            <div class="li"><div><div class="lt">{t('与成员共享')}</div><div class="ls">{t('开启后，此服务器的成员可在模型菜单中选用此服务，用量由此 Key 承担并计入成员额度；成员无法查看或修改地址与 Key。')}</div></div>
+              <SToggle checked={draft.shared} onchange={(v) => (draft.shared = v)} label={t('与成员共享')} /></div>
           {/if}
         </div>
 
@@ -452,14 +447,14 @@
 
         <h4>{t('网络')}</h4>
         <div class="list">
-          <div class="li"><div><div class="lt">{t('超时')}</div><div class="ls">{t('等响应头的最长时间；流式回答开始后不再计时')}</div></div>
+          <div class="li"><div><div class="lt">{t('超时')}</div></div>
             <div class="numf"><input type="number" min="10" max="1800" bind:value={draft.timeoutSec} /><span class="unit">{t('秒')}</span></div></div>
-          <div class="li"><div><div class="lt">{t('失败重试')}</div><div class="ls">{t('429 / 5xx / 网络错时重试，开始输出后不再重试')}</div></div>
+          <div class="li"><div><div class="lt">{t('失败重试')}</div></div>
             <div class="stepper"><button type="button" disabled={draft.retries <= 0} onclick={() => (draft.retries = Math.max(0, draft.retries - 1))}>−</button><span>{draft.retries}</span><button type="button" disabled={draft.retries >= 5} onclick={() => (draft.retries = Math.min(5, draft.retries + 1))}>＋</button></div></div>
           <!-- 部署方强制走出站代理（cp.proxyForced，如 Muse Bridge 只能经代理出网）时不摆开关，服务端保存时也强制 -->
           {#if proxyToggleShown(cp)}
-            <div class="li"><div><div class="lt">{t('走出站代理')}</div><div class="ls">{t('本机模型或国内直连的服务可以关掉')}</div></div>
-              <SToggle checked={draft.compat.useProxy} onchange={(v) => (draft.compat.useProxy = v)} label={t('走出站代理')} /></div>
+            <div class="li"><div><div class="lt">{t('使用出站代理')}</div></div>
+              <SToggle checked={draft.compat.useProxy} onchange={(v) => (draft.compat.useProxy = v)} label={t('使用出站代理')} /></div>
           {/if}
         </div>
       </section>
@@ -469,7 +464,7 @@
         <div class="h3row"><h3>{t('模型')}</h3>
           <button type="button" class="btn sm" disabled={fetching || !draft.baseUrl.trim()} onclick={pull}>
             {#if fetching}<span class="spin"></span>{/if}{t('从服务拉取')}</button></div>
-        <p class="lead">{t('★ 测试连接默认用它，也排在本服务分组的第一位；⚡ 是标题生成、摘要这类后台小任务用的（没设就用会话模型）。能力前面带「≈」的是猜的，展开模型可以「探测能力」真打一次核实。')}</p>
+        <p class="lead">{t('★ 为默认模型，用于连接测试并排在本服务分组首位；⚡ 用于标题生成、摘要等后台任务，未设置时使用会话模型。带「≈」的能力值为推测值，可展开模型并点击「探测能力」验证。')}</p>
         {#if fetchErr}<div class="note warn">{tr(fetchErr)}</div>{/if}
 
         {#if candidates}
@@ -480,7 +475,7 @@
               {#each candShown as m (m.id)}
                 <label class="cand" class:other={m.kind === 'other'}><input type="checkbox" bind:checked={picked[m.id]} /><span class="mono">{m.id}</span>{#if m.label && m.label !== m.id}<span class="muted">{m.label}</span>{/if}
                   <span class="cb">
-                    {#if m.kind === 'other'}<span class="badge warn" title={t('语音识别 / 合成、向量这类不能对话的模型：默认不勾，加进来也不进模型菜单')}>{t('非对话')}</span>{/if}
+                    {#if m.kind === 'other'}<span class="badge warn">{t('非对话')}</span>{/if}
                     {#if m.contextWindow}<span class="badge" title={srcTitle(m, 'contextWindow')}>{approx(m, 'contextWindow') ? '≈' : ''}{kfmt(m.contextWindow)}</span>{/if}
                     {#if m.kind !== 'other' && m.efforts && m.efforts.length}<span class="badge acc">{t('思考')}</span>{/if}
                     {#if m.vision}<span class="badge">{t('视觉')}</span>{/if}
@@ -502,14 +497,14 @@
                   <span class="ml">{m.label || m.id}</span>{#if m.label && m.label !== m.id}<span class="mid mono">{m.id}</span>{/if}
                 </button>
                 <span class="badges">
-                  {#if m.kind === 'other'}<span class="badge warn" title={t('不进模型菜单')}>{t('非对话')}</span>{/if}
+                  {#if m.kind === 'other'}<span class="badge warn" title={t('不在模型菜单中显示')}>{t('非对话')}</span>{/if}
                   <span class="badge" title={t('上下文窗口') + (srcTitle(m, 'contextWindow') ? ' · ' + srcTitle(m, 'contextWindow') : '')}>{approx(m, 'contextWindow') ? '≈' : ''}{kfmt(m.contextWindow)}</span>
-                  {#if m.kind === 'other'}{:else if m.efforts.length}<span class="badge acc" title={m.efforts.map((x) => x.name).join(' / ')}>{t('思考')}</span>{:else if m.alwaysThinks}<span class="badge acc" title={t('不发参数也会思考')}>{t('自带思考')}</span>{/if}
+                  {#if m.kind === 'other'}{:else if m.efforts.length}<span class="badge acc" title={m.efforts.map((x) => x.name).join(' / ')}>{t('思考')}</span>{:else if m.alwaysThinks}<span class="badge acc" title={t('不传思考参数时也会思考')}>{t('始终思考')}</span>{/if}
                   {#if m.vision}<span class="badge" title={srcTitle(m, 'vision')}>{approx(m, 'vision') ? '≈' : ''}{t('视觉')}</span>{/if}
                 </span>
                 <button type="button" class="pin" class:on={draft.defaultModel === m.id} disabled={m.kind === 'other' || !m.enabled} title={t('设为默认模型')} aria-label={t('设为默认模型')} onclick={() => (draft.defaultModel = m.id)}>
                   <svg viewBox="0 0 20 20" fill={draft.defaultModel === m.id ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m10 2.8 2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z"/></svg></button>
-                <button type="button" class="pin" class:on={draft.fastModel === m.id} disabled={m.kind === 'other' || !m.enabled} title={t('设为小任务模型')} aria-label={t('设为小任务模型')} onclick={() => (draft.fastModel = draft.fastModel === m.id ? '' : m.id)}>
+                <button type="button" class="pin" class:on={draft.fastModel === m.id} disabled={m.kind === 'other' || !m.enabled} title={t('设为后台任务模型')} aria-label={t('设为后台任务模型')} onclick={() => (draft.fastModel = draft.fastModel === m.id ? '' : m.id)}>
                   <svg viewBox="0 0 20 20" fill={draft.fastModel === m.id ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M11 2.5 4.5 11h5l-1 6.5L15.5 9h-5z"/></svg></button>
                 <button type="button" class="chev" aria-label={t('展开')} onclick={() => (expanded = { ...expanded, [m.id]: !expanded[m.id] })}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 8 3 3 3-3"/></svg></button>
               </div>
@@ -521,13 +516,12 @@
                     <label class="fld"><span class="fl">{t('输出上限')}{#if approx(m, 'maxOutput')}<span class="src" title={srcTitle(m, 'maxOutput')}>≈</span>{/if}</span><div class="numf"><input type="number" min="256" step="256" bind:value={m.maxOutput} oninput={() => markUser(m, 'maxOutput')} /><span class="unit">tokens</span></div></label>
                   </div>
                   <div class="f2 mid2">
-                    <div class="fld"><span class="fl">{t('支持图片')}{#if approx(m, 'vision')}<span class="src" title={srcTitle(m, 'vision')}>≈</span>{/if}</span><div class="inl"><SToggle checked={m.vision} onchange={(v) => { m.vision = v; markUser(m, 'vision'); }} label={t('支持图片')} /><span class="fh">{m.vision ? t('图片原样发送') : t('图片换成一句说明再发')}</span></div></div>
-                    <div class="fld"><span class="fl">{t('对话模型')}</span><div class="inl"><SToggle checked={m.kind !== 'other'} onchange={(v) => setKind(m, v)} label={t('对话模型')} /><span class="fh">{m.kind === 'other' ? t('语音识别 / 合成、向量这类：不进模型菜单') : t('出现在模型菜单里')}</span></div></div>
+                    <div class="fld"><span class="fl">{t('支持图片')}{#if approx(m, 'vision')}<span class="src" title={srcTitle(m, 'vision')}>≈</span>{/if}</span><div class="inl"><SToggle checked={m.vision} onchange={(v) => { m.vision = v; markUser(m, 'vision'); }} label={t('支持图片')} /></div></div>
+                    <div class="fld"><span class="fl">{t('对话模型')}</span><div class="inl"><SToggle checked={m.kind !== 'other'} onchange={(v) => setKind(m, v)} label={t('对话模型')} /></div></div>
                   </div>
                   <ThinkingTiers bind:model={draft.models[mi]} protocol={draft.protocol} />
                   <div class="probe">
                     <button type="button" class="btn sm" disabled={!!probing[m.id] || !cleanBase} onclick={() => runProbe(m)}>{#if probing[m.id]}<span class="spin"></span>{/if}{t('探测能力')}</button>
-                    <span class="fh">{t('真打几次（各一两句话）：读输出上限、看图、默认会不会思考、每一档端点认不认')}</span>
                   </div>
                   {#if pr}
                     <div class="pres" class:bad={!!pr.error}>
@@ -535,47 +529,46 @@
                       {:else}
                         <ul>
                           {#each pr.notes || [] as n, i (i)}<li>{tr(n)}</li>{/each}
-                          {#each pr.tiers || [] as x (x.id)}<li class:no={!x.ok}>{t('档位')} {x.id}：{x.ok ? (x.thinking === true ? t('认，思考了') : x.thinking === false ? t('认，没思考') : t('认')) : t('不认（{e}）', { e: x.error || x.status })}</li>{/each}
+                          {#each pr.tiers || [] as x (x.id)}<li class:no={!x.ok}>{t('档位 {id}：{result}', { id: x.id, result: x.ok ? (x.thinking === true ? t('支持，已思考') : x.thinking === false ? t('支持，未思考') : t('支持')) : t('不支持（{e}）', { e: x.error || x.status }) })}</li>{/each}
                         </ul>
-                        <button type="button" class="btn sm primary" disabled={pr.applied} onclick={() => applyProbe(m)}>{pr.applied ? t('已应用') : t('应用到这个模型')}</button>
+                        <button type="button" class="btn sm primary" disabled={pr.applied} onclick={() => applyProbe(m)}>{pr.applied ? t('已应用') : t('应用到此模型')}</button>
                       {/if}
                     </div>
                   {/if}
                   <details class="over">
-                    <summary>{t('这个模型的参数覆盖')}</summary>
+                    <summary>{t('此模型的参数覆盖')}</summary>
                     <ParamsEditor bind:params={m.params} inherit protocol={draft.protocol} thinkingKind={m.thinking} />
                   </details>
-                  <div class="mfoot"><button type="button" class="btn sm danger ghost" onclick={() => removeModel(m.id)}>{t('移除这个模型')}</button></div>
+                  <div class="mfoot"><button type="button" class="btn sm danger ghost" onclick={() => removeModel(m.id)}>{t('移除此模型')}</button></div>
                 </div>
               {/if}
             </div>
           {:else}
-            <div class="empty-m">{t('还没有模型。先填好连接再「从服务拉取」，或在下面手动添加模型 ID。')}</div>
+            <div class="empty-m">{t('暂无模型。填写连接信息后点击「从服务拉取」，或在下方手动添加模型 ID。')}</div>
           {/each}
         </div>
-        <div class="addrow"><input class="in mono" placeholder={t('模型 ID，比如 deepseek-chat')} bind:value={addId} onkeydown={(e) => e.key === 'Enter' && addManual()} />
+        <div class="addrow"><input class="in mono" placeholder={t('模型 ID，例如：deepseek-chat')} bind:value={addId} onkeydown={(e) => e.key === 'Enter' && addManual()} />
           <button type="button" class="btn sm" disabled={!addId.trim() || adding} onclick={addManual}>{#if adding}<span class="spin"></span>{/if}{t('手动添加')}</button></div>
       </section>
 
     {:else if section === 'params'}
       <section>
         <h3>{t('调用参数')}</h3>
-        <p class="lead">{t('这个服务所有模型的默认值；单个模型可以在「模型」里覆盖。留空的不改写，用 Claude Code 自己的请求。')}</p>
         <ParamsEditor bind:params={draft.params} protocol={draft.protocol} thinkingKind={draft.models.some((m) => m.thinking === 'budget') ? 'budget' : draft.models.some((m) => m.thinking !== 'none') ? 'other' : 'budget'} />
       </section>
 
     {:else if section === 'compat'}
       <section>
-        <h3>{t('兼容')}</h3>
-        <p class="lead">{t('第三方端点常常不认 Claude Code 的一些官方专属字段，出错时先调这里。')}</p>
+        <h3>{t('兼容性')}</h3>
+        <p class="lead">{t('第三方端点常不支持 Claude Code 的部分官方专属字段，请求出错时请先调整此处设置。')}</p>
         <div class="list">
-          <div class="li"><div><div class="lt">{t('提示缓存')}<code>cache_control</code></div><div class="ls">{t('服务支持 Anthropic 式提示缓存才开；不支持的会报错或忽略')}</div></div><SToggle checked={draft.compat.promptCaching} onchange={(v) => (draft.compat.promptCaching = v)} label={t('提示缓存')} /></div>
-          <div class="li"><div><div class="lt">{t('去掉 beta 请求头')}<code>anthropic-beta</code></div><div class="ls">{officialApi ? t('官方 API 不去掉：Claude Code 依赖这些特性，去掉会报 400') : t('多数第三方不认这些实验特性')}</div></div><SToggle checked={draft.compat.stripBetas && !officialApi} disabled={officialApi} onchange={(v) => (draft.compat.stripBetas = v)} label={t('去掉 beta 请求头')} /></div>
-          <div class="li"><div><div class="lt">{t('精简请求')}</div><div class="ls">{t('去掉 context_management、output_config 等官方专属字段和服务端工具')}</div></div><SToggle checked={draft.compat.slimBody} onchange={(v) => (draft.compat.slimBody = v)} label={t('精简请求')} /></div>
-          <div class="li"><div><div class="lt">{t('去掉历史思考块')}</div><div class="ls">{t('别家模型的思考内容或签名对不上时打开')}</div></div><SToggle checked={draft.compat.stripThinkingHistory} onchange={(v) => (draft.compat.stripThinkingHistory = v)} label={t('去掉历史思考块')} /></div>
+          <div class="li"><div><div class="lt">{t('提示缓存')}<code>cache_control</code></div><div class="ls">{t('仅在服务支持 Anthropic 式提示缓存时开启；不支持的服务可能返回错误或忽略此设置。')}</div></div><SToggle checked={draft.compat.promptCaching} onchange={(v) => (draft.compat.promptCaching = v)} label={t('提示缓存')} /></div>
+          <div class="li"><div><div class="lt">{t('移除 beta 请求头')}<code>anthropic-beta</code></div>{#if officialApi}<div class="ls">{t('官方 API 需保留此请求头：Claude Code 依赖这些特性，移除后请求将返回 400 错误。')}</div>{/if}</div><SToggle checked={draft.compat.stripBetas && !officialApi} disabled={officialApi} onchange={(v) => (draft.compat.stripBetas = v)} label={t('移除 beta 请求头')} /></div>
+          <div class="li"><div><div class="lt">{t('精简请求')}</div></div><SToggle checked={draft.compat.slimBody} onchange={(v) => (draft.compat.slimBody = v)} label={t('精简请求')} /></div>
+          <div class="li"><div><div class="lt">{t('移除历史思考块')}</div><div class="ls">{t('其他模型的思考内容或签名不匹配时开启。')}</div></div><SToggle checked={draft.compat.stripThinkingHistory} onchange={(v) => (draft.compat.stripThinkingHistory = v)} label={t('移除历史思考块')} /></div>
           {#if draft.protocol === 'openai'}
-            <div class="li"><div><div class="lt">{t('回传思考内容')}<code>reasoning_content</code></div><div class="ls">{t('Kimi、DeepSeek 一类要求把上一轮思考带回去的打开（标了「不发参数也会思考」的模型自动回传）')}</div></div><SToggle checked={draft.compat.replayReasoning} onchange={(v) => (draft.compat.replayReasoning = v)} label={t('回传思考内容')} /></div>
-            <div class="li"><div><div class="lt">{t('输出上限字段')}</div><div class="ls">{t('OpenAI 的推理模型要用 max_completion_tokens')}</div></div>
+            <div class="li"><div><div class="lt">{t('回传思考内容')}<code>reasoning_content</code></div><div class="ls">{t('Kimi、DeepSeek 等要求回传上一轮思考内容的服务需开启。标记为「始终思考」的模型将自动回传。')}</div></div><SToggle checked={draft.compat.replayReasoning} onchange={(v) => (draft.compat.replayReasoning = v)} label={t('回传思考内容')} /></div>
+            <div class="li"><div><div class="lt">{t('输出上限字段')}</div><div class="ls">{t('OpenAI 推理模型需使用 max_completion_tokens。')}</div></div>
               <SSegmented options={[{ value: 'max_tokens', label: 'max_tokens' }, { value: 'max_completion_tokens', label: 'max_completion_tokens' }]} value={draft.compat.maxTokensField} onchange={(v) => (draft.compat.maxTokensField = v)} label={t('输出上限字段')} /></div>
           {/if}
         </div>
@@ -590,7 +583,7 @@
           </select>
           <button type="button" class="btn primary" disabled={testing || !draft.models.length || !!invalid} onclick={runTest}>{#if testing}<span class="spin light"></span>{/if}{t('发送测试')}</button>
         </div>
-        {#if dirty}<div class="fh">{t('用编辑中的配置测试（还没保存）。')}</div>{/if}
+        {#if dirty}<div class="fh">{t('将使用尚未保存的配置进行测试。')}</div>{/if}
         {#if result}
           <div class="result" class:ok={result.ok} class:bad={!result.ok}>
             <div class="rhead"><span class="dot"></span><b>{result.ok ? t('连通') : t('失败')}</b>
@@ -616,7 +609,7 @@
                 </div>
               {/each}
             </div>
-          {:else}<div class="fh">{t('还没有请求记录（服务重启后清空）。')}</div>{/if}
+          {:else}<div class="fh">{t('暂无请求记录。服务重启后将清空记录。')}</div>{/if}
         {/if}
       </section>
     {/if}
@@ -624,7 +617,7 @@
 
   <footer class="foot">
     {#if !isNew}
-      <button type="button" class="btn danger ghost" onclick={remove} onblur={() => (confirmDel = false)}>{confirmDel ? t('再点一次删除') : t('删除服务')}</button>
+      <button type="button" class="btn danger ghost" onclick={remove} onblur={() => (confirmDel = false)}>{confirmDel ? t('再次点击以删除') : t('删除服务')}</button>
     {/if}
     <span class="msg" class:err={footErr} title={footMsg}>{footMsg}</span>
     <button type="button" class="btn ghost" onclick={() => onClose?.()}>{dirty && !isNew ? t('放弃') : t('关闭')}</button>

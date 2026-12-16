@@ -106,23 +106,23 @@
       const v = raw[k];
       if (f.type === 'boolean') { out[k] = v === true; continue; }
       if (Array.isArray(f.enum)) {
-        if (v === '' || v == null || !f.enum.includes(v)) { if (f.required) errs[k] = t('请选一项'); continue; }
+        if (v === '' || v == null || !f.enum.includes(v)) { if (f.required) errs[k] = t('请选择一项'); continue; }
         out[k] = v;
         continue;
       }
       if (f.type === 'number' || f.type === 'integer') {
         const s = String(v ?? '').trim();
-        if (!s) { if (f.required) errs[k] = t('这一项必填'); continue; }
+        if (!s) { if (f.required) errs[k] = t('此项必填'); continue; }
         const n = Number(s);
-        if (!Number.isFinite(n)) { errs[k] = t('要填一个数'); continue; }
-        if (f.type === 'integer' && !Number.isInteger(n)) { errs[k] = t('要填整数'); continue; }
+        if (!Number.isFinite(n)) { errs[k] = t('请输入数字'); continue; }
+        if (f.type === 'integer' && !Number.isInteger(n)) { errs[k] = t('请输入整数'); continue; }
         if (typeof f.min === 'number' && n < f.min) { errs[k] = t('不能小于 {n}', { n: fmtLimit(f.min) }); continue; }
         if (typeof f.max === 'number' && n > f.max) { errs[k] = t('不能大于 {n}', { n: fmtLimit(f.max) }); continue; }
         out[k] = n;
         continue;
       }
       const s = typeof v === 'string' ? v : '';
-      if (f.required && !s.trim()) { errs[k] = t('这一项必填'); continue; }
+      if (f.required && !s.trim()) { errs[k] = t('此项必填'); continue; }
       out[k] = s;
     }
     return { values: out, errors: errs };
@@ -188,7 +188,7 @@
     <SchemaFields {fields} values={raw} {errors} {idBase} {onset} variant={ctx?.variant || 'touch'} dark={!!ctx?.dark} />
   </div>
   <div class="fb-acts">
-    {#if errCount}<span class="fb-note" aria-live="polite">{t('有 {n} 项要改一下', { n: errCount })}</span>{/if}
+    {#if errCount}<span class="fb-note" aria-live="polite">{t('{n} 项需要修改', { n: errCount })}</span>{/if}
     {#if cancel}
       <button type="button" class="fb-btn" disabled={anyBusy} onclick={onCancel}>
         {#if cancelBusy}<span class="av-spin" aria-hidden="true"></span>{/if}{cancel.label || t('取消')}

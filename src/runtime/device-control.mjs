@@ -75,14 +75,14 @@ export function parseClientInfo(header) {
 function guard(d, op, args) {
   const now = Date.now();
   d.recentTs = d.recentTs.filter((t) => now - t < RATE_WINDOW_MS);
-  if (d.recentTs.length >= RATE_MAX) return `操作过于频繁（每分钟上限 ${RATE_MAX} 次已触发）——请放慢，先确认上一步是否已生效。`;
+  if (d.recentTs.length >= RATE_MAX) return `操作过于频繁（已达每分钟 ${RATE_MAX} 次上限）。请降低频率，并确认上一步是否已生效。`;
   if (RATE_EXEMPT_PREFIX.some((p) => op.startsWith(p))) return null;
   const exempt = LOOP_EXEMPT.has(op) || LOOP_EXEMPT_PREFIX.some((p) => op.startsWith(p));
   const sig = op + ':' + JSON.stringify(args || {});
   if (exempt) { d.lastSig = sig; d.lastSigCount = 1; }
   else {
     if (sig === d.lastSig) d.lastSigCount += 1; else { d.lastSig = sig; d.lastSigCount = 1; }
-    if (d.lastSigCount > LOOP_MAX) return `检测到连续重复同一动作（${op}）超过 ${LOOP_MAX} 次，疑似死循环，已拦截——请换个策略。`;
+    if (d.lastSigCount > LOOP_MAX) return `同一动作（${op}）已连续重复超过 ${LOOP_MAX} 次，疑似死循环，已拦截。请更换策略。`;
   }
   d.recentTs.push(now);
   return null;
@@ -172,7 +172,7 @@ export function dispatch(deviceId, op, args = {}, { timeoutMs = 60_000, onChunk 
     let done = false;
     const onAbort = () => { if (!done) { cleanup(); reject(new Error('已取消')); } };
     const cleanup = () => { done = true; clearTimeout(entry.timer); d.pending.delete(opId); signal?.removeEventListener('abort', onAbort); };
-    const expire = () => { if (!done) { cleanup(); reject(new Error(`设备未在 ${Math.round(timeoutMs / 1000)}s 内响应（op=${op}）`)); } };
+    const expire = () => { if (!done) { cleanup(); reject(new Error(`客户端未在 ${Math.round(timeoutMs / 1000)} 秒内响应（op=${op}）`)); } };
     const arm = () => (timeoutMs > 0 ? setTimeout(expire, timeoutMs) : null);
     const entry = {
       op, onChunk, timeoutMs,
@@ -187,7 +187,7 @@ export function dispatch(deviceId, op, args = {}, { timeoutMs = 60_000, onChunk 
       d.res.write('data: ' + JSON.stringify({ opId, op, args, ...(meta ? { meta } : {}) }) + '\n\n');
     } catch (e) {
       cleanup();
-      reject(new Error('下推失败（连接可能刚断）：' + ((e && e.message) || e)));
+      reject(new Error('下发失败，连接可能已断开：' + ((e && e.message) || e)));
     }
   });
 }

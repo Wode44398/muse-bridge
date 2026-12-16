@@ -121,7 +121,7 @@ test("租户：设备工具不进禁用名单（bridge 给的是按人令牌，�
     const names = toolDefs().map((t) => t.name);
     assert.ok(!names.includes("Bash") && !names.includes("Preview"));
     // 以前内置的本机厂商（12-04 起是插件服务卡，成员只在插件勾了「成员也能用」时看得到）：没有接管它的插件就报怎么装
-    assert.throws(() => resolveConfig(getConfig(), { provider: "local" as any }), /本机模型改成了插件/);
+    assert.throws(() => resolveConfig(getConfig(), { provider: "local" as any }), /本机模型已改为插件/);
   } finally { restore(); }
 });
 

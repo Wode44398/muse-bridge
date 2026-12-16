@@ -219,7 +219,7 @@ test('任务：素材路径过守卫；不收的角色 / 太多张拒；空描�
   const key = catalogMod.catalog('admin').kinds.image.defaults;
   const k = key.provider + '/' + key.model;
   assert.throws(() => jobs.startJob(admin, { kind: 'image', key: k, prompt: 'x', inputs: [{ role: 'edit', path: '../../etc/passwd' }] }), /越界|不存在/);
-  assert.throws(() => jobs.startJob(admin, { kind: 'image', key: k, prompt: 'x', inputs: [{ role: 'first', path: 'a.png' }] }), /不收/);
+  assert.throws(() => jobs.startJob(admin, { kind: 'image', key: k, prompt: 'x', inputs: [{ role: 'first', path: 'a.png' }] }), /不支持/);
   assert.throws(() => jobs.startJob(admin, { kind: 'image', key: k, prompt: '', inputs: [] }), /空的/);
   assert.throws(() => jobs.startJob(admin, { kind: 'image', key: 'p-00000000/x', prompt: 'x' }), /找不到可用的模型/);
   assert.throws(() => jobs.startJob(admin, { kind: 'sound', prompt: 'x' }), /kind/);
@@ -289,13 +289,13 @@ test('任务：蒙版（mask）是能传的角色——收不收看卡上的 inp
   const key = catalogMod.catalog('admin').kinds.image.defaults;
   const k = key.provider + '/' + key.model;
   // 角色名本身认得（以前在 resolveInput 就被「素材的角色只能是…」拦下，工作台和 agent 都传不进来）；这张卡不收蒙版
-  assert.throws(() => jobs.startJob(admin, { kind: 'image', key: k, prompt: 'x', inputs: [{ role: 'edit', path: 'a.png' }, { role: 'mask', path: 'm.png' }] }), /不收「mask」/);
+  assert.throws(() => jobs.startJob(admin, { kind: 'image', key: k, prompt: 'x', inputs: [{ role: 'edit', path: 'a.png' }, { role: 'mask', path: 'm.png' }] }), /不支持「mask」/);
   const card = { inputs: { images: { max: 14, roles: ['edit', 'ref'] }, mask: true } };
   const f = (role, file) => ({ role, file: path.join(tmp, 'vault', file), size: 10 });
   assert.doesNotThrow(() => jobs.checkInputs(card, [f('edit', 'a.png'), f('mask', 'm.png')]));
   assert.throws(() => jobs.checkInputs(card, [f('mask', 'm.png')]), /正好给一张「改这张图」/);
   assert.throws(() => jobs.checkInputs(card, [f('edit', 'a.png'), f('mask', 'm.jpg')]), /PNG/);
-  assert.throws(() => jobs.checkInputs({ inputs: { images: { roles: ['edit'] } } }, [f('edit', 'a.png'), f('mask', 'm.png')]), /不收「mask」/);
+  assert.throws(() => jobs.checkInputs({ inputs: { images: { roles: ['edit'] } } }, [f('edit', 'a.png'), f('mask', 'm.png')]), /不支持「mask」/);
 });
 
 test('续改链：SVG 分层那一轮（SVG + PNG 预览）接着改时拿 PNG 预览当图，链不断', () => {
@@ -422,7 +422,7 @@ test('上游回的是网页（地址填错）：报错不拼 HTML 原文，只�
   const real = globalThis.fetch;
   globalThis.fetch = async () => new Response('<!doctype html><html lang=en><head><title>Example</title></head><body>…</body></html>', { status: 404, headers: { 'content-type': 'text/html' } });
   try {
-    await assert.rejects(http('https://example.com/v1/models', { label: 'x' }), (e) => /404：接口或模型不存在/.test(e.message) && /对方回的是网页/.test(e.message) && !/<html|doctype/i.test(e.message) && !e.detail);
+    await assert.rejects(http('https://example.com/v1/models', { label: 'x' }), (e) => /404：接口或模型不存在/.test(e.message) && /服务器返回了网页/.test(e.message) && !/<html|doctype/i.test(e.message) && !e.detail);
   } finally { globalThis.fetch = real; }
 });
 

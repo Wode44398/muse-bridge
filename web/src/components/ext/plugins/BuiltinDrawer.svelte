@@ -19,8 +19,8 @@
   function stOf(p) {
     const mx = mktOf(p.id);
     if (p.status === 'error') return { tag: t('失败'), tone: 'crit', text: tr(p.error || '') };
-    if (p.pendingRestart) return { tag: t('待重启'), tone: 'warn', kind: 'restart', text: p.enabled ? t('重启后启用') : t('重启后关闭') };
-    if (p.override?.pending) return { tag: t('待重启'), tone: 'warn', kind: 'restart', text: p.override.pending.restore ? t('重启后恢复内置版') : t('重启后换用市场版 v{v}', { v: p.override.pending.install }) };
+    if (p.pendingRestart) return { tag: t('待重启'), tone: 'warn', kind: 'restart', text: p.enabled ? t('重启后启用') : t('重启后停用') };
+    if (p.override?.pending) return { tag: t('待重启'), tone: 'warn', kind: 'restart', text: p.override.pending.restore ? t('重启后恢复内置版') : t('重启后改用市场版 v{v}', { v: p.override.pending.install }) };
     if (p.status === 'blocked') return { tag: t('缺依赖'), tone: 'warn', kind: 'fix', text: (p.blockedBy || []).map(nameOf).join('、') };
     if (p.problems?.length) return { tag: t('配置无效'), tone: 'warn', kind: 'fix', text: t('{n} 项已用默认值', { n: p.problems.length }) };
     if (mx?.update) return { tag: t('可更新'), tone: 'upd', text: t('市场版 v{v}', { v: mx.latest.version }) + (mx.latest.notes ? ' · ' + tr(mx.latest.notes) : '') };
@@ -102,7 +102,7 @@
     if (v) {
       natH = innerEl.offsetHeight;
       if (x < 0.05 && !instant) {
-        reveal = [...innerEl.querySelectorAll('.bd-note, .bd-gh, .bd-row')];
+        reveal = [...innerEl.querySelectorAll('.bd-gh, .bd-row')];
         for (const el of reveal) { el.style.opacity = '0'; }
         const y = headEl.getBoundingClientRect().top - vr.top;
         // 抽屉在屏幕下半截：页面同步往上带，让标题停在上方约五分之一处
@@ -174,7 +174,7 @@
       </svg>
     </span>
     <span class="bd-tx">
-      <b>{t('bridge 自带')}</b>
+      <b>{t('Bridge 内置')}</b>
       <span class="bd-meta">
         <span class="bd-ticks" aria-hidden="true">{#each groups as g (g.key)}<span class="bd-tg">{#each g.rows as r (r.k)}<i class={tickOf(r)}></i>{/each}</span>{/each}</span>
         <span class="bd-count">{t('已启用 {a} / {b}', { a: nOn, b: rows.length })}</span>
@@ -197,7 +197,6 @@
   {#if shown}
     <div class="bd-body" bind:this={bodyEl} style="height:0px;overflow:hidden">
       <div class="bd-in" bind:this={innerEl}>
-        <p class="bd-note">{t('随 bridge 安装，默认启用。关闭后，对应的界面入口、接口与 Claude 工具一并移除；重新启用即恢复。')}</p>
         <div class="bd-cols">
           {#each groups as g (g.key)}
             <div class="bd-grp">
@@ -253,7 +252,6 @@
   .bd-peek.gone { height: 0 !important; opacity: 0 !important; overflow: hidden; visibility: hidden; }
   .bd-peek-in { padding-bottom: 12px; }
   .bd-in { padding: 2px 12px 16px; }
-  .bd-note { margin: 0 6px 2px; font-size: 13px; line-height: 1.6; color: var(--cz-ink3); }
   .bd-grp { break-inside: avoid; padding-top: 14px; }
   @container (min-width: 700px) { .bd-cols { columns: 2; column-gap: 14px; } }
   .bd-gh { display: flex; align-items: center; gap: 7px; margin: 0 6px 7px; font-size: 12.5px; font-weight: 600; color: var(--cz-ink3); }

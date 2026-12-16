@@ -209,7 +209,7 @@ export async function allowGrant(id) {
     if (Array.isArray(g) ? !g.includes(perm) : g && typeof g === 'object' ? !g[perm] : false) throw new Error('not granted');
     ok = true;
   } catch (e) {
-    error = t('没能保存授权：{msg}', { msg: errText(e) });
+    error = t('授权保存失败：{msg}', { msg: errText(e) });
   }
   const cur = findReq(id);
   if (!cur || cur.closing) {
@@ -227,7 +227,7 @@ const ensure = selfMounter(() => import('../components/apps/GrantDialog.svelte')
 function failAll() {
   let any = false;
   for (const r of [...grantState.queue]) if (!r.closing) { settle(r.id, false, { instant: true }); any = true; }
-  if (any) showToast(t('授权框没能打开，请刷新页面后再试'), 'err');
+  if (any) showToast(t('无法打开授权对话框，请刷新页面后重试'), 'err');
 }
 function kick() {
   if (grantHost.ready) return;

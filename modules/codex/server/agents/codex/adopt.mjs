@@ -158,7 +158,7 @@ function adopt(server, threadId, turn) {
       // 占不到槽（成员并发已满、同会话还有一轮没收）：停掉 Codex 这一轮，别让它在没人看得见的地方跑；告诉这个人一声
       abort.abort();
       markReady(false);
-      busPublish(ctx.key, { type: 'codex.run', sessionId: threadId, live: false, source: 'codex', error: '这个会话里 Codex 要接着跑的一条没能开始：同时进行的 Codex 任务已达上限' });
+      busPublish(ctx.key, { type: 'codex.run', sessionId: threadId, live: false, source: 'codex', error: '此会话中 Codex 待继续的消息无法开始：并发 Codex 任务已达上限' });
       return;
     }
     const { gen, send } = run;

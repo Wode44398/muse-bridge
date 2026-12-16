@@ -96,3 +96,37 @@ test('标题以数字结尾的存成工作空间：目录名跟标题走，不�
     assert.equal(listProjects(file, ctx).find((p) => p.id === q.id).name, '介绍 iPhone 17');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('挪完的两个钩子：onMoved(旧, 新) 在项目表改好之后调；reconcile 收到已挪出地盘的存好的工作空间；接上协作迁移后空间、记忆目录跟过去', async () => {
+  const { root, ctx, file } = fixture();
+  try {
+    const { movePath } = await import('./collab/move.mjs');
+    const { readSpaces, _clearSpacesCache } = await import('./collab/spaces.mjs');
+    const q = quickProject(ctx);
+    const tdir = sessionsDir(q.path, ctx.configDir);
+    mkdirSync(path.join(tdir, 'memory'), { recursive: true });
+    writeFileSync(path.join(tdir, 'memory', 'MEMORY.md'), '# 记忆索引\n');
+    writeFileSync(path.join(tdir, SID + '.jsonl'), '{}\n');
+    // 桶当时被设成了协作空间，记忆用的是 Claude 默认位置（会话目录下的 memory/）
+    writeFileSync(path.join(ctx.dataDir, 'collab-spaces.json'), JSON.stringify({ v: 1, spaces: [{ path: q.path, since: 1, memoryDir: path.join(tdir, 'memory'), memorySource: 'claude-memory' }] }));
+    saveQuickProject(file, ctx, { id: q.id, label: 'three.js 项目' });
+    const calls = [];
+    const moved = await relocateSavedQuicks(file, ctx, {
+      onMoved: (from, to) => { calls.push(['moved', from, to, listProjects(file, ctx).find((p) => p.id === q.id).path]); movePath(ctx, from, to); },
+      reconcile: (saved) => { calls.push(['reconcile', saved]); },
+    });
+    const to = path.join(ctx.dataDir, 'workspaces', 'three-js');
+    assert.deepEqual(moved, [{ id: q.id, path: to }]);
+    assert.deepEqual(calls[0], ['moved', q.path, to, to], '项目表先改好再调');
+    assert.deepEqual(calls[1], ['reconcile', [{ id: q.id, path: to }]]);
+    _clearSpacesCache();
+    const [sp] = readSpaces(ctx);
+    assert.equal(sp.path, to);
+    assert.equal(sp.memoryDir, path.join(sessionsDir(to, ctx.configDir), 'memory'), '记忆目录跟着会话目录改了名');
+    assert.ok(existsSync(path.join(sp.memoryDir, 'MEMORY.md')));
+    // 没挪的那一遍：onMoved 不调，reconcile 照样调
+    calls.length = 0;
+    assert.deepEqual(await relocateSavedQuicks(file, ctx, { onMoved: () => calls.push('moved'), reconcile: (s) => calls.push(s.length) }), []);
+    assert.deepEqual(calls, [1]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

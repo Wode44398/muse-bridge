@@ -134,7 +134,7 @@
         max={graph.totalPosts}
         value={graph.upto}
         disabled={graph.totalPosts === 0}
-        aria-label={t('拖动回放协作轨迹')}
+        aria-label={t('协作回放进度')}
         oninput={(e) => { playing = false; replayIdx = Number(e.currentTarget.value); }}
       />
 
@@ -165,7 +165,7 @@
       </label>
       <label class="sw-chk">
         <input type="checkbox" bind:checked={hideInactive} />
-        <span>{t('隐藏非活跃')}</span>
+        <span>{t('隐藏非活跃成员')}</span>
       </label>
     </div>
   </div>
@@ -259,9 +259,9 @@
   </div>
 
   <div class="sw-legend">
-    <span><i class="lg-solid"></i>{t('@提及（线宽=频次）')}</span>
+    <span><i class="lg-solid"></i>{t('@提及（线宽表示频次）')}</span>
     <span><i class="lg-dash"></i>{t('经 @all 广播')}</span>
-    <span><i class="lg-ring"></i>{t('含无对象发帖')}</span>
+    <span><i class="lg-ring"></i>{t('含未指定对象的消息')}</span>
   </div>
 
   {#if graph.current}

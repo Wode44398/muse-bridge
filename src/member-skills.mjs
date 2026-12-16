@@ -115,10 +115,10 @@ export function installMemberSkillFromDir(user, srcDir, { replaceId, pkg, source
     const subs = readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory());
     const hit = subs.find((e) => existsSync(path.join(base, e.name, 'SKILL.md')));
     if (hit) base = path.join(base, hit.name);
-    else throw httpErr(400, '包里找不到 SKILL.md（需在根目录或一级子目录）');
+    else throw httpErr(400, '包中未找到 SKILL.md，该文件需位于根目录或一级子目录');
   }
   const fm = parseFrontmatter(readFileSync(path.join(base, 'SKILL.md'), 'utf8'));
-  if (!fm || !fm.name || !fm.description) throw httpErr(400, 'SKILL.md 缺少 YAML frontmatter 的 name / description');
+  if (!fm || !fm.name || !fm.description) throw httpErr(400, 'SKILL.md 的 YAML frontmatter 缺少 name 或 description');
   const name = stripCc(fm.name).trim().slice(0, 80);
   const description = stripCc(fm.description).trim().slice(0, 1600);
 
@@ -233,7 +233,7 @@ export function readMemberSkillFile(user, id, rel) {
   const dir = memberSkillDir(user, id);
   if (!dir) throw httpErr(404, '技能不存在');
   const abs = path.resolve(dir, String(rel || ''));
-  if (abs !== dir && !abs.startsWith(dir + path.sep)) throw httpErr(400, '路径越界');
+  if (abs !== dir && !abs.startsWith(dir + path.sep)) throw httpErr(400, '路径超出允许范围');
   if (!existsSync(abs) || !statSync(abs).isFile()) throw httpErr(404, '文件不存在');
   if (statSync(abs).size > 2 * 1024 * 1024) throw httpErr(400, '文件过大，不支持预览');
   return readFileSync(abs, 'utf8');

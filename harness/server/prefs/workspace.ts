@@ -26,8 +26,8 @@ export const WORKSPACE_PREFS: PrefSpec[] = [
     label: "agent 使用共享终端",
     desc: "工作区「终端」里的 shell 由你和 agent 共用，agent 敲的每个字你都看得见。",
     options: [
-      { value: "type", label: "可以读屏和打字" },
-      { value: "read", label: "只能读屏" },
+      { value: "type", label: "可读取屏幕并输入" },
+      { value: "read", label: "仅读取屏幕" },
       { value: "off", label: "不允许" },
     ],
   },

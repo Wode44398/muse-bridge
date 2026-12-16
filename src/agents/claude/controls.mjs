@@ -125,7 +125,7 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   // 并发槽原样继承（旧轮刚让出），只守「同会话一个写入者」。
   const slot = tryStartGen(ctx.key, run.gen, { singleSession: true });
   if (!slot.ok) {
-    genWrite(nres, { type: 'error', kind: 'busy', title: '会话正在启动', message: '这个会话已有一轮刚刚开始，请稍后再试。' });
+    genWrite(nres, { type: 'error', kind: 'busy', title: '会话正在启动', message: '该会话刚开始新一轮，请稍后重试。' });
     nres.end();
     run.bgFinalized = true;
     try { run.abort.abort(); } catch {}

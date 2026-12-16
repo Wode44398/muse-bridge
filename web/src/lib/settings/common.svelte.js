@@ -167,8 +167,8 @@ export function createDispatchRows() {
   // 副标题只放状态。关：一句去向；开：生效策略名 · 开着的范围（一个都没勾也照实说）
   const dpSub = $derived.by(() => {
     const p = dp?.policy;
-    if (!p) return dp?.err ? t('调用策略没读出来，点进去重试') : '';
-    if (!p.enabled) return t('已关闭 · 走 Claude Code 原生调用');
+    if (!p) return dp?.err ? t('调用策略读取失败，点击进入后重试') : '';
+    if (!p.enabled) return t('已关闭 · 使用 Claude Code 原生调用');
     const s = (p.strategies || []).find((x) => x.id === p.activeId) || p.strategies?.[0];
     const on = [p.scope?.workflow && tc('调用范围', '工作流'), p.scope?.subagent && tc('调用范围', '普通子 agent'), p.scope?.session && tc('调用范围', '发起新会话')].filter(Boolean);
     // 迁移时自动建的那套叫「默认」，英文界面跟着译；用户自己起的名字原样显示
@@ -182,7 +182,7 @@ export function createDispatchRows() {
     try { await dpm.setDispatch({ enabled: v }); }
     catch (e) {
       onFail?.();
-      dpRowErr = tr(e?.message || '') || t('没保存上，请重试');   // 状态模块抛的 Error.message 就是给人看的那句话
+      dpRowErr = tr(e?.message || '') || t('保存失败，请重试');   // 状态模块抛的 Error.message 就是给人看的那句话
       clearTimeout(dpErrTimer); dpErrTimer = setTimeout(() => { dpRowErr = ''; }, 4000);
     }
   }
@@ -209,7 +209,7 @@ export function createDispatchRows() {
       keepDdp(m.dimDispatch.dp);
     }
     catch (e) {
-      ddpRowErr = tr(e?.message || '') || t('没保存上，请重试');
+      ddpRowErr = tr(e?.message || '') || t('保存失败，请重试');
       clearTimeout(ddpErrTimer); ddpErrTimer = setTimeout(() => { ddpRowErr = ''; }, 4000);
     }
   }
@@ -238,9 +238,9 @@ export function createPairLogin(active, onDone) {
     return () => { ctl.stop(); if (pairCtl === ctl) pairCtl = null; pair = { status: 'idle', svg: '', error: '' }; };
   });
   const pairMsg = $derived(pair.status === 'scanned' ? t('已扫描，请在手机上确认')
-    : pair.status === 'approved' ? t('登录中…')
+    : pair.status === 'approved' ? t('正在登录…')
     : pair.status === 'rejected' ? t('已在手机上取消 · 点击刷新')
-    : pair.status === 'error' ? t('{error} · 点击刷新', { error: tr(pair.error) || t('出错了') })
+    : pair.status === 'error' ? t('{error} · 点击刷新', { error: tr(pair.error) || t('发生错误') })
     : pair.status === 'expired' ? t('二维码已过期 · 点击刷新')
     : pair.status === 'pending' ? '' : t('生成中…'));
   return { get pair() { return pair; }, get pairCtl() { return pairCtl; }, get pairMsg() { return pairMsg; } };
@@ -276,8 +276,8 @@ export function createServerAddress(initial = '') {
     try {
       const r = await fetch(a + '/api/auth', { headers: getToken() ? { Authorization: 'Bearer ' + getToken() } : {} });
       if (r.ok || r.status === 401) { location.reload(); return; }
-      addrErr = t('连接异常（HTTP {status}），检查地址', { status: r.status });
-    } catch { addrErr = t('连不上这个地址，确认电脑 server 开着、地址没填错'); }
+      addrErr = t('连接异常（HTTP {status}），请检查地址', { status: r.status });
+    } catch { addrErr = t('无法连接该地址，请确认电脑上的服务端正在运行且地址正确'); }
     addrBusy = false;
   }
   return {
@@ -318,7 +318,7 @@ export function createLines() {
   const list = $derived(st.lines.map((l) => {
     const inUse = l.active && ui.connMode !== 'lan';
     const tone = l.ok === false ? 'bad' : l.ok ? 'ok' : '';
-    const text = l.ok === false ? t('连不上')
+    const text = l.ok === false ? t('无法连接')
       : !l.ok ? t('测速中…')
       : inUse ? t('使用中 · {ms}', { ms: fmtLineMs(l.ms) })
       : t('备用 · {ms}', { ms: fmtLineMs(l.ms) });
@@ -347,7 +347,7 @@ export function createFeedbackUpstream() {
     if (fbUpBusy) return;
     fbUpBusy = true;
     try { fbUp = await api.post('/api/feedback/upstream', { enabled }); }
-    catch (e) { onErr(t('没改成：{reason}', { reason: tr(e?.body?.error || e?.message) || t('连不上服务器') })); loadFbUp(); }
+    catch (e) { onErr(t('修改失败：{reason}', { reason: tr(e?.body?.error || e?.message) || t('无法连接服务器') })); loadFbUp(); }
     finally { fbUpBusy = false; }
   }
   // 推送端由勾选行自己写明发什么；其余一句话说清只留本机。没配中继 / 不是正式实例（reason 有值）时开关根本不出现，
@@ -355,24 +355,23 @@ export function createFeedbackUpstream() {
   const fbUpNote = $derived.by(() => {
     if (!fbUp || fbUp.mode === 'inbox' || fbUp.mode === 'push') return '';
     const notOn = !fbUp.reason;
-    if (fbUp.admin && fbUp.libraryDir) return (notOn ? t('这台服务器没开「把用户反馈同时发给 {to}」。', { to: fbDest.to }) + ' ' : '')
-      + t('反馈只留在这台服务器上，存放在 {dir}。', { dir: fbUp.libraryDir });
-    return notOn ? t('这台服务器没开「把用户反馈同时发给 {to}」，反馈只留在服务器上，由管理员查看。', { to: fbDest.to })
-      : t('反馈只留在这台服务器上，由管理员查看。');
+    if (fbUp.admin && fbUp.libraryDir) return t('反馈仅保存在此服务器的 {dir} 中。', { dir: fbUp.libraryDir });
+    return notOn ? t('此服务器未开启向 {to} 发送用户反馈，反馈仅保存在服务器上，由管理员查看。', { to: fbDest.to })
+      : t('反馈仅保存在此服务器上，由管理员查看。');
   });
   const fbUpAdminSub = $derived(!fbUp?.admin ? ''
-    : t('默认关。打开后，提交页会多一个「这条也发给 {to}」，提交的人自己勾了才发。', { to: fbDest.to }) + (fbDest.public ? ' ' + t('这个去向是公开的：提交的内容任何人都能看到，请提醒大家别写隐私、账号和密钥。') : '')
-      + (fbUp.relayHost ? ' ' + t('发往 {host}。', { host: fbUp.relayHost }) : ''));
+    : [fbDest.public ? t('此去向为公开渠道，提交的内容任何人均可查看。请提醒成员勿填写隐私信息、账号或密钥。') : '',
+      fbUp.relayHost ? t('发往 {host}。', { host: fbUp.relayHost }) : ''].filter(Boolean).join(' '));
   // 汇总端（开发者自己那台）只给管理员看拉取状态：令牌对不上、中继没部署时一眼能看出来，不会悄悄一直失败
   const fbWhen = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   const fbInboxLine = $derived(!fbUp?.admin || fbUp.mode !== 'inbox' ? ''
     : fbUp.reason === 'no-relay' || fbUp.lastPullError === 'no relay'
-      ? t('这台是汇总端，但没配中继地址，拉不了外部反馈：在 config.json 写 feedbackRelay，或设环境变量 BRIDGE_FEEDBACK_RELAY。')
-    : fbUp.lastPullError ? t('这台是汇总端，拉取外部反馈出错（{at}）：{err}', { at: fbWhen(fbUp.lastPullAt), err: fbUp.lastPullError })
-      + (/^relay 401/.test(fbUp.lastPullError) ? ' ' + t('收件令牌（config.json 的 feedbackInbox.token）和中继的 INBOX_TOKEN 对不上。')
-        : /^relay 404/.test(fbUp.lastPullError) ? ' ' + t('中继还没部署收件箱，或没配 INBOX_TOKEN。') : '')
-    : fbUp.lastPullOkAt ? t('这台是汇总端：上次拉取 {at}，累计收到 {n} 条外部反馈。', { at: fbWhen(fbUp.lastPullOkAt), n: fbUp.pulledTotal || 0 })
-    : t('这台是汇总端：启动后约 20 秒第一次拉取外部反馈。'));
+      ? t('此服务器为汇总端，但未配置中继地址，无法同步外部反馈。请在 config.json 中设置 feedbackRelay，或设置环境变量 BRIDGE_FEEDBACK_RELAY。')
+    : fbUp.lastPullError ? t('汇总端 · 同步外部反馈失败（{at}）：{err}', { at: fbWhen(fbUp.lastPullAt), err: fbUp.lastPullError })
+      + (/^relay 401/.test(fbUp.lastPullError) ? ' ' + t('收件令牌（config.json 中的 feedbackInbox.token）与中继的 INBOX_TOKEN 不一致。')
+        : /^relay 404/.test(fbUp.lastPullError) ? ' ' + t('中继尚未部署收件箱，或未配置 INBOX_TOKEN。') : '')
+    : fbUp.lastPullOkAt ? t('汇总端 · 上次同步 {at} · 已收到外部反馈 {n} 条', { at: fbWhen(fbUp.lastPullOkAt), n: fbUp.pulledTotal || 0 })
+    : t('汇总端 · 启动约 20 秒后首次同步'));
   return {
     get fbUp() { return fbUp; }, get fbUpBusy() { return fbUpBusy; }, loadFbUp, setFbUp,
     get fbDest() { return fbDest; }, get fbUpNote() { return fbUpNote; }, get fbUpAdminSub() { return fbUpAdminSub; }, get fbInboxLine() { return fbInboxLine; },

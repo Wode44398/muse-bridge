@@ -316,7 +316,7 @@ test('看门狗：timeoutMs 到点发 turn/interrupt 并以 timed_out 收尾', a
     const r = await pending;
     assert.equal(r.status, 'timed_out');
     assert.equal(r.isError, true);
-    assert.match(r.errorMsg, /Codex 超时（0s）/);
+    assert.match(r.errorMsg, /Codex 超时（0 秒）/);
     assert.deepEqual(s.raw, [{ method: 'turn/interrupt', params: { threadId: 'thread-a', turnId: 'turn-a' } }]);
   } finally { s.server.shutdown(); }
 });

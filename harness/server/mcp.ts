@@ -88,10 +88,10 @@ async function credsFor(cfgs: ManagedConnector[]): Promise<Map<string, Creds | {
   if (needs.length) {
     try {
       const root = managedExtensionRoots()[0];
-      if (!root) throw new Error("找不到扩展目录");
+      if (!root) throw new Error("未找到扩展目录");
       all = (await readSecretsFn())(root);
     } catch (e) {
-      failed = `凭据解不开（${String((e as Error).message).slice(0, 120)}）`;
+      failed = `无法解密凭据（${String((e as Error).message).slice(0, 120)}）`;
     }
   }
   for (const c of cfgs) {

@@ -68,6 +68,24 @@ test("侧栏：锚点原位换成块（深度 0）；块里那几条名下不在
   assert.deepEqual(other, ["solo", "codex:cx2", "claude:far"]);
 });
 
+test("侧栏：协作空间里在组里的会话（grouped，组详情没到、块画不出来时）不缩进；名下与它自己的 bridge 子会话不补叶子行；不在组里的照旧", () => {
+  const fam: FamilyState = {
+    links: {
+      mem: { parent: "plan", title: "mem", name: "mem", at: 1 }, // 组员，块没画出来
+      side: { parent: "plan", title: "side", name: "side", at: 2 }, // 规划者名下、不在组里：父会话在组里，也不缩进
+      cl: { parent: "plan", title: "Claude 组员", name: "cl", at: 3, agent: "claude" }, // bridge 组员：不补叶子
+      kid: { parent: "x", title: "kid", name: "kid", at: 4 }, // 不在组里的一家子：照旧
+      ag: { parent: "x", title: "Antigravity 子会话", name: "ag", at: 5, agent: "agy" },
+    },
+    inbox: {},
+    working: [],
+  };
+  const rows = ["plan", "mem", "side", "x", "kid"].map((id) => ({ id }));
+  const grouped = (agent: string, id: string) => (agent === "dimensio" && (id === "plan" || id === "mem")) || (agent === "claude" && id === "cl");
+  const blocks = { anchors: new Map<string, string>(), hidden: new Set<string>(), top: [] };
+  assert.deepEqual(familyBlockRows(rows, fam, blocks, () => null, grouped).map(label), ["plan", "mem", "side", "x", "·kid", "·agy:ag"]);
+});
+
 // ── 对话：派出卡 ─────────────────────────────────────────────────────────────────────
 const tool = (id: string, name: string, extra: Partial<ToolItem> = {}): ToolItem =>
   ({ kind: "tool", id, name, args: {}, status: "ok", ...extra }) as ToolItem;

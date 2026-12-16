@@ -152,7 +152,7 @@ export async function openAgentSession({ agent, sessionId = '', from = null, rad
   const a = String(agent || '');
   const screen = screenOf(a);
   if (!screen || IS_CSNAP) return false;
-  if (!screenOn(screen)) { showToast(t('这个分页没有对你开放'), 'err'); return false; }
+  if (!screenOn(screen)) { showToast(t('此分页未向你开放'), 'err'); return false; }
   const id = sessionId ? String(sessionId) : '';
   const key = a + ':' + id;
   if (inFlight && inFlightKey === key) return false;  // 同一条还没进到分页：连点的第二下不接

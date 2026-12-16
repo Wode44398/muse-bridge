@@ -56,7 +56,7 @@ export function loadDimCatalog({ force = false } = {}) {
       rt.dim = { phase: 'ready', info, config, why: '' };
     } catch (e) {
       const raw = typeof e?.body === 'object' ? e?.body?.error : '';
-      rt.dim = { phase: 'down', info: null, config: null, why: tr(raw) || (e?.status === 403 ? t('你的账号不能用 dimensio') : t('dimensio 服务没起来，稍后再试')) };
+      rt.dim = { phase: 'down', info: null, config: null, why: tr(raw) || (e?.status === 403 ? t('你的账号无法使用 dimensio') : t('dimensio 服务未启动，请稍后重试')) };
     }
     dimInflight = null;
   })();
@@ -101,10 +101,10 @@ export function dimDefaultEffort(provider, model) {
 }
 // dimensio 的运行档位（文案与 设置 › dimensio 同一套）
 const DIM_MODE_TEXT = {
-  auto: () => [t('自主执行'), t('直接执行。规则可把个别高危调用改成每次问我。')],
-  'read-only': () => [t('只读'), t('只放行读取类工具，写文件与执行命令一律拒绝。')],
-  plan: () => [t('先出计划'), t('只读研究 → 提交计划 → 你批准后当场转自主并开工。')],
-  bypass: () => [t('全权'), t('所有工具调用直接执行、不弹卡，整机可读写，连密钥守卫都关掉。谨慎使用。')],
+  auto: () => [t('自主执行'), t('直接执行。可通过规则将个别高风险调用设为「总是询问」。')],
+  'read-only': () => [t('只读'), t('仅允许读取类工具，写入文件与执行命令均被拒绝。')],
+  plan: () => [t('先出计划'), t('先以只读方式调研并提交计划，经你批准后切换为自主执行并开始工作。')],
+  bypass: () => [t('全权'), t('所有工具调用直接执行，不请求批准；可读写整台电脑，包括密钥文件。请谨慎使用。')],
 };
 export const dimModeLabel = (m) => (DIM_MODE_TEXT[m] ? DIM_MODE_TEXT[m]()[0] : m || '');
 export const dimModeDesc = (m) => (DIM_MODE_TEXT[m] ? DIM_MODE_TEXT[m]()[1] : '');
@@ -129,7 +129,7 @@ busOn((ev) => {
   if (ev.state !== 'end' || !ev.notify || ev.status === 'skipped') return;
   if (noticesLive()) return;   // 服务端会话消息通知接手（lib/notices.svelte.js：横幅 / 系统通知 / 铃声）
   const ok = ev.status === 'ok';
-  const title = ok ? t('定时任务「{name}」已完成', { name: ev.name || '' }) : t('定时任务「{name}」没有跑成', { name: ev.name || '' });
+  const title = ok ? t('定时任务「{name}」已完成', { name: ev.name || '' }) : t('定时任务「{name}」运行失败', { name: ev.name || '' });
   // 页面在后台：系统通知（跟「任务完成」那类通知开关走）；在前台：页内提示
   if (!notifyKind('done', { title, body: ev.preview || '', tag: 'rt:' + ev.id + ':' + (ev.sessionId || Date.now()) })) {
     if (typeof document !== 'undefined' && !document.hidden) showToast(title, ok ? 'ok' : 'err');

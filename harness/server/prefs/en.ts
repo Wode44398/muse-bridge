@@ -24,7 +24,7 @@ export const PREFS_EN: Record<string, NonNullable<PrefSpec["en"]>> = {
   quickRetention: {
     label: "Clean up snapshot chats",
     desc: "How earlier snapshot chats get cleaned up. Cleaned-up chats move to the recycle bin first and are deleted for good after 30 days; chats saved as a workspace are never affected",
-    options: { ttl30: "After 30 days untouched", max10: "Keep the latest 10", max20: "Keep the latest 20", max50: "Keep the latest 50", max100: "Keep the latest 100", never: "Never clean up" },
+    options: { ttl30: "After 30 days of inactivity", max10: "Keep the latest 10", max20: "Keep the latest 20", max50: "Keep the latest 50", max100: "Keep the latest 100", never: "Never clean up" },
   },
   notifyPermission: { label: "Permission requests", desc: "When dimensio needs you to approve an action or review a plan" },
   notifyQuestion: { label: "Questions", desc: "When dimensio is waiting for your answer" },
@@ -32,29 +32,27 @@ export const PREFS_EN: Record<string, NonNullable<PrefSpec["en"]>> = {
   // Git 与拉取请求（git.ts）
   autoFixPullRequests: {
     label: "Auto-fix pull requests",
-    desc: "When a pull request opened by a session fails CI, hits a conflict or gets review comments, wake that session to handle it (each session can override this on its PR card)",
+    desc: "When a pull request opened by a session has CI failures, conflicts, or review comments, the session wakes up automatically to handle it.",
   },
   attribution: {
     label: "Review reply attribution",
-    desc: "Add a dimensio signature line at the end of auto-fix replies to review comments",
     options: { default: "Sign as dimensio", none: "No signature" },
   },
   branchPrefix: {
     label: "Branch prefix",
-    desc: "Prefix for new pull request branches, e.g. dimensio/<name> (1–40 letters, digits or . _ -)",
+    desc: "Prefix for new pull request branches, e.g. dimensio/<name> (1–40 letters, digits, or . _ -)",
   },
   // 子 agent 调度与图表（dispatch.ts）
   subagentLadder: {
-    label: "Difficulty-based model ladder",
+    label: "Difficulty-based model selection",
     desc: "When dispatching sub-agents, rank the models this dimensio can use right now into top / hard / normal / light tiers (first choice and fallback) from the model value data, and put them in the system prompt; the Agent tool and workflow scripts can write auto:top / auto:hard / auto:normal / auto:light. Turn off to keep only the dispatch preferences below. When started by bridge, the \"Subagent dispatch policy\" in bridge settings takes over.",
   },
   subagentDispatch: {
-    label: "Sub-agent dispatch preferences",
-    desc: "Notes for the agent, e.g. \"use MiMo V2.6 Flash for simple lookups, always use Opus for reviews\". Added to the system prompt; overrides the default tiers when they conflict. When started by bridge, the notes in the \"Subagent dispatch policy\" in bridge settings take over.",
+    label: "Subagent dispatch preferences",
+    desc: "Dispatch instructions for the agent, for example: “Use MiMo V2.6 Flash for simple lookups and Opus for all reviews.” Added to the system prompt and takes precedence over the default tiers when they conflict. When started by The Bridge, the notes in “Subagent dispatch policy” in Bridge settings take precedence.",
   },
   inlineVisualizations: {
     label: "Inline interactive charts",
-    desc: "Let the agent draw SVG charts, flowcharts and small interactive widgets right in the conversation. When off, new conversations no longer get this tool.",
   },
   // 工作区协同（workspace.ts）
   "workspace.view": {

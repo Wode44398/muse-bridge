@@ -69,7 +69,7 @@
   <div class="sah-body">
     {#if !app || !pk}
       <!-- 插件被关了 / 撤了固定：说清楚，别留一块空白 -->
-      <p class="sah-note">{t('这个应用已经不可用了')}</p>
+      <p class="sah-note">{t('此应用已不可用')}</p>
     {:else if kind === 'page'}
       {#key appKey}
         <PluginFrame id={pk.plugin} page={app.page} mode="panel" app={pk.id} context={ctx} onBack={() => onClose?.()} />
@@ -79,7 +79,7 @@
       {#key appKey}<AppViewC {app} embedded onBack={() => onClose?.()} />{/key}
     {:else if kind === 'view' && viewLoad === 'failed'}
       <div class="sah-note sah-fail" role="alert">
-        <p>{t('这个应用没能加载')}</p>
+        <p>{t('此应用加载失败')}</p>
         <button class="sah-retry" type="button" onclick={fetchAppView}>{t('重试')}</button>
       </div>
     {/if}

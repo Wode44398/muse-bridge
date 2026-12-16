@@ -63,7 +63,7 @@
     try { const m = await getMemory(ws); if (my === sharedSeq) shared = m || null; }
     catch (e) { if (isGone(e)) sharedGone = true; if (my === sharedSeq) shared = null; }
   }
-  const LANE = () => ({ proposed: t('待确认'), held: t('被隔离'), active: t('生效'), retired: t('已退场') });
+  const LANE = () => ({ proposed: t('待确认'), held: t('已隔离'), active: t('生效'), retired: t('已退场') });
   const TYPEL = () => ({ user: t('偏好'), feedback: t('做法'), project: t('项目'), reference: t('参考') });
   async function loadDim() {
     const ov = await api.get('/api/harness/api/memory/overview');
@@ -249,8 +249,8 @@
 
 {#snippet projectMenu(close)}
   {#if sources.length > 1}
-    <div class="pop-h">{t('记忆来自')}</div>
-    <div class="src-seg" role="radiogroup" aria-label={t('记忆来自')}>
+    <div class="pop-h">{t('记忆来源')}</div>
+    <div class="src-seg" role="radiogroup" aria-label={t('记忆来源')}>
       {#each sources as o (o.v)}
         <button role="radio" aria-checked={src === o.v} class:on={src === o.v} onclick={() => { setSrc(o.v); close(); }}>{o.label}</button>
       {/each}
@@ -258,9 +258,9 @@
     {#if !isShared}<div class="sep"></div>{/if}
   {/if}
   {#if !isShared}
-    <div class="pop-h">{tc('claude', '看哪个项目的记忆')}</div>
+    <div class="pop-h">{tc('claude', '选择项目')}</div>
     <button class="mi" role="menuitemradio" aria-checked={!pick} onclick={() => choose('', close)}>
-      <span class="tx"><b>{tc('claude', '当前对话所在项目')}</b><i>{isDim ? t('dimensio 在这个项目里记下的（按项目隔离）') : tc('claude', '与 Claude Code 读写的是同一个目录')}</i></span>
+      <span class="tx"><b>{tc('claude', '当前对话所在项目')}</b></span>
       <span class="ck">{@html CK}</span>
     </button>
     <div class="sep"></div>
@@ -274,7 +274,7 @@
             <span class="ck">{@html CK}</span>
           </button>
         {:else}
-          <div class="res-empty">{tc('claude', '这台机器上还没有别的记忆')}</div>
+          <div class="res-empty">{tc('claude', '暂无其他记忆')}</div>
         {/each}
       {:else}
         <div class="res-empty">{rootsErr || t('加载失败')}</div>
@@ -292,7 +292,7 @@
   {:else if data?.off}
     <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="13" cy="24" r="5"/><circle cx="36" cy="12" r="4" stroke-dasharray="2.5 3"/><circle cx="36" cy="36" r="4" stroke-dasharray="2.5 3"/><path d="M18 24h6M17 21c3-1 4-5 7-7M17 27c3 1 4 5 7 7" stroke-dasharray="2.5 3"/></svg>
     <b>{offReason(data.off)}</b>
-    {#if data.off === 'conflict'}<span>{t('在设置 › 协作中指定记忆目录')}</span>{/if}
+    {#if data.off === 'conflict'}<span>{t('在「设置 › 协作」中指定记忆目录')}</span>{/if}
     {#if data.collab?.path}<span class="path">{data.collab.path}</span>{/if}
   {/if}
 {/snippet}

@@ -134,9 +134,9 @@ export function agentEnabled(id) { return !!AGENT_BY_ID[id] && agentRunnable(id)
 export function enabledAgents() { return AGENT_IDS.filter(agentEnabled); }
 
 const NOT_RUNNABLE_NOTE = {
-  codex: '没找到 Codex CLI',
+  codex: '未找到 Codex CLI',
   agy: '没找到 Antigravity CLI',
-  dimensio: '程序目录里缺 harness',
+  dimensio: '程序目录中缺少 harness',
 };
 
 // 不能跑的原因：先看扩展装没装、加载有没有出错，再落到扩展自己的探测说明。
@@ -144,7 +144,7 @@ function notRunnableNote(id) {
   const mod = moduleStatus(moduleOfAgent(id));
   if (mod && !mod.installed) return '未安装「' + mod.label + '」扩展';
   if (mod && mod.error) return '「' + mod.label + '」扩展' + mod.error;
-  return NOT_RUNNABLE_NOTE[id] || '这台机器上不可用';
+  return NOT_RUNNABLE_NOTE[id] || '此服务器上不可用';
 }
 
 // 给设置「Agent」页（管理员）的完整视图。
@@ -160,7 +160,7 @@ export function agentStatusList() {
     runnable: !!p.runnable[a.id],
     authed: !!p.authed[a.id],
     enabled: agentEnabled(a.id),
-    note: !p.runnable[a.id] ? notRunnableNote(a.id) : (!p.authed[a.id] ? '还没配认证' : ''),
+    note: !p.runnable[a.id] ? notRunnableNote(a.id) : (!p.authed[a.id] ? '尚未配置认证' : ''),
     module: moduleStatus(moduleOfAgent(a.id)),
   }));
 }

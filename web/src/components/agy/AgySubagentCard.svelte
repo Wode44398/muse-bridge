@@ -30,7 +30,7 @@
     if (!node) return '';
     if (active) return subagentStatusLabel(node.status === 'waiting' ? 'waiting' : 'running');
     if (selfFailed) return subagentStatusLabel('error');
-    if ((counts.error || 0) > 0) return t('部分出错');
+    if ((counts.error || 0) > 0) return t('部分失败');
     return subagentStatusLabel(node.status);
   });
 
@@ -62,7 +62,7 @@
       const piece = [latest.lastTool.name, latest.lastTool.summary].filter(Boolean).join(' · ');
       return (runningNodes.length > 1 || latest.id !== node?.id) ? `${latest.role}: ${piece}` : piece;
     }
-    if (runningNodes.length > 1) return t('{n} 个代理并行执行中…', { n: runningNodes.length });
+    if (runningNodes.length > 1) return t('{n} 个代理正在并行执行…', { n: runningNodes.length });
     return '';
   });
 

@@ -70,7 +70,7 @@
       detErr = errs.join('\n');
       if (!r.chatError || mediaNew) {
         const parts = [chatNew && t('新发现 {n} 个对话模型', { n: chatNew }), mediaNew && t('新发现 {n} 个媒体模型', { n: mediaNew })].filter(Boolean);
-        detMsg = parts.length ? parts.join(t('，')) : t('没有新模型');
+        detMsg = parts.length ? parts.join(t('，')) : t('未发现新模型');
       }
     } catch (e) { detErr = e.message || t('检测失败'); }
     detecting = false;
@@ -96,9 +96,9 @@
       const r = await hubPost('builtin/import', {});
       const g = (r.items || []).find((x) => x.id === 'google');
       // 加上了：总览已重拉，这张面板关掉重开才拿得到新的媒体模型清单（打开时取的快照）
-      if (g?.ok) { showToast(t('已加上')); onClose?.(); }
-      else impMsg = g?.reason || t('没加上');
-    } catch (e) { impMsg = e.message || t('没加上'); }
+      if (g?.ok) { showToast(t('已添加')); onClose?.(); }
+      else impMsg = g?.reason || t('添加失败');
+    } catch (e) { impMsg = e.message || t('添加失败'); }
     importing = false;
   }
   async function save() {
@@ -115,7 +115,7 @@
       }
       base = snap(); dirtyOut = false; showToast(t('已保存')); onClose?.();
     }
-    catch (e) { err = e.message || t('没保存上'); }
+    catch (e) { err = e.message || t('保存失败'); }
     saving = false;
   }
 </script>
@@ -123,7 +123,7 @@
 <div class="body">
   <!-- 凭据卡：没配好时它自己就是上传框 + 项目 ID；配好了收成「来源 + 更换凭据」一行。存完重拉总览，configured 跟着变 -->
   <div class="vxwrap"><VertexCredentials onchange={() => loadHub(true)} /></div>
-  {#if !configured}<p class="hint">{t('填好项目 ID 并保存凭据后，这里的型号才会出现在 Claude 和 dimensio 里')}</p>{/if}
+  {#if !configured}<p class="hint">{t('填写项目 ID 并保存凭据后，以下模型才可在 Claude 和 dimensio 中使用。')}</p>{/if}
 
   <!-- 开关行与服务浮层的连接面板（HsConn .sw）同款：宽屏标签贴着自己的开关（点标签也能拨），窄屏一行、开关靠右 -->
   <div class="togs">
@@ -134,8 +134,8 @@
     {#if cp.canShare}
       <!-- 成员用的是主机这份 Google 云账号（费用记在主机的项目上）：默认不共享 -->
       <label class="tog">
-        <span class="tog-l">{t('共享给成员')}</span>
-        <SToggle checked={members} onchange={(v) => (members = v)} label={t('共享给成员')} />
+        <span class="tog-l">{t('与成员共享')}</span>
+        <SToggle checked={members} onchange={(v) => (members = v)} label={t('与成员共享')} />
       </label>
     {/if}
   </div>
@@ -156,11 +156,11 @@
 
   <section>
     <div class="fl fl-row">
-      <span>{t('型号')}</span>
+      <span>{t('模型')}</span>
       <!-- 检测：拉 Vertex 目录、逐个零成本探活（对话 + 媒体），新发现的列进来但不自动勾上 -->
       <button type="button" class="dbtn" class:busy={detecting} disabled={detecting || !configured} onclick={detect}>
         <svg class:spin={detecting} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v2.6h-2.6"/></svg>
-        {detecting ? t('检测中…') : t('检测')}
+        {detecting ? t('正在检测…') : t('检测')}
       </button>
     </div>
     <div class="mlist">
@@ -168,7 +168,7 @@
         <button type="button" class="mrow" class:on={models.includes(k.id)} aria-pressed={models.includes(k.id)} onclick={() => toggleModel(k.id)}>
           <span class="box"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
           <span class="m-tx">
-            <span class="m-n">{k.label}{#if k.isNew}<span class="tag">{t('新')}</span>{/if}{#if k.preview}<span class="tag">{t('预览版')}</span>{/if}{#if status[k.id] === 'bad'}<span class="tag bad">{t('调不通')}</span>{/if}</span>
+            <span class="m-n">{k.label}{#if k.isNew}<span class="tag">{t('新')}</span>{/if}{#if k.preview}<span class="tag">{t('预览版')}</span>{/if}{#if status[k.id] === 'bad'}<span class="tag bad">{t('不可用')}</span>{/if}</span>
             <span class="m-id">{k.id}</span>
           </span>
         </button>
@@ -176,7 +176,7 @@
       {#each extra as id (id)}
         <button type="button" class="mrow on" aria-pressed="true" onclick={() => toggleModel(id)}>
           <span class="box"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg></span>
-          <span class="m-tx"><span class="m-n">{id}{#if status[id] === 'bad'}<span class="tag bad">{t('调不通')}</span>{/if}</span></span>
+          <span class="m-tx"><span class="m-n">{id}{#if status[id] === 'bad'}<span class="tag bad">{t('不可用')}</span>{/if}</span></span>
         </button>
       {/each}
     </div>
@@ -187,21 +187,21 @@
       </div>
     {/if}
     <form class="addm" onsubmit={(e) => { e.preventDefault(); addModel(); }}>
-      <input class="in mono" bind:value={newModel} placeholder={t('别的 Vertex 型号 ID，回车添加')} spellcheck="false" autocapitalize="off" aria-label={t('型号 ID')} />
+      <input class="in mono" bind:value={newModel} placeholder={t('其他 Vertex 模型 ID，按 Enter 添加')} spellcheck="false" autocapitalize="off" aria-label={t('模型 ID')} />
     </form>
   </section>
 
   {#if hub.builtins && !media.length}
     <!-- Studio 里还没有 Vertex 的媒体服务（没导入过）：凭据配好以后一键加上，数据落在 Studio、这里管开关 -->
-    <div class="mhead">{t('媒体模型')}<span class="mhint">{t('图像、视频、配音、音乐模型给 Media Studio 用')}</span></div>
+    <div class="mhead">{t('媒体模型')}</div>
     <div class="mimp">
-      <button type="button" class="btn" class:busy={importing} disabled={importing || !configured} onclick={importMedia}>{importing ? t('正在加…') : t('加上 Vertex 的媒体模型')}</button>
+      <button type="button" class="btn" class:busy={importing} disabled={importing || !configured} onclick={importMedia}>{importing ? t('正在添加…') : t('添加 Vertex 媒体模型')}</button>
       {#if impMsg}<span class="imsg">{impMsg}</span>{/if}
     </div>
   {/if}
   {#each media as b (b.id)}
     <!-- 媒体模型给 Media Studio（图像 / 视频 / 配音 / 音乐），按种类分组 -->
-    <div class="mhead">{t('媒体模型')}<span class="mhint">{t('打开的模型会出现在 Media Studio 里')}</span></div>
+    <div class="mhead">{t('媒体模型')}</div>
     <BuiltinModels models={b.models || []} bind:on={mediaOn[b.id]} fresh={freshMedia} />
   {/each}
 </div>
@@ -264,7 +264,6 @@
   .dstat { display: flex; flex-direction: column; gap: 2px; margin: 8px 2px 0; font-size: 12.5px; line-height: 1.5; color: var(--st-muted); }
   .derr { color: var(--pm-red); white-space: pre-line; overflow-wrap: anywhere; }
   .mhead { display: flex; flex-direction: column; gap: 2px; margin: 6px 2px -10px; font-size: 14px; font-weight: 600; color: var(--text); }
-  .mhint { font-size: 12.5px; font-weight: 400; color: var(--st-muted); }
   .mimp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .imsg { font-size: 13px; color: var(--st-muted); }
   .in { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--st-line); border-radius: 10px; background: var(--st-field); color: var(--text); font: inherit; font-size: 14px; outline: none; }

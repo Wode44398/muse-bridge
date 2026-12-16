@@ -49,7 +49,7 @@
 
   const cur = $derived(owner ? activeSessionPick() : null);
   const mode = $derived(coarse || vw < 700 ? 'sheet' : 'panel');
-  const heading = $derived(cur ? cur.title || t('选择一个对话') : '');
+  const heading = $derived(cur ? cur.title || t('选择对话') : '');
 
   // —— 列表 ——
   // 一次最多画这么多行：会话上千个时搜索框照样能找到，但不一次塞几千个按钮进 DOM
@@ -59,7 +59,7 @@
   let failed = $state(false);
   let q = $state('');
   let token = 0;
-  const titleOf = (s) => tr(titleFor(s.id, s.title)) || t('（无标题）');   // 服务端占位标题（「（进行中…）」「(无标题)」）走 tr
+  const titleOf = (s) => tr(titleFor(s.id, s.title)) || t('无标题');   // 服务端占位标题（「（进行中…）」「(无标题)」）走 tr
   const filtered = $derived(filterAiSessions(sessions, q, titleOf));
   const rows = $derived(filtered.slice(0, RENDER_MAX));
 
@@ -196,15 +196,15 @@
         {#if loading}
           <p>{t('加载中…')}</p>
         {:else if failed}
-          <p>{t('对话列表没能加载')}</p>
+          <p>{t('对话列表加载失败')}</p>
           <button type="button" class="sp-retry" onclick={retry}>{t('重试')}</button>
         {:else}
-          <p>{q ? t('没有匹配的对话') : t('还没有历史对话')}</p>
+          <p>{q ? t('没有匹配的对话') : t('暂无历史对话')}</p>
         {/if}
       </div>
     {/each}
     {#if filtered.length > rows.length}
-      <p class="sp-more">{t('还有 {n} 个对话没列出来，搜一下能找到', { n: filtered.length - rows.length })}</p>
+      <p class="sp-more">{t('另有 {n} 个对话未显示，可通过搜索查找', { n: filtered.length - rows.length })}</p>
     {/if}
   </div>
 {/snippet}

@@ -85,7 +85,7 @@
   let ldIdx = $state(0);
 
   const reserved = $derived(!shown && h > 0);
-  const loadingMsgs = $derived(w.loading.length ? w.loading : [t("正在画图表…")]);
+  const loadingMsgs = $derived(w.loading.length ? w.loading : [t("正在渲染图表…")]);
   const ldText = $derived(loadingMsgs[ldIdx % loadingMsgs.length]);
   const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
   let srcdoc = "";
@@ -330,10 +330,10 @@
       p.catch(() => {});
       navigator.clipboard.write([new ClipboardItem({ "image/png": p })]).then(
         () => flash(t("已复制")),
-        () => flash(t("无法复制图片，请重试。")),
+        () => flash(t("复制图片失败，请重试")),
       );
     } catch {
-      flash(t("无法复制图片，请重试。"));
+      flash(t("复制图片失败，请重试"));
     }
   }
   function downloadPng() {
@@ -343,7 +343,7 @@
         saveBlob(b, shell.fileStem(w.title) + ".png");
         flash(t("已下载"));
       },
-      () => flash(t("无法下载图片，请重试。")),
+      () => flash(t("下载图片失败，请重试")),
     );
   }
   function downloadSource() {
@@ -451,14 +451,14 @@
 <figure class="wc" bind:this={root} aria-busy={!shown && !blank && !broken}>
   {#if broken}
     <div class="msg err">
-      <span>{t("图表没有画出来")}</span>
+      <span>{t("图表渲染失败")}</span>
       {#if w.code}<button class="link" onclick={() => (codeOpen = !codeOpen)}>{codeOpen ? t("收起代码") : t("查看代码")}</button>{/if}
     </div>
   {:else}
     {#if !shown && !reserved}
       {#if blank}
         <div class="msg" class:err={!STATIC} title={scriptErr || null}>
-          <span>{STATIC ? t("这张图表要在电脑上查看") : t("图表没有画出来")}</span>
+          <span>{STATIC ? t("请在电脑上查看此图表") : t("图表渲染失败")}</span>
           <button class="link" onclick={() => (codeOpen = !codeOpen)}>{codeOpen ? t("收起代码") : t("查看代码")}</button>
         </div>
       {:else}
@@ -466,7 +466,7 @@
       {/if}
     {/if}
     {#if hijacked}
-      <div class="msg blocked" role="status">{t("图表试图跳转到别的网页，已拦截")}</div>
+      <div class="msg blocked" role="status">{t("图表尝试跳转到其他网页，已拦截")}</div>
     {:else if mounted}
       {#if STATIC}
         <!-- .clip 是样式隔离边界：shadow 里的 :host / !important 够得着宿主，够不着这一层 -->
@@ -506,15 +506,15 @@
     {/if}
   {/if}
   {#if askText}
-    <div class="ask" role="group" aria-label={t("图表想替你发送")}>
-      <span class="ask-t">{t("图表想替你发送：")}<q>{askText}</q></span>
+    <div class="ask" role="group" aria-label={t("图表发送请求")}>
+      <span class="ask-t">{t("图表请求发送：")}<q>{askText}</q></span>
       <Button size="sm" variant="primary" onclick={confirmAsk}>{t("发送")}</Button>
       <Button size="sm" variant="ghost" onclick={() => (askText = "")}>{t("忽略")}</Button>
     </div>
   {/if}
   {#if queued}
     <div class="ask" role="status">
-      <span class="ask-t">{t("这一轮结束后发送：")}<q>{queued}</q></span>
+      <span class="ask-t">{t("本轮结束后发送：")}<q>{queued}</q></span>
       <Button size="sm" variant="ghost" onclick={() => (queued = "")}>{t("取消")}</Button>
     </div>
   {/if}

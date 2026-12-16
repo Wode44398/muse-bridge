@@ -6,7 +6,7 @@
   // 结构：字标 · 主页（嵌入时）· 新对话 · 搜索 · 快照对话 · 项目（可折叠，会话缩进挂下面）· 正文命中（搜索时，K10）·
   //       加载更多 · 已隐藏的项目（唯一的回收入口）· 设置。
   // 删会话是两步：桌面点一下垃圾桶 → 变成「删除」再点一次；手机左滑露出「删除」再点。服务端删除不可撤销。
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import {
     app,
     openSettings,
@@ -118,7 +118,7 @@
   const q = $derived(query.trim().toLowerCase());
 
   // 快照对话（服务端 quick.ts）：一次性桶伪装成的项目——不属于任何项目、不共用记忆、只列最新一条
-  // 它的名字是服务端给的「快照对话」：显示（和按显示名搜）都过一道 tr
+  // 它的名字是服务端给的「临时对话」：显示（和按显示名搜）都过一道 tr
   const quickProj = $derived(app.projects.find((p) => p.quick) ?? null);
   const quickName = $derived(quickProj ? tr(quickProj.name) : "");
   // 快照区的会话：服务端标了 quick 的（哪只桶都算——别的设备换了快照桶，这边还在跑 / 刚聊完的那条不能丢），
@@ -250,7 +250,7 @@
   const projectDrop = $derived({
     key: "project-order",
     accept: (p: DragPayload) => p.kind === "project" && canReorder,
-    label: t("移到这里"),
+    label: t("移至此处"),
     over: (p: DragPayload, pt: { y: number }) => {
       const at = insertionIndex(headRects(), pt.y, zoneItems(), p.id);
       dropAt = reorderZone(zoneItems(), p.id, at) ? at : null;
@@ -533,6 +533,12 @@
       projects.map((p) => ({ id: p.id, path: p.path, ids: sessionsFor(p, false).map((s) => s.id) })),
     );
   });
+  // 会话列表自带的组信息（bridge 反代给会话列表挂的 collab）登记给宿主：组表没到 / 取失败时照它排块，协作空间里第一帧就是块。
+  // 在组件脚本里直接登记（宿主在挂 dimensio 之前就交进来了；不放进 $effect：那要等第一帧画完），卸载时注销
+  const offSeed = collabHost.h?.seedSource?.("dimensio", () => app.sessions, (s: SessionMeta) => s.id) ?? null;
+  onDestroy(() => offSeed?.());
+  // 在不在某个工作组里（不管块画没画出来）：协作空间里在组里的会话不缩进、不挂 bridge 子会话（collab-inpage.ts familyBlockRows）
+  const collabGrouped = (agent: string, id: string): boolean => !!collabHost.h?.inGroup?.(agent, id);
   // 这一页画出来了的块（各项目摆法里的锚点与排在最前的组）：bridge 子会话「已进块」只认这些
   const collabShown = $derived(new Set((collabPlans ?? []).flatMap((p) => [...p.anchors.values(), ...p.top])));
   function collabGidOf(agent: string, id: string): string | null {
@@ -545,7 +551,7 @@
     const plan = collabPlans?.[i] ?? null;
     if (!h || !plan || !plan.space || q) return { rows: sessionsFor(project), blocks: null };
     const rows = h.arrangeRows(plan, sessionsFor(project, false)).flatMap((x) => (x.row ? [x.row] : []));
-    return { rows, blocks: { anchors: plan.anchors, hidden: plan.hidden, top: plan.top, gidOf: collabGidOf } };
+    return { rows, blocks: { anchors: plan.anchors, hidden: plan.hidden, top: plan.top, gidOf: collabGidOf, grouped: collabGrouped } };
   }
   // 块里本页的会话：点了照侧栏原来的打开（收抽屉、关左滑）；长按 / 右键在那一行上开原来的会话菜单
   const openFromBlock = (id: string) => pick(id);
@@ -630,15 +636,15 @@
 
   <div class="scroll" bind:this={listEl} use:dragScrollGuard use:dropTarget={projectDrop}>
     {#if !app.features.sessions}
-      <p class="hint">{app.connError ? t("连不上服务器，历史会话暂时看不到") : t("历史会话需要重启 harness 服务后可用")}</p>
+      <p class="hint">{app.connError ? t("无法连接服务器，历史会话暂不可用") : t("需重启 dimensio 服务后才能查看历史会话")}</p>
     {:else if firstLoad}
-      <p class="hint loading"><Mark size={14} live /> {t("加载中")}</p>
+      <p class="hint loading"><Mark size={14} live /> {t("正在加载…")}</p>
     {:else}
       {#if quickProj && quickVisible}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <section class="proj quick" class:current={samePath(currentWs, quickProj.path)} oncontextmenu={quickCtx}>
           <div class="prow">
-            <button class="prow-main" onclick={openQuick} title={t("快照对话：一次性空间，不属于任何项目，只保留最新一条")}>
+            <button class="prow-main" onclick={openQuick}>
               <span class="picon"><Icon name="bolt" size={16} /></span>
               <span class="pname" use:fadeOverflow>{quickName}</span>
             </button>
@@ -649,7 +655,7 @@
                 </button>
               </div>
             {/if}
-            <button class="pact" disabled={quickBusy} title={t("新建快照（换一个全新的一次性空间）")} aria-label={t("新建快照")} onclick={(e) => newQuickSnap(e)}>
+            <button class="pact" disabled={quickBusy} title={t("新建快照（替换当前的临时空间）")} aria-label={t("新建快照")} onclick={(e) => newQuickSnap(e)}>
               <Icon name="plus" size={16} />
             </button>
           </div>
@@ -659,7 +665,7 @@
                 {@render sessionRow(s)}
               {/each}
             {:else}
-              <p class="pempty">{t("独立小任务的落点，点击开始")}</p>
+              <p class="pempty">{t("用于独立的小任务")}</p>
             {/if}
           </div>
         </section>
@@ -675,12 +681,12 @@
       {#if projects.length === 0}
         <p class="hint">
           {hiddenProjects.length
-            ? t("项目都被隐藏了，在下面的「已隐藏的项目」里恢复")
+            ? t("所有项目均已隐藏，可在下方「已隐藏的项目」中恢复")
             : q
               ? canSearchBody && q.length >= 2
-                ? t("项目名和对话标题里都没有")
+                ? t("项目名称与对话标题中均无匹配结果")
                 : t("没有匹配的项目或对话")
-              : t("还没有项目，点“＋”选一个文件夹开始")}
+              : t("暂无项目。点击「＋」选择文件夹。")}
         </p>
       {/if}
 
@@ -775,7 +781,7 @@
           {app.sessionsLoading
             ? t("加载中…")
             : app.sessionsTotal >= 0
-              ? t("加载更早的会话（还有 {n} 个）", { n: app.sessionsTotal - app.sessions.length })
+              ? t("加载更早的会话（剩余 {n} 个）", { n: app.sessionsTotal - app.sessions.length })
               : t("加载更早的会话")}
         </button>
       {/if}
@@ -796,7 +802,7 @@
     <button class="nav" onclick={openSettings}>
       <Icon name="gear" size={17} />
       <span class="nav-t">{t("设置")}</span>
-      {#if app.config && !app.config.hasKey}<span class="warn-dot" title={t("还没填 API Key")}></span>{/if}
+      {#if app.config && !app.config.hasKey}<span class="warn-dot" title={t("尚未填写 API Key")}></span>{/if}
     </button>
   </footer>
 </nav>

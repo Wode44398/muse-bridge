@@ -170,7 +170,7 @@ export function refreshApkFeed({ force = false, fetchImpl = null, url: feedUrl =
     const res = await doFetch(u, { signal: AbortSignal.timeout(20_000), redirect: 'follow', cache: 'no-store', headers: { accept: 'application/json' } });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = await res.text();
-    if (text.length > 512 * 1024) throw new Error('清单太大');
+    if (text.length > 512 * 1024) throw new Error('清单文件过大');
     return JSON.parse(text.replace(/^﻿/, ''));
   };
   // 相对地址按清单自己的版本标签补全（见文件头）；清单没写 version / 不是 GitHub 的 latest 地址就按清单地址补全

@@ -53,13 +53,13 @@ function mergeModels(existing, builtin) {
 
 const SPECS = {
   google: { preset: 'vertex', what: 'Google 云凭据',
-    missing: () => (VERTEX_PROJECT ? '没找到 Google 凭据（上传服务账号 JSON，或在这台机器上 gcloud auth application-default login）' : '还没配 Google 项目 ID'),
+    missing: () => (VERTEX_PROJECT ? '未找到 Google 凭据。请上传服务账号 JSON，或在服务器上运行 gcloud auth application-default login。' : '尚未配置 Google 项目 ID'),
     build: () => ({ google: { project: VERTEX_PROJECT, location: VERTEX_LOCATION || 'global', mediaLocation: VERTEX_MEDIA_LOCATION || 'us-central1', credMode: 'adc' } }) },
-  gemini: { preset: 'gemini', what: 'Gemini API Key', missing: () => '还没配 Gemini API Key',
+  gemini: { preset: 'gemini', what: 'Gemini API Key', missing: () => '尚未配置 Gemini API Key',
     build: () => ({ baseUrl: PRESET_BY_ID.gemini.baseUrl }), key: () => GEMINI_API_KEY },
-  openrouter: { preset: 'openrouter', what: 'OpenRouter Key', missing: () => '还没配 OpenRouter API Key',
+  openrouter: { preset: 'openrouter', what: 'OpenRouter Key', missing: () => '尚未配置 OpenRouter API Key',
     build: () => ({ baseUrl: PRESET_BY_ID.openrouter.baseUrl }), key: () => OPENROUTER_API_KEY },
-  local: { preset: 'local', what: '本机图像模型', missing: () => '这台机器上没装本机图像模型', build: () => ({}) },
+  local: { preset: 'local', what: '本机图像模型', missing: () => '尚未安装本机图像模型', build: () => ({}) },
 };
 
 // 这一项上次导入出来的服务：没托管的按预设认；已收编进模型中心的按方言认（模型中心可能把地址改成了中转站，预设变成 custom）

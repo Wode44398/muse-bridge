@@ -28,7 +28,7 @@ function tierView(t) {
   return {
     key: t.key, title: t.title, ...(t.use ? { use: t.use } : {}), floor: t.floor, floorDefault: t.floorDefault, source: t.source,
     model: p.model, label: p.label, effort: p.effort || '', ii: p.ii, cost: p.cost, basis: p.basis, ...(p.provider ? { provider: p.provider } : {}),
-    ...(p.est ? { est: true } : {}), ...(t.short ? { short: true } : {}), ...(t.overrideSkipped ? { overrideSkipped: true } : {}),
+    ...(p.est ? { est: true } : {}), ...(p.unrated ? { unrated: true } : {}), ...(t.short ? { short: true } : {}), ...(t.overrideSkipped ? { overrideSkipped: true } : {}),
     ...(t.agentTool ? { agentTool: t.agentTool } : {}),
   };
 }

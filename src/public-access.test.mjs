@@ -267,7 +267,7 @@ test('manual：只探活不起进程；探不通给人话', async () => {
   const { m, origins, pubOk } = make();
   await m.init();
   assert.match((await m.apply({ mode: 'manual' })).error, /对外地址/);
-  assert.match((await m.apply({ mode: 'manual', url: 'ftp://x' })).error, /对外地址不对/);
+  assert.match((await m.apply({ mode: 'manual', url: 'ftp://x' })).error, /对外地址无效/);
   await m.apply({ mode: 'manual', url: 'bridge.example.net' });
   assert.equal(origins.at(-1), 'https://bridge.example.net');
   assert.equal(m._state().cur, null);
@@ -275,7 +275,7 @@ test('manual：只探活不起进程；探不通给人话', async () => {
   pubOk.v = false;
   await m.restart();
   assert.ok(await until(() => m.status().status === 'error'));
-  assert.match(m.status().hint, /打不开 https:\/\/bridge\.example\.net/);
+  assert.match(m.status().hint, /无法访问 https:\/\/bridge\.example\.net/);
   await m.apply({ mode: 'off' });
 });
 
@@ -313,16 +313,16 @@ test('远程经隧道进来：不许关掉 / 换掉正在用的隧道；本机�
   await m.apply({ mode: 'quick' });
   const s = await until(() => { const x = m.status(); return x.url && x; });
   const host = new URL(s.url).host;
-  assert.match(m.selfCutReason({ mode: 'off' }, { host }), /关在门外/);
-  assert.match(m.selfCutReason({ mode: 'manual', url: 'x.com' }, { host }), /关在门外/);
+  assert.match(m.selfCutReason({ mode: 'off' }, { host }), /将导致你无法访问/);
+  assert.match(m.selfCutReason({ mode: 'manual', url: 'x.com' }, { host }), /将导致你无法访问/);
   assert.match(m.selfCutReason({}, { host, restart: true }), /新地址/);
   // 服务端重启 / 更新：cloudflared 跟着收掉、新进程再申请，临时地址必变
-  assert.match(m.selfCutReason({}, { host, server: true }), /服务端一重启/);
+  assert.match(m.selfCutReason({}, { host, server: true }), /服务端重启（包括更新后的自动重启）后，快速隧道将更换地址/);
   assert.equal(m.selfCutReason({}, { host, server: true, local: true }), '', '本机直连照常能重启');
   assert.equal(m.selfCutReason({}, { host: '192.168.1.5:8787', server: true }), '', '经局域网连着的不受影响');
   // → 命名隧道：先接后拆，新的一连上旧的快速隧道就拆了——得事先知道新地址
-  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A }, { host }), /还不知道新的对外地址/);
-  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A, url: '' }, { host }), /还不知道新的对外地址/);
+  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A }, { host }), /尚无法获取新的对外地址/);
+  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A, url: '' }, { host }), /尚无法获取新的对外地址/);
   assert.equal(m.selfCutReason({ mode: 'token', token: TOKEN_A, url: 'bridge.example.com' }, { host }), '', '填了对外地址就放行');
   assert.equal(m.selfCutReason({ mode: 'off' }, { host, local: true }), '');
   assert.equal(m.selfCutReason({ mode: 'off' }, { host: '192.168.1.5:8787' }), '', '不是经这条隧道来的');
@@ -342,7 +342,7 @@ test('看门狗：快速隧道本机探不通（解析失败 / 超时）不换�
     await new Promise((r) => setTimeout(r, 1200));   // 远超 3 次探活
     assert.equal(m._state().cur, first, '本机探不通不换地址');
     assert.equal(m.status().status, 'running');
-    assert.match(m.status().hint, /从这台机器经公网打不开 .*域名解析失败/);
+    assert.match(m.status().hint, /此服务器无法经公网访问 .*域名解析失败/);
     // 回了别的状态码（边缘认得这条隧道，比如 502）同样不换
     pubOk.v = 502;
     await new Promise((r) => setTimeout(r, 800));
@@ -455,7 +455,7 @@ test('先接后拆：新的没连上、旧的也在等待期间退了 → 配置
     await new Promise((r) => setTimeout(r, 400));
     old.proc.kill();
     const r = await p;
-    assert.match(r.error, /原来的隧道也意外退出了/);
+    assert.match(r.error, /原隧道意外退出/);
     assert.equal(JSON.parse(readFileSync(path.join(dataRoot, 'public-access.json'), 'utf8')).mode, 'quick', '配置退回旧的');
     fs.rmSync(ctl, { force: true });
     const back = await until(() => { const c = m._state().cur; return c && c !== old && c.alive() && c; });
@@ -487,7 +487,7 @@ test('缺 cloudflared 时按平台下载并校验：哈希不对就丢弃给人�
   const r1 = await bad.apply({ mode: 'quick' });
   assert.equal(r1.ok, true, '下载在后台，请求不干等');
   await until(() => !bad.status().cloudflared.downloading && bad.status().status === 'error');
-  assert.match(bad.status().hint, /SHA-256 校验不对/);
+  assert.match(bad.status().hint, /SHA-256 校验失败/);
   assert.equal(existsSync(path.join(d1, '.bin', 'cloudflared-' + pa.CF_VERSION, process.platform === 'win32' ? 'cloudflared.exe.partial' : 'cloudflared.partial')), false, '半截文件已删');
   await bad.apply({ mode: 'off' });
   // 哈希对：装上（起进程会失败——假二进制不是程序——但可用性要对）

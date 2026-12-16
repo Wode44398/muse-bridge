@@ -12,7 +12,7 @@ import { t } from './i18n.js';
  */
 export async function pcLocalMaterial({ rel, name, isDir, locationId, forClaude = false }) {
   if (isDir) {
-    if (!forClaude || !canRefDeviceFolder()) throw new Error(t('这台电脑上的文件夹只能引用给 Claude'));
+    if (!forClaude || !canRefDeviceFolder()) throw new Error(t('此电脑上的文件夹仅可在 Claude 中引用'));
     const abs = (await nativeWorkspaceInspect(rel, locationId))?.absolutePath || '';
     if (!abs) throw new Error(t('读取失败'));
     return deviceFolderAttachment(abs, name);

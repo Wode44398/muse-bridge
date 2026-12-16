@@ -323,7 +323,7 @@ test('⑨ 上限：协作空间里按空间配的（子会话数、层数）；�
   assert.deepEqual(F.limitsFor(ctx, A, 'claude', space()), { maxLive: 6, maxChildren: 1, maxStreak: 2, maxDepth: 2 });
   const full = F.spawnLimit(ctx, A);
   assert.equal(full.code, 'children');
-  assert.match(full.reason, /派生了 1 个子会话/);
+  assert.match(full.reason, /子会话数已达上限（1 个）/);
   const E = 'eeeeeeee-0000-4000-8000-000000000005';
   F.addLink(ctx, E, { parent: A, title: 'e' });
   assert.equal(F.spawnLimit(ctx, E).code, 'depth', 'E 在第 2 层，再派就是第 3 层');

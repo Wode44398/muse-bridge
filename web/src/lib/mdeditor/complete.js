@@ -443,7 +443,7 @@ export function wikiCompletion(opts = {}) {
     constructor(view) {
       st.view = view;
       // 截断提示文案给 CSS ::after 用（名单超出遍历上限时显示在列表底部）
-      view.dom.style.setProperty('--mde-ac-trunc', JSON.stringify(t('目录太大，只列出了一部分笔记')));
+      view.dom.style.setProperty('--mde-ac-trunc', JSON.stringify(t('文件夹过大，仅显示部分笔记')));
     }
     update(u) {
       if (!u.docChanged || u.view.composing || completionStatus(u.state)) return;

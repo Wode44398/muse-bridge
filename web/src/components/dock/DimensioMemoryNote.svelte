@@ -38,7 +38,7 @@
   const issues = $derived((note?.issues || []).map(issueText).filter(Boolean));
   const held = $derived(note && note.declaredStatus === 'active' && note.status !== 'active');
   const canPromote = $derived(note && note.declaredStatus !== 'rejected' && note.declaredStatus !== 'superseded');
-  const promoteLabel = $derived(!note ? '' : note.declaredStatus === 'proposed' ? t('确认，让它生效') : note.status === 'active' ? t('保存并确认') : t('重新确认，让它生效'));
+  const promoteLabel = $derived(!note ? '' : note.declaredStatus === 'proposed' ? t('确认并生效') : note.status === 'active' ? t('保存并确认') : t('重新确认并生效'));
   const updated = $derived(note?.updated ? Date.parse(note.updated) : 0);
 
   async function act(kind, fn, okText) {
@@ -47,7 +47,7 @@
     catch (e) {
       const b = e?.body || {};
       if (Array.isArray(b.conflicts) && b.conflicts.length) conflicts = b.conflicts;
-      else if (b.code === 'global_budget') problems = [t('全局记忆满了（生效的条目合计有长度上限，每个对话的提示里都有它们）：先驳回或删掉一条旧的，再确认这一条')];
+      else if (b.code === 'global_budget') problems = [t('全局记忆已达长度上限。请先驳回或删除一条旧记忆，再确认此条。')];
       else problems = [tr(String(b.error || e?.message || e))];
     }
     busy = '';
@@ -55,9 +55,9 @@
   const promote = (supersedes) => act('promote', () => api.post(base('/promote'), body({
     ...(editing ? { edits: { title: draft.title, description: draft.description, content: draft.content } } : {}),
     ...(supersedes ? { supersedes } : {}),
-  })), supersedes ? t('已生效，替换了原来那条') : t('已生效，之后的对话会用上它'));
-  const reject = () => act('reject', () => api.post(base('/reject'), body({ reason: reason.trim() || undefined })), t('已驳回，模型不会再用它、也不能再存同一条'));
-  const restore = () => act('restore', () => api.post(base('/restore'), body()), t('已撤销驳回，回到待确认'));
+  })), supersedes ? t('已生效，并替换原有记忆') : t('已生效，将用于后续对话'));
+  const reject = () => act('reject', () => api.post(base('/reject'), body({ reason: reason.trim() || undefined })), t('已驳回，模型将不再使用或重复保存此记忆'));
+  const restore = () => act('restore', () => api.post(base('/restore'), body()), t('已撤销驳回并移回「待确认」'));
   async function remove() {
     if (!armed) { armed = true; rejecting = false; return; }
     await act('delete', () => api.post(base('/delete'), body()), '');
@@ -82,14 +82,14 @@
       <div class="dn-msg">{err}</div>
     {:else if note}
       <div class="dn-meta">
-        <span class="dn-st" class:held class:rej={note.status === 'rejected'}>{held ? t('被隔离') : STATUS_LABEL[note.status] || note.status}</span>
+        <span class="dn-st" class:held class:rej={note.status === 'rejected'}>{held ? t('已隔离') : STATUS_LABEL[note.status] || note.status}</span>
         {#if TYPE_LABEL[note.type]}<span>{TYPE_LABEL[note.type]}</span>{/if}
         {#if CONF_LABEL[note.confidence]}<span>· {CONF_LABEL[note.confidence]}</span>{/if}
         {#if updated}<span>· {relTime(updated)}</span>{/if}
         <span class="mono">· {note.topic}</span>
       </div>
       {#if note.declaredStatus === 'rejected'}
-        <p class="dn-banner bad">{note.rejectReason ? t('你在 {date} 驳回了它：{reason}', { date: fmtDate(note.rejectedAt), reason: note.rejectReason }) : t('你在 {date} 驳回了它。', { date: fmtDate(note.rejectedAt) })}</p>
+        <p class="dn-banner bad">{note.rejectReason ? t('你已于 {date} 驳回此记忆：{reason}', { date: fmtDate(note.rejectedAt), reason: note.rejectReason }) : t('你已于 {date} 驳回此记忆。', { date: fmtDate(note.rejectedAt) })}</p>
       {:else if note.supersededBy}
         <p class="dn-banner">{t('已被「{id}」替代。', { id: note.supersededBy })}</p>
       {/if}
@@ -118,13 +118,13 @@
       {/if}
       {#if conflicts}
         <div class="dn-banner" role="alert">
-          <div>{t('同一主题已经有生效的「{titles}」。', { n: conflicts.length, titles: conflicts.map((c) => c.title).join(t('」「')) })}</div>
+          <div>{t('同一主题已有生效的「{titles}」。', { n: conflicts.length, titles: conflicts.map((c) => c.title).join(t('」「')) })}</div>
           {#if conflicts.length === 1}
             <div class="dn-acts end">
-              <button class="dn-btn" disabled={!!busy} onclick={() => (conflicts = null)}>{t('先不动')}</button>
-              <button class="dn-btn pri" disabled={!!busy} onclick={() => promote(conflicts[0].id)}>{t('替换它')}</button>
+              <button class="dn-btn" disabled={!!busy} onclick={() => (conflicts = null)}>{t('暂不替换')}</button>
+              <button class="dn-btn pri" disabled={!!busy} onclick={() => promote(conflicts[0].id)}>{t('替换原有记忆')}</button>
             </div>
-          {:else}<div>{t('先把多余的那几条驳回或删掉，再来确认这一条。')}</div>{/if}
+          {:else}<div>{t('请先驳回或删除多余的记忆，再确认此条。')}</div>{/if}
         </div>
       {/if}
       {#if done && !busy}<div class="dn-done">{done}</div>{/if}
@@ -136,17 +136,17 @@
   {#if note && !err}
     <footer class="dn-foot">
       {#if rejecting}
-        <input class="dn-reason" bind:value={reason} maxlength="240" placeholder={t('为什么驳回（可选，模型以后会看到这句）')} />
+        <input class="dn-reason" bind:value={reason} maxlength="240" placeholder={t('驳回原因（可选，模型可见）')} />
         <div class="dn-acts">
           <button class="dn-btn" disabled={!!busy} onclick={() => (rejecting = false)}>{t('取消')}</button>
-          <button class="dn-btn danger" disabled={!!busy} onclick={reject}>{t('确认驳回')}</button>
+          <button class="dn-btn danger" disabled={!!busy} onclick={reject}>{t('驳回')}</button>
         </div>
       {:else}
         <div class="dn-acts">
           {#if canPromote && !editing}<button class="dn-btn" disabled={!!busy} onclick={startEdit}>{t('编辑')}</button>
           {:else if editing}<button class="dn-btn" disabled={!!busy} onclick={() => { editing = false; problems = []; }}>{t('取消编辑')}</button>{/if}
           {#if note.declaredStatus !== 'rejected'}<button class="dn-btn" disabled={!!busy} onclick={() => { rejecting = true; armed = false; }}>{t('驳回')}</button>{/if}
-          <button class="dn-btn" class:danger={armed} disabled={!!busy} onclick={remove}>{armed ? t('再点一次删除') : t('删除')}</button>
+          <button class="dn-btn" class:danger={armed} disabled={!!busy} onclick={remove}>{armed ? t('再次点击以删除') : t('删除')}</button>
           <span class="dn-sp"></span>
           {#if canPromote && (note.status !== 'active' || editing)}
             <button class="dn-btn pri" disabled={!!busy} onclick={() => promote()}>{busy === 'promote' ? t('处理中…') : editing ? t('保存并确认') : promoteLabel}</button>

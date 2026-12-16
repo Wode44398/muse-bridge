@@ -226,7 +226,7 @@ test('继续查询：上游明确失败标 upstream_failed；没有现场直接�
   await withFetch((url) => (url.endsWith('/video/create') ? jsonRes({ id: 't' }) : jsonRes({ status: 'failed', error: '内容违规' })), async () => {
     await assert.rejects(runRecipe(r, { kind: 'video', model: 'm', prompt: 'x', params: {}, inputs: [] }, PROVIDER(), CTX()), (e) => e.code === 'upstream_failed' && /内容违规/.test(e.message));
   });
-  await assert.rejects(recipeAdapter.resume(null, PROVIDER(), CTX()), /继续查询需要的信息/);
+  await assert.rejects(recipeAdapter.resume(null, PROVIDER(), CTX()), /继续查询所需的信息/);
   const img = normalizeRecipe(RECIPE_EXAMPLES.find((x) => x.id === 'sync-image').recipe);
   const marks = [];
   await withFetch(() => jsonRes({ data: [{ b64_json: Buffer.from('A').toString('base64') }] }), async () => {

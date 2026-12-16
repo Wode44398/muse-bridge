@@ -51,7 +51,7 @@ function normalizeFields(name, raw, depth) {
 }
 
 function normalizeSpec(k, s, depth) {
-  if (!s || typeof s !== 'object' || !TYPES.has(s.type)) throw new ConfigError(k, `type 只能是 ${[...TYPES].join(' / ')}`);
+  if (!s || typeof s !== 'object' || !TYPES.has(s.type)) throw new ConfigError(k, `type 仅支持 ${[...TYPES].join(' / ')}`);
   if (s.enum != null && !Array.isArray(s.enum)) throw new ConfigError(k, 'enum 应为数组');
   if (depth > 2) throw new ConfigError(k, '嵌套太深（最多两层）');
   const spec = { ...s };

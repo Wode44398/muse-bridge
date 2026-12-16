@@ -33,12 +33,12 @@ export const loginLive = (phase) => phase === 'pending' || phase === 'exchanging
 /** 登录出错的人话：认得的 errorCode 按场景说，别的用服务端给的原文 */
 export function loginErrText(login) {
   const code = login && login.errorCode;
-  if (code === 'denied') return t('你在登录页拒绝了授权');
-  if (code === 'no_plan') return t('这个账号没开通套餐额度授权');
-  if (code === 'not_eligible') return t('这个账号不能用套餐额度（需要付费套餐）');
+  if (code === 'denied') return t('已在登录页拒绝授权');
+  if (code === 'no_plan') return t('该账号未授权使用套餐额度');
+  if (code === 'not_eligible') return t('该账号无法使用套餐额度，需要付费套餐');
   if (code === 'expired') return t('登录已过期');
   const e = login && login.error;
-  return e ? tr(String(e)) : t('登录没有完成');
+  return e ? tr(String(e)) : t('登录未完成');
 }
 
 /**
@@ -47,8 +47,8 @@ export function loginErrText(login) {
  */
 export function pasteProblem(s) {
   const v = String(s || '').trim();
-  if (!v) return t('先把地址粘贴进来');
-  if (!/^https?:\/\/[^\s?#]+\?\S+$/i.test(v)) return t('这不像登录后停住的那个地址：要从地址栏整段复制，以 http://127.0.0.1 开头');
+  if (!v) return t('请先粘贴地址');
+  if (!/^https?:\/\/[^\s?#]+\?\S+$/i.test(v)) return t('地址格式不正确。请从地址栏复制以 http://127.0.0.1 开头的完整地址。');
   return '';
 }
 
@@ -81,8 +81,8 @@ export function accountNote(a) {
   if (!accountNeed(a)) return '';
   if (a.statusText) return tr(String(a.statusText));
   if (a.status === 'relogin') return t('需要重新登录');
-  if (a.status === 'missing') return t('凭据丢失，需要重新登录');
-  return t('没授权套餐额度');
+  if (a.status === 'missing') return t('凭据缺失，需要重新登录');
+  return t('未授权套餐额度');
 }
 
 /** 账号的显示名：标签改过（不是邮箱）时「标签 · 邮箱」，否则就是邮箱 */
@@ -96,7 +96,7 @@ export function accountName(a) {
 /** 首页 / 顶栏副行的账号摘要：一个 = 邮箱；多个 = 「邮箱 等 N 个账号」；没有 = 「还没有账号」 */
 export function accountsText(svc) {
   const list = cgAccounts(svc);
-  if (!list.length) return t('还没有账号');
+  if (!list.length) return t('暂无账号');
   const first = list[0].email || list[0].label || t('ChatGPT 账号');
   return list.length === 1 ? first : t('{email} 等 {n} 个账号', { email: first, n: list.length });
 }
@@ -110,8 +110,8 @@ export function accountTags(svc) {
   const login = list.filter((a) => accountNeed(a) === 'login').length;
   const plan = list.filter((a) => accountNeed(a) === 'plan').length;
   const many = cgAccounts(svc).length > 1;
-  if (login) return [{ text: many ? t('{n} 个账号要重新登录', { n: login }) : t('要重新登录'), tone: 'warn' }];
-  if (plan) return [{ text: many ? t('{n} 个账号没授权套餐额度', { n: plan }) : t('没授权套餐额度'), tone: 'warn' }];
+  if (login) return [{ text: many ? t('{n} 个账号需要重新登录', { n: login }) : t('需要重新登录'), tone: 'warn' }];
+  if (plan) return [{ text: many ? t('{n} 个账号未授权套餐额度', { n: plan }) : t('未授权套餐额度'), tone: 'warn' }];
   return [];
 }
 

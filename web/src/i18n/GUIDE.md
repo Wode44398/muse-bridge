@@ -2,7 +2,8 @@
 
 bridge 前端（`web/src`）与 dimensio（`harness/web/src`，经 `@hx` 编进 bridge）共用一套翻译层。
 **中文原文就是键**（gettext 式）：源码里照旧写中文，外面包一层 `t()`；英文放在分区字典里。
-默认简体中文；设置 → 通用 → 语言 切到 English 后整页重载。术语与文风见同目录 `GLOSSARY.md`。
+默认简体中文；设置 → 通用 → 语言 切到 English 后整页重载。中文怎么写（书面语、用词、小字去留）见同目录
+`ZH-STYLE.md`，英文术语与文风见 `GLOSSARY.md`。
 
 ## 1. 怎么写
 

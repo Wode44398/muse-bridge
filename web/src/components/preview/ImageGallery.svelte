@@ -819,7 +819,7 @@
     <button type="button" class="vw-btn" class:vw-dis={minZ} aria-disabled={minZ ? 'true' : undefined} onclick={() => { if (!minZ) zoomStep(-1); }}
       use:tip={{ label: minZ ? t('缩小（已是最小）') : tc('zoom', '缩小'), kbd: '-' }}><VIcon name="zoomOut" /></button>
     <button type="button" class="vw-btn ig-pct" onclick={togglePct}
-      use:tip={{ label: pct > 0 ? t('缩放 {pct}%：点按在适应窗口与 100% 间切换', { pct }) : t('缩放比例'), kbd: '0 / 1' }}>{pct > 0 ? pct + '%' : '—'}</button>
+      use:tip={{ label: pct > 0 ? t('缩放 {pct}%：点击在适应窗口与 100% 之间切换', { pct }) : t('缩放比例'), kbd: '0 / 1' }}>{pct > 0 ? pct + '%' : '—'}</button>
     <button type="button" class="vw-btn" class:vw-dis={maxZ} aria-disabled={maxZ ? 'true' : undefined} onclick={() => { if (!maxZ) zoomStep(1); }}
       use:tip={{ label: maxZ ? t('放大（已是最大）') : tc('zoom', '放大'), kbd: '+' }}><VIcon name="zoomIn" /></button>
     <span class="vw-float-sep"></span>

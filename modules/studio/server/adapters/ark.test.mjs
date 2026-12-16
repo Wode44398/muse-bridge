@@ -103,8 +103,8 @@ test('test() 把 401 / 403 映射成 API Key 无效，不碰生成接口', async
 test('没有 Key 时 test / run 直接报人话，不发请求', async () => {
   const f = installFetch(() => { throw new Error('should not fetch'); });
   try {
-    await assert.rejects(arkAdapter.test(provider(), { secret: {} }), /还没填 API Key/);
-    await assert.rejects(arkAdapter.run(reqFor('image', 'doubao-seedream-5-0-flash-260915', { prompt: 'x' }), provider(), { secret: {} }), /还没填 API Key/);
+    await assert.rejects(arkAdapter.test(provider(), { secret: {} }), /尚未配置 API Key/);
+    await assert.rejects(arkAdapter.run(reqFor('image', 'doubao-seedream-5-0-flash-260915', { prompt: 'x' }), provider(), { secret: {} }), /尚未配置 API Key/);
     assert.equal(f.calls.length, 0);
   } finally { f.restore(); }
 });

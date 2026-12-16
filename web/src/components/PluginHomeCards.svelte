@@ -13,7 +13,7 @@
 
   const cards = $derived(me.kind === 'none' ? [] : pluginUi.homeCards);
   const dark = $derived(ui.theme !== 'light');
-  const TONE = { ok: t('正常'), warn: t('注意'), error: t('出错'), idle: t('空闲') };
+  const TONE = { ok: t('正常'), warn: t('注意'), error: t('失败'), idle: t('空闲') };
 </script>
 
 {#if cards.length}

@@ -50,9 +50,9 @@
     const live = perm.modes[session.id];
     return live ? (live.pendingMode || null) : (modeView()?.pendingMode || null);
   });
-  const modeTitle = $derived(proj ? t('项目对话：只规划和派活，讨论串去做') + ' · ' + t('讨论串用：{mode}', { mode: modeLabel(mode) })
+  const modeTitle = $derived(proj ? t('项目对话：仅负责规划与分派，由讨论串执行') + ' · ' + t('讨论串权限模式：{mode}', { mode: modeLabel(mode) })
     : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) })
-    : pending ? t('Claude 这一轮结束后开启绕过权限')
+    : pending ? t('Claude 完成本轮后将开启绕过权限')
     : t('权限模式：{mode}', { mode: modeLabel(mode) }) + (mode === 'auto' || mode === 'bypassPermissions' ? ' · ' + t('Claude 可以不经询问修改或删除文件') : ''));
 
   let open = $state(false);
@@ -194,7 +194,7 @@
   // 剩余 < 30k →「即将自动压缩」，否则向下取到两位有效数字（官方 yW：421,735 → 420k）。
   const compacting = $derived(!!chat.messages.at(-1)?.compacting);
   const showCompact = $derived(!!session.id && hasCtx && !compacting);
-  const compactBlock = $derived(ui.offline ? t('重新连上后可用') : session.busy ? t('本轮结束后可用') : '');
+  const compactBlock = $derived(ui.offline ? t('重新连接后可用') : session.busy ? t('本轮结束后可用') : '');
   // 默认压缩点 = 原生窗口 − 预留（CLI 的 窗口 − 阈值，实测 33k）。上一轮若带了 autoCompactWindow，
   // threshold 是按那个窗口算的，预留要用它（autocompact.window）去减，别把覆盖值当成默认。
   const defaultAt = $derived.by(() => {
@@ -224,7 +224,7 @@
 
   const compactHint = $derived.by(() => {
     if (!usage || !usage.max || usage.autocompact?.enabled === false) return '';
-    if (dragFrac != null) return isDefault(dragFrac) ? t('默认在 {tokens} 自动压缩', { tokens: fmtCompact(defaultAt) }) : t('到 {tokens} 自动压缩', { tokens: fmtCompact(compactAt) });
+    if (dragFrac != null) return isDefault(dragFrac) ? t('默认在 {tokens} 时自动压缩', { tokens: fmtCompact(defaultAt) }) : t('达到 {tokens} 时自动压缩', { tokens: fmtCompact(compactAt) });
     const at = canTune ? compactAt : defaultAt;
     if (!at) return '';
     const left = at - (Number(liveUsage.total) || 0);
@@ -261,8 +261,8 @@
 
 <div class="qr-wrap" data-stage="quota">
   <button class="qr-btn" bind:this={ringBtn} aria-haspopup="menu" aria-expanded={open}
-    aria-label={[proj ? t('项目对话，讨论串用：{mode}', { mode: modeLabel(mode) }) : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) }) : t('权限模式：{mode}', { mode: modeLabel(mode) }), t('用量'), hasCtx ? 'Context ' + ctx.summary : '', planPeak != null ? 'Plan ' + planPeak + '%' : ''].filter(Boolean).join(' · ')}
-    title={modeTitle + ' · ' + t('查看用量') + (coldMin != null ? ' · ' + t('提示缓存大概已经过期') : '') + ' · Ctrl+Shift+M'} onclick={toggle}>
+    aria-label={[proj ? t('项目对话 · 讨论串权限模式：{mode}', { mode: modeLabel(mode) }) : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) }) : t('权限模式：{mode}', { mode: modeLabel(mode) }), t('用量'), hasCtx ? 'Context ' + ctx.summary : '', planPeak != null ? 'Plan ' + planPeak + '%' : ''].filter(Boolean).join(' · ')}
+    title={modeTitle + ' · ' + t('查看用量') + (coldMin != null ? ' · ' + t('提示缓存可能已过期') : '') + ' · Ctrl+Shift+M'} onclick={toggle}>
     <svg viewBox="0 0 16 16" class="qr m-{mode}" class:pend={!!pending} aria-hidden="true">
       <circle cx="8" cy="8" r={R} class="track" />
       <circle cx="8" cy="8" r={R} class="arc" stroke-dasharray={C} stroke-dashoffset={C * (1 - Math.max(0, Math.min(100, pct)) / 100)} />
@@ -284,7 +284,7 @@
         </button>
         <div class="qb-body" class:tune={canTune}>
           {#if !hasCtx}
-            <div class="qb-note">{t('发一条消息后显示上下文用量')}</div>
+            <div class="qb-note">{t('发送消息后显示上下文用量')}</div>
           {:else if usage}
             <div class="qb-meter">
               <ContextBreakdown usage={liveUsage} compact={true} legend={expanded} />
@@ -292,7 +292,7 @@
                 <!-- 原生 range 管拖动/键盘/读屏；它只铺在计量条的 [最小值, 100%] 那段上，左右再各外扩半个滑块宽
                     （7px），滑块中心才与计量条上的百分比位置对齐。看得见的手柄是下面那根竖条，range 本身全透明 -->
                 <input class="qb-range" type="range" style="left:calc({minFrac * 100}% - 7px)" min={minFrac} max="1" step="0.01" value={curFrac}
-                  aria-label={t('自动压缩点')} aria-valuetext={fmtCompact(compactAt)} title={t('拖动调整自动压缩点 · 下条消息起生效')}
+                  aria-label={t('自动压缩点')} aria-valuetext={fmtCompact(compactAt)}
                   oninput={tuneInput} onchange={tuneCommit} />
                 <span class="qb-knob" class:moved={!isDefault(curFrac)} class:drag={dragFrac != null} style="left:{curFrac * 100}%" aria-hidden="true"></span>
               {/if}
@@ -314,17 +314,17 @@
           </div>
         {/if}
         {#if coldMin != null}
-          <div class="qb-note">{t('空闲 {min} 分钟，提示缓存大概已经过期：下一条会按全价重读整段对话', { min: coldMin })}</div>
-        {:else if stale}<div class="qb-note">{t('更新于 {time} · 发消息后刷新', { time: relTime(stale) })}</div>{/if}
+          <div class="qb-note">{t('已空闲 {min} 分钟，提示缓存可能已过期。下一条消息将按全价重新读取整段对话。', { min: coldMin })}</div>
+        {:else if stale}<div class="qb-note">{t('更新于 {time} · 发送消息后刷新', { time: relTime(stale) })}</div>{/if}
       </div>
       <div class="qb-div"></div>
       <!-- 官方「Plan usage limits · Max (20x)」+ 每桶：名字 / 重置时刻 + 百分比 / 4px 条 -->
       <div class="qb-sec">
         <!-- predicted：这个模型在本会话还没绑号（新对话 / 刚换了模型家族），显示的是按智能分派预估会落到的号 -->
-        <div class="qb-h static"><span class="qb-k plan" title={lim.label ? lim.label + (lim.predicted ? ' · ' + t('按所选模型预计分到这个号') : '') : undefined}>Plan usage limits{custom ? '' : planLabel}{!custom && lim.label ? ' · ' + (lim.predicted ? t('预计') + ' ' : '') + lim.label : ''}</span>{#if rows.length && lim.updatedAt}<span class="qb-v">{relTime(lim.updatedAt)}</span>{/if}</div>
+        <div class="qb-h static"><span class="qb-k plan" title={lim.label || undefined}>Plan usage limits{custom ? '' : planLabel}{!custom && lim.label ? ' · ' + (lim.predicted ? t('预计') + ' ' : '') + lim.label : ''}</span>{#if rows.length && lim.updatedAt}<span class="qb-v">{relTime(lim.updatedAt)}</span>{/if}</div>
         <div class="qb-body plan">
           {#if custom}
-            <div class="qb-note">{t('自定义 API 模型按服务方计费，不占订阅额度')}</div>
+            <div class="qb-note">{t('自定义 API 模型由服务商计费，不占用订阅额度。')}</div>
           {:else if rows.length}
             <!-- 没有 5 小时限额的号（部分 Ultra）：照官方位置摆一行「无限制」，免得以为数据丢了 -->
             {#if lim.noFiveHour && !rows.some((r) => r.key === 'five_hour')}

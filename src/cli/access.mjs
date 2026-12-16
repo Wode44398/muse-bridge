@@ -189,12 +189,12 @@ export function formatTicket(t, { qr = {}, round = 0, now = Date.now(), docker =
   out.push('  配对码：' + (t.codeText || t.code || '') + '    地址：' + (t.origin || '') + (t.expiresAt ? '    ' + fmtRemain(t.expiresAt, now) + '后过期' : ''));
   if (t.reachable === false) {
     out.push(docker
-      ? '  注意：容器里看不到宿主机的地址，码里只有 ' + (t.origin || '本机地址') + '，手机连不上——先开公网访问；或者家里 Wi-Fi 直连：'
-        + '.env 设 BRIDGE_BIND=0.0.0.0、重启后\n        ' + cli + ' pair --origin=http://<这台机器的局域网 IP>:<端口>'
+      ? '  注意：容器内无法获取宿主机地址，二维码中仅有 ' + (t.origin || '本机地址') + '，手机无法连接。请先开启公网访问；或使用局域网直连：'
+        + '在 .env 中设置 BRIDGE_BIND=0.0.0.0，重启后运行\n        ' + cli + ' pair --origin=http://<本机局域网 IP>:<端口>'
       : t.why === 'loopback'
-        ? '  注意：服务端只听本机（127.0.0.1），码里的局域网地址 ' + (t.origin || '') + ' 手机连不上——先开公网访问（控制台「服务控制 → 公网访问」），\n'
-          + '        或让它听局域网：install.sh 装的加 --lan 重跑，其余设 BRIDGE_HOST=0.0.0.0（或 config.json 的 "bindHost"）后重启。'
-        : '  注意：这台服务器只允许本机访问（没有局域网地址、也没开公网访问），手机连不上——先开公网访问或局域网直连。');
+        ? '  注意：服务端仅监听本机（127.0.0.1），手机无法连接二维码中的局域网地址 ' + (t.origin || '') + '。请先开启公网访问（控制台「服务控制 → 公网访问」），\n'
+          + '        或改为监听局域网：通过 install.sh 安装的请加 --lan 重新运行，其余方式请设置 BRIDGE_HOST=0.0.0.0（或 config.json 的 "bindHost"）后重启。'
+        : '  注意：此服务器仅允许本机访问（无局域网地址，也未开启公网访问），手机无法连接。请先开启公网访问或局域网直连。');
   }
   out.push('  手机 App 首屏点「扫码连接」；没装 App 用系统相机扫，直接在浏览器里打开。没有相机就在 App 里填地址和配对码。');
   return out.join('\n');

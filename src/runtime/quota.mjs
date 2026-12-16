@@ -36,22 +36,22 @@ export function quotaState(name) {
 }
 
 const money = (v) => '$' + (Math.round(v * 100) / 100).toFixed(2);
-const TAIL = '需要更多额度请联系管理员。';
+const TAIL = '如需更多额度，请联系管理员。';
 
 // 开跑前查一次：超了返回 { title, message }（直接给人看），没超返回 null。
 export function quotaBlock(name) {
   const { limits: l, today, week } = quotaState(name);
   if (l.dayTurns && today.turns >= l.dayTurns) {
-    return { title: '今天的额度用完了', message: `今天已经跑了 ${today.turns} 轮，每天上限 ${l.dayTurns} 轮，明天 0 点恢复。${TAIL}` };
+    return { title: '今日额度已用尽', message: `今日已运行 ${today.turns} 轮，单日上限 ${l.dayTurns} 轮，次日 0 点恢复。${TAIL}` };
   }
   if (l.dayCostUsd && today.costUsd >= l.dayCostUsd) {
-    return { title: '今天的额度用完了', message: `今天已用 ${money(today.costUsd)}，每天上限 ${money(l.dayCostUsd)}，明天 0 点恢复。${TAIL}` };
+    return { title: '今日额度已用尽', message: `今日已用 ${money(today.costUsd)}，单日上限 ${money(l.dayCostUsd)}，次日 0 点恢复。${TAIL}` };
   }
   if (l.weekTurns && week.turns >= l.weekTurns) {
-    return { title: '这 7 天的额度用完了', message: `最近 7 天已经跑了 ${week.turns} 轮，上限 ${l.weekTurns} 轮；最早那天的用量滑出 7 天窗口后逐步恢复。${TAIL}` };
+    return { title: '近 7 日额度已用尽', message: `近 7 日已运行 ${week.turns} 轮，上限 ${l.weekTurns} 轮；最早一日的用量移出 7 日窗口后逐步恢复。${TAIL}` };
   }
   if (l.weekCostUsd && week.costUsd >= l.weekCostUsd) {
-    return { title: '这 7 天的额度用完了', message: `最近 7 天已用 ${money(week.costUsd)}，上限 ${money(l.weekCostUsd)}；最早那天的用量滑出 7 天窗口后逐步恢复。${TAIL}` };
+    return { title: '近 7 日额度已用尽', message: `近 7 日已用 ${money(week.costUsd)}，上限 ${money(l.weekCostUsd)}；最早一日的用量移出 7 日窗口后逐步恢复。${TAIL}` };
   }
   return null;
 }
@@ -138,17 +138,17 @@ export function usageBlock(name, kind, n = 1) {
   const def = KIND[kind];
   if (!def || !name) return null;
   if (def.feature && !memberFeaturesFor(name)[def.feature]) {
-    return { title: `没有开放${def.label}生成`, message: `这台服务器没有给成员开放${def.label}生成。${TAIL}` };
+    return { title: `未开放${def.label}生成`, message: `此服务器未向成员开放${def.label}生成。${TAIL}` };
   }
   const { limits: l, today } = quotaState(name);
   const cap = l[def.key];
   const used = today[kind] || 0;
   const want = Math.max(1, Math.floor(Number(n)) || 1);
   if (cap && used >= cap) {
-    return { title: '今天的额度用完了', message: `今天已经用了 ${used} ${def.unit}${def.label}，每天上限 ${cap} ${def.unit}，明天 0 点恢复。${TAIL}` };
+    return { title: '今日额度已用尽', message: `今日已使用 ${used} ${def.unit}${def.label}，单日上限 ${cap} ${def.unit}，次日 0 点恢复。${TAIL}` };
   }
   if (cap && used + want > cap) {
-    return { title: '今天的额度不够这次用', message: `这次要用 ${want} ${def.unit}，今天还剩 ${cap - used} ${def.unit}${def.label}（每天上限 ${cap} ${def.unit}）。少要几张，或明天 0 点恢复后再试。${TAIL}` };
+    return { title: '今日剩余额度不足', message: `本次需要 ${want} ${def.unit}，今日剩余 ${cap - used} ${def.unit}${def.label}（单日上限 ${cap} ${def.unit}）。请减少数量，或在次日 0 点恢复后重试。${TAIL}` };
   }
   return null;
 }

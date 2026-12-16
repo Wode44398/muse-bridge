@@ -307,7 +307,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
       console.log(`[${label}] hit ${limitKind} on ${sw.fromLabel} — rerunning on ${sw.toLabel}`);
       return runHeadlessTurn(ctx, o, attempt + 1);
     }
-    if (sw) notes.push(`账号「${sw.fromLabel}」${reasonText(sw.reason)}，已自动切到「${sw.toLabel}」，下次运行会用新账号。`);
+    if (sw) notes.push(`账号「${sw.fromLabel}」${reasonText(sw.reason)}，已自动切换到「${sw.toLabel}」。下次运行将使用新账号。`);
   }
   const answer = text;
   if (notes.length) text = notes.map((n) => '⚠ ' + n).join('\n') + (text ? '\n\n' + text : '');

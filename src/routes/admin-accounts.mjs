@@ -31,13 +31,13 @@ function savedMultiUser() {
 // 只改 features.<name> 这一个键，其余原样；读不出来就拒绝（绝不拿空对象覆盖整份配置）。临时档 + 改名，防写一半。
 export function writeFeature(name, value) {
   let raw;
-  try { raw = readConfigRaw(); } catch (e) { return { error: '读不了 config.json，没有改：' + (e?.message || e) }; }
+  try { raw = readConfigRaw(); } catch (e) { return { error: '无法读取 config.json，未作任何更改：' + (e?.message || e) }; }
   raw.features = { ...(raw.features && typeof raw.features === 'object' ? raw.features : {}), [name]: value };
   try {
     const tmp = CONFIG_PATH + '.tmp';
     writeFileSync(tmp, JSON.stringify(raw, null, 2), { mode: 0o600 });
     renameSync(tmp, CONFIG_PATH);
-  } catch (e) { return { error: '写 config.json 失败：' + (e?.message || e) }; }
+  } catch (e) { return { error: '写入 config.json 失败：' + (e?.message || e) }; }
   return { ok: true };
 }
 
@@ -86,7 +86,7 @@ export function registerAccountAdminRoutes(router, { gate, userAction, touched }
 
   router.on('POST', '/api/admin/access', userAction((b) => {
     const m = audienceManaged();
-    if (m) return { error: '「给别人用」由部署方管理，这里改不了：' + m.hint, managed: m };
+    if (m) return { error: '多用户设置由部署方管理，此处无法修改：' + m.hint, managed: m };
     if (typeof b.multiUser !== 'boolean') return { error: '缺少 multiUser（true / false）' };
     const w = writeFeature('multiUser', b.multiUser);
     if (w.error) return w;

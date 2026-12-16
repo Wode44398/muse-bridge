@@ -14,13 +14,13 @@ export class CdpConnectMethods {
     if (!this.desktopBroker) throw new Error('桌面浏览器 broker 未启动');
     this.debugPort = Number(host?.cdpPort || 0);
     this.cdpBase = String(host?.cdpBase || (this.debugPort > 0 ? `http://127.0.0.1:${this.debugPort}` : '')).replace(/\/+$/, '');
-    if (!this.cdpBase) throw new Error('桌面浏览器既没有 CDP 转发也没有调试端口');
+    if (!this.cdpBase) throw new Error('桌面浏览器未提供 CDP 转发或调试端口');
     this.url = startUrl;
     await this.connectBrowserSocket();
     const marker = `about:blank#bridge-native-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const created = await this.desktopTarget('POST', '', { url: marker });
     const id = String(created?.targetId ?? '');
-    if (!id) throw new Error('桌面浏览器 broker 没有返回 targetId');
+    if (!id) throw new Error('桌面浏览器 broker 未返回 targetId');
     this.ownedTargets.add(id);
     this.activeTargetId = id;
     const pages = await this.waitPages(this.debugPort);
@@ -61,7 +61,7 @@ export class CdpConnectMethods {
     this.activeTargetId = id;
     const pages = await this.waitPages(this.debugPort);
     const page = pages.find((p) => String(p.id ?? '') === id);
-    if (!page?.webSocketDebuggerUrl) throw new Error('新标签没有暴露调试连接');
+    if (!page?.webSocketDebuggerUrl) throw new Error('新标签页未提供调试连接');
     await this.connect(String(page.webSocketDebuggerUrl));
     await this.enableDomains();
     this.seedTabs([{ ...page, url: 'about:blank' }]);
@@ -71,52 +71,57 @@ export class CdpConnectMethods {
 
   // 附着到用户自己的浏览器（Web Bridge 扩展的一条链路上、属于这个 agent 会话的那部分）。
   // transport：runtime/web-bridge.mjs WebBridgeHub.transport()。标签 id 是扩展给的 't<tabId>'。
-  // 会话自己标签组里已有的标签（客户端重启前开的、用户拖进来的）全部认领；adopt = 先接手这个用户分享的标签；
-  // 都没有就在会话的标签组里新开一个空白标签。
+  // 会话名下已有的标签（自己标签组里的：客户端重启前开的、用户拖进来的；以及原地接手过的用户标签）全部认领；
+  // adopt = 先接手这个用户的标签（他打开着的，或放进「Web Bridge」组分享的）；都没有就在会话的标签组里新开一个空白标签。
   async attachWebBridge(transport, { adopt = '' } = {}) {
     this.external = true;
     this.webBridge = transport;
     this.applied = { ok: true, via: 'user-browser' };
     await this.connectBrowserSocket();
-    const { mine, shared } = await transport.list();
-    for (const t of mine) this.ownedTargets.add(String(t.id));
+    const { mine, shared, open = [] } = await transport.list();
+    for (const t of mine) {
+      this.ownedTargets.add(String(t.id));
+      if (t.adopted) this.adopted.add(String(t.id));   // 用户自己开的：close / tab_close 不关它
+    }
     let id = '';
     if (adopt) {
-      if (![...mine, ...shared].some((t) => String(t.id) === adopt)) throw new Error(`标签 ${adopt} 不在你的标签组里，也不在用户分享的「Web Bridge」组里——先 tabs() 看能用哪些`);
+      if (![...mine, ...shared, ...open].some((t) => String(t.id) === adopt)) throw new Error(`标签 ${adopt} 接不了（已经关了，或不在你能用的范围里）——先 tabs() 看能用哪些`);
       this.ownedTargets.add(adopt);
-      if (!mine.some((t) => String(t.id) === adopt)) this.adopted.add(adopt);
+      if (!mine.some((t) => String(t.id) === adopt && !t.adopted)) this.adopted.add(adopt);
       id = adopt;
     } else {
-      id = String((mine.find((t) => t.active) || mine[0])?.id || '');
+      // 没指定就先回自己开的标签，实在没有才回接手过的用户标签
+      const own = mine.filter((t) => !t.adopted);
+      id = String((own.find((t) => t.active) || own[0] || mine.find((t) => t.active) || mine[0])?.id || '');
     }
     if (!id) {
       const created = await this.bsend('Target.createTarget', { url: 'about:blank' });
       id = String(created?.targetId ?? '');
-      if (!id) throw new Error('浏览器没有返回新标签');
+      if (!id) throw new Error('浏览器未返回新标签页');
       this.ownedTargets.add(id);
     }
     this.activeTargetId = id;
     await this.connect(`wb:${id}`);
     await this.enableDomains();
-    const pages = [...mine, ...shared].filter((t) => this.ownedTargets.has(String(t.id)));
+    const pages = [...mine, ...shared, ...open].filter((t) => this.ownedTargets.has(String(t.id)));
     this.seedTabs(pages.length ? pages : [{ id, url: 'about:blank', title: '' }]);
     this.url = String(pages.find((t) => String(t.id) === id)?.url || 'about:blank');
     this.measured = await this.measure();
     if (this.measured?.w > 0) this.viewport = { width: this.measured.w, height: this.measured.h };
   }
 
-  // Web Bridge：把一个用户分享的标签接进来并切过去（tab_select / 任何带 tab:"t…" 的动作）。
+  // Web Bridge：把一个用户的标签（他打开着的 / 分享的）接进来并切过去（tab_select / 任何带 tab:"t…" 的动作）。
   async adoptTab(targetId) {
     const id = String(targetId || '');
     if (!this.webBridge || !id || this.ownedTargets.has(id)) {
       if (id && id !== this.activeTargetId && this.ownedTargets.has(id)) await this.activateTab(id);
       return;
     }
-    const { mine, shared } = await this.webBridge.list();
-    const t = [...mine, ...shared].find((x) => String(x.id) === id);
-    if (!t) throw new Error(`标签 ${id} 不在你的标签组里，也不在用户分享的「Web Bridge」组里——先 tabs() 看能用哪些`);
+    const { mine, shared, open = [] } = await this.webBridge.list();
+    const t = [...mine, ...shared, ...open].find((x) => String(x.id) === id);
+    if (!t) throw new Error(`标签 ${id} 接不了（已经关了，或不在你能用的范围里）——先 tabs() 看能用哪些`);
     this.ownedTargets.add(id);
-    if (!mine.some((x) => String(x.id) === id)) this.adopted.add(id);
+    if (!mine.some((x) => String(x.id) === id && !x.adopted)) this.adopted.add(id);
     this.upsertTab({ id, url: String(t.url || ''), title: String(t.title || ''), active: false });
     try {
       await this.activateTab(id);
@@ -130,12 +135,12 @@ export class CdpConnectMethods {
     }
   }
 
-  // Web Bridge 的 close 动作：关掉本会话自己开的标签（用户分享来的只断开）。返回关了几个。
+  // Web Bridge 的 close 动作：关掉本会话自己开的标签（用户的标签只断开）。返回关了几个。
   async closeOwnTabs() {
     if (!this.webBridge) return 0;
     // 也算上会话组里还没接手过的（客户端重启前开的、漏报的弹窗）；用户拖进组的标签扩展会拒关（只关 agent 自己开的）
     const ids = new Set([...this.ownedTargets].filter((id) => !this.adopted.has(id)));
-    try { for (const t of (await this.webBridge.list()).mine) ids.add(String(t.id)); } catch { /* 列不出就只关已知的 */ }
+    try { for (const t of (await this.webBridge.list()).mine) if (!t.adopted) ids.add(String(t.id)); } catch { /* 列不出就只关已知的 */ }
     let n = 0;
     for (const id of ids) {
       try { await this.bsend('Target.closeTarget', { targetId: id }); n++; } catch { /* 用户已经关了 / 不是 agent 开的 */ }
@@ -191,7 +196,7 @@ export class CdpConnectMethods {
         if (p > 0) return p;
       }
       if (this.spawnError) throw new Error('浏览器启动失败：' + (this.spawnError.message || this.spawnError));
-      if (this.child?.exitCode != null) throw new Error('浏览器进程在暴露调试端口前退出了');
+      if (this.child?.exitCode != null) throw new Error('浏览器进程在暴露调试端口前已退出');
       await delay(80);
     }
     throw new Error('等待浏览器调试端口超时');
@@ -396,7 +401,7 @@ export class CdpConnectMethods {
     if (id === this.activeTargetId) return;
     const pages = await this.listPages();
     const target = pages.find((p) => String(p.id ?? '') === id);
-    if (!target?.webSocketDebuggerUrl) throw new Error(`标签 ${id} 已不存在`);
+    if (!target?.webSocketDebuggerUrl) throw new Error(`标签页 ${id} 已不存在`);
     this.retargetN++;
     try {
       const resume = this.casting;

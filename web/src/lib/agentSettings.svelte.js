@@ -98,10 +98,10 @@ export function loadPool() {
 }
 /** 号池区的提示：服务端在用 API Key 时说清楚号池令牌生不生效；不用 API Key 时回空串。 */
 export function apiKeyNote() {
-  if (ags.apiKeyMode === 'env') return t('现在用的是 API Key（环境变量 ANTHROPIC_API_KEY），号池里的令牌不会生效。');
-  if (ags.apiKeyMode === 'desktop') return t('现在用的是安装向导里填的 API Key，号池里的令牌不会生效；要改用订阅号，在那台电脑的托盘「本机服务端 › 重新配置…」里改选订阅令牌。');
-  if (ags.apiKeyMode === 'config') return t('现在用的是配置文件里的 API Key（按量计费）；给使用中的账号填上令牌，就改用订阅号。');
-  if (ags.apiKeyMode === 'config-unused') return t('config.json 里的 anthropicApiKey 没在用：号池里有订阅令牌时优先用订阅号。要改用 API Key，把它设成环境变量 ANTHROPIC_API_KEY 后重启服务。');
+  if (ags.apiKeyMode === 'env') return t('当前使用 API Key（环境变量 ANTHROPIC_API_KEY），账号池中的令牌不会生效。');
+  if (ags.apiKeyMode === 'desktop') return t('当前使用安装向导中填写的 API Key，账号池中的令牌不会生效。如需改用订阅账号，请在该电脑托盘菜单的「本机服务端 › 重新配置…」中选择订阅令牌。');
+  if (ags.apiKeyMode === 'config') return t('当前使用配置文件中的 API Key（按量计费）。为使用中的账号填写令牌后，将改用订阅账号。');
+  if (ags.apiKeyMode === 'config-unused') return t('config.json 中的 anthropicApiKey 未生效：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY 后重启服务。');
   return '';
 }
 export async function loadUsage(force = false) {
@@ -262,22 +262,22 @@ export function accLabel(l) {
   const m = AUTO_LABEL.exec(l || '');
   return !m ? l : m[1] ? t('账号 {n}', { n: m[1] }) : t('默认账号');
 }
-const BLOCK_WHY = { five_hour: () => t('5 小时额度已满'), seven_day: () => t('本周额度已满'), seven_day_opus: () => t('Opus 周额度已满'), seven_day_sonnet: () => t('Sonnet 周额度已满'), seven_day_overage_included: () => t('Fable 周额度已满'), auth: () => t('token 失效'), primary_back: () => t('首选号额度已恢复'),
+const BLOCK_WHY = { five_hour: () => t('5 小时额度已达上限'), seven_day: () => t('本周额度已达上限'), seven_day_opus: () => t('Opus 周额度已达上限'), seven_day_sonnet: () => t('Sonnet 周额度已达上限'), seven_day_overage_included: () => t('Fable 周额度已达上限'), auth: () => t('token 失效'), primary_back: () => t('首选账号额度已恢复'),
     // 会话中无缝换号：还没真用满、提前让位（account-router 的 near:<桶>）
-    'near:five_hour': () => t('5 小时额度快满了'), 'near:seven_day': () => t('本周额度快满了'), 'near:seven_day_opus': () => t('Opus 周额度快满了'), 'near:seven_day_sonnet': () => t('Sonnet 周额度快满了'), 'near:seven_day_overage_included': () => t('Fable 周额度快满了'),
+    'near:five_hour': () => t('5 小时额度接近上限'), 'near:seven_day': () => t('本周额度接近上限'), 'near:seven_day_opus': () => t('Opus 周额度接近上限'), 'near:seven_day_sonnet': () => t('Sonnet 周额度接近上限'), 'near:seven_day_overage_included': () => t('Fable 周额度接近上限'),
     // 智能分派的落位理由（account-router/placement.mjs reasonFor）
-    fit_only: () => t('只有这个号剩的额度装得下这段任务'), refit: () => t('原来的号剩的额度不够跑完这一段，开跑前先换'), room: () => t('这个号剩的额度最多'),
-    fable_room: () => t('这个号的 Fable 额度剩得最多'), keep_fable: () => t('放在这个号上不占 Fable 额度，留给 Fable 任务'), keep_opus: () => t('放在这个号上不占 Opus 额度'),
-    keep_sonnet: () => t('放在这个号上不占 Sonnet 额度'), expiring: () => t('这个号的额度快重置了，先用掉'), spread: () => t('和在跑的任务分开，各用各的号'),
-    with_parent: () => t('跟主任务在同一个号上'), fallback: () => t('各号都快满了，挑了最空的'), only: () => t('只有这个号能用'), limit: () => t('额度已满'),
-    frozen: () => t('原来的号被冻结了') };
-export const whyText = (k) => (BLOCK_WHY[k] || (() => t('额度已满')))();
+    fit_only: () => t('仅此账号的剩余额度足以完成本段任务'), refit: () => t('原账号剩余额度不足以完成本段任务，已在开始前切换'), room: () => t('此账号剩余额度最多'),
+    fable_room: () => t('此账号的 Fable 剩余额度最多'), keep_fable: () => t('使用此账号不占用 Fable 额度，为 Fable 任务保留余量'), keep_opus: () => t('使用此账号不占用 Opus 额度'),
+    keep_sonnet: () => t('使用此账号不占用 Sonnet 额度'), expiring: () => t('此账号的额度即将重置，优先使用'), spread: () => t('与运行中的任务分别使用不同账号'),
+    with_parent: () => t('与主任务使用同一账号'), fallback: () => t('所有账号额度均接近用尽，已选择剩余最多的账号'), only: () => t('仅此账号可用'), limit: () => t('额度已用尽'),
+    frozen: () => t('原账号已被冻结') };
+export const whyText = (k) => (BLOCK_WHY[k] || (() => t('额度已用尽')))();
 
 // —— 号池智能路由的分派方式（account-router.mjs 的 strategy）——
 export const routeStrategies = () => [
-  { value: 'smart', label: t('智能分派'), desc: t('每个任务各用一个号：按预计用量、剩余额度、Fable 余量和重置时间挑，并行的任务分到不同的号，一段活不拆到两个号上跑') },
-  { value: 'fill', label: t('用满再换'), desc: t('所有对话共用当前号，用满才一起换到余量最多的号') },
-  { value: 'primary', label: t('回到首选号'), desc: t('所有对话共用列表里最靠前的可用号：主号一恢复就切回，备用号只在主号用满时顶上') },
+  { value: 'smart', label: t('智能分派') },
+  { value: 'fill', label: t('用尽后切换') },
+  { value: 'primary', label: t('回到首选账号') },
 ];
 export const routerStrategy = () => ags.router?.settings?.strategy || (ags.router?.settings?.returnToPrimary ? 'primary' : 'fill');
 /** 智能分派在生效：号池行不再标「使用中」，改标这个号上在跑几个任务。 */
@@ -291,9 +291,9 @@ export function runningText(id, dispatch = ags.router?.dispatch) {
   const a = dispatch?.accounts?.[id];
   const n = a ? (a.tasks || 0) + (a.waiting || 0) : 0;
   const m = a?.subs || 0;
-  if (n && m) return t('在跑 {n} 个任务 · {m} 个子 agent', { n, m });
-  if (n) return t('在跑 {n} 个任务', { n });
-  if (m) return t('在跑 {m} 个子 agent', { m });
+  if (n && m) return t('{n} 个任务运行中 · {m} 个子 agent', { n, m });
+  if (n) return t('{n} 个任务运行中', { n });
+  if (m) return t('{m} 个子 agent 运行中', { m });
   return '';
 }
 const FAMILY_NAME = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };

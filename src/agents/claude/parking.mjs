@@ -55,10 +55,10 @@ function warmTake(run, { res: nres, message: nmsg, attachments: natts, pin: npin
   if (!slot.ok) {
     if (nres) {
       genWrite(nres, slot.reason === 'global'
-        ? { type: 'error', kind: 'busy', title: '服务器正忙', message: '现在大家同时在跑的对话已经到上限（' + userCap + ' 个），稍等片刻再发送这条消息。' }
+        ? { type: 'error', kind: 'busy', title: '服务器正忙', message: '全局并发对话已达上限（' + userCap + ' 个），请稍后重新发送此消息。' }
         : slot.reason === 'per-key'
-          ? { type: 'error', kind: 'busy', title: '并行对话已满', message: '同时最多 ' + perKeyCap + ' 个对话在跑。等一个完成，或到带呼吸点的对话里按「停止」，再重发这条消息。' }
-          : { type: 'error', kind: 'busy', title: '会话正在启动', message: '这个会话已有一轮刚刚开始，请稍后再试。' });
+          ? { type: 'error', kind: 'busy', title: '并发对话已达上限', message: '并发对话已达上限（' + perKeyCap + ' 个）。请等待其中一个完成，或在运行中的对话里点击「停止」，然后重新发送此消息。' }
+          : { type: 'error', kind: 'busy', title: '会话正在启动', message: '该会话刚开始新一轮，请稍后重试。' });
       nres.end();
     }
     return 'busy';
@@ -113,7 +113,7 @@ function warmTake(run, { res: nres, message: nmsg, attachments: natts, pin: npin
       console.log('[claude] warm setPermissionMode failed:', e && e.message);
       // 要的比停放进程眼下的更严格却切不过去：这条不推（不能在更宽松的模式下跑），报错收掉这一轮、关掉进程，重发即冷起
       if (stricterMode(nmode, from)) {
-        run.send({ type: 'error', title: '没能切换权限模式', message: '这条消息没有发出：Claude 进程没能切到你选的更严格的权限模式。请重发一次（会重新启动 Claude）。' });
+        run.send({ type: 'error', title: '权限模式切换失败', message: '此消息未发送：Claude 进程无法切换到所选的更严格权限模式。请重新发送（将重新启动 Claude）。' });
         try { run.abort.abort(); } catch {}
         return;
       }
@@ -154,7 +154,7 @@ export async function parkWarm(run, sid) {
     take: async (p) => {
       if (adopting) await adopting;
       if (peerAdopted && p.res) {
-        genWrite(p.res, { type: 'error', kind: 'busy', title: '会话正在处理别的消息', message: '这个会话刚收到另一个 Claude 会话发来的消息，正在处理。等这一轮结束再发，或者在它进行中插话。' });
+        genWrite(p.res, { type: 'error', kind: 'busy', title: '会话正在处理其他消息', message: '该会话正在处理另一个 Claude 会话发来的消息。请在本轮结束后再发送，或在运行中插话。' });
         p.res.end();
         return 'busy';
       }

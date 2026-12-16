@@ -523,7 +523,7 @@ async function runOne(ws, args, onActivity, opts) {
           const current = opts.tabCloseCurrent && (args.tab == null || args.tab === '');
           const tab = current ? b.tabs.find((t) => t.active) : resolveTab(b, args.tab);
           if (!tab) return error(`找不到标签 ${args.tab}——先 tabs() 看当前列表`);
-          if (b.adopted?.has(tab.id)) return error('这是用户分享给你的标签，不替他关；用完不用管它（close 只断开，标签留给用户）。');
+          if (b.adopted?.has(tab.id)) return error('这是用户自己的标签，不替他关；用完不用管它（close 只断开，标签留给用户）。');
           await b.closeTab(tab.id);
           const alive = pool.existingBrowser(ws);
           // Web Bridge：关完的只是会话标签组，摘下的只是调试器，浏览器和扩展都还在线（以前一句「随之断开」被当成连接没了）

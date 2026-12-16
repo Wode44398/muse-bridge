@@ -262,7 +262,7 @@
     {#if visible.length === 0}
       <div class="sw-feed-empty">
         {#if messages.length > 0}
-          <p>{t('没有符合筛选条件的消息')}</p>
+          <p>{t('无符合筛选条件的消息')}</p>
           <button type="button" class="sw-reset-btn" onclick={clearAllFilters}>{t('清除筛选')}</button>
         {:else}
           <p>{t('消息板暂无动态')}</p>

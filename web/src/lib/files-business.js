@@ -1,10 +1,10 @@
 import { t, locale, isEn } from './i18n.js';
 
 export const SHARE_TTLS = Object.freeze([
-  { h: 1, lb: t('1小时') },
-  { h: 24, lb: t('1天') },
-  { h: 24 * 7, lb: t('7天') },
-  { h: 24 * 30, lb: t('30天') },
+  { h: 1, lb: t('1 小时') },
+  { h: 24, lb: t('1 天') },
+  { h: 24 * 7, lb: t('7 天') },
+  { h: 24 * 30, lb: t('30 天') },
 ]);
 
 export const AI_NAMES = Object.freeze({
@@ -123,7 +123,7 @@ export async function sendFileToAi(item, target, slot, selectedSession, {
     else if (selectedSession && selectedSession !== chat.current()) await chat.load(selectedSession);
     chat.attach(attachment);
     navigate(target);
-    toast(t('已加到对话输入，去问它吧'));
+    toast(t('已添加到输入框'));
     return;
   }
 
@@ -138,7 +138,7 @@ export async function sendFileToAi(item, target, slot, selectedSession, {
     const role = target === 'video' ? (slot || 'first') : 'edit';
     studio.push({ page, input: { role, upload: attachment.path, url: attachment.url, name: attachment.name, kind: 'image' } });
     navigate('studio');
-    toast(t('已挂为生成素材，可换模型/调参后点生成'));
+    toast(t('已添加为生成素材，可调整模型与参数后点击「生成」'));
     return;
   }
 
@@ -155,7 +155,7 @@ export async function sendFileToAi(item, target, slot, selectedSession, {
     return;
   }
 
-  toast(t('该文件不支持发给这个目标'));
+  toast(t('该文件无法发送到此目标'));
 }
 
 // —— 新建 Markdown ——
@@ -207,7 +207,7 @@ export async function runCompress(api, rels, opts, ws, { onTick = null, signal =
     if (signal?.aborted) return { state: 'detached', name: start.name };
     let st;
     try { st = await api.compressStatus(start.job); }
-    catch (e) { if (e?.status === 404) throw new Error(t('压缩任务丢失（服务可能重启过）')); continue; }   // 网络抖一下：接着等
+    catch (e) { if (e?.status === 404) throw new Error(t('压缩任务已丢失，服务可能已重启')); continue; }   // 网络抖一下：接着等
     if (st.state === 'done') return st;
     if (st.state === 'error') throw new Error(st.error || t('压缩失败'));
     onTick?.(st);

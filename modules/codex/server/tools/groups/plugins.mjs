@@ -47,7 +47,7 @@ export function makeCodexPluginsMcp({ ctx, getGen }) {
       try {
         const r = toResult(await spec.handler(withDefaults(spec.params, args), turnOf(ctx, getGen && getGen())));
         return { ...r, content: r.content.filter((c) => !(c && c.type === 'text' && typeof c.text === 'string' && c.text.startsWith(CARD_MARK))) };
-      } catch (e) { return { content: [{ type: 'text', text: '出错：' + String(e?.message || e) }], isError: true }; }
+      } catch (e) { return { content: [{ type: 'text', text: '发生错误：' + String(e?.message || e) }], isError: true }; }
     });
   }
   return { instance: server };

@@ -122,7 +122,7 @@
             {#if sh.src && !sh.src.startsWith('unsupported:')}
               <img src={sh.src} alt={sh.alt || ''} draggable="false" decoding="async" style={cropStyle(sh.crop)} />
             {:else}
-              <div class="sp-miss" title={t('这张图片的格式无法在网页里显示')}>
+              <div class="sp-miss" title={t('无法在浏览器中显示此图片格式')}>
                 <VIcon name="image" size={Math.max(12, Math.min(40, Math.min(sh.w, sh.h) / 3))} />
               </div>
             {/if}

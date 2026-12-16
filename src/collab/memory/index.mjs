@@ -19,7 +19,7 @@ import { isIndexName } from './stamp.mjs';
 import { queryLog } from './ledger.mjs';
 import * as J from './journal.mjs';
 import { auditDir, auditCached, scheduleAudit, _resetAudit, _auditInflight } from './audit.mjs';
-import { _resetLedgers } from './ledger.mjs';
+import { _resetLedgers, moveLedger } from './ledger.mjs';
 import { _resetWatches } from './watch.mjs';
 import { _resetSelfWrites } from './stamp.mjs';
 
@@ -107,6 +107,26 @@ export function onSpaceChanged(ctx, r) {
     if (sp && !sp.memorySource) D.pinSpaceMemory(ctx, sp, { quiet: true });   // 同步：读几个设置文件与目录，不起子进程；collab.space 由 service 发过了
     D.soon(() => J.syncWatches(ctx));
   } catch {}
+}
+
+/** 协作空间的目录从 from 挪到 to 之后，钉住的记忆目录该指到哪（见 dir.mjs movedMemoryDir）。 */
+export const movedMemoryDir = (ctx, memoryDir, from, to) => D.movedMemoryDir(ctx, memoryDir, from, to);
+
+/**
+ * 记忆目录跟着挪了（collab/move.mjs 改完空间登记之后调）：dirs = [{ from, to }]（旧 / 新记忆目录）。
+ * 先撤旧目录的监听状态、再把台账挪过去，监听在旁路按新登记对齐。返回挪了台账的条数。绝不抛。
+ */
+export function onMemoryDirsMoved(ctx, dirs) {
+  let n = 0;
+  try {
+    for (const d of Array.isArray(dirs) ? dirs : []) {
+      if (!d || !d.from || !d.to || path.resolve(d.from) === path.resolve(d.to)) continue;
+      J.forgetDir(ctx, d.from);
+      if (moveLedger(ctx, d.from, d.to)) n++;
+    }
+    D.soon(() => J.syncWatches(ctx));
+  } catch {}
+  return n;
 }
 
 /** 某个记忆目录每一篇的最后一次归属：{ [rel]: { by, at, session, sure, via, claimed } }（台账清单；没有 → {}）。 */
@@ -207,7 +227,7 @@ export function changesSince(ctx, cwd, { afterSeq = 0, excludeRef = '', limit = 
 
 const NOTE_MAX = 600;
 const lastSeen = new Map();   // 数据目录|agent:sid → 上一轮看到的台账序号
-const OP_TEXT = { create: '新建', modify: '改', delete: '删了', rename: '改名' };
+const OP_TEXT = { create: '新建', modify: '改', delete: '删了', rename: '重命名' };
 
 /**
  * 每轮附加的一句（Codex 的 additionalContext「bridge.memory」用，≤600 字）：记忆目录在哪 + 自这个会话上一轮以来别家改了哪几篇。

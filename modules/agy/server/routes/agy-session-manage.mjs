@@ -15,7 +15,7 @@ export function registerAgySessionManageRoutes(router, { agyCtx, parseJsonBody, 
     if (!id) { sendJson(res, 400, { error: '缺少会话 id' }); return; }
     const favorite = body.favorite !== false;
     const meta = setSessionFavorite(ctx.agyDir, id, favorite);
-    if (!meta) { sendJson(res, 404, { error: '这个对话已经删除' }); return; }
+    if (!meta) { sendJson(res, 404, { error: '该对话已删除' }); return; }
     publishAgySessions(ctx, { sessionId: id, why: 'favorite' });
     sendJson(res, 200, { ok: true, favorite: !!meta.favorite });
   });

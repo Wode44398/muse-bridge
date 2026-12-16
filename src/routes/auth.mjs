@@ -106,11 +106,11 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
     const who = users.accountIdOf(username) || users.normName(username);
     const key = who ? ownerKey('user', who) : 'u:';
     const ipKey = 'ip:' + clientIp(req);
-    if (locked(key) || locked(ipKey)) { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '登录尝试过多，请稍后再试' })); return; }
+    if (locked(key) || locked(ipKey)) { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '登录尝试过多，请稍后重试' })); return; }
     const r = await users.checkLogin(username, String(body.password || ''));
     // 多用户关着（主机形态）：只有服务账号（QQ 机器人这类）还能登；普通账号当作登录失败，
     // 文案不区分「没这个人」和「不让登」，免得借此探账号。
-    if (!r.error && !FEATURES.multiUser && !users.userGrants(users.getUser(r.name)).service) r.error = '这台主机只接受访问令牌登录';
+    if (!r.error && !FEATURES.multiUser && !users.userGrants(users.getUser(r.name)).service) r.error = '此服务器仅支持访问令牌登录';
     if (r.error) {
       noteFail(key); noteFail(ipKey);
       res.writeHead(401, { 'Content-Type': 'application/json' });
@@ -128,18 +128,18 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
 
   // Register with an invite code; auto-login on success.
   router.on('POST', '/api/register', async (req, res) => {
-    if (!FEATURES.multiUser) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '这台主机不开放注册' })); return; }
-    if (!registrationOpen()) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '注册已关闭，请联系管理员为你开账号' })); return; }
+    if (!FEATURES.multiUser) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '此服务器未开放注册' })); return; }
+    if (!registrationOpen()) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '注册已关闭，请联系管理员为你创建账号' })); return; }
     // 限流：按来源 IP（复用登录的 20 次/15 分钟规则）——堵邀请码爆破（注册端点之前无任何限流）。
     const ipKey = 'ip:' + clientIp(req);
-    if (locked(ipKey)) { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '注册尝试过多，请稍后再试' })); return; }
+    if (locked(ipKey)) { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '注册尝试过多，请稍后重试' })); return; }
     let body; try { body = JSON.parse(await readBody(req)); } catch { body = {}; }
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
     const password2 = String(body.password2 || '');
     const invite = String(body.invite || '').trim();
     const fail = (msg, code = 400) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: msg })); };
-    if (!users.validName(username)) return fail('用户名只能是 2-32 位的字母/数字/下划线/连字符，且不能以 _ 或 - 开头');
+    if (!users.validName(username)) return fail('用户名须为 2–32 位字母、数字、下划线或连字符，且不能以 _ 或 - 开头');
     if (password.length < 8) return fail('密码至少 8 位');
     if (password !== password2) return fail('两次输入的密码不一致');
     if (users.getUser(username)) return fail('该用户名已存在');

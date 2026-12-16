@@ -245,7 +245,7 @@
         <label class="cv-field">
           <VIcon name="gotoLine" size={16} />
           <input bind:this={glEl} class="cv-q" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" aria-label={t('跳转')}
-            placeholder={t('跳到行（1–{n}）', { n: lineCount.toLocaleString() })} bind:value={gl} onkeydown={onGotoKey} />
+            placeholder={t('转到行（1–{n}）', { n: lineCount.toLocaleString() })} bind:value={gl} onkeydown={onGotoKey} />
         </label>
         <button class="cv-btn cv-go" use:tip={{ label: t('跳转'), kbd: 'Enter' }} onclick={goLine}>{t('跳转')}</button>
       {/if}

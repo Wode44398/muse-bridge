@@ -8,8 +8,12 @@
 // 全链路只有一条入口：服务端各 agent 的设备浏览器工具 → 设备通道 op=browser（args.browser 选浏览器）→
 // 客户端 runDeviceBrowser → 这里。所以几个 agent 同时用同一个浏览器也不会互相踩：
 //   · 每个 agent 会话（owner = by:session）有自己的 CdpSession，只拥有自己的标签；
-//   · 扩展里每个会话一个标签组（「Claude · 会话标题」），加一个用户手动分享的「Web Bridge」组（谁都能接手）；
+//   · 会话自己开的标签进它的标签组（「Claude · 会话标题」）；用户已经打开着的标签可以原地接手（tabs 列出来，
+//     tab_select(tab:"t…") / tab:"current" 接手，不挪标签、不建组）；用户在扩展弹窗里把范围设成「只有我分享的」时，
+//     只剩他放进「Web Bridge」组的标签可接手；
 //   · 一个标签同一时刻只能被一个会话附着（扩展侧租约），别的会话来抢会被拒并告知是谁在用。
+// 标签组的清理在扩展里做（闲置折叠、闲置太久收掉）；会话被删 / 归档由服务端对账后发 op browsers { release }，
+// 经 releaseOwners 告诉扩展立刻收掉（服务端那头见 web-bridge-reconcile.mjs）。
 //
 // 多台电脑 × 多个浏览器：电脑由设备工具的 device 参数选；同一台电脑上每个装了扩展的浏览器配置（Edge、Chrome、
 // 同一浏览器的不同用户配置）各自一条链路，扩展首次启动生成的实例 id 区分它们，名字 = 用户在扩展弹窗里起的名字，
@@ -40,6 +44,9 @@ const DETACH_IDLE_MS = 2 * 60_000;
 const FORGET_MS = 30 * 60_000;        // 这么久没用过：连「刚才在哪个标签」也忘掉
 const STOP_HOLD_MS = 10 * 60_000;     // 用户在浏览器里点了「停止」：这个会话这么久内再来就拒
 const TRAFFIC_LINGER_MS = 4_000;
+const OPEN_ROWS = 30;                 // tabs 里「用户打开着的标签」最多列这么多行
+// tab 参数填这些 = 用户此刻正看着的那个标签
+const CURRENT_WORDS = new Set(['current', 'active', 'front', '当前', '当前标签', '正在看的']);
 // 观看类方法不点亮「正在操作」
 const PASSIVE_METHODS = new Set(['Page.screencastFrameAck', 'Page.startScreencast', 'Page.stopScreencast']);
 
@@ -532,6 +539,39 @@ export class WebBridgeHub {
 
   resolve(sel) { return pickBrowser(this.connectedLinks(), sel); }
 
+  // 每个连着的浏览器里，哪些会话还留着标签（标签组 / 原地接手的）。服务端对账用：它知道哪些会话已经删了、归档了。
+  // 老扩展不认这个 rpc：那个浏览器就不出现在结果里。
+  async owners() {
+    const out = [];
+    await Promise.all(this.connectedLinks().map(async (l) => {
+      try {
+        const rows = await l.rpc('owners', {});
+        out.push({ id: l.id, short: l.shortId, label: l.label, owners: (Array.isArray(rows) ? rows : []).map((r) => ({
+          key: String(r.key || ''), by: String(r.by || ''), session: String(r.session || ''), title: String(r.title || ''),
+          tabs: Number(r.tabs) || 0, adopted: Number(r.adopted) || 0, idleMs: Number(r.idleMs) || 0, busy: Boolean(r.busy),
+        })).filter((r) => r.key) });
+      } catch { /* 老扩展 / 这一下没回：跳过 */ }
+    }));
+    return out;
+  }
+
+  // 这些会话没了（删了 / 归档了）：让每个浏览器收掉它们的标签组、交还它们接手的标签，并丢掉它们的实例
+  releaseOwners(keys = []) {
+    const set = new Set((Array.isArray(keys) ? keys : []).map((k) => String(k || '')).filter(Boolean));
+    if (!set.size) return 0;
+    for (const [key, s] of [...this.pool]) {
+      if (!set.has(s.owner.key)) continue;
+      try { s.session?.close(); } catch {}
+      this.pool.delete(key);
+    }
+    let n = 0;
+    for (const l of this.connectedLinks()) {
+      try { l.sendRaw({ t: 'release', owners: [...set] }); n++; } catch { /* 断了：扩展那边闲置满 24 小时自己会收 */ }
+    }
+    this.log(`[web-bridge] 会话已结束，收掉它们的标签组：${[...set].join('、')}`);
+    return n;
+  }
+
   describe() {
     const live = this.connectedLinks();
     const head = '这台电脑上可用的浏览器（browser 参数填 id、名字或邮箱的一段；edge / chrome 在只连了一个时也行）：';
@@ -586,9 +626,11 @@ export class WebBridgeHub {
 
   // 这个会话在这条链路上的传输层（交给 CdpSession.attachWebBridge）
   transport(link, owner) {
+    const arr = (x) => (Array.isArray(x) ? x : []);
     const list = async () => {
       const r = await link.rpc('list', { owner: owner.key });
-      return { mine: Array.isArray(r?.mine) ? r.mine : [], shared: Array.isArray(r?.shared) ? r.shared : [] };
+      // open / scope 是 1.1 扩展才有的：老扩展没有就当「没有可原地接手的标签」
+      return { mine: arr(r?.mine), shared: arr(r?.shared), open: arr(r?.open), openTotal: Number(r?.openTotal) || arr(r?.open).length, scope: r?.scope === 'shared' ? 'shared' : r?.scope === 'all' ? 'all' : '' };
     };
     return {
       link,
@@ -601,7 +643,8 @@ export class WebBridgeHub {
       // CdpSession.listPages 的形状：标签都按 wb:<targetId> 附着
       listPages: async () => {
         const r = await list();
-        return [...r.mine, ...r.shared].map((t) => ({ id: t.id, type: 'page', url: t.url, title: t.title, webSocketDebuggerUrl: `wb:${t.id}` }));
+        // 含用户打开着、还没接手的：CdpSession 只认自己 ownedTargets 里的，接手那一刻要能在这里找到它
+        return [...r.mine, ...r.shared, ...r.open].map((t) => ({ id: t.id, type: 'page', url: t.url, title: t.title, webSocketDebuggerUrl: `wb:${t.id}` }));
       },
       tabState: (targetId) => link.rpc('tab', { owner: owner.key, target: targetId }),
     };
@@ -658,7 +701,7 @@ export class WebBridgeHub {
         const n = s?.session ? await s.session.closeOwnTabs() : 0;
         try { s?.session?.close(); } catch {}
         this.pool.delete(key);
-        return `已和「${link.label}」断开${n ? `，关掉了你开的 ${n} 个标签` : ''}（用户分享给你的标签留在原处）`;
+        return `已和「${link.label}」断开${n ? `，关掉了你开的 ${n} 个标签` : ''}（用户自己的标签留在原处）`;
       },
       viewerReport: async (b) => viewerReport(b, link),
       tabsNote: async (b) => tabsNote(b, link, owner),
@@ -689,20 +732,40 @@ export class WebBridgeHub {
         const r = await pool.tabsNote(null);
         return textResult(`${head}\n${r.trim() || '(你在这个浏览器里还没有标签)'}\n${viewerHint(link)}`);
       }
-      const want = args.tab != null && args.tab !== '' ? String(args.tab) : '';
+      let want = args.tab != null && args.tab !== '' ? String(args.tab) : '';
+      // tab:"current" = 用户此刻正看着的那个标签
+      if (CURRENT_WORDS.has(want.toLowerCase())) {
+        const l = await this.transport(link, owner).list();
+        const cur = [...l.mine, ...l.shared, ...l.open].find((t) => t.current);
+        if (!cur) {
+          return errorResult(`${head} 接不了用户此刻正看着的那个标签：${l.scope === 'shared'
+            ? '他把可接手的范围设成了「只有我分享的」，而那个标签不在「Web Bridge」组里。请他在扩展弹窗里分享它，或把范围改成「全部打开的」。'
+            : '那是浏览器自己的页面（设置、扩展页、新标签页之类）、无痕窗口，或在别的会话的标签组里。'}${(await pool.tabsNote(b)).trimEnd()}`);
+        }
+        want = String(cur.id);
+        args = { ...args, tab: want };
+      }
+      let note = '';
       if (/^t\d+$/.test(want) && !(b && b.ownedTargets.has(want))) {
         b = await pool.adopt(want);
+        const mineNow = !b.adopted.has(want);
+        note = mineNow ? '' : `已原地接手用户的标签 ${want}（没有挪动它；用完不用关）。`;
         if (action === 'tab_select') {
-          return withHead(head, textResult(`已接手标签 ${want}\n${await tabsList(b)}`));
+          return withHead(head, textResult(`${mineNow ? `已接手标签 ${want}` : note}\n${await tabsList(b)}`));
         }
       } else if (!b && action !== 'navigate' && action !== 'tab_new' && action !== 'close') {
         const r = await pool.tabsNote(null);
-        return errorResult(`${head} 你在这个浏览器里还没有打开标签——先 navigate(url) 开一个（会开在你自己的标签组里），或接手用户分享的标签：tab_select(tab:"t…")。${r ? `\n${r.trim()}` : ''}`);
+        return errorResult(`${head} 你在这个浏览器里还没有标签——要用用户已经打开的页面就接手它：tab_select(tab:"t…")，tab:"current" = 他此刻正看着的那个；要开新页面就 navigate(url)（开在你自己的标签组里）。${r ? `\n${r.trimEnd()}` : ''}`);
       } else if (!b && action === 'close') {
         return textResult(`${head} 本来就没连着`);
       }
+      // 当前标签是用户自己的（接手来的）：没点名 tab 的 navigate 不在它上面跳转——那会把他开着的页面换掉。改成在会话的标签组里新开
+      if (action === 'navigate' && !want && b && b.adopted.has(String(b.activeTargetId || ''))) {
+        args = { ...args, action: 'tab_new' };
+        note = `当前标签是用户自己打开的，没有在它上面跳转，已在你的标签组里新开标签（要让他那个标签跳走，navigate 带上 tab:"${b.activeTargetId}"）。`;
+      }
       const r = await runBrowserAction(pool.key, args, null, { pool });
-      return withHead(head, r);
+      return withHead(note ? `${head} ${note}` : head, r);
     } catch (e) {
       return errorResult(`${head} 浏览器操作失败：${String(e?.message || e)}`);
     }
@@ -721,24 +784,35 @@ function withHead(head, r) {
 }
 
 function viewerHint(link) {
-  return `这是用户自己的 ${link.info.browser || link.kindName}：你开的标签在以你的会话命名的标签组里（如「Claude · 会话标题」），他打开浏览器就能看到；你在操作时那几个标签四边会亮光、底部有「停止」按钮。`;
+  return `这是用户自己的 ${link.info.browser || link.kindName}：你开的标签在以你的会话命名的标签组里（如「Claude · 会话标题」），他打开浏览器就能看到；接手他的标签不会挪动它。你在操作时那几个标签四边会亮光、底部有「停止」按钮。`;
 }
 
-// tabs() 结尾的补充：用户分享给所有会话的标签（可接手）、别的会话占着的
+// tabs() 结尾的补充：会话名下还没附着的、用户分享给所有会话的、用户打开着可以原地接手的
 async function tabsNote(b, link, owner) {
   let r;
-  try { r = await link.rpc('list', { owner: owner.key }); } catch (e) { return `\n（读不到用户分享的标签：${e?.message || e}）`; }
+  try { r = await link.rpc('list', { owner: owner.key }); } catch (e) { return `\n（读不到用户浏览器里的标签：${e?.message || e}）`; }
   const mine = new Set(b ? [...b.ownedTargets] : []);
+  const clip = (x, n) => { const v = String(x || ''); return v.length > n ? `${v.slice(0, n - 1)}…` : v; };
+  const row = (t) => `  · tab:"${t.id}" ${t.current ? '【他正在看】' : ''}${clip(t.title, 60) || '(无标题)'} — ${clip(t.url, 120)}${t.heldBy ? `（正被 ${t.heldBy} 使用，接不了）` : ''}`;
   const lines = [];
   const unattached = (r?.mine || []).filter((t) => !mine.has(t.id));
   if (unattached.length) {
-    lines.push('你的标签组里还没接手的标签（tab_select 接手）：');
-    for (const t of unattached) lines.push(`  · tab:"${t.id}" ${t.title || '(无标题)'} — ${t.url}`);
+    lines.push('你名下还没连上的标签（tab_select 接回）：');
+    for (const t of unattached) lines.push(row(t) + (t.adopted ? '（用户的标签，之前接手过）' : ''));
   }
   const shared = (r?.shared || []).filter((t) => !mine.has(t.id));
   if (shared.length) {
     lines.push('用户放进「Web Bridge」组、分享给你的标签（tab_select(tab:"t…") 接手；接手后才能操作）：');
-    for (const t of shared) lines.push(`  · tab:"${t.id}" ${t.title || '(无标题)'} — ${t.url}${t.heldBy ? `（正被 ${t.heldBy} 使用，接不了）` : ''}`);
+    for (const t of shared) lines.push(row(t));
+  }
+  const open = (Array.isArray(r?.open) ? r.open : []).filter((t) => !mine.has(t.id));
+  if (open.length) {
+    const total = Math.max(Number(r?.openTotal) || 0, open.length);
+    lines.push('用户打开着的标签（tab_select(tab:"t…") 原地接手，不会挪动它；tab:"current" = 他此刻正看着的那个）：');
+    for (const t of open.slice(0, OPEN_ROWS)) lines.push(row(t));
+    if (total > OPEN_ROWS) lines.push(`  ……另有 ${total - OPEN_ROWS} 个没列出（按最近用过的排，越靠后越久没看）`);
+  } else if (r?.scope === 'shared') {
+    lines.push('用户把可接手的范围设成了「只有我分享的」：他打开着的其他标签你看不到；要用哪个，请他在扩展弹窗里分享它，或把范围改成「全部打开的」。');
   }
   return lines.length ? `\n${lines.join('\n')}` : '';
 }

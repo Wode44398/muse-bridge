@@ -13,21 +13,21 @@
   // show：只对 warn 形态有意义——槽常驻在宿主里，显隐由这里的 {#if} 翻，横条的进出场过渡才播得出来
   let { mode = 'chip', show = true, days = null, policy = null, canSave = false, busy = false, onSave = null, onKeep = null } = $props();
   const pol = $derived(quickPolicy(policy));
-  const tip = $derived(pol.mode === 'never' ? t('不归任何项目、不带记忆；不会自动清理，也可以存为工作空间。')
-    : pol.mode === 'count' ? t('不归任何项目、不带记忆；只留最近 {n} 条，更早的会移进回收站，之前可以存为工作空间。', { n: pol.max })
-    : t('不归任何项目、不带记忆；{n} 天没动会移进回收站，之前可以存为工作空间。', { n: pol.ttlDays }));
+  const tip = $derived(pol.mode === 'never' ? t('不属于任何项目，不使用记忆。不会自动清理，可存为工作空间。')
+    : pol.mode === 'count' ? t('不属于任何项目，不使用记忆。仅保留最近 {n} 条，更早的将移至回收站；如需保留，请存为工作空间。', { n: pol.max })
+    : t('不属于任何项目，不使用记忆。{n} 天未使用将移至回收站；如需保留，请存为工作空间。', { n: pol.ttlDays }));
   const note = $derived(days != null ? t('{n} 天后清理', { n: days })
-    : pol.mode === 'never' ? t('不会自动清理')
-    : pol.mode === 'count' ? t('只留最近 {n} 条', { n: pol.max })
-    : t('{n} 天没动会自动清理', { n: pol.ttlDays }));
+    : pol.mode === 'never' ? t('不自动清理')
+    : pol.mode === 'count' ? t('仅保留最近 {n} 条', { n: pol.max })
+    : t('{n} 天未使用将自动清理', { n: pol.ttlDays }));
 </script>
 
 {#if mode === 'warn'}
   {#if show}
   <div class="band" in:bandIn out:bandOut role="status">
-    <span class="band-msg">{days ? t('这个临时对话 {n} 天后会移进回收站。', { n: days }) : t('这个临时对话很快会移进回收站。')}</span>
+    <span class="band-msg">{days ? t('此临时对话将于 {n} 天后移至回收站。', { n: days }) : t('此临时对话即将移至回收站。')}</span>
     {#if onKeep}<button class="lnk" disabled={busy} onclick={onKeep}>{t('继续保留')}</button>{/if}
-    {#if canSave && onSave}<button class="lnk" disabled={busy} onclick={onSave}>{t('存为工作空间')}</button>{/if}
+    {#if canSave && onSave}<button class="lnk" disabled={busy} onclick={onSave}>{t('保存为工作空间')}</button>{/if}
   </div>
   {/if}
 {:else}
@@ -39,7 +39,7 @@
       <span>{t('临时对话')}</span>
     </span>
     <span class="tq-note">{note}</span>
-    {#if canSave && onSave}<button class="tq-lnk" disabled={busy} onclick={onSave}>{t('存为工作空间')}</button>{/if}
+    {#if canSave && onSave}<button class="tq-lnk" disabled={busy} onclick={onSave}>{t('保存为工作空间')}</button>{/if}
   </div>
 {/if}
 

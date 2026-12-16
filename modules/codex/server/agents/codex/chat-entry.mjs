@@ -50,7 +50,7 @@ export function projectOf(ctx, sessionId, wantId) {
       previous = codexHist.loadConversation(sessionId, ctx.codexHist, { home: null });
     }
     if (previous?.projectId) {
-      if (projectId && projectId !== previous.projectId) return { status: 400, error: '不能把已有会话切换到另一个项目' };
+      if (projectId && projectId !== previous.projectId) return { status: 400, error: '无法将已有会话移至其他项目' };
       projectId = previous.projectId;
       pinned = true;
     }
@@ -59,7 +59,7 @@ export function projectOf(ctx, sessionId, wantId) {
   const project = codexProjects.getProject(ctx.codexProjects, projectId);
   if (!project) return { status: 400, error: '项目不存在或无权访问' };
   // 从侧栏移除了的项目只给它名下已有的线程用；新线程要先把文件夹重新添加回来（客户端手里的项目 id 过期时才会走到这里）
-  if (project.removed && !pinned) return { status: 400, error: '这个项目已从侧栏移除，重新添加后再开新线程' };
+  if (project.removed && !pinned) return { status: 400, error: '该项目已从侧栏移除，请重新添加后再新建线程' };
   try { return { project: { ...project, path: codexProjects.authorizeProjectPath(ctx, project.path) } }; }
   catch (e) {
     // 项目文件夹被删 / 改名后，项目记录还在：说清是哪个项目、哪个路径，用户才知道去改路径或移除项目

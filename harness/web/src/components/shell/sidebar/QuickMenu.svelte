@@ -26,8 +26,8 @@
 <Popover {anchor} {onclose} prefer="down" align="end" minWidth={232}>
   <MenuItem
     icon="folderPlus"
-    label={t("存为工作空间")}
-    description={quickSession ? t("变成普通项目，不再被新快照替换") : t("先在快照里聊几句再存")}
+    label={t("保存为工作空间")}
+    description={quickSession ? undefined : t("请先在快照中开始对话")}
     disabled={!quickSession || quickBusy}
     onclick={onsave}
   />

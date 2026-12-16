@@ -25,10 +25,10 @@
   const cur = $derived(effectiveDevice(session.id));
   const show = $derived(devices.enabled && (devices.list.length > 0 || isNativeDesktop()));
   const label = $derived(
-    !cur ? t('选电脑')
-      : cur.none ? t('不连电脑')
-        : cur.missing ? t('设备已不在')
-          : cur.id && cur.id === thisDeviceId() ? t('这台电脑')
+    !cur ? t('选择电脑')
+      : cur.none ? t('不连接电脑')
+        : cur.missing ? t('设备已移除')
+          : cur.id && cur.id === thisDeviceId() ? t('此电脑')
             : cur.name || t('电脑'));
   const tone = $derived(cur && !cur.none && !cur.missing && cur.id ? (cur.online ? 'on' : 'off') : 'idle');
   const selected = $derived(session.id ? (devices.link.value || 'auto') : devices.draft);
@@ -51,10 +51,10 @@
   }
   const tierText = (d) => {
     const tier = d.client?.tier || '';
-    if (!d.online) return d.lastOnlineAt ? t('离线') : t('还没连上过');
+    if (!d.online) return d.lastOnlineAt ? t('离线') : t('从未连接');
     if (tier === 'control') return t('在线 · 可操作');
-    if (tier === 'observe') return t('在线 · 只看，动手前问你');
-    if (tier === 'workspace') return t('在线 · 老客户端');
+    if (tier === 'observe') return t('在线 · 仅查看，操作前需确认');
+    if (tier === 'workspace') return t('在线 · 客户端版本过旧');
     return t('在线');
   };
 </script>
@@ -62,7 +62,7 @@
 {#if show}
   <div class="dvc">
     <button type="button" class="chip" bind:this={btn} aria-haspopup="menu" aria-expanded={open}
-      title={cur && cur.id ? (cur.online ? t('Claude 可以使用这台电脑') : t('这台电脑现在离线')) : t('Claude 要用哪台电脑')}
+      title={cur && cur.id ? (cur.online ? t('Claude 可使用该电脑') : t('该电脑已离线')) : t('选择 Claude 使用的电脑')}
       onclick={toggle}>
       <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="2" y="3" width="12" height="8" rx="1.3" /><path d="M6 13.5h4M8 11v2.5" />
@@ -75,11 +75,10 @@
       <button class="backdrop" data-mm-bd aria-label={t('关闭')} onclick={() => (open = false)} out:backdropOut></button>
       <div class="menu mm-stagger" class:down={dir === 'down'} role="menu" use:clampX={{ anchor: 'left' }}
         use:menuNav={{ onClose: () => (open = false), trigger: btn, restore: 'composer' }} transition:menuPop={{ at: btn }}>
-        <div class="mh">{session.id ? t('这个会话连哪台电脑') : t('新对话连哪台电脑')}</div>
+        <div class="mh">{session.id ? t('此会话使用的电脑') : t('新对话使用的电脑')}</div>
         <button type="button" class="mi" role="menuitemradio" aria-checked={selected === 'auto'} onclick={() => choose('auto')}>
           <span class="txt">
             <span class="nm">{t('自动')}</span>
-            <span class="ds">{thisDeviceId() ? t('连发消息的这台电脑') : t('只有一台在线时就用它')}</span>
           </span>
           {#if selected === 'auto'}<svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>{/if}
         </button>
@@ -87,7 +86,7 @@
           <button type="button" class="mi" role="menuitemradio" aria-checked={selected === d.id} onclick={() => choose(d.id)}>
             <span class="dot {d.online ? 'on' : 'off'}" aria-hidden="true"></span>
             <span class="txt">
-              <span class="nm">{d.name}{#if d.id === thisDeviceId()}<span class="badge">{t('这台')}</span>{/if}</span>
+              <span class="nm">{d.name}{#if d.id === thisDeviceId()}<span class="badge">{t('此设备')}</span>{/if}</span>
               <span class="ds">{tierText(d)}</span>
             </span>
             {#if selected === d.id}<svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>{/if}
@@ -95,14 +94,13 @@
         {/each}
         <button type="button" class="mi" role="menuitemradio" aria-checked={selected === 'none'} onclick={() => choose('none')}>
           <span class="txt">
-            <span class="nm">{t('不连电脑')}</span>
-            <span class="ds">{t('Claude 只在服务器上干活')}</span>
+            <span class="nm">{t('不连接电脑')}</span>
           </span>
           {#if selected === 'none'}<svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>{/if}
         </button>
         {#if err}<div class="er">{err}</div>{/if}
         {#if !devices.list.length}
-          <div class="mf">{isNativeDesktop() ? t('登录后这台电脑会自动出现在这里') : t('在电脑上装 bridge 桌面客户端并登录同一个账号，它就会出现在这里')}</div>
+          <div class="mf">{isNativeDesktop() ? t('登录后，此电脑将自动显示在列表中') : t('在电脑上安装 Bridge 桌面客户端并登录同一账号后，该电脑将显示在列表中')}</div>
         {/if}
         {#if canOpenSettingsFromChat}<button type="button" class="mf link" role="menuitem" onclick={manage}>{t('管理设备…')}</button>{/if}
       </div>

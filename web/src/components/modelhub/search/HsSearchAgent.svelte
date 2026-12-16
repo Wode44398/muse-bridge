@@ -40,21 +40,21 @@
 
   const modeCards = $derived.by(() => {
     if (agent === 'claude') return [
-      { value: 'proxy', title: t('代理接管原生 WebSearch'), badge: t('推荐'), desc: t('本机代理拦截 web_search_20250305 请求，按统一搜索链执行并合成标准结果块返回，不增加额外工具 schema。') },
-      { value: 'mcp', title: t('外置 MCP 工具并禁用原生'), desc: t('禁用内置 WebSearch，挂载只读的 mcp__search__web_search，适合希望显式控制搜索参数与所有模型的场景。') },
+      { value: 'proxy', title: t('代理接管原生 WebSearch'), badge: t('推荐') },
+      { value: 'mcp', title: t('使用 MCP 工具，禁用原生搜索') },
     ];
     if (agent === 'codex') return [
-      { value: 'dynamic', title: t('外置动态工具（关内置 web_search）'), badge: t('推荐'), desc: t('在线程级配置关闭内置 web_search，下发 bridge_search.web_search 动态工具，协议稳定且无额外流式等待。') },
-      { value: 'proxy_loop', title: t('代理内循环伪装原生搜索'), desc: t('在模型中心 Responses 翻译层自动拦截托管 web_search，在代理内部执行检索并回喂结果后流式输出。') },
+      { value: 'dynamic', title: t('使用动态工具，禁用内置 web_search'), badge: t('推荐') },
+      { value: 'proxy_loop', title: t('代理内模拟原生搜索') },
     ];
     if (agent === 'agy') return [
-      { value: 'hybrid', title: t('保留原生 search_web + 补中文 MCP'), badge: t('推荐'), desc: t('保留 Antigravity 自带搜索，同时挂载精简版 mcp_bridge_web_search，中文检索和多引擎场景可随时调用。') },
-      { value: 'hook', title: t('PreToolUse 强拦截改走统一搜索'), desc: t('在工具调用守卫拦截原生 search_web，引导改用 mcp_bridge_web_search，确保全部搜索走统一配额。') },
-      { value: 'native_only', title: t('仅用自带 search_web'), desc: t('不挂载 bridge 搜索工具，不占 Antigravity 工具声明额度。') },
+      { value: 'hybrid', title: t('保留原生 search_web，补充中文 MCP'), badge: t('推荐') },
+      { value: 'hook', title: t('PreToolUse 拦截并改用统一搜索') },
+      { value: 'native_only', title: t('仅使用自带 search_web') },
     ];
     return [
-      { value: 'native_first', title: t('同厂商原生搜索优先，失败进主链'), badge: t('推荐'), desc: t('当前会话模型厂商在搜索池中可用时优先用它，失败自动按此处主链顺序回退。') },
-      { value: 'chain_only', title: t('始终按此处主链顺序搜索'), desc: t('忽略会话所属厂商，严格按照搜索源优先级与中英文路由执行。') },
+      { value: 'native_first', title: t('优先使用同厂商原生搜索，失败时回退到主链'), badge: t('推荐') },
+      { value: 'chain_only', title: t('始终按主链顺序搜索') },
     ];
   });
 
@@ -63,17 +63,17 @@
   const isOff = $derived(agent === 'dimensio' ? !enabled : scope === 'off');
 
   const pathSteps = $derived.by(() => {
-    const dest = pinnedName ? t('优先 {name} → 主链回退', { name: pinnedName }) : t('统一搜索主链');
-    if (isOff) return [t('模型触发搜索'), t('沿用 Agent 自身默认逻辑')];
+    const dest = pinnedName ? t('优先 {name}，失败时回退到主链', { name: pinnedName }) : t('统一搜索主链');
+    if (isOff) return [t('模型触发搜索'), t('沿用 agent 默认行为')];
     if (agent === 'claude') {
       if (mode === 'mcp') return [t('禁用原生 WebSearch'), 'mcp__search__web_search', dest];
       return preferUpstream
-        ? [t('拦截 web_search_20250305'), t('Gemini/官方自带优先'), dest, t('合成原生结果块')]
+        ? [t('拦截 web_search_20250305'), t('优先 Gemini 或官方自带搜索'), dest, t('合成原生结果块')]
         : [t('拦截 web_search_20250305'), dest, t('合成原生结果块')];
     }
     if (agent === 'codex') {
-      if (mode === 'proxy_loop') return [t('Responses 翻译层拦截'), dest, t('代理内回喂再流式输出')];
-      return [t('线程关闭内置 web_search'), 'bridge_search.web_search', dest];
+      if (mode === 'proxy_loop') return [t('Responses 翻译层拦截'), dest, t('代理内回填结果后流式输出')];
+      return [t('线程内禁用内置 web_search'), 'bridge_search.web_search', dest];
     }
     if (agent === 'agy') {
       if (mode === 'native_only') return [t('仅使用自带 search_web')];
@@ -96,7 +96,7 @@
       showToast(t('已保存'));
       onClose?.();
     } catch (e) {
-      err = e?.message || t('没保存上');
+      err = e?.message || t('保存失败');
     } finally {
       saving = false;
     }
@@ -110,13 +110,12 @@
     {#if agent === 'dimensio'}
       <div class="sg-row">
         <div class="sg-tx">
-          <span class="sg-lbl">{t('启用模型中心统一搜索接管')}</span>
-          <span class="sg-hint">{t('关闭后 dimensio 退回独立内置后端链')}</span>
+          <span class="sg-lbl">{t('模型中心统一搜索')}</span>
         </div>
         {#if narrow}
-          <Toggle checked={enabled} label={t('启用模型中心统一搜索接管')} onchange={() => (enabled = !enabled)} />
+          <Toggle checked={enabled} label={t('模型中心统一搜索')} onchange={() => (enabled = !enabled)} />
         {:else}
-          <SToggle checked={enabled} label={t('启用模型中心统一搜索接管')} onchange={(v) => (enabled = v)} />
+          <SToggle checked={enabled} label={t('模型中心统一搜索')} onchange={(v) => (enabled = v)} />
         {/if}
       </div>
     {:else}
@@ -141,7 +140,6 @@
             <span class="sg-dot" aria-hidden="true"></span>
             <span class="sg-oc">
               <span class="sg-ot">{card.title}{#if card.badge}<span class="sg-badge">{card.badge}</span>{/if}</span>
-              <span class="sg-od">{card.desc}</span>
             </span>
           </button>
         {/each}
@@ -153,7 +151,6 @@
         <div class="sg-row">
           <div class="sg-tx">
             <span class="sg-lbl">{t('优先使用上游自带搜索')}</span>
-            <span class="sg-hint">{t('当所选模型上游本身支持原生搜索（如 Gemini Grounding）时优先走上游')}</span>
           </div>
           {#if narrow}
             <Toggle checked={preferUpstream} label={t('优先使用上游自带搜索')} onchange={() => (preferUpstream = !preferUpstream)} />
@@ -213,7 +210,6 @@
   .sg-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .sg-fl { font-size: 12.5px; font-weight: 500; color: var(--st-text2, var(--i-label2)); }
   .sg-lbl { font-size: 14px; font-weight: 500; color: var(--text, var(--i-label)); }
-  .sg-hint { font-size: 12px; color: var(--st-muted, var(--i-label2)); line-height: 1.4; }
 
   .sg-radios { display: flex; flex-direction: column; gap: 8px; }
   .sg-opt { display: flex; align-items: flex-start; gap: 11px; padding: 12px 14px; border-radius: 12px;
@@ -230,7 +226,6 @@
   .sg-ot { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .sg-badge { font-size: 11px; font-weight: 500; padding: 1px 6px; border-radius: 5px;
     background: var(--st-seg, var(--i-fill3)); color: var(--st-text2, var(--i-label2)); }
-  .sg-od { font-size: 12.5px; color: var(--st-muted, var(--i-label2)); line-height: 1.45; }
 
   .sg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .sg-chip { height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--st-line, var(--i-label4));

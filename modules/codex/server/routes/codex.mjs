@@ -2,6 +2,7 @@
 // caller's own codex-history dir. The runChat path lives in agents/codex.mjs.
 
 import { readBody } from '@bridge/core/runtime/body.mjs';
+import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import * as codexHist from '../codex-history.mjs';
 import * as codexProjects from '../codex-projects.mjs';
 import * as pool from '../pool/index.mjs';
@@ -114,7 +115,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     const pick = (v, max = 80) => (typeof v === 'string' && v ? v.slice(0, max) : null);
     let job;
     if (sessionId) {
-      if (!ownsThread(ctx, sessionId)) return replyJson(res, 404, { error: '没有这个会话' });
+      if (!ownsThread(ctx, sessionId)) return replyJson(res, 404, { error: '会话不存在' });
       job = preloadThread(ctx, { session: sessionId });
     } else {
       const p = chatProjectOf(ctx, null, body.projectId);
@@ -145,7 +146,8 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     const ctx = codexCtx(req, res); if (!ctx) return;
     migrateLegacySessions(ctx);
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ sessions: codexHist.listConversations(ctx.codexHist) }));
+    // 工作组标记（12-15，核心 collab/list-tags.mjs）：协作空间里在组里的线程带 collab，侧栏第一帧就排出工作组块
+    res.end(JSON.stringify({ sessions: tagSessions(ctx, 'codex', codexHist.listConversations(ctx.codexHist)) }));
   });
 
   router.on('GET', '/api/codex/projects', (req, res) => {
@@ -243,7 +245,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     let body; try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
     const id = String(body.id || '');
     const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
-    if (!ownsThread(ctx, id)) { send(404, { ok: false, error: '找不到这条线程' }); return; }
+    if (!ownsThread(ctx, id)) { send(404, { ok: false, error: '线程不存在' }); return; }
     try { send(200, await quoteCodexThread(ctx, { id, title: body.title || '' })); }
     catch (e) { send(e?.status || 500, { ok: false, error: e?.message || '引用失败' }); }
   });

@@ -156,7 +156,7 @@ test("引用会话 前端：历史里的 refs 只收形状对的、最多 3 个�
   assert.deepEqual(one, { list: [{ id: "a", title: "A" }] });
   const self = withSessionRef(one.list, { id: "me", title: "自己" }, "me");
   assert.equal(self.list, one.list);
-  assert.equal(self.note, "不能引用对话自己");
+  assert.equal(self.note, "无法引用当前对话");
   const dup = withSessionRef(one.list, { id: "a", title: "A" }, "me");
   assert.equal(dup.list, one.list, "重复的不加");
   assert.equal(dup.note, undefined, "重复的不打扰");

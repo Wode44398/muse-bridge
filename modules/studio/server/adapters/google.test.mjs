@@ -484,3 +484,60 @@ test('音乐适配器：lyria-3.5 歌词进作品侧车、WAV 真的进了请求
   assert.equal(o2.assets[0].meta, undefined, 'lyria-002 没有歌词');
   assert.deepEqual(calls[0].body.parameters, { sample_count: 2 });
 });
+
+test('Lyria 4 卡：不收图、收一段音频；编辑方式只在「改这首」时出、起止秒数夹紧并按大小排', () => {
+  const c = googleCard('gemini', 'lyria-4');
+  assert.ok(c, 'gemini 方言认 lyria-4');
+  assert.equal(googleCard('vertex', 'lyria-4'), null, 'Vertex 没有 lyria-4');
+  assert.equal('images' in c.inputs, false);
+  assert.deepEqual([c.inputs.song, c.inputs.audio, c.inputs.clipMax], [{ max: 1 }, { max: 1 }, 1]);
+  assert.deepEqual(keys(c), ['edit', 'from', 'to', 'stemOp', 'stem', 'outputFormat']);
+  assert.deepEqual(spec(c, 'edit').when, { $edit: true });
+  assert.deepEqual(c.normalize({ edit: 'extend', outputFormat: 'wav' }, {}), { outputFormat: 'wav' }, '没在改歌：编辑方式不发');
+  assert.deepEqual(c.normalize({ edit: 'extend' }, { $edit: true }), { edit: 'extend' });
+  assert.deepEqual(c.normalize({ edit: 'inpaint', from: 55, to: 40.4 }, { $edit: true }), { edit: 'inpaint', from: 40, to: 55 });
+  assert.deepEqual(c.normalize({ edit: 'inpaint', from: 900 }, { $edit: true }), { edit: 'inpaint', from: 307 });
+  assert.deepEqual(c.normalize({ edit: 'extend', from: 3, to: 9 }, { $edit: true }), { edit: 'extend' }, '续写不带起止');
+  assert.deepEqual(c.normalize({ edit: 'stem', stemOp: 'bogus' }, { $edit: true }), { edit: 'stem', stemOp: 'remove', stem: 'vocals' });
+  assert.deepEqual(c.normalize({ edit: 'nope' }, { $edit: true }), {});
+});
+
+test('Lyria 4 编辑指令：中文描述用中文指令、英文用英文；没选方式原样', () => {
+  assert.equal(music.lyria4Prompt('加点鼓', {}), '加点鼓');
+  assert.equal(music.lyria4Prompt('换成电吉他独奏', { edit: 'inpaint', from: 40, to: 55 }), '把 0:40 到 0:55 这一段重写：换成电吉他独奏。0:40 之前和 0:55 之后保持完全不变。');
+  assert.equal(music.lyria4Prompt('a soaring guitar solo', { edit: 'inpaint', from: 40, to: 75 }), 'Between 0:40 and 1:15, rewrite this section: a soaring guitar solo. Keep everything before 0:40 and after 1:15 identical.');
+  assert.equal(music.lyria4Prompt('', { edit: 'extend' }), 'Extend the end of this song.');
+  assert.equal(music.lyria4Prompt('', { edit: 'stem', stemOp: 'remove', stem: 'vocals' }), 'Remove the vocals from this song and keep every other stem identical.');
+  assert.equal(music.lyria4Prompt('温柔一点', { edit: 'stem', stemOp: 'swap', stem: 'drums' }), '把鼓换掉：温柔一点。');
+  assert.match(music.lyria4Prompt('a jazz intro', { edit: 'prepend' }), /^Prepend a new intro before 0:00: a jazz intro\.$/);
+});
+
+test('Lyria 4 请求体：「改这首」带签名原样传回、太大只传签名、参考音频不带编辑指令；被拦下报原因不重发', async () => {
+  const req = music.buildLyria3Request({ model: 'lyria-4', prompt: '续写', song: { data: 'AUD', mimeType: 'audio/mpeg', signature: 'SIG' }, edit: { edit: 'extend' } });
+  assert.deepEqual(req.contents[0].parts[0], { inlineData: { data: 'AUD', mimeType: 'audio/mpeg' }, thoughtSignature: 'SIG' });
+  assert.equal(req.contents[0].parts[1].text, '在这首歌的结尾续写：续写。');
+  assert.equal(req.config.httpOptions.timeout, 330_000);
+  const sigOnly = music.buildLyria3Request({ model: 'lyria-4', prompt: 'x', song: { mimeType: 'audio/wav', signature: 'SIG' } });
+  assert.deepEqual(sigOnly.contents[0].parts[0], { thoughtSignature: 'SIG' }, '只有签名时不发空的 inlineData（上游 400 audio data is empty）');
+  const ref = music.buildLyria3Request({ model: 'lyria-4', prompt: 'jazz', audioRef: { data: 'AUD', mimeType: 'audio/wav' }, edit: { edit: 'extend' } });
+  assert.deepEqual(ref.contents[0].parts, [{ inlineData: { data: 'AUD', mimeType: 'audio/wav' } }, { text: 'jazz' }]);
+  assert.equal(music.lyriaAudioMime('audio/x-wav'), 'audio/wav');
+  assert.equal(music.lyriaAudioMime('', 'a.MP3'), 'audio/mpeg');
+  assert.equal(music.lyriaAudioMime('audio/flac', 'a.flac'), '');
+
+  const card = googleCard('gemini', 'lyria-4');
+  calls = [];
+  reply = () => ({ candidates: [{ content: { parts: [{ text: '# Song' }, { inlineData: { mimeType: 'audio/mpeg', data: Buffer.from('new').toString('base64') }, thoughtSignature: 'SIG2' }] } }] });
+  const out = await run('gemini', { kind: 'music', model: 'lyria-4', card, prompt: '去掉人声', params: card.normalize({ edit: 'stem', stem: 'vocals' }, { $edit: true }), inputs: [{ role: 'song', data: Buffer.from('old'), mime: 'audio/mpeg', name: 'a.mp3', signature: 'SIG1' }] });
+  assert.equal(out.assets[0].signature, 'SIG2');
+  assert.equal(out.assets[0].meta.lyrics, '# Song');
+  const body = calls.find((c) => /lyria-4:generateContent/.test(c.url)).body;
+  assert.equal(body.contents[0].parts[0].thoughtSignature, 'SIG1');
+  assert.equal(body.contents[0].parts[0].inlineData.data, Buffer.from('old').toString('base64'));
+  assert.equal(body.contents[0].parts[1].text, '去掉这首歌里的人声，其余分轨保持不变：去掉人声。');
+
+  calls = [];
+  reply = () => ({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } });
+  await assert.rejects(run('gemini', { kind: 'music', model: 'lyria-4', card, prompt: 'x', params: {}, inputs: [{ role: 'audio', data: Buffer.from('a'), mime: 'audio/wav', name: 'a.wav' }] }), /PROHIBITED_CONTENT.*纯器乐/);
+  assert.equal(calls.filter((c) => /generateContent/.test(c.url)).length, 1, 'lyria-4 被拦下不重发（每次都计费）');
+});

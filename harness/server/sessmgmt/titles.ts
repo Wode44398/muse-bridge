@@ -47,7 +47,7 @@ export async function renameSession(id: string, raw: unknown): Promise<{ ok: boo
   const title = cleanTitle(raw);
   if (!title) return { ok: false, error: "标题不能为空" };
   const ok = await writeTitle(id, title);
-  if (!ok) return { ok: false, error: "没有这个会话" };
+  if (!ok) return { ok: false, error: "未找到该会话" };
   patchFlags(id, { titleBy: "user" });
   return { ok: true, title };
 }

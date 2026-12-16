@@ -10,7 +10,7 @@ export function ciEventNotice(text: string): string {
   if (/条新的评审意见/.test(text)) what.push(t("新评审意见"));
   const list = what.join(isEn() ? ", " : "、");
   if (pr && list) return t("自动修复 · {pr}：{what}", { pr, what: list });
-  return t("收到拉取请求事件（自动修复）");
+  return t("自动修复 · 收到拉取请求事件");
 }
 
 export const stateLabel = (s: string): string =>
@@ -47,8 +47,8 @@ export function ghReason(r: string | undefined): string {
 
 // 自动修复暂停的原因（bridge pr-monitor 的 fix.paused）
 export function pausedLabel(p: string): string {
-  if (p === "streak") return t("连续自动修复了 5 次都没有人发话，已暂停");
-  if (p === "daily") return t("今天的自动修复次数用完了，已暂停");
+  if (p === "streak") return t("连续自动修复 5 次且期间无人发送消息，已暂停");
+  if (p === "daily") return t("今日自动修复次数已用尽，已暂停");
   return t("自动修复已暂停");
 }
 

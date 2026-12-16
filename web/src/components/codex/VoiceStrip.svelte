@@ -183,7 +183,7 @@
 </script>
 
 <div class="vx-strip" class:armed role="status" aria-label={t('正在录音')}>
-  {#if hint}<span class="vx-hint" aria-hidden="true"><svg viewBox="0 0 12 12" bind:this={hintIco}><path d="M7.4 2.6L4 6l3.4 3.4" /></svg><span class="hs"><span bind:this={hintA}>{hint}</span><span class="b" bind:this={hintB}>{t('松手取消')}</span></span></span>{/if}
+  {#if hint}<span class="vx-hint" aria-hidden="true"><svg viewBox="0 0 12 12" bind:this={hintIco}><path d="M7.4 2.6L4 6l3.4 3.4" /></svg><span class="hs"><span bind:this={hintA}>{hint}</span><span class="b" bind:this={hintB}>{t('松开取消')}</span></span></span>{/if}
   <canvas bind:this={cv}></canvas>
   <span class="vx-time roll" bind:this={timeEl} aria-hidden="true"></span>
 </div>

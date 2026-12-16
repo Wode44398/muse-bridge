@@ -39,7 +39,7 @@ export async function newQuickChat() {
     await newChatInProject(p);
   } catch (e: any) {
     // 老后端没有 /api/quick/new → 说人话
-    toast(e?.status === 404 ? t("快照对话需要重启 harness 服务后可用") : t("新建快照失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(e?.status === 404 ? t("需重启 dimensio 服务后才能使用临时对话") : t("新建快照失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
   }
 }
 
@@ -55,16 +55,16 @@ export async function saveQuickAsProject(): Promise<ProjectMeta | null> {
   try {
     const r = await api.saveQuickChat(cur.path, t("快照会话"));
     const p = r?.project as ProjectMeta | undefined;
-    if (!p?.path) throw new Error(t("服务器未返回存好的工作空间"));
+    if (!p?.path) throw new Error(t("服务器未返回已保存的工作空间"));
     const key = pathKey(p.path);
     const rest = app.projects.filter((x) => !x.quick && pathKey(x.path) !== key);
     app.projects = [p, ...rest, ...(r.quick?.path ? [r.quick as ProjectMeta] : [])];
     void refreshSessions();
     if (canReorderProjects()) void refreshProjects();
-    toast(t("已存为工作空间「{name}」", { name: p.name }));
+    toast(t("已保存为工作空间「{name}」", { name: p.name }));
     return p;
   } catch (e: any) {
-    toast(t("存为工作空间失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("保存为工作空间失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     void refreshProjects();
     return null;
   }
@@ -90,7 +90,7 @@ export async function renameProject(project: ProjectMeta, name: string): Promise
     return true;
   } catch (e: any) {
     app.projects = prev;
-    toast(t("改名失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("重命名失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     return false;
   }
 }
@@ -170,7 +170,7 @@ export async function reorderProjects(zonePaths: string[]): Promise<void> {
     // 本区里有只在侧栏里补出来的隐式项目（列表里还没有它）：服务端这次顺手登记了，拉一次权威次序
     if (moved.length < zonePaths.length) void refreshProjects();
   } catch (e: any) {
-    toast(t("排序没存上：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("保存排序失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     void refreshProjects();
   }
 }
@@ -214,7 +214,7 @@ export async function setProjectFlags(
     // 老后端没有 /api/projects/flags → 报「重启服务」而不是光秃秃的 HTTP 404
     toast(
       e?.status === 404
-        ? t("置顶/隐藏需要重启 harness 服务后可用")
+        ? t("需重启 dimensio 服务后才能置顶或隐藏项目")
         : t("操作失败：{reason}", { reason: tr(String(e?.message ?? e)) }),
     );
     return null;

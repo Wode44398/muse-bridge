@@ -12,7 +12,7 @@ export class AccountError extends Error {
 
 async function doRefresh(sid, lid) {
   const cred = getCred(sid, lid);
-  if (!cred) throw new AccountError('这个账号的登录凭据不见了，请重新登录', 'missing');
+  if (!cred) throw new AccountError('此账号的登录凭据缺失，请重新登录', 'missing');
   try {
     const patch = await refreshCred(cred);
     patchCred(sid, lid, patch);
@@ -33,9 +33,9 @@ async function doRefresh(sid, lid) {
  */
 export async function accessTokenFor(sid, lid, { force = false, now = Date.now() } = {}) {
   const cred = getCred(sid, lid);
-  if (!cred) throw new AccountError('这个账号的登录凭据不见了，请重新登录', 'missing');
+  if (!cred) throw new AccountError('此账号的登录凭据缺失，请重新登录', 'missing');
   if (cred.needsLogin || !cred.refreshToken) throw new AccountError(cred.needsLoginWhy || '登录已失效，请重新登录', 'relogin');
-  if (cred.planOk === false) throw new AccountError('这个账号没有授权使用 ChatGPT 套餐额度，请重新登录并同意', 'no_plan');
+  if (cred.planOk === false) throw new AccountError('此账号未授权使用 ChatGPT 套餐额度，请重新登录并授权', 'no_plan');
   const left = (cred.expiresAt || 0) - now;
   // 官方给了「最早什么时候能刷」就别抢在它前面刷（令牌还没过期的话）
   const tooEarly = cred.earliestRefreshAt && now < cred.earliestRefreshAt && left > 0;

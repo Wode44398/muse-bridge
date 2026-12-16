@@ -103,7 +103,7 @@ export function accountFrozen(id) { return isFrozen(byId(id)); }
 export function accountLogin(id) { const a = accounts.find((x) => x.id === id); return a && a.login && typeof a.login === 'object' ? { ...a.login } : null; }
 export function setAccountLogin(id, login) {
   const a = accounts.find((x) => x.id === id);
-  if (!a) return { error: '无此账号' };
+  if (!a) return { error: '未找到该账号' };
   if (login && typeof login === 'object') a.login = { ...login }; else delete a.login;
   persist();
   return { ok: true };
@@ -119,7 +119,7 @@ export function accountManualPlan(id) { const a = accounts.find((x) => x.id === 
 export function accountIdForToken(tok) { const a = tok ? accounts.find((x) => x.token === tok) : null; return a ? a.id : ''; }
 
 export function setActive(id) {
-  if (!accounts.some((a) => a.id === id)) return { error: '无此账号' };
+  if (!accounts.some((a) => a.id === id)) return { error: '未找到该账号' };
   if (isFrozen(byId(id))) return { error: FREEZE_ERR.frozenActive };
   activeId = id; persist();
   return { ok: true, active: activeId };
@@ -129,7 +129,7 @@ export function setActive(id) {
 // 不许把最后一个没冻结的号也冻上：激活号得有地方落。
 export function setFreeze(id, { frozen, forMs = 0 } = {}) {
   const a = byId(id);
-  if (!a) return { error: '无此账号' };
+  if (!a) return { error: '未找到该账号' };
   if (!frozen) {
     delete a.freeze;
     persist();
@@ -146,7 +146,7 @@ export function setFreeze(id, { frozen, forMs = 0 } = {}) {
 
 export function addAccount({ label, token, plan } = {}) {
   const t = String(token || '').trim();
-  if (!t) return { error: 'token 不能为空（在该账号下跑 claude setup-token 获取）' };
+  if (!t) return { error: 'token 不能为空。请在该账号下运行 claude setup-token 获取。' };
   const l = String(label || '').trim() || ('账号 ' + (accounts.length + 1));
   const id = newId();
   accounts.push({ id, label: l, token: t, ...(normPlan(plan) ? { plan: normPlan(plan) } : {}) });
@@ -164,7 +164,7 @@ export function addAccount({ label, token, plan } = {}) {
 
 export function updateAccount(id, { label, token, plan } = {}) {
   const a = accounts.find((x) => x.id === id);
-  if (!a) return { error: '无此账号' };
+  if (!a) return { error: '未找到该账号' };
   if (typeof label === 'string' && label.trim()) a.label = label.trim();
   if (typeof token === 'string' && token.trim() && token.trim() !== a.token) { a.token = token.trim(); delete a.login; delete a.tokenFrom; }
   // plan 传了才动（老前端不带这个字段，别把手动标的套餐冲掉）；'' / 'auto' = 改回自动识别。
@@ -176,7 +176,7 @@ export function updateAccount(id, { label, token, plan } = {}) {
 // 列表顺序 = 智能路由「回到首选号」的优先级（account-router.mjs）。delta：-1 上移、1 下移。
 export function moveAccount(id, delta) {
   const i = accounts.findIndex((a) => a.id === id);
-  if (i < 0) return { error: '无此账号' };
+  if (i < 0) return { error: '未找到该账号' };
   const j = i + (delta < 0 ? -1 : 1);
   if (!delta || j < 0 || j >= accounts.length) return { ok: true };
   [accounts[i], accounts[j]] = [accounts[j], accounts[i]];
@@ -186,7 +186,7 @@ export function moveAccount(id, delta) {
 
 export function deleteAccount(id) {
   const i = accounts.findIndex((a) => a.id === id);
-  if (i < 0) return { error: '无此账号' };
+  if (i < 0) return { error: '未找到该账号' };
   if (accounts.length <= 1) return { error: '至少保留一个账号' };
   if (!accounts.some((a, j) => j !== i && !isFrozen(a))) return { error: FREEZE_ERR.deleteLeavesFrozen };
   const wasActive = activeId === id;

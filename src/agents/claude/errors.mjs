@@ -14,10 +14,10 @@ export function customErrorCard({ provider, lent }, result, apiStatus) {
     try { const j = JSON.parse(raw.slice(i)); msg = (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message || ''; } catch {}
   }
   msg = String(msg || raw.replace(/^API Error:\s*/i, '') || (apiStatus ? 'HTTP ' + apiStatus : '没有返回内容')).slice(0, 600);
-  const title = apiStatus === 429 ? `模型服务「${provider.name}」限流了` : `模型服务「${provider.name}」出错了`;
+  const title = apiStatus === 429 ? `模型服务「${provider.name}」触发限流` : `模型服务「${provider.name}」异常`;
   // 管理员共享的服务：成员改不了，代理已经给了「请联系管理员」，不再指他去设置里测试
-  if (lent) return { title, hint: msg + (/联系管理员/.test(msg) ? '' : '（这是管理员共享的服务，请联系管理员）') };
-  return { title, hint: msg + (/设置 › Claude/.test(msg) ? '' : '（设置 › Claude › 模型服务里可以测试连接）') };
+  if (lent) return { title, hint: msg + (/联系管理员/.test(msg) ? '' : '（此服务由管理员共享，请联系管理员）') };
+  return { title, hint: msg + (/设置 › (?:模型中心|Claude)/.test(msg) ? '' : '（可在「设置 › 模型中心」中测试连接）') };
 }
 
 // True if an error message is the SDK/API "thinking blocks cannot be modified" 400
@@ -35,7 +35,7 @@ export function emitThinkingError(run) {
   const { sessionId, ctx } = run.plan;
   const sid = sessionId || run.gen.sessionId;   // 停放后接着用的新会话：开跑时还没有 sessionId
   if (sid) { const sp = sessionPaths(sid, ctx.cwd, ctx.configDir); if (sp) { try { sanitizeSessionThinking(sp.file); } catch {} } }
-  run.send({ type: 'error', kind: 'thinking', title: '思考块遇到 SDK 已知问题，已自动清理', hint: '再发一次；若仍旧，调低思考强度或换 4.7/Sonnet', resetsAt: 0, message: '这一轮的思考块遇到 SDK 已知问题（高思考强度 + 多工具并行时偶发，思考块被写坏）——已自动清理本会话。请再发一次刚才的消息；若仍报错，把思考强度调低一档（如 Max→High）或换 Opus 4.7 / Sonnet。' });
+  run.send({ type: 'error', kind: 'thinking', title: '思考块因 SDK 已知问题损坏，已自动清理', hint: '请重新发送。如仍失败，请调低思考强度或切换到 Opus 4.7 / Sonnet。', resetsAt: 0, message: '本轮思考块因 SDK 已知问题损坏，已自动清理本会话。请重新发送上一条消息。如仍报错，请将思考强度调低一档（例如由 Max 调至 High），或切换到 Opus 4.7 / Sonnet。' });
 }
 
 // 主循环抛出来的异常怎么报：自己制造的收尾不报，被 abort 的报「已中断」，其余按错误分类出卡。

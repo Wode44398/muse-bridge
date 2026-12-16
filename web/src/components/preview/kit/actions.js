@@ -119,20 +119,20 @@ export function commonMenu(item, ctx, exclude = []) {
   if (lrel) {
     const bitmap = item.kind === 'image' && item.ext !== 'svg';
     if (!no.has('saveGallery') && (bitmap || item.kind === 'video') && hasSaveToGallery()) {
-      g1.push({ id: 'saveGallery', label: t('存到相册'), icon: 'saveGallery', onSelect: async () => {
-        const wait = ctx.toast(t('正在存到相册…'), { ms: 0 });
+      g1.push({ id: 'saveGallery', label: t('保存到相册'), icon: 'saveGallery', onSelect: async () => {
+        const wait = ctx.toast(t('正在保存到相册…'), { ms: 0 });
         const r = await localSaveToGallery(lrel);
         wait?.close?.();
         // 原生回的是相对路径（Pictures/Bridge）；相册 App 里按文件夹名列相册，提示只报最后一段，免得窄提示条折行
         const album = String(r.album || '').split('/').filter(Boolean).pop();
-        ctx.toast(r.ok ? (album ? t('已存到相册「{album}」', { album }) : t('已存到相册')) : r.error, { kind: r.ok ? 'ok' : 'err' });
+        ctx.toast(r.ok ? (album ? t('已保存到相册「{album}」', { album }) : t('已保存到相册')) : r.error, { kind: r.ok ? 'ok' : 'err' });
       } });
     }
     if (!no.has('wallpaper') && bitmap && item.ext !== 'gif' && hasSetWallpaper()) {
       g1.push({ id: 'wallpaper', label: t('设为壁纸…'), icon: 'wallpaper', onSelect: () => { if (!localSetWallpaper(lrel)) ctx.toast(t('设置壁纸失败'), { kind: 'err' }); } });
     }
     if (!no.has('reveal') && hasReveal()) {
-      g1.push({ id: 'reveal', label: t('在文件管理器中显示'), icon: 'folder', onSelect: () => { if (!localReveal(lrel)) ctx.toast(t('打不开文件管理器'), { kind: 'err' }); } });
+      g1.push({ id: 'reveal', label: t('在文件管理器中显示'), icon: 'folder', onSelect: () => { if (!localReveal(lrel)) ctx.toast(t('无法打开文件管理器'), { kind: 'err' }); } });
     }
   }
 

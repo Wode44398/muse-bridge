@@ -56,12 +56,12 @@
       </button>
     {/if}
     <button class="r" type="button" onclick={P.editName}>
-      <span class="r-main"><span class="r-tx">{t('名字')}</span><span class="r-d">{name}</span>{@render chev()}</span>
+      <span class="r-main"><span class="r-tx">{t('名称')}</span><span class="r-d">{name}</span>{@render chev()}</span>
     </button>
     {#if me.kind === 'user'}
       <div class="r"><span class="r-main"><span class="r-tx">{t('登录名')}</span><span class="r-d sel">{me.user}</span></span></div>
       <button class="r" type="button" onclick={() => { acc.pwDone = false; acc.pw = { old: '', next: '', again: '', busy: false, err: '' }; }}>
-        <span class="r-main"><span class="r-tx">{t('修改密码')}{#if acc.pwDone}<span class="r-sub">{t('已修改，其他设备需用新密码重新登录')}</span>{/if}</span>{@render chev()}</span>
+        <span class="r-main"><span class="r-tx">{t('修改密码')}{#if acc.pwDone}<span class="r-sub">{t('已修改，其他设备需使用新密码重新登录')}</span>{/if}</span>{@render chev()}</span>
       </button>
     {/if}
   </div>
@@ -74,12 +74,12 @@
         <button class="rc-pick" type="button" onclick={() => acc.doSwitch(a)} disabled={a.current || !!acc.switching}>
           <Avatar name={a.name || a.user} src={a.avatar} size={32} {dark} />
           <span class="r-main"><span class="r-tx">{a.name || a.user}<span class="r-sub">{a.name && a.name !== a.user ? a.user + ' · ' : ''}{role(a)}</span></span>
-            {#if acc.switching === a.key}<span class="r-d">{t('切换中…')}</span>{/if}</span>
+            {#if acc.switching === a.key}<span class="r-d">{t('正在切换…')}</span>{/if}</span>
         </button>
         {#if a.current}
           <span class="rc-x" aria-label={t('当前账号')}>{@render check()}</span>
         {:else}
-          <button class="rc-x" type="button" onclick={() => acc.dropAcct(a)} disabled={!!acc.switching} aria-label={t('从这台设备移除 {name}', { name: a.name || a.user })}><Sym name="xmark" weight={500} size={13} /></button>
+          <button class="rc-x" type="button" onclick={() => acc.dropAcct(a)} disabled={!!acc.switching} aria-label={t('从此设备移除 {name}', { name: a.name || a.user })}><Sym name="xmark" weight={500} size={13} /></button>
         {/if}
       </div>
     {/each}
@@ -97,12 +97,12 @@
           <button class="rc-pick" type="button" onclick={() => P.goServer(s.id)} disabled={s === srv}>
             <span class="stile" aria-hidden="true">{serverInitial(s.name)}{#if s.color}<i style:background={s.color}></i>{/if}</span>
             <span class="r-main"><span class="r-tx">{s.name}<span class="r-sub">{s.host}</span></span>
-              {#if P.dropAsk === s.id}<span class="r-d err">{t('再点一次移除')}</span>{/if}</span>
+              {#if P.dropAsk === s.id}<span class="r-d err">{t('再次点击移除')}</span>{/if}</span>
           </button>
           {#if s === srv}
             <span class="rc-x" aria-label={t('当前服务器')}>{@render check()}</span>
           {:else}
-            <button class="rc-x" class:arm={P.dropAsk === s.id} type="button" onclick={() => P.dropServer(s.id)} aria-label={t('从这台设备移除 {name}', { name: s.name })}><Sym name="xmark" weight={500} size={13} /></button>
+            <button class="rc-x" class:arm={P.dropAsk === s.id} type="button" onclick={() => P.dropServer(s.id)} aria-label={t('从此设备移除 {name}', { name: s.name })}><Sym name="xmark" weight={500} size={13} /></button>
           {/if}
         </div>
       {/each}
@@ -122,7 +122,7 @@
     </div>
     <p class="gfoot">{accessDisclosure()}</p>
     {#if acc.aa.log?.length}
-      {@render ghead(t('管理员的访问记录'))}
+      {@render ghead(t('管理员访问记录'))}
       <div class="ig">
         {#each acc.aa.log.slice(0, 10) as e, i (e.at + e.action + i)}
           <div class="r"><span class="r-main"><span class="r-tx">{logLine(e)}<span class="r-sub">{new Date(e.at).toLocaleString()}</span></span></span></div>

@@ -125,7 +125,7 @@
         {:else}<span class="po-tw po-sp" aria-hidden="true"></span>{/if}
         <button type="button" class="po-t" class:b={it.bold} class:i={it.italic} tabindex={it.id === lit || (lit < 0 && it === visible[0]) ? 0 : -1}
           title={it.title} onclick={() => go(it)}>
-          <span class="po-tx">{it.title || t('（无标题）')}</span>
+          <span class="po-tx">{it.title || t('无标题')}</span>
           {#if it.page}<span class="po-pg">{it.page}</span>{/if}
         </button>
       </div>
@@ -147,7 +147,7 @@
           {#if showTree}
             {@render outlineTree(44)}
           {:else if outlineOnly}
-            <p class="ps-empty">{t('没有标题')}</p>
+            <p class="ps-empty">{t('暂无标题')}</p>
           {:else}
             <ThumbStrip layout="grid" {count} {current} onpick={pick} {aspect} {night} {thumb}
               src={(n) => thumbs?.urls.get(n) || ''} want={(n) => thumbs?.want(n)} unwant={(n) => thumbs?.unwant(n)} />
@@ -171,7 +171,7 @@
         {#if showTree}
           <div class="ps-scroll">{@render outlineTree(30)}</div>
         {:else if outlineOnly}
-          <p class="ps-empty">{t('没有标题')}</p>
+          <p class="ps-empty">{t('暂无标题')}</p>
         {:else}
           <ThumbStrip layout="column" size={thumbSize} {count} {current} onpick={pick} {aspect} {night} {thumb}
             src={(n) => thumbs?.urls.get(n) || ''} want={(n) => thumbs?.want(n)} unwant={(n) => thumbs?.unwant(n)} />

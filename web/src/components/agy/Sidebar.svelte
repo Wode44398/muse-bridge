@@ -9,7 +9,7 @@
   // 全 agent 协作（第二批）：文件夹是协作空间时，文件夹行右侧出「和谁共用」（SpaceBadge，收起时带计数），工作组在侧栏里成块
   //（SideGroups）——一页问一次数据层怎么摆（planPage），每个文件夹先套摆法、再截前 8 条（块算一行）。内置协作空间的文件夹上
   // 不画旧插件的外观（内置优先）；不是协作空间的文件夹与原来逐字相同。
-  import { onMount, untrack } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { closePage } from '../../lib/pageMorph.js';
   import { openSettings } from '../../lib/settingsNav.svelte.js';
   import { rootScreen } from '../../lib/state.svelte.js';
@@ -32,10 +32,11 @@
   import { spaceSwitch } from '../../lib/collab/spaceSwitch.svelte.js';   // 文件夹菜单里的「设为 / 取消协作空间」（判断四个分页共用）
   import { collabFolders, collabPlansByKey, peekArranged, blockSessionMenu } from '../../lib/agy/session-groups.js';
   import { setAgyFavorite, purgeAgySession } from '../../lib/agy/session-manage.js';
-  import { usePages, planPage, arrangeRows, groupOf } from '../../lib/collab/pages.svelte.js';
+  import { usePages, planPage, arrangeRows, groupOf, seedSource } from '../../lib/collab/pages.svelte.js';
   import SideGroups from '../collab/inpage/SideGroups.svelte';
   import SpaceBadge from '../collab/inpage/SpaceBadge.svelte';
   import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 文件夹名 / 搜索结果标题放不下：右缘渐隐，不出省略号
+  import { createReorderScroll } from '../../lib/sideReorderScroll.js';   // 拖项目块时保住列表滚动位置
   import { askRename } from '../../lib/renamePrompt.js';
   import { agyIsDark } from '../../lib/agy/theme-toggle.js';
   import { agyApi } from '../../lib/agy/api.js';
@@ -331,6 +332,9 @@
   const projDragging = $derived((agySideDrag.kind === 'project' || (!!touchProjPath && drag.moved)) && !hasQuery);
   const showMoreList = $derived(moreProjectsOpen || currentInMore || projDragging);
   const allRealProjects = $derived([...grouped.primaryProjects, ...grouped.moreProjects]);
+  // 拖项目块时组内会话全收起、列表变短：按被拖的那一块保住滚动位置，手抖松手不改顺序（lib/sideReorderScroll.js）
+  const keepScroll = createReorderScroll(() => allRealProjects.map((g) => g.path).join('|'));
+  $effect.pre(() => keepScroll.sync(projDragging));
   const visibleRealCount = $derived(grouped.primaryProjects.length + (showMoreList ? grouped.moreProjects.length : 0));
 
   function insIndexAt(listEl, y) {
@@ -358,6 +362,7 @@
       ev.dataTransfer.effectAllowed = 'copyMove';
     } catch {}
     makeAgyDragGhost(ev, pgrp.name, 'project');
+    keepScroll.begin(ev.currentTarget, ev);
     beginAgyMouseDrag(rec);
   }
 
@@ -384,6 +389,7 @@
     ev.preventDefault();
     const at = insIndexAt(ev.currentTarget, ev.clientY);
     insAt = -1;
+    if (keepScroll.tremble(ev)) return;   // 手一抖拖起来又原地松手：不改顺序
     applyProjReorder(rec.path, at);
   }
 
@@ -402,7 +408,7 @@
           onStay: (pt) => openGroupMenu({ x: pt.clientX, y: pt.clientY, el: f.el, via: 'hold', pointerId: f.pointerId }, pgrp),
         },
       );
-      if (ok) touchProjPath = pgrp.path;
+      if (ok) { keepScroll.begin(f.el); touchProjPath = pgrp.path; }
     });
   }
   const onProjPointerMove = (ev) => projHold.track(ev);
@@ -417,7 +423,7 @@
   const listAt = (x, y) => { try { return document.elementFromPoint(x, y)?.closest('.sb-projs') || null; } catch { return null; } };
   const projListZone = {
     key: 'agy-proj-order',
-    label: t('放在这里'),
+    label: t('拖放到此处'),
     effect: 'move',
     accept: (pl) => isAgyProjRef(pl) && !hasQuery,
     drop: (pl, pt) => applyProjReorder(pl.path, insIndexAt(listAt(pt.x, pt.y), pt.y)),
@@ -462,7 +468,11 @@
   // 页内视图要有人在用才派生（数据层 usePages）；一页问一次摆法，交【全部】文件夹、每个文件夹的【全部】会话（约定 ①）。
   // 搜索时只留文件夹行的标识、不摆块（结果是逐条的会话）。功能没开、不是协作空间的文件夹，摆法是空的——行与原来逐字相同。
   onMount(() => usePages());
-  const collabPlans = $derived(collabPlansByKey(grouped.byProject, planPage('agy', collabFolders(grouped.byProject)), { blocks: !hasQuery }));
+  // 会话列表自带的组信息（服务端给在组里的会话挂 collab）登记给数据层：组表没到 / 取失败时照它排块，第一帧就是块。
+  // 在组件脚本里直接登记（不等 onMount：那要等第一帧画完），卸载时注销
+  const offSeed = seedSource('agy', () => agy.sessions, (s) => s && s.sessionId);
+  onDestroy(offSeed);
+  const collabPlans = $derived(collabPlansByKey(grouped.byProject, planPage('agy', collabFolders(grouped.byProject), { current: agy.sessionId || '' }), { blocks: !hasQuery }));
   const planFor = (pgrp) => collabPlans.get(pgrp.key) || null;
   // 本页有没有文件夹落在协作空间里：没有就不去问「这条会话在哪个组」——问了要读页内视图，侧栏会随每次总线事件整棵重算
   const collabAny = $derived([...collabPlans.values()].some((p) => p && p.space));
@@ -621,8 +631,8 @@
         type="button"
         class="sb-icon-btn sb-seat"
         onclick={() => { agy.drawerOpen = false; closePage('agy'); }}
-        title={t('回到 bridge 主页')}
-        aria-label={t('回到 bridge 主页')}
+        title={t('返回 Bridge 主页')}
+        aria-label={t('返回 Bridge 主页')}
       >
         <AgyBridgeMark />
       </button>
@@ -720,7 +730,7 @@
         <i style="width:62%"></i><i style="width:80%"></i><i style="width:54%"></i><i style="width:72%"></i>
       </div>
     {:else if grouped.total === 0}
-      <div class="sb-empty" class:compact={showContent}>{query ? t('没有匹配的对话') : t('还没有对话')}</div>
+      <div class="sb-empty" class:compact={showContent}>{query ? t('没有匹配的对话') : t('暂无对话')}</div>
     {:else}
       <!-- 对话区：不属于任何项目 / 文件夹的会话（官方客户端的「会话」区），平铺、最近的在上；在文件夹组之外单算 -->
       {#if grouped.standalone.length > 0 && !projDragging}
@@ -739,8 +749,8 @@
               type="button"
               class="sb-group-add"
               onclick={startNewChatStandalone}
-              title={t('新建对话（不进文件夹）')}
-              aria-label={t('新建对话（不进文件夹）')}
+              title={t('新建对话（无文件夹）')}
+              aria-label={t('新建对话（无文件夹）')}
             >
               <span class="msr">add</span>
             </button>
@@ -843,7 +853,7 @@
                 class:jumps={!!dOpen}
                 role={dOpen ? 'button' : undefined}
                 tabindex={dOpen ? 0 : undefined}
-                aria-label={dOpen ? t('到 Claude Code 的这个项目') : undefined}
+                aria-label={dOpen ? t('前往 Claude Code 中的此项目') : undefined}
                 onclick={(e) => { if (!dOpen) return; e.stopPropagation(); closeCard(); openDuo(pgrp.path); }}
                 onkeydown={(e) => { if (dOpen && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDuo(pgrp.path); } }}
                 onpointerenter={(e) => { if (e.pointerType === 'mouse') cardHoverIn(e.currentTarget, pgrp.path); }}
@@ -927,7 +937,7 @@
                 aria-expanded={showMoreList}
               >
                 <span class="msr gchev" class:closed={!showMoreList}>expand_more</span>
-                <span class="gname">{t('其它文件夹')}</span>
+                <span class="gname">{t('其他文件夹')}</span>
                 <span class="ghint">{grouped.moreProjects.length}</span>
               </button>
             {/if}
@@ -977,7 +987,7 @@
           </button>
         {:else}
           {#if !contentLoading && !contentIndexing}
-            <div class="sb-hit-empty">{t('对话内容里没有找到')}</div>
+            <div class="sb-hit-empty">{t('对话内容中无匹配结果')}</div>
           {/if}
         {/each}
       </section>

@@ -60,7 +60,7 @@ function trustedIp(req) {
 
 async function jsonBody(req, res, max = 64 * 1024) {
   try { return JSON.parse((await readBody(req, max)) || '{}'); }
-  catch (e) { json(res, e?.message === 'body too large' ? 413 : 400, { error: e?.message === 'body too large' ? '请求体过大' : '请求体不是合法 JSON' }); return null; }
+  catch (e) { json(res, e?.message === 'body too large' ? 413 : 400, { error: e?.message === 'body too large' ? '请求体过大' : '请求体不是有效的 JSON' }); return null; }
 }
 
 // 设备状态变化推给主人的所有在线页面（设备芯片、设置页、控制台）。
@@ -108,7 +108,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     if (st.state !== 'ok') {
       auditUnauth('unauthorized', req);
       json(res, 401, st.state === 'revoked'
-        ? { error: '这台设备已被吊销', reason: 'revoked' }
+        ? { error: '此设备已被吊销', reason: 'revoked' }
         : { error: '设备未登记或令牌已失效', reason: 'unknown' });
       return null;
     }
@@ -117,7 +117,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     if (login !== 'ok') {
       auditUnauth('unauthorized', req);
       json(res, 401, login === 'account'
-        ? { error: '这台设备所属的账号已停用或删除', reason: 'account' }
+        ? { error: '此设备所属的账号已停用或已删除', reason: 'account' }
         : { error: '登记这台设备的登录已退出或过期，重新登录后会自动重新登记', reason: 'signed-out' });
       return null;
     }
@@ -157,7 +157,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
   const handleClientVersion = async (req, res, d, url, { legacy = false } = {}) => {
     const hosting = onServerMachine(d, req);
     const { release, feed } = await clientReleaseForAsync({ hosting });
-    if (!release) return json(res, 404, { error: '这台 bridge 还没有可发的桌面客户端', ...(feed ? { feed } : {}) });
+    if (!release) return json(res, 404, { error: '此服务器暂无可分发的桌面客户端', ...(feed ? { feed } : {}) });
     const current = String(url.searchParams.get('current') || '').slice(0, 40);
     if (/^[\w.+-]+$/.test(current)) updateDeviceMeta(d.id, { client: { version: current, reportedAt: new Date().toISOString() } });
     deviceAudit({ ev: 'client_update_check', device: d.id, version: release.version, ...(current ? { current } : {}) });
@@ -188,7 +188,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     const d = deviceAuth(req, res, bearer(req));
     if (!d) return;
     const release = releaseOf(req, d);
-    if (!release) return json(res, 404, { error: '这台 bridge 还没有可发的桌面客户端' });
+    if (!release) return json(res, 404, { error: '此服务器暂无可分发的桌面客户端' });
     deviceAudit({ ev: 'client_update_download', device: d.id, version: release.version });
     streamClientFile(req, res, release);
   });
@@ -209,13 +209,13 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     if (sub === '/client/version' && req.method === 'GET') { await handleClientVersion(req, res, d, url, { legacy: true }); return false; }
     if (sub === '/client/download' && req.method === 'GET') {
       const release = releaseOf(req, d);
-      if (!release) json(res, 404, { error: '这台 bridge 还没有可发的桌面客户端' });
+      if (!release) json(res, 404, { error: '此服务器暂无可分发的桌面客户端' });
       else streamClientFile(req, res, release);
       return false;
     }
     if (sub === '/client/module' && req.method === 'GET') {
       const mod = clientModuleFile(url.searchParams.get('id'));
-      if (!mod) json(res, 404, { error: '没有这个功能扩展的离线包' });
+      if (!mod) json(res, 404, { error: '未找到该功能扩展的离线包' });
       else streamClientFile(req, res, mod);
       return false;
     }
@@ -289,7 +289,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     if (link && link !== 'none') {
       const mine = ownDevices(who.ctx);
       const hit = mine.find((d) => d.id === link) || mine.find((d) => d.name === link) || mine.find((d) => d.name.toLowerCase() === link.toLowerCase());
-      if (!hit) return json(res, 200, { ok: false, error: `找不到设备「${link}」` });
+      if (!hit) return json(res, 200, { ok: false, error: `未找到设备「${link}」` });
       link = hit.id;
     }
     setAgentDeviceLink(who.ctx, by, session, link);
@@ -358,7 +358,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     const body = await jsonBody(req, res);
     if (!body) return;
     const d = deviceById(String(body.id || ''));
-    if (!d) return json(res, 404, { error: '无此设备' });
+    if (!d) return json(res, 404, { error: '未找到该设备' });
     const act = String(body.action || '');
     let out;
     if (act === 'revoke') { out = revokeDevice(d.id); abortDevice(d.id, '设备已被吊销'); killDeviceTerm(d.id).catch(() => {}); }
@@ -380,7 +380,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
   const accountCtx = (req, res) => {
     const ctx = requireCtx(identify, req, res);
     if (!ctx) return null;
-    if (ctx.kind !== 'admin' && ctx.kind !== 'user') { json(res, 403, { error: '这个身份不能管理设备' }); return null; }
+    if (ctx.kind !== 'admin' && ctx.kind !== 'user') { json(res, 403, { error: '当前身份无权管理设备' }); return null; }
     return ctx;
   };
 
@@ -459,7 +459,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     const body = await jsonBody(req, res);
     if (!body) return;
     const d = owned(ctx, body.id);
-    if (!d) return json(res, 404, { error: '无此设备' });
+    if (!d) return json(res, 404, { error: '未找到该设备' });
     const act = String(body.action || '');
     let out;
     if (act === 'rename') out = renameDevice(d.id, body.name);
@@ -516,7 +516,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     const sid = String(body.sessionId || '');
     if (!/^[0-9a-f-]{8,64}$/i.test(sid)) return json(res, 400, { error: '缺 sessionId' });
     const link = String(body.link || '');
-    if (link && link !== 'none' && !owned(ctx, link)) return json(res, 404, { error: '无此设备' });
+    if (link && link !== 'none' && !owned(ctx, link)) return json(res, 404, { error: '未找到该设备' });
     // agent：别的分页（Antigravity）的会话——它们的会话不在 Claude 那张偏好表里，另记一份（agent-device-links.mjs）
     const agent = linkAgent(body.agent);
     if (agent) {
@@ -539,7 +539,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     const ctx = accountCtx(req, res);
     if (!ctx) return;
     const d = owned(ctx, url.searchParams.get('id'));
-    if (!d) return json(res, 404, { error: '无此设备' });
+    if (!d) return json(res, 404, { error: '未找到该设备' });
     json(res, 200, { device: publicDevice(d), runtime: deviceRuntime(d.id) });
   });
 
@@ -553,11 +553,11 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     const ctx = accountCtx(req, res);
     if (!ctx) return;
     const d = mine(ctx, url.searchParams.get('id'));
-    if (!d) return json(res, 404, { error: '无此设备' });
+    if (!d) return json(res, 404, { error: '未找到该设备' });
     const online = isDeviceOnline(d.id);
     if (!online && !deviceTerm(d.id)) return json(res, 409, { error: `「${d.name}」当前离线（桌面客户端没开，或档位是「关闭」）` });
     const caps = (deviceRuntime(d.id).info || {}).caps || [];
-    if (online && !caps.includes('pty')) return json(res, 409, { error: `「${d.name}」上的客户端还不支持终端——更新客户端后再试` });
+    if (online && !caps.includes('pty')) return json(res, 409, { error: `「${d.name}」上的客户端不支持终端，请更新客户端后重试` });
     const t = ensureDeviceTerm(ctx, d.id, { cols: url.searchParams.get('cols'), rows: url.searchParams.get('rows'), os: (deviceRuntime(d.id).info || {}).os || '' });
     writeSseHeaders(res);
     sseWrite(res, { type: 'hello', cols: t.cols, rows: t.rows, exited: false, state: t.state, device: { id: d.id, name: d.name }, ...(t.pty ? { pty: t.pty } : {}) });
@@ -572,7 +572,7 @@ export function registerDeviceRoutes(router, { identify, adminCredential = null,
     const body = await jsonBody(req, res, 256 * 1024);
     if (!body) return;
     const d = mine(ctx, body.id);
-    if (!d) return json(res, 404, { error: '无此设备' });
+    if (!d) return json(res, 404, { error: '未找到该设备' });
     json(res, 200, { ok: await fn(d.id, body) });
   };
   router.on('POST', '/api/devices/term/input', termCall((id, b) => writeDeviceTerm(id, String(b.d ?? ''))));

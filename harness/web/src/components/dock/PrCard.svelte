@@ -10,7 +10,7 @@
   import type { PrCheck, PrRow } from "../../lib/api.ts";
   import { haptic } from "../../lib/touch.ts";
   import { collapse } from "../../lib/motion.ts";
-  import { t, tr } from "../../lib/i18n.ts";
+  import { t, tc, tr } from "../../lib/i18n.ts";
   import Icon from "../ui/Icon.svelte";
   import IconButton from "../ui/IconButton.svelte";
   import Button from "../ui/Button.svelte";
@@ -76,7 +76,7 @@
     const r = await prAction(sid, "bind", { url });
     saving = false;
     if (!r.ok) {
-      trackErr = tr(r.error) || t("没能跟踪这个拉取请求");
+      trackErr = tr(r.error) || t("无法跟踪此拉取请求");
       return;
     }
     haptic("medium");
@@ -91,7 +91,7 @@
     saving = false;
     confirmUnbind = null;
     if (!r.ok) toast(t("移出失败：{error}", { error: tr(r.error) }));
-    else toast(t("已从这个会话移出 #{n}", { n: p.number }));
+    else toast(t("已从此会话移出 #{n}", { n: p.number }));
   }
 
   async function setAutoFix(on: boolean) {
@@ -99,7 +99,7 @@
     saving = true;
     const r = await prAction(sid, "monitor", { autoFix: on });
     saving = false;
-    if (!r.ok) toast(t("没能切换自动修复：{error}", { error: tr(r.error) }));
+    if (!r.ok) toast(t("切换自动修复失败：{error}", { error: tr(r.error) }));
   }
 
   // 检查条目的链接是第三方写的：只认 http(s)，别的退回 PR 的 checks 页
@@ -141,7 +141,7 @@
         <div class="row1">
           <span class="num">#{p.number}</span>
           <span class="title" title={p.title}>{p.title || p.repo}</span>
-          <a class="ext" href={p.url} target="_blank" rel="noopener noreferrer" title={t("在 GitHub 打开")} aria-label={t("在 GitHub 打开")}>
+          <a class="ext" href={p.url} target="_blank" rel="noopener noreferrer" title={t("在 GitHub 上打开")} aria-label={t("在 GitHub 上打开")}>
             <Icon name="external" size={15} />
           </a>
         </div>
@@ -149,15 +149,15 @@
           <span class="st st-{p.state}">{stateLabel(p.state)}</span>
           {#if p.head}<span class="br" title="{p.head} → {p.base}">{p.head} → {p.base}</span>{/if}
           {#if reviewLabel(p.reviewDecision)}<span class="rv">{reviewLabel(p.reviewDecision)}</span>{/if}
-          {#if conflicting(p)}<span class="cf">{t("有合并冲突")}</span>{/if}
+          {#if conflicting(p)}<span class="cf">{t("合并冲突")}</span>{/if}
         </div>
 
         {#if p.error}
-          <p class="note">{p.error === "not_found" ? t("找不到这个拉取请求") : ghReason(p.error)}</p>
+          <p class="note">{p.error === "not_found" ? t("未找到该拉取请求") : ghReason(p.error)}</p>
         {:else if c && c.total > 0}
           <button class="checks" aria-expanded={open} onclick={() => (checksOpen = { ...checksOpen, [p.url]: !open })}>
             <span class="chev" class:down={open}><Icon name="chevronR" size={13} stroke={1.9} /></span>
-            <span class="clabel">{t("检查")}</span>
+            <span class="clabel">{tc("dimensio", "检查")}</span>
             <span class="counts">
               {#if c.failing}<em class="bad">{t("{n} 失败", { n: c.failing })}</em>{/if}
               {#if c.pending}<em class="pend">{t("{n} 进行中", { n: c.pending })}</em>{/if}
@@ -179,16 +179,14 @@
             </ul>
           {/if}
         {:else if c}
-          <p class="note">{t("还没有检查")}</p>
+          <p class="note">{t("暂无检查")}</p>
         {/if}
 
         {#if p.state === "open" || p.state === "draft"}
           <div class="fixrow">
             <div class="fx-t">
               <span class="fx-l">{t("自动修复")}</span>
-              <span class="fx-d">
-                {#if p.autoFix && paused}{pausedLabel(paused)}{:else}{t("CI 失败、合并冲突或有新评审意见时叫醒这个会话去修")}{/if}
-              </span>
+              {#if p.autoFix && paused}<span class="fx-d">{pausedLabel(paused)}</span>{/if}
             </div>
             <Switch checked={p.autoFix && !paused} disabled={saving} label={t("自动修复")} onchange={(v) => setAutoFix(v)} />
           </div>
@@ -196,7 +194,7 @@
 
         <div class="acts">
           {#if confirmUnbind === p.url}
-            <span class="ask">{t("从这个会话移出这个拉取请求？之后不再显示它的检查，也不再自动修复")}</span>
+            <span class="ask">{t("从此会话移出该拉取请求？移出后将不再显示其检查，也不再自动修复。")}</span>
             <Button size="sm" variant="ghost" disabled={saving} onclick={() => (confirmUnbind = null)}>{t("取消")}</Button>
             <Button size="sm" variant="danger" loading={saving} onclick={() => unbind(p)}>{t("移出")}</Button>
           {:else}
@@ -232,7 +230,7 @@
         </div>
       {:else}
         <div class="none">
-          <span class="nt">{t("这个会话还没有绑定拉取请求。让 dimensio 建一个，或跟踪已有的")}</span>
+          <span class="nt">{t("此会话尚未关联拉取请求。可由 dimensio 创建，或跟踪已有的拉取请求。")}</span>
           <Button size="sm" variant="secondary" icon="link" onclick={() => (tracking = true)}>{t("跟踪拉取请求")}</Button>
         </div>
       {/if}

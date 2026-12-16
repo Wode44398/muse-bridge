@@ -21,9 +21,9 @@ export function withSessionRef(
   selfId: string | null | undefined,
 ): { list: SessionRefView[]; note?: string } {
   if (!ref.id) return { list };
-  if (selfId && ref.id === selfId) return { list, note: t("不能引用对话自己") };
+  if (selfId && ref.id === selfId) return { list, note: t("无法引用当前对话") };
   if (list.some((r) => r.id === ref.id)) return { list };
-  if (list.length >= MAX_SESSION_REFS) return { list, note: t("一条消息最多引用 {n} 个对话", { n: MAX_SESSION_REFS }) };
+  if (list.length >= MAX_SESSION_REFS) return { list, note: t("每条消息最多引用 {n} 个对话", { n: MAX_SESSION_REFS }) };
   return { list: [...list, ref] };
 }
 

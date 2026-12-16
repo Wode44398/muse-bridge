@@ -109,7 +109,7 @@ export function registerDevice({ owner, name = '', platform = '', hostname = '',
   if (!d && mid && loginAt > 0) {
     const revokedAfter = [...state.devices.filter((x) => x.revoked), ...state.tombstones]
       .some((x) => x && (x.owner || 'admin') === owner && x.machineId === mid && tsOf(x.revokedAt) >= loginAt);
-    if (revokedAfter) return { error: '这台电脑已被吊销：重新登录后才能再登记', code: 'revoked' };
+    if (revokedAfter) return { error: '此电脑已被吊销，请重新登录后再登记', code: 'revoked' };
   }
   const token = newToken();
   const lg = normLogin(login);
@@ -223,7 +223,7 @@ export function deviceById(id) {
 function mutate(id, fn) {
   const state = load();
   const d = state.devices.find((x) => x.id === id);
-  if (!d) return { error: '无此设备' };
+  if (!d) return { error: '未找到该设备' };
   const r = fn(d, state);
   if (r && r.error) return r;
   save(state);
@@ -232,7 +232,7 @@ function mutate(id, fn) {
 
 export function renameDevice(id, name) {
   const next = clip(String(name || '').trim(), 60);
-  if (!next) return { error: '名字不能为空' };
+  if (!next) return { error: '名称不能为空' };
   return mutate(id, (d) => { d.name = next; });
 }
 
@@ -243,7 +243,7 @@ export function revokeDevice(id) {
 /** 彻底删掉一条记录。只收已吊销的——在用的设备先吊销，免得一键误删把人踢下线还不留痕。留一块墓碑（见文件头）。 */
 export function deleteDevice(id) {
   return mutate(id, (d, state) => {
-    if (!d.revoked) return { error: '先吊销再删除' };
+    if (!d.revoked) return { error: '请先吊销，再删除' };
     state.devices = state.devices.filter((x) => x.id !== id);
     if (d.tokenHash || d.machineId) {
       state.tombstones = [...(state.tombstones || []), { owner: d.owner || 'admin', machineId: d.machineId || '', tokenHash: d.tokenHash || '', revokedAt: d.revokedAt || new Date().toISOString() }];

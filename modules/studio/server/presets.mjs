@@ -72,7 +72,7 @@ export const PRESETS = Object.freeze([
   { id: 'openai', name: 'OpenAI', dialect: 'openai', baseUrl: 'https://api.openai.com/v1', authStyle: 'bearer',
     keyUrl: 'https://platform.openai.com/api-keys',
     models: [] },
-  { id: 'openai-compat', name: 'OpenAI 兼容（自定义）', dialect: 'openai', baseUrl: '', authStyle: 'bearer', note: '填任何兼容 OpenAI 图像 / 语音 / 视频接口的地址',
+  { id: 'openai-compat', name: 'OpenAI 兼容（自定义）', dialect: 'openai', baseUrl: '', authStyle: 'bearer',
     models: [] },
   { id: 'fal', name: 'fal', dialect: 'fal', baseUrl: 'https://queue.fal.run', authStyle: 'fal-key',
     keyUrl: 'https://fal.ai/dashboard/keys', models: [] },
@@ -80,13 +80,13 @@ export const PRESETS = Object.freeze([
     keyUrl: 'https://replicate.com/account/api-tokens', models: [] },
   { id: 'elevenlabs', name: 'ElevenLabs', dialect: 'elevenlabs', baseUrl: 'https://api.elevenlabs.io/v1', authStyle: 'xi-api-key',
     keyUrl: 'https://elevenlabs.io/app/settings/api-keys', models: [] },
-  { id: 'minimax', name: 'MiniMax', dialect: 'minimax', baseUrl: 'https://api.minimaxi.com/v1', authStyle: 'bearer', note: '国内站；海外站改成 https://api.minimax.io/v1',
+  { id: 'minimax', name: 'MiniMax', dialect: 'minimax', baseUrl: 'https://api.minimaxi.com/v1', authStyle: 'bearer', note: '国内站；国际站请改为 https://api.minimax.io/v1',
     keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key', models: [] },
   { id: 'ark', name: '火山方舟', dialect: 'ark', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', authStyle: 'bearer',
     keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey', models: [] },
   { id: 'local', name: '本机图像模型', dialect: 'local', baseUrl: '', authStyle: 'none', note: 'Qwen Image 2.1（本机 GPU）', admin: true,
     models: [m('qwen-image-2.1-local', 'image', 'Qwen Image 2.1 · 本机')] },
-  { id: 'custom', name: '自定义', dialect: 'openai', baseUrl: '', authStyle: 'bearer', note: '选方言、填地址', models: [] },
+  { id: 'custom', name: '自定义', dialect: 'openai', baseUrl: '', authStyle: 'bearer', models: [] },
 ]);
 export const PRESET_BY_ID = Object.freeze(Object.fromEntries(PRESETS.map((p) => [p.id, p])));
 

@@ -13,7 +13,7 @@ import type { ThinkingLevel } from "./agent/turn.ts";
 /** 旧的内置本机厂商 id（已删；只在旧数据里出现）。 */
 export const LEGACY_LOCAL = "local";
 
-export const LEGACY_LOCAL_MESSAGE = "本机模型改成了插件：在 设置 › 扩展 里装上并打开「本机模型」后再试。";
+export const LEGACY_LOCAL_MESSAGE = "本机模型已改为插件。请在「设置 › 扩展」中安装并启用「本机模型」后重试。";
 
 export const isLegacyLocal = (provider: unknown): boolean => provider === LEGACY_LOCAL;
 

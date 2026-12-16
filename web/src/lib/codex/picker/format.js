@@ -44,9 +44,9 @@ export function resetText(resetsAt, now = Date.now()) {
   const at = Number(resetsAt) * 1000;
   if (!(at > 0)) return '';
   const left = at - now;
-  if (left <= 60e3) return t('马上重置');
+  if (left <= 60e3) return t('即将重置');
   const mins = Math.round(left / 60e3);
-  if (mins < 60) return t('{m} 分后重置', { m: mins });
+  if (mins < 60) return t('{m} 分钟后重置', { m: mins });
   if (left < 24 * 3600e3) {
     const h = Math.floor(mins / 60), m = mins % 60;
     return m ? t('{h} 小时 {m} 分后重置', { h, m }) : t('{h} 小时后重置', { h });

@@ -121,14 +121,14 @@ function deviceActLine(a = {}) {
   if (act === 'key') return t('按 {keys}', { keys: clip(a.keys, 40) });
   if (act === 'launch') return t('启动 {file}', { file: clip([a.file, ...(Array.isArray(a.args) ? a.args : [])].filter(Boolean).join(' '), 100) });
   if (act === 'click' || act === 'double_click' || act === 'triple_click' || act === 'right_click') {
-    return (act === 'right_click' ? t('右键点按') : act === 'click' ? t('点按') : t('连点')) + at;
+    return (act === 'right_click' ? t('右键点按') : act === 'click' ? t('点按') : t('连续点按')) + at;
   }
   if (act === 'move') return t('移动鼠标') + at;
   if (act === 'scroll') return t('滚动') + at;
   if (act === 'uia_action') return clip(`${a.uiaAction || 'uia'}${at}${a.value != null && a.value !== '' ? ` = ${a.value}` : ''}`, 100);
   if (act === 'close_window') return t('关闭窗口');
-  if (act === 'focus_window') return t('切到窗口');
-  if (act === 'set_window') return t('移动 / 调整窗口');
+  if (act === 'focus_window') return t('切换到窗口');
+  if (act === 'set_window') return t('移动或调整窗口');
   if (act === 'wait') return t('等待');
   return act;
 }
@@ -143,8 +143,8 @@ function bridgeToolMetaOf(id, a = {}) {
   if (id === 'browser') {
     if (act === 'navigate' || act === 'tab_new') return mk('fetch', 'globe', t('打开网页'), clip(a.url));
     if (act === 'screenshot') return mk('fetch', 'image', t('浏览器截图'), '');
-    if (act === 'click' || act === 'hover' || act === 'long_press' || act === 'drag') return mk('fetch', 'globe', t('在浏览器里点按'), clip(a.text || (a.ref != null ? '#' + a.ref : '')));
-    if (act === 'type' || act === 'key' || act === 'set_value') return mk('fetch', 'globe', t('在浏览器里输入'), clip(a.text || a.key || a.value));
+    if (act === 'click' || act === 'hover' || act === 'long_press' || act === 'drag') return mk('fetch', 'globe', t('在浏览器中点按'), clip(a.text || (a.ref != null ? '#' + a.ref : '')));
+    if (act === 'type' || act === 'key' || act === 'set_value') return mk('fetch', 'globe', t('在浏览器中输入'), clip(a.text || a.key || a.value));
     if (act === 'read_page' || act === 'find' || act === 'page_text') return mk('fetch', 'description', t('读取网页'), clip(a.query || a.text));
     if (act === 'resize') return mk('fetch', 'globe', t('调整浏览器尺寸'), clip(a.preset || (a.width ? `${a.width}×${a.height || ''}` : '')));
     if (act === 'console' || act === 'network') return mk('fetch', 'bug_report', t('查看网页日志'), clip(a.query));
@@ -153,38 +153,38 @@ function bridgeToolMetaOf(id, a = {}) {
   }
   if (id === 'tool_docs') return mk('read', 'description', t('查看工具说明'), clip(a.name));
   if (id === 'terminal') {
-    const shared = { note: t('会在右侧共享终端里操作，你能实时看到') };
+    const shared = { note: t('此操作将在右侧共享终端中进行，可实时查看。') };
     if (act === 'run') return mk('execute', 'terminal', t('在共享终端执行'), clip(a.command), shared);
     if (act === 'write') return mk('execute', 'terminal', t('在共享终端输入'), clip(a.text), shared);
     if (act === 'keys') return mk('execute', 'terminal', t('在共享终端按键'), clip(a.keys), shared);
-    if (act === 'wait') return mk('execute', 'schedule', t('等待终端'), clip(a.until), { detail: clip(a.until) || t('等终端里的程序跑完'), note: t('只是等待，不会往终端里输入') });
-    if (act === 'restart') return mk('execute', 'refresh', t('重启共享终端'), '', { detail: t('结束当前 shell 并清空滚回内容'), note: t('终端里正在跑的程序会被结束') });
+    if (act === 'wait') return mk('execute', 'schedule', t('等待终端'), clip(a.until), { detail: clip(a.until) || t('等待终端中的程序运行完成'), note: t('仅等待，不向终端输入内容。') });
+    if (act === 'restart') return mk('execute', 'refresh', t('重启共享终端'), '', { detail: t('结束当前 shell 并清空滚回内容'), note: t('终端中正在运行的程序将被终止。') });
     if (act === 'resize') {
       const size = a.cols || a.rows ? `${a.cols || '?'}×${a.rows || '?'}` : '';
-      return mk('execute', 'terminal', t('调整终端尺寸'), size, { detail: size || t('调整终端的列数与行数'), note: t('只改终端的显示尺寸') });
+      return mk('execute', 'terminal', t('调整终端尺寸'), size, { detail: size || t('调整终端的列数与行数'), note: t('仅更改终端的显示尺寸。') });
     }
-    return mk('execute', 'terminal', t('查看共享终端'), '', { detail: act === 'status' ? t('查看终端状态') : t('读取终端里的内容'), note: t('只读，不会往终端里输入') });
+    return mk('execute', 'terminal', t('查看共享终端'), '', { detail: act === 'status' ? t('查看终端状态') : t('读取终端内容'), note: t('只读，不向终端输入内容。') });
   }
   if (id === 'workspace') {
-    if (act === 'preview') return mk('other', 'open_in_new', t('给你打开预览'), clip(a.path));
+    if (act === 'preview') return mk('other', 'open_in_new', t('打开预览'), clip(a.path));
     if (act === 'goto') return mk('other', 'folder_open', t('定位文件夹'), clip(a.path));
     if (act === 'move') return mk('edit', 'edit_note', t('移动文件'), clip(`${a.from || ''} → ${a.to || ''}`));
     if (act === 'screenshot') return mk('other', 'image', t('查看你的画面'), '');
     if (act === 'draft') return mk('read', 'description', t('读取未保存的草稿'), '');
     if (act === 'refresh') return mk('other', 'refresh', t('刷新文件面板'), '');
-    return mk('other', 'info', t('查看你正在看的'), '');
+    return mk('other', 'info', t('查看你当前打开的内容'), '');
   }
-  if (id === 'manual') return mk('read', 'help', t('查 bridge 手册'), clip(a.q || a.topic));
-  if (id === 'media_models') return mk('read', 'search', t('查媒体模型'), clip(a.key || a.q || a.kind));
-  if (id === 'media_result') return mk('other', 'schedule', t('取生成结果'), '');
+  if (id === 'manual') return mk('read', 'help', t('查阅 Bridge 手册'), clip(a.q || a.topic));
+  if (id === 'media_models') return mk('read', 'search', t('查询媒体模型'), clip(a.key || a.q || a.kind));
+  if (id === 'media_result') return mk('other', 'schedule', t('获取生成结果'), '');
   if (id === 'call') {
     // 审批卡上要看得到这次操作带了什么参数（建什么、删哪个），不只是操作名
     let argText = '';
     try { argText = a.args && typeof a.args === 'object' && Object.keys(a.args).length ? JSON.stringify(a.args) : ''; } catch {}
-    return mk('other', 'tune', t('操作 bridge'), clip(a.op), { detail: clip(`${a.op || ''}${argText ? ' ' + argText : ''}`, 400), note: t('这个操作会改动 bridge 里的东西') });
+    return mk('other', 'tune', t('操作 Bridge'), clip(a.op), { detail: clip(`${a.op || ''}${argText ? ' ' + argText : ''}`, 400), note: t('此操作将更改 Bridge 中的内容。') });
   }
   if (id === 'visualize_read_me') return mk('read', 'description', t('读取绘图规范'), '');
-  if (id === 'visualize_show_widget') return mk('other', 'image', t('画图表'), clip(String(a.title || '').replace(/_/g, ' ')));
+  if (id === 'visualize_show_widget') return mk('other', 'image', t('绘制图表'), clip(String(a.title || '').replace(/_/g, ' ')));
   if (id.startsWith('device_')) {
     const sub = id.slice(7);
     const dev = a.device ? ` @${clip(a.device, 30)}` : '';
@@ -193,36 +193,36 @@ function bridgeToolMetaOf(id, a = {}) {
       const line = steps
         ? t('连续 {n} 步', { n: steps.length }) + '：' + clip(steps.slice(0, 6).map((s) => deviceActLine(s)).join(' → ') + (steps.length > 6 ? ' …' : ''), 300)
         : deviceActLine(a);
-      return mk('other', 'smart_toy', t('操作电脑'), clip(line) + dev, { detail: line + dev, note: t('会在你的电脑上动鼠标和键盘') });
+      return mk('other', 'smart_toy', t('操作电脑'), clip(line) + dev, { detail: line + dev, note: t('将在你的电脑上操作鼠标和键盘。') });
     }
-    if (sub === 'shell') return mk('execute', 'terminal', t('在电脑上执行'), clip(a.command) + dev, { note: t('请求在你的电脑上执行命令（不是 bridge 服务器）') });
+    if (sub === 'shell') return mk('execute', 'terminal', t('在电脑上执行'), clip(a.command) + dev, { note: t('将在你的电脑上执行命令，而非 Bridge 服务器。') });
     if (sub === 'files') {
       const p = clip(a.path || a.pattern || a.cwd || '', 160);
-      if (act === 'write') return mk('other', 'edit_note', t('写入电脑文件'), p + dev, { note: t('会改动你电脑上的文件') });
-      if (act === 'delete') return mk('other', 'delete', t('删除电脑文件'), p + dev, { detail: p + (a.recursive ? t('（连同里面的全部内容）') : '') + dev, note: t('会删掉你电脑上的文件，不能撤回') });
-      if (act === 'move') return mk('other', 'edit_note', t('移动电脑文件'), clip(`${a.path || ''} → ${a.to || ''}`, 200) + dev, { note: t('会改动你电脑上的文件') });
-      if (act === 'mkdir') return mk('other', 'folder', t('在电脑上新建文件夹'), p + dev, { note: t('会改动你电脑上的文件') });
-      if (act === 'pull') return mk('other', 'download', t('从电脑拷到服务器'), clip(`${a.path || ''} → ${a.to || t('会话工作目录')}`, 200) + dev, { note: t('把你电脑上的文件拷一份到 bridge 服务器') });
-      if (act === 'push') return mk('other', 'north_east', t('从服务器推到电脑'), clip(`${a.from || ''} → ${a.path || ''}`, 200) + dev, { note: t('会往你的电脑上写入文件') });
-      return mk('other', 'description', t('读取电脑文件'), p + dev, { note: t('只读取你电脑上的文件，不会改动') });
+      if (act === 'write') return mk('other', 'edit_note', t('写入电脑文件'), p + dev, { note: t('将更改你电脑上的文件。') });
+      if (act === 'delete') return mk('other', 'delete', t('删除电脑文件'), p + dev, { detail: p + (a.recursive ? t('（含其中全部内容）') : '') + dev, note: t('将删除你电脑上的文件。此操作无法撤销。') });
+      if (act === 'move') return mk('other', 'edit_note', t('移动电脑文件'), clip(`${a.path || ''} → ${a.to || ''}`, 200) + dev, { note: t('将更改你电脑上的文件。') });
+      if (act === 'mkdir') return mk('other', 'folder', t('在电脑上新建文件夹'), p + dev, { note: t('将更改你电脑上的文件。') });
+      if (act === 'pull') return mk('other', 'download', t('从电脑复制到服务器'), clip(`${a.path || ''} → ${a.to || t('会话工作目录')}`, 200) + dev, { note: t('将你电脑上的文件复制到 Bridge 服务器。') });
+      if (act === 'push') return mk('other', 'north_east', t('从服务器发送到电脑'), clip(`${a.from || ''} → ${a.path || ''}`, 200) + dev, { note: t('将向你的电脑写入文件。') });
+      return mk('other', 'description', t('读取电脑文件'), p + dev, { note: t('仅读取你电脑上的文件，不做更改。') });
     }
     if (sub === 'ports') {
-      if (act === 'open') return mk('other', 'globe', t('接通电脑端口'), (a.port ? ':' + a.port : '') + (a.label ? ' ' + clip(a.label, 30) : '') + dev, { note: t('把你电脑上的本机端口接到 bridge 服务器') });
-      if (act === 'close') return mk('other', 'globe', t('断开电脑端口'), (a.port ? ':' + a.port : '') + dev, { note: t('关掉一条端口转发') });
+      if (act === 'open') return mk('other', 'globe', t('接通电脑端口'), (a.port ? ':' + a.port : '') + (a.label ? ' ' + clip(a.label, 30) : '') + dev, { note: t('将你电脑上的本地端口转发到 Bridge 服务器。') });
+      if (act === 'close') return mk('other', 'globe', t('断开电脑端口'), (a.port ? ':' + a.port : '') + dev, { note: t('关闭该端口转发。') });
       return mk('other', 'globe', t('查看电脑端口转发'), dev.trim(), { note: t('只读') });
     }
-    const verb = sub === 'devices' ? t('查看我的电脑') : sub === 'inspect' ? t('看电脑屏幕') : t('操作电脑浏览器');
+    const verb = sub === 'devices' ? t('查看电脑列表') : sub === 'inspect' ? t('查看电脑屏幕') : t('操作电脑浏览器');
     return mk('other', 'smart_toy', verb, clip(a.url || a.query || act) + dev);
   }
   // 会话协作：开的是哪一家的会话看入参 agent（缺省 Claude，文案同原来），汇报会转回这里
   if (id === 'start_session') {
     const target = normAgent(a.agent) || 'claude';
     const detail = clip(`${a.title || ''}${a.prompt ? ' — ' + a.prompt : ''}`, 300);
-    if (target === 'claude') return mk('other', 'smart_toy', t('另开 Claude 会话'), clip(a.title), { detail, note: t('会在 Claude 分页另开一个会话在后台干活，做完把汇报转回这里') });
+    if (target === 'claude') return mk('other', 'smart_toy', t('新建 Claude 会话'), clip(a.title), { detail, note: t('将在 Claude 分页新建会话并在后台处理，完成后自动向当前会话汇报。') });
     const agent = agentName(target);
-    return mk('other', 'smart_toy', t('另开 {agent} 会话', { agent }), clip(a.title), { detail, note: t('在 {agent} 分页另开一个会话在后台处理，回报自动转回这里', { agent }) });
+    return mk('other', 'smart_toy', t('新建 {agent} 会话', { agent }), clip(a.title), { detail, note: t('将在 {agent} 分页新建会话并在后台处理，完成后自动向当前会话汇报。', { agent }) });
   }
-  if (id === 'send_message') return mk('other', 'north_east', t('给会话发消息'), clip(a.to), { detail: clip(`${a.to || ''}：${a.message || ''}`, 300), note: t('会把这段话发给另一个会话，它没在跑时会被唤醒') });
+  if (id === 'send_message') return mk('other', 'north_east', t('向会话发送消息'), clip(a.to), { detail: clip(`${a.to || ''}：${a.message || ''}`, 300), note: t('将此消息发送给另一个会话；该会话空闲时将被唤醒。') });
   if (id === 'list_sessions') return mk('other', 'checklist', t('查看相关会话'), '');
   if (id === 'read_session') return mk('read', 'description', t('读取会话汇报'), clip(a.to));
   if (id === 'dismiss_task') return mk('other', 'close', t('撤回会话卡片'), clip(a.task_id));
@@ -231,65 +231,65 @@ function bridgeToolMetaOf(id, a = {}) {
   if (id === 'configure_session') {
     const st = a.settings && typeof a.settings === 'object' ? Object.entries(a.settings).map(([k, v]) => `${k}=${v}`) : [];
     const parts = [a.model, a.effort, ...st].filter(Boolean);
-    if (!parts.length) return mk('read', 'info', t('查看会话能改什么'), clip(a.to));
-    return mk('other', 'tune', t('改会话设置'), clip(a.to), { detail: clip([a.to, ...parts].join(' · '), 300), note: t('改它之后怎么跑（模型、思考档、权限等），不重开、不发消息') });
+    if (!parts.length) return mk('read', 'info', t('查看会话可用设置'), clip(a.to));
+    return mk('other', 'tune', t('修改会话设置'), clip(a.to), { detail: clip([a.to, ...parts].join(' · '), 300), note: t('更改该会话后续使用的模型、思考强度、权限等设置，不重启会话，也不发送消息。') });
   }
-  if (id === 'stop_session') return mk('other', 'stop_circle', t('停下会话'), clip(a.to), { note: t('停下它正在跑的这一轮，已经改的东西留在原处') });
+  if (id === 'stop_session') return mk('other', 'stop_circle', t('停止会话'), clip(a.to), { note: t('停止该会话的当前轮次，已做的更改将保留。') });
   if (id === 'manage_session') {
     const op = String(a.op || a.action || 'info').trim().toLowerCase();
     if (op === 'info' || op === 'manage') return mk('read', 'info', t('查看会话'), clip(a.to));
     const M = {
-      rename: ['edit', t('给会话改名')], archive: ['inventory_2', t('归档会话')], unarchive: ['unarchive', t('取消归档会话')],
+      rename: ['edit', t('重命名会话')], archive: ['inventory_2', t('归档会话')], unarchive: ['unarchive', t('取消归档会话')],
       delete: ['delete', t('删除会话')], compact: ['compress', t('压缩会话上下文')], fork: ['call_split', t('分叉会话')],
-      rewind: ['undo', t('回退会话对话')], answer: ['how_to_reg', t('替会话答卡')],
+      rewind: ['undo', t('回滚会话')], answer: ['how_to_reg', t('代会话作答')],
     }[op] || ['settings', t('管理会话')];
-    return mk('other', M[0], M[1], clip(a.to), op === 'delete' ? { note: t('删除后撤不回，会先问你') } : {});
+    return mk('other', M[0], M[1], clip(a.to), op === 'delete' ? { note: t('删除后无法撤销，执行前需要你确认。') } : {});
   }
   // 手机操控：一个工具，按 action 说人话
   if (id === 'phone_control') {
     const dev = a.device ? ` @${clip(a.device, 30)}` : '';
-    const onPhone = { note: t('会在你的手机上操作') };
-    if (act === 'devices') return mk('other', 'info', t('查看我的手机'), dev.trim());
-    if (act === 'screen') return mk('other', 'image', t('看手机屏幕'), dev.trim());
-    if (act === 'recall' || act === 'learn') return mk('other', 'lightbulb', act === 'learn' ? t('记下手机操作经验') : t('查手机操作经验'), clip(a.app));
-    if (act === 'wait') return mk('other', 'schedule', t('等手机界面'), '');
-    if (act === 'clipboard_get') return mk('other', 'content_copy', t('读手机剪贴板'), dev.trim());
-    if (act === 'confirm') return mk('other', 'help', t('在手机上问你'), clip(a.question), { detail: clip(a.question, 300) });
-    if (act === 'send_sms') return mk('other', 'north_east', t('用手机发短信'), clip(a.to) + dev, { detail: clip(`${a.to || ''}：${a.body || ''}`, 300) + dev, note: t('允许 = 同意用你的手机直接发出这条短信') });
-    if (act === 'call') return mk('other', 'north_east', t('用手机打电话'), clip(a.number) + dev, { note: t('允许 = 同意用你的手机立即拨出') });
+    const onPhone = { note: t('将在你的手机上执行操作。') };
+    if (act === 'devices') return mk('other', 'info', t('查看手机列表'), dev.trim());
+    if (act === 'screen') return mk('other', 'image', t('查看手机屏幕'), dev.trim());
+    if (act === 'recall' || act === 'learn') return mk('other', 'lightbulb', act === 'learn' ? t('记录手机操作经验') : t('查询手机操作经验'), clip(a.app));
+    if (act === 'wait') return mk('other', 'schedule', t('等待手机界面'), '');
+    if (act === 'clipboard_get') return mk('other', 'content_copy', t('读取手机剪贴板'), dev.trim());
+    if (act === 'confirm') return mk('other', 'help', t('在手机上询问'), clip(a.question), { detail: clip(a.question, 300) });
+    if (act === 'send_sms') return mk('other', 'north_east', t('通过手机发送短信'), clip(a.to) + dev, { detail: clip(`${a.to || ''}：${a.body || ''}`, 300) + dev, note: t('允许后，将立即通过你的手机发送此短信。') });
+    if (act === 'call') return mk('other', 'north_east', t('通过手机拨打电话'), clip(a.number) + dev, { note: t('允许后，将立即通过你的手机拨出此电话。') });
     if (act === 'input' || act === 'clipboard_set' || act === 'share' || act === 'speak') return mk('other', 'smart_toy', t('在手机上输入'), clip(a.text) + dev, onPhone);
     if (act === 'open_app' || act === 'open_url' || act === 'open_settings') return mk('other', 'open_in_new', t('在手机上打开'), clip(a.app || a.url || a.page) + dev, onPhone);
-    if (act === 'compose_sms' || act === 'dial') return mk('other', 'smart_toy', act === 'dial' ? t('打开拨号盘') : t('写短信（不发送）'), clip(a.to || a.number) + dev, { note: t('只预填，不会发出或拨出') });
+    if (act === 'compose_sms' || act === 'dial') return mk('other', 'smart_toy', act === 'dial' ? t('打开拨号盘') : t('起草短信'), clip(a.to || a.number) + dev, { note: t('仅预填内容，不会发送或拨出。') });
     return mk('other', 'smart_toy', t('操作手机'), clip(act + (a.text ? ' ' + a.text : a.index != null ? ' #' + a.index : '')) + dev, onPhone);
   }
   // 拉取请求
   if (id === 'pr_status') return mk('other', 'code', t('查看拉取请求'), '');
-  if (id === 'pr_bind') return mk('other', 'code', t('跟踪拉取请求'), clip(a.url), { note: t('会把这个拉取请求绑到这个会话') });
-  if (id === 'pr_unbind') return mk('other', 'close', t('不再跟踪拉取请求'), clip(a.url), { note: t('会停止跟踪这个拉取请求') });
-  if (id === 'pr_sync_base') return mk('execute', 'refresh', a.abort ? t('放弃合并') : t('同步基线分支'), clip(a.base), { note: t('会在本机把基线分支合并进当前分支，不推送') });
-  if (id === 'pr_set_monitor') return mk('other', 'tune', a.auto_fix ? t('打开自动修复') : t('关闭自动修复'), '', a.auto_fix ? { note: t('允许 = 同意 CI 失败、有冲突或新评审时让 bridge 叫醒这个会话去修') } : {});
-  if (id === 'pr_set_auto_merge') return mk('other', 'tune', a.enabled ? t('开启自动合并') : t('关闭自动合并'), clip(a.url), a.enabled ? { note: t('允许 = 同意检查与评审通过后直接合进基线分支') } : {});
+  if (id === 'pr_bind') return mk('other', 'code', t('跟踪拉取请求'), clip(a.url), { note: t('将此拉取请求绑定到当前会话。') });
+  if (id === 'pr_unbind') return mk('other', 'close', t('取消跟踪拉取请求'), clip(a.url), { note: t('将停止跟踪此拉取请求。') });
+  if (id === 'pr_sync_base') return mk('execute', 'refresh', a.abort ? t('放弃合并') : t('同步基线分支'), clip(a.base), { note: t('将在本机把基线分支合并到当前分支，不推送到远程。') });
+  if (id === 'pr_set_monitor') return mk('other', 'tune', a.auto_fix ? t('开启自动修复') : t('关闭自动修复'), '', a.auto_fix ? { note: t('允许后，CI 失败、出现冲突或有新评审时，Bridge 将唤醒此会话进行修复。') } : {});
+  if (id === 'pr_set_auto_merge') return mk('other', 'tune', a.enabled ? t('开启自动合并') : t('关闭自动合并'), clip(a.url), a.enabled ? { note: t('允许后，检查与评审通过时将自动合并到基线分支。') } : {});
   // 项目记忆
   if (id === 'project_memory_read') return mk('read', 'description', t('读取项目记忆'), clip(a.name));
   if (id === 'project_memory_write') return mk('other', 'edit_note', t('写入项目记忆'), clip(a.name));
   if (id === 'project_memory_delete') return mk('other', 'delete', t('删除项目记忆'), clip(a.name));
   // 插件工具 / 远程连接器（名字随插件和连接器变）
-  if (id.startsWith('plugin_')) return mk('other', 'extension', t('调用插件工具'), clip(id.slice(7)), { note: t('会调用你装的插件提供的工具') });
-  if (id.startsWith('ext_')) return mk('other', 'extension', t('调用远程连接器'), clip(id.slice(4)), { detail: clip(`${id.slice(4)} ${JSON.stringify(a)}`, 300), note: t('会经 bridge 调用第三方的远程服务') });
+  if (id.startsWith('plugin_')) return mk('other', 'extension', t('调用插件工具'), clip(id.slice(7)), { note: t('将调用已安装插件提供的工具。') });
+  if (id.startsWith('ext_')) return mk('other', 'extension', t('调用远程连接器'), clip(id.slice(4)), { detail: clip(`${id.slice(4)} ${JSON.stringify(a)}`, 300), note: t('将通过 Bridge 调用第三方远程服务。') });
   // 子进程本地工具（媒体 / 界面 / 手机文件）
   const mMedia = /^media_(image|video|speech|music)$/.exec(id);
   if (mMedia) {
     const verb = { image: t('生成图片'), video: t('生成视频'), speech: t('合成语音'), music: t('生成音乐') }[mMedia[1]];
     return mk('other', 'extension', verb, clip(a.prompt || a.text));
   }
-  if (id === 'ui_view') return mk('other', 'info', t('查看你的界面'), '');
-  if (id === 'ui_open') return mk('other', 'open_in_new', t('带你去'), clip(a.file || a.folder || a.session || [a.page, a.module || a.section].filter(Boolean).join(' › ')));
-  if (id === 'ui_toast') return mk('other', 'info', t('给你弹一条提示'), clip(a.text));
+  if (id === 'ui_view') return mk('other', 'info', t('查看当前界面'), '');
+  if (id === 'ui_open') return mk('other', 'open_in_new', t('跳转到'), clip(a.file || a.folder || a.session || [a.page, a.module || a.section].filter(Boolean).join(' › ')));
+  if (id === 'ui_toast') return mk('other', 'info', t('显示提示'), clip(a.text));
   if (id === 'phone_list') return mk('other', 'folder_open', t('查看手机文件夹'), clip(a.path));
   if (id === 'phone_read') return mk('other', 'description', t('读取手机文件'), clip(a.path));
   if (id === 'phone_scan') return mk('other', 'search', t('扫描手机大文件'), clip(a.path));
-  if (id === 'phone_write') return mk('other', 'edit_note', t('写入手机文件'), clip(a.path), { note: t('会改动你手机上的文件') });
-  if (id === 'phone_delete') return mk('other', 'delete', t('删除手机文件'), clip(a.path), { note: t('会删掉你手机上的文件，不能撤回') });
+  if (id === 'phone_write') return mk('other', 'edit_note', t('写入手机文件'), clip(a.path), { note: t('将更改你手机上的文件。') });
+  if (id === 'phone_delete') return mk('other', 'delete', t('删除手机文件'), clip(a.path), { note: t('将删除你手机上的文件。此操作无法撤销。') });
   return null;
 }
 
@@ -347,13 +347,13 @@ export function classifyToolKind(tool = {}, { sessionCwd = '' } = {}) {
     const role = String(tool.args?.Role || '').trim();
     const brief = String(tool.args?.Prompt || '').replace(/\s+/g, ' ').trim();
     if (/image/i.test(type)) return { category: 'other', icon: 'image', verb: t('生成图片'), summary: clip(brief) };
-    return { category: 'other', icon: 'smart_toy', verb: t('派出子代理'), summary: clip([role || type, brief].filter(Boolean).join(' · ')) };
+    return { category: 'other', icon: 'smart_toy', verb: t('启动子代理'), summary: clip([role || type, brief].filter(Boolean).join(' · ')) };
   }
   if (name === 'define_subagent') {
     return { category: 'other', icon: 'smart_toy', verb: t('定义子代理'), summary: clip(tool.args?.Name || tool.args?.Description || '') };
   }
   if (name === 'send_message') {
-    return { category: 'other', icon: 'north_east', verb: t('给子代理发消息'), summary: clip(tool.args?.Message || tool.args?.Recipient || '') };
+    return { category: 'other', icon: 'north_east', verb: t('向子代理发送消息'), summary: clip(tool.args?.Message || tool.args?.Recipient || '') };
   }
   if (name === 'manage_subagents') {
     const act = String(tool.args?.Action || '').toLowerCase();
@@ -413,7 +413,7 @@ export function classifyToolKind(tool = {}, { sessionCwd = '' } = {}) {
     };
   }
   if (name === 'schedule') {
-    return { category: 'other', icon: 'schedule', verb: tc('agy', '定时任务'), summary: clip(tool.args?.Prompt || tool.args?.CronExpression || '') };
+    return { category: 'other', icon: 'schedule', verb: tc('agy', '定时任务'), progress: tc('agy', '正在创建定时任务…'), summary: clip(tool.args?.Prompt || tool.args?.CronExpression || '') };
   }
   if (name === 'manage_task') {
     return { category: 'other', icon: 'checklist', verb: t('管理后台任务'), summary: clip([tool.args?.Action, tool.args?.TaskId].filter(Boolean).join(' · ')) };
@@ -761,7 +761,7 @@ export function applyAgyStreamEvent(turn, ev) {
 
     if (ev.type === 'error') {
       turn.status = 'error';
-      turn.error = String(ev.message || t('请求执行失败'));
+      turn.error = String(ev.message || t('请求失败'));
     } else if (ev.type === 'interrupted') {
       const nowMs = typeof ev.at === 'number' ? ev.at : Date.now();
       const toolList = Object.values(turn.toolsById || {});

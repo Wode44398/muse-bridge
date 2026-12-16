@@ -123,9 +123,9 @@ export function groupByRoot(items) {
 // 「跳过了什么」的人话（没跳过就返回空串）。
 export function skipNote(stat) {
   const bits = [];
-  if (stat.skippedDirs.length) bits.push(t('跳过 {names}', { names: [...new Set(stat.skippedDirs)].join('/') }));
-  if (stat.skippedBig.length) bits.push(t('{n} 个超大文件未传', { n: stat.skippedBig.length }));
-  if (stat.truncated) bits.push(t('超出 {n} 个文件/{gb}GB 上限，已截断', { n: DIR_LIMITS.maxFiles, gb: Math.round(DIR_LIMITS.maxBytes / 1024 ** 3) }));
+  if (stat.skippedDirs.length) bits.push(t('已跳过 {names}', { names: [...new Set(stat.skippedDirs)].join('/') }));
+  if (stat.skippedBig.length) bits.push(t('{n} 个超大文件未上传', { n: stat.skippedBig.length }));
+  if (stat.truncated) bits.push(t('超出 {n} 个文件或 {gb} GB 上限，已截断', { n: DIR_LIMITS.maxFiles, gb: Math.round(DIR_LIMITS.maxBytes / 1024 ** 3) }));
   // 英文每段都是首字母大写的独立短语，用逗号连着读像半截句子，改用 · 分隔（Composer 那行本来就是 · 串）
   return bits.join(isEn() ? ' · ' : '，');
 }

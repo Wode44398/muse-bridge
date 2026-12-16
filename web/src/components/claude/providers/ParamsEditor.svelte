@@ -8,8 +8,8 @@
 
   const unsetText = $derived(inherit ? t('沿用服务设置') : t('跟随默认'));
   const SLIDERS = [
-    { k: 'temperature', name: 'temperature', min: 0, max: 2, step: 0.05, hint: () => t('越高越发散；0 最稳定') },
-    { k: 'topP', name: 'top_p', min: 0, max: 1, step: 0.01, hint: () => t('只在累计概率前这部分里采样') },
+    { k: 'temperature', name: 'temperature', min: 0, max: 2, step: 0.05 },
+    { k: 'topP', name: 'top_p', min: 0, max: 1, step: 0.01 },
   ];
   const fmt = (v) => (v === null || v === undefined ? '' : String(v));
   const toNum = (s, int) => { const x = String(s).trim(); if (!x) return null; const n = Number(x); return Number.isFinite(n) ? (int ? Math.round(n) : n) : null; };
@@ -30,22 +30,22 @@
   const extraErr = $derived.by(() => {
     const s = String(params.extraBody || '').trim();
     if (!s) return '';
-    try { const o = JSON.parse(s); return o && typeof o === 'object' && !Array.isArray(o) ? '' : t('要是 JSON 对象（{…}）'); }
-    catch (e) { return t('不是合法 JSON'); }
+    try { const o = JSON.parse(s); return o && typeof o === 'object' && !Array.isArray(o) ? '' : t('必须为 JSON 对象（{…}）'); }
+    catch (e) { return t('JSON 格式无效'); }
   });
 
   const THINK_OPTS = $derived([
     ...(inherit ? [{ value: null, label: t('沿用') }] : []),
     { value: 'auto', label: t('跟随输入框') },
-    { value: 'on', label: t('始终开') },
-    { value: 'off', label: t('始终关') },
+    { value: 'on', label: t('始终开启') },
+    { value: 'off', label: t('始终关闭') },
   ]);
 </script>
 
 <div class="pe">
   <!-- 输出 -->
   <div class="row">
-    <div class="lab"><div class="nm">{t('最大输出')}<code>max_tokens</code></div><div class="hint">{t('单次回复最多生成的 token；不超过模型的输出上限')}</div></div>
+    <div class="lab"><div class="nm">{t('最大输出')}<code>max_tokens</code></div></div>
     <div class="ctl">
       <div class="numf"><input type="number" min="1" step="256" placeholder={unsetText} value={fmt(params.maxTokens)} oninput={(e) => (params.maxTokens = toNum(e.currentTarget.value, true))} /><span class="unit">tokens</span></div>
     </div>
@@ -55,7 +55,7 @@
   {#each SLIDERS as s (s.k)}
     {@const on = params[s.k] !== null && params[s.k] !== undefined}
     <div class="row">
-      <div class="lab"><div class="nm">{s.name}</div><div class="hint">{s.hint()}</div></div>
+      <div class="lab"><div class="nm">{s.name}</div></div>
       <div class="ctl slide" class:off={!on}>
         <input type="range" min={s.min} max={s.max} step={s.step} value={on ? params[s.k] : (s.k === 'temperature' ? 1 : 1)}
           style:--p="{((on ? params[s.k] : s.max / 2) - s.min) / (s.max - s.min) * 100}%"
@@ -71,19 +71,19 @@
   {/each}
 
   <div class="row">
-    <div class="lab"><div class="nm">top_k</div><div class="hint">{protocol === 'openai' ? t('OpenAI 协议多数不认，按服务商说明填') : t('只从概率最高的前 K 个里采样')}</div></div>
+    <div class="lab"><div class="nm">top_k</div>{#if protocol === 'openai'}<div class="hint">{t('多数 OpenAI 兼容服务不支持此参数，请参考服务商文档。')}</div>{/if}</div>
     <div class="ctl"><div class="numf sm"><input type="number" min="1" max="1000" placeholder={unsetText} value={fmt(params.topK)} oninput={(e) => (params.topK = toNum(e.currentTarget.value, true))} /></div></div>
   </div>
 
   <!-- 思考 -->
   {#if thinkingKind !== 'none'}
     <div class="row">
-      <div class="lab"><div class="nm">{t('思考')}</div><div class="hint">{t('跟随输入框 = 按输入框里选的档位，没选用模型的默认档；始终开 = 没选也用最高档；始终关 = 用「关闭」档，没有就不发思考参数')}</div></div>
+      <div class="lab"><div class="nm">{t('思考')}</div></div>
       <div class="ctl"><SSegmented options={THINK_OPTS} value={params.thinking ?? null} onchange={(v) => (params.thinking = v)} label={t('思考')} /></div>
     </div>
     {#if thinkingKind === 'budget'}
       <div class="row">
-        <div class="lab"><div class="nm">{t('思考预算基准')}<code>budget_tokens</code></div><div class="hint">{t('只对发送值留空的档位生效：「高」档用这个值；低 ⅛、中 ½、超高 2 倍、最高 4 倍')}</div></div>
+        <div class="lab"><div class="nm">{t('思考预算基准')}<code>budget_tokens</code></div><div class="hint">{t('仅对未填写发送值的档位生效：「高」档使用此值，「低」为 ⅛，「中」为 ½，「超高」为 2 倍，「最高」为 4 倍')}</div></div>
         <div class="ctl"><div class="numf"><input type="number" min="1024" step="1024" placeholder={inherit ? unsetText : '16000'} value={fmt(params.thinkingBudget)} oninput={(e) => (params.thinkingBudget = toNum(e.currentTarget.value, true))} /><span class="unit">tokens</span></div></div>
       </div>
     {/if}
@@ -91,13 +91,13 @@
 
   <!-- 停止序列 -->
   <div class="row">
-    <div class="lab"><div class="nm">{t('停止序列')}<code>stop</code></div><div class="hint">{t('生成到这些文字就停；回车添加，最多 8 个')}</div></div>
+    <div class="lab"><div class="nm">{t('停止序列')}<code>stop</code></div></div>
     <div class="ctl">
       <div class="chips">
         {#each params.stop as s, i (s)}
           <span class="chip"><code>{s}</code><button type="button" aria-label={t('删除')} onclick={() => (params.stop = params.stop.filter((_, j) => j !== i))}>×</button></span>
         {/each}
-        {#if params.stop.length < 8}<input class="chip-in" placeholder={params.stop.length ? '' : t('输入后回车')} bind:value={stopDraft} onkeydown={stopKey} onblur={addStop} />{/if}
+        {#if params.stop.length < 8}<input class="chip-in" placeholder={params.stop.length ? '' : t('输入后按 Enter')} bind:value={stopDraft} onkeydown={stopKey} onblur={addStop} />{/if}
       </div>
     </div>
   </div>
@@ -105,7 +105,7 @@
   <!-- 额外请求体 -->
   <div class="row col">
     <div class="lab"><div class="nm">{t('额外请求体')}<code>JSON</code></div>
-      <div class="hint">{protocol === 'openai' ? t('深合并进每个请求；OpenAI 专属字段写在 "openai": {…} 里会原样并进翻译后的请求') : protocol === 'gemini' ? t('Gemini 专属字段（如 safetySettings、generationConfig 里的项）写在 "gemini": {…} 里，原样深合并进翻译后的请求') : t('深合并进每个请求，最后生效，可覆盖上面任何一项')}</div></div>
+      <div class="hint">{protocol === 'openai' ? t('深度合并到每个请求中；OpenAI 专属字段写在 "openai": {…} 中，将原样合并到转换后的请求') : protocol === 'gemini' ? t('Gemini 专属字段（例如 safetySettings、generationConfig 中的项）写在 "gemini": {…} 中，将原样深度合并到转换后的请求') : t('深度合并到每个请求中，最后应用，可覆盖以上任意设置')}</div></div>
     <textarea class="json" class:err={!!extraErr} rows="4" spellcheck="false" placeholder={'{ "metadata": { "user_id": "bridge" } }'}
       value={params.extraBody || ''} oninput={(e) => (params.extraBody = e.currentTarget.value)}></textarea>
     {#if extraErr}<div class="err-t">{extraErr}</div>{/if}

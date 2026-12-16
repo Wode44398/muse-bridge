@@ -12,7 +12,7 @@ export const GIT_PREFS: PrefSpec[] = [
     default: false,
     group: "git",
     label: "自动修复拉取请求",
-    desc: "会话建的拉取请求 CI 失败、出现冲突或有评审意见时，自动叫醒那个会话去处理（单个会话可在 PR 卡上另开关）",
+    desc: "会话创建的拉取请求出现 CI 失败、冲突或评审意见时，自动唤醒该会话进行处理。",
     adminOnly: true,
   },
   {
@@ -21,7 +21,6 @@ export const GIT_PREFS: PrefSpec[] = [
     default: "default",
     group: "git",
     label: "评审回复署名",
-    desc: "自动修复回复评审意见时，末尾带一行 dimensio 署名",
     options: [
       { value: "default", label: "带 dimensio 署名" },
       { value: "none", label: "不署名" },
@@ -34,7 +33,7 @@ export const GIT_PREFS: PrefSpec[] = [
     default: "dimensio",
     group: "git",
     label: "分支前缀",
-    desc: "为拉取请求新开分支时的前缀，如 dimensio/<名字>（1–40 个字母、数字或 . _ -）",
+    desc: "新建拉取请求分支时使用的前缀，例如 dimensio/<名称>（1–40 个字母、数字或 . _ -）",
     maxLen: 40,
     adminOnly: true,
   },

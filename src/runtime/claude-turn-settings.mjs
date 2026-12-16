@@ -200,7 +200,9 @@ function prefLines(text) {
 // 阶梯的一格：「opus · xhigh（Opus 5.5，智力 57 · ¥0.86 订阅等效）」。只写限制（上下文小、不看图），能力不缺的不啰嗦。
 const fmtCost = (c) => (c >= 10 ? c.toFixed(1) : c >= 0.1 ? c.toFixed(2) : c > 0 ? String(+c.toPrecision(2)) : '?');
 function cell(c) {
-  const notes = [`智力 ${Math.round(c.ii)}${c.est ? '（估）' : ''} · ¥${fmtCost(c.cost)}${c.channel === 'sub' ? ' 订阅等效' : ''}`];
+  const notes = [c.unrated   // 用户手动指定的未评分模型：没有智力分与成本数据
+    ? '未评分'
+    : `智力 ${Math.round(c.ii)}${c.est ? '（估）' : ''} · ¥${fmtCost(c.cost)}${c.channel === 'sub' ? ' 订阅等效' : ''}`];
   if (c.ctx && c.ctx < 500_000) notes.push('上下文 ' + fmtCtx(c.ctx));
   if (c.channel !== 'sub' && !c.vision) notes.push('不看图');
   if (c.weaker) notes.push('比这档略弱');

@@ -72,7 +72,7 @@
       case "wait":
         return t("需要你的输入");
       case "tools":
-        return t("运行工具中…");
+        return t("正在运行工具…");
       case "think":
         return thinkShown ? "" : thinkingLabel(nowTick - ((turn.think && liveClock(turn.think)?.t0) || thinkSince));
       case "write":
@@ -109,7 +109,7 @@
 </script>
 
 {#snippet line()}
-  {#if elapsed}<span class="time" title={t("本轮已运行（不含卡片待处理的时间）")}>{elapsed}</span>{/if}
+  {#if elapsed}<span class="time" title={t("本轮运行时长（不含等待处理的时间）")}>{elapsed}</span>{/if}
   {#if hint}
     {#if elapsed}<span class="dot" aria-hidden="true">·</span>{/if}
     <span class="what" class:hx-shimmer={phase !== "wait"} class:wait={phase === "wait"} use:morphText={phase === "think" ? hint : phase}>{hint}</span>
@@ -119,12 +119,12 @@
     class="stop"
     class:armed
     onclick={onStop}
-    aria-label={t("停止这一轮")}
-    title={armed ? t("有工作流或子 agent 在跑，再点一次才停") : t("停止这一轮")}
+    aria-label={t("停止本轮")}
+    title={armed ? t("工作流或子 agent 运行中，再次点击以停止") : t("停止本轮")}
     use:press={{ scale: 0.95 }}
   >
     <Icon name="stop" size={14} fill />
-    <span>{armed ? t("再点一次停止") : t("停止")}</span>
+    <span>{armed ? t("再次点击以停止") : t("停止")}</span>
   </button>
 {/snippet}
 

@@ -150,7 +150,7 @@
     const active = node.status === 'running' || node.status === 'waiting' || (node.subtreeCounts?.active || 0) > 0;
     if (active) return { text: subagentStatusLabel(node.status === 'waiting' ? 'waiting' : 'running'), tone: node.status === 'waiting' ? 'warn' : 'live' };
     if (node.status === 'error') return { text: subagentStatusLabel('error'), tone: 'err' };
-    if ((node.subtreeCounts?.error || 0) > 0) return { text: t('部分出错'), tone: 'err' };
+    if ((node.subtreeCounts?.error || 0) > 0) return { text: t('部分失败'), tone: 'err' };
     return { text: subagentStatusLabel(node.status), tone: 'muted' };
   }
 
@@ -316,7 +316,7 @@
 
                 <span class="ag-c num r" class:dim={aDim}>
                   {#if a.status === 'error'}
-                    <span class="ag-err-tag">{t('出错')}</span>
+                    <span class="ag-err-tag">{t('失败')}</span>
                   {:else if a.status === 'killed'}
                     <span class="ag-kill-tag">{t('已停止')}</span>
                   {:else}
@@ -359,11 +359,11 @@
           {#if tk.kind === 'cron'}
             {t('周期任务')} · {cronLabel(tk.schedule)}
           {:else if tk.kind === 'timer'}
-            {t('定时唤醒')} · {due > now ? t('约 {d}后', { d: fmtLeft(due - now) }) : t('马上就到')}
+            {t('定时唤醒')} · {due > now ? t('约 {d}后', { d: fmtLeft(due - now) }) : t('片刻后')}
           {:else if stalled}
-            {t('{d}没有新输出', { d: fmtLeft(quietMs) })}
+            {t('{d}无新输出', { d: fmtLeft(quietMs) })}
           {:else}
-            {t('已跑 {d}', { d: fmtSpan(now - (tk.at || now)) })}
+            {t('已运行 {d}', { d: fmtSpan(now - (tk.at || now)) })}
           {/if}
         </span>
         {#if tk.logTail}
@@ -372,7 +372,7 @@
       {/if}
     </span>
     {#if !running}
-      <span class="ag-bg-st" title={tk.status === 'lost' ? t('bridge 或 Antigravity 重启时这个任务尚未完成') : ''}>{tk.status === 'error' ? t('出错') : tk.status === 'lost' ? t('已中断') : t('已结束')}</span>
+      <span class="ag-bg-st" title={tk.status === 'lost' ? t('Bridge 或 Antigravity 重启时，此任务尚未完成') : ''}>{tk.status === 'error' ? t('失败') : tk.status === 'lost' ? t('已中断') : t('已结束')}</span>
     {/if}
   </div>
 {/snippet}
@@ -421,18 +421,13 @@
               {activeCount > 0
                 ? t('{n} 个后台子代理运行中', { n: activeCount })
                 : runningTasks.length > 0
-                  ? t('{n} 个后台任务在跑', { n: runningTasks.length })
-                  : t('后台任务同步中')}
+                  ? t('{n} 个后台任务运行中', { n: runningTasks.length })
+                  : t('正在同步后台任务…')}
             </span>
-            <p class="ag-live-desc">
-              {activeCount > 0
-                ? t('子代理汇报到达后会自动推送回对话，无需手动追问。')
-                : t('任务结束或定时到点后，Antigravity 会自己接着干，不用手动追问。')}
-            </p>
             <div class="ag-live-acts">
               <button type="button" class="ag-sync-btn" disabled={agySubagents.syncing} onclick={() => doSync(true)}>
                 <span class="msr">refresh</span>
-                <span>{agySubagents.syncing ? t('同步中…') : t('立即检查同步')}</span>
+                <span>{agySubagents.syncing ? t('正在同步…') : t('立即同步')}</span>
               </button>
             </div>
           </div>
@@ -447,7 +442,7 @@
       {:else if !swarmSnap && !agents.length && !parentTasks.length}
         <div class="ag-empty">
           <span class="msr4 empty-ic">smart_toy</span>
-          <p>{t('多代理任务和后台子代理会显示在这里')}</p>
+          <p>{t('多代理任务与后台子代理将显示在此处')}</p>
         </div>
       {:else}
         {#if runningGroups.length > 0}
@@ -633,12 +628,6 @@
     line-height: 20px;
     font-weight: 500;
     color: var(--ag-on);
-  }
-  .ag-live-desc {
-    margin: 0;
-    font-size: 12px;
-    line-height: 17px;
-    color: var(--ag-on-dim);
   }
   .ag-live-acts {
     display: flex;

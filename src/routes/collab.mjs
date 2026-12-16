@@ -37,7 +37,7 @@ const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'applic
 function collabCtx(identify, req, res) {
   const ctx = requireCtx(identify, req, res);
   if (!ctx) return null;
-  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '快照访客不能使用协作' }); return null; }
+  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '快照访客无法使用协作' }); return null; }
   return ctx;
 }
 

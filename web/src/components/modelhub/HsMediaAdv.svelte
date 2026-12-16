@@ -12,7 +12,7 @@
   import { mediaConfigGet, mediaConfigSet, mediaTrial, mediaTrialResult } from '../../lib/modelHub.svelte.js';
   import { uiConfirm } from '../../lib/dialogs.js';
   import { showToast } from '../../lib/toast.svelte.js';
-  import { t, tr } from '../../lib/i18n.js';
+  import { t, tc, tr } from '../../lib/i18n.js';
 
   // svc：模型中心服务视图（media.providerId = 托管到 Studio 的服务 id）；model：服务视图里这个模型
   let { svc, model, narrow = false, onclosed, onsaved } = $props();
@@ -68,14 +68,14 @@
     draft.options = next;
     if (draft.defaults[k] === v) draft.defaults = { ...draft.defaults, [k]: '' };
   }
-  const cardDefault = (s) => (s.default === undefined || s.default === '' ? t('不传') : String((s.options || []).find((o) => o.value === s.default)?.label ?? s.default));
+  const cardDefault = (s) => (s.default === undefined || s.default === '' ? t('不发送') : String((s.options || []).find((o) => o.value === s.default)?.label ?? s.default));
 
   // —— 配方 ——
   const modeOpts = $derived([{ value: 'dialect', label: t('按服务方言') }, { value: 'recipe', label: t('调用配方') }]);
   async function useExample(id) {
     const ex = (cfg?.examples || []).find((x) => x.id === id);
     if (!ex) return;
-    if (draft.recipe.trim() && !(await uiConfirm(t('用示例换掉现在的配方？'), { okLabel: t('换掉') }))) return;
+    if (draft.recipe.trim() && !(await uiConfirm(t('用示例替换当前配方？'), { okLabel: t('替换') }))) return;
     draft.recipe = JSON.stringify(ex.recipe, null, 2);
   }
   // Tab 插两个空格（不跳出编辑框）；Shift+Tab 照常跳走
@@ -103,8 +103,8 @@
   }
   async function trial() {
     if (running || problem) return;
-    const ok = await uiConfirm(t('真发一次请求试跑？'), {
-      okLabel: t('试跑'), detail: t('会按这个模型的价格计费（视频按秒计）。用的是当前草稿，不用先保存；结果照常存进 Media Studio 的作品。'),
+    const ok = await uiConfirm(t('发送一次真实请求进行试运行？'), {
+      okLabel: t('试运行'), detail: t('将按此模型的价格计费，视频按秒计费。使用当前草稿，无需先保存；结果将保存到 Media Studio 的作品中。'),
     });
     if (!ok || !alive) return;
     running = 'real'; out = null;
@@ -127,8 +127,8 @@
       poll(id, t0);
     }, 1500);
   }
-  const stateText = (j) => (!j ? '' : j.state === 'done' ? t('完成，出了 {n} 件，已存进 Media Studio 的作品', { n: (j.result || []).length })
-    : j.state === 'error' ? t('失败') : j.state === 'canceled' ? t('已取消') : t('进行中 · {s} 秒', { s: j.elapsed || 0 }));
+  const stateText = (j) => (!j ? '' : j.state === 'done' ? t('已完成，生成 {n} 项，已保存到 Media Studio 的作品', { n: (j.result || []).length })
+    : j.state === 'error' ? t('失败') : j.state === 'canceled' ? t('已取消') : t('运行中 · {s} 秒', { s: j.elapsed || 0 }));
   const sec = (ms) => (ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms');
   const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search; } catch { return u; } };
   const headerLines = (h) => Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
@@ -148,7 +148,7 @@
   }
   async function clearAll() {
     if (saving) return;
-    if (!(await uiConfirm(t('清除这个模型的全部调用配置？'), { danger: true, okLabel: t('清除'), detail: t('补的参数、额外请求体和调用配方都会删掉，恢复按服务方言调用。') }))) return;
+    if (!(await uiConfirm(t('清除此模型的全部调用配置？'), { danger: true, okLabel: t('清除'), detail: t('补充的参数、额外请求体和调用配方将被删除，并恢复按服务方言调用。') }))) return;
     saving = true; err = '';
     try {
       const r = await mediaConfigSet({ key, over: null, recipe: null });
@@ -160,7 +160,7 @@
   }
   async function onclose() {
     if (!dirty || saving) return !saving;
-    return uiConfirm(t('有改动没保存，确定放弃？'), { danger: true, okLabel: t('放弃') });
+    return uiConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
   }
 </script>
 
@@ -179,15 +179,12 @@
       {:else}{t('正在读取…')}{/if}
     </div>
   {:else}
-    <p class="lead">{t('只对这一个模型生效。补参数、改默认值，或者用调用配方自己描述接口怎么调；模型中心同步模型清单时不会冲掉这里的设置。')}</p>
-
     <section class="grp">
       <h4 class="gt">{t('调用方式')}</h4>
       <div class="card">
         <div class="row">
           <div class="lab">
-            <div class="nm"><span class="nt">{draft.recipeOn ? t('照调用配方发请求') : t('按「{d}」方言发请求', { d: DIALECT[cfg.provider.dialect] || cfg.provider.dialect })}</span></div>
-            <p class="hint">{draft.recipeOn ? t('提交、轮询、取结果都照下面的配方；地址和 Key 仍用这个服务的') : t('bridge 自带的适配；中转站的接口不标准、接不通时改用调用配方')}</p>
+            <div class="nm"><span class="nt">{draft.recipeOn ? t('按调用配方发送请求') : t('按「{d}」方言发送请求', { d: DIALECT[cfg.provider.dialect] || cfg.provider.dialect })}</span></div>
           </div>
           <div class="ctl"><HsSeg label={t('调用方式')} options={modeOpts} value={draft.recipeOn ? 'recipe' : 'dialect'}
             onchange={(v) => { draft.recipeOn = v === 'recipe'; if (draft.recipeOn && !draft.recipe.trim() && cfg.examples?.length) draft.recipe = JSON.stringify((cfg.examples.find((x) => x.kind === (cfg.kind || '')) || cfg.examples[0]).recipe, null, 2); }} /></div>
@@ -215,9 +212,9 @@
       <h4 class="gt">{t('参数')}</h4>
       <div class="card">
         {#if recipeChanged}
-          <p class="note">{t('调用方式改了：先保存，参数表会按新的卡更新，再来补取值、改默认值。')}</p>
+          <p class="note">{t('调用方式已更改。请先保存，参数列表更新后再补充取值或修改默认值。')}</p>
         {:else if !params.length}
-          <p class="note">{t('这个模型没有能在这里调的参数。')}</p>
+          <p class="note">{t('此模型暂无可调整的参数。')}</p>
         {:else}
           {#each params as s (s.key)}
             {@const mine = draft.options[s.key] || []}
@@ -231,11 +228,11 @@
                     {/each}
                     {#if adding === s.key}
                       <!-- svelte-ignore a11y_autofocus -->
-                      <input class="addin" bind:value={addText} placeholder={t('取值，回车添加')} autofocus spellcheck="false"
+                      <input class="addin" bind:value={addText} placeholder={t('输入取值，按 Enter 添加')} autofocus spellcheck="false"
                         onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOption(s.key); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); adding = ''; addText = ''; } }}
-                        onblur={() => addOption(s.key)} aria-label={t('给「{name}」补取值', { name: tr(s.label || s.key) })} />
+                        onblur={() => addOption(s.key)} aria-label={t('为「{name}」添加取值', { name: tr(s.label || s.key) })} />
                     {:else}
-                      <button type="button" class="addv" onclick={() => { adding = s.key; addText = ''; }}>{@html svg(G.plus, 1.8)}{t('补取值')}</button>
+                      <button type="button" class="addv" onclick={() => { adding = s.key; addText = ''; }}>{@html svg(G.plus, 1.8)}{t('添加取值')}</button>
                     {/if}
                   </div>
                 {/if}
@@ -249,8 +246,8 @@
                   </select>
                 {:else if s.type === 'bool'}
                   <select class="sel" bind:value={draft.defaults[s.key]} aria-label={t('{name} 的默认值', { name: tr(s.label || s.key) })}>
-                    <option value="">{t('默认 · {v}', { v: s.default === undefined ? t('不传') : s.default ? t('开') : t('关') })}</option>
-                    <option value="true">{t('开')}</option><option value="false">{t('关')}</option>
+                    <option value="">{t('默认 · {v}', { v: s.default === undefined ? t('不发送') : s.default ? tc('开关', '开启') : tc('开关', '关闭') })}</option>
+                    <option value="true">{tc('开关', '开启')}</option><option value="false">{tc('开关', '关闭')}</option>
                   </select>
                 {:else}
                   <input class="in" class:num={s.type === 'number' || s.type === 'seed'} inputmode={s.type === 'number' || s.type === 'seed' ? 'decimal' : undefined}
@@ -268,21 +265,21 @@
         <h4 class="gt">{t('额外请求体')}</h4>
         <div class="card pad">
           <textarea class="code sm" rows="4" wrap="off" spellcheck="false" autocomplete="off" bind:value={draft.extra} onkeydown={onTab} placeholder={'{ "moderation": "low" }'} aria-label={t('额外请求体')}></textarea>
-          <p class="hint">{t('原样并进每次的请求体；调用时给的 extra 里同名的键压过这里。')}</p>
+          <p class="hint">{t('将原样合并到每次请求的请求体中；调用时传入的 extra 中的同名键优先。')}</p>
         </div>
       </section>
     {/if}
 
     <section class="grp">
-      <h4 class="gt">{t('预演与试跑')}</h4>
+      <h4 class="gt">{t('预演与试运行')}</h4>
       <div class="card pad">
         <div class="trow">
-          <input class="in grow" bind:value={prompt} placeholder={t('试跑用的描述，例如「一只橘猫，水彩」')} aria-label={t('试跑用的描述')}
+          <input class="in grow" bind:value={prompt} placeholder={t('试运行描述，例如：一只橘猫，水彩')} aria-label={t('试运行描述')}
             onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); preview(); } }} />
           <button type="button" class="btn" disabled={!!running || !!problem} class:busy={running === 'dry'} onclick={preview}>{t('预演')}</button>
-          <button type="button" class="btn" disabled={!!running || !!problem} class:busy={running === 'real'} onclick={trial}>{t('试跑…')}</button>
+          <button type="button" class="btn" disabled={!!running || !!problem} class:busy={running === 'real'} onclick={trial}>{t('试运行…')}</button>
         </div>
-        <p class="hint">{t('都用当前草稿，不用先保存。预演只拼出请求给你看、不花钱；试跑真发一次（会计费），记下每一步的原始请求与响应。要素材的模型请在 Media Studio 里试。')}</p>
+        <p class="hint">{t('均使用当前草稿，无需先保存。预演仅生成请求供查看，不产生费用；试运行将发送真实请求并计费，同时记录每一步的原始请求与响应。需要输入素材的模型请在 Media Studio 中测试。')}</p>
 
         {#if out?.kind === 'err'}
           <p class="oerr" role="alert">{out.error}</p>
@@ -292,14 +289,14 @@
               <div class="ohead"><span class="mth">{out.request.submit.method}</span><span class="url" title={out.request.submit.url}>{out.request.submit.url}</span></div>
               {#if Object.keys(out.request.submit.headers || {}).length}<pre class="pre">{headerLines(out.request.submit.headers)}</pre>{/if}
               {#if out.request.submit.body}<pre class="pre">{out.request.submit.body}</pre>{/if}
-              {#if out.request.poll}<p class="ometa">{t('然后轮询 {p}，直到 {s} 是 {d}', { p: out.request.poll.path || out.request.poll.url, s: out.request.poll.status, d: (out.request.poll.done || []).join(' / ') })}</p>{/if}
+              {#if out.request.poll}<p class="ometa">{t('随后轮询 {p}，直至 {s} 为 {d}', { p: out.request.poll.path || out.request.poll.url, s: out.request.poll.status, d: (out.request.poll.done || []).join(' / ') })}</p>{/if}
             {:else}
               <p class="ometa">{out.note ? tr(out.note) : ''}</p>
             {/if}
-            <p class="ometa">{t('实际发的参数')}</p>
+            <p class="ometa">{t('实际发送的参数')}</p>
             <pre class="pre">{JSON.stringify(out.params || {}, null, 2)}</pre>
             {#if out.warnings}
-              <p class="owarn">{t('没照原样生效：{list}', { list: [...(out.warnings.ignored || []).map((x) => (typeof x === 'string' ? x : x.key)), ...(out.warnings.changed || []).map((x) => x.key)].join('、') })}</p>
+              <p class="owarn">{t('未按原值生效：{list}', { list: [...(out.warnings.ignored || []).map((x) => (typeof x === 'string' ? x : x.key)), ...(out.warnings.changed || []).map((x) => x.key)].join('、') })}</p>
             {/if}
           </div>
         {:else if out?.kind === 'real'}
@@ -332,7 +329,6 @@
 <style>
   .wait { display: flex; align-items: center; gap: 12px; padding: 28px 2px; font-size: 13px; color: var(--st-muted); }
   .ferr2 { color: var(--pm-red); }
-  .lead { margin: 14px 2px 0; font-size: 13px; line-height: 1.6; color: var(--st-muted); }
   .grp { margin-top: 22px; }
   .gt { margin: 0 0 8px 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--st-muted); }
   .card { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--st-line); padding: 0 18px; }

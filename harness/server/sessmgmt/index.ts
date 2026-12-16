@@ -142,7 +142,7 @@ export function mountSessionMgmt(app: Express): void {
     const id = sid(req);
     if (!id) return void res.status(400).json({ error: "bad session id" });
     const r = await renameSession(id, req.body?.title);
-    if (!r.ok) return void res.status(r.error === "没有这个会话" ? 404 : 400).json({ error: r.error });
+    if (!r.ok) return void res.status(r.error === "没有这个会话" || r.error === "未找到该会话" ? 404 : 400).json({ error: r.error });
     emitGlobal({ e: "session_title", id, title: r.title, at: Date.now() });
     noteListChanged("sessions");
     res.json(r);

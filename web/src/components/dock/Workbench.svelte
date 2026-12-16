@@ -502,10 +502,10 @@
   const blockText = $derived.by(() => {
     const k = sort?.block?.lack;
     if (!sort?.block) return '';
-    if (k?.w > 0) return t('并排 {n} 张放不下 · 窗口还差 {px}px', { n: k.n, px: k.w });
-    if (k?.w < 0) return t('并排 {n} 张放不下', { n: k.n });
-    if (k?.h > 0) return t('再叠就太矮了 · 高度还差 {px}px', { px: k.h });
-    return t('这里放不下');
+    if (k?.w > 0) return t('无法并排 {n} 张卡片 · 窗口需加宽 {px}px', { n: k.n, px: k.w });
+    if (k?.w < 0) return t('无法并排 {n} 张卡片', { n: k.n });
+    if (k?.h > 0) return t('无法继续叠放 · 窗口需加高 {px}px', { px: k.h });
+    return t('此处空间不足');
   });
   function paintHints() {
     const s = sort;
@@ -666,7 +666,7 @@
   // 的大小，开在松手处、指针落在新窗口标题栏上。
   const wsName = (ws) => String(ws || '').split(/[\\/]/).filter(Boolean).pop() || '';
   function tearOut(v, e, p, s) {
-    if (p.pop === 'old') { dropToast(t('桌面客户端更新后才能把卡片拖成独立窗口')); return; }
+    if (p.pop === 'old') { dropToast(t('无法将卡片拖出为独立窗口，请更新桌面客户端。')); return; }
     const url = popOut.url(v);
     const width = Math.round(Math.max(480, Math.min(1400, s.w || 560)));
     const height = Math.round(Math.max(420, Math.min(1200, (s.h || 640) + 32)));
@@ -681,13 +681,13 @@
       let bg = '';
       try { bg = getComputedStyle(dockEl || document.documentElement).getPropertyValue('--wb-card').trim(); } catch {}
       Promise.resolve(bdOf().window.openChat({ url, key: popOut.key(v), title: winTitle, x, y, width, height, bg }))
-        .then((r) => { if (r && r.ok === false) fail(t('没能打开新窗口')); })
-        .catch(() => fail(t('没能打开新窗口')));
+        .then((r) => { if (r && r.ok === false) fail(t('无法打开新窗口')); })
+        .catch(() => fail(t('无法打开新窗口')));
       return;
     }
     let w = null;
     try { w = window.open(url, 'bridge-card-' + v, `popup=yes,width=${width},height=${height},left=${x},top=${y}`); } catch {}
-    if (!w) fail(t('浏览器拦下了新窗口——允许本站弹出窗口后再拖一次'));
+    if (!w) fail(t('浏览器已拦截新窗口。请允许此网站弹出窗口后重新拖动。'));
     else { try { w.focus(); } catch {} }
   }
   // 无边框卡片窗口的窗控（桌面壳注入；网页弹窗 / 老壳没有 → 不摆这三颗，用系统标题栏）
@@ -818,7 +818,7 @@
     {@render panel(view)}
   {:else if !st.ws && !(view === 'files' && st.filesTarget?.ws)}
     <!-- 文件卡带着定位目标时照样能开，不要求这个对话已经绑了工作空间 -->
-    {#if empty}{@render empty(view)}{:else}<div class="wb-wait">{t('工作空间加载中…')}</div>{/if}
+    {#if empty}{@render empty(view)}{:else}<div class="wb-wait">{t('正在加载工作空间…')}</div>{/if}
   {:else}
     <SharedPanel {host} {view} {wide} {snap} {theme} {files} active={Boolean(pageActive && cardActive)} onExitFiles={exitFiles} />
   {/if}
@@ -840,7 +840,7 @@
       <button class="wb-cbtn" aria-label={t('最小化')} title={t('最小化')} onclick={() => winCtl.minimize()}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6.5 12h11"/></svg>
       </button>
-      <button class="wb-cbtn" aria-label={winMax ? t('还原') : t('放大')} title={winMax ? t('还原') : t('放大铺满')} onclick={() => winCtl.toggleMaximize()}>{@html dockIcon(winMax ? 'shrink' : 'expand')}</button>
+      <button class="wb-cbtn" aria-label={winMax ? t('还原') : t('最大化')} title={winMax ? t('还原') : t('最大化')} onclick={() => winCtl.toggleMaximize()}>{@html dockIcon(winMax ? 'shrink' : 'expand')}</button>
       <button class="wb-cbtn" aria-label={t('关闭')} title={t('关闭')} onclick={() => winCtl.close()}>{@html dockIcon('close')}</button>
     {/if}
   </header>
@@ -898,7 +898,7 @@
           <span class="wb-card-t">{c.tool?.label}</span>
           {#if c.tool?.badge}<span class="wb-card-n">{c.tool.badge}</span>{/if}
           {#if c.tool?.hot}<i class="wb-hot" aria-hidden="true"></i>{/if}
-          <button class="wb-cbtn" aria-label={maxed === c.v ? t('还原') : t('放大')} title={maxed === c.v ? t('还原') : t('放大铺满')} onclick={() => host.toggleMax(c.v)}>{@html dockIcon(maxed === c.v ? 'shrink' : 'expand')}</button>
+          <button class="wb-cbtn" aria-label={maxed === c.v ? t('还原') : t('最大化')} title={maxed === c.v ? t('还原') : t('最大化')} onclick={() => host.toggleMax(c.v)}>{@html dockIcon(maxed === c.v ? 'shrink' : 'expand')}</button>
           <button class="wb-cbtn" aria-label={c.tool?.closeLabel || t('关闭')} title={t('关闭')} onclick={() => host.closeView(c.v)}>{@html dockIcon('close')}</button>
         </header>
         <div class="wb-card-body">{@render body(c.v, c.on && !(coverBy && coverBy !== c.v))}</div>
@@ -908,7 +908,7 @@
     {#each seams as s (s.key)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="wb-seam" class:row={s.axis === 'row'} class:col={s.axis === 'col'} class:on={resizing === s.key} class:snap={resizing === s.key && seamSnap} style={s.css}
-        title={s.axis === 'row' ? t('拖拽调整左右两边的宽度（双击等分）') : t('拖拽调整上下两张的高度（双击等分）')}
+        title={s.axis === 'row' ? t('拖拽调整左右宽度，双击均分') : t('拖拽调整上下高度，双击均分')}
         onpointerdown={(e) => seamDown(e, s)} ondblclick={() => seamReset(s)}></div>
     {/each}
   </div>

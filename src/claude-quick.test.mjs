@@ -148,7 +148,7 @@ test('pruneQuick 按最后活动回收：30 天内的不动，过期的整只进
     assert.equal(recycledQuickCount(ctx), 0);
     const r2 = await pruneQuick(ctx, { now });
     assert.equal(r2.recycled, 0, '刚恢复的不会马上又被收走');
-    assert.throws(() => restoreQuick(ctx, old.id), /没有/);
+    assert.throws(() => restoreQuick(ctx, old.id), /已无/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -191,7 +191,7 @@ test('pruneQuick 不动在跑的会话、已存为工作空间的桶；继续保
     assert.equal(r.recycled, 0);
     assert.ok(existsSync(a.path) && existsSync(b.path) && existsSync(c.path));
     assert.ok(!quickProjects(ctx).some((p) => p.id === c.id), '存走的桶不再算临时对话');
-    assert.throws(() => keepQuick(ctx, c.id), /不在/);
+    assert.throws(() => keepQuick(ctx, c.id), /不存在/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

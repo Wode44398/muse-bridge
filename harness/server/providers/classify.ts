@@ -35,19 +35,19 @@ export interface Classified {
 }
 
 const SUMMARY: Record<ErrorClass, string> = {
-  auth: "API key 无效、过期或没有这个模型的权限（provider 说的）：去设置里换 key 或换模型",
-  egress_blocked: "请求在出口被拒（代理、CDN 或地区限制，不是 key 的问题）：检查出站代理的出口",
-  rate_limit: "被限流了：会稍后自动重试",
-  upstream_busy: "上游繁忙或过载：会稍后自动重试",
-  billing: "账户欠费或额度用完：充值或换一个模型后再试（重试没用）",
-  context_overflow: "上下文超出了模型窗口：先压缩再试",
-  request_too_large: "请求体过大（多半是图片或很长的工具结果）：先压缩再试",
-  image_too_large: "有张图超过了模型的单张上限：会把图压小后自动重发",
-  timeout: "上游或网关超时：会稍后自动重试",
-  server: "provider 服务端出错：会稍后自动重试",
-  bad_request: "请求被拒绝（参数或模型名不对）：重试没用",
-  endpoint: "接口地址或协议不对：去「模型服务」点「检测连接」",
-  not_chat: "这个型号不是对话模型（语音识别 / 合成、向量这类）：换一个型号",
+  auth: "模型服务报告 API Key 无效、已过期或无权使用此模型。请在设置中更换 Key 或切换模型。",
+  egress_blocked: "请求在出口处被拒绝，原因可能是代理、CDN 或地区限制，与 API Key 无关。请检查出站代理的出口。",
+  rate_limit: "已被限流，稍后将自动重试",
+  upstream_busy: "上游繁忙或过载，稍后将自动重试",
+  billing: "账户欠费或额度已用尽，重试无效。请充值或切换模型后再试。",
+  context_overflow: "上下文超出模型窗口，请压缩后重试",
+  request_too_large: "请求体过大（通常由图片或过长的工具结果导致），请压缩后重试",
+  image_too_large: "图片超过模型的单张大小上限，将压缩后自动重发",
+  timeout: "上游或网关超时，稍后将自动重试",
+  server: "模型服务端异常，稍后将自动重试",
+  bad_request: "请求被拒绝（参数或模型名称错误），重试无效",
+  endpoint: "接口地址或协议错误，请在「模型服务」中点击「检测连接」",
+  not_chat: "此型号不是对话模型（例如语音识别、语音合成或向量模型），请更换型号",
   unknown: "未知错误",
 };
 
@@ -201,12 +201,12 @@ function customClassified(status: number, p: Parsed, raw: string, ctx: ErrorCtx,
   // 「是不是在说型号」：英文 model、中文「模型 / 型号」、或原文里提到这个型号 ID（国内中转的 404「模型 xxx 不存在」）
   const mentionsModel = p.schema && MK.mentionsModel(p.message, ctx.model);
   if ((status === 404 && !mentionsModel) || status === 405) {
-    return { ...done("endpoint", upstream), summary: `接口地址或协议不对：POST ${ctx.url} 返回 ${status}，这里不是 ${PROTO_NAME[ctx.protocol]} 接口；去${svc}点「检测连接」` };
+    return { ...done("endpoint", upstream), summary: `接口地址或协议有误：POST ${ctx.url} 返回 ${status}，此地址不是 ${PROTO_NAME[ctx.protocol]} 接口。请在${svc}中点击「检测连接」。` };
   }
-  if (status === 404) return { ...done("bad_request", upstream), summary: `找不到型号「${ctx.model}」：去${svc}刷新型号或换一个` };
+  if (status === 404) return { ...done("bad_request", upstream), summary: `未找到型号「${ctx.model}」，请在${svc}中刷新模型或更换型号` };
   // 不收音频 ≠ 不是对话模型：中转不认 input_audio 时型号照样能对话，别引导用户把它关掉
-  if (MK.looksNoAudio(status, raw)) return { ...done("bad_request", upstream), summary: `「${ctx.model}」（或这个服务）不收音频：去掉音频附件再发，或在${svc}里关掉这个型号的「音频」能力` };
-  if (MK.looksNotChat(status, raw)) return { ...done("not_chat", upstream), summary: `「${ctx.model}」不是对话模型（语音识别 / 合成、向量这类）：换一个型号，或在${svc}里把它关掉` };
+  if (MK.looksNoAudio(status, raw)) return { ...done("bad_request", upstream), summary: `「${ctx.model}」（或此服务）不支持音频输入，请移除音频附件后重新发送，或在${svc}中关闭此型号的「音频」能力` };
+  if (MK.looksNotChat(status, raw)) return { ...done("not_chat", upstream), summary: `「${ctx.model}」不是对话模型（例如语音识别、语音合成或向量模型），请更换型号，或在${svc}中将其关闭` };
   return null;
 }
 
@@ -217,7 +217,7 @@ export function classifyHttpError(status: number, body: string, headers?: Header
     const c = customClassified(status, p, body, ctx, upstream);
     if (c) return c;
     const base = classifyHttpError(status, body, headers);
-    if (base.class === "auth") return { ...base, summary: `「${ctx.name}」的 API Key 被拒绝或没有这个型号的权限：去「模型服务 › ${ctx.name}」检查 Key 和鉴权方式` };
+    if (base.class === "auth") return { ...base, summary: `「${ctx.name}」的 API Key 被拒绝或无权使用此型号，请在「模型服务 › ${ctx.name}」中检查 Key 与鉴权方式` };
     return base;
   }
   const server = headers?.get("server")?.toLowerCase() ?? "";

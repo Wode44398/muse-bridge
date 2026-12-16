@@ -20,7 +20,7 @@
   }
 </script>
 
-<div class="stats" class:picking={picked !== null} role="group" aria-label={t("记忆按状态计数")}>
+<div class="stats" class:picking={picked !== null} role="group" aria-label={t("各状态记忆数量")}>
   {#each LANES as lane (lane)}
     {@const n = counts[lane]}
     <button
@@ -33,7 +33,6 @@
     >
       <span class="lab"><MemoryGlyph kind={LANE_GLYPH[lane]} size={12} />{LANE_TEXT[lane].label}</span>
       <span class="num">{fmtCount(n)}</span>
-      <span class="hint">{LANE_TEXT[lane].hint}</span>
     </button>
   {/each}
 </div>
@@ -109,15 +108,6 @@
   }
   .zero .num {
     color: var(--text3);
-  }
-  .hint {
-    max-width: 100%;
-    font-size: var(--fs-xs);
-    line-height: 1.4;
-    color: var(--text3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   /* 手机：两列两行，横线补上行与行的分隔 */
   @media (max-width: 599px), (max-width: 699px) and (max-device-aspect-ratio: 699/1000) {

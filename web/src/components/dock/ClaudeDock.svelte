@@ -65,7 +65,7 @@
     <TasksPanel {wide} />
   {:else}
     {@const w = workbenchByKey(view)}
-    {#if w}<PluginWorkbench {w} />{:else}<div class="gone">{t('这个插件页面不在了（插件被关掉或卸载了）')}</div>{/if}
+    {#if w}<PluginWorkbench {w} />{:else}<div class="gone">{t('此插件页面已不可用，插件可能已停用或卸载。')}</div>{/if}
   {/if}
 {/snippet}
 

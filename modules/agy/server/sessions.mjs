@@ -237,6 +237,30 @@ export function noteSessionMeta(agyDir, sessionId, patch = {}) {
   return next;
 }
 
+// 工作目录整体挪了（核心 collab/move.mjs 经协作驱动的 pathMoved 调）：侧车表里每个会话的 cwd 与附加目录交给 map(dir) → 新路径 | null（null = 不动）。
+// 一次落盘、不动 updatedAt（挪目录不算会话有动静，列表顺序不变）；彻底删掉的墓碑不碰。返回改了几个会话。
+export function rebaseSessionDirs(agyDir, map) {
+  if (!agyDir || typeof map !== 'function') return 0;
+  const store = readMetaStore(agyDir);
+  let n = 0;
+  for (const [id, meta] of Object.entries(store.sessions)) {
+    if (!meta || typeof meta !== 'object' || meta.deleted) continue;
+    let hit = false;
+    const next = { ...meta };
+    const cwd = meta.cwd ? map(meta.cwd) : null;
+    if (cwd && cwd !== meta.cwd) { next.cwd = normalizeAgyPath(cwd); hit = true; }
+    if (Array.isArray(meta.additionalDirectories)) {
+      const dirs = meta.additionalDirectories.map((d) => (typeof d === 'string' && map(d)) || d);
+      if (dirs.some((d, i) => d !== meta.additionalDirectories[i])) { next.additionalDirectories = [...new Set(dirs)]; hit = true; }
+    }
+    if (!hit) continue;
+    store.sessions[id] = next;
+    n++;
+  }
+  if (n) { writeMetaStore(agyDir, store); invalidateSessionsCache(); }
+  return n;
+}
+
 export function rememberSessionConfig(agyDir, sessionId, configPatch = {}, extra = {}) {
   const clean = {};
   for (const k of ['model', 'thought_level', 'mode']) {
@@ -723,7 +747,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
   const client = acpFor(ctx, id);
   noteSessionOwner(ctx, client, id);
   const meta = getSessionMeta(ctx?.agyDir, id) || {};
-  if (meta.deleted) throw Object.assign(new Error('这个对话已经删除'), { status: 404 });
+  if (meta.deleted) throw Object.assign(new Error('该对话已删除'), { status: 404 });
   const settings = loadAgySettings(ctx?.agyDir);
 
   // 正在跑的会话（含后台自动唤醒的被动 gen）不能 session/load（会打断这一轮或杀子代理）：

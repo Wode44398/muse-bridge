@@ -31,7 +31,7 @@
   async function openPlugin() {
     if (!panel) return;
     // 桌面 / 网页要先关掉这张面板才能推设置页：有没保存的开关先问一句（安卓另起 WebView，这张面板留着）
-    if (!inAndroidApp() && dirtyOut && !(await uiConfirm(t('有改动没保存，确定放弃？')))) return;
+    if (!inAndroidApp() && dirtyOut && !(await uiConfirm(t('放弃未保存的更改？')))) return;
     if (inAndroidApp()) { openPluginStandalone(panel.id, { title: panelTitle(panel) }).catch((e) => uiAlert(tr(e?.body?.error || e?.message || String(e)), { type: 'error' })); return; }
     onClose?.();
     openSettings('plg-' + panel.id);
@@ -47,19 +47,17 @@
     try {
       await hubPost('builtin', { id: b0.id, enabled, models: on, ...(cp.canShare ? { shared } : {}) });
       dirtyOut = false; showToast(t('已保存')); onClose?.();
-    } catch (e) { err = e.message || t('没保存上'); }
+    } catch (e) { err = e.message || t('保存失败'); }
     saving = false;
   }
 </script>
 
 <div class="body">
-  <p class="hint">{t('在这台服务器上本地生成图像，不用地址和 Key。打开的模型会出现在 Media Studio 里。')}</p>
   {#if managed}
     <button type="button" class="mgd" disabled={!panel} onclick={openPlugin}
       aria-label={panel ? t('打开 {name}', { name: panelTitle(panel) || managed.pluginName }) : undefined}>
       <span class="mgd-t">
         <span class="mgd-l">{t('由「{name}」插件管理', { name: managed.pluginName })}</span>
-        <span class="mgd-s">{t('什么时候加载、启动参数在插件里改')}</span>
       </span>
       {#if panel}<svg class="mgd-c" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
     </button>
@@ -71,8 +69,8 @@
     </label>
     {#if cp.canShare}
       <label class="tog">
-        <span class="tog-l">{t('共享给成员')}</span>
-        <SToggle checked={shared} onchange={(v) => (shared = v)} label={t('共享给成员')} />
+        <span class="tog-l">{t('与成员共享')}</span>
+        <SToggle checked={shared} onchange={(v) => (shared = v)} label={t('与成员共享')} />
       </label>
     {/if}
   </div>
@@ -87,7 +85,6 @@
 
 <style>
   .body { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 22px; }
-  .hint { margin: 0 2px; font-size: 12.5px; line-height: 1.5; color: var(--st-muted); }
   .togs { display: flex; flex-wrap: wrap; gap: 8px 28px; }
   .mgd { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 9px 12px 9px 14px; border: 0; border-radius: 12px;
     background: var(--st-seg); color: var(--text); font: inherit; text-align: left; cursor: pointer;
@@ -98,7 +95,6 @@
   .mgd:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--st-surface), 0 0 0 4px color-mix(in srgb, var(--text) 55%, transparent); }
   .mgd-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .mgd-l { font-size: 13.5px; font-weight: 500; }
-  .mgd-s { font-size: 12px; color: var(--st-muted); }
   .mgd-c { flex: none; width: 14px; height: 14px; color: var(--st-muted); }
   .tog { align-self: flex-start; display: flex; align-items: center; gap: 12px; min-height: 36px; cursor: pointer; }
   .tog-l { font-size: 13.5px; color: var(--text); user-select: none; -webkit-user-select: none; }
@@ -117,13 +113,11 @@
   .btn:active:not(:disabled) { transform: scale(.96); }
   @media (max-width: 699px) {
     .body { padding: 10px 16px 24px; gap: 20px; }
-    .hint { margin: 0 4px; }
     .togs { flex-direction: column; gap: 4px; }
     .tog { align-self: stretch; justify-content: space-between; min-height: 44px; padding: 0 4px; cursor: default; }
     .tog-l { font-size: 15px; }
     .mgd { min-height: 56px; border-radius: 14px; }
     .mgd-l { font-size: 15px; }
-    .mgd-s { font-size: 13px; }
     .btn { height: 44px; border-radius: 14px; font-size: 15px; }
     .bar .btn { flex: 1; }
   }

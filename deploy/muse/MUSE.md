@@ -171,7 +171,7 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 - 令牌就是管理员密码，请马上存进密码管理器或备忘录。他用它登录成功一次之后，你这边就再也看不到它了；丢了可以找你重置，重置后旧令牌作废。
 - 用临时地址时：地址大约每几个小时变一次（VM 重启导致），变了你会主动告诉他，他也可以随时问你「地址是多少」。**令牌不会变，但换了地址要重新用令牌登录一次**（浏览器的登录状态是跟着网址存的）。嫌麻烦可以换成自己的域名（第 5 节）。
 - 这个地址谁拿到都能打开登录页，但没有令牌或账号进不去。
-- **顺带告诉他有安卓 app**（结果块里「安卓 app」那一行）：用安卓手机的浏览器打开地址并登录，进设置根页「插件」分组里的「安卓 App」就能下载安装；也可以直接从 GitHub 下载 `https://github.com/Wode44398/muse-bridge/releases/latest/download/MuseBridge.apk`。这个 app 就是 bridge 的安卓 App：界面打包在 app 里（网速慢也秒开），连上后显示 Muse Bridge 品牌，桌面图标名字是 The Bridge；版本跟着所连服务器走，服务器升级后 app 里设置根页的「软件更新」会提示新版本。第一次打开在「连接你的 bridge 服务器」页扫码或手动填地址（可直接粘贴你回复的整句话）；临时地址变了一般会自动跟过去，没跟上就在 app 的「设置 › 关于 › 服务器地址」里更换。以前装过 Muse 旧版 app 的用户会看到换装提示，装新的、登录后卸载旧的。iPhone 目前没有 app，用 Safari 的「添加到主屏幕」。
+- **顺带告诉他有安卓 app**（结果块里「安卓 app」那一行）：用安卓手机的浏览器打开地址并登录，进设置根页「插件」分组里的「安卓 App」就能下载安装；也可以直接从 GitHub 下载 `https://github.com/Wode44398/muse-bridge/releases/latest/download/MuseBridge.apk`。这个 app 就是 bridge 的安卓 App：界面打包在 app 里（网速慢也秒开），连上后显示 Muse Bridge 品牌，桌面图标名字是 The Bridge；版本跟着所连服务器走，服务器升级后 app 里设置根页的「软件更新」会提示新版本。第一次打开在「连接 Bridge」页扫码或手动填地址（可直接粘贴你回复的整句话）；临时地址变了一般会自动跟过去，没跟上就在 app 的「设置 › 关于 › 服务器地址」里更换。以前装过 Muse 旧版 app 的用户会看到换装提示，装新的、登录后卸载旧的。iPhone 目前没有 app，用 Safari 的「添加到主屏幕」。
 
 交付完，接着第 4 节：问他要不要你带他上手。
 
@@ -198,7 +198,7 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 Claude 需要用户自己的 Claude 订阅（Pro 或 Max）。令牌**只能在他自己的电脑上生成**，不能在这台 VM 上生成（原因见第 0 节第 2 条）：
 1. 在他自己的电脑上装 Claude Code（官方安装方式，或者 `npm install -g @anthropic-ai/claude-code`）。
 2. 在终端运行 `claude setup-token`，浏览器里登录 Claude 账号并授权，终端会打印一串以 `sk-ant-oat` 开头的长期令牌。
-3. **推荐做法**：回到 Muse Bridge，打开「设置 → Claude Code」（设置首页「分页」那排卡片里的 Claude Code），在「订阅号池」里点「添加账号」，把令牌粘进去（服务端控制台的「Claude 账号」页也一样）。这样令牌不经过聊天记录。
+3. **推荐做法**：回到 Muse Bridge，打开「设置 → Claude Code」（设置首页「分页」那排卡片里的 Claude Code），在「订阅账号池」里点「添加账号」，把令牌粘进去（服务端控制台的「Claude 账号」页也一样）。这样令牌不经过聊天记录。
 4. 他更想让你代配的话：先说明令牌发在聊天里会留在聊天记录中；他把令牌发给你后，你执行 `bash /home/hatch/bridge-ops/bootstrap.sh set-claude-token <令牌>`，然后提醒他删掉聊天里那条消息。控制台「Claude 账号」里的当前账号如果存着旧令牌，这条命令会一并换掉它（输出里会说）。
 
 配好之后，让他在 Claude Code 页发一句「你好，介绍一下你能做什么」，有回复就说明通了。
@@ -238,10 +238,10 @@ bash /home/hatch/bridge-ops/bootstrap.sh set-api-key MIMO_SEARCH_API_KEY <key>
 ### 4.8 用 agent 密钥帮用户操作 Muse Bridge（可选）
 Muse Bridge 自带一套给 agent 用的 HTTP 接口（入口 `/agent`，项目手册 `/agent/manual`）：用户给你一把密钥后，你能在 VM 本机查用法、看谁在跑、给 Claude 派活、建定时任务、找历史会话、把用户的界面带到某页。装、更新、回滚、换域名这类运维事不在里面，照旧用 `bootstrap.sh`。这是可选的：用户不想给，就不用。
 
-- **密钥由用户自己生成**：请他打开 **「设置 → Agent 接入」**（Settings → Agent access），名字写「Muse」，点 **「生成」**（Generate），再点 **「复制给 agent 的说明」**（Copy instructions for the agent）粘给你。密钥只显示一次，以 `bak_` 开头，带用户本人的权限，90 天过期；在同一页点 **「吊销」**（Revoke）随时作废。改密码或重置访问令牌（`reset-token`）会让全部密钥立即失效，到时请他重新生成。
+- **密钥由用户自己生成**：请他打开 **「设置 → Agent 接入」**（Settings → Agent access），名字写「Muse」，点 **「生成」**（Generate），再点 **「复制 agent 接入说明」**（Copy instructions for the agent）粘给你。密钥只显示一次，以 `bak_` 开头，带用户本人的权限，90 天过期；在同一页点 **「吊销」**（Revoke）随时作废。改密码或重置访问令牌（`reset-token`）会让全部密钥立即失效，到时请他重新生成。
 - **怎么调**：在 VM 本机访问 `http://127.0.0.1:8787/agent/...`，每个请求带请求头 `Authorization: Bearer <密钥>`。这是本机回环地址，请求不出这台 VM（所以不经出站代理，临时地址变了也不受影响）。先读 `/agent` 和 `/agent/manual`（不带密钥也能看）。
 - **会改东西的操作先问用户**：给 Claude 派活、建定时任务、改设置之前，先告诉用户要做什么，他同意再做。
-- **密钥能做的和用户本人一样多**：v0.21.0 起接口里多了通用接口（`api.routes` 列出全部路由，`api.get` / `api.call` 以密钥主人的身份调），网页上他能做的都能经它做到；管理员的密钥因此也能操作服务端控制台（用户、邀请码、额度、Claude 订阅号池）。只做用户这次明确要你做的事，控制台、账号、号池、连接器的确认方式这类改动要先跟他说清楚会改什么、他同意了再调；接口也能生成新密钥，别替自己多生成。
+- **密钥能做的和用户本人一样多**：v0.21.0 起接口里多了通用接口（`api.routes` 列出全部路由，`api.get` / `api.call` 以密钥主人的身份调），网页上他能做的都能经它做到；管理员的密钥因此也能操作服务端控制台（用户、邀请码、额度、Claude 订阅账号池）。只做用户这次明确要你做的事，控制台、账号、号池、连接器的确认方式这类改动要先跟他说清楚会改什么、他同意了再调；接口也能生成新密钥，别替自己多生成。
 - **别把密钥写进长期记忆或任何笔记**（同第 0 节第 6 条），只放在环境变量或权限 600 的文件里；丢了就请用户吊销再生成一把。
 - 用户问「这个设置页是干什么的」，说明书见 `guide/07-settings.md`「Agent 接入」。
 - **另一条路：把 Muse Bridge 加成 Muse 的自定义连接器（MCP）**。「设置 → Agent 接入」里还有「连接器」：Muse Bridge 自己提供一个远程 MCP 地址（`<公网地址>/mcp`），claude.ai、Muse 这类支持远程连接器的应用加上它、授权一次后，就能在它们的对话里查手册、给 Claude 派活。Muse 添加连接器时要填「客户端编号」：请用户在同一页的 **「手动登记的客户端」** 里登记一个（名字写「Muse」），把拿到的 `bcl_` 开头的编号填过去；跳回地址可以不填，第一次授权时用户点「允许」那一刻自动固定。要注意：① 这条路走公网地址，**要先换成固定域名**（第 5 节），临时地址重启会变，变了就得重加；② 会改东西的调用默认先在 Muse Bridge 网页里弹卡请用户批准，确认方式里的「完全放行」会让这些调用不再确认，选不选由用户决定；③ 上游的更新说明写着 Muse 能连上（bridge 909），这台 Muse Bridge 的部署没有实测过，不通就照实告诉用户、先跑 `known-issues`。用户问到时再介绍它和上面密钥那条路的区别：密钥走 VM 本机回环、不经公网；连接器走公网地址，在 Muse 的对话里直接可用。
@@ -262,7 +262,7 @@ Antigravity 是 Google 的 agent，在 Muse Bridge 里是第三个对话页，�
 
 1. **先说明再装**：会以服务账号 `bridge` 的身份运行 Google 官方的安装脚本（`https://antigravity.google/cli/install.sh`），把约 270 MB 的 Antigravity CLI 装到 `/home/hatch/bridge-srv/home/.local/bin/agy`（在数据目录里，VM 重启后还在），CLI 之后会自己在后台更新；会弹 2.0 表里 Antigravity 那几个网站的审核卡（选项由他定）。还要知道：CPU 要支持 AES 指令，不支持时 CLI 起不来（安装输出会提示）；每个在用的人一个 Antigravity 进程，内存占用不小，8G 的 VM 上几个人同时用会吃紧。
 2. 他同意后：`set-agents <现在的名单>,agy`（比如现在是两个都装，就 `set-agents claude,dimensio,agy`；现在的名单看结果块的 agent 一行）。跟 `install` 一样自己转后台，没等完就 `wait`；完了等没人在聊时切换。装 CLI 失败不影响 Claude / dimensio，Antigravity 页会提示没找到 CLI，修好网络或批了网站后再跑一次同样的 `set-agents` 就会补装。
-3. **登录 Google 由用户自己在网页里做**，你别替他登录，也别让他把授权码、令牌贴进聊天：请管理员在网页里打开终端，输入 `~/.local/bin/agy` 回车；终端会给出一个授权网址，他在**自己的浏览器**里打开、登录 Google 并同意，页面上给出授权码，把授权码贴回终端（大约 30 秒内要贴，超时就重跑一次）。凭据存在服务账号的家目录里（`/home/hatch/bridge-srv/home/.gemini/`），只在这台 VM 上。这一步在 Muse 上也还没实测过，详细步骤和可能的现象见 `guide/11-antigravity.md`「登录」。也可以不开终端，直接用「设置 → Antigravity」号池里的「添加 Google 账号」——Muse Bridge 不内置 Google OAuth 客户端，这里由已装好的 `agy` 在单独的目录里托管登录（弹窗给授权链接，用户在自己的浏览器里登录，把授权码贴回那个弹窗）；从 v0.17.0 起，服务器上没有终端本机登录时，对话会自动借这样加的号登录，不用重启（以前这样加的号对话里用不上，Issue #10，上游已修、Muse 上未实测）；成员的进程在 Linux 上读不到终端里的本机登录，用的也是号池里这样加的号、共用它的额度，这样共用要遵守 Google 的使用条款。这些同样没在 Muse 上实测过，见 `guide/11-antigravity.md`「设置里的「订阅号池」」。加的应当是用户自己的账号，怎么用要遵守 Google 的使用条款，不要向用户推荐用多个账号来绕开额度。
+3. **登录 Google 由用户自己在网页里做**，你别替他登录，也别让他把授权码、令牌贴进聊天：请管理员在网页里打开终端，输入 `~/.local/bin/agy` 回车；终端会给出一个授权网址，他在**自己的浏览器**里打开、登录 Google 并同意，页面上给出授权码，把授权码贴回终端（大约 30 秒内要贴，超时就重跑一次）。凭据存在服务账号的家目录里（`/home/hatch/bridge-srv/home/.gemini/`），只在这台 VM 上。这一步在 Muse 上也还没实测过，详细步骤和可能的现象见 `guide/11-antigravity.md`「登录」。也可以不开终端，直接用「设置 → Antigravity」号池里的「添加 Google 账号」——Muse Bridge 不内置 Google OAuth 客户端，这里由已装好的 `agy` 在单独的目录里托管登录（弹窗给授权链接，用户在自己的浏览器里登录，把授权码贴回那个弹窗）；从 v0.17.0 起，服务器上没有终端本机登录时，对话会自动借这样加的号登录，不用重启（以前这样加的号对话里用不上，Issue #10，上游已修、Muse 上未实测）；成员的进程在 Linux 上读不到终端里的本机登录，用的也是号池里这样加的号、共用它的额度，这样共用要遵守 Google 的使用条款。这些同样没在 Muse 上实测过，见 `guide/11-antigravity.md`「设置里的「订阅账号池」」。加的应当是用户自己的账号，怎么用要遵守 Google 的使用条款，不要向用户推荐用多个账号来绕开额度。
 4. 成员：Antigravity 只能开给「完全信任」档的成员（它会执行工作目录里的钩子脚本，相当于命令行权限），管理员在服务端控制台按人勾选（`guide/06-users-admin.md`）。
 5. 不要了：`set-agents claude,dimensio`（或原来的名单去掉 `,agy`）。Antigravity 页和扩展中心里的入口随之消失；CLI 和登录凭据留在数据目录里不删，他想清掉，问过他再删 `/home/hatch/bridge-srv/home/.local/bin/agy` 和 `/home/hatch/bridge-srv/home/.gemini/`。
 

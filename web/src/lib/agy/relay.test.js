@@ -157,11 +157,11 @@ test('Message.svelte：转来 / 回报走往来卡，ci 照原来那一行；派
   assert.match(src, /if \(!answersRelay \|\| !sessionId\) return;\s*return useCalls\('agy', sessionId\);/);
 });
 
-test('拉取请求的检查结果那一行：抬头仍是「bridge 转来：拉取请求的检查结果」，历史里的与在跑时插进来的走同一个片段', async () => {
+test('拉取请求的检查结果那一行：抬头仍是「来自 Bridge：拉取请求的检查结果」，历史里的与在跑时插进来的走同一个片段', async () => {
   const { relayHeadParts } = await import('../collabRelayText.js');
   const ci = relayedMessage(`${RELAY_NOTE}\n\n<ci-monitor-event pr="12">checks passed</ci-monitor-event>`);
   assert.equal(ci.kind, 'ci');
-  assert.deepEqual(relayHeadParts(ci, '回退'), { lead: 'bridge 转来：拉取请求的检查结果', title: '', full: 'bridge 转来：拉取请求的检查结果' });
+  assert.deepEqual(relayHeadParts(ci, '回退'), { lead: '来自 Bridge：拉取请求的检查结果', title: '', full: '来自 Bridge：拉取请求的检查结果' });
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'components', 'agy', 'Message.svelte'), 'utf8').replace(/\r\n/g, '\n');
   const snip = src.slice(src.indexOf('{#snippet relayRow(r, inTurn)}'), src.indexOf('{/snippet}', src.indexOf('{#snippet relayRow(r, inTurn)}')));
   assert.match(snip, /\{@const head = relayHeadParts\(r, relayFallback\(\)\)\}/);

@@ -42,11 +42,11 @@ const brandOf = (u) => { const o = brandOverride?.(u); return o !== undefined ? 
  */
 export function cleanBaseUrl(v) {
   let s = String(v ?? '').trim();
-  if (!s) throw fail('要填接口地址', 400);
+  if (!s) throw fail('请填写接口地址', 400);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
   let u;
-  try { u = new URL(s); } catch { throw fail('接口地址不合法', 400); }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw fail('接口地址要是 http(s) 地址', 400);
+  try { u = new URL(s); } catch { throw fail('接口地址无效', 400); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw fail('接口地址必须以 http:// 或 https:// 开头', 400);
   let p = u.pathname.replace(/\/+$/, '');
   p = p.replace(/\/models\/[^/]+(:[a-zA-Z]+)?$/, '');   // Gemini：…/v1beta/models/gemini-x:generateContent
   // Anthropic 的根地址不带 /v1（请求时才拼 /v1/messages）：贴的是 …/v1/messages 就连 /v1 一起截掉；OpenAI 的根本来就含 /v1，下面只截接口名
@@ -192,8 +192,8 @@ export async function detectModels(input) {
   }
   // 一个应答都没有：连不上（超时也算），不必再问 Studio——同一个站
   if (!sawHttp && !win && !soft) {
-    if (left() < 300 && !lastNet) throw fail(`${host} 在 ${TOTAL_MS / 1000} 秒内没有回应`, 504);
-    throw fail(`连不上 ${host}：${scrub(lastNet || '没有回应')}`, 502);
+    if (left() < 300 && !lastNet) throw fail(`${host} 在 ${TOTAL_MS / 1000} 秒内未响应`, 504);
+    throw fail(`无法连接 ${host}：${scrub(lastNet || '无响应')}`, 502);
   }
 
   const brand = brandOf(conn.baseUrl) || brandOf(base0);
@@ -268,7 +268,7 @@ export async function detectModels(input) {
           for (const x of list) { const m = fromRaw(x, { hint: mod, source: 'catalog', protocol: 'openai' }); if (m) put(m, 2); }
         } catch (e) {
           // 硅基流动的分类目录没实测过：拉不到就当没有，不打扰用户
-          if (isOR) warnings.push(`OpenRouter 的${KIND_NAME[mod]}模型目录没拉到（${scrub(netWhy(e)).slice(0, 120)}），这一类可能不全`);
+          if (isOR) warnings.push(`OpenRouter 的${KIND_NAME[mod]}模型列表可能不完整，获取目录失败：${scrub(netWhy(e)).slice(0, 120)}`);
         }
       })());
     }
@@ -313,19 +313,19 @@ export async function detectModels(input) {
     }
   } else if (studioErr) {
     // 只是媒体那一半没认出来：主列表照常用，报错原文可能带着 Key（上游回显），抹掉再给
-    warnings.push(`Media Studio 识别媒体模型失败：${scrub(studioErr.message || studioErr).slice(0, 300) || '没有说明'}`);
+    warnings.push(`Media Studio 识别媒体模型失败：${scrub(studioErr.message || studioErr).slice(0, 300) || '无详细信息'}`);
   }
 
   // —— 结论 ——
   if (!win) {
     if (studio && studio.models.length) {
       warnings.unshift(sawAuth && !soft
-        ? `${host} 的模型列表接口拒绝了这个 Key，只列出了 Media Studio 能用的媒体模型`
-        : '这个地址列不出对话模型，只列出了 Media Studio 能用的媒体模型');
+        ? `${host} 的模型列表接口拒绝了此 Key，仅列出 Media Studio 可用的媒体模型`
+        : '此地址未返回对话模型，仅列出 Media Studio 可用的媒体模型');
     } else if (sawAuth && !soft) {
-      throw fail(`Key 无效：${host} 拒绝了这个 Key（401 / 403）`, 400);
+      throw fail(`Key 无效：${host} 拒绝了此 Key（401 / 403）`, 400);
     } else {
-      warnings.unshift('列不出模型清单，可以手动添加模型 ID');
+      warnings.unshift('无法获取模型列表，请手动添加模型 ID');
     }
   }
 

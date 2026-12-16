@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DATA_ROOT } from '../paths.mjs';
 
+// 运行组件接口（src/routes/harness-version.mjs）挂在 /api/harness/<agent> 下，而 /api/harness/* 整段又是 dimensio 扩展的反代
+//（modules/dimensio/server/routes/harness.mjs，router.use 先于普通路由）。反代据此放过这几条，否则会被转给 dimensio 进程、
+// 回 Express 的「Cannot POST /claude/check」（12-15 四个分页的检查更新全坏）。
+export const HARNESS_VERSION_PATH_RE = /^\/api\/harness\/(?:claude|codex|agy|dimensio)(?:\/(?:check|update|cancel))?$/;
+
 export const isVersion = (v) => /^\d+\.\d+\.\d+$/.test(String(v || ''));
 
 /** x.y.z 比大小：a 新为正、旧为负；认不出的当最旧。 */

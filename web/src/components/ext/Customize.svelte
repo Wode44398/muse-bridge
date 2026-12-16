@@ -121,7 +121,7 @@
   const mLabel = (repo) => MARKET_LABEL[repo] || repo;
   const CAT = {
     development: t('开发'), productivity: t('效率'), database: t('数据库'), monitoring: t('监控'), security: t('安全'),
-    deployment: t('部署'), design: t('设计'), automation: t('自动化'), learning: t('学习'), testing: t('测试'),
+    deployment: t('部署'), design: t('设计'), automation: t('自动化'), learning: t('学习'), testing: tc('扩展分类', '测试'),
     finance: t('金融'), location: t('位置'),
   };
   const catLabel = (c) => CAT[c] || c;
@@ -130,11 +130,11 @@
   // ═══ 头图 / 推荐 ═══
   const HERO = {
     skill: { kind: 'skillpack', key: 'anthropics/knowledge-work-plugins::productivity', eyebrow: 'From Anthropic', title: 'Productivity',
-      desc: t('任务、计划与跟进——每天都用得上的一套工具。'), art: 'checklist', tone: 'green' },
+      desc: t('用于管理任务、计划与跟进事项的日常工具集。'), art: 'checklist', tone: 'green' },
     connector: { kind: 'connector', key: 'anthropics/claude-plugins-official::context7::context7', eyebrow: 'Upstash', title: 'Context7',
-      desc: t('把各类库最新版本的文档和代码示例实时拉进对话，开箱即用、不用密钥。'), art: 'book', tone: 'blue' },
+      desc: t('将各类库最新版本的文档与代码示例实时引入对话，无需密钥。'), art: 'book', tone: 'blue' },
     plugin: { kind: 'plugin', key: 'anthropics/skills::document-skills', eyebrow: 'From Anthropic', title: 'Document Skills',
-      desc: t('Word、Excel、PowerPoint、PDF 的读写与排版，一次装齐。'), art: 'docs', tone: 'clay' },
+      desc: t('读取、编写与排版 Word、Excel、PowerPoint 和 PDF 文件。'), art: 'docs', tone: 'clay' },
   };
   const REC = {
     connector: ['context7', 'github', 'linear', 'notion', 'sentry', 'stripe', 'supabase', 'figma', 'atlassian', 'asana'],
@@ -216,7 +216,7 @@
       const got = r.items || [];
       if (mk) mk = { ...mk, installed: [...(mk.installed || []), ...got.map(srcKey).filter(Boolean)] };
       await load();
-      if (r.skipped?.length) showToast(t('已添加 {n} 项，{m} 项跳过', { n: got.length, m: r.skipped.length }));
+      if (r.skipped?.length) showToast(t('已添加 {n} 项，跳过 {m} 项', { n: got.length, m: r.skipped.length }));
       else showToast(got.length > 1 ? t('已添加 {n} 项', { n: got.length }) : t('已添加「{name}」', { name: got[0]?.name || e.name }));
       // 连接器带 ${占位} 的凭据：直接打开编辑表单让人填
       const c = got.find((x) => x.type === 'connector');
@@ -285,7 +285,7 @@
     try {
       const r = await api.post('/api/mcp-oauth/disconnect', { connector: it.id });
       connSt = { ...connSt, [it.id]: r.status || { status: 'needs-auth' } };
-      showToast(r.cleared ? t('已断开「{name}」', { name: it.name }) : t('没有找到已保存的登录信息'), !r.cleared);
+      showToast(r.cleared ? t('已断开「{name}」', { name: it.name }) : t('未找到已保存的登录信息'), !r.cleared);
     } catch (e) { showToast(errMsg(e), true); }
   }
   async function setToolPolicy(it, map) {
@@ -360,10 +360,10 @@
   // ═══ 生效 Agent ═══
   // 全服范围：成员的 Claude 与 dimensio 都加载；Codex 与 Antigravity 不支持多用户，勾选只影响管理员自己。成员面板：只有 Claude 与 dimensio
   const AGENTS = $derived([
-    { key: 'claude', label: 'Claude Code', hint: shared ? t('所有成员下一条消息生效') : t('下一条消息生效') },
-    { key: 'dimensio', label: 'dimensio', hint: shared ? t('所有成员新会话生效') : t('新会话生效') },
-    { key: 'codex', label: 'Codex', hint: shared ? t('只对管理员生效 · 新会话') : t('新会话生效') },
-    { key: 'agy', label: 'Antigravity', hint: shared ? t('只对管理员生效 · 新会话') : t('新会话生效') },
+    { key: 'claude', label: 'Claude Code' },
+    { key: 'dimensio', label: 'dimensio' },
+    { key: 'codex', label: 'Codex' },
+    { key: 'agy', label: 'Antigravity' },
   ].filter((a) => (a.key === 'claude' || agentOn(a.key)) && (!member || (a.key !== 'codex' && a.key !== 'agy'))));
   function agentAllowed(item, key) {
     const s = support[item.type]?.[key];
@@ -375,7 +375,7 @@
     if (item.type === 'plugin') return t('仅 Claude Code 支持插件');
     if (item.type === 'connector' && key === 'codex') return t('Codex 仅支持 stdio 连接器');
     if (item.type === 'connector' && key === 'agy') return t('Antigravity 仅支持 stdio 连接器');
-    return t('该类型不支持');
+    return t('不支持此类型');
   }
   async function toggleAgent(item, key) {
     if (!agentAllowed(item, key)) { showToast(agentDeniedWhy(item, key), true); return; }
@@ -391,7 +391,7 @@
   }
   async function togglePkgAgent(pkg, key) {
     const st = pkgAgentState(pkgMembers(pkg), key);
-    if (st === 'na') { showToast(t('包内没有支持 {agent} 的扩展', { agent: key }), true); return; }
+    if (st === 'na') { showToast(t('包内无支持 {agent} 的扩展', { agent: AGENTS.find((a) => a.key === key)?.label ?? key }), true); return; }
     try { await api.post(B + '/bulk', { pkg, scope, action: 'agents', agents: { [key]: st === 'off' } }); await load(); }
     catch (e) { showToast(errMsg(e), true); }
   }
@@ -448,7 +448,7 @@
     if (!TEXT_RE.test(p)) return;
     fileBusy = true;
     try { fileText = (await api.get(B + '/file?id=' + encodeURIComponent(id) + '&path=' + encodeURIComponent(p))).text || ''; }
-    catch (e) { fileText = t('（无法预览：{reason}）', { reason: errMsg(e) }); }
+    catch (e) { fileText = t('无法预览：{reason}', { reason: errMsg(e) }); }
     finally { fileBusy = false; }
   }
 
@@ -463,7 +463,7 @@
     const f = fs && fs[0];
     if (!f || upBusy) return;
     const ok = upType === 'plugin' ? /\.zip$/i.test(f.name) : /\.(md|zip|skill)$/i.test(f.name);
-    if (!ok) { upErr = upType === 'plugin' ? t('插件请上传 .zip 包') : t('技能支持 .md / .zip / .skill 文件'); return; }
+    if (!ok) { upErr = upType === 'plugin' ? t('插件仅支持 .zip 文件') : t('技能仅支持 .md、.zip 或 .skill 文件'); return; }
     upBusy = true; upErr = '';
     try {
       const q = `${B}/upload?type=${upType}&name=${encodeURIComponent(f.name)}` + (upReplace ? `&replace=${encodeURIComponent(upReplace.id)}` : '') + (!upReplace && upPkg.trim() ? `&pkg=${encodeURIComponent(upPkg.trim())}` : '') + (!upReplace ? `&scope=${scope}` : '');
@@ -528,10 +528,10 @@
       if (r.needsKey) {
         const cur = items.find((x) => x.id === r.item.id);
         if (cur) { openConnForm(cur); conn.envText = 'FIGMA_API_KEY='; }
-      } else showToast(r.existed ? t('「{name}」已经装过了', { name: r.item.name }) : t('已添加「{name}」', { name: r.item.name }));
+      } else showToast(r.existed ? t('「{name}」已安装', { name: r.item.name }) : t('已添加「{name}」', { name: r.item.name }));
     } catch (e) { showToast(errMsg(e), true); }
   }
-  const transLabel = { stdio: t('本地命令 (stdio)'), http: t('远程 HTTP'), sse: t('远程 SSE') };
+  const transLabel = { stdio: t('本地命令（stdio）'), http: t('远程 HTTP'), sse: t('远程 SSE') };
 
   // ═══ 市场源 ═══
   let srcOpen = $state(false), srcBusy = $state(false), srcErr = $state(''), srcRepo = $state('');
@@ -540,7 +540,7 @@
     srcBusy = true; srcErr = '';
     try {
       await api.post(B + '/market/sources', { action: 'add', repo: srcRepo.trim() });
-      srcRepo = ''; showToast(t('已添加市场，正在拉取'));
+      srcRepo = ''; showToast(t('已添加市场，正在获取内容…'));
       await loadMarket(true);
     } catch (e) { srcErr = errMsg(e); }
     finally { srcBusy = false; }
@@ -563,14 +563,14 @@
     } catch (e) { showToast(t('下载失败：{reason}', { reason: errMsg(e) }), true); }
   }
   async function uninstall(item) {
-    if (!(await askConfirm({ title: t('卸载「{name}」？', { name: item.name }), desc: shared ? t('将删除它的全部文件，所有成员的会话都不再加载它。此操作不可撤销。') : t('将删除它的全部文件，并从所有 agent 移除。此操作不可撤销。'), yes: t('卸载'), danger: true }))) return;
+    if (!(await askConfirm({ title: t('卸载「{name}」？', { name: item.name }), desc: shared ? t('将删除其全部文件，所有成员的会话将不再加载该扩展。此操作无法撤销。') : t('将删除其全部文件，并从所有 agent 中移除。此操作无法撤销。'), yes: t('卸载'), danger: true }))) return;
     try { await api.post(B + '/delete', { id: item.id }); showToast(t('已卸载')); await load(); if (mk) loadMarket(); }
     catch (e) { showToast(errMsg(e), true); }
   }
   async function pkgUninstall(pkg) {
     const n = pkgMembers(pkg).length;
-    if (!(await askConfirm({ title: t('整包卸载「{name}」？', { name: pkg }), desc: shared ? t('将删除包内 {n} 个扩展的全部文件，所有成员的会话都不再加载它们。此操作不可撤销。', { n }) : t('将删除包内 {n} 个扩展的全部文件，并从所有 agent 移除。此操作不可撤销。', { n }), yes: t('整包卸载'), danger: true }))) return;
-    try { await api.post(B + '/bulk', { pkg, scope, action: 'delete' }); showToast(t('已整包卸载')); await load(); if (mk) loadMarket(); }
+    if (!(await askConfirm({ title: t('卸载整包「{name}」？', { name: pkg }), desc: shared ? t('将删除包内 {n} 个扩展的全部文件，所有成员的会话将不再加载这些扩展。此操作无法撤销。', { n }) : t('将删除包内 {n} 个扩展的全部文件，并从所有 agent 中移除。此操作无法撤销。', { n }), yes: t('卸载整包'), danger: true }))) return;
+    try { await api.post(B + '/bulk', { pkg, scope, action: 'delete' }); showToast(t('已卸载整包')); await load(); if (mk) loadMarket(); }
     catch (e) { showToast(errMsg(e), true); }
   }
 
@@ -654,7 +654,7 @@
     <span class="cz-tile">{@html ic(c.k === 'pkg' ? 'box' : glyphOf(curType))}</span>
     <div class="cz-body">
       <b class="cz-name">{c.name}</b>
-      <p class="cz-desc">{c.k === 'pkg' ? count(curType, c.members.length) + (c.members.length ? ' · ' + c.members.slice(0, 4).map((m) => m.name).join(t('、')) + (c.members.length > 4 ? ' …' : '') : '') : (c.item.description || t('（无描述）'))}</p>
+      <p class="cz-desc">{c.k === 'pkg' ? count(curType, c.members.length) + (c.members.length ? ' · ' + c.members.slice(0, 4).map((m) => m.name).join(t('、')) + (c.members.length > 4 ? ' …' : '') : '') : (c.item.description || t('暂无描述'))}</p>
       <span class="cz-foot">{on ? (tags.length ? tags.join(' · ') : t('未对任何 agent 生效')) : t('已停用')}</span>
     </div>
     {@render sw(on, () => (c.k === 'pkg' ? togglePkg(c.name) : toggleEnabled(c.item)), c.k === 'pkg' ? t('启用整包 {name}', { name: c.name }) : t('启用 {name}', { name: c.name }))}
@@ -666,7 +666,7 @@
     {#each rows as r (r.key)}
       <button class="cz-li" class:dis={r.na} onclick={r.onclick}>
         <span class="cz-ck" class:on={r.state === 'on'} class:mixed={r.state === 'mixed'}>{#if r.state === 'on'}{@html ic('check', 2.4)}{:else if r.state === 'mixed'}<i></i>{/if}</span>
-        <span class="cz-li-tx"><span>{r.label}</span><small>{r.sub}</small></span>
+        <span class="cz-li-tx"><span>{r.label}</span>{#if r.sub}<small>{r.sub}</small>{/if}</span>
       </button>
     {/each}
   </div>
@@ -690,7 +690,7 @@
           <p>{mLabel(selMk.market)}{selMk.pluginTitle && kind !== 'plugin' ? ' · ' + selMk.pluginTitle : ''}</p>
         </div>
         <button class="cz-btn pri" disabled={inst || busy[selMk.key]} onclick={() => install(kind, selMk)}>
-          {#if busy[selMk.key]}<span class="cz-spin"></span>{t('添加中…')}{:else if inst}{@html ic('check', 2)}{t('已添加')}{:else}{t('添加')}{/if}
+          {#if busy[selMk.key]}<span class="cz-spin"></span>{t('正在添加…')}{:else if inst}{@html ic('check', 2)}{t('已添加')}{:else}{t('添加')}{/if}
         </button>
       </div>
       {#if selMk.description}<p class="cz-lead sel-text">{selMk.description}</p>{/if}
@@ -715,11 +715,11 @@
       {#if kind === 'plugin' && mk}
         {@const inner = (mk.skills || []).filter((s) => s.market === selMk.market && s.plugin === selMk.name)}
         {#if inner.length}
-          <div class="cz-sec">{t('插件里的技能')}<span class="cz-n">{inner.length}</span></div>
+          <div class="cz-sec">{t('插件中的技能')}<span class="cz-n">{inner.length}</span></div>
           <div class="cz-chips">{#each inner as s (s.key)}<button class="cz-chip" onclick={() => openMk('skill', s)}>{s.name}</button>{/each}</div>
         {/if}
       {/if}
-      <p class="cz-note">{kind === 'plugin' ? t('插件是 Claude Code 专属格式，只对 Claude Code 生效；里面的技能想给 dimensio、Codex 用，可以在「技能」里单独添加。') : kind === 'connector' ? (needsCreds(selMk) ? t('这个连接器要填凭据（${…} 占位），添加后会打开编辑表单。') : selMk.transport === 'stdio' ? t('本地连接器在对话里按需启动，添加后下一条消息就能用。') : t('添加后会直接打开它的登录授权页（不需要登录的会直接连上），然后进入它的控制面板，可以按工具设置权限。')) : t('技能对 Claude Code 下一条消息生效，对 dimensio 与 Codex 在新会话生效。')}</p>
+      {#if kind === 'plugin'}<p class="cz-note">{t('插件为 Claude Code 专属格式，仅对 Claude Code 生效。如需在 dimensio 或 Codex 中使用其中的技能，请在「技能」中单独添加。')}</p>{:else if kind === 'connector' && needsCreds(selMk)}<p class="cz-note">{t('此连接器需要填写凭据，添加后将打开编辑表单。')}</p>{/if}
 
     {:else if selPkg}
       {@const ms = selPkgMembers}
@@ -732,22 +732,22 @@
         </div>
         {@render sw(allOn, () => togglePkg(selPkg), t('启用整包'))}
       </div>
-      <div class="cz-sec">{t('生效 Agent')}</div>
+      <div class="cz-sec">{t('生效 agent')}</div>
       {@render agentRows(AGENTS.map((a) => { const st = pkgAgentState(ms, a.key); return { key: a.key, label: a.label, state: st, na: st === 'na',
-        sub: st === 'na' ? t('包内没有支持它的扩展') : st === 'mixed' ? t('部分成员已勾') : a.hint, onclick: () => togglePkgAgent(selPkg, a.key) }; }))}
+        sub: st === 'na' ? t('包内无支持此 agent 的扩展') : st === 'mixed' ? t('部分扩展已启用') : '', onclick: () => togglePkgAgent(selPkg, a.key) }; }))}
       <div class="cz-sec">{t('包内扩展')}<span class="cz-n">{ms.length}</span></div>
       <div class="cz-list">
         {#each ms as it (it.id)}
           <div class="cz-li row" role="button" tabindex="0" onclick={() => openItem(it)} onkeydown={(ev) => { if (ev.key === 'Enter') openItem(it); }}>
             <span class="cz-tile sm">{@html ic(glyphOf(it.type))}</span>
-            <span class="cz-li-tx" class:dim={!it.enabled}><span>{it.name}</span><small>{it.description || t('（无描述）')}</small></span>
+            <span class="cz-li-tx" class:dim={!it.enabled}><span>{it.name}</span><small>{it.description || t('暂无描述')}</small></span>
             {@render sw(it.enabled, () => toggleEnabled(it), t('启用 {name}', { name: it.name }))}
             <span class="cz-chev">{@html ic('chevRight')}</span>
           </div>
         {/each}
       </div>
       <div class="cz-sec">{t('管理')}</div>
-      <div class="cz-list"><button class="cz-li act danger" onclick={() => pkgUninstall(selPkg)}><span class="cz-li-tx"><span>{t('整包卸载')}</span></span></button></div>
+      <div class="cz-list"><button class="cz-li act danger" onclick={() => pkgUninstall(selPkg)}><span class="cz-li-tx"><span>{t('卸载整包')}</span></span></button></div>
 
     {:else if selItem && selItem.type === 'connector'}
       {@const it = selItem}
@@ -759,9 +759,9 @@
         onRefresh={() => loadConnSt(true)} onPolicy={(m) => setToolPolicy(it, m)}
         onEdit={() => openConnForm(it)} onToggle={() => toggleEnabled(it)} onUninstall={() => uninstall(it)}
         app={{ onSaved: () => { cancelAuth(connSid(it.id), it.connector?.key); loadConnSt(true); }, onToast: showToast, onConfirm: askConfirm }}>
-        <div class="cz-sec">{t('生效 Agent')}</div>
+        <div class="cz-sec">{t('生效 agent')}</div>
         {@render agentRows(AGENTS.map((a) => { const ok = agentAllowed(it, a.key); return { key: a.key, label: a.label, state: ok && it.agents?.[a.key] ? 'on' : 'off', na: !ok,
-          sub: ok ? a.hint : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }))}
+          sub: ok ? '' : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }))}
         {#if !it.enabled}<p class="cz-note">{t('此连接器当前已停用，对所有 agent 均不生效。')}</p>{/if}
         <div class="cz-sec">{t('连接配置')}<span class="cz-sp"></span><button class="cz-btn sm" onclick={() => openConnForm(it)}>{t('编辑')}</button></div>
         <div class="cz-list">
@@ -784,16 +784,16 @@
         <div class="cz-dh-tx">
           <h2>{it.name}</h2>
           <p>
-            {typeLabel(it.type)}{#if it.scope === 'shared'} · {t('全服统一')}{/if}{#if it.version} · v{it.version}{/if}{#if it.files} · {t('{n} 个文件', { n: it.files })}{/if}{#if it.size} · {fmtSize(it.size)}{/if}{#if it.updated} · {fmtTime(it.updated)}{/if}
+            {typeLabel(it.type)}{#if it.scope === 'shared'} · {t('全局')}{/if}{#if it.version} · v{it.version}{/if}{#if it.files} · {t('{n} 个文件', { n: it.files })}{/if}{#if it.size} · {fmtSize(it.size)}{/if}{#if it.updated} · {fmtTime(it.updated)}{/if}
             {#if it.pkg} · <button class="cz-inl" onclick={() => push({ k: 'pkg', pkg: it.pkg })}>{it.pkg}</button>{/if}
           </p>
         </div>
         {@render sw(it.enabled, () => toggleEnabled(it), t('启用'))}
       </div>
       {#if it.description}<p class="cz-lead sel-text">{it.description}</p>{/if}
-      <div class="cz-sec">{t('生效 Agent')}</div>
+      <div class="cz-sec">{t('生效 agent')}</div>
       {@render agentRows(AGENTS.map((a) => { const ok = agentAllowed(it, a.key); return { key: a.key, label: a.label, state: ok && it.agents?.[a.key] ? 'on' : 'off', na: !ok,
-        sub: ok ? a.hint : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }))}
+        sub: ok ? '' : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }))}
       {#if !it.enabled}<p class="cz-note">{t('此扩展当前已停用，对所有 agent 均不生效。')}</p>{/if}
 
       {#if files.length}
@@ -803,8 +803,8 @@
           {#if files.length > 60}<span class="cz-more">{t('… 共 {n} 个', { n: files.length })}</span>{/if}
         </div>
         <div class="cz-prev">
-          {#if fileBusy}<div class="cz-empty">{t('读取中…')}</div>
-          {:else if !fileSel}<div class="cz-empty">{t('选择一个文件预览')}</div>
+          {#if fileBusy}<div class="cz-empty">{t('正在读取…')}</div>
+          {:else if !fileSel}<div class="cz-empty">{t('选择文件以预览')}</div>
           {:else if !TEXT_RE.test(fileSel)}<div class="cz-empty">{t('二进制文件 · {size}', { size: fmtSize(files.find((f) => f.path === fileSel)?.size || 0) })}</div>
           {:else if isMd(fileSel)}<div class="cz-md sel-text">{@html renderMarkdown(fmBlock(fileText))}</div>
           {:else}<pre class="cz-pre sel-text">{fileText}</pre>{/if}
@@ -813,12 +813,12 @@
 
       <div class="cz-sec">{t('管理')}</div>
       <div class="cz-list">
-        <button class="cz-li act" onclick={() => openUpload(it.type, it)}><span class="cz-li-tx"><span>{t('替换')}</span><small>{t('上传新版本覆盖，保留开关与 agent 勾选')}</small></span></button>
-        <button class="cz-li act" onclick={() => download(it)}><span class="cz-li-tx"><span>{t('下载')}</span><small>{t('打包为 zip 存到本地')}</small></span></button>
+        <button class="cz-li act" onclick={() => openUpload(it.type, it)}><span class="cz-li-tx"><span>{t('替换')}</span></span></button>
+        <button class="cz-li act" onclick={() => download(it)}><span class="cz-li-tx"><span>{t('下载')}</span></span></button>
         <button class="cz-li act danger" onclick={() => uninstall(it)}><span class="cz-li-tx"><span>{t('卸载')}</span></span></button>
       </div>
     {:else}
-      <div class="cz-empty">{t('载入中…')}</div>
+      <div class="cz-empty">{t('正在加载…')}</div>
     {/if}
 
   {:else}
@@ -828,14 +828,14 @@
         {#if title}<h1 class="cz-title">{t('扩展')}</h1>{/if}
         {#if showScope}
           <div class="cz-seg cz-scope" role="tablist" aria-label={t('生效范围')}>
-            <button role="tab" class:on={!shared} aria-selected={!shared} onclick={() => setScope('admin')}>{t('我自用')}{#if counts.admin}<i>{counts.admin}</i>{/if}</button>
-            <button role="tab" class:on={shared} aria-selected={shared} onclick={() => setScope('shared')}>{t('全服统一')}{#if counts.shared}<i>{counts.shared}</i>{/if}</button>
+            <button role="tab" class:on={!shared} aria-selected={!shared} onclick={() => setScope('admin')}>{t('个人')}{#if counts.admin}<i>{counts.admin}</i>{/if}</button>
+            <button role="tab" class:on={shared} aria-selected={shared} onclick={() => setScope('shared')}>{t('全局')}{#if counts.shared}<i>{counts.shared}</i>{/if}</button>
           </div>
         {/if}
       </div>
     {/if}
-    {#if shared && curType !== 'module'}
-      <p class="cz-scope-note">{@html ic('users', 1.6)}<span>{multiUser ? t('这里加装的扩展给服务器上所有成员用：成员的 Claude 会话和定时任务都会加载，你自己的会话也会。和你自用的那一套互不影响。') : t('这台服务器没开多用户，全服扩展眼下只有你自己用得上；开了多用户后所有成员的 Claude 会话都会加载。')}</span></p>
+    {#if shared && curType !== 'module' && !multiUser}
+      <p class="cz-scope-note">{@html ic('users', 1.6)}<span>{t('此服务器未启用多用户，全局扩展目前仅供你使用；启用多用户后，将加载到所有成员的 Claude 会话中。')}</span></p>
     {/if}
 
     <div class="cz-bar">
@@ -916,11 +916,11 @@
       {#if !mk && mkErr}
         <div class="cz-empty">{mkErr}<br /><button class="cz-btn sm" onclick={() => loadMarket()}>{t('重试')}</button></div>
       {:else if !mk || (mk.building && !marketList.length)}
-        <div class="cz-loading"><span class="cz-spin"></span>{t('正在从 GitHub 拉取官方市场…')}</div>
+        <div class="cz-loading"><span class="cz-spin"></span>{t('正在从 GitHub 获取官方市场…')}</div>
         <div class="cz-grid">{#each Array(6) as _, i (i)}<div class="cz-card skel"><span class="cz-tile"></span><div class="cz-body"><i></i><i></i><i></i></div></div>{/each}</div>
       {:else}
         {#if mk.error && !marketList.length}<div class="cz-diag">{tr(mk.error)}</div>{/if}
-        {#each (mk.markets || []).filter((m) => !m.ok) as m (m.repo)}<div class="cz-diag">{t('「{name}」没拉下来：{reason}', { name: mLabel(m.repo), reason: tr(m.error || '') })}</div>{/each}
+        {#each (mk.markets || []).filter((m) => !m.ok) as m (m.repo)}<div class="cz-diag">{t('「{name}」获取失败：{reason}', { name: mLabel(m.repo), reason: tr(m.error || '') })}</div>{/each}
 
         {#if plainDiscover && heroEntry}
           {@const h = HERO[curType]}
@@ -931,7 +931,7 @@
               <h2>{h.title}</h2>
               <p>{h.desc}</p>
               <button class="cz-hero-btn" disabled={inst || busy[heroEntry.key]} onclick={() => install(h.kind, heroEntry)}>
-                {#if busy[heroEntry.key]}<span class="cz-spin"></span>{t('添加中…')}{:else if inst}{t('已添加')}{:else}{t('添加')}{/if}
+                {#if busy[heroEntry.key]}<span class="cz-spin"></span>{t('正在添加…')}{:else if inst}{t('已添加')}{:else}{t('添加')}{/if}
               </button>
             </div>
             <div class="cz-hero-art">{@html HERO_ART[h.art]}</div>
@@ -939,7 +939,7 @@
         {/if}
 
         {#if recList.length}
-          <h3 class="cz-h">{t('推荐给您')}</h3>
+          <h3 class="cz-h">{t('为你推荐')}</h3>
           <div class="cz-grid">{#each recList as e (e.key)}{@render mkCard(curType, e)}{/each}</div>
         {/if}
         <h3 class="cz-h">{plainDiscover ? (curType === 'skill' ? t('全部技能') : curType === 'connector' ? t('全部连接器') : t('全部插件')) : t('{n} 个结果', { n: restList.length })}{#if plainDiscover}<span class="cz-n">{restList.length}</span>{/if}</h3>
@@ -947,9 +947,9 @@
           <div class="cz-grid">{#each restList.slice(0, shown) as e (e.key)}{@render mkCard(curType, e)}{/each}</div>
           {#if shown < restList.length}<div class="cz-sentinel" use:more></div>{/if}
         {:else}
-          <div class="cz-empty">{t('没有匹配的结果')}</div>
+          <div class="cz-empty">{t('无匹配结果')}</div>
         {/if}
-        <p class="cz-note">{t('来自 {list}。', { list: (mk.markets || []).filter((m) => m.ok).map((m) => mLabel(m.repo)).join(t('、')) })}{#if mk.building} {t('正在更新…')}{/if}</p>
+        {#if mk.building}<p class="cz-note">{t('正在更新…')}</p>{/if}
       {/if}
 
     {:else}
@@ -958,14 +958,13 @@
         <div class="cz-diag" class:err={d.level === 'error'}>{tr(d.msg)}</div>
       {/each}
       {#if !loaded}
-        <div class="cz-empty">{t('载入中…')}</div>
+        <div class="cz-empty">{t('正在加载…')}</div>
       {:else if loadErr}
         <div class="cz-empty">{loadErr}</div>
       {:else if !mineAll.length}
         <div class="cz-blank">
           <span class="cz-tile lg">{@html ic(glyphOf(curType))}</span>
-          <b>{curType === 'skill' ? t('还没有技能') : curType === 'connector' ? t('还没有连接器') : t('还没有插件')}</b>
-          <p>{shared ? t('给所有成员统一加装：去「发现」里挑现成的，或者自己上传。') : t('去「发现」里挑现成的，或者自己上传。')}</p>
+          <b>{curType === 'skill' ? t('暂无技能') : curType === 'connector' ? t('暂无连接器') : t('暂无插件')}</b>
           <div class="cz-blank-acts">
             <button class="cz-btn pri" onclick={() => { view = 'discover'; }}>{t('浏览发现')}</button>
             <button class="cz-btn" onclick={quickAdd}>{addLabel}</button>
@@ -974,7 +973,7 @@
       {:else if curType === 'connector'}
         <!-- 官方「Connectors › Yours」同款：连接器 / 类型 / 状态 三列表格，点一行进它的控制面板 -->
         {#if !mineConns.length}
-          <div class="cz-empty">{t('没有匹配的结果')}</div>
+          <div class="cz-empty">{t('无匹配结果')}</div>
         {:else}
           <div class="cz-table" role="table">
             <div class="cz-tr th" role="row"><span role="columnheader">{t('连接器')}</span><span role="columnheader">{t('类型')}</span><span role="columnheader">{t('状态')}</span></div>
@@ -995,14 +994,13 @@
           </div>
         {/if}
       {:else if !mineCards.length}
-        <div class="cz-empty">{t('没有匹配的结果')}</div>
+        <div class="cz-empty">{t('无匹配结果')}</div>
       {:else}
         <div class="cz-grid">{#each mineCards as c (c.id)}{@render mineCard(c)}{/each}</div>
       {/if}
       {#if member && loaded && sharedSkills.length}
         {@const list = sharedSkills.filter((x) => hit(`${x.name} ${x.description}`))}
         <h3 class="cz-h">{t('服务器统一提供')}<span class="cz-n">{sharedSkills.length}</span></h3>
-        <p class="cz-note">{t('管理员给所有成员加装的技能，直接可用，不能在这里改动。')}</p>
         {#if list.length}
           <div class="cz-grid">
             {#each list as x (x.name)}
@@ -1011,7 +1009,7 @@
                 <span class="cz-tile">{@html ic('skill')}</span>
                 <div class="cz-body">
                   <b class="cz-name">{x.name}</b>
-                  <p class="cz-desc">{x.description || t('（无描述）')}</p>
+                  <p class="cz-desc">{x.description || t('暂无描述')}</p>
                   <span class="cz-foot">{tags.length ? tags.join(' · ') : t('未对任何 agent 生效')}</span>
                 </div>
               </div>
@@ -1027,17 +1025,17 @@
     <div class="cz-modal-wrap">
       <button class="cz-mask" aria-label={t('取消')} onclick={() => { if (!upBusy) { upOpen = false; upReplace = null; } }}></button>
       <div class="cz-modal" role="dialog" aria-modal="true">
-        <h3>{upReplace ? t('替换「{name}」', { name: upReplace.name }) : upType === 'plugin' ? t('上传插件') : t('上传技能')}{#if shared && !upReplace}<span class="cz-h3tag">{t('全服统一')}</span>{/if}</h3>
+        <h3>{upReplace ? t('替换「{name}」', { name: upReplace.name }) : upType === 'plugin' ? t('上传插件') : t('上传技能')}{#if shared && !upReplace}<span class="cz-h3tag">{t('全局')}</span>{/if}</h3>
         <button class="cz-drop" class:drag={upDrag} class:busy={upBusy}
           use:fileDrop={{ onEnter: () => { upDrag = true; }, onLeave: () => { upDrag = false; }, onDrop: doUpload }}
           onclick={() => upInput && upInput.click()}>
-          {#if upBusy}<span class="cz-spin lg"></span><span>{t('正在上传解析…')}</span>
-          {:else}{@html ic('upload', 1.5)}<span>{t('拖拽到这里，或点击选择文件')}</span>{/if}
+          {#if upBusy}<span class="cz-spin lg"></span><span>{t('正在上传并解析…')}</span>
+          {:else}{@html ic('upload', 1.5)}<span>{t('将文件拖放到此处，或点击选择')}</span>{/if}
         </button>
         <input bind:this={upInput} type="file" accept={upType === 'plugin' ? '.zip' : '.md,.zip,.skill'} hidden onchange={(e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; doUpload(fs); }} />
         {#if !upReplace}
           <label class="cz-lab" for="cz-uppkg">{t('所属包（可选）')}</label>
-          <input id="cz-uppkg" class="cz-in" placeholder={t('同包名的扩展归为一组统一管理；留空为散装')} bind:value={upPkg} />
+          <input id="cz-uppkg" class="cz-in" placeholder={t('包名相同的扩展将归为一组管理；留空则单独管理')} bind:value={upPkg} />
         {/if}
         <p class="cz-req">{upType === 'plugin' ? t('文件要求：.zip 包内需含 .claude-plugin/plugin.json') : t('文件要求：.md 文件需含 YAML frontmatter 的 name 与 description；.zip / .skill 包内需含 SKILL.md')}</p>
         {#if upErr}<div class="cz-err">{upErr}</div>{/if}
@@ -1050,31 +1048,31 @@
     <div class="cz-modal-wrap">
       <button class="cz-mask" aria-label={t('取消')} onclick={() => { if (!connBusy) connOpen = false; }}></button>
       <div class="cz-modal tall" role="dialog" aria-modal="true">
-        <h3>{conn.id ? t('编辑连接器') : t('添加连接器')}{#if shared && !conn.id}<span class="cz-h3tag">{t('全服统一')}</span>{/if}</h3>
+        <h3>{conn.id ? t('编辑连接器') : t('添加连接器')}{#if shared && !conn.id}<span class="cz-h3tag">{t('全局')}</span>{/if}</h3>
         <label class="cz-lab" for="cz-cn">{t('名称')}</label>
-        <input id="cz-cn" class="cz-in" placeholder={t('如 github-mcp')} bind:value={conn.name} />
+        <input id="cz-cn" class="cz-in" placeholder={t('例如：github-mcp')} bind:value={conn.name} />
         <label class="cz-lab" for="cz-cd">{t('描述（可选）')}</label>
-        <input id="cz-cd" class="cz-in" placeholder={t('一句话说明它提供什么工具')} bind:value={conn.description} />
+        <input id="cz-cd" class="cz-in" placeholder={t('简要说明提供的工具')} bind:value={conn.description} />
         <span class="cz-lab">{tc('admin', '传输')}</span>
         <div class="cz-chips">
           {#each ['stdio', 'http', 'sse'] as tp (tp)}<button class="cz-chip" class:on={conn.transport === tp} onclick={() => { conn.transport = tp; }}>{transLabel[tp]}</button>{/each}
         </div>
         {#if conn.transport === 'stdio'}
           <label class="cz-lab" for="cz-cc">{t('启动命令')}</label>
-          <input id="cz-cc" class="cz-in mono" placeholder={t('如 npx 或 node 或绝对路径')} bind:value={conn.command} />
+          <input id="cz-cc" class="cz-in mono" placeholder={t('例如：npx、node 或绝对路径')} bind:value={conn.command} />
           <label class="cz-lab" for="cz-ca">{t('参数（每行一个，可选）')}</label>
           <textarea id="cz-ca" class="cz-in ta mono" rows="3" placeholder={'-y\n@modelcontextprotocol/server-github'} bind:value={conn.argsText}></textarea>
           <label class="cz-lab" for="cz-ce">{t('环境变量（每行 KEY=VALUE，可选）')}</label>
           <textarea id="cz-ce" class="cz-in ta mono" rows="2" placeholder="GITHUB_TOKEN=ghp_xxx" bind:value={conn.envText}></textarea>
-          {#if conn.id && conn.envText}<p class="cz-req">{t('值加密存在服务端，这里只显示 ••••••••：不改就原样保留，要换就把那一行改成新值，删掉那一行就是删掉它。')}</p>{/if}
+          {#if conn.id && conn.envText}<p class="cz-req">{t('值已加密保存在服务端，此处显示为 ••••••••。保持不变则保留原值，修改该行即替换，删除该行即移除。')}</p>{/if}
         {:else}
           <label class="cz-lab" for="cz-cu">{t('服务地址')}</label>
           <input id="cz-cu" class="cz-in mono" placeholder="https://mcp.example.com/v1" bind:value={conn.url} />
           <label class="cz-lab" for="cz-ch">{t('请求头（每行 KEY=VALUE，可选）')}</label>
           <textarea id="cz-ch" class="cz-in ta mono" rows="2" placeholder="Authorization=Bearer xxx" bind:value={conn.headersText}></textarea>
-          {#if conn.id && conn.headersText}<p class="cz-req">{t('值加密存在服务端，这里只显示 ••••••••：不改就原样保留，要换就把那一行改成新值，删掉那一行就是删掉它。')}</p>{/if}
+          {#if conn.id && conn.headersText}<p class="cz-req">{t('值已加密保存在服务端，此处显示为 ••••••••。保持不变则保留原值，修改该行即替换，删除该行即移除。')}</p>{/if}
         {/if}
-        {#if shared}<p class="cz-req">{t('全服连接器：所有成员调用它时用的都是这里填的凭据；凭据加密存在服务端，成员看不到。')}</p>{/if}
+        {#if shared}<p class="cz-req">{t('全局连接器：所有成员调用时均使用此处填写的凭据；凭据加密保存在服务端，成员不可见。')}</p>{/if}
         {#if connErr}<div class="cz-err">{connErr}</div>{/if}
         <div class="cz-acts">
           <button class="cz-btn" disabled={connBusy} onclick={() => { connOpen = false; }}>{t('取消')}</button>
@@ -1094,7 +1092,7 @@
             {@const st = (mk?.markets || []).find((m) => m.repo === s.repo)}
             <div class="cz-li row">
               <span class="cz-tile sm">{@html ic('store')}</span>
-              <span class="cz-li-tx"><span>{mLabel(s.repo)}</span><small class="mono">{s.repo}{st?.ok ? ' · ' + t('{a} 插件 · {b} 技能 · {c} 连接器', { a: st.counts?.plugins || 0, b: st.counts?.skills || 0, c: st.counts?.connectors || 0 }) : st && !st.ok ? ' · ' + t('拉取失败') : ''}</small></span>
+              <span class="cz-li-tx"><span>{mLabel(s.repo)}</span><small class="mono">{s.repo}{st?.ok ? ' · ' + t('插件 {a} · 技能 {b} · 连接器 {c}', { a: st.counts?.plugins || 0, b: st.counts?.skills || 0, c: st.counts?.connectors || 0 }) : st && !st.ok ? ' · ' + t('获取失败') : ''}</small></span>
               {#if s.builtin}<span class="cz-badge">{t('默认')}</span>{:else}<button class="cz-btn sm" onclick={() => removeSource(s.repo)}>{t('移除')}</button>{/if}
             </div>
           {/each}
@@ -1102,9 +1100,9 @@
         <label class="cz-lab" for="cz-src">{t('添加 GitHub 市场')}</label>
         <div class="cz-inrow">
           <input id="cz-src" class="cz-in mono" placeholder="owner/repo" bind:value={srcRepo} onkeydown={(e) => { if (e.key === 'Enter') addSource(); }} />
-          <button class="cz-btn pri" disabled={srcBusy || !srcRepo.trim()} onclick={addSource}>{srcBusy ? t('添加中…') : t('添加')}</button>
+          <button class="cz-btn pri" disabled={srcBusy || !srcRepo.trim()} onclick={addSource}>{srcBusy ? t('正在添加…') : t('添加')}</button>
         </div>
-        <p class="cz-req">{t('仓库根目录要有 .claude-plugin/marketplace.json（Claude Code 插件市场格式）。')}</p>
+        <p class="cz-req">{t('仓库根目录需包含 .claude-plugin/marketplace.json（Claude Code 插件市场格式）。')}</p>
         {#if srcErr}<div class="cz-err">{srcErr}</div>{/if}
         <div class="cz-acts"><button class="cz-btn" onclick={() => { srcOpen = false; }}>{t('完成')}</button></div>
       </div>

@@ -32,19 +32,19 @@ export function spaceSwitch(agent, folder) {
 export function switchErrorText(e, on = true) {
   switch (errorKind(e)) {
     case 'outside': return t('所选文件夹不在你的工作空间内');
-    case 'system': return t('不能使用系统目录');
-    case 'data': return t('不能使用数据目录');
-    case 'root': return t('不能使用磁盘根目录');
-    case 'network': return t('不能使用网络路径');
+    case 'system': return t('不可使用系统目录');
+    case 'data': return t('不可使用数据目录');
+    case 'root': return t('不可使用磁盘根目录');
+    case 'network': return t('不可使用网络路径');
     case 'missing': return t('文件夹不存在');
     case 'notdir': return t('所选项目不是文件夹');
     case 'full': return t('协作空间数量已达上限');
-    case 'denied': return t('没有修改权限');
+    case 'denied': return t('无修改权限');
     case 'offline': return t('网络连接失败');
     default: {
       const code = Number(e && e.status) || 0;
-      if (on) return code ? t('未能设为协作空间（{code}）', { code }) : t('未能设为协作空间');
-      return code ? t('未能取消协作空间（{code}）', { code }) : t('未能取消协作空间');
+      if (on) return code ? t('设为协作空间失败（{code}）', { code }) : t('设为协作空间失败');
+      return code ? t('取消协作空间失败（{code}）', { code }) : t('取消协作空间失败');
     }
   }
 }

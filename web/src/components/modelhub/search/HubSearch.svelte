@@ -101,7 +101,7 @@
     try {
       await updateSearchSource(src.id, { enabled: nextVal });
     } catch (e) {
-      uiAlert(e?.message || t('没改成'), { type: 'error' });
+      uiAlert(e?.message || t('更新失败'), { type: 'error' });
     } finally {
       const copy = { ...pend };
       delete copy[src.id];
@@ -115,7 +115,7 @@
     try {
       await updateSearchBudget({ shareMembers: nextVal });
     } catch (e) {
-      uiAlert(e?.message || t('没改成'), { type: 'error' });
+      uiAlert(e?.message || t('更新失败'), { type: 'error' });
     } finally {
       const copy = { ...pend };
       delete copy.shareMembers;
@@ -129,7 +129,7 @@
     try {
       const res = await probeAllSearchSources();
       const list = res?.results || [];
-      if (!list.length) { showToast(t('当前没有可测速的启用搜索源')); return; }
+      if (!list.length) { showToast(t('暂无可测速的已启用搜索源')); return; }
       const okN = list.filter((x) => x.ok).length;
       showToast(t('测速完成：{ok}/{total} 个可用', { ok: okN, total: list.length }));
     } catch (e) {
@@ -223,7 +223,7 @@
       try {
         await reorderSearchSources(finalOrder);
       } catch (err) {
-        uiAlert(err?.message || t('排序没保存上'), { type: 'error' });
+        uiAlert(err?.message || t('排序保存失败'), { type: 'error' });
       }
     }
     localOrder = [];
@@ -231,7 +231,7 @@
 
   // —— 副行摘要 ——
   function sourceSub(src) {
-    if (hubSearch.probingIds[src.id]) return { text: t('正在实测连通性…'), warn: false };
+    if (hubSearch.probingIds[src.id]) return { text: t('正在测试连通性…'), warn: false };
     if (src.health === 'hub_off' || src.health === 'hub_missing' || src.health === 'tp_key' || src.health === 'no_key') {
       return { text: tr(src.healthNote || ''), warn: true };
     }
@@ -240,8 +240,8 @@
     }
     const parts = [];
     if (src.credMode === 'hub') parts.push(src.hubLinked?.name ? t('复用 {name}', { name: src.hubLinked.name }) : t('复用模型中心'));
-    else if (src.credMode === 'none') parts.push(t('免 Key'));
-    else parts.push(t('独立 Key'));
+    else if (src.credMode === 'none') parts.push(t('无需 Key'));
+    else parts.push(t('专用 Key'));
     parts.push(langLabel(src.lang));
     if (src.stats?.lastMs > 0 && src.stats?.ok > 0) parts.push(`${src.stats.lastMs}ms`);
     return { text: parts.join(' · '), warn: false };
@@ -269,22 +269,22 @@
     { label: t('1 小时'), value: 60 },
   ]);
   const fetchItems = $derived([
-    { label: t('仅用搜索摘要'), detail: t('最快、最省 token'), value: 'snippet' },
-    { label: t('摘要过短时补抓'), detail: t('摘要不足 80 字时补抓正文'), value: 'short' },
-    { label: t('交由侧边浏览器'), detail: t('保留摘要，深读时由浏览器打开'), value: 'browser' },
+    { label: t('仅用搜索摘要'), value: 'snippet' },
+    { label: t('摘要过短时抓取正文'), value: 'short' },
+    { label: t('交由侧边浏览器'), value: 'browser' },
   ]);
 
   async function pickCache(min) {
     menuKind = ''; deskMenuOpen = '';
     if (hubSearch.budget.cacheMin === min) return;
     try { await updateSearchBudget({ cacheMin: min }); }
-    catch (e) { uiAlert(e?.message || t('没改成'), { type: 'error' }); }
+    catch (e) { uiAlert(e?.message || t('更新失败'), { type: 'error' }); }
   }
   async function pickFetch(mode) {
     menuKind = ''; deskMenuOpen = '';
     if (hubSearch.budget.fetchMode === mode) return;
     try { await updateSearchBudget({ fetchMode: mode }); }
-    catch (e) { uiAlert(e?.message || t('没改成'), { type: 'error' }); }
+    catch (e) { uiAlert(e?.message || t('更新失败'), { type: 'error' }); }
   }
 
   const budgetSub = $derived(t('最多 {n} 条 · 单条 {c} 字 · 超时 {s} 秒', {
@@ -296,7 +296,7 @@
     menuKind === 'cache'
       ? cacheItems.map((it) => ({ label: it.label, checked: hubSearch.budget.cacheMin === it.value, onclick: () => pickCache(it.value) }))
       : menuKind === 'fetch'
-        ? fetchItems.map((it) => ({ label: it.label, detail: it.detail, checked: hubSearch.budget.fetchMode === it.value, onclick: () => pickFetch(it.value) }))
+        ? fetchItems.map((it) => ({ label: it.label, checked: hubSearch.budget.fetchMode === it.value, onclick: () => pickFetch(it.value) }))
         : []
   );
 
@@ -388,13 +388,13 @@
     </div>
 
     <div class="hs-acts">
-      <button type="button" class="hs-sec" disabled={hubSearch.probingAll} onclick={runProbeAll} title={t('测试全部已启用搜索源的连通性与延迟')}>
+      <button type="button" class="hs-sec" disabled={hubSearch.probingAll} onclick={runProbeAll}>
         <span class="hs-bi" class:spin={hubSearch.probingAll} aria-hidden="true">{@html SEARCH_ICON.bolt}</span>
         <span>{hubSearch.probingAll ? t('测速中…') : t('全部测速')}</span>
       </button>
-      <button type="button" class="hs-sec" onclick={() => openHubSheet({ type: 'search-sim' })} title={t('输入搜索词测试中英文选路与故障回退')}>
+      <button type="button" class="hs-sec" onclick={() => openHubSheet({ type: 'search-sim' })}>
         <span class="hs-bi" aria-hidden="true">{@html SEARCH_ICON.play}</span>
-        <span>{t('试搜')}</span>
+        <span>{t('测试搜索')}</span>
       </button>
       <button type="button" class="hs-add" onclick={() => openHubSheet({ type: 'search-add' })}>
         <span class="hs-bi" aria-hidden="true">{@html SEARCH_ICON.plus}</span>
@@ -424,16 +424,13 @@
   <section class="hs-grp">
     <div class="hs-ghead">
       <h3 class="hs-glabel">{t('搜索源与优先级')}</h3>
-      {#if view === 'all' && enabledSources.length > 1}
-        <span class="hs-ghint">{t('拖动调整回退顺序')}</span>
-      {/if}
     </div>
     <div class="hs-card" bind:this={listEl}>
       {#if hubSearch.loading && !hubSearch.ok}
-        <div class="hs-empty-msg">{t('正在读取搜索源…')}</div>
+        <div class="hs-empty-msg">{t('正在加载搜索源…')}</div>
       {:else if !displayEnabled.length && !disabledSources.length}
         <div class="hs-empty-msg">
-          <span>{t('还没有配置任何搜索源')}</span>
+          <span>{t('暂无搜索源')}</span>
           <button type="button" class="hs-go" onclick={() => openHubSheet({ type: 'search-add' })}>{t('添加搜索源')}</button>
         </div>
       {:else}
@@ -441,7 +438,7 @@
           {@render sourceRow(src, i, view === 'all')}
         {/each}
         {#if !displayEnabled.length}
-          <div class="hs-empty-msg">{t('当前没有已启用的搜索源')}</div>
+          <div class="hs-empty-msg">{t('暂无已启用的搜索源')}</div>
         {/if}
         {#if view === 'all' && disabledSources.length}
           <div class="hs-div">{t('已停用 · 不参与路由')}</div>
@@ -455,7 +452,7 @@
 
   <!-- 第二组：各 Agent 搜索接管 -->
   <section class="hs-grp">
-    <h3 class="hs-glabel">{t('各 Agent 搜索接管')}</h3>
+    <h3 class="hs-glabel">{t('各 agent 搜索接管')}</h3>
     <div class="hs-card">
       {#each AGENT_ROWS as row (row.key)}
         {@const tag = agentTag(row)}
@@ -503,9 +500,7 @@
           onclick={() => { if (desk) deskMenuOpen = deskMenuOpen === 'cache' ? '' : 'cache'; else menuKind = menuKind === 'cache' ? '' : 'cache'; }}></button>
         {#if desk}<span class="hs-lead hs-ico" aria-hidden="true">{@html SEARCH_ICON.clock}</span>{/if}
         <span class="hs-main">
-          <span class="hs-name">{t('查询结果缓存')}</span>
-          <span class="hs-sub"><span class="hs-subt">{t('相同搜索词在有效期内直接复用结果')}</span></span>
-        </span>
+          <span class="hs-name">{t('查询结果缓存')}</span>        </span>
         <span class="hs-end">
           <span class="hs-val">{cacheLabel(hubSearch.budget.cacheMin)}</span>
           {@render chev()}
@@ -529,9 +524,7 @@
           onclick={() => { if (desk) deskMenuOpen = deskMenuOpen === 'fetch' ? '' : 'fetch'; else menuKind = menuKind === 'fetch' ? '' : 'fetch'; }}></button>
         {#if desk}<span class="hs-lead hs-ico" aria-hidden="true">{@html SEARCH_ICON.doc}</span>{/if}
         <span class="hs-main">
-          <span class="hs-name">{t('网页正文抓取')}</span>
-          <span class="hs-sub"><span class="hs-subt">{t('控制是否对命中链接补充抓正文')}</span></span>
-        </span>
+          <span class="hs-name">{t('网页正文抓取')}</span>        </span>
         <span class="hs-end">
           <span class="hs-val">{fetchModeLabel(hubSearch.budget.fetchMode)}</span>
           {@render chev()}
@@ -541,10 +534,7 @@
             {#each fetchItems as it (it.value)}
               <button type="button" role="menuitemradio" class="hs-pop-item" class:on={hubSearch.budget.fetchMode === it.value}
                 aria-checked={hubSearch.budget.fetchMode === it.value} onclick={() => pickFetch(it.value)}>
-                <span class="hs-pop-col">
-                  <span class="hs-pop-lb">{it.label}</span>
-                  <span class="hs-pop-dt">{it.detail}</span>
-                </span>
+                <span>{it.label}</span>
                 {#if hubSearch.budget.fetchMode === it.value}<span class="hs-chk">✓</span>{/if}
               </button>
             {/each}
@@ -556,18 +546,16 @@
       <div class="hs-row">
         {#if desk}<span class="hs-lead hs-ico" aria-hidden="true">{@html SEARCH_ICON.users}</span>{/if}
         <span class="hs-main">
-          <span class="hs-name">{t('共享给成员')}</span>
-          <span class="hs-sub"><span class="hs-subt">{t('允许注册成员的会话复用上述搜索源与配额')}</span></span>
-        </span>
+          <span class="hs-name">{t('与成员共享')}</span>        </span>
         <span class="hs-end">
           <span class="hs-sw">
             {#if desk}
               <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-              <span onclickcapture={guardSw('shareMembers')} use:swLabel={t('共享给成员')}>
+              <span onclickcapture={guardSw('shareMembers')} use:swLabel={t('与成员共享')}>
                 <DSwitch checked={shareMembersOn} onchange={(v) => toggleShareMembers(v)} />
               </span>
             {:else}
-              <Toggle checked={shareMembersOn} label={t('共享给成员')} onchange={() => toggleShareMembers(!shareMembersOn)} />
+              <Toggle checked={shareMembersOn} label={t('与成员共享')} onchange={() => toggleShareMembers(!shareMembersOn)} />
             {/if}
           </span>
         </span>
@@ -637,8 +625,6 @@
   .hs-glabel { margin: 0; font: inherit; }
   .desk .hs-glabel { margin: 0 12px 8px; font-size: var(--dsk-fs-sm, 12px); font-weight: 500; color: var(--hh-ink3); }
   .ios .hs-glabel { padding: 0 16px 8px; font-size: 13px; font-weight: 500; letter-spacing: .2px; color: var(--hh-ink2); }
-  .hs-ghint { font-size: 11.5px; color: var(--hh-ink3); margin-right: 12px; }
-  .ios .hs-ghint { margin-right: 16px; }
   .hs-card { position: relative; overflow: hidden; background: var(--hh-card); }
   .hs-card.hs-card-overflow { overflow: visible; }
   .hs-card::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--hh-edge); pointer-events: none; z-index: 2; }
@@ -727,8 +713,5 @@
     background: transparent; color: var(--hh-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
   @media (hover: hover) { .hs-pop-item:hover { background: var(--hh-hover); } }
   .hs-pop-item.on { background: color-mix(in srgb, var(--hh-ink) 7%, transparent); font-weight: 500; }
-  .hs-pop-col { display: flex; flex-direction: column; gap: 1px; }
-  .hs-pop-lb { font-size: 13px; color: var(--hh-ink); }
-  .hs-pop-dt { font-size: 11.5px; color: var(--hh-ink3); font-weight: 400; }
   .hs-chk { font-size: 13px; color: var(--hh-ink); }
 </style>

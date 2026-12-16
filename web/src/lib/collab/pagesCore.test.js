@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { deriveView } from './viewCore.js';
 import {
   pathKey, inDir, spaceOfFolder, joinsSpace, sharedAgents, mergeGroups, pageViewOf, groupLive, groupsOfSpace, canBlock, groupOfSession, groupShown,
-  blockPlan, pagePlan, arrangeRows, statsOfSpace, chipState, outRow, groupHome, memberAway, awayOf,
+  blockPlan, pagePlan, arrangeRows, statsOfSpace, splitArchived, chipState, outRow, groupHome, memberAway, awayOf,
 } from './pagesCore.js';
 import { KEY, T0, sid, ref, ws, collabWs, run, recent, member, group, step, AGENTS } from '../../../scripts/collab-qa/make.mjs';
 
@@ -508,4 +508,64 @@ test('住在别处的成员（维护者 12-10）：组在 Model Ratings，一名
   assert.equal(a.home.name, 'Model Ratings');
   assert.deepEqual([a.done, a.total], [2, 3]);
   assert.equal(awayOf(view, { agent: 'claude', sessionId: sid('zz'), workspaces: [BB, MRC] }), null, '不在任何组里：不带标记');
+});
+
+// —— 归档的组：不成块，它的会话在侧栏里也不出现（12-15）——
+test('splitArchived：归档的组（含 auto）拆出去、会话记成 agent:id；在跑的归档组留着', () => {
+  const list = [
+    { id: 'grp_a', archived: false, planner: { agent: 'claude', sessionId: 'c1' }, members: [] },
+    { id: 'grp_b', archived: 'auto', active: false, planner: { agent: 'claude', sessionId: 'c2' }, members: [{ agent: 'agy', sessionId: 'g1' }, { agent: 'agy', sessionId: '' }] },
+    { id: 'grp_c', archived: true, active: true, planner: { agent: 'codex', sessionId: 'x1' }, members: [] },
+    null,
+  ];
+  const r = splitArchived(list);
+  assert.deepEqual(r.list.map((g) => g.id), ['grp_a', 'grp_c']);
+  assert.deepEqual([...r.shelved].sort(), ['agy:g1', 'claude:c2']);
+});
+
+test('pagePlan：协作空间里归档组的会话进 hidden、当前打开的那条留着；不是协作空间的文件夹不动', () => {
+  const W = [{ key: 'e:/ty', path: 'E:\TY', collab: { agents: null }, projects: { claude: { id: 'p1' } } }];
+  const shelved = new Set(['claude:c2', 'claude:c3', 'agy:c4']);
+  const folders = [{ id: 'p1', path: 'E:\TY', ids: ['c1', 'c2', 'c3', 'c4'] }, { id: 'p9', path: 'E:\other', ids: ['c2'] }];
+  const [a, b] = pagePlan(null, W, { agent: 'claude', folders, shelved, current: 'c3' });
+  assert.ok(a.space);
+  assert.deepEqual([...a.hidden], ['c2']);
+  assert.equal(b.space, null);
+  assert.equal(b.hidden.size, 0);
+  assert.deepEqual(arrangeRows(a, folders[0].ids.map((id) => ({ id }))).map((x) => x.key), ['c1', 'c3', 'c4']);
+});
+
+// —— 会话列表自带的组信息（维护者 12-15：协作空间里不许先显示成父子会话树）——
+test('seedOf / seedSpaces / withSeedSpaces / seedExtra / shelvedOf / inAnyGroup', async () => {
+  const { seedOf, seedSpaces, withSeedSpaces, seedExtra, shelvedOf, inAnyGroup } = await import('./pagesCore.js');
+  const G = { ...group('grp_000000e1', KEY.bb, { agent: 'claude', id: 'p1' }, [member('agy', 'a1')], { lastAt: min(5), createdAt: min(50) }), space: 'D:\Notes\bridge build', spaceKey: KEY.bb, spaceName: 'bridge build', spaceAgents: ['claude', 'agy'] };
+  const newer = { ...G, lastAt: min(1), goal: '新' };
+  const seed = seedOf([
+    { agent: 'claude', items: [{ id: sid('p1'), collab: { gid: G.id, role: 'planner', group: G } }, { id: sid('z1'), collab: { gid: 'grp_000000e2', shelved: true } }, { id: sid('n1') }, null] },
+    { agent: 'agy', items: [{ sessionId: sid('a1'), collab: { gid: G.id, role: 'member', group: newer } }], idOf: (s) => s.sessionId },
+  ]);
+  assert.deepEqual([...seed.sess], [[ref('claude', 'p1'), { gid: G.id, role: 'planner' }], [ref('agy', 'a1'), { gid: G.id, role: 'member' }]]);
+  assert.deepEqual([...seed.shelved], [ref('claude', 'z1')]);
+  assert.equal(seed.groups.get(G.id).goal, '新', '同一个组取最近有动静的那份摘要');
+  assert.deepEqual(seed.spaces.map((w) => [w.key, w.path, w.name, w.collab.agents]), [[KEY.bb, 'D:\Notes\bridge build', 'bridge build', ['claude', 'agy']]]);
+  assert.deepEqual(seedSpaces([{ space: '' }, null]), []);
+  // 文件夹按路径认得出来；agy 参与、codex 不参与（名单里没有）
+  const wsList = withSeedSpaces([MR], seed.spaces, false);
+  assert.equal(spaceOfFolder(wsList, 'claude', { path: 'D:\Notes\bridge build' }).key, KEY.bb);
+  assert.equal(spaceOfFolder(wsList, 'codex', { path: 'D:\Notes\bridge build' }), null);
+  assert.deepEqual(withSeedSpaces([MR], seed.spaces, true), [MR], '总览到了只认总览');
+  assert.deepEqual(withSeedSpaces([BB], seed.spaces, false), [BB], '总览（缓存）里已经有同一个空间');
+  // 要补进视图的组
+  assert.deepEqual(seedExtra(seed, { known: new Set() }).map((g) => g.id), [G.id], '还没真取到过完整列表：都补');
+  assert.deepEqual(seedExtra(seed, { known: new Set([G.id]) }), [], '组表里已经有');
+  assert.deepEqual(seedExtra(seed, { known: new Set(), full: new Set(), since: min(10) }), [], '完整列表（之后取的）里没有：当它没了');
+  assert.deepEqual(seedExtra(seed, { known: new Set(), full: new Set(), since: min(60) }).map((g) => g.id), [G.id], '完整列表之后才建的组：补');
+  assert.deepEqual(seedExtra(seed, { known: new Set(), full: new Set([G.id]), since: min(60) }), [], '完整列表里有（比如归档了）：以它为准');
+  // 要藏的会话：两份并起来，画在块里的组的会话不藏
+  assert.deepEqual([...shelvedOf(new Set(['claude:a']), seed.shelved, [])].sort(), ['claude:a', ref('claude', 'z1')]);
+  assert.deepEqual([...shelvedOf(new Set(), new Set([ref('claude', 'p1')]), [G])], []);
+  // 在不在组里：会话列表的标记，或视图里那一行有组
+  const view = deriveView({ workspaces: [BB], groups: [G], now: T0 });
+  assert.deepEqual([inAnyGroup(null, seed, 'claude', sid('p1')), inAnyGroup(null, seed, 'claude', sid('z1')), inAnyGroup(null, seed, 'claude', sid('n1')),
+    inAnyGroup(view, null, 'agy', sid('a1')), inAnyGroup(view, null, 'agy', sid('zz')), inAnyGroup(view, seed, 'claude', '')], [true, true, false, true, false, false]);
 });

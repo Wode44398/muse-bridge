@@ -22,7 +22,7 @@ import { supervisor, updateAvailability, updateState, startUpdate, restartState 
 import { serverHostDevice, deviceDispatch } from './devices.mjs';
 import { deviceRuntime } from './device-control.mjs';
 
-export const HOW_DESKTOP_OFFLINE = '这台服务器由那台电脑上的桌面客户端托管，但客户端现在没连上：在那台电脑上打开桌面客户端，「设置 › 连接与更新 › 软件更新」里更新（服务端随客户端安装包一起换）';
+export const HOW_DESKTOP_OFFLINE = '此服务器由所在电脑上的桌面客户端托管，但客户端当前未连接。请在该电脑上打开桌面客户端，在「设置 › 连接与更新 › 软件更新」中更新（服务端随客户端安装包一同更新）。';
 const JOB_TTL_MS = 2 * 3600_000;
 
 /** 部署形态：desktop | script | docker | distro | manual（见文件头）。 */
@@ -73,8 +73,8 @@ export async function serverUpdateStatus({ refresh = false } = {}) {
   }
   out.current = serverBuildVersion() || APP_VERSION_NAME;
   out.how = form === 'distro' ? String(process.env.BRIDGE_UPDATE_HINT).trim()
-    : form === 'docker' ? 'Docker 部署：在服务器上重建镜像（git pull && docker compose up -d --build），设置里没法替你做'
-    : updateAvailability() || '这台服务器的部署方式不支持在设置里更新';
+    : form === 'docker' ? 'Docker 部署：请在服务器上重建镜像（git pull && docker compose up -d --build），无法在设置中完成'
+    : updateAvailability() || '此服务器的部署方式不支持在设置中更新';
   return out;
 }
 

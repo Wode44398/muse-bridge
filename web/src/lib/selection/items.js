@@ -103,13 +103,13 @@ export function rowsFor(D, ctx) {
         SEP,
         q && it('quote', t('引用整条回复'), () => A.quote(D, ctx, ctx.msg.innerText, ctx.msg)),
         q && SEP,
-        it('all', t('全选这条'), () => D.api.selectAll(ctx.msg, ctx.pt)),
+        it('all', t('全选此消息'), () => D.api.selectAll(ctx.msg, ctx.pt)),
       ];
     }
     case 'umsg':
       return [
-        it('copy', t('复制这条消息'), () => A.copyEl(D, ctx.msg, false)),
-        it('all', t('全选这条'), () => D.api.selectAll(ctx.msg, ctx.pt)),
+        it('copy', t('复制此消息'), () => A.copyEl(D, ctx.msg, false)),
+        it('all', t('全选此消息'), () => D.api.selectAll(ctx.msg, ctx.pt)),
       ];
     case 'link': {
       let host = ctx.href;

@@ -62,12 +62,12 @@ export function apply(ctx) {
     id: 'turns', title: '最近对话', icon: 'checklist', order: 10,
     data: () => ({
       tone: failures ? 'warn' : 'ok',
-      text: recent.length ? `最近 ${recent.length} 轮，出错 ${failures} 次` : '还没有对话',
+      text: recent.length ? `最近 ${recent.length} 轮，出错 ${failures} 次` : '暂无对话',
       items: recent.slice(0, 3).map((r) => ({ label: new Date(r.at).toLocaleTimeString('zh-CN'), value: `${r.agent} · ${r.ok ? '成功' : r.stopped ? '停了' : '出错'}` })),
     }),
   });
   ctx.ui.command({ name: 'review', description: '让 Claude 审一遍当前改动', template: '审一遍工作区里还没提交的改动：先 git diff 看清楚，再按严重程度列出问题。' });
-  ctx.ui.command({ name: 'turns', description: '看最近几轮对话', handler: () => ({ toast: recent.length ? `最近 ${recent.length} 轮，出错 ${failures} 次` : '还没有对话' }) });
+  ctx.ui.command({ name: 'turns', description: '看最近几轮对话', handler: () => ({ toast: recent.length ? `最近 ${recent.length} 轮，出错 ${failures} 次` : '暂无对话' }) });
   ctx.ui.messageAction({ id: 'count', label: '统计字数', roles: ['assistant', 'user'], handler: (who, { text }) => `这条消息 ${[...text].length} 个字` });
 
   // ── 通知渠道（示例：只记日志；换成飞书 / Telegram 的接口就是真的渠道）──

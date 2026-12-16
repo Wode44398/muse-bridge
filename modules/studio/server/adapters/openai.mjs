@@ -66,8 +66,8 @@ export const IMAGE_MIME = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jp
 const AUDIO_MIME = { mp3: 'audio/mpeg', opus: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', wav: 'audio/wav', pcm: 'audio/L16' };
 
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
-const needKey = (ctx) => { if (!ctx?.secret?.key) throw new AdapterError('这个服务还没填 API Key'); return ctx.secret.key; };
-const needBase = (provider) => { if (!provider.baseUrl) throw new AdapterError('这个服务还没填接口地址'); return provider.baseUrl; };
+const needKey = (ctx) => { if (!ctx?.secret?.key) throw new AdapterError('此服务尚未配置 API Key'); return ctx.secret.key; };
+const needBase = (provider) => { if (!provider.baseUrl) throw new AdapterError('此服务尚未填写接口地址'); return provider.baseUrl; };
 const who = (provider) => provider.name || 'OpenAI 接口';   // 错误前缀：兼容服务显示它自己的名字
 const timeoutOf = (provider) => (provider.timeoutSec || 600) * 1000;
 // 请求体合并顺序：卡上映射出来的字段 → 服务级 provider.params → 逐次 extra（后面的覆盖前面的）
@@ -157,7 +157,7 @@ async function runImage(req, provider, ctx) {
       assets.push({ bytes: d.bytes, mime: d.mime, meta });
     }
   }
-  if (!assets.length) throw new AdapterError('服务方没有返回图片');
+  if (!assets.length) throw new AdapterError('服务方未返回图片');
   return { assets };
 }
 
@@ -181,7 +181,7 @@ async function runSpeech(req, provider, ctx) {
   const outFmt = String(body.response_format || fmt);
   const res = await http(joinUrl(base, 'audio/speech'), { method: 'POST', headers: authHeaders(provider, key), body, timeoutMs: timeoutOf(provider), signal: ctx.signal, dispatcher: ctx.dispatcher, raw: true, label: who(provider) });
   const bytes = Buffer.from(await res.arrayBuffer());
-  if (!bytes.length) throw new AdapterError('服务方返回了空音频');
+  if (!bytes.length) throw new AdapterError('服务方返回的音频为空');
   // pcm：24kHz 16 位单声道（文档），mime 带上 rate，执行器据此包成 WAV
   return { assets: [{ bytes, mime: outFmt === 'pcm' ? 'audio/L16;rate=24000' : (AUDIO_MIME[outFmt] || 'audio/mpeg'), meta: outFmt === 'pcm' ? { sampleRate: 24000, bitDepth: 16 } : {} }] };
 }
@@ -264,7 +264,7 @@ export function roundFrameMs(out) {
   if (typeof out?.frameDurationMs === 'number') out.frameDurationMs = Math.min(2000, Math.max(20, Math.round(out.frameDurationMs / 10) * 10));
   return out;
 }
-const AUDIO_FMT_OPTS = [{ value: 'mp3', label: 'MP3' }, { value: 'opus', label: 'Opus' }, { value: 'aac', label: 'AAC' }, { value: 'flac', label: 'FLAC' }, { value: 'wav', label: 'WAV' }, { value: 'pcm', label: 'PCM（裸数据，24kHz）' }];
+const AUDIO_FMT_OPTS = [{ value: 'mp3', label: 'MP3' }, { value: 'opus', label: 'Opus' }, { value: 'aac', label: 'AAC' }, { value: 'flac', label: 'FLAC' }, { value: 'wav', label: 'WAV' }, { value: 'pcm', label: 'PCM（原始数据，24kHz）' }];
 
 // 自由尺寸（方案 §10）：两边 16 的倍数、长宽比 1:3–3:1、边长 ≤3840、总像素 655,360–8,294,400（2026-11-15 指南）
 export const FLEX_RULE = Object.freeze({
@@ -300,7 +300,7 @@ function imageCard(model, label, desc, quality, { flex = false, formats = ['png'
     ...[f.compression, f.frameCount, f.frameDurationMs].filter(Boolean),
     P.enum('background', '背景', BG_OPTS, { group: 'advanced', default: 'auto' }),
     P.enum('moderation', '审核', MODERATION_OPTS, { group: 'advanced', default: 'auto', desc: '宽松 = 放宽内容过滤' }),
-    ...(complexity ? [P.enum('complexity', '规划强度', COMPLEXITY_OPTS, { group: 'advanced', default: '', desc: '复杂画面先规划构图；不选按高' })] : []),
+    ...(complexity ? [P.enum('complexity', '规划强度', COMPLEXITY_OPTS, { group: 'advanced', default: '', desc: '复杂画面将先规划构图；选择「默认」时按「高」处理。' })] : []),
     P.json(),
   ];
   return {
@@ -357,7 +357,7 @@ export const openaiAdapter = {
       throw e;
     }
     const n = Array.isArray(j?.data) ? j.data.length : 0;
-    return { detail: n ? `连接正常，接口列出 ${n} 个模型` : '连接正常' };
+    return { detail: n ? `连接正常 · ${n} 个模型` : '连接正常' };
   },
 
   // GET /models，按 id 名猜种类；猜不出的不列（要用的话手填 id，走通用卡）

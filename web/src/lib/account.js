@@ -71,7 +71,7 @@ export function afterSignIn() {
 // 落到了就得明说，不然界面毫无动静、用户只看到电脑从设备列表里消失。
 // 切换账号紧接着整页重载，当页的提示来不及看：记一笔，重载后启动时（syncDeviceOwner）再提示一次。
 const DEVICE_REVOKED_KEY = 'bridge-device-revoked-notice';
-function showDeviceRevoked() { showToast(t('这台电脑已被吊销，请退出后重新登录一次'), 'err'); }
+function showDeviceRevoked() { showToast(t('此电脑已被吊销，请退出登录后重新登录'), 'err'); }
 function stashDeviceRevoked() { try { sessionStorage.setItem(DEVICE_REVOKED_KEY, '1'); } catch {} }
 function takeDeviceRevoked() {
   try { if (sessionStorage.getItem(DEVICE_REVOKED_KEY)) { sessionStorage.removeItem(DEVICE_REVOKED_KEY); return true; } } catch {}

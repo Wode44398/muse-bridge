@@ -759,7 +759,7 @@
     </div>
   </div>
 {:else}
-  <p class="cxs-one">{n === 1 ? t('这个型号只有这一档') : t('先选一个型号')}</p>
+  <p class="cxs-one">{n === 1 ? t('此模型仅有一档强度') : t('请先选择模型')}</p>
 {/if}
 
 <style>

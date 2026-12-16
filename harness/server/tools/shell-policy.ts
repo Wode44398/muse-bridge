@@ -77,7 +77,7 @@ export function assessParsed(parsed: ShellParse, command: string): CommandRisk {
     if (m) {
       return {
         ask: `the command could not be fully analyzed (${parsed.reason}) and it mentions \`${m[1]}\``,
-        why: `这条命令没法完全解析，里面又出现了 ${m[1]} 这类高危程序`,
+        why: `此命令无法完全解析，且包含 ${m[1]} 等高危程序`,
       };
     }
   }
@@ -106,7 +106,7 @@ function runtimeDanger(c: ShellCommand): Reason | null {
   if (del && hit) {
     return {
       en: `\`${del.verb}\` on ${hit.text}, whose value is only known at run time — if it is empty, this deletes from the root`,
-      zh: `递归删除的目标（${hit.text}）要到运行时才知道——它要是空的，就会从根目录删起`,
+      zh: `递归删除的目标（${hit.text}）需到运行时才能确定。若其为空，将从根目录开始删除。`,
     };
   }
   return null;
@@ -724,14 +724,14 @@ export function irreversibleCommand(parsed: ShellParse, command: string): string
 // 云元数据端点的两种说法（Bash 与 WebFetch / Browser 共用）
 export const IMDS_REASON: Reason = {
   en: "it reaches the cloud instance metadata endpoint, which hands out this machine's cloud credentials",
-  zh: "访问云主机的元数据端点——在云上，它直接发这台机器的云凭证",
+  zh: "访问云主机的元数据端点。在云服务器上，该端点会直接返回本机的云凭证。",
 };
 
 function irreversibleReason(parsed: ShellParse, command: string): Reason | null {
   if (downloadExec(parsed, command)) {
     return {
       en: "it runs content downloaded from the network directly, without saving it for review first",
-      zh: "把刚从网上下载的内容直接交给 shell / 解释器执行，没先存下来给人看一眼",
+      zh: "将刚从网络下载的内容直接交给 shell 或解释器执行，未先保存以供查看",
     };
   }
   for (const c of parsed.commands) {
@@ -741,12 +741,12 @@ function irreversibleReason(parsed: ShellParse, command: string): Reason | null 
   if (SET_ENV_PERSISTENT.test(command)) {
     return {
       en: "`SetEnvironmentVariable` with a User / Machine target changes environment variables permanently",
-      zh: "永久改用户 / 整机的环境变量（SetEnvironmentVariable）",
+      zh: "永久修改用户或整机的环境变量（SetEnvironmentVariable）",
     };
   }
   const envHost = ENV_DAEMON.exec(command)?.[1];
   if (envHost && !localDaemon(envHost) && parsed.commands.some((c) => CONTAINER_CLIS.has(c.name))) {
-    return { en: `DOCKER_HOST=${envHost} sends the container commands to a remote daemon`, zh: `把容器命令发给远程的 Docker（${envHost}）` };
+    return { en: `DOCKER_HOST=${envHost} sends the container commands to a remote daemon`, zh: `将容器命令发送到远程 Docker（${envHost}）` };
   }
   if (reachesImds(parsed, command)) return IMDS_REASON;
   return null;
@@ -835,11 +835,11 @@ function forcePush(c: ShellCommand): Reason | null {
   if (rest.some((x) => x === "--force" || x.startsWith("--force-with-lease") || x === "--mirror" || short(x, "f")) || refs.some((r) => r.startsWith("+"))) {
     return {
       en: "`git push --force` (or a +refspec / --mirror) rewrites history on the remote",
-      zh: "强推：改写远端的提交历史，被盖掉的提交本地检查点救不回来",
+      zh: "强制推送：改写远端提交历史，被覆盖的提交无法通过本地检查点恢复",
     };
   }
   if (rest.some((x) => x === "--delete" || x === "--prune" || short(x, "d")) || refs.some((r) => r.startsWith(":"))) {
-    return { en: "`git push --delete` (or a :refspec / --prune) deletes branches or tags on the remote", zh: "删掉远端的分支或标签" };
+    return { en: "`git push --delete` (or a :refspec / --prune) deletes branches or tags on the remote", zh: "删除远端的分支或标签" };
   }
   return null;
 }
@@ -867,7 +867,7 @@ function publishes(c: ShellCommand): Reason | null {
   if (c.argv.includes("--dry-run")) return null; // 演练
   const registry = (cmd: string): Reason => ({
     en: `\`${cmd}\` publishes to (or withdraws from) a package registry`,
-    zh: `发布到（或撤出）包仓库（${cmd}）——发出去别人就可能装上了，收不干净`,
+    zh: `发布到包仓库或从中撤回（${cmd}）。发布后其他用户可能已安装，无法完全撤回。`,
   });
   if (REGISTRY_CLIS[n]?.includes(p[0])) return registry(`${n} ${p[0]}`);
   if (n === "yarn" && p[0] === "npm" && p[1] === "publish") return registry("yarn npm publish");
@@ -875,12 +875,12 @@ function publishes(c: ShellCommand): Reason | null {
   if (CONTAINER_CLIS.has(n)) {
     const build = p[0] === "build" || (p[0] === "buildx" && p[1] === "build");
     if (p[0] === "push" || ((p[0] === "image" || p[0] === "manifest") && p[1] === "push") || (build && c.argv.includes("--push"))) {
-      return { en: `\`${n} push\` publishes an image to a registry`, zh: `把镜像推到镜像仓库（${n} push）` };
+      return { en: `\`${n} push\` publishes an image to a registry`, zh: `将镜像推送到镜像仓库（${n} push）` };
     }
   }
   if (n === "gh") {
     if (p[0] === "release" && ["create", "delete", "upload", "delete-asset"].includes(p[1])) {
-      return { en: `\`gh release ${p[1]}\` changes a release on GitHub`, zh: `改动 GitHub 上的发布（gh release ${p[1]}）` };
+      return { en: `\`gh release ${p[1]}\` changes a release on GitHub`, zh: `修改 GitHub 上的发布（gh release ${p[1]}）` };
     }
     if (p[0] === "repo" && (p[1] === "delete" || p[1] === "archive")) {
       return { en: `\`gh repo ${p[1]}\` acts on the repository on GitHub`, zh: `${p[1] === "delete" ? "删掉" : "归档"} GitHub 上的仓库（gh repo ${p[1]}）` };
@@ -915,12 +915,12 @@ function globalPackages(c: ShellCommand): Reason | null {
     if (global && JS_GLOBAL_MUTATE.has(p[0])) {
       return {
         en: `\`${n} ${p[0]} -g\` changes the globally installed packages (and the commands on PATH) of this machine`,
-        zh: `改动本机全局装的包和命令（${n} ${p[0]} -g）——在工作区之外，检查点管不到`,
+        zh: `修改本机全局安装的包和命令（${n} ${p[0]} -g）。该操作位于工作空间之外，检查点无法撤销。`,
       };
     }
   }
   if (n === "yarn" && p[0] === "global" && ["add", "remove", "upgrade", "upgrade-interactive"].includes(p[1])) {
-    return { en: `\`yarn global ${p[1]}\` changes the globally installed packages of this machine`, zh: `改动本机全局装的包（yarn global ${p[1]}）` };
+    return { en: `\`yarn global ${p[1]}\` changes the globally installed packages of this machine`, zh: `修改本机全局安装的包（yarn global ${p[1]}）` };
   }
   // 卸载系统 Python 里的包（带路径的 pip 多半是虚拟环境里的，不算）
   const bare = !/[\\/]/.test(c.argv[0] ?? "");
@@ -928,10 +928,10 @@ function globalPackages(c: ShellCommand): Reason | null {
     (/^pip(?:\d+(?:\.\d+)?)?$/.test(n) && p[0] === "uninstall") ||
     (PYTHONS.has(n) && args.some((x, k) => x === "-m" && /^pip\d*$/.test(args[k + 1] ?? "") && args[k + 2]?.toLowerCase() === "uninstall"));
   if (bare && pipUninstall) {
-    return { en: "`pip uninstall` removes packages from the Python installation this machine shares", zh: "从本机共用的 Python 里卸载包（别的程序可能还在用）" };
+    return { en: "`pip uninstall` removes packages from the Python installation this machine shares", zh: "从本机共用的 Python 环境中卸载包（其他程序可能仍在使用）" };
   }
   if (SYSTEM_PACKAGES[n]?.includes(p[0])) {
-    return { en: `\`${n} ${p[0]}\` installs or removes software for this whole machine`, zh: `给整台机器装 / 卸软件（${n} ${p[0]}）` };
+    return { en: `\`${n} ${p[0]}\` installs or removes software for this whole machine`, zh: `为整台计算机安装或卸载软件（${n} ${p[0]}）` };
   }
   return null;
 }
@@ -950,13 +950,13 @@ const SET_ENV_PERSISTENT = /\bSetEnvironmentVariable\s*\([\s\S]{0,400}?\b(?:User
 function persistentConfig(c: ShellCommand): Reason | null {
   const n = c.name;
   if (n === "setx" && !c.argv.includes("/?")) {
-    return { en: "`setx` changes environment variables permanently for the user or the whole machine", zh: "永久改用户 / 整机的环境变量（setx）" };
+    return { en: "`setx` changes environment variables permanently for the user or the whole machine", zh: "永久修改用户或整机的环境变量（setx）" };
   }
   if (n === "reg" && REG_WRITES.has(positional(c)[0])) {
-    return { en: `\`reg ${positional(c)[0]}\` changes the Windows registry`, zh: `改 Windows 注册表（reg ${positional(c)[0]}）` };
+    return { en: `\`reg ${positional(c)[0]}\` changes the Windows registry`, zh: `修改 Windows 注册表（reg ${positional(c)[0]}）` };
   }
   if (PS_ITEM_CMDLETS.has(n) && c.argv.slice(1).some((x) => REGISTRY_PATH.test(x))) {
-    return { en: `\`${c.argv[0]}\` on a registry key changes the Windows registry`, zh: `改 Windows 注册表（${c.argv[0]}）` };
+    return { en: `\`${c.argv[0]}\` on a registry key changes the Windows registry`, zh: `修改 Windows 注册表（${c.argv[0]}）` };
   }
   if (n === "git") {
     const { sub, rest } = gitSub(c);
@@ -967,7 +967,7 @@ function persistentConfig(c: ShellCommand): Reason | null {
     const writes = rest.some((x) => GIT_CONFIG_WRITE.test(x)) || ["set", "unset", "rename-section", "remove-section", "edit"].includes(pos[0] ?? "") || pos.length >= 2;
     const scope = rest.includes("--system") ? "--system" : "--global";
     if (writes && !reads) {
-      return { en: `\`git config ${scope}\` changes git settings for every repository on this machine`, zh: `改全局 git 配置（git config ${scope}），本机所有仓库都受影响` };
+      return { en: `\`git config ${scope}\` changes git settings for every repository on this machine`, zh: `修改全局 git 配置（git config ${scope}），将影响本机所有仓库` };
     }
   }
   return null;
@@ -986,7 +986,7 @@ function remoteDaemon(c: ShellCommand): Reason | null {
   const prefix = /^\s*((?:[A-Za-z_]\w*=\S*\s+)+)/.exec(c.raw)?.[1] ?? "";
   const host = /(?:^|\s)(?:DOCKER_HOST|CONTAINER_HOST)=["']?([^\s"']+)/.exec(prefix)?.[1];
   if (host && !localDaemon(host)) {
-    return { en: `\`${c.name}\` with DOCKER_HOST=${host} sends the command to a remote daemon`, zh: `把命令发给远程的 Docker（${host}）` };
+    return { en: `\`${c.name}\` with DOCKER_HOST=${host} sends the command to a remote daemon`, zh: `将命令发送到远程 Docker（${host}）` };
   }
   const a = c.argv.slice(1);
   for (let k = 0; k < a.length && a[k].startsWith("-"); k++) {
@@ -995,10 +995,10 @@ function remoteDaemon(c: ShellCommand): Reason | null {
     const opt = m[1];
     const value = m[2] ?? (DOCKER_VALUE_GLOBALS.has(opt) ? (a[++k] ?? "") : "");
     if ((opt === "-H" || opt === "--host" || opt === "--url") && value && !localDaemon(value)) {
-      return { en: `\`${c.name} ${opt} ${value}\` sends the command to a remote daemon`, zh: `把命令发给远程的 Docker（${value}）` };
+      return { en: `\`${c.name} ${opt} ${value}\` sends the command to a remote daemon`, zh: `将命令发送到远程 Docker（${value}）` };
     }
     if ((opt === "--context" || (opt === "-c" && c.name === "docker")) && value && !LOCAL_CONTEXTS.has(value.toLowerCase())) {
-      return { en: `\`${c.name} --context ${value}\` may send the command to a remote daemon`, zh: `命令可能发给远程的 Docker（context ${value}）` };
+      return { en: `\`${c.name} --context ${value}\` may send the command to a remote daemon`, zh: `命令可能被发送到远程 Docker（context ${value}）` };
     }
   }
   return null;

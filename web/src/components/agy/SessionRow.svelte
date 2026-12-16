@@ -255,14 +255,14 @@
           <!-- 谁开的（会话协作的父子关系）：共用文件夹里落在身份栏，其余放在标题前面；Claude 用 Clawd -->
           <span class={gutter ? 'og' : 'og-i'} title={originLabel} role="img" aria-label={originLabel}><CollabAgentMark agent={origin.agent} size={13} dark={agyIsDark()} /></span>
         {:else if gutter && by === 'claude'}
-          <span class="og" title={t('Claude 开的对话')}><AgyPeerDuo peers={['claude']} size={13} cut="var(--ag-box)" /></span>
+          <span class="og" title={t('由 Claude 创建的对话')}><AgyPeerDuo peers={['claude']} size={13} cut="var(--ag-box)" /></span>
         {/if}
         {#if pending}
           <span class="wait-dot" title={pending === 'question' ? t('待回复') : t('待批准')} aria-label={pending === 'question' ? t('待回复') : t('待批准')}></span>
         {:else if isLive}
           <span class="live-dot" aria-label={t('运行中')}></span>
         {:else if bgWait}
-          <span class="bg-ring" title={t('后台还在跑')} aria-label={t('后台还在跑')}></span>
+          <span class="bg-ring" title={t('后台运行中')} aria-label={t('后台运行中')}></span>
         {/if}
         <span class="stitle" use:fadeOverflow>{rowTitle}</span>
       </button>

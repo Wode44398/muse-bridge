@@ -27,7 +27,7 @@ export function registerSettingsRoutes(router, { identify }) {
   router.on('POST', '/api/vertex/settings', async (req, res) => {
     if (!gate(req, res)) return;
     let b = {};
-    try { b = JSON.parse(await readBody(req, 16_000)); } catch { return json(res, 400, { ok: false, error: '请求格式不对' }); }
+    try { b = JSON.parse(await readBody(req, 16_000)); } catch { return json(res, 400, { ok: false, error: '请求格式无效' }); }
     const r = setVertexSettings(b.values);
     json(res, r.ok ? 200 : 400, r);
   });

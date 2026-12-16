@@ -33,12 +33,12 @@ function catOf(tool, meta) {
 }
 
 const PHRASE = {
-  execute: (n) => t('执行 {n} 条命令', { n }),
-  edit: (n) => t('修改 {n} 个文件', { n }),
-  delete: (n) => t('删除 {n} 个文件', { n }),
-  read: (n) => t('读取 {n} 个文件', { n }),
-  search: (n) => t('搜索 {n} 次', { n }),
-  fetch: (n) => t('网络检索 {n} 次', { n }),
+  execute: (n) => t('已执行 {n} 条命令', { n }),
+  edit: (n) => t('已修改 {n} 个文件', { n }),
+  delete: (n) => t('已删除 {n} 个文件', { n }),
+  read: (n) => t('已读取 {n} 个文件', { n }),
+  search: (n) => t('已搜索 {n} 次', { n }),
+  fetch: (n) => t('已检索网页 {n} 次', { n }),
 };
 
 /**

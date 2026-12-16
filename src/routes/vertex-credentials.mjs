@@ -62,16 +62,16 @@ function status() {
 function explain(e) {
   const msg = String((e && (e.message || e)) || '');
   const low = msg.toLowerCase();
-  if (/invalid_grant|invalid jwt|account not found|invalid_client|decoder|private key|pem|asn1/.test(low)) return '凭据无效：密钥可能已被删除或吊销，重新下载一份再上传';
-  if (/service_disabled|has not been used in project|is disabled/.test(low)) return '这个项目还没开通 Vertex AI API：在 Google Cloud 控制台「API 和服务」里启用 Vertex AI API';
-  if (/billing/.test(low)) return '这个项目没有关联结算账号：Vertex AI 需要先开通结算';
+  if (/invalid_grant|invalid jwt|account not found|invalid_client|decoder|private key|pem|asn1/.test(low)) return '凭据无效：密钥可能已被删除或吊销，请重新下载后上传';
+  if (/service_disabled|has not been used in project|is disabled/.test(low)) return '此项目尚未启用 Vertex AI API，请在 Google Cloud 控制台的「API 和服务」中启用';
+  if (/billing/.test(low)) return '此项目未关联结算账号，Vertex AI 需先启用结算';
   // 模型 404 的原文里也带 projects/<项目>/…，得排在「找不到项目」前面，否则会把人引去查项目 ID（issue #9）
-  if ((e && e.modelMissing) || /ping_models_missing/.test(low)) return '鉴权通过了，但测试用的几个模型在这个项目 / 区域都调不通：可能已被 Google 下线，或项目还没有这些模型的访问权；换个区域试试，或更新 bridge';
-  if (isModelMissing(e)) return '这个模型在该项目 / 区域不可用（可能已下线或没有访问权），不是项目 ID 的问题';
-  if (/permission_denied|permission denied|403/.test(low)) return '没有权限：给这个账号授予「Vertex AI 用户」(roles/aiplatform.user) 角色，并确认项目 ID 填对了';
-  if (/not found|404/.test(low) && /project/.test(low) && !/publisher model|\/models\//.test(low)) return '找不到这个项目：检查项目 ID';
-  if (/could not load the default credentials|unable to detect a project id/.test(low)) return '还没有凭据：上传一份凭据 JSON';
-  if (/enotfound|etimedout|econnreset|econnrefused|fetch failed|socket hang up/.test(low)) return '连不上 Google：检查这台服务器的网络或出站代理';
+  if ((e && e.modelMissing) || /ping_models_missing/.test(low)) return '鉴权成功，但测试模型在此项目或区域中均无法调用，可能已被 Google 下线，或项目无访问权限。请切换区域或更新 Bridge。';
+  if (isModelMissing(e)) return '此模型在该项目或区域中不可用，可能已下线或项目无访问权限。项目 ID 无误。';
+  if (/permission_denied|permission denied|403/.test(low)) return '权限不足：请为此账号授予「Vertex AI 用户」（roles/aiplatform.user）角色，并确认项目 ID 正确';
+  if (/not found|404/.test(low) && /project/.test(low) && !/publisher model|\/models\//.test(low)) return '未找到该项目，请检查项目 ID';
+  if (/could not load the default credentials|unable to detect a project id/.test(low)) return '暂无凭据，请上传凭据 JSON 文件';
+  if (/enotfound|etimedout|econnreset|econnrefused|fetch failed|socket hang up/.test(low)) return '无法连接 Google，请检查此服务器的网络或出站代理';
   return '';
 }
 
@@ -83,12 +83,12 @@ const capped = (p) => {
   return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(TIMED_OUT)), TEST_TIMEOUT_MS); })]).finally(() => clearTimeout(t));
 };
 const failText = (e, fallback) => (String((e && e.message) || e) === TIMED_OUT
-  ? '30 秒没有回应：这台服务器连不上 Google，或出站代理对 googleapis.com 的访问尚未批准'
+  ? '30 秒内无响应：此服务器无法连接 Google，或出站代理对 googleapis.com 的访问尚未批准'
   : explain(e) || fallback);
 
 async function runTest() {
   const out = { vertex: null, apiKey: null };
-  if (!VERTEX_PROJECT) out.vertex = { ok: false, error: '还没填项目 ID' };
+  if (!VERTEX_PROJECT) out.vertex = { ok: false, error: '尚未填写项目 ID' };
   else {
     const t0 = Date.now();
     try {
@@ -99,7 +99,7 @@ async function runTest() {
       })());
       out.vertex = { ok: true, ms: Date.now() - t0 };
     } catch (e) {
-      out.vertex = { ok: false, error: failText(e, '测试没通过'), detail: String((e && e.message) || e).slice(0, 400) };
+      out.vertex = { ok: false, error: failText(e, '测试失败'), detail: String((e && e.message) || e).slice(0, 400) };
     }
   }
   if (GEMINI_API_KEY) {
@@ -109,7 +109,7 @@ async function runTest() {
       out.apiKey = { ok: true, ms: Date.now() - t0 };
     } catch (e) {
       const m = String((e && e.message) || e);
-      out.apiKey = { ok: false, error: /api key not valid|api_key_invalid|400/i.test(m) ? 'API Key 无效' : failText(e, '测试没通过'), detail: m.slice(0, 400) };
+      out.apiKey = { ok: false, error: /api key not valid|api_key_invalid|400/i.test(m) ? 'API Key 无效' : failText(e, '测试失败'), detail: m.slice(0, 400) };
     }
   }
   return out;
@@ -131,7 +131,7 @@ export function registerVertexCredentialRoutes(router, { identify }) {
   router.on('POST', '/api/vertex/credentials', async (req, res) => {
     if (!gate(req, res)) return;
     let b = {};
-    try { b = JSON.parse(await readBody(req, 256_000)); } catch { return json(res, 400, { ok: false, error: '请求格式不对' }); }
+    try { b = JSON.parse(await readBody(req, 256_000)); } catch { return json(res, 400, { ok: false, error: '请求格式无效' }); }
 
     // 先全部校验，任何一项不对整批不改
     let creds;
@@ -144,12 +144,12 @@ export function registerVertexCredentialRoutes(router, { identify }) {
     for (const k of ['project', 'location', 'mediaLocation']) {
       if (b[k] === undefined) continue;
       const v = String(b[k] ?? '').trim();
-      if (v && !(k === 'project' ? PROJECT_RE : LOC_RE).test(v)) return json(res, 400, { ok: false, error: k === 'project' ? '项目 ID 格式不对' : '区域格式不对（如 global、us-central1）' });
+      if (v && !(k === 'project' ? PROJECT_RE : LOC_RE).test(v)) return json(res, 400, { ok: false, error: k === 'project' ? '项目 ID 格式无效' : '区域格式无效（例如：global、us-central1）' });
       cfg[k] = v;
     }
     if (b.apiKey !== undefined) {
       const v = String(b.apiKey ?? '').trim();
-      if (v && !/^[A-Za-z0-9_\-]{20,120}$/.test(v)) return json(res, 400, { ok: false, error: 'API Key 格式不对' });
+      if (v && !/^[A-Za-z0-9_\-]{20,120}$/.test(v)) return json(res, 400, { ok: false, error: 'API Key 格式无效' });
       cfg.apiKey = v;
     }
     // 没填项目时用凭据里带的（服务账号密钥都有 project_id）

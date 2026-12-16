@@ -31,7 +31,7 @@
   import ToolNode, { type NodeTone } from "./ToolNode.svelte";
   import WorkflowCard from "./WorkflowCard.svelte";
   import { usePane } from "../../lib/pane.ts";
-  import { t, tr } from "../../lib/i18n.ts";
+  import { t, tc, tr } from "../../lib/i18n.ts";
   import Icon from "../ui/Icon.svelte";
   import AgentMark from "../brand/AgentMark.svelte";
   import { agentName, isSessionTool, toolSessionTarget } from "../../lib/session-family.ts";
@@ -127,7 +127,7 @@
     const moved = await api.moveToolToBackground(pane.chat.id, item.id);
     bgBusy = false;
     // spec-A ⚠9：没转成（已经结束 / 已经转过 / 后台池满了）要说一声，别让人以为点了没反应
-    if (!moved) toast(t("没转成后台——这条命令可能刚好结束了，或者后台任务已经满了"));
+    if (!moved) toast(t("转为后台失败。命令可能已结束，或后台任务数已达上限。"));
   }
 
   // ── 精简模式 ──
@@ -241,7 +241,7 @@
     {#snippet trail()}{#if runMs >= 2000}<span>{elapsedLabel(runMs)}</span>{/if}{/snippet}
 
     {#if famRef}
-      <button class="famref" title={t("打开这个会话")} onclick={() => void openFamilySession(famRef.id, famRef.agent)}>
+      <button class="famref" title={t("打开此会话")} onclick={() => void openFamilySession(famRef.id, famRef.agent)}>
         <Icon name="link" size={12} />
         <span class="famref-t">{famRef.title || famRef.id.slice(0, 8)}</span>
         {#if famRef.agent !== "dimensio"}<span class="famref-tag"><AgentMark agent={famRef.agent} size={11} />{agentName(famRef.agent)}</span>{/if}
@@ -303,7 +303,7 @@
     {/if}
 
     {#if famRef}
-      <button class="famref" title={t("打开这个会话")} onclick={() => void openFamilySession(famRef.id, famRef.agent)}>
+      <button class="famref" title={t("打开此会话")} onclick={() => void openFamilySession(famRef.id, famRef.agent)}>
         <Icon name="link" size={12} />
         <span class="famref-t">{famRef.title || famRef.id.slice(0, 8)}</span>
         {#if famRef.agent !== "dimensio"}<span class="famref-tag"><AgentMark agent={famRef.agent} size={11} />{agentName(famRef.agent)}</span>{/if}
@@ -328,7 +328,7 @@
           {#if preview}
             <ApprovalPreview {preview} open />
           {:else}
-            <div class="sec">{t("参数")}</div>
+            <div class="sec">{tc("工具调用", "参数")}</div>
             <pre class="code sel-text">{JSON.stringify(item.args, null, 2)}</pre>
           {/if}
           {#if item.output}

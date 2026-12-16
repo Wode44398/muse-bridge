@@ -19,11 +19,11 @@ export async function adoptDimensioService({ id, name, proto = '' }) {
   try {
     // 文案与后端 adopt 实际做的一致（src/routes/model-hub.mjs）：Gemini 接口给不了 Claude，照抄过去仍只有 dimensio 能选
     const both = adoptReach('dimensio', proto) === 'both';
-    const ok = await uiConfirm(both ? t('把「{name}」改为两边共用？', { name }) : t('把「{name}」交给模型中心管理？', { name }), {
-      okLabel: both ? t('改为共用') : t('交给模型中心'),
+    const ok = await uiConfirm(both ? t('将「{name}」改为 Claude 与 dimensio 共用？', { name }) : t('将「{name}」交由模型中心管理？', { name }), {
+      okLabel: both ? t('改为共用') : t('交由模型中心管理'),
       detail: both
-        ? t('地址、型号和 Key 会照抄成一个共用服务，Claude 里也能选；原来那份会从 dimensio 里删掉，正用着它的对话要重新选一次模型。')
-        : t('地址、型号和 Key 会照抄成一个模型中心服务，模型照旧只给 dimensio（Gemini 接口给不了 Claude）；原来那份会从 dimensio 里删掉，正用着它的对话要重新选一次模型。'),
+        ? t('将按原地址、型号与 Key 创建一个共用服务，Claude 中也可选用。原服务将从 dimensio 中删除，正在使用它的对话需重新选择模型。')
+        : t('将按原地址、型号与 Key 创建一个模型中心服务；由于 Claude 不支持 Gemini 接口，模型仍仅供 dimensio 使用。原服务将从 dimensio 中删除，正在使用它的对话需重新选择模型。'),
     });
     if (!ok) return null;
     try { await loadDimensio({ quiet: true }); } catch { /* 读不到默认服务：不跟随，其余照做 */ }
@@ -32,8 +32,8 @@ export async function adoptDimensioService({ id, name, proto = '' }) {
     // 原来那份经 dimensio 自己的接口删（它的注册表在 harness 进程里）；删不掉不算失败，模型中心的那份已经建好
     try { await api.post('/api/harness/api/custom-providers/' + encodeURIComponent(id) + '/delete', {}); }
     catch {
-      await uiAlert(t('模型中心服务已经建好，但 dimensio 里原来那份没删掉'),
-        { type: 'warning', detail: t('请到 dimensio 的「模型服务」里手动删一下，免得出现两张一样的卡。') });
+      await uiAlert(t('模型中心服务已创建，但 dimensio 中的原服务删除失败'),
+        { type: 'warning', detail: t('请在 dimensio 的「模型服务」中手动删除，以免出现重复的服务。') });
     }
     ds.rev++;
     try { await loadDimensio({ quiet: true }); } catch { /* 下面按拿得到的来 */ }
@@ -46,7 +46,7 @@ export async function adoptDimensioService({ id, name, proto = '' }) {
     if (warn) await uiAlert(tr(warn));
     return { service: res?.service || null, newId: next?.id || '' };
   } catch (e) {
-    uiAlert(e?.message || t('没改成'), { type: 'error' });
+    uiAlert(e?.message || t('更新失败'), { type: 'error' });
     return null;
   } finally {
     running = false;

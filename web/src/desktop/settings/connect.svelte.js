@@ -24,35 +24,35 @@ export function createDeskConnect(D) {
   let pollTimer = null;
   (() => {
     const st = updateState();
-    if (st.state === 'ready') { upState = 'installable'; upMsg = t('一键更新'); upNote = noteOf(st); }
-    else if (st.state === 'downloading') { upState = 'downloading'; progress = (st.pct || 0) / 100; upMsg = t('正在下载'); pollState(); }
+    if (st.state === 'ready') { upState = 'installable'; upMsg = t('立即更新'); upNote = noteOf(st); }
+    else if (st.state === 'downloading') { upState = 'downloading'; progress = (st.pct || 0) / 100; upMsg = t('正在下载…'); pollState(); }
     // 托管着本机服务端、正等所有人的对话跑完去装（S1-5）
     else if (st.state === 'waiting-idle') { upState = 'waiting'; upMsg = waitingLine(st); pollState(); }
     // 服务端已经在退、马上起安装器：撤不回了，只转圈
-    else if (st.state === 'handing-off') { upState = 'checking'; upMsg = t('正在拉起安装…'); pollState(); }
+    else if (st.state === 'handing-off') { upState = 'checking'; upMsg = t('正在启动安装程序…'); pollState(); }
     // 装到一半被静默中止过：壳启动时对账出来的。不说出来，用户只会看到「又提示有新版」。
-    else if (st.state === 'failed') { upState = 'error'; upMsg = t('上次更新没装上，点击重试'); upErr = tr(st.error || ''); }
+    else if (st.state === 'failed') { upState = 'error'; upMsg = t('上次更新安装失败，点击重试'); upErr = tr(st.error || ''); }
   })();
   function pollState() {
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
       const st = updateState();
-      if (st.state === 'ready') { progress = 1; upState = 'installable'; upMsg = t('一键更新'); upNote = noteOf(st); clearInterval(pollTimer); }
+      if (st.state === 'ready') { progress = 1; upState = 'installable'; upMsg = t('立即更新'); upNote = noteOf(st); clearInterval(pollTimer); }
       else if (st.state === 'downloading') { progress = (st.pct || 0) / 100; }
       else if (st.state === 'waiting-idle') { upState = 'waiting'; upMsg = waitingLine(st); }
-      else if (st.state === 'handing-off') { upState = 'checking'; upMsg = t('正在拉起安装…'); }
-      else if (st.state === 'installing') { upState = 'checking'; upMsg = t('正在拉起安装…'); clearInterval(pollTimer); }
+      else if (st.state === 'handing-off') { upState = 'checking'; upMsg = t('正在启动安装程序…'); }
+      else if (st.state === 'installing') { upState = 'checking'; upMsg = t('正在启动安装程序…'); clearInterval(pollTimer); }
       else { upState = 'error'; upMsg = tc('settings', '下载失败，点击重试'); clearInterval(pollTimer); }
     }, 500);
   }
   // 一键更新：托管着本机服务端、有对话在跑时，壳会先问「空闲后自动更新 / 立即更新」（S1-5）。点下去就转圈（别留一个还能再点的按钮）
   async function installNow(mode) {
     upErr = ''; upNote = '';
-    upState = 'checking'; upMsg = t('正在拉起安装…');
+    upState = 'checking'; upMsg = t('正在启动安装程序…');
     const r = await installPending(mode ? { mode } : undefined);
-    if (r && r.cancelled) { upState = 'installable'; upMsg = t('一键更新'); return; }
+    if (r && r.cancelled) { upState = 'installable'; upMsg = t('立即更新'); return; }
     // 这次没装（服务端没接下 / 没应答）：壳已回到「可以装」，把原因说一句
-    if (r && r.ok === false && r.error) { upState = 'installable'; upMsg = t('一键更新'); upNote = tr(r.error); return; }
+    if (r && r.ok === false && r.error) { upState = 'installable'; upMsg = t('立即更新'); upNote = tr(r.error); return; }
     if (r && r.waiting) { upState = 'waiting'; upMsg = waitingLine(r); }
     pollState();
   }
@@ -67,7 +67,7 @@ export function createDeskConnect(D) {
   async function onUpdate() {
     if (upState === 'downloading' || upState === 'checking') return;
     if (upState === 'installable') { installNow(); return; }
-    upState = 'checking'; upMsg = t('检查中…'); upErr = ''; upNote = '';
+    upState = 'checking'; upMsg = t('正在检查…'); upErr = ''; upNote = '';
     let checked;
     // 10-28：以前一律说「连不上服务器」，壳给的真原因（没配对、服务端回 404…）被吞了，服主只看到「点了没用」
     try { checked = await checkForUpdate(); }
@@ -77,16 +77,13 @@ export function createDeskConnect(D) {
       upState = 'latest'; upMsg = t('已是最新版本');
       // 服务端查 GitHub 没查到（服主那台：本机服务端拿上游清单）：别装作已是最新
       if (lt.feed && lt.feed.ok === false && lt.feed.checkedAt) {
-        upMsg = t('暂时查不到新版本');
-        upNote = t('服务端查不到 GitHub 上的新版本：{error}', { error: tr(lt.feed.error || '') });
-      } else if (lt.pinned) {
-        // 成员：客户端跟随服务器那一版（服务端只发同一次发布的客户端），服主升级后这里才会有新版
-        upNote = t('客户端跟随服务器的版本（v{v}）：服务器更新后，这里就能更新到同一版', { v: lt.pinned });
+        upMsg = t('暂时无法获取新版本信息');
+        upNote = t('服务端无法从 GitHub 获取新版本信息：{error}', { error: tr(lt.feed.error || '') });
       }
       return;
     }
     if (hasSilentUpdate()) {
-      upState = 'downloading'; progress = 0; upMsg = t('正在下载');
+      upState = 'downloading'; progress = 0; upMsg = t('正在下载…');
       try { await startUpdate(checked.latest || {}); } catch { upState = 'error'; upMsg = t('下载失败'); return; }
       pollState();
     } else {
@@ -158,10 +155,10 @@ export function createDeskConnect(D) {
     const off = D.spCtl.onHealth ? D.spCtl.onHealth(() => refreshSp()) : null;
     return () => { clearInterval(timer); try { off && off(); } catch {} };
   });
-  const spLine = $derived(!spState ? t('读取中…')
+  const spLine = $derived(!spState ? t('正在读取…')
     : spState.health === 'up' ? (spState.server?.pid ? t('运行中 · PID {pid}', { pid: spState.server.pid }) : t('运行中'))
-    : spState.health === 'unresponsive' ? t('进程在，但没有应答')
-    : t('已停止 · 点这里启动'));
+    : spState.health === 'unresponsive' ? t('进程运行中，但无响应')
+    : t('已停止 · 点击启动'));
   // 退出 App 会连带停掉本机服务端（壳托管的 managed 形态）：点「退出」先问一句，默认隐藏到托盘、服务端照常在线（S1-3）。
   // 插电时保持在线（S1-3）：这台电脑当服务器，插着电就不闲置睡眠。真相都在主进程（client.json），老壳没有这些字段 → 行不出现。
   let spPrefs = $state(null);
@@ -175,13 +172,9 @@ export function createDeskConnect(D) {
   async function onKeepOnline(v) {
     try { const r = await D.spCtl.setPrefs({ keepOnline: v }); if (r) spPrefs = { ...spPrefs, ...r }; } catch { /* 保持原状 */ }
   }
-  // acSleepMin：电源计划里插电闲置多少分钟睡眠（0 = 从不，null = 读不出）
-  const keepOnlineSub = $derived(!spPrefs ? ''
-    : spPrefs.keepOnline
-      ? (spPrefs.onBattery ? t('现在在用电池：照常睡眠，插上电再接着保持在线') : '')
-      : spPrefs.acSleepMin > 0 ? t('关着：插电闲置 {n} 分钟后电脑会睡眠，睡着时手机连不上', { n: spPrefs.acSleepMin })
-      : spPrefs.acSleepMin === 0 ? ''
-      : t('关着：电脑按电源计划睡眠，睡着时手机连不上'));
+  // 只在开着却用电池供电时给一句状态；关着时不解释睡眠行为
+  const keepOnlineSub = $derived(spPrefs?.keepOnline && spPrefs.onBattery
+    ? t('当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。') : '');
   // 多条公网线路（服务器配了备用线路才有内容）；放在最后建，前面那些 effect 的先后不变
   const lines = createLines();
   lines.watch(() => D.sec === 'connect');

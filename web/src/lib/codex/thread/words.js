@@ -55,11 +55,11 @@ export function summaryLine(status, sum) {
   const parts = [];
   const dur = sum.ms != null && sum.ms >= 0 ? fmtDur(sum.ms) : '';
   if (status === 'stopped') { parts.push(t('已停止')); if (dur) parts.push(t('用时 {d}', { d: dur })); }
-  else if (status === 'error') { parts.push(t('出错了')); if (dur) parts.push(t('用时 {d}', { d: dur })); }
-  else if (dur) parts.push(t('工作了 {d}', { d: dur }));
+  else if (status === 'error') { parts.push(t('发生错误')); if (dur) parts.push(t('用时 {d}', { d: dur })); }
+  else if (dur) parts.push(t('用时 {d}', { d: dur }));
   if (sum.commands) parts.push(t('{n} 条命令', { n: sum.commands }));
-  if (sum.files.length) parts.push(t('改了 {n} 个文件', { n: sum.files.length }));
-  else if (!sum.commands && sum.explored) parts.push(t('查看了 {n} 个文件', { n: sum.explored }));
+  if (sum.files.length) parts.push(t('已更改 {n} 个文件', { n: sum.files.length }));
+  else if (!sum.commands && sum.explored) parts.push(t('已查看 {n} 个文件', { n: sum.explored }));
   if (!parts.length) parts.push(t('工作记录'));
   const changed = sum.files.length > 0 && (sum.a || sum.d);
   return { text: parts.join(' · '), a: changed ? sum.a : null, d: changed ? sum.d : null };
@@ -93,11 +93,11 @@ export function exploreText(items) {
 /** 批准过的命令后面那一小段。 */
 export function approvalTag(a) {
   switch (a) {
-    case 'once': return t('你允许了一次');
-    case 'always': return t('这个对话里都允许了');
+    case 'once': return t('已允许一次');
+    case 'always': return t('已在此对话中始终允许');
     case 'rule': return t('已按规则始终允许');
     case 'accept': return t('已允许');
-    case 'deny': return t('你拒绝了');
+    case 'deny': return t('已拒绝');
     default: return '';
   }
 }
@@ -133,21 +133,21 @@ function mediaVerb(kind, n, running) {
   if (running) {
     return kind === 'image' ? t('正在生成图片') : kind === 'video' ? t('正在生成视频') : kind === 'audio' ? t('正在生成语音') : t('正在生成音乐');
   }
-  return kind === 'image' ? t('生成了 {n} 张图', { n })
-    : kind === 'video' ? t('生成了 {n} 段视频', { n })
-      : kind === 'audio' ? t('生成了 {n} 段语音', { n })
-        : t('生成了 {n} 段音乐', { n });
+  return kind === 'image' ? t('已生成 {n} 张图片', { n })
+    : kind === 'video' ? t('已生成 {n} 段视频', { n })
+      : kind === 'audio' ? t('已生成 {n} 段语音', { n })
+        : t('已生成 {n} 段音乐', { n });
 }
 
 function browserObj(a, tool) {
   const act = String(a.action || a.op || (tool !== 'browser' ? tool : '') || '').toLowerCase();
   const url = a.url || a.href || '';
-  if (url && (!act || /nav|open|goto|go_to|new_tab|tab/.test(act))) return { obj: shortUrl(url), pre: t('打开了') };
-  if (/screenshot|shot|capture/.test(act)) return { obj: '', pre: t('截了一张图') };
-  if (/click|tap|press/.test(act)) return { obj: clip(a.selector || a.ref || a.text || a.element || '', 40), pre: t('点了') };
-  if (/type|fill|input|key/.test(act)) return { obj: '', pre: t('输入了文字') };
-  if (/snapshot|read|text|content|extract|find/.test(act)) return { obj: '', pre: t('读了页面') };
-  if (/scroll/.test(act)) return { obj: '', pre: t('滚动了页面') };
+  if (url && (!act || /nav|open|goto|go_to|new_tab|tab/.test(act))) return { obj: shortUrl(url), pre: t('打开页面') };
+  if (/screenshot|shot|capture/.test(act)) return { obj: '', pre: t('截取页面') };
+  if (/click|tap|press/.test(act)) return { obj: clip(a.selector || a.ref || a.text || a.element || '', 40), pre: t('点击元素') };
+  if (/type|fill|input|key/.test(act)) return { obj: '', pre: t('输入文本') };
+  if (/snapshot|read|text|content|extract|find/.test(act)) return { obj: '', pre: t('读取页面内容') };
+  if (/scroll/.test(act)) return { obj: '', pre: t('滚动页面') };
   if (url) return { obj: shortUrl(url), pre: act };
   return { obj: act, pre: '' };
 }
@@ -227,43 +227,43 @@ export function toolView(row) {
   switch (key) {
     case 'browser': {
       const b = browserObj(a, tool);
-      Object.assign(v, { ico: 'globe', verb: t('用了浏览器'), pre: b.pre, obj: b.obj, link: { label: t('在工作区看'), view: 'browser' } });
-      if (row.images) v.post = t('截了 {n} 张图', { n: row.images });
+      Object.assign(v, { ico: 'globe', verb: t('已使用浏览器'), pre: b.pre, obj: b.obj, link: { label: t('在工作区查看'), view: 'browser' } });
+      if (row.images) v.post = t('截图 {n} 张', { n: row.images });
       return v;
     }
     case 'terminal':
-      return Object.assign(v, { ico: 'term', verb: t('用了终端'), obj: clip(a.command || a.input || a.text || a.keys || a.action || tool, 80), mono: !!(a.command || a.input || a.text), link: { label: t('在终端里看'), view: 'term' } });
+      return Object.assign(v, { ico: 'term', verb: t('已使用终端'), obj: clip(a.command || a.input || a.text || a.keys || a.action || tool, 80), mono: !!(a.command || a.input || a.text), link: { label: t('在终端中查看'), view: 'term' } });
     case 'workspace':
-      return Object.assign(v, { ico: 'panel', verb: t('看了你的工作区'), obj: clip(a.action || a.view || (tool !== 'workspace' ? tool : ''), 40) });
+      return Object.assign(v, { ico: 'panel', verb: t('已查看工作区'), obj: clip(a.action || a.view || (tool !== 'workspace' ? tool : ''), 40) });
     case 'device':
     case 'local_pc':
-      if (/^(devices|status)$/.test(tool)) return Object.assign(v, { ico: 'laptop', verb: t('查看了在线的电脑') });
-      return Object.assign(v, { ico: 'laptop', verb: t('操作了你的电脑'), obj: clip(a.action || a.command || tool, 60), mono: !!a.command });
+      if (/^(devices|status)$/.test(tool)) return Object.assign(v, { ico: 'laptop', verb: t('已查看在线电脑') });
+      return Object.assign(v, { ico: 'laptop', verb: t('已操作电脑'), obj: clip(a.action || a.command || tool, 60), mono: !!a.command });
     case 'phone':
-      return Object.assign(v, { ico: 'folder', verb: t('用了手机里的文件'), obj: clip(a.path || a.folder || tool, 60), mono: !!(a.path || a.folder) });
+      return Object.assign(v, { ico: 'folder', verb: t('已访问手机文件'), obj: clip(a.path || a.folder || tool, 60), mono: !!(a.path || a.folder) });
     case 'phonecontrol':
-      return Object.assign(v, { ico: 'laptop', verb: t('操作了你的手机'), obj: clip(a.app || a.text || a.url || tool.replace(/^phone_/, ''), 50) });
+      return Object.assign(v, { ico: 'laptop', verb: t('已操作手机'), obj: clip(a.app || a.text || a.url || tool.replace(/^phone_/, ''), 50) });
     case 'pr':
-      return Object.assign(v, { ico: 'pr', verb: t('处理了拉取请求'), obj: clip(a.title || a.number || tool, 60) });
+      return Object.assign(v, { ico: 'pr', verb: t('已处理拉取请求'), obj: clip(a.title || a.number || tool, 60) });
     case 'sessions':
-      return Object.assign(v, { ico: 'msg', verb: t('联系了别的会话'), obj: clip(a.title || a.name || a.session || a.to || tool, 60) });
+      return Object.assign(v, { ico: 'msg', verb: t('已联系其他会话'), obj: clip(a.title || a.name || a.session || a.to || tool, 60) });
     case 'project':
-      return Object.assign(v, { ico: 'folder', verb: t('查看了项目'), obj: clip(a.name || a.path || tool, 60) });
+      return Object.assign(v, { ico: 'folder', verb: t('已查看项目'), obj: clip(a.name || a.path || tool, 60) });
     case 'plugins':
-      return Object.assign(v, { ico: 'slash', verb: t('用了插件'), obj: clip(a.name || a.plugin || tool, 60) });
+      return Object.assign(v, { ico: 'slash', verb: t('已使用插件'), obj: clip(a.name || a.plugin || tool, 60) });
     case 'media': {
       const kind = MEDIA_TOOL[tool];
-      if (!kind) return Object.assign(v, { ico: 'image', verb: t('查看了媒体模型') });
+      if (!kind) return Object.assign(v, { ico: 'image', verb: t('已查看媒体模型') });
       return Object.assign(v, { ico: 'image', verb: mediaVerb(kind, Math.max(1, mediaCount(row)), running), pre: '', obj: clip(a.prompt || a.text || '', 60) });
     }
     case 'visualize':
-      if (/show_widget$/.test(tool)) return Object.assign(v, { ico: 'chart', verb: running ? t('正在画图表') : t('画了一张图表'), obj: clip(a.title || '', 60) });
-      return Object.assign(v, { ico: 'chart', verb: t('读了作图说明') });
+      if (/show_widget$/.test(tool)) return Object.assign(v, { ico: 'chart', verb: running ? t('正在绘制图表') : t('已绘制图表'), obj: clip(a.title || '', 60) });
+      return Object.assign(v, { ico: 'chart', verb: t('已读取作图说明') });
     case 'bridge':
-      if (tool === 'manual') return Object.assign(v, { ico: 'bridge', verb: t('查了 bridge 手册'), obj: clip(a.topic || a.name || '', 40) });
-      return Object.assign(v, { ico: 'bridge', verb: t('用了 bridge'), obj: clip(a.op || a.name || tool, 60), mono: true });
+      if (tool === 'manual') return Object.assign(v, { ico: 'bridge', verb: t('已查阅 Bridge 手册'), obj: clip(a.topic || a.name || '', 40) });
+      return Object.assign(v, { ico: 'bridge', verb: t('已使用 Bridge'), obj: clip(a.op || a.name || tool, 60), mono: true });
     default:
-      return Object.assign(v, { ico: 'bolt', verb: t('调用了'), obj: [ns, tool].filter(Boolean).join('.'), mono: true });
+      return Object.assign(v, { ico: 'bolt', verb: t('已调用'), obj: [ns, tool].filter(Boolean).join('.'), mono: true });
   }
 }
 
@@ -293,11 +293,11 @@ export function mediaCount(row) {
 
 export function agentVerb(tool) {
   const k = String(tool || '').replace(/[_-]/g, '').toLowerCase();
-  if (k === 'sendinput' || k === 'send') return t('给子智能体发了话');
-  if (k === 'wait') return t('等子智能体回报');
-  if (k === 'closeagent' || k === 'close') return t('收回了子智能体');
-  if (k === 'resumeagent' || k === 'resume') return t('叫回了子智能体');
-  return t('派出子智能体');
+  if (k === 'sendinput' || k === 'send') return t('已向子智能体发送消息');
+  if (k === 'wait') return t('等待子智能体');
+  if (k === 'closeagent' || k === 'close') return t('已关闭子智能体');
+  if (k === 'resumeagent' || k === 'resume') return t('已恢复子智能体');
+  return t('已启动子智能体');
 }
 
 /* ---------------- 自动审查 ---------------- */

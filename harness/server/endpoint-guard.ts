@@ -60,7 +60,7 @@ export function isPrivateAddress(ip: string): boolean {
 }
 
 const refuse = (host: string) =>
-  Object.assign(new Error(`这台服务器上，自己添加的服务只能连公网地址（${host} 是本机或内网地址）。要连内网服务，请管理员添加后共享给成员。`), {
+  Object.assign(new Error(`此服务器上自行添加的服务仅可连接公网地址，${host} 为本机或内网地址。如需连接内网服务，请联系管理员添加并向成员共享。`), {
     status: 400,
   });
 
@@ -71,7 +71,7 @@ export async function assertPublicEndpoint(url: string): Promise<void> {
   try {
     host = new URL(url).hostname;
   } catch {
-    throw Object.assign(new Error("接口地址格式不对"), { status: 400 });
+    throw Object.assign(new Error("接口地址格式无效"), { status: 400 });
   }
   const bare = host.replace(/^\[|\]$/g, "");
   if (net.isIP(bare)) {

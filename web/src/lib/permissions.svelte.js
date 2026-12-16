@@ -35,7 +35,7 @@ export function modeDesc(m) {
   switch (m) {
     case 'default': return t('做出更改前始终先询问');
     case 'acceptEdits': return t('自动接受所有文件编辑');
-    case 'plan': return t('先制定计划再动手');
+    case 'plan': return t('做出更改前先制定计划');
     case 'auto': return t('由 Claude 处理权限决策');
     case 'bypassPermissions': return t('接受所有权限请求');
   }
@@ -149,7 +149,7 @@ export async function setMode(mode, { ack = false } = {}) {
     if (sid && r) {
       if (r.applied === 'deferred') {
         perm.modes[sid] = { mode: r.mode, pendingMode: mode, at: Date.now() };
-        toast(t('Claude 这一轮结束后开启绕过权限'));
+        toast(t('Claude 完成本轮后将开启绕过权限'));
       } else if (r.applied === 'blocked') {
         // 会话进程用的是第三方模型：记下了「自动」，眼下按退路跑（换回官方模型再生效）
         perm.modes[sid] = { mode: r.mode, chosen: 'auto', at: Date.now() };
@@ -161,15 +161,15 @@ export async function setMode(mode, { ack = false } = {}) {
     // 认得的错误码给本地化的一句（服务端 / CLI 的原文是中文或英文，混在界面里不好看）；认不得的才拼原文
     const known = e && e.body && SET_ERR[e.body.code];
     const msg = (e && e.body && (e.body.error || e.body)) || '';
-    toast(known ? t('权限模式没能切换：{detail}', { detail: known() })
-      : typeof msg === 'string' && msg && !/^HTTP \d+$/.test(msg) ? t('权限模式没能切换：{detail}', { detail: tr(msg) }) : t('权限模式没能切换，可以重试。'), 'err');
+    toast(known ? t('切换权限模式失败：{detail}', { detail: known() })
+      : typeof msg === 'string' && msg && !/^HTTP \d+$/.test(msg) ? t('切换权限模式失败：{detail}', { detail: tr(msg) }) : t('切换权限模式失败，请重试'), 'err');
     return { ok: false };
   }
 }
 const SET_ERR = {
-  not_available: () => t('这个权限模式在这里不可用'),
-  auto_unavailable: () => t('自动模式对这个模型不可用'),
-  bypass_not_launched: () => t('这个会话启动时没开绕过权限，Claude 这一轮结束后再选一次'),
+  not_available: () => t('此权限模式在当前环境不可用'),
+  auto_unavailable: () => t('此模型不支持自动模式'),
+  bypass_not_launched: () => t('此会话启动时未启用绕过权限，请在 Claude 完成本轮后重新选择'),
 };
 
 // ---- 事件（chat 内核的 onEvent 转来；attach 重放同一条路）--------------------------------
@@ -203,7 +203,7 @@ export function onPermEvent(m, ev) {
         submitting: false, submitError: '', comments: [], shownAt: Date.now(),
       });
       pendingPlans.set(ev.qid, sidOf(ev));
-      remind('plan', ev.qid, sidOf(ev), () => t('Claude 提交了一份计划，待批准'));
+      remind('plan', ev.qid, sidOf(ev), () => t('Claude 已提交计划，待批准'));
       return;
     }
     case 'plan_answer': {
@@ -241,9 +241,9 @@ export function notePermMode(ev) {
     return true;
   };
   // 绕过权限待生效：这一轮定局后真切过去了，提示一次（官方「Bypass permissions is on now」）
-  if (prev && prev.pendingMode === 'bypassPermissions' && ev.mode === 'bypassPermissions' && sid === session.id && once()) toast(t('绕过权限已开启。要关掉就选别的模式。'));
+  if (prev && prev.pendingMode === 'bypassPermissions' && ev.mode === 'bypassPermissions' && sid === session.id && once()) toast(t('绕过权限已开启。如需关闭，请选择其他模式。'));
   // CLI 降级（auto 对这个模型不可用 → 手动）：官方同款提示
-  if (ev.trigger === 'fallback' && sid === session.id && once()) toast(t('自动模式对这个模型不可用，已切到{mode}。', { mode: modeLabel(ev.mode) }));
+  if (ev.trigger === 'fallback' && sid === session.id && once()) toast(t('自动模式对此模型不可用，已切换到{mode}。', { mode: modeLabel(ev.mode) }));
 }
 function findPlan(m, qid) {
   for (let i = m.segments.length - 1; i >= 0; i--) { const s = m.segments[i]; if (s.kind === 'plan' && s.qid === qid) return s; }
@@ -361,7 +361,7 @@ export function approvalWaiting(sid) {
 // 插话推进去了，但这个会话正卡在审批上：CLI 要等「手头这一步」做完才读插话，而这一步就是在等你批（B1 §4.5-4）
 export function steerWhileWaiting(sid) {
   if (!approvalWaiting(sid)) return;
-  toast(t('Claude 有待批准的操作，批准后才会读到这条插话'));
+  toast(t('Claude 有待批准的操作，处理后将读取此插话'));
 }
 
 // ---- 快捷键让路 ---------------------------------------------------------------------------------
@@ -402,10 +402,10 @@ const CLI_REASON = {
   'This command requires approval': '',
   'Claude in Chrome requires permission.': '',
   'Agent tool requires permission to spawn subagents.': '',
-  'Managed settings require approval': t('组织的托管设置要求这一步由你批准。'),
-  'Your organization requires approval for this tool': t('你的组织要求这个工具由你批准。'),
-  'This command uses shell operators that require approval for safety': t('这条命令用了需要批准的 shell 操作符。'),
-  'Multiple directory changes in one command require approval for clarity': t('一条命令里切换了多次目录，需要批准。'),
+  'Managed settings require approval': t('组织的托管设置要求由你批准此操作。'),
+  'Your organization requires approval for this tool': t('你的组织要求使用此工具前需经你批准。'),
+  'This command uses shell operators that require approval for safety': t('此命令包含需要批准的 shell 操作符。'),
+  'Multiple directory changes in one command require approval for clarity': t('此命令多次切换目录，需要批准。'),
   'Compound commands with cd and git require permission checks for enhanced security': t('cd 与 git 连用的复合命令需要批准。'),
 };
 export function permReason(card) {
@@ -414,12 +414,12 @@ export function permReason(card) {
   const shell = card && (card.tool === 'Bash' || card.tool === 'PowerShell');
   let lead = '';
   switch (card && card.reasonType) {
-    case 'rule': lead = shell ? t('你的 Claude Code 设置里有针对 shell 命令的规则。') : t('你的 Claude Code 设置里有针对这个工具的规则。'); break;
-    case 'workingDir': lead = t('要用到工作目录之外的路径。'); break;
-    case 'safetyCheck': case 'subcommandResults': lead = t('这一步触发了安全检查。'); break;
-    case 'classifier': lead = t('自动模式拿不准，交给你决定。'); break;
-    case 'hook': lead = t('钩子要求这一步由你批准。'); break;
-    case 'sandboxOverride': lead = card.preview && card.preview.unsandboxed ? '' : t('要在沙箱之外运行。'); break;
+    case 'rule': lead = shell ? t('你的 Claude Code 设置中包含针对 shell 命令的规则。') : t('你的 Claude Code 设置中包含针对此工具的规则。'); break;
+    case 'workingDir': lead = t('需要访问工作目录之外的路径。'); break;
+    case 'safetyCheck': case 'subcommandResults': lead = t('此操作触发了安全检查。'); break;
+    case 'classifier': lead = t('自动模式无法判断，需由你决定。'); break;
+    case 'hook': lead = t('钩子要求由你批准此操作。'); break;
+    case 'sandboxOverride': lead = card.preview && card.preview.unsandboxed ? '' : t('需要在沙箱之外运行。'); break;
   }
   return { lead, detail: raw && raw !== lead ? raw : '' };
 }

@@ -20,6 +20,7 @@ function inputsLine(inp = {}) {
   if (inp.mask) out.push('mask 蒙版 1 张（黑白 PNG、与 edit 同尺寸，白色 = 要改的地方）');
   if (inp.video) out.push('video' + (inp.video.max ? '≤' + inp.video.max : ''));
   if (inp.audio) out.push('audio' + (inp.audio.max ? '≤' + inp.audio.max : ''));
+  if (inp.song) out.push('song 改这首 1 段（生成过的作品接着改，或纯器乐 WAV/MP3）' + (inp.clipMax ? '；song 与 audio 合计 ≤' + inp.clipMax + ' 段' : ''));
   return out.join('，');
 }
 

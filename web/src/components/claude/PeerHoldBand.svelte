@@ -6,7 +6,7 @@
   import { session } from '../../lib/state.svelte.js';
   import { collab, loadPeerHolds, resolvePeerHolds } from '../../lib/sessionFamily.svelte.js';
   import { IS_CSNAP } from '../../lib/csnap.js';
-  import { t, tr } from '../../lib/i18n.js';
+  import { t, tr, isEn } from '../../lib/i18n.js';
   import { bandIn, bandOut } from '../../lib/transitions.js';
 
   $effect(() => { if (session.id && !IS_CSNAP) loadPeerHolds(session.id); });
@@ -14,11 +14,11 @@
   const srcOf = (x) => (x.source === 'desktop' ? t('Claude Desktop 会话') : x.source === 'terminal' ? t('终端会话') : t('另一个 Claude 会话'));
   // 不是设置「暂存等我确认」扣下的、而是 CLI 按权限模式自己扣的（设置「跟随 Claude 默认」）：说一句为什么
   const CAUSE = {
-    'bypass-default': t('这个会话正在绕过权限，其它会话发来的消息先暂存'),
-    'mode-mismatch': t('对方的权限模式和这个会话不一致，先暂存'),
-    'no-mode-asserted': t('对方没说明自己的权限模式，这个会话正在绕过权限，先暂存'),
+    'bypass-default': t('此会话处于绕过权限模式，其他会话发来的消息已暂存。'),
+    'mode-mismatch': t('发送方的权限模式与此会话不一致，消息已暂存。'),
+    'no-mode-asserted': t('发送方未声明权限模式，且此会话处于绕过权限模式，消息已暂存。'),
   };
-  const why = $derived([...new Set(items.map((x) => CAUSE[x.cause]).filter(Boolean))].join(' '));
+  const why = $derived([...new Set(items.map((x) => CAUSE[x.cause]).filter(Boolean))].join(isEn() ? ' ' : ''));
   const msg = $derived(items.length === 1
     ? t('来自 {name}（{src}）的消息待确认', { name: items[0].name || t('未命名会话'), src: srcOf(items[0]) })
     : t('{n} 条来自其他 Claude 会话的消息待确认', { n: items.length }));

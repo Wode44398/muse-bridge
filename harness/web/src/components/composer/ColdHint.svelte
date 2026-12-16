@@ -31,7 +31,7 @@
   const msgParts = $derived(
     minutes === null
       ? []
-      : t("距上次请求 {min} 分钟，缓存大概已经冷了：这段对话约 {tokens} token，下一条会按全价重读。", { count: minutes }).split(/\{(min|tokens)\}/),
+      : t("距上次请求已 {min} 分钟，缓存可能已失效。此对话约 {tokens} token，下一条消息将按全价重新读取。", { count: minutes }).split(/\{(min|tokens)\}/),
   );
 
   async function act(kind: "compact" | "handoff") {
@@ -59,12 +59,12 @@
       </p>
       <div class="acts">
         <Button size="sm" variant="secondary" loading={busy === "compact"} disabled={Boolean(busy)} onclick={() => act("compact")}>
-          {busy === "compact" ? t("正在压缩…") : t("立即压缩")}
+          {busy === "compact" ? t("正在压缩上下文…") : t("立即压缩")}
         </Button>
         <Button size="sm" variant="ghost" loading={busy === "handoff"} disabled={Boolean(busy)} onclick={() => act("handoff")}>
-          {busy === "handoff" ? t("正在写摘要…") : t("带摘要开新会话")}
+          {busy === "handoff" ? t("正在生成摘要…") : t("带摘要开新会话")}
         </Button>
-        <IconButton icon="close" size={28} iconSize={14} label={t("知道了")} title={t("知道了（这个会话不再提）")} onclick={dismiss} />
+        <IconButton icon="close" size={28} iconSize={14} label={t("知道了")} title={t("本会话不再提示")} onclick={dismiss} />
       </div>
     </div>
   </Slot>

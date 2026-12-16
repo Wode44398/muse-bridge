@@ -301,7 +301,7 @@ function one(b, depth, cx) {
     case 'divider': return { type: 'divider' };
     case 'chat': {
       if (cx.perms && !cx.perms.includes('page.chat')) {
-        return { type: 'empty', title: '对话积木用不了', desc: '插件要在清单 permissions 里声明 page.chat 才能放对话积木' };
+        return { type: 'empty', title: '无法使用对话积木', desc: '插件需在清单 permissions 中声明 page.chat 才能使用对话积木' };
       }
       const session = typeof b.session === 'string' && b.session.trim() ? line(b.session, 120) : null;
       const on = typeof b.onSession === 'string' && ACTION_NAME_RE.test(b.onSession) && (!cx.names || cx.names.has(b.onSession)) ? b.onSession : undefined;

@@ -43,20 +43,19 @@ export default {
   '已回报 {n} 项': '{n} reported',
   // —— 一个项目组一块（2026-12）：块的读屏文案、块底、展开后的头 ——
   '{name} · {n} 个目标': '{name} · {n} goals',
-  '{name}：{n} 个目标。最前：{title}，{state}。展开': '{name}: {n} goals. Front: {title}, {state}. Expand',
+  '{name}：{n} 个目标。首个：{title}，{state}。展开': '{name}: {n} goals. First: {title}, {state}. Expand',
   '{title}，{state}。查看详情': '{title}, {state}. View details',
   '收起「{name}」': 'Collapse “{name}”',
   // —— 详情卡（点一块变大）——
   '{title}，详情': '{title}, details',
-  '收回详情': 'Close details',
+  '关闭详情': 'Close details',
   '{agent} · 规划者': '{agent} · Planner',
   '{agent} 规划': 'Planned by {agent}',
   '已回报 {n}': 'Reported {n}',
   '计划。查看全文': 'Plan. View full text',
-  '另有 {n} 行': '{n} more lines',
+  '另有 {n} 行': { one: '{n} more line', other: '{n} more lines' },
   '最近决定': 'Latest decision',
-  // —— 设置 › 协作里某个协作空间的「新建目标」——
-  '在主页打开新建目标的表单': 'Opens the new goal form on the home screen',
+  // —— 设置 › 协作里某个协作空间的「新建目标」——
   '新建': 'New',
 
   // —— 以上是主页通览（B 包）。新建目标、工作组详情、长按 / 右键菜单（C 包）的词条从这一行往下追加 ——

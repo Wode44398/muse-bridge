@@ -32,11 +32,11 @@
   });
   const doSave = act(async (a) => {
     const r = await saveAsset(a.id, studio.saveDir);
-    if (r && r.ok !== false) showToast(t('已存进工作空间'));
+    if (r && r.ok !== false) showToast(t('已保存到工作空间'));
     else showToast(r?.error || t('保存失败'), 'err');
   });
   const doDelete = act(async (a) => {
-    if (!(await uiConfirm(t('删除这件作品？'), { detail: t('工作空间里已经存下的文件不受影响。'), okLabel: t('删除'), type: 'warning', danger: true }))) return;
+    if (!(await uiConfirm(t('删除此作品？'), { detail: t('已保存到工作空间的文件不受影响。'), okLabel: t('删除'), type: 'warning', danger: true }))) return;
     const r = await deleteAsset(a.id);
     if (!r.ok) showToast(r.error ? t('删除失败：{reason}', { reason: r.error }) : t('删除失败'), 'err');
   });
@@ -55,7 +55,7 @@
 
 {#snippet items()}
   {#if actions.length}
-    {#if !only}<div class="wm-sec">{t('接着做')}</div>{/if}
+    {#if !only}<div class="wm-sec">{t('继续')}</div>{/if}
     {#each actions as c (c.id)}
       <button class="wm-i" role="menuitem" onclick={doContinue(c.id)}>{@html icon(contIcon(c.id))}{c.label}</button>
     {/each}
@@ -67,7 +67,7 @@
     {#if asset.wsPath}
       <button class="wm-i" role="menuitem" onclick={doReveal}>{@html icon('reveal')}{t('在文件中显示')}</button>
     {:else}
-      <button class="wm-i" role="menuitem" onclick={doSave}>{@html icon('save')}{t('存进工作空间')}</button>
+      <button class="wm-i" role="menuitem" onclick={doSave}>{@html icon('save')}{t('保存到工作空间')}</button>
     {/if}
     <button class="wm-i" role="menuitem" onclick={doDownload}>{@html icon('download')}{t('下载')}</button>
     <div class="wm-sep"></div>
@@ -76,7 +76,7 @@
 {/snippet}
 
 {#if layout.compact}
-  <Layer title={only ? t('接着做') : String(asset.prompt || t('（无提示词）')).replace(/\s+/g, ' ')} sheet role="menu" {onclose}>{@render items()}</Layer>
+  <Layer title={only ? t('继续') : String(asset.prompt || t('（无提示词）')).replace(/\s+/g, ' ')} sheet role="menu" {onclose}>{@render items()}</Layer>
 {:else}
   <Popover anchor={point} {avoid} align={align || (at ? 'start' : 'end')} role="menu" label={t('作品')} width={only ? 236 : 256} {onclose}>{@render items()}</Popover>
 {/if}

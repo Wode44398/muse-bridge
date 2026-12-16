@@ -1225,7 +1225,7 @@ export async function sendAgyMessage(rawText = agy.draftText, rawAtts = agy.draf
       const turn = getLastAssistantTurn();
       if (turn) {
         turn.status = 'error';
-        turn.error = tr(err?.body?.error || err?.message) || t('请求执行失败');
+        turn.error = tr(err?.body?.error || err?.message) || t('请求失败');
       }
       agy.busy = false;
       agy.reconnecting = false;
@@ -1336,7 +1336,7 @@ let busyPostBusy = false;
 async function postWhileBusy(text, readyAtts, how) {
   const sid = agy.sessionId;
   // 新对话的第一轮还没拿到会话 id（就开头一两秒）：这时送不进去
-  if (!sid) { showToast(t('对话还在建立，稍等一下再发'), 'err'); return; }
+  if (!sid) { showToast(t('对话正在建立，请稍后再发送'), 'err'); return; }
   if (busyPostBusy) return;
   busyPostBusy = true;
   const seq = viewSeq;
@@ -1358,7 +1358,7 @@ async function postWhileBusy(text, readyAtts, how) {
       agy.draftText = keepText;
       agy.draftAtts = keepAtts;
     }
-    showToast(tr(err?.body?.error || err?.message) || (how === 'steer' ? t('没能送达，再发一次试试') : t('排队失败')), 'err');
+    showToast(tr(err?.body?.error || err?.message) || (how === 'steer' ? t('消息送达失败，请重试') : t('排队失败')), 'err');
   } finally {
     busyPostBusy = false;
   }

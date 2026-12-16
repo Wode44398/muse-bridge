@@ -123,8 +123,8 @@ export function classifyCfLine(line) {
 export function describeProbeError(e) {
   if (!e) return '';
   if (typeof e === 'number') {
-    if (e === 530 || e === 1033) return 'HTTP ' + e + '：Cloudflare 那头找不到在线的隧道';
-    if (e === 502 || e === 504) return 'HTTP ' + e + '：入口连不上本机服务';
+    if (e === 530 || e === 1033) return 'HTTP ' + e + '：Cloudflare 未找到在线的隧道';
+    if (e === 502 || e === 504) return 'HTTP ' + e + '：入口无法连接本机服务';
     return 'HTTP ' + e;
   }
   const code = e?.cause?.code || e?.code || e?.name || '';
@@ -132,7 +132,7 @@ export function describeProbeError(e) {
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return '域名解析失败';
   if (code === 'ECONNREFUSED') return '连接被拒绝';
   if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return '连接被重置';
-  if (/certificate|CERT_|SSL|TLS/i.test(String(code) + ' ' + (e?.cause?.message || e?.message || ''))) return '证书不对';
+  if (/certificate|CERT_|SSL|TLS/i.test(String(code) + ' ' + (e?.cause?.message || e?.message || ''))) return '证书错误';
   return String(e?.cause?.message || e?.message || code || e).slice(0, 160);
 }
 
@@ -349,7 +349,7 @@ export function createPublicAccess(o) {
     downloadP = (async () => {
       const asset = o.asset || cfAsset(platform, arch);   // o.asset：测试注入
       if (!asset) {
-        st.cf.error = fmt('这个系统（{platform}/{arch}）没有可自动下载的 cloudflared，请自己安装 cloudflared（放进 PATH）后点「重新启动」', { platform, arch });
+        st.cf.error = fmt('当前系统（{platform}/{arch}）没有可自动下载的 cloudflared。请自行安装 cloudflared 并添加到 PATH，然后点击「重新启动」。', { platform, arch });
         return null;
       }
       const url = o.downloadUrl || cfDownloadUrl(asset);
@@ -359,9 +359,9 @@ export function createPublicAccess(o) {
       mkdirSync(BIN_DIR, { recursive: true });
       const part = path.join(BIN_DIR, BIN_NAME + '.partial');
       const ac = new AbortController();
-      const overall = setTimeout(() => ac.abort(new Error('下载超过 15 分钟')), 15 * 60_000);
+      const overall = setTimeout(() => ac.abort(new Error('下载超时（超过 15 分钟）')), 15 * 60_000);
       let stall = null;
-      const kick = () => { clearTimeout(stall); stall = setTimeout(() => ac.abort(new Error('60 秒没有收到数据')), 60_000); };
+      const kick = () => { clearTimeout(stall); stall = setTimeout(() => ac.abort(new Error('60 秒内未收到数据')), 60_000); };
       try {
         const res = await doFetch(url, { signal: ac.signal, redirect: 'follow' });
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
@@ -377,9 +377,9 @@ export function createPublicAccess(o) {
           },
         });
         await pipeline(Readable.fromWeb(res.body), meter, createWriteStream(part), { signal: ac.signal });
-        if (got !== asset.size) throw new Error(fmt('大小不对（应为 {want} 字节，下到 {got} 字节）', { want: asset.size, got }));
+        if (got !== asset.size) throw new Error(fmt('文件大小不符（应为 {want} 字节，实际 {got} 字节）', { want: asset.size, got }));
         const sha = hash.digest('hex');
-        if (sha !== asset.sha256) throw new Error('SHA-256 校验不对（文件可能被代理改写或下载不完整），已丢弃');
+        if (sha !== asset.sha256) throw new Error('SHA-256 校验失败，文件可能被代理修改或下载不完整，已丢弃');
         const final = path.join(BIN_DIR, BIN_NAME);
         for (let i = 0; ; i++) {   // Windows 上杀毒软件刚扫完可能还占着文件，改名稍等重试
           try { rmSync(final, { force: true }); renameSync(part, final); break; }
@@ -394,7 +394,7 @@ export function createPublicAccess(o) {
         rmSync(part, { force: true });
         lastDownloadFail = Date.now();
         const why = describeProbeError(ac.signal.aborted ? ac.signal.reason : e);
-        st.cf.error = fmt('下载 cloudflared 失败：{error}。可以自己安装 cloudflared（放进 PATH，或放到 {dir}）后点「重新启动」', { error: why, dir: path.join(BIN_DIR, BIN_NAME) });
+        st.cf.error = fmt('下载 cloudflared 失败：{error}。请自行安装 cloudflared 并添加到 PATH 或放到 {dir}，然后点击「重新启动」。', { error: why, dir: path.join(BIN_DIR, BIN_NAME) });
         event('下载 cloudflared 失败：' + why);
         return null;
       } finally {
@@ -542,34 +542,31 @@ export function createPublicAccess(o) {
   }
   function computeHint() {
     const ext = st.external;
-    if (o.noAuth) return '这是不带访问令牌的本机调试实例，不能开公网访问。';
-    if (ext && ext.locked) return fmt('这台机器的隧道由{label}托管，这里不再另起隧道。', { label: ext.label });
+    if (o.noAuth) return '当前为无访问令牌的本机调试实例，无法开启公网访问。';
+    if (ext && ext.locked) return fmt('此服务器的隧道由{label}托管，不会在此另行启动隧道。', { label: ext.label });
     if (st.cf.downloading) return fmt('正在下载 cloudflared {version}（{pct}%）…', { version: CF_VERSION, pct: st.cf.progress });
     const m = cfg.mode;
-    if (m === 'off') {
-      return ext ? fmt('没有在这里开公网访问。这台机器另有{label}在托管隧道。', { label: ext.label })
-        : '没有开公网访问：只能在这台机器上或同一局域网里打开。要在外面用手机访问，选一种方式打开。';
-    }
+    if (m === 'off') return '';
     if (TUNNEL_MODES.has(m) && !st.cf.available) return st.cf.error || '缺少 cloudflared。';
     if (m === 'manual') {
-      if (!cfg.url) return fmt('填上你的对外地址（反向代理或域名指向本机 {port} 端口）。', { port });
-      if (st.lastProbe && !st.lastProbe.ok) return fmt('打不开 {url}：检查反向代理是否把请求转到本机 {port} 端口，域名解析和证书是否正确。', { url: cfg.url, port });
-      return '由你自己的反向代理 / 域名对外提供访问，这里只定时检查这个地址能不能打开。';
+      if (!cfg.url) return fmt('请填写对外地址，并将反向代理或域名指向本机 {port} 端口。', { port });
+      if (st.lastProbe && !st.lastProbe.ok) return fmt('无法访问 {url}。请检查反向代理是否转发到本机 {port} 端口，以及域名解析和证书是否正确。', { url: cfg.url, port });
+      return '';
     }
     const k = st.errorKind;
-    if (k === 'badToken') return '隧道令牌无效：到 Cloudflare 控制台重新复制这条隧道的令牌，粘贴后保存。';
-    if (k === 'quickRequest' && !st.url) return '向 Cloudflare 申请临时地址失败（限流或连不上 Cloudflare），会自动重试；一直不行就换成自己的域名（命名隧道）。';
-    if (k === 'edge' && st.status !== 'running') return '连不上 Cloudflare 的边缘节点：防火墙挡了出站 7844 端口，或代理软件的 fake-ip 劫持了 DNS（把 cloudflared 设成直连）。';
+    if (k === 'badToken') return '隧道令牌无效。请在 Cloudflare 控制台重新复制该隧道的令牌，粘贴后保存。';
+    if (k === 'quickRequest' && !st.url) return '向 Cloudflare 申请临时地址失败（请求受限或无法连接 Cloudflare），将自动重试。如持续失败，请改用自有域名（命名隧道）。';
+    if (k === 'edge' && st.status !== 'running') return '无法连接 Cloudflare 边缘节点。可能是防火墙拦截了出站 7844 端口，或代理软件的 fake-ip 模式劫持了 DNS。如为后者，请将 cloudflared 设为直连。';
     if (st.status === 'starting') return m === 'quick' ? '正在向 Cloudflare 申请临时地址（通常 10–30 秒）…' : '正在连接 Cloudflare 命名隧道…';
     if (m === 'quick') {
-      if (st.status === 'error') return '快速隧道没有连上，正在自动重试。';
+      if (st.status === 'error') return '快速隧道连接失败，正在自动重试。';
       // 本机探不通 ≠ 外面打不开（看门狗也不因此换地址，见文件头）：别让徽标写着「已连通」、用户却不知道探活那行为什么红
-      if (st.url && st.lastProbe && !st.lastProbe.ok) return fmt('从这台机器经公网打不开 {url}（{error}）。本机开着代理软件（fake-ip / TUN）或 DNS 还没更新时常见这种情况，外面的设备一般照样能打开，可以用手机流量试一下。地址只在 Cloudflare 明确说找不到这条隧道时才会自动更换。', { url: st.url, error: st.lastProbe.error });
-      return '临时地址只适合试用：免注册即可用，但服务端或隧道每次重启都会换一个新地址。连过的手机 App 会自动换到新地址（在线时立即收到推送；离线时回家连上同一个 Wi-Fi 就会更新），网页和分享出去的链接要手动改。长期使用建议绑定自己的域名（命名隧道）。';
+      if (st.url && st.lastProbe && !st.lastProbe.ok) return fmt('此服务器无法经公网访问 {url}（{error}）。此服务器运行代理软件（fake-ip / TUN）或 DNS 尚未更新时常出现此情况，外部设备通常仍可访问，可使用手机移动网络验证。仅当 Cloudflare 报告未找到该隧道时，地址才会自动更换。', { url: st.url, error: st.lastProbe.error });
+      return '';
     }
-    if (!st.url) return fmt('已连上 Cloudflare，但还不知道对外地址：在 Cloudflare 控制台给这条隧道加一个 Public Hostname（服务填 http://localhost:{port}），或在这里填上对外地址。', { port });
-    if (st.lastProbe && !st.lastProbe.ok && st.status !== 'starting') return fmt('隧道已连上 Cloudflare，但经公网打不开 {url}：检查 Cloudflare 控制台里这条隧道的 Public Hostname 是否指向 http://localhost:{port}。', { url: st.url, port });
-    return fmt('已连上 Cloudflare。对外地址在 Cloudflare 控制台这条隧道的 Public Hostname 里配置，服务地址填 http://localhost:{port}。', { port });
+    if (!st.url) return fmt('已连接 Cloudflare，但尚未获取对外地址。请在 Cloudflare 控制台为该隧道添加 Public Hostname（服务填写 http://localhost:{port}），或在此处填写对外地址。', { port });
+    if (st.lastProbe && !st.lastProbe.ok && st.status !== 'starting') return fmt('隧道已连接 Cloudflare，但无法经公网访问 {url}。请检查 Cloudflare 控制台中该隧道的 Public Hostname 是否指向 http://localhost:{port}。', { url: st.url, port });
+    return '';
   }
   function refreshStatus(force = false) {
     let s = 'stopped';
@@ -706,9 +703,9 @@ export function createPublicAccess(o) {
       if (!oldDied && old.alive()) { cur = old; old.onExit = onCurExit; syncPid(); }
       else { if (cur === old) cur = null; st.restarts++; scheduleRetry(T.backoff[0]); }
       event(oldDied ? '新隧道没连上，原来的隧道也意外退出了，按原来的设置重新拉起' : '新隧道没连上，保留原来的隧道');
-      if (!next) return { error: st.cf.error || (oldDied ? '起不来新的隧道，原来的隧道也意外退出了，正在按原来的设置重新拉起' : '起不来新的隧道，原来的隧道照常在跑'), keepOld: true };
-      if (oldDied) return { error: '新隧道在限定时间内没连上 Cloudflare，原来的隧道也意外退出了，正在按原来的设置重新拉起（看下面的日志）', keepOld: true };
-      return { error: kind === 'badToken' ? '隧道令牌无效，原来的隧道照常在跑' : '新隧道在限定时间内没连上 Cloudflare，原来的隧道照常在跑（看下面的日志）', keepOld: true };
+      if (!next) return { error: st.cf.error || (oldDied ? '无法启动新隧道，且原隧道意外退出，正在按原设置重新启动' : '无法启动新隧道，原隧道仍在运行'), keepOld: true };
+      if (oldDied) return { error: '新隧道未能在限定时间内连接 Cloudflare，且原隧道意外退出，正在按原设置重新启动（详见下方日志）', keepOld: true };
+      return { error: kind === 'badToken' ? '隧道令牌无效，原隧道仍在运行' : '新隧道未能在限定时间内连接 Cloudflare，原隧道仍在运行（详见下方日志）', keepOld: true };
     }
     // 转正：只留 next。旧的、以及万一混进来的别的隧道（兜底，按上面的让路规则不该有）一并收掉
     if (cur && cur !== next) cur.stop();
@@ -852,42 +849,42 @@ export function createPublicAccess(o) {
     try { curHost = new URL(st.url).host.toLowerCase(); } catch {}
     const via = String(host || '').toLowerCase();
     if (!curHost || (via !== curHost && via.replace(/:443$/, '') !== curHost)) return '';
-    if (server) return m === 'quick' ? '你现在正是经这个临时地址连进来的：服务端一重启（包括更新完的自动重启），快速隧道就会换一个新地址，当前页面会断开且拿不到新地址。请在这台电脑上操作，或先改用自己的域名（Cloudflare 隧道）。' : '';
+    if (server) return m === 'quick' ? '当前通过该临时地址连接。服务端重启（包括更新后的自动重启）后，快速隧道将更换地址，当前页面将断开且无法获取新地址。请在服务器本机上操作，或先改用自有域名（Cloudflare 隧道）。' : '';
     const next = restart ? m : String(body?.mode || '');
-    const lock = '你现在正是经这条隧道连进来的，这样改会把自己关在门外。请在这台电脑上操作，或先从别的地址（局域网 / 你自己的域名）连进来再改。';
+    const lock = '当前通过该隧道连接，此更改将导致你无法访问。请在服务器本机上操作，或先通过其他地址（局域网或自有域名）连接后再更改。';
     if (next === 'off' || next === 'manual') return lock;
-    if (next === 'quick') return m === 'quick' ? '你现在正是经这个临时地址连进来的，重启快速隧道会换一个新地址，当前页面会断开且拿不到新地址。请在这台电脑上操作。' : lock;
+    if (next === 'quick') return m === 'quick' ? '当前通过该临时地址连接。重启快速隧道将更换地址，当前页面将断开且无法获取新地址。请在服务器本机上操作。' : lock;
     if (next === 'token' && m === 'quick') {
       // → token 走先接后拆，但新隧道一连上 Cloudflare 旧的快速隧道就拆了：对方得事先知道新地址才回得来。
       // 这次没填、也没存过对外地址（Cloudflare 那边的 Public Hostname 还不知道配没配），拆完手里就没有能用的公网地址了
       const willUrl = body?.url != null ? (normalizeOrigin(body.url) || '') : cfg.url;
-      if (!willUrl) return '你现在正是经这个临时地址连进来的：换成 Cloudflare 隧道后临时地址会停用，而这里还不知道新的对外地址。请先在 Cloudflare 控制台给这条隧道加好 Public Hostname，并把那个地址填进「对外地址」再保存；或者到这台电脑上操作。';
+      if (!willUrl) return '当前通过该临时地址连接。切换到 Cloudflare 隧道后临时地址将停用，且尚无法获取新的对外地址。请先在 Cloudflare 控制台为该隧道添加 Public Hostname，并将该地址填入「对外地址」后保存；或在服务器本机上操作。';
     }
     return '';   // → token：先接后拆，连不上不会拆旧的；对外地址是你自己配的域名，事先就知道
   }
 
   function apply(body = {}) {
     return enqueue(async () => {
-      if (o.noAuth) return { error: '这是不带访问令牌的本机调试实例，不能开公网访问' };
+      if (o.noAuth) return { error: '当前为无访问令牌的本机调试实例，无法开启公网访问' };
       const mode = String(body.mode || '');
-      if (!MODES.includes(mode)) return { error: '模式只能是 off / quick / token / manual' };
+      if (!MODES.includes(mode)) return { error: '模式必须为 off、quick、token 或 manual' };
       const ext = st.external;
-      if (ext && ext.locked && TUNNEL_MODES.has(mode)) return { error: fmt('这台机器的隧道由{label}托管，不能再在这里开隧道', { label: ext.label }) };
+      if (ext && ext.locked && TUNNEL_MODES.has(mode)) return { error: fmt('此服务器的隧道由{label}托管，无法在此启动隧道', { label: ext.label }) };
       // 手填的对外地址也不行：它会持久覆盖运行态的 PUBLIC_ORIGIN（设备拿到的地址、分享 / 快照链接、扫码登录全跟着变）
-      if (ext && ext.locked && mode !== 'off') return { error: fmt('这台机器的对外地址由{label}托管，不能在这里改', { label: ext.label }) };
+      if (ext && ext.locked && mode !== 'off') return { error: fmt('此服务器的对外地址由{label}托管，无法在此修改', { label: ext.label }) };
       let token = cfg.token;
       if (body.token != null && String(body.token).trim()) {
         token = extractTunnelToken(body.token);
-        if (!token) return { error: '没认出隧道令牌：在 Cloudflare 控制台 Zero Trust → Networks → Tunnels 里复制这条隧道的令牌（eyJ 开头的一长串，整条安装命令粘进来也行）' };
+        if (!token) return { error: '无法识别隧道令牌。请在 Cloudflare 控制台「Zero Trust › Networks › Tunnels」中复制该隧道的令牌（以 eyJ 开头，也可粘贴完整安装命令）。' };
       }
       let url = cfg.url;
       if (body.url != null) {
         const n = normalizeOrigin(body.url);
-        if (n === null) return { error: '对外地址不对：要像 https://bridge.example.com 这样' };
+        if (n === null) return { error: '对外地址无效，格式应为 https://bridge.example.com' };
         url = n;
       }
-      if (mode === 'token' && !token) return { error: '命名隧道要先粘贴隧道令牌' };
-      if (mode === 'manual' && !url) return { error: '填上对外地址，例如 https://bridge.example.com' };
+      if (mode === 'token' && !token) return { error: '使用命名隧道需先粘贴隧道令牌' };
+      if (mode === 'manual' && !url) return { error: '请填写对外地址，例如：https://bridge.example.com' };
       const prev = { ...cfg };
       const tunnelChanged = mode !== prev.mode || (mode === 'token' && token !== prev.token);
       // 令牌与手填地址跨模式保留：关掉 / 换成快速隧道不丢，下次切回命名隧道不用重贴
@@ -920,10 +917,10 @@ export function createPublicAccess(o) {
 
   function restart() {
     return enqueue(async () => {
-      if (o.noAuth) return { error: '这是不带访问令牌的本机调试实例，不能开公网访问' };
+      if (o.noAuth) return { error: '当前为无访问令牌的本机调试实例，无法开启公网访问' };
       const m = cfg.mode;
-      if (m === 'off') return { error: '公网访问没开' };
-      if (extLocked()) return { error: fmt('这台机器的隧道由{label}托管，不能再在这里开隧道', { label: st.external.label }) };
+      if (m === 'off') return { error: '未开启公网访问' };
+      if (extLocked()) return { error: fmt('此服务器的隧道由{label}托管，无法在此启动隧道', { label: st.external.label }) };
       lastDownloadFail = 0;   // 手动重启 = 允许马上重新下载
       if (m === 'manual') { st.lastProbe = null; refreshStatus(true); scheduleCheck(200); return { ok: true }; }
       event('手动重启隧道');

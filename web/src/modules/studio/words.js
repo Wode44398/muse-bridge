@@ -74,16 +74,20 @@ export function optText(o) {
   if (o.label != null && o.label !== '' && String(o.label) !== String(o.value)) {
     const s = String(o.label).trim();
     const m = /^(\d+(?:\.\d+)?) 秒$/.exec(s);
-    return m ? tc('时长', '{n} 秒', { n: m[1] }) : tr(s);
+    if (s === '开' || s === '开启' || s === '关' || s === '关闭') return tc('开关', s.startsWith('开') ? '开启' : '关闭'); // i18n-ignore 旧服务端下发「开 / 关」，新的是「开启 / 关闭」
+    if (m) return tc('时长', '{n} 秒', { n: m[1] });
+    // 同字异义的选项先查 vertex:: 语境键（配音「单人」是 Single speaker，不是普通键的 Single-user）
+    const vx = tc('vertex', s), plain = tr(s);
+    return vx !== s && vx !== plain ? vx : plain;
   }
   return humanValue(o, valueWords());
 }
 
 // 参数从哪来（picker.js 的 paramSource）：参数头 / 浮层副标题和模型选择器的行下小字同一种写法（不带「参数：」）；
-// head = false（选择器）时「接口自报」不写——它是自动识别模型的常态，只写值得一提的「沿用 X」「通用参数」
+// 「接口自报」（自动识别模型的常态）不写，只写值得一提的「沿用 X」「通用参数」
 export function sourceText(src, labelFor = (id) => id, head = false) {
   if (!src) return '';
-  if (src.kind === 'schema') return head ? t('接口自报') : '';
+  if (src.kind === 'schema') return '';
   if (src.kind === 'family') return t('沿用 {model}', { model: labelFor(src.from) });
   return t('通用参数');
 }
@@ -96,10 +100,10 @@ export function sizeIssueText(p) {
   switch (p.code) {
     case 'min': return t('{side}不能小于 {n}', { side, n: p.n });
     case 'max': return t('{side}不能大于 {n}', { side, n: p.n });
-    case 'multiple': return t('宽和高都要是 {n} 的倍数', { n: p.n });
-    case 'aspect': return t('宽高比要在 {min} 到 {max} 之间', { min: ratioText(p.min), max: ratioText(p.max) });
-    case 'pixels': return p.max == null ? t('总像素不能少于 {min}', { min: num(p.min) }) : p.min == null ? t('总像素不能超过 {max}', { max: num(p.max) }) : t('总像素要在 {min} 到 {max} 之间', { min: num(p.min), max: num(p.max) });
-    case 'custom': return t('这个模型不收自定义尺寸');
-    default: return t('宽和高要填正整数');
+    case 'multiple': return t('宽和高须为 {n} 的倍数', { n: p.n });
+    case 'aspect': return t('宽高比须介于 {min} 与 {max} 之间', { min: ratioText(p.min), max: ratioText(p.max) });
+    case 'pixels': return p.max == null ? t('总像素不能少于 {min}', { min: num(p.min) }) : p.min == null ? t('总像素不能超过 {max}', { max: num(p.max) }) : t('总像素须介于 {min} 与 {max} 之间', { min: num(p.min), max: num(p.max) });
+    case 'custom': return t('此模型不支持自定义尺寸');
+    default: return t('宽和高须为正整数');
   }
 }

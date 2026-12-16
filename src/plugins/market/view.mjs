@@ -77,7 +77,7 @@ export function viewCommunity(kernel, e, ch, index) {
     category: e.category, author: e.author, publisher: e.publisher, homepage: e.homepage, icon: e.icon, builtin: false, channel: 'community',
     state, current, update,
     latest: latest ? versionView(e, latest) : null,
-    blocked: latest ? '' : usable.length ? versionProblem(e, usable[0]) : '这个插件的版本都已被下架',
+    blocked: latest ? '' : usable.length ? versionProblem(e, usable[0]) : '该插件的所有版本均已下架',
     versions: usable.map((v) => versionView(e, v)),
     rollback: rollbackTarget(kernel, e.id)?.version || null,
     ...(revokedNow !== null ? { revoked: { reason: revokedNow } } : {}),

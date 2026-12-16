@@ -46,7 +46,7 @@ const ROUTE_GROUPS = [
   ['/api/extensions', '扩展中心'],
   ['/api/my-extensions', '扩展中心'],
   ['/api/routines', '定时任务'],
-  ['/api/connector', 'bridge 连接器'],
+  ['/api/connector', 'Bridge 连接器'],
   ['/api/mcp-oauth', '连接器授权（MCP OAuth）'],
   ['/api/share', '分享链接'],
   ['/api/agent-keys', 'agent 密钥'],

@@ -252,8 +252,8 @@
       "id": "search-sources-direct-by-default",
       "title": "模型中心「搜索资源」里国内几家搜索源默认直连，在 Muse 上搜不到，退回别的搜索源",
       "title_en": "In Model Hub › Search Resources, several China-based search sources connect directly by default and fail on Muse, falling back to other sources",
-      "symptom": "v0.19.0 起四家 agent 的联网搜索默认经「搜索资源」。其中博查、智谱、小米 MiMo、Kimi、阿里云百炼、DeepSeek、SearXNG 和自定义接口这几种来源，「走 bridge 出站代理」开关默认是关的（在国内直连更快）；这台 VM 只能经出站代理上网，这些来源每次都连不上，搜索会退回下一个来源（最后是 DuckDuckGo），结果变差或变慢，试搜、测速显示失败。模型中心里模型服务的「走出站代理」不受影响（Muse 部署强制走代理）。",
-      "workaround": "请管理员在「设置 → 模型中心」顶部切到「搜索资源」，点开这些来源，把「走 bridge 出站代理」打开；用之前照常先跑 allow-sites 放行它们的接口网站。",
+      "symptom": "v0.19.0 起四家 agent 的联网搜索默认经「搜索资源」。其中博查、智谱、小米 MiMo、Kimi、阿里云百炼、DeepSeek、SearXNG 和自定义接口这几种来源，「使用 Bridge 出站代理」开关默认是关的（在国内直连更快）；这台 VM 只能经出站代理上网，这些来源每次都连不上，搜索会退回下一个来源（最后是 DuckDuckGo），结果变差或变慢，试搜、测速显示失败。模型中心里模型服务的「走出站代理」不受影响（Muse 部署强制走代理）。",
+      "workaround": "请管理员在「设置 → 模型中心」顶部切到「搜索资源」，点开这些来源，把「使用 Bridge 出站代理」打开；用之前照常先跑 allow-sites 放行它们的接口网站。",
       "workaround_en": "Ask the admin to open Settings → Model Hub, switch to Search Resources at the top, open each of these sources and turn on the outbound-proxy switch; as usual, run allow-sites for their API sites first.",
       "cause": "上游 bridge 10.07（820）新加的搜索资源按每个来源自己的代理开关发请求，没有跟随部署方的 BRIDGE_PROXY_FORCED（模型服务是跟的）。已反馈给上游，修好前按上面的办法手动打开。现象是按代码推断的，Muse 上还没实测。",
       "since": "v0.19.0",
@@ -271,6 +271,19 @@
       "cause": "Antigravity CLI 按 Go 的 RE2 校验工具参数里的正则，不认先行断言等写法，一条不认就整个工具箱建不起来。上游 bridge 11.13（926，bridge 仓库 #17、#18）改成把工具交给 Antigravity 前去掉参数里的正则校验，格式要求写进参数说明。Muse 上没有实测。",
       "since": "v0.12.0",
       "fixed_in": "v0.20.0",
+      "notify": false,
+      "issue": null
+    },
+    {
+      "id": "runtime-check-update-cannot-post",
+      "title": "设置里各分页最底下「运行组件」的「检查更新」报 Cannot POST，查不到新版本",
+      "title_en": "\"Check for updates\" under Runtime at the bottom of each page's settings fails with Cannot POST and finds no new version",
+      "symptom": "v0.19.0 起「设置 → Claude Code / dimensio / Antigravity / Codex」最底下都有「运行组件」一组。装了 dimensio 的服务器（默认都装）上，管理员点这一组的「检查更新」（Codex、Antigravity 的「更新到 x」也一样）会报错，错误里有 Cannot POST，版本信息查不出来。只影响这几个按钮；对话、Codex 后台自己跟新版、Muse Bridge 本身的更新都不受影响。",
+      "workaround": "更新到 v0.25.0。更新前要看 Claude Code 等的版本，以 Muse Bridge 的更新为准（MUSE.md 第 6 节）。",
+      "workaround_en": "Update to v0.25.0. Until then, rely on Muse Bridge updates for runtime versions (MUSE.md section 6).",
+      "cause": "运行组件的接口挂在 /api/harness/<agent> 下，而 /api/harness/ 整段是 dimensio 的反向代理、先于普通路由接住请求，转给了 dimensio 进程。上游 bridge 修复（7ef5c3d1，随 11.38 / 951 发布）让反代放过这几条接口。纯服务端修复，App 不用重装。Muse 上没有实测，现象按上游说明推断。",
+      "since": "v0.19.0",
+      "fixed_in": "v0.25.0",
       "notify": false,
       "issue": null
     }

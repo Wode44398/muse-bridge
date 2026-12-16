@@ -29,7 +29,7 @@ const base = (over = {}) => P.normalizeProvider({
 
 test('注册表：坏地址 / 保留请求头 / 重复模型一律 400', () => {
   assert.throws(() => P.normalizeProvider({ baseUrl: 'ftp://x' }), /http/);
-  assert.throws(() => P.normalizeProvider({ baseUrl: 'https://u:p@x.com' }), /账号密码/);
+  assert.throws(() => P.normalizeProvider({ baseUrl: 'https://u:p@x.com' }), /用户名和密码/);
   assert.throws(() => P.normalizeProvider({ baseUrl: 'https://x.com', headers: [{ name: 'Authorization', value: 'x' }] }), /bridge 自己管/);
   assert.throws(() => P.normalizeProvider({ baseUrl: 'https://x.com', models: [{ id: 'a' }, { id: 'a' }] }), /重复/);
   assert.throws(() => P.normalizeProvider({ baseUrl: 'https://x.com', params: { temperature: 3 } }), /temperature/);
@@ -582,16 +582,16 @@ test('代理：上游 404（地址 / 协议不对）与 401 改写成 400 + 人�
     assert.equal(r.status, 400);
     const j = await r.json();
     assert.equal(j.error.type, 'invalid_request_error');
-    assert.match(j.error.message, /接口地址不对/);
-    // 不是实测过的站（小米 xiaomimimo.com）就只说「有的服务」——中转的 …/v1/messages 常常本来就是 Anthropic 接口
-    assert.match(j.error.message, /有的服务 …\/v1 下只有 OpenAI 兼容接口/);
+    assert.match(j.error.message, /接口地址错误/);
+    // 不是实测过的站（小米 xiaomimimo.com）就只说「部分服务」——中转的 …/v1/messages 常常本来就是 Anthropic 接口
+    assert.match(j.error.message, /部分服务的 …\/v1 仅提供 OpenAI 兼容接口/);
     const b = P.createProvider({ name: 'K', baseUrl: up.url + '/k', compat: { useProxy: false }, retries: 0, models: [{ id: 'm' }] });
     const env2 = await X.providerEngineEnv({}, { provider: P.getProvider(b.id), model: P.getProvider(b.id).models[0], effort: '' });
     const r2 = await fetch(env2.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'm', max_tokens: 10, messages: [] }) });
     assert.equal(r2.status, 400);
     const m2 = (await r2.json()).error.message;
-    assert.match(m2, /API Key 被拒绝了（401）：Invalid API Key/);
-    assert.match(m2, /去「设置 › Claude › 模型服务 › K」检查 Key/);   // 服务名和后面的动词隔开
+    assert.match(m2, /API Key 被拒绝（401）：Invalid API Key/);
+    assert.match(m2, /请在「设置 › 模型中心 › K」中检查 Key/);   // 服务名和后面的动词隔开
     assert.doesNotMatch(m2, /^模型服务「/);                            // 错误卡标题已带服务名，正文不再以它开头
     P.deleteProvider(a.id); P.deleteProvider(b.id);
   } finally { up.close(); }
@@ -622,7 +622,7 @@ test('设置页：Anthropic 端点下没有 /models 时去同站 /v1 拉；一�
     assert.equal(t.reply, 'OK');
     const bad = await X.testProvider({ draft: { ...norm, baseUrl: up.url + '/v1', apiKey: 'k' } });
     assert.equal(bad.ok, false);
-    assert.match(bad.error, /接口地址不对/);
+    assert.match(bad.error, /接口地址错误/);
   } finally { up.close(); }
 });
 
@@ -753,7 +753,7 @@ test('成员：注册表各管各的，互相看不见、解析不到；预设�
   // 落盘位置：数据根下 claude-providers/users/<账号>/，不进成员的工作空间
   P._resetProvidersForTests();
   assert.equal(P.listProviders(alice).length, 1);
-  assert.throws(() => P.updateProvider(a.id, { name: 'x' }, bob), /没有这个模型服务/);
+  assert.throws(() => P.updateProvider(a.id, { name: 'x' }, bob), /未找到该模型服务/);
   for (let i = 1; i < P.MEMBER_MAX_PROVIDERS; i++) P.createProvider({ name: 'A' + i, baseUrl: 'https://api.example.com/anthropic' }, alice);
   assert.throws(() => P.createProvider({ name: 'over', baseUrl: 'https://api.example.com/anthropic' }, alice), /最多 10 个/);
   for (const p of P.listProviders(alice)) P.deleteProvider(p.id, alice);
@@ -848,7 +848,7 @@ test('共享：管理员标了 shared 的成员才看得到；只有名字和模
   assert.equal(P.listProviders(alice).length, 0);
   assert.equal(P.getProvider(sh.id, alice), null);
   assert.equal(P.providerKey(sh.id, alice), '');
-  assert.throws(() => P.updateProvider(sh.id, { baseUrl: 'https://evil.example.com' }, alice), /没有这个模型服务/);
+  assert.throws(() => P.updateProvider(sh.id, { baseUrl: 'https://evil.example.com' }, alice), /未找到该模型服务/);
   assert.equal(P.deleteProvider(sh.id, alice), false);
   assert.equal(P.getProvider(sh.id).baseUrl, 'https://team.example.com/anthropic');
   // 成员自己的服务标 shared 也不算

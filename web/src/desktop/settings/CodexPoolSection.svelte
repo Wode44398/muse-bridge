@@ -157,8 +157,8 @@
   async function askResetCredit() {
     const acc = modalAcc;
     if (!acc) return;
-    const ok = await uiConfirm(t('给「{name}」用一张重置卡？', { name: accLabel(acc) }), {
-      detail: t('这个号的额度会立刻重置，用掉的卡不能撤回。'),
+    const ok = await uiConfirm(t('对「{name}」使用重置卡？', { name: accLabel(acc) }), {
+      detail: t('该账号的额度将立即重置。重置卡使用后无法撤回。'),
       okLabel: t('使用'),
     });
     if (ok) await useResetCredit(acc.id);
@@ -166,7 +166,7 @@
 
   async function askDelete(acc) {
     const ok = await uiConfirm(t('删除账号「{name}」？', { name: accLabel(acc) }), {
-      detail: t('会登出这个号，并删掉它在这台服务器上的 Codex 目录。'),
+      detail: t('该账号将退出登录，其在此服务器上的 Codex 目录将被删除。'),
       okLabel: t('删除'),
       danger: true,
     });
@@ -253,15 +253,15 @@
     class:busy={cx.usageBusy}
     onclick={() => loadCodexPool({ usage: true, force: true })}
     disabled={cx.usageBusy}
-    title={cx.usageBusy ? t('刷新中…') : t('刷新用量')}
-    aria-label={cx.usageBusy ? t('刷新中…') : t('刷新用量')}
+    title={cx.usageBusy ? t('正在刷新…') : t('刷新用量')}
+    aria-label={cx.usageBusy ? t('正在刷新…') : t('刷新用量')}
   >{@html svgOf('refresh', 1.8)}</button>
 </div>
 
 <DGroup>
   <div class="pool" class:hl-line={fl('cx-pool')}>
     {#if !cx.pool}
-      <div class="drow"><span class="mna">{cx.usageBusy || cx.poolLoading ? t('读取中…') : '—'}</span></div>
+      <div class="drow"><span class="mna">{cx.usageBusy || cx.poolLoading ? t('正在读取…') : '—'}</span></div>
     {/if}
     {#each accounts as acc, i (acc.id)}
       {@const rows = usageRows(acc.limits)}
@@ -278,7 +278,7 @@
             {#if frz}
               <FrozenTag {acc} />
             {:else if routerOn()}
-              {#if acc.host?.activeTurns > 0}<span class="cur">{t('在跑 {n} 轮', { n: acc.host.activeTurns })}</span>{/if}
+              {#if acc.host?.activeTurns > 0}<span class="cur">{t('{n} 轮运行中', { n: acc.host.activeTurns })}</span>{/if}
             {:else if acc.id === cx.pool?.activeId}
               <span class="cur">{t('使用中')}</span>
             {/if}
@@ -296,19 +296,19 @@
           {#if rows.length}
             <div class="cx-mini">
               {#each rows as r (r.key)}{@render meter(r)}{/each}
-              {#if acc.limits?.stale}<span class="mstale">{t('上次读到的')}</span>{/if}
+              {#if acc.limits?.stale}<span class="mstale">{t('上次读取')}</span>{/if}
             </div>
           {:else if acc.limits === undefined && cx.usageBusy}
-            <div class="cx-mini"><span class="mna">{t('读取用量…')}</span></div>
+            <div class="cx-mini"><span class="mna">{t('正在读取用量…')}</span></div>
           {:else if acc.limits?.reason === 'not-running'}
-            <div class="cx-mini"><span class="mna">{t('进程没在跑，用过一次才有额度数据')}</span></div>
+            <div class="cx-mini"><span class="mna">{t('进程未运行。使用一次后将显示额度数据。')}</span></div>
           {/if}
         </div>
         <div class="pacts">
           {#if frz}
             <DButton size="sm" onclick={() => setCodexFreeze(acc.id, false)}>{t('解冻')}</DButton>
           {:else if !routerOn() && acc.id !== cx.pool?.activeId && !acc.disabled && acc.loggedIn}
-            <DButton size="sm" disabled={isBusy(acc.id, 'active')} onclick={() => activateAccount(acc.id)}>{t('切到此号')}</DButton>
+            <DButton size="sm" disabled={isBusy(acc.id, 'active')} onclick={() => activateAccount(acc.id)}>{t('设为当前')}</DButton>
           {/if}
           {#if accounts.length > 1 && !acc.disabled}
             <PoolFreeze {acc} name={accLabel(acc)} onfreeze={(ms) => setCodexFreeze(acc.id, true, ms)} onthaw={() => setCodexFreeze(acc.id, false)} />
@@ -333,10 +333,10 @@
 {#if notice}<p class="note pool-note">{notice}</p>{/if}
 
 <!-- 撞上限额时：自动换号与分派方式 -->
-<DGroup label={t('撞上限额时')}>
+<DGroup label={t('达到用量上限时')}>
   <DRow
-    title={t('额度用尽自动换号')}
-    sub={accounts.length < 2 ? t('号池里至少要有两个账号才用得上') : ''}
+    title={t('额度用尽时自动切换账号')}
+    sub={accounts.length < 2 ? t('至少需要 2 个账号') : ''}
     highlight={fl('cx-router')}
   >
     {#snippet trailing()}
@@ -358,7 +358,7 @@
       </span>
     </div>
     <div class="drow cr ind">
-      <span class="cr-tx"><span class="cr-t">{t('会话中无缝换号')}</span></span>
+      <span class="cr-tx"><span class="cr-t">{t('会话中无缝切换账号')}</span></span>
       <span class="cr-tr">
         <DSwitch checked={cx.pool?.router?.seamless !== false} disabled={cx.busy === 'router'} onchange={(v) => setRouter({ seamless: v })} />
       </span>
@@ -379,7 +379,7 @@
           {#if modalAcc.email || modalAcc.workspaceName}<p>{modalAcc.email || modalAcc.workspaceName}</p>{/if}
           <DField value={formLabel} placeholder={t('备注名')} oninput={(v) => { formLabel = v; }} onchange={(v) => { formLabel = v; }} />
           <div class="dsw">
-            <div class="dsw-row"><span>{t('共享给成员')}</span><DSwitch checked={formShared} onchange={(v) => { formShared = v; }} /></div>
+            <div class="dsw-row"><span>{t('与成员共享')}</span><DSwitch checked={formShared} onchange={(v) => { formShared = v; }} /></div>
             <div class="dsw-row"><span>{t('停用')}</span><DSwitch checked={formDisabled} onchange={(v) => { formDisabled = v; }} /></div>
           </div>
           <div class="dops">
@@ -387,11 +387,11 @@
               <DButton size="sm" disabled={loginBusy} onclick={reloginFromEdit}>{t('重新登录')}</DButton>
             {/if}
             <DButton size="sm" disabled={isBusy(modalAcc.id, 'restart')} onclick={() => restartAccount(modalAcc.id)}>
-              {isBusy(modalAcc.id, 'restart') ? t('重启中…') : t('重启进程')}
+              {isBusy(modalAcc.id, 'restart') ? t('正在重启…') : t('重启进程')}
             </DButton>
             {#if modalAcc.resetCredits > 0}
               <DButton size="sm" disabled={isBusy(modalAcc.id, 'reset')} onclick={askResetCredit}>
-                {t('使用重置卡（剩 {n} 张）', { n: modalAcc.resetCredits })}
+                {t('使用重置卡（剩余 {n} 张）', { n: modalAcc.resetCredits })}
               </DButton>
             {/if}
           </div>
@@ -409,13 +409,13 @@
       {:else}
         <!-- 设备码登录（add：新号；login：重新登录已有的号） -->
         {#if modal.mode === 'login' && modalAcc}<p>{accLabel(modalAcc)}{modalAcc.email ? ' · ' + modalAcc.email : ''}</p>{/if}
-        <p class="hint">{t('先在 ChatGPT 网页「设置 › 安全」里打开设备码登录')}</p>
+        <p class="hint">{t('请先在 ChatGPT 网页版「设置 › 安全」中开启设备码登录。')}</p>
 
         {#if flow && !flowEnded}
           <div class="dcode">
             {#if flow.userCode}
               <button type="button" class="ucode" onclick={() => copy(flow.userCode, 'code')} title={t('复制')}>{flow.userCode}</button>
-              <span class="ucap">{copied === 'code' ? t('已复制') : t('点验证码复制')}</span>
+              {#if copied === 'code'}<span class="ucap">{t('已复制')}</span>{/if}
             {/if}
             {#if flow.verificationUrl}
               <div class="vurl">
@@ -437,7 +437,7 @@
             <p class="err">{flowStateText(flow.state)}{flow.error && flow.state !== 'cancelled' ? ' · ' + tr(flow.error) : ''}</p>
           </div>
         {:else if modal.mode === 'add'}
-          <DField value={formLabel} placeholder={t('备注名（可不填）')} oninput={(v) => { formLabel = v; }} onchange={(v) => { formLabel = v; }} />
+          <DField value={formLabel} placeholder={t('备注名（可选）')} oninput={(v) => { formLabel = v; }} onchange={(v) => { formLabel = v; }} />
         {/if}
 
         {#if !flow || flowEnded}
@@ -454,7 +454,7 @@
             <form class="manual-form" onsubmit={submitApiKey}>
               <DField type="password" value={apiKey} placeholder={t('OpenAI API 密钥（sk-…）')} oninput={(v) => { apiKey = v; }} onchange={(v) => { apiKey = v; }} />
               <DButton size="sm" variant="primary" type="submit" disabled={!apiKey.trim() || keyBusy}>
-                {keyBusy ? t('验证中…') : t('验证并添加')}
+                {keyBusy ? t('正在验证…') : t('验证并添加')}
               </DButton>
             </form>
           </details>

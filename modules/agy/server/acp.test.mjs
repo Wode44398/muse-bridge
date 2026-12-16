@@ -283,7 +283,7 @@ test('AcpClient：连续崩溃达到上限后停止自动重启并清理孙进�
   }
 
   // 已进入 stopped 态时普通 ensureStarted 拒绝自动拉起，等待显式 restart
-  await assert.rejects(crashClient.ensureStarted(), /连续异常退出已停止/);
+  await assert.rejects(crashClient.ensureStarted(), /连续异常退出，已停止运行/);
 
   // 验证在途启动失败窗口内调 restart：不会返回旧的失败 Promise
   crashDisk.autoCrashRemaining = 0;

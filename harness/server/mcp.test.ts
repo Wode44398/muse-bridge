@@ -131,7 +131,7 @@ test("E1 stdio：勾给 dimensio 的连上、没勾的不连；只读的直接�
   assert.ok(e.ok);
   assert.equal(e.text.split('"echo":"你好"').length - 1, 1, "structuredContent 与文本里的 JSON 一样，不重复带");
   assert.equal(asks.length, 1, "只有没声明只读的那一个要人批");
-  assert.match(JSON.stringify(asks[0]), /write_note.*没有声明只读/);
+  assert.match(JSON.stringify(asks[0]), /write_note.*未声明为只读/);
   assert.match(JSON.stringify(asks[0]), /Fixture fixture · write_note/, "卡片上摆着这次的参数");
   const w = resultOf(msgs, "w1");
   assert.ok(w.ok, "批了才跑");
@@ -207,7 +207,7 @@ test("E2 网关：工具多的连接器不逐个进清单，走 McpDescribe + Mc
   assert.equal(mcall.prepare!({ server: "fixture", tool: "echo" }, ctxFor()), null);
   assert.equal(mcall.permissionView!({ server: "fixture", tool: "write_note" }), null);
   const prep = (await mcall.prepare!({ server: "fixture", tool: "write_note", arguments: { note: "n" } }, ctxFor()))!;
-  assert.match(prep.confirm!.why, /write_note.*没有声明只读/);
+  assert.match(prep.confirm!.why, /write_note.*未声明为只读/);
   assert.equal(sessionAllowRule("McpCall", callSubject("McpCall", { server: "fixture", tool: "write_note" })), "McpCall(=fixture/write_note)");
 
   const ran = await mcall.run({ server: "fixture", tool: "t03", arguments: { n: 3 } }, ctxFor());

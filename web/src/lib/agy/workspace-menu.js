@@ -106,7 +106,7 @@ export function buildSidebarWorkspaceMenu({
   if (ids.length > 0) {
     out.push({
       id: 'hide-all',
-      label: t('隐藏全部对话 ({n})', { n: ids.length }),
+      label: t('隐藏全部对话（{n}）', { n: ids.length }),
       icon: 'visibility_off',
       onclick: () => onHideAll?.(ids, pgrp.name),
     });

@@ -3,6 +3,8 @@
 // 支持的：gpt-5.6-* 与 gpt-6* 全系（astra / sol / terra / luna 及 -healthcare）；不支持的：gpt-5.5 及以前、chat-latest
 //（报「reasoning.mode is not supported with this model」）；带日期的快照官方 404。Pro 下档位 low 到 max。
 // 例外：gpt-6.3-astra（2026-12-11 新出，官方真打）不支持 Pro，报同一句「not supported」——新型号不一定都有 Pro，见 NO_PRO_RE。
+// 所以「支持不支持」以探测为准（2026-12-15）：目录里 5.6 起的候选型号由 registry 逐个零花费探测（probe.mjs 的 probeProMode），
+// 结论记在目录条目的 pro = { at, ok } 上；没探过的才按名字规则猜（proGuess，含 NO_PRO_RE）。
 // 必须思考的型号 Pro 下 none / minimal 是 400；能关思考的（6 Luna、5.6 Sol）Pro 下 none 也收。
 //「哪个型号支持」可以零花费探测：Responses 发 reasoning: { mode: 'pro', effort: 'none' }、max_output_tokens 16——
 // 不支持回 400 且 param = 'reasoning.mode'（这条校验排在档位校验前面），必须思考的支持型号回 400 且 param = 'reasoning.effort'，
@@ -24,24 +26,38 @@ import { rememberReasoning, recallReasoning } from './chatgpt/reasoning-cache.mj
 export const PRO_SUFFIX = '-pro';
 const DATED_RE = /-20\d{2}-[01]\d-[0-3]\d$/;
 const FAMILY_RE = /^gpt-(\d+)(?:\.(\d+))?-[a-z]/;
-// 名字符合规则、但官方实测不支持 Pro 的型号（含它的 -healthcare 一类后缀版本）
+// 名字符合规则、但官方实测不支持 Pro 的型号（含它的 -healthcare 一类后缀版本）。只在还没探测过时兜底用
 const NO_PRO_RE = /^gpt-6\.3-astra(?:$|-)/;
 
-/** 这个（官方 OpenAI 上的）型号能不能开 Pro 推理模式：5.6 起带系列名的型号，快照、已经是 -pro 的、NO_PRO_RE 里的不算。 */
-export function proCapable(id) {
+/** 名字像不像「可能有 Pro」的型号：5.6 起带系列名的，快照、已经是 -pro 的不算（探测候选也是这些）。 */
+export function proShape(id) {
   const s = String(id || '').toLowerCase();
-  if (DATED_RE.test(s) || s.endsWith(PRO_SUFFIX) || NO_PRO_RE.test(s)) return false;
+  if (DATED_RE.test(s) || s.endsWith(PRO_SUFFIX)) return false;
   const m = FAMILY_RE.exec(s);
   if (!m) return false;
   const major = Number(m[1]), minor = Number(m[2] || 0);
   return major > 5 || (major === 5 && minor >= 6);
 }
-/** <本体>-pro → 本体；不是这种名字回 ''（只看名字，不管服务）。 */
+/** 没探测过时按名字猜：proShape 且不在 NO_PRO_RE 里。 */
+export function proGuess(id) { return proShape(id) && !NO_PRO_RE.test(String(id || '').toLowerCase()); }
+/**
+ * 这个（官方 OpenAI 上的）型号能不能开 Pro 推理模式。entry = 它的目录条目：探测过（entry.pro）就照探测结论，没探过按名字猜。
+ */
+export function proCapable(id, entry = null) {
+  if (!proShape(id)) return false;
+  const p = entry && entry.pro;
+  return p && typeof p.ok === 'boolean' ? p.ok : proGuess(id);
+}
+/** 目录里该探 Pro 的条目：文本、不是派生的、名字形状对。 */
+export function proProbeCandidates(models) {
+  return (Array.isArray(models) ? models : []).filter((m) => m && m.kind === 'text' && m.source !== 'variant' && proShape(m.id));
+}
+/** <本体>-pro → 本体；不是这种名字回 ''（只看名字形状，不管支不支持、不管服务；真能不能开看 proVariantOf）。 */
 export function proBaseOf(id) {
   const s = String(id || '');
   if (!s.toLowerCase().endsWith(PRO_SUFFIX)) return '';
   const base = s.slice(0, -PRO_SUFFIX.length);
-  return proCapable(base) ? base : '';
+  return proShape(base) ? base : '';
 }
 
 // —— 速度档（service_tier，2026-12-11 官方真打）——
@@ -85,7 +101,7 @@ export function withProVariants(models) {
   const out = [];
   for (const m of models) {
     out.push(m);
-    if (m.kind !== 'text' || m.source === 'variant' || !proCapable(m.id)) continue;
+    if (m.kind !== 'text' || m.source === 'variant' || !proCapable(m.id, m)) continue;
     const id = m.id + PRO_SUFFIX;
     if (have.has(id)) continue;
     out.push({
@@ -98,13 +114,18 @@ export function withProVariants(models) {
   return out;
 }
 
-/** 请求里的型号是不是这个服务上的 Pro 派生型号 → 本体型号；不是回 ''。 */
+/**
+ * 请求里的型号是不是这个服务上的 Pro 派生型号 → 本体型号；不是回 ''。
+ * 目录里有这个名字：派生条目 → 本体，上游真型号 → ''。目录里没有（目录读不出、还没识别）：按名字找本体，本体探测过不支持就不改写。
+ */
 export function proVariantOf(service, model) {
+  let models = [];
+  try { models = readCatalog(service.id).models; } catch {}
+  const hit = models.find((m) => m.id === model);
+  if (hit) return hit.source === 'variant' ? hit.variantOf || '' : '';
   const base = proBaseOf(model);
   if (!base) return '';
-  let real = null;
-  try { real = readCatalog(service.id).models.find((m) => m.id === model && m.source !== 'variant') || null; } catch {}
-  return real ? '' : base;
+  return proCapable(base, models.find((m) => m.id === base)) ? base : '';
 }
 
 // Pro 下 none / minimal 是 400：落到最低的 low（选了 Pro 就是要它想）

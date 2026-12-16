@@ -21,7 +21,7 @@ export async function dropWsFiles(rels, ws = '') {
     } catch {}
   }
   if (out.length) addAttachments(out);
-  dropToast(out.length ? t('已挂进 Codex 的输入栏') : t('准备失败'));
+  dropToast(out.length ? t('已添加到 Codex 输入框') : t('准备失败'));
 }
 
 // 手指：工作空间文件 = 挂进输入栏；侧栏线程 / 任何一家的会话 = 引用进当前线程（松在侧栏另一条线程上的由那一行接）；
@@ -29,7 +29,7 @@ export async function dropWsFiles(rels, ws = '') {
 export const codexDrop = {
   key: 'chat:codex',
   effect: 'send',
-  label: (p) => (isCxProjRef(p) ? t('引用文件夹「{name}」', { name: p.name || '' }) : refOfPayload(p) ? t('引用到这个对话') : p?.count > 1 ? t('把 {n} 项挂进这个对话', { n: p.count }) : t('挂进这个对话')),
+  label: (p) => (isCxProjRef(p) ? t('引用文件夹「{name}」', { name: p.name || '' }) : refOfPayload(p) ? t('引用到此对话') : p?.count > 1 ? t('将 {n} 项添加到此对话', { n: p.count }) : t('添加到此对话')),
   accept: (p) => (p?.type === WS_FILE && !!p.rels?.length) || canQuoteRef(refOfPayload(p)) || (isCxProjRef(p) && canRefCxFolder(p.path)),
   drop: (p) => (isCxProjRef(p) ? refCxFolder({ path: p.path, name: p.name })
     : refOfPayload(p) ? quoteRef(refOfPayload(p)) : dropWsFiles(p.rels, p.ctx?.ws || '')),

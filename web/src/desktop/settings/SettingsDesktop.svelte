@@ -229,33 +229,33 @@
     { sec: 'general', id: 'autostart', label: t('开机自动启动'), keys: t('自启 静默 托盘 后台 startup login') },
     { sec: 'appearance', id: 'theme', label: t('外观'), keys: t('深色 浅色 自动 主题 跟随系统明暗') },
     { sec: 'appearance', id: 'noanim', label: t('转场动画'), keys: t('入场 动效 禁用') },
-    { sec: 'general', id: 'fullres', label: t('原图加载'), keys: t('画质 相册 流量') },
+    { sec: 'general', id: 'fullres', label: t('加载原图'), keys: t('画质 相册 流量') },
     { sec: 'ag-claude', id: 'suggest', label: t('输入建议'), keys: t('提示词 预测 下一句 Tab 补全') },
     { sec: 'ag-claude', id: 'thinkmark', label: t('思考动画'), keys: t('菊花 星标 动画 Claude Code 经典 加载') },
-    { sec: 'ag-claude', id: 'tokrate', label: t('运行速度'), keys: t('tok/s token 速度 吞吐 每秒 生成速度 speed throughput') },
-    { sec: 'ag-claude', id: 'clawd', label: t('桌宠 Clawd'), keys: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') },
+    { sec: 'ag-claude', id: 'tokrate', label: t('输出速度'), keys: t('tok/s token 速度 吞吐 每秒 生成速度 speed throughput') },
+    { sec: 'ag-claude', id: 'clawd', label: t('桌面宠物 Clawd'), keys: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') },
     // Claude 设置（注册表项；key 用来按身份过滤：管理员项 / shell 项别人搜不到）。keys 带官方英文词
     { sec: 'ag-claude', id: 'climit', key: 'autoContinueOnLimit', label: t('限额重置后自动继续'), keys: t('限额 续跑 auto-continue usage limit') },
-    { sec: 'ag-claude', id: 'crestart', key: 'autoResumeOnRestart', label: t('自动继续被中断的对话'), keys: t('重启 崩溃 中断 续跑 自动继续 restart crash resume interrupted') },
+    { sec: 'ag-claude', id: 'crestart', key: 'autoResumeOnRestart', label: t('自动恢复中断的对话'), keys: t('重启 崩溃 中断 续跑 自动继续 自动恢复 restart crash resume interrupted') },
     { sec: 'ag-claude', id: 'cdef-perm', key: 'permissionMode', label: t('权限模式'), keys: t('手动 接受编辑 计划 自动 permission mode') },
     { sec: 'ag-claude', id: 'cdef-style', key: 'outputStyle', label: t('输出风格'), keys: t('简洁 讲解 学习 主动 output style concise') },
     { sec: 'ag-claude', id: 'cviz', key: 'inlineVisualizations', label: t('对话内交互图表'), keys: t('图表 示意图 inline visualizations') },
     { sec: 'ag-claude', id: 'cwf', key: 'enableWorkflows', label: t('动态工作流'), keys: t('工作流 并行 Ultracode dynamic workflows') },
     // 子 agent 调用策略：Claude 分区里的就地子页（sub），点了直达子页
     { sec: 'ag-claude', sub: 'dispatch', id: 'cdispatch', label: t('子 agent 调用策略'), keys: t('子 agent 模型 推理强度 effort 性价比 图谱 判定线 策略 档位 工作流 Ultracode 新会话 subagent dispatch policy') },
-    { sec: 'ag-claude', id: 'cflag', key: 'switchModelsOnFlag', label: t('消息被拦时自动换模型'), keys: t('安全栅门 拒答 暂停 switch models flagged') },
+    { sec: 'ag-claude', id: 'cflag', key: 'switchModelsOnFlag', label: t('消息被拦截时自动切换模型'), keys: t('安全栅门 拒答 暂停 拦截 切换模型 switch models flagged') },
     { sec: 'ag-claude', id: 'cplan', key: 'planClearContext', label: t('批准计划时可清空上下文'), keys: t('计划 清空上下文 plan clear context') },
     { sec: 'ag-claude', id: 'cqto', key: 'questionTimeout', label: t('Claude 提问无人回答时'), keys: t('提问 超时 question timeout') },
     { sec: 'ag-claude', id: 'clang', key: 'replyLanguage', label: t('回复语言'), keys: t('语言 中文 英文 language') },
-    { sec: 'ag-claude', id: 'ccache', key: 'cacheExpiry', label: t('提示缓存快过期时'), keys: t('提示缓存 缓存 过期 冷 压缩 prompt cache expire') },
+    { sec: 'ag-claude', id: 'ccache', key: 'cacheExpiry', label: t('提示缓存即将过期时'), keys: t('提示缓存 缓存 过期 冷 压缩 prompt cache expire') },
     { sec: 'ag-claude', id: 'ccompact', key: 'compactFrac', label: t('自动压缩点'), keys: t('压缩 上下文 auto compact') },
     { sec: 'ag-claude', id: 'cnewsess', key: 'newSessionPolicy', label: t('Claude 发起新会话'), keys: t('新会话 无关任务 unrelated task new session') },
-    { sec: 'ag-claude', id: 'cinbound', key: 'crossSessionInbound', label: t('其它会话发来的消息'), keys: t('会话间消息 cross-session messages') },
-    { sec: 'ag-claude', id: 'cpask', key: 'projectAskFirst', label: t('开讨论串前先问我'), keys: t('项目 讨论串 协调者 project thread coordinator') },
-    { sec: 'ag-claude', id: 'cpmax', key: 'projectMaxLive', label: t('同时在跑的讨论串'), keys: t('项目 讨论串 并行 project threads parallel') },
-    { sec: 'ag-claude', id: 'cpdaily', key: 'projectDailyThreads', label: t('每天最多新开讨论串'), keys: t('项目 讨论串 上限 project threads limit') },
+    { sec: 'ag-claude', id: 'cinbound', key: 'crossSessionInbound', label: t('其他会话发来的消息'), keys: t('会话间消息 cross-session messages') },
+    { sec: 'ag-claude', id: 'cpask', key: 'projectAskFirst', label: t('开始讨论串前确认'), keys: t('项目 讨论串 协调者 确认 project thread coordinator') },
+    { sec: 'ag-claude', id: 'cpmax', key: 'projectMaxLive', label: t('讨论串并发上限'), keys: t('项目 讨论串 并行 并发 上限 project threads parallel') },
+    { sec: 'ag-claude', id: 'cpdaily', key: 'projectDailyThreads', label: t('单日新建讨论串上限'), keys: t('项目 讨论串 上限 project threads limit') },
     { sec: 'ag-claude', id: 'cbranch', key: 'branchPrefix', label: t('分支前缀'), keys: t('分支 git branch prefix') },
-    { sec: 'ag-claude', id: 'cwtbase', key: 'worktreeBaseRef', label: t('工作树起点'), keys: t('工作树 分支 worktree base') },
+    { sec: 'ag-claude', id: 'cwtbase', key: 'worktreeBaseRef', label: t('Worktree 起点'), keys: t('工作树 分支 worktree base') },
     { sec: 'ag-claude', id: 'cautofix', key: 'autoFixPullRequests', label: t('自动修复拉取请求'), keys: t('拉取请求 CI 评审 auto-fix pull requests PR') },
     { sec: 'ag-claude', id: 'cprarchive', key: 'autoArchiveOnPrClose', label: t('拉取请求合并或关闭后自动归档'), keys: t('拉取请求 归档 auto-archive PR merge') },
     { sec: 'ag-claude', id: 'cattrib', key: 'attribution', label: t('提交与拉取请求署名'), keys: t('署名 提交 attribution co-authored-by') },
@@ -265,19 +265,19 @@
     { sec: 'ag-claude', id: 'cn-perm', key: 'notifyPermission', label: t('权限请求通知'), keys: t('通知 权限 notification permission requests') },
     { sec: 'ag-claude', id: 'cn-q', key: 'notifyQuestion', label: t('提问通知'), keys: t('通知 提问 notification questions') },
     { sec: 'ag-claude', id: 'cn-done', key: 'notifyTaskComplete', label: t('任务完成通知'), keys: t('通知 完成 notification task complete') },
-    { sec: 'ag-claude', id: 'cn-err', key: 'notifyError', label: t('任务出错通知'), keys: t('通知 出错 报错 notification error') },
+    { sec: 'ag-claude', id: 'cn-err', key: 'notifyError', label: t('任务失败通知'), keys: t('通知 出错 报错 失败 notification error') },
     { sec: 'ag-claude', id: 'cawake', key: 'keepAwake', label: t('Claude 工作时保持唤醒'), keys: t('睡眠 唤醒 电池 keep awake sleep battery') },
     { sec: 'ag-claude', id: 'cbypass', key: 'allowBypass', label: t('允许绕过权限模式'), keys: t('绕过 权限 bypass permissions') },
     { sec: 'ag-claude', id: 'cauto', key: 'allowAutoMode', label: t('允许自动模式'), keys: t('自动模式 权限 auto mode') },
     { sec: 'ag-claude', id: 'cmauto', key: 'allowMemberAutoMode', label: t('允许注册用户使用自动模式'), keys: t('注册用户 成员 自动模式 权限 member auto mode') },
     { sec: 'ag-claude', id: 'cdebug', key: 'debugMode', label: t('调试模式'), keys: t('调试 反馈 harness debug feedback') },
     { sec: 'ag-claude', id: 'agents', label: t('Agent 开关'), keys: t('claude codex chatgpt dimensio 分页 启用 关闭 认证') },
-    { sec: 'ag-claude', id: 'pool', label: t('订阅号池'), keys: t('账号 切号 token 用量 Max Pro') },
-    { sec: 'ag-claude', id: 'router', label: t('额度用尽自动换号'), keys: t('智能路由 换号') },
+    { sec: 'ag-claude', id: 'pool', label: t('订阅账号池'), keys: t('账号 切号 切换账号 账号池 token 用量 Max Pro') },
+    { sec: 'ag-claude', id: 'router', label: t('额度用尽时自动切换账号'), keys: t('智能路由 换号 切换账号') },
     // 模型中心（独立分区）：Claude 的自定义服务、两边共用的服务与 API 池、Vertex；管理员有总览时 dimensio 的自定义服务、
     // Studio 的媒体服务也并在这里管，它们原来那两条（dm-custom 已随 dimensio 分区的模型组删掉、st-providers）的关键词并进来、原条目不再出
     { sec: 'model-hub', id: 'mh', label: t('模型中心'), keys: [
-      t('自定义 API 共用服务 API 池 Key 池 线路 Vertex 模型服务 第三方模型 接口地址 API Key OpenAI 兼容 DeepSeek Kimi GLM OpenRouter Ollama custom provider base url temperature 显示在模型列表 更多模型 More models 推理强度 档位 effort reasoning_effort 思考 检测连接 探测能力 小米 MiMo'),
+      t('自定义 API 共用服务 API 池 Key 池 线路 Vertex 模型服务 第三方模型 接口地址 API Key OpenAI 兼容 DeepSeek Kimi GLM OpenRouter Ollama custom provider base url temperature 显示在模型列表 在模型菜单中显示 更多模型 More models 推理强度 档位 effort reasoning_effort 思考 检测连接 探测能力 小米 MiMo'),
       t('模型中心 媒体服务 文本 图像 视频 配音 音乐 模型 Claude model hub'),
       hub.ok ? t('dimensio 模型中心 自定义 API OpenAI 兼容 OpenRouter Ollama custom provider base url') : '',
       hub.ok ? t('Media Studio 生图 视频 配音 音乐 自定义 API Key OpenAI fal Replicate ElevenLabs MiniMax 火山方舟 OpenRouter Gemini Vertex provider') : '',
@@ -286,24 +286,24 @@
     { sec: 'ag-dimensio', id: 'dm-mode', label: t('默认运行档位'), keys: t('dimensio 自主执行 只读 先出计划 全权 权限 模式 mode bypass') },
     { sec: 'ag-dimensio', id: 'dm-access', label: t('访问范围'), keys: t('dimensio 整机 仅工作空间 沙箱 access') },
     { sec: 'ag-dimensio', id: 'dm-allow', label: t('总是允许'), keys: t('dimensio 权限规则 允许 放行 allow rule') },
-    { sec: 'ag-dimensio', id: 'dm-ask', label: t('每次问我'), keys: t('dimensio 权限规则 询问 ask rule') },
+    { sec: 'ag-dimensio', id: 'dm-ask', label: t('总是询问'), keys: t('dimensio 权限规则 询问 ask rule') },
     { sec: 'ag-dimensio', id: 'dm-deny', label: t('从不允许'), keys: t('dimensio 权限规则 禁止 deny rule') },
     { sec: 'ag-dimensio', id: 'dm-ws', label: t('工作空间'), keys: t('dimensio 工作区 文件夹 目录 workspace') },
     { sec: 'ag-dimensio', id: 'dm-mem', label: t('记忆管理'), keys: t('dimensio 记忆 memory 召回') },
     { sec: 'ag-dimensio', id: 'dm-feed', label: t('显示全部工作过程'), keys: t('dimensio 工作过程 工具调用 折叠 展开 详细') },
-    ...(me.kind === 'admin' ? [{ sec: 'ag-dimensio', id: 'dm-mcp', label: t('dimensio 的 MCP 连接器'), keys: t('dimensio mcp 连接器 connector 工具 server') }] : []),
-    { sec: 'ag-dimensio', id: 'dm-skills', label: t('dimensio 的技能'), keys: t('dimensio 技能 skill 命令 command') },
+    ...(me.kind === 'admin' ? [{ sec: 'ag-dimensio', id: 'dm-mcp', label: t('dimensio MCP 连接器'), keys: t('dimensio mcp 连接器 connector 工具 server') }] : []),
+    { sec: 'ag-dimensio', id: 'dm-skills', label: t('dimensio 技能'), keys: t('dimensio 技能 skill 命令 command') },
     { sec: 'ag-dimensio', id: 'dm-diag', label: t('导出诊断包'), keys: t('dimensio 诊断 导出 日志 diagnostics') },
     ...visiblePrefItems().map((p) => ({ sec: 'ag-dimensio', id: 'dp-' + p.key, label: prefLabel(p), keys: prefDesc(p) + ' dimensio' })),
     // dimensio 的子 agent 调用策略：就地子页 ag-dimensio#dispatch（读到了 dimensio 的设置才有那一行）
-    { sec: 'ag-dimensio', sub: 'dispatch', id: 'ddispatch', label: t('dimensio 的子 agent 调用策略'), keys: t('dimensio 子 agent 模型 思考深度 effort 性价比 判定线 策略 档位 跟随 Claude 工作流 StartSession dispatch policy') },
+    { sec: 'ag-dimensio', sub: 'dispatch', id: 'ddispatch', label: t('dimensio 子 agent 调用策略'), keys: t('dimensio 子 agent 模型 思考深度 effort 性价比 判定线 策略 档位 跟随 Claude 工作流 StartSession dispatch policy') },
     ...(me.kind === 'admin' ? [
-      { sec: 'ag-agy', id: 'ag-pool', label: t('Antigravity 订阅号池'), keys: t('Antigravity agy 账号 号池 切号 Google OAuth 登录 登出 订阅 用量 Pro Ultra pool account') },
-      { sec: 'ag-agy', id: 'ag-router', label: t('Antigravity 额度用尽自动换号'), keys: t('Antigravity agy 智能分派 自动换号 换号 路由 无缝 switch router') },
+      { sec: 'ag-agy', id: 'ag-pool', label: t('Antigravity 订阅账号池'), keys: t('Antigravity agy 账号 号池 账号池 切号 Google OAuth 登录 登出 订阅 用量 Pro Ultra pool account') },
+      { sec: 'ag-agy', id: 'ag-router', label: t('Antigravity 额度用尽时自动切换账号'), keys: t('Antigravity agy 智能分派 自动换号 换号 自动切换账号 切换账号 路由 无缝 switch router') },
       { sec: 'ag-agy', id: 'ag-def-mode', label: t('Antigravity 默认运行模式'), keys: t('Antigravity agy 模式 接受编辑 自动 规划 mode accept-edits auto plan') },
       { sec: 'ag-agy', id: 'ag-def-proj', label: t('Antigravity 默认项目工作空间'), keys: t('Antigravity agy 项目 工作区 目录 project workspace cwd') },
       { sec: 'ag-agy', id: 'ag-perm', label: t('Antigravity 附加工作目录'), keys: t('Antigravity agy 权限 审批 附加目录 additionalDirectories') },
-      { sec: 'ag-agy', id: 'ag-prompt', label: t('Antigravity 系统提示追加'), keys: t('Antigravity agy 系统提示 提示词 systemPrompt append') },
+      { sec: 'ag-agy', id: 'ag-prompt', label: t('Antigravity 追加系统提示词'), keys: t('Antigravity agy 系统提示 提示词 systemPrompt append') },
       { sec: 'ag-agy', id: 'ag-bridge-tools', label: t('Antigravity Bridge 工具协同'), keys: t('Antigravity agy Bridge 工具 生图 视频 语音 音乐 界面协同 手机文件 media ui phone tools') },
       { sec: 'ag-agy', id: 'ag-mcp', label: t('Antigravity MCP 服务器'), keys: t('Antigravity agy MCP 服务器 连接器 工具 mcp server') },
       { sec: 'ag-agy', id: 'ag-plugins', label: t('Antigravity CLI 插件'), keys: t('Antigravity agy 插件 安装 卸载 plugin') },
@@ -323,31 +323,31 @@
     // Codex（正文是懒加载的 codex 扩展 CodexSection；id 对应它里面的行）。成员只有默认档、外观与已归档的对话
     ...(me.kind === 'admin' ? [
       { sec: 'ag-codex', id: 'cx-pool', label: t('Codex 账号'), keys: t('Codex ChatGPT 号池 账号 登录 设备码 API 密钥 共享 停用 用量 额度 重置卡 Plus Pro account pool sign in device code') },
-      { sec: 'ag-codex', id: 'cx-router', label: t('Codex 额度用尽自动换号'), keys: t('Codex 智能分派 自动换号 换号 无缝 路由 router seamless') },
+      { sec: 'ag-codex', id: 'cx-router', label: t('Codex 额度用尽时自动切换账号'), keys: t('Codex 智能分派 自动换号 换号 自动切换账号 切换账号 无缝 路由 router seamless') },
       { sec: 'ag-codex', id: 'cx-approval', label: t('Codex 批准策略'), keys: t('Codex 审批 批准 询问 approval policy on request never untrusted') },
       { sec: 'ag-codex', id: 'cx-sandbox', label: t('Codex 沙盒设置'), keys: t('Codex 沙盒 沙箱 只读 工作空间写入 完整访问 sandbox read only workspace write full access') },
       { sec: 'ag-codex', id: 'cx-network', label: t('Codex 允许网络访问'), keys: t('Codex 联网 网络 network access') },
       { sec: 'ag-codex', id: 'cx-websearch', label: t('Codex 网页搜索'), keys: t('Codex 搜索 网页 联网 实时 缓存 web search live cached') },
       { sec: 'ag-codex', id: 'cx-verbosity', label: t('Codex 输出详细程度'), keys: t('Codex 详略 啰嗦 简短 verbosity output detail') },
       { sec: 'ag-codex', id: 'cx-summary', label: t('Codex 推理摘要'), keys: t('Codex 思考 推理 摘要 reasoning summary') },
-      { sec: 'ag-codex', id: 'cx-member', label: t('Codex 成员的默认档'), keys: t('Codex 成员 注册用户 审批 沙盒 member defaults') },
+      { sec: 'ag-codex', id: 'cx-member', label: t('Codex 成员默认设置'), keys: t('Codex 成员 注册用户 默认设置 审批 沙盒 member defaults') },
       { sec: 'ag-codex', id: 'cx-ask', label: t('Codex 请求用户输入'), keys: t('Codex 提问 问我 request user input question') },
       { sec: 'ag-codex', id: 'cx-goals', label: t('Codex 目标'), keys: t('Codex 目标 无人值守 续跑 goal') },
       { sec: 'ag-codex', id: 'cx-instructions', label: t('Codex 自定义指令'), keys: t('Codex 指令 提示词 系统提示 AGENTS.md custom instructions') },
       { sec: 'ag-codex', id: 'cx-idle', label: t('Codex 空闲进程回收'), keys: t('Codex 进程 空闲 停止 内存 idle app-server') },
-      { sec: 'ag-codex', id: 'cx-maxruns', label: t('Codex 成员同时运行的轮数'), keys: t('Codex 成员 并发 同时 max runs') },
+      { sec: 'ag-codex', id: 'cx-maxruns', label: t('Codex 单人并发轮次上限'), keys: t('Codex 成员 单人 并发 并发轮次 上限 同时 max runs') },
       { sec: 'ag-codex', id: 'cx-ext', label: t('Codex 技能与连接器'), keys: t('Codex 技能 连接器 MCP 扩展 skills connectors') },
     ] : []),
     { sec: 'ag-codex', id: 'cx-pet', label: t('Codex 吉祥物'), keys: t('Codex 外观 吉祥物 宠物 角色 精灵 pet mascot appearance') },
     { sec: 'ag-codex', id: 'cx-sound', label: t('Codex 完成提示音'), keys: t('Codex 外观 提示音 声音 通知 试听 sound chime notification') },
-    { sec: 'ag-codex', id: 'cx-haptics', label: t('Codex 吐字震动'), keys: t('Codex 外观 震动 触感 手机 haptics vibration') },
+    { sec: 'ag-codex', id: 'cx-haptics', label: t('Codex 输出时触感反馈'), keys: t('Codex 外观 震动 触感 触感反馈 流式输出 手机 haptics vibration') },
     { sec: 'ag-codex', id: 'cx-archived', label: t('Codex 已归档的对话'), keys: t('Codex 归档 恢复 删除 archived chats') },
     // Media Studio（正文是懒加载的 studio 扩展；id 对应它里面的行，搜索跳过去闪一下）。Gemini 设置分区删了，搜 Gemini / Vertex 落到这里
-    { sec: 'studio', id: 'st-import', label: t('一键导入 Vertex'), keys: t('Gemini Vertex Google 云凭据 服务账号 API Key OpenRouter 本机图像模型 导入 import') },
+    { sec: 'studio', id: 'st-import', label: t('从 Vertex 导入'), keys: t('Gemini Vertex Google 云凭据 服务账号 API Key OpenRouter 本机图像模型 导入 import') },
     { sec: 'studio', id: 'st-google', label: t('Google 云凭据'), keys: t('Gemini Vertex Google Cloud 凭据 服务账号 JSON 项目 区域 gcloud ADC credentials') },
     { sec: 'studio', id: 'st-providers', label: t('媒体服务'), keys: t('Media Studio 生图 视频 配音 音乐 自定义 API Key OpenAI fal Replicate ElevenLabs MiniMax 火山方舟 OpenRouter Gemini Vertex provider') },
     { sec: 'studio', id: 'st-def', label: t('默认模型'), keys: t('Media Studio 图像 视频 配音 音乐 模型 Nano Banana Veo Lyria Gemini default model') },
-    { sec: 'studio', id: 'st-autosave', label: t('自动存进工作空间'), keys: t('Media Studio 保存 作品 工作空间 auto save') },
+    { sec: 'studio', id: 'st-autosave', label: t('自动保存到工作空间'), keys: t('Media Studio 保存 作品 工作空间 auto save') },
     { sec: 'studio', id: 'st-savedir', label: t('保存位置'), keys: t('Media Studio 保存 文件夹 目录 save folder') },
     ...(me.kind === 'admin' ? [
       { sec: 'studio', id: 'st-agents', label: t('允许的 agent'), keys: t('Claude dimensio Codex 媒体工具 生图 主动生成 Agent 接入 media tools') },
@@ -361,30 +361,30 @@
     { sec: 'extensions', id: 'ext-connector', label: t('连接器'), keys: t('扩展 mcp connector 服务') },
     { sec: 'extensions', id: 'ext-plugin', label: t('插件'), keys: t('扩展 plugin claude code') },
     { sec: 'shortcuts', id: 'sc-quick-ask', label: t('快速提问'), keys: t('全局 快捷键 热键 呼出 quick ask') },
-    { sec: 'shortcuts', id: 'sc-focus-pending', label: t('跳到在等你回答的那一轮'), keys: t('快捷键 热键 提问 待回答') },
+    { sec: 'shortcuts', id: 'sc-focus-pending', label: t('跳转到待回复的轮次'), keys: t('快捷键 热键 跳转 提问 待回答 待回复') },
     { sec: 'shortcuts', id: 'sc-stop-local-pc', label: t('本机 Agent 急停'), keys: t('快捷键 热键 急停 停止') },
     { sec: 'agentapi', id: 'ak-url', label: t('Agent 入口与项目手册'), keys: t('agent 接口 API 地址 手册 manual 接入') },
     { sec: 'agentapi', id: 'ak-new', label: t('生成密钥'), keys: t('agent 接口 API 密钥 key token 接入') },
     { sec: 'agentapi', id: 'ak-list', label: t('吊销密钥'), keys: t('agent 密钥 key token 吊销 revoke') },
     { sec: 'agentapi', id: 'mc-url', label: t('连接器地址'), keys: t('bridge 连接器 MCP claude.ai 自定义连接器 地址 connector url') },
-    ...(me.kind === 'admin' ? [{ sec: 'agentapi', id: 'mc-confirm', label: t('连接器确认方式'), keys: t('bridge 连接器 批准 确认 免批 完全访问 默认设备 connector approval') }] : []),
+    ...(me.kind === 'admin' ? [{ sec: 'agentapi', id: 'mc-confirm', label: t('连接器确认方式'), keys: t('bridge 连接器 批准 确认 免批 免确认 完全访问 默认设备 connector approval') }] : []),
     { sec: 'agentapi', id: 'mc-grants', label: t('已授权的客户端'), keys: t('bridge 连接器 授权 客户端 吊销 OAuth connector grants revoke') },
       { sec: 'agentapi', id: 'mc-clients', label: t('手动登记的客户端'), keys: t('bridge 连接器 登记 客户端编号 client_id Muse 密钥 client secret') },
     { sec: 'agentapi', id: 'mc-audit', label: t('连接器调用记录'), keys: t('bridge 连接器 调用 记录 日志 审计 connector audit log') },
-    { sec: 'devices', id: 'dv-tier', label: t('Claude 能用这台电脑吗'), keys: t('本机 设备 观察 操作 权限 档位 agent') },
+    { sec: 'devices', id: 'dv-tier', label: t('Claude 访问此电脑'), keys: t('本机 设备 观察 操作 权限 档位 访问 agent') },
     { sec: 'devices', id: 'dv-scope', label: t('可操作的程序'), keys: t('应用 程序 授权 范围 不限制 始终允许 名单') },
-    { sec: 'devices', id: 'dv-pointer', label: t('鼠标操作的默认方式'), keys: t('鼠标 指针 后台 前台 不占用 点击 投递') },
+    { sec: 'devices', id: 'dv-pointer', label: t('默认鼠标操作方式'), keys: t('鼠标 指针 后台 前台 不占用 点击 投递') },
     { sec: 'devices', id: 'dv-esc', label: t('按 Esc 停止'), keys: t('Esc 急停 停止 叫停 键盘') },
     { sec: 'devices', id: 'dv-forward', label: t('端口转发'), keys: t('端口 转发 dev server 预览 本机模型') },
     { sec: 'devices', id: 'dv-web-bridge', label: t('浏览器扩展 Web Bridge'), keys: t('浏览器 扩展 插件 Edge Chrome 安装') },
-    { sec: 'home', id: 'home-layout', label: t('主页上的入口'), keys: t('主页 Dock 图标 应用 排序 隐藏 更多 home') },
+    { sec: 'home', id: 'home-layout', label: t('主页入口'), keys: t('主页 Dock 图标 应用 排序 隐藏 更多 home') },
     { sec: 'page-grants', id: 'page-grants', label: t('页面权限'), keys: t('插件 页面 授权 权限 撤销 文件 对话 grants permissions') },
     { sec: 'appearance', id: 'wallpaper', label: t('壁纸'), keys: t('背景 空间 景深 上传 相册') },
     { sec: 'appearance', id: 'flux', label: t('流体壁纸参数'), keys: t('flux 点阵 颜色 海浪') },
     { sec: 'appearance', id: 'wp-light', label: t('明亮壁纸'), keys: t('风景 白天 上传') },
     { sec: 'appearance', id: 'wp-dark', label: t('深色壁纸'), keys: t('flux 夜间 上传') },
     { sec: 'appearance', id: 'spatial', label: t('空间壁纸'), keys: t('景深 视差 3d') },
-    { sec: 'appearance', id: 'wp-clock', label: t('跟着时间变化'), keys: t('明暗 自动 时间 昼夜 白天 夜里') },
+    { sec: 'appearance', id: 'wp-clock', label: t('随时间变化'), keys: t('明暗 自动 时间 昼夜 白天 夜里') },
     { sec: 'appearance', id: 'wp-tune', label: t('壁纸参数'), keys: t('月尘 颗粒 扩散 旋涡 光束 雾 丁达尔 调节') },
     { sec: 'connect', id: 'addr', label: t('服务器地址'), keys: t('连接 电脑 域名') },
     { sec: 'connect', id: 'pairconnect', label: t('手机扫码连接'), keys: t('二维码 配对码 手机 扫码 连接 App') },
@@ -395,12 +395,12 @@
     { sec: 'connect', id: 'auto-update', label: t('自动检查更新'), keys: t('自动 更新') },
     { sec: 'connect', id: 'public', label: t('公网地址'), keys: t('外网 域名 example') },
     { sec: 'connect', id: 'srvadmin', label: t('服务端控制台'), keys: t('admin 管理') },
-    { sec: 'connect', id: 'srvproc', label: t('bridge 服务进程'), keys: t('启动 停止 重启 服务 进程 掉线 隧道') },
+    { sec: 'connect', id: 'srvproc', label: t('Bridge 服务进程'), keys: t('启动 停止 重启 服务 进程 掉线 隧道') },
     { sec: 'connect', id: 'quitconfirm', label: t('退出前确认'), keys: t('退出 关闭 停止 本机服务端 quit') },
     { sec: 'connect', id: 'keeponline', label: t('插电时保持在线'), keys: t('睡眠 休眠 唤醒 电源 常驻 在线 本机服务端 sleep awake') },
     { sec: 'connect', id: 'srvaccess', label: t('本机服务端访问信息'), keys: t('访问令牌 token 局域网 地址 公网 重新配置 端口') },
     { sec: 'help', id: 'feedback', label: t('提交反馈'), keys: t('问题 建议 截图') },
-    { sec: 'help', id: 'fbup', label: t('把用户反馈同时发给 {to}', { to: D.fb.fbDest.to }), keys: t('反馈 推送 开发者 汇总 关闭') },
+    { sec: 'help', id: 'fbup', label: t('同时向 {to} 发送用户反馈', { to: D.fb.fbDest.to }), keys: t('反馈 推送 开发者 汇总 关闭') },
   ].filter((e) => !e.sec.startsWith('ag-') || D.ag.agentRows.some((a) => 'ag-' + a.id === e.sec))
    .filter((e) => e.sec !== 'studio' || D.ag.studioOn)
    .filter((e) => e.sec !== 'model-hub' || D.ag.mhOn)
@@ -542,7 +542,7 @@
 
 <div class="sd" class:closing class:light={!dark} style:--sd-band="{bandPad}px">
   <aside class="side">
-    <button class="back" onclick={() => back(true)} title={single ? t('关闭 (Esc)') : t('返回主页 (Esc)')}>
+    <button class="back" onclick={() => back(true)} title={single ? t('关闭（Esc）') : t('返回主页（Esc）')}>
       <svg viewBox="0 0 10 16" width="7" height="12"><path d="M8.5 1 2 8l6.5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       {single ? t('返回') : t('主页')}
     </button>
@@ -566,7 +566,7 @@
         {@render ava()}
         <span class="atxt">
           <b>{me.kind === 'none' ? t('未登录') : shownName()}</b>
-          <i>{me.kind === 'none' ? t('登录 bridge 账户') : D.acc.roleLabel}</i>
+          <i>{me.kind === 'none' ? t('登录 Bridge 账户') : D.acc.roleLabel}</i>
         </span>
       </button>
       <nav class="nav">
@@ -574,7 +574,7 @@
           <div class="ngrp">
             {#each grp as n (n.key)}
               <button class="nit" class:on={sec === n.key} class:off={n.off} onclick={() => navigate(n.key)}>
-                {@render nico(n)}<span class="nl">{n.label}</span>{#if n.dot}<span class="ndot" aria-label={t('有没看过的更新')} out:badgeOut></span>{/if}{#if n.badge}<span class="nbadge" title={t('{n} 个插件有更新', { n: n.badge })}>{n.badge}</span>{/if}
+                {@render nico(n)}<span class="nl">{n.label}</span>{#if n.dot}<span class="ndot" aria-label={t('有未读的更新')} out:badgeOut></span>{/if}{#if n.badge}<span class="nbadge" title={t('{n} 个插件有更新', { n: n.badge })}>{n.badge}</span>{/if}
               </button>
             {/each}
           </div>
@@ -602,7 +602,7 @@
       {@const pp = plgOf(sec)}
       {#key pp.id}<div class="plg-host"><PluginFrame id={pp.id} page={pp.page} mode="panel" onBack={goBack} /></div>{/key}
     {:else if sec.startsWith('plg-')}
-      <p class="note">{pluginPanels.loaded ? t('这个插件面板不在了（插件被关掉或卸载了）') : t('载入中…')}</p>
+      <p class="note">{pluginPanels.loaded ? t('此插件面板不可用：插件已停用或卸载。') : t('正在加载…')}</p>
     {:else if sec === 'account'}
       <AccountSection />
 
@@ -628,7 +628,7 @@
         {@const StudioBody = m.default}
         <StudioBody shell="desk" {dark} {fl} agentIds={D.ag.studioIds.length ? D.ag.studioIds : null} onModal={(v) => (D.ag.stModal = v)} />
       {:catch}
-        <p class="note">{t('Media Studio 的设置没加载出来：这台服务器可能没装 Media Studio 扩展。')}</p>
+        <p class="note">{t('无法加载 Media Studio 设置。此服务器可能未安装 Media Studio 扩展。')}</p>
       {/await}
 
     {:else if sec === 'model-hub'}
@@ -645,7 +645,7 @@
         {#await import('../../components/modelhub/HubHome.svelte') then m}
           <m.default shell="desk" />
         {:catch}
-          <p class="note">{t('模型中心没加载出来：关掉设置再打开试试。')}</p>
+          <p class="note">{t('无法加载模型中心。请关闭设置后重新打开。')}</p>
         {/await}
       </div>
 
@@ -655,7 +655,7 @@
            内容列比标准的 600 宽（.subw ≤ 920）：性价比图和四档落点要并排摆得开 -->
       <div class="subw">
         <div class="subhd">
-          <button class="sub-back" onclick={subUp} title={t('返回 (Esc)')}>
+          <button class="sub-back" onclick={subUp} title={t('返回（Esc）')}>
             <svg viewBox="0 0 10 16" width="7" height="12" aria-hidden="true"><path d="M8.5 1 2 8l6.5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>{SEC_NAME}</span>
           </button>
@@ -665,7 +665,7 @@
           {#await Promise.all([import('../../components/claude/dispatch/DispatchPolicy.svelte'), import('../../lib/dispatchPolicy.svelte.js')]) then [m, st]}
             <m.default shell="desk" store={D.dsp.dmSubOn ? st.dimDispatch : st.claudeDispatch} onModal={(v) => { D.dsp.dpModal = !!v; }} />
           {:catch}
-            <p class="note">{t('调用策略没加载出来：关掉设置再打开试试。')}</p>
+            <p class="note">{t('无法加载调用策略，请关闭设置后重新打开。')}</p>
           {/await}
         {/key}
       </div>
@@ -701,7 +701,7 @@
       <!-- 更新日志：「连接与更新」里就地展开的子页（clSub='changelog'），返回头回到连接与更新 -->
       <div class="subw">
         <div class="subhd">
-          <button class="sub-back" onclick={subUp} title={t('返回 (Esc)')}>
+          <button class="sub-back" onclick={subUp} title={t('返回（Esc）')}>
             <svg viewBox="0 0 10 16" width="7" height="12" aria-hidden="true"><path d="M8.5 1 2 8l6.5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>{SEC_NAME}</span>
           </button>
@@ -727,10 +727,10 @@
         {#if D.ag.acctForm}
           <form onsubmit={D.ag.saveAcctForm}>
             <h3>{D.ag.acctForm.isNew ? t('添加 Claude 账号') : t('编辑账号')}</h3>
-            <p>{t('在目标账号登录状态下运行 claude setup-token，把返回的长期 token 粘进来。')}</p>
-            <DField bind:value={D.ag.acctForm.label} placeholder={t('如：主号 / 备用号')} width="100%" />
+            <p>{t('在目标账号已登录的状态下运行 claude setup-token，然后粘贴返回的长期 token。')}</p>
+            <DField bind:value={D.ag.acctForm.label} placeholder={t('例如：主账号')} width="100%" />
             <DField bind:value={D.ag.acctForm.token} type="password" width="100%"
-              placeholder={D.ag.acctForm.isNew ? 'sk-ant-oat…' : (D.ag.acctForm.hasToken ? t('留空＝不改，当前 …{tail}', { tail: D.ag.acctForm.tokenTail || '' }) : t('留空＝用本机登录态'))} />
+              placeholder={D.ag.acctForm.isNew ? 'sk-ant-oat…' : (D.ag.acctForm.hasToken ? t('留空则保持不变（当前 …{tail}）', { tail: D.ag.acctForm.tokenTail || '' }) : t('留空则使用本机登录凭证'))} />
             <div class="plan-pick">
               <span>{t('套餐')}</span>
               <DSegmented options={PLAN_CHOICES()} bind:value={D.ag.acctForm.plan} />
@@ -743,35 +743,34 @@
           </form>
         {:else if D.ag.acctResets}
           <h3>{t('重置卡 · {name}', { name: accLabel(D.ag.acctResets.label) })}</h3>
-          <p>{t('Anthropic 偶尔发给订阅号的限额重置：用掉一张，对应限额的用量立即清零。')}</p>
           <ClaudeResets account={D.ag.acctResets} skin="dsk" />
           <div class="dacts">
             <DButton variant="ghost" onclick={() => { D.ag.acctResets = null; }}>{t('关闭')}</DButton>
           </div>
         {:else if D.ag.acctDel}
-          <h3>{t('删除账号 {name}？', { name: accLabel(D.ag.acctDel.label) })}</h3>
-          <p>{t('只从切换列表移除；若删的是当前账号，会自动切到另一个。')}</p>
+          <h3>{t('删除账号「{name}」？', { name: accLabel(D.ag.acctDel.label) })}</h3>
+          <p>{t('仅从切换列表中移除；如删除的是当前账号，将自动切换到其他账号。')}</p>
           <div class="dacts">
             <DButton variant="ghost" onclick={() => { D.ag.acctDel = null; }}>{t('取消')}</DButton>
             <DButton variant="danger" onclick={D.ag.confirmAcctDel}>{t('删除')}</DButton>
           </div>
         {:else if D.ag.agLast}
-          <h3>{t('关闭 {name}？', { name: tr(D.ag.agLast.label) })}</h3>
-          <p>{t('这是最后一个开着的 agent，关掉后所有客户端都没有可用的分页。确定吗？')}</p>
+          <h3>{t('停用 {name}？', { name: tr(D.ag.agLast.label) })}</h3>
+          <p>{t('这是最后一个已启用的 agent。关闭后，所有客户端都将没有可用的分页。')}</p>
           <div class="dacts">
             <DButton variant="ghost" onclick={() => { D.ag.agLast = null; }}>{t('取消')}</DButton>
             <DButton variant="danger" onclick={async () => { const x = D.ag.agLast; D.ag.agLast = null; await setAgentOn(x, false); }}>{tc('开关', '关闭')}</DButton>
           </div>
         {:else if D.clp.bypassAsk}
           <h3>{t('允许绕过权限模式？')}</h3>
-          <p>{t('跳过所有权限检查，让 Claude 不间断地干活，适合修 lint、生成样板代码这类事。让 Claude 随意执行命令有风险，可能造成数据丢失、系统损坏或数据外泄（例如提示注入攻击）。')}</p>
+          <p>{t('跳过所有权限检查，使 Claude 不间断地工作，适用于修复 lint 错误、生成样板代码等任务。允许 Claude 执行任意命令存在风险，可能导致数据丢失、系统损坏或数据泄露（例如提示注入攻击）。')}</p>
           <div class="dacts">
             <DButton variant="ghost" onclick={() => { D.clp.bypassAsk = false; }}>{t('取消')}</DButton>
             <DButton variant="danger" onclick={D.clp.confirmBypass}>{t('允许')}</DButton>
           </div>
         {:else if D.acc.logoutAsk}
           <h3>{t('退出登录？')}</h3>
-          <p>{t('只退出这台设备，其它设备上的登录不受影响。')}</p>
+          <p>{t('仅退出此设备，其他设备的登录不受影响。')}</p>
           <div class="dacts">
             <DButton variant="ghost" onclick={() => { D.acc.logoutAsk = false; }}>{t('取消')}</DButton>
             <DButton variant="danger" onclick={D.acc.doLogout}>{t('退出登录')}</DButton>

@@ -89,10 +89,10 @@
     return () => { ctl.stop(); if (pairCtl === ctl) pairCtl = null; pair = { status: 'idle', svg: '', error: '' }; };
   });
   const pairMsg = $derived(pair.status === 'rejected' ? t('已在手机上取消')
-    : pair.status === 'error' ? (tr(pair.error) || t('出错了'))
+    : pair.status === 'error' ? (tr(pair.error) || t('发生错误'))
     : pair.status === 'expired' ? t('二维码已过期') : '');
 
-  const TITLE = { login: t('欢迎回来'), register: t('注册新账号'), token: t('用访问令牌登录'), qr: t('扫码登录') };
+  const TITLE = { login: t('欢迎回来'), register: t('注册新账号'), token: t('使用访问令牌登录'), qr: t('扫码登录') };
   const SCAN = '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 7V5.2A2.2 2.2 0 0 1 5.2 3H7M13 3h1.8A2.2 2.2 0 0 1 17 5.2V7M17 13v1.8a2.2 2.2 0 0 1-2.2 2.2H13M7 17H5.2A2.2 2.2 0 0 1 3 14.8V13M4 10h12"/></svg>';
   const focusFirst = (el) => { setTimeout(() => { try { if (!matchMedia('(pointer: coarse)').matches) el.focus(); } catch {} }, 60); };
 </script>
@@ -102,13 +102,13 @@
   <div class="lg-wrap">
     <div class="lg" role="dialog" aria-modal="true" aria-label={TITLE[mode]} transition:scale={{ duration: 180, start: .97, opacity: 0 }}>
       {#if claudeRoot}<div class="lg-logo"><ClaudeLogo anim="static" size={30} /></div>{/if}
-      <h2 class="lg-t">{TITLE[mode]}</h2>
-      <p class="lg-s">
-        {#if mode === 'qr'}{t('打开手机上的 The Bridge，在账户卡或账户菜单里点「扫一扫」')}
-        {:else if mode === 'token'}{me.tokenHashed ? t('粘贴安装时显示的访问令牌（服务器上只存它的哈希），以管理员身份登录') : t('粘贴服务器数据目录 config.json 里的 token，以管理员身份登录')}
-        {:else if mode === 'register'}{t('需要邀请码；注册后直接登录')} {t('服主默认只看得到你的会话标题、时间和用量；看内容要你在设置里允许。')}
-        {:else}{t('登录 The Bridge，继续你的对话')}{/if}
-      </p>
+      <h2 class="lg-t" class:solo={mode === 'login'}>{TITLE[mode]}</h2>
+      {#if mode !== 'login'}<p class="lg-s">
+        {#if mode === 'qr'}{t('在手机上打开 The Bridge，然后在账户卡片或账户菜单中点击「扫码登录网页版」。')}
+        {:else if mode === 'token'}{me.tokenHashed ? t('粘贴安装时显示的访问令牌，以管理员身份登录。') : t('粘贴服务器数据目录下 config.json 中的 token，以管理员身份登录。')}
+        {:else if mode === 'register'}{t('管理员默认仅可查看你的会话标题、时间和用量。查看会话内容需要你在设置中授权。')}
+        {/if}
+      </p>{/if}
 
       {#if err}<div class="lg-err" role="alert">{err}</div>{/if}
 
@@ -118,20 +118,20 @@
           {#if pair.status === 'scanned'}
             <div class="qr-ov" in:fade={{ duration: 160 }}><span class="qi ok">&#xe03b;</span><b>{t('已扫描')}</b><small>{t('请在手机上确认')}</small></div>
           {:else if pair.status === 'approved'}
-            <div class="qr-ov"><span class="spin"></span><b>{t('登录中…')}</b></div>
+            <div class="qr-ov"><span class="spin"></span><b>{t('正在登录…')}</b></div>
           {:else if pair.status === 'loading' || pair.status === 'idle'}
             <div class="qr-ov"><span class="spin"></span></div>
           {:else if pair.status !== 'pending'}
             <button class="qr-ov tap" onclick={() => pairCtl?.refresh()}><span class="qi">&#xe0ce;</span><b>{pairMsg}</b><small>{t('点击刷新')}</small></button>
           {/if}
         </div>
-        <button class="lg-link" onclick={() => setMode('login')}>{t('用账号密码登录')}</button>
+        <button class="lg-link" onclick={() => setMode('login')}>{t('使用账号密码登录')}</button>
       {:else}
         <form class="lg-f" onsubmit={submit}>
           {#if mode === 'token'}
             <input class="lf" type="password" placeholder={t('访问令牌')} bind:value={tok} autocomplete="off" use:focusFirst />
           {:else}
-            <input class="lf" placeholder={mode === 'register' ? t('账号（2–32 位字母 / 数字 / _ / -）') : tc('settings', '账号')} bind:value={username} autocomplete="username" autocapitalize="off" spellcheck="false" use:focusFirst />
+            <input class="lf" placeholder={mode === 'register' ? t('账号（2–32 位字母、数字、_ 或 -）') : tc('settings', '账号')} bind:value={username} autocomplete="username" autocapitalize="off" spellcheck="false" use:focusFirst />
             <input class="lf" type="password" placeholder={mode === 'register' ? t('密码（至少 8 位）') : t('密码')} bind:value={password} autocomplete={mode === 'register' ? 'new-password' : 'current-password'} />
             {#if mode === 'register'}
               <input class="lf" type="password" placeholder={t('确认密码')} bind:value={password2} autocomplete="new-password" />
@@ -149,7 +149,7 @@
             {/if}
           </div>
           {#each extAuth.list as p (p.key)}
-            <div class="lg-alt"><button class="lg-alt-b ext" onclick={() => startExtLogin(p.key)}>{#if p.icon}<img class="ext-ic" src={p.icon} alt="" />{/if}<span class="ext-lab">{t('用 {name} 登录', { name: p.label })}</span></button></div>
+            <div class="lg-alt"><button class="lg-alt-b ext" onclick={() => startExtLogin(p.key)}>{#if p.icon}<img class="ext-ic" src={p.icon} alt="" />{/if}<span class="ext-lab">{t('使用 {name} 登录', { name: p.label })}</span></button></div>
           {/each}
           <div class="lg-links">
             <!-- 服务器没开注册（主机形态 / 管理员关了）：不给一个点了必然 403 的入口 -->
@@ -157,7 +157,7 @@
               <button class="lg-link" onclick={() => setMode('register')}>{t('注册新账号')}</button>
               <span class="lg-dot">·</span>
             {/if}
-            <button class="lg-link" onclick={() => setMode('token')}>{t('用访问令牌登录')}</button>
+            <button class="lg-link" onclick={() => setMode('token')}>{t('使用访问令牌登录')}</button>
           </div>
         {:else}
           {#if mode === 'token' && isPhone}
@@ -179,6 +179,7 @@
     display: flex; flex-direction: column; align-items: stretch; font-family: var(--sans); color: var(--text); }
   .lg-logo { display: flex; justify-content: center; margin-bottom: 14px; }
   .lg-t { margin: 0; text-align: center; font-family: var(--serif-stack); font-weight: 400; font-size: 28px; line-height: 34px; color: var(--text); }
+  .lg-t.solo { margin-bottom: 22px; }
   .lg-s { margin: 8px 0 22px; text-align: center; font-size: 14px; line-height: 20px; color: var(--st-muted); }
   .lg-err { margin: -6px 0 14px; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 18px;
     color: var(--crit); background: color-mix(in srgb, var(--crit) 12%, transparent); }

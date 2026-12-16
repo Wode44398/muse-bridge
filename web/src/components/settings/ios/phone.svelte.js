@@ -1,4 +1,4 @@
-// 这台手机的原生能力（iOS 外壳）：手机操控、无障碍 / 输入法 / 后台运行授权、悬浮外壳、挖孔诊断——都靠离线 apk 壳的 window.AndroidStore。
+// 这台手机的原生能力（iOS 外壳）：手机操控、无障碍 / 输入法 / 后台运行授权、悬浮外壳、叫停与按应用授权——都靠离线 apk 壳的 window.AndroidStore。
 import { nativeInfo } from '../../../lib/appUpdate.js';
 
 export function createPhone(S) {
@@ -35,14 +35,6 @@ export function createPhone(S) {
     try { if (floatShellOn) window.AndroidStore.stopFloatingShell(); else window.AndroidStore.startFloatingShell(); } catch {}
     floatShellOn = !floatShellOn;
   }
-  let cutoutDbgOn = $state(false);
-  try { cutoutDbgOn = localStorage.getItem('cutoutDebug') === '1'; } catch {}
-  function toggleCutoutDbg() {
-    cutoutDbgOn = !cutoutDbgOn;
-    try { localStorage.setItem('cutoutDebug', cutoutDbgOn ? '1' : '0'); } catch {}
-    try { window.dispatchEvent(new Event('cutout-debug')); } catch {}
-  }
-  function startCutoutCal() { try { window.dispatchEvent(new Event('cutout-calibrate')); } catch {} }
   // 音量键叫停与按应用授权：旧 apk 没有 getPhonePolicy，policy 留 null，页面整组不画。
   // 每次改完都从原生重读，界面只反映原生实际存下的值。
   const hasPolicy = typeof window !== 'undefined' && !!window.AndroidStore?.getPhonePolicy;
@@ -79,7 +71,7 @@ export function createPhone(S) {
   return {
     hasPhoneCtrl, get phoneCtrlOn() { return phoneCtrlOn; }, togglePhoneCtrl, get accOn() { return accOn; }, grantAccessibility,
     get imeEnabled() { return imeEnabled; }, onImeRow, hasBatteryApi, get batteryOk() { return batteryOk; }, grantBattery, openAppDetails,
-    hasFloatShell, get floatShellOn() { return floatShellOn; }, toggleFloatShell, get cutoutDbgOn() { return cutoutDbgOn; }, toggleCutoutDbg, startCutoutCal,
+    hasFloatShell, get floatShellOn() { return floatShellOn; }, toggleFloatShell,
     get policy() { return policy; }, setEstopKey, setAppScope, removeAllowedApp,
   };
 }

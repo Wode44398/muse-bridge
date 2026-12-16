@@ -89,8 +89,8 @@ test('错误映射：401 → 含「API Key」的人话；402 余额；429 限流
     [401, { detail: { type: 'authentication_error', code: 'invalid_api_key', message: 'Invalid API key' } }, /API Key 无效/],
     [402, { detail: { type: 'payment_required', code: 'insufficient_credits', message: 'Not enough credits' } }, /余额不足/],
     [422, { detail: [{ loc: ['body', 'text'], msg: 'text too long for this model', type: 'value_error' }] }, /text too long/],
-    [429, { detail: { type: 'rate_limit_error', code: 'too_many_concurrent_requests', message: 'slow down' } }, /被限流/],
-    [503, { detail: { type: 'service_unavailable', message: 'down' } }, /服务方出错/],
+    [429, { detail: { type: 'rate_limit_error', code: 'too_many_concurrent_requests', message: 'slow down' } }, /限流/],
+    [503, { detail: { type: 'service_unavailable', message: 'down' } }, /服务方异常/],
   ];
   for (const [status, body, re] of cases) {
     const m = mockFetch(() => jsonRes(status, body));
@@ -159,9 +159,9 @@ test('没填 Key：run / test / voices 直接报人话，listModels 给空，都
   const m = mockFetch(() => jsonRes(200, {}));
   const nokey = ctx({ secret: { key: '' } });
   try {
-    await assert.rejects(A.run(req('speech', 'eleven_v4', CARDS.eleven_v4, paramsOf(CARDS.eleven_v4, {})), provider(), nokey), /还没填 API Key/);
-    await assert.rejects(A.test(provider(), nokey), /还没填 API Key/);
-    await assert.rejects(A.voices(provider(), nokey), /还没填 API Key/);
+    await assert.rejects(A.run(req('speech', 'eleven_v4', CARDS.eleven_v4, paramsOf(CARDS.eleven_v4, {})), provider(), nokey), /尚未(?:配置|填写) API Key/);
+    await assert.rejects(A.test(provider(), nokey), /尚未(?:配置|填写) API Key/);
+    await assert.rejects(A.voices(provider(), nokey), /尚未(?:配置|填写) API Key/);
     assert.deepEqual(await A.listModels(provider(), nokey), []);
     assert.equal(m.calls.length, 0);
   } finally { m.restore(); }

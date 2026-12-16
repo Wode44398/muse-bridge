@@ -103,7 +103,6 @@
             <div class="fd-pk-nm">{curName}</div>
             <div class="fd-pk-kind">{P.listBusy && !P.rows.length ? t('正在读取…') : t('{n} 项', { n: P.rows.length })}</div>
             {#if P.absOk && P.inBrowse}<dl class="fd-pk-kv"><div><dt>{t('位置')}</dt><dd class="path">{P.curAbs}</dd></div></dl>{/if}
-            <div class="fd-pk-empty">{t('选中一个文件即可在这里预览')}</div>
           {/if}
         </div>
       {/key}

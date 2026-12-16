@@ -22,7 +22,7 @@
 
 <button
   class="pill"
-  title={pane.chat.preview ? t("在工作区浏览器里打开 {url}", { url: pane.chat.preview.url }) : t("打开工作区浏览器")}
+  title={pane.chat.preview ? t("在工作区浏览器中打开 {url}", { url: pane.chat.preview.url }) : t("打开工作区浏览器")}
   use:press={{ scale: 0.96 }}
   onclick={open}
   in:pop|global={{ from: 0.9 }}

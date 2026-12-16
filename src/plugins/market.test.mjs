@@ -88,7 +88,7 @@ test('签名不对的索引不采用', async () => {
   publish(1, entries(), { key: other.privateKey });
   const r = await market.marketOverview(kernel, { refresh: true });
   assert.equal(r.plugins.length, 0);
-  assert.match(r.market.error, /签名对不上/);
+  assert.match(r.market.error, /签名不匹配/);
   publish(1, entries(), { keyId: 'nope' });
   await assert.rejects(market.getIndex({ refresh: true }), /不认识/);
 });

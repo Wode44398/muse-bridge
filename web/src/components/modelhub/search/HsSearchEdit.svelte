@@ -56,7 +56,7 @@
   const showUrlField = $derived(!!src && (src.kind === 'searxng' || src.kind === 'custom' || credMode === 'own'));
   const credOpts = $derived([
     { value: 'hub', label: t('复用模型中心 Key') },
-    { value: 'own', label: t('单独配置专用 Key') },
+    { value: 'own', label: t('使用专用 Key') },
   ]);
   const langOpts = $derived([
     { value: 'all', label: t('中英通用') },
@@ -108,7 +108,7 @@
       showToast(t('已保存'));
       onClose?.();
     } catch (e) {
-      err = e?.message || t('没保存上');
+      err = e?.message || t('保存失败');
     } finally {
       saving = false;
     }
@@ -132,7 +132,7 @@
       await reorderSearchSources(allIds);
       showToast(t('顺序已更新'));
     } catch (e) {
-      uiAlert(e?.message || t('排序没保存上'), { type: 'error' });
+      uiAlert(e?.message || t('排序保存失败'), { type: 'error' });
     }
   }
 
@@ -152,7 +152,7 @@
   async function removeSource() {
     if (!src) return;
     const ok = await uiConfirm(t('移除搜索源「{name}」？', { name: src.name }), {
-      detail: t('仅从搜索资源中移除，不会影响模型中心原有的对话服务与 Key。'),
+      detail: t('仅从搜索资源中移除，模型中心的对话服务与 Key 不受影响。'),
       okLabel: t('移除'),
       danger: true,
     });
@@ -174,22 +174,22 @@
 </script>
 
 {#if !src}
-  <div class="se-empty">{t('这个搜索源已不存在')}</div>
+  <div class="se-empty">{t('此搜索源已不存在')}</div>
 {:else}
   <div class="se-body" class:narrow>
     {#if src.health === 'hub_off' && credMode === 'hub'}
       <div class="se-warn">
-        <span class="se-warn-tx">{t('关联的模型中心服务已停用，此搜索源当前不会参与路由。')}</span>
+        <span class="se-warn-tx">{t('关联的模型中心服务已停用，此搜索源暂不参与路由。')}</span>
         <button type="button" class="se-link" onclick={jumpToHubService}>{t('前往启用')}</button>
       </div>
     {:else if src.health === 'tp_key' && credMode === 'hub'}
       <div class="se-warn">
-        <span class="se-warn-tx">{t('小米 Token Plan (tp-) Key 无法使用联网搜索插件，可一键切换为单独按量 Key（对话仍走 Token Plan）。')}</span>
-        <button type="button" class="se-link" onclick={() => { credMode = 'own'; if (!keys.length) addKeyRow(); }}>{t('切为专用 Key')}</button>
+        <span class="se-warn-tx">{t('小米 Token Plan（tp-）Key 无法使用联网搜索插件，可改用按量计费的专用 Key，对话仍使用 Token Plan。')}</span>
+        <button type="button" class="se-link" onclick={() => { credMode = 'own'; if (!keys.length) addKeyRow(); }}>{t('改用专用 Key')}</button>
       </div>
     {:else if src.health === 'hub_missing' && credMode === 'hub'}
       <div class="se-warn">
-        <span class="se-warn-tx">{t('关联的模型中心服务已被删除，可切换为单独配置专用 Key，或移除此搜索源。')}</span>
+        <span class="se-warn-tx">{t('关联的模型中心服务已删除，请改用专用 Key 或移除此搜索源。')}</span>
       </div>
     {/if}
 
@@ -232,7 +232,7 @@
         {:else if credMode === 'none' && src.kind === 'ddg'}
           <div class="se-row">
             <span class="se-lbl">{t('鉴权方式')}</span>
-            <span class="se-meta">{t('免 Key（匿名 HTML 检索）')}</span>
+            <span class="se-meta">{t('无需 Key（匿名 HTML 检索）')}</span>
           </div>
         {:else}
           <div class="se-row se-col">
@@ -244,7 +244,7 @@
               <div class="se-krow">
                 <input class="se-in mono se-kin" type="password" autocomplete="off" spellcheck="false"
                   bind:value={item.keyInput}
-                  placeholder={item.hasKey ? t('已配置（尾号 {tail}，留空保持不变）', { tail: item.keyTail }) : t('粘贴 API Key')} />
+                  placeholder={item.hasKey ? t('已配置（尾号 {tail}），留空则保持不变', { tail: item.keyTail }) : t('粘贴 API Key')} />
                 {#if keys.length > 1}
                   <button type="button" class="se-delk" aria-label={t('删除此 Key')} onclick={() => removeKeyRow(idx)}>✕</button>
                 {/if}
@@ -274,13 +274,12 @@
 
         <div class="se-row">
           <div class="se-col-tx">
-            <span class="se-lbl">{t('走 bridge 出站代理')}</span>
-            <span class="se-hint">{t('海外引擎建议开启；国内直连引擎关闭以降低延迟')}</span>
+            <span class="se-lbl">{t('使用 Bridge 出站代理')}</span>
           </div>
           {#if narrow}
-            <Toggle checked={useProxy} label={t('走 bridge 出站代理')} onchange={() => (useProxy = !useProxy)} />
+            <Toggle checked={useProxy} label={t('使用 Bridge 出站代理')} onchange={() => (useProxy = !useProxy)} />
           {:else}
-            <SToggle checked={useProxy} label={t('走 bridge 出站代理')} onchange={(v) => (useProxy = v)} />
+            <SToggle checked={useProxy} label={t('使用 Bridge 出站代理')} onchange={(v) => (useProxy = v)} />
           {/if}
         </div>
       </div>
@@ -334,17 +333,16 @@
       <div class="se-card">
         <div class="se-row">
           <div class="se-col-tx">
-            <span class="se-lbl">{t('实测连通与延迟')}</span>
-            <span class="se-hint">{t('使用当前已保存配置发送一次轻量化探针查询')}</span>
+            <span class="se-lbl">{t('测试连接与延迟')}</span>
           </div>
           <button type="button" class="se-probe" disabled={probing} onclick={runProbe}>
-            {probing ? t('测试中…') : t('立即测试')}
+            {probing ? t('正在测试…') : t('立即测试')}
           </button>
         </div>
         {#if probeRes}
           <div class="se-pres" class:ok={probeRes.ok} class:fail={!probeRes.ok}>
             {#if probeRes.ok}
-              <div class="se-pres-hd">{t('连通正常 · {ms} ms · 返回 {n} 条样本', { ms: probeRes.ms, n: probeRes.hitsCount || 0 })}</div>
+              <div class="se-pres-hd">{t('已连接 · {ms} ms · {n} 条结果', { ms: probeRes.ms, n: probeRes.hitsCount || 0 })}</div>
               {#if probeRes.sample?.length}
                 <ul class="se-pres-ul">
                   {#each probeRes.sample as hit (hit.url)}
@@ -397,7 +395,6 @@
   .se-col-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .se-lbl { font-size: 14px; font-weight: 500; color: var(--text, var(--i-label)); }
   .narrow .se-lbl { font-size: 15.5px; }
-  .se-hint { font-size: 12px; color: var(--st-muted, var(--i-label2)); line-height: 1.4; }
   .se-fl { font-size: 12.5px; font-weight: 500; color: var(--st-text2, var(--i-label2)); }
   .se-meta { font-size: 13.5px; color: var(--st-text2, var(--i-label2)); }
   .se-rank { margin-left: 6px; font-size: 12px; color: var(--st-muted, var(--i-label2)); font-variant-numeric: tabular-nums; }

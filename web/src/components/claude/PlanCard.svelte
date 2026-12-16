@@ -54,7 +54,7 @@
   const showManual = $derived(trust !== 'default');
   const moreOpts = $derived([
     ...(seg.accept || []).map((m) => ({ key: 'a:' + m, label: ACCEPT_LABEL[m] ? ACCEPT_LABEL[m]() : m, run: () => accept(m) })),
-    ...(seg.canClear ? [{ key: 'clear', label: t('清空上下文后执行（{mode}）', { mode: modeLabel(trust) }), hint: t('新开一个会话，只带着这份计划去做'), run: () => clearRun() }] : []),
+    ...(seg.canClear ? [{ key: 'clear', label: t('清空上下文后执行（{mode}）', { mode: modeLabel(trust) }), run: () => clearRun() }] : []),
   ]);
   const hasMenu = $derived(moreOpts.length > 1 || seg.canClear);
 
@@ -159,7 +159,7 @@
       case 'clear': return t('已批准，在新会话中执行');
       case 'revise': return t('已退回修改');
       case 'reject': return tc('plan', '已拒绝');
-      case 'cancelled': return t('没有批完（这一轮已停止）');
+      case 'cancelled': return t('未完成审批，本轮已停止');
     }
     return '';
   });
@@ -171,7 +171,7 @@
 <div class="pc" class:done={!pending} bind:this={cardEl} role="group" aria-label={t('计划审批')} onmouseup={onSelect} ontouchend={() => setTimeout(onSelect, 30)}>
   <div class="pc-head">
     <span class="pc-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h6.5L13 5v8.5H4z"/><path d="M10.5 2.5V5H13"/><path d="M6 8h5M6 10.5h3.5"/></svg></span>
-    <span class="pc-title">{t('Claude 提出了一个计划')}</span>
+    <span class="pc-title">{t('Claude 已提出计划')}</span>
     {#if seg.planFile}<span class="pc-file" title={seg.planFile}>{seg.planFile}</span>{/if}
     <button type="button" class="pc-tog" aria-expanded={open} aria-label={open ? t('收起计划') : t('展开计划')} onclick={() => { armToggle(); userToggled = true; open = !open; }}>
       <span class="gi caret" class:open aria-hidden="true">{glyph('CaretRight')}</span>
@@ -184,9 +184,8 @@
       {#if html}
         <div class="pc-body sel-text" bind:this={bodyEl}>{@html html}</div>
       {:else}
-        <div class="pc-empty">{t('这次没有附上计划正文')}</div>
+        <div class="pc-empty">{t('未附带计划正文')}</div>
       {/if}
-      {#if pending && !touchUI && !comments.length && !noting}<div class="pc-tip">{t('选中计划里的文字，可以给 Claude 留批注')}</div>{/if}
     </div>
   {/if}
 
@@ -198,7 +197,7 @@
   {#if noting}
     <div class="pc-note-edit" style:top={noting.y + 'px'}>
       <div class="pc-quote">{noting.quote}</div>
-      <textarea bind:this={noteEl} bind:value={noting.text} rows="2" placeholder={t('给 Claude 的批注')} aria-label={t('计划批注')} onkeydown={noteKey}></textarea>
+      <textarea bind:this={noteEl} bind:value={noting.text} rows="2" placeholder={t('为 Claude 添加批注')} aria-label={t('计划批注')} onkeydown={noteKey}></textarea>
       <div class="pc-note-acts">
         <button type="button" class="pc-btn ghost" onclick={() => (noting = null)}>{t('取消')}</button>
         <button type="button" class="pc-btn primary" disabled={!noting.text.trim()} onclick={saveNote}>{t('保存')}</button>
@@ -223,7 +222,7 @@
   {#if pending}
     {#if revising}
       <textarea class="pc-fb" bind:this={taEl} bind:value={text} rows="3" oninput={keep} onkeydown={taKey}
-        placeholder={comments.length ? t('还有什么要补充？') : t('需要改什么？（可选）')} aria-label={t('修改意见')}></textarea>
+        placeholder={comments.length ? t('补充说明（可选）') : t('修改说明（可选）')} aria-label={t('修改意见')}></textarea>
     {/if}
     {#if seg.submitError}<div class="pc-err" role="status">{seg.submitError}</div>{/if}
     <div class="pc-acts">
@@ -254,7 +253,7 @@
                   <div class="pc-menu-h">{t('更多接受选项')}</div>
                   {#each moreOpts as o (o.key)}
                     <button type="button" role="menuitem" class="pc-mi" onclick={o.run}>
-                      <span>{o.label}</span>{#if o.hint}<small>{o.hint}</small>{/if}
+                      <span>{o.label}</span>
                     </button>
                   {/each}
                 </div>
@@ -270,7 +269,7 @@
       {#if seg.decision === 'clear' && seg.newSessionId}
         <button type="button" class="pc-link" onclick={() => openSession(seg.newSessionId)}>{t('打开新会话')}</button>
       {:else if seg.decision === 'clear' && seg.error}
-        <span class="pc-v-err">{t('新会话没能开起来')}</span>
+        <span class="pc-v-err">{t('新会话启动失败')}</span>
       {/if}
     </div>
     {#if seg.decision === 'revise' && seg.feedback}<div class="pc-fbshow sel-text">{seg.feedback}</div>{/if}
@@ -317,7 +316,7 @@
   .pc-body :global(code) { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: .9em; }
   .pc-body :global(:not(pre) > code) { background: var(--hover-strong, var(--hover)); padding: 1px 4px; border-radius: 4px; }
   .pc-body :global(a) { color: var(--coral); }
-  .pc-empty, .pc-tip { color: var(--muted); font-size: 12.5px; line-height: 18px; }
+  .pc-empty { color: var(--muted); font-size: 12.5px; line-height: 18px; }
 
   /* 划词批注：选中后浮出的小按钮 / 写批注的浮层 / 已存批注的小卡 */
   .pc-addnote { position: absolute; z-index: 4; padding: 4px 10px; border-radius: 8px; font-size: 13px; background: var(--text); color: var(--bg);
@@ -357,7 +356,6 @@
     border-radius: 10px; background: var(--card); box-shadow: var(--card-shadow, 0 8px 28px rgba(0,0,0,.28)); display: flex; flex-direction: column; }
   .pc-menu-h { padding: 4px 10px 2px; font-size: 12px; color: var(--muted); }
   .pc-mi { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; border-radius: 7px; text-align: left; font-size: 13.5px; color: var(--text); }
-  .pc-mi small { font-size: 12px; color: var(--muted); }
   @media (hover: hover) { .pc-mi:hover { background: var(--hover); } }
   .pc-err { color: var(--err, #d98a6a); font-size: 13px; }
 

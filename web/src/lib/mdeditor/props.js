@@ -95,7 +95,7 @@ export function convert(value, kind) {
 const KINDS = [
   { k: 'bool', label: tt('复选框') },
   { k: 'date', label: tt('日期') },
-  { k: 'datetime', label: tt('日期 & 时间') },
+  { k: 'datetime', label: tt('日期和时间') },
   { k: 'list', label: tt('列表') },
   { k: 'num', label: tt('数字') },
   { k: 'text', label: tt('文本') },

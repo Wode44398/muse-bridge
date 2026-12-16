@@ -132,7 +132,7 @@ export function refAgyFolder({ path: dirPath, name = '' } = {}) {
   const key = normCmpDir(dirPath);
   if (!key) return false;
   if (agy.draftAtts.some((a) => a.path && normCmpDir(a.path) === key)) {
-    dropToast(t('这个文件夹已经引用过了'));
+    dropToast(t('此文件夹已被引用'));
     return false;
   }
   const label = name || String(dirPath).split(/[\\/]/).filter(Boolean).pop() || 'folder';

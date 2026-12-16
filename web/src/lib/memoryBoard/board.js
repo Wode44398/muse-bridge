@@ -62,7 +62,7 @@ function noteHTML(n, host) {
   const mid = n.who && n.whoKey !== host ? `<span class="c-who">${whoMark(n.who)}</span>` : '';
   return `<span class="c-near"><span class="c-t">${esc(n.title)}</span>${n.hook ? `<span class="c-h">${esc(n.hook)}</span>` : ''}`
     + `<span class="c-m">${hue}${ty ? `<span class="ty">${esc(ty)}</span>` : ''}<span>${esc(relTime(n.mtime))}</span>`
-    + `${n.dead.length ? `<span class="bad">${esc(t('死链 {n}', { n: n.dead.length }))}</span>` : ''}<span class="sp"></span>${whoMark(n.who)}</span></span>`
+    + `${n.dead.length ? `<span class="bad">${esc(t('失效链接 {n}', { n: n.dead.length }))}</span>` : ''}<span class="sp"></span>${whoMark(n.who)}</span></span>`
     + `<span class="c-mid">${esc(n.title)}</span>${mid}`;
 }
 function bookHTML(n) {
@@ -389,10 +389,10 @@ export function createBoard(root, hooks = {}) {
       const d = mk('div', 'mb-sheet' + (s.kind === 'ghost' ? ' ghost' : '') + (p.joined ? ' cont' : '') + (p.joinNext ? ' join-next' : ''));
       d.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;--sw:${p.w}px;--i:${i}`;
       const count = p.count ? (p.parts > 1 ? `${p.count} · ${p.part}/${p.parts}` : String(p.count)) : '';
-      const open = s.ref && p.part === 1 ? `<button type="button" class="mb-open" data-open="${esc(s.ref)}" aria-label="${esc(t('打开这一版的索引文件'))}" title="${esc(t('打开索引文件'))}">${DOC}</button>` : '';
+      const open = s.ref && p.part === 1 ? `<button type="button" class="mb-open" data-open="${esc(s.ref)}" aria-label="${esc(t('打开本版索引文件'))}" title="${esc(t('打开索引文件'))}">${DOC}</button>` : '';
       d.innerHTML = `<div class="mb-head">${s.eyebrow ? `<div class="mb-eyebrow">${esc(s.eyebrow)}</div>` : ''}<div class="mb-title-row">${s.hue != null ? `<i class="mb-hue" style="--h:${s.hue}"></i>` : ''}`
         + `<span class="mb-title" data-part="${i}" role="button">${esc(s.title)}</span><span class="mb-count">${count}</span>${open}</div></div>`
-        + (s.kind === 'ghost' ? `<div class="mb-ghost-msg"><b>${esc(t('还没有记忆'))}</b><span>${esc(t('记下第一条后，它会出现在这里'))}</span></div>` : '');
+        + (s.kind === 'ghost' ? `<div class="mb-ghost-msg"><b>${esc(t('暂无记忆'))}</b></div>` : '');
       frag.append(d);
       for (const sg of p.segs) {
         if (!sg.title) continue;

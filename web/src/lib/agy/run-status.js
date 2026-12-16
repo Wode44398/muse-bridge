@@ -33,7 +33,7 @@ function doingForTool(tool, sessionCwd) {
     case 'search': return ['searching', t('正在搜索…')];
     case 'fetch': return ['searching', t('正在检索网页…')];
   }
-  return ['orbiting', t('正在{verb}…', { verb: meta.verb })];
+  return ['orbiting', meta.progress || t('正在{verb}…', { verb: meta.verb })];
 }
 
 function lastToolOf(msg) {
@@ -49,16 +49,16 @@ function lastToolOf(msg) {
  * mark 取 antigravity-logo 的状态名（thinking / writing / searching / editing / executing / orbiting / approval / waiting）
  */
 export function computeDoing(msg, { sessionCwd = '', reconnecting = false } = {}) {
-  if (reconnecting) return { mark: 'waiting', text: t('重连中…') };
+  if (reconnecting) return { mark: 'waiting', text: t('正在重新连接…') };
   if (Array.isArray(msg?.permissions) && msg.permissions.some((p) => p.status === 'pending')) {
-    return { mark: 'approval', text: t('等待你批准') };
+    return { mark: 'approval', text: t('待批准') };
   }
   if (Array.isArray(msg?.questions) && msg.questions.some((q) => q.status === 'pending')) {
-    return { mark: 'approval', text: t('需要你的回答') };
+    return { mark: 'approval', text: t('待回复') };
   }
   if (msg?.background) {
     const image = (msg.background.agents || []).some((a) => a.kind === 'image');
-    return { mark: 'orbiting', text: image ? t('正在生成图片…') : t('等后台子代理回报…') };
+    return { mark: 'orbiting', text: image ? t('正在生成图片…') : t('等待后台子代理…') };
   }
   const running = Object.values(msg?.toolsById || {}).filter(toolIsRunning);
   if (running.length > 1) return { mark: 'orbiting', text: t('正在并行处理 {n} 项操作…', { n: running.length }) };
@@ -78,7 +78,7 @@ export function computeDoing(msg, { sessionCwd = '', reconnecting = false } = {}
 /** 跑完后的第三段状态提示：正常完成不重复列步骤汇总（正文已有步骤卡与代理卡），仅停止 / 出错时提示 */
 export function computeDid(msg) {
   if (msg?.status === 'interrupted') return t('已停止');
-  if (msg?.status === 'error') return t('出错了');
+  if (msg?.status === 'error') return t('发生错误');
   return '';
 }
 
@@ -172,8 +172,8 @@ export function computeBgWait(tree, now = Date.now()) {
     const last = Number(tree.updatedAt) || 0;
     return {
       kind: 'team',
-      label: t('等子代理回报'),
-      detail: working > 0 ? t('{n} 个在干活', { n: working }) : '',
+      label: t('等待子代理'),
+      detail: working > 0 ? t('{n} 个运行中', { n: working }) : '',
       since: starts.length ? Math.min(...starts) : 0,
       stallMs: last > 0 && now - last > BG_STALL_MS ? now - last : 0,
       tail: '',
@@ -187,7 +187,7 @@ export function computeBgWait(tree, now = Date.now()) {
     const lastOut = Math.max(...cmds.map((x) => Number(x.logAt) || Number(x.at) || 0));
     return {
       kind: 'task',
-      label: t('后台任务在跑'),
+      label: t('后台任务运行中'),
       detail: cmds.length === 1 ? String(cmds[0].title || '') : t('{n} 个任务', { n: cmds.length }),
       since,
       stallMs: lastOut > 0 && now - lastOut > BG_STALL_MS ? now - lastOut : 0,
@@ -205,11 +205,11 @@ export function computeBgWait(tree, now = Date.now()) {
     let detail;
     if (timers.length) {
       const left = timers[0].due - now;
-      detail = left > 1000 ? t('约 {d}后', { d: fmtLeft(left) }) : t('马上就到');
+      detail = left > 1000 ? t('约 {d}后', { d: fmtLeft(left) }) : t('片刻后');
     } else {
       detail = cronLabel(tasks[0].schedule);
     }
-    return { kind: 'sched', label: t('等定时唤醒'), detail, since: 0, stallMs: 0, tail: '' };
+    return { kind: 'sched', label: t('等待定时唤醒'), detail, since: 0, stallMs: 0, tail: '' };
   }
 
   // 树说在跑、却既没有子代理也没有后台任务：主会话自己有步骤停在 RUNNING（真在后台醒来时消息会直接变成进行中，

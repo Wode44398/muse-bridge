@@ -94,7 +94,7 @@ function validateName(raw: string): string {
     throw new Error("项目名称包含不能用于文件夹的字符");
   }
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) {
-    throw new Error("这个名称是系统保留名称");
+    throw new Error("该名称为系统保留名称");
   }
   return name;
 }
@@ -188,7 +188,7 @@ export async function createBlankProject(rawName: string): Promise<Project> {
     await fs.mkdir(workspace);
   } catch (e: any) {
     if (e?.code === "EEXIST") {
-      throw new Error(`“${name}”文件夹已存在，请用“使用现有文件夹”导入`);
+      throw new Error(`「${name}」文件夹已存在，请通过「使用现有文件夹」导入`);
     }
     throw e;
   }

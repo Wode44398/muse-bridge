@@ -56,8 +56,8 @@
     loadingThread = false;
     scrollBottom();
   }
-  // /api/admin/user/sessions 给没标题的会话填了占位「(无标题)」：认出占位再按界面语言显示（用户自己的标题原样）
-  const titleOf = (s) => (!s.title || s.title === '(无标题)' ? t('(无标题)') : s.title); // i18n-ignore 与服务端占位比对
+  // /api/admin/user/sessions 给没标题的会话填了占位「无标题」（旧服务端是「(无标题)」）：认出占位再按界面语言显示（用户自己的标题原样）
+  const titleOf = (s) => (!s.title || ['无标题', '(无标题)'].includes(s.title) ? t('无标题') : s.title); // i18n-ignore 与服务端占位比对，新旧都认
   function scrollBottom() { requestAnimationFrame(() => { if (threadEl) threadEl.scrollTop = threadEl.scrollHeight; }); }
 
   function send() {
@@ -107,7 +107,7 @@
     const url = user === 'admin' ? '/api/answer' : '/api/admin/user/answer';
     const body = { qid: q.qid, cancelled, answers, ...(choice ? { choice } : {}) };
     if (user !== 'admin') body.name = user;
-    try { await api.post(url, body); } catch (e) { saToast(t('回传失败：{reason}', { reason: tr(e?.message || e) }), true); }
+    try { await api.post(url, body); } catch (e) { saToast(t('提交回答失败：{reason}', { reason: tr(e?.message || e) }), true); }
   }
 </script>
 
@@ -132,7 +132,7 @@
       {#if loadingList}
         <div class="sa-empty">{t('加载中…')}</div>
       {:else if !sessions.length}
-        <div class="sa-empty">{t('无会话')}</div>
+        <div class="sa-empty">{t('暂无会话')}</div>
       {:else}
         {#each sessions as s (s.id)}
           <button class="li" class:on={s.id === cur} onclick={() => openSession(s.id)}>
@@ -146,18 +146,19 @@
 
   <!-- 消息 + 续聊 -->
   <div class="sa-card col tcol">
-    <div class="colh">
-      {#if cur}{user === 'admin' ? 'admin' : user} · <span class="sa-mono sa-dim">{cur.slice(0, 8)}</span>
+    {#if cur}
+      <div class="colh">
+        {user === 'admin' ? 'admin' : user} · <span class="sa-mono sa-dim">{cur.slice(0, 8)}</span>
         <button class="sa-btn sm newc" onclick={newChat} disabled={busy}>{t('新会话')}</button>
-      {:else}{t('选择会话后可预览、续聊')}{/if}
-    </div>
+      </div>
+    {/if}
     <div class="thread" bind:this={threadEl}>
       {#if loadingThread}
         <div class="sa-empty">{t('加载中…')}</div>
       {:else if denied}
         <div class="sa-empty">{denied}</div>
       {:else if !msgs.length}
-        <div class="sa-empty">{user !== 'admin' && !access.view ? t('这个成员没有允许你查看对话内容，这里只列标题和时间。') : t('左侧选一个会话开始（也可不选，直接发消息开新会话）')}</div>
+        <div class="sa-empty">{user !== 'admin' && !access.view ? t('该成员未允许查看对话内容，仅显示标题与时间。') : t('从左侧选择会话，或发送消息新建会话')}</div>
       {:else}
         {#each msgs as m, i (i)}
           <div class="msg" class:mine={m.role === 'user'}>
@@ -169,9 +170,9 @@
     </div>
     <div class="foot">
       <textarea rows="1" disabled={user !== 'admin' && !access.assist}
-        placeholder={user === 'admin' ? t('代 自己 发消息续聊…（Enter 发送）') : !access.assist ? t('这个成员没有允许代聊（在他自己的设置里打开）')
-          : cur && !access.view ? t('他没允许查看内容：只能接着聊你代发开的会话，或点「新会话」另开')
-          : t('代 {user} 发消息续聊…（Enter 发送，他那边会标「管理员代发」）', { user })} bind:value={input}
+        placeholder={user === 'admin' ? t('输入消息…（Enter 发送）') : !access.assist ? t('该成员未允许代发消息，需由其本人在设置中开启')
+          : cur && !access.view ? t('该成员未允许查看对话内容，仅可继续由你代发创建的会话，或点击「新会话」新建')
+          : t('代 {user} 发送消息…（Enter 发送，消息将标注「管理员代发」）', { user })} bind:value={input}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
       {#if busy}
         <button class="sa-btn dgr" onclick={stop}>{t('停止')}</button>
@@ -187,14 +188,14 @@
   <button class="sa-mask" aria-label={t('跳过')} onclick={() => answer(true)}></button>
   <div class="sa-modal">
     {#if question.offer}
-      <h3>{t('单独开一个会话来做？')}</h3>
+      <h3>{t('新建会话处理此任务？')}</h3>
       <p class="qtitle">{question.title}</p>
       <div class="acts">
-        <button class="sa-btn" onclick={() => answer(false, 'here')}>{t('在这里做')}</button>
+        <button class="sa-btn" onclick={() => answer(false, 'here')}>{t('在此处理')}</button>
         <button class="sa-btn pri" onclick={() => answer(false, 'new_session')}>{t('新会话')}</button>
       </div>
     {:else}
-    <h3>{t('Claude 提了个问题')}</h3>
+    <h3>{t('Claude 的提问')}</h3>
     {#each question.questions as q, qi (qi)}
       {#if qi > 0}<div class="qsep"></div>{/if}
       <p class="qtitle">{tr(q.question) || ''}</p>

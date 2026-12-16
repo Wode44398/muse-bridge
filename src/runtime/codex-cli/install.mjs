@@ -31,10 +31,10 @@ export function humanError(e, { host = '', dir = '', size = 0, stallMs = STALL_T
   const kind = e instanceof DlError ? e.kind : '';
   const code = e && (e.code || e.cause?.code);
   if (kind === 'connect-timeout' || (e && e.name === 'TimeoutError')) return `连接下载源超时（${host}）`;
-  if (kind === 'stall') return `下载停住了：${Math.round(stallMs / 1000)} 秒没有收到新数据（${host}）`;
-  if (kind === 'slow') return `下载太慢（约 ${Math.round((e.rate || 0) / 1024)} KB/s，${host}），已换下一个下载源`;
+  if (kind === 'stall') return `下载停滞：${Math.round(stallMs / 1000)} 秒未收到新数据（${host}）`;
+  if (kind === 'slow') return `下载速度过慢（约 ${Math.round((e.rate || 0) / 1024)} KB/s，${host}），已切换到下一个下载源`;
   if (kind === 'not-found') return `下载源上没有 Codex 运行组件 ${e.asset || ''}（${host}）`.replace(/  +/g, ' ');
-  if (kind === 'http') return `下载源回了 HTTP ${e.status}（${host}）`;
+  if (kind === 'http') return `下载源返回 HTTP ${e.status}（${host}）`;
   if (kind === 'checksum') return '下载的 Codex 运行组件校验不通过（可能不完整或被改动过），已丢弃';
   if (kind === 'too-big') return `下载的 Codex 运行组件解开后大得不正常（超过 ${MB(size * UNPACK_RATIO)} MB），已丢弃`;
   if (kind === 'swap') return `新下的 Codex 运行组件换不进 ${e.detail || dir}（旧的那份可能正在运行），稍后再试`;
@@ -44,8 +44,8 @@ export function humanError(e, { host = '', dir = '', size = 0, stallMs = STALL_T
   if (code === 'Z_BUF_ERROR' || code === 'Z_DATA_ERROR') return '下载的 Codex 运行组件不完整或已损坏，已丢弃';
   if (code === 'ENOSPC') return `磁盘空间不够：Codex 运行组件需要约 ${MB(size * 3) || 500} MB`;
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return `没有权限写入 ${dir}`;
-  if (code && /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|CERT_|UNABLE_TO|SELF_SIGNED)/.test(code)) return `连不上下载源（${host}）`;
-  if (e && /fetch failed|network|socket/i.test(String(e.message || ''))) return `连不上下载源（${host}）`;
+  if (code && /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|CERT_|UNABLE_TO|SELF_SIGNED)/.test(code)) return `无法连接下载源（${host}）`;
+  if (e && /fetch failed|network|socket/i.test(String(e.message || ''))) return `无法连接下载源（${host}）`;
   return `下载失败：${String((e && e.message) || e || '').slice(0, 200)}`;
 }
 

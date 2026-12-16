@@ -32,11 +32,11 @@ test('清单校验：缺文件、坏 id、入口越界都报人话', () => {
   mkdirSync(d, { recursive: true });
   assert.throws(() => readPluginDir(d), /缺 bridge-plugin\.json/);
   writeFileSync(path.join(d, 'bridge-plugin.json'), JSON.stringify({ id: 'Bad_Id' }));
-  assert.throws(() => readPluginDir(d), /id 不合法/);
+  assert.throws(() => readPluginDir(d), /id 无效/);
   writeFileSync(path.join(d, 'bridge-plugin.json'), JSON.stringify({ id: 'ok', entry: '../x.mjs' }));
   assert.throws(() => readPluginDir(d), /越出/);
   writeFileSync(path.join(d, 'bridge-plugin.json'), JSON.stringify({ id: 'ok' }));
-  assert.throws(() => readPluginDir(d), /缺入口文件/);
+  assert.throws(() => readPluginDir(d), /缺少入口文件/);
 });
 
 test('登记本机目录 → 启用；改代码（连相对 import 一起）重新加载即换新', async () => {
@@ -110,7 +110,7 @@ test('zip 安装（包外多套一层目录也认）→ 覆盖安装换新代码
 
 test('zip 里没有清单 / 不是 zip：拒装', async () => {
   const k = mk();
-  await assert.rejects(() => installFromArchive(k, Buffer.from('not a zip at all')), /解不开|找不到/);
+  await assert.rejects(() => installFromArchive(k, Buffer.from('not a zip at all')), /无法解压|找不到/);
 });
 
 test('给 Claude 的工具：按插件合成 MCP、只读工具进 allowedTools、身份过滤、签名带插件版本', async () => {

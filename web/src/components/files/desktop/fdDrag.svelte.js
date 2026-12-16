@@ -194,7 +194,7 @@ export function createFdDrag(P) {
       label: (p) => {
         const n = p?.count || 1, nm = name();
         if (copyMode) return n > 1 ? t('复制 {n} 项到「{name}」', { n, name: nm }) : t('复制到「{name}」', { name: nm });
-        return n > 1 ? t('移 {n} 项到「{name}」', { n, name: nm }) : t('移到「{name}」', { name: nm });
+        return n > 1 ? t('移动 {n} 项到「{name}」', { n, name: nm }) : t('移动到「{name}」', { name: nm });
       },
       accept: (p) => (copyMode ? canCopyInto(p, ctx(), rel()) : canMoveInto(p, ctx(), rel())),
       drop: (p) => P.transfer({ rels: p.rels, src: p.ctx, dest: ctx(), destRel: rel(), copy: copyMode, name: name() }),
@@ -286,7 +286,7 @@ export function createFdDrag(P) {
     if (!P.nativeFs) { await P.uploadFiles(files, destRel); return; }
     const paths = files.map(P.pcOk ? pcPathForFile : nativePathForFile).filter(Boolean);
     if (!paths.length) { P.toast(t('无法读取拖入的文件路径')); return; }
-    P.busyLabel = t('导入中…');
+    P.busyLabel = t('正在导入…');
     try {
       const r = await nativeWorkspaceImportPaths(destRel, paths, P.locationId);
       const n = r.items?.length || 0, f = r.errors?.length || 0;
@@ -300,7 +300,7 @@ export function createFdDrag(P) {
     const d = P.dropOn;
     if (d == null) return '';
     const name = d === '' ? (P.segs.length ? P.segs[P.segs.length - 1] : P.rootLabel) : d.startsWith('crumb:') ? (d.slice(6).split('/').pop() || P.rootLabel) : d.split('/').pop();
-    return t('放到「{name}」', { name });
+    return t('放入「{name}」', { name });
   });
 
   $effect(() => () => { unlisten(); MQ?.loop?.stop(); MQ = null; press = null; });

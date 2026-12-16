@@ -37,11 +37,11 @@ test('毛病：额外请求体 / 配方不是 JSON 对象、数字越界，各�
   const ok = { options: {}, defaults: {}, extra: '', recipeOn: false, recipe: '' };
   assert.equal(mediaProblem(ok, params), '');
   assert.match(mediaProblem({ ...ok, extra: '[1]' }, params), /JSON 对象/);
-  assert.match(mediaProblem({ ...ok, extra: '{x' }, params), /不是合法的 JSON/);
-  assert.match(mediaProblem({ ...ok, recipeOn: true }, params), /配方是空的/);
-  assert.match(mediaProblem({ ...ok, recipeOn: true, recipe: '{"submit":' }, params), /配方不是合法的 JSON/);
+  assert.match(mediaProblem({ ...ok, extra: '{x' }, params), /额外请求体不是有效的 JSON/);
+  assert.match(mediaProblem({ ...ok, recipeOn: true }, params), /配方为空/);
+  assert.match(mediaProblem({ ...ok, recipeOn: true, recipe: '{"submit":' }, params), /配方不是有效的 JSON/);
   assert.match(mediaProblem({ ...ok, defaults: { count: '9' } }, params), /1–4/);
-  assert.match(mediaProblem({ ...ok, defaults: { count: 'x' } }, params), /要是数字/);
+  assert.match(mediaProblem({ ...ok, defaults: { count: 'x' } }, params), /必须是数字/);
 });
 
 test('有配方时参数表用生效卡（配方自己的参数），补上的取值不算原选项', () => {

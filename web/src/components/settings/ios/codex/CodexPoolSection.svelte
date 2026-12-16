@@ -35,7 +35,7 @@
     if (!acc.loggedIn) return { text: t('未登录'), tone: 'warn' };
     const c = coolingText(acc.cooling);
     if (c) return { text: c, tone: 'warn' };
-    if (acc.host?.state === 'error' || acc.host?.state === 'backoff') return { text: t('进程出错'), tone: 'err' };
+    if (acc.host?.state === 'error' || acc.host?.state === 'backoff') return { text: t('进程异常'), tone: 'err' };
     return null;
   }
   const pct = (v) => Math.max(0, Math.round(Number(v) || 0));
@@ -52,7 +52,7 @@
     type="button"
     onclick={() => loadCodexPool({ usage: true, force: true })}
     disabled={cx.usageBusy}
-    aria-label={cx.usageBusy ? t('刷新中…') : t('刷新用量')}
+    aria-label={cx.usageBusy ? t('正在刷新…') : t('刷新用量')}
   >{@html svgOf('refresh', 1.8)}</button>
 </div>
 
@@ -72,7 +72,7 @@
             {#if isFrozenNow(acc)}
               <FrozenTag {acc} skin="ios" />
             {:else if routerOn()}
-              {#if acc.host?.activeTurns > 0}<span class="cur">{t('在跑 {n} 轮', { n: acc.host.activeTurns })}</span>{/if}
+              {#if acc.host?.activeTurns > 0}<span class="cur">{t('{n} 轮运行中', { n: acc.host.activeTurns })}</span>{/if}
             {:else if acc.id === cx.pool?.activeId && !acc.disabled}
               <span class="cur">{t('使用中')}</span>
             {/if}
@@ -117,19 +117,19 @@
 <!-- 2. 撞上限额时（号池晚到时整组长出来） -->
 {#if cx.pool}
   <div class="grp" transition:grow>
-  <h2 class="ghead">{t('撞上限额时')}</h2>
+  <h2 class="ghead">{t('达到用量上限时')}</h2>
   <div class="ig">
     <div class="r">
       <span class="r-main">
         <span class="r-tx">
-          {t('额度用尽自动换号')}
-          {#if accounts.length < 2}<span class="r-sub">{t('号池里至少要有两个账号才用得上')}</span>{/if}
+          {t('额度用尽时自动切换账号')}
+          {#if accounts.length < 2}<span class="r-sub">{t('至少需要 2 个账号')}</span>{/if}
         </span>
         <Toggle
           checked={routerOn()}
           disabled={!router || cx.busy === 'router'}
           onchange={() => setRouter({ enabled: !routerOn() })}
-          label={t('额度用尽自动换号')}
+          label={t('额度用尽时自动切换账号')}
         />
       </span>
     </div>
@@ -143,12 +143,12 @@
       </button>
       <div class="r ind">
         <span class="r-main">
-          <span class="r-tx">{t('会话中无缝换号')}</span>
+          <span class="r-tx">{t('会话中无缝切换账号')}</span>
           <Toggle
             checked={router?.seamless !== false}
             disabled={cx.busy === 'router'}
             onchange={() => setRouter({ seamless: router?.seamless === false })}
-            label={t('会话中无缝换号')}
+            label={t('会话中无缝切换账号')}
           />
         </span>
       </div>

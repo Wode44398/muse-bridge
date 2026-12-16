@@ -39,19 +39,19 @@ const LOCAL_NAMES = /^(localhost|localhost\.localdomain|ip6-localhost|ip6-loopba
 /** 地址只许指向公网：不是就抛 400（人话）。 */
 export async function assertPublicUrl(url) {
   let u;
-  try { u = new URL(url); } catch { throw bad('接口地址不是合法网址'); }
+  try { u = new URL(url); } catch { throw bad('接口地址无效'); }
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host) throw bad('接口地址缺主机名');
   if (net.isIP(host)) {
-    if (isPrivateIp(host)) throw bad(`接口地址 ${host} 是内网 / 本机地址，只有主机管理员能接`);
+    if (isPrivateIp(host)) throw bad(`接口地址 ${host} 为内网或本机地址，仅服务器管理员可接入`);
     return;
   }
-  if (LOCAL_NAMES.test(host) || !host.includes('.')) throw bad(`接口地址 ${host} 是内网 / 本机地址，只有主机管理员能接`);
+  if (LOCAL_NAMES.test(host) || !host.includes('.')) throw bad(`接口地址 ${host} 为内网或本机地址，仅服务器管理员可接入`);
   let addrs;
   try { addrs = await dns.promises.lookup(host, { all: true, verbatim: true }); }
   catch (e) { throw Object.assign(new Error(`解析不了域名 ${host}（${(e && e.code) || e}）`), { status: 502 }); }
   const hit = addrs.find((a) => isPrivateIp(a.address));
-  if (hit) throw bad(`接口地址 ${host} 解析到内网地址 ${hit.address}，只有主机管理员能接`);
+  if (hit) throw bad(`接口地址 ${host} 解析到内网地址 ${hit.address}，仅服务器管理员可接入`);
 }
 
 // 连接时的 DNS 查询：解析结果里有内网地址就整个拒掉（不挑公网的那个用——宁可不连）。

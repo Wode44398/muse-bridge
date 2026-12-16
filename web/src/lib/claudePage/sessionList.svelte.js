@@ -209,9 +209,16 @@ export function createSessionList(pc) {
   $effect(() => () => { if (_syncPending) { clearTimeout(_syncPending); _syncPending = null; } if (_provTimer) { clearTimeout(_provTimer); _provTimer = null; } });
 
   // 列表等值跳过：内容没变就不赋值——反复开抽屉/轮询刷新不再每次重建列表 DOM。
+  // 工作组标记（collab，服务端 collab/list-tags.mjs）也要比：侧栏的工作组块按它垫底（lib/collab/pages.svelte.js 的 seedSource）
+  const collabKey = (s) => {
+    const c = s.collab;
+    if (!c) return '';
+    const g = c.group;
+    return `${c.gid}|${c.role || ''}|${c.shelved ? 1 : 0}|${g ? `${g.lastAt || 0}:${(g.members || []).length}:${g.goal || ''}:${g.archived || ''}` : ''}`;
+  };
   const sameSessions = (a, b) => a.length === b.length && a.every((x, i) => {
     const y = b[i];
-    return x.id === y.id && x.title === y.title && !!x.thinking === !!y.thinking && !!x.pending === !!y.pending && (x.projectId || null) === (y.projectId || null) && (x.parentId || null) === (y.parentId || null) && (x.shape || null) === (y.shape || null) && appTagKey(x) === appTagKey(y);
+    return x.id === y.id && x.title === y.title && !!x.thinking === !!y.thinking && !!x.pending === !!y.pending && (x.projectId || null) === (y.projectId || null) && (x.parentId || null) === (y.parentId || null) && (x.shape || null) === (y.shape || null) && appTagKey(x) === appTagKey(y) && collabKey(x) === collabKey(y);
   });
   function applySessions(list) { if (!sameSessions(sessions, list)) sessions = list; }
   // path 也要比：存好的临时对话工作空间会被服务端挪到固定位置（id、名字不变，只换 path），工作台得跟过去。

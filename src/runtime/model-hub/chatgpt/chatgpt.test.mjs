@@ -414,7 +414,7 @@ test('删账号：本地清凭据并吊销刷新令牌；最后一个账号不�
   const keep = R.getHubService(sid).lines.filter((l) => l.id === lineA);
   R.updateHubV2(sid, { lines: keep });
   assert.equal(Store.getCred(sid, lineB), null);
-  assert.throws(() => R.updateHubV2(sid, { lines: [] }), /至少要留一个 ChatGPT 账号/);
+  assert.throws(() => R.updateHubV2(sid, { lines: [] }), /至少需保留 1 个 ChatGPT 账号/);
   await new Promise((r) => setTimeout(r, 200));
   R.deleteHubV2(sid);
   assert.deepEqual(Store.credsOf(sid), {});

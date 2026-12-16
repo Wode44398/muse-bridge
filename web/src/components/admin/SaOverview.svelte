@@ -18,7 +18,7 @@
   const svcErr = $derived(!!svc.error);
   // 公网访问摘要：完整状态（控制台打开时拉过）优先，没有就用 overview 里带的
   const pub = $derived(sa.publicAccess || ov?.publicAccess || null);
-  const PUB = { running: ['green', t('已连通')], starting: ['amber', t('启动中')], error: ['red', t('有问题')], stopped: ['gray', t('未开启')] };
+  const PUB = { running: ['green', t('已连通')], starting: ['amber', t('启动中')], error: ['red', t('异常')], stopped: ['gray', t('未开启')] };
   // 隧道归外部托管（本机脚本 / 系统服务）而这里是 off：徽标中性，别写「未开启」——机器其实正经那条隧道对外服务（说明在 hint 里）
   const pubBadge = $derived(pub?.managedBy && pub?.mode === 'off' ? ['blue', t('外部托管')] : (PUB[pub?.status] || PUB.stopped));
 
@@ -28,7 +28,7 @@
   const ringStatus = (o) => (o ? (STATUS_TX[o.status] || o.status || '') : t('无数据'));
   function copyTunnel() {
     if (!tunnel.url) return;
-    copyToClipboard(tunnel.url).then((ok) => saToast(ok ? t('隧道地址已复制') : t('复制失败'), !ok));
+    copyToClipboard(tunnel.url).then((ok) => saToast(ok ? t('已复制隧道地址') : t('复制失败'), !ok));
   }
 </script>
 
@@ -43,33 +43,27 @@
 {:else}
   <div class="tiles" class:four={!!agy}>
     <div class="sa-card sa-stat">
-      <div class="k">{t('活跃 Agent')}</div>
+      <div class="k">{t('活跃 agent')}</div>
       <div class="v">{liveN}</div>
       <div class="x">{t('{n} 个会话槽', { n: gens.length })}</div>
     </div>
     <div class="sa-card sa-stat">
       <div class="k">{tc('admin', '用户')}</div>
       <div class="v">{ov.userCount || 0}</div>
-      <div class="x">{t('含 admin 自己')}</div>
     </div>
     <div class="sa-card sa-stat">
-      <div class="k">{t('定时任务运行中')}</div>
+      <div class="k">{t('运行中的定时任务')}</div>
       <div class="v">{(ov.routinesRunning || []).length}</div>
-      <div class="x">{t('调度器 30s tick')}</div>
     </div>
     {#if agy}
       <div class="sa-card sa-stat">
         <div class="k">Antigravity</div>
         <div class="v">{agy.running ? t('运行中') : agy.stoppedAfterCrashes ? t('已停止') : t('空闲')}</div>
-        <div class="x">
-          {#if agy.running}
-            {t('{live} 轮在跑 · {mounted} 挂载', { live: agy.activeTurns || 0, mounted: agy.mountedSessions || 0 })}
-          {:else if !agy.installed}
-            {t('未安装 CLI')}
-          {:else}
-            {t('按需自动拉起')}
-          {/if}
-        </div>
+        {#if agy.running}
+          <div class="x">{t('{live} 轮运行中 · {mounted} 个已挂载', { live: agy.activeTurns || 0, mounted: agy.mountedSessions || 0 })}</div>
+        {:else if !agy.installed}
+          <div class="x">{t('未安装 CLI')}</div>
+        {/if}
       </div>
     {/if}
   </div>
@@ -80,8 +74,8 @@
       {#if svcUnavailable}
         <div class="sa-rows">
           <div class="sa-row">
-            <span class="sa-row-tx">{t('桌面壳托管')}<small>{t('本机 bridge 由桌面应用守护运行，进程细节见「服务控制」页')}</small></span>
-            <span class="sa-badge green"><span class="sa-live"></span>{t('本页可达即在跑')}</span>
+            <span class="sa-row-tx">{t('由桌面客户端托管')}</span>
+            <span class="sa-badge green"><span class="sa-live"></span>{t('运行中')}</span>
           </div>
         </div>
         <div style="height:10px"></div>
@@ -103,12 +97,12 @@
             <span class="sa-row-tx">{t('开机自启')}</span>
             {#if svcErr}<span class="sa-badge gray">{t('状态未知')}</span>
             {:else}
-              {#if auto.server && auto.tunnel}<span class="sa-badge green">{t('已装')}</span>{:else}<span class="sa-badge gray">{t('未装')}</span>{/if}
+              {#if auto.server && auto.tunnel}<span class="sa-badge green">{t('已安装')}</span>{:else}<span class="sa-badge gray">{t('未安装')}</span>{/if}
               <span class="sa-dim pid" style="font-size:12px">server:{auto.server ? '✓' : '✗'} tunnel:{auto.tunnel ? '✓' : '✗'}</span>
             {/if}
           </div>
           {#if svcErr}
-            <div class="sa-row"><span class="sa-row-tx"><small title={svc.stderr || svc.error}>{t('查不到进程状态（admin.ps1 出错），稍后自动重试。')}</small></span></div>
+            <div class="sa-row"><span class="sa-row-tx"><small title={svc.stderr || svc.error}>{t('无法获取进程状态：admin.ps1 执行失败。稍后将自动重试。')}</small></span></div>
           {/if}
           {#if tunnel.url}
             <div class="sa-row">
@@ -138,7 +132,7 @@
           <div class="sa-ring" style="--p:{ringPct(sa.limits?.five_hour)};--rc:var(--sa-accent)" data-l={sa.limits?.five_hour?.pct != null ? ringPct(sa.limits.five_hour) + '%' : sa.noFiveHour ? '∞' : '—'}></div>
           <div>
             <div class="rl">{t('5 小时窗口')}</div>
-            <div class="sa-dim" style="font-size:12px">{!sa.limits?.five_hour && sa.noFiveHour ? t('这个号没有 5 小时限额') : ringStatus(sa.limits?.five_hour)}</div>
+            <div class="sa-dim" style="font-size:12px">{!sa.limits?.five_hour && sa.noFiveHour ? t('此账号无 5 小时限额') : ringStatus(sa.limits?.five_hour)}</div>
           </div>
         </div>
         <div class="ring-row">
@@ -153,7 +147,7 @@
   </div>
 
   <div class="sa-card" style="margin-top:14px">
-    <div class="sa-card-h">{t('活跃 Agent')} <span class="sa-dim" style="font-weight:400;font-size:12px">{t('· 去「活跃进程」页可中止')}</span></div>
+    <div class="sa-card-h">{t('活跃 agent')}</div>
     <SaGensList {gens} withStop={false} />
     <div style="height:8px"></div>
   </div>

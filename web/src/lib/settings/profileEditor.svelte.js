@@ -35,7 +35,7 @@ export function createProfileEditor() {
     const f = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
     if (!f) return;
-    if (!/^image\//.test(f.type || '')) { avatarErr = t('请选择一张图片'); return; }
+    if (!/^image\//.test(f.type || '')) { avatarErr = t('请选择图片文件'); return; }
     cropErr = ''; cropFile = f;
   }
   async function useCrop(dataUrl) {

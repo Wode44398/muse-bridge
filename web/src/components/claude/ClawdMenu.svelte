@@ -13,7 +13,7 @@
     think: () => t('陪 Claude 想事情'), read: () => t('陪 Claude 读文件'), search: () => t('帮 Claude 找东西'), web: () => t('陪 Claude 上网查'),
     code: () => t('陪 Claude 跑命令'), write: () => t('陪 Claude 改代码'), compose: () => t('陪 Claude 写东西'), plan: () => t('陪 Claude 列计划'),
     agents: () => t('看 Claude 派活'), mcp: () => t('陪 Claude 调连接器'), draw: () => t('等 Claude 画出来'), listen: () => t('听 Claude 做的声音'),
-    upload: () => t('帮你搬文件'), compact: () => t('陪 Claude 理上下文'), bg: () => t('等后台任务'), blocked: () => t('在等你'), limit: () => t('等额度恢复'),
+    upload: () => t('帮你搬文件'), compact: () => t('陪 Claude 理上下文'), bg: () => t('等后台任务'), blocked: () => t('待处理'), limit: () => t('等额度恢复'),
   };
   const doing = $derived(DOING[scene] ? DOING[scene]() : quiet ? t('安静待着') : t('闲着'));
 
@@ -53,14 +53,14 @@
 </script>
 
 <button class="cm-bd" data-mm-bd aria-label={t('关闭')} tabindex="-1" onpointerdown={() => (armed = true)} onclick={() => { if (armed) onClose?.(); }} oncontextmenu={(e) => { e.preventDefault(); onClose?.(); }} out:backdropOut></button>
-<div class="cm" role="dialog" tabindex="-1" aria-label={t('Clawd 的节目单')} style={place.style} oncontextmenu={(e) => e.preventDefault()}
+<div class="cm" role="dialog" tabindex="-1" aria-label={t('Clawd 菜单')} style={place.style} oncontextmenu={(e) => e.preventDefault()}
   use:menuNav={{ onClose }} transition:menuPop={{ at: anchor }}>
   <div class="cm-head">
     <span class="cm-name">Clawd</span>
     <span class="cm-doing">{doing}</span>
-    <button class="cm-opt" type="button" aria-pressed={quiet} title={t('少动一点：不自己找节目演')} onclick={() => onQuiet?.(!quiet)}>{t('安静')}</button>
-    <button class="cm-opt" type="button" aria-pressed={sound} title={t('动作带一点音效')} onclick={() => onSound?.(!sound)}>{tc('clawd', '声音')}</button>
-    <button class="cm-opt" type="button" title={t('只露半个脑袋，点他一下再出来')} onclick={() => onAway?.()}>{t('回屋')}</button>
+    <button class="cm-opt" type="button" aria-pressed={quiet} onclick={() => onQuiet?.(!quiet)}>{t('安静')}</button>
+    <button class="cm-opt" type="button" aria-pressed={sound} onclick={() => onSound?.(!sound)}>{tc('clawd', '声音')}</button>
+    <button class="cm-opt" type="button" onclick={() => onAway?.()}>{t('隐藏')}</button>
   </div>
   <div class="cm-tabs" role="tablist" bind:this={tabsEl}>
     <span class="cm-ink" style={ink} aria-hidden="true"></span>

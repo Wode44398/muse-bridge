@@ -120,7 +120,7 @@ export async function sendLater(chat: Chat, text: string): Promise<"queued" | "n
   } catch (e: any) {
     sm.queues[chat.id] = before;
     if (e?.status === 409) return "not_running";
-    toast(e?.body?.error === "full" ? t("排队的消息太多了，先等这一轮跑完") : t("没排上队：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(e?.body?.error === "full" ? t("排队消息过多，请等待本轮完成") : t("加入队列失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     return "failed";
   }
 }
@@ -130,7 +130,7 @@ async function queueCall(chat: Chat, path: string, body: Record<string, unknown>
   try {
     return await sessJson(`/api/sessions/${enc(chat.id)}/queue${path}`, sessPost(body));
   } catch (e: any) {
-    toast(t("操作没成功：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("操作失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     return null;
   }
 }
@@ -147,7 +147,7 @@ export async function editQueued(chat: Chat, item: QueueItem): Promise<void> {
 
 export async function promoteQueued(chat: Chat, item: QueueItem): Promise<void> {
   const r = await queueCall(chat, "/promote", { id: item.id });
-  if (r && !r.ok) toast(r.error === "gone" ? t("这条已经发出去了") : t("现在发不出去，稍后再试"));
+  if (r && !r.ok) toast(r.error === "gone" ? t("该消息已发送") : t("当前无法发送，请稍后重试"));
 }
 
 export async function clearQueued(chat: Chat): Promise<void> {
@@ -227,7 +227,7 @@ export async function renameSession(id: string, title: string): Promise<boolean>
     onEvent({ e: "session_title", id, title: r.title });
     return true;
   } catch (e: any) {
-    toast(t("改名没成功：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("重命名失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     return false;
   }
 }
@@ -236,12 +236,12 @@ export async function setArchived(id: string, on: boolean): Promise<boolean> {
   try {
     const r = await sessJson<{ changed: string[]; skipped: string[] }>(`/api/sessions/${enc(id)}/archive`, sessPost({ on }));
     if (r.skipped?.includes(id)) {
-      toast(t("这个对话仍在运行、有待处理事项或有排队的消息，暂不归档"));
+      toast(t("无法归档：此对话正在运行、有待处理事项或排队消息"));
       return false;
     }
     if (on) {
       app.sessions = app.sessions.filter((s) => s.id !== id);
-      toast(t("已归档，可在侧栏底部「已归档」里找回"), { label: t("撤销"), run: () => void setArchived(id, false) });
+      toast(t("已归档，可在侧栏底部「已归档」中找回"), { label: t("撤销"), run: () => void setArchived(id, false) });
     } else {
       sm.archived = sm.archived.filter((s) => s.id !== id);
       void refreshSessions();
@@ -249,7 +249,7 @@ export async function setArchived(id: string, on: boolean): Promise<boolean> {
     if (sm.archivedCount >= 0) void loadArchived();
     return true;
   } catch (e: any) {
-    toast(t("归档没成功：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("归档失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     return false;
   }
 }

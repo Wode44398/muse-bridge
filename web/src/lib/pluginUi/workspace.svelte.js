@@ -272,7 +272,7 @@ export async function runWorkspaceAction(agent, { plugin, id, path, projectId = 
   if (!skipDialog && (item ? item.hasDialog : true)) {
     let dialog = null;
     try { dialog = (await runApi({ plugin, kind: 'workspaceDialog', id, args: { path, agent } }))?.dialog || null; }
-    catch (e) { showToast(errText(e) || t('插件动作没有执行成功'), 'err'); return null; }
+    catch (e) { showToast(errText(e) || t('插件操作执行失败'), 'err'); return null; }
     if (dialog) {
       const r = await openWorkspaceDialog(agent, dialog, meta);
       if (!r) return null;
@@ -282,7 +282,7 @@ export async function runWorkspaceAction(agent, { plugin, id, path, projectId = 
   }
   let r;
   try { r = (await runApi({ plugin, kind: 'workspaceAction', id, args: { path, projectId, agent, values } })) || {}; }
-  catch (e) { showToast(errText(e) || t('插件动作没有执行成功'), 'err'); return null; }
+  catch (e) { showToast(errText(e) || t('插件操作执行失败'), 'err'); return null; }
   const toast = typeof r.toast === 'string' ? r.toast : '';
   if (r.undo && r.undo.action) showSnack(agent, toast, r.undo, { plugin, path, projectId });
   else if (toast) showToast(toast);
@@ -338,7 +338,7 @@ async function openSessionOf(plugin, { agent, id }) {
     return pageNav(plugin, { to: 'session', session: sid });
   }
   if (agent !== 'agy') return false;
-  if (!screenOn('agy')) { showToast(t('这个分页没有对你开放'), 'err'); return false; }
+  if (!screenOn('agy')) { showToast(t('此分页未向你开放'), 'err'); return false; }
   const { gotoScreen } = await import('../claudeHandoff.js');
   await gotoScreen('agy');
   const { openAgySession, agy } = await import('../agy/store.svelte.js');
@@ -354,7 +354,7 @@ async function openSessionOf(plugin, { agent, id }) {
 export async function gotoPeerFolder(target, path, item = null) {
   const dir = String(path || '');
   if (!dir || !WORKSPACE_AGENTS.includes(target)) return false;
-  if (!screenOn(target)) { showToast(t('这个分页没有对你开放'), 'err'); return false; }
+  if (!screenOn(target)) { showToast(t('此分页未向你开放'), 'err'); return false; }
   const st = item?.status;
   const running = st && st.agent === target && st.open?.session?.agent === target ? String(st.open.session.id || '') : '';
   if (target === 'agy') {

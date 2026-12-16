@@ -439,7 +439,7 @@
       const target = en.kind === 'builtin' ? DROP_TARGET[en.key] : null;
       return {
         key: 'home:' + en.key, effect: 'send', disabled: !target,
-        label: (p) => (p?.count > 1 ? t('把 {n} 项发给 {name}', { n: p.count, name: en.label }) : t('发给 {name}', { name: en.label })),
+        label: (p) => (p?.count > 1 ? t('将 {n} 项发送给 {name}', { n: p.count, name: en.label }) : t('发送给 {name}', { name: en.label })),
         accept: (p) => !!target && p?.type === WS_FILE && !!p.materials && me.kind !== 'none',
         drop: async (p) => {
           const ok = target === 'studio' ? await filesToStudio(p) : await attachToAgent(p, target);

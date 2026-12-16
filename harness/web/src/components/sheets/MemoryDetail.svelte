@@ -42,7 +42,7 @@
 
   const canPromote = $derived(note.declaredStatus !== "rejected" && note.declaredStatus !== "superseded");
   const promoteLabel = $derived(
-    note.declaredStatus === "proposed" ? t("确认，让它生效") : note.status === "active" ? t("保存并确认") : t("重新确认，让它生效"),
+    note.declaredStatus === "proposed" ? t("确认并生效") : note.status === "active" ? t("保存并确认") : t("重新确认并生效"),
   );
   // 「召回 n 次，最近 …」：英文里「多久以前」嵌在句中（most recently today），按档位各取一整句；
   // 次数那一截套 .num，所以走 {@html}——插进去的只有数字与本地格式化的日期
@@ -51,12 +51,12 @@
     const n = usage.uses;
     const a = usage.last ? agoOf(usage.last) : null;
     if (!a) return t('召回 <span class="num">{n}</span> 次', { n });
-    if (a.k === "today") return t('召回 <span class="num">{n}</span> 次，最近 今天', { n });
-    if (a.k === "yesterday") return t('召回 <span class="num">{n}</span> 次，最近 昨天', { n });
-    if (a.k === "days") return t('召回 <span class="num">{n}</span> 次，最近 {d} 天前', { n, d: a.n });
-    if (a.k === "weeks") return t('召回 <span class="num">{n}</span> 次，最近 {d} 周前', { n, d: a.n });
-    if (a.k === "months") return t('召回 <span class="num">{n}</span> 次，最近 {d} 个月前', { n, d: a.n });
-    return t('召回 <span class="num">{n}</span> 次，最近 {date}', { n, date: a.date });
+    if (a.k === "today") return t('召回 <span class="num">{n}</span> 次，最近一次为今天', { n });
+    if (a.k === "yesterday") return t('召回 <span class="num">{n}</span> 次，最近一次为昨天', { n });
+    if (a.k === "days") return t('召回 <span class="num">{n}</span> 次，最近一次为 {d} 天前', { n, d: a.n });
+    if (a.k === "weeks") return t('召回 <span class="num">{n}</span> 次，最近一次为 {d} 周前', { n, d: a.n });
+    if (a.k === "months") return t('召回 <span class="num">{n}</span> 次，最近一次为 {d} 个月前', { n, d: a.n });
+    return t('召回 <span class="num">{n}</span> 次，最近一次为 {date}', { n, date: a.date });
   });
   const issues = $derived(issuesOf(note));
   const evidence = $derived(note.evidence ?? []);
@@ -82,12 +82,12 @@
     try {
       const r = await promoteMemoryNote(ws, note.id, { edits, supersedes });
       if (r.ok) {
-        toast(supersedes ? t("已生效，替换了原来那条") : t("已生效，之后的对话会用上它"));
+        toast(supersedes ? t("已生效，并替换原有记忆") : t("已生效，将用于后续对话"));
         await onchanged();
       } else if (r.conflicts?.length) {
         conflicts = r.conflicts; // 同一主题已经有生效的
       } else if (r.code === "global_budget") {
-        problems = [t("全局记忆满了（生效的条目合计有长度上限，每个对话的提示里都有它们）：先驳回或删掉一条旧的，再确认这一条")];
+        problems = [t("全局记忆已达长度上限。请先驳回或删除一条旧记忆，再确认此条。")];
       } else {
         problems = explain(r.error); // 校验不过：说清差在哪，直接进编辑
         if (!editing) startEdit();
@@ -103,7 +103,7 @@
     haptic("medium");
     try {
       await rejectMemoryNote(ws, note.id, reason.trim() || undefined);
-      toast(t("已驳回，模型不会再用它、也不能再存同一条"));
+      toast(t("已驳回，模型将不再使用或重复保存此记忆"));
       await onchanged();
     } catch (e: any) {
       toast(t("驳回失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
@@ -115,7 +115,7 @@
     busy = "restore";
     try {
       await restoreMemoryNote(ws, note.id);
-      toast(t("已撤销驳回，回到待确认"));
+      toast(t("已撤销驳回并移回「待确认」"));
       await onchanged();
     } catch (e: any) {
       toast(t("撤销失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
@@ -135,7 +135,7 @@
     haptic("medium");
     try {
       await deleteMemoryNote(ws, note.id);
-      toast(t("已删除（旧版仍留在记忆目录的 .history 里）"));
+      toast(t("已删除，旧版本保留在记忆目录的 .history 中"));
       await onchanged();
     } catch (e: any) {
       toast(t("删除失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
@@ -156,8 +156,8 @@
   {#if note.declaredStatus === "rejected"}
     <p class="banner err">
       {note.rejectReason
-        ? t("你在 {date} 驳回了它：{reason}", { date: fmtDate(note.rejectedAt), reason: note.rejectReason })
-        : t("你在 {date} 驳回了它。", { date: fmtDate(note.rejectedAt) })}
+        ? t("你已于 {date} 驳回此记忆：{reason}", { date: fmtDate(note.rejectedAt), reason: note.rejectReason })
+        : t("你已于 {date} 驳回此记忆。", { date: fmtDate(note.rejectedAt) })}
     </p>
   {:else if note.supersededBy}
     <p class="banner">{t("已被「{id}」替代。", { id: note.supersededBy })}</p>
@@ -185,8 +185,8 @@
       </label>
       {#if note.expiresAt}
         <div class="swrow">
-          <span>{t("去掉到期时间")}</span>
-          <Switch checked={draft.dropExpiry} label={t("去掉到期时间")} onchange={(v) => (draft.dropExpiry = v)} />
+          <span>{t("移除到期时间")}</span>
+          <Switch checked={draft.dropExpiry} label={t("移除到期时间")} onchange={(v) => (draft.dropExpiry = v)} />
         </div>
       {/if}
     </div>
@@ -220,7 +220,7 @@
           <dd>{scope.join(t("、"))}</dd>
         {/if}
         {#if events.length}
-          <dt>{t("经历")}</dt>
+          <dt>{t("历史记录")}</dt>
           <dd class="hist">
             {#each events as e, i (i)}<div><span class="num">{fmtDate(e.at)}</span> {HISTORY_TEXT[e.why]}</div>{/each}
             {#if note.updated}<div><span class="num">{fmtDate(note.updated)}</span> {t("当前版本")}</div>{/if}
@@ -232,7 +232,7 @@
 
   {#if problems.length}
     <div class="banner err" role="alert" in:rise={{ y: 4 }}>
-      <p>{t("还不能生效，差这些：")}</p>
+      <p>{t("暂无法生效，原因如下：")}</p>
       <ul>
         {#each problems as p}<li>{p}</li>{/each}
       </ul>
@@ -241,14 +241,14 @@
 
   {#if conflicts}
     <div class="banner warn" role="alert" in:rise={{ y: 4 }}>
-      <p>{t("同一主题已经有生效的「{titles}」。", { n: conflicts.length, titles: conflicts.map((c) => c.title).join(t("」「")) })}</p>
+      <p>{t("同一主题已有生效的「{titles}」。", { n: conflicts.length, titles: conflicts.map((c) => c.title).join(t("」「")) })}</p>
       {#if conflicts.length === 1}
         <div class="acts end">
-          <Button size={btn} variant="ghost" disabled={!!busy} onclick={() => (conflicts = null)}>{t("先不动")}</Button>
-          <Button size={btn} variant="accent" loading={busy === "promote"} disabled={!!busy} onclick={() => promote(conflicts?.[0]?.id)}>{t("替换它")}</Button>
+          <Button size={btn} variant="ghost" disabled={!!busy} onclick={() => (conflicts = null)}>{t("暂不替换")}</Button>
+          <Button size={btn} variant="accent" loading={busy === "promote"} disabled={!!busy} onclick={() => promote(conflicts?.[0]?.id)}>{t("替换原有记忆")}</Button>
         </div>
       {:else}
-        <p>{t("先把多余的那几条驳回或删掉，再来确认这一条。")}</p>
+        <p>{t("请先驳回或删除多余的记忆，再确认此条。")}</p>
       {/if}
     </div>
   {/if}
@@ -256,12 +256,12 @@
   {#if rejecting}
     <div class="reject" in:rise={{ y: 4 }}>
       <label class="fld">
-        <span>{t("为什么驳回（可选，模型以后会看到这句）")}</span>
-        <input class="in" bind:value={reason} maxlength="240" placeholder={t("比如：这是猜的，实际不是这样")} autocomplete="off" />
+        <span>{t("驳回原因（可选，模型可见）")}</span>
+        <input class="in" bind:value={reason} maxlength="240" placeholder={t("例如：此为推测，与实际不符")} autocomplete="off" />
       </label>
       <div class="acts end">
         <Button size={btn} variant="ghost" disabled={!!busy} onclick={() => (rejecting = false)}>{t("取消")}</Button>
-        <Button size={btn} variant="danger" loading={busy === "reject"} disabled={!!busy} onclick={reject}>{t("确认驳回")}</Button>
+        <Button size={btn} variant="danger" loading={busy === "reject"} disabled={!!busy} onclick={reject}>{t("驳回")}</Button>
       </div>
     </div>
   {:else if !conflicts}
@@ -293,7 +293,7 @@
           >
         {/if}
         <Button size={btn} variant={confirmDelete ? "danger" : "ghost"} icon="trash" loading={busy === "delete"} disabled={!!busy} onclick={remove}>
-          {confirmDelete ? t("再点一次删除") : t("删除")}
+          {confirmDelete ? t("再次点击以删除") : t("删除")}
         </Button>
       </div>
       <div class="major">

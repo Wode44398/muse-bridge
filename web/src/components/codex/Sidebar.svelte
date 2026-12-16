@@ -11,14 +11,14 @@
   // 协作空间里的项目（分页里的工作组，lib/collab/pages.svelte.js）：项目行在分支之后多一组「和谁共用」的标志（收起时再加计数）；
   // 工作组里的线程收成一个块（components/collab/inpage/SideGroups），落在组里本页最靠前那条线程的位置，块里本页的线程点了照常打开、
   // 长按 / 右键出同一张线程菜单。不是协作空间的项目、没开协作时与原来逐字相同。搜索时块不参加（搜的是线程标题，照原来一条条列）。
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
   import { ui } from '../../lib/state.svelte.js';
   import { layout } from '../../lib/layout.svelte.js';
   import { codex, newThread, openThread, refreshSessions, renameProject, reorderProjects, errText } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop, openPop } from '../../lib/codex/ui.svelte.js';
   import { groupSessions, sideFolders, arrangeSide, matches, parseFolded, toggleFolded } from '../../lib/codex/chrome/logic.js';
-  import { usePages, planPage, arrangeRows } from '../../lib/collab/pages.svelte.js';
+  import { usePages, planPage, arrangeRows, seedSource } from '../../lib/collab/pages.svelte.js';
   import SideGroups from '../collab/inpage/SideGroups.svelte';
   import SpaceBadge from '../collab/inpage/SpaceBadge.svelte';
   import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 项目名 + 分支放不下：右缘渐隐，不出省略号
@@ -33,6 +33,7 @@
   import { relayTitle } from '../../lib/collabRelayText.js';
   import { drag, beginDrag, makeHold, dropZone, dropToast, scrollEdges } from '../../lib/dragdrop.svelte.js';
   import { moveId } from '../../lib/claudeSplit.js';
+  import { createReorderScroll } from '../../lib/sideReorderScroll.js';   // 拖项目块时保住列表滚动位置
   import { foreignRowDnd, foreignFingerLift, setSessionDT, endSessionDT } from '../../lib/sessionRef.svelte.js';
   import {
     CX_THREAD_REF, CX_SIDE_DT, CHAT_GHOST_IC, cxSideDrag, beginCxMouseDrag, endCxMouseDrag,
@@ -55,7 +56,11 @@
   const q = $derived(codex.searching ? codex.search.trim() : '');
   const base = $derived(groupSessions(codex.projects, codex.sessions));
   // 工作组块：一页一次问全（全部项目、各自的全部线程，先套摆法），再按项目排成要画的东西（lib/codex/chrome/logic.js）
-  const plans = $derived(planPage('codex', sideFolders(base)));
+  // 会话列表自带的组信息（服务端给在组里的线程挂 collab）登记给数据层：组表没到 / 取失败时照它排块，第一帧就是块。
+  // 在组件脚本里直接登记（不等 onMount：那要等第一帧画完），卸载时注销
+  const offSeed = seedSource('codex', () => codex.sessions);
+  onDestroy(offSeed);
+  const plans = $derived(planPage('codex', sideFolders(base), { current: codex.view === 'threads' ? codex.sessionId : '' }));
   const groups = $derived(arrangeSide(base, plans, arrangeRows, { searching: !!q }).map((g) => {
     const hits = new Set(g.sessions.filter((s) => matches(s, g.name, q)).map((s) => s.id));
     return { ...g, hits };
@@ -82,7 +87,7 @@
   function openProjMenu(g, rowEl) {
     if (!rowEl) return;
     openPop('projrow', rowEl, {
-      key: g.key, id: g.id, name: g.name || t('其它'), path: g.path, known: g.known,
+      key: g.key, id: g.id, name: g.name || t('其他'), path: g.path, known: g.known,
       ids: g.sessions.map((x) => x.id), onrename: () => startRename(g),
     });
   }
@@ -144,7 +149,7 @@
     const next = moveId(codex.projects.map((p) => p.id), id, toIndex);
     if (!next) return;
     try { await reorderProjects(next); }
-    catch (e) { dropToast(errText(e, t('项目顺序未保存'))); }
+    catch (e) { dropToast(errText(e, t('保存项目顺序失败'))); }
   }
 
   function onProjDragStart(e, g) {
@@ -156,6 +161,7 @@
       e.dataTransfer.effectAllowed = 'copyMove';     // 列表里 = 换位置（move），对话区 / 输入栏 = 引用文件夹（copy）
     } catch {}
     cxDragGhost(e, name, 'project');
+    keepScroll.begin(e.currentTarget, e);
     beginCxMouseDrag({ kind: 'project', id: g.id, title: name, path: g.path });
   }
   function onProjDragEnd() { endCxMouseDrag(); insAt = -1; stopEdge(); }
@@ -175,6 +181,7 @@
     const at = insIndexAt(e.clientY);
     insAt = -1;
     endCxMouseDrag();
+    if (keepScroll.tremble(e)) return;   // 手一抖拖起来又原地松手：不改顺序
     reorder(rec.id, at);
   }
   // 鼠标拖着项目贴近列表上 / 下缘：列表自己滚，越贴边越快（HTML5 拖拽里指针不动就没有 dragover，滚动后用最后一次的坐标重算插入位）。
@@ -214,7 +221,7 @@
     lastPtr = e.pointerType || 'mouse';
     if (e.pointerType === 'mouse' || renaming === g.key) return;
     const el = e.currentTarget;
-    const name = g.name || t('其它');
+    const name = g.name || t('其他');
     projHold.arm(e, (f) => {
       // 认不出来的那几组拖不动，长按只出菜单（不经全站拖放那一套，抬手时补来的点击自己吞掉，见 rowClick）
       if (!canDragProj(g)) { holdMenuAt = Date.now(); openProjMenu(g, el); return; }
@@ -223,7 +230,7 @@
         ghost: { name, isDir: true },
         onStay: () => openProjMenu(g, el),
       });
-      if (ok) touchProj = g.id;
+      if (ok) { keepScroll.begin(f.el); touchProj = g.id; }
     });
   }
   let holdMenuAt = 0;
@@ -240,7 +247,7 @@
   // 用松手点（第二个参数）：落地动画开播时 drag.x/y 已被改成落点中心
   const projListZone = {
     key: 'codex-proj-order',
-    label: () => (q ? t('搜索时不能调整顺序') : t('放在这里')),
+    label: () => (q ? t('搜索时无法调整顺序') : t('拖放到此处')),
     effect: 'move',
     accept: (pl) => isCxProjRef(pl),
     drop: (pl, pt) => { if (!q) reorder(pl.id, insIndexAt(pt.y)); },
@@ -257,6 +264,9 @@
   const insShown = $derived(touchProj ? touchIns : insAt);
   // 拖着项目（手指要真挪开了才算：原地长按只是要菜单，整列一收一放会闪一下）：各项目的线程先收起来
   const projDragging = $derived(!q && (!!cxProjDrag.id || (!!touchProj && drag.moved)));
+  // 拖项目块时各项目的线程全收起、列表变短：按被拖的那一块保住滚动位置，手抖松手不改顺序（lib/sideReorderScroll.js）
+  const keepScroll = createReorderScroll(() => codex.projects.map((p) => p.id).join('|'));
+  $effect.pre(() => keepScroll.sync(projDragging));
   const liftedProj = $derived(cxProjDrag.id || (drag.moved ? touchProj : ''));
   const knownCount = $derived(groups.filter((g) => g.known && g.id).length);
 
@@ -492,7 +502,7 @@
       {/if}
       {#each groups as g, gi (g.key)}
         {@const open = q ? true : !projDragging && !folded.includes(g.key)}
-        {@const name = g.name || t('其它')}
+        {@const name = g.name || t('其他')}
         {@const editing = renaming === g.key}
         {@const drags = canDragProj(g)}
         <!-- gi 是它在认得出来的项目里的序号（认得出来的都排在前面，见 groupSessions）：插入线画在这一块的上沿；放到最后 = 最后一块的下沿 -->
@@ -519,7 +529,7 @@
             {#if g.space && !editing}<SpaceBadge agent="codex" space={g.space} counts={!open} expanded={open} ontoggle={() => toggle(g.key)} {dark} />{/if}
             {#if g.known && !editing && !projDragging}
               <span class="proj-acts">
-                <button class="ibtn sm" title={t('在 {name} 里开新线程', { name })} aria-label={t('在 {name} 里开新线程', { name })} onclick={(e) => newIn(e, g.id)}><Icon name="compose" /></button>
+                <button class="ibtn sm" title={t('在 {name} 中新建线程', { name })} aria-label={t('在 {name} 中新建线程', { name })} onclick={(e) => newIn(e, g.id)}><Icon name="compose" /></button>
               </span>
             {/if}
           </div>
@@ -536,9 +546,9 @@
         </div>
       {/each}
       {#if q && !anyHit}
-        <div class="sd-empty">{t('没有找到相关线程')}</div>
+        <div class="sd-empty">{t('未找到相关线程')}</div>
       {:else if codex.booted && !codex.listError && !groups.length}
-        <div class="sd-empty">{t('添加一个项目，Codex 就能在里面开工')}</div>
+        <div class="sd-empty">{t('暂无项目。添加项目后即可开始使用 Codex。')}</div>
       {/if}
     </div>
   </div>

@@ -42,9 +42,9 @@ test("U8 工具行第二行只说结果：Read / Edit / Write / Grep / Glob 给�
   const root = ctx.sandbox.root;
   fs.writeFileSync(path.join(root, "a.txt"), Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n"));
   const partial = await readTool.run({ path: "a.txt", offset: 5, limit: 10 }, ctx);
-  assert.equal(partial.outcome, "读了第 5–14 行（共 30 行）");
+  assert.equal(partial.outcome, "已读取第 5–14 行（共 30 行）");
   const whole = await readTool.run({ path: "a.txt" }, ctx);
-  assert.equal(whole.outcome, "读了全部 30 行");
+  assert.equal(whole.outcome, "已读取全部 30 行");
   const edited = await editTool.run({ path: "a.txt", old_string: "line 12", new_string: "line 12\nline 12b" }, ctx);
   assert.equal(edited.outcome, "改了 1 处（+2 −1 行）");
   const created = await writeTool.run({ path: "b.md", content: "# 标题\n\n正文" }, ctx);
@@ -55,7 +55,7 @@ test("U8 工具行第二行只说结果：Read / Edit / Write / Grep / Glob 给�
   const found = await grepTool.run({ pattern: "line 1", path: "." }, ctx);
   assert.match(found.outcome ?? "", /^\d+ 处匹配（1 个文件）$/);
   const none = await grepTool.run({ pattern: "不存在的词", path: "." }, ctx);
-  assert.equal(none.outcome, "没有匹配");
+  assert.equal(none.outcome, "无匹配结果");
   const files = await globTool.run({ pattern: "*.txt" }, ctx);
   assert.equal(files.outcome, "找到 1 个文件");
 });

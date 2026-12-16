@@ -21,7 +21,7 @@ import { forceResync, scheduleResync } from "./resync.ts";
 // 服务端 409 = 那一轮刚好结束 → 回退成正常发送，消息不丢。
 async function steerRunning(chat: Chat, msg: string) {
   if (!chat.id) {
-    toast(t("这一轮还没建立会话，稍等一下再插话"));
+    toast(t("会话尚未建立，请稍后再插话"));
     return;
   }
   // U2（#46）：插话的身份——乐观放进待送达托盘，服务端回来的 steer_queued / applied / returned 按它对号
@@ -41,7 +41,7 @@ async function steerRunning(chat: Chat, msg: string) {
       // 带着「优先于此前的指示」注进别人的那一轮。撤掉气泡、放回输入框，接上正在跑的那一轮让人看清再说。
       dropBubble();
       if (chat === app.chat) app.refill = msg;
-      toast(t("你插话的那一轮已经结束，现在在跑的是另一台设备发起的；话已放回输入框"));
+      toast(t("插话的轮次已结束，当前轮次由其他设备发起。消息已放回输入框。"));
       forceResync(chat);
       return;
     }
@@ -52,7 +52,7 @@ async function steerRunning(chat: Chat, msg: string) {
       await send(msg);
       return;
     }
-    pushItem(chat, { kind: "error", text: t("插话没送达：{reason}", { reason: tr(String(e?.message ?? e)) }) });
+    pushItem(chat, { kind: "error", text: t("插话发送失败：{reason}", { reason: tr(String(e?.message ?? e)) }) });
   }
 }
 // M11（N33）：新会话用界面此刻显示的配置（顶栏的项目、输入框旁的型号 / 思考 / 档位 / 访问范围都读 app.config）。
@@ -86,17 +86,17 @@ export async function send(raw: string, cardTarget?: string | null) {
       if (reply === "failed") {
         // 没送达：话放回输入框，卡还停着，可以再发一次或直接点卡片
         if (chat === app.chat) app.refill = msg;
-        toast(t("没送达，话已放回输入框"));
+        toast(t("未送达，消息已放回输入框"));
         return;
       }
       // 卡已经不在等了（别的设备先定了 / 失效了）：这段话改作插话，不丢
-      toast(t("那张卡已经处理过了，这段话作为插话发出"));
+      toast(t("该卡片已处理，此消息已作为插话发送"));
     }
     await steerRunning(chat, msg);
     return;
   }
   if (runningCount() >= MAX_PARALLEL) {
-    toast(t("最多同时运行 {n} 个对话，先等一个跑完", { n: MAX_PARALLEL }));
+    toast(t("最多同时运行 {n} 个对话，请等待其中一个完成", { n: MAX_PARALLEL }));
     return;
   }
   const paths = [...chat.attachments];
@@ -241,7 +241,7 @@ async function confirmDelivery(
 ) {
   if (gen !== chat.liveGen) return;
   chat.reconnecting = true;
-  chat.activity = t("确认是否送达");
+  chat.activity = t("正在确认是否送达…");
   const hit = await api.lookupRun(draft.clientRunId, RESYNC_TIMEOUT_MS);
   if (gen !== chat.liveGen) return;
   if (hit?.known && hit.sessionId) {
@@ -278,10 +278,10 @@ function undelivered(
   const why = tr(reason);
   toast(
     chat === app.chat
-      ? t("消息没送达（{reason}），已放回输入框，确认后再发", { reason: why })
+      ? t("消息未送达（{reason}），已放回输入框，请确认后重新发送", { reason: why })
       : chat.title
-        ? t("「{title}」消息没送达（{reason}），已放回输入框，确认后再发", { title: tr(chat.title), reason: why })
-        : t("「后台对话」消息没送达（{reason}），已放回输入框，确认后再发", { reason: why }),
+        ? t("「{title}」消息未送达（{reason}），已放回输入框，请确认后重新发送", { title: tr(chat.title), reason: why })
+        : t("「后台对话」消息未送达（{reason}），已放回输入框，请确认后重新发送", { reason: why }),
   );
   chat.reconnecting = false;
   finishRun(chat, gen);
@@ -295,7 +295,7 @@ function undelivered(
 async function adoptOrphanRun(chat: Chat, gen: number, failMsg: string) {
   if (gen !== chat.liveGen) return;
   chat.reconnecting = true;
-  chat.activity = t("重连中");
+  chat.activity = t("正在重新连接…");
   let found: SessionMeta | undefined;
   try {
     const page = await api.listSessionsPage(0, 10, RESYNC_TIMEOUT_MS);
@@ -371,7 +371,7 @@ export async function stop() {
   if (mismatch) {
     // M2（#44）：本端以为在跑的那一轮已经结束，此刻在跑的是另一台设备新起的一轮——没去停它。接上它，
     // 看清了还想停就再点一次（那时带的就是这一轮的 runId），不会停不下来。
-    toast(t("你要停的那一轮已经结束；现在在跑的是另一台设备发起的，没有停它。要停请再点一次"));
+    toast(t("要停止的轮次已结束，当前轮次由其他设备发起，未被停止。如需停止，请再次点击。"));
     forceResync(chat);
   }
   if (app.features.sessions) refreshSessions();
@@ -388,11 +388,11 @@ export async function withdrawPendingSteer(s: tl.PendingSteer): Promise<void> {
   try {
     const r = await api.withdrawSteer(chat.id, s.id);
     if (!r.ok) {
-      toast(r.reason === "delivered" ? t("这句已经送到了，撤不回来") : t("这一轮已经结束"));
+      toast(r.reason === "delivered" ? t("消息已送达，无法撤回") : t("本轮已结束"));
       return;
     }
   } catch (e: any) {
-    toast(t("没撤成：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("撤回失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     return;
   }
   tl.takePendingSteer(chat, s.id, s.text);
@@ -406,16 +406,16 @@ export async function interruptWithPendingSteer(s: tl.PendingSteer): Promise<voi
   try {
     r = await api.interruptSteer(chat.id, s.id);
   } catch (e: any) {
-    toast(t("没中断成：{reason}", { reason: tr(String(e?.message ?? e)) }));
+    toast(t("中断失败：{reason}", { reason: tr(String(e?.message ?? e)) }));
     return;
   }
   if (!r.ok) {
     toast(
       r.reason === "delivered"
-        ? t("这句已经送到了，不用再中断")
+        ? t("消息已送达，无需中断")
         : r.reason === "busy"
-          ? t("这一轮还没停下来，话已放回输入框")
-          : t("这一轮已经结束"),
+          ? t("本轮尚未停止，消息已放回输入框")
+          : t("本轮已结束"),
     );
     return;
   }

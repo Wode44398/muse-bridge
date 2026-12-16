@@ -57,11 +57,11 @@ export const dimReady = () => ds.phase === 'ready' && !!ds.config;
 function downWhy(e) {
   const s = e?.status || 0;
   const raw = typeof e?.body === 'object' ? e?.body?.error : typeof e?.body === 'string' ? e.body : '';
-  if (s === 401) return t('登录已失效，重新登录后再看');
-  if (s === 403) return tr(raw) || t('你的账号不能用 dimensio');
-  if (s === 502 || s === 504) return t('dimensio 服务没有响应，稍后再试');
-  if (s === 503) return tr(raw) || t('dimensio 服务没起来，稍后再试');
-  if (!s) return t('连不上服务器');
+  if (s === 401) return t('登录已失效，请重新登录');
+  if (s === 403) return tr(raw) || t('你的账号无法使用 dimensio');
+  if (s === 502 || s === 504) return t('dimensio 服务无响应，请稍后重试');
+  if (s === 503) return tr(raw) || t('dimensio 服务未启动，请稍后重试');
+  if (!s) return t('无法连接服务器');
   return tr(raw) || t('读取失败（HTTP {status}）', { status: s });
 }
 
@@ -131,7 +131,7 @@ export function providerOptions() {
   return catalog().map((p) => {
     const custom = !!p.custom;
     const need = !custom && !hasKeyFor(p.id);
-    return { value: p.id, label: vendorName(p), desc: need ? t('缺 Key') : custom ? (p.custom.managed ? t('管理员提供') : t('自定义服务')) : '' };
+    return { value: p.id, label: vendorName(p), desc: need ? t('缺少 Key') : custom ? (p.custom.managed ? t('管理员提供') : t('自定义服务')) : '' };
   });
 }
 export function modelOptions() {
@@ -182,10 +182,10 @@ export async function setVendorKey(id, key) {
   } catch (e) { fail(tag, e); return false; }
   finally { if (ds.busy === tag) ds.busy = ''; }
 }
-/** 自定义服务的摘要：N 个服务（管理员共享的另计）。 */
+/** 自定义服务的摘要：N 个服务（管理员共享的另计）；还没有自定义服务时为空。 */
 export function customSummary() {
   const list = catalog().filter((p) => p.custom);
-  if (!list.length) return t('接 OpenAI / Anthropic / Gemini 兼容的服务');
+  if (!list.length) return '';
   const own = list.filter((p) => !p.custom.managed).length;
   const shared = list.length - own;
   if (!shared) return t('{n} 个服务', { n: own });
@@ -197,16 +197,16 @@ export function customSummary() {
 // 全权档（bypass）只给管理员实例：成员实例（租户 / 访问范围被锁）连这一档都不列，同 dimensio 自己的运行设置
 export const canBypass = () => me.kind === 'admin' && !isTenant() && !ds.config?.accessLocked;
 export const MODES = () => [
-  { value: 'auto', label: t('自主执行'), desc: t('直接执行。规则可把个别高危调用改成每次问我。') },
-  { value: 'read-only', label: t('只读'), desc: t('只放行读取类工具，写文件与执行命令一律拒绝。') },
-  { value: 'plan', label: t('先出计划'), desc: t('只读研究 → 提交计划 → 你批准后当场转自主并开工。') },
+  { value: 'auto', label: t('自主执行'), desc: t('直接执行。可通过规则将个别高风险调用设为「总是询问」。') },
+  { value: 'read-only', label: t('只读'), desc: t('仅允许读取类工具，写入文件与执行命令均被拒绝。') },
+  { value: 'plan', label: t('先出计划'), desc: t('先以只读方式调研并提交计划，经你批准后切换为自主执行并开始工作。') },
   ...(canBypass() || ds.config?.permissionMode === 'bypass'
-    ? [{ value: 'bypass', label: t('全权'), desc: t('所有工具调用直接执行、不弹卡，整机可读写，连密钥守卫都关掉。谨慎使用。') }]
+    ? [{ value: 'bypass', label: t('全权'), desc: t('所有工具调用直接执行，不请求批准；可读写整台电脑，包括密钥文件。请谨慎使用。') }]
     : []),
 ];
 export const ACCESS = () => [
-  { value: 'full', label: t('整机可访问'), desc: t('可用绝对路径读写工作空间以外的文件（密钥文件始终封锁）。') },
-  { value: 'workspace', label: t('仅工作空间'), desc: t('路径一越界就拦下，防误操作。') },
+  { value: 'full', label: t('整机可访问'), desc: t('可通过绝对路径读写工作空间以外的文件，密钥文件始终禁止访问。') },
+  { value: 'workspace', label: t('仅工作空间') },
 ];
 export const accessLocked = () => !!ds.config?.accessLocked;
 export const setMode = (v) => setDimConfig({ permissionMode: v }, 'mode');
@@ -249,13 +249,13 @@ const DEFAULT_STRATEGY = '默认';   // i18n-ignore 与存下来的名字比较�
 const strategyName = (name) => (!name || name === DEFAULT_STRATEGY ? t('默认') : name);
 export function dimDispatchLine(d) {
   const p = d?.policy;
-  if (!p) return d?.err ? t('调用策略没读出来，点进去重试') : '';
-  if (!p.enabled) return t('已关闭 · 子 agent 沿用本会话的模型');
+  if (!p) return d?.err ? t('调用策略读取失败，点击进入后重试') : '';
+  if (!p.enabled) return t('关闭 · 子 agent 沿用本会话的模型');
   let head;
   if (p.follow === true) head = d.claude ? t('跟随 Claude · {name}', { name: strategyName(d.claude.name) }) : t('跟随 Claude 的策略');
   else {
     const s = (p.strategies || []).find((x) => x.id === p.activeId) || p.strategies?.[0];
-    head = t('单独一套 · {name}', { name: strategyName(s?.name) });
+    head = t('独立策略 · {name}', { name: strategyName(s?.name) });
   }
   const anyScope = !!(p.scope?.workflow || p.scope?.subagent || p.scope?.session);
   return anyScope ? head : head + ' · ' + t('未选生效范围');
@@ -292,7 +292,7 @@ export function parsePrefNumber(p, raw) {
   const s = String(raw ?? '').trim();
   if (!s) return { v: null };
   const n = Number(s);
-  if (!Number.isFinite(n)) return { err: t('要填一个数字') };
+  if (!Number.isFinite(n)) return { err: t('请输入数字') };
   if (p.min !== undefined && n < p.min) return { err: t('不能小于 {n}', { n: p.min }) };
   if (p.max !== undefined && n > p.max) return { err: t('不能大于 {n}', { n: p.max }) };
   return { v: n };
@@ -324,8 +324,8 @@ export async function loadMemoryLine() {
 export const memoryOk = () => hasCap('memory');
 export function memLine() {
   const m = ds.mem;
-  if (!m) return t('模型跨对话记住的事：看、确认、驳回、清理');
-  if (!m.active && !m.waiting) return t('还没有记忆');
+  if (!m) return '';
+  if (!m.active && !m.waiting) return t('暂无记忆');
   return m.places > 1 ? t('{n} 条生效，分布在 {places} 处', { n: m.active, places: m.places }) : t('{n} 条生效', { n: m.active });
 }
 
@@ -342,13 +342,13 @@ export async function loadExtLine() {
 export const extOk = () => ds.mcp !== null || ds.skills !== null;
 export function mcpLine() {
   const list = ds.mcp || [];
-  if (!list.length) return t('还没有勾给 dimensio 的连接器');
+  if (!list.length) return t('暂无为 dimensio 启用的连接器');
   const bad = list.filter((c) => c.status === 'failed').length;
   const tools = list.reduce((n, c) => n + (Number(c.tools) || 0), 0);
   const head = t('{n} 个连接器，共 {tools} 个工具', { n: list.length, tools });
-  return bad ? head + ' · ' + t('{n} 个连不上', { n: bad }) : head;
+  return bad ? head + ' · ' + t('{n} 个无法连接', { n: bad }) : head;
 }
-export const skillLine = () => (ds.skills ? t('{n} 个技能', { n: ds.skills }) : t('还没有勾给 dimensio 的技能'));
+export const skillLine = () => (ds.skills ? t('{n} 个技能', { n: ds.skills }) : t('暂无为 dimensio 启用的技能'));
 
 // —— 诊断包 ——
 export async function loadSessions() {
@@ -396,7 +396,6 @@ export function setFeedDetail(on) {
   try { if (on) localStorage.setItem(FEED_KEY, '1'); else localStorage.removeItem(FEED_KEY); } catch { /* 写不进去：本次照样生效 */ }
   try { window.dispatchEvent(new CustomEvent('harness-feed-detail', { detail: !!on })); } catch {}
 }
-export const FEED_DESC = () => t('关着时，连续的工具调用收成一行：在跑说正在做什么，做完说做了哪些，点开再看每一步。打开后每一步都平铺参数、结果和实时输出。只存在这台设备上。');
 
 export function openInDimensio(intent) {
   ds.intent = intent;

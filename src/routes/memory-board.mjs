@@ -22,7 +22,7 @@ const fail = (res, e) => json(res, e?.status || 500, { error: e?.message || Stri
 function memCtx(identify, req, res) {
   const ctx = requireCtx(identify, req, res);
   if (!ctx) return null;
-  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '快照访客看不到记忆' }); return null; }
+  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '快照访客无权查看记忆' }); return null; }
   return ctx;
 }
 

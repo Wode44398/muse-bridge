@@ -41,10 +41,10 @@
       !!wsPath &&
       (pathKey(wsPath) === pathKey(quickProj.path) || app.sessions.some((s) => s.quick && s.id === pane.chat.id)),
   );
-  // 快照桶目录名是 UUID，只有项目名读得懂（快照桶的名字是服务端给的「快照对话」，显示时过一道 tr）
+  // 快照桶目录名是 UUID，只有项目名读得懂（快照桶的名字是服务端给的「临时对话」，显示时过一道 tr）
   // 其余认注册表里的显示名（改过名的、快照存成的工作空间——后者目录名也是 UUID），没登记过才退回文件夹名
   // 目录名是 UUID、又还没对上注册表里的名字时宁可先不写：项目表常比会话晚到，先写一串 UUID、
-  // 一秒后改成「快照对话」，就是顶栏的一次改写；名字到了再淡入
+  // 一秒后改成「临时对话」，就是顶栏的一次改写；名字到了再淡入
   const UUID_DIR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const wsName = $derived.by(() => {
     if (wsQuick) return tr(quickProj!.name);
@@ -106,7 +106,6 @@
     <IconButton
       icon="panelR"
       label={t("工作区")}
-      title={t("工作区（任务 / 审阅 / 终端 / 浏览器 / 文件）")}
       size={32}
       active={app.dockOpen}
       onclick={() => {
@@ -116,7 +115,7 @@
     />
     {/if}
     {#if onclose}
-      <IconButton icon="close" label={t("关闭这一格")} title={t("关闭这一格（对话照常保留，在跑的照跑）")} size={32} onclick={onclose} />
+      <IconButton icon="close" label={t("关闭窗格")} size={32} onclick={onclose} />
     {/if}
   </div>
 </header>

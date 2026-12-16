@@ -7,9 +7,9 @@ import SWIPE from './swipe.mjs';
 
 const TOUCH = (cfg) => cfg.touch;
 const L = {
-  gallery: ['存到相册', 'Save to Photos'],
+  gallery: ['保存到相册', 'Save to Photos'],
   wallpaper: ['设为壁纸…', 'Set as wallpaper…'],
-  reveal: ['在文件管理器中显示', 'Show in Files'],
+  reveal: ['在文件管理器中显示', 'Show in file manager'],
   info: ['文件信息', 'File info'],
   share: ['分享', 'Share'],
   openWith: ['打开方式…', 'Open with…'],
@@ -310,22 +310,22 @@ function reuse({ id, title, mode, v2 }) {
 
 // —— 4. 菜单：新 apk 的本地项按能力出现；视频不给「设为壁纸」；旧 apk 一项都不出 ——
 const menu = {
-  id: 'android-menu', title: '本地 · 新 apk 菜单（存到相册 / 设为壁纸 / 在文件管理器中显示）', tags: ['android', 'local'], mode: 'apk2', only: TOUCH,
+  id: 'android-menu', title: '本地 · 新 apk 菜单（保存到相册 / 设为壁纸 / 在文件管理器中显示）', tags: ['android', 'local'], mode: 'apk2', only: TOUCH,
   async run(ctx) {
     await ctx.open([ctx.item('图片/相机EXIF.jpg', { kind: 'image' })], 0);
     await C.image(ctx);
     await ctx.sleep(400);
     const labels = await openMenu(ctx);
     ctx.metric('imageMenu', labels);
-    ctx.assert('图片菜单有「存到相册」', hasAny(labels, L.gallery), labels);
+    ctx.assert('图片菜单有「保存到相册」', hasAny(labels, L.gallery), labels);
     ctx.assert('图片菜单有「设为壁纸…」', hasAny(labels, L.wallpaper), labels);
     ctx.assert('图片菜单有「在文件管理器中显示」', hasAny(labels, L.reveal), labels);
     ctx.assert('图片菜单有「分享」「打开方式…」', hasAny(labels, L.share) && hasAny(labels, L.openWith), labels);
     await ctx.shot('image-menu');
-    // 点「存到相册」：等待提示 → 完成提示带相册名；原生调用带上 rel
+    // 点「保存到相册」：等待提示 → 完成提示带相册名；原生调用带上 rel
     await tapMenu(ctx, L.gallery);
-    const toast = await ctx.waitFor(`(() => { const t = [...document.querySelectorAll('.vw-toast')].map((e) => e.textContent.trim()).find((s) => /已存到相册|Saved to Photos/.test(s)); return t || null; })()`, 6000, '存相册完成提示').catch(() => null);
-    ctx.assert('存到相册 → 完成提示（相册名只报文件夹名）', !!toast && /「Bridge」|\(Bridge\)/.test(toast) && !/Pictures/.test(toast), toast);
+    const toast = await ctx.waitFor(`(() => { const t = [...document.querySelectorAll('.vw-toast')].map((e) => e.textContent.trim()).find((s) => /已保存到相册|Saved to Photos/.test(s)); return t || null; })()`, 6000, '存相册完成提示').catch(() => null);
+    ctx.assert('保存到相册 → 完成提示（相册名只报文件夹名）', !!toast && /「Bridge」|\(Bridge\)/.test(toast) && !/Pictures/.test(toast), toast);
     await ctx.shot('saved');
     const calls = await ctx.eval(`__pvqaLocal.calls.filter((c) => /^local(SaveToGallery|SetWallpaper|Reveal)$/.test(c.fn)).map((c) => c.fn + ':' + c.args[0])`);
     ctx.assert('原生 localSaveToGallery 收到本地 rel', calls.some((c) => c.startsWith('localSaveToGallery:' + ctx.local.rel(''))), calls);
@@ -343,7 +343,7 @@ const menu = {
     await ctx.sleep(1200);
     const vl = await openMenu(ctx);
     ctx.metric('videoMenu', vl);
-    ctx.assert('视频菜单有「存到相册」', hasAny(vl, L.gallery), vl);
+    ctx.assert('视频菜单有「保存到相册」', hasAny(vl, L.gallery), vl);
     ctx.assert('视频菜单没有「设为壁纸…」', !hasAny(vl, L.wallpaper), vl);
     await ctx.shot('video-menu');
     await closeMenu(ctx);
@@ -357,7 +357,7 @@ const menuOld = {
     await ctx.sleep(400);
     const labels = await openMenu(ctx);
     ctx.metric('imageMenu', labels);
-    ctx.assert('旧 apk：没有「存到相册」「设为壁纸…」「在文件管理器中显示」', !hasAny(labels, [...L.gallery, ...L.wallpaper, ...L.reveal]), labels);
+    ctx.assert('旧 apk：没有「保存到相册」「设为壁纸…」「在文件管理器中显示」', !hasAny(labels, [...L.gallery, ...L.wallpaper, ...L.reveal]), labels);
     ctx.assert('旧 apk：「分享」「打开方式…」照旧', hasAny(labels, L.share) && hasAny(labels, L.openWith), labels);
     const st = await ctx.eval(`(() => { const i = __pvqa.pv.preview.items[0]; return { previewUrl: i.previewUrl || null, thumbUrl: i.thumbUrl || null }; })()`);
     ctx.assert('旧 apk：画廊不用 preview 档（原生没有）', !/thumb=preview/.test(st.previewUrl || ''), st);

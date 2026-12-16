@@ -17,7 +17,7 @@
 </script>
 
 <button class="bw-btn pri" class:sending type="button" disabled={busy || disabled} aria-busy={sending} onclick={go}
-  title={busy ? t('这条链上有一轮在等结果') : null}>
+  title={busy ? t('此编辑链中有一轮正在生成') : null}>
   <span class="bw-btn-ic">{#if sending}<span class="bw-spin" aria-hidden="true"></span>{:else if icon}{@html ic(icon)}{/if}</span><span>{label}</span>
 </button>
 {#if err}<p class="bw-err">{@html ic('warn')}<span>{err}</span></p>{/if}

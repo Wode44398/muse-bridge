@@ -19,17 +19,17 @@
   const EV = {
     redeem: () => t('已连接'),
     revoke: () => t('已撤销'),
-    fail: () => t('兑换失败'),
+    fail: () => t('配对失败'),
     lock: () => t('触发限流'),
   };
   const WHY = {
-    'bad-code': () => t('配对码不对'),
+    'bad-code': () => t('配对码错误'),
     'bad-qr': () => t('二维码无效'),
-    'owner-invalid': () => t('出码的登录已失效'),
-    ip: () => t('同一来源失败太多，封 15 分钟'),
-    code: () => t('数字配对码失败太多，暂停 10 分钟'),
+    'owner-invalid': () => t('生成二维码的登录已失效'),
+    ip: () => t('同一来源失败次数过多，已封禁 15 分钟'),
+    code: () => t('数字配对码错误次数过多，已暂停 10 分钟'),
     // 失败审计限速（runtime/pair-connect.mjs）：一分钟里超过 30 次的只记一行计数
-    suppressed: (e) => t('另有 {n} 次失败没有逐条记录', { n: e.n || 0 }),
+    suppressed: (e) => t('另有 {n} 次失败未逐条记录', { n: e.n || 0 }),
   };
   const who = (e) => (e.as === 'admin' || e.by === 'admin' ? t('管理员') : (e.as || e.by || ''));
   const line = (e) => [EV[e.ev]?.() || e.ev, e.device ? tr(e.device) : '', e.why ? (WHY[e.why]?.(e) || e.why) : '', e.ev === 'redeem' || e.ev === 'revoke' ? who(e) : '']
@@ -44,8 +44,6 @@
   </div>
   {#if open}
     <ConnectQr via="console" />
-  {:else}
-    <div class="sa-rows"><div class="sa-row"><span class="sa-row-tx">{t('手机 App 首屏「扫码连接」扫一下就连上这台服务器，以管理员身份登录；不用抄地址和访问令牌。')}</span></div></div>
   {/if}
   {#if log && log.length}
     <div class="sa-rows">

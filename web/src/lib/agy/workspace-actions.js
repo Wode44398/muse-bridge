@@ -170,7 +170,7 @@ export async function renameAgyProject({ id = '', path = '', name = '' } = {}) {
   const current = hit?.name || name || folder;
   const next = await askRename(current, {
     title: t('重命名工作空间'),
-    hint: t('只改侧栏里显示的名字，磁盘上的文件夹「{folder}」不会改名。改回文件夹名即恢复默认。', { folder }),
+    hint: t('仅修改侧栏中的显示名称，不会重命名磁盘上的文件夹「{folder}」。改回文件夹名称即可恢复默认。', { folder }),
     isDir: true,
   });
   if (next == null) return false;
@@ -221,7 +221,7 @@ export async function reorderAgyProjects(nextPaths) {
   } catch (err) {
     agy.projectOrder = prev;
     cacheAgyProjectOrder(prev);
-    showToast(tr(err?.body?.error || err?.message) || t('工作空间顺序没保存上，请重试'), 'err');
+    showToast(tr(err?.body?.error || err?.message) || t('保存工作空间顺序失败，请重试'), 'err');
     return false;
   } finally {
     bumpAgyOrderPending(-1);
@@ -354,7 +354,7 @@ export function attachAgyTransfer(dt) {
   }
   (async () => {
     const { items: flat, stat } = await walkEntries(entries);
-    if (!flat.length) { showToast(t('文件夹是空的'), 'err'); return; }
+    if (!flat.length) { showToast(t('文件夹为空'), 'err'); return; }
     for (const g of groupByRoot(flat)) {
       if (g.isDir) await uploadAgyFolder(g.name, g.items, stat);
       else for (const x of g.items) uploadAgyFile(x.file);

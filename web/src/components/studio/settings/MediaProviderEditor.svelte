@@ -40,7 +40,7 @@
   // 能出的种类以服务端的方言表为准（GET /api/studio/providers 的 dialects），老服务端没下发就用上面这份
   const dialectOf = (d) => { const o = DIALECTS.find((x) => x.value === d) || DIALECTS[2]; return sp.dialects?.[o.value] ? { ...o, kinds: sp.dialects[o.value] } : o; };
   // 鉴权方式：请求里 Key 放哪（各家写法不同；预设已经替你选好）
-  const AUTH_LABEL = { bearer: 'Authorization: Bearer', 'fal-key': 'Authorization: Key', 'x-api-key': 'x-api-key', 'xi-api-key': 'xi-api-key', 'x-goog-api-key': 'x-goog-api-key', none: () => t('不需要') };
+  const AUTH_LABEL = { bearer: 'Authorization: Bearer', 'fal-key': 'Authorization: Key', 'x-api-key': 'x-api-key', 'xi-api-key': 'xi-api-key', 'x-goog-api-key': 'x-goog-api-key', none: () => t('无') };
   const AUTHS = $derived((sp.authStyles || ['bearer', 'x-goog-api-key', 'fal-key', 'xi-api-key', 'x-api-key', 'none']).map((v) => ({ value: v, label: AUTH_LABEL[v] || v })));
 
   const objText = (o) => (o && typeof o === 'object' && Object.keys(o).length ? JSON.stringify(o, null, 2) : '');
@@ -118,15 +118,15 @@
     saErr = '';
     let j;
     try { j = JSON.parse(String(text || '').replace(/^﻿/, '').trim()); } catch { saErr = t('不是有效的 JSON'); return; }
-    if (j && (j.installed || j.web)) { saErr = t('这是 OAuth 客户端 ID 文件，不是凭据：请下载服务账号密钥，或上传 gcloud 生成的 application_default_credentials.json'); return; }
-    if (!j || !j.type) { saErr = t('认不出的凭据类型'); return; }
+    if (j && (j.installed || j.web)) { saErr = t('此为 OAuth 客户端 ID 文件，不是凭据。请下载服务账号密钥，或上传 gcloud 生成的 application_default_credentials.json。'); return; }
+    if (!j || !j.type) { saErr = t('无法识别的凭据类型'); return; }
     saPending = { text, name, kind: j.type, account: j.client_email || '', project: j.project_id || j.quota_project_id || '' };
     if (saPending.project && !draft.google.project.trim()) draft.google.project = saPending.project;
     saPaste = false; saPasteText = '';
   }
   async function saRead(f) {
     if (!f) return;
-    if (f.size > 200_000) { saErr = t('文件太大，不像凭据 JSON'); return; }
+    if (f.size > 200_000) { saErr = t('文件过大，不是有效的凭据 JSON'); return; }
     saInspect(await f.text(), f.name);
   }
 
@@ -187,8 +187,8 @@
       picked = Object.fromEntries(candidates.filter((m) => m.kind && dialectKinds.includes(m.kind)).map((m) => [m.id, true]));
       candKind = Object.fromEntries(candidates.map((m) => [m.id, KINDS.includes(m.kind) ? m.kind : '']));
       candQ = '';
-      if (!list.length) fetchErr = t('这个服务没有返回任何模型，手动添加吧');
-      else if (!candidates.length) { fetchErr = t('服务上的模型都已经添加过了'); candidates = null; }
+      if (!list.length) fetchErr = t('此服务未返回任何模型，请手动添加');
+      else if (!candidates.length) { fetchErr = t('此服务的模型均已添加'); candidates = null; }
     } catch (e) { fetchErr = e.message || String(e); }
     fetching = false;
   }
@@ -259,13 +259,13 @@
   let err = $state('');
   let savedFlash = $state(false);
   let confirmDel = $state(false);
-  const jsonErr = (s) => { const x = String(s || '').trim(); if (!x) return ''; try { const o = JSON.parse(x); return o && typeof o === 'object' && !Array.isArray(o) ? '' : t('要是 JSON 对象（{…}）'); } catch { return t('不是合法 JSON'); } };
+  const jsonErr = (s) => { const x = String(s || '').trim(); if (!x) return ''; try { const o = JSON.parse(x); return o && typeof o === 'object' && !Array.isArray(o) ? '' : t('必须为 JSON 对象（{…}）'); } catch { return t('JSON 格式无效'); } };
   const paramsErr = $derived(jsonErr(draft.paramsText));
-  const invalid = $derived(!draft.name.trim() ? t('先填名称')
-    : !isVertex && !isLocal && !draft.baseUrl.trim() ? t('先填接口地址')
-      : paramsErr ? t('额外请求体不是合法 JSON 对象')
-        : draft.models.some((m) => jsonErr(m.defaultsText)) ? t('有模型的默认参数不是合法 JSON 对象')
-          : draft.models.some((m) => !m.kind) ? t('有模型没选种类')
+  const invalid = $derived(!draft.name.trim() ? t('请先填写名称')
+    : !isVertex && !isLocal && !draft.baseUrl.trim() ? t('请先填写接口地址')
+      : paramsErr ? t('额外请求体不是有效的 JSON 对象')
+        : draft.models.some((m) => jsonErr(m.defaultsText)) ? t('部分模型的默认参数不是有效的 JSON 对象')
+          : draft.models.some((m) => !m.kind) ? t('部分模型未选择种类')
             : '');
   function headersObj() {
     const o = {};
@@ -331,7 +331,7 @@
   }
   const hhmmss = (ms) => { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':'); };
   const secs = (ms) => (ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms');
-  const footMsg = $derived(trErr(err) || invalid || (savedFlash ? t('已保存') : autoTest && !autoTest.ok ? t('已保存，但测试连接失败：{e}', { e: trErr(autoTest.error).slice(0, 120) }) : dirty && !isNew ? t('有改动没保存') : ''));
+  const footMsg = $derived(trErr(err) || invalid || (savedFlash ? t('已保存') : autoTest && !autoTest.ok ? t('已保存，但测试连接失败：{e}', { e: trErr(autoTest.error).slice(0, 120) }) : dirty && !isNew ? t('有未保存的更改') : ''));
   const footErr = $derived(!!(err || invalid) || !!(autoTest && !autoTest.ok && !savedFlash));
 </script>
 
@@ -352,7 +352,7 @@
     {#if section === 'conn'}
       <section>
         <h3>{tc('分区', '连接')}</h3>
-        <label class="fld"><span class="fl">{t('名称')}</span><input class="in" maxlength="40" placeholder={t('比如 fal')} bind:value={draft.name} /></label>
+        <label class="fld"><span class="fl">{t('名称')}</span><input class="in" maxlength="40" placeholder={t('例如：fal')} bind:value={draft.name} /></label>
         <div class="fld"><span class="fl">{t('接口类型')}</span>
           <select class="in sel" value={draft.dialect} onchange={(e) => setDialect(e.currentTarget.value)}>
             {#each dialectOpts as d (d.value)}<option value={d.value}>{lbl(d)}</option>{/each}
@@ -373,9 +373,9 @@
                   <div class="pend"><span class="pk">{saPending.kind === 'service_account' ? t('服务账号') : saPending.kind}</span><span class="pa">{saPending.account || saPending.name || t('粘贴的凭据')}</span>
                     <button type="button" class="iconbtn" aria-label={t('取消')} onclick={() => (saPending = null)}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
                 {:else if saPending?.clear}
-                  <div class="pend"><span class="pa muted">{t('保存后清除这个服务的服务账号')}</span><button type="button" class="btn sm ghost" onclick={() => (saPending = null)}>{t('撤销')}</button></div>
+                  <div class="pend"><span class="pa muted">{t('保存后将清除此服务的服务账号')}</span><button type="button" class="btn sm ghost" onclick={() => (saPending = null)}>{t('撤销')}</button></div>
                 {:else if saPaste}
-                  <textarea class="json" rows="5" spellcheck="false" bind:value={saPasteText} placeholder={t('把凭据 JSON 的全部内容粘贴到这里')}></textarea>
+                  <textarea class="json" rows="5" spellcheck="false" bind:value={saPasteText} placeholder={t('粘贴凭据 JSON 的完整内容')}></textarea>
                   <div class="brow"><button type="button" class="btn sm" disabled={!saPasteText.trim()} onclick={() => saInspect(saPasteText)}>{t('使用')}</button><button type="button" class="btn sm ghost" onclick={() => { saPaste = false; saPasteText = ''; saErr = ''; }}>{t('取消')}</button></div>
                 {:else}
                   {#if draft.hasServiceAccount}<div class="cur"><span class="pk">{t('服务账号')}</span><span class="pa mono">{draft.saEmail || '—'}</span></div>{/if}
@@ -402,7 +402,7 @@
             </label>
           {/if}
           {#if draft.authStyle !== 'none' && !isLocal}
-            <div class="fld"><span class="fl">API Key{#if keyUrl}<a class="klink" href={keyUrl} target="_blank" rel="noopener">{t('去拿 Key')} ↗</a>{/if}</span>
+            <div class="fld"><span class="fl">API Key{#if keyUrl}<a class="klink" href={keyUrl} target="_blank" rel="noopener">{t('获取 Key')} ↗</a>{/if}</span>
               {#if keyMode !== 'set' && draft.hasKey && keyMode !== 'clear'}
                 <div class="keyrow"><span class="keybox mono">••••••••{draft.keyTail}</span>
                   <button type="button" class="btn sm" onclick={() => { keyMode = 'set'; keyInput = ''; }}>{t('更换')}</button>
@@ -429,8 +429,8 @@
 
         {#if sp.canShare}
           <div class="list">
-            <div class="li"><div><div class="lt">{t('共享给成员')}</div></div>
-              <SToggle checked={draft.shared} onchange={(v) => (draft.shared = v)} label={t('共享给成员')} /></div>
+            <div class="li"><div><div class="lt">{t('与成员共享')}</div></div>
+              <SToggle checked={draft.shared} onchange={(v) => (draft.shared = v)} label={t('与成员共享')} /></div>
           </div>
         {/if}
 
@@ -468,7 +468,7 @@
             {#if syncable}
               <div class="lt">{t('上次检查')}</div>
               <span class="sv" class:bad={syncBad} title={syncText}>{syncText}</span>
-              <button type="button" class="btn sm" disabled={syncing} onclick={checkNow}>{#if syncing}<span class="spin"></span>{t('检查中…')}{:else}{t('立即检查')}{/if}</button>
+              <button type="button" class="btn sm" disabled={syncing} onclick={checkNow}>{#if syncing}<span class="spin"></span>{t('正在检查…')}{:else}{t('立即检查')}{/if}</button>
             {:else}
               <div class="lt">{t('模型列表')}</div>
               <span class="sv"></span>
@@ -486,9 +486,9 @@
               {#each candShown as m (m.id)}
                 <div class="cand" class:nokind={!candKind[m.id]}>
                   <input type="checkbox" bind:checked={picked[m.id]} disabled={!candKind[m.id]} aria-label={m.id} />
-                  <span class="cid"><span class="mono">{m.id}</span>{#if m.label && m.label !== m.id}<span class="muted">{m.label}</span>{/if}{#if m.card}<span class="badge acc" title={t('有现成的模型卡：参数表齐全')}>{t('有模型卡')}</span>{/if}</span>
+                  <span class="cid"><span class="mono">{m.id}</span>{#if m.label && m.label !== m.id}<span class="muted">{m.label}</span>{/if}{#if m.card}<span class="badge acc">{t('有模型卡')}</span>{/if}</span>
                   <select class="ksel" class:need={!candKind[m.id]} value={candKind[m.id]} onchange={(e) => { candKind[m.id] = e.currentTarget.value; if (e.currentTarget.value) picked[m.id] = true; }} aria-label={t('种类')}>
-                    <option value="">{t('选种类…')}</option>
+                    <option value="">{t('选择种类…')}</option>
                     {#each KINDS as k (k)}<option value={k}>{kindName(k)}</option>{/each}
                   </select>
                 </div>
@@ -518,7 +518,7 @@
         {/if}
         <div class="models">
           {#each groups as g (g.k)}
-            {#if heads}<div class="mgrp" class:warn={!g.k}>{#if g.k}{@render kindDot(g.k)}{:else}{t('没选种类')}{/if}</div>{/if}
+            {#if heads}<div class="mgrp" class:warn={!g.k}>{#if g.k}{@render kindDot(g.k)}{:else}{t('未选择种类')}{/if}</div>{/if}
             {#each g.rows as { m, i } (m.id)}
               {@const title = titleOf(m)}
               <div class="mrow" class:off={!m.enabled} class:open={expanded[m.id]} class:gone={m.gone}>
@@ -529,7 +529,7 @@
                   </button>
                   <span class="badges">
                     <!-- 种类不逐行标（「全部」里有组头，筛了种类就不必重复）；来源（内置 / 拉取 / 手填）不标 -->
-                    {#if !m.kind && !heads}<span class="badge warn">{t('没选种类')}</span>{/if}
+                    {#if !m.kind && !heads}<span class="badge warn">{t('未选择种类')}</span>{/if}
                     {#if m.defaultsText.trim()}<span class="badge acc" title={m.defaultsText}>{t('有默认参数')}</span>{/if}
                     {#if m.gone}<span class="gn">{t('已下线')}</span>{/if}
                   </span>
@@ -541,7 +541,7 @@
                     <label class="fld"><span class="fl">{t('显示名')}</span><input class="in" maxlength="80" placeholder={title} bind:value={draft.models[i].label} /></label>
                     <div class="fld"><span class="fl">{t('种类')}</span>
                       <SSegmented options={KINDS.map((k) => ({ value: k, label: kindName(k) }))} value={m.kind} onchange={(v) => (draft.models[i].kind = v)} label={t('种类')} />
-                      {#if m.kind && !dialectKinds.includes(m.kind)}<span class="fh warn">{t('这个接口类型一般出不了{kind}', { kind: kindName(m.kind) })}</span>{/if}
+                      {#if m.kind && !dialectKinds.includes(m.kind)}<span class="fh warn">{t('此接口类型通常不支持生成{kind}', { kind: kindName(m.kind) })}</span>{/if}
                     </div>
                     <div class="fld"><span class="fl">{t('默认参数')}<code>JSON</code></span>
                       <textarea class="json" class:err={!!jsonErr(m.defaultsText)} rows="3" spellcheck="false" placeholder={m.kind === 'video' ? '{ "duration": 4, "resolution": "720p" }' : m.kind === 'speech' ? '{ "voice": "Kore" }' : '{ "size": "1024x1024" }'}
@@ -549,18 +549,18 @@
                       {#if jsonErr(m.defaultsText)}<span class="fh err">{jsonErr(m.defaultsText)}</span>{/if}
                     </div>
                     {#if m.source !== 'builtin'}
-                      <div class="mfoot"><button type="button" class="btn sm danger ghost" onclick={() => removeModel(m.id)}>{t('移除这个模型')}</button></div>
+                      <div class="mfoot"><button type="button" class="btn sm danger ghost" onclick={() => removeModel(m.id)}>{t('移除此模型')}</button></div>
                     {/if}
                   </div>
                 {/if}
               </div>
             {/each}
           {:else}
-            <div class="empty-m">{mainModels.length || shelfN ? t('没有模型') : t('还没有模型')}</div>
+            <div class="empty-m">{mainModels.length || shelfN ? t('暂无可用模型') : t('暂无模型')}</div>
           {/each}
         </div>
         <div class="addrow">
-          <input class="in mono" placeholder={t('模型 ID，比如 fal-ai/flux-pro')} bind:value={addId} onkeydown={(e) => e.key === 'Enter' && addManual()} />
+          <input class="in mono" placeholder={t('模型 ID，例如：fal-ai/flux-pro')} bind:value={addId} onkeydown={(e) => e.key === 'Enter' && addManual()} />
           <select class="in sel ksel2" bind:value={addKind} aria-label={t('种类')}>
             <option value="">{t('种类…')}</option>
             {#each KINDS as k (k)}<option value={k}>{kindName(k)}</option>{/each}
@@ -584,8 +584,8 @@
       <section>
         <h3>{tc('分区', '测试')}</h3>
         <div class="testbar">
-          <select class="in sel" bind:value={testModel} aria-label={t('测试哪个模型')}>
-            <option value="">{t('只测连接')}</option>
+          <select class="in sel" bind:value={testModel} aria-label={t('测试模型')}>
+            <option value="">{t('仅测试连接')}</option>
             {#each testable as m (m.id)}<option value={m.id}>{titleOf(m)} · {kindName(m.kind)}</option>{/each}
           </select>
           <button type="button" class="btn primary" disabled={testing || !!invalid} onclick={runTest}>{#if testing}<span class="spin light"></span>{/if}{t('测试连接')}</button>
@@ -612,7 +612,7 @@
                 </div>
               {/each}
             </div>
-          {:else}<div class="fh">{t('还没有调用记录')}</div>{/if}
+          {:else}<div class="fh">{t('暂无调用记录')}</div>{/if}
         {/if}
       </section>
     {/if}
@@ -620,7 +620,7 @@
 
   <footer class="foot">
     {#if !isNew}
-      <button type="button" class="btn danger ghost" onclick={remove} onblur={() => (confirmDel = false)}>{confirmDel ? t('再点一次删除') : t('删除服务')}</button>
+      <button type="button" class="btn danger ghost" onclick={remove} onblur={() => (confirmDel = false)}>{confirmDel ? t('再次点击以删除') : t('删除服务')}</button>
     {/if}
     <span class="msg" class:err={footErr} title={footMsg}>{footMsg}</span>
     <button type="button" class="btn primary" disabled={!dirty || saving || !!invalid} onclick={save}>{#if saving}<span class="spin light"></span>{/if}{isNew ? t('添加') : t('保存')}</button>

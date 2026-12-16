@@ -106,5 +106,5 @@ export async function deliverToCodex(ctx, sessionId, text, { ifBusy = 'steer', f
     if (settled) break;
     await new Promise((r) => setTimeout(r, 50));
   }
-  return { ok: false, reason: '没能开跑' };
+  return { ok: false, reason: '启动失败' };
 }

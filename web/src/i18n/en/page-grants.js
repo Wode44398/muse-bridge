@@ -4,20 +4,20 @@
 // 别的字典里已有、译法相同的通用词（页面权限、已允许、重试、加载中… 等）不在这里重复。
 export default {
   // —— 页面权限 ——
-  '没有允许': 'Not allowed',
+  '未允许': 'Not allowed',
   // 「撤销」在编辑器里是 Undo；这里是收回权限
   '权限::撤销': 'Revoke',
   '{when}允许': 'Allowed {when}',
   '撤销「{name}」的文件权限？': 'Revoke file access for “{name}”?',
-  '已经交给页面的文件随之失效：页面里开着的文件读写不了，要再用得重新经你同意。': 'Files already handed to its pages stop working: files open in the page can’t be read or written, and it has to ask you again to use them.',
-  '没能撤销：{msg}': 'Couldn’t revoke: {msg}',
+  '已提供给页面的文件将随之失效：页面中已打开的文件将无法读写，再次使用需重新授权。': 'Files already shared with its pages will stop working. Files open in its pages can’t be read or written, and access must be granted again to use them.',
+  '撤销失败：{msg}': 'Couldn’t revoke: {msg}',
   '插件页面以你的身份和 Claude 对话、读写你选的文件之前，都要先经你同意。撤销以后页面再要用，会重新问你。': 'Plugin pages need your OK before they chat with Claude as you or read and write the files you pick. After you revoke a permission, the page asks again the next time it needs it.',
-  '没有要过页面权限的插件': 'No plugins have asked for page permissions',
+  '暂无请求过页面权限的插件': 'No plugins have requested page permissions',
   '装了会向你要权限的插件以后，它们会列在这里。': 'Plugins that ask you for permissions show up here once they’re installed.',
-  '没能读到页面权限': 'Couldn’t load page permissions',
+  '无法读取页面权限': 'Couldn’t load page permissions',
   '插件 页面 授权 权限 撤销 文件 对话 grants permissions': 'plugin page grant permission revoke file chat grants permissions',
   // 授权框底下那句（指到这一页）
-  '随时可以在 设置 › 页面权限 里撤销。': 'You can revoke this anytime in Settings › Page permissions.',
+  '可随时在「设置 › 页面权限」中撤销。': 'You can revoke this anytime in Settings → Page permissions.',
 
   // —— 主页 › 新建应用（交给 Claude，不替人发） ——
   '新建应用': 'New app',

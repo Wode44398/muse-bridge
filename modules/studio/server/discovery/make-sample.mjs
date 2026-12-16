@@ -47,7 +47,7 @@ const fal = P.createProvider({ preset: 'fal', dialect: 'fal', name: 'fal', baseU
   { id: 'fal-ai/kling-video/v3/pro/image-to-video', kind: 'video', source: 'remote', label: 'Kling 3.0 Pro 图生视频', discoveredAt: Date.now() - 3600_000 },
   { id: 'bytedance/seedance-2.5/us/reference-to-video', kind: 'video', source: 'remote', label: 'Seedance 2.5 参考生视频', discoveredAt: Date.now() - 86400_000 },
   { id: 'elevenlabs/tts/eleven-v4', kind: 'speech', source: 'remote', label: 'ElevenLabs v4' },
-  { id: 'acme/unknown-video', kind: 'video', source: 'manual', label: '手填的未知模型' },
+  { id: 'acme/unknown-video', kind: 'video', source: 'manual', label: '手动添加的未知模型' },
 ] }, 'admin');
 const schemaOf = (f, kind) => { const s = sources.falSchemaOf(fx(f).models[0]); return { src: 'jsonschema', kind, data: { input: s.input, defs: s.defs } }; };
 store.putSchemas('admin', fal.id, {

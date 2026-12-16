@@ -93,7 +93,7 @@ const PAGE_TEXT = {
     goneTitle: '分享已失效', goneH1: '链接已失效', goneFile: '下载链接', goneSpace: '分享',
     goneSub: (what) => `这个${what}不存在或已经过期。<br>如需继续访问，请联系分享者重新分享。`,
     gateTitle: '输入访问密码', gateSub: '这个分享设置了密码，输入后即可查看', pw: '访问密码', go: '查看分享',
-    checking: '验证中…', tooMany: '尝试次数太多，请 10 分钟后再试', wrong: '密码不正确，请重新输入', net: '网络异常，请稍后重试',
+    checking: '正在验证…', tooMany: '尝试次数太多，请 10 分钟后再试', wrong: '密码不正确，请重新输入', net: '网络异常，请稍后重试',
   },
   en: {
     html: 'en', foot: 'File sharing',

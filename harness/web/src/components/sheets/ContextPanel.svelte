@@ -93,33 +93,31 @@
       </p>
       <Measure value={pct / 100} tone={pct > 82 ? "warn" : cold !== null ? "ink" : "accent"} label={t("上下文用量")} thick />
       {#if cold !== null}
-        <p class="cold">{t("距上次请求 {n} 分钟，前缀缓存大概已经冷了：下一条会按全价重读这 {tokens} token。", { n: cold, tokens: k(used) })}</p>
+        <p class="cold">{t("距上次请求已 {n} 分钟，前缀缓存可能已失效，下一条消息将按全价重新读取 {tokens} token。", { n: cold, tokens: k(used) })}</p>
       {/if}
       {#if hygieneAvailable()}
         <div class="acts">
           <Button size="sm" variant="secondary" full loading={busy === "compact"} disabled={!!busy || pane.chat.running} onclick={() => act("compact")}>
-            {#if busy === "compact"}<span class="hx-shimmer">{t("正在压缩…")}</span>{:else}{t("立即压缩")}{/if}
+            {#if busy === "compact"}<span class="hx-shimmer">{t("正在压缩上下文…")}</span>{:else}{t("立即压缩")}{/if}
           </Button>
           <Button size="sm" variant="ghost" full loading={busy === "handoff"} disabled={!!busy || pane.chat.running} onclick={() => act("handoff")}>
-            {#if busy === "handoff"}<span class="hx-shimmer">{t("正在写摘要…")}</span>{:else}{t("带摘要开新会话")}{/if}
+            {#if busy === "handoff"}<span class="hx-shimmer">{t("正在生成摘要…")}</span>{:else}{t("带摘要开新会话")}{/if}
           </Button>
         </div>
-        <p class="hint">
-          {pane.chat.running
-            ? t("这一轮跑完再操作。")
-            : t("压缩：较早的对话换成摘要，接着在这里聊。新会话：整段对话写成摘要带过去，原会话留着。都要调一次模型，本机模型可能要一两分钟。")}
-        </p>
+        {#if pane.chat.running}
+          <p class="hint">{t("本轮完成后可操作。")}</p>
+        {/if}
       {/if}
     </section>
     {/if}
 
     {#if hasCtx && rows && rows.length}
       <section class="usage">
-        <h4>{t("用量（这个对话）")}</h4>
-        <div class="tbl" role="table" aria-label={t("用量（这个对话）")}>
+        <h4>{t("本对话用量")}</h4>
+        <div class="tbl" role="table" aria-label={t("本对话用量")}>
           <div class="tr th" role="row">
             <span role="columnheader">{t("任务")}</span>
-            <span role="columnheader">{t("型号")}</span>
+            <span role="columnheader">{t("模型")}</span>
             <span class="n" role="columnheader">{t("入")}</span>
             <span class="n" role="columnheader">{t("出")}</span>
             <span class="n" role="columnheader">{tc("dimensio", "缓存")}</span>

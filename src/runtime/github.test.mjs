@@ -118,5 +118,5 @@ test('GraphQL 的 NOT_FOUND（PR 号不存在 / 看不到的私有仓库）归�
     gh: async () => ({ code: 0, out: 'tok', err: '' }),
     fetch: async () => res(200, { data: { repository: { pullRequest: null } }, errors: [{ type: 'NOT_FOUND', path: ['repository', 'pullRequest'], message: 'Could not resolve to a PullRequest with the number of 99999.' }] }),
   });
-  await assert.rejects(gh.fetchPr({ host: 'github.com', repo: 'o/r', number: 99999 }), (e) => e.code === 'not_found' && e.message === '找不到这个拉取请求');
+  await assert.rejects(gh.fetchPr({ host: 'github.com', repo: 'o/r', number: 99999 }), (e) => e.code === 'not_found' && e.message === '未找到该拉取请求');
 });

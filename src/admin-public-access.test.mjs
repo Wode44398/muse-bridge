@@ -127,7 +127,7 @@ test('经快速隧道临时地址远程连着：重启 / 更新服务端、换�
     // 对外地址一栏留空（界面会带上 url: ''，覆盖掉以前存过的地址）
     const tk = await raw('POST', '/api/admin/public-access', { mode: 'token', token: 'eyJ' + 'a'.repeat(80), url: '' }, viaTunnel);
     assert.equal(tk.code, 409, '换命名隧道却不知道新地址');
-    assert.match(tk.body.error, /还不知道新的对外地址/);
+    assert.match(tk.body.error, /尚无法获取新的对外地址/);
     assert.equal((await call('GET', '/api/admin/public-access')).body.mode, 'quick', '没动');
   } finally {
     await call('POST', '/api/admin/public-access', { mode: 'off' });

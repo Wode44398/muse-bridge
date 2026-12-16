@@ -432,7 +432,7 @@ export async function migrate(ctx, { session, toAccount } = {}) {
   if (toId === HUB_ID) {
     if (!hubServices(ctx).length) throw err(403, ctx?.kind === 'admin' ? '模型中心里没有给 Codex 用的模型（模型中心 › 服务 › 去向勾上 Codex）' : '模型中心没有共享给你的 Codex 模型', 'no-hub-model');
   } else if (ctx?.kind !== 'admin' && !reachable(ctx, listAccounts()).some((a) => a.id === toId)) {
-    throw err(403, '这个 Codex 账号没有共享给你', 'not-shared');
+    throw err(403, '此 Codex 账号未共享给你', 'not-shared');
   }
   const meta = codexHist.readThreadMeta(id, ctx.codexHist) || {};
   const side = sideModel(ctx, meta, fromId, toId);

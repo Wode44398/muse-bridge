@@ -63,7 +63,7 @@ test("P13 读工作区外：有人在场就弹卡；「允许这一次」带放�
   };
   await runAnswering(session, "看看外面那份笔记", once);
   assert.equal(asks.length, 1);
-  assert.match(JSON.stringify(asks[0]), /要读工作区外的目录/);
+  assert.match(JSON.stringify(asks[0]), /请求以只读方式访问工作区外的目录/);
   assert.ok(JSON.stringify(asks[0]).includes(JSON.stringify(outside).slice(1, -1)), "卡上写着要放行的目录");
   const r1 = resultOf(session.state!.messages, "r1");
   assert.ok(r1.ok, r1.text);

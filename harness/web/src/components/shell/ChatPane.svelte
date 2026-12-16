@@ -90,8 +90,8 @@
   data-pane={index}
   aria-label={split
     ? focused
-      ? t("第 {n} 格：{title}（当前）", { n: index + 1, title: tr(chat.title?.trim() ?? "") || t("新对话") })
-      : t("第 {n} 格：{title}", { n: index + 1, title: tr(chat.title?.trim() ?? "") || t("新对话") })
+      ? t("窗格 {n}：{title}（当前）", { n: index + 1, title: tr(chat.title?.trim() ?? "") || t("新对话") })
+      : t("窗格 {n}：{title}", { n: index + 1, title: tr(chat.title?.trim() ?? "") || t("新对话") })
     : undefined}
   onpointerdowncapture={claim}
   onfocusincapture={claim}

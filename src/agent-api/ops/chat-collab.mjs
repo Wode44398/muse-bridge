@@ -339,9 +339,9 @@ export async function askFirstForChatSend(ctx, gen, args, toolUseId) {
   const a = args || {};
   // 家名用显示名（Antigravity / Codex），不把内部 id 放上卡；「允许」那一项的说明 = 固定前缀 + 正文开头（正文是模型写的，开头可以写成误导的话）
   const fam = a.agent && a.agent !== 'claude' ? labelOf(a.agent) + ' ' : '';
-  const question = a.sessionId ? `Claude 请求向${fam ? ' ' + fam : ''}会话「${String(a.sessionId).slice(0, 8)}」发送一条消息，是否允许？` : `Claude 请求新开${fam ? ' ' + fam : ''}会话并交代任务，是否允许？`;
+  const question = a.sessionId ? `Claude 请求向${fam ? ' ' + fam : ''}会话「${String(a.sessionId).slice(0, 8)}」发送一条消息，是否允许？` : `Claude 请求新建${fam ? ' ' + fam : ''}会话并派发任务，是否允许？`;
   const body = String(a.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  const detail = body ? (a.sessionId ? '发送内容：' : '交代内容：') + body : '';
+  const detail = body ? (a.sessionId ? '发送内容：' : '任务说明：') + body : '';
   const ok = await confirmInSession(ctx, gen, { question, detail, toolUseId, toolName: BRIDGE_CALL_TOOL });
   return ok ? null : ASK_REFUSED;
 }

@@ -174,5 +174,5 @@ test("界面：通知在时间线上是一行提示（哪些 job 跑完了、结
   const ends = composeNotice([{ id: "job3-ab", owner: "s", command: "npm test", status: "exit 1", ok: false, byUser: false, tail: "1 failing" }], []);
   assert.equal(taskNoticeText(ends), "后台任务已完成：job3-ab (exit 1)");
   const watch = composeNotice([], [{ id: "job4-cd", command: "npm run dev", lines: ["listening on 5173"] }]);
-  assert.equal(taskNoticeText(watch), "后台任务输出了在盯的内容：job4-cd");
+  assert.equal(taskNoticeText(watch), "后台任务输出了匹配监视条件的内容：job4-cd");
 });

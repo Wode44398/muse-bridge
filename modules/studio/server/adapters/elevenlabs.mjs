@@ -111,8 +111,8 @@ const MUSIC_FORMATS = [{ value: 'auto', label: '自动' }, ...MUSIC_FORMAT_IDS.m
 const MP3_OUT = ['auto', ...MUSIC_FORMAT_IDS.filter((v) => v.startsWith('mp3_'))];
 const NORMALIZE = [
   { value: 'auto', label: '自动' },
-  { value: 'on', label: '总是做' },
-  { value: 'off', label: '不做' },
+  { value: 'on', label: '始终' },
+  { value: 'off', label: '从不' },
 ];
 
 // 音色设置（voice_settings 的各项）：按型号挑。默认值＝文档默认，只在「音色设置＝自定义」时出现并发送
@@ -136,17 +136,17 @@ const FX_FIELD = { effectFilter: 'filter_preset_id', effectDistance: 'distance',
  */
 function speechCard(label, desc, { vs, lang = true }) {
   const params = [
-    P.voice('voice', '音色', { default: DEFAULT_VOICE, desc: '下拉来自账号自己的音色和官方预置音色' }),
+    P.voice('voice', '音色', { default: DEFAULT_VOICE, desc: '可选账号自有音色与官方预置音色' }),
     ...(lang ? [P.text('languageCode', '语言代码', { max: 8, desc: 'ISO 639-1，如 zh、en' })] : []),
-    P.enum('voiceSettings', '音色设置', [{ value: '', label: '用音色自带' }, { value: 'custom', label: '自定义' }], { group: 'advanced', default: '' }),
+    P.enum('voiceSettings', '音色设置', [{ value: '', label: '使用音色默认设置' }, { value: 'custom', label: '自定义' }], { group: 'advanced', default: '' }),
     ...vs.map((k) => VS[k]()),
     P.enum('outputFormat', '输出格式', TTS_FORMATS, { group: 'advanced', default: DEFAULT_TTS_FORMAT }),
     P.enum('applyTextNormalization', '数字与缩写', [{ value: '', label: '服务端默认' }, ...NORMALIZE], { group: 'advanced', default: '', desc: 'Flash v2.5 默认不做' }),
     P.seed({ desc: '尽量复现，不保证' }),
-    P.text('previousText', '前文', { max: 2000, multiline: true, desc: '拼接多段时保持语气连贯' }),
+    P.text('previousText', '前文', { max: 2000, multiline: true, desc: '多段拼接时保持语气连贯' }),
     P.text('nextText', '后文', { max: 2000, multiline: true }),
     P.json('pronunciationDictionaryLocators', '发音词典', { array: true, desc: '[{ "pronunciation_dictionary_id": "…", "version_id": "…" }]，最多 3 个' }),
-    P.bool('usePvcAsIvc', '专业克隆走快速版', { desc: '用专业克隆音色的快速克隆版本' }),
+    P.bool('usePvcAsIvc', '专业克隆走快速版', { desc: '使用专业克隆音色的快速克隆版本' }),
     P.text('effectFilter', '音效滤镜', { max: 64, ...FX, desc: '如 phone、old_radio' }),
     P.num('effectDistance', '距离', 0, 1, { step: 0.05, default: 0, ...FX }),
     P.text('effectEnvironment', '混响空间', { max: 64, ...FX, desc: '如 small_room、hall' }),
@@ -197,11 +197,11 @@ function musicCard(label, desc) {
   const params = [
     // 界面对数字总会发一个值（没有默认就发下限）：「模型定时长」开着时不发时长（＝文档的「不给就由模型决定」）
     P.bool('autoDuration', '模型定时长', { group: 'basic', default: true }),
-    P.num('durationSeconds', '时长', 3, 300, { group: 'basic', step: 1, integer: true, default: 30, format: 'duration', unit: 's', when: { autoDuration: false }, desc: '用分段计划时不生效' }),
-    P.bool('forceInstrumental', '纯音乐', { group: 'basic', default: false, desc: '用分段计划时不生效' }),
+    P.num('durationSeconds', '时长', 3, 300, { group: 'basic', step: 1, integer: true, default: 30, format: 'duration', unit: 's', when: { autoDuration: false }, desc: '使用分段计划时不生效' }),
+    P.bool('forceInstrumental', '纯音乐', { group: 'basic', default: false, desc: '使用分段计划时不生效' }),
     P.enum('outputFormat', '输出格式', MUSIC_FORMATS, { group: 'advanced', default: 'auto' }),
     P.json('compositionPlan', '分段计划', { desc: '{ "chunks": [{ "text", "duration_ms", "positive_styles" }] }；给了就不发提示词、时长、纯音乐' }),
-    P.seed({ max: 2147483647, desc: '只配分段计划' }),
+    P.seed({ max: 2147483647, desc: '仅适用于分段计划' }),
     P.bool('signWithC2pa', 'C2PA 签名', { when: { outputFormat: MP3_OUT } }),
     P.bool('storeForInpainting', '留作局部重写'),
     P.text('finetuneId', '精调模型', { max: 100 }),
@@ -278,7 +278,7 @@ function audioEffectsOf(p) {
 // —— 生成：配音与音乐都是同步请求，回的就是音频二进制 ——
 async function runSpeech(req, provider, ctx, common) {
   const p = req.params || {};
-  if (!String(req.prompt || '').trim()) throw new AdapterError('要配音的文字是空的');
+  if (!String(req.prompt || '').trim()) throw new AdapterError('配音文本为空');
   const vs = voiceSettingsOf(p);
   const fx = audioEffectsOf(p);
   const body = mergeBody({
@@ -336,12 +336,12 @@ export const elevenlabsAdapter = {
 
   // GET /user/subscription：账户与字符额度（只读）。401 / 403 → 「API Key 无效」
   async test(provider, { secret, dispatcher, signal }) {
-    if (!secret?.key) throw new AdapterError('还没填 API Key');
+    if (!secret?.key) throw new AdapterError('尚未填写 API Key');
     let j;
     try {
       j = await http(joinUrl(base(provider), 'user/subscription'), { headers: authHeaders(provider, secret.key), timeoutMs: 30_000, dispatcher, signal, label: 'ElevenLabs' });
     } catch (e) {
-      if (e.status === 401 || e.status === 403) throw new AdapterError('API Key 无效或没有权限（Key 设了接口范围限制的话，要允许读取账户信息）', { status: e.status, detail: e.detail });
+      if (e.status === 401 || e.status === 403) throw new AdapterError('API Key 无效或权限不足。如果 Key 设置了接口范围限制，请允许读取账户信息。', { status: e.status, detail: e.detail });
       throw e;
     }
     const tier = j?.tier || '未知';
@@ -363,7 +363,7 @@ export const elevenlabsAdapter = {
 
   // 音色：账号自己的（non-community）在前，官方预置（default）在后；音色库（community）太大，不全拉
   async voices(provider, { secret, dispatcher, signal }) {
-    if (!secret?.key) throw new AdapterError('这个服务还没填 API Key');
+    if (!secret?.key) throw new AdapterError('此服务尚未配置 API Key');
     const own = await pageVoices(provider, secret.key, 'non-community', { dispatcher, signal });
     const premade = await pageVoices(provider, secret.key, 'default', { dispatcher, signal });
     const seen = new Set();
@@ -374,7 +374,7 @@ export const elevenlabsAdapter = {
 
   async run(req, provider, ctx) {
     const key = ctx.secret?.key;
-    if (!key) throw new AdapterError('这个服务还没填 API Key');
+    if (!key) throw new AdapterError('此服务尚未配置 API Key');
     const common = { headers: authHeaders(provider, key), timeoutMs: (provider.timeoutSec || 600) * 1000, signal: ctx.signal, dispatcher: ctx.dispatcher };
     if (req.kind === 'speech') return runSpeech(req, provider, ctx, common);
     if (req.kind === 'music') return runMusic(req, provider, ctx, common);

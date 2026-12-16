@@ -67,7 +67,7 @@
   {/snippet}
   {#if !total}
     <div class="op-empty">
-      <p>{t('没有可用模型')}</p>
+      <p>{t('暂无可用模型')}</p>
       <button class="op-go" onclick={() => { onclose?.(); openSettings('studio'); }}>{t('打开 Media Studio 设置')}</button>
     </div>
   {:else if !vendors.length && !hits.length}
@@ -95,7 +95,7 @@
           {#if r.variants.length > 1}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <span class="mp-sw" onclick={(e) => viaService(e, r)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') viaService(e, r); }}>
-              <Segmented size="xs" tone="paper" label={t('走哪家')} value={String(sel.provider?.id)}
+              <Segmented size="xs" tone="paper" label={t('服务商')} value={String(sel.provider?.id)}
                 options={r.variants.map((x) => ({ value: String(x.provider?.id), label: tr(x.short), glyph: providerLogo(x.provider) || '', title: tr(x.provider?.name || '') }))} onchange={() => {}} />
             </span>
           {:else}

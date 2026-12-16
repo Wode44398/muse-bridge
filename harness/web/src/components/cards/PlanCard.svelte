@@ -34,8 +34,8 @@
           ? t("计划已退回")
           : item.cancelled
             ? item.cancelReason === "timeout"
-              ? t("超时没人审，计划保持未批准")
-              : t("没等到决定，这一轮已结束")
+              ? t("审批超时，计划未批准")
+              : t("本轮已结束，未作决定")
             : interactive
               ? t("计划待批准")
               : t("计划未批准"),
@@ -90,14 +90,14 @@
           <TextField
             size={coarse ? "md" : "sm"}
             bind:value={note}
-            placeholder={t("要改什么？（可留空直接退回）")}
+            placeholder={t("修改意见（可选）")}
             enterkeyhint="send"
             onkeydown={onNoteKey}
           />
         </span>
       {/if}
       <Button variant={noteOpen ? "secondary" : "ghost"} size={big} disabled={handing} onclick={returnBack}>
-        {noteOpen ? t("确认退回") : t("退回修改")}
+        {noteOpen ? t("退回") : t("退回修改")}
       </Button>
     </span>
     <span class="grp">
@@ -106,10 +106,10 @@
           variant="secondary"
           size={big}
           loading={handing}
-          title={t("在一个干净上下文的新会话里实施这份计划（自主档）；这边就此收尾")}
+          title={t("以「自主执行」模式在上下文全新的会话中实施此计划，并结束本轮")}
           onclick={toNewSession}
         >
-          {handing ? t("正在转…") : ctxPct ? t("在新会话中实施（上下文 {pct}%）", { pct: ctxPct }) : t("在新会话中实施")}
+          {handing ? t("正在转交…") : ctxPct ? t("在新会话中实施（上下文 {pct}%）", { pct: ctxPct }) : t("在新会话中实施")}
         </Button>
       {/if}
       <Button variant="accent" size={big} disabled={handing} onclick={approve}>{t("批准并执行")}</Button>
@@ -122,7 +122,7 @@
   icon="todo"
   {title}
   {where}
-  sub={interactive && item.deadlineAt ? t("{time} 前没人审，就保持计划模式、以这份计划收尾", { time: clockOf(item.deadlineAt) }) : ""}
+  sub={interactive && item.deadlineAt ? t("若 {time} 前未审批，将保持计划模式并以此计划结束本轮", { time: clockOf(item.deadlineAt) }) : ""}
   live={interactive}
   deadlineAt={interactive ? item.deadlineAt : undefined}
   windowMs={cardWindowMs("plan", true)}

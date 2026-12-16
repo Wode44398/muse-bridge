@@ -26,7 +26,7 @@
   let busy = $state('');        // 正在切换的 agent id
   async function load() {
     try { data = await api.get('/api/agents'); err = ''; }
-    catch (e) { err = e?.status === 403 || e?.status === 401 ? t('只有管理员能改这里') : t('读取失败：{reason}', { reason: tr(String(e?.message || e)) }); }
+    catch (e) { err = e?.status === 403 || e?.status === 401 ? t('仅管理员可修改此设置') : t('读取失败：{reason}', { reason: tr(String(e?.message || e)) }); }
   }
   load();
 
@@ -44,9 +44,9 @@
     // 关掉最后一个开着的 agent 之前问一句：全关之后所有人（包括你自己）都只剩主页。
     // 走应用内弹窗（异步）：问的这段时间里可能已经有别的切换在跑，回来再看一眼 busy
     if (!next && data.agents.filter((x) => x.enabled).length <= 1) {
-      const ok = await uiConfirm(t('关闭 {name}？', { name: a.label }), {
-        detail: t('这是最后一个开着的 agent，关掉后所有客户端都没有可用的分页。确定吗？'),
-        okLabel: t('关掉'), danger: true,
+      const ok = await uiConfirm(t('停用 {name}？', { name: a.label }), {
+        detail: t('这是最后一个已启用的 agent。关闭后，所有客户端都将没有可用的分页。'),
+        okLabel: t('停用'), danger: true,
       });
       if (!ok || busy) return;
     }
@@ -66,17 +66,17 @@
     dimensio: { c: '#6e6e73', g: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 15.5h16"/><path d="M6.5 15.5a5.5 5.5 0 0 1 11 0"/><path d="M12 5v14"/></svg>' },
   };
   const statusText = (a) => {
-    if (!a.runnable) return tr(a.note) || t('这台机器上不可用');
-    if (!a.switch) return t('已关闭 · 所有客户端都不显示');
-    const bits = [a.authed ? t('可用') : t('还没配认证')];
+    if (!a.runnable) return tr(a.note) || t('此服务器上不可用');
+    if (!a.switch) return t('已关闭 · 所有客户端均不显示');
+    const bits = [a.authed ? t('可用') : t('尚未配置认证')];
     if (!a.multiUser) bits.push(t('仅管理员（尚不支持多用户）'));
     return bits.join(' · ');
   };
   const AUTH_HINT = {
-    claude: t('在「服务端控制台 → Claude 账号」里添加 `claude setup-token` 生成的长期 token，或在服务器环境里配 ANTHROPIC_API_KEY。'),
-    gemini: t('在「设置 › Agent › Vertex」里上传 Google 云凭据 JSON。'),
-    codex: t('在服务器上跑一次 codex login（或配 OPENAI_API_KEY）。'),
-    dimensio: t('在 dimensio 的 .env 里填至少一家厂商的 API key（DeepSeek / 智谱 / Kimi / Qwen / Anthropic / Gemini）。'),
+    claude: t('在「服务端控制台 › Claude 账号」中添加由 `claude setup-token` 生成的长期 token，或在服务器环境变量中设置 ANTHROPIC_API_KEY。'),
+    gemini: t('在「设置 › Agent › Vertex」中上传 Google 云凭据 JSON。'),
+    codex: t('在服务器上运行 codex login，或设置 OPENAI_API_KEY。'),
+    dimensio: t('在 dimensio 的 .env 中填写至少一家服务商的 API Key（DeepSeek / 智谱 / Kimi / Qwen / Anthropic / Gemini）。'),
   };
   // 只有一个服务端（不再分主机端 / 服务端），这里只说人数
   const editionLine = $derived(!data ? '' : data.features?.multiUser ? t('多用户') : t('单人'));
@@ -100,7 +100,7 @@
       {#if err}
         <div class="sa-empty">{err}</div>
       {:else if !data}
-        <div class="sa-empty">{t('载入中…')}</div>
+        <div class="sa-empty">{t('正在加载…')}</div>
       {:else}
         <div class="sa-card">
           <div class="sa-rows">
@@ -117,20 +117,16 @@
             {/each}
           </div>
         </div>
-        <div class="sa-foot">
-          {t('关掉的 agent：手机、网页、桌面客户端都不再显示它的分页，服务器上也不再拉起它的常驻进程；改动立刻生效。')}
-          {#if data.features?.multiUser}{t('注册用户能用哪些 agent，另在「服务端控制台 → 用户」里按人勾选。')}{/if}
-        </div>
 
         {#if data.agents.some((a) => a.runnable && a.switch && !a.authed)}
-          <div class="sa-card-h sec">{t('还没配认证')}</div>
+          <div class="sa-card-h sec">{t('尚未配置认证')}</div>
           <div class="sa-card">
             <div class="sa-rows">
               {#each data.agents.filter((a) => a.runnable && a.switch && !a.authed) as a (a.id)}
                 <div class="sa-row">
                   <span class="sa-row-tx"><span>{a.label}</span><small>{AUTH_HINT[a.id]}</small></span>
                   {#if a.id === 'claude' && consoleOk}
-                    <button class="sa-btn sm" onclick={() => { ui.agentsOpen = false; sa.page = 'accounts'; ui.serverAdminOpen = true; }}>{t('去配置')}</button>
+                    <button class="sa-btn sm" onclick={() => { ui.agentsOpen = false; sa.page = 'accounts'; ui.serverAdminOpen = true; }}>{t('前往配置')}</button>
                   {/if}
                 </div>
               {/each}

@@ -60,14 +60,14 @@ export function folderDropZone({ key, name, ctx, rel, onDone, disabled = false, 
     spring,
     // 没给 name 时中文仍是「移到「这里」」，英文说 Move here——所以有无 name 各一个键
     label: (p) => (p?.count > 1
-      ? (name ? t('移 {n} 项到「{name}」', { n: p.count, name }) : t('移 {n} 项到「这里」', { n: p.count }))
-      : (name ? t('移到「{name}」', { name }) : t('移到「这里」'))),
+      ? (name ? t('移动 {n} 项到「{name}」', { n: p.count, name }) : t('移动 {n} 项到此处', { n: p.count }))
+      : (name ? t('移动到「{name}」', { name }) : t('移动到此处'))),
     accept: (p) => canMoveInto(p, ctx, rel),
     async drop(p) {
-      dropToast(t('移动中…'));
+      dropToast(t('正在移动…'));
       const r = await p.moveInto(rel, ctx);
       const where = name || t('目标文件夹');
-      if (r?.ok) dropToast(r.moved > 1 ? t('已移 {n} 项到「{name}」', { n: r.moved, name: where }) : t('已移到「{name}」', { name: where }));
+      if (r?.ok) dropToast(r.moved > 1 ? t('已将 {n} 项移至「{name}」', { n: r.moved, name: where }) : t('已移至「{name}」', { name: where }));
       else if (r?.moved) {
         const o = { n: r.moved, f: r.failed, name: where };
         dropToast(r.error ? t('{n} 项已移到「{name}」，{f} 项失败：{reason}', { ...o, reason: tr(r.error) }) : t('{n} 项已移到「{name}」，{f} 项失败', o));
@@ -107,7 +107,7 @@ export async function filesToStudio(payload, page = '') {
   const it = payload?.items?.[0];
   if (!it || it.isDir) return false;
   const kind = studioFileKind(it.name);
-  if (!kind) { dropToast(t('Media Studio 用不上这类文件')); return false; }
+  if (!kind) { dropToast(t('Media Studio 不支持此类文件')); return false; }
   const ws = payload.ctx?.ws || '';
   const direct = payload.ctx?.origin === 'cloud' && !ws && !nativeLocLocalOnly(payload.ctx?.locationId);
   if (kind === 'text') {
@@ -141,21 +141,21 @@ export async function attachToAgent(payload, target) {
   dropToast(t('正在准备…'));
   const atts = await payload.materials(target === 'claude');
   const want = payload.count || 1;
-  if (!atts?.length) { dropToast(want > 1 ? t('准备失败') : (payload.isDir && payload.ctx?.origin === 'local' ? t('手机本地文件夹没有可发送的形态') : t('准备失败'))); return false; }
+  if (!atts?.length) { dropToast(want > 1 ? t('准备失败') : (payload.isDir && payload.ctx?.origin === 'local' ? t('无法发送手机本地文件夹') : t('准备失败'))); return false; }
   let ok = 0;
   for (const att of atts) if (await pushAttachment(target, att)) ok++;
   if (!ok) return false;
   const who = AGENT_LABEL[target] || t('对话');
-  dropToast(ok < want ? t('{ok}/{n} 项已挂进 {agent} 的输入栏', { ok, n: want, agent: who }) : (ok > 1 ? t('已挂 {n} 项进 {agent} 的输入栏', { n: ok, agent: who }) : t('已挂进 {agent} 的输入栏', { agent: who })));
+  dropToast(ok < want ? t('已将 {ok}/{n} 项添加到 {agent} 输入框', { ok, n: want, agent: who }) : (ok > 1 ? t('已将 {n} 项添加到 {agent} 输入框', { n: ok, agent: who }) : t('已添加到 {agent} 输入框', { agent: who })));
   return true;
 }
 
-export function agentDropZone(target, { key = 'chat:' + target, label = t('挂进这个对话'), disabled = false } = {}) {
+export function agentDropZone(target, { key = 'chat:' + target, label = t('添加到此对话'), disabled = false } = {}) {
   return {
     key,
     effect: 'send',
     // label 是调用方给的一整句动作（已按界面语言翻好）；英文把件数放括号里，避免拆动作短语
-    label: (p) => (p?.count > 1 ? t('把 {n} 项{action}', { n: p.count, action: label }) : label),
+    label: (p) => (p?.count > 1 ? t('将 {n} 项{action}', { n: p.count, action: label }) : label),
     disabled,
     accept: (p) => p?.type === WS_FILE && !!p.materials,
     drop: (p) => attachToAgent(p, target),
@@ -197,7 +197,7 @@ export async function attachDescriptorToAgent(desc, target) {
       if (await pushAttachment(target, att)) ok++;
     } catch {}
   }
-  dropToast(ok ? t('已挂进 {agent} 的输入栏', { agent: AGENT_LABEL[target] || t('对话') }) : t('准备失败'));
+  dropToast(ok ? t('已添加到 {agent} 输入框', { agent: AGENT_LABEL[target] || t('对话') }) : t('准备失败'));
   return ok > 0;
 }
 

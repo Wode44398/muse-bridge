@@ -184,7 +184,7 @@
 
 <div class="vp-anchor" class:narrow class:selected={!!cur} class:open bind:this={anchorEl}>
   <button type="button" class="vp-btn" class:on={!!cur} class:open bind:this={trigEl}
-    aria-haspopup="dialog" aria-expanded={open} aria-label={t('按模型厂筛选')} title={cur ? tr(cur.name) : t('按模型厂筛选')}
+    aria-haspopup="dialog" aria-expanded={open} aria-label={t('按厂商筛选')} title={cur ? tr(cur.name) : t('按厂商筛选')}
     onclick={openMenu}>
     {#if cur}
       <BrandLogo plain size={narrow ? 15 : 14} logo={cur.logo} name={cur.name} />
@@ -207,14 +207,14 @@
   <div class="vp-layer" class:narrow use:portal>
     <button type="button" class="vp-bg" tabindex="-1" aria-label={t('关闭')} onclick={() => close(true)}></button>
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div class="vp-pop" class:multi={multiCol} role="dialog" aria-label={t('按模型厂筛选')}
+    <div class="vp-pop" class:multi={multiCol} role="dialog" aria-label={t('按厂商筛选')}
       bind:this={popEl} style={narrow ? '' : popStyle} style:transform-origin={narrow ? 'bottom center' : popOrigin}
       onkeydown={onPopKey}>
       {#if narrow}
         <div class="vp-sheet-hd">
           <span class="vp-grab" aria-hidden="true"></span>
           <div class="vp-sheet-bar">
-            <span class="vp-sheet-title">{t('按模型厂筛选')}</span>
+            <span class="vp-sheet-title">{t('按厂商筛选')}</span>
             <button type="button" class="vp-sheet-x" aria-label={t('关闭')} onclick={() => close(true)}>{@html svg(G.close, 1.8)}</button>
           </div>
         </div>
@@ -246,7 +246,7 @@
         </div>
       {/if}
 
-      <div class="vp-list" bind:this={listEl} role="listbox" aria-label={t('按模型厂筛选')}>
+      <div class="vp-list" bind:this={listEl} role="listbox" aria-label={t('按厂商筛选')}>
         {#if shown.length}
           <div class="vp-grid" class:multi={multiCol}>
             {#each shown as v, i (v.key)}
@@ -262,7 +262,7 @@
             {/each}
           </div>
         {:else}
-          <div class="vp-empty">{t('没有匹配的厂商')}</div>
+          <div class="vp-empty">{t('无匹配的厂商')}</div>
         {/if}
       </div>
     </div>

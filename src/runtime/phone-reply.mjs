@@ -39,7 +39,7 @@ export async function routePhoneReply(ctx, body, deps = testDeps || {}) {
   const owner = String(body?.owner || '').trim();
   const agent = String(body?.agent || '').trim();
   let text = String(body?.text ?? '').trim();
-  if (!text) return { ok: false, error: '回复是空的' };
+  if (!text) return { ok: false, error: '回复内容为空' };
   if (agent === 'connector') return { ok: false, error: '连接器的调用方不在 bridge 里，回复送不过去' };
   if (!AGENTS.has(agent)) return { ok: false, error: '不认识的 agent：' + (agent || '（空）') };
   if (!SID_RE.test(owner)) return { ok: false, error: '会话标识不对，回复送不过去' };

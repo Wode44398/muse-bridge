@@ -65,7 +65,7 @@ test('文件预览锁在技能目录里', () => {
   const a = addMine('alice', 'notes');
   assert.deepEqual(ms.listMemberSkillFiles('alice', a.id).map((f) => f.path), ['SKILL.md', 'scripts/run.py']);
   assert.match(ms.readMemberSkillFile('alice', a.id, 'SKILL.md'), /name: notes/);
-  assert.throws(() => ms.readMemberSkillFile('alice', a.id, '../../registry.json'), /越界/);
+  assert.throws(() => ms.readMemberSkillFile('alice', a.id, '../../registry.json'), /超出允许范围/);
   assert.throws(() => ms.readMemberSkillFile('bob', a.id, 'SKILL.md'), /不存在/);
 });
 

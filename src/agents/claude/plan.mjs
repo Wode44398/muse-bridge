@@ -112,7 +112,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   if (isCustomModelId(model) && !custom) {
     if (isSpare || !res) return null;
     writeSseHeaders(res);
-    genWrite(res, { type: 'error', kind: 'model', title: '模型不可用', message: !cpOwner ? '这里不能用自定义 API' : '这个自定义模型已被删除或停用，换一个模型再发' });
+    genWrite(res, { type: 'error', kind: 'model', title: '模型不可用', message: !cpOwner ? '此处无法使用自定义 API' : '该自定义模型已被删除或停用，请选择其他模型后重新发送。' });
     res.end();
     return null;
   }

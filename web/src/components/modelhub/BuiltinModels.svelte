@@ -27,7 +27,7 @@
     </div>
   </section>
 {:else}
-  <p class="none">{t('这个服务里没有模型')}</p>
+  <p class="none">{t('此服务暂无模型')}</p>
 {/each}
 
 <style>

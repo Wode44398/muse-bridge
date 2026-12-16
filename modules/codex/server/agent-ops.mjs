@@ -193,8 +193,8 @@ async function send(ctx, args, env, kit) {
   r.res.detach();
   const got = (sessEv && sessEv.sessionId) || sid;
   if (!got) {
-    if (errEv) throw new kit.OpError('failed', String(errEv.message || '没能开始'));
-    throw new kit.OpError('failed', r.timedOut ? '等了 90 秒还没开始，稍后用 overview 看看' : '没能开始这一轮');
+    if (errEv) throw new kit.OpError('failed', String(errEv.message || '启动失败'));
+    throw new kit.OpError('failed', r.timedOut ? '90 秒内未开始，请稍后用 overview 查看' : '无法开始本轮');
   }
   return (await waitCodexTurn(ctx, got, args.wait || 0, env.signal)) || { sessionId: got, status: 'running', next: 'chat.wait（agent:"codex"）等结果' };
 }

@@ -172,10 +172,10 @@ test("#103 计划卡：退回（意见、设备）与批准落盘，重建出与
   assert.deepEqual(p1.meta?.plan, { id: asks[0].id, decided: "returned", by: pc, note: "第二步换 sqlite" });
   assert.deepEqual(p2.meta?.plan, { id: asks[1].id, decided: "approved", by: phone });
   // 工具行第二行只说结论（U8 的 outcome）：刷新后重建与直播同一句，不再露出给模型看的英文原文
-  assert.equal(p1.meta?.outcome, "被退回修改");
-  assert.equal(p2.meta?.outcome, "已批准，接着执行");
+  assert.equal(p1.meta?.outcome, "已退回修改");
+  assert.equal(p2.meta?.outcome, "已批准，继续执行");
   const ends = events.filter((e) => e.e === "tool_end").map((e) => e.outcome);
-  assert.deepEqual(ends, ["被退回修改", "已批准，接着执行"], "直播的 tool_end 也带同一句");
+  assert.deepEqual(ends, ["已退回修改", "已批准，继续执行"], "直播的 tool_end 也带同一句");
 
   const rebuilt = [planItemFromResult("x1", { plan: "1. 改 A" }, p1), planItemFromResult("x2", { plan: "1. 改 A\n2. 用 sqlite" }, p2)];
   assert.ok(rebuilt.every(Boolean));
@@ -198,7 +198,7 @@ test("#103 计划卡：退回（意见、设备）与批准落盘，重建出与
   const p3 = resultBlock(s2, "x3");
   assert.equal(p3.meta?.plan?.decided, null);
   assert.equal(p3.meta?.plan?.cancelled, "timeout");
-  assert.equal(p3.meta?.outcome, "超时没人审，计划保持未批准");
+  assert.equal(p3.meta?.outcome, "审批超时，计划未批准");
   const item3 = planItemFromResult("x3", { plan: "1. 改 B" }, p3);
   assert.equal(item3?.cancelled, true);
   assert.equal(item3?.cancelReason, "timeout");

@@ -521,7 +521,7 @@
 {#if P}
   <div class="dt collab-ink i27ink" class:dark class:idle class:noglass={!glassState.on} bind:this={root} inert={idle} style:--dt-top={top} style:--dt-bottom={bottom}>
     <!-- 背后的主页：虚化、压暗；点它收回 -->
-    <button type="button" class="scrim" style:opacity={scrimK} style:--sd={scrimA} tabindex="-1" aria-label={t('收回详情')} onclick={scrimTap}>
+    <button type="button" class="scrim" style:opacity={scrimK} style:--sd={scrimA} tabindex="-1" aria-label={t('关闭详情')} onclick={scrimTap}>
       <canvas class="sbc" use:backdrop={{ blur: CARD.scrimBlur, z: 1000, fill: () => ({ c: 0, a: scrimA }) }} aria-hidden="true"></canvas>
     </button>
     <i class="area" bind:this={areaEl} aria-hidden="true"></i>
@@ -552,7 +552,7 @@
               <span class="dgoal" style:opacity={titleOp} style:transform={titleS < 1 ? `scale(${titleS.toFixed(4)})` : null}>{G.goal || P.title}</span>
               <span class="dsub" style:opacity={headOp}>{sub}</span>
             </span>
-            <button type="button" class="x" style:opacity={headOp} data-lp-ignore aria-label={t('收回详情')} onclick={close}>
+            <button type="button" class="x" style:opacity={headOp} data-lp-ignore aria-label={t('关闭详情')} onclick={close}>
               <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.8 3.8l6.4 6.4M10.2 3.8l-6.4 6.4" /></svg>
             </button>
           </header>

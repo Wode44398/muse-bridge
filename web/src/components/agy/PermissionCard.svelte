@@ -48,7 +48,7 @@
     if (toolMeta.category === 'read') {
       return sum ? `${tr(sum)} · ${t('请求读取工作空间外或受保护的文件')}` : t('请求读取工作空间外或受保护的文件');
     }
-    return sum ? tr(sum) : (tr(perm.title) || t('需要确认是否允许执行此工具操作'));
+    return sum ? tr(sum) : (tr(perm.title) || t('请求执行此工具操作'));
   });
 
   const options = $derived.by(() => {

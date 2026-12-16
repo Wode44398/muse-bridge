@@ -109,8 +109,8 @@ test('控制通道：派发 → 设备执行 → 回传；归属检查；掉线�
   await assert.rejects(deviceDispatch({ kind: 'user', key: 'u:bob' }, device.id, 'sysinfo', {}), /不属于你/);
   await assert.rejects(deviceDispatch({ kind: 'admin', key: 'admin' }, device.id, 'sysinfo', {}, { by: 'claude' }), /不属于你/);
   // 排障口派到成员的电脑还要成员自己允许过「查看我的电脑」（开源路线 S2-7，runtime/admin-access.mjs），并在他那边记一笔
-  await assert.rejects(deviceDispatch({ kind: 'admin', key: 'admin' }, device.id, 'sysinfo', {}, { by: 'admin' }), /没有允许管理员查看他的电脑/);
-  await assert.rejects(deviceDispatch({ kind: 'admin', key: 'admin' }, device.id, 'desktop', { action: 'screenshot' }, { by: 'admin', anyOwner: true }), /没有允许管理员查看他的电脑/);
+  await assert.rejects(deviceDispatch({ kind: 'admin', key: 'admin' }, device.id, 'sysinfo', {}, { by: 'admin' }), /未允许管理员查看或操作其电脑/);
+  await assert.rejects(deviceDispatch({ kind: 'admin', key: 'admin' }, device.id, 'desktop', { action: 'screenshot' }, { by: 'admin', anyOwner: true }), /未允许管理员查看或操作其电脑/);
   // 远程更新客户端不用他允许（不看他电脑上的东西）：放行到设备那边（假设备不认这个 op）
   await assert.rejects(deviceDispatch({ kind: 'admin', key: 'admin' }, device.id, 'client.update', {}, { by: 'admin', anyOwner: true }), /未知 op/);
   const users = await import('./users.mjs');
@@ -277,7 +277,7 @@ test('同机内部接口·按人令牌（注册用户的 dimensio）：只看得
   assert.equal(viaLink.body.device.name, 'F2');
   assert.equal(viaLink.body.result.session, sid);
   assert.equal((await get('/api/internal/devices?by=dimensio&session=00000000-0000-0000-0000-000000000000', H)).body.link, '');
-  assert.match((await post('/api/internal/device-link', { by: 'dimensio', session: sid, link: 'ADM' }, H)).body.error, /找不到设备/);
+  assert.match((await post('/api/internal/device-link', { by: 'dimensio', session: sid, link: 'ADM' }, H)).body.error, /未找到设备/);
   assert.equal((await post('/api/internal/device-link', { by: 'dimensio', session: sid, link: 'none' }, H)).body.link, 'none');
   assert.match((await post('/api/internal/device-op', { op: 'desktop', args: {}, by: 'dimensio', session: sid }, H)).body.error, /不连接设备/);
   // 端口转发：列表只有自己的；老客户端不支持

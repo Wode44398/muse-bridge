@@ -252,6 +252,36 @@ export function upsertRecord(ctx, id, mutate, create = null) {
   }
 }
 
+/**
+ * 协作空间的目录整体挪了（collab/move.mjs movePath）：每条记录的 space 交给 map(space) → 新路径 | null（null = 不动）。
+ * 不经 upsertRecord：updatedAt 不动（它管「闲置 7 天自动归档」和列表先后，挪目录不算组有动静）；换成新对象（recordsRaw 的约定），
+ * 照常标脏写盘、加 rev、通知监听方。返回改了几条。
+ */
+export function rebaseRecordSpaces(ctx, map) {
+  if (typeof map !== 'function') return 0;
+  try {
+    const st = storeOf(ctx);
+    if (!st) return 0;
+    const changed = [];
+    st.list = st.list.map((r) => {
+      const next = r.space ? map(r.space) : null;
+      if (!next || next === r.space) return r;
+      const rec = { ...copy(r), space: str(next, 1000) };
+      changed.push(rec);
+      return rec;
+    });
+    if (!changed.length) return 0;
+    st.byId = new Map(st.list.map((r) => [r.id, r]));
+    st.rev = ++revSeq;
+    persistSoon(st);
+    for (const r of changed) notify(ctx, copy(r));
+    return changed.length;
+  } catch (e) {
+    console.log('[collab] 改组记录的协作空间失败：', e && e.message);
+    return 0;
+  }
+}
+
 /** 测试用：清内存（不删文件）。 */
 export function _resetGroups() { stores.clear(); dirty.clear(); if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; } }
 /** 测试用：模拟重启——先落盘，再清内存。 */

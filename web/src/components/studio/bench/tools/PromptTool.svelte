@@ -18,9 +18,9 @@
   const clear = $derived(ver?.asset?.params?.background === 'transparent' || ver?.turn?.tool === 'cutout');
   const dims = $derived(ver?.asset?.w && ver?.asset?.h ? `${ver.asset.w}×${ver.asset.h}` : '—');
   const bgs = $derived([
-    { value: 'checker', label: t('棋盘'), glyph: '<i class="bw-sw checker"></i>' },
-    { value: 'light', label: t('白'), glyph: '<i class="bw-sw light"></i>' },
-    { value: 'dark', label: t('墨'), glyph: '<i class="bw-sw dark"></i>' },
+    { value: 'checker', label: t('棋盘格'), glyph: '<i class="bw-sw checker"></i>' },
+    { value: 'light', label: t('浅色'), glyph: '<i class="bw-sw light"></i>' },
+    { value: 'dark', label: t('深色'), glyph: '<i class="bw-sw dark"></i>' },
   ]);
   function run() {
     const prompt = (bw.prompts[tool] || '').trim() || defaultPrompt(tool);
@@ -36,12 +36,12 @@
 
 {#if tool === 'vector' && svgNow}
   <div class="bw-sec">
-    <div class="bw-sec-h"><span>{t('这一版')}</span><span class="r mono">SVG</span></div>
+    <div class="bw-sec-h"><span>{t('此版本')}</span><span class="r mono">SVG</span></div>
     {#if !compact}
       <dl class="bw-kv">
         <dt>{t('文件')}</dt><dd class="mono">image/svg+xml</dd>
         <dt>{t('附带')}</dt><dd>{ver.png ? t('PNG 预览') : '—'}</dd>
-        <dt>{t('接着改')}</dt><dd>{ver.png ? t('按 PNG 预览改') : t('不能接着改')}</dd>
+        <dt>{t('继续编辑')}</dt><dd>{ver.png ? t('基于 PNG 预览') : t('不支持')}</dd>
       </dl>
     {/if}
   </div>
@@ -58,22 +58,16 @@
   </div>
   {#if tool === 'cutout' && clear}
     <div class="bw-sec">
-      <div class="bw-sec-h"><span>{t('预览底')}</span></div>
-      <Segmented options={bgs} value={bw.cutBg} full label={t('预览底')} onchange={(v) => (bw.cutBg = v)} />
+      <div class="bw-sec-h"><span>{t('预览背景')}</span></div>
+      <Segmented options={bgs} value={bw.cutBg} full label={t('预览背景')} onchange={(v) => (bw.cutBg = v)} />
     </div>
   {/if}
-  {#if !compact}
+  {#if !compact && tool === 'cutout'}
     <div class="bw-sec">
       <dl class="bw-kv">
-        {#if tool === 'cutout'}
-          <dt>{t('格式')}</dt><dd class="mono">PNG · RGBA</dd>
-          <dt>{t('背景')}</dt><dd>{t('透明')}</dd>
-          <dt>{t('尺寸')}</dt><dd class="mono">{dims}</dd>
-        {:else}
-          <dt>{t('输出')}</dt><dd>{t('SVG 分层 + PNG 预览')}</dd>
-          <dt>{t('文字')}</dt><dd>{t('保留为可改的文字')}</dd>
-          <dt>{t('续改链')}</dt><dd>{t('这一次不带历史')}</dd>
-        {/if}
+        <dt>{t('格式')}</dt><dd class="mono">PNG · RGBA</dd>
+        <dt>{t('背景')}</dt><dd>{t('透明')}</dd>
+        <dt>{t('尺寸')}</dt><dd class="mono">{dims}</dd>
       </dl>
     </div>
   {/if}
