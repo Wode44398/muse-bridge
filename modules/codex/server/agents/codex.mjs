@@ -28,7 +28,7 @@ import { touch } from '../pool/hosts.mjs';
 import { installAdopter, rememberOwner } from './codex/adopt.mjs';
 import { effectiveSettings, reasoningSummaryOf } from '../settings.mjs';
 import { poolSettings } from '../pool/accounts.mjs';
-import { HUB_ID, hubRoute, resolveHubModel, hubTurnModel } from '../hub/provider.mjs';
+import { HUB_ID, hubRoute, resolveHubModel, hubTurnModel, hubEffort } from '../hub/provider.mjs';
 import { normSpeed } from '../models/speed.mjs';
 import { ownsThread, threadAccount, claimThread } from '../ownership.mjs';
 
@@ -126,10 +126,12 @@ export async function runCodexChat(req, res, o) {
   // serviceTier = 交给 App Server 的 serviceTier（只有号池的 'priority'）；speed = 生效的速度档（null / 'fast' / 'ultrafast'，记进 sidecar）。
   //   号池：订阅只有 Fast，想要 fast / ultrafast 都按 priority 试，目录里这个型号没有 priority 就是 Standard；
   //   模型中心：App Server 不认 ultrafast，走型号名后缀「<标签>/<型号>@<档>」（hubTurnModel，见 models/speed.mjs 文件头）
+  const hubSpec = viaHub ? resolveHubModel(route.model, ctx)?.spec : null;
   const clampFor = (acct) => {
     if (viaHub) {
-      const { turnModel, tier } = hubTurnModel(ctx, route.model, wantTier);
-      return { model: route.model, turnModel, effort: wantEffort, serviceTier: null, speed: tier };
+      const effort = hubEffort(hubSpec, o.codexEffort || threadMeta.effort, CODEX_EFFORT_DEFAULT);
+      const { turnModel, tier } = hubTurnModel(ctx, route.model, wantTier, effort);
+      return { model: route.model, turnModel, effort, serviceTier: null, speed: tier };
     }
     const c = clampTurn(acct, { model: wantModel, effort: wantEffort, serviceTier: wantTier ? 'priority' : null });
     return { model: c.model, turnModel: c.model, effort: c.effort, serviceTier: c.serviceTier, speed: c.serviceTier === 'priority' ? 'fast' : null };
@@ -236,7 +238,7 @@ export async function runCodexChat(req, res, o) {
     let firstThread = resumeId;
     let firstTooling = threadMeta.tooling || null;
     // 带语音、这个型号又不收音频：不开跑，照实报出来
-    const deaf = voice.length > 0 && !hearsAudio(route.accountId, codexModel, { viaHub });
+    const deaf = voice.length > 0 && !hearsAudio(route.accountId, codexModel, { viaHub, spec: hubSpec });
     if (!resumeId && !viaHub && !deaf) {
       const spare = await takeSpare(ctx, { accountId: route.accountId, server: route.server, cwd });
       if (spare) { firstThread = spare.threadId; firstTooling = spare.tooling; }

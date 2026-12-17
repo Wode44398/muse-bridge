@@ -485,6 +485,11 @@ export function toolVerb(tool) {
       if (act === 'close') return R('Closed a port forward', 'Closing a port forward', 'Failed to close a port forward', port);
       return R('Checked port forwards', 'Checking port forwards', 'Failed to check port forwards');
     }
+    case 'ReportFindings': {
+      // 代码审查结论：meta 只给条数（逐条与分级在展开体，ToolRow findings）；服务端还没送来 findings 时不写数
+      const n = Array.isArray(input.findings) ? input.findings.length : -1;
+      return R('Reported', 'Reporting', 'Failed to report', n < 0 ? 'findings' : n === 0 ? 'no findings' : n === 1 ? '1 finding' : `${n} findings`);
+    }
     default: {
       // 官方 Desktop 专有工具（见 DESKTOP_TOOLS）
       const dt = DESKTOP_TOOLS[name];

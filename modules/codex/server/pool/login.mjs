@@ -102,7 +102,7 @@ export async function startDeviceLogin({ accountId = null, label = '' } = {}) {
   } else {
     id = newAccountId();
     isNew = true;
-    const home = createHome(id);
+    const home = createHome(id, { kind: 'chatgpt' });
     upsertAccount({ id, label: String(label || '').trim().slice(0, 40) || 'ChatGPT 账号', kind: 'chatgpt', home, pending: true });
   }
   if (byAccount.has(id)) throw err(409, '这个账号已有一个登录流程在进行', 'busy');

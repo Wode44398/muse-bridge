@@ -3,7 +3,7 @@
   // 右边 = 怎么跑、还剩多少（权限、上下文环）。每样只有一个入口：
   //   项目   首页点开换项目；线程里项目定了，点它在工作区打开项目文件
   //   环境 / 分支  只是写明白，不可点
-  //   权限   平时安静，只有「完全访问」用官方警示色把字露出来；点开选档
+  //   权限   三档等宽，完整名称保留在提示和菜单里
   //   环     悬停露出百分比，超过 85% 一直露着并且呼吸；点开是用量卡
   //   协作   只在协作空间的项目里（space 不为空）：环境之后一枚协作芯片（components/collab/inpage/CollabChip），点开是这个空间的
   //          工作组卡。卡由输入栏挂在 .comp-wrap 上（Composer.svelte），这一排里只有芯片；开合同别的弹层（cxPop 的 'collab'）
@@ -93,7 +93,7 @@
       aria-label={t('权限：{p}', { p: permLabel })}
       aria-expanded={cxPop.id === 'perm' ? 'true' : undefined}
       onclick={onPerm}
-    ><Icon name={perm === 'full' ? 'shield-warn' : 'shield'} /><span class="t">{permLabel}</span></button>
+    ><Icon name={`perm-${perm}`} /></button>
     <button
       bind:this={ring}
       type="button"

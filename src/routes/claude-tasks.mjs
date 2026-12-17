@@ -15,6 +15,9 @@ import { toolSummary, clip } from '../runtime/tool-summary.mjs';
 import { findGenBySession } from '../runtime/gen.mjs';
 import { readBody } from '../runtime/body.mjs';
 import { getCodeStats } from '../runtime/code-stats.mjs';
+import { cliAtLeast } from '../runtime/claude-cli.mjs';
+import { fromControlReply, findTaskOutputFile, readTaskOutputTail } from '../runtime/task-output.mjs';
+import { WF_AGENT_STOP_CLI } from '../agents/claude/task-events.mjs';
 
 const MAX_BYTES = 32 * 1024 * 1024;   // 子 agent 转录通常几十 KB 到几 MB；再大就不整读了
 const TEXT_CAP = 20000;               // 单段正文封顶（相邻正文合并到这个长度就另起一段，不截断）
@@ -185,13 +188,43 @@ export function registerClaudeTaskRoutes(router, { identify }) {
     const taskId = String(body.taskId || '');
     const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (!/^[0-9a-fA-F-]{8,}$/.test(sid) || !/^[A-Za-z0-9_-]{2,64}$/.test(taskId)) return json(400, { error: 'bad id' });
+    // agent:true = 停工作流里的一个 agent（taskId 是 workflow_progress 里它的 agentId）。2.1.333 起 stop_task 认这种 id；
+    // 更早的 CLI 对认不出的 id 一律回成功（当作已结束的任务），停了也没效果——直接拒，前端本来也不给按钮。
+    const agent = body.agent === true;
+    if (agent && !cliAtLeast(WF_AGENT_STOP_CLI)) return json(409, { error: 'unsupported' });
     // 所有权：会话必须落在本人某个项目目录下（与 agent-transcript 同一道闸）。
     if (!claudeProjects.locateSessionPaths(ctx.claudeProjects, ctx, sid)) return json(404, { error: 'not found' });
     const gen = findGenBySession(ctx.key, sid);
     if (!gen || gen.done || typeof gen.stopTask !== 'function') return json(409, { error: 'no live run' });
-    try { await gen.stopTask(taskId); } catch (e) {
+    // 工作流 agent 不进后台任务表，不记「用户停空任务」（那是悬停定局的判据）
+    try { await gen.stopTask(taskId, { byUser: !agent }); } catch (e) {
       return json(502, { error: String((e && e.message) || e || 'stop failed') });
     }
     json(200, { ok: true });
+  });
+
+  // GET /api/claude/task/output?session=<sid>&taskId=<id> —— 后台 shell / Monitor 的输出末尾（任务面板展开一条命令）。
+  // 有这一轮活着的控制通道就走 get_task_output（运行中轮询）；没有、或这一版 CLI 不认，就读任务自己的输出文件。
+  // 两条都拿不到 → 404，前端不显示输出区。鉴权同 agent-transcript：会话必须是本人的。
+  router.on('GET', '/api/claude/task/output', async (req, res, url) => {
+    const who = identify(req);
+    const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+    if (who.kind === 'none' || who.kind === 'share') return json(401, { error: 'unauthorized' });
+    const ctx = contextFor(who);
+    const sid = String(url.searchParams.get('session') || '');
+    const taskId = String(url.searchParams.get('taskId') || '');
+    if (!/^[0-9a-fA-F-]{8,}$/.test(sid) || !/^[A-Za-z0-9_-]{2,64}$/.test(taskId)) return json(400, { error: 'bad id' });
+    if (!claudeProjects.locateSessionPaths(ctx.claudeProjects, ctx, sid)) return json(404, { error: 'not found' });
+    const gen = findGenBySession(ctx.key, sid);
+    if (gen && !gen.done && typeof gen.taskOutput === 'function') {
+      try {
+        const r = fromControlReply(await gen.taskOutput(taskId), taskId);
+        if (r) return json(200, r);
+      } catch { /* 不是本会话的 shell / Monitor、或旧 CLI 不认：退回读文件 */ }
+    }
+    const file = findTaskOutputFile(sid, taskId);
+    const r = file ? readTaskOutputTail(file) : null;
+    if (!r) return json(404, { error: 'not found' });
+    json(200, r);
   });
 }

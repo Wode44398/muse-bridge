@@ -10,8 +10,9 @@
   // 数据源就是 chat.messages 里带 task 的工具行（单写者规则：只读，不改）——没有第二份任务表。
   // 快照页（/c/<token>）同样能用：只读数据 + 历史转录接口对访客 401 时面板显示 No activity。
   import { tick } from 'svelte';
-  import { chat, bgHoldNow, releaseBgHold } from '../../lib/chat.svelte.js';
+  import { chat, bgHoldNow, releaseBgHold, send, queueSend } from '../../lib/chat.svelte.js';
   import { session, prefs } from '../../lib/state.svelte.js';
+  import { supersededRuns } from '../../lib/taskActions.js';
   import { api } from '../../lib/api.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { dock, backToTaskList } from '../../lib/dock.svelte.js';
@@ -99,13 +100,15 @@
   const holdLeft = $derived(hold && hold.deadline ? Math.max(0, Math.round((hold.deadline - nowTick) / 60_000)) : 0);
   let releasing = $state(false);
   function doRelease() { releasing = true; releaseBgHold(); }
+  // 挂起退场就复位：否则同一个面板里下一次挂起，按钮一出来就是灰的「正在完成…」
+  $effect(() => { if (!hold) releasing = false; });
 
   // —— 单条停止（官方任务卡右上角的 ⏹）——
-  // 走这一轮活着的控制通道（服务端 query.stopTask）。只有【本轮正挂着等后台任务】时通道才在，
-  // 所以没有 hold 就不给按钮——历史里的任务早随进程死了，给个按不动的钮是撒谎。
+  // 走这一轮活着的控制通道（服务端 query.stopTask）。通道只在【本轮还在作答，或正挂着等后台任务】时在，
+  // 两样都不是就不给按钮——历史里的任务早随进程死了，给个按不动的钮是撒谎。
   // 停下来之后 CLI 会发 task_notification(stopped)，卡片自己收敛；任务清零本轮按正常路径定局。
   let stopping = $state([]);
-  const canStop = $derived(!!hold && !!session.id);
+  const canStop = $derived((!!hold || session.busy) && !!session.id);
   async function stopTask(taskId) {
     if (!taskId || stopping.includes(taskId)) return;
     stopping = [...stopping, taskId];
@@ -115,6 +118,41 @@
       showToast(e?.status === 409 ? t('本轮已结束，后台任务已随之停止') : t('停止失败，请重试'), 'err');
     }
   }
+  // 单停工作流里的一个 agent（同一条控制通道，id 是 agentId）。停下后它在下一帧进度里变成「已停止」，其余 agent 照跑。
+  let stoppingAgents = $state([]);
+  async function stopAgent(agentId) {
+    if (!agentId || stoppingAgents.includes(agentId)) return;
+    stoppingAgents = [...stoppingAgents, agentId];
+    try { await api.stopWorkflowAgent(session.id, agentId); }
+    catch (e) {
+      stoppingAgents = stoppingAgents.filter((k) => k !== agentId);
+      const unsupported = e?.status === 409 && e?.body?.error === 'unsupported';
+      showToast(unsupported ? t('当前版本的 Claude Code 不支持单独停止 agent') : e?.status === 409 ? t('本轮已结束，后台任务已随之停止') : t('停止失败，请重试'), 'err');
+    }
+  }
+
+  // —— 从断点继续（Workflow 的 resumeFromRunId）——
+  // SDK 没有续跑工作流的控制请求：以用户消息请 Claude 带上 runId 与原脚本重新调用 Workflow，已完成的 agent 取缓存。
+  // 同一 runId 后来又跑过一次的（已经续跑过）不再给键；发出后到新运行出现之前键置灰。
+  const superseded = $derived(supersededRuns(items.filter((x) => x.kind === 'workflow').map((x) => ({ key: x.key, runId: x.tool?.task?.runId || '' }))));
+  let resumeSent = $state([]);
+  function resumePrompt(task) {
+    const name = task.name || task.workflowName || 'workflow';
+    return task.scriptPath
+      ? t('请从断点继续工作流「{name}」：调用 Workflow 工具，scriptPath 设为 {path}，resumeFromRunId 设为 {runId}。', { name, path: task.scriptPath, runId: task.runId })
+      : t('请从断点继续工作流「{name}」：调用 Workflow 工具，沿用上次的脚本，resumeFromRunId 设为 {runId}。', { name, runId: task.runId });
+  }
+  async function resumeWorkflow(it) {
+    const task = it.tool?.task;
+    if (!task || !task.runId || resumeSent.includes(it.key)) return;
+    const text = resumePrompt(task);
+    // Claude 还在作答：排进「稍后发送」；挂起等后台任务或空闲：直接发（挂起时服务端接力进同一个进程）
+    if (session.busy && !hold) {
+      if (!(await queueSend(text, []))) { showToast(t('发送失败，请重试'), 'err'); return; }
+    } else send(text, []);
+    resumeSent = [...resumeSent, it.key];
+  }
+  const resumeFor = (it) => (session.id && !superseded.has(it.key) ? () => resumeWorkflow(it) : undefined);
   // 挂起清单里【没有对应工具行】的任务（上一条命遗留、resume 回来的孤儿后台任务）：
   // 也得摆出来，否则横幅说「等 2 个」而列表只有 1 条。工具行有的照旧走真实记录。
   const holdOrphans = $derived.by(() => {
@@ -231,12 +269,12 @@
                 ? t('回复已完成，后台任务完成后 Claude 将继续汇报。提前结束等待将同时停止这些任务。')
                 : t('Claude 正在继续汇报…')}
             </p>
-            {#if hold.count}
-              <div class="tp-hold-foot">
-                <button type="button" class="tp-hold-btn" disabled={releasing} onclick={doRelease}>{releasing ? t('正在完成…') : t('结束等待')}</button>
-                {#if holdLeft > 0}<span class="tp-hold-sub">{t('{n} 分钟后自动结束', { n: holdLeft })}</span>{/if}
-              </div>
-            {/if}
+            <!-- 任务清零后也留出口（12-15）：任务被逐条 ⏹ 停空时 CLI 未必续轮，服务端虽会快速定局，
+                 但这一段不能是一个没有任何操作的「正在继续汇报」 -->
+            <div class="tp-hold-foot">
+              <button type="button" class="tp-hold-btn" disabled={releasing} onclick={doRelease}>{releasing ? t('正在完成…') : hold.count ? t('结束等待') : t('结束本轮')}</button>
+              {#if hold.count && holdLeft > 0}<span class="tp-hold-sub">{t('{n} 分钟后自动结束', { n: holdLeft })}</span>{/if}
+            </div>
           </div>
         </div>
       {/if}
@@ -253,16 +291,17 @@
             <div class="tp-list">
               {#each holdOrphans as it (it.key)}
                 <div class="tp-item" data-task-key={it.key}>
-                  <TaskRow tool={it.tool} onStop={canStop ? () => stopTask(it.tool.task.taskId) : undefined} />
+                  <TaskRow tool={it.tool} sessionId={session.id || ''} onStop={canStop ? () => stopTask(it.tool.task.taskId) : undefined} />
                 </div>
               {/each}
               {#each running as it (it.key)}
                 <div class="tp-item" data-task-key={it.key}>
                   {#if it.kind === 'workflow'}
                     <WorkflowDetail tool={it.tool} focused={flashKey === it.key} onAgent={(a) => openAgent(it.tool, a)}
-                      onStop={canStop && it.tool.task?.taskId ? () => stopTask(it.tool.task.taskId) : undefined} />
+                      onStop={canStop && it.tool.task?.taskId ? () => stopTask(it.tool.task.taskId) : undefined}
+                      onStopAgent={canStop ? (a) => stopAgent(a.agentId) : undefined} {stoppingAgents} />
                   {:else}
-                    <TaskRow tool={it.tool} focused={flashKey === it.key}
+                    <TaskRow tool={it.tool} focused={flashKey === it.key} sessionId={session.id || ''}
                       statusOverride={it.holdActive ? 'running' : undefined}
                       onTranscript={it.kind === 'agent' ? () => openAgent(it.tool, null) : undefined}
                       onStop={canStop && it.tool.task?.taskId ? () => stopTask(it.tool.task.taskId) : undefined} />
@@ -286,9 +325,10 @@
                 {#each finished as it (it.key)}
                   <div class="tp-item" data-task-key={it.key}>
                     {#if it.kind === 'workflow'}
-                      <WorkflowDetail tool={it.tool} focused={flashKey === it.key} onAgent={(a) => openAgent(it.tool, a)} />
+                      <WorkflowDetail tool={it.tool} focused={flashKey === it.key} onAgent={(a) => openAgent(it.tool, a)}
+                        onResume={resumeFor(it)} resumeSent={resumeSent.includes(it.key)} />
                     {:else}
-                      <TaskRow tool={it.tool} focused={flashKey === it.key} onTranscript={it.kind === 'agent' ? () => openAgent(it.tool, null) : undefined} />
+                      <TaskRow tool={it.tool} focused={flashKey === it.key} sessionId={session.id || ''} onTranscript={it.kind === 'agent' ? () => openAgent(it.tool, null) : undefined} />
                     {/if}
                   </div>
                 {/each}

@@ -139,6 +139,12 @@
         <Toggle checked={codexPrefs.haptics} onchange={() => setCodexPref('haptics', !codexPrefs.haptics)} label={t('输出时触感反馈')} />
       </span>
     </div>
+    <div class="r" data-k="brief">
+      <span class="r-main">
+        <span class="r-tx"><span>{t('简略信息流')}</span></span>
+        <Toggle checked={codexPrefs.brief} onchange={() => setCodexPref('brief', !codexPrefs.brief)} label={t('简略信息流')} />
+      </span>
+    </div>
   </div>
 {/snippet}
 

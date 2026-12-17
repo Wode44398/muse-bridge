@@ -1,5 +1,5 @@
 <script>
-  // 权限菜单（托盘右边那颗盾牌）：三档写成人话，只列这个身份能选的；「完全访问」用官方警示色。
+  // 权限菜单：三档写成人话，只列这个身份能选的；「完全访问」用官方警示色。
   // 选了先让勾落到新的那行，稍停再收起，看得见自己选中了什么。
   import { t } from '../../lib/i18n.js';
   import { codex, allowedPerms, permOf } from '../../lib/codex/store.svelte.js';
@@ -9,9 +9,9 @@
   import Icon from './Icon.svelte';
 
   const MODES = [
-    { k: 'ask', icon: 'shield', name: () => t('每次询问'), desc: () => t('只读；修改文件或执行命令前需确认') },
-    { k: 'auto', icon: 'shield', name: () => t('工作区内自动'), desc: () => t('可在项目内自由修改文件和执行命令；联网或访问项目外内容前需确认') },
-    { k: 'full', icon: 'shield-warn', name: () => t('完全访问'), desc: () => t('无需确认，不限制网络访问') },
+    { k: 'ask', name: () => t('每次询问'), desc: () => t('只读；修改文件或执行命令前需确认') },
+    { k: 'auto', name: () => t('工作区内自动'), desc: () => t('可在项目内自由修改文件和执行命令；联网或访问项目外内容前需确认') },
+    { k: 'full', name: () => t('完全访问'), desc: () => t('无需确认，不限制网络访问') },
   ];
 
   const allowed = $derived(allowedPerms());
@@ -37,7 +37,7 @@
         aria-checked={cur === m.k}
         onclick={() => pick(m.k)}
       >
-        <Icon name={m.icon} class="mi-ico" />
+        <Icon name={`perm-${m.k}`} class="mi-ico" />
         <span class="lb"><span>{m.name()}</span><span class="desc">{m.desc()}</span></span>
         <Icon name="check" class="ck" />
       </button>

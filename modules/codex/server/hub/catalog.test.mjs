@@ -9,6 +9,18 @@ const official = new Map([
     supported_reasoning_levels: [{ effort: 'medium' }], service_tiers: [], shell_type: 'unified_exec', marker: 'sol' }],
 ]);
 
+test('订阅模型使用实际窗口、输入类型和账号默认档，不受模板影响', () => {
+  const models = ['low', 'medium'].map((effortDefault, i) => ({ tag: 'h' + i, models: [{
+    id: 'gpt-6.3-astra', contextWindow: i ? 872000 : 272000, maxContextWindow: 872000,
+    inputModalities: ['text', 'image', 'audio'], efforts: ['low', 'medium', 'persistent'], effortDefault,
+  }] }));
+  const catalog = buildHubCatalog(models, official).models;
+  assert.deepEqual(catalog.map((m) => [m.context_window, m.max_context_window, m.default_reasoning_level]),
+    [[272000, 872000, 'low'], [872000, 872000, 'medium']]);
+  assert.deepEqual(catalog[0].input_modalities, ['text', 'image', 'audio']);
+  assert.equal(catalog[0].supported_reasoning_levels.at(-1).effort, 'persistent');
+});
+
 test('按「<服务>/<模型>」登记：同型号抄官方条目，其余拿 GPT 条目当模板并填上上下文与强度', () => {
   const data = buildHubCatalog([
     { tag: 'h1', models: [{ id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' }, { id: 'deepseek-chat', label: 'DeepSeek Chat', contextWindow: 128000, efforts: ['high', 'low'] }] },

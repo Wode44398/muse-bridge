@@ -13,7 +13,7 @@ import { modelServices, serviceHash } from '@bridge/core/runtime/model-services.
 import { registryDir } from '../pool/accounts.mjs';
 import { getAppServer, listAppServers, retireAppServer } from '../runtime/instances.mjs';
 import { touch, busy } from '../pool/hosts.mjs';
-import { buildHubCatalog, codexEfforts } from './catalog.mjs';
+import { buildHubCatalog, codexEfforts, codexEffortOf, planAliases } from './catalog.mjs';
 import { cleanSpeeds, effectiveSpeed, speedSlug } from '../models/speed.mjs';
 import { codexInstalled } from '../runtime/binary.mjs';
 
@@ -111,6 +111,9 @@ export function hubCatalog(ctx) {
     models: s.models.map((m) => ({
       id: `${serviceTag(s)}/${m.id}`, model: m.id, label: m.label || m.id,
       ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}),
+      ...(m.maxContextWindow ? { maxContextWindow: m.maxContextWindow } : {}),
+      ...(m.inputModalities ? { inputModalities: m.inputModalities } : {}),
+      ...(codexEffortOf(m.effortDefault) ? { effortDefault: codexEffortOf(m.effortDefault) } : {}),
       // 只给 Codex 认得的强度名（off → none）：前端拿它当 Codex 的 effort 发
       ...(Array.isArray(m.efforts) ? { efforts: codexEfforts(m.efforts) } : {}),
       isDefault: m.id === s.defaultModel,
@@ -154,9 +157,17 @@ export function hubRoute(ctx, { model }) {
  * 型号的 speeds 里没有这一档就往下就近（Ultrafast → Fast），一档都没有 = Standard。
  * @returns {{ turnModel: string, tier: null|'fast'|'ultrafast' }}  turnModel = 本体或「本体@档」（hub/catalog.mjs 登记的隐藏别名）
  */
-export function hubTurnModel(ctx, name, want) {
-  const tier = effectiveSpeed(want, resolveHubModel(name, ctx)?.spec?.speeds);
+export function hubTurnModel(ctx, name, want, effort) {
+  const spec = resolveHubModel(name, ctx)?.spec;
+  if (planAliases(spec).includes(effort)) name = `${name}@effort-${effort}`;
+  const tier = effectiveSpeed(want, spec?.speeds);
   return { turnModel: speedSlug(name, tier), tier };
+}
+
+export function hubEffort(spec, requested, fallback) {
+  if (!spec?.reasoningLevels) return requested || fallback;
+  const levels = codexEfforts(spec.efforts);
+  return [requested, spec.effortDefault, fallback].find((e) => levels.includes(e)) || levels[0] || fallback;
 }
 
 /** 模型中心会话的进程（会话操作、删除用）：成员还得有能用的模型中心服务，否则够不着。 */

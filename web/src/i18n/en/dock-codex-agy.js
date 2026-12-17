@@ -88,6 +88,7 @@ export default {
   '{n} 分钟后自动结束': { one: 'Ends automatically in {n} minute', other: 'Ends automatically in {n} minutes' },
   '正在完成…': 'Finishing up…',
   '结束等待': 'Stop waiting',
+  '结束本轮': 'End turn',
   '返回任务列表': 'Back to tasks',
   // 子 agent 转录视图的提示词查看块 / 懒同步
   '复制提示词': 'Copy prompt',

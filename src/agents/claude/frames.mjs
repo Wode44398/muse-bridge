@@ -23,13 +23,14 @@ import { bindModelControl } from '../../runtime/session-config.mjs';
 import { retuneRun, canRetune } from './retune.mjs';
 import { cardOf } from '../../plugins/tool-card.mjs';
 import { saveToolImages } from '../../runtime/tool-images.mjs';
-import { emitTaskEvent } from './task-events.mjs';
+import { emitTaskEvent, emitWorkflowLaunch } from './task-events.mjs';
 import { announceStart, recordPrefs, recordPhoneTools, recordOrigin } from './turn-ledger.mjs';
 import { notePermMode } from './permission.mjs';
-import { onBgTasksChanged, noteTaskNotification } from './bg-hold.mjs';
+import { onBgTasksChanged, noteTaskNotification, noteHoldStir } from './bg-hold.mjs';
 import { markPluginOrigin } from './plugin-origin.mjs';
 import { recordStep } from '../../collab/step.mjs';   // 协作在跑表的「最近一步」：O(1) 记一笔，推送由协作内核限频
 import { claudeStepMeta } from './step-meta.mjs';      // 工具 → 结构化活动 { act, obj }（前端落地方案 S2）
+import { infoLine, cutReply } from '../../runtime/info-line.mjs';   // 系统提示行 / 半截回答（历史重建同一份规则）
 
 // 跨会话消息插进了正在跑的这一轮（CLI 在下一个工具回合读到它，流里只有 command_lifecycle）：等 transcript 落盘后
 // 补一个插话段，直播当场看得见（不补的话要刷新才出现）。不是跨会话消息（后台任务通知之类）就什么都不做。
@@ -404,7 +405,17 @@ function onAssistant(run, msg) {
     const sup = Array.isArray(msg.supersedes) ? msg.supersedes : (Array.isArray(msg.supersedesUuids) ? msg.supersedesUuids : null);
     if (sup && sup.length) applyRetraction(run, sup);
     run.ledger.frame(msg.uuid || '');
+    // 半截回答（连接中断、没有重试补完，已流出的字保留）→ 回答末尾标出来。停止键 / 插话立即中断也会这样标，那是用户要的，不标。
+    if (cutReply(msg) && !run.softStopping && !run.userStopped && !run.abort.signal.aborted) run.send({ type: 'reply_cut', uuid: msg.uuid || '', at: Date.now() });
   }
+}
+
+// 系统提示行（runtime/info-line.mjs）：notice 及以上在对话流里落一行灰字。CLI 在 result 之后还可能再发，
+// 那时这一轮对界面已收尾，不再往里补（前端也会丢，见 lib/chat/events.js TAIL_DROP）。
+function onInformational(run, msg) {
+  const line = infoLine(msg);
+  if (!line || run.doneEmitted || run.turnClosed) return;
+  run.send({ type: 'sys_line', ...line, uuid: msg.uuid || '', at: Date.now() });
 }
 
 // 主线程的 tool_result：① 工具行收尾（tool_done：状态 + 耗时）② 文件编辑工具成功落盘 → 推 fs 事件
@@ -444,6 +455,7 @@ function onUserFrame(run, msg) {
 // result 以外的帧按类型分派；各分支都不含 await。
 export function onFrame(run, msg) {
   const { ctx, cpOwner, custom } = run.plan;
+  noteHoldStir(run, msg);
   if (msg.type === 'system' && msg.subtype === 'background_tasks_changed') {
     onBgTasksChanged(run, msg);
   } else if (msg.type === 'system' && msg.subtype === 'init') {
@@ -462,6 +474,8 @@ export function onFrame(run, msg) {
   } else if (msg.type === 'system' && msg.subtype === 'permission_denied') {
     // 不经 canUseTool 就被拒的调用（auto 模式分类器 / 规则）：工具行标「被自动模式拦下」
     run.send({ type: 'perm_denied', toolUseId: msg.tool_use_id || '', tool: msg.tool_name || '', kind: msg.decision_reason_type || '', reason: clip(String(msg.decision_reason || msg.message || ''), 400), agentId: msg.agent_id || null, at: Date.now() });
+  } else if (msg.type === 'system' && msg.subtype === 'informational') {
+    onInformational(run, msg);
   } else if (msg.type === 'system' && msg.subtype === 'compact_boundary' && !msg.parent_tool_use_id) {
     onCompactBoundary(run, msg);
   } else if (msg.type === 'system' && typeof msg.subtype === 'string' && msg.subtype.startsWith('model_')) {
@@ -478,5 +492,6 @@ export function onFrame(run, msg) {
     onAssistant(run, msg);
   } else if (msg.type === 'user' && !msg.parent_tool_use_id) {
     onUserFrame(run, msg);
+    emitWorkflowLaunch(run.send, msg);   // Workflow 起飞结果里的 runId / 脚本路径 → 任务记录（「从断点继续」用）
   }
 }

@@ -69,7 +69,7 @@
       loadAccounts();
     } catch (e) { saToast(tr(e?.message) || t('失败'), true); }
   }
-  const BLOCK_WHY = { five_hour: () => t('5 小时额度已达上限'), seven_day: () => t('本周额度已达上限'), seven_day_opus: () => t('Opus 周额度已达上限'), seven_day_sonnet: () => t('Sonnet 周额度已达上限'), seven_day_overage_included: () => t('Fable 周额度已达上限'), auth: () => t('token 失效'), primary_back: () => t('首选账号额度已恢复'),
+  const BLOCK_WHY = { five_hour: () => t('5 小时额度已达上限'), seven_day: () => t('本周额度已达上限'), seven_day_opus: () => t('Opus 周额度已达上限'), seven_day_sonnet: () => t('Sonnet 周额度已达上限'), seven_day_overage_included: () => t('Fable 周额度已达上限'), auth: () => t('token 失效'), terms: () => t('需在 claude.ai 同意新版条款'), primary_back: () => t('首选账号额度已恢复'),
     // 会话中无缝换号：还没真用满、提前让位（account-router 的 near:<桶>）
     'near:five_hour': () => t('5 小时额度接近上限'), 'near:seven_day': () => t('本周额度接近上限'), 'near:seven_day_opus': () => t('Opus 周额度接近上限'), 'near:seven_day_sonnet': () => t('Sonnet 周额度接近上限'), 'near:seven_day_overage_included': () => t('Fable 周额度接近上限') };
   const whyText = (k) => (BLOCK_WHY[k] || (() => t('额度已用尽')))();

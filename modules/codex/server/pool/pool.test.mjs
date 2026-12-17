@@ -62,7 +62,8 @@ test('设置：数值夹到范围、未知键丢掉', (t) => {
 
 test('home：基线配置；号池目录以外的不删', (t) => {
   freshRegistry(t);
-  const toml = baselineConfig({ features: { default_mode_request_user_input: true, 'bad key': true } });
+  const toml = baselineConfig({ kind: 'chatgpt', features: { default_mode_request_user_input: true, 'bad key': true } });
+  assert.match(toml.split('[')[0], /^model_context_window = 872000$/m);
   assert.match(toml, /cli_auth_credentials_store = "file"/);
   assert.match(toml, /model_provider = "openai"/);
   assert.match(toml, /\[features\]\ndefault_mode_request_user_input = true/);
@@ -234,6 +235,7 @@ test('设备码登录：成功登记并补全信息；失败 / 取消丢掉新 h
   assert.equal(a.pending, false);
   assert.equal(a.email, 'a@b.c');
   assert.equal(a.plan, 'plus');
+  assert.match(readFileSync(path.join(a.home, 'config.toml'), 'utf8'), /^model_context_window = 872000$/m);
   assert.equal(a.chatgptAccountId, 'acct-1');
 
   // 同一个 ChatGPT 账号再加一次：新 home 登出并丢弃
@@ -284,6 +286,7 @@ test('API key 号：先校验再登录；校验失败不留东西；启动时清
   assert.equal(accounts.listAccounts().length, 1);
   const a = await addApiKeyAccount({ apiKey: 'sk-test-0123456789', label: 'key' }, { fetchImpl: async () => ({ status: 200, ok: true }) });
   assert.equal(a.kind, 'apikey');
+  assert.doesNotMatch(readFileSync(path.join(a.home, 'config.toml'), 'utf8'), /model_context_window/);
   assert.equal(a.pending, false);
   const login = fake.servers.get(a.id).calls.find((c) => c.method === 'account/login/start');
   assert.deepEqual(login.params, { type: 'apiKey', apiKey: 'sk-test-0123456789' });

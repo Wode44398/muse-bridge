@@ -836,6 +836,10 @@ function reallySend(t, atts, handoff = false) {
 }
 
 // 发送与新会话预热共用的请求选项——预热进程的启动参数要和随后那条真消息逐项一致，服务端才会接管它。
+// 接管：下一条发送带上要结束的 Desktop 空闲进程 pid（服务端核对后结束它再续聊，src/runtime/external-holder.mjs）。只用一次。
+let takeoverNext = 0;
+export function armTakeover(pid) { takeoverNext = Number(pid) || 0; }
+
 function chatParams(t, atts) {
   const params = { message: t, agent: 'claude' };
   // 客户端形态：手机 App（apk，有原生桥）才有手机文件/操控的物理通道——后端据此决定
@@ -848,6 +852,7 @@ function chatParams(t, atts) {
   if (pc && !IS_CSNAP) params.fromComputer = pc;
   if (!session.id && !IS_CSNAP && devices.draft && devices.draft !== 'auto') params.computer = devices.draft;
   if (session.id) params.sessionId = session.id;
+  if (session.id && takeoverNext) { params.takeoverHolder = takeoverNext; takeoverNext = 0; }
   // 项目制：新会话带上项目（=cwd）；续聊服务端按 transcript 所在目录反查，此值被忽略。
   if (!session.id && session.projectId) params.claudeProjectId = session.projectId;
   // worktree 勾选框：只对新会话、且服务端说这里能开 worktree 会话（wtNew：git 主检出）时生效——芯片上
@@ -937,10 +942,12 @@ async function openChatStream(params, m) {
       return;
     }
     // 会话正被 Desktop / 终端 CLI 持有（服务端单写者判活）：重试也不会过，直接把原因摆出来。
+    // Desktop 里只是开着（空闲）时服务端回 takeover:true——错误框里出「结束空闲进程并继续」，点了带 pid 重发（armTakeover）。
     if (res.status === 409) {
-      let msg = '';
-      try { msg = (await res.json())?.error || ''; } catch {}
-      m.status = 'error'; m.error = msg || tt('此会话已在其他位置打开，请先关闭后再继续对话');
+      let body = null;
+      try { body = await res.json(); } catch {}
+      m.status = 'error'; m.error = body?.error || tt('此会话已在其他位置打开，请先关闭后再继续对话');
+      if (body?.code === 'held_elsewhere' && body.takeover && body.holder?.pid) m.takeover = { pid: body.holder.pid, label: body.holder.label || '' };
       finishTurn(m);
       return;
     }
@@ -985,7 +992,8 @@ export function bgHoldNow() {
 // 后台任务随 CLI 收尾一起结束——这是用户明确要求的语义。后续 bg_release + done 走正常收尾路径。
 export function releaseBgHold() {
   const liveId = (live && live.sessionId) || session.id || null;
-  try { api.stop(liveId || undefined, { release: true }); } catch {}
+  // 收尾后补一次对账：服务端那一轮若已经结束（直播漏了 bg_release / done），本地挂起态靠它退场
+  try { Promise.resolve(api.stop(liveId || undefined, { release: true })).catch(() => {}).finally(() => requestSync('bg-release', 1500)); } catch {}
 }
 
 // opts.resync = false：调用方紧接着就发下一条（插话「立即打断」），软停后不再重挂直播看挂起态——

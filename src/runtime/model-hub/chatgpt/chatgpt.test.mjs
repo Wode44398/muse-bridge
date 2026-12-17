@@ -92,7 +92,11 @@ const plan = http.createServer(async (req, res) => {
   const j = (status, x) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(x)); };
   if (!acct) return j(401, { detail: 'bad token' });
   if (req.method === 'GET' && req.url === '/v1/models') {
-    return j(200, { models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', visibility: 'list' }, { slug: 'internal-x', display_name: 'x', visibility: 'hide' }] });
+    return j(200, { models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', visibility: 'list',
+      context_window: 500000, max_context_window: 872000, input_modalities: ['text', 'image', 'audio'],
+      service_tiers: [{ id: 'priority' }],
+      supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'persistent' }], default_reasoning_level: 'low',
+    }, { slug: 'internal-x', display_name: 'x', visibility: 'hide' }] });
   }
   if (req.method === 'POST' && req.url === '/v1/responses') {
     const b = JSON.parse(body);
@@ -203,7 +207,19 @@ test('新登录：授权地址按动态注册的规矩拼，回调到本机监�
   const pub = S.modelServices('claude').find((x) => x.sid === sid);
   assert.equal(pub.protocol, 'openai');
   assert.match(pub.baseUrl, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]+\/h-[0-9a-f]{8}\/openai$/);
-  assert.ok(pub.models[0].efforts.length > 0);
+  assert.deepEqual(pub.models[0].efforts.map((x) => x.id), ['low', 'high', 'persistent']);
+  assert.equal(pub.models[0].effortDefault, 'low');
+  assert.equal(pub.models[0].audio, false);
+  assert.deepEqual(pub.models[0].speeds, ['fast']);
+  assert.deepEqual([pub.models[0].contextWindow, pub.models[0].maxContextWindow], [500000, 872000]);
+  assert.equal(R.catalogView(sid).models[0].maxContextWindow, 872000);
+  const edit = (over) => R.setHubModelAdvanced(sid, 'gpt-6.2-sol', { over }).service.models[0];
+  assert.equal(edit({ contextWindow: 872000 }).eff.contextWindow, 872000);
+  await R.detectHub({ id: sid });
+  for (const agent of ['codex', 'dimensio', 'claude']) {
+    assert.equal(S.modelServices(agent).find((x) => x.sid === sid).models[0].contextWindow, 872000);
+  }
+  assert.equal(edit(null).eff.contextWindow, 500000);
   assert.ok(S.modelServices('codex').some((x) => x.sid === sid && x.responsesUrl));
   // 共享给成员：新建默认不共享，能照普通服务打开 / 关掉，发布出去的跟着变
   assert.equal(pub.members, false);
@@ -215,9 +231,12 @@ test('新登录：授权地址按动态注册的规矩拼，回调到本机监�
 
 test('网关：Chat Completions 翻成订阅通道的 Responses（不支持的字段不带），流式翻回来', async () => {
   planHits.length = 0;
+  R.setHubModelAdvanced(sid, 'gpt-6.2-sol', { over: { audio: true } });
+  assert.equal(S.modelServices('codex').find((x) => x.sid === sid).models[0].audio, true);
   const res = await gw(sid, 'openai', '/chat/completions', {
-    model: 'gpt-6.2-sol', stream: true, stream_options: { include_usage: true }, max_tokens: 100, temperature: 0.2, reasoning_effort: 'high',
-    messages: [{ role: 'system', content: 'SYS' }, { role: 'user', content: [{ type: 'text', text: 'hi' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] }],
+    model: 'gpt-6.2-sol@fast', stream: true, stream_options: { include_usage: true }, max_tokens: 100, temperature: 0.2, reasoning_effort: 'high',
+    messages: [{ role: 'system', content: 'SYS' }, { role: 'user', content: [{ type: 'text', text: 'hi' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+      { type: 'input_audio', input_audio: { data: 'data:audio/wav;base64,AAAA' } }] }],
     tools: TOOLS, tool_choice: 'auto',
   });
   assert.equal(res.status, 200);
@@ -233,6 +252,8 @@ test('网关：Chat Completions 翻成订阅通道的 Responses（不支持的�
   assert.equal(js.find((x) => x.choices?.[0]?.finish_reason)?.choices[0].finish_reason, 'tool_calls');
   assert.deepEqual(js.find((x) => x.usage)?.usage.prompt_tokens_details, { cached_tokens: 100 });
   const b = planHits[0].body;
+  assert.equal(b.model, 'gpt-6.2-sol');
+  assert.equal(b.service_tier, 'priority');
   assert.equal(planHits[0].tok, 'at-A-1');
   // 提示缓存：系统提示放 input 最前面的 developer 消息（不放 instructions），session_id 头 = prompt_cache_key
   assert.ok(!('instructions' in b));
@@ -245,6 +266,7 @@ test('网关：Chat Completions 翻成订阅通道的 Responses（不支持的�
   assert.deepEqual(b.include, ['reasoning.encrypted_content']);
   assert.deepEqual(b.tools[0], { type: 'function', name: 'exec', description: 'run', parameters: TOOLS[0].function.parameters, strict: false });
   assert.deepEqual(b.input[1].content[1], { type: 'input_image', image_url: 'data:image/png;base64,AAAA', detail: 'auto' });
+  assert.deepEqual(b.input[1].content[2], { type: 'input_audio', input_audio: { data: 'AAAA', format: 'wav' } });
   assert.ok(!b.input.some((x) => x.role === 'system'));
   assert.match(b.prompt_cache_key, /^bridge-[0-9a-f]{32}$/);
 });
@@ -334,7 +356,7 @@ test('加第二个账号；一个账号额度用完（含流里才报的失败�
 test('Codex 的 Responses 透传：去掉不支持的字段与托管工具、system 改 developer', async () => {
   planHits.length = 0;
   const res = await gw(sid, 'responses', '/responses', {
-    model: 'gpt-6.2-sol', stream: true, temperature: 1, max_output_tokens: 5, previous_response_id: 'x', store: true,
+    model: 'gpt-6.2-sol@fast', stream: true, temperature: 1, max_output_tokens: 5, previous_response_id: 'x', store: true,
     input: [{ type: 'message', role: 'system', content: [{ type: 'input_text', text: 's' }] }, { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'u' }] }],
     tools: [{ type: 'function', name: 'exec', parameters: {} }, { type: 'image_generation' }, { type: 'web_search' }],
   });
@@ -343,6 +365,8 @@ test('Codex 的 Responses 透传：去掉不支持的字段与托管工具、sys
   assert.match(text, /event: response\.completed/);
   const b = planHits[0].body;
   for (const k of ['temperature', 'max_output_tokens', 'previous_response_id']) assert.ok(!(k in b), k);
+  assert.equal(b.model, 'gpt-6.2-sol');
+  assert.equal(b.service_tier, 'priority');
   assert.equal(b.store, false);
   assert.equal(b.input[0].role, 'developer');
   assert.deepEqual(b.tools.map((t) => t.type), ['function', 'web_search']);

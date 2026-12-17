@@ -450,8 +450,7 @@ export function awayMember(G, sid) { return memberAway(cur().view, G, sid, wsNow
 export function sharedWith(space, agent) { return sharedAgents(space, hub.agents, agent); }
 /** 协作空间此刻的计数 { run, need }（文件夹行收起时用；套着的协作空间不重复数）。 */
 export function statsOf(space) { return statsOfSpace(cur().view, space, wsNow()); }
-/** 输入框上的协作芯片显示什么：{ mode: 'group', gid, goal, segs, done, total } | { mode: 'space', run, need }（见 pagesCore.chipState）。 */
-export function chipOf(agent, sessionId, space) { return chipState(cur().view, { agent, sessionId, space, workspaces: wsNow() }); }
+export function chipOf(agent, sessionId) { return chipState(cur().view, { agent, sessionId }); }
 
 // —— 折叠 ——
 /**

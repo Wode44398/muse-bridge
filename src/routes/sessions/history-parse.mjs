@@ -13,6 +13,7 @@ import { annotateWorkflowEfforts, resolveSubagentRuntime, clip, COMPACT_TOOL, co
 import { applyWidgetResult, isVizTool, widgetSegFromToolUse } from '../../mcp/visualize.mjs';
 import { splitAttachments } from '../../runtime/client-atts.mjs';
 import { loadRates, applySavedRates } from '../../runtime/tok-rate.mjs';
+import { infoLine, cutReply, USER_INTERRUPT_RE } from '../../runtime/info-line.mjs';   // 系统提示行 / 半截回答（与直播 frames.mjs 同一份规则）
 
 // SDK/CLI-injected turns that aren't real conversation — hidden from the phone.
 const SDK_NOISE = new Set([
@@ -109,7 +110,7 @@ function applyAnswerResult(seg, text, tur) {
   }
 }
 // 空壳判定：notice（模型切换提示）与带 task 的工具行也算内容——「只剩一张切换卡」的轮不能被丢掉。
-const asmHasContent = (m) => m.segments.some((s) => (s.kind === 'text' && s.md.trim()) || (s.kind === 'tools' && s.tools.length) || s.kind === 'ask' || s.kind === 'plan' || s.kind === 'notice' || s.kind === 'media' || s.kind === 'widget');
+const asmHasContent = (m) => m.segments.some((s) => (s.kind === 'text' && s.md.trim()) || (s.kind === 'tools' && s.tools.length) || s.kind === 'ask' || s.kind === 'plan' || s.kind === 'notice' || s.kind === 'sys' || s.kind === 'media' || s.kind === 'widget');
 
 // —— 计划审批卡（ExitPlanMode，2026-10-20，见 runtime/permissions.mjs）——
 // tool_use 的 input 在落盘前已被 CLI 注入了 plan / planFilePath（normalizeToolInput），计划正文直接取；结论按 tool_result 反解：
@@ -281,6 +282,8 @@ function applyToolResult(task, b, tur) {
       if (r.outputFile) task.outputFile = String(r.outputFile);
       if (r.workflowName) { task.workflowName = String(r.workflowName); if (!task.name) task.name = task.workflowName; }
       if (r.runId) task.runId = String(r.runId);
+      // 工作流脚本的落盘路径：「从断点继续」要连同 runId 一起交给 Workflow（resumeFromRunId 要求同一份脚本）
+      if (r.scriptPath && task.taskType === 'local_workflow') task.scriptPath = String(r.scriptPath);
       if (r.summary && !task.description) task.description = String(r.summary);
     }
     return;
@@ -473,6 +476,7 @@ export function makeHistoryParser(file, opts = {}) {
     // 再开新一轮挂上去；没等到命令记录（CLI 形态不同）就在下一条可见内容前原位挂回。
     let lastCompact = null;
     let pendingManual = null;
+    let pendingCut = null;   // 刚挂上的半截回答标记（下一条 user 记录是停止标记就撤掉）
     const placeCompact = (entry, ts) => { ensureAsm(ts); pushToolEntry(entry); };
     const flushManual = (ts) => { if (pendingManual) { const e = pendingManual; pendingManual = null; placeCompact(e, ts); } };
     const subagentsDir = file ? file.replace(/\.jsonl$/i, '') + path.sep + 'subagents' : '';
@@ -512,6 +516,7 @@ export function makeHistoryParser(file, opts = {}) {
       if (n.result) t.result = n.result;
       if (n.outputFile) t.outputFile = n.outputFile;
       if (n.usage) t.usage = n.usage;
+      if (n.reason) t.reason = n.reason;
       if (n.status === 'failed' && !t.error) t.error = n.summary || '';
       if (t.taskType === 'local_workflow' && n.outputFile) {
         // 工作流的 .output（JSON，保留期不可靠）：逐 agent 进度 + 最终结果；读不到就只有通知里的状态/摘要
@@ -663,6 +668,15 @@ export function makeHistoryParser(file, opts = {}) {
         }
         // 模型安全栅门 / 模型切换记录 → notice 段，挂在当前 assistant 轮（没有就新建；夹在轮中间是常态）
         if (/^model_/.test(o.subtype || '')) { flushManual(ts); ensureAsm(ts).segments.push(noticeFromRecord(o, ts)); }
+        // 系统提示行（落了盘的那部分，与直播 sys_line 同形；同一个工具的进度行只留最新一条）
+        const line = infoLine(o);
+        if (line) {
+          flushManual(ts);
+          const segs = ensureAsm(ts).segments;
+          const seg = { kind: 'sys', level: line.level, tag: line.tag, text: line.text, ...(line.toolUseId ? { toolUseId: line.toolUseId } : {}) };
+          const k = line.toolUseId ? segs.findIndex((s) => s.kind === 'sys' && s.toolUseId === line.toolUseId) : -1;
+          if (k >= 0) segs[k] = seg; else segs.push(seg);
+        }
         return;
       }
       if ((o.type !== 'user' && o.type !== 'assistant') || !o.message) return;
@@ -739,7 +753,15 @@ export function makeHistoryParser(file, opts = {}) {
           }
           // thinking：正文已被 SDK 清空，跳过
         }
+        // 半截回答：先挂上标记，紧跟着的是用户停止记录就撤掉（那是用户要停的，见 info-line.mjs）
+        pendingCut = null;
+        if (cutReply(o)) { pendingCut = { kind: 'cut' }; asm.segments.push(pendingCut); }
       } else {
+        if (pendingCut) {
+          const stop = blocks.some((b) => b.type === 'text' && typeof b.text === 'string' && USER_INTERRUPT_RE.test(b.text));
+          if (stop && asm) { const k = asm.segments.indexOf(pendingCut); if (k >= 0) asm.segments.splice(k, 1); }
+          pendingCut = null;
+        }
         // user 条目：tool_result 先回填——AskUserQuestion 的答案回 ask 块；其余工具回状态，Agent/Workflow 再回任务
         for (const b of blocks) if (b.type === 'tool_result' && b.tool_use_id) takeResult(b, o, ts);
         // 完成通知的 user 文本形态（CLI 注入的 <task-notification>，非 isMeta）——在下面的注入过滤之前抠

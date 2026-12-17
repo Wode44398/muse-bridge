@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 const textOf = (c) => (typeof c === 'string' ? c
   : Array.isArray(c) ? c.map((p) => (p && (p.type === 'text' || p.type === 'input_text' || p.type === 'output_text') ? p.text : '')).filter(Boolean).join('\n') : '');
 
-function userParts(content) {
+function userParts(content, audio) {
   if (typeof content === 'string') return content ? [{ type: 'input_text', text: content }] : [];
   const out = [];
   for (const p of Array.isArray(content) ? content : []) {
@@ -23,10 +23,15 @@ function userParts(content) {
     else if (p.type === 'image_url' && p.image_url) {
       const url = typeof p.image_url === 'string' ? p.image_url : p.image_url.url;
       if (url) out.push({ type: 'input_image', image_url: String(url), detail: p.image_url.detail || 'auto' });
+    } else if (audio && p.type === 'input_audio' && typeof p.input_audio?.data === 'string') {
+      // dimensio 使用 data URI，Responses 收裸 base64 与独立的 format。
+      const { data, format } = p.input_audio;
+      const prefix = /^data:audio\/(wav|x-wav|mp3|mpeg);base64,/i.exec(data);
+      const fmt = prefix ? (/wav/i.test(prefix[1]) ? 'wav' : 'mp3') : format;
+      out.push({ type: 'input_audio', input_audio: { data: prefix ? data.slice(prefix[0].length) : data, format: fmt } });
     } else if (p.type === 'file' && p.file && (p.file.file_data || p.file.file_url)) {
       out.push({ type: 'input_file', ...(p.file.file_data ? { file_data: p.file.file_data } : { file_url: p.file.file_url }), ...(p.file.filename ? { filename: p.file.filename } : {}) });
     }
-    // 音频输入这条通道不支持：丢掉，不让整次请求 400
   }
   return out;
 }
@@ -83,7 +88,7 @@ export const developerMessage = (text) => ({ type: 'message', role: 'developer',
  * systemIn = 开头的系统提示放哪：'instructions'（默认，官方 API）| 'developer'（订阅通道，见文件头）。
  * 返回 Responses 请求体（总是 stream:true、store:false）。
  */
-export function chatToResponses(chat, { recall = null, systemIn = 'instructions' } = {}) {
+export function chatToResponses(chat, { recall = null, systemIn = 'instructions', audio = false } = {}) {
   const c = chat && typeof chat === 'object' ? chat : {};
   const instructions = [];
   const input = [];
@@ -100,7 +105,7 @@ export function chatToResponses(chat, { recall = null, systemIn = 'instructions'
     }
     leading = false;
     if (role === 'user') {
-      const parts = userParts(m.content);
+      const parts = userParts(m.content, audio);
       if (parts.length) input.push({ type: 'message', role: 'user', content: parts });
     } else if (role === 'assistant') {
       const calls = callsOf(m);

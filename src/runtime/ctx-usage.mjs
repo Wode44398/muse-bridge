@@ -82,39 +82,51 @@ export function nativeWindow(model) {
   const m = String(model || '');
   return nativeMax.get(m) || (/haiku-4/.test(m) ? 200_000 : 1_000_000);
 }
-// 滑块位置（占原生窗口的比例）→ autoCompactWindow；到默认点及以上 = 不覆盖（auto）。
-export function compactWindowFor(frac, model) {
-  if (!(typeof frac === 'number' && frac > 0 && frac < 1)) return undefined;
+const clampWin = (w) => Math.max(COMPACT_WIN_MIN, Math.min(COMPACT_WIN_MAX, w));
+// 滑块位置（占原生窗口的比例）→ autoCompactWindow。没拖过 / 拖到默认点及以上 = 照样注【整窗】，不再交给 CLI 的「自动」：
+// CLI 2.1.334 起 1M 模型的自动压缩点放量改成约 400K（12-15 实测：关遥测的进程 rawMaxTokens=400000、
+// autocompactSource='experiment'，自定义 API 会话关了非必要流量所以已经中招），顶层 autoCompactWindow 照样压得过它。
+// 维护者 12-15：1M 不许砍到 400K，压缩点全听滑块的。auto=true 表示这是「没拖过」注的整窗（归一时不当覆盖值，见 normalizeContextUsage）。
+export function compactPlan(frac, model) {
   const native = nativeWindow(model);
+  const full = { window: clampWin(native), auto: true };
+  if (!(typeof frac === 'number' && frac > 0 && frac < 1)) return full;
   const w = Math.round(frac * native) + COMPACT_GAP;
-  if (w >= native) return undefined;
-  return Math.max(COMPACT_WIN_MIN, Math.min(COMPACT_WIN_MAX, w));
+  if (w >= native) return full;
+  return { window: clampWin(w), auto: false };
 }
+export function compactWindowFor(frac, model) { return compactPlan(frac, model).window; }
 
 // 自定义 API 的模型（runtime/claude-providers.mjs）：真实窗口经 CLAUDE_CODE_MAX_CONTEXT_TOKENS 告诉 CLI
 //（providerEngineEnv；CLI 不认识第三方型号，只认这个变量，autoCompactWindow 会被它夹回 200K）。
 // 没设压缩点 → 不覆盖（CLI 按真实窗口自己定阈值，小窗口模型也能在溢出前压缩）；设了 → 按比例，同官方模型夹进
 // autoCompactWindow 合法区间（100k–1M）：200K 窗口设得低时夹到 100K（约 67K 压缩，比不覆盖的约 167K 更接近用户要的）；
 // 原生窗口不到 100K 的，CLI 按 min(真实窗口, 设置窗口) 自己夹回去，等于不覆盖。
-export function customCompactWindow(frac, contextWindow) {
-  if (!(typeof frac === 'number' && frac > 0 && frac < 1)) return undefined;
+// 没设压缩点同样注整窗（第三方模型上 CLI 的 400K 自动压缩点已经生效，见 compactPlan）。
+export function customCompactPlan(frac, contextWindow) {
   const native = Number(contextWindow) > 0 ? Number(contextWindow) : 200_000;
+  const full = { window: clampWin(native), auto: true };
+  if (!(typeof frac === 'number' && frac > 0 && frac < 1)) return full;
   const w = Math.round(frac * native) + COMPACT_GAP;
-  if (w >= native) return undefined;
-  return Math.max(COMPACT_WIN_MIN, Math.min(COMPACT_WIN_MAX, w));
+  if (w >= native) return full;
+  return { window: clampWin(w), auto: false };
 }
+export function customCompactWindow(frac, contextWindow) { return customCompactPlan(frac, contextWindow).window; }
 // 自定义模型的原生窗口由配置给出（CLI 报的 model 是裸型号，按 id 猜会猜成 1M）：开跑时记一笔，用量面板据此画整窗。
 export function noteNativeWindow(model, max) {
   if (model && Number(max) > 0) nativeMax.set(String(model), Number(max));
 }
 
 // SDK 的 SDKControlGetContextUsageResponse → 前端面板用的紧凑结构（几 KB，可持久化）。
-export function normalizeContextUsage(u, model = '') {
+// autoWindow：这一轮注的是「没拖过滑块」的整窗（compactPlan auto）——CLI 报 source='settings'，但它就是默认点：
+// 不当覆盖值（上限照 CLI 报的、原生窗口照记、前端照旧按阈值推默认点），只把来源改写成 'default'。
+export function normalizeContextUsage(u, model = '', { autoWindow = false } = {}) {
   if (!u || typeof u !== 'object') return null;
   const reported = num(u.rawMaxTokens) || num(u.maxTokens);
   if (!reported) return null;
   const mdl = str(u.model || model, 60);
-  const overridden = u.autocompactSource === 'settings';
+  const autoSet = autoWindow && u.autocompactSource === 'settings';
+  const overridden = u.autocompactSource === 'settings' && !autoSet;
   const max = overridden ? Math.max(reported, nativeWindow(mdl)) : reported;
   const categories = (Array.isArray(u.categories) ? u.categories : []).map((c) => ({
     name: str(c.name, 60), tokens: num(c.tokens), kind: categoryKind(c), color: str(c.color, 40),
@@ -141,7 +153,7 @@ export function normalizeContextUsage(u, model = '') {
       ? u.skills.skillFrontmatter.map((s) => ({ name: str(s.name, 80), source: str(s.source, 40), plugin: str(s.pluginName, 60), tokens: num(s.tokens) }))
       : [],
     autocompact: {
-      enabled: !!u.isAutoCompactEnabled, threshold: num(u.autoCompactThreshold), source: str(u.autocompactSource, 30),
+      enabled: !!u.isAutoCompactEnabled, threshold: num(u.autoCompactThreshold), source: autoSet ? 'default' : str(u.autocompactSource, 30),
       ...(overridden ? { window: reported } : {}),   // 本轮生效的 autoCompactWindow（前端据此反推默认压缩点）
     },
     at: Date.now(),

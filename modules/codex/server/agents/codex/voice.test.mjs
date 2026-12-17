@@ -17,7 +17,9 @@ test('语音路径：只挑 kind:voice 的附件', () => {
   assert.deepEqual(voicePaths(null), []);
 });
 
-test('收不收音频：看这个号目录里这个型号的 inputModalities；模型中心、没拉到目录都不收', () => {
+test('收不收音频：账号与模型中心各自按目录判断，未知时不收', () => {
+  assert.equal(hearsAudio('hub', 'h1/astra', { viaHub: true, spec: { inputModalities: ['text', 'audio'] } }), true);
+  assert.equal(hearsAudio('hub', 'h1/sol', { viaHub: true, spec: { inputModalities: ['text', 'image'] } }), false);
   _resetCatalogForTest();
   _setCatalogForTest('acc', [
     { id: 'gpt-6.3-astra', model: 'gpt-6.3-astra', inputModalities: ['text', 'image', 'audio'] },

@@ -2,7 +2,9 @@
   // 输入栏顶上的附件卡：图片带缩略图，上传中走进度（卡底一道细线 + 百分比），失败把原因写在卡上；× 移除。
   import { t } from '../../lib/i18n.js';
   import Icon from './Icon.svelte';
-  import { draft, removeAtt } from '../../lib/codex/composer/atts.svelte.js';
+  import { draft, removeAtt, canPreview, previewAtt } from '../../lib/codex/composer/atts.svelte.js';
+  import { rectOf } from '../../lib/chatGallery.js';
+  import { uploadThumbUrl } from '../../lib/composerDrafts.svelte.js';
   import { fmtSize } from '../../lib/codex/composer/logic.js';
   import { chipIn, chipOut } from '../../lib/codex/composer/fx.js';
 
@@ -29,10 +31,26 @@
 <div class="comp-atts">
   {#each draft.atts as a (a.id)}
     <div class="att sq" class:err={!!a.error} class:up={a.progress != null} title={a.kind === 'folder' ? a.path : a.name} in:chipIn out:chipOut>
-      <span class="th sq">
-        {#if a.thumb}<img src={a.thumb} alt="" draggable="false" />{:else}<Icon name={a.kind === 'image' ? 'image' : a.kind === 'chat' ? 'msg' : a.kind === 'folder' ? 'folder' : 'file'} />{/if}
+      <span class="th sq" aria-hidden="true">
+        {#if a.kind === 'video'}
+          {@const poster = uploadThumbUrl(a.path, '1')}
+          {#if a.thumb && !a.videoFailed}
+            <video src={a.thumb + '#t=0.1'} muted playsinline preload="metadata" tabindex="-1" onerror={() => { a.videoFailed = true; }}></video>
+          {:else if poster && !a.posterFailed}
+            <img src={poster} alt="" draggable="false" onerror={() => { a.posterFailed = true; }} />
+          {/if}
+          <span class="play"><Icon name="play" /></span>
+        {:else if a.thumb}
+          <img src={a.thumb} alt="" draggable="false" />
+        {:else}
+          <Icon name={a.kind === 'image' ? 'image' : a.kind === 'chat' ? 'msg' : a.kind === 'folder' ? 'folder' : 'file'} />
+        {/if}
       </span>
       <span class="tx"><b>{a.name}</b><span>{meta(a)}</span></span>
+      {#if canPreview(a)}
+        <button type="button" class="view" aria-label={t('预览 {name}', { name: a.name })}
+          onclick={(e) => previewAtt(a.id, rectOf(e.currentTarget.parentElement.querySelector('.th')))}></button>
+      {/if}
       <button type="button" class="ibtn sm" title={t('移除')} aria-label={t('移除 {name}', { name: a.name })} onclick={(e) => remove(e, a.id)}><Icon name="x" /></button>
       {#if a.progress != null && a.kind !== 'chat'}<i class="bar" style="transform:scaleX({Math.max(0.04, a.progress)})"></i>{/if}
     </div>
@@ -44,8 +62,11 @@
   .comp-atts { overflow-x: auto; scrollbar-width: none; }
   .comp-atts::-webkit-scrollbar { display: none; }
   .att { flex: none; max-width: 240px; overflow: hidden; }
-  .th { overflow: hidden; }
-  .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .th { position: relative; flex: none; overflow: hidden; }
+  .th img, .th video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .th .play { position: absolute; display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / 55%); color: white; pointer-events: none; }
+  .att .view { position: absolute; inset: 0 30px 0 0; cursor: zoom-in; border-radius: 10px; }
+  .att .view:focus-visible { outline: 2px solid var(--fg2); outline-offset: -2px; }
   .tx { min-width: 0; display: flex; flex-direction: column; }
   .tx b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tx > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }

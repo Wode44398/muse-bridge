@@ -43,6 +43,14 @@ export const CONTRACT = [
   { where: 'dts', needle: 'snapshot?: boolean', feature: 'systemPrompt 必须 snapshot:false，否则逐轮 append 被首轮录制冻住' },
   { where: 'dts', needle: 'autoCompactWindow', feature: '用量弹层「自动压缩点」滑块' },
   { where: 'dts', needle: 'fastMode', feature: 'Fast mode 开关（settings.fastMode）' },
+  // —— CLI 2.1.348 起接的（缺了功能降级、不会坏，所以都是 warn）——
+  { where: 'dts', needle: 'askWhenAutoModeCannotCheck', feature: '自动模式检查不了的动作改弹审批卡（permissions.mjs）', level: 'warn' },
+  { where: 'dts', needle: 'autoModeUnchecked', feature: '审批卡注明「自动模式无法评估」', level: 'warn' },
+  { where: 'dts', needle: 'utilization_precise', feature: '用量弹层一位小数', level: 'warn' },
+  { where: 'dts', needle: 'get_task_output', feature: '任务面板看后台命令实时输出', level: 'warn' },
+  { where: 'dts', needle: 'startup_failure_reason', feature: '启动失败按原因出卡、号池避开没同意条款的号', level: 'warn' },
+  { where: 'bin', needle: 'allow-account-switch', feature: '续接别的账号建的会话不停下（claude-cli.mjs cliCompatArgs）', level: 'warn' },
+  { where: 'bin', needle: 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', feature: '启动失败写 result（CLI_COMPAT_ENV）', level: 'warn' },
   // —— Query 控制方法 ——
   { where: 'dts', needle: 'getContextUsage(', feature: '上下文环形面板（result 后 break 前取 full 档）' },
   { where: 'dts', needle: 'usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(', feature: '额度窗口（/usage 数据源）', level: 'warn' },

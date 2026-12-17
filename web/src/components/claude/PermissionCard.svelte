@@ -111,6 +111,7 @@
     </div>
 
     {#if card.planMode}<div class="pm-note">{t('Claude 处于计划模式，此操作需由你批准。')}</div>{/if}
+    {#if card.autoUnchecked}<div class="pm-note">{t('自动模式的安全检查无法评估此操作，需由你批准。')}</div>{/if}
     {#if card.agentId}<div class="pm-desc">{t('子 agent 发起的请求')}</div>{/if}
     {#if descLine}<div class="pm-desc sel-text">{descLine}</div>{/if}
     {#if why.lead || why.detail}

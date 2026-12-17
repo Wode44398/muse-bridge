@@ -277,14 +277,36 @@ test('Bridge MCP 工具清单与门禁：按开关与手机插件状态精确注
 
   const noHub = buildAgyBridgeMcpServers({
     ctx: { kind: 'admin' },
-    settings: { bridgeTools: { enabled: true, media: true, ui: false, phoneFiles: false, bridgeOps: false, browser: false, terminal: false, workspace: false, device: false, visualize: false, sessions: false, phoneControl: false, pr: false, projectMemory: false, pluginTools: false, remoteConnectors: false } },
+    settings: { bridgeTools: { enabled: true, media: true, ui: false, phoneFiles: false, bridgeOps: false, browser: false, terminal: false, workspace: false, device: false, search: false, visualize: false, sessions: false, phoneControl: false, pr: false, projectMemory: false, pluginTools: false, remoteConnectors: false } },
     phonePluginOn: false,
   });
   assert.deepEqual(noHub[0], injected[0]);
   assert.deepEqual(effectiveBridgeToolCategories(
-    { bridgeTools: { enabled: true, media: true, ui: false, phoneFiles: false, bridgeOps: false, browser: false, terminal: false, workspace: false, device: false, visualize: false, sessions: false, phoneControl: false, pr: false, projectMemory: false, pluginTools: false, remoteConnectors: false } },
+    { bridgeTools: { enabled: true, media: true, ui: false, phoneFiles: false, bridgeOps: false, browser: false, terminal: false, workspace: false, device: false, search: false, visualize: false, sessions: false, phoneControl: false, pr: false, projectMemory: false, pluginTools: false, remoteConnectors: false } },
     { phonePluginOn: false, ctx: { kind: 'admin' } },
   ), ['media']);
+});
+
+test('桌面工具经过 agy 清单精简仍保留局部查询、分页与动作回读', async () => {
+  const { hubGroupOf, compactAgyTool } = await import('./hub.mjs');
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+  const server = hubGroupOf('device').build({ ctx: { kind: 'admin', cwd: vaultDir }, getGen: () => null });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '1' });
+  try {
+    await server.instance.connect(st);
+    await client.connect(ct);
+    const { tools } = await client.listTools();
+    const compact = name => compactAgyTool({ ...tools.find(t => t.name === name), name: 'device_' + name });
+    const inspect = compact('inspect');
+    for (const key of ['query', 'control_type', 'actionable', 'root_ref', 'compact', 'offset']) assert.ok(inspect.inputSchema.properties[key], key);
+    assert.match(inspect.description, /精简分页/);
+    assert.ok(compact('act').inputSchema.properties.readback);
+  } finally {
+    await client.close();
+    await server.instance.close();
+  }
 });
 
 test('工具中枢：复用 Claude 同款工具、按设置开关分组、对外名与 Claude 的进程内 MCP 一一对应', async () => {

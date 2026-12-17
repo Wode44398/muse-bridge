@@ -19,7 +19,7 @@
   import Toggle from '../../ios27/Toggle.svelte';
   import { ACCESS, MODES, accessLocked, dimReady, extOk as dmExtOk, ds, errOf, exportDiag, feed, hasCap, loadDimensio, mcpLine, memLine, memoryOk, openInDimensio, prefChanged, prefGroupLabel, prefGroups, prefItems, prefLabel, prefOptions, prefValueLabel, removeRule, rulesOf, sessionTitle, setAccess, setFeedDetail, setMode, setPref, skillLine, versionLine } from '../../../lib/dimensioSettings.svelte.js';
   import { S as CS, changed, label as csLabel, options as csOptions, resetVal, setVal, val, valueLabel, visible } from '../../../lib/claudeSettingsView.js';
-  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runRowSub, runRowTitle, runningText, savePolicy, setRouter, smartRouting, usageTone, visibleClaudeAccounts, whyText } from '../../../lib/agentSettings.svelte.js';
+  import { accLabel, activateAccount, agentById, ags, apiKeyNote, hhmm, loadUsage, moveAccount, setAccountFreeze, planPill, poolResetAt, poolResetIn, resetsLeft, routeLogSub, routeLogTitle, routeStrategies, routerStrategy, runRowSub, runRowTitle, runningText, savePolicy, setRouter, smartRouting, termsPending, usageTone, visibleClaudeAccounts, whyText } from '../../../lib/agentSettings.svelte.js';
   import { cs } from '../../../lib/claudeSettings.svelte.js';
   import { hubSummaryText } from '../../../lib/modelHub.svelte.js';
   import { loadPage, resolvedPage } from '../../../modules/pages.js';
@@ -103,6 +103,8 @@
             <span class="r-tx">
               <span class="acct-name">{accLabel(a.label)}
                 {#if planPill(u?.plan)}<span class="pill">{planPill(u.plan)}</span>{/if}
+                <!-- 没同意更新后的消费者条款、被 CLI 拒绝启动的号（号池自动避开它） -->
+                {#if termsPending(a.id)}<span class="pill">{t('待同意条款')}</span>{/if}
                 <!-- 冻结的号只标冻结；智能分派下没有「全局在用的号」：标这个号上在跑几个任务 -->
                 {#if isFrozenNow(a)}<FrozenTag acc={a} skin="ios" />
                 {:else if smartRouting()}{#if runningText(a.id)}<span class="cur">{runningText(a.id)}</span>{/if}{:else if a.active}<span class="cur">{t('使用中')}</span>{/if}

@@ -19,6 +19,7 @@
 import { kernel } from '../plugins/state.mjs';
 import { CLAUDE_SLOT, audienceOk, publicTurn } from '../plugins/claude-tools.mjs';
 import { chatPrefsFor } from './chat-prefs.mjs';
+import { cliCompatArgs } from './claude-cli.mjs';
 
 export const MODE_SHAPE = /^mode:([a-z][a-z0-9-]{0,47})\/([a-z][a-z0-9-]{0,31})$/;
 export const MODE_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -151,7 +152,7 @@ export function cleanQueryOptions(opts, clean, { mcpServers = {}, allowedTools =
   let settings = {};
   try { settings = opts.settings ? JSON.parse(opts.settings) : {}; } catch {}
   out.settings = JSON.stringify({ ...settings, crossSessionInbound: 'refuse' });
-  out.extraArgs = { 'no-chrome': null };
+  out.extraArgs = { 'no-chrome': null, ...cliCompatArgs() };
   return out;
 }
 

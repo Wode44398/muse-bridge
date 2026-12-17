@@ -380,11 +380,13 @@ export function makeChatService(ctx) {
           const prev = fresh ? null : readMap()[key];
           out = await attempt(prev && prev.sid ? prev.sid : null);
           // 记着的会话被删了（换机器、清了历史）：忘掉它，开新对话重来一次
-          if (out.isError && prev && prev.sid && /no conversation found/i.test(out.text || '') && !ac.signal.aborted) {
+          // 新 CLI 带原因（resume_target_not_found）；旧 CLI 只有那句英文原话
+          const missing = (r) => !!r.isError && (r.startupReason === 'resume_target_not_found' || /no conversation found/i.test(r.text || ''));
+          if (prev && prev.sid && missing(out) && !ac.signal.aborted) {
             ctx.warn(`会话 ${prev.sid} 找不到了，开新对话重试`);
             const m = readMap(); delete m[key]; writeMap(m);
             out = await attempt(null);
-            lost = !!out.isError && /no conversation found/i.test(out.text || '');
+            lost = missing(out);
           }
         } finally { unhold(); }
         usage.cost(who.key + ' ' + session, Number(out.costUsd) || 0);

@@ -8,8 +8,9 @@ import { addUsage } from '../../users.mjs';
 import { noteTurnUsage } from '../../runtime/audit-log.mjs';
 import { noteTurnSettled as noteLimitTurnSettled, noteLimitTurn } from '../../runtime/limit-resume.mjs';
 import { findRetryAnchor, setPendingRewind } from '../claude-rewind.mjs';
-import { reasonText } from '../../runtime/account-router.mjs';
+import { reasonText, clearTermsHold } from '../../runtime/account-router.mjs';
 import { isThinkingBlockError, emitThinkingError, customErrorCard } from './errors.mjs';
+import { startupFailureCard, startupLimitKind, startupReason, poolLabel } from './startup-failure.mjs';
 import { emitDone } from './turn-ledger.mjs';
 import { lastRealUserUuid } from './transcript.mjs';
 import { liveBgTasks, bgPayload, bgDeadline } from './bg-hold.mjs';
@@ -37,14 +38,14 @@ let lastSdkUsageAt = 0;
 // 见 result 分支：定局后、break 前经控制通道取本轮的上下文分布。8s 兜底——控制请求在
 // 子进程异常退出时可能永不回，绝不能把收尾卡死。快照访客没有环形面板，跳过。
 export async function captureContextUsage(run, rmsg) {
-  const { model, ctx, snap, cpOwner, effModel, usageAcct } = run.plan;
+  const { model, ctx, snap, cpOwner, effModel, usageAcct, compactAuto } = run.plan;
   const sid = rmsg.session_id || run.gen.sessionId;
   if (!sid || snap) return;
   // 'full' 首次要逐类真打 count_tokens（10-25 实测 5.8s，之后有缓存 4ms）；这期间同会话的下一条在 fin-wait 里干等。
   // 它一喊（gen.hurry）就不等了：控制请求在 CLI 里与新一轮并发无碍（实测），结果晚到照样记账、推给界面。
   const HURRIED = Symbol('hurried'), LATE = Symbol('late');
   const apply = (raw) => {
-    const usage = normalizeContextUsage(raw, effModel || model || '');
+    const usage = normalizeContextUsage(raw, effModel || model || '', { autoWindow: !!compactAuto });
     if (!usage) return;
     // 提示缓存多久变冷（分钟；null = 没有会过期的缓存）：用量环的「缓存冷了」小点与空闲压缩都按它算（runtime/claude-cache.mjs）
     try { usage.cacheTtlMin = claudeCacheTtl(run.runModel || model, cpOwner).minutes; } catch {}
@@ -210,9 +211,10 @@ export function judgeResult(run, msg) {
   //   · 已经干了一半 → 'continue'：上下文不动，前端用新号发一句「接着做」。
   // 只对声明了 autoRetry 的前端这么做；老 apk 收到的是普通错误卡（文案里写明已换号，手动重试即可）。
   // 自定义 API 不进这套：第三方的 401 / 429 跟官方号的额度、登录态无关（不冷却官方号、不弹官方限额卡、不挂自动续跑）
+  // 启动就失败、原因落在号上（没同意新条款 / 组织登录结束）：同样记账换号（startup-failure.mjs startupLimitKind）
   const limitKind = !errored || custom || isThinkingBlockError(msg.result) ? ''
-    : (apiStatus === 429 || run.turnRejection || run.limitFrame) ? 'rate_limit'
-      : (run.authFailed || apiStatus === 401) ? 'auth' : '';
+    : startupLimitKind(msg) || ((apiStatus === 429 || run.turnRejection || run.limitFrame) ? 'rate_limit'
+      : (run.authFailed || apiStatus === 401) ? 'auth' : '');
   // 撞的是哪个限额、几点重置：合成回答带的 info 最准，其次本轮的 rejected 事件，再其次最近一次硬拒绝。
   const lim = limitKind === 'rate_limit' ? limitNotice((run.limitFrame && run.limitFrame.info) || run.turnRejection, run.limitFrame && run.limitFrame.text, { live: true }) : null;
   return { apiStatus, errored, hasText, limitKind, lim };
@@ -230,7 +232,8 @@ export function reportTurnError(run, msg, { apiStatus, errored, hasText, limitKi
       retry = 'resend';
       const sid = msg.session_id || run.gen.sessionId;
       const sp = sid && !snap ? sessionPaths(sid, ctx.cwd, ctx.configDir) : null;
-      const failedUuid = sp ? lastRealUserUuid(sp.file) : null;
+      // 启动就失败的轮，这条消息没进 transcript：最后那条用户消息是上一轮的，按它分叉会把上一轮整个丢掉
+      const failedUuid = sp && !startupReason(msg) ? lastRealUserUuid(sp.file) : null;
       const anc = failedUuid ? findRetryAnchor(sp.file, failedUuid) : null;
       // 会话首条消息前面没有可锚的回答：不分叉，原样重发（transcript 里会留一条重复的提问，无害）。
       if (anc) setPendingRewind(sid, anc);
@@ -262,6 +265,11 @@ export function reportTurnError(run, msg, { apiStatus, errored, hasText, limitKi
     // SDK wrote dead thinking blocks mid tool-loop → the 400 came back AS the
     // result text. Don't render that raw error as the answer; clean + hint.
     emitThinkingError(run);
+  } else if (errored && startupFailureCard(msg)) {
+    // CLI 启动就失败（result 带 startup_failure_reason）：按原因说清楚，不落到「HTTP」这类通用卡。排在自定义 API 之前——
+    // 会话找不到、工作目录没了这类跟用哪家模型无关。
+    const c = startupFailureCard(msg, { label: run.showAccounts ? poolLabel(run.plan.servedAcct(settledSid)) : '' });
+    run.send({ type: 'error', kind: c.kind, title: c.title, hint: c.hint, resetsAt: 0, message: c.title + ' — ' + c.hint });
   } else if (errored && custom && (apiStatus != null || run.authFailed || run.limitFrame || !hasText)) {
     // 自定义 API 的错：代理已把上游的 404 / 401 / 403 / 非 JSON 改写成人话（claude-providers-proxy.mjs upstreamError），
     // CLI 把它包成「API Error: 400 {…}」——抠出那句人话，别按「Claude 登录失效」「额度已满」分类。
@@ -274,6 +282,10 @@ export function reportTurnError(run, msg, { apiStatus, errored, hasText, limitKi
     // empty bubble. 429 → rate limit, otherwise infer from the result text.
     const c = classifyError(msg.result || ('HTTP ' + (apiStatus || '')), apiStatus === 429 ? 'rate_limit' : run.authFailed ? 'authentication_failed' : '');
     run.send({ type: 'error', kind: c.kind, title: c.title, hint: c.hint, resetsAt: c.resetsAt || 0, message: c.hint ? (c.title + ' — ' + c.hint) : c.title });
-  } else return false;
+  } else {
+    // 这个号跑通了一轮：它的「待同意条款」标记作废（人已经去同意过了）
+    if (!errored && !custom && !snap) clearTermsHold(run.plan.servedAcct(settledSid));
+    return false;
+  }
   return true;
 }

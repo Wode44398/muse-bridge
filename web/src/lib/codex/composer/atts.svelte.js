@@ -4,11 +4,11 @@
 // 一项附件：{ id, name, size, mime, kind, path, progress, error, thumb }
 //   path      上传好后服务端给的路径（发送时用它）；没好之前是 ''
 //   progress  0–1 = 上传中；null = 好了或失败
-//   thumb     图片缩略图（本地 File 的 blob URL，或已在服务器上的那份的产物地址）
+//   thumb     本地图片或视频的 blob URL，或服务端图片地址
 
 import { api } from '../../api.js';
 import { kindOf } from '../../fileKinds.js';
-import { codexArtifactUrl } from '../../preview.svelte.js';
+import { codexArtifactUrl, openPreview, preview } from '../../preview.svelte.js';
 import { t } from '../../i18n.js';
 import { errText } from '../store.svelte.js';
 
@@ -45,7 +45,7 @@ export function addFiles(files) {
     const kind = kindOf(name, file.type || '');
     const item = {
       id: nid(), name, size: file.size || 0, mime: file.type || '', kind, path: '', progress: 0, error: '',
-      thumb: kind === 'image' ? URL.createObjectURL(file) : '',
+      thumb: kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : '',
     };
     draft.atts.push(item);
     const id = item.id;
@@ -110,9 +110,41 @@ export function addAttachments(list) {
   return n;
 }
 
+export function canPreview(a) {
+  return (a.kind === 'image' || a.kind === 'video') && !!(a.thumb || a.path);
+}
+
+export function previewAtt(id, originRect) {
+  const media = draft.atts.filter(canPreview);
+  const index = media.findIndex(a => a.id === id);
+  if (index < 0) return;
+  openPreview(media.map(a => {
+    const item = { key: 'cx-draft:' + a.id, name: a.name, kind: a.kind, size: a.size, mime: a.mime,
+      originRect: a.id === id ? originRect : null };
+    // 上传后的视频交给支持 Range 的原件通道，手机原生播放器无法读取 WebView 的 blob。
+    const file = /[\\/]uploads[\\/]([^\\/]+)$/.exec(a.path)?.[1];
+    if (a.kind === 'video' && file) return { ...item, origin: 'upload', file };
+    if (a.thumb?.startsWith('blob:')) return { ...item, origin: 'url', url: a.thumb };
+    return { ...item, origin: 'codex', path: a.path };
+  }), index);
+}
+
+function releaseThumb(url) {
+  if (!url?.startsWith('blob:')) return;
+  // 点发送等待上传时仍能打开预览。自动发出后，等查看器不再引用这一组素材再回收。
+  const inUse = () => preview.items.some(item => item.url === url);
+  if (!inUse()) return URL.revokeObjectURL(url);
+  const stop = $effect.root(() => {
+    $effect(() => {
+      if (inUse()) return;
+      URL.revokeObjectURL(url);
+      stop();
+    });
+  });
+}
+
 export function removeAtt(id) {
-  const a = find(id);
-  if (a?.thumb?.startsWith('blob:')) { try { URL.revokeObjectURL(a.thumb); } catch {} }
+  releaseThumb(find(id)?.thumb);
   draft.atts = draft.atts.filter((x) => x.id !== id);
   settle();
 }
@@ -126,8 +158,9 @@ export function whenUploaded() {
   return new Promise((r) => waiters.add(r));
 }
 
-/** 发出去之后清掉（缩略图的 blob 留给对话里那条消息用，不在这里回收）。 */
+/** sendShape 只传文件信息，消息气泡从服务端加载原件。 */
 export function clearAtts() {
+  for (const a of draft.atts) releaseThumb(a.thumb);
   draft.atts = [];
 }
 

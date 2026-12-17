@@ -26,8 +26,11 @@ export function homeOf(account) {
 // 新 home 的基线 config.toml。只写 bridge 需要的：凭据存文件（Linux 没有钥匙串）、
 // 模型提供方用内置的 openai（所有 home 同名，跨号迁移会话才不报 modelProviderMismatch）。
 // features：每个 home 都要开的特性开关（审批桥给的，如 default_mode_request_user_input），键值原样写进 [features]。
-export function baselineConfig({ features = {} } = {}) {
-  const lines = ['cli_auth_credentials_store = "file"', 'model_provider = "openai"', ''];
+export function baselineConfig({ features = {}, kind } = {}) {
+  const lines = ['cli_auth_credentials_store = "file"', 'model_provider = "openai"'];
+  // 订阅目录的 Astra 默认只有 272K，显式选用目录允许的 872K。API 账号沿用各模型默认值。
+  if (kind === 'chatgpt') lines.push('model_context_window = 872000');
+  lines.push('');
   const feats = Object.entries(features).filter(([k]) => /^[a-z0-9_]+$/i.test(k));
   if (feats.length) {
     lines.push('[features]');

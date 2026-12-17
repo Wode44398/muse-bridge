@@ -101,6 +101,7 @@ export const HUB_GROUPS = Object.freeze([
   {
     key: 'device',
     setting: 'device',
+    sig: () => 'uia-query-readback',
     available: (ctx) => devicesEnabled() && (ctx?.kind === 'admin' || ctx?.kind === 'user') && ownDevices(ctx).length > 0,
     build: ({ ctx, getGen, cwd }) => {
       const sid = () => getGen()?.sessionId || '';

@@ -14,6 +14,7 @@ import { chatToResponses, cacheKey, safeCacheKey, developerMessage } from './cha
 import { ChatFromResponses, isContentEvent, isTerminalEvent, failureOf } from './chat-out.mjs';
 import { rememberReasoning, recallReasoning } from './reasoning-cache.mjs';
 import { EP, USAGE_URL, UNSUPPORTED_FIELDS, UNSUPPORTED_TOOLS } from './const.mjs';
+import { planRoute } from './capabilities.mjs';
 
 const MIN = 60_000;
 const DIRECT = new Agent({ connect: { timeout: 30_000 } });
@@ -202,12 +203,16 @@ async function chatCompletions(service, body, signal) {
   let chat;
   try { chat = JSON.parse(Buffer.from(body || []).toString('utf8') || '{}'); } catch { return errJson(400, '请求体不是 JSON'); }
   if (!chat || typeof chat !== 'object' || !Array.isArray(chat.messages)) return errJson(400, '请求里没有 messages');
-  const model = String(chat.model || service.defaultModel || '');
+  const { model, tier, audio } = planRoute(service, String(chat.model || service.defaultModel || ''));
   if (!model) return errJson(400, '请求里没有 model');
   chat.model = model;
+  if (!audio && chat.messages.some((m) => Array.isArray(m?.content) && m.content.some((p) => p?.type === 'input_audio'))) {
+    return errJson(400, '此模型不支持音频输入');
+  }
   const scope = (line) => `${service.id}/${line.id}`;
   const build = (line, tried) => {
-    const b = chatToResponses(chat, { systemIn: 'developer', recall: tried.has('noReplay') ? null : (q) => recallReasoning(scope(line), q) });
+    const b = chatToResponses(chat, { systemIn: 'developer', audio, recall: tried.has('noReplay') ? null : (q) => recallReasoning(scope(line), q) });
+    if (tier) b.service_tier = tier;
     if (tried.has('noWebSearch') && b.tools) b.tools = b.tools.filter((t) => t.type !== 'web_search');
     return b;
   };
@@ -276,7 +281,13 @@ async function responsesPassthrough(service, body, signal, headers) {
   const wantStream = req.stream !== false;
   const sid = headers && typeof headers === 'object' ? headers['session_id'] : '';
   const sessionId = typeof sid === 'string' ? sid : Array.isArray(sid) ? String(sid[0] || '') : '';
-  const build = (_line, tried) => sanitizeResponses(req, { dropTools: tried.has('noWebSearch') ? ['web_search', 'web_search_preview'] : [], sessionId });
+  const { model, tier } = planRoute(service, String(req.model || service.defaultModel || ''));
+  req.model = model;
+  const build = (_line, tried) => {
+    const b = sanitizeResponses(req, { dropTools: tried.has('noWebSearch') ? ['web_search', 'web_search_preview'] : [], sessionId });
+    if (tier) b.service_tier = tier;
+    return b;
+  };
   const r = await send(service, build, signal);
   if (!r.ok) return r;
   const onFail = coolOnFail(service, r.line);

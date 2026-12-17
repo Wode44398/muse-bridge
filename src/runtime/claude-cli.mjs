@@ -98,6 +98,28 @@ export function sdkInfo() {
   } catch { return null; }
 }
 
+// 内置 CLI 的版本是不是 ≥ want（'2.1.341' 这种三段式；读不到按否）。装新 SDK 要重启服务才换，所以读一次就够。
+let cliVerCache;
+export function cliAtLeast(want) {
+  if (cliVerCache === undefined) cliVerCache = (sdkInfo()?.cliVersion || '').split('.').map((n) => parseInt(n, 10) || 0);
+  if (!cliVerCache.length || !cliVerCache[0]) return false;
+  const w = String(want).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(w.length, cliVerCache.length); i++) {
+    const a = cliVerCache[i] || 0, b = w[i] || 0;
+    if (a !== b) return a > b;
+  }
+  return true;
+}
+
+// 起 CLI 时跟着带的兼容参数（和 claude-account.mjs 的 CLI_COMPAT_ENV 是一对）。只给认得它的版本带：
+// 旧 CLI 不认识的参数会直接启动失败。
+//   · --allow-account-switch（2.1.341 起有）：续接别的账号 / API Key 建的会话时不停下。2.1.348 起「订阅账号的会话
+//     改用 Console API Key 续聊」也会停下，更新说明只写了这个参数和 --fork-session，环境变量
+//     CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG 管不管这一种没写明——号池换号、官方与自定义 API 互切后续聊都会撞上，两样都带。
+export function cliCompatArgs() {
+  return cliAtLeast('2.1.341') ? { 'allow-account-switch': null } : {};
+}
+
 // SDK 旁边的平台包（就是 SDK 自己会用的那份）：{ path, key, version } 或 null。
 function sdkBundled(sdk, keys) {
   let r;

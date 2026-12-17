@@ -586,17 +586,17 @@ test('回放台的页内剧本整场走一遍（collab-qa/pages.mjs 的 pagePlay
     };
     const cur = s.pages.codex.folders.find((f) => f.rows.some((r) => r.id === s.pages.codex.open));
     const chip = P.chipOf('codex', s.pages.codex.open, P.spaceOf('codex', { id: cur.id, path: cur.path }));
-    seen.push([shape('claude').join(' '), shape('codex').join(' '), chip.mode === 'group' ? `${chip.done}/${chip.total}` : `协作 ${chip.need}/${chip.run}`, early, groupGets(h) - before]);
+    seen.push([shape('claude').join(' '), shape('codex').join(' '), chip ? `${chip.done}/${chip.total}` : null, early, groupGets(h) - before]);
   }
   // 各列：Claude 页的文件夹、Codex 页的文件夹（* = 协作空间，G = 展开的块，g = 收成一行的块，. = 普通行）、Codex 页的芯片、
   //       事件刚到那一下取了几次完整列表（都是 0：重取要么去抖、要么等下一个时钟刻）、这一拍一共取了几次
   assert.deepEqual(seen, [
-    ['*.. .', '*...', '协作 0/0', 0, 1],        // 还没有工作组：连上之后取一次
+    ['*.. .', '*...', null, 0, 1],        // 还没有工作组：连上之后取一次
     ['*G.. .', '*G...', '0/3', 0, 1],          // 成组：组进了活动的那份，去抖之后取一次
     ['*G.. .', '*G...', '0/3', 0, 0],          // 待处理：组没有进出，带着 groupsAllRev，不重取
     ['*G.. .', '*G...', '1/3', 0, 0],          // 成员回报那一拍：活动的组表先到，不等完整列表
     ['*G.. .', '*G...', '3/3', 0, 0],          // 全部回报
-    ['*G.. .', '*g...', '协作 0/0', 0, 1],      // 不再活动：Codex 页（换到了别的会话）收成一行，Claude 页打开的是规划者、仍展开
+    ['*G.. .', '*g...', null, 0, 1],      // 不再活动：Codex 页（换到了别的会话）收成一行，Claude 页打开的是规划者、仍展开
     ['*G.. .', '*G...', '1/3', 0, 1],          // 规划者空缺：照样成块（Claude 页没有会话在组里，块排在文件夹最前）
     ['*G.. *. .', '*... *G.', '1/3', 0, 1],    // 两个文件夹同一空间：都是协作空间，块只出现一次
   ]);

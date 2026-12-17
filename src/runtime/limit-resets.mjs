@@ -14,6 +14,7 @@
 //   loginStart(id)            → { ok, url } | { error }      完整登录（读账号级信息要 user:profile，setup-token 没有）
 //   loginFinish(id, code)     → { ok, email } | { error }
 //   loginClear(id)            → { ok } | { error }
+//   freshLogin(id, { minLeftMs }) → 这个号还能用的完整登录（离过期不到 minLeftMs 先刷新）| null
 
 import { overlayHook } from './overlay-hooks.mjs';
 import { listAccountsWithTokens, accountLogin, setAccountLogin } from './claude-account.mjs';
@@ -66,6 +67,15 @@ export async function useReset(id, grantId) {
     refreshAccounts([id], 0).catch(() => {});
   }
   return r || { error: '使用重置卡失败' };
+}
+
+// 这个号还能用的完整登录，离过期不到 minLeftMs 就先刷新 → { accessToken, scopes, expiresAt, … } | null。
+// 刷新令牌是一次性的，只许钩子里那一处去刷；钩子没带 freshLogin 时只回手头还没到点的那份。
+export async function freshAccountLogin(id, { minLeftMs = 0 } = {}) {
+  const p = impl();
+  if (p && typeof p.freshLogin === 'function') return (await p.freshLogin(String(id || ''), { minLeftMs })) || null;
+  const l = accountLogin(id);
+  return l && l.accessToken && l.expiresAt - Date.now() > minLeftMs ? l : null;
 }
 
 export async function resetsLoginStart(id) { const p = impl(); return p ? p.loginStart(String(id || '')) : NONE; }

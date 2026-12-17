@@ -82,8 +82,8 @@ try {
       await set(env, { ...base, host, scene: 'seen', dark: true, phone: false });
       await shot(env, `电脑-${hn}-深色-全部回报已读`);
     }
-    await set(env, { ...base, host: 'claude', scene: 'idle', dark: false, phone: false, pop: true });
-    await shot(env, '电脑-Claude-浅色-没有工作组-芯片的卡');
+    await set(env, { ...base, host: 'claude', scene: 'idle', dark: false, phone: false, pop: false });
+    await shot(env, '电脑-Claude-浅色-没有工作组-无芯片');
     await set(env, { ...base, host: 'codex', scene: 'vacant', dark: true, phone: false });
     await shot(env, '电脑-Codex-深色-规划者空缺');
     await set(env, { ...base, host: 'claude', scene: 'many', dark: true, phone: false });
@@ -179,7 +179,7 @@ try {
         const cs = getComputedStyle(col); const padL = parseFloat(cs.paddingLeft), padR = parseFloat(cs.paddingRight);
         return JSON.stringify({ gap: Math.round(c.top - a.bottom), left: Math.round(a.left - c.left), inL: a.left >= k.left + padL - .5, inR: a.right <= k.right - padR + .5, inView: a.top >= 0 && a.right <= innerWidth,
           ox: parseFloat(pop.style.transformOrigin), mid: Math.round(c.left + c.width / 2 - a.left), rows: pop.querySelectorAll('.row').length, tg: pop.querySelectorAll('.tg').length, expanded: chip.getAttribute('aria-expanded') });`));
-      note(`芯片的卡（${hn}）：贴在芯片上沿之上 8px、左边对着芯片、不出输入区那一列，原点对着芯片；里面是这个空间的工作组`,
+      note(`芯片的卡（${hn}）：贴在芯片上沿之上 8px、左边对着芯片、不出输入区那一列，原点对着芯片；里面仅有当前工作组`,
         p.gap === 8 && Math.abs(p.left) <= 1 && p.inL && p.inR && p.inView && Math.abs(p.ox - p.mid) <= 1 && p.rows === 4 && p.tg === 0 && p.expanded === 'true', JSON.stringify(p));
     }
     await ev(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 5 })); await wait(400); return 1;`);

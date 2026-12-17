@@ -167,6 +167,12 @@
         <DSwitch checked={codexPrefs.haptics} onchange={(v) => setCodexPref('haptics', v)} />
       </span>
     </div>
+    <div class="drow cr" class:hl={fl('cx-brief')}>
+      <span class="cr-tx"><span class="cr-t">{t('简略信息流')}</span></span>
+      <span class="cr-tr">
+        <DSwitch checked={codexPrefs.brief} onchange={(v) => setCodexPref('brief', v)} />
+      </span>
+    </div>
   </DGroup>
 {/snippet}
 

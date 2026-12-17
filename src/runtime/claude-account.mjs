@@ -14,7 +14,8 @@
 //   plan：用户手动标的套餐（'pro' | 'max5x' | 'ultra'；缺省 / '' = 自动识别）。setup-token 只有 user:inference 权限，
 //   读不到 profile 里的 rate_limit_tier，响应头也分不出 Pro / Max 5x / Ultra（= 原 Max 20x），只能让用户标一下。
 //   login?：这个号的「完整登录」凭据（{ accessToken, refreshToken, expiresAt, scopes, email, orgUuid, … }，带 user:profile）。
-//   只给读账号级信息的功能用（重置卡，limit-resets.mjs）；跑对话仍用 token。换了 token 就清掉（可能已不是同一个订阅）。
+//   给读账号级信息的功能用：重置卡（limit-resets.mjs）、CLI 自己直连官方的旁路请求（claude-side-login.mjs）；跑对话仍用 token。
+//   换了 token 就清掉（可能已不是同一个订阅）。
 //   tokenFrom?：'env' = 从只经环境变量给的 CLAUDE_CODE_OAUTH_TOKEN 播种的号，令牌只在内存里，落盘留空（见 persist）。
 //   freeze?：{ at, until }——管理员把这个号冻结了（不接新请求、路由不选它，到点自动解冻；口径见 pool-freeze.mjs）。
 //   激活号恒不冻结：冻结激活号时当场把激活号换到第一个没冻结的号，切号、删号、启动时都守着这一条——
@@ -104,7 +105,7 @@ export function accountLogin(id) { const a = accounts.find((x) => x.id === id); 
 export function setAccountLogin(id, login) {
   const a = accounts.find((x) => x.id === id);
   if (!a) return { error: '未找到该账号' };
-  if (login && typeof login === 'object') a.login = { ...login }; else delete a.login;
+  if (login && typeof login === 'object') a.login = { ...login }; else { delete a.login; forgetLoginTokens(id); }
   persist();
   return { ok: true };
 }
@@ -115,8 +116,24 @@ export function listAccountsWithTokens() { return accounts.map((a) => ({ id: a.i
 // 用户手动标的套餐（'' = 自动识别）；status.mjs 解析套餐时最先看它。
 export function accountManualPlan(id) { const a = accounts.find((x) => x.id === id); return a ? normPlan(a.plan) : ''; }
 
-// token 属于哪个号（无缝换号时 CLI env 里固定的那个号：它直连官方的 OAuth 接口按这个号算）。
-export function accountIdForToken(tok) { const a = tok ? accounts.find((x) => x.token === tok) : null; return a ? a.id : ''; }
+// 发给 CLI 带着的完整登录令牌 -> { acct, expiresAt }。登录刷新后令牌就换了，停放的 CLI 手里还是旧的那份，照样要认得出是哪个号。
+const loginTokens = new Map();
+export function noteLoginToken(token, acct, expiresAt) {
+  if (!token) return;
+  loginTokens.delete(token);
+  loginTokens.set(token, { acct, expiresAt: Number(expiresAt) || 0 });
+  // 过期的也留着：放了很久的会话再开口时，要认得出它带的是登录令牌（该换新的），不是推理令牌
+  if (loginTokens.size > 100) loginTokens.delete(loginTokens.keys().next().value);
+}
+function forgetLoginTokens(acct) { for (const [t, v] of loginTokens) if (v.acct === acct) loginTokens.delete(t); }
+export function loginTokenInfo(token) { const v = token ? loginTokens.get(token) : null; return v && byId(v.acct) ? { ...v } : null; }
+
+// token 属于哪个号（CLI 直连官方的 OAuth 接口按它自己带的那份凭据算，读数要记到这个号名下）。
+export function accountIdForToken(tok) {
+  if (!tok) return '';
+  const a = accounts.find((x) => x.token === tok || (x.login && x.login.accessToken === tok));
+  return a ? a.id : (loginTokenInfo(tok) || {}).acct || '';
+}
 
 export function setActive(id) {
   if (!accounts.some((a) => a.id === id)) return { error: '未找到该账号' };
@@ -166,7 +183,7 @@ export function updateAccount(id, { label, token, plan } = {}) {
   const a = accounts.find((x) => x.id === id);
   if (!a) return { error: '未找到该账号' };
   if (typeof label === 'string' && label.trim()) a.label = label.trim();
-  if (typeof token === 'string' && token.trim() && token.trim() !== a.token) { a.token = token.trim(); delete a.login; delete a.tokenFrom; }
+  if (typeof token === 'string' && token.trim() && token.trim() !== a.token) { a.token = token.trim(); delete a.login; delete a.tokenFrom; forgetLoginTokens(id); }
   // plan 传了才动（老前端不带这个字段，别把手动标的套餐冲掉）；'' / 'auto' = 改回自动识别。
   if (typeof plan === 'string') { const v = normPlan(plan); if (v) a.plan = v; else delete a.plan; }
   persist();
@@ -231,8 +248,10 @@ export const TOOL_DEFAULT_ENV = Object.freeze({ PYTHONIOENCODING: 'utf-8' });
 //   · 续接「别的账号 / API Key 建的会话」时停下来问人（2.1.341 起放量）——号池按请求换号、官方与自定义 API 互切后续聊都会撞上；
 //   · 自动模式检查不了的动作让整轮以 is_error 抛错（2.1.337 起）——第三方模型上安全检查本来就不跑，bridge 已按轮退到接受编辑，
 //     这里保留「拒掉这一步、接着跑」的老行为。
+// 另开一项：启动就失败的那几种（号没同意新条款、组织策略拒绝等）默认只写 stderr，SDK 只抛一句「进程退出码 1」；
+// 开了它 CLI 先写一条带 startup_failure_reason 的 result，错误卡按原因说清楚、号池认得出是哪个号（agents/claude/startup-failure.mjs）。
 // 部署方在环境里显式设了的照旧生效（展开在前、会被 process.env 盖掉）。
-export const CLI_COMPAT_ENV = Object.freeze({ CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1', CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR: '1' });
+export const CLI_COMPAT_ENV = Object.freeze({ CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1', CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR: '1', CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' });
 
 // 号池「会话中无缝换号」的上游代理（claude-upstream.mjs 启动时注册；不反向 import，免得成环）。
 let upstreamHook = null;

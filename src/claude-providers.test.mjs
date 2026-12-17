@@ -310,11 +310,18 @@ test('探测解析：输出上限与 reasoning_effort 可选值从报错原文�
   assert.deepEqual(X.parseEffortList("reasoning_effort must be one of 'none', 'low', 'medium' or 'high'"), ['none', 'low', 'medium', 'high']);
 });
 
-test('压缩点：自定义模型没设压缩点不覆盖（真实窗口走 CLAUDE_CODE_MAX_CONTEXT_TOKENS），设了按比例', async () => {
+test('压缩点：自定义模型没设压缩点注整窗（CLI 新版第三方模型的「自动」是约 400K），设了按比例', async () => {
   const C = await import('./runtime/ctx-usage.mjs');
-  assert.equal(C.customCompactWindow(undefined, 1_000_000), undefined);
+  assert.equal(C.customCompactWindow(undefined, 1_000_000), 1_000_000);
+  assert.deepEqual(C.customCompactPlan(undefined, 1_000_000), { window: 1_000_000, auto: true });
+  assert.equal(C.customCompactWindow(undefined, 0), 200_000);   // 没填窗口按 200K
   assert.equal(C.customCompactWindow(0.5, 1_000_000), 533_000);
-  assert.equal(C.customCompactWindow(0.5, 32_000), undefined);   // 到不了原生窗口以下：不覆盖
+  assert.equal(C.customCompactPlan(0.5, 1_000_000).auto, false);
+  assert.equal(C.customCompactWindow(0.5, 32_000), 100_000);   // 到不了原生窗口以下：整窗夹进合法区间，CLI 按 min(真实窗口, 设置) 夹回
+  // 官方模型同理：没拖过 = 整窗、拖到默认点以上 = 整窗、拖低了按比例
+  assert.deepEqual(C.compactPlan(undefined, 'claude-opus-5-5'), { window: 1_000_000, auto: true });
+  assert.deepEqual(C.compactPlan(0.99, 'claude-opus-5-5'), { window: 1_000_000, auto: true });
+  assert.deepEqual(C.compactPlan(0.4, 'claude-opus-5-5'), { window: 433_000, auto: false });
   // 200K 窗口设得低：夹到 100K（约 67K 压缩），别退回不覆盖（约 167K 才压）；原生窗口不到 100K 的 CLI 自己按 min 夹回
   assert.equal(C.customCompactWindow(0.3, 200_000), 100_000);
   assert.equal(C.customCompactWindow(0.1, 64_000), 100_000);

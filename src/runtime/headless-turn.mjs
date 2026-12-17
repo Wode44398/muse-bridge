@@ -13,7 +13,8 @@ import { pluginClaudeTurn, mergeHooks, pluginInput, pluginOptions, pluginPermiss
 import { emitBridgeEvent, ownerOf as eventOwner, clip as eventClip } from '../plugins/events.mjs';
 import { CLAUDE_MODELS, CLAUDE_EFFORTS } from '../config/capabilities.mjs';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { claudeCliOptions } from './claude-cli.mjs';
+import { claudeCliOptions, cliCompatArgs } from './claude-cli.mjs';
+import { compactWindowFor } from './ctx-usage.mjs';
 import { markBridgeSession } from './gen.mjs';
 import { applyRateLimit, applyContext } from './status.mjs';
 import { moduleClaudeMcp } from '../modules/registry.mjs';
@@ -25,7 +26,9 @@ import { makeCostMeter } from './usage-ledger.mjs';
 import { noteTurnUsage } from './audit-log.mjs';
 import { claudeEngineEnv, activeAccountId, CLI_COMPAT_ENV, TOOL_DEFAULT_ENV } from './claude-account.mjs';
 import { routeBeforeQuery, noteLimitHit, reasonText } from './account-router.mjs';
+import { startupReason as startupReasonOf, startupLimitKind } from '../agents/claude/startup-failure.mjs';
 import { isUpstreamEnv, lastServedAccount } from './claude-upstream.mjs';
+import { withSessionLogin } from './claude-side-login.mjs';
 import { claudeExtensionsFor, sharedExtensionDirs } from '../extensions.mjs';
 import { memberClaudePlugins, memberSkillRootIfAny } from '../member-skills.mjs';
 import { collectDeliverables, deliverAnywhere, deliverRoots } from './deliverables.mjs';
@@ -66,7 +69,8 @@ export function _setHeadlessQueryForTest(fn) { queryImpl = typeof fn === 'functi
  *              clean?: { tools: 内置工具名[] }（净室，runtime/claude-modes.mjs：系统提示词整段 = append，不挂插件参数 / 改写 / 扩展 / 媒体工具，
  *                      插件工具只剩 runTools；CLI 不自动注入 CLAUDE.md / 记忆；plugins/chat.mjs 的 ctx.chat.run({ clean }) 用） }
  *   onEvent 的帧：{ type:'text', text }（主对话每条 assistant 文字）/ { type:'tool', name, input } / { type:'note', text }
- * @returns { sessionId, text, isError, files, answer, notes, costUsd, aborted }
+ * @returns { sessionId, text, isError, files, answer, notes, costUsd, aborted, startupReason }
+ *   startupReason = CLI 启动就失败时的原因（SDK startup_failure_reason，如 resume_target_not_found；旧 CLI / 没失败为 ''）
  *   files = 最终回答里链接到的真实文件（同主聊天的产物附件卡）；text = 「⚠ 通知」前缀 + 回答（定时任务原样展示），
  *   answer = 不带通知的回答、notes = 通知原文（插件分开处理）；costUsd = 这次运行的花费（CLI 报的累计值）。
  */
@@ -78,6 +82,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   const label = o.label || 'headless';
   let sessionId = o.resume || null, text = '', isError = false, costUsd = 0;
   let rejection = null, apiStatus = null, produced = false;   // 撞额度墙判定（见文末 noteLimitHit）
+  let startup = null;   // 定局的 result（启动失败的原因从它读，agents/claude/startup-failure.mjs）
   // 插件看到的这一轮（工具槽、钩子、审批策略、消息改写、每轮参数同一个）；kind 由调用方给：'routine' / 'plugin'
   const tbase = { ...(o.turn || { kind: 'routine' }), ctx, snap: null, message: o.prompt || '', sessionId: o.resume || null, source: o.source || '' };
   const t0 = Date.now();
@@ -112,7 +117,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   const costMeter = makeCostMeter(0);
   const notes = [];   // model_* 系统帧（安全栅门切换等）的官方文案——无人值守没有 UI，记进结果
   const engineAcct = activeAccountId();
-  const engineEnv = claudeEngineEnv(ctx);
+  const engineEnv = await withSessionLogin(claudeEngineEnv(ctx), { ctx, sid: sessionId || '', model: modelId });
   const servedAcct = () => (isUpstreamEnv(engineEnv) && lastServedAccount(sessionId)) || engineAcct;
   // 插件给 Claude 的工具与提示段（kind 由调用方给：插件可据此决定无人值守的轮次里给不给）
   // 净室：只认发起的插件，它的常驻工具不挂（只剩这一轮的 runTools 与它的钩子）
@@ -137,6 +142,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     ...claudeCliOptions(),
     cwd: ctx.cwd,
     ...(o.resume ? { resume: o.resume } : {}),
+    extraArgs: cliCompatArgs(),
     additionalDirectories: ctx.sandbox ? (ctx.kind === 'user' ? [...sharedExtensionDirs(), ...[memberSkillRootIfAny(ctx.user)].filter(Boolean), ...mem.fenceRoots] : (ctx.readRoots || []).map((r) => r.root)) : [UPLOADS, MEDIA, ...(pOpts ? pOpts.additionalDirectories : []), ...mem.addDirs],
     // 功能扩展的工具（媒体）跟着 agent 开关走（ctx.allowStudio），与主聊天同口径。
     mcpServers: { ...(clean ? {} : moduleClaudeMcp(ctx)), ...plug.mcpServers, ...ext.mcpServers, ...(o.mcpServers || {}) },
@@ -148,7 +154,8 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     ...(pOpts && Object.keys(pOpts.agents).length ? { agents: pOpts.agents } : {}),
     ...(modelId ? { model: modelId } : {}),
     ...(effortOpts.effort ? { effort: effortOpts.effort } : {}),
-    settings: JSON.stringify({ ...(pOpts ? pOpts.settings : {}), ...(effortOpts.settings || {}), ...PEER_OFF_SETTINGS, ...(o.fast && claudeSupportsFast(modelId || runModelBase) ? { fastMode: true } : {}), ...mem.settings }),
+    // 压缩点照主聊天注整窗（CLI 新版 1M 模型的「自动」会砍到约 400K，见 ctx-usage.mjs compactPlan）；插件的 settings 排后面照样说了算
+    settings: JSON.stringify({ autoCompactWindow: compactWindowFor(undefined, modelId || runModelBase || ''), ...(pOpts ? pOpts.settings : {}), ...(effortOpts.settings || {}), ...PEER_OFF_SETTINGS, ...(o.fast && claudeSupportsFast(modelId || runModelBase) ? { fastMode: true } : {}), ...mem.settings }),
     // 沙箱身份同样套硬边界（PreToolUse hook 含只读 + 无 shell disallow + 设置隔离）；插件钩子排在后面。
     // 停进程闸全员挂（runtime/kill-guard.mjs）：无人值守、宿主一律放行，没有分类器把关，按端口 / 进程名停进程只能在这里拦。
     hooks: mergeHooks({
@@ -265,6 +272,9 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
         if (isPhantomResult(msg)) { console.log(`[${label}] phantom result before the real turn — ignored`); continue; }
         sessionId = msg.session_id;
         text = msg.result || '';
+        // 启动就失败：result 没有正文，原因在 startup_failure_reason、原话在 errors
+        startup = msg;
+        if (!text && startupReasonOf(msg) && Array.isArray(msg.errors)) text = msg.errors.filter((s) => typeof s === 'string').join('\n');
         apiStatus = typeof msg.api_error_status === 'number' ? msg.api_error_status : null;
         isError = Boolean(msg.is_error) || (apiStatus != null && apiStatus >= 400);
         if (typeof msg.total_cost_usd === 'number') costUsd = msg.total_cost_usd;
@@ -294,7 +304,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   }
   // 号池智能路由：撞了额度墙 / token 失效就给这个号记冷却并换号；换成了且这次什么都没干成 → 用新号整条重跑
   //（最多换两次，防在全员用尽时来回打转——noteLimitHit 找不到可用号会回 null，本身也会停）。
-  const limitKind = !isError ? '' : (apiStatus === 429 || rejection) ? 'rate_limit' : apiStatus === 401 ? 'auth' : '';
+  const limitKind = !isError ? '' : startupLimitKind(startup) || ((apiStatus === 429 || rejection) ? 'rate_limit' : apiStatus === 401 ? 'auth' : '');
   if (limitKind && !o.signal?.aborted) {
     const sw = await noteLimitHit(servedAcct(), {
       kind: limitKind,
@@ -322,5 +332,5 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     ok: !isError, stopped: !!o.signal?.aborted, ...(isError ? { error: eventClip(answer, 1000) } : {}),
     result: isError ? '' : eventClip(answer, 8000), costUsd, durationMs: Date.now() - t0, tools: [],
   });
-  return { sessionId, text, isError, files, answer, notes: notes.slice(), costUsd, aborted: !!o.signal?.aborted };
+  return { sessionId, text, isError, files, answer, notes: notes.slice(), costUsd, aborted: !!o.signal?.aborted, startupReason: startupReasonOf(startup) };
 }

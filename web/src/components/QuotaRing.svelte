@@ -153,7 +153,7 @@
   // 分派那边也按已重置算，预估出来的号别看着像是满的。
   const rows = $derived(custom ? [] : dedupe(Object.entries(lim.limits || {}).map(([key, v]) => {
     const done = !!v.resetsAt && v.resetsAt <= nowTick;
-    return done ? { key, ...v, pct: 0, done } : { key, ...v };
+    return done ? { key, ...v, pct: 0, pctPrecise: undefined, done } : { key, ...v };
   })).filter(forModel).sort((a, b) => rank(a) - rank(b)));
   // 套餐名（"Max (20x)"）：/api/status 的 plan 字段有就摆进标题（官方「Plan usage limits · Max (20x)」）。
   // 号池不止一个号时（只给管理员）再跟上号名，认得出这份额度是哪个号的。
@@ -336,7 +336,7 @@
             {#each rows as r (r.key)}
               <div class="qb-row">
                 <span class="qb-lbl">{label(r)}{#if rowStale(r)}<span class="qb-old"> · {t('更新于 {time}', { time: relTime(rowStale(r)) })}</span>{/if}</span>
-                <span class="qb-v"><span class="qb-rs">{r.resetsAt ? fmtResetAt(r.resetsAt) : ''}</span><span class="qb-pct">{Math.round(r.pct || 0)}%</span></span>
+                <span class="qb-v"><span class="qb-rs">{r.resetsAt ? fmtResetAt(r.resetsAt) : ''}</span><span class="qb-pct">{typeof r.pctPrecise === 'number' ? r.pctPrecise.toFixed(1) : Math.round(r.pct || 0)}%</span></span>
                 <span class="qb-bar"><span class="qb-fill {ctxLevel(r.pct || 0)}" style="width:{Math.min(100, r.pct || 0)}%"></span></span>
               </div>
             {/each}

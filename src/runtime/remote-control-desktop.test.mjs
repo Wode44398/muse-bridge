@@ -5,6 +5,45 @@ import assert from 'node:assert/strict';
 import { makeFrame, parseKeys, toFramePixels, toPhysical } from './remote-control-desktop.mjs';
 import { desktopContent, shotText } from '../mcp/desktop-format.mjs';
 
+test('窗口动作截图只作为图片返回，包括弹层，不能出现在摘要中', () => {
+  const screenshot = { fw: 16, fh: 9, w: 16, h: 9, image: 'TEST_MAIN', regions: [{ id: 'p1', image: 'TEST_POP' }] };
+  for (const action of ['set_window', 'close_window', 'wait', 'uia_action']) {
+    const content = desktopContent(action, { ok: true, window: { hwnd: 45, w: 16, h: 9 }, screenshot });
+    assert.deepEqual(content.filter(c => c.type === 'image').map(c => c.data), ['TEST_MAIN', 'TEST_POP']);
+    assert.doesNotMatch(content.filter(c => c.type === 'text').map(c => c.text).join(''), /TEST_/);
+  }
+});
+
+test('精简树保留弹层与焦点并可分页、按类型和名称筛选，完整模式仍可查全部', () => {
+  const result = {
+    window: { hwnd: 1, title: '主窗口' }, depth: 5,
+    nodes: Array.from({ length: 240 }, (_, i) => ({
+      ref: i + 1, name: '菜单节点' + i, controlType: 'Button', focused: i === 239, enabled: i !== 0,
+    })),
+    popups: [{ hwnd: 5, nodes: [{ ref: 300, controlType: 'ListItem', name: '动态仪表板', selected: true }] }],
+  };
+  const compact = formatUia2(result, { compact: true });
+  assert.ok(Buffer.byteLength(compact) < 6000);
+  assert.match(compact, /弹出层.*hwnd 5/);
+  assert.match(compact, /ref300.*动态仪表板.*已选中/);
+  assert.match(compact, /ref240.*焦点/);
+  const offset = Number(compact.match(/offset:(\d+)/)[1]);
+  assert.doesNotMatch(formatUia2(result, { compact: true, offset }), /ref240\]/);
+  assert.match(formatUia2(result), /ref239\]/);
+  assert.doesNotMatch(formatUia2(result, { actionable: true }), /ref1\]/);
+  assert.doesNotMatch(formatUia2(result, { compact: true, control_type: 'listitem', query: '仪表' }), /菜单节点/);
+  assert.throws(() => formatUia2(result, { root_ref: 3 }), /客户端/);
+});
+
+test('回读显示当前展开项与菜单，不泄露密码值或生成临时编号', () => {
+  const content = desktopContent('click', { landed: '选项', current: [
+    { popup: 42 }, { controlType: 'ComboBox', expand: 'Expanded', name: '颜色' },
+    { controlType: 'Edit', value: 'secret', password: true },
+  ] });
+  assert.match(content[0].text, /hwnd 42[\s\S]*已展开/);
+  assert.doesNotMatch(content[0].text, /secret|refundefined/);
+});
+
 // 5120×1440 主屏缩到 1568×441（官方同一预算）
 const wide = makeFrame({ ox: 0, oy: 0, w: 5120, h: 1440, fw: 1568, fh: 441 });
 

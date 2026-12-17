@@ -135,6 +135,26 @@ export function toolSummary(name, input) {
 // tool_args / 历史条目携带的输入子集：只挑安全字段（存在才带），给前端工具行的参数表用。
 // 不带脚本正文、不带任意 MCP 字段——那些既可能巨大，也可能夹着不该出服务器的东西。
 const SAFE_KEYS = ['file_path', 'notebook_path', 'path', 'pattern', 'glob', 'command', 'description', 'url', 'query', 'skill', 'subject', 'subagent_type', 'model', 'effort', 'run_in_background', 'offset', 'limit'];
+const SEVERITIES = new Set(['important', 'pre_existing', 'nit']);
+const VERDICTS = new Set(['CONFIRMED', 'PLAUSIBLE']);
+const OUTCOMES = new Set(['fixed', 'skipped', 'no_change_needed']);
+export function reportFindings(list) {
+  const out = [];
+  for (const f of list.slice(0, 32)) {
+    if (!f || typeof f !== 'object') continue;
+    const summary = typeof f.short_summary === 'string' && f.short_summary.trim() ? f.short_summary : (typeof f.summary === 'string' ? f.summary : '');
+    if (!summary.trim() && typeof f.file !== 'string') continue;
+    const e = { file: typeof f.file === 'string' ? clip(f.file, 300) : '', summary: clip(summary.trim(), 300) };
+    if (Number.isInteger(f.line) && f.line > 0) e.line = f.line;
+    if (SEVERITIES.has(f.severity)) e.severity = f.severity;
+    if (VERDICTS.has(f.verdict)) e.verdict = f.verdict;
+    if (OUTCOMES.has(f.outcome)) e.outcome = f.outcome;
+    if (typeof f.category === 'string' && f.category) e.category = clip(f.category, 40);
+    out.push(e);
+  }
+  return out;
+}
+
 export function toolInputSubset(name, input) {
   if (!input || typeof input !== 'object') return {};
   const out = {};
@@ -156,6 +176,9 @@ export function toolInputSubset(name, input) {
     if (typeof input.use_worktree === 'boolean') out.use_worktree = input.use_worktree;
   }
   if (Array.isArray(input.todos)) out.todosCount = input.todos.length;
+  // 代码审查结论（/code-review 的 ReportFindings）：工具行展开体逐条列出。severity（important / pre_existing / nit）
+  // 新版 CLI 才有，没有就不带——前端没有分级就不画标签。
+  if (name === 'ReportFindings' && Array.isArray(input.findings)) out.findings = reportFindings(input.findings);
   return out;
 }
 
@@ -198,6 +221,9 @@ export function parseTaskNotification(text) {
     result: clip(tag(text, 'result'), 600),
     outputFile: tag(text, 'output-file'),
     usage: hasUsage ? { tokens: num('subagent_tokens'), toolUses: num('tool_uses'), ms: num('duration_ms') } : null,
+    // 恢复会话时 CLI 替上一个进程收掉的遗留任务（直播帧是 reason:'unfinished_at_resume'）：落盘的通知没有 reason，
+    // 只有 <note> 里这句固定说明（agent 与 shell 两种措辞开头相同）
+    reason: /^No completion record was found\b/.test(tag(text, 'note')) ? 'unfinished_at_resume' : '',
   };
 }
 
@@ -208,7 +234,7 @@ export function parseTaskNotification(text) {
 // 只读 CLI 任务输出目录里的文件：<tmpdir>/claude/<proj>/<sid>/tasks/<taskId>.output。历史重建把用户文本块里的
 // <task-notification> 也当通知解析（CLI 注入的三种落盘形态之一），<output-file> 若来自用户自己敲的一条消息，
 // 不加围栏就是以 bridge 进程身份替他读任意 JSON 再回给客户端。直播的 SDK 路径同样是这个形状，过得了。
-const TASK_ROOTS = [...new Set([os.tmpdir(), process.env.TEMP, process.env.TMP, process.env.TMPDIR].filter(Boolean).map((d) => path.resolve(d, 'claude')))];
+export const TASK_ROOTS = [...new Set([os.tmpdir(), process.env.TEMP, process.env.TMP, process.env.TMPDIR].filter(Boolean).map((d) => path.resolve(d, 'claude')))];
 const fold = (s) => (process.platform === 'win32' ? s.toLowerCase() : s);   // Windows 路径不分大小写
 export function isTaskOutputPath(file) {
   if (!file || typeof file !== 'string') return false;

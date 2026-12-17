@@ -13,7 +13,7 @@ import { stricterMode } from '../../runtime/permissions.mjs';
 import { closeTurn, emitDone, retireTurn, newGen, setTurnOrigin, announceStart } from './turn-ledger.mjs';
 import { composeTurnPrompt } from './turn-input.mjs';
 import { pluginTap } from './emit.mjs';
-import { liveBgTasks, releaseHold } from './bg-hold.mjs';
+import { liveBgTasks, releaseHold, noteUserStop } from './bg-hold.mjs';
 import { notePermMode } from './permission.mjs';
 import { retuneRun } from './retune.mjs';
 
@@ -21,10 +21,26 @@ import { retuneRun } from './retune.mjs';
 // 所以必须挂在这一轮的 gen 上（悬停期间通道正是活的，这也是能停的前提）。
 // 停掉后 CLI 会发 background_tasks_changed + task_notification(stopped)，UI 照常收敛；
 // 任务表清零后本轮按正常路径定局。
-async function stopTask(run, taskId) {
+// opts.byUser：用户亲手停的（任务面板），记一笔——停空后不再干等续轮（bg-hold noteUserStop）。
+async function stopTask(run, taskId, opts = {}) {
   if (!taskId || run.doneEmitted) return false;
+  if (opts.byUser) noteUserStop(run, taskId);   // 先记再停：电平帧可能比控制请求的应答先到
   await run.q.stopTask(String(taskId));
   return true;
+}
+
+// 后台 shell / Monitor 的输出末尾（任务面板展开一条命令时轮询）：控制请求 get_task_output 走同一条通道。
+// 返回 null = 通道不在或这一版 CLI 不认（调用方退回读输出文件）。CLI 正忙时控制请求也会排队，限时 4 秒，
+// 免得面板的轮询把请求堆起来。
+async function taskOutput(run, taskId) {
+  if (!taskId || run.doneEmitted || run.abort.signal.aborted || typeof run.q.getTaskOutput !== 'function') return null;
+  let timer;
+  try {
+    return await Promise.race([
+      run.q.getTaskOutput(String(taskId)),
+      new Promise((r) => { timer = setTimeout(() => r(null), 4000); }),
+    ]);
+  } finally { clearTimeout(timer); }
 }
 
 // 停止键（POST /api/stop 不带 release）：后台任务还活着时只打断【当前这一轮作答】——官方 Esc 同款，
@@ -163,7 +179,7 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   if (run.permGate) run.permGate.rehome();
   // 权限模式：这一轮要的与进程眼下的不同（会话里切过 / 绕过权限待生效）→ 先切再推消息
   if (nmode && permPolicy !== 'host') run.askedPermMode = nmode;   // 模式已在接力开头切过
-  turnInput.push(next.prompt, next.imageBlocks, uuid);
+  turnInput.push(next.prompt, next.imageBlocks, uuid, undefined, !(nfam && nfam.origin) && !nauto ? 'human' : null);
   console.log(`[claude] handoff — new message fed into the held run (${liveBgTasks(run).length} background task(s) keep running)`);
   return true;
 }
@@ -177,7 +193,8 @@ function steer(run, { message: smsg, attachments: satts, origin: sorigin, client
   if (run.heldResult || run.doneEmitted || run.bgFinalized || run.turnClosed || run.userStopped || run.abort.signal.aborted) return null;
   const uuid = randomUUID();
   const next = composeTurnPrompt(smsg, satts || []);
-  if (!turnInput.push(next.prompt, next.imageBlocks, uuid, 'next')) return null;
+  // 带 origin 的是真人在输入框里插的话；没有的是服务端替别人送进来的（会话间消息、子会话汇报、Auto-fix），标 synthetic
+  if (!turnInput.push(next.prompt, next.imageBlocks, uuid, 'next', sorigin ? 'human' : 'synthetic')) return null;
   run.awaitingUser.add(uuid);
   run.steerUuids.add(uuid);
   run.lastMsgAt = Date.now();
@@ -228,6 +245,7 @@ async function unsteer(run, uuid) {
 // 挂在 gen 上的控制口（/api/stop、任务面板 ⏹、同会话新消息都按会话找到当前 gen 来调）。
 export function armGen(run, g) {
   g.stopTask = (...a) => stopTask(run, ...a);
+  g.taskOutput = (id) => taskOutput(run, id);
   g.releaseHold = () => releaseHold(run);
   g.interruptTurn = () => interruptTurn(run);
   g.hardStop = () => hardStop(run);

@@ -106,10 +106,12 @@ function warmTake(run, { res: nres, message: nmsg, attachments: natts, pin: npin
   // → 先 setPermissionMode 再推消息（控制请求回了才推，免得第一条在旧模式下跑）
   if (nmode && permPolicy !== 'host') run.askedPermMode = nmode;
   // 接住 CLI 自己开起来的那一轮（adopt，跨会话消息）：没有要推的消息，模式也不在这时切
+  // 真人发的这条标 origin human（见 turn-input.mjs 的 whoFields）；服务端替别的会话 / 自动续跑开的不标
+  const who = !(nfam && nfam.origin) && !nauto ? 'human' : null;
   if (!next) { /* adopt：什么都不推 */ }
   else if (nmode && nmode !== run.runPermMode && permPolicy !== 'host') {
     const from = run.runPermMode;
-    run.q.setPermissionMode(nmode).then(() => { notePermMode(run, nmode, 'user'); turnInput.push(next.prompt, next.imageBlocks, uuid); }, (e) => {
+    run.q.setPermissionMode(nmode).then(() => { notePermMode(run, nmode, 'user'); turnInput.push(next.prompt, next.imageBlocks, uuid, undefined, who); }, (e) => {
       console.log('[claude] warm setPermissionMode failed:', e && e.message);
       // 要的比停放进程眼下的更严格却切不过去：这条不推（不能在更宽松的模式下跑），报错收掉这一轮、关掉进程，重发即冷起
       if (stricterMode(nmode, from)) {
@@ -117,9 +119,9 @@ function warmTake(run, { res: nres, message: nmsg, attachments: natts, pin: npin
         try { run.abort.abort(); } catch {}
         return;
       }
-      turnInput.push(next.prompt, next.imageBlocks, uuid);
+      turnInput.push(next.prompt, next.imageBlocks, uuid, undefined, who);
     });
-  } else turnInput.push(next.prompt, next.imageBlocks, uuid);
+  } else turnInput.push(next.prompt, next.imageBlocks, uuid, undefined, who);
   return 'taken';
 }
 

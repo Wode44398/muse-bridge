@@ -350,9 +350,9 @@ export function makeChatHarness({ dirs, verbose = false }) {
         rec('>>', 'unsteer', uuid, r);
         return r;
       },
-      async stopTask(key, sid, taskId) {
+      async stopTask(key, sid, taskId, opts) {
         const g = findGenBySession(key, sid);
-        const r = await g.stopTask(taskId);
+        const r = await g.stopTask(taskId, opts);
         rec('>>', 'stopTask', taskId, r);
         return r;
       },

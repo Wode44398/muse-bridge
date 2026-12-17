@@ -62,7 +62,8 @@ const PHASE = {
 // 像回答重复了一遍（2026-09-02 集成验收工作流轮实证：done → ctx_usage → 空气泡 → 重放复制）。
 export const STATUS_ONLY = new Set(['context', 'ctx_usage', 'effort', 'limits', 'perm_mode']);   // perm_mode：权限模式实况，可能在轮外到达
 // 轮外到了就扔的事件：输出速度只对正在跑的这一轮有意义，不许为它补开气泡（同 STATUS_ONLY 那段说的幽灵轮）
-export const TAIL_DROP = new Set(['rate', 'task_rate']);
+// sys_line：CLI 在 result 之后还可能补一行提示，那时这一轮已收尾，不为它补开气泡
+export const TAIL_DROP = new Set(['rate', 'task_rate', 'sys_line']);
 export function applyStatusEvent(ev) {
   switch (ev.type) {
     case 'context': {
@@ -317,6 +318,7 @@ export function applyEvent(m, ev) {
       if (prev && prev !== entry && prev.task) applyTaskSpec(t, prev.task.model, prev.task.effort);
       if (entry.input && typeof entry.input === 'object') applyTaskSpec(t, entry.input.model, entry.input.effort);
       applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true });
+      if (ev.agentStop) t.agentStop = true;   // 这一版 CLI 能单停工作流里的一个 agent（任务面板 agent 表的停止钮）
       if (ev.taskId) taskById.set(ev.taskId, entry);
       if (tuid) taskById.set(tuid, entry);
       break;
@@ -345,6 +347,9 @@ export function applyEvent(m, ev) {
       if (ev.status) t.status = ev.status === 'killed' ? 'stopped' : ev.status;   // pending/paused 原样，UI 当 running
       if (ev.description) t.description = ev.description;
       if (ev.error) t.error = ev.error;
+      // Workflow 起飞结果补来的续跑凭据（任务面板「从断点继续」）
+      if (ev.runId) t.runId = ev.runId;
+      if (ev.scriptPath) t.scriptPath = ev.scriptPath;
       break;
     }
     case 'task_done': {
@@ -357,6 +362,7 @@ export function applyEvent(m, ev) {
       if (ev.usage) t.usage = usageOf(ev.usage);
       if (ev.result) t.result = ev.result;
       if (ev.outputFile) t.outputFile = ev.outputFile;
+      if (ev.reason) t.reason = ev.reason;   // unfinished_at_resume：恢复会话时替上一个进程收掉的遗留任务
       if (Array.isArray(ev.progress) && ev.progress.length) t.progress = mergeProgress(t.progress, ev.progress, at);
       if (t.progress.length) t.progress = settleProgress(t.progress, t.status);   // 官方 _t：残留 progress 态的 agent → error
       if (ev.rate && typeof ev.rate === 'object') t.rate = ev.rate;
@@ -400,6 +406,18 @@ export function applyEvent(m, ev) {
       }
       break;
     }
+    // 系统提示行（CLI system/informational，notice 及以上）：对话流里一行灰字。同一个工具的进度行只留最新一条。
+    case 'sys_line': {
+      if (!ev.text) break;
+      const seg = { kind: 'sys', level: ev.level || 'notice', tag: ev.tag || '', text: ev.text, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) };
+      const k = ev.toolUseId ? m.segments.findIndex((s) => s.kind === 'sys' && s.toolUseId === ev.toolUseId) : -1;
+      if (k >= 0) m.segments[k] = seg; else m.segments.push(seg);
+      break;
+    }
+    // 半截回答（连接中断、没有重试补完）：已流出的字留着，末尾标出来。attach 重放同一帧只标一次。
+    case 'reply_cut':
+      if (m.segments.at(-1)?.kind !== 'cut') m.segments.push({ kind: 'cut' });
+      break;
     case 'retract': retractTurn(m, ev); break;   // 缓冲已在上面 flushText 过，截的是真实全文
     // 上下文压缩：循环组里一条「Compacting… → Compacted session · saved N tokens」，展开看压缩摘要
     case 'compact': applyCompact(m, ev); break;

@@ -201,7 +201,7 @@ server.tool('act',
       if (result && result.ok === false && !result.verify && a.action !== 'batch') {
         return { content: [{ type: 'text', text: `${a.action} 未生效（窗口/元素可能已变化，重新读 windows 或 uia_tree）` }], isError: true };
       }
-      if (['set_window', 'close_window'].includes(a.action)) return txt(json(result));
+      if (result.shotError || ['set_window', 'close_window'].includes(a.action)) return desktopResult(a.action, result);
       if (result && (result.landed || result.chars != null || result.keys || result.screenshot || result.verify || a.action === 'batch' || a.action === 'launch')) {
         return desktopResult(a.action, result);
       }

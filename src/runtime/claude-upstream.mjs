@@ -24,7 +24,7 @@
 //    （Remote Control、提示缓存保活）在这条路上是关的，bridge 用不到。
 //   CLAUDE_CODE_OAUTH_TOKEN 固定成号池里第一个有 token 的号——推理请求的 token 反正由代理换掉，
 //     固定下来停放的 CLI 才不会因为换号判「启动参数变了」被迫冷起；CLI 直连官方的旁路请求
-//    （OAuth 接口、遥测）用它即可。
+//    （OAuth 接口、遥测）用它即可。管理员的会话所在的号做过完整登录时，再由 claude-side-login.mjs 换成那一份。
 // 走过 ANTHROPIC_UNIX_SOCKET（claude ssh 的通道）：Windows 上 CLI 连不上命名管道，且会关掉 bootstrap，弃用。
 //
 // 代理只监听 127.0.0.1、路径带随机键；一旦起来就常驻到进程退出——停放 / 在跑的 CLI 的 env 里
@@ -93,6 +93,16 @@ function noteHeaders(headers, acct) {
   noteFiveHourPresence(acct, !!out.five_hour, !!out.seven_day);   // 只有周桶 = 没有 5 小时限额（部分 Ultra）
   noteUpgradePaths(acct, h('upgrade-paths'));   // 额度吃紧时才带：不含 upgrade_plan = 已是最高档（Ultra）
 }
+
+// 会话 -> 它的 CLI 自己带的凭据（每个请求的 Authorization 都是它，转发时才换掉）。claude-side-login.mjs 据此让一个会话始终带同一份。
+const cliTokenBySid = new Map();
+function noteCliToken(sid, token) {
+  if (!sid || !token) return;
+  cliTokenBySid.delete(sid);
+  cliTokenBySid.set(sid, token);
+  if (cliTokenBySid.size > 500) cliTokenBySid.delete(cliTokenBySid.keys().next().value);
+}
+export function sessionCliToken(sid) { return (sid && cliTokenBySid.get(sid)) || ''; }
 
 // 429 是不是「额度被拒」（换号有用），而不是瞬时限流（CLI 自己退避重试就行）。
 function quotaRejected(headers, text) {
@@ -237,6 +247,7 @@ async function handle(req, res, key) {
   // 号池不经代理选号时（只为第三方子 agent 走这里）：不选号、不换号，沿用 CLI 自己的凭证
   const seam = proxyRouting();
   if (isMessages && seam) {
+    noteCliToken(sid, String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     const sw = await leaveIfBlocked(model);   // 智能分派开着时它什么都不做（按任务选号在下面）
     if (sw) upstreamEvents.emit('switch', sw);
   }

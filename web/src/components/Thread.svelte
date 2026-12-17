@@ -1,6 +1,6 @@
 <script>
   import { tick } from 'svelte';
-  import { chat, answerQuestion, send, rewindToMessage, attImgFallback, openSession, retractSteer, forceSteer } from '../lib/chat.svelte.js';
+  import { chat, answerQuestion, send, armTakeover, rewindToMessage, attImgFallback, openSession, retractSteer, forceSteer } from '../lib/chat.svelte.js';
   import { attVideoCover } from '../lib/chat/attachments.js';
   import { openQuoted } from '../lib/sessionRef.svelte.js';   // 对话卡：引用的是别家的对话就去那一家的分页打开
   import { queuedThumbSrc } from '../lib/mediaProbe.js';
@@ -25,6 +25,10 @@
   // 官方 /code 页同款，见 impl-contract §5（组件目录 claude/）。
   import ToolGroup from './claude/ToolGroup.svelte';
   import ModelNotice from './claude/ModelNotice.svelte';
+  import SysLine from './claude/SysLine.svelte';     // 系统提示行（CLI system/informational）
+  import ReplyCut from './claude/ReplyCut.svelte';   // 半截回答标记（连接中断）
+  import { rewindNote } from '../lib/chat/rewindNote.js';
+  import { showToast } from '../lib/toast.svelte.js';
   import LimitCard from './claude/LimitCard.svelte';
   import SessionMsgCard from './claude/SessionMsgCard.svelte';
   import PlanCard from './claude/PlanCard.svelte';   // 计划审批卡（ExitPlanMode，lib/permissions.svelte.js）
@@ -365,8 +369,12 @@
     try {
       const r = await rewindToMessage(m, mode);
       m.__rw = 'done';
-      m.__rwMsg = (r && r.note) ? tr(r.note) : (r && r.files && r.files.ok ? t('已回滚 {n} 个文件', { n: r.files.changed }) : t('已回滚'));
-      setTimeout(() => { if (m.__rw === 'done') m.__rw = null; }, 4000);
+      // 有文件原样留下（备份失败 / 链接文件）时写明几个、为什么，多留一会儿
+      const note = rewindNote(r, t, tr);
+      m.__rwMsg = note.text;
+      // 连对话一起回滚时这条消息已被移出列表，结果行没处显示：跳过的文件改用提示条交代
+      if (note.partial && r && r.conv) showToast(note.text);
+      setTimeout(() => { if (m.__rw === 'done') m.__rw = null; }, note.partial ? 9000 : 4000);
     } catch (e) {
       m.__rw = 'err';
       m.__rwMsg = tr((e?.body && typeof e.body === 'object' && (e.body.error || e.body.message)) || e?.message || '') || t('回滚失败');
@@ -525,6 +533,10 @@
           {:else if seg.kind === 'notice'}
             <!-- 模型切换 / 安全栅门通知卡（system/model_*）：直播与历史同一段模型 -->
             <ModelNotice {seg} />
+          {:else if seg.kind === 'sys'}
+            <SysLine {seg} />
+          {:else if seg.kind === 'cut'}
+            <ReplyCut {m} />
           {:else if seg.kind === 'steer'}
             <!-- 插话（Claude 工作中按回车）：夹在这一轮回答流里的用户气泡，靠右；CLI 读到之前标「等待读取」 -->
             {@const steerVirtual = !seg.read && !seg.cancelled && m.status === 'streaming'}
@@ -649,7 +661,12 @@
           {#if m.limit}
             <LimitCard {m} last={i === chat.messages.length - 1} sid={session.id || ''} onRetry={() => retryAfterLimit(i)} />
           {:else}
-            <div class="err-box sel-text">{tr(m.error)}</div>
+            <div class="err-box sel-text">
+              {tr(m.error)}
+              {#if m.takeover && i === chat.messages.length - 1}
+                <div class="err-acts"><button class="err-btn" disabled={session.busy} onclick={() => { armTakeover(m.takeover.pid); retryFrom(i); }}>{t('结束空闲进程并继续')}</button></div>
+              {/if}
+            </div>
           {/if}
         {/if}
 
@@ -937,6 +954,11 @@
   .err-box { background: #2a1c14; border: 1px solid #5c3522; color: var(--err, #d98a6a); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
   /* 亮色：深棕底压在白纸面上很突兀，换同色相的浅底深字 */
   :global(html[data-theme="light"]) .err-box { background: #fdf3ee; border-color: #f0cdbd; color: #a8432a; }
+  .err-acts { margin-top: 10px; display: flex; justify-content: flex-end; }
+  .err-btn { font: inherit; font-size: 13px; font-weight: 500; padding: 6px 12px; border-radius: 8px; color: inherit; background: transparent; border: 1px solid currentColor; opacity: .9; transition: opacity .12s ease, background-color .12s ease; }
+  .err-btn:disabled { opacity: .4; }
+  @media (hover: hover) { .err-btn:not(:disabled):hover { opacity: 1; background: color-mix(in srgb, currentColor 8%, transparent); } }
+  .err-btn:not(:disabled):active { background: color-mix(in srgb, currentColor 14%, transparent); }
 
   .qcard { margin-top: 16px; border-radius: 16px; background: var(--q-card); box-shadow: var(--q-shadow); overflow: hidden; animation: popIn .3s cubic-bezier(.22,1,.36,1); }
   .qhead { padding: 14px 15px 10px; }

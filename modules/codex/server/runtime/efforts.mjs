@@ -2,7 +2,7 @@
 // 目录由 models/catalog.mjs 拉到时登记进来；单独成一个文件，是为了 turn.mjs 不反过来依赖 catalog（那边依赖实例表）。
 // none / minimal 不发：号池模型都不认，模型中心的「关」档在网关那头另有说法（hub/catalog.mjs）。
 
-const known = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const known = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
 const NEVER = new Set(['none', 'minimal']);
 
 /** 登记目录里出现的档位名。 */

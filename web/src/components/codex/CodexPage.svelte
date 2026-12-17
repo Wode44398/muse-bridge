@@ -120,7 +120,9 @@
     });
   });
   // 线程列表和工作区同在一行（.cx-sheet）：开着时报给外壳，它给对话留宽、判两列都要扣掉这一截
-  const dockAside = $derived(codex.sideOpen ? 272 : 0);
+  // 工作区按展开目标宽度让位，不能取收放动画途中的实测值。
+  const sideWidth = $derived(Math.min(272, Math.max(204, Math.round(layout.w * 0.29))));
+  const dockAside = $derived(codex.sideOpen ? sideWidth : 0);
 
   // —— 系统返回：这一页里开着的每一样各占一层，后开先关（工作区自己占一层，见 dock/Workbench）——
   // 窄栏的那几页（定时任务 / 插件与技能 / 产物）是从线程往里走了一级：返回回线程，不是直接离开 Codex。
@@ -173,6 +175,7 @@
 <div class="cx-host" class:light={theme === 'light'} class:dnd-on={drag.overKey === 'chat:codex'}
   use:dropZone={codexDrop} ondragover={onWsDragOver} ondrop={onWsDrop}>
   <div class="cx" bind:this={rootEl}
+    style:--side-open-w={sideWidth + 'px'}
     data-theme={theme}
     data-layout={wco ? 'wco' : 'desktop'}
     data-side={codex.sideOpen ? 'open' : 'closed'}

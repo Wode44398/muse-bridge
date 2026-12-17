@@ -29,12 +29,12 @@ function attachTo(a) {
   if (a.mode === 'relogin') {
     if (!getHubService(sid)?.lines.some((l) => l.id === a.lineId)) throw bad('该账号已从服务中移除', 404);
     putCred(sid, a.lineId, a.cred);
-    a.service = touchHubLine(sid, a.lineId);
+    a.service = touchHubLine(sid, a.lineId, a.models);
     return;
   }
   // add：同一个账号已经挂在这个服务上了 → 换掉它的凭据，不另加一条
   const same = Object.entries(credsOf(sid)).find(([, c]) => c.subject && c.subject === a.cred.subject);
-  if (same) { putCred(sid, same[0], a.cred); a.service = touchHubLine(sid, same[0]); return; }
+  if (same) { putCred(sid, same[0], a.cred); a.service = touchHubLine(sid, same[0], a.models); return; }
   a.service = addHubChatgptLine(sid, { label: a.cred.email, attach: (s, lid) => putCred(s, lid, a.cred) }).service;
 }
 
@@ -51,7 +51,7 @@ export async function startChatgptLogin({ serviceId = '', lineId = '' } = {}) {
   const a = await startLogin({
     mode, serviceId, lineId, saved, hostId: hostId(),
     // 每种都先拉一次模型目录：不能用套餐额度的账号在这一步就会被拒（比真聊天时才发现好）
-    afterExchange: async (x) => { const models = await listPlanModels(x.cred.accessToken); if (x.mode === 'new') x.models = models; },
+    afterExchange: async (x) => { x.models = await listPlanModels(x.cred.accessToken); },
     onDone: async (x) => { if (x.mode !== 'new') { attachTo(x); x.cred = null; } },
   });
   return loginView(a);

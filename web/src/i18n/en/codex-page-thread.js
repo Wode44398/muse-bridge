@@ -21,6 +21,8 @@ export default {
   '已更改 {n} 个文件': { one: 'Changed {n} file', other: 'Changed {n} files' },
   '已查看 {n} 个文件': { one: 'Explored {n} file', other: 'Explored {n} files' },
   '工作记录': 'Work log',
+  '正在调用': 'Calling',
+  '{n} 次网页搜索': { one: '{n} web search', other: '{n} web searches' },
 
   // —— 记录里的一条 ——
   '已查看': 'Explored',

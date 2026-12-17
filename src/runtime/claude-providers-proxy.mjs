@@ -577,9 +577,10 @@ export async function providerEngineEnv(base, { provider, model, effort, fast = 
   env.ANTHROPIC_DEFAULT_HAIKU_MODEL = small;
   env.ANTHROPIC_SMALL_FAST_MODEL = small;
   env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(model.maxOutput || 32000);
-  // CLI 不认识第三方型号，上下文窗口一律按 200K 算（settings.autoCompactWindow 也会被它夹回 200K）——
-  // 只有这个变量能告诉它真实窗口（实测 200000 → 1048576）。
-  if (model.contextWindow > 0) env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(model.contextWindow); else delete env.CLAUDE_CODE_MAX_CONTEXT_TOKENS;
+  // CLI 不认识第三方型号时按默认窗口算（settings.autoCompactWindow 也会被它夹回去）——只有这个变量能告诉它真实窗口
+  //（实测 200000 → 1048576）。没填窗口的按 200K 注：2.1.323 起认不出的型号默认窗口从 200K 改成 1M，不注的话
+  // 小窗口模型迟迟不压缩，塞满后每一轮都失败；200K 也是用量面板与压缩点对没填窗口的型号的口径（ctx-usage.mjs customCompactPlan）。
+  env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(model.contextWindow > 0 ? model.contextWindow : 200_000);
   // 重试只留一处旋钮：代理按「服务 › 失败重试」重试（认 Retry-After），CLI 自己只补 1 次——
   // 以前两边叠加（CLI 默认 10 次 × 代理 3 次），上游持续 503 时要干等好几分钟才报错。
   env.CLAUDE_CODE_MAX_RETRIES = '1';

@@ -86,6 +86,8 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 
 ## ChatGPT 订阅
 
+在每个模型的「调用配置」中可选择默认、最大或自定义上下文窗口。重新识别模型时会同步订阅支持的推理档位、默认强度和 Fast 能力，保留手动设置。音频透传默认关闭。
+
 有 ChatGPT 付费套餐（Plus、Pro 等）的，可以登录这个 ChatGPT 账号，把它的套餐额度给 Claude 和 dimensio（装了 Codex 时还有 Codex）调 OpenAI 的模型——用 ChatGPT 账号登录，而不是填 API Key。只有管理员能加。
 
 1. **「添加服务」** → **「ChatGPT 订阅」**，点 **Continue with ChatGPT**（官方规定的按钮文字，中文界面也是这句英文）。浏览器新开 OpenAI 的登录页；没弹出来就点 **「重新打开登录页」**（Open the sign-in page again）。登录页大约 10 分钟内有效。

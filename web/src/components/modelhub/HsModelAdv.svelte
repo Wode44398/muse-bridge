@@ -16,7 +16,8 @@
   // svc：服务视图；model：服务视图里的这一条（带 auto / eff / over / params / cacheTtl / cacheAuto）
   let { svc, model, narrow = false, onclosed, onsaved } = $props();
 
-  const protocol = $derived(svc?.kind || 'openai');
+  const plan = $derived(svc?.kind === 'chatgpt');
+  const protocol = $derived(plan ? 'openai' : svc?.kind || 'openai');
   const auto = $derived(model?.auto || {});
   const agents = $derived(model?.agents || []);
   const toClaude = $derived(agents.includes('claude'));
@@ -27,6 +28,22 @@
 
   // svelte-ignore state_referenced_locally
   let draft = $state(advDraft(model));
+  const hasWindows = $derived(plan && auto.maxContextWindow > auto.contextWindow);
+  // 自定义允许暂时清空，输入过程中不按数值自动切回预设。
+  const initialMode = (ctx, max) => ctx === '' ? 'auto' : ctx === max ? 'max' : 'custom';
+  // svelte-ignore state_referenced_locally
+  let windowMode = $state(initialMode(draft.ctx, auto.maxContextWindow));
+  const windows = $derived([
+    { value: 'auto', label: t('默认 {v}', { v: fmtCtx(auto.contextWindow) }) },
+    { value: 'max', label: t('最大 {v}', { v: fmtCtx(auto.maxContextWindow) }) },
+    { value: 'custom', label: t('自定义') },
+  ]);
+  let customWindow = $state(null);
+  function selectWindow(mode) {
+    if (windowMode === 'custom') customWindow = draft.ctx;
+    windowMode = mode;
+    draft.ctx = mode === 'auto' ? '' : mode === 'max' ? auto.maxContextWindow : (customWindow ?? (draft.ctx || auto.contextWindow));
+  }
   // svelte-ignore state_referenced_locally
   const base = JSON.stringify(advPayload(advDraft(model)));
   const payload = $derived(advPayload(draft));
@@ -54,7 +71,7 @@
     if (!auto.thinking || auto.thinking === 'none') return t('不发送思考参数：型号表中未收录此模型的思考写法');
     const tiers = (auto.efforts || []).map((x) => x.name || x.id).join(' / ');
     const parts = [MODE_NAME[auto.thinking] || auto.thinking, tiers];
-    if (auto.effortDefault) parts.push(t('默认 {v}', { v: auto.effortDefault }));
+    if (auto.effortDefault) parts.push(t('默认 {v}', { v: auto.efforts?.find((x) => x.id === auto.effortDefault)?.name || auto.effortDefault }));
     if (auto.effortField) parts.push(auto.effortField);
     if (auto.alwaysThinks) parts.push(t('不传思考参数时也会思考'));
     return parts.filter(Boolean).join(' · ');
@@ -69,6 +86,7 @@
 
   // 这一节对哪边生效（行内小标签）
   const both = $derived([toClaude && 'claude', toDim && 'dimensio', toAgy && 'agy'].filter(Boolean));
+  const capabilityAgents = $derived(agents.includes('codex') ? [...both, 'codex'] : both);
   const claudeOnly = $derived([toClaude && 'claude', toAgy && 'agy'].filter(Boolean));
   // dimensio 走自带适配直连这家时：思考写法按它自己的适配（托管在这家服务里的别家型号除外，那些照这里的档位表发）
   const thinkWho = $derived(dimNative && !model?.hostedForeign ? claudeOnly : both);
@@ -76,6 +94,8 @@
   const num = (s) => { const x = String(s ?? '').trim(); if (!x) return ''; const n = Number(x); return Number.isFinite(n) ? Math.round(n) : x; };
 
   function resetAll() {
+    windowMode = 'auto';
+    customWindow = null;
     draft = advDraft({ ...model, over: undefined, params: undefined, cacheTtl: undefined });
   }
   async function save() {
@@ -141,8 +161,8 @@
   </section>
 
   <section class="sec">
-    <div class="sh"><h4>{t('能力')}</h4>{@render who(both)}<span class="spx"></span>
-      <button type="button" class="lnk sm" class:busy={probing} disabled={probing || saving} onclick={probe}>{probing ? t('探测中…') : t('探测能力')}</button></div>
+    <div class="sh"><h4>{t('能力')}</h4>{@render who(capabilityAgents)}<span class="spx"></span>
+      {#if !plan}<button type="button" class="lnk sm" class:busy={probing} disabled={probing || saving} onclick={probe}>{probing ? t('探测中…') : t('探测能力')}</button>{/if}</div>
     {#if probeNotes.length}
       <p class="pnote">{probeNotes.join(' · ')}</p>
     {:else if probedAt}
@@ -150,8 +170,15 @@
     {/if}
     <div class="row">
       <div class="lab"><div class="nm">{t('上下文窗口')}</div></div>
-      <div class="ctl"><div class="numf"><input type="number" min="1024" step="1024" placeholder={t('自动 · {v}', { v: fmtCtx(auto.contextWindow) || '?' })}
-        value={draft.ctx} oninput={(e) => (draft.ctx = num(e.currentTarget.value))} aria-label={t('上下文窗口')} /><span class="unit">tokens</span></div></div>
+      <div class="ctl windows">
+        {#if hasWindows}
+          <HsSeg label={t('上下文窗口')} options={windows} value={windowMode} onchange={selectWindow} />
+        {/if}
+        {#if !hasWindows || windowMode === 'custom'}
+          <div class="numf"><input type="number" min="1024" step="1" placeholder={t('自动 · {v}', { v: fmtCtx(auto.contextWindow) || '?' })}
+            value={draft.ctx} oninput={(e) => (draft.ctx = num(e.currentTarget.value))} aria-label={t('上下文窗口')} /><span class="unit">tokens</span></div>
+        {/if}
+      </div>
     </div>
     <div class="row">
       <div class="lab"><div class="nm">{t('输出上限')}</div></div>
@@ -162,6 +189,19 @@
       <div class="lab"><div class="nm">{t('识图')}</div></div>
       <div class="ctl"><HsSeg label={t('识图')} options={visionOpts} value={draft.vision} onchange={(v) => (draft.vision = v)} /></div>
     </div>
+    {#if plan && auto.inputModalities}
+      <div class="row">
+        <div class="lab"><div class="nm">{t('音频输入')}</div>
+          {#if auto.inputModalities.includes('audio')}<div class="hint">{t('模型支持音频，订阅接口暂未开放。透传请求可能被拒绝。')}</div>{/if}
+        </div>
+        {#if auto.inputModalities.includes('audio')}
+          <div class="ctl"><HsSeg label={t('音频输入')} options={[{ value: 'off', label: t('关闭') }, { value: 'on', label: t('尝试透传') }]}
+            value={draft.audio ? 'on' : 'off'} onchange={(v) => (draft.audio = v === 'on')} /></div>
+        {:else}
+          <div class="ctl audio">{t('不支持')}</div>
+        {/if}
+      </div>
+    {/if}
     <div class="row">
       <div class="lab"><div class="nm">{t('提示缓存')}</div>{#if model.cacheAuto?.note}<div class="hint">{tr(model.cacheAuto.note)}</div>{/if}</div>
       <div class="ctl"><select class="sel" value={draft.cache} onchange={(e) => (draft.cache = e.currentTarget.value)} aria-label={t('提示缓存')}>
@@ -171,7 +211,7 @@
   </section>
 
   <section class="sec">
-    <div class="sh"><h4>{t('思考写法')}</h4>{@render who(thinkWho)}</div>
+    <div class="sh"><h4>{t('思考写法')}</h4>{@render who(plan ? capabilityAgents : thinkWho)}</div>
     <div class="row">
       <div class="lab"><div class="nm">{t('思考方式与档位')}</div>
         {#if draft.thinkMode === 'auto'}<div class="hint">{autoThink}</div>{/if}</div>
@@ -202,6 +242,10 @@
   .nm { font-size: 14px; color: var(--text); }
   .hint { margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--st-muted); }
   .ctl { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+  .windows { flex-direction: column; align-items: flex-end; gap: 8px; }
+  .windows :global(.seg) { width: 100%; }
+  .windows :global(.sg) { padding-inline: 4px; }
+  .audio { font-size: 13px; color: var(--st-text2); }
   .numf { display: flex; align-items: center; height: 34px; width: 200px; border-radius: 9px; background: var(--st-field); box-shadow: inset 0 0 0 1px var(--st-line); overflow: hidden; }
   .numf:focus-within { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 55%, transparent); }
   .numf input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13.5px; padding: 0 10px; font-variant-numeric: tabular-nums; }

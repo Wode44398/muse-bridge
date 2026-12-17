@@ -42,7 +42,7 @@ const trioRuns = () => [
 ];
 
 test('路径键同服务端：反斜杠、尾斜杠、盘符不分大小写；相对路径不算', () => {
-  assert.equal(pathKey('D:\\Notes\\bridge build\\'), 'D:/Notes/bridge build');
+  assert.equal(pathKey('D:\\Projects\\Demo App\\'), 'd:/projects/demo app');
   assert.equal(pathKey('/home/U/Proj/'), '/home/U/Proj', 'POSIX 路径分大小写');
   assert.equal(pathKey('C:'), 'c:/');
   assert.equal(pathKey('src/lib'), '');
@@ -405,8 +405,8 @@ test('套娃的协作空间（父目录与子目录都开了协作）：组和�
   assert.deepEqual(statsOfSpace(view, BB, all), { run: 2, need: 1 }, '外层：自己那个组的 Codex 成员 + 自己子目录里那条；里层的三条不算');
   assert.deepEqual(statsOfSpace(view, INNER, all), { run: 3, need: 0 }, '里层：组员 + 散会话 + 它的子目录');
   assert.deepEqual(statsOfSpace(view, BB), { run: 5, need: 1 }, '不给工作空间表就不做这一步（路径在里面的全算）');
-  assert.deepEqual(chipState(view, { agent: 'claude', sessionId: sid('x1'), space: BB, workspaces: all }), { mode: 'space', run: 2, need: 1 });
-  assert.deepEqual(chipState(view, { agent: 'claude', sessionId: sid('l1'), space: INNER, workspaces: all }), { mode: 'space', run: 3, need: 0 });
+  assert.deepEqual(chipState(view, { agent: 'claude', sessionId: sid('x1'), space: BB, workspaces: all }), null);
+  assert.deepEqual(chipState(view, { agent: 'claude', sessionId: sid('l1'), space: INNER, workspaces: all }), null);
   // 文件夹：里层目录认里层的空间，外层别的子目录认外层
   assert.equal(spaceOfFolder(all, 'claude', { path: 'D:\\Notes\\bridge build\\harness\\web' }), INNER);
   assert.equal(spaceOfFolder(all, 'claude', { path: 'D:\\Notes\\bridge build\\docs' }), BB);
@@ -430,18 +430,18 @@ test('协作空间的计数：子目录里在跑的也算；规划者只是在�
   assert.deepEqual(statsOfSpace(pv({ idle: { rev: 1, list: [trio({ planner: null, live: ['idle', 'idle', 'idle'] })] } }).view, BB), { run: 0, need: 0 });
 });
 
-test('芯片：在派出过成员的工作组里是分段环加进度，否则是这个空间的计数', () => {
+test('芯片：在派出过成员的工作组里是分段环加进度，未入组时隐藏', () => {
   const { view } = pv({ active: [trio()], runs: trioRuns() });
   const planner = chipState(view, { agent: 'claude', sessionId: sid('p1'), space: BB });
   assert.deepEqual(planner, { mode: 'group', gid: G1, goal: '为主页添加协作通览', segs: ['seen', 'need', 'run'], done: 1, total: 3 });
   assert.equal(chipState(view, { agent: 'codex', sessionId: sid('m1'), space: BB }).mode, 'group', '成员也是');
-  assert.deepEqual(chipState(view, { agent: 'claude', sessionId: sid('x1'), space: BB }), { mode: 'space', run: 1, need: 1 });
-  assert.deepEqual(chipState(view, { agent: 'codex', sessionId: sid('p1'), space: BB }).mode, 'space', '会话 id 在各家不是一个命名空间');
-  // 刚建的组还没派出过成员：没有进度可写，显示空间的计数
+  assert.deepEqual(chipState(view, { agent: 'claude', sessionId: sid('x1'), space: BB }), null);
+  assert.deepEqual(chipState(view, { agent: 'codex', sessionId: sid('p1'), space: BB }), null, '会话 id 在各家不是一个命名空间');
+  // 刚建的组还没派出过成员：只提供工作组入口
   const solo = group(G1, KEY.bb, { agent: 'claude', id: 'p1', live: 'working' }, [], { goal: '新目标' });
   const v2 = pv({ active: [solo], runs: [run('claude', 'p1', { ws: KEY.bb, startedAt: min(1), step: step('think') })] }).view;
-  assert.deepEqual(chipState(v2, { agent: 'claude', sessionId: sid('p1'), space: BB }), { mode: 'space', run: 1, need: 0 });
-  assert.deepEqual(chipState(null, { agent: 'claude', sessionId: sid('p1'), space: BB }), { mode: 'space', run: 0, need: 0 });
+  assert.deepEqual(chipState(v2, { agent: 'claude', sessionId: sid('p1'), space: BB }), { mode: 'group', gid: G1, goal: '新目标', segs: [], done: 0, total: 0 });
+  assert.deepEqual(chipState(null, { agent: 'claude', sessionId: sid('p1'), space: BB }), null);
 });
 
 test('派出卡的一行：视图里有就用活的状态，没有看台账，再没有用页面给的提示，都没有是单行', () => {

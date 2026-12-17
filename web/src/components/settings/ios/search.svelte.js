@@ -63,12 +63,12 @@ export function buildIndex(S) {
       const root = ['ag-codex'];
       const sub = (pid, title, items, kw = '') => {
         add(title, [...root, pid], { path: P, titles: { [pid]: title }, kw });
-        for (const [l, k] of items) add(l, [...root, pid], { path: [...P, title], k, titles: { [pid]: title } });
+        for (const [l, k, keywords = ''] of items) add(l, [...root, pid], { path: [...P, title], k, kw: keywords, titles: { [pid]: title } });
       };
       for (const [l, k] of [[t('批准策略'), 'approval'], [t('沙盒设置'), 'sandbox'], [t('网页搜索'), 'websearch'], [t('推理摘要'), 'summary'], [t('完成提示音'), 'sound']]) add(l, root, { path: P, k });
       if (me.kind === 'admin') sub('cx:pool', t('ChatGPT 账号'), [[t('额度用尽时自动切换账号'), 'router']], t('账号 登录 换号 切换账号'));
       sub('cx:g:defaults', t('新对话默认设置'), [[t('输出详细程度'), 'verbosity'], [t('允许网络访问'), 'network'], [t('自定义指令'), 'instructions']]);
-      sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics']]);
+      sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics'], [t('简略信息流'), 'brief', t('工具调用 分组 折叠 工作记录')]]);
       if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('目标'), 'goals'], [t('进程空闲超时'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'agy' && tile.st.why !== 'install') {

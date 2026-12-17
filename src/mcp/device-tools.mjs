@@ -216,6 +216,7 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
 
     tool('inspect',
       '观察设备的 Windows 桌面。action: active_window/windows/processes/displays/cursor/screenshot/zoom/uia_tree/wait_for_window。' +
+      (by === 'agy' ? 'uia_tree 默认精简分页，query 搜控件，root_ref 展开局部，compact:false 全量。' : '') +
       '优先 UIA 语义树，读不到再截图。不会点击或修改任何东西。' + COORD_RULES,
       {
         device: deviceArg,
@@ -228,7 +229,12 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
         shot: z.string().optional().describe('zoom：' + SHOT_DESC),
         depth: z.number().int().min(0).max(12).optional().describe('uia_tree 深度，默认4'),
         max: z.number().int().min(1).max(1000).optional().describe('uia_tree/processes 最大条目，默认250'),
-        query: z.string().optional().describe('windows/processes 过滤词；wait_for_window 要等的窗口（标题/进程名/类名的一段）'),
+        query: z.string().optional().describe('uia_tree 按名称、值或 id 搜索；windows/processes 过滤词；wait_for_window 目标窗口'),
+        control_type: z.string().optional().describe('uia_tree 控件类型，如 Button、ComboBox、ListItem'),
+        actionable: z.boolean().optional().describe('uia_tree 仅启用的交互控件'),
+        root_ref: z.number().int().positive().optional().describe('uia_tree 从上次的 ref 开始重读局部子树，depth 从这里算'),
+        compact: z.boolean().optional().describe('uia_tree 精简并分页；false 返回完整树'),
+        offset: z.number().int().min(0).optional().describe('精简结果跳过的匹配条数'),
         gone: z.boolean().optional().describe('wait_for_window：true=等它消失'),
         timeout_ms: z.number().optional().describe('wait_for_window 超时，默认 10000，最多 60000'),
       },
@@ -246,7 +252,7 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
             const rows = (result.processes || []).filter((p) => !q || `${p.name} ${p.title} ${p.path}`.toLowerCase().includes(q));
             return txt(json(rows.slice(0, a.max || 250)));
           }
-          if (a.action === 'uia_tree') return txt(formatUia(result));
+          if (a.action === 'uia_tree') return txt(formatUia(result, { ...a, compact: a.compact ?? by === 'agy' }));
           if (a.action === 'active_window') return txt(result.window ? formatWindows([result.window]) : '没有前台窗口（可能在锁屏/安全桌面）。');
           if (a.action === 'displays') return txt('显示器：\n' + (result.displays || []).map((x) => `[${x.index}]${x.primary ? ' 主屏' : ''} ${x.w}×${x.h} @${x.x},${x.y}`).join('\n'));
           if (['screenshot', 'zoom', 'cursor', 'wait_for_window'].includes(a.action)) return { content: desktopContent(a.action, result) };
@@ -256,6 +262,7 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
 
     tool('act',
       '操作设备的 Windows 桌面。优先 uia_action 或 click+ref（来自 uia_tree）；像素坐标仅作兜底。' +
+      (by === 'agy' ? '点击和控件动作默认回读当前界面，readback:false 可关闭。' : '') +
       'action: launch/focus_window/set_window/close_window/move/click/double_click/triple_click/right_click/scroll/drag/type/key/uia_action/wait/batch。' +
       'move 就是悬停；drag 从 x,y（或 ref）按住拖到 to_x,to_y（或 to_ref），path 给途经点可以画折线；scroll 的 amount 是竖向、amount_x 是横向；set_window 带 state 可以最大化 / 最小化 / 还原。' +
       COORD_RULES + ' ' + DELIVERY_RULES + ' type 直接输入 Unicode 文本（中文不受输入法影响、不占剪贴板）。' + VERIFY_RULES,
@@ -287,6 +294,7 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
         ms: z.number().optional().describe('wait 的毫秒数，最多 10000'),
         actions: z.array(batchItem).max(30).optional().describe('batch：按顺序执行的动作列表，遇错即停。其中坐标都按调用前最近那张截图；批里截的图在批结束后才成为新基准'),
         screenshot_after: z.boolean().optional().describe('做完后截一张同目标的图一并返回（会先等界面稳定）'),
+        readback: z.boolean().optional().describe('点击或 uia_action 后附焦点、下拉框与弹出选项摘要'),
         settle_ms: z.number().optional().describe('screenshot_after 前额外等待的毫秒数'),
         expect: expectSchema.optional(),
         expect_timeout_ms: z.number().optional().describe('expect 最多等多久，默认 3000，最多 15000'),
@@ -296,11 +304,10 @@ export function makeDeviceMcp({ ctx, getLink = () => '', setLink = null, getSess
         try {
           const d = target(a.device);
           const { device, ...args } = a;
-          const result = await desktop(d, a.action, args);
+          const result = await desktop(d, a.action, { ...args, readback: a.readback ?? by === 'agy' });
           // batch 中途停下时执行层也回 ok:false，但每一步的结果都在里面——交给 desktopResult 逐步排版标错，别吞成一句
           if (result && result.ok === false && !result.verify && a.action !== 'batch') return { content: [{ type: 'text', text: `${a.action} 未生效（窗口/元素可能已变化，重新读 windows 或 uia_tree）` }], isError: true };
-          if (['set_window', 'close_window'].includes(a.action)) return txt(json(result));
-          if (result && (result.landed || result.chars != null || result.keys || result.screenshot || result.verify || a.action === 'batch' || a.action === 'launch')) return desktopResult(a.action, result);
+          if (result && (result.landed || result.chars != null || result.keys || result.screenshot || result.shotError || result.verify || ['set_window', 'close_window', 'batch', 'launch'].includes(a.action))) return desktopResult(a.action, result);
           return txt('已执行 ' + a.action + (result && result.window ? '：' + (result.window.title || result.window.hwnd) : ''));
         } catch (e) { return err(e); }
       }),

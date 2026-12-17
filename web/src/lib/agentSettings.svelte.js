@@ -270,8 +270,10 @@ const BLOCK_WHY = { five_hour: () => t('5 小时额度已达上限'), seven_day:
     fable_room: () => t('此账号的 Fable 剩余额度最多'), keep_fable: () => t('使用此账号不占用 Fable 额度，为 Fable 任务保留余量'), keep_opus: () => t('使用此账号不占用 Opus 额度'),
     keep_sonnet: () => t('使用此账号不占用 Sonnet 额度'), expiring: () => t('此账号的额度即将重置，优先使用'), spread: () => t('与运行中的任务分别使用不同账号'),
     with_parent: () => t('与主任务使用同一账号'), fallback: () => t('所有账号额度均接近用尽，已选择剩余最多的账号'), only: () => t('仅此账号可用'), limit: () => t('额度已用尽'),
-    frozen: () => t('原账号已被冻结') };
+    frozen: () => t('原账号已被冻结'), terms: () => t('需在 claude.ai 同意新版条款') };
 export const whyText = (k) => (BLOCK_WHY[k] || (() => t('额度已用尽')))();
+// 这个号刚因为没同意更新后的消费者条款被 CLI 拒绝启动（account-router routerStatus 的 blocks[id].terms）：号池卡上标出来
+export const termsPending = (id) => !!ags.router?.blocks?.[id]?.terms;
 
 // —— 号池智能路由的分派方式（account-router.mjs 的 strategy）——
 export const routeStrategies = () => [

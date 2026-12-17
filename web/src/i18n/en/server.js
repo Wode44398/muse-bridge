@@ -809,6 +809,50 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  '优化 Codex 折叠屏分栏和顶栏过渡':
+    'Refined Codex split view and scrolling',
+  '折叠屏展开时，线程列表随屏幕宽度调整，为对话留出更多空间。向上滚动时，列表和消息在顶栏下方逐渐淡出。':
+    'On unfolded screens, the thread list adapts to the screen width to give conversations more room. Threads and messages fade as they scroll under the header.',
+  'Codex 输入栏支持预览图片和视频':
+    'Preview images and videos in the Codex composer',
+  '在 Codex 输入栏中，点按图片或视频附件即可在发送前预览。上传期间也可查看本地图片和视频。':
+    'Tap an image or video in the Codex composer to preview it before sending. Local previews are available while files upload.',
+  '聊天区协作芯片按工作组显示':
+    'Chat collaboration chip follows work group membership',
+  '四个聊天页仅在当前会话加入工作组后显示协作芯片。点击可查看本组进度与成员，其他工作组仍可在侧栏查看。':
+    'Across all four agents, the collaboration chip appears only for chats in a work group. Tap to view its progress and members. Other groups remain available in the sidebar.',
+  'Codex 权限图标优化':
+    'Distinct Codex permission icons',
+  'Codex 输入栏以问号气泡、带勾盾牌和橙色警示盾牌区分三档权限，为项目和分支名称留出更多空间。点击图标可查看权限说明。':
+    'The Codex composer now uses a question bubble, a checked shield and an orange warning shield for its three permission modes, leaving more room for project and branch names. Select the icon to view permission details.',
+  'Codex 手机与折叠屏显示优化':
+    'Larger Codex text and controls on phones and foldables',
+  '放大 Codex 对话正文、输入文字和侧栏标题，扩大顶部按钮、线程列表和发送键的点击区域。折叠屏展开后保留触屏字号，窄屏下为模型名称和推理强度留出更多空间。':
+    'Codex uses larger text in conversations, the composer and the sidebar, with larger tap targets for navigation and sending. Unfolded devices keep touch-friendly sizing, and narrow screens leave more room for model names and reasoning effort.',
+  'Codex 侧栏区分项目与历史线程':
+    'Separate projects and thread history in Codex',
+  '移除项目后，保留的线程会归入「历史线程」，用时钟图标和线程数量标识。右键或长按分组可查看归档说明，全部归档后分组自动消失。':
+    'Threads from removed projects now appear under Thread history with a clock icon and thread count. Right-click or long-press a group for archive details. Archiving all its threads removes the group from the sidebar.',
+  'ChatGPT 订阅支持选择最大上下文窗口':
+    'Choose the maximum context window for ChatGPT plan models',
+  '模型中心可按模型选择默认、最大或自定义上下文窗口。重新识别后，已添加的模型同步订阅提供的推理档位、默认强度和 Fast 能力，保留手动设置。音频透传默认关闭。':
+    'Select the default, maximum, or a custom context window for each model. Refreshing the catalog updates reasoning levels, default effort, and Fast availability while preserving overrides. Audio passthrough is off by default.',
+  'Codex 连续工具调用合并显示':
+    'Grouped tool calls in Codex',
+  'Codex 默认开启简略信息流。连续命令和工具调用合并为一行，运行时显示当前操作，完成后汇总数量，失败次数单独标出。点击可展开原始记录。可在设置中的 Codex → 外观关闭简略信息流。':
+    'Compact activity is on by default. Consecutive commands and tool calls share one expandable row showing the current action, totals and any failures. Turn it off in Settings under Codex → Appearance.',
+  'Claude Code 升级到 2.1.348 及配套新功能':
+    'Claude Code 2.1.348 and the features that come with it',
+  'Claude 运行组件升级到 Claude Code 2.1.348（Agent SDK 0.3.348），并接入新版的多项能力：① 1M 上下文的自动压缩点继续以用量弹层的滑块为准：新版默认会把压缩点提前到约 400K，现在未调整滑块时也保持整窗；② 自动模式拦下某个操作后，该工具行下方新增「允许一次」「始终允许」，确认后 Claude 原样重试（「始终允许」写入项目设置，仅限主机管理员）；③ 自动模式的安全检查无法评估某个操作时，改为弹出审批卡并注明原因，不再直接拒绝（仅限有人在场的对话）；④ 任务面板：后台命令可展开查看实时输出，已完成的命令显示耗时，上次运行遗留的任务单独标注；工作流可单独停止其中一个 agent，失败或已停止的工作流可从断点继续；⑤ 对话中显示 Claude Code 的系统提示行；连接中断导致回答不完整时予以标注并提供「继续」；会话无法找到、账号需先同意新条款等启动失败会给出具体原因，未同意条款的账号在号池中标出并暂时避开；⑥ 文件回退会报告未能回退的文件数；代码审查结论逐条列出并标注分级；用量弹层的额度百分比显示一位小数。':
+    'The Claude runtime is upgraded to Claude Code 2.1.348 (Agent SDK 0.3.348), with several of its new capabilities: ① The auto-compact point for 1M context still follows the slider in the usage popover: the new version would move it up to about 400K by default, so the full window is now kept even when the slider hasn’t been moved; ② When auto mode blocks an action, “Allow once” and “Always allow” appear under that tool row, and Claude retries the same action after you confirm (“Always allow” is saved to the project settings, host admins only); ③ When auto mode’s safety check can’t assess an action, an approval card now asks you, with the reason shown, instead of refusing it outright (only in conversations someone is attending); ④ Tasks panel: background commands can be expanded to show live output, finished commands show how long they ran, and tasks left over from an earlier run are marked; in workflows you can stop a single agent, and a failed or stopped workflow can continue from where it left off; ⑤ Claude Code’s system notices appear as a line in the conversation; a reply cut short by a dropped connection is marked and offers “Continue”; startup failures such as a missing conversation or an account that must accept new terms now say exactly what went wrong, and such accounts are flagged in the pool and skipped for a while; ⑥ File rewind reports how many files it couldn’t restore; code review findings are listed one by one with their severity; usage percentages in the popover show one decimal place.',
+  '会话仅在 Claude Desktop 中打开时可直接接管续聊':
+    'Continue a session that\'s only open in Claude Desktop',
+  '会话被 Claude Desktop 占用时的处理更灵活：① Desktop 只是打开着这个会话（例如启动时自动选中、后台预热了进程）而没有在生成时，错误提示下方新增「结束空闲进程并继续」按钮，点击后结束 Desktop 中的空闲会话进程并直接重发，之后在 Desktop 中发消息会重新载入包含 Bridge 这几轮的完整对话；② Desktop 正在生成回复、或会话开在终端 Claude Code 里时仍照旧拦下，避免对话分叉；③ 提示文案按占用状态区分。':
+    'More flexible handling when Claude Desktop holds a session: ① If Desktop merely has the session open (for example, it auto-selected it on launch and prewarmed a process) and isn\'t generating, the error now offers "End idle process and continue", which ends Desktop\'s idle session process and resends right away; Desktop reloads the full conversation, including the Bridge turns, the next time you send there. ② If Desktop is generating a reply, or the session is open in Claude Code in a terminal, sending is still blocked to avoid forking the conversation. ③ The message now reflects what\'s holding the session.',
+  '后台任务全部停止后，本轮不再长时间停留在「正在继续汇报」':
+    'Turns no longer hang on "reporting back" after you stop all background tasks',
+  'Claude 分页的后台任务挂起更可靠：① 在任务面板中将后台任务逐条停止后，若 Claude 未继续汇报，本轮在约 10 秒内自动结束，不再长时间停留在「Claude 正在继续汇报…」；Claude 已开始续写汇报时不受影响；② 后台任务清零后，挂起提示中保留「结束本轮」按钮，可随时手动结束；③ 修复同一面板内再次挂起时「结束等待」按钮一出现即为不可用状态的问题。':
+    'More reliable background-task holds on the Claude page: ① after you stop every background task from the Tasks panel, the turn now ends within about 10 seconds if Claude does not continue reporting, instead of staying on "Claude is reporting back…"; a report already in progress is not interrupted; ② once background tasks reach zero, the hold banner keeps an "End turn" button so you can finish manually; ③ fixed the "Stop waiting" button appearing disabled the next time a hold started in the same panel.',
   '协作空间的工作组首帧即为组块，不再先显示为会话树':
     'Work groups in collaboration spaces render as blocks from the first frame',
   '协作空间中的工作组在侧栏里始终以组块显示：① 四个分页的会话列表随附工作组信息，侧栏首帧即排出组块，不再先显示为规划者加缩进子会话的会话树、随后变为组块；② 工作组列表尚未就绪、获取失败、连接中断或切换分页时，组块保持原样并原地更新；③ 已归档工作组的会话在首帧即不显示；④ 普通文件夹中的子会话树保持不变。':

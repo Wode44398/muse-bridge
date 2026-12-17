@@ -63,7 +63,8 @@ export function modelGroups() {
     const items = (s.models || []).map((x) => ({
       id: x.id, name: x.label || x.model, desc: '',
       efforts: sortEfforts(Array.isArray(x.efforts) && x.efforts.length ? x.efforts.map((e) => (typeof e === 'string' ? e : e?.id || e?.value)) : ['medium']),
-      defEffort: '', speeds: hubSpeeds(x.speeds), ctx: x.contextWindow || null, ctxGuess: !!x.contextGuess,
+      defEffort: x.effortDefault || '', speeds: hubSpeeds(x.speeds), ctx: x.contextWindow || null, ctxGuess: !!x.contextGuess,
+      audio: Array.isArray(x.inputModalities) && x.inputModalities.includes('audio'),
       accounts: [], isDefault: !!x.isDefault, hub: true, service: s.service, shared: !!s.shared,
       // 本机模型（插件标了 local）：此刻加载没有，菜单行小字写「已加载 / 用时加载」
       ...(x.local ? { local: true, loaded: !!x.loaded } : {}),

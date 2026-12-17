@@ -47,6 +47,7 @@ import { createStore } from './account-router/store.mjs';
 
 const GENERIC_COOLDOWN = 15 * 60_000;   // 429 却没带重置时刻：先躲 15 分钟
 const AUTH_COOLDOWN = 30 * 60_000;      // token 失效 / 被撤销：躲 30 分钟（修好 token 后重新核实即解除）
+const TERMS_COOLDOWN = 12 * 3600_000;   // 没同意新条款：要有人去 claude.ai 处理，短时间重试只会再被拒
 const STALE_NO_RESET = 5 * 3600_000;    // 满额记录没有重置时刻：5 小时后不再当真
 const PROBE_BUDGET = 8_000;             // 切号前核实候选号最多等这么久，超时按已有数据决策
 // 无缝模式下「快满」的线：到这儿就趁两次请求之间换走。不等 100% 是因为开了 extra usage 的号
@@ -55,7 +56,7 @@ const SOFT_SWITCH_PCT = 98;
 
 const STRATEGIES = ['smart', 'fill', 'primary'];
 let settings = { enabled: false, strategy: 'smart', returnToPrimary: false, seamless: false };
-// accountId -> { [范围]: { until, type } }。范围 '*' = 整个号（5 小时 / 每周被拒、token 失效、分不清的）；家族名 = 只挡那个家族
+// accountId -> { [范围]: { until, type } }。范围 '*' = 整个号（5 小时 / 每周被拒、token 失效、分不清的）；'terms' = 待同意条款（也挡整个号）；家族名 = 只挡那个家族
 //（撞的是它独占的额度，如 Fable 周限额）——11-23 一次 Fable 429 把一个号整个挡了一周，Opus 任务也全绕开它。
 const cooldown = new Map();
 const log = [];               // 最近的自动切换记录（内存态，控制台展示用）
@@ -111,7 +112,7 @@ export function accountBlock(id, model, { soft = seamlessActive() } = {}) {
   let until = 0, type = '';
   const fam = familyOf(model);
   for (const [scope, cd] of Object.entries(cooldown.get(id) || {})) {
-    if (scope !== '*' && scope !== fam) continue;
+    if (scope !== '*' && scope !== 'terms' && scope !== fam) continue;
     if (cd.until > now && cd.until > until) { until = cd.until; type = cd.type; }
   }
   for (const [k, b] of Object.entries(accountLimits(id))) {
@@ -235,22 +236,27 @@ export async function routeBeforeQuery({ model } = {}) {
 // resetsAt=被拒那个桶的恢复时刻（毫秒，可为 0）。给该号记冷却；它仍是激活号就立刻换到可用号。
 // 返回切换记录（调用方可据此无缝重发）或 null。功能关着时什么都不做。
 // sid：撞墙的会话（智能分派用：只把这个会话换走，返回它会被换到哪；不给 sid 时只记冷却）。
+// kind='terms'：这个号还没回应更新后的消费者条款（CLI 启动即拒，agents/claude/startup-failure.mjs）。等不来，要人去处理——
+// 挡 TERMS_COOLDOWN 或到这个号再跑通一轮（clearTermsHold）/ 手动切到它（clearCooldown）；路由关着也记，号池卡要据此标出来。
 export async function noteLimitHit(acct, { kind = 'rate_limit', type = '', resetsAt = 0, model, sid = '' } = {}) {
-  if (!settings.enabled || !acct) return null;
+  if (!acct || !(settings.enabled || kind === 'terms')) return null;
   // 自定义 API（custom:<服务>:<模型>）的 401 / 429 是第三方服务的事，跟官方号的额度、登录态无关——不记冷却、不换号
   if (typeof model === 'string' && model.startsWith('custom:')) return null;
-  const until = kind === 'auth' ? Date.now() + AUTH_COOLDOWN
+  const whole = kind === 'auth' || kind === 'terms';
+  const why = whole ? kind : (type || 'limit');
+  const until = kind === 'auth' ? Date.now() + AUTH_COOLDOWN : kind === 'terms' ? Date.now() + TERMS_COOLDOWN
     : (resetsAt && resetsAt > Date.now() ? resetsAt : Date.now() + GENERIC_COOLDOWN);
-  const scope = kind === 'auth' ? '*' : limitScope(acct, type, model);
+  // 条款单占一格（同样挡整个号）：和额度冷却分开记，谁也不盖掉谁，撤条款时额度冷却还在
+  const scope = kind === 'terms' ? 'terms' : whole ? '*' : limitScope(acct, type, model);
   const cds = cooldown.get(acct) || {};
-  if (!cds[scope] || cds[scope].until < until) cds[scope] = { until, type: kind === 'auth' ? 'auth' : (type || 'limit') };
+  if (!cds[scope] || cds[scope].until < until) cds[scope] = { until, type: why };
   cooldown.set(acct, cds);
-  if (listAccounts().length < 2) return null;
+  if (!settings.enabled || listAccounts().length < 2) return null;
   if (smartActive()) {
     if (!sid) return null;
     await verify(routableAccounts().map((a) => a.id).filter((id) => id !== acct));
     const e = dispatch.sessionLimitHit(sid, acct, model);
-    return e ? { at: e.at, from: acct, to: e.to, fromLabel: labelOf(acct), toLabel: e.toLabel, reason: kind === 'auth' ? 'auth' : (type || 'limit'), model: model || '', sid } : null;
+    return e ? { at: e.at, from: acct, to: e.to, fromLabel: labelOf(acct), toLabel: e.toLabel, reason: why, model: model || '', sid } : null;
   }
   while (routing) { try { await routing; } catch {} }
   const cur = activeAccountId();
@@ -262,7 +268,7 @@ export async function noteLimitHit(acct, { kind = 'rate_limit', type = '', reset
   routing = (async () => {
     await verify(routableAccounts().map((a) => a.id).filter((id) => id !== acct));
     const best = pickUsable(model, { exclude: acct, priority: settings.strategy === 'primary', fallback: true });
-    return best ? doSwitch(acct, best, kind === 'auth' ? 'auth' : (type || 'limit'), model) : null;
+    return best ? doSwitch(acct, best, why, model) : null;
   })().finally(() => { routing = null; });
   try { return await routing; } catch (e) { console.error('[account-router] failover failed:', (e && e.message) || e); return null; }
 }
@@ -298,6 +304,14 @@ export function poolAvailableAt(model) {
 
 // 手动切到某号 = 管理员明确要用它：清掉路由给它记的冷却（额度桶里的满额记录照旧算）。
 export function clearCooldown(id) { cooldown.delete(id); }
+
+// 这个号又跑通了一轮：之前记的「待同意条款」作废（额度类冷却不动——它们有自己的重置时刻）。
+export function clearTermsHold(id) {
+  const cds = id ? cooldown.get(id) : null;
+  if (!cds) return;
+  for (const [scope, cd] of Object.entries(cds)) if (cd && cd.type === 'terms') delete cds[scope];
+  if (!Object.keys(cds).length) cooldown.delete(id);
+}
 
 // ---- 智能分派（实现在 account-router/，这里只接线：额度判断用上面的 accountBlock，状态落数据根）----
 const dispatchStore = createStore(path.join(DATA_ROOT, 'claude-pool-dispatch.json'));
@@ -353,6 +367,8 @@ export function routerStatus() {
     // 无缝模式下只是「快满」的号也会被让开：标成 near:<桶>，界面写「快满了」而不是「已满」。
     const near = b && !accountBlock(a.id, undefined, { soft: false });
     if (b) blocks[a.id] = { until: Number.isFinite(b.until) ? b.until : 0, type: near ? 'near:' + b.type : b.type };
+    // 待同意条款单独标出（号池卡上的状态标）：同时撞着额度墙时 type 报的是更晚恢复的那个
+    if (b && Object.values(cooldown.get(a.id) || {}).some((cd) => cd && cd.type === 'terms' && cd.until > Date.now())) blocks[a.id].terms = true;
   }
   if (smartActive()) {
     const d = dispatch.status();
@@ -370,6 +386,7 @@ export function reasonText(reason) {
   if (reason === 'seven_day_sonnet') return 'Sonnet 周额度已达上限';
   if (reason === 'seven_day_overage_included') return 'Fable 周额度已达上限';
   if (reason === 'auth') return 'token 失效';
+  if (reason === 'terms') return '需在 claude.ai 同意新版条款';
   if (reason === 'primary_back') return '首选账号额度已恢复';
   if (reason === 'no_fable') return '该号没有 Fable 额度';
   if (reason === 'frozen') return '原账号已被冻结';

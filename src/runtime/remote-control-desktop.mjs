@@ -82,6 +82,11 @@ const HOST_ERRORS = {
   STALE_REF_OLD: '这个 ref 来自更早的一次 uia_tree，已经过期（每个会话只留最近三次）。重新 uia_tree。',
   STALE_REF_UNKNOWN: '没有这个 ref。ref 是本会话 uia_tree 输出里 [ref12] 这样的数字，别的会话的 ref 不通用。',
   REF_NO_RECT: '这个控件现在没有屏幕位置（在屏幕外、被收起或已消失），点不了。先 uia_action scroll_into_view 或展开它的父项，再重新 uia_tree。',
+  REF_WINDOW: '指定的窗口与控件或截图所属窗口不符。请重新读取目标窗口。',
+  POINT_OUTSIDE: '落点已离开目标窗口，本次未按下。请检查遮挡或滚动位置后重新读界面。',
+  REF_CLIPPED: '控件中心不可见、被遮挡或命中其他控件，本次未按下。请检查外层滚动区域，重新读树或使用控件自身的 uia_action。',
+  SCROLL_CLIPPED: '滚动已执行，但控件中心仍不可见或被遮挡。请滚动外层容器或放大窗口，再读取 uia_tree。',
+  NO_SCROLL_ITEM: '控件不支持直接滚入视野。请对所在列表或外层容器使用 scroll 后重新读树。',
   BAD_WINDOW_STATE: 'set_window 的 state 只能是 maximize / minimize / restore。',
   FRAME_RESIZED: '截图之后这个窗口的大小变了，原来的坐标已经对不上——重新截图再选点。',
   FRAME_GONE: '截图里的那个窗口已经关掉了——重新 inspect windows / 截图。',
@@ -472,6 +477,14 @@ export const BANNER_TITLE = 'bridge-local-pc-banner';
 
 // 截图像素 → 宿主要的落点描述（帧内物理偏移 + 帧的原点 / 窗口 / 当时的尺寸）
 const pointIn = (f, x, y, label) => ({ ...toPhysical(f, x, y, label) });
+
+function watchedState(args, obs) {
+  const el = obs?.controlAfter;
+  if (!args.readback || !el || el.gone || el.password) return undefined;
+  const { type, name, toggle, expand, selected, enabled, value } = el;
+  if (!toggle && !expand && selected == null && type !== 'ComboBox') return undefined;
+  return { controlType: type, name: clip(name, 60), toggle, expand, selected, enabled, value: clip(value, 80) };
+}
 const frameArgs = (f) => (f ? { ox: f.ox, oy: f.oy, win: f.window, ew: f.pw, eh: f.ph } : {});
 
 async function doPointer(action, args, frame, extra) {
@@ -502,14 +515,15 @@ async function doPointer(action, args, frame, extra) {
   const { obs, wantChanged } = obsParams(action, args);
   const r = await sendCmd('pointer', {
     ...point, kind, button, count, amount: Number(args.amount) || 0, amountX: Number(args.amount_x) || 0,
-    delivery, fk: extra.fk,
+    delivery, fk: extra.fk, requested: targetOf(args),
     guard: kind !== 'move', banner: extra.bannerHwnd || 0, bannerRect: extra.bannerRect, obs,
   }, obs ? 45_000 : 25_000, { raw: true });
   if (r.ok === false) {
     if (r.code === 'BANNER') throw new Error('这个落点在屏幕顶部的状态条上（「停止」键就在里面，截图里看不到它），点下去可能直接停掉本机 Agent。把目标窗口往下挪（set_window）或滚动后重新截图，或改用 uia_action / 键盘，或加 delivery:"background"。');
-    if (r.code === 'COVERED') throw new Error(`这个位置现在被${describe(r.target)}挡住了（截图是按窗口单独截的，看不到遮挡）。先 focus_window 把目标窗口提到最前再点；不想动前台就加 delivery:"background"（消息直接投给这个窗口，挡着也能点）。`);
+    if (r.code === 'COVERED') throw new Error(`本次未按下，落点在${describe(r.target)}，目标窗口被挡住或控件超出可视区。检查遮挡和外层滚动区域后重读界面；后台操作可用 uia_action 或 delivery:"background"。`);
     const msg = String(r.error || '');
     if (msg.includes('ESC_STOP')) noteStopped();
+    if (r.code === 'REF_CLIPPED') throw new Error(explainHostError(r.code) + ' 当前落点：' + describe(r.target));
     throw new Error(explainHostError(msg) || `${action} 失败`);
   }
   const out = { ok: true, action, target: { window: brief(r.target?.window), control: r.target?.control || null }, landed: describe(r.target) };
@@ -525,6 +539,7 @@ async function doPointer(action, args, frame, extra) {
   }
   if (r.elevated) out.elevated = true;
   const verify = buildVerify(action, r.obs, { wantChanged });
+  if (args.readback) out.watched = watchedState(args, r.obs);
   if (verify) out.verify = verify;
   return out;
 }
@@ -576,12 +591,23 @@ export async function desktopOp(action, args = {}) {
   const extra = { bannerHwnd: Number(args._bannerHwnd) || 0, bannerRect: rect, policy, authorizeApp: args._authorizeApp, fk: key };
   if (a === 'batch') return runBatch(args, key, extra);
   const result = await runOne(a, args, key, frames.get(key), extra);
+  if (args.readback && result.verify && ['click', 'right_click', 'double_click', 'uia_action'].includes(a)) {
+    const window = result.hwnd || args.window || result.target?.window?.hwnd;
+    if (window) {
+      // 动作已执行，摘要失败不能把它报成失败让模型重做一次。
+      try { result.current = (await sendCmd('action_state', { window }, 1800)).items; }
+      catch { result.current = null; }
+    }
+  }
   if (args.screenshot_after && a !== 'screenshot' && a !== 'zoom') {
     // 做过结果确认的动作已经等到界面稳定，直接截；没确认的按 settle_ms（默认 400）等
     const settle = args.settle_ms != null ? Number(args.settle_ms) : result.verify ? 0 : 400;
     await sleep(Math.max(0, Math.min(5000, settle || 0)));
     const f = frames.get(key);
-    result.screenshot = await doScreenshot({ window: f?.window ?? args.window, display: f?.display }, key);
+    // 已关闭的窗口不再可截，不能擅自扩大到整个桌面。
+    const window = args.window ?? result.hwnd ?? (args.ref != null ? result.target?.window?.hwnd : f?.window);
+    try { result.screenshot = await doScreenshot({ window, display: f?.display }, key); }
+    catch (e) { result.shotError = a === 'close_window' && /window not found/i.test(e.message) ? '原窗口已关闭，未截取其他窗口' : String(e.message || e); }
   }
   return result;
 }
@@ -684,11 +710,12 @@ async function runAction(a, args, key, frame, extra) {
       const r = await sendCmd('uia_tree', {
         fk: extra.fk,
         window: args.window == null ? null : Number(args.window),
-        depth: Math.max(0, Math.min(12, Number(args.depth) || 4)),
+        depth: Math.max(0, Math.min(12, Number(args.depth ?? 4))),
+        root_ref: Number(args.root_ref) || 0,
         max: Math.max(1, Math.min(1000, Number(args.max) || 250)),
       }, 30_000);
       markObserved(extra.fk);
-      return { window: r.window || null, nodes: r.nodes || [], truncated: !!r.truncated, depthCut: !!r.depthCut, depth: r.depth };
+      return { window: r.window || null, nodes: r.nodes || [], popups: r.popups || [], root_ref: r.root_ref, truncated: !!r.truncated, depthCut: !!r.depthCut, depth: r.depth };
     }
     case 'uia_action': {
       const { obs, wantChanged } = obsParams('uia_action', args);
@@ -699,8 +726,9 @@ async function runAction(a, args, key, frame, extra) {
         value: args.value == null ? '' : String(args.value),
         obs,
       }, obs ? 40_000 : 20_000);
-      const out = { ok: r.ok !== false, action: 'uia_action', ref: r.ref, uiaAction: r.action };
+      const out = { ok: r.ok !== false, action: 'uia_action', ref: r.ref, uiaAction: r.action, hwnd: r.hwnd };
       const verify = buildVerify('uia_action', r.obs, { wantChanged });
+      if (args.readback) out.watched = watchedState(args, r.obs);
       if (verify) out.verify = verify;
       return out;
     }
@@ -718,7 +746,8 @@ async function waitForWindow(args) {
   const gen = generation;
   for (;;) {
     const r = await sendCmd('windows');
-    const hits = (r.windows || []).filter((w) => `${w.title} ${w.process} ${w.className}`.toLowerCase().includes(q));
+    const hits = (r.windows || []).filter((w) => `${w.title} ${w.process} ${w.className}`.toLowerCase().includes(q))
+      .sort((a, b) => Number(!!a.passive) - Number(!!b.passive));
     if (gone ? hits.length === 0 : hits.length > 0) return { ok: true, waitedMs: Date.now() - start, windows: hits.slice(0, 10) };
     if (Date.now() - start >= timeout) throw new Error(`等了 ${Math.round(timeout / 1000)} 秒，${gone ? '含' : '没有出现含'}「${args.query}」的窗口${gone ? '还在' : ''}。`);
     if (gen !== generation) throw new Error('桌面控制已停止');

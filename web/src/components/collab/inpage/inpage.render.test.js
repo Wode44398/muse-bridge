@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { loadHub } from '../../../../scripts/collab-qa/harness.mjs';
-import { T0, KEY, sid, ref, overview, AGENTS, collabWs } from '../../../../scripts/collab-qa/make.mjs';
+import { T0, KEY, sid, ref, group, overview, AGENTS, collabWs } from '../../../../scripts/collab-qa/make.mjs';
 import { pageScene, pageSceneVacant, pageSceneMany, pageScenePrefix, SPACE, GID, GOAL, PLANNER, memberSid, BRIEF, BACKGROUND, briefText, reportText } from '../../../../scripts/collab-qa/pages.mjs';
 import { relayItems, outItem, sentItem, reportsForTurns } from '../../../lib/collab/relayCore.js';
 import { canOpenTarget, openTarget, isOpening } from './route.js';
@@ -319,7 +319,7 @@ test('文件夹行的标识：和谁共用；计数只在页面说「文件夹�
   assert.equal(text(/<span class="ct run[\s\S]*?<\/span>/.exec(run)[0]), '3');
 });
 
-test('协作芯片：在工作组里是分段环加进度；不在组里是「协作」加这个空间的计数；没有工作组时只有「协作」', async (t) => {
+test('协作芯片：在工作组里是分段环加进度，未入组和新对话不占位', async (t) => {
   const scene = pageScene('need');
   const { P, src, h } = await boot(t, scene);
   const space = P.spaceOf('claude', { id: 'proj_bb' });
@@ -330,24 +330,33 @@ test('协作芯片：在工作组里是分段环加进度；不在组里是「�
   assert.equal(text(html(CollabChip, { agent: 'codex', sessionId: memberSid('codex'), space: P.spaceOf('codex', { id: 'cx_bb' }), source: src })), '1/3', '成员那一侧也是进度');
   // 协作空间里、不在任何工作组里的会话
   const loose = html(CollabChip, { agent: 'claude', sessionId: sid('x0'), space, open: true, source: src });
-  assert.match(loose, /class="chip co-page[^"]*\bon\b[^"]*" aria-haspopup="dialog" aria-expanded="true" aria-label="协作空间 bridge build，2 项待处理">/);
-  assert.equal(text(loose), '协作 2');
-  assert.equal(text(html(CollabChip, { agent: 'claude', sessionId: '', space, source: src })), '协作 2', '新对话还没有会话 id');
+  assert.equal(loose, '');
+  for (const agent of ['claude', 'codex', 'agy', 'dimensio']) {
+    assert.equal(html(CollabChip, { agent, sessionId: '', space, source: src }), '');
+  }
   // 没有工作组
   h.api.ctl.groups = [];
   h.m.collabDebugApi().load(pageScene('idle').overview);
   P.refreshPageGroups();
   t.mock.timers.tick(700); await h.settle();
   const idle = html(CollabChip, { agent: 'claude', sessionId: sid('x0'), space, source: src });
-  assert.deepEqual([text(idle), /aria-label="协作空间 bridge build"/.test(idle), /class="ct/.test(idle)], ['协作', true, false]);
+  assert.equal(idle, '');
 });
 
-test('芯片的卡：这个协作空间的工作组（不带展开 / 收起的箭头）；没有工作组时是一句说明', async (t) => {
-  const { P, src, h } = await boot(t, pageScene('need'));
+test('芯片的卡仅展开当前组，其他组即使在同一空间也不显示', async (t) => {
+  const scene = pageScene('need');
+  const other = group('grp_other', KEY.bb, { agent: 'claude', id: 'x0', live: 'working' }, [], { goal: '另一组' });
+  scene.groups.push(other);
+  scene.overview.groups.push(other);
+  const { P, src, h } = await boot(t, scene);
+  assert.ok(P.pageView().groups.grp_other);
   const space = P.spaceOf('codex', { id: 'cx_bb' });
   const pop = html(CollabPop, { agent: 'codex', sessionId: memberSid('codex'), space, source: src });
-  assert.match(pop, /^<div class="pop co-page[^"]*" role="dialog" aria-label="协作空间 bridge build 的工作组"/);
-  assert.match(pop, /<span class="sn[^"]*">bridge build<\/span><span class="sb co-page[^"]*" role="img" aria-label="与 Claude、Antigravity、dimensio 共用">/);
+  assert.match(pop, /role="dialog" aria-label="工作组"/);
+  assert.match(pop, /bridge build/);
+  assert.doesNotMatch(pop, /另一组|与 Claude、Antigravity、dimensio 共用/);
+  assert.equal(html(CollabPop, { agent: 'codex', sessionId: sid('x3'), space, source: src }), '');
+  assert.equal(text(html(CollabChip, { agent: 'claude', sessionId: sid('x0'), space, source: src })), '协作');
   const rows = rowsOf(pop);
   assert.deepEqual(rows.map((r) => [r.sid.slice(0, 8), r.toggle, r.cls.has('selected')]), [['claude:p', '', false], ['codex:m1', '', true], ['agy:m200', '', false], ['dimensio', '', false]]);
   assert.doesNotMatch(pop, /class="empty/);
@@ -357,8 +366,7 @@ test('芯片的卡：这个协作空间的工作组（不带展开 / 收起的�
   P.refreshPageGroups();
   t.mock.timers.tick(700); await h.settle();
   const empty = html(CollabPop, { agent: 'codex', sessionId: sid('x3'), space, source: src });
-  assert.deepEqual([rowsOf(empty).length, text(/<p class="empty[\s\S]*?<\/p>/.exec(empty)[0])],
-    [0, '暂无工作组。任一会话首次分派任务时，将成为新工作组的规划者。']);
+  assert.equal(empty, '');
 });
 
 test('派出卡：每项一行、状态是活的，卡头是「派出 · n 项」与进度；访客看到的行不可点', async (t) => {

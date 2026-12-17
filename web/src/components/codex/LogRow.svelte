@@ -3,6 +3,8 @@
   // 能展开的那几种（查看、命令、编辑、工具结果、子智能体、看过的图、审查）点这一行展开。
   // fresh = 这一条是在你眼前长出来的：从零高度弹开、字上扫一道光；原地换内容（等你批准 → 正在运行）时这一行从淡回到实。
   import { untrack } from 'svelte';
+  import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
+  import { commandPreview, failureCount } from '../../lib/codex/thread/activity.js';
   import Icon from './Icon.svelte';
   import { t } from '../../lib/i18n.js';
   import { renderMarkdown, renderStreamingMarkdown } from '../../lib/md.js';
@@ -26,7 +28,7 @@
   import { relayHeadParts } from '../../lib/collabRelayText.js';
   import RelayCard from '../collab/inpage/RelayCard.svelte';
 
-  let { row, turn, sid = '', fresh = false, answered = false } = $props();
+  let { row, turn, sid = '', fresh = false, answered = false, onDetail } = $props();
 
   let el = $state(null);
   let lineEl = $state(null);
@@ -36,7 +38,7 @@
   let touched = false;          // 你自己点过展开 / 收起：之后不再替你自动开合
   let rawOpen = $state(false);
 
-  const st = $derived(row.status || '');
+  const st = $derived(row.kind === 'explore' && row.status === 'ok' && failureCount([row]) ? 'fail' : row.status || '');
   $effect(() => { if (open) everOpen = true; });
   const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 
@@ -61,7 +63,8 @@
       case 'cmd': {
         const tag = r.status === 'deny' ? t('已拒绝') : approvalTag(r.approval);
         const verb = r.status === 'run' ? t('正在运行') : r.status === 'wait' ? t('待批准') : r.status === 'deny' ? t('未运行命令') : t('已运行命令');
-        return { ico: r.status === 'wait' || r.status === 'deny' ? 'shield' : 'term', verb, obj: r.cmd, mono: true, tag, more: r.status !== 'wait' && r.status !== 'deny' };
+        const more = r.status !== 'wait' && r.status !== 'deny';
+        return { ico: more ? 'term' : 'shield', verb, obj: more && codexPrefs.brief ? commandPreview(r.cmd) : r.cmd, mono: true, tag, more };
       }
       case 'edit': {
         const files = r.files || [];
@@ -149,7 +152,7 @@
   // 一下就跑完的不弹开——不然每条快命令都是「弹开、0.7 秒后收起」一跳。你点过就听你的
   let auto = false;
   $effect(() => {
-    if (row.kind !== 'cmd' || touched) return;
+    if (row.kind !== 'cmd' || touched || codexPrefs.brief) return;
     const s = row.status;
     if (s === 'run' && turn.live) {
       if (open) return;
@@ -162,13 +165,17 @@
     }
   });
 
-  function toggle(e) {
-    if (!view?.more || e.target.closest('button, a')) return;
+  function toggleDetail() {
     touched = true;
     open = !open;
+    onDetail?.(open);
+  }
+  function toggle(e) {
+    if (!view?.more || e.target.closest('button, a')) return;
+    toggleDetail();
   }
   function onKey(e) {
-    if ((e.key === 'Enter' || e.key === ' ') && view?.more && e.target === e.currentTarget) { e.preventDefault(); touched = true; open = !open; }
+    if ((e.key === 'Enter' || e.key === ' ') && view?.more && e.target === e.currentTarget) { e.preventDefault(); toggleDetail(); }
   }
 
   // 输出小窗口：贴着底部跟着滚；你往上翻了就停在那里

@@ -99,6 +99,7 @@ export function cleanOver(v, { strict = false } = {}) {
   if (ctx !== undefined && max !== undefined && max > ctx) { if (strict) throw bad('输出上限不得超过上下文窗口'); delete out.maxOutput; }
   const vision = boolOr(v.vision), always = boolOr(v.alwaysThinks);
   if (vision !== undefined) out.vision = vision;
+  if (v.audio === true) out.audio = true;
   if (always !== undefined) out.alwaysThinks = always;
   const think = cleanThink(v.think, { strict });
   if (think) out.think = think;

@@ -29,7 +29,7 @@ export const REFRESH_AHEAD_MS = 5 * 60_000;
 // 刷新令牌 30 天、每次刷新都换新的：长期不用的账号隔这么久主动刷一次，免得过期要重新登录
 export const KEEPALIVE_AFTER_MS = 20 * 24 * 3600_000;
 
-// 这条通道不收的请求体字段（preview-limitations）：带了就 400
+// 剔除订阅接口不支持的字段；service_tier 只按目录声明和显式速度档重新填写。
 export const UNSUPPORTED_FIELDS = [
   'background', 'conversation', 'max_output_tokens', 'max_tool_calls', 'metadata', 'moderation', 'multi_agent', 'prompt',
   'prompt_cache_retention', 'safety_identifier', 'temperature', 'top_logprobs', 'top_p', 'truncation', 'user',

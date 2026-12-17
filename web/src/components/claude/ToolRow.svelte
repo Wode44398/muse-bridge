@@ -17,7 +17,11 @@
   import { taskRunning } from '../../lib/taskModel.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import { sessionTarget, sessionTitle } from '../../lib/sessionFamily.svelte.js';
-  import { openSession } from '../../lib/chat.svelte.js';
+  import { openSession, chat, send } from '../../lib/chat.svelte.js';
+  import { api } from '../../lib/api.js';
+  import { me } from '../../lib/state.svelte.js';
+  import { t } from '../../lib/i18n.js';
+  import { deniedRuleable, deniedRetryText } from '../../lib/deniedAllow.js';
   import { openAgentSession } from '../../lib/collab/open.js';
   import { hub } from '../../lib/collab/hub.svelte.js';
   import { agentName } from '../../lib/collab/agents.js';
@@ -33,13 +37,34 @@
   const d = $derived(toolVerb(tool));
   const task = $derived(tool.task || null);
 
-  const anyRunning = $derived(tools.some((t) => t.status === 'running'));
-  const anyError = $derived(tools.some((t) => t.status === 'error'));
-  const allError = $derived(tools.length > 0 && tools.every((t) => t.status === 'error'));
-  const interrupted = $derived(tools.some((t) => !!t.interrupted));
-  const rejected = $derived(tools.some((t) => !!(t.rejected || t.denied)));
+  const anyRunning = $derived(tools.some((x) => x.status === 'running'));
+  const anyError = $derived(tools.some((x) => x.status === 'error'));
+  const allError = $derived(tools.length > 0 && tools.every((x) => x.status === 'error'));
+  const interrupted = $derived(tools.some((x) => !!x.interrupted));
+  const rejected = $derived(tools.some((x) => !!(x.rejected || x.denied)));
   // 自动模式分类器拦下的（perm_denied 帧 / 历史里 CLI 的分类器拒绝句）：官方尾巴「Blocked by auto mode」
-  const autoBlocked = $derived(tools.some((t) => t.denied === 'classifier' || t.denied === 'auto'));
+  const autoBlocked = $derived(tools.some((x) => x.denied === 'classifier' || x.denied === 'auto'));
+  // 被自动模式拦下、Claude 因此停下之后：行下给「允许一次 / 始终允许」（CLI 2.1.347 终端 ctrl+x o / y 的 bridge 版，
+  // 服务端 routes/claude-denied.mjs）。只给最新一条回答里的单行工具、这一轮已结束、手上有完整入参的；
+  // 「始终允许」只给主机管理员（成员的规则只在本会话有效），且这个调用能写成精确规则。
+  const inLatest = $derived(!!(chat.messages.at(-1)?.segments || []).some((s) => s && s.kind === 'tools' && (s.tools || []).includes(tool)));
+  const canAllow = $derived(!IS_CSNAP && autoBlocked && tools.length === 1 && !!session.id && !session.busy && !!tool.input && inLatest);
+  const canAlways = $derived(canAllow && me.kind === 'admin' && deniedRuleable(tool.name, tool.input));
+  let allowing = $state('');   // '' | 'once' | 'always'
+  let allowed = $state('');    // 成功后的范围
+  let allowErr = $state('');
+  async function allowDenied(scope, e) {
+    e.stopPropagation();
+    if (allowing || allowed) return;
+    allowing = scope; allowErr = '';
+    try {
+      await api.allowDenied(session.id, tool.name, tool.input, scope);
+      allowed = scope;
+      send(deniedRetryText(tool.name, tool.input, t), []);
+    } catch (err) {
+      allowErr = err?.status === 422 ? t('此操作无法保存为规则') : t('操作失败，请重试');
+    } finally { allowing = ''; }
+  }
   // 工具结果已回但后台任务（后台 Bash）仍在跑 → 用任务状态（官方 U）
   const U = $derived(!anyRunning && task ? task.status : undefined);
   const H = $derived((!!live && anyRunning) || taskRunning(U));   // 后台任务态不受本轮结束影响（同 WorkflowCard）
@@ -82,8 +107,8 @@
 
   // 合并 Read 的行号范围（官方 Z）：每条 offset/limit → "a–b"，全部有值才显示
   const ranges = $derived.by(() => {
-    const rs = tools.map((t) => {
-      const inp = t.input || {};
+    const rs = tools.map((x) => {
+      const inp = x.input || {};
       if (inp.offset === undefined && inp.limit === undefined) return null;
       const s = Number(inp.offset) || 1;
       const l = Number(inp.limit);
@@ -97,9 +122,10 @@
     'prompt', 'subagent_type', 'run_in_background', 'skill', 'subject', 'name', 'offset', 'limit', 'todosCount'];
   const CHIP = new Set(['file_path', 'notebook_path', 'path']);
   const CODE = new Set(['command', 'cmd', 'script', 'shell', 'code', 'pattern', 'regex', 'glob']);
-  function paramsOf(t) {
-    const inp = t.input && typeof t.input === 'object' ? t.input : {};
-    const keys = Object.keys(inp).filter((k) => inp[k] !== undefined && inp[k] !== null && inp[k] !== '');
+  function paramsOf(x) {
+    const inp = x.input && typeof x.input === 'object' ? x.input : {};
+    // findings（代码审查结论）不进参数表，下面单独逐条列
+    const keys = Object.keys(inp).filter((k) => k !== 'findings' && inp[k] !== undefined && inp[k] !== null && inp[k] !== '');
     keys.sort((a, b) => {
       const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
       return ((ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)) || a.localeCompare(b);
@@ -108,11 +134,14 @@
       const v = inp[k];
       let key = k, value = typeof v === 'string' ? v : JSON.stringify(v);
       if (k === 'todosCount') { key = 'todos'; value = `${v} ${Number(v) === 1 ? 'item' : 'items'}`; }
-      return { key, value, chip: CHIP.has(k), code: CODE.has(k), prefix: k === 'command' ? (t.name === 'PowerShell' ? '> ' : '$ ') : '' };
+      return { key, value, chip: CHIP.has(k), code: CODE.has(k), prefix: k === 'command' ? (x.name === 'PowerShell' ? '> ' : '$ ') : '' };
     });
   }
-  const bodies = $derived(tools.map((t) => ({ tool: t, params: paramsOf(t) })));
-  const hasParams = $derived(bodies.some((b) => b.params.length > 0));
+  const findingsOf = (x) => (x.input && Array.isArray(x.input.findings) ? x.input.findings : []);
+  // 审查结论分级（ReportFindings 的 severity）：important = 这次改动引入或加重的问题；pre_existing = 改动前就有；nit = 次要
+  const SEV = { important: () => t('重要'), pre_existing: () => t('既有问题'), nit: () => t('次要') };
+  const bodies = $derived(tools.map((x) => ({ tool: x, params: paramsOf(x), findings: findingsOf(x) })));
+  const hasParams = $derived(bodies.some((b) => b.params.length > 0 || b.findings.length > 0));
   // 没有参数子集可列时退回服务端摘要（summary）——与 meta 相同就不重复
   const summaryLine = $derived.by(() => {
     const s = String(tool.summary || '').trim();
@@ -151,6 +180,17 @@
     {#if H}<span class="sr-only">running</span>{/if}
     {#if expandable}<span class="ic caret" class:open aria-hidden="true">{glyph('CaretRight')}</span>{/if}
   </div>
+  {#if canAllow || allowed}
+    <div class="deny-act">
+      {#if allowed}
+        <span class="deny-done">{allowed === 'always' ? t('已始终允许此操作') : t('已允许此操作一次')}</span>
+      {:else}
+        <button type="button" class="deny-btn" disabled={!!allowing} onclick={(e) => allowDenied('once', e)}>{t('允许一次')}</button>
+        {#if canAlways}<button type="button" class="deny-btn" disabled={!!allowing} onclick={(e) => allowDenied('always', e)}>{t('始终允许')}</button>{/if}
+        {#if allowErr}<span class="deny-err">{allowErr}</span>{/if}
+      {/if}
+    </div>
+  {/if}
   {#if mounted}
     <div class="body sel-text" class:card={!inGroup} use:foldable={open}>
       {#each bodies as b, i (b.tool.id || i)}
@@ -161,6 +201,14 @@
               {#if p.chip}<code class="chip">{p.value}</code>
               {:else if p.code}<span class="code">{#if p.prefix}<span class="pfx">{p.prefix}</span>{/if}{p.value}</span>
               {:else}<span class="val">{p.value}</span>{/if}
+            </div>
+          {/each}
+          <!-- 代码审查结论：一条一行（分级标签 · 文件:行 · 结论）；没有 severity 的（旧 CLI / 审查没要求分级）不画标签 -->
+          {#each b.findings as f, fi (fi)}
+            <div class="finding">
+              {#if SEV[f.severity]}<span class="sev {f.severity}">{SEV[f.severity]()}</span>{/if}
+              {#if f.file}<code class="chip">{f.file}{f.line ? ':' + f.line : ''}</code>{/if}
+              <span class="val">{f.summary}</span>
             </div>
           {/each}
         </div>
@@ -198,6 +246,15 @@
   .sref { font: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; min-width: 0; }
   @media (hover: hover) { .sref:hover { text-decoration: underline; text-underline-offset: 3px; } }
   .tail { flex: none; }
+  /* 被自动模式拦下之后的两个文字按钮：跟在行下、与行同一缩进，字号小一档、次要字色，悬停转主色（不做成色块按钮） */
+  .deny-act { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 2px; font-size: 13px; line-height: 18px; }
+  .deny-btn { font: inherit; padding: 2px 0; margin: 0; border: 0; background: none; color: var(--muted); cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: color var(--mo-micro, 140ms), text-decoration-color var(--mo-micro, 140ms); }
+  @media (hover: hover) { .deny-btn:hover:not(:disabled) { color: var(--text); text-decoration-color: currentColor; } }
+  .deny-btn:disabled { opacity: .5; cursor: default; }
+  /* 触屏：点按区上下各撑开 8px，用负外边距抵掉，行距不变 */
+  @media (pointer: coarse) { .deny-btn { padding: 10px 0; margin: -8px 0; } }
+  .deny-done { color: var(--muted); }
+  .deny-err { color: var(--crit); }
   /* 别家的会话：meta 前一枚连接器方块（同会话消息卡），和动词之间多空一点 */
   .ag { flex: none; display: inline-flex; line-height: 0; margin: 0 1px 0 2px; }
   .rng { color: inherit; }
@@ -219,6 +276,13 @@
   .params { display: flex; flex-direction: column; gap: 3px; min-width: 0; color: var(--serif); font-size: 13px; line-height: 18px; }
   .params.sep { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--divider); }
   .param { min-width: 0; overflow-wrap: anywhere; }
+  /* 审查结论：标签 · 位置 · 结论 一行排开，放不下就折到下一行；条与条之间留一点空，读起来是一张清单 */
+  .finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; overflow-wrap: anywhere; padding: 2px 0; }
+  .finding .val { flex: 1 1 12em; min-width: 0; color: var(--text); }
+  /* 分级标签：中性描边小标（不用彩色）；important 墨色最重，nit 退到次要字色 */
+  .sev { flex: none; padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .2px; box-shadow: inset 0 0 0 1px var(--divider); color: var(--serif); }
+  .sev.important { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 45%, transparent); }
+  .sev.nit { color: var(--muted); font-weight: 500; }
   .key { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; opacity: .7; margin-right: 4px; }
   .chip { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; padding: 1px 5px; border-radius: 4px; background: var(--hover); color: var(--text); word-break: break-all; }
   .code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; line-height: 17px; white-space: pre-wrap; word-break: break-all; color: var(--text); }

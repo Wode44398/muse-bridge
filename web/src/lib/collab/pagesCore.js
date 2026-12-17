@@ -573,18 +573,13 @@ export function statsOfSpace(view, space, workspaces = null) {
   return out;
 }
 
-/**
- * 输入框上的协作芯片显示什么（只在协作空间里调，space 不能为空）：
- *   这条会话在工作组里、而且组里派出过成员 → { mode: 'group', gid, goal, segs, done, total }：分段环 +「已回报 / 派出」
- *   否则 → { mode: 'space', run, need }：「协作」+ 这个空间此刻的计数（workspaces 同 statsOfSpace）
- */
-export function chipState(view, { agent = '', sessionId = '', space = null, workspaces = null } = {}) {
+// 组已建立但尚未派出成员时保留入口，避免显示 0/0 或借用空间的计数。
+export function chipState(view, { agent = '', sessionId = '' } = {}) {
   const hit = groupOfSession(view, agent, sessionId);
-  if (hit) {
-    const pr = groupProgress(view, hit.G);
-    if (pr.total > 0) return { mode: 'group', gid: hit.G.id, goal: hit.G.goal, segs: segsOf(view, hit.G), done: pr.done, total: pr.total };
-  }
-  return { mode: 'space', ...statsOfSpace(view, space, workspaces) };
+  if (!hit) return null;
+  const { G } = hit;
+  const { done, total } = groupProgress(view, G);
+  return { mode: 'group', gid: G.id, goal: G.goal, segs: segsOf(view, G), done, total };
 }
 
 // —— 派出卡的一行 ——

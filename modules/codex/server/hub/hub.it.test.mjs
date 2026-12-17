@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as accounts from '../pool/accounts.mjs';
@@ -49,7 +49,10 @@ test('Codex 经 hub 进程跑模型中心的模型；成员只看共享的服务
   const web = await hubHttp();
   _setHubBaseForTest(web.url);
   const shared = provideModelService('it-plugin', 'IT', { id: 'svc-a', name: '服务 A', protocol: 'openai', baseUrl: upstream.baseUrl, responsesUrl: upstream.baseUrl, agents: ['codex'], members: true, models: [{ id: 'vendor/model-1' }] });
-  const priv = provideModelService('it-plugin', 'IT', { id: 'svc-b', name: '服务 B', protocol: 'openai', baseUrl: upstream.baseUrl, responsesUrl: upstream.baseUrl, agents: ['codex'], members: false, models: [{ id: 'model-2' }] });
+  const priv = provideModelService('it-plugin', 'IT', { id: 'svc-b', name: '服务 B', protocol: 'openai', baseUrl: upstream.baseUrl, responsesUrl: upstream.baseUrl, agents: ['codex'], members: false,
+    models: [{ id: 'gpt-6.3-astra', contextWindow: 872000, maxContextWindow: 872000, inputModalities: ['text', 'image', 'audio'],
+      speeds: ['fast'], reasoningLevels: ['low', 'medium', 'xhigh', 'ultra', 'persistent'],
+      efforts: ['low', 'medium', 'xhigh', 'ultra', 'persistent'], effortDefault: 'low' }] });
   t.after(async () => {
     try { getAppServer(HUB_ID).killSync(); } catch {}
     await removeAppServer(HUB_ID, { graceful: false });
@@ -93,6 +96,29 @@ test('Codex 经 hub 进程跑模型中心的模型；成员只看共享的服务
   const res2 = await send('再来', done.sessionId);
   assert.ok(res2.events.find((e) => e.type === 'done'), JSON.stringify(res2.events.filter((e) => e.type === 'error')));
   assert.ok(upstream.posts().length >= 2);
+  const astra = admin.find((s) => s.name === '服务 B').models[0];
+  assert.equal(astra.effortDefault, 'low');
+  assert.equal(astra.contextWindow, 872000);
+  assert.ok(astra.inputModalities.includes('audio'));
+  const result = fakeRes();
+  const voice = path.join(work, 'voice.wav');
+  // 100ms 单声道 16kHz PCM 静音。
+  writeFileSync(voice, Buffer.concat([Buffer.from('52494646a40c000057415645666d74201000000001000100803e0000007d00000200100064617461800c0000', 'hex'), Buffer.alloc(3200)]));
+  await codexChatEntry({}, result, { parsed: { codexModel: astra.id, codexEffort: 'persistent', codexProjectId: project.id,
+    codexAttachmentMeta: [{ path: voice, kind: 'voice', ms: 100 }] },
+    message: '你好', ctx, attachments: () => [voice] });
+  assert.equal(result.events.find((e) => e.type === 'done')?.result, '上游答：gpt-6.3-astra');
+  assert.ok(result.events.find((e) => e.contextUsage)?.contextUsage.windowTokens > 800000);
+  assert.equal(upstream.posts().at(-1).body.reasoning.effort, 'persistent');
+  assert.ok(upstream.posts().at(-1).body.input.some((m) => m.content?.some?.((p) => p.type === 'input_audio')));
+  for (const codexEffort of ['ultra', 'xhigh', undefined]) {
+    const res = fakeRes();
+    const fast = codexEffort === 'ultra';
+    await codexChatEntry({}, res, { parsed: { codexModel: astra.id, codexEffort, codexServiceTier: fast ? 'fast' : 'standard', codexProjectId: project.id },
+      message: '你好', ctx, attachments: () => [] });
+    assert.equal(res.events.find((e) => e.type === 'done')?.result, '上游答：gpt-6.3-astra' + (fast ? '@fast' : ''));
+    assert.equal(upstream.posts().at(-1).body.reasoning.effort, codexEffort || 'low');
+  }
 });
 
 // 速度档（12-12）：选了 Fast / Ultrafast，编排把「<服务>/<模型>@<档>」交给 hub 进程（资料表里登记了隐藏别名），

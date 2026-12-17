@@ -1,5 +1,5 @@
 <script>
-  // 一轮的工作记录。跑着时一条条长在这一轮里（那颗小球和「正在思考 · 0:12」是前沿 Front，排在这一轮最下面）；
+  // 一轮的工作记录。简略模式下连续步骤共用一行，前沿 Front 始终排在这一轮最下面。
   // 跑完整段收成一行「工作了 1 分 12 秒 · 4 条命令 · 改了 3 个文件 +24 −6」：这一行在收尾那一刻从顶上长出来、
   // ✓ 一笔画出来，下面的记录同时折进去（两边同一条曲线，正文平平地往上接）。点开看完整记录。
   // 停了 / 出错的轮不收：你要看它停在哪一条（行首画 ■ / ×）。
@@ -8,6 +8,10 @@
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import LogRow from './LogRow.svelte';
+  import ActivityGroup from './ActivityGroup.svelte';
+  import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
+  import { activityGroups, failureCount } from '../../lib/codex/thread/activity.js';
+  import { t } from '../../lib/i18n.js';
   import InlineOuts from './InlineOuts.svelte';
   import { turnSummary, rowsSummary } from '../../lib/codex/turns.js';
   import { anim, EASE, reduced } from '../../lib/codex/motion.js';
@@ -37,6 +41,8 @@
 
   const done = $derived(!turn.live);
   const rows = $derived(segRows ?? (hide && hide.size ? logRows(turn).filter((r) => !hide.has(r.id)) : logRows(turn)));
+  const groups = $derived(activityGroups(rows, codexPrefs.brief));
+  const failures = $derived(codexPrefs.brief ? failureCount(rows) : 0);
   $effect(() => { if (open || turn.live) everOpen = true; });
 
   // 跑完那一刻：顶上那一行长出来、勾画出来；正常完成的记录折进去，停了 / 出错的留着
@@ -88,17 +94,23 @@
         {:else}<svg viewBox="0 0 14 14"><path d="M4.6 4.6h4.8v4.8H4.6z" /></svg>{/if}
       </span>
       <span class="log-sum">{#if sum}{sum.text}{#if sum.a != null}{' '}<span class="a">+{sum.a}</span> <span class="d">−{sum.d}</span>{/if}{/if}</span>
+      {#if failures}<span class="failed">{t('{n} 次失败', { n: failures })}</span>{/if}
       <Icon name="chev" class="chev" />
     </div>
   {/if}
-  <div class="log-body"><div><div class="log-items">
+  <div class="log-body" inert={done && !open}><div><div class="log-items" class:brief={codexPrefs.brief}>
     {#if everOpen}
-      {#each rows as row (row)}
-        <LogRow {row} {turn} {sid} fresh={ready && turn.live} />
-        {#if inlineOuts && turn.live}
-          {@const ro = outsOfRow(row)}
-          {#if ro.length}
-            <div class="log-outs"><InlineOuts outs={ro} {sid} live={turn.live} {running} /></div>
+      {#each groups as group (group.row)}
+        {#if group.steps}
+          <ActivityGroup rows={group.steps} {turn} {sid} fresh={ready && turn.live} />
+        {:else}
+          {@const row = group.row}
+          <LogRow {row} {turn} {sid} fresh={ready && turn.live} />
+          {#if inlineOuts && turn.live}
+            {@const ro = outsOfRow(row)}
+            {#if ro.length}
+              <div class="log-outs"><InlineOuts outs={ro} {sid} live={turn.live} {running} /></div>
+            {/if}
           {/if}
         {/if}
       {/each}
@@ -107,6 +119,9 @@
 </div>
 
 <style>
+  .failed { flex: none; color: var(--del); }
+  .brief :global(.note-p) { color: var(--fg); font-size: 14px; }
+  .brief :global(.row-txt .o) { color: var(--fg2); }
   .log-sum .a { color: var(--add); }
   .log-sum .d { color: var(--del); }
   .log-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }

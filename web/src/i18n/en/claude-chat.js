@@ -63,7 +63,7 @@ export default {
   '继续保留': 'Keep',
   '恢复': 'Restore',
   '恢复失败，请重试': 'Couldn’t restore. Try again.',
-  '临时对话回收站': 'Temporary chat recycle bin',
+  '临时对话回收站': 'Temporary chat recycle bin',
   '{when}移入': 'Moved here {when}',
   '{n} 天后永久删除': { one: 'Permanently deleted in {n} day', other: 'Permanently deleted in {n} days' },
   '{n} 个文件': { one: '{n} file', other: '{n} files' },
@@ -240,6 +240,19 @@ export default {
   // —— 任务行（TaskRow）——
   '停止：{title}': 'Stop: {title}',
   '停止此任务': 'Stop this task',
+  '上次运行遗留': 'Left over from last run',
+  '恢复会话时，上次运行未完成的任务已结束': 'Unfinished in the previous run; ended when the session resumed',
+  '输出': 'Output',
+  '末尾 8 KB · 共 {n} KB': 'Last 8 KB of {n} KB',
+  '暂无输出': 'No output yet',
+
+  // —— 任务面板：工作流续跑与单停 agent（TasksPanel / WorkflowDetail）——
+  '从断点继续': 'Resume',
+  '已请求继续': 'Resume requested',
+  '停止此 agent': 'Stop this agent',
+  '当前版本的 Claude Code 不支持单独停止 agent': 'This version of Claude Code can’t stop a single agent',
+  '请从断点继续工作流「{name}」：调用 Workflow 工具，scriptPath 设为 {path}，resumeFromRunId 设为 {runId}。': 'Please resume the workflow “{name}” from where it stopped: call the Workflow tool with scriptPath set to {path} and resumeFromRunId set to {runId}.',
+  '请从断点继续工作流「{name}」：调用 Workflow 工具，沿用上次的脚本，resumeFromRunId 设为 {runId}。': 'Please resume the workflow “{name}” from where it stopped: call the Workflow tool with the same script as last time and resumeFromRunId set to {runId}.',
 
   // —— 独立窗口 / 分屏格（SoloPage）——
   'claude::对话': 'Session',
@@ -272,6 +285,7 @@ export default {
   '发送失败，请重试': 'Couldn’t send. Try again.',
   '需要登录': 'Sign-in required',
   '此会话已在其他位置打开，请先关闭后再继续对话': 'This session is open somewhere else. Close it there to continue here.',
+  '结束空闲进程并继续': 'End idle process and continue',
   '连接中断，请重试': 'Connection lost. Try again.',
   '连接中断': 'Connection lost',
   '连接超时。任务可能仍在后台运行，网络恢复后将自动加载剩余内容。': 'Connection timed out. The task may still be running in the background. The remaining output loads automatically when you’re back online.',

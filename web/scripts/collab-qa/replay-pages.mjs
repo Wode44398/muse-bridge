@@ -48,8 +48,7 @@ function pageLines(P, agent, page, now) {
   const space = cur ? P.spaceOf(agent, { id: cur.id, path: cur.path }) : null;
   const chip = space ? P.chipOf(agent, page.open, space) : null;
   const tally = (st) => [st.need ? `${st.need} 项待处理` : '', st.run ? `${st.run} 项运行中` : ''].filter(Boolean).join('、');
-  const chipText = !chip ? '没有（这个文件夹不是协作空间）'
-    : chip.mode === 'group' ? `分段环 ${chip.done}/${chip.total}（${chip.segs.join(' ')}）` : '「协作」' + (tally(chip) ? ' ' + tally(chip) : '');
+  const chipText = !chip ? '没有' : chip.total ? `分段环 ${chip.done}/${chip.total}（${chip.segs.join(' ')}）` : '「协作」';
   const openRow = cur ? cur.rows.find((r) => r.id === page.open) : null;
   out.push(`  ── ${agentName(agent)} 页    打开着「${openRow ? openRow.title : ''}」    芯片：${chipText}`);
   folders.forEach((f, i) => {

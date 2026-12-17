@@ -9,6 +9,7 @@
 //   media = { dialect, kinds:[模型中心种类] }：识别时 Studio 说这个地址的媒体接口是什么方言、能做哪几类（只在服务端用，算 ServiceView.media）。
 // 写盘一律原子（jsonfile.writeJson：tmp + rename）；内存里按服务缓存一份，总览每次 GET 不用重读文件。
 import { rmSync } from 'node:fs';
+import { planCaps } from './chatgpt/capabilities.mjs';
 import path from 'node:path';
 import { readJson, writeJson } from '../../jsonfile.mjs';
 import { classifyModality, vendorOf, guessModel, MODALITIES } from '../../model-knowledge/index.mjs';
@@ -50,6 +51,7 @@ export function cleanCatalogModel(m, dfltSource = 'api') {
   const ctx = posInt(o.contextWindow, 1024, 4_000_000), out = posInt(o.maxOutput, 256, 1_000_000);
   return {
     id, label: str(o.label, 80) || id, kind, vendor,
+    ...planCaps(o),
     ...(ctx ? { contextWindow: ctx } : {}), ...(out ? { maxOutput: out } : {}),
     ...(typeof o.vision === 'boolean' ? { vision: o.vision } : {}),
     source: SOURCES.includes(o.source) ? o.source : dfltSource,

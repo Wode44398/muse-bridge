@@ -18,8 +18,8 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { ROOT } from '../config/index.mjs';
-import { claudeEngineEnv } from '../runtime/claude-account.mjs';
-import { claudeCliOptions } from '../runtime/claude-cli.mjs';   // Claude Code 可执行文件在哪（SDK 自带的不传）
+import { claudeEngineEnv, CLI_COMPAT_ENV } from '../runtime/claude-account.mjs';
+import { claudeCliOptions, cliCompatArgs } from '../runtime/claude-cli.mjs';   // Claude Code 可执行文件在哪（SDK 自带的不传）
 import { PEER_OFF_ENV, PEER_OFF_SETTINGS } from '../runtime/session-peers.mjs';   // 这个临时 CLI 不进跨会话通道
 
 // —— 待生效的对话回滚锚点（sessionId → resumeSessionAt uuid）——
@@ -74,6 +74,14 @@ export function findRetryAnchor(file, userUuid) {
   return null;
 }
 
+// 回退时原样留下的文件数（RewindFilesResult）：skippedLinks 是全部跳过数（链接 / 路径变了 / 备份读不出 / 备份失败），
+// skippedForFailedBackup 是其中备份失败的那部分。旧 CLI 两个字段都没有 → { total: 0, backup: 0 }。
+export function rewindSkips(r) {
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  const backup = n(r && r.skippedForFailedBackup);
+  return { total: Math.max(n(r && r.skippedLinks), backup), backup };
+}
+
 // 文件回滚执行器。resolve 为 SDK 的 RewindFilesResult；检查点缺失等业务失败会 throw，
 // 由路由层归类（旧会话没开过检查点 / 该消息后没改过文件 → 软失败）。
 export async function rewindClaudeFiles({ sessionId, cwd, ctx, userUuid }) {
@@ -93,7 +101,9 @@ export async function rewindClaudeFiles({ sessionId, cwd, ctx, userUuid }) {
       maxTurns: 1,
       abortController: abort,
       // resume 同一个会话 id：通道开着的话它会以这个会话的身份登记、开收件箱（session-peers.mjs PEER_OFF_*）
-      env: { ...(engineEnv || process.env), ...PEER_OFF_ENV },
+      // 回退要续接的会话可能是别的号建的：同主聊天带上 CLI 兼容开关
+      env: { ...CLI_COMPAT_ENV, ...(engineEnv || process.env), ...PEER_OFF_ENV },
+      extraArgs: cliCompatArgs(),
       settings: JSON.stringify(PEER_OFF_SETTINGS),
     },
   });

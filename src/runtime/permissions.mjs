@@ -334,6 +334,8 @@ export function needExtra(name, input, opts) {
 
 // 官方拒绝措辞（Desktop ToolPermissionBroker / CLI 同一句前缀）
 export const REJECT_PREFIX = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\n";
+// 自动模式检查不了、又没人能批（宿主放行 / 无人值守的轮）：照 CLI 原来的拒法说清楚，别让模型反复重试
+const AUTO_UNCHECKED_NOBODY = "Auto mode's safety check isn't available for this action, and no one is here to approve it. Don't retry it in this turn; tell the user what you wanted to do.";
 const PLAN_NOBODY = 'No one can answer that prompt from plan mode in this session — keep planning in the plan file and raise it with the user in chat; do not retry while plan mode is on.';
 
 /**
@@ -482,6 +484,8 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
       description: clip(desc, 600),
       preview: permPreview(name, input), blockedPath: clip((opts && opts.blockedPath) || '', 500),
       reason: clip(reason, 600), reasonType: (opts && opts.decisionReasonType) || '',
+      // 自动模式的安全检查够不着这一步（askWhenAutoModeCannotCheck）：卡片上注明为什么要人来批
+      ...(opts && opts.autoModeUnchecked === true ? { autoUnchecked: true } : {}),
       agentId: (opts && opts.agentID) || null, mcp,
       canAlways: sugg.length > 0, always: scope, defaultToNo: !!(opts && opts.defaultToNo),
       planMode, canAuto, at: Date.now(),
@@ -558,6 +562,13 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
       // 演出台（src/stage/）：剧本里写了 approve 的调用要这张卡一定出现、等人点——不走自家工具免审、绕过权限这些放行。
       // 只有演员会带这个字段（CLI 从不带）；宿主策略的轮没人能批，照下面的老路走
       if (opts && opts.forceCard === true && !hostPolicy) return permCard(name, input, opts);
+      // 自动模式的安全检查够不着的动作（options.mjs askWhenAutoModeCannotCheck）：以前 CLI 直接拒，现在交给这里。
+      // 只在有真人在场的轮弹卡；宿主放行的轮（管理台代聊等）和无人值守的轮没人能看着批，照旧拒——不许借这条路
+      // 被下面的宿主放行 / 自家工具免审 / 绕过权限放过去。
+      if (opts && opts.autoModeUnchecked === true) {
+        if (hostPolicy || (unattended && unattended())) return { behavior: 'deny', message: AUTO_UNCHECKED_NOBODY };
+        return permCard(name, input, opts);
+      }
       if (hostPolicy) {
         // 无人值守：保持宿主放行；只有计划模式里的写请求没人能批（官方无头措辞）
         if (planModeAsk(opts)) return { behavior: 'deny', message: PLAN_NOBODY };

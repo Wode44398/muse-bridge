@@ -77,7 +77,15 @@
     "vb": "0 0 20 20",
     "svg": "<path d=\"M10 2.8l5.6 2.1v4.6c0 3.6-2.4 6.3-5.6 7.7-3.2-1.4-5.6-4.1-5.6-7.7V4.9z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>"
     },
-    "shield-warn": {
+    "perm-ask": {
+    "vb": "0 0 20 20",
+    "svg": "<path d=\"M10 2.75a7.1 7 0 1 1-3.24 13.23l-3.86 1.1 1.12-3.55A7.1 7 0 0 1 10 2.75Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8.1 7.6a1.94 1.94 0 0 1 3.82.4c0 1.58-1.92 1.61-1.92 2.95\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"10\" cy=\"13.45\" r=\".95\" fill=\"currentColor\"/>"
+    },
+    "perm-auto": {
+    "vb": "0 0 20 20",
+    "svg": "<path d=\"M10 2.8l5.6 2.1v4.6c0 3.6-2.4 6.3-5.6 7.7-3.2-1.4-5.6-4.1-5.6-7.7V4.9z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"m7.45 9.65 1.75 1.8 3.45-3.65\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+    },
+    "perm-full": {
     "vb": "0 0 20 20",
     "svg": "<path d=\"M10 2.8l5.6 2.1v4.6c0 3.6-2.4 6.3-5.6 7.7-3.2-1.4-5.6-4.1-5.6-7.7V4.9z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M10 6.6v3.6\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><circle cx=\"10\" cy=\"12.7\" r=\".95\" fill=\"currentColor\"/>"
     },

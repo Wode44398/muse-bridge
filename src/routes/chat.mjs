@@ -26,7 +26,7 @@ import { noteTurnStart } from '../users.mjs';
 import { writeSseHeaders, sseWrite } from '../runtime/sse.mjs';
 import { UPLOADS, MODEL } from '../config/index.mjs';
 import { contextFor, replayHeadersOf, INTERNAL_IDENTITY } from '../runtime/identity.mjs';
-import { findExternalHolder } from '../runtime/external-holder.mjs';
+import { findExternalHolder, canTakeOver, releaseExternalHolder } from '../runtime/external-holder.mjs';
 import { findGenBySession } from '../runtime/gen.mjs';
 import { setQueueReplayer, fakeRequest, fakeResponse, listQueue, enqueue, enqueueFront, removeItem, moveItem, clearQueue, drain as drainQueue } from '../runtime/claude-queue.mjs';
 import { touchSnap, SNAP_MAX_TURNS, snapAllowsFable } from './chat-snapshot.mjs';
@@ -467,16 +467,28 @@ export function registerChatRoutes(router, { authOk, identify }) {
     }
     // 单写者：这个会话正开在 Desktop / 终端 CLI 里（进程活着）就不 resume，免得 jsonl 分叉、
     // 这一轮在对方下一轮之后从历史里消失（external-holder.mjs）。
+    // Desktop 只是开着（空闲）时可「接管」：前端带 takeoverHolder=<pid> 重发，这里核对后结束那个空闲进程再续聊。
+    // 只给主机 admin（结束的是这台电脑上的进程）。
     if (sessionId) {
-      const holder = findExternalHolder(sessionId);
+      let holder = findExternalHolder(sessionId);
+      const mayTakeOver = ctx.kind === 'admin' && !ctx.sandbox;
+      let takeoverFailed = false;
+      if (holder && mayTakeOver && Number(parsed.takeoverHolder) === holder.pid && canTakeOver(holder)) {
+        const r = await releaseExternalHolder(sessionId, holder.pid).catch(() => ({ ok: false }));
+        holder = findExternalHolder(sessionId);
+        takeoverFailed = !r.ok || !!holder;
+      }
       if (holder) {
-        const doing = holder.status === 'busy' ? '正在生成' : '正开着';
+        const takeover = mayTakeOver && canTakeOver(holder);
+        const error = takeoverFailed
+          ? `未能结束 ${holder.label} 中的会话进程。请在 ${holder.label} 中关闭此会话后重试。`
+          : takeover
+            ? `此会话在 ${holder.label} 中处于打开状态（未在生成）。继续发送将结束 ${holder.label} 中的空闲会话进程；之后在 ${holder.label} 中发消息时会重新载入完整对话。`
+            : holder.status === 'busy'
+              ? `此会话正在 ${holder.label} 中生成回复，两端同时续聊会导致对话分叉。请待其完成并在 ${holder.label} 中关闭此会话后再返回继续。`
+              : `此会话在 ${holder.label} 中处于打开状态，两端同时续聊会导致对话分叉。请先在 ${holder.label} 中关闭此会话（或退出），再返回继续。`;
         res.writeHead(409, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          code: 'held_elsewhere',
-          holder,
-          error: `这个会话在 ${holder.label} 里${doing}，两边同时续聊会让对话分叉。请先在 ${holder.label} 里关掉它（或退出），再回来继续。`,
-        }));
+        res.end(JSON.stringify({ code: 'held_elsewhere', holder, takeover, error }));
         return;
       }
     }

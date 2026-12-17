@@ -30,6 +30,16 @@ test('groupSessions：已知项目按顺序，认不出的按名字归组、无�
   assert.equal(g[2].known, false);
 });
 
+test('侧栏：移除项目后保留历史分组，归档最后一条后清空，重新添加按原 id 认回', () => {
+  const projects = [{ id: 'p', name: '示例' }];
+  const sessions = ['1', '2'].map(id => ({ id, projectId: 'p', projectName: '示例' }));
+  const history = groupSessions([], sessions);
+  assert.deepEqual(history.map(g => [g.known, g.name, g.sessions.length]), [[false, '示例', 2]]);
+  assert.equal(groupSessions([], sessions.slice(1))[0].sessions.length, 1);
+  assert.deepEqual(groupSessions([], []), []);
+  assert.deepEqual(groupSessions(projects, sessions).map(g => [g.known, g.sessions.length]), [[true, 2]]);
+});
+
 test('sideFolders：全部项目照侧栏先后、带全部线程 id；认不出的项目不带 id 与目录（不会是协作空间）', () => {
   const g = groupSessions(
     [{ id: 'a', name: 'web', path: 'C:\\repo\\web' }, { id: 'b', name: 'bridge', path: 'C:\\repo\\bridge' }],

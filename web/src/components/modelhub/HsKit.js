@@ -248,6 +248,7 @@ export function advDraft(m) {
   const src = o.think || (a.thinking && a.thinking !== 'none' ? a : null);
   return {
     ctx: Number.isFinite(o.contextWindow) ? o.contextWindow : '',
+    audio: o.audio === true,
     out: Number.isFinite(o.maxOutput) ? o.maxOutput : '',
     vision: typeof o.vision === 'boolean' ? (o.vision ? 'yes' : 'no') : 'auto',
     cache: Number.isFinite(m && m.cacheTtl) ? String(m.cacheTtl) : 'auto',
@@ -267,6 +268,7 @@ export function advDraft(m) {
 export function advPayload(d) {
   const over = {};
   if (d.ctx !== '' && d.ctx !== null && d.ctx !== undefined) over.contextWindow = Number(d.ctx);
+  if (d.audio) over.audio = true;
   if (d.out !== '' && d.out !== null && d.out !== undefined) over.maxOutput = Number(d.out);
   if (d.vision === 'yes' || d.vision === 'no') over.vision = d.vision === 'yes';
   if (d.thinkMode === 'custom') {

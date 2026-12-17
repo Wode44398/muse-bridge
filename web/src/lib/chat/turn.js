@@ -195,6 +195,11 @@ function makeTask(x) {
     entries: Array.isArray(x.entries) ? x.entries : [],          // Agent：子转录 {kind:'text',text}|{kind:'tools',tools:[{name,summary}]}|{kind:'thinking'}
     toolCount: x.toolCount || 0, latestToolName: x.latestToolName || '', model: x.model || '', effort: x.effort || '',
     rate: x.rate && typeof x.rate === 'object' ? x.rate : null,   // 输出速度（lib/tokRate.js）：子 agent {tps,avg,out}；工作流 {tps,avg,peak,series…}
+    // 只在有值时才带（没有的任务形状不变，历史缓存的逐字节对账不受影响）：
+    ...(x.runId ? { runId: String(x.runId) } : {}),               // Workflow：续跑凭据（任务面板「从断点继续」）
+    ...(x.scriptPath ? { scriptPath: String(x.scriptPath) } : {}), // Workflow：落盘脚本路径，同上
+    ...(x.reason ? { reason: String(x.reason) } : {}),            // unfinished_at_resume：恢复会话时收掉的遗留任务
+    ...(x.agentStop ? { agentStop: true } : {}),                  // Workflow：这一版 CLI 能单停其中一个 agent
   };
 }
 const SHORT_MODEL_ALIAS_RE = /^(?:opus|sonnet|haiku|fable|default|inherit)(?:\[[^\]]+\])?$/i;
@@ -340,7 +345,7 @@ export function hasBody(m) {
   return m.segments.some((s) => (s.kind === 'text' && s.md.trim()) || (s.kind === 'tools' && s.tools.length) || s.kind === 'media' || s.kind === 'widget');
 }
 export function hasContent(m) {
-  return hasBody(m) || m.segments.some((s) => s.kind === 'notice');
+  return hasBody(m) || m.segments.some((s) => s.kind === 'notice' || s.kind === 'sys');
 }
 // 通知快照用：当前回复的最后一段可见文本。
 export function lastText(m) {

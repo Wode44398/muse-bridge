@@ -68,6 +68,8 @@
   const dark = $derived(ui.theme !== 'light');
   const selected = $derived(codex.view === 'threads' ? codex.sessionId : '');
   const anyHit = $derived(!q || groups.some((g) => g.hits.size > 0));
+  // 搜索只隐藏不匹配的行，标题必须跟着首个可见的历史分组。
+  const historyStart = $derived(groups.findIndex((g) => !g.known && (!q || g.hits.size)));
 
   function saveFolded() {
     try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch {}
@@ -505,17 +507,26 @@
         {@const name = g.name || t('其他')}
         {@const editing = renaming === g.key}
         {@const drags = canDragProj(g)}
+        {#if gi === historyStart}
+          <div class="sec-head past-title"><span class="lbl">{t('历史线程')}</span></div>
+        {/if}
         <!-- gi 是它在认得出来的项目里的序号（认得出来的都排在前面，见 groupSessions）：插入线画在这一块的上沿；放到最后 = 最后一块的下沿 -->
         <div class="proj" class:miss={!!q && g.hits.size === 0} class:lifted={drags && liftedProj === g.id}
           class:ins={drags && insShown === gi} class:ins-end={drags && gi === knownCount - 1 && insShown === knownCount}
           data-open={open ? 'true' : 'false'} data-proj={g.known && g.id ? g.id : undefined}>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="proj-row" class:space={!!g.space} class:menu-open={menuKey === g.key} class:editing role="button" tabindex="0" aria-expanded={open} aria-haspopup="menu"
-            title={g.path || undefined}
+            title={g.known ? g.path || undefined : t('历史线程') + ' · ' + name}
             onclick={() => rowClick(g)} onkeydown={(e) => rowKey(e, g.key)} oncontextmenu={(e) => projCtx(e, g)}
             draggable={mouseDnd && drags} ondragstart={(e) => onProjDragStart(e, g)} ondragend={onProjDragEnd}
             onpointerdown={(e) => onProjPointerDown(e, g)} onpointermove={onProjPointerMove} onpointerup={onProjPointerUp} onpointercancel={onProjPointerUp}>
-            <LottieIcon name="sidebar-projects" icon="folder" trigger=".proj-row" />
+            {#if g.known}
+              <LottieIcon name="sidebar-projects" icon="folder" trigger=".proj-row" />
+            {:else}
+              <svg class="past-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.55 3.8v4h4M2.8 7.4a7.3 7.3 0 1 1 .45 6M10 6v4l2.7 1.65"/>
+              </svg>
+            {/if}
             {#if editing}
               <!-- 就地改名：回车 / 失焦保存，Esc 放弃；留空 = 恢复成文件夹名 -->
               <input class="proj-edit" bind:this={renameEl} bind:value={renameText} maxlength="80" spellcheck="false" autocomplete="off"
@@ -531,6 +542,8 @@
               <span class="proj-acts">
                 <button class="ibtn sm" title={t('在 {name} 中新建线程', { name })} aria-label={t('在 {name} 中新建线程', { name })} onclick={(e) => newIn(e, g.id)}><Icon name="compose" /></button>
               </span>
+            {:else if !g.known}
+              <span class="past-count" aria-label={t('{n} 条线程', { n: g.hits.size })}>{g.hits.size}</span>
             {/if}
           </div>
           <div class="threads"><div>
@@ -562,6 +575,9 @@
   /* 项目行的菜单开着 / 正在改名：行保持悬停时的底色 */
   .proj-row.menu-open, .proj-row.editing { background: var(--fill2); color: var(--fg); }
   .proj-row { -webkit-touch-callout: none; }
+  .sec-head.past-title { margin-top: 14px; height: 34px; border-top: 1px solid var(--line2); }
+  .past-icon { width: 18px; height: 18px; flex: none; color: var(--fg3); }
+  .past-count { margin-right: 7px; font-size: 12px; color: var(--fg3); font-variant-numeric: tabular-nums; }
   .proj-edit {
     flex: 1; min-width: 0; height: 26px; margin: 0 4px 0 -6px; padding: 0 6px; border-radius: 7px;
     border: 0; outline: none; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--line2);

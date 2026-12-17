@@ -18,7 +18,7 @@ import { IS_CSNAP } from '../../../lib/csnap.js';
  *   groupOf(agent, sessionId)      这条会话所在的工作组（视图里的组对象），不在任何成块的组里回 null
  *   sharedWith(space, agent)       「和谁共用」：这个协作空间里参与的 agent 去掉本页这一家
  *   statsOf(space)                 这个协作空间此刻的计数 { run, need }（套着的协作空间不重复数）
- *   chipOf(agent, sessionId, space)   协作芯片显示什么：{ mode: 'group', gid, goal, segs, done, total } | { mode: 'space', run, need }
+ *   chipOf(agent, sessionId)        当前会话的工作组进度，未入组时为 null
  *   toggleGroup(组 id, 眼下展开着没有)   展开 / 收起一个组（记进本机，之后以用户的为准）
  *   awayRow(agent, sessionId)     侧栏普通行要不要带「属于别处的工作组」的标记：{ G, home, segs, done, total } | null（AwayTag 用）
  *   homeOfGroup(G)                工作组所在的协作空间 { key, path, name } | null

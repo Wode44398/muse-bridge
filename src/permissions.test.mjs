@@ -367,6 +367,38 @@ test('bridge 自有 pr / visualize 免审；开自动合并 / 开 Auto-fix 照�
   assert.equal(host.events.length, 0);
 });
 
+test('自动模式检查不了的动作（askWhenAutoModeCannotCheck）：有人在场弹卡并注明；宿主放行 / 无人值守照旧拒，自家工具也不免审', async () => {
+  const live = harness(admin, { mode: 'auto' });
+  const p1 = live.gate.canUseTool('Bash', { command: 'git push' }, optsFor({ autoModeUnchecked: true }));
+  await flush();
+  const card = live.events.at(-1);
+  assert.equal(card.type, 'perm_request');
+  assert.equal(card.autoUnchecked, true);
+  answer(card.qid, { decision: 'once' });
+  assert.equal((await p1).behavior, 'allow');
+  // 自家 MCP 平时免审，检查不了时也要人批
+  const p2 = live.gate.canUseTool('mcp__workspace__move', {}, optsFor({ autoModeUnchecked: true, mcpServer: { name: 'workspace', source: 'sdk' } }));
+  await flush();
+  assert.equal(live.events.at(-1).autoUnchecked, true);
+  answer(live.events.at(-1).qid, { decision: 'deny' }); await p2;
+  // 普通请求不带这个标记
+  const p3 = live.gate.canUseTool('Bash', { command: 'ls' }, optsFor());
+  await flush();
+  assert.equal(live.events.at(-1).autoUnchecked, undefined);
+  answer(live.events.at(-1).qid, { decision: 'once' }); await p3;
+
+  const host = harness(admin, { policy: 'host', mode: 'auto' });
+  const h = await host.gate.canUseTool('Bash', { command: 'git push' }, optsFor({ autoModeUnchecked: true }));
+  assert.equal(h.behavior, 'deny');
+  assert.match(h.message, /safety check/);
+  assert.equal(host.events.length, 0);
+
+  const away = harness(admin, { unattended: true, mode: 'auto' });
+  const a = await away.gate.canUseTool('Bash', { command: 'git push' }, optsFor({ autoModeUnchecked: true }));
+  assert.equal(a.behavior, 'deny');
+  assert.equal(away.events.length, 0, '无人值守不弹卡（不会挂 30 分钟）');
+});
+
 test('沙箱身份：始终允许的范围强制 session；没有「允许并切自动」', async () => {
   const { gate, events } = harness(user);
   const p = gate.canUseTool('Bash', { command: 'ls' }, optsFor({ suggestions: [{ type: 'addRules', behavior: 'allow', destination: 'projectSettings', rules: [{ toolName: 'Bash', ruleContent: 'ls' }] }] }));

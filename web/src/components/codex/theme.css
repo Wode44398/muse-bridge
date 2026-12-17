@@ -27,8 +27,8 @@
   --title-h: 0px;                           /* 桌面客户端标题栏 40 */
   --sheet-top: 8px;                         /* 网页里面板上沿露出一条窗框 */
   --sheet-r: 12px;
-  --side-open-w: 272px;
   --side-w: var(--side-open-w);
+  --top-overlap: 14px;
   --col: 760px;
   --top-h: 48px;
 
@@ -206,7 +206,7 @@
 :where(.cx-host) .sd-head.searching .sd-title { opacity: 0; transform: translateX(-8px); }
 :where(.cx-host) .sd-head.searching .sd-search { opacity: 1; pointer-events: auto; clip-path: inset(0 0 0 0 round 10px); }
 :where(.cx-host) .sd-head.searching > .ibtn { opacity: 0; pointer-events: none; }
-:where(.cx-host) .sd-new { flex: none; padding: 0 8px 4px; }
+:where(.cx-host) .sd-new { position: relative; z-index: 2; flex: none; padding: 0 8px 4px; --edge-color: var(--side); }
 :where(.cx-host) .nav-row { width: 100%; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 9px; border-radius: 10px; color: var(--fg); font-size: 13px; transition: background-color var(--d-2); }
 :where(.cx-host) .nav-row:hover { background: var(--fill3); }
 :where(.cx-host) .nav-row:active { background: var(--fill4); }
@@ -216,7 +216,7 @@
 :where(.cx-host) .nav-row kbd { opacity: 0; transform: translateX(4px); transition: opacity var(--d-2), transform var(--d-3) var(--ease-out); }
 :where(.cx-host) .nav-row:hover kbd { opacity: 1; transform: none; }
 
-:where(.cx-host) .side-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 8px 14px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+:where(.cx-host) .side-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: calc(2px + var(--top-overlap)) 8px 14px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 :where(.cx-host) .side-scroll:hover { scrollbar-color: var(--fill4) transparent; }
 :where(.cx-host) .sec-head { display: flex; align-items: center; height: 30px; padding: 8px 3px 0 9px; color: var(--fg3); font-size: 12px; font-weight: 500; }
 :where(.cx-host) .sec-head .lbl { flex: 1; }
@@ -285,9 +285,26 @@
   height: var(--top-h);
   display: flex; align-items: center; gap: 4px;
   padding: 0 10px 0 12px;
-  background: var(--bg);
+  --edge-color: var(--bg);
 }
-:where(.cx-host) .cx-top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--line2); opacity: var(--top-line, 0); transition: opacity var(--d-3); }
+/* 只把滚动边界伸进顶栏，首行与滚动距离不变。用窄渐变盖住切口，避免整列蒙版。 */
+:where(.cx-host) .side-scroll,
+:where(.cx-host) .cx[data-home="0"] .cx-scroll {
+  margin-top: calc(-1 * var(--top-overlap));
+  scroll-padding-top: calc(var(--top-overlap) + 12px);
+}
+:where(.cx-host) .cx[data-home="0"] .cx-scroll { padding-top: var(--top-overlap); }
+:where(.cx-host) .sd-new::after,
+:where(.cx-host) .cx-top::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  inset: calc(100% - var(--top-overlap)) 0 -12px;
+  background: linear-gradient(var(--edge-color), transparent);
+  background: linear-gradient(var(--edge-color) 10%, color-mix(in srgb, var(--edge-color) 90%, transparent) 38%,
+    color-mix(in srgb, var(--edge-color) 15%, transparent) 82%, transparent);
+}
+@container cx (width > 640px) {
+  :where(.cx-host) .sd-new::after { right: 1px; }
+}
 :where(.cx-host) .top-open { display: none; }
 :where(.cx-host) .cx[data-side="closed"]:not([data-layout="wco"]) .top-open { display: grid; }
 :where(.cx-host) .top-new { display: none; }
@@ -598,7 +615,7 @@
 :where(.cx-host) .comp-wrap { position: relative; container: comp / inline-size; }
 /* 输入栏窄（开着工作区、分屏、平板）：托盘里次要的字收起，只留图标；名字过长的淡出截断 */
 @container comp (max-width: 600px) {
-  :where(.cx-host) #tcEnv .t, :where(.cx-host) .tchip.perm:not([data-perm="full"]) .t { display: none; }
+  :where(.cx-host) #tcEnv .t { display: none; }
   :where(.cx-host) #tcProj .t { max-width: 9em; }
   :where(.cx-host) #tcBranch .t { max-width: 8em; }
 }
@@ -634,7 +651,7 @@
 :where(.cx-host) .tchip.ro { cursor: default; }
 :where(.cx-host) .tchip.ro:hover { background: none; color: var(--fg2); }
 :where(.cx-host) .tchip.ro:hover > svg { color: var(--fg3); }
-/* 权限：平时安静；完全访问才用警示色说出来 */
+/* 仅完全访问使用警示色 */
 :where(.cx-host) .tchip.perm[data-perm="full"], :where(.cx-host) .tchip.perm[data-perm="full"] > svg { color: var(--warn); }
 /* 用量环：平时只有一个小环；悬停露出百分比；超过 85% 一直露着并且呼吸 */
 :where(.cx-host) .ring-btn { padding: 0 7px; gap: 0; }
@@ -712,7 +729,8 @@
    空着 = 灰圈；有字 = 黑芯从中心胀满、箭头抬一下头；按下 = 收（蓄力），松手 = 箭头从圆顶穿出去；
    跑着 = 停止方块，跟对话里那颗小球同一个节奏轻轻呼吸；跑着又打了字 = 方块压扁成 Codex 的「_」，插话的箭头从它上面画出来 */
 :where(.cx-host) .send {
-  position: relative; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  --cx-send-size: 32px;
+  position: relative; width: var(--cx-send-size); height: var(--cx-send-size); border-radius: 50%; display: grid; place-items: center; flex: none;
   background: var(--btn-off); color: var(--btn-off-fg);
   overflow: hidden; isolation: isolate;
   transition: transform calc(var(--k) * 260ms) var(--ease-out), box-shadow var(--d-2), color var(--d-3);
@@ -1085,7 +1103,7 @@
   :where(.cx-host) .comp-dock { padding: 0 10px calc(10px + var(--safe-bottom, 0px)); }
   :where(.cx-host) .tray { margin: 0 12px -14px; padding: 0 4px 14px; height: 46px; gap: 4px; }
   :where(.cx-host) .tchip { padding: 0 7px; gap: 5px; }
-  :where(.cx-host) #tcEnv .t, :where(.cx-host) .tchip.perm:not([data-perm="full"]) .t { display: none; }
+  :where(.cx-host) #tcEnv .t { display: none; }
   :where(.cx-host) #tcProj .t { max-width: 7.5em; }
   :where(.cx-host) #tcBranch .t { max-width: 6.5em; }
   :where(.cx-host) .ring-btn:not(.hot):not(.busy) .pct { max-width: 0; opacity: 0; margin-left: 0; }
@@ -1129,6 +1147,64 @@
   :where(.cx-host) .pg-bar { display: flex; align-items: center; position: sticky; top: 0; z-index: 3; height: calc(var(--top-h) + var(--safe-top, 0px)); padding: var(--safe-top, 0px) 6px 0; box-sizing: border-box;
     background: linear-gradient(to bottom, var(--bg) calc(var(--safe-top, 0px) + 26px), transparent); pointer-events: none; }
   :where(.cx-host) .pg-bar > .ibtn { pointer-events: auto; }
+}
+
+/* 折叠屏展开后保留并排布局，字号与点击区域仍按触屏计算。整页缩放会错开弹层锚点和拖动坐标。 */
+@media (pointer: coarse), (max-width: 640px) {
+  :where(.cx-host) .cx { --top-h: 56px; font-size: 15px; }
+  :where(.cx-host) .cx-top { container: cx-top / inline-size; }
+  @container cx-top (max-width: 500px) {
+    :where(.cx-host) .top-sub:not(.top-err) { display: none; }
+    :where(.cx-host) .top-title { max-width: none; }
+  }
+  :where(.cx-host) :is(.cx-top, .sd-head, .pg-bar) .ibtn { flex: none; width: 42px; height: 42px; }
+  :where(.cx-host) :is(.cx-top, .sd-head, .pg-bar) .ibtn svg { width: 22px; height: 22px; }
+  :where(.cx-host) .top-title { height: 42px; }
+  :where(.cx-host) :is(.top-title b, .sd-title) { font-size: 17px; }
+  :where(.cx-host) :is(.nav-row, .th-row, .proj-row) { height: 44px; font-size: 16px; }
+  :where(.cx-host) :is(.nav-row, .proj-row) .lot { width: 21px; height: 21px; }
+  :where(.cx-host) .sec-head { height: 38px; font-size: 14px; }
+  :where(.cx-host) .th-time { font-size: 13px; }
+  :where(.cx-host) :is(.rl-btn, .rl-sel) { width: 42px; height: 42px; }
+  :where(.cx-host) .rl-sel { left: calc(50% - 21px); }
+  :where(.cx-host) :is(.rl-btn > svg, .rl-btn .lot) { width: 23px; height: 23px; }
+
+  :where(.cx-host) :is(.md, .msg-user, .msg-steer, .comp-input) { font-size: 17px; }
+  :where(.cx-host) .cx .md :is(h1, h2, h3, h4) { font-size: 1.06em; }
+  :where(.cx-host) .cx .md h1 { font-size: 1.32em; }
+  :where(.cx-host) .cx .md h2 { font-size: 1.18em; }
+  :where(.cx-host) .cx .md pre { font-size: 14px; }
+  :where(.cx-host) .cx .md table { font-size: 15px; }
+  :where(.cx-host) .cx .cx-scroll .note-p { font-size: 16px; }
+  :where(.cx-host) .cx :is(.log-head, .front .f-row, .row-line, button.activity) { min-height: 36px; font-size: 15px; }
+  :where(.cx-host) .row-txt .o.mono { font-size: 14px; }
+  :where(.cx-host) :is(.row-ico, .row-ico svg) { width: 18px; height: 18px; }
+
+  :where(.cx-host) .tray { height: 54px; }
+  :where(.cx-host) .tchip { height: 36px; font-size: 14px; }
+  :where(.cx-host) :is(.tchip > svg, .ring, .ring svg) { width: 19px; height: 19px; }
+  :where(.cx-host) .cbtn { height: 40px; min-width: 40px; border-radius: 20px; font-size: 15px; }
+  :where(.cx-host) .cbtn.round { width: 40px; flex: none; }
+  :where(.cx-host) .cbtn.round svg { width: 23px; height: 23px; }
+  :where(.cx-host) .send { --cx-send-size: 40px; }
+  :where(.cx-host) .send svg { width: 22px; height: 22px; }
+  :where(.cx-host) :is(.mi, .pk-row, .pk-more, .aopt) { min-height: 44px; font-size: 15px; }
+  :where(.cx-host) :is(.ask-ttl b, .pk-top b) { font-size: 16px; }
+  :where(.cx-host) .ask-why { font-size: 15px; }
+  :where(.cx-host) :is(.pop-cap, .pk-grp, .pk-top .sub, .mi .desc) { font-size: 13.5px; }
+
+  /* 计划模式与长强度名并排时，先让出装饰图标与空白，保留强度和操作键。 */
+  @container comp (max-width: 360px) {
+    :where(.cx-host) .planind > svg:first-child { display: none; }
+    :where(.cx-host) .comp-bar .mbtn { padding-inline: 4px; gap: 3px; }
+    :where(.cx-host) .cx .comp-bar .mbtn .nm-mq { min-width: 0; --cmq-f: 10px; }
+    :where(.cx-host) .comp-bar .planind { padding-inline: 7px; gap: 2px; }
+    :where(.cx-host) .comp-bar .mbtn .eff { margin-left: 0; }
+    :where(.cx-host) .tray { margin-inline: 7px; gap: 2px; }
+    :where(.cx-host) .tchip { padding-inline: 5px; gap: 3px; }
+    :where(.cx-host) #tcBranch { flex: 0 1 auto; max-width: 50%; }
+    :where(.cx-host) #tcProj { min-width: 34px; }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

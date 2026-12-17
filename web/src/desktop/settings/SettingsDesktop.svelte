@@ -341,6 +341,7 @@
     { sec: 'ag-codex', id: 'cx-pet', label: t('Codex 吉祥物'), keys: t('Codex 外观 吉祥物 宠物 角色 精灵 pet mascot appearance') },
     { sec: 'ag-codex', id: 'cx-sound', label: t('Codex 完成提示音'), keys: t('Codex 外观 提示音 声音 通知 试听 sound chime notification') },
     { sec: 'ag-codex', id: 'cx-haptics', label: t('Codex 输出时触感反馈'), keys: t('Codex 外观 震动 触感 触感反馈 流式输出 手机 haptics vibration') },
+    { sec: 'ag-codex', id: 'cx-brief', label: t('Codex 简略信息流'), keys: t('工具调用 分组 折叠 工作记录') },
     { sec: 'ag-codex', id: 'cx-archived', label: t('Codex 已归档的对话'), keys: t('Codex 归档 恢复 删除 archived chats') },
     // Media Studio（正文是懒加载的 studio 扩展；id 对应它里面的行，搜索跳过去闪一下）。Gemini 设置分区删了，搜 Gemini / Vertex 落到这里
     { sec: 'studio', id: 'st-import', label: t('从 Vertex 导入'), keys: t('Gemini Vertex Google 云凭据 服务账号 API Key OpenRouter 本机图像模型 导入 import') },

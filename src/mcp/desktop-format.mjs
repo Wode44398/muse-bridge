@@ -57,6 +57,7 @@ function expectLine(c) {
   if (!c.ok) {
     if (c.key === 'value' && c.unreadable) got = '（读不到焦点控件的内容）';
     else if (c.key === 'gone' && c.got) got = `（还在：${winName(c)}）`;
+    else if (c.key === 'window' && c.stale && c.launch) got = `（仅匹配旧窗口或覆盖层${winName(c)}，未确认新窗口或实例激活）`;
     else if (c.key === 'window' && c.stale) got = `（只找到动作前就开着的别的程序窗口${winName(c)}，不算数；目标程序没有出现这样的窗口）`;
     else if (c.key === 'changed') got = c.got ? '（实际有变化）' : '（实际没有变化）';
     else if (c.got) got = `（实际：「${c.got}」）`;
@@ -102,7 +103,7 @@ export const verifyFailed = (r) => Boolean(r?.verify?.expect && r.verify.expect.
 export function formatWindows(items) {
   if (!items?.length) return '没有发现可见顶层窗口。';
   return items.map((w, i) =>
-    `${i + 1}. [hwnd ${w.hwnd}] ${w.title || '(无标题)'} — ${w.process || 'unknown'} pid=${w.pid}` +
+    `${i + 1}. [hwnd ${w.hwnd}] ${w.title || '(无标题)'} — ${w.process || 'unknown'} pid=${w.pid}${w.passive ? ' [不可激活或不可见]' : ''}` +
     (w.state === 'minimized' ? '  [最小化]' : `  rect=(${w.x},${w.y}) ${w.w}×${w.h}${w.state === 'maximized' ? ' [最大化]' : ''}`) + (w.className ? `  class=${w.className}` : ''),
   ).join('\n');
 }
@@ -121,13 +122,63 @@ function uiaLine(n) {
   if (n.offscreen) st.push('屏幕外');
   // AutomationId 是纯数字的（WinForms 把窗口句柄填在这里）没有信息量：有名字时不列
   const id = n.automationId && (!n.name || !/^\d+$/.test(n.automationId)) ? `id=${n.automationId}` : '';
-  const value = n.value != null && n.value !== '' && n.value !== n.name ? `值="${cut(n.value, 80)}"` : '';
-  return [`[ref${n.ref}]`, n.controlType || 'Control', n.name ? `"${cut(n.name, 80)}"` : '', st.length ? `(${st.join('，')})` : '', value, id].filter(Boolean).join(' ');
+  const value = !n.password && n.value != null && n.value !== '' && n.value !== n.name ? `值="${cut(n.value, 80)}"` : '';
+  return [n.ref ? `[ref${n.ref}]` : '', n.controlType || 'Control', n.name ? `"${cut(n.name, 80)}"` : '', st.length ? `(${st.join('，')})` : '', value, id].filter(Boolean).join(' ');
+}
+
+const interactive = (n) => n.enabled !== false && (n.invokable || n.scroll || n.settable || n.toggle || n.selected != null ||
+  (n.expand && n.expand !== 'LeafNode') || /^(Button|Hyperlink|Edit|ComboBox|Slider|MenuItem|RadioButton|ListItem|TreeItem|TabItem|CheckBox|DataItem|SplitButton|Spinner)$/.test(n.controlType));
+function selectNodes(nodes, options) {
+  const q = options.query?.trim().toLowerCase();
+  const type = options.control_type?.toLowerCase();
+  return nodes.filter(n => (!options.actionable || interactive(n)) && (!type || n.controlType?.toLowerCase() === type) &&
+    (!q || [n.name, n.automationId, !n.password && n.value].some(s => typeof s === 'string' && s.toLowerCase().includes(q))));
+}
+
+// agy 会把整块长结果转存文件。正文按字节分页，优先给弹层和展开项，保留列表项的父级名称。
+function compactTree(groups, result, options) {
+  const lines = [`窗口 [hwnd ${result.window?.hwnd || '?'}] ${cut(result.window?.title, 60)}`];
+  const rows = [];
+  for (const group of groups) {
+    if (group.popup) lines.push(`弹出层 [hwnd ${group.hwnd}] ${cut(group.title || group.className, 48)}${group.truncated ? '（未列全）' : ''}`);
+    const lookup = new Map(group.nodes.map(n => [n.ref, n]));
+    const priority = n => n.focused || n.expand === 'Expanded' ? 0 : n.offscreen ? 3 : interactive(n) ? 1 : 2;
+    for (const n of selectNodes(group.nodes, options).sort((a, b) => priority(a) - priority(b))) {
+      if (!options.query && !options.control_type && !n.name && !n.value && !n.focused && !interactive(n)) continue;
+      const parent = lookup.get(n.parent);
+      const label = parent?.name && parent.name !== n.name && !['Window', 'Pane'].includes(parent.controlType) ? cut(parent.name, 32) + ' › ' : '';
+      rows.push((group.popup ? `[hwnd ${group.hwnd}] ` : '') + label + uiaLine({ ...n, automationId: n.name ? '' : cut(n.automationId, 40) }));
+    }
+  }
+  const start = options.offset || 0;
+  let i = start, remaining = 5000;
+  for (; i < rows.length; i++) {
+    remaining -= Buffer.byteLength(rows[i]) + 1;
+    if (remaining < 0) break;
+    lines.push(rows[i]);
+  }
+  if (i === start) lines.push('当前范围无匹配项');
+  if (i < rows.length) lines.push(`还有 ${rows.length-i} 项，保持筛选条件并传 offset:${i} 续查`);
+  if (result.truncated || result.depthCut) lines.push('原树未列全，可增大 max/depth 或用 root_ref 重读局部');
+  lines.push('query 搜名称/值/id，control_type 按类型，actionable:true 仅交互项，compact:false 完整树。ref ' + (result.depth != null ? '保留最近三次查询' : '仅本次有效'));
+  return lines.join('\n');
+}
+
+export function formatUia(result, options = {}) {
+  if (options.root_ref && options.root_ref !== result.root_ref) throw new Error('当前客户端不支持 root_ref 局部读取，请更新客户端。');
+  const groups = [...(result.popups || []).map(p => ({ ...p, popup: true })), { ...result, nodes: result.nodes || [] }];
+  if (options.compact) return compactTree(groups, result, options);
+  return groups.map(g => {
+    const nodes = selectNodes(g.nodes, options);
+    if (!g.popup) return fullTree({ ...g, nodes });
+    return `弹出层 [hwnd ${g.hwnd}] ${cut(g.title || g.className, 64)}${g.truncated ? '（未列全）' : ''}\n` +
+      (nodes.map(n => '  '.repeat(Math.min(12, n.level || 0)) + uiaLine(n)).join('\n') || '无匹配项，可按此窗口截图');
+  }).join('\n');
 }
 
 // 执行层是逐层取的（条数有上限时每一层都顾到）；这里按 parent 排回一棵树——子项紧跟在父项下面、缩进表示层级。
 // 老客户端的结果同样带 parent，一并排对。
-export function formatUia(result) {
+function fullTree(result) {
   const nodes = result.nodes || [];
   const ids = new Set(nodes.map((n) => n.ref));
   const kids = new Map();
@@ -239,7 +290,10 @@ export function actLine(r) {
   if (a === 'zoom') return `放大 region=[${(r.region || []).join(', ')}]`;
   if (a === 'focus_window') return `已切到前台：${r.window?.title || r.window?.hwnd || ''}`;
   if (a === 'uia_action') return `已对 ref${r.ref} 执行 ${r.uiaAction || ''}`;
-  return JSON.stringify(r);
+  if (a === 'set_window') return '已调整窗口 ' + (r.window ? formatWindows([r.window]) : '');
+  if (a === 'close_window') return '已发送关闭窗口请求';
+  const { screenshot, ...details } = r;
+  return JSON.stringify(details);
 }
 // 动作行 + 结果确认（单步结果与 batch 每一步共用）
 export function actWithVerify(r) {
@@ -249,7 +303,15 @@ export function actWithVerify(r) {
   if (v && r.verify && !r.verify.changed && r.delivery === 'background' && r.how === 'message' && POINTER_LABEL[r.action]) {
     v += '\n后台投的鼠标消息有些控件不认。换法：先 uia_tree 拿到 ref 再点（会走控件自己的默认动作），或用 uia_action，或这一步改成 delivery:"foreground"。';
   }
-  return [head, v, ...cautions(r)].filter(Boolean).join('\n');
+  const extra = [];
+  if (r.shotError) extra.push('动作后截图失败：' + r.shotError);
+  if (r.current === null) extra.push('无法回读当前控件，请重新读树');
+  if (r.current?.length || r.watched) {
+    const state = (r.current || []).map(n => n.popup ? `弹出层 [hwnd ${n.popup}]` : uiaLine(n));
+    if (r.watched) state.unshift('目标：' + uiaLine(r.watched));
+    extra.push('当前界面（可用 uia_tree 获取 ref）\n' + state.slice(0, 16).map(s => cut(s, 90)).join('\n') + (state.length > 16 ? '\n…' : ''));
+  }
+  return [head, v, ...cautions(r), ...extra].filter(Boolean).join('\n');
 }
 
 // 桌面工具的完整 MCP content（文字 + 图片）。action = 调用的动作名，r = 执行层结果

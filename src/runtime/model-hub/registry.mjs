@@ -54,6 +54,7 @@ import { setChatgptRoot } from './chatgpt/store.mjs';
 import { startKeepAlive } from './chatgpt/tokens.mjs';
 import { handlePluginUpstream } from './plugin-upstream.mjs';
 import { serviceCatalog, forgetAccounts, accountsOf } from './chatgpt/accounts.mjs';
+import { planAudio, planCaps, planThinking, syncPlanModels } from './chatgpt/capabilities.mjs';
 
 export const HUB_PLUGIN = 'model-hub';
 export const HUB_NAME = '模型中心';
@@ -375,7 +376,7 @@ function caps(o) {
  * 已添加模型的清单 → [{ id, label?, kind, agents, contextWindow?, maxOutput?, vision? }]。没有去向的不算添加（不存）。
  * dflt = 没带 agents 的模型用的去向（老接口的服务级 agents）；只有模型自己明确带了 agents 且 strict 时去向不对才报错。
  */
-function normalizeModels(v, protocol, { strict = false, dflt = DEFAULT_TEXT_AGENTS } = {}) {
+function normalizeModels(v, protocol, { strict = false, dflt = DEFAULT_TEXT_AGENTS, plan = false } = {}) {
   const seen = new Set(), out = [];
   let nText = 0, nMedia = 0;
   for (const m of Array.isArray(v) ? v : []) {
@@ -387,7 +388,7 @@ function normalizeModels(v, protocol, { strict = false, dflt = DEFAULT_TEXT_AGEN
     if (kind === 'other') { if (strict) throw bad(`「${short(id)}」属于向量或识别类模型，无法添加`); continue; }
     if (!MODALITIES.includes(kind)) { if (strict) throw bad(`无法识别「${short(id)}」的类型`); continue; }
     const media = kind !== 'text';
-    const c = media ? {} : caps(o);
+    const c = media ? {} : { ...caps(o), ...(plan ? planCaps(o) : {}) };
     const explicit = Array.isArray(o.agents);
     // 上下文窗口不够 Claude 用的：明确给了 claude 且 strict 报 400，否则（读盘、v1 升级、老接口的默认去向）静默去掉 claude
     // 高级调用配置（只有文本模型有）：读盘时坏值静默丢掉
@@ -448,7 +449,7 @@ function normalizeService(input, prev, { lenient = false, strictModels = true, i
   // 订阅通道的地址是定死的（官方只认这一个）；账号的凭据不在线路上，另存在 chatgpt/
   const baseUrl = plan ? PLAN_BASE : normalizeUrl(s.baseUrl ?? prev?.baseUrl, '接口地址');
   const dflt = Array.isArray(s.agents) ? TEXT_AGENTS.filter((a) => s.agents.includes(a)) : [...DEFAULT_TEXT_AGENTS];
-  const models = prev ? prev.models : normalizeModels(s.models, protoOf({ kind }), { strict: !lenient && strictModels, dflt });
+  const models = prev ? prev.models : normalizeModels(s.models, protoOf({ kind }), { strict: !lenient && strictModels, dflt, plan });
   const prevLines = new Map((prev?.lines || []).map((l) => [l.id, l]));
   const lines = [], pendingKeys = [];
   for (const l of Array.isArray(s.lines) ? s.lines : prev?.lines || []) {
@@ -508,6 +509,8 @@ function autoSpec(m, protocol, route = '') {
   const thinks = g.thinking && g.thinking !== 'none' && g.efforts?.length;
   return {
     contextWindow: m.contextWindow || known?.contextWindow || g.contextWindow,
+    ...(m.maxContextWindow ? { maxContextWindow: m.maxContextWindow } : {}),
+    ...(m.inputModalities ? { inputModalities: m.inputModalities } : {}),
     maxOutput: saneMaxOutput(m, g) || known?.maxOutput || g.maxOutput,
     vision: typeof m.vision === 'boolean' ? m.vision : known?.vision ?? g.vision,
     thinking: thinks ? g.thinking : 'none',
@@ -515,6 +518,7 @@ function autoSpec(m, protocol, route = '') {
     effortField: thinks ? g.effortField || '' : '',
     effortDefault: thinks ? g.effortDefault || '' : '',
     alwaysThinks: !!g.alwaysThinks,
+    ...planThinking(m),
   };
 }
 function modelSpec(m, protocol, route = '') {
@@ -527,12 +531,18 @@ function modelSpec(m, protocol, route = '') {
     : o.think ? { thinking: 'none', efforts: [] } : {};
   if (typeof o.alwaysThinks === 'boolean') think.alwaysThinks = o.alwaysThinks;
   const contextWindow = o.contextWindow || a.contextWindow;
+  const vision = typeof o.vision === 'boolean' ? o.vision : a.vision;
+  const audio = planAudio(m);
   return {
     id: m.id, label: m.label || known?.label || m.id,
     contextWindow,
+    ...(a.maxContextWindow ? { maxContextWindow: a.maxContextWindow } : {}),
+    ...(m.reasoningLevels ? { reasoningLevels: m.reasoningLevels } : {}),
+    ...(a.inputModalities ? { inputModalities: ['text', ...(vision ? ['image'] : []), ...(audio ? ['audio'] : [])], audio } : {}),
+    ...(m.fastTier ? { speeds: ['fast'] } : {}),
     // 用户改小了窗口：自动的输出上限跟着夹到窗口以内（没改窗口时照旧，不动已经发布出去的规格）
     maxOutput: o.maxOutput || (o.contextWindow ? Math.min(a.maxOutput, contextWindow) : a.maxOutput),
-    vision: typeof o.vision === 'boolean' ? o.vision : a.vision,
+    vision,
     ...think,
     // 只传用户填的；自动值由两边各自按自己的请求算（官方 Anthropic 主会话要 1 小时，见 model-knowledge/cache-ttl.mjs）
     ...(m.cacheTtl !== undefined ? { cacheTtl: m.cacheTtl } : {}),
@@ -725,6 +735,7 @@ function applyAssign(s, changes, catOf, catMedia) {
     const ctx = kind === 'text' ? (old ? ctxOf(old) : caps(cat).contextWindow) : undefined;
     const agents = cleanAgents(id, kind, c.agents.map(String), s.kind, { strict: true, mediaKinds, ctx });
     const base = old ? { ...old } : { id, ...(cat.label && cat.label !== id ? { label: cat.label } : {}), ...(kind === 'text' ? caps(cat) : {}),
+      ...(s.kind === CHATGPT ? planCaps(cat) : {}),
       ...(kind === 'text' && cat.probe ? { probe: cat.probe } : {}) };
     if (kind !== 'text') { delete base.contextWindow; delete base.maxOutput; delete base.vision; delete base.over; delete base.params; delete base.cacheTtl; delete base.probe; }
     cur.set(id, { ...base, kind, agents });
@@ -948,6 +959,12 @@ export async function initModelHub() {
   setAutoResponsesUrl((plugin, sid) => (plugin === HUB_PLUGIN ? '' : gatewayUrl(pluginGatewayId(plugin, sid), 'responses')));
   publish();
   startProSupportTimer();
+  // 老目录只有默认窗口。用现有登录刷新一次，失败保留旧配置，不阻塞服务启动。
+  for (const s of load().services) {
+    if (s.kind === CHATGPT && s.enabled && !readCatalog(s.id).models.some((m) => m.inputModalities || m.maxContextWindow || m.reasoningLevels)) {
+      detectChatgpt(s).catch((e) => console.warn('[model-hub] 订阅目录更新失败', s.id, e.code || e.status));
+    }
+  }
 }
 
 // —— 官方 OpenAI 的 Pro 推理模式：自动探测（2026-12-15）——
@@ -1049,6 +1066,8 @@ function textExtras(s, m, route) {
     cacheAuto: autoCache(s, m.id),
     auto: autoSpec(m, protoOf(s), route),
     eff: {
+      ...(eff.maxContextWindow ? { maxContextWindow: eff.maxContextWindow } : {}),
+      ...(eff.inputModalities ? { inputModalities: eff.inputModalities } : {}),
       contextWindow: eff.contextWindow, maxOutput: eff.maxOutput, vision: eff.vision, alwaysThinks: !!eff.alwaysThinks,
       thinking: eff.thinking || 'none', efforts: eff.efforts || [], effortField: eff.effortField || '', effortDefault: eff.effortDefault || '',
     },
@@ -1529,7 +1548,14 @@ export function hubServiceKind(id) { return load().services.find((x) => x.id ===
 /** 服务记录的副本（测试连接时把请求直接交给订阅的上游处理器）。 */
 export function hubServiceRecord(id) { const s = load().services.find((x) => x.id === id); return s ? { ...s, lines: s.lines.map((l) => ({ ...l })) } : null; }
 /** 账号重新登录完：清掉这条线路的冷却、重新发布（状态视图跟着变）→ ServiceView。 */
-export function touchHubLine(id, lineId) { clearCooldown(id, lineId); changed(); return getHubService(id); }
+export function touchHubLine(id, lineId, models) {
+  clearCooldown(id, lineId);
+  const s = findService(id);
+  // 多账号共用一个目录，备用线路重新登录不能替换主线路的默认档位。
+  if (models?.length && s.lines.find((l) => l.enabled)?.id === lineId) applyPlanCatalog(s, models);
+  else changed();
+  return getHubService(id);
+}
 
 export async function detectHub(b) {
   const body = b && typeof b === 'object' ? b : {};
@@ -1566,9 +1592,14 @@ async function detectChatgpt(s) {
   const models = await serviceCatalog(s);
   const cur = load().services.find((x) => x.id === s.id);
   if (!cur) throw Object.assign(new Error('此服务在识别期间已被删除'), { status: 404 });
+  return applyPlanCatalog(cur, models);
+}
+
+function applyPlanCatalog(cur, models) {
   const cat = mergeCatalog(cur.id, models, {});
+  syncPlanModels(cur, cat.models);
   cur.detectedAt = Date.now();
-  save(); notify();
+  save(); changed();
   return { conn: null, models: cat.models, media: null, warnings: [], native: '' };
 }
 

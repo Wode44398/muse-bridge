@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { writeSseHeaders } from '../../runtime/sse.mjs';
 import { genWrite } from '../../runtime/gen.mjs';
-import { noteNativeWindow, customCompactWindow, compactWindowFor } from '../../runtime/ctx-usage.mjs';
+import { noteNativeWindow, customCompactPlan, compactPlan } from '../../runtime/ctx-usage.mjs';
 // Claude 设置（设置页 › Claude）→ 每轮启动参数：输出风格 / 回复语言 / 署名 / 动态工作流 / 安全栅门 / 输入建议 / 压缩点
 import { turnSettings, dispatchScopes, dispatchNudge } from '../../runtime/claude-turn-settings.mjs';
 import { policyFor, notePolicyOwner } from '../../runtime/dispatch-policy.mjs';   // 子 agent 调用策略（设置 › Claude › 对话）
@@ -37,6 +37,7 @@ import { claudeExtensionsFor } from '../../extensions.mjs';
 import { memberClaudePlugins } from '../../member-skills.mjs';
 import { routeBeforeQuery } from '../../runtime/account-router.mjs';
 import { ensureClaudeUpstream, isUpstreamEnv, lastServedAccount } from '../../runtime/claude-upstream.mjs';
+import { withSessionLogin } from '../../runtime/claude-side-login.mjs';
 import { deviceLinkFor, setDeviceLink, phoneToolsFor } from '../../runtime/chat-prefs.mjs';
 // 自定义 API（设置 › Claude › 模型服务）：custom:<服务>:<模型> 的会话经本机代理转到第三方端点
 import { isCustomModelId, customOwner, resolveCustomModel, customTopTier, subagentModelCatalog, customSupportsFast, customSpeeds, providersRev } from '../../runtime/claude-providers.mjs';
@@ -271,7 +272,8 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const pIn = isSpare || snap ? null : await pluginInput({ kind: 'chat', ctx, snap: null, sessionId: sessionId || null, source, ...(viaAgent ? { via: viaAgent } : {}), ...(clean ? { mode: clean.shape, pluginScope: clean.owner } : {}) }, { message, attachments });
   const { prompt, imageBlocks } = composeTurnPrompt(pIn ? pIn.message : message, pIn ? pIn.attachments : attachments);
   // 恒流式输入 + gate 挂流（见 makeTurnInput 注释）：release 在读循环收轮/finally 时调。
-  const turnInput = makeTurnInput(prompt, imageBlocks, isSpare);
+  // 真人发起的这一轮（不是服务端替别的会话 / 定时任务 / 自动续跑开的）第一条标 origin human，见 turn-input.mjs 的 whoFields
+  const turnInput = makeTurnInput(prompt, imageBlocks, isSpare, !family && !limitResume ? 'human' : null);
 
   // 1M 默认开启（2026-07-12）：支持 [1m] 的模型一律直跑 1M 兄弟档——200k 以下按标准价
   // 计费，超了正好要大窗口，没有理由再走「近顶才升档」的旧 latch。picker 只见裸 id。
@@ -406,7 +408,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const customSpeed = !custom ? 'standard' : customFast ? 'fast' : effectiveSpeed(speed, customSpeeds(custom.provider, custom.model));
   const engineEnv = custom
     ? await providerEngineEnv(claudeEngineEnv(ctx) || { ...process.env }, { provider: custom.provider, model: custom.model, effort: customEffort, fast: customFast, speed: customSpeed, owner: cpOwner })
-    : claudeEngineEnv(ctx, { route: subRoute });
+    : await withSessionLogin(claudeEngineEnv(ctx, { route: subRoute }), { ctx: snap ? null : ctx, sid: sessionId || '', model });
   markTurn(req, 'env');
   // 额度事件记回本轮启动时的那个号（号池下各号额度分槽，轮中切号不串）。
   const engineAcct = activeAccountId();
@@ -414,7 +416,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   //（sid = 本轮会话 id，新会话 init 之后才有；智能分派下各会话各用各的号）。
   const seamless = isUpstreamEnv(engineEnv);
   const servedAcct = (sid) => (seamless && lastServedAccount(sid)) || engineAcct;
-  // SDK usage 接口不走代理（CLI 拿 env 里那个固定号直连 OAuth 接口），读数归那个号。
+  // SDK usage 接口不走代理（CLI 拿 env 里自己那份凭据直连 OAuth 接口），读数归那份凭据的号。
   const usageAcct = (seamless && accountIdForToken(engineEnv.CLAUDE_CODE_OAUTH_TOKEN)) || engineAcct;
   // effort 原样传；Ultracode 不是 effort 取值，合成 settings {ultracode:true, enableWorkflows:true}
   //（Pro 计划 enableWorkflows 默认关，必须显式开）——两者独立，任意档位都能开 Ultracode（SDK 0.3.311 实测）。
@@ -429,10 +431,11 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 发 request_user_dialog 停在原地等宿主回话（没声明 kind 则 fail-closed = 经典拒答直接收尾）。
   // 快照访客没有回滚 UI，维持 CLI 默认的自动切换。设置「消息被拦时自动换模型」开着时也走自动切换（ts.pauseOnFlag=false）。
   const pauseOnFlag = ts.pauseOnFlag;
-  // 自动压缩点（用量弹层滑块）→ 官方设置项 autoCompactWindow；默认位置不覆盖。改了下一条消息
-  // warmSig 不同 → 冷起生效（窗口只在 spawn 时定）。
-  // 自定义模型：把它真实的上下文窗口告诉 CLI（它不认识这个型号、默认按 200k 算），设了压缩点就按比例。
-  const compactWindow = snap ? undefined : custom ? customCompactWindow(ts.compactFrac, custom.model.contextWindow) : compactWindowFor(ts.compactFrac, effModel);
+  // 自动压缩点（用量弹层滑块）→ 官方设置项 autoCompactWindow；没拖过也注整窗（CLI 新版的「自动」会砍到约 400K，见
+  // ctx-usage.mjs compactPlan）。改了下一条消息 warmSig 不同 → 冷起生效（窗口只在 spawn 时定）。
+  // 自定义模型：按它真实的上下文窗口算（CLI 不认识这个型号），设了压缩点就按比例。快照访客没有滑块，照样注整窗。
+  const compact = custom ? customCompactPlan(snap ? undefined : ts.compactFrac, custom.model.contextWindow) : compactPlan(snap ? undefined : ts.compactFrac, effModel);
+  const compactWindow = compact.window;
   const sdkSettings = {
     // 自动模式安全检查看的 bridge 环境说明（agents/claude/auto-mode-rules.mjs）；排最前，插件与设置页的同名键照样说了算
     ...autoModeRules({ ctx, snap, custom, browserOn, deviceOn, phoneControlOn, termOn }),
@@ -490,7 +493,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     message, sessionId, model, effort, fast, speed, customSpeed, chatPrefs, attachments, source, origin, autoRetry, limitReplay, limitResume, restartResume, globalMax, ctx,
     family, snap, isSpare, pOpts, cpOwner, custom, ownKey, customEffort, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, searchMcpOn, vizOn, turnClient, ownSid,
     permPolicy, turnPerm, allowSkip, wantSuggest, memberCaps, modelFor, billTo, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn,
-    turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, pIn, turnInput, effModel, plug, projPolicy, appendText, appendDigest, routed, customFast, engineEnv, seamless,
+    turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, pIn, turnInput, effModel, compactAuto: compact.auto, plug, projPolicy, appendText, appendDigest, routed, customFast, engineEnv, seamless,
     servedAcct, usageAcct, engineAcct, effortOpts, pauseOnFlag, sdkSettings, coordTools, warmDigest, warmSig, sigDiff, lateGen, clean,
     // 协作空间里（协作说明非空）：options.mjs 据此挂严格模式钩子；sessionHints 给 start_session 的 agent 参数说明（空间外 null）
     collabOn: !!collabPart, sessionHints,

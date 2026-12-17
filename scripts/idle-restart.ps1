@@ -114,7 +114,16 @@ function Tail($s) { $t = (("$s" -split "`r?`n") | Where-Object { $_.Trim() } | S
 function NpmInstall($spec) {
   Remove-Item (Join-Path $Root 'node_modules\.package-lock.json') -Force -ErrorAction SilentlyContinue
   $out = & cmd.exe /d /c ("npm install {0} --prefer-offline --no-audit --no-fund 2>&1" -f $spec) | Out-String
-  return @{ code = $LASTEXITCODE; out = $out }
+  $code = $LASTEXITCODE
+  # npm 11 drops the platform package when it moves the SDK to another version: the old
+  # claude-agent-sdk-win32-x64 is removed, the new one is not added and its lock entries are gone
+  # (2026-12-15, 0.3.321 -> 0.3.348). A second plain install puts the package and the lock entries back.
+  if ($code -eq 0 -and -not (Test-Path (Join-Path $Root 'node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe'))) {
+    L 'platform binary missing after npm install, running npm install again'
+    $out += & cmd.exe /d /c "npm install --prefer-offline --no-audit --no-fund 2>&1" | Out-String
+    $code = $LASTEXITCODE
+  }
+  return @{ code = $code; out = $out }
 }
 function InstallSdk($serverPid) {
   $from = SdkNow

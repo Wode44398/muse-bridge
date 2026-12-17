@@ -395,6 +395,10 @@ function formatUia(result: Record<string, any>): string {
     if (n.more) lines.push(`${pad}  … (${n.more} more children not listed)`);
   };
   for (const n of roots) walk(n, 0);
+  for (const p of result.popups || []) {
+    lines.push(`Popup [hwnd ${p.hwnd}] ${p.title || p.className || ""}${p.truncated ? " (partial)" : ""}`);
+    for (const n of p.nodes || []) lines.push("  ".repeat(Math.min(n.level || 0, 12)) + uiaLine(n));
+  }
   const w = result.window;
   const head = w ? `Window: [hwnd ${w.hwnd}] ${w.title || "(untitled)"} — ${w.process || "unknown"}` : "Window: unknown";
   // Only new executors send depth: their refs are never reused within a session (the last three reads are kept); old clients renumber from 1 on every read
@@ -459,7 +463,8 @@ function actLine(r: Record<string, any>): string {
   if (a === "zoom") return `Zoomed region [${(r.region || []).join(", ")}]`;
   if (a === "focus_window") return `Focused ${r.window?.title || r.window?.hwnd || ""}`;
   if (a === "uia_action") return `Ran ${r.uiaAction || ""} on ref${r.ref}`;
-  return JSON.stringify(r);
+  const { screenshot, ...details } = r;
+  return JSON.stringify(details);
 }
 
 // —— Result verification (same data as src/mcp/desktop-format.mjs verifyText, worded for dimensio) ——
@@ -488,6 +493,7 @@ function expectLine(c: Record<string, any>): string {
   if (!c.ok) {
     if (c.key === "value" && c.unreadable) got = " (focused control is unreadable)";
     else if (c.key === "gone" && c.got) got = ` (still there: ${winName(c)})`;
+    else if (c.key === "window" && c.stale && c.launch) got = ` (only an existing or inactive window matched: ${winName(c)}; launch not confirmed)`;
     else if (c.key === "window" && c.stale) got = ` (only another app's window that was already open before: ${winName(c)} — does not count; the target app showed no such window)`;
     else if (c.key === "changed") got = c.got ? " (it changed)" : " (nothing changed)";
     else if (c.got) got = ` (actual: "${c.got}")`;
@@ -580,7 +586,7 @@ function desktopResult(action: string, r: Record<string, any>, ctx: { ownerId?: 
   if (action === "cursor") {
     return ok("device cursor", r.x != null ? `Cursor at (${r.x}, ${r.y}) in the latest screenshot (screen ${r.absX},${r.absY}).` : `Cursor at screen (${r.absX}, ${r.absY}); outside the latest screenshot (or the latest was a window screenshot).`);
   }
-  const text = actWithVerify({ ...r, action: r.action || action });
+  const text = actWithVerify({ ...r, action: r.action || action }) + (r.shotError ? "\nScreenshot unavailable: " + r.shotError : "");
   // 预期不符：整个工具结果算失败，模型不会把它当成功接着往下做
   const unmet = Boolean(r.verify?.expect && r.verify.expect.ok === false);
   const after = r.screenshot ? shotParts(r.screenshot) : null;
@@ -755,9 +761,6 @@ export const deviceActTool: Tool = {
       if (!actActions.includes(action)) return fail("device action", `Unknown action: ${action}`);
       const { device, ...rest } = args;
       const { device: dev, result } = await desktop(action, rest, String(device ?? ""), ctx);
-      if (action === "set_window" || action === "close_window") {
-        return ok(`device ${action}`, JSON.stringify(result, null, 2));
-      }
       // 执行层说没生效（窗口 / 元素已变）又没有结果确认可看：按失败交回。batch 的 ok:false 是「中途停下」，
       // 每一步的结果在 steps 里，交给 desktopResult 排版（它会标失败）
       if (action !== "batch" && result.ok === false && !result.verify) {

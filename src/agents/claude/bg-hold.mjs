@@ -18,6 +18,10 @@ import { autoServed } from '../../runtime/model-ratings.mjs';
 const AGENTISH = new Set(['local_agent', 'remote_agent', 'in_process_teammate', 'local_workflow']);
 
 const BG_EMPTY_GRACE_MS = 2 * 60_000;   // 任务表清零却没等来续轮：静默这么久就定局
+// 12-15：任务表是被用户在任务面板逐条 ⏹ 停空的（不是自己跑完的）——CLI 多半不会为「被停掉」开续轮，
+// 旧逻辑照样干等 2 分钟（每来一帧还重新计时），期间界面停在「Claude 正在继续汇报…」且没有任何出口，
+// 用户看到的就是卡死。改成：停空后这么久内没有任何续轮迹象（init / 正文 / 工具帧）就直接定局。
+const BG_USER_STOP_GRACE_MS = 10_000;
 
 // 存活的非 ambient 后台任务（ambient = CLI 自己的杂务 watcher，SDK 明说不该进活动指示）。
 export function liveBgTasks(run) {
@@ -88,7 +92,8 @@ function bgTick(run) {
   const agentOnly = live.length > 0 && !shells.length;
   // 有审批卡在等人（后台子 agent 要批）：等审批的 agent 本来就一声不吭，别按静默判死把它连同这一轮收掉
   const quiet = run.permGate && run.permGate.pending() ? 0 : now - run.lastMsgAt;
-  if (agentOnly && quiet > BG_HOLD_SILENCE_MS) finalizeHold(run, 'silence');
+  if (userStopWait(run) === 0) finalizeHold(run, 'user_stop');
+  else if (agentOnly && quiet > BG_HOLD_SILENCE_MS) finalizeHold(run, 'silence');
   else if (!live.length && quiet > BG_EMPTY_GRACE_MS) finalizeHold(run, 'drained');
   else if (shells.length) {
     const overdue = shells.filter((t) => now - run.shellSeenAt.get(t.task_id) > run.BG_SHELL_HOLD_MS);
@@ -114,8 +119,45 @@ export function releaseHold(run) {
   return true;
 }
 
+// 用户在任务面板停掉的任务（路由 /api/claude/task/stop 经 gen.stopTask(id, {byUser:true}) 记进来）。
+export function noteUserStop(run, taskId) { if (taskId) run.stoppedByUser.add(String(taskId)); }
+
+// 悬停期间的「续轮迹象」：除后台电平与任务通知之外的任何帧（新 init、流式正文、工具……）都算，
+// 用户停空任务后的快速定局据此判断 CLI 是不是已经在写汇报——在写就不掐，交回原有兜底。
+export function noteHoldStir(run, msg) {
+  if (!run.heldResult || run.doneEmitted || !msg) return;
+  if (msg.type === 'system' && (msg.subtype === 'background_tasks_changed' || (typeof msg.subtype === 'string' && msg.subtype.startsWith('task_')))) return;
+  run.holdStirAt = Date.now();
+}
+
+// 停空后快速定局的判据（看门狗每 15 秒与停空时挂的一次性定时器共用）：任务表还是空的、停空之后没有续轮迹象、
+// 没有审批卡在等人、静默已满 BG_USER_STOP_GRACE_MS。返回还要等多久（0 = 现在就该定局，-1 = 不走这条）。
+function userStopWait(run) {
+  if (!run.userDrainAt || !run.heldResult || run.doneEmitted || run.bgFinalized) return -1;
+  if (liveBgTasks(run).length) return -1;                         // 又冒出新任务：回到常规悬停
+  if (run.holdStirAt >= run.userDrainAt) return -1;   // 同一毫秒也算（偏向不掐）                // CLI 已经在续轮写汇报：不掐，交给常规兜底
+  if (run.permGate && run.permGate.pending()) return -1;          // 有审批卡在等人
+  return Math.max(0, BG_USER_STOP_GRACE_MS - (Date.now() - run.lastMsgAt));
+}
+
+function armUserStopGrace(run) {
+  run.userDrainAt = Date.now();
+  clearTimeout(run.userStopTimer);
+  const check = (ms) => {
+    run.userStopTimer = setTimeout(() => {
+      run.userStopTimer = null;
+      const wait = userStopWait(run);
+      if (wait === 0) finalizeHold(run, 'user_stop');
+      else if (wait > 0) check(wait + 50);
+    }, ms);
+    if (run.userStopTimer.unref) run.userStopTimer.unref();
+  };
+  check(BG_USER_STOP_GRACE_MS);
+}
+
 // 存活后台任务全量电平（replace 语义）——悬停收轮的判据，见声明处注释。
 export function onBgTasksChanged(run, msg) {
+  const before = new Set(liveBgTasks(run).map((t) => t.task_id));
   run.bgTasks = Array.isArray(msg.tasks) ? msg.tasks : [];
   for (const t of run.bgTasks) if (t && t.task_id && !t.ambient) run.bgEver.add(t.task_id);
   for (const t of run.bgTasks) if (t && t.task_id && t.task_type && !run.taskTypes.has(t.task_id)) run.taskTypes.set(t.task_id, t.task_type);
@@ -125,6 +167,9 @@ export function onBgTasksChanged(run, msg) {
   if (run.heldResult && !run.doneEmitted) {
     const live = liveBgTasks(run);
     run.send({ type: 'bg_hold', count: live.length, tasks: bgPayload(run, live), deadline: bgDeadline(run, live) });
+    // 这一下清零、而且清掉的全是用户亲手停的：走快速定局（见 BG_USER_STOP_GRACE_MS）
+    const gone = [...before].filter((id) => !live.some((t) => t.task_id === id));
+    if (!live.length && gone.length && gone.every((id) => run.stoppedByUser.has(id))) armUserStopGrace(run);
   }
 }
 

@@ -112,7 +112,7 @@
   const swLabel = $derived(!sw ? '' : sw.state === 'on' ? t('取消协作空间') : sw.state === 'out' ? t('加入协作空间') : t('设为协作空间'));
 </script>
 
-<Popover id="projrow" side="bottom" align="start" width={252} label={t('项目操作')}>
+<Popover id="projrow" side="bottom" align="start" width={252} label={target.known ? t('项目操作') : t('历史线程')}>
   {#if target.known}
     <div class="pop-sec">
       <button class="mi" role="menuitem" onclick={fresh}>
@@ -137,6 +137,9 @@
       </div>
     {/if}
     <div class="pop-sep"></div>
+  {:else}
+    <p class="past-note">{t('此分组仅包含历史线程。全部归档后，分组将从侧栏消失。')}</p>
+    <div class="pop-sep"></div>
   {/if}
   <div class="pop-sec">
     <button class="mi" role="menuitem" disabled={!ids.length || !!busy} onclick={archiveAll}>
@@ -153,6 +156,7 @@
 </Popover>
 
 <style>
+  .past-note { margin: 6px 11px 8px; font-size: 12px; color: var(--fg2); line-height: 1.6; }
   .pm-of { max-width: 8.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pm-err { display: flex; gap: 7px; align-items: flex-start; margin: 0; padding: 2px 16px 12px; color: var(--fg2); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
   .pm-err :global(svg) { width: 14px; height: 14px; margin-top: 1px; flex: none; color: var(--warn); }

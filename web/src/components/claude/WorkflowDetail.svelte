@@ -24,9 +24,13 @@
   import { prefs } from '../../lib/state.svelte.js';
   import { agentTps, flowTps, fmtTps, sparkValues } from '../../lib/tokRate.js';
   import { t } from '../../lib/i18n.js';
+  import { agentStoppable, agentSkipped, workflowResumable } from '../../lib/taskActions.js';
 
-  // onStop：父组件（TasksPanel）判定「还在跑 + 本轮控制通道活着」才给，同 TaskRow 的单条停止
-  let { tool, onAgent = undefined, focused = false, onStop = undefined } = $props();
+  // onStop：父组件（TasksPanel）判定「还在跑 + 本轮控制通道活着」才给，同 TaskRow 的单条停止。
+  // onStopAgent(a)：同一条件下单停表里的一个 agent（这一版 CLI 支持才有，见 taskActions.agentStoppable）；
+  // stoppingAgents：已经发出停止、还没见到它结束的 agentId。
+  // onResume：父组件判定这张卡没被后来的续跑接替过才给；resumeSent：续跑请求已发出（按钮置灰等新运行出现）。
+  let { tool, onAgent = undefined, focused = false, onStop = undefined, onStopAgent = undefined, stoppingAgents = [], onResume = undefined, resumeSent = false } = $props();
   // 时长显示倍数：演出台把拟真的自然时长压进片子时会给（lib/stage.js），平时是 1
   const ts = $derived(stageTimeScale(tool && tool.id));
 
@@ -73,6 +77,10 @@
     : t('全部 agent 合计输出速度 · 全程平均 · 峰值 {peak} tok/s', { peak: fmtTps(rate.peak) || '—' }));
   const reason = $derived(task && (status === 'failed' || status === 'stopped')
     ? (reasonFromSummary(task.summary, task.description) || task.error || '') : '');
+  // 从断点继续（Workflow 的 resumeFromRunId）：已跑完的 agent 取缓存、不重跑
+  const resumable = $derived(!!onResume && workflowResumable(task, status, wf ? wf.counts.error : 0));
+  // agent 表最后一列放单停键：在跑且这一版 CLI 支持时才多出这一列
+  const stopCol = $derived(!!onStopAgent && running && !!task && !!task.agentStop);
   // phase 展开态：用户点过才记；默认展开 = 本 phase 有 agent 且（工作流 running（官方 OD）或总共不超过 8 个 agent）。
   // bridge 偏离（10-30）：官方跑完全部收起，每个 agent 用了哪个模型 / 档位得逐个点开才看得到；小工作流直接摊开。换对象即清。
   // 点开某个 agent 的转录时任务列表整块卸载，回来重新挂载——用户手动开合过的 phase 记在模块级表里按工具行 id 找回，
@@ -122,6 +130,14 @@
       </div>
     {/if}
     {#if task && task.description && task.description !== title}<p class="rd-desc sel-text">{task.description}</p>{/if}
+    {#if resumable}
+      <div class="rd-actions">
+        <button type="button" class="rd-resume" disabled={resumeSent} onclick={onResume}>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5v9l7-4.5z"/></svg>
+          <span>{resumeSent ? t('已请求继续') : t('从断点继续')}</span>
+        </button>
+      </div>
+    {/if}
     {#if reason}
       <div class="rd-reason" class:failed={status === 'failed'} class:stopped={status === 'stopped'}>
         <span class="rd-reason-h" class:crit={status === 'failed'}>{status === 'failed' ? 'Error' : 'Stopped'}</span>
@@ -163,12 +179,13 @@
               {#if !ph.agents.length}
                 <div class="ag-empty">{EMPTY_PHASE[status] || EMPTY_PHASE.completed}</div>
               {:else}
-                <div class="ag-grid" class:rated={showRate} role="table">
+                <div class="ag-grid" class:rated={showRate} class:stoppable={stopCol} role="table">
                   <span class="ag-h"><span class="ag-st"></span>Agent</span>
                   <span class="ag-h ag-model-h">Model</span>
                   <span class="ag-h">Tokens</span>
                   {#if showRate}<span class="ag-h" title={t('此 agent 的平均输出速度（含首个 token 等待时间）')}>tok/s</span>{/if}
                   <span class="ag-h r">Time</span>
+                  {#if stopCol}<span class="ag-h" aria-hidden="true"></span>{/if}
                   {#each ph.agents as a (a.index)}
                     {@const st = agentState(a, dotOpts())}
                     {@const dim = st === 'done' || !running}
@@ -185,7 +202,10 @@
                         {#if !a.error}<span class="ag-sub" title={modelTitle(a)}>{agentModelName(a.model, a.servedModel)}{#if a.effort}&nbsp;·&nbsp;{agentEffortName(a.effort)}{/if}</span>{/if}
                       </span>
                     </span>
-                    {#if a.error}
+                    {#if agentSkipped(a)}
+                      <!-- 用户单停的 agent：CLI 记成 error:'skipped'，不是失败，按已停止显示 -->
+                      <span class="ag-c ag-err ag-skip">Stopped</span>
+                    {:else if a.error}
                       <!-- 官方 FD：后三列并成一格右对齐的红字 Error，聚焦/悬停靠 title 露全文 -->
                       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
                       <span class="ag-c ag-err" tabindex="0" title={a.error} aria-label={a.error}>Error</span>
@@ -195,6 +215,16 @@
                       <span class="ag-c num" class:dim>{a.tokens ? fmtCompact(a.tokens) : ''}</span>
                       {#if showRate}<span class="ag-c num" class:dim>{#if agentTps(a.rate) > 0}<TokRate value={agentTps(a.rate)} unit={false} />{/if}</span>{/if}
                       <span class="ag-c num r" class:dim>{agentTime(a)}</span>
+                    {/if}
+                    {#if stopCol}
+                      <span class="ag-c ag-stopc">
+                        {#if agentStoppable(task, a, st)}
+                          {@const pending = stoppingAgents.includes(a.agentId)}
+                          <button type="button" class="ag-stop" disabled={pending} aria-label={t('停止：{title}', { title: a.label })} title={t('停止此 agent')} onclick={() => onStopAgent(a)}>
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4.5" y="4.5" width="7" height="7" rx="1.2"/></svg>
+                          </button>
+                        {/if}
+                      </span>
                     {/if}
                   {/each}
                 </div>
@@ -288,7 +318,7 @@
   .ph-dots { display: block; padding-right: 22px; }
   .ag-empty { padding-left: 8px; font-size: 12.5px; line-height: 16px; color: var(--muted); }
   /* 四列表 Agent / Model / Tokens / Time；数据行 16px 高 */
-  .ag-grid { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) 60px minmax(56px, max-content);
+  .ag-grid { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) 60px minmax(56px, max-content) var(--ag-stop,);
     grid-auto-rows: 16px; align-items: center; column-gap: 12px; row-gap: 4px; padding: 0 8px; font-size: 12.5px; line-height: 16px; }
   .ag-h { color: var(--muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
   .ag-h.r, .ag-c.r { text-align: right; justify-self: end; }
@@ -304,7 +334,7 @@
   /* 窄（手机任务面板 ≈375）：一行放不下「DeepSeek-V4-Pro · Medium」——行高放开，模型名可在连字符处折行、档位落第二行 */
   .rd-phases { container-type: inline-size; }
   @container (max-width: 440px) {
-    .ag-grid { grid-template-columns: minmax(88px, 1fr) minmax(0, max-content) 48px minmax(52px, max-content); grid-auto-rows: auto; column-gap: 10px; row-gap: 6px; }
+    .ag-grid { grid-template-columns: minmax(88px, 1fr) minmax(0, max-content) 48px minmax(52px, max-content) var(--ag-stop,); grid-auto-rows: auto; column-gap: 10px; row-gap: 6px; }
     .ag-model { white-space: normal; overflow-wrap: anywhere; }
     .ag-sep { display: none; }
     .ag-eff { display: block; }
@@ -314,22 +344,40 @@
   /* 极窄（任务面板与文件等侧栏并排，表格内宽 < 四列最小宽之和）：Model 列被压成 0、表头叠进 Tokens——
      收成三列 Agent / Tokens / Time，模型名挂到 agent 名下第二行 */
   @container (max-width: 300px) {
-    .ag-grid { grid-template-columns: minmax(0, 1fr) max-content max-content; column-gap: 10px; }
+    .ag-grid { grid-template-columns: minmax(0, 1fr) max-content max-content var(--ag-stop,); column-gap: 10px; }
     .ag-model-h, .ag-model { display: none; }
     .ag-name { align-items: flex-start; }
     .ag-name .ag-st { height: 16px; }
     .ag-sub { display: block; }
   }
   .ag-err { grid-column: span 3; justify-self: end; color: var(--crit); cursor: default; outline: none; }
+  .ag-err.ag-skip { color: var(--muted); }
+  /* 单停键一列：表格各档列模板末尾都接 var(--ag-stop,)，只有 .stoppable 时才真多出这一列 */
+  .ag-grid.stoppable { --ag-stop: 20px; }
+  .ag-stopc { display: flex; justify-content: center; }
+  /* 行高只有 16px：键本身 24×24（负外边距不撑高行），触屏也点得中 */
+  .ag-stop { width: 24px; height: 24px; margin: -4px -2px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--muted);
+    transition: background-color .12s ease, color .12s ease; }
+  .ag-stop svg { width: 16px; height: 16px; }
+  .ag-stop:disabled { opacity: .4; cursor: default; }
+  .ag-stop:not(:disabled):active { background: var(--hover-strong); color: var(--text); }
+  @media (hover: hover) { .ag-stop:not(:disabled):hover { background: var(--hover-strong); color: var(--text); } }
+  .rd-actions { display: flex; margin-top: 4px; }
+  .rd-resume { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 12px 4px 10px; border-radius: 8px; font-size: 13px; line-height: 18px;
+    color: var(--text); white-space: nowrap; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); transition: background-color 60ms ease-out; }
+  .rd-resume svg { width: 14px; height: 14px; flex: none; }
+  .rd-resume:disabled { opacity: .5; cursor: default; }
+  .rd-resume:not(:disabled):active { background: var(--hover-strong); }
+  @media (hover: hover) { .rd-resume:not(:disabled):hover { background: var(--hover-strong); } }
   @container (max-width: 300px) { .ag-err { grid-column: span 2; } }
   /* 开了运行速度：Tokens 与 Time 之间多一列 tok/s（数字 ≤4 位，44px 够；Error 格多跨一列） */
-  .ag-grid.rated { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) 56px 44px minmax(56px, max-content); }
+  .ag-grid.rated { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) 56px 44px minmax(56px, max-content) var(--ag-stop,); }
   .ag-grid.rated .ag-err { grid-column: span 4; }
   @container (max-width: 440px) {
-    .ag-grid.rated { grid-template-columns: minmax(80px, 1fr) minmax(0, max-content) 44px 38px minmax(48px, max-content); }
+    .ag-grid.rated { grid-template-columns: minmax(80px, 1fr) minmax(0, max-content) 44px 38px minmax(48px, max-content) var(--ag-stop,); }
   }
   @container (max-width: 300px) {
-    .ag-grid.rated { grid-template-columns: minmax(0, 1fr) max-content max-content max-content; }
+    .ag-grid.rated { grid-template-columns: minmax(0, 1fr) max-content max-content max-content var(--ag-stop,); }
     .ag-grid.rated .ag-err { grid-column: span 3; }
   }
 

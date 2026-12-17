@@ -275,6 +275,10 @@ export default {
   '思考写法': 'Thinking style',
   '思考方式与档位': 'Thinking mode and tiers',
   '默认 {v}': 'Default {v}',
+  '最大 {v}': 'Max {v}',
+  '音频输入': 'Audio input',
+  '尝试透传': 'Try passthrough',
+  '模型支持音频，订阅接口暂未开放。透传请求可能被拒绝。': 'The model accepts audio, but the plan API does not currently support it. Requests may be rejected.',
   '不发送思考参数：型号表中未收录此模型的思考写法': 'No thinking parameters are sent (the model table has no thinking style for it)',
   '此模型尚未添加到任何 agent，更改将在添加后生效。': 'This model isn’t added to any agent yet. Changes take effect once you add it.',
   '上下文窗口必须为 1024–4000000 之间的整数': 'Context window must be a whole number from 1,024 to 4,000,000',

@@ -4,6 +4,7 @@ import { accessTokenFor } from './tokens.mjs';
 import { credsOf, dropCreds, accountView } from './store.mjs';
 import { revokeCred } from './oauth.mjs';
 import { classify } from './upstream.mjs';
+import { planCaps } from './capabilities.mjs';
 
 const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : undefined);
 
@@ -18,9 +19,16 @@ export function catalogFromModels(json) {
     const id = String(m.slug || m.id || '').trim();
     if (!id) continue;
     const mods = Array.isArray(m.input_modalities) ? m.input_modalities : null;
+    const contextWindow = num(m.context_window) || num(m.context_length) || num(m.max_context_window);
     out.push({
       id, label: String(m.display_name || m.name || id).slice(0, 80), kind: 'text', source: 'api',
-      ...(num(m.context_window ?? m.max_context_window ?? m.context_length) ? { contextWindow: num(m.context_window ?? m.max_context_window ?? m.context_length) } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
+      ...planCaps({
+        contextWindow, maxContextWindow: m.max_context_window, inputModalities: mods,
+        reasoningLevels: Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels.map((l) => l?.effort ?? l) : [],
+        defaultReasoningLevel: m.default_reasoning_level,
+        fastTier: Array.isArray(m.service_tiers) ? m.service_tiers.find((t) => ['priority', 'fast'].includes(t?.id))?.id : undefined,
+      }),
       ...(num(m.max_output_tokens) ? { maxOutput: num(m.max_output_tokens) } : {}),
       ...(mods ? { vision: mods.includes('image') } : {}),
     });

@@ -14,11 +14,12 @@ const EFFORT_DESC = {
   none: 'No reasoning', minimal: 'Minimal reasoning', low: 'Fast responses with lighter reasoning',
   medium: 'Balances speed and reasoning depth', high: 'Greater reasoning depth for complex problems',
   xhigh: 'Extra high reasoning depth', max: 'Maximum reasoning depth', ultra: 'Ultra reasoning depth',
+  persistent: 'Persistent reasoning',
 };
 
-// Codex 认的推理强度是固定枚举（二进制里的取值表：none minimal low medium high xhigh max ultra）：资料表里填了枚举外的值
+// Codex 认的推理强度是固定枚举：资料表里填了枚举外的值
 //（模型中心 / 插件档位表里的 off、on……）整张 model_catalog 都解析不了。网关那头 none 认回「关」档（responses/request.mjs effortFor）
-const CODEX_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const CODEX_EFFORTS = new Set(Object.keys(EFFORT_DESC));
 const OFF_IDS = new Set(['off', 'none', 'disabled']);
 // 只有「开 / 关」两档的模型：「开」写成 high（网关 effortFor → tierForLevel 会把 high 换回这家唯一的开档），不然到 Codex 里只剩 none、再也打不开思考
 const ON_IDS = new Set(['on', 'enabled', 'think', 'thinking']);
@@ -37,6 +38,14 @@ export function codexEfforts(list) {
     if (id && !out.includes(id)) out.push(id);
   }
   return out;
+}
+
+// App Server 会将 Ultra 和 Persistent 分别改写为 xhigh 和 disabled。
+// 仅为订阅目录与当前配置共同声明的档位保留原值，避免误改真正的 xhigh。
+export function planAliases(spec) {
+  if (!Array.isArray(spec?.reasoningLevels)) return [];
+  const enabled = codexEfforts(spec.efforts);
+  return ['ultra', 'persistent'].filter((id) => spec.reasoningLevels.includes(id) && enabled.includes(id));
 }
 
 /** 本机能找到的官方模型条目（slug -> 条目）：各号 home 与 ~/.codex 的 models_cache.json。 */
@@ -91,6 +100,12 @@ export function buildHubCatalog(services, official = officialModels()) {
       e.service_tiers = [];
       e.additional_speed_tiers = [];
       if (Number.isFinite(m.contextWindow) && m.contextWindow > 0) e.context_window = m.contextWindow;
+      if (m.maxContextWindow) {
+        e.max_context_window = m.maxContextWindow;
+        // 模板的压缩阈值可能属于另一个窗口，按实际选中的窗口由 Codex 重新计算。
+        e.auto_compact_token_limit = null;
+      }
+      if (m.inputModalities?.length) e.input_modalities = [...m.inputModalities];
       const efforts = codexEfforts(m.efforts);
       if (efforts.length) {
         e.supported_reasoning_levels = efforts.map((effort) => ({ effort, description: EFFORT_DESC[effort] || effort }));
@@ -100,10 +115,14 @@ export function buildHubCatalog(services, official = officialModels()) {
         else if (!efforts.includes(e.default_reasoning_level)) e.default_reasoning_level = efforts.includes('medium') ? 'medium' : (efforts.find((x) => x !== 'none') || efforts[0]);
       }
       models.push(e);
+      const variants = [e.slug, ...planAliases(m).map((id) => `${e.slug}@effort-${id}`)];
       // 有速度档的型号（只官方 OpenAI 的服务给 speeds）：每档登记一条隐藏别名，内容同本体、只改名字。
       // Codex 按名字查资料（上下文、强度档），别名不登记就退回通用资料；visibility 'hide' 不进 model/list
-      for (const tier of cleanSpeeds(m.speeds)) {
-        models.push({ ...JSON.parse(JSON.stringify(e)), slug: speedSlug(e.slug, tier), visibility: 'hide', priority: priority++ });
+      for (const name of variants) {
+        for (const tier of [null, ...cleanSpeeds(m.speeds)]) {
+          if (name === e.slug && !tier) continue;
+          models.push({ ...e, slug: speedSlug(name, tier), visibility: 'hide', priority: priority++ });
+        }
       }
     }
   }

@@ -148,6 +148,7 @@ export function closeTurn(run) {
   if (run.turnClosed) return;
   run.turnClosed = true;
   clearInterval(run.bgWatch);
+  clearTimeout(run.userStopTimer);
   clearTimeout(run.phantomTimer);
   clearTimeout(run.interruptTimer);
   retireTurn(run);

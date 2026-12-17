@@ -93,7 +93,7 @@
   function paintKey(now = 0) {
     const g = sp.g, c = Math.max(0, sp.c), y = sp.y, yc = clamp01(y), tp = clamp01(sp.p);
     if (btn) {
-      btn.style.width = Math.max(0, 32 * y).toFixed(2) + 'px';
+      btn.style.width = `calc(var(--cx-send-size) * ${Math.max(0, y).toFixed(4)})`;
       btn.style.marginLeft = (-4 * (1 - yc)).toFixed(2) + 'px';
       btn.style.opacity = Math.min(1, yc * 1.8).toFixed(3);
       btn.style.scale = (0.5 + 0.5 * yc).toFixed(4);

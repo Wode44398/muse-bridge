@@ -58,6 +58,7 @@ export function summaryLine(status, sum) {
   else if (status === 'error') { parts.push(t('发生错误')); if (dur) parts.push(t('用时 {d}', { d: dur })); }
   else if (dur) parts.push(t('用时 {d}', { d: dur }));
   if (sum.commands) parts.push(t('{n} 条命令', { n: sum.commands }));
+  if (sum.tools) parts.push(t('{n} 次工具调用', { n: sum.tools }));
   if (sum.files.length) parts.push(t('已更改 {n} 个文件', { n: sum.files.length }));
   else if (!sum.commands && sum.explored) parts.push(t('已查看 {n} 个文件', { n: sum.explored }));
   if (!parts.length) parts.push(t('工作记录'));

@@ -188,6 +188,12 @@ export const api = {
   answer: (qid, payload) => req('POST', '/api/answer', { qid, ...(payload || {}) }),
   // 单条停止后台任务（任务面板每行的 ⏹）：走这一轮活着的控制通道，轮已结束会 409
   stopTask: (sessionId, taskId) => req('POST', '/api/claude/task/stop', { sessionId, taskId }),
+  // 工作流里单停一个 agent（taskId = workflow_progress 里它的 agentId）
+  stopWorkflowAgent: (sessionId, agentId) => req('POST', '/api/claude/task/stop', { sessionId, taskId: agentId, agent: true }),
+  // 后台 shell / Monitor 的输出末尾：{ output, totalBytes, truncated, live }；拿不到 404
+  taskOutput: (sessionId, taskId) => req('GET', `/api/claude/task/output?session=${encodeURIComponent(sessionId)}&taskId=${encodeURIComponent(taskId)}`),
+  // 自动模式拦下的工具行上「允许一次 / 始终允许」（routes/claude-denied.mjs）
+  allowDenied: (sessionId, tool, input, scope) => req('POST', '/api/claude/denied/allow', { sessionId, tool, input, scope }),
 
   // —— 工作区人机协同上行（uiReport.js 专用）：视图上报 + 截图/草稿应答 ——
   uiState: (payload) => req('POST', '/api/ui/state', payload),

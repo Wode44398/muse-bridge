@@ -6,7 +6,7 @@ import { UPLOADS, MEDIA } from '../../config/index.mjs';
 import { sessionPaths } from '../../runtime/paths.mjs';
 import { CLI_COMPAT_ENV, TOOL_DEFAULT_ENV } from '../../runtime/claude-account.mjs';
 // Claude Code 可执行文件在哪（源码直跑 = SDK 自带、不传；安装包首启下到数据根 / 本机已装的 → 传路径），见 runtime/claude-cli.mjs
-import { claudeCliOptions } from '../../runtime/claude-cli.mjs';
+import { claudeCliOptions, cliCompatArgs } from '../../runtime/claude-cli.mjs';
 import { moduleClaudeMcp } from '../../modules/registry.mjs';
 import { makeSnapshotMcp } from '../../mcp/snapshot.mjs';
 import { makePhoneMcp } from '../../mcp/phone-tools.mjs';
@@ -37,6 +37,7 @@ import { makeSandboxPreToolUse, SHELL_DENY } from './sandbox.mjs';
 import { lastRealUserUuid } from './transcript.mjs';
 import { makeFsEchoHook, makePushHook, makePlaybookMentionHook } from './hooks.mjs';
 import { makeRefusalDialog } from './permission.mjs';
+import { makeDeniedPassHook } from './denied-pass.mjs';
 import { makeCollabStrictHook } from './collab-strict-hook.mjs';
 import { memoryReceiptHooks } from './collab-memory.mjs';
 import { cleanQueryOptions } from '../../runtime/claude-modes.mjs';
@@ -128,7 +129,8 @@ export function buildQueryOptions(run) {
     ...(pOpts && Object.keys(pOpts.agents).length ? { agents: { ...pOpts.agents, ...(phoneControlOn ? { 'phone-operator': phoneOperatorAgent() } : {}) } } : {}),
     // Claude in Chrome 两个方向都显式给：admin 带 --chrome 点亮；其余身份带 --no-chrome——
     // ~/.claude.json 里桌面 app 存着 claudeInChromeDefaultEnabled:true，不能指望默认值替我们关门。
-    extraArgs: chromeOn && !chromeSplit ? { chrome: null } : { 'no-chrome': null },
+    // cliCompatArgs：续接别的账号建的会话时不停下（只给认得的 CLI 版本带，见 claude-cli.mjs）
+    extraArgs: { ...(chromeOn && !chromeSplit ? { chrome: null } : { 'no-chrome': null }), ...cliCompatArgs() },
     ...(effModel ? { model: effModel } : {}),
     ...(effortOpts.effort ? { effort: effortOpts.effort } : {}),
     ...(Object.keys(sdkSettings).length ? { settings: JSON.stringify(sdkSettings) } : {}),
@@ -156,6 +158,9 @@ export function buildQueryOptions(run) {
         ...(projectShape ? [{ matcher: 'Bash', hooks: [makeCoordinatorShellHook()] }] : []),
         // 工作组的严格模式（collab-strict-hook.mjs）：只在会话在协作空间里时挂（条件同协作说明，不额外冷起）；空间外不挂
         ...(collabOn && !snap ? [{ hooks: [makeCollabStrictHook({ ctx, getGen: run.getGen, project: !!projectShape })] }] : []),
+        // 自动模式拦下后用户点了「允许一次 / 始终允许」的那个调用：Claude 重试时凭一次性通行证放行（denied-pass.mjs）。
+        // 排在沙箱围栏、协调者只读闸之后；停进程闸照样最后说了算（它只回拒绝）
+        ...(snap ? [] : [{ hooks: [makeDeniedPassHook({ key: ctx.key, sid: () => run.gen.sessionId })] }]),
         { matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] },
       ],
       // 共用记忆的写入回执（collab-memory.mjs）：协作空间里、记忆目录钉住了才挂，排最后；有无与 settings.autoMemoryDirectory 同进同出
@@ -208,6 +213,10 @@ export function buildQueryOptions(run) {
     // 如实声明。声明后 CLI 的 interrupt 只中断当前轮、放过后台 agent/工作流（未声明则 fail-closed
     // 一并杀掉）；我们本来就要能单条停，声明与实现一致。
     perTaskStopAffordance: true,
+    // 自动模式的安全检查够不着的动作（检查服务暂时不可用 / 没给结论，SDK 0.3.339 起）：不再直接拒掉，交给 canUseTool、
+    // 带 autoModeUnchecked:true——权限闸只在有真人在场的轮弹审批卡，宿主放行 / 无人值守的轮照旧拒（permissions.mjs）。
+    // 旧版 CLI 不认这个选项，带着无害；CLI_COMPAT_ENV 的 DISABLE_UNCHECKED_ACTIONS_ERROR 仍管「拒掉后别让整轮报错」。
+    askWhenAutoModeCannotCheck: true,
     ...(pauseOnFlag ? { supportedDialogKinds: ['refusal_fallback_prompt'], onUserDialog: makeRefusalDialog(run) } : {}),
     abortController: run.abort,
     canUseTool: async (name, input, opts) => {

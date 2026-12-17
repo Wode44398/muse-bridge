@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { timingSafeEqual } from 'node:crypto';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { hubToken, resolveHubModel, serviceTag } from './provider.mjs';
+import { planAliases } from './catalog.mjs';
 import { modelServices } from '@bridge/core/runtime/model-services.mjs';
 import { splitSpeedSlug, effectiveSpeed, speedSlug } from '../models/speed.mjs';
 
@@ -48,6 +49,14 @@ async function handleResponses(req, res) {
   if (!hit) {
     const sp = splitSpeedSlug(body?.model);
     hit = sp.tier ? resolveHubModel(sp.model) : null;
+    if (!hit) {
+      const alias = /^(.+)@effort-([a-z]+)$/.exec(sp.model);
+      const target = alias && resolveHubModel(alias[1]);
+      if (target && planAliases(target.spec).includes(alias[2])) {
+        hit = target;
+        body.reasoning = { ...body.reasoning, effort: alias[2] };
+      }
+    }
     if (hit && effectiveSpeed(sp.tier, hit.spec?.speeds) === sp.tier) tier = sp.tier;
   }
   if (!hit) return fail(res, 404, `模型中心里没有这个模型：${body?.model || '(空)'}`);

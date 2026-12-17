@@ -192,7 +192,7 @@ function sceneOf(S) {
   } else {
     for (const agent of ['claude', 'codex', 'agy', 'dimensio']) {
       const first = LOOSE[agent][0][4][0];
-      feeds[agent] = [{ k: 'user', text: first[1] }, { k: 'text', text: '这条会话不在任何工作组里。输入框上的协作芯片仍然在：点开能看到这个协作空间里的工作组。' }];
+      feeds[agent] = [{ k: 'user', text: first[1] }, { k: 'text', text: '这条会话不在任何工作组里。输入框上不显示协作芯片。' }];
     }
   }
   return { label: S.label, overview: ov, groups: g ? [g] : [], calls, pages, feeds };
@@ -267,7 +267,7 @@ export function pagePlay() {
   const SEEN = { st: 'seen', at: 0 };
   const result = { at: 0, result: '3 项已交付，2 处契约待确认' };
   const beats = [
-    ['连上了，协作空间里还没有工作组：文件夹行上只有「和谁共用」，输入框上的芯片只写「协作」', SPEC.idle],
+    ['连上了，协作空间里还没有工作组：文件夹行上只有「和谁共用」，输入框上没有协作芯片', SPEC.idle],
     ['Claude 派出三项，工作组成立：活动的组表随在跑表一起推来，各页把组里本页的会话收进块；完整列表随后才取',
       { born, planner: plan, ...RUN, reports: [] }],
     ['Codex 要批准一条命令、Antigravity 在等回复：这两行是待处理，文件夹收起时的计数、不在组里的会话上的芯片都跟着变',

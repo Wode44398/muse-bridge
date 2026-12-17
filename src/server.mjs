@@ -76,6 +76,7 @@ import { registerClaudeDockRoutes } from './routes/claude-dock.mjs';
 import { registerClaudeMemoryRoutes } from './routes/claude-memory.mjs';
 import { registerMemoryBoardRoutes } from './routes/memory-board.mjs';
 import { registerClaudeTaskRoutes } from './routes/claude-tasks.mjs';
+import { registerClaudeDeniedRoutes } from './routes/claude-denied.mjs';
 import { registerUsageStatsRoutes } from './routes/usage-stats.mjs';
 import { registerPaletteRoutes } from './routes/palette.mjs';
 import { warmUsageStats } from './runtime/usage-stats.mjs';
@@ -300,6 +301,7 @@ registerClaudeDockRoutes(pathFilter(router, (p) => !p.startsWith(DOCK_PLUGIN_PAT
 registerClaudeMemoryRoutes(router, { identify: identifySnap }); // /api/claude/memory(/roots) — 工作台「记忆」卡：找记忆目录 + 按链接长出的图（快照访客 403）
 registerMemoryBoardRoutes(router, { identify: identifySnap }); // /api/memory/handbooks、/api/memory/search — 记忆板的手册（四家开工自动读的说明文件）与正文搜索
 registerClaudeTaskRoutes(router, { identify: identifySnap }); // GET /api/claude/agent-transcript（子 agent 转录）+ POST /api/claude/task/stop（任务面板单条停止，鉴权同 /api/session）
+registerClaudeDeniedRoutes(router, { identify: identifySnap }); // POST /api/claude/denied/allow（自动模式拦下的工具行上「允许一次 / 始终允许」，agents/claude/denied-pass.mjs）
 registerPaletteRoutes(router, { identify }); // GET /api/palette/ops、POST /api/palette/run — 命令面板读操作表、以登录身份执行操作（同 /agent/v1 那一套）
 registerUsageStatsRoutes(router, { identify: identifySnap }); // GET /api/usage/stats — 设置 › 用量：各 agent 按小时 × 模型的 token / 请求 / 会话与 Media Studio 生成量（鉴权同 /api/claude/code-stats）
 registerMcpOAuthRoutes(router, { identify });                 // /api/mcp-oauth/* — 远程连接器 OAuth 授权（回调路由不要求登录，只认进行中流程的 state）

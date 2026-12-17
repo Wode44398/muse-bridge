@@ -7,7 +7,7 @@ import { MODEL_1M, FAR, frames, closing, post, CONTROL, chatArgs, BG_SHELL, BG_S
 import { setPendingRewind } from '../claude-rewind.mjs';
 import { createProvider, deleteProvider } from '../../runtime/claude-providers.mjs';
 import { addAccount, deleteAccount, setActive, activeAccountId, listAccounts } from '../../runtime/claude-account.mjs';
-import { setRouterSettings } from '../../runtime/account-router.mjs';
+import { setRouterSettings, clearTermsHold } from '../../runtime/account-router.mjs';
 
 export const scenarios = [];
 const scenario = (name, fn) => scenarios.push([name, fn]);
@@ -76,6 +76,44 @@ scenario('出错：读循环抛的就是思考块 400 → 清理并给提示', a
   const call = h.chat(chatArgs(ctx, '再干活'));
   await h.done(call);
   h.snapshot();
+});
+
+scenario('系统提示行与半截回答：notice 落一行、info 不出；连接断掉留下的半截回答标出来', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield f.sys('informational', { level: 'info', content: 'only in transcript mode', uuid: 'inf-0' });
+    yield f.sys('informational', { level: 'warning', tag: 'settings_not_in_effect', content: 'Settings not in effect\nYour settings.json failed validation.', uuid: 'inf-1' });
+    yield* f.say('写到一半', { extra: { aborted: true } });
+    yield f.result({ subtype: 'error_during_execution', is_error: true, result: '', api_error_status: null });
+  }, CONTROL);
+  const call = h.chat(chatArgs(ctx, '写个长故事'));
+  await h.done(call);
+  h.snapshot();
+});
+
+scenario('启动失败：会话找不到 / 号没同意新条款 → 按原因出卡', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const startup = (reason, errors) => f.result({ subtype: 'error_during_execution', is_error: true, result: undefined, num_turns: 0, duration_api_ms: 0, total_cost_usd: 0, errors, startup_failure_reason: reason });
+  h.script(async function* (io) {
+    await io.user();
+    yield startup('resume_target_not_found', [`No conversation found with session ID: ${sid}`]);
+  }, CONTROL);
+  await h.done(h.chat(chatArgs(ctx, '接着聊', { sessionId: sid })));
+  h.script(async function* (io) {
+    await io.user();
+    yield startup('consumer_terms_accept_on_web', ['Accept the updated Consumer Terms at https://claude.ai/settings/terms to continue.']);
+  }, CONTROL);
+  await h.done(h.chat(chatArgs(ctx, '再来一次')));
+  h.snapshot();
+  // 号池记下的「待同意条款」是进程内状态：撤掉，别让后面的号池换号场景以为激活号被挡着
+  for (const a of listAccounts()) clearTermsHold(a.id);
+  clearTermsHold(activeAccountId());
 });
 
 // =============================================================================================
@@ -398,6 +436,60 @@ scenario('悬停看门狗：任务表清零却没等来续轮、子 agent 全静
   await clock.advance(14 * 60_000);
   await clock.advance(2 * 60_000);
   await h.done(call5);
+  h.snapshot();
+});
+
+scenario('悬停：用户在任务面板把后台任务停空 → 没有续轮就快速定局；停空后 CLI 接着汇报则不掐、照常收尾', async (h) => {
+  const ctx = h.ctx();
+  const clock = h.clock();
+  const stoppedNote = { task_id: 'bg1', tool_use_id: 'toolu_bg1', status: 'stopped', summary: 'Background command "构建" was stopped', output_file: '' };
+  // ① 停空之后 CLI 没续轮：不再干等 2 分钟，下一次看门狗（≥10 秒静默）就以暂存 result 定局
+  const sidA = h.sid('stopped');
+  const fA = frames(sidA, { cwd: ctx.cwd });
+  const cliA = h.script(async function* (io) {
+    await io.user();
+    yield fA.init(io);
+    yield fA.bgChanged([BG_SHELL]);
+    yield* closing(io, fA, '后台在跑，我先停笔。', { bg: [BG_SHELL_INFO] });
+    await io.pause('held');
+    yield fA.bgChanged([]);
+    yield fA.sys('task_notification', stoppedNote);
+    await io.pause('drained');
+  }, CONTROL);
+  const callA = h.chat(chatArgs(ctx, '悬停 stopped'));
+  await h.at(cliA, 'held');
+  await h.stopTask(ctx.key, sidA, 'bg1', { byUser: true });
+  h.resume(cliA, 'held');
+  await h.at(cliA, 'drained');
+  await clock.advance(15_000);
+  await h.done(callA);
+  // ② 停空之后 CLI 开了续轮在写汇报：静默再久也不走快速定局，续轮的 result 照常定局
+  const sidB = h.sid('resumed');
+  const fB = frames(sidB, { cwd: ctx.cwd });
+  const cliB = h.script(async function* (io) {
+    await io.user();
+    yield fB.init(io);
+    yield fB.bgChanged([BG_SHELL]);
+    yield* closing(io, fB, '后台在跑，我先停笔。', { bg: [BG_SHELL_INFO] });
+    await io.pause('held');
+    yield fB.bgChanged([]);
+    yield fB.sys('task_notification', stoppedNote);
+    yield fB.init(io);
+    await io.pause('reporting');
+    yield* closing(io, fB, '构建已按要求停止。', { result: { origin: { kind: 'task-notification' } } });
+    await io.user();
+  }, CONTROL);
+  const callB = h.chat(chatArgs(ctx, '悬停 resumed'));
+  await h.at(cliB, 'held');
+  await h.stopTask(ctx.key, sidB, 'bg1', { byUser: true });
+  h.resume(cliB, 'held');
+  await h.at(cliB, 'reporting');
+  await clock.advance(30_000);
+  h.snapshot('续轮中没被掐');
+  h.resume(cliB, 'reporting');
+  await h.at(cliB, 'user#2');
+  await h.releaseWarm(ctx.key, sidB);
+  await h.done(callB);
   h.snapshot();
 });
 

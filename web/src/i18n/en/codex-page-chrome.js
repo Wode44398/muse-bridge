@@ -106,6 +106,9 @@ export default {
 
   // —— 侧栏项目行的菜单、就地改名、拖动排序（ProjectRowMenu.svelte、Sidebar.svelte）——
   '项目操作': 'Project options',
+  '历史线程': 'Thread history',
+  '{n} 条线程': { one: '{n} thread', other: '{n} threads' },
+  '此分组仅包含历史线程。全部归档后，分组将从侧栏消失。': 'This group contains past threads only. Archiving all of them removes the group from the sidebar.',
   '项目名称': 'Project name',
   '复制路径': 'Copy path',
   '未能写入剪贴板：{text}': 'Couldn’t copy to the clipboard: {text}',

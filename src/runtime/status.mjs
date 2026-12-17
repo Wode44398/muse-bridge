@@ -242,9 +242,15 @@ export function applyProbedLimits(buckets, acct) {
     const pct = typeof b.pct === 'number' && isFinite(b.pct) ? Math.max(0, Math.min(100, Math.round(b.pct)))
       : (typeof b.utilization === 'number' && isFinite(b.utilization) ? normPct(b.utilization) : null);
     if (pct == null) continue;
+    // 一位小数的读数只给界面看（官方 /usage 2.1.335 起也这样显示）；判用尽、号池排序一律照旧用整数 pct——
+    // 官方说明：被挡住的号这里可能读到略低于 100，判是否到顶要看 utilization。来源：SDK 的 utilization_precise、
+    // 响应头的 0–1 分数（本来就带小数）；都没有就不写。
+    const precise = typeof b.pctPrecise === 'number' && isFinite(b.pctPrecise) ? b.pctPrecise
+      : (typeof b.pct !== 'number' && typeof b.utilization === 'number' && isFinite(b.utilization) ? b.utilization * 100 : null);
     st.limits[type] = {
       status: b.status || 'allowed',
       pct,
+      ...(precise != null ? { pctPrecise: Math.max(0, Math.min(100, Math.round(precise * 10) / 10)) } : {}),
       resetsAt: normResetMs(b.resetsAt),
       at: Date.now(),   // 逐桶的取数时刻——前端据此标出长期没刷新的桶
       ...(b.label ? { label: String(b.label).slice(0, 40) } : {}),
@@ -266,8 +272,9 @@ export function applySdkUsage(u, acct) {
   const st = slot(acct);
   const rl = u.rate_limits || {};
   const buckets = {};
+  // utilization_precise（SDK 0.3.335 起，服务端给了才有）：同一个百分比带一位小数，只用于显示
   const win = (w) => (w && typeof w.utilization === 'number' && isFinite(w.utilization))
-    ? { pct: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : 0 } : null;
+    ? { pct: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : 0, ...(typeof w.utilization_precise === 'number' && isFinite(w.utilization_precise) ? { pctPrecise: w.utilization_precise } : {}) } : null;
   for (const k of ['five_hour', 'seven_day', 'seven_day_oauth_apps', 'seven_day_opus', 'seven_day_sonnet']) {
     const b = win(rl[k]); if (b) buckets[k] = b;
   }

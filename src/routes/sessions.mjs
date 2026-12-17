@@ -19,7 +19,7 @@ import { isHtmlFile, respondHtmlSite } from '../runtime/html-site.mjs';
 import { sanitizeName } from '../runtime/paths.mjs';
 import { chatRefMarkdown, cleanRefTurns, trimRefTitle, writeChatRef } from '../runtime/chat-ref.mjs';
 import { getLiveGens, findGenBySession, bridgeSessions, routineSessions, pluginSessions } from '../runtime/gen.mjs';
-import { findRewindAnchors, rewindClaudeFiles, pendingRewindAnchor, setPendingRewind } from '../agents/claude-rewind.mjs';
+import { findRewindAnchors, rewindClaudeFiles, rewindSkips, pendingRewindAnchor, setPendingRewind } from '../agents/claude-rewind.mjs';
 import { releaseWarmClaude } from '../agents/claude.mjs';
 import { chatPrefsFor, lastChatPrefs, dropChatPrefs, setChatPrefsOutputStyle } from '../runtime/chat-prefs.mjs';
 import { validSessionOutputStyle } from '../runtime/claude-turn-settings.mjs';
@@ -704,7 +704,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     let files = { ok: false, changed: [], note: '' };
     try {
       const r = await rewindClaudeFiles({ sessionId: id, cwd: p.project.path, ctx, userUuid: uuid });
-      if (r && r.canRewind !== false) files = { ok: true, changed: r.filesChanged || [], note: '' };
+      if (r && r.canRewind !== false) files = { ok: true, changed: r.filesChanged || [], note: '', skips: rewindSkips(r) };
       else files.note = (r && r.error) || '无可回滚的文件检查点';
     } catch (e) { files.note = String((e && e.message) || e); }
     const noCheckpoint = /no file checkpoint|not enabled/i.test(files.note);
@@ -717,7 +717,8 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     return json(200, {
       ok: true,
       conv,
-      files: { ok: files.ok, changed: files.ok ? files.changed.length : 0 },
+      // skipped / skippedBackup：留着没回退的文件数与其中备份失败的数（前端回退结果里写明）；旧 CLI 恒 0
+      files: { ok: files.ok, changed: files.ok ? files.changed.length : 0, skipped: files.ok ? files.skips.total : 0, skippedBackup: files.ok ? files.skips.backup : 0 },
       note: !files.ok ? '此消息之后无文件检查点，已回滚对话，文件未改动。' : (mode === 'both' && !conv ? '此消息为会话的首条消息，无更早的对话可回滚，已回滚文件。' : ''),
     });
   });
