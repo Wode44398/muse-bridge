@@ -5,6 +5,8 @@
 //   逐轮上下文（turnContext）：turn/start 的 additionalContext（只给中枢的线程：老线程没有那些工具，说了反而误导）。
 //   一轮开跑 / 收尾（turnStarted / turnEnded）：会话协作、拉取请求、电脑连接这几组要在轮边界上做的事。
 
+import { behaviorSettings } from '../settings.mjs';
+import { styleContext } from '../settings/style.mjs';
 import { legacyBridgeMcp } from './legacy-mcp.mjs';
 import { extensionParams } from './extensions.mjs';
 import * as hub from './hub.mjs';
@@ -64,6 +66,10 @@ export function toolCallHandler(ctx, getGen) {
 /** 这一轮的 additionalContext（没有就 null）。tooling：threadTooling 返回的这个线程的工具形态。 */
 // 老形态的线程（没有中枢工具）只给共用记忆那一片：它不涉及工具，协作空间外是空的（照旧 null）
 export function turnContext(ctx, gen, tooling = null) {
+  return styleContext(toolContext(ctx, gen, tooling), behaviorSettings());
+}
+
+function toolContext(ctx, gen, tooling) {
   if (tooling === hub.TOOLING) return hub.turnContext(ctx, gen);
   const mem = codexMemoryTurnNote(ctx, gen);
   return mem ? { 'bridge.memory': { kind: 'application', value: mem } } : null;

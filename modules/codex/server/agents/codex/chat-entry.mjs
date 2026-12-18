@@ -2,6 +2,7 @@
 // 模型 / 强度 / 服务档在编排里按所选号的模型目录夹紧（各号目录不同）；这里只挡掉不像 id 的值。
 // 项目制：会话绑定项目，项目 = 本机目录 = 这一轮的 cwd。
 
+import { draftMemory } from '../../settings/host-memory.mjs';
 import path from 'node:path';
 import * as codexProjects from '../../codex-projects.mjs';
 import * as codexHist from '../../codex-history.mjs';
@@ -87,6 +88,7 @@ export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, atta
     codexAccount: ctx?.kind === 'admin' ? pick(parsed.codexAccount) : undefined,
     codexApproval: pick(parsed.codexApproval, 20),
     codexSandbox: pick(parsed.codexSandbox, 30),
+    ...(ctx?.kind === 'admin' && parsed.codexMemory ? { codexMemory: draftMemory(parsed.codexMemory) } : {}),
     codexMode: parsed.codexMode === 'plan' ? 'plan' : undefined,
     // 这条消息从哪台客户端发来：设备工具的默认目标、手机工具能不能用、图表按手机版还是桌面版出
     turnOrigin: client?.origin || null,

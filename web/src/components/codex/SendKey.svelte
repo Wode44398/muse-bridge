@@ -19,6 +19,7 @@
   import { haptic } from '../../lib/codex/feedback.js';
 
   let {
+    deliveryLabel = '',
     st = 'none',           // none | voice | ready | busy | steer
     touch = false,         // 触屏：不写按键提示
     rec = false,           // 正在录（此时 st 是 ready：松开 = 发出这条语音）
@@ -58,11 +59,11 @@
   const modKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘+⏎' : 'Ctrl+⏎';
   const busyish = $derived(st === 'busy' || st === 'steer');
   const label = $derived(
-    st === 'steer' ? t('插话') : st === 'busy' ? t('停止') : st === 'voice' ? t('语音消息') : rec ? t('发送语音') : t('发送'),
+    st === 'steer' ? deliveryLabel || t('插话') : st === 'busy' ? t('停止') : st === 'voice' ? t('语音消息') : rec ? t('发送语音') : t('发送'),
   );
   const title = $derived(
     st === 'steer'
-      ? (touch ? t('插话 · 长按稍后发送') : t('插话（Enter）：将在本轮下一步读取 · 稍后发送（{key}）', { key: modKey }))
+      ? deliveryLabel || (touch ? t('插话 · 长按稍后发送') : t('插话（Enter）：将在本轮下一步读取 · 稍后发送（{key}）', { key: modKey }))
       : st === 'busy' ? t('停止')
       : st === 'voice' ? t('按住说话')
       : rec ? t('松开发送')

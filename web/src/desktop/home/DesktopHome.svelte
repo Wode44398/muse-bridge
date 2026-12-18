@@ -268,6 +268,14 @@
   // 索引 = Dock 里的实际位置：入口 0…n-1、分隔线占 n、工作空间 n+1、设置 n+2（分隔线两侧互不连带放大）
   let hov = $state(-1);
   const scaleOf = (i) => (hov < 0 ? 1 : i === hov ? 1.3 : Math.abs(i - hov) === 1 ? 1.12 : 1);
+  function enterItem(i, ev) {
+    if (ev?.pointerType !== 'touch') hov = i;
+  }
+  // 移出按钮时若落进分隔线、Dock 内边距或未放大的格缝（去处不是另一格 .ditem），当场复位，免得悬停态卡在栏内空白区
+  function leaveItem(i, ev) {
+    const next = ev?.relatedTarget instanceof Element ? ev.relatedTarget.closest('.ditem') : null;
+    if (hov === i && (!next || next === ev?.currentTarget)) hov = -1;
+  }
 
   // —— 打开入口（契约与手机 Home 一致；唯一分叉：桌面没有登录胶囊，
   //     未登录一律送进设置→账户分区登录，登录状态也住在那里）——
@@ -362,10 +370,11 @@
     {#snippet dockItems()}
       {#each DOCK as e, i (e.key)}
         {@const badge = badgeOf(e)}
-        <button class="ditem" style:--s={scaleOf(i)} use:tooltip={labelOf(e)}
+        <button class="ditem" class:hov={hov === i} style:--s={scaleOf(i)} use:tooltip={labelOf(e)}
                 data-entry={e.kind === 'more' ? undefined : e.key} data-more={e.kind === 'more' ? moreKeys : undefined}
                 aria-haspopup={e.kind === 'more' ? 'dialog' : undefined} aria-expanded={e.kind === 'more' ? moreOpen : undefined}
-                onpointerenter={() => (hov = i)} onclick={(ev) => openItem(e, ev)} oncontextmenu={(ev) => onDockCtx(ev, e)}
+                onpointerenter={(ev) => enterItem(i, ev)} onpointerleave={(ev) => leaveItem(i, ev)}
+                onclick={(ev) => openItem(e, ev)} oncontextmenu={(ev) => onDockCtx(ev, e)}
                 aria-label={badge ? t('{name}（{badge}）', { name: labelOf(e), badge }) : labelOf(e)}>
           {#if e.kind === 'more'}
             <!-- 「更多」：3×3 点阵 -->
@@ -386,16 +395,18 @@
         </button>
       {/each}
       <span class="dsep"></span>
-      <button class="ditem" data-entry="files" style:--s={scaleOf(DOCK.length + 1)} use:tooltip={t('工作空间')}
-              onpointerenter={() => (hov = DOCK.length + 1)} onclick={(ev) => openEntry('files', ev)}
+      <button class="ditem" class:hov={hov === DOCK.length + 1} data-entry="files" style:--s={scaleOf(DOCK.length + 1)} use:tooltip={t('工作空间')}
+              onpointerenter={(ev) => enterItem(DOCK.length + 1, ev)} onpointerleave={(ev) => leaveItem(DOCK.length + 1, ev)}
+              onclick={(ev) => openEntry('files', ev)}
               oncontextmenu={(ev) => onDockCtx(ev, { key: 'files', kind: 'builtin', label: t('工作空间') }, { noHide: true })}
               aria-label={t('工作空间')}>
         <!-- 纸夹线稿：前片实、后片虚、中间露一道纸边；悬停时前片张开（同工作空间页文件夹的拖放落点那一下） -->
         <span class="dico dsys" class:ink={lightIcons} aria-hidden="true"><DockSysIcon kind="files" on={hov === DOCK.length + 1} /></span>
         {#if pageWindowCount('files') > 0}<span class="drun" class:dark={lightIcons} aria-hidden="true"></span>{/if}
       </button>
-      <button class="ditem" style:--s={scaleOf(DOCK.length + 2)} use:tooltip={t('设置 · 搜索（Ctrl+K）')}
-              onpointerenter={() => (hov = DOCK.length + 2)} onclick={() => openEntry('settings')} aria-label={t('设置')}>
+      <button class="ditem" class:hov={hov === DOCK.length + 2} style:--s={scaleOf(DOCK.length + 2)} use:tooltip={t('设置 · 搜索（Ctrl+K）')}
+              onpointerenter={(ev) => enterItem(DOCK.length + 2, ev)} onpointerleave={(ev) => leaveItem(DOCK.length + 2, ev)}
+              onclick={() => openEntry('settings')} aria-label={t('设置')}>
         <!-- 两根推子：上面那根实、下面那根虚（像上面那根的倒影错开半拍）；悬停时两颗钮换边 -->
         <span class="dico dsys" class:ink={lightIcons} aria-hidden="true"><DockSysIcon kind="faders" on={hov === DOCK.length + 2} /></span>
       </button>
@@ -455,11 +466,13 @@
     transform: scale(var(--s, 1)); transform-origin: 50% 100%;
     transition: transform .22s cubic-bezier(.32, 1.36, .4, 1);
   }
+  /* 当前悬停格叠在相邻 1.12 倍放大格之上，保证左右两侧放大交界处命中对称 */
+  .ditem.hov { z-index: 1; }
   .ditem:active { transform: scale(calc(var(--s, 1) * .9)); }
   .dico { width: 42px; height: 42px; object-fit: contain; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, .38)); }
   .dico.handoff { visibility: hidden; }
   /* 右端两枚系统入口（DockSysIcon）：线稿叠在这个框里，颜色同 dimensio / Studio 的两份素材（暗色主页象牙、亮色主页墨） */
-  .dsys { position: relative; display: block; color: #F3EEE4; }
+  .dsys { position: relative; display: block; color: #F3EEE4; pointer-events: none; }
   .dsys.ink { color: #171614; }
   /* 线稿图标（插件内置图标名 /「更多」点阵）：浅玻璃小方块 + 白色线稿，圆角 12 与转场起点一致 */
   .dglyph { display: grid; place-items: center; border-radius: 12px; color: #fff; box-sizing: border-box;

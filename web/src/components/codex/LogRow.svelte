@@ -1,4 +1,5 @@
 <script>
+  import UserAttachments from './UserAttachments.svelte';
   // 工作记录里的一条（种类见 lib/codex/turns.js 的头注释）。写法照 demo 的 rowHtml：图标 · 动词 · 宾语 · 后缀 … 右边结果，
   // 能展开的那几种（查看、命令、编辑、工具结果、子智能体、看过的图、审查）点这一行展开。
   // fresh = 这一条是在你眼前长出来的：从零高度弹开、字上扫一道光；原地换内容（等你批准 → 正在运行）时这一行从淡回到实。
@@ -34,6 +35,7 @@
   let lineEl = $state(null);
   let verbEl = $state(null);
   let open = $state(false);
+  $effect(() => { if (turn.focusItem && (turn.focusItem === row.id || row.ids?.includes(turn.focusItem))) open = true; });
   let everOpen = $state(false);   // 展开过就留着里面的东西：收起时要有内容可收（网格行高过渡），也免得反复建大段 diff
   let touched = false;          // 你自己点过展开 / 收起：之后不再替你自动开合
   let rawOpen = $state(false);
@@ -205,6 +207,7 @@
   /* ---------------- 进出场 ---------------- */
 
   function enter(node) {
+    node.dataset.item = row.itemId || row.id || '';
     if (!fresh) return;
     if (row.kind === 'compact') {
       if (!reduced()) anim(node, [{ opacity: 0, letterSpacing: '.3em' }, { opacity: 1, letterSpacing: '0' }], { dur: 520 });
@@ -304,7 +307,8 @@
   {:else}
     <div class="row steer-row" use:enter>
       <div class="steer-in">
-        <div class="msg-steer sq sel-text" class:pending={row.pending} class:failed={!!row.failed} title={row.pending ? t('正在发送…') : undefined}>{row.text}</div>
+        {#if row.attachments?.length}<UserAttachments attachments={row.attachments} {sid} {openOwn} compact />{/if}
+        {#if row.text}<div class="msg-steer sq sel-text" class:pending={row.pending} class:failed={!!row.failed} title={row.pending ? t('正在发送…') : undefined}>{row.text}</div>{/if}
         {#if row.failed}<div class="steer-fail sel-text">{t('插话失败')} · {row.failed}</div>{/if}
       </div>
     </div>

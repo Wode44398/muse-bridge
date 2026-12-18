@@ -1,3 +1,5 @@
+import { onStep } from '../threads/queue-delivery.mjs';
+import { imageAttachments } from '../agents/codex/followup.mjs';
 // 一轮对话：thread/start|resume -> turn/start -> item/* 通知映射成 bridge 回调 -> turn/completed。
 // 进程与 JSON-RPC 在 client.mjs；线程参数（工具、指令、MCP）由调用方备好传进来，这里只管起线程、跑一轮和事件映射。
 
@@ -303,10 +305,11 @@ function createTurn(server, { threadId, signal, onText, onCommentary, onMidMessa
       if (cid) turn.emittedSteerIds.add(cid);
       if (iid) turn.emittedSteerIds.add(iid);
       const text = userMessageText(item.content);
-      if (!text || text.startsWith(RELAY_NOTE)) return;
+      const attachments = imageAttachments(item.content);
+      if ((!text && !attachments.length) || text.startsWith(RELAY_NOTE)) return;
       turn.noteActivity();
       if (turn.onSteer) {
-        try { turn.onSteer({ id: cid || iid || ('steer:' + Date.now()), itemId: iid, text }); } catch {}
+        try { turn.onSteer({ id: cid || iid || ('steer:' + Date.now()), itemId: iid, text, attachments }); } catch {}
       }
     },
     emitReasoning: (itemId, summaryIndex, delta) => {
@@ -428,6 +431,7 @@ export class CodexAppServer extends AppServerClient {
       case 'item/started':
       case 'item/completed': {
         const item = params.item || {};
+        onStep(turn, method, item);
         if (item.type === 'userMessage') {
           turn.emitUserMessage?.(item);
         } else if (item.type === 'agentMessage') {
@@ -508,6 +512,7 @@ export class CodexAppServer extends AppServerClient {
     } else {
       thread?.onFailed?.();
     }
+    if (thread?.beforeTurn) await thread.beforeTurn();
     if (this.turns.has(foundId)) throw new Error('该 Codex 会话已有任务正在执行');
     if (onSession) {
       try { onSession(foundId); } catch {}

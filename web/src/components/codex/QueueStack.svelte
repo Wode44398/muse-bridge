@@ -4,13 +4,13 @@
   import { untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
   import Icon from './Icon.svelte';
-  import { current, updateQueued, removeQueued, reorderQueue, steer, errText } from '../../lib/codex/store.svelte.js';
+  import { current, updateQueued, removeQueued, reorderQueue, loadQueue, deliverQueued, errText } from '../../lib/codex/store.svelte.js';
   import { dropIndex } from '../../lib/codex/composer/logic.js';
   import { riseIn, cardOut } from '../../lib/codex/composer/fx.js';
   import { reduced } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
 
-  let { busy = false, onerror = null } = $props();
+  let { busy = false, onrecall = null, onerror = null } = $props();
 
   const thread = $derived(current());
   const queue = $derived(thread.queue || []);
@@ -35,7 +35,7 @@
     if (!next || next === q.text) return;
     const was = q.text;
     q.text = next;
-    try { await updateQueued(q.id, next); } catch (e) { q.text = was; onerror?.(errText(e, t('更新失败'))); }
+    try { await updateQueued(q.id, next, q.attachments); } catch (e) { q.text = was; onerror?.(errText(e, t('更新失败'))); }
   }
   function editKey(e, q) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); commitEdit(q); }
@@ -46,18 +46,30 @@
     node.select?.();
   }
 
-  async function del(q) {
-    leaving.set(q.id, 'right');
-    try { await removeQueued(q.id); } catch (e) { onerror?.(errText(e, t('删除失败'))); }
-  }
-  async function steerNow(q) {
-    leaving.set(q.id, 'steer');
-    haptic('tick');
+  let acting = $state('');
+  async function act(q, action) {
+    if (!q || acting || !queue.some(x => x.id === q.id)) return;
+    const owner = thread;
+    acting = q.id;
+    const sending = action === 'steer' || action === 'interrupt';
+    leaving.set(q.id, sending ? 'steer' : 'right');
     try {
-      await removeQueued(q.id);
-      await steer(q.text);
-    } catch (e) { onerror?.(errText(e, t('插话失败'))); }
+      if (sending) await deliverQueued(q.id, action);
+      else {
+        const restored = await removeQueued(q.id, action === 'recall');
+        if (action === 'recall') {
+          if (current() === owner) onrecall?.(restored || q);
+          else owner.recalled = restored || q;
+        }
+      }
+      haptic('tick');
+    } catch (e) {
+      leaving.delete(q.id);
+      if (current() === owner) onerror?.(errText(e, sending ? t('插话失败') : t('撤回失败')));
+    } finally { acting = ''; }
   }
+  export function recallLast() { return act(queue.at(-1), 'recall'); }
+  export function forceLast() { return act(queue.at(-1), 'interrupt'); }
 
   /* ---------------- 拖动排序 ---------------- */
   let drag = $state(null);       // { id, from, to, startY, dy, h, mids, els, pid }
@@ -125,8 +137,13 @@
 
   // 换了线程：手上的编辑和拖动作废
   $effect(() => {
-    void thread.id;
-    untrack(() => { editing = ''; drag = null; });
+    const th = thread;
+    const id = th.id;
+    untrack(() => {
+      editing = ''; drag = null;
+      if (id) loadQueue(th);
+      if (th.recalled) { onrecall?.(th.recalled); delete th.recalled; }
+    });
   });
 </script>
 
@@ -141,7 +158,7 @@
         onpointerup={onGripUp}
         onpointercancel={onGripUp}
         role="presentation"
-      ><Icon name="clock" />{t('稍后发送')}</span>
+      ><Icon name="clock" />{q.delivery === 'step' ? t('择机插入') : t('完成后发送')}</span>
       {#if editing === q.id}
         <input
           class="qt qe"
@@ -152,18 +169,31 @@
           aria-label={t('编辑待发送消息')}
         />
       {:else}
-        <button type="button" class="qt" onclick={() => startEdit(q)}>{q.text}</button>
+        <button type="button" class="qt" onclick={() => startEdit(q)}>{[q.text, ...(q.attachments || []).map(a => a.name)].filter(Boolean).join(' · ')}</button>
       {/if}
       {#if busy}
-        <button type="button" class="tbtn" onclick={() => steerNow(q)}>{t('立即插话')}</button>
+        {#if q.delivery === 'step'}
+          <button type="button" class="tbtn" disabled={!!acting} onclick={() => act(q, 'interrupt')}>{t('立即中断')}</button>
+        {:else}
+          <button type="button" class="tbtn" disabled={!!acting} onclick={() => act(q, 'steer')}>{t('立即插话')}</button>
+        {/if}
       {/if}
-      <button type="button" class="ibtn sm" title={t('删除')} aria-label={t('删除')} onclick={() => del(q)}><Icon name="x" /></button>
+      <button type="button" class="tbtn" disabled={!!acting} onclick={() => act(q, 'recall')}>{t('撤回')}</button>
+      <button type="button" class="ibtn sm" disabled={!!acting} title={t('删除')} aria-label={t('删除')} onclick={() => act(q, 'delete')}><Icon name="x" /></button>
     </div>
   {/each}
 </div>
 
 <style>
   .q-stack { display: flex; flex-direction: column; gap: 6px; }
+  .q-stack { max-height: min(28dvh, 280px); overflow-y: auto; overscroll-behavior: contain; }
+  .q-stack .q-card { flex: none; }
+  .q-stack .tbtn { flex: none; white-space: nowrap; min-height: 32px; }
+  @container comp (max-width: 460px) {
+    .q-stack .q-card { display: grid; grid-template-columns: 1fr auto auto auto; gap: 0 4px; padding: 6px 8px 2px 12px; }
+    .q-stack .q-card .qt { grid-column: 1 / -1; grid-row: 1; min-height: 26px; }
+    .q-stack .q-card .tbtn { padding: 0 5px; }
+  }
   .q-stack:empty { display: none; }
   .q-card { position: relative; will-change: transform; }
   .q-card.dragging { box-shadow: var(--shadow-pop); }

@@ -117,7 +117,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - **「设置 → Codex」**——装了 Codex（可选、实验性，见 12-codex.md）才有，「分页」里的 Codex 卡片；Codex 页侧栏最底下账号菜单里的 **「Codex 设置」**（Codex settings）打开的也是这一页。
 - 启用与账号：「启用 Codex」（只有管理员能改）、**「ChatGPT 账号」**——只有管理员：号池（ChatGPT 账号走设备码登录，也能加 API key）、用量、**「与成员共享」**（Share with members）、停用、冻结，以及 **「达到用量上限时」**（When a usage limit is reached）的自动换号。
 - **「常用」**：**「批准策略」**（Approval policy）、**「沙盒设置」**（Sandbox settings）、**「网页搜索」**（Web search）、**「推理摘要」**（Reasoning summary）、**「完成提示音」**（Completion sound）（仅此设备）。
-- **「更多」**：**「新对话默认设置」**（New chat defaults）（输出详细程度、允许网络访问、自定义指令）、**「成员默认设置」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、吐字震动——、**「高级」**（Advanced）——实验性质功能、空闲停进程、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
+- **「更多」**：**「个性化」**（Personalization）（只有管理员：七种基础风格、亲和力 / 热情程度 / 标题和列表 / 表情符号特征、自定义指令）、**「Codex 记忆」**（Codex memories）（只有管理员：按本地主机统一管理，查看或删除本机全部 Codex 记忆，协作空间记忆保持独立）、**「新对话默认设置」**（New chat defaults）（只有管理员：输出详细程度、允许网络访问）、**「成员默认设置」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、输出时触感反馈、简略信息流、本轮 Token 消耗、Token 平均输出速度——、**「高级」**（Advanced）——实验性质功能、空闲停进程、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
 - **「运行组件」**（Runtime）——只有管理员，页面最底下：以前「高级」里的「Codex 程序」一行并进了这一组——在用的 Codex 程序版本、从哪来、程序位置，官方最新稳定版，**「检查更新」**；有新版时「更新到 x」下载并校验官方发行包，空闲的 Codex 进程当场换新版，进行中的对话这一轮结束后再换。上游已做、Muse 上还没实测；下载要访问的网站第一次可能弹审核卡。
 - 成员（只有完全信任档能开 Codex）只看到 **「你的默认设置」**（Your defaults）、完成提示音、外观和自己的已归档对话。
 

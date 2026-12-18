@@ -32,6 +32,8 @@ export function flattenSelectOptions(opt) {
 
 const KNOWN_MODEL_NAMES = Object.freeze({
   'antigravity-orchestrator': 'Antigravity Orchestrator',
+  'gemini-helium': 'Gemini Helium',
+  'gemini-4-helium': 'Gemini 4 Helium',
   'gemini-4-neon': 'Gemini 4 Neon',
   'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
   'gemini-4-carbon': 'Gemini 4 Carbon',
@@ -108,8 +110,9 @@ export function modelSeriesOf(id = '', explicitGroup = '') {
   const lower = String(id).toLowerCase();
   // 服务端没给它的服务名（状态还没刷新）的外接模型：放一组，别按 id 里的 claude / gpt 字样混进 agy 自己的系列
   if (lower.startsWith('byok-')) return t('外接模型');
-  if (lower.startsWith('gemini-4') || lower.includes('orchestrator')) return 'Gemini 4';
   if (lower.startsWith('gemini-3')) return 'Gemini 3.8';
+  // Helium 起 Google 不再写 -4-（gemini-helium）；非 1/2/3 代的 gemini-* 与 orchestrator 同归这一组
+  if (lower.startsWith('gemini-4') || lower.includes('orchestrator') || (lower.startsWith('gemini-') && !/^gemini-[123](?:[.-]|$)/.test(lower))) return 'Gemini 4';
   if (lower.includes('claude')) return 'Claude';
   if (lower.includes('gpt')) return 'GPT-OSS';
   return t('其他模型');

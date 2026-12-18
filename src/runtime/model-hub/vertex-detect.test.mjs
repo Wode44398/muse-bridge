@@ -5,13 +5,13 @@ import { parseVertexChatCatalog, isVertexChatId, vertexProbeVerdict, prettyVerte
 
 const pm = (id, stage = 'GA') => ({ name: `publishers/google/models/${id}`, launchStage: stage });
 
-test('目录只收对话模型：媒体、向量、实时、电脑操作、老款都不收', () => {
+test('目录只收对话模型：媒体、向量、实时、电脑操作、老款都不收；不带代数段的元素代号（gemini-helium）照收', () => {
   const ids = parseVertexChatCatalog([
-    pm('gemini-4-hydrogen'), pm('gemini-3.8-flash'), pm('gemini-3.8-flash-tts'), pm('gemini-nano-banana-2.1'), pm('gemini-3.1-flash-image'),
+    pm('gemini-helium'), pm('gemini-4-hydrogen'), pm('gemini-3.8-flash'), pm('gemini-3.8-flash-tts'), pm('gemini-nano-banana-2.1'), pm('gemini-3.1-flash-image'),
     pm('gemini-omni-1.2-flash'), pm('gemini-embedding-001'), pm('gemini-live-2.5-flash'), pm('gemini-2.5-computer-use-preview'),
-    pm('gemini-2.0-flash'), pm('gemini-1.5-pro'), pm('veo-3.1-generate-001'), pm('gemma-3'), pm('gemini-3.8-flash-cyber'), pm('gemini-3.8-flash'),
+    pm('gemini-2.0-flash'), pm('gemini-1.5-pro'), pm('gemini-pro'), pm('gemini-decision-1'), pm('veo-3.1-generate-001'), pm('gemma-3'), pm('gemini-3.8-flash-cyber'), pm('gemini-3.8-flash'),
   ]).map((m) => m.id);
-  assert.deepEqual(ids, ['gemini-4-hydrogen', 'gemini-3.8-flash']);
+  assert.deepEqual(ids, ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash']);
 });
 
 test('同一个模型有正式版就不收它的 preview 版；没有正式版的 preview 照收', () => {

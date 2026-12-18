@@ -31,6 +31,7 @@
     maxRunsOptions,
     routeStrategies,
   } from '../../../../lib/codex/settings-logic.js';
+  import { styleFields } from '../../../../lib/codex/personalization.js';
   import { codexPrefs, setCodexPref } from '../../../../lib/codex/prefs.svelte.js';
   import { pets, loadPetPreviews, petLabel, petPreviewStyle } from './codex-pets.svelte.js';
 
@@ -40,6 +41,10 @@
 
   // —— 单选页：选项、当前值、怎么存、错误区 ——
   const choice = $derived.by(() => {
+    if (pid.startsWith('cx:style:') && cx.admin) {
+      const field = styleFields().find(f => pid === 'cx:style:' + f.key);
+      if (field) return { opts: field.opts, cur: bh[field.key] ?? '', pick: v => setBehavior(field.key, v), err: cx.errors.behavior, style: true };
+    }
     switch (pid) {
       case 'cx:strategy':
         return { opts: routeStrategies(), cur: cx.pool?.router?.strategy || 'smart', pick: (v) => setRouter({ strategy: v }), err: cx.errors.router };
@@ -123,7 +128,7 @@
       {#each choice.opts as o (o.value)}
         <button class="r" type="button" onclick={() => { if (o.value !== choice.cur) choice.pick(o.value); }}>
           <span class="r-main">
-            <span class="r-tx">{o.label}</span>
+            <span class="r-tx">{o.label}{#if choice.style && o.desc}<span class="r-sub">{o.desc}</span>{/if}</span>
             {#if o.value === choice.cur}{@render check()}{/if}
           </span>
         </button>

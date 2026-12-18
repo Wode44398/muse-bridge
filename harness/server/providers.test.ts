@@ -174,6 +174,7 @@ test("会话中途换厂商：Claude / Gemini 3 把别家留下的转录收拾�
   try {
     await drain(createAnthropicAdapter({ provider: "anthropic", apiKey: "k", model: "claude-sonnet-4-6", baseUrl: "https://anthropic.test" }), foreignTurn);
     await drain(createGeminiAdapter({ provider: "gemini", apiKey: "k", model: "gemini-3.5-flash", baseUrl: "https://google.test/v1beta" }), foreignTurn);
+    await drain(createGeminiAdapter({ provider: "gemini", apiKey: "k", model: "gemini-helium", baseUrl: "https://google.test/v1beta" }), foreignTurn);
     await drain(createGeminiAdapter({ provider: "gemini", apiKey: "k", model: "gemini-2.5-flash", baseUrl: "https://google.test/v1beta" }), foreignTurn);
   } finally {
     globalThis.fetch = originalFetch;
@@ -191,11 +192,13 @@ test("会话中途换厂商：Claude / Gemini 3 把别家留下的转录收拾�
   assert.equal(new Set(uses).size, 3, "重复的 functions.Read:0 拆成不同的 id");
   assert.deepEqual(results, uses, "每个结果跟着自己那次调用");
 
-  const g3 = bodies.get("https://google.test/v1beta/models/gemini-3.5-flash:streamGenerateContent?alt=sse");
-  const calls3 = g3.contents.filter((c: any) => c.role === "model").map((c: any) => c.parts.filter((p: any) => p.functionCall));
-  assert.equal(calls3[0][0].thoughtSignature, "skip_thought_signature_validator");
-  assert.equal(calls3[1][0].thoughtSignature, "skip_thought_signature_validator", "并行调用只给第一个填");
-  assert.equal(calls3[1][1].thoughtSignature, undefined);
+  for (const mid of ["gemini-3.5-flash", "gemini-helium"]) {
+    const g3 = bodies.get(`https://google.test/v1beta/models/${mid}:streamGenerateContent?alt=sse`);
+    const calls3 = g3.contents.filter((c: any) => c.role === "model").map((c: any) => c.parts.filter((p: any) => p.functionCall));
+    assert.equal(calls3[0][0].thoughtSignature, "skip_thought_signature_validator", mid);
+    assert.equal(calls3[1][0].thoughtSignature, "skip_thought_signature_validator", `${mid} 并行调用只给第一个填`);
+    assert.equal(calls3[1][1].thoughtSignature, undefined, mid);
+  }
   const g25 = bodies.get("https://google.test/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse");
   assert.ok(!JSON.stringify(g25).includes("skip_thought_signature_validator"), "2.5 不强制签名，不填占位");
 });

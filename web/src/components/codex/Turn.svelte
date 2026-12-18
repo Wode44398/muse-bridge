@@ -9,7 +9,7 @@
   //           发消息、读会话的工具行不动。
   //   已回报  以转来卡开头的一轮（这条线程是被派活的成员），结果交回去了：回答之后一行「已回报 · 交给了谁」（看调用台账）。
   import { onMount, tick, untrack } from 'svelte';
-  import Icon from './Icon.svelte';
+  import UserAttachments from './UserAttachments.svelte';
   import WorkLog from './WorkLog.svelte';
   import LogRow from './LogRow.svelte';
   import InlineOuts from './InlineOuts.svelte';
@@ -18,8 +18,6 @@
   import Answer from './Answer.svelte';
   import TurnFoot from './TurnFoot.svelte';
   import VoiceMsg from './VoiceMsg.svelte';
-  import { codexArtifactUrl, openPreview, kindOf } from '../../lib/preview.svelte.js';
-  import { openQuoted, parseChatRefName } from '../../lib/sessionRef.svelte.js';
   import { codex, leadOf, openThread, refreshSessions } from '../../lib/codex/store.svelte.js';
   import { spawnedInThread } from '../../lib/codex/thread/words.js';
   import { sentByTurn } from '../../lib/codex/turns.js';
@@ -46,36 +44,9 @@
 
   /* ---------------- 你的话 ---------------- */
 
-  const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
   // 气泡里显示（与选中复制）的字：主页「＋新目标」开的规划者线程，第一句末尾那段给模型的话不照登；重试发给服务端的仍是原文
   const userShown = $derived(stripBootNote(turn.user?.text || ''));
   const voices = $derived((turn.user?.attachments || []).filter((a) => a?.kind === 'voice'));
-  const atts = $derived((turn.user?.attachments || []).filter((a) => a?.path && a.kind !== 'voice').map((a) => {
-    // 引用的对话：侧车里记着 kind:'chat' + 来源；没记的老消息按存盘名认回来（<ts>-chatref-<agent>~<id>--<标题>.md，旧格式算 Codex 自己的）
-    const ref = a.kind === 'chat' && a.quoteId ? null : parseChatRefName(a.path, 'codex');
-    if (a.kind === 'chat' || ref) {
-      return {
-        ...a, kind: 'chat',
-        quoteId: a.quoteId || ref?.id || '', quoteAgent: a.quoteAgent || ref?.agent || 'codex',
-        name: String((a.kind === 'chat' && a.name) || ref?.title || a.name || baseName(a.path)),
-      };
-    }
-    const name = String(a.name || baseName(a.path));
-    // 引用的文件夹（侧栏项目拖进输入栏）：不按名字猜类型
-    const k = a.kind === 'folder' ? 'folder' : kindOf(name);
-    return { ...a, name, kind: k === 'other' ? a.kind || 'other' : k };
-  }));
-  function openAtt(a) {
-    const files = atts.filter((x) => x.kind !== 'chat');
-    const items = files.map((x) => ({ origin: 'codex', id: sid, path: x.path, name: x.name, kind: x.kind, size: x.size, mime: x.mime }));
-    openPreview(items, Math.max(0, files.indexOf(a)));
-  }
-  // 对话卡：本页的线程照常打开，别家的去那一家的分页打开（认不出会话 id 的老卡就当文件预览那份记录）
-  function openChat(a) {
-    if (a.quoteId) openQuoted(a, 'codex', openOwn);
-    else openPreview([{ origin: 'codex', id: sid, path: a.path, name: a.name, kind: 'text', size: a.size, mime: a.mime }], 0);
-  }
-
   /* ---------------- 会话协作：派出卡、已回报 ---------------- */
 
   const dark = $derived(ui.theme !== 'light');
@@ -118,23 +89,7 @@
 </script>
 
 <div class="turn">
-  {#if atts.length}
-    <div class="u-atts">
-      {#each atts as a}
-        {#if a.kind === 'image'}
-          <button class="u-img sq" onclick={() => openAtt(a)} title={a.name}><img src={codexArtifactUrl(sid, a.path, { name: a.name })} alt={a.name} loading="lazy" /></button>
-        {:else if a.kind === 'chat'}
-          <!-- 引用的对话：点了去被引的那段对话（任何一家） -->
-          <button class="u-file sq" onclick={() => openChat(a)} title={a.name}><Icon name="msg" size={16} /><span>{a.name}</span></button>
-        {:else if a.kind === 'folder'}
-          <!-- 引用的文件夹：只是一个路径，没有可预览的内容 -->
-          <span class="u-file dir sq" title={a.path}><Icon name="folder" size={16} /><span>{a.name}</span></span>
-        {:else}
-          <button class="u-file sq" onclick={() => openAtt(a)} title={a.name}><Icon name="file" size={16} /><span>{a.name}</span></button>
-        {/if}
-      {/each}
-    </div>
-  {/if}
+  <UserAttachments attachments={turn.user?.attachments} {sid} {openOwn} />
   <!-- 会话协作转来的消息开的这一轮：没有你的话，开头是「来自 …」那一行（同工作记录里插进来的那种，不随记录收起） -->
   {#if turn.relay}<LogRow row={turn.relay} {turn} {sid} />{/if}
   {#each voices as v, i (i)}<VoiceMsg clip={v} {sid} {fresh} />{/each}
@@ -163,12 +118,5 @@
 </div>
 
 <style>
-  .u-atts { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: min(80%, 560px); margin-bottom: -4px; }
-  .u-img { --r: 12px; overflow: hidden; border: 1px solid var(--line2); background: var(--fill1); }
-  .u-img img { display: block; width: 72px; height: 72px; object-fit: cover; }
-  .u-file { display: inline-flex; align-items: center; gap: 6px; height: 32px; max-width: 240px; padding: 0 10px; --r: 10px; background: var(--fill2); color: var(--fg2); font-size: 12.5px; transition: background-color var(--d-2); }
-  .u-file:hover { background: var(--fill3); }
-  .u-file.dir:hover { background: var(--fill2); }
-  .u-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .log-wrap { display: flex; flex-direction: column; }
 </style>

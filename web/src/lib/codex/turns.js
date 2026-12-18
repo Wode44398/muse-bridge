@@ -39,6 +39,7 @@ export function newTurn({ text = '', attachments = [], live = false, id = null }
     shown: live ? 0 : -1,       // 呈现到第几个字（-1 = 全部；实时轮由宿主按帧放字）
     status: live ? 'think' : 'done',   // think | exec | ask | write | done | error | stopped
     startedAt: live ? Date.now() : null,
+    turnUsage: null,
     endedAt: null,
     plan: null,                 // { explanation, steps:[{ step, status }] }
     planText: '',               // 计划模式出的计划正文
@@ -311,19 +312,23 @@ export function applyMidMessage(turn, ev) {
 /** 用户中途插话（乐观上屏 + SSE 广播 + 跨端 / 重连回放）：按 id 或末尾 pending 同文本去重。 */
 export function applySteer(turn, ev) {
   const text = String(ev?.text || '').trim();
-  if (!text) return null;
+  const attachments = Array.isArray(ev?.attachments) ? ev.attachments.filter(a => a?.path) : [];
+  if (!text && !attachments.length) return null;
   const id = ev?.id ? String(ev.id) : '';
   const pending = ev?.pending === true;
   let existing = id ? turn.rows.find((r) => r.kind === 'steer' && !r.relay && r.id === id) : null;
   if (!existing && !pending) {
     for (let i = turn.rows.length - 1; i >= 0; i--) {
       const r = turn.rows[i];
-      if (r.kind === 'steer' && !r.relay && r.pending && norm(r.text) === norm(text)) { existing = r; break; }
+      if (r.kind === 'steer' && !r.relay && r.pending && norm(r.text) === norm(text)
+          && (r.attachments?.length || 0) === attachments.length
+          && attachments.every((a, j) => a.path === r.attachments[j].path)) { existing = r; break; }
     }
   }
   if (existing) {
     if (id) existing.id = id;
     existing.text = text;
+    if (attachments.length && !existing.attachments?.length) existing.attachments = attachments;
     if (!pending) { existing.pending = false; delete existing.failed; }
     return existing;
   }
@@ -331,7 +336,7 @@ export function applySteer(turn, ev) {
   if (turn.status === 'write') turn.status = 'think';
   const prev = lastRow(turn);
   if (prev?.kind === 'explore') prev.closed = true;
-  const row = { kind: 'steer', id: id || ('steer:' + turn.rows.length), text, ...(pending ? { pending: true } : {}) };
+  const row = { kind: 'steer', id: id || ('steer:' + turn.rows.length), text, ...(attachments.length ? { attachments } : {}), ...(pending ? { pending: true } : {}) };
   turn.rows.push(row);
   return row;
 }
@@ -486,6 +491,7 @@ export function applyEvent(turn, ev) {
       out.rateLimits = ev;
       return out;
     case 'context-usage':
+      if (ev.turnUsage) turn.turnUsage = ev.turnUsage;
       out.ctx = ev.contextUsage || null;
       return out;
     case 'queue':
@@ -736,7 +742,7 @@ export function toolFromItem(item) {
 }
 
 const userText = (item) => (Array.isArray(item?.content) ? item.content.filter((c) => c?.type === 'text').map((c) => c.text || '').join('\n') : '');
-const userImages = (item) => (Array.isArray(item?.content) ? item.content.filter((c) => c?.type === 'localImage' && c.path).map((c) => ({ path: c.path, name: baseName(c.path), kind: 'image' })) : []);
+export const userImages = (item) => (Array.isArray(item?.content) ? item.content.filter((c) => c?.type === 'localImage' && c.path).map((c) => ({ path: c.path, name: baseName(c.path), kind: 'image' })) : []);
 
 // 语音：侧车里记着时长和波形（mergeHistory 会换上去）；这里只有路径，时长从文件名里取
 const userAudios = (item) => (Array.isArray(item?.content) ? item.content.filter((c) => c?.type === 'localAudio' && c.path).map((c) => ({ path: c.path, name: baseName(c.path), kind: 'voice', ms: voiceMsOfName(c.path) || 0 })) : []);
@@ -768,7 +774,13 @@ export function turnFromHistory(t) {
         continue;
       }
       if (!sawUser) { turn.user = { text: txt, attachments: [...userImages(item), ...userAudios(item)] }; sawUser = true; }
-      else if (txt) { flushFinalsToMid(); turn.rows.push({ kind: 'steer', id: item.id, text: txt }); }
+      else {
+        const attachments = userImages(item);
+        if (txt || attachments.length) {
+          flushFinalsToMid();
+          turn.rows.push({ kind: 'steer', id: item.id, text: txt, ...(attachments.length ? { attachments } : {}) });
+        }
+      }
       continue;
     }
     if (item.type === 'agentMessage') {
@@ -828,12 +840,13 @@ export function mergeHistory(rawTurns, messages) {
     const m = msgs[i];
     if (m.role !== 'user') continue;
     const reply = msgs[i + 1]?.role === 'assistant' ? msgs[i + 1] : null;
-    side.push({ text: m.text || '', attachments: m.attachments || [], reply: reply?.text || '', produced: reply?.attachments || [] });
+    side.push({ index: side.length, turnId: reply?.record?.turnId, text: m.text || '', attachments: m.attachments || [], reply: reply?.text || '', produced: reply?.attachments || [] });
   }
   if (!Array.isArray(rawTurns) || !rawTurns.length) {
     return side.map((s) => {
       const head = liveHead(s.text);
-      const turn = newTurn({ text: head.text, attachments: s.attachments });
+      const turn = newTurn({ text: head.text, attachments: s.attachments, id: s.turnId || null });
+      turn.sideIndex = s.index;
       if (head.relay) turn.relay = head.relay;
       turn.answer = s.reply;
       turn.attachments = s.produced;
@@ -848,9 +861,10 @@ export function mergeHistory(rawTurns, messages) {
     let k = j;
     // 转来的轮没有用户气泡（turn.user.text 为空），拿原文对（侧车里记的也是带前缀的原文）
     const said = turn.userRaw || turn.user.text;
-    while (k < side.length && norm(side[k].text) !== norm(said)) k++;
+    while (k < side.length && (side[k].turnId && turn.id ? side[k].turnId !== turn.id : norm(side[k].text) !== norm(said))) k++;
     if (k >= side.length) continue;
     const s = side[k];
+    turn.sideIndex = s.index;
     j = k + 1;
     if (s.attachments.length) turn.user.attachments = s.attachments;
     if (s.produced.length) turn.attachments = s.produced;

@@ -2,7 +2,7 @@
   // Codex 分页外壳（只做编排）：窄栏 + 一张圆角面板（线程列表 / 对话 / 工作区）+ 页面级弹层。
   // 数据在 lib/codex/store.svelte.js；各块组件在本目录。设计依据《Codex分页重做方案》与 demo 第二版。
   import './theme.css';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, tick } from 'svelte';
   import { ui, me } from '../../lib/state.svelte.js';
   import { layout, makeSideYield } from '../../lib/layout.svelte.js';
   import { pushBackLayer } from '../../lib/nav.js';
@@ -12,7 +12,7 @@
   import { touchGuard } from '../../lib/selection.js';
   import { hasNativePickDirectory, nativePickDirectory } from '../../lib/nativeDesktop.js';
   import { t } from '../../lib/i18n.js';
-  import { codex, current, bootCodex, refreshAll, newThread, createProjectAt, projectOf, leadOf, loadUsage } from '../../lib/codex/store.svelte.js';
+  import { codex, current, bootCodex, refreshAll, newThread, createProjectAt, projectOf, loadUsage } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { codexDrop, onWsDragOver, onWsDrop } from '../../lib/codex/page/drop.js';
   import { wireLaunch } from '../../lib/codex/page/launch.js';
@@ -31,9 +31,8 @@
   import ProjectMenu from './ProjectMenu.svelte';
   import ProjectRowMenu from './ProjectRowMenu.svelte';
   import AccountMenu from './AccountMenu.svelte';
-  import TasksPage from './pages/TasksPage.svelte';
-  import PluginsPage from './pages/PluginsPage.svelte';
-  import LibraryPage from './pages/LibraryPage.svelte';
+  import Journal from './pages/Journal.svelte';
+  import { inboxRows, loadSeen, seen, nameOf } from '../../lib/codex/journal.svelte.js';
   import Icon from './Icon.svelte';
 
   const isActive = $derived(ui.screen === 'chatgpt');
@@ -47,12 +46,34 @@
   let pickOpen = $state(false);
   let rootEl = $state(null);
 
-  const attn = $derived(codex.sessions.some((s) => {
-    const l = leadOf(s.id);
-    return l === 'ask' || l === 'unread' || l === 'error';
-  }));
+  const attn = $derived(inboxRows().length > 0);
+  const page = $derived(codex.returnView?.from || codex.view);
+  let viewport = $state(null);
+  async function backToJournal() {
+    const target = codex.returnView;
+    if (!target) return;
+    codex.jump = null;
+    codex.returnView = null;
+    codex.view = target.from;
+    await tick();
+    if (viewport) viewport.scrollTop = target.scroll;
+  }
+  $effect(() => {
+    if (codex.returnView && codex.view === 'threads') return pushBackLayer(backToJournal, { name: 'codex-result' });
+  });
+  function readVisibleThread() {
+    if (!isActive || ui.settingsOpen || codex.view !== 'threads' || document.hidden || !codex.sessionId) return;
+    const session = codex.sessions.find(s => s.id === codex.sessionId);
+    if (session && !thread.loading && (thread.loaded || thread.turns.length)) {
+      void session.latest?.at;
+      void codex.unread[session.id];
+      untrack(() => seen(session));
+    }
+  }
+  $effect(readVisibleThread);
 
   onMount(() => {
+    loadSeen();
     bootCodex();
     const html = document.documentElement;
     const sync = () => { wco = html.dataset.wco === '1'; };
@@ -125,7 +146,7 @@
   const dockAside = $derived(codex.sideOpen ? sideWidth : 0);
 
   // —— 系统返回：这一页里开着的每一样各占一层，后开先关（工作区自己占一层，见 dock/Workbench）——
-  // 窄栏的那几页（定时任务 / 插件与技能 / 产物）是从线程往里走了一级：返回回线程，不是直接离开 Codex。
+  // 窄栏的那几页（收件箱、项目时间线与搜索）是从线程往里走了一级：返回回线程，不是直接离开 Codex。
   // 手机上它们没有顶栏、窄栏又收在抽屉里，所以页头另给一颗回线程的键（模板里的 .pg-bar）
   function backToThreads() { closePop(); codex.view = 'threads'; }
   const subPage = $derived(codex.view !== 'threads');
@@ -169,6 +190,7 @@
   }
 </script>
 
+<svelte:document onvisibilitychange={readVisibleThread} />
 <svelte:window onkeydown={onKey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -201,14 +223,15 @@
           </div>
           <Composer onAddProject={addProject} />
         </div>
-        {#if codex.view !== 'threads'}
-          <div class="pg">
+        {#if codex.returnView}
+          <button class="tbtn journal-return" onclick={backToJournal}><Icon name="back" />{codex.returnView.missing ? t('原消息不可用') + ' · ' : ''}{nameOf(page)}</button>
+        {/if}
+        {#if page !== 'threads'}
+          <div class="pg" bind:this={viewport}>
             <div class="pg-bar">
               <button class="ibtn" title={t('返回线程')} aria-label={t('返回线程')} onclick={backToThreads}><Icon name="back" /></button>
             </div>
-            {#if codex.view === 'tasks'}<TasksPage />
-            {:else if codex.view === 'plugins'}<PluginsPage />
-            {:else if codex.view === 'library'}<LibraryPage />{/if}
+            {#key page}<Journal view={page} />{/key}
           </div>
         {/if}
       </main>

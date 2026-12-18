@@ -39,6 +39,8 @@
     idleOptions,
     maxRunsOptions,
   } from '../../../../lib/codex/settings-logic.js';
+  import { styleFields, customized, styleDefaults, styleScope } from '../../../../lib/codex/personalization.js';
+  import CodexMemory from './CodexMemory.svelte';
   import CodexPoolSection from './CodexPoolSection.svelte';
   import CodexAccountSubpages from './CodexAccountSubpages.svelte';
   import CodexLoginSubpages from './CodexLoginSubpages.svelte';
@@ -71,6 +73,7 @@
   const adminPol = $derived(approvalOf('admin'));
   const memberPol = $derived(approvalOf('member'));
   const bh = $derived(behavior());
+  const styles = $derived(styleFields());
   const instr = $derived(String(bh.instructions ?? ''));
   const instrPreview = $derived(instr.trim() ? (instr.trim().replace(/\s+/g, ' ').slice(0, 14) + (instr.trim().length > 14 ? '…' : '')) : t('未设置'));
   $effect(() => { if (enabled && pid === 'ag-codex') untrack(() => loadPets()); });
@@ -139,12 +142,14 @@
         <Toggle checked={codexPrefs.haptics} onchange={() => setCodexPref('haptics', !codexPrefs.haptics)} label={t('输出时触感反馈')} />
       </span>
     </div>
-    <div class="r" data-k="brief">
-      <span class="r-main">
-        <span class="r-tx"><span>{t('简略信息流')}</span></span>
-        <Toggle checked={codexPrefs.brief} onchange={() => setCodexPref('brief', !codexPrefs.brief)} label={t('简略信息流')} />
-      </span>
-    </div>
+    {#each [['brief', t('简略信息流')], ['tokenUsage', t('本轮 Token 消耗')], ['tokenSpeed', t('Token 平均输出速度')]] as [key, label] (key)}
+      <div class="r" data-k={key}>
+        <span class="r-main">
+          <span class="r-tx"><span>{label}</span></span>
+          <Toggle checked={codexPrefs[key]} onchange={() => setCodexPref(key, !codexPrefs[key])} {label} />
+        </span>
+      </div>
+    {/each}
   </div>
 {/snippet}
 
@@ -189,6 +194,8 @@
     <!-- 更多 -->
     <h2 class="ghead">{t('更多')}</h2>
     <div class="ig">
+      {@render pushRow('cx:g:personal', t('个性化'), optionLabel(styles[0].opts, bh.baseStyle))}
+      {@render pushRow('cx:g:memory', t('Codex 记忆'), '')}
       {@render pushRow('cx:g:defaults', t('新对话默认设置'), optionLabel(verbosityOptions(), bh.verbosity ?? ''))}
       {#if ags.multiUser}{@render pushRow('cx:g:member', t('成员默认设置'), approvalLabel(memberPol.approvalPolicy))}{/if}
       {@render pushRow('cx:g:look', t('外观'), codexPrefs.pet && !noPets ? petLabel(codexPrefs.petName) : '')}
@@ -237,9 +244,31 @@
         <Toggle checked={bh.networkAccess === true} onchange={() => behaviorIn('defaults', 'networkAccess', bh.networkAccess !== true)} label={t('允许网络访问')} />
       </span>
     </div>
-    {@render pushRow('cx:instructions', t('自定义指令'), instrPreview, 'instructions')}
   </div>
   {@render err(errAt('behavior', 'defaults'))}
+{:else if pid === 'cx:g:personal' && cx.admin}
+  <div class="ig">
+    {@render pushRow('cx:style:baseStyle', styles[0].title, optionLabel(styles[0].opts, bh.baseStyle), 'baseStyle')}
+  </div>
+  <h2 class="ghead">{t('特征')}</h2>
+  <div class="ig">
+    {#each styles.slice(1) as field (field.key)}
+      {@render pushRow('cx:style:' + field.key, field.title, optionLabel(field.opts, bh[field.key]), field.key)}
+    {/each}
+    {#if customized(bh)}
+      <button class="r" type="button" onclick={() => settingsIn('style', { behavior: styleDefaults() })}>
+        <span class="r-main"><span class="r-tx accent">{t('恢复默认风格')}</span></span>
+      </button>
+    {/if}
+  </div>
+  <p class="gfoot">{styleScope()}</p>
+  {@render err(errAt('settings', 'style'))}
+  {@render err(cx.errors.behavior)}
+  <div class="ig">
+    {@render pushRow('cx:instructions', t('自定义指令'), instrPreview, 'instructions')}
+  </div>
+{:else if pid === 'cx:g:memory' && cx.admin}
+  <CodexMemory {onModal} />
 {:else if pid === 'cx:g:member'}
   <div class="ig">
     {@render pushRow('cx:member-approval', t('批准策略'), approvalLabel(memberPol.approvalPolicy))}

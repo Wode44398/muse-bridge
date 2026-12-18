@@ -31,8 +31,8 @@ const DEFAULTS = {
 // Gemini 3 (thinkingLevel) vs Gemini 2.5 (thinkingBudget). Map the unified effort
 // ladder to the family's actual knob. See catalog.ts for which tiers each model
 // exposes; this only translates whatever level survives the clamp.
-// 「3 代」= 3 及以后（含 gemini-4-argon）：thinkingLevel、thoughtSignature、可混 google_search。只有 1.x/2.x 例外。
-const GEN3_PLUS = /gemini-(?![12]\.)\d/i;
+// 「3 代」= 3 及以后（含 gemini-4-* 与不带代数段的 gemini-helium 等元素代号）：thinkingLevel、thoughtSignature、可混 google_search。只有 1.x/2.x 例外。
+const GEN3_PLUS = /gemini-(?:(?![12]\.)\d|(?:helium|hydrogen|neon|argon|carbon|lithium|beryllium|boron|nitrogen|oxygen|fluorine|krypton|xenon|radon)(?:$|-))/i;
 function thinkingConfig(model: string, level: string): Record<string, unknown> | undefined {
   if (level === "off") {
     // Only Gemini 2.5 can truly disable thinking (budget 0). Gemini 3 has no off.
@@ -42,10 +42,10 @@ function thinkingConfig(model: string, level: string): Record<string, unknown> |
     return undefined;
   }
   if (GEN3_PLUS.test(model)) {
-    // thinkingLevel: MINIMAL | LOW | MEDIUM | HIGH. MINIMAL 只有 3.5 Flash 有（3.1 Pro 拒收），catalog 只给 3.5 Flash 这一档。
-    // Gemini 4 Hydrogen / Neon 多一档 XHIGH（2026-12-02 Vertex 实测；Argon / Carbon 发 XHIGH 是 400）。别的型号上
+    // thinkingLevel: MINIMAL | LOW | MEDIUM | HIGH (3.5 Flash 与 Helium 有 MINIMAL)。
+    // Gemini Helium / 4 Hydrogen / 4 Neon 多一档 XHIGH（Vertex / Dev API 实测；Argon / Carbon 发 XHIGH 是 400）。别的型号上
     // xhigh / max 只可能来自没走 clamp 的旧值——落到 HIGH。
-    const top = /gemini-4-(?:hydrogen|neon)/i.test(model) ? "XHIGH" : "HIGH";
+    const top = /gemini-(?:4-(?:hydrogen|neon|helium)|helium(?:$|-))/i.test(model) ? "XHIGH" : "HIGH";
     const lv = level === "max" || level === "xhigh" ? top : level.toUpperCase();
     return { thinkingLevel: lv, includeThoughts: true };
   }

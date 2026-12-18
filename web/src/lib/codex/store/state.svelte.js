@@ -31,7 +31,10 @@ export const codex = $state({
   models: null,            // GET /api/codex/models 原样
   settings: null,          // GET /api/codex/settings 的 effective
   // —— 视图 ——
-  view: 'threads',         // 窄栏：threads | tasks | plugins | library
+  view: 'threads',         // 窄栏：threads | inbox | timeline | search
+  jump: null,
+  returnView: null,
+  seen: {},
   sideOpen: true,          // 桌面侧栏
   drawer: false,           // 手机抽屉
   search: '',              // 侧栏搜索
@@ -52,6 +55,7 @@ export function blankThread(id, patch = {}) {
     queue: [],               // 排队的消息 [{ id, text }]
     ctx: null,               // 上下文用量 { used, total, pct }
     last: null,              // 上一轮实际用的 { model, effort, serviceTier, sandbox, approvalPolicy }
+    pendingSelection: null,   // 手动为下一轮选的档，历史和当前轮重放都不能覆盖
     accountId: '',
     projectId: '',
     title: '',

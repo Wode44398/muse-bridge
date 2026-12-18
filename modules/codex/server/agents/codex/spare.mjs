@@ -29,6 +29,14 @@ function discard(e) {
   }).catch(() => {});
 }
 
+export function invalidateSpares(accountId) {
+  for (const [key, entry] of spares) {
+    if (accountId && entry.accountId !== accountId) continue;
+    spares.delete(key);
+    discard(entry);
+  }
+}
+
 let sweeper = null;
 function startSweeper() {
   if (sweeper) return;

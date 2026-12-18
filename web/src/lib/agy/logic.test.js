@@ -42,6 +42,7 @@ test('groupModels / extractThoughtOptions / extractModeOptions：按系列分组
       currentValue: 'gemini-4-hydrogen',
       options: [
         { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
+        { value: 'gemini-helium', name: 'Gemini Helium' },
         { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
         { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
         { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
@@ -75,7 +76,7 @@ test('groupModels / extractThoughtOptions / extractModeOptions：按系列分组
   const grouped = groupModels(configOptions);
   assert.equal(grouped.current, 'gemini-4-hydrogen');
   assert.deepEqual(grouped.groups.map((g) => g.series), ['Gemini 4', 'Gemini 3.8', 'Claude', 'GPT-OSS']);
-  assert.equal(grouped.groups[0].models.length, 2);
+  assert.equal(grouped.groups[0].models.length, 3);
 
   const thoughts = extractThoughtOptions(configOptions);
   assert.equal(thoughts.current, 'xhigh');
@@ -886,6 +887,12 @@ test('parseAgyModelAndEffort：准确拆出真实 agy 转录中的基础模型�
     modelId: 'gemini-4-neon',
     modelName: 'Gemini 4 Neon',
     effort: 'xhigh',
+  });
+  assert.deepEqual(parseAgyModelAndEffort('gemini-helium-tiered-high'), {
+    raw: 'gemini-helium-tiered-high',
+    modelId: 'gemini-helium',
+    modelName: 'Gemini Helium',
+    effort: 'high',
   });
   assert.deepEqual(parseAgyModelAndEffort('gemini-3.8-flash-medium'), {
     raw: 'gemini-3.8-flash-medium',

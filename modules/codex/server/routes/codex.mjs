@@ -1,6 +1,7 @@
 // Codex CLI sidecar endpoints — conversation list / get / delete, scoped to the
 // caller's own codex-history dir. The runChat path lives in agents/codex.mjs.
 
+import { registerJournal } from './journal.mjs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import * as codexHist from '../codex-history.mjs';
@@ -45,6 +46,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     if (!ownsThread(ctx, id)) return null;
     return pool.serverForThread(ctx, { accountId: threadAccount(id) })?.home || null;
   };
+  registerJournal(router, codexCtx, homeOfSession);
   const migrateLegacySessions = (ctx) => {
     const hasLoose = codexHist.listConversations(ctx.codexHist).some((session) => !session.projectId);
     if (!hasLoose) return;
@@ -147,7 +149,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     migrateLegacySessions(ctx);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     // 工作组标记（12-15，核心 collab/list-tags.mjs）：协作空间里在组里的线程带 collab，侧栏第一帧就排出工作组块
-    res.end(JSON.stringify({ sessions: tagSessions(ctx, 'codex', codexHist.listConversations(ctx.codexHist)) }));
+    res.end(JSON.stringify({ sessions: tagSessions(ctx, 'codex', codexHist.listConversations(ctx.codexHist, { inbox: true })) }));
   });
 
   router.on('GET', '/api/codex/projects', (req, res) => {

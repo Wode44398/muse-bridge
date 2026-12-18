@@ -1,8 +1,4 @@
 <script>
-  // 窄栏：杂项都在这里，不和线程列表混（方案第十五节第 8 条）。
-  // 从上到下：bridge 月桥（回主页）、线程、定时任务、插件与技能、产物，账号头像在最底下。
-  // 选中的那一项底下垫一块底色，换页时滑过去；有线程在等你（审批、跑完没看、出错）而你在别的页时，「线程」上挂一个蓝点
-  // （点的显隐由 .cx 根上的 data-attn 驱动，见 theme.css）。手机上窄栏和线程列表一起收在抽屉里。
   import { shownName, initialOf } from '../../lib/profile.svelte.js';
   import { onMount, tick } from 'svelte';
   import { t } from '../../lib/i18n.js';
@@ -16,11 +12,8 @@
   import Icon from './Icon.svelte';
   import LottieIcon from './LottieIcon.svelte';
 
-  const PAGES = [
-    { v: 'tasks', lot: 'sidebar-tasks', icon: 'clock', label: () => t('定时任务') },
-    { v: 'plugins', lot: 'sidebar-plugins', icon: 'sliders', label: () => t('插件与技能') },
-    { v: 'library', lot: 'sidebar-library', icon: 'image', label: () => t('产物') },
-  ];
+  import { nameOf } from '../../lib/codex/journal.svelte.js';
+  const PAGES = ['inbox', 'timeline', 'search'];
 
   let navEl = $state(null);
   let selEl = $state(null);
@@ -30,6 +23,7 @@
 
   function setView(v) {
     closePop();
+    codex.returnView = null; codex.jump = null;
     codex.view = v;
     // 手机上：去别的页就收起抽屉（那几页在主区）；点「线程」留在抽屉里看列表
     if (!layout.side && v !== 'threads') codex.drawer = false;
@@ -81,11 +75,22 @@
   </button>
   <span class="rl-sep"></span>
   <button class="rl-btn" class:on={codex.view === 'threads'} data-view="threads" title={t('线程')} aria-label={t('线程')} aria-current={codex.view === 'threads' ? 'page' : undefined} onclick={() => setView('threads')}>
-    <Icon name="msg" /><i class="rl-dot"></i>
+    <Icon name="msg" />
   </button>
-  {#each PAGES as p (p.v)}
-    <button class="rl-btn" class:on={codex.view === p.v} data-view={p.v} title={p.label()} aria-label={p.label()} aria-current={codex.view === p.v ? 'page' : undefined} onclick={() => setView(p.v)}>
-      <LottieIcon name={p.lot} icon={p.icon} />
+  {#each PAGES as v (v)}
+    <button class="rl-btn" class:on={codex.view === v} data-view={v} title={nameOf(v)} aria-label={nameOf(v)} aria-current={codex.view === v ? 'page' : undefined} onclick={() => setView(v)}>
+      {#if v === 'search'}<LottieIcon name="sidebar-search" icon="search" />
+      {:else}
+        <svg class="journal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          {#if v === 'inbox'}
+            <path d="M3 13 6.1 5.9Q6.6 5 7.8 5h8.4q1.2 0 1.7.9L21 13v4q0 2-2 2H5q-2 0-2-2z"/>
+            <path class="hinge" d="M3 13h5l1.5 2h5l1.5-2h5"/>
+          {:else}
+            <path d="M6 3v3m0 5v6m5-10h9m-9 10h6"/><circle cx="6" cy="8.5" r="2.5"/><circle cx="6" cy="18" r="1.8" fill="currentColor"/>
+          {/if}
+        </svg>
+        {#if v === 'inbox'}<i class="rl-dot"></i>{/if}
+      {/if}
     </button>
   {/each}
   <span class="rl-grow"></span>

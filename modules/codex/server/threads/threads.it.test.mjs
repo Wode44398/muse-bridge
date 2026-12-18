@@ -51,13 +51,13 @@ async function setup(t, script) {
     await mock.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
-  const chat = async (message, sessionId) => {
+  const chat = async (message, sessionId, expected = 'done') => {
     const res = fakeRes();
     await runCodexChat({}, res, {
       message, sessionId, codexModel: 'mock-model', codexEffort: 'medium', codexAccount: ACC,
       codexProject: { id: 'p1', name: 'p', path: work }, attachments: [], attachmentMeta: [], ctx,
     });
-    const done = res.events.find((e) => e.type === 'done');
+    const done = res.events.find((e) => e.type === expected);
     assert.ok(done, '这一轮应完成：' + JSON.stringify(res.events.filter((e) => e.type === 'error')) + (res.body || ''));
     return { res, sessionId: done.sessionId };
   };
@@ -97,6 +97,50 @@ test('历史分页（含进程重启后冷读）、改名、分叉、回退', { 
   const last = userTexts(mock.posts().at(-1).body);
   assert.match(last, /第一句/);
   assert.doesNotMatch(last, /第二句/, '回退掉的那一轮不再进上下文');
+});
+
+test('纯图片插话经真实 Codex 进入模型输入和历史', { skip, timeout: 90_000 }, async (t) => {
+  const { mock, ctx, chat, work } = await setup(t, (body, n) => ({ items: [mockText('答 ' + n)], delayMs: /慢一点/.test(inputOf(body)) ? 2000 : 0 }));
+  const img = path.join(work, 'steer.png');
+  writeFileSync(img, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  const { sessionId: session } = await chat('开头');
+  const pending = chat('慢一点', session);
+  for (let i = 0; i < 100 && !mock.posts().some(p => /慢一点/.test(inputOf(p.body))); i++) await sleep(50);
+  try {
+    await assert.rejects(ops.steer(ctx, { session, text: '不能仅发送这段文字', attachments: [img, img + '.missing'] }), /附件不存在/);
+    const queued = await ops.queueAdd(ctx, { session, attachments: [img] }, { human: true });
+    const id = queued.result.queuedSubmission.id;
+    await ops.queueUpdate(ctx, { session, id, text: '看图', attachments: [img] }, { human: true });
+    const q = (await ops.queueList(ctx, { session })).queue.find(x => x.id === id);
+    assert.ok(q.input.some(c => c.type === 'localImage' && c.path === img));
+    assert.equal(q.input[0].text, '看图');
+    const { recalled } = await ops.queueDelete(ctx, { session, id, recall: true });
+    assert.equal(recalled.text, '看图');
+    assert.equal(recalled.attachments[0].path, img);
+    await ops.steer(ctx, { session, attachments: [img], clientId: 'image-only' });
+    await ops.steer(ctx, { session, text: '看这两张', attachments: [img, img], clientId: 'two-images' });
+  } finally { await pending; }
+  hostOf(ACC).killSync();
+  const page = await ops.listTurns(ctx, { session, sort: 'asc' });
+  const messages = page.turns.at(-1).items.filter(x => x.type === 'userMessage');
+  const item = messages.find(x => x.clientId === 'image-only');
+  const mixed = messages.find(x => x.clientId === 'two-images');
+  assert.equal(mixed.content.filter(c => c.type === 'localImage').length, 2);
+  assert.ok(mixed.content.some(c => c.text === '看这两张'));
+  assert.equal(item.clientId, 'image-only');
+  assert.ok(mock.posts().some(p => /input_image/.test(userTexts(p.body))));
+  assert.ok(item.content.some(c => c.type === 'localImage' && c.path === img));
+
+  const before = codexHist.loadConversation(session, ctx.codexHist).messages.length;
+  await ops.queueAdd(ctx, { session, attachments: [img] }, { human: true });
+  for (let i = 0; i < 250 && codexHist.loadConversation(session, ctx.codexHist).messages.length === before; i++) await sleep(50);
+  const user = codexHist.loadConversation(session, ctx.codexHist).messages.at(-2);
+  assert.equal(user.attachments[0]?.path, img);
+  assert.equal(user.text, '');
+  const latest = await ops.listTurns(ctx, { session, sort: 'asc' });
+  const queuedUser = latest.turns.at(-1).items.find(x => x.type === 'userMessage');
+  assert.ok(queuedUser.content.some(c => c.type === 'localImage' && c.path === img));
+
 });
 
 test('插话进当前轮；排队消息在空闲时开跑并被认领成一轮；压缩；归档', { skip, timeout: 240_000 }, async (t) => {
@@ -141,4 +185,51 @@ test('插话进当前轮；排队消息在空闲时开跑并被认领成一轮�
   assert.equal(codexHist.listConversations(ctx.codexHist).find((c) => c.id === sid).archived, true);
   await ops.archive(ctx, { session: sid, archived: false });
   assert.equal(codexHist.listConversations(ctx.codexHist).find((c) => c.id === sid).archived, false);
+});
+
+test('发送时机：撤回、择机插入和立即中断', { skip, timeout: 90_000 }, async (t) => {
+  const { ctx, chat, mock } = await setup(t, body => {
+    const last = (body.input || []).filter(x => x.role === 'user').at(-1);
+    return { items: [mockText('收到')], delayMs: /等步骤|等中断/.test(JSON.stringify(last)) ? 3000 : 0 };
+  });
+  const { sessionId: session } = await chat('开头');
+  const add = (delivery, text) => ops.queueAdd(ctx, { session, delivery, text }, { human: true });
+  const list = async () => (await ops.queueList(ctx, { session })).queue;
+  const waitInput = async (txt) => {
+    for (let i = 0; i < 200; i++) {
+      if (mock.posts().some(p => userTexts(p.body).includes(txt))) return;
+      await sleep(50);
+    }
+    assert.fail('模型未收到 ' + txt);
+  };
+  const first = chat('等步骤', session);
+  await waitInput('等步骤');
+  for (const mode of ['step', 'queue']) {
+    const q = (await add(mode, '要撤回' + mode)).result.queuedSubmission;
+    assert.equal((await list()).length, 1);
+    const { recalled } = await ops.queueDelete(ctx, { session, id: q.id, recall: true });
+    assert.equal(recalled.text, '要撤回' + mode);
+    assert.equal(recalled.delivery || 'queue', mode);
+    assert.equal((await list()).length, 0);
+    await assert.rejects(ops.queueDelete(ctx, { session, id: q.id }));
+  }
+  await add('step', '插在步骤中');
+  assert.equal((await list())[0].delivery, 'step');
+  await first;
+  await waitInput('插在步骤中');
+  assert.ok(!mock.posts().some(p => userTexts(p.body).includes('要撤回')));
+  const page = await ops.listTurns(ctx, { session, sort: 'asc' });
+  assert.ok(page.turns[1].items.some(i => i.type === 'userMessage' && i.content.some(c => c.text === '插在步骤中')), '应在同一轮插入');
+  const second = chat('等中断', session, 'interrupted');
+  await waitInput('等中断');
+  await add('queue', '先排队但后发送');
+  const r = await add('interrupt', '中断后这句优先');
+  assert.ok(!r.warning, r.warning);
+  await second;
+  await waitInput('中断后这句优先');
+  await waitInput('先排队但后发送');
+  const index = txt => mock.posts().findIndex(p => userTexts(p.body).includes(txt));
+  assert.ok(index('中断后这句优先') < index('先排队但后发送'));
+  assert.equal((await list()).length, 0);
+  for (let i = 0; i < 100 && hostOf(ACC).activeTurnId(session); i++) await sleep(50);
 });

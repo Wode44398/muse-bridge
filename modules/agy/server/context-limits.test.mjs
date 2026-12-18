@@ -94,6 +94,8 @@ test('lookupModelContextLimit：实时表优先于兜底表，兼容别名，未
   assert.equal(lookupModelContextLimit('gemini-4-neon', { liveLimits: live }), 900000);
   assert.equal(lookupModelContextLimit('gemini-3-8-flash', { liveLimits: live }), 256000);
   assert.equal(lookupModelContextLimit('claude-opus-4-6-thinking', { liveLimits: null }), 160000);
+  assert.equal(lookupModelContextLimit('gemini-helium', { liveLimits: null }), 512000);
+  assert.equal(lookupModelContextLimit('gemini-helium-tiered-high', { liveLimits: null }), 512000);
   assert.equal(lookupModelContextLimit('gpt-oss-120b-medium', { liveLimits: null }), 80000);
   assert.equal(lookupModelContextLimit('brand-new-unknown-model', { liveLimits: live }), null);
 });

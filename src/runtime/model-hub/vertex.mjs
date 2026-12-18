@@ -137,23 +137,26 @@ export async function handleVertex({ service, proto, rest, search, method, body,
 // —— 内置型号表（实测值；别的型号按名字猜）——
 // gemini-4-carbon（2026-11-10，global 区）：thinkingLevel 收 LOW / MEDIUM / HIGH，MINIMAL 400，thinkingBudget 400；能识图。
 export const VERTEX_KNOWN_MODELS = Object.freeze([
-  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', contextWindow: 1_048_576, maxOutput: 32_768, vision: true },
-  { id: 'gemini-4-argon', label: 'Gemini 4 Argon', contextWindow: 1_048_576, maxOutput: 32_768, vision: true },
-  // Hydrogen / Neon（2026-12-02 global 区实测）：thinkingLevel 多收 XHIGH，MINIMAL 400；输出按 Google 官方目录 65,536（端点不校验）
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
+  // Helium（2026-12-18 global 区实测）：官方 ID 为 gemini-helium（无 -4-），thinkingLevel 收 MINIMAL–XHIGH 五档，输出 65,536
+  { id: 'gemini-helium', label: 'Gemini Helium', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
   { id: 'gemini-4-neon', label: 'Gemini 4 Neon', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', contextWindow: 1_048_576, maxOutput: 32_768, vision: true },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
+  { id: 'gemini-4-argon', label: 'Gemini 4 Argon', contextWindow: 1_048_576, maxOutput: 32_768, vision: true },
   { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
   { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', contextWindow: 1_048_576, maxOutput: 65_536, vision: true },
 ]);
-export const VERTEX_DEFAULT_MODELS = Object.freeze(['gemini-4-carbon', 'gemini-4-argon']);
+export const VERTEX_DEFAULT_MODELS = Object.freeze(['gemini-helium', 'gemini-4-neon', 'gemini-4-carbon']);
 
 // —— 检测（2026-11-15）：Vertex 目录里有哪些对话模型、在对话区能不能调 ——
 // 目录列出 ≠ 能调用（记忆 project_bridge_vertex_media：preview 转正后旧 id 会被回收、有的型号只在个别区），所以每个候选都在对话区
 // 真打一次 countTokens——不生成、不计费。200 / 400（请求被校验 = 模型在）/ 429（限流）算能调，404 / 403 算调不通，别的说不准（null）。
 // 只收对话模型：图像、配音、视频、音乐、向量、实时、电脑操作这些不是给 Claude / dimensio 聊天用的（媒体那几类由 Media Studio 自己巡检）。
-const CHAT_EXCLUDE = /(image|nano-banana|tts|omni|embedding|native-audio|live|realtime|bidi|transcribe|robotics|computer-use|antigravity|deep-research|cyber|customtools|translate|learnlm)/;
+const CHAT_EXCLUDE = /(image|nano-banana|tts|omni|embedding|native-audio|live|realtime|bidi|transcribe|robotics|computer-use|antigravity|deep-research|cyber|customtools|translate|learnlm|decision)/;
+// Helium 起 Google 不再带代数段（gemini-helium）；单列元素代号族，避免误收 1.0 老款 gemini-pro / gemini-ultra。
+const ELEMENT_CHAT = /^gemini-(?:helium|hydrogen|neon|argon|carbon|lithium|beryllium|boron|nitrogen|oxygen|fluorine|krypton|xenon|radon)(?:$|-)/;
 /** 目录里的一个 id 是不是值得列出来的对话模型（1.x、2.0 这些老款不收）。 */
-export const isVertexChatId = (id) => /^gemini-\d/.test(id) && !/^gemini-(1\.|2\.0)/.test(id) && !CHAT_EXCLUDE.test(id);
+export const isVertexChatId = (id) => (/^gemini-\d/.test(id) || ELEMENT_CHAT.test(id)) && !/^gemini-(1\.|2\.0)/.test(id) && !CHAT_EXCLUDE.test(id);
 
 /** gemini-3.8-flash-lite-preview-09-2026 → Gemini 3.8 Flash Lite（预览版另有标签，名字里不带） */
 export function prettyVertexId(id) {

@@ -10,7 +10,7 @@ import { tr } from '../../i18n.js';
 import { codexApi } from '../api.js';
 import { visibleCodexAccounts } from '../settings-logic.js';
 import { normTier, effectiveTier } from '../../speedTier.js';
-import { codex } from './state.svelte.js';
+import { codex, current } from './state.svelte.js';
 
 const SEL_KEY = 'bridge-codex-selection';
 
@@ -110,11 +110,14 @@ export function selectModel({ model, effort, speed } = {}) {
   if (effort !== undefined) codex.effort = effort;
   codex.effort = clampEffort(m, codex.effort);
   if (speed !== undefined) codex.speed = normTier(speed);
+  current().pendingSelection = { model: codex.model, effort: codex.effort, serviceTier: codex.speed };
   saveSelection();
 }
 
 /** 目录到了 / 换了：没选过就用上次的，上次的不在目录里就用目录默认。 */
 export function settleSelection() {
+  // 目录有时晚于历史到达，之前找不到型号时在这里再恢复一次。
+  if (restoreSelection(current())) return;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SEL_KEY) || '{}'); } catch {}
   const groups = modelGroups();
@@ -128,8 +131,10 @@ export function settleSelection() {
   codex.speed = codex.speed !== 'standard' ? normTier(codex.speed) : normTier(saved.speed, saved.fast === true);
 }
 
-/** 打开旧线程：选择器回到这条线程上一轮实际用的（session.last）。 */
-export function restoreFromLast(last) {
+/** 选择器全页共用，迟到的后台线程只能更新自己的缓存。 */
+export function restoreSelection(th) {
+  if (!th || th.id !== codex.sessionId) return;
+  const last = th.pendingSelection || th.last;
   if (!last?.model) return;
   const m = findModel(last.model);
   if (!m) return;
@@ -137,6 +142,7 @@ export function restoreFromLast(last) {
   codex.effort = clampEffort(m, last.effort || codex.effort);
   // 上一轮记的是生效的档（'fast' / 'ultrafast'；老会话记的是 'priority'）。型号没有速度档时不动想要的档
   if (m.speeds?.length) codex.speed = normTier(last.serviceTier === 'priority' ? 'fast' : last.serviceTier);
+  return true;
 }
 
 export async function loadModels() {

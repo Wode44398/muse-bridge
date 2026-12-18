@@ -4,6 +4,7 @@
 // Codex 自己在 CODEX_HOME 里存真正的线程，续聊交回 thread id 由 thread/resume 接上；sidecar 只给会话列表、
 // 历史渲染与「只续自己的线程」的校验用。
 
+import { turnRecord } from '../journal/record.mjs';
 import path from 'node:path';
 import { statSync } from 'node:fs';
 import { mimeType } from '@bridge/core/runtime/http-file.mjs';
@@ -18,6 +19,7 @@ import { artifactCollector, kindOf } from './codex/artifacts.mjs';
 import { streamCallbacks } from './codex/stream.mjs';
 import { finishTurn, finishCrashed } from './codex/finish.mjs';
 import { limitHit, switchAfterLimit, moveOffFrozen } from './codex/switch.mjs';
+import { withMemories, memoryGuard } from '../settings/host-memory.mjs';
 import { threadSetup } from './codex/thread-setup.mjs';
 import { codexMemoryRoots } from '../collab-memory.mjs';
 import { takeSpare } from './codex/spare.mjs';
@@ -39,7 +41,7 @@ export { codexGenKey } from './codex/gen.mjs';
 export { pathsFromText, pathsFromTool } from './codex/artifacts.mjs';
 
 // 图片走 App Server 原生的 localImage，语音走 localAudio（codex/voice.mjs）；其余文件以已过守卫的绝对路径写进提示，由 Codex 用自己的工具去看。
-const IMAGE_ATTACHMENT = /\.(?:png|jpe?g|webp|gif)$/i;
+import { IMAGE_ATTACHMENT } from './codex/followup.mjs';
 
 function userAttachmentsOf(attachments, attachmentMeta) {
   const metaByPath = new Map((attachmentMeta || []).map((item) => [path.resolve(item.path), item]));
@@ -190,6 +192,7 @@ export async function runCodexChat(req, res, o) {
     },
   });
   const meta = () => ({
+    record: turnRecord(gen, state, codexModel),
     contextUsage: state.contextUsage, projectId: codexProject?.id, projectName: codexProject?.name, titleHint, userAttachments,
   });
 
@@ -200,9 +203,8 @@ export async function runCodexChat(req, res, o) {
     // 审批桥一轮一个：卡片挂在 gen 上，这一轮收尾时还挂着的一并收掉；它要先看到这一轮的原始通知（改文件的 diff、resolved 收卡）
     const approve = approvals.approvalHandler(ctx, { getGen: () => gen, send, signal: gen.abort.signal });
     const runOnce = async (threadId, tooling, text = attNote + message) => {
-      threadTools = await threadSetup(ctx, { cwd, server: route.server, tooling, resume: !!threadId, viaHub });
-      // 逐轮上下文只给中枢的线程（要先知道这个线程的工具形态）
-      const additionalContext = tools.turnContext(ctx, gen, threadTools.tooling);
+      threadTools = await threadSetup(ctx, { threadId, memoryDraft: o.codexMemory, cwd, server: route.server, tooling, resume: !!threadId, viaHub });
+      const additionalContext = withMemories(tools.turnContext(ctx, gen, threadTools.tooling), threadTools.memory, cwd, message);
       try {
         return await route.server.runTurn({
           message: text,
@@ -225,7 +227,7 @@ export async function runCodexChat(req, res, o) {
             approve,
           ],
           signal: gen.abort.signal,
-          ...callbacks,
+          ...memoryGuard(route.server, threadTools.memory, callbacks),
           onNotification: (method, params) => { approve.onNotification(method, params); callbacks.onNotification(method, params); },
           onUsage: (contextUsage) => { state.contextUsage = contextUsage; callbacks.onUsage(contextUsage); },
         });
@@ -239,7 +241,8 @@ export async function runCodexChat(req, res, o) {
     let firstTooling = threadMeta.tooling || null;
     // 带语音、这个型号又不收音频：不开跑，照实报出来
     const deaf = voice.length > 0 && !hearsAudio(route.accountId, codexModel, { viaHub, spec: hubSpec });
-    if (!resumeId && !viaHub && !deaf) {
+    // 空线程已按主机默认值预热。首轮就选择了独立记忆策略的对话要带着自己的配置新建。
+    if (!resumeId && !viaHub && !deaf && !o.codexMemory) {
       const spare = await takeSpare(ctx, { accountId: route.accountId, server: route.server, cwd });
       if (spare) { firstThread = spare.threadId; firstTooling = spare.tooling; }
     }

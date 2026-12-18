@@ -8,6 +8,7 @@ import * as codexHist from '../../codex-history.mjs';
  *           attachments:object[], meta:object }} o  meta：appendTurn 的 meta（项目、标题、附件、上下文用量）
  */
 export function finishTurn({ send, histDir, convId, message, result: r, attachments, meta }) {
+  if (meta?.record) meta.record.status = r.status === 'interrupted' ? 'stopped' : r.status === 'completed' && !r.isError && String(r.text || '').trim() ? 'done' : 'error';
   const usage = r.usage || undefined;
   if (r.status === 'completed' && !r.isError && String(r.text || '').trim()) {
     if (convId) { try { codexHist.appendTurn(convId, message, r.text || '', histDir, meta); } catch {} }
@@ -31,6 +32,7 @@ export function finishTurn({ send, histDir, convId, message, result: r, attachme
 
 /** 中途断开 / 崩溃：已流出的部分落进历史；连线程 id 都没有就无处可落（那时界面上也什么都没显示）。 */
 export function finishCrashed({ send, histDir, convId, message, partial, meta, error }) {
+  if (meta?.record) meta.record.status = 'error';
   if (convId) {
     const stored = String(partial || '').trim() ? partial + '\n\n*（连接中断，回答到此截断）*' : '*（连接中断，尚未生成答复）*';
     try { codexHist.appendTurn(convId, message, stored, histDir, meta); } catch {}

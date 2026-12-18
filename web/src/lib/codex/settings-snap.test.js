@@ -45,7 +45,7 @@ put('lib/bus.js', 'export const busOn = () => () => {};');
 // 接口桩：按路径回应；globalThis.__fail 设了状态码时那条路径抛错
 put('lib/api.js', `export const api = {
   get: async (p) => { const f = globalThis.__fail?.[p.split('?')[0]]; if (f) { const e = new Error('x'); e.status = f; throw e; } return globalThis.__resp?.[p.split('?')[0]] ?? {}; },
-  post: async () => ({}),
+  post: async (path, body) => globalThis.__save?.(path, body) ?? {},
 };`);
 put('lib/agy/api.js', `import { api } from '../api.js';
 export const agyApi = { pool: () => api.get('/api/agy/pool'), poolUsage: () => api.get('/api/agy/pool/usage') };`);
@@ -60,7 +60,7 @@ LK.remember('agyPool', { accounts: [{ id: 'a1', label: '默认账号' }], usage:
 LK.remember('codex', { admin: true, settings: { idleStopMinutes: 30 }, choices: {}, pool: { accounts: [{ id: 'c1', limits: null }], logins: [{ flowId: 'f' }] }, archived: [], archivedLoaded: true, busy: 'x' });
 await flushTimers();
 const { agyPool, loadAgyPool } = await import(pathToFileURL(join(dir, 'lib', 'agy', 'pool.svelte.js')).href);
-const { cx, loadCodexSettings, loadCodexPool } = await import(pathToFileURL(join(dir, 'lib', 'codex', 'settings.svelte.js')).href);
+const { cx, loadCodexSettings, loadCodexPool, setBehavior } = await import(pathToFileURL(join(dir, 'lib', 'codex', 'settings.svelte.js')).href);
 const { visibleCodexAccounts, usageRows } = await import(pathToFileURL(join(dir, 'lib', 'codex', 'settings-logic.js')).href);
 
 test('冷开第一帧：号池账号行带用量，Codex 各组都在；标 snap、不标 loaded，忙闲不从快照来', () => {
@@ -92,6 +92,22 @@ test('拉到的数据记回去；登录流程不进快照', async () => {
   assert.equal(LK.recall('codex').pool.accounts[0].limits.x, 1);
   assert.equal('logins' in LK.recall('codex').pool, false);
   assert.equal('flows' in LK.recall('codex'), false);
+});
+
+test('连续修改语气与表情时，两项按顺序保存，失败只回滚对应项', async () => {
+  const saved = {};
+  globalThis.__save = async (path, body) => {
+    assert.equal(path, '/api/codex/settings');
+    await new Promise(r => setTimeout(r, 10));
+    if (body.behavior.emoji === 'more') throw new Error('failed');
+    Object.assign(saved, body.behavior);
+    return { settings: { ...cx.settings, behavior: { ...saved } } };
+  };
+  try {
+    assert.deepEqual(await Promise.all([setBehavior('baseStyle', 'friendly'), setBehavior('emoji', 'less'), setBehavior('emoji', 'more')]), [true, true, false]);
+    assert.deepEqual({ ...cx.settings.behavior }, { baseStyle: 'friendly', emoji: 'less' });
+    assert.equal(cx.errors.behavior, 'failed');
+  } finally { delete globalThis.__save; }
 });
 
 test('断网留着上次的；403 作废快照', async () => {

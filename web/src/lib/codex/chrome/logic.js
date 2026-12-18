@@ -59,6 +59,21 @@ export function arrangeSide(groups = [], plans = [], arrange, { searching = fals
   });
 }
 
+const FIRST_PAGE = 10;
+export const nextSideLimit = (shown = FIRST_PAGE) => shown + 20;
+
+/** 先排工作组再分页。当前线程可能是另一文件夹里工作组的成员，按组找才能补回整块。 */
+export function sidePage(items, shown = FIRST_PAGE, selected = '', gid = '') {
+  // 最后一条直接显示，避免给它单独留一行按钮。
+  if (items.length <= shown + 1) return { items, rest: 0, canCollapse: items.length > FIRST_PAGE + 1 };
+  const visible = items.slice(0, shown);
+  if (selected) {
+    const current = items.find((it, i) => i >= shown && (it.key === selected || (gid && it.gid === gid)));
+    if (current) visible.push(current);
+  }
+  return { items: visible, rest: items.length - visible.length, canCollapse: false };
+}
+
 /** 侧栏搜索：标题或项目名里有关键字就算命中（不分大小写）。q 空 = 全命中。 */
 export function matches(session, groupName, q) {
   const k = String(q || '').trim().toLowerCase();
@@ -212,54 +227,5 @@ export function arcFrames(from, to, { n = 24, bend = 0.2, s0 = 1, s1 = 0.25, eas
       s: s0 + (s1 - s0) * easeScale(i / n),
     });
   }
-  return out;
-}
-
-/* ---------------- 窄栏几页 ---------------- */
-
-/** 产物：从各线程的消息里收集助手交出来的附件，按线程分组（每组按出现顺序，同一路径只留一份）。 */
-export function collectArtifacts(threads = []) {
-  const out = [];
-  for (const th of threads) {
-    const seen = new Set();
-    const items = [];
-    for (const m of th?.messages || []) {
-      if (m?.role !== 'assistant') continue;
-      for (const a of m.attachments || []) {
-        if (!a?.path || seen.has(a.path)) continue;
-        seen.add(a.path);
-        items.push({ path: a.path, name: a.name || String(a.path).split(/[\\/]/).pop() || '', kind: a.kind || '' });
-      }
-    }
-    if (items.length) out.push({ id: th.id, title: th.title || '', mtime: th.mtime || 0, items });
-  }
-  return out;
-}
-
-/** 定时任务分两组：工作文件夹落在某个 Codex 项目里的在前（同一个仓库），其余在后。 */
-export function splitRoutines(routines = [], projects = []) {
-  const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  const roots = projects.map((p) => ({ p, root: norm(p.path) })).filter((x) => x.root);
-  const inProject = [], other = [];
-  for (const r of routines) {
-    const cwd = norm(r.cwd);
-    const hit = cwd ? roots.find((x) => cwd === x.root || cwd.startsWith(x.root + '/')) : null;
-    if (hit) inProject.push({ routine: r, project: hit.p });
-    else other.push({ routine: r, project: null });
-  }
-  return { inProject, other };
-}
-
-/** 并发上限地跑一串异步任务，结果按原顺序（失败的那项是 null）。 */
-export async function pool(items, limit, fn) {
-  const out = new Array(items.length).fill(null);
-  let i = 0;
-  const worker = async () => {
-    while (i < items.length) {
-      const k = i++;
-      try { out[k] = await fn(items[k], k); } catch { out[k] = null; }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
   return out;
 }

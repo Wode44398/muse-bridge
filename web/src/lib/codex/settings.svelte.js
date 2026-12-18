@@ -95,7 +95,18 @@ export function loadCodexSettings() {
  * 改设置。patch 照 POST /api/codex/settings：{ approval?, idleStopMinutes?, memberMaxRuns?, goalsEnabled?, behavior? }。
  * 先就地改（界面不等网络），失败退回原值并在 errors[area] 里说。
  */
-export async function saveCodexSettings(patch, area = 'settings') {
+// 同一区域的连续修改按顺序提交，避免前一次保存尚未返回时丢弃后一项。
+let saving = null;
+export function saveCodexSettings(patch, area = 'settings') {
+  const write = () => writeSettings(patch, area);
+  const job = saving ? saving.then(write, write) : write();
+  saving = job;
+  const clear = () => { if (saving === job) saving = null; };
+  job.then(clear, clear);
+  return job;
+}
+
+async function writeSettings(patch, area) {
   if (!cx.settings) return false;
   const before = $state.snapshot(cx.settings);
   const next = { ...before, ...patch };

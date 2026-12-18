@@ -62,7 +62,13 @@ function legacyUserTurn(turn, dir) {
   return attachments.length ? { text: text.slice(match[0].length), attachments } : { text, attachments: [] };
 }
 
-export function listConversations(dir = HIST) {
+function latestOf(turns) {
+  const last = turns?.at(-1);
+  if (!last?.record) return {};
+  const { at, status, turnId, report } = last.record;
+  return { latest: { at, status, turnId, report, preview: String(last.text || '').slice(0,180) } };
+}
+export function listConversations(dir = HIST, { inbox = false } = {}) {
   let names = [];
   try { names = readdirSync(dir).filter((n) => n.endsWith('.json')); } catch {}
   const out = [];
@@ -80,6 +86,7 @@ export function listConversations(dir = HIST) {
         accountId: j.accountId || null,
         parentId: j.parentId || null,
         archived: j.archived === true,
+        ...(inbox ? latestOf(j.turns) : {}),
       });
     } catch {}
   }
@@ -89,7 +96,7 @@ export function listConversations(dir = HIST) {
 // Same shape as the Claude/Vertex /api/session response so the phone UI can reuse it.
 // home：会话所属号的 CODEX_HOME（生图目录在那里），不给 = 本机 ~/.codex
 // home 不给（内部调用）= 本机 ~/.codex；给 null = 不补生图（不是本人的会话：别把别人线程的生图清单带出来）
-export function loadConversation(id, dir = HIST, { home } = {}) {
+export function loadConversation(id, dir = HIST, { home, journal = false } = {}) {
   if (!ID_RE.test(id)) return null;
   const f = fileFor(id, dir);
   if (!existsSync(f)) return null;
@@ -99,6 +106,7 @@ export function loadConversation(id, dir = HIST, { home } = {}) {
       const legacy = t.role === 'user' && !Array.isArray(t.attachments) ? legacyUserTurn(t, dir) : null;
       return {
         role: t.role,
+        ...(t.record ? { record: journal ? t.record : { turnId: t.record.turnId } } : {}),
         text: legacy ? legacy.text : t.text,
         attachments: Array.isArray(t.attachments) ? t.attachments : (legacy?.attachments || []),
       };
@@ -197,7 +205,7 @@ export function appendTurn(id, userText, agentText, dir = HIST, meta = {}) {
   if (!j.projectName && meta.projectName) j.projectName = meta.projectName;
   if (!j.title && (userText || meta.titleHint)) j.title = String(userText || meta.titleHint).replace(/\s+/g, ' ').slice(0, 60);
   j.turns.push({ role: 'user', text: userText, attachments: Array.isArray(meta.userAttachments) ? meta.userAttachments : [] });
-  j.turns.push({ role: 'assistant', text: agentText, attachments: Array.isArray(meta.assistantAttachments) ? meta.assistantAttachments : [] });
+  j.turns.push({ role: 'assistant', ...(meta.record ? { record: meta.record } : {}), text: agentText, attachments: Array.isArray(meta.assistantAttachments) ? meta.assistantAttachments : [] });
   j.updated = Date.now();
   writeJson(f, j);
 }

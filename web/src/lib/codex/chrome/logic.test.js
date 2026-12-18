@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  groupSessions, sideFolders, arrangeSide, matches, markParts, ago, leadToken, diffTotal, historyEnds, parseFolded, toggleFolded,
-  collectArtifacts, splitRoutines, pool,
+  groupSessions, sideFolders, arrangeSide, sidePage, nextSideLimit, matches, markParts, ago, leadToken, diffTotal, historyEnds, parseFolded, toggleFolded,
   LOGO_C, CLOUD_D, parseCubic, cubicPath, scaleCubic, circleLike, morphPaths, arcFrames,
 } from './logic.js';
 import { bezier } from '../motion.js';
@@ -38,6 +37,31 @@ test('侧栏：移除项目后保留历史分组，归档最后一条后清空�
   assert.equal(groupSessions([], sessions.slice(1))[0].sessions.length, 1);
   assert.deepEqual(groupSessions([], []), []);
   assert.deepEqual(groupSessions(projects, sessions).map(g => [g.known, g.sessions.length]), [[true, 2]]);
+});
+
+test('侧栏分页：首屏十条、每次再放二十条，余一条直接显示，短列表不出收起按钮', () => {
+  const items = arrangeRows(null, Array.from({ length: 51 }, (_, id) => ({ id: String(id) })));
+  const second = nextSideLimit();
+  assert.equal(sidePage(items).items.length, 10);
+  assert.equal(sidePage(items, second).rest, 21);
+  assert.deepEqual(sidePage(items, nextSideLimit(second)), { items, rest: 0, canCollapse: true });
+  assert.equal(sidePage(items.slice(0, 11)).rest, 0);
+  assert.equal(sidePage(items.slice(0, 11), second).canCollapse, false);
+  assert.equal(sidePage([]).canCollapse, false);
+});
+
+test('侧栏分页：只补当前线程或它所在的整块，剩余数扣除补出的行，翻页后不重复', () => {
+  const sessions = Array.from({ length: 23 }, (_, i) => ({ id: 's' + i }));
+  const items = arrangeRows({ top: ['live'], anchors: new Map([['s17', 'team']]), hidden: new Set(['s18']) }, sessions);
+  const page = sidePage(items, undefined, 's18', 'team');
+  assert.equal(page.items[0].gid, 'live');
+  assert.equal(page.items.length, 11);
+  assert.equal(page.items.at(-1).gid, 'team');
+  assert.equal(page.rest, 12);
+  assert.equal(sidePage(items, undefined, 's22').items.at(-1).key, 's22');
+  assert.equal(sidePage(items, undefined, 's1').items.length, 10);
+  assert.equal(sidePage(items, nextSideLimit(), 's18', 'team').items.length, 23);
+  assert.equal(items.length, 23);
 });
 
 test('sideFolders：全部项目照侧栏先后、带全部线程 id；认不出的项目不带 id 与目录（不会是协作空间）', () => {
@@ -187,43 +211,6 @@ test('bezier：数值版 cubic-bezier', () => {
   let prev = 0;
   for (let i = 1; i <= 50; i++) { const v = out(i / 50); assert.ok(v >= prev - 1e-9); prev = v; }
   assert.ok(out(0.2) > 0.6);
-});
-
-test('collectArtifacts：只收助手的附件，按线程分组去重', () => {
-  const g = collectArtifacts([
-    { id: 't1', title: 'A', messages: [
-      { role: 'user', attachments: [{ path: '/u.png' }] },
-      { role: 'assistant', attachments: [{ path: '/a/x.png', name: 'x.png' }, { path: '/a/x.png' }, { path: 'C:\\b\\y.md' }] },
-    ] },
-    { id: 't2', title: 'B', messages: [{ role: 'assistant', attachments: [] }] },
-  ]);
-  assert.equal(g.length, 1);
-  assert.deepEqual(g[0].items.map((x) => x.name), ['x.png', 'y.md']);
-});
-
-test('splitRoutines：工作文件夹在项目里（含子目录）的归前一组', () => {
-  const projects = [{ id: 'p', path: 'C:\\Code\\web\\' }];
-  const r = splitRoutines([
-    { id: '1', cwd: 'c:/code/web' },
-    { id: '2', cwd: 'C:\\Code\\web\\pkg' },
-    { id: '3', cwd: 'C:\\Code\\webx' },
-    { id: '4', cwd: '' },
-  ], projects);
-  assert.deepEqual(r.inProject.map((x) => x.routine.id), ['1', '2']);
-  assert.deepEqual(r.other.map((x) => x.routine.id), ['3', '4']);
-});
-
-test('pool：限并发、保序、失败为 null', async () => {
-  let live = 0, peak = 0;
-  const out = await pool([1, 2, 3, 4, 5], 2, async (x) => {
-    live++; peak = Math.max(peak, live);
-    await new Promise((r) => setTimeout(r, 5));
-    live--;
-    if (x === 3) throw new Error('x');
-    return x * 10;
-  });
-  assert.deepEqual(out, [10, 20, null, 40, 50]);
-  assert.equal(peak, 2);
 });
 
 /* ---------------- 工作组的挂载点（读源码断言）：都在「是不是协作空间」的判断之后，没开协作的项目、线程、托盘逐字不变 ---------------- */

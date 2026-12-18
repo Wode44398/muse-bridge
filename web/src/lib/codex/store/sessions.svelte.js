@@ -4,7 +4,7 @@ import { tr, t } from '../../i18n.js';
 import { codexApi } from '../api.js';
 import { mergeHistory } from '../turns.js';
 import { codex, NEW, threadOf, blankThread, sessionMeta } from './state.svelte.js';
-import { restoreFromLast, loadUsage } from './catalog.svelte.js';
+import { restoreSelection, loadUsage } from './catalog.svelte.js';
 import { prewarm } from './warm.js';
 import { attachIfLive } from './run.svelte.js';   // 互相引用：只在调用时取，加载顺序无碍
 import { noticeSessionSeen } from '../../notices.svelte.js';
@@ -108,6 +108,7 @@ export async function archiveThreads(ids, isBusy = () => false) {
 /* ---------------- 打开 / 新建 ---------------- */
 
 function pushHistory(id) {
+  codex.returnView = null; codex.jump = null;
   if (codex.history[codex.histAt] === id) return;
   codex.history = [...codex.history.slice(0, codex.histAt + 1), id].slice(-50);
   codex.histAt = codex.history.length - 1;
@@ -116,6 +117,7 @@ function pushHistory(id) {
 export function goHistory(step) {
   const at = codex.histAt + step;
   if (at < 0 || at >= codex.history.length) return;
+  codex.returnView = null; codex.jump = null;
   codex.histAt = at;
   const id = codex.history[at];
   if (id) openThread(id, { fromHistory: true });
@@ -146,9 +148,9 @@ export async function openThread(id, { fromHistory = false } = {}) {
   if (!fromHistory) pushHistory(id);
   prewarm();
   // 在跑的轮已经在缓存里一路收着事件：别拿历史盖掉它；但如果这条线程之前是进页 resumeAll 接上的、还没读过历史前几轮，补读并插在当前轮前面
-  if (th.loaded) { restoreFromLast(th.last); loadUsage(); return; }
+  restoreSelection(th);
+  if (th.loaded) { loadUsage(); return; }
   if (th.turns.some((x) => x.live)) {
-    restoreFromLast(th.last);
     loadUsage();
     loadHistoryBeforeLive(id);
     return;
@@ -171,24 +173,31 @@ async function loadHistoryBeforeLive(id) {
     if (liveIdx < 0) return;
     const liveTurn = th.turns[liveIdx];
     const raw = Array.isArray(h?.turns) ? [...h.turns].reverse() : [];
-    const merged = mergeHistory(raw, s?.messages || []);
-    const past = merged.filter((t) => t.status !== 'exec' && (!liveTurn.id || t.id !== liveTurn.id));
+    th.messages = s?.messages || [];
+    const merged = mergeHistory(raw, th.messages);
+    const past = merged.filter((entry) => entry.status !== 'exec' && (!liveTurn.id || entry.id !== liveTurn.id));
     if (past.length) th.turns = [...past, ...th.turns.slice(liveIdx)];
     th.cursor = h?.nextCursor || null;
     th.projectId = s?.projectId || th.projectId;
     th.accountId = s?.accountId || th.accountId;
-    th.last = s?.last || th.last;
+    // 在跑的轮已经从 session 事件拿到本轮设置，历史只记到上轮结束。
+    if (!th.last?.model) th.last = { ...s?.last, ...th.last };
     th.ctx = ctxOf(s?.contextUsage) || th.ctx;
     th.loaded = true;
-    if ((codex.sessionId || '') === id) { restoreFromLast(th.last); loadUsage(); }
+    if (codex.sessionId === id) { restoreSelection(th); loadUsage(); }
   } catch {} finally {
     th.loading = false;
   }
 }
 
-/** follow：读完若这条线程在跑就接上（attach 自己收尾时重读传 false，免得来回）。 */
+// 快速切回同一个线程时，旧请求即使最后返回，也不能覆盖新快照。
+const historyLoads = new WeakMap();
+
 export async function loadThread(id, { follow = true } = {}) {
   const th = threadOf(id);
+  const request = {};
+  historyLoads.set(th, request);
+  const previous = th.last;
   th.loading = true;
   th.error = '';
   try {
@@ -197,22 +206,27 @@ export async function loadThread(id, { follow = true } = {}) {
       codexApi.turns(id).catch(() => null),
     ]);
     // 等的这一会儿里这条线程自己开跑了（别的设备、续跑）：不拿历史盖
-    if (th.turns.some((x) => x.live)) return;
+    if (historyLoads.get(th) !== request || th.turns.some((x) => x.live)) return;
     const raw = Array.isArray(h?.turns) ? [...h.turns].reverse() : [];
-    th.turns = mergeHistory(raw, s?.messages || []);
+    th.messages = s?.messages || [];
+    th.turns = mergeHistory(raw, th.messages);
     th.cursor = h?.nextCursor || null;
     th.projectId = s?.projectId || th.projectId;
     th.accountId = s?.accountId || th.accountId;
-    th.last = s?.last || null;
+    // 读取期间可能收到更新的会话配置。
+    if (th.last === previous) th.last = s?.last || th.last;
+    else if (!th.last?.model) th.last = { ...s?.last, ...th.last };
     th.ctx = ctxOf(s?.contextUsage);
     th.loaded = true;
-    restoreFromLast(th.last);
-    loadUsage();
+    if (codex.sessionId === id) { restoreSelection(th); loadUsage(); }
     attachIfLive(id);
   } catch (e) {
-    th.error = errText(e, t('无法打开对话'));
+    if (historyLoads.get(th) === request) th.error = errText(e, t('无法打开对话'));
   } finally {
-    th.loading = false;
+    if (historyLoads.get(th) === request) {
+      historyLoads.delete(th);
+      th.loading = false;
+    }
   }
 }
 
@@ -223,7 +237,7 @@ export async function loadOlder(id) {
   th.loading = true;
   try {
     const h = await codexApi.turns(id, { cursor: th.cursor });
-    const older = mergeHistory([...(h?.turns || [])].reverse(), []);
+    const older = mergeHistory([...(h?.turns || [])].reverse(), th.messages || []);
     th.turns = [...older, ...th.turns];
     th.cursor = h?.nextCursor || null;
   } catch {} finally { th.loading = false; }

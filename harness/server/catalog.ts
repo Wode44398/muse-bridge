@@ -272,7 +272,9 @@ export const CATALOG: ProviderSpec[] = [
       // Gemini 4 Argon（2026-10-13 上架）：models.get 实测 inputTokenLimit 1,048,576 / outputTokenLimit 32,768；
       // thinkingLevel 只收 LOW/MEDIUM/HIGH（MINIMAL 400）；函数调用 + google_search 同开要 includeServerSideToolInvocations（encode 已带）。
       // Gemini 4 Hydrogen / Neon（11-12 / 11-18）：官方目录输出 65,536；thinkingLevel 多收 XHIGH（2026-12-02 Vertex 实测），MINIMAL 400。
-      { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 · 第四代" },
+      // Gemini Helium（12-18）：Hydrogen 继任，官方 ID 去掉 -4-（gemini-helium），图/视频/音频，五档 MINIMAL–XHIGH、默认 medium。
+      { id: "gemini-helium", label: "Gemini Helium", efforts: ["minimal", "low", "medium", "high", "xhigh"], defaultEffort: "medium", image: true, video: true, audio: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 · 第四代" },
+      { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "第四代" },
       { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high", "xhigh"], image: true, ctx: 1_048_576, maxOut: 65_536, note: "第四代" },
       { id: "gemini-4-argon", label: "Gemini 4 Argon", efforts: ["low", "medium", "high"], image: true, ctx: 1_048_576, maxOut: 32_768, note: "旗舰 · 第四代" },
       { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", efforts: ["minimal", "low", "medium", "high"], defaultEffort: "medium", image: true, ctx: 1_048_576, maxOut: 65_536, note: "最新 Flash · 1M 上下文" },

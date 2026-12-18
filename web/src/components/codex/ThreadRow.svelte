@@ -2,7 +2,7 @@
   // 侧栏的一行线程：状态列（文件夹图标下面那一列）+ 标题 + 时间（方案第十五节第 9 条）。
   // 状态列都是对话里那颗小球的缩影：思考 = 呼吸的点，跑命令 = 闪烁的短线，等你批准 = 点外一圈声纳，
   // 跑完没看 = 蓝点，出错 = 警示图标；变成「等你 / 没看」时点弹一下。
-  // 新出现的一行从零高度长出来，删掉 / 归档的一行向左收走；搜索时只藏起来（不卸），选中底块不会乱跳。
+  // 新出现的一行从零高度长出来，删掉 / 归档的一行向左收走；搜索命中随输入变化，不演进出场。
   //
   // 这一行的操作（同顶栏标题那张线程菜单：重命名、分叉、复制 ID、终端接着跑、归档、删除）：
   //   · 鼠标：悬停时时间让位给「⋯」，点它或在行上右键；
@@ -34,7 +34,7 @@
   import { originOf } from '../../lib/collabFamily.svelte.js';
   import { originText, relayTitle } from '../../lib/collabRelayText.js';
 
-  let { session, q = '', miss = false, active = false, grow = false } = $props();
+  let { session, q = '', active = false, grow = false } = $props();
 
   let wrapEl = $state(null);
   let rowEl = $state(null);
@@ -212,14 +212,14 @@
   });
 
   function shrink(node) {
-    if (reduced()) return { duration: 0 };
+    if (codex.searching || q || reduced()) return { duration: 0 };
     const h = node.offsetHeight;
     return { duration: 300, easing: cubicIn, css: (k) => `height:${k * h}px;opacity:${k};transform:translateX(${(1 - k) * -10}px);overflow:hidden` };
   }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="th-wrap" class:miss class:menu-open={menuOpen} class:lifted class:drop-quote={hover || drag.overKey === dropKey}
+<div class="th-wrap" class:menu-open={menuOpen} class:lifted class:drop-quote={hover || drag.overKey === dropKey}
   bind:this={wrapEl} out:shrink oncontextmenu={onContext}
   ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} use:dropZone={rowDrop}>
   {#if editing}
@@ -229,7 +229,7 @@
         onkeydown={editKey} onblur={() => endRename(true)} />
     </div>
   {:else}
-    <button class="th-row" class:is-active={active} class:miss bind:this={rowEl} data-thread={session.id}
+    <button class="th-row" class:is-active={active} bind:this={rowEl} data-thread={session.id}
       aria-current={active ? 'page' : undefined} onclick={go}
       draggable={mouseDnd} ondragstart={onDragStart} ondragend={onDragEnd}
       onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerUp}>
@@ -246,7 +246,6 @@
 
 <style>
   .th-wrap { position: relative; flex: none; border-radius: 10px; transition: opacity var(--d-2), box-shadow var(--d-2); }
-  .th-wrap.miss { display: none; }
   .th-origin { display: inline-flex; }
   .th-row { width: 100%; -webkit-touch-callout: none; }
   /* 「⋯」坐在行尾（中心离行尾 16，同项目行的「开新线程」、工作组的展开箭头）：悬停 / 菜单开着时淡进来。

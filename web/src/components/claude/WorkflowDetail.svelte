@@ -196,11 +196,7 @@
                       title={link ? (st === 'done' || st === 'error' || !running ? `View transcript: ${a.label}` : `View prompt & live transcript: ${a.label}`) : a.label}
                       onclick={() => pick(a)} onkeydown={(e) => onKey(e, a)}>
                       <span class="ag-st">{#if st === 'done'}<span class="gi xs" role="img" aria-label="Done">{glyph('Check')}</span>{/if}</span>
-                      <span class="ag-nm">
-                        <span class="ag-lbl">{a.label}</span>
-                        <!-- 极窄（侧栏并排）时 Model 列收起，模型名改挂在 agent 名下第二行 -->
-                        {#if !a.error}<span class="ag-sub" title={modelTitle(a)}>{agentModelName(a.model, a.servedModel)}{#if a.effort}&nbsp;·&nbsp;{agentEffortName(a.effort)}{/if}</span>{/if}
-                      </span>
+                      <span class="ag-lbl">{a.label}</span>
                     </span>
                     {#if agentSkipped(a)}
                       <!-- 用户单停的 agent：CLI 记成 error:'skipped'，不是失败，按已停止显示 -->
@@ -210,8 +206,10 @@
                       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
                       <span class="ag-c ag-err" tabindex="0" title={a.error} aria-label={a.error}>Error</span>
                     {:else}
-                      <!-- 模型友好名 + 档位（档位来自子 agent 转录，收轮后历史重建才补上；窄了先截档位） -->
-                      <span class="ag-c ag-model" class:dim title={modelTitle(a)}>{agentModelName(a.model, a.servedModel)}{#if a.effort}<span class="ag-sep" aria-hidden="true">&nbsp;·&nbsp;</span><span class="ag-eff">{agentEffortName(a.effort)}</span>{/if}</span>
+                      <!-- 模型友好名 + 档位（档位来自子 agent 转录，收轮后历史重建才补上；放不下先截档位）。
+                           窄面板里这一格落到 agent 名下面、横跨整行，同样能点开转录（键盘走 agent 名那一格） -->
+                      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+                      <span class="ag-c ag-model" class:dim class:link title={modelTitle(a)} onclick={() => pick(a)}>{agentModelName(a.model, a.servedModel)}{#if a.effort}<span class="ag-eff">&nbsp;·&nbsp;{agentEffortName(a.effort)}</span>{/if}</span>
                       <span class="ag-c num" class:dim>{a.tokens ? fmtCompact(a.tokens) : ''}</span>
                       {#if showRate}<span class="ag-c num" class:dim>{#if agentTps(a.rate) > 0}<TokRate value={agentTps(a.rate)} unit={false} />{/if}</span>{/if}
                       <span class="ag-c num r" class:dim>{agentTime(a)}</span>
@@ -317,8 +315,9 @@
   .ph-caret.dim { color: color-mix(in srgb, var(--text) 25%, transparent); }
   .ph-dots { display: block; padding-right: 22px; }
   .ag-empty { padding-left: 8px; font-size: 12.5px; line-height: 16px; color: var(--muted); }
-  /* 四列表 Agent / Model / Tokens / Time；数据行 16px 高 */
-  .ag-grid { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) 60px minmax(56px, max-content) var(--ag-stop,);
+  /* 四列表 Agent / Model / Tokens / Time；数据行 16px 高。可选列用空变量占位：--ag-rate（tok/s）、--ag-stop（单停键）。
+     Model 列封顶 38%：第三方型号名可以很长，不许把 agent 名挤没 */
+  .ag-grid { display: grid; grid-template-columns: minmax(96px, 1fr) fit-content(38%) 60px var(--ag-rate,) minmax(56px, max-content) var(--ag-stop,);
     grid-auto-rows: 16px; align-items: center; column-gap: 12px; row-gap: 4px; padding: 0 8px; font-size: 12.5px; line-height: 16px; }
   .ag-h { color: var(--muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
   .ag-h.r, .ag-c.r { text-align: right; justify-self: end; }
@@ -330,30 +329,31 @@
   .ag-name.link .ag-lbl { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color .15s ease, color .15s ease; }
   @media (hover: hover) { .ag-name.link:hover .ag-lbl, .ag-name.link:focus-visible .ag-lbl { text-decoration-color: currentColor; color: var(--text); } }
   .ag-lbl, .ag-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ag-eff, .ag-sep { color: var(--muted); }
-  /* 窄（手机任务面板 ≈375）：一行放不下「DeepSeek-V4-Pro · Medium」——行高放开，模型名可在连字符处折行、档位落第二行 */
+  .ag-model.link { cursor: pointer; }
+  .ag-eff { color: var(--muted); }
+  /* 窄（手机 / 折叠屏分栏 / 侧栏并排）：五六列摆不下型号名——Model 不再占列，落到 agent 名下面横跨整行。
+     靠 dense 回填：型号格占满第二行，后面的 Tokens / Time 回到第一行的空位，不用另写一份 DOM */
   .rd-phases { container-type: inline-size; }
-  @container (max-width: 440px) {
-    .ag-grid { grid-template-columns: minmax(88px, 1fr) minmax(0, max-content) 48px minmax(52px, max-content) var(--ag-stop,); grid-auto-rows: auto; column-gap: 10px; row-gap: 6px; }
-    .ag-model { white-space: normal; overflow-wrap: anywhere; }
-    .ag-sep { display: none; }
-    .ag-eff { display: block; }
+  @container (max-width: 500px) {
+    .ag-grid { grid-template-columns: minmax(0, 1fr) max-content var(--ag-rate,) minmax(36px, max-content) var(--ag-stop,);
+      grid-auto-flow: row dense; grid-auto-rows: auto; column-gap: 10px; row-gap: 2px; }
+    .ag-model-h { display: none; }
+    .ag-model { grid-column: 1 / -1; padding-left: 17px; color: var(--muted); }
+    .ag-c:not(.ag-model) { padding-top: 6px; }
   }
-  .ag-nm { display: flex; flex-direction: column; min-width: 0; }
-  .ag-sub { display: none; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* 极窄（任务面板与文件等侧栏并排，表格内宽 < 四列最小宽之和）：Model 列被压成 0、表头叠进 Tokens——
-     收成三列 Agent / Tokens / Time，模型名挂到 agent 名下第二行 */
-  @container (max-width: 300px) {
-    .ag-grid { grid-template-columns: minmax(0, 1fr) max-content max-content var(--ag-stop,); column-gap: 10px; }
-    .ag-model-h, .ag-model { display: none; }
-    .ag-name { align-items: flex-start; }
-    .ag-name .ag-st { height: 16px; }
-    .ag-sub { display: block; }
-  }
-  .ag-err { grid-column: span 3; justify-self: end; color: var(--crit); cursor: default; outline: none; }
+  /* 失败：agent 名之后的数据列并成一格（单停键那列留着） */
+  .ag-err { grid-column: 2 / -1; justify-self: end; color: var(--crit); cursor: default; outline: none; }
   .ag-err.ag-skip { color: var(--muted); }
   /* 单停键一列：表格各档列模板末尾都接 var(--ag-stop,)，只有 .stoppable 时才真多出这一列 */
   .ag-grid.stoppable { --ag-stop: 20px; }
+  .ag-grid.stoppable .ag-err { grid-column-end: -2; }
+  /* 开了运行速度：Tokens 与 Time 之间多一列 tok/s（数字 ≤4 位，44px 够） */
+  .ag-grid.rated { --ag-rate: 44px; }
+  /* 极窄（任务面板与文件等侧栏并排）：数据列贴着内容收，省下的都给 agent 名 */
+  @container (max-width: 340px) {
+    .ag-grid { column-gap: 8px; padding-right: 4px; }
+    .ag-grid.rated { --ag-rate: max-content; }
+  }
   .ag-stopc { display: flex; justify-content: center; }
   /* 行高只有 16px：键本身 24×24（负外边距不撑高行），触屏也点得中 */
   .ag-stop { width: 24px; height: 24px; margin: -4px -2px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--muted);
@@ -369,17 +369,6 @@
   .rd-resume:disabled { opacity: .5; cursor: default; }
   .rd-resume:not(:disabled):active { background: var(--hover-strong); }
   @media (hover: hover) { .rd-resume:not(:disabled):hover { background: var(--hover-strong); } }
-  @container (max-width: 300px) { .ag-err { grid-column: span 2; } }
-  /* 开了运行速度：Tokens 与 Time 之间多一列 tok/s（数字 ≤4 位，44px 够；Error 格多跨一列） */
-  .ag-grid.rated { grid-template-columns: minmax(72px, 1fr) minmax(0, max-content) 56px 44px minmax(56px, max-content) var(--ag-stop,); }
-  .ag-grid.rated .ag-err { grid-column: span 4; }
-  @container (max-width: 440px) {
-    .ag-grid.rated { grid-template-columns: minmax(80px, 1fr) minmax(0, max-content) 44px 38px minmax(48px, max-content) var(--ag-stop,); }
-  }
-  @container (max-width: 300px) {
-    .ag-grid.rated { grid-template-columns: minmax(0, 1fr) max-content max-content max-content var(--ag-stop,); }
-    .ag-grid.rated .ag-err { grid-column: span 3; }
-  }
 
   .rd-result summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
   .rd-result pre { background: var(--userbubble); border: 1px solid var(--divider); border-radius: 10px; padding: 10px 12px; margin: 6px 0 0;

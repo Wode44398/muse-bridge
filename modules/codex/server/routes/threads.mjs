@@ -19,6 +19,7 @@ const POST_OPS = {
   migrate: ops.migrate,
   'queue/add': ops.queueAdd,
   'queue/update': ops.queueUpdate,
+  'queue/deliver': ops.deliverQueued,
   'queue/delete': ops.queueDelete,
   'queue/reorder': ops.queueReorder,
   goal: ops.goalSet,

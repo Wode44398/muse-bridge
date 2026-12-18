@@ -311,6 +311,8 @@ const THINK_FAMILY: Record<string, ModelFamily> = {
   glm52: "glm",
   kimi: "kimi",
   gemini3: "gemini",
+  gemini4x: "gemini",
+  gemini4h: "gemini",
   gemini35f: "gemini",
   gemini25: "gemini",
   gemini25pro: "gemini",

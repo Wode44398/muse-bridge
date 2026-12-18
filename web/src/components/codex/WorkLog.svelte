@@ -41,7 +41,9 @@
 
   const done = $derived(!turn.live);
   const rows = $derived(segRows ?? (hide && hide.size ? logRows(turn).filter((r) => !hide.has(r.id)) : logRows(turn)));
-  const groups = $derived(activityGroups(rows, codexPrefs.brief));
+  const focus = $derived(turn.focusItem && rows.some(r => r.id === turn.focusItem || r.itemId === turn.focusItem || r.ids?.includes(turn.focusItem)));
+  $effect(() => { if (focus) open = true; });
+  const groups = $derived(activityGroups(rows, codexPrefs.brief && !focus));
   const failures = $derived(codexPrefs.brief ? failureCount(rows) : 0);
   $effect(() => { if (open || turn.live) everOpen = true; });
 

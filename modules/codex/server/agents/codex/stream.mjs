@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { recordStep } from '@bridge/core/collab/step.mjs';   // 协作在跑表的「最近一步」（O(1)，推送由协作内核限频）
 import { runFileChange } from '../../tools/turn-hooks.mjs';
+import { turnUsageMeter } from '../../codex-usage.mjs';
 import { codexStepMeta } from './step-act.mjs';   // 最近一步的结构化活动 { act, obj }（前端落地方案 S2）
 
 // 一个工具条目 → 在跑表里的一句话（只取看得懂的那一点，不带输出）
@@ -70,6 +71,8 @@ export function notificationEvent(method, params, state) {
  */
 export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx = null }) {
   const state = { acc: '', sessionSent: false, threadSeen: null, lastDiff: null };
+  const measure = turnUsageMeter(gen.startedAt);
+  let turnUsage;
   // 协作在跑表：这一轮所用型号（认领 Codex 自己续跑的轮时 meta 不带型号，就不记）
   try { if (meta && meta.model) gen.collabModel = String(meta.model); } catch {}
   const callbacks = {
@@ -82,7 +85,7 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
     },
     onTurnStarted: (turnId) => { gen.turnId = turnId; send({ type: 'turn', sessionId: gen.sessionId, turnId }); },
     onText: (d, m = {}) => { state.acc += d; send({ type: 'text', ...(m.itemId ? { itemId: m.itemId } : {}), text: d }); recordStep(gen, 'write', null, gen.ctxKey); },
-    onUsage: (contextUsage) => send({ type: 'context-usage', sessionId: gen.sessionId, contextUsage }),
+    onUsage: (contextUsage) => send({ type: 'context-usage', sessionId: gen.sessionId, contextUsage, turnUsage }),
     onCommentary: (d, m = {}) => send({ type: 'commentary', itemId: m.itemId || '', text: d }),
     onMidMessage: (d, m = {}) => {
       send({
@@ -94,7 +97,7 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
       });
       recordStep(gen, 'write', null, gen.ctxKey);
     },
-    onSteer: (s) => { if (s?.text) send({ type: 'steer', id: s.id || '', text: s.text }); },
+    onSteer: (s) => { if (s?.text || s?.attachments?.length) send({ type: 'steer', id: s.id || '', text: s.text, attachments: s.attachments }); },
     onThinking: (d, m = {}) => { send({ type: 'reasoning', itemId: m.itemId || '', summaryIndex: m.summaryIndex ?? 0, text: d }); recordStep(gen, 'think', null, gen.ctxKey); },
     onTool: (t) => {
       artifacts.noteTool(t);
@@ -114,6 +117,8 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
       }
     },
     onNotification: (method, params) => {
+      // 原始通知先于 onUsage，保留整轮快照仅供直播，避免把它混进持久化的上下文窗口数据。
+      if (method === 'thread/tokenUsage/updated') turnUsage = measure(params.tokenUsage);
       const ev = notificationEvent(method, params || {}, state);
       if (!ev) return;
       // Codex 的警告里常带服务器上号的 home 绝对路径：给成员看时换成占位

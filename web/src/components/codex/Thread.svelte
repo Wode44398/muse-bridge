@@ -8,7 +8,7 @@
   import Icon from './Icon.svelte';
   import Turn from './Turn.svelte';
   import { t } from '../../lib/i18n.js';
-  import { current, loadOlder, loadThread } from '../../lib/codex/store.svelte.js';
+  import { codex, current, loadOlder, loadThread } from '../../lib/codex/store.svelte.js';
 
   let { scrollEl = $bindable(null) } = $props();
 
@@ -62,7 +62,7 @@
     const onScroll = () => {
       if (performance.now() < autoUntil) return;
       follow = nearBottom(s);
-      if (s.scrollTop < 240 && untrack(() => thread.cursor)) older();
+      if (!codex.jump && s.scrollTop < 240 && untrack(() => thread.cursor)) older();
     };
     // 你主动往上拨（滚轮、拖）：立刻松开跟随，不等滚动事件算距离
     const onWheel = (e) => { if (e.deltaY < 0) { follow = false; autoUntil = 0; } };
@@ -92,6 +92,42 @@
       toBottom(false);
       const s = el();
       if (s && thread.cursor && s.scrollHeight <= s.clientHeight + 40) older();
+    });
+  });
+
+  // 跳到旧轮时，先补齐对应的分页，再让折叠的工具记录展开。
+  $effect(() => {
+    const jump = codex.jump;
+    if (!jump || jump.sid !== thread.id || thread.loading || !section || !turns.length) return;
+    const i = jump.turnId ? turns.findIndex(x => x.id === jump.turnId)
+      : jump.index != null ? turns.findIndex(x => x.sideIndex === jump.index) : turns.length - 1;
+    const idx = i >= 0 ? i : !thread.cursor && jump.index != null && jump.total === turns.length && (!jump.turnId || !turns[jump.index]?.id) ? jump.index : -1;
+    const cursor = thread.cursor;
+    untrack(async () => {
+      if (idx < 0 && cursor && jump.cursor !== cursor) {
+        jump.cursor = cursor;
+        await loadOlder(jump.sid);
+        return;
+      }
+      if (idx < 0 || !turns[idx]) { codex.jump = null; if (codex.returnView) codex.returnView.missing = true; return; }
+      const turn = turns[idx];
+      const match = jump.item && turn.rows.find(r => r.id === jump.item || r.id === 'say:' + jump.item || r.ids?.includes(jump.item));
+      const focus = match?.id || jump.item || '';
+      turn.focusItem = focus;
+      follow = false; settleUntil = 0;
+      await tick();
+      requestAnimationFrame(() => {
+        if (codex.jump !== jump || !section) return;
+        const box = section.querySelectorAll('.cx-col > .turn')[idx];
+        const item = focus && [...(box?.querySelectorAll('[data-item]') || [])].find(x => x.dataset.item === focus);
+        const node = item || (jump.kind === 'report' ? box?.querySelector('.relay-cards') : jump.kind === 'ask' ? box?.lastElementChild : jump.kind === 'user' ? box?.querySelector('.msg-user') : box?.querySelector('.answer')) || box;
+        const sc = el();
+        if (sc && node) {
+          sc.scrollTop += node.getBoundingClientRect().top - sc.getBoundingClientRect().top - 72;
+          node.animate?.([{backgroundColor:'var(--fill4)'},{backgroundColor:'transparent'}], {duration:1200});
+        }
+        codex.jump = null;
+      });
     });
   });
 

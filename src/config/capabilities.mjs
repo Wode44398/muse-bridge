@@ -463,6 +463,7 @@ export const CAPABILITIES = {
     models: [
       { id: 'gemini-4-neon', name: 'Gemini 4 Neon', family: 'gemini', efforts: ['low', 'medium', 'high', 'xhigh'] },
       { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', family: 'gemini', efforts: ['low', 'medium', 'high'] },
+      { id: 'gemini-helium', name: 'Gemini Helium', family: 'gemini', efforts: ['low', 'medium', 'high', 'xhigh'] },
       { id: 'gemini-4-argon', name: 'Gemini 4 Argon', family: 'gemini', efforts: ['low', 'medium', 'high'] },
       { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', family: 'gemini', efforts: ['low', 'medium', 'high', 'xhigh'] },
       { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', family: 'gemini', efforts: [] },

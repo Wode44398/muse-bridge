@@ -19,10 +19,11 @@ import { tierOf, writeTier, deepMerge, bareModelId } from '../model-knowledge/kn
 export const SIG_PREFIX = 'bridge-gemini-sig:';
 export const SKIP_SIGNATURE = 'skip_thought_signature_validator';
 const SIG_MAX = 4000;
-// 「3 代」及以后（含 Gemini 4）：强制回放签名。1.x / 2.x 不校验，不补占位
-const GEN3_PLUS = /gemini-(?![12]\.)\d/i;
+// 「3 代」及以后（含 Gemini 4 与不带代数段的 gemini-helium 等元素代号）：强制回放签名。1.x / 2.x 不校验，不补占位
+const ELEMENT_GEN = '(?:helium|hydrogen|neon|argon|carbon|lithium|beryllium|boron|nitrogen|oxygen|fluorine|krypton|xenon|radon)(?:$|-)';
+const GEN3_PLUS = new RegExp(`gemini-(?:(?![12]\\.)\\d|${ELEMENT_GEN})`, 'i');
 // 会思考、认 thinkingConfig 的家族（2.0 及更早发了会 400）
-const THINKS = /gemini-(?![1]\.|2\.0)\d/i;
+const THINKS = new RegExp(`gemini-(?:(?!1\\.|2\\.0)\\d|${ELEMENT_GEN})`, 'i');
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const rand = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

@@ -19,6 +19,8 @@ const EFFORT_SUFFIX_RE = /^(.*?)(?:-(?:tiered|thinking))?-(xhigh|high|medium|low
 // language server 端口尚未就绪时的兜底映射（与 GetAvailableModels + GetMendelFlags 实测一致）；
 // 只要在线读到了实时表，一律以实时表为准，避免上游提额后被旧兜底表锁死。
 export const FALLBACK_MODEL_CONTEXT_LIMITS = Object.freeze({
+  'gemini-helium': 512_000,
+  'gemini-4-helium': 512_000,
   'gemini-4-neon': 512_000,
   'gemini-4-carbon': 512_000,
   'gemini-4-argon': 512_000,

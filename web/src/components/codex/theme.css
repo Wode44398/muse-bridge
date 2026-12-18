@@ -148,13 +148,15 @@
 :where(.cx-host) .rl-btn > svg, :where(.cx-host) .rl-btn .lot { width: 20px; height: 20px; }
 :where(.cx-host) .rl-sel { position: absolute; z-index: 0; left: 8px; top: 0; width: 36px; height: 36px; border-radius: 10px; background: var(--rail-on); pointer-events: none; transition: transform var(--d-4) var(--ease-out); }
 :where(.cx-host) .rl-sep { width: 18px; height: 1px; background: var(--line3); margin: 3px 0; flex: none; }
+:where(.cx-host) .journal-icon { width:21px; height:21px; transition:transform var(--d-3) var(--ease-out); }
+:where(.cx-host) .rl-btn:hover .journal-icon { transform:translateY(-1px) scale(1.06); }
 :where(.cx-host) .rl-grow { flex: 1; }
 /* bridge 月桥：悬停时倒影荡一下 */
 :where(.cx-host) .rl-home .bmark { width: 26px; height: 26px; overflow: visible; }
 :where(.cx-host) .rl-home .bmark path { transform-box: fill-box; transform-origin: center; }
 :where(.cx-host) .rl-home { color: var(--fg2); }
 :where(.cx-host) .rl-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0 2px var(--chrome); opacity: 0; transform: scale(.4); transition: opacity var(--d-2), transform var(--d-4) var(--ease-out); pointer-events: none; }
-:where(.cx-host) .cx[data-attn="1"]:not([data-view="threads"]) .rl-btn[data-view="threads"] .rl-dot,
+:where(.cx-host) .cx[data-attn="1"]:not([data-view="inbox"]) .rl-btn[data-view="inbox"] .rl-dot,
 :where(.cx-host) .cx[data-attn="1"] .top-open .rl-dot { opacity: 1; transform: none; }
 :where(.cx-host) .top-open .rl-dot { top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--bg); }
 :where(.cx-host) .rl-me .avatar { width: 28px; height: 28px; font-size: 12px; }
@@ -253,7 +255,6 @@
 :where(.cx-host) .th-row:hover::before { opacity: 1; }
 :where(.cx-host) .th-row.is-active { color: var(--fg); }
 :where(.cx-host) .th-row.is-active::before { opacity: 0; }
-:where(.cx-host) .th-row.miss { display: none; }
 :where(.cx-host) .th-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
 :where(.cx-host) .th-title mark { background: none; color: var(--fg); font-weight: 600; }
 /* 时间只在窄版（抽屉）里显示，见下面的容器查询；宽版里它一直看不见，干脆不占位（原来隐形地垫着一格，标题停的位置随时间的字宽参差不齐）。
@@ -400,8 +401,12 @@
 :where(.cx-host) .f-txt { min-width: 0; display: flex; align-items: center; white-space: nowrap; overflow: hidden; }
 :where(.cx-host) .f-lbl { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 :where(.cx-host) .f-lbl .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-:where(.cx-host) .f-lbl .sep { flex: none; margin: 0 5px; color: var(--fg3); }
-:where(.cx-host) .front .tm { flex: none; display: inline-flex; color: var(--fg3); font-variant-numeric: tabular-nums; }
+:where(.cx-host) .front .sep { flex: none; margin: 0 5px; color: var(--fg3); }
+:where(.cx-host) .front :is(.tm, .f-metric) { flex: none; display: inline-flex; color: var(--fg3); font-variant-numeric: tabular-nums; }
+@container cx (max-width: 350px) {
+  :where(.cx-host) .front .f-metric { font-size: 13px; }
+  :where(.cx-host) .front .f-metric .sep { margin: 0 3px; }
+}
 
 /* 小球：思考时呼吸；跑命令时压成 Codex 的下划线光标并闪烁；等你时停住。弹出来的那一下呼吸先停，弹完从头接上 */
 :where(.cx-host) .ball { position: relative; width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
@@ -943,8 +948,10 @@
 
 /* ===================================================================== 工作区：卡片（与 bridge 其它分页同一套） */
 :where(.cx-host) .cx-work { display: contents; }   /* 桌面：无盒，工作台本身就是这一行的第三块（它量宽度会跳过 contents） */
+/* 窗口按钮已独占上一行，工作台工具栏无需再次避让。 */
+:where(.cx-host) .cx[data-layout="wco"] .cx-work { --pane-wco-r: 0px; }
 :where(.cx-host) .cx-work > .wb { position: relative; z-index: 2; min-height: 0; box-shadow: inset 1px 0 0 var(--line2); }
-:where(.cx-host) .cx:not([data-view="threads"]) .cx-work > .wb { display: none; }   /* 定时任务 / 插件 / 产物 这几页和线程无关，工作区先让开 */
+:where(.cx-host) .cx:not([data-view="threads"]) .cx-work > .wb { display: none; }   /* 窄栏切换到记录页时，工作区先让开 */
 :where(.cx-host) .wk-band { height: var(--top-h); flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; }
 :where(.cx-host) .wk-grab, :where(.cx-host) .wk-x { display: none; }
 :where(.cx-host) .wk-togs { position: relative; display: flex; gap: 2px; }
@@ -1001,32 +1008,6 @@
 :where(.cx-host) .pg-hd { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
 :where(.cx-host) .pg-hd .t { flex: 1; min-width: 0; }
 :where(.cx-host) .pg-hd h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
-:where(.cx-host) .pg-hd p { margin: 4px 0 0; color: var(--fg3); font-size: 13px; }
-:where(.cx-host) .pg-cap { margin: 22px 0 8px 4px; color: var(--fg3); font-size: 12px; font-weight: 500; }
-:where(.cx-host) .pg-list { --r: 16px; border: 1px solid var(--line2); overflow: hidden; }
-:where(.cx-host) .pg-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line1); transition: background-color var(--d-2), opacity var(--d-3); }
-:where(.cx-host) .pg-row:first-child { border-top: 0; }
-:where(.cx-host) .pg-row:hover { background: var(--fill1); }
-:where(.cx-host) .pg-row .ic { width: 32px; height: 32px; --r: 10px; flex: none; display: grid; place-items: center; background: var(--fill2); color: var(--fg2); }
-:where(.cx-host) .pg-row .ic svg { width: 18px; height: 18px; }
-:where(.cx-host) .pg-row .tx { flex: 1; min-width: 0; }
-:where(.cx-host) .pg-row .tx b { display: block; font-weight: 500; font-size: 13.5px; }
-:where(.cx-host) .pg-row .tx span { display: block; color: var(--fg3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-:where(.cx-host) .pg-row .side { color: var(--fg3); font-size: 12px; white-space: nowrap; text-align: right; }
-:where(.cx-host) .pg-row.off .tx, :where(.cx-host) .pg-row.off .ic { opacity: .5; }
-:where(.cx-host) .pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 12px; }
-:where(.cx-host) .pg-tile { --r: 14px; border: 1px solid var(--line2); overflow: hidden; text-align: left; transition: transform var(--d-3) var(--ease-out), box-shadow var(--d-3); }
-:where(.cx-host) .pg-tile:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -12px rgb(0 0 0 / .25); }
-:where(.cx-host) .pg-tile .th { height: 116px; display: grid; place-items: center; background: var(--fill1); color: var(--fg3); overflow: hidden; }
-:where(.cx-host) .pg-tile .th svg { width: 26px; height: 26px; }
-:where(.cx-host) .pg-tile .m { display: block; padding: 9px 12px 10px; }
-:where(.cx-host) .pg-tile .m b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-:where(.cx-host) .pg-tile .m span { color: var(--fg3); font-size: 12px; }
-:where(.cx-host) .mini-bars { display: flex; align-items: flex-end; gap: 7px; height: 58px; }
-:where(.cx-host) .mini-bars i { width: 12px; border-radius: 3px 3px 1px 1px; background: var(--fg); }
-:where(.cx-host) .mini-bars i.b { background: var(--fg4); }
-
-/* ===================================================================== 回到 bridge 主页（demo 里画一个示意的主页） */
 
 /* ===================================================================== 吉祥物（官方精灵图原始帧，可选；引擎 lib/codexPet/） */
 /* 他那一层挂在输入栏外框（.comp-wrap）里、排在最后：弹层（.pop，挂在 .cx 根下）自然盖过他。

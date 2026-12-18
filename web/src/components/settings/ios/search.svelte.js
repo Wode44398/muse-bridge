@@ -67,8 +67,13 @@ export function buildIndex(S) {
       };
       for (const [l, k] of [[t('批准策略'), 'approval'], [t('沙盒设置'), 'sandbox'], [t('网页搜索'), 'websearch'], [t('推理摘要'), 'summary'], [t('完成提示音'), 'sound']]) add(l, root, { path: P, k });
       if (me.kind === 'admin') sub('cx:pool', t('ChatGPT 账号'), [[t('额度用尽时自动切换账号'), 'router']], t('账号 登录 换号 切换账号'));
-      sub('cx:g:defaults', t('新对话默认设置'), [[t('输出详细程度'), 'verbosity'], [t('允许网络访问'), 'network'], [t('自定义指令'), 'instructions']]);
-      sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics'], [t('简略信息流'), 'brief', t('工具调用 分组 折叠 工作记录')]]);
+      if (me.kind === 'admin') {
+        sub('cx:g:defaults', t('新对话默认设置'), [[t('输出详细程度'), 'verbosity'], [t('允许网络访问'), 'network']]);
+        sub('cx:g:personal', t('个性化'), [[t('基础风格和语气'), 'baseStyle'], [t('亲和力'), 'warmth'], [t('热情程度'), 'enthusiasm'], [t('标题和列表'), 'formatting'], [t('表情符号'), 'emoji', 'emoji'], [t('自定义指令'), 'instructions']]);
+        sub('cx:g:memory', t('Codex 记忆'), [[t('从工具对话中生成记忆'), 'memoryTools'], [t('查看记忆'), 'memoryView']], 'memory');
+      }
+      sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics'], [t('简略信息流'), 'brief', t('工具调用 分组 折叠 工作记录')],
+        [t('本轮 Token 消耗'), 'tokenUsage', t('用量')], [t('Token 平均输出速度'), 'tokenSpeed', 'tok/s']]);
       if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('目标'), 'goals'], [t('进程空闲超时'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'agy' && tile.st.why !== 'install') {

@@ -1,3 +1,5 @@
+import { turnRecord } from '../../journal/record.mjs';
+import { imageAttachments, unpackQueued } from './followup.mjs';
 // 认领 Codex 自己开的轮：排队消息在上一轮结束后自动续跑、目标（goal）无人时自己续跑——这些轮不是经 /api/chat 发起的，
 // 没人接的话事件全丢、sidecar 也不落。按线程的主人（最近一次在这个线程上跑轮的身份）接成一个普通的 bridge 轮：
 // 进 gen 表（设备经 /api/codex/attach 接上）、推 codex.run、审批与工具照常、收尾落 sidecar。
@@ -169,11 +171,11 @@ function adopt(server, threadId, turn) {
     const artifacts = artifactCollector({ cwd, home, uploads: ctx.uploads, threadId });
     const { callbacks, state } = streamCallbacks({ send, gen, cwd, artifacts, ctx, meta: { accountId, adopted: true }, onThread: () => {} });
     const approve = approvals.approvalHandler(ctx, { getGen: () => gen, send, signal: gen.abort.signal, unattended: true });
-    let userText = '';
+    let userText = '', identity = '', userAttachments = [];
     // D9：用户排队的那条开出来的轮算真人发话（hooksStarted = 开工回调已经按非真人调过了）
     let human = false, hooksStarted = false;
     const checkHuman = () => {
-      if (human || !userText || !takeUserQueued(threadId, userText)) return;
+      if (human || !identity || !takeUserQueued(threadId, identity)) return;
       human = true;
       if (gen.family?.origin?.kind === 'auto') delete gen.family;
       if (hooksStarted) { try { tools.userTurn(ctx, gen); } catch {} }
@@ -186,9 +188,13 @@ function adopt(server, threadId, turn) {
         onUsage: (u) => { state.contextUsage = u; callbacks.onUsage(u); },
         onNotification: (method, params) => {
           const item = params?.item;
-          if (!userText && item?.type === 'userMessage' && (method === 'item/started' || method === 'item/completed')) {
-            userText = textOf(item.content);
+          if (!identity && item?.type === 'userMessage' && (method === 'item/started' || method === 'item/completed')) {
+            identity = textOf(item.content);
+            const content = unpackQueued(item.content);
+            userAttachments = imageAttachments(content);
+            userText = textOf(content);
             gen.userText = userText;
+            send({ type: 'queued-user', text: userText, attachments: userAttachments });
             checkHuman();
           }
           approve.onNotification(method, params);
@@ -210,13 +216,13 @@ function adopt(server, threadId, turn) {
       if (r.status === 'completed' && !String(r.text || '').trim() && state.planText) r = { ...r, text: state.planText, isError: false, errorMsg: '' };
       const attachments = artifacts.collect(threadId, r.text);
       // 压缩、审查这类轮没有用户消息也没有正文：不是「一问一答」，不落 sidecar、不按失败报
-      if (!userText && !String(r.text || '').trim() && r.status === 'completed') {
+      if (!identity && !String(r.text || '').trim() && r.status === 'completed') {
         send({ type: 'done', result: '', status: 'completed', isError: false, cost: 0, sessionId: threadId, usage: r.usage || undefined, attachments, adopted: true });
         return;
       }
       finishTurn({
-        send, histDir, convId: threadId, message: userText || '（Codex 自动续跑）', result: r, attachments,
-        meta: { contextUsage: r.contextUsage || state.contextUsage, projectId: project?.id, projectName: project?.name, userAttachments: [], assistantAttachments: attachments },
+        send, histDir, convId: threadId, message: userAttachments.length ? userText : userText || '（Codex 自动续跑）', result: r, attachments,
+        meta: { record: turnRecord(gen, state), contextUsage: r.contextUsage || state.contextUsage, projectId: project?.id, projectName: project?.name, userAttachments, assistantAttachments: attachments },
       });
     } catch (e) {
       try { send({ type: 'error', message: 'Codex 调用失败：' + String(e?.message || e) }); } catch {}

@@ -4,6 +4,8 @@ import { api } from '../api.js';
 const enc = encodeURIComponent;
 
 export const codexApi = {
+  history: (filter, signal) => api.post('/api/codex/journal/history', filter, { signal }),
+  git: (project, op, data = {}) => api.post('/api/codex/journal/git', { project, op, ...data }),
   sessions: () => api.get('/api/codex/sessions'),
   projects: () => api.get('/api/codex/projects'),
   createProject: (path) => api.post('/api/codex/project/create', { name: '', path }),

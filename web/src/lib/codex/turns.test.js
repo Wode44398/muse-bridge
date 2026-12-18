@@ -2,6 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newTurn, applyEvent, applyTool, displayCommand, diffStat, parseTurnDiff, turnSummary, turnFromHistory, mergeHistory, relayRow, liveHead, sentByTurn } from './turns.js';
 
+test('重放用量快照不多算，重连清空旧值，不用上下文占用冒充整轮用量', () => {
+  const turn = newTurn({ live: true });
+  const event = { type: 'context-usage', contextUsage: { usedTokens: 800 }, turnUsage: { totalTokens: 900, outputTokens: 10, elapsedMs: 1234 } };
+  applyEvent(turn, event);
+  assert.equal(applyEvent(turn, event).ctx.usedTokens, 800);
+  assert.deepEqual(turn.turnUsage, event.turnUsage);
+  Object.assign(turn, newTurn({ live: true }));
+  applyEvent(turn, { type: 'context-usage', contextUsage: event.contextUsage });
+  assert.equal(turn.turnUsage, null);
+});
+
 test('displayCommand 去掉 powershell / bash 包装', () => {
   assert.equal(displayCommand('"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "npm test"'), 'npm test');
   assert.equal(displayCommand("powershell.exe -NoProfile -Command 'Get-ChildItem src'"), 'Get-ChildItem src');
@@ -382,4 +393,26 @@ test('多步复杂任务（历史还原）：动态工具提取 contentItems、�
   applyEvent(onlyMid, { type: 'mid-message', itemId: 'm1', delivery: 'async', text: '只发了一句异步消息' });
   applyEvent(onlyMid, { type: 'done', result: '只发了一句异步消息' });
   assert.equal(onlyMid.answer, '');
+});
+
+test('纯图插话与图文插话在实时、重连和历史中保留图片，连续发图不互相覆盖', () => {
+  const turn = newTurn({ text: '开头', live: true });
+  const items = [{ type: 'userMessage', content: [{ type: 'text', text: '开头' }] }];
+  const events = ['', '', '看图'].map((text, i) => {
+    const path = '/uploads/' + i + '.png';
+    const id = 'img-' + i;
+    const attachments = [{ path, name: i + '.png', kind: 'image' }];
+    items.push({ type: 'userMessage', id, content: [...(text ? [{ type: 'text', text }] : []), { type: 'localImage', path }] });
+    const ev = { type: 'steer', id, text, attachments };
+    applyEvent(turn, { ...ev, pending: true });
+    return ev;
+  });
+  for (const ev of events) {
+    applyEvent(turn, ev);
+    applyEvent(turn, ev);
+  }
+  const pick = t => t.rows.map(r => [r.kind, r.id, r.text, r.attachments]);
+  assert.equal(turn.rows.length, 3);
+  assert.ok(turn.rows.every(r => !r.pending && r.attachments.length === 1));
+  assert.deepEqual(pick(turnFromHistory({ items })), pick(turn));
 });

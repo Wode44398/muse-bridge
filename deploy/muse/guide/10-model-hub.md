@@ -199,14 +199,14 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 
 ## Vertex AI
 
-总览页的 Vertex AI 一行是 Google 云上的 Gemini（Gemini 4 Carbon、Gemini 4 Argon 等），给 Claude 和 dimensio 当对话模型用。它要**用户自己的 Google 云项目和凭据，费用由 Google 按用量收**。两个入口打开的是同一张面板：总览页的这一行，或 **「添加服务」**（Add provider）快捷选择里的 Vertex AI 卡（从添加页进来时左上角是返回键，回到添加页）。Vertex 整台服务器只有一份凭据，不会因为从添加页进来就多出第二个 Vertex。面板上：
+总览页的 Vertex AI 一行是 Google 云上的 Gemini（Gemini Helium、Gemini 4 Neon、Gemini 4 Carbon、Gemini 4 Argon 等），给 Claude 和 dimensio 当对话模型用。模型中心与 Vertex AI 在线检测已支持 Google Gemini Helium（`gemini-helium`，兼容 `gemini-4-helium` 别名，1M 上下文、64K 输出、图像 / 视频 / 音频输入、minimal 至 xhigh 五档思考深度、默认 medium），搜索资源预设里的 Vertex AI 与 Gemini API 也已同步加入 `gemini-helium`。它要**用户自己的 Google 云项目和凭据，费用由 Google 按用量收**。两个入口打开的是同一张面板：总览页的这一行，或 **「添加服务」**（Add provider）快捷选择里的 Vertex AI 卡（从添加页进来时左上角是返回键，回到添加页）。Vertex 整台服务器只有一份凭据，不会因为从添加页进来就多出第二个 Vertex。面板上：
 
 - 最上面是 **「Google 云凭据」**（Google Cloud credentials）卡：上传凭据 JSON、填项目 ID，存完立即生效。怎么拿凭据、测试报错怎么看、要放行哪几个 Google 的网站，都在 09-media-studio.md；Muse 要做的在 `../MUSE.md` 4.9。**凭据文件的内容别发在 Muse 的聊天里**，直接在这张卡上传。没配好之前，下面的型号不会出现在任何地方。
 - **「启用」**（Enable）开关；多人模式下还有 **「共享给成员」**（Share with members）——打开后成员也能选这些型号，费用记在服务器这个 Google 云项目上，默认关。
 - **「提供给」**（Available to）：勾 Claude、dimensio（装了 Antigravity、Codex 时还有它们）。
 - **「型号」**（Model）：勾要列出的 Gemini 型号；列表里没有的，在下面的输入框填型号 ID 回车添加。
 - **「检测」**（Detect）——「型号」标题右边的按钮，凭据配好后才能点：去 Google 那边查现在有哪些 Gemini 对话模型，并逐个确认在这个项目里能不能调用（只是确认、不生成，不收费），十几秒出结果。
-  - 新查到的型号出现在列表里，名字后标 **「新」**（New），预览型号标 **「预览版」**（Preview）；**不会自动勾上**，要用就勾上再点「保存」，之后 Claude 和 dimensio 里就能选。
+  - 新查到的型号出现在列表里，名字后标 **「新」**（New），预览型号标 **「预览版」**（Preview）；在线检测同时识别 `gemini-helium` 这类不带代数段的元素代号对话模型；**不会自动勾上**，要用就勾上再点「保存」，之后 Claude 和 dimensio 里就能选。
   - 已经勾着、但现在调不通的型号标 **「调不通」**（Unreachable）——多半是这个项目没开通、没权限或型号下线了；只做标记，不会替你取消勾选。
   - 同一次也会查 Vertex 上的图像、视频、配音、音乐模型（开着 Media Studio 时），新出的放进下面「媒体模型」，默认关着。
   - 查完按钮下面写一句结论（「新发现 N 个对话模型」「没有新模型」，或出错的原因），之后显示上次检测的时间。

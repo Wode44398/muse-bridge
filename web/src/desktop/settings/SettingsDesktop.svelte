@@ -333,6 +333,9 @@
       { sec: 'ag-codex', id: 'cx-member', label: t('Codex 成员默认设置'), keys: t('Codex 成员 注册用户 默认设置 审批 沙盒 member defaults') },
       { sec: 'ag-codex', id: 'cx-ask', label: t('Codex 请求用户输入'), keys: t('Codex 提问 问我 request user input question') },
       { sec: 'ag-codex', id: 'cx-goals', label: t('Codex 目标'), keys: t('Codex 目标 无人值守 续跑 goal') },
+      { sec: 'ag-codex', id: 'cx-memory', label: t('Codex 记忆'), keys: t('从工具对话中生成记忆') + ' ' + t('查看记忆') + ' memory MCP' },
+      ...[['baseStyle', t('基础风格和语气')], ['warmth', t('亲和力')], ['enthusiasm', t('热情程度')], ['formatting', t('标题和列表')], ['emoji', t('表情符号')]]
+        .map(([id, title]) => ({ sec: 'ag-codex', id: 'cx-' + id, label: 'Codex ' + title, keys: t('个性化') + ' ' + id })),
       { sec: 'ag-codex', id: 'cx-instructions', label: t('Codex 自定义指令'), keys: t('Codex 指令 提示词 系统提示 AGENTS.md custom instructions') },
       { sec: 'ag-codex', id: 'cx-idle', label: t('Codex 空闲进程回收'), keys: t('Codex 进程 空闲 停止 内存 idle app-server') },
       { sec: 'ag-codex', id: 'cx-maxruns', label: t('Codex 单人并发轮次上限'), keys: t('Codex 成员 单人 并发 并发轮次 上限 同时 max runs') },
@@ -342,6 +345,8 @@
     { sec: 'ag-codex', id: 'cx-sound', label: t('Codex 完成提示音'), keys: t('Codex 外观 提示音 声音 通知 试听 sound chime notification') },
     { sec: 'ag-codex', id: 'cx-haptics', label: t('Codex 输出时触感反馈'), keys: t('Codex 外观 震动 触感 触感反馈 流式输出 手机 haptics vibration') },
     { sec: 'ag-codex', id: 'cx-brief', label: t('Codex 简略信息流'), keys: t('工具调用 分组 折叠 工作记录') },
+    { sec: 'ag-codex', id: 'cx-tokenUsage', label: t('本轮 Token 消耗'), keys: 'Codex ' + t('用量') },
+    { sec: 'ag-codex', id: 'cx-tokenSpeed', label: t('Token 平均输出速度'), keys: 'Codex tok/s' },
     { sec: 'ag-codex', id: 'cx-archived', label: t('Codex 已归档的对话'), keys: t('Codex 归档 恢复 删除 archived chats') },
     // Media Studio（正文是懒加载的 studio 扩展；id 对应它里面的行，搜索跳过去闪一下）。Gemini 设置分区删了，搜 Gemini / Vertex 落到这里
     { sec: 'studio', id: 'st-import', label: t('从 Vertex 导入'), keys: t('Gemini Vertex Google 云凭据 服务账号 API Key OpenRouter 本机图像模型 导入 import') },

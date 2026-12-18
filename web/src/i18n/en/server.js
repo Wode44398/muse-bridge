@@ -809,6 +809,50 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  '上架 Gemini Helium':
+    'Gemini Helium support across Model Hub, Vertex AI, Antigravity and dimensio',
+  '模型中心、Vertex AI、Antigravity、Claude 自定义服务与 dimensio 全面支持 Google Gemini Helium（gemini-helium）：① 共享型号知识与模型中心适配 1M 上下文、64K 输出、图像/视频/音频输入及 minimal 至 xhigh 五档思考深度（默认 medium），并兼容 gemini-4-helium 别名；② Vertex AI 内置列表与在线检测识别不带代数段的元素代号模型，搜索资源预设同步增加 gemini-helium；③ Antigravity 模型菜单将 Gemini Helium 归入 Gemini 4 分组，补齐回退目录、转录型号解析与 512k 上下文压缩上限。':
+    'Added full support for Google Gemini Helium (gemini-helium) across Model Hub, Vertex AI, Antigravity, Claude custom providers and dimensio: ① Model knowledge and Model Hub configure 1M context, 64K max output, image/video/audio inputs and five thinking levels from minimal to xhigh (default medium), while recognizing the gemini-4-helium alias. ② Vertex AI built-in list and online detection now recognize element-codename models without a generation number, and Search Resource presets include gemini-helium. ③ Antigravity places Gemini Helium under the Gemini 4 group, with fallback catalog, transcript model parsing and 512k context compaction limits.',
+  'Codex 侧栏按工作空间分批显示会话':
+    'Show Codex threads in batches per workspace',
+  '每个工作空间默认显示最近 10 条会话，点击「显示更多」每次再展开 20 条。搜索覆盖全部会话，收起列表后仍保留当前会话。':
+    'Each workspace starts with its 10 most recent threads. Select Show more to reveal 20 more at a time. Search includes all threads, and the current thread stays visible when you collapse the list.',
+  '修复 Codex 切换会话时推理强度跳档':
+    'Keep Codex reasoning effort stable when switching chats',
+  '快速切换 Codex 会话时，较晚返回的历史记录不再覆盖当前会话的模型、推理强度和速度。重新连接运行中的会话时，保留为下一轮手动选择的档位。':
+    'Late history responses no longer override the model, reasoning effort or speed of the current Codex chat. Reconnecting to an active chat preserves your selection for the next turn.',
+  'Codex 主机记忆与会话控制':
+    'Codex host memories and chat controls',
+  'Bridge 中的 Codex 记忆按本地主机统一管理，切换账号或项目后仍可引用。可在设置中查看合并后的记忆。在新对话或已有对话输入 /memories，可单独控制是否引用已有记忆、是否生成新记忆，也可恢复跟随主机设置。协作空间的项目记忆保持独立。':
+    'Codex in Bridge can recall local memories across accounts and projects. View combined memories in Settings. Use /memories in new or existing chats to control recall and generation separately or restore host defaults. Collaboration space memory remains independent.',
+  'Codex 记忆与回复风格':
+    'Codex memories and response style',
+  '在设置中的 Codex 页面，可按账号管理记忆、选择是否从使用工具的对话中生成记忆，或删除该账号的全部 Codex 记忆。个性化设置新增七种基础风格，可分别调整亲和力、热情程度、标题和列表、表情符号。风格变更从下一轮回复开始生效。':
+    'Manage Codex memories per account, allow memories from tool-assisted chats, or delete all Codex memories for the selected account. Choose from seven base styles and adjust warmth, enthusiasm, headers and lists, and emoji. Style changes take effect with the next reply.',
+  '工作组阶段回报与后台停滞提醒':
+    'Workgroup progress and stalled task alerts',
+  '组员答复后仍有后台任务时，规划者先收到阶段回报，最终完成数保持不变。连续 5 分钟未观察到新进展时，侧栏和组头显示停滞提醒，恢复进展后自动更新。规划者核实任务已结束或取消后，可以结束本次后台等待并保留答复。':
+    'Planners receive a progress report while a member’s background tasks are still running. After five minutes without observed progress, the sidebar and group header show an alert that clears when work resumes. Planners can end a confirmed obsolete wait without losing the reply.',
+  '工作流面板长型号名排版修复':
+    'Workflow panel layout fix for long model names',
+  '工作流面板里，型号名较长时不再被拆成竖着的一长条：窄屏（手机、折叠屏分栏、侧栏并排）下型号和推理强度改到 agent 名下面占整行，每个 agent 固定两行，Tokens、速度、时长保持对齐；宽屏下型号列设了上限，放不下时单行省略，agent 名不会被挤没。点型号那一行同样能打开该 agent 的对话。':
+    'Long model names in the workflow panel no longer break into a tall vertical strip. On narrow screens (phones, split view on foldables, side-by-side panels) the model and effort now sit on their own full-width line below the agent name, so every agent takes exactly two lines and the Tokens, speed and time columns stay aligned. On wide screens the model column is capped and truncates on one line, so agent names keep their space. Tapping the model line also opens that agent\'s transcript.',
+  'Codex 新增收件箱、项目时间线和全局搜索':
+    'Codex inbox, project timeline and global search',
+  'Codex 左侧窄栏现可集中查看待审批事项、提问、异常和未读回复。项目时间线汇总对话、文件变更、测试和 Git 提交，支持按文件预览、提交和恢复。全局搜索可筛选对话、代码、工具记录和产物，并跳转到原线程。定时任务和插件仍可在 Bridge 中管理。':
+    'Review pending approvals, questions and unread replies in the Codex sidebar. Explore conversations, changes, tests and Git commits on a project timeline. Preview, commit or restore individual files. Search conversations, code, tool history and generated files, then jump back to the original thread. Manage routines and plugins in Bridge.',
+  'Codex 运行时的 Token 统计':
+    'Token stats during Codex turns',
+  '在设置 → Codex → 外观中，可分别开启「本轮 Token 消耗」和「Token 平均输出速度」，两项默认关闭。统计显示在运行计时旁，随用量回报更新。消耗包含本轮输入和输出，速度按本轮输出量与运行时间计算。':
+    'In Settings → Codex → Appearance, turn on Token usage this turn and Average token output speed independently. Both are off by default. Stats appear next to the timer and update with usage reports. Usage includes input and output. Speed is output tokens divided by elapsed time.',
+  'Codex 支持选择发送时机与撤回排队消息':
+    'Choose when to send and recall queued Codex messages',
+  '回复期间输入文字或添加图片，可选择完成后发送、择机插入或立即中断。前两种消息在队列中可撤回到输入框，图片与文字一并保留。空输入框按 ↑ 或 Esc 可取回最近一条排队消息。':
+    'While Codex works, choose After turn, Next step or Interrupt now. Recall pending messages with their images into the composer. Press Up or Esc in an empty composer to recall the latest message.',
+  '修复 Codex 插话时图片无法发送的问题':
+    'Fix image delivery while Codex is responding',
+  'Codex 回复期间可直接发送图片或图文消息。插话会等待图片上传完成，发送失败时保留草稿。排队编辑、立即插话和历史回看均保留图片。':
+    'Send images with or without text while Codex is responding. Messages wait for uploads and retain drafts on failure. Images are preserved in queue edits, steering and history.',
   '优化 Codex 折叠屏分栏和顶栏过渡':
     'Refined Codex split view and scrolling',
   '折叠屏展开时，线程列表随屏幕宽度调整，为对话留出更多空间。向上滚动时，列表和消息在顶栏下方逐渐淡出。':

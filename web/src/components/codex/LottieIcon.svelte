@@ -8,7 +8,7 @@
   import Icon from './Icon.svelte';
 
   let {
-    name,                                  // sidebar-new-chat | sidebar-search | sidebar-projects | sidebar-tasks | sidebar-plugins | sidebar-library
+    name,                                  // sidebar-new-chat | sidebar-search | sidebar-projects
     icon = '',                             // 退回用的静态图标名（Icon.svelte）
     trigger = 'button, [role="button"]',   // 悬停哪个祖先时播
   } = $props();

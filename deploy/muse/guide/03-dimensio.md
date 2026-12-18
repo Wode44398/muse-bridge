@@ -59,7 +59,7 @@ dimensio 是一个能接各家模型 API 的 agent 工作台：用户自己的 A
 |---|---|---|
 | Claude（Anthropic） | Opus 5.5（还有 Fable 5.2、Opus 5、Sonnet 5.5、Haiku 5.5 等） | `ANTHROPIC_API_KEY` |
 | DeepSeek | V4.1 Flash | `DEEPSEEK_API_KEY` |
-| Gemini（Google） | Gemini 3.5 Flash（还有 Gemini 4 Argon 等） | `GEMINI_API_KEY` |
+| Gemini（Google） | Gemini Helium、Gemini 3.5 Flash（还有 Gemini 4 Argon 等） | `GEMINI_API_KEY` |
 | Qwen（阿里云 · 通义） | Qwen3.8 Max | `QWEN_API_KEY` |
 | GLM（智谱 · Z.ai） | GLM-5.2 | `ZHIPU_API_KEY` |
 | Kimi（月之暗面） | K3.1 Pro（还有 K3.1 Pro Highspeed、K3 等） | `KIMI_API_KEY`（只认 Kimi for Coding 订阅 key，`sk-kimi-` 开头） |

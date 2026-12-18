@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pendingRow, answering, liveThink, logRows, ballState, thinkHead, frontLabel } from './front.js';
+import { pendingRow, answering, liveThink, logRows, ballState, thinkHead, frontLabel, tokenCount, tokenSpeed } from './front.js';
+
+test('计时行区分未上报和零值，速度按本轮输出计算，大数保持紧凑', () => {
+  assert.deepEqual([null, 0, 999, 1234, 125980, 999999, 1234567].map(tokenCount), ['—', '0', '999', '1.23k', '126k', '1M', '1.23M']);
+  assert.equal(tokenSpeed(null), '—');
+  assert.equal(tokenSpeed({ outputTokens: null, elapsedMs: 1000 }), '—');
+  assert.equal(tokenSpeed({ outputTokens: 3, elapsedMs: 0 }), '—');
+  assert.equal(tokenSpeed({ outputTokens: 0, elapsedMs: 1200 }), '0');
+  assert.equal(tokenSpeed({ totalTokens: 125980, outputTokens: 2370, elapsedMs: 73000 }), '32.5');
+});
 
 const turn = (o = {}) => ({ live: true, status: 'think', rows: [], answer: '', shown: 0, ...o });
 

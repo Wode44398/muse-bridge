@@ -39,8 +39,8 @@ test('占位字', () => {
 test('斜杠命令：整段是 /xxx 才弹；首页没有要线程的命令；按名字也能搜', () => {
   assert.equal(slashMatches('hello'), null);
   assert.equal(slashMatches('/re view'), null);
-  assert.deepEqual(slashMatches('/', { inThread: false }).map((x) => x.cmd), ['/plan', '/model', '/status']);
-  assert.equal(slashMatches('/', { inThread: true }).length, 7);
+  assert.deepEqual(slashMatches('/', { inThread: false }).map((x) => x.cmd), ['/plan', '/model', '/status', '/memories']);
+  assert.equal(slashMatches('/', { inThread: true }).length, 8);
   assert.deepEqual(slashMatches('/co', { inThread: true }).map((x) => x.cmd), ['/compact']);
   assert.deepEqual(slashMatches('/压缩', { inThread: true, names: { '/compact': '压缩上下文' } }).map((x) => x.cmd), ['/compact']);
   assert.deepEqual(slashMatches('/zzz', { inThread: true }), []);

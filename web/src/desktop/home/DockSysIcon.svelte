@@ -27,7 +27,8 @@
 </span>
 
 <style>
-  .sysi, .grp { position: absolute; inset: 0; }
+  /* 推子悬停时轨道层按 scaleX 伸缩，42px 的 svg 外框会向两侧大幅伸出并盖住相邻按钮，图层自身不能吃指针 */
+  .sysi, .grp { position: absolute; inset: 0; pointer-events: none; }
   /* 不写 will-change：常驻图层会按 1 倍栅格化，Dock 放大到 1.3 倍时线条发虚（邻居的 img 也没有） */
   .ly { position: absolute; inset: 0; display: block; transition: transform var(--d) var(--e); }
   .ly :global(svg) { display: block; width: 42px; height: 42px; overflow: visible; }

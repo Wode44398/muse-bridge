@@ -1,5 +1,6 @@
 // Codex 设置（方案第十一节）：管理员读写；成员只读自己的有效值（能选哪些审批 / 沙箱档、同时能跑几轮）。
 
+import { registerMemoryRoutes } from './memory.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import * as accounts from '../pool/accounts.mjs';
@@ -51,6 +52,7 @@ function adminView(ctx) {
 }
 
 export function registerCodexSettingsRoutes(router, { identify }) {
+  registerMemoryRoutes(router, identify);
   const codexCtx = codexCtxOf(identify);
   const adminCtx = adminCtxOf(identify);
 

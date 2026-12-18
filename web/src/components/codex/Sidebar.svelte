@@ -17,8 +17,8 @@
   import { layout } from '../../lib/layout.svelte.js';
   import { codex, newThread, openThread, refreshSessions, renameProject, reorderProjects, errText } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop, openPop } from '../../lib/codex/ui.svelte.js';
-  import { groupSessions, sideFolders, arrangeSide, matches, parseFolded, toggleFolded } from '../../lib/codex/chrome/logic.js';
-  import { usePages, planPage, arrangeRows, seedSource } from '../../lib/collab/pages.svelte.js';
+  import { groupSessions, sideFolders, arrangeSide, sidePage, nextSideLimit, matches, parseFolded, toggleFolded } from '../../lib/codex/chrome/logic.js';
+  import { usePages, planPage, arrangeRows, seedSource, groupOf } from '../../lib/collab/pages.svelte.js';
   import SideGroups from '../collab/inpage/SideGroups.svelte';
   import SpaceBadge from '../collab/inpage/SpaceBadge.svelte';
   import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 项目名 + 分支放不下：右缘渐隐，不出省略号
@@ -61,15 +61,21 @@
   const offSeed = seedSource('codex', () => codex.sessions);
   onDestroy(offSeed);
   const plans = $derived(planPage('codex', sideFolders(base), { current: codex.view === 'threads' ? codex.sessionId : '' }));
-  const groups = $derived(arrangeSide(base, plans, arrangeRows, { searching: !!q }).map((g) => {
-    const hits = new Set(g.sessions.filter((s) => matches(s, g.name, q)).map((s) => s.id));
-    return { ...g, hits };
+  const selected = $derived(codex.view === 'threads' ? codex.sessionId : '');
+  const selectedGroup = $derived(selected ? groupOf('codex', selected)?.id : '');
+  // 展开量只在本页保留，按项目键记，切线程、搜索和拖动排序都不改变它。
+  let shown = $state({});
+  const arranged = $derived(arrangeSide(base, plans, arrangeRows, { searching: !!q }));
+  const groups = $derived(arranged.map((g) => {
+    if (q) {
+      const items = g.items.filter((it) => matches(it.row, g.name, q));
+      return { ...g, items, count: items.length, rest: 0 };
+    }
+    return { ...g, count: g.sessions.length, ...sidePage(g.items, shown[g.key], selected, selectedGroup) };
   }));
   const dark = $derived(ui.theme !== 'light');
-  const selected = $derived(codex.view === 'threads' ? codex.sessionId : '');
-  const anyHit = $derived(!q || groups.some((g) => g.hits.size > 0));
-  // 搜索只隐藏不匹配的行，标题必须跟着首个可见的历史分组。
-  const historyStart = $derived(groups.findIndex((g) => !g.known && (!q || g.hits.size)));
+  const anyHit = $derived(!q || groups.some((g) => g.count > 0));
+  const historyStart = $derived(groups.findIndex((g) => !g.known && (!q || g.count)));
 
   function saveFolded() {
     try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch {}
@@ -303,8 +309,8 @@
   function onQKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); return; }
     if (e.key === 'Enter' && !e.isComposing) {
-      const g = groups.find((x) => x.hits.size);
-      const s = g?.sessions.find((x) => g.hits.has(x.id));
+      const g = groups.find((x) => x.count);
+      const s = q ? g?.items[0]?.row : g?.sessions[0];
       if (s) { e.preventDefault(); codex.drawer = false; openThread(s.id); closeSearch(); }
     }
   }
@@ -429,7 +435,7 @@
     if (!bg || !sc) return;
     const id = codex.view === 'threads' ? codex.sessionId : '';
     const row = id ? [...sc.querySelectorAll('.th-row')].find((r) => r.dataset.thread === id) : null;
-    if (!row || row.classList.contains('miss') || row.closest('.proj.miss') || row.closest('.proj[data-open="false"]')) {
+    if (!row || row.closest('.proj.miss') || row.closest('.proj[data-open="false"]')) {
       bg.style.opacity = '0';
       selShown = false;
       return;
@@ -511,7 +517,7 @@
           <div class="sec-head past-title"><span class="lbl">{t('历史线程')}</span></div>
         {/if}
         <!-- gi 是它在认得出来的项目里的序号（认得出来的都排在前面，见 groupSessions）：插入线画在这一块的上沿；放到最后 = 最后一块的下沿 -->
-        <div class="proj" class:miss={!!q && g.hits.size === 0} class:lifted={drags && liftedProj === g.id}
+        <div class="proj" class:miss={!!q && g.count === 0} class:lifted={drags && liftedProj === g.id}
           class:ins={drags && insShown === gi} class:ins-end={drags && gi === knownCount - 1 && insShown === knownCount}
           data-open={open ? 'true' : 'false'} data-proj={g.known && g.id ? g.id : undefined}>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -543,18 +549,28 @@
                 <button class="ibtn sm" title={t('在 {name} 中新建线程', { name })} aria-label={t('在 {name} 中新建线程', { name })} onclick={(e) => newIn(e, g.id)}><Icon name="compose" /></button>
               </span>
             {:else if !g.known}
-              <span class="past-count" aria-label={t('{n} 条线程', { n: g.hits.size })}>{g.hits.size}</span>
+              <span class="past-count" aria-label={t('{n} 条线程', { n: g.count })}>{g.count}</span>
             {/if}
           </div>
-          <div class="threads"><div>
+          <div class="threads" inert={!open}><div>
             {#each g.items as it (it.key)}
               {#if it.kind === 'group'}
                 <div class="th-blk"><SideGroups agent="codex" gids={[it.gid]} {selected} {dark} onopen={openOwn} onmenu={menuOwn} dnd={dndOwn} /></div>
               {:else}
                 {@const s = it.row}
-                <ThreadRow session={s} {q} miss={!!q && !g.hits.has(s.id)} active={codex.view === 'threads' && codex.sessionId === s.id} grow={grown} />
+                <ThreadRow session={s} {q} active={selected === s.id} grow={grown && !q} />
               {/if}
             {/each}
+            {#if g.rest || g.canCollapse}
+              <button class="th-pager" class:less={!g.rest} onclick={() => {
+                if (g.rest) shown[g.key] = nextSideLimit(shown[g.key]);
+                else delete shown[g.key];
+              }}>
+                <Icon name="chev" size={16} />
+                {g.rest ? t('显示更多') : t('收起')}
+                {#if g.rest}<span>{g.rest}</span>{/if}
+              </button>
+            {/if}
           </div></div>
         </div>
       {/each}
@@ -592,6 +608,14 @@
   .proj.ins-end::after { bottom: -1px; }
   /* 工作组块：头行的标志对着项目图标那一列（块不另缩进） */
   .th-blk { min-width: 0; }
+  .th-pager {
+    display: flex; align-items: center; gap: 8px; flex: none; height: 32px; padding: 0 10px;
+    border-radius: 10px; color: var(--fg3); font-size: 12px; transition: background var(--d-2), color var(--d-2);
+  }
+  .th-pager:hover, .th-pager:focus-visible { color: var(--fg); background: var(--fill2); }
+  .th-pager.less :global(svg) { transform: rotate(180deg); }
+  .th-pager span { background: var(--fill2); padding: 1px 5px; border-radius: 5px; font-variant-numeric: tabular-nums; }
+  @media (pointer: coarse), (max-width: 640px) { .th-pager { height: 44px; font-size: 14px; } }
   /* 宽屏的触屏设备（平板）没有悬停：「在这个项目里开新线程」一直露着 */
   @media (hover: none) { :global(.cx) .proj-acts { opacity: 1; transform: none; } }
   /* 项目行的右侧（维护者 12-10 / 12-11）：名字 + 分支放不下时右缘渐隐，框缘停在挡住它的那枚图形的笔画前 4px；行尾图标对齐线程行「⋯」那一列（中心离行尾 16）。

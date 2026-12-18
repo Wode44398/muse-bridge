@@ -9,6 +9,8 @@ export const PETS = ['codex', 'dewey', 'fireball', 'hoots', 'null-signal', 'bsod
 
 const DEFAULTS = {
   brief: true,
+  tokenUsage: false,
+  tokenSpeed: false,
   pet: false,          // 吉祥物默认关（维护者 11-25 定：做，但默认关）
   petName: 'codex',
   petQuiet: false,     // 安静一点：闲着不演节目、不打盹、不凑过来（吉祥物长按 / 右键的节目单里开关）

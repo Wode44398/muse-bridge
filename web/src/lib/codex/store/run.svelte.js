@@ -13,12 +13,12 @@ import { busOn } from '../../bus.js';
 import { t } from '../../i18n.js';
 import { codexApi } from '../api.js';
 import { api } from '../../api.js';
-import { newTurn, applyEvent, liveHead, sameAsLastMid } from '../turns.js';
+import { newTurn, applyEvent, userImages, liveHead, sameAsLastMid } from '../turns.js';
 import { haptic, processHaptic, resetProcessHaptic, chime } from '../feedback.js';
 import { reduced } from '../motion.js';
 import { ui } from '../../state.svelte.js';
 import { codex, NEW, threadOf, blankThread, lastTurn } from './state.svelte.js';
-import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf, restoreFromLast, modelGroups, findModel } from './catalog.svelte.js';
+import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf, restoreSelection, modelGroups, findModel } from './catalog.svelte.js';
 import { refreshSessions, ctxOf, errText, loadThread } from './sessions.svelte.js';
 import { prewarmUsed } from './warm.js';
 
@@ -29,7 +29,7 @@ let frame = 0;
 // viewing：这条线程是 Codex 页当前打开的那条（侧栏不记未读、额度跟着刷）。
 // watching：你此刻真看着它——Codex 页在前台（不是切到了别的分页、没被设置盖住）且开着的就是这条。
 // 吐字震动、过程轻震、完成震动只认 watching：Codex 在后台接着跑时，别的分页里不该跟着震；提示音反过来，看不见时才响。
-const viewing = (th) => (codex.sessionId || '') === (th.id || '') && typeof document !== 'undefined' && !document.hidden;
+const viewing = (th) => codex.view === 'threads' && (codex.sessionId || '') === (th.id || '') && typeof document !== 'undefined' && !document.hidden;
 const watching = (th) => viewing(th) && ui.screen === 'chatgpt' && !ui.settingsOpen;
 
 /* ---------------- 按帧放字 ---------------- */
@@ -132,6 +132,11 @@ function onEvent(th, r, ev) {
     schedule();
     return;
   }
+  if (ev?.type === 'queued-user') {
+    r.turn.user = { text: ev.text || '', attachments: ev.attachments || [] };
+    loadQueue(th);
+    return;
+  }
   const hadAnswer = !!r.turn.answer;
   const out = applyEvent(r.turn, ev);
   if (hadAnswer && !r.turn.answer) {
@@ -142,7 +147,13 @@ function onEvent(th, r, ev) {
     const s = out.session;
     moveNewThread(th, s.sessionId);
     if (s.accountId) th.accountId = s.accountId;
-    th.last = { model: s.model, effort: s.effort, serviceTier: s.serviceTier, sandbox: s.sandbox, approvalPolicy: s.approvalPolicy };
+    // 认领的轮可能不带型号。重连还会重放同一轮，不能把之后收到的设置退回去。
+    if (s.model && !r.selectionReceived) {
+      r.selectionReceived = true;
+      th.last = { model: s.model, effort: s.effort, serviceTier: s.serviceTier, sandbox: s.sandbox, approvalPolicy: s.approvalPolicy };
+      if (th.pendingSelection === r.sentSelection) th.pendingSelection = null;
+      restoreSelection(th);
+    }
     if (viewing(th)) loadUsage(th.accountId);
   }
   if (out.row?.kind === 'tool' && /bridge[_-]?browser/i.test(out.row.ns) && out.row.args?.url) noteCodexAgentBrowser(out.row.args.url);
@@ -172,17 +183,24 @@ function settle(th, r) {
   applyEvent(r.turn, ev);
   runs.delete(th);
   th.running = false;
+  if (th.queue?.length) loadQueue(th);
   if (th.ask && (ev.type !== 'done')) th.ask = null;
   r.turn.shown = -1;
   const hapticKind = ev.type === 'done' ? 'done' : ev.type === 'error' ? 'error' : 'click';
   if (watching(th)) haptic(hapticKind);
   // 不在看这条线程（后台、别的线程、别的页面）时跑完：侧栏记一个蓝点，响一声
   const away = !watching(th) || (typeof document !== 'undefined' && !document.hasFocus?.());
-  if (th.id && !viewing(th) && ev.type !== 'interrupted') codex.unread = { ...codex.unread, [th.id]: ev.type === 'error' ? 'error' : 'done' };
+  if (th.id && !watching(th)) codex.unread = { ...codex.unread, [th.id]: ev.type === 'error' || ev.type === 'interrupted' ? 'error' : 'done' };
   if (away && ev.type !== 'interrupted' && !r.turn.adopted) chime();
   if (th.id) { const l = { ...codex.liveRuns }; delete l[th.id]; codex.liveRuns = l; }
   refreshSessions();
   if (viewing(th)) loadUsage(th.accountId);
+  // 下一轮可能在上一轮的尾字动画结束前已经开跑，总线只通知一次。
+  if (r.nextRun) {
+    const next = r.nextRun;
+    codex.liveRuns = { ...codex.liveRuns, [th.id]: next };
+    attach(th.id, next.userText || '', next.startedAt || 0, next.relaySource || null);
+  }
 }
 
 function handlersFor(th, r) {
@@ -218,20 +236,24 @@ function openTurn(msg, attachments) {
   resetProcessHaptic();
   haptic('click');
   const perm = PERMS[permOf()] || PERMS.auto;
+  // 旧线程的设置还没读到时，省略三项让服务端沿用该线程的设置，避免发送上一条线程的档位。
+  const inherit = !isNew && !th.pendingSelection &&
+    (th.last?.model ? th.last.model !== codex.model : !th.loaded);
   const base = {
     agent: 'codex',
     message: msg,
     sessionId: codex.sessionId || undefined,
-    codexModel: codex.model || undefined,
-    codexEffort: codex.effort || undefined,
+    codexModel: inherit ? undefined : codex.model || undefined,
+    codexEffort: inherit ? undefined : codex.effort || undefined,
     // 生效的速度档（'standard' / 'fast' / 'ultrafast'）：服务端按号池（fast → priority）/ 模型中心（型号名后缀）各自落地
-    codexServiceTier: speedOf(),
+    codexServiceTier: inherit ? undefined : speedOf(),
     codexProjectId: isNew ? codex.projectId : undefined,
     codexApproval: perm.approval,
     codexSandbox: perm.sandbox,
+    ...(isNew && th.memoryDraft ? { codexMemory: { ...th.memoryDraft } } : {}),
     ...(codex.plan ? { codexMode: 'plan' } : {}),
   };
-  const r = { handle: null, turn: live, pending: null, budget: 0, lastAt: 0 };
+  const r = { handle: null, turn: live, pending: null, budget: 0, lastAt: 0, sentSelection: th.pendingSelection };
   runs.set(th, r);
   const params = (list) => ({
     ...base,
@@ -306,18 +328,18 @@ export async function stop(th = threadOf(codex.sessionId)) {
 }
 
 /** 插话：插进正在跑的这一轮。记录里靠右一个小气泡。 */
-export async function steer(text) {
+export async function steer(text, { attachments = [] } = {}) {
   const th = threadOf(codex.sessionId);
   const r = runs.get(th);
   const msg = String(text || '').trim();
-  if (!r || !msg || !th.id) return false;
+  if (!r || (!msg && !attachments.length) || !th.id) return false;
   const id = 'st:' + Date.now() + ':' + Math.random().toString(36).slice(2, 7);
-  applyEvent(r.turn, { type: 'steer', id, text: msg, pending: true });
+  applyEvent(r.turn, { type: 'steer', id, text: msg, attachments, pending: true });
   r.budget = 0;
   r.lastAt = 0;
   const row = r.turn.rows.find((x) => x.kind === 'steer' && !x.relay && x.id === id);
   try {
-    await codexApi.op('steer', th.id, { text: msg, clientId: id });
+    await codexApi.op('steer', th.id, { text: msg, clientId: id, attachments: attachments.map(a => a.path) });
     if (row) row.pending = false;
     haptic('tick');
     return true;
@@ -334,20 +356,28 @@ export async function steer(text) {
 
 const queueText = (q) => (Array.isArray(q?.input) ? q.input.filter((x) => x?.type === 'text').map((x) => x.text || '').join('\n') : String(q?.text || ''));
 
+const queueReads = new WeakMap();
 export async function loadQueue(th = threadOf(codex.sessionId)) {
   if (!th?.id) return;
   try {
+    const read = {};
+    queueReads.set(th, read);
     const r = await codexApi.queue(th.id);
-    th.queue = (r?.queue || []).map((q) => ({ id: q.id, text: queueText(q) }));
+    if (queueReads.get(th) !== read) return;
+    th.queue = (r?.queue || []).map((q) => ({ id: q.id, text: queueText(q), delivery: q.delivery, attachments: userImages({ content: q.input }) }));
   } catch {}
 }
 
-export async function enqueue(text) {
+export async function enqueue(text, { attachments = [], delivery = 'queue' } = {}) {
   const th = threadOf(codex.sessionId);
   const msg = String(text || '').trim();
-  if (!msg || !th.id) return false;
+  if ((!msg && !attachments.length) || !th.id) return false;
   try {
-    await codexApi.op('queue/add', th.id, { text: msg });
+    th.error = '';
+    const result = await codexApi.op('queue/add', th.id, {
+      text: msg, attachments: attachments.map(a => a.path), delivery, expectedTurnId: lastTurn(th)?.id || undefined,
+    });
+    if (result?.warning) th.error = result.warning;
     await loadQueue(th);
     haptic('tick');
     return true;
@@ -357,18 +387,29 @@ export async function enqueue(text) {
   }
 }
 
-export async function updateQueued(id, text) {
+export async function updateQueued(id, text, attachments = []) {
   const th = threadOf(codex.sessionId);
   if (!th.id) return;
-  await codexApi.op('queue/update', th.id, { id, text });
+  await codexApi.op('queue/update', th.id, { id, text, attachments: attachments.map(a => a.path) });
   await loadQueue(th);
 }
 
-export async function removeQueued(id) {
+export async function removeQueued(id, recall = false) {
   const th = threadOf(codex.sessionId);
   if (!th.id) return;
-  th.queue = th.queue.filter((q) => q.id !== id);
-  try { await codexApi.op('queue/delete', th.id, { id }); } finally { loadQueue(th); }
+  try {
+    const r = await codexApi.op('queue/delete', th.id, { id, recall });
+    th.queue = th.queue.filter(q => q.id !== id);
+    return r?.recalled;
+  } finally { loadQueue(th); }
+}
+
+export async function deliverQueued(id, delivery) {
+  const th = threadOf(codex.sessionId);
+  if (!th.id) return;
+  try {
+    await codexApi.op('queue/deliver', th.id, { id, delivery, expectedTurnId: lastTurn(th)?.id || undefined });
+  } finally { loadQueue(th); }
 }
 
 export async function reorderQueue(ids) {
@@ -487,14 +528,21 @@ export function watchBus() {
     if (ev?.type === 'codex.config' && ev.sessionId) {
       const th = codex.threads[ev.sessionId];
       if (th) {
+        const changed = 'model' in ev || 'effort' in ev || 'serviceTier' in ev;
         const last = { ...(th.last || {}) };
         // model: null = 回到默认模型（号池里标了默认的那个，同 settleSelection 的兜底）
         if ('model' in ev) last.model = ev.model || modelGroups().flatMap((g) => g.items).find((x) => x.isDefault && !x.hub)?.id || last.model;
         if ('effort' in ev) last.effort = ev.effort || findModel(last.model)?.defEffort || undefined;   // null = 这个模型的默认档
         if ('serviceTier' in ev) last.serviceTier = ev.serviceTier || undefined;
-        th.last = last;
+        if (changed) {
+          th.last = last;
+          th.pendingSelection = null;
+          const run = runs.get(th);
+          if (run && last.model) run.selectionReceived = true;
+          restoreSelection(th);
+        }
         if (ev.accountId) { th.accountId = ev.accountId; loadPool(); }
-        if ((codex.sessionId || '') === ev.sessionId) { restoreFromLast(last); if (ev.accountId) loadUsage(ev.accountId); }
+        if (codex.sessionId === ev.sessionId && ev.accountId) loadUsage(ev.accountId);
       }
       return;
     }
@@ -503,7 +551,9 @@ export function watchBus() {
       codex.liveRuns = { ...codex.liveRuns, [ev.sessionId]: { startedAt: ev.startedAt || 0, userText: ev.userText || '' } };
       // 正在看的线程或已经打开过的线程：接上看它跑
       const th = codex.threads[ev.sessionId];
-      if (th && !runs.has(th)) attach(ev.sessionId, ev.userText || '', ev.startedAt || 0, ev.relaySource || null);
+      const run = th && runs.get(th);
+      if (run && ev.source === 'codex' && ev.startedAt > (run.turn.startedAt || 0)) run.nextRun = ev;
+      if ((th || codex.view === 'inbox') && !run) attach(ev.sessionId, ev.userText || '', ev.startedAt || 0, ev.relaySource || null);
     } else {
       const l = { ...codex.liveRuns };
       delete l[ev.sessionId];

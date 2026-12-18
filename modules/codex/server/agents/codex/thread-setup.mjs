@@ -2,6 +2,7 @@
 // 会话操作以前不带参数地 thread/resume，之后发消息那次带参数的 resume 会被 Codex 当成重新加入、参数全丢
 // （扩展中心连接器、老会话的浏览器 / 电脑工具、沙箱档都没生效）。
 
+import { memoryForThread, memoryConfig, syncGeneration } from '../../settings/host-memory.mjs';
 import * as tools from '../../tools/index.mjs';
 import * as approvals from '../../approvals/index.mjs';
 import { effectiveSettings, behaviorThreadParams } from '../../settings.mjs';
@@ -12,8 +13,11 @@ import { codexSearchPolicy } from '@bridge/core/runtime/model-hub/search/index.m
  * tools.threadTooling 的结果，再并进设置里的 Codex 行为：config 覆盖（网页搜索、推理摘要、回复详略、联网）、
  * 审批桥要的特性开关（线程级 features 是认的，不写各号 home 的配置）、自定义指令（拼在 developerInstructions 末尾）。
  */
-export async function threadSetup(ctx, { cwd, server, tooling = null, resume = false, viaHub = false }) {
+export async function threadSetup(ctx, { cwd, server, tooling = null, resume = false, viaHub = false, threadId = null, memoryDraft = null }) {
   const t = await tools.threadTooling(ctx, { cwd, server, tooling, resume });
+  t.memory = await memoryForThread(ctx, server, threadId, viaHub, memoryDraft);
+  // 跨账号迁入时，新进程在 resume 后才有这条线程的记录。
+  if (threadId && t.memory.managed) t.beforeTurn = () => syncGeneration(server, threadId, t.memory);
   const b = behaviorThreadParams();
   const cfg = t.params.config || {};
   const sp = codexSearchPolicy({ viaHub, callerKind: ctx?.kind || 'admin' });
@@ -21,9 +25,10 @@ export async function threadSetup(ctx, { cwd, server, tooling = null, resume = f
   // 审批桥按设置打开的实验特性（如提问工具）每开一条线程 Codex 都会报一句「Under-development features enabled」，对用户只是噪音
   t.params.config = {
     ...cfg, ...b.config,
+    ...memoryConfig(t.memory),
     ...(disableNativeSearch ? { web_search: 'disabled' } : {}),
     suppress_unstable_features_warning: true,
-    features: { ...(cfg.features || {}), ...approvals.homeFeatures(b.features) },
+    features: { ...(cfg.features || {}), ...approvals.homeFeatures(b.features), memories: t.memory.enabled },
   };
   if (disableNativeSearch) {
     t.params.developerInstructions = [

@@ -40,6 +40,7 @@ export const SLASH = [
   { cmd: '/plan' },
   { cmd: '/model' },
   { cmd: '/status' },
+  { cmd: '/memories', admin: true },
   { cmd: '/fork', needThread: true },
   { cmd: '/new', needThread: true },
 ];

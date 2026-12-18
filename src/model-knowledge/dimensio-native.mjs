@@ -91,6 +91,7 @@ export const NATIVE_VENDORS = Object.freeze([
     id: 'gemini', family: 'google', name: 'Gemini', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     hosts: [host('generativelanguage.googleapis.com')], envKey: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], envBase: ['GEMINI_BASE_URL'],
     models: [
+      M('gemini-helium', 'Gemini Helium', 1_048_576, 65_536, true),
       M('gemini-4-neon', 'Gemini 4 Neon', 1_048_576, 65_536, true),
       M('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 1_048_576, 65_536, true),
       M('gemini-4-argon', 'Gemini 4 Argon', 1_048_576, 32_768, true),

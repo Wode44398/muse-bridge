@@ -156,13 +156,14 @@ async function send(ctx, args, env, kit) {
   const whenBusy = args.whenBusy || 'queue';
   let live = sid ? findGenBySession(key, sid) : null;
   if (live?.done) live = null;
+  const files = Array.isArray(args.attachments) && args.attachments.length ? { attachments: args.attachments.map(String).slice(0, 20) } : {};
   if (live && whenBusy === 'steer') {
-    const r = await kit.internalRequest(env.identity, 'POST', '/api/codex/thread/steer', { session: sid, text: args.message });
+    const r = await kit.internalRequest(env.identity, 'POST', '/api/codex/thread/steer', { session: sid, text: args.message, ...files });
     if (r.status !== 200) throw new kit.OpError(r.status === 409 ? 'conflict' : 'failed', kit.routeError(r));
     return (await waitCodexTurn(ctx, sid, args.wait || 0, env.signal)) || { sessionId: sid, status: 'running', note: '已插进正在跑的这一轮' };
   }
   if (live && whenBusy === 'queue') {
-    const r = await kit.internalRequest(env.identity, 'POST', '/api/codex/thread/queue/add', { session: sid, text: args.message });
+    const r = await kit.internalRequest(env.identity, 'POST', '/api/codex/thread/queue/add', { session: sid, text: args.message, ...files });
     if (r.status !== 200) throw new kit.OpError('failed', kit.routeError(r));
     return { sessionId: sid, status: 'queued', note: '这一轮结束后 Codex 自动接着跑这条', next: '之后 chat.wait（agent:"codex"）等结果' };
   }
@@ -180,7 +181,7 @@ async function send(ctx, args, env, kit) {
   if (args.model) body.codexModel = args.model;
   if (args.effort) body.codexEffort = args.effort;
   if (args.account) body.codexAccount = args.account;
-  if (Array.isArray(args.attachments) && args.attachments.length) body.attachments = args.attachments.map(String).slice(0, 20);
+  Object.assign(body, files);
   const r = await kit.internalRequest(env.identity, 'POST', '/api/chat', body, {
     until: (ev) => ev.type === 'session' || TERMINAL.has(ev.type), timeoutMs: 90_000,
   });

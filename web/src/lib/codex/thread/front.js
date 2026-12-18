@@ -4,6 +4,22 @@
 // 前沿 = 这一轮最下面那一行：小球 + 「正在思考 · 0:12」。新的步骤都长在它上面；
 // 正文开始出字时小球就近跳进正文末尾、这一行收起；跑完整行退场。
 
+export function tokenCount(n) {
+  if (!Number.isFinite(n) || n < 0) return '—';
+  if (n < 1000) return String(n);
+  const [unit, scale] = n >= 999500000 ? ['B', 1e9] : n >= 999500 ? ['M', 1e6] : ['k', 1e3];
+  return Number((n / scale).toPrecision(3)) + unit;
+}
+
+// 分子和分母都截止到同一份回报，等待下一次调用时不拿旧的输出量除以不断走动的计时。
+export function tokenSpeed(usage) {
+  const { outputTokens, elapsedMs } = usage || {};
+  if (!Number.isFinite(outputTokens) || outputTokens < 0 || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return '—';
+  const rate = outputTokens * 1000 / elapsedMs;
+  if (rate > 0 && rate < 0.1) return '<0.1';
+  return rate >= 100 ? tokenCount(Math.round(rate)) : String(Number(rate.toFixed(1)));
+}
+
 /** 正在跑（或等你批准）的最后一条；没有给 null。 */
 export function pendingRow(turn) {
   const rows = turn?.rows || [];

@@ -75,6 +75,13 @@ test('思维签名：思考块里装的签名回放到紧跟着的调用上；2.
   rememberSignature('t3', 'SIG-MEM');
   const mem = toGemini({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: [{ type: 'tool_use', id: 't3', name: 'X', input: {} }] }] }, prov, model('gemini-4-carbon'));
   assert.equal(mem.contents[1].parts[0].thoughtSignature, 'SIG-MEM');
+  // 不带代数段的 gemini-helium：同样按 3+ 代补占位签名、开思考摘要、五档 MINIMAL–XHIGH
+  const hel = model('gemini-helium');
+  const hg = toGemini({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: [{ type: 'tool_use', id: 'th', name: 'X', input: {} }] }] }, prov, hel, 'xhigh');
+  assert.equal(hg.contents[1].parts[0].thoughtSignature, SKIP_SIGNATURE);
+  assert.deepEqual(hg.generationConfig.thinkingConfig, { thinkingLevel: 'XHIGH', includeThoughts: true });
+  const hm = toGemini({ messages: [{ role: 'user', content: 'a' }] }, prov, hel, 'minimal');
+  assert.deepEqual(hm.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL', includeThoughts: true });
 });
 
 test('档位：applyParams 不写 Anthropic 形状，toGemini 按 thinkingLevel 写；额外请求体的 gemini 子对象并进去', () => {

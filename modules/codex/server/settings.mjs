@@ -2,6 +2,7 @@
 // 以及新对话的 Codex 行为（网页搜索、推理摘要、回复详略、联网、提问、自定义指令）。
 // 设置存在号池注册表的 settings 里（pool/accounts.mjs）。
 
+import { styleChoices } from './settings/style.mjs';
 import * as accounts from './pool/accounts.mjs';
 import { policyDefaults } from './approvals/index.mjs';
 
@@ -39,12 +40,14 @@ export function effectiveSettings(ctx) {
 // 建线程时作为线程级 config 覆盖随 thread/start 下发（键名照 Codex 0.171 的 config 结构），所以只对之后新建的对话、
 // 以及进程重启后重新载入的对话生效。枚举项留空 = 不覆盖、跟随 Codex 自己的默认。
 export const BEHAVIOR_CHOICES = Object.freeze({
+  ...styleChoices,
   webSearch: Object.freeze(['live', 'cached', 'indexed', 'disabled']),
   reasoningSummary: Object.freeze(['auto', 'concise', 'detailed', 'none']),
   verbosity: Object.freeze(['low', 'medium', 'high']),
 });
 export const INSTRUCTIONS_MAX = 8000;
 const BEHAVIOR_DEFAULTS = Object.freeze({
+  ...Object.fromEntries(Object.keys(styleChoices).map(key => [key, ''])),
   webSearch: '', reasoningSummary: '', verbosity: '',
   askUser: true,         // 默认模式下也允许 Codex 向用户提问（bridge 有提问卡接得住）
   networkAccess: false,  // 「可写工作区」沙箱里的命令能不能联网（Codex 默认不能）

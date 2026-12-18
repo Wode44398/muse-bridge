@@ -1,9 +1,12 @@
+import { interruptFor, waitForStep, withQueueItem } from './queue-delivery.mjs';
 // 会话操作（方案第六节）：全部路由到会话所属号的进程，先校验调用者拥有这个会话（台账，ownership.mjs）。
 // 要线程在进程里加载着的方法：没加载就用和发消息同一份参数载进来（agents/codex/thread-setup.mjs）——
 // 不带参数地 resume 一次，之后发消息那次带参数的 resume 会被 Codex 当成重新加入、参数全丢。
 // 会让 Codex 开跑的操作（排队、压缩、审查、目标）走和发消息同一道闸：号的准入、额度、成员并发；开跑前登记线程主人，
 // 那一轮由认领者（agents/codex/adopt.mjs）接住。
 
+import { filterAttachmentPaths } from '@bridge/core/runtime/attachment-guard.mjs';
+import { followupContent, imageAttachments, inputText, unpackQueued } from '../agents/codex/followup.mjs';
 import { randomUUID } from 'node:crypto';
 import * as codexHist from '../codex-history.mjs';
 import * as codexProjects from '../codex-projects.mjs';
@@ -59,7 +62,7 @@ async function ensureLoaded(ctx, t) {
   const s = t.server;
   if (s.loadedThreads.has(t.sessionId) || s.turns.has(t.sessionId)) return;
   const policy = threadPolicy(ctx, t.meta);
-  const setup = await threadSetup(ctx, { cwd: t.cwd, server: s, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
+  const setup = await threadSetup(ctx, { threadId: t.sessionId, cwd: t.cwd, server: s, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
   await s.loadThread(t.sessionId, { cwd: t.cwd, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, model: t.meta.model || null, thread: setup });
 }
 
@@ -115,6 +118,11 @@ export async function listTurns(ctx, { session, cursor = null, limit = 20, sort 
     threadId: t.sessionId, limit: clampInt(limit, 1, 50, 20), itemsView: 'full',
     sortDirection: sort === 'asc' ? 'asc' : 'desc', ...(cursor ? { cursor: String(cursor) } : {}),
   });
+  for (const turn of r?.data || []) {
+    for (const item of turn.items || []) {
+      if (item.type === 'userMessage' && item.content?.some(c => c.type === 'image')) item.content = unpackQueued(item.content);
+    }
+  }
   return { turns: r?.data || [], nextCursor: r?.nextCursor || null, backwardsCursor: r?.backwardsCursor || null };
 }
 
@@ -213,21 +221,31 @@ export async function compact(ctx, { session } = {}) {
   return { ok: true };
 }
 
+// 插话和排队绕过 /api/chat，必须在这里按当前身份和线程项目核验整批附件。
+function followupInput(ctx, t, text, attachments = [], queue = false) {
+  const paths = filterAttachmentPaths(attachments, {
+    allowAnywhere: ctx.kind === 'admin', roots: [ctx.uploads, ctx.cwd, t.cwd], exactRoots: [ctx.cwd],
+  });
+  if (!Array.isArray(attachments) || paths.length !== attachments.length) throw err(400, '附件不存在或无权访问');
+  return followupContent(text, paths, queue);
+}
+
 /**
  * 插话：只在有在跑的轮时；内容并进当前轮。
  * human：用户本人插的（路由认出不是 agent 操作经内部请求代插的）——会话协作据此知道「用户插手过这一轮」（gen.userTouched）。
  */
-export async function steer(ctx, { session, text, clientId } = {}, { human = false } = {}) {
+export async function steer(ctx, { session, text, clientId, attachments, expectedTurnId } = {}, { human = false } = {}) {
   const t = threadOf(ctx, session);
   const turnId = running(t);
+  if (expectedTurnId && expectedTurnId !== turnId) throw err(409, '当前轮次已结束');
   if (!turnId) throw err(409, '这个会话没有在跑的轮，直接发消息就行', 'not-running');
   const body = String(text || '').trim();
-  if (!body) throw err(400, '插话内容是空的');
-  const trimmed = body.slice(0, 100_000);
+  const input = followupInput(ctx, t, body, attachments);
+  if (!input.length) throw err(400, '插话内容是空的');
   const cid = typeof clientId === 'string' && clientId.trim() ? clientId.trim().slice(0, 120) : `steer:${randomUUID()}`;
   const r = await t.server.request('turn/steer', {
     threadId: t.sessionId, expectedTurnId: turnId, clientUserMessageId: cid,
-    input: [{ type: 'text', text: trimmed }],
+    input,
   }, 30_000);
   const activeId = r?.turnId || turnId;
   try { t.server.noteSteer?.(t.sessionId, cid); } catch {}
@@ -235,7 +253,7 @@ export async function steer(ctx, { session, text, clientId } = {}, { human = fal
     const g = findGenBySession(codexGenKey(ctx.key), t.sessionId);
     if (g && !g.done) {
       if (human) g.userTouched = true;
-      genEmit(g, { type: 'steer', sessionId: t.sessionId, turnId: activeId, id: cid, text: trimmed });
+      genEmit(g, { type: 'steer', sessionId: t.sessionId, turnId: activeId, id: cid, text: inputText(input), attachments: imageAttachments(input) });
     }
   } catch {}
   return { ok: true, turnId: activeId, id: cid };
@@ -260,7 +278,6 @@ export async function archive(ctx, { session, archived = true } = {}) {
 }
 
 // ── 排队消息（Codex 在当前轮结束后自动接着跑；那一轮由 adopt.mjs 认领）─────────────────
-const textInput = (text) => [{ type: 'text', text: String(text || '').slice(0, 100_000) }];
 
 // 排队项的 id 与正文。依据 app-server v2 协议类型（codex-cli 0.173.0-alpha.4.1 的 `app-server generate-ts --experimental` 核实）：
 //   QueuedSubmission = { id: string, input: Array<UserInput>, clientUserMessageId, responsesapiClientMetadata }
@@ -268,8 +285,6 @@ const textInput = (text) => [{ type: 'text', text: String(text || '').slice(0, 1
 //   ThreadQueueListResponse = { data: Array<QueuedSubmission>, nextCursor }
 // 只按这个形状取；认不出回 ''（调用方退到查队列 / 记录留着）。
 const submissionId = (s) => (s && typeof s.id === 'string' ? s.id : '');
-const submissionText = (s) => (Array.isArray(s?.input) ? s.input : [])
-  .map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).filter(Boolean).join('\n');
 // D9 的排队记录（agents/codex/adopt.mjs）：改写 / 删除一条排队项时把它的旧记录清掉。按 id 记过的直接清；
 // 没记过 id、这个线程又有记录时，改删之前先查一次队列拿旧正文。查不到（请求失败、条目里认不出）就照常改删、记录留着（24 小时过期）。
 // 返回改删成功之后要调的清理函数。
@@ -281,7 +296,7 @@ async function queuedForget(ctx, t, id) {
   try {
     const r = await call(ctx, t, 'thread/queue/list', { threadId: sid, limit: 50 }, 5_000);
     const hit = (Array.isArray(r?.data) ? r.data : []).find((x) => submissionId(x) === id);
-    old = hit ? submissionText(hit) : '';
+    old = hit ? inputText(hit.input) : '';
   } catch { old = ''; }
   return () => { if (old) { try { forgetUserQueued(sid, old); } catch {} } };
 }
@@ -289,42 +304,112 @@ async function queuedForget(ctx, t, id) {
 export async function queueList(ctx, { session } = {}) {
   const t = threadOf(ctx, session);
   const r = await call(ctx, t, 'thread/queue/list', { threadId: t.sessionId, limit: 50 });
-  return { queue: r?.data || [] };
+  const pending = t.server.turns?.get(t.sessionId)?.stepMessages;
+  return { queue: (r?.data || []).map(q => ({ ...q, input: unpackQueued(q.input), ...(pending?.has(q.id) ? { delivery: 'step' } : {}) })) };
 }
 // human：用户本人排的（路由认出不是内部请求）——这条开出来的轮由认领者按真人发话处理（D9，agents/codex/adopt.mjs）
-export async function queueAdd(ctx, { session, text } = {}, { human = false } = {}) {
+export async function queueAdd(ctx, { session, text, attachments, delivery, expectedTurnId } = {}, { human = false } = {}) {
   const t = threadOf(ctx, session, { use: true });
-  if (!String(text || '').trim()) throw err(400, '排队内容是空的');
+  const turnId = running(t);
+  if ((delivery === 'interrupt' || delivery === 'step') && expectedTurnId && turnId && expectedTurnId !== turnId) throw err(409, '当前轮次已结束');
+  const turn = t.server.turns?.get(t.sessionId);
+  const input = followupInput(ctx, t, text, attachments, true);
+  if (!input.length) throw err(400, '排队内容是空的');
   // 在跑的时候排进去，是这一轮结束后接着跑：同样算一轮，过同一道闸
   admitRun(ctx, t);
   await ensureLoaded(ctx, t);
-  const r = await t.server.request('thread/queue/add', { threadId: t.sessionId, clientUserMessageId: randomUUID(), input: textInput(text) }, 30_000);
-  if (human) { try { noteUserQueued(t.sessionId, String(text || '').slice(0, 100_000), submissionId(r?.queuedSubmission)); } catch {} }
+  const r = await t.server.request('thread/queue/add', { threadId: t.sessionId, clientUserMessageId: randomUUID(), input }, 30_000);
+  if (human) { try { noteUserQueued(t.sessionId, inputText(input), submissionId(r?.queuedSubmission)); } catch {} }
+  const id = submissionId(r?.queuedSubmission);
+  if (id && delivery === 'step' && turnId && turnId === running(t)) {
+    waitForStep(turn, id, () => deliverQueued(ctx, { session, id, delivery: 'steer', expectedTurnId: turnId }, { human }));
+  }
+  if (id && delivery === 'interrupt' && turnId) {
+    try { await interruptFor(t, id, turnId); }
+    catch (e) { return { ok: true, warning: messageOf(e, '未能中断，消息已排队') }; }
+    return { ok: true };
+  }
   // 线程空着的时候排进去也不会自己开跑：直接开始
   if (!running(t)) { try { await t.server.request('thread/queue/start', { threadId: t.sessionId }, 30_000); } catch {} }
+  if (r?.queuedSubmission) r.queuedSubmission.input = unpackQueued(r.queuedSubmission.input);
   return { ok: true, result: r || null };
 }
-export async function queueUpdate(ctx, { session, id, text } = {}, { human = false } = {}) {
-  const t = threadOf(ctx, session);
+export async function queueUpdate(ctx, args = {}, opts = {}) {
+  const t = threadOf(ctx, args.session);
+  return withQueueItem(t, args.id, () => updateItem(ctx, t, args, opts));
+}
+async function updateItem(ctx, t, { id, text, attachments }, { human = false }) {
+  const input = followupInput(ctx, t, text, attachments, true);
+  if (!input.length) throw err(400, '排队内容是空的');
   const qid = String(id || '');
   const forget = await queuedForget(ctx, t, qid);
-  await call(ctx, t, 'thread/queue/update', { threadId: t.sessionId, queuedSubmissionId: qid, input: textInput(text) });
+  await call(ctx, t, 'thread/queue/update', { threadId: t.sessionId, queuedSubmissionId: qid, input });
   // 旧正文的记录清掉；用户改过的那条算用户本人的（D9），agent 代改的不算
   forget();
-  if (human) { try { noteUserQueued(t.sessionId, String(text || '').slice(0, 100_000), qid); } catch {} }
+  if (human) { try { noteUserQueued(t.sessionId, inputText(input), qid); } catch {} }
   return { ok: true };
 }
-export async function queueDelete(ctx, { session, id } = {}) {
+export async function queueDelete(ctx, { session, id, recall } = {}) {
   const t = threadOf(ctx, session);
-  const qid = String(id || '');
+  return withQueueItem(t, id, async () => {
+    if (!recall) return deleteItem(ctx, t, String(id || ''));
+    // 另一台设备可能刚改完正文，取回以服务端出队前的内容为准。
+    const q = (await queueList(ctx, { session })).queue.find(item => item.id === id);
+    if (!q) throw err(409, '该消息已发送或已撤回');
+    const text = inputText(q.input);
+    const attachments = imageAttachments(q.input);
+    if (!text && !attachments.length) throw err(400, '无法读取排队消息');
+    await deleteItem(ctx, t, id);
+    return { ok: true, recalled: { text, attachments, delivery: q.delivery } };
+  });
+}
+async function deleteItem(ctx, t, qid) {
   const forget = await queuedForget(ctx, t, qid);
-  await call(ctx, t, 'thread/queue/delete', { threadId: t.sessionId, queuedSubmissionId: qid });
+  const r = await call(ctx, t, 'thread/queue/delete', { threadId: t.sessionId, queuedSubmissionId: qid });
+  t.server.turns?.get(t.sessionId)?.stepMessages?.delete(qid);
   forget();
+  if (r?.deleted === false) throw err(409, '该消息已发送或已撤回');
   return { ok: true };
+}
+
+export async function deliverQueued(ctx, { session, id, delivery, expectedTurnId } = {}, { human = false } = {}) {
+  const t = threadOf(ctx, session);
+  return withQueueItem(t, id, async () => {
+    const turnId = running(t);
+    if (!turnId || (expectedTurnId && turnId !== expectedTurnId)) throw err(409, '当前轮次已结束');
+    const queued = (await queueList(ctx, { session })).queue.find(q => q.id === id);
+    if (!queued) throw err(409, '该消息已发送或已撤回');
+    if (delivery === 'interrupt') {
+      t.server.turns?.get(session)?.stepMessages?.delete(id);
+      await interruptFor(t, id, turnId);
+      return { ok: true };
+    }
+    const text = inputText(queued.input);
+    const attachments = imageAttachments(queued.input).map(a => a.path);
+    if (!text && !attachments.length) throw err(400, '无法读取排队消息');
+    followupInput(ctx, t, text, attachments);
+    if (running(t) !== turnId) throw err(409, '当前轮次已结束');
+    await deleteItem(ctx, t, id);
+    try {
+      return await steer(ctx, { session, text, attachments, expectedTurnId: turnId, clientId: queued.clientUserMessageId }, { human });
+    } catch (e) {
+      // 末步与出队同时完成时，插话已无目标，交还原生队列接续。
+      await queueAdd(ctx, { session, text, attachments }, { human });
+      return { ok: true, queued: true };
+    }
+  });
 }
 export async function queueReorder(ctx, { session, ids } = {}) {
   const t = threadOf(ctx, session);
-  await call(ctx, t, 'thread/queue/reorder', { threadId: t.sessionId, queuedSubmissionIds: (Array.isArray(ids) ? ids : []).map(String) });
+  const order = (Array.isArray(ids) ? ids : []).map(String);
+  await call(ctx, t, 'thread/queue/reorder', { threadId: t.sessionId, queuedSubmissionIds: order });
+  const pending = t.server.turns?.get(t.sessionId)?.stepMessages;
+  if (pending?.size) {
+    for (const id of order) {
+      const promote = pending.get(id);
+      if (promote) { pending.delete(id); pending.set(id, promote); }
+    }
+  }
   return { ok: true };
 }
 

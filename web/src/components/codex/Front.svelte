@@ -13,7 +13,8 @@
   import { t } from '../../lib/i18n.js';
   import { rolled, anim, EASE, reduced } from '../../lib/codex/motion.js';
   import { clock } from '../../lib/codex/thread/words.js';
-  import { ballState, frontLabel, answering } from '../../lib/codex/thread/front.js';
+  import { ballState, frontLabel, answering, tokenCount, tokenSpeed } from '../../lib/codex/thread/front.js';
+  import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
   import { handoff } from '../../lib/codex/thread/fx.js';
   import { heroRef } from '../../lib/codex/chrome/hero.js';
 
@@ -143,6 +144,16 @@
       <!-- 字和后面那个「·」一起量宽、一起伸缩：没有字时（等批准）只剩计时，往左平移过去 -->
       <span class="f-lbl" bind:this={lblEl}>{#if label}<span class="l" class:shimmer>{label}</span><span class="sep">·</span>{/if}</span>
       <span class="tm roll t" use:rolled={elapsed}></span>
+      {#if codexPrefs.tokenUsage}
+        <span class="f-metric" title={t('本轮 Token 消耗') + ' · ' + (turn.turnUsage?.totalTokens ?? '—')}>
+          <span class="sep">·</span>{tokenCount(turn.turnUsage?.totalTokens)} tok
+        </span>
+      {/if}
+      {#if codexPrefs.tokenSpeed}
+        <span class="f-metric" title={t('Token 平均输出速度')}>
+          <span class="sep">·</span>{tokenSpeed(turn.turnUsage)} tok/s
+        </span>
+      {/if}
     </span>
   </div></div>
 </div>

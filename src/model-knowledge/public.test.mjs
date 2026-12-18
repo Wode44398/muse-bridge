@@ -162,6 +162,13 @@ test('型号表补齐：GLM-5.4 / 5.1 / 5V、Gemini 4 Hydrogen / Neon、Qwen3.7 
     assert.equal(g.maxOutput, 65_536, id);
     assert.deepEqual(g.efforts.map((t) => t.value.generationConfig.thinkingConfig.thinkingLevel), ['LOW', 'MEDIUM', 'HIGH', 'XHIGH'], id);
   }
+  for (const id of ['gemini-helium', 'google/gemini-helium', 'gemini-helium-latest', 'gemini-4-helium']) {
+    const g = guessModel(id, { protocol: 'gemini' });
+    assert.deepEqual([g.contextWindow, g.maxOutput, g.vision, g.video, g.audio, g.effortDefault, g.alwaysThinks], [1_048_576, 65_536, true, true, true, 'medium', true], id);
+    assert.deepEqual(g.efforts.map((t) => t.value.generationConfig.thinkingConfig.thinkingLevel), ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'], id);
+    const go = guessModel(id, { protocol: 'openai' });
+    assert.deepEqual([go.efforts.map((t) => t.id), go.effortField, go.effortDefault, go.alwaysThinks], [['minimal', 'low', 'medium', 'high', 'xhigh'], 'reasoning_effort', 'medium', true], id);
+  }
   const argon = guessModel('gemini-4-argon', { protocol: 'gemini' });
   assert.equal(argon.maxOutput, 32_768);
   assert.deepEqual(argon.efforts.map((t) => t.id), ['low', 'medium', 'high']);

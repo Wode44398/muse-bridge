@@ -68,6 +68,10 @@ export const SUB_KEYS = Object.freeze({
 export const ALIASES = Object.freeze({
   'gemini-argon': 'gemini-4-argon',
   'gemini-carbon': 'gemini-4-carbon',
+  'gemini-neon': 'gemini-4-neon',
+  'gemini-hydrogen': 'gemini-4-hydrogen',
+  'gemini-helium': 'gemini-4-helium',
+  'gemini-4-helium': 'gemini-helium',
   'deepseek-flash': 'deepseek-v4-1-flash-1017',
   'deepseek-chat': 'deepseek-v4-1-flash-1017',
   'mimo-v2-6-pro-ultraspeed': 'mimo-v2-6-pro',
