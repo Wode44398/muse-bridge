@@ -78,3 +78,19 @@ test('visibleAgyAccounts：本机未登录时隐藏空的默认本机号，未�
     ['ag-loc', 'ag-1'],
   );
 });
+
+test('agy 本机与订阅登录按邮箱合并，额度补齐邮箱后保留当前记录', () => {
+  const local = { id: 'l', source: 'local', active: true };
+  const oauth = { id: 'o', source: 'oauth', email: ' A@example.org ' };
+  const slot = { id: 's', source: 'slot', email: 'b@example.org' };
+  const usage = { l: { email: 'a@example.org', gemini_weekly: { usedPct: 12 } } };
+  const list = [oauth, local, slot];
+  assert.deepEqual(visibleAgyAccounts(list, true), list);
+  assert.deepEqual(visibleAgyAccounts(list, false, usage), [local, slot]);
+  local.active = false;
+  oauth.active = true;
+  assert.deepEqual(visibleAgyAccounts(list, true, usage), [oauth, slot]);
+  local.email = 'B@example.org';
+  assert.deepEqual(visibleAgyAccounts(list, true, usage), [oauth, slot]);
+  assert.equal(list.length, 3);
+});

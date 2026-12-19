@@ -106,7 +106,13 @@ function publicAccount(a, { admin }) {
 export async function poolSnapshot(ctx, { withLimits = false, force = false } = {}) {
   const admin = ctx?.kind === 'admin';
   const list = accounts.listAccounts().filter((a) => admin || (a.shared && !a.disabled && !a.pending && !isFrozen(a) && loggedIn(a)));
-  const out = list.map((a) => publicAccount(a, { admin }));
+  // 只传比较结果，不向客户端公开工作区 ID。
+  const localId = admin && list.find((a) => a.kind === 'local')?.chatgptAccountId;
+  const out = list.map((a) => {
+    const view = publicAccount(a, { admin });
+    if (localId && a.kind === 'chatgpt' && a.chatgptAccountId) view.sameAsLocal = a.chatgptAccountId === localId;
+    return view;
+  });
   if (withLimits) {
     await Promise.all(out.map(async (a) => { try { a.limits = await readLimits(a.id, { force }); } catch { a.limits = null; } }));
   }

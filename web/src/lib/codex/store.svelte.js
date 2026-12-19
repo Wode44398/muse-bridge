@@ -16,7 +16,7 @@ export {
   resumeAll, watchBus, stopAll,
 } from './store/run.svelte.js';
 export {
-  EFFORT_LABEL, EFFORT_ORDER, effortLabel, modelGroups, findModel, clampEffort, selectModel, speedOf, loadModels,
+  EFFORT_LABEL, EFFORT_ORDER, effortLabel, modelGroups, findModel, clampEffort, selectModel, speedOf, powerOf, loadModels,
   PERMS, allowedPerms, defaultPerm, permOf, loadSettings, loadPool, activeAccount, loadUsage, switchAccount, isAdmin,
 } from './store/catalog.svelte.js';
 export { prewarm } from './store/warm.js';

@@ -41,10 +41,11 @@ function tokenSuffix(sep) { const tok = getToken && getToken(); return tok ? sep
 export function vertexMediaUrl(id, variant) {
   return mediaUrl('/api/vertex/media?id=' + encodeURIComponent(id) + (variant ? '&v=' + variant : '') + tokenSuffix('&'));
 }
-export function codexArtifactUrl(id, filePath, { dl = false, name = '' } = {}) {
-  return apiUrl('/api/codex/artifact?path=' + encodeURIComponent(filePath)
+export function codexArtifactUrl(id, filePath, { dl = false, name = '', thumb = '' } = {}) {
+  return (thumb ? mediaUrl : apiUrl)('/api/codex/artifact?path=' + encodeURIComponent(filePath)
     + (id ? '&id=' + encodeURIComponent(id) : '')
     + (name ? '&name=' + encodeURIComponent(name) : '')
+    + (thumb ? '&thumb=' + encodeURIComponent(thumb) : '')
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));
 }
 // media=true：给 <img> / <video> / <audio> 的 src 用（走 mediaUrl）。手机在家局域网直连时 API 走 LAN，
@@ -247,6 +248,7 @@ function normalize(raw) {
     out.saveTarget = { origin: 'local', rel: raw.rel };
   } else if (raw.origin === 'codex') {
     out.url = codexArtifactUrl(raw.id, raw.path, { name });
+    if (kind === 'video') out.poster = codexArtifactUrl(raw.id, raw.path, { thumb: 'grid' });
     out.previewUrl = out.url;
     out.downloadHref = codexArtifactUrl(raw.id, raw.path, { dl: true, name });
     out.absPath = raw.path || '';   // 桌面壳原生另存为：本机绝对路径直拷（bridge 三形态都跑在本机）

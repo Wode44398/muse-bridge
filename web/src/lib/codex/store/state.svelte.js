@@ -21,6 +21,7 @@ export const codex = $state({
   // —— 输入栏 ——
   model: '',
   effort: '',
+  ultra: false,           // 独立勾选，原生 Ultra 仍记在 effort
   speed: 'standard',      // 想要的速度档 'standard' | 'fast' | 'ultrafast'（显示与发送的是型号上生效的档，见 lib/speedTier.js）
   perm: '',                // 'ask' | 'auto' | 'full'（'' = 跟随设置里这个身份的默认档）
   plan: false,             // 计划模式（Shift+Tab）

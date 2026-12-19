@@ -69,8 +69,8 @@
   --logo-op: .52; --logo-op-h: .8;
   /* 官网滑杆原件要的变量 */
   --text-tertiary: rgb(0 0 0 / .29); --border-heavy: rgb(13 13 13 / .15); --bg-primary: #fff; --theme-entity-accent: #0d0d0d;
-  /* 强度字的两种高亮（官方 model-picker-highlight 与 text-persistent） */
-  --cx-max-text: #924ff7; --cx-persist-text: #532d8d;
+  /* 合并选择器的文字用 text-chat-accent-purple 和 text-persistent，流场另用 purple-400。 */
+  --cx-max-text: #7e14d0; --cx-persist-text: #532d8d;
 }
 :where(.cx-host) .cx[data-theme="dark"] {
   color-scheme: dark;
@@ -89,7 +89,7 @@
   --shadow-comp: 0 0 0 .5px rgb(255 255 255 / .03), 0 6px 22px -10px rgb(0 0 0 / .6);
   --logo-op: .52; --logo-op-h: .8;
   --text-tertiary: rgb(255 255 255 / .65); --border-heavy: rgb(255 255 255 / .2); --bg-primary: #212121; --theme-entity-accent: #fff;
-  --cx-max-text: #924ff7; --cx-persist-text: #be95fa;
+  --cx-max-text: #c8a4fb; --cx-persist-text: #be95fa;
 }
 /* 分页里的工作组（components/collab/inpage/：侧栏的工作组块、项目行的「和谁共用」、对话里的往来卡、托盘上的协作芯片与它的卡）
    只认 --co-*，这里把这一页的令牌映射过去（对照表在 components/collab/inpage/pageTokens.css 头注）。只挂在 .cx 上——
@@ -464,6 +464,12 @@
 @keyframes cx-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
 :where(.cx-host) .shimmer { background: linear-gradient(90deg, var(--fg3) 0 35%, var(--fg) 50%, var(--fg3) 65% 100%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: cx-shim calc(var(--k) * 1.9s) linear infinite; }
 @keyframes cx-shim { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* 流光的背景位置需要重绘。手机只更新文字所在的小图层，1.9 秒内取 57 个位置。 */
+@media (pointer: coarse) {
+  :where(.cx-host) .shimmer { will-change: transform; animation-timing-function: steps(57); }
+}
+:where(.cx-host) .front:is(.away, .held, .outside) .shimmer,
+:where(.cx-host) .front.outside .ball i { animation-play-state: paused; will-change: auto; }
 
 /* 命令 */
 :where(.cx-host) .spin { width: 14px; height: 14px; }
@@ -726,8 +732,9 @@
 :where(.cx-host) .roll .ch > span { display: inline-block; }
 :where(.cx-host) .mbtn .fast { width: 13px; height: 13px; color: var(--fg); display: none; }
 :where(.cx-host) .mbtn .eff { color: var(--fg3); margin-left: .38em; }   /* 官方「6 Luna 高」：强度是紧跟模型名的淡字，同字号同字重 */
-:where(.cx-host) .mbtn .eff[data-effort="persistent"] { color: var(--cx-persist-text); }   /* 只有 Persistent 着色（官方同样） */
 :where(.cx-host) .mbtn:hover .eff { color: var(--fg2); }
+:where(.cx-host) .mbtn .eff[data-effort="persistent"] { color: var(--cx-persist-text); }
+:where(.cx-host) .mbtn .eff[data-effort="ultra"] { color: var(--cx-max-text); }
 :where(.cx-host) .mbtn.fast .fast { display: block; }
 
 /* 发送键：同一颗键的四个样子，靠同一条线索串起来（不加颜色、不加光）
@@ -919,7 +926,7 @@
 
 /* 模型选择器 */
 :where(.cx-host) .picker { width: 340px; }
-:where(.cx-host) .pk-slider { padding: 12px 14px 8px; }
+:where(.cx-host) .pk-slider { padding: 12px 14px 8px; container-type: inline-size; }
 :where(.cx-host) .pk-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 :where(.cx-host) .pk-top b { font-weight: 500; font-size: 13px; flex: 1; }
 :where(.cx-host) .pk-top .sub { color: var(--fg3); font-size: 12px; transition: color calc(var(--k, 1) * 200ms) ease; }

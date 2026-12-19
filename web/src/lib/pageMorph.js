@@ -147,8 +147,15 @@ function returnOf(key) {
   } catch { return null; }
 }
 
+// 不扫描整份文档的内联样式。长对话有上万个节点，实际只有转场两端的几个元素需要还原。
+const named = new Map();
+function nameSnapshot(el, name) {
+  if (!named.has(el)) named.set(el, el.style.viewTransitionName);
+  el.style.viewTransitionName = name;
+}
 function clearNames() {
-  for (const el of document.querySelectorAll('[style*="view-transition-name"]')) el.style.viewTransitionName = '';
+  for (const [el, previous] of named) el.style.viewTransitionName = previous;
+  named.clear();
 }
 // 主页那张静态壁纸 <img> 本身解码好了没有：另开 Image 预解码不保证页面里这个元素首帧就画得出来
 // （大图按显示尺寸异步解码，头几帧是空的——转场里就是先一片黑、图再冒出来）。在转场的更新回调里
@@ -260,17 +267,17 @@ export function openPage(key, { from = null, radius = null, hero = null, heroTo 
     vars: { '--vt-ox': ox + 'px', '--vt-oy': oy + 'px' },
     before: () => {
       // 共享元素：入口里的图标单独飞到分页里的同款图标上（Gemini 十字星 → 问候语上方那颗）
-      if (hero && heroTo && onScreen(rectOf(hero))) { hero.style.viewTransitionName = HERO_NAME; heroOk = true; }
+      if (hero && heroTo && onScreen(rectOf(hero))) { nameSnapshot(hero, HERO_NAME); heroOk = true; }
     },
     update: doSwitch,
     afterUpdate: (ctx) => {
       const root = pageRoot(key);
-      if (root) root.style.viewTransitionName = PAGE_NAME;
+      if (root) nameSnapshot(root, PAGE_NAME);
       ctx.page = !!root;
       if (heroOk) {
         const land = root && [...root.querySelectorAll(heroTo)].find((el) => onScreen(rectOf(el)));
         // 没有落点（分页停在对话记录里）：图标不单飞，留在主页快照里跟着退后
-        if (land) land.style.viewTransitionName = HERO_NAME;
+        if (land) nameSnapshot(land, HERO_NAME);
         else hero.style.viewTransitionName = '';
       }
     },
@@ -332,7 +339,7 @@ export async function closePage(key = ui.screen, { fromRect = null, fromRadius =
   return run('close', {
     gesture: !!fromRect,
     vars: { '--vt-ox': W / 2 + 'px', '--vt-oy': H / 2 + 'px' },
-    before: () => { if (root) root.style.viewTransitionName = PAGE_NAME; },
+    before: () => { if (root) nameSnapshot(root, PAGE_NAME); },
     update: async () => {
       if (root) root.style.viewTransitionName = '';
       doSwitch();
@@ -545,7 +552,7 @@ export function morphPageTheme(originEl, apply, { toLight = true, style = 'defau
   else delete root.dataset.vtCodex;
   return run('theme', {
     vars: { '--vt-ox': ox + 'px', '--vt-oy': oy + 'px', '--vt-f': feather + 'px' },
-    before: () => { if (mark) mark.style.viewTransitionName = 'bridge-theme-mark'; },
+    before: () => { if (mark) nameSnapshot(mark, 'bridge-theme-mark'); },
     update: apply,
     play: () => {
       const cfg = codex ? CODEX_REVEAL : google ? GOOGLE_REVEAL : PAGE_REVEAL;
@@ -586,7 +593,7 @@ export function serverCollapse({ apply }) {
     vars: { '--vt-ox': cx + 'px', '--vt-oy': cy + 'px' },
     before: () => {
       brand = document.querySelector('.brand.show');
-      if (brand) brand.style.viewTransitionName = 'bridge-brand';
+      if (brand) nameSnapshot(brand, 'bridge-brand');
     },
     update: async () => {
       if (brand) brand.style.viewTransitionName = '';
@@ -594,7 +601,7 @@ export function serverCollapse({ apply }) {
     },
     afterUpdate: () => {
       const nb = brand && document.querySelector('#sw-cover .sw-brand');
-      if (nb) nb.style.viewTransitionName = 'bridge-brand';
+      if (nb) nameSnapshot(nb, 'bridge-brand');
     },
     play: ({ spring }) => {
       const d = spring.duration;

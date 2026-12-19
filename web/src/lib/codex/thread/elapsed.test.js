@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { watchElapsed } from './elapsed.js';
+
+test('计时只在整秒变化时跳字，切后台和卸载释放计时器，回来对齐当前时间', (t) => {
+  const doc = new EventTarget();
+  globalThis.document = doc;
+  t.after(() => { delete globalThis.document; });
+  let now = 4350;
+  t.mock.method(Date, 'now', () => now);
+  const pending = new Map();
+  t.mock.method(globalThis, 'setTimeout', (fn, delay) => { pending.set(fn, delay); return fn; });
+  t.mock.method(globalThis, 'clearTimeout', (fn) => pending.delete(fn));
+  const values = [];
+  const stop = watchElapsed(1100, v => values.push(v));
+  assert.deepEqual([...pending.values()], [750]);
+  now = 7710;
+  [...pending.keys()][0]();
+  assert.deepEqual([...pending.values()], [390]);
+  const hide = (v) => { doc.hidden = v; doc.dispatchEvent(new Event('visibilitychange')); };
+  hide(true);
+  assert.equal(pending.size, 0);
+  now = 12100;
+  hide(false);
+  assert.deepEqual([...pending.values()], [1000]);
+  stop();
+  hide(false);
+  assert.deepEqual(values, [4350, 7710, 12100]);
+  assert.equal(pending.size, 0);
+});

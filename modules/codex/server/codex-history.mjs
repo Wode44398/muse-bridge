@@ -80,7 +80,8 @@ export function listConversations(dir = HIST, { inbox = false } = {}) {
       out.push({
         id: j.id || n.slice(0, -5),
         title: j.title || '无标题',
-        mtime: st.mtimeMs,
+        mtime: j.desktop && j.updated ? j.updated : st.mtimeMs,
+        ...(j.pinned ? { pinned: true } : {}),
         projectId: j.projectId || null,
         projectName: j.projectName || '',
         accountId: j.accountId || null,
@@ -122,7 +123,7 @@ export function loadConversation(id, dir = HIST, { home, journal = false } = {})
       projectName: j.projectName || '',
       accountId: j.accountId || null,
       parentId: j.parentId || null,
-      last: { model: j.model || null, effort: j.effort || null, serviceTier: j.serviceTier || null, sandbox: j.sandbox || null, approvalPolicy: j.approvalPolicy || null },
+      last: { model: j.model || null, effort: j.effort || null, ultra: j.ultra === true, serviceTier: j.serviceTier || null, sandbox: j.sandbox || null, approvalPolicy: j.approvalPolicy || null },
       messages,
       contextUsage: j.contextUsage || null,
     };
@@ -158,10 +159,11 @@ export function ensureConversation(id, dir = HIST, meta = {}) {
 // 线程级的元数据（不是对话正文）：所属账号、工具形态、分叉来源。只收这几个键，免得调用方把别的东西写进来。
 // 线程级元数据。model / effort / serviceTier / sandbox / approvalPolicy = 上一轮实际用的（续聊、会话操作载线程、前端恢复选择器都看它）
 // relayPermission = 会话管理 permission_mode 设的档（ask / auto / full），只管 bridge 发起的轮（agents/codex.mjs），每轮收尾不覆盖
-const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'serviceTier', 'sandbox', 'approvalPolicy', 'relayPermission'];
+const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'ultra', 'serviceTier', 'sandbox', 'approvalPolicy', 'relayPermission'];
+const metaValue = (key, value) => key === 'ultra' ? value === true : String(value).slice(0, 200);
 function pickThreadMeta(meta = {}) {
   const out = {};
-  for (const k of THREAD_META_KEYS) if (meta[k] != null && meta[k] !== '') out[k] = String(meta[k]).slice(0, 200);
+  for (const k of THREAD_META_KEYS) if (meta[k] != null && meta[k] !== '') out[k] = metaValue(k, meta[k]);
   return out;
 }
 
@@ -170,7 +172,7 @@ export function readThreadMeta(id, dir = HIST) {
   if (!ID_RE.test(id)) return null;
   try {
     const j = JSON.parse(readFileSync(fileFor(id, dir), 'utf8'));
-    const out = {};
+    const out = j.desktop ? { desktop: true } : {};
     for (const k of THREAD_META_KEYS) if (j[k] != null) out[k] = j[k];
     return out;
   } catch { return null; }
@@ -186,7 +188,7 @@ export function updateThreadMeta(id, dir = HIST, patch = {}) {
     for (const k of THREAD_META_KEYS) {
       if (!Object.hasOwn(patch, k)) continue;
       if (patch[k] == null || patch[k] === '') delete j[k];
-      else j[k] = String(patch[k]).slice(0, 200);
+      else j[k] = metaValue(k, patch[k]);
     }
     writeJson(f, j);
     return true;
@@ -270,7 +272,10 @@ export function setTitle(id, dir = HIST, title = '') {
 
 /** 归档 / 取消归档（会话列表据此分开显示）。 */
 export function setArchived(id, dir = HIST, archived = true) {
-  return editConversation(id, dir, (j) => { if (archived) j.archived = true; else delete j.archived; });
+  return editConversation(id, dir, (j) => {
+    if (j.desktop) j.archiveOverride = !!archived;
+    if (archived) j.archived = true; else delete j.archived;
+  });
 }
 
 /** 回退后只留前 keepTurns 轮（每轮 = 一问一答两条）。 */

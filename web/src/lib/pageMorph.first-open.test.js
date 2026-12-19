@@ -25,7 +25,7 @@ test('pageMorph：ROOTS.harness 优先取持久 .hx-stage，无根盒兜底分�
 
 test('DesktopHome：Dock 打开 dimensio 等内置入口统一走 openPage 展开转场', () => {
   const dsk = read('desktop', 'home', 'DesktopHome.svelte');
-  assert.match(dsk, /import \{ openPage \} from '\.\.\/\.\.\/lib\/pageMorph\.js';/);
+  assert.match(dsk, /import \{[^}]*\bopenPage\b[^}]*\} from '\.\.\/\.\.\/lib\/pageMorph\.js';/);
   assert.match(dsk, /openPage\(key,\s*\{\s*from:\s*icon,\s*radius:\s*12\s*\}\)/);
   assert.doesNotMatch(dsk, /\n    ui\.screen = key;\r?\n  \}/);
 });

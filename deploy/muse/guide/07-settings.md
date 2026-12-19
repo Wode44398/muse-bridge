@@ -116,10 +116,10 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 - **「设置 → Codex」**——装了 Codex（可选、实验性，见 12-codex.md）才有，「分页」里的 Codex 卡片；Codex 页侧栏最底下账号菜单里的 **「Codex 设置」**（Codex settings）打开的也是这一页。
 - 启用与账号：「启用 Codex」（只有管理员能改）、**「ChatGPT 账号」**——只有管理员：号池（ChatGPT 账号走设备码登录，也能加 API key）、用量、**「与成员共享」**（Share with members）、停用、冻结，以及 **「达到用量上限时」**（When a usage limit is reached）的自动换号。
-- **「常用」**：**「批准策略」**（Approval policy）、**「沙盒设置」**（Sandbox settings）、**「网页搜索」**（Web search）、**「推理摘要」**（Reasoning summary）、**「完成提示音」**（Completion sound）（仅此设备）。
-- **「更多」**：**「个性化」**（Personalization）（只有管理员：七种基础风格、亲和力 / 热情程度 / 标题和列表 / 表情符号特征、自定义指令）、**「Codex 记忆」**（Codex memories）（只有管理员：按本地主机统一管理，查看或删除本机全部 Codex 记忆，协作空间记忆保持独立）、**「新对话默认设置」**（New chat defaults）（只有管理员：输出详细程度、允许网络访问）、**「成员默认设置」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、输出时触感反馈、简略信息流、本轮 Token 消耗、Token 平均输出速度——、**「高级」**（Advanced）——实验性质功能、空闲停进程、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
+- **「常用」**：**「批准策略」**（Approval policy）、**「沙盒设置」**（Sandbox settings）、**「网页搜索」**（Web search）、**「推理摘要」**（Reasoning summary）、**「独立显示 Ultra 开关」**（Show Ultra as a separate toggle）（仅此设备；桌面客户端里在「外观」分组）、**「完成提示音」**（Completion sound）（仅此设备）。
+- **「更多」**：**「个性化」**（Personalization）（只有管理员：七种基础风格、亲和力 / 热情程度 / 标题和列表 / 表情符号特征、自定义指令）、**「Codex 记忆」**（Codex memories）（只有管理员：按本地主机统一管理，查看或删除本机全部 Codex 记忆，协作空间记忆保持独立）、**「桌面端导入与同步」**（Desktop import and sync）（只有管理员：选择导入服务端本机 Codex 桌面端的工作空间和主对话，支持每分钟自动同步并保护桌面端原件；Muse VM 上通常没有桌面端数据，仅本机 Codex 数据目录存在桌面端数据时可用）、**「新对话默认设置」**（New chat defaults）（只有管理员：输出详细程度、允许网络访问）、**「成员默认设置」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、输出时触感反馈、简略信息流、本轮 Token 消耗、Token 平均输出速度——、**「高级」**（Advanced）——实验性质功能、空闲停进程、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
 - **「运行组件」**（Runtime）——只有管理员，页面最底下：以前「高级」里的「Codex 程序」一行并进了这一组——在用的 Codex 程序版本、从哪来、程序位置，官方最新稳定版，**「检查更新」**；有新版时「更新到 x」下载并校验官方发行包，空闲的 Codex 进程当场换新版，进行中的对话这一轮结束后再换。上游已做、Muse 上还没实测；下载要访问的网站第一次可能弹审核卡。
-- 成员（只有完全信任档能开 Codex）只看到 **「你的默认设置」**（Your defaults）、完成提示音、外观和自己的已归档对话。
+- 成员（只有完全信任档能开 Codex）只看到 **「你的默认设置」**（Your defaults）、独立显示 Ultra 开关、完成提示音、外观和自己的已归档对话。
 
 ## Media Studio
 
@@ -255,7 +255,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - **「恢复默认」**（Reset to defaults）：按默认顺序摆、全部显示。
 - **「新建应用」**（New app）——只有管理员：交给 Claude 做一个主页上的应用，见 05-customize.md「插件做成的应用」。
 - 在主页上长按一个方块（电脑上右键）选 **「从主页隐藏」**（Hide from Home Screen），藏掉的也在这里打开开关找回。
-- 安卓 App 里（App 支持时）这一页多一组 **「壁纸」**：**「原生渲染」**（Native rendering）——月尘壁纸和底部 Dock、右上胶囊的玻璃改由 App 直接绘制，主页静置时更省电；关掉回到网页绘制。v0.22.0 起原生绘制的月尘不再在折叠屏开合、掉帧降分辨率之后整屏变黑并一直黑着，开着「随时间变化」时傍晚和清晨也慢慢换天色（以前原生绘制时不演渐变）。上游已做、Muse 上还没实测。
+- 安卓 App 里（App 支持时）这一页多一组 **「壁纸」**：**「原生渲染」**（Native rendering）——月尘壁纸和底部 Dock、右上胶囊的玻璃改由 App 直接绘制，主页静置时更省电；关掉回到网页绘制。v0.22.0 起原生绘制的月尘不再在折叠屏开合、掉帧降分辨率之后整屏变黑并一直黑着，开着「随时间变化」时傍晚和清晨也慢慢换天色（以前原生绘制时不演渐变）；安卓设备温度升高时，原生月尘壁纸也会自动降低更新频率、降温后恢复。上游已做、Muse 上还没实测。
 
 ## 页面权限
 
@@ -363,4 +363,4 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 ## 存在哪
 
 - **只存在当前这个浏览器 / 设备里**：「通用」「外观」（含壁纸）「主页」，以及各页里标着「仅此设备」的项（思考动画、输出速度、桌面宠物 Clawd、Claude 的四类通知、使用 worktree）；换设备要重新设。
-- **存在服务端、按账号保存**（各设备一致）：Claude Code、dimensio、Antigravity、Codex、Media Studio 这几页的其余设置（Codex 的「外观」存在此设备上）；模型中心里的服务；协作空间的设置；Agent 接入的密钥、连接器设置与授权；头像和显示的名字；号池、成员与额度、默认文件夹这类服务器设置。
+- **存在服务端、按账号保存**（各设备一致）：Claude Code、dimensio、Antigravity、Codex、Media Studio 这几页的其余设置（Codex 的「独立显示 Ultra 开关」「完成提示音」和「外观」存在此设备上）；模型中心里的服务；协作空间的设置；Agent 接入的密钥、连接器设置与授权；头像和显示的名字；号池、成员与额度、默认文件夹这类服务器设置。

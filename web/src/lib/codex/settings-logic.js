@@ -1,6 +1,7 @@
 // 设置 › Codex 的纯文案与格式化（无 DOM / Svelte 依赖，桌面 / 手机设置与单测共用）。
 // 选项名照 Codex 官方桌面版「设置 › 配置」的中文说法（批准策略 / 沙盒设置 / 网页搜索 / 输出详细程度 / 推理摘要）。
 
+import { accountKey, collapseLocalLogin } from '../accountDisplay.js';
 import { t } from '../i18n.js';
 
 // —— 新对话的批准策略与沙盒（按身份：管理员三档全有；成员只有「按请求 / 不受信任」与「只读 / 工作空间写入」）——
@@ -101,8 +102,19 @@ export function flowStateText(state) {
 }
 
 /** 过滤掉未登录的本机账号空壳；手动添加的号未登录仍保留，方便重新登录或删除。 */
-export function visibleCodexAccounts(accounts) {
-  return (Array.isArray(accounts) ? accounts : []).filter((a) => !(a?.kind === 'local' && a.loggedIn === false && !a.pending));
+export function visibleCodexAccounts(accounts, activeId) {
+  const list = (Array.isArray(accounts) ? accounts : []).filter((a) => !(a?.kind === 'local' && a.loggedIn === false && !a.pending));
+  const local = list.find((a) => a?.kind === 'local' && !a.pending);
+  return collapseLocalLogin(list, local, (a) => {
+    if (a.kind !== 'chatgpt' || a.pending || a.loggedIn === false) return false;
+    // 同一邮箱可加入不同工作区。服务端能核对工作区 ID 时以核对结果为准。
+    const email = accountKey(local.email);
+    if (email && a.email && accountKey(a.email) !== email) return false;
+    if (typeof a.sameAsLocal === 'boolean') return a.sameAsLocal;
+    return !!email && accountKey(a.email) === email &&
+      accountKey(a.workspaceName) === accountKey(local.workspaceName) &&
+      (!local.plan || !a.plan || accountKey(local.plan) === accountKey(a.plan));
+  }, activeId);
 }
 
 /** 额度窗口的名字（windowDurationMins）：5 小时、每周、30 天…… */

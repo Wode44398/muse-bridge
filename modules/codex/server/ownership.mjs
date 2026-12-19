@@ -35,6 +35,11 @@ function save() {
   writeGuarded(ledgerFile(), cache);
 }
 
+export function canImportThread(ctx, id) {
+  const record = load().threads[id];
+  return ctx.kind === 'admin' && !broken && (!record || (record.owner === ctx.key && record.accountId === 'local'));
+}
+
 /** 登记（建线程、分叉、无头开出的新线程时调）。已有别人的记录不覆盖，返回 false。 */
 export function claimThread(ctx, id, accountId = null) {
   if (!ctx?.key || !ID_RE.test(String(id || ''))) return false;

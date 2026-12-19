@@ -11,6 +11,7 @@
   import DButton from '../kit/DButton.svelte';
   import { styleFields, styleScope, customized, styleDefaults } from '../../lib/codex/personalization.js';
   import CodexMemory from './CodexMemory.svelte';
+  import CodexDesktop from './CodexDesktop.svelte';
   import CodexPoolSection from './CodexPoolSection.svelte';
   import { codexPrefs, setCodexPref } from '../../lib/codex/prefs.svelte.js';
   import { chime } from '../../lib/codex/feedback.js';
@@ -131,6 +132,12 @@
 
 {#snippet appearanceGroup()}
   <DGroup label={t('外观')}>
+    <label class="drow cr" class:hl={fl('cx-splitUltra')}>
+      <span class="cr-tx"><span class="cr-t">{t('独立显示 Ultra 开关')}</span></span>
+      <span class="cr-tr">
+        <DSwitch checked={codexPrefs.splitUltra} onchange={(v) => setCodexPref('splitUltra', v)} />
+      </span>
+    </label>
     <div class="drow cr" class:hl={fl('cx-pet')}>
       <span class="cr-tx">
         <span class="cr-t">{t('吉祥物')}</span>
@@ -337,6 +344,7 @@
   {#if cx.errors.behavior && behaviorFrom === 'personal'}<p class="err">{cx.errors.behavior}</p>{/if}
 
   <CodexMemory {fl} />
+  <CodexDesktop {fl} />
 
   <!-- 7. 运行 -->
   <DGroup label={tc('settings', '运行')}>

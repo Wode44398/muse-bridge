@@ -17,6 +17,7 @@
   import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
   import { handoff } from '../../lib/codex/thread/fx.js';
   import { heroRef } from '../../lib/codex/chrome/hero.js';
+  import { watchElapsed } from '../../lib/codex/thread/elapsed.js';
 
   let { turn, ask = null } = $props();
 
@@ -37,12 +38,17 @@
   );
   const shimmer = $derived(lab.key !== 'perm' && lab.key !== 'ask');
 
-  // 计时：挂着就是在跑（跑完 Turn 就卸掉这一行）
+  // 收起或滚出视口后，不再为不可见的秒数做数字翻滚。
   let now = $state(Date.now());
+  let outside = $state(false);
   $effect(() => {
-    now = Date.now();
-    const id = setInterval(() => { now = Date.now(); }, 250);
-    return () => clearInterval(id);
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => { outside = !entries.at(-1).isIntersecting; });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+  $effect(() => {
+    if (!away && !held && !outside) return watchElapsed(turn.startedAt, (t) => { now = t; });
   });
   const elapsed = $derived(clock(now - (turn.startedAt || now)));
 
@@ -87,14 +93,14 @@
   let w0 = 0;
   $effect.pre(() => {
     label;
-    if (lblEl) w0 = lblEl.getBoundingClientRect().width;
+    w0 = untrack(() => !away && !held && !outside && lblEl ? lblEl.getBoundingClientRect().width : 0);
   });
   let lastLabel = untrack(() => label);
   $effect(() => {
     const l = label;
     if (l === lastLabel) return;
     lastLabel = l;
-    if (!lblEl || reduced() || held) return;
+    if (!lblEl || reduced() || held || away || outside) return;
     const w1 = lblEl.getBoundingClientRect().width;
     if (w0 && Math.abs(w1 - w0) > 0.5) anim(lblEl, [{ width: w0 + 'px' }, { width: w1 + 'px' }], { dur: 360, ease: EASE.soft });
     anim(lblEl, [{ opacity: 0.2, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { dur: 300, ease: EASE.soft });
@@ -137,7 +143,7 @@
   }
 </script>
 
-<div class="front" class:away class:held bind:this={el} out:leave aria-live="off">
+<div class="front" class:away class:held class:outside bind:this={el} out:leave aria-live="off">
   <div class="f-in"><div class="f-row">
     <span class="ball" data-s={ball}><i class:popping bind:this={dotEl}></i></span>
     <span class="f-txt" bind:this={txtEl}>

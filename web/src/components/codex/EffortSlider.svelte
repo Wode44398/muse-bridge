@@ -16,7 +16,8 @@
   import { untrack, onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
   import { t } from '../../lib/i18n.js';
-  import { codex, findModel, selectModel, effortLabel, speedOf } from '../../lib/codex/store.svelte.js';
+  import { codex, findModel, selectModel, effortLabel, speedOf, powerOf } from '../../lib/codex/store.svelte.js';
+  import UltraToggle from './effort/UltraToggle.svelte';
   import { roll, reduced, EASE } from '../../lib/codex/motion.js';
   import { haptic } from '../../lib/codex/feedback.js';
   import { THUMB, clampRubber, nearestStop, liveIndex, springStep, settled, velocity, dotSwell } from '../../lib/codex/picker/slider-math.js';
@@ -41,7 +42,8 @@
   const still = reduced();
 
   const model = $derived(findModel(codex.model));
-  const efforts = $derived(model?.efforts || []);
+  const power = $derived(powerOf(model));
+  const efforts = $derived(power.efforts);
   const normal = $derived(efforts.filter((e) => e !== ORBIT));
   const n = $derived(normal.length);
   const hasOrbit = $derived(n > 0 && efforts.includes(ORBIT));
@@ -52,8 +54,8 @@
   const canFast = $derived(tiers.length > 0);
   const fastOn = $derived(tier !== 'standard');
   const ultraOn = $derived(tier === 'ultrafast');
-  const selOrbit = $derived(hasOrbit && codex.effort === ORBIT);
-  const selIdx = $derived(selOrbit ? n : Math.max(0, normal.indexOf(codex.effort)));
+  const selOrbit = $derived(hasOrbit && power.effort === ORBIT);
+  const selIdx = $derived(selOrbit ? n : Math.max(0, normal.indexOf(power.effort)));
 
   let root = $state(null);
   let W = $state(0);
@@ -90,8 +92,16 @@
 
   const effortAt = (i) => (i >= n ? ORBIT : normal[i]);
   const label = (i) => effortLabel(effortAt(i));
-  const variant = $derived(shown >= 0 && shown === n && hasOrbit ? 'orbit' : normal[shown] === 'ultra' ? 'max' : '');
-  const isMax = $derived(!orbitOn && normal[shown] === 'ultra');
+  const highlighted = $derived(power.checked || normal[shown] === 'ultra');
+  const variant = $derived(highlighted ? 'max' : shown === n && hasOrbit ? 'orbit' : '');
+  const isMax = $derived(!orbitOn && highlighted);
+
+  function toggleUltra() {
+    const checked = !power.checked;
+    burst = checked && !orbitOn ? burst + 1 : 0;
+    selectModel({ ultra: checked });
+    haptic('click');
+  }
 
   // 物理状态不进响应式：每帧都在变，只由 paint() 直接写到 DOM
   const S = {
@@ -112,7 +122,7 @@
 
   /** 改显示的档。user = 你拨的（拖、点、键盘）：拨进 Ultra 记一次爆闪，离开 Ultra 清零。 */
   function show(i, user, instant = false) {
-    if (i === shown) return;
+    if (i === shown) { setLabel(label(i), 'up', true); return; }
     const prev = shown;
     shown = i;
     if (user) {
@@ -265,9 +275,11 @@
       if (Math.abs(S.join - joinT) < 1e-3 && Math.abs(S.joinV) < 1e-2) { S.join = joinT; S.joinV = 0; } else busy = true;
     }
     // 着色：锁定后 0.14 秒转深紫；一脱开立刻褪掉
-    if (joinT === 1) {
-      if (S.tint < 1) { S.tint = still ? 1 : Math.min(1, S.tint + dt / 0.14); busy = true; }
-    } else S.tint = 0;
+    const targetTint = joinT === 1 && !power.checked ? 1 : 0;
+    if (S.tint !== targetTint) {
+      S.tint = still || !joinT ? targetTint : targetTint ? Math.min(1, S.tint + dt / .14) : Math.max(0, S.tint - dt / .14);
+      busy = true;
+    }
     const gap = (capX - S.base) * (1 - S.join) + RETREAT_GAP * S.retreat;
     S.x = capX - gap;
     const cj = !S.pulling || S.armed;
@@ -300,11 +312,11 @@
     S.mode = 'idle';
     S.v = 0;
     setOrbit(true);
-    if (still) { S.join = 1; S.tint = 1; }
+    if (still) { S.join = 1; S.tint = power.checked ? 0 : 1; }
     show(n, !!commit);
     if (commit) haptic('click');
     kick();
-    if (commit && codex.effort !== ORBIT) selectModel({ effort: ORBIT });
+    if (commit && power.effort !== ORBIT) selectModel({ effort: ORBIT });
   }
 
   /** 离开 Persistent：滑块从 ∞ 上出来（此刻的位置不变），之后由普通弹簧带到目标档。 */
@@ -329,7 +341,7 @@
     show(idx, true);
     if (still) { S.x = S.target; S.v = 0; S.mode = 'idle'; paint(); S.user = false; }
     else { S.mode = 'spring'; kick(); }
-    if (commit && normal[idx] !== codex.effort) selectModel({ effort: normal[idx] });
+    if (commit && normal[idx] !== power.effort) selectModel({ effort: normal[idx] });
   }
 
   /* ---------------- 指针 ---------------- */
@@ -426,7 +438,7 @@
         S.pulling = false; S.pull = 0; S.hold = null; S.prog = 0; S.armed = false;
         show(n, true);
         kick();
-        if (codex.effort !== ORBIT) selectModel({ effort: ORBIT });
+        if (power.effort !== ORBIT) selectModel({ effort: ORBIT });
         return;
       }
       setOrbit(false);
@@ -537,17 +549,18 @@
     if (S.mode === 'drag' || S.mode === 'chase') { paint(); return; }
     const first = !Number.isFinite(S.x);
     if (so) {
-      if (first || resized || still) {
+      if (first || resized || remodel || still) {
         setOrbit(false);
         S.x = S.base = capX; S.mode = 'idle'; S.v = 0;
         setOrbit(true);
-        S.join = 1; S.tint = 1; capJoined = true;
+        S.join = 1; S.tint = power.checked ? 0 : 1; capJoined = true;
         show(n, false, true);
         paint();
         if (!ready) requestAnimationFrame(() => { ready = true; });
         return;
       }
       if (!orbitOn) enterOrbit(false);
+      else if (!S.pulling && S.tint !== (power.checked ? 0 : 1)) kick();
       return;
     }
     if (orbitOn && !S.pulling) leaveOrbit();
@@ -562,7 +575,7 @@
     }
     // 换了模型：档点挪位（CSS 过渡），滑块用同一条弹簧滑到新位置；不算你拨的，不震
     if (remodel) S.idx = liveIndex(Math.min(S.x, list[list.length - 1]), list, -1);
-    if (S.mode === 'spring' && S.target === x) return;
+    if (!remodel && S.mode === 'spring' && S.target === x) return;
     show(i, false);
     if (S.mode === 'idle' && Math.abs(S.x - x) < 0.01) { paint(); return; }
     S.target = x;
@@ -574,7 +587,7 @@
 
   // 只有一档 / 没有模型时也要让标签显示当前值
   $effect(() => {
-    const text = n ? effortLabel(codex.effort) : '';
+    const text = n ? effortLabel(power.effort) : '';
     if (!labelEl || total > 1) return;
     untrack(() => setLabel(text, 'up', !labelEl.__roll));
   });
@@ -668,16 +681,19 @@
   }
 </script>
 
-<div class="pk-top">
+<div class="pk-top" class:split={power.split}>
   <b>{t('强度')}</b>
   <span class="sub roll" data-v={variant || undefined} bind:this={labelEl} aria-hidden={total > 1 ? 'true' : undefined}></span>
+  {#if power.split}
+    <UltraToggle checked={power.checked} ontoggle={toggleUltra} />
+  {/if}
   {#if canFast}
     <span class="pk-speed" in:fastIn out:fastOut><SpeedPills {tiers} value={tier} onpick={onTier} /></span>
   {/if}
 </div>
 
 {#if total > 1}
-  <div class="cxs-wrap">
+  <div class="cxs-wrap" class:boost={power.checked}>
     <div
       bind:this={root}
       class="cxs"
@@ -815,7 +831,7 @@
   }
   /* Ultra：档点隐去，留出整片场 */
   .cxs[data-max]:not([data-fast]) { --dot-mode-dur: 400ms; --dot-op-delay: 100ms; --dot-tf-dur: 400ms; }
-  .cxs[data-max]:not([data-fast]) .cxs-dot { opacity: 0; transform: scale(.75); }
+  .cxs[data-max]:not([data-fast]) .cxs-dot:global(.on) { opacity: 0; transform: scale(.75); }
   /* 速度档：亮着的档点缩小、往左飞走（开的时候有一段编排，之后是稳态） */
   .cxs[data-fast] .cxs-dot:global(.on) { opacity: 0; transform: scale(.75) translate(-85px); }
   .cxs[data-fast-phase="active"] .cxs-dot { --dot-mode-dur: 0s; --dot-tf-dur: 0s; }
@@ -866,6 +882,11 @@
   .cxs-bolt { position: absolute; inset: 0; display: grid; place-items: center; }
   .cxs-bolt :global(svg) { width: 12px; height: 12px; }
   .pk-speed { flex: none; display: inline-flex; }
+  .pk-top.split b { flex: none; }
+  .pk-top.split .sub { margin-right: auto; }
+  .boost .cxs-cap.sel { color: var(--cxs-purple); }
+  .boost .cxs-knob { box-shadow: 0 0 0 1px color-mix(in srgb, var(--cxs-purple) 58%, transparent), 0 1px 4px #532d8d26; }
+  @container (max-width: 265px) { .pk-top.split b { display: none; } }
   .cxs-one { margin: 2px 0 4px; color: var(--fg3); font-size: 12px; }
 
   @media (prefers-reduced-motion: reduce) {

@@ -809,6 +809,30 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  'Codex 桌面端导入与同步':
+    'Import and sync Codex Desktop chats',
+  '管理员可在设置的 Codex 页面中，按工作空间或对话选择导入本机 Codex 桌面端记录，也可全选。开启自动同步后，每分钟更新已导入的对话，并添加新的工作空间和对话。未选择的已有对话保持不变。':
+    'In Codex settings, administrators can import selected workspaces and chats or select all. Automatic sync checks for updates to imported chats and adds new workspaces and chats every minute. Existing chats you skipped stay excluded.',
+  'Codex 支持独立开关 Ultra':
+    'Separate Ultra toggle in Codex',
+  '在设置的 Codex 分页开启「独立显示 Ultra 开关」后，支持 Ultra 的模型可以在任意推理强度下勾选自动并行处理，包括 Persistent。勾选时，强度文字和拉条采用 Ultra 紫色，持续执行仍保留 ∞ 标记。':
+    'Turn on Show Ultra as a separate toggle in Codex settings to request parallel work at any supported effort, including Persistent. The effort label and slider use Ultra purple while the infinity symbol continues to indicate Persistent mode.',
+  'Codex 视频附件和产物显示封面':
+    'Video thumbnails in Codex',
+  'Codex 的输入框、发送队列、已发送消息和产物列表支持视频缩略图。点击封面可预览原视频，极短视频也能提取首帧。':
+    'Preview videos from the composer, queue, sent messages and artifacts in Codex. Very short clips use the first frame as a fallback.',
+  '修复 Codex 和 Antigravity 账号重复显示':
+    'Remove duplicate entries in Codex and Antigravity account lists',
+  '同一账号同时通过本机和订阅登录时，账号列表只显示一条记录，优先显示当前使用的登录。':
+    'When the same account is signed in locally and through a subscription, only one entry appears in the list. The active sign-in takes priority.',
+  '降低手机端主页与对话动画的渲染开销':
+    'Lower rendering load on mobile',
+  '① 主页切换分页时复用已绘制的画面，减少重复合成。② 安卓设备温度升高时，月尘壁纸自动降低更新频率，降温后恢复。③ 优化对话状态文字的流光效果，Codex 计时行移出屏幕后暂停更新。':
+    'Page transitions reuse rendered home layers. The Moon Dust wallpaper adapts to thermal throttling on Android. Chat status text repaints less often and the Codex timer pauses off screen.',
+  '修复 Codex 产物相对路径 404 与视频错误提示':
+    'Fix Codex artifact relative-path 404 and video error details',
+  '修复 Codex 产物预览相对路径 404，并细化原生视频播放器 HTTP 错误提示：① Codex 产物接口支持按会话项目目录解析相对路径（并回退至交付根，保留越界守卫），避免打开对话里的相对链接时回 404；② 原生视频播放器在遇到非 2xx HTTP 响应时提取具体状态码并区分 404 / 401 / 403 / 416 / 5xx，不再统一显示「服务器拒绝了请求」。':
+    'Fixed relative-path 404 errors for Codex artifacts and made native video HTTP errors explicit: (1) the Codex artifact endpoint now resolves relative paths against the session project root (falling back to allowed roots while keeping boundary checks) instead of the server process cwd; (2) the native video player extracts the actual HTTP status code for non-2xx responses (distinguishing 404, 401, 403, 416, and 5xx) instead of always showing a generic refusal message.',
   '上架 Gemini Helium':
     'Gemini Helium support across Model Hub, Vertex AI, Antigravity and dimensio',
   '模型中心、Vertex AI、Antigravity、Claude 自定义服务与 dimensio 全面支持 Google Gemini Helium（gemini-helium）：① 共享型号知识与模型中心适配 1M 上下文、64K 输出、图像/视频/音频输入及 minimal 至 xhigh 五档思考深度（默认 medium），并兼容 gemini-4-helium 别名；② Vertex AI 内置列表与在线检测识别不带代数段的元素代号模型，搜索资源预设同步增加 gemini-helium；③ Antigravity 模型菜单将 Gemini Helium 归入 Gemini 4 分组，补齐回退目录、转录型号解析与 512k 上下文压缩上限。':

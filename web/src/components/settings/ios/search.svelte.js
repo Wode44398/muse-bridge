@@ -61,6 +61,7 @@ export function buildIndex(S) {
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'codex' && tile.st.why !== 'install') {
       const root = ['ag-codex'];
+      add(t('独立显示 Ultra 开关'), root, { path: P, k: 'splitUltra', kw: t('推理强度') + ' ' + t('自动并行处理') });
       const sub = (pid, title, items, kw = '') => {
         add(title, [...root, pid], { path: P, titles: { [pid]: title }, kw });
         for (const [l, k, keywords = ''] of items) add(l, [...root, pid], { path: [...P, title], k, kw: keywords, titles: { [pid]: title } });
@@ -71,6 +72,7 @@ export function buildIndex(S) {
         sub('cx:g:defaults', t('新对话默认设置'), [[t('输出详细程度'), 'verbosity'], [t('允许网络访问'), 'network']]);
         sub('cx:g:personal', t('个性化'), [[t('基础风格和语气'), 'baseStyle'], [t('亲和力'), 'warmth'], [t('热情程度'), 'enthusiasm'], [t('标题和列表'), 'formatting'], [t('表情符号'), 'emoji', 'emoji'], [t('自定义指令'), 'instructions']]);
         sub('cx:g:memory', t('Codex 记忆'), [[t('从工具对话中生成记忆'), 'memoryTools'], [t('查看记忆'), 'memoryView']], 'memory');
+        sub('cx:g:desktop', t('桌面端导入与同步'), [[t('自动同步'), 'desktopAuto'], [t('从 Codex 桌面端导入'), 'desktopImport']]);
       }
       sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics'], [t('简略信息流'), 'brief', t('工具调用 分组 折叠 工作记录')],
         [t('本轮 Token 消耗'), 'tokenUsage', t('用量')], [t('Token 平均输出速度'), 'tokenSpeed', 'tok/s']]);

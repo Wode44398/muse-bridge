@@ -24,7 +24,7 @@
   const initial = $derived(initialOf(name) || '·');
   const avatar = $derived(me.kind === 'none' ? null : me.avatar || null);
   const pool = $derived(codex.pool);
-  const all = $derived(visibleCodexAccounts(pool?.accounts));
+  const all = $derived(visibleCodexAccounts(pool?.accounts, pool?.activeId));
   const activeId = $derived(pool?.activeId || all[0]?.id || '');
   const routing = $derived(!!pool?.router?.enabled);
   // 停用的号不列，除非它正是当前号

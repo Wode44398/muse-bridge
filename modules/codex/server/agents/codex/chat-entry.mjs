@@ -56,6 +56,7 @@ export function projectOf(ctx, sessionId, wantId) {
       pinned = true;
     }
   }
+  if (projectId === 'desktop-missing') return { status: 409, error: '原工作空间不可用，请恢复原目录后重新同步' };
   if (!projectId) return { status: 400, error: '请先选择或创建项目' };
   const project = codexProjects.getProject(ctx.codexProjects, projectId);
   if (!project) return { status: 400, error: '项目不存在或无权访问' };
@@ -81,6 +82,7 @@ export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, atta
     message, sessionId,
     codexModel: modelOf(parsed.codexModel, ctx),
     codexEffort: idish(parsed.codexEffort),
+    codexUltra: typeof parsed.codexUltra === 'boolean' ? parsed.codexUltra : undefined,
     // 速度档：显式给了才算选过（'standard' / 'fast' / 'ultrafast'，老前端的 'default' / 'priority' 照收）；不给 = 沿用上一轮
     codexServiceTier: parsed.codexServiceTier === undefined ? undefined : (idish(parsed.codexServiceTier) || null),
     codexProject: p.project, attachments: files, attachmentMeta: attachmentMetaOf(parsed, files), ctx,

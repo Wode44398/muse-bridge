@@ -3,6 +3,8 @@
   // 按住左边的「稍后发送」拖动排序（指针事件，触屏同样能拖）。轮到哪条，哪条往上滑进对话。
   import { untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
+  import VideoThumb from './VideoThumb.svelte';
+  import { kindOf, openPreview } from '../../lib/preview.svelte.js';
   import Icon from './Icon.svelte';
   import { current, updateQueued, removeQueued, reorderQueue, loadQueue, deliverQueued, errText } from '../../lib/codex/store.svelte.js';
   import { dropIndex } from '../../lib/codex/composer/logic.js';
@@ -169,7 +171,16 @@
           aria-label={t('编辑待发送消息')}
         />
       {:else}
-        <button type="button" class="qt" onclick={() => startEdit(q)}>{[q.text, ...(q.attachments || []).map(a => a.name)].filter(Boolean).join(' · ')}</button>
+        {@const videos = (q.attachments || []).filter(a => a.path && (a.kind === 'video' || kindOf(a.name, a.mime) === 'video'))}
+        <div class="qt summary">
+          {#if videos.length}
+            <button type="button" class="cover" aria-label={t('预览 {name}', { name: videos[0].name })}
+              onclick={() => openPreview(videos.map(a => ({ ...a, origin: 'codex', id: thread.id, kind: 'video' })), 0)}>
+              <VideoThumb file={videos[0]} sid={thread.id} size="small" />
+            </button>
+          {/if}
+          <button type="button" class="edit" onclick={() => startEdit(q)}>{[q.text, ...(q.attachments || []).map(a => a.name)].filter(Boolean).join(' · ')}</button>
+        </div>
       {/if}
       {#if busy}
         {#if q.delivery === 'step'}
@@ -199,6 +210,8 @@
   .q-card.dragging { box-shadow: var(--shadow-pop); }
   .qn.grip { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   .q-card.dragging .qn.grip { cursor: grabbing; }
-  button.qt { text-align: left; padding: 0; cursor: text; }
+  .summary { display: flex; align-items: center; gap: 6px; }
+  .cover { flex: none; }
+  .edit { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 0; cursor: text; }
   .qe { height: 24px; border: 0; outline: 0; background: var(--fill2); border-radius: 6px; padding: 0 6px; font: inherit; color: var(--fg); }
 </style>

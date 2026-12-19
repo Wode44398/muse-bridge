@@ -49,6 +49,7 @@ put('lib/api.js', `export const api = {
 };`);
 put('lib/agy/api.js', `import { api } from '../api.js';
 export const agyApi = { pool: () => api.get('/api/agy/pool'), poolUsage: () => api.get('/api/agy/pool/usage') };`);
+put('lib/accountDisplay.js', readFileSync(join(lib, 'accountDisplay.js'), 'utf8'));
 put('lib/agy/pool-logic.js', readFileSync(join(lib, 'agy', 'pool-logic.js'), 'utf8'));
 put('lib/codex/settings-logic.js', readFileSync(join(lib, 'codex', 'settings-logic.js'), 'utf8'));
 compile('lib/agy/pool.svelte.js');
@@ -147,4 +148,21 @@ test('Codex visibleCodexAccounts 与 usageRows：隐藏未登录本机号，保�
     }],
   });
   assert.deepEqual(rows.map((r) => [r.name, r.usedPercent]), [['5 小时', 57], ['每周', 25], ['每周', 10]]);
+});
+
+test('Codex 同一登录保留当前记录，区分工作区、密钥与待处理账号', () => {
+  const local = { id: 'local', kind: 'local', email: 'A@example.org', plan: 'pro', loggedIn: true };
+  const sub = { ...local, id: 'sub', kind: 'chatgpt', email: ' a@example.org ' };
+  const other = { ...sub, id: 'other', email: 'b@example.org' };
+  const list = [local, other, sub];
+  assert.deepEqual(visibleCodexAccounts(list, 'sub'), [other, sub]);
+  assert.deepEqual(visibleCodexAccounts(list, 'local'), [local, other]);
+  assert.deepEqual(visibleCodexAccounts(list, 'other'), [other, sub]);
+  assert.deepEqual(visibleCodexAccounts([{ ...sub, frozen: true }, local], 'other'), [local]);
+  for (const patch of [{ sameAsLocal: false }, { workspaceName: 'Lab' }, { plan: 'team' },
+    { kind: 'apikey' }, { loggedIn: false }, { pending: true }, { email: null }]) {
+    const pair = [local, { ...sub, ...patch }];
+    assert.deepEqual(visibleCodexAccounts(pair, 'local'), pair);
+  }
+  assert.deepEqual(visibleCodexAccounts([local, { ...sub, sameAsLocal: true, plan: null }], 'local'), [local]);
 });

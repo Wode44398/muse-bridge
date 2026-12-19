@@ -23,7 +23,9 @@ import { withMemories, memoryGuard } from '../settings/host-memory.mjs';
 import { threadSetup } from './codex/thread-setup.mjs';
 import { codexMemoryRoots } from '../collab-memory.mjs';
 import { takeSpare } from './codex/spare.mjs';
-import { CODEX_MODEL_DEFAULT, CODEX_EFFORT_DEFAULT } from '@bridge/core/config/capabilities.mjs';
+import { CODEX_MODEL_DEFAULT, CODEX_EFFORT_DEFAULT, codexEffortAllowed } from '@bridge/core/config/capabilities.mjs';
+import { ultraTurn } from '../models/ultra.mjs';
+import { codexEfforts } from '../hub/catalog.mjs';
 import { clampTurn, modelsFor, cachedModels } from '../models/catalog.mjs';
 import { noteHealthy, markLimited, onLimitsChange, cachedLimits } from '../pool/limits.mjs';
 import { touch } from '../pool/hosts.mjs';
@@ -139,6 +141,13 @@ export async function runCodexChat(req, res, o) {
     return { model: c.model, turnModel: c.model, effort: c.effort, serviceTier: c.serviceTier, speed: c.serviceTier === 'priority' ? 'fast' : null };
   };
   let { model: codexModel, turnModel, effort: codexEffort, serviceTier: codexServiceTier, speed } = clampFor(route.accountId);
+  const powerFor = () => ultraTurn({
+    requested: o.codexUltra, previous: threadMeta.ultra, effort: codexEffort,
+    poolModel: !viaHub ? cachedModels(route.accountId)?.find(m => m.model === codexModel) : null,
+    hubEfforts: viaHub ? codexEfforts(hubSpec?.efforts) : undefined,
+    fallback: !viaHub && codexEffortAllowed(codexModel, 'ultra'),
+  });
+  let power = powerFor();
   if (!viaHub) modelsFor(route.accountId).catch(() => {});
 
   const cwd = codexProject?.path || (ctx ? ctx.cwd : process.cwd());
@@ -174,9 +183,11 @@ export async function runCodexChat(req, res, o) {
   const ownerInfo = () => ({ ctx, histDir, project: codexProject, cwd, approvalPolicy: policy.approvalPolicy, sandbox: policy.sandbox, accountId: route.accountId, home: route.home });
   let threadTools = null;
   let sessionNoted = false;
+  const selection = () => ({ model: codexModel, effort: codexEffort, ultra: power.ultra, serviceTier: speed, accountId: route.accountId, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy });
+  const sessionMeta = selection();
   const { callbacks, state } = streamCallbacks({
     send, gen, cwd, artifacts, ctx,
-    meta: { model: codexModel, effort: codexEffort, serviceTier: speed, accountId: route.accountId, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy },
+    meta: sessionMeta,
     onThread: (tid) => {
       rememberOwner(tid, ownerInfo());
       // 新线程登记归属；老会话第一次续聊补登所属号
@@ -198,19 +209,21 @@ export async function runCodexChat(req, res, o) {
 
   let turnEndedOnce = false;
   try {
-    // 计划模式的 settings.model 会盖过这一轮的模型：给交给 App Server 的那个名字（模型中心带速度后缀时也得带上）
-    const planExtra = o.codexMode === 'plan' && turnModel ? { collaborationMode: { mode: 'plan', settings: { model: turnModel } } } : {};
     // 审批桥一轮一个：卡片挂在 gen 上，这一轮收尾时还挂着的一并收掉；它要先看到这一轮的原始通知（改文件的 diff、resolved 收卡）
     const approve = approvals.approvalHandler(ctx, { getGen: () => gen, send, signal: gen.abort.signal });
     const runOnce = async (threadId, tooling, text = attNote + message) => {
       threadTools = await threadSetup(ctx, { threadId, memoryDraft: o.codexMemory, cwd, server: route.server, tooling, resume: !!threadId, viaHub });
-      const additionalContext = withMemories(tools.turnContext(ctx, gen, threadTools.tooling), threadTools.memory, cwd, message);
+      const base = withMemories(tools.turnContext(ctx, gen, threadTools.tooling), threadTools.memory, cwd, message);
+      const additionalContext = power.context ? { ...base, ...power.context } : base;
+      // 计划模式的 settings 优先于 turn/start 顶层字段，换号重试时也要带当前模型与档位。
+      const planExtra = o.codexMode === 'plan' && turnModel
+        ? { collaborationMode: { mode: 'plan', settings: { model: turnModel, reasoning_effort: power.effort } } } : {};
       try {
         return await route.server.runTurn({
           message: text,
           threadId,
           model: turnModel,
-          effort: codexEffort,
+          effort: power.effort,
           serviceTier: codexServiceTier,
           images: (attachments || []).filter((p) => IMAGE_ATTACHMENT.test(p)),
           audios: voice,
@@ -255,6 +268,8 @@ export async function runCodexChat(req, res, o) {
         send({ type: 'account-switch', sessionId: tid, from: route.accountId, to: sw.route.accountId, reason: 'rate-limit' });
         route = sw.route;
         ({ model: codexModel, turnModel, effort: codexEffort, serviceTier: codexServiceTier, speed } = clampFor(route.accountId));
+        power = powerFor();
+        Object.assign(sessionMeta, selection());
         installAdopter(route.server);
         Object.assign(gen, { accountId: route.accountId, home: route.home });
         artifacts.setHome(route.home);
@@ -272,13 +287,13 @@ export async function runCodexChat(req, res, o) {
     if (r.status === 'completed' && !r.isError && route.accountId !== HUB_ID) noteHealthy(route.accountId);
     if (r.errorInfo === 'unauthorized' && route.accountId !== HUB_ID) markLimited(route.accountId, { until: Date.now() + 30 * 60_000, reason: 'auth' });
     const convId = r.threadId || resumeId || state.threadSeen || null;
-    if (!state.sessionSent && convId) send({ type: 'session', sessionId: convId, model: codexModel, effort: codexEffort, serviceTier: speed, accountId: route.accountId });
+    if (!state.sessionSent && convId) send({ type: 'session', sessionId: convId, ...sessionMeta });
     const assistantAttachments = artifacts.collect(convId, r.text);
     if (r.contextUsage) state.contextUsage = r.contextUsage;
     finishTurn({ send, histDir, convId, message, result: r, attachments: assistantAttachments, meta: { ...meta(), assistantAttachments } });
     // 这一轮实际用的设置记进 sidecar：续聊、会话操作载线程、前端恢复选择器都看它。
     // 这一轮跑着时父会话改过模型 / 档位（collab.mjs 的 configure，记在 gen.nextConfig）：盖在上面，下一轮按改过的跑
-    if (convId) codexHist.updateThreadMeta(convId, histDir, { model: codexModel, effort: codexEffort || null, serviceTier: speed || null, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, ...(gen.nextConfig || {}) });
+    if (convId) codexHist.updateThreadMeta(convId, histDir, { model: codexModel, effort: codexEffort || null, ultra: power.ultra, serviceTier: speed || null, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, ...(gen.nextConfig || {}) });
     turnEndedOnce = true;
     tools.turnEnded(ctx, gen, { text: r.text || '', status: r.status });
   } catch (err) {

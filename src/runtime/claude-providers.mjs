@@ -416,6 +416,12 @@ export function providerFromModelService(s) {
   const models = [], skipped = [];
   for (const m of s.models) {
     const mm = { enabled: true, kind: 'chat', ...m };
+    // 订阅目录也列出 Codex 的运行模式。Claude 代理直传 reasoning.effort 时上游拒收这两个值，
+    // 只裁剪 Claude 自己的副本，保留 Codex 共用的原始规格。
+    if (s.plugin === HUB_PLUGIN && m.id === 'gpt-6.3-astra' && m.reasoningLevels?.length && Array.isArray(m.efforts)) {
+      mm.efforts = m.efforts.filter((t) => t?.id !== 'ultra' && t?.id !== 'persistent');
+      if (!mm.efforts.length) mm.thinking = 'none';
+    }
     try { normalizeModel(mm, models.length, s.protocol); models.push(mm); } catch { skipped.push(m.id); }
   }
   if (!models.length) return { provider: null, skipped, error: '' };

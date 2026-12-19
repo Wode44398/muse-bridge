@@ -296,3 +296,16 @@ test('API key 号：先校验再登录；校验失败不留东西；启动时清
   await cleanupPending();
   assert.equal(accounts.getAccount('cx-half'), null);
 });
+
+test('号池快照只向管理员标记与本机相同的工作区，不暴露工作区 ID', async (t) => {
+  freshRegistry(t);
+  const { poolSnapshot } = await import('./index.mjs');
+  accounts.noteAccountInfo('local', { chatgptAccountId: 'ws1' });
+  addLoggedIn('cx-a', { shared: true, chatgptAccountId: 'ws1' });
+  addLoggedIn('cx-b', { shared: true, chatgptAccountId: 'ws2' });
+  const admin = await poolSnapshot(ADMIN);
+  assert.deepEqual(admin.accounts.map((a) => a.sameAsLocal), [undefined, true, false]);
+  const member = await poolSnapshot(MEMBER);
+  assert.ok(member.accounts.every((a) => !('sameAsLocal' in a)));
+  assert.ok(admin.accounts.every((a) => !('chatgptAccountId' in a)));
+});

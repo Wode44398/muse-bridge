@@ -18,7 +18,8 @@ export async function deleteCodexThread(ctx, sessionId) {
   // 在跑的会话先停再删：不然台账先清了、那一轮跑完又把 sidecar 写回来，留下一个删不掉也读不了的条目
   const running = findGenBySession(codexGenKey(ctx.key), id);
   if (running && !running.done) return { ok: false, status: 409, code: 'busy', error: '这个会话还在跑，先停下再删' };
-  const route = pool.serverForThread(ctx, { accountId: threadAccount(id) });
+  const linked = codexHist.readThreadMeta(id, ctx.codexHist)?.desktop;
+  const route = linked ? null : pool.serverForThread(ctx, { accountId: threadAccount(id) });
   if (!codexHist.removeConversation(id, ctx.codexHist)) return { ok: false, status: 400, code: 'failed', error: '无法删除该会话的记录' };
   forgetThread(id);
   forgetOwner(id);

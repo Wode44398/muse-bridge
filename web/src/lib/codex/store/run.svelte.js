@@ -18,7 +18,7 @@ import { haptic, processHaptic, resetProcessHaptic, chime } from '../feedback.js
 import { reduced } from '../motion.js';
 import { ui } from '../../state.svelte.js';
 import { codex, NEW, threadOf, blankThread, lastTurn } from './state.svelte.js';
-import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf, restoreSelection, modelGroups, findModel } from './catalog.svelte.js';
+import { PERMS, permOf, loadPool, loadUsage, loadModels, speedOf, powerOf, restoreSelection, modelGroups, findModel } from './catalog.svelte.js';
 import { refreshSessions, ctxOf, errText, loadThread } from './sessions.svelte.js';
 import { prewarmUsed } from './warm.js';
 
@@ -150,7 +150,7 @@ function onEvent(th, r, ev) {
     // 认领的轮可能不带型号。重连还会重放同一轮，不能把之后收到的设置退回去。
     if (s.model && !r.selectionReceived) {
       r.selectionReceived = true;
-      th.last = { model: s.model, effort: s.effort, serviceTier: s.serviceTier, sandbox: s.sandbox, approvalPolicy: s.approvalPolicy };
+      th.last = { model: s.model, effort: s.effort, ultra: s.ultra === true, serviceTier: s.serviceTier, sandbox: s.sandbox, approvalPolicy: s.approvalPolicy };
       if (th.pendingSelection === r.sentSelection) th.pendingSelection = null;
       restoreSelection(th);
     }
@@ -236,7 +236,8 @@ function openTurn(msg, attachments) {
   resetProcessHaptic();
   haptic('click');
   const perm = PERMS[permOf()] || PERMS.auto;
-  // 旧线程的设置还没读到时，省略三项让服务端沿用该线程的设置，避免发送上一条线程的档位。
+  const power = powerOf();
+  // 旧线程的设置还没读到时，沿用服务端的选择，避免发送上一条线程的档位。
   const inherit = !isNew && !th.pendingSelection &&
     (th.last?.model ? th.last.model !== codex.model : !th.loaded);
   const base = {
@@ -244,7 +245,8 @@ function openTurn(msg, attachments) {
     message: msg,
     sessionId: codex.sessionId || undefined,
     codexModel: inherit ? undefined : codex.model || undefined,
-    codexEffort: inherit ? undefined : codex.effort || undefined,
+    codexEffort: inherit ? undefined : power.effort || undefined,
+    codexUltra: inherit ? undefined : power.checked,
     // 生效的速度档（'standard' / 'fast' / 'ultrafast'）：服务端按号池（fast → priority）/ 模型中心（型号名后缀）各自落地
     codexServiceTier: inherit ? undefined : speedOf(),
     codexProjectId: isNew ? codex.projectId : undefined,
@@ -522,6 +524,16 @@ export function watchBus() {
     }
     // 某个号的模型目录到了 / 变了（号刚起来）：重拉选择器
     if (ev?.type === 'codex.models') { loadModels(); return; }
+    if (ev?.type === 'codex.desktop') {
+      refreshSessions();
+      for (const id of ev.ids || []) {
+        const th = codex.threads[id];
+        if (!th || th.turns.some(x => x.live)) continue;
+        if (codex.sessionId === id) loadThread(id);
+        else th.loaded = false;
+      }
+      return;
+    }
     // 别的会话不发消息改了这个线程的设置（会话工具 configure_session、bridge 操作 chat.configure）：
     // 并进线程记着的 last；正开着它的这台设备当场把选择器换过去——否则下一条消息带着旧选择发出去，又把改的盖回去。
     // 换了号（accountId，迁到号池里的别的号或模型中心）：线程挂到那个号上，额度卡跟着换。权限档是每台设备自己的选择，不跟

@@ -1,5 +1,6 @@
 // Antigravity 多号池纯格式化与文案辅助函数（无 DOM / Svelte 依赖，供单测与桌面 / iOS 视图共用）。
 
+import { accountKey, collapseLocalLogin } from '../accountDisplay.js';
 import { t } from '../i18n.js';
 
 const AUTO_LABEL_RE = /^(?:默认账号|账号 (\d+))$/; // i18n-ignore 匹配服务端默认命名
@@ -13,12 +14,18 @@ export function agyAccLabel(label) {
 /** 过滤掉未登录的本机默认账号空壳；localAuthed 未知（非 false）或已有真实额度桶时保留。 */
 export function visibleAgyAccounts(accounts, localAuthed, usage = null) {
   const list = Array.isArray(accounts) ? accounts : [];
-  if (localAuthed !== false) return list;
-  return list.filter((a) => {
+  const visible = localAuthed !== false ? list : list.filter((a) => {
     if (!(a?.source === 'local' && !a.hasToken)) return true;
     const u = usage?.[a.id];
     return !!(u && (u.gemini_5h || u.gemini_weekly || u.tp_5h || u.tp_weekly));
   });
+  const local = visible.find((a) => a?.source === 'local');
+  const emailOf = (a) => accountKey(a.email) || accountKey(usage?.[a.id]?.email);
+  const email = local && emailOf(local);
+  if (!email) return visible;
+  return collapseLocalLogin(visible, local,
+    (a) => a.source !== 'local' && emailOf(a) === email,
+    visible.find((a) => a.active)?.id);
 }
 
 export function agyPlanPill(plan) {

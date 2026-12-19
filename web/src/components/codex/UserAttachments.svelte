@@ -1,4 +1,5 @@
 <script>
+  import VideoThumb from './VideoThumb.svelte';
   import Icon from './Icon.svelte';
   import { codexArtifactUrl, openPreview, kindOf } from '../../lib/preview.svelte.js';
   import { openQuoted, parseChatRefName } from '../../lib/sessionRef.svelte.js';
@@ -17,7 +18,7 @@
     }
     const name = String(a.name || baseName(a.path));
     // 引用的文件夹（侧栏项目拖进输入栏）：不按名字猜类型
-    const k = a.kind === 'folder' ? 'folder' : kindOf(name);
+    const k = a.kind === 'folder' ? 'folder' : kindOf(name, a.mime);
     return { ...a, name, kind: k === 'other' ? a.kind || 'other' : k };
   }));
   function openAtt(a) {
@@ -37,6 +38,10 @@
       {#each atts as a}
         {#if a.kind === 'image'}
           <button class="u-img sq" onclick={() => openAtt(a)} title={a.name}><img src={codexArtifactUrl(sid, a.path, { name: a.name })} alt={a.name} loading="lazy" /></button>
+        {:else if a.kind === 'video'}
+          <button class="u-img sq" onclick={() => openAtt(a)} title={a.name} aria-label={a.name}>
+            <VideoThumb {sid} file={a} />
+          </button>
         {:else if a.kind === 'chat'}
           <!-- 引用的对话：点了去被引的那段对话（任何一家） -->
           <button class="u-file sq" onclick={() => openChat(a)} title={a.name}><Icon name="msg" size={16} /><span>{a.name}</span></button>

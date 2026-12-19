@@ -334,6 +334,7 @@
       { sec: 'ag-codex', id: 'cx-ask', label: t('Codex 请求用户输入'), keys: t('Codex 提问 问我 request user input question') },
       { sec: 'ag-codex', id: 'cx-goals', label: t('Codex 目标'), keys: t('Codex 目标 无人值守 续跑 goal') },
       { sec: 'ag-codex', id: 'cx-memory', label: t('Codex 记忆'), keys: t('从工具对话中生成记忆') + ' ' + t('查看记忆') + ' memory MCP' },
+      { sec: 'ag-codex', id: 'cx-desktop', label: t('桌面端导入与同步'), keys: t('自动同步') + ' ' + t('从 Codex 桌面端导入') },
       ...[['baseStyle', t('基础风格和语气')], ['warmth', t('亲和力')], ['enthusiasm', t('热情程度')], ['formatting', t('标题和列表')], ['emoji', t('表情符号')]]
         .map(([id, title]) => ({ sec: 'ag-codex', id: 'cx-' + id, label: 'Codex ' + title, keys: t('个性化') + ' ' + id })),
       { sec: 'ag-codex', id: 'cx-instructions', label: t('Codex 自定义指令'), keys: t('Codex 指令 提示词 系统提示 AGENTS.md custom instructions') },
@@ -342,6 +343,7 @@
       { sec: 'ag-codex', id: 'cx-ext', label: t('Codex 技能与连接器'), keys: t('Codex 技能 连接器 MCP 扩展 skills connectors') },
     ] : []),
     { sec: 'ag-codex', id: 'cx-pet', label: t('Codex 吉祥物'), keys: t('Codex 外观 吉祥物 宠物 角色 精灵 pet mascot appearance') },
+    { sec: 'ag-codex', id: 'cx-splitUltra', label: t('独立显示 Ultra 开关'), keys: 'Codex ' + t('推理强度') + ' ' + t('自动并行处理') },
     { sec: 'ag-codex', id: 'cx-sound', label: t('Codex 完成提示音'), keys: t('Codex 外观 提示音 声音 通知 试听 sound chime notification') },
     { sec: 'ag-codex', id: 'cx-haptics', label: t('Codex 输出时触感反馈'), keys: t('Codex 外观 震动 触感 触感反馈 流式输出 手机 haptics vibration') },
     { sec: 'ag-codex', id: 'cx-brief', label: t('Codex 简略信息流'), keys: t('工具调用 分组 折叠 工作记录') },

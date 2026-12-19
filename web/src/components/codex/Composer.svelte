@@ -38,7 +38,7 @@
   import { spaceOf } from '../../lib/collab/pages.svelte.js';
   import { ui } from '../../lib/state.svelte.js';
   import {
-    codex, current, send, sendVoice, stop, steer, enqueue, answerAsk, findModel, effortLabel, speedOf, projectOf,
+    codex, current, send, sendVoice, stop, steer, enqueue, answerAsk, findModel, effortLabel, speedOf, powerOf, projectOf,
     newThread, forkThread, compactThread, errText, isAdmin, prewarm, openThread, refreshSessions,
   } from '../../lib/codex/store.svelte.js';
   import { codexApi } from '../../lib/codex/api.js';
@@ -142,7 +142,8 @@
   /* ---------------- 模型按钮：字一个个滚，宽度弹过去 ---------------- */
   const model = $derived(findModel(codex.model));
   const modelName = $derived(model?.name || codex.model || t('模型'));
-  const effortName = $derived(codex.effort ? effortLabel(codex.effort) : '');
+  const power = $derived(powerOf(model));
+  const effortName = $derived(effortLabel(power.effort));
   // 生效的速度档：Standard 不画；Fast 一枚闪电，Ultrafast 两枚错开叠在一起（lib/speedTier.js 的 speedSvg）
   const speedTier = $derived(speedOf(model));
   let lastW = 0;
@@ -764,10 +765,11 @@
             class:vx-dim={recOn}
             inert={recOn}
             class:fast={speedTier !== 'standard'}
-            title={t('模型与强度')}
+            title={power.checked ? `${t('模型与强度')} · ${effortName} + Ultra` : t('模型与强度')}
+            aria-label={power.checked ? `${modelName} · ${effortName} + Ultra` : undefined}
             aria-expanded={cxPop.id === 'picker' ? 'true' : 'false'}
             onclick={onModel}
-          ><span class="fast" aria-hidden="true">{#if speedTier !== 'standard'}{@html speedSvg(speedTier)}{/if}</span><span class="nm-mq" use:chipMarquee><span class="roll" bind:this={nameEl}></span></span><span class="eff roll" data-effort={codex.effort || undefined} bind:this={effEl}></span><Icon name="chev" class="cv" /></button>
+          ><span class="fast" aria-hidden="true">{#if speedTier !== 'standard'}{@html speedSvg(speedTier)}{/if}</span><span class="nm-mq" use:chipMarquee><span class="roll" bind:this={nameEl}></span></span><span class="eff roll" data-effort={power.checked ? 'ultra' : power.effort || undefined} bind:this={effEl}></span><Icon name="chev" class="cv" /></button>
           <SendKey bind:this={sendKey} {st} {deliveryLabel} touch={touch || narrow} rec={recOn} armed={recArmed} onpress={onSendKey} onqueue={() => submit('queue')}
             onholdstart={onHoldStart} onholdmove={onHoldMove} onholdend={onHoldEnd} />
         </div>

@@ -20,6 +20,7 @@ import { writeSseHeaders } from '@bridge/core/runtime/sse.mjs';
 import { getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe } from '@bridge/core/runtime/gen.mjs';
 import { realpathSync, statSync } from 'node:fs';
 import { isPathInside, streamFile } from '@bridge/core/runtime/http-file.mjs';
+import { resolveDeliverPath } from '@bridge/core/runtime/deliverables.mjs';
 import { isHtmlFile, respondHtmlSite } from '@bridge/core/runtime/html-site.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -213,14 +214,14 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     res.end(JSON.stringify(data));
   });
 
-  router.on('GET', '/api/codex/artifact', (req, res, url) => {
+  router.on('GET', '/api/codex/artifact', async (req, res, url) => {
     const ctx = codexCtx(req, res); if (!ctx) return;
     const id = String(url.searchParams.get('id') || '');
     const requested = String(url.searchParams.get('path') || '');
     if (!requested) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('missing path'); return; }
     try {
-      const file = realpathSync(requested);
-      const roots = [ctx.uploads];
+      const roots = [ctx.uploads].filter(Boolean);
+      let projectRoot = '';
       if (id) {
         const conversation = codexHist.loadConversation(id, ctx.codexHist);
         if (!conversation) throw Object.assign(new Error('not found'), { status: 404 });
@@ -228,10 +229,31 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
         if (dir) roots.push(dir);
         if (conversation.projectId) {
           const project = codexProjects.getProject(ctx.codexProjects, conversation.projectId);
-          if (project) roots.push(codexProjects.authorizeProjectPath(ctx, project.path));
+          if (project) {
+            projectRoot = codexProjects.authorizeProjectPath(ctx, project.path);
+            roots.push(projectRoot);
+          }
         }
       }
+      // 回答正文里的 Markdown 链接常写相对路径：按项目根 → 交付根解析，不靠服务进程 cwd 碰运气
+      const file = path.isAbsolute(requested)
+        ? realpathSync(requested)
+        : (projectRoot || roots.length ? resolveDeliverPath(requested, projectRoot || roots[0], roots) : null);
+      if (!file) throw Object.assign(new Error('not found'), { status: 404 });
       if (!roots.some((root) => isPathInside(file, root))) throw Object.assign(new Error('forbidden'), { status: 403 });
+      // 缩略图沿用原件的路径授权。同名视频可能重新渲染，浏览器也要重新验证。
+      if (url.searchParams.has('thumb') && url.searchParams.get('dl') !== '1') {
+        const { imageThumb, THUMB_VIDEO_EXT, THUMB_TIERS } = await import('@bridge/core/routes/file-preview.mjs');
+        const tier = url.searchParams.get('thumb');
+        const stat = statSync(file);
+        if (!stat.isFile() || !THUMB_VIDEO_EXT.has(path.extname(file).slice(1).toLowerCase())
+          || !['1', 'grid'].includes(tier)) throw new Error('no thumbnail');
+        const poster = await imageThumb(file, stat, true, THUMB_TIERS[tier]);
+        if (res.destroyed) return;
+        // 抽帧失败不能把整个视频发给 img。
+        if (!poster) throw new Error('no thumbnail');
+        return streamFile(req, res, poster, { contentType: 'image/webp', cacheControl: 'private, no-cache', validators: true });
+      }
       if (url.searchParams.get('site') === '1' && isHtmlFile(file)) return respondHtmlSite(res, file, roots.filter((root) => isPathInside(file, root)));
       streamArtifact(req, res, file, url.searchParams.get('name') || path.basename(file), url.searchParams.get('dl') === '1');
     } catch (error) {

@@ -22,7 +22,7 @@
   const open = $derived(cxPop.id === 'picker');
   const groups = $derived(modelGroups());
   const searchable = $derived(needSearch(groups));
-  const poolAccounts = $derived(visibleCodexAccounts(codex.pool?.accounts));
+  const poolAccounts = $derived(visibleCodexAccounts(codex.pool?.accounts, codex.pool?.activeId));
 
   let q = $state('');
   let expanded = $state([]);

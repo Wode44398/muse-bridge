@@ -43,7 +43,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 ### 设置里的「订阅账号池」
 
-**「设置 → Antigravity」**（Settings → Antigravity）顶上「启用」开关下面的 **「Google 账号」**（Google accounts）一行点进去，是 **「订阅账号池」**（Subscription pool），只有管理员看得到。这是管理员管理这台服务器上 Antigravity 所用 Google 账号的地方：列着账号和用量，终端里登录的那个显示为「本机」；终端里没登录时不显示「本机」这一行，账号数量、排序和换号也不算它，登录后自动出现。
+**「设置 → Antigravity」**（Settings → Antigravity）顶上「启用」开关下面的 **「Google 账号」**（Google accounts）一行点进去，是 **「订阅账号池」**（Subscription pool），只有管理员看得到。这是管理员管理这台服务器上 Antigravity 所用 Google 账号的地方：列着账号和用量，终端里登录的那个显示为「本机」；终端里没登录时不显示「本机」这一行，账号数量、排序和换号也不算它，登录后自动出现。同一账号同时通过本机和订阅托管登录时，账号列表只显示一条记录，优先显示当前使用的登录。
 
 - **「添加 Google 账号」**（Add Google account）：Muse Bridge 不内置 Google OAuth 客户端，所以这里走的是「本机 agy 托管」方式——由这台服务器上已装好的 `agy` 在一个单独的目录里完成登录，不碰终端里登录的那个「本机」账号。点了之后：
   1. 弹窗里给出授权链接（**「复制授权链接」**（Copy authorization link），没打开就点 **「重新打开授权页」**（Reopen authorization page）），用户在**自己的浏览器**里打开、登录 Google 并同意。要加别的号，在登录页切换账号或用无痕窗口打开。

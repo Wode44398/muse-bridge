@@ -41,6 +41,7 @@
   } from '../../../../lib/codex/settings-logic.js';
   import { styleFields, customized, styleDefaults, styleScope } from '../../../../lib/codex/personalization.js';
   import CodexMemory from './CodexMemory.svelte';
+  import CodexDesktop from './CodexDesktop.svelte';
   import CodexPoolSection from './CodexPoolSection.svelte';
   import CodexAccountSubpages from './CodexAccountSubpages.svelte';
   import CodexLoginSubpages from './CodexLoginSubpages.svelte';
@@ -80,7 +81,7 @@
   const noPets = $derived(pets.loaded && !pets.available.length);
   const archivedCount = $derived(cx.archivedLoaded ? t('{n} 个', { n: cx.archived.length }) : '');
   // 头图下面的用量：在用的那个号的各个额度窗口（成员看共享给他的第一个号）；未登录的本机号不计入
-  const accounts = $derived(visibleCodexAccounts(cx.pool?.accounts));
+  const accounts = $derived(visibleCodexAccounts(cx.pool?.accounts, cx.pool?.activeId));
   const curAcct = $derived(accounts.find((a) => a.id === cx.pool?.activeId) || accounts[0] || null);
   const meters = $derived(usageRows(curAcct?.limits).slice(0, 3).map((r) => {
     const tone = usageTone(r.usedPercent);
@@ -103,6 +104,15 @@
 {/snippet}
 
 {#snippet err(text)}{#if text}<p class="gfoot err">{text}</p>{/if}{/snippet}
+
+{#snippet ultraRow()}
+  <div class="r" data-k="splitUltra">
+    <span class="r-main">
+      <span class="r-tx"><span class="r-lbl">{t('独立显示 Ultra 开关')}<span class="pill dev">{t('仅此设备')}</span></span></span>
+      <Toggle checked={codexPrefs.splitUltra} onchange={() => setCodexPref('splitUltra', !codexPrefs.splitUltra)} label={t('独立显示 Ultra 开关')} />
+    </span>
+  </div>
+{/snippet}
 
 {#snippet soundRow()}
   <div class="r" data-k="sound">
@@ -186,6 +196,7 @@
       {@render pushRow('cx:sandbox', t('沙盒设置'), sandboxLabel(adminPol.sandbox), 'sandbox')}
       {@render pushRow('cx:websearch', t('网页搜索'), optionLabel(webSearchOptions(), bh.webSearch ?? ''), 'websearch')}
       {@render pushRow('cx:summary', t('推理摘要'), optionLabel(summaryOptions(), summaryValue(bh.reasoningSummary)), 'summary')}
+      {@render ultraRow()}
       {@render soundRow()}
     </div>
     {@render err(cx.errors.approval)}
@@ -196,6 +207,7 @@
     <div class="ig">
       {@render pushRow('cx:g:personal', t('个性化'), optionLabel(styles[0].opts, bh.baseStyle))}
       {@render pushRow('cx:g:memory', t('Codex 记忆'), '')}
+      {@render pushRow('cx:g:desktop', t('桌面端导入与同步'), '')}
       {@render pushRow('cx:g:defaults', t('新对话默认设置'), optionLabel(verbosityOptions(), bh.verbosity ?? ''))}
       {#if ags.multiUser}{@render pushRow('cx:g:member', t('成员默认设置'), approvalLabel(memberPol.approvalPolicy))}{/if}
       {@render pushRow('cx:g:look', t('外观'), codexPrefs.pet && !noPets ? petLabel(codexPrefs.petName) : '')}
@@ -220,7 +232,7 @@
         </div>
       {/if}
     </div>
-    <div class="ig">{@render soundRow()}</div>
+    <div class="ig">{@render ultraRow()}{@render soundRow()}</div>
     <h2 class="ghead">{t('更多')}</h2>
     <div class="ig">
       {@render pushRow('cx:g:look', t('外观'), '')}
@@ -269,6 +281,8 @@
   </div>
 {:else if pid === 'cx:g:memory' && cx.admin}
   <CodexMemory {onModal} />
+{:else if pid === 'cx:g:desktop' && cx.admin}
+  <CodexDesktop />
 {:else if pid === 'cx:g:member'}
   <div class="ig">
     {@render pushRow('cx:member-approval', t('批准策略'), approvalLabel(memberPol.approvalPolicy))}

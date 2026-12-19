@@ -28,7 +28,7 @@ try { mkdirSync(THUMB_CACHE, { recursive: true }); } catch {}
 // 要下载并解码几 MB~十几 MB 的原图（实测 uploads 里有 15.8MB 的 PNG），一张 4000px
 // 的图解码进内存就是 30MB+ 的位图，滚过几张足以让 WebView 被系统回收重载。
 export const THUMB_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'svg']);
-export const THUMB_VIDEO_EXT = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi', '3gp']);
+export const THUMB_VIDEO_EXT = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi', '3gp', '3g2', 'ogv']);
 // grid：文件列表的大图标 / 图标视图（手机两三列、电脑大图标），320 铺满方格裁切后发虚
 export const THUMB_TIERS = {
   '1': { size: 320, q: 72, tag: '' },
@@ -57,6 +57,12 @@ async function extractFrame(src, framePng, stat) {
     'ffmpeg',
     ['-y', '-ss', '0.2', '-i', src, '-frames:v', '1', '-vf', withTonemap("scale='min(1280,iw)':-2", hdr), framePng],
   ));
+  // 不足 0.2 秒的短片在定位后可能正常退出却没有输出，改取首帧。
+  if (!existsSync(framePng)) {
+    await quickGate(() => runTool('ffmpeg', [
+      '-y', '-i', src, '-frames:v', '1', '-vf', withTonemap("scale='min(1280,iw)':-2", hdr), framePng,
+    ]));
+  }
   if (!existsSync(framePng)) throw new Error('ffmpeg no frame');
 }
 

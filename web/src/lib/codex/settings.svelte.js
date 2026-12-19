@@ -192,7 +192,7 @@ export const deleteAccount = (id) => poolOp('acct:' + id + ':delete', 'acct:' + 
 /** 上移 / 下移一位（primary / fill 策略按这个顺序取号；按可见列表跨过隐藏的未登录本机号）。 */
 export function moveAccount(id, delta) {
   const list = cx.pool?.accounts || [];
-  const vis = visibleCodexAccounts(list);
+  const vis = visibleCodexAccounts(list, cx.pool?.activeId);
   const vi = vis.findIndex((a) => a.id === id);
   if (vi < 0 || !delta) return null;
   const vj = Math.max(0, Math.min(vis.length - 1, vi + (delta < 0 ? -1 : 1)));

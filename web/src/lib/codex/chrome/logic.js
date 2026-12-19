@@ -20,7 +20,7 @@ export function groupSessions(projects = [], sessions = []) {
     if (!loose.has(k)) loose.set(k, { key: k, id: '', name, branch: '', path: '', known: false, sessions: [] });
     loose.get(k).sessions.push(s);
   }
-  const byTime = (a, b) => (b.mtime || 0) - (a.mtime || 0);
+  const byTime = (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.mtime || 0) - (a.mtime || 0);
   for (const g of out) g.sessions.sort(byTime);
   const rest = [...loose.values()].sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name));
   for (const g of rest) g.sessions.sort(byTime);

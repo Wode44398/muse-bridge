@@ -33,6 +33,7 @@ put('fsSync.svelte.js', 'export const noteFsChange = () => {};');
 put('codex/settings-logic.js', 'export const visibleCodexAccounts = () => [];');
 put('codex/feedback.js', 'export const haptic = () => {}, processHaptic = haptic, resetProcessHaptic = haptic, chime = haptic;');
 put('codex/motion.js', 'export const reduced = () => false;');
+put('codex/prefs.svelte.js', 'export const codexPrefs = { splitUltra: false };');
 put('codex/store/warm.js', 'export const prewarm = () => {}, prewarmUsed = prewarm;');
 put('codex/api.js', 'export const codexApi = { turns: async () => ({}), usage: async () => ({}) };');
 put('sse.js', `
@@ -43,7 +44,8 @@ put('sse.js', `
 
 const { codex, threadOf } = await load('codex/store/state.svelte.js');
 const { openThread, newThread } = await load('codex/store/sessions.svelte.js');
-const { selectModel, settleSelection } = await load('codex/store/catalog.svelte.js');
+const { selectModel, settleSelection, powerOf } = await load('codex/store/catalog.svelte.js');
+const { codexPrefs } = await load('codex/prefs.svelte.js');
 const { send, resumeAll, watchBus } = await load('codex/store/run.svelte.js');
 const { codexApi } = await load('codex/api.js');
 const sse = await load('sse.js');
@@ -121,7 +123,7 @@ test('加载前直接发送由服务端沿用原会话，晚到的会话事件�
   codexApi.session = () => history('persistent');
   const loading = openThread('F');
   assert.equal(send('测试'), true);
-  for (const k of ['codexModel', 'codexEffort', 'codexServiceTier']) assert.equal(sse.sent[k], undefined);
+  for (const k of ['codexModel', 'codexEffort', 'codexUltra', 'codexServiceTier']) assert.equal(sse.sent[k], undefined);
   await loading;
   newThread();
   selectModel({ effort: 'high' });
@@ -158,4 +160,55 @@ test('本轮回执只消耗发送时的选择，之后可以正常接收远端�
   assert.equal(threadOf('I').pendingSelection, null);
   bus.emit({ type: 'codex.config', sessionId: 'I', effort: 'high' });
   assert.equal(codex.effort, 'high');
+});
+
+const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+const full = { ...models.merged[0], ultraBase: 'xhigh', supportedReasoningEfforts: levels.map(effort => ({ effort })) };
+test('开关可逆，老会话按账号基础档拆开，不覆盖原生选项', async () => {
+  codex.models = { merged: [full] };
+  codexApi.session = () => history('ultra');
+  await openThread('native');
+  assert.equal(powerOf().effort, 'ultra');
+  codexPrefs.splitUltra = true;
+  assert.deepEqual(powerOf(), { split: true, checked: true, effort: 'xhigh', efforts: levels.filter(e => e !== 'ultra') });
+  codex.models = { merged: [{ ...full, ultraBase: 'max' }] };
+  assert.equal(powerOf().effort, 'max');
+  codexPrefs.splitUltra = false;
+  assert.equal(powerOf().effort, 'ultra');
+  assert.equal(powerOf().split, false);
+  assert.equal(send('测试'), true);
+  assert.equal(sse.sent.codexEffort, 'ultra');
+  assert.equal(sse.sent.codexUltra, false);
+});
+
+test('拆分后所有基础档、速度、持续执行可组合，未确认选择不被重放覆盖', async () => {
+  codexPrefs.splitUltra = true;
+  codex.models = { merged: [full, { ...models.merged[0], id: 'other' }] };
+  codexApi.session = () => ({ last: { ...selection('persistent'), ultra: true } });
+  await openThread('split');
+  assert.equal(powerOf().checked, true);
+  selectModel({ ultra: false });
+  assert.equal(powerOf().effort, 'persistent');
+  selectModel({ ultra: true });
+  for (const effort of levels.filter(e => e !== 'ultra')) {
+    selectModel({ effort });
+    settleSelection();
+    assert.equal(powerOf().effort, effort);
+    assert.equal(powerOf().checked, true);
+  }
+  assert.equal(send('测试'), true);
+  assert.deepEqual([sse.sent.codexEffort, sse.sent.codexUltra, sse.sent.codexServiceTier], ['persistent', true, 'fast']);
+  selectModel({ ultra: false });
+  sse.stream.onEvent({ type: 'session', sessionId: 'split', ...selection('persistent'), ultra: true });
+  assert.equal(powerOf().checked, false);
+  selectModel({ ultra: true, effort: 'max' });
+  codexPrefs.splitUltra = false;
+  assert.equal(powerOf().checked, false);
+  assert.equal(powerOf().effort, 'max');
+  codexPrefs.splitUltra = true;
+  selectModel({ model: 'other' });
+  assert.equal(powerOf().split, false);
+  assert.equal(powerOf().checked, false);
+  selectModel({ model });
+  assert.equal(powerOf().checked, false);
 });

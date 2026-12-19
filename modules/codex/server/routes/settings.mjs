@@ -51,7 +51,10 @@ function adminView(ctx) {
   };
 }
 
+import { registerDesktopRoutes } from './desktop.mjs';
+
 export function registerCodexSettingsRoutes(router, { identify }) {
+  registerDesktopRoutes(router, identify);
   registerMemoryRoutes(router, identify);
   const codexCtx = codexCtxOf(identify);
   const adminCtx = adminCtxOf(identify);

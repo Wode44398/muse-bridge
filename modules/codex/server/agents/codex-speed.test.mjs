@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runCodexChat } from './codex.mjs';
@@ -12,7 +12,8 @@ import { getAppServer } from '../runtime/instances.mjs';
 import * as codexHist from '../codex-history.mjs';
 import { _setRegistryFileForTest } from '../pool/accounts.mjs';
 import { _resetOwnershipForTest } from '../ownership.mjs';
-import { _setCatalogForTest, _resetCatalogForTest } from '../models/catalog.mjs';
+import { _setCatalogForTest, _resetCatalogForTest, cachedModels } from '../models/catalog.mjs';
+import { attachUltraBases } from '../models/ultra.mjs';
 import { hubCatalog, hubServer } from '../hub/provider.mjs';
 import { provideModelService } from '@bridge/core/runtime/model-services.mjs';
 
@@ -55,8 +56,52 @@ function setup(t, server) {
     const session = res.events.find((e) => e.type === 'session');
     return { session, meta: codexHist.readThreadMeta(session.sessionId, ctx.codexHist), call: calls.at(-1) };
   };
-  return { chat, calls };
+  return { chat, calls, ctx };
 }
+
+test('号池：独立 Ultra 只在匹配基础档时复用原生模式，跨轮保留用户选择', async (t) => {
+  t.after(_resetCatalogForTest);
+  const { chat, ctx } = setup(t, () => getAppServer('local'));
+  const model = 'gpt-6.3-astra';
+  const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+  const row = { model, isDefault: true, defaultReasoningEffort: 'medium', serviceTiers: [{ id: 'priority' }],
+    supportedReasoningEfforts: levels.map(reasoningEffort => ({ reasoningEffort })) };
+  _setCatalogForTest('local', [row, { ...row, model: 'gpt-sol', isDefault: false },
+    { model: 'other', defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }]);
+  writeFileSync(path.join(ctx.cwd, 'models_cache.json'), JSON.stringify({ models: [
+    { slug: model, multi_agent_reasoning_effort: 'xhigh' }, { slug: 'gpt-sol' },
+  ] }));
+  const catalog = cachedModels('local');
+  await attachUltraBases(catalog, ctx.cwd);
+  assert.deepEqual(catalog.map(m => m.ultraBase), ['xhigh', 'max', undefined]);
+  const first = await chat({ codexModel: model, codexEffort: 'xhigh', codexUltra: true, codexServiceTier: 'fast' });
+  assert.equal(first.call.effort, 'ultra');
+  assert.equal(first.call.serviceTier, 'priority');
+  assert.deepEqual([first.session.effort, first.session.ultra], ['xhigh', true]);
+  const id = first.session.sessionId;
+  for (const effort of levels.filter(e => !['ultra', 'xhigh'].includes(e))) {
+    const result = await chat({ codexEffort: effort, codexUltra: true }, id);
+    assert.equal(result.call.effort, effort);
+    assert.equal(result.call.turn.additionalContext['bridge.ultra'].kind, 'application');
+    assert.equal(result.meta.ultra, true);
+    assert.equal(result.meta.effort, effort);
+  }
+  const restored = codexHist.loadConversation(id, ctx.codexHist, { home: null }).last;
+  assert.equal(restored.ultra, true);
+  assert.equal(restored.effort, 'persistent');
+  const resume = await chat({ codexEffort: undefined }, id);
+  assert.equal(resume.call.effort, 'persistent');
+  assert.equal(resume.session.ultra, true);
+  const matching = await chat({ codexEffort: 'xhigh', codexUltra: true }, id);
+  assert.equal(matching.call.effort, 'ultra');
+  assert.equal(matching.call.turn.additionalContext?.['bridge.ultra'], undefined);
+  const off = await chat({ codexEffort: 'persistent', codexUltra: false }, id);
+  assert.equal(off.meta.ultra, false);
+  assert.match(off.call.turn.additionalContext['bridge.ultra'].value, /已结束/);
+  const unsupported = await chat({ codexModel: 'other', codexUltra: true }, id);
+  assert.equal(unsupported.meta.ultra, false);
+  assert.equal(unsupported.call.turn.additionalContext?.['bridge.ultra'], undefined);
+});
 
 test('号池：fast / ultrafast / 老写法 priority → serviceTier priority、sidecar 记 fast；standard → 不带；续聊沿用上一轮', async (t) => {
   t.after(_resetCatalogForTest);

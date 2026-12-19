@@ -9,6 +9,7 @@ import {
 import { listAppServers } from '../runtime/instances.mjs';
 import { setModelSupport } from '../pool/router.mjs';
 import { learnEfforts } from '../runtime/efforts.mjs';
+import { attachUltraBases } from './ultra.mjs';
 
 const TTL_MS = 30 * 60_000;
 const cache = new Map();     // accountId -> { models, at }
@@ -17,7 +18,7 @@ const listeners = new Set();
 
 /** 某个号的目录变了（第一次拉到，或型号有增减）：fn(accountId)。界面据此重拉选择器。 */
 export function onCatalogChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-const sig = (list) => (list || []).map((m) => m.id).join('|');
+const sig = (list) => JSON.stringify((list || []).map(m => [m.id, m.ultraBase, m.supportedReasoningEfforts.map(e => e.effort)]));
 
 export function normalizeModel(m) {
   if (!m || typeof m !== 'object' || !m.model) return null;
@@ -55,6 +56,7 @@ export async function modelsFor(accountId, { force = false } = {}) {
         cursor = r?.nextCursor || null;
         if (!cursor) break;
       }
+      await attachUltraBases(out, server.home);
       for (const m of out) learnEfforts(m.supportedReasoningEfforts);
       const changed = !hit || sig(hit.models) !== sig(out);
       cache.set(accountId, { models: out, at: Date.now() });

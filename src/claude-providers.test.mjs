@@ -17,6 +17,27 @@ const X = await import('./runtime/claude-providers-proxy.mjs');
 // fetch（undici 全局连接池）照代理回的 Keep-Alive: timeout=65 把空闲连接留约一分钟，进程得挂到那时才退：跑完关掉它
 test.after(() => globalThis[Symbol.for('undici.globalDispatcher.1')]?.close());
 
+test('Claude 订阅 Astra 只展示可直传的档位，保留 Codex 的目录和独立的工作流开关', async () => {
+  const { planThinking } = await import('./runtime/model-hub/chatgpt/capabilities.mjs');
+  const { claudeEffortOptions } = await import('./config/capabilities.mjs');
+  const fixed = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const source = { id: 'gpt-6.3-astra', reasoningLevels: [...fixed, 'ultra', 'persistent'], defaultReasoningLevel: 'medium' };
+  const spec = { ...source, ...planThinking(source), speeds: ['fast'] };
+  const service = { plugin: 'model-hub', sid: 'test', name: 'Plan', protocol: 'openai', baseUrl: 'https://api.example.com', models: [spec] };
+  const { provider, error } = P.providerFromModelService(service);
+  assert.equal(error, '');
+  const model = provider.models[0];
+  assert.deepEqual(model.efforts.map(t => t.id), fixed);
+  assert.deepEqual(spec.efforts.map(t => t.id), source.reasoningLevels);
+  assert.equal(model.effortDefault, 'medium');
+  assert.deepEqual(model.speeds, ['fast']);
+  assert.equal(P.customTopTier(model), 'max');
+  assert.equal(claudeEffortOptions(P.customTopTier(model), true).settings.ultracode, true);
+  for (const tier of fixed) assert.equal(T.openAIReasoning({}, model, tier).reasoning_effort, tier);
+  const other = P.providerFromModelService({ ...service, plugin: 'other' });
+  assert.deepEqual(other.provider.models[0].efforts.map(t => t.id), source.reasoningLevels);
+});
+
 const base = (over = {}) => P.normalizeProvider({
   name: 'Test', protocol: 'anthropic', baseUrl: 'https://api.example.com/anthropic',
   models: [

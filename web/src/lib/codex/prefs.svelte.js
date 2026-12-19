@@ -8,6 +8,7 @@ const KEY = 'bridge-codex-prefs';
 export const PETS = ['codex', 'dewey', 'fireball', 'hoots', 'null-signal', 'bsod', 'rocky', 'seedy', 'stacky'];
 
 const DEFAULTS = {
+  splitUltra: false,
   brief: true,
   tokenUsage: false,
   tokenSpeed: false,

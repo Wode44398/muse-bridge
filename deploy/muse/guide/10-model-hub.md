@@ -86,7 +86,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 
 ## ChatGPT 订阅
 
-在每个模型的「调用配置」中可选择默认、最大或自定义上下文窗口。重新识别模型时会同步订阅支持的推理档位、默认强度和 Fast 能力，保留手动设置。音频透传默认关闭。
+在每个模型的「调用配置」中可选择默认、最大或自定义上下文窗口。重新识别模型时会同步订阅支持的推理档位、默认强度和 Fast 能力，保留手动设置。音频透传默认关闭。将 `gpt-6.3-astra` 添加给 Claude Code 分页使用时，会自动排除仅适用于 Codex 的 `ultra` 与 `persistent` 模式，Codex 分页仍保留完整档位。
 
 有 ChatGPT 付费套餐（Plus、Pro 等）的，可以登录这个 ChatGPT 账号，把它的套餐额度给 Claude 和 dimensio（装了 Codex 时还有 Codex）调 OpenAI 的模型——用 ChatGPT 账号登录，而不是填 API Key。只有管理员能加。
 

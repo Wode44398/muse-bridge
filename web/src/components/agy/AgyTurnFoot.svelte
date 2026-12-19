@@ -261,7 +261,7 @@
     animation: agy-foot-sweep 2.2s linear infinite;
   }
   /* 同 Claude 的 .cl-shine：触屏上单独成层，流光每帧只重画这一行字，不拖整条对话的滚动层（.hint 是 flex 项，已块级化） */
-  @media (pointer: coarse) { .hint.shimmer { will-change: transform; } }
+  @media (pointer: coarse) { .hint.shimmer { will-change: transform; animation-timing-function: steps(66); } }
   @keyframes agy-foot-sweep {
     from { background-position: 100% 0; }
     to { background-position: -150% 0; }

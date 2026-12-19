@@ -485,7 +485,9 @@
     // 返回键收回分页时 closePage 先把主页在分页底下预热（homeWarm）、过一两帧才开转场：这时还不能复原，
     // 否则原生先回到原样、网页快照却从推近处缩回，胶囊的字和玻璃错开；推近由随后的 close 转场带回去
     if (on && !ui.morphing && !ui.homeWarm) untrack(() => nhMorph('reset'));
-    nhRun(on);
+    // 返回时先预热网页布局，此时原生层仍被不透明的分页挡住。等切页开始才恢复壁纸。
+    const warming = ui.homeWarm && !ui.morphing && ui.screen !== 'home' && !ui.claudeSliding && !ui.studioSliding;
+    nhRun(on && !warming);
   });
   // 天色过半：这一刻换图标明暗（网页版是壁纸页的 onthemecross）
   $effect(() => onNhCross((dark) => { clearTimeout(nhCrossT); const s = dark ? 'dark' : 'light'; if (s === wantSlot) duskApply(s); }));

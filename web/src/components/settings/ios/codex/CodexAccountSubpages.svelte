@@ -46,7 +46,7 @@
   // 删号成功后到页面退场之间，号已经不在快照里了：用删之前那一份撑住，别闪出「不在号池里」
   let leaving = $state.raw(null);
   const acc = $derived((id ? accountById(id) : null) || leaving);
-  const accounts = $derived(visibleCodexAccounts(cx.pool?.accounts));
+  const accounts = $derived(visibleCodexAccounts(cx.pool?.accounts, cx.pool?.activeId));
   const idx = $derived(acc ? accounts.findIndex((a) => a.id === acc.id) : -1);
   const rows = $derived(acc ? usageRows(acc.limits) : []);
   const busyAcct = $derived(cx.busy.startsWith('acct:' + id + ':'));

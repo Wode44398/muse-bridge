@@ -53,7 +53,10 @@ export function register(router, { authOk, identify }) {
   setCodexHubProbe(hubAvailable);                              // 模型中心界面据此给出「Codex」去向
 }
 
+import { startDesktopSync } from './desktop/sync.mjs';
+
 export function startup() {
+  startDesktopSync();
   startPool().catch((e) => console.warn('[codex] 号池启动失败：', e?.message || e));
   wireAccountLifecycle();
   registerDownloadedCli().then(() => warmIfEnabled());

@@ -37,6 +37,7 @@ const isNotLoaded = (e) => /not loaded|no such thread|thread .*not found|unknown
 // 会话的项目目录（这一轮的 cwd）：sidecar 记的项目，再过一遍这个身份的路径授权；不可用就退回身份的工作目录
 function projectOf(ctx, conv) {
   const project = conv?.projectId ? codexProjects.getProject(ctx.codexProjects, conv.projectId) : null;
+  if (conv?.projectId === 'desktop-missing') throw err(409, '原工作空间不可用，请恢复原目录后重新同步');
   if (!project) return { project: null, cwd: ctx.cwd };
   try { return { project, cwd: codexProjects.authorizeProjectPath(ctx, project.path) }; }
   catch { return { project, cwd: ctx.cwd }; }
@@ -71,6 +72,8 @@ async function ensureLoaded(ctx, t) {
  * 发消息时首字不用再等这一串。已加载 / 在跑 / 号冻结了什么都不做（冻结的号发消息时会先迁走，载了也白载）。
  */
 export async function preloadThread(ctx, { session } = {}) {
+  // 浏览导入记录不应抢占桌面端的写入锁。
+  if (ownsThread(ctx, session) && codexHist.readThreadMeta(session, ctx.codexHist)?.desktop) return { skipped: 'desktop' };
   // use：进程没起就起（同发消息的准入），载线程要它在跑
   const t = threadOf(ctx, session, { use: true });
   if (t.accountId !== HUB_ID && pool.accountFrozen(t.accountId)) return { skipped: 'frozen' };
@@ -184,7 +187,7 @@ export async function fork(ctx, { session, turnId = null } = {}) {
   });
   // 整段分叉时把会话列表里的那几轮也带过去（只带到某一轮时历史以 thread/turns 为准）
   if (!turnId && parent?.messages?.length) codexHist.copyTurns(t.sessionId, id, ctx.codexHist);
-  codexHist.updateThreadMeta(id, ctx.codexHist, { model: t.meta.model, effort: t.meta.effort, serviceTier: t.meta.serviceTier, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy });
+  codexHist.updateThreadMeta(id, ctx.codexHist, { model: t.meta.model, effort: t.meta.effort, ultra: t.meta.ultra === true, serviceTier: t.meta.serviceTier, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy });
   return { sessionId: id, parentId: t.sessionId };
 }
 

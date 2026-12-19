@@ -30,7 +30,7 @@
   const accounts = $derived(Array.isArray(codex.pool?.accounts) ? codex.pool.accounts : []);
   const acct = $derived(accounts.find((a) => a.id === codex.usageAccount) || null);
   const acctText = $derived(acct ? [accLabel(acct), planLabel(acct.plan)].filter(Boolean).join(' · ') : '');
-  const canSwitch = $derived(isAdmin() && visibleCodexAccounts(accounts).length > 1);
+  const canSwitch = $derived(isAdmin() && visibleCodexAccounts(accounts, codex.pool?.activeId).length > 1);
 
   let barEl = $state(null);
   let ghostEl = $state(null);

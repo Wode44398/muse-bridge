@@ -37,7 +37,7 @@
         {@const src = codexArtifactUrl(sid, o.path, { name: baseName(o.path) })}
         {#if fk === 'video'}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video class="t-av sq" {src} controls preload="metadata"></video>
+          <video class="t-av sq" {src} poster={codexArtifactUrl(sid, o.path, { thumb: 'grid' })} controls preload="none"></video>
         {:else if fk === 'audio'}
           <audio class="t-aud" {src} controls preload="metadata"></audio>
         {:else}

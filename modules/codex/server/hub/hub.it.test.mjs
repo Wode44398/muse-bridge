@@ -51,8 +51,8 @@ test('Codex 经 hub 进程跑模型中心的模型；成员只看共享的服务
   const shared = provideModelService('it-plugin', 'IT', { id: 'svc-a', name: '服务 A', protocol: 'openai', baseUrl: upstream.baseUrl, responsesUrl: upstream.baseUrl, agents: ['codex'], members: true, models: [{ id: 'vendor/model-1' }] });
   const priv = provideModelService('it-plugin', 'IT', { id: 'svc-b', name: '服务 B', protocol: 'openai', baseUrl: upstream.baseUrl, responsesUrl: upstream.baseUrl, agents: ['codex'], members: false,
     models: [{ id: 'gpt-6.3-astra', contextWindow: 872000, maxContextWindow: 872000, inputModalities: ['text', 'image', 'audio'],
-      speeds: ['fast'], reasoningLevels: ['low', 'medium', 'xhigh', 'ultra', 'persistent'],
-      efforts: ['low', 'medium', 'xhigh', 'ultra', 'persistent'], effortDefault: 'low' }] });
+      speeds: ['fast'], reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], effortDefault: 'low' }] });
   t.after(async () => {
     try { getAppServer(HUB_ID).killSync(); } catch {}
     await removeAppServer(HUB_ID, { graceful: false });
@@ -111,6 +111,27 @@ test('Codex 经 hub 进程跑模型中心的模型；成员只看共享的服务
   assert.ok(result.events.find((e) => e.contextUsage)?.contextUsage.windowTokens > 800000);
   assert.equal(upstream.posts().at(-1).body.reasoning.effort, 'persistent');
   assert.ok(upstream.posts().at(-1).body.input.some((m) => m.content?.some?.((p) => p.type === 'input_audio')));
+  // 同一条已加载的会话，保留基础档和计划模式，不允许第一次的选择冻结在后续轮里。
+  const sid = result.events.find(e => e.type === 'done').sessionId;
+  for (const [effort, ultra] of [['persistent', true], ['persistent', false], ['max', true], ['low', true], ['high', false]]) {
+    const res = fakeRes();
+    await codexChatEntry({}, res, { parsed: { codexModel: astra.id, codexEffort: effort, codexUltra: ultra,
+      codexMode: effort === 'max' ? 'plan' : undefined, codexProjectId: project.id },
+      message: '测试独立选择', sessionId: sid, ctx, attachments: () => [] });
+    assert.equal(res.events.find(e => e.type === 'done')?.sessionId, sid);
+    const session = res.events.find(e => e.type === 'session');
+    assert.deepEqual([session.effort, session.ultra], [effort, ultra]);
+    assert.equal(codexHist.readThreadMeta(sid, ctx.codexHist).ultra, ultra);
+    const body = upstream.posts().at(-1).body;
+    assert.equal(body.reasoning.effort, effort);
+    const notes = body.input.filter(x => x.role === 'developer').map(x => JSON.stringify(x)).filter(s => s.includes('<bridge.ultra>'));
+    const tools = body.tools || body.input.filter(x => x.type === 'additional_tools').flatMap(x => x.tools);
+    assert.match(JSON.stringify(tools), /"name":"spawn_agent"/);
+    if (effort === 'persistent') assert.ok(body.input.some(x => x.role === 'developer' && JSON.stringify(x).includes('<persistent_mode>')));
+    assert.ok(notes.length > 0);
+    assert.equal(notes.at(-1).includes('已勾选独立 Ultra'), ultra);
+    assert.ok(!body.input.some(x => x.role === 'user' && JSON.stringify(x).includes('<bridge.ultra>')));
+  }
   for (const codexEffort of ['ultra', 'xhigh', undefined]) {
     const res = fakeRes();
     const fast = codexEffort === 'ultra';

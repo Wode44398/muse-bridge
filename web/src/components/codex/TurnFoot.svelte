@@ -1,4 +1,5 @@
 <script>
+  import VideoThumb from './VideoThumb.svelte';
   // 一轮收尾之后挂在回答下面的：出错提醒（重试 / 查看原文 / 额度用完换号继续）、计划模式出的计划（「是的，执行此计划」）、
   // 改动卡（点了进右侧「审阅」）、这一轮做出来的文件。提醒一律同一种平铺浅底（.note），不加彩条彩点。
   import { untrack } from 'svelte';
@@ -75,7 +76,7 @@
   const inline = $derived(inlinePaths(turn.rows));
   const outs = $derived((turn.live ? [] : turn.attachments || []).filter((a) => a?.path && !inline.has(pathKey(a.path))).map((a) => {
     const name = String(a.name || splitPath(a.path).name);
-    const k = kindOf(name);
+    const k = kindOf(name, a.mime);
     return { ...a, name, kind: k === 'other' ? a.kind || 'other' : k };
   }));
   const imgs = $derived(outs.filter((a) => a.kind === 'image'));
@@ -167,7 +168,10 @@
     {/if}
     {#each docs as a}
       <button class="o-file sq" onclick={() => openOut(a)} title={a.path}>
-        <span class="th sq"><Icon name="file" /></span>
+        <span class="th sq">
+          {#if a.kind === 'video'}<VideoThumb {sid} file={a} size="small" />
+          {:else}<Icon name="file" />{/if}
+        </span>
         <span class="tx"><b>{a.name}</b><span>{[a.name.includes('.') ? a.name.split('.').pop().toUpperCase() : '', fmtSize(a.size)].filter(Boolean).join(' · ')}</span></span>
       </button>
     {/each}
