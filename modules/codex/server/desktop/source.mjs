@@ -1,10 +1,11 @@
 import { createRequire } from 'node:module';
-import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { createReadStream, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createZstdDecompress } from 'node:zlib';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fold } from '@bridge/core/project-paths.mjs';
 import { ID_RE } from '@bridge/core/jsonfile.mjs';
+import { PROJECTLESS } from '../projectless.mjs';
 import { localHome } from '../pool/homes.mjs';
 import { authorizeProjectPath, listProjects } from '../codex-projects.mjs';
 import { readRollout } from '../journal/rollout.mjs';
@@ -61,6 +62,23 @@ function filesById() {
   return files;
 }
 
+// 旧客户端即使有项目也会在数据库里留下空 project_id，不能按空值或目录名猜测。
+function desktopChats() {
+  let state;
+  try { state = JSON.parse(readFileSync(path.join(localHome(), '.codex-global-state.json'), 'utf8')); }
+  catch (e) {
+    if (e.code === 'ENOENT') return new Set();
+    throw new Error('无法读取桌面端数据');
+  }
+  const ids = state?.['projectless-thread-ids'];
+  const chats = new Set(Array.isArray(ids) ? ids : []);
+  for (const [id, assignment] of Object.entries(state?.['thread-project-assignments'] || {})) {
+    if (assignment?.projectKind === PROJECTLESS) chats.add(id);
+    else if (assignment?.projectId) chats.delete(id);
+  }
+  return chats;
+}
+
 export async function scan(ctx) {
   const db = open('state');
   let projects, rows;
@@ -69,6 +87,7 @@ export async function scan(ctx) {
     rows = db.prepare("SELECT id,cwd,originator,name,title,archived,is_pinned,model,created_at,updated_at,updated_at_ms FROM threads WHERE source='vscode' AND attached_thread_parent_id IS NULL ORDER BY updated_at DESC").all();
   } finally { db.close(); }
   const files = filesById();
+  const chats = desktopChats();
   // 桌面端会先建立只含 session_meta 的空线程。首轮落盘后才进入可导入清单。
   let history, recorded;
   try {
@@ -101,11 +120,23 @@ export async function scan(ctx) {
       if (!data) continue;
       if (![...data.turns.values()].some(t => t.user !== undefined)) continue;
     }
+    const thread = { id: row.id, title: (row.name || row.title || '').replace(/\s+/g,' ').slice(0,160),
+      updated: row.updated_at_ms || row.updated_at * 1000, created: row.created_at * 1000, model: row.model,
+      pinned: !!row.is_pinned, archived: !!row.archived, file };
+    if (chats.has(row.id)) {
+      const key = PROJECTLESS;
+      if (!groups.has(key)) groups.set(key, { key, projectless:true, name:'无项目', path:'', threads:[] });
+      let workspacePath = '';
+      if (row.cwd && path.isAbsolute(row.cwd)) {
+        const dir = path.normalize(process.platform === 'win32' ? row.cwd.replace(/^\\\\\?\\([A-Za-z]:)/,'$1') : row.cwd);
+        try { workspacePath = authorizeProjectPath(ctx, dir); } catch {}
+      }
+      groups.get(key).threads.push({ ...thread, workspacePath });
+      continue;
+    }
     const g = group(row.cwd);
     if (!g) continue;
-    const updated = row.updated_at_ms || row.updated_at * 1000;
-    g.threads.push({ id: row.id, title: (row.name || row.title || '').replace(/\s+/g,' ').slice(0,160),
-      updated, created: row.created_at * 1000, model: row.model, pinned: !!row.is_pinned, archived: !!row.archived, file });
+    g.threads.push(thread);
   }
   return [...groups.values()];
 }

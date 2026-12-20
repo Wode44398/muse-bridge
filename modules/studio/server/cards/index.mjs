@@ -6,7 +6,7 @@
 import { googleCard, googleBuild, googleCandidates } from './google.mjs';
 import { genericCard, P, opts, applySpecs } from './spec.mjs';
 import { CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
-import { dialectCards, dialectCardList } from './dialects.mjs';
+import { dialectCards, dialectCardList, foreignCard } from './dialects.mjs';
 import { getSchema, discoveryRev, referenceModel } from '../discovery/store.mjs';
 import { fromJsonSchema, fromOpenRouterImage, fromOpenRouterVideo } from '../discovery/schema.mjs';
 import { pickParent, inheritCard, refineGoogleCard } from '../discovery/family.mjs';
@@ -194,11 +194,18 @@ function refinedGptCard(provider, entry) {
 // ③④⑤ 跟服务有关（schema 按服务缓存），按 服务 + 模型 + 发现状态版本 缓存
 const dyn = new Map();
 let dynRev = -1;
+// 更换显式卡或服务方言不会改变巡检版本，也不一定改动模型配置。
+const cacheKey = (p, e) => JSON.stringify([p.owner, p.id, p.dialect, e.id, e.kind, e.label, e.card]);
 /** 这个服务里这个模型用哪张卡：① 显式 card → ② 内置卡 → ③ 上游 schema 卡 → ④ 同族继承卡 → ⑤ 通用卡 + extra。 */
 export function baseCardFor(provider, entry) {
+  // 管理界面仍要能列出并修改此条目，但不能拿别的适配器的素材声明发起生成。
+  if (foreignCard(provider.dialect, entry.card)) {
+    return { id: entry.card, kind: entry.kind, generic: true, inputs: { text: true }, params: [],
+      inputError: '模型卡与服务接口类型不匹配，请重新选择模型卡' };
+  }
   const b = builtinCard(provider.dialect, entry);
   if (dynRev !== discoveryRev()) { dyn.clear(); dynRev = discoveryRev(); }
-  const k = (provider.owner || '') + '|' + provider.id + '|' + provider.dialect + '|' + entry.id + '|' + entry.kind + '|' + (entry.label || '');
+  const k = cacheKey(provider, entry);
   // OpenRouter 的 GPT Image 内置卡：这个服务巡检缓存了目录 schema 就按它精修（跟服务有关，所以放这里按 服务 + 模型 + 发现状态版本 缓存）
   if (b && provider.dialect === 'openrouter' && GPT_IMAGE[entry.id] && !entry.card) {
     if (dyn.has(k)) return dyn.get(k);
@@ -234,7 +241,7 @@ export function cardFor(provider, entry) {
   const cfg = provider?.id && entry?.id ? getModelConfig(provider.owner, provider.id, entry.id) : null;
   if (!cfg) return baseCardFor(provider, entry);
   if (cfgRev !== modelConfigRev() + ':' + discoveryRev()) { cfgCache.clear(); cfgRev = modelConfigRev() + ':' + discoveryRev(); }
-  const k = (provider.owner || '') + '|' + provider.id + '|' + entry.id + '|' + entry.kind + '|' + (entry.label || '');
+  const k = cacheKey(provider, entry);
   if (cfgCache.has(k)) return cfgCache.get(k);
   let card = cfg.recipe ? recipeCard(cfg.recipe, entry) : baseCardFor(provider, entry);
   if (cfg.over) card = applyOver(card, cfg.over);

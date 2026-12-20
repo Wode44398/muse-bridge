@@ -256,3 +256,15 @@ test('协作空间变空时弹层复位；块菜单的「重命名」等历史�
   const side = read('components', 'codex', 'Sidebar.svelte');
   assert.match(side, /await openThread\(id\); \}\s*await tick\(\);[\s\S]{0,120}if \(codex\.sessionId !== id\) return;\s*renameInTop\(\);/);
 });
+
+test('无项目单列对话，按置顶和时间排序，不混入普通项目与历史线程', () => {
+  const groups = groupSessions([{ id:'a', name:'对话' }], [
+    { id:'one', projectId:'projectless', mtime:2 },
+    { id:'two', projectId:'projectless', pinned:true, mtime:1 },
+    { id:'old', projectId:'removed' },
+    { id:'normal', projectId:'a' },
+  ]);
+  assert.deepEqual(groups.map(g => g.key), ['p:a','chats','n:']);
+  assert.deepEqual(groups[1].sessions.map(s => s.id), ['two','one']);
+  assert.deepEqual(sideFolders(groups)[1], { ids:['two','one'] });
+});

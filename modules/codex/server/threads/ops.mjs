@@ -9,6 +9,7 @@ import { filterAttachmentPaths } from '@bridge/core/runtime/attachment-guard.mjs
 import { followupContent, imageAttachments, inputText, unpackQueued } from '../agents/codex/followup.mjs';
 import { randomUUID } from 'node:crypto';
 import * as codexHist from '../codex-history.mjs';
+import { chatWorkspace, PROJECTLESS } from '../projectless.mjs';
 import * as codexProjects from '../codex-projects.mjs';
 import * as pool from '../pool/index.mjs';
 import { poolSettings, listAccounts } from '../pool/accounts.mjs';
@@ -36,6 +37,10 @@ const isNotLoaded = (e) => /not loaded|no such thread|thread .*not found|unknown
 
 // 会话的项目目录（这一轮的 cwd）：sidecar 记的项目，再过一遍这个身份的路径授权；不可用就退回身份的工作目录
 function projectOf(ctx, conv) {
+  if (conv?.projectId === PROJECTLESS) {
+    const project = chatWorkspace(ctx, conv);
+    return { project, cwd: project.path };
+  }
   const project = conv?.projectId ? codexProjects.getProject(ctx.codexProjects, conv.projectId) : null;
   if (conv?.projectId === 'desktop-missing') throw err(409, '原工作空间不可用，请恢复原目录后重新同步');
   if (!project) return { project: null, cwd: ctx.cwd };
@@ -63,7 +68,7 @@ async function ensureLoaded(ctx, t) {
   const s = t.server;
   if (s.loadedThreads.has(t.sessionId) || s.turns.has(t.sessionId)) return;
   const policy = threadPolicy(ctx, t.meta);
-  const setup = await threadSetup(ctx, { threadId: t.sessionId, cwd: t.cwd, server: s, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
+  const setup = await threadSetup(ctx, { projectId: t.project?.id, threadId: t.sessionId, cwd: t.cwd, server: s, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
   await s.loadThread(t.sessionId, { cwd: t.cwd, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, model: t.meta.model || null, thread: setup });
 }
 
@@ -163,7 +168,7 @@ export async function fork(ctx, { session, turnId = null } = {}) {
   const t = threadOf(ctx, session);
   // 分叉出来的线程直接加载在进程里：参数与发消息同一份（动态工具随源线程继承，不重给），否则之后带参数的 resume 被忽略
   const policy = threadPolicy(ctx, t.meta);
-  const setup = await threadSetup(ctx, { cwd: t.cwd, server: t.server, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
+  const setup = await threadSetup(ctx, { projectId: t.project?.id, cwd: t.cwd, server: t.server, tooling: t.meta.tooling || null, resume: true, viaHub: t.accountId === HUB_ID });
   const { dynamicTools: _frozen, ...forkParams } = setup.params;
   let r;
   try {
@@ -181,7 +186,7 @@ export async function fork(ctx, { session, turnId = null } = {}) {
   claimThread(ctx, id, t.accountId);
   const parent = codexHist.loadConversation(t.sessionId, ctx.codexHist);
   codexHist.ensureConversation(id, ctx.codexHist, {
-    projectId: parent?.projectId, projectName: parent?.projectName,
+    projectId: parent?.projectId, projectName: parent?.projectName, workspacePath: parent?.workspacePath,
     titleHint: '分叉：' + (codexHist.listConversations(ctx.codexHist).find((c) => c.id === t.sessionId)?.title || ''),
     accountId: t.accountId, tooling: t.meta.tooling, parentId: t.sessionId, forkedFromTurnId: turnId || null,
   });

@@ -68,14 +68,14 @@
   const arranged = $derived(arrangeSide(base, plans, arrangeRows, { searching: !!q }));
   const groups = $derived(arranged.map((g) => {
     if (q) {
-      const items = g.items.filter((it) => matches(it.row, g.name, q));
+      const items = g.items.filter((it) => matches(it.row, g.projectless ? t('无项目') : g.name, q));
       return { ...g, items, count: items.length, rest: 0 };
     }
     return { ...g, count: g.sessions.length, ...sidePage(g.items, shown[g.key], selected, selectedGroup) };
   }));
   const dark = $derived(ui.theme !== 'light');
   const anyHit = $derived(!q || groups.some((g) => g.count > 0));
-  const historyStart = $derived(groups.findIndex((g) => !g.known && (!q || g.count)));
+  const historyStart = $derived(groups.findIndex((g) => !g.known && !g.projectless && (!q || g.count)));
 
   function saveFolded() {
     try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch {}
@@ -520,6 +520,12 @@
         <div class="proj" class:miss={!!q && g.count === 0} class:lifted={drags && liftedProj === g.id}
           class:ins={drags && insShown === gi} class:ins-end={drags && gi === knownCount - 1 && insShown === knownCount}
           data-open={open ? 'true' : 'false'} data-proj={g.known && g.id ? g.id : undefined}>
+          {#if g.projectless}
+            <button class="sec-head chat-heading" aria-expanded={open} onclick={() => toggle(g.key)}>
+              <span class="lbl">{t('对话')}</span>
+              <Icon name="chev" size={14} />
+            </button>
+          {:else}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="proj-row" class:space={!!g.space} class:menu-open={menuKey === g.key} class:editing role="button" tabindex="0" aria-expanded={open} aria-haspopup="menu"
             title={g.known ? g.path || undefined : t('历史线程') + ' · ' + name}
@@ -552,6 +558,7 @@
               <span class="past-count" aria-label={t('{n} 条线程', { n: g.count })}>{g.count}</span>
             {/if}
           </div>
+          {/if}
           <div class="threads" inert={!open}><div>
             {#each g.items as it (it.key)}
               {#if it.kind === 'group'}
@@ -577,13 +584,17 @@
       {#if q && !anyHit}
         <div class="sd-empty">{t('未找到相关线程')}</div>
       {:else if codex.booted && !codex.listError && !groups.length}
-        <div class="sd-empty">{t('暂无项目。添加项目后即可开始使用 Codex。')}</div>
+        <div class="sd-empty">{t('暂无对话')}</div>
       {/if}
     </div>
   </div>
 </aside>
 
 <style>
+  .chat-heading { width: 100%; text-align: left; cursor: pointer; padding-right: 9px; }
+  .chat-heading:hover { color: var(--fg); }
+  .chat-heading :global(svg) { transition: transform var(--d-2); }
+  .chat-heading[aria-expanded="false"] :global(svg) { transform: rotate(-90deg); }
   .sd-err { display: flex; align-items: center; gap: 8px; margin: 6px 2px 4px; padding: 8px 6px 8px 10px; border-radius: 10px; background: var(--fill2); color: var(--fg2); font-size: 12.5px; line-height: 1.4; }
   .sd-err :global(svg) { width: 15px; height: 15px; color: var(--warn); flex: none; }
   .sd-err span { flex: 1; min-width: 0; }

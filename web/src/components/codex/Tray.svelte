@@ -17,12 +17,13 @@
   import CollabChip from '../collab/inpage/CollabChip.svelte';
 
   // space：这条线程所在项目的协作空间（不是协作空间为 null，芯片不出现）；collabChip（可绑定）：协作芯片的元素，交给卡当锚点
-  let { onAddProject = null, ring = $bindable(null), projChip = $bindable(null), space = null, collabChip = $bindable(null) } = $props();
+  let { ring = $bindable(null), space = null, collabChip = $bindable(null) } = $props();
 
   const thread = $derived(current());
   const inThread = $derived(!!codex.sessionId);
   const proj = $derived(projectOf(inThread ? thread.projectId : codex.projectId));
-  const projName = $derived(proj?.name || (inThread ? t('项目') : t('选择项目')));
+  const projectless = $derived(inThread ? thread.projectId === 'projectless' : !codex.projectId);
+  const projName = $derived(projectless ? t('无项目') : proj?.name || t('项目'));
   const branch = $derived(proj?.branch || '');
   const host = $derived(codex.host || proj?.host || '');
   const perm = $derived(permOf());
@@ -35,7 +36,6 @@
   function onProj(e) {
     e.stopPropagation();
     if (inThread) { openCodexDock('files'); return; }
-    if (!codex.projects.length && onAddProject) { onAddProject(); return; }
     togglePop('proj', e.currentTarget);
   }
   function onPerm(e) { e.stopPropagation(); togglePop('perm', e.currentTarget); }
@@ -65,14 +65,13 @@
 <div class="tray" bind:this={wrap}>
   <div class="tr-l">
     <button
-      bind:this={projChip}
       type="button"
       class="tchip"
       id="tcProj"
-      title={inThread ? t('在工作区打开项目文件') : t('切换项目')}
+      title={inThread ? (projectless ? t('打开对话文件') : t('在工作区打开项目文件')) : t('切换项目')}
       aria-expanded={cxPop.id === 'proj' ? 'true' : undefined}
       onclick={onProj}
-    ><Icon name="folder" /><span class="t roll" use:rolled={projName}></span></button>
+    ><Icon name={projectless ? "msg" : "folder"} /><span class="t roll" use:rolled={projName}></span></button>
     <span class="tchip ro" id="tcEnv" title={host ? t('在 {host} 上本地运行', { host }) : t('在此电脑上本地运行')}>
       <Icon name="laptop" /><span class="t">{t('本地')}{#if host}<span class="dim">{' · ' + host}</span>{/if}</span>
     </span>

@@ -93,7 +93,7 @@ function moveNewThread(th, sid) {
   // 侧栏先放一行（标题先用你的第一句），列表随后从服务端补齐
   if (!codex.sessions.some((s) => s.id === sid)) {
     const first = th.turns[0]?.user?.text || '';
-    codex.sessions = [{ id: sid, title: first.slice(0, 60), mtime: Date.now(), projectId: th.projectId, projectName: '' }, ...codex.sessions];
+    codex.sessions = [{ id: sid, title: first.slice(0, 60), mtime: Date.now(), projectId: th.projectId, workspacePath: th.workspacePath, projectName: '' }, ...codex.sessions];
   }
   if (!th.title) th.title = (th.turns[0]?.user?.text || '').slice(0, 60);
 }
@@ -145,6 +145,7 @@ function onEvent(th, r, ev) {
   }
   if (out.session) {
     const s = out.session;
+    if (s.workspacePath) { th.workspacePath = s.workspacePath; th.projectId = 'projectless'; }
     moveNewThread(th, s.sessionId);
     if (s.accountId) th.accountId = s.accountId;
     // 认领的轮可能不带型号。重连还会重放同一轮，不能把之后收到的设置退回去。
@@ -219,15 +220,14 @@ function handlersFor(th, r) {
 
 /**
  * 在正在看的线程上开一轮：你的话先上屏、占住这条线程，请求参数按此刻的选择定好（模型、强度、权限档在开跑那一刻就定，
- * 之后再改选择器不影响这一轮）。返回 { th, r, params(attachments) }；开不了（已经在跑、新线程没选项目）返回 null。
+ * 之后再改选择器不影响这一轮）。返回 { th, r, params(attachments) }；开不了（已经在跑）返回 null。
  */
 function openTurn(msg, attachments) {
   const isNew = !codex.sessionId;
   const th = threadOf(codex.sessionId);
   if (runs.has(th)) return null;
-  if (isNew && !codex.projectId) { th.error = t('请先选择项目'); return null; }
   th.error = '';
-  if (isNew) { th.projectId = codex.projectId; codex._pendingNew = th; prewarmUsed(); }
+  if (isNew) { th.projectId = codex.projectId || 'projectless'; codex._pendingNew = th; prewarmUsed(); }
   const turn = newTurn({ text: msg, attachments, live: true });
   th.turns.push(turn);
   const live = th.turns[th.turns.length - 1];     // 推进数组后拿回代理过的那份，之后改它界面才跟着动
@@ -249,7 +249,7 @@ function openTurn(msg, attachments) {
     codexUltra: inherit ? undefined : power.checked,
     // 生效的速度档（'standard' / 'fast' / 'ultrafast'）：服务端按号池（fast → priority）/ 模型中心（型号名后缀）各自落地
     codexServiceTier: inherit ? undefined : speedOf(),
-    codexProjectId: isNew ? codex.projectId : undefined,
+    codexProjectId: isNew ? th.projectId : undefined,
     codexApproval: perm.approval,
     codexSandbox: perm.sandbox,
     ...(isNew && th.memoryDraft ? { codexMemory: { ...th.memoryDraft } } : {}),
@@ -271,7 +271,7 @@ function openTurn(msg, attachments) {
 }
 
 /**
- * 发一句话。新线程要有项目。返回 false = 没发出去（原因写在 th.error / 线程里）。
+ * 发一句话。返回 false = 没发出去（原因写在 th.error / 线程里）。
  * attachments：[{ path, name, kind, mime, size }]（已上传好的）
  */
 export function send(text, { attachments = [] } = {}) {

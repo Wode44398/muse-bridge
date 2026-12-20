@@ -10,14 +10,21 @@ export function registerDialectCards(dialect, cards) {
   for (const [id, card] of Object.entries(cards || {})) {
     const c = { ...card, id: card.id || `${dialect}:${id}` };
     m[id] = c;
-    BY_CARD_ID.set(c.id, c);
+    // 自定义卡号不一定以方言名开头，不同方言也可以登记同名卡。
+    if (!BY_CARD_ID.has(c.id)) BY_CARD_ID.set(c.id, new Map());
+    BY_CARD_ID.get(c.id).set(dialect, c);
   }
   TABLE.set(dialect, m);
 }
 
 export function dialectCards(dialect, modelId, cardId) {
-  if (cardId && BY_CARD_ID.has(cardId)) return BY_CARD_ID.get(cardId);
+  if (cardId && BY_CARD_ID.has(cardId)) return BY_CARD_ID.get(cardId).get(dialect) || null;
   return (TABLE.get(dialect) || {})[modelId] || null;
+}
+
+export function foreignCard(dialect, cardId) {
+  const cards = cardId && BY_CARD_ID.get(cardId);
+  return !!cards && !cards.has(dialect);
 }
 
 /** 方言的内置模型清单（设置页「添加常见模型」、拉不到列表时的兜底）。 */

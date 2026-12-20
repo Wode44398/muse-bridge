@@ -15,6 +15,7 @@
 //   images?: { <角色>: { field, list } }, video?: { field, list }, audio?: { field, list } }——和 replicate 卡的 wire 同形。
 
 import { P } from '../cards/spec.mjs';
+import { setMediaField } from '../cards/inputs.mjs';
 import { encodeSizeParams } from '../cards/size.mjs';
 import { labelFor, valueLabel, formatFor, unitFor, normKey, keyValueLabels } from './labels.mjs';
 
@@ -681,9 +682,7 @@ export function wireBody(wire, params, req, uri) {
   for (const x of inputs) {
     const slot = x.role === 'video' ? wire?.video : x.role === 'audio' ? wire?.audio : wire?.images?.[x.role];
     if (!slot) continue;
-    const u = uri(x);
-    if (slot.list) { if (!Array.isArray(body[slot.field])) body[slot.field] = []; body[slot.field].push(u); }
-    else body[slot.field] = u;
+    setMediaField(body, slot, uri(x));
   }
   return body;
 }
@@ -737,9 +736,7 @@ export function wireExtraBody(extra, params, req, uri) {
   for (const x of Array.isArray(req?.inputs) ? req.inputs : []) {
     const slot = x.role === 'video' ? extra.video : x.role === 'audio' ? extra.audio : extra.images?.[x.role];
     if (!slot) continue;
-    const u = uri(x);
-    if (slot.list) { if (!Array.isArray(body[slot.field])) body[slot.field] = []; body[slot.field].push(u); }
-    else body[slot.field] = u;
+    setMediaField(body, slot, uri(x));
   }
   return body;
 }

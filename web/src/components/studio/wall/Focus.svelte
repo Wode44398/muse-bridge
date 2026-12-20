@@ -4,10 +4,10 @@
   // 操作（重画 / 下载 / 接着做 / 更多）。视频就地播（简单控件，全屏走查看器）。返回 / Esc / 点空白关闭并飞回墙上原处。
   // 系统返回键由外壳接（浮层 → 焦点 → 挑选态 → 抽屉 → 主页）；Esc 在这里接（上面有浮层时让外壳先关浮层）。
   import { tick, untrack, onDestroy } from 'svelte';
-  import { t, tc } from '../../../lib/i18n.js';
+  import { t, tc, tr } from '../../../lib/i18n.js';
   import { layout } from '../../../lib/layout.svelte.js';
   import { openPreview, previewIsOpen, vertexAssetItem as vxItem } from '../../../lib/preview.svelte.js';
-  import { studio, mediaSrc, closeFocus, rerun, continueActions, modelLabelOf } from '../../../modules/studio/media.svelte.js';
+  import { studio, mediaSrc, closeFocus, rerun, continueActions, modelLabelOf, isActive, jobTiming, jobStateText } from '../../../modules/studio/media.svelte.js';
   import { layerCount } from '../../../modules/studio/layers.js';
   import { showToast } from '../../../lib/toast.svelte.js';
   import { edgeFade } from '../../../modules/studio/edge.js';
@@ -44,7 +44,7 @@
   const box = $derived.by(() => {
     const maxW = Math.max(120, Math.min(colW || 0, 920));
     const H = stageH || 600;
-    const maxH = Math.max(160, Math.min(H * (compact ? 0.52 : 0.62), H - dockH - (compact ? 150 : 170)));
+    const maxH = Math.max(160, Math.min(H * (compact ? 0.52 : 0.62), H - dockH - (compact ? 212 : 234)));
     let w = maxW, h = w * ratio;
     if (h > maxH) { h = maxH; w = h / ratio; }
     return { w: Math.round(w), h: Math.round(h) };
@@ -62,7 +62,10 @@
     const a = f?.asset;
     untrack(() => {
       if (f && !open) begin(f);
-      else if (f && open && a && a.id !== shown?.id) shown = a;
+      else if (f && open && a && a.id !== shown?.id) {
+        open = f; shown = a; tileSrc = '';
+        tick().then(() => { if (open === f && !closing) vid?.play().catch(() => {}); });
+      }
       else if (!f && open && !closing) end();
     });
   });
@@ -175,6 +178,7 @@
     tookOf(job),
     stamp(shown.createdAt),
   ].filter(Boolean) : []);
+  const pending = $derived(studio.focus?.pendingId && studio.focus.asset.id === shown?.id ? studio.jobs.find((j) => j.id === studio.focus.pendingId) : null);
   const conts = $derived(shown ? continueActions(shown) : []);
   function download() {
     const el = document.createElement('a');
@@ -222,6 +226,11 @@
           {#if shown.prompt}<div class="sf-prompt sel-text" class:open={promptOpen} role="button" tabindex="0" aria-expanded={promptOpen}
             onclick={() => (promptOpen = !promptOpen)} onkeydown={(e) => { if (e.key === 'Enter') promptOpen = !promptOpen; }}>{shown.prompt}</div>{/if}
           <div class="sf-meta mono">{#each bits as b, i (i)}<span>{b}</span>{/each}</div>
+          {#if pending}
+            <div class="sf-meta" role="status"><span>{jobStateText(pending)}</span>
+              {#if isActive(pending)}<span>{jobTiming(pending)}</span>{:else if pending.error}<span>{tr(pending.error)}</span>{/if}
+            </div>
+          {/if}
           <div class="sf-acts">
             <button class="sf-b" type="button" onclick={redo}>{@html icon('reuse')}<span>{t('重新生成')}</span></button>
             <button class="sf-b" type="button" onclick={download}>{@html icon('download')}<span>{t('下载')}</span></button>

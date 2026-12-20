@@ -25,7 +25,7 @@
   import { dropZone } from '../../lib/dragdrop.svelte.js';
   import { pasteFiles } from '../../lib/dropPaste.js';
   import { dtHasWsFiles, wsDescriptorFrom } from '../../lib/fileDrag.js';
-  import { studio, currentModel, valuesOf, setParam, submit, removeInput, swapFrames, clearParent, roleName, roleTag, saveSide, closeFocus, startPick, mediaSrc } from '../../modules/studio/media.svelte.js';
+  import { studio, currentModel, videoContext, valuesOf, setParam, submit, removeInput, swapFrames, clearParent, roleName, roleTag, saveSide, closeFocus, startPick, mediaSrc } from '../../modules/studio/media.svelte.js';
   import { imageRoles, inputRoles, promptLangs, textFitsLangs, optionsOf, resolveValues } from '../../modules/studio/params.js';
   import { sizeIssues, sizeGrid, gridMatch } from '../../modules/studio/size.js';
   import { chipValue, controlOf, formatOf, selfExplaining, paramGroups, isChanged } from '../../modules/studio/render.js';
@@ -91,13 +91,14 @@
   const langHint = $derived(!langBad ? '' : langs.length === 1 && langs[0] === 'en' ? t('此模型仅支持英文提示词') : t('此模型仅支持以下语言的提示词：{langs}', { langs: langs.join(' / ') }));
   // 必填素材（卡上 inputs.images.required：只做图生视频的模型要先给首帧）：没给就不让发，底下写一句
   const needRole = $derived((model?.inputs?.images?.required || []).find((r) => !draft.inputs.some((x) => x.role === r)) || '');
-  const hint = $derived(err || (bad.length ? t('当前模型不支持{role}', { role: roleName(bad[0].role) }) : '') || langHint || (needRole ? t('使用此模型需先添加{role}', { role: roleName(needRole) }) : '') || (pending ? t('正在上传素材…') : '') || studio.notice);
-  const warn = $derived(!!err || !!bad.length || langBad);
+  const video = $derived(page === 'video' ? videoContext(model) : null);
+  const hint = $derived(video?.error || err || (bad.length ? t('当前模型不支持{role}', { role: roleName(bad[0].role) }) : '') || langHint || (needRole ? t('使用此模型需先添加{role}', { role: roleName(needRole) }) : '') || (pending ? t('正在上传素材…') : '') || studio.notice);
+  const warn = $derived(!!video?.error || !!err || !!bad.length || langBad);
   // 发送键：空着（要正文却没写）时不在；写了但发不了是淡的；发送中原地转
   const wants = $derived(hasText || !needText(draft));
-  const blocked = $derived(langBad || pending || !!bad.length || !!needRole || !model);
+  const blocked = $derived(!!video?.error || langBad || pending || !!bad.length || !!needRole || !model);
   const sendState = $derived(sending ? 'busy' : benchOn && bench.halt ? 'halt' : !wants ? 'hidden' : blocked ? 'blocked' : 'ready');
-  $effect(() => { model?.key; untrack(() => { err = ''; }); });
+  $effect(() => { model?.key; video?.focus?.asset?.id; untrack(() => { err = ''; }); });
   // 一次性提示（已换到 X）：看过 6 秒自己收
   $effect(() => { if (studio.notice && active) { const n = studio.notice; const tm = setTimeout(() => { if (studio.notice === n) studio.notice = ''; }, 6000); return () => clearTimeout(tm); } });
 
@@ -264,9 +265,9 @@
   });
 
   // —— 打开图像焦点时：素材行最前面多一块「接着改」（那一版的缩略图），× = 关焦点另起一张 ——
-  const focusImg = $derived(page === 'image' && studio.focus?.page === 'image' && !benchOn ? studio.focus.asset : null);
+  const focusAsset = $derived(page === 'image' && studio.focus?.page === 'image' && !benchOn ? studio.focus.asset : video?.implicit);
   const maskChip = $derived(benchOn ? bench.mask : null);
-  const showAtts = $derived(!!(draft.inputs.length || draft.parent || focusImg));
+  const showAtts = $derived(!!(draft.inputs.length || draft.parent || focusAsset));
 
   // —— ＋：先选角色（只有一种就跳过）再选来源（作品 / 工作空间 / 本机）——
   function openPlus(e) { plusAnchor = e?.currentTarget || null; addOpen = true; }
@@ -404,14 +405,14 @@
           {#if showAtts}
             <!-- 素材条：一行横滑（素材多了不把输入栏撑高）；角色写在素材块下面，不压在图上 -->
             <div class="cp-atts" data-hscroll>
-              {#if focusImg}
-                {#key focusImg.id}
-                  <div class="cp-item" title={t('继续编辑：{p}', { p: focusImg.prompt || '' })} in:pop={{ from: 0.8 }}>
+              {#if focusAsset}
+                {#key focusAsset.id}
+                  <div class="cp-item" title={t('继续编辑：{p}', { p: focusAsset.prompt || '' })} in:pop={{ from: 0.8 }}>
                     <div class="cp-att focus">
-                      <Img src={mediaSrc(focusImg, 'thumb')} alt="" />
-                      <button class="cp-x" aria-label={t('停止编辑，新建图片')} onclick={() => closeFocus()}>{@html icon('close')}</button>
+                      <Img src={mediaSrc(focusAsset, 'thumb')} alt="" />
+                      <button class="cp-x" aria-label={video ? t('移除源视频，新建视频') : t('停止编辑，新建图片')} onclick={() => closeFocus()}>{@html icon('close')}</button>
                     </div>
-                    <span class="cp-cap">{t('继续编辑')}</span>
+                    <span class="cp-cap">{video && !model?.inputs?.video?.edit ? t('参考视频') : t('继续编辑')}</span>
                   </div>
                 {/key}
               {/if}

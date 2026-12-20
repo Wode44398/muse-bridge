@@ -11,6 +11,7 @@ import { createHome } from '../pool/homes.mjs';
 import { _setHostFactoryForTest, _resetHostsForTest, hostOf } from '../pool/hosts.mjs';
 import { getAppServer, removeAppServer } from '../runtime/instances.mjs';
 import { startMockResponses, writeMockConfig, MOCK_ENV, mockText } from '../testing/mock-responses.mjs';
+import { codexChatEntry } from '../agents/codex/chat-entry.mjs';
 import { runCodexChat } from '../agents/codex.mjs';
 import { getGens } from '@bridge/core/runtime/gen.mjs';
 import * as codexHist from '../codex-history.mjs';
@@ -37,6 +38,10 @@ async function setup(t, script) {
   _setHostFactoryForTest((account) => getAppServer(account.id, { home: account.home, inherit: 'pool', env: MOCK_ENV, label: account.label }));
   const mock = await startMockResponses({ script });
   const home = createHome(ACC);
+  // 主机记忆策略会额外启动 local，使用独立临时目录并在删除夹具前释放它。
+  const local = createHome('cx-ops-local');
+  getAppServer('local', { home:local, inherit:'pool', env:MOCK_ENV });
+  writeMockConfig(local, { baseUrl: mock.baseUrl });
   writeMockConfig(home, { baseUrl: mock.baseUrl });
   writeFileSync(path.join(home, 'auth.json'), '{}');
   accounts.upsertAccount({ id: ACC, label: ACC, kind: 'chatgpt', home });
@@ -46,6 +51,7 @@ async function setup(t, script) {
   t.after(async () => {
     try { getAppServer(ACC).killSync(); } catch {}
     await removeAppServer(ACC, { graceful: false });
+    await removeAppServer('local', { graceful: false });
     _setHostFactoryForTest(null);
     _resetHostsForTest();
     await mock.close();
@@ -232,4 +238,25 @@ test('发送时机：撤回、择机插入和立即中断', { skip, timeout: 90_
   assert.ok(index('中断后这句优先') < index('先排队但后发送'));
   assert.equal((await list()).length, 0);
   for (let i = 0; i < 100 && hostOf(ACC).activeTurnId(session); i++) await sleep(50);
+});
+
+test('无项目首发、冷启动续聊和分叉保持工作目录', { skip, timeout: 90000 }, async t => {
+  const { ctx, dir } = await setup(t, () => ({ items: [mockText('收到')] }));
+  t.mock.method(os, 'homedir', () => dir);
+  const send = async (sessionId) => {
+    const res = fakeRes();
+    await codexChatEntry({},res,{ ctx, sessionId, parsed:{ codexAccount:ACC, codexModel:'mock-model' },
+      message:'核对目录', attachments:() => [] });
+    assert.ok(res.events.some(e => e.type === 'done'), JSON.stringify(res.events.filter(e => e.type === 'error')));
+    return res.events.find(e => e.type === 'session');
+  };
+  const first = await send();
+  assert.ok(first.workspacePath.startsWith(path.join(dir,'Documents','Codex') + path.sep));
+  hostOf(ACC).killSync();
+  const second = await send(first.sessionId);
+  assert.equal(second.sessionId,first.sessionId);
+  assert.equal(second.workspacePath,first.workspacePath);
+  const child = await ops.fork(ctx,{ session:first.sessionId });
+  assert.equal(ops.threadOf(ctx,child.sessionId).cwd,first.workspacePath);
+  assert.equal((await send(child.sessionId)).workspacePath,first.workspacePath);
 });

@@ -84,6 +84,7 @@ export function listConversations(dir = HIST, { inbox = false } = {}) {
         ...(j.pinned ? { pinned: true } : {}),
         projectId: j.projectId || null,
         projectName: j.projectName || '',
+        ...(j.workspacePath ? { workspacePath: j.workspacePath } : {}),
         accountId: j.accountId || null,
         parentId: j.parentId || null,
         archived: j.archived === true,
@@ -121,6 +122,7 @@ export function loadConversation(id, dir = HIST, { home, journal = false } = {})
       title: j.title || '',
       projectId: j.projectId || null,
       projectName: j.projectName || '',
+      ...(j.workspacePath ? { workspacePath: j.workspacePath } : {}),
       accountId: j.accountId || null,
       parentId: j.parentId || null,
       last: { model: j.model || null, effort: j.effort || null, ultra: j.ultra === true, serviceTier: j.serviceTier || null, sandbox: j.sandbox || null, approvalPolicy: j.approvalPolicy || null },
@@ -151,6 +153,7 @@ export function ensureConversation(id, dir = HIST, meta = {}) {
     updated: now,
     turns: [],
     ...(meta.projectId ? { projectId: meta.projectId, projectName: meta.projectName || '' } : {}),
+    ...(meta.workspacePath ? { workspacePath: meta.workspacePath } : {}),
     ...pickThreadMeta(meta),
   });
   return true;
@@ -204,6 +207,7 @@ export function appendTurn(id, userText, agentText, dir = HIST, meta = {}) {
   if (!j.turns) j.turns = [];
   if (meta.contextUsage) j.contextUsage = meta.contextUsage;
   if (!j.projectId && meta.projectId) j.projectId = meta.projectId;
+  if (!j.workspacePath && meta.workspacePath) j.workspacePath = meta.workspacePath;
   if (!j.projectName && meta.projectName) j.projectName = meta.projectName;
   if (!j.title && (userText || meta.titleHint)) j.title = String(userText || meta.titleHint).replace(/\s+/g, ' ').slice(0, 60);
   j.turns.push({ role: 'user', text: userText, attachments: Array.isArray(meta.userAttachments) ? meta.userAttachments : [] });

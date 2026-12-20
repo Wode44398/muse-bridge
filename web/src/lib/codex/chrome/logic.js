@@ -13,7 +13,9 @@ export function groupSessions(projects = [], sessions = []) {
     out.push(g);
   }
   const loose = new Map();
+  const chats = [];
   for (const s of sessions) {
+    if (s.projectId === 'projectless') { chats.push(s); continue; }
     if (s.projectId && byId.has(s.projectId)) { byId.get(s.projectId).sessions.push(s); continue; }
     const name = s.projectName || '';
     const k = 'n:' + name;
@@ -24,6 +26,7 @@ export function groupSessions(projects = [], sessions = []) {
   for (const g of out) g.sessions.sort(byTime);
   const rest = [...loose.values()].sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name));
   for (const g of rest) g.sessions.sort(byTime);
+  if (chats.length) out.push({ key: 'chats', id: '', name: '', path: '', known: false, projectless: true, sessions: chats.sort(byTime) });
   return [...out, ...rest];
 }
 

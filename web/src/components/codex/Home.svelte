@@ -1,7 +1,7 @@
 <script>
   // 首页（新线程）：只有标志和一句话，输入栏一直在底部（方案第十五节第 7 条）。
   // 那句话照官方措辞「你想让我们在 <项目> 中构建什么？」，项目名是虚线下划线的按钮，点开换项目（页面级弹层 proj）；
-  // 换项目时名字只滚变了的字、标志点一下头。还没有项目时这句话换成「先添加一个项目」，点它就是添加项目。
+  // 换项目时名字只滚变了的字、标志点一下头。无项目时直接显示问候语。
   // 从线程回到首页时标志从 0.9 轻轻弹回、那句话晚 70ms 上浮（首次进页不演，页面自己有进场）。
   import { onMount, untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
@@ -11,7 +11,6 @@
   import { heroRef } from '../../lib/codex/chrome/hero.js';
   import CodexLogo from './CodexLogo.svelte';
 
-  let { onAddProject = null } = $props();
 
   let heroEl = $state(null);
   let logoEl = $state(null);
@@ -34,7 +33,7 @@
     const id = codex.projectId;
     if (id === lastProject) return;
     lastProject = id;
-    if (id) untrack(() => logo?.nod());
+    untrack(() => logo?.nod());
   });
 
   onMount(() => {
@@ -63,8 +62,8 @@
     <CodexLogo bind:this={logo} bind:el={logoEl} />
     {#if !codex.booted && !hasProjects}
       <div class="wait h1" bind:this={h1El} aria-hidden="true">&nbsp;</div>
-    {:else if !hasProjects}
-      <h1 bind:this={h1El}><button class="proj-pick" onclick={() => onAddProject?.()}>{t('添加项目')}</button></h1>
+    {:else if !project}
+      <h1 bind:this={h1El}>{t('今天想做什么？')}</h1>
     {:else}
       <h1 bind:this={h1El}>{parts[0]}<button class="proj-pick" aria-haspopup="menu" aria-expanded={cxPop.id === 'proj'} aria-label={t('更改项目：{name}', { name: project?.name || '' })} onclick={pick}><span class="roll" use:rolled={project?.name || t('选择一个项目')}></span></button>{parts[1] ?? ''}</h1>
     {/if}

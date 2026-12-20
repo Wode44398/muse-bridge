@@ -13,7 +13,7 @@ import { studioApi, onFixtureEvent } from './api.js';
 import { PAGES, catKind, pageOf, splitKey, uploadRel } from './kinds.js';
 import { resolveValues, payloadParams, roleState, paramIssues } from './params.js';
 import { paramLabel, sizeIssueText } from './words.js';
-import { PAGE_ASSET_KIND, newWall, mergeAssets, appendAssets, resetWallItems, pickWallJobs, matchModel, parseSide } from './walls.js';
+import { PAGE_ASSET_KIND, newWall, mergeAssets, appendAssets, resetWallItems, pickWallJobs, matchModel, parseSide, videoContinuation } from './walls.js';
 
 const newDraft = () => ({ model: '', params: {}, inputs: [], parent: null, negative: '' });
 // 侧列：pinned 改成「展开成墙」后换了键（旧键 studio-side 只用来搬宽度 / 分段 / 参数坞，见 walls.js parseSide）
@@ -204,6 +204,7 @@ export function setModel(page, key) {
  *  这次没给参考图（同服务端 applyEditDefaults：续改拿链上最后一张当改图对象） */
 export function editingNow(page) {
   const d = studio.drafts[page];
+  if (page === 'video') return !!currentModel(page)?.inputs?.video?.edit && (studio.focus?.page === page || d.inputs.some((x) => x.role === 'video'));
   if (d.inputs.some((x) => x.role === 'edit' || x.role === 'song')) return true;
   if (page !== 'image' || d.inputs.some((x) => x.role === 'ref')) return false;
   const v = studio.views.image;
@@ -317,7 +318,10 @@ export function upsertJob(raw) {
   if (prev) {
     // 状态只往前走：总线的「完成」可能比创建接口的回包先到，回包里的 queued 不许把它拉回去。
     // 例外是可以继续查询的失败任务：继续查询（本页、别的设备或 agent 发起）把它拉回运行中，旧的报错一起清掉
-    if (!isActive(prev) && isActive(raw) && !(prev.state === 'error' && prev.resumable)) { const { state, progress, ...rest } = raw; Object.assign(prev, rest); }
+    if (!isActive(prev) && isActive(raw) && !(prev.state === 'error' && prev.resumable)) {
+      // 创建回包也带空 result，不能覆盖抢先到达的成片。
+      if (raw.__mine) prev.__mine = true;
+    }
     else if (!isActive(prev) && isActive(raw)) { Object.assign(prev, { error: null, resumable: false }, raw); revived = true; }
     else Object.assign(prev, raw);
     job = prev;
@@ -364,6 +368,13 @@ function attachToView(job) {
     }
     return;
   }
+  if (page === 'video' && studio.focus?.page === page && studio.focus.pendingId === job.id && job.state === 'done') {
+    const asset = job.result?.find((a) => a.kind === 'video' && !goneAssets.has(a.id));
+    if (asset) {
+      studio.focus = { page, asset };
+      studio.views.video.focus = { asset };
+    }
+  }
   const v = studio.views[page];
   if (v && v.focus?.jobId === job.id && job.state === 'done' && job.result?.[0] && !goneAssets.has(job.result[0].id)) v.focus = { asset: job.result[0], jobId: job.id };
 }
@@ -384,6 +395,20 @@ function adoptActive() {
   if (studio.focus?.page !== 'image' || !v.thread) return;
   const mine = studio.jobs.filter((x) => isActive(x) && x.kind === 'image' && x.thread === v.thread && !v.turns.some((tn) => tn.jobId === x.id));
   for (const j of mine.reverse()) v.turns.push({ jobId: j.id, prompt: j.prompt || '', state: j.state, assets: [], error: '', srcUrl: '' });
+}
+
+// 详情页里可见的源片与实际提交共用同一判断，不能让不收视频的模型悄悄退回纯文字。
+export function videoContext(model) {
+  const inputs = studio.drafts.video.inputs;
+  const link = videoContinuation(studio.focus, inputs);
+  const cap = model?.inputs?.video;
+  const extra = link?.implicit ? 1 : 0;
+  const count = inputs.filter((x) => x.role === 'video').length + extra;
+  let error = '';
+  if (link && !cap) error = t('当前模型不支持视频输入，请切换模型或移除源视频');
+  else if (cap?.edit && count && inputs.length + extra > 1) error = t('编辑视频时仅支持一段源视频，请移除其他素材');
+  else if (cap && count > (cap.max ?? 1)) error = t('视频数量超出模型上限，请移除多余视频');
+  return { ...link, error };
 }
 
 /** 生成：组请求体（§3.3）→ POST → 镜像任务；返回 { ok, error } */
@@ -412,6 +437,13 @@ export async function submit(page, text) {
   for (const k of ['negative', 'negativePrompt']) if (k in body.params) { body.negative = body.params[k]; delete body.params[k]; }
   if (model.inputs?.negative && d.negative?.trim()) body.negative = d.negative.trim();
   let parent = d.parent?.id || d.inputs.find((x) => x.fromAsset)?.fromAsset || null;
+  const video = page === 'video' ? videoContext(model) : null;
+  if (video?.error) return { ok: false, error: video.error };
+  if (video?.focus) {
+    parent = video.parent;
+    body.thread = video.thread;
+    if (video.implicit) body.inputs.unshift({ role: 'video', asset: parent });
+  }
   if (page === 'image') {
     const v = studio.views.image;
     const prev = [...v.turns].reverse().find((x) => x.assets?.length)?.assets.at(-1) || null;
@@ -421,7 +453,9 @@ export async function submit(page, text) {
     // 续改链里接着说「改成…」：新图是从焦点里正看着的那一版改出来的（版本条切回第 2 版再说一句，就接在第 2 版上），
     // 没有焦点时才退回链上最后一张
     const seen = studio.focus?.page === 'image' ? studio.focus.asset : null;
-    if (!parent && (seen || prev)) parent = (seen || prev).id;
+    // 参考素材另在 inputs 里。它的 fromAsset 不能盖过版本条正在编辑的那张图。
+    if (seen) parent = seen.id;
+    else if (!parent && prev) parent = prev.id;
   }
   if (parent) body.parent = parent;
   // 只有焦点里发的进版本条；墙上发的由墙按 wallJobs 画
@@ -435,6 +469,11 @@ export async function submit(page, text) {
     const r = await studioApi.createJob(body);
     const job = upsertJob({ ...r.job, __mine: true, kind: r.job?.kind || body.kind, prompt: r.job?.prompt ?? body.prompt, key: r.job?.key || body.key, createdAt: r.job?.createdAt || Date.now() });
     if (turn) { turn.jobId = job.id; attachToView(job); }
+    // 等待回包时可能已经返回或打开了另一件作品，完成通知也可能比创建回包先到。
+    if (video?.focus && studio.focus === video.focus) {
+      studio.focus.pendingId = job.id;
+      attachToView(job);
+    }
     // 发出去之后：素材与 parent 清掉（图像续改链靠 thread 接着走），正文由调用方清
     d.inputs = []; d.parent = null;
     return { ok: true, job };
@@ -509,7 +548,7 @@ export async function cancelJob(id) {
 }
 /** 失败的任务按原样再发一次。上游受理过的（有上游任务号）再发就是再生成、再计费一次，先确认 */
 export async function retryJob(job) {
-  if (job.upstreamId || job.resumable) {
+  if (job.upstreamId || job.resumable || job.uncancelable) {
     const ok = await uiConfirm(t('重新提交此任务？'), {
       detail: job.resumable
         ? t('服务商已受理此任务，重新提交将重新生成并再次计费。如仅需获取上次结果，请使用「继续查询」。')
@@ -764,6 +803,10 @@ export async function rerun(a) {
   const neg = src?.negative || a.negative;
   if (neg) body.negative = neg;
   const parent = src?.parent || a.parents?.[0];
+  if (page === 'video' && a.thread && parent) {
+    body.thread = a.thread;
+    if (!src) body.inputs = [{ role: 'video', asset: parent }];
+  }
   if (parent && !goneAssets.has(parent)) body.parent = parent;
   try {
     const r = await studioApi.createJob(body);
@@ -810,6 +853,7 @@ export function continueWith(a, action) {
     return action;
   }
   if (action === 'vvideo' || action === 'vaudio') {
+    if (action === 'vvideo' && studio.focus?.page === 'video') closeFocus();
     const role = action === 'vvideo' ? 'video' : 'audio';
     studio.page = 'video';
     ensureRole('video', role);

@@ -21,6 +21,7 @@ import { finishTurn, finishCrashed } from './codex/finish.mjs';
 import { limitHit, switchAfterLimit, moveOffFrozen } from './codex/switch.mjs';
 import { withMemories, memoryGuard } from '../settings/host-memory.mjs';
 import { threadSetup } from './codex/thread-setup.mjs';
+import { chatLocation, PROJECTLESS } from '../projectless.mjs';
 import { codexMemoryRoots } from '../collab-memory.mjs';
 import { takeSpare } from './codex/spare.mjs';
 import { CODEX_MODEL_DEFAULT, CODEX_EFFORT_DEFAULT, codexEffortAllowed } from '@bridge/core/config/capabilities.mjs';
@@ -151,7 +152,7 @@ export async function runCodexChat(req, res, o) {
   if (!viaHub) modelsFor(route.accountId).catch(() => {});
 
   const cwd = codexProject?.path || (ctx ? ctx.cwd : process.cwd());
-  const memRoots = codexMemoryRoots(ctx, cwd);
+  const memRoots = codexProject?.id === PROJECTLESS ? [] : codexMemoryRoots(ctx, cwd);
   const userAttachments = userAttachmentsOf(attachments, attachmentMeta);
   // 语音不列进附件说明：模型直接听，不用它拿工具去打开那个文件
   const voice = voicePaths(userAttachments);
@@ -184,7 +185,7 @@ export async function runCodexChat(req, res, o) {
   let threadTools = null;
   let sessionNoted = false;
   const selection = () => ({ model: codexModel, effort: codexEffort, ultra: power.ultra, serviceTier: speed, accountId: route.accountId, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy });
-  const sessionMeta = selection();
+  const sessionMeta = { ...selection(), ...chatLocation(codexProject) };
   const { callbacks, state } = streamCallbacks({
     send, gen, cwd, artifacts, ctx,
     meta: sessionMeta,
@@ -194,7 +195,7 @@ export async function runCodexChat(req, res, o) {
       claimThread(ctx, tid, route.accountId);
       if (!resumeId) {
         codexHist.ensureConversation(tid, histDir, {
-          projectId: codexProject?.id, projectName: codexProject?.name, titleHint,
+          projectId: codexProject?.id, projectName: codexProject?.name, ...chatLocation(codexProject), titleHint,
           accountId: route.accountId, tooling: threadTools?.tooling || null,
         });
       }
@@ -204,7 +205,7 @@ export async function runCodexChat(req, res, o) {
   });
   const meta = () => ({
     record: turnRecord(gen, state, codexModel),
-    contextUsage: state.contextUsage, projectId: codexProject?.id, projectName: codexProject?.name, titleHint, userAttachments,
+    contextUsage: state.contextUsage, projectId: codexProject?.id, projectName: codexProject?.name, ...chatLocation(codexProject), titleHint, userAttachments,
   });
 
   let turnEndedOnce = false;
@@ -212,9 +213,12 @@ export async function runCodexChat(req, res, o) {
     // 审批桥一轮一个：卡片挂在 gen 上，这一轮收尾时还挂着的一并收掉；它要先看到这一轮的原始通知（改文件的 diff、resolved 收卡）
     const approve = approvals.approvalHandler(ctx, { getGen: () => gen, send, signal: gen.abort.signal });
     const runOnce = async (threadId, tooling, text = attNote + message) => {
-      threadTools = await threadSetup(ctx, { threadId, memoryDraft: o.codexMemory, cwd, server: route.server, tooling, resume: !!threadId, viaHub });
+      threadTools = await threadSetup(ctx, { projectId: codexProject?.id, threadId, memoryDraft: o.codexMemory, cwd, server: route.server, tooling, resume: !!threadId, viaHub });
       const base = withMemories(tools.turnContext(ctx, gen, threadTools.tooling), threadTools.memory, cwd, message);
-      const additionalContext = power.context ? { ...base, ...power.context } : base;
+      const additionalContext = codexProject?.id === PROJECTLESS
+        ? { ...base, ...power.context, 'bridge.projectless': { kind: 'application', value:
+          '本次对话不属于任何项目。当前目录为对话工作目录。中间文件放在 work/，交付文件放在 outputs/，按需创建子目录。' } }
+        : power.context ? { ...base, ...power.context } : base;
       // 计划模式的 settings 优先于 turn/start 顶层字段，换号重试时也要带当前模型与档位。
       const planExtra = o.codexMode === 'plan' && turnModel
         ? { collaborationMode: { mode: 'plan', settings: { model: turnModel, reasoning_effort: power.effort } } } : {};
@@ -255,7 +259,7 @@ export async function runCodexChat(req, res, o) {
     // 带语音、这个型号又不收音频：不开跑，照实报出来
     const deaf = voice.length > 0 && !hearsAudio(route.accountId, codexModel, { viaHub, spec: hubSpec });
     // 空线程已按主机默认值预热。首轮就选择了独立记忆策略的对话要带着自己的配置新建。
-    if (!resumeId && !viaHub && !deaf && !o.codexMemory) {
+    if (!resumeId && !viaHub && !deaf && !o.codexMemory && codexProject?.id !== PROJECTLESS) {
       const spare = await takeSpare(ctx, { accountId: route.accountId, server: route.server, cwd });
       if (spare) { firstThread = spare.threadId; firstTooling = spare.tooling; }
     }

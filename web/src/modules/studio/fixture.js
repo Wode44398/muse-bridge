@@ -150,8 +150,8 @@ function rawCatalog() {
             { key: 'openrouter/kwaivgi/kling-v3-master', id: 'kwaivgi/kling-v3-master', label: 'Kling 3.0 Master', vendor: 'kwaivgi', kind: 'video', shelf: true },
           ] },
           { provider: gm, models: [
-            m(gm, 'gemini-omni-1.2-flash', 'Omni 1.2 Flash', 'video', { async: true, paramSource: 'family', inheritsFrom: 'omni-1.1-flash', refinedBy: 'openrouter', isNew: true, inputs: { text: true, images: { max: 1, roles: ['first'] } }, params: [
-              { key: 'durationSeconds', label: '时长', type: 'enum', group: 'basic', format: 'duration', default: 3, options: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((n) => ({ value: n, label: n + ' 秒' })) },
+            m(gm, 'gemini-omni-1.2-flash', 'Omni 1.2 Flash', 'video', { async: true, paramSource: 'family', inheritsFrom: 'omni-1.1-flash', refinedBy: 'openrouter', isNew: true, inputs: { text: true, video: { max: 1, edit: true }, images: { max: 1, roles: ['first'] } }, params: [
+              { key: 'durationSeconds', label: '时长', type: 'enum', group: 'basic', format: 'duration', when: { $edit: false }, default: 3, options: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((n) => ({ value: n, label: n + ' 秒' })) },
               { key: 'resolution', label: '分辨率', type: 'enum', group: 'basic', default: '360p', options: [{ value: '360p', label: '360p' }, { value: '720p', label: '720p' }] },
             ] }),
             m(gm, 'omni-1.1-flash', 'Omni 1.1 Flash', 'video', { async: true, desc: '带声音的短片，最低 360p', inputs: { text: true, images: { max: 1, roles: ['first'] } }, params: [
@@ -274,7 +274,7 @@ export function createFixture() {
         const kind = ASSET_KIND[job.kind];
         const { model } = { model: job.key.split('/').slice(1).join('/') };
         const provider = job.key.split('/')[0];
-        const common = { model, provider, parents: job.parent ? [job.parent] : [], jobId: job.id, params: job.params || {}, duration: job.kind === 'music' ? 6 : 2, signed: model === 'lyria-4' };
+        const common = { model, provider, thread: job.thread, parents: job.parent ? [job.parent] : [], jobId: job.id, params: job.params || {}, duration: job.kind === 'music' ? 6 : 2, signed: model === 'lyria-4' };
         if (kind !== 'image') {
           const a = mk(kind, job.prompt || '（无提示词）', 0, common);
           job.state = 'done'; job.progress = 1; job.result = [a]; job.finishedAt = Date.now();

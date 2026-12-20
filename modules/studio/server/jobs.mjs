@@ -36,6 +36,9 @@ import { outputDims, svgDims, wavPeaks, ensurePeaks, ensureVideoMeta } from './m
 import { logCall } from './log.mjs';
 import { markUsed, noteRejected, clearRejected } from './discovery/store.mjs';
 import { detectRejected, rejectedLine } from './cards/rejected.mjs';
+import { applyImageThread } from './jobs/image-thread.mjs';
+import { checkCardInputs } from './cards/inputs.mjs';
+export { loadThread } from './jobs/image-thread.mjs';
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const KIND_LABEL = { image: '图像', video: '视频', speech: '配音', music: '音乐' };
@@ -99,13 +102,16 @@ function autoResume(owner, list) {
   }
 }
 const timers = new Map();
-function persist(owner) {
+function persist(owner, immediate = false) {
   clearTimeout(timers.get(owner));
-  timers.set(owner, setTimeout(() => {
+  const flush = () => {
     timers.delete(owner);
     const list = (recent.get(owner) || []).map((id) => jobs.get(id)).filter(Boolean).map(storedJob);
     try { writeJson(path.join(studioOwnerDir(owner), 'jobs.json'), { jobs: list }, 0); } catch (e) { console.error('[studio] 任务记录写不下去：', (e && e.message) || e); }
-  }, 500));
+  };
+  // 已受理的轮询现场和终态不能留在防抖窗口里，否则重启会丢任务或重复落盘。
+  if (immediate) return flush();
+  timers.set(owner, setTimeout(flush, 500));
   timers.get(owner).unref?.();
 }
 function remember(job) {
@@ -140,6 +146,9 @@ const storedJob = (j) => (j.resume ? { ...publicJob(j), resume: j.resume } : pub
 
 function emit(job, extra = {}) {
   const ev = {
+    // 另一台设备可能从这里才看到任务。只在首尾带完整请求，避免重试时丢提示词和来源。
+    ...(job.state === 'queued' || FINAL.has(job.state) ? publicJob(job) : {}),
+    ...(job.uncancelable ? { uncancelable: true } : {}),
     // createdAt：别的设备 / agent 发起的任务，页面第一次是从这条事件里见到的，没有它墙上的计时会从 1970 年算起
     type: 'studio.job', id: job.id, kind: job.kind, key: job.key, state: job.state, progress: job.progress || 0, elapsed: job.elapsed || 0, createdAt: job.createdAt,
     ...(job.eta != null ? { eta: job.eta } : {}), ...(job.state === 'done' ? { result: job.result } : {}), ...(job.error ? { error: job.error } : {}),
@@ -257,6 +266,11 @@ function normalizeOutput(o, kind) {
   let { bytes, mime } = o;
   if (!Buffer.isBuffer(bytes)) bytes = Buffer.from(bytes || []);
   if (!bytes.length) throw bad('服务返回了空文件', 502);
+  // 部分下载地址失效后以 HTTP 200 返回错误页，不能当成图片或视频存进作品库。
+  const head = bytes.subarray(0, 256).toString('utf8').trimStart();
+  if (/^(?:text\/html|application\/(?:[\w.+-]+\+)?json)\b/i.test(mime || '') || /^(?:<!doctype\s+html|<html\b|\{\s*"(?:error|message|detail)"\s*:)/i.test(head)) {
+    throw bad('服务返回了错误页面或数据，未收到媒体文件', 502);
+  }
   if (/audio\/(l16|pcm)/i.test(mime || '')) {
     const rate = parseInt((String(mime).match(/rate=(\d+)/) || [])[1], 10) || 24000;
     bytes = pcmToWav(bytes, rate); mime = 'audio/wav';
@@ -331,11 +345,13 @@ export function applyEditDefaults(card, raw, { inputs = [], thread = null } = {}
 
 /** 素材合不合这张卡（总大小、角色、SVG、张数）；inputs 每项要有 role、file、size。不合就抛（400）。startJob 与 runDirect 共用。 */
 export function checkInputs(card, inputs) {
+  checkCardInputs(card, inputs);
   if (inputs.length > MAX_INPUTS) throw bad(`素材最多 ${MAX_INPUTS} 个`);
   if (inputs.reduce((n, x) => n + x.size, 0) > MAX_INPUT_BYTES) throw bad(`素材加起来太大（上限 ${MAX_INPUT_MB} MB）`);
   // mask（蒙版，Nano Banana 3）不进 images.roles——前端的素材菜单按 roles 列，画蒙版的界面还没有；卡上写 inputs.mask 才收
   const allowed = new Set([...(card.inputs?.images?.roles || []), ...(card.inputs?.audio ? ['audio'] : []), ...(card.inputs?.video ? ['video'] : []), ...(card.inputs?.mask ? ['mask'] : []), ...(card.inputs?.song ? ['song'] : [])]);
   for (const x of inputs) if (!allowed.has(x.role)) throw bad(`此模型不支持「${x.role}」素材`);
+  if (card.inputs?.video?.edit && inputs.some((x) => x.role === 'video') && inputs.length > 1) throw bad('编辑视频时仅支持一段源视频，请移除其他素材');
   // SVG 是矢量文本，上游的改图 / 参考图只收位图
   if (inputs.some((x) => IMAGE_ROLES.has(x.role) && /\.svg$/i.test(x.file))) throw bad('SVG 不能当改图对象或参考图：先导出成 PNG 再用');
   // 参考视频 / 音频（Seedance 这类）：按卡上的 max
@@ -352,12 +368,27 @@ export function checkInputs(card, inputs) {
   // 张数：首帧 / 尾帧各一张；改图 / 参考图按卡上的 max（Veo 参考图最多 3、Nano Banana 3、GPT Image 16…）
   const maxImg = card.inputs?.images?.max ?? 0;
   const count = (r) => inputs.filter((x) => x.role === r).length;
+  for (const role of card.inputs?.images?.required || []) if (!count(role)) throw bad(`此模型需要「${role}」素材`);
+  if (card.kind === 'video' && card.id?.startsWith('google:') && !card.recipe) {
+    if (count('last') && !count('first')) throw bad('使用尾帧时需同时提供首帧');
+    if (count('ref') && (count('first') || count('last'))) throw bad('参考图不能与首尾帧同时使用');
+  }
   if (count('first') > 1 || count('last') > 1) throw bad('首帧、尾帧各只能给一张');
   // 蒙版：一张黑白 PNG，白色是要改的地方；要配正好一张「改这张图」，尺寸和它一样（上游校验，不一样会 400）
   if (count('mask') > 1) throw bad('蒙版只能给一张');
   if (count('mask') && count('edit') !== 1) throw bad('用蒙版时要正好给一张「改这张图」：蒙版标的是这张图上要改的地方');
   if (inputs.some((x) => x.role === 'mask' && !/\.png$/i.test(x.file))) throw bad('蒙版要是 PNG（白色 = 要改的地方，黑色 = 不动）');
   if (count('edit') + count('ref') > Math.max(1, maxImg)) throw bad(`这个模型最多收 ${maxImg} 张参考图`);
+}
+
+function generationFlags(card, inputs, thread, requested) {
+  const flags = inputFlagsOf(inputs, thread);
+  if (card.inputs?.video?.edit && inputs.some((x) => x.role === 'video')) flags.$edit = true;
+  if (!card.recipe && card.id?.startsWith('google:')) {
+    if (card.kind === 'image' && requested?.task === 'upscale' && !flags.$edit) throw bad('放大图像需要提供源图');
+    if (card.kind === 'music' && requested?.edit && !inputs.some((x) => x.role === 'song')) throw bad('编辑音乐需要提供原曲');
+  }
+  return flags;
 }
 
 export function startJob(ctx, body, opts = {}) {
@@ -384,7 +415,13 @@ export function startJob(ctx, body, opts = {}) {
 
   const prompt = String(body.prompt ?? '').trim();
   if (prompt.length > 12000) throw bad('提示词太长（上限 12000 字）');
-  const inputs = (Array.isArray(body.inputs) ? body.inputs : []).slice(0, MAX_INPUTS + 1).map((x) => resolveInput(ctx, x));
+  if (body.inputs != null && !Array.isArray(body.inputs)) throw bad('素材列表格式无效');
+  const inputs = (body.inputs || []).slice(0, MAX_INPUTS + 1).map((x) => resolveInput(ctx, x));
+  // studio.generate 也允许用 thread + parent 指定来源。与详情页共用同一条源片校验路径。
+  if (kind === 'video' && body.thread && body.parent) {
+    if (!inputs.some((x) => x.role === 'video')) inputs.unshift(resolveInput(ctx, { role: 'video', asset: body.parent }));
+    else if (!inputs.some((x) => x.role === 'video' && x.asset === body.parent)) throw bad('源视频与续改来源不一致');
+  }
   if (inputs.length > MAX_INPUTS) throw bad(`素材最多 ${MAX_INPUTS} 个`);
   checkInputs(card, inputs);
   if (kind === 'speech' && !prompt) throw bad('要朗读的文字是空的');
@@ -394,14 +431,33 @@ export function startJob(ctx, body, opts = {}) {
   // 参数：模型条目的默认值垫底 → 按卡规范化（Google 系照抄旧路由的夹紧，其余按 ParamSpec）
   const rawParams = { ...(entry.defaults || {}), ...(body.params && typeof body.params === 'object' ? body.params : {}) };
   const thread0 = typeof body.thread === 'string' && ID_RE.test(body.thread) ? body.thread : null;
-  applyEditDefaults(card, rawParams, { inputs, thread: kind === 'image' ? thread0 : null });
-  const flags = inputFlagsOf(inputs, kind === 'image' ? thread0 : null);
+  if ((kind === 'image' || kind === 'video') && body.thread && !thread0) throw bad('续改会话编号无效');
+  if (thread0 && body.parent && (typeof body.parent !== 'string' || !ID_RE.test(body.parent))) throw bad('续改来源编号无效');
+  const imageThread = kind === 'image' && !opts.newThread ? thread0 : null;
+  applyEditDefaults(card, rawParams, { inputs, thread: imageThread });
+  const flags = generationFlags(card, inputs, imageThread, body.params);
   // warnings：这次显式给的参数里哪些没照原样生效（生成工具回给 agent；创作页不用）
   const given = body.params && typeof body.params === 'object' ? Object.keys(body.params) : [];
   const { params, warnings } = normalizeWithOver(card, rawParams, flags, { only: given });
+  if (card.inputs?.video?.edit && flags.$edit) { delete params.durationSeconds; delete params.aspectRatio; }
   const negative = card.negative ? card.negative(body.negative) : (typeof body.negative === 'string' ? body.negative.trim().slice(0, 2000) : '');
-  const thread = typeof body.thread === 'string' && ID_RE.test(body.thread) ? body.thread : null;
-  const parent = typeof body.parent === 'string' && ID_RE.test(body.parent) ? body.parent : null;
+  let thread = kind === 'image' ? thread0 : null;
+  let parent = typeof body.parent === 'string' && ID_RE.test(body.parent) ? body.parent : null;
+  // 视频续改只认本人媒体库里实际提交的源片。客户端不能指定上游会话，也不能借 thread 读取图像历史。
+  if (kind === 'video') {
+    const source = inputs.find((x) => x.role === 'video' && x.asset && x.asset === parent)
+      || inputs.find((x) => x.role === 'video' && x.asset);
+    if (thread0 && !source) throw bad('未找到续改的源视频');
+    if (source && (thread0 || card.inputs?.video?.edit)) {
+      const rec = media.get(source.asset, ctx.media);
+      if (!rec || (rec.kind || 'video') !== 'video') throw bad('未找到续改的源视频');
+      parent = source.asset;
+      thread = rec.sessionId || parent;
+      if (card.inputs?.video?.edit && rec.provider === provider.id && rec.model === entry.id && rec.dialect === provider.dialect) {
+        source.previousInteractionId = rec.omniInteractionId;
+      }
+    }
+  }
 
   // 额度：花的是管理员的钱（共享服务 / 主机服务）才计成员额度；按这次要出的张数 / 条数计（一次 10 张就是 10 次）
   if (opts.quota !== false && ctx.kind === 'user' && provider.owner !== owner) {
@@ -419,15 +475,17 @@ export function startJob(ctx, body, opts = {}) {
   jobs.set(job.id, job);
   remember(job);
   try { markUsed(owner, job.key); } catch {}   // 目录的「新」标记：本人用过就不再算新
+  const done = new Promise((resolve) => { job._resolve = resolve; });
   persist(owner);
   emit(job);
-  const done = new Promise((resolve) => { job._resolve = resolve; });
   setImmediate(() => { execute(job, ctx, { provider, entry, card, inputs, opts }).catch(() => {}); });
   return { job: publicJob(job), done, warnings };
 }
 
 // resume：继续查询的现场（resumeJob）；给了就只查结果，不读素材、不提交
 async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}, resume = null }) {
+  // 取消可能发生在入队与 setImmediate 之间，不能重新启动已结算的任务。
+  if (job.state !== 'queued' || job.ac.signal.aborted) return;
   const t0 = Date.now();
   job.state = 'running'; job.startedAt = t0;
   emit(job);
@@ -445,21 +503,23 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
   };
   const ticker = setInterval(() => tick(), 2000);
   ticker.unref?.();
-  const settle = () => { clearInterval(ticker); persist(job.owner); job._resolve?.(publicJob(job)); };
+  const settle = () => { clearInterval(ticker); persist(job.owner, true); job._resolve?.(publicJob(job)); };
   const member = isMemberOwner(provider.owner);
   let upstream = false;   // 出错在等上游（提交 / 轮询 / 取结果）阶段，而不是存作品
   try {
     // 成员自己的服务：每次发请求前再查一遍是公网（保存时查过，DNS 可能变）；真正连接时 publicDispatcher 还会查
     if (member && !NO_BASEURL.has(provider.dialect) && provider.baseUrl) await assertPublicUrl(provider.baseUrl);
+    if (job.ac.signal.aborted) return;
     const actx = {
       secret: providerSecret(provider), signal: job.ac.signal, progress: tick,
-      submitted: () => { job.uncancelable = true; emit(job); },
+      submitted: () => { if (!FINAL.has(job.state)) { job.uncancelable = true; emit(job); } },
       // 提交成功：记下上游任务号与继续查询的现场（state 为空 = 存不下，只记任务号）
       checkpoint: ({ upstreamId, state } = {}) => {
+        if (FINAL.has(job.state)) return;
         if (upstreamId) job.upstreamId = String(upstreamId).slice(0, 200);
         if (state) job.resume = state;
         job.uncancelable = true;
-        persist(job.owner); emit(job);
+        persist(job.owner, true); emit(job);
       },
       devKey: provider.dialect === 'vertex' ? companionGeminiKey(provider) : undefined,
       dispatcher: member ? publicDispatcher() : undefined,
@@ -467,14 +527,21 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
     };
     const req = resume ? null : {
       kind: job.kind, model: entry.id, card, prompt: job.prompt, negative: job.negative, params: job.params,
-      inputs: inputs.map((x) => ({ role: x.role, data: readFileSync(x.file), mime: mimeType(x.file, { fallback: 'application/octet-stream' }), name: x.name, asset: x.asset, ...(x.role === 'song' ? { signature: songSignature(x.file) } : {}) })),
-      thread: loadThread(ctx, job.thread, opts.turns),
+      inputs: inputs.map((x) => ({ role: x.role, data: readFileSync(x.file), mime: mimeType(x.file, { fallback: 'application/octet-stream' }), name: x.name, asset: x.asset,
+        ...(x.previousInteractionId ? { previousInteractionId: x.previousInteractionId } : {}),
+        ...(x.role === 'song' ? { signature: songSignature(x.file) } : {}) })),
+      thread: null,
     };
+    if (req && job.kind === 'image' && !opts.newThread && (job.thread || opts.turns?.length)) {
+      applyImageThread(req, ctx, job, opts.turns);
+      checkInputs(card, req.inputs.map((x) => ({ role: x.role, size: x.data.length, file: x.name })));
+    }
     const adapter = resume ? null : adapterForCard(provider, card);
     let out, attempt = 0;
     upstream = true;
     if (resume) out = await RESUMERS[resume.via](resume, provider, actx);
     else for (;;) {
+      if (job.ac.signal.aborted) return;
       try { out = opts.trace ? await withTrace(opts.trace, () => adapter.run(req, provider, actx)) : await adapter.run(req, provider, actx); break; }
       catch (e) {
         // 只重试「确定没被受理」的：429 限流（上游拒收、不计费）、连接都没建立（拒连 / DNS 失败）。5xx、超时、连接中途断开
@@ -496,8 +563,9 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
     const wantSave = opts.autoSave ?? job.source === 'studio';
     const saved = [];
     const batchId = assets.length > 1 ? media.newId() : null;
+    const outputs = assets.map((a) => normalizeOutput(a, job.kind));
     assets.forEach((a, i) => {
-      const o = normalizeOutput(a, job.kind);
+      const o = outputs[i];
       const id = (opts.presetIds && opts.presetIds[i]) || media.newId();   // 旧接口 SSE 的 start 先报了作品 id
       // 图片产出都量宽高（视频任务的尾帧图也是一张图，方案 §11）
       const dims = job.kind === 'image' || ['png', 'jpg', 'webp', 'gif', 'svg'].includes(o.ext) ? outputDims(o.bytes, o.ext) : null;
@@ -506,8 +574,8 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
         kind: assetKindOf(job.kind), prompt: job.prompt, model: entry.id, provider: provider.id, providerName: provider.name, dialect: provider.dialect,
         params: job.params, parents, jobId: job.id, source: job.source,
         ...(job.negative ? { negativePrompt: job.negative } : {}),
-        // 续改链：图像都进链（第一张自成一条，后续沿用 thread），旧 image-chat 的会话分组照旧
-        ...(job.kind === 'image' && job.thread ? { sessionId: job.thread } : {}),
+        // 续改沿用根作品的编号，旧 image-chat 的会话分组照旧。
+        ...(job.thread ? { sessionId: job.thread } : {}),
         ...(batchId ? { batchId, batchIndex: i } : {}),
         ...(dims ? { width: dims[0], height: dims[1] } : {}),
         // WAV 的波形和时长纯 JS 现算（几毫秒），跟着结果一起出去；别的格式要 ffmpeg，存完再后台补
@@ -557,35 +625,6 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
   }
 }
 
-// 续改链：显式 turns（旧 image-chat）或按 thread 从媒体库还原（同 loadImageChat 的分组），每轮带图字节与 thoughtSignature。
-const THREAD_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', png: 'image/png' };
-export function loadThread(ctx, thread, turns) {
-  let list = Array.isArray(turns) ? turns : null;
-  if (!list && thread) list = media.loadImageChat(thread, ctx.media)?.turns || [];
-  if (!list || !list.length) return null;
-  const out = [];
-  const recent = list.slice(-6);
-  for (const [i, t] of recent.entries()) {
-    // SVG 分层一轮出 SVG + 一张 PNG 预览（同一批）：这一轮拿那张 PNG 当图（同一画面的位图），链接着往下改
-    const ids = [...new Set([String(t.imageId || ''), ...(t.outputs || []).map((o) => String(o?.id || ''))].filter(Boolean))];
-    let hit = null;
-    for (const id of ids) {
-      const rec = media.get(id, ctx.media);
-      const f = media.fileFor(id, ctx.media);
-      if (!rec || !f) continue;
-      const ex = path.extname(f).slice(1).toLowerCase();
-      if (ex !== 'svg') { hit = { id, rec, f, ex }; break; }
-      hit ||= { svg: true };
-    }
-    if (!hit) continue;
-    // SVG 不能当改图输入（上游只收位图）：链上最近一轮只有 SVG 就整条不带（这次按文生图出，结果照样进这条链）——
-    // 拿更早的位图顶上会变成「改了前一张」，比不带更糟；中间夹着的 SVG 跳过
-    if (hit.svg) { if (i === recent.length - 1) return null; continue; }
-    out.push({ userText: String(t.userText || ''), imageId: hit.id, data: readFileSync(hit.f), mime: THREAD_MIME[hit.ex] || 'image/png', signature: hit.rec.signature || '' });
-  }
-  return out.length ? { turns: out } : null;
-}
-
 /** 取消：没发出去的直接停；发出去收不回的标「已放弃（仍可能计费）」。 */
 export function cancelJob(owner, id) {
   loadOwner(owner);
@@ -599,7 +638,7 @@ export function cancelJob(owner, id) {
   job.note = abandoned ? '已放弃（仍可能计费）' : '已取消';
   job.finishedAt = Date.now();
   emit(job);
-  persist(owner);
+  persist(owner, true);
   job._resolve?.(publicJob(job));
   return publicJob(job);
 }
@@ -625,7 +664,7 @@ export async function runDirect({ kind, key, prompt = '', negative = '', params 
   checkInputs(card, ins);
   const raw = { ...(entry.defaults || {}), ...params };
   applyEditDefaults(card, raw, { inputs: ins });
-  const flags = inputFlagsOf(ins);
+  const flags = generationFlags(card, ins, null, params);
   const { params: norm, warnings } = normalizeWithOver(card, raw, flags, { only: Object.keys(params || {}) });
   const req = {
     kind, model: entry.id, card, prompt: String(prompt || '').trim(),

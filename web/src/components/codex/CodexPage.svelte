@@ -12,7 +12,7 @@
   import { touchGuard } from '../../lib/selection.js';
   import { hasNativePickDirectory, nativePickDirectory } from '../../lib/nativeDesktop.js';
   import { t } from '../../lib/i18n.js';
-  import { codex, current, bootCodex, refreshAll, newThread, createProjectAt, projectOf, loadUsage } from '../../lib/codex/store.svelte.js';
+  import { codex, current, bootCodex, refreshAll, newThread, createProjectAt, projectOf, sessionMeta, loadUsage } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { codexDrop, onWsDragOver, onWsDrop } from '../../lib/codex/page/drop.js';
   import { wireLaunch } from '../../lib/codex/page/launch.js';
@@ -98,8 +98,9 @@
 
   // 工作区作用域 = 正在看的线程的项目（新线程 = 首页选中的项目）
   $effect(() => {
-    const pid = thread.projectId || codex.projectId;
-    const path = projectOf(pid)?.path || '';
+    const meta = sessionMeta(codex.sessionId);
+    const pid = codex.sessionId ? meta?.projectId || thread.projectId : codex.projectId;
+    const path = pid === 'projectless' ? (meta?.workspacePath ?? thread.workspacePath) : projectOf(pid)?.path || '';
     setCodexDockWs(path);
     setCodexDockSession(codex.sessionId || '');
   });
@@ -216,12 +217,12 @@
         <div class="cx-body">
           <div class="cx-scroll" use:touchGuard>
             {#if home}
-              <Home onAddProject={addProject} />
+              <Home />
             {:else}
               <Thread />
             {/if}
           </div>
-          <Composer onAddProject={addProject} />
+          <Composer />
         </div>
         {#if codex.returnView}
           <button class="tbtn journal-return" onclick={backToJournal}><Icon name="back" />{codex.returnView.missing ? t('原消息不可用') + ' · ' : ''}{nameOf(page)}</button>

@@ -148,6 +148,8 @@ async function runImage(req, provider, ctx) {
   }
   // 结果：b64_json 直接解码；url 另外下载（不带 Key：那是服务方给的公网链接，不该把 Key 发出去）
   const outFmt = j?.output_format || fields.output_format || 'png';
+  // 已出图。下载地址限流或无法连接时不能重提生成。
+  if (Array.isArray(j?.data) && j.data.some((it) => it?.url && !it.b64_json)) ctx.submitted?.();
   const assets = [];
   for (const it of Array.isArray(j?.data) ? j.data : []) {
     const meta = clean({ size: j.size, revisedPrompt: it?.revised_prompt, ...(sz.meta || {}) });

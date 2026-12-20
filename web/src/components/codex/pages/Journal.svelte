@@ -33,7 +33,7 @@
   const boundary = $derived(Math.max(rows.length < total ? rows.at(-1)?.at || 0 : 0, repo?.more && commits.length ? commits.at(-1).at : 0));
   const list = $derived(timeline ? [...rows,...commits].filter(r => r.at >= boundary).sort((a,b) => b.at-a.at) : rows);
   const complete = $derived(rows.length >= total && (!repo?.more || !!sid || !!kind && kind !== 'commit'));
-  const currentName = (r) => codex.projects.find(p => p.id === r.projectId)?.name || r.project;
+  const currentName = (r) => r.projectId === 'projectless' ? t('无项目') : codex.projects.find(p => p.id === r.projectId)?.name || r.project;
   const dayOf = (at) => new Date(at).toLocaleDateString(undefined, { year:'numeric',month:'long',day:'numeric' });
   const timeOf = (at) => new Date(at).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false});
 
@@ -60,7 +60,7 @@
         total = data.total; partial = data.partial; models = data.models;
       }).catch(e => { if (!abort.signal.aborted) error = errText(e); })
     );
-    if (timeline && project && (!append || repo?.more)) {
+    if (timeline && project && project !== 'projectless' && (!append || repo?.more)) {
       const prior = append ? repo.commits : [];
       tasks.push(codexApi.git(filter.project,'overview',{ offset:prior.length }).then(data => {
         if (!abort.signal.aborted) repo = { ...data, commits:[...prior,...data.commits] };
@@ -72,9 +72,9 @@
 
   $effect(() => {
     if (view === 'inbox') return;
-    if (timeline && codex.projects.length && !codex.projects.some(p => p.id === project)) { project = codex.projects[0].id; sid = ''; return; }
+    if (timeline && project !== 'projectless' && codex.projects.length && !codex.projects.some(p => p.id === project)) { project = codex.projects[0].id; sid = ''; return; }
     const filter = query;
-    if (timeline && !codex.projects.length) return;
+    if (timeline && !codex.projects.length && project !== 'projectless') return;
     void refresh;
     request?.abort();
     rows = []; repo = null; error = ''; gitError = ''; total = 0; partial = 0;
@@ -102,6 +102,7 @@
     <div class="j-filters">
       <select aria-label={t('项目')} value={project} onchange={e => { project = e.currentTarget.value; sid=''; model=''; }}>
         {#if !timeline}<option value="">{t('全部项目')}</option>{/if}
+        {#if codex.sessions.some(s => s.projectId === 'projectless')}<option value="projectless">{t('无项目')}</option>{/if}
         {#each codex.projects as p}<option value={p.id}>{p.name}</option>{/each}
       </select>
       {#if timeline && kind !== 'commit'}

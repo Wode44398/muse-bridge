@@ -9,8 +9,6 @@ import { prewarm } from './warm.js';
 import { attachIfLive } from './run.svelte.js';   // 互相引用：只在调用时取，加载顺序无碍
 import { noticeSessionSeen } from '../../notices.svelte.js';
 
-const PROJ_KEY = 'bridge-codex-project';
-
 export const errText = (e, fallback) => tr(e?.body?.error || e?.body?.message || (typeof e?.body === 'string' ? e.body : '') || e?.message) || fallback || t('操作失败');
 
 export async function refreshSessions() {
@@ -23,23 +21,10 @@ export async function refreshSessions() {
   } catch (e) {
     codex.listError = errText(e, t('无法读取对话列表'));
   }
-  settleProject();
-}
-
-/** 新线程的项目：上次明确用过的 → 最近线程的项目 → 只有一个项目时就它。绝不默认取第一个。 */
-function settleProject() {
-  if (codex.projectId && codex.projects.some((p) => p.id === codex.projectId)) return;
-  let saved = '';
-  try { saved = localStorage.getItem(PROJ_KEY) || ''; } catch {}
-  if (saved && codex.projects.some((p) => p.id === saved)) { codex.projectId = saved; return; }
-  const recent = [...codex.sessions].sort((a, b) => (b.mtime || 0) - (a.mtime || 0)).find((s) => s.projectId && codex.projects.some((p) => p.id === s.projectId));
-  if (recent) { codex.projectId = recent.projectId; return; }
-  if (codex.projects.length === 1) codex.projectId = codex.projects[0].id;
 }
 
 export function selectProject(id) {
   codex.projectId = id || '';
-  try { localStorage.setItem(PROJ_KEY, codex.projectId); } catch {}
 }
 
 export async function createProjectAt(dir) {
@@ -56,9 +41,7 @@ function applyProjects(r) {
   if (Array.isArray(r?.projects)) codex.projects = r.projects;
   if (codex.projectId && !codex.projects.some((p) => p.id === codex.projectId)) {
     codex.projectId = '';
-    try { localStorage.removeItem(PROJ_KEY); } catch {}
   }
-  settleProject();
 }
 
 /** 改项目的显示名（只改侧栏里的名字，文件夹不动）；留空 = 恢复成文件夹名。先上屏，失败退回并抛出。 */
@@ -125,7 +108,7 @@ export function goHistory(step) {
 }
 
 export function newThread({ projectId, fromHistory = false } = {}) {
-  if (projectId) selectProject(projectId);
+  selectProject(projectId);
   const th = codex.threads[NEW];
   // 新线程那份里如果还挂着一轮没认领到 id 的在跑，别清掉它
   if (!th?.turns?.some((x) => x.live)) codex.threads[NEW] = blankThread('');
@@ -140,7 +123,7 @@ export async function openThread(id, { fromHistory = false } = {}) {
   if (!id) return newThread();
   const th = threadOf(id);
   const meta = sessionMeta(id);
-  if (meta) { th.title = meta.title || th.title; th.projectId = meta.projectId || th.projectId; th.accountId = meta.accountId || th.accountId; }
+  if (meta) { th.title = meta.title || th.title; th.projectId = meta.projectId || th.projectId; th.workspacePath = meta.workspacePath || ''; th.accountId = meta.accountId || th.accountId; }
   codex.sessionId = id;
   codex.view = 'threads';
   if (codex.unread[id]) { const u = { ...codex.unread }; delete u[id]; codex.unread = u; }
@@ -179,6 +162,7 @@ async function loadHistoryBeforeLive(id) {
     if (past.length) th.turns = [...past, ...th.turns.slice(liveIdx)];
     th.cursor = h?.nextCursor || null;
     th.projectId = s?.projectId || th.projectId;
+    th.workspacePath = s?.workspacePath || '';
     th.accountId = s?.accountId || th.accountId;
     // 在跑的轮已经从 session 事件拿到本轮设置，历史只记到上轮结束。
     if (!th.last?.model) th.last = { ...s?.last, ...th.last };
@@ -212,6 +196,7 @@ export async function loadThread(id, { follow = true } = {}) {
     th.turns = mergeHistory(raw, th.messages);
     th.cursor = h?.nextCursor || null;
     th.projectId = s?.projectId || th.projectId;
+    th.workspacePath = s?.workspacePath || '';
     th.accountId = s?.accountId || th.accountId;
     // 读取期间可能收到更新的会话配置。
     if (th.last === previous) th.last = s?.last || th.last;

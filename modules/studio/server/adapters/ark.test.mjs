@@ -129,6 +129,8 @@ test('图像请求体：鉴权、data URI 参考图、档位尺寸；provider.pa
       ],
     });
     const out = await arkAdapter.run(req, provider({ params: { seed: 7, watermark: false } }), ctxFor(events));
+    assert.equal(out.assets[0].meta.upstreamModel, req.model);
+    assert.equal('model' in out.assets[0].meta, false, '上游回显不能覆盖用户选的模型');
     const c = f.calls[0];
     assert.equal(c.method, 'POST');
     assert.equal(c.url, `${BASE}/images/generations`);

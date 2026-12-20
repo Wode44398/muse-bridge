@@ -5,11 +5,12 @@
   let query = $state('');
   const needle = $derived(query.trim().toLowerCase());
   const groups = $derived((sync.groups || []).map(g => {
-    const match = (g.name + ' ' + g.path).toLowerCase().includes(needle);
+    const name = g.projectless ? t('无项目') : g.name;
+    const match = (name + ' ' + g.path).toLowerCase().includes(needle);
     const threads = match ? g.threads : g.threads.filter(x => x.title.toLowerCase().includes(needle));
-    const folder = !g.exists && !g.missing;
+    const folder = !g.projectless && !g.exists && !g.missing;
     const ids = [...(folder && match ? [g.key] : []), ...threads.filter(x => x.changed).map(x => x.id)];
-    return { ...g, match, threads, folder, ids };
+    return { ...g, name, match, threads, folder, ids };
   }).filter(g => g.match || g.threads.length));
   const all = $derived(groups.flatMap(g => g.ids));
   const picked = ids => ids.filter(id => sync.selected.has(id)).length;
@@ -48,16 +49,18 @@
               <span class="count">{g.threads.length}</span>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 3l5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </summary>
+            {#if !g.projectless}
             {#if g.missing}<p>{t('原目录不可用，仅导入历史记录')}</p>
             {:else if g.exists}<p>{t('已关联现有工作空间')}</p>
             {:else if g.threads.some(x => sync.selected.has(x.id))}
               <label><input type="checkbox" checked disabled />{t('导入工作空间')}</label>
             {:else}<label>{@render check([g.key], t('导入工作空间'))}{t('导入工作空间')}</label>{/if}
+            {/if}
             {#each g.threads as x (x.id)}
               <label>
                 {@render check(x.changed ? [x.id] : [], x.title || t('无标题'))}
                 <span class="title">{x.title || t('无标题')}
-                  <small>{new Date(x.updated).toLocaleDateString()}{x.archived ? ' · ' + t('已归档') : ''}{x.linked ? ' · ' + (x.changed ? t('可更新') : t('已导入')) : ''}</small>
+                  <small>{g.projectless && !x.workspacePath ? t('原目录不可用，仅导入历史记录') + ' · ' : ''}{new Date(x.updated).toLocaleDateString()}{x.archived ? ' · ' + t('已归档') : ''}{x.linked ? ' · ' + (x.changed ? t('可更新') : t('已导入')) : ''}</small>
                 </span>
               </label>
             {/each}

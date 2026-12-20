@@ -44,6 +44,10 @@ export function fitImageBody(turns, inputs) {
   const kept = [...turns];
   let total = refBytes + kept.reduce((n, t) => n + b64Len(t.data.length), 0);
   while (kept.length && total > IMG_BODY_LIMIT) total -= b64Len(kept.shift().data.length);
+  // 没有另传改图对象时，丢掉最后一轮就会把续改变成按参考图新建。
+  if (turns.length && !kept.length && !refs.some((x) => x.role === 'edit')) {
+    throw new AdapterError('源图与参考图合计过大，请减少参考图或压缩后重试');
+  }
   return kept;
 }
 /**
@@ -59,12 +63,18 @@ export function imageContents(req, p = {}) {
   const task = p.task === 'upscale' || p.task === 'svg' ? p.task : undefined;
   const pics = req.inputs.filter((x) => x.role === 'edit' || x.role === 'ref');
   const inline = (x) => ({ inlineData: { mimeType: x.mime, data: b64(x.data) } });
+  const last = req.thread?.turns?.at(-1);
   if (task === 'upscale') {
+    if (req.inputs.some((x) => x.role === 'mask')) throw new AdapterError('放大不支持蒙版，请移除蒙版或切换至图像编辑');
     // 没给素材、在续改链上（「继续改这张图」）：放大链上最近那张
-    const last = (req.thread?.turns || []).slice(-1)[0];
     const src = pics.length ? pics : last ? [{ mime: last.mime, data: last.data }] : [];
     if (!src.length) throw new AdapterError('放大要先给一张图：把要放大的图加成「改这张图」');
     return { contents: [{ role: 'user', parts: src.map(inline) }], task };
+  }
+  // SVG 分层不接受多轮对话，但从当前版本发起时仍须在本轮携带该版本的位图。
+  if (task === 'svg' && last && !pics.some((x) => x.role === 'edit' || (last.imageId && x.asset === last.imageId))) {
+    if (pics.length >= req.card?.inputs?.images?.max) throw new AdapterError('源图与参考图数量超出模型上限，请移除一张参考图');
+    pics.unshift(last);
   }
   const contents = [];
   if (!task) {
@@ -92,11 +102,14 @@ const maxOption = (card, key) => {
 // 任务类型（不是 API 字段，按给的素材定）：参考图 → ref；首帧 + 尾帧 → interp；首帧 → i2v；什么都没有 → t2v
 function videoTask(model, inputs) {
   const caps = CAPABILITIES.veo.imgCaps[model] || {};
-  const has = (r) => inputs.some((x) => x.role === r);
-  if (has('ref') && caps.ref && veoTaskOk(model, 'ref')) return 'ref';
-  if (has('first') && has('last') && caps.last && veoTaskOk(model, 'interp')) return 'interp';
-  if (has('first') && veoTaskOk(model, 'i2v')) return 'i2v';
-  return 't2v';
+  if (!inputs.length) return 't2v';
+  // 目录可能继承或覆盖模型能力，最终请求也要保证所有输入都能发送。
+  if (inputs.some((x) => !x.data?.length && !(x.role === 'video' && x.previousInteractionId))) throw new AdapterError('视频生成素材为空');
+  if (inputs.length === 1 && inputs[0].role === 'video') return 'edit';
+  if (inputs.every((x) => x.role === 'ref') && inputs.length <= caps.ref && veoTaskOk(model, 'ref')) return 'ref';
+  if (inputs.length === 2 && inputs.some((x) => x.role === 'first') && inputs.some((x) => x.role === 'last') && caps.last && veoTaskOk(model, 'interp')) return 'interp';
+  if (inputs.length === 1 && inputs[0].role === 'first' && veoTaskOk(model, 'i2v')) return 'i2v';
+  throw new AdapterError('此模型不支持当前视频素材组合，请检查首尾帧、参考图或源视频');
 }
 
 export function googleAdapter(dialect) {
@@ -176,16 +189,16 @@ export function googleAdapter(dialect) {
         const first = req.inputs.find((x) => x.role === 'first');
         const img = (x) => (x ? { imageBytes: b64(x.data), mimeType: x.mime } : undefined);
         // 同族继承来的新模型（§9.3）：任务类型等能力按父模型的矩阵查（卡上的参数本来就是父模型的）
+        const source = req.inputs.find((x) => x.role === 'video');
         const task = videoTask(req.card?.inheritsFrom || model, req.inputs);
         const onProgress = (s) => ctx.progress({ elapsed: s });
         const last = req.inputs.find((x) => x.role === 'last');
-        const capsOf = CAPABILITIES.veo.imgCaps[req.card?.inheritsFrom || model] || {};
-        const refs = req.inputs.filter((x) => x.role === 'ref').slice(0, capsOf.ref || 3);
+        const refs = req.inputs.filter((x) => x.role === 'ref');
         if (/^gemini-omni/.test(model)) {
           // Vertex：Interactions 在主区（global）——媒体区 us-central1 没有 Omni（12-10 countTokens 404）
           const omni = await import('./omni.mjs');
           const r = await omni.generate({
-            model, prompt: req.prompt, task,
+            model, prompt: req.prompt, task, source,
             image: task === 'i2v' || task === 'interp' ? img(first) : undefined,
             lastFrame: task === 'interp' ? img(last) : undefined,
             referenceImages: task === 'ref' && refs.length ? refs.map(img) : undefined,
@@ -193,8 +206,9 @@ export function googleAdapter(dialect) {
             seed: p.seed, apiKey, vertex: t ? { project: t.project, location: t.location, credentials: t.credentials } : undefined,
             onProgress, onSubmit: () => ctx.submitted(), signal,
           });
-          return { assets: [{ bytes: r.bytes, mime: r.mime, meta: { task } }] };
+          return { assets: [{ bytes: r.bytes, mime: r.mime, meta: { task, omniInteractionId: r.interactionId } }] };
         }
+        if (source) throw new AdapterError('此模型不支持编辑视频');
         if (dev) throw new AdapterError('Veo 走 Vertex，请用 Google Vertex AI 服务');
         const veo = await import('./veo.mjs');
         const vids = await veo.generate({
@@ -219,6 +233,10 @@ export function googleAdapter(dialect) {
       }
 
       if (kind === 'speech') {
+        // 明确选择双人时，卡上缺失或无效的音色会使 speakers 消失，必须在请求前阻止回落到单人。
+        if (p.mode === 'multi' && new Set(p.speakers?.map((s) => s.speaker)).size !== 2) {
+          throw new AdapterError('双人对白需填写两个不同的说话人名称并分别选择音色');
+        }
         // gemini 方言（dev API Key）：同一套 generateContent + AUDIO（2026-11-06 起，Gemini API 的 models.list 列着 3.8 Flash TTS 等）
         const tts = await import('./tts.mjs');
         // 3.8 系列（含继承来的 3.8.x）的风格 / 说话人走 speechMetadata；按卡的父模型判断，免得继承卡丢了这条

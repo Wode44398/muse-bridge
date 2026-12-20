@@ -62,6 +62,14 @@ export function matchModel(models, a) {
   return (key && models.find((x) => x.key === key)) || models.find((x) => x.id === a?.model) || models.find((x) => bare(x.id) === bare(a?.model)) || null;
 }
 
+/** 续改挂在当前版本上，根作品不随版本切换。显式加入过同一件时不重复传。 */
+export function videoContinuation(focus, inputs) {
+  const asset = focus?.page === 'video' && focus.asset;
+  if (!asset?.id) return null;
+  const implicit = inputs.some((x) => x.role === 'video' && x.asset === asset.id) ? null : asset;
+  return { focus, implicit, parent: asset.id, thread: asset.thread || asset.id };
+}
+
 /** 一件作品属于哪一页 */
 export const assetPage = (a) => pageOf(a?.kind);
 

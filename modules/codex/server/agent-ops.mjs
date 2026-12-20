@@ -6,6 +6,7 @@
 import { findGenBySession, getLiveGens } from '@bridge/core/runtime/gen.mjs';
 import { ID_RE } from '@bridge/core/jsonfile.mjs';
 import * as codexHist from './codex-history.mjs';
+import { PROJECTLESS } from './projectless.mjs';
 import * as codexProjects from './codex-projects.mjs';
 import { codexGenKey } from './agents/codex/gen.mjs';
 import { ownsThread } from './ownership.mjs';
@@ -174,9 +175,7 @@ async function send(ctx, args, env, kit) {
   const body = { message: args.message, agent: 'codex' };
   if (sid) body.sessionId = sid;
   else {
-    const pid = projectIdOf(ctx, kit, args.project);
-    if (!pid) throw new kit.OpError('bad_args', '新开 Codex 会话要给 project（Codex 项目 id 或文件夹绝对路径）', { hint: 'projects.list 看已有项目' });
-    body.codexProjectId = pid;
+    body.codexProjectId = projectIdOf(ctx, kit, args.project) || PROJECTLESS;
   }
   if (args.model) body.codexModel = args.model;
   if (args.effort) body.codexEffort = args.effort;

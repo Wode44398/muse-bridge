@@ -5,6 +5,7 @@ import { registerJournal } from './journal.mjs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import * as codexHist from '../codex-history.mjs';
+import { chatWorkspace, PROJECTLESS } from '../projectless.mjs';
 import * as codexProjects from '../codex-projects.mjs';
 import * as pool from '../pool/index.mjs';
 import { readLimits } from '../pool/limits.mjs';
@@ -228,7 +229,8 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
         const dir = generatedDir(homeOfSession(ctx, id), id);
         if (dir) roots.push(dir);
         if (conversation.projectId) {
-          const project = codexProjects.getProject(ctx.codexProjects, conversation.projectId);
+          const project = conversation.projectId === PROJECTLESS ? chatWorkspace(ctx, conversation)
+            : codexProjects.getProject(ctx.codexProjects, conversation.projectId);
           if (project) {
             projectRoot = codexProjects.authorizeProjectPath(ctx, project.path);
             roots.push(projectRoot);

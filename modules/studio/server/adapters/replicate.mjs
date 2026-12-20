@@ -36,6 +36,7 @@
 
 import { http, authHeaders, joinUrl, download, guessMime, dataUrl, poll, AdapterError } from './http.mjs';
 import { P, opts, genericCard, applySpecs } from '../cards/spec.mjs';
+import { setMediaField } from '../cards/inputs.mjs';
 import { encodeSizeParams } from '../cards/size.mjs';
 import { registerDialectCards, dialectCards } from '../cards/dialects.mjs';
 import { setPath } from '../discovery/schema.mjs';
@@ -179,8 +180,7 @@ function buildInput(req, card) {
     // 参考视频 / 音频（schema 卡，§9.3 inputs.video / audio）走 wire.video / wire.audio
     const spec = x.role === 'video' ? wire.video : x.role === 'audio' ? wire.audio : wire.images?.[x.role];
     if (!spec) throw new AdapterError(`此模型不支持「${ROLE_NAME[x.role] || x.role}」素材`, { status: 400 });
-    if (spec.list) (body[spec.field] ||= []).push(uri);
-    else body[spec.field] = uri;
+    setMediaField(body, spec, uri);
   }
   return body;
 }

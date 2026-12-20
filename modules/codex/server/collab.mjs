@@ -15,6 +15,7 @@
 //   · 轮边界：tools/groups/sessions.mjs 登记的开工 / 收工 / 认出真人发话三个钩子，调内核的 familyAgentTurnStart / familyAgentTurnEnded。
 // 管会话（内核 runtime/session-family/manage.mjs 调）：settings / configure / actions / pending / apiHint 的实现在 collab/manage.mjs。
 
+import { chatWorkspace, PROJECTLESS } from './projectless.mjs';
 import path from 'node:path';
 import { getLiveGens, findGenBySession } from '@bridge/core/runtime/gen.mjs';
 import { sessionQuestions } from '@bridge/core/runtime/questions.mjs';
@@ -191,7 +192,11 @@ export const codexCollabDriver = {
   sessionCwd(ctx, sid) {
     const g = genOf(ctx, sid);
     if (g?.cwd) return g.cwd;
-    const pid = threadMeta(ctx?.codexHist, sid)?.projectId;
+    const meta = threadMeta(ctx?.codexHist, sid);
+    const pid = meta?.projectId;
+    if (pid === PROJECTLESS) {
+      try { return chatWorkspace(ctx, meta).path; } catch { return ''; }
+    }
     if (!pid || !ctx?.codexProjects) return '';
     try { return getProject(ctx.codexProjects, pid)?.path || ''; } catch { return ''; }
   },

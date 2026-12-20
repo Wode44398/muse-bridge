@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readdirSync, renameSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createChatWorkspace, chatWorkspace } from '../projectless.mjs';
+import { codexChatEntry, projectOf } from './codex/chat-entry.mjs';
+import { codexMemoryProjectId } from '../tools/groups/project.mjs';
 import { runCodexChat } from './codex.mjs';
 import { getAppServer } from '../runtime/instances.mjs';
 import * as codexHist from '../codex-history.mjs';
@@ -46,7 +49,7 @@ function setup(t) {
       codexProject: { id: 'p1', name: '项目', path: dir }, attachments: [], attachmentMeta: [], ctx,
     }).then(() => res);
   };
-  return { dir: ctx.codexHist, calls, chat };
+  return { dir: ctx.codexHist, calls, chat, ctx, server };
 }
 
 const THREAD = '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0001';
@@ -101,4 +104,49 @@ test('首轮一拿到 thread id 就占位 sidecar：轮还没结束（bridge 中
   await chat(() => ({ text: 'ok', threadId: THREAD, status: 'completed', isError: false, errorMsg: '', usage: null }), THREAD);
   assert.equal(calls[1].threadId, THREAD);
   assert.equal(codexHist.loadConversation(THREAD, dir).messages.length, 4);
+});
+
+test('无项目首发、续聊与独立目录，路径丢失后不回退到其他项目', async t => {
+  const { ctx, server, dir } = setup(t);
+  ctx.codexProjects = path.join(ctx.cwd, 'projects.json');
+  t.mock.method(os, 'homedir', () => ctx.cwd);
+  const calls = [];
+  server.runTurn = async o => {
+    calls.push(o);
+    const id = o.threadId || (calls.length === 1 ? THREAD : THREAD.slice(0,-1) + '2');
+    o.onSession(id);
+    return { text:'好', threadId:id, status:'completed' };
+  };
+  async function send(sessionId, message, parsed = {}) {
+    const res = fakeRes();
+    await codexChatEntry({}, res, { parsed, message, sessionId, ctx, attachments: () => [] });
+    return res.events.find(e => e.type === 'session');
+  }
+  await send(null, '');
+  assert.ok(!existsSync(path.join(ctx.cwd, 'Documents')));
+  const first = await send(null, '第一条消息', { codexProjectId:'projectless' });
+  assert.equal(first.workspacePath, calls[0].cwd);
+  assert.ok(calls[0].turn.additionalContext['bridge.projectless']);
+  assert.ok(!calls[0].thread.params.dynamicTools?.some(t => t.name === 'bridge_project'));
+  assert.deepEqual(readdirSync(first.workspacePath).sort(), ['outputs','work']);
+  assert.equal(codexHist.loadConversation(THREAD,dir).workspacePath, first.workspacePath);
+  assert.equal(codexMemoryProjectId({ projectId:'projectless' }), '');
+  assert.equal(projectOf(ctx, THREAD, 'p1').status, 400);
+  await send(THREAD, '继续');
+  assert.equal(calls[1].cwd, calls[0].cwd);
+  assert.equal(calls[1].threadId, THREAD);
+  await send(null, '第一条消息');
+  assert.notEqual(calls[2].cwd, calls[0].cwd);
+  assert.equal(codexHist.listConversations(dir).filter(s => s.projectId === 'projectless').length, 2);
+  assert.ok(!existsSync(ctx.codexProjects));
+  renameSync(first.workspacePath, first.workspacePath + '-moved');
+  assert.equal(projectOf(ctx, THREAD).status, 409);
+});
+
+test('成员的无项目目录限制在本人工作区，不能通过会话信息指定其他目录', t => {
+  const { ctx } = setup(t);
+  const member = { ...ctx, kind:'user' };
+  const folder = createChatWorkspace(member);
+  assert.equal(path.dirname(path.dirname(path.dirname(folder.path))), ctx.cwd);
+  assert.throws(() => chatWorkspace(member, {workspacePath:path.dirname(ctx.cwd)}), {status:409});
 });

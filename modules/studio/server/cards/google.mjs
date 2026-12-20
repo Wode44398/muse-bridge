@@ -189,10 +189,11 @@ function videoCard(model) {
     if (interpMax && d > interpMax) return { only: { $last: false } };
     return {};
   };
+  const creating = /^gemini-omni/.test(model) ? { when: { $edit: false } } : {};
   const params = [
-    P.enum('aspectRatio', '比例', C.veo.aspects.map((a) => ({ value: a.id, label: a.name })), { default: 'auto' }),
+    P.enum('aspectRatio', '比例', C.veo.aspects.map((a) => ({ value: a.id, label: a.name })), { default: 'auto', ...creating }),
     P.enum('resolution', '分辨率', res.map((r) => ({ value: r, label: r === '4k' ? '4K' : r })), { default: res.includes('720p') ? '720p' : res[res.length - 1] }),
-    P.enum('durationSeconds', '时长', veoDurSupport(model).map((d) => ({ value: d, label: d + ' 秒', ...durOnly(d) })), { default: veoDurClamp(model, C.veo.defaults.duration) }),
+    P.enum('durationSeconds', '时长', veoDurSupport(model).map((d) => ({ value: d, label: d + ' 秒', ...durOnly(d) })), { default: veoDurClamp(model, C.veo.defaults.duration), ...creating }),
   ];
   if (!AUDIO_FIXED.has(model)) params.push(P.bool('generateAudio', '生成音频', { group: 'basic', default: false }));
   if (veoOnly) {
@@ -209,7 +210,8 @@ function videoCard(model) {
   return {
     id: `google:${model}`, kind: 'video', async: true, label: VIDEO_LABEL(model),
     desc: AUDIO_FIXED.has(model) ? `原生音轨与对白，360p 低价预览档，时长 3–${veoDurSupport(model).slice(-1)[0]} 秒` : undefined,
-    inputs: { text: true, images: { max: Math.max(1, caps.ref || 0), roles }, negative: veoOnly },
+    inputs: { text: true, images: { max: Math.max(1, caps.ref || 0), roles }, negative: veoOnly,
+      ...(/^gemini-omni/.test(model) ? { video: { max: 1, edit: true } } : {}) },
     params,
     // 任务类型不是我们让用户选的，按给的素材定（适配器里）；这里只夹参数
     normalize(raw = {}, ctx = {}) {

@@ -60,6 +60,15 @@
       <input bind:this={searchEl} bind:value={q} onkeydown={onKey} placeholder={t('搜索项目')} aria-label={t('搜索项目')} spellcheck="false" autocomplete="off" />
     </div>
   {/if}
+  <div class="pop-sec">
+    <button type="button" class="mi" role="menuitemradio" aria-checked={!codex.projectId} onclick={() => pick('')}>
+      <Icon name="msg" class="mi-ico" />
+      <span class="lb">{t('不在项目中工作')}</span>
+      <Icon name="check" class="ck" />
+    </button>
+  </div>
+  {#if projects.length}
+  <div class="pop-sep"></div>
   <div class="pop-sec pj-list">
     {#each shown as p (p.id)}
       <button type="button" class="mi" role="menuitemradio" aria-checked={p.id === codex.projectId} onclick={() => pick(p.id)} title={p.path || ''}>
@@ -72,6 +81,7 @@
       <div class="pj-empty">{projects.length ? t('没有匹配的项目') : t('暂无项目')}</div>
     {/each}
   </div>
+  {/if}
   {#if onAdd}
     <div class="pop-sep"></div>
     <div class="pop-sec">
@@ -84,7 +94,7 @@
 </Popover>
 
 <style>
-  .pj-list { padding-top: 2px; max-height: min(360px, calc(var(--avail, 400px) - 110px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .pj-list { padding-top: 2px; max-height: min(360px, max(65px, calc(var(--avail, 400px) - 164px))); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .br { max-width: 9em; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
   .pj-empty { padding: 14px 12px; text-align: center; color: var(--fg3); font-size: 12.5px; }

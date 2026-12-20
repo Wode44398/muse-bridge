@@ -59,13 +59,13 @@ function upstreamMessage(j, text) {
 }
 
 /**
- * fetch + 超时 + 取消 + 错误归一。json:true 时解析 JSON（非 2xx 一律抛 AdapterError，带上游原话）。
- * opts: { method, headers, body(对象自动 JSON), timeoutMs, signal, dispatcher, raw:true（返回 Response 不解析）, label }
+ * fetch + 超时 + 取消 + 错误归一。默认解析 JSON（非 2xx 一律抛 AdapterError，带上游原话）。
+ * opts: { method, headers, body(对象自动 JSON), timeoutMs, signal, dispatcher, raw:true（返回已下载的 Response）, label }
  */
 export async function http(url, { method = 'GET', headers = {}, body, timeoutMs = 120_000, signal, dispatcher, raw = false, label = '' } = {}) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(new AdapterError(`${label || '请求'}超过 ${Math.round(timeoutMs / 1000)} 秒未响应`, { code: 'timeout' })), timeoutMs);
-  const onAbort = () => ac.abort(signal.reason || new AdapterError('已取消', { code: 'aborted' }));
+  const onAbort = () => ac.abort(new AdapterError('已取消', { code: 'aborted' }));
   if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
   const isBuf = Buffer.isBuffer(body) || body instanceof Uint8Array;
@@ -73,25 +73,31 @@ export async function http(url, { method = 'GET', headers = {}, body, timeoutMs 
   const sink = traceStore.getStore();
   const rec = sink ? traceEntry(sink, { label, method, url, headers: sendHeaders, body }) : null;
   try {
-    let res;
+    let res, content;
     try {
       res = await fetch(url, {
         method, signal: ac.signal, headers: sendHeaders,
         ...(body !== undefined ? { body: isForm || isBuf || typeof body === 'string' ? body : JSON.stringify(body) } : {}),
         ...(dispatcher ? { dispatcher } : {}),
       });
+      // fetch 在收到响应头时就返回了。下载也要算在同一次超时里，且尚未读完时取消仍然有效。
+      content = raw && res.ok ? await res.arrayBuffer() : await res.text();
     } catch (e) {
-      if (ac.signal.aborted) { if (rec) rec.error = '已取消 / 超时'; throw ac.signal.reason instanceof Error ? ac.signal.reason : new AdapterError('已取消', { code: 'aborted' }); }
+      if (ac.signal.aborted) { if (rec) rec.error = '已取消 / 超时'; throw ac.signal.reason; }
       const why = String(e?.cause?.code || e?.cause?.message || e?.message || e);
+      // 上游已经响应：只能重查或重新下载，不可按连接失败重提生成。
+      if (res) {
+        if (rec) rec.error = `读取响应失败：${why}`;
+        throw new AdapterError(`读取服务响应失败：${why}`, { code: 'body_read', detail: why });
+      }
       if (rec) rec.error = `无法连接：${why}`;
       throw new AdapterError(`无法连接服务：${why}`, { code: 'network', detail: why });
     }
-    if (raw) {
-      if (!res.ok) { const t = await res.text().catch(() => ''); if (rec) traceResponse(sink, rec, res, t); throw httpError(res.status, t, label); }
+    if (raw && res.ok) {
       if (rec) traceResponse(sink, rec, res, null);
-      return res;
+      return new Response(res.body === null ? null : content, res);
     }
-    const text = await res.text();
+    const text = content;
     if (rec) traceResponse(sink, rec, res, text);
     let j = null; try { j = text ? JSON.parse(text) : null; } catch {}
     if (!res.ok) throw httpError(res.status, text, label, j);
@@ -159,7 +165,7 @@ export async function poll(check, { intervalMs = 4000, timeoutMs = 900_000, sign
 }
 
 /** 轮询查询时的瞬时错误（网络抖动、5xx、429、单次查询超时）：跳过这一轮，下一轮再查——钱已经花了，别因一次抖动丢结果。 */
-export const isTransient = (e) => !!e && e.code !== 'aborted' && (e.code === 'network' || e.code === 'timeout' || e.status === 429 || e.status >= 500);
+export const isTransient = (e) => !!e && e.code !== 'aborted' && (e.code === 'network' || e.code === 'body_read' || e.code === 'timeout' || e.status === 429 || e.status >= 500);
 /** 异步任务（视频 / 音乐）整体等待上限：排队加生成常超过 10 分钟，至少 30 分钟（单个请求的超时另算）。 */
 export const longWaitMs = (provider) => Math.max(1800, Number(provider?.timeoutSec) || 600) * 1000;
 

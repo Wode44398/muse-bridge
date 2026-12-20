@@ -6,6 +6,7 @@
 // endpoint; they live on a regional one (us-central1). So this uses its own
 // client/location, separate from the chat driver's 'global'.
 import { vertexGenAI, vertexClientKey } from '@bridge/core/runtime/google-clients.mjs';
+import { randomUUID } from 'node:crypto';
 
 const clients = new Map();
 function client(project, location, credentials) {
@@ -26,6 +27,7 @@ export async function generate({
   enhancePrompt, compressionQuality, seed, personGeneration, resizeMode,
   project, location, credentials, onProgress, onSubmit, signal, pollMs = 8000, timeoutMs = 600000,
 }) {
+  if (signal?.aborted) throw new Error('aborted');
   const ai = client(project, location, credentials);
   const config = {};
   // 条数：parameters.sampleCount（1–4，Vertex 文档）
@@ -65,6 +67,7 @@ export async function generate({
     if (signal && signal.aborted) throw new Error('aborted');
     if (Date.now() - start > timeoutMs) throw new Error('timeout');
     await new Promise((r) => setTimeout(r, pollMs));
+    if (signal?.aborted) throw new Error('aborted');
     if (onProgress) onProgress(Math.round((Date.now() - start) / 1000));
     op = await ai.operations.getVideosOperation({ operation: op });
   }
@@ -85,11 +88,12 @@ export async function fetchBytes(video, project, location, credentials) {
     const { tmpdir } = await import('node:os');
     const path = await import('node:path');
     const fs = await import('node:fs/promises');
-    const dest = path.join(tmpdir(), 'veo-' + Date.now() + '.mp4');
-    await ai.files.download({ file: video, downloadPath: dest });
-    const buf = await fs.readFile(dest);
-    fs.unlink(dest).catch(() => {});
-    return buf;
+    // 并发任务可能同毫秒取片，临时文件不能共用。
+    const dest = path.join(tmpdir(), 'veo-' + randomUUID() + '.mp4');
+    try {
+      await ai.files.download({ file: video, downloadPath: dest });
+      return await fs.readFile(dest);
+    } finally { await fs.unlink(dest).catch(() => {}); }
   }
   throw new Error('Veo 的响应中缺少 videoBytes 与 uri');
 }

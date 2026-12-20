@@ -1,6 +1,6 @@
 // POST /api/chat agent:'codex' 的入口：校验请求、定项目、过附件守卫，再交给编排（agents/codex.mjs）。
 // 模型 / 强度 / 服务档在编排里按所选号的模型目录夹紧（各号目录不同）；这里只挡掉不像 id 的值。
-// 项目制：会话绑定项目，项目 = 本机目录 = 这一轮的 cwd。
+import { PROJECTLESS, createChatWorkspace, chatWorkspace } from '../../projectless.mjs';
 
 import { draftMemory } from '../../settings/host-memory.mjs';
 import path from 'node:path';
@@ -39,7 +39,7 @@ function attachmentMetaOf(parsed, files) {
     }));
 }
 
-// 会话的项目：已有会话钉在它的项目上（老会话没有项目的归进工作空间项目），新会话要带 codexProjectId
+// 既有会话钉在原目录；只有旧版缺少归属的会话才补默认项目。
 export function projectOf(ctx, sessionId, wantId) {
   let projectId = wantId ? String(wantId) : '';
   let pinned = false;   // 已有会话：钉在它原来的项目上（那个项目从侧栏移除了也照样能续聊）
@@ -54,6 +54,10 @@ export function projectOf(ctx, sessionId, wantId) {
       if (projectId && projectId !== previous.projectId) return { status: 400, error: '无法将已有会话移至其他项目' };
       projectId = previous.projectId;
       pinned = true;
+      if (projectId === PROJECTLESS) {
+        try { return { project: chatWorkspace(ctx, previous) }; }
+        catch (e) { return { status: e.status, error: e.message }; }
+      }
     }
   }
   if (projectId === 'desktop-missing') return { status: 409, error: '原工作空间不可用，请恢复原目录后重新同步' };
@@ -74,10 +78,16 @@ export function projectOf(ctx, sessionId, wantId) {
 }
 
 export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, attachments, client = null }) {
-  const p = projectOf(ctx, sessionId, parsed.codexProjectId);
+  // 预热、打开首页和空消息都不应生成目录。
+  const fresh = !sessionId && (!parsed.codexProjectId || parsed.codexProjectId === PROJECTLESS);
+  const p = fresh ? {} : projectOf(ctx, sessionId, parsed.codexProjectId);
   if (p.error) return replyJson(res, p.status, { error: p.error });
-  const files = attachments([p.project.path]);
+  const files = attachments(fresh ? [] : [p.project.path]);
   if (!message && !files.length) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('empty message'); return; }
+  if (fresh) {
+    try { p.project = createChatWorkspace(ctx); }
+    catch { return replyJson(res, 409, { error: '无法创建对话目录' }); }
+  }
   return runCodexChat(req, res, {
     message, sessionId,
     codexModel: modelOf(parsed.codexModel, ctx),

@@ -212,3 +212,15 @@ test('拆分后所有基础档、速度、持续执行可组合，未确认选�
   selectModel({ model });
   assert.equal(powerOf().checked, false);
 });
+
+test('通用新线程不沿用上次项目，首轮认领时工作目录随会话保存', () => {
+  newThread({ projectId: 'p1' });
+  assert.equal(codex.projectId, 'p1');
+  newThread();
+  assert.equal(codex.projectId, '');
+  assert.equal(send('项目外对话'), true);
+  assert.equal(sse.sent.codexProjectId, 'projectless');
+  sse.stream.onEvent({ type:'session', sessionId:'outside', workspacePath:'/chat/a' });
+  assert.equal(threadOf('outside').workspacePath, '/chat/a');
+  assert.equal(codex.sessions.find(s => s.id === 'outside').projectId, 'projectless');
+});

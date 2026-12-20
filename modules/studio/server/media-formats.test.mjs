@@ -61,7 +61,7 @@ test('落盘：image/svg+xml 存成 .svg、image/gif 存成 .gif，侧车带宽�
   assert.equal(r.result[0].mime, 'image/svg+xml');
 });
 
-test('续改链：上一张是 SVG 就整条不带（按文生图出、结果仍进链）；GIF 标对 mime；中间夹着的 SVG 跳过', async () => {
+test('续改链：上一张是单独 SVG 就中止，不回退到文生图；GIF 标对 mime；中间夹着的 SVG 跳过', async () => {
   nextAssets = [{ bytes: gif(64, 64), mime: 'image/gif' }];
   const first = await jobs.startJob(admin, { kind: 'image', key: KEY, prompt: '第一张' }).done;
   const thread = first.result[0].id;
@@ -71,8 +71,10 @@ test('续改链：上一张是 SVG 就整条不带（按文生图出、结果仍
   assert.equal(lastReq.thread.turns[0].mime, 'image/gif');
   nextAssets = [{ bytes: PNG, mime: 'image/png' }];
   const third = await jobs.startJob(admin, { kind: 'image', key: KEY, prompt: '再改', thread }).done;
-  assert.equal(lastReq.thread, null, '最近一张是 SVG：不拿更早的位图顶上');
-  assert.equal(third.result[0].thread, thread);
+  assert.equal(third.state, 'error');
+  assert.match(third.error, /源图/);
+  assert.equal(lastReq.prompt, '矢量版', '没有再调上游');
+  media.save(media.newId(), PNG, 'png', { kind: 'image', sessionId: thread, created: Date.now() + 1 });
   await jobs.startJob(admin, { kind: 'image', key: KEY, prompt: '接着改', thread }).done;
   assert.deepEqual(lastReq.thread.turns.map((t) => t.mime), ['image/gif', 'image/png'], '中间的 SVG 跳过');
 });

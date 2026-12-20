@@ -19,7 +19,7 @@ export function threadMeta(dir, id) {
   let v = { at: Date.now(), title: '', projectId: null };
   try {
     const j = JSON.parse(readFileSync(path.join(dir, id + '.json'), 'utf8'));
-    v = { at: Date.now(), title: typeof j.title === 'string' ? j.title : '', projectId: j.projectId || null };
+    v = { at: Date.now(), title: typeof j.title === 'string' ? j.title : '', projectId: j.projectId || null, workspacePath: j.workspacePath };
   } catch {}
   metaCache.set(k, v);
   while (metaCache.size > 300) metaCache.delete(metaCache.keys().next().value);

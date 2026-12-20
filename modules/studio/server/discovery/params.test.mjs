@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as schema from './schema.mjs';
+import { checkCardInputs } from '../cards/inputs.mjs';
 import { applySpecs, genericCard, parseJsonParam } from '../cards/spec.mjs';
 import { mergeBuiltinWithSchema, coveredFields } from '../cards/merge.mjs';
 import { falAdapter, CARDS as FAL } from '../adapters/fal.mjs';
@@ -53,6 +54,30 @@ const falCtx = () => ({ secret: { key: 'k' }, signal: new AbortController().sign
 const repProvider = { id: 'p-r', dialect: 'replicate', baseUrl: 'https://api.replicate.com/v1', authStyle: 'bearer', headers: {}, params: {}, timeoutSec: 60 };
 const repOk = (out, mime) => (c) => (c.method === 'POST' ? json({ id: 'pred1', status: 'succeeded', output: out }, 201) : bin(Buffer.from('x'), mime));
 const repCtx = () => ({ secret: { key: 'k' }, signal: new AbortController().signal, pollMs: 1, progress() {}, submitted() {} });
+
+test('单值改图字段不会被多张素材覆盖，数组参考图照常保留', async () => {
+  const image = { type: 'string', format: 'uri' };
+  const card = schema.fromJsonSchema('image', { properties: {
+    prompt: { type: 'string' }, image_url: image, reference_images: { type: 'array', items: image, maxItems: 4 },
+  } });
+  const inputs = ['A', 'B'].map((value) => ({ role: 'edit', data: Buffer.from(value), mime: 'image/png' }));
+  const req = { kind: 'image', model: 'example/edit', card, inputs, prompt: '修改背景', params: {} };
+  const single = { status: 400, message: /image_url.*仅支持一个文件/ };
+  assert.throws(() => checkCardInputs(card, inputs), single);
+  assert.throws(() => checkCardInputs({ wire: () => ({}), wireExtra: card.wire }, inputs), single);
+  assert.throws(() => schema.wireExtraBody(card.wire, {}, req, (x) => x.data), single);
+  await withFetch(() => { throw new Error('不应提交'); }, async (calls) => {
+    await assert.rejects(falAdapter.run(req, falProvider, falCtx()), single);
+    await assert.rejects(replicateAdapter.run(req, repProvider, repCtx()), single);
+    assert.equal(calls.length, 0);
+  });
+  const mixed = [inputs[0], ...inputs.map((x) => ({ ...x, role: 'ref' }))];
+  checkCardInputs(card, mixed);
+  const body = schema.wireBody(card.wire, {}, { ...req, inputs: mixed }, (x) => x.data.toString());
+  assert.deepEqual(body, { prompt: req.prompt, image_url: 'A', reference_images: ['A', 'B'] });
+  const shared = schema.fromJsonSchema('image', { properties: { image_url: image } });
+  assert.throws(() => checkCardInputs(shared, mixed.slice(0, 2)), single);
+});
 
 // —— fixtures：转换前后 ——
 test('flux-dev：参数键不变（加速档标签修成中文）；没有复杂字段时原始参数说明不列东西', () => {

@@ -71,5 +71,5 @@ export function dateText(at) {
 }
 
 export function activeProject() {
-  return current().projectId || codex.projectId || codex.projects[0]?.id || '';
+  return current().projectId || codex.projectId || codex.projects[0]?.id || (codex.sessions.some(s => s.projectId === 'projectless') ? 'projectless' : '');
 }

@@ -12,13 +12,10 @@ import { existsSync } from 'node:fs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { writeSseHeaders, sseWrite, startHeartbeat } from '@bridge/core/runtime/sse.mjs';
 import * as vertexMedia from '@bridge/core/vertex-media.mjs';
-import {
-  VEO_MODELS, VEO_MODEL_DEFAULT, veoTaskOk, IMAGE_MODELS, TTS_MODELS, MUSIC_MODELS,
-} from '@bridge/core/config/capabilities.mjs';
+import { VEO_MODEL_DEFAULT } from '@bridge/core/config/capabilities.mjs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
 import { ID_RE } from '@bridge/core/jsonfile.mjs';
 import { startJob } from '../jobs.mjs';
-import { parseModelKey } from '../providers.mjs';
 import { registerLocalImageRoutes } from './local-image.mjs';
 
 // 按 id 取文件（GET /api/vertex/media）在核心 media-file.mjs；这里照旧转出 serveMediaFile。
@@ -28,9 +25,8 @@ export { serveMediaFile } from '@bridge/core/routes/media-file.mjs';
 const ownUpload = (p, ctx) => typeof p === 'string' && path.resolve(p).startsWith(path.resolve(ctx.uploads) + path.sep) && existsSync(p);
 const uploadInput = (role, p, ctx) => ({ role, upload: path.relative(path.resolve(ctx.uploads), path.resolve(p)).split(path.sep).join('/') });
 
-// 旧接口的模型参数：'<服务>/<模型>' 原样；认识的裸 id 原样；没给 / 不认识的 = ''（任务执行器用 Studio 的默认模型——
-// 设置里没选过就是内置默认，与以前的旧默认同一个）
-const pickModel = (v, known) => (typeof v === 'string' && (parseModelKey(v) || known.has(v)) ? v : '');
+// 显式指定的型号交给当前目录解析。旧白名单可能缺少新型号，不能悄悄改用默认服务。
+const pickModel = (v) => String(v ?? '').trim();
 
 const textErr = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain' }); res.end(msg); };
 const jsonOut = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -108,15 +104,20 @@ async function sseJob(req, res, identify, build, doneType, failText) {
 // —— 各接口的旧参数 → Studio 任务 ——
 function videoBuild(parsed, ctx) {
   const prompt = String(parsed.prompt ?? '').trim();
-  const model = pickModel(parsed.model, VEO_MODELS);
-  // 任务类型：不认或该模型不支持的一律回落 t2v；素材按任务取舍（Veo 收到尾帧却按 t2v 跑 = 白给钱）
-  const bare = parseModelKey(model) ? '' : (model || VEO_MODEL_DEFAULT);
-  const task = bare ? (veoTaskOk(bare, parsed.task) ? parsed.task : 't2v') : (['i2v', 'interp', 'ref'].includes(parsed.task) ? parsed.task : 't2v');
+  const model = pickModel(parsed.model);
+  const refs = parsed.referenceImages || [];
+  if (!Array.isArray(refs)) return { reject: '参考图列表格式无效' };
+  const task = parsed.task || (refs.length ? 'ref' : parsed.lastFrame ? 'interp' : parsed.image ? 'i2v' : 't2v');
+  if (!['t2v', 'i2v', 'interp', 'ref'].includes(task)) return { reject: '不支持该视频任务' };
+  if ((task === 'i2v' || task === 'interp') && !ownUpload(parsed.image, ctx)) return { reject: '未找到视频首帧' };
+  if (task === 'interp' && !ownUpload(parsed.lastFrame, ctx)) return { reject: '未找到视频尾帧' };
+  if (task === 'ref' && (!refs.length || refs.some((x) => !ownUpload(x, ctx)))) return { reject: '未找到视频参考图' };
+  if ((refs.length && task !== 'ref') || (parsed.lastFrame && task !== 'interp') || (parsed.image && !['i2v', 'interp'].includes(task))) return { reject: '视频素材与任务类型不符' };
   const inputs = [];
   if (task !== 't2v' && task !== 'ref' && ownUpload(parsed.image, ctx)) inputs.push(uploadInput('first', parsed.image, ctx));
   if (task === 'interp' && ownUpload(parsed.lastFrame, ctx)) inputs.push(uploadInput('last', parsed.lastFrame, ctx));
   if (task === 'ref' && Array.isArray(parsed.referenceImages)) {
-    for (const p of parsed.referenceImages.filter((x) => ownUpload(x, ctx)).slice(0, 3)) inputs.push(uploadInput('ref', p, ctx));
+    for (const p of refs) inputs.push(uploadInput('ref', p, ctx));
   }
   if (!prompt && !inputs.length) return { reject: 'empty prompt' };
   const params = {};
@@ -127,11 +128,14 @@ function videoBuild(parsed, ctx) {
 function imageBuild(chat) {
   return (parsed, ctx) => {
     const prompt = String((chat ? parsed.message : parsed.prompt) ?? '').trim();
-    const model = pickModel(parsed.model, IMAGE_MODELS);
+    const model = pickModel(parsed.model);
     const inputs = [];
+    if (parsed.image && !ownUpload(parsed.image, ctx)) return { reject: '未找到源图' };
+    if (parsed.images && (!Array.isArray(parsed.images) || parsed.images.some((x) => !ownUpload(x, ctx)))) return { reject: '未找到参考图' };
+    if (parsed.referenceId && !ID_RE.test(parsed.referenceId)) return { reject: '参考图编号无效' };
     if (ownUpload(parsed.image, ctx)) inputs.push(uploadInput('edit', parsed.image, ctx));
     // 本机 Qwen 的旧字段：images（多张参考，uploads 路径）/ referenceId（媒体库里的一张）
-    if (Array.isArray(parsed.images)) for (const p of parsed.images.slice(0, 10)) if (ownUpload(p, ctx)) inputs.push(uploadInput('ref', p, ctx));
+    if (Array.isArray(parsed.images)) for (const p of parsed.images) inputs.push(uploadInput('ref', p, ctx));
     if (!inputs.length && typeof parsed.referenceId === 'string' && ID_RE.test(parsed.referenceId)) inputs.push({ role: 'ref', asset: parsed.referenceId });
     if (chat ? !prompt : (!prompt && !inputs.length)) return { reject: chat ? 'empty message' : 'empty prompt' };
     const params = {};
@@ -140,11 +144,12 @@ function imageBuild(chat) {
     // 单发 /api/vertex/image 以前不传 temperature / topP 以外的对话参数：输出格式恒为图文
     if (!chat) delete params.outputFormat;
     // 会话 id（连续修改链的归并键）：续改时前端回传同一个；对话式首轮没有就新发一个（单发接口不进链）
-    const sessionId = chat ? (typeof parsed.sessionId === 'string' && ID_RE.test(parsed.sessionId) ? parsed.sessionId : vertexMedia.newId()) : null;
+    if (chat && parsed.sessionId && !ID_RE.test(parsed.sessionId)) return { reject: '续改会话编号无效' };
+    const sessionId = chat ? parsed.sessionId || vertexMedia.newId() : null;
     const turns = chat && Array.isArray(parsed.turns) ? parsed.turns.slice(-6).map((t) => ({ userText: String(t?.userText || ''), imageId: String(t?.imageId || '') })) : null;
     return {
       job: { kind: 'image', key: model, prompt, negative: typeof parsed.negativePrompt === 'string' ? parsed.negativePrompt : '', params, inputs, ...(sessionId ? { thread: sessionId } : {}) },
-      opts: { turns: turns || [] },
+      opts: { turns: turns?.length ? turns : null, newThread: chat && !parsed.sessionId && !turns?.length },
       sessionId,
     };
   };
@@ -153,7 +158,7 @@ function imageBuild(chat) {
 function ttsBuild(parsed) {
   const text = String(parsed.text ?? '').trim();
   if (!text) return { reject: 'empty text' };
-  const model = pickModel(parsed.model, TTS_MODELS);
+  const model = pickModel(parsed.model);
   const params = {};
   for (const k of ['voice', 'style', 'speakers']) if (parsed[k] !== undefined) params[k] = parsed[k];
   return { job: { kind: 'speech', key: model, prompt: text, params, inputs: [] } };
@@ -162,7 +167,7 @@ function ttsBuild(parsed) {
 function musicBuild(parsed) {
   const prompt = String(parsed.prompt ?? '').trim();
   if (!prompt) return { reject: 'empty prompt' };
-  const model = pickModel(parsed.model, MUSIC_MODELS);
+  const model = pickModel(parsed.model);
   return { job: { kind: 'music', key: model, prompt, negative: parsed.negativePrompt ? String(parsed.negativePrompt) : '', params: {}, inputs: [] } };
 }
 

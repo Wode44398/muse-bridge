@@ -75,7 +75,7 @@ test('pending / answer：审批走 /api/answer 的 decision，提问把选项文
   await assert.rejects(ops.answer(ctx, { id: 'nope', decision: 'once' }, { identity: {} }, kit), (e) => e.code === 'not_found');
 });
 
-test('send：在跑时 steer / queue 走会话操作接口；新会话要给 project', async (t) => {
+test('send：在跑时 steer / queue 走会话操作接口；新会话默认无项目，也可指定项目', async (t) => {
   const { ctx, kit, calls, addGen } = setup(t);
   addGen([]);
   await ops.send(ctx, { sessionId: SID, message: '顺便看下测试', whenBusy: 'steer' }, { identity: {} }, kit);
@@ -83,7 +83,14 @@ test('send：在跑时 steer / queue 走会话操作接口；新会话要给 pro
   const q = await ops.send(ctx, { sessionId: SID, message: '然后提交', whenBusy: 'queue' }, { identity: {} }, kit);
   assert.equal(q.status, 'queued');
   assert.equal(calls.at(-1).url, '/api/codex/thread/queue/add');
-  await assert.rejects(ops.send(ctx, { message: '新会话' }, { identity: {} }, kit), (e) => e.code === 'bad_args');
+  kit.internalRequest = async (_identity, method, url, body) => {
+    calls.push({ method, url, body });
+    return { sse:true, events:[{ type:'session', sessionId:SID }], res:{ detach() {} } };
+  };
+  await ops.send(ctx, { message:'新会话' }, { identity:{} }, kit);
+  assert.equal(calls.at(-1).body.codexProjectId, 'projectless');
+  await ops.send(ctx, { message:'项目会话', project:'p1' }, { identity:{} }, kit);
+  assert.equal(calls.at(-1).body.codexProjectId, 'p1');
 });
 
 test('overview：在跑的轮与在等的卡', (t) => {

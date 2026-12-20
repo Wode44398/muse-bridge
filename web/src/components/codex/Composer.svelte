@@ -50,7 +50,6 @@
   import { sendState, keyAction, placeholderKind, slashMatches, bangCommand } from '../../lib/codex/composer/logic.js';
   import { riseIn, lineOut } from '../../lib/codex/composer/fx.js';
 
-  let { onAddProject = null } = $props();
 
   /* ---------------- 环境 ---------------- */
   // 主指针是不是手指（软键盘上回车是换行、发送靠键）。跟着媒体查询走：平板接上 / 拔掉键盘鼠标时会变
@@ -78,7 +77,6 @@
   let planEl = $state(null);
   let aboveEl = $state(null);
   let ring = $state(null);
-  let projChip = $state(null);
   let sendKey = $state(null);
   let askPanel = $state(null);
   let collabChip = $state(null);
@@ -231,14 +229,14 @@
     '/memories': [t('此对话的记忆'), t('控制当前对话是否使用或生成记忆')],
     '/status': [t('上下文与额度'), t('上下文用量、5 小时与每周额度、当前账号')],
     '/fork': [t('从此处分叉'), t('复制此线程，并在新线程中继续')],
-    '/new': [t('新线程'), t('在当前项目中新建线程')],
+    '/new': [t('新线程'), t('不在项目中工作')],
   });
   const bang = $derived(isAdmin() && /^!/.test(text) ? bangCommand(text) ?? '' : null);
   const slashItems = $derived.by(() => {
     if (bang !== null) {
       return [{
         cmd: '!', bang: true, disabled: !inThread || !bang,
-        name: t('在项目中运行命令'),
+        name: t('在当前目录中运行命令'),
         desc: !inThread ? t('发送消息创建线程后，才可在其环境中运行命令') : bang || '',
       }];
     }
@@ -349,12 +347,6 @@
       return;
     }
     const isNew = !codex.sessionId;
-    if (isNew && !codex.projectId) {
-      voiceCancel();
-      localErr = t('请先选择项目');
-      if (projChip) { if (codex.projects.length) openPop('proj', projChip); else onAddProject?.(); }
-      return;
-    }
     const clip = recorder.finish();
     recorder = null;
     if (isNew) dispatch('cx-launch', { from: sendKey?.rect?.() || null });
@@ -436,11 +428,6 @@
       return;
     }
     const isNew = !codex.sessionId;
-    if (isNew && !codex.projectId) {
-      localErr = t('请先选择项目');
-      if (projChip) { if (codex.projects.length) openPop('proj', projChip); else onAddProject?.(); }
-      return;
-    }
     if (isNew) dispatch('cx-launch', { from: sendKey?.rect?.() || null });
     sendKey?.launch();
     const ok = send(body, { attachments: sendShape(atts) });
@@ -696,7 +683,7 @@
       <QueueStack bind:this={queueStack} {busy} onrecall={restoreQueued} onerror={(m) => { localErr = m; }} />
     </div>
 
-    <Tray {onAddProject} bind:ring bind:projChip space={collabSpace} bind:collabChip />
+    <Tray bind:ring space={collabSpace} bind:collabChip />
 
     <div
       class="comp sq"
@@ -776,7 +763,7 @@
       </div>
       <div class="comp-ask" bind:this={askEl}>
         {#if shownAsk}
-          <AskPanel bind:this={askPanel} ask={shownAsk} active={mode === 'ask'} admin={isAdmin()} root={proj?.path || ''} onanswer={onAnswer} />
+          <AskPanel bind:this={askPanel} ask={shownAsk} active={mode === 'ask'} admin={isAdmin()} root={thread.workspacePath || proj?.path || ''} onanswer={onAnswer} />
         {/if}
       </div>
     </div>

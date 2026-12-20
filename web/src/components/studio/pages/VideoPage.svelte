@@ -4,13 +4,15 @@
   import { t } from '../../../lib/i18n.js';
   import CreateFrame from '../CreateFrame.svelte';
   import Wall from '../wall/Wall.svelte';
-  import { studio } from '../../../modules/studio/media.svelte.js';
+  import { studio, currentModel, editingNow } from '../../../modules/studio/media.svelte.js';
 
   let { active = false, sideOpen = false, wide = false } = $props();
   const ins = $derived(studio.drafts.video.inputs);
   const hasRef = $derived(ins.some((x) => x.role === 'ref'));
   const hasFrame = $derived(ins.some((x) => x.role === 'first' || x.role === 'last'));
-  const placeholder = $derived(hasRef ? t('描述画面') : hasFrame ? t('描述运动') : t('描述画面和运动'));
+  const placeholder = $derived(editingNow('video') ? t('描述如何修改当前视频')
+    : studio.focus?.page === 'video' && currentModel('video')?.inputs?.video ? t('描述如何参考当前视频')
+    : hasRef ? t('描述画面') : hasFrame ? t('描述运动') : t('描述画面和运动'));
   // 参考图生成要文字；首尾帧可以不写
   const needText = (d) => !d.inputs.some((x) => x.role === 'first' || x.role === 'last');
 </script>

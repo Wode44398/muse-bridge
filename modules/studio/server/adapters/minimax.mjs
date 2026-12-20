@@ -31,7 +31,7 @@
 //      字幕（subtitle_enable：结果是另一个文件）；负面提示词与续改线程（这几个接口没有对应字段，req.negative / req.thread 忽略）。
 // 界面对数字总会发一个值：新加的数字参数默认值都是文档默认，等于默认时不发（声音效果三项全 0 且没选音效时 voice_modify 整组不发）。
 
-import { http, authHeaders, joinUrl, download, poll, dataUrl, AdapterError } from './http.mjs';
+import { http, authHeaders, joinUrl, download, poll, dataUrl, AdapterError, isTransient } from './http.mjs';
 import { P, opts, applySpecs } from '../cards/spec.mjs';
 import { registerDialectCards } from '../cards/dialects.mjs';
 
@@ -189,7 +189,7 @@ async function runVideo(req, provider, ctx, c) {
       r = checkBase(await c.call(q, { label: `${label}查询` }), label);
     } catch (e) {
       // 查询瞬时失败（限流 / 超时 / 网络 / 服务端）不让长任务整个判死，下一轮再查
-      if (e.status === 429 || e.status >= 500 || e.code === 'network' || e.code === 'timeout') { note = '查询暂时失败，重试中'; return {}; }
+      if (isTransient(e)) { note = '查询暂时失败，重试中'; return {}; }
       throw e;
     }
     if (!isObj(r)) throw new AdapterError(`${label}查询：返回的不是 JSON`);
@@ -208,7 +208,7 @@ async function runVideo(req, provider, ctx, c) {
   return { assets: [{ bytes: f.bytes, mime: /^video\//.test(f.mime) ? f.mime : 'video/mp4', meta }] };
 }
 
-async function runSpeech(req, provider, c) {
+async function runSpeech(req, provider, c, ctx) {
   const p = req.params || {};
   const text = String(req.prompt || '');
   if (!text.trim()) throw new AdapterError('朗读文本为空', { status: 400 });
@@ -251,6 +251,7 @@ async function runSpeech(req, provider, c) {
   }, provider.params, p.extra);
   const label = 'MiniMax 配音';
   const j = checkBase(await c.call('t2a_v2', { method: 'POST', body, label }), label);
+  if (isHttp(j?.data?.audio)) ctx.submitted?.();
   const bytes = await audioBytes(j?.data?.audio, c, label);
   const ex = j?.extra_info || {};
   const meta = {
@@ -351,7 +352,7 @@ export const minimaxAdapter = {
     if (!key) throw new AdapterError('此服务尚未配置 API Key');
     const c = clientOf(provider, key, ctx);
     if (req.kind === 'video') return runVideo(req, provider, ctx, c);
-    if (req.kind === 'speech') return runSpeech(req, provider, c);
+    if (req.kind === 'speech') return runSpeech(req, provider, c, ctx);
     if (req.kind === 'music') return runMusic(req, provider, c, ctx);
     throw new AdapterError('MiniMax 没有这种媒体：' + req.kind, { status: 400 });
   },

@@ -9,6 +9,7 @@ import { registryDir, LOCAL_ID } from '../pool/accounts.mjs';
 import { listAppServers } from '../runtime/instances.mjs';
 import { claimThread, threadAccount, canImportThread } from '../ownership.mjs';
 import { listProjects, createProject, renameProject, setProjectOrder } from '../codex-projects.mjs';
+import { PROJECTLESS } from '../projectless.mjs';
 import { scan, transcript } from './source.mjs';
 
 const settingsFile = () => path.join(registryDir(), 'desktop-sync.json');
@@ -43,7 +44,7 @@ async function inventory(ctx) {
   }
   return groups.filter(g => g.workspace || g.threads.length);
 }
-const revision = row => JSON.stringify([row.updated,row.title,row.pinned,row.archived]);
+const revision = row => JSON.stringify([row.updated,row.title,row.pinned,row.archived, ...(row.workspacePath === undefined ? [] : [PROJECTLESS, row.workspacePath])]);
 const baseline = groups => groups.flatMap(g => [g.key,...g.threads.map(t => t.id)]);
 
 export async function view(ctx, full) {
@@ -68,6 +69,7 @@ export async function configure(ctx, enabled) {
 }
 
 function projectFor(ctx, g, auto, seen, result) {
+  if (g.projectless) return { id: PROJECTLESS, name: '' };
   if (g.missing) return { id: 'desktop-missing', name: g.name };
   const file = ctx.codexProjects;
   const existing = listProjects(file).find(p => fold(p.path) === fold(g.path));
@@ -104,10 +106,11 @@ async function importOne(ctx, row, project) {
     }
   }
   if (!prev && !claimThread(ctx,id,LOCAL_ID)) return false;
-  const keepProject = prev && prev.projectId !== 'desktop-missing';
+  const keepProject = prev && prev.projectId !== 'desktop-missing' && prev.projectId !== PROJECTLESS && project.id !== PROJECTLESS;
   save(filename, {
     id, created: row.created, model: row.model, ...prev, accountId: LOCAL_ID,
     projectId: keepProject ? prev.projectId : project.id, projectName: keepProject ? prev.projectName : project.name,
+    workspacePath: row.workspacePath,
     title: prev?.customTitle ? prev.title : row.title || turns[0].text.slice(0,60),
     archived: prev?.archiveOverride ?? row.archived, pinned: row.pinned,
     updated: Math.max(prev?.updated || 0,row.updated), desktop: revision(row), turns,
@@ -127,13 +130,13 @@ export async function sync(ctx, selection = null) {
   const added = [];
   for (const g of groups) {
     const rows = g.threads.filter(t => t.changed && (auto ? t.linked || !seen.has(t.id) : selected.has(t.id)));
-    const want = !g.missing && (auto ? !seen.has(g.key) && g.workspace : selected.has(g.key));
+    const want = !g.projectless && !g.missing && (auto ? !seen.has(g.key) && g.workspace : selected.has(g.key));
     if (!rows.length && !want) continue;
     let project;
     try {
       project = projectFor(ctx,g,auto,seen,result);
       seen.add(g.key);
-      if (!g.missing && !initial.includes(project.id) && !project.removed) added.push(project.id);
+      if (!g.projectless && !g.missing && !initial.includes(project.id) && !project.removed) added.push(project.id);
     } catch { result.failed += rows.length || 1; continue; }
     for (const row of rows) {
       try {

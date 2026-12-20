@@ -47,19 +47,23 @@ export function lyria4Prompt(prompt, edit = {}) {
   const zh = /[\u3400-\u9fff]/.test(text);
   const has = (v) => typeof v === 'number' && Number.isFinite(v);
   const a = has(edit.from) ? mmss(edit.from) : '', b = has(edit.to) ? mmss(edit.to) : '';
-  const range = a && b;
+  // 用户只填起点或终点也要保留这个边界，不能扩大为全曲修改。
+  const range = a && b ? (zh ? `${a} 到 ${b}` : `Between ${a} and ${b}`)
+    : a ? (zh ? `${a} 之后` : `Starting at ${a}`) : b ? (zh ? `${b} 之前` : `Before ${b}`) : '';
   const tail = text ? (zh ? '：' + text : ': ' + text) : '';
   const dot = (x) => (/[。.!！?？]$/.test(x) ? x : x + (zh ? '。' : '.'));
   switch (op) {
     case 'inpaint':
-      if (zh) return range ? dot(`把 ${a} 到 ${b} 这一段重写${tail}`) + `${a} 之前和 ${b} 之后保持完全不变。` : dot(`重写指定的段落${tail}`) + '其余部分保持完全不变。';
-      return range ? dot(`Between ${a} and ${b}, rewrite this section${tail}`) + ` Keep everything before ${a} and after ${b} identical.` : dot(`Rewrite the targeted section${tail}`) + ' Keep everything else identical.';
+      if (zh) return dot(range ? `把 ${range} 这一段重写${tail}` : `重写指定的段落${tail}`)
+        + (a && b ? `${a} 之前和 ${b} 之后保持完全不变。` : '其余部分保持完全不变。');
+      return dot(range ? `${range}, rewrite this section${tail}` : `Rewrite the targeted section${tail}`)
+        + (a && b ? ` Keep everything before ${a} and after ${b} identical.` : ' Keep everything else identical.');
     case 'extend': return zh ? dot(`在这首歌的结尾续写${tail}`) : dot(`Extend the end of this song${tail}`);
     case 'prepend': return zh ? dot(`在 0:00 之前加一段新的前奏（prepend，原曲整体后移、不替换原来的开头）${tail}`) : dot(`Prepend a new intro before 0:00${tail}`);
     case 'cover': return zh ? dot(`把这首歌改编成新的风格，保留原来的旋律和歌词${tail}`) : dot(`Create a cover of this song in a new style, keeping its melody and lyrics${tail}`);
     case 'lyrics':
-      if (zh) return dot(`${range ? `把 ${a} 到 ${b} 的歌词` : '把歌词'}改成${tail || '新的歌词'}`) + '旋律、节奏和演唱音色不变，其余部分保持不变。';
-      return dot(`${range ? `Between ${a} and ${b}, change` : 'Change'} the lyrics${tail}`) + ' Keep the melody, rhythm and vocal timbre; keep everything else identical.';
+      if (zh) return dot(`${range ? `把 ${range} 的歌词` : '把歌词'}改成${tail || '新的歌词'}`) + '旋律、节奏和演唱音色不变，其余部分保持不变。';
+      return dot(`${range ? `${range}, change` : 'Change'} the lyrics${tail}`) + ' Keep the melody, rhythm and vocal timbre; keep everything else identical.';
     case 'stem': {
       const st = edit.stem || 'vocals';
       const en = STEM_EN[st] || st, cn = STEM_ZH[st] || st;
@@ -132,7 +136,10 @@ async function uploadClip(client, clip, signal) {
     await new Promise((r) => setTimeout(r, 1000));
     cur = await client.files.get({ name: f.name });
   }
-  return { fileUri: cur.uri || f.uri, mimeType: clip.mimeType };
+  if (cur.state && cur.state !== 'ACTIVE') throw new Error('Gemini 未完成音频处理，请稍后重试');
+  const fileUri = cur.uri || f.uri;
+  if (!fileUri) throw new Error('Gemini 未返回上传音频的地址');
+  return { fileUri, mimeType: clip.mimeType };
 }
 /** 素材 → 请求里的音频块：内联放得下就内联；放不下：有签名只传签名，没签名走 Files API */
 async function clipPart(client, clip, signal) {
@@ -168,6 +175,7 @@ async function generateLyria3({ model, prompt, images, song, audioRef, edit, edi
   const tries = editable ? 1 : 3;
   let lastText = '';
   for (let attempt = 0; attempt < tries; attempt++) {
+    if (signal?.aborted) throw new Error('已取消');
     const res = await client.models.generateContent(req);
     const blocked = lyriaBlockText(res);
     if (blocked) throw new Error(blocked);

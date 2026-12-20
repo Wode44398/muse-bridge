@@ -14,6 +14,7 @@ import { findGenBySession, genEmit } from '@bridge/core/runtime/gen.mjs';
 import { sourceOfEnvelope } from '@bridge/core/runtime/session-family/envelopes.mjs';
 import { ownsThread } from '../ownership.mjs';
 import * as codexHist from '../codex-history.mjs';
+import { chatWorkspace, PROJECTLESS } from '../projectless.mjs';
 import * as codexProjects from '../codex-projects.mjs';
 import * as pool from '../pool/index.mjs';
 import { codexGenKey } from '../agents/codex/gen.mjs';
@@ -86,7 +87,11 @@ export async function deliverToCodex(ctx, sessionId, text, { ifBusy = 'steer', f
   const meta = codexHist.readThreadMeta(sid, ctx.codexHist) || {};
   const prev = meta.model ? meta : (live?.events || []).find((e) => e && e.type === 'session') || {};
   const conv = codexHist.loadConversation(sid, ctx.codexHist);
-  let project = conv?.projectId ? codexProjects.getProject(ctx.codexProjects, conv.projectId) : null;
+  let project;
+  try {
+    project = conv?.projectId === PROJECTLESS ? chatWorkspace(ctx, conv)
+      : conv?.projectId ? codexProjects.getProject(ctx.codexProjects, conv.projectId) : null;
+  } catch (e) { return { ok: false, reason: e.message }; }
   if (!project) return { ok: false, gone: true, reason: '这个 Codex 会话的项目不在了' };
   try { project = { ...project, path: codexProjects.authorizeProjectPath(ctx, project.path) }; }
   catch (e) { return { ok: false, reason: '项目路径不可用：' + (e?.message || e) }; }

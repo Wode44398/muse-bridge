@@ -3,7 +3,17 @@ import assert from 'node:assert/strict';
 import { catKind, pageOf, splitKey, joinKey, fileKind, uploadRel } from './kinds.js';
 import { resolveValues, payloadParams, visibleSpec, optionsOf, roleState, jsonError, basicSpecs, advancedSpecs, promptLangs, textFitsLangs } from './params.js';
 import { layoutLineage, chainOf } from './lineage.js';
-import { PAGE_ASSET_KIND, mergeAssets, appendAssets, resetWallItems, pickWallJobs, matchModel, parseSide } from './walls.js';
+import { PAGE_ASSET_KIND, mergeAssets, appendAssets, resetWallItems, pickWallJobs, matchModel, parseSide, videoContinuation } from './walls.js';
+
+test('视频详情直接发带当前版本，同一条链不重复挂源片，返回作品墙后不续改', () => {
+  const root = { page: 'video', asset: { id: 'first' } };
+  const next = { page: 'video', asset: { id: 'second', thread: 'first' } };
+  assert.deepEqual(videoContinuation(root, []), { focus: root, implicit: root.asset, parent: 'first', thread: 'first' });
+  assert.deepEqual(videoContinuation(next, []), { focus: next, implicit: next.asset, parent: 'second', thread: 'first' });
+  assert.equal(videoContinuation(next, [{ role: 'video', asset: 'second' }]).implicit, null);
+  assert.equal(videoContinuation(null, []), null);
+  assert.equal(videoContinuation({ page: 'image', asset: root.asset }, []), null);
+});
 
 test('种类三套叫法互转', () => {
   assert.equal(catKind('voice'), 'speech');

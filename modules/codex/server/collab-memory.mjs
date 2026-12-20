@@ -14,6 +14,7 @@
 // 协作空间外（或这一家不参与、目录没钉住）：上面几个都回空，钩子什么都不做——developerInstructions、additionalContext、
 // sandboxPolicy、轮末行为与改动前逐字相同。全部绝不抛。
 
+import { PROJECTLESS } from './projectless.mjs';
 import path from 'node:path';
 import {
   memoryForSync, ensureMemoryDir, dirOutside, memoryBrief, memoryTurnNote, noteWrites,
@@ -38,6 +39,7 @@ export function codexMemorySection(ctx, cwd) {
 
 /** 每轮那一句（bridge.memory）：不在协作空间 / 没钉住 → ''。新线程首轮还没有线程 id：按这一轮记一个临时的，第一次只报目录。 */
 export function codexMemoryTurnNote(ctx, gen) {
+  if (gen?.projectId === PROJECTLESS) return '';
   try {
     const cwd = gen?.cwd || '';
     if (!ctx || !cwd) return '';
@@ -110,6 +112,7 @@ export function memoryWritesOf(gen) {
 
 // 开工：这个空间里的 Codex 线程开轮时建目录与骨架（旁路，不拖慢开轮；出错不影响这一轮）
 onCodexTurnStart((ctx, gen) => {
+  if (gen?.projectId === PROJECTLESS) return;
   try {
     const cwd = gen?.cwd || '';
     if (!ctx || !ctx.dataDir || !cwd) return;
@@ -134,6 +137,7 @@ const reportedOf = (gen) => (gen.memoryReported instanceof Set ? gen.memoryRepor
 // 最终内容的哈希对得上才算 codex 写的、才盖章）。stream.mjs 只对完成的条目调；被拒绝 / 失败的条目、恢复线程时的历史都不经过这里。
 // 同一个条目只报一次（按条目 id）。同步、不抛
 onCodexFileChange((ctx, gen, t) => {
+  if (gen?.projectId === PROJECTLESS) return;
   try {
     if (!ctx || !ctx.dataDir || !gen || t?.kind !== 'file_change' || t.status !== 'completed') return;
     if (t.id) {
@@ -153,6 +157,7 @@ onCodexFileChange((ctx, gen, t) => {
 // 收尾：这一轮里没即时报过的 .md 补报一次（via:'turn'，内核只当参考、不据此盖章）；正常情况下全都即时报过、这里什么都不发。
 // 内核只收落在已钉住记忆目录里的
 onCodexTurnEnd((ctx, gen) => {
+  if (gen?.projectId === PROJECTLESS) return;
   try {
     if (!ctx || !ctx.dataDir || !gen?.sessionId) return;
     const seen = gen.memoryReported instanceof Set ? gen.memoryReported : null;

@@ -23,6 +23,9 @@ const FX = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const fx = (f) => JSON.parse(readFileSync(path.join(FX, f), 'utf8'));
 const P = await import('../providers.mjs');
 const { cardFor } = await import('../cards/index.mjs');
+const { dialectCards } = await import('../cards/dialects.mjs');
+const { checkCardInputs } = await import('../cards/inputs.mjs');
+const { setModelConfig } = await import('../model-config/store.mjs');
 const { googleCard, googleCandidates } = await import('../cards/google.mjs');
 const { applySpecs } = await import('../cards/spec.mjs');
 const catalogMod = await import('../catalog.mjs');
@@ -40,6 +43,26 @@ const orVideo = (id) => OR_VIDEOS.find((m) => m.id === id);
 const keys = (params) => params.map((s) => s.key);
 const spec = (params, k) => params.find((s) => s.key === k);
 const values = (s) => s.options.map((o) => o.value);
+
+test('显式卡只在本方言内复用，覆盖配置缓存随卡和服务方言切换', () => {
+  const provider = { id: 'p-a011ec', owner: 'admin', dialect: 'fal' };
+  const entry = { id: 'example/video', kind: 'video', card: 'fal:fal-ai/kling-video/v3/pro/image-to-video' };
+  const foreign = { ...entry, card: 'ark:doubao-seedance-2-5-260628' };
+  assert.equal(dialectCards('fal', entry.id, foreign.card), null);
+  setModelConfig(provider.owner, provider.id, entry.id, { over: { defaults: { durationSeconds: 5 } } });
+  try {
+    const first = cardFor(provider, entry);
+    assert.deepEqual(first.inputs.images.roles, ['first', 'last']);
+    const text = cardFor(provider, { ...entry, card: 'fal:fal-ai/kling-video/v3/pro/text-to-video' });
+    assert.equal(text.inputs.images, undefined);
+    const invalid = cardFor(provider, foreign);
+    assert.throws(() => checkCardInputs(invalid, []), { status: 400, message: /模型卡与服务接口类型不匹配/ });
+    const ark = cardFor({ ...provider, dialect: 'ark' }, foreign);
+    assert.equal(ark.inputs.video.max, 10);
+    checkCardInputs(ark, [{ role: 'video' }]);
+    assert.equal(cardFor(provider, entry), first);
+  } finally { setModelConfig(provider.owner, provider.id, entry.id, { over: null }); }
+});
 
 // —— 解析：OpenRouter / Gemini / Vertex ——
 test('OpenRouter 目录：图像 63 + 视频 33，名字去掉厂商前缀、厂商单列；视频价目算成每秒价', () => {

@@ -117,3 +117,25 @@ test('目录缺失保留可读历史，不允许自动绑定默认目录',async 
   assert.ok(projectOf(ctx,id).error);
   assert.equal(listProjects(ctx.codexProjects).length,0);
 });
+
+test('桌面端无项目按原目录导入，同目录的普通项目和失效路径互不影响', async t => {
+  const {ctx, addProject, add}=fixture(t);
+  const cwd = addProject('normal');
+  const normal = add(cwd).id;
+  const chat = add(cwd).id;
+  const missing = add(path.join(ctx.cwd,'gone')).id;
+  writeFileSync(path.join(ctx.cwd,'.codex-global-state.json'), JSON.stringify({
+    'projectless-thread-ids':[chat,missing,normal],
+    'thread-project-assignments':{ [normal]:{ projectId:'p' } },
+  }));
+  const groups = (await view(ctx,true)).groups;
+  assert.equal(groups.find(g => g.projectless).threads.length,2);
+  const result = await sync(ctx,[normal,chat,missing]);
+  assert.equal(result.imported,3);
+  assert.equal(listProjects(ctx.codexProjects).length,1);
+  assert.equal(projectOf(ctx,chat).project.path,cwd);
+  assert.equal(projectOf(ctx,chat).project.id,'projectless');
+  assert.equal(projectOf(ctx,missing).status,409);
+  assert.notEqual(projectOf(ctx,normal).project.id,'projectless');
+  assert.equal((await sync(ctx,[chat,missing])).updated,0);
+});

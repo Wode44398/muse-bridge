@@ -6,6 +6,7 @@ import { memoryForThread, memoryConfig, syncGeneration } from '../../settings/ho
 import * as tools from '../../tools/index.mjs';
 import * as approvals from '../../approvals/index.mjs';
 import { effectiveSettings, behaviorThreadParams } from '../../settings.mjs';
+import { PROJECTLESS } from '../../projectless.mjs';
 import { codexMemorySection } from '../../collab-memory.mjs';
 import { codexSearchPolicy } from '@bridge/core/runtime/model-hub/search/index.mjs';
 
@@ -13,8 +14,9 @@ import { codexSearchPolicy } from '@bridge/core/runtime/model-hub/search/index.m
  * tools.threadTooling 的结果，再并进设置里的 Codex 行为：config 覆盖（网页搜索、推理摘要、回复详略、联网）、
  * 审批桥要的特性开关（线程级 features 是认的，不写各号 home 的配置）、自定义指令（拼在 developerInstructions 末尾）。
  */
-export async function threadSetup(ctx, { cwd, server, tooling = null, resume = false, viaHub = false, threadId = null, memoryDraft = null }) {
-  const t = await tools.threadTooling(ctx, { cwd, server, tooling, resume });
+export async function threadSetup(ctx, { cwd, projectId, server, tooling = null, resume = false, viaHub = false, threadId = null, memoryDraft = null }) {
+  const projectless = projectId === PROJECTLESS;
+  const t = await tools.threadTooling(projectless ? { ...ctx, projectless } : ctx, { cwd, server, tooling, resume });
   t.memory = await memoryForThread(ctx, server, threadId, viaHub, memoryDraft);
   // 跨账号迁入时，新进程在 resume 后才有这条线程的记录。
   if (threadId && t.memory.managed) t.beforeTurn = () => syncGeneration(server, threadId, t.memory);
@@ -40,7 +42,7 @@ export async function threadSetup(ctx, { cwd, server, tooling = null, resume = f
     t.params.developerInstructions = [t.params.developerInstructions, '## 用户的自定义指令\n' + b.instructions].filter(Boolean).join('\n\n');
   }
   // 协作空间的共用记忆（规矩 + MEMORY.md 快照）拼在最末：不跟着工具组走（没有任何组时也给）；空间外是 ''，原样不动
-  const mem = codexMemorySection(ctx, cwd);
+  const mem = projectless ? '' : codexMemorySection(ctx, cwd);
   if (mem) t.params.developerInstructions = [t.params.developerInstructions, mem].filter(Boolean).join('\n\n');
   return t;
 }

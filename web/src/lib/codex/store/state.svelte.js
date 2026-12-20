@@ -59,6 +59,7 @@ export function blankThread(id, patch = {}) {
     pendingSelection: null,   // 手动为下一轮选的档，历史和当前轮重放都不能覆盖
     accountId: '',
     projectId: '',
+    workspacePath: '',
     title: '',
     running: false,
     ...patch,

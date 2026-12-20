@@ -64,6 +64,14 @@ test('/api/codex/artifact：支持相对路径按项目根解析，并守住越�
   const outsideFile = path.join(outside, 'secret.txt');
   writeFileSync(outsideFile, 'nope');
 
+  await t.test('无项目的相对路径按各自目录解析，不允许读取另一条对话的产物', async () => {
+    const chat = '01a2879a-1f9e-7390-9a0e-f4e7b40c424f';
+    codexHist.ensureConversation(chat, ctx.codexHist, { projectId:'projectless', workspacePath:outside });
+    const url = base + '/api/codex/artifact?id=' + chat + '&path=';
+    assert.equal(await (await fetch(url + 'secret.txt')).text(), 'nope');
+    assert.equal((await fetch(url + encodeURIComponent(target))).status, 403);
+  });
+
   // 1) 相对路径 + Range → 206
   const rRel = await fetch(`${base}/api/codex/artifact?id=${sid}&path=${encodeURIComponent(rel)}`, {
     headers: { Range: 'bytes=0-3' },

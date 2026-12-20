@@ -40,6 +40,7 @@ globalThis.fetch = async (url, init = {}) => {
   const call = { url: u, body, headers: init.headers };
   calls.push(call);
   const r = reply ? reply(call) : {};
+  if (r instanceof Response) return r;
   return new Response(JSON.stringify(r), { status: 200, headers: { 'content-type': 'application/json' } });
 };
 test.after(() => { globalThis.fetch = realFetch; });
@@ -149,6 +150,9 @@ test('图像请求体大小保护：参考图 ≤3 张照旧；超过 3 张时�
   assert.equal(kept[0], turns[1]);
   const huge = Array.from({ length: 14 }, () => ({ role: 'ref', data: Buffer.alloc(2e6) }));
   assert.throws(() => fitImageBody([], huge), /参考图加起来太大/);
+  const last = big(13e6);
+  assert.throws(() => fitImageBody([last], refs4), /源图与参考图合计过大/);
+  assert.deepEqual(fitImageBody([last], [...refs4, { role: 'edit', data: PNG }]), [], '本轮另有改图对象，可移除历史');
 });
 
 // —— Nano Banana 3（2026-12-09 接入）——
@@ -204,6 +208,10 @@ test('NB3 请求体：背景与任务换成 API 枚举；放大只发图（续�
   assert.equal(parts[1].inlineData.data, Buffer.from('E').toString('base64'));
   const svg = imageContents({ prompt: '海报', inputs: [], thread }, { task: 'svg' });
   assert.equal(svg.contents.length, 1, 'SVG 分层不带续改链');
+  assert.deepEqual(svg.contents[0].parts, [{ inlineData: { data: Buffer.from('T').toString('base64'), mimeType: 'image/jpeg' } }, { text: '海报' }]);
+  const explicit = imageContents({ prompt: '海报', inputs: [pic('edit', 'E')], thread }, { task: 'svg' });
+  assert.equal(explicit.contents[0].parts.length, 2, '显式指定了源图就不再插入上一轮图片');
+  assert.throws(() => imageContents({ inputs: [pic('edit', 'E'), pic('mask', 'M')] }, { task: 'upscale' }), /蒙版/);
   const plain = imageContents({ prompt: '接着改', inputs: [], thread }, {});
   assert.equal(plain.contents.length, 3, '普通改图照旧带续改链');
 });
@@ -286,11 +294,11 @@ test('Omni 请求体：首尾帧两张图在前 + task image_to_video、时长�
   assert.deepEqual(ref.input.map((x) => x.type), ['image', 'image', 'text']);
   assert.equal(ref.response_format.duration, '12s');
   assert.deepEqual(ref.generation_config, { video_config: { task: 'reference_to_video' } });
-  // 以前的两种：一字不变（没有 generation_config）
+  // 文生和图生也保留交互，供下一轮续改
   assert.deepEqual(omni.buildRequest({ model: 'gemini-omni-1.1-flash', prompt: 'p', task: 't2v', aspectRatio: 'auto', durationSeconds: 12, resolution: '360p' }),
-    { model: 'gemini-omni-1.1-flash', input: 'p', response_format: { type: 'video', resolution: '360p', duration: '10s' }, background: true });
+    { model: 'gemini-omni-1.1-flash', input: 'p', response_format: { type: 'video', resolution: '360p', duration: '10s' }, background: true, store: true });
   assert.deepEqual(omni.buildRequest({ model: 'gemini-omni-1.1-flash', prompt: 'p', task: 'i2v', image: im('A'), aspectRatio: '9:16', durationSeconds: 5 }),
-    { model: 'gemini-omni-1.1-flash', input: [{ type: 'image', data: 'A', mime_type: 'image/png' }, { type: 'text', text: 'p' }], response_format: { type: 'video', aspect_ratio: '9:16', duration: '5s' }, background: true });
+    { model: 'gemini-omni-1.1-flash', input: [{ type: 'image', data: 'A', mime_type: 'image/png' }, { type: 'text', text: 'p' }], response_format: { type: 'video', aspect_ratio: '9:16', duration: '5s' }, background: true, store: true });
 });
 
 test('Omni 适配器：首帧 + 尾帧按 interp 发；1.2 的参考图按 ref 发', async () => {
@@ -312,6 +320,85 @@ test('Omni 适配器：首帧 + 尾帧按 interp 发；1.2 的参考图按 ref �
   const b2 = calls.find((c) => /interactions/.test(c.url)).body;
   assert.equal(b2.input.filter((x) => x.type === 'image').length, 6);
   assert.equal(b2.generation_config.video_config.task, 'reference_to_video');
+});
+
+test('Omni 续改沿用服务端交互；旧片和已过期的交互带原片，绝不返回输入回显', async () => {
+  const model = 'gemini-omni-1.2-flash', card = googleCard('gemini', model);
+  assert.equal(card.inputs.video.edit, true);
+  const src = { role: 'video', data: Buffer.from('source'), mime: 'video/mp4' };
+  const req = { kind: 'video', model, card, prompt: '改成傍晚', params: card.normalize({ durationSeconds: 12, resolution: '1080p' }) };
+  const edit = (previousInteractionId) => run('gemini', { ...req, inputs: [{ ...src, previousInteractionId }] });
+  calls = [];
+  reply = ({ body }) => body.previous_interaction_id === 'expired'
+    ? new Response('{"error":{"message":"interaction expired"}}', { status: 404 })
+    : { id: 'next', status: 'completed', steps: [
+      { type: 'user_input', content: [{ type: 'video', data: src.data.toString('base64') }] },
+      { type: 'model_output', content: [{ type: 'video', data: Buffer.from('new').toString('base64') }] },
+    ] };
+  const r = await edit('prev');
+  assert.equal(r.assets[0].bytes.toString(), 'new');
+  assert.equal(r.assets[0].meta.omniInteractionId, 'next');
+  assert.equal(calls[0].body.previous_interaction_id, 'prev');
+  assert.equal(calls[0].body.input, req.prompt);
+  assert.equal(calls[0].body.store, true);
+  assert.deepEqual(calls[0].body.response_format, { type: 'video', resolution: '1080p' });
+  await edit();
+  await edit('expired');
+  assert.equal(calls.length, 4);
+  for (const { body } of [calls[1], calls[3]]) {
+    assert.equal(body.previous_interaction_id, undefined);
+    assert.equal(body.generation_config.video_config.task, 'edit');
+    assert.deepEqual(body.input, [{ type: 'text', text: req.prompt }, { type: 'video', data: src.data.toString('base64'), mime_type: src.mime }]);
+  }
+  assert.throws(() => omni.buildRequest({ task: 'edit', model }), /源视频/);
+});
+
+test('Google 视频不把缺首帧、互斥素材、超量参考图或空文件悄悄变成别的任务', async () => {
+  calls = [];
+  for (const model of ['gemini-omni-1.2-flash', 'veo-3.1-fast-generate-001']) {
+    const card = googleCard('vertex', model);
+    for (const roles of [['last'], ['ref', 'first'], ['first', 'last', 'ref'], ['video', 'first'], Array(7).fill('ref')]) {
+      const inputs = roles.map((role) => ({ role, data: PNG, mime: 'image/png' }));
+      await assert.rejects(run('vertex', { kind: 'video', model, card, prompt: 'x', inputs }), /素材组合/);
+    }
+    await assert.rejects(run('vertex', { kind: 'video', model, card, inputs: [{ role: 'first', data: Buffer.alloc(0) }] }), /素材为空/);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('Omni 只接受最后一次用户输入之后的成片，旧成片和回显均不能冒充本轮结果', async () => {
+  const req = { model: 'gemini-omni-1.2-flash', task: 'edit', source: { previousInteractionId: 'old' }, prompt: 'x', apiKey: 'test', pollMs: 1, timeoutMs: 50 };
+  const step = (type, text) => ({ type, content: [{ type: 'video', mime_type: 'video/mp4', data: Buffer.from(text).toString('base64') }] });
+  const steps = [step('model_output', 'old'), step('user_input', 'input')];
+  calls = [];
+  reply = () => ({ id: 'new', status: 'completed', steps: [...steps, step('model_output', 'new')] });
+  assert.equal((await omni.generate(req)).bytes.toString(), 'new');
+  reply = () => ({ id: 'empty', status: 'completed', steps });
+  await assert.rejects(omni.generate(req), /未返回视频/);
+  reply = () => ({ id: 'stop', status: 'incomplete' });
+  await assert.rejects(omni.generate(req), /status=incomplete/);
+  assert.equal(calls.length, 3, '已结束的任务不再轮询');
+  calls = [];
+  reply = () => calls.length === 1 ? { id: 'now', status: 'in_progress' }
+    : new Response('{"error":{"message":"missing"}}', { status: 404 });
+  await assert.rejects(omni.generate(req));
+  assert.equal(calls.length, 2, '查询失败不重提');
+  assert.match(calls[1].url, /interactions\/now/);
+});
+
+test('Omni 创建回 503 时 SDK 不自动重复提交计费请求，过期会话的原片回退也只提交一次', async () => {
+  const req = { model: 'gemini-omni-1.2-flash', prompt: 'x', apiKey: 'test' };
+  for (const expired of [false, true]) {
+    calls = [];
+    const attempts = expired ? 2 : 1;
+    reply = ({ body }) => body.previous_interaction_id
+      ? new Response('{"error":{"message":"interaction expired"}}', { status: 404 })
+      : calls.length <= attempts ? new Response('{"error":{"message":"unavailable"}}', { status: 503 })
+        : { id: 'duplicate', status: 'completed', steps: [] };
+    const opts = expired ? { task: 'edit', source: { previousInteractionId: 'old', data: Buffer.from('x'), mime: 'video/mp4' } } : {};
+    await assert.rejects(omni.generate({ ...req, ...opts }));
+    assert.equal(calls.length, attempts);
+  }
 });
 
 test('Veo 适配器：条数 / 种子 / 人物生成 / 首帧适配进 parameters；多条视频每条一件作品', async () => {
@@ -359,6 +446,16 @@ test('配音卡：说话人模式（单人 / 双人对白）与 when；语言；
   assert.ok(devFlash && devFlash.id === 'google:gemini-2.5-flash-preview-tts' && devFlash.label === 'Gemini 2.5 Flash TTS');
   assert.ok(googleCard('gemini', 'gemini-2.5-pro-preview-tts'));
   assert.equal(googleCard('gemini', 'gemini-2.5-flash-tts'), null, 'dev API 上没有不带 -preview 的这个 id');
+});
+
+test('明确指定双人配音却缺少说话人或重名时，不能按单人生成', async () => {
+  calls = [];
+  const model = 'gemini-3.8-flash-tts', card = googleCard('gemini', model);
+  for (const speakerB of ['', '甲']) {
+    const params = card.normalize({ mode: 'multi', speakerA: '甲', voiceA: 'Kore', speakerB, voiceB: 'Puck' });
+    await assert.rejects(run('gemini', { kind: 'speech', model, card, params, prompt: '甲：你好' }), /双人对白/);
+  }
+  assert.equal(calls.length, 0);
 });
 
 test('配音规范化：没给 mode 行为同以前；single 忽略说话人；multi 才组 speakers；语言白名单', () => {
@@ -504,6 +601,9 @@ test('Lyria 4 卡：不收图、收一段音频；编辑方式只在「改这首
 
 test('Lyria 4 编辑指令：中文描述用中文指令、英文用英文；没选方式原样', () => {
   assert.equal(music.lyria4Prompt('加点鼓', {}), '加点鼓');
+  assert.match(music.lyria4Prompt('加点鼓', { edit: 'inpaint', from: 32 }), /0:32 之后/);
+  assert.match(music.lyria4Prompt('新歌词', { edit: 'lyrics', to: 90 }), /1:30 之前/);
+  assert.match(music.lyria4Prompt('new lyrics', { edit: 'lyrics', from: 0 }), /Starting at 0:00/);
   assert.equal(music.lyria4Prompt('换成电吉他独奏', { edit: 'inpaint', from: 40, to: 55 }), '把 0:40 到 0:55 这一段重写：换成电吉他独奏。0:40 之前和 0:55 之后保持完全不变。');
   assert.equal(music.lyria4Prompt('a soaring guitar solo', { edit: 'inpaint', from: 40, to: 75 }), 'Between 0:40 and 1:15, rewrite this section: a soaring guitar solo. Keep everything before 0:40 and after 1:15 identical.');
   assert.equal(music.lyria4Prompt('', { edit: 'extend' }), 'Extend the end of this song.');

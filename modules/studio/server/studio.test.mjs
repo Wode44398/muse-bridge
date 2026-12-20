@@ -180,6 +180,49 @@ test('目录：按种类分组、默认模型（设置 > 内置默认 > 第一�
   assert.ok(catalogMod.resolveBare('gpt-image-2.5-sunburst', 'image', 'u:bob'), '成员也能用管理员共享的');
 });
 
+test('视频详情续改从本人源片恢复交互，沿用同一条链，切服务不传交互编号', async () => {
+  const ctx = { ...admin, media: path.join(tmp, 'omni-clips') };
+  const adapter = adapterFor('gemini'), saved = adapter.run;
+  const model = 'gemini-omni-1.2-flash', card = googleCard('gemini', model);
+  const provider = P.createProvider({ dialect: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: 'test', models: [{ id: model, kind: 'video' }] }, 'admin');
+  const body = { kind: 'video', key: provider.id + '/' + model, prompt: '修改灯光' };
+  const data = Buffer.from('clip');
+  let seen;
+  adapter.run = async (req) => {
+    seen = req;
+    return { assets: [{ bytes: data, mime: 'video/mp4', meta: { omniInteractionId: 'server-only', width: 100, duration: 5 } }] };
+  };
+  try {
+    const send = async (extra) => {
+      const result = await jobs.startJob(ctx, { ...body, ...extra }, { autoSave: false }).done;
+      assert.equal(result.state, 'done', result.error);
+      assert.ok(!JSON.stringify(result).includes('server-only'));
+      return result.result[0];
+    };
+    const root = await send({});
+    const follow = (asset) => send({ inputs: [{ role: 'video', asset, previousInteractionId: 'untrusted' }], thread: media.newId() });
+    const next = await follow(root.id);
+    assert.equal(seen.inputs[0].previousInteractionId, 'server-only');
+    assert.equal(seen.thread, null);
+    assert.deepEqual(next.parents, [root.id]);
+    const last = await follow(next.id);
+    assert.equal(last.thread, root.id);
+    assert.deepEqual(last.parents, [next.id]);
+    assert.equal(assets.listAssets(ctx.media, { kind: 'video', thread: root.id }).items.length, 3);
+    const viaApi = await send({ parent: next.id, thread: root.id });
+    assert.deepEqual(viaApi.parents, [next.id]);
+    assert.equal(seen.inputs[0].previousInteractionId, 'server-only');
+    assert.throws(() => jobs.startJob(ctx, { ...body, thread: root.id, parent: next.id, inputs: [{ role: 'video', asset: root.id }] }), /不一致/);
+    media.updateMeta(root.id, { provider: 'different' }, ctx.media);
+    await follow(root.id);
+    assert.equal(seen.inputs[0].previousInteractionId, undefined);
+    assert.deepEqual(seen.inputs[0].data, data);
+    assert.throws(() => jobs.startJob(ctx, { ...body, thread: root.id }), /源视频/);
+    assert.throws(() => jobs.startJob(admin, { ...body, inputs: [{ role: 'video', asset: root.id }] }), /素材作品不见了/);
+    assert.throws(() => jobs.checkInputs(card, [{ role: 'video' }, { role: 'first' }]), /移除其他素材/);
+  } finally { adapter.run = saved; P.deleteProvider(provider.id, 'admin'); }
+});
+
 test('任务：跑完存进媒体库（侧车带 provider / params / parents / jobId）、自动存进工作空间、总线推平铺的 studio.job', async () => {
   const seen = [];
   busSubscribe('admin', { write: (s) => { const m = /data: (.*)/.exec(String(s)); if (m) { try { seen.push(JSON.parse(m[1])); } catch {} } return true; }, on() {}, once() {}, writableEnded: false, destroyed: false });
@@ -283,6 +326,93 @@ test('任务：续改链带上一张出图与签名；取消——没发出去�
   } finally { failWith = null; }
 });
 
+test('图像续改选中旧分支和同批第二张，来源缺失或选错组时不发生成', async () => {
+  const ctx = { ...admin, media: path.join(tmp, 'versions') };
+  const model = catalogMod.catalog('admin').kinds.image.defaults;
+  const key = model.provider + '/' + model.model;
+  const root = media.newId(), batchId = media.newId();
+  let at = Date.now();
+  const save = (prompt, parents, extra = {}, id = media.newId()) => {
+    media.save(id, PNG, 'png', { kind: 'image', created: ++at, prompt, sessionId: root, parents, signature: prompt, ...extra }, ctx.media);
+    return id;
+  };
+  save('起点', [], {}, root);
+  save('甲', [root], { batchId, batchIndex: 0 });
+  const b = save('乙', [root], { batchId, batchIndex: 1 });
+  const child = save('乙的修改', [b]);
+  for (let n = 0; n < 8; n++) save('其他分支', [root]);
+  const submit = (parent, extra = {}) => jobs.startJob(ctx, { key, kind: 'image', prompt: '再改', thread: root, parent, ...extra }, { autoSave: false }).done;
+  const result = await submit(child);
+  assert.equal(result.state, 'done', result.error);
+  assert.deepEqual(lastReq.thread.turns.map((x) => x.imageId), [root, b, child]);
+  assert.equal(lastReq.thread.turns[1].signature, '乙');
+  assert.equal(lastReq.inputs[0].asset, child);
+  assert.equal((await submit(b, { inputs: [{ role: 'ref', asset: child }] })).state, 'done');
+  assert.deepEqual(lastReq.inputs.map((x) => x.asset), [b, child]);
+  const before = lastReq;
+  assert.equal((await submit(media.newId())).state, 'error');
+  assert.equal((await submit(child, { thread: media.newId() })).state, 'error');
+  assert.equal(lastReq, before);
+  assert.throws(() => jobs.startJob(ctx, { key, kind: 'image', thread: 'broken', prompt: 'x' }), /会话编号/);
+});
+
+test('入队后立即取消及等待限流重试期间取消，都不再调用上游；受理后下载限流不重发', async () => {
+  const model = catalogMod.catalog('admin').kinds.image.defaults;
+  const body = { key: model.provider + '/' + model.model, kind: 'image', prompt: '取消测试' };
+  const saved = OR.run;
+  let n = 0;
+  try {
+    OR.run = async () => { n++; throw Object.assign(new Error('限流'), { status: 429 }); };
+    const first = jobs.startJob(admin, body);
+    jobs.cancelJob('admin', first.job.id);
+    assert.equal((await first.done).state, 'canceled');
+    await wait();
+    assert.equal(n, 0);
+    assert.equal(jobs.getJob('admin', first.job.id).state, 'canceled');
+    const second = jobs.startJob(admin, body, { onEvent: (ev) => {
+      if (ev.state === 'running' && ev.note?.includes('重试')) jobs.cancelJob('admin', ev.id);
+    } });
+    assert.equal((await second.done).state, 'canceled');
+    await wait(2100);
+    assert.equal(n, 1);
+    OR.run = async (_, __, actx) => { n++; actx.submitted(); throw Object.assign(new Error('下载限流'), { status: 429 }); };
+    const events = [];
+    const third = await jobs.startJob(admin, body, { onEvent: (ev) => events.push(ev) }).done;
+    assert.equal(third.state, 'error');
+    assert.equal(n, 2);
+    assert.equal(events.at(-1).uncancelable, true);
+    assert.equal(events.at(-1).prompt, body.prompt);
+    assert.equal(events[0].key, body.key);
+  } finally { OR.run = saved; }
+});
+
+test('视频互斥素材、缺首帧、音乐缺原曲、放大无源图时拒绝提交', () => {
+  const card = googleCard('gemini', 'gemini-omni-1.2-flash');
+  const f = (role) => ({ role, size: 1, file: 'x.png' });
+  assert.throws(() => jobs.checkInputs(card, [f('last')]), /首帧/);
+  assert.throws(() => jobs.checkInputs(card, [f('ref'), f('first')]), /参考图/);
+  assert.doesNotThrow(() => jobs.checkInputs(card, [f('first'), f('last')]));
+  for (const [kind, id, params, message] of [['image', 'gemini-nano-banana-3', { task: 'upscale' }, /源图/], ['music', 'lyria-4', { edit: 'extend' }, /原曲/]]) {
+    const resolved = { card: googleCard('gemini', id), provider: { dialect: 'gemini' }, entry: { id } };
+    assert.throws(() => jobs.startJob(admin, { kind, params, prompt: 'test' }, { resolved }), message);
+  }
+});
+
+test('下载链接返回 HTML 或 JSON 时整批不落库，不报告生成成功', async () => {
+  const ctx = { ...admin, media: path.join(tmp, 'error-pages') };
+  const model = catalogMod.catalog('admin').kinds.image.defaults;
+  const key = model.provider + '/' + model.model;
+  const saved = OR.run;
+  try {
+    for (const text of ['<!DOCTYPE html><title>error</title>', '{"error":"expired"}']) {
+      OR.run = async () => ({ assets: [{ bytes: PNG, mime: 'image/png' }, { bytes: Buffer.from(text), mime: 'image/jpeg' }] });
+      const result = await jobs.startJob(ctx, { kind: 'image', key, prompt: 'test' }, { autoSave: false }).done;
+      assert.equal(result.state, 'error');
+      assert.equal(media.listRecords(ctx.media).length, 0);
+    }
+  } finally { OR.run = saved; }
+});
+
 test('任务：蒙版（mask）是能传的角色——收不收看卡上的 inputs.mask；PNG、要配正好一张 edit', () => {
   writeFileSync(path.join(tmp, 'vault', 'm.png'), PNG);
   writeFileSync(path.join(tmp, 'vault', 'm.jpg'), PNG);
@@ -383,6 +513,14 @@ test('旧接口转接：/api/vertex/image 走任务、响应形状不变；没�
   assert.equal(media.get(j.id).wsPath, undefined, '旧接口不自动存进工作空间');
   const chat = JSON.parse((await call('/api/vertex/image-chat', { message: '续改', model: 'gpt-image-2.5-sunburst' })).out);
   assert.equal(chat.ok, true); assert.ok(chat.sessionId);
+  const follow = JSON.parse((await call('/api/vertex/image-chat', { message: '改色', sessionId: chat.sessionId })).out);
+  assert.equal(follow.ok, true);
+  assert.equal(lastReq.thread.turns.at(-1).imageId, chat.id);
+  const before = lastReq;
+  assert.equal((await call('/api/vertex/video', { prompt: 'x', task: 'interp' })).status, 400);
+  assert.equal((await call('/api/vertex/image', { prompt: 'x', image: 'gone.png' })).status, 400);
+  assert.equal(JSON.parse((await call('/api/vertex/image', { prompt: 'x', model: 'no-model' })).out).ok, false);
+  assert.equal(lastReq, before);
   const bad = await call('/api/vertex/image-chat', { message: '' });
   assert.equal(bad.status, 400);
 });

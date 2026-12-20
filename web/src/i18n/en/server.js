@@ -204,6 +204,8 @@ export default {
   '操作失败': 'Something went wrong',
   '不能把已有会话切换到另一个项目': 'An existing session can’t be moved to another project',
   '无法将已有会话移至其他项目': 'An existing session can’t be moved to another project',
+  '无法创建对话目录': 'Couldn’t create the chat folder',
+  '对话目录不可用，请恢复原目录后重试': 'Chat folder unavailable. Restore the original folder and try again.',
   '请先选择或创建项目': 'Choose or create a project first',
   '项目不存在或无权访问': 'Project not found, or you don’t have access',
   '项目路径不可用': 'The project path is unavailable',
@@ -809,6 +811,18 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  'Codex 支持无项目对话':
+    'Chat outside a project in Codex',
+  '新建线程可直接发送消息，也可在输入栏选择项目。无项目对话在侧栏单独列出，各有独立文件夹。导入 Codex 桌面端的无项目对话时保留原目录。':
+    'Start a chat directly or choose a project in the composer. Chats outside projects appear in their own sidebar section and each gets a separate folder. Imported Codex desktop chats keep their original folders.',
+  'Media Studio 续改与生成任务可靠性修复':
+    'More reliable edits and generation in Media Studio',
+  '图片续改保留选中的版本和参考图。素材缺失或模型不匹配时提示处理。修复取消后仍提交、获取结果失败时重复生成等问题，已受理的任务重新提交前会提示计费风险。':
+    'Image edits now respect the selected version and references. Missing inputs and incompatible models are flagged. Fixed repeat submissions after cancellation or failed downloads. Resubmitting accepted jobs now prompts for confirmation.',
+  'Media Studio 视频详情支持直接续改':
+    'Edit videos directly in Media Studio',
+  '在视频详情页直接补充提示词，Omni 会基于当前视频生成新版本。输入框显示源视频，移除后可新建。模型不支持视频输入时会提示切换，避免单独提交补充提示词。':
+    'Follow-up prompts in video details now edit the current video with Omni. Remove the source thumbnail to start fresh. If the model does not accept video, switch models before sending.',
   'Codex 桌面端导入与同步':
     'Import and sync Codex Desktop chats',
   '管理员可在设置的 Codex 页面中，按工作空间或对话选择导入本机 Codex 桌面端记录，也可全选。开启自动同步后，每分钟更新已导入的对话，并添加新的工作空间和对话。未选择的已有对话保持不变。':
