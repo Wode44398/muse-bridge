@@ -69,7 +69,7 @@ test("目录的 fast 表与 2026-10-14 实测一致", () => {
   // Fable 5.2（2026-11-09）：官方文档写明 Claude API 支持 fast（$16/$80），没有 key 实测
   // Opus 4.8 的 fast 已弃用、2026-11-30 移除（官方 fast-mode 页），不再标 fast
   for (const m of ["claude-fable-5-2", "claude-opus-5-5", "claude-opus-5"]) assert.equal(modelSupportsFast("anthropic", m), true, m);
-  for (const m of ["claude-sonnet-5-5", "claude-sonnet-4-6", "claude-opus-4-7", "claude-haiku-5-5", "claude-opus-4-8"]) assert.equal(modelSupportsFast("anthropic", m), false, m);
+  for (const m of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-4-6", "claude-opus-4-7", "claude-haiku-5-5", "claude-opus-4-8"]) assert.equal(modelSupportsFast("anthropic", m), false, m);
   assert.equal(modelSupportsFast("kimi", "k3"), false);
 });
 
@@ -164,8 +164,8 @@ test("Fable 5.2 走 adaptive + effort，不发 budget_tokens（发了必 400）"
 });
 
 test("前缀检查强制的型号：只认 Fable / Mythos 5.2 及以后", () => {
-  for (const m of ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-3", "claude-fable-6", "claude-fable-5-2[1m]"]) assert.equal(enforcesPrefixCheck(m), true, m);
-  for (const m of ["claude-fable-5-1", "claude-fable-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "k3"]) assert.equal(enforcesPrefixCheck(m), false, m);
+  for (const m of ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-3", "claude-fable-6", "claude-fable-5-2[1m]", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-7", "claude-opus-6", "claude-sonnet-5-6[1m]"]) assert.equal(enforcesPrefixCheck(m), true, m);
+  for (const m of ["claude-fable-5-1", "claude-fable-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-haiku-5-5", "k3"]) assert.equal(enforcesPrefixCheck(m), false, m);
 });
 
 test("Fable 5.2 + 官方端点：带 drop_block 与 beta 头；和 fast 的 beta 头并在一起", async () => {

@@ -6,8 +6,8 @@ import test from "node:test";
 import { defaultModel } from "./catalog.ts";
 import { configWritesSettled, getConfig, setConfig } from "./config.ts";
 
-test("Claude 的厂商默认是 Opus 5.5，不是老的 Sonnet 4.6", () => {
-  assert.equal(defaultModel("anthropic"), "claude-opus-5-5");
+test("Claude 的厂商默认是 Opus 5.6，不是老的 Sonnet 4.6", () => {
+  assert.equal(defaultModel("anthropic"), "claude-opus-5-6");
 });
 
 test("切走再切回：继承这家上次用的型号与深度，并落盘", async () => {

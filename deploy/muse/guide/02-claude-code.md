@@ -119,10 +119,10 @@ Claude Code 是 Anthropic 的编程 / 通用 agent，在这台 VM 上替用户�
 
 ## 模型、思考深度
 
-- 输入框里右下角、发送按钮左边有两个芯片。第一个是模型（显示型号名，比如 Opus 5.5），点开选（菜单是英文的）。主列表：Fable 5.2、Opus 5.5、Sonnet 5.5、Haiku 5.5；**「More models」** 里还有更早的型号（Fable 5.1、Haiku 4.5、Opus 5 等），以及模型中心里加给 Claude 的别家模型；模型多的时候里面有 **「搜索模型」**（Search models）。**默认是 Opus 5.5。**
-- Fable 5.2、Opus 5.5 等新型号自动用 1M 上下文。Fable 5.2 比 Fable 5.1 便宜两成，单次最多能写 128K。
-- **速度档**（菜单最底下的 **「Speed」** 一行，原来的 Fast mode 开关与两格分段已换成一枚拨档，外观与 Effort 拉条一致）：Standard 一侧不显示图形，Fast 是一枚闪电，Ultrafast 是两枚叠放的闪电（图形取自 Claude 官方图标）。整行均可点按——点按「Speed」文字即切换到下一档，也可按住滑钮拖动或用键盘左右键换档。型号有速度档才出这一行：Fable 5.2 和部分 Opus 型号只有 Standard 和 Fast 两档（更快、更费额度；账号没开通 Fast 时选了也不会生效）；模型中心里接 OpenAI 官方 API 的型号能开 Fast，其中几个较新的 GPT 型号还能开 Ultrafast（其余服务的型号没有这一行）。选了 Fast / Ultrafast，输入框与定时任务表单里模型名后面会同步画出对应的闪电；换到不支持这一档的型号时自动按它能开的最高一档发（Codex、dimensio、Antigravity 分页的控件不变）。
-- 第二个芯片（显示 Medium、High 这类字样）是思考深度（Effort）：Low · Medium · High · Extra · Max。没选时 Fable 5.2、Opus 5.5 和 Haiku 5.5 默认 Medium，大多数型号默认 High。选过的深度会带到新对话里。
+- 输入框里右下角、发送按钮左边有两个芯片。第一个是模型（显示型号名，比如 Opus 5.6），点开选（菜单是英文的）。主列表：Fable 5.2、Opus 5.6、Sonnet 5.6、Haiku 5.5；**「More models」** 里还有更早的型号（Opus 5.5、Sonnet 5.5、Fable 5.1、Haiku 4.5、Opus 5 等），以及模型中心里加给 Claude 的别家模型；模型多的时候里面有 **「搜索模型」**（Search models）。**默认是 Opus 5.6。**
+- Fable 5.2、Opus 5.6、Sonnet 5.6、Opus 5.5 等新型号自动用 1M 上下文、单次最多可输出 128K。Fable 5.2 比 Fable 5.1 便宜两成。
+- **速度档**（菜单最底下的 **「Speed」** 一行，原来的 Fast mode 开关与两格分段已换成一枚拨档，外观与 Effort 拉条一致）：Standard 一侧不显示图形，Fast 是一枚闪电，Ultrafast 是两枚叠放的闪电（图形取自 Claude 官方图标）。整行均可点按——点按「Speed」文字即切换到下一档，也可按住滑钮拖动或用键盘左右键换档。型号有速度档才出这一行：Fable 5.2 和部分 Opus 型号（如 Opus 5.5、Opus 5）只有 Standard 和 Fast 两档（更快、更费额度；账号没开通 Fast 时选了也不会生效）；Opus 5.6 在订阅与官方 API 上暂不提供 Fast，选中它时不显示 Speed 控件，需要 Fast 时改选 Opus 5.5 或 Fable 5.2；模型中心里接 OpenAI 官方 API 的型号能开 Fast，其中几个较新的 GPT 型号还能开 Ultrafast（其余服务的型号没有这一行）。选了 Fast / Ultrafast，输入框与定时任务表单里模型名后面会同步画出对应的闪电；换到不支持这一档的型号时自动按它能开的最高一档发（Codex、dimensio、Antigravity 分页的控件不变）。
+- 第二个芯片（显示 Medium、High 这类字样）是思考深度（Effort）：Low · Medium · High · Extra · Max。没选时 Fable 5.2、Opus 5.6、Sonnet 5.6、Opus 5.5 和 Haiku 5.5 默认 Medium，大多数其他型号默认 High。选过的深度会带到新对话里。
 - **Ultracode** 不是一档深度，是拉条下面单独的一个勾选：勾上后拉条变成紫色，任何一档都能配 Ultracode，芯片上的档名也变成紫色。它会动用大量子 agent，最慢、最费额度；只对当前对话生效，新对话从关着开始。要「设置 → Claude Code → 对话与工作流」里的 **「动态工作流」**（Dynamic workflows）开着（关着时面板里会提示）；账号用不了时这一轮照常按所选深度跑，芯片的紫色会褪掉。以前选过 Ultracode 的对话会自动变成 Extra + Ultracode。
 - **接别家的模型**：现在统一在 **「设置 → 模型中心」**（Settings → Model Hub）里加——DeepSeek、Kimi、OpenRouter 这类 Anthropic / OpenAI 兼容接口，管理员添加时勾上给 Claude 用；管理员配了 Google 云凭据的话，还能把 Vertex 上的 Gemini 型号开给 Claude。原来 Claude 设置里的「自定义 API」入口已经挪到这一页：管理员以前加的服务，更新后自动并进模型中心，正在用它的老对话照常能接着聊；成员在同一页里管自己的那一份（用自己的 Key，只有自己能用）。加好的模型出现在模型菜单的 **「More models」** 里，按服务分组；管理员共享给成员的服务，组名后面写着 **「管理员共享」**（Shared by admin）。怎么加、怎么分给各个 agent、在 Muse 上要先放行哪些网站，见 10-model-hub.md。
 - 模型和深度按对话记住，也会作为新对话的默认值（多设备同步）。一个对话的模型和深度以服务器上记的为准，只有你在这台设备上刚挑、还没发出去的选择暂时留在本机；以前在跑的对话正重新连接时点「新对话」，可能被拽回那个对话、芯片还被改成新对话的默认模型（比如正跑 Fable 的显示成 Opus），已经修好，改错了的芯片打开对话就自己改回来。父会话改了子会话的模型（见「会话协作」），子会话的芯片也跟着变。芯片带虚线下划线 = 这个对话实际用的和你选的不一样（比如安全回退换过模型），鼠标悬停看说明。
@@ -175,7 +175,7 @@ Claude Code 页的输入框上住着一只像素小螃蟹 Clawd（桌面宠物�
 ### 后台任务和「本轮挂起」
 
 - Claude 可能把活交给后台：子 agent、工作流（一大批子 agent）、后台命令。对话里会出现 agent 行、工作流卡片，点开在工作台的「任务」里看实时过程。
-- 工作流卡下面有一行写着各个子 agent 用的模型，比如「DeepSeek-V4-Pro ×2 · Sonnet 5.5 ×2」；「任务」里每个阶段列出每个 agent 的模型和推理强度（比如「DeepSeek-V4-Pro · Medium」），跑完的小工作流直接展开。模型中心里加的模型显示你在那里起的名字。工作流脚本里写的是难度档（比如「自动·难」）的 agent，这一栏直接显示它实际用的模型和推理强度（比如「Opus 5.5 · High」），跑着的时候就能看到；档位名在鼠标悬停的提示里。普通子 agent 也一样：对话里的 agent 行、「任务」和转录页都写出它的型号和推理强度（比如「Fable 5.2 · Extra high」，强度用厂商英文原名）。
+- 工作流卡下面有一行写着各个子 agent 用的模型，比如「DeepSeek-V4-Pro ×2 · Sonnet 5.6 ×2」；「任务」里每个阶段列出每个 agent 的模型和推理强度（比如「DeepSeek-V4-Pro · Medium」），跑完的小工作流直接展开。模型中心里加的模型显示你在那里起的名字。工作流脚本里写的是难度档（比如「自动·难」）的 agent，这一栏直接显示它实际用的模型和推理强度（比如「Opus 5.6 · High」），跑着的时候就能看到；档位名在鼠标悬停的提示里。普通子 agent 也一样：对话里的 agent 行、「任务」和转录页都写出它的型号和推理强度（比如「Fable 5.2 · Extra high」，强度用厂商英文原名）。子 agent 的 `opus`、`sonnet` 别名及「自动」阶梯已同步指向 Opus 5.6、Sonnet 5.6（评分数据更新前沿用 5.5 分数排序）。
 - **子 agent 用哪个模型，Claude 按「难度档」挑**：Muse Bridge 随版本带一份模型性价比数据（智力分数和每次任务大约花多少钱），把这台服务器上配好的模型排成「最难 / 难 / 常规 / 机械」四档，每档一个首选、一个备选；Claude 只判断活有多难，再照档位选。Claude 订阅的成本按号池里各个号的套餐取平均；模型中心里的别家服务，认得出是套餐专属端点的按套餐价、其余按 API 价算；没配的模型不会出现，配了但没有数据的标「未评分」，只在你点名时用。
 - **这套选法叫「子 agent 调用策略」**——原来的「子 agent 调度偏好」升级成了它，在 **「设置 → Claude Code → 对话与工作流 → 子 agent 调用策略」**（Settings → Claude Code → Chat & workflows → Subagent dispatch policy）里，管理员和完全信任账号有这一行：
   - 行右边是总开关，默认开；关掉就完全走 Claude Code 原生的调用方式，不再按档位挑模型。
@@ -194,7 +194,7 @@ Claude Code 页的输入框上住着一只像素小螃蟹 Clawd（桌面宠物�
 
 ### 安全暂停（Session paused）
 
-- 某个型号的安全机制拦下消息时，这一轮会暂停，输入框上方出现一张英文卡片 Session paused，三个选择：改写消息后用原型号重试、换成备用型号继续、或者关掉（按拒答结束这一轮）。10 分钟不选就当关掉。
+- 某个型号的安全机制拦下消息时，这一轮会暂停，输入框上方出现一张英文卡片 Session paused（Opus 5.6 与 Opus 5.5 一样带 Opus 专属说明），三个选择：改写消息后用原型号重试、换成备用型号继续、或者关掉（按拒答结束这一轮）。10 分钟不选就当关掉。
 - 想让它直接换型号、不停下来：打开 **「设置 → Claude Code → 对话与工作流 → 消息被拦时自动换模型」**（Settings → Claude Code → Chat & workflows → Switch models when a message is flagged），默认关。
 
 ## 权限模式和批准

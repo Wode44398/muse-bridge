@@ -20,7 +20,7 @@ export function claudeDefaultModel(capsData) {
   return capsData?.claude?.defaults?.model || CAPABILITIES.claude.defaults.model;
 }
 
-// 「没选 effort」这一档显示/高亮哪个：按当前模型取 API 实际默认（Opus 5.5 = medium，其余 high），
+// 「没选 effort」这一档显示/高亮哪个：按当前模型取 API 实际默认（Opus 5.6 这类是 medium，表外 high），
 // 读后端 capabilities 的 effortDefaults（caps 未到位或旧后端没这张表时退回编译期同源那份）。
 export function claudeEffortFallback(capsData, model) {
   return claudeDefaultEffort(model || claudeDefaultModel(capsData), capsData?.claude?.effortDefaults ? capsData : CAPABILITIES);
@@ -38,7 +38,8 @@ export function codexCapabilities(capsData) {
 // 的 opus 别名与 /model 主项同日切换，Opus 5 标为 previous），Opus 5 退进 More models。
 // 2026-10-07 Haiku 5.5 接棒 Haiku 位（CLI 2.1.293 latest_per_family.haiku），Haiku 4.5 退进 More models。
 // 2026-11-09 Fable 5.2 接棒 Fable 位（CLI 2.1.321 latest_per_family.fable），Fable 5.1 退进 More models。
-const PRIMARY_IDS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+// 2026-12-21 Opus 5.6 / Sonnet 5.6 接棒 Opus、Sonnet 位（CLI 2.1.354 的 opus / sonnet 别名同日切换），5.5 两款退进 More models。
+const PRIMARY_IDS = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
 
 export function splitClaudeModels(capsData) {
   const all = capsData?.claude?.models || [];

@@ -485,20 +485,20 @@ test('resolveAuto：按 owner 登记的调用策略选；总开关关着照默�
   const pick = (tier, owner = P.HOST_OWNER) => { const t = R.resolveAuto('auto:' + tier, owner, { official: true }); return t && [t.kind, t.model, t.effort]; };
   try {
     assert.deepEqual(pick('light'), ['claude', 'claude-haiku-5-5', 'medium']);
-    assert.deepEqual(pick('normal'), ['claude', 'claude-sonnet-5-5', 'high']);
+    assert.deepEqual(pick('normal'), ['claude', 'claude-sonnet-5-6', 'high']);
     D.saveStrategy(host, { id: 's-00000000', floors: { normal: 50 }, overrides: { light: { model: 'opus', effort: 'high' } } });
-    assert.deepEqual(pick('light'), ['claude', 'claude-opus-5-5', 'high']);
-    assert.deepEqual(pick('normal'), ['claude', 'claude-opus-5-5', 'high']);
-    assert.deepEqual(R.autoServed('auto:light', P.HOST_OWNER), { model: 'claude-opus-5-5', effort: 'high' });
+    assert.deepEqual(pick('light'), ['claude', 'claude-opus-5-6', 'high']);
+    assert.deepEqual(pick('normal'), ['claude', 'claude-opus-5-6', 'high']);
+    assert.deepEqual(R.autoServed('auto:light', P.HOST_OWNER), { model: 'claude-opus-5-6', effort: 'high' });
     D.updatePolicy(host, { enabled: false });
     assert.deepEqual(pick('light'), ['claude', 'claude-haiku-5-5', 'medium']);   // 关着：默认阶梯（兼容照样写 auto:<档> 的旧脚本）
-    assert.deepEqual(pick('normal'), ['claude', 'claude-sonnet-5-5', 'high']);
+    assert.deepEqual(pick('normal'), ['claude', 'claude-sonnet-5-6', 'high']);
     D.updatePolicy(host, { enabled: true });
     D.saveStrategy(mem, { id: 's-00000000', overrides: { light: { model: 'sonnet', effort: 'high' } } });
     assert.deepEqual(pick('light', mem.key), ['claude', 'claude-haiku-5-5', 'medium']);   // 没登记过：默认
     D.notePolicyOwner(mem.key, mem);
-    assert.deepEqual(pick('light', mem.key), ['claude', 'claude-sonnet-5-5', 'high']);
-    assert.deepEqual(pick('light'), ['claude', 'claude-opus-5-5', 'high']);              // 主机的不受影响
+    assert.deepEqual(pick('light', mem.key), ['claude', 'claude-sonnet-5-6', 'high']);
+    assert.deepEqual(pick('light'), ['claude', 'claude-opus-5-6', 'high']);              // 主机的不受影响
     assert.equal(R.resolveAuto('auto:max', P.HOST_OWNER, { official: true }), null);
   } finally {
     D.saveStrategy(host, { id: 's-00000000', floors: { normal: null }, overrides: { light: null } });
@@ -549,7 +549,7 @@ test('ladderPreview：完整形状；第三方按真实地址认 plan（basis pl
     const p2 = R.ladderPreview(host, { strategy: draft });
     const h2 = p2.tiers.find((t) => t.key === 'hard');
     assert.deepEqual([h2.source, h2.pick.model], ['override', gem.model]);
-    assert.deepEqual(h2.agentTool, { model: 'opus', label: 'Opus 5.5', effort: 'high' });   // Agent 工具只能写别名：落到图谱的那格
+    assert.deepEqual(h2.agentTool, { model: 'opus', label: 'Opus 5.6', effort: 'high' });   // Agent 工具只能写别名：落到图谱的那格
     const l2 = p2.tiers.find((t) => t.key === 'light');
     assert.deepEqual([l2.floor, l2.floorDefault, l2.pick.model, l2.agentTool], [26, 23.2, 'sonnet', null]);
     const p3 = R.ladderPreview(host, { strategy: draft, allowThirdParty: false });
@@ -631,10 +631,10 @@ test('autoServed：键带口径——同一身份的官方 / 自定义会话各�
     // 预解析（start_session 选模型）不记：面板仍是上一次真正改写请求的落点
     D.saveStrategy(host, { id: 's-00000000', overrides: { light: { model: 'opus', effort: 'high' } } });
     const pre = R.resolveAuto('auto:light', H0, { official: true, record: false });
-    assert.deepEqual([pre.model, pre.effort], ['claude-opus-5-5', 'high']);
+    assert.deepEqual([pre.model, pre.effort], ['claude-opus-5-6', 'high']);
     assert.deepEqual(R.autoServed('auto:light', H0, { official: true }), { model: 'claude-haiku-5-5', effort: 'medium' });
     R.resolveAuto('auto:light', H0, { official: true });
-    assert.deepEqual(R.autoServed('auto:light', H0, { official: true }), { model: 'claude-opus-5-5', effort: 'high' });
+    assert.deepEqual(R.autoServed('auto:light', H0, { official: true }), { model: 'claude-opus-5-6', effort: 'high' });
     assert.deepEqual(R.autoServed('auto:light', H0, { official: false }), mimo);
   } finally {
     D.saveStrategy(host, { id: 's-00000000', overrides: { light: null } });

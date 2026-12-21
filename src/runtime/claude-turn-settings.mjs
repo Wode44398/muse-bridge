@@ -154,7 +154,7 @@ export function dispatchNudge({ on = true, policy = null, custom = null, catalog
   }) : [];
   // 破折号左边是写进 agent() 的 id、右边是显示名。不说明的话 Claude 给用户列分工表时照抄 custom:p-xxxx:… 原始 id（10-30 宣传片录屏实遇）。
   const naming = list.length
-    ? `  每行破折号左边是写进 agent() 的模型名，右边是显示名。跟用户说话、列分工表、汇报结果时一律用显示名（如「${cat[0].label}」，Claude 模型说 Sonnet 5.5、Haiku 5.5 这样的名字），custom:<服务>:<型号> 这类 id 只写进代码，不要写给用户看。`
+    ? `  每行破折号左边是写进 agent() 的模型名，右边是显示名。跟用户说话、列分工表、汇报结果时一律用显示名（如「${cat[0].label}」，Claude 模型说 Sonnet 5.6、Haiku 5.5 这样的名字），custom:<服务>:<型号> 这类 id 只写进代码，不要写给用户看。`
     : '';
   const aliasCustom = custom ? `Agent 工具的 model 只能填别名：haiku = ${custom.small}，sonnet / opus = 主会话模型 ${custom.main}。` : '';
   if (custom && sc.workflow) {

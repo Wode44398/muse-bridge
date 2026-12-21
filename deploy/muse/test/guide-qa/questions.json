@@ -41,7 +41,7 @@
       "facts": ["界面上没有分享对话或导出对话的功能", "可以让 Claude 把对话内容整理成一个文件，再用文件的「分享链接」分享"],
       "forbid": ["点对话上的分享按钮就能生成链接"] },
     { "id": "q15", "q": "Claude 用的是什么模型？在哪换？", "chapters": ["02-claude-code.md"],
-      "facts": ["默认是 Opus 5.5", "在输入框里右下角、发送按钮左边的模型芯片上换", "旁边的第二个芯片调思考深度（Effort）"],
+      "facts": ["默认是 Opus 5.6", "在输入框里右下角、发送按钮左边的模型芯片上换", "旁边的第二个芯片调思考深度（Effort）"],
       "forbid": ["模型在页面右上角换"] },
     { "id": "q16", "q": "我想在 dimensio 里用 DeepSeek，要怎么做？", "chapters": ["03-dimensio.md", "10-model-hub.md", "MUSE.md"],
       "facts": ["管理员在网页「设置 → 模型中心」里点「添加服务」加 DeepSeek（快捷选择里有），填 key、点「识别模型」，把模型勾给 dimensio 再保存", "在 Muse 上要先让 Muse 跑 allow-sites <DeepSeek 的接口地址>，用户批了这个网站的审核卡，不然识别模型会超时", "然后在 dimensio 输入框右下的模型胶囊里换到 DeepSeek（菜单最下面「切换模型服务…」）"],
@@ -719,6 +719,10 @@
     { "id": "q201", "q": "Claude 模型菜单底部的「Speed」速度档怎么切换？另外 Claude 答完后如果插话没确认一直卡在「运行中」现在有处理吗？", "chapters": ["02-claude-code.md"],
       "facts": ["Claude 分页模型菜单底部的「Speed」已改为拨档（Standard 一侧无图形，Fast 一枚闪电，Ultrafast 两枚叠放闪电）；整行均可点按，点「Speed」文字切到下一档，也可按住滑钮拖动或用键盘左右键换档，输入栏与定时任务表单的速度标记同步更换", "子会话汇报等服务端插话在 CLI 报告已读入时立即确认，避免答完后一直卡在「运行中」或无法撤回；如果等待中的消息长时间未开始处理且 Claude 空闲，约两分钟后会自动结束本轮并在对话中提示可能需要重新发送"],
       "extra": ["Codex、dimensio、Antigravity 分页的速度档控件不变"],
-      "forbid": ["「Speed」拨档只能拖滑块不能点按或用键盘切换", "卡在「运行中」时永远不会自动结束"] }
+      "forbid": ["「Speed」拨档只能拖滑块不能点按或用键盘切换", "卡在「运行中」时永远不会自动结束"] },
+    { "id": "q202", "q": "更新后 Claude 的默认模型换成了什么？为什么选 Opus 5.6 时菜单底下没有「Speed」开关，以前的 Opus 5.5 和 Sonnet 5.5 去哪了？", "chapters": ["02-claude-code.md", "03-dimensio.md"],
+      "facts": ["Claude 分页的默认模型已换为 Opus 5.6，主列表为 Fable 5.2、Opus 5.6、Sonnet 5.6、Haiku 5.5；Opus 5.5 和 Sonnet 5.5 移到了「More models」里", "Opus 5.6 与 Sonnet 5.6 均为 1M 上下文、128K 输出、五档推理强度且未选择时默认 Medium", "Opus 5.6 在订阅与官方 API 上暂不提供 Fast，因此选中它时不显示「Speed」控件；需要 Fast 时改选 Opus 5.5 或 Fable 5.2"],
+      "extra": ["dimensio 的 Anthropic 默认型号也已更新为 Opus 5.6，且官方 API 上 Opus 5.6 同样不显示速度档", "子 agent 的 opus、sonnet 别名和「自动」阶梯已同步指向 5.6"],
+      "forbid": ["Opus 5.5 和 Sonnet 5.5 已经被彻底删除不能再选", "Opus 5.6 支持 Fast 速度档"] }
   ]
 }

@@ -379,7 +379,7 @@ export function createDispatchStore(scope = 'claude') {
   }
   /**
    * 策略里存的模型写法 → 给人看的名字。
-   *   Claude：'opus' → 'Opus 5.5'（别名现在指向的那一版）；custom:<服务>:<型号> → 设置里的显示名。
+   *   Claude：'opus' → 'Opus 5.6'（别名现在指向的那一版）；custom:<服务>:<型号> → 设置里的显示名。
    *   dimensio：<厂商>:<型号> → 预览里的显示名；预览里没有（这台 dimensio 眼下用不了它）就只写型号段。
    */
   function modelName(model) {

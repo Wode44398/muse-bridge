@@ -245,15 +245,15 @@ test('auto:<档>：按性价比阶梯换成首选——订阅的 Claude 改写�
   try {
     reset(); third.length = 0;
     await (await callRoute('auto:top', { effort: 'low' })).text();
-    assert.deepEqual(seen.map((s) => [s.model, s.effort]), [['claude-opus-5-5', 'max']]);   // 子 agent 自己写的 low 不作数
+    assert.deepEqual(seen.map((s) => [s.model, s.effort]), [['claude-opus-5-6', 'max']]);   // 子 agent 自己写的 low 不作数
     await (await callRoute('auto:hard')).text();
-    assert.deepEqual(seen[1] && [seen[1].model, seen[1].effort], ['claude-opus-5-5', 'high']);
+    assert.deepEqual(seen[1] && [seen[1].model, seen[1].effort], ['claude-opus-5-6', 'high']);
     await (await callRoute('auto:light')).text();
     assert.equal(seen.length, 2);
     assert.deepEqual(third.map((x) => [x.model, x.key]), [['mimo-flash', 'sk-third-party']]);
     const c = await callRoute('auto:top', { sub: '/v1/messages/count_tokens' });
     await c.text();
-    assert.deepEqual(seen[2] && [seen[2].model, seen[2].effort], ['claude-opus-5-5', undefined]);
+    assert.deepEqual(seen[2] && [seen[2].model, seen[2].effort], ['claude-opus-5-6', undefined]);
     // 没有任何评上分的模型：明确报错，不把 auto 名发到 Anthropic
     R._setRatingsForTests(false);
     const bad = await callRoute('auto:hard');

@@ -267,7 +267,7 @@ test('有性价比快照：调度提示给四档阶梯（首选 + 备选、auto 
     const base = { on: true, policy: POL(), workflowOn: true, catalog };
     const routed = T.dispatchNudge({ ...base, policy: POL({}, { note: '偏好原文' }), routed: true, plan: 'max20' });
     assert.match(routed, /2026-10-30 版/);
-    assert.match(routed, /最难（[^）]+）→ auto:top = opus · max（Opus 5\.5，智力 58 · ¥1\.40 订阅等效）/);
+    assert.match(routed, /最难（[^）]+）→ auto:top = opus · max（Opus 5\.6，智力 58 · ¥1\.40 订阅等效）/);
     assert.match(routed, /难（[^）]+）→ auto:hard = opus · high/);
     // 机械档：订阅的 Haiku 最便宜；备选给不占订阅额度的第三方，带上下文与看图限制
     assert.match(routed, /机械（[^）]+）→ auto:light = haiku · medium（Haiku 5\.5，[^）]+）；备选 mimo-v2\.6-flash（MiMo Flash，智力 27 · ¥0\.86，上下文 262K，不看图）/);

@@ -44,8 +44,10 @@ const claude5 = { field: "output_config.effort", accepts: ["low", "medium", "hig
 const OFFICIAL: Record<string, Record<string, Official>> = {
   anthropic: {
     "claude-fable-5-2": claude5,
+    "claude-opus-5-6": claude5,
     "claude-opus-5-5": claude5,
     "claude-opus-5": claude5,
+    "claude-sonnet-5-6": claude5,
     "claude-sonnet-5-5": claude5,
     "claude-opus-4-8": claude5,
     "claude-opus-4-7": claude5,

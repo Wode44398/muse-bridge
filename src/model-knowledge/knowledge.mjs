@@ -186,7 +186,8 @@ const TABLE = [
   // Claude：5.x、Opus 4.7+ 是 1M / 128K + adaptive 五档；Opus / Sonnet 4.6 没有 xhigh；Haiku 4.5 及更老是 200K + budget
   { re: /^(?:claude-)?haiku-4-5/, ctx: 200_000, out: 64_000, vision: true, think: 'claude-budget' },
   { re: /^(?:claude-)?(?:opus|sonnet)-4-6/, ctx: 1_000_000, out: 128_000, vision: true, think: 'claude-adaptive-46' },
-  { re: /^(?:claude-)?(?:opus|haiku)-5-5/, ctx: 1_000_000, out: 128_000, vision: true, think: 'claude-adaptive', dflt: 'medium' },
+  // 默认 medium 的：Opus / Haiku 5.5，Opus / Sonnet 5.6（Sonnet 5.5 是 high，落到下一条）
+  { re: /^(?:claude-)?(?:(?:opus|haiku)-5-5|(?:opus|sonnet)-5-6)/, ctx: 1_000_000, out: 128_000, vision: true, think: 'claude-adaptive', dflt: 'medium' },
   { re: /^(?:claude-)?(?:opus|sonnet|haiku|fable)-(?:[5-9]|4-[7-9])/, ctx: 1_000_000, out: 128_000, vision: true, think: 'claude-adaptive' },
   { re: /^claude-/, ctx: 200_000, out: 64_000, vision: true, think: 'claude-budget' },
   // 小米 MiMo V2.6（官方文档 1M 上下文、图 / 视频 / 音频输入；输出上限 131072 是 400 报错里读出来的；默认会思考）

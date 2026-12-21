@@ -34,13 +34,14 @@
   const pFrom = $derived(p ? (modelLabel(bareId(p.from)) || bareId(p.from) || 'This model') : '');
   const pTo = $derived(p ? (modelLabel(bareId(p.to)) || bareId(p.to) || 'the fallback model') : '');
   // CLI Hxe/Bv/jj：Opus 5.5 在 cyber/bio/frontier_llm 类别下有专属说明 + 「Edit and retry, or continue with X.」；
+  // Opus 5.6 的栅门比 5.5 更严（官方迁移说明），同一段说明照用。
   // 其余模型 cyber/bio 用「intentionally broad safeguards」句，别的类别用「safe, normal conversations」句。
   const OPUS55_TAIL = { cyber: ', which can sometimes flag non-cybersecurity work', bio: ', which can sometimes flag biology-research-adjacent work', frontier_llm: '' };
   const pCopy = $derived.by(() => {
     if (!p) return { body: '', recovery: '' };
     const cat = String(p.category || '').toLowerCase();
     const bare = String(p.from || '').toLowerCase().replace(/\[[^\]]+\]$/, '');
-    if (/^claude-opus-5-5(-\d{8})?$/.test(bare) && Object.hasOwn(OPUS55_TAIL, cat)) {
+    if (/^claude-opus-5-[56](-\d{8})?$/.test(bare) && Object.hasOwn(OPUS55_TAIL, cat)) {
       return {
         body: `${pFrom}'s safeguards flagged this session. You may be seeing this for the first time on an Opus model: ${pFrom} is more capable and has stronger safeguards as a result${OPUS55_TAIL[cat]}. We're improving these safeguards to reduce the amount of incorrectly flagged messages.`,
         recovery: `Edit and retry, or continue with ${pTo}.`,

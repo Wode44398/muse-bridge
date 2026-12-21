@@ -111,19 +111,17 @@ function SdkNow() {
   try { [string]([IO.File]::ReadAllText((Join-Path $Root 'node_modules\@anthropic-ai\claude-agent-sdk\package.json')) | ConvertFrom-Json).version } catch { '' }
 }
 function Tail($s) { $t = (("$s" -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 4) -join ' | '; if ($t.Length -gt 500) { $t.Substring($t.Length - 500) } else { $t } }
+# Installing a new version must ask the registry again (--prefer-online). npm caches one version list per
+# package, and only the main package's list gets refreshed by the update check: with --prefer-offline the
+# stale list of claude-agent-sdk-win32-x64 does not contain the new version yet, and npm drops an optional
+# dependency it cannot resolve without an error -- exit 0, no claude.exe. Running it again does not help while the list is stale.
+# The server is down meanwhile, so an unresponsive registry must give up quickly (npm waits 5 min x 3 by default).
+# Rolling back resolves from the restored lock file, so that one stays on the cache.
 function NpmInstall($spec) {
   Remove-Item (Join-Path $Root 'node_modules\.package-lock.json') -Force -ErrorAction SilentlyContinue
-  $out = & cmd.exe /d /c ("npm install {0} --prefer-offline --no-audit --no-fund 2>&1" -f $spec) | Out-String
-  $code = $LASTEXITCODE
-  # npm 11 drops the platform package when it moves the SDK to another version: the old
-  # claude-agent-sdk-win32-x64 is removed, the new one is not added and its lock entries are gone
-  # (2026-12-15, 0.3.321 -> 0.3.348). A second plain install puts the package and the lock entries back.
-  if ($code -eq 0 -and -not (Test-Path (Join-Path $Root 'node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe'))) {
-    L 'platform binary missing after npm install, running npm install again'
-    $out += & cmd.exe /d /c "npm install --prefer-offline --no-audit --no-fund 2>&1" | Out-String
-    $code = $LASTEXITCODE
-  }
-  return @{ code = $code; out = $out }
+  $prefer = if ($spec) { '--prefer-online --fetch-timeout=60000 --fetch-retries=1' } else { '--prefer-offline' }
+  $out = & cmd.exe /d /c ("npm install {0} {1} --no-audit --no-fund 2>&1" -f $spec, $prefer) | Out-String
+  return @{ code = $LASTEXITCODE; out = $out }
 }
 function InstallSdk($serverPid) {
   $from = SdkNow

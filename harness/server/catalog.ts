@@ -123,13 +123,13 @@ export const CATALOG: ProviderSpec[] = [
   {
     id: "anthropic",
     name: "Anthropic",
-    // 没用过 Claude 时的默认＝当前主力 Opus 5.5（以前一直停在 Sonnet 4.6，维护者 10-11 嫌「莫名其妙的老模型」）；
+    // 没用过 Claude 时的默认＝当前主力 Opus（以前一直停在 Sonnet 4.6，维护者 10-11 嫌「莫名其妙的老模型」）；
     // 用过的话切回这家继承上次的型号，见 config.ts preferredModel。
-    defaultModel: "claude-opus-5-5",
+    defaultModel: "claude-opus-5-6",
     models: [
       // Fable 5.2（2026-11-09）：Anthropic 当前最强档，$8/$40（cache read $0.20/M，fast $16/$80），1M 上下文、128k 输出、
       // 知识截止 2026-06；adaptive thinking 恒开 + effort 五档（API 默认 high）；fast mode 支持（官方文档，Claude API）。
-      // 排在 Opus 5.5 后面、不当默认：贵一倍，官方也建议先用 Opus，高档位仍不够再上 Fable。
+      // 不当默认：贵一倍，官方也建议先用 Opus，高档位仍不够再上 Fable。
       // 三条 API 约束适配器都要守（见 providers/anthropic.ts）：不能关思考、不能强制 tool_choice（本适配器从不发）、
       // 前缀检查对所有账号强制——改过历史 / system / tools 后回放旧思考块会 400，适配器用 drop_block 兜底。
       // 需要 30 天数据保留（ZDR 组织直接 400）。
@@ -139,15 +139,22 @@ export const CATALOG: ProviderSpec[] = [
       // 以前适配器不读目录，一律 200k / 8192——Opus 5.5 一轮最多写 8192 token 就被截断。
       // 真请求核对：dimensio 这边（测试服、正式服的 harness/.env）都没有 Anthropic key，没法实测；
       // 配上 key 后用 Models API（GET /v1/models/{id} 回 max_input_tokens / max_tokens）核一遍即可。
+      // Opus 5.6（2026-12-21）：同价接棒 Opus 5.5（$4/$20，cache read $0.20/M），1M 上下文、128k 输出、知识截止 2026-10；
+      // adaptive thinking 恒开 + effort 五档（API 默认 medium）。官方 Claude API 上没有 fast（带 speed 报错），不标 fast。
+      // 前缀检查默认强制（适配器用 drop_block 兜底，见 providers/anthropic.ts）；需要 30 天数据保留（ZDR 组织直接 400）。
+      { id: "claude-opus-5-6", label: "Opus 5.6", efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", image: true, ctx: 1_000_000, maxOut: 128_000, note: "新主力 · 1M 上下文" },
       // Opus 5.5（2026-09-22）：Opus 5 的接班人，更便宜（$4/$20，cache read $0.20/M），1M 上下文
       // （裸 id 即 1M）、128k 输出、知识截止 2026-06；adaptive thinking + effort（API 默认 medium）。
-      { id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", image: true, ctx: 1_000_000, maxOut: 128_000, fast: true, note: "新主力 · 1M 上下文" },
+      { id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", image: true, ctx: 1_000_000, maxOut: 128_000, fast: true, note: "上一代主力 · 支持 Fast" },
       // Opus 5（2026-07-24）：Claude 5 家族日常主力——接近 Fable 5 智力、半价（$5/$25），
       // adaptive thinking + effort（API 默认 high），知识截止 2026-05。
       { id: "claude-opus-5", label: "Opus 5", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, fast: true, note: "上一代主力 · 复杂 agent 编码" },
+      // Sonnet 5.6（2026-12-21）：$2/$10（cache read $0.10/M），1M 上下文、128k 输出、知识截止 2026-10；adaptive thinking
+      // 恒开、关不掉（disabled / between_tools 都 400，所以没有「关」档），effort 五档、API 默认 medium。前缀检查同 Opus 5.6。
+      { id: "claude-sonnet-5-6", label: "Sonnet 5.6", efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", image: true, ctx: 1_000_000, maxOut: 128_000, note: "均衡 · 新一代 Sonnet" },
       // Sonnet 5.5（2026-09-28）：Sonnet 档新版；effort 五档、默认 high；ctx / maxOut 沿用同档 Sonnet 4.6 取值，
       // 配上 Anthropic key 后用 Models API 核一遍。
-      { id: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "均衡 · 新一代 Sonnet" },
+      { id: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "均衡 · 上一代 Sonnet" },
       // fast 已弃用、2026-11-30 移除（之后带 speed 直接报错）：不再标 fast
       { id: "claude-opus-4-8", label: "Opus 4.8", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "旗舰 · 自适应思考" },
       { id: "claude-opus-4-7", label: "Opus 4.7", efforts: ["low", "medium", "high", "xhigh", "max"], image: true, ctx: 1_000_000, maxOut: 128_000, note: "长时 agent 任务 · 高分辨率视觉" },

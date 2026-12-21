@@ -57,12 +57,13 @@ function isAdaptive(model: string): boolean {
 
 // 前缀检查（preserved thinking）：思考块只对产出它时的 system / tools / 之前的消息有效，改了其中任何一处再回放就是
 // 400「Invalid `signature` in `thinking` block. The block is bound to a different conversation」，原样重试没用。
-// Fable 5.2 / Mythos 5.2 起对所有账号强制（5.1、Opus 5.5 只对 2026-08-31 之后建的账号）。dimensio 的历史不是只追加的
+// Fable 5.2 / Mythos 5.2、Opus 5.6 / Sonnet 5.6 起对所有账号强制（5.1、Opus 5.5 只对 2026-08-31 之后建的账号）。dimensio 的历史不是只追加的
 // ——压缩、工具延迟加载、专章按需注入都会动前缀——所以对这些型号带 beta 头，让 API 丢掉对不上的思考块继续跑
 //（丢的块不计费，那一轮少了之前的推理）。只给强制检查的型号开：给别的型号带上等于主动加入检查，原本不丢的块也会丢。
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 export function enforcesPrefixCheck(model: string): boolean {
-  return /claude-(fable|mythos)-(5-([2-9]|\d{2})|[6-9]|\d{2})(?![\d.])/i.test(model);
+  return /claude-(fable|mythos)-(5-([2-9]|\d{2})|[6-9]|\d{2})(?![\d.])/i.test(model) ||
+    /claude-(opus|sonnet)-(5-([6-9]|\d{2})|[6-9]|\d{2})(?![\d.])/i.test(model);
 }
 
 // The unified ladder uses Anthropic's own effort names, so they pass through 1:1

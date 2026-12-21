@@ -29,6 +29,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fsp, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { desktopSessionsDirs, desktopLineageScanned, desktopCliIdsUnder } from './desktop-lineage.mjs';
 import { inQuickRoots } from '../claude-quick.mjs';
+import { CLAUDE_MODEL_DEFAULT } from '../config/capabilities.mjs';
 
 const MIN_GAP_MS = 60_000;
 const HEAD_BYTES = 96 * 1024;
@@ -118,7 +119,7 @@ export function buildRecord({ local, cli, cwd, title, model, permissionMode, cre
     originCwd: cwd,
     createdAt,
     lastActivityAt,
-    model: model || 'claude-opus-5-5',
+    model: model || CLAUDE_MODEL_DEFAULT,
     isArchived: !!archived,
     title,
     titleSource: 'auto',

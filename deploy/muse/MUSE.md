@@ -126,7 +126,7 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 
 安装会对这台 VM 做这些事（跑之前可以照这个清单告诉用户）：用 apt 装 socat、cloudflared、jq 等，并从 apt 源里删掉经代理连不上的镜像；建一个叫 `bridge` 的系统账号，服务以它的身份运行（为了让它进得去 `/home/hatch` 底下的程序目录，安装和看门狗会给 `/home/hatch` 及程序所在的上级目录加上 o+x：只能穿过、不能列目录）；没有 Node 24 时装上，装 npm 依赖、构建前端；在 `/etc/systemd/system/` 写 4 个服务单元（bridge、cf-relay-api、cf-relay-edge、muse-tunnel）、在 `/etc/bridge/` 写服务的环境变量并启动；起一条 Cloudflare 隧道，把本机 8787 端口的网页工作台发布到一个公网地址（要令牌或账号才能登录）；运维件放在 `/home/hatch/bridge-ops/`，数据放在 `/home/hatch/bridge-srv/`，看门狗脚本放在 `~/hooks/scripts/`。
 
-- 依赖从 npm 源（`registry.npmjs.org`）经代理下载，第一次会弹这个网站的审核卡（选项的含义见 2.0；以后的更新也要从这里下载依赖）。里面最大的是 Claude Agent SDK（这一版 0.3.311）的 Linux 平台包，自带 Claude Code 程序，解开约 250MB，所以不用另装 Claude CLI；代理慢时这一步要多等一会儿。
+- 依赖从 npm 源（`registry.npmjs.org`）经代理下载，第一次会弹这个网站的审核卡（选项的含义见 2.0；以后的更新也要从这里下载依赖）。里面最大的是 Claude Agent SDK（这一版 0.3.354，内置 Claude Code 2.1.354）的 Linux 平台包，自带 Claude Code 程序，解开约 250MB，所以不用另装 Claude CLI；代理慢时这一步要多等一会儿。
 - 整个安装要 5–10 分钟（装 npm 依赖、构建前端）。直接在前台跑这一条就行，不需要自己加 `nohup` / `&`：脚本自己会在后台继续跑（所以命令工具超时也不会中断安装），前台最多等 4 分半，每完成一步打印一行进度。
 - 前台等到头还没装完，会提示「还在后台跑」。这时跑一次 `bash /home/hatch/bridge-ops/bootstrap.sh wait`，它接着等、接着打印进度；还没完就再跑一次。
 - 如果 VM 刚重启过、服务账号还没被平台写回来，脚本会按数据目录的属主自己补回来（输出里有一行说明）。

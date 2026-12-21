@@ -28,6 +28,14 @@ export const CAPABILITIES = {
       // 同时刻 on），故不进 fast 表。三条 API 级差异（forced tool_choice 400、思考块
       // 绑定产出模型、编辑历史使思考块失效）全在 SDK 内核里处理，bridge 不感知。
       { id: 'claude-fable-5-1', name: 'Fable 5.1' },
+      // Opus 5.6（2026-12-21，SDK 0.3.354 / 内核 2.1.354 首次收录，CLI opus 别名与官方默认 Opus 同日切到它）。
+      // 同价接棒 Opus 5.5（$4/$20，cache read $0.20/M），知识截止 2026-10。发布当天 probe（bridge 激活账号真打）：
+      // **裸 id 直接 1M**（[1m] 兄弟档同样 1M，不进 oneM）、maxOutputTokens 128k、effort 五档（xhigh / max 实测通过）、
+      // **不传 effort 默认 medium**（进 effortDefaults）。**fast mode 在订阅与官方 API 上不提供**（官方文档：只在 Google Cloud
+      // 上有；CLI 收到 fastMode 也按标准速度跑），不进 fast 表——要 fast 的选 Opus 5.5。
+      // 思考块只有它自己和同一账号读得懂：切到别的模型、号池换到别的号那一轮没有之前的推理（API 静默丢块、不报错）；
+      // 思考摘要等整段想完才一次给出，不再边想边流。需要 30 天数据保留（ZDR 组织 400）。
+      { id: 'claude-opus-5-6', name: 'Opus 5.6' },
       // Opus 5.5（2026-09-22，SDK 0.3.280 / 内核 2.1.280 首次收录，官方 /model 的 Opus 档默认）。
       // 比 Opus 5 更便宜（$4/$20，cache read $0.20/M），知识截止 2026-06，maxOutputTokens 128k。
       // 发布当天 probe（bridge 激活账号真打，modelUsage.contextWindow）：**裸 id 直接 1M**（同
@@ -57,6 +65,11 @@ export const CAPABILITIES = {
       { id: 'claude-opus-5', name: 'Opus 5' },
       { id: 'claude-opus-4-8', name: 'Opus 4.8' },
       { id: 'claude-opus-4-7', name: 'Opus 4.7' },
+      // Sonnet 5.6（2026-12-21，同 Opus 5.6 随 SDK 0.3.354 / 内核 2.1.354 收录，CLI sonnet 别名同日切到它）。$2/$10，
+      // cache read $0.10/M，知识截止 2026-10。发布当天 probe：**裸 id 直接 1M**（Sonnet 5.5 / 5 要 [1m] 才 1M，它不用，
+      // 不进 oneM）、maxOutputTokens 128k、effort 五档（xhigh / max 实测通过）、**不传 effort 默认 medium**
+      //（Sonnet 5.5 是 high，进 effortDefaults）；fast 不支持。思考恒开，关不掉（thinking between_tools / disabled 直接 400）。
+      { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6' },
       // Sonnet 5.5（2026-09-28，SDK 0.3.280 / 内核 2.1.280 已认，无需升 SDK）。发布当天 probe（bridge
       // 激活账号真打）：**裸 id 200k、[1m] 兄弟档 1M**（同 Sonnet 5，进 oneM 表）；effort 五档，max 实测通过；
       // **不传 effort 时默认 high**（Stop hook 实测，不进 effortDefaults）；fast 注 settings 后仍 off → 不进 fast 表。
@@ -80,18 +93,19 @@ export const CAPABILITIES = {
       { id: 'claude-opus-4-6', name: 'Opus 4.6 Legacy' },
     ],
     // 支持 [1m] 兄弟档的裸 id（probe 验证过 contextWindow=1M 的那几个）。Sonnet 4.6 /
-    // Haiku 4.5 / Opus 4.6 没有 [1m] 档，保持 200k。Fable 5.2 / Fable 5.1 / Opus 5.5 / Haiku 5.5 裸 id 本身就是 1M（见上），
-    // 不必进这张表——to1M 原样放行即可。
+    // Haiku 4.5 / Opus 4.6 没有 [1m] 档，保持 200k。Fable 5.2 / Fable 5.1 / Opus 5.6 / Opus 5.5 / Sonnet 5.6 / Haiku 5.5
+    // 裸 id 本身就是 1M（见上），不必进这张表——to1M 原样放行即可。
     oneM: ['claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-sonnet-5-5', 'claude-sonnet-5'],
     // fast mode 支持的模型（官方口径 Opus 5.5/5/4.8/4.7；SDK 0.3.220 起 settings.fastMode
     // 可点亮，2026-07-30 probe 实测 fast_mode_state=on，Opus 5.5 于 09-22 实测 on）。前端模型菜单
     // 据此显隐 ⚡ 开关，后端 runClaudeChat 据此决定是否注入 settings。Fable 5.2 于 11-09 加入（CLI 2.1.321 目录带 fast_mode）。
+    // Opus 5.6 不在表里：订阅与官方 API 上没有它的 fast（见上面 Opus 5.6 的注释）。
     fast: ['claude-fable-5-2', 'claude-opus-5-5','claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7'],
     // 「没选 effort」时实际跑的档位（bridge 不传 effort，由 CLI 按内置模型目录 default_effort 取；
-    // 09-22 探针 Stop hook 实测 Opus 5.5=medium、Opus 4.7=xhigh；10-07 Haiku 5.5=medium）。表外一律 high。前端芯片/拉条的
+    // 09-22 探针 Stop hook 实测 Opus 5.5=medium、Opus 4.7=xhigh；10-07 Haiku 5.5=medium；12-21 Opus 5.6 / Sonnet 5.6=medium）。表外一律 high。前端芯片/拉条的
     // 默认高亮读它，否则选 Opus 5.5 不动 effort 会恒显「已选 High，实际 Medium」。注意 admin 会话
     // 读 ~/.claude/settings.json，其 modelSettings.<id>.effortLevel（桌面端 /effort 按模型存）会盖过它。
-    effortDefaults: { 'claude-fable-5-2': 'medium', 'claude-opus-5-5': 'medium', 'claude-haiku-5-5': 'medium', 'claude-opus-4-7': 'xhigh' },
+    effortDefaults: { 'claude-fable-5-2': 'medium', 'claude-opus-5-6': 'medium', 'claude-opus-5-5': 'medium', 'claude-sonnet-5-6': 'medium', 'claude-haiku-5-5': 'medium', 'claude-opus-4-7': 'xhigh' },
     efforts: [
       { id: 'low', name: 'Low' },
       { id: 'medium', name: 'Medium' },
@@ -110,8 +124,8 @@ export const CAPABILITIES = {
     // 「没主动选模型」这一档的唯一真相。前端芯片/picker 高亮读它，后端 MODEL 也回落到它
     // （config.json 的 model 若留空就走这里）。2026-07-25 前这两边各写各的字面量，导致
     // 芯片显示 Opus 5、实际却按 config.json 跑 Opus 4.8——加新模型时只改这一行。
-    // 2026-09-22 起 Opus 5.5（CLI 2.1.280 的 opus 别名同日切到它）。
-    defaults: { model: 'claude-opus-5-5' },
+    // 2026-09-22 起 Opus 5.5（CLI 2.1.280 的 opus 别名同日切到它）；2026-12-21 起 Opus 5.6（CLI 2.1.354 同样切换）。
+    defaults: { model: 'claude-opus-5-6' },
   },
   // Gemini 对话（vertex 块：对话模型、思考档、noMinimal、codeSolo、识图清晰度、系统提示词上限）2026-11-04 随 Gemini 对话下线删除；
   // 当时的逐模型真打结论留在记忆 project_bridge_vertex_media 与 git 历史里。下面的媒体块归 Media Studio（modules/studio/server/cards/google.mjs 转写成模型卡）。

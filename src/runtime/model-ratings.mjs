@@ -47,8 +47,8 @@ const SNAPSHOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 
 // 官方订阅会话里 Agent 工具与工作流都认的 Claude 别名 → 当前内核把它解析成的型号（CLI 2.1.29x；新模型上架时跟 capabilities.mjs 一起改）
 export const CLAUDE_SUBS = [
-  { alias: 'opus', id: 'claude-opus-5-5', label: 'Opus 5.5' },
-  { alias: 'sonnet', id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+  { alias: 'opus', id: 'claude-opus-5-6', label: 'Opus 5.6' },
+  { alias: 'sonnet', id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
   { alias: 'haiku', id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
   { alias: 'fable', id: 'claude-fable-5-2', label: 'Fable 5.2' },
 ];
@@ -163,7 +163,8 @@ export function candidates({ catalog = [], official = false, routed = false, pla
   if (official) {
     const plans = planList(plan);
     for (const c of CLAUDE_SUBS) {
-      const fam = R.families.get(c.id);
+      // 走 familyFor：别名现在指向的型号刚发布、快照里还没有时，按 ALIASES 借上一版的分，否则订阅候选整族消失
+      const fam = familyFor(c.id, c.label, R);
       if (!fam) continue;
       for (const v of bestByEffort(fam)) {
         if (!LEVELS.includes(v.effort)) continue;

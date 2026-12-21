@@ -71,7 +71,7 @@
 | 撞上 5 小时限额、限额卡、自动继续、用量环不准 | 02-claude-code.md「用量」；08-faq.md |
 | Claude 另开子会话、会话之间发消息、相关会话、建议的任务、管会话（改设置、停下、改名、归档、删除、替它答卡，四家通用）、「直接开始」时被唤醒的轮也开新会话 | 02-claude-code.md「会话协作」 |
 | 让 Claude 和 dimensio（或 Antigravity、Codex）在同一个文件夹里互相派活、协作空间、设为协作空间、工作组、阶段回报与后台停滞提醒（5 分钟无进展 / 结束后台等待）、新建目标、规划者、主页协作通览、协作调试、共用记忆、协作上限默认不限 / 全局上限、设置里的协作页找不到加文件夹的地方 | 02-claude-code.md「全 agent 协作」；设置项：07-settings.md「协作」 |
-| 模型菜单底部的「Speed」速度档拨档（点按 / 拖动 / 左右键、Standard / Fast / Ultrafast）、tok/s、运行中换推理强度 | 02-claude-code.md「模型、思考深度」；dimensio：03-dimensio.md |
+| 模型菜单底部的「Speed」速度档拨档（点按 / 拖动 / 左右键、Standard / Fast / Ultrafast；Opus 5.6 无 Speed 控件）、默认模型（Opus 5.6 / Sonnet 5.6）、tok/s、运行中换推理强度 | 02-claude-code.md「模型、思考深度」；dimensio：03-dimensio.md |
 | 设置里的「运行组件」、看 Claude / dimensio / Antigravity / Codex 的版本、检查更新、为什么 Claude 没有更新按钮 | 07-settings.md；Codex 自动跟新版：12-codex.md「运行组件：自动跟新版」 |
 | 拉取请求（PR）、合并、自动修复、gh 没登录 | 02-claude-code.md「拉取请求」 |
 | 对话里的交互图表、新对话落地页的用量统计 | 02-claude-code.md |

@@ -18,8 +18,10 @@ export const NATIVE_VENDORS = Object.freeze([
     hosts: [host('api.anthropic.com')], envKey: ['ANTHROPIC_API_KEY'], envBase: [],
     models: [
       M('claude-fable-5-2', 'Fable 5.2', 1_000_000, 128_000, true),
+      M('claude-opus-5-6', 'Opus 5.6', 1_000_000, 128_000, true),
       M('claude-opus-5-5', 'Opus 5.5', 1_000_000, 128_000, true),
       M('claude-opus-5', 'Opus 5', 1_000_000, 128_000, true),
+      M('claude-sonnet-5-6', 'Sonnet 5.6', 1_000_000, 128_000, true),
       M('claude-sonnet-5-5', 'Sonnet 5.5', 1_000_000, 128_000, true),
       M('claude-opus-4-8', 'Opus 4.8', 1_000_000, 128_000, true),
       M('claude-opus-4-7', 'Opus 4.7', 1_000_000, 128_000, true),

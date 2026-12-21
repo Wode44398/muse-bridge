@@ -195,7 +195,7 @@ test('collab.agents：每家多 models / efforts / auto（Claude 的清单与厂
     assert.equal(typeof by.claude.hint, 'string');
     assert.equal(by.claude.hintBy, 'default');
     // Claude：官方清单（默认模型带 default）、档位、范围没开 → default
-    assert.ok(by.claude.models.some((m) => m.id === 'claude-opus-5-5' && m.default === true));
+    assert.ok(by.claude.models.some((m) => m.id === 'claude-opus-5-6' && m.default === true));
     assert.deepEqual(by.claude.efforts.map((e) => e.id), ['low', 'medium', 'high', 'xhigh', 'max']);
     assert.equal(by.claude.auto.mode, 'default');
     assert.deepEqual(by.claude.auto.tiers.top, { effort: 'xhigh' });

@@ -57,7 +57,7 @@ dimensio 是一个能接各家模型 API 的 agent 工作台：用户自己的 A
 
 | 厂商（界面上的名字） | 默认型号 | 让 Muse 配 key 用的名字 |
 |---|---|---|
-| Claude（Anthropic） | Opus 5.5（还有 Fable 5.2、Opus 5、Sonnet 5.5、Haiku 5.5 等） | `ANTHROPIC_API_KEY` |
+| Claude（Anthropic） | Opus 5.6（还有 Fable 5.2、Opus 5.5、Opus 5、Sonnet 5.6、Sonnet 5.5、Haiku 5.5 等） | `ANTHROPIC_API_KEY` |
 | DeepSeek | V4.1 Flash | `DEEPSEEK_API_KEY` |
 | Gemini（Google） | Gemini Helium、Gemini 3.5 Flash（还有 Gemini 4 Argon 等） | `GEMINI_API_KEY` |
 | Qwen（阿里云 · 通义） | Qwen3.8 Max | `QWEN_API_KEY` |
@@ -82,7 +82,7 @@ dimensio 是一个能接各家模型 API 的 agent 工作台：用户自己的 A
 ### 选型号、思考深度
 
 - 输入框右下的**模型胶囊**（显示厂商标志 + 型号 + 思考档位）→ 菜单里 **「模型」**（Model）选型号（上面有 **「搜索型号」**（Search models）框，型号旁标着能不能看图、会不会思考），**「思考深度」**（Effort）选档位（各型号支持的不一样，比如 Claude 的新型号是 low / medium / high / xhigh / max；只有一档的型号不显示这一栏）。
-- 菜单从型号胶囊里原地展开（液态玻璃材质）。**「思考深度」** 是一根带刻度的滑块：按住拖，跨过一档轻轻震一下，松手吸到最近的一档；只有开 / 关两档的型号换成一个开关。有速度档的型号下面多一行 **「速度」**（Speed）：只画图形不写字——空心闪电是标准速度、闪电是 Fast、双闪电是 Ultrafast。在模型中心里接的官方 Anthropic 服务上的 Opus 5.5 等只有标准和 Fast；接 OpenAI 官方 API 的型号能开 Fast，几个较新的 GPT 型号还能开 Ultrafast；其余型号没有这一行。选了 Fast / Ultrafast，型号胶囊上画出对应的闪电；换到只支持低一档的型号时自动按它能开的最高一档发。选型号、拖档位都不会关菜单。
+- 菜单从型号胶囊里原地展开（液态玻璃材质）。**「思考深度」** 是一根带刻度的滑块：按住拖，跨过一档轻轻震一下，松手吸到最近的一档；只有开 / 关两档的型号换成一个开关。有速度档的型号下面多一行 **「速度」**（Speed）：只画图形不写字——空心闪电是标准速度、闪电是 Fast、双闪电是 Ultrafast。在模型中心里接的官方 Anthropic 服务上的 Fable 5.2、Opus 5.5、Opus 5 等只有标准和 Fast（Opus 5.6 在官方 API 上暂不提供 Fast，选中它时不显示这一行）；接 OpenAI 官方 API 的型号能开 Fast，几个较新的 GPT 型号还能开 Ultrafast；其余型号没有这一行。选了 Fast / Ultrafast，型号胶囊上画出对应的闪电；换到只支持低一档的型号时自动按它能开的最高一档发。选型号、拖档位都不会关菜单。
 - 型号名太长时胶囊里右侧渐隐、循环滚动播放全名，思考档位总是完整显示。
 - 对话进行中也能换：空闲时马上生效；正在跑的话，这一轮跑完、下一条消息起用新的。换的同时也成为新对话的默认——新对话的默认只在这里改，设置里没有单独的「模型」一组。
 - 速度档选 Fast / Ultrafast：输出更快，但按更高的单价计费；Fast 被限流时会自动退回普通速度，对话里提示几分钟内不再尝试。
