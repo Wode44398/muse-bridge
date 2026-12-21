@@ -152,7 +152,7 @@
         <Toggle checked={codexPrefs.haptics} onchange={() => setCodexPref('haptics', !codexPrefs.haptics)} label={t('输出时触感反馈')} />
       </span>
     </div>
-    {#each [['brief', t('简略信息流')], ['tokenUsage', t('本轮 Token 消耗')], ['tokenSpeed', t('Token 平均输出速度')]] as [key, label] (key)}
+    {#each [['promptSuggestions', t('输入建议')], ['brief', t('简略信息流')], ['tokenUsage', t('本轮 Token 消耗')], ['tokenSpeed', t('Token 平均输出速度')]] as [key, label] (key)}
       <div class="r" data-k={key}>
         <span class="r-main">
           <span class="r-tx"><span>{label}</span></span>

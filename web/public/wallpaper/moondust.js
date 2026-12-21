@@ -817,7 +817,8 @@ vec3 toSrgb(vec3 c){
   return mix(c*12.92, 1.055*pow(c, vec3(1.0/2.4)) - 0.055, step(0.0031308, c));
 }
 void main(){
-  vec2 uv = gl_FragCoord.xy/uOutRes;
+  // 画布的缓冲可能比画面大一圈（见 fitCanvas）：画面之外的像素取画面最靠边的那一列 / 行
+  vec2 uv = min(gl_FragCoord.xy/uOutRes, vec2(1.0));
   vec3 c = compose(uv);
   // 原站后处理：色差沿径向错开红蓝两个通道，流体搅得越厉害的地方错得越开
   float chroma = 0.0;
@@ -1736,6 +1737,18 @@ void main(){
 }
 `;
 
+/* 换尺寸时把逐帧累积的一张铺到新尺寸的那张上。画面变宽变高，取景跟着变：新画面里的一点落在旧画面的哪里，
+   按新旧两台镜头视野的比例绕画面中心缩放（uScale）；新露出来的边沿取旧画面最靠边的那一列，过几帧就被新的盖掉 */
+const FS_CARRY = FS_HEAD + `
+uniform sampler2D uTex;
+uniform vec2 uOutRes, uScale;
+out vec4 fragColor;
+void main(){
+  vec2 uv = 0.5 + (gl_FragCoord.xy/uOutRes - 0.5)*uScale;
+  fragColor = mdFin(texture(uTex, uv), vec4(0.0));
+}
+`;
+
 /* 精修：64³ 可平铺的 3D 噪声，两个通道（R 柔的 fbm，G 一缕一缕的脊状 fbm），CPU 上生成一次 */
 function noiseVolume(N) {
   let s = 0x2f6b9a3d;
@@ -2079,7 +2092,7 @@ function create(canvas, opt = {}) {
     main: begin(VS_QUAD, FS_MAIN, 'main'), vol: begin(VS_QUAD, FS_VOL, 'vol'), blur: begin(VS_QUAD, FS_BLUR, 'blur'), pre: begin(VS_QUAD, FS_PRE, 'pre'),
     down: begin(VS_QUAD, FS_DOWN, 'down'), up: begin(VS_QUAD, FS_UP, 'up'), final: begin(VS_QUAD, FS_FINAL, 'final'), dot: begin(VS_DOT, FS_DOT, 'dots'),
     medblur: begin(VS_QUAD, FS_MEDBLUR, 'medblur'), trail: begin(VS_QUAD, FS_TRAIL, 'trail'), light: begin(VS_QUAD, FS_LIGHT, 'light'),
-    acc: begin(VS_QUAD, FS_ACC, 'acc'), refs: begin(VS_QUAD, FS_REFS, 'refs'),
+    acc: begin(VS_QUAD, FS_ACC, 'acc'), refs: begin(VS_QUAD, FS_REFS, 'refs'), carry: begin(VS_QUAD, FS_CARRY, 'carry'),
   };
   const TUNE = Object.assign({}, TUNE_DEF);
   // 只收认识的键、有限的数（宿主存的、地址栏里的都可能是坏值）；步数另外钳住，它决定每帧的开销
@@ -2167,14 +2180,45 @@ function create(canvas, opt = {}) {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  // 颗粒：只存随机种子，一份缓冲三遍都用（介质、颗粒、光晕）。每颗 9 个数：aSeed ×4、aRnd ×4、aKind
-  const PT = { vao: gl.createVertexArray(), buf: gl.createBuffer(), n: 0, n0: 0 };
+  // 颗粒：只存随机种子，三遍都用同一份（介质、颗粒、光晕）。每颗 8 个数 aSeed ×4、aRnd ×4 放一份缓冲，类别 aKind 另放一份。
+  // 分开放是为了尺寸变化时不重新生成：种子只跟序号有关（第 i 颗永远是随机序列里的第 i 组），颗粒变多只在末尾接着生成；
+  // 各类的分界跟着颗粒数和水面份额走，尺寸一变就挪，但那一份每颗只有一个数，按段填一遍就行。
+  // 两样揉在一份缓冲里的话，拖窗口时每一帧都要把几十万颗的种子重新生成、重新上传（十几毫秒），帧率直接减半
+  const PT = { vao: gl.createVertexArray(), buf: null, kbuf: gl.createBuffer(), n: 0, n0: 0, made: 0, rs: 0x9e3779b9, kinds: null };
   gl.bindVertexArray(PT.vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, PT.buf);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 36, 0);
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 16);
-  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 36, 32);
+  gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
+  gl.bindBuffer(gl.ARRAY_BUFFER, PT.kbuf);
+  gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 4, 0);
   gl.bindVertexArray(null);
+  // 种子缓冲至少要有 total 颗：不够就开一份大的，旧的在显卡上原样拷过去，只生成多出来的那一截
+  function growSeeds(total) {
+    if (total <= PT.made) return;
+    // 头一回要多少建多少（手机上尺寸基本不变，不白占）；往后每次多留两成，窗口一路拖大也只接几回
+    const cap = PT.made ? Math.max(total, Math.ceil(PT.made * 1.2)) : total;
+    const tail = new Float32Array((cap - PT.made) * 8);
+    let s = PT.rs;
+    for (let i = 0; i < tail.length; i++) {
+      s = (s + 0x6D2B79F5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      tail[i] = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    PT.rs = s;
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, cap * 32, gl.STATIC_DRAW);
+    if (PT.made) {
+      gl.bindBuffer(gl.COPY_READ_BUFFER, PT.buf);
+      gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.ARRAY_BUFFER, 0, 0, PT.made * 32);
+      gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+      gl.deleteBuffer(PT.buf);
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER, PT.made * 32, tail);
+    PT.buf = buf; PT.made = cap;
+    gl.bindVertexArray(PT.vao);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+    gl.bindVertexArray(null);
+  }
   // 颗粒按类别连着放：三成多从画面均匀取样，一成半填拱身，一成填拱身的倒影，两成半是悬在液体里的尘，一成半铺在水面。
   // 介质那一遍只用得着第一类，按段画就不用让其余六成多的颗粒白跑一遍顶点着色器。
   // 水面那一成半按 waterFor 的份额拆成两块、各自加颗粒：远处一块（原来那片，横向铺宽了一点），镜头脚下一块（排在最后，连成一段）。
@@ -2194,18 +2238,11 @@ function create(canvas, opt = {}) {
     ends.push(ends[4] + Math.round(nw * wat.kFoot));
     const total = ends[5], key = n + ':' + ends[4] + ':' + total;
     if (key === PT.key) return;
-    const a = new Float32Array(total * 9);
-    let s = 0x9e3779b9;
-    const rnd = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    let kind = 0;
-    for (let i = 0; i < total; i++) {
-      while (i >= ends[kind]) kind++;
-      const o = i * 9;
-      for (let k = 0; k < 8; k++) a[o + k] = rnd();
-      a[o + 8] = kind;
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, PT.buf);
-    gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW);
+    growSeeds(total);
+    if (!PT.kinds || PT.kinds.length < total) PT.kinds = new Float32Array(Math.max(total, PT.made));
+    for (let k = 0, from = 0; k < 6; k++) { PT.kinds.fill(k, from, ends[k]); from = ends[k]; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, PT.kbuf);
+    gl.bufferData(gl.ARRAY_BUFFER, PT.kinds.subarray(0, total), gl.DYNAMIC_DRAW);
     PT.n = total; PT.n0 = ends[0]; PT.nFar = ends[4]; PT.key = key;
   }
 
@@ -2311,8 +2348,11 @@ function create(canvas, opt = {}) {
   // 光体积的分辨率（原站各页是 0.25～0.5）。手机档 0.22：它是一层很柔的光，还要糊两遍；12-05 量过它是手机档最贵的一遍（核显上平摊每帧 6～13 毫秒）
   const lightRes = () => (S.lite ? 0.22 : S.quality === 2 ? 0.5 : 0.42);
   const VPT = { sun: null, pulse: null, pulse2: null };        // 往流场里「拖一笔」的几样东西上一帧在画面上的位置
-  function resize() {
-    const r = canvas.getBoundingClientRect();
+  // live：窗口尺寸正连着变（ResizeObserver 送来的）。触屏设备不拖窗口，照旧每次收成正好
+  function resize(live) {
+    const loose = !!live && !S.lite && !!RT;
+    // 量视口、不量画布：尺寸连着变时画布元素比视口大一圈（见 fitCanvas）
+    const r = document.documentElement.getBoundingClientRect();
     cssW = Math.max(1, r.width); cssH = Math.max(1, r.height);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let w = cssW * dpr, h = cssH * dpr;
@@ -2343,9 +2383,25 @@ function create(canvas, opt = {}) {
       }
       return;
     }
+    // 画布尺寸变了：整套渲染目标按新尺寸另建。拖窗口时每一帧都走到这里，逐帧累积的几张（底片和两层光的时域平滑、流体场）
+    // 要是每次从头来，夜里的光层一直是没抹平的噪点、水面倒影一直在跳，一路拖一路闪——所以拖着的时候把它们铺到新的上面接着用（keep）。
+    // 只在拖着的时候带：一次性的变化（最大化、转屏、换画质）前后取景差得远，旧画面拉过去是糊的，照旧从头来；
+    // 手机档也因此不带——它靠 refFresh 认「刚换了渲染目标」，好让底片和体积光在同一帧都算。
+    // 拖影不带：它是给颗粒自己的游走留的，取景在变的时候整幅画面都在挪，带过去就是一排重影；新的那张建好就是空的，停下来几帧自己长回来
+    // 上一套不是正经尺寸（主页藏着的时候量出来是 0，建的是 2×2）就没什么可带的
+    const old = RT, cam0 = CAM, keep = [], carrying = loose && W >= 64 && H >= 64;
+    if (old) {
+      if (carrying) {
+        if (!old.refFresh) keep.push(old.refS.read);        // 还没画过第一帧的（Fresh 还立着）里面是空的，不带
+        if (!old.lightFresh) keep.push(old.lightH.read);
+        if (!old.homeFresh) keep.push(old.homeH.read);
+      }
+      // 不带的先放掉再建新的，新旧两整套不同时占着显存
+      [old.ref, old.volA, old.volB, old.med.read, old.med.write, old.dots, old.trail.read, old.trail.write, old.lightA, old.lightB, old.lightR, old.lightH.read, old.lightH.write, old.refS.read, old.refS.write, old.homeA, old.homeB, old.homeR, old.homeH.read, old.homeH.write]
+        .concat(old.bloom).forEach((rt) => { if (!keep.includes(rt)) freeRT(rt); });
+    }
     W = w; H = h;
-    canvas.width = W; canvas.height = H;
-    if (RT) { [RT.ref, RT.volA, RT.volB, RT.med.read, RT.med.write, RT.dots, RT.trail.read, RT.trail.write, RT.lightA, RT.lightB, RT.lightR, RT.lightH.read, RT.lightH.write, RT.refS.read, RT.refS.write, RT.homeA, RT.homeB, RT.homeR, RT.homeH.read, RT.homeH.write].forEach(freeRT); RT.bloom.forEach(freeRT); }
+    fitCanvas(loose);
     // 介质那层很糊，用很小的一张就够：短边 96～300 格
     const ms = clamp(Math.round(Math.min(W, H) / 5), 96, 300) / Math.min(W, H);
     RT = {
@@ -2357,10 +2413,52 @@ function create(canvas, opt = {}) {
     let bw = Math.max(1, W >> 1), bh = Math.max(1, H >> 1);
     for (let i = 0; i < 6; i++) { RT.bloom.push(makeRT(bw, bh)); bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1); }
     filmAge = lightAge = medAge = 1e9;
-    makeFluid();
-    VPT.sun = VPT.pulse = VPT.pulse2 = null; for (const q of S.stir.pts.values()) q.prev = null;
     frameCamera();
+    // 新画面里的一点落在旧画面的哪里：两台镜头都对着桥，差的只是视野多宽、离多远。比例离 1 太远（一下子拖出去一大截）也不带
+    let sc = carrying ? [CAM.tanX * CAM.D / (cam0.tanX * cam0.D), CAM.tanY * CAM.D / (cam0.tanY * cam0.D)] : null;
+    if (sc && !sc.every((v) => v > 0.67 && v < 1.5)) sc = null;
+    makeFluid(sc);
+    if (sc) {
+      if (keep.includes(old.refS.read)) { carry(old.refS.read, RT.refS.read, sc); RT.refFresh = false; }
+      if (keep.includes(old.lightH.read)) { carry(old.lightH.read, RT.lightH.read, sc); RT.lightFresh = false; }
+      if (keep.includes(old.homeH.read)) { carry(old.homeH.read, RT.homeH.read, sc); RT.homeFresh = false; }
+    }
+    keep.forEach(freeRT);
+    VPT.sun = VPT.pulse = VPT.pulse2 = null; for (const q of S.stir.pts.values()) q.prev = null;
     need = true; skipPerf = 30;
+  }
+  // 画布自己的缓冲。改 canvas.width / height 是同步的，宽、高各换一次缓冲，窗口越大越慢（量过：两百万像素 7 毫秒、六百多万像素 30 毫秒），
+  // 拖窗口边框时每一帧都付这一笔，帧率掉一半。所以尺寸连着变的时候缓冲只增不减，不够了一次放大一半：画面画在缓冲左下角的 W×H 里，
+  // 画布元素按比例放大、左下角对齐视口，多出来的伸在视口外面看不见；尺寸停下来再收成正好（settleSize）。
+  // 放大以屏幕为限（窗口拖不出屏幕，到了屏幕那么大就不会再换；一次拖动里宽、高各换一两回）；跨屏的窗口比屏幕还大，那就只多留两成。
+  // 别的渲染目标照旧每次按精确尺寸重建（那个便宜），所以拖的时候每一帧仍然逐像素对齐、不是拉伸出来的。
+  // 最后一遍合成照旧铺满整张缓冲，多出来的部分取到的是画面边沿的延伸：宿主的玻璃要从画布边上往外取一圈
+  let settleTimer = 0;
+  function fitCanvas(loose) {
+    let cw = W, ch = H;
+    if (loose) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const room = (px, scr) => { const cap = Math.ceil((scr || 0) * dpr); return px <= cap ? Math.min(cap, Math.ceil(px * 1.5 / 64) * 64) : Math.ceil(px * 1.2 / 64) * 64; };
+      if (canvas.width >= W) cw = canvas.width; else cw = room(W, screen.width);
+      if (canvas.height >= H) ch = canvas.height; else ch = room(H, screen.height);
+    }
+    if (canvas.width !== cw) canvas.width = cw;
+    if (canvas.height !== ch) canvas.height = ch;
+    const fit = cw === W && ch === H, st = canvas.style;
+    st.top = fit ? '' : 'auto'; st.width = fit ? '' : cssW * cw / W + 'px'; st.height = fit ? '' : cssH * ch / H + 'px';
+    clearTimeout(settleTimer);
+    settleTimer = fit ? 0 : setTimeout(settleSize, 200);
+  }
+  // 当场画一帧（不等下一个 RAF）：换了缓冲的画布是空的，等到下一帧就会闪一下底色
+  function paintNow() {
+    need = false; lastRender = performance.now();
+    draw(S.simTime, 1 / 60, lastRender);
+    try { if (window.__fluxFrame) window.__fluxFrame(); } catch {}
+  }
+  // 把 src 铺到 dst 上（见 FS_CARRY）
+  function carry(src, dst, sc) {
+    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    pass(P.carry, dst, { uOutRes: [dst.w, dst.h], uScale: sc }, { uTex: src.tex });
   }
   function frameCamera() { CAM = camFor(W / H); WAT = waterFor(CAM); }
   // 实时镜头：从底片镜头沿它的右、上、前挪 ox / oy / oz（按 D 的倍数），始终对准 C.aim
@@ -2430,9 +2528,10 @@ function create(canvas, opt = {}) {
   }
 
   /* ---------- 流体场 ---------- */
-  function makeFluid() {
+  // sc：尺寸变了重建时，新旧画面的比例（见 FS_CARRY）。液体正被搅着就把流速带过去，搅到一半拖窗口不会一下子静掉
+  function makeFluid(sc) {
     if (!FLP) return;
-    if (FLD) [FLD.vel.read, FLD.vel.write, FLD.pres.read, FLD.pres.write, FLD.div, FLD.curl].forEach(freeRT);
+    const old = FLD;
     const a = cssW / cssH;
     let w, h;
     // 原站长边 128 格；这里另外保证短边不少于 64 格，超宽屏上笔刷才不至于只有一两格
@@ -2440,6 +2539,9 @@ function create(canvas, opt = {}) {
     else { w = clamp(Math.round(FL.sim * a), 64, FL.sim); h = Math.round(w / a); }
     const near = { filter: gl.NEAREST };
     FLD = { w, h, vel: pair(w, h), pres: pair(w, h, near), div: makeRT(w, h, near), curl: makeRT(w, h, near), until: 0 };
+    if (!old) return;
+    if (sc && performance.now() < old.until) { carry(old.vel.read, FLD.vel.read, sc); FLD.until = old.until; }
+    [old.vel.read, old.vel.write, old.pres.read, old.pres.write, old.div, old.curl].forEach(freeRT);
   }
   const dissip = (v, e) => Math.pow(clamp(v, 0, 1), Math.max(0, e) * 60);
   // 沿「上一个位置 → 现在位置」这一段往流场里注入速度。坐标是画面里的 CSS 像素，y 向下
@@ -2681,8 +2783,7 @@ function create(canvas, opt = {}) {
     const cam = intro && intro.active ? intro.cam : null;
     let zoom = [0, 0, 1];
     if (cam) {
-      const rc = canvas.getBoundingClientRect();
-      zoom = [cam.cx / Math.max(1, rc.width) * 2 - 1, 1 - cam.cy / Math.max(1, rc.height) * 2, 2.4 / (2.4 + cam.Z * (1 - cam.e))];
+      zoom = [cam.cx / cssW * 2 - 1, 1 - cam.cy / cssH * 2, 2.4 / (2.4 + cam.Z * (1 - cam.e))];
       for (let c = 0; c < 4; c++) {
         const w = proj[c * 4 + 3];
         proj[c * 4] = zoom[2] * proj[c * 4] + zoom[0] * (1 - zoom[2]) * w;
@@ -2985,6 +3086,13 @@ function create(canvas, opt = {}) {
   try { if (src) { src.addEventListener('pointermove', onMove, lopt); for (const t of TOUCH) src.addEventListener(t, onTouch, lopt); } } catch {}
   window.addEventListener('pagehide', () => { try { if (src) { src.removeEventListener('pointermove', onMove, lopt); for (const t of TOUCH) src.removeEventListener(t, onTouch, lopt); } } catch {} });
   if (standalone) { S.parallax = true; document.addEventListener('pointerleave', poke(() => tilt(0, 0))); }
+  // 尺寸停下来了：画布缓冲收成正好
+  const settleSize = poke(() => {
+    settleTimer = 0;
+    if (!running || (canvas.width === W && canvas.height === H)) return;
+    fitCanvas(false);
+    paintNow();
+  });
   // 尺寸变了当场补画一帧：改画布宽高会清空它，等下一个 RAF 就会闪一帧底色
   const ro = new ResizeObserver(poke((es) => {
     if (!running) return;
@@ -2992,10 +3100,10 @@ function create(canvas, opt = {}) {
     // 露面时尺寸原样回来就什么都不用做（12-05 真机：原来每次开 / 收分页白白 20–66ms 主线程 + 一整套纹理重新分配）。同 drift.js
     const box = es[es.length - 1]?.contentRect;
     if (box && (box.width < 2 || box.height < 2)) return;
-    resize();
-    if (need) { need = false; lastRender = performance.now(); draw(S.simTime, 1 / 60, lastRender); try { if (window.__fluxFrame) window.__fluxFrame(); } catch {} }
+    resize(true);
+    if (need) paintNow();
   }));
-  ro.observe(canvas);
+  ro.observe(document.documentElement);
   // 睡着时切到后台：计时器别留着。照原来的样子挂一个 RAF 等回前台（回来那一帧照原来只走一步）
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden || !napTimer) return;

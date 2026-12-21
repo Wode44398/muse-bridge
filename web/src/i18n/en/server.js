@@ -811,6 +811,50 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  'Claude 分页速度档改为拨档':
+    'Redesigned Speed switch in the Claude model menu',
+  'Claude 分页模型菜单底部的「Speed」控件重新设计：① 两格闪电分段换成一枚拨档，外观与 Effort 拉条一致；Standard 一侧不显示图形，Fast 为一枚闪电，Ultrafast 为两枚叠放的闪电，图形取自 Claude 的官方图标；② 整行均可点按，点按「Speed」文字即切换到下一档，也可按住滑钮拖动，键盘左右键换档；③ 输入栏与定时任务表单中模型名后的速度标记同步更换。Codex、dimensio、Antigravity 分页不变。':
+    'The Speed control at the bottom of the Claude model menu has been redesigned: (1) the two-cell lightning segment is now a slider switch that matches the Effort slider; the Standard side shows no glyph, Fast shows one lightning bolt and Ultrafast shows two stacked bolts, drawn from Claude\'s own icon set; (2) the whole row is clickable — clicking "Speed" moves to the next tier — and the knob can be dragged, with Left/Right keys changing the tier; (3) the speed mark after the model name in the composer and the scheduled-task form is updated to match. Codex, dimensio and Antigravity pages are unchanged.',
+  '桌面端拖动窗口时月尘壁纸不再卡顿':
+    'Moondust wallpaper no longer stutters while resizing the window',
+  '桌面端拖动窗口边框改变大小时，主页壁纸「月尘」不再一卡一卡：① 颗粒不再每一帧重新生成，窗口变大时只补新增的部分；② 拖动过程中画面保持连续，夜里的光层、水面倒影不再一路闪，正被搅动的液体也不会突然静止；③ 拖动中每一帧仍按实际尺寸逐像素绘制，不是拉伸，松手后画面无跳变。':
+    'Resizing the desktop window no longer makes the Moondust wallpaper stutter: (1) particles are no longer regenerated on every frame, and growing the window only adds the new ones; (2) the picture stays continuous while dragging, so the night glow and water reflections no longer flicker and stirred liquid keeps moving; (3) every frame during a drag is still rendered at the exact window size rather than stretched, and nothing jumps when you let go.',
+  '修复 Claude 会话答完后仍显示运行中':
+    'Fix Claude conversations stuck in running after a turn finished',
+  '修复 Claude 会话一轮答完后仍一直显示「运行中」、之后的消息全被当作插话送进同一轮的问题。原因：子会话汇报这类由服务端送入的插话被并进正在进行的一轮后，CLI 不回执它，服务端一直认为它还没处理。现在 CLI 报告已读入时即确认；另加兜底：一轮在等的消息长时间没有开始处理且 Claude 空闲时，两分钟后自动结束这一轮，并在对话中提示可能需要重发。另修复一种情况下插话无法撤回的问题。':
+    'Fixed a Claude conversation that kept showing "running" after a turn had finished, which sent every later message into the same turn as a mid-turn message. Messages the server relays into a running turn (such as a sub-session\'s report) are now confirmed as soon as Claude reads them. As a safeguard, if a turn is waiting on a message that never starts while Claude is idle, the turn now ends after two minutes and shows a note suggesting you resend it. Also fixed a case where a mid-turn message could not be withdrawn.',
+  '发版流程改为排队执行':
+    'Releases now run through a queue',
+  '① 各会话的发版请求改由一个后台执行者依次处理，同时提交的几条请求合成一版。② 新增提交前的统一检查脚本和工作树管理脚本。这一版界面与功能没有变化。':
+    '① Release requests from different sessions are now handled one at a time by a single background runner, and requests that arrive together ship as one version. ② Added a unified pre-commit check script and a worktree management script. No changes to the interface or features in this version.',
+  'Antigravity 侧栏层级与全端比例优化':
+    'Antigravity sidebar hierarchy and viewport scaling',
+  '① Antigravity 侧栏重构为大区、工作空间、聊天记录三层结构，工作空间补齐文件夹开合图标并提亮字重，下属聊天记录缩进对齐并配细竖向引导线与轨道状态点；② 桌面端正文、代码块、顶栏、输入框芯片与下拉弹层整体抬升半档，视觉体量对齐 Claude 分页；③ 引入统一触屏缩放档，同步放大折叠屏展开态与手机端的侧栏、步骤行、审批卡及开口仪表发送簇。':
+    '① Rebuilt the Antigravity sidebar into section, workspace, and indented chat tiers with folder open/close icons, subtle guide rails, and rail-aligned status indicators; ② Scaled up desktop body text, code blocks, topbar, composer chips, and popovers to align with the Claude page; ③ Unified touch scaling across unfolded foldables and phones for the sidebar, step rows, approval cards, and gauge/send cluster.',
+  '液态玻璃通知弹窗与提示胶囊':
+    'Liquid Glass notification banners & toast pill',
+  '重做全站前台通知弹窗与底部提示胶囊为液态玻璃风格：① 暗色墨玻璃与亮色水润双配方，接入实时 DOM 光学折射与亚像素动态边光；② 通知左侧改用四家 agent 标志加语义状态环，桌面端多条叠放支持鼠标悬停自动展开与单条快捷关闭，手机端支持下拉展开与手势滑走；③ 底部提示胶囊支持连续更新时原地弹簧变宽与报错一键询问 Claude。':
+    'Redesigned foreground notification banners and bottom toast pills with Liquid Glass: (1) Dark Ink Glass and Light Clear Glass with real-time DOM optical refraction and subpixel dynamic rim light; (2) Unified agent marks with semantic status rings, desktop hover auto-expand stacks with quick dismiss, and touch swipe/pull gestures; (3) Smooth spring width morphing on bottom toast updates with Ask Claude action on errors.',
+  '优化亮色主题 Antigravity 思考动画通透度':
+    'Improve Antigravity icon clarity in light theme',
+  '重做 Antigravity 工作态色彩扩散算法，改在 OKLCH 恒高彩度色带中先对三极液态标量势场做宽扩散再取色，根治亮色主题下图标与光晕发灰发脏的问题，深浅双主题均保持四色饱满通透。':
+    'Rebuilt the Antigravity working-state color diffusion using a three-pool scalar field mapped through a constant-high-chroma OKLCH Google palette ramp, eliminating muddy grey blending on light themes while keeping all four colors vibrant in both light and dark modes.',
+  'Codex 新增下一句输入建议':
+    'Next prompt suggestions in Codex',
+  'Codex 回复后，空白输入框可显示下一句建议。按 Tab 或点「填入」即可编辑，按 Esc 收起。输入建议默认开启，可能额外消耗模型额度，可在「设置 · Codex · 外观」中关闭。':
+    'After Codex replies, the empty composer can suggest your next message. Press Tab or tap Insert to edit it, or press Esc to dismiss. Suggestions are on by default and may use additional model quota. Turn them off in Settings under Codex → Appearance.',
+  '媒体工作台原图预览、复制与文件拖出':
+    'Full-resolution previews, copy and drag in Media Studio',
+  '打开图片或对照上一版时，先显示预览，原图加载后自动切换。作品菜单新增「复制图片」。桌面端可将作品拖出为图片文件，使用画笔或放大时按住 Alt 即可拖出。':
+    'The canvas and version comparison now switch to full resolution as soon as the original is ready. Copy images from their menus or drag them out as files on desktop. Hold Alt while drawing or zoomed in to drag out a file.',
+  '优化 Antigravity 图标流动与配色':
+    'Refine Antigravity icon flow and colors',
+  '重做 Antigravity 分页思考与工作态的彩虹流动效果，采用 Google 官方标准四色，增大各色扩散半径并以错位晕染消除中心交界。欢迎页与静止态的色彩分布同步贴近官方 Antigravity 图标。':
+    'Redesigned the Antigravity thinking and working state rainbow flow with official Google four-color values, wider smooth diffusion, and staggered blending to eliminate center convergence seams. Aligned the welcome and idle icon color distribution closely with the official Antigravity mark.',
+  '账户用量保留完整历史':
+    'Complete account usage history',
+  '账户用量改为后台增量统计，打开页面可直接读取已入账的数据。删除会话或媒体作品后，已统计的用量仍会保留。「全部」支持查看和导出一年以前的记录。':
+    'Usage is updated incrementally in the background. Opening the page reads the saved totals. Deleting a chat or media item keeps its recorded usage. All now includes records older than one year in both the view and CSV export.',
   'Codex 支持无项目对话':
     'Chat outside a project in Codex',
   '新建线程可直接发送消息，也可在输入栏选择项目。无项目对话在侧栏单独列出，各有独立文件夹。导入 Codex 桌面端的无项目对话时保留原目录。':

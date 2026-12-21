@@ -12,7 +12,7 @@ const CR = 13;
 const LF = 10;
 
 // chunks：产出字符串块的异步可迭代对象
-export async function forEachLineOf(chunks, onLine) {
+export async function forEachLineOf(chunks, onLine, onRemainder = onLine) {
   let line = '';
   let overflow = false;        // 当前行已超长：剩余部分丢到下一个换行为止
   let crAtChunkEnd = false;    // 上一块以 \r 收尾：本块开头的 \n 与它是同一次换行
@@ -51,7 +51,7 @@ export async function forEachLineOf(chunks, onLine) {
       }
     }
   }
-  if (!overflow && line) onLine(line);
+  if (!overflow && line) onRemainder(line);
 }
 
 export function forEachLine(file, onLine, { highWaterMark = 1 << 20 } = {}) {

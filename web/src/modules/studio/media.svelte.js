@@ -4,7 +4,7 @@
 // 任务跑在服务端、跟页面无关（§3.3）：这里只是镜像。进 Studio、回到前台、总线重连时 GET /jobs 对账；
 // 总线事件只做增量。四个创作页的草稿（模型、参数、素材、parent、thread）各存一份，切页、切模型都不丢。
 import { busOn } from '../../lib/bus.js';
-import { vertexMediaUrl } from '../../lib/preview.svelte.js';
+import { vertexMediaUrl, vertexFileName } from '../../lib/preview.svelte.js';
 import { mediaUrl } from '../../lib/server.js';
 import { getToken } from '../../lib/api.js';
 import { t, tc, tr } from '../../lib/i18n.js';
@@ -113,8 +113,8 @@ export function mediaSrc(a, v) {
 /** 桌面壳拖出成文件（dragOut 来源对象） */
 export function assetDragSrc(a) {
   if (!a?.id) return null;
-  const base = String(a.prompt || '').replace(/[\\/:*?"<>|\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-  return { url: mediaSrc(a), name: base || 'studio-' + a.id };
+  const ext = { 'image/svg+xml': 'svg', 'image/avif': 'avif' }[a.mime];
+  return { url: mediaSrc(a), name: vertexFileName({ prompt: a.prompt, name: 'studio-' + a.id, kind: a.kind, mime: a.mime, ext }) };
 }
 
 const ts = (x) => (typeof x === 'number' ? x : Date.parse(x) || 0);

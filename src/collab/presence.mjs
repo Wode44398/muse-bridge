@@ -82,6 +82,7 @@ export function normRun(agent, raw = {}) {
     state,
     need,
     step,
+    ...(state === 'background' && Number(raw.bgSince) > 0 ? { bgSince: Number(raw.bgSince), bgStalled: raw.bgStalled === true } : {}),
     bg: count(raw.bg),
     subagents: count(raw.subagents),
     source: SOURCES.has(raw.source) ? raw.source : null,

@@ -386,6 +386,7 @@ function viewOf(ctx, G, idx, now = Date.now()) {
   const members = G.members.map((m) => {
     const last = idx.lastCallTo.get(m.sid) || (m.callId ? idx.callById.get(m.callId) : null) || null;
     const live = liveOf(ctx, m.agent, m.sid);
+    const wait = live === 'background' ? getDriver(m.agent)?.waitInfo?.(ctx, m.sid) : null;
     lastAt = Math.max(lastAt, m.at || 0, last ? Math.max(last.at || 0, last.endedAt || 0) : 0);
     const reported = !isWorking(live) && !!last && (last.state === 'done' || last.state === 'collected');
     // 早于调用台账（12-06 之前）开的子会话没有任何调用记录：不知道它交没交，不计入「派了 / 交了」（12-09 协作反馈第 5 条）
@@ -397,6 +398,7 @@ function viewOf(ctx, G, idx, now = Date.now()) {
       ref: refOf(m.agent, m.sid), agent: m.agent, sessionId: m.sid, title: m.title || (last && last.to.title) || '', name: m.name,
       parent: m.parent ? refOf(m.parent.agent, m.parent.sid) : null, depth: m.depth, via: m.via,
       callId: (last && last.id) || m.callId || '', call: callBrief(last), live, reported, ...(noCall ? { noCall: true } : {}),
+      ...(wait && wait.group === G.id ? { wait } : {}),
       ...(proj ? { resolved: proj.resolved[m.sid] === true } : {}),
       ...(dir ? { cwd: dir } : {}),
     };

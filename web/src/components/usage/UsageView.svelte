@@ -19,7 +19,6 @@
 
   let { variant = 'desk', dark = true } = $props();
 
-  const T = SPAN - 1;
   const PRESETS = [['1d', 1], ['7d', 7], ['30d', 30], ['90d', 90], ['all', 0]];
   const presetLabel = (k) => ({ '1d': t('今天'), '7d': t('7 天'), '30d': t('30 天'), '90d': t('90 天'), all: t('全部') })[k];
   // 分类色的实际色值：分段条上的字按底色选黑或白（明暗两套，和样式里的 --c0…--c7 一致）
@@ -31,6 +30,7 @@
   const inkOn = (h) => ((lum(h) + 0.05) / (lum('#151412') + 0.05) > 1.05 / (lum(h) + 0.05) ? '#151412' : '#ffffff');
 
   const ds = $derived(usageData());
+  const T = $derived(ds?.today ?? SPAN - 1);
   let preset = $state('30d');
   let custom = $state(null);               // 年历带上拖出来的范围（和哪个预设都对不上时）
   let dim = $state('agent');
@@ -42,7 +42,7 @@
   const mid = $derived(width >= 600 && width < 820);
 
   const range = $derived.by(() => {
-    if (custom) return custom;
+    if (custom) return custom.map(t => Math.max(0, T + t));
     const n = PRESETS.find((p) => p[0] === preset)?.[1] ?? 30;
     if (n) return [T - n + 1, T];
     return [ds && ds.first >= 0 ? ds.first : T - 29, T];
@@ -76,7 +76,7 @@
   function onRange(a, b) {
     why = 'grow';
     const hit = PRESETS.find(([, n]) => n && b === T && a === T - n + 1);
-    if (hit) { preset = hit[0]; custom = null; } else { preset = ''; custom = [a, b]; }
+    if (hit) { preset = hit[0]; custom = null; } else { preset = ''; custom = [a - T, b - T]; }
   }
   function toggleRow(k) { if (open.has(k)) open.delete(k); else open.add(k); }
 
@@ -127,7 +127,7 @@
     if (b.step === 1) return monthDay(ds.dateOf(d)) + ' ' + hh(h) + '–' + hh(h + 1);
     if (b.step === 6) return monthDay(ds.dateOf(d)) + ' ' + hh(h) + '–' + hh(h + 6);
     if (b.step === 24) return dayTitle(d);
-    return monthDay(ds.dateOf(Math.max(q.d0, d))) + ' – ' + monthDay(ds.dateOf(Math.min(q.d1, d + 6)));
+    return rangeDate(Math.max(q.d0, d)) + ' – ' + rangeDate(Math.min(q.d1, d + 6));
   }
 
   // —— 图 ——
@@ -228,7 +228,9 @@
     ];
   });
   const rangeName = $derived(preset === '1d' ? t('今天') : preset === 'all' ? t('全部') : preset ? t('近 {n}', { n: presetLabel(preset) }) : t('{n} 天', { n: q?.days || 0 }));
-  const rangeSpan = $derived(q && ds ? (q.days === 1 ? dayTitle(q.d0) : monthDay(ds.dateOf(q.d0)) + ' – ' + monthDay(ds.dateOf(q.d1))) : '');
+  const rangeDate = (d) => q.days > 365 || ds.dateOf(q.d0).getFullYear() !== ds.dateOf(q.d1).getFullYear()
+    ? ds.dateOf(d).getFullYear() + '/' + (ds.dateOf(d).getMonth() + 1) + '/' + ds.dateOf(d).getDate() : monthDay(ds.dateOf(d));
+  const rangeSpan = $derived(q && ds ? (q.days === 1 ? dayTitle(q.d0) : rangeDate(q.d0) + ' – ' + rangeDate(q.d1)) : '');
   const delta = $derived(q && q.prev > 0 ? q.tot.all / q.prev - 1 : null);
   const records = $derived.by(() => {
     if (!q || !(q.tot.all > 0)) return [];

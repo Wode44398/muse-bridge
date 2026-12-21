@@ -140,12 +140,12 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    height: 26px;
-    padding: 0 9px;
+    height: 30px;
+    padding: 0 10px;
     border-radius: 999px;
     border: 1px solid var(--ag-border);
     background: var(--ag-surface-1);
-    font-size: 11.5px;
+    font-size: 12.5px;
     color: var(--ag-on-sub);
     white-space: nowrap;
     flex: none;
@@ -159,7 +159,7 @@
   }
   .act-chip .cnt {
     font-family: var(--ag-mono);
-    font-size: 10.5px;
+    font-size: 11.5px;
     opacity: 0.78;
   }
 
@@ -241,7 +241,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 13.5px;
   }
   .act-verb {
     font-weight: 540;
@@ -273,10 +273,13 @@
   }
   .act-sum {
     font-family: var(--ag-mono);
-    font-size: 11.5px;
+    font-size: 12.5px;
     color: var(--ag-on-dim);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  :global(.agy-root.ag-touch) .act-chip { height: 34px; padding: 0 12px; font-size: 13.5px; }
+  :global(.agy-root.ag-touch) .act-top { font-size: 14.5px; }
+  :global(.agy-root.ag-touch) .act-sum { font-size: 13px; }
 </style>

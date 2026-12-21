@@ -10,13 +10,17 @@ export function sendState({ draft = false, busy = false } = {}) {
 
 /**
  * 输入框里按下一个键是什么意思。返回：
- *   'plan'（Shift+Tab 切计划模式）| 'send' | 'steer' | 'queue' | null（交给浏览器：换行、输入法上屏……）
+ *   'accept' | 'dismiss' | 'plan'（Shift+Tab 切计划模式）| 'send' | 'steer' | 'queue' | null（交给浏览器）
  * touch = 触屏软键盘：回车是换行，发送靠键（外接键盘的 Ctrl+回车照样认）。
  */
-export function keyAction(e, { busy = false, draft = false, touch = false } = {}) {
-  if (!e) return null;
+export function keyAction(e, { busy = false, draft = false, touch = false, suggestion = false } = {}) {
+  if (!e || e.isComposing || e.keyCode === 229) return null;
+  if (suggestion && !draft && !busy && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (e.key === 'Tab') return 'accept';
+    if (e.key === 'Escape') return 'dismiss';
+  }
   if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) return 'plan';
-  if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.altKey) return null;
+  if (e.key !== 'Enter' || e.shiftKey || e.altKey) return null;
   const mod = e.ctrlKey || e.metaKey;
   if (!mod && touch) return null;
   if (!draft) return mod || !touch ? 'noop' : null;

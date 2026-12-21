@@ -10,7 +10,7 @@
 // 夹具里的时刻以 make.mjs 的 T0 为「此刻」；真实页面上的表是真实时间，所以喂之前把事件里的时刻整体平移到现在（rebase）。
 import { T0 } from './make.mjs';
 
-const TIME_KEYS = new Set(['at', 'startedAt', 'endedAt', 'createdAt', 'lastAt', 'updatedAt', 'since']);
+const TIME_KEYS = new Set(['at', 'startedAt', 'bgSince', 'endedAt', 'createdAt', 'lastAt', 'updatedAt', 'since']);
 /** 把对象里所有时刻字段平移 delta 毫秒（深拷贝；0 与非数字不动——0 是「没有」）。 */
 export function rebase(v, delta) {
   if (Array.isArray(v)) return v.map((x) => rebase(x, delta));

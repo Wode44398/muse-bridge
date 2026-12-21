@@ -16,6 +16,8 @@ export default {
   "{n} 个子会话的汇报": "Reports from {n} sessions",
   "子会话的汇报": "Report from a session",
   "本轮已结束": "Turn ended",
+  "已回答，后台运行中": "Replied · In background",
+  "后台长时间无进展": "Background stalled",
   "本轮失败": "Turn failed",
   "已停止": "Stopped",
   // 侧栏会话行「谁开的」的悬停与读屏（components/shell/sidebar/SessionRow.svelte；同 bridge 的 web/src/i18n/en/collab-relay.js）

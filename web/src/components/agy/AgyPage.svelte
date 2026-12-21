@@ -7,7 +7,7 @@
   import { isPageWindow } from '../../lib/windowPage.svelte.js';
   import { closePage } from '../../lib/pageMorph.js';
   import { pushBackLayer } from '../../lib/nav.js';
-  import { layout, makeSideYield } from '../../lib/layout.svelte.js';
+  import { layout, pointer, makeSideYield } from '../../lib/layout.svelte.js';
   import { agyDock, dock as claudeDock, openAgyDock, closeAgyDock } from '../../lib/dock.svelte.js';
   import { reportUi } from '../../lib/uiReport.js';
   import { agy, bootAgy, newAgyChatHere, createAgyProjectAt, refreshAgySessions, agySessionsSyncedRecently, checkAgyForegroundSync } from '../../lib/agy/store.svelte.js';
@@ -37,14 +37,15 @@
 
   const SB_KEY = 'bridge-agy-sidebar';
   const SB_W_KEY = 'bridge-agy-sidebar-w';
-  const DEFAULT_SB_W = 264;
+  const DEFAULT_SB_W = 284;
+  const DEFAULT_FOLD_SB_W = 280;
   const readSb = () => { try { return localStorage.getItem(SB_KEY) !== '0'; } catch { return true; } };
   const readSbW = () => {
     try {
       const n = Number(localStorage.getItem(SB_W_KEY));
       if (Number.isFinite(n) && n >= 220 && n <= 380) return n;
     } catch {}
-    return DEFAULT_SB_W;
+    return (layout.medium && !pointer.fine) ? DEFAULT_FOLD_SB_W : DEFAULT_SB_W;
   };
 
   const innerW = $derived(layout.w);
@@ -276,6 +277,7 @@
   class:ws-open={wide && agyDock.open}
   class:resizing
   class:ag-compact={!wide}
+  class:ag-touch={!pointer.fine || !wide}
   data-ag-font={fontSizeMode}
 >
   <div class="agy-layout">
@@ -548,7 +550,7 @@
   }
   .agy-drawer-panel {
     position: relative;
-    width: min(304px, 84vw);
+    width: min(316px, 85vw);
     height: 100%;
     box-shadow: var(--ag-elev-shadow);
     animation: agy-slide-in var(--ag-dur-base) var(--ag-ease-decel) both;
@@ -579,8 +581,8 @@
   }
 
   .agy-topbar {
-    height: calc(var(--ag-top-h, 44px) + var(--sat, 0px));
-    padding: var(--sat, 0px) 10px 0;
+    height: calc(var(--ag-top-h, 48px) + var(--sat, 0px));
+    padding: var(--sat, 0px) 12px 0;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -602,9 +604,9 @@
   .tb-left { flex: 1; }
   .tb-icon-btn {
     position: relative;
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -616,7 +618,7 @@
     background: var(--ag-hover);
     color: var(--ag-on);
   }
-  .tb-icon-btn .msr4 { font-size: 20px; }
+  .tb-icon-btn .msr4 { font-size: 21px; }
 
   .tb-title-wrap {
     display: flex;
@@ -626,7 +628,7 @@
     padding: 0 6px;
   }
   .tb-title {
-    font-size: 13.5px;
+    font-size: 14.5px;
     font-weight: 520;
     color: var(--ag-on);
     overflow: hidden;
@@ -639,25 +641,25 @@
     min-width: 0;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 24px;
-    max-width: 170px;
-    padding: 0 7px;
-    border-radius: 6px;
-    font-size: 12px;
+    gap: 5px;
+    height: 30px;
+    max-width: 196px;
+    padding: 0 9px;
+    border-radius: 8px;
+    font-size: 13.5px;
     color: var(--ag-on-faint);
     transition: background var(--ag-dur-micro) var(--ag-ease-std), color var(--ag-dur-micro) var(--ag-ease-std);
   }
   .tb-folder-btn.pick { color: var(--ag-on-dim); }
   .tb-folder-btn.on { background: var(--ag-hover); color: var(--ag-on); }
-  .tb-chev { font-size: 14px; margin-left: -2px; opacity: 0.7; transition: transform var(--ag-dur-micro) var(--ag-ease-std); }
+  .tb-chev { font-size: 16px; margin-left: -2px; opacity: 0.7; transition: transform var(--ag-dur-micro) var(--ag-ease-std); }
   .tb-folder-btn.on .tb-chev { transform: rotate(180deg); }
-  .tb-sep { flex: none; color: var(--ag-on-low); font-size: 13px; margin: 0 0 0 -5px; }
+  .tb-sep { flex: none; color: var(--ag-on-low); font-size: 14px; margin: 0 1px 0 -4px; }
   .tb-folder-btn:hover {
     background: var(--ag-hover);
     color: var(--ag-on-sub);
   }
-  .tb-folder-btn .msr { font-size: 14px; }
+  .tb-folder-btn .msr { font-size: 16px; }
   .tb-duo { display: inline-flex; flex: none; margin-left: 2px; animation: agy-tb-duo-in 260ms var(--ag-ease-decel) backwards; }
   .tb-duo.hide { visibility: hidden; }
   @keyframes agy-tb-duo-in { from { opacity: 0; transform: scale(0.6); } }
@@ -704,20 +706,21 @@
     padding-bottom: 9vh;
   }
 
-  /* 手机档整体放大一档：顶栏 52、按钮 40（图标 23）、文件夹与标题 14.5 / 15.5 */
-  .agy-page.ag-compact .agy-topbar { padding-left: 8px; padding-right: 8px; }
-  .agy-page.ag-compact .tb-icon-btn { width: 40px; height: 40px; border-radius: 10px; }
-  .agy-page.ag-compact .tb-icon-btn .msr4 { font-size: 24px; }
-  .agy-page.ag-compact .tb-title-wrap { padding: 0 2px; gap: 5px; }
-  .agy-page.ag-compact .tb-folder-btn { height: 32px; max-width: 136px; padding: 0 8px; gap: 5px; border-radius: 8px; font-size: 14.5px; }
-  .agy-page.ag-compact .tb-folder-btn:has(.tb-duo) { max-width: 160px; }
-  .agy-page.ag-compact .tb-folder-btn .msr { font-size: 18px; }
-  .agy-page.ag-compact .tb-folder-btn .tb-chev { font-size: 18px; }
-  .agy-page.ag-compact .tb-title { font-size: 15.5px; }
-  .agy-page.ag-compact .tb-sep { font-size: 15px; }
-  .agy-page.ag-compact .tb-ws-dot { top: 9px; right: 9px; }
+  /* 触屏档（手机与折叠屏展开统一走 .ag-touch）：顶栏 54、按钮 40（图标 24）、文件夹 34 / 14.5、标题 16 */
+  .agy-page.ag-touch .agy-topbar { padding-left: 10px; padding-right: 10px; }
+  .agy-page.ag-touch .tb-icon-btn { width: 40px; height: 40px; border-radius: 10px; }
+  .agy-page.ag-touch .tb-icon-btn .msr4 { font-size: 24px; }
+  .agy-page.ag-touch .tb-title-wrap { padding: 0 2px; gap: 5px; }
+  .agy-page.ag-touch .tb-folder-btn { height: 34px; max-width: 176px; padding: 0 9px; gap: 5px; border-radius: 9px; font-size: 14.5px; }
+  .agy-page.ag-compact .tb-folder-btn { max-width: 142px; }
+  .agy-page.ag-compact .tb-folder-btn:has(.tb-duo) { max-width: 164px; }
+  .agy-page.ag-touch .tb-folder-btn .msr { font-size: 18px; }
+  .agy-page.ag-touch .tb-folder-btn .tb-chev { font-size: 18px; }
+  .agy-page.ag-touch .tb-title { font-size: 16px; }
+  .agy-page.ag-touch .tb-sep { font-size: 15.5px; }
+  .agy-page.ag-touch .tb-ws-dot { top: 9px; right: 9px; }
   @media (max-width: 560px) {
-    .tb-folder-btn { max-width: 104px; padding: 0 5px; }
+    .tb-folder-btn { max-width: 112px; padding: 0 6px; }
     .tb-title-wrap { padding: 0 2px; gap: 4px; }
   }
 </style>

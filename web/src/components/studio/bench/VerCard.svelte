@@ -9,6 +9,7 @@
   import { studio, mediaSrc, modelLabelOf, jobElapsed, cancelJob } from '../../../modules/studio/media.svelte.js';
   import { opOf, parentOf } from '../../../modules/studio/bench/versions.js';
   import { icon } from '../../../modules/studio/icons.js';
+  import { assetDrag } from '../../../modules/studio/assetDrag.js';
   import { SPRING_POP, springEasing } from '../../../modules/studio/motion.js';
   import { quiet } from '../wall/fx.js';
   import { stamp, tookOf } from '../wall/when.js';
@@ -72,6 +73,7 @@
       {#if s.kind === 'ver'}
         {@const on = s === shown && !failOpen}
         <button class="bw-ver" class:on class:wide={s.asset.w > s.asset.h} role="tab" aria-selected={on} type="button"
+          use:assetDrag={{ asset: s.asset, allow: (e) => e.pointerType === 'mouse' }}
           aria-label={t('第 {n} 版', { n: s.n })} title={'v' + s.n} onclick={() => onpick?.(s)} use:popIn>
           <span class="fr"><Img src={mediaSrc(s.asset, 'thumb')} alt="" passive draggable="false" />
             {#if logoOf(s.asset)}<span class="vm" aria-hidden="true">{@html logoOf(s.asset)}</span>{/if}</span>

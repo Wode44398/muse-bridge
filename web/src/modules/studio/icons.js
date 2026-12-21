@@ -46,6 +46,7 @@ const I = {
   sliders: '<path d="M4 8h8.5M17.5 8H20M4 16h2.5M11.5 16H20"/><circle cx="15" cy="8" r="2.5"/><circle cx="9" cy="16" r="2.5"/>',
   folder: '<path d="M3.5 7.6A2.6 2.6 0 0 1 6.1 5h3.1c.5 0 1 .2 1.3.6l1.3 1.5h6.1a2.6 2.6 0 0 1 2.6 2.6v7.7a2.6 2.6 0 0 1-2.6 2.6H6.1a2.6 2.6 0 0 1-2.6-2.6z"/><path d="M3.5 10.5h17"/>',
   device: '<rect x="6.5" y="3" width="11" height="18" rx="2.8"/><path d="M10.5 18h3"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="12" rx="2.5"/><path d="M15.5 5.5a2 2 0 0 0-2-2H6A2.5 2.5 0 0 0 3.5 6v7.5a2 2 0 0 0 2 2"/>',
   download: '<path d="M12 4.5v10M8 10.5l4 4 4-4"/><path d="M4.5 16.5v1a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-1"/>',
   trash: '<path d="M5 7h14M10 4h4"/><path d="M7 7l.8 11.2a2 2 0 0 0 2 1.8h4.4a2 2 0 0 0 2-1.8L17 7"/>',
   open: '<rect x="4" y="4" width="16" height="16" rx="2.6"/><path d="M9 15l6-6M10.5 9H15v4.5"/>',

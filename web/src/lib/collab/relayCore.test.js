@@ -160,6 +160,17 @@ test('转来卡：派来的任务——来源、正文、详情；信封里 agen
   assert.deepEqual([plain.brief, plain.text, plain.relation, plain.detail, plain.from.agent], [false, '【任务】这四个字只是正文', 'sibling', null, 'dimensio']);
 });
 
+test('阶段通知在完整信封、截断摘要与结构化来源中都保留后台状态', () => {
+  for (const status of ['background', 'stalled']) {
+    const full = event(note({ status }));
+    const cut = relayed(full.slice(0, full.indexOf('</note>')));
+    const source = { agent: 'codex', sessionId: 'cx-9', kind: 'report', status };
+    for (const msg of [relayItems(full, { host: 'claude' }), relayItems(cut, { host: 'agy' }), relayItems('阶段结果', { host: 'dimensio', source })]) {
+      assert.equal(msg.items[0].notes[0].status, status);
+    }
+  }
+});
+
 test('回报卡：逐条带状态；回执也是它；用户直接在成员会话里聊的那一轮标出来', () => {
   const r = relayItems(relayed(event(note(), note({ agent: 'agy', from: 'a-2', title: '录制演示', text: '演示 38 秒。', status: 'failed' }), note({ agent: '', from: 'cx-3', title: '补词条', text: '新增 14 个词条键', user: true, call: '' }))), { host: 'codex' });
   assert.equal(r.items.length, 1);
@@ -313,7 +324,8 @@ test('服务端拼任务说明与组头的那几处原文没变（这里的拆�
   const spawn = read('runtime', 'session-family', 'spawn.mjs');
   assert.match(spawn, /background \? '【背景】\\n' \+ background : '',\s*'【任务】\\n' \+ prompt,\s*attach \? '【附带的文件】（[^']*\\n' \+ attach : '',/);
   const board = read('collab', 'groups', 'board.mjs');
-  assert.match(board, /let head = `【工作组】你是工作组 \$\{id\}「\$\{g\}」的组员（规划者：\$\{who\}）。[^`]*不要自己改计划。`;/);
+  // 组头由服务端的 build 拼装，约束模板首尾，不依赖赋值方式。
+  assert.match(board, /`【工作组】你是工作组 \$\{id\}「\$\{g\}」的组员（规划者：\$\{who\}）。[^`]*不要自己改计划。`;/);
   assert.match(board, /return bg \? `\$\{head\}\\n\\n\$\{bg\}` : head;/);
   // 组头里这里认的三处固定文字、上限与截法
   assert.match(board, /」的组员（规划者：\$\{who\}）。这一轮的结论写在最后一条回复开头，/);

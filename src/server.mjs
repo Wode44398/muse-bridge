@@ -27,7 +27,7 @@ import { describeDeploy } from './config/deploy-profile.mjs';
 import { announceAccess } from './cli/access.mjs';
 import { createAuth } from './auth.mjs';
 import { isAdminSession, getSession } from './users.mjs';
-import { makeIdentify, contextFor } from './runtime/identity.mjs';
+import { makeIdentify } from './runtime/identity.mjs';
 import { createRouter } from './runtime/router.mjs';
 import { installFatalGuard, attachCrashDebugger } from './runtime/fatal-guard.mjs';
 import { installLifeLog } from './runtime/lifelog.mjs';
@@ -79,7 +79,7 @@ import { registerClaudeTaskRoutes } from './routes/claude-tasks.mjs';
 import { registerClaudeDeniedRoutes } from './routes/claude-denied.mjs';
 import { registerUsageStatsRoutes } from './routes/usage-stats.mjs';
 import { registerPaletteRoutes } from './routes/palette.mjs';
-import { warmUsageStats } from './runtime/usage-stats.mjs';
+import { startUsageService } from './runtime/usage-stats/service.mjs';
 import { registerMcpOAuthRoutes } from './routes/mcp-oauth.mjs';
 import { registerSessionCollabRoutes } from './routes/session-collab.mjs';
 import { registerCollabRoutes } from './routes/collab.mjs';
@@ -349,8 +349,7 @@ await registerOverlayRoutes(router, { authOk, identify });
 
 // 'ready'：路由都挂完、开始监听之前（各插件的后台任务、agent 扩展的预热在这里起）。
 await kernel.enterPhase('ready');
-// 设置 › 用量的首扫要十几秒（几 GB 转录）：正式实例起来后在后台先给管理员算一遍，单文件汇总落盘后之后只读增量
-if (PRODUCTION) warmUsageStats(contextFor({ kind: 'admin' }));
+if (PRODUCTION) server.once('close', startUsageService());
 // Bound how long a client may take to send headers / the whole request, so a slow
 // or half-open connection can't tie up a socket indefinitely (slowloris). These
 // govern the REQUEST only — SSE responses stream as long as needed and the 15s

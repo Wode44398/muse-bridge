@@ -787,3 +787,150 @@ scenario('停放后 CLI 为后台任务完成通知自己开轮：本轮里就�
   await h.done(callB);
   h.snapshot();
 });
+
+// =============================================================================================
+// 二十、插话的销账
+// =============================================================================================
+// 服务端替别人送进来的插话（子会话汇报等，isSynthetic）在工具回合之间被并进正在跑的这一轮时，CLI 的 result
+// 不回执它（user_message_uuids 里没有；真人插话有）。名单只靠回执销账时它就一直挂着：之后每个 result 都当
+// 中间轮，后台任务全跑完、最终回答发完这一轮也收不了，后来的消息全被当插话送进去。CLI 报 started 就得销掉。
+scenario('服务端插话被轮中读掉、result 不回执：之后只来任务通知轮与最终 result，这一轮照样定局', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield* f.call([{ id: 'toolu_r1', name: 'Read', input: { file_path: 'README.md' } }]);
+    await io.pause('tool');
+    const s = await io.user();
+    yield { type: 'command_lifecycle', command_uuid: s.uuid, state: 'queued' };
+    yield { type: 'command_lifecycle', command_uuid: s.uuid, state: 'started' };
+    yield f.toolResult('toolu_r1', '# readme');
+    // 读到汇报后起一个后台构建再停笔：result 只回执首条（CLI 给它的 uuid），没有插话那条
+    const input = { command: 'npm run build', run_in_background: true, description: '构建' };
+    yield* f.call([{ id: 'toolu_bg1', name: 'Bash', input }]);
+    yield f.sys('task_started', { task_id: 'bg1', tool_use_id: 'toolu_bg1', task_type: 'local_bash', description: '构建', is_backgrounded: true });
+    yield f.bgChanged([BG_SHELL]);
+    yield f.toolResult('toolu_bg1', 'Command running in background with ID: bg1');
+    yield { type: 'command_lifecycle', command_uuid: s.uuid, state: 'completed' };
+    yield* closing(io, f, '收到汇报，后台在构建。', { bg: [BG_SHELL_INFO], result: { user_message_uuids: ['cli-assigned-first-message'] } });
+    await io.pause('held');
+    // 后台构建跑完：CLI 注入任务通知自己续轮，这个 result 不带 user_message_uuids
+    yield f.sys('task_notification', { task_id: 'bg1', tool_use_id: 'toolu_bg1', status: 'completed', output_file: 'bg1.output', summary: 'ok' });
+    yield f.bgChanged([]);
+    yield f.init(io);
+    yield* closing(io, f, '构建完成。', { result: { origin: { kind: 'task-notification' } } });
+    await io.user();
+  }, CONTROL);
+  const call = h.chat(chatArgs(ctx, '都做吧'));
+  await h.at(cli, 'tool');
+  h.steer(ctx.key, sid, { message: '<side-sessions-event>子会话做完了</side-sessions-event>', attachments: [] });
+  h.resume(cli, 'tool');
+  await h.at(cli, 'held');
+  h.snapshot('插话已读、已销账：这一轮按后台任务挂起，不是中间轮');
+  h.resume(cli, 'held');
+  await h.at(cli, 'user#3');
+  await h.releaseWarm(ctx.key, sid);
+  await h.done(call);
+  h.snapshot();
+});
+
+// 名单里的消息既没回执、也没报 started（以后再冒出来的未知情形）：中间轮之后 CLI 一直闲着、没有后台任务，
+// 静默两分钟就告警并以暂存的 result 定局，不留一个永远「运行中」的会话。CLI 随后开了轮的不掐。
+scenario('中间轮兜底：等的消息一直没开轮、CLI 闲着 → 两分钟后告警定局；开了轮的不掐', async (h) => {
+  const ctx = h.ctx();
+  const clock = h.clock();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield* f.call([{ id: 'toolu_r1', name: 'Read', input: { file_path: 'README.md' } }]);
+    await io.pause('tool');
+    await io.user();
+    yield f.toolResult('toolu_r1', '# readme');
+    yield* closing(io, f, '看完了。', { result: { user_message_uuids: ['cli-assigned-first-message'] } });
+    // 上一轮收尾补发的 completed 不算开轮
+    yield { type: 'command_lifecycle', command_uuid: 'cli-assigned-first-message', state: 'completed' };
+    await io.pause('idle');
+  }, CONTROL);
+  const call = h.chat(chatArgs(ctx, '读一下 README'));
+  await h.at(cli, 'tool');
+  h.steer(ctx.key, sid, { message: '<side-sessions-event>汇报</side-sessions-event>', attachments: [] });
+  h.resume(cli, 'tool');
+  await h.at(cli, 'idle');
+  await clock.advance(60_000);
+  h.snapshot('一分钟：还在等');
+  await clock.advance(90_000);
+  await h.done(call);
+  // B：中间轮之后 CLI 开了轮（init + 一个跑很久的前台工具，一声不吭）：不掐
+  const b = h.sid('B');
+  const fb = frames(b, { cwd: ctx.cwd });
+  const cliB = h.script(async function* (io) {
+    await io.user();
+    yield fb.init(io);
+    yield* fb.call([{ id: 'toolu_r1', name: 'Read', input: { file_path: 'README.md' } }]);
+    await io.pause('tool');
+    const s = await io.user();
+    yield fb.toolResult('toolu_r1', '# readme');
+    yield* closing(io, fb, '看完了。', { result: { user_message_uuids: ['cli-assigned-first-message'] } });
+    yield fb.init(io);
+    yield* fb.call([{ id: 'toolu_long', name: 'Bash', input: { command: 'npm test' } }]);
+    await io.pause('long');
+    yield fb.toolResult('toolu_long', 'ok');
+    yield* closing(io, fb, '测试跑完了。', { result: { user_message_uuids: [s.uuid] } });
+    await io.user();
+  }, CONTROL);
+  const callB = h.chat(chatArgs(ctx, '读一下 README 再跑测试'));
+  await h.at(cliB, 'tool');
+  h.steer(ctx.key, b, { message: '<side-sessions-event>汇报</side-sessions-event>', attachments: [] });
+  h.resume(cliB, 'tool');
+  await h.at(cliB, 'long');
+  await clock.advance(10 * 60_000);
+  h.snapshot('开了轮的不掐');
+  h.resume(cliB, 'long');
+  await h.at(cliB, 'user#3');
+  await h.releaseWarm(ctx.key, b);
+  await h.done(callB);
+  h.snapshot();
+});
+
+// 插话没赶上上一轮、自己开了下一轮（started 时已销账）；这一轮里再插一句还排着的，撤回照常能撤——
+// 不能因为暂存过中间 result、名单只剩一条就按「已读」拒绝。
+scenario('插话自己开了下一轮之后，再插一句还没送出的：照常能撤回，撤完以下一轮的 result 定局', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const origin = { kind: 'web', browser: 'Chrome', os: 'Windows' };
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield* f.say('第一条答到一半，');
+    await io.pause('late');
+    await io.hook('Stop', { effort: { level: 'high' }, background_tasks: [] });
+    yield f.result({ result: '第一条答完了。', user_message_uuids: ['cli-assigned-first-message'] });
+    const s = await io.user();
+    yield { type: 'command_lifecycle', command_uuid: 'cli-assigned-first-message', state: 'completed' };
+    yield { type: 'command_lifecycle', command_uuid: s.uuid, state: 'started' };
+    yield f.init(io);
+    yield* f.call([{ id: 'toolu_t1', name: 'Bash', input: { command: 'npm test' } }]);
+    await io.pause('busy');
+    yield f.toolResult('toolu_t1', 'ok');
+    yield* closing(io, f, '这是对插话的回答。', { result: { user_message_uuids: [s.uuid] } });
+    yield { type: 'command_lifecycle', command_uuid: s.uuid, state: 'completed' };
+    await io.user();
+  }, { ...CONTROL, cancelAsyncMessage: () => false });
+  const call = h.chat(chatArgs(ctx, '第一条'));
+  await h.at(cli, 'late');
+  h.steer(ctx.key, sid, { message: '晚到的插话', attachments: [], origin });
+  h.resume(cli, 'late');
+  await h.at(cli, 'busy');
+  const u2 = h.steer(ctx.key, sid, { message: '再补一句（会被撤回）', attachments: [], origin });
+  await h.unsteer(ctx.key, sid, u2);
+  h.resume(cli, 'busy');
+  await h.at(cli, 'user#3');
+  await h.releaseWarm(ctx.key, sid);
+  await h.done(call);
+  h.snapshot();
+});

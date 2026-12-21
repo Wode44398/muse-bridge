@@ -3,6 +3,7 @@
 // bridge always runs with cwd === VAULT, those logs ARE this app's chat history.
 // Any of them can be reopened by passing its id back as `resume`.
 
+import { settleUsage } from '../runtime/usage-stats.mjs';
 import '../plugins/tool-card.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -798,6 +799,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     if (!p) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad id'); return; }
     try {
       await releaseWarmClaude(ctx.key, String(parsed.id));   // 停放着的 CLI 先关（它还开着这份 transcript）
+      await settleUsage(ctx, 'claude', String(parsed.id));
       // Thorough local removal: main transcript + subagent-transcript subdir.
       rmSync(p.file, { force: true });
       rmSync(p.subdir, { recursive: true, force: true });

@@ -185,5 +185,5 @@ test('令牌：--co-* 只挂在本页的根 .agy-root 上（不挂 :root / html 
     assert.doesNotMatch(line, /:root|html|body/);
   }
   const blocks = [...css.matchAll(/([^{}]+)\{[^{}]*--co-[a-z-]+\s*:/g)].map((m) => m[1].trim().split('\n').pop().trim());
-  for (const sel of blocks) assert.match(sel, /^\.agy-root(\.ag-compact)?$|^\.agy-root \.co-page \.md$/, sel);
+  for (const sel of blocks) assert.match(sel, /^\.agy-root(\.(ag-compact|ag-touch))?$|^\.agy-root \.co-page \.md$/, sel);
 });

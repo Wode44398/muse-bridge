@@ -16,7 +16,7 @@
 // }
 //
 // 状态怎么定（从上往下，命中即止）：
-//   在 runs 里：need 非空 → need；state 是 background → bg（「{n} 项后台任务」，计数是 0 时「后台运行中」）；其余 → run（当前活动，经 stepCore 的节奏）。
+//   在 runs 里：need 非空 → need；state 是 background → bg（step.bgPhase 区分已回答、停滞；旧服务端只给后台任务数）；其余 → run（当前活动，经 stepCore 的节奏）。
 //   规划者不在 runs 里（它自己这一轮已经结束）：最近结局是失败且未读 → err；组里还有成员在干活 → bg（「等待 {n} 项回报」，
 //                      n = 还没回报的直属成员数，和右侧「已回报 / 派出」对得上；step.w 是 'reports'，环按成员分段见 segsOf）；
 //                      最近结局是完成且未读 → done；规划者空缺 → need（kind: 'vacant'，待接任）；看过的结局 → seen；否则 idle。
@@ -43,6 +43,10 @@ const DEFAULT_WORDS = {
   write: () => '生成回复', // i18n-ignore
   bgTasks: (n) => `${n} 项后台任务`, // i18n-ignore
   bgRunning: () => '后台运行中', // i18n-ignore
+  bgAnswered: () => '已回答，后台运行中', // i18n-ignore
+  bgStalled: () => '后台长时间无进展', // i18n-ignore
+  bgReports: (n) => `后台运行中 · 待回报 ${n} 项`, // i18n-ignore
+  stalledReports: (n) => `后台停滞 · 待回报 ${n} 项`, // i18n-ignore
   reports: (n) => `等待 ${n} 项回报`, // i18n-ignore
   temp: () => '临时对话', // i18n-ignore
   relayed: () => '来自其他会话的消息', // i18n-ignore
@@ -125,9 +129,12 @@ function applyRun(r, run, was, { now, words }) {
   } else if (run.state === 'background') {
     r.st = 'bg';
     const n = num(run.bg) + num(run.subagents);
-    // 计数是 0（服务端没报几项）：图形照旧，文字写「后台运行中」，不让界面回落成「等待」
-    r.step = { k: 'wait', t: n > 0 ? words.bgTasks(n) : words.bgRunning(), mono: false, w: 'bg', n };
-    r.t0 = enteredAt(was, 'bg', r._turn, now, started);
+    // 只认服务端的停滞判定，不能用后台总时长推断进展。没有阶段结果的旧服务端仍按任务数显示。
+    const since = num(run.bgSince);
+    const phase = run.bgStalled === true ? 'stalled' : since > 0 ? 'answered' : '';
+    const text = phase === 'stalled' ? words.bgStalled() : phase === 'answered' ? words.bgAnswered() : n > 0 ? words.bgTasks(n) : words.bgRunning();
+    r.step = { k: 'wait', t: text, mono: false, w: 'bg', n, ...(phase && { bgPhase: phase }) };
+    r.t0 = since > 0 ? since : enteredAt(was, 'bg', r._turn, now, started);
   } else {
     r.st = 'run';
     // 开工、从等人 / 后台回来、换了一轮：立刻跟，不受节奏限制
@@ -269,28 +276,10 @@ export function deriveView(input = {}, prev = null) {
     });
     if (!vacant) placed.add(p.ref);
     if (rec && rec.unread) G._unread.push({ ref: rec.ref, at: num(rec.at) });
-    if (run) applyRun(P, run, was, ctx);
-    else if (rec && rec.outcome === 'error' && rec.unread) applyOutcome(P, rec, words);
-    else if (num(counts.working) > 0) {
-      P.st = 'bg';
-      // 还没回报的直属成员数（= 派出 − 已回报）；直属的都回报了、只剩更深一层的成员在干活时，用服务端数的在干活的数
-      const n = Math.max(0, num(counts.sent) - num(counts.reported)) || num(p.waiting) || num(counts.working);
-      P.step = { k: 'wait', t: n > 0 ? words.reports(n) : '', mono: false, w: 'reports', n };
-      P.t0 = enteredAt(was, 'bg', 0, now, num(g.lastAt) || num(g.createdAt));
-    } else if (p.wake === true) {
-      // 回报已到、规划者这一轮还没开出来（服务端说马上要唤醒它）：照在跑画，不闪它上一轮的结局；轮一开出来就接上在跑表。
-      // 第二行是中性的「思考中」（同想的那一种），不空着；右侧时长接着数：从「等待回报」转过来的沿用它进入等待的时刻，
-      // 已经在这一态的沿用自己的起点，头一回见到用最近一个成员回报的时刻
-      P.st = 'run';
-      P.step = showStep({ k: '', t: '', mono: false, w: 'think' }, words);
-      const waited = was && was._turn === 0 && was.t0 && (was.st === 'run' || awaitingReports(was)) ? was.t0 : 0;
-      P.t0 = waited || lastReportAt(g, recByRef) || num(g.lastAt) || now;
-    } else if (rec && rec.outcome === 'done' && rec.unread) applyOutcome(P, rec, words);
-    else if (vacant) { P.st = 'need'; P.need = { kind: 'vacant', text: '', mono: false, raw: 'vacant', tool: '' }; P.t0 = enteredAt(was, 'need', 0, now, num(g.lastAt)); }
-    else if (rec) { P.st = 'seen'; P.result = words.tr(String(rec.text || '')); P.t0 = num(rec.at); }
-    else { P.st = 'idle'; P.t0 = was ? was.t0 : 0; }
     sess[pSid] = P;
 
+    // 折叠时只看得见规划者：等成员状态落定再写等待原因，不能只看工作组那份计数。
+    let background = 0, stalled = false;
     const mem = [];
     for (const m of arr(g.members)) {
       if (!m || !m.ref) continue;
@@ -333,9 +322,37 @@ export function deriveView(input = {}, prev = null) {
         } else M.t0 = now;
       }
       else { M.st = 'idle'; M.t0 = mwas ? mwas.t0 : 0; }
+      if (M.st === 'bg') {
+        background++;
+        stalled ||= M.step?.bgPhase === 'stalled';
+        // 在跑表比组表先到时，旧一轮的已回报不能算作这次后台任务的最终回报。
+        if (m.reported && !m.noCall && M.depth === 2 && G.progress.done > 0) G.progress.done--;
+        M.step ||= { k: 'wait', t: words.bgRunning(), mono: false, w: 'bg', n: 0 };
+      }
       sess[sid] = M;
       mem.push(sid);
     }
+    if (run) applyRun(P, run, was, ctx);
+    else if (rec && rec.outcome === 'error' && rec.unread) applyOutcome(P, rec, words);
+    else if (num(counts.working) > 0 || background) {
+      P.st = 'bg';
+      // 还没回报的直属成员数（= 派出 − 已回报）；直属的都回报了、只剩更深一层的成员在干活时，用服务端数的在干活的数
+      const n = Math.max(0, G.progress.total - G.progress.done) || num(p.waiting) || num(counts.working) || background;
+      const text = stalled ? words.stalledReports(n) : background ? words.bgReports(n) : words.reports(n);
+      P.step = { k: 'wait', t: text, mono: false, w: 'reports', n, ...(background && { bgPhase: stalled ? 'stalled' : 'running' }) };
+      P.t0 = enteredAt(was, 'bg', 0, now, num(g.lastAt) || num(g.createdAt));
+    } else if (p.wake === true) {
+      // 回报已到、规划者这一轮还没开出来（服务端说马上要唤醒它）：照在跑画，不闪它上一轮的结局；轮一开出来就接上在跑表。
+      // 第二行是中性的「思考中」（同想的那一种），不空着；右侧时长接着数：从「等待回报」转过来的沿用它进入等待的时刻，
+      // 已经在这一态的沿用自己的起点，头一回见到用最近一个成员回报的时刻
+      P.st = 'run';
+      P.step = showStep({ k: '', t: '', mono: false, w: 'think' }, words);
+      const waited = was && was._turn === 0 && was.t0 && (was.st === 'run' || awaitingReports(was)) ? was.t0 : 0;
+      P.t0 = waited || lastReportAt(g, recByRef) || num(g.lastAt) || now;
+    } else if (rec && rec.outcome === 'done' && rec.unread) applyOutcome(P, rec, words);
+    else if (vacant) { P.st = 'need'; P.need = { kind: 'vacant', text: '', mono: false, raw: 'vacant', tool: '' }; P.t0 = enteredAt(was, 'need', 0, now, num(g.lastAt)); }
+    else if (rec) { P.st = 'seen'; P.result = words.tr(String(rec.text || '')); P.t0 = num(rec.at); }
+    else { P.st = 'idle'; P.t0 = was ? was.t0 : 0; }
     G.members = reorder(mem, prevG && prevG.members);
     outGroups[g.id] = G;
   }

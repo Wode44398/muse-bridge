@@ -9,6 +9,7 @@ export const PETS = ['codex', 'dewey', 'fireball', 'hoots', 'null-signal', 'bsod
 
 const DEFAULTS = {
   splitUltra: false,
+  promptSuggestions: true,
   brief: true,
   tokenUsage: false,
   tokenSpeed: false,

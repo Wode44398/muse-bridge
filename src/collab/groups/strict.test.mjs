@@ -96,7 +96,7 @@ test('共享终端与工作区按动作判：只读的放，会改东西的、�
 test('bridge 操作：读的放、chat.send / chat.stop / collab.board_set 放、别的写操作拒、认不出的拒', () => {
   assert.equal(v('mcp__bridge__call', { op: 'collab.overview' }).allow, true);
   assert.equal(v('mcp__bridge__call', { op: 'sessions.read' }).allow, true);
-  for (const op of ['chat.send', 'chat.stop', 'collab.board_set']) assert.equal(v('mcp__bridge__call', { op }).allow, true, op);
+  for (const op of ['chat.send', 'chat.stop', 'collab.board_set', 'collab.release_wait']) assert.equal(v('mcp__bridge__call', { op }).allow, true, op);
   assert.equal(v('mcp__bridge__call', { op: 'files.write' }).allow, false);
   assert.equal(v('mcp__bridge__call', { op: 'chat.answer' }).allow, false);
   assert.equal(v('mcp__bridge__call', { op: 'nope.nope' }).allow, false);

@@ -215,7 +215,7 @@
 
   /* 对话列宽与三栏共用的顶栏带高度（桌面壳 WCO 下与原生 40px 窗控带严格共中线） */
   --ag-col: 760px;
-  --ag-top-h: 44px;
+  --ag-top-h: 48px;
 
   font-family: var(--gm-font-brand, 'Google Sans Flex'), var(--gm-font-sans, 'Google Sans'), 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
   color: var(--ag-on);
@@ -226,9 +226,10 @@ html[data-wco="1"] .agy-root {
   --ag-top-h: max(40px, var(--wco-h, 40px));
 }
 
-/* 手机档（AgyPage 按 layout.compact 挂 .ag-compact）：顶栏带加高，触控目标与字号整体放大一档 */
+/* 触屏档（AgyPage 按 !pointer.fine || layout.compact 挂 .ag-touch，覆盖手机与折叠屏展开）：顶栏加高、全页触控与字号抬升 */
+.agy-root.ag-touch,
 .agy-root.ag-compact {
-  --ag-top-h: 52px;
+  --ag-top-h: 54px;
 }
 
 .agy-root.light {
@@ -360,23 +361,26 @@ html[data-wco="1"] .agy-root {
 }
 
 /* —— AI 回复 Markdown 排版与三档字号（{@html} 动态渲染节点走全局规则）—— */
-.agy-root { --ag-msg-size: 15px; }
-.agy-root[data-ag-font="sm"] { --ag-msg-size: 13.5px; }
-.agy-root[data-ag-font="lg"] { --ag-msg-size: 16.5px; }
-/* 手机档正文各档 +1：默认 16，与放大后的输入框（17）、顶栏标题（15.5）成一套 */
-.agy-root.ag-compact { --ag-msg-size: 16px; }
-.agy-root.ag-compact[data-ag-font="sm"] { --ag-msg-size: 14.5px; }
-.agy-root.ag-compact[data-ag-font="lg"] { --ag-msg-size: 17.5px; }
+.agy-root { --ag-msg-size: 16px; }
+.agy-root[data-ag-font="sm"] { --ag-msg-size: 14.5px; }
+.agy-root[data-ag-font="lg"] { --ag-msg-size: 17.5px; }
+/* 触屏档（手机与折叠屏展开）正文各档 +0.5：默认 16.5，与放大后的输入框（17）、顶栏标题（16）成一套 */
+.agy-root.ag-touch,
+.agy-root.ag-compact { --ag-msg-size: 16.5px; }
+.agy-root.ag-touch[data-ag-font="sm"],
+.agy-root.ag-compact[data-ag-font="sm"] { --ag-msg-size: 15px; }
+.agy-root.ag-touch[data-ag-font="lg"],
+.agy-root.ag-compact[data-ag-font="lg"] { --ag-msg-size: 18px; }
 
 .agy-root .agy-md {
-  font-size: var(--ag-msg-size, 15px);
-  line-height: 1.66;
+  font-size: var(--ag-msg-size, 16px);
+  line-height: 1.72;
   color: var(--ag-on);
   word-break: break-word;
 }
 .agy-root .agy-md > :first-child { margin-top: 0; }
 .agy-root .agy-md > :last-child { margin-bottom: 0; }
-.agy-root .agy-md p { margin: 0 0 11px; }
+.agy-root .agy-md p { margin: 0 0 12px; }
 .agy-root .agy-md h1,
 .agy-root .agy-md h2,
 .agy-root .agy-md h3,
@@ -386,10 +390,13 @@ html[data-wco="1"] .agy-root {
   line-height: 1.32;
   letter-spacing: -0.01em;
 }
-.agy-root .agy-md h1 { font-size: 19px; }
-.agy-root .agy-md h2 { font-size: 17px; }
-.agy-root .agy-md h3 { font-size: 15.5px; }
-.agy-root .agy-md h4 { font-size: 14.5px; }
+.agy-root .agy-md h1 { font-size: 21px; }
+.agy-root .agy-md h2 { font-size: 18.5px; }
+.agy-root .agy-md h3 { font-size: 16.5px; }
+.agy-root .agy-md h4 { font-size: 15.5px; }
+.agy-root.ag-touch .agy-md h1 { font-size: 21.5px; }
+.agy-root.ag-touch .agy-md h2 { font-size: 19px; }
+.agy-root.ag-touch .agy-md h3 { font-size: 17px; }
 .agy-root .agy-md strong { color: var(--ag-on); font-weight: 600; }
 .agy-root .agy-md a {
   color: var(--ag-accent);
@@ -422,14 +429,14 @@ html[data-wco="1"] .agy-root {
   border: 1px solid var(--ag-code-bd);
   border-radius: 13px;
   background: var(--ag-code-bg);
-  padding: 12px 14px;
+  padding: 13px 16px;
   overflow-x: auto;
 }
 .agy-root .agy-md pre code {
   background: none;
   border: 0;
   padding: 0;
-  font-size: 12.5px;
+  font-size: 0.875em;
   line-height: 1.65;
   color: var(--ag-code-on);
   white-space: pre;
@@ -452,8 +459,8 @@ html[data-wco="1"] .agy-root {
 
 /* —— 弹出菜单通用行（模型 / 文件夹 / 已隐藏 三个弹层共用）—— */
 .agy-root .agy-menu-label {
-  padding: 10px 10px 4px;
-  font-size: 11.5px;
+  padding: 11px 12px 5px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--ag-on-faint);
 }
@@ -466,18 +473,18 @@ html[data-wco="1"] .agy-root {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border-radius: 8px;
+  gap: 11px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 9px;
   text-align: left;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--ag-on);
   min-width: 0;
 }
 .agy-root .agy-menu-row:hover,
 .agy-root .agy-menu-row.kb { background: var(--ag-hover); }
-.agy-root .agy-menu-row .row-ico { font-size: 18px; color: var(--ag-on-dim); flex: none; }
+.agy-root .agy-menu-row .row-ico { font-size: 19px; color: var(--ag-on-dim); flex: none; }
 .agy-root .agy-menu-row .row-main {
   flex: 1;
   min-width: 0;
@@ -491,13 +498,13 @@ html[data-wco="1"] .agy-root {
   white-space: nowrap;
 }
 .agy-root .agy-menu-row .row-desc {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ag-on-faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agy-root .agy-menu-row .row-chk { font-size: 18px; color: var(--ag-on); flex: none; }
+.agy-root .agy-menu-row .row-chk { font-size: 19px; color: var(--ag-on); flex: none; }
 .agy-root .agy-menu-row.dim { color: var(--ag-on-sub); }
 
 /* —— 按压涟漪（lib/agy/ripple.js 往按钮里挂的 .agy-rpl）：铺满按钮、跟它的圆角裁切，圆点用按钮的文字色 —— */
@@ -533,6 +540,8 @@ html[data-wco="1"] .agy-root {
   .agy-root.agy-page .sb-icon-btn:hover,
   .agy-root.agy-page .sb-row-btn:hover,
   .agy-root.agy-page .sb-group-head:hover,
+  .agy-root.agy-page .sb-ws-head:hover,
+  .agy-root.agy-page .sb-sec-head:hover,
   .agy-root.agy-page .sb-peek:hover,
   .agy-root.agy-page .sb-hit:hover,
   .agy-root.agy-page .sb-foot-btn:hover,
@@ -544,26 +553,26 @@ html[data-wco="1"] .agy-root {
 .agy-root.agy-page .agy-pop-root.sheet .agy-menu-row.cur { background: var(--ag-sel-bg); }
 .agy-root.agy-page .agy-pop-root.sheet .agy-menu-row.cur .row-chk { color: var(--ag-accent); }
 
-/* 手机档的底部抽屉（AgyPopover .sheet）跟着输入框放大一档：行 15.5 / 46 高、图标 20、标题 16.5、用量小字 +1 */
-.agy-root.ag-compact .agy-pop-root.sheet .agy-pop-card { max-height: 90vh; }
-.agy-root.ag-compact .agy-pop-root.sheet .pop-head { padding: 10px 22px 10px; font-size: 16.5px; }
-.agy-root.ag-compact .agy-pop-root.sheet .pop-body { padding: 5px 6px; }
-.agy-root.ag-compact .agy-pop-root.sheet .agy-menu-row { min-height: 46px; padding: 8px 16px; gap: 12px; font-size: 15.5px; }
-.agy-root.ag-compact .agy-pop-root.sheet .agy-menu-row .row-ico,
-.agy-root.ag-compact .agy-pop-root.sheet .agy-menu-row .row-chk { font-size: 20px; }
-.agy-root.ag-compact .agy-pop-root.sheet .agy-menu-row .row-ico svg { width: 20px; height: 20px; }
-.agy-root.ag-compact .agy-pop-root.sheet .agy-menu-row .row-desc { font-size: 13px; }
-.agy-root.ag-compact .agy-pop-root.sheet .agy-menu-label { padding: 12px 14px 4px; font-size: 12.5px; }
-.agy-root.ag-compact .agy-pop-root.sheet .agy-menu-sep { margin: 6px 8px; }
-.agy-root.ag-compact .agy-pop-root.sheet .ms-tag { font-size: 12.5px; }
-.agy-root.ag-compact .agy-pop-root.sheet .ms-env-list { padding-left: 32px; }
-.agy-root.ag-compact .agy-pop-root.sheet .us-sec { padding: 11px 16px 10px; }
-.agy-root.ag-compact .agy-pop-root.sheet .us-name,
-.agy-root.ag-compact .agy-pop-root.sheet .us-acct,
-.agy-root.ag-compact .agy-pop-root.sheet .us-sub { font-size: 12.5px; }
-.agy-root.ag-compact .agy-pop-root.sheet .us-label,
-.agy-root.ag-compact .agy-pop-root.sheet .us-val,
-.agy-root.ag-compact .agy-pop-root.sheet .us-group { font-size: 13.5px; }
+/* 触屏档弹层与底部抽屉（覆盖手机与折叠屏展开）：行 15.5 / 46 高、图标 20、标题 16.5、用量小字 +1 */
+.agy-root.ag-touch .agy-pop-root.sheet .agy-pop-card { max-height: 90vh; }
+.agy-root.ag-touch .agy-pop-root.sheet .pop-head { padding: 10px 22px 10px; font-size: 16.5px; }
+.agy-root.ag-touch .agy-pop-root.sheet .pop-body { padding: 5px 6px; }
+.agy-root.ag-touch .agy-menu-row { min-height: 46px; padding: 8px 16px; gap: 12px; font-size: 15.5px; }
+.agy-root.ag-touch .agy-menu-row .row-ico,
+.agy-root.ag-touch .agy-menu-row .row-chk { font-size: 20px; }
+.agy-root.ag-touch .agy-menu-row .row-ico svg { width: 20px; height: 20px; }
+.agy-root.ag-touch .agy-menu-row .row-desc { font-size: 13.5px; }
+.agy-root.ag-touch .agy-menu-label { padding: 12px 14px 5px; font-size: 13px; }
+.agy-root.ag-touch .agy-pop-root.sheet .agy-menu-sep { margin: 6px 8px; }
+.agy-root.ag-touch .ms-tag { font-size: 12.5px; }
+.agy-root.ag-touch .ms-env-list { padding-left: 32px; }
+.agy-root.ag-touch .us-sec { padding: 11px 16px 10px; }
+.agy-root.ag-touch .us-name,
+.agy-root.ag-touch .us-acct,
+.agy-root.ag-touch .us-sub { font-size: 12.5px; }
+.agy-root.ag-touch .us-label,
+.agy-root.ag-touch .us-val,
+.agy-root.ag-touch .us-group { font-size: 13.5px; }
 
 /* —— 尾焰光标（lib/agy/glow-caret.js 画的 .agy-caret；11-19 换成官网 hero 打字光标的复刻 + 动态色，
    demo 与逆向笔记：前端设计/agy-caret/v5-官方对比.html 的 B2）——
@@ -743,18 +752,25 @@ html[data-wco="1"] .agy-root {
   --co-tail-w: 26px;
   --co-tail-mr: 4px;
   --co-card-r: 12px;
-  --co-chip-h: 30px;
+  --co-chip-h: 34px;
   --co-chip-px: 8px;
-  --co-chip-r: 8px;
-  --co-chip-fs: 12.5px;
+  --co-chip-r: 9px;
+  --co-chip-fs: 13.5px;
   --co-chip-fg: var(--ag-on-dim);
   --co-chip-on: var(--ag-chip-hover);
 }
-/* 手机档：底栏芯片 36 高、字 13（同 .agy-chip） */
+/* 触屏档（手机与折叠屏展开）：会话行 15、底栏芯片 38 高 / 字 14 */
+.agy-root.ag-touch {
+  --co-row-fs: 15px;
+  --co-chip-h: 38px;
+  --co-chip-px: 6px;
+  --co-chip-fs: 14px;
+}
 .agy-root.ag-compact {
-  --co-chip-h: 36px;
-  --co-chip-px: 5px;
-  --co-chip-fs: 13px;
+  --co-row-fs: 15px;
+  --co-chip-h: 38px;
+  --co-chip-px: 6px;
+  --co-chip-fs: 14px;
 }
 /* 往来卡里的正文走本页的 Markdown（lib/md.js）：卡自己已收紧段距、标题不放大、代码块垫底；
    这里补本页的行内代码、代码块复制键的底（同代码块的底，不透明）与表格 */

@@ -2,6 +2,7 @@
 // caller's own codex-history dir. The runChat path lives in agents/codex.mjs.
 
 import { registerJournal } from './journal.mjs';
+import { registerPrediction } from './prediction.mjs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import * as codexHist from '../codex-history.mjs';
@@ -60,6 +61,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
   const liveGen = (ctx) => getCurrentGen(genKey(ctx));
   // 指定会话：那个会话最新的一轮（在跑优先，否则刚结束的那轮）；不指定：最新的一轮（老调用点）
   const genFor = (ctx, sessionId) => (sessionId ? findGenBySession(genKey(ctx), sessionId) : liveGen(ctx));
+  registerPrediction(router, codexCtx, genFor);
   const sessionParam = (req) => {
     try { return new URL(req.url, 'http://x').searchParams.get('session') || ''; } catch { return ''; }
   };

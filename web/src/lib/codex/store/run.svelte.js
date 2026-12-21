@@ -187,6 +187,8 @@ function settle(th, r) {
   if (th.queue?.length) loadQueue(th);
   if (th.ask && (ev.type !== 'done')) th.ask = null;
   r.turn.shown = -1;
+  // 历史载入也会还原 done，只有实时收尾的轮可以触发预测。
+  r.turn.predictable = ev.type === 'done' && !!r.turn.id && !r.nextRun && !r.turn.planText;
   const hapticKind = ev.type === 'done' ? 'done' : ev.type === 'error' ? 'error' : 'click';
   if (watching(th)) haptic(hapticKind);
   // 不在看这条线程（后台、别的线程、别的页面）时跑完：侧栏记一个蓝点，响一声

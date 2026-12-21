@@ -218,10 +218,10 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    font-size: 13.5px;
+    font-size: 14.5px;
   }
   .agy-qico {
-    font-size: 18px;
+    font-size: 20px;
     color: var(--ag-accent);
     margin-top: 1px;
   }
@@ -250,7 +250,7 @@
     gap: 5px;
   }
   .agy-qlabel {
-    font-size: 12.5px;
+    font-size: 13.5px;
     font-weight: 540;
     color: var(--ag-on-sub);
   }
@@ -259,7 +259,7 @@
     margin-left: 3px;
   }
   .agy-qdesc {
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--ag-on-dim);
   }
   .agy-qopts {
@@ -272,11 +272,11 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 11px;
+    padding: 6px 12px;
     border-radius: 999px;
     border: 1px solid var(--ag-border-strong);
     background: var(--ag-surface-1);
-    font-size: 12.5px;
+    font-size: 13.5px;
     color: var(--ag-on-sub);
     width: fit-content;
   }
@@ -294,13 +294,13 @@
   .agy-qinput {
     width: 100%;
     box-sizing: border-box;
-    padding: 7px 10px;
+    padding: 8px 11px;
     border-radius: 9px;
     border: 1px solid var(--ag-border-strong);
     background: var(--ag-cbox-bg);
     color: var(--ag-on);
     font-family: inherit;
-    font-size: 13px;
+    font-size: 14px;
     outline: none;
   }
   .agy-qinput:focus {
@@ -312,9 +312,10 @@
     padding-top: 2px;
   }
   .agy-qbtn {
-    padding: 6px 14px;
+    height: 34px;
+    padding: 0 15px;
     border-radius: 999px;
-    font-size: 12.5px;
+    font-size: 13.5px;
     font-weight: 540;
     border: 1px solid var(--ag-border-strong);
     background: var(--ag-surface-1);
@@ -343,4 +344,9 @@
     color: var(--ag-on-dim);
     margin-right: 6px;
   }
+  :global(.agy-root.ag-touch) .agy-qlabel { font-size: 14.5px; }
+  :global(.agy-root.ag-touch) .agy-qpill,
+  :global(.agy-root.ag-touch) .agy-qbool { padding: 8px 14px; font-size: 14.5px; }
+  :global(.agy-root.ag-touch) .agy-qinput { padding: 10px 12px; font-size: 15px; }
+  :global(.agy-root.ag-touch) .agy-qbtn { height: 40px; padding: 0 17px; font-size: 14.5px; }
 </style>

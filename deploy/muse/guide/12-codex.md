@@ -92,6 +92,7 @@ Codex 是 OpenAI 的编程 agent。Muse Bridge 在服务器上跑 OpenAI 官方�
 
 - 发送前，点按输入栏里的图片或视频就能预览。上传尚未完成时也能查看本地附件。输入框、发送队列、已发送消息和产物列表中的视频附件与产物都会按需显示视频封面缩略图（极短视频回退提取首帧），点击封面可预览原视频。
 - 电脑上回车发送，Shift+回车换行；手机上点发送键。
+- **下一句输入建议**：Codex 回复完成后，空白输入框可显示下一句建议。电脑上按 `Tab`、触屏上点 **「填入」**（Insert）即可填入输入框继续编辑，按 `Esc` 收起。该功能默认开启，**可能额外消耗模型额度**，可在 **「设置 → Codex → 更多 → 外观」** 中关闭 **「输入建议」**（Prompt suggestions）——仅在使用 Codex 号池或本机账号的常规对话中触发，模型中心服务、协作子会话与计划模式下不触发（上游已做，Muse 上还没实测）。
 - 输入栏左下角 ＋：**「添加照片和视频」**（Add photos & videos）和 **「添加文件」**（Add files）两行（手机上「添加照片和视频」打开系统相册）、**「计划模式」**（Plan）——先出计划、你点头再动手，电脑上 Shift+Tab 切换——和 **「命令」**（Command）。计划出来后点 **「是的，执行此计划」**（Yes, implement this plan）让它动手。
 - 输入 `/` 弹出命令：**「审查改动」**（Review changes）——让 Codex 审查还没提交的改动、**「压缩上下文」**（Compact context）、计划模式、换模型、`/memories`——仅管理员，打开 **「此对话的记忆」**（Memories for this chat）、上下文与额度、从这里分叉、**「新线程」**。以 `!` 开头输入的是命令：在当前目录里直接运行这条命令（先发一句话开出线程才能用）。
 - **插话与发送时机**：回复期间输入文字或添加图片等附件均可直接发送——纯图和图文消息也支持；插话会等待图片上传完成，发送失败时保留草稿。输入栏上方出现 **「发送时机」**（Send timing）切换：**「完成后发送」**（After turn）、**「择机插入」**（Next step）和 **「立即中断」**（Interrupt now）——状态提示中也称 **「立即中断并发送」**（Interrupt and send）。
@@ -164,7 +165,7 @@ Codex 是 OpenAI 的编程 agent。Muse Bridge 在服务器上跑 OpenAI 官方�
 | **「更多」** › **「桌面端导入与同步」**（Desktop import and sync）——只有管理员 | 点 **「从 Codex 桌面端导入」**（Import from Codex Desktop）扫描服务端本机 Codex 数据目录中的桌面端工作空间与主对话（跳过空线程、子任务和 Bridge 自建对话），支持按工作空间或单条对话勾选、**「搜索工作空间或对话」**（Search workspaces or chats）、**「重新扫描」**（Rescan）与 **「全选搜索结果」**（Select all results），导入时按原目录关联工作空间且不重复添加；明确标为无项目的桌面端对话会归入 **「无项目」**（No project）分组并保留原目录，不会自动添加到项目列表。**「自动同步」**（Automatic sync）默认关闭，开启后每分钟更新已导入的对话并添加新的工作空间和对话，开启前跳过的已有对话不会自动导入（可手动补选），关闭后保留已导入记录。续聊共用本机账号和桌面端原线程，请避免两端同时发消息；从 Bridge 移除导入的对话会保留桌面端原件；原目录不可用时仅导入和查看历史记录，恢复原目录后重新同步即可续聊；切到其他账号的线程不再跟随本机同步。**在 Muse VM 上通常没有安装 Codex 桌面端**，扫描多半提示「未找到本机 Codex 数据库」或「未找到可导入的内容」，只有服务器本机 Codex 数据目录存在桌面端数据时可用 |
 | **「更多」** › **「新对话默认设置」**（New chat defaults）——只有管理员 | **「输出详细程度」**（Output detail）、**「允许网络访问」**（Allow network access）——只在「工作空间写入」下生效 |
 | **「更多」** › **「成员默认设置」**（Member defaults）——多人用时才有 | 成员的批准策略、沙盒设置（成员只能在这两档里选）、**「并发轮次上限」**（Max concurrent turns） |
-| **「更多」** › **「外观」**（Appearance） | **「吉祥物」**（Pet）——站在输入栏上跟着 Codex 干活演，要 Codex 桌面版的素材，**这台 VM 上没有，开关是灰的**；**「输出时触感反馈」**（Streaming haptics）——手机上回答逐字出来时轻震；**「简略信息流」**（Compact activity）；**「本轮 Token 消耗」**（Token usage this turn）和 **「Token 平均输出速度」**（Average token output speed）——均存在这台设备上 |
+| **「更多」** › **「外观」**（Appearance） | **「吉祥物」**（Pet）——站在输入栏上跟着 Codex 干活演，要 Codex 桌面版的素材，**这台 VM 上没有，开关是灰的**；**「输出时触感反馈」**（Streaming haptics）——手机上回答逐字出来时轻震；**「输入建议」**（Prompt suggestions）——默认开启，回复后在空白输入框显示下一句建议，可能额外消耗模型额度；**「简略信息流」**（Compact activity）；**「本轮 Token 消耗」**（Token usage this turn）和 **「Token 平均输出速度」**（Average token output speed）——均存在这台设备上 |
 | **「更多」** › **「高级」**（Advanced） | **「实验性质功能」**（Experimental features）：**「请求用户输入」**（Request user input）、**「目标」**（Goal）——没人看着时 Codex 也会按目标接着跑，持续消耗额度；运行：**「进程空闲超时」**（Idle process timeout）；**「已归档的对话」**（Archived chats）；扩展：技能、连接器 |
 | 最底下 **「运行组件」**（Runtime）——只有管理员 | 在用的 Codex 程序：版本、来源（**「由 Bridge 安装」**（Installed by The Bridge））和路径；**「最新版本」**（Latest version）——官方最新稳定版、落后几个版本、上次检查时间；有新版时「更新到 x」；**「检查更新」**（Check for updates）。以前「高级」里的「Codex 程序」一行并进了这一组。见下面「运行组件：自动跟新版」 |
 

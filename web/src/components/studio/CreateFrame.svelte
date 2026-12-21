@@ -34,6 +34,7 @@
   import { providerLogo } from '../../lib/providerLogos.js';
   import { labelForId } from '../../modules/studio/media.svelte.js';
   import { slotDropFor, defaultRole, dropOsFile, dropInto, roleAccepts, assetPayload } from '../../modules/studio/drag.js';
+  import { draggedImage } from '../../modules/studio/imageFileDrag.js';
   import { icon } from '../../modules/studio/icons.js';
   import { edgeFade } from '../../modules/studio/edge.js';
   import { bench } from '../../modules/studio/bench/store.svelte.js';
@@ -331,16 +332,23 @@
   }
   let h5 = $state(null), h5Depth = 0;
   const h5Kind = (e) => (dtHasWsFiles(e) ? 'ws' : Array.prototype.indexOf.call(e.dataTransfer?.types || [], 'Files') !== -1 ? 'files' : '');
-  function h5Enter(e) { const k = h5Kind(e); if (!k || !active) return; e.preventDefault(); h5Depth++; h5 = { k }; }
+  function h5Enter(e) {
+    const image = draggedImage(), k = image ? 'asset' : h5Kind(e);
+    if (!k || !active) return;
+    e.preventDefault(); h5Depth++; h5 = { k, payload: image ? assetPayload(image) : null };
+  }
   function h5Over(e) { if (!h5) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch {} }
   function h5Leave() { if (!h5) return; if (--h5Depth <= 0) { h5Depth = 0; h5 = null; } }
   async function h5Drop(e, role = null) {
     if (!h5) return;
     e.preventDefault();
+    const asset = h5.payload;
     h5Depth = 0; h5 = null;
-    const desc = dtHasWsFiles(e) ? wsDescriptorFrom(e.dataTransfer) : null;
-    if (desc) {
-      const p = { type: 'ws-desc', ...desc };
+    // 页内拖回只认角色槽和输入栏；在画面上松手仍是取消。
+    if (asset && !role && !dockEl?.contains(e.target)) return;
+    const desc = !asset && dtHasWsFiles(e) ? wsDescriptorFrom(e.dataTransfer) : null;
+    if (asset || desc) {
+      const p = asset || { type: 'ws-desc', ...desc };
       const go = slotDropFor(page, p, role);
       if (go) await go(); else err = t('此页面不支持该类素材');
       return;

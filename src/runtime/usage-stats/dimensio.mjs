@@ -25,7 +25,15 @@ export const dimensioSource = {
     if (!dir) return [];
     let names;
     try { names = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile() && ID_FILE_RE.test(e.name)).map((e) => e.name); } catch { return []; }
-    return names.map((n) => ({ file: path.join(dir, n) }));
+    const files = names.map(n => ({ file: path.join(dir, n) }));
+    const pending = path.join(dir, '.usage-pending');
+    try {
+      for (const entry of await readdir(pending, { withFileTypes: true })) {
+        if (entry.isFile() && ID_FILE_RE.test(entry.name))
+          files.push({ file: path.join(pending, entry.name), receipt: true });
+      }
+    } catch { /* 没有待确认记录 */ }
+    return files;
   },
   async summarize(file) {
     const st = await stat(file);

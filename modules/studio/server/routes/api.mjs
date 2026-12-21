@@ -33,6 +33,7 @@
 //       POST /api/studio/settings { scope: 'host'|'mine', values: { 键: 值|null } } → 同 GET；变更推 { type:'studio.settings' }
 // 模型配置（单个模型的参数覆盖与调用配方、预演、试跑）：见 routes/model-config.mjs
 
+import { settleUsage } from '@bridge/core/runtime/usage-stats.mjs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { contextFor, INTERNAL_IDENTITY } from '@bridge/core/runtime/identity.mjs';
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
@@ -322,7 +323,8 @@ export function registerStudioApi(router, { identify }) {
     const m = /^\/api\/studio\/assets\/([0-9a-f-]{36})\/(save|delete)$/.exec(url.pathname);
     if (!m) return json(res, 404, { error: 'not found' });
     const b = await body(req, res, 16 * 1024); if (!b) return;
-    run(res, () => {
+    run(res, async () => {
+      if (m[2] === 'delete') await settleUsage(g.ctx, 'studio', m[1]);
       if (m[2] === 'save') return saveAsset(g.ctx, m[1], { dir: typeof b.dir === 'string' ? b.dir : undefined, name: typeof b.name === 'string' ? b.name : undefined }, effectiveStudioSettings(g.owner));
       if (!deleteAsset(g.ctx, m[1], { withFile: b.withFile === true })) throw Object.assign(new Error('未找到该作品'), { status: 404 });
       forgetResult(g.owner, m[1]);

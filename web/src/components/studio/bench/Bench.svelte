@@ -32,7 +32,7 @@
   const compact = $derived(layout.compact);
   const focusAsset = $derived(studio.focus?.page === 'image' ? studio.focus.asset || null : null);
   let open = $state(false), closing = $state(false);
-  let root = $state(), cv = $state();
+  let root = $state(), cv = $state(), controls = $state();
 
   // —— 模型与工具 ——
   const models = $derived(modelsOf('image'));
@@ -83,11 +83,13 @@
   const nat = $derived(frame ? { w: frame.w, h: frame.h } : shownNat);
 
   const src = $derived(shown ? mediaSrc(shown.asset, 'preview') : '');
+  const original = $derived(shown ? mediaSrc(shown.asset) : '');
   const job = $derived(shown?.asset?.jobId ? studio.jobs.find((j) => j.id === shown.asset.jobId) || null : null);
   const op = $derived(opOf(shown, job));
   const checker = $derived(!frame && (shown?.asset?.params?.background === 'transparent' || shown?.turn?.tool === 'cutout'));
   const sizeText = $derived(frame ? `${frame.w} × ${frame.h}  ·  ${ratioNow}` : shown ? `${nat.w} × ${nat.h}  ·  ${ratioLabel(nat.w, nat.h, shown.asset.params?.aspectRatio)}${op.k === 'upscale' && op.arg ? '  ·  ' + op.arg : ''}` : '');
   const compareSrc = $derived(bw.comparing && parent ? mediaSrc(parent.asset, 'preview') : '');
+  const compareOriginal = $derived(compareSrc ? mediaSrc(parent.asset) : '');
   const busy = $derived(!!liveSlot || revealing);
   const drawing = $derived(bw.tool === 'select' && !!caps.select && !frame && !busy);
 
@@ -335,7 +337,8 @@
       <div class="bw-left"><Rail {tools} value={bw.tool} {offs} onpick={(id) => (bw.tool = id)} /></div>
     {/if}
     <div class="bw-stage">
-      <Canvas bind:this={cv} {nat} inner={frame?.inner || null} {src} {under} {checker} {compareSrc} {sizeText} opText={opLabel(op)} {pad}
+      <Canvas bind:this={cv} asset={shown?.asset} oncontextmenu={(e) => controls?.context(e)}
+        {nat} inner={frame?.inner || null} {src} {original} {under} {checker} {compareSrc} {compareOriginal} {sizeText} opText={opLabel(op)} {pad}
         {drawing} mode={bw.selMode} brushW={brushPx(bw.brush, shownNat.w, shownNat.h)} locked={busy} {compact} paused={!active}
         onmeasure={(s, w, h) => { const a = shown?.asset; if (a && s === src && !(a.w > 0) && !measured[a.id]) measured = { ...measured, [a.id]: { w, h } }; }} />
     </div>
@@ -355,6 +358,6 @@
         {/if}
       </div>
     {/if}
-    <CapCtl ver={shown} {vers} {closing} />
+    <CapCtl bind:this={controls} ver={shown} {vers} {closing} />
   </div>
 {/if}

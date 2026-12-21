@@ -1039,7 +1039,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    border-radius: 20px;
+    border-radius: 22px;
     background: var(--ag-cbox-bg);
     border: 1px solid var(--ag-cbox-bd);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -1160,21 +1160,20 @@
     display: block;
     width: 100%;
     box-sizing: border-box;
-    /* 至少一行字 + 上下内边距（border-box）；原先 24px 比内边距加一行还矮，高度被写成 24 时字只剩上半截 */
-    min-height: calc(17px + 1.5em);
+    min-height: max(46px, calc(19px + 1.55em));
     max-height: 180px;
-    padding: 13px 18px 4px;
+    padding: 15px 19px 4px;
     border: 0;
     outline: none;
     resize: none;
     background: transparent;
     color: var(--ag-cbox-on);
     font: inherit;
-    font-size: 15px;
-    line-height: 1.5;
+    font-size: 16px;
+    line-height: 1.52;
     transition: opacity 0.16s var(--ag-ease-accel, cubic-bezier(0.3, 0, 0.8, 0.15)), transform 0.2s var(--ag-ease-std);
   }
-  .centered .agy-cbox-input { padding-top: 15px; min-height: 46px; }
+  .centered .agy-cbox-input { padding-top: 16px; min-height: 48px; }
   .agy-cbox-input::placeholder { color: var(--ag-cbox-ph); }
   .agy-cbox.recording .agy-cbox-input {
     opacity: 0;
@@ -1411,8 +1410,8 @@
   @container agy-cbox (max-width: 520px) { .dev-txt { display: none; } .agy-chip.dev { padding: 0 6px; } }
 
   .agy-bar-icon {
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
@@ -1422,17 +1421,17 @@
   }
   .agy-bar-icon:hover,
   .agy-bar-icon.on { background: var(--ag-hover); color: var(--ag-on); }
-  .agy-bar-icon .msr4 { font-size: 20px; }
+  .agy-bar-icon .msr4 { font-size: 21px; }
 
   .agy-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 30px;
-    padding: 0 7px 0 9px;
-    border-radius: 8px;
+    gap: 5.5px;
+    height: 34px;
+    padding: 0 8px 0 9px;
+    border-radius: 9px;
     color: var(--ag-on-dim);
-    font-size: 12.5px;
+    font-size: 13.5px;
     min-width: 0;
     flex: none;
     transition: background var(--ag-dur-micro) var(--ag-ease-std), color var(--ag-dur-micro) var(--ag-ease-std);
@@ -1446,7 +1445,7 @@
     align-items: center;
     min-width: 0;
     flex: 0 1 auto;
-    border-radius: 8px;
+    border-radius: 9px;
     transition: background var(--ag-dur-micro) var(--ag-ease-std);
   }
   .model-grp:hover,
@@ -1456,16 +1455,14 @@
   .effort-txt {
     display: inline-flex;
     align-items: center;
-    height: 30px;
-    /* 与模型名之间 0.4em（12.5px 下 5px）：比「Gemini 4」的词间距（≈0.25em）略大，看得出是另一项又紧跟着 */
-    padding: 0 9px 0 0.4em;
+    height: 34px;
+    padding: 0 10px 0 0.42em;
     flex: none;
-    /* 与模型名同字号同字重、同在 30px 里居中 → 基线重合；只靠颜色变淡（字号或字重不同会让两段基线错开，看着没对齐） */
-    font-size: 12.5px;
+    font-size: 13.5px;
     font-weight: 500;
     color: var(--ag-on-faint);
     opacity: 0.75;
-    border-radius: 0 8px 8px 0;
+    border-radius: 0 9px 9px 0;
     transition: color var(--ag-dur-micro) var(--ag-ease-std), opacity var(--ag-dur-micro) var(--ag-ease-std);
   }
   .effort-txt:hover,
@@ -1540,32 +1537,29 @@
   @media (max-width: 599px) {
     .agy-composer-area { padding-left: 10px; padding-right: 10px; }
   }
-  /* 按输入框自身宽度收：窄时芯片收紧、档位字号略小；模型名始终保留 */
+  /* 按输入框自身宽度收：窄时收内边距但保留可读字号，模型名始终保留并自动跑马灯 */
   @container agy-cbox (max-width: 420px) {
-    .agy-cbox-bar { gap: 2px; padding: 5px 6px 7px; --co-chip-px: 5px; --co-chip-fs: 12px; }
-    .agy-chip { padding: 0 5px; gap: 3.5px; font-size: 12px; }
-    .effort-txt { font-size: 12px; padding-right: 7px; }
+    .agy-cbox-bar { gap: 2px; padding: 5px 6px 7px; --co-chip-px: 5px; --co-chip-fs: 13.5px; }
+    .agy-chip { padding: 0 4px 0 5px; gap: 4px; font-size: 13.5px; }
+    .effort-txt { font-size: 13.5px; padding-right: 5px; }
     .model-grp { flex: 1 1 auto; min-width: 0; }
     .agy-chip.model .chip-txt { max-width: none; }
   }
-  /* 手机 / 触屏：菜单是底部抽屉、不从芯片长出来，芯片不再垫灰底（点完 :hover 会粘住、和抽屉一起成一块灰条截在输入框里） */
-  /* 手机档（.ag-compact）：整体放大一档——输入 17、芯片 13 / 36 高、按钮 40；圆角 28，
+  /* 触屏档（手机与折叠屏展开统一走 .ag-touch）：输入 17、芯片 14 / 38 高、按钮 40；圆角 28，
      底栏内缩 8 时 40 的圆钮正好与外角同心（28 − 8 = 20） */
-  :global(.agy-root.ag-compact) .agy-cbox { border-radius: 28px; }
-  :global(.agy-root.ag-compact) .agy-cbox-input { font-size: 17px; padding: 17px 22px 4px; min-height: max(46px, calc(21px + 1.5em)); }
-  :global(.agy-root.ag-compact) .voice-top-hud { padding: 17px 22px 4px; }
-  :global(.agy-root.ag-compact) .agy-cbox-bar { padding: 6px 8px 8px; gap: 2px; }
-  :global(.agy-root.ag-compact) .bar-left { gap: 2px; }
-  :global(.agy-root.ag-compact) .agy-bar-icon { width: 40px; height: 40px; }
-  :global(.agy-root.ag-compact) .agy-bar-icon .msr4 { font-size: 24px; }
-  :global(.agy-root.ag-compact) .agy-chip { height: 36px; font-size: 13px; gap: 4px; padding: 0 3px 0 4px; }
-  :global(.agy-root.ag-compact) .agy-chip.model { padding-right: 0; max-width: 100%; }
-  :global(.agy-root.ag-compact) .effort-txt { height: 36px; font-size: 13px; padding-right: 4px; }
-  /* 发送 / 停止键出来后位置更紧：档位永远显示全（12-06 起不再折行裁掉档位），让路的只是模型名——
-     它收窄后右缘渐隐、自己循环滚动播放，看得到全名 */
-  :global(.agy-root.ag-compact) .model-grp { flex: 1 1 auto; min-width: 0; }
-  :global(.agy-root.ag-compact) .dev-dot { width: 6px; height: 6px; }
-  :global(.agy-root.ag-compact) .agy-att-strip { padding: 14px 14px 0; }
+  :global(.agy-root.ag-touch) .agy-cbox { border-radius: 28px; }
+  :global(.agy-root.ag-touch) .agy-cbox-input { font-size: 17px; padding: 17px 22px 4px; min-height: max(48px, calc(21px + 1.5em)); }
+  :global(.agy-root.ag-touch) .voice-top-hud { padding: 17px 22px 4px; }
+  :global(.agy-root.ag-touch) .agy-cbox-bar { padding: 6px 9px 9px; gap: 3px; }
+  :global(.agy-root.ag-touch) .bar-left { gap: 2px; }
+  :global(.agy-root.ag-touch) .agy-bar-icon { width: 40px; height: 40px; }
+  :global(.agy-root.ag-touch) .agy-bar-icon .msr4 { font-size: 24px; }
+  :global(.agy-root.ag-touch) .agy-chip { height: 38px; font-size: 14px; gap: 5px; padding: 0 5px 0 6px; }
+  :global(.agy-root.ag-touch) .agy-chip.model { padding-right: 0; max-width: 100%; }
+  :global(.agy-root.ag-touch) .effort-txt { height: 38px; font-size: 14px; padding-right: 6px; }
+  :global(.agy-root.ag-touch) .model-grp { flex: 1 1 auto; min-width: 0; }
+  :global(.agy-root.ag-touch) .dev-dot { width: 6px; height: 6px; }
+  :global(.agy-root.ag-touch) .agy-att-strip { padding: 14px 14px 0; }
   @media (max-width: 599px), (hover: none) {
     .agy-cbox-bar { --co-chip-on: transparent; }
     .agy-chip:hover, .agy-chip.on,

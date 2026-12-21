@@ -4,12 +4,14 @@
   // 形态与工具行同一套：14/20 次级字色、无描边无底色；只多一枚字形区分级别。多行的（首行是标题、其余是说明）
   // 只露首行，点开看全文——同压缩行的展开手势。warning 的字形用 --crit（同模型切换卡），其余黑白灰。
   import { glyph } from '../../lib/claudeIcons.js';
+  import { tr } from '../../lib/i18n.js';
   import { onMdClick } from '../../lib/linkNav.js';
   import { foldable, armToggle } from '../../lib/transitions.js';
 
   let { seg } = $props();
 
-  const lines = $derived(String(seg.text || '').split('\n'));
+  // CLI 的原话不在字典里，tr() 原样返回；bridge 自己发的提示行（如中间轮兜底）经它翻译
+  const lines = $derived(String(tr(seg.text || '')).split('\n'));
   const head = $derived(lines[0].trim());
   const rest = $derived(lines.slice(1).join('\n').trim());
   const level = $derived(seg.level === 'warning' || seg.level === 'suggestion' ? seg.level : 'notice');

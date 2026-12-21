@@ -17,6 +17,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { mapLimited } from '../code-stats.mjs';
+import { readTail } from './tail.mjs';
 import { forEachLine } from '../jsonl-lines.mjs';
 import { cellBook, hourOf, nonNeg } from './cells.mjs';
 
@@ -58,13 +59,13 @@ export const agySource = {
     };
     return [...best.values()].map((c) => ({ ...c, sub: parentOf.has(c.id), model: hintOf(c.id) }));
   },
-  summarize: (file) => summarizeAgy(file),
+  summarize: (file, cand, state) => summarizeAgy(file, state),
 };
 
-export async function summarizeAgy(file) {
-  const steps = [];
-  const seen = new Set();
-  await forEachLine(file, (text) => {
+export async function summarizeAgy(file, state) {
+  const steps = state?.data.steps || [];
+  const seen = new Set(state?.data.seen);
+  const visit = (text) => {
     if (!text.includes('"PLANNER_RESPONSE"') && !text.includes('"CHECKPOINT"')) return;
     let r;
     try { r = JSON.parse(text); } catch { return; }
@@ -78,7 +79,11 @@ export async function summarizeAgy(file) {
     if (seen.has(key)) return;
     seen.add(key);
     steps.push({ hour, model, input, cacheRead, output });
-  });
+  };
+  if (state) {
+    await readTail(file, state, visit);
+    state.data = { steps: steps.map(s => ({ ...s })), seen: [...seen] };
+  } else await forEachLine(file, visit);
   // 没写模型的步骤：先找前面最近的，再找后面最近的
   let last = null;
   for (const s of steps) { if (s.model) last = s.model; else s.model = last; }

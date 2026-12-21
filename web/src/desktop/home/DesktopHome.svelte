@@ -12,6 +12,7 @@
   import { wp, wpDef, spatial, wpHasDepth, wpDepthUrl, wpDualActive, spatialActive } from '../../lib/wallpaper.svelte.js';
   import { createDusk, dualReady, dualParallax, wpThemeSource } from '../../lib/dualWallpaper.js';
   import { sendTune, wpTunable } from '../../lib/wallpaperTune.svelte.js';
+  import { wpCanvasBox } from '../../lib/wpCanvasBox.js';
   import { clockOn, applyClock } from '../../lib/wpClock.js';
   import { skyAt } from '../../lib/dayClock.js';
   import SpatialLayer from '../../components/SpatialLayer.svelte';
@@ -238,9 +239,8 @@
       // 主页隐藏时不再把流光帧拷进 WebGPU Dock 玻璃，避免后台持续提交纹理复制与 2× 离屏渲染
       w.__fluxFrame = () => {
         if (!homeVisible || !wpEl || !(fgdLive || collabSubs.size)) return;
-        const box = wpEl.getBoundingClientRect();
-        fgdLive?.onSourceDraw(c, box);
-        for (const f of collabSubs) f(c, box);
+        fgdLive?.onSourceDraw(c, wpEl.getBoundingClientRect());
+        if (collabSubs.size) { const box = wpCanvasBox(wpEl, c); for (const f of collabSubs) f(c, box); }
       };
     } catch {}
   }

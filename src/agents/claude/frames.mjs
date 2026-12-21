@@ -197,13 +197,22 @@ function onInit(run, msg) {
 
 // 插话消息的生命周期（queued → started → completed / cancelled）：started = CLI 已把它读进这一轮。
 function onCommandLifecycle(run, msg) {
+  const awaited = !!msg.command_uuid && run.awaitingUser.has(msg.command_uuid);
+  // 不能只靠 result 回执销账：服务端替别人送进来的插话（isSynthetic）在工具回合之间被并进正在跑的一轮时，
+  // 这一轮 result 的 user_message_uuids 里没有它（探针实测；真人插话有），名单永远销不掉、这一轮再也收不了。
+  // started 时销是安全的：并进这一轮的，这一轮的 result 就是它的回答；没并进、自成下一轮的，started 晚于上一轮的
+  // result（实测帧序：result → 上一条 completed → 这一条 started → init），不会让它提前定局。
+  // 我们自己正在撤回的那条报 cancelled，由 unsteer 按撤回结果销。
+  if (awaited && (msg.state === 'started' || (msg.state === 'cancelled' && !run.steerItems.get(msg.command_uuid)?.pending))) {
+    run.awaitingUser.delete(msg.command_uuid);
+  }
   if (msg.command_uuid && run.steerUuids.has(msg.command_uuid) && msg.state !== 'queued') {
     const si = run.steerItems.get(msg.command_uuid);
     // 正在撤回的那条报 cancelled：是我们自己撤的，等 unsteer 发 withdrawn，不另发
     const ours = !!(si && si.pending && msg.state === 'cancelled');
     if (si && !ours) { if (msg.state === 'cancelled') run.steerItems.delete(msg.command_uuid); else si.read = true; }
     if (!ours) run.send({ type: 'steer_state', uuid: msg.command_uuid, state: msg.state });
-  } else if (run.peerAware && msg.state === 'started' && msg.command_uuid && !run.awaitingUser.has(msg.command_uuid) && !run.peerSeen.has(msg.command_uuid)) {
+  } else if (run.peerAware && msg.state === 'started' && msg.command_uuid && !awaited && !run.peerSeen.has(msg.command_uuid)) {
     echoPeer(run, msg.command_uuid);   // 可能是跨会话消息插进来了（session-peers.mjs）
   }
 }

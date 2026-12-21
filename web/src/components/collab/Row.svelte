@@ -49,11 +49,16 @@
     shell: tc('collab', '运行命令'), edit: tc('collab', '编辑'), read: tc('collab', '读取'), search: tc('collab', '检索'),
     view: tc('collab', '查看媒体'), plan: tc('collab', '规划'), wait: tc('collab', '等待'),
   };
+  const executing = $derived(dense && !!s?.group && s.st === 'run');
+  const bgPhase = $derived(s?.step?.bgPhase);
+  // 后台状态要能在窄侧栏读全，跨工作空间的目录名改与标题同行。
+  const locInTitle = $derived(loc && (form !== 'full' || bgPhase));
   const line = $derived.by(() => {
     const l = lineOf(s);
+    if (executing && (!l || s.step?.w === 'think')) return { tag: '', k: '', text: t('执行中'), mono: false };
     if (!l) return null;
-    const tag = TAGS[l.tag];
-    return { tag: tag ? tag[0] : '', tone: tag ? tag[1] : '', k: l.k, text: l.named ? ACTS[l.k] || '' : l.text, mono: l.mono };
+    const tag = executing ? [t('执行中'), 'run'] : TAGS[l.tag];
+    return { tag: tag ? tag[0] : '', tone: tag ? tag[1] : '', k: dense && bgPhase ? '' : l.k, text: l.named ? ACTS[l.k] || '' : l.text, mono: l.mono };
   });
   const lineKey = $derived(line ? `${line.tag || ''}|${line.k || ''}|${line.text}` : '');
   // 右侧一栏：只在「换了一种内容」时换场（时长 → 进度 → 对勾）；数字原地更新
@@ -67,7 +72,8 @@
   const metaText = $derived(metaKind === 'prog' ? progress : metaKind === 'time' ? since(s.t0) : '');
   const stateWord = $derived(!s ? '' : s.st === 'need' ? (isVacant ? t('待接任') : s.need?.kind === 'question' ? t('待回复') : s.need?.kind === 'pending' ? t('待处理') : t('待批准'))
     : s.st === 'done' ? t('已完成') : s.st === 'err' ? t('失败') : s.st === 'seen' ? (lead ? t('已完成') : t('已回报'))
-    : s.st === 'bg' ? (lead ? t('等待回报') : t('后台运行中')) : s.st === 'idle' ? t('空闲') : t('运行中'));
+    : s.st === 'bg' ? (bgPhase ? s.step.t : s.step?.w === 'reports' ? t('等待回报') : t('后台运行中'))
+    : s.st === 'idle' ? t('空闲') : executing ? t('执行中') : t('运行中'));
   const label = $derived(!s ? '' : readonly ? (s.agent ? t('{agent}，{title}，{state}', { agent: agentName(s.agent), title: s.title, state: stateWord }) : t('{title}，{state}', { title: s.title, state: stateWord }))
     : isVacant ? t('{title}，待接任。打开工作组详情', { title: s.title })
     : t('{agent}，{title}，{state}。打开该会话', { agent: agentName(s.agent), title: s.title, state: stateWord }));
@@ -110,7 +116,7 @@
       aria-disabled={readonly ? 'true' : undefined} onclick={() => { if (!readonly) onopen?.(s, hit); }}>
       <span class="slot"><Mark agent={s.agent} st={s.st} size={dense ? (lead ? 26 : compact ? 20 : 24) : compact ? 22 : 28} segs={lead ? segs : null} {dark} /></span>
       <span class="tx">
-        {#if loc && form !== 'full'}
+        {#if locInTitle}
           <span class="ttl">{@render title()}{@render place()}</span>
         {:else}
           {@render title()}
@@ -118,8 +124,8 @@
         {#if form === 'full'}
           <span class="stp" transition:slide={{ duration: d(300), easing: cubicOut }}>
             {#key lineKey}
-              <span class="stp-in" in:fly={{ y: 7, duration: d(240), delay: d(70), easing: cubicOut }} out:fly={{ y: -6, duration: d(130) }}>
-                {#if loc}{@render place()}<span class="sep" aria-hidden="true">·</span>{/if}
+              <span class="stp-in" class:stalled={bgPhase === 'stalled'} in:fly={{ y: 7, duration: d(240), delay: d(70), easing: cubicOut }} out:fly={{ y: -6, duration: d(130) }}>
+                {#if loc && !locInTitle}{@render place()}<span class="sep" aria-hidden="true">·</span>{/if}
                 {#if line}
                   {#if line.tag}<span class="tag" data-tone={line.tone}>{line.tag}</span>{/if}
                   {#if line.k}{@render glyph(line.k)}{/if}
@@ -225,6 +231,7 @@
   .dense .stp { height: 16px; }
   .dense .stp-in { gap: 4px; font-size: 11.75px; line-height: 16px; color: var(--co-fg3, var(--i-label2)); }
   .dense .tag { letter-spacing: 0; }
+  .row .stp-in.stalled { color: var(--c-need-ink); font-weight: 500; }
   .dense .ag { width: 12.5px; height: 12.5px; opacity: .85; }
   .dense .obj.mono { font-size: 11px; }
   .row.dense[data-st='need'] .obj { color: var(--co-fg2, var(--i-label)); opacity: 1; }

@@ -14,8 +14,8 @@
   import { clampX } from '../lib/clampx.js';
   import { t } from '../lib/i18n.js';
   import { cp, ensureCustomModels, isCustomModel, effortsFor, modelSpeeds } from '../lib/claudeProviders.svelte.js';
-  import { tiersOf, effectiveTier } from '../lib/speedTier.js';
-  import SpeedSeg from './SpeedSeg.svelte';
+  import { tiersOf, effectiveTier, TIER_NAME } from '../lib/speedTier.js';
+  import SpeedSwitch from './SpeedSwitch.svelte';
   // 受控模式（设置 › Claude › 子 agent 调用策略 的档位自定义，2026-11）：给了 onpick 就只回调、不读写全局 settings，
   // 也不调 rememberCurrentPrefs。下面这些参数都不传时，输入栏里的行为与外观和原来完全一样。
   //   value          当前选中的模型 id（claude-* 或 custom:…）；空 = 哪个都不打勾
@@ -96,11 +96,12 @@
   const restShown = $derived(split.rest.filter((m) => hit(m)));
   const groupsShown = $derived(groups.map((g) => ({ ...g, shown: g.models.filter((m) => hit(m, g.name)) })).filter((g) => g.shown.length));
   const subGroup = $derived(view.startsWith('prov:') ? groups.find((g) => 'prov:' + g.id === view) : null);
-  // 速度档（12-12，样稿 bridge前端设计/未实装/speed-tier-demo，代替原来的「Fast mode」开关）：菜单底部一行「Speed」+ 只有图形的小分段。
+  // 速度档：菜单底部一行「Speed」+ 一枚拨档（SpeedSwitch）。整行是它的点按范围，所以这一行自己是菜单项。
   // 型号有速度档才出（官方 Opus 按 caps.claude.fast、官方 Anthropic 服务按探测结果：两段；模型中心的官方 OpenAI 按 speeds：两段或三段）。
-  // 记住的是「想要的档」，分段画的是这个型号上实际生效的档；切去档少 / 没有档的型号不清记住的档，只是不显示也不发（服务端同一判定）
+  // 记住的是「想要的档」，拨档画的是这个型号上实际生效的档；切去档少 / 没有档的型号不清记住的档，只是不显示也不发（服务端同一判定）
   const tiers = $derived(showFast ? tiersOf(modelSpeeds(curModelId, caps.data)) : []);
   const tierNow = $derived(effectiveTier(speedWant, modelSpeeds(curModelId, caps.data)));
+  let speedRow = $state(null);
 
   // 贴着 anchor 的 fixed 定位：下方放得下（或比上方宽裕）就朝下，否则朝上；高度收在可用空间里。
   // 横向先按触发按钮的左边对齐，探出视口由下面的 fit 拉回来。
@@ -203,10 +204,14 @@
     {/if}
     {#if tiers.length}
       <div class="mp-div"></div>
-      <div class="mp-row sp-row">
+      <!-- 读屏：两档是一项勾选（Fast 开 / 关），三档是一项带当前档名的菜单项；档名不上界面。名字以行上看得见的「Speed」开头，
+           语音控制按可见文字才找得到这一项。data-mm-stay：点了不关菜单 -->
+      <button type="button" class="mp-row sp-row" data-mm-stay bind:this={speedRow}
+        role={tiers.length === 2 ? 'menuitemcheckbox' : 'menuitem'} aria-checked={tiers.length === 2 ? tierNow !== 'standard' : undefined}
+        aria-label={tiers.length === 2 ? 'Speed: Fast' : `Speed: ${TIER_NAME[tierNow]}`}>
         <span class="mp-name">Speed</span>
-        <SpeedSeg {tiers} value={tierNow} onpick={pickTier} />
-      </div>
+        <SpeedSwitch {tiers} value={tierNow} onpick={pickTier} host={speedRow} />
+      </button>
     {/if}
   {:else if subGroup}
     {@render backRow(subGroup.name, 'more')}
@@ -274,7 +279,6 @@
     border: 1px solid var(--divider); border-radius: var(--mm-row-r); background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: 0; }
   .mp-search:focus { border-color: var(--muted); }
   .mp-empty { padding: 6px var(--mm-row-px); font-size: 12.5px; color: var(--muted); }
-  /* 速度档一行：整行不是按钮（点的是右边的分段），不吃悬停 / 按下的底色 */
-  .sp-row { cursor: default; padding-right: 3px; }
-  .sp-row:active, .sp-row:hover { background: none !important; }
+  /* 速度档一行：点的是拨档（能拖），不出手型 */
+  .sp-row { cursor: default; }
 </style>

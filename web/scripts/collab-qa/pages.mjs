@@ -135,6 +135,23 @@ function buildGroup(S) {
 
 export function pageScene(name) { return sceneOf(SPEC[name] || SPEC.run); }
 
+/** 同一组里的执行、已回答、后台停滞：阶段通知交给规划者，但调用台账里的任务都还未结束。 */
+export function pageSceneBackground() {
+  const sc = pageScene('run');
+  const g = sc.groups[0];
+  const notes = [];
+  for (const r of sc.overview.runs) {
+    if (r.agent === 'codex') continue;
+    const stalled = r.agent === 'dimensio';
+    Object.assign(r, { state: 'background', bg: 1, bgSince: min(stalled ? 6 : 2), bgStalled: stalled, step: null });
+    const m = g.members.find((x) => x.ref === r.ref);
+    m.live = 'background';
+    notes.push(`<note from="${m.sessionId}" title="${m.title}" status="${stalled ? 'stalled' : 'background'}" agent="${m.agent}" call="${m.callId}" nonce="${NONCE}">${stalled ? '等待校验结果' : '正在导出演示'}</note>`);
+  }
+  sc.feeds.claude.push({ k: 'relay', text: `<side-sessions-event>\n${notes.join('\n')}\n</side-sessions-event>` });
+  return { ...sc, label: '后台进展' };
+}
+
 // 一份成员状态的规格 → 场景（规格的写法见上面的 SPEC；born = 工作组是多少分钟前建的，不给按规划者那一轮往前 5 分钟）
 function sceneOf(S) {
   const g = S.none ? null : buildGroup(S);

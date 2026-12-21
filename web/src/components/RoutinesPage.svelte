@@ -36,7 +36,7 @@
   import { parseCron } from '../../../src/cron.mjs';
   import ProjectPicker from './ProjectPicker.svelte';
   import { t, tr, isEn } from '../lib/i18n.js';
-  import { speedSvg } from '../lib/speedTier.js';
+  import { claudeSpeedMark } from '../lib/claudeSpeedMark.js';
 
   let { embedded = false } = $props();
 
@@ -552,7 +552,7 @@
           <span class="sp"></span>
           <!-- 模型 / 思考强度：Claude 是输入栏那两枚素文本芯片（点开同一个模型菜单和拉条面板）；dimensio 是它自己目录里的厂商与型号、那个型号的深度档 -->
           <button type="button" class="mchip" aria-haspopup="menu" aria-expanded={isDim ? pop?.key === 'dmodel' : mlay?.kind === 'model'} aria-label={t('模型：{name}', { name: chipModel })}
-            onclick={(e) => (isDim ? openPop(e, 'dmodel', { end: true, w: 280 }) : openLayer(e, 'model'))}><span class="chip-t">{chipModel}</span>{#if !isDim && fastOk && f.fast}<span class="mchip-fast" aria-label="Fast">{@html speedSvg('fast')}</span>{/if}</button>
+            onclick={(e) => (isDim ? openPop(e, 'dmodel', { end: true, w: 280 }) : openLayer(e, 'model'))}><span class="chip-t">{chipModel}</span>{#if !isDim && fastOk && f.fast}<span class="mchip-fast" aria-label="Fast">{@html claudeSpeedMark('fast')}</span>{/if}</button>
           <button type="button" class="mchip lvl" class:keep={isDim} aria-haspopup={isDim ? 'menu' : 'dialog'} aria-expanded={isDim ? pop?.key === 'deffort' : mlay?.kind === 'effort'} aria-label={t('思考强度：{name}', { name: chipEffort })}
             onclick={(e) => (isDim ? openPop(e, 'deffort', { end: true, w: 200 }) : openLayer(e, 'effort'))}><span class="chip-t">{chipEffort}</span></button>
         </div>
@@ -1187,7 +1187,7 @@
   .mchip.lvl { color: var(--muted); flex-shrink: 3; }
   /* dimensio 的深度只有 off / low / high / max 几个字母，窄屏挤不下时让权限与型号芯片去省略，深度不缩（以前 375 宽下缩成「o.」） */
   .mchip.lvl.keep { flex-shrink: 0; }
-  /* 速度档只画图形（lib/speedTier.js；定时任务只能选官方型号，最多 Fast 一档） */
+  /* 速度档只画图形（lib/claudeSpeedMark.js，同输入栏芯片；定时任务只能选官方型号，最多 Fast 一档） */
   .mchip-fast { display: inline-grid; flex: none; width: 13px; height: 13px; margin-left: 6px; color: var(--muted); }
   .mchip-fast :global(svg) { width: 13px; height: 13px; }
   .mchip[aria-expanded="true"], .mchip:active { background: var(--st-sel); }

@@ -27,6 +27,10 @@ export function setGroupHooks(h) {
   return () => { if (groupHooks === next) groupHooks = NONE; };
 }
 
+export function memberGroup(ctx, agent, sid) {
+  return groupHooks.memberGroup?.(ctx, agent, sid) || null;
+}
+
 function hookFailed(name, e) {
   console.log(`[family] 工作组钩子 ${name} 出错（按没有钩子处理）：`, (e && e.message) || e);
 }
@@ -54,7 +58,7 @@ function addendaOf(ctx, agent, sid, opts) {
 export function reportingOf(items) {
   const out = [];
   for (const it of Array.isArray(items) ? items : []) {
-    if (!it || it.kind !== 'note' || it.quiet || it.notice || !it.from) continue;
+    if (!it || it.kind !== 'note' || it.quiet || it.notice || it.waitId || !it.from) continue;
     out.push({ agent: it.fromAgent || 'claude', sid: String(it.from), status: it.status || 'done' });
   }
   return out;

@@ -61,6 +61,7 @@ function whoOf(ctx, d) {
 const groupLines = (T) => [
   '- 工作组：这个文件夹里按目标分组。你在这里第一次派活（或者先用 collab.board_set 写下目标），就成了这件事的「规划者」：组员的汇报都回到你这里，别的组有事也找你。你要对「这件事做到哪了、谁在干什么」有数：派活前用 collab.board_set 写下目标和计划，定下来的事用它的 decide 记一笔；被汇报唤醒时会附上看板摘要（<group-board>）。',
   `- 分阶段推进时，换阶段就用 collab.board_set 的 phase 写一句当前阶段；同一份指令要发给本组全部组员，${T.send} 的 to 写 grp_…:members（只有规划者能发）。`,
+  '- 组员阶段回报（background）和停滞提醒（stalled）都不算完成；不要轮询或因静默重复派活。确认该轮所有后台任务均不再需要后，规划者可用 collab.release_wait 结束等待，参数取阶段通知或 collab.board。',
   '- 你是别人派出来的组员时：结论写在最后一条回复开头，正常结束这一轮就会自动交回，不用另发消息；对计划有意见用 collab.board_set 的 suggest 提，不要自己改计划。',
   `- 想知道这里还有哪些组在干什么用 collab.groups，看本组看板用 collab.board；找别的组就给它的规划者发消息（to 写 grp_…）。这几个都是 bridge 操作，经 ${T.call} 调。`,
 ];

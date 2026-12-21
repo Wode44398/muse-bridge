@@ -75,6 +75,7 @@ export function buildIndex(S) {
         sub('cx:g:desktop', t('桌面端导入与同步'), [[t('自动同步'), 'desktopAuto'], [t('从 Codex 桌面端导入'), 'desktopImport']]);
       }
       sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics'], [t('简略信息流'), 'brief', t('工具调用 分组 折叠 工作记录')],
+        [t('输入建议'), 'promptSuggestions', t('提示词 预测 下一句 Tab 补全 填入')],
         [t('本轮 Token 消耗'), 'tokenUsage', t('用量')], [t('Token 平均输出速度'), 'tokenSpeed', 'tok/s']]);
       if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('目标'), 'goals'], [t('进程空闲超时'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });

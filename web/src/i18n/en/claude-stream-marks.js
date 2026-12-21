@@ -1,5 +1,5 @@
 // Claude 对话流里的几种小标记与启动失败错误卡：半截回答、代码审查结论分级、文件回退跳过数、
-// 号池「待同意条款」标记，以及服务端 agents/claude/startup-failure.mjs 下发的错误卡（经 tr() 整句匹配）。
+// 号池「待同意条款」标记，服务端 agents/claude/startup-failure.mjs 下发的错误卡与 bg-hold.mjs 的提示行（经 tr() 整句匹配）。
 export default {
   // 半截回答（components/claude/ReplyCut.svelte）
   '连接中断，此回答不完整': 'Connection lost. This response is incomplete.',
@@ -40,4 +40,7 @@ export default {
   '暂时无法验证此会话的工作树 — 请重试。': 'Couldn’t verify this conversation’s worktree — Try again.',
   '以 root 身份运行时无法使用绕过权限模式 — 请切换到其他权限模式后重试。': 'Bypass permissions mode isn’t available when running as root — Switch to another permission mode and try again.',
   'Claude Code 启动失败 — {detail}': 'Claude Code failed to start — {detail}',
+
+  // 中间轮兜底定局前落的提示行（服务端 agents/claude/bg-hold.mjs，SysLine 经 tr() 整句匹配）
+  '消息处理状态未确认\n一条已送达的消息未收到处理确认，本轮已自动结束。如未获回答，请重新发送。': 'Message status unconfirmed\nA delivered message was never confirmed as processed, so this turn was ended automatically. If it went unanswered, send it again.',
 };

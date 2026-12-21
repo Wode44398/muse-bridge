@@ -401,17 +401,18 @@ export const dimensioCollabDriver = {
     // 回执与「用户自己在子会话里聊」的安静通报（notice）是第 3 期的新条目：只送给认得它们的 harness（S5c 起的版本；老版本会把它们
     // 当普通汇报、唤醒父会话），老版本照旧不送。父会话派的那轮被用户插过话（driver=user，但不是 notice）照常送
     // 这次探不成（网络错、超时、实例没起来）：不丢，交回内核按退避重试（noteToOwn 认 retry）
-    if (item.receipt || item.notice) {
+    if (item.receipt || item.notice || item.waitId) {
       if (!HARNESS_COLLAB_V2) return { ok: true, skipped: true };
       const k = await harnessKnowsV2(ctx);
       if (k.v2 === null) return { ok: false, retry: true, reason: k.reason };
-      if (!k.v2) return { ok: true, skipped: true };
+      if (!k.v2 || (item.waitId && !(harnessV.get(ctx.key)?.v >= 3))) return { ok: true, skipped: true };
     }
     const r = await call(ctx, 'deliver', {
       from: item.from, fromName: item.name || '', fromTitle: item.title || '', to: sid, kind: 'note', status: item.status || 'done', text: String(item.text || ''),
       ...(item.fromAgent && item.fromAgent !== 'claude' ? { fromAgent: item.fromAgent } : {}),
       ...(item.call ? { call: item.call } : {}), ...(item.receipt ? { receipt: true } : {}), ...(item.driver === 'user' ? { driver: 'user' } : {}),
       ...(item.notice ? { notice: true } : {}),
+      ...(item.waitId ? { waitId: item.waitId, group: item.group } : {}),
       // 第 4 期：收信的是工作组的规划者时，内核把看板摘要块放在 item.board（withBoard）；harness 接在它唤醒整包的末尾。
       // 不升协议版本：老 harness 忽略不认识的字段（没有摘要而已）
       ...(typeof item.board === 'string' && item.board ? { board: item.board.slice(0, BOARD_MAX) } : {}),

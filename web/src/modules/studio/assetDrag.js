@@ -4,7 +4,9 @@
 import { beginDrag, makeHold } from '../../lib/dragdrop.svelte.js';
 import { t } from '../../lib/i18n.js';
 import { assetPayload } from './drag.js';
-import { mediaSrc } from './media.svelte.js';
+import { mediaSrc, assetDragSrc } from './media.svelte.js';
+import { imageFileDrag } from './imageFileDrag.js';
+import { dragOutReady, startDragOut } from '../../lib/dragOut.js';
 import { visual } from './kinds.js';
 
 export function ghostName(asset) {
@@ -16,14 +18,21 @@ export function ghostName(asset) {
 
 export function assetDrag(node, opts) {
   let o = opts || {};
+  const files = imageFileDrag(node, () => o.asset?.kind === 'image' ? assetDragSrc(o.asset) : null, { dragOutReady, startDragOut });
   const hold = makeHold();
   let from = null, fired = false;
   // 拖影上的名字只取提示词开头一小段：整句提示词把拖影撑得比窗口还宽、盖住落点（复核 11-06）
   const ghost = () => ({ name: ghostName(o.asset), thumb: visual(o.asset?.kind) ? mediaSrc(o.asset, 'thumb') : '' });
   function down(e) {
+    from = null;
+    files.release();
     if (!o.asset || e.button !== 0 || e.target.closest?.('[data-nodrag]')) return;
     fired = false;
-    if (e.pointerType === 'mouse') { from = { x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
+    if (o.allow && !o.allow(e)) return;
+    if (e.pointerType === 'mouse') {
+      if (!files.arm(o.asset)) from = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      return;
+    }
     hold.arm(e, (f) => {
       fired = true;
       beginDrag(assetPayload(o.asset), { x: f.x, y: f.y, pointerId: f.pointerId, pointerType: f.pointerType, sourceEl: node, ghost: ghost(), onStay: o.onStay ? () => o.onStay(node) : null });
@@ -36,7 +45,7 @@ export function assetDrag(node, opts) {
       beginDrag(assetPayload(o.asset), { x: e.clientX, y: e.clientY, pointerId: e.pointerId, pointerType: 'mouse', sourceEl: node, ghost: ghost() });
     }
   }
-  function up() { hold.disarm(); from = null; }
+  function up() { hold.disarm(); from = null; files.release(); }
   function click(e) { if (fired) { fired = false; e.stopPropagation(); e.preventDefault(); } }
   node.addEventListener('pointerdown', down);
   node.addEventListener('pointermove', move);
@@ -44,8 +53,9 @@ export function assetDrag(node, opts) {
   node.addEventListener('pointercancel', up);
   node.addEventListener('click', click, true);
   return {
-    update(n) { o = n || {}; },
+    update(n) { if (o.asset?.id !== n?.asset?.id) { up(); files.clear(); } o = n || {}; },
     destroy() {
+      files.destroy();
       hold.disarm();
       node.removeEventListener('pointerdown', down);
       node.removeEventListener('pointermove', move);

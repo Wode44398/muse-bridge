@@ -21,7 +21,8 @@
   import { canRefDeviceFolder, localPathOf, deviceFolderAttachment, thisDeviceName } from '../lib/deviceRefs.js';
   import { filesFromInput, removeAttachment, uploadAttachment } from '../lib/attachments.js';
   import { untrack } from 'svelte';
-  import { effectiveTier, speedSvg, TIER_NAME } from '../lib/speedTier.js';   // 速度档（12-12）：芯片后面画生效档的图形
+  import { effectiveTier, TIER_NAME } from '../lib/speedTier.js';
+  import { claudeSpeedMark } from '../lib/claudeSpeedMark.js';   // 速度档：芯片后面画生效档的记号
   import { reduced } from '../lib/motion.js';
   import { draft, registerComposerReader } from '../lib/composerBridge.svelte.js';
   import { draftText, noteComposerText, startComposerDrafts, uploadThumbUrl } from '../lib/composerDrafts.svelte.js';
@@ -144,7 +145,7 @@
   const effortTitle = $derived(levelMismatch ? t('已选 {selected}，本会话实际生效 {active}', { selected: nameOf(effortList, effortChosen), active: effortName })
     : ultraMismatch ? (ultraChosen ? t('已选择 Ultracode，但上一轮未生效：动态工作流未开启，或模型不支持') : t('上一轮已开启 Ultracode，取消选择将于下一轮生效'))
     : ultraOn ? effortName + ' · Ultracode' : '');
-  // 速度档（12-12，样稿 speed-tier-demo 的 ClaudeStage）：芯片后面画当前模型上实际生效的档（闪电 / 双闪电；Standard 不画）。
+  // 速度档：芯片后面画当前模型上实际生效的档（闪电 / 两枚叠放的闪电；Standard 不画），和模型菜单里拨档上的是同一枚。
   // 想要的档在 settings.speed，型号没有这一档就往下就近，没有速度档就不画（服务端按同一判定发）
   const speedOn = $derived(effectiveTier(settings.speed, modelSpeeds(curModel, caps.data)));
   // 换档：新的一份从下面升上来、旧的往上退，只动 transform / opacity
@@ -656,7 +657,7 @@
     </div>
     <div class="right">
       <div class="model-wrap">
-        <button class="model" class:mismatch={modelMismatch} class:pending={customPending} title={modelTitle || (curCustom && customModelInfo(curModel)?.hidden ? t('此服务已在模型菜单中隐藏') : '')} bind:this={modelBtn} data-stage="composer.model" onclick={togglePicker}><span class="mtxt" use:chipMarquee><span>{modelName}</span></span>{#key speedOn}{#if speedOn !== 'standard'}<span class="model-suf" role="img" aria-label={TIER_NAME[speedOn]} title={TIER_NAME[speedOn]} in:sufIn out:sufOut>{@html speedSvg(speedOn)}</span>{/if}{/key}</button>
+        <button class="model" class:mismatch={modelMismatch} class:pending={customPending} title={modelTitle || (curCustom && customModelInfo(curModel)?.hidden ? t('此服务已在模型菜单中隐藏') : '')} bind:this={modelBtn} data-stage="composer.model" onclick={togglePicker}><span class="mtxt" use:chipMarquee><span>{modelName}</span></span>{#key speedOn}{#if speedOn !== 'standard'}<span class="model-suf" role="img" aria-label={TIER_NAME[speedOn]} title={TIER_NAME[speedOn]} in:sufIn out:sufOut>{@html claudeSpeedMark(speedOn)}</span>{/if}{/key}</button>
         {#if pickerOpen}<ModelPicker onClose={() => (pickerOpen = false)} dir={pickerDir} />{/if}
       </div>
       {#if !effortHidden}

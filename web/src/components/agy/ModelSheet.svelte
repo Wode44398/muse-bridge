@@ -211,12 +211,13 @@
     background: var(--ag-active);
   }
   .ms-compact {
-    min-height: 30px;
-    padding: 4px 10px;
+    min-height: 36px;
+    padding: 5px 12px;
   }
-  :global(.sheet) .ms-compact {
-    min-height: 40px;
-    padding: 7px 12px;
+  :global(.sheet) .ms-compact,
+  :global(.agy-root.ag-touch) .ms-compact {
+    min-height: 44px;
+    padding: 8px 14px;
   }
   .ms-model .row-name { font-weight: 500; }
   .mode-ico {
@@ -226,17 +227,17 @@
   }
   .ms-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--ag-on-faint); opacity: 0.5; }
   .ms-dot.on { background: var(--ag-ok); opacity: 1; }
-  .ms-tag { font-size: 11.5px; color: var(--ag-on-faint); flex: none; }
+  .ms-tag { font-size: 12px; color: var(--ag-on-faint); flex: none; }
   /* 速度：一行等分的图形格，选中格用菜单当前行的底色；Fast / Ultrafast 是实心闪电，Ultrafast 两枚错叠 */
   .ms-speed { display: flex; gap: 2px; padding: 2px 0 0; }
   .ms-sp {
     flex: 1 1 0;
-    height: 30px;
+    height: 34px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: 8px;
-    font-size: 17px;
+    font-size: 18px;
     color: var(--ag-on-faint);
     transition: background var(--ag-dur-micro) var(--ag-ease-std), color var(--ag-dur-micro) var(--ag-ease-std);
   }
@@ -244,7 +245,8 @@
   .ms-sp.cur { background: var(--ag-active); color: var(--ag-on); }
   .ms-g { display: grid; width: 1em; height: 1em; }
   .ms-g :global(svg) { width: 100%; height: 100%; }
-  :global(.sheet) .ms-sp { height: 44px; font-size: 20px; }
+  :global(.sheet) .ms-sp,
+  :global(.agy-root.ag-touch) .ms-sp { height: 44px; font-size: 20px; }
   /* 运行环境：一行显示当前连的那台（淡字 + 在线点），点开在下面就地展开候选；候选缩进到与行名对齐 */
   .ms-env-val {
     flex: 0 1 auto;

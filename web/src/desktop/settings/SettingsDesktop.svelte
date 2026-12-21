@@ -346,6 +346,7 @@
     { sec: 'ag-codex', id: 'cx-splitUltra', label: t('独立显示 Ultra 开关'), keys: 'Codex ' + t('推理强度') + ' ' + t('自动并行处理') },
     { sec: 'ag-codex', id: 'cx-sound', label: t('Codex 完成提示音'), keys: t('Codex 外观 提示音 声音 通知 试听 sound chime notification') },
     { sec: 'ag-codex', id: 'cx-haptics', label: t('Codex 输出时触感反馈'), keys: t('Codex 外观 震动 触感 触感反馈 流式输出 手机 haptics vibration') },
+    { sec: 'ag-codex', id: 'cx-promptSuggestions', label: 'Codex ' + t('输入建议'), keys: t('提示词 预测 下一句 Tab 补全 填入') },
     { sec: 'ag-codex', id: 'cx-brief', label: t('Codex 简略信息流'), keys: t('工具调用 分组 折叠 工作记录') },
     { sec: 'ag-codex', id: 'cx-tokenUsage', label: t('本轮 Token 消耗'), keys: 'Codex ' + t('用量') },
     { sec: 'ag-codex', id: 'cx-tokenSpeed', label: t('Token 平均输出速度'), keys: 'Codex tok/s' },

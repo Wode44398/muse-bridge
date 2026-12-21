@@ -23,7 +23,10 @@
   let open = $state<Record<string, boolean>>({});
 
   const REL: Record<string, string> = { parent: t("父会话"), child: t("子会话"), sibling: t("同级会话"), linked: t("相关会话") };
-  const STATUS: Record<string, string> = { done: t("本轮已结束"), failed: t("本轮失败"), stopped: t("已停止") };
+  const STATUS: Record<string, string> = {
+    done: t("本轮已结束"), failed: t("本轮失败"), stopped: t("已停止"),
+    background: t("已回答，后台运行中"), stalled: t("后台长时间无进展"),
+  };
   const rel = (r: string) => REL[r] ?? REL.linked;
   const nameOf = (id: string, title: string, name: string, fallback: string) => title || family.links[id]?.title || name || fallback;
   const head = (p: Extract<SessionPart, { kind: "message" }>) => (p.brief ? t("{rel}分派的任务", { rel: rel(p.relation) }) : t("来自{rel}", { rel: rel(p.relation) }));
@@ -88,7 +91,7 @@
                 {nameOf(n.from, n.title, n.name, n.receipt ? t("另一个会话") : t("子会话"))}
               </button>
               {@render tag(n.agent)}
-              <span class="st">{STATUS[n.status] ?? STATUS.done}</span>
+              {#if Object.hasOwn(STATUS, n.status)}<span class="st">{STATUS[n.status]}</span>{/if}
             </div>
             {#if n.text}
               <div class="note-text md sel-text" class:clamp={!open[key] && n.text.length > 160}>{@html renderMarkdown(n.text)}</div>

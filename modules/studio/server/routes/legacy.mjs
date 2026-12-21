@@ -7,6 +7,7 @@
 // Multi-user：作品照旧落在调用者自己的媒体目录（admin → ROOT/media；成员 → 他的 .bridge/media）。
 // 视频 / 音乐这类长任务不随客户端断开而取消——按秒计费，结果必须落盘。
 
+import { settleUsage } from '@bridge/core/runtime/usage-stats.mjs';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
@@ -211,6 +212,7 @@ export function registerMediaRoutes(router, { identify }) {
   router.on('POST', '/api/vertex/image-chat/delete', async (req, res) => {
     const ctx = requireCtx(identify, req, res); if (!ctx) return;
     const body = await parse(req, res); if (!body) return;
+    await settleUsage(ctx, 'studio');
     const ok = vertexMedia.removeImageChat(String(body.id || ''), ctx.media);
     jsonOut(res, ok ? 200 : 400, { ok });
   });
@@ -229,6 +231,7 @@ export function registerMediaRoutes(router, { identify }) {
     router.on('POST', p, async (req, res) => {
       const ctx = requireCtx(identify, req, res); if (!ctx) return;
       const body = await parse(req, res); if (!body) return;
+      await settleUsage(ctx, 'studio', String(body.id || ''));
       const ok = vertexMedia.remove(String(body.id || ''), ctx.media);
       jsonOut(res, ok ? 200 : 400, { ok });
     });

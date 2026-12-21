@@ -530,13 +530,13 @@
   .agy-md :global(.c-wait) { opacity: 0; }
   .agy-user-bubble {
     max-width: min(85%, 620px);
-    padding: 10px 16px;
+    padding: 11px 17px;
     /* 大圆角 + 右上（靠发送者一侧）一个小角：Gemini 的气泡形状 */
     border-radius: 22px 6px 22px 22px;
     background: var(--ag-bubble-bg);
     color: var(--ag-bubble-on);
-    font-size: var(--ag-msg-size, 15px);
-    line-height: 1.55;
+    font-size: var(--ag-msg-size, 16px);
+    line-height: 1.58;
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -668,14 +668,16 @@
   .agy-ai-foot.arrive { animation: agy-foot-arrive 0.36s cubic-bezier(0.2, 0, 0, 1) 0.12s backwards; }
   @keyframes agy-foot-arrive { from { opacity: 0; transform: translateY(-3px); } }
   .agy-act-btn {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--ag-on-faint);
   }
   .agy-act-btn:hover { background: var(--ag-hover); color: var(--ag-on); }
-  .agy-act-btn .msr { font-size: 16px; }
+  .agy-act-btn .msr { font-size: 18px; }
+  :global(.agy-root.ag-touch) .agy-act-btn { width: 38px; height: 38px; }
+  :global(.agy-root.ag-touch) .agy-act-btn .msr { font-size: 20px; }
 </style>

@@ -13,17 +13,21 @@
   import { bw, benchCtl, snapStrokes } from '../../../modules/studio/bench/state.svelte.js';
   import { SPRING, SPRING_SOFT, springEasing } from '../../../modules/studio/motion.js';
   import { quiet as quietOf } from '../wall/fx.js';
-  import { heal } from '../../../modules/studio/heal.js';
+  import ArtImage from './ArtImage.svelte';
+  import { assetDrag } from '../../../modules/studio/assetDrag.js';
   import { paintMarks } from './marks.js';
   import { developer } from './develop.js';
 
   let {
+    asset = null, oncontextmenu,
     nat = { w: 1, h: 1 },          // 画框的像素尺寸（画幅预览时是新画框）
     inner = null,                  // 画幅预览：原图在新画框里占的位置 { x, y, w, h }（0–1）；null = 铺满
     src = '',                      // 这一版的图（preview 档）
+    original = '',
     under = '',                    // 打开时墙上那张已经加载好的图（飞过来那一下先垫着）
     checker = false,               // 透明的一版：底下垫棋盘 / 白 / 墨
     compareSrc = '',               // 按着对照键时盖上来的上一版
+    compareOriginal = '',
     sizeText = '', opText = '',    // 裁切标那一行
     pad = { t: 80, b: 40, x: 38 }, // 画面四周留白（上面让出胶囊、下面让出输入栏）
     drawing = false,               // 选取工具开着：在画面上拖 = 画蒙版
@@ -175,10 +179,13 @@
   let cursor = $state(null);      // 鼠标端笔刷的圆圈（画面像素坐标）
   let hitDrag = null;
   function natPt(e) { return toNat(e.clientX, e.clientY, artEl.getBoundingClientRect(), natNow); }
+  // 画笔和放大后的平移优先，按住 Alt 可以直接拖出，不必切换工具或还原比例。
+  function canDrag(e) {
+    return e.pointerType === 'mouse' && !gesture && !space && (e.altKey || (!drawing && zoom <= 1.001));
+  }
   function hitDown(e) {
-    if (gesture || e.button === 1 || space || locked) return;
+    if (gesture || e.button !== 0 || space || locked || canDrag(e)) return;
     if (!drawing) { if (zoom > 1.001) { hitDrag = [e.clientX, e.clientY]; try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} } return; }
-    if (e.button > 0) return;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     cur = { mode, w: brushW, pts: [natPt(e)] };
     liveMode = mode; liveW = brushW; liveD = pathD(cur.pts);
@@ -217,19 +224,19 @@
   function onKeyUp(e) { if (e.key === ' ') { space = false; boxEl?.classList.remove('can-pan'); } }
 
   // —— 图层：这一版的图；换版本时新图在上面淡入，解码好了再撤旧的 ——
-  let layers = $state([]);        // [{ key, src, fade, swap }]
+  let layers = $state([]);        // 原图和预览图绑定在同一层，迟到的原图不能换掉新版本
   let lseq = 0, swapNext = null;  // 显影完换图：{ src, done }——这一层不淡入，画上去后撤墨
   let firstDone = $state(false);
   $effect(() => {
-    const s = src;
+    const s = src, full = original;
     untrack(() => {
       if (!s) return;
-      if (layers.at(-1)?.src === s) return;
+      if (layers.at(-1)?.src === s && layers.at(-1)?.original === full) return;
       const swap = swapNext?.src === s;
-      layers = [...layers, { key: ++lseq, src: s, fade: layers.length > 0 && !swap && !quiet(), swap }];
+      layers = [...layers, { key: ++lseq, src: s, original: full, fade: layers.length > 0 && !swap && !quiet(), swap }];
     });
   });
-  function layerReady(l, img) {
+  function layerReady(l, layer, img) {
     if (img.naturalWidth) onmeasure?.(l.src, img.naturalWidth, img.naturalHeight);
     const settle = () => {
       const i = layers.findIndex((x) => x.key === l.key);
@@ -237,20 +244,10 @@
       if (l.swap && swapNext?.src === l.src) { const fn = swapNext.done; swapNext = null; fn(); }
       if (!firstDone) { firstDone = true; onready?.(); }
     };
-    const go = () => {
-      img.style.opacity = '';
-      if (!l.fade || !img.isConnected) { settle(); return; }
-      const a = img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.16,1,.3,1)' });
-      a.finished.then(settle, settle);
-    };
-    (img.decode ? img.decode() : Promise.resolve()).then(go, go);
-  }
-  function layerIn(node, l) {
-    // 淡入的那层解码好之前先藏着（不让半张图先露出来）；淡入由 WAAPI 从 0 推，不在 style 上留终值
-    if (l.fade) node.style.opacity = '0';
-    const done = () => layerReady(l, node);
-    if (node.complete && node.naturalWidth) done();
-    else { node.addEventListener('load', done, { once: true }); node.addEventListener('error', done, { once: true }); }
+    // 淡入跟着版本走，原图在动画中途就绪也不重新播放。
+    if (!l.fade || !layer.isConnected) { settle(); return; }
+    const a = layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.16,1,.3,1)' });
+    a.finished.then(settle, settle);
   }
 
   // —— 墨 ——
@@ -339,10 +336,17 @@
       <div class="bw-img" style={innerStyle}>
         {#if under && !firstDone}<img class="bw-ly" src={under} alt="" aria-hidden="true" draggable="false" />{/if}
         {#each layers as l (l.key)}
-          <img class="bw-ly" src={l.src} alt="" draggable="false" use:layerIn={l} use:heal={{ src: l.src }} />
+          <ArtImage src={l.src} original={l.original} current={l.key === layers.at(-1)?.key}
+            onready={(layer, img) => layerReady(l, layer, img)} />
         {/each}
       </div>
-      {#if compareSrc}<div class="bw-cmp"><img src={compareSrc} alt={tc('studio', '上一版')} draggable="false" /></div>{/if}
+      {#if compareSrc}
+        <div class="bw-cmp">
+          {#key compareSrc}
+            <ArtImage src={compareSrc} original={compareOriginal} alt={tc('studio', '上一版')} />
+          {/key}
+        </div>
+      {/if}
       {#if inkOn}<canvas class="bw-ink" bind:this={inkCv} aria-hidden="true"></canvas>{/if}
       {#if !inner}
         <svg class="bw-mask" bind:this={maskEl} viewBox="0 0 {nat.w} {nat.h}" preserveAspectRatio="none" aria-hidden="true">
@@ -369,6 +373,7 @@
         </svg>
       {/if}
     </div>
-    <div class="bw-hit" role="presentation" onpointerdown={hitDown} onpointermove={hitMove} onpointerup={hitUp} onpointercancel={hitUp} onpointerleave={hitLeave}></div>
+    <div class="bw-hit" role="presentation" {oncontextmenu} use:assetDrag={{ asset, allow: canDrag }}
+      onpointerdown={hitDown} onpointermove={hitMove} onpointerup={hitUp} onpointercancel={hitUp} onpointerleave={hitLeave}></div>
   </div>
 </div>

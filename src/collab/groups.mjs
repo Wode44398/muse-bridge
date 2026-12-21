@@ -42,6 +42,12 @@ export { claimable as pendingClaimable, _setPendingTimes, _resetPending } from '
 export { groupsPayload, markGroupsDirty, noteGroupsChanged, GROUPS_WATCHED, _resetGroupsPush, _flushGroups } from './groups/push.mjs';
 
 export const groupHooks = Object.freeze({
+  memberGroup(ctx, agent, sid) {
+    const me = groupOfSession(ctx, agent, sid, { sync: true });
+    if (me?.role !== 'member') return null;
+    const g = groupRaw(ctx, me.id);
+    return g?.planner && !g.rec?.archived ? me.id : null;
+  },
   gone(ctx, sid, agent, children) {
     try { sessionGone(ctx, sid, agent, children); } catch (e) { console.warn('[collab] 工作组 gone 钩子出错：', e?.message || e); }
   },

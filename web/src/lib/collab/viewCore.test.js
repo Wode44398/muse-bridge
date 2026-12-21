@@ -59,6 +59,38 @@ test('在 runs 里的行：need 非空 → need；background → bg；其余 →
   assert.equal(row(v, 'claude', 'a7').group, null);
 });
 
+test('后台阶段与停滞不是最终回报：服从服务端判定，时长和进度不因重连或进展恢复而重置', () => {
+  const g = group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [member('codex', 'm1', { live: 'background' }), member('agy', 'm2', { reported: true })]);
+  const bgSince = T0 - 3_600_000;
+  const r = { ...run('codex', 'm1', { state: 'background', startedAt: bgSince - 60_000, bg: 2 }), bgSince };
+  const view = (fields, prev) => deriveView(base({ groups: [g], runs: [{ ...r, ...fields }] }), prev);
+  const active = view({ bgStalled: false });
+  const stalled = view({ bgStalled: true }, active);
+  const resumed = view({ bgStalled: false }, stalled);
+  for (const v of [active, stalled, resumed]) {
+    const M = row(v, 'codex', 'm1'), P = row(v, 'claude', 'p1');
+    assert.deepEqual([M.st, M.step.t, M.t0], ['bg', v === stalled ? '后台长时间无进展' : '已回答，后台运行中', bgSince]);
+    assert.deepEqual([awaitingReports(P), P.step.t], [true, v === stalled ? '后台停滞 · 待回报 1 项' : '后台运行中 · 待回报 1 项']);
+    assert.deepEqual(groupProgress(v, 'g'), { done: 1, total: 2 });
+    assert.deepEqual(segsOf(v, 'g'), ['seen', 'bg']);
+    assert.equal(v.spaces[0].stats.run, 1);
+  }
+  assert.deepEqual(diffFx(active, stalled), []);
+  assert.deepEqual(diffFx(stalled, resumed), []);
+  assert.equal(row(view({ need: { kind: 'permission' }, bgStalled: true }), 'codex', 'm1').st, 'need');
+  assert.equal(row(view({ state: 'running', bgStalled: true }), 'codex', 'm1').st, 'run');
+  assert.equal(row(view({ bgSince: 0 }), 'codex', 'm1').step.t, '2 项后台任务');
+  // 组表已带上一轮的结局，而在跑表还在等后台：直到在跑表也结束才发回报动效。
+  const done = group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [member('codex', 'm1', { reported: true }), member('agy', 'm2', { reported: true })]);
+  const lag = deriveView(base({ groups: [done], runs: [r] }), resumed);
+  assert.deepEqual(groupProgress(lag, 'g'), { done: 1, total: 2 });
+  assert.equal(awaitingReports(row(lag, 'claude', 'p1')), true);
+  assert.deepEqual(diffFx(resumed, lag), []);
+  const end = deriveView(base({ groups: [done] }), lag);
+  assert.deepEqual(groupProgress(end, 'g'), { done: 2, total: 2 });
+  assert.deepEqual(diffFx(lag, end), [{ type: 'report', from: r.ref, to: g.planner.ref }]);
+});
+
 test('待批准带命令原文（服务端补丁 S3 的 need.obj）：显示原文、等宽', () => {
   const v = deriveView(base({ runs: [run('codex', 'a1', { ws: KEY.mr, need: { kind: 'permission', text: '运行 git push？', obj: 'git push origin main', tool: 'shell' } })] }));
   assert.deepEqual(row(v, 'codex', 'a1').need, { kind: 'permission', text: 'git push origin main', mono: true, raw: 'permission', tool: 'shell' });
@@ -209,7 +241,8 @@ test('成员在跑表里没有、组那边却说它在干活（两份推送差�
   ])] }));
   assert.deepEqual([row(v, 'codex', 'm1').st, row(v, 'codex', 'm1').step], ['run', null]);
   assert.equal(row(v, 'agy', 'm2').st, 'bg');
-  assert.equal(v.sess[ref('claude', 'p1')].step.t, '等待 2 项回报');
+  assert.equal(row(v, 'agy', 'm2').step.t, '后台运行中');
+  assert.equal(v.sess[ref('claude', 'p1')].step.t, '后台运行中 · 待回报 2 项');
 });
 
 test('散会话：runs 与未读结局里不属于任何组的；看过的结局不出现', () => {

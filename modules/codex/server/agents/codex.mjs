@@ -172,6 +172,7 @@ export async function runCodexChat(req, res, o) {
     ctxKey: ctx?.key || 'admin', turnOrigin: o.turnOrigin || null, vizPlatform: o.vizPlatform || null,
     // 没有发起连接的轮（会话协作转来的、自动修复叫醒的）没人盯着：审批卡 30 分钟没人答就拒掉并停下
     unattended: !res,
+    planMode: o.codexMode === 'plan',
     // 会话协作内核发起的轮才有（用户自己发的轮一律没有：内核靠它判「这一轮是不是用户在聊」）
     ...(o.family && typeof o.family === 'object' ? { family: o.family } : {}),
   });

@@ -152,6 +152,7 @@ export function claudeRunView(key, g, ctx = null) {
     cwd: g.collabCwd || '',
     startedAt: g.startedAt || 0,
     state: p.held ? 'background' : 'running',
+    ...(p.held && g.bgWait ? { bgSince: g.bgWait.since, bgStalled: g.bgWait.stalled } : {}),
     need: needOf(key, sid),
     step: g.collabStep || null,
     bg: live.length - subagents,
@@ -249,7 +250,17 @@ export const claudeDriver = {
   apiHint: CLAUDE_API_HINT,
   // 同步、不发请求：这一轮在 gen 表里没收尾就是在跑（同 session-family stateOf 的 Claude 分支）
   state(ctx, sid) {
-    try { const g = sid ? findGenBySession(ctx?.key, sid) : null; return g && !g.done ? 'working' : 'idle'; } catch { return 'idle'; }
+    try { const g = sid ? findGenBySession(ctx?.key, sid) : null; return g && !g.done ? (g.bgWait && probeOf(g).held ? 'background' : 'working') : 'idle'; } catch { return 'idle'; }
+  },
+  waitInfo(ctx, sid) {
+    const g = findGenBySession(ctx.key, sid), w = g?.bgWait;
+    if (!w || !w.canRelease() || needOf(ctx.key, sid)) return null;
+    return { group: w.group, waitId: w.id, count: w.count, since: w.since, lastProgressAt: w.lastAt, stalled: w.stalled };
+  },
+  releaseWait(ctx, sid, group, waitId) {
+    const info = claudeDriver.waitInfo(ctx, sid);
+    if (!info || info.group !== group || info.waitId !== waitId) return false;
+    return findGenBySession(ctx.key, sid)?.releaseHold?.() === true;
   },
   // 同步：通知那份或旁路缓存的标题链（同在跑表），拿不到 ''
   title(ctx, sid) {

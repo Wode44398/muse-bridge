@@ -149,7 +149,8 @@ export function ensureFamilyLoaded(ctx) {
   if (raw.inbox && typeof raw.inbox === 'object') {
     for (const [sid, list] of Object.entries(raw.inbox)) {
       if (!LOOSE_SID_RE.test(sid) || !Array.isArray(list)) continue;
-      const items = list.map((it) => cleanItem(it, now)).filter(Boolean);
+      // 等待凭据仅对当前进程中的活轮有效，重启不能把旧阶段当作已完成的回报重放。
+      const items = list.filter(it => !it?.waitId).map((it) => cleanItem(it, now)).filter(Boolean);
       if (!items.length) continue;
       const k = K(ctx.key, sid);
       const merged = [...items, ...(inbox.get(k) || [])];

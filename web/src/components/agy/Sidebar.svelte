@@ -1,14 +1,11 @@
 <script>
-  // 会话侧栏：收藏的会话在最上面一组；其余按工作空间文件夹分组、组内按时间倒序，每组默认展示最近 8 条，组头悬停可直接在该目录新建对话。
-  // 工作空间组头支持拖动排序（鼠标 HTML5 拖拽 / 触屏长按拿起）与拖入输入栏直接引用文件夹；
-  // 会话行支持拖入输入栏或另一条会话来引用对话；窄屏抽屉拖出右缘自动收起。
-  // 搜索框：本地按标题 / 文件夹过滤立刻出；下面另有「对话内容」一段，防抖后到服务端按 agy 文字记录搜正文。
-  // 底部仅在确有已隐藏会话时才显示恢复入口，保持界面克制干净。
-  // 插件工作区外观（共用文件夹）：有外观的组整组收进底板，标题右端头像组（悬停 / 长按出共用卡）、标题下状态行、底部 footer、
-  // 会话行首「谁开的」；文件夹菜单接插件项。画法在各自组件里，进场 / 退场 / 飞行编排在 lib/agy/decor-flight.svelte.js。
-  // 全 agent 协作（第二批）：文件夹是协作空间时，文件夹行右侧出「和谁共用」（SpaceBadge，收起时带计数），工作组在侧栏里成块
-  //（SideGroups）——一页问一次数据层怎么摆（planPage），每个文件夹先套摆法、再截前 8 条（块算一行）。内置协作空间的文件夹上
-  // 不画旧插件的外观（内置优先）；不是协作空间的文件夹与原来逐字相同。
+  // Antigravity 会话侧栏：
+  // 列表采用三层视觉结构：
+  //   1. 系统大区（「对话」「收藏」「工作空间」「其他文件夹」）：轻小节标 + 段前发丝隔线，与真实文件夹拉开身份；
+  //   2. 工作空间行（真实文件夹父级）：folder / folder_open 图标居中落 x=26（触屏 28，与头部品牌标及新建对话加号同轴），
+  //      名称落 x=46（触屏 48）、加粗主色，收起态轻显会话数，展开后底部留 12px 组间气口；
+  //   3. 工作空间下属聊天记录：缩进对齐工作空间名，x=26（触屏 28）处落 1px 淡引导线并收纳状态点，避免标题左缘参差。
+  // 其余交互沿用既有机制：搜索形变、项目拖动排序与引用、右键/长按菜单、共用文件夹底板与全 agent 协作空间/工作组块。
   import { onMount, onDestroy, untrack } from 'svelte';
   import { closePage } from '../../lib/pageMorph.js';
   import { openSettings } from '../../lib/settingsNav.svelte.js';
@@ -29,14 +26,14 @@
   } from '../../lib/agy/store.svelte.js';
   import { groupSessionsByProjectAndTime, moveOrderPath, normCmpDir } from '../../lib/agy/logic.js';
   import { toggleAgyCollabSpace } from '../../lib/agy/workspace-actions.js';
-  import { spaceSwitch } from '../../lib/collab/spaceSwitch.svelte.js';   // 文件夹菜单里的「设为 / 取消协作空间」（判断四个分页共用）
+  import { spaceSwitch } from '../../lib/collab/spaceSwitch.svelte.js';
   import { collabFolders, collabPlansByKey, peekArranged, blockSessionMenu } from '../../lib/agy/session-groups.js';
   import { setAgyFavorite, purgeAgySession } from '../../lib/agy/session-manage.js';
   import { usePages, planPage, arrangeRows, groupOf, seedSource } from '../../lib/collab/pages.svelte.js';
   import SideGroups from '../collab/inpage/SideGroups.svelte';
   import SpaceBadge from '../collab/inpage/SpaceBadge.svelte';
-  import { fadeOverflow } from '../../lib/fadeOverflow.js';   // 文件夹名 / 搜索结果标题放不下：右缘渐隐，不出省略号
-  import { createReorderScroll } from '../../lib/sideReorderScroll.js';   // 拖项目块时保住列表滚动位置
+  import { fadeOverflow } from '../../lib/fadeOverflow.js';
+  import { createReorderScroll } from '../../lib/sideReorderScroll.js';
   import { askRename } from '../../lib/renamePrompt.js';
   import { agyIsDark } from '../../lib/agy/theme-toggle.js';
   import { agyApi } from '../../lib/agy/api.js';
@@ -91,7 +88,6 @@
   const { wide = false, onCollapse = null } = $props();
 
   const GROUP_PEEK = 8;
-  // 会话行首「谁开的」的标题：开它的是另一条 Antigravity 会话时从列表里取（改过名也跟着），取不到或是别家时用链接里记的父会话标题
   const originTitleOf = (o) => {
     if (!o) return '';
     const own = o.agent === 'agy' ? agy.sessions.find((s) => s.sessionId === o.sessionId)?.title || '' : '';
@@ -106,13 +102,11 @@
   let moreProjectsOpen = $state(false);
   let menuSid = $state('');
   let favCollapsed = $state(false);
-  // 「对话」区（不属于任何项目 / 文件夹的会话）：默认只露最近 CHAT_PEEK 条，同 Claude 侧栏的临时对话区
   let chatsCollapsed = $state(false);
   let chatsExpanded = $state(false);
   const CHAT_PEEK = 5;
   let wsMenu = $state(null);
 
-  // —— 工作空间拖动排序 + 拖出抽屉引用文件夹 ——
   const mouseDnd = $derived(pointer.fine);
   let insAt = $state(-1);
   let touchProjPath = $state('');
@@ -120,7 +114,6 @@
 
   $effect(() => { if (!drag.on && touchProjPath) touchProjPath = ''; });
 
-  // 窄屏抽屉：手指拎着会话或工作空间往右拖出抽屉边缘时自动收起抽屉，露出后方的输入框以便直接松手引用
   $effect(() => {
     if (wide || !agy.drawerOpen || !asideEl || !drag.on) return;
     const pl = untrack(() => dragPayload());
@@ -157,7 +150,6 @@
     }) : [];
     return buildSidebarWorkspaceMenu({
       pgrp,
-      // 协作空间那一项此刻是哪一种（跟着协作总览变；这套功能没开、这个文件夹没有目录时为 null，不出这一项）
       collab: pgrp.path ? spaceSwitch('agy', { ...(pgrp.projectId ? { id: String(pgrp.projectId) } : {}), path: pgrp.path, name: pgrp.name }) : null,
       onCollab: (arg) => toggleAgyCollabSpace(arg),
       projects: agy.projects,
@@ -172,12 +164,10 @@
     });
   });
 
-  // —— 插件工作区外观 ——
   $effect(() => {
     const list = decorOf('agy');
     trackDecor(list.flatMap((d) => d.items), workspaceUi.loaded.agy);
   });
-  // 内置协作空间的文件夹上不画旧插件的外观（同一个文件夹上两套「和谁共用」只留内置的）；别的文件夹照旧
   const decorOfGroup = (pgrp) => (pgrp?.path && !spaceFor(pgrp) ? shownDecor(decorFor('agy', pgrp.path), pgrp.path) : null);
   const decorCtx = (decor, pgrp) => ({ plugin: decor.plugin, path: pgrp.path, agent: 'agy', projectId: pgrp.projectId || null });
   const wsMenuDecor = $derived(wsMenu ? decorOfGroup(wsMenu.pgrp) : null);
@@ -187,7 +177,6 @@
     return head ? `${head} · ${wsMenu.pgrp.path || ''}` : wsMenu.pgrp.path;
   });
   const projectIdOfPath = (p) => allRealProjects.find((g) => g.path && sameDirPath(g.path, p))?.projectId || null;
-  // 点头像组：按插件给的去向走（openTarget 认 folder / session / action…）
   function openDuo(path) {
     const it = decorFor('agy', path);
     if (it?.open) openTarget(it.open, { plugin: it.plugin, path, agent: 'agy' });
@@ -197,7 +186,6 @@
     cardPin(ev.el, pgrp.path);
   }
 
-  // —— 左上角入口行：搜索展开 / 收回 ——
   const NEW_KBD = newChatKbd({ desktop: typeof window !== 'undefined' && !!window.BridgeDesktop, mac: IS_MAC });
   let searchOn = $state(false);
   let searchEl = $state(null);
@@ -210,7 +198,6 @@
     searchOn = false;
     searchEl?.blur();
   }
-  // 系统返回：侧栏看得见时（常驻列，或手机抽屉拉开着），搜索、行菜单开着就各占一层——先退它们，再轮到收抽屉
   const sideSeen = $derived(layout.side || agy.drawerOpen);
   const searchLayer = $derived(searchOn && sideSeen);
   $effect(() => { if (searchLayer) return pushBackLayer(closeSearch, { name: 'agy-search' }); });
@@ -221,18 +208,15 @@
     query = '';
     searchEl?.focus({ preventScroll: true });
   }
-  // 展开后点在这一整块上任何地方都只是把焦点放回输入框（清空键自己处理）
   function onSearchPointer(e) {
     if (!searchOn || e.target.closest('.search-clr') || e.target === searchEl) return;
     e.preventDefault();
     searchEl?.focus({ preventScroll: true });
   }
-  // 空着失焦就收回；有字留着（继续看结果）
   function onSearchBlur() {
     setTimeout(() => { if (!query && document.activeElement !== searchEl) searchOn = false; }, 0);
   }
 
-  // —— 列表滚动边缘：离开顶部出发丝线 + 上沿渐隐；下面还有内容时底栏上沿出线 + 下沿渐隐 ——
   let scTop = $state(false);
   let scBot = $state(false);
   function scrollEdges(node) {
@@ -249,7 +233,6 @@
     return { destroy() { node.removeEventListener('scroll', sync); ro.disconnect(); mo.disconnect(); } };
   }
 
-  // —— 对话内容（正文）搜索 ——
   const CONTENT_DEBOUNCE_MS = 300;
   const CONTENT_RETRY_MS = 1500;
   const CONTENT_RETRY_MAX = 6;
@@ -267,7 +250,6 @@
       contentHits = contentHitsOf(res);
       contentFor = q;
       contentIndexing = !!res?.indexing && attempt < CONTENT_RETRY_MAX;
-      // 服务端索引还在建：先给已有的，过一会儿自动再问一次
       if (contentIndexing) contentTimer = setTimeout(() => runContentSearch(q, seq, attempt + 1), CONTENT_RETRY_MS);
     } catch {
       if (seq === contentSeq) { contentHits = []; contentIndexing = false; }
@@ -299,7 +281,6 @@
 
   const grouped = $derived(groupSessionsByProjectAndTime(agy.sessions, agy.projects, query, undefined, { order: agy.projectOrder }));
   const activeSet = $derived(new Set(agy.activeSessionIds));
-  // 说完了、后台还在跑的会话：正看着的那个以它自己的子代理树为准（更及时），其余看服务端报的名单
   const bgSet = $derived.by(() => {
     const set = new Set(agy.bgSessionIds);
     const cur = agy.sessionId;
@@ -332,14 +313,15 @@
   const projDragging = $derived((agySideDrag.kind === 'project' || (!!touchProjPath && drag.moved)) && !hasQuery);
   const showMoreList = $derived(moreProjectsOpen || currentInMore || projDragging);
   const allRealProjects = $derived([...grouped.primaryProjects, ...grouped.moreProjects]);
-  // 拖项目块时组内会话全收起、列表变短：按被拖的那一块保住滚动位置，手抖松手不改顺序（lib/sideReorderScroll.js）
+  const hasTopSections = $derived(!projDragging && (grouped.standalone.length > 0 || grouped.favorites.length > 0));
+  const hasWorkspaces = $derived(allRealProjects.length > 0 || grouped.otherProjects.length > 0);
   const keepScroll = createReorderScroll(() => allRealProjects.map((g) => g.path).join('|'));
   $effect.pre(() => keepScroll.sync(projDragging));
   const visibleRealCount = $derived(grouped.primaryProjects.length + (showMoreList ? grouped.moreProjects.length : 0));
 
   function insIndexAt(listEl, y) {
     if (!listEl) return -1;
-    const blocks = listEl.querySelectorAll('.sb-group[data-proj-path]');
+    const blocks = listEl.querySelectorAll('.sb-ws-group[data-proj-path]');
     for (let i = 0; i < blocks.length; i++) {
       const r = blocks[i].getBoundingClientRect();
       if (y < r.top + r.height / 2) return i;
@@ -365,12 +347,7 @@
     keepScroll.begin(ev.currentTarget, ev);
     beginAgyMouseDrag(rec);
   }
-
-  function onProjDragEnd() {
-    endAgyMouseDrag();
-    insAt = -1;
-  }
-
+  function onProjDragEnd() { endAgyMouseDrag(); insAt = -1; }
   function onProjListDragOver(ev) {
     const rec = getRawAgySideDrag();
     if (!rec || rec.kind !== 'project' || hasQuery) return;
@@ -378,18 +355,16 @@
     try { ev.dataTransfer.dropEffect = 'move'; } catch {}
     insAt = insIndexAt(ev.currentTarget, ev.clientY);
   }
-
   function onProjListDragLeave(ev) {
     if (!ev.currentTarget.contains(ev.relatedTarget)) insAt = -1;
   }
-
   function onProjListDrop(ev) {
     const rec = getRawAgySideDrag();
     if (!rec || rec.kind !== 'project' || hasQuery) return;
     ev.preventDefault();
     const at = insIndexAt(ev.currentTarget, ev.clientY);
     insAt = -1;
-    if (keepScroll.tremble(ev)) return;   // 手一抖拖起来又原地松手：不改顺序
+    if (keepScroll.tremble(ev)) return;
     applyProjReorder(rec.path, at);
   }
 
@@ -435,11 +410,9 @@
   function flatItems(pgrp) {
     return (pgrp.timeGroups || []).flatMap((tg) => tg.items);
   }
-
   function groupHasCurrent(pgrp) {
     return Boolean(agy.sessionId && flatItems(pgrp).some((s) => s.sessionId === agy.sessionId));
   }
-
   function isGroupCollapsed(pgrp) {
     if (projDragging) return true;
     if (hasQuery) return false;
@@ -447,39 +420,25 @@
     if (groupHasCurrent(pgrp)) return false;
     return Boolean(pgrp.defaultCollapsed);
   }
-
   function toggleProjectGroup(pgrp) {
     collapsedProjects[pgrp.key] = !isGroupCollapsed(pgrp);
   }
-
   function startNewInGroup(pgrp, ev) {
     ev?.stopPropagation?.();
-    if (pgrp.projectId) {
-      newAgyChat({ projectId: pgrp.projectId, cwd: pgrp.path || '' });
-    } else if (pgrp.path) {
-      newAgyChat({ projectId: '', cwd: pgrp.path });
-    } else {
-      newAgyChat();
-    }
+    if (pgrp.projectId) newAgyChat({ projectId: pgrp.projectId, cwd: pgrp.path || '' });
+    else if (pgrp.path) newAgyChat({ projectId: '', cwd: pgrp.path });
+    else newAgyChat();
     agy.drawerOpen = false;
   }
 
-  // —— 全 agent 协作：工作组在侧栏里成块 ——
-  // 页内视图要有人在用才派生（数据层 usePages）；一页问一次摆法，交【全部】文件夹、每个文件夹的【全部】会话（约定 ①）。
-  // 搜索时只留文件夹行的标识、不摆块（结果是逐条的会话）。功能没开、不是协作空间的文件夹，摆法是空的——行与原来逐字相同。
   onMount(() => usePages());
-  // 会话列表自带的组信息（服务端给在组里的会话挂 collab）登记给数据层：组表没到 / 取失败时照它排块，第一帧就是块。
-  // 在组件脚本里直接登记（不等 onMount：那要等第一帧画完），卸载时注销
   const offSeed = seedSource('agy', () => agy.sessions, (s) => s && s.sessionId);
   onDestroy(offSeed);
   const collabPlans = $derived(collabPlansByKey(grouped.byProject, planPage('agy', collabFolders(grouped.byProject), { current: agy.sessionId || '' }), { blocks: !hasQuery }));
   const planFor = (pgrp) => collabPlans.get(pgrp.key) || null;
-  // 本页有没有文件夹落在协作空间里：没有就不去问「这条会话在哪个组」——问了要读页内视图，侧栏会随每次总线事件整棵重算
   const collabAny = $derived([...collabPlans.values()].some((p) => p && p.space));
   function spaceFor(pgrp) { return planFor(pgrp)?.space || null; }
 
-  // 先套摆法（锚点那条换成块、其余组员摘掉、活动但本页没有会话的组排最前），再截前 8 条：块算一行；
-  // 当前打开的会话落在截掉的那段里时补在末尾（它在某个块里就补那个块）
   function visibleRows(pgrp) {
     const all = arrangeRows(planFor(pgrp), flatItems(pgrp), (s) => s.sessionId);
     if (hasQuery) return { shown: all, rest: 0, total: all.length };
@@ -488,12 +447,10 @@
     return { ...peekArranged(all, { limit: GROUP_PEEK, expanded: !!expandedProjects[pgrp.key], currentId: cur, currentGid: gid }), total: all.length };
   }
 
-  // 块里本页这一家的会话：点了走原来的打开函数；长按 / 右键出会话行「…」里除「隐藏对话」之外的几项（块照组的真实成员画、
-  // 不受本页隐藏影响，块里不给隐藏；块里没有行可以就地改名，改名弹改名框）
   const openBlockSession = (id) => openAgySession(id);
   let blockMenu = $state(null);
   let blockMenuTok = 0;
-  let blockMenuNext = null;   // 删除点了第一次：这张收起之后接着开的那张（「确认删除」）
+  let blockMenuNext = null;
   function openBlockMenu(info, at = {}) {
     if (!info || !info.mine || !info.sessionId) return;
     menuSid = '';
@@ -507,10 +464,8 @@
       confirm: false,
     };
   }
-  // 块里本页的会话也能拖去引用（同 SessionRow：鼠标 HTML5 拖拽 / 手指长按拿起，原地松手 = 块里那张菜单），
-  // 别的会话（任何一家）拖到它上面松手 = 切过去并引用进它；块里别家的行只当拖源（foreignRowDnd）
-  let blockLift = $state('');      // 手指拎着的块内会话 id
-  let blockOver = $state('');      // 鼠标拖着别的会话、正停在它上面的块内会话 id
+  let blockLift = $state('');
+  let blockOver = $state('');
   const blockHold = makeHold();
   $effect(() => { if (!drag.on && blockLift) blockLift = ''; });
   async function quoteIntoBlock(sid, ref) {
@@ -518,7 +473,6 @@
     quoteRefIntoAgy(ref);
   }
   function blockDnd(target) {
-    // 别家（Claude / Codex / dimensio）的成员行：拖进本页输入栏或本页会话行 = 引用；GroupBlock 给的 sessionId 不是 Antigravity 的会话
     if (target && !target.mine) return foreignRowDnd(target, { mouse: mouseDnd });
     const sid = target?.sessionId;
     if (!sid) return null;
@@ -534,7 +488,6 @@
           ev.dataTransfer.setData(AGY_SIDE_DT, JSON.stringify({ kind: 'session', id: sid }));
           ev.dataTransfer.effectAllowed = 'copy';
         } catch {}
-        // 跨家载荷：别的分页（含别的窗口）的输入栏也认得出这是 Antigravity 的一条会话
         setSessionDT(ev, { agent: 'agy', id: sid, title, cwd });
         makeAgyDragGhost(ev, title, 'session');
         beginAgyMouseDrag({ kind: 'session', id: sid, title, cwd, path: '' });
@@ -596,8 +549,6 @@
       confirm: m.confirm,
       onFavorite: (v) => setAgyFavorite(sid, v),
       onRename: () => renameBlockSession(sid, row?.customTitle || relayTitle(row?.title || '') || m.title),
-      // 删除点两次：第一次在原处再开一张，那一项变成「确认删除」
-      // 菜单先收起再执行这一项；不演动效时收起是同步的（这时 blockMenu 已经空了，直接开）
       onDelete: (sure) => {
         if (sure) { purgeAgySession(sid); return; }
         const next = { ...m, tok: ++blockMenuTok, confirm: true };
@@ -619,9 +570,11 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside bind:this={asideEl} class="agy-sidebar" onclick={() => { if (menuSid) menuSid = ''; }}>
-  <!-- 左上角（设计稿 bridge前端设计/agy-sidebar-head-demo）：图标列一个座位——从主页进来是回 bridge 主页的月桥键，agy 自己是首页时放官方单色拱形标；
-       座位上的标整枚站在字标基线上（baselineAlign 量出来写 translate）。右端收起钮，悬停时图标里的侧栏先收窄一下 -->
+<aside
+  bind:this={asideEl}
+  class="agy-sidebar"
+  onclick={() => { if (menuSid) menuSid = ''; }}
+>
   <div
     class="sb-top"
     use:baselineAlign={{ mark: (n) => n.querySelector('.sb-seat svg'), word: (n) => n.querySelector('.sb-wordmark'), foot: canExitToHome ? undefined : 152 / 180, over: canExitToHome ? 0.4 : 0, key: canExitToHome }}
@@ -649,7 +602,7 @@
         type="button"
         class="sb-icon-btn sb-toggle"
         onclick={onCollapse}
-        title="{t('收起侧栏')}{pointer.fine ? ` (${KBD_SIDE})` : ''}"
+        title="{t('收起侧栏')}{mouseDnd ? ` (${KBD_SIDE})` : ''}"
         aria-label={t('收起侧栏')}
       >
         <svg class="sb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.31 20.5q-.75 0-1.28-.53T3.5 18.69V5.31q0-.75.53-1.28T5.31 3.5h13.38q.75 0 1.28.53t.53 1.28v13.38q0 .75-.53 1.28t-1.28.53Zm0-1.5h13.38q.12 0 .21-.1t.1-.21V5.31q0-.12-.1-.21T18.69 5H5.31q-.12 0-.21.1T5 5.31v13.38q0 .12.1.21t.21.1Z" /><rect class="pane" x="5" y="5" width="4.4" height="14" rx=".3" opacity=".22" /><rect class="divl" x="9.4" y="5" width="1.5" height="14" /></svg>
@@ -657,8 +610,6 @@
     {/if}
   </div>
 
-  <!-- 入口行：浮起的「新建对话」+ 右边一枚放大镜。点开搜索时「新建对话」那块底面向右长、吞掉放大镜那一格变成输入框，
-       放大镜反向滑到左端落在「+」的位置；全程只有这一块底面。Esc 清空并收回，中途反向从当前位置接着走 -->
   <div class="sb-act" class:on={searchOn}>
     <button
       type="button"
@@ -668,7 +619,7 @@
     >
       <svg class="sb-ico" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.add} /></svg>
       <span class="sb-new-lab">{t('新建对话')}</span>
-      {#if pointer.fine}<kbd class="sb-kc" aria-hidden="true">{NEW_KBD}</kbd>{/if}
+      {#if mouseDnd}<kbd class="sb-kc" aria-hidden="true">{NEW_KBD}</kbd>{/if}
     </button>
     <button
       type="button"
@@ -695,8 +646,8 @@
         aria-label={t('搜索对话')}
       />
       <span class="sb-sf-tail">
-        {#if pointer.fine && !query}<kbd class="sb-kc" aria-hidden="true">Esc</kbd>{/if}
-        {#if query || !pointer.fine}
+        {#if mouseDnd && !query}<kbd class="sb-kc" aria-hidden="true">Esc</kbd>{/if}
+        {#if query || !mouseDnd}
           <button type="button" class="search-clr" onpointerdown={(e) => e.preventDefault()} onclick={clearOrClose} aria-label={query ? t('清空') : t('关闭')}>
             <svg class="sb-ico" viewBox="0 -960 960 960" aria-hidden="true"><path d={SIDE_ICON.close} /></svg>
           </button>
@@ -704,7 +655,7 @@
       </span>
     </div>
   </div>
-  <!-- 列表一离开顶部才出现的发丝线（底部同理，在 .sb-foot 上沿） -->
+
   <div class="sb-hl" class:on={scTop} aria-hidden="true"></div>
 
   <div class="sb-list" class:sc-t={scTop} class:sc-b={scBot} use:dragScrollGuard use:scrollEdges>
@@ -732,18 +683,18 @@
     {:else if grouped.total === 0}
       <div class="sb-empty" class:compact={showContent}>{query ? t('没有匹配的对话') : t('暂无对话')}</div>
     {:else}
-      <!-- 对话区：不属于任何项目 / 文件夹的会话（官方客户端的「会话」区），平铺、最近的在上；在文件夹组之外单算 -->
+      <!-- 独立对话区（无工作空间归属）：顶层平铺 -->
       {#if grouped.standalone.length > 0 && !projDragging}
-        <section class="sb-group">
-          <div class="sb-group-bar">
+        <section class="sb-sec">
+          <div class="sb-sec-bar">
             <button
               type="button"
-              class="sb-group-head"
+              class="sb-sec-head"
               onclick={() => { chatsCollapsed = !chatsClosed; }}
               aria-expanded={!chatsClosed}
             >
-              <span class="msr gchev" class:closed={chatsClosed}>expand_more</span>
-              <span class="gname">{tc('侧栏分组', '对话')}</span>
+              <span class="sec-title">{tc('侧栏分组', '对话')}</span>
+              <span class="msr sec-chev" class:closed={chatsClosed}>expand_more</span>
             </button>
             <button
               type="button"
@@ -755,55 +706,68 @@
               <span class="msr">add</span>
             </button>
           </div>
-          {#if !chatsClosed}
-            {#each chatItems as item (item.sessionId)}
-              {@render sessionRow(item)}
-            {/each}
-            {#if grouped.standalone.length > chatItems.length && !hasQuery}
-              <button type="button" class="sb-peek" onclick={() => { chatsExpanded = true; }}>
-                {t('再显示 {n} 条', { n: grouped.standalone.length - chatItems.length })}
-              </button>
-            {:else if chatsExpanded && grouped.standalone.length > CHAT_PEEK && !hasQuery}
-              <button type="button" class="sb-peek" onclick={() => { chatsExpanded = false; }}>
-                {t('收起')}
-              </button>
-            {/if}
-          {/if}
+          <div class="sb-fold" class:expanded={!chatsClosed}>
+            <div class="sb-fold-clip">
+              <div class="sb-sec-body">
+                {#each chatItems as item (item.sessionId)}
+                  {@render sessionRow(item)}
+                {/each}
+                {#if grouped.standalone.length > chatItems.length && !hasQuery}
+                  <button type="button" class="sb-peek" onclick={() => { chatsExpanded = true; }}>
+                    {t('再显示 {n} 条', { n: grouped.standalone.length - chatItems.length })}
+                  </button>
+                {:else if chatsExpanded && grouped.standalone.length > CHAT_PEEK && !hasQuery}
+                  <button type="button" class="sb-peek" onclick={() => { chatsExpanded = false; }}>
+                    {t('收起')}
+                  </button>
+                {/if}
+              </div>
+            </div>
+          </div>
         </section>
       {/if}
 
+      <!-- 收藏区：顶层平铺 -->
       {#if grouped.favorites.length > 0 && !projDragging}
-        <section class="sb-group">
-          <div class="sb-group-bar">
+        <section class="sb-sec" class:divided={grouped.standalone.length > 0}>
+          <div class="sb-sec-bar">
             <button
               type="button"
-              class="sb-group-head"
-              onclick={() => { favCollapsed = !favCollapsed; }}
+              class="sb-sec-head"
+              onclick={() => { favCollapsed = !favClosed; }}
               aria-expanded={!favClosed}
             >
-              <span class="msr gchev" class:closed={favClosed}>expand_more</span>
-              <span class="gname">{t('收藏')}</span>
+              <span class="sec-title">{t('收藏')}</span>
+              <span class="msr sec-chev" class:closed={favClosed}>expand_more</span>
             </button>
           </div>
-          {#if !favClosed}
-            {#each grouped.favorites as item (item.sessionId)}
-              {@render sessionRow(item)}
-            {/each}
-          {/if}
+          <div class="sb-fold" class:expanded={!favClosed}>
+            <div class="sb-fold-clip">
+              <div class="sb-sec-body">
+                {#each grouped.favorites as item (item.sessionId)}
+                  {@render sessionRow(item)}
+                {/each}
+              </div>
+            </div>
+          </div>
         </section>
       {/if}
 
       {#snippet projectGroupBlock(pgrp, orderIdx)}
         {@const closed = isGroupCollapsed(pgrp)}
         {@const space = spaceFor(pgrp)}
-        {@const vis = closed ? null : visibleRows(pgrp)}
+        {@const vis = visibleRows(pgrp)}
         {@const restCount = vis ? vis.rest : 0}
+        {@const totalCount = vis ? vis.total : flatItems(pgrp).length}
+        {@const hasCurrent = groupHasCurrent(pgrp)}
         {@const canDragProj = !pgrp.unassigned && !!pgrp.path}
         {@const isLifted = canDragProj && liftedProjPath && sameDirPath(liftedProjPath, pgrp.path)}
         {@const decor = decorOfGroup(pgrp)}
         {@const dkey = decor ? decorKey(pgrp.path) : ''}
         <section
-          class="sb-group"
+          class="sb-ws-group"
+          class:open={!closed}
+          class:has-cur={hasCurrent}
           class:decor={!!decor}
           class:collab={!!decor?.panel}
           class:space={!!space}
@@ -817,10 +781,10 @@
           class:ins-end={orderIdx >= 0 && orderIdx === visibleRealCount - 1 && insShown === visibleRealCount}
         >
           {#if decor?.panel}<span class="sb-box" aria-hidden="true"></span>{/if}
-          <div class="sb-group-bar">
+          <div class="sb-group-bar sb-ws-bar">
             <button
               type="button"
-              class="sb-group-head"
+              class="sb-ws-head"
               class:draggable-proj={canDragProj}
               class:menu-target={wsMenu?.key === pgrp.key}
               draggable={mouseDnd && canDragProj}
@@ -835,18 +799,23 @@
               title={pgrp.path || pgrp.name}
               aria-expanded={!closed}
             >
-              <span class="msr gchev" class:closed>expand_more</span>
-              <span class="gname" use:fadeOverflow>{pgrp.name}</span>
+              <span class="ws-ico-slot" aria-hidden="true">
+                <span class="msr ws-folder" class:open={!closed}>{closed ? 'folder' : 'folder_open'}</span>
+              </span>
+              <span class="ws-name" use:fadeOverflow>{pgrp.name}</span>
               {#if pgrp.pinned}
                 <span class="gpin" title={t('已置顶')} aria-label={t('已置顶')}>
-                  <AgyPinIcon filled size={11} />
+                  <AgyPinIcon filled size={12} />
                 </span>
               {/if}
               {#if pgrp.parentHint}<span class="ghint" use:fadeOverflow>{pgrp.parentHint}</span>{/if}
+              {#if closed && totalCount > 0 && !space}
+                <span class="ws-count" aria-label={t('{n} 条对话', { n: totalCount })}>{totalCount}</span>
+              {/if}
             </button>
+
             {#if decor}
               {@const dOpen = decorFor('agy', pgrp.path)?.open}
-              <!-- 点一下去哪由插件定（外观条目的 open，如 { folder } = 到 Claude 的这个项目）；没给就不跳。悬停出共用卡、长按 / 右键照旧；点文件夹名仍是展开收起 -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <span
                 class="sb-duo"
@@ -863,11 +832,12 @@
                 <AgyPeerDuo peers={duoPeers(decor)} busy={decor.busy} size={20} cut={decor.panel ? 'var(--ag-box)' : 'var(--ag-side-bg)'} />
               </span>
             {/if}
+
             {#if space}
-              <!-- 协作空间：和谁共用；文件夹收起时再带此刻的计数（不是协作空间时这里什么都没有） -->
-              <!-- 点这些标志 = 展开 / 收起；桌面上行尾的「＋」平时不占位、悬停才把标志往左挤，手机上这一行不出箭头（维护者 12-10） -->
+              <!-- 协作空间标识：收起时附带当前计数，点击展开 / 收起 -->
               <span class="sb-cbadge"><SpaceBadge agent="agy" {space} counts={closed} expanded={!closed} ontoggle={() => toggleProjectGroup(pgrp)} dark={agyIsDark()} /></span>
             {/if}
+
             {#if !pgrp.unassigned && (pgrp.path || pgrp.projectId) && !projDragging}
               <button
                 type="button"
@@ -885,84 +855,100 @@
             <AgyDecorStatus status={decor.status || null} ctx={decorCtx(decor, pgrp)} />
           {/if}
 
-          {#if !closed}
-            {#each vis.shown as it (it.key)}
-              {#if it.kind === 'group'}
-                <!-- 工作组块：锚点那条会话原位换成块（键不变），本页其余组员收在块里 -->
-                <div class="sb-cgroup"><SideGroups agent="agy" gids={[it.gid]} selected={agy.sessionId || ''} dark={agyIsDark()} onopen={openBlockSession} onmenu={openBlockMenu} dnd={blockDnd} /></div>
-              {:else}
-                {@render sessionRow(it.row, decor)}
-              {/if}
-            {/each}
-            {#if restCount > 0 && !hasQuery}
-              <button type="button" class="sb-peek" onclick={() => { expandedProjects[pgrp.key] = true; }}>
-                {t('再显示 {n} 条', { n: restCount })}
-              </button>
-            {:else if expandedProjects[pgrp.key] && vis.total > GROUP_PEEK && !hasQuery}
-              <button type="button" class="sb-peek" onclick={() => { expandedProjects[pgrp.key] = false; }}>
-                {t('收起')}
-              </button>
-            {/if}
-            {#if decor?.footer}
-              <AgyDecorFooter footer={decor.footer} ctx={decorCtx(decor, pgrp)} />
-            {/if}
-          {/if}
+          <div class="sb-fold" class:expanded={!closed}>
+            <div class="sb-fold-clip">
+              <div class="sb-ws-body">
+                {#each vis.shown as it (it.key)}
+                  {#if it.kind === 'group'}
+                    <!-- 工作组块：锚点会话原位成块，其余本页成员收在块内 -->
+                    <div class="sb-cgroup"><SideGroups agent="agy" gids={[it.gid]} selected={agy.sessionId || ''} dark={agyIsDark()} onopen={openBlockSession} onmenu={openBlockMenu} dnd={blockDnd} /></div>
+                  {:else}
+                    {@render sessionRow(it.row, decor)}
+                  {/if}
+                {/each}
+                {#if restCount > 0 && !hasQuery}
+                  <button type="button" class="sb-peek in-ws" onclick={() => { expandedProjects[pgrp.key] = true; }}>
+                    {t('再显示 {n} 条', { n: restCount })}
+                  </button>
+                {:else if expandedProjects[pgrp.key] && vis.total > GROUP_PEEK && !hasQuery}
+                  <button type="button" class="sb-peek in-ws" onclick={() => { expandedProjects[pgrp.key] = false; }}>
+                    {t('收起')}
+                  </button>
+                {/if}
+                {#if decor?.footer}
+                  <AgyDecorFooter footer={decor.footer} ctx={decorCtx(decor, pgrp)} />
+                {/if}
+              </div>
+            </div>
+          </div>
         </section>
       {/snippet}
 
-      {#if hasQuery}
-        {#each grouped.byProject as pgrp (pgrp.key)}
-          {@render projectGroupBlock(pgrp, -1)}
-        {/each}
-      {:else}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div
-          class="sb-projs"
-          class:reordering={projDragging}
-          ondragover={onProjListDragOver}
-          ondragleave={onProjListDragLeave}
-          ondrop={onProjListDrop}
-          use:dropZone={projListZone}
-        >
-          {#each grouped.primaryProjects as pgrp, pi (pgrp.key)}
-            {@render projectGroupBlock(pgrp, pi)}
-          {/each}
+      {#if hasWorkspaces}
+        <div class="sb-ws-section" class:divided={hasTopSections}>
+          {#if !hasQuery}
+            <div class="sb-sec-bar sb-ws-sec-bar">
+              <span class="sb-sec-static">{t('工作空间')}</span>
+            </div>
+          {/if}
 
-          {#if grouped.moreProjects.length > 0}
+          {#if hasQuery}
+            {#each grouped.byProject as pgrp (pgrp.key)}
+              {@render projectGroupBlock(pgrp, -1)}
+            {/each}
+          {:else}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="sb-projs"
+              class:reordering={projDragging}
+              ondragover={onProjListDragOver}
+              ondragleave={onProjListDragLeave}
+              ondrop={onProjListDrop}
+              use:dropZone={projListZone}
+            >
+              {#each grouped.primaryProjects as pgrp, pi (pgrp.key)}
+                {@render projectGroupBlock(pgrp, pi)}
+              {/each}
+
+              {#if grouped.moreProjects.length > 0}
+                {#if !projDragging}
+                  <button
+                    type="button"
+                    class="sb-sec-head sb-more"
+                    onclick={() => { moreProjectsOpen = !showMoreList; }}
+                    aria-expanded={showMoreList}
+                  >
+                    <span class="sec-title">{t('其他文件夹')}</span>
+                    <span class="ws-count">{grouped.moreProjects.length}</span>
+                    <span class="msr sec-chev" class:closed={!showMoreList}>expand_more</span>
+                  </button>
+                {/if}
+                <div class="sb-fold" class:expanded={showMoreList}>
+                  <div class="sb-fold-clip">
+                    <div class="sb-more-body">
+                      {#each grouped.moreProjects as pgrp, mi (pgrp.key)}
+                        {@render projectGroupBlock(pgrp, grouped.primaryProjects.length + mi)}
+                      {/each}
+                    </div>
+                  </div>
+                </div>
+              {/if}
+            </div>
+
             {#if !projDragging}
-              <button
-                type="button"
-                class="sb-group-head sb-more"
-                onclick={() => { moreProjectsOpen = !showMoreList; }}
-                aria-expanded={showMoreList}
-              >
-                <span class="msr gchev" class:closed={!showMoreList}>expand_more</span>
-                <span class="gname">{t('其他文件夹')}</span>
-                <span class="ghint">{grouped.moreProjects.length}</span>
-              </button>
-            {/if}
-            {#if showMoreList}
-              <div class="sb-more-body">
-                {#each grouped.moreProjects as pgrp, mi (pgrp.key)}
-                  {@render projectGroupBlock(pgrp, grouped.primaryProjects.length + mi)}
-                {/each}
-              </div>
+              {#each grouped.otherProjects as pgrp (pgrp.key)}
+                {@render projectGroupBlock(pgrp, -1)}
+              {/each}
             {/if}
           {/if}
         </div>
-
-        {#if !projDragging}
-          {#each grouped.otherProjects as pgrp (pgrp.key)}
-            {@render projectGroupBlock(pgrp, -1)}
-          {/each}
-        {/if}
       {/if}
     {/if}
 
     {#if showContent}
-      <section class="sb-group sb-content" aria-live="polite">
+      <section class="sb-sec divided sb-content" aria-live="polite">
         <div class="sb-content-head">
-          <span class="gname">{t('对话内容')}</span>
+          <span class="sec-title">{t('对话内容')}</span>
           {#if contentIndexing}
             <span class="ghint">{t('正在建立索引…')}</span>
           {:else if contentLoading}
@@ -1058,13 +1044,17 @@
     padding-bottom: var(--sab, 0px);
     box-sizing: border-box;
     font-size: 13.5px;
+    --ag-rail: rgba(255, 255, 255, 0.085);
+    --ag-rail-cur: rgba(255, 255, 255, 0.16);
+  }
+  :global(.agy-root.light) .agy-sidebar {
+    --ag-rail: rgba(32, 33, 36, 0.095);
+    --ag-rail-cur: rgba(32, 33, 36, 0.18);
   }
 
-  /* —— 左上角（设计稿 bridge前端设计/agy-sidebar-head-demo）——
-     竖线：座位、「+」、搜索态放大镜三枚图标中心都在 x = 26（触屏 28），收起钮与放大镜在 W − 26；文字起点 x = 46（触屏 48）。
-     图标统一 18px，官方 Material Symbols Rounded 300 的 SVG 原件；座位上的月桥 26px（AgyBridgeMark）。 */
+  /* 顶部品牌与入口行：图标中心 x=26（触屏 28），文字起线 x=46（触屏 48） */
   .sb-top {
-    height: var(--ag-top-h, 44px);
+    height: var(--ag-top-h, 48px);
     flex: none;
     display: flex;
     align-items: center;
@@ -1079,11 +1069,9 @@
     padding-left: 4px;
     user-select: none;
   }
-  :global(html[data-wco="1"]) .sb-brand {
-    -webkit-app-region: drag;
-  }
+  :global(html[data-wco="1"]) .sb-brand { -webkit-app-region: drag; }
   .sb-wordmark {
-    font-size: 16px;
+    font-size: 16.5px;
     font-weight: 500;
     letter-spacing: -0.012em;
     color: var(--ag-on);
@@ -1125,7 +1113,6 @@
     .sb-icon-btn:hover::before { opacity: 0.06; }
     .sb-icon-btn:active::before { opacity: 0.1; }
   }
-  /* agy 自己是首页时的座位：官方 homeMark——单色拱形标 18px、半透明、自上而下淡出 */
   .sb-home-mark {
     width: 32px;
     height: 32px;
@@ -1141,7 +1128,6 @@
     -webkit-mask-image: linear-gradient(#000 40%, rgba(0, 0, 0, 0.22) 100%);
     mask-image: linear-gradient(#000 40%, rgba(0, 0, 0, 0.22) 100%);
   }
-  /* 收起钮：悬停时图标里的侧栏先收窄一下，预告点下去会怎样 */
   .sb-toggle .pane { transform-box: fill-box; transform-origin: left center; transition: transform 220ms var(--ag-ease-std); }
   .sb-toggle .divl { transition: transform 220ms var(--ag-ease-std); }
   @media (hover: hover) {
@@ -1149,13 +1135,12 @@
     .sb-toggle:hover .divl { transform: translateX(-2.4px); }
   }
 
-  /* 入口行 */
   .sb-act {
     position: relative;
     flex: none;
     display: flex;
     gap: 6px;
-    height: 36px;
+    height: 38px;
     margin: 2px 8px 10px;
   }
   .sb-new {
@@ -1168,14 +1153,13 @@
     padding: 0 8px 0 9px;
     border-radius: 10px;
     color: var(--ag-on);
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 500;
     text-align: left;
     outline: none;
     container-type: inline-size;
     transition: transform 160ms var(--ag-ease-std);
   }
-  /* 底面：搜索时就是它向右长、吞掉放大镜那一格（--ext），全程只有这一块材质 */
   .sb-new::before {
     content: '';
     position: absolute;
@@ -1200,7 +1184,6 @@
     .sb-new:hover::before { background: var(--ag-raised-hover); box-shadow: inset 0 0 0 1px var(--ag-raised-ring-hover), var(--ag-raised-sh); }
     .sb-new:active::before { background: var(--ag-raised-press); }
   }
-  /* 官方 keycap：18px 高药丸、正文色 9% 底、11px、等宽数字；新建上的只在悬停 / 键盘聚焦时浮出，按钮太窄不出 */
   .sb-kc {
     flex: none;
     box-sizing: border-box;
@@ -1226,8 +1209,8 @@
 
   .sb-sq {
     position: relative;
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     flex: none;
     border-radius: 10px;
     display: grid;
@@ -1245,12 +1228,11 @@
     .sb-sq:active::before { opacity: 0.1; }
   }
 
-  /* 搜索浮层：只有放大镜、输入框、尾巴，没有自己的底（底面是 .sb-new 那一块） */
   .sb-sf { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
   .sb-sf-ic {
     position: absolute;
-    top: 9px;
-    left: calc(100% - 27px);
+    top: 10px;
+    left: calc(100% - 28px);
     color: var(--ag-on-dim);
     opacity: 0;
     transition: left 300ms var(--ag-ease-std) 40ms, opacity 0s linear 340ms, color var(--ag-dur-micro);
@@ -1269,7 +1251,7 @@
     background: transparent;
     color: var(--ag-on);
     font: inherit;
-    font-size: 13.5px;
+    font-size: 14px;
     opacity: 0;
     translate: 8px 0;
     transition: opacity 80ms var(--ag-ease-accel, cubic-bezier(0.3, 0, 1, 1)), translate 80ms var(--ag-ease-accel, cubic-bezier(0.3, 0, 1, 1));
@@ -1298,10 +1280,9 @@
   .search-clr .sb-ico { width: 16px; height: 16px; }
 
   .sb-act.on .sb-sf { pointer-events: auto; cursor: text; }
-  .sb-act.on .sb-new { --ext: 42px; pointer-events: none; }
+  .sb-act.on .sb-new { --ext: 44px; pointer-events: none; }
   .sb-act.on .sb-new::before { transition: background var(--ag-dur-micro), box-shadow var(--ag-dur-micro), right 400ms var(--ag-ease-decel) 0s; }
   .sb-act.on:focus-within .sb-new::before { box-shadow: inset 0 0 0 1px var(--ag-raised-ring-hover), var(--ag-raised-sh); }
-  /* 字样退场要前段就快（70ms 标准曲线），否则放大镜滑过时会叠字 */
   .sb-act.on .sb-new > * { opacity: 0; translate: -6px 0; transition: opacity 70ms var(--ag-ease-std) 0s, translate 70ms var(--ag-ease-std) 0s; }
   .sb-act.on .sb-sf-ic { left: 9px; opacity: 1; transition: left 400ms var(--ag-ease-decel) 0s, opacity 0s linear 0s, color var(--ag-dur-micro); }
   .sb-act.on:focus-within .sb-sf-ic { color: var(--ag-on-sub); }
@@ -1311,22 +1292,6 @@
   .sb-act.on .sb-sq::before { opacity: 0 !important; }
   .sb-act.on .sb-sq .sb-ico { opacity: 0; transition: transform 160ms var(--ag-ease-std), opacity 0s linear 0s; }
 
-  /* 触屏档：钮 40、竖线挪到 28 / W − 28、文字列 48 */
-  @media (pointer: coarse) {
-    .sb-top { padding: 0 8px; }
-    .sb-icon-btn, .sb-home-mark { width: 40px; height: 40px; border-radius: 10px; }
-    .sb-icon-btn .sb-ico { width: 20px; height: 20px; }
-    .sb-brand { padding-left: 0; }
-    .sb-act { height: 40px; }
-    .sb-sq { width: 40px; height: 40px; border-radius: 12px; }
-    .sb-new { border-radius: 12px; padding-left: 11px; font-size: 14.5px; }
-    .sb-act.on .sb-new { --ext: 46px; }
-    .sb-sf-ic { top: 11px; left: calc(100% - 29px); }
-    .sb-act.on .sb-sf-ic { left: 11px; }
-    .sb-sf input { left: 40px; right: 40px; font-size: 15px; }
-  }
-
-  /* 滚动边缘 */
   .sb-hl {
     flex: none;
     height: 1px;
@@ -1344,7 +1309,7 @@
     min-height: 0;
     overflow-y: auto;
     scrollbar-gutter: stable;
-    padding: 0 8px 12px;
+    padding: 2px 8px 14px;
     --agy-ft: 0px;
     --agy-fb: 0px;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--agy-ft), #000 calc(100% - var(--agy-fb)), transparent 100%);
@@ -1354,32 +1319,82 @@
   .sb-list.sc-t { --agy-ft: 20px; }
   .sb-list.sc-b { --agy-fb: 20px; }
   @supports not (selector(::-webkit-scrollbar)) {
-    .sb-list {
-      scrollbar-width: thin;
-      scrollbar-color: transparent transparent;
-    }
-    .sb-list:hover {
-      scrollbar-color: var(--ag-sb-thumb) transparent;
-    }
+    .sb-list { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    .sb-list:hover { scrollbar-color: var(--ag-sb-thumb) transparent; }
   }
 
-  .sb-projs {
-    position: relative;
+  /* L1 系统大区标题：轻量索引标 + 段前发丝隔线，避免与真实文件夹同构 */
+  .sb-sec { position: relative; margin-bottom: 4px; }
+  .sb-sec.divided,
+  .sb-ws-section.divided {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--ag-hairline);
   }
-  .sb-projs.reordering .sb-group {
+  .sb-sec-bar { display: flex; align-items: center; gap: 2px; margin-bottom: 2px; }
+  .sb-ws-sec-bar { margin-bottom: 4px; }
+  .sb-sec-head,
+  .sb-sec-static {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 6px 0 10px;
+    border-radius: 6px;
+    color: var(--ag-on-faint);
+    font-size: 11.5px;
+    font-weight: 520;
+    letter-spacing: 0.025em;
+    text-align: left;
+    user-select: none;
+    transition: color var(--ag-dur-micro) var(--ag-ease-std), background var(--ag-dur-micro) var(--ag-ease-std);
+  }
+  .sb-sec-head:hover { color: var(--ag-on-dim); background: var(--ag-hover); }
+  .sec-title { overflow: hidden; white-space: nowrap; }
+  .sec-chev {
+    font-size: 15px;
+    color: var(--ag-on-faint);
+    opacity: 0.72;
+    transition: transform var(--ag-dur-quick) var(--ag-ease-std);
+    flex: none;
+  }
+  .sec-chev.closed { transform: rotate(-90deg); }
+  .sb-sec-body { padding-bottom: 2px; }
+
+  /* 单驱动 grid 折叠展开，收起后关闭 visibility 避免焦点落入隐藏条目 */
+  .sb-fold {
+    display: grid;
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition: grid-template-rows 220ms var(--ag-ease-std), visibility 0s linear 220ms;
+  }
+  .sb-fold.expanded {
+    grid-template-rows: 1fr;
+    visibility: visible;
+    transition: grid-template-rows 240ms var(--ag-ease-decel), visibility 0s;
+  }
+  .sb-fold-clip { min-height: 0; overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) {
+    .sb-fold, .sb-fold.expanded { transition: none; }
+  }
+
+  /* L2 工作空间块 */
+  .sb-projs { position: relative; }
+  .sb-projs.reordering .sb-ws-group { margin-bottom: 2px; }
+
+  .sb-ws-group {
+    position: relative;
     margin-bottom: 2px;
+    transition: margin-bottom 220ms var(--ag-ease-std), opacity 0.14s;
   }
-  .sb-group {
-    position: relative;
-    margin-bottom: 6px;
-    transition: opacity 0.14s;
-  }
-  .sb-group.lifted {
-    opacity: 0.35;
-  }
-  /* 工作空间拖动排序的插入线 */
-  .sb-group.ins::before,
-  .sb-group.ins-end::after {
+  /* 展开时拉出 12px 组间气口，收起时收紧为紧凑目录单 */
+  .sb-ws-group.open { margin-bottom: 12px; }
+  .sb-ws-group.open:last-child { margin-bottom: 4px; }
+  .sb-ws-group.lifted { opacity: 0.35; }
+  .sb-ws-group.ins::before,
+  .sb-ws-group.ins-end::after {
     content: '';
     position: absolute;
     left: 6px;
@@ -1390,12 +1405,12 @@
     pointer-events: none;
     z-index: 4;
   }
-  .sb-group.ins::before { top: -1px; }
-  .sb-group.ins-end::after { bottom: -1px; }
+  .sb-ws-group.ins::before { top: -1px; }
+  .sb-ws-group.ins-end::after { bottom: -1px; }
 
-  /* 共用文件夹：整组收进一块圆角底板（比侧栏底色亮一档 + 发丝边），左右各探出 3px；其余文件夹仍平铺 */
-  .sb-group.collab { margin: 10px 0; padding: 3px 0 4px; }
-  .sb-group.decor > :global(*:not(.sb-box)) { position: relative; }
+  /* 共用文件夹底板 */
+  .sb-ws-group.collab { margin: 10px 0; padding: 3px 0 4px; --ag-rail-cut: var(--ag-box); }
+  .sb-ws-group.decor > :global(*:not(.sb-box)) { position: relative; }
   .sb-box {
     position: absolute;
     inset: 0 -3px;
@@ -1404,80 +1419,74 @@
     box-shadow: inset 0 0 0 1px var(--ag-box-bd), var(--ag-box-sh);
     pointer-events: none;
   }
-  .sb-group.collab > .sb-group-bar { margin-top: 0; }
-  .sb-group.decor .sb-group-head { color: var(--ag-on-sub); }
-  .sb-group.decor .sb-group-head:hover { color: var(--ag-on); }
   .sb-duo { display: inline-flex; flex: none; margin: 0 3px 0 -6px; padding: 2px; border-radius: 999px; cursor: default; -webkit-touch-callout: none; user-select: none; outline: none; transition: background var(--ag-dur-micro) var(--ag-ease-std); }
   .sb-duo.jumps { cursor: pointer; }
   .sb-duo.jumps:hover { background: var(--ag-hover); }
   .sb-duo:focus-visible { box-shadow: 0 0 0 2px var(--ag-accent-bd); }
-  .sb-group.flying .sb-duo { visibility: hidden; }
-  .sb-group.decor .sb-peek { padding-left: 26px; }
+  .sb-ws-group.flying .sb-duo { visibility: hidden; }
 
-  .sb-group-bar {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-top: 6px;
-  }
-  .sb-projs.reordering .sb-group-bar {
-    margin-top: 2px;
-  }
-  .sb-group-head {
+  .sb-group-bar { display: flex; align-items: center; gap: 2px; }
+  .sb-ws-head {
     flex: 1;
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 4px;
-    height: 28px;
-    padding: 0 6px;
-    border-radius: 7px;
-    color: var(--ag-on-dim);
-    font-size: 12px;
-    font-weight: 500;
+    gap: 11px;
+    height: 34px;
+    padding: 0 6px 0 9px;
+    border-radius: 9px;
+    color: color-mix(in srgb, var(--ag-on) 88%, transparent);
+    font-size: 14px;
+    font-weight: 560;
+    letter-spacing: -0.008em;
     text-align: left;
     -webkit-touch-callout: none;
     user-select: none;
-    transition: transform 160ms var(--ag-ease-std), background var(--ag-dur-micro) var(--ag-ease-std), color var(--ag-dur-micro) var(--ag-ease-std);
+    transition: background var(--ag-dur-micro) var(--ag-ease-std), color var(--ag-dur-micro) var(--ag-ease-std);
   }
-  .sb-group-head:hover { color: var(--ag-on-sub); background: var(--ag-hover); }
-  .sb-group-head.menu-target { color: var(--ag-on); background: var(--ag-active); }
-  .gpin {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    color: var(--ag-on-faint);
-    opacity: 0.85;
+  .sb-ws-group.open > .sb-ws-bar .sb-ws-head,
+  .sb-ws-group.has-cur > .sb-ws-bar .sb-ws-head { color: var(--ag-on); }
+  .sb-ws-head:hover { color: var(--ag-on); background: var(--ag-hover); }
+  .sb-ws-head.menu-target { color: var(--ag-on); background: var(--ag-active); }
+
+  /* 文件夹图标槽居中于 x_in=18（总 x=26），与顶部标志和加号同轴 */
+  .ws-ico-slot { width: 18px; height: 18px; flex: none; display: grid; place-items: center; }
+  .ws-folder {
+    font-size: 18px;
+    color: var(--ag-on-dim);
+    --ag-ico-fill: 0;
+    transition: color var(--ag-dur-micro) var(--ag-ease-std), font-variation-settings 200ms var(--ag-ease-std);
   }
-  /* 文件夹名与它的上级提示：放不下时右缘渐隐（lib/fadeOverflow.js），不出省略号 */
-  .gname {
-    overflow: hidden;
-    white-space: nowrap;
-    min-width: 0;
+  .ws-folder.open { color: var(--ag-on-sub); }
+  .sb-ws-group.has-cur > .sb-ws-bar .ws-folder,
+  .sb-ws-head:hover .ws-folder { color: var(--ag-on); }
+
+  .ws-name { overflow: hidden; white-space: nowrap; min-width: 0; }
+  .gpin { flex: none; display: inline-flex; align-items: center; margin-left: -5px; color: var(--ag-on-faint); opacity: 0.85; }
+  .ghint { flex: none; margin-left: -4px; color: var(--ag-on-faint); font-size: 12px; font-weight: 400; max-width: 40%; overflow: hidden; white-space: nowrap; }
+  .ws-count { flex: none; margin-left: -4px; font-size: 11.5px; font-weight: 450; font-variant-numeric: tabular-nums; color: var(--ag-on-faint); }
+
+  /* L3 工作空间下属列表 + 1px 淡引导线 */
+  .sb-ws-body { position: relative; padding: 2px 0 0; }
+  .sb-ws-body::before {
+    content: '';
+    position: absolute;
+    left: 18px;
+    top: 4px;
+    bottom: 6px;
+    width: 1px;
+    border-radius: 1px;
+    background: var(--ag-rail);
+    pointer-events: none;
+    transition: background var(--ag-dur-micro) var(--ag-ease-std);
   }
-  .ghint {
-    flex: none;
-    color: var(--ag-on-faint);
-    font-weight: 400;
-    max-width: 45%;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .gchev {
-    font-size: 16px;
-    color: var(--ag-on-faint);
-    transition: transform var(--ag-dur-quick) var(--ag-ease-std);
-    flex: none;
-  }
-  .gchev.closed { transform: rotate(-90deg); }
-  /* 文件夹行的「＋」：露着时中心落在离行尾 17 那一列（同会话行的 ⋯），名字 / 标志停在它的笔画前 4px（「＋」笔画左缘离行尾 21，
-     往回收 12 抵掉名字那颗按钮的右内边距 6 与行间距 2）。
-     桌面上平时不占位（零宽）、悬停 / 键盘聚焦时长出来把名字和标志往左挤（原来只有协作空间的行这样，别的行平时也空着一格隐形的「＋」，
-     名字离行尾 32）；触屏常显（维护者 12-11） */
+  .sb-ws-group.has-cur .sb-ws-body::before { background: var(--ag-rail-cur); }
+
+  /* 行尾「＋」对齐列（中心离行尾 17）：桌面平时零宽不占位、悬停或聚焦滑出，触屏常显 */
   .sb-group-add {
     width: 24px;
     height: 24px;
-    margin: 0 5px 0 -12px;
+    margin: 0 5px 0 -10px;
     border-radius: 6px;
     display: inline-flex;
     align-items: center;
@@ -1487,70 +1496,68 @@
     flex: none;
     transition: opacity var(--ag-dur-micro) var(--ag-ease-std), background var(--ag-dur-micro) var(--ag-ease-std);
   }
-  .sb-group-bar:hover .sb-group-add { opacity: 1; }
-  @media (pointer: coarse) {
-    .sb-group-add { opacity: 0.72; }
-  }
+  .sb-group-bar:hover .sb-group-add,
+  .sb-sec-bar:hover .sb-group-add { opacity: 1; }
   .sb-group-add:hover { background: var(--ag-hover); color: var(--ag-on); }
   .sb-group-add .msr { font-size: 16px; }
-  /* 协作空间的文件夹行：「和谁共用」紧跟名字（离名字 4px），后面贴着「＋」（「＋」露着时离它的笔画 4px；
-     桌面上「＋」收起时标志最后一枚的中心落在离行尾 16.5） */
+
   .sb-cbadge { flex: none; display: inline-flex; align-items: center; margin: 0 6px 0 -4px; }
   .sb-group-bar > .sb-cbadge:empty { display: none; }
   @media (hover: hover) {
-    .sb-group-add { width: 0; margin: 0; overflow: hidden; pointer-events: none;
-      transition: width .2s cubic-bezier(.3, .9, .3, 1), margin .2s cubic-bezier(.3, .9, .3, 1), opacity var(--ag-dur-micro) var(--ag-ease-std), background var(--ag-dur-micro) var(--ag-ease-std); }
-    .sb-group-bar:is(:hover, :has(:focus-visible)) > .sb-group-add { width: 24px; margin: 0 5px 0 -12px; pointer-events: auto; }
+    .sb-group-add {
+      width: 0;
+      margin: 0;
+      overflow: hidden;
+      pointer-events: none;
+      transition: width .2s cubic-bezier(.3, .9, .3, 1), margin .2s cubic-bezier(.3, .9, .3, 1), opacity var(--ag-dur-micro) var(--ag-ease-std), background var(--ag-dur-micro) var(--ag-ease-std);
+    }
+    .sb-group-bar:is(:hover, :has(:focus-visible)) > .sb-group-add,
+    .sb-sec-bar:is(:hover, :has(:focus-visible)) > .sb-group-add {
+      width: 24px;
+      margin: 0 5px 0 -10px;
+      pointer-events: auto;
+    }
     .sb-group-bar:has(> .sb-group-add) > .sb-cbadge { margin-right: 8px; transition: margin-right .2s cubic-bezier(.3, .9, .3, 1); }
     .sb-group-bar:has(> .sb-group-add):is(:hover, :has(:focus-visible)) > .sb-cbadge { margin-right: 6px; }
   }
-  @media (hover: none) {
-    /* 触屏：协作空间的文件夹不出展开箭头（点标志展开），箭头那一格留着，名字和别的文件夹对齐；「＋」照常 */
-    .sb-group.space > .sb-group-bar:has(:global(.co-sb)) .gchev { visibility: hidden; }
-  }
   @media (prefers-reduced-motion: reduce) { .sb-group-bar > .sb-cbadge, .sb-group-add { transition: none; } }
-  /* 工作组块：和会话行同一列（行有 1px 的上下间距） */
-  .sb-cgroup { margin: 1px 0; }
-  .sb-more { margin-top: 10px; width: 100%; }
+
+  .sb-cgroup { margin: 2px 0 2px 28px; }
+  .sb-more { margin-top: 8px; width: 100%; }
+  .sb-more-body { padding-top: 2px; }
 
   .sb-peek {
     display: block;
     width: 100%;
-    height: 28px;
-    padding: 0 10px 0 22px;
+    height: 30px;
+    padding: 0 10px;
     border-radius: 8px;
     text-align: left;
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--ag-on-faint);
   }
+  .sb-peek.in-ws { width: calc(100% - 28px); margin-left: 28px; }
   .sb-peek:hover { background: var(--ag-hover); color: var(--ag-on-sub); }
 
-  .sb-empty {
-    padding: 28px 12px;
-    text-align: center;
-    color: var(--ag-on-faint);
-    font-size: 13px;
-  }
-  .sb-empty.compact { padding: 12px 10px 4px; text-align: left; font-size: 12.5px; }
+  .sb-empty { padding: 28px 12px; text-align: center; color: var(--ag-on-faint); font-size: 13.5px; }
+  .sb-empty.compact { padding: 12px 10px 4px; text-align: left; font-size: 13px; }
 
-  /* 对话内容（正文命中）：标题一行 + 片段两行，命中词只加粗不上色 */
-  .sb-content { margin-top: 10px; }
   .sb-content-head {
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 28px;
+    height: 26px;
     padding: 0 6px 0 10px;
-    color: var(--ag-on-dim);
-    font-size: 12px;
-    font-weight: 500;
+    color: var(--ag-on-faint);
+    font-size: 11.5px;
+    font-weight: 520;
   }
   .sb-hit {
     display: flex;
     flex-direction: column;
     gap: 2px;
     width: 100%;
-    padding: 6px 10px 7px;
+    padding: 7px 10px 8px;
     margin: 1px 0;
     border-radius: 8px;
     text-align: left;
@@ -1558,16 +1565,11 @@
   }
   .sb-hit:hover { background: var(--ag-hover); }
   .sb-hit.active { background: var(--ag-active); }
-  .hit-title {
-    font-size: 13px;
-    color: var(--ag-on-sub);
-    overflow: hidden;
-    white-space: nowrap;
-  }
+  .hit-title { font-size: 13.5px; color: var(--ag-on-sub); overflow: hidden; white-space: nowrap; }
   .sb-hit.active .hit-title { color: var(--ag-on); }
   .hit-snip {
-    font-size: 12px;
-    line-height: 1.45;
+    font-size: 12.5px;
+    line-height: 1.48;
     color: var(--ag-on-dim);
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -1576,33 +1578,12 @@
     overflow: hidden;
     overflow-wrap: anywhere;
   }
-  .hit-role {
-    color: var(--ag-on-faint);
-    margin-right: 6px;
-  }
-  .hit-snip mark {
-    background: transparent;
-    color: var(--ag-on);
-    font-weight: 600;
-  }
-  .sb-hit-empty {
-    padding: 6px 10px;
-    font-size: 12px;
-    color: var(--ag-on-faint);
-  }
-  .sb-skel {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 16px 10px;
-  }
-  .sb-skel i {
-    display: block;
-    height: 10px;
-    border-radius: 5px;
-    background: var(--ag-surface-2);
-    animation: agy-skel 1.4s ease-in-out infinite;
-  }
+  .hit-role { color: var(--ag-on-faint); margin-right: 6px; }
+  .hit-snip mark { background: transparent; color: var(--ag-on); font-weight: 600; }
+  .sb-hit-empty { padding: 6px 10px; font-size: 12.5px; color: var(--ag-on-faint); }
+
+  .sb-skel { display: flex; flex-direction: column; gap: 14px; padding: 16px 10px; }
+  .sb-skel i { display: block; height: 10px; border-radius: 5px; background: var(--ag-surface-2); animation: agy-skel 1.4s ease-in-out infinite; }
   @keyframes agy-skel { 50% { opacity: 0.45; } }
 
   .sb-foot {
@@ -1614,7 +1595,6 @@
     padding: 6px 8px 8px;
     position: relative;
   }
-  /* 底栏上沿的线只在「下面还有」时出现 */
   .sb-foot::before {
     content: '';
     position: absolute;
@@ -1630,28 +1610,79 @@
   .sb-foot-btn {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    height: 32px;
+    gap: 10px;
+    height: 36px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: 9px;
     color: var(--ag-on-dim);
-    font-size: 12.5px;
+    font-size: 13.5px;
   }
   .sb-foot-btn:hover { background: var(--ag-hover); color: var(--ag-on); }
   .sb-foot-btn .msr,
-  .sb-foot-btn .msr4 { font-size: 18px; }
-  .sb-set-row:not(.full) {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
-    margin-left: auto;
+  .sb-foot-btn .msr4 { font-size: 19px; }
+  .sb-set-row:not(.full) { width: 36px; padding: 0; justify-content: center; margin-left: auto; }
+  .sb-set-row.full { flex: 1; }
+  .hcount { font-family: var(--ag-mono); font-size: 11.5px; color: var(--ag-on-faint); }
+
+  /* 触屏档（真实 pointer: coarse 与 .ag-touch 同步）：图标中心 x=28，文字 x=48，行高 42，底栏 44 */
+  @media (pointer: coarse) {
+    .sb-top { padding: 0 8px; }
+    .sb-icon-btn, .sb-home-mark { width: 40px; height: 40px; border-radius: 10px; }
+    .sb-icon-btn .sb-ico { width: 20px; height: 20px; }
+    .sb-brand { padding-left: 0; }
+    .sb-wordmark { font-size: 17.5px; }
+    .sb-act { height: 42px; }
+    .sb-sq { width: 42px; height: 42px; border-radius: 12px; }
+    .sb-new { border-radius: 12px; padding-left: 11px; font-size: 15px; }
+    .sb-act.on .sb-new { --ext: 48px; }
+    .sb-sf-ic { top: 12px; left: calc(100% - 30px); }
+    .sb-act.on .sb-sf-ic { left: 11px; }
+    .sb-sf input { left: 40px; right: 40px; font-size: 15.5px; }
+
+    .sb-sec-head, .sb-sec-static { height: 28px; font-size: 12.5px; }
+    .sb-ws-head { height: 42px; padding: 0 6px 0 10px; gap: 10px; border-radius: 10px; font-size: 15.5px; }
+    .ws-ico-slot { width: 20px; height: 20px; }
+    .ws-folder { font-size: 20px; }
+    .ws-count { font-size: 12.5px; }
+    .sb-ws-body::before { left: 20px; }
+    .sb-cgroup { margin-left: 30px; }
+    .sb-peek { height: 38px; font-size: 13.5px; }
+    .sb-peek.in-ws { width: calc(100% - 30px); margin-left: 30px; }
+    .sb-group-add { width: 32px !important; height: 32px; margin: 0 2px 0 -4px !important; opacity: 0.78; pointer-events: auto !important; border-radius: 8px; }
+    .sb-group-add .msr { font-size: 19px; }
+    .sb-foot-btn { height: 44px; font-size: 14.5px; border-radius: 10px; }
+    .sb-foot-btn .msr, .sb-foot-btn .msr4 { font-size: 21px; }
+    .sb-set-row:not(.full) { width: 44px; }
   }
-  .sb-set-row.full {
-    flex: 1;
-  }
-  .hcount {
-    font-family: var(--ag-mono);
-    font-size: 11px;
-    color: var(--ag-on-faint);
-  }
+
+  :global(.agy-root.ag-touch) .sb-top { padding: 0 8px; }
+  :global(.agy-root.ag-touch) .sb-icon-btn,
+  :global(.agy-root.ag-touch) .sb-home-mark { width: 40px; height: 40px; border-radius: 10px; }
+  :global(.agy-root.ag-touch) .sb-icon-btn .sb-ico { width: 20px; height: 20px; }
+  :global(.agy-root.ag-touch) .sb-brand { padding-left: 0; }
+  :global(.agy-root.ag-touch) .sb-wordmark { font-size: 17.5px; }
+  :global(.agy-root.ag-touch) .sb-act { height: 42px; }
+  :global(.agy-root.ag-touch) .sb-sq { width: 42px; height: 42px; border-radius: 12px; }
+  :global(.agy-root.ag-touch) .sb-new { border-radius: 12px; padding-left: 11px; font-size: 15px; }
+  :global(.agy-root.ag-touch) .sb-act.on .sb-new { --ext: 48px; }
+  :global(.agy-root.ag-touch) .sb-sf-ic { top: 12px; left: calc(100% - 30px); }
+  :global(.agy-root.ag-touch) .sb-act.on .sb-sf-ic { left: 11px; }
+  :global(.agy-root.ag-touch) .sb-sf input { left: 40px; right: 40px; font-size: 15.5px; }
+
+  :global(.agy-root.ag-touch) .sb-sec-head,
+  :global(.agy-root.ag-touch) .sb-sec-static { height: 28px; font-size: 12.5px; }
+  :global(.agy-root.ag-touch) .sb-ws-head { height: 42px; padding: 0 6px 0 10px; gap: 10px; border-radius: 10px; font-size: 15.5px; }
+  :global(.agy-root.ag-touch) .ws-ico-slot { width: 20px; height: 20px; }
+  :global(.agy-root.ag-touch) .ws-folder { font-size: 20px; }
+  :global(.agy-root.ag-touch) .ws-count { font-size: 12.5px; }
+  :global(.agy-root.ag-touch) .sb-ws-body::before { left: 20px; }
+  :global(.agy-root.ag-touch) .sb-cgroup { margin-left: 30px; }
+  :global(.agy-root.ag-touch) .sb-peek { height: 38px; font-size: 13.5px; }
+  :global(.agy-root.ag-touch) .sb-peek.in-ws { width: calc(100% - 30px); margin-left: 30px; }
+  :global(.agy-root.ag-touch) .sb-group-add { width: 32px !important; height: 32px; margin: 0 2px 0 -4px !important; opacity: 0.78; pointer-events: auto !important; border-radius: 8px; }
+  :global(.agy-root.ag-touch) .sb-group-add .msr { font-size: 19px; }
+  :global(.agy-root.ag-touch) .sb-foot-btn { height: 44px; font-size: 14.5px; border-radius: 10px; }
+  :global(.agy-root.ag-touch) .sb-foot-btn .msr,
+  :global(.agy-root.ag-touch) .sb-foot-btn .msr4 { font-size: 21px; }
+  :global(.agy-root.ag-touch) .sb-set-row:not(.full) { width: 44px; }
 </style>

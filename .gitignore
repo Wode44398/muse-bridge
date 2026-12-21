@@ -158,7 +158,27 @@ collab-agents.json.tmp
 collab-limits.json
 collab-limits.json.tmp
 collab-memory/
-# dimensio 更新暂存、用量统计缓存
+# dimensio 更新暂存、用量统计缓存与账本
 /harness-update/
 usage-stats-cache.json
 usage-stats-cache.json.tmp
+usage-ledger.sqlite*
+usage-ledger.json*
+
+# 数据根 = 程序根时落在仓库里的其余运行数据（凭据、策略、记忆、临时出包文件）
+/secrets/
+/agent-device-links.json
+/browser-isolated.json
+/claude-rates/
+/connector/
+/desktop-mirror.json
+/dispatch-chart/
+/dispatch-policy.json
+/dispatch-policy.dimensio.json
+/plugin-sessions.json
+/plugins.json.bak-*
+/project-memory/
+/harness/session-family.json
+/harness/prefs.json
+/harness/memory/
+*.apk.release-tmp

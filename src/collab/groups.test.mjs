@@ -40,7 +40,7 @@ test('导入时登记钩子：内核还没有 setGroupHooks 就是空操作（�
   let got = null;
   G._setKernelForTest({ setGroupHooks: (h) => { got = h; return true; } });
   try { assert.equal(G.registerGroupHooks(), true); assert.equal(got, H); } finally { G._setKernelForTest(null); }
-  assert.deepEqual(Object.keys(H).sort(), ['addenda', 'attached', 'brief', 'gone', 'members', 'settled', 'target']);
+  assert.deepEqual(Object.keys(H).sort(), ['addenda', 'attached', 'brief', 'gone', 'memberGroup', 'members', 'settled', 'target']);
 });
 
 test('协作空间外（一个协作空间都没有）：四个钩子什么都不做', () => {

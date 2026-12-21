@@ -260,7 +260,7 @@ export function memberState(m, row = null) {
     const call = row.call || (m && m.call) || null;
     switch (row.st) {
       case 'run': return { st: 'run', word: t('运行中') };
-      case 'bg': return { st: 'bg', word: row.step && row.step.w === 'reports' ? t('等待回报') : t('后台运行中') };
+      case 'bg': return { st: 'bg', word: row.step?.bgPhase ? row.step.t : row.step?.w === 'reports' ? t('等待回报') : t('后台运行中') };
       case 'need': return { st: 'need', word: (NEED_WORD[row.need && row.need.kind] || NEED_WORD.question)() };
       case 'done': return { st: 'done', word: t('已完成') };
       case 'err': return { st: 'err', word: call && call.state === 'stopped' ? t('已停止') : t('失败') };

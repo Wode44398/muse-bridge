@@ -22,7 +22,7 @@ import { withAddenda, groupAttached, reportingOf, groupWakeSettled } from './gro
 export function insertRunning(ctx, sid) {
   try {
     const k = K(ctx.key, sid);
-    const all = inbox.get(k);
+    const all = currentInbox(ctx, k);
     // 要排在这一轮之后的（queue，审查 S1）不插：留在收件箱，等对方这一轮收尾再送
     const items = all ? all.filter((i) => !i.queue) : [];
     if (!items.length || waking.has(k) || items.every((i) => i.quiet)) return false;
@@ -49,6 +49,22 @@ export function insertRunning(ctx, sid) {
 // 收件箱里直接消息带的调用号（开轮 / 插话时挂到对方这一轮上，它收尾时据此结案、发回执）
 export const msgCalls = (items) => [...new Set(items.filter((i) => i.kind === 'message' && i.call && CALL_RE.test(i.call)).map((i) => i.call))];
 
+// 规划者可能暂停了很久；恢复投递时，不再拿已失效的提醒唤醒它。
+export function currentInbox(ctx, k) {
+  const all = inbox.get(k);
+  if (!all?.some(i => i.waitId)) return all;
+  const items = all.filter(i => {
+    if (!i.waitId) return true;
+    const g = findGenBySession(ctx.key, i.from);
+    return g && !g.done && !g.userTouched && g.bgWait?.id === i.waitId;
+  });
+  if (items.length !== all.length) {
+    if (items.length) inbox.set(k, items); else inbox.delete(k);
+    persistSoon(ctx.key);
+  }
+  return items;
+}
+
 /** 项目恢复时把攒着的汇报送进去（routes/project-mode.mjs）。 */
 export function wakeSoon(ctx, sid) { try { ensureFamilyLoaded(ctx); } catch {} if (inbox.get(K(ctx.key, sid))?.length) scheduleWake(ctx, sid); }
 
@@ -61,10 +77,12 @@ export function push(ctx, sid, item) {
   if (item && item.notice) list = list.filter((x) => !(x.notice && x.from === item.from));
   // 续跑接上来的汇报（同一个子会话）、后续回执（同一次调用）：各只留最新一条（审查 K6）
   if (item && item.followUp) list = list.filter((x) => !(x.followUp && x.kind === item.kind && x.from === item.from && (item.kind !== 'receipt' || x.call === item.call)));
+  // 较新的阶段或最终回报覆盖排队中的旧阶段，不挤掉其他组员的正式汇报。
+  if (item?.kind === 'note') list = list.filter(x => !(x.waitId && x.from === item.from));
   list.push(item);
   while (list.length > 30) {
     // 封顶：先丢最老的通报，没有通报才丢最老的一条（原来的规矩）
-    const i = list.findIndex((x) => x && x.notice);
+    const i = list.findIndex((x) => x && (x.notice || x.waitId));
     list.splice(i >= 0 ? i : 0, 1);
   }
   inbox.set(k, list);
@@ -194,7 +212,7 @@ export async function wake(ctx, sid, opts) {
 }
 async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBusy = 'steer' } = {}) {
   const k = K(ctx.key, sid);
-  const all = inbox.get(k);
+  const all = currentInbox(ctx, k);
   if (!all || !all.length || waking.has(k)) return { ok: false, reason: 'empty' };
   const agent = agentOf(ctx, sid);
   const foreign = agent !== 'claude';
@@ -217,7 +235,7 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
   let waiting = 0;
   if (!hasMsg && !inRun) {
     if (togetherChildWorking(ctx, sid)) {
-      const now = items.filter((i) => i.quiet || isEachReport(ctx, i.from));
+      const now = items.filter((i) => i.quiet || i.waitId || isEachReport(ctx, i.from));
       if (!now.some((i) => !i.quiet)) return { ok: false, reason: 'children working' };
       held = [...held, ...items.filter((i) => !now.includes(i))];
       items = now;
@@ -249,7 +267,7 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
   inFlight.set(k, sendNow);
   try {
     // origin.from 只取消息 / 汇报的发送方：只有回执的唤醒轮不算「父会话派的」（不然子会话收工又给父会话汇报一次）
-    const from = [...new Set(sendNow.filter((i) => i.kind !== 'receipt').map((i) => i.from))];
+    const from = [...new Set(sendNow.filter((i) => i.kind !== 'receipt' && !i.waitId).map((i) => i.from))];
     const calls = msgCalls(sendNow);
     const family = { origin: { kind: 'inbox', from }, ...(calls.length ? { calls } : {}) };
     const r = foreign
@@ -262,7 +280,7 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
     }
     if (!r.ok) {
       const back = inbox.get(k) || [];
-      inbox.set(k, [...sendNow, ...back]);
+      inbox.set(k, [...sendNow.filter(i => !i.waitId || !back.some(b => b.kind === 'note' && b.from === i.from)), ...back]);
       console.log(`[family] ${sid.slice(0, 8)} wake failed: ${r.reason}`);
     }
     return r;

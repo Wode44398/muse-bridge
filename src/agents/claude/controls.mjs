@@ -221,7 +221,8 @@ async function unsteer(run, uuid) {
   if (!run.steerItems.has(uuid) || it.read) return { ok: false, reason: it.read ? 'read' : 'unknown' };
   // 这一轮已经答完、读循环只在等它开的下一轮（interimResult）：CLI 马上就拿它开轮，撤回后
   // 读循环会空等一个不会来的 result——这时按「已读」处理，不撤。
-  if (run.interimResult && run.awaitingUser.size <= 1) return { ok: false, reason: 'read' };
+  // 下一轮已经开了（interimStirred）就不算：名单里的旧条目在 started 时已销掉，剩下的这条可能还排着，照常撤。
+  if (run.interimResult && !run.interimStirred && run.awaitingUser.size <= 1) return { ok: false, reason: 'read' };
   it.pending = true;
   let done = turnInput.withdraw(uuid);
   if (!done) {

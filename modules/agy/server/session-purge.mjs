@@ -6,6 +6,7 @@
 //   5. 删 bridge 这边的侧车：工具返回内容、设备连接、搜索索引条目、已收尾的 gen 缓存；
 //   6. bridge 发起的对话（standalone.mjs）那只专属工作目录一并删掉——它只属于这一条对话。
 
+import { settleUsage } from '@bridge/core/runtime/usage-stats.mjs';
 import { getLiveGens, getGens, clearCurrentGenIfMatches } from '@bridge/core/runtime/gen.mjs';
 import { setAgentDeviceLink } from '@bridge/core/runtime/agent-device-links.mjs';
 import { acpClientsOf, acpFor, agyDataDirsOf } from './acp/index.mjs';
@@ -60,6 +61,7 @@ export async function deleteAgySession(ctx, sessionId, deps = {}) {
     try { c.forgetSession?.(id); } catch {}
   }
 
+  await settleUsage(ctx, 'agy', id);
   const dirs = deps.dataDirs || agyDataDirsOf(ctx);
   const { removed, pending } = purgeSessionFiles(id, dirs, { file: deps.pendingFile, rm: deps.rm });
   if (chatDir) {

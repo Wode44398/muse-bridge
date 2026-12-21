@@ -7,22 +7,21 @@ import { modelName } from './models.js';
 export const SPAN = 371;                 // 年历带 53 周
 export const AGENTS = ['claude', 'codex', 'agy', 'dimensio'];
 export const AGENT_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', dimensio: 'dimensio' };
-const TTL = 5 * 60 * 1000;
+
 
 export const usage = $state({ loading: false, error: '', at: 0, who: '' });
 // 账本本身几千行，别让 $state 一行行包成代理：整份替换、只追踪引用
 let ds = $state.raw(null);
 /** 当前的账本（没拉过 / 换了人 = null）。在 $derived / 模板里调用。 */
-export const usageData = () => ds;
+export const usageData = () => usage.who === whoNow() ? ds : null;
 const whoNow = () => (me.kind === 'none' ? '' : me.kind + ':' + (me.uid || me.user || ''));
 let inflight = null;
 
-/** 拉一次（5 分钟内、同一个人不重复拉；force 跳过）。失败时保留上一份，error 写原因。 */
+/** 重新进入时先展示同一账户的旧数据，同时读最新账本。失败时保留上一份，error 写原因。 */
 export function loadUsage({ force = false } = {}) {
   const who = whoNow();
   if (!who) return Promise.resolve(null);
   if (usage.who !== who) { ds = null; usage.at = 0; }
-  if (!force && ds && Date.now() - usage.at < TTL) return Promise.resolve(ds);
   if (inflight) return inflight;
   usage.loading = true; usage.error = '';
   inflight = api.get('/api/usage/stats' + (force ? '?force=1' : ''))
@@ -46,7 +45,13 @@ function localMidnight(ms) { const d = new Date(ms); return new Date(d.getFullYe
  */
 export function build(raw, now = Date.now()) {
   const today0 = localMidnight(now);
-  const day0 = new Date(today0); day0.setDate(day0.getDate() - (SPAN - 1));
+  let firstMs = now;
+  for (const rows of [raw?.rows, raw?.media]) {
+    for (const r of rows || []) if (Number.isInteger(r[0]) && r[0] > 0) firstMs = Math.min(firstMs, r[0] * 3600000);
+  }
+  // 日历只显示最近的若干周，查询与导出必须覆盖完整历史。
+  const span = Math.max(SPAN, 1 + Math.round((today0 - localMidnight(firstMs)) / DAY));
+  const day0 = new Date(today0); day0.setDate(day0.getDate() - (span - 1));
   const dateOf = (d) => { const x = new Date(day0); x.setDate(x.getDate() + d); return x; };
   // UTC 小时 → (本地天, 本地时)；同一个小时会被很多行用到，记下来
   const memo = new Map();
@@ -55,7 +60,7 @@ export function build(raw, now = Date.now()) {
     if (v === undefined) {
       const t = new Date(hour * 3600000);
       const d = Math.round((localMidnight(t.getTime()) - day0) / DAY);
-      v = d < 0 || d >= SPAN ? -1 : d * 24 + t.getHours();
+      v = d < 0 || d >= span ? -1 : d * 24 + t.getHours();
       memo.set(hour, v);
     }
     return v;
@@ -82,21 +87,22 @@ export function build(raw, now = Date.now()) {
     else cell.set(k, [h, lane, +r[2] || 0, +r[3] || 0, +r[4] || 0, +r[5] || 0, +r[6] || 0, +r[7] || 0]);
   }
   const rec = [...cell.values()].sort((x, y) => x[0] - y[0]);
-  const daily = new Float64Array(SPAN);
+  const daily = new Float64Array(span);
   for (const r of rec) daily[(r[0] / 24) | 0] += r[2] + r[3] + r[4] + r[5];
-  let first = -1; for (let d = 0; d < SPAN; d++) if (daily[d] > 0) { first = d; break; }
+  let first = -1; for (let d = 0; d < span; d++) if (daily[d] > 0) { first = d; break; }
   // 模型的色位：按整本账的用量排一次，前七个各占一位，其余并进「其他」
   const tot = new Map();
   for (const r of rec) { const m = lanes[r[1]].m; tot.set(m, (tot.get(m) || 0) + r[2] + r[3] + r[4] + r[5]); }
   const models = [...tot.entries()].sort((x, y) => y[1] - x[1]).map(([id], i) => ({ id, name: id, slot: i < 7 ? i + 1 : 0 }));
   // agent 的色位固定（Claude 永远是第一位），只列有记录的
   const agents = AGENTS.map((id, i) => ({ id, name: AGENT_NAME[id], slot: i + 1 })).filter((a) => lanes.some((l) => l.a === a.id));
-  const media = { img: new Float64Array(SPAN), vid: new Float64Array(SPAN), tts: new Float64Array(SPAN), mus: new Float64Array(SPAN) };
+  const media = { img: new Float64Array(span), vid: new Float64Array(span), tts: new Float64Array(span), mus: new Float64Array(span) };
   for (const r of Array.isArray(raw?.media) ? raw.media : []) {
     const h = place(r[0]); if (h < 0) continue;
     const d = (h / 24) | 0;
+    if (first < 0 || d < first) first = d;
     media.img[d] += +r[1] || 0; media.vid[d] += +r[2] || 0; media.tts[d] += +r[3] || 0; media.mus[d] += +r[4] || 0;
   }
   const cw = new Set(Array.isArray(raw?.caps?.cacheWrite) ? raw.caps.cacheWrite : []);
-  return { span: SPAN, today: SPAN - 1, nowHour: new Date(now).getHours(), dateOf, lanes, rec, daily, first, models, agents, media, cacheWrite: cw, sources: raw?.sources || {} };
+  return { span, today: span - 1, nowHour: new Date(now).getHours(), dateOf, lanes, rec, daily, first, models, agents, media, cacheWrite: cw, sources: raw?.sources || {} };
 }

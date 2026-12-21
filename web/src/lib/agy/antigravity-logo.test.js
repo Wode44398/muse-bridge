@@ -228,3 +228,161 @@ test('antigravity-logo 平静的 ambient 循环在高刷屏上最多 60fps 重�
     globalThis.requestAnimationFrame = prev.raf; globalThis.cancelAnimationFrame = prev.caf;
   }
 });
+
+test('antigravity-logo V6 使用 Google 官方四色，A 拱对齐官方空间分布，工作态 OKLCH 恒高彩零灰脏且无跃变', () => {
+  assert.deepEqual(Logo.PALETTE, {
+    blue: '#4285F4',
+    red: '#EA4335',
+    yellow: '#FBBC04',
+    green: '#34A853',
+  });
+  const restSvg = Logo.renderSVG('static', 0, { size: 52 });
+  assert.match(restSvg, /#4285F4/i);
+  assert.match(restSvg, /#EA4335/i);
+  assert.match(restSvg, /#FBBC04/i);
+  assert.match(restSvg, /#34A853/i);
+
+  const sample = (field, nx, ny) => {
+    const ix = Math.max(0, Math.min(field.width - 1, Math.round(((nx + 1.25) / 2.5) * (field.width - 1))));
+    const iy = Math.max(0, Math.min(field.height - 1, Math.round(((ny + 1.25) / 2.5) * (field.height - 1))));
+    const p = (iy * field.width + ix) * 4;
+    return [field.data[p], field.data[p + 1], field.data[p + 2]];
+  };
+
+  // 官方 A 拱静态分布：内拱腹纯蓝、左外腰鲜绿、顶冠暖黄、右肩饱满红
+  const archField = Logo._renderField({ archBlend: 1, isStatic: true, flowSec: 0 });
+  const [bR, bG, bB] = sample(archField, 0.0, 0.25);
+  assert.ok(bB > bR + 60 && bB > bG + 25, `内拱腹应为纯 Google 蓝，实际 rgb(${bR},${bG},${bB})`);
+  const [gR, gG, gB] = sample(archField, -0.52, -0.08);
+  assert.ok(gG > gR + 25, `左外腰应呈 Google 绿，实际 rgb(${gR},${gG},${gB})`);
+  const [yR, yG, yB] = sample(archField, -0.14, -0.58);
+  assert.ok(yR > 190 && yG > 140 && yB < 110, `顶冠偏左应呈 Google 暖黄，实际 rgb(${yR},${yG},${yB})`);
+  const [rR, rG, rB] = sample(archField, 0.42, -0.38);
+  assert.ok(rR > rG + 45 && rR > rB + 45, `右上肩应呈 Google 红，实际 rgb(${rR},${rG},${rB})`);
+
+  // 工作态 OKLCH 恒高彩三极宽扩散流场：跨多个相位统计四色齐全、0% 灰脏像素（minSat >= 0.50）、0% 灰紫像素且相邻像素平滑无跃变
+  let hasBlue = 0, hasGreen = 0, hasYellow = 0, hasRed = 0, maxStep = 0, minSat = 1, lowSatCount = 0, purpleCount = 0;
+  for (const flowSec of [0.6, 2.2, 4.4, 6.2]) {
+    const workField = Logo._renderField({ archBlend: 0, flowSec });
+    for (let iy = 12; iy <= 36; iy++) {
+      const ny = -1.25 + (iy * 2.5) / (workField.height - 1);
+      for (let ix = 12; ix <= 36; ix++) {
+        const nx = -1.25 + (ix * 2.5) / (workField.width - 1);
+        if (nx * nx + ny * ny > 0.62 * 0.62) continue;
+        const p = (iy * workField.width + ix) * 4;
+        const r = workField.data[p], g = workField.data[p + 1], b = workField.data[p + 2];
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        const sat = mx ? (mx - mn) / mx : 0;
+        if (sat < minSat) minSat = sat;
+        if (sat < 0.45) lowSatCount++;
+        if (r > g + 35 && b > g + 25) purpleCount++;
+        if (b > r + 40 && b > g + 10) hasBlue++;
+        if (g > r + 15 && g > b - 10) hasGreen++;
+        if (r > 180 && g > 145 && b < 130) hasYellow++;
+        if (r > g + 35 && r > b + 20) hasRed++;
+        const pRight = (iy * workField.width + (ix + 1)) * 4;
+        const stepDiff = Math.max(
+          Math.abs(r - workField.data[pRight]),
+          Math.abs(g - workField.data[pRight + 1]),
+          Math.abs(b - workField.data[pRight + 2])
+        );
+        if (stepDiff > maxStep) maxStep = stepDiff;
+      }
+    }
+  }
+  assert.ok(hasBlue > 40 && hasGreen > 40 && hasYellow > 40 && hasRed > 40,
+    `工作态全周期四色均应宽幅可见，实际 B=${hasBlue} G=${hasGreen} Y=${hasYellow} R=${hasRed}`);
+  assert.ok(minSat >= 0.50 && lowSatCount === 0 && purpleCount === 0,
+    `亮暗双主题防发脏红线：液滴内像素须 0% 偏灰、0% 灰紫且饱和度 >= 50%，实际 minSat=${(minSat * 100).toFixed(1)}% lowSat=${lowSatCount} purple=${purpleCount}`);
+  assert.ok(maxStep < 68, `OKLCH 宽扩散流场相邻像素差应平滑无跃变，实际 maxStep=${maxStep}`);
+});
+
+test('antigravity-logo V6 Canvas2D 主管线支持双画布光晕切换、静息归位与 240Hz 平静限帧', () => {
+  const prev = {
+    performance: globalThis.performance,
+    document: globalThis.document,
+    raf: globalThis.requestAnimationFrame,
+    caf: globalThis.cancelAnimationFrame,
+    Path2D: globalThis.Path2D,
+  };
+  let fakeNow = 1000, rafId = 0, rafQueue = [];
+  const mkCtx = () => ({
+    filter: 'none',
+    globalAlpha: 1,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'round',
+    imageSmoothingEnabled: true,
+    imageSmoothingQuality: 'high',
+    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData() {},
+    clearRect() {},
+    save() {},
+    restore() {},
+    scale() {},
+    translate() {},
+    setTransform() {},
+    clip() {},
+    drawImage() {},
+    fill() {},
+    stroke() {},
+    beginPath() {},
+    arc() {},
+    fillRect() {},
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+  });
+  const mkEl = (tag) => ({
+    tagName: tag, attrs: {}, style: {}, children: [], className: '',
+    classList: { add() {}, toggle() {} },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    hasAttribute(k) { return k in this.attrs; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+    addEventListener() {}, removeEventListener() {},
+    getContext: (t) => (t === '2d' ? mkCtx() : null),
+    set innerHTML(_v) { this.children = []; },
+  });
+  const run = (ms, hz) => { const end = fakeNow + ms; while (fakeNow < end) { fakeNow += 1000 / hz; for (const it of rafQueue.splice(0)) it.cb(fakeNow); } };
+  try {
+    globalThis.performance = { now: () => fakeNow };
+    globalThis.requestAnimationFrame = (cb) => { const id = ++rafId; rafQueue.push({ id, cb }); return id; };
+    globalThis.cancelAnimationFrame = (id) => { rafQueue = rafQueue.filter((x) => x.id !== id); };
+    globalThis.Path2D = function Path2D(d) { this.d = d; };
+    globalThis.document = {
+      hidden: false,
+      createElement: (t) => mkEl(t),
+      createElementNS: (_, t) => mkEl(t),
+      addEventListener() {}, removeEventListener() {},
+    };
+
+    const host = mkEl('span');
+    const ctl = Logo.mount(host, { state: 'thinking', glow: 'subtle' });
+    assert.equal(ctl._useCanvas, true);
+    assert.equal(ctl._glowCv.style.display, 'block');
+    assert.match(ctl._glowCv.style.opacity, /--ag-glow-subtle-opacity/);
+    ctl.setGlow('hero');
+    assert.match(ctl._glowCv.style.opacity, /--ag-glow-opacity/);
+    ctl.setGlow('none');
+    assert.equal(ctl._glowCv.style.display, 'none');
+
+    // 切后台回 static 时直接落定 A 拱色彩（_archBlend = 1）
+    globalThis.document.hidden = true;
+    ctl.setState('static');
+    assert.equal(ctl._archBlend, 1);
+
+    // 240Hz 平静 ambient 限帧 60fps
+    globalThis.document.hidden = false;
+    ctl.setState('ambient', { immediate: true });
+    let draws = 0; const orig = ctl._drawAt.bind(ctl); ctl._drawAt = (t, now) => { draws++; return orig(t, now); };
+    run(1000, 240);
+    assert.ok(draws >= 55 && draws <= 62, `Canvas2D 平静 ambient 在 240Hz 下应限帧 ~60fps，实际 ${draws}`);
+    ctl.destroy();
+  } finally {
+    globalThis.performance = prev.performance; globalThis.document = prev.document;
+    globalThis.requestAnimationFrame = prev.raf; globalThis.cancelAnimationFrame = prev.caf;
+    globalThis.Path2D = prev.Path2D;
+  }
+});

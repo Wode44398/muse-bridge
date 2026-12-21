@@ -20,7 +20,8 @@ import { routineStatus, startRoutine } from "./routine-runs.ts";
 import { inboundManage } from "./session-manage.ts";
 
 export const FAMILY_CALL_HEADER = "x-dimensio-family-call";
-export const COLLAB_V = 2;
+// 不认识阶段通知的旧收件箱会把它当成最终回报。
+export const COLLAB_V = 3;
 const ID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 
@@ -81,6 +82,7 @@ export function registerFamilyRoutes(app: Express): void {
       kind: b.kind === "note" ? "note" : "message",
       text: str(b.text, 20_000),
       status: str(b.status, 20),
+      ...(b.waitId ? { waitId: str(b.waitId, 64), group: str(b.group, 20) } : {}),
       ...(b.fromAgent ? { fromAgent: str(b.fromAgent, 16) } : {}),
       ...(b.call ? { call: str(b.call, 20) } : {}),
       ...(b.receipt === true ? { receipt: true } : {}),

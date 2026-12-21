@@ -311,6 +311,16 @@ export async function deleteSessionFile(id: string): Promise<boolean> {
   const file = fileFor(id);
   if (!file) return false;
   try {
+    // Bridge 采集在另一个进程，快速删除时它可能还没见过最后一次保存。单独保留用量，提交到账本后由采集端确认。
+    const rec = await fs.readFile(file, "utf8").then(text => {
+      try { return JSON.parse(text); } catch { return null; }
+    });
+    if (rec?.usage && Object.keys(rec.usage).length) {
+      const pending = path.join(sessionsDir(), ".usage-pending");
+      await fs.mkdir(pending, { recursive: true });
+      const { usage, createdAt, updatedAt } = rec;
+      await atomicWriteFile(path.join(pending, id + ".json"), JSON.stringify({ usage, createdAt, updatedAt }));
+    }
     await fs.unlink(file);
     newerOnDisk.delete(id);
     return true;

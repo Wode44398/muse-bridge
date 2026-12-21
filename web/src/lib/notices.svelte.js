@@ -225,9 +225,10 @@ function pushBanner(n) {
   const v = noticeView(n);
   // 同一会话的旧横幅让位给新的（像微信：同一个人连发只留最新一条）
   const rest = banners.list.filter((b) => !n.sessionId || b.sessionId !== n.sessionId);
-  banners.list = [{ key: ++bannerSeq, id: n.id, sessionId: n.sessionId || null, agent: n.agent || '', kind: n.kind, sub: n.sub || '', ...v }, ...rest].slice(0, 3);
+  banners.list = [{ key: ++bannerSeq, id: n.id, sessionId: n.sessionId || null, agent: n.agent || '', kind: n.kind, sub: n.sub || '', at: Date.now(), ...v }, ...rest].slice(0, 3);
 }
 export function dismissBanner(key) { banners.list = banners.list.filter((b) => b.key !== key); }
+export function clearBanners() { banners.list = []; }
 export async function openBanner(b) {
   dismissBanner(b.key);
   await openNoticeTarget(b.sessionId, b.sub, b.agent);

@@ -3,7 +3,7 @@
   // 各自的配色里看。数据是真的协作 store，经调试口喂回放台的页内夹具（stage.js）；四个分页画的是替身（Stage.svelte）。
   // 地址参数（都可以不给）：
   //   host=claude|codex|agy|dimensio   看哪一家的分页          theme=dark|light
-  //   scene=run|need|done|idle|seen|vacant|many|prefix   场景：运行中 / 待处理 / 全部回报 / 没有工作组 / 全部回报 · 已读 / 规划者空缺 / 成员多于 8 个 / 成员标题同开头
+  //   scene=run|bg|need|done|idle|seen|vacant|many|prefix   场景：运行中 / 后台进展 / 待处理 / 全部回报 / 没有工作组 / 全部回报 · 已读 / 规划者空缺 / 成员多于 8 个 / 成员标题同开头
   //   phone=1  手机宽度的排法（侧栏是抽屉）；缺省按视口宽 < 760      drawer=1  手机抽屉开着
   //   pop=1    协作芯片的卡开着          fold=1   协作空间那个文件夹收起（文件夹行上出计数）
   //   view=gallery  状态一览：行的各种状态、往来卡的各种样子（不画分页的替身）

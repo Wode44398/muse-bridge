@@ -1018,8 +1018,10 @@
     align-items: center;
     flex: none;
   }
-  /* 手机档：仪表与发送键整簇等比放大（内部几何是按 34 / 32 写死的弹簧参数，整簇缩放不动它们）→ 仪表 38、发送键 36 */
-  :global(.agy-root.ag-compact) .agy-act { zoom: 1.12; }
+  /* 整簇按基准 34/32 等比放大而不动内部弹簧几何：桌面 1.08 匹配 36px 加号键，触屏（手机与折叠屏）1.20 匹配 40px 加号键 */
+  .agy-act { zoom: 1.08; }
+  :global(.agy-root.ag-touch) .agy-act,
+  :global(.agy-root.ag-compact) .agy-act { zoom: 1.2; }
 
   .cancel-slot {
     position: relative;

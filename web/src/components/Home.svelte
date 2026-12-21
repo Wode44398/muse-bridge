@@ -7,6 +7,7 @@
   import { wp, wpDef, spatial, wpHasDepth, wpDepthUrl, wpDualActive, spatialActive } from '../lib/wallpaper.svelte.js';
   import { createDusk, dualReady, dualParallax, wpThemeSource } from '../lib/dualWallpaper.js';
   import { sendTune, wpTunable } from '../lib/wallpaperTune.svelte.js';
+  import { wpCanvasBox } from '../lib/wpCanvasBox.js';
   import { clockOn, applyClock } from '../lib/wpClock.js';
   import { skyAt } from '../lib/dayClock.js';
   import { liquidGlass, NO_SVG_BACKDROP } from '../lib/liquidGlass.js';
@@ -279,7 +280,7 @@
     return false;
   }
   // 流光上的 Figma 玻璃：main.js 每画完一帧（同一任务内，WebGPU/WebGL 缓冲还有效）调 __fluxFrame，
-  // 把 iframe 里的画布连同 iframe 在本页的位置分发给各块玻璃（同桌面 Dock，DesktopHome.hookFluxFrames）。
+  // 把 iframe 里的画布连同它在本页的位置（wpCanvasBox）分发给各块玻璃（同桌面 Dock，DesktopHome.hookFluxFrames）。
   // 流体流得慢，拷背景封顶约 30 帧/秒：5 块玻璃每帧各拷一次再合成，手机上省一半 GPU 与电。
   let fluxLast = 0;
   function hookFluxFrames() {
@@ -291,7 +292,7 @@
         const now = performance.now();
         if (now - fluxLast < 30) return;
         fluxLast = now;
-        const box = wpEl.getBoundingClientRect();
+        const box = wpCanvasBox(wpEl, c);
         for (const f of fluxSubs) f(c, box);
       };
     } catch {}

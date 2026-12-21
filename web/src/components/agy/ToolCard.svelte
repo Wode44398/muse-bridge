@@ -245,12 +245,12 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 30px;
+    gap: 9px;
+    height: 34px;
     padding: 0 8px;
     border-radius: 8px;
     text-align: left;
-    font-size: 13px;
+    font-size: 14px;
     color: var(--ag-on-sub);
     min-width: 0;
   }
@@ -266,7 +266,7 @@
     align-items: center;
     justify-content: center;
   }
-  .agy-tool-status .msr4 { font-size: 16px; }
+  .agy-tool-status .msr4 { font-size: 18px; }
   .agy-tool-status .msr4.ok { color: var(--ag-on-faint); }
   .agy-tool-status .msr4.cancel { color: var(--ag-on-faint); }
   .agy-tool-status .msr4.err { color: var(--ag-err); }
@@ -290,14 +290,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--ag-mono);
-    font-size: 12px;
+    font-size: 13px;
     color: var(--ag-on-faint);
   }
 
   .agy-cancel-badge,
   .agy-approval-badge {
     flex: none;
-    font-size: 11.5px;
+    font-size: 12.5px;
     color: var(--ag-on-faint);
   }
   .agy-approval-badge.denied { color: var(--ag-err); }
@@ -307,7 +307,7 @@
     display: inline-flex;
     gap: 6px;
     font-family: var(--ag-mono);
-    font-size: 11.5px;
+    font-size: 12.5px;
   }
   .agy-diff-stat b { font-weight: 500; }
   .agy-diff-stat .add { color: var(--ag-ok); }
@@ -487,4 +487,10 @@
   @media (max-width: 599px) {
     .agy-tool-body { padding-left: 10px; }
   }
+  :global(.agy-root.ag-touch) .agy-tool-head { height: 40px; font-size: 15px; }
+  :global(.agy-root.ag-touch) .agy-tool-status .msr4 { font-size: 19px; }
+  :global(.agy-root.ag-touch) .agy-tool-sum { font-size: 13.5px; }
+  :global(.agy-root.ag-touch) .agy-diff-stat,
+  :global(.agy-root.ag-touch) .agy-cancel-badge,
+  :global(.agy-root.ag-touch) .agy-approval-badge { font-size: 13px; }
 </style>

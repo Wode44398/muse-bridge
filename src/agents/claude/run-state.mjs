@@ -90,8 +90,8 @@ export function createRun(plan) {
     compactCmd: undefined,
     heartbeat: undefined,
     bgWatch: undefined,
-    // 挂起接力（见 gen.handoff）：接力来的用户消息 uuid → 等它的 result（user_message_uuids 带回）。
-    // 在它答完之前出的 result（CLI 先跑了一轮后台任务完成通知之类）只是中间态，暂存不定局。
+    // 还欠一轮的用户消息 uuid（接力、插话、停放接管）：result 的 user_message_uuids 回执它、或 CLI 报它 started（已读进正在跑的一轮）就销掉。
+    // 名单非空时出的 result（CLI 先跑了一轮后台任务完成通知之类）只是中间态，暂存不定局。
     awaitingUser: new Set(),
     // 插话进来的消息 uuid（见 gen.steer）——command_lifecycle 帧据此转成前端的 steer_state。
     steerUuids: new Set(),
@@ -99,6 +99,7 @@ export function createRun(plan) {
     // CLI 报 started（已读进这一轮）后 read=true，从此不可撤回。跨会话 / PR 自动修复的插话不登记。
     steerItems: new Map(),
     interimResult: null,
+    interimStirred: false,   // 中间轮之后 CLI 有没有开轮（bg-hold.mjs 的中间轮兜底看它）
     runModel: undefined,   // 这个 CLI 进程眼下的模型（接力时用户换了模型 → setModel）
     runEffort: undefined,  // 这个 CLI 进程眼下的档位与 Ultracode（{ effort, ultra }；接力时换了 → applyFlagSettings）
     runPermMode: undefined,   // 这个 CLI 进程眼下的权限模式（init / status 帧实况、会话中切换）

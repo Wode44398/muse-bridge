@@ -187,7 +187,7 @@ export function settleSoftStop(run, msg) {
   const clean = { ...msg, is_error: false, api_error_status: null, result: msg.is_error ? '' : (msg.result || '') };
   const live = liveBgTasks(run);
   console.log(`[claude] interrupted reply settled (${msg.subtype}) — ${live.length} background task(s) still running`);
-  if (run.awaitingUser.size) { run.interimResult = clean; return true; }
+  if (run.awaitingUser.size) { run.interimResult = clean; run.interimStirred = false; return true; }
   if (live.length) {
     run.heldResult = clean;
     if (!run.holdStartedAt) run.holdStartedAt = Date.now();

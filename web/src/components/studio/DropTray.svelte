@@ -13,7 +13,7 @@
   let { page, model, html5 = null, onhtml5drop = null } = $props();
 
   // 指针拖拽此刻拎着的东西（只在拖拽中有意义；dragPayload 不是响应式的，靠 drag.on / overKey 触发重算）
-  const payload = $derived(dragShown() ? (drag.overKey, dragPayload()) : null);
+  const payload = $derived(dragShown() ? (drag.overKey, dragPayload()) : html5?.payload);
   const live = $derived(!!payload || !!html5);
   const LABEL_TEXT = { image: t('作为提示词'), video: t('作为提示词'), voice: t('朗读文本'), music: t('作为提示词') };
   const nameOf = (role) => (role === 'text' ? LABEL_TEXT[page] : roleName(role));

@@ -35,7 +35,7 @@ export const STRICT_ALLOW = Object.freeze({
   prefixes: Object.freeze(['mcp__sessions__', 'mcp__visualize__', 'mcp__project__']),
   shell: 'Bash',                         // 只放行只读的 git / gh 查询（runtime/readonly-shell.mjs）
   bridgeCall: 'mcp__bridge__call',       // bridge 操作：access 为 read 的，加上 bridgeOps 这几个写操作
-  bridgeOps: Object.freeze(['chat.send', 'chat.stop', 'collab.board_set']),
+  bridgeOps: Object.freeze(['chat.send', 'chat.stop', 'collab.board_set', 'collab.release_wait']),
   // 按入参里的 action 判的共享工具：只读的动作放，会操作 / 改东西的、认不出的拒。动作名照各工具的定义：
   // 浏览器 runtime/browser-actions.mjs 的 BROWSER_ACTIONS，终端 mcp/terminal-tools.mjs，工作区 mcp/workspace-tools.mjs
   byAction: Object.freeze({

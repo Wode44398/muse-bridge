@@ -5,6 +5,12 @@ export default {
   '思考中': 'Thinking…',
   '生成回复': 'Generating reply',
   // —— 行的第二行：本体已停、后台任务仍在运行 / 规划者等待回报 ——
+  '执行中': 'Running',
+  '进展': 'Progress',
+  '已回答，后台运行中': 'Replied · In background',
+  '后台长时间无进展': 'Background stalled',
+  '后台运行中 · 待回报 {n} 项': 'In background · {n} pending',
+  '后台停滞 · 待回报 {n} 项': 'Background stalled · {n} pending',
   '{n} 项后台任务': { one: '{n} background task', other: '{n} background tasks' },
   '等待 {n} 项回报': { one: 'Awaiting {n} report', other: 'Awaiting {n} reports' },
   // —— 行的标题：别家被转来的消息开的会话，标题取不到正文时的占位 ——

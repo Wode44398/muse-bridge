@@ -28,6 +28,21 @@ test('按键：回车发送 / 跑着回车插话 / Ctrl+回车稍后发送 / Shi
   assert.equal(keyAction({ key: 'Tab', shiftKey: false }, {}), null);
 });
 
+test('输入建议只接管空闲空草稿的 Tab 和 Esc，输入法、组合键和发送语义不变', () => {
+  const state = { suggestion: true };
+  const tab = { key: 'Tab' };
+  assert.equal(keyAction(tab, state), 'accept');
+  assert.equal(keyAction({ key: 'Escape' }, state), 'dismiss');
+  assert.equal(keyAction({ key: 'Enter' }, state), 'noop');
+  assert.equal(keyAction({ ...tab, shiftKey: true }, state), 'plan');
+  for (const extra of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(keyAction({ ...tab, ...extra }, state), null);
+  }
+  for (const extra of [{ draft: true }, { busy: true }, { suggestion: false }]) {
+    assert.equal(keyAction(tab, { ...state, ...extra }), null);
+  }
+});
+
 test('占位字', () => {
   assert.equal(placeholderKind({ home: true }), 'home');
   assert.equal(placeholderKind({ home: false }), 'thread');

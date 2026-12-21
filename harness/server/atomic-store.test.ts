@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { afterEach } from "node:test";
-import { listSessions, loadSession, saveSession, type PersistedSession } from "./store.ts";
+import { deleteSessionFile, listSessions, loadSession, saveSession, type PersistedSession } from "./store.ts";
 
 const roots: string[] = [];
 const BASE_SESSIONS_DIR = process.env.SESSIONS_DIR;
@@ -81,4 +81,15 @@ test("坏了又没有副本：只隔离，列表里每次都留一条「已损�
   }
   assert.equal(await loadSession(id), null);
   assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith(`${id}.json.corrupt-`)).length, 1);
+});
+
+test("快速删除仅移交用量与时间，不保留对话", async () => {
+  const dir = sessionsDir();
+  const item = rec("usage-test", "private");
+  item.usage = { a: { provider: "a", model: "m", task: "main", input: 4, output: 1, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+  await saveSession(item);
+  assert.equal(await deleteSessionFile(item.id), true);
+  assert.equal(await loadSession(item.id), null);
+  const data = JSON.parse(fs.readFileSync(path.join(dir, ".usage-pending", item.id + ".json"), "utf8"));
+  assert.deepEqual(data, { usage: item.usage, createdAt: item.createdAt, updatedAt: item.updatedAt });
 });

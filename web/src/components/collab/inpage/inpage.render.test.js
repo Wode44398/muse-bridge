@@ -14,7 +14,7 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { loadHub } from '../../../../scripts/collab-qa/harness.mjs';
 import { T0, KEY, sid, ref, group, overview, AGENTS, collabWs } from '../../../../scripts/collab-qa/make.mjs';
-import { pageScene, pageSceneVacant, pageSceneMany, pageScenePrefix, SPACE, GID, GOAL, PLANNER, memberSid, BRIEF, BACKGROUND, briefText, reportText } from '../../../../scripts/collab-qa/pages.mjs';
+import { pageScene, pageSceneBackground, pageSceneVacant, pageSceneMany, pageScenePrefix, SPACE, GID, GOAL, PLANNER, memberSid, BRIEF, BACKGROUND, briefText, reportText } from '../../../../scripts/collab-qa/pages.mjs';
 import { relayItems, outItem, sentItem, reportsForTurns } from '../../../lib/collab/relayCore.js';
 import { canOpenTarget, openTarget, isOpening } from './route.js';
 import { anchorBox, placePop } from './place.js';
@@ -227,15 +227,43 @@ test('侧栏的工作组块：头行是目标与分段环、右侧「已回报 /
   assert.match(html(SideGroups, { agent: 'claude', gids: [GID], dark: true, source: src }), /^<div class="sgs co-page [^"]*\bdark\b[^"]*"><div class="gb co-page [^"]*\bdark\b/);
 });
 
+test('四端侧栏与回报卡：执行、后台、停滞同组，折叠仍能看出停滞，阶段通知不标为完成', async (t) => {
+  const scene = pageSceneBackground();
+  const { P, src, h } = await boot(t, scene);
+  const side = (agent) => rowsOf(html(SideGroups, { agent, gids: [GID], source: src, onopen: () => {} }));
+  for (const { id } of AGENTS) {
+    const rows = side(id);
+    assert.deepEqual(rows.map(brief), [
+      ['claude:p1', 'bg', 'dense lead', '', '后台停滞 · 待回报 3 项', '0/3'],
+      ['codex:m1', 'run', 'dense', '执行中', 'node --test src/collab', '8 分钟'],
+      ['agy:m2', 'bg', 'dense', '', '已回答，后台运行中', '2 分钟'],
+      ['dimensio:m3', 'bg', 'dense', '', '后台长时间无进展', '6 分钟'],
+    ]);
+    for (const r of rows) assert.ok(r.label.includes(r.tag || r.obj));
+  }
+  P.toggleGroup(GID, true);
+  assert.deepEqual(side('claude').map((r) => r.obj), ['后台停滞 · 待回报 3 项']);
+  h.emit({ type: 'collab.runs', rev: 11, runs: scene.overview.runs.map((r) => ({ ...r, bgStalled: false })) });
+  await h.settle();
+  assert.deepEqual(side('claude').map((r) => r.obj), ['后台运行中 · 待回报 3 项']);
+  const msg = scene.feeds.claude.find((f) => f.k === 'relay').text;
+  const item = relayItems(msg, { host: 'claude' }).items[0];
+  const card = html(RelayCard, { agent: 'claude', sessionId: PLANNER, source: src, item });
+  assert.deepEqual([...card.matchAll(/data-st="(\w+)">([^<]*)</g)].map((m) => m.slice(1)),
+    [['background', '已回答，后台运行中'], ['stalled', '后台长时间无进展']]);
+  assert.match(card, />进展</);
+  assert.doesNotMatch(card, />已完成<|>已回报<|>回报</);
+});
+
 test('四个场景的块：运行中 / 全部回报 / 已读后不活动（收成头行，含本页当前会话时展开）', async (t) => {
   // 运行中
   let { P, src, h } = await boot(t, pageScene('run'));
   const own = () => {};
   assert.deepEqual(rowsOf(html(SideGroups, { agent: 'claude', gids: [GID], source: src, onopen: own })).map(brief), [
     ['claude:p1', 'bg', 'dense lead', '', '等待 3 项回报', '0/3'],
-    ['codex:m1', 'run', 'dense', '', 'node --test src/collab', '8 分钟'],
-    ['agy:m2', 'run', 'dense', '', '录屏 第 2 段', '8 分钟'],
-    ['dimensio:m3', 'run', 'dense', '', 'locales/en.json', '7 分钟'],
+    ['codex:m1', 'run', 'dense', '执行中', 'node --test src/collab', '8 分钟'],
+    ['agy:m2', 'run', 'dense', '执行中', '录屏 第 2 段', '8 分钟'],
+    ['dimensio:m3', 'run', 'dense', '执行中', 'locales/en.json', '7 分钟'],
   ]);
   // 全部回报、规划者的结果还没看：头行是「已完成」加结果，右侧仍是进度（页内不换成对勾）
   h.m.collabDebugApi().load(pageScene('done').overview);

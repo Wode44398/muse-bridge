@@ -71,7 +71,10 @@
   let showDetail = $state(false);
 
   // —— 回报 ——
-  const STATUS = { done: t('已完成'), failed: t('失败'), stopped: t('已停止') };
+  const STATUS = {
+    done: t('已完成'), failed: t('失败'), stopped: t('已停止'),
+    background: t('已回答，后台运行中'), stalled: t('后台长时间无进展'),
+  };
 
   // —— 正文的「展开」：收起状态下量出真的被截断了才给；内容或宽度变了再量 ——
   let more = $state({});     // 哪几段点开了（转来卡是 'in'，回报卡按第几条）
@@ -149,10 +152,11 @@
       </div>
     {:else}
       {#each item.notes as n, i (i)}
-        <div class="hd">
-          <span class="kd"><Glyph k="back" /><b>{t('回报')}</b></span>
+        {@const phase = n.status === 'background' || n.status === 'stalled'}
+        <div class="hd" class:phase>
+          <span class="kd"><Glyph k="back" /><b>{phase ? t('进展') : t('回报')}</b></span>
           {@render who(n, '')}
-          {#if n.status !== ''}<span class="st" data-st={n.status}>{STATUS[n.status] || STATUS.done}</span>{/if}
+          {#if Object.hasOwn(STATUS, n.status)}<span class="st" data-st={n.status}>{STATUS[n.status]}</span>{/if}
           {#if n.user}<span class="st">{t('用户发起')}</span>{/if}
           {#if n.open && canOpen(n)}<button type="button" class="lk" onclick={(e) => open(n, e.currentTarget)}>{t('打开')}</button>{/if}
         </div>
@@ -189,6 +193,11 @@
   .ti { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .st { flex: none; white-space: nowrap; }
   .st[data-st='failed'] { color: var(--c-err-ink); }
+  .st[data-st='stalled'] { color: var(--c-need-ink); }
+  /* 阶段状态比结局长，窄卡优先保留来源，状态与打开按钮可以换行。 */
+  .hd.phase { flex-wrap: wrap; row-gap: 2px; }
+  .phase .who { min-width: 80px; }
+  .phase .lk { margin-left: auto; }
   .lk, .tgl { flex: none; border: 0; padding: 3px 6px; margin: -3px -4px -3px 0; border-radius: 7px; background: none; color: var(--co-fg2, inherit); font: inherit; font-size: 12.5px;
               line-height: 18px; cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .tgl { display: inline-flex; align-items: center; gap: 2px; margin: 0 6px 0 -6px; color: var(--co-fg3, inherit); }

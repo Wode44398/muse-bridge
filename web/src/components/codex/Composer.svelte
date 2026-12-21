@@ -42,6 +42,8 @@
     newThread, forkThread, compactThread, errText, isAdmin, prewarm, openThread, refreshSessions,
   } from '../../lib/codex/store.svelte.js';
   import { codexApi } from '../../lib/codex/api.js';
+  import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
+  import { createPrediction } from '../../lib/codex/composer/prediction.svelte.js';
   import { cxPop, togglePop, openPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { anim, EASE, reduced, roll } from '../../lib/codex/motion.js';
   import { chipMarquee } from '../../lib/chipMarquee.js';
@@ -126,6 +128,25 @@
     codex.drawer = false;
     openThread(id);
     if (!codex.sessions.some((s) => s.id === id)) refreshSessions();
+  }
+
+  const latest = $derived(thread.turns.at(-1));
+  let composing = $state(false);
+  const prediction = createPrediction(() => {
+    if (!codexPrefs.promptSuggestions || !inThread || busy || !latest?.predictable || latest.status !== 'done' ||
+        thread.id !== codex.sessionId || thread.queue?.length || thread.ask || thread.error ||
+        codex.view !== 'threads' || ui.screen !== 'chatgpt' || ui.settingsOpen || codex.plan ||
+        text || composing || draft.atts.length || mode !== 'input' || stripOn || recOn || pendingSend || opLine) return null;
+    return { sessionId: thread.id, turnId: latest.id };
+  });
+  const suggestion = $derived(cxPop.id ? '' : prediction.text);
+  function dismissSuggestion() {
+    if (latest) latest.predictable = false;
+  }
+  function acceptSuggestion() {
+    if (!suggestion || input?.value || composing) return;
+    insertText(suggestion);
+    dismissSuggestion();
   }
 
   const placeholder = $derived.by(() => {
@@ -465,10 +486,12 @@
       }
       if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); runSlash(slashIdx); return; }
     }
-    const a = keyAction(e, { busy, draft: hasDraft, touch });
+    const a = keyAction(e, { busy, draft: hasDraft, touch, suggestion });
     if (!a) return;
     e.preventDefault();
     if (a === 'noop') return;
+    if (a === 'accept') { e.stopPropagation(); acceptSuggestion(); return; }
+    if (a === 'dismiss') { e.stopPropagation(); dismissSuggestion(); return; }
     if (a === 'plan') { togglePlan(); return; }
     // 键盘发的也按一下键：先收，再推出去
     sendKey ? sendKey.press(() => submit(a)) : submit(a);
@@ -707,14 +730,17 @@
           </div>
         {/if}
         <ComposerAtts onremove={focusInput} />
-        <div class="comp-field" class:vx={stripOn}>
+        <div class="comp-field" class:vx={stripOn} class:predicting={!!suggestion}>
           <textarea
             bind:this={input}
             bind:value={text}
             class="comp-input"
             data-sel-composer
             rows="1"
-            {placeholder}
+            placeholder={suggestion ? '' : placeholder}
+            oncompositionstart={() => { composing = true; }}
+            oncompositionend={() => { composing = false; }}
+            oninput={() => { if (latest?.predictable) dismissSuggestion(); }}
             aria-label={t('发送给 Codex 的消息')}
             enterkeyhint={touch ? 'enter' : 'send'}
             onkeydown={onKey}
@@ -722,6 +748,14 @@
             onfocus={prewarm}
             readonly={recOn}
           ></textarea>
+          {#if suggestion}
+            <span class="comp-input hint-copy" aria-hidden="true">{suggestion}</span>
+            <button class="hint-accept" type="button" tabindex="-1" title={t('填入建议（Tab）· 收起（Esc）')}
+              aria-label={t('填入建议：{text}', { text: suggestion })}
+              onmousedown={(e) => e.preventDefault()} onclick={acceptSuggestion}>
+              <span>{touch ? t('填入') : 'Tab'}</span>
+            </button>
+          {/if}
           {#if stripOn}
             <VoiceStrip bind:this={strip} {recorder} hint={recVia === 'touch' ? t('左滑取消') : recVia === 'key' ? t('Esc 取消') : t('左移取消')} armed={recArmed} pull={recPull} onlevel={(v) => sendKey?.level(v)} />
           {/if}
@@ -788,6 +822,25 @@
   .delivery button[aria-pressed="true"] { background: var(--elev); box-shadow: 0 1px 4px #0002; color: var(--fg); }
 
   .comp-field { position: relative; }
+  /* 让建议按输入框原有字号自然换行，点文字仍可直接编辑空白草稿。 */
+  .comp-field.predicting { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .predicting textarea { grid-area: 1 / 1 / 2 / 3; min-width: 0; }
+  .comp-field .hint-copy {
+    grid-area: 1 / 1; min-width: 0; padding-right: 0; pointer-events: none; user-select: none;
+    overflow-wrap: anywhere; color: var(--fg3);
+  }
+  .comp-field .hint-accept {
+    grid-area: 1 / 2; align-self: start; position: relative; padding: 13px 15px 5px 9px;
+    color: var(--fg2); font: 500 12px/20px var(--font);
+  }
+  .hint-accept span {
+    display: block; padding: 0 6px; border-radius: 6px; background: var(--fill1);
+    border: 1px solid var(--line3); box-shadow: 0 1px 0 var(--line2);
+  }
+  .hint-accept:is(:hover, :active) span { background: var(--fill3); color: var(--fg); }
+  @media (pointer: coarse) {
+    .comp-field .hint-accept { padding: 10px 12px 7px 9px; font-size: 13px; line-height: 26px; }
+  }
   /* 系统文件拖到输入栏上方：描边提亮一档（不加颜色） */
   .comp.drop { border-color: var(--fg3); }
   .st-line .tx { min-width: 0; overflow-wrap: anywhere; }

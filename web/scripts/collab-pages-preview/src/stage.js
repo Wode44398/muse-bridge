@@ -7,7 +7,7 @@ import { pagesDebugApi } from '../../../src/lib/collab/pages.svelte.js';
 import { pageSource } from '../../../src/components/collab/inpage/wiring.js';
 import { rebase } from '../../collab-qa/player.mjs';
 import { T0, KEY, collabWs } from '../../collab-qa/make.mjs';
-import { pageScene, pageSceneVacant, pageSceneMany, pageScenePrefix, memberSid, BRIEF } from '../../collab-qa/pages.mjs';
+import { pageScene, pageSceneBackground, pageSceneVacant, pageSceneMany, pageScenePrefix, memberSid, BRIEF } from '../../collab-qa/pages.mjs';
 import { SCENES as QA } from '../../collab-qa/fixtures.mjs';
 
 initCollab();
@@ -17,11 +17,11 @@ export const pdbg = pagesDebugApi();
 
 /** 场景：样稿的四个（运行中 / 待处理 / 全部回报 / 没有工作组），另加三个边角。 */
 export const SCENES = {
-  run: '运行中', need: '待处理', done: '全部回报', idle: '没有工作组',
+  run: '运行中', bg: '后台进展', need: '待处理', done: '全部回报', idle: '没有工作组',
   seen: '全部回报 · 已读', vacant: '规划者空缺', many: '成员多于 8 个', prefix: '成员标题同开头',
 };
 const MAKE = {
-  run: () => pageScene('run'), need: () => pageScene('need'), done: () => pageScene('done'), idle: () => pageScene('idle'),
+  run: () => pageScene('run'), bg: pageSceneBackground, need: () => pageScene('need'), done: () => pageScene('done'), idle: () => pageScene('idle'),
   seen: () => pageScene('seen'), vacant: pageSceneVacant, many: pageSceneMany, prefix: pageScenePrefix,
 };
 
@@ -51,7 +51,7 @@ export const act = {
     const groups = live.groups.map((g) => {
       const members = g.members.map((m) => (m.ref === key ? { ...m, live: 'idle', reported: true, call: { state: 'done', endedAt: Date.now(), result: BRIEF[agent].short } } : m));
       const direct = members.filter((m) => m.depth === 2);
-      return { ...g, members, counts: { ...g.counts, reported: direct.filter((m) => m.reported).length, working: members.filter((m) => m.live === 'working').length } };
+      return { ...g, members, counts: { ...g.counts, reported: direct.filter((m) => m.reported).length, working: members.filter((m) => m.live === 'working' || m.live === 'background').length } };
     });
     live = { ...live, runs: live.runs.filter((r) => r.ref !== key), groups };
     dbg.feed({ type: 'collab.runs', rev: ++rev, runs: live.runs, recent: live.recent, groups: live.groups, groupsRev: rev, wsInfo: [] });

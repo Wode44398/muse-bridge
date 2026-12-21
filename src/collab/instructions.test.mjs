@@ -69,7 +69,8 @@ test('空间内：说明用这一家自己的工具名，列出能派给的几�
   assert.match(c, /driver="user"/);
   assert.match(c, /call_…/);
   assert.match(c, /agent:id/);
-  assert.equal(c.split('\n').length, 13, '一段标题 + 八条 + 工作组四条');
+  assert.equal(c.split('\n').length, 14, '一段标题 + 八条 + 工作组五条');
+  assert.match(c, /collab\.release_wait/);
   assert.ok(c.includes(TOOLS.claude.configure) && c.includes(TOOLS.claude.manage), '管会话的工具也说到');
   // 工作组段（第 4 期 4.4）：规划者 / 组员 / 跨组，bridge 操作经这一家自己的「调 bridge 操作」工具
   assert.match(c, /- 工作组：这个文件夹里按目标分组。你在这里第一次派活/);

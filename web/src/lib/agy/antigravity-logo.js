@@ -1,14 +1,17 @@
 /*!
- * 源设计稿位于 bridge build/bridge前端设计/antigravity-logo-studio/antigravity-logo.js，改动先改设计稿再同步。
+ * 源设计稿位于 bridge build/bridge前端设计/已实装/antigravity-logo-studio/antigravity-logo.js，改动先改设计稿再同步。
  * AgyWorkingMark 以副作用 import 后调用 globalThis.AntigravityLogo.mount()。
  * i18n-ignore-file（引擎里的中文只是各状态的设计说明元数据，界面不显示）
  *
- * antigravity-logo.js — Google Antigravity 反重力极光动效引擎（Zero-G Continuum）
+ * antigravity-logo.js — Google Antigravity 反重力极光动效引擎（Zero-G Continuum V6）
  * --------------------------------------------------------------------------
- * 设计语言：Antigravity Zero-G Continuum（反重力连续体）
- *   - 锚定官方抛物线拱与 1:1 拟合官方 Z-order 的 7 层四色极光云，单一 SVG <mask> 隔离抗锯齿零黑边
- *   - 零四芒星、零表面白色扫光；本体零滤镜，可选 glow: 'hero' | 'subtle' 挂载同源哑光桌面漫反射
- *   - 连续体转场：跨状态直融不绕回 A 拱、极光云带流体惯性追随零跳色、支持 then 无缝接力与悬停/按压分离交互
+ * 设计语言：Antigravity Zero-G Continuum V6（OKLCH 恒高彩标量流场 + 官方 9 层 A 拱分布）
+ *   - 色彩正源：Google 官方标准四色（#4285F4 蓝 / #EA4335 红 / #FBBC04 黄 / #34A853 绿），零偏色、零灰泥
+ *   - 工作态：先对无奇点二维液态卷曲标量势场做大半径高斯扩散，再沿 OKLCH 恒高彩纯四色双向色带取色
+ *     （蓝↔青↔绿↔柠↔黄↔橘↔红，不跨灰泥原点也不经灰紫），亮色白底与暗色黑底均保持 0% 偏灰像素、零锥心、零条纹
+ *   - 欢迎页 / 静止 A 拱：按官方 antigravity.svg 9 层椭圆拓扑与 Z-order 逆映射，精确还原蓝穹顶与外缘三色分布
+ *   - 零四芒星、零表面白色扫光；浏览器端走定尺寸双 Canvas（ag-glow-cv + ag-body-cv）免重建零闪烁，无 Canvas / SSR 回落单一 SVG <mask>
+ *   - 连续体转场：跨状态直融不绕回 A 拱、内部流彩连续积分零跳色、支持 then 无缝接力与悬停/按压分离交互
  *
  * 用法：
  *   <antigravity-logo state="ambient" size="52" glow="hero" interactive></antigravity-logo>
@@ -1461,14 +1464,14 @@
       return 'currentColor';
     }
     switch (token) {
-      case 'gold':     return '#FFE432';
+      case 'gold':     return '#FBBC04';
       case 'warn':     return '#FBBC04';
-      case 'ok':       return '#00C462';
-      case 'err':      return '#FC413D';
-      case 'accent':   return '#6EA8FF';
+      case 'ok':       return '#34A853';
+      case 'err':      return '#EA4335';
+      case 'accent':   return '#4285F4';
       case 'hole':     return 'var(--ag-hole, #131313)';
       case 'spectral': return 'url(#' + uid + '-aur)';
-      default:         return '#3186FF';
+      default:         return '#4285F4';
     }
   }
 
@@ -1539,20 +1542,20 @@
     }
     var glowFilter = buildGlowFilterMarkup(uid, glowMode);
     return (
-      gaussGrad('g-redb', '#FC413D', 0.94, '#F44336') +
-      gaussGrad('g-em',   '#00B95C', 0.98, '#00B258') +
-      gaussGrad('g-gold', '#FBBC04', 0.96, '#FCC91B') +
-      gaussGrad('g-blue', '#3186FF', 1.00, '#3186FF') +
-      gaussGrad('g-ice',  '#749BFF', 0.86, '#5E91FF') +
-      gaussGrad('g-redt', '#FC413D', 0.96, '#FA463E') +
-      gaussGrad('g-lem',  '#FFEE48', 0.92, '#FFE432') +
-      gaussGrad('g-err',  '#FC413D', 0.96, '#D93025') +
-      gaussGrad('g-ok',   '#00C866', 0.88, '#34D399') +
+      gaussGrad('g-redb', '#EA4335', 0.95, '#E53935') +
+      gaussGrad('g-em',   '#34A853', 0.98, '#2E9D4C') +
+      gaussGrad('g-gold', '#FBBC04', 0.98, '#F9B404') +
+      gaussGrad('g-blue', '#4285F4', 1.00, '#4285F4') +
+      gaussGrad('g-ice',  '#7AAAF8', 0.82, '#649CF6') +
+      gaussGrad('g-redt', '#EA4335', 0.98, '#EA4335') +
+      gaussGrad('g-lem',  '#FBBC04', 0.90, '#FCC934') +
+      gaussGrad('g-err',  '#EA4335', 0.96, '#D93025') +
+      gaussGrad('g-ok',   '#34A853', 0.88, '#34A853') +
       '<linearGradient id="' + uid + '-aur" x1="15" y1="15" x2="85" y2="85" gradientUnits="userSpaceOnUse">' +
-        '<stop offset="0%" stop-color="#FFE432"/>' +
-        '<stop offset="32%" stop-color="#FC413D"/>' +
-        '<stop offset="68%" stop-color="#00B95C"/>' +
-        '<stop offset="100%" stop-color="#3186FF"/>' +
+        '<stop offset="0%" stop-color="#FBBC04"/>' +
+        '<stop offset="32%" stop-color="#EA4335"/>' +
+        '<stop offset="68%" stop-color="#34A853"/>' +
+        '<stop offset="100%" stop-color="#4285F4"/>' +
       '</linearGradient>' +
       glowFilter +
       // 单一 SVG <mask> 隔离抗锯齿：内部 7 层合成完毕后仅做一次抗锯齿裁切，根除多层 clipPath 黑边锯齿
@@ -1610,7 +1613,7 @@
         }
         bodySvg =
           '<g id="' + uid + '-spectral" mask="url(#' + uid + '-mask)"' + opStr + '>' +
-            '<rect x="-12" y="-12" width="124" height="124" fill="#3186FF"/>' +
+            '<rect x="-12" y="-12" width="124" height="124" fill="#4285F4"/>' +
             cloudsSvg +
             (sc.errWash > 0.01 ? '<rect x="-12" y="-12" width="124" height="124" fill="url(#' + uid + '-g-err)" opacity="' + fmt(sc.errWash) + '"/>' : '') +
             (sc.okWash  > 0.01 ? '<rect x="-12" y="-12" width="124" height="124" fill="url(#' + uid + '-g-ok)"  opacity="' + fmt(sc.okWash)  + '"/>' : '') +
@@ -1635,7 +1638,444 @@
   }
 
   // =========================================================================
-  // 持久化 SVG DOM 节点池 + 连续流体实时控制器
+  // V6 · OKLCH 恒高彩标量流场（亮暗双清透零灰泥）+ 官方 9 层 A 拱分布 + 双层定尺寸 Canvas2D
+  // =========================================================================
+  var FIELD_N = 48;
+  var ARCH_INV_SCALE = 50 / ARCH_SCALE;
+  var GOOGLE_PALETTE = {
+    blue:   '#4285F4',
+    red:    '#EA4335',
+    yellow: '#FBBC04',
+    green:  '#34A853'
+  };
+
+  function srgbToLinear(c8) {
+    var c = c8 / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function hexToOKLab(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = srgbToLinear((n >> 16) & 255);
+    var g = srgbToLinear((n >> 8) & 255);
+    var b = srgbToLinear(n & 255);
+    var l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    var m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    var s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    var L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    var a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    var B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    var C = Math.hypot(a, B);
+    var h = Math.atan2(B, a) * 180 / Math.PI;
+    if (h < 0) h += 360;
+    return { L: L, a: a, b: B, C: C, h: h };
+  }
+
+  var GOOGLE_LAB = (function () {
+    var cBlue = hexToOKLab(GOOGLE_PALETTE.blue);
+    var cRed = hexToOKLab(GOOGLE_PALETTE.red);
+    var cYellow = hexToOKLab(GOOGLE_PALETTE.yellow);
+    var cGreen = hexToOKLab(GOOGLE_PALETTE.green);
+    var cSky = {
+      L: clamp(cBlue.L + 0.082, 0.54, 0.86),
+      a: cBlue.a * 0.60 + 0.014,
+      b: cBlue.b * 0.72,
+      C: 0,
+      h: 0
+    };
+    cSky.C = Math.hypot(cSky.a, cSky.b);
+    cSky.h = (Math.atan2(cSky.b, cSky.a) * 180 / Math.PI + 360) % 360;
+    return { blue: cBlue, red: cRed, yellow: cYellow, green: cGreen, sky: cSky };
+  })();
+
+  // 256 阶 OKLCH 恒高彩纯 Google 四色开放色带（0=纯 Google 蓝 → 透青 → 纯 Google 绿 → 鲜柠 → 纯 Google 黄 → 暖橘 → 1=纯 Google 红）
+  // 沿 OKLCH 极坐标高彩外包络单调展开（C >= 0.148），永不穿过 (a=0, b=0) 灰泥原点、永无红蓝灰紫与折返条纹，
+  // 从而在亮色白底（#f8f9fa）与暗色黑底（#131314）上均保持 0% 偏灰脏像素。
+  var GOOGLE_OKLCH_RAMP = (function () {
+    var b = GOOGLE_LAB.blue, g = GOOGLE_LAB.green, y = GOOGLE_LAB.yellow, r = GOOGLE_LAB.red;
+    var stops = [
+      [0.00, b.L,   b.C,   b.h],
+      [0.14, 0.660, 0.174, 232],
+      [0.26, 0.700, 0.152, 198],
+      [0.39, g.L,   g.C,   g.h],
+      [0.54, 0.775, 0.172, 115],
+      [0.69, y.L,   y.C,   y.h],
+      [0.84, 0.725, 0.188,  56],
+      [1.00, r.L,   r.C,   r.h]
+    ];
+    var N = 256;
+    var L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N);
+    for (var i = 0; i < N; i++) {
+      var u = i / (N - 1);
+      var k = 0;
+      while (k < stops.length - 2 && u > stops[k + 1][0]) k++;
+      var s0 = stops[k], s1 = stops[k + 1];
+      var f = smoothstep(0, 1, (u - s0[0]) / (s1[0] - s0[0] || 1e-6));
+      var lVal = lerp(s0[1], s1[1], f);
+      var cVal = lerp(s0[2], s1[2], f);
+      var dh = s1[3] - s0[3];
+      if (dh > 180) dh -= 360;
+      if (dh < -180) dh += 360;
+      var hRad = ((s0[3] + dh * f) * Math.PI) / 180;
+      L[i] = lVal;
+      A[i] = Math.cos(hRad) * cVal;
+      B[i] = Math.sin(hRad) * cVal;
+    }
+    return { L: L, A: A, B: B, N: N };
+  })();
+
+  var LINEAR_TO_SRGB_LUT = (function () {
+    var lut = new Uint8ClampedArray(4097);
+    for (var i = 0; i <= 4096; i++) {
+      var x = i / 4096;
+      var s = x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+      lut[i] = clamp(Math.round(s * 255), 0, 255);
+    }
+    return lut;
+  })();
+
+  var DITHER_TBL = (function () {
+    var tbl = new Float32Array(FIELD_N * FIELD_N);
+    for (var y = 0; y < FIELD_N; y++) {
+      for (var x = 0; x < FIELD_N; x++) {
+        var n1 = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+        var n2 = Math.sin(x * 39.346 + y * 11.135) * 24634.6345;
+        tbl[y * FIELD_N + x] = ((n1 - Math.floor(n1)) + (n2 - Math.floor(n2)) - 1.0) * 0.6;
+      }
+    }
+    return tbl;
+  })();
+
+  // 官方 antigravity.svg (viewBox 0..24) 9 层空间分布映射，全部替换纯正 Google 官方四色
+  var OFFICIAL_ARCH_LAYERS = [
+    { key: 'red',    cx: 23.70, cy:  5.79, rx:  8.66, ry:  8.47, ang: -0.229, sd: 5.40, op: 0.96 },
+    { key: 'green',  cx: -1.15, cy:  7.85, rx: 12.10, ry:  9.10, ang: -0.277, sd: 4.59, op: 1.00 },
+    { key: 'green',  cx: -0.55, cy:  8.35, rx:  9.90, ry:  8.85, ang: -0.775, sd: 4.59, op: 0.96 },
+    { key: 'blue',   cx: 17.75, cy: 25.80, rx:  8.33, ry:  8.02, ang:  1.342, sd: 4.36, op: 0.96 },
+    { key: 'yellow', cx: 11.85, cy: -4.02, rx: 10.17, ry:  9.64, ang:  0.421, sd: 3.95, op: 0.98 },
+    { key: 'blue',   cx: 13.45, cy: 20.65, rx: 12.15, ry: 13.95, ang:  0.000, sd: 3.53, op: 1.00 },
+    { key: 'sky',    cx: 23.03, cy: 12.61, rx:  7.48, ry:  3.93, ang:  0.708, sd: 3.16, op: 0.78 },
+    { key: 'red',    cx: 22.59, cy:  2.54, rx: 12.70, ry:  7.90, ang:  0.595, sd: 2.67, op: 0.98 },
+    { key: 'yellow', cx:  2.74, cy:  4.20, rx:  6.81, ry:  3.96, ang: -1.178, sd: 3.30, op: 0.76 }
+  ].map(function (l) {
+    return {
+      key: l.key, cx: l.cx, cy: l.cy, sd: l.sd, op: l.op,
+      ca: Math.cos(l.ang), sa: Math.sin(l.ang),
+      invRx: 1 / l.rx, invRy: 1 / l.ry, avgR: Math.sqrt(l.rx * l.ry)
+    };
+  });
+
+  function harmonic3(sec, f1, p1, p2, p3) {
+    var w = sec * f1;
+    return 0.56 * Math.sin(w + p1) + 0.28 * Math.sin(w * 1.93 + p2) + 0.16 * Math.cos(w * 2.87 + p3);
+  }
+
+  function boxBlur1D(src, dst, w, h, radius, horizontal) {
+    if (radius <= 0) { dst.set(src); return; }
+    var inv = 1 / (radius * 2 + 1);
+    var x, y, i, row, sum;
+    if (horizontal) {
+      for (y = 0; y < h; y++) {
+        row = y * w;
+        sum = src[row] * (radius + 1);
+        for (i = 1; i <= radius; i++) sum += src[row + Math.min(w - 1, i)];
+        for (x = 0; x < w; x++) {
+          dst[row + x] = sum * inv;
+          sum += src[row + Math.min(w - 1, x + radius + 1)] - src[row + Math.max(0, x - radius)];
+        }
+      }
+    } else {
+      for (x = 0; x < w; x++) {
+        sum = src[x] * (radius + 1);
+        for (i = 1; i <= radius; i++) sum += src[Math.min(h - 1, i) * w + x];
+        for (y = 0; y < h; y++) {
+          dst[y * w + x] = sum * inv;
+          sum += src[Math.min(h - 1, y + radius + 1) * w + x] - src[Math.max(0, y - radius) * w + x];
+        }
+      }
+    }
+  }
+
+  function gaussianBlurOKLab(buf, tmp, w, h, radiusFloat) {
+    var r = clamp(radiusFloat, 0, 14);
+    if (r < 0.25) return;
+    var r1 = Math.max(1, Math.floor(r));
+    var r2 = Math.max(1, Math.round(r * 0.78));
+    boxBlur1D(buf, tmp, w, h, r1, true);
+    boxBlur1D(tmp, buf, w, h, r1, false);
+    if (r >= 1.6) {
+      boxBlur1D(buf, tmp, w, h, r2, true);
+      boxBlur1D(tmp, buf, w, h, r2, false);
+    }
+  }
+
+  function createFieldWork() {
+    var n = FIELD_N * FIELD_N;
+    return {
+      Pbuf: new Float32Array(n),
+      Lbuf: new Float32Array(n),
+      Abuf: new Float32Array(n),
+      Bbuf: new Float32Array(n),
+      Cref: new Float32Array(n),
+      tmp:  new Float32Array(n)
+    };
+  }
+
+  function renderSpectralField(work, rgba, st) {
+    var Pbuf = work.Pbuf, Lbuf = work.Lbuf, Abuf = work.Abuf, Bbuf = work.Bbuf, Cref = work.Cref, tmp = work.tmp;
+    var flowSec = st.flowSec || 0;
+    var archBlend = clamp(st.archBlend || 0, 0, 1);
+    var flowX = clamp(st.flowX || 0, -0.5, 0.5);
+    var pulse = st.pulse || 1;
+    var errWash = st.errWash || 0;
+    var okWash = st.okWash || 0;
+    var isStatic = !!st.isStatic;
+
+    var cBlue = GOOGLE_LAB.blue;
+    var cGreen = GOOGLE_LAB.green;
+    var cRed = GOOGLE_LAB.red;
+
+    // 工作态：三极宽扩散液态标量池（蓝池 + 绿黄侧翼云 + 红池沿液滴外环异步巡游，零奇点、零折返条纹、全帧四色常驻）
+    var a0 = flowSec * 0.48 + 0.35 + flowX * 0.65;
+    var cR = Math.cos(a0);
+    var sR = Math.sin(a0);
+    var aB = a0 + 0.28 * Math.sin(flowSec * 0.41);
+    var aR = a0 + Math.PI + 0.30 * Math.sin(flowSec * 0.57 + 1.2);
+    var aM = (aB + aR) * 0.5 - 0.18 + 0.38 * Math.cos(flowSec * 0.49);
+    var radB = 0.65 + 0.09 * Math.sin(flowSec * 0.63);
+    var radR = 0.65 + 0.09 * Math.cos(flowSec * 0.53 + 0.9);
+    var radM = 0.54 + 0.12 * Math.sin(flowSec * 0.47 + 2.1);
+    var bx = Math.cos(aB) * radB, by = Math.sin(aB) * radB;
+    var rx = Math.cos(aR) * radR, ry = Math.sin(aR) * radR;
+    var mx = Math.cos(aM) * radM, my = Math.sin(aM) * radM;
+    var tideB = 1.06 + 0.22 * Math.sin(flowSec * 0.68);
+    var tideR = 1.04 + 0.22 * Math.sin(flowSec * 0.61 + 2.2);
+    var tideM = 0.66 * (1.0 + 0.22 * Math.cos(flowSec * 0.55 + 1.1));
+    var inv2sB = 1 / (2 * 0.72 * 0.72);
+    var inv2sR = 1 / (2 * 0.72 * 0.72);
+    var inv2sM = 1 / (2 * 0.80 * 0.80);
+    var wt1 = flowSec * 0.82;
+    var wt2 = flowSec * 0.71;
+    var gain = 1.46 * (1 - (pulse - 1) * 0.08);
+
+    // A 拱态：static 零漂移 1:1 锁定官方分布；ambient 微幅有机呼吸
+    var ak = isStatic ? 0 : 1;
+    var aDriftX24 = harmonic3(flowSec, 0.46, 0.4, 1.7, 2.8) * 1.15 * ak;
+    var aDriftY24 = harmonic3(flowSec, 0.40, 1.6, 0.8, 2.1) * 0.95 * ak;
+
+    var step = 2.5 / (FIELD_N - 1);
+    var needArch = archBlend > 0.002;
+    var needWork = archBlend < 0.998;
+    var iy, ix, ny, nx, row, idx;
+
+    // 1. 若需要工作态，先构建 48×48 三极有机标量势场并做 3.0px 标量高斯扩散（只柔化曲弧、绝不跨互补色混灰）
+    if (needWork) {
+      for (iy = 0; iy < FIELD_N; iy++) {
+        ny = -1.25 + iy * step;
+        row = iy * FIELD_N;
+        for (ix = 0; ix < FIELD_N; ix++) {
+          nx = -1.25 + ix * step;
+          var wx = nx + 0.20 * Math.sin(ny * 2.1 + wt1);
+          var wy = ny + 0.20 * Math.cos(nx * 2.1 - wt2);
+          var dB2 = (wx - bx) * (wx - bx) + (wy - by) * (wy - by);
+          var dR2 = (wx - rx) * (wx - rx) + (wy - ry) * (wy - ry);
+          var dM2 = (wx - mx) * (wx - mx) + (wy - my) * (wy - my);
+          var wB = tideB * Math.exp(-dB2 * inv2sB);
+          var wR = tideR * Math.exp(-dR2 * inv2sR);
+          var wM = tideM * Math.exp(-dM2 * inv2sM);
+          var uRaw = (0.51 * wM + wR) / (wB + wM + wR + 1e-4);
+          Pbuf[row + ix] = clamp((uRaw - 0.5) * gain + 0.5, 0, 1);
+        }
+      }
+      gaussianBlurOKLab(Pbuf, tmp, FIELD_N, FIELD_N, 3.0);
+    }
+
+    var rL = GOOGLE_OKLCH_RAMP.L, rA = GOOGLE_OKLCH_RAMP.A, rB = GOOGLE_OKLCH_RAMP.B, rLast = GOOGLE_OKLCH_RAMP.N - 1;
+
+    for (iy = 0; iy < FIELD_N; iy++) {
+      ny = -1.25 + iy * step;
+      row = iy * FIELD_N;
+      for (ix = 0; ix < FIELD_N; ix++) {
+        nx = -1.25 + ix * step;
+        idx = row + ix;
+
+        var wL = 0, wA = 0, wB = 0, wC = 0;
+        if (needWork) {
+          var u = clamp(Pbuf[idx], 0, 1);
+          var tf = u * rLast;
+          var i0 = tf | 0;
+          var i1 = i0 < rLast ? i0 + 1 : rLast;
+          var fr = tf - i0;
+          wL = lerp(rL[i0], rL[i1], fr);
+          wA = lerp(rA[i0], rA[i1], fr);
+          wB = lerp(rB[i0], rB[i1], fr);
+          wC = Math.hypot(wA, wB);
+        }
+
+        var aL = 0, aA = 0, aB = 0, aC = 0;
+        if (needArch) {
+          var x24 = 12.037 + nx * ARCH_INV_SCALE + aDriftX24;
+          var y24 = 12.0 + ny * ARCH_INV_SCALE + aDriftY24;
+          aL = cBlue.L; aA = cBlue.a; aB = cBlue.b; aC = cBlue.C;
+          for (var li = 0; li < OFFICIAL_ARCH_LAYERS.length; li++) {
+            var ly = OFFICIAL_ARCH_LAYERS[li];
+            var dx = x24 - ly.cx, dy = y24 - ly.cy;
+            var lx = (dx * ly.ca + dy * ly.sa) * ly.invRx;
+            var lyc = (-dx * ly.sa + dy * ly.ca) * ly.invRy;
+            var sd = (Math.sqrt(lx * lx + lyc * lyc) - 1.0) * ly.avgR;
+            var z = (1.702 * sd) / ly.sd;
+            if (z > 6.5) continue;
+            var alpha = (z < -6.5 ? 1.0 : 1.0 / (1.0 + Math.exp(z))) * ly.op;
+            if (alpha <= 0.002) continue;
+            var col = GOOGLE_LAB[ly.key];
+            aL = lerp(aL, col.L, alpha); aA = lerp(aA, col.a, alpha);
+            aB = lerp(aB, col.b, alpha); aC = lerp(aC, col.C, alpha);
+          }
+        }
+
+        Lbuf[idx] = needArch && needWork ? lerp(wL, aL, archBlend) : (needArch ? aL : wL);
+        Abuf[idx] = needArch && needWork ? lerp(wA, aA, archBlend) : (needArch ? aA : wA);
+        Bbuf[idx] = needArch && needWork ? lerp(wB, aB, archBlend) : (needArch ? aB : wB);
+        Cref[idx] = needArch && needWork ? lerp(wC, aC, archBlend) : (needArch ? aC : wC);
+      }
+    }
+
+    // 轻量 1.75px 两趟 OKLab 柔化收口（半径仅 ±2px 绝不跨互补色混出灰泥，同时令 48×48 网格丝滑零阶跃）
+    var polishR = 1.75;
+    gaussianBlurOKLab(Lbuf, tmp, FIELD_N, FIELD_N, polishR);
+    gaussianBlurOKLab(Abuf, tmp, FIELD_N, FIELD_N, polishR);
+    gaussianBlurOKLab(Bbuf, tmp, FIELD_N, FIELD_N, polishR);
+    if (needArch) gaussianBlurOKLab(Cref, tmp, FIELD_N, FIELD_N, polishR);
+
+    var lut = LINEAR_TO_SRGB_LUT;
+    var gx = -0.14 * cR;
+    var gy = -0.20 - 0.10 * sR;
+    var glowStrength = lerp(0.018, 0.006, archBlend);
+    var ptr = 0;
+
+    for (iy = 0; iy < FIELD_N; iy++) {
+      ny = -1.25 + iy * step;
+      row = iy * FIELD_N;
+      for (ix = 0; ix < FIELD_N; ix++) {
+        nx = -1.25 + ix * step;
+        idx = row + ix;
+        var L = Lbuf[idx], a = Abuf[idx], b = Bbuf[idx];
+
+        // 仅在 A 拱态（或转场期）保留轻度彩度守恒；工作态已天然位于 OKLCH 高彩外包络，无需放大
+        if (needArch) {
+          var cTarget = Cref[idx];
+          var cCur = Math.sqrt(a * a + b * b);
+          if (cCur > 1e-4 && cCur < cTarget) {
+            var rbMask = smoothstep(-0.01, 0.045, a) * smoothstep(0.01, -0.045, b);
+            var keep = lerp(0.34, 0.16, rbMask) * archBlend * smoothstep(0.008, 0.040, cCur);
+            var mul = Math.min(1.85, (cCur + (cTarget - cCur) * keep) / cCur);
+            a *= mul; b *= mul;
+          }
+        }
+
+        if (glowStrength > 0.001) {
+          var dg = (nx - gx) * (nx - gx) + (ny - gy) * (ny - gy);
+          L = clamp(L + Math.exp(-dg * 1.55) * glowStrength, 0.34, 0.94);
+        }
+
+        if (errWash > 0.01) {
+          L = lerp(L, cRed.L, errWash * 0.85);
+          a = lerp(a, cRed.a, errWash * 0.88);
+          b = lerp(b, cRed.b, errWash * 0.88);
+        }
+        if (okWash > 0.01) {
+          L = lerp(L, cGreen.L, okWash * 0.65);
+          a = lerp(a, cGreen.a, okWash * 0.72);
+          b = lerp(b, cGreen.b, okWash * 0.72);
+        }
+
+        var l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+        var m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+        var s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+        var l3 = l_ * l_ * l_, m3 = m_ * m_ * m_, s3 = s_ * s_ * s_;
+
+        var lr = clamp(+4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3, 0, 1);
+        var lg = clamp(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3, 0, 1);
+        var lb = clamp(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3, 0, 1);
+
+        var d = DITHER_TBL[idx];
+        rgba[ptr++] = clamp(lut[(lr * 4096 + 0.5) | 0] + d, 0, 255);
+        rgba[ptr++] = clamp(lut[(lg * 4096 + 0.5) | 0] + d, 0, 255);
+        rgba[ptr++] = clamp(lut[(lb * 4096 + 0.5) | 0] + d, 0, 255);
+        rgba[ptr++] = 255;
+      }
+    }
+  }
+
+  function resolveCanvasColor(token, isSpectral, monoColor, ctx, ga) {
+    if (!isSpectral) return monoColor || '#ffffff';
+    switch (token) {
+      case 'gold':
+      case 'warn': return GOOGLE_PALETTE.yellow;
+      case 'ok':   return GOOGLE_PALETTE.green;
+      case 'err':  return GOOGLE_PALETTE.red;
+      case 'accent': return GOOGLE_PALETTE.blue;
+      case 'spectral': {
+        var grad = ctx.createLinearGradient(
+          50 + Math.cos(ga) * 38, 20 + Math.sin(ga) * 22,
+          50 - Math.cos(ga) * 38, 80 - Math.sin(ga) * 22
+        );
+        grad.addColorStop(0.00, GOOGLE_PALETTE.yellow);
+        grad.addColorStop(0.32, GOOGLE_PALETTE.red);
+        grad.addColorStop(0.68, GOOGLE_PALETTE.green);
+        grad.addColorStop(1.00, GOOGLE_PALETTE.blue);
+        return grad;
+      }
+      default: return GOOGLE_PALETTE.blue;
+    }
+  }
+
+  function drawCanvasPrims(ctx, list, isSpectral, monoColor, ga) {
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var op = it.opacity !== undefined ? clamp(it.opacity, 0, 1) : 1;
+      if (op <= 0.003) continue;
+      ctx.save();
+      ctx.globalAlpha *= op;
+      if (it.kind === 'circle') {
+        ctx.beginPath();
+        ctx.arc(it.cx, it.cy, Math.max(0.1, it.r), 0, TAU);
+        if (it.fill && it.fill !== 'none') {
+          ctx.fillStyle = resolveCanvasColor(it.fill, isSpectral, monoColor, ctx, ga);
+          ctx.fill();
+        }
+        if (it.stroke && it.stroke !== 'none') {
+          ctx.strokeStyle = resolveCanvasColor(it.stroke, isSpectral, monoColor, ctx, ga);
+          ctx.lineWidth = it.strokeWidth || 1.8;
+          ctx.stroke();
+        }
+      } else if (it.kind === 'fill') {
+        ctx.fillStyle = resolveCanvasColor(it.fill, isSpectral, monoColor, ctx, ga);
+        ctx.fill(new Path2D(it.d), 'nonzero');
+      } else if (it.kind === 'arc') {
+        ctx.strokeStyle = resolveCanvasColor(it.stroke, isSpectral, monoColor, ctx, ga);
+        ctx.lineWidth = it.strokeWidth || 1.8;
+        ctx.lineCap = 'round';
+        ctx.stroke(new Path2D(it.d));
+      }
+      ctx.restore();
+    }
+  }
+
+  function supportsCanvas2D() {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function' || typeof Path2D !== 'function') return false;
+    try {
+      var c = document.createElement('canvas');
+      if (!c || typeof c.getContext !== 'function') return false;
+      var ctx = c.getContext('2d');
+      return !!(ctx && typeof ctx.createImageData === 'function');
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // 持久化 DOM 节点池（Canvas2D V5 主管线 + SVG <mask> 回落）与连续流体控制器
   // =========================================================================
   function setAttr(el, k, v) { if (el.getAttribute(k) !== v) el.setAttribute(k, v); }
   function createEl(tag) { return document.createElementNS(SVG_NS, tag); }
@@ -1731,9 +2171,12 @@
     this._hoverTarget = 0;
     this._hoverAmt = 0;
     this._ambPhaseSec = 0;
+    this._flowSec = 0.55;
+    this._archBlend = ARCH_REST_STATES[opts.state || 'static'] ? 1 : 0;
     this._hoverFlowBonus = 0;
     this._frozenT = null;
     this.onStateChange = opts.onStateChange || null;
+    this._useCanvas = this.palette === 'spectral' && supportsCanvas2D();
 
     box.classList.add('ag-logo');
     if (opts.size) {
@@ -1741,11 +2184,85 @@
     }
     if (this.palette !== 'spectral') box.style.color = this.palette;
 
-    this._buildDOM();
+    if (this._useCanvas) this._buildCanvasDOM();
+    else this._buildDOM();
     this._bindVisibility();
     if (this.interactive) this.setInteractive(true);
     this.setState(opts.state || 'static', { skipEnter: !!opts.skipEnter, immediate: true, then: opts.then });
   }
+
+  Controller.prototype._syncCanvasGlowStyle = function () {
+    if (!this._glowCv) return;
+    if (this.glow && this.palette === 'spectral') {
+      this._glowCv.style.display = 'block';
+      this._glowCv.style.opacity = this.glow === 'subtle'
+        ? 'var(--ag-glow-subtle-opacity, 0.66)'
+        : 'var(--ag-glow-opacity, 0.90)';
+    } else {
+      this._glowCv.style.display = 'none';
+    }
+  };
+
+  Controller.prototype._buildCanvasDOM = function () {
+    // 保留外部 .at-box 的 position: absolute；仅当 box 仍是 static 时补 position: relative
+    var pos = '';
+    try {
+      pos = (typeof getComputedStyle === 'function') ? getComputedStyle(this.box).position : this.box.style.position;
+    } catch (_e) {}
+    if (!pos || pos === 'static') this.box.style.position = 'relative';
+
+    var glowCv = document.createElement('canvas');
+    glowCv.className = 'ag-glow-cv';
+    glowCv.width = 264;
+    glowCv.height = 264;
+    glowCv.setAttribute('aria-hidden', 'true');
+    Object.assign(glowCv.style, {
+      position: 'absolute', left: '50%', top: '50%',
+      width: '330%', height: '330%',
+      transform: 'translate(-50%, -50%)',
+      pointerEvents: 'none', display: 'none'
+    });
+
+    var bodyCv = document.createElement('canvas');
+    bodyCv.className = 'ag-body-cv';
+    bodyCv.width = 240;
+    bodyCv.height = 240;
+    bodyCv.setAttribute('aria-hidden', 'true');
+    Object.assign(bodyCv.style, {
+      position: 'absolute', left: '50%', top: '50%',
+      width: '150%', height: '150%',
+      transform: 'translate(-50%, -50%)',
+      pointerEvents: 'none', display: 'block'
+    });
+
+    this.box.innerHTML = '';
+    this.box.appendChild(glowCv);
+    this.box.appendChild(bodyCv);
+
+    var fieldCv = document.createElement('canvas');
+    fieldCv.width = FIELD_N;
+    fieldCv.height = FIELD_N;
+    var fctx = fieldCv.getContext('2d');
+
+    var bodyBuf = document.createElement('canvas');
+    bodyBuf.width = 160;
+    bodyBuf.height = 160;
+
+    this._svg = null;
+    this._el = null;
+    this._glowCv = glowCv;
+    this._gctx = glowCv.getContext('2d');
+    this._hasCtxFilter = !!(this._gctx && typeof this._gctx.filter === 'string');
+    this._bodyCv = bodyCv;
+    this._bctx = bodyCv.getContext('2d');
+    this._fieldCv = fieldCv;
+    this._fctx = fctx;
+    this._fimg = fctx.createImageData(FIELD_N, FIELD_N);
+    this._bodyBuf = bodyBuf;
+    this._bbctx = bodyBuf.getContext('2d');
+    this._fieldWork = createFieldWork();
+    this._syncCanvasGlowStyle();
+  };
 
   Controller.prototype._buildDOM = function () {
     var uid = this.uid;
@@ -1890,6 +2407,12 @@
     var next = normalizeGlowMode(mode);
     if (next === this.glow) return;
     this.glow = next;
+    if (this._useCanvas) {
+      this._syncCanvasGlowStyle();
+      var nowC = (typeof performance !== 'undefined') ? performance.now() : 0;
+      this._drawAt(this._frozenT !== null ? this._frozenT : this._currentProgress(nowC), nowC);
+      return;
+    }
     if (!this._svg) return;
     var uid = this.uid;
     var svg = this._svg;
@@ -1937,6 +2460,7 @@
   Controller.prototype.setPalette = function (palette) {
     this.palette = palette || 'spectral';
     this.box.style.color = this.palette !== 'spectral' ? this.palette : '';
+    if (this._useCanvas) this._syncCanvasGlowStyle();
     var now = (typeof performance !== 'undefined') ? performance.now() : 0;
     this._drawAt(this._frozenT !== null ? this._frozenT : this._currentProgress(now), now);
   };
@@ -1970,6 +2494,7 @@
     opts = opts || {};
     if (!META[name]) name = 'static';
     if (name !== 'tickle') this.current = (opts.then && META[opts.then]) ? opts.then : name;
+    if (opts.immediate) this._archBlend = ARCH_REST_STATES[name] ? 1 : 0;
 
     var curMeta = META[this._playing];
     if (!opts.immediate && !_reducedMotion && this._frozenT === null && curMeta && curMeta.phased) {
@@ -2100,6 +2625,7 @@
 
     if (this._frozenT !== null) {
       this._fromContour = null;
+      this._archBlend = ARCH_REST_STATES[name] ? 1 : 0;
       this._drawAt(this._frozenT, now);
       return;
     }
@@ -2113,18 +2639,21 @@
         this._iterationsLeft = 0;
         this._revertAfter = false;
         this._revertTo = null;
+        this._archBlend = ARCH_REST_STATES[settled] ? 1 : 0;
         this.box.setAttribute('data-state', settled);
         if (this.onStateChange) this.onStateChange(settled, this._phase);
         this._drawAt((settled === 'static' || settled === 'ambient') ? 0 : 0.44, now);
         return;
       }
+      this._archBlend = ARCH_REST_STATES[name] ? 1 : 0;
       this._drawAt((name === 'static' || name === 'ambient') ? 0 : 0.44, now);
       return;
     }
-    // 页面隐藏或元素不在视口内切入静息态（如 static）时直接落定目标轮廓，避免 rAF 暂停导致永久停留在旧轮廓（例如思考液滴）
+    // 页面隐藏或元素不在视口内切入静息态（如 static）时直接落定目标轮廓与色彩分布，避免 rAF 暂停导致永久停留在旧轮廓（例如思考液滴）
     var docHidden = (typeof document !== 'undefined') && document.hidden;
     if ((docHidden || !this._visible) && !this._effectiveDuration(name, this._phase)) {
       this._fromContour = null;
+      this._archBlend = ARCH_REST_STATES[name] ? 1 : 0;
     }
     this._drawAt(0, now);
     this._syncLoop();
@@ -2142,16 +2671,19 @@
     if (this._frozenT !== null) return;
     var docHidden = (typeof document !== 'undefined') && document.hidden;
     var now = (typeof performance !== 'undefined') ? performance.now() : 0;
-    // 融合计时已过期（如切后台、滚出视口或长卡帧后恢复）：先补画一帧落定最终轮廓，防止 activeDur=0 时停在旧形态
+    // 融合计时已过期（如切后台、滚出视口或长卡帧后恢复）：先补画一帧落定最终轮廓与色彩分布，防止 activeDur=0 时停在旧形态
+    var targetArch = ARCH_REST_STATES[this._playing] ? 1 : 0;
     if (this._fromContour && (now - this._blendStart >= BLEND_MS + 16)) {
       this._fromContour = null;
+      this._archBlend = targetArch;
       this._drawAt(this._currentProgress(now), now);
     }
     var blending = this._fromContour && (now - this._blendStart < BLEND_MS + 16);
+    var colorSettling = this._useCanvas && Math.abs(this._archBlend - targetArch) > 0.004;
     var charging = this._pressDownTs > 0;
     var hovering = this._hoverTarget > 0 || this._hoverAmt > 0.002;
     var activeDur = this._effectiveDuration(this._playing, this._phase);
-    var needRun = !docHidden && this._visible && !_reducedMotion && (activeDur > 0 || blending || charging || hovering);
+    var needRun = !docHidden && this._visible && !_reducedMotion && (activeDur > 0 || blending || colorSettling || charging || hovering);
 
     if (needRun && !this._raf) {
       var self = this;
@@ -2170,8 +2702,10 @@
   // 隔帧画每次也挪不到 0.1px，看不出区别；积分时钟按真实间隔推进，速度不变。悬停 / 按压 / 融变 / 换态照旧逐帧。
   var CALM_FRAME_MS = 1000 / 60;
   Controller.prototype._isCalm = function () {
+    var targetArch = ARCH_REST_STATES[this._playing] ? 1 : 0;
+    var colorSettling = this._useCanvas && Math.abs(this._archBlend - targetArch) > 0.004;
     return this._playing === 'ambient' && this._phase === 'loop' && this._frozenT === null &&
-      !this._fromContour && !(this._pressDownTs > 0) && !(this._hoverTarget > 0) && !(this._hoverAmt > 0.002);
+      !this._fromContour && !colorSettling && !(this._pressDownTs > 0) && !(this._hoverTarget > 0) && !(this._hoverAmt > 0.002);
   };
 
   Controller.prototype._step = function (now) {
@@ -2326,6 +2860,11 @@
     if (sc.editState) this._lastEditState = sc.editState;
     if (sc.phaseData) this._lastPhaseData = sc.phaseData;
 
+    if (this._useCanvas) {
+      this._drawCanvasFrame(sc, stepDt, hAmt, holdU);
+      return;
+    }
+
     var el = this._el;
     var isSpectral = this.palette === 'spectral';
     var uid = this.uid;
@@ -2401,6 +2940,139 @@
     syncOverDOM(el.over, sc.over, isSpectral, uid);
   };
 
+  Controller.prototype._drawCanvasFrame = function (sc, stepDt, hAmt, holdU) {
+    var ef = EFFORT_CFG[this.effort] || EFFORT_CFG.medium;
+    if (this._frozenT !== null) {
+      this._flowSec = 0.55 + this._frozenT * 6.0;
+    } else if (stepDt > 0 && (this._playing !== 'static' || hAmt > 0.002 || this._pressDownTs > 0)) {
+      var hoverMul = 1 + hAmt * 1.15;
+      var stateRate = ARCH_REST_STATES[this._playing] ? 0.65 : ef.spin;
+      this._flowSec += (stepDt / 1000) * Math.max(0.1, this.speedMultiplier) * stateRate * hoverMul;
+    }
+
+    var targetArch = ARCH_REST_STATES[this._playing] ? 1 : 0;
+    if (this._frozenT !== null || _reducedMotion) {
+      this._archBlend = targetArch;
+    } else if (stepDt > 0) {
+      this._archBlend = lerp(this._archBlend, targetArch, 1 - Math.exp(-stepDt / 135));
+      if (Math.abs(this._archBlend - targetArch) < 0.003) this._archBlend = targetArch;
+    }
+
+    var isSpectral = this.palette === 'spectral';
+    var hLift = hAmt * (1 - holdU);
+    var ga = (sc.spectralPhase || 0) * TAU + this._flowSec * 0.5;
+    var monoColor = '';
+    if (!isSpectral) {
+      monoColor = this.palette === 'currentColor'
+        ? ((typeof getComputedStyle === 'function' ? getComputedStyle(this.box).color : '') || '#ffffff')
+        : this.palette;
+    }
+
+    // 1. 离屏渲染 48×48 OKLab 极光场并裁切到 160×160 主体缓冲
+    var bbctx = this._bbctx;
+    bbctx.clearRect(0, 0, 160, 160);
+    if (sc.bodyAlpha > 0.005 && sc.bodyD) {
+      bbctx.save();
+      bbctx.globalAlpha = clamp(sc.bodyAlpha, 0, 1);
+      bbctx.scale(1.6, 1.6);
+      var bodyPath = new Path2D(sc.bodyD);
+      if (isSpectral) {
+        renderSpectralField(this._fieldWork, this._fimg.data, {
+          flowSec: this._flowSec,
+          archBlend: this._archBlend,
+          flowX: clamp((sc.spectralFlowX || 0) / 50, -0.5, 0.5),
+          pulse: 1 + (sc.spectralPulse || 0) * 0.4,
+          errWash: sc.errWash || 0,
+          okWash: sc.okWash || 0,
+          isStatic: this._playing === 'static' && !this._fromContour && hAmt <= 0.002 && !this._pressDownTs
+        });
+        this._fctx.putImageData(this._fimg, 0, 0);
+        bbctx.clip(bodyPath, 'nonzero');
+        bbctx.imageSmoothingEnabled = true;
+        bbctx.imageSmoothingQuality = 'high';
+        bbctx.drawImage(this._fieldCv, -12.5, -12.5, 125, 125);
+      } else {
+        bbctx.fillStyle = monoColor;
+        bbctx.fill(bodyPath, 'nonzero');
+      }
+      bbctx.restore();
+    }
+
+    // 2. 同源哑光桌面漫反射层（仅 glow 开启且彩色模式时绘制，透明度交由 CSS --ag-glow-* 自动响应明暗主题）
+    var gctx = this._gctx;
+    if (isSpectral && this.glow) {
+      gctx.setTransform(1, 0, 0, 1, 0, 0);
+      gctx.clearRect(0, 0, 264, 264);
+      if (sc.bodyAlpha > 0.005) {
+        var gScale = 1 + hLift * 0.16 - holdU * 0.06;
+        var glowEnergy = clamp(hAmt + holdU * 0.45, 0, 1);
+        gctx.save();
+        gctx.translate(132, 132);
+        gctx.scale(gScale, gScale);
+        gctx.imageSmoothingEnabled = true;
+        gctx.imageSmoothingQuality = 'high';
+        // 264px / 330 SVG 单位 = 0.8px/unit，与 SVG stdDeviation=28/17/24 严格等比
+        if (this._hasCtxFilter) {
+          if (this.glow === 'subtle') {
+            gctx.filter = 'saturate(1.26) blur(19.2px)';
+            gctx.globalAlpha = lerp(0.76, 1.0, glowEnergy);
+            gctx.save();
+            gctx.translate(0, 4.8);
+            gctx.scale(1.48, 1.32);
+            gctx.drawImage(this._bodyBuf, -40, -40, 80, 80);
+            gctx.restore();
+          } else {
+            gctx.filter = 'saturate(1.34) blur(22.4px)';
+            gctx.globalAlpha = lerp(0.82, 1.0, glowEnergy);
+            gctx.save();
+            gctx.translate(0, 3.2);
+            gctx.scale(1.60, 1.40);
+            gctx.drawImage(this._bodyBuf, -40, -40, 80, 80);
+            gctx.restore();
+
+            gctx.filter = 'saturate(1.20) blur(13.6px)';
+            gctx.globalAlpha = lerp(0.46, 0.85, clamp(hAmt * 0.85 + holdU * 0.55, 0, 1));
+            gctx.save();
+            gctx.translate(0, 10.4);
+            gctx.scale(1.18, 0.86);
+            gctx.drawImage(this._bodyBuf, -40, -40, 80, 80);
+            gctx.restore();
+          }
+        } else {
+          // 极老旧 WebView 不支持 ctx.filter 时退回柔和径向光晕，绝不画未模糊硬边鬼影
+          var rg = gctx.createRadialGradient(0, 4, 8, 0, 4, 86);
+          rg.addColorStop(0, 'rgba(66,133,244,0.42)');
+          rg.addColorStop(0.55, 'rgba(52,168,83,0.18)');
+          rg.addColorStop(1, 'rgba(66,133,244,0)');
+          gctx.fillStyle = rg;
+          gctx.fillRect(-132, -132, 264, 264);
+        }
+        gctx.restore();
+      }
+    }
+
+    // 3. 高清前景画布（240×240 对应 150 SVG 单位 [-25..125]，unitPx = 1.6）
+    var bctx = this._bctx;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.clearRect(0, 0, 240, 240);
+    bctx.save();
+    bctx.translate(40, 40); // -25..125 → 原点偏移 +25 * 1.6 = 40
+    bctx.scale(1.6, 1.6);
+    if (hLift > 0.001) {
+      var hScale = 1 + hLift * 0.075;
+      var liftY = hLift * 1.6;
+      bctx.translate(50, 50 - liftY);
+      bctx.scale(hScale, hScale);
+      bctx.translate(-50, -50);
+    }
+    if (sc.under && sc.under.length) drawCanvasPrims(bctx, sc.under, isSpectral, monoColor, ga);
+    bctx.imageSmoothingEnabled = true;
+    bctx.imageSmoothingQuality = 'high';
+    bctx.drawImage(this._bodyBuf, 0, 0, 100, 100);
+    if (sc.over && sc.over.length) drawCanvasPrims(bctx, sc.over, isSpectral, monoColor, ga);
+    bctx.restore();
+  };
+
   // —— Web Component <antigravity-logo> ——
   var ATTRS = ['state', 'then', 'size', 'palette', 'color', 'effort', 'glow', 'interactive', 'speed-multiplier'];
   if (typeof window !== 'undefined' && window.customElements && !window.customElements.get('antigravity-logo')) {
@@ -2453,10 +3125,17 @@
 
   var API = {
     META: META,
+    PALETTE: GOOGLE_PALETTE,
     states: Object.keys(META),
     mount: function (el, opts) { return new Controller(el, opts); },
     computeScene: computeScene,
-    renderSVG: renderSVG
+    renderSVG: renderSVG,
+    _renderField: function (st) {
+      var work = createFieldWork();
+      var rgba = new Uint8ClampedArray(FIELD_N * FIELD_N * 4);
+      renderSpectralField(work, rgba, st || {});
+      return { width: FIELD_N, height: FIELD_N, data: rgba };
+    }
   };
 
   global.AntigravityLogo = API;

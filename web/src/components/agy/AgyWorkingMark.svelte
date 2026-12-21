@@ -213,6 +213,7 @@
     overflow: visible;
   }
   :global(.agy-hero-fly .agy-mark-box) {
+    position: relative;
     display: block;
   }
   .agy-mark-fb {

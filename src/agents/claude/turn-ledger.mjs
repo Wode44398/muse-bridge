@@ -47,7 +47,7 @@ export function newGen(run, userText, src, sid, atts) {
     // 只是挂个引用，热路径上不做任何事；最近一步由 frames.mjs 经 collab/step.mjs 记到 collabStep 上。
     collabCwd: (run.plan && run.plan.ctx && run.plan.ctx.cwd) || '',
     collabProbe: () => ({
-      held: !!(run.heldResult && !run.doneEmitted),
+      held: !!(run.heldResult && !run.doneEmitted && (!run.gen.bgStageSent || run.gen.bgWait)),
       model: run.runModel || (run.plan && run.plan.model) || '',
       bgTasks: run.bgTasks,
       cutShells: run.cutShells,

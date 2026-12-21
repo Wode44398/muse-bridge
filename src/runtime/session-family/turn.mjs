@@ -1,6 +1,7 @@
 // 会话协作内核·轮边界（从 runtime/session-family.mjs 拆出，纯搬动）：
 // 一轮开始附上收件箱（familyTurnStart / familyAgentTurnStart）、一轮收尾给父会话汇报与结案调用
 // （familyTurnEnded / familyAgentTurnEnded → turnEndedCore → closeCalls）、自动续跑继承上一轮的 family、外部子会话后台停下（familyAgentSettled）。
+import { findGenBySession } from '../gen.mjs';
 import { resetAutoStarts, settleAcceptedOffers } from '../session-proposals.mjs';
 import { driverAvailable, labelOf } from '../../collab/drivers.mjs';
 import { updateCall, callById, isCollecting, CALL_RE } from '../../collab/calls.mjs';
@@ -13,8 +14,8 @@ const FULL_REPORT_READ = 20_000;
 const clipReport = (raw, max) => (max > NOTE_CHARS ? withArtifacts(raw, max) : String(raw || '').slice(0, NOTE_CHARS));
 import { familyLink, driverFor, ownInboxOf, isThenable, dirOf, linkExtra, resolveTargetEx } from './links.mjs';
 import { stateOf, lastReport } from './status.mjs';
-import { insertRunning, msgCalls, wakeSoon, push, scheduleWake } from './wake.mjs';
-import { withBoard, groupAttached } from './group-hooks.mjs';
+import { currentInbox, insertRunning, msgCalls, wakeSoon, push, scheduleWake } from './wake.mjs';
+import { withBoard, groupAttached, memberGroup } from './group-hooks.mjs';
 import { limitsFor } from './limits.mjs';
 
 // 消息信封（拼法、防伪、回执块）在 session-family/envelopes.mjs
@@ -35,7 +36,7 @@ export function familyTurnStart(ctx, sid, family, limitReplay, { auto = false } 
   if (streak.delete(k)) persistSoon(ctx.key);
   if (!auto) resetAutoStarts(ctx, sid);   // 「直接开始」档每条用户消息之后的自动名额（session-proposals.mjs，默认不限）
   attachedCalls.delete(k);
-  const items = inbox.get(k);
+  const items = currentInbox(ctx, k);
   if (!items || !items.length) return null;
   inbox.delete(k);
   persistSoon(ctx.key);
@@ -194,11 +195,36 @@ export function turnFamilyOf(gen) {
 
 // 收尾的五件事（落地方案 2.1）。collabExtra 为假时（不在协作空间的 Claude ⇄ Claude）与原来的 familyTurnEnded 逐行等价：
 // 第 1 件（settleAcceptedOffers）在 familyTurnEnded 里；第 3 件只记台账（这种往来不带回执）；第 4、5 件跳过。
+function drivenByParent(gen, link) {
+  const origin = gen.family?.origin;
+  return !!link && (origin?.kind === 'spawn' || (Array.isArray(origin?.from) && origin.from.includes(link.parent)) || gen.familyTouched?.has(link.parent));
+}
+
+// 阶段消息只给派活的一方，不结案、不改变父子电平，也不为用户单独在组员会话里的工作触发续轮。
+export function backgroundGroup(ctx, gen) {
+  if (!enabled(ctx) || !gen.sessionId || gen.userTouched || (!gen.family && !gen.familyTouched?.size)) return null;
+  const link = familyLink(ctx, gen.sessionId);
+  if (!drivenByParent(gen, link) || parentGone(ctx, link)) return null;
+  return memberGroup(ctx, 'claude', gen.sessionId);
+}
+
+export function familyBackground(ctx, gen, info) {
+  const sid = gen.sessionId, link = familyLink(ctx, sid);
+  if (!link || !info.group || backgroundGroup(ctx, gen) !== info.group) return false;
+  const agent = link.parentAgent || 'claude';
+  const note = { kind: 'note', from: sid, name: link.name, title: link.title, ...info,
+    call: answeredCall(ctx, gen, sid, link), at: Date.now() };
+  if (ownInboxOf(agent)) noteToOwn(ctx, agent, link.parent, note);
+  else {
+    push(ctx, link.parent, note);
+    if (!insertRunning(ctx, link.parent)) scheduleWake(ctx, link.parent);
+  }
+  return true;
+}
+
 function turnEndedCore(ctx, { agent, sid, gen, outcome }) {
   const link = familyLink(ctx, sid);
-  const origin = gen.family && gen.family.origin;
-  const from = origin && Array.isArray(origin.from) ? origin.from : [];
-  const parentDriven = !!link && ((origin && (origin.kind === 'spawn' || from.includes(link.parent))) || (gen.familyTouched && gen.familyTouched.has(link.parent)));
+  const parentDriven = drivenByParent(gen, link);
   const pAgent = link ? link.parentAgent || 'claude' : 'claude';
   const parentOwn = !!link && ownInboxOf(pAgent);
   const cross = !!link && crossAgent(agent, pAgent);
@@ -319,6 +345,7 @@ function closeCalls(ctx, { agent, sid, gen, link, parentDriven, outcome, full, f
 
 // 汇报 / 回执交给收件箱在自己那边的那一家（driver.note）。送不到（对方实例正在重启）就过一会儿再送，几次都不行才放弃
 export function noteToOwn(ctx, agent, sid, item, attempt = 0) {
+  if (item.waitId && attempt && findGenBySession(ctx.key, item.from)?.bgWait?.id !== item.waitId) return;
   if (!attempt) item = withBoard(ctx, agent, sid, item);   // 第 4 期：规划者的看板摘要块（空就不带 board）
   const d = driverFor(agent);
   if (!d || typeof d.note !== 'function' || !driverAvailable(ctx, d)) return;

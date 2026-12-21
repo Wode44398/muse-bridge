@@ -171,6 +171,7 @@ export default {
   '搜索中…': 'Searching…',
   '你': 'You',
   '对话内容中无匹配结果': 'No matches in chat content',
+  '{n} 条对话': { one: '{n} chat', other: '{n} chats' },
 
   // —— 操作与服务端错误提示 ——
   '加载对话失败': 'Couldn’t load chat',

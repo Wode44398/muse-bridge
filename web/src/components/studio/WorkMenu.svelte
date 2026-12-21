@@ -8,7 +8,7 @@
   import { showToast } from '../../lib/toast.svelte.js';
   import { layout } from '../../lib/layout.svelte.js';
   import { studio, continueActions, continueWith, openAsset, deleteAsset, saveAsset, mediaSrc, saveSide, reuseParams } from '../../modules/studio/media.svelte.js';
-  import { visual } from '../../modules/studio/kinds.js';
+  import CopyImageItem from './CopyImageItem.svelte';
   import { icon, ROLE_ICON } from '../../modules/studio/icons.js';
   import Popover from './ui/Popover.svelte';
   import Layer from './ui/Layer.svelte';
@@ -63,6 +63,7 @@
   {/if}
   {#if !only}
     <button class="wm-i" role="menuitem" onclick={doOpen}>{@html icon('open')}{t('打开')}</button>
+    <CopyImageItem {asset} {onclose} />
     <button class="wm-i" role="menuitem" onclick={doReuse}>{@html icon('reuse')}{t('复用参数')}</button>
     {#if asset.wsPath}
       <button class="wm-i" role="menuitem" onclick={doReveal}>{@html icon('reveal')}{t('在文件中显示')}</button>

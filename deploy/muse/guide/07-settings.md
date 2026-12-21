@@ -117,7 +117,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 - **「设置 → Codex」**——装了 Codex（可选、实验性，见 12-codex.md）才有，「分页」里的 Codex 卡片；Codex 页侧栏最底下账号菜单里的 **「Codex 设置」**（Codex settings）打开的也是这一页。
 - 启用与账号：「启用 Codex」（只有管理员能改）、**「ChatGPT 账号」**——只有管理员：号池（ChatGPT 账号走设备码登录，也能加 API key）、用量、**「与成员共享」**（Share with members）、停用、冻结，以及 **「达到用量上限时」**（When a usage limit is reached）的自动换号。
 - **「常用」**：**「批准策略」**（Approval policy）、**「沙盒设置」**（Sandbox settings）、**「网页搜索」**（Web search）、**「推理摘要」**（Reasoning summary）、**「独立显示 Ultra 开关」**（Show Ultra as a separate toggle）（仅此设备；桌面客户端里在「外观」分组）、**「完成提示音」**（Completion sound）（仅此设备）。
-- **「更多」**：**「个性化」**（Personalization）（只有管理员：七种基础风格、亲和力 / 热情程度 / 标题和列表 / 表情符号特征、自定义指令）、**「Codex 记忆」**（Codex memories）（只有管理员：按本地主机统一管理，查看或删除本机全部 Codex 记忆，协作空间记忆保持独立）、**「桌面端导入与同步」**（Desktop import and sync）（只有管理员：选择导入服务端本机 Codex 桌面端的工作空间和主对话，支持每分钟自动同步并保护桌面端原件；Muse VM 上通常没有桌面端数据，仅本机 Codex 数据目录存在桌面端数据时可用）、**「新对话默认设置」**（New chat defaults）（只有管理员：输出详细程度、允许网络访问）、**「成员默认设置」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、输出时触感反馈、简略信息流、本轮 Token 消耗、Token 平均输出速度——、**「高级」**（Advanced）——实验性质功能、空闲停进程、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
+- **「更多」**：**「个性化」**（Personalization）（只有管理员：七种基础风格、亲和力 / 热情程度 / 标题和列表 / 表情符号特征、自定义指令）、**「Codex 记忆」**（Codex memories）（只有管理员：按本地主机统一管理，查看或删除本机全部 Codex 记忆，协作空间记忆保持独立）、**「桌面端导入与同步」**（Desktop import and sync）（只有管理员：选择导入服务端本机 Codex 桌面端的工作空间和主对话，支持每分钟自动同步并保护桌面端原件；Muse VM 上通常没有桌面端数据，仅本机 Codex 数据目录存在桌面端数据时可用）、**「新对话默认设置」**（New chat defaults）（只有管理员：输出详细程度、允许网络访问）、**「成员默认设置」**（Member defaults）（多人用时）、**「外观」**（Appearance）——吉祥物在 Muse 上用不了、输出时触感反馈、**「输入建议」**（Prompt suggestions）默认开且可能额外消耗模型额度、简略信息流、本轮 Token 消耗、Token 平均输出速度——、**「高级」**（Advanced）——实验性质功能、空闲停进程、已归档的对话、技能与连接器。逐项见 12-codex.md「Codex 的设置」。
 - **「运行组件」**（Runtime）——只有管理员，页面最底下：以前「高级」里的「Codex 程序」一行并进了这一组——在用的 Codex 程序版本、从哪来、程序位置，官方最新稳定版，**「检查更新」**；有新版时「更新到 x」下载并校验官方发行包，空闲的 Codex 进程当场换新版，进行中的对话这一轮结束后再换。上游已做、Muse 上还没实测；下载要访问的网站第一次可能弹审核卡。
 - 成员（只有完全信任档能开 Codex）只看到 **「你的默认设置」**（Your defaults）、独立显示 Ultra 开关、完成提示音、外观和自己的已归档对话。
 
@@ -217,7 +217,7 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 - **「接收通知」**（Allow notifications）：总开关，默认开。
 - **「提醒内容」**（Notify me about）：**「待回复」**（Awaiting reply）、**「待批准」**（Awaiting approval）、**「已完成」**（Completed）、**「失败」**（Failed）。
-- **「提醒方式」**（Alerts）：**「横幅」**（Banners）——页面开着、在看别处时滑出一张横幅；**「显示内容详情」**（Show previews）——关掉后通知只写「你有一条新消息」；**「声音」**（Sound）和 **「提示音」**（Notification sound），手机上还有 **「振动」**（Vibration）。
+- **「提醒方式」**（Alerts）：**「横幅」**（Banners）——页面开着、在看别处时从顶部滑出的液态玻璃通知弹窗，左侧带对应 agent 标志与状态环，电脑上多条叠放时悬停自动展开并可单条关闭，手机上支持下拉展开与手势滑走关闭；**「显示内容详情」**（Show previews）——关掉后通知只写「你有一条新消息」；**「声音」**（Sound）和 **「提示音」**（Notification sound），手机上还有 **「振动」**（Vibration）。底部提示胶囊同样采用液态玻璃风格，连续更新时平滑变宽，报错时右侧带 **「询问 Claude」**（Ask Claude）。
 - **网页里**：页面在后台时靠浏览器的系统通知，要先点 **「允许浏览器通知」**（Allow browser notifications）并在浏览器的弹窗里允许；写着「已被拒绝」时，到地址栏左边的网站设置里把通知改回允许。
 - **安卓 App 里**：通知进手机通知栏；**「后台接收通知」**（Receive in background）打开后，没有会话在跑时也常驻一条不响的通知，电脑上或定时任务发起的会话有动静也能马上提醒（多耗一点电）。
 - **「发送测试通知」**（Send a test notification）：试一下能不能收到。
@@ -293,10 +293,10 @@ Claude Code、dimensio、Antigravity、Codex、Media Studio 的设置页是同�
 
 ### 「用量」页
 
-四个分页（Claude Code、dimensio，以及装了的 Antigravity、Codex）合在一起的 token 用量，只算你自己这个账号的，最长约一年。
+四个分页（Claude Code、dimensio，以及装了的 Antigravity、Codex）合在一起的 token 用量，只算你自己这个账号的。用量改为后台增量统计，打开页面可直接读取已入账数据；账本与聊天记录分离（只存哈希键和计数，不存正文或路径），删除会话或媒体作品后，已统计的用量仍会保留。
 
 - 成员最上面先是 **「额度」**（Usage limits）：管理员给你设的每天 / 最近 7 天轮数和花费上限用了多少（额度只算 Claude，见 06-users-admin.md「额度与注册」）。管理员没有这一块。
-- **「时间范围」**（Time range）：今天 / 7 天 / 30 天（默认）/ 90 天 / 全部。下面一条年历带显示每天用了多少——点一格只看那一天，横着拖选一段。
+- **「时间范围」**（Time range）：今天 / 7 天 / 30 天（默认）/ 90 天 / **「全部」**（All）——选「全部」时支持查看并导出一年以前的完整历史记录。下面一条年历带显示每天用了多少——点一格只看那一天，横着拖选一段。
 - 合计和几个指标（输出、请求、会话、活跃、日均、缓存命中等），以及和前一段的对比；切分方式 **「按 agent」**（By agent）/ **「按模型」**（By model），点图例里的名字只看它。
 - 随时间变化的堆叠柱；**「明细」**（Breakdown）表——输入、缓存读取、缓存写入、输出、合计、占比、请求，点一行展开另一个维度，右上 **「导出 CSV」**（Export CSV）。
 - **「流向」**（Flow）：每个 Agent 用了哪些模型；**「时段」**（Hours）：一周里各个小时的分布；**「记录」**（Records）：最高单日、最长连续这类。

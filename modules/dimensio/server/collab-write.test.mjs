@@ -31,6 +31,19 @@ const ctx = { key: 'admin', kind: 'admin', allowDimensio: true };
 let calls;
 function stub(fn) { calls = []; _setFamilyCall(async (c, op, body, timeoutMs) => { calls.push({ op, body, timeoutMs }); return fn ? fn(op, body) : { ok: true }; }); }
 
+test('阶段通知只送给能识别等待号的收件箱，旧版只收到最终回报', async () => {
+  const item = { from: A, status: 'stalled', waitId: A, group: 'grp_1a2b3c4d', text: '阶段结果' };
+  for (const v of [2, 3]) {
+    _resetDimensioFamily();
+    stub(() => ({ ok: true, collabV: v }));
+    await d.note(ctx, D, item);
+    assert.equal(calls.filter(x => x.op === 'deliver').length, v === 3 ? 1 : 0);
+    if (v === 3) assert.equal(calls.at(-1).body.waitId, A);
+    await d.note(ctx, D, { from: A, status: 'done', text: '最终' });
+    assert.equal(calls.at(-1).body.status, 'done');
+  }
+});
+
 test('能力：收件箱在自己那边（ownInbox）、能当派活目标；只给有 dimensio 的身份', () => {
   assert.equal(writable(d), true);
   assert.equal(d.caps.ownInbox, true);
